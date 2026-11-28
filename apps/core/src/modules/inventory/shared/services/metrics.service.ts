@@ -107,10 +107,19 @@ export class MetricsService implements OnModuleInit {
     registers: [register],
   });
 
-  // 재고 배정 판정 — 저장된 배정(수요 줄의 확정 예약)이 배정 함수 결과와 다른 줄 수(직전 판정, 전 테넌트 DB 합).
+  // 재고 배정 판정 — 저장된 배정(수요 줄의 확정 예약)이 배정 함수 결과와 다른 줄 수. 테넌트 DB 마다 한 계열이다.
+  // 주기마다 다른 태스크가 잴 수 있으므로 값만으로는 낡았는지 모른다 — 잰 시각 게이지와 함께 읽는다.
   private readonly stockAllocationDriftGauge = new Gauge({
     name: 'wms_stock_allocation_drift_lines',
-    help: 'Number of draft shipment lines whose confirmed reservation differs from the allocation function (last judge)',
+    help: 'Number of draft shipment lines whose confirmed reservation differs from the allocation function (last judge on this task)',
+    labelNames: ['database'],
+    registers: [register],
+  });
+
+  private readonly stockAllocationJudgedAtGauge = new Gauge({
+    name: 'wms_stock_allocation_judged_at_seconds',
+    help: 'Unix time of the last successful stock allocation judge on this task',
+    labelNames: ['database'],
     registers: [register],
   });
 
@@ -250,9 +259,10 @@ export class MetricsService implements OnModuleInit {
     this.zombieReservationsGauge.set(count);
   }
 
-  /** 직전 재고 배정 판정에서 함수 결과와 달랐던 줄 수 — 정상 실행도 0 을 써서 이전 값 잔존을 막는다. */
-  setStockAllocationDrift(lines: number) {
-    this.stockAllocationDriftGauge.set(lines);
+  /** 이 태스크가 방금 끝낸 재고 배정 판정 — DB 마다 다른 줄 수와 잰 시각. 실패한 판정은 부르지 않는다. */
+  setStockAllocationDrift(database: string, lines: number, judgedAt: Date) {
+    this.stockAllocationDriftGauge.set({ database }, lines);
+    this.stockAllocationJudgedAtGauge.set({ database }, Math.floor(judgedAt.getTime() / 1000));
   }
 
   /** 대사로 release 한 좀비 예약 누적 수. */

@@ -40,6 +40,9 @@ describeIfDb('재고 배정 판정자 (DB integration)', () => {
         shipmentsLosing: 0,
         shipmentsGaining: 0,
         maxShipmentsPerKey: 0,
+        qtyLosing: 0,
+        qtyGaining: 0,
+        gainOnlyKeys: 0,
         sample: [],
       });
     });
@@ -61,6 +64,9 @@ describeIfDb('재고 배정 판정자 (DB integration)', () => {
         shipmentsLosing: 1,
         shipmentsGaining: 1,
         maxShipmentsPerKey: 2,
+        qtyLosing: 2,
+        qtyGaining: 2,
+        gainOnlyKeys: 0,
       });
       expect(
         summary.sample

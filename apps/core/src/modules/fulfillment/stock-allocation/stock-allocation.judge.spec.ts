@@ -12,25 +12,28 @@ function summary(driftedLines: number): DriftSummary {
     shipmentsLosing: 0,
     shipmentsGaining: 0,
     maxShipmentsPerKey: 0,
+    qtyLosing: 0,
+    qtyGaining: 0,
+    gainOnlyKeys: 0,
     sample: [],
   };
 }
 
 describe('StockAllocationJudge.scheduledJudge', () => {
   let currentKey: string | undefined;
-  let setDrift: jest.Mock;
+  let setDrift: jest.Mock<void, [database: string, lines: number, judgedAt: Date]>;
   let judge: StockAllocationJudge;
 
   beforeEach(() => {
     currentKey = undefined;
-    setDrift = jest.fn();
+    setDrift = jest.fn<void, [database: string, lines: number, judgedAt: Date]>();
     judge = new StockAllocationJudge(
       { currentDatabaseKey: () => currentKey } as unknown as DbService<typeof wmsSchema>,
       { setStockAllocationDrift: setDrift } as unknown as MetricsService,
     );
   });
 
-  it('DB 마다 잰 «다른 줄 수»를 더해 게이지에 쓴다', async () => {
+  it('잰 DB 의 키를 꼬리표로, 다른 줄 수와 잰 시각을 게이지에 쓴다', async () => {
     const judged = jest.spyOn(judge, 'judge');
 
     currentKey = 'db-a';
@@ -40,44 +43,26 @@ describe('StockAllocationJudge.scheduledJudge', () => {
     judged.mockResolvedValueOnce(summary(3));
     await judge.scheduledJudge();
 
-    expect(setDrift).toHaveBeenLastCalledWith(5);
+    expect(setDrift.mock.calls.map(([database, lines]) => [database, lines])).toEqual([
+      ['db-a', 2],
+      ['db-b', 3],
+    ]);
+    expect(setDrift.mock.calls[0][2]).toBeInstanceOf(Date);
   });
 
-  it('같은 DB 를 다시 재면 그 DB 의 값만 바뀐다', async () => {
-    const judged = jest.spyOn(judge, 'judge');
-
-    currentKey = 'db-a';
-    judged.mockResolvedValueOnce(summary(2));
-    await judge.scheduledJudge();
-    currentKey = 'db-b';
-    judged.mockResolvedValueOnce(summary(3));
-    await judge.scheduledJudge();
-    currentKey = 'db-a';
-    judged.mockResolvedValueOnce(summary(0));
-    await judge.scheduledJudge();
-
-    expect(setDrift).toHaveBeenLastCalledWith(3);
-  });
-
-  it('차이가 없으면 게이지에 0 을 쓴다', async () => {
+  it('DB 가 하나뿐이면(키 없음) 꼬리표는 default 다', async () => {
     jest.spyOn(judge, 'judge').mockResolvedValueOnce(summary(0));
 
     await judge.scheduledJudge();
 
-    expect(setDrift).toHaveBeenCalledWith(0);
+    expect(setDrift).toHaveBeenCalledWith('default', 0, expect.any(Date));
   });
 
-  it('재다가 던지면 삼키지 않는다 — 크론 러너가 그 DB 의 실패로 남기고 다음 DB 로 간다', async () => {
-    const judged = jest.spyOn(judge, 'judge');
+  it('재다가 던지면 삼키지 않고 게이지도 건드리지 않는다 — 잰 시각이 멈춘 것으로 실패가 보인다', async () => {
     currentKey = 'db-a';
-    judged.mockRejectedValueOnce(new Error('boom'));
+    jest.spyOn(judge, 'judge').mockRejectedValueOnce(new Error('boom'));
 
     await expect(judge.scheduledJudge()).rejects.toThrow('boom');
     expect(setDrift).not.toHaveBeenCalled();
-
-    currentKey = 'db-b';
-    judged.mockResolvedValueOnce(summary(1));
-    await judge.scheduledJudge();
-    expect(setDrift).toHaveBeenLastCalledWith(1);
   });
 });

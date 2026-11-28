@@ -23,6 +23,15 @@ export interface DriftSummary {
   shipmentsGaining: number;
   /** 한 (창고, SKU)에서 배정이 바뀌는 상자 수의 최댓값 — 맞추기가 한 번에 잠가야 할 상자 수의 어림이다 */
   maxShipmentsPerKey: number;
+  /** 잃는 줄들이 잃는 수량의 합 */
+  qtyLosing: number;
+  /** 얻는 줄들이 얻는 수량의 합 */
+  qtyGaining: number;
+  /**
+   * 잃는 줄 없이 얻기만 하는 키 수. 순서가 바뀐 것이 아니라 «함수라면 줬을 재고를 아직 안 잡은» 것이다
+   * (재시도 워커의 틱당 상한, 우선할당 몫 남겨 두기 등) — 전환 때 누구의 재고도 빼앗지 않는다.
+   */
+  gainOnlyKeys: number;
   /** 앞 20건 */
   sample: AllocationDrift[];
 }
@@ -46,23 +55,36 @@ export function diffAllocation(input: AllocationInput, current: ReadonlyMap<stri
 }
 
 export function summarizeDrift(checkedKeys: number, drifts: readonly AllocationDrift[]): DriftSummary {
-  const shipmentsByKey = new Map<string, Set<string>>();
+  const byKey = new Map<string, { shipments: Set<string>; loses: boolean }>();
   const losing = new Set<string>();
   const gaining = new Set<string>();
+  let qtyLosing = 0;
+  let qtyGaining = 0;
   for (const drift of drifts) {
     const key = `${drift.warehouseId}:${drift.skuId}`;
-    const shipments = shipmentsByKey.get(key) ?? new Set<string>();
-    shipments.add(drift.shipmentId);
-    shipmentsByKey.set(key, shipments);
-    (drift.targetQty < drift.currentQty ? losing : gaining).add(drift.shipmentId);
+    const entry = byKey.get(key) ?? { shipments: new Set<string>(), loses: false };
+    entry.shipments.add(drift.shipmentId);
+    byKey.set(key, entry);
+    if (drift.targetQty < drift.currentQty) {
+      entry.loses = true;
+      losing.add(drift.shipmentId);
+      qtyLosing += drift.currentQty - drift.targetQty;
+    } else {
+      gaining.add(drift.shipmentId);
+      qtyGaining += drift.targetQty - drift.currentQty;
+    }
   }
+  const entries = [...byKey.values()];
   return {
     checkedKeys,
-    driftedKeys: shipmentsByKey.size,
+    driftedKeys: entries.length,
     driftedLines: drifts.length,
     shipmentsLosing: losing.size,
     shipmentsGaining: gaining.size,
-    maxShipmentsPerKey: Math.max(0, ...[...shipmentsByKey.values()].map((shipments) => shipments.size)),
+    maxShipmentsPerKey: Math.max(0, ...entries.map((entry) => entry.shipments.size)),
+    qtyLosing,
+    qtyGaining,
+    gainOnlyKeys: entries.filter((entry) => !entry.loses).length,
     sample: drifts.slice(0, SAMPLE_SIZE),
   };
 }

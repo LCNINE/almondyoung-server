@@ -77,8 +77,22 @@ describe('summarizeDrift', () => {
       shipmentsLosing: 1,
       shipmentsGaining: 3,
       maxShipmentsPerKey: 3,
+      qtyLosing: 3,
+      qtyGaining: 3,
+      gainOnlyKeys: 0,
     });
     expect(summary.sample).toHaveLength(5);
+  });
+
+  it('잃는 줄 없이 얻기만 하는 키를 따로 센다 — 순서가 바뀐 것이 아니라 아직 안 잡힌 것이다', () => {
+    const summary = summarizeDrift(2, [
+      drift('k1', 's1', 0, 2),
+      drift('k1', 's2', 1, 3),
+      drift('k2', 's3', 2, 0),
+      drift('k2', 's4', 0, 2),
+    ]);
+
+    expect(summary).toMatchObject({ driftedKeys: 2, gainOnlyKeys: 1, qtyGaining: 6, qtyLosing: 2 });
   });
 
   it('표본은 앞 20건만 싣는다', () => {
@@ -95,6 +109,9 @@ describe('summarizeDrift', () => {
       shipmentsLosing: 0,
       shipmentsGaining: 0,
       maxShipmentsPerKey: 0,
+      qtyLosing: 0,
+      qtyGaining: 0,
+      gainOnlyKeys: 0,
       sample: [],
     });
   });

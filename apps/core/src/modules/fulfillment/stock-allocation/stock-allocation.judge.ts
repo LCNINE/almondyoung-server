@@ -16,8 +16,6 @@ import { readAllocationInputs, readCurrentAllocation, StockKey } from './allocat
 @Injectable()
 export class StockAllocationJudge {
   private readonly logger = new Logger(StockAllocationJudge.name);
-  /** DB 키별 마지막 판정의 «다른 줄 수». 게이지에는 그 합을 쓴다 — 크론 러너가 DB 마다 본문을 따로 부른다. */
-  private readonly driftedLinesByDatabase = new Map<string, number>();
 
   constructor(
     @InjectTypedDb<typeof wmsSchema>() private readonly dbService: DbService<typeof wmsSchema>,
@@ -46,13 +44,17 @@ export class StockAllocationJudge {
   /**
    * 야간 대사들(03:00 원장 → 03:05 좀비 예약 → 03:10 출고) 뒤에 잰다.
    * 크론 러너가 테넌트 DB 마다 그 맥락에서 이 본문을 부르고, 본문이 던지면 그 DB 의 실패로 남긴 뒤 다음 DB 로 간다 — 여기서 삼키지 않는다.
+   * 던진 DB 는 게이지를 건드리지 않는다 — 잰 시각이 멈춘 것으로 실패가 보인다. 판단의 정본은 로그 한 줄(요약 전체)이다.
    */
   @CronOnce('15 3 * * *', { name: 'stock-allocation-judge', timeZone: 'Asia/Seoul' })
   async scheduledJudge(): Promise<void> {
     const summary = await this.judge();
-    this.driftedLinesByDatabase.set(this.dbService.currentDatabaseKey() ?? '', summary.driftedLines);
+    // 프로세스 안에 값을 쌓아 더하지 않는다 — 주기마다 다른 태스크가 선점하므로 낡은 값이 섞인다.
+    // DB 키를 꼬리표로 쓰고 잰 시각을 함께 낸다. 읽는 쪽은 꼬리표마다 «잰 시각이 가장 늦은» 값을 본다.
     this.metrics.setStockAllocationDrift(
-      [...this.driftedLinesByDatabase.values()].reduce((total, lines) => total + lines, 0),
+      this.dbService.currentDatabaseKey() ?? 'default',
+      summary.driftedLines,
+      new Date(),
     );
 
     if (summary.driftedLines === 0) {

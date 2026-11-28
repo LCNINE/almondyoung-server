@@ -98,11 +98,23 @@ export async function readAllocationInputs(trx: DbTx, keys?: readonly StockKey[]
   `)) as unknown as DemandRow[];
   if (demandRows.length === 0) return [];
 
-  // 실물과 예약 합은 한 문장에서 읽는다 — 따로 읽으면 그 사이에 출고 소모가 커밋돼 torn read 가 난다
+  // 실물과 예약 합은 한 문장에서 읽는다 — 따로 읽으면 그 사이에 출고 소모가 커밋돼 torn read 가 난다.
+  // 수요 줄에 붙은 예약 합은 키마다 다시 훑지 않고 한 번의 GROUP BY 로 낸다(키 × 줄이 되지 않게).
   const totalRows = (await trx.execute(sql`
     WITH demand AS (
       SELECT line.id AS line_id, shipment.warehouse_id, line.sku_id
       ${demandLinesSql(keys)}
+    ),
+    stock_key AS (
+      SELECT DISTINCT warehouse_id, sku_id FROM demand
+    ),
+    demand_reserved AS (
+      SELECT demand.warehouse_id, demand.sku_id, SUM(reservation.quantity) AS quantity
+        FROM demand
+        JOIN stock_reservations reservation
+          ON reservation.shipment_line_id = demand.line_id
+         AND reservation.status = 'confirmed'
+       GROUP BY demand.warehouse_id, demand.sku_id
     )
     SELECT stock_key.warehouse_id,
            stock_key.sku_id,
@@ -118,15 +130,11 @@ export async function readAllocationInputs(trx: DbTx, keys?: readonly StockKey[]
                 AND reservation.warehouse_id = stock_key.warehouse_id
                 AND reservation.status = 'confirmed'
            ), 0) AS reserved,
-           COALESCE((
-             SELECT SUM(reservation.quantity) FROM stock_reservations reservation
-              WHERE reservation.status = 'confirmed'
-                AND reservation.shipment_line_id IN (
-                  SELECT demand.line_id FROM demand
-                   WHERE demand.warehouse_id = stock_key.warehouse_id AND demand.sku_id = stock_key.sku_id
-                )
-           ), 0) AS demand_reserved
-      FROM (SELECT DISTINCT warehouse_id, sku_id FROM demand) stock_key
+           COALESCE(demand_reserved.quantity, 0) AS demand_reserved
+      FROM stock_key
+      LEFT JOIN demand_reserved
+        ON demand_reserved.warehouse_id = stock_key.warehouse_id
+       AND demand_reserved.sku_id = stock_key.sku_id
   `)) as unknown as TotalsRow[];
 
   const handedOverLineIds = await loadSellmateLineIds(trx, [...new Set(demandRows.map((row) => row.shipment_id))]);
