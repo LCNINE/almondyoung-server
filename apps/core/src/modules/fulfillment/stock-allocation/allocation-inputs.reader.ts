@@ -155,7 +155,9 @@ export async function readAllocationInputs(trx: DbTx, keys?: readonly StockKey[]
     if (!lines) return [];
     const onHand = Number(row.on_hand);
     const pinnedQty = Number(row.reserved) - Number(row.demand_reserved);
-    return [{ warehouseId: row.warehouse_id, skuId: row.sku_id, onHand, pinnedQty, freeQty: onHand - pinnedQty, lines }];
+    return [
+      { warehouseId: row.warehouse_id, skuId: row.sku_id, onHand, pinnedQty, freeQty: onHand - pinnedQty, lines },
+    ];
   });
 }
 
