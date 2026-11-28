@@ -107,6 +107,13 @@ export class MetricsService implements OnModuleInit {
     registers: [register],
   });
 
+  // 재고 배정 판정 — 저장된 배정(수요 줄의 확정 예약)이 배정 함수 결과와 다른 줄 수(직전 판정, 전 테넌트 DB 합).
+  private readonly stockAllocationDriftGauge = new Gauge({
+    name: 'wms_stock_allocation_drift_lines',
+    help: 'Number of draft shipment lines whose confirmed reservation differs from the allocation function (last judge)',
+    registers: [register],
+  });
+
   private readonly zombieReservationsHealedCounter = new Counter({
     name: 'wms_zombie_reservations_healed_total',
     help: 'Cumulative number of zombie reservations released by reconciliation',
@@ -241,6 +248,11 @@ export class MetricsService implements OnModuleInit {
   /** 직전 좀비 대사에서 탐지된 예약 행 수 — 정상 실행도 0 을 써서 이전 값 잔존을 막는다. */
   setZombieReservations(count: number) {
     this.zombieReservationsGauge.set(count);
+  }
+
+  /** 직전 재고 배정 판정에서 함수 결과와 달랐던 줄 수 — 정상 실행도 0 을 써서 이전 값 잔존을 막는다. */
+  setStockAllocationDrift(lines: number) {
+    this.stockAllocationDriftGauge.set(lines);
   }
 
   /** 대사로 release 한 좀비 예약 누적 수. */

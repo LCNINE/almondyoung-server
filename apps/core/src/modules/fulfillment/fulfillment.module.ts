@@ -90,6 +90,7 @@ import { StockPriorityController } from './controllers/stock-priority.controller
 import { StockPriorityManager } from './stock-priority/stock-priority.manager';
 import { StockPriorityReader } from './stock-priority/stock-priority.reader';
 import { StockPriorityService } from './stock-priority/stock-priority.service';
+import { StockAllocationJudge } from './stock-allocation/stock-allocation.judge';
 import { DirectDeliveryController } from './controllers/direct-delivery.controller';
 import { OneOrderDirectManager } from './supplier-shipment/one-order-direct/one-order-direct.manager';
 import { OneOrderDirectReader } from './supplier-shipment/one-order-direct/one-order-direct.reader';
@@ -260,6 +261,7 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     StockPriorityReader,
     StockPriorityManager,
     StockPriorityService,
+    StockAllocationJudge,
     OneOrderDirectReader,
     OneOrderDirectManager,
     OneOrderDirectService,
