@@ -23,6 +23,7 @@ describeIfDb('재고 배정 잠금 절차가 기대는 사실 (DB integration)',
   let clientA: postgres.Sql;
   let clientB: postgres.Sql;
   let dbA: PostgresJsDatabase<typeof wmsSchema>;
+  let dbB: PostgresJsDatabase<typeof wmsSchema>;
   const rowName = `allocation-lock-facts-${randomUUID()}`;
 
   class GiveUp extends Error {}
@@ -30,7 +31,7 @@ describeIfDb('재고 배정 잠금 절차가 기대는 사실 (DB integration)',
 
   beforeAll(async () => {
     ({ sql: clientA, db: dbA } = makeDb(DATABASE_URL as string));
-    ({ sql: clientB } = makeDb(DATABASE_URL as string));
+    ({ sql: clientB, db: dbB } = makeDb(DATABASE_URL as string));
     await clientB`INSERT INTO cron_runs (name, period_at, claimed_by) VALUES (${rowName}, '2026-01-01T00:00:00Z', 'spec')`;
   });
 
@@ -45,22 +46,26 @@ describeIfDb('재고 배정 잠금 절차가 기대는 사실 (DB integration)',
   /** 다른 연결이 그 행을 기다리지 않고 잠글 수 있는가. */
   async function otherCanLockRow(): Promise<boolean> {
     try {
-      await clientB.begin(async (b) => {
-        await b`SELECT name FROM cron_runs WHERE name = ${rowName} FOR UPDATE NOWAIT`;
-      });
+      await dbB.transaction((b) =>
+        b.execute(sql`SELECT name FROM cron_runs WHERE name = ${rowName} FOR UPDATE NOWAIT`),
+      );
       return true;
     } catch (error) {
-      if ((error as { code?: string }).code === '55P03') return false;
+      // 55P03 = lock_not_available. drizzle 이 드라이버 오류를 cause 로 감싼다
+      const code =
+        (error as { code?: string; cause?: { code?: string } }).cause?.code ?? (error as { code?: string }).code;
+      if (code === '55P03') return false;
       throw error;
     }
   }
 
   /** 다른 연결이 그 (SKU, 창고) advisory 잠금을 잡을 수 있는가. */
   async function otherCanLockStock(skuId: string, warehouseId: string): Promise<boolean> {
-    const [row] = await clientB.begin(
-      (b) => b<{ ok: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext(${`${skuId}:${warehouseId}`})) AS ok`,
+    const rows = await dbB.transaction((b) =>
+      b.execute(sql`SELECT pg_try_advisory_xact_lock(hashtext(${`${skuId}:${warehouseId}`})) AS ok`),
     );
-    return row.ok;
+    // execute() 원시 결과 타이핑 — warehouse-availability.ts 와 같은 문서화된 캐스트
+    return (rows as unknown as Array<{ ok: boolean }>)[0].ok;
   }
 
   /** 바깥 트랜잭션을 연 채로 `fn` 을 돌리고, 끝에 바깥 트랜잭션을 되돌린다. */
