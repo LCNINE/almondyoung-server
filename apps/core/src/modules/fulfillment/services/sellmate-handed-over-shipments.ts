@@ -17,12 +17,25 @@ import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export async function loadSellmateShipmentIds(trx: DbTx, shipmentIds: readonly string[]): Promise<Set<string>> {
+  return new Set((await loadSellmateLines(trx, shipmentIds)).map((line) => line.shipmentId));
+}
+
+/** 같은 판정을 줄 단위로 — 주어진 상자들의 줄 가운데 셀메이트 줄의 id. 재고 배정이 줄마다 «넘긴 주문인가»를 읽는다. */
+export async function loadSellmateLineIds(trx: DbTx, shipmentIds: readonly string[]): Promise<Set<string>> {
+  return new Set((await loadSellmateLines(trx, shipmentIds)).map((line) => line.lineId));
+}
+
+async function loadSellmateLines(
+  trx: DbTx,
+  shipmentIds: readonly string[],
+): Promise<Array<{ lineId: string; shipmentId: string }>> {
   if (shipmentIds.length === 0) {
-    return new Set();
+    return [];
   }
 
   const candidates = await trx
     .select({
+      lineId: wmsTables.shipmentLines.id,
       shipmentId: wmsTables.shipmentLines.shipmentId,
       salesOrderLineId: wmsTables.fulfillmentOrderItems.salesOrderLineId,
     })
@@ -42,7 +55,7 @@ export async function loadSellmateShipmentIds(trx: DbTx, shipmentIds: readonly s
     .where(inArray(wmsTables.shipmentLines.shipmentId, [...shipmentIds]));
 
   if (candidates.length === 0) {
-    return new Set();
+    return [];
   }
 
   // 출고 품목의 판매주문 줄 참조는 문자열이라 조인하면 인덱스를 못 쓴다 — 기본키로 따로 찾는다
@@ -67,9 +80,7 @@ export async function loadSellmateShipmentIds(trx: DbTx, shipmentIds: readonly s
           );
   const exchangeLineIds = new Set(exchangeRows.map((row) => row.id));
 
-  return new Set(
-    candidates.flatMap(({ shipmentId, salesOrderLineId }) =>
-      salesOrderLineId !== null && exchangeLineIds.has(salesOrderLineId) ? [] : [shipmentId],
-    ),
+  return candidates.flatMap(({ lineId, shipmentId, salesOrderLineId }) =>
+    salesOrderLineId !== null && exchangeLineIds.has(salesOrderLineId) ? [] : [{ lineId, shipmentId }],
   );
 }
