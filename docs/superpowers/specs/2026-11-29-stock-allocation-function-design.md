@@ -232,6 +232,10 @@ settle 은 한 SKU 를 기다리는 **여러 상자**의 예약 행·`reserved_q
 지켜야 할 것: `plan`(draft → planned)이 «전량 예약»을 확인하는 순간과 settle 이 그 상자의 재고를 빼는 순간이 겹치지 않는다
 (둘 다 그 상자 묶음 잠금 아래에 있다). 동시성 통합 스펙으로 지킨다 — 통합 스펙 컨벤션(`describeIfDb`, `--runInBand`)을 따른다.
 
+**확인된 사실(1단계, `fulfillment/stock-allocation/allocation-lock-facts.integration.spec.ts`)**: 이 저장소의 트랜잭션 방식
+(drizzle `tx.transaction` = savepoint, postgres.js)에서 savepoint 안에서 잡은 행 잠금과 advisory xact 잠금은 그 savepoint 를 되돌리면 풀리고,
+되돌리지 않으면 바깥 트랜잭션이 끝날 때까지 잡혀 있다. 위 절차 2~3 은 이 사실에 기댄다.
+
 ### 11. 지우는 것
 
 - 10초 워커(`fulfillment-order-reservation-retry.worker.ts`), 입고 직후 재시도(`arrival-reservation-retry.ts`·`InboundArrivalFollowUp` 의 그 호출),
