@@ -1,44 +1,24 @@
-import { DbTx } from '../../inventory/schema/inventory.schema';
-import { selectConfirmedReservationQtyByLine, ShipmentLineRow, ShipmentRow } from './shipment-aggregate';
-import type { ShipmentReservationService } from './shipment-reservation.service';
+import { ShipmentLineRow, ShipmentRow } from './shipment-aggregate';
 import type { ManifestWriter } from '../shipment/shipment-manifest-edit';
 import { shipmentOwnerOf } from '../shipment/shipment-owner';
 
-export function confirmedReservationReleaseForCancellation(
-  lineQty: number,
-  confirmedQty: number,
-  cancelQty: number,
-): number {
-  return Math.max(0, cancelQty - (lineQty - confirmedQty));
-}
-
 /**
- * 작성 중 박스의 줄을 줄인다 — 남는 줄 수량을 넘는 확정 예약만 먼저 놓고, 줄을 줄이거나 통째로 빠지는 줄은 묘비 박스로
- * 옮긴다(줄 수량 0 은 CHECK 가 막는다). FO 항목은 건드리지 않는다: 고객 취소는 canceledQty 를, 구성 변경은 qty 를 줄이고
+ * 작성 중 박스의 줄을 줄인다 — 줄 수량을 줄이거나, 통째로 빠지는 줄은 묘비 박스로 옮긴다(줄 수량 0 은 CHECK 가 막는다).
+ * 예약은 건드리지 않는다: 줄 쓰기가 끝난 뒤 부르는 쪽이 그 (창고, SKU)를 맞추면(`StockAllocationSettler.settle`)
+ * 줄인 줄은 줄 수량 안으로 줄고, 묘비로 옮긴 줄의 예약은 살아 있지 않은 상자의 떠돌이라 풀린다(재고 배정 설계 §4).
+ * FO 항목은 건드리지 않는다: 고객 취소는 canceledQty 를, 구성 변경은 qty 를 줄이고
  * 그 차이가 «고객 취소»로 읽히느냐를 가른다(#1063 스펙 §6.3). 박스 상태는 호출자 몫이고, manifestVersion·recompute 는
  * 구성 편집의 문(`editShipmentManifest`)이 끝맺음에서 한다 — 그래서 문이 준 쓰기 도구로만 줄을 바꾼다.
- * 예약 해제(releasePartial)가 불변식을 검사하므로 줄·FO 항목을 바꾸기 전에 끝낸다.
  */
 export async function shrinkDraftLines(
-  reservations: ShipmentReservationService,
   writer: ManifestWriter,
   input: {
     shipment: ShipmentRow;
     lines: ReadonlyArray<{ line: ShipmentLineRow; qty: number }>;
-    reason: string;
     actorId: string;
     wholeShipment: boolean;
   },
-  tx: DbTx,
 ): Promise<{ tombstone: ShipmentRow | null }> {
-  const confirmed = await selectConfirmedReservationQtyByLine(
-    tx,
-    input.lines.map((entry) => entry.line.id),
-  );
-  for (const { line, qty } of input.lines) {
-    const releaseQty = confirmedReservationReleaseForCancellation(line.qty, confirmed.get(line.id) ?? 0, qty);
-    if (releaseQty > 0) await reservations.releasePartial(line.id, releaseQty, input.reason, tx);
-  }
   // 박스 전체를 비우는 취소는 줄을 옮기지 않고 박스째 canceled 로 둔다(호출자가 상태를 바꾼다)
   if (input.wholeShipment) return { tombstone: null };
 

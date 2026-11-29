@@ -103,6 +103,7 @@ describeIfDb('Outbound V2 release scenarios', () => {
       workflow,
       assembleBoxWithdrawal(dbService),
       createCheckpointsForTesting(),
+      wired.allocationSettler,
     );
     consolidation = new ConsolidationService(
       dbService,
@@ -343,6 +344,7 @@ describeIfDb('Outbound V2 release scenarios', () => {
       workflow,
       assembleBoxWithdrawal(dbService),
       createCheckpointsForTesting(),
+      logistics.allocationSettler,
     );
     const localConsolidation = new ConsolidationService(
       dbService,

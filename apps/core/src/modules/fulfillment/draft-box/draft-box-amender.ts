@@ -1,10 +1,9 @@
 import { classifyOperationReason } from '../shipment/shipment-operation-reasons';
 import { ConflictException, Injectable } from '@nestjs/common';
 import { DbService, InjectTypedDb } from '@app/db';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { AuditService } from '../../inventory/shared/services/audit.service';
-import { acquireStockAvailabilityLocks } from '../../inventory/shared/locks/stock-availability-lock';
 import { canonicalFulfillmentRequestHash } from '../services/fulfillment-command.service';
 import { FulfillmentInvariantService } from '../services/fulfillment-invariant.service';
 import { ShipmentReservationService } from '../services/shipment-reservation.service';
@@ -24,6 +23,9 @@ import {
 import { editShipmentManifest, lockedAggregateOf, ManifestWriter } from '../shipment/shipment-manifest-edit';
 import { BoxTarget, diffBox } from './box-target';
 import { warehouseIdOf } from '../shipment/shipment-owner';
+import { StockAllocationSettler } from '../stock-allocation/allocation-settler';
+import { tierForNewItem } from '../stock-allocation/new-item-tier';
+import type { AllocationTier } from '../stock-allocation/allocate';
 
 export interface AmendResult {
   changed: boolean;
@@ -35,6 +37,7 @@ export interface AmendResult {
 /**
  * 작성 중(draft) 박스를 목표 내용에 맞춘다(#1063 스펙 §6.3). 라인 구성 변경과 S2(주문 수정 전파)가 같은 실행부를 쓴다.
  * 줄어든 수량은 FO 항목 qty 를 줄인다 — canceledQty 는 고객 취소로 읽혀(출고 완료 판정·환불) 쓰면 안 된다.
+ * 예약은 줄마다 잡거나 놓지 않는다 — 줄 쓰기가 다 끝난 뒤 바뀐 줄의 (창고, SKU)를 한 번 맞춘다(재고 배정 설계 §5).
  */
 @Injectable()
 export class DraftBoxAmender {
@@ -44,6 +47,7 @@ export class DraftBoxAmender {
     private readonly reservations: ShipmentReservationService,
     private readonly invariant: FulfillmentInvariantService,
     private readonly audit: AuditService,
+    private readonly allocationSettler: StockAllocationSettler,
   ) {}
 
   async amend(
@@ -154,15 +158,6 @@ export class DraftBoxAmender {
       });
     }
 
-    // FO 생성과 같은 규칙: 재고 키를 SKU 정렬 순으로 먼저 잡는다(예약 해제·추가가 다시 들어와도 안전)
-    await acquireStockAvailabilityLocks(
-      trx,
-      [
-        ...diff.decreases.map((entry) => lineOf(entry.shipmentLineId).skuId),
-        ...diff.increases.map((entry) => entry.skuId),
-      ].map((skuId) => ({ skuId, warehouseId })),
-    );
-
     const before = shipmentSnapshot(aggregate);
     const operation = await createShipmentOperation(trx, {
       type: 'amend',
@@ -178,21 +173,15 @@ export class DraftBoxAmender {
       before,
     });
 
-    // 줄어듦 먼저 — 늘림의 reservePartial 이 불변식(qty = 정산 + 활성 줄)을 검사하기 전에 줄·FO 항목이 맞아야 한다
+    // 줄어듦 먼저, 늘림 나중 — 줄 쓰기가 다 끝난 뒤 한 번 맞춘다
     let tombstone: ShipmentRow | null = null;
     if (diff.decreases.length > 0) {
-      ({ tombstone } = await shrinkDraftLines(
-        this.reservations,
-        writer,
-        {
-          shipment: aggregate.shipment,
-          lines: diff.decreases.map((entry) => ({ line: lineOf(entry.shipmentLineId), qty: entry.qty })),
-          reason,
-          actorId: actor.id,
-          wholeShipment: false,
-        },
-        trx,
-      ));
+      ({ tombstone } = await shrinkDraftLines(writer, {
+        shipment: aggregate.shipment,
+        lines: diff.decreases.map((entry) => ({ line: lineOf(entry.shipmentLineId), qty: entry.qty })),
+        actorId: actor.id,
+        wholeShipment: false,
+      }));
       const decreaseByItem = new Map<string, number>();
       for (const entry of diff.decreases) {
         const itemId = lineOf(entry.shipmentLineId).fulfillmentOrderItemId;
@@ -206,33 +195,46 @@ export class DraftBoxAmender {
       }
     }
 
-    const toReserve: Array<{ shipmentLineId: string; qty: number }> = [];
     for (const entry of diff.increases) {
       if (entry.shipmentLineId) {
         const line = lineOf(entry.shipmentLineId);
         // (FO, 라인, SKU) 항목은 유일하지 않다 — 줄이 매달린 그 항목을 늘려야 불변식(항목 qty = 활성 줄 합)이 맞는다
         await this.growKnownItem(trx, line.fulfillmentOrderItemId, entry.qty);
         await writer.setLineQty(line.id, shipmentId, line.qty + entry.qty);
-        toReserve.push({ shipmentLineId: line.id, qty: entry.qty });
       } else {
         const fulfillmentOrderId = this.fulfillmentOrderOfLine(aggregate, entry.salesOrderLineId);
-        const itemId = await this.growItem(trx, fulfillmentOrderId, entry.salesOrderLineId, entry.skuId, entry.qty);
-        const inserted = await writer.addLine(shipmentId, {
+        // 같은 판매 줄의 줄이 이번에 줄어들며 새 SKU 가 생기면 그 항목을 «대신»한다(SKU 교체) — 그 순위를 물려받는다
+        const replacedItemIds = diff.decreases
+          .map((decrease) => lineOf(decrease.shipmentLineId))
+          .filter((line) => line.salesOrderLineId === entry.salesOrderLineId)
+          .map((line) => line.fulfillmentOrderItemId);
+        const itemId = await this.growItem(trx, fulfillmentOrderId, entry.salesOrderLineId, entry.skuId, entry.qty, {
+          replacedItemIds,
+        });
+        await writer.addLine(shipmentId, {
           fulfillmentOrderItemId: itemId,
           skuId: entry.skuId,
           qty: entry.qty,
         });
-        toReserve.push({ shipmentLineId: inserted.id, qty: entry.qty });
       }
-    }
-    // 재고가 모자라면 가능한 만큼만 잡힌다 — FO 생성과 같이 거절하지 않고 박스는 draft 로 남는다(스펙 §7.3)
-    for (const entry of toReserve.sort((a, b) => a.shipmentLineId.localeCompare(b.shipmentLineId))) {
-      await this.reservations.reservePartial(entry.shipmentLineId, entry.qty, trx);
     }
 
     for (const fulfillmentOrderId of aggregate.fulfillmentOrderIds) {
       await this.recomputeTotals(trx, fulfillmentOrderId);
     }
+
+    // 줄 쓰기가 다 끝난 뒤, 문의 끝맺음 «전»에 한 번 맞춘다 — 줄인 줄의 확정 예약이 줄 수량을 넘는 채로 끝맺음의
+    // 재계산(불변식: 확정 ≤ 줄 수량)을 만나면 안 된다. 묘비로 옮긴 줄의 예약은 떠돌이로 풀리고, 늘린 줄·새 줄은 발견 순에 따라 받는다.
+    // 재고가 모자라면 가능한 만큼만 받는다 — FO 생성과 같이 거절하지 않고 박스는 draft 로 남는다(스펙 §7.3)
+    const skuIds = new Set([
+      ...diff.decreases.map((entry) => lineOf(entry.shipmentLineId).skuId),
+      ...diff.increases.map((entry) => entry.skuId),
+    ]);
+    await this.allocationSettler.settle(
+      [...skuIds].map((skuId) => ({ warehouseId, skuId })),
+      { kind: 'shipment', operation: 'amend', shipmentId },
+      trx,
+    );
     return { changed: true, operationId: operation.id, before, tombstone };
   }
 
@@ -251,13 +253,17 @@ export class DraftBoxAmender {
       .where(eq(items.id, fulfillmentOrderItemId));
   }
 
-  /** (FO, 라인, SKU) 항목의 수요를 늘린다. 없으면 같은 라인의 항목을 본떠 만든다 — qty 0 으로 대체됐던 항목도 되살린다. */
+  /**
+   * (FO, 라인, SKU) 항목의 수요를 늘린다. 없으면 같은 라인의 항목을 본떠 만든다 — qty 0 으로 대체됐던 항목도 되살린다(순위는 그대로).
+   * 새로 만드는 항목의 순위는 `tierForNewItem` 이 정한다(재고 배정 설계 §3).
+   */
   private async growItem(
     trx: DbTx,
     fulfillmentOrderId: string,
     salesOrderLineId: string,
     skuId: string,
     qty: number,
+    lineage: { replacedItemIds: readonly string[] },
   ): Promise<string> {
     const items = wmsTables.fulfillmentOrderItems;
     const sameLine = and(
@@ -281,6 +287,7 @@ export class DraftBoxAmender {
       .orderBy(asc(items.id))
       .limit(1);
     if (!template) throw new Error(`No fulfillment item to copy for line ${salesOrderLineId}`);
+    const allocationTier = await this.tierOfNewItem(trx, fulfillmentOrderId, lineage.replacedItemIds);
     const [inserted] = await trx
       .insert(items)
       .values({
@@ -291,9 +298,36 @@ export class DraftBoxAmender {
         skuId,
         qty,
         status: 'pending',
+        allocationTier,
       })
       .returning({ id: items.id });
     return inserted.id;
+  }
+
+  /**
+   * 새 항목의 순위 — 대신하는 항목들이 한 순위면 그것을 물려받고, 대신하는 항목이 없거나 순위가 섞였으면
+   * 그 출고주문의 살아 있는 항목(qty − 취소 > 0) 규칙을 쓴다. 보류한 주문에 생긴 항목이 조용히 재고를 잡지 않게.
+   */
+  private async tierOfNewItem(
+    trx: DbTx,
+    fulfillmentOrderId: string,
+    replacedItemIds: readonly string[],
+  ): Promise<AllocationTier> {
+    const items = wmsTables.fulfillmentOrderItems;
+    const replaced =
+      replacedItemIds.length === 0
+        ? []
+        : await trx
+            .select({ tier: items.allocationTier })
+            .from(items)
+            .where(inArray(items.id, [...replacedItemIds]));
+    const [first, ...rest] = replaced.map((row) => row.tier);
+    const replaces = first !== undefined && rest.every((tier) => tier === first) ? first : undefined;
+    const siblings = await trx
+      .select({ tier: items.allocationTier })
+      .from(items)
+      .where(and(eq(items.fulfillmentOrderId, fulfillmentOrderId), gt(sql`${items.qty} - ${items.canceledQty}`, 0)));
+    return tierForNewItem({ replaces, siblings: siblings.map((row) => row.tier) });
   }
 
   private async recomputeTotals(trx: DbTx, fulfillmentOrderId: string): Promise<void> {

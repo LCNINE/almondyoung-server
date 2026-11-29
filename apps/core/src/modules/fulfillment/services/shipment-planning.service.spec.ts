@@ -7,11 +7,7 @@ import { ReviseShipmentRecipientDto, SplitShipmentDto } from '../dto/shipment-pl
 import { ShipmentPlanningController } from '../controllers/shipment-planning.controller';
 import { canonicalFulfillmentRequestHash } from './fulfillment-command.service';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
-import {
-  confirmedReservationReleaseForCancellation,
-  resolveRecipientRevision,
-  ShipmentPlanningService,
-} from './shipment-planning.service';
+import { resolveRecipientRevision, ShipmentPlanningService } from './shipment-planning.service';
 
 function planningHarness(checkpoints: PermissionCheckpoints = createCheckpointsForTesting()) {
   const execute = jest.fn((input: { canonicalRequest: unknown }) => Promise.resolve(input.canonicalRequest));
@@ -24,6 +20,7 @@ function planningHarness(checkpoints: PermissionCheckpoints = createCheckpointsF
     { assertV2MutationAllowed: jest.fn() } as never,
     {} as never,
     checkpoints,
+    {} as never,
   );
   return { service, execute };
 }
@@ -73,12 +70,6 @@ describe('ShipmentPlanningService command boundary', () => {
   const actor = { id: 'operator-from-jwt', roles: ['warehouse_operator'] };
   const firstLineId = '00000000-0000-4000-8000-000000000001';
   const secondLineId = '00000000-0000-4000-8000-000000000002';
-
-  it('cancels unreserved quantity before releasing confirmed reservations', () => {
-    expect(confirmedReservationReleaseForCancellation(10, 6, 4)).toBe(0);
-    expect(confirmedReservationReleaseForCancellation(10, 6, 6)).toBe(2);
-    expect(confirmedReservationReleaseForCancellation(10, 10, 4)).toBe(4);
-  });
 
   it('normalizes split moves before hashing so client array order is immaterial', async () => {
     const first = planningHarness();

@@ -25,6 +25,9 @@ import { FulfillmentWorkflowGate } from './fulfillment-workflow-gate.service';
 import { ShipmentPlanningService } from './shipment-planning.service';
 import * as op from '../order-progress/__support__/order-progress.fixtures';
 import { assembleBoxWithdrawal } from './__support__/box-withdrawal-wiring';
+import { MetricsService } from '../../inventory/shared/services/metrics.service';
+import { addOrder, Box, seedWorld, World } from '../stock-allocation/__support__/allocation-world';
+import { StockAllocationJudge } from '../stock-allocation/stock-allocation.judge';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -54,6 +57,7 @@ describeIfDb('ShipmentPlanningService (DB integration)', () => {
       new FulfillmentWorkflowGate(new ConfigService({ FULFILLMENT_WORKFLOW_MODE: 'v2' })),
       assembleBoxWithdrawal(dbService),
       createCheckpointsForTesting(),
+      logistics.allocationSettler,
     );
   }
 
@@ -1852,6 +1856,85 @@ describeIfDb('ShipmentPlanningService (DB integration)', () => {
         const first2 = await planning.split(fixture2.shipment.id, coded, key2, actor, tx);
         const replay2 = await planning.split(fixture2.shipment.id, coded, key2, actor, tx);
         expect(replay2.operationId).toBe(first2.operationId);
+      });
+    });
+  });
+  /** 줄을 줄이거나 전부 취소한 뒤 배정을 맞춘다 (재고 배정 설계 §4·§5) */
+  describe('취소 뒤 배정 맞추기', () => {
+    async function boxLine(tx: DbTx, box: Box) {
+      const [line] = await tx.select().from(wmsTables.shipmentLines).where(eq(wmsTables.shipmentLines.id, box.lineId));
+      const [shipment] = await tx.select().from(wmsTables.shipments).where(eq(wmsTables.shipments.id, box.shipmentId));
+      return { line, shipment };
+    }
+
+    async function cancel(tx: DbTx, box: Box, qty: number) {
+      const { line, shipment } = await boxLine(tx, box);
+      return planning.cancelOutstanding(
+        box.shipmentId,
+        {
+          expectedManifestVersion: shipment.manifestVersion,
+          reason: '배정 맞추기 취소',
+          lines: [{ shipmentLineId: line.id, expectedLineVersion: line.lineVersion, qty }],
+        },
+        `cancel-${randomUUID()}`,
+        actor,
+        null,
+        tx,
+      );
+    }
+
+    async function confirmedOf(tx: DbTx, lineId: string): Promise<number> {
+      const rows = await tx
+        .select({ quantity: wmsTables.stockReservations.quantity })
+        .from(wmsTables.stockReservations)
+        .where(
+          and(
+            eq(wmsTables.stockReservations.shipmentLineId, lineId),
+            eq(wmsTables.stockReservations.status, 'confirmed'),
+          ),
+        );
+      return rows.reduce((total, row) => total + row.quantity, 0);
+    }
+
+    async function driftOf(tx: DbTx, world: World) {
+      const judge = new StockAllocationJudge(makeDbService(db), {
+        setStockAllocationDrift: () => undefined,
+      } as unknown as MetricsService);
+      const summary = await judge.judgeIn(tx, [world]);
+      return { driftedLines: summary.driftedLines, strayReservations: summary.strayReservations };
+    }
+
+    it('수량을 줄이면 놓은 재고가 같은 트랜잭션에서 다음 주문으로 간다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        // 재고 3. 먼저 발견한 A 가 3 을 다 쥐고, 뒤의 B 는 하나도 못 받았다
+        const world = await seedWorld(tx, 3);
+        const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
+        const b = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-02T00:00:00Z' });
+
+        await cancel(tx, a, 2);
+
+        expect((await boxLine(tx, a)).line).toMatchObject({ qty: 1, reservedQty: 1 });
+        expect([await confirmedOf(tx, a.lineId), await confirmedOf(tx, b.lineId)]).toEqual([1, 2]);
+        expect((await boxLine(tx, b)).line.reservedQty).toBe(2);
+        expect(await driftOf(tx, world)).toEqual({ driftedLines: 0, strayReservations: 0 });
+      });
+    });
+
+    it('줄을 전부 취소하면 예약이 풀리고 떠돌이가 남지 않는다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const world = await seedWorld(tx, 2);
+        const a = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z' });
+        const b = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-02T00:00:00Z' });
+
+        await cancel(tx, a, 2);
+
+        const canceled = await boxLine(tx, a);
+        expect(canceled.shipment.status).toBe('canceled');
+        expect(canceled.line.reservedQty).toBe(0);
+        expect(await confirmedOf(tx, a.lineId)).toBe(0);
+        // 풀린 재고는 같은 트랜잭션에서 다음 주문이 받는다
+        expect(await confirmedOf(tx, b.lineId)).toBe(2);
+        expect(await driftOf(tx, world)).toEqual({ driftedLines: 0, strayReservations: 0 });
       });
     });
   });

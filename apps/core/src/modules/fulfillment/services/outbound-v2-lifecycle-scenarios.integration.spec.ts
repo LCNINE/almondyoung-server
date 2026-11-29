@@ -147,6 +147,7 @@ describeIfDb('Outbound V2 lifecycle release scenarios', () => {
       workflow,
       assembleBoxWithdrawal(dbService),
       createCheckpointsForTesting(),
+      allocationSettlerFor(dbService, sellable),
     );
     const serviceRefs: { recall?: ShipmentRecallService } = {};
     const moduleRef = {

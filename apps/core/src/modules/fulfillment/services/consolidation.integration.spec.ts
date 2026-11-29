@@ -58,6 +58,7 @@ describeIfDb('V2 explicit shipment consolidation (DB integration)', () => {
       new FulfillmentWorkflowGate(new ConfigService({ FULFILLMENT_WORKFLOW_MODE: 'v2' })),
       assembleBoxWithdrawal(dbService),
       createCheckpointsForTesting(),
+      wired.allocationSettler,
     );
   });
 

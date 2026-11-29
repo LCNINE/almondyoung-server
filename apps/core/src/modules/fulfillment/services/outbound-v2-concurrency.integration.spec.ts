@@ -256,6 +256,7 @@ describeIfDb('Outbound V2 concurrency release gate (PostgreSQL integration)', ()
       new FulfillmentWorkflowGate(new ConfigService({ FULFILLMENT_WORKFLOW_MODE: 'v2' })),
       assembleBoxWithdrawal(dbService),
       createCheckpointsForTesting(),
+      logistics.allocationSettler,
     );
   }
 

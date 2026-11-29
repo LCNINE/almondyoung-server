@@ -63,6 +63,7 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
       wired.workflowGate,
       assembleBoxWithdrawal(dbService),
       createCheckpointsForTesting(),
+      wired.allocationSettler,
     );
     reader = new OutboundPreparationReader(
       dbService,

@@ -69,6 +69,7 @@ import {
   ShipmentRow,
 } from './shipment-aggregate';
 import { shrinkDraftLines } from './draft-line-shrink';
+import { StockAllocationSettler } from '../stock-allocation/allocation-settler';
 import { shipmentOwnerOf, warehouseIdOf } from '../shipment/shipment-owner';
 import { missingRecipientFields } from './recipient-completeness';
 import { isUntrustedExternalLine } from './external-line-identity';
@@ -129,8 +130,6 @@ function assertPositiveSafeInteger(name: string, value: number): void {
     throw new BadRequestException(`${name} must be a positive safe integer`);
   }
 }
-
-export { confirmedReservationReleaseForCancellation } from './draft-line-shrink';
 
 function sameJson(left: unknown, right: unknown): boolean {
   const normalize = (value: unknown): unknown => {
@@ -198,6 +197,7 @@ export class ShipmentPlanningService {
     private readonly workflowGate: FulfillmentWorkflowGate,
     private readonly withdrawals: BoxWithdrawalService,
     private readonly checkpoints: PermissionCheckpoints,
+    private readonly allocationSettler: StockAllocationSettler,
   ) {}
 
   async split(
@@ -1672,7 +1672,9 @@ export class ShipmentPlanningService {
   ): Promise<void> {
     const before = operationBefore ?? this.snapshot(aggregate);
     const shipmentId = aggregate.shipment.id;
-    // 일부 취소의 manifestVersion +1(SQL 증가식 — 앞선 재개봉 D2 의 +1 을 지우지 않는다)과 원본·묘비 재계산은 문의 끝맺음이 한다
+    // 일부 취소의 manifestVersion +1(SQL 증가식 — 앞선 재개봉 D2 의 +1 을 지우지 않는다)과 원본·묘비 재계산은 문의 끝맺음이 한다.
+    // 배정 맞추기는 줄 쓰기·전이가 다 끝난 뒤, 끝맺음 «전»에 문 안에서 한 번 한다 — 줄인 줄의 확정 예약이 줄 수량을 넘는 채로
+    // 끝맺음의 재계산(불변식: 확정 ≤ 줄 수량)을 만나면 안 되기 때문이다. 같은 트랜잭션이라 «끝에서 한 번»과 같은 뜻이다.
     const { tombstone, cancelWholeShipment } = await editShipmentManifest(
       this.manifestDeps(),
       { shipmentIds: [shipmentId], allow: ['draft'] },
@@ -1688,18 +1690,12 @@ export class ShipmentPlanningService {
         const totalShipmentQty = locked.lines.reduce((total, line) => total + line.qty, 0);
         const totalCanceledQty = current.reduce((total, entry) => total + entry.request.qty, 0);
         const wholeShipment = totalShipmentQty === totalCanceledQty;
-        const shrunk = await shrinkDraftLines(
-          this.reservations,
-          writer,
-          {
-            shipment: locked.shipment,
-            lines: current.map(({ request, line }) => ({ line, qty: request.qty })),
-            reason: dto.reason,
-            actorId: actor.id,
-            wholeShipment,
-          },
-          tx,
-        );
+        const shrunk = await shrinkDraftLines(writer, {
+          shipment: locked.shipment,
+          lines: current.map(({ request, line }) => ({ line, qty: request.qty })),
+          actorId: actor.id,
+          wholeShipment,
+        });
 
         const canceledByFoi = new Map<string, number>();
         for (const { request, line } of current) {
@@ -1722,18 +1718,21 @@ export class ShipmentPlanningService {
           shipment: locked.shipment,
           canceled: current.map(({ request, line }) => ({ line, qty: request.qty })),
         });
+        if (wholeShipment) {
+          await transitionShipments(tx, {
+            shipmentIds: [shipmentId],
+            from: ['draft'],
+            to: 'canceled',
+            stale: 'unreachable',
+          });
+        }
+        await this.settleCanceledBox(locked, tx);
         return { tombstone: shrunk.tombstone, cancelWholeShipment: wholeShipment };
       },
       tx,
     );
     if (cancelWholeShipment) {
-      await transitionShipments(tx, {
-        shipmentIds: [shipmentId],
-        from: ['draft'],
-        to: 'canceled',
-        stale: 'unreachable',
-      });
-      // 전량 취소는 줄을 옮기지 않아 문이 재계산하지 않는다 — 지금처럼 canceled 로 바꾼 뒤 부른다
+      // 전량 취소는 줄을 옮기지 않아 문이 재계산하지 않는다 — canceled 로 바꾸고 맞춘 뒤 불변식까지 본다
       await this.reservations.recompute(shipmentId, tx);
     }
 
@@ -1780,6 +1779,23 @@ export class ShipmentPlanningService {
     if (revision.update.entrancePassword !== undefined) {
       await writer.setEntrancePassword(shipmentId, revision.update.entrancePassword);
     }
+  }
+
+  /**
+   * 취소한 상자의 (창고, SKU)를 맞춘다 — 줄인 줄은 줄 수량 안으로, 묘비로 옮긴 줄과 전량 취소한 상자의 예약은 떠돌이로 풀리고
+   * 놓은 재고는 같은 트랜잭션에서 다음 줄이 받는다. 키는 취소한 줄만이 아니라 그 상자의 줄 전부다: 같은 명령이 앞에서
+   * planned·재계획 대기 상자를 draft 로 돌렸을 수 있고(취소 손질·대기 재개), 그러면 안 건드린 줄도 수요 줄로 돌아왔다.
+   * 입점사 상자는 우리 재고를 쓰지 않으므로 맞출 것이 없다.
+   */
+  private async settleCanceledBox(locked: ShipmentAggregate, tx: DbTx): Promise<void> {
+    const warehouseId = locked.shipment.warehouseId;
+    if (warehouseId === null) return;
+    const skuIds = [...new Set(locked.lines.map((line) => line.skuId))];
+    await this.allocationSettler.settle(
+      skuIds.map((skuId) => ({ warehouseId, skuId })),
+      { kind: 'shipment', operation: 'cancel', shipmentId: locked.shipment.id },
+      tx,
+    );
   }
 
   /** 구성 편집의 문이 쓰는 의존. 클래스 필드 초기화식에서 만들지 않는다(useDefineForClassFields). */

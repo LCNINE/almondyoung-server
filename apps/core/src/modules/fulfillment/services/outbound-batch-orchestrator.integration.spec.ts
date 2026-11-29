@@ -108,6 +108,7 @@ describeIfDb('OutboundBatchOrchestrator (DB integration)', () => {
       workflowGate,
       assembleBoxWithdrawal(dbService),
       createCheckpointsForTesting(),
+      logistics.allocationSettler,
     );
     const moduleRef = {
       get: jest.fn((token: unknown) => {

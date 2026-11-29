@@ -142,9 +142,15 @@ export async function editShipmentManifest<T>(
     },
     async setLineQty(lineId, shipmentId, qty, reservedQty) {
       assertTarget(shipmentId);
+      // reserved_qty 는 확정 예약 합의 투영이다. 줄 수량을 줄이는 순간 투영이 수량을 넘으면 CHECK(reserved ≤ qty)가 막으므로
+      // 따로 주지 않으면 수량 안으로 깎아 둔다 — 참값은 예약을 맞춘 뒤 끝맺음의 재계산(recompute)이 다시 쓴다
       const rows = await tx
         .update(L)
-        .set({ qty, reservedQty, lineVersion: sql`${L.lineVersion} + 1` })
+        .set({
+          qty,
+          reservedQty: reservedQty ?? sql`LEAST(${L.reservedQty}, ${qty})`,
+          lineVersion: sql`${L.lineVersion} + 1`,
+        })
         .where(and(eq(L.id, lineId), eq(L.shipmentId, shipmentId)))
         .returning({ id: L.id });
       if (rows.length !== 1) throw new Error(`editShipmentManifest: line ${lineId} is not in shipment ${shipmentId}`);

@@ -16,6 +16,7 @@ export function wireLineCompositionEdit(dbService: DbService<typeof wmsSchema>, 
     logistics.shipmentReservations,
     invariant,
     new AuditService(dbService),
+    logistics.allocationSettler,
   );
   const reader = new LineCompositionEditReader(dbService, logistics.productSkuMapping);
   const manager = new LineCompositionEditManager(

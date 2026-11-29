@@ -56,6 +56,7 @@ describeIfDb('재고 대기 순번 (reservation queue key, DB integration)', () 
       new FulfillmentWorkflowGate(new ConfigService({ FULFILLMENT_WORKFLOW_MODE: 'v2' })),
       assembleBoxWithdrawal(dbService),
       createCheckpointsForTesting(),
+      wired.allocationSettler,
     );
   });
 

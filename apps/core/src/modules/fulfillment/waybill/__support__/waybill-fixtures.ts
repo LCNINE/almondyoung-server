@@ -65,6 +65,7 @@ export function makeSeedDeps(db: PostgresJsDatabase<typeof wmsSchema>): SeedDeps
     workflowGate,
     assembleBoxWithdrawal(svc),
     createCheckpointsForTesting(),
+    wired.allocationSettler,
   );
   return {
     fulfillments: wired.fulfillments,

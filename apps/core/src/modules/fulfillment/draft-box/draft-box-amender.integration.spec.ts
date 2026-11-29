@@ -7,6 +7,9 @@ import { FulfillmentInvariantService } from '../services/fulfillment-invariant.s
 import { boxTarget } from './box-target';
 import { DraftBoxAmender } from './draft-box-amender';
 import { boxLinesOf, itemsOf, seedOrderWithDraftBox, seedStockedSku } from './__support__/draft-box-fixtures';
+import { MetricsService } from '../../inventory/shared/services/metrics.service';
+import { addOrder, addSku, Box, seedWorld, setTier, World } from '../stock-allocation/__support__/allocation-world';
+import { StockAllocationJudge } from '../stock-allocation/stock-allocation.judge';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -28,6 +31,7 @@ describeIfDb('DraftBoxAmender (#1063 스펙 §6.3)', () => {
       logistics.shipmentReservations,
       invariant,
       new AuditService(dbService),
+      logistics.allocationSettler,
     );
     return { logistics, amender };
   }
@@ -267,6 +271,122 @@ describeIfDb('DraftBoxAmender (#1063 스펙 §6.3)', () => {
           tx,
         ),
       ).rejects.toMatchObject({ response: expect.objectContaining({ code: 'BOX_NOT_DRAFT' }) });
+    });
+  });
+  /** 줄을 바꾼 뒤 배정을 맞춘다 (재고 배정 설계 §3·§5) — 창고 하나·SKU 하나에 주문 둘을 얹는다 */
+  describe('배정 맞추기', () => {
+    const judgeOf = () =>
+      new StockAllocationJudge(makeDbService(db), {
+        setStockAllocationDrift: () => undefined,
+      } as unknown as MetricsService);
+
+    async function salesOrderLineOf(tx: DbTx, box: Box): Promise<string> {
+      const [row] = await tx
+        .select({ salesOrderLineId: wmsTables.fulfillmentOrderItems.salesOrderLineId })
+        .from(wmsTables.shipmentLines)
+        .innerJoin(
+          wmsTables.fulfillmentOrderItems,
+          eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+        )
+        .where(eq(wmsTables.shipmentLines.id, box.lineId));
+      if (!row?.salesOrderLineId) throw new Error(`box line ${box.lineId} has no sales order line`);
+      return row.salesOrderLineId;
+    }
+
+    async function confirmedOf(tx: DbTx, shipmentId: string): Promise<number> {
+      return (await boxLinesOf(tx, shipmentId)).reduce((total, line) => total + line.reservedQty, 0);
+    }
+
+    async function noDrift(tx: DbTx, world: World, skuIds: string[] = [world.skuId]) {
+      const summary = await judgeOf().judgeIn(
+        tx,
+        skuIds.map((skuId) => ({ warehouseId: world.warehouseId, skuId })),
+      );
+      expect({ driftedLines: summary.driftedLines, strayReservations: summary.strayReservations }).toEqual({
+        driftedLines: 0,
+        strayReservations: 0,
+      });
+    }
+
+    it('수량을 줄이면 놓은 재고가 같은 트랜잭션에서 다음 주문으로 간다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { logistics, amender } = wire();
+        // 재고 4. 먼저 발견한 A 가 4 를 다 쥐고, 뒤의 B 는 하나도 못 받았다
+        const world = await seedWorld(tx, 4);
+        const a = await addOrder(tx, logistics, world, { qty: 4, discoveredAt: '2026-01-01T00:00:00Z' });
+        const b = await addOrder(tx, logistics, world, { qty: 2, discoveredAt: '2026-01-02T00:00:00Z' });
+        expect([await confirmedOf(tx, a.shipmentId), await confirmedOf(tx, b.shipmentId)]).toEqual([4, 0]);
+
+        await amender.amend(
+          a.shipmentId,
+          target(await salesOrderLineOf(tx, a), 2, [{ skuId: world.skuId, qtyPerUnit: 1 }]),
+          'it',
+          actor,
+          tx,
+        );
+
+        expect(await boxLinesOf(tx, a.shipmentId)).toMatchObject([{ qty: 2, reservedQty: 2 }]);
+        expect(await boxLinesOf(tx, b.shipmentId)).toMatchObject([{ qty: 2, reservedQty: 2 }]);
+        await noDrift(tx, world);
+      });
+    });
+
+    it('수량을 늘리면 발견 순에 따라 받는다 — 뒤 주문이 쥔 재고도 가져온다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { logistics, amender } = wire();
+        // 재고 4. A(01-01) 2, B(01-02) 2 — 둘 다 받았다
+        const world = await seedWorld(tx, 4);
+        const a = await addOrder(tx, logistics, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z' });
+        const b = await addOrder(tx, logistics, world, { qty: 2, discoveredAt: '2026-01-02T00:00:00Z' });
+
+        // A 의 1개당 수량을 2 로 — A 는 4 가 필요하고, 먼저 발견했으니 B 의 2 를 가져온다
+        await amender.amend(
+          a.shipmentId,
+          target(await salesOrderLineOf(tx, a), 2, [{ skuId: world.skuId, qtyPerUnit: 2 }]),
+          'it',
+          actor,
+          tx,
+        );
+
+        expect(await boxLinesOf(tx, a.shipmentId)).toMatchObject([{ qty: 4, reservedQty: 4 }]);
+        expect(await boxLinesOf(tx, b.shipmentId)).toMatchObject([{ qty: 2, reservedQty: 0 }]);
+        await noDrift(tx, world);
+      });
+    });
+
+    it('보류한 주문에서 SKU 를 바꾸면 새 항목도 보류다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { logistics, amender } = wire();
+        const world = await seedWorld(tx, 2);
+        const swapTo = await addSku(tx, world, 2);
+        const held = await addOrder(tx, logistics, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z' });
+        await setTier(tx, held, 'hold');
+        await logistics.allocationSettler.settle(
+          [{ warehouseId: world.warehouseId, skuId: world.skuId }],
+          { kind: 'tier-change', changeId: randomUUID() },
+          tx,
+        );
+
+        await amender.amend(
+          held.shipmentId,
+          target(await salesOrderLineOf(tx, held), 2, [{ skuId: swapTo, qtyPerUnit: 1 }]),
+          'it',
+          actor,
+          tx,
+        );
+
+        const items = await tx
+          .select({
+            skuId: wmsTables.fulfillmentOrderItems.skuId,
+            tier: wmsTables.fulfillmentOrderItems.allocationTier,
+          })
+          .from(wmsTables.fulfillmentOrderItems)
+          .where(eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, held.fulfillmentOrderId));
+        expect(items.find((item) => item.skuId === swapTo)?.tier).toBe('hold');
+        // 보류라 새 SKU 재고를 잡지 않는다
+        expect(await boxLinesOf(tx, held.shipmentId)).toMatchObject([{ skuId: swapTo, qty: 2, reservedQty: 0 }]);
+        await noDrift(tx, world, [world.skuId, swapTo]);
+      });
     });
   });
 });

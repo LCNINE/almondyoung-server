@@ -75,6 +75,7 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
       outboxPublisherFor(FULFILLMENT_V2_STREAM, dbService),
       outboxPublisherFor(FULFILLMENT_STREAM, dbService),
       outboxPublisherFor(CORE_ORDER_STREAM, dbService),
+      wired.allocationSettler,
     );
   });
 
@@ -398,6 +399,38 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
       await retryAll(tx);
       expect(await confirmed(tx, back.shipmentId)).toBe(2);
       expect(await confirmed(tx, later.shipmentId)).toBe(0);
+    });
+  });
+
+  it('직배에서 되받은 줄은 워커 없이 곧바로 재고를 받는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      // 재고 2. 먼저 발견한 target 이 2 를 쥐고, 뒤의 later 는 못 받았다
+      const world = await seedWorld(tx, 2);
+      const target = await addOrder(tx, world, 2, '2026-11-01T00:00:00Z');
+      const later = await addOrder(tx, world, 2, '2026-11-05T00:00:00Z');
+      expect([await confirmed(tx, target.shipmentId), await confirmed(tx, later.shipmentId)]).toEqual([2, 0]);
+
+      // 맡기면 옛 창고 상자가 대체되고, 놓은 재고는 같은 트랜잭션에서 later 가 받는다
+      const taken = await takeover(tx, world, target);
+      expect(taken.releasedQty).toBe(2);
+      expect(await confirmed(tx, target.shipmentId)).toBe(0);
+      expect(await confirmed(tx, later.shipmentId)).toBe(2);
+
+      // 되받으면 새 창고 상자가 먼저 발견한 주문이라 later 의 draft 재고를 곧바로 가져온다 — 워커를 돌리지 않는다
+      const back = await manager.returnToWarehouse(
+        taken.shipmentId,
+        { ...returnReason, expectedManifestVersion: await version(tx, taken.shipmentId) },
+        randomUUID(),
+        actor,
+        tx,
+      );
+      expect(await confirmed(tx, back.shipmentId)).toBe(2);
+      expect(await confirmed(tx, later.shipmentId)).toBe(0);
+      const [line] = await tx
+        .select({ reservedQty: wmsTables.shipmentLines.reservedQty })
+        .from(wmsTables.shipmentLines)
+        .where(eq(wmsTables.shipmentLines.shipmentId, back.shipmentId));
+      expect(line.reservedQty).toBe(2);
     });
   });
 

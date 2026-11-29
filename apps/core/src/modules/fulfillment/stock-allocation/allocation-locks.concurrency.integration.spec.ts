@@ -17,7 +17,7 @@ import { FulfillmentInvariantService } from '../services/fulfillment-invariant.s
 import { FulfillmentWorkflowGate } from '../services/fulfillment-workflow-gate.service';
 import { ShipmentPlanningService } from '../services/shipment-planning.service';
 import * as reservationModule from '../services/shipment-reservation.service';
-import { addOrder, addSku, addStock, Box, seedWorld, World } from './__support__/allocation-world';
+import { addOrder, addSku, addStock, Box, seedWorld, setDiscoveredAt, World } from './__support__/allocation-world';
 import { StockKey } from './allocation-inputs.reader';
 import { lockBoxesForStockChange, SETTLE_LOCK_ATTEMPTS, WidenLocks, withAllocationLocks } from './allocation-locks';
 import { StockAllocationSettler } from './allocation-settler';
@@ -116,6 +116,7 @@ describeIfDb('재고 배정 잠금 절차 — 동시성 (DB integration)', () =>
       new FulfillmentWorkflowGate(new ConfigService({ FULFILLMENT_WORKFLOW_MODE: 'v2' })),
       assembleBoxWithdrawal(dbService),
       createCheckpointsForTesting(),
+      wired.allocationSettler,
     );
   });
 
@@ -322,7 +323,9 @@ describeIfDb('재고 배정 잠금 절차 — 동시성 (DB integration)', () =>
       // 재고 5. A(3, 01-02) 가 3 을, B(4, 01-01) 가 2 를 쥐고 있다 — 함수는 A 1, B 4 를 준다
       const world = await newWorld(tx, 5);
       const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-02T00:00:00Z' });
-      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-01T00:00:00Z' });
+      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-03T00:00:00Z' });
+      // 만든 뒤 발견 시각을 앞당겨 저장된 배정과 함수 결과를 어긋나게 한다
+      await setDiscoveredAt(tx, b.salesOrderId, '2026-01-01T00:00:00Z');
       return { world, a, b };
     });
 

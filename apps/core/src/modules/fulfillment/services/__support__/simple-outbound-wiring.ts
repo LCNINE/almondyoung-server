@@ -8,6 +8,7 @@ import { InventoryCommandService } from '../../../inventory/core/services/invent
 import { LocationService } from '../../../inventory/core/services/location.service';
 import { StockEventStore } from '../../../inventory/core/repositories/stock-event.store';
 import { allocationSettlerFor } from '../../stock-allocation/__support__/settler-wiring';
+import { StockAllocationSettler } from '../../stock-allocation/allocation-settler';
 import { ProductSellableQuantityService } from '../../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { DbTx, wmsSchema } from '../../../inventory/schema/inventory.schema';
 import { outboxPublisherFor } from '../../outbox/__support__/outbox-publisher.factory';
@@ -121,6 +122,7 @@ export function assembleOutboundWithDb(dbService: DbService<typeof wmsSchema>) {
     workflowGate,
     withdrawals,
     createCheckpointsForTesting(),
+    new StockAllocationSettler(shipmentReservations, unified),
   );
   // orchestrator 의 moduleRef 는 배치를 떠난 박스의 대기 오퍼레이션 재개에만 쓰인다 — 취소는 위의 계획 서비스가 잇고,
   // 합포장(ConsolidationService)은 단순출고 경로가 닿지 않으므로 no-op stub 이면 된다.
