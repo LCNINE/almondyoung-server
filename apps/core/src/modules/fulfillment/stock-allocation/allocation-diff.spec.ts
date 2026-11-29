@@ -16,7 +16,7 @@ function line(overrides: Partial<DemandLine> & { lineId: string }): DemandLine {
 }
 
 function input(freeQty: number, lines: DemandLine[]): AllocationInput {
-  return { warehouseId: 'wh', skuId: 'sku', onHand: freeQty, pinnedQty: 0, freeQty, lines };
+  return { warehouseId: 'wh', skuId: 'sku', onHand: freeQty, pinnedQty: 0, freeQty, lines, strays: [] };
 }
 
 function drift(key: string, shipmentId: string, currentQty: number, targetQty: number): AllocationDrift {
@@ -101,6 +101,10 @@ describe('summarizeDrift', () => {
     expect(summarizeDrift(1, drifts).sample).toEqual(drifts.slice(0, 20));
   });
 
+  it('떠돌이 예약 수를 그대로 싣는다', () => {
+    expect(summarizeDrift(1, [], 3)).toMatchObject({ driftedLines: 0, strayReservations: 3 });
+  });
+
   it('차이가 없으면 전부 0 이고 sample 은 빈 배열이다', () => {
     expect(summarizeDrift(7, [])).toEqual({
       checkedKeys: 7,
@@ -112,6 +116,7 @@ describe('summarizeDrift', () => {
       qtyLosing: 0,
       qtyGaining: 0,
       gainOnlyKeys: 0,
+      strayReservations: 0,
       sample: [],
     });
   });

@@ -1,5 +1,6 @@
 import { sql, SQL } from 'drizzle-orm';
 import { DbTx } from '../../inventory/schema/inventory.schema';
+import { ACTIVE_SHIPMENT_STATUSES } from '../fulfillment-order/fulfillment-order-projection';
 import { loadSellmateLineIds } from '../services/sellmate-handed-over-shipments';
 import type { AllocationTier, DemandLine } from './allocate';
 
@@ -7,7 +8,8 @@ import type { AllocationTier, DemandLine } from './allocate';
  * 재고 배정 함수의 입력을 DB 에서 읽는다 (설계 §1).
  *
  * - **수요 줄**: `draft` 인 창고 상자 가운데 살아 있는 배치 작업 항목이 없는 상자의 줄.
- * - **고정분**: 그 키의 확정 예약 가운데 수요 줄에 붙지 않은 것 전부 — 작업에 들어간 상자의 몫이다.
+ * - **고정분**: 그 키의 확정 예약 가운데 수요 줄도 떠돌이도 아닌 것 — 작업에 들어간 상자의 몫이다.
+ * - **떠돌이**: 살아 있지 않은 상자(canceled·superseded·shipped·delivered)의 줄에 남은 확정 예약. 맞추기가 푼다.
  * - **나눌 재고** = ON_HAND 원장 합 − 고정분.
  *
  * 줄을 읽는 쿼리는 예약 테이블을 보지 않고 정렬도 하지 않는다 — 순서는 `allocate` 만 정한다(`allocation-purity.guard.spec.ts`).
@@ -26,6 +28,16 @@ export interface AllocationInput extends StockKey {
   /** onHand − pinnedQty. 음수일 수 있다 — 0 으로 보는 것은 `allocate` 의 일이다 */
   freeQty: number;
   lines: DemandLine[];
+  /** 살아 있지 않은 상자의 줄에 남은 확정 예약 — 고정분에 들지 않는다 */
+  strays: StrayReservation[];
+}
+
+/** 수요 줄도 고정분도 아닌 확정 예약 — 살아 있지 않은 상자(canceled·superseded·shipped·delivered)의 줄에 남은 것. 맞추기가 푼다. */
+export interface StrayReservation {
+  reservationId: string;
+  lineId: string;
+  shipmentId: string;
+  qty: number;
 }
 
 interface DemandRow {
@@ -40,12 +52,22 @@ interface DemandRow {
   discovered_at: Date | string;
 }
 
+interface StrayRow {
+  reservation_id: string;
+  line_id: string;
+  shipment_id: string;
+  warehouse_id: string;
+  sku_id: string;
+  quantity: number | string;
+}
+
 interface TotalsRow {
   warehouse_id: string;
   sku_id: string;
   on_hand: number | string;
   reserved: number | string;
   demand_reserved: number | string;
+  stray_reserved: number | string;
 }
 
 function keyOf(warehouseId: string, skuId: string): string {
@@ -56,6 +78,28 @@ function keyFilter(keys: readonly StockKey[] | undefined): SQL {
   if (!keys) return sql``;
   const pairs = keys.map((key) => sql`(${key.warehouseId}::uuid, ${key.skuId}::uuid)`);
   return sql`AND (shipment.warehouse_id, line.sku_id) IN (${sql.join(pairs, sql`, `)})`;
+}
+
+const ACTIVE_STATUSES_SQL = sql.join(
+  ACTIVE_SHIPMENT_STATUSES.map((status) => sql`${status}`),
+  sql`, `,
+);
+
+function strayKeyFilter(keys: readonly StockKey[] | undefined): SQL {
+  if (!keys) return sql``;
+  const pairs = keys.map((key) => sql`(${key.warehouseId}::uuid, ${key.skuId}::uuid)`);
+  return sql`AND (reservation.warehouse_id, reservation.sku_id) IN (${sql.join(pairs, sql`, `)})`;
+}
+
+/** 떠돌이 확정 예약을 고르는 FROM·WHERE. 별칭: reservation · line · shipment. */
+function strayReservationsSql(keys: readonly StockKey[] | undefined): SQL {
+  return sql`
+      FROM stock_reservations reservation
+      JOIN shipment_lines line ON line.id = reservation.shipment_line_id
+      JOIN shipments shipment ON shipment.id = line.shipment_id
+     WHERE reservation.status = 'confirmed'
+       AND shipment.status NOT IN (${ACTIVE_STATUSES_SQL})
+       ${strayKeyFilter(keys)}`;
 }
 
 /** 수요 줄을 고르는 FROM·WHERE. 별칭: line(shipment_lines) · shipment · item · fo. */
@@ -76,8 +120,8 @@ function demandLinesSql(keys: readonly StockKey[] | undefined): SQL {
 }
 
 /**
- * `keys` 를 주면 그 키만, 안 주면 수요 줄이 하나라도 있는 모든 키. 수요 줄이 없는 키는 결과에 없다.
- * `lines` 의 순서는 보장하지 않는다.
+ * `keys` 를 주면 **그 키 전부**를 돌려준다(수요 줄이 없어도 `lines: []`). 안 주면 수요 줄이나 떠돌이 예약이 있는 모든 키.
+ * `lines`·`strays` 의 순서는 보장하지 않는다.
  */
 export async function readAllocationInputs(trx: DbTx, keys?: readonly StockKey[]): Promise<AllocationInput[]> {
   if (keys && keys.length === 0) return [];
@@ -98,7 +142,26 @@ export async function readAllocationInputs(trx: DbTx, keys?: readonly StockKey[]
            ) AS discovered_at
     ${demandLinesSql(keys)}
   `)) as unknown as DemandRow[];
-  if (demandRows.length === 0) return [];
+
+  const strayRows = (await trx.execute(sql`
+    SELECT reservation.id AS reservation_id,
+           reservation.shipment_line_id AS line_id,
+           line.shipment_id,
+           reservation.warehouse_id,
+           reservation.sku_id,
+           reservation.quantity
+    ${strayReservationsSql(keys)}
+  `)) as unknown as StrayRow[];
+
+  // 키를 줬으면 그 키 전부, 아니면 수요 줄이나 떠돌이가 있는 키
+  const stockKeySql = keys
+    ? sql`SELECT DISTINCT * FROM (VALUES ${sql.join(
+        keys.map((key) => sql`(${key.warehouseId}::uuid, ${key.skuId}::uuid)`),
+        sql`, `,
+      )}) AS given(warehouse_id, sku_id)`
+    : sql`SELECT warehouse_id, sku_id FROM demand
+          UNION
+          SELECT reservation.warehouse_id, reservation.sku_id ${strayReservationsSql(undefined)}`;
 
   // 실물과 예약 합은 한 문장에서 읽는다 — 따로 읽으면 그 사이에 출고 소모가 커밋돼 torn read 가 난다.
   // 수요 줄에 붙은 예약 합은 키마다 다시 훑지 않고 한 번의 GROUP BY 로 낸다(키 × 줄이 되지 않게).
@@ -108,7 +171,7 @@ export async function readAllocationInputs(trx: DbTx, keys?: readonly StockKey[]
       ${demandLinesSql(keys)}
     ),
     stock_key AS (
-      SELECT DISTINCT warehouse_id, sku_id FROM demand
+      ${stockKeySql}
     ),
     demand_reserved AS (
       SELECT demand.warehouse_id, demand.sku_id, SUM(reservation.quantity) AS quantity
@@ -117,6 +180,11 @@ export async function readAllocationInputs(trx: DbTx, keys?: readonly StockKey[]
           ON reservation.shipment_line_id = demand.line_id
          AND reservation.status = 'confirmed'
        GROUP BY demand.warehouse_id, demand.sku_id
+    ),
+    stray_reserved AS (
+      SELECT reservation.warehouse_id, reservation.sku_id, SUM(reservation.quantity) AS quantity
+      ${strayReservationsSql(keys)}
+       GROUP BY reservation.warehouse_id, reservation.sku_id
     )
     SELECT stock_key.warehouse_id,
            stock_key.sku_id,
@@ -132,11 +200,15 @@ export async function readAllocationInputs(trx: DbTx, keys?: readonly StockKey[]
                 AND reservation.warehouse_id = stock_key.warehouse_id
                 AND reservation.status = 'confirmed'
            ), 0) AS reserved,
-           COALESCE(demand_reserved.quantity, 0) AS demand_reserved
+           COALESCE(demand_reserved.quantity, 0) AS demand_reserved,
+           COALESCE(stray_reserved.quantity, 0) AS stray_reserved
       FROM stock_key
       LEFT JOIN demand_reserved
         ON demand_reserved.warehouse_id = stock_key.warehouse_id
        AND demand_reserved.sku_id = stock_key.sku_id
+      LEFT JOIN stray_reserved
+        ON stray_reserved.warehouse_id = stock_key.warehouse_id
+       AND stray_reserved.sku_id = stock_key.sku_id
   `)) as unknown as TotalsRow[];
 
   const handedOverLineIds = await loadSellmateLineIds(trx, [...new Set(demandRows.map((row) => row.shipment_id))]);
@@ -158,15 +230,32 @@ export async function readAllocationInputs(trx: DbTx, keys?: readonly StockKey[]
     linesByKey.set(key, lines);
   }
 
-  return totalRows.flatMap((row) => {
-    const lines = linesByKey.get(keyOf(row.warehouse_id, row.sku_id));
-    // 두 문장 사이에 수요 줄이 생긴 키 — 줄을 못 읽었으니 이번에는 내지 않는다
-    if (!lines) return [];
+  const straysByKey = new Map<string, StrayReservation[]>();
+  for (const row of strayRows) {
+    const key = keyOf(row.warehouse_id, row.sku_id);
+    const strays = straysByKey.get(key) ?? [];
+    strays.push({
+      reservationId: row.reservation_id,
+      lineId: row.line_id,
+      shipmentId: row.shipment_id,
+      qty: Number(row.quantity),
+    });
+    straysByKey.set(key, strays);
+  }
+
+  return totalRows.map((row) => {
+    const key = keyOf(row.warehouse_id, row.sku_id);
     const onHand = Number(row.on_hand);
-    const pinnedQty = Number(row.reserved) - Number(row.demand_reserved);
-    return [
-      { warehouseId: row.warehouse_id, skuId: row.sku_id, onHand, pinnedQty, freeQty: onHand - pinnedQty, lines },
-    ];
+    const pinnedQty = Number(row.reserved) - Number(row.demand_reserved) - Number(row.stray_reserved);
+    return {
+      warehouseId: row.warehouse_id,
+      skuId: row.sku_id,
+      onHand,
+      pinnedQty,
+      freeQty: onHand - pinnedQty,
+      lines: linesByKey.get(key) ?? [],
+      strays: straysByKey.get(key) ?? [],
+    };
   });
 }
 
@@ -183,4 +272,10 @@ export async function readCurrentAllocation(trx: DbTx, keys?: readonly StockKey[
   `)) as unknown as Array<{ line_id: string; quantity: number | string }>;
 
   return new Map(rows.map((row) => [row.line_id, Number(row.quantity)]));
+}
+
+/** 한 키의 고정분만 — 작업에 들어간 상자가 쥔 확정 예약 합. 원장 명령의 차감 가드가 쓴다. */
+export async function readPinnedQty(trx: DbTx, key: StockKey): Promise<number> {
+  const [input] = await readAllocationInputs(trx, [key]);
+  return input.pinnedQty;
 }

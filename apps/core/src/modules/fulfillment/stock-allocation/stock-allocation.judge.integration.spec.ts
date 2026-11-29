@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import * as postgres from 'postgres';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
@@ -43,6 +44,7 @@ describeIfDb('재고 배정 판정자 (DB integration)', () => {
         qtyLosing: 0,
         qtyGaining: 0,
         gainOnlyKeys: 0,
+        strayReservations: 0,
         sample: [],
       });
     });
@@ -79,11 +81,24 @@ describeIfDb('재고 배정 판정자 (DB integration)', () => {
     });
   });
 
-  it('수요 줄이 없는 키는 0건으로 끝난다', async () => {
+  it('수요 줄이 없는 키도 준 키는 잰다 — 0건으로 끝난다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 5);
 
-      expect(await judge.judgeIn(tx, [world])).toMatchObject({ checkedKeys: 0, driftedLines: 0, sample: [] });
+      expect(await judge.judgeIn(tx, [world])).toMatchObject({ checkedKeys: 1, driftedLines: 0, sample: [] });
+    });
+  });
+
+  it('취소된 상자에 남은 예약은 떠돌이로 센다 — 고치지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+      const box = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z' });
+      await tx
+        .update(wmsTables.shipments)
+        .set({ status: 'canceled' })
+        .where(eq(wmsTables.shipments.id, box.shipmentId));
+
+      expect(await judge.judgeIn(tx, [world])).toMatchObject({ checkedKeys: 1, driftedLines: 0, strayReservations: 1 });
     });
   });
 

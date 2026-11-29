@@ -32,6 +32,8 @@ export interface DriftSummary {
    * (재시도 워커의 틱당 상한, 우선할당 몫 남겨 두기 등) — 전환 때 누구의 재고도 빼앗지 않는다.
    */
   gainOnlyKeys: number;
+  /** 살아 있지 않은 상자의 줄에 남은 확정 예약 수 — 맞추기가 푼다. 판정자는 세기만 한다 */
+  strayReservations: number;
   /** 앞 20건 */
   sample: AllocationDrift[];
 }
@@ -54,7 +56,11 @@ export function diffAllocation(input: AllocationInput, current: ReadonlyMap<stri
     .sort((a, b) => (a.lineId < b.lineId ? -1 : a.lineId > b.lineId ? 1 : 0));
 }
 
-export function summarizeDrift(checkedKeys: number, drifts: readonly AllocationDrift[]): DriftSummary {
+export function summarizeDrift(
+  checkedKeys: number,
+  drifts: readonly AllocationDrift[],
+  strayReservations = 0,
+): DriftSummary {
   const byKey = new Map<string, { shipments: Set<string>; loses: boolean }>();
   const losing = new Set<string>();
   const gaining = new Set<string>();
@@ -85,6 +91,7 @@ export function summarizeDrift(checkedKeys: number, drifts: readonly AllocationD
     qtyLosing,
     qtyGaining,
     gainOnlyKeys: entries.filter((entry) => !entry.loses).length,
+    strayReservations,
     sample: drifts.slice(0, SAMPLE_SIZE),
   };
 }

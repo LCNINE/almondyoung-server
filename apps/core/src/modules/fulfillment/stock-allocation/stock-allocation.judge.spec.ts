@@ -1,10 +1,11 @@
+import { Logger } from '@nestjs/common';
 import { DbService } from '@app/db';
 import { wmsSchema } from '../../inventory/schema/inventory.schema';
 import { MetricsService } from '../../inventory/shared/services/metrics.service';
 import type { DriftSummary } from './allocation-diff';
 import { StockAllocationJudge } from './stock-allocation.judge';
 
-function summary(driftedLines: number): DriftSummary {
+function summary(driftedLines: number, strayReservations = 0): DriftSummary {
   return {
     checkedKeys: 3,
     driftedKeys: driftedLines > 0 ? 1 : 0,
@@ -15,6 +16,7 @@ function summary(driftedLines: number): DriftSummary {
     qtyLosing: 0,
     qtyGaining: 0,
     gainOnlyKeys: 0,
+    strayReservations,
     sample: [],
   };
 }
@@ -56,6 +58,20 @@ describe('StockAllocationJudge.scheduledJudge', () => {
     await judge.scheduledJudge();
 
     expect(setDrift).toHaveBeenCalledWith('default', 0, expect.any(Date));
+  });
+
+  it('다른 줄이 없어도 떠돌이 예약이 있으면 warn 으로 남긴다', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+    jest.spyOn(judge, 'judge').mockResolvedValueOnce(summary(0, 2));
+
+    await judge.scheduledJudge();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain('"strayReservations":2');
+    expect(log).not.toHaveBeenCalled();
+    warn.mockRestore();
+    log.mockRestore();
   });
 
   it('재다가 던지면 삼키지 않고 게이지도 건드리지 않는다 — 잰 시각이 멈춘 것으로 실패가 보인다', async () => {
