@@ -7,6 +7,9 @@ import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.sch
 import { makeInboundService } from '../../inventory/inbound/services/__fixtures__/inbound-harness';
 import { makeDb, makeDbService, onHand, wireLogistics, Wired } from '../services/__support__';
 import * as reservationModule from '../services/shipment-reservation.service';
+import { ShipmentReservationService } from '../services/shipment-reservation.service';
+import { FulfillmentInvariantService } from '../services/fulfillment-invariant.service';
+import * as inputsModule from './allocation-inputs.reader';
 import { readAllocationInputs, readCurrentAllocation, readPinnedQty, StockKey } from './allocation-inputs.reader';
 import { StockAllocationBusyError } from './allocation-locks';
 import { StockAllocationSettler } from './allocation-settler';
@@ -22,11 +25,11 @@ import { intBetween, pickAny, pickOne, randomOf } from './__support__/seeded-ran
  * 재고 배정 부하·동시성 측정 (설계 «재야 할 것», 계획 Task 16) — 통과 기준을 단언하고 잰 값을 표로 남긴다.
  *
  * | # | 무엇을 | 크기 | 기준 |
- * | L1 | 한 트랜잭션에 SKU 300종이 들어오는 입고, SKU 마다 기다리는 줄 20개 | 줄 6,000 | 5초 안. 잠근 상자 수를 적는다 |
+ * | L1 | 한 트랜잭션에 SKU 300종이 들어오는 입고(SKU 마다 +10, 판단용으로 +1·+3 도), SKU 마다 기다리는 줄 20개 | 줄 6,000 | 5초 안. 잠근 상자 수·걸음별 몫을 적는다 |
  * | L2 | 기다리는 줄 500개인 SKU 하나에 재고 +50 | 줄 500 | 1초 안. 잠근 상자 ≤ 받는 줄 수 + 10 |
  * | L3 | 같은 SKU 에서 순서가 맨 앞인 줄 하나를 보류로 | 줄 500 | 1초 안 |
  * | L4 | 입력 읽기(키 300 / 키 없음)·지금 배정 읽기의 EXPLAIN (ANALYZE, BUFFERS) | 수요 줄 20,000·예약 행 약 200,000 | 각 500ms 안, stock_reservations 순차 훑기 없음 |
- * | L5 | 연결 8개가 60초 동안 무작위 명령을 SKU 5종에 몰아 돌린다 | — | 5초 넘게 기다린 명령 0, 500 0, 끝에 판정 차이 0·떠돌이 0·재고 일관, BUSY ≤ 5% |
+ * | L5 | 연결 8개가 60초 동안 무작위 명령을 SKU 5종에 몰아 돌린다 | — | 5초 넘게 기다린 명령 0, 도메인 거절·BUSY·교착(40P01, HTTP 로는 409) 이 아닌 예외 0, 끝에 판정 차이 0·떠돌이 0·재고 일관, BUSY + 교착 ≤ 5% |
  * | L6 | 테넌트 DB 하나 통째로 맞추기 — 키마다 트랜잭션 하나 | 키 5,000 | 5분 안 |
  *
  * 커밋하는 대량 데이터를 쓴다 — `REQUIRE_ALLOC_LOAD=1` 이고 DB 이름에 `scratch` 가 든 `DATABASE_URL` 에서만 돈다(접속 뒤
@@ -69,11 +72,60 @@ function watchLockedItems() {
   const spy = jest
     .spyOn(reservationModule, 'lockShipmentConnectedComponentGraph')
     .mockImplementation(async (tx: DbTx, seeds: readonly string[]) => {
+      const started = process.hrtime.bigint();
       const ids = await original(tx, seeds);
+      lockMs += elapsedMs(started);
+      lockCalls += 1;
       for (const id of ids) locked.add(id);
       return ids;
     });
-  return { locked, restore: () => spy.mockRestore() };
+  let lockMs = 0;
+  let lockCalls = 0;
+  return {
+    locked,
+    lockShare: (): Share => ({ calls: lockCalls, ms: lockMs }),
+    restore: () => spy.mockRestore(),
+  };
+}
+
+/** 몫을 잴 걸음 — 부르는 횟수와 누적 시간(겹치는 걸음은 따로 센다: 뒤처리 = 투영 + 불변식) */
+type Share = { calls: number; ms: number };
+
+/**
+ * L1 의 프로파일 — 맞추기 안의 걸음마다 누적 시간을 잰다. 프로토타입·모듈 내보내기를 감싸 시간만 더한다(운영 코드에 계측 없음).
+ * 감싼 비용(호출마다 수 마이크로초)이 잰 시간에 든다.
+ */
+function watchShares() {
+  const shares: Record<string, Share> = {};
+  const spies: jest.SpyInstance[] = [];
+  const timed = <T extends object>(target: T, method: keyof T & string, label: string) => {
+    const original = target[method] as unknown as (...args: unknown[]) => Promise<unknown>;
+    spies.push(
+      jest.spyOn(target, method as never).mockImplementation(async function (this: unknown, ...args: unknown[]) {
+        const started = process.hrtime.bigint();
+        try {
+          const value: unknown = await original.apply(this, args);
+          return value;
+        } finally {
+          const share = (shares[label] ??= { calls: 0, ms: 0 });
+          share.calls += 1;
+          share.ms += elapsedMs(started);
+        }
+      } as never),
+    );
+  };
+  timed(StockAllocationSettler.prototype, 'settle', '맞추기 전체(settle)');
+  timed(ShipmentReservationService.prototype, 'syncReservationProjection', '뒤처리 — 투영(syncReservationProjection)');
+  timed(FulfillmentInvariantService.prototype, 'assertFulfillmentOrders', '뒤처리 — 불변식(assertFulfillmentOrders)');
+  timed(ShipmentReservationService.prototype, 'bumpReservationVersions', '버전(bumpReservationVersions)');
+  timed(inputsModule, 'readAllocationInputs', '입력 읽기(readAllocationInputs)');
+  timed(inputsModule, 'readCurrentAllocation', '지금 배정 읽기(readCurrentAllocation)');
+  return {
+    shares,
+    restore: () => {
+      for (const spy of spies) spy.mockRestore();
+    },
+  };
 }
 
 /** 멱등 키를 만들고 지울 목록에 적는다 */
@@ -184,40 +236,59 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
     }
   });
 
-  it('L1 — 한 트랜잭션에 SKU 300종 입고, SKU 마다 기다리는 줄 20개 (5초 안)', async () => {
-    const keys = await newKeys(300);
-    const lines = await commit((tx) =>
-      seedLines(tx, keys, keys.skuIds, { linesPerSku: 20, discoveredFrom: new Date('2026-01-01T00:00:00Z') }),
-    );
-    await main.sql`ANALYZE`;
-    const watch = watchLockedItems();
+  /**
+   * L1 — 같은 SKU 300종 입고에서 «배정이 바뀌는 상자 수»만 바꿔 잰다(SKU 마다 +1·+3·+10 → 상자 300·900·3,000).
+   * 기준(5초)의 대상은 +10 이고, 앞의 둘은 비용이 바뀌는 상자 수에 비례하는지 보는 판단용 숫자다(같은 기준으로 표시).
+   */
+  it.each([1, 3, 10])(
+    'L1 — 한 트랜잭션에 SKU 300종 입고(SKU 마다 +%i), SKU 마다 기다리는 줄 20개 (5초 안)',
+    async (perSku) => {
+      const keys = await newKeys(300);
+      const lines = await commit((tx) =>
+        seedLines(tx, keys, keys.skuIds, { linesPerSku: 20, discoveredFrom: new Date('2026-01-01T00:00:00Z') }),
+      );
+      await main.sql`ANALYZE`;
+      const watch = watchLockedItems();
+      const profile = watchShares();
 
-    const started = process.hrtime.bigint();
-    await makeInboundService(main.db).simpleInbound({
-      warehouseId: keys.warehouseId,
-      items: keys.skuIds.map((skuId) => ({ skuId, quantity: 10 })),
-      idempotencyKey: keyFor(roots.idempotencyKeys),
-    });
-    const ms = elapsedMs(started);
-    watch.restore();
+      const started = process.hrtime.bigint();
+      await makeInboundService(main.db).simpleInbound({
+        warehouseId: keys.warehouseId,
+        items: keys.skuIds.map((skuId) => ({ skuId, quantity: perSku })),
+        idempotencyKey: keyFor(roots.idempotencyKeys),
+      });
+      const ms = elapsedMs(started);
+      profile.restore();
+      watch.restore();
 
-    const confirmed = await confirmedOn(lines.map((line) => line.lineId));
-    const lockedBoxes = await boxesOf(watch.locked);
-    const drift = await driftOf(keys.skuIds.map((skuId) => keyOf(keys, skuId)));
-    results.push({
-      id: 'L1',
-      what: '한 트랜잭션에 SKU 300종 입고(SKU 마다 +10), SKU 마다 기다리는 줄 20개',
-      size: `줄 ${lines.length}`,
-      limit: '5초 안',
-      measured: `${ms.toFixed(0)}ms, 잠근 상자 ${lockedBoxes}`,
-      pass: ms < 5000,
-      detail: { ms, lockedBoxes, lockedItems: watch.locked.size, receivedLines: confirmed.size, drift },
-    });
+      const confirmed = await confirmedOn(lines.map((line) => line.lineId));
+      const lockedBoxes = await boxesOf(watch.locked);
+      const drift = await driftOf(keys.skuIds.map((skuId) => keyOf(keys, skuId)));
+      const shares = { ...profile.shares, '묶음 잠금(lockShipmentConnectedComponentGraph)': watch.lockShare() };
+      results.push({
+        id: perSku === 10 ? 'L1' : `L1(+${perSku})`,
+        what: `한 트랜잭션에 SKU 300종 입고(SKU 마다 +${perSku}), SKU 마다 기다리는 줄 20개`,
+        size: `줄 ${lines.length}, 받는 상자 ${300 * perSku}`,
+        limit: '5초 안',
+        measured: `${ms.toFixed(0)}ms(상자당 ${(ms / (300 * perSku)).toFixed(1)}ms), 잠근 상자 ${lockedBoxes}`,
+        pass: ms < 5000,
+        detail: {
+          ms,
+          lockedBoxes,
+          lockedItems: watch.locked.size,
+          receivedLines: confirmed.size,
+          drift,
+          shares: Object.fromEntries(
+            Object.entries(shares).map(([label, share]) => [label, { calls: share.calls, ms: Math.round(share.ms) }]),
+          ),
+        },
+      });
 
-    expect(confirmed.size).toBe(3000);
-    expect(drift).toMatchObject({ driftedLines: 0, strayReservations: 0 });
-    expect(ms).toBeLessThan(5000);
-  });
+      expect(confirmed.size).toBe(300 * perSku);
+      expect(drift).toMatchObject({ driftedLines: 0, strayReservations: 0 });
+      expect(ms).toBeLessThan(5000);
+    },
+  );
 
   let l2: { keys: LoadKeys; lines: Awaited<ReturnType<typeof seedLines>> };
 
@@ -344,15 +415,23 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
       const wallMs = elapsedMs(started);
       const queries = captured.filter((entry) => !/^(begin|commit|rollback)/i.test(entry.query.trim()));
       const plans: Array<{ executionMs: number; seqScans: string[]; firstLine: string }> = [];
-      for (const { query, params } of queries) {
-        const [row] = await main.sql.unsafe(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${query}`, params as never[]);
-        const plan = (row as Record<string, Array<{ Plan: PlanNode; 'Execution Time': number }>>)['QUERY PLAN'][0];
-        plans.push({
-          executionMs: plan['Execution Time'],
-          seqScans: seqScansOf(plan.Plan),
-          firstLine: query.replace(/\s+/g, ' ').trim().slice(0, 80),
-        });
-      }
+      // 잡은 문장을 한 트랜잭션에서 차례로 다시 낸다 — 읽기는 EXPLAIN ANALYZE 로, `SET LOCAL`(키 없는 읽기의 jit 끄기)은 그대로
+      // 실행해 뒤 읽기의 계획에 먹게 한다
+      await main.sql.begin(async (session) => {
+        for (const { query, params } of queries) {
+          if (/^set\s/i.test(query.trim())) {
+            await session.unsafe(query, params as never[]);
+            continue;
+          }
+          const [row] = await session.unsafe(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${query}`, params as never[]);
+          const plan = (row as Record<string, Array<{ Plan: PlanNode; 'Execution Time': number }>>)['QUERY PLAN'][0];
+          plans.push({
+            executionMs: plan['Execution Time'],
+            seqScans: seqScansOf(plan.Plan),
+            firstLine: query.replace(/\s+/g, ' ').trim().slice(0, 80),
+          });
+        }
+      });
       const executionMs = plans.reduce((total, plan) => total + plan.executionMs, 0);
       const seqOnReservations = plans
         .flatMap((plan) => plan.seqScans)
@@ -399,6 +478,8 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
     });
     await main.sql`ANALYZE`;
     const runId = randomUUID();
+    const watch = watchLockedItems();
+    const profile = watchShares();
 
     const started = process.hrtime.bigint();
     let changed = 0;
@@ -407,6 +488,9 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
       changed += result.changed.length;
     }
     const ms = elapsedMs(started);
+    profile.restore();
+    watch.restore();
+    const shares = { ...profile.shares, '묶음 잠금(lockShipmentConnectedComponentGraph)': watch.lockShare() };
 
     // 키 5,000 을 목록으로 넘기면 판정 쿼리의 (창고, SKU) IN 목록이 수십 초 걸린다 — 키 없이 DB 전체를 잰다(앞 측정의 세계도 맞아 있어야 한다)
     const drift = await commit((tx) => judge.judgeIn(tx));
@@ -417,7 +501,14 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
       limit: '5분 안',
       measured: `${(ms / 1000).toFixed(1)}초(키당 ${(ms / keys.skuIds.length).toFixed(1)}ms), 바뀐 줄 ${changed}`,
       pass: ms < 300_000,
-      detail: { ms, changed, drift },
+      detail: {
+        ms,
+        changed,
+        drift,
+        shares: Object.fromEntries(
+          Object.entries(shares).map(([label, share]) => [label, { calls: share.calls, ms: Math.round(share.ms) }]),
+        ),
+      },
     });
 
     expect(changed).toBe(5000);
@@ -441,7 +532,6 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
       const tally = new Map<string, Record<Kind, number>>();
       const durations: Array<{ op: string; ms: number; kind: Kind }> = [];
       const errorSamples: string[] = [];
-      let deadlockVictims = 0;
       const deadline = Date.now() + L5_SECONDS * 1000;
 
       const worker = async (index: number) => {
@@ -460,16 +550,17 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
             kind = !outcome.ran ? 'notRun' : outcome.rejection !== undefined ? 'rejected' : 'applied';
           } catch (error) {
             if (isBusy(error)) kind = 'busy';
+            // 교착 피해자 — HTTP 로는 전역 필터가 409 DEADLOCK_RETRY 로 답한다(다시 시도하면 되는 요청)
+            else if (pgCodeOf(error) === DEADLOCK_DETECTED) kind = 'deadlock';
             else {
               kind = 'error';
-              const code = pgCodeOf(error);
-              if (code === DEADLOCK_DETECTED) deadlockVictims += 1;
-              if (errorSamples.length < 20) errorSamples.push(`${op.name} [${code ?? '-'}]: ${describeError(error)}`);
+              if (errorSamples.length < 20)
+                errorSamples.push(`${op.name} [${pgCodeOf(error) ?? '-'}]: ${describeError(error)}`);
             }
           }
           const ms = elapsedMs(started);
           durations.push({ op: op.name, ms, kind });
-          const entry = tally.get(op.name) ?? { applied: 0, rejected: 0, notRun: 0, busy: 0, error: 0 };
+          const entry = tally.get(op.name) ?? { applied: 0, rejected: 0, notRun: 0, busy: 0, deadlock: 0, error: 0 };
           entry[kind] += 1;
           tally.set(op.name, entry);
         }
@@ -487,20 +578,24 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
       }
       const total = durations.length;
       const busy = durations.filter((entry) => entry.kind === 'busy').length;
+      const deadlocks = durations.filter((entry) => entry.kind === 'deadlock').length;
       const errors = durations.filter((entry) => entry.kind === 'error').length;
       const slow = durations.filter((entry) => entry.ms > 5000);
       const longest = durations.reduce((max, entry) => (entry.ms > max.ms ? entry : max), durations[0]);
-      const busyRate = busy / total;
+      const retryRate = (busy + deadlocks) / total;
+      const percent = (count: number) => `${((count / total) * 100).toFixed(2)}%`;
       results.push({
         id: 'L5',
         what: `연결 ${L5_CONNECTIONS}개 × ${L5_SECONDS}초, SKU 5종, 명령 ${ops.map((op) => op.name).join('·')}`,
         size: `명령 ${total}`,
-        limit: '5초 넘는 명령 0, 500 0, 끝 판정 차이 0·떠돌이 0·재고 일관, BUSY ≤ 5%',
-        measured: `5초 넘는 명령 ${slow.length}, 500 ${errors}(그중 교착 40P01 ${deadlockVictims}), BUSY ${busy}(${(busyRate * 100).toFixed(2)}%), 가장 긴 명령 ${longest.op} ${longest.ms.toFixed(0)}ms, 끝 판정 ${finalCheck === 'ok' ? '통과' : '실패'}`,
-        pass: slow.length === 0 && errors === 0 && finalCheck === 'ok' && busyRate <= 0.05,
+        limit:
+          '5초 넘는 명령 0, 도메인 거절·BUSY·교착이 아닌 예외 0, 끝 판정 차이 0·떠돌이 0·재고 일관, BUSY + 교착 ≤ 5%',
+        measured: `5초 넘는 명령 ${slow.length}, 그 밖의 예외 ${errors}, BUSY ${busy}(${percent(busy)}) + 교착 ${deadlocks}(${percent(deadlocks)}) = ${(retryRate * 100).toFixed(2)}%, 가장 긴 명령 ${longest.op} ${longest.ms.toFixed(0)}ms, 끝 판정 ${finalCheck === 'ok' ? '통과' : '실패'}`,
+        pass: slow.length === 0 && errors === 0 && finalCheck === 'ok' && retryRate <= 0.05,
         detail: {
           tally: Object.fromEntries(tally),
-          deadlockVictims,
+          busy,
+          deadlocks,
           errorSamples,
           slowest: [...durations].sort((a, b) => b.ms - a.ms).slice(0, 10),
           finalCheck,
@@ -513,14 +608,14 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
       expect(finalCheck).toBe('ok');
       expect(errorSamples).toEqual([]);
       expect(slow.map((entry) => `${entry.op} ${entry.ms.toFixed(0)}ms`)).toEqual([]);
-      expect(busyRate).toBeLessThanOrEqual(0.05);
+      expect(retryRate).toBeLessThanOrEqual(0.05);
     } finally {
       await pool.end();
     }
   });
 });
 
-type Kind = 'applied' | 'rejected' | 'notRun' | 'busy' | 'error';
+type Kind = 'applied' | 'rejected' | 'notRun' | 'busy' | 'deadlock' | 'error';
 
 interface PlanNode {
   'Node Type': string;
