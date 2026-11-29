@@ -16,8 +16,10 @@ import { SettleCause, stateReasonOf } from './settle-cause';
  *  2) `applySettle` — 계산된 차이를 쓴다.
  * 아직 잠금 없이 두 걸음을 잇는다 — 잠금 절차는 다음 걸음이 이 사이에 넣는다. 그때까지 운영 경로는 이것을 부르지 않는다(휴면).
  *
- * 떠돌이 예약이 붙은 상자(살아 있지 않은 상자)도 `recompute` 를 지난다 — 줄의 reserved_qty 를 0 으로 돌리는 길이 그것뿐이다.
- * 그 출고주문의 불변식이 이미 깨져 있으면(예: 상자만 canceled 이고 항목 취소 수량은 그대로) 거기서 던진다.
+ * 떠돌이 예약을 푼 상자(살아 있지 않은 상자)는 투영만 맞춘다(`syncReservationProjection`) — 불변식 검사도 버전 증가도 없다.
+ * 그 출고주문의 불변식이 이미 깨져 있어도(예: 상자만 canceled 이고 항목 취소 수량은 그대로) 그 SKU 의 맞추기를 막지 않기 위해서다.
+ * 떠돌이를 푸는 것은 줄 수량·항목 진행을 바꾸지 않고 일관된 쪽으로만 움직인다. 위반은 야간 대사·판정자가 따로 드러낸다.
+ * 살아 있지 않은 상자의 reservation_version 은 읽는 곳이 없다.
  *
  * 예약 행을 읽는 것은 지금 배정을 세고 어느 행을 고칠지 찾기 위해서다. 목표 수량은 `allocate` 만 정한다 —
  * 행의 시각·사유는 목표에 끼어들지 않는다. 한 줄의 여러 확정 행 가운데 «남길 하나»를 고를 때만 만든 시각을 본다.
@@ -185,7 +187,10 @@ export class StockAllocationSettler {
     });
   }
 
-  /** 걸음 2 — 계산된 차이를 쓴다. 예약 행 → 바뀐 상자(id 순: 버전 → 재계산) → 판매 가능 수량. */
+  /**
+   * 걸음 2 — 계산된 차이를 쓴다. 예약 행 → 배정이 바뀐 draft 상자(id 순: 버전 → 재계산) → 떠돌이를 푼 상자(id 순: 투영만)
+   * → 판매 가능 수량. 한 상자가 둘 다일 수는 없다(수요 줄은 draft 상자, 떠돌이는 살아 있지 않은 상자).
+   */
   private async applySettle(
     plan: SettlePlan,
     cause: SettleCause,
@@ -205,12 +210,12 @@ export class StockAllocationSettler {
     for (const line of plan.lines) await this.applyLine(tx, line, stateReason, now);
 
     const changed = plan.lines.filter(isAllocationChange);
-    const shipmentIds = [
-      ...new Set([...changed.map((line) => line.shipmentId), ...plan.strays.map((stray) => stray.shipmentId)]),
-    ].sort();
-    for (const shipmentId of shipmentIds) {
+    for (const shipmentId of [...new Set(changed.map((line) => line.shipmentId))].sort()) {
       await this.reservations.bumpReservationVersions([shipmentId], tx);
       await this.reservations.recompute(shipmentId, tx);
+    }
+    for (const shipmentId of [...new Set(plan.strays.map((stray) => stray.shipmentId))].sort()) {
+      await this.reservations.syncReservationProjection(shipmentId, tx);
     }
 
     if (!options.sellableByCaller) {

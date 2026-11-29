@@ -305,6 +305,33 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
     });
   });
 
+  it('출고주문 불변식이 깨진 상자의 떠돌이도 던지지 않고 풀고, 풀린 재고는 같은 SKU 의 draft 줄이 받는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 3);
+      const stray = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
+      // 상자만 canceled — 항목 취소 수량은 그대로라 그 출고주문의 불변식(ACTIVE_LINE_QUANTITY)이 깨져 있다
+      await tx
+        .update(wmsTables.shipments)
+        .set({ status: 'canceled' })
+        .where(eq(wmsTables.shipments.id, stray.shipmentId));
+      const waiting = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-02T00:00:00Z' });
+      expect(await confirmedByLine(tx, world)).toEqual({ [stray.lineId]: 3 });
+      const strayVersion = (await versionsOf(tx, [stray]))[stray.shipmentId];
+
+      const result = await settler.settle([world], BULK, tx);
+
+      expect(result).toEqual({
+        changed: [expect.objectContaining({ lineId: waiting.lineId, fromQty: 0, toQty: 3 })],
+        releasedStrays: 1,
+      });
+      expect(await confirmedByLine(tx, world)).toEqual({ [waiting.lineId]: 3 });
+      expect(await reservedQtyOf(tx, stray.lineId)).toBe(0);
+      expect(await reservedQtyOf(tx, waiting.lineId)).toBe(3);
+      // 살아 있지 않은 상자의 버전은 올리지 않는다
+      expect((await versionsOf(tx, [stray]))[stray.shipmentId]).toBe(strayVersion);
+    });
+  });
+
   it('나눌 재고가 음수면 던지지 않고 draft 줄을 전부 0 으로 한다 — 고정분은 그대로다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 5);
