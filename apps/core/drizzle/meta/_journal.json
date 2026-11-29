@@ -1240,6 +1240,13 @@
       "when": 1795953392363,
       "tag": "20261129115632_backfill-allocation-tier-from-stock-priority",
       "breakpoints": true
+    },
+    {
+      "idx": 177,
+      "version": "7",
+      "when": 1795987990914,
+      "tag": "20261129213310_add-stock-reservations-foi-index",
+      "breakpoints": true
     }
   ]
 }

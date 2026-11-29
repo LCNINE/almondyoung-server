@@ -2566,6 +2566,9 @@ export const stockReservations = pgTable(
     skuWarehouseIdx: index('stock_reservations_sku_warehouse_idx').on(t.skuId, t.warehouseId),
     statusIdx: index('stock_reservations_status_idx').on(t.status),
     shipmentLineIdx: index('idx_stock_reservations_shipment_line').on(t.shipmentLineId),
+    // 출고 불변식 검사가 «항목 id OR 줄 id» 로 예약을 읽는다 — 없으면 그 OR 이 표 전체를 훑는다(재고 배정 측정 L6).
+    // 칼럼과 함께 사라진다(3단계 지울 후보)
+    fulfillmentOrderItemIdx: index('idx_stock_reservations_fulfillment_order_item').on(t.fulfillmentOrderItemId),
     requestedAtIdx: index('idx_stock_reservations_requested_at').on(t.requestedAt),
     ckReservationQuantityPositive: check('ck_stock_reservations_quantity_positive', sql`${t.quantity} > 0`),
     ckReservationInvalidation: check(
