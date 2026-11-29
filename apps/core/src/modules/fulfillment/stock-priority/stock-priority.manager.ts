@@ -178,6 +178,11 @@ export class StockPriorityManager {
       .update(wmsTables.fulfillmentOrders)
       .set({ stockAllocation, updatedAt: new Date() })
       .where(inArray(wmsTables.fulfillmentOrders.id, [...ids].sort()));
+    // 새 순위 칼럼도 함께 쓴다 — 2단계 PR 2 가 이 메서드를 비울 때까지 판정자가 맞는 순위를 본다
+    await trx
+      .update(wmsTables.fulfillmentOrderItems)
+      .set({ allocationTier: stockAllocation, updatedAt: new Date() })
+      .where(inArray(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, [...ids].sort()));
   }
 
   private async auditOperation(

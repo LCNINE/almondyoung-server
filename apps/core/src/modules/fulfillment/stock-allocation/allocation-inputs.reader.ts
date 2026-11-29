@@ -11,7 +11,7 @@ import type { AllocationTier, DemandLine } from './allocate';
  * - **나눌 재고** = ON_HAND 원장 합 − 고정분.
  *
  * 줄을 읽는 쿼리는 예약 테이블을 보지 않고 정렬도 하지 않는다 — 순서는 `allocate` 만 정한다(`allocation-purity.guard.spec.ts`).
- * 이 단계의 순위는 출고주문의 `stock_allocation` 에서 읽는다(`priority` 아니면 보통). 순위 칼럼과 줄 순서 칼럼은 2단계에 생긴다.
+ * 순위는 출고주문 항목의 `allocation_tier`, 채우는 순서는 상자 줄의 `fill_order` 에서 읽는다.
  */
 export interface StockKey {
   warehouseId: string;
@@ -35,7 +35,8 @@ interface DemandRow {
   sku_id: string;
   warehouse_id: string;
   qty: number | string;
-  stock_allocation: string;
+  allocation_tier: AllocationTier;
+  fill_order: number | string;
   discovered_at: Date | string;
 }
 
@@ -89,7 +90,8 @@ export async function readAllocationInputs(trx: DbTx, keys?: readonly StockKey[]
            line.sku_id,
            shipment.warehouse_id,
            line.qty,
-           fo.stock_allocation,
+           item.allocation_tier,
+           line.fill_order,
            COALESCE(
              (SELECT sales_order.created_at FROM sales_orders sales_order WHERE sales_order.id = fo.sales_order_id),
              fo.created_at
@@ -141,7 +143,6 @@ export async function readAllocationInputs(trx: DbTx, keys?: readonly StockKey[]
 
   const linesByKey = new Map<string, DemandLine[]>();
   for (const row of demandRows) {
-    const tier: AllocationTier = row.stock_allocation === 'priority' ? 'priority' : 'normal';
     const key = keyOf(row.warehouse_id, row.sku_id);
     const lines = linesByKey.get(key) ?? [];
     lines.push({
@@ -149,10 +150,10 @@ export async function readAllocationInputs(trx: DbTx, keys?: readonly StockKey[]
       shipmentId: row.shipment_id,
       fulfillmentOrderItemId: row.fulfillment_order_item_id,
       qty: Number(row.qty),
-      tier,
+      tier: row.allocation_tier,
       handedOver: handedOverLineIds.has(row.line_id),
       discoveredAt: new Date(row.discovered_at),
-      fillOrder: 0,
+      fillOrder: Number(row.fill_order),
     });
     linesByKey.set(key, lines);
   }

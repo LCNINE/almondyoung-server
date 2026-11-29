@@ -778,6 +778,7 @@ export class ConsolidationService {
         skuId: wmsTables.shipmentLines.skuId,
         qty: wmsTables.shipmentLines.qty,
         reservedQty: wmsTables.shipmentLines.reservedQty,
+        fillOrder: wmsTables.shipmentLines.fillOrder,
         inspectedQty: wmsTables.shipmentLines.inspectedQty,
         lineVersion: wmsTables.shipmentLines.lineVersion,
         createdFromLineId: wmsTables.shipmentLines.createdFromLineId,

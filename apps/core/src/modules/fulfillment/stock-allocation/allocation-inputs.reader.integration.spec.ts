@@ -4,7 +4,7 @@ import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { inRollbackTx, makeDb, makeDbService, wireLogistics, Wired } from '../services/__support__';
 import { seedHandedOverOrder } from '../services/__support__/sellmate-handed-over-fixtures';
-import { addOrder, addSku, putInBatch, seedWorld } from './__support__/allocation-world';
+import { addOrder, addSku, putInBatch, seedWorld, setFillOrder, setTier } from './__support__/allocation-world';
 import { readAllocationInputs, readCurrentAllocation } from './allocation-inputs.reader';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -100,18 +100,16 @@ describeIfDb('재고 배정 입력 읽기 (DB integration)', () => {
     });
   });
 
-  it('우선할당한 출고주문의 줄은 priority 다', async () => {
+  it('순위는 출고주문 항목의 칼럼에서, 줄 순서는 줄의 칼럼에서 읽는다', async () => {
     await inRollbackTx(db, async (tx) => {
-      const world = await seedWorld(tx, 5);
-      const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
-      await tx
-        .update(wmsTables.fulfillmentOrders)
-        .set({ stockAllocation: 'priority' })
-        .where(eq(wmsTables.fulfillmentOrders.id, a.fulfillmentOrderId));
+      const world = await seedWorld(tx, 0);
+      const box = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z' });
+      await setTier(tx, box, 'hold');
+      await setFillOrder(tx, box.lineId, 3);
 
       const [input] = await readAllocationInputs(tx, [world]);
 
-      expect(input.lines[0].tier).toBe('priority');
+      expect(input.lines[0]).toMatchObject({ tier: 'hold', fillOrder: 3 });
     });
   });
 
