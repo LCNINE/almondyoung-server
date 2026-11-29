@@ -29,6 +29,11 @@ export interface DemandLine {
 
 const TIER_RANK: Record<Exclude<AllocationTier, 'hold'>, number> = { priority: 0, normal: 1, low: 2 };
 
+/** 이 줄이 재고를 받을 자격이 있는가 — 보류 줄은 재고가 남아도 받지 않고, 넘긴 주문의 줄은 보류여도 받는다. 목록 계산도 이 규칙 하나를 쓴다 */
+export function receivesStock(line: Pick<DemandLine, 'tier' | 'handedOver'>): boolean {
+  return line.handedOver || line.tier !== 'hold';
+}
+
 /** 넘긴 줄은 순위를 보지 않는다 — 전부 같은 자리(맨 앞)에 선다. */
 function rankOf(line: DemandLine): number {
   if (line.handedOver) return -1;
@@ -57,7 +62,7 @@ function compareLines(a: DemandLine, b: DemandLine): number {
 export function allocate(freeQty: number, lines: readonly DemandLine[]): Map<string, number> {
   const result = new Map<string, number>(lines.map((line) => [line.lineId, 0]));
   let left = Math.max(0, freeQty);
-  const receiving = lines.filter((line) => line.handedOver || line.tier !== 'hold').sort(compareLines);
+  const receiving = lines.filter(receivesStock).sort(compareLines);
   for (const line of receiving) {
     if (left <= 0) break;
     const qty = Math.min(line.qty, left);

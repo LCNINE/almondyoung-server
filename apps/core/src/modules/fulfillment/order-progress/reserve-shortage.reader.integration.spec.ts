@@ -4,6 +4,7 @@ import { eq, sql } from 'drizzle-orm';
 import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { makeDbService } from '../services/__support__';
+import { OrderAllocationTierReader } from './order-allocation-tier.reader';
 import { OrderCsReader } from './order-cs.reader';
 import { OrderProgressManager } from './order-progress.manager';
 import { OrderProgressReader } from './order-progress.reader';
@@ -372,6 +373,7 @@ describeIfDb('ReserveShortageReader (PostgreSQL integration)', () => {
         new OrderProgressReader(dbs),
         new ReserveShortageReader(dbs),
         new OrderCsReader(dbs),
+        new OrderAllocationTierReader(dbs),
       );
       const manager = new OrderProgressManager(dbs);
       const w = await f.seedWorld(tx);

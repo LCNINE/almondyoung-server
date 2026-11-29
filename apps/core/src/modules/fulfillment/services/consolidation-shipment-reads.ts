@@ -43,6 +43,8 @@ export interface OptionLine {
   ownerName?: string | null;
   // 그 줄의 출고주문 항목 순위
   allocationTier?: AllocationTier;
+  // 그 줄의 출고주문 — 순위 명령의 대상
+  fulfillmentOrderId?: string;
 }
 
 export interface ShipmentProgress {
@@ -86,6 +88,7 @@ export async function loadShipmentLines(trx: ReadDb, shipmentIds: string[]): Pro
       ownerId: wmsTables.fulfillmentOrders.ownerId,
       ownerName: wmsTables.holders.name,
       allocationTier: wmsTables.fulfillmentOrderItems.allocationTier,
+      fulfillmentOrderId: wmsTables.fulfillmentOrderItems.fulfillmentOrderId,
     })
     .from(wmsTables.shipmentLines)
     .innerJoin(

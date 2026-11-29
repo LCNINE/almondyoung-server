@@ -272,6 +272,31 @@ describeIfDb('순위 명령 — 미리보기·적용·기록 (DB integration)', 
     });
   });
 
+  it('성공한 뒤 주문이 전량 취소돼도 같은 Idempotency-Key 재전송은 첫 응답 그대로다 — 새 키는 404', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { b } = await twoOrders(tx);
+      const bItem = await itemOf(tx, b);
+      const target = { fulfillmentOrderId: b.fulfillmentOrderId, tier: 'priority' as const };
+      const seen = await preview(tx, target);
+      const dto = { ...target, ...REASON, previewToken: seen.token };
+      const key = `tier-${randomUUID()}`;
+      const first = await change(tx, dto, key);
+      if (!first.ok) throw first.error;
+
+      // 주문이 전량 취소된 모습 — 대상이 될 살아 있는 항목이 없다(읽기만 보므로 항목만 고친다)
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({ canceledQty: 4 })
+        .where(eq(wmsTables.fulfillmentOrderItems.id, bItem));
+
+      expect(await change(tx, dto, key)).toEqual({ ok: true, value: first.value });
+      const fresh = await change(tx, dto);
+      expect(fresh.ok ? null : fresh.error).toBeInstanceOf(NotFoundError);
+      expect(fresh.ok ? null : fresh.error).toMatchObject({ message: '바꿀 수 있는 항목이 없습니다' });
+      expect(await changesByKey(tx, key)).toHaveLength(1);
+    });
+  });
+
   it('상자가 전부 작업 중이면 순위와 기록만 남고 예약 행은 한 줄도 안 바뀐다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { world, b } = await twoOrders(tx);

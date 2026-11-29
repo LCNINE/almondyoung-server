@@ -135,7 +135,7 @@ export class AllocationTierReader {
   }
 
   private nonEmpty(ids: string[]): string[] {
-    if (ids.length === 0) throw new NotFoundError('바꿀 수 있는 항목이 없습니다 — 살아 있는 출고주문 항목이 없다');
+    if (ids.length === 0) throw new NotFoundError('바꿀 수 있는 항목이 없습니다');
     return ids.sort(compareText);
   }
 

@@ -6,6 +6,7 @@ const line = (over: Partial<DemandLine>): DemandLine => ({
   reservedQty: 0,
   startedQty: 0,
   counted: true,
+  receives: true,
   ...over,
 });
 const stock = (pickableQty: number, unreservedQty = pickableQty) => ({ pickableQty, unreservedQty });
@@ -68,6 +69,21 @@ describe('waitingTotal', () => {
   it('우리가 내보내지 않는 상자의 예약 없는 몫은 순번대로 재고를 쓴다', () => {
     const handedOver = line({ orderKey: 'handed-over', qty: 2, counted: false });
     expect(waitingTotal([handedOver, line({ qty: 1 })], stock(2))).toEqual({ orders: 1, qty: 1 });
+  });
+
+  it('보류 줄은 남는 재고가 있어도 받지 않는다 — 보류라서 기다린다', () => {
+    const held = line({ orderKey: 'held', qty: 2, receives: false });
+    expect(waitingTotal([line({ qty: 1 }), held], stock(5))).toEqual({ orders: 1, qty: 2 });
+  });
+
+  it('보류 줄이 받지 않은 재고는 뒤 줄이 쓴다', () => {
+    const held = line({ orderKey: 'held', qty: 2, receives: false });
+    expect(waitingTotal([held, line({ orderKey: 'next', qty: 1 })], stock(1))).toEqual({ orders: 1, qty: 2 });
+  });
+
+  it('보류 줄에 남은 확정 예약은 그만큼 나가는 것으로 센다 — 맞추기 전의 모습', () => {
+    const held = line({ orderKey: 'held', qty: 2, reservedQty: 1, receives: false });
+    expect(waitingTotal([held], stock(5, 4))).toEqual({ orders: 1, qty: 1 });
   });
 
   it('같은 주문의 여러 줄은 한 건이다', () => {

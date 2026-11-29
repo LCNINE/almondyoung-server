@@ -1,4 +1,5 @@
 import { StockGivenDto } from './stock-given.dto';
+import type { CombinedAllocationTier } from '../allocation-tier/combined-tier';
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsUUID, Matches, Min } from 'class-validator';
 import { PREPARATION_BUCKETS, PreparationBucket } from '../outbound-preparation/outbound-preparation-classify';
@@ -173,8 +174,12 @@ export class PreparationShipmentDto {
   owner: PreparationOwnerDto | null;
   // 줄 가운데 순위가 우선(priority)인 출고주문 항목이 있는 상자
   stockPriority: boolean;
-  // 재고를 내준 기록. 지금은 늘 null — 순위 변경 기록에서 다시 채운다
+  // 순위 변경으로 재고를 잃은 마지막 기록. 출고불가·부분출고 상자 가운데 우선 상자가 아닌 것에만 싣는다
   stockGiven: StockGivenDto | null;
+  // 상자 줄의 출고주문 항목 순위 — 모두 같으면 그 값, 갈리면 mixed
+  allocationTier: CombinedAllocationTier;
+  // 상자 줄이 속한 출고주문(합포장이면 여럿, 정렬) — 순위 명령의 대상
+  fulfillmentOrderIds: string[];
   // 정보 부족 상자만: 고쳐야 할 것 전부(첫 항목이 사유)
   needsInfo?: NeedsInfoIssueDto[];
   // 배송 프로필이 섞인 정보 부족 상자만: 그 자리에서 프로필별로 나누는 데 쓰는 줄(받는 분 정보 없음)
