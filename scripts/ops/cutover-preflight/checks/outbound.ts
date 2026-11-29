@@ -115,7 +115,7 @@ export async function checkOutbound(tx: Sql, r: Report): Promise<void> {
     r.table(ghosts);
     r.bad(
       '끝난 출고주문에 확정 예약이 남아 재고를 묶고 있다(유령 예약)',
-      'ShipmentReservationService.releasePartial 로 해제 (#1233). ReservationLifecycleService 는 SHIPMENT_LINE 을 못 본다. 드레인 끝이면 bash scripts/sellmate/run.sh live close-sellmate-leftovers 후 --apply (#1243)',
+      '상자 줄 예약은 재고 배정 맞추기(settle)만 고친다 — 상자를 닫은 뒤 그 (SKU, 창고)를 맞추면 떠돌이 예약으로 풀린다 (#1233). ReservationLifecycleService 는 SHIPMENT_LINE 을 못 본다. 드레인 끝이면 bash scripts/sellmate/run.sh live close-sellmate-leftovers 후 --apply (#1243)',
     );
   }
   const [negative] = await tx`select count(*)::int as n from stock_summary_view where available_qty < 0`;

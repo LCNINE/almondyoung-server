@@ -165,7 +165,7 @@ export class ReadyShipmentsReader {
 
   /**
    * 기준 상품 줄에 그 상품의 입고 시각 이후 만들거나 늘린 확정 예약이 있는 상자.
-   * `reservePartial` 은 있던 예약 행을 제자리에서 늘리고 updated_at 만 바꾼다 — created_at 으로 보면 그 상자가 빠진다.
+   * 배정 맞추기는 있던 예약 행을 제자리에서 늘리고 updated_at 만 바꾼다 — created_at 으로 보면 그 상자가 빠진다.
    */
   private async reservedSinceArrival(trx: DbTx, warehouseId: string, since: Map<string, string>): Promise<string[]> {
     const base = sql.join(
