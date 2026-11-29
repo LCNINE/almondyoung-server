@@ -1,4 +1,5 @@
 import { allocate, AllocationTier, DemandLine } from './allocate';
+import { randomOf } from './__support__/seeded-random';
 
 /**
  * `allocate` 가 «언제나» 지켜야 하는 성질 — 사례가 아니라 규칙으로 못 박는다 (설계 §2).
@@ -10,18 +11,6 @@ import { allocate, AllocationTier, DemandLine } from './allocate';
  * 순서의 정의는 이 파일에 따로 적는다(`comesBefore`) — 구현의 비교 함수를 가져다 쓰면 구현으로 구현을 검사하게 된다.
  */
 const RUNS = 3000;
-
-/** mulberry32 — 씨앗 하나로 같은 수열을 낸다. */
-function randomOf(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const TIERS: AllocationTier[] = ['priority', 'normal', 'low', 'hold'];
 const DAYS = ['2026-01-01', '2026-01-02', '2026-01-03'];
