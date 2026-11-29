@@ -16,7 +16,6 @@ import { BarcodeService } from '../../../inventory/shared/services/barcode.servi
 import { PoliciesService } from '../policies.service';
 import { AvailabilityService } from '../availability.service';
 import { FulfillmentsService } from '../fulfillments.service';
-import { FulfillmentOrderReservationRetryWorker } from '../fulfillment-order-reservation-retry.worker';
 import { FulfillmentWorkflowGate, type FulfillmentWorkflowMode } from '../fulfillment-workflow-gate.service';
 import { ConfigService } from '@nestjs/config';
 import { ProductSkuMappingService } from '../../../product-matching/services/product-sku-mapping.service';
@@ -68,7 +67,6 @@ export interface Wired {
   fulfillments: FulfillmentsService;
   shipmentReservations: ShipmentReservationService;
   allocationSettler: StockAllocationSettler;
-  retryWorker: FulfillmentOrderReservationRetryWorker;
   workflowGate: FulfillmentWorkflowGate;
   unboxedDemand: UnboxedDemandCancellation;
 }
@@ -130,7 +128,6 @@ export function wireLogistics(
     shipmentReservations,
     progress,
   );
-  const retryWorker = new FulfillmentOrderReservationRetryWorker(dbService, workflowGate, shipmentReservations);
 
   return {
     inventoryPublisher,
@@ -151,7 +148,6 @@ export function wireLogistics(
     fulfillments,
     shipmentReservations,
     allocationSettler,
-    retryWorker,
     workflowGate,
     unboxedDemand: new UnboxedDemandCancellation(dbService),
   };

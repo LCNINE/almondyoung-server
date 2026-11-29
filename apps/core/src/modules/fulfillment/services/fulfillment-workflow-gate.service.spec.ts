@@ -32,7 +32,6 @@ describe('FulfillmentWorkflowGate', () => {
 
     expect(gate.shouldEnqueueFo(cutoverAt, true)).toBe(false);
     expect(gate.shouldRunFoCreation()).toBe(false);
-    expect(gate.shouldRunReservationRetry()).toBe(false);
     expect(gate.shouldRunCarrierTrackingPoll()).toBe(false);
     expect(gate.shouldRunInvoiceRecovery()).toBe(false);
     expect(gate.shouldDispatchFulfillmentEvents()).toBe(false);

@@ -283,13 +283,13 @@ describeIfDb('FO 생성 — 직배분은 입점사 상자 (K3 PR4, PostgreSQL in
     });
   });
 
-  it('창고분 재고 0 이면 partially_reserved, 입점사 라인은 그대로이고 예약 재시도 후보가 아니다', async () => {
+  it('창고분 재고 0 이면 partially_reserved, 입점사 라인은 그대로이고 맞추기도 재고를 주지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = await world(tx);
       const supplierA = await seedDirectSupplier(tx);
       const { skuId: warehouseSku } = await seedSku(tx, w.holderId);
       const dropSku = await seedDropShippedSku(tx, w.holderId, supplierA);
-      // 직배 SKU 에 창고 재고가 있어도 입점사 상자는 창고가 없어 후보 조인에 걸리지 않는다
+      // 직배 SKU 에 창고 재고가 있어도 입점사 상자는 창고가 없어 그 창고의 수요가 아니다
       await onHand(tx, w, dropSku, 5);
       const { salesOrderId } = await orderOf(tx, [
         { skuId: warehouseSku, quantity: 2 },
@@ -305,8 +305,13 @@ describeIfDb('FO 생성 — 직배분은 입점사 상자 (K3 PR4, PostgreSQL in
       expect(supplierBox.lines).toEqual([expect.objectContaining({ skuId: dropSku, qty: 1 })]);
       expect(warehouseBox).toMatchObject({ warehouseId: w.warehouseId, confirmed: 0 });
 
-      const candidates = (await wired.retryWorker.findCandidates(100, tx)).map((row) => row.id);
-      for (const line of supplierBox.lines) expect(candidates).not.toContain(line.lineId);
+      await wired.allocationSettler.settle(
+        [{ skuId: dropSku, warehouseId: w.warehouseId }],
+        { kind: 'bulk', runId: 'it-supplier' },
+        tx,
+      );
+      const [supplierAfter] = await boxesOf(tx, fo.id);
+      expect(supplierAfter).toMatchObject({ supplierId: supplierA, confirmed: 0 });
     });
   });
 

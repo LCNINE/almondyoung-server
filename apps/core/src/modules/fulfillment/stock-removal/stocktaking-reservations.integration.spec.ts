@@ -104,8 +104,6 @@ describeIfDb('실사로 재고가 줄 때 — 예약을 미리 놓지 않고 맞
     return { ...row, orderNo };
   }
 
-  const reserve = (tx: DbTx, box: Box) => wired.retryWorker.retryOne(box.lineId, tx);
-
   async function boxOf(tx: DbTx, box: Box) {
     const [line] = await tx
       .select({ reservedQty: wmsTables.shipmentLines.reservedQty })
@@ -169,8 +167,6 @@ describeIfDb('실사로 재고가 줄 때 — 예약을 미리 놓지 않고 맞
       const world = await seedWorld(tx, 10);
       const early = await addOrder(tx, world, 4, '2026-01-01T00:00:00Z');
       const late = await addOrder(tx, world, 6, '2026-01-02T00:00:00Z');
-      await reserve(tx, early);
-      await reserve(tx, late);
 
       const { preview, complete } = await count(tx, world, 3);
       expect(preview.reservationImpact).toEqual([
@@ -183,9 +179,6 @@ describeIfDb('실사로 재고가 줄 때 — 예약을 미리 놓지 않고 맞
       expect(await availability(tx, world)).toEqual({ onHand: 3, reserved: 3, available: 0 });
       expect(await boxOf(tx, early)).toEqual({ box: 3, confirmed: 3 });
       expect(await boxOf(tx, late)).toEqual({ box: 0, confirmed: 0 });
-      // 재시도 워커가 다시 돌아도 없는 재고를 잡지 않는다
-      await reserve(tx, late);
-      expect(await boxOf(tx, late)).toEqual({ box: 0, confirmed: 0 });
     });
   });
 
@@ -194,8 +187,6 @@ describeIfDb('실사로 재고가 줄 때 — 예약을 미리 놓지 않고 맞
       const world = await seedWorld(tx, 5);
       const planned = await addOrder(tx, world, 3, '2026-01-01T00:00:00Z');
       const draft = await addOrder(tx, world, 2, '2026-01-02T00:00:00Z');
-      await reserve(tx, planned);
-      await reserve(tx, draft);
       await tx
         .update(wmsTables.shipments)
         .set({ status: 'planned' })
@@ -276,7 +267,6 @@ describeIfDb('실사로 재고가 줄 때 — 예약을 미리 놓지 않고 맞
         .returning();
       await stock(tx, { warehouseId: world.warehouseId, skuId: world.skuId, locationId: other.id }, 10);
       const box = await addOrder(tx, world, 6, '2026-01-01T00:00:00Z');
-      await reserve(tx, box);
 
       const { preview, complete } = await count(tx, world, 1);
       expect(preview.reservationImpact).toEqual([]);
@@ -292,13 +282,11 @@ describeIfDb('실사로 재고가 줄 때 — 예약을 미리 놓지 않고 맞
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 5);
       const held = await addOrder(tx, world, 3, '2026-01-01T00:00:00Z');
-      await reserve(tx, held);
       const { preview, complete } = await count(tx, world, 3);
       // 3 으로 세면 잡은 3 은 그대로다 — 검토한 사람은 «잃는 주문 없음»을 봤다
       expect(preview.reservationImpact).toEqual([]);
       // 검토와 완료 사이에 주문이 들어와 남는 재고를 받았다
       const waiting = await addOrder(tx, world, 2, '2026-01-02T00:00:00Z');
-      await reserve(tx, waiting);
       expect(await boxOf(tx, waiting)).toEqual({ box: 2, confirmed: 2 });
 
       await expect(tx.transaction(() => complete())).rejects.toMatchObject({

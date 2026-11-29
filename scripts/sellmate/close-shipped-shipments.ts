@@ -8,9 +8,8 @@
  * confirmed 로 남는다. `available_qty = on_hand − confirmed 예약` 이 음수가 되고
  * 판매가능수량이 0 으로 잘려 **실재고가 있는 상품이 품절로 노출된다.**
  *
- * 순서가 중요하다 — **상자를 먼저 닫고 예약을 푼다.** 재시도 워커
- * (FulfillmentOrderReservationRetryWorker, 10초 주기)의 후보 조건이
- * `shipment.status = 'draft'` 라, 예약만 풀면 풀어준 재고를 같은 유령 라인이 도로 먹는다.
+ * 순서가 중요하다 — **상자를 먼저 닫고 예약을 푼다.** 재고 배정 맞추기(settle)는
+ * draft 상자 줄을 수요로 보므로, 예약만 풀면 그 SKU 를 다음에 맞출 때 같은 유령 라인이 도로 받는다.
  *
  * 판정 기준은 FO 상태다: 한 상자에 걸린 FO 가 **전부** terminal(shipped/completed/canceled)
  * 일 때만 닫는다. 합배송으로 진행 중 FO 가 하나라도 섞여 있으면 살아있는 출고 지시다.

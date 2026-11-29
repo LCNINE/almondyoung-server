@@ -1,7 +1,7 @@
 import { createCheckpointsForTesting } from '@app/authorization';
 import { randomUUID } from 'crypto';
 import { ConfigService } from '@nestjs/config';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import * as postgres from 'postgres';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
@@ -22,6 +22,7 @@ import { assembleBoxWithdrawal } from './__support__/box-withdrawal-wiring';
 import { FulfillmentCommandService } from './fulfillment-command.service';
 import { FulfillmentInvariantService } from './fulfillment-invariant.service';
 import { FulfillmentWorkflowGate } from './fulfillment-workflow-gate.service';
+import { reservationQueueKeySql } from './reservation-queue-key';
 import { ShipmentPlanningService } from './shipment-planning.service';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -151,8 +152,18 @@ describeIfDb('재고 대기 순번 (reservation queue key, DB integration)', () 
     });
   }
 
-  async function candidateIds(tx: DbTx): Promise<string[]> {
-    return (await wired.retryWorker.findCandidates(100_000, tx)).map((row) => row.id);
+  /** 줄들을 대기 순번 순으로 */
+  async function queueOrder(tx: DbTx, lineIds: string[]): Promise<string[]> {
+    const rows = await tx.execute(sql`
+      SELECT sl.id FROM shipment_lines sl
+       WHERE sl.id IN (${sql.join(
+         lineIds.map((id) => sql`${id}::uuid`),
+         sql`, `,
+       )})
+       ORDER BY ${reservationQueueKeySql(sql`sl`)}, sl.id
+    `);
+    // execute() 원시 결과 타이핑 — reservation-queue-key.ts 와 같은 문서화된 캐스트.
+    return (rows as unknown as Array<{ id: string }>).map((row) => row.id);
   }
 
   // 분할이 원래 줄의 순번을 새 줄에 물려주던 두 케이스는 지웠다 — 분할은 이제 순번(demand_requested_at)을 쓰지 않고
@@ -195,10 +206,8 @@ describeIfDb('재고 대기 순번 (reservation queue key, DB integration)', () 
       // 일부러 생성 순서와 반대로 심는다 — 정렬이 id 나 삽입 순이 아니라 created_at 이라는 증거.
       await setCreatedAt(tx, world.line.id, new Date('2026-10-05T00:00:00Z'));
       await setCreatedAt(tx, second.line.id, new Date('2026-10-01T00:00:00Z'));
-      await addStock(tx, world, 1);
 
-      const ids = (await candidateIds(tx)).filter((id) => id === world.line.id || id === second.line.id);
-      expect(ids).toEqual([second.line.id, world.line.id]);
+      expect(await queueOrder(tx, [world.line.id, second.line.id])).toEqual([second.line.id, world.line.id]);
     });
   });
 });

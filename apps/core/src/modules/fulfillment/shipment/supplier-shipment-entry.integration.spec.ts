@@ -25,7 +25,7 @@ import { SupplierShipmentInWarehouseFlowError } from './shipment-owner';
 
 /**
  * K3 PR 2 — 창고 흐름은 입점사 상자를 받지 않는다(스펙 §4.8). 진입 함수 목록은 supplier-shipment-entry.guard.spec.ts 가 지키고,
- * 여기서는 DB 를 타는 길목(예약·예약 재시도·원장 역분개·배송 추적 폴러)을 실제로 돌린다. 실행:
+ * 여기서는 DB 를 타는 길목(배정 맞추기·원장 역분개·배송 추적 폴러)을 실제로 돌린다. 실행:
  * DATABASE_URL=postgresql://postgres:postgres@localhost:5432/<scratch> npx jest --runInBand --runTestsByPath <이 파일>
  */
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -74,27 +74,23 @@ describeIfDb('창고 흐름은 입점사 상자를 받지 않는다 (DB integrat
     return attempt.id;
   }
 
-  it('예약은 입점사 상자 라인을 거부한다', async () => {
+  it('배정 맞추기는 입점사 상자 라인에 재고를 주지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const f = await seed(tx);
-      const lineId = f.supplierBox.lineIds[0];
-      await expect(f.wired.shipmentReservations.reservePartial(lineId, 1, tx)).rejects.toBeInstanceOf(
-        SupplierShipmentInWarehouseFlowError,
+      await f.wired.allocationSettler.settle(
+        [{ skuId: f.w.skuId, warehouseId: f.w.warehouseId }],
+        { kind: 'bulk', runId: 'it-supplier-entry' },
+        tx,
       );
-      const [line] = await tx
-        .select({ reservedQty: wmsTables.shipmentLines.reservedQty })
-        .from(wmsTables.shipmentLines)
-        .where(eq(wmsTables.shipmentLines.id, lineId));
-      expect(line.reservedQty).toBe(0);
-    });
-  });
-
-  it('예약 재시도 워커는 입점사 상자 라인을 고르지 않는다', async () => {
-    await inRollbackTx(db, async (tx) => {
-      const f = await seed(tx);
-      const ids = (await f.wired.retryWorker.findCandidates(10_000, tx)).map((row) => row.id);
-      expect(ids).toContain(f.warehouseBox.lineIds[0]);
-      expect(ids).not.toContain(f.supplierBox.lineIds[0]);
+      const reservedOf = async (lineId: string) => {
+        const [line] = await tx
+          .select({ reservedQty: wmsTables.shipmentLines.reservedQty })
+          .from(wmsTables.shipmentLines)
+          .where(eq(wmsTables.shipmentLines.id, lineId));
+        return line.reservedQty;
+      };
+      expect(await reservedOf(f.warehouseBox.lineIds[0])).toBeGreaterThan(0);
+      expect(await reservedOf(f.supplierBox.lineIds[0])).toBe(0);
     });
   });
 

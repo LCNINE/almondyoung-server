@@ -25,7 +25,6 @@ import { WaybillModule } from './waybill/waybill.module';
 // Services
 import { FulfillmentsService } from './services/fulfillments.service';
 import { FulfillmentOrderCreationBacklogWorker } from './services/fulfillment-order-creation-backlog.worker';
-import { FulfillmentOrderReservationRetryWorker } from './services/fulfillment-order-reservation-retry.worker';
 import { AvailabilityService } from './services/availability.service';
 import { PoliciesService } from './services/policies.service';
 import { PickingProcessService } from './services/picking-process.service';
@@ -205,7 +204,6 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     // Core fulfillment services
     FulfillmentsService,
     FulfillmentOrderCreationBacklogWorker,
-    FulfillmentOrderReservationRetryWorker,
     AvailabilityService,
     PoliciesService,
 

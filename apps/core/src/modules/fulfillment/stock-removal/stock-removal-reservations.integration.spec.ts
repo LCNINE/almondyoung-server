@@ -119,8 +119,6 @@ describeIfDb('재고가 줄 때 — 고정분만 지키고 draft 줄은 맞추�
     return { lineId: receipt.lines[0].id };
   }
 
-  const reserve = (tx: DbTx, box: Box) => wired.retryWorker.retryOne(box.lineId, tx);
-
   const cancel = (tx: DbTx, lineId: string, quantity: number) =>
     inbound.cancelInbound({ lineId, quantity, idempotencyKey: randomUUID() }, tx);
 
@@ -175,7 +173,6 @@ describeIfDb('재고가 줄 때 — 고정분만 지키고 draft 줄은 맞추�
       const world = await seedWorld(tx);
       const box = await addOrder(tx, world, 3, '2026-01-01T00:00:00Z');
       const { lineId } = await receive(tx, world, 5);
-      await reserve(tx, box);
       expect(await boxOf(tx, box)).toEqual({ box: 3, confirmed: 3 });
       const state = await states.getLineState({ lineId, warehouseId: world.warehouseId }, tx);
       expect(state).toMatchObject({
@@ -187,9 +184,6 @@ describeIfDb('재고가 줄 때 — 고정분만 지키고 draft 줄은 맞추�
 
       expect(await boxOf(tx, box)).toEqual({ box: 0, confirmed: 0 });
       expect(await availability(tx, world)).toEqual({ onHand: 0, reserved: 0, available: 0 });
-      // 재시도 워커가 다시 돌아도 없는 재고를 잡지 않는다
-      await reserve(tx, box);
-      expect(await boxOf(tx, box)).toEqual({ box: 0, confirmed: 0 });
     });
   });
 
@@ -198,7 +192,6 @@ describeIfDb('재고가 줄 때 — 고정분만 지키고 draft 줄은 맞추�
       const world = await seedWorld(tx);
       const box = await addOrder(tx, world, 3, '2026-01-01T00:00:00Z');
       await receive(tx, world, 3);
-      await reserve(tx, box);
       const { lineId } = await receive(tx, world, 5);
       const state = await states.getLineState({ lineId, warehouseId: world.warehouseId }, tx);
       expect(state.cancelReservations).toEqual({ orderCount: 0, quantity: 0, missingQty: 0, heldBy: [] });
@@ -315,7 +308,6 @@ describeIfDb('재고가 줄 때 — 고정분만 지키고 draft 줄은 맞추�
       const world = await seedWorld(tx);
       const box = await addOrder(tx, world, 3, '2026-01-01T00:00:00Z');
       const { lineId } = await receive(tx, world, 5);
-      await reserve(tx, box);
 
       await inbound.returnInbound({ lineId, quantity: 4, idempotencyKey: randomUUID() }, tx);
 
@@ -365,7 +357,6 @@ describeIfDb('재고가 줄 때 — 고정분만 지키고 draft 줄은 맞추�
       const box = await addOrder(tx, world, 3, '2026-01-01T00:00:00Z');
       await receive(tx, world, 5);
       const { lineId } = await receive(tx, world, 5);
-      await reserve(tx, box);
       const dto = { lineId, quantity: 5, idempotencyKey: randomUUID() };
       await inbound.cancelInbound(dto, tx);
       await inbound.cancelInbound(dto, tx);

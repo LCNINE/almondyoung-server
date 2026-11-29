@@ -26,7 +26,7 @@ const initialQuantity = 6;
 const manufacturedQuantity = 4;
 const demandQuantity = initialQuantity + manufacturedQuantity;
 
-describeIfDb('제조 재고 조정 후 대기 출고 예약을 재시도한다', () => {
+describeIfDb('제조 재고 조정이 대기 출고의 배정을 맞춘다', () => {
   jest.setTimeout(120_000);
 
   let database: ReturnType<typeof makeDb>;
@@ -98,7 +98,6 @@ describeIfDb('제조 재고 조정 후 대기 출고 예약을 재시도한다',
       .where(eq(wmsTables.shipmentLines.skuId, skuId));
     const initialState = await reservationState(tx, line.id);
 
-    expect(wired.workflowGate.shouldRunReservationRetry()).toBe(true);
     expect(initialState).toEqual({
       qty: demandQuantity,
       reservedQty: initialQuantity,
@@ -126,21 +125,6 @@ describeIfDb('제조 재고 조정 후 대기 출고 예약을 재시도한다',
     };
   }
 
-  it('재고가 늘지 않으면 예약 재시도가 부족 수량과 원장을 유지하고 재고 이벤트를 만들지 않는다', async () => {
-    await inRollbackTx(database.db, async (tx) => {
-      const fixture = await arrange(tx);
-      const eventsBefore = await stockEvents(tx, fixture.skuId);
-
-      expect(eventsBefore).toHaveLength(1);
-
-      await fixture.wired.retryWorker.retryUnfulfillable();
-
-      expect(await reservationState(tx, fixture.shipmentLineId)).toEqual(fixture.initialState);
-      expect(await onHandAt(tx, fixture.skuId, fixture.locationId)).toBe(initialQuantity);
-      expect(await stockEvents(tx, fixture.skuId)).toEqual(eventsBefore);
-    });
-  });
-
   it('제조 수량을 재고 조정으로 등록하면 그 트랜잭션에서 부족분을 채우고 출고요청을 준비 완료로 바꾼다', async () => {
     await inRollbackTx(database.db, async (tx) => {
       const fixture = await arrange(tx);
@@ -157,12 +141,6 @@ describeIfDb('제조 재고 조정 후 대기 출고 예약을 재시도한다',
       // 원장이 배정을 맞춘다 — 재시도를 기다리지 않는다
       expect(await onHandAt(tx, fixture.skuId, fixture.locationId)).toBe(demandQuantity);
       expect(await reservationState(tx, fixture.shipmentLineId)).toEqual(filled);
-
-      // 뒤늦게 재시도가 돌아도 더 잡을 것이 없다
-      await fixture.wired.retryWorker.retryUnfulfillable();
-
-      expect(await reservationState(tx, fixture.shipmentLineId)).toEqual(filled);
-      expect(await onHandAt(tx, fixture.skuId, fixture.locationId)).toBe(demandQuantity);
 
       const events = await stockEvents(tx, fixture.skuId);
 
@@ -185,8 +163,6 @@ describeIfDb('제조 재고 조정 후 대기 출고 예약을 재시도한다',
     await inRollbackTx(database.db, async (tx) => {
       const fixture = await arrange(tx);
       const first = await fixture.wired.command.adjustUp(fixture.adjustInput);
-
-      await fixture.wired.retryWorker.retryUnfulfillable();
 
       const replay = await fixture.wired.command.adjustUp(fixture.adjustInput);
       const events = await stockEvents(tx, fixture.skuId);

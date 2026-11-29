@@ -222,10 +222,13 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
     );
   }
 
-  async function retryAll(tx: DbTx) {
-    for (const candidate of await wired.retryWorker.findCandidates(50, tx)) {
-      await wired.retryWorker.retryOne(candidate.id, tx);
-    }
+  /** 원장을 직접 늘린 `addStock` 뒤에 — 원장 명령이 했을 맞추기를 그 (SKU, 창고)에 한 번 한다 */
+  async function settleStock(tx: DbTx, world: World) {
+    await wired.allocationSettler.settle(
+      [{ skuId: world.skuId, warehouseId: world.warehouseId }],
+      { kind: 'bulk', runId: 'it-add-stock' },
+      tx,
+    );
   }
 
   async function unshipped(tx: DbTx, foId: string): Promise<number> {
@@ -279,7 +282,7 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
       const result = await takeover(tx, world, target);
 
       await addStock(tx, world, 2);
-      await retryAll(tx);
+      await settleStock(tx, world);
 
       expect(await confirmed(tx, result.shipmentId)).toBe(0);
       expect(await confirmed(tx, later.shipmentId)).toBe(2);
@@ -396,7 +399,7 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
       expect(await unshipped(tx, target.fulfillmentOrderId)).toBe(2);
 
       await addStock(tx, world, 2);
-      await retryAll(tx);
+      await settleStock(tx, world);
       expect(await confirmed(tx, back.shipmentId)).toBe(2);
       expect(await confirmed(tx, later.shipmentId)).toBe(0);
     });
