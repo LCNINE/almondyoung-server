@@ -13,7 +13,14 @@ export type ReasonedOperationType =
   | 'stock_priority'
   | 'stock_priority_cancel'
   | 'direct_delivery'
-  | 'direct_delivery_return';
+  | 'direct_delivery_return'
+  | 'allocation_tier';
+
+/**
+ * 사유를 받는 작업 — 상자 작업 기록(`shipment_operations.type`)의 값과 `allocation_tier`(재고 배정 순위 명령).
+ * 순위 명령은 상자 작업이 아니라 `allocation_tier_changes` 에 기록하므로 enum 에 값을 더하지 않고 사유 해석만 같이 쓴다.
+ */
+export type ReasonableOperationType = ShipmentOperationType | 'allocation_tier';
 
 export type RequestChannel = 'kakao' | 'phone' | 'store_inquiry' | 'marketplace_inquiry' | 'other';
 
@@ -95,6 +102,14 @@ export const SHIPMENT_OPERATION_REASONS: Record<ReasonedOperationType, ReadonlyA
     { code: 'tracking_mistake', label: '송장을 잘못 넣어 되돌림', customerRequest: false },
     { code: 'other', label: '기타', customerRequest: false },
   ],
+  allocation_tier: [
+    { code: 'customer_urgent', label: '급한 주문', customerRequest: true },
+    { code: 'promised_next_arrival', label: '다음 입고 때 먼저 보내기로 함', customerRequest: false },
+    { code: 'can_wait', label: '늦어도 됨', customerRequest: false },
+    { code: 'exclude_from_allocation', label: '배정에서 빼 둠', customerRequest: false },
+    { code: 'undo', label: '되돌림', customerRequest: false },
+    { code: 'other', label: '기타', customerRequest: false },
+  ],
 };
 
 export const REQUEST_CHANNELS: ReadonlyArray<{ code: RequestChannel; label: string }> = [
@@ -134,9 +149,9 @@ export const LEGACY_REASON_CODES: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** 사유 글에 코드 문자열을 그대로 두는 작업(창고 앱·기존 판독 호환). */
-const KEEPS_CODE_AS_REASON: ReadonlySet<ShipmentOperationType> = new Set(['recall', 'short_pick']);
+const KEEPS_CODE_AS_REASON: ReadonlySet<ReasonableOperationType> = new Set(['recall', 'short_pick']);
 
-function isReasonedType(type: ShipmentOperationType): type is ReasonedOperationType {
+function isReasonedType(type: ReasonableOperationType): type is ReasonedOperationType {
   return Object.prototype.hasOwnProperty.call(SHIPMENT_OPERATION_REASONS, type);
 }
 
@@ -150,14 +165,14 @@ function parseRequestChannel(value: string | undefined): RequestChannel | null {
   return value;
 }
 
-export function isCustomerRequestReason(type: ShipmentOperationType, code: string): boolean {
+export function isCustomerRequestReason(type: ReasonableOperationType, code: string): boolean {
   if (type === 'cancel') return code === CANCEL_CUSTOMER_REQUEST;
   if (!isReasonedType(type)) return false;
   return SHIPMENT_OPERATION_REASONS[type].some((r) => r.code === code && r.customerRequest);
 }
 
 export function resolveOperationReason(
-  type: ShipmentOperationType,
+  type: ReasonableOperationType,
   input: { reason: string; reasonCode?: string; requestChannel?: string },
 ): ResolvedOperationReason {
   const { reason, reasonCode } = input;

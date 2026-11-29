@@ -115,6 +115,28 @@ describe('resolveOperationReason', () => {
     });
   });
 
+  it('재고 배정 순위 명령의 사유 여섯 — 급한 주문만 요청 경로를 요구한다', () => {
+    expect(SHIPMENT_OPERATION_REASONS.allocation_tier.map((r) => r.code)).toEqual([
+      'customer_urgent',
+      'promised_next_arrival',
+      'can_wait',
+      'exclude_from_allocation',
+      'undo',
+      'other',
+    ]);
+    expect(resolveOperationReason('allocation_tier', { reason: 'x', reasonCode: 'can_wait' })).toEqual({
+      reason: '늦어도 됨',
+      reasonCode: 'can_wait',
+      requestChannel: null,
+    });
+    expect(() => resolveOperationReason('allocation_tier', { reason: 'x', reasonCode: 'customer_urgent' })).toThrow(
+      'Request channel is required',
+    );
+    expect(() => resolveOperationReason('allocation_tier', { reason: 'x', reasonCode: 'no_longer_urgent' })).toThrow(
+      BadRequestError,
+    );
+  });
+
   it('목록을 쓰지 않는 작업에 코드가 오면 거절한다', () => {
     expect(() => resolveOperationReason('plan', { reason: 'x', reasonCode: 'other' })).toThrow(BadRequestError);
   });

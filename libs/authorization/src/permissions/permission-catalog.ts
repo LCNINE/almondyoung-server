@@ -216,7 +216,7 @@ export const PERMISSION_CATALOG = [
     '주문 원본과 다른 수취 정보로 확정한다',
     { owners: ['core'], grant: ADMIN_LOGISTICS_MANAGER, ...DANGEROUS },
   ),
-  permission('fulfillment.reservation.transfer', '예약 이전', '출고 라인 예약을 옮기고 우선순위를 바꾼다', {
+  permission('fulfillment.reservation.transfer', '예약 이전', '주문의 재고 배정 순위를 바꾼다', {
     owners: ['core'],
     grant: ADMIN_LOGISTICS_MANAGER,
     requires: ['fulfillment.order.read'],

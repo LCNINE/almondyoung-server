@@ -194,7 +194,6 @@ describe('previewTierChange', () => {
 
   it('상자의 다른 SKU 줄이 모자라면 이 SKU 를 다 받아도 readyAfter 는 false 다', () => {
     const a1 = line('A1', 'item-A', 3, { shipmentId: 'ship-A' });
-    const a2 = line('A2', 'item-A', 2, { shipmentId: 'ship-A' });
     const b = line('B', 'item-B', 3);
     const inputs = [input(3, [a1, b])];
     const stored = new Map([
@@ -219,7 +218,43 @@ describe('previewTierChange', () => {
 
     expect(boxB).toMatchObject({ readyBefore: false, readyAfter: true });
     expect(boxA).toMatchObject({ readyBefore: false, readyAfter: false });
-    expect(a2.qty).toBe(2);
+  });
+
+  it('같은 항목을 두 번 요청하면 던진다 — 부르는 쪽이 항목별로 하나로 정규화한다', () => {
+    const inputs = [input(5, [line('A', 'item-A', 3), line('B', 'item-B', 4)])];
+
+    expect(() =>
+      previewTierChange(
+        inputs,
+        settled(inputs),
+        boxesOf(inputs),
+        [req('item-B', 'priority'), req('item-B', 'low')],
+        NO_FACTS,
+      ),
+    ).toThrow('twice');
+  });
+
+  it('배정이 바뀌는 상자의 boxLines 가 없으면 «전량»으로 치지 않고 던진다', () => {
+    const inputs = [input(5, [line('A', 'item-A', 3), line('B', 'item-B', 4)])];
+    const onlyB = new Map([['ship-B', [{ lineId: 'B', qty: 4 }]]]);
+
+    expect(() => previewTierChange(inputs, settled(inputs), onlyB, [req('item-B', 'priority')], NO_FACTS)).toThrow(
+      'ship-A',
+    );
+  });
+
+  it('거절된 항목의 줄이 든 상자는 배정이 바뀌어도 target 이 아니다', () => {
+    // A 는 넘긴 주문의 줄이라 거절된다. 저장된 배정이 함수와 어긋나 있어 A 의 상자는 바뀐다
+    const inputs = [input(5, [line('A', 'item-A', 3, { handedOver: true }), line('B', 'item-B', 2)])];
+    const stored = new Map([
+      ['A', 1],
+      ['B', 2],
+    ]);
+
+    const preview = previewTierChange(inputs, stored, boxesOf(inputs), [req('item-A', 'hold')], NO_FACTS);
+
+    expect(preview.rejected).toEqual([{ fulfillmentOrderItemId: 'item-A', reason: 'handed_over' }]);
+    expect(preview.boxes.map((box) => [box.shipmentId, box.role])).toEqual([['ship-A', 'other']]);
   });
 
   it('한 주문의 SKU 둘이 서로 다른 키에 있을 때 둘 다 계산한다', () => {
@@ -328,7 +363,18 @@ describe('previewTierChange 성질 — 미리보기는 같은 함수다', () => 
       ).map((item) => req(item, pickAny(tiers, random)));
       const handed = new Set(all.filter((l) => l.handedOver).map((l) => l.fulfillmentOrderItemId));
 
-      const preview = previewTierChange(inputs, current, new Map(), requests, NO_FACTS);
+      // 상자마다 다른 SKU 줄도 하나쯤 — 그 줄의 지금 배정은 current 에만 있다(입력 밖 키)
+      const boxLines = boxesOf(inputs);
+      for (const [shipmentId, lines] of boxLines) {
+        if (random() < 0.5) continue;
+        n += 1;
+        const other = { lineId: `X${String(n).padStart(3, '0')}`, qty: intBetween(random, 1, 3) };
+        lines.push(other);
+        if (random() < 0.7) current.set(other.lineId, intBetween(random, 0, other.qty));
+        boxLines.set(shipmentId, lines);
+      }
+
+      const preview = previewTierChange(inputs, current, boxLines, requests, NO_FACTS);
 
       const rejected = new Set(preview.rejected.map((r) => r.fulfillmentOrderItemId));
       const tierOf = new Map(
@@ -349,6 +395,18 @@ describe('previewTierChange 성질 — 미리보기는 같은 함수다', () => 
         expect({ ctx, lineId, to: effect.toQty }).toEqual({ ctx, lineId, to: expected.get(lineId) });
         expect({ ctx, lineId, from: effect.fromQty }).toEqual({ ctx, lineId, from: current.get(lineId) ?? 0 });
       }
+      // «다 받았나» — 그 상자의 모든 줄이 (바뀐 줄은 toQty, 나머지는 지금 배정) ≥ 필요 수량인가
+      for (const box of preview.boxes) {
+        const lines = boxLines.get(box.shipmentId) ?? [];
+        const now = (id: string) => current.get(id) ?? 0;
+        const after = (id: string) => expected.get(id) ?? now(id);
+        expect({ ctx, box: box.shipmentId, before: box.readyBefore, after: box.readyAfter }).toEqual({
+          ctx,
+          box: box.shipmentId,
+          before: lines.every((l) => now(l.lineId) >= l.qty),
+          after: lines.every((l) => after(l.lineId) >= l.qty),
+        });
+      }
       for (const l of all) {
         if (inBoxes.has(l.lineId)) continue;
         expect({ ctx, lineId: l.lineId, v: expected.get(l.lineId) }).toEqual({
@@ -358,7 +416,7 @@ describe('previewTierChange 성질 — 미리보기는 같은 함수다', () => 
         });
       }
 
-      const none = previewTierChange(inputs, current, new Map(), [], NO_FACTS);
+      const none = previewTierChange(inputs, current, boxLines, [], NO_FACTS);
       const drifted = all
         .filter(
           (l) =>

@@ -19,8 +19,7 @@ import {
 } from './scenario-world';
 
 /**
- * 무작위 시나리오의 동작들 — 전부 실제 서비스를 부른다. 예약 행·원장을 직접 고치지 않는다.
- * 예외 하나: `tier` 는 순위 명령이 생기기 전(Task 18)까지 `allocation_tier` 를 직접 쓰고 맞추기를 부른다.
+ * 무작위 시나리오의 동작들 — 전부 실제 서비스를 부른다. 예약 행·원장·순위를 직접 고치지 않는다.
  *
  * 시나리오 스펙은 이 동작 전부를 돈다. 실패 메시지가 이름으로 동작을 가리킨다.
  */
@@ -207,7 +206,11 @@ const stocktakeDown: ScenarioOp = {
   },
 };
 
-/** 순위 바꾸기 — 실제 순위 명령은 Task 18 에서 생긴다. 그때까지는 항목의 순위를 직접 쓰고 그 (창고, SKU)를 맞춘다 */
+/**
+ * 순위 바꾸기 — 실제 순위 명령으로 미리 보고 그 토큰으로 적용한다. 이 세계에는 셀메이트에 넘긴 주문도 입점사 상자도 없어
+ * `ALLOCATION_TIER_BLOCKED` 가 날 수 없고, 미리보기와 적용 사이에 끼어드는 것이 없어 `ALLOCATION_TIER_PREVIEW_STALE` 도
+ * 날 수 없다 — 그래서 거절은 결함이다.
+ */
 const tier: ScenarioOp = {
   name: 'tier',
   async run(tx, world, random) {
@@ -218,18 +221,16 @@ const tier: ScenarioOp = {
       TIERS.filter((candidate) => candidate !== line.tier),
       random,
     );
+    const target = { fulfillmentOrderItemIds: [line.itemId], tier: next };
     const result = await attempt(tx, async (sp) => {
-      await sp
-        .update(wmsTables.fulfillmentOrderItems)
-        .set({ allocationTier: next })
-        .where(eq(wmsTables.fulfillmentOrderItems.id, line.itemId));
-      await world.services
-        .on(sp)
-        .settler.settle(
-          [{ warehouseId: world.warehouseId, skuId: line.skuId }],
-          { kind: 'tier-change', changeId: randomUUID() },
-          sp,
-        );
+      const { reader, manager } = world.services.on(sp).allocationTier;
+      const seen = await reader.preview(target, sp);
+      return manager.change(
+        { ...target, reason: '시나리오 순위 변경', previewToken: seen.token },
+        key('tier'),
+        world.actor,
+        sp,
+      );
     });
     // 순위만 바꿨다 — 작업 중 상자의 예약은 움직이면 안 되므로 다룬 상자로 치지 않는다
     return mustApply('tier', result, []);

@@ -38,6 +38,7 @@ const READ_VIA_WRITE_VERB: Record<string, string> = {
   'core POST /matchings/variants/:variantId/sku-lookup': '본문 조건으로 조회한다',
   'core POST /matchings/variants/batch': '여러 변형을 한 번에 조회한다',
   'core POST /waybills/sender-preview': '고른 상자의 송장 보내는 분을 조회만 한다 — 발급하지 않는다',
+  'core POST /allocation-tiers/preview': '순위 변경 미리보기 — 대상 묶음이 본문이라 POST 다. 저장하지 않는다',
   'core POST /inventory/labels/locations': '라벨 ZPL 을 만들어 돌려줄 뿐 저장하지 않는다(#1281)',
   'core POST /inventory/labels/skus': '라벨 ZPL 을 만들어 돌려줄 뿐 저장하지 않는다(#1281)',
   'core PUT /inventory/devices/:deviceId/unresolved-operations':
@@ -67,7 +68,8 @@ const NON_READ_GET: Record<string, string> = {
   'ai GET /assistant/sessions/:sessionId/messages': '어시스턴트 사용자 자신의 대화다',
   'user-service GET /attendance/me': '근태 사용자 자신의 오늘 근태다',
   'user-service GET /attendance/requests': '근태 사용자 자신의 신청 목록이다',
-  'user-service GET /attendance/requests/:id/history': '자기 신청 이력이다(남의 이력은 판정 지점이 직원 근태 조회로 연다)',
+  'user-service GET /attendance/requests/:id/history':
+    '자기 신청 이력이다(남의 이력은 판정 지점이 직원 근태 조회로 연다)',
   'user-service GET /attendance/records': '자기 근태 기록이다(남의 기록은 판정 지점이 직원 근태 조회로 연다)',
   'user-service GET /attendance/calendar': '근태 사용자들이 함께 보는 휴가 달력이다',
   'user-service GET /attendance/recommendations': '근태 사용자 자신의 휴가 추천이다',

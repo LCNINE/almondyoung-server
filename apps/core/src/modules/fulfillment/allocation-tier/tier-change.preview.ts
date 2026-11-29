@@ -55,7 +55,11 @@ const compareText = (a: string, b: string): number => (a === b ? 0 : a < b ? -1 
 
 /**
  * `inputs` 는 영향받는 키들의 지금 입력, `boxLines` 는 그 키의 줄이 든 상자의 **모든** 줄(다른 SKU 포함)이다 —
- * `qty` 는 줄의 수량(필요량)이고 지금 배정은 `current` 가 준다. 상자에 대한 `boxLines` 가 없으면 `inputs` 의 그 상자 줄만 쓴다.
+ * `qty` 는 줄의 수량(필요량)이고 지금 배정은 `current` 가 준다(그 상자들의 다른 SKU 줄 몫까지).
+ *
+ * 부르는 쪽의 약속 — 어기면 `Error` 를 던진다(조용히 넘기면 미리보기가 틀린 채 토큰이 찍힌다):
+ *  - `requests` 에 같은 항목은 한 번만 있다(부르는 쪽이 항목별로 하나로 정규화한다)
+ *  - 배정이 바뀌는 상자마다 `boxLines` 가 있다(«다 받았나»를 그 상자의 모든 줄로 판정한다)
  */
 export function previewTierChange(
   inputs: readonly AllocationInput[],
@@ -73,11 +77,17 @@ export function previewTierChange(
     }
   }
 
-  const requestedItems = new Set(requests.map((request) => request.fulfillmentOrderItemId));
+  const tierByItem = new Map<string, AllocationTier>();
+  for (const request of requests) {
+    if (tierByItem.has(request.fulfillmentOrderItemId)) {
+      throw new Error(`tier change requests item ${request.fulfillmentOrderItemId} twice`);
+    }
+    tierByItem.set(request.fulfillmentOrderItemId, request.tier);
+  }
   const applied = new Map<string, AllocationTier>();
   const unaffected: TierChangePreview['unaffected'] = [];
   const rejected: TierChangePreview['rejected'] = [];
-  for (const itemId of [...requestedItems].sort(compareText)) {
+  for (const itemId of [...tierByItem.keys()].sort(compareText)) {
     if (facts.handedOverItemIds.has(itemId) || handedOverInInputs.has(itemId)) {
       rejected.push({ fulfillmentOrderItemId: itemId, reason: 'handed_over' });
       continue;
@@ -92,13 +102,12 @@ export function previewTierChange(
       unaffected.push({ fulfillmentOrderItemId: itemId, reason: 'no_draft_line' });
       continue;
     }
-    // 같은 항목을 두 번 요청하면 뒤의 것이 이긴다
-    const last = [...requests].reverse().find((request) => request.fulfillmentOrderItemId === itemId);
-    if (last) applied.set(itemId, last.tier);
+    const tier = tierByItem.get(itemId);
+    if (tier) applied.set(itemId, tier);
   }
 
-  const lineMeta = new Map<string, { shipmentId: string; skuId: string; warehouseId: string; itemId: string }>();
-  const inputLinesByShipment = new Map<string, Array<{ lineId: string; qty: number }>>();
+  /** 거절되지 않은 요청 항목의 줄이 든 상자 — role 'target' */
+  const targetShipments = new Set<string>();
   const afterQty = new Map<string, number>();
   const changed: LineEffect[] = [];
 
@@ -112,15 +121,7 @@ export function previewTierChange(
       const toQty = target.get(line.lineId) ?? 0;
       const fromQty = current.get(line.lineId) ?? 0;
       afterQty.set(line.lineId, toQty);
-      lineMeta.set(line.lineId, {
-        shipmentId: line.shipmentId,
-        skuId: input.skuId,
-        warehouseId: input.warehouseId,
-        itemId: line.fulfillmentOrderItemId,
-      });
-      const siblings = inputLinesByShipment.get(line.shipmentId) ?? [];
-      siblings.push({ lineId: line.lineId, qty: line.qty });
-      inputLinesByShipment.set(line.shipmentId, siblings);
+      if (applied.has(line.fulfillmentOrderItemId)) targetShipments.add(line.shipmentId);
       if (fromQty !== toQty) {
         changed.push({
           lineId: line.lineId,
@@ -143,13 +144,11 @@ export function previewTierChange(
 
   const boxes: BoxEffect[] = [...changedByShipment.keys()].sort(compareText).map((shipmentId) => {
     const lines = (changedByShipment.get(shipmentId) ?? []).sort((a, b) => compareText(a.lineId, b.lineId));
-    const all = boxLines.get(shipmentId) ?? inputLinesByShipment.get(shipmentId) ?? [];
-    const isTarget = [...lineMeta.entries()].some(
-      ([, meta]) => meta.shipmentId === shipmentId && requestedItems.has(meta.itemId),
-    );
+    const all = boxLines.get(shipmentId);
+    if (!all) throw new Error(`tier change preview has no box lines for shipment ${shipmentId}`);
     return {
       shipmentId,
-      role: isTarget ? 'target' : 'other',
+      role: targetShipments.has(shipmentId) ? 'target' : 'other',
       lines,
       readyBefore: all.every((line) => (current.get(line.lineId) ?? 0) >= line.qty),
       readyAfter: all.every((line) => (afterQty.get(line.lineId) ?? current.get(line.lineId) ?? 0) >= line.qty),
