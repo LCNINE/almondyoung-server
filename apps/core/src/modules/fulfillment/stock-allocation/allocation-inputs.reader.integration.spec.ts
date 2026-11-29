@@ -1,7 +1,7 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import * as postgres from 'postgres';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
+import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { inRollbackTx, makeDb, makeDbService, wireLogistics, Wired } from '../services/__support__';
 import { seedHandedOverOrder } from '../services/__support__/sellmate-handed-over-fixtures';
 import { addOrder, addSku, putInBatch, seedWorld, setFillOrder, setTier } from './__support__/allocation-world';
@@ -267,6 +267,25 @@ describeIfDb('재고 배정 입력 읽기 (DB integration)', () => {
 
       await tx.update(wmsTables.shipments).set({ status: 'planned' }).where(eq(wmsTables.shipments.id, a.shipmentId));
       expect([...(await readCurrentAllocation(tx, [world]))]).toEqual([[b.lineId, 2]]);
+    });
+  });
+
+  it('키 없이(DB 전체를) 읽는 트랜잭션에서만 JIT 을 끈다 — 키를 주는 읽기는 그대로다', async () => {
+    const jitOf = async (tx: DbTx) => ((await tx.execute(sql`SHOW jit`)) as unknown as Array<{ jit: string }>)[0].jit;
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 1);
+      const before = await jitOf(tx);
+      await readAllocationInputs(tx, [world]);
+      await readCurrentAllocation(tx, [world]);
+      expect(await jitOf(tx)).toBe(before);
+    });
+    await inRollbackTx(db, async (tx) => {
+      await readCurrentAllocation(tx);
+      expect(await jitOf(tx)).toBe('off');
+    });
+    await inRollbackTx(db, async (tx) => {
+      await readAllocationInputs(tx);
+      expect(await jitOf(tx)).toBe('off');
     });
   });
 });
