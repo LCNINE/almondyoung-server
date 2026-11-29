@@ -251,6 +251,28 @@ describeIfDb('재고 우선할당 (DB integration)', () => {
     });
   });
 
+  it('우선할당하면 그 출고주문의 항목 전부가 priority 순위가 되고, 취소하면 normal 로 돌아온다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 0);
+      const other = await addOrder(tx, world, [{ qty: 1 }], '2026-01-01T00:00:00Z');
+      const urgent = await addOrder(tx, world, [{ qty: 3 }, { qty: 2 }], '2026-01-05T00:00:00Z');
+      const tiersOf = async (fulfillmentOrderId: string) =>
+        (
+          await tx
+            .select({ tier: wmsTables.fulfillmentOrderItems.allocationTier })
+            .from(wmsTables.fulfillmentOrderItems)
+            .where(eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, fulfillmentOrderId))
+        ).map((row) => row.tier);
+
+      await prioritize(tx, urgent);
+      expect(await tiersOf(urgent.fulfillmentOrderId)).toEqual(['priority', 'priority']);
+      expect(await tiersOf(other.fulfillmentOrderId)).toEqual(['normal']);
+
+      await manager.cancel(urgent.shipmentId, { reason: '', reasonCode: 'no_longer_urgent' }, randomUUID(), actor, tx);
+      expect(await tiersOf(urgent.fulfillmentOrderId)).toEqual(['normal', 'normal']);
+    });
+  });
+
   it('우선할당 주문이 받을 몫은 새로 들어온 주문이 가로채지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 0);

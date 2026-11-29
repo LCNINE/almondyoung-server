@@ -178,7 +178,9 @@ export class StockPriorityManager {
       .update(wmsTables.fulfillmentOrders)
       .set({ stockAllocation, updatedAt: new Date() })
       .where(inArray(wmsTables.fulfillmentOrders.id, [...ids].sort()));
-    // 새 순위 칼럼도 함께 쓴다 — 2단계 PR 2 가 이 메서드를 비울 때까지 판정자가 맞는 순위를 본다
+    // 새 순위 칼럼도 함께 쓴다 — 2단계 PR 2 가 이 메서드를 비울 때까지 판정자가 맞는 순위를 본다.
+    // 한계: 우선할당 «뒤에» 그 출고주문에 붙는 항목(라인 구성 변경·교환 상자)은 기본값 normal 이다.
+    // PR 2 가 이 파일을 비우고 새 항목 순위 규칙(tierForNewItem)을 넣을 때까지 판정자 숫자에만 영향이 있다.
     await trx
       .update(wmsTables.fulfillmentOrderItems)
       .set({ allocationTier: stockAllocation, updatedAt: new Date() })
