@@ -135,6 +135,8 @@ export interface NewShipmentLine {
   createdFromLineId?: string | null;
   demandRequestedAt?: Date | null;
   createdAt?: Date;
+  /** 같은 항목 안의 줄 순서(설계 §2 ③). 작은 쪽이 먼저 받는다. 기본 0 */
+  fillOrder?: number;
 }
 
 /** 새 상자와 줄을 한 번에. manifestVersion·reservationVersion 은 1. 예약은 부르는 쪽 몫. */
@@ -186,6 +188,7 @@ export async function insertShipmentLine(
       ...(line.createdFromLineId !== undefined ? { createdFromLineId: line.createdFromLineId } : {}),
       ...(line.demandRequestedAt !== undefined ? { demandRequestedAt: line.demandRequestedAt } : {}),
       ...(line.createdAt ? { createdAt: line.createdAt } : {}),
+      ...(line.fillOrder !== undefined ? { fillOrder: line.fillOrder } : {}),
     })
     .returning();
   if (!row) throw new Error('insertShipmentLine: insert returned no row');

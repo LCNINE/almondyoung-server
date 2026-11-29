@@ -28,6 +28,9 @@ import { FulfillmentWorkflowGate } from './fulfillment-workflow-gate.service';
 import { ShipmentPlanningService } from './shipment-planning.service';
 import { assembleBoxWithdrawal } from './__support__/box-withdrawal-wiring';
 import { seedHandedOverOrder } from './__support__/sellmate-handed-over-fixtures';
+import { MetricsService } from '../../inventory/shared/services/metrics.service';
+import { setDiscoveredAt } from '../stock-allocation/__support__/allocation-world';
+import { StockAllocationJudge } from '../stock-allocation/stock-allocation.judge';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -484,7 +487,7 @@ describeIfDb('V2 explicit shipment consolidation (DB integration)', () => {
     });
   });
 
-  it('coalesces split lines of the same FOI and preserves reservation fairness', async () => {
+  it('coalesces split lines of the same FOI and the merged line receives the same reservation', async () => {
     await inRollbackTx(db, async (tx) => {
       const base = await baseFixture(tx, 6);
       const fixture = await createOrderShipment(tx, base, { quantity: 10 });
@@ -540,16 +543,22 @@ describeIfDb('V2 explicit shipment consolidation (DB integration)', () => {
         .where(eq(wmsTables.shipmentLines.shipmentId, result.targetShipmentId!));
       expect(targetLine).toMatchObject({ qty: 10, reservedQty: 6, createdFromLineId: null });
       expect(targetLine.createdAt.getTime()).toBe(earlierCreatedAt.getTime());
+      // 예약 행을 옮기지 않는다 — 원본 줄의 행은 떠돌이로 풀리고, 합친 줄이 같은 수량을 새 행으로 받는다
       const [reservationAfter] = await tx
         .select()
         .from(wmsTables.stockReservations)
         .where(eq(wmsTables.stockReservations.id, reservationBefore.id));
-      expect(reservationAfter).toMatchObject({
-        shipmentLineId: targetLine.id,
-        targetId: targetLine.id,
-        quantity: 6,
-      });
-      expect(reservationAfter.requestedAt?.getTime()).toBe(reservationBefore.requestedAt?.getTime());
+      expect(reservationAfter).toMatchObject({ shipmentLineId: fixture.line.id, status: 'released' });
+      const targetReservations = await tx
+        .select()
+        .from(wmsTables.stockReservations)
+        .where(
+          and(
+            eq(wmsTables.stockReservations.shipmentLineId, targetLine.id),
+            eq(wmsTables.stockReservations.status, 'confirmed'),
+          ),
+        );
+      expect(targetReservations.map((row) => row.quantity)).toEqual([6]);
     });
   });
 
@@ -655,6 +664,7 @@ describeIfDb('V2 explicit shipment consolidation (DB integration)', () => {
         new AuditService(dbService),
         new FulfillmentWorkflowGate(new ConfigService({ FULFILLMENT_WORKFLOW_MODE: 'v2' })),
         createCheckpointsForTesting({ limited: ['fulfillment.shipment.consolidate'] }),
+        wired.allocationSettler,
       );
       await expect(
         withoutOverride.consolidate(dto, `override-denied-${randomUUID()}`, { ...actor, roles: ['limited'] }, tx),
@@ -775,6 +785,7 @@ describeIfDb('V2 explicit shipment consolidation (DB integration)', () => {
       { logUserActionRequired: () => Promise.reject(new Error('required audit unavailable')) } as never,
       new FulfillmentWorkflowGate(new ConfigService({ FULFILLMENT_WORKFLOW_MODE: 'v2' })),
       createCheckpointsForTesting(),
+      wired.allocationSettler,
     );
     const key = `audit-rollback-${randomUUID()}`;
     await expect(
@@ -827,6 +838,7 @@ describeIfDb('V2 explicit shipment consolidation (DB integration)', () => {
         new AuditService(serviceDb),
         new FulfillmentWorkflowGate(new ConfigService({ FULFILLMENT_WORKFLOW_MODE: 'v2' })),
         createCheckpointsForTesting(),
+        logistics.allocationSettler,
       );
     };
     const dto = {
@@ -906,6 +918,121 @@ describeIfDb('V2 explicit shipment consolidation (DB integration)', () => {
       expect(await consolidation.tryResumePending(p.operationId, tx)).toBe('completed');
       expect(await consolidation.resumeReadiness(p.operationId, tx)).toBeNull();
       expect(await consolidation.tryResumePending(p.operationId, tx)).toBe('already_completed');
+    });
+  });
+
+  /** 합포장은 대상 상자에 줄을 만들고 원본을 superseded 로 바꾼 뒤 맞춘다 — 예약 행을 옮기지 않는다 (재고 배정 설계 §4·§11) */
+  describe('합포장 뒤 배정 맞추기', () => {
+    async function driftOf(tx: DbTx, base: ConsolidationBase) {
+      const judge = new StockAllocationJudge(makeDbService(db), {
+        setStockAllocationDrift: () => undefined,
+      } as unknown as MetricsService);
+      const summary = await judge.judgeIn(tx, [{ warehouseId: base.warehouseId, skuId: base.skuId }]);
+      return { driftedLines: summary.driftedLines, strayReservations: summary.strayReservations };
+    }
+
+    async function confirmedOn(tx: DbTx, lineIds: string[]): Promise<number> {
+      const rows = await tx
+        .select({ quantity: wmsTables.stockReservations.quantity })
+        .from(wmsTables.stockReservations)
+        .where(
+          and(
+            inArray(wmsTables.stockReservations.shipmentLineId, lineIds),
+            eq(wmsTables.stockReservations.status, 'confirmed'),
+          ),
+        );
+      return rows.reduce((total, row) => total + row.quantity, 0);
+    }
+
+    it('합포장 뒤 대상 줄의 예약 = 원본 줄 예약의 합이고 떠돌이가 없다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const base = await baseFixture(tx, 4);
+        const first = await createOrderShipment(tx, base, { quantity: 3 });
+        const second = await createOrderShipment(tx, base, { quantity: 2 });
+        // 재고 4 — 먼저 발견한 첫 주문이 3, 둘째가 1
+        const sourceLineIds = [first.line.id, second.line.id];
+        expect(await confirmedOn(tx, [first.line.id])).toBe(3);
+        expect(await confirmedOn(tx, [second.line.id])).toBe(1);
+
+        const result = await consolidation.consolidate(
+          {
+            sources: requestFor(first, second),
+            recipientSourceShipmentId: first.shipment.id,
+            reason: 'customer approved one box',
+          },
+          `consolidate-settle-${randomUUID()}`,
+          actor,
+          tx,
+        );
+
+        const byItem = new Map(result.target!.lines.map((line) => [line.fulfillmentOrderItemId, line]));
+        expect(byItem.get(first.fulfillmentOrderItemId)).toMatchObject({ qty: 3, reservedQty: 3 });
+        expect(byItem.get(second.fulfillmentOrderItemId)).toMatchObject({ qty: 2, reservedQty: 1 });
+        expect(
+          await confirmedOn(
+            tx,
+            result.target!.lines.map((line) => line.id),
+          ),
+        ).toBe(4);
+        expect(await confirmedOn(tx, sourceLineIds)).toBe(0);
+        const sourceLines = await tx
+          .select({ reservedQty: wmsTables.shipmentLines.reservedQty })
+          .from(wmsTables.shipmentLines)
+          .where(inArray(wmsTables.shipmentLines.id, sourceLineIds));
+        expect(sourceLines.map((line) => line.reservedQty)).toEqual([0, 0]);
+        expect(await driftOf(tx, base)).toEqual({ driftedLines: 0, strayReservations: 0 });
+      });
+    });
+
+    it('원본이 planned 였으면 고정분이 수요 줄로 돌아와 먼저 발견한 대기 주문이 먼저 받고, 결과에 그대로 드러난다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        // 재고 3. 계획한 상자(3)가 전부 쥐고 있어, 먼저 발견한 다른 고객의 주문(2)이 기다린다
+        const base = await baseFixture(tx, 3);
+        const planned = await createOrderShipment(tx, base, { quantity: 3 });
+        await tx
+          .update(wmsTables.shipments)
+          .set({ status: 'planned', plannedAt: new Date() })
+          .where(eq(wmsTables.shipments.id, planned.shipment.id));
+        const waiting = await createOrderShipment(tx, base, { quantity: 2, customerId: randomUUID() });
+        await setDiscoveredAt(tx, waiting.salesOrderId, '2020-01-01T00:00:00Z');
+        const draft = await createOrderShipment(tx, base, { quantity: 1 });
+        expect(await confirmedOn(tx, [waiting.line.id])).toBe(0);
+        expect(await driftOf(tx, base)).toEqual({ driftedLines: 0, strayReservations: 0 });
+
+        const result = await consolidation.consolidate(
+          {
+            sources: requestFor(planned, draft),
+            recipientSourceShipmentId: planned.shipment.id,
+            reason: 'customer approved one box',
+          },
+          `consolidate-planned-${randomUUID()}`,
+          actor,
+          tx,
+        );
+
+        // 고정분 3 이 풀려 발견 순으로 다시 나뉜다 — 대기 주문 2, 합친 상자의 계획했던 항목 1, 나머지 0
+        expect(result.operationStatus).toBe('completed');
+        const byItem = new Map(result.target!.lines.map((line) => [line.fulfillmentOrderItemId, line]));
+        expect(byItem.get(planned.fulfillmentOrderItemId)).toMatchObject({ qty: 3, reservedQty: 1 });
+        expect(byItem.get(draft.fulfillmentOrderItemId)).toMatchObject({ qty: 1, reservedQty: 0 });
+        expect(result.target).toMatchObject({ status: 'draft' });
+        expect(await confirmedOn(tx, [waiting.line.id])).toBe(2);
+        expect(await driftOf(tx, base)).toEqual({ driftedLines: 0, strayReservations: 0 });
+      });
+    });
+
+    it('막혀 기다리던 합포장을 재개하면 끝나는 자리에서 맞춘다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const p = await pendingConsolidationBlockedByWaybill(tx, wired, consolidation, customerId);
+        await p.voidWaybill();
+
+        const result = await consolidation.resumePending(p.operationId, tx);
+
+        expect(result.operationStatus).toBe('completed');
+        expect(result.target!.lines.map((line) => line.reservedQty)).toEqual([1, 1]);
+        expect(await confirmedOn(tx, [p.first.line.id, p.second.line.id])).toBe(0);
+        expect(await driftOf(tx, p.base)).toEqual({ driftedLines: 0, strayReservations: 0 });
+      });
     });
   });
 });

@@ -26,7 +26,14 @@ import { ShipmentPlanningService } from './shipment-planning.service';
 import * as op from '../order-progress/__support__/order-progress.fixtures';
 import { assembleBoxWithdrawal } from './__support__/box-withdrawal-wiring';
 import { MetricsService } from '../../inventory/shared/services/metrics.service';
-import { addOrder, Box, seedWorld, World } from '../stock-allocation/__support__/allocation-world';
+import {
+  addOrder,
+  addSku,
+  Box,
+  seedWorld,
+  setFillOrder,
+  World,
+} from '../stock-allocation/__support__/allocation-world';
 import { StockAllocationJudge } from '../stock-allocation/stock-allocation.judge';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -290,7 +297,7 @@ describeIfDb('ShipmentPlanningService (DB integration)', () => {
       name: 'fully reserved',
       onHand: 8,
       moveQty: 3,
-      targetReservedQty: undefined,
+      newBoxFillsFirst: undefined,
       sourceQty: 5,
       sourceReserved: 5,
       targetReserved: 3,
@@ -299,16 +306,16 @@ describeIfDb('ShipmentPlanningService (DB integration)', () => {
       name: 'partially reserved',
       onHand: 6,
       moveQty: 4,
-      targetReservedQty: undefined,
+      newBoxFillsFirst: undefined,
       sourceQty: 4,
       sourceReserved: 4,
       targetReserved: 2,
     },
     {
-      name: 'explicit reservation allocation',
+      name: 'new-box-first',
       onHand: 6,
       moveQty: 3,
-      targetReservedQty: 3,
+      newBoxFillsFirst: true,
       sourceQty: 5,
       sourceReserved: 3,
       targetReserved: 3,
@@ -325,9 +332,9 @@ describeIfDb('ShipmentPlanningService (DB integration)', () => {
             shipmentLineId: fixture.line.id,
             expectedLineVersion: fixture.line.lineVersion,
             qty: scenario.moveQty,
-            targetReservedQty: scenario.targetReservedQty,
           },
         ],
+        ...(scenario.newBoxFillsFirst === undefined ? {} : { newBoxFillsFirst: scenario.newBoxFillsFirst }),
       };
 
       const result = await planning.split(fixture.shipment.id, request, key, actor, tx);
@@ -1599,7 +1606,7 @@ describeIfDb('ShipmentPlanningService (DB integration)', () => {
         ]);
         // 예약 0 라인은 통째 이동 — 라인 id 를 유지한다
         expect(byId(result.target).get(box.l3.id)).toMatchObject({ qty: 1, reservedQty: 0 });
-        // 일부 예약 라인의 미예약 몫은 새 라인으로, 순번을 이어받는다
+        // 일부 예약 라인의 미예약 몫은 새 라인으로 — 원래 라인 뒤에 선다(채우는 순서). 옛 대기 순번은 쓰지 않는다
         const moved = result.target.lines.find((line) => line.id !== box.l3.id);
         expect(moved).toBeDefined();
         const [movedRow] = await tx
@@ -1607,7 +1614,12 @@ describeIfDb('ShipmentPlanningService (DB integration)', () => {
           .from(wmsTables.shipmentLines)
           .where(eq(wmsTables.shipmentLines.id, (moved as { id: string }).id));
         expect(movedRow.createdFromLineId).toBe(box.l2.id);
-        expect(movedRow.demandRequestedAt).not.toBeNull();
+        expect(movedRow.demandRequestedAt).toBeNull();
+        const [sourceRow] = await tx
+          .select()
+          .from(wmsTables.shipmentLines)
+          .where(eq(wmsTables.shipmentLines.id, box.l2.id));
+        expect(movedRow.fillOrder).toBeGreaterThan(sourceRow.fillOrder);
 
         expect(result.target.status).toBe('draft');
         const [operation] = await tx
@@ -1934,6 +1946,167 @@ describeIfDb('ShipmentPlanningService (DB integration)', () => {
         expect(await confirmedOf(tx, a.lineId)).toBe(0);
         // 풀린 재고는 같은 트랜잭션에서 다음 주문이 받는다
         expect(await confirmedOf(tx, b.lineId)).toBe(2);
+        expect(await driftOf(tx, world)).toEqual({ driftedLines: 0, strayReservations: 0 });
+      });
+    });
+  });
+
+  /** 분할은 채우는 순서(fill_order)만 정하고 수량은 맞추기가 정한다 (재고 배정 설계 §2 ③·§8) */
+  describe('분할 뒤 배정 맞추기', () => {
+    async function lineRow(tx: DbTx, lineId: string) {
+      const [line] = await tx.select().from(wmsTables.shipmentLines).where(eq(wmsTables.shipmentLines.id, lineId));
+      return line;
+    }
+
+    async function splitBox(tx: DbTx, box: Box, qty: number, newBoxFillsFirst?: boolean) {
+      const line = await lineRow(tx, box.lineId);
+      const shipment = await shipmentRow(tx, box.shipmentId);
+      const result = await planning.split(
+        box.shipmentId,
+        {
+          expectedManifestVersion: shipment.manifestVersion,
+          reason: '나눠 보내기',
+          moves: [{ shipmentLineId: line.id, expectedLineVersion: line.lineVersion, qty }],
+          ...(newBoxFillsFirst === undefined ? {} : { newBoxFillsFirst }),
+        },
+        `split-${randomUUID()}`,
+        actor,
+        tx,
+      );
+      return { result, newLineId: result.target.lines[0].id };
+    }
+
+    async function driftOf(tx: DbTx, world: World) {
+      const judge = new StockAllocationJudge(makeDbService(db), {
+        setStockAllocationDrift: () => undefined,
+      } as unknown as MetricsService);
+      const summary = await judge.judgeIn(tx, [world]);
+      return { driftedLines: summary.driftedLines, strayReservations: summary.strayReservations };
+    }
+
+    it('일부를 나누면 원래 상자가 먼저 받는다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        // 5개 줄·재고 3 → 2개를 새 상자로
+        const world = await seedWorld(tx, 3);
+        const a = await addOrder(tx, wired, world, { qty: 5, discoveredAt: '2026-01-01T00:00:00Z' });
+
+        const { result, newLineId } = await splitBox(tx, a, 2);
+
+        expect(result.source.lines).toEqual([expect.objectContaining({ id: a.lineId, qty: 3, reservedQty: 3 })]);
+        expect(result.target.lines).toEqual([expect.objectContaining({ id: newLineId, qty: 2, reservedQty: 0 })]);
+        // 같은 항목의 두 줄이 같은 순서 값이면 줄 id(난수)가 순서를 정한다 — 원래 줄이 앞이어야 한다
+        expect((await lineRow(tx, newLineId)).fillOrder).toBeGreaterThan((await lineRow(tx, a.lineId)).fillOrder);
+        expect(await confirmedQty(tx, a.lineId)).toBe(3);
+        expect(await confirmedQty(tx, newLineId)).toBe(0);
+      });
+    });
+
+    it('newBoxFillsFirst 면 새 상자가 먼저 받는다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const world = await seedWorld(tx, 3);
+        const a = await addOrder(tx, wired, world, { qty: 5, discoveredAt: '2026-01-01T00:00:00Z' });
+
+        const { result, newLineId } = await splitBox(tx, a, 2, true);
+
+        expect(result.target.lines).toEqual([expect.objectContaining({ id: newLineId, qty: 2, reservedQty: 2 })]);
+        expect(result.source.lines).toEqual([expect.objectContaining({ id: a.lineId, qty: 3, reservedQty: 1 })]);
+        expect(await confirmedQty(tx, newLineId)).toBe(2);
+        expect(await confirmedQty(tx, a.lineId)).toBe(1);
+        expect(await driftOf(tx, world)).toEqual({ driftedLines: 0, strayReservations: 0 });
+      });
+    });
+
+    it('나눈 뒤 판정 차이가 0 이다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        // 재고 4. 먼저 발견한 A(5) 가 4 를 쥐고, 뒤의 B(2) 는 못 받았다. A 를 두 번 나눈다 — 한 항목이 세 상자에 줄을 갖는다
+        const world = await seedWorld(tx, 4);
+        const a = await addOrder(tx, wired, world, { qty: 5, discoveredAt: '2026-01-01T00:00:00Z' });
+        const b = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-02T00:00:00Z' });
+
+        const first = await splitBox(tx, a, 2, true);
+        expect(await driftOf(tx, world)).toEqual({ driftedLines: 0, strayReservations: 0 });
+        const second = await splitBox(tx, a, 1, true);
+        expect(await driftOf(tx, world)).toEqual({ driftedLines: 0, strayReservations: 0 });
+
+        // 순서: 두 번째 새 줄(1) → 첫 새 줄(2) → 원래 줄(2). 재고 4 → 1·2·1, B 는 0
+        expect(await confirmedQty(tx, second.newLineId)).toBe(1);
+        expect(await confirmedQty(tx, first.newLineId)).toBe(2);
+        expect(await confirmedQty(tx, a.lineId)).toBe(1);
+        expect(await confirmedQty(tx, b.lineId)).toBe(0);
+      });
+    });
+
+    it('줄을 통째로 옮기면 채우는 순서도 예약도 그대로 따라간다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const world = await seedWorld(tx, 10);
+        const otherSku = await addSku(tx, world, 10);
+        // 줄 둘인 주문 — 한 줄을 통째로 옮긴다
+        const variants = [randomUUID(), randomUUID()];
+        const { salesOrderId } = await seedSalesOrder(tx, {
+          lines: [
+            { variantId: variants[0], quantity: 2 },
+            { variantId: variants[1], quantity: 3 },
+          ],
+        });
+        await seedMatching(tx, { variantId: variants[0], skuId: world.skuId });
+        await seedMatching(tx, { variantId: variants[1], skuId: otherSku });
+        await wired.fulfillments.create({ salesOrderId, warehouseId: world.warehouseId }, tx);
+        const lines = await tx
+          .select()
+          .from(wmsTables.shipmentLines)
+          .innerJoin(
+            wmsTables.fulfillmentOrderItems,
+            eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+          )
+          .innerJoin(
+            wmsTables.fulfillmentOrders,
+            eq(wmsTables.fulfillmentOrders.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId),
+          )
+          .where(eq(wmsTables.fulfillmentOrders.salesOrderId, salesOrderId))
+          .then((rows) => rows.map((row) => row.shipment_lines));
+        const moved = lines.find((line) => line.skuId === otherSku)!;
+        await setFillOrder(tx, moved.id, 7);
+        const shipment = await shipmentRow(tx, moved.shipmentId);
+
+        const result = await planning.split(
+          moved.shipmentId,
+          {
+            expectedManifestVersion: shipment.manifestVersion,
+            reason: '줄째 나누기',
+            moves: [{ shipmentLineId: moved.id, expectedLineVersion: moved.lineVersion, qty: moved.qty }],
+            newBoxFillsFirst: true,
+          },
+          `split-${randomUUID()}`,
+          actor,
+          tx,
+        );
+
+        expect(result.target.lines).toEqual([expect.objectContaining({ id: moved.id, qty: 3, reservedQty: 3 })]);
+        expect((await lineRow(tx, moved.id)).fillOrder).toBe(7);
+        expect(await confirmedQty(tx, moved.id)).toBe(3);
+        // 예약이 상자를 옮겼다 — 두 상자 모두 예약 버전이 오른다(뒤늦은 «출고 지시»가 409 로 걸린다)
+        expect((await shipmentRow(tx, moved.shipmentId)).reservationVersion).toBe(shipment.reservationVersion + 1);
+      });
+    });
+
+    it('미예약 몫을 나누면 맞춘 뒤에도 원래 상자는 전량 예약, 새 상자는 0 이다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const world = await seedWorld(tx, 3);
+        const a = await addOrder(tx, wired, world, { qty: 5, discoveredAt: '2026-01-01T00:00:00Z' });
+        const shipment = await shipmentRow(tx, a.shipmentId);
+
+        const result = await planning.splitUnreserved(
+          a.shipmentId,
+          { expectedManifestVersion: shipment.manifestVersion, reason: '있는 것 먼저' },
+          `split-unreserved-${randomUUID()}`,
+          actor,
+          tx,
+        );
+
+        expect(result.source.lines).toEqual([expect.objectContaining({ id: a.lineId, qty: 3, reservedQty: 3 })]);
+        const newLineId = result.target.lines[0].id;
+        expect(result.target.lines).toEqual([expect.objectContaining({ qty: 2, reservedQty: 0 })]);
+        expect((await lineRow(tx, newLineId)).fillOrder).toBeGreaterThan((await lineRow(tx, a.lineId)).fillOrder);
         expect(await driftOf(tx, world)).toEqual({ driftedLines: 0, strayReservations: 0 });
       });
     });

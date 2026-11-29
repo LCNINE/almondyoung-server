@@ -236,7 +236,7 @@ const tier: ScenarioOp = {
   },
 };
 
-/** 분할 — Task 12 가 `newBoxFillsFirst`(무작위)를 싣는다. 지금 API 는 예약 몫을 받으므로 기본값(최소)으로 둔다 */
+/** 분할 — 채우는 순서(원래 상자 먼저 / 새 상자 먼저)를 무작위로 고른다. 수량은 맞추기가 정한다 */
 const split: ScenarioOp = {
   name: 'split',
   async run(tx, world, random) {
@@ -251,6 +251,7 @@ const split: ScenarioOp = {
     );
     if (!line) return NOT_RUN;
     const qty = intBetween(random, 1, Math.min(line.qty, totalQty(box) - 1));
+    const newBoxFillsFirst = random() < 0.5;
     const result = await attempt(tx, (sp) =>
       world.services.on(sp).outbound.planning.split(
         box.id,
@@ -258,6 +259,7 @@ const split: ScenarioOp = {
           expectedManifestVersion: box.manifestVersion,
           reason: '시나리오 분할',
           moves: [{ shipmentLineId: line.id, expectedLineVersion: line.lineVersion, qty }],
+          newBoxFillsFirst,
         },
         key('split'),
         world.actor,

@@ -5,6 +5,7 @@ import { NeedsInfoIssueDto } from './outbound-preparation.dto';
 import {
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -49,11 +50,6 @@ export class ShipmentSplitMoveDto {
   @IsInt()
   @Min(1)
   qty: number;
-
-  @IsInt()
-  @Min(0)
-  @IsOptional()
-  targetReservedQty?: number;
 }
 
 export class SplitShipmentDto extends ShipmentCommandReasonDto {
@@ -66,6 +62,12 @@ export class SplitShipmentDto extends ShipmentCommandReasonDto {
   @ValidateNested({ each: true })
   @Type(() => ShipmentSplitMoveDto)
   moves: ShipmentSplitMoveDto[];
+
+  /** 켜면 새 상자가 재고를 먼저 받는다. 기본은 원래 상자가 먼저 — 분할은 순서만 정하고 예약 수량은 배정 함수가 정한다 */
+  @ApiProperty({ description: '켜면 새 상자가 재고를 먼저 받는다. 기본은 원래 상자가 먼저', required: false })
+  @IsOptional()
+  @IsBoolean()
+  newBoxFillsFirst?: boolean;
 }
 
 /** 미예약 몫 전부를 새 상자로 나눈다 — 몫은 서버가 잠금 뒤에 정하므로 라인을 받지 않는다. */

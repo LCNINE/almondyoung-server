@@ -23,7 +23,6 @@ import { FulfillmentCommandService } from './fulfillment-command.service';
 import { FulfillmentInvariantService } from './fulfillment-invariant.service';
 import { FulfillmentWorkflowGate } from './fulfillment-workflow-gate.service';
 import { ShipmentPlanningService } from './shipment-planning.service';
-import { setFillOrder } from '../stock-allocation/__support__/allocation-world';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -152,109 +151,12 @@ describeIfDb('재고 대기 순번 (reservation queue key, DB integration)', () 
     });
   }
 
-  async function confirmedQty(tx: DbTx, lineId: string): Promise<number> {
-    const rows = await tx
-      .select()
-      .from(wmsTables.stockReservations)
-      .where(
-        and(
-          eq(wmsTables.stockReservations.shipmentLineId, lineId),
-          eq(wmsTables.stockReservations.status, 'confirmed'),
-        ),
-      );
-    return rows.reduce((sum, row) => sum + row.quantity, 0);
-  }
-
   async function candidateIds(tx: DbTx): Promise<string[]> {
     return (await wired.retryWorker.findCandidates(100_000, tx)).map((row) => row.id);
   }
 
-  it('나눠 옮긴 미예약 몫이 원래 라인의 순번을 이어받는다 — 뒤에 온 주문보다 먼저 재고를 받는다', async () => {
-    await inRollbackTx(db, async (tx) => {
-      // 주문 A(2026-10-01): 수량 3, 재고 2 → 확정 예약 2 · 미예약 1
-      const world = await seedWorld(tx, 3, 2);
-      const a = world;
-      await setCreatedAt(tx, a.line.id, new Date('2026-10-01T00:00:00Z'));
-      await tx
-        .update(wmsTables.stockReservations)
-        .set({ requestedAt: new Date('2026-10-01T00:00:00Z') })
-        .where(eq(wmsTables.stockReservations.shipmentLineId, a.line.id));
-
-      // 미예약 1 을 새 상자로 나눈다. 이 시점의 target 라인 created_at 은 «지금» 이다.
-      const split = await planning.split(
-        a.shipment.id,
-        {
-          expectedManifestVersion: a.shipment.manifestVersion,
-          reason: '재고 부족 나눠 보내기',
-          moves: [{ shipmentLineId: a.line.id, expectedLineVersion: a.line.lineVersion, qty: 1, targetReservedQty: 0 }],
-        },
-        `split-${randomUUID()}`,
-        actor,
-        tx,
-      );
-      const aTargetLineId = split.target.lines[0].id;
-      // 원래 상자에 남는 줄이 먼저 받는다(설계 §2 ③) — 분할이 채우는 순서를 정하기 전까지 직접 적는다.
-      // 적지 않으면 뒤에서 상자를 열 때의 맞추기가 같은 항목의 두 줄을 줄 id(난수)로 갈라 재고를 옮길 수 있다
-      await setFillOrder(tx, aTargetLineId, 1);
-
-      // 주문 B(2026-10-05): 같은 SKU 수량 1, 예약 0 (재고는 A 가 다 가져갔다)
-      const b = await addOrder(tx, world, 1);
-      await setCreatedAt(tx, b.line.id, new Date('2026-10-05T00:00:00Z'));
-
-      await addStock(tx, world, 1);
-
-      const ids = (await candidateIds(tx)).filter((id) => id === aTargetLineId || id === b.line.id);
-      expect(ids).toEqual([aTargetLineId, b.line.id]);
-    });
-  });
-
-  it('이어받은 라인이 재시도로 일부만 예약받아도 순번을 유지한다 — 남은 몫은 여전히 뒤에 온 주문보다 앞이다', async () => {
-    await inRollbackTx(db, async (tx) => {
-      // 주문 A(2026-10-01): 수량 4, 재고 2 → 확정 예약 2 · 미예약 2. 미예약 2 를 새 상자로 나눈다.
-      const world = await seedWorld(tx, 4, 2);
-      await setCreatedAt(tx, world.line.id, new Date('2026-10-01T00:00:00Z'));
-      await tx
-        .update(wmsTables.stockReservations)
-        .set({ requestedAt: new Date('2026-10-01T00:00:00Z') })
-        .where(eq(wmsTables.stockReservations.shipmentLineId, world.line.id));
-      const split = await planning.split(
-        world.shipment.id,
-        {
-          expectedManifestVersion: world.shipment.manifestVersion,
-          reason: '재고 부족 나눠 보내기',
-          moves: [
-            {
-              shipmentLineId: world.line.id,
-              expectedLineVersion: world.line.lineVersion,
-              qty: 2,
-              targetReservedQty: 0,
-            },
-          ],
-        },
-        `split-${randomUUID()}`,
-        actor,
-        tx,
-      );
-      const aTargetLineId = split.target.lines[0].id;
-      // 원래 상자에 남는 줄이 먼저 받는다(설계 §2 ③) — 분할이 채우는 순서를 정하기 전까지 직접 적는다.
-      // 적지 않으면 뒤에서 상자를 열 때의 맞추기가 같은 항목의 두 줄을 줄 id(난수)로 갈라 재고를 옮길 수 있다
-      await setFillOrder(tx, aTargetLineId, 1);
-
-      // 주문 B(2026-10-05): 같은 SKU 수량 1, 예약 0
-      const b = await addOrder(tx, world, 1);
-      await setCreatedAt(tx, b.line.id, new Date('2026-10-05T00:00:00Z'));
-
-      // 재고 1 이 들어와 A 몫이 2 중 1 만 예약받는다.
-      await addStock(tx, world, 1);
-      await wired.retryWorker.retryOne(aTargetLineId, tx);
-      expect(await confirmedQty(tx, aTargetLineId)).toBe(1);
-
-      // 또 1 이 들어오면 남은 1 은 B 보다 먼저 받아야 한다 — 예약 행의 requested_at 이 «분할 시각» 이면 B 뒤로 밀린다.
-      await addStock(tx, world, 1);
-      const ids = (await candidateIds(tx)).filter((id) => id === aTargetLineId || id === b.line.id);
-      expect(ids).toEqual([aTargetLineId, b.line.id]);
-    });
-  });
+  // 분할이 원래 줄의 순번을 새 줄에 물려주던 두 케이스는 지웠다 — 분할은 이제 순번(demand_requested_at)을 쓰지 않고
+  // 채우는 순서(fill_order)만 정하며, 순서는 배정 함수가 정한다(shipment-planning.integration.spec «분할 뒤 배정 맞추기»).
 
   it('라인 통째 이동은 칼럼을 쓰지 않는다 — 라인 id 가 그대로라 순번도 그대로다', async () => {
     await inRollbackTx(db, async (tx) => {

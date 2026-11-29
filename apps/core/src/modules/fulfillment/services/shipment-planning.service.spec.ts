@@ -165,6 +165,37 @@ describe('ShipmentPlanningService command boundary', () => {
     });
   });
 
+  // 전역 ValidationPipe 는 forbidNonWhitelisted 가 꺼져 있어(whitelist 만) 선언되지 않은 필드는 400 이 아니라 벗겨진다.
+  // 옛 화면이 예약 몫(targetReservedQty)을 보내도 분할은 그 값을 보지 않고 채우는 순서만 정한다.
+  it('targetReservedQty 를 보내면 무시된다', async () => {
+    const pipe = createGlobalValidationPipe();
+    const dto = (await pipe.transform(
+      {
+        expectedManifestVersion: 1,
+        reason: 'split',
+        moves: [{ shipmentLineId: firstLineId, expectedLineVersion: 1, qty: 2, targetReservedQty: 2 }],
+      },
+      { type: 'body', metatype: SplitShipmentDto },
+    )) as SplitShipmentDto;
+
+    expect(dto.moves[0]).toEqual({ shipmentLineId: firstLineId, expectedLineVersion: 1, qty: 2 });
+    expect(dto.newBoxFillsFirst).toBeUndefined();
+  });
+
+  it('newBoxFillsFirst 는 참·거짓만 받는다', async () => {
+    const pipe = createGlobalValidationPipe();
+    const body = (newBoxFillsFirst: unknown) => ({
+      expectedManifestVersion: 1,
+      reason: 'split',
+      moves: [{ shipmentLineId: firstLineId, expectedLineVersion: 1, qty: 1 }],
+      newBoxFillsFirst,
+    });
+
+    const dto = (await pipe.transform(body(true), { type: 'body', metatype: SplitShipmentDto })) as SplitShipmentDto;
+    expect(dto.newBoxFillsFirst).toBe(true);
+    await expect(pipe.transform(body('yes'), { type: 'body', metatype: SplitShipmentDto })).rejects.toThrow();
+  });
+
   it('rejects a blank reason even when called outside HTTP validation', async () => {
     const { service, execute } = planningHarness();
     await expect(

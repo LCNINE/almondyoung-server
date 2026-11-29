@@ -46,7 +46,15 @@ export interface ManifestWriter {
   createShipment(box: NewShipment): Promise<ShipmentRow>;
   addLine(shipmentId: string, line: NewShipmentLine): Promise<ShipmentLineRecord>;
   moveLine(lineId: string, fromShipmentId: string, toShipmentId: string): Promise<void>;
-  setLineQty(lineId: string, shipmentId: string, qty: number, reservedQty?: number): Promise<void>;
+  setLineQty(lineId: string, shipmentId: string, qty: number): Promise<void>;
+  /**
+   * 한 항목의 줄들의 채우는 순서를 고친다(분할). 그 항목의 줄은 이 문이 잠근 상자 묶음 안에 있다 — 문이 잠근 상자의 줄에 달린 항목만 받는다.
+   * 다른 상자의 줄도 고칠 수 있다(같은 항목이 앞선 분할로 여러 상자에 있다). 송장 내용이 아니라 버전·재계산을 올리지 않는다.
+   */
+  setFillOrders(
+    fulfillmentOrderItemId: string,
+    orders: readonly { lineId: string; fillOrder: number }[],
+  ): Promise<void>;
   reviseRecipient(shipmentId: string, recipientSnapshot: unknown): Promise<void>;
   setEntrancePassword(shipmentId: string, entrancePassword: string): Promise<void>;
   setShippingProfile(shipmentId: string, shippingProfileId: string | null): Promise<void>;
@@ -91,6 +99,10 @@ export async function editShipmentManifest<T>(
   }
 
   const existing = new Set(existingIds);
+  // 잠금(lockShipmentAggregates → 불변식의 연결 묶음 잠금)이 이 항목들과 그 항목의 모든 상자 줄을 쥐고 있다
+  const lockedItemIds = new Set(
+    aggregates.flatMap((aggregate) => aggregate.lines.map((line) => line.fulfillmentOrderItemId)),
+  );
   const created: string[] = [];
   const lineChanged = new Set<string>();
   const labelChanged = new Set<string>();
@@ -140,21 +152,37 @@ export async function editShipmentManifest<T>(
       lineChanged.add(fromShipmentId);
       lineChanged.add(toShipmentId);
     },
-    async setLineQty(lineId, shipmentId, qty, reservedQty) {
+    async setLineQty(lineId, shipmentId, qty) {
       assertTarget(shipmentId);
       // reserved_qty 는 확정 예약 합의 투영이다. 줄 수량을 줄이는 순간 투영이 수량을 넘으면 CHECK(reserved ≤ qty)가 막으므로
-      // 따로 주지 않으면 수량 안으로 깎아 둔다 — 참값은 예약을 맞춘 뒤 끝맺음의 재계산(recompute)이 다시 쓴다
+      // 수량 안으로 깎아 둔다 — 참값은 예약을 맞춘 뒤 끝맺음의 재계산(recompute)이 다시 쓴다
       const rows = await tx
         .update(L)
         .set({
           qty,
-          reservedQty: reservedQty ?? sql`LEAST(${L.reservedQty}, ${qty})`,
+          reservedQty: sql`LEAST(${L.reservedQty}, ${qty})`,
           lineVersion: sql`${L.lineVersion} + 1`,
         })
         .where(and(eq(L.id, lineId), eq(L.shipmentId, shipmentId)))
         .returning({ id: L.id });
       if (rows.length !== 1) throw new Error(`editShipmentManifest: line ${lineId} is not in shipment ${shipmentId}`);
       lineChanged.add(shipmentId);
+    },
+    async setFillOrders(fulfillmentOrderItemId, orders) {
+      assertOpen();
+      if (!lockedItemIds.has(fulfillmentOrderItemId)) {
+        throw new Error(`editShipmentManifest: item ${fulfillmentOrderItemId} is outside this edit`);
+      }
+      for (const { lineId, fillOrder } of orders) {
+        const rows = await tx
+          .update(L)
+          .set({ fillOrder })
+          .where(and(eq(L.id, lineId), eq(L.fulfillmentOrderItemId, fulfillmentOrderItemId)))
+          .returning({ id: L.id });
+        if (rows.length !== 1) {
+          throw new Error(`editShipmentManifest: line ${lineId} is not a line of item ${fulfillmentOrderItemId}`);
+        }
+      }
     },
     async reviseRecipient(shipmentId, recipientSnapshot) {
       assertTarget(shipmentId);

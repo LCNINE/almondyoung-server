@@ -28,6 +28,7 @@ const ENABLED = new Set<ScenarioOpName>([
   'order',
   'cancel-line',
   'amend',
+  'split',
 ]);
 
 /** 스모크가 동작 하나를 시험할 세계 수와 세계마다 시도 수 */

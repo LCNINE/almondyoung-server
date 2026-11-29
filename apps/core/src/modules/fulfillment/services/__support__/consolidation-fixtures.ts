@@ -35,6 +35,7 @@ export function makeConsolidationService(
     new AuditService(dbService),
     new FulfillmentWorkflowGate(new ConfigService({ FULFILLMENT_WORKFLOW_MODE: mode })),
     createCheckpointsForTesting(),
+    wired.allocationSettler,
   );
 }
 

@@ -905,7 +905,6 @@ export interface ShipmentSplitMove {
   shipmentLineId: string;
   expectedLineVersion: number;
   qty: number;
-  targetReservedQty?: number;
 }
 
 export interface SplitShipmentRequest extends ShipmentCommandReason {

@@ -388,5 +388,47 @@ describeIfDb('DraftBoxAmender (#1063 스펙 §6.3)', () => {
         await noDrift(tx, world, [world.skuId, swapTo]);
       });
     });
+
+    it('보류한 주문에 (교체가 아니라) SKU 를 더하면 새 항목도 보류다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { logistics, amender } = wire();
+        const world = await seedWorld(tx, 2);
+        const added = await addSku(tx, world, 2);
+        const held = await addOrder(tx, logistics, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z' });
+        await setTier(tx, held, 'hold');
+        await logistics.allocationSettler.settle(
+          [{ warehouseId: world.warehouseId, skuId: world.skuId }],
+          { kind: 'tier-change', changeId: randomUUID() },
+          tx,
+        );
+
+        // 원래 SKU 는 그대로 두고 같은 주문 라인에 SKU 를 하나 더한다 — 줄어든 항목이 없으니 대신한 항목이 없다
+        await amender.amend(
+          held.shipmentId,
+          target(await salesOrderLineOf(tx, held), 2, [
+            { skuId: world.skuId, qtyPerUnit: 1 },
+            { skuId: added, qtyPerUnit: 1 },
+          ]),
+          'it',
+          actor,
+          tx,
+        );
+
+        const items = await tx
+          .select({
+            skuId: wmsTables.fulfillmentOrderItems.skuId,
+            tier: wmsTables.fulfillmentOrderItems.allocationTier,
+          })
+          .from(wmsTables.fulfillmentOrderItems)
+          .where(eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, held.fulfillmentOrderId));
+        expect(items.map((item) => [item.skuId === added ? 'added' : 'original', item.tier]).sort()).toEqual([
+          ['added', 'hold'],
+          ['original', 'hold'],
+        ]);
+        // 보류라 더한 SKU 의 재고도 잡지 않는다
+        expect((await boxLinesOf(tx, held.shipmentId)).map((line) => line.reservedQty)).toEqual([0, 0]);
+        await noDrift(tx, world, [world.skuId, added]);
+      });
+    });
   });
 });
