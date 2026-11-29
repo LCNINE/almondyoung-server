@@ -8,16 +8,10 @@ import { FulfillmentProgressService } from './fulfillment-progress.service';
 import { reprojectFulfillmentOrders } from '../fulfillment-order/fulfillment-order-projection';
 import { warehouseIdOf } from '../shipment/shipment-owner';
 
+/** 상자 묶음 잠금이 줄마다 보는 것 — 출고주문 항목. 창고는 입점사 상자를 창고 흐름에서 거절하는 데만 본다. */
 type LineContext = {
-  id: string;
-  shipmentId: string;
   fulfillmentOrderItemId: string;
-  fulfillmentOrderId: string;
-  skuId: string;
-  qty: number;
-  createdAt: Date;
   warehouseId: string;
-  shipmentStatus: string;
 };
 
 type ConfirmedReservation = typeof wmsTables.stockReservations.$inferSelect;
@@ -492,7 +486,6 @@ export class ShipmentReservationService {
           status: 'confirmed' as const,
           timeoutAt: row.timeoutAt,
           reason: `Shipment dispatch recall ${recallOperationId}`,
-          requestedAt: row.requestedAt ?? row.createdAt,
           stateReason: restoredReason,
         })),
       )
@@ -594,30 +587,19 @@ export class ShipmentReservationService {
   private async loadLineContext(shipmentLineId: string, tx: DbTx): Promise<LineContext> {
     const [row] = await tx
       .select({
-        id: wmsTables.shipmentLines.id,
         shipmentId: wmsTables.shipmentLines.shipmentId,
         fulfillmentOrderItemId: wmsTables.shipmentLines.fulfillmentOrderItemId,
-        fulfillmentOrderId: wmsTables.fulfillmentOrderItems.fulfillmentOrderId,
-        skuId: wmsTables.shipmentLines.skuId,
-        qty: wmsTables.shipmentLines.qty,
-        createdAt: wmsTables.shipmentLines.createdAt,
         warehouseId: wmsTables.shipments.warehouseId,
-        shipmentStatus: wmsTables.shipments.status,
       })
       .from(wmsTables.shipmentLines)
-      .innerJoin(
-        wmsTables.fulfillmentOrderItems,
-        eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
-      )
-      .innerJoin(
-        wmsTables.fulfillmentOrders,
-        eq(wmsTables.fulfillmentOrders.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId),
-      )
       .innerJoin(wmsTables.shipments, eq(wmsTables.shipments.id, wmsTables.shipmentLines.shipmentId))
       .where(eq(wmsTables.shipmentLines.id, shipmentLineId))
       .limit(1);
     if (!row) throw new NotFoundException(`Shipment line ${shipmentLineId} not found`);
-    return { ...row, warehouseId: warehouseIdOf({ id: row.shipmentId, warehouseId: row.warehouseId }) };
+    return {
+      fulfillmentOrderItemId: row.fulfillmentOrderItemId,
+      warehouseId: warehouseIdOf({ id: row.shipmentId, warehouseId: row.warehouseId }),
+    };
   }
 
   private async lockConfirmedReservations(shipmentLineIds: readonly string[], tx: DbTx): Promise<void> {

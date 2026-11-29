@@ -23,7 +23,7 @@ export interface WaitingTotal {
 }
 
 /**
- * 지금 집을 수 있는 재고로 나가지 못하는 몫. `lines` 는 재고 대기 순번대로 온다.
+ * 지금 집을 수 있는 재고로 나가지 못하는 몫. `lines` 는 재고를 받는 순서대로 온다(`allocationOrderSql`).
  * 예약이 잡힌 몫은 집을 수 있는 재고로 나가고, 예약이 없는 몫은 그 나머지 중 아무도 예약하지 않은 재고로만 나간다.
  */
 export function waitingTotal(lines: readonly DemandLine[], budget: StockBudget): WaitingTotal {

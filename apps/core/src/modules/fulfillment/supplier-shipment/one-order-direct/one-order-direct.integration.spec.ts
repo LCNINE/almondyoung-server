@@ -136,7 +136,8 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
     }
     await tx
       .update(wmsTables.salesOrders)
-      .set({ customerId: randomUUID(), customerEmail: 'it@example.com', customerName: '고객' })
+      // 재고를 받는 순서는 발견 시각(판매주문 created_at)이 정한다 — 출고주문을 만들기 «전에» 적는다(만들며 맞추기가 그 순서로 받는다)
+      .set({ customerId: randomUUID(), customerEmail: 'it@example.com', customerName: '고객', createdAt: new Date(at) })
       .where(eq(wmsTables.salesOrders.id, salesOrderId));
     await seedMatching(tx, { variantId, skuId: world.skuId });
     await wired.fulfillments.create({ salesOrderId, warehouseId: world.warehouseId }, tx);
@@ -160,10 +161,6 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
       .update(wmsTables.shipmentLines)
       .set({ createdAt: new Date(at) })
       .where(eq(wmsTables.shipmentLines.id, row.lineId));
-    await tx
-      .update(wmsTables.stockReservations)
-      .set({ requestedAt: new Date(at) })
-      .where(eq(wmsTables.stockReservations.shipmentLineId, row.lineId));
     await tx
       .update(wmsTables.shipments)
       .set({
@@ -377,10 +374,15 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
     });
   });
 
-  it('창고로 되돌리면 원래 대기 순번에 서서 뒤에 온 주문보다 먼저 재고를 받는다', async () => {
+  it('창고로 되돌리면 발견 순서의 제자리에 서서 뒤에 온 주문보다 먼저 재고를 받는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 0);
       const target = await addOrder(tx, world, 2, '2026-11-01T00:00:00Z');
+      // 줄의 채우는 순서도 넘기기·되받기를 지나 그대로 간다
+      await tx
+        .update(wmsTables.shipmentLines)
+        .set({ fillOrder: 2 })
+        .where(eq(wmsTables.shipmentLines.id, target.lineId));
       const taken = await takeover(tx, world, target);
       const later = await addOrder(tx, world, 2, '2026-11-05T00:00:00Z');
 
@@ -397,6 +399,14 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
       expect(created.status).toBe('draft');
       expect((await box(tx, taken.shipmentId)).status).toBe('superseded');
       expect(await unshipped(tx, target.fulfillmentOrderId)).toBe(2);
+      const [backLine] = await tx
+        .select({
+          fillOrder: wmsTables.shipmentLines.fillOrder,
+          demandRequestedAt: wmsTables.shipmentLines.demandRequestedAt,
+        })
+        .from(wmsTables.shipmentLines)
+        .where(eq(wmsTables.shipmentLines.shipmentId, back.shipmentId));
+      expect(backLine).toEqual({ fillOrder: 2, demandRequestedAt: null });
 
       await addStock(tx, world, 2);
       await settleStock(tx, world);

@@ -355,6 +355,8 @@ export async function seedShipmentForExistingStock(
       salesChannel: 'medusa',
       shippingAddress: {},
       orderDate: new Date(),
+      // 발견 시각(재고를 받는 순서)이 만든 순서를 따르게 — seedSalesOrder 와 같은 까닭(한 트랜잭션 안의 now() 는 모두 같다)
+      createdAt: sql`clock_timestamp()`,
     })
     .returning();
   const [salesOrderLine] = await tx

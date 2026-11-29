@@ -43,7 +43,8 @@ const TERMINAL_OR_UNSAFE_SOURCE_STATUSES = new Set([
 ]);
 
 type ShipmentRow = typeof wmsTables.shipments.$inferSelect;
-type ShipmentLineRow = typeof wmsTables.shipmentLines.$inferSelect & {
+// 옛 예약 순번 칼럼은 읽지 않는다 — 재고를 받는 순서는 배정 함수가 순위·발견 시각·fill_order 로 정한다(칼럼은 3단계가 지운다)
+type ShipmentLineRow = Omit<typeof wmsTables.shipmentLines.$inferSelect, 'demandRequestedAt'> & {
   fulfillmentOrderId: string;
   salesOrderId: string | null;
   salesOrderLineId: string | null;
@@ -797,7 +798,6 @@ export class ConsolidationService {
         lineVersion: wmsTables.shipmentLines.lineVersion,
         createdFromLineId: wmsTables.shipmentLines.createdFromLineId,
         forced: wmsTables.shipmentLines.forced,
-        demandRequestedAt: wmsTables.shipmentLines.demandRequestedAt,
         unfulfillableReason: wmsTables.shipmentLines.unfulfillableReason,
         unfulfillableReportedAt: wmsTables.shipmentLines.unfulfillableReportedAt,
         unfulfillableReportedBy: wmsTables.shipmentLines.unfulfillableReportedBy,

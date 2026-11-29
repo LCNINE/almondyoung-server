@@ -47,7 +47,6 @@ export type DirectDeliveryFacts = {
     qty: number;
     reservedQty: number;
     createdAt: Date;
-    demandRequestedAt: Date | null;
     linkedSupplierId: string | null;
   }>;
   salesOrderIds: string[];
@@ -76,7 +75,6 @@ export async function loadDirectDeliveryFacts(tx: DbTx, shipmentId: string): Pro
       qty: shipmentLines.qty,
       reservedQty: shipmentLines.reservedQty,
       createdAt: shipmentLines.createdAt,
-      demandRequestedAt: shipmentLines.demandRequestedAt,
       linkedSupplierId: skuSuppliers.supplierId,
       salesOrderId: fulfillmentOrders.salesOrderId,
       foWarehouseId: fulfillmentOrders.warehouseId,
@@ -148,7 +146,6 @@ export async function loadDirectDeliveryFacts(tx: DbTx, shipmentId: string): Pro
       qty: l.qty,
       reservedQty: l.reservedQty,
       createdAt: l.createdAt,
-      demandRequestedAt: l.demandRequestedAt,
       linkedSupplierId: l.links.size === 1 ? [...l.links][0] : null,
     })),
     salesOrderIds,

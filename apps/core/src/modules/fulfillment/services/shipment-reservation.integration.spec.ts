@@ -135,6 +135,25 @@ describeIfDb('V2 draft shipment partial reservation (DB integration)', () => {
     });
   });
 
+  it('출고주문 상세의 예약 requestedAt 은 옛 순번이 아니라 판매주문의 발견 시각이다(응답 모양은 그대로)', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const fixture = await physicalOrder(tx, { quantity: 2, onHand: 2 });
+      const discoveredAt = new Date('2026-03-04T05:06:07.000Z');
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ createdAt: discoveredAt })
+        .where(eq(wmsTables.salesOrders.id, fixture.salesOrderId));
+      await wired.fulfillments.create({ salesOrderId: fixture.salesOrderId, warehouseId: fixture.warehouseId }, tx);
+      const { fo } = await loadV2(tx, fixture.salesOrderId);
+
+      const detail = await wired.fulfillments.getOne(fo.id, tx);
+
+      expect(detail?.reservations.map((reservation) => [reservation.quantity, reservation.requestedAt])).toEqual([
+        [2, discoveredAt],
+      ]);
+    });
+  });
+
   it('is idempotent for a duplicate order event and never creates a second Draft', async () => {
     await inRollbackTx(db, async (tx) => {
       const fixture = await physicalOrder(tx, { quantity: 2, onHand: 2 });

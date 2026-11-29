@@ -5,21 +5,19 @@ const line = (over: Partial<MergeableLine> & { id: string }): MergeableLine => (
   skuId: 's1',
   qty: 1,
   createdAt: new Date('2026-10-02T00:00:00Z'),
-  demandRequestedAt: null,
   ...over,
 });
 
 describe('mergedLinesByFoi', () => {
   it('FOI 당 하나로 합치고 수량 합·가장 이른 시각을 쓴다', () => {
     const [m] = mergedLinesByFoi([
-      line({ id: 'a', qty: 2, demandRequestedAt: new Date('2026-10-01T00:00:00Z') }),
+      line({ id: 'a', qty: 2, createdAt: new Date('2026-10-04T00:00:00Z') }),
       line({ id: 'b', qty: 3, createdAt: new Date('2026-10-03T00:00:00Z') }),
     ]);
     expect(m.sourceLines.map((l) => l.id)).toEqual(['a', 'b']);
     expect(m.newLine.qty).toBe(5);
     expect(m.newLine.createdFromLineId).toBeNull();
-    expect(m.newLine.createdAt?.toISOString()).toBe('2026-10-02T00:00:00.000Z');
-    expect(m.newLine.demandRequestedAt?.toISOString()).toBe('2026-10-01T00:00:00.000Z');
+    expect(m.newLine.createdAt?.toISOString()).toBe('2026-10-03T00:00:00.000Z');
   });
   it('원천이 하나면 createdFromLineId, FOI id 순으로 낸다', () => {
     const out = mergedLinesByFoi([

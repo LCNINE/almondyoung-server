@@ -23,7 +23,6 @@ import type { ShipmentPlanningActor } from '../../dto/shipment-planning.dto';
 import { FulfillmentCommandService } from '../../services/fulfillment-command.service';
 import { FulfillmentInvariantService } from '../../services/fulfillment-invariant.service';
 import { FulfillmentWorkflowGate } from '../../services/fulfillment-workflow-gate.service';
-import { loadReservationQueueKey } from '../../services/reservation-queue-key';
 import {
   completeShipmentOperation,
   createShipmentOperation,
@@ -59,7 +58,8 @@ import {
 
 /**
  * 한 주문만 공급처가 고객에게 바로 보내게 한다. 상자 주인은 바꿀 수 없으므로(쓰기 가드) 새 상자를 열고 옛 상자를 대체한다 —
- * 입점사 합포장과 같은 모양. 예약 대기 순번은 새 줄의 `demand_requested_at` 으로 물려줘 되돌릴 때 그대로 선다.
+ * 입점사 합포장과 같은 모양. 되돌려도 줄의 자리는 그대로다 — 재고를 받는 순서는 항목의 순위·주문의 발견 시각과 줄의
+ * 채우는 순서(`fill_order`, 새 줄이 물려받는다)에서 나오므로 예약 순번을 물려주지 않는다.
  * 예약은 직접 놓거나 잡지 않는다 — 상자를 바꾼 뒤 그 (창고, SKU)를 맞춘다(재고 배정 설계 §5): 넘기면 대체된 창고 상자의
  * 예약이 떠돌이로 풀려 다음 줄이 받고, 되받으면 새 창고 상자의 줄이 발견 순에 따라 곧바로 받는다.
  */
@@ -122,10 +122,6 @@ export class OneOrderDirectManager {
         }
         await this.assertSupplier(trx, dto.supplierId);
 
-        // 순번은 맞추기가 예약을 놓기 «전에» 읽는다 — 놓은 뒤에는 확정 예약 행이 사라져 «지금»으로 밀린다
-        const queueKeys = new Map<string, Date>();
-        for (const line of facts.lines) queueKeys.set(line.lineId, await loadReservationQueueKey(trx, line.lineId));
-
         const before = shipmentSnapshot(await loadShipmentAggregate(trx, shipmentId));
         const operation = await createShipmentOperation(trx, {
           type: 'direct_delivery',
@@ -170,7 +166,7 @@ export class OneOrderDirectManager {
                 qty: line.qty,
                 createdFromLineId: line.id,
                 createdAt: line.createdAt,
-                demandRequestedAt: queueKeys.get(line.id) ?? line.demandRequestedAt ?? line.createdAt,
+                fillOrder: line.fillOrder,
               });
             }
             await transitionShipments(trx, {
@@ -403,7 +399,7 @@ export class OneOrderDirectManager {
                 qty: line.qty,
                 createdFromLineId: line.id,
                 createdAt: line.createdAt,
-                demandRequestedAt: line.demandRequestedAt ?? line.createdAt,
+                fillOrder: line.fillOrder,
               });
             }
             await transitionShipments(trx, {

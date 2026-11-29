@@ -461,7 +461,8 @@ describeIfDb('ShipmentRecallService (PostgreSQL integration)', () => {
         expect.objectContaining({
           status: 'confirmed',
           stateReason: `shipment-recall:${fixture.operationId}`,
-          requestedAt: fixture.consumedReservation.requestedAt,
+          // 되살린 예약은 옛 대기 순번(requested_at)을 물려받지 않는다 — 순서는 배정 함수가 발견 시각으로 정한다
+          requestedAt: null,
         }),
       ]),
     );

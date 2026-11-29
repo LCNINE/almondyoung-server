@@ -17,7 +17,6 @@ export interface Reservation {
   shipmentLineId: string | null;
   timeoutAt: Date | null;
   reason: string | null;
-  requestedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }

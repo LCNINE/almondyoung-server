@@ -64,6 +64,20 @@ function uniqueStrings(values: readonly string[]): string[] {
   return [...new Set(values)].sort();
 }
 
+/** core 가 이 출고주문을 발견한 시각 — 판매주문 created_at, 판매주문이 없으면 출고주문 created_at (재고 배정 입력과 같은 규칙) */
+async function discoveredAtOf(
+  db: DbTx | DbService<typeof wmsSchema>['db'],
+  fulfillmentOrder: { salesOrderId: string | null; createdAt: Date },
+): Promise<Date> {
+  if (!fulfillmentOrder.salesOrderId) return fulfillmentOrder.createdAt;
+  const [salesOrder] = await db
+    .select({ createdAt: wmsTables.salesOrders.createdAt })
+    .from(wmsTables.salesOrders)
+    .where(eq(wmsTables.salesOrders.id, fulfillmentOrder.salesOrderId))
+    .limit(1);
+  return salesOrder?.createdAt ?? fulfillmentOrder.createdAt;
+}
+
 type FoLabels = {
   displayOrderNo: string | null;
   salesChannel: string | null;
@@ -615,7 +629,6 @@ export class FulfillmentsService {
               warehouseId: wmsTables.stockReservations.warehouseId,
               quantity: wmsTables.stockReservations.quantity,
               status: wmsTables.stockReservations.status,
-              requestedAt: wmsTables.stockReservations.requestedAt,
             })
             .from(wmsTables.stockReservations)
             .where(
@@ -663,6 +676,7 @@ export class FulfillmentsService {
       itemsWithSku.map((item) => item.salesOrderLineId).filter((lineId): lineId is string => lineId !== null),
     );
     const lineViews = await selectLineCompositionViews(db, salesOrderLineIds);
+    const discoveredAt = await discoveredAtOf(db, fulfillmentOrder);
     const [labeled] = await withFoLabels(db, [fulfillmentOrder], await this.consolidationsOf([fulfillmentOrder], tx));
     return {
       ...labeled,
@@ -670,7 +684,9 @@ export class FulfillmentsService {
       shipments: shipmentList,
       items: itemsWithSku,
       lines: lineViews,
-      reservations: v2Reservations,
+      // 응답의 `requestedAt` 은 옛 예약 순번(예약 행의 requested_at)이 아니라 이 출고주문의 발견 시각이다 — 재고를 받는 순서의 칸.
+      // 필드 이름은 응답 모양을 깨지 않으려고 그대로 둔다
+      reservations: v2Reservations.map((reservation) => ({ ...reservation, requestedAt: discoveredAt })),
       blockedReasons,
     };
   }

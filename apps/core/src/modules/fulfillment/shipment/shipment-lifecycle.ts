@@ -133,7 +133,6 @@ export interface NewShipmentLine {
   skuId: string;
   qty: number;
   createdFromLineId?: string | null;
-  demandRequestedAt?: Date | null;
   createdAt?: Date;
   /** 같은 항목 안의 줄 순서(설계 §2 ③). 작은 쪽이 먼저 받는다. 기본 0 */
   fillOrder?: number;
@@ -186,7 +185,6 @@ export async function insertShipmentLine(
       qty: line.qty,
       lineVersion: 1,
       ...(line.createdFromLineId !== undefined ? { createdFromLineId: line.createdFromLineId } : {}),
-      ...(line.demandRequestedAt !== undefined ? { demandRequestedAt: line.demandRequestedAt } : {}),
       ...(line.createdAt ? { createdAt: line.createdAt } : {}),
       ...(line.fillOrder !== undefined ? { fillOrder: line.fillOrder } : {}),
     })

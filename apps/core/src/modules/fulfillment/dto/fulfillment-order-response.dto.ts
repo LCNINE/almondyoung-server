@@ -66,7 +66,12 @@ export class ReservationSummaryDto {
   @ApiProperty()
   status: string;
 
-  @ApiProperty({ nullable: true, required: false })
+  @ApiProperty({
+    nullable: true,
+    required: false,
+    description:
+      '이 출고주문을 core 가 발견한 시각(판매주문 생성 시각, 없으면 출고주문 생성 시각) — 재고를 받는 순서의 칸. 예약 행의 시각이 아니다',
+  })
   requestedAt?: Date | null;
 }
 
