@@ -68,8 +68,7 @@ const NON_READ_GET: Record<string, string> = {
   'ai GET /assistant/sessions/:sessionId/messages': '어시스턴트 사용자 자신의 대화다',
   'user-service GET /attendance/me': '근태 사용자 자신의 오늘 근태다',
   'user-service GET /attendance/requests': '근태 사용자 자신의 신청 목록이다',
-  'user-service GET /attendance/requests/:id/history':
-    '자기 신청 이력이다(남의 이력은 판정 지점이 직원 근태 조회로 연다)',
+  'user-service GET /attendance/requests/:id/history': '자기 신청 이력이다(남의 이력은 판정 지점이 직원 근태 조회로 연다)',
   'user-service GET /attendance/records': '자기 근태 기록이다(남의 기록은 판정 지점이 직원 근태 조회로 연다)',
   'user-service GET /attendance/calendar': '근태 사용자들이 함께 보는 휴가 달력이다',
   'user-service GET /attendance/recommendations': '근태 사용자 자신의 휴가 추천이다',

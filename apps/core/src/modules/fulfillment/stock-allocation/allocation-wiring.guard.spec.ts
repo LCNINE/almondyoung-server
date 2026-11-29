@@ -18,6 +18,8 @@ import { codeWithoutComments, collectTsFiles } from '../../inventory/arch-spec.h
  * 4. `allocation_tier` 를 바꾸는(`.set({ allocationTier … })`·raw `SET … allocation_tier =`) 파일은 순위 명령
  *    (`allocation-tier.manager.ts`) 하나뿐이다 — 순위를 바꾸고 맞추지 않는 길이 생기지 않게(설계 §5 «순위 → 새 순위 명령 하나»).
  *    항목 INSERT 때 값을 주는 것은 규칙 3 이 본다.
+ * 5. 잠금을 쥔 채 맞추는 `settleLocked(` 를 부르는 파일은 맞추기 자신과 순위 명령뿐이다 — `withAllocationLocks` 의 body 밖에서
+ *    부르면 잠금 없이 예약 행을 쓴다(그 약속은 타입이 지키지 못한다).
  *
  * 규칙 2·3 은 파일이 아니라 **호출 지점마다** 본다. 한 호출은 다음 가운데 하나면 통과한다:
  *  - 그 호출의 시작 줄 또는 그 위 세 줄 안에 마커가 있다 — 그 줄이 호출을 품은 맨 바깥 함수 안일 때만(다른 함수의 마커는 안 먹는다)
@@ -63,6 +65,14 @@ const RESERVATION_WRITERS: Record<string, string> = {
 const TIER_WRITERS: Record<string, string> = {
   'modules/fulfillment/allocation-tier/allocation-tier.manager.ts':
     '순위 명령 — 같은 잠금 아래에서 순위를 쓰고 그 (창고, SKU)를 맞춘다(설계 §7)',
+};
+
+/** 규칙 5 — `settleLocked(` 를 불러도 되는 파일과 그 까닭 */
+const SETTLE_LOCKED_CALLERS: Record<string, string> = {
+  'modules/fulfillment/stock-allocation/allocation-settler.ts':
+    '맞추기 자신 — settle 이 withAllocationLocks body 에서 부른다',
+  'modules/fulfillment/allocation-tier/allocation-tier.manager.ts':
+    '순위 명령 — 토큰 확인·순위 쓰기와 같은 잠금 아래에서 맞춘다(withAllocationLocks body 안)',
 };
 
 /** 규칙 3 — 판매 가능 수량을 다시 세도 맞추기를 따로 지나지 않는 파일과 그 까닭 */
@@ -388,6 +398,22 @@ function findTierWrites(path: string, text: string): string[] {
   return out;
 }
 
+// ── 규칙 5: 잠금을 쥔 채 맞추기 ──────────────────────────────────────
+
+/** `settleLocked(` 호출 자리(구문 트리 — 주석·문자열의 이름은 넘긴다). 줄 번호 */
+function findSettleLockedCalls(path: string, text: string): string[] {
+  const src = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+  const importedAs = importAliases(src);
+  const out: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && calleeName(node, importedAs) === 'settleLocked')
+      out.push(`${path}:${src.getLineAndCharacterOfPosition(node.getStart(src)).line + 1} settleLocked`);
+    node.forEachChild(visit);
+  };
+  visit(src);
+  return out;
+}
+
 // ── 스펙 ───────────────────────────────────────────────────────────────
 
 describe('재고 배정 배선 가드', () => {
@@ -634,6 +660,34 @@ export class B {
         'modules/fulfillment/w.ts:2 .set({ allocationTier })',
         'modules/fulfillment/w.ts:6 SET allocation_tier',
         'modules/fulfillment/w.ts:7 SET allocation_tier',
+      ]);
+    });
+  });
+
+  describe('규칙 5 — 잠금을 쥔 채 맞추는 settleLocked 는 맞추기·순위 명령만 부른다', () => {
+    it('allocation-settler.ts·allocation-tier.manager.ts 밖에서 settleLocked 를 부르지 않는다', () => {
+      const callers = files
+        .map((file) => ({ path: relOf(file), calls: findSettleLockedCalls(relOf(file), readFileSync(file, 'utf8')) }))
+        .filter((entry) => entry.calls.length > 0);
+
+      expect(callers.filter((entry) => !SETTLE_LOCKED_CALLERS[entry.path]).flatMap((entry) => entry.calls)).toEqual([]);
+      // 허용 목록이 낡지 않게 — 허용한 파일은 실제로 부른다
+      expect(callers.map((entry) => entry.path).sort()).toEqual(Object.keys(SETTLE_LOCKED_CALLERS).sort());
+    });
+
+    it('규칙은 멤버 호출·가져온 이름의 호출을 찾고 주석·문자열·정의는 넘긴다', () => {
+      const source = [
+        "import { settleLocked as lockedSettle } from './x';",
+        'await this.settler.settleLocked(keys, cause, locked, sp);',
+        'await lockedSettle(keys, cause, locked, sp);',
+        '// this.settler.settleLocked(keys) 는 주석이라 넘긴다',
+        "const name = 'settleLocked(';",
+        'class S { async settleLocked(keys) { return keys; } }',
+      ].join('\n');
+
+      expect(findSettleLockedCalls('modules/fulfillment/v.ts', source)).toEqual([
+        'modules/fulfillment/v.ts:2 settleLocked',
+        'modules/fulfillment/v.ts:3 settleLocked',
       ]);
     });
   });

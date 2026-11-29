@@ -1,5 +1,15 @@
 import { ApiProperty, IntersectionType } from '@nestjs/swagger';
-import { IsArray, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsIn,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+} from 'class-validator';
 import type { AllocationTier } from '../stock-allocation/allocate';
 import { ShipmentCommandReasonDto } from './shipment-planning.dto';
 
@@ -19,6 +29,8 @@ export class AllocationTierTargetDto {
   })
   @IsOptional()
   @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
   @IsUUID('all', { each: true })
   fulfillmentOrderItemIds?: string[];
 
@@ -59,6 +71,10 @@ export class AllocationTierPreviewDto {
   @ApiProperty({ enum: ALLOCATION_TIERS }) tier: AllocationTier;
   @ApiProperty({ type: [String], description: '순위를 바꾸는 주문' }) orderNos: string[];
   @ApiProperty({ description: '이 미리보기 그대로 적용할 때 보내는 값' }) token: string;
+  @ApiProperty({
+    description: '대상 항목이 모두 이미 그 순위다 — 적용해도 바뀌는 것이 없다(gains·losses 는 빈 배열)',
+  })
+  nothingToChange: boolean;
   @ApiProperty({ type: [AllocationTierLineDto], description: '재고를 받는 줄' }) gains: AllocationTierLineDto[];
   @ApiProperty({ type: [AllocationTierLineDto], description: '재고를 내주는 줄' }) losses: AllocationTierLineDto[];
   @ApiProperty({ type: [AllocationTierUnaffectedDto] }) unaffected: AllocationTierUnaffectedDto[];

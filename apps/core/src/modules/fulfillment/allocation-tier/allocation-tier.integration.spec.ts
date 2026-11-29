@@ -1,4 +1,4 @@
-import { ConflictError } from '@app/shared';
+import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { randomUUID } from 'crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
@@ -140,6 +140,33 @@ describeIfDb('순위 명령 — 미리보기·적용·기록 (DB integration)', 
     return { world, a, b };
   }
 
+  /** 두 SKU 를 두 주문 라인으로 담은 주문 하나(세트가 아니다) — 상자 하나에 줄 둘 */
+  async function twoSkuOrder(
+    tx: DbTx,
+    world: World,
+    args: { secondSkuId: string; qty: number; secondQty: number; discoveredAt: string },
+  ) {
+    const first = { variantId: randomUUID(), quantity: args.qty };
+    const second = { variantId: randomUUID(), quantity: args.secondQty };
+    const { salesOrderId } = await seedSalesOrder(tx, { lines: [first, second] });
+    await setDiscoveredAt(tx, salesOrderId, args.discoveredAt);
+    await seedMatching(tx, { variantId: first.variantId, skuId: world.skuId });
+    await seedMatching(tx, { variantId: second.variantId, skuId: args.secondSkuId });
+    await wired.fulfillments.create({ salesOrderId, warehouseId: world.warehouseId }, tx);
+    const items = await tx
+      .select({
+        id: wmsTables.fulfillmentOrderItems.id,
+        skuId: wmsTables.fulfillmentOrderItems.skuId,
+        fulfillmentOrderId: wmsTables.fulfillmentOrderItems.fulfillmentOrderId,
+      })
+      .from(wmsTables.fulfillmentOrderItems)
+      .where(eq(wmsTables.fulfillmentOrderItems.salesOrderId, salesOrderId));
+    const firstItem = items.find((item) => item.skuId === world.skuId);
+    const secondItem = items.find((item) => item.skuId === args.secondSkuId);
+    if (!firstItem || !secondItem) throw new Error('두 SKU 주문의 항목이 없다');
+    return { salesOrderId, fulfillmentOrderId: firstItem.fulfillmentOrderId, firstItem, secondItem };
+  }
+
   it('미리 본 대로 적용된다 — 기록·항목·예약이 한 트랜잭션에 남는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { world, a, b } = await twoOrders(tx);
@@ -148,6 +175,7 @@ describeIfDb('순위 명령 — 미리보기·적용·기록 (DB integration)', 
 
       const seen = await preview(tx, target);
       expect(seen.blocked).toBeNull();
+      expect(seen.nothingToChange).toBe(false);
       expect(seen.gains).toEqual([
         expect.objectContaining({ fromQty: 1, toQty: 4, readyBefore: false, readyAfter: true }),
       ]);
@@ -335,10 +363,13 @@ describeIfDb('순위 명령 — 미리보기·적용·기록 (DB integration)', 
 
   it('이미 그 순위인 주문은 changedItems 0 이고 기록을 남기지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
-      const { b } = await twoOrders(tx);
+      const { world, b } = await twoOrders(tx);
+      // 저장된 배정을 함수와 어긋나게 둔다 — 미리보기가 그 어긋남을 «얻고 잃음»으로 보이면 적용(맞추지 않음)과 갈린다
+      await setDiscoveredAt(tx, b.salesOrderId, '2025-12-31T00:00:00Z');
+      expect((await judge.judgeIn(tx, [world])).driftedLines).toBeGreaterThan(0);
       const target = { fulfillmentOrderId: b.fulfillmentOrderId, tier: 'normal' as const };
       const seen = await preview(tx, target);
-      expect(seen).toMatchObject({ gains: [], losses: [] });
+      expect(seen).toMatchObject({ nothingToChange: true, gains: [], losses: [] });
 
       const key = `tier-${randomUUID()}`;
       const applied = await change(tx, { ...target, ...REASON, previewToken: seen.token }, key);
@@ -367,6 +398,175 @@ describeIfDb('순위 명령 — 미리보기·적용·기록 (DB integration)', 
       await setTierOfA('normal');
       expect([await confirmedOf(tx, a), await confirmedOf(tx, b)]).toEqual([1, 0]);
       expect(await judge.judgeIn(tx, [world])).toMatchObject({ driftedLines: 0, strayReservations: 0 });
+    });
+  });
+  it('미리 본 뒤 다른 SKU 가 입고돼 잃는 주문의 ready 만 뒤집히면 409 ALLOCATION_TIER_PREVIEW_STALE 이고 아무것도 안 바뀐다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      // 재고 4. A(먼저 발견) 는 SKU1 3 + SKU2 1 을 담았고 SKU2 재고가 없어 못 나간다. B(SKU1 4) 는 1 을 쥐었다
+      const world = await seedWorld(tx, 4);
+      const { skuId: secondSkuId } = await seedSku(tx, world.holderId);
+      await twoSkuOrder(tx, world, {
+        secondSkuId,
+        qty: 3,
+        secondQty: 1,
+        discoveredAt: '2026-01-01T00:00:00Z',
+      });
+      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-02T00:00:00Z' });
+      const target = { fulfillmentOrderId: b.fulfillmentOrderId, tier: 'priority' as const };
+      const seen = await preview(tx, target);
+      // «A 는 어차피 못 나가던 주문» 을 보고 누른다
+      expect(seen.losses).toEqual([expect.objectContaining({ fromQty: 3, toQty: 0, readyBefore: false })]);
+
+      // SKU2 가 1 들어와 A 가 나갈 수 있게 됐다 — SKU1 의 줄별 from→to 는 그대로다
+      await receiveStock(wired.command, tx, { ...world, skuId: secondSkuId, quantity: 1 });
+      const again = await preview(tx, target);
+      expect(again.losses).toEqual([expect.objectContaining({ fromQty: 3, toQty: 0, readyBefore: true })]);
+      expect(again.gains.map((line) => [line.fromQty, line.toQty])).toEqual(
+        seen.gains.map((line) => [line.fromQty, line.toQty]),
+      );
+      const before = await reservationRowsOf(tx, world);
+
+      const key = `tier-${randomUUID()}`;
+      const outcome = await change(tx, { ...target, ...REASON, previewToken: seen.token }, key);
+
+      expect(codeOf(outcome)).toBe('ALLOCATION_TIER_PREVIEW_STALE');
+      expect(await tierOf(tx, await itemOf(tx, b))).toBe('normal');
+      expect(await changesByKey(tx, key)).toEqual([]);
+      expect(await reservationRowsOf(tx, world)).toEqual(before);
+    });
+  });
+
+  it('fulfillmentOrderId 와 fulfillmentOrderItemIds 를 둘 다 주거나 둘 다 빼면 400 이다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { b } = await twoOrders(tx);
+      const bItem = await itemOf(tx, b);
+      const both = { fulfillmentOrderId: b.fulfillmentOrderId, fulfillmentOrderItemIds: [bItem], tier: 'low' as const };
+
+      await expect(preview(tx, both)).rejects.toBeInstanceOf(BadRequestError);
+      await expect(preview(tx, { tier: 'low' })).rejects.toBeInstanceOf(BadRequestError);
+      const applied = await change(tx, { ...both, ...REASON, previewToken: 'x' });
+      expect(applied.ok ? null : applied.error).toBeInstanceOf(BadRequestError);
+    });
+  });
+
+  it('없는 출고주문·항목 id 는 404 다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      await expect(preview(tx, { fulfillmentOrderId: randomUUID(), tier: 'low' })).rejects.toBeInstanceOf(
+        NotFoundError,
+      );
+      await expect(preview(tx, { fulfillmentOrderItemIds: [randomUUID()], tier: 'low' })).rejects.toBeInstanceOf(
+        NotFoundError,
+      );
+    });
+  });
+
+  it('항목 id 로 준 것 가운데 살아 있지 않은 항목은 빼고, 남는 것이 없으면 404 다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { a, b } = await twoOrders(tx);
+      const aItem = await itemOf(tx, a);
+      const bItem = await itemOf(tx, b);
+      // A 의 항목이 전량 취소된 모습(읽기만 하는 미리보기라 상자는 그대로 둔다)
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({ canceledQty: 3 })
+        .where(eq(wmsTables.fulfillmentOrderItems.id, aItem));
+
+      await expect(preview(tx, { fulfillmentOrderItemIds: [aItem], tier: 'low' })).rejects.toBeInstanceOf(
+        NotFoundError,
+      );
+      const mixed = await preview(tx, { fulfillmentOrderItemIds: [aItem, bItem], tier: 'low' });
+      const bOnly = await preview(tx, { fulfillmentOrderItemIds: [bItem], tier: 'low' });
+      expect(mixed.token).toBe(bOnly.token);
+      expect(mixed.orderNos).toEqual(bOnly.orderNos);
+    });
+  });
+
+  it('일부 항목만 이미 그 순위면 기록의 항목에는 바뀌는 항목만 적힌다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+      const { skuId: secondSkuId } = await seedSku(tx, world.holderId);
+      const order = await twoSkuOrder(tx, world, {
+        secondSkuId,
+        qty: 1,
+        secondQty: 1,
+        discoveredAt: '2026-01-01T00:00:00Z',
+      });
+      const first = { fulfillmentOrderItemIds: [order.firstItem.id], tier: 'low' as const };
+      const seenFirst = await preview(tx, first);
+      const firstApplied = await change(tx, { ...first, ...REASON, previewToken: seenFirst.token });
+      if (!firstApplied.ok) throw firstApplied.error;
+      expect(firstApplied.value.changedItems).toBe(1);
+
+      const whole = { fulfillmentOrderId: order.fulfillmentOrderId, tier: 'low' as const };
+      const seen = await preview(tx, whole);
+      expect(seen.nothingToChange).toBe(false);
+      const key = `tier-${randomUUID()}`;
+      const applied = await change(tx, { ...whole, ...REASON, previewToken: seen.token }, key);
+
+      if (!applied.ok) throw applied.error;
+      expect(applied.value.changedItems).toBe(1);
+      const [record] = await changesByKey(tx, key);
+      expect(
+        await tx
+          .select({
+            itemId: wmsTables.allocationTierChangeItems.fulfillmentOrderItemId,
+            fromTier: wmsTables.allocationTierChangeItems.fromTier,
+            toTier: wmsTables.allocationTierChangeItems.toTier,
+          })
+          .from(wmsTables.allocationTierChangeItems)
+          .where(eq(wmsTables.allocationTierChangeItems.changeId, record.id)),
+      ).toEqual([{ itemId: order.secondItem.id, fromTier: 'normal', toTier: 'low' }]);
+    });
+  });
+
+  it('항목 id 로 줄 때 세트 확장은 다른 출고주문의 항목을 끌어오지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { a, b } = await twoOrders(tx);
+      const aItem = await itemOf(tx, a);
+      const bItem = await itemOf(tx, b);
+      // 다른 출고주문의 항목이 같은 주문 라인 참조를 가진 모습
+      const [{ salesOrderLineId }] = await tx
+        .select({ salesOrderLineId: wmsTables.fulfillmentOrderItems.salesOrderLineId })
+        .from(wmsTables.fulfillmentOrderItems)
+        .where(eq(wmsTables.fulfillmentOrderItems.id, aItem));
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({ salesOrderLineId })
+        .where(eq(wmsTables.fulfillmentOrderItems.id, bItem));
+      const target = { fulfillmentOrderItemIds: [aItem], tier: 'low' as const };
+      const seen = await preview(tx, target);
+
+      const applied = await change(tx, { ...target, ...REASON, previewToken: seen.token });
+
+      if (!applied.ok) throw applied.error;
+      expect(applied.value.changedItems).toBe(1);
+      expect([await tierOf(tx, aItem), await tierOf(tx, bItem)]).toEqual(['low', 'normal']);
+    });
+  });
+
+  it('감사 기록이 남는다 — action 과 metadata 의 changeId·items', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { b } = await twoOrders(tx);
+      const bItem = await itemOf(tx, b);
+      const target = { fulfillmentOrderId: b.fulfillmentOrderId, tier: 'priority' as const };
+      const seen = await preview(tx, target);
+      const applied = await change(tx, { ...target, ...REASON, previewToken: seen.token });
+      if (!applied.ok) throw applied.error;
+
+      const logs = await tx
+        .select({ action: wmsTables.auditLogs.action, metadata: wmsTables.auditLogs.metadata })
+        .from(wmsTables.auditLogs)
+        .where(and(eq(wmsTables.auditLogs.userId, actor.id), eq(wmsTables.auditLogs.action, 'allocation.tier_change')));
+      const mine = logs.filter(
+        (log) => (log.metadata as { changeId?: string } | null)?.changeId === applied.value.changeId,
+      );
+      expect(mine).toHaveLength(1);
+      expect(mine[0].metadata).toMatchObject({
+        changeId: applied.value.changeId,
+        items: [{ fulfillmentOrderItemId: bItem, fromTier: 'normal', toTier: 'priority' }],
+        gains: applied.value.gains,
+        losses: applied.value.losses,
+      });
     });
   });
 });

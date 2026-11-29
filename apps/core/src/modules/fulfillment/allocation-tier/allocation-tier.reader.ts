@@ -60,13 +60,24 @@ export class AllocationTierReader {
   preview(dto: AllocationTierTargetDto, tx?: DbTx): Promise<AllocationTierPreviewDto> {
     return this.dbService.run(async (trx) => {
       const frame = await this.frame(trx, await this.loadTargetIds(trx, dto), dto.tier);
-      return { tier: dto.tier, token: frame.token, ...(await this.describe(trx, frame)) };
+      const described = await this.describe(trx, frame);
+      // 바뀔 순위가 없으면 적용은 맞추지 않는다(changeId null) — 미리보기도 저장된 배정의 어긋남을 «얻고 잃음»으로 보이지 않는다.
+      // 어긋남 정리는 이 명령의 일이 아니다(운영 명령·판정자의 일)
+      const nothingToChange = frame.requests.length === 0;
+      return {
+        tier: dto.tier,
+        token: frame.token,
+        nothingToChange,
+        ...described,
+        ...(nothingToChange ? { gains: [], losses: [] } : {}),
+      };
     }, tx);
   }
 
   /**
-   * 대상 출고주문 항목 id(정렬). 주문 전체면 그 출고주문의 살아 있는 항목(`qty - canceled_qty > 0`) 전부,
-   * 항목들이면 그 항목들 + 같은 출고주문에서 같은 주문 라인(`sales_order_line_id`)을 가진 살아 있는 항목(세트).
+   * 대상 출고주문 항목 id(정렬) — 두 경로 모두 살아 있는 항목(`qty - canceled_qty > 0`)만이다.
+   * 주문 전체면 그 출고주문의 살아 있는 항목 전부, 항목들이면 그 항목들 가운데 살아 있는 것 + 같은 출고주문에서 같은 주문 라인
+   * (`sales_order_line_id`)을 가진 살아 있는 항목(세트). 없는 id 는 404, 살아 있는 항목이 하나도 없어도 404.
    */
   async loadTargetIds(
     trx: DbTx,
@@ -90,19 +101,26 @@ export class AllocationTierReader {
         .select({ id: items.id })
         .from(items)
         .where(and(eq(items.fulfillmentOrderId, order.id), live));
-      return rows.map((row) => row.id).sort(compareText);
+      return this.nonEmpty(rows.map((row) => row.id));
     }
 
     const given = [...new Set(itemIds)];
     const found = await trx
-      .select({ id: items.id, fulfillmentOrderId: items.fulfillmentOrderId, salesOrderLineId: items.salesOrderLineId })
+      .select({
+        id: items.id,
+        fulfillmentOrderId: items.fulfillmentOrderId,
+        salesOrderLineId: items.salesOrderLineId,
+        isLive: sql<boolean>`${live}`,
+      })
       .from(items)
       .where(inArray(items.id, given));
     const missing = given.filter((id) => !found.some((row) => row.id === id));
     if (missing.length > 0) throw new NotFoundError(`Fulfillment order items not found: ${missing.sort().join(', ')}`);
 
-    const ids = new Set(given);
-    const sets = found.filter((row) => row.salesOrderLineId !== null);
+    // 살아 있지 않은(전량 취소된) 항목은 조용히 뺀다 — 주문 전체 경로와 같은 대상
+    const liveGiven = found.filter((row) => row.isLive);
+    const ids = new Set(liveGiven.map((row) => row.id));
+    const sets = liveGiven.filter((row) => row.salesOrderLineId !== null);
     if (sets.length > 0) {
       const pairs = sets.map((row) => sql`(${row.fulfillmentOrderId}::uuid, ${row.salesOrderLineId})`);
       const siblings = await trx
@@ -113,7 +131,12 @@ export class AllocationTierReader {
         );
       for (const row of siblings) ids.add(row.id);
     }
-    return [...ids].sort(compareText);
+    return this.nonEmpty([...ids]);
+  }
+
+  private nonEmpty(ids: string[]): string[] {
+    if (ids.length === 0) throw new NotFoundError('바꿀 수 있는 항목이 없습니다 — 살아 있는 출고주문 항목이 없다');
+    return ids.sort(compareText);
   }
 
   /** 지금 순위를 읽어 미리보기를 계산한다. 쓰지 않는다. */

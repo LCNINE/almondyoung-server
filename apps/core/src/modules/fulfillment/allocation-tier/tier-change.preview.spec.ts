@@ -309,6 +309,37 @@ describe('tierChangeToken', () => {
     expect(third).not.toBe(first);
   });
 
+  it('줄별 from→to 는 같고 상자의 ready 만 다르면 토큰이 다르다', () => {
+    // A 상자에는 다른 SKU 줄 X 가 있다 — X 의 지금 배정만 다르게 두면 A 의 readyBefore 만 뒤집힌다
+    const inputs = [input(5, [line('A', 'item-A', 3), line('B', 'item-B', 4)])];
+    const requests = [req('item-B', 'priority')];
+    const boxLines = new Map([
+      [
+        'ship-A',
+        [
+          { lineId: 'A', qty: 3 },
+          { lineId: 'X', qty: 1 },
+        ],
+      ],
+      ['ship-B', [{ lineId: 'B', qty: 4 }]],
+    ]);
+    const run = (xQty: number) => {
+      const current = settled(inputs);
+      current.set('X', xQty);
+      const preview = previewTierChange(inputs, current, boxLines, requests, NO_FACTS);
+      return { preview, token: tierChangeToken(requests, preview) };
+    };
+
+    const short = run(0);
+    const full = run(1);
+
+    const effects = (p: typeof short.preview) => p.boxes.flatMap((box) => box.lines);
+    expect(effects(full.preview)).toEqual(effects(short.preview));
+    expect(short.preview.boxes.find((box) => box.shipmentId === 'ship-A')?.readyBefore).toBe(false);
+    expect(full.preview.boxes.find((box) => box.shipmentId === 'ship-A')?.readyBefore).toBe(true);
+    expect(full.token).not.toBe(short.token);
+  });
+
   it('입력 순서를 섞어도 결과와 토큰이 같다', () => {
     day = 0;
     const lines = [line('A', 'item-A', 3), line('B', 'item-B', 4), line('C', 'item-C', 2)];
