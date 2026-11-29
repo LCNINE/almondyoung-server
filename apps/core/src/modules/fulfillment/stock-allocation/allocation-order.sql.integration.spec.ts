@@ -238,6 +238,140 @@ describeIfDb('목록 정렬 = 재고를 받는 순서 (allocationOrderSql, DB in
   const byDefinition = (lines: readonly DemandLine[]) =>
     [...lines].sort((a, b) => (comesBefore(a, b) ? -1 : comesBefore(b, a) ? 1 : 0)).map((line) => line.lineId);
 
+  /**
+   * 이름 붙은 경우 하나를 넣는다 — 출고주문 하나·항목 하나·draft 상자 줄 하나. 판매주문의 발견 시각은 SQL 문자열로 받아
+   * 마이크로초까지 적는다(JS Date 는 밀리초까지만 실어 나른다). 항목 id 를 정해 동률일 때의 순서를 고정한다.
+   */
+  async function seedNamedLine(
+    tx: DbTx,
+    key: { warehouseId: string; skuId: string },
+    order: {
+      discoveredAt: string;
+      itemId: string;
+      tier: AllocationTier;
+      handedOver?: boolean;
+      salesOrderLineId?: string | null;
+    },
+  ): Promise<string> {
+    const [salesOrder] = await tx
+      .insert(wmsTables.salesOrders)
+      .values({
+        channelOrderId: `alloc-order-${randomUUID()}`,
+        salesChannel: 'medusa',
+        shippingAddress: {},
+        orderDate: new Date(),
+      })
+      .returning({ id: wmsTables.salesOrders.id });
+    await tx.execute(
+      sql`UPDATE sales_orders SET created_at = ${order.discoveredAt}::timestamptz WHERE id = ${salesOrder.id}::uuid`,
+    );
+    if (order.handedOver) await seedHandedOverOrder(tx, salesOrder.id);
+    const [fulfillmentOrder] = await tx
+      .insert(wmsTables.fulfillmentOrders)
+      .values({ salesOrderId: salesOrder.id, warehouseId: key.warehouseId, status: 'processing', totalQty: 1 })
+      .returning({ id: wmsTables.fulfillmentOrders.id });
+    const [shipment] = await tx
+      .insert(wmsTables.shipments)
+      .values({ warehouseId: key.warehouseId, status: 'draft', recipientSnapshot: RECIPIENT })
+      .returning({ id: wmsTables.shipments.id });
+    await tx.insert(wmsTables.fulfillmentOrderItems).values({
+      id: order.itemId,
+      fulfillmentOrderId: fulfillmentOrder.id,
+      salesOrderId: salesOrder.id,
+      salesOrderLineId: order.salesOrderLineId === undefined ? randomUUID() : order.salesOrderLineId,
+      skuId: key.skuId,
+      qty: 1,
+      status: 'processing',
+      allocationTier: order.tier,
+    });
+    const [line] = await tx
+      .insert(wmsTables.shipmentLines)
+      .values({ shipmentId: shipment.id, fulfillmentOrderItemId: order.itemId, skuId: key.skuId, qty: 1, fillOrder: 0 })
+      .returning({ id: wmsTables.shipmentLines.id });
+    return line.id;
+  }
+
+  async function seedKey(tx: DbTx) {
+    const { warehouseId } = await seedWarehouseWithZone(tx);
+    const { holderId } = await seedHolder(tx);
+    const { skuId } = await seedSku(tx, holderId);
+    return { warehouseId, skuId };
+  }
+
+  /** SQL 정렬과 배정 함수가 읽는 입력의 정의 순서를 함께 돌려준다 */
+  async function bothOrders(tx: DbTx, key: { warehouseId: string; skuId: string }) {
+    const [input] = await readAllocationInputs(tx, [key]);
+    return {
+      input,
+      definition: byDefinition(input.lines),
+      sql: await sqlOrder(
+        tx,
+        input.lines.map((line) => line.lineId),
+      ),
+    };
+  }
+
+  it('같은 밀리초 안에서 마이크로초만 다른 발견 시각은 동률이다 — 항목 id 가 순서를 정한다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const key = await seedKey(tx);
+      // 마이크로초로는 앞이지만 항목 id 가 큰 줄, 마이크로초로는 뒤지만 항목 id 가 작은 줄
+      const earlierMicro = await seedNamedLine(tx, key, {
+        discoveredAt: '2026-01-01T00:00:00.123100Z',
+        itemId: 'ffffffff-ffff-4fff-bfff-ffffffffffff',
+        tier: 'normal',
+      });
+      const laterMicro = await seedNamedLine(tx, key, {
+        discoveredAt: '2026-01-01T00:00:00.123900Z',
+        itemId: '00000000-0000-4000-8000-000000000001',
+        tier: 'normal',
+      });
+
+      const { input, definition, sql: actual } = await bothOrders(tx, key);
+
+      // 배정 함수는 시각을 밀리초로 받는다 — 두 줄의 발견 시각이 같다
+      expect(new Set(input.lines.map((line) => line.discoveredAt.getTime())).size).toBe(1);
+      expect(definition).toEqual([laterMicro, earlierMicro]);
+      expect(actual).toEqual(definition);
+    });
+  });
+
+  it('넘긴 주문의 항목 가운데 판매주문 줄 참조가 비었거나 uuid 꼴이 아닌 것은 넘긴 줄로 맨 앞에 선다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const key = await seedKey(tx);
+      // 먼저 발견한 우선 줄이 있어도 넘긴 줄이 앞선다
+      const priority = await seedNamedLine(tx, key, {
+        discoveredAt: '2026-01-01T00:00:00Z',
+        itemId: '00000000-0000-4000-8000-000000000001',
+        tier: 'priority',
+      });
+      const nullRef = await seedNamedLine(tx, key, {
+        discoveredAt: '2026-01-03T00:00:00Z',
+        itemId: '00000000-0000-4000-8000-000000000003',
+        tier: 'low',
+        handedOver: true,
+        salesOrderLineId: null,
+      });
+      const nonUuidRef = await seedNamedLine(tx, key, {
+        discoveredAt: '2026-01-02T00:00:00Z',
+        itemId: '00000000-0000-4000-8000-000000000002',
+        tier: 'hold',
+        handedOver: true,
+        salesOrderLineId: 'SELLMATE-LINE-7',
+      });
+
+      const { input, definition, sql: actual } = await bothOrders(tx, key);
+
+      expect(
+        input.lines
+          .filter((line) => line.handedOver)
+          .map((line) => line.lineId)
+          .sort(),
+      ).toEqual([nullRef, nonUuidRef].sort());
+      expect(definition).toEqual([nonUuidRef, nullRef, priority]);
+      expect(actual).toEqual(definition);
+    });
+  });
+
   it(`씨앗 ${SEEDS}개 × 줄 ${LINES_PER_SEED}개 — SQL 로 정렬한 줄 순서가 배정 함수의 순서 정의와 같다`, async () => {
     let seedsWithTies = 0;
     let handedOverLines = 0;

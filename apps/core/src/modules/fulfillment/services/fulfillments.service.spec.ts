@@ -435,7 +435,7 @@ describe('FulfillmentsService', () => {
     });
     expect(state.shipmentLines).toHaveLength(1);
     expect(state.shipmentLines[0]).toMatchObject({ skuId, qty: 4 });
-    const shipmentId = state.shipmentLines[0].shipmentId;
+    const shipmentId = String(state.shipmentLines[0].shipmentId);
     expect(allocationSettler.settle).toHaveBeenCalledWith(
       [{ skuId, warehouseId }],
       { kind: 'shipment', operation: 'open', shipmentId },

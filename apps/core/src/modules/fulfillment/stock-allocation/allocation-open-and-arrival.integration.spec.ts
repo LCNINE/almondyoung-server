@@ -226,4 +226,20 @@ describeIfDb('상자를 열 때와 입고할 때 배정을 맞춘다 (DB integra
       expect(await reservedQtyOf(tx, waiting.lineId)).toBe(2);
     });
   });
+
+  it('호출자가 연 트랜잭션을 넘겨 입고해도 그 트랜잭션 안에서 기다리던 줄이 받는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 0);
+      const waiting = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
+
+      // 입고 서비스는 바깥 db 로 세우고 트랜잭션은 넘긴다 — 서비스가 새 트랜잭션을 열면 아래 읽기에 안 보인다
+      await makeInboundService(db).simpleInbound(
+        { warehouseId: world.warehouseId, items: [{ skuId: world.skuId, quantity: 3 }], idempotencyKey: randomUUID() },
+        tx,
+      );
+
+      expect(await confirmedByLine(tx, world)).toEqual({ [waiting.lineId]: 3 });
+      expect(await reservedQtyOf(tx, waiting.lineId)).toBe(3);
+    });
+  });
 });

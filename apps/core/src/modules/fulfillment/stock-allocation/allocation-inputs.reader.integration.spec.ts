@@ -186,9 +186,10 @@ describeIfDb('재고 배정 입력 읽기 (DB integration)', () => {
       const [input] = await readAllocationInputs(tx, [world]);
 
       expect(input).toMatchObject({ pinnedQty: 0, freeQty: 5, lines: [] });
-      expect(input.strays).toEqual([
-        { reservationId: expect.any(String), lineId: box.lineId, shipmentId: box.shipmentId, qty: 2 },
+      expect(input.strays.map(({ lineId, shipmentId, qty }) => ({ lineId, shipmentId, qty }))).toEqual([
+        { lineId: box.lineId, shipmentId: box.shipmentId, qty: 2 },
       ]);
+      expect(input.strays[0].reservationId).toMatch(/^[0-9a-f-]{36}$/);
     });
   });
 

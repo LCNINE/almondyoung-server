@@ -418,7 +418,12 @@ describeIfDb('재고 배정 잠금 절차 — 동시성 (DB integration)', () =>
 
       expectBusy(errorOf(outcome));
       // savepoint 를 되돌린 뒤 바깥 트랜잭션은 멀쩡하다
-      await expect(tx.select({ one: sql<number>`1` }).from(wmsTables.shipmentLines).limit(1)).resolves.toBeDefined();
+      await expect(
+        tx
+          .select({ one: sql<number>`1` })
+          .from(wmsTables.shipmentLines)
+          .limit(1),
+      ).resolves.toBeDefined();
       expect(lockedPerAttempt).toHaveLength(SETTLE_LOCK_ATTEMPTS);
       // 첫 시도는 잠근 항목이 없고, 넓힌 뒤로는 그 항목이 잠근 집합에 든다
       expect(lockedPerAttempt[0]).toEqual([]);

@@ -157,7 +157,7 @@ describeIfDb('StockEventStore.reverseEvent lock+guard (DB integration, rollback-
       );
       const before = await tx.select().from(wmsTables.stockEvents).where(eq(wmsTables.stockEvents.skuId, sku.id));
 
-      const error = await eventStore.reverseEvent(received.eventId as string, 'TEST', tx).catch((e: unknown) => e);
+      const error = await eventStore.reverseEvent(received.eventId, 'TEST', tx).catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(ConflictException);
       expect((error as ConflictException).getResponse()).toMatchObject({ code: 'RETURN_EVENT_REVERSAL_NOT_ALLOWED' });
