@@ -7,7 +7,7 @@ import { join } from 'path';
  * 이 가드는 그 길이 다시 열리지 않게 지킨다:
  *  - `allocate` 는 아무것도 import 하지 않고, 수요 줄에 예약에서 온 값이 없다.
  *  - 입력을 읽는 쿼리는 정렬하지 않고(순서는 `allocate` 만 정한다) 순번 장치를 읽지 않는다.
- *  - 이 폴더는 DB 에 쓰지 않는다(1단계 — 판정자는 고치지 않는다).
+ *  - 이 폴더에서 DB 에 쓰는 것은 맞추기(`allocation-settler.ts`) 하나다 — 판정자는 고치지 않는다.
  *
  * 알려진 한계: 파일 텍스트의 정규식 검사다 — 문자열 조립이나 다른 폴더를 거친 우회는 못 잡는다.
  */
@@ -51,14 +51,13 @@ describe('재고 배정 순수성 가드', () => {
     expect(code).not.toMatch(/requested_at|requestedAt|demand_requested_at|demandRequestedAt|short-pick|state_reason/);
   });
 
-  // 2단계에서 «맞추기(settle)»가 들어오면 이 케이스를 «쓰는 파일은 settle 하나»로 바꾼다.
-  it('이 폴더의 스펙 아닌 파일은 DB 에 쓰지 않는다(1단계)', () => {
+  it('이 폴더의 스펙 아닌 파일 가운데 DB 에 쓰는 것은 맞추기 하나다', () => {
     const writers = productionFiles().filter((name) =>
       /\.insert\(|\.update\(|\.delete\(|\binsert\s+into\b|\bupdate\s+\w+\s+set\b|\bdelete\s+from\b/i.test(
         codeOf(read(name)),
       ),
     );
 
-    expect(writers).toEqual([]);
+    expect(writers).toEqual(['allocation-settler.ts']);
   });
 });

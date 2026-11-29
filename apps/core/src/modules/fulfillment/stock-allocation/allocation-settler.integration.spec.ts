@@ -1,0 +1,363 @@
+import { and, eq, inArray } from 'drizzle-orm';
+import * as postgres from 'postgres';
+import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
+import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
+import { MetricsService } from '../../inventory/shared/services/metrics.service';
+import { availableFromView, inRollbackTx, makeDb, makeDbService, wireLogistics, Wired } from '../services/__support__';
+import { addOrder, addSku, Box, seedWorld, setTier, World } from './__support__/allocation-world';
+import { StockAllocationSettler } from './allocation-settler';
+import { StockKey } from './allocation-inputs.reader';
+import { StockAllocationJudge } from './stock-allocation.judge';
+
+const DATABASE_URL = process.env.DATABASE_URL;
+const describeIfDb = DATABASE_URL ? describe : describe.skip;
+
+const BULK = { kind: 'bulk', runId: 'spec' } as const;
+
+/** 그 키의 줄마다 확정 예약 합. 확정 예약이 없는 줄은 빠진다. */
+async function confirmedByLine(tx: DbTx, key: StockKey): Promise<Record<string, number>> {
+  const rows = await tx
+    .select({ lineId: wmsTables.stockReservations.shipmentLineId, quantity: wmsTables.stockReservations.quantity })
+    .from(wmsTables.stockReservations)
+    .where(
+      and(
+        eq(wmsTables.stockReservations.skuId, key.skuId),
+        eq(wmsTables.stockReservations.warehouseId, key.warehouseId),
+        eq(wmsTables.stockReservations.status, 'confirmed'),
+      ),
+    );
+  const result: Record<string, number> = {};
+  for (const row of rows) result[row.lineId] = (result[row.lineId] ?? 0) + row.quantity;
+  return result;
+}
+
+async function reservationRows(tx: DbTx, lineId: string) {
+  return tx.select().from(wmsTables.stockReservations).where(eq(wmsTables.stockReservations.shipmentLineId, lineId));
+}
+
+async function versionsOf(tx: DbTx, boxes: readonly Box[]): Promise<Record<string, number>> {
+  const rows = await tx
+    .select({ id: wmsTables.shipments.id, version: wmsTables.shipments.reservationVersion })
+    .from(wmsTables.shipments)
+    .where(
+      inArray(
+        wmsTables.shipments.id,
+        boxes.map((box) => box.shipmentId),
+      ),
+    );
+  return Object.fromEntries(rows.map((row) => [row.id, row.version]));
+}
+
+async function reservedQtyOf(tx: DbTx, lineId: string): Promise<number> {
+  const [line] = await tx
+    .select({ reservedQty: wmsTables.shipmentLines.reservedQty })
+    .from(wmsTables.shipmentLines)
+    .where(eq(wmsTables.shipmentLines.id, lineId));
+  return line.reservedQty;
+}
+
+async function setOnHand(tx: DbTx, world: World, qty: number): Promise<void> {
+  await tx
+    .update(wmsTables.stockLedgers)
+    .set({ qty })
+    .where(
+      and(
+        eq(wmsTables.stockLedgers.skuId, world.skuId),
+        eq(wmsTables.stockLedgers.locationId, world.locationId),
+        eq(wmsTables.stockLedgers.stockState, 'ON_HAND'),
+      ),
+    );
+}
+
+/** 상자를 취소된 모습으로 만든다 — 상자는 canceled, 그 항목은 전량 취소. 예약 행은 그대로 둔다(떠돌이). */
+async function cancelLeavingReservation(tx: DbTx, box: Box): Promise<void> {
+  await tx.update(wmsTables.shipments).set({ status: 'canceled' }).where(eq(wmsTables.shipments.id, box.shipmentId));
+  const [line] = await tx
+    .select({ itemId: wmsTables.shipmentLines.fulfillmentOrderItemId, qty: wmsTables.shipmentLines.qty })
+    .from(wmsTables.shipmentLines)
+    .where(eq(wmsTables.shipmentLines.id, box.lineId));
+  await tx
+    .update(wmsTables.fulfillmentOrderItems)
+    .set({ canceledQty: line.qty })
+    .where(eq(wmsTables.fulfillmentOrderItems.id, line.itemId));
+}
+
+describeIfDb('재고 배정 맞추기 (DB integration)', () => {
+  jest.setTimeout(120_000);
+  let client: postgres.Sql;
+  let db: PostgresJsDatabase<typeof wmsSchema>;
+  let wired: Wired;
+  let judge: StockAllocationJudge;
+  let settler: StockAllocationSettler;
+
+  beforeAll(() => {
+    ({ sql: client, db } = makeDb(DATABASE_URL as string));
+    const dbService = makeDbService(db);
+    wired = wireLogistics(dbService, 'v2');
+    judge = new StockAllocationJudge(dbService, { setStockAllocationDrift: jest.fn() } as unknown as MetricsService);
+    settler = new StockAllocationSettler(wired.shipmentReservations, wired.unified);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    await client.end();
+  });
+
+  it('먼저 발견한 주문이 못 받고 있으면 뒤 주문의 재고를 옮긴다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      // 재고 5. A(3, 01-02 발견) 가 3 을, B(4, 01-01 발견) 가 2 를 쥐고 있다
+      const world = await seedWorld(tx, 5);
+      const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-02T00:00:00Z' });
+      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-01T00:00:00Z' });
+      expect(await confirmedByLine(tx, world)).toEqual({ [a.lineId]: 3, [b.lineId]: 2 });
+
+      const result = await settler.settle([world], BULK, tx);
+
+      expect(await confirmedByLine(tx, world)).toEqual({ [a.lineId]: 1, [b.lineId]: 4 });
+      expect(result.changed.map((line) => line.lineId).sort()).toEqual([a.lineId, b.lineId].sort());
+      expect(result.changed).toEqual([
+        // 줄이는 줄이 먼저다
+        {
+          lineId: a.lineId,
+          shipmentId: a.shipmentId,
+          skuId: world.skuId,
+          warehouseId: world.warehouseId,
+          fromQty: 3,
+          toQty: 1,
+        },
+        {
+          lineId: b.lineId,
+          shipmentId: b.shipmentId,
+          skuId: world.skuId,
+          warehouseId: world.warehouseId,
+          fromQty: 2,
+          toQty: 4,
+        },
+      ]);
+      expect(result.releasedStrays).toBe(0);
+      expect((await judge.judgeIn(tx, [world])).driftedLines).toBe(0);
+    });
+  });
+
+  it('확정 행이 없는 줄에 몫이 생기면 새 행을 만든다 — 요청 시각은 쓰지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+      const a = await addOrder(tx, wired, world, { qty: 5, discoveredAt: '2026-01-02T00:00:00Z' });
+      const b = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
+      expect(await reservationRows(tx, b.lineId)).toEqual([]);
+
+      await settler.settle([world], BULK, tx);
+
+      expect(await confirmedByLine(tx, world)).toEqual({ [a.lineId]: 2, [b.lineId]: 3 });
+      expect(await reservationRows(tx, b.lineId)).toEqual([
+        expect.objectContaining({
+          targetType: 'SHIPMENT_LINE',
+          targetId: b.lineId,
+          shipmentLineId: b.lineId,
+          skuId: world.skuId,
+          warehouseId: world.warehouseId,
+          quantity: 3,
+          status: 'confirmed',
+          reason: 'stock-allocation',
+          requestedAt: null,
+        }),
+      ]);
+    });
+  });
+
+  it('보류로 바꾸면 쥔 재고를 놓고 판매 가능 수량이 는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+      const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
+      expect(await availableFromView(tx, world.skuId, world.warehouseId)).toBe(2);
+      await setTier(tx, a, 'hold');
+      const sellable = jest.spyOn(wired.unified, 'recalculateSellableForSku');
+
+      const result = await settler.settle([world], BULK, tx);
+
+      expect(await confirmedByLine(tx, world)).toEqual({});
+      expect(result.changed).toEqual([expect.objectContaining({ lineId: a.lineId, fromQty: 3, toQty: 0 })]);
+      expect(await availableFromView(tx, world.skuId, world.warehouseId)).toBe(5);
+      expect(sellable).toHaveBeenCalledWith(world.skuId, tx);
+      expect(
+        (await reservationRows(tx, a.lineId)).map((row) => ({
+          status: row.status,
+          stateReason: row.stateReason,
+          invalidated: row.invalidatedAt !== null,
+        })),
+      ).toEqual([{ status: 'released', stateReason: 'alloc:bulk:spec', invalidated: true }]);
+    });
+  });
+
+  it('부르는 쪽이 판매 가능 수량을 다시 계산하면 건너뛴다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+      const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
+      await setTier(tx, a, 'hold');
+      const sellable = jest.spyOn(wired.unified, 'recalculateSellableForSku');
+
+      const result = await settler.settle([world], { kind: 'ledger', eventId: 'e1' }, tx, { sellableByCaller: true });
+
+      expect(result.changed).toHaveLength(1);
+      expect(sellable).not.toHaveBeenCalled();
+    });
+  });
+
+  it('이미 맞으면 한 행도 쓰지 않고 reservation_version 도 그대로다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+      const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
+      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-02T00:00:00Z' });
+      const rowsBefore = [...(await reservationRows(tx, a.lineId)), ...(await reservationRows(tx, b.lineId))];
+      const versionsBefore = await versionsOf(tx, [a, b]);
+      const sellable = jest.spyOn(wired.unified, 'recalculateSellableForSku');
+      const bump = jest.spyOn(wired.shipmentReservations, 'bumpReservationVersions');
+      const recompute = jest.spyOn(wired.shipmentReservations, 'recompute');
+
+      const result = await settler.settle([world], BULK, tx);
+
+      expect(result).toEqual({ changed: [], releasedStrays: 0 });
+      expect([...(await reservationRows(tx, a.lineId)), ...(await reservationRows(tx, b.lineId))]).toEqual(rowsBefore);
+      expect(await versionsOf(tx, [a, b])).toEqual(versionsBefore);
+      expect(sellable).not.toHaveBeenCalled();
+      expect(bump).not.toHaveBeenCalled();
+      expect(recompute).not.toHaveBeenCalled();
+    });
+  });
+
+  it('바뀐 상자의 reservation_version 이 오르고 reserved_qty 가 확정 합과 같다 — 안 바뀐 상자는 그대로다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+      const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-02T00:00:00Z' });
+      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-01T00:00:00Z' });
+      // 재고가 바닥나 처음에도 맞추고 난 뒤에도 0 인 상자
+      const c = await addOrder(tx, wired, world, { qty: 1, discoveredAt: '2026-01-03T00:00:00Z' });
+      const before = await versionsOf(tx, [a, b, c]);
+
+      await settler.settle([world], BULK, tx);
+
+      expect(await versionsOf(tx, [a, b, c])).toEqual({
+        [a.shipmentId]: before[a.shipmentId] + 1,
+        [b.shipmentId]: before[b.shipmentId] + 1,
+        [c.shipmentId]: before[c.shipmentId],
+      });
+      expect(await reservedQtyOf(tx, a.lineId)).toBe(1);
+      expect(await reservedQtyOf(tx, b.lineId)).toBe(4);
+      expect(await reservedQtyOf(tx, c.lineId)).toBe(0);
+    });
+  });
+
+  it('한 줄에 확정 행이 여럿이면 가장 오래된 행 하나로 합친다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+      const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
+      const [original] = await reservationRows(tx, a.lineId);
+      await tx
+        .update(wmsTables.stockReservations)
+        .set({ quantity: 2 })
+        .where(eq(wmsTables.stockReservations.id, original.id));
+      await tx.insert(wmsTables.stockReservations).values({
+        targetType: original.targetType,
+        targetId: original.targetId,
+        shipmentLineId: original.shipmentLineId,
+        skuId: original.skuId,
+        warehouseId: original.warehouseId,
+        quantity: 1,
+        status: 'confirmed',
+        reason: original.reason,
+        createdAt: new Date(original.createdAt.getTime() + 60_000),
+      });
+
+      const result = await settler.settle([world], BULK, tx);
+
+      const rows = await reservationRows(tx, a.lineId);
+      expect(rows.filter((row) => row.status === 'confirmed')).toEqual([
+        expect.objectContaining({ id: original.id, quantity: 3 }),
+      ]);
+      expect(rows.filter((row) => row.status === 'released')).toEqual([
+        expect.objectContaining({ quantity: 1, stateReason: 'alloc:bulk:spec' }),
+      ]);
+      // 수량은 그대로다 — 배정이 바뀐 것이 아니다
+      expect(result.changed).toEqual([]);
+      expect(await reservedQtyOf(tx, a.lineId)).toBe(3);
+    });
+  });
+
+  it('떠돌이 예약을 푼다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+      const box = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z' });
+      await cancelLeavingReservation(tx, box);
+      const sellable = jest.spyOn(wired.unified, 'recalculateSellableForSku');
+
+      const result = await settler.settle([world], BULK, tx);
+
+      expect(result).toEqual({ changed: [], releasedStrays: 1 });
+      expect(await reservationRows(tx, box.lineId)).toEqual([
+        expect.objectContaining({ status: 'released', stateReason: 'alloc:bulk:spec' }),
+      ]);
+      expect(await reservedQtyOf(tx, box.lineId)).toBe(0);
+      expect(sellable).toHaveBeenCalledWith(world.skuId, tx);
+      expect((await judge.judgeIn(tx, [world])).strayReservations).toBe(0);
+    });
+  });
+
+  it('나눌 재고가 음수면 던지지 않고 draft 줄을 전부 0 으로 한다 — 고정분은 그대로다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+      const planned = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-01T00:00:00Z' });
+      await tx
+        .update(wmsTables.shipments)
+        .set({ status: 'planned' })
+        .where(eq(wmsTables.shipments.id, planned.shipmentId));
+      const draft = await addOrder(tx, wired, world, { qty: 1, discoveredAt: '2026-01-02T00:00:00Z' });
+      expect(await confirmedByLine(tx, world)).toEqual({ [planned.lineId]: 4, [draft.lineId]: 1 });
+      await setOnHand(tx, world, 2);
+
+      const result = await settler.settle([world], BULK, tx);
+
+      expect(await confirmedByLine(tx, world)).toEqual({ [planned.lineId]: 4 });
+      expect(result.changed).toEqual([expect.objectContaining({ lineId: draft.lineId, fromQty: 1, toQty: 0 })]);
+    });
+  });
+
+  it('수요 줄도 떠돌이도 없는 키는 쓰기 없이 끝난다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+      const sellable = jest.spyOn(wired.unified, 'recalculateSellableForSku');
+      const bump = jest.spyOn(wired.shipmentReservations, 'bumpReservationVersions');
+
+      expect(await settler.settle([world], BULK, tx)).toEqual({ changed: [], releasedStrays: 0 });
+      expect(sellable).not.toHaveBeenCalled();
+      expect(bump).not.toHaveBeenCalled();
+    });
+  });
+
+  it('키가 비면 아무것도 하지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      expect(await settler.settle([], BULK, tx)).toEqual({ changed: [], releasedStrays: 0 });
+    });
+  });
+
+  it('여러 키를 한 번에 맞춘다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+      const otherSkuId = await addSku(tx, world, 2);
+      const other = { warehouseId: world.warehouseId, skuId: otherSkuId };
+      const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-02T00:00:00Z' });
+      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-01T00:00:00Z' });
+      const c = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-02T00:00:00Z', skuId: otherSkuId });
+      const d = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z', skuId: otherSkuId });
+
+      const result = await settler.settle([world, other], BULK, tx);
+
+      expect(await confirmedByLine(tx, world)).toEqual({ [a.lineId]: 1, [b.lineId]: 4 });
+      expect(await confirmedByLine(tx, other)).toEqual({ [d.lineId]: 2 });
+      expect(result.changed.map((line) => line.lineId).sort()).toEqual([a.lineId, b.lineId, c.lineId, d.lineId].sort());
+      expect(await judge.judgeIn(tx, [world, other])).toMatchObject({ driftedLines: 0, strayReservations: 0 });
+    });
+  });
+});
