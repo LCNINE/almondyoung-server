@@ -54,7 +54,7 @@ describeIfDb('줄 상태 더러움 표시 지점 (#1247)', () => {
     await client.end();
   });
 
-  it('reservePartial 한 번 → 그 주문에 표시가 하나 더해지고 판매주문 행은 건드리지 않는다', async () => {
+  it('배정 맞추기가 줄의 예약을 바꾸면 → 그 주문에 표시가 하나 더해지고 판매주문 행은 건드리지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const wired = wireLogistics(ambientDbService(tx));
       const { warehouseId, locationId } = await seedWarehouseWithZone(tx);
@@ -81,45 +81,13 @@ describeIfDb('줄 상태 더러움 표시 지점 (#1247)', () => {
       const before = await marksOf(tx, salesOrderId);
       expect(before).toBeGreaterThan(0); // FO 생성의 첫 예약도 같은 문을 지났다
 
-      const result = await wired.shipmentReservations.reservePartial(line.id, 10, tx);
+      const result = await wired.allocationSettler.settle(
+        [{ skuId, warehouseId }],
+        { kind: 'bulk', runId: 'it-line-state' },
+        tx,
+      );
 
-      expect(result.mutated).toBe(true);
-      expect(await marksOf(tx, salesOrderId)).toBe(before + 1);
-      expect(await versionOf(tx, salesOrderId)).toBe(0); // 버전은 폴러만 올린다
-    });
-  });
-
-  it('관리자 예약 해제(ShipmentReservationService.releaseReservation) → 그 상자 라인의 주문에 표시가 더해진다', async () => {
-    await inRollbackTx(db, async (tx) => {
-      const wired = wireLogistics(ambientDbService(tx));
-      const { warehouseId, locationId } = await seedWarehouseWithZone(tx);
-      const { holderId } = await seedHolder(tx);
-      const { skuId } = await seedSku(tx, holderId);
-      await tx.insert(wmsTables.stockLedgers).values({ skuId, warehouseId, locationId, stockState: 'ON_HAND', qty: 6 });
-      const variantId = randomUUID();
-      const { salesOrderId } = await seedSalesOrder(tx, { lines: [{ variantId, quantity: 4 }] });
-      await seedMatching(tx, { variantId, skuId });
-      await wired.fulfillments.create({ salesOrderId, warehouseId }, tx);
-
-      const [reservation] = await tx
-        .select({ id: wmsTables.stockReservations.id })
-        .from(wmsTables.stockReservations)
-        .innerJoin(wmsTables.shipmentLines, eq(wmsTables.shipmentLines.id, wmsTables.stockReservations.shipmentLineId))
-        .innerJoin(
-          wmsTables.fulfillmentOrderItems,
-          eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
-        )
-        .where(
-          and(
-            eq(wmsTables.fulfillmentOrderItems.salesOrderId, salesOrderId),
-            eq(wmsTables.stockReservations.status, 'confirmed'),
-          ),
-        );
-      expect(reservation).toBeDefined(); // FO 생성이 상자 라인 예약을 잡았다
-      const before = await marksOf(tx, salesOrderId);
-
-      await wired.shipmentReservations.releaseReservation(reservation.id, 'admin-release', tx);
-
+      expect(result.changed.map((change) => [change.lineId, change.toQty])).toEqual([[line.id, 8]]);
       expect(await marksOf(tx, salesOrderId)).toBe(before + 1);
       expect(await versionOf(tx, salesOrderId)).toBe(0); // 버전은 폴러만 올린다
     });

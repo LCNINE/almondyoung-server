@@ -6,7 +6,6 @@ import { eq } from 'drizzle-orm';
 import { CreateStockEntryBySkuIdDto } from '../../inbound/dto/create-stock-entry-by-skuid.dto';
 import { StockEventStore } from '../repositories/stock-event.store';
 import { InventoryCommandService } from '../services/inventory-command.service';
-import { UnifiedReservationService } from '../../shared/services/unified-reservation.service';
 
 @Injectable()
 export class StockEventService {
@@ -16,7 +15,6 @@ export class StockEventService {
     @InjectTypedDb<typeof wmsSchema>() private readonly dbService: DbService<typeof wmsSchema>,
     private readonly eventStore: StockEventStore,
     private readonly commandService: InventoryCommandService,
-    private readonly unifiedReservation: UnifiedReservationService,
   ) {}
 
   /**
@@ -78,20 +76,6 @@ export class StockEventService {
   // 재고 출고 처리 (보류)
   async processStockOut(stockId: string, quantity: number, orderId?: string, reason?: string) {
     throw new BadRequestException('processStockOut: transition-based 구현 대기');
-  }
-
-  /**
-   * 재고 예약 해제
-   * @deprecated Use UnifiedReservationService.releaseReservation() directly
-   */
-  async releaseReservation(reservationId: string, reason?: string, tx?: DbTx) {
-    this.logger.log(`Releasing reservation: ${reservationId}`);
-
-    return this.dbService.run(async (executor) => {
-      await this.unifiedReservation.releaseReservation(reservationId, executor);
-
-      this.logger.log(`Successfully released reservation: ${reservationId}`);
-    }, tx);
   }
 
   /**

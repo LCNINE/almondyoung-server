@@ -1268,7 +1268,15 @@ describeIfDb('ShipmentPlanningService (DB integration)', () => {
   it('rejects dispatched shipment cancellation instead of mutating shipped quantity', async () => {
     await inRollbackTx(db, async (tx) => {
       const fixture = await physicalFixture(tx, 2, 2);
-      await wired.shipmentReservations.releasePartial(fixture.line.id, 2, 'dispatch fixture', tx);
+      // 출고가 예약을 소모한 상태를 직접 만든다
+      await tx
+        .update(wmsTables.stockReservations)
+        .set({ status: 'released', stateReason: 'dispatch fixture' })
+        .where(eq(wmsTables.stockReservations.shipmentLineId, fixture.line.id));
+      await tx
+        .update(wmsTables.shipmentLines)
+        .set({ reservedQty: 0 })
+        .where(eq(wmsTables.shipmentLines.id, fixture.line.id));
       await tx
         .update(wmsTables.fulfillmentOrderItems)
         .set({ shippedQty: 2 })
@@ -1657,7 +1665,7 @@ describeIfDb('ShipmentPlanningService (DB integration)', () => {
       });
     });
 
-    it('화면이 본 뒤 워커가 예약을 더 잡았으면 잠금 뒤 숫자로 옮긴다', async () => {
+    it('화면이 본 뒤 재고가 들어와 예약이 더 잡혔으면 잠금 뒤 숫자로 옮긴다', async () => {
       await inRollbackTx(db, async (tx) => {
         const box = await shortageBox(tx);
         // 화면이 본 뒤: L2 에 재고 1 이 들어와 예약 1 이 더 잡힌다 (예약 2 → 3, 미예약 1 → 0)
@@ -1671,7 +1679,12 @@ describeIfDb('ShipmentPlanningService (DB integration)', () => {
               eq(wmsTables.stockLedgers.stockState, 'ON_HAND'),
             ),
           );
-        await wired.shipmentReservations.reservePartial(box.l2.id, 1, tx);
+        // 원장을 직접 고쳤다 — 원장 명령이 했을 맞추기를 그 (SKU, 창고)에 한 번 한다
+        await wired.allocationSettler.settle(
+          [{ skuId: box.l2.skuId, warehouseId: box.warehouseId }],
+          { kind: 'bulk', runId: 'it-split-unreserved' },
+          tx,
+        );
         expect(await confirmedQty(tx, box.l2.id)).toBe(3);
 
         const fresh = await shipmentRow(tx, box.shipment.id);

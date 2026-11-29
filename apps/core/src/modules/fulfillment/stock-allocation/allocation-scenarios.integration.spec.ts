@@ -11,7 +11,7 @@ import { pickAny, randomOf } from './__support__/seeded-random';
  * 재고 배정 무작위 시나리오 검사 — 이 묶음(배선)의 수용 기준이다 (설계 §4·§5).
  *
  * 실제 서비스로 주문·입고·차감·순위 변경·분할·출고 지시·취소 등을 무작위로 돌리고, 매 걸음 뒤
- * «저장된 배정 = 순수 함수의 결과»를 판정자로 확인한다. 경로가 하나씩 맞추기에 이어질 때마다 그 동작을 `ENABLED` 에 더한다.
+ * «저장된 배정 = 순수 함수의 결과»를 판정자로 확인한다. 동작은 `SCENARIO_OPS` 전부다 — 동작을 더하면 여기서도 돈다.
  * 실패 메시지의 씨앗·걸음·동작 이름으로 같은 걸음을 다시 만들 수 있다(`ALLOC_SCENARIO_SEEDS` 로 씨앗 수를 줄여 돌린다).
  */
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -19,27 +19,12 @@ const describeIfDb = DATABASE_URL ? describe : describe.skip;
 
 const SEEDS = seedCountOf(process.env.ALLOC_SCENARIO_SEEDS);
 const STEPS = 30;
-/** 뒤 태스크가 이름을 더한다. Task 14 끝에서 이 집합을 없애고 SCENARIO_OPS 전부를 돈다 */
-const ENABLED = new Set<ScenarioOpName>([
-  'tier',
-  'receive',
-  'deduct',
-  'stocktake-down',
-  'order',
-  'cancel-line',
-  'amend',
-  'split',
-  'plan',
-  'back-to-draft',
-  'dispatch',
-]);
-
 /** 스모크가 동작 하나를 시험할 세계 수와 세계마다 시도 수 */
 const SMOKE_WORLDS = 6;
 const SMOKE_TRIES = 4;
 
 /**
- * 켠 동작마다 «실제로 적용된 걸음 / 고른 걸음»의 하한(전 씨앗 합산). 거절·대상 없음이 대부분인 동작은
+ * 동작마다 «실제로 적용된 걸음 / 고른 걸음»의 하한(전 씨앗 합산). 거절·대상 없음이 대부분인 동작은
  * 매 걸음 아무것도 바꾸지 않은 채 판정자를 통과한다 — 그러면 이 검사는 그 경로를 맞추기에 이었다는 증거가 못 된다.
  * 기본 30%. 구조적으로 무리인 동작만 아래 표에 까닭과 함께 다른 하한을 둔다(0 은 안 된다).
  */
@@ -114,10 +99,9 @@ describeIfDb('재고 배정 무작위 시나리오 (DB integration)', () => {
       const random = randomOf(seed);
       const world = await seedScenarioWorld(tx, random);
       await assertAllocationHolds(tx, world, new Map(), `seed=${seed} step=출발`);
-      const enabled = SCENARIO_OPS.filter((candidate) => ENABLED.has(candidate.name));
       for (let step = 0; step < STEPS; step += 1) {
         const before = await snapshotPinned(tx, world);
-        const op = pickAny(enabled, random);
+        const op = pickAny(SCENARIO_OPS, random);
         const context = `seed=${seed} step=${step} op=${op.name}`;
         const outcome = await runOp(op, tx, world, random, context);
         tally(tallies, op.name, outcome);
@@ -127,9 +111,9 @@ describeIfDb('재고 배정 무작위 시나리오 (DB integration)', () => {
     });
   });
 
-  it('켠 동작마다 고른 걸음의 하한 이상이 실제로 적용됐다(거절·대상 없음이 대부분이 아니다)', () => {
+  it('동작마다 고른 걸음의 하한 이상이 실제로 적용됐다(거절·대상 없음이 대부분이 아니다)', () => {
     const problems: string[] = [];
-    for (const name of ENABLED) {
+    for (const { name } of SCENARIO_OPS) {
       const entry = tallies.get(name);
       if (!entry) {
         problems.push(`${name}: 한 번도 고르지 않았다`);
@@ -165,7 +149,6 @@ describeIfDb('재고 배정 무작위 시나리오 (DB integration)', () => {
 
   /**
    * 동작마다 한 번 — 판정자 확인 없이 «도메인 거절이 아닌 예외 없이, 한 번은 거절되지 않고 실제로 돈다»까지만 본다.
-   * 아직 켜지 않은 동작은 옛 경로라 판정자가 빨갛다. 켜는 태스크에서 처음 초록이어야 하므로 동작 자체는 지금 살아 있어야 한다.
    */
   it.each(SCENARIO_OPS.map((op) => [op.name, op] as const))(
     '동작 %s — 던지지 않고 한 번은 실제로 돈다',

@@ -1,16 +1,12 @@
 import { randomUUID } from 'crypto';
 import { and, eq, sql as sqlQuery } from 'drizzle-orm';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
-import { buildWiring, makeInboundReceiptKernel } from '../../inventory/inbound/services/__fixtures__/inbound-harness';
-import { UnifiedReservationService } from '../../inventory/shared/services/unified-reservation.service';
+import { makeInboundReceiptKernel } from '../../inventory/inbound/services/__fixtures__/inbound-harness';
 import { InboundPipelineReader } from '../../inventory/stock-projection/services/inbound-pipeline.reader';
 import { WarehouseTransferReader } from '../../inventory/warehouse-transfer/services/warehouse-transfer.reader';
 import { PurchaseOrderExpectedArrivalReader } from '../../inventory/procurement/services/purchase-order-expected-arrival.reader';
 import { OutboundPreparationReader } from '../outbound-preparation/outbound-preparation.reader';
 import { ConsolidationBoardReader } from '../services/consolidation-board.reader';
-import { FulfillmentInvariantService } from '../services/fulfillment-invariant.service';
-import { FulfillmentProgressService } from '../services/fulfillment-progress.service';
-import { ShipmentReservationService } from '../services/shipment-reservation.service';
 import { inRollbackTx, makeDb, seedPickableShipment, seedShipmentForExistingStock } from '../services/__support__';
 import { seedHandedOverOrder } from '../services/__support__/sellmate-handed-over-fixtures';
 import {
@@ -45,16 +41,6 @@ describeIfDb('입고로 갖춰진 상자', () => {
       ),
     );
     return new ReadyShipmentsReader(dbService, preparation);
-  };
-  // 입고 뒤 예약 재시도가 부르는 것과 같은 예약 경로
-  const reservations = (tx: DbTx) => {
-    const { dbService, sellable } = buildWiring(tx as never);
-    return new ShipmentReservationService(
-      dbService,
-      new UnifiedReservationService(dbService, sellable),
-      new FulfillmentProgressService(),
-      new FulfillmentInvariantService(),
-    );
   };
   const ready = (tx: DbTx, warehouseId: string, receiptLineIds: string[]) =>
     reader(tx).forReceiptLines(warehouseId, receiptLineIds);
@@ -393,8 +379,12 @@ describeIfDb('입고로 갖춰진 상자', () => {
       tx,
     );
     const receiptLineId = receipt.lines[0].id;
-    const reserved = await reservations(tx).reservePartial(loose.shipmentLineId, 2, tx);
-    expect(reserved.totalReservedQty).toBe(2);
+    // 입고가 그 (SKU, 창고)를 맞춰 기다리던 상자가 재고를 받았다
+    const [looseLine] = await tx
+      .select({ reservedQty: wmsTables.shipmentLines.reservedQty })
+      .from(wmsTables.shipmentLines)
+      .where(eq(wmsTables.shipmentLines.id, loose.shipmentLineId));
+    expect(looseLine.reservedQty).toBe(2);
     const [draft] = await tx.select().from(wmsTables.shipments).where(eq(wmsTables.shipments.id, loose.shipmentId));
     await wiring.planning.plan(
       loose.shipmentId,

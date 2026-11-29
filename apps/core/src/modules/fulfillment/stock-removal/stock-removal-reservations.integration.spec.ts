@@ -354,7 +354,7 @@ describeIfDb('재고가 줄 때 — 고정분만 지키고 draft 줄은 맞추�
   it('같은 키로 다시 보낸 취소는 한 번만 반영된다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx);
-      const box = await addOrder(tx, world, 3, '2026-01-01T00:00:00Z');
+      await addOrder(tx, world, 3, '2026-01-01T00:00:00Z');
       await receive(tx, world, 5);
       const { lineId } = await receive(tx, world, 5);
       const dto = { lineId, quantity: 5, idempotencyKey: randomUUID() };

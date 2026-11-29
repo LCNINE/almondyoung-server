@@ -15,14 +15,14 @@ import { UnifiedReservationService } from './unified-reservation.service';
 import { seedShipmentLineFor } from '../../../fulfillment/services/__support__/logistics-fixtures';
 
 /**
- * 예약 생명주기(reserve→release) 원복 통합 검증. rollback 전용 트랜잭션.
+ * 예약 해제(옛 출고주문 대상 행만) 통합 검증. rollback 전용 트랜잭션.
  * 실행: npm run test:core:integration:local -- unified-reservation.service.lifecycle.integration
  */
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 class Rollback extends Error {}
 
-describeIfDb('UnifiedReservationService reserve→release 원복 (DB integration, rollback-only)', () => {
+describeIfDb('UnifiedReservationService 예약 해제 (DB integration, rollback-only)', () => {
   jest.setTimeout(120_000);
   let sql: postgres.Sql;
   let db: PostgresJsDatabase<typeof wmsSchema>;
@@ -87,24 +87,24 @@ describeIfDb('UnifiedReservationService reserve→release 원복 (DB integration
 
       // V2 예약은 shipment line 단위다 — 예약 대상 라인을 먼저 심는다.
       const shipmentLineId = await seedShipmentLineFor(tx, { skuId: sku.id, warehouseId: wh.id, qty: 40 });
-      const res = await reservation.reserveStock(
-        {
+      // 상자 줄 예약은 맞추기가 쓰는 행 — 여기서는 그 모양만 직접 심는다
+      const [res] = await tx
+        .insert(wmsTables.stockReservations)
+        .values({
           targetType: 'SHIPMENT_LINE',
           targetId: shipmentLineId,
           shipmentLineId,
           skuId: sku.id,
           warehouseId: wh.id,
           quantity: 40,
+          status: 'confirmed',
           requestedAt: new Date(),
-        },
-        tx,
-      );
+        })
+        .returning();
       expect(await reservation.getTotalReservedQuantity(sku.id, wh.id, tx)).toBe(40);
 
-      // 상자 줄 예약은 상자 재계산을 지나는 ShipmentReservationService 만 푼다.
-      await expect(reservation.releaseReservation(res.id, tx)).rejects.toThrow(
-        /ShipmentReservationService\.releaseReservation/,
-      );
+      // 상자 줄 예약은 재고 배정 맞추기만 고친다.
+      await expect(reservation.releaseReservation(res.id, tx)).rejects.toThrow(/owned by stock allocation settle/);
       expect(await reservation.getTotalReservedQuantity(sku.id, wh.id, tx)).toBe(40);
 
       const [row] = await tx

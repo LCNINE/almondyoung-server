@@ -4,29 +4,37 @@ import { ReservationReleaseController } from './reservation-release.controller';
 import { StockPriorityController } from './stock-priority.controller';
 
 describe('옛 우선할당·예약 해제 라우트', () => {
-  const routes: Array<[string, () => unknown, Function, string]> = [
+  // Reflect.getMetadata 의 target 은 Object 를 요구한다 — warehouse.controller.spec 과 같은 방식으로 핸들러를 꺼낸다
+  const handlerFor = (prototype: object, name: string): object => {
+    const handler: unknown = Object.getOwnPropertyDescriptor(prototype, name)?.value;
+    if (typeof handler !== 'function') throw new Error(`${name} 핸들러가 없다 — 개명됐거나 삭제됐다`);
+    return handler;
+  };
+  const priority = new StockPriorityController();
+  const release = new ReservationReleaseController();
+  const routes: Array<[string, () => unknown, object, string]> = [
     [
       'GET /shipments/:id/stock-priority',
-      () => new StockPriorityController().preview(),
-      StockPriorityController.prototype.preview,
+      () => priority.preview(),
+      handlerFor(StockPriorityController.prototype, 'preview'),
       'fulfillment.shipment.read',
     ],
     [
       'POST /shipments/:id/stock-priority',
-      () => new StockPriorityController().prioritize(),
-      StockPriorityController.prototype.prioritize,
+      () => priority.prioritize(),
+      handlerFor(StockPriorityController.prototype, 'prioritize'),
       'fulfillment.reservation.transfer',
     ],
     [
       'POST /shipments/:id/stock-priority/cancel',
-      () => new StockPriorityController().cancel(),
-      StockPriorityController.prototype.cancel,
+      () => priority.cancel(),
+      handlerFor(StockPriorityController.prototype, 'cancel'),
       'fulfillment.reservation.transfer',
     ],
     [
       'DELETE /inventory/reservations/:id',
-      () => new ReservationReleaseController().release(),
-      ReservationReleaseController.prototype.release,
+      () => release.release(),
+      handlerFor(ReservationReleaseController.prototype, 'release'),
       'inventory.stock.adjust',
     ],
   ];
