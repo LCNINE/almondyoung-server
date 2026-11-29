@@ -220,10 +220,9 @@ describeIfDb('실사로 재고가 줄 때 — 예약을 미리 놓지 않고 맞
     });
   });
 
-  // «고정분 경고가 찍히지 않는다»는 단언은 뺐다 — 지금 실사 완료는 줄마다 차감·증가를 따로 적용해서, 줄어드는 자리를 먼저 적용하면
-  // 중간 상태(실물 3 < 고정분 4)에서 «고정분보다 1개 적다» 경고가 찍힌다. 끝 상태(실물 9)는 고정분을 덮으니 거짓 경고다.
-  // 고치는 길(경고를 끝 상태로 한 번 재기 등)은 컨트롤러가 판정한다 — task-10-report.md 우려 참고.
-  it('여러 자리에서 세어 한 자리는 줄고 한 자리는 늘면 — 미리 본 영향 = 완료 응답 = draft 줄이 실제로 잃은 수량', async () => {
+  // 줄어드는 자리를 먼저 적용하면 중간 상태(실물 3 < 고정분 4)를 지난다. 끝 상태(실물 9)는 고정분을 덮으니 경고가 없어야 한다 —
+  // 경고는 줄마다가 아니라 모든 줄을 적용한 뒤 SKU 마다 한 번 잰다.
+  it('여러 자리에서 세어 한 자리는 줄고 한 자리는 늘면 — 미리 본 영향 = 완료 응답 = draft 줄이 실제로 잃은 수량, 고정분 경고 없음', async () => {
     await inRollbackTx(db, async (tx) => {
       // 선반 10 + 다른 자리 2 = 12. 작업 중(planned) 4 + draft 6 이 잡고 남는 재고는 2
       const world = await seedWorld(tx, 10);
@@ -248,13 +247,19 @@ describeIfDb('실사로 재고가 줄 때 — 예약을 미리 놓지 않고 맞
       const impact = [{ skuId: world.skuId, orderCount: 1, quantity: 1, missingQty: 0, heldBy: [] }];
       expect(preview.reservationImpact).toEqual(impact);
 
-      const result = await complete();
+      const warn = spyStocktakingWarnings();
+      try {
+        const result = await complete();
 
-      expect(result.reservationImpact).toEqual(impact);
-      expect(await availability(tx, world)).toEqual({ onHand: 9, reserved: 9, available: 0 });
-      // draft 줄이 실제로 잃은 수량 = 6 − 5 = 1
-      expect(await boxOf(tx, draft)).toEqual({ box: 5, confirmed: 5 });
-      expect(await boxOf(tx, planned)).toEqual({ box: 4, confirmed: 4 });
+        expect(result.reservationImpact).toEqual(impact);
+        expect(await availability(tx, world)).toEqual({ onHand: 9, reserved: 9, available: 0 });
+        // draft 줄이 실제로 잃은 수량 = 6 − 5 = 1
+        expect(await boxOf(tx, draft)).toEqual({ box: 5, confirmed: 5 });
+        expect(await boxOf(tx, planned)).toEqual({ box: 4, confirmed: 4 });
+        expect(warn.messages()).toEqual([]);
+      } finally {
+        warn.restore();
+      }
     });
   });
 

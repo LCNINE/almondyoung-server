@@ -778,6 +778,7 @@ export class StocktakingService {
 
       const reviewedCounts = new Map(review?.reviewed.map((count) => [count.lineId, count]));
       let adjustmentsApplied = 0;
+      const loweredSkuIds = new Set<string>();
       for (const line of lines) {
         const counted = line.countedQuantity ?? 0;
         const currentOnHand = review
@@ -826,19 +827,7 @@ export class StocktakingService {
             })
             .onConflictDoNothing({ target: stocktakingAdjustments.lineId });
 
-          // 실물이 고정분보다 적어졌으면 막지 않고 알린다 — draft 줄은 맞추기가 이미 놓았고, 남은 모자람은 작업 중인 상자의 몫이다
-          if (delta < 0) {
-            const { missingQty } = await this.reservations.preview(
-              { skuId: line.skuId, warehouseId: session.warehouseId, quantity: 0 },
-              tx,
-            );
-            if (missingQty > 0) {
-              this.logger.warn(
-                `실사 하향으로 실물이 작업 중인 주문의 예약(고정분)보다 ${missingQty}개 적다: sku=${line.skuId} wh=${session.warehouseId} — 작업 중인 상자는 피킹 때 결품으로 처리해야 한다`,
-              );
-            }
-          }
-
+          if (delta < 0) loweredSkuIds.add(line.skuId);
           adjustmentsApplied++;
         }
 
@@ -846,6 +835,20 @@ export class StocktakingService {
           .update(stocktakingLines)
           .set({ status: 'adjusted', updatedAt: new Date() })
           .where(eq(stocktakingLines.id, line.id));
+      }
+
+      // 실물이 고정분보다 적어졌으면 막지 않고 알린다 — draft 줄은 맞추기가 이미 놓았고, 남은 모자람은 작업 중인 상자의 몫이다.
+      // 모든 줄을 적용한 뒤 SKU 마다 한 번 잰다 — 줄마다 재면 한 자리는 줄고 다른 자리는 느는 SKU 가 중간 상태에서 거짓 경고를 낸다.
+      for (const skuId of [...loweredSkuIds].sort()) {
+        const { missingQty } = await this.reservations.preview(
+          { skuId, warehouseId: session.warehouseId, quantity: 0 },
+          tx,
+        );
+        if (missingQty > 0) {
+          this.logger.warn(
+            `실사 하향으로 실물이 작업 중인 주문의 예약(고정분)보다 ${missingQty}개 적다: sku=${skuId} wh=${session.warehouseId} — 작업 중인 상자는 피킹 때 결품으로 처리해야 한다`,
+          );
+        }
       }
 
       const [lineStats] = await tx
