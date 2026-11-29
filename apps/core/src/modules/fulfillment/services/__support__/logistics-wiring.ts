@@ -30,6 +30,7 @@ import { FulfillmentOrderCreationBacklogService } from '../../backlog/fulfillmen
 import { FulfillmentProgressService } from '../fulfillment-progress.service';
 import { FulfillmentInvariantService } from '../fulfillment-invariant.service';
 import { ShipmentReservationService } from '../shipment-reservation.service';
+import { StockAllocationSettler } from '../../stock-allocation/allocation-settler';
 import { UnboxedDemandCancellation } from '../../unboxed-demand/unboxed-demand-cancellation';
 
 export class Rollback extends Error {}
@@ -66,6 +67,7 @@ export interface Wired {
   lineCompositionManager: LineCompositionManager;
   fulfillments: FulfillmentsService;
   shipmentReservations: ShipmentReservationService;
+  allocationSettler: StockAllocationSettler;
   retryWorker: FulfillmentOrderReservationRetryWorker;
   workflowGate: FulfillmentWorkflowGate;
   unboxedDemand: UnboxedDemandCancellation;
@@ -145,6 +147,7 @@ export function wireLogistics(
     lineCompositionManager,
     fulfillments,
     shipmentReservations,
+    allocationSettler: new StockAllocationSettler(shipmentReservations, unified),
     retryWorker,
     workflowGate,
     unboxedDemand: new UnboxedDemandCancellation(dbService),

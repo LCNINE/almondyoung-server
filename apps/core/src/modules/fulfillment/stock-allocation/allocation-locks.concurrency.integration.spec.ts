@@ -105,7 +105,7 @@ describeIfDb('재고 배정 잠금 절차 — 동시성 (DB integration)', () =>
     // 서비스는 늘 넘겨받은 트랜잭션으로 쓴다 — 어느 연결의 트랜잭션이든 그 연결에서 돈다
     const dbService = makeDbService(observer.db);
     wired = wireLogistics(dbService, 'v2');
-    settler = new StockAllocationSettler(wired.shipmentReservations, wired.unified);
+    settler = wired.allocationSettler;
     judge = new StockAllocationJudge(dbService, { setStockAllocationDrift: jest.fn() } as unknown as MetricsService);
     planning = new ShipmentPlanningService(
       dbService,

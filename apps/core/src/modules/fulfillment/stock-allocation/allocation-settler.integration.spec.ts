@@ -95,7 +95,7 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
     const dbService = makeDbService(db);
     wired = wireLogistics(dbService, 'v2');
     judge = new StockAllocationJudge(dbService, { setStockAllocationDrift: jest.fn() } as unknown as MetricsService);
-    settler = new StockAllocationSettler(wired.shipmentReservations, wired.unified);
+    settler = wired.allocationSettler;
   });
 
   afterEach(() => {

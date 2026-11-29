@@ -1,11 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { and, eq, inArray } from 'drizzle-orm';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
+import { StockAllocationPort, StockKeyRef } from '../../inventory/shared/ports/stock-allocation.port';
 import { UnifiedReservationService } from '../../inventory/shared/services/unified-reservation.service';
 import { ShipmentReservationService } from '../services/shipment-reservation.service';
 import { diffAllocation } from './allocation-diff';
-import { AllocationInput, readAllocationInputs, readCurrentAllocation, StockKey } from './allocation-inputs.reader';
-import { WidenLocks, withAllocationLocks } from './allocation-locks';
+import {
+  AllocationInput,
+  readAllocationInputs,
+  readCurrentAllocation,
+  readPinnedQty,
+  StockKey,
+} from './allocation-inputs.reader';
+import { lockBoxesForStockChange, WidenLocks, withAllocationLocks } from './allocation-locks';
 import { SettleCause, stateReasonOf } from './settle-cause';
 
 /**
@@ -121,11 +128,23 @@ function skusWithChangedTotal(changed: readonly SettledLine[], strays: readonly 
 }
 
 @Injectable()
-export class StockAllocationSettler {
+export class StockAllocationSettler implements StockAllocationPort {
   constructor(
     private readonly reservations: ShipmentReservationService,
     private readonly unifiedReservation: UnifiedReservationService,
   ) {}
+
+  lockBoxes(changes: readonly (StockKeyRef & { delta: number })[], tx: DbTx): Promise<void> {
+    return lockBoxesForStockChange(tx, changes);
+  }
+
+  pinnedQty(key: StockKeyRef, tx: DbTx): Promise<number> {
+    return readPinnedQty(tx, key);
+  }
+
+  async settleAfterLedger(keys: readonly StockKeyRef[], eventId: string, tx: DbTx): Promise<void> {
+    await this.settle(keys, { kind: 'ledger', eventId }, tx, { sellableByCaller: true });
+  }
 
   /**
    * 주어진 키들을 `allocate` 결과에 맞춘다. 반드시 부르는 쪽 트랜잭션 안에서 돈다. 키가 비면 아무것도 하지 않는다.

@@ -16,6 +16,7 @@ import { ProductSellableQuantityModule } from '../inventory/product-sellable-qua
 import { WarehouseModule } from '../inventory/warehouse/warehouse.module';
 import { StockProjectionModule } from '../inventory/stock-projection/stock-projection.module';
 import { FulfillmentOrderCreationBacklogModule } from './backlog/fulfillment-order-creation-backlog.module';
+import { StockAllocationModule } from './stock-allocation/stock-allocation.module';
 import { FulfillmentCommandModule } from './fulfillment-command.module';
 import { WaybillModule } from './waybill/waybill.module';
 
@@ -147,6 +148,9 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
 
     // BarcodeService, ReservationLifecycleService, UnifiedReservationService, AuditService
     SharedModule,
+
+    // StockAllocationSettler (배정 맞추기)
+    StockAllocationModule,
 
     // ProductSkuMappingService (FO 생성 시 SKU 조회 + 스냅샷)
     ProductMatchingModule,

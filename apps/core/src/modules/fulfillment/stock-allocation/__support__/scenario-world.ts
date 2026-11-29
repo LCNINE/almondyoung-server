@@ -108,7 +108,7 @@ export function servicesOn(tx: DbTx): BoundServices {
     outbound: assembleOutbound(tx),
     compositionEdit: wireLineCompositionEdit(dbService, logistics).service,
     waybillManager,
-    settler: new StockAllocationSettler(logistics.shipmentReservations, logistics.unified),
+    settler: logistics.allocationSettler,
     judge: new StockAllocationJudge(dbService, {
       setStockAllocationDrift: () => undefined,
     } as unknown as MetricsService),
