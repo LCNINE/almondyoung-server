@@ -1,4 +1,4 @@
-import { ArgumentsHost, ConflictException, ForbiddenException } from '@nestjs/common';
+import { ArgumentsHost, ConflictException, ForbiddenException, Logger } from '@nestjs/common';
 import { GlobalExceptionFilter } from './http-exception.filter';
 
 describe('domain error response contract', () => {
@@ -126,10 +126,12 @@ describe('required permissions on a permission denial', () => {
   });
 
   it('drops anything that is not a list of strings, and never adds it to other statuses', () => {
-    expect(render(new ForbiddenException({ message: 'x', requiredPermissions: 'order.order.write' }))).not.toHaveProperty(
+    expect(
+      render(new ForbiddenException({ message: 'x', requiredPermissions: 'order.order.write' })),
+    ).not.toHaveProperty('requiredPermissions');
+    expect(render(new ForbiddenException({ message: 'x', requiredPermissions: [1] }))).not.toHaveProperty(
       'requiredPermissions',
     );
-    expect(render(new ForbiddenException({ message: 'x', requiredPermissions: [1] }))).not.toHaveProperty('requiredPermissions');
     expect(render(new ConflictException({ message: 'x', requiredPermissions: ['a.b.c'] }))).not.toHaveProperty(
       'requiredPermissions',
     );
@@ -167,5 +169,71 @@ describe('scanned product name on a not-in-shipment rejection', () => {
     expect(
       render(new ConflictException({ code: 'SIMPLE_OUTBOUND_SKU_NOT_IN_SHIPMENT', message: 'x', scannedSkuName: 1 })),
     ).not.toHaveProperty('scannedSkuName');
+  });
+});
+
+describe('database deadlock victims', () => {
+  // 교착 피해자는 다시 시도하면 되는 요청이다 — 어느 자리에서 끊길지는 Postgres 가 고르므로 필터가 한 곳에서 409 로 답한다
+  function renderWithStatus(exception: unknown) {
+    let body: unknown;
+    let status = 0;
+    const reply = {
+      status: (value: number) => {
+        status = value;
+        return reply;
+      },
+      send: (value: unknown) => {
+        body = value;
+      },
+    };
+    const host = {
+      switchToHttp: () => ({ getResponse: () => reply, getRequest: () => ({ method: 'POST', url: '/' }) }),
+    } as ArgumentsHost;
+    new GlobalExceptionFilter().catch(exception, host);
+    return { status, body };
+  }
+
+  const driverError = (code: string, message: string) => Object.assign(new Error(message), { code });
+
+  let warn: jest.SpyInstance;
+  let consoleError: jest.SpyInstance;
+  beforeEach(() => {
+    warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('answers a thrown 40P01 with 409 DEADLOCK_RETRY and logs one warning with the driver message', () => {
+    const { status, body } = renderWithStatus(driverError('40P01', 'deadlock detected'));
+
+    expect(status).toBe(409);
+    expect(body).toMatchObject({
+      code: 'DEADLOCK_RETRY',
+      error: 'DEADLOCK_RETRY',
+      message: '잠시 뒤 다시 시도해 주세요',
+    });
+    expect(warn.mock.calls.map(([message]) => String(message))).toEqual([expect.stringContaining('deadlock detected')]);
+    expect(consoleError.mock.calls).toEqual([]);
+  });
+
+  it('answers a 40P01 that the query builder wrapped as cause the same way', () => {
+    const wrapped = new Error('Failed query: SELECT pg_advisory_xact_lock(hashtext($1))', {
+      cause: driverError('40P01', 'deadlock detected'),
+    });
+
+    expect(renderWithStatus(wrapped)).toMatchObject({ status: 409, body: { code: 'DEADLOCK_RETRY' } });
+  });
+
+  it('still answers other driver errors with 500', () => {
+    expect(renderWithStatus(driverError('23505', 'duplicate key'))).toMatchObject({
+      status: 500,
+      body: { code: 'INTERNAL_SERVER_ERROR' },
+    });
+    expect(
+      renderWithStatus(new Error('Failed query', { cause: driverError('40001', 'could not serialize') })),
+    ).toMatchObject({ status: 500 });
   });
 });
