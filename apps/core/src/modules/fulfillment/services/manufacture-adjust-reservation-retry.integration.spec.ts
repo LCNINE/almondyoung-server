@@ -141,24 +141,27 @@ describeIfDb('제조 재고 조정 후 대기 출고 예약을 재시도한다',
     });
   });
 
-  it('제조 수량을 재고 조정으로 등록하면 예약 재시도가 부족분을 채우고 출고요청을 준비 완료로 바꾼다', async () => {
+  it('제조 수량을 재고 조정으로 등록하면 그 트랜잭션에서 부족분을 채우고 출고요청을 준비 완료로 바꾼다', async () => {
     await inRollbackTx(database.db, async (tx) => {
       const fixture = await arrange(tx);
       const result = await fixture.wired.command.adjustUp(fixture.adjustInput);
-
-      expect(await onHandAt(tx, fixture.skuId, fixture.locationId)).toBe(demandQuantity);
-      expect(await reservationState(tx, fixture.shipmentLineId)).toEqual(fixture.initialState);
-
-      await fixture.wired.retryWorker.retryUnfulfillable();
-
-      expect(await reservationState(tx, fixture.shipmentLineId)).toEqual({
+      const filled = {
         qty: demandQuantity,
         reservedQty: demandQuantity,
         confirmedQuantity: demandQuantity,
         unreservedQuantity: 0,
         shipmentStatus: 'draft',
         fulfillmentStatus: 'ready',
-      });
+      };
+
+      // 원장이 배정을 맞춘다 — 재시도를 기다리지 않는다
+      expect(await onHandAt(tx, fixture.skuId, fixture.locationId)).toBe(demandQuantity);
+      expect(await reservationState(tx, fixture.shipmentLineId)).toEqual(filled);
+
+      // 뒤늦게 재시도가 돌아도 더 잡을 것이 없다
+      await fixture.wired.retryWorker.retryUnfulfillable();
+
+      expect(await reservationState(tx, fixture.shipmentLineId)).toEqual(filled);
       expect(await onHandAt(tx, fixture.skuId, fixture.locationId)).toBe(demandQuantity);
 
       const events = await stockEvents(tx, fixture.skuId);

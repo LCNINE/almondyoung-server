@@ -20,6 +20,7 @@ import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { reservationReleaseFor } from '../../inbound/services/__fixtures__/inbound-harness';
 import { BatchControlledStockGuard } from './batch-controlled-stock.guard';
 import { StockEventStore } from '../repositories/stock-event.store';
+import { DeferredStockAllocation } from '../../shared/ports/stock-allocation.port';
 import { InventoryCommandService } from './inventory-command.service';
 import { LocationService } from './location.service';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
@@ -54,7 +55,7 @@ describeIfDb('inventory idempotency (DB integration, rollback-only)', () => {
     } as unknown as DbService<typeof wmsSchema>;
     const outbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
     const sellable = new ProductSellableQuantityService(dbService as never, outbox);
-    const eventStore = new StockEventStore(dbService, sellable);
+    const eventStore = new StockEventStore(dbService, sellable, new DeferredStockAllocation());
     const location = new LocationService(dbService);
     const command = new InventoryCommandService(dbService, eventStore, outbox, location);
     const skuReader = new SkuCatalogReader(dbService);

@@ -8,6 +8,7 @@ import { DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
+import { allocationSettlerFor } from '../../../fulfillment/stock-allocation/__support__/settler-wiring';
 import { LocationService } from '../../core/services/location.service';
 import { InventoryCommandService } from '../../core/services/inventory-command.service';
 import { UnifiedReservationService } from './unified-reservation.service';
@@ -39,7 +40,7 @@ describeIfDb('UnifiedReservationService reserve→release 원복 (DB integration
 
     const invOutbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
     const sellable = new ProductSellableQuantityService(dbService as never, invOutbox);
-    const eventStore = new StockEventStore(dbService, sellable);
+    const eventStore = new StockEventStore(dbService, sellable, allocationSettlerFor(dbService, sellable));
     const location = new LocationService(dbService);
     command = new InventoryCommandService(dbService, eventStore, invOutbox, location);
     reservation = new UnifiedReservationService(dbService, sellable);

@@ -9,6 +9,7 @@ import { DbService } from '@app/db';
 import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
 import { StockEventStore } from './stock-event.store';
+import { allocationSettlerFor } from '../../../fulfillment/stock-allocation/__support__/settler-wiring';
 import { InventoryCommandService } from '../services/inventory-command.service';
 import { LocationService } from '../services/location.service';
 
@@ -36,7 +37,7 @@ describeIfDb('shipment dispatch stock reversal (PostgreSQL integration)', () => 
     const outbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
     const sellable = new ProductSellableQuantityService(dbService as never, outbox);
     recalculateSellable = jest.spyOn(sellable, 'recalculateAndPublishForSku');
-    eventStore = new StockEventStore(dbService, sellable);
+    eventStore = new StockEventStore(dbService, sellable, allocationSettlerFor(dbService, sellable));
     command = new InventoryCommandService(dbService, eventStore, outbox, new LocationService(dbService));
   });
 

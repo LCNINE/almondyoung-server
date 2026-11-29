@@ -78,9 +78,10 @@ describeIfDb('실사로 재고가 줄 때 넘친 예약 (DB integration)', () =>
     const variantId = randomUUID();
     const orderNo = `it-${randomUUID().slice(0, 8)}`;
     const { salesOrderId } = await seedSalesOrder(tx, { lines: [{ variantId, quantity: qty }] });
+    // 재고 배정은 core 가 주문을 발견한 시각(`sales_orders.created_at`) 순이다 — 한 트랜잭션 안에서는 모두 같으므로 `at` 으로 맞춘다
     await tx
       .update(wmsTables.salesOrders)
-      .set({ displayOrderNo: orderNo })
+      .set({ displayOrderNo: orderNo, createdAt: new Date(at) })
       .where(eq(wmsTables.salesOrders.id, salesOrderId));
     await seedMatching(tx, { variantId, skuId: world.skuId });
     await wired.fulfillments.create({ salesOrderId, warehouseId: world.warehouseId }, tx);

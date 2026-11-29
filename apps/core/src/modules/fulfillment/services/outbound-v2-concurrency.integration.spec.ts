@@ -21,6 +21,7 @@ import { BarcodeService } from '../../inventory/shared/services/barcode.service'
 import { UnifiedReservationService } from '../../inventory/shared/services/unified-reservation.service';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { StockEventStore } from '../../inventory/core/repositories/stock-event.store';
+import { allocationSettlerFor } from '../stock-allocation/__support__/settler-wiring';
 import { LocationService } from '../../inventory/core/services/location.service';
 import { InventoryCommandService } from '../../inventory/core/services/inventory-command.service';
 import { BatchControlledStockGuard } from '../../inventory/core/services/batch-controlled-stock.guard';
@@ -357,7 +358,7 @@ describeIfDb('Outbound V2 concurrency release gate (PostgreSQL integration)', ()
     const controlled = new BatchControlledStockGuard();
     const inventory = new InventoryCommandService(
       dbService,
-      new StockEventStore(dbService, sellable, controlled),
+      new StockEventStore(dbService, sellable, allocationSettlerFor(dbService, sellable), controlled),
       inventoryOutbox,
       new LocationService(dbService),
       controlled,
@@ -407,7 +408,7 @@ describeIfDb('Outbound V2 concurrency release gate (PostgreSQL integration)', ()
     const sellable = new ProductSellableQuantityService(dbService as never, inventoryOutbox);
     const inventory = new InventoryCommandService(
       dbService,
-      new StockEventStore(dbService, sellable),
+      new StockEventStore(dbService, sellable, allocationSettlerFor(dbService, sellable)),
       inventoryOutbox,
       new LocationService(dbService),
     );

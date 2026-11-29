@@ -21,6 +21,7 @@ import { DbService } from '@app/db';
 import { AuditService } from '../../inventory/shared/services/audit.service';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { StockEventStore } from '../../inventory/core/repositories/stock-event.store';
+import { allocationSettlerFor } from '../stock-allocation/__support__/settler-wiring';
 import { InventoryCommandService } from '../../inventory/core/services/inventory-command.service';
 import { LocationService } from '../../inventory/core/services/location.service';
 import { UnifiedReservationService } from '../../inventory/shared/services/unified-reservation.service';
@@ -372,7 +373,7 @@ describeIfDb('Outbound V2 release scenarios', () => {
     const sellable = new ProductSellableQuantityService(dbService as never, inventoryOutbox);
     const inventory = new InventoryCommandService(
       dbService,
-      new StockEventStore(dbService, sellable, controlled),
+      new StockEventStore(dbService, sellable, allocationSettlerFor(dbService, sellable), controlled),
       inventoryOutbox,
       new LocationService(dbService),
       controlled,

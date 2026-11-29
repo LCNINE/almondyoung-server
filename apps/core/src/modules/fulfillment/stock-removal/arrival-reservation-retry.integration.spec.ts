@@ -107,6 +107,12 @@ describeIfDb('입고 직후 예약 재시도', () => {
       tx,
     );
 
+  /**
+   * 재시도 자체를 보려고 원장을 거치지 않고 선반 수량만 올린다. 원장(입고)을 거치면 같은 트랜잭션에서 배정 맞추기가 먼저
+   * 채워 재시도가 할 일이 없다(첫 케이스). 이 재시도는 원장이 맞추기를 부르기 전의 길이라 뒤에서 없어진다.
+   */
+  const stockAppears = (tx: DbTx, box: Box, quantity: number) => setShelf(tx, box, quantity);
+
   const queuedAt = (tx: DbTx, box: Pick<Box, 'shipmentLineId'>, minutesAgo: number) =>
     tx
       .update(wmsTables.shipmentLines)
@@ -117,6 +123,19 @@ describeIfDb('입고 직후 예약 재시도', () => {
     await inRollbackTx(db, async (tx) => {
       const box = await waitingBox(tx, 2);
       await arrive(tx, box, 2);
+      // 입고 트랜잭션 안에서 배정 맞추기가 이미 잡았다 — 재시도는 더 잡을 것이 없다
+      expect(await confirmedQty(tx, box)).toBe(2);
+
+      await retry(tx).retryForSkus(box.warehouseId, [box.skuId], tx);
+
+      expect(await confirmedQty(tx, box)).toBe(2);
+    });
+  });
+
+  it('원장을 거치지 않고 생긴 재고도 재시도가 잡는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const box = await waitingBox(tx, 2);
+      await stockAppears(tx, box, 2);
       expect(await confirmedQty(tx, box)).toBe(0);
 
       await retry(tx).retryForSkus(box.warehouseId, [box.skuId], tx);
@@ -129,8 +148,8 @@ describeIfDb('입고 직후 예약 재시도', () => {
     await inRollbackTx(db, async (tx) => {
       const box = await waitingBox(tx, 2);
       const other = await waitingBox(tx, 2);
-      await arrive(tx, box, 2);
-      await arrive(tx, other, 2);
+      await stockAppears(tx, box, 2);
+      await stockAppears(tx, other, 2);
 
       // 상품은 맞지만 창고가 다르다
       await retry(tx).retryForSkus(other.warehouseId, [box.skuId], tx);
@@ -151,7 +170,7 @@ describeIfDb('입고 직후 예약 재시도', () => {
       const earlier = await sibling(tx, later, 1);
       await queuedAt(tx, earlier, 10);
       await queuedAt(tx, later, 5);
-      await arrive(tx, later, 1);
+      await stockAppears(tx, later, 1);
 
       await retry(tx).retryForSkus(later.warehouseId, [later.skuId], tx);
 
@@ -169,7 +188,7 @@ describeIfDb('입고 직후 예약 재시도', () => {
       await queuedAt(tx, second, 20);
       await queuedAt(tx, third, 10);
       // 첫 줄은 다 받고 둘째 줄은 하나만 받는다 — 거기서 재고가 바닥난다
-      await arrive(tx, first, 3);
+      await stockAppears(tx, first, 3);
 
       const { reservations, retry: arrival } = wire(tx);
       const reservePartial = jest.spyOn(reservations, 'reservePartial');
@@ -210,7 +229,7 @@ describeIfDb('입고 직후 예약 재시도', () => {
       await queuedAt(tx, first, 61);
       await queuedAt(tx, b, 1);
       // A 는 조금만 들어온다
-      await arrive(tx, first, 1);
+      await stockAppears(tx, first, 1);
 
       await retry(tx).retryForSkus(first.warehouseId, [first.skuId, b.skuId], tx);
 
@@ -222,7 +241,7 @@ describeIfDb('입고 직후 예약 재시도', () => {
   it('재시도 스위치가 꺼져 있으면 아무것도 하지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const box = await waitingBox(tx, 2);
-      await arrive(tx, box, 2);
+      await stockAppears(tx, box, 2);
 
       const gate = gateIn('maintenance');
       expect(gate.shouldRunReservationRetry()).toBe(false);

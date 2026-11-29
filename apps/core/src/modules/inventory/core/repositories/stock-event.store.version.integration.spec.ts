@@ -6,6 +6,7 @@ import { DbService } from '@app/db';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
 import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
 import { StockEventStore } from './stock-event.store';
+import { DeferredStockAllocation } from '../../shared/ports/stock-allocation.port';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -30,7 +31,7 @@ describeIfDb('StockEventStore stock-ledger version (PostgreSQL, rollback-only)',
     const sellable = {
       recalculateAndPublishForSku: jest.fn().mockResolvedValue(undefined),
     } as unknown as ProductSellableQuantityService;
-    eventStore = new StockEventStore(dbService, sellable);
+    eventStore = new StockEventStore(dbService, sellable, new DeferredStockAllocation());
   });
 
   afterAll(async () => {

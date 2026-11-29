@@ -70,9 +70,10 @@ describeIfDb('입고 취소·회송이 놓는 예약 (DB integration)', () => {
     const variantId = randomUUID();
     const orderNo = `it-${randomUUID().slice(0, 8)}`;
     const { salesOrderId } = await seedSalesOrder(tx, { lines: [{ variantId, quantity: qty }] });
+    // 재고 배정은 core 가 주문을 발견한 시각(`sales_orders.created_at`) 순이다 — 한 트랜잭션 안에서는 모두 같으므로 `at` 으로 맞춘다
     await tx
       .update(wmsTables.salesOrders)
-      .set({ displayOrderNo: orderNo })
+      .set({ displayOrderNo: orderNo, createdAt: new Date(at) })
       .where(eq(wmsTables.salesOrders.id, salesOrderId));
     await seedMatching(tx, { variantId, skuId: world.skuId });
     await wired.fulfillments.create({ salesOrderId, warehouseId: world.warehouseId }, tx);
@@ -180,7 +181,8 @@ describeIfDb('입고 취소·회송이 놓는 예약 (DB integration)', () => {
       const world = await seedWorld(tx);
       const early = await addOrder(tx, world, 2, '2026-01-01T00:00:00Z');
       const late = await addOrder(tx, world, 2, '2026-01-02T00:00:00Z');
-      const short = await addOrder(tx, world, 5, '2025-12-01T00:00:00Z');
+      // 입고가 같은 트랜잭션에서 발견 순으로 배정하므로(원장 → 맞추기) 덜 받은 상자는 가장 늦게 발견한 주문이다
+      const short = await addOrder(tx, world, 5, '2026-01-03T00:00:00Z');
       await receive(tx, world, 2);
       await reserve(tx, early);
       const { lineId } = await receive(tx, world, 3);
@@ -208,6 +210,11 @@ describeIfDb('입고 취소·회송이 놓는 예약 (DB integration)', () => {
         .update(wmsTables.fulfillmentOrders)
         .set({ stockAllocation: 'priority' })
         .where(eq(wmsTables.fulfillmentOrders.id, priority.fulfillmentOrderId));
+      // 우선할당 명령(StockPriorityManager)처럼 배정 순위도 함께 쓴다 — 재고 배정은 항목의 순위를 본다
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({ allocationTier: 'priority' })
+        .where(eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, priority.fulfillmentOrderId));
       await receive(tx, world, 2);
       const { lineId } = await receive(tx, world, 2);
       await reserve(tx, priority);

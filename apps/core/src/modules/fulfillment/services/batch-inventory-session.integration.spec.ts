@@ -12,6 +12,7 @@ import { acquireStockAvailabilityLock } from '../../inventory/shared/locks/stock
 import { BatchControlledStockGuard } from '../../inventory/core/services/batch-controlled-stock.guard';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { StockEventStore } from '../../inventory/core/repositories/stock-event.store';
+import { allocationSettlerFor } from '../stock-allocation/__support__/settler-wiring';
 import { LocationService } from '../../inventory/core/services/location.service';
 import { InventoryCommandService } from '../../inventory/core/services/inventory-command.service';
 import {
@@ -73,7 +74,7 @@ describeIfDb('BatchInventorySessionService (PostgreSQL integration)', () => {
     const recovery = new BatchSessionRecoveryService(dbService, audit, guard);
     const outbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
     const sellable = new ProductSellableQuantityService(dbService as never, outbox);
-    const eventStore = new StockEventStore(dbService, sellable, guard);
+    const eventStore = new StockEventStore(dbService, sellable, allocationSettlerFor(dbService, sellable), guard);
     const command = new InventoryCommandService(dbService, eventStore, outbox, new LocationService(dbService), guard);
     return { dbService, guard, audit, sessions, recovery, command };
   }

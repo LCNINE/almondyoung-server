@@ -7,6 +7,7 @@ import { BatchControlledStockGuard } from '../../../inventory/core/services/batc
 import { InventoryCommandService } from '../../../inventory/core/services/inventory-command.service';
 import { LocationService } from '../../../inventory/core/services/location.service';
 import { StockEventStore } from '../../../inventory/core/repositories/stock-event.store';
+import { allocationSettlerFor } from '../../stock-allocation/__support__/settler-wiring';
 import { ProductSellableQuantityService } from '../../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { DbTx, wmsSchema } from '../../../inventory/schema/inventory.schema';
 import { outboxPublisherFor } from '../../outbox/__support__/outbox-publisher.factory';
@@ -79,7 +80,7 @@ export function assembleOutboundWithDb(dbService: DbService<typeof wmsSchema>) {
   const fulfillmentV1Publisher = outboxPublisherFor(FULFILLMENT_STREAM, dbService);
   const coreOrderPublisher = outboxPublisherFor(CORE_ORDER_STREAM, dbService);
   const sellable = new ProductSellableQuantityService(dbService as never, inventoryPublisher);
-  const eventStore = new StockEventStore(dbService, sellable, controlled);
+  const eventStore = new StockEventStore(dbService, sellable, allocationSettlerFor(dbService, sellable), controlled);
   const inventory = new InventoryCommandService(
     dbService,
     eventStore,

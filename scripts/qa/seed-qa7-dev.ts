@@ -25,6 +25,7 @@ import { mergedSchema } from '../../apps/core/src/platform/database/merged-schem
 import { wmsTables, DbTx } from '../../apps/core/src/modules/inventory/schema/inventory.schema';
 import { ProductSellableQuantityService } from '../../apps/core/src/modules/inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { StockEventStore } from '../../apps/core/src/modules/inventory/core/repositories/stock-event.store';
+import { DeferredStockAllocation } from '../../apps/core/src/modules/inventory/shared/ports/stock-allocation.port';
 import { InventoryCommandService } from '../../apps/core/src/modules/inventory/core/services/inventory-command.service';
 import { LocationService } from '../../apps/core/src/modules/inventory/core/services/location.service';
 import { SkuCatalogReader } from '../../apps/core/src/modules/inventory/sku-catalog/services/sku-catalog.reader';
@@ -84,7 +85,8 @@ async function main() {
   const dbService = { db } as never;
   const outbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
   const sellable = new ProductSellableQuantityService(dbService, outbox);
-  const eventStore = new StockEventStore(dbService, sellable);
+  // 맞추기는 끝에서 `scripts/ops/settle-stock-allocation.ts` 로 따로 — 여기서는 원장만 쓴다
+  const eventStore = new StockEventStore(dbService, sellable, new DeferredStockAllocation());
   const location = new LocationService(dbService);
   const command = new InventoryCommandService(dbService, eventStore, outbox, location);
   const reader = new SkuCatalogReader(dbService);

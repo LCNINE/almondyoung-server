@@ -14,6 +14,8 @@ import { assertInboundOriginRemovalAllowed } from '../../shared/availability/inb
 import { assertReservationInvariant } from '../../shared/locks/reservation-invariant';
 import { BatchControlledStockGuard, BatchSessionDispatchAuthorization } from '../services/batch-controlled-stock.guard';
 import { warehouseIdOf } from '../../../fulfillment/shipment/shipment-owner';
+import { StockAllocationPort } from '../../shared/ports/stock-allocation.port';
+import { onHandKeysOf } from './stock-event-on-hand-keys';
 
 // TransitionType alias for strong typing
 type TransitionType = (typeof wmsTables.stockEvents.$inferInsert)['transitionType'];
@@ -65,6 +67,9 @@ type CreateEventInput = {
    * transaction. Publishing between the ledger decrement and that release
    * would expose a transient, incorrect sellable quantity, so the dispatch
    * owner publishes once after both mutations are complete.
+   *
+   * 재고 배정 맞추기도 같은 까닭으로 미룬다 — 원장만 줄고 예약 소모는 아직인 순간에 맞추면 draft 줄이 잘못 재고를 잃는다.
+   * 출고는 끝에서 한 번 맞춘다 — `finalizeDispatchConsumption`.
    */
   deferSellableProjection?: boolean;
 };
@@ -76,6 +81,7 @@ export class StockEventStore {
   constructor(
     @InjectTypedDb<typeof wmsSchema>() private readonly dbService: DbService<typeof wmsSchema>,
     private readonly productSellableQuantity: ProductSellableQuantityService,
+    private readonly stockAllocation: StockAllocationPort,
     private readonly batchControlledStock: BatchControlledStockGuard = new BatchControlledStockGuard(),
   ) {}
 
@@ -153,13 +159,25 @@ export class StockEventStore {
         quantity: event.quantity,
       });
 
+      // 3) 배정 → 판매 가능 수량 (설계 §5). 판매 가능 수량은 맞춘 예약을 보고 센다.
       if (!input.deferSellableProjection) {
+        await this.settleAllocation(event, trx);
         await this.productSellableQuantity.recalculateAndPublishForSku(event.skuId, trx);
       }
 
       this.logger.debug(`Created ${event.transitionType} ev#${event.id} sku=${event.skuId} qty=${event.quantity}`);
       return event;
     }, tx);
+  }
+
+  /**
+   * 그 이벤트로 창고의 ON_HAND 합이 바뀐 (창고, SKU)의 배정을 같은 트랜잭션에서 맞춘다. 바뀐 키가 없으면(같은 창고 안 이동,
+   * ON_HAND 가 아닌 상태끼리) 부르지 않는다. 판매 가능 수량은 부르는 쪽이 곧 다시 센다.
+   */
+  private async settleAllocation(event: StockEventRow, tx: DbTx): Promise<void> {
+    const keys = onHandKeysOf(event);
+    if (keys.length === 0) return;
+    await this.stockAllocation.settleAfterLedger(keys, event.id, tx);
   }
 
   /** Every projection, including receipts and reversals, shares the count baseline lock. */
@@ -712,6 +730,7 @@ export class StockEventStore {
         quantity: rev.quantity,
       });
 
+      await this.settleAllocation(rev, trx);
       await this.productSellableQuantity.recalculateAndPublishForSku(rev.skuId, trx);
 
       this.logger.log(`Reversed event#${eventId} with new event#${rev.id} (${reverseType})`);

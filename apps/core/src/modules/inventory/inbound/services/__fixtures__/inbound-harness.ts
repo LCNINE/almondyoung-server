@@ -3,6 +3,7 @@ import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { DbService } from '@app/db';
 import { DbTx, wmsSchema, wmsTables } from '../../../schema/inventory.schema';
 import { StockEventStore } from '../../../core/repositories/stock-event.store';
+import { allocationSettlerFor } from '../../../../fulfillment/stock-allocation/__support__/settler-wiring';
 import { LocationService } from '../../../core/services/location.service';
 import { InventoryCommandService } from '../../../core/services/inventory-command.service';
 import { InventoryIdempotencyService } from '../../../core/services/inventory-idempotency.service';
@@ -70,7 +71,7 @@ export function buildWiring(database: Database) {
   const guard = new BatchControlledStockGuard();
   const outbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
   const sellable = new ProductSellableQuantityService(dbService as never, outbox);
-  const eventStore = new StockEventStore(dbService, sellable, guard);
+  const eventStore = new StockEventStore(dbService, sellable, allocationSettlerFor(dbService, sellable), guard);
   const location = new LocationService(dbService);
   const command = new InventoryCommandService(dbService, eventStore, outbox, location, guard);
   const idempotency = new InventoryIdempotencyService(dbService);

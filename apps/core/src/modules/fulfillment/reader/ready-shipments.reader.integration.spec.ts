@@ -112,6 +112,19 @@ describeIfDb('입고로 갖춰진 상자', () => {
       .set({ qty })
       .where(and(eq(wmsTables.stockLedgers.skuId, box.skuId), eq(wmsTables.stockLedgers.locationId, box.locationId)));
 
+  const confirmedQtyOf = async (tx: DbTx, box: Pick<Box, 'shipmentLineId'>) => {
+    const rows = await tx
+      .select({ quantity: wmsTables.stockReservations.quantity })
+      .from(wmsTables.stockReservations)
+      .where(
+        and(
+          eq(wmsTables.stockReservations.shipmentLineId, box.shipmentLineId),
+          eq(wmsTables.stockReservations.status, 'confirmed'),
+        ),
+      );
+    return rows.reduce((total, row) => total + row.quantity, 0);
+  };
+
   // 입고 전에 만들고 마지막으로 늘린 예약으로 만든다
   const reservedBeforeArrival = (tx: DbTx, box: Pick<Box, 'shipmentLineId'>, quantity?: number) =>
     tx
@@ -124,8 +137,8 @@ describeIfDb('입고로 갖춰진 상자', () => {
       .where(eq(wmsTables.stockReservations.shipmentLineId, box.shipmentLineId));
 
   /**
-   * 입고 뒤 잡힌 예약으로 다 찬 상자. 선반을 비우고 예약을 푼 상자에 입고하고, 그 줄을 다시 예약한다.
-   * 한 트랜잭션 안이라 입고 줄의 created_at 과 새 예약의 updated_at 은 같다(기준은 `>=`).
+   * 입고 뒤 잡힌 예약으로 다 찬 상자. 선반을 비우고 예약을 푼 상자에 입고한다 — 입고 트랜잭션 안에서 배정 맞추기가 그 줄을 채운다.
+   * 한 트랜잭션 안이라 입고 줄의 created_at 은 새 예약의 updated_at 보다 늦지 않다(기준은 `>=`).
    */
   async function filledByArrival(tx: DbTx, qty = 2) {
     const box = await seedPickableShipment(tx, qty);
@@ -149,10 +162,7 @@ describeIfDb('입고로 갖춰진 상자', () => {
       tx,
     );
     const receiptLineId = receipt.lines[0].id;
-    expect(await idsOf(tx, box.warehouseId, [receiptLineId])).toEqual([]);
-
-    const reserved = await reservations(tx).reservePartial(box.shipmentLineId, qty, tx);
-    expect(reserved.totalReservedQty).toBe(qty);
+    expect(await confirmedQtyOf(tx, box)).toBe(qty);
 
     const putaway = () =>
       kernel.putaway({ receiptLineId, toLocationId: box.locationId, quantity: qty, eventKey: randomUUID() }, tx);
@@ -223,11 +233,9 @@ describeIfDb('입고로 갖춰진 상자', () => {
         tx,
       );
       const receiptLineId = receipt.lines[0].id;
-      expect(await ready(tx, box.warehouseId, [receiptLineId])).toEqual({ items: [], waitingOnOtherSkus: 0 });
 
-      // 재시도는 있던 예약 행을 제자리에서 늘린다
-      const reserved = await reservations(tx).reservePartial(box.shipmentLineId, 1, tx);
-      expect(reserved.totalReservedQty).toBe(2);
+      // 입고의 배정 맞추기는 있던 예약 행을 제자리에서 늘린다
+      expect(await confirmedQtyOf(tx, box)).toBe(2);
       const rows = await tx
         .select({ id: wmsTables.stockReservations.id })
         .from(wmsTables.stockReservations)

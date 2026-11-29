@@ -20,7 +20,7 @@ const describeIfDb = DATABASE_URL ? describe : describe.skip;
 const SEEDS = seedCountOf(process.env.ALLOC_SCENARIO_SEEDS);
 const STEPS = 30;
 /** 뒤 태스크가 이름을 더한다. Task 14 끝에서 이 집합을 없애고 SCENARIO_OPS 전부를 돈다 */
-const ENABLED = new Set<ScenarioOpName>(['tier']);
+const ENABLED = new Set<ScenarioOpName>(['tier', 'receive']);
 
 /** 스모크가 동작 하나를 시험할 세계 수와 세계마다 시도 수 */
 const SMOKE_WORLDS = 6;

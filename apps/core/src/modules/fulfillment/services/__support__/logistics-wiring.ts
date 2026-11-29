@@ -80,10 +80,15 @@ export function wireLogistics(
   const inventoryPublisher = outboxPublisherFor(INVENTORY_STREAM, dbService);
   const fulfillmentV1Publisher = outboxPublisherFor(FULFILLMENT_STREAM, dbService);
   const sellable = new ProductSellableQuantityService(dbService as never, inventoryPublisher);
-  const eventStore = new StockEventStore(dbService, sellable);
+  const unified = new UnifiedReservationService(dbService, sellable);
+  const progress = new FulfillmentProgressService();
+  const invariant = new FulfillmentInvariantService();
+  const shipmentReservations = new ShipmentReservationService(dbService, unified, progress, invariant);
+  // 원장이 바뀌면 이 Settler 로 배정을 맞춘다 — 스펙이 spy 할 수 있게 원장과 같은 인스턴스를 낸다
+  const allocationSettler = new StockAllocationSettler(shipmentReservations, unified);
+  const eventStore = new StockEventStore(dbService, sellable, allocationSettler);
   const location = new LocationService(dbService);
   const command = new InventoryCommandService(dbService, eventStore, inventoryPublisher, location);
-  const unified = new UnifiedReservationService(dbService, sellable);
   const lifecycle = new ReservationLifecycleService(dbService, unified);
   // 로컬 컨벤션(.env.wms.example)과 동일한 epoch cutover — "모든 주문이 커토버 이후" 를 참으로 만든다.
   // cutover 미설정이면 v2 게이트가 fail-closed 라 backlog enqueue 가 전부 거부된다.
@@ -116,9 +121,6 @@ export function wireLogistics(
   );
   const lineCompositions = new LineCompositionReader(dbService, productSkuMapping);
   const lineCompositionManager = new LineCompositionManager(dbService);
-  const progress = new FulfillmentProgressService();
-  const invariant = new FulfillmentInvariantService();
-  const shipmentReservations = new ShipmentReservationService(dbService, unified, progress, invariant);
   const fulfillments = new FulfillmentsService(
     dbService,
     lineCompositions,
@@ -147,7 +149,7 @@ export function wireLogistics(
     lineCompositionManager,
     fulfillments,
     shipmentReservations,
-    allocationSettler: new StockAllocationSettler(shipmentReservations, unified),
+    allocationSettler,
     retryWorker,
     workflowGate,
     unboxedDemand: new UnboxedDemandCancellation(dbService),

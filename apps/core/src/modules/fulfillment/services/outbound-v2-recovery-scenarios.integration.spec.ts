@@ -21,6 +21,7 @@ import { BarcodeService } from '../../inventory/shared/services/barcode.service'
 import { UnifiedReservationService } from '../../inventory/shared/services/unified-reservation.service';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { StockEventStore } from '../../inventory/core/repositories/stock-event.store';
+import { allocationSettlerFor } from '../stock-allocation/__support__/settler-wiring';
 import { LocationService } from '../../inventory/core/services/location.service';
 import { InventoryCommandService } from '../../inventory/core/services/inventory-command.service';
 import { BatchControlledStockGuard } from '../../inventory/core/services/batch-controlled-stock.guard';
@@ -81,7 +82,7 @@ describeIfDb('Outbound V2 recovery release scenarios 16-17 (PostgreSQL integrati
     const sellable = new ProductSellableQuantityService(dbService as never, inventoryOutbox);
     const inventory = new InventoryCommandService(
       dbService,
-      new StockEventStore(dbService, sellable, guard),
+      new StockEventStore(dbService, sellable, allocationSettlerFor(dbService, sellable), guard),
       inventoryOutbox,
       new LocationService(dbService),
       guard,
@@ -127,7 +128,7 @@ describeIfDb('Outbound V2 recovery release scenarios 16-17 (PostgreSQL integrati
     const guard = new BatchControlledStockGuard();
     const inventory = new InventoryCommandService(
       dbService,
-      new StockEventStore(dbService, sellable, guard),
+      new StockEventStore(dbService, sellable, allocationSettlerFor(dbService, sellable), guard),
       inventoryOutbox,
       new LocationService(dbService),
       guard,
