@@ -19,6 +19,7 @@ import { WaybillIssueMachine } from './waybill-issue.machine';
 import { WaybillManager } from './waybill.manager';
 import { FulfillmentCommandService } from '../services/fulfillment-command.service';
 import type { HanjinConfig } from './carrier/hanjin/hanjin.config';
+import { allocationSettlerOn } from '../stock-allocation/__support__/settler-wiring';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -57,6 +58,7 @@ describeIfDb('WaybillManager.issueForShipment (DB integration)', () => {
       new FulfillmentCommandService(svc),
       CONFIG,
       svc,
+      allocationSettlerOn(svc),
     );
   }
 

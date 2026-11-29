@@ -87,6 +87,7 @@ export function assembleLabels(
     {} as never,
     {} as never,
     dbService,
+    {} as never,
   );
   const assembler = new WaybillLabelContentAssembler(waybills, reader, LABEL_TEST_CONFIG);
   const prints = new WaybillLabelPrintRepository();

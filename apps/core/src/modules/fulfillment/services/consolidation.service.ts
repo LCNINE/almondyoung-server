@@ -521,6 +521,7 @@ export class ConsolidationService {
       .filter((aggregate) => aggregate.shipment.status !== 'draft')
       .map((aggregate) => ({ shipmentId: aggregate.shipment.id, codes: ['SHIPMENT_REOPEN_REQUIRED'] }));
     const allBlockers = this.mergeBlockers([...blockers, ...statusBlockers]);
+    // allocation-settle: 미룬 합포장은 원본 줄의 예약을 고정분으로 굳힐 뿐이라 다른 줄의 배정이 그대로다 — 재개가 맞춘다
     await transitionShipments(tx, {
       shipmentIds: sourceIds,
       from: [...new Set(aggregates.map((aggregate) => aggregate.shipment.status))],

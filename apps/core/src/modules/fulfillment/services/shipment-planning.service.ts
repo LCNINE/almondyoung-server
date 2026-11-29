@@ -598,6 +598,7 @@ export class ShipmentPlanningService {
           requestHash,
           before,
         );
+        // allocation-settle: plan 은 전량 예약된 상자만 통과해 나눌 재고가 바뀌지 않는다
         await transitionShipments(tx, {
           shipmentIds: [shipmentId],
           from: ['draft'],
@@ -841,6 +842,7 @@ export class ShipmentPlanningService {
         if (!settleable) {
           this.requirePermission(actor, FULFILLMENT_PERMISSION.SHIPMENT_REOPEN);
           await this.markActiveWorkItemWaitingForCancellation(shipmentId, operation.id, tx);
+          // allocation-settle: 재계획 대기는 그 줄의 예약을 고정분으로 굳힐 뿐이라 다른 줄의 배정이 그대로다
           await transitionShipments(tx, {
             shipmentIds: [shipmentId],
             from: [aggregate.shipment.status],
@@ -1464,6 +1466,7 @@ export class ShipmentPlanningService {
     tx: DbTx,
   ): Promise<CancelResponse> {
     const operationId = operation.id;
+    // allocation-settle: applyDraftCancellation 이 상자의 모든 줄을 맞춘다
     await transitionShipments(tx, {
       shipmentIds: [pending.shipmentId],
       from: [aggregate.shipment.status],
@@ -1630,6 +1633,7 @@ export class ShipmentPlanningService {
           break;
 
         case 'revert_planned':
+          // allocation-settle: applyDraftCancellation 이 상자의 모든 줄을 맞춘다
           await transitionShipments(tx, {
             shipmentIds: [shipmentId],
             from: ['planned'],

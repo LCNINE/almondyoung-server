@@ -171,6 +171,7 @@ describeIfDb('Outbound V2 lifecycle release scenarios', () => {
       commands,
       HANJIN_TEST_CONFIG,
       dbService,
+      allocationSettlerFor(dbService, sellable),
     );
     const waybills = new WaybillService(waybillManager);
     const recall = new ShipmentRecallService(
@@ -185,6 +186,7 @@ describeIfDb('Outbound V2 lifecycle release scenarios', () => {
       workflow,
       createCheckpointsForTesting(),
       invariant,
+      allocationSettlerFor(dbService, sellable),
     );
     serviceRefs.recall = recall;
     const dispatch = new ShipmentDispatchService(
@@ -202,6 +204,7 @@ describeIfDb('Outbound V2 lifecycle release scenarios', () => {
       workflow,
       outboxPublisherFor(CORE_ORDER_STREAM, dbService),
       assembleLabels(dbService).guard,
+      allocationSettlerFor(dbService, sellable),
     );
     const batches = new OutboundBatchOrchestrator(
       dbService,

@@ -104,6 +104,7 @@ describeIfDb('ShipmentRecallService (PostgreSQL integration)', () => {
         new FulfillmentCommandService(dbService),
         HANJIN_STUB,
         dbService,
+        allocationSettlerFor(dbService, sellable),
       ),
     );
     service = new ShipmentRecallService(
@@ -118,6 +119,7 @@ describeIfDb('ShipmentRecallService (PostgreSQL integration)', () => {
       { assertV2MutationAllowed: jest.fn() } as never,
       createCheckpointsForTesting(),
       new FulfillmentInvariantService(),
+      allocationSettlerFor(dbService, sellable),
     );
   });
 

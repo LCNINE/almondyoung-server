@@ -152,6 +152,7 @@ describeIfDb('Outbound V2 recovery release scenarios 16-17 (PostgreSQL integrati
         {} as never,
         {} as never,
         dbService,
+        allocationSettlerFor(dbService, sellable),
       ),
     );
     return new ShipmentDispatchService(
@@ -169,6 +170,7 @@ describeIfDb('Outbound V2 recovery release scenarios 16-17 (PostgreSQL integrati
       workflow,
       outboxPublisherFor(CORE_ORDER_STREAM, dbService),
       assembleLabels(dbService).guard,
+      allocationSettlerFor(dbService, sellable),
     );
   }
 

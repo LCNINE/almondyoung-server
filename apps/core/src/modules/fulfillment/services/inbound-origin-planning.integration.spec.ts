@@ -27,6 +27,7 @@ import {
   assembleSimpleOutbound,
   startBatchFor,
 } from './__support__';
+import { allocationSettlerOn } from '../stock-allocation/__support__/settler-wiring';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -51,6 +52,7 @@ function planning(tx: DbTx): BatchStartDeps {
         {} as never,
         {} as never,
         dbService,
+        allocationSettlerOn(dbService),
       ),
     ),
   };

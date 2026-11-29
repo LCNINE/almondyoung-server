@@ -147,8 +147,9 @@ describeIfDb('결품 보고 — 재배정 (스펙 §9, PR 4)', () => {
         .where(eq(wmsTables.stockReservations.shipmentLineId, box.shipmentLineId));
       const reservedAs = (status: string) =>
         reservations.filter((row) => row.status === status).reduce((total, row) => total + row.quantity, 0);
-      expect(reservedAs('released')).toBe(3);
-      expect(reservedAs('confirmed')).toBe(0);
+      // 결품은 원장을 고치지 않는다 — draft 로 돌아온 줄이 맞추기에서 같은 재고를 곧바로 다시 받는다(설계 §11)
+      expect(reservedAs('released')).toBe(0);
+      expect(reservedAs('confirmed')).toBe(3);
       const [operation] = await tx
         .select()
         .from(wmsTables.shipmentOperations)

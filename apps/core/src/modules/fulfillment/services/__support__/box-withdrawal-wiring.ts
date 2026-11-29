@@ -19,6 +19,7 @@ import { INVENTORY_STREAM } from '@packages/event-contracts/streams';
 import { FulfillmentCommandService } from '../fulfillment-command.service';
 import { FulfillmentInvariantService } from '../fulfillment-invariant.service';
 import { ToteLifecycleService } from '../tote-lifecycle.service';
+import { StockAllocationSettler } from '../../stock-allocation/allocation-settler';
 
 /**
  * 오케스트레이터·계획을 직접 조립하는 스펙용 — 실제 서비스들로 이탈 서비스를 만든다(stateless 라 인스턴스가 따로여도 된다).
@@ -26,6 +27,13 @@ import { ToteLifecycleService } from '../tote-lifecycle.service';
  */
 export function assembleBoxWithdrawal(dbService: DbService<typeof wmsSchema>): BoxWithdrawalService {
   const audit = new AuditService(dbService);
+  const invariant = new FulfillmentInvariantService();
+  const unified = new UnifiedReservationService(
+    dbService,
+    new ProductSellableQuantityService(dbService as never, outboxPublisherFor(INVENTORY_STREAM, dbService)),
+  );
+  const reservations = new ShipmentReservationService(dbService, unified, new FulfillmentProgressService(), invariant);
+  const allocationSettler = new StockAllocationSettler(reservations, unified);
   const waybills = new WaybillService(
     new WaybillManager(
       new WaybillReader(dbService),
@@ -35,17 +43,8 @@ export function assembleBoxWithdrawal(dbService: DbService<typeof wmsSchema>): B
       new FulfillmentCommandService(dbService),
       {} as never,
       dbService,
+      allocationSettler,
     ),
-  );
-  const invariant = new FulfillmentInvariantService();
-  const reservations = new ShipmentReservationService(
-    dbService,
-    new UnifiedReservationService(
-      dbService,
-      new ProductSellableQuantityService(dbService as never, outboxPublisherFor(INVENTORY_STREAM, dbService)),
-    ),
-    new FulfillmentProgressService(),
-    invariant,
   );
   return new BoxWithdrawalService(
     invariant,
@@ -53,6 +52,6 @@ export function assembleBoxWithdrawal(dbService: DbService<typeof wmsSchema>): B
     new ToteLifecycleService(dbService),
     waybills,
     audit,
-    new ShortPickExitService(reservations, waybills, audit),
+    new ShortPickExitService(waybills, audit, allocationSettler),
   );
 }

@@ -383,6 +383,7 @@ describeIfDb('Outbound V2 concurrency release gate (PostgreSQL integration)', ()
         {} as never,
         {} as never,
         dbService,
+        allocationSettlerFor(dbService, sellable),
       ),
     );
     return new ShipmentDispatchService(
@@ -400,6 +401,7 @@ describeIfDb('Outbound V2 concurrency release gate (PostgreSQL integration)', ()
       workflow,
       outboxPublisherFor(CORE_ORDER_STREAM, dbService),
       assembleLabels(dbService).guard,
+      allocationSettlerFor(dbService, sellable),
     );
   }
 
@@ -431,6 +433,7 @@ describeIfDb('Outbound V2 concurrency release gate (PostgreSQL integration)', ()
         new FulfillmentCommandService(dbService),
         {} as never,
         dbService,
+        allocationSettlerFor(dbService, sellable),
       ),
     );
     return new ShipmentRecallService(
@@ -448,6 +451,7 @@ describeIfDb('Outbound V2 concurrency release gate (PostgreSQL integration)', ()
         recall_operator: grantRecallScope ? ['fulfillment.dispatch.recall'] : [],
       }),
       new FulfillmentInvariantService(),
+      allocationSettlerFor(dbService, sellable),
     );
   }
 

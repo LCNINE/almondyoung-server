@@ -102,6 +102,7 @@ export function servicesOn(tx: DbTx): BoundServices {
     new FulfillmentCommandService(dbService),
     {} as never,
     dbService,
+    logistics.allocationSettler,
   );
   return {
     logistics,

@@ -37,6 +37,8 @@ import { FulfillmentInvariantService } from './fulfillment-invariant.service';
 import { FulfillmentCommandService } from './fulfillment-command.service';
 import { FulfillmentWorkflowGate } from './fulfillment-workflow-gate.service';
 import { ShipmentReservationService } from './shipment-reservation.service';
+import { StockAllocationSettler } from '../stock-allocation/allocation-settler';
+import { warehouseIdOf } from '../shipment/shipment-owner';
 
 type RecallIntent = {
   kind: 'shipment_recall';
@@ -109,6 +111,7 @@ export class ShipmentRecallService {
     private readonly checkpoints: PermissionCheckpoints,
     /** 입점사 갈래가 커밋 전에 부르는 FO 정합성 판정기(창고는 ShipmentReservationService 가 같은 판정기를 쓴다). */
     private readonly invariant: FulfillmentInvariantService,
+    private readonly allocationSettler: StockAllocationSettler,
   ) {}
 
   async report(
@@ -617,6 +620,16 @@ export class ShipmentRecallService {
         .set({ shippedAt: null, updatedAt: recalledAt })
         .where(inArray(wmsTables.fulfillmentOrders.id, [...fulfillmentOrderIds]));
     }
+    // 원장 되돌림 → 고정분 되살리기 → draft 전이가 다 끝난 끝에서 한 번 맞춘다 — 원장만 되돌려진 중간에 맞추면
+    // 기다리던 draft 줄이 아직 고정분인 재고를 받는다. 돌아온 줄은 수요 줄이 되어 제 순서대로 다시 받는다.
+    // 판매 가능 수량은 바로 뒤 회수 마무리가 다시 계산한다
+    const warehouseId = warehouseIdOf(shipment);
+    await this.allocationSettler.settle(
+      [...new Set(lines.map((line) => line.skuId))].map((skuId) => ({ warehouseId, skuId })),
+      { kind: 'shipment', operation: 'recall', shipmentId: intent.shipmentId },
+      tx,
+      { sellableByCaller: true },
+    );
     await this.reservations.finalizeRecallRestoration(
       intent.shipmentId,
       [...new Set([...reversal.affectedSkuIds, ...restored.affectedSkuIds])],

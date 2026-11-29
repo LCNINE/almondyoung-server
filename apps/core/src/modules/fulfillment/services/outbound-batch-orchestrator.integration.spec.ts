@@ -128,6 +128,7 @@ describeIfDb('OutboundBatchOrchestrator (DB integration)', () => {
       commands,
       HANJIN_TEST_CONFIG,
       dbService,
+      logistics.allocationSettler,
     );
     const waybills = new WaybillService(waybillManager);
     const batches = new OutboundBatchOrchestrator(

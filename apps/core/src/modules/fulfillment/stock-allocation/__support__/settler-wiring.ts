@@ -6,6 +6,8 @@ import { FulfillmentInvariantService } from '../../services/fulfillment-invarian
 import { FulfillmentProgressService } from '../../services/fulfillment-progress.service';
 import { ShipmentReservationService } from '../../services/shipment-reservation.service';
 import { StockAllocationSettler } from '../allocation-settler';
+import { outboxPublisherFor } from '../../outbox/__support__/outbox-publisher.factory';
+import { INVENTORY_STREAM } from '@packages/event-contracts/streams';
 
 /**
  * 원장(`StockEventStore`)에 넘길 진짜 배정 맞추기 — 운영 배선(StockAllocationModule)처럼 예약 서비스를 따로 세운다.
@@ -24,5 +26,13 @@ export function allocationSettlerFor(
       new FulfillmentInvariantService(),
     ),
     unified,
+  );
+}
+
+/** 판매 가능 수량 서비스까지 스스로 세운다 — 배선에 판매 가능 수량 서비스가 없는 스펙·하네스(송장·출고·회수 조립)가 쓴다. */
+export function allocationSettlerOn(dbService: DbService<typeof wmsSchema>): StockAllocationSettler {
+  return allocationSettlerFor(
+    dbService,
+    new ProductSellableQuantityService(dbService as never, outboxPublisherFor(INVENTORY_STREAM, dbService)),
   );
 }

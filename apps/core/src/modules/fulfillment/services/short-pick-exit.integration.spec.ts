@@ -1,7 +1,9 @@
 import { randomUUID } from 'crypto';
 import { and, eq } from 'drizzle-orm';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
-import { inRollbackTx, makeDb } from './__support__';
+import { MetricsService } from '../../inventory/shared/services/metrics.service';
+import { StockAllocationJudge } from '../stock-allocation/stock-allocation.judge';
+import { ambientDbService, inRollbackTx, makeDb } from './__support__';
 import { assertFulfillmentInvariantsFor } from './__support__/logistics-assertions';
 import { seedShortPickOperation } from './__support__/short-pick-fixtures';
 import { PickableShipmentFixture, seedPickableShipment } from './__support__/logistics-fixtures';
@@ -126,7 +128,7 @@ describeIfDb('결품 이탈의 마무리 (스펙 §9-5, PR 4)', () => {
     return { shipment, workItem, waybills, reservations, operation };
   }
 
-  it('집은 게 없으면 그 트랜잭션에서 나가며 결품을 마무리한다 — 예약 −2, 송장 무효, 박스 draft, 오퍼레이션 completed', async () => {
+  it('집은 게 없으면 그 트랜잭션에서 나가며 결품을 마무리한다 — 송장 무효, 박스 draft, 오퍼레이션 completed', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, wiring, sessionId, operation, outcome } = await withdrawingForShortPick(tx, 0);
       expect(outcome.kind).toBe('exited');
@@ -139,15 +141,48 @@ describeIfDb('결품 이탈의 마무리 (스펙 §9-5, PR 4)', () => {
         recoveryCode: null,
       });
       expect(state.waybills.map((w) => w.status)).toEqual(['voided']);
-      expect(state.reservations).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ status: 'confirmed', quantity: 1 }),
-          expect.objectContaining({ status: 'released', quantity: 2 }),
-        ]),
-      );
       expect(state.operation).toMatchObject({ status: 'completed' });
       expect(state.operation.afterManifestSnapshot).toMatchObject({ voidedWaybillId: box.waybillId });
       await expect(wiring.recovery.reconcile(sessionId, tx)).resolves.toMatchObject({ healthy: true });
+      await assertFulfillmentInvariantsFor(tx, [box.shipmentId]);
+    });
+  });
+
+  it('피킹 중 실물 부족으로 draft 에 돌아온 상자는 원장이 그대로면 같은 줄이 곧바로 다시 받는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { box, operation, outcome } = await withdrawingForShortPick(tx, 0);
+      expect(outcome.kind).toBe('exited');
+
+      const state = await stateOf(tx, box, operation.id);
+      expect(state.shipment.status).toBe('draft');
+      // 부족이라고 신고했어도 결품은 원장을 고치지 않는다(실사·조정의 몫) — draft 로 돌아온 줄이 제 순서대로 전량을 다시 받는다(설계 §11).
+      // 예약 행을 풀었다 다시 잡지 않는다: 맞추기는 지금 배정이 이미 목표와 같으면 아무것도 쓰지 않는다
+      expect(state.reservations.map(({ status, quantity }) => ({ status, quantity }))).toEqual([
+        { status: 'confirmed', quantity: 3 },
+      ]);
+      const [line] = await tx
+        .select({ reservedQty: wmsTables.shipmentLines.reservedQty })
+        .from(wmsTables.shipmentLines)
+        .where(eq(wmsTables.shipmentLines.id, box.shipmentLineId));
+      expect(line.reservedQty).toBe(3);
+      const [ledger] = await tx
+        .select({ qty: wmsTables.stockLedgers.qty })
+        .from(wmsTables.stockLedgers)
+        .where(
+          and(
+            eq(wmsTables.stockLedgers.skuId, box.skuId),
+            eq(wmsTables.stockLedgers.locationId, box.locationId),
+            eq(wmsTables.stockLedgers.stockState, 'ON_HAND'),
+          ),
+        );
+      expect(ledger.qty).toBe(3);
+      const judge = new StockAllocationJudge(ambientDbService(tx), {
+        setStockAllocationDrift: () => undefined,
+      } as unknown as MetricsService);
+      expect(await judge.judgeIn(tx, [{ warehouseId: box.warehouseId, skuId: box.skuId }])).toMatchObject({
+        driftedLines: 0,
+        strayReservations: 0,
+      });
       await assertFulfillmentInvariantsFor(tx, [box.shipmentId]);
     });
   });

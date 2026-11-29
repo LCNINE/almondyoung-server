@@ -48,6 +48,7 @@ function makeManager(ctx: { status: string; manifestVersion: number }, active: W
     {} as never,
     {} as never,
     dbService as never,
+    {} as never,
   );
   return { manager, machine };
 }

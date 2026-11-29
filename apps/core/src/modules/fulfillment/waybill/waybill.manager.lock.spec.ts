@@ -26,6 +26,7 @@ function makeManager() {
     commands as never,
     {} as never,
     dbService as never,
+    {} as never,
   );
   return { manager, reader, trx };
 }

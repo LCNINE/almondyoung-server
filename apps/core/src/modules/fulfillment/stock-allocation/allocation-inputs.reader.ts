@@ -279,3 +279,18 @@ export async function readPinnedQty(trx: DbTx, key: StockKey): Promise<number> {
   const [input] = await readAllocationInputs(trx, [key]);
   return input.pinnedQty;
 }
+
+/**
+ * 한 상자의 줄이 닿는 (창고, SKU) — 상자의 상태가 바뀌어 그 줄 전부가 수요 줄이 되거나 그만둘 때 맞출 키다.
+ * 입점사 상자(창고 없음)는 우리 재고를 쓰지 않으므로 빈 배열.
+ */
+export async function readShipmentStockKeys(trx: DbTx, shipmentId: string): Promise<StockKey[]> {
+  const rows = (await trx.execute(sql`
+    SELECT DISTINCT shipment.warehouse_id AS warehouse_id, line.sku_id AS sku_id
+      FROM shipment_lines line
+      JOIN shipments shipment ON shipment.id = line.shipment_id
+     WHERE shipment.id = ${shipmentId}::uuid
+       AND shipment.warehouse_id IS NOT NULL
+  `)) as unknown as Array<{ warehouse_id: string; sku_id: string }>;
+  return rows.map((row) => ({ warehouseId: row.warehouse_id, skuId: row.sku_id }));
+}

@@ -164,6 +164,7 @@ export async function recallSupplierShipment(
       .where(eq(wmsTables.fulfillmentOrderItems.id, item.id));
   }
 
+  // allocation-settle: 입점사 상자는 우리 재고를 쓰지 않는다
   const [updatedShipment] = await transitionShipments(tx, {
     shipmentIds: [shipment.id],
     from: ['recovery_required'],

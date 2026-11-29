@@ -370,6 +370,7 @@ describeIfDb('Outbound V2 release scenarios', () => {
         commands,
         {} as never,
         dbService,
+        logistics.allocationSettler,
       ),
     );
     const controlled = new BatchControlledStockGuard();
@@ -404,6 +405,7 @@ describeIfDb('Outbound V2 release scenarios', () => {
       workflow,
       outboxPublisherFor(CORE_ORDER_STREAM, dbService),
       assembleLabels(dbService).guard,
+      logistics.allocationSettler,
     );
     return { planning: localPlanning, consolidation: localConsolidation, waybills, dispatch, sessions };
   }

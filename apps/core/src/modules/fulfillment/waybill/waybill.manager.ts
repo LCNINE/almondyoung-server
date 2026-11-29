@@ -18,6 +18,8 @@ import { warehouseIdOf } from '../shipment/shipment-owner';
 import { resolveOperationReason } from '../shipment/shipment-operation-reasons';
 import { transitionShipments } from '../shipment/shipment-lifecycle';
 import { ACTIVE_WORK_ITEM_STATUSES } from '../services/work-item-status';
+import { StockAllocationSettler } from '../stock-allocation/allocation-settler';
+import { readShipmentStockKeys } from '../stock-allocation/allocation-inputs.reader';
 
 /** 사유 없이 온 재발급(옛 화면)의 작업 기록 문구 */
 const REISSUE_DEFAULT_REASON = '송장 재발급';
@@ -47,6 +49,7 @@ export class WaybillManager {
     private readonly commands: FulfillmentCommandService,
     @Inject(HANJIN_CONFIG) private readonly config: HanjinConfig,
     @InjectTypedDb<typeof inventorySchema>() private readonly dbService: DbService<typeof inventorySchema>,
+    private readonly allocationSettler: StockAllocationSettler,
   ) {}
 
   // carrier 발급: pending durable 삽입(idempotent, commands.execute) → tx 밖에서 machine.drive(allocate+register).
@@ -674,8 +677,15 @@ export class WaybillManager {
         expect: { manifestVersion: shipment.manifestVersion },
         stale: 'ignore',
       });
+      if (drafted.length === 0) return false;
 
-      return drafted.length > 0;
+      // 고정분이던 줄이 수요 줄로 돌아왔다 — 제 순서대로 다시 받는다(앞선 주문이 기다리면 내준다)
+      await this.allocationSettler.settle(
+        await readShipmentStockKeys(trx, shipmentId),
+        { kind: 'shipment', operation: 'return-to-draft', shipmentId },
+        trx,
+      );
+      return true;
     }, tx);
   }
 }

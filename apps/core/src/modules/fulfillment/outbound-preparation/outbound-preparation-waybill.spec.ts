@@ -13,6 +13,7 @@ import { ShipmentPlanningService } from '../services/shipment-planning.service';
 import { CarrierGatewayRegistry } from '../waybill/carrier/carrier-gateway.registry';
 import { loadHanjinConfig } from '../waybill/carrier/hanjin/hanjin.config';
 import { WaybillIssueMachine } from '../waybill/waybill-issue.machine';
+import { StockAllocationSettler } from '../stock-allocation/allocation-settler';
 import { WaybillManager } from '../waybill/waybill.manager';
 import { WaybillReader } from '../waybill/waybill.reader';
 import { WaybillRepository } from '../waybill/waybill.repository';
@@ -128,6 +129,8 @@ describe('outbound preparation with WaybillManager', () => {
         { provide: WaybillIssueMachine, useValue: { drive } },
         { provide: CarrierGatewayRegistry, useValue: { get: () => ({ isConfigured: () => true }) } },
         { provide: HANJIN_CONFIG, useValue: loadHanjinConfig({}) },
+        // 송장 발급 경로는 상자를 draft 로 돌리지 않는다(returnIdleToDraft 를 타지 않음)
+        { provide: StockAllocationSettler, useValue: {} },
         {
           provide: FulfillmentCommandService,
           useValue: {

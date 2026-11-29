@@ -99,6 +99,7 @@ describeIfDb('ShipmentDispatchService (PostgreSQL integration)', () => {
         {} as never,
         {} as never,
         dbService,
+        allocationSettlerFor(dbService, sellable),
       ),
     );
     return new ShipmentDispatchService(
@@ -116,6 +117,7 @@ describeIfDb('ShipmentDispatchService (PostgreSQL integration)', () => {
       workflow,
       outboxPublisherFor(CORE_ORDER_STREAM, dbService),
       assembleLabels(dbService).guard,
+      allocationSettlerFor(dbService, sellable),
     );
   }
 
