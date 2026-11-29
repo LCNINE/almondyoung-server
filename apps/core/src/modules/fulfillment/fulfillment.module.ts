@@ -88,9 +88,6 @@ import { ReadyShipmentsReader } from './reader/ready-shipments.reader';
 import { ReadyShipmentsController } from './controllers/ready-shipments.controller';
 import { WaitingOrdersController } from './controllers/waiting-orders.controller';
 import { StockPriorityController } from './controllers/stock-priority.controller';
-import { StockPriorityManager } from './stock-priority/stock-priority.manager';
-import { StockPriorityReader } from './stock-priority/stock-priority.reader';
-import { StockPriorityService } from './stock-priority/stock-priority.service';
 import { StockAllocationJudge } from './stock-allocation/stock-allocation.judge';
 import { DirectDeliveryController } from './controllers/direct-delivery.controller';
 import { OneOrderDirectManager } from './supplier-shipment/one-order-direct/one-order-direct.manager';
@@ -122,7 +119,6 @@ import { ToteController } from './controllers/tote.controller';
 import { ShipmentTrackingController } from './controllers/shipment-tracking.controller';
 import { ShipmentShortPickController } from './controllers/shipment-short-pick.controller';
 import { ReservationReleaseController } from './controllers/reservation-release.controller';
-import { ReservationReleaseService } from './services/reservation-release.service';
 import { ShipmentRecallController, ShipmentRecallOperationController } from './controllers/shipment-recall.controller';
 
 @Module({
@@ -241,7 +237,6 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     FulfillmentInvariantService,
     FulfillmentReconciliationService,
     ShipmentReservationService,
-    ReservationReleaseService,
     ShipmentPlanningService,
     BoxAllocationManager,
     BoxWithdrawalService,
@@ -262,9 +257,6 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     BatchPickListReader,
     WaitingOrdersReader,
     ReadyShipmentsReader,
-    StockPriorityReader,
-    StockPriorityManager,
-    StockPriorityService,
     StockAllocationJudge,
     OneOrderDirectReader,
     OneOrderDirectManager,

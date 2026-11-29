@@ -384,13 +384,13 @@ export class ShipmentSummaryResponseDto {
   @ApiProperty({ nullable: true })
   recoveryCode: string | null;
 
-  @ApiProperty({ description: '우선할당한 상자 — 합포장이면 담긴 주문이 모두 우선할당일 때만 true' })
+  @ApiProperty({ description: '줄 가운데 순위가 우선(priority)인 출고주문 항목이 있는 상자' })
   stockPriority: boolean;
 
   @ApiProperty({
     type: StockGivenDto,
     nullable: true,
-    description: '다른 주문을 우선할당하면서 재고를 내줬고 아직 모자란 준비 전 상자면 그 기록',
+    description: '재고를 내준 기록. 지금은 늘 null — 순위 변경 기록에서 다시 채운다',
   })
   stockGiven: StockGivenDto | null;
 }

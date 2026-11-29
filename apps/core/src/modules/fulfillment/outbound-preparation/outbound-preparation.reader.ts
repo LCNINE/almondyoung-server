@@ -16,7 +16,6 @@ import {
   PREPARATION_BUCKETS,
   PreparationFacts,
 } from './outbound-preparation-classify';
-import { loadStockGiven } from '../stock-priority/stock-given';
 import { loadSellmateShipmentIds } from '../services/sellmate-handed-over-shipments';
 import { waybillFailureText } from '../waybill/waybill-failure-text';
 import { loadShortPickReturns } from './short-pick-returns';
@@ -146,16 +145,16 @@ export class OutboundPreparationReader {
 
       const lines = await loadShipmentLines(trx, ids);
       const orderedAt = earliestOrderDates(lines);
-      // 분류마다 결품으로 돌아온 상자, 배치에서 빠져 돌아온 상자, 출고를 되돌린 상자 순으로 앞에 모으고, 그 안에서는 우선할당, 오래된 주문 순 —
+      // 분류마다 결품으로 돌아온 상자, 배치에서 빠져 돌아온 상자, 출고를 되돌린 상자 순으로 앞에 모으고, 그 안에서는 순위가 우선인 항목이 든 상자, 오래된 주문 순 —
       // 쪽 나누기 전에 정렬해야 다음 쪽에 묻히지 않는다. 주문일이 없거나 같으면 상자를 만든 순서 그대로다
       const rank = (id: string) => (shortPicks.has(id) ? 0 : returned.has(id) ? 1 : recalls.has(id) ? 2 : 3);
-      const waiting = new Set(
-        lines.filter((line) => line.stockAllocation !== 'priority').map((line) => line.shipmentId),
+      const priority = new Set(
+        lines.filter((line) => line.allocationTier === 'priority').map((line) => line.shipmentId),
       );
       const shipments = [...kept].sort(
         (a, b) =>
           rank(a.id) - rank(b.id) ||
-          Number(waiting.has(a.id)) - Number(waiting.has(b.id)) ||
+          Number(priority.has(b.id)) - Number(priority.has(a.id)) ||
           compareOrderedAt(orderedAt.get(a.id), orderedAt.get(b.id)),
       );
       const quantitiesByShipment = await this.lineQuantities(ids, trx);
@@ -291,7 +290,8 @@ export class OutboundPreparationReader {
               }
             : null,
           owner: owner.key === OUR_HOLDER_KEY ? null : { id: owner.key, name: owner.name },
-          stockPriority: !waiting.has(shipment.id),
+          stockPriority: priority.has(shipment.id),
+          // 재고를 내준 기록은 순위 변경 기록에서 다시 채운다 — 그때까지 null
           stockGiven: null,
         });
       }
@@ -310,10 +310,6 @@ export class OutboundPreparationReader {
         warehouseId,
         buckets.flatMap(({ bucket, shipments }) => (bucket === 'unavailable' || bucket === 'partial' ? shipments : [])),
         quantitiesByShipment,
-      );
-      await this.fillStockGiven(
-        trx,
-        buckets.flatMap(({ bucket, shipments }) => (bucket === 'unavailable' || bucket === 'partial' ? shipments : [])),
       );
 
       return {
@@ -374,16 +370,6 @@ export class OutboundPreparationReader {
         };
       }
     }
-  }
-
-  // 출고불가·부분출고 상자가 다른 주문을 우선할당하면서 재고를 내준 기록을 싣는다.
-  private async fillStockGiven(trx: DbTx, shipments: PreparationBucketDto['shipments']): Promise<void> {
-    const waiting = shipments.filter((shipment) => !shipment.stockPriority);
-    const given = await loadStockGiven(
-      trx,
-      waiting.map((shipment) => shipment.shipmentId),
-    );
-    for (const shipment of waiting) shipment.stockGiven = given.get(shipment.shipmentId) ?? null;
   }
 
   // 출고불가·부분출고 상자의 모자란 줄마다 이 창고 재고·다른 상자 몫과 들어올 예정을 싣는다.
