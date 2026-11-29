@@ -167,8 +167,20 @@ export async function placeOrder(
   return { salesOrderId: salesOrder.id, discoveredAt: args.discoveredAt };
 }
 
-/** 창고 1, SKU 3, 재고 2~9 씩, 주문 4~8 개. 키 전부를 한 번 맞춘 뒤, 다 받은 draft 상자의 절반쯤을 계획해 고정분을 만든다. */
-export async function seedScenarioWorld(tx: DbTx, random: () => number): Promise<ScenarioWorld> {
+/** 세계의 크기 — 시나리오 검사는 기본값(SKU 3, 재고 2~9, 주문 4~8)을 쓴다. 부하 측정(L5)이 더 크게 쓴다 */
+export interface ScenarioWorldShape {
+  skuCount: number;
+  stock: [number, number];
+  orders: [number, number];
+}
+const DEFAULT_SHAPE: ScenarioWorldShape = { skuCount: 3, stock: [2, 9], orders: [4, 8] };
+
+/** 창고 1, SKU 3, 재고 2~9 씩, 주문 4~8 개(기본). 키 전부를 한 번 맞춘 뒤, 다 받은 draft 상자의 절반쯤을 계획해 고정분을 만든다. */
+export async function seedScenarioWorld(
+  tx: DbTx,
+  random: () => number,
+  shape: ScenarioWorldShape = DEFAULT_SHAPE,
+): Promise<ScenarioWorld> {
   const { warehouseId, locationId } = await seedWarehouseWithZone(tx);
   const { holderId } = await seedHolder(tx);
   const [profile] = await tx
@@ -185,7 +197,7 @@ export async function seedScenarioWorld(tx: DbTx, random: () => number): Promise
     .returning();
   const skuIds: string[] = [];
   const barcodes: Record<string, string> = {};
-  for (let index = 0; index < 3; index += 1) {
+  for (let index = 0; index < shape.skuCount; index += 1) {
     const { skuId } = await seedSku(tx, holderId);
     await tx.update(wmsTables.skus).set({ deliveryProfileId: profile.id }).where(eq(wmsTables.skus.id, skuId));
     const barcode = `882${randomUUID().replaceAll('-', '').slice(0, 10)}`;
@@ -211,12 +223,12 @@ export async function seedScenarioWorld(tx: DbTx, random: () => number): Promise
       skuId,
       warehouseId,
       locationId,
-      quantity: intBetween(random, 2, 9),
+      quantity: intBetween(random, ...shape.stock),
     });
   }
 
   // 발견 시각은 서로 다르고 만든 순서와 다르다 — 늦게 만든 주문이 먼저 발견된 것이면 앞 주문의 재고를 가져와야 한다
-  const count = intBetween(random, 4, 8);
+  const count = intBetween(random, ...shape.orders);
   const slots = shuffled(
     Array.from({ length: count }, (_, index) => index),
     random,
