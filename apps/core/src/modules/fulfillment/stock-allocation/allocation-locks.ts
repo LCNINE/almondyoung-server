@@ -16,8 +16,10 @@ import { readAllocationInputs, readCurrentAllocation, StockKey } from './allocat
  * (그 안에서 잡은 행 잠금·advisory 잠금이 풀린다 — `allocation-lock-facts.integration.spec.ts`) 넓혀 다시 잠근다.
  *
  * 멈춰 서지 않는다: 이 절차가 기다리는 것은 Postgres 잠금뿐이라 서로 다른 명령이 각자 제 상자를 쥔 채 상대를 기다리면
- * Postgres 가 한쪽을 끊는다(40P01). 그 명령은 다시 시도하지 않고 409 `STOCK_ALLOCATION_BUSY` 로 답한다 — 이미 중단된
- * 트랜잭션이고, savepoint 앞에서 잡은 잠금은 그대로라 다시 해도 같은 자리에서 맞선다.
+ * Postgres 가 한쪽을 끊는다(40P01). 그 명령은 다시 시도하지 않고 409 `STOCK_ALLOCATION_BUSY` 로 답한다.
+ *  - `withAllocationLocks`: 40P01 로 중단되는 것은 savepoint 뿐이다 — 바깥 트랜잭션은 `rollback to` 뒤 멀쩡하다.
+ *    그래도 다시 하지 않는 까닭은 savepoint 앞에서 잡은 잠금이 그대로라 다시 해도 같은 자리에서 맞서기 때문이다.
+ *  - `lockBoxesForStockChange`: savepoint 가 없어 40P01 이 바깥 트랜잭션을 끝낸다.
  */
 
 /** 잠금 아래에서 다시 계산하는 횟수의 상한 — 넓히기·묶음이 바뀐 재시도를 모두 센다. */
@@ -121,6 +123,8 @@ export async function withAllocationLocks<T>(
  * 잠근다(savepoint 없이 — 잠금은 그 트랜잭션 끝까지 간다). 어림이 비면 아무것도 잠그지 않는다.
  * 어림이 빗나가 맞추기가 더 잠가야 하면 맞추기가 (SKU, 창고) 잠금을 쥔 채 잠근다 — 그때 교착은 40P01 → 409 로 끝난다.
  * 수량은 맞지만 확정 행이 여럿인 옛 줄(맞추기가 하나로 합친다)은 어림하지 않는다 — 처음 맞출 때 한 번 생기는 일이다.
+ *
+ * 부르는 쪽 주의: `STOCK_ALLOCATION_BUSY` 를 받으면 그 트랜잭션은 버린다 — 잡고 계속하면 커밋 때 드라이버가 같은 오류를 다시 던진다.
  */
 export async function lockBoxesForStockChange(
   tx: DbTx,

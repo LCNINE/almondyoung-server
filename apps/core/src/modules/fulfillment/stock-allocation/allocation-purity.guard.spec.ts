@@ -25,7 +25,13 @@ const productionFiles = () => readdirSync(DIR).filter((name) => name.endsWith('.
 describe('재고 배정 순수성 가드', () => {
   it('검사할 파일이 실제로 있다', () => {
     expect(productionFiles()).toEqual(
-      expect.arrayContaining(['allocate.ts', 'allocation-diff.ts', 'allocation-inputs.reader.ts']),
+      expect.arrayContaining([
+        'allocate.ts',
+        'allocation-diff.ts',
+        'allocation-inputs.reader.ts',
+        'allocation-settler.ts',
+        'allocation-locks.ts',
+      ]),
     );
   });
 
@@ -49,6 +55,19 @@ describe('재고 배정 순수성 가드', () => {
 
     expect(code).not.toMatch(/order\s+by/i);
     expect(code).not.toMatch(/requested_at|requestedAt|demand_requested_at|demandRequestedAt|short-pick|state_reason/);
+  });
+
+  it.each(['allocation-settler.ts', 'allocation-locks.ts'])('%s 는 정렬하지 않고 순번 장치를 읽지 않는다', (name) => {
+    const code = codeOf(read(name));
+
+    expect(code).not.toMatch(/order\s+by|\.orderBy\(/i);
+    expect(code).not.toMatch(/requested_at|requestedAt|demand_requested_at|demandRequestedAt|short-pick/);
+  });
+
+  it('맞추기는 state_reason 을 쓰기만 하고 읽어 판단하지 않는다', () => {
+    // 쓰기 자리(`stateReason,` 단축·`stateReason:` 키)에는 점 접근이 없다 — 읽으려면 행의 `.stateReason`·칼럼 `.stateReason` 이 필요하다
+    expect(codeOf(read('allocation-settler.ts'))).not.toMatch(/\.stateReason\b|state_reason/);
+    expect(codeOf(read('allocation-locks.ts'))).not.toMatch(/stateReason|state_reason/);
   });
 
   it('이 폴더의 스펙 아닌 파일 가운데 DB 에 쓰는 것은 맞추기 하나다', () => {
