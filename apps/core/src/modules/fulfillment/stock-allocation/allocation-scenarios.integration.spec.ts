@@ -2,7 +2,7 @@ import * as postgres from 'postgres';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { DbTx, wmsSchema } from '../../inventory/schema/inventory.schema';
 import { inRollbackTx, makeDb } from '../services/__support__';
-import { OpOutcome, SCENARIO_OPS, ScenarioOp } from './__support__/scenario-ops';
+import { OpOutcome, SCENARIO_OPS, ScenarioOp, ScenarioOpName } from './__support__/scenario-ops';
 import { assertAllocationHolds, shapeOf, snapshotPinned, StepShape } from './__support__/scenario-invariants';
 import { describeError, ScenarioWorld, seedScenarioWorld } from './__support__/scenario-world';
 import { pickAny, randomOf } from './__support__/seeded-random';
@@ -17,14 +17,53 @@ import { pickAny, randomOf } from './__support__/seeded-random';
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 
-const SEEDS = Number(process.env.ALLOC_SCENARIO_SEEDS ?? 40);
+const SEEDS = seedCountOf(process.env.ALLOC_SCENARIO_SEEDS);
 const STEPS = 30;
 /** 뒤 태스크가 이름을 더한다. Task 14 끝에서 이 집합을 없애고 SCENARIO_OPS 전부를 돈다 */
-const ENABLED = new Set<string>(['tier']);
+const ENABLED = new Set<ScenarioOpName>(['tier']);
 
 /** 스모크가 동작 하나를 시험할 세계 수와 세계마다 시도 수 */
 const SMOKE_WORLDS = 6;
 const SMOKE_TRIES = 4;
+
+/**
+ * 켠 동작마다 «실제로 적용된 걸음 / 고른 걸음»의 하한(전 씨앗 합산). 거절·대상 없음이 대부분인 동작은
+ * 매 걸음 아무것도 바꾸지 않은 채 판정자를 통과한다 — 그러면 이 검사는 그 경로를 맞추기에 이었다는 증거가 못 된다.
+ * 기본 30%. 구조적으로 무리인 동작만 아래 표에 까닭과 함께 다른 하한을 둔다(0 은 안 된다).
+ */
+const DEFAULT_MIN_APPLIED = 0.3;
+const MIN_APPLIED: Partial<Record<ScenarioOpName, number>> = {};
+
+function seedCountOf(raw: string | undefined): number {
+  if (raw === undefined) return 40;
+  const count = Number(raw);
+  if (!Number.isSafeInteger(count) || count <= 0) {
+    throw new Error(
+      `ALLOC_SCENARIO_SEEDS 는 양의 정수여야 한다(받은 값 ${JSON.stringify(raw)}) — 0·NaN 이면 씨앗 없이 초록이 된다`,
+    );
+  }
+  return count;
+}
+
+/** 동작 하나의 걸음 수 — 고름 = 대상 없음 + 거절 + 적용 */
+interface OpTally {
+  picked: number;
+  notRun: number;
+  rejected: number;
+  applied: number;
+  rejections: string[];
+}
+
+function tally(tallies: Map<string, OpTally>, name: string, outcome: OpOutcome): void {
+  const entry = tallies.get(name) ?? { picked: 0, notRun: 0, rejected: 0, applied: 0, rejections: [] };
+  entry.picked += 1;
+  if (!outcome.ran) entry.notRun += 1;
+  else if (outcome.rejection !== undefined) {
+    entry.rejected += 1;
+    if (entry.rejections.length < 5) entry.rejections.push(outcome.rejection.slice(0, 300));
+  } else entry.applied += 1;
+  tallies.set(name, entry);
+}
 
 const seeds = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
 
@@ -48,6 +87,7 @@ describeIfDb('재고 배정 무작위 시나리오 (DB integration)', () => {
   let client: postgres.Sql;
   let db: PostgresJsDatabase<typeof wmsSchema>;
   const shapes: StepShape[] = [];
+  const tallies = new Map<string, OpTally>();
 
   beforeAll(() => {
     ({ sql: client, db } = makeDb(DATABASE_URL as string));
@@ -68,10 +108,31 @@ describeIfDb('재고 배정 무작위 시나리오 (DB integration)', () => {
         const op = pickAny(enabled, random);
         const context = `seed=${seed} step=${step} op=${op.name}`;
         const outcome = await runOp(op, tx, world, random, context);
+        tally(tallies, op.name, outcome);
         if (outcome.ran) await assertAllocationHolds(tx, world, before, context, outcome.touchedShipmentIds);
         shapes.push(await shapeOf(tx, world));
       }
     });
+  });
+
+  it('켠 동작마다 고른 걸음의 하한 이상이 실제로 적용됐다(거절·대상 없음이 대부분이 아니다)', () => {
+    const problems: string[] = [];
+    for (const name of ENABLED) {
+      const entry = tallies.get(name);
+      if (!entry) {
+        problems.push(`${name}: 한 번도 고르지 않았다`);
+        continue;
+      }
+      const minimum = MIN_APPLIED[name] ?? DEFAULT_MIN_APPLIED;
+      const rate = entry.applied / entry.picked;
+      if (rate < minimum) {
+        const { rejections, ...counts } = entry;
+        problems.push(
+          `${name}: 적용 ${(rate * 100).toFixed(1)}% < ${minimum * 100}% ${JSON.stringify(counts)}\n  거절 표본:\n  ${rejections.join('\n  ')}`,
+        );
+      }
+    }
+    if (problems.length > 0) throw new Error(problems.join('\n'));
   });
 
   it('만든 시나리오에 부족·순위 섞임·작업 중 상자가 충분히 들어 있다', () => {

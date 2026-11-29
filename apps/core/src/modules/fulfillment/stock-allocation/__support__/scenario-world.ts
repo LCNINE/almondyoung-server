@@ -419,6 +419,8 @@ export type Attempt<T> = { ok: true; value: T } | { ok: false; rejection: string
  */
 export async function attempt<T>(tx: DbTx, body: (savepoint: DbTx) => Promise<T>): Promise<Attempt<T>> {
   try {
+    // drizzle 의 중첩 transaction 은 같은 연결의 savepoint 트랜잭션을 주지만 타입은 스키마 제네릭이 다른 PgTransaction 이다 —
+    // 런타임 객체는 DbTx 와 같다(inRollbackTx·shipment-planning 스펙과 같은 문서화된 캐스트)
     const value = await tx.transaction((savepoint) => body(savepoint as unknown as DbTx));
     return { ok: true, value };
   } catch (error) {

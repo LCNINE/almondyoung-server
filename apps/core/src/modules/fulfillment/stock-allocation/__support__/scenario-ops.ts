@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { eq } from 'drizzle-orm';
 import { DbTx, wmsTables } from '../../../inventory/schema/inventory.schema';
-import { onHand, receiveStock } from '../../services/__support__';
+import { confirmedReserved, onHand, receiveStock } from '../../services/__support__';
 import type { AllocationTier } from '../allocate';
 import { readPinnedQty } from '../allocation-inputs.reader';
 import { intBetween, pickAny, pickOne } from './seeded-random';
@@ -61,6 +61,15 @@ function outcomeOf(result: Attempt<unknown>, touchedShipmentIds: string[]): OpOu
   return result.ok ? { ran: true, touchedShipmentIds } : { ran: true, touchedShipmentIds, rejection: result.rejection };
 }
 
+/**
+ * 정당한 도메인 거절이 없는 동작(입고·순위)의 결과 — 거절도 결함이라 삼키지 않고 던진다.
+ * 삼키면 «늘 거절되는 동작»이 매 걸음 아무것도 바꾸지 않은 채 초록으로 지나간다.
+ */
+function mustApply(name: ScenarioOpName, result: Attempt<unknown>, touchedShipmentIds: string[]): OpOutcome {
+  if (!result.ok) throw new Error(`${name}: 거절될 까닭이 없는 동작이 거절됐다 — ${result.rejection}`);
+  return { ran: true, touchedShipmentIds };
+}
+
 const key = (name: string) => `scenario-${name}-${randomUUID()}`;
 const totalQty = (box: ScenarioBox) => box.lines.reduce((sum, line) => sum + line.qty, 0);
 /** 사람이 손댈 수 있는 상자 — 배치에 들어가지 않은 것 */
@@ -99,17 +108,58 @@ const receive: ScenarioOp = {
         quantity,
       }),
     );
-    return outcomeOf(result, []);
+    return mustApply('receive', result, []);
   },
 };
+
+/**
+ * 차감(예약 가드를 지난다)의 세 갈래. 한 걸음에 할 수 있는 갈래 가운데 하나를 고른다 — 가용 안이 가장 자주 나온다.
+ * - `within-available`: 가용(ON_HAND − 확정 예약 합) 안 → 적용되어야 한다. 거절되면 결함.
+ * - `into-pinned`: 차감 뒤 ON_HAND 가 고정분보다 적어진다 → 거절되어야 한다(설계 §6). 적용되면 결함.
+ * - `into-draft`: draft 줄의 예약까지 파고들되 고정분은 남긴다. 지금 가드는 확정 예약 합 기준이라 거절하고,
+ *   Task 9 가 고정분 기준으로 바꾸면 적용된다 — 그때 `INTO_DRAFT_EXPECT` 한 줄을 'applied' 로 바꾼다.
+ */
+const DEDUCT_BRANCHES = ['within-available', 'into-pinned', 'into-draft'] as const;
+type DeductBranch = (typeof DEDUCT_BRANCHES)[number];
+type Expectation = 'applied' | 'rejected' | 'either';
+// Task 9: 이 갈래는 적용되어야 한다 — 가드가 고정분 기준이 되면 'applied' 로 바꾼다
+const INTO_DRAFT_EXPECT: Expectation = 'either';
+const DEDUCT_EXPECT: Record<DeductBranch, Expectation> = {
+  'within-available': 'applied',
+  'into-pinned': 'rejected',
+  'into-draft': INTO_DRAFT_EXPECT,
+};
+/** (SKU, 갈래) 후보의 무게 — 가용 안이 적용률을 받친다 */
+const DEDUCT_WEIGHT: Record<DeductBranch, number> = { 'within-available': 3, 'into-pinned': 1, 'into-draft': 1 };
 
 const deduct: ScenarioOp = {
   name: 'deduct',
   async run(tx, world, random) {
-    const skuId = pickAny(world.skuIds, random);
-    const stock = await onHand(tx, skuId, world.warehouseId);
-    if (stock === 0) return NOT_RUN;
-    const quantity = intBetween(random, 1, Math.min(3, stock));
+    // (SKU, 갈래)를 함께 고른다 — SKU 를 먼저 고르면 부족한 세계에서는 가용이 0 인 SKU 가 잦아 «거절 기대» 갈래만 남는다
+    const candidates: Array<{ skuId: string; branch: DeductBranch; range: [number, number]; facts: string }> = [];
+    for (const skuId of world.skuIds) {
+      const stock = await onHand(tx, skuId, world.warehouseId);
+      const reserved = await confirmedReserved(tx, skuId, world.warehouseId);
+      const pinned = await readPinnedQty(tx, { warehouseId: world.warehouseId, skuId });
+      // 갈래마다 차감 수량의 범위 [하한, 상한]. ON_HAND 를 넘기지 않는다 — 넘기면 다른 까닭(재고 부족)의 거절이 된다
+      const ranges: Record<DeductBranch, [number, number]> = {
+        'within-available': [1, Math.min(3, stock - reserved)],
+        'into-pinned': [stock - pinned + 1, stock],
+        'into-draft': [Math.max(1, stock - reserved + 1), stock - pinned],
+      };
+      for (const branch of DEDUCT_BRANCHES) {
+        const range = ranges[branch];
+        if (range[0] < 1 || range[0] > range[1]) continue;
+        const facts = `ON_HAND ${stock}, 확정 ${reserved}, 고정분 ${pinned}`;
+        for (let weight = 0; weight < DEDUCT_WEIGHT[branch]; weight += 1)
+          candidates.push({ skuId, branch, range, facts });
+      }
+    }
+    const picked = pickOne(candidates, random);
+    if (!picked) return NOT_RUN;
+    const { skuId, branch } = picked;
+    const [low, high] = picked.range;
+    const quantity = intBetween(random, low, Math.min(high, low + 2));
     const result = await attempt(tx, (sp) =>
       world.services
         .on(sp)
@@ -118,6 +168,14 @@ const deduct: ScenarioOp = {
           sp,
         ),
     );
+    const facts = `${picked.facts}, 차감 ${quantity}`;
+    const expected = DEDUCT_EXPECT[branch];
+    if (expected === 'applied' && !result.ok) {
+      throw new Error(`deduct(${branch}): 적용되어야 하는데 거절됐다 (${facts}) — ${result.rejection}`);
+    }
+    if (expected === 'rejected' && result.ok) {
+      throw new Error(`deduct(${branch}): 고정분까지 파고드는 차감이 거절되지 않았다 (${facts})`);
+    }
     return outcomeOf(result, []);
   },
 };
@@ -176,7 +234,7 @@ const tier: ScenarioOp = {
         );
     });
     // 순위만 바꿨다 — 작업 중 상자의 예약은 움직이면 안 되므로 다룬 상자로 치지 않는다
-    return outcomeOf(result, []);
+    return mustApply('tier', result, []);
   },
 };
 

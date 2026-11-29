@@ -1,4 +1,5 @@
-import { DbTx } from '../../../inventory/schema/inventory.schema';
+import { and, eq, inArray, ne } from 'drizzle-orm';
+import { DbTx, wmsTables } from '../../../inventory/schema/inventory.schema';
 import {
   assertFulfillmentInvariantsFor,
   assertStockConsistent,
@@ -37,6 +38,23 @@ export async function assertAllocationHolds(
   touchedShipmentIds: readonly string[] = [],
 ): Promise<void> {
   const problems: string[] = [];
+
+  // 판정자를 세계의 (창고, SKU) 키로만 잰다 — 세계 SKU 의 확정 예약이 다른 창고에 있으면 그 몫을 못 본다
+  const elsewhere = await tx
+    .select({ id: wmsTables.stockReservations.id, warehouseId: wmsTables.stockReservations.warehouseId })
+    .from(wmsTables.stockReservations)
+    .where(
+      and(
+        inArray(wmsTables.stockReservations.skuId, world.skuIds),
+        eq(wmsTables.stockReservations.status, 'confirmed'),
+        ne(wmsTables.stockReservations.warehouseId, world.warehouseId),
+      ),
+    );
+  if (elsewhere.length > 0) {
+    problems.push(
+      `세계 SKU 의 확정 예약 ${elsewhere.length}개가 세계 창고 밖에 있다 ${JSON.stringify(elsewhere.slice(0, 5))}`,
+    );
+  }
 
   const summary = await world.services.on(tx).judge.judgeIn(tx, worldKeys(world));
   if (summary.driftedLines !== 0 || summary.strayReservations !== 0) {
