@@ -265,11 +265,15 @@ async function lockConfirmedShipmentReservations(shipmentLineIds: readonly strin
  * will subsequently lock a dispatch attempt. Callers may discover their seed
  * line optimistically, but must re-read and validate its identity after this
  * helper returns.
+ *
+ * Returns the locked fulfillment-order-item ids (sorted) — every item in the
+ * connected component, not only the seeds. Their shipments, lines and confirmed
+ * line reservations are locked too.
  */
 export async function lockShipmentConnectedComponentGraph(
   tx: DbTx,
   seedFulfillmentOrderItemIds: readonly string[],
-): Promise<void> {
+): Promise<string[]> {
   const seedIds = [...new Set(seedFulfillmentOrderItemIds)].sort();
   if (seedIds.length === 0) {
     throw new ConflictException('Reservation component has no fulfillment-order-item seed');
@@ -369,6 +373,7 @@ export async function lockShipmentConnectedComponentGraph(
   ) {
     throw new ConflictException('Reservation component changed while acquiring locks; retry the command');
   }
+  return stableFoiIds;
 }
 
 /**

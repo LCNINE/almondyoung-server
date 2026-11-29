@@ -142,6 +142,21 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
     });
   });
 
+  it('줄 사이에 옮기기만 한 키는 판매 가능 수량을 다시 계산하지 않는다 — 확정 합이 그대로다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+      await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-02T00:00:00Z' });
+      await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-01T00:00:00Z' });
+      const sellable = jest.spyOn(wired.unified, 'recalculateSellableForSku');
+
+      const result = await settler.settle([world], BULK, tx);
+
+      // 3+2 → 1+4: 합 5 그대로. 실패 출력에 트랜잭션 객체가 실리지 않게 SKU 만 본다
+      expect(result.changed).toHaveLength(2);
+      expect(sellable.mock.calls.map(([skuId]) => skuId)).toEqual([]);
+    });
+  });
+
   it('확정 행이 없는 줄에 몫이 생기면 새 행을 만든다 — 요청 시각은 쓰지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 5);
@@ -181,7 +196,7 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
       expect(await confirmedByLine(tx, world)).toEqual({});
       expect(result.changed).toEqual([expect.objectContaining({ lineId: a.lineId, fromQty: 3, toQty: 0 })]);
       expect(await availableFromView(tx, world.skuId, world.warehouseId)).toBe(5);
-      expect(sellable).toHaveBeenCalledWith(world.skuId, tx);
+      expect(sellable).toHaveBeenCalledWith(world.skuId, expect.anything());
       expect(
         (await reservationRows(tx, a.lineId)).map((row) => ({
           status: row.status,
@@ -271,6 +286,9 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
         createdAt: new Date(original.createdAt.getTime() + 60_000),
       });
 
+      const versionBefore = (await versionsOf(tx, [a]))[a.shipmentId];
+      const bump = jest.spyOn(wired.shipmentReservations, 'bumpReservationVersions');
+
       const result = await settler.settle([world], BULK, tx);
 
       const rows = await reservationRows(tx, a.lineId);
@@ -283,6 +301,8 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
       // 수량은 그대로다 — 배정이 바뀐 것이 아니다
       expect(result.changed).toEqual([]);
       expect(await reservedQtyOf(tx, a.lineId)).toBe(3);
+      expect((await versionsOf(tx, [a]))[a.shipmentId]).toBe(versionBefore);
+      expect(bump.mock.calls.map(([ids]) => ids)).toEqual([]);
     });
   });
 
@@ -300,7 +320,7 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
         expect.objectContaining({ status: 'released', stateReason: 'alloc:bulk:spec' }),
       ]);
       expect(await reservedQtyOf(tx, box.lineId)).toBe(0);
-      expect(sellable).toHaveBeenCalledWith(world.skuId, tx);
+      expect(sellable).toHaveBeenCalledWith(world.skuId, expect.anything());
       expect((await judge.judgeIn(tx, [world])).strayReservations).toBe(0);
     });
   });
@@ -317,6 +337,7 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
       const waiting = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-02T00:00:00Z' });
       expect(await confirmedByLine(tx, world)).toEqual({ [stray.lineId]: 3 });
       const strayVersion = (await versionsOf(tx, [stray]))[stray.shipmentId];
+      const sellable = jest.spyOn(wired.unified, 'recalculateSellableForSku');
 
       const result = await settler.settle([world], BULK, tx);
 
@@ -329,6 +350,8 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
       expect(await reservedQtyOf(tx, waiting.lineId)).toBe(3);
       // 살아 있지 않은 상자의 버전은 올리지 않는다
       expect((await versionsOf(tx, [stray]))[stray.shipmentId]).toBe(strayVersion);
+      // 떠돌이가 놓은 3 을 draft 줄이 그대로 받았다 — 확정 합이 그대로라 판매 가능 수량은 다시 계산하지 않는다
+      expect(sellable.mock.calls.map(([skuId]) => skuId)).toEqual([]);
     });
   });
 

@@ -14,7 +14,17 @@ describe('맞추기 차이에서 잠글 출고주문 항목', () => {
     });
     const plan: SettlePlan = {
       lines: [line('l1', 'item-c'), line('l2', 'item-a')],
-      strays: [{ reservationId: 'r', lineId: 'l3', shipmentId: 's2', fulfillmentOrderItemId: 'item-c', skuId: 'k' }],
+      strays: [
+        {
+          reservationId: 'r',
+          lineId: 'l3',
+          shipmentId: 's2',
+          fulfillmentOrderItemId: 'item-c',
+          skuId: 'k',
+          warehouseId: 'w',
+          qty: 1,
+        },
+      ],
     };
 
     expect(fulfillmentOrderItemIdsOf(plan)).toEqual(['item-a', 'item-c']);

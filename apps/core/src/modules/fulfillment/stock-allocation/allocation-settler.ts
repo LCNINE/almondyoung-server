@@ -5,16 +5,20 @@ import { UnifiedReservationService } from '../../inventory/shared/services/unifi
 import { ShipmentReservationService } from '../services/shipment-reservation.service';
 import { diffAllocation } from './allocation-diff';
 import { AllocationInput, readAllocationInputs, readCurrentAllocation, StockKey } from './allocation-inputs.reader';
+import { WidenLocks, withAllocationLocks } from './allocation-locks';
 import { SettleCause, stateReasonOf } from './settle-cause';
 
 /**
  * 재고 배정 맞추기 — 한 (창고, SKU)의 예약 행을 `allocate` 결과에 맞춘다 (설계 §4).
  * draft 상자 줄의 예약 행을 고치는 **유일한 길**이다(출고 소모·회수 복원은 작업 중인 상자의 일이라 예외).
  *
- * 두 걸음으로 갈라 둔다 — 잠금 절차(§10)가 «어림 → 잠금 → 다시 계산 → 적용» 사이에 끼어들 수 있게:
- *  1) `planSettle` — 키들의 상태를 읽어 차이를 계산한다. 쓰지 않는다.
- *  2) `applySettle` — 계산된 차이를 쓴다.
- * 아직 잠금 없이 두 걸음을 잇는다 — 잠금 절차는 다음 걸음이 이 사이에 넣는다. 그때까지 운영 경로는 이것을 부르지 않는다(휴면).
+ * 두 걸음이 잠금 절차(§10, `withAllocationLocks`) 위에서 돈다:
+ *  1) `planSettle` — 키들의 상태를 읽어 차이를 계산한다. 쓰지 않는다. 잠금 없이 한 번(어림), 잠금 아래에서 한 번 더 돈다.
+ *  2) `applySettle` — 계산된 차이를 쓴다. **잠금 아래에서 다시 계산한 계획에만 한다** — 바뀔 줄·떠돌이의 상자 묶음과 키의
+ *     (SKU, 창고) 잠금을 쥐고 있으니 계획과 쓰는 순간 사이에 그 예약 행을 바꾸거나 그 줄에 확정 행을 더할 수 있는 명령이 없다.
+ *     그래서 INSERT 앞에 «이미 생겼나»를 다시 보지 않는다. UPDATE 는 읽은 상태(확정·수량)를 조건으로 걸어, 그래도 어긋나면
+ *     조용히 덮지 않고 `Error`(500) 로 끊는다 — 잠금이 깨졌다는 뜻이라 다시 시도할 일이 아니다.
+ * 잠금 절차의 실패(넓히기 상한 초과, 교착)만 409 `STOCK_ALLOCATION_BUSY` 다. 운영 경로는 아직 이것을 부르지 않는다(휴면).
  *
  * 떠돌이 예약을 푼 상자(살아 있지 않은 상자)는 투영만 맞춘다(`syncReservationProjection`) — 불변식 검사도 버전 증가도 없다.
  * 그 출고주문의 불변식이 이미 깨져 있어도(예: 상자만 canceled 이고 항목 취소 수량은 그대로) 그 SKU 의 맞추기를 막지 않기 위해서다.
@@ -62,6 +66,8 @@ export interface StrayPlan {
   shipmentId: string;
   fulfillmentOrderItemId: string;
   skuId: string;
+  warehouseId: string;
+  qty: number;
 }
 
 /**
@@ -99,6 +105,21 @@ function isAllocationChange(line: SettledLine): boolean {
   return line.fromQty !== line.toQty;
 }
 
+/** 확정 합이 바뀐 키의 SKU(정렬) — 줄 몫의 증감과 푼 떠돌이 수량을 키마다 더해 0 이 아닌 것. */
+function skusWithChangedTotal(changed: readonly SettledLine[], strays: readonly StrayPlan[]): string[] {
+  const deltaByKey = new Map<string, { skuId: string; delta: number }>();
+  const add = (key: StockKey, delta: number) => {
+    const id = `${key.warehouseId}:${key.skuId}`;
+    const entry = deltaByKey.get(id) ?? { skuId: key.skuId, delta: 0 };
+    entry.delta += delta;
+    deltaByKey.set(id, entry);
+  };
+  for (const line of changed) add(line, line.toQty - line.fromQty);
+  for (const stray of strays) add(stray, -stray.qty);
+  const skuIds = [...deltaByKey.values()].filter((entry) => entry.delta !== 0).map((entry) => entry.skuId);
+  return [...new Set(skuIds)].sort();
+}
+
 @Injectable()
 export class StockAllocationSettler {
   constructor(
@@ -106,7 +127,11 @@ export class StockAllocationSettler {
     private readonly unifiedReservation: UnifiedReservationService,
   ) {}
 
-  /** 주어진 키들을 `allocate` 결과에 맞춘다. 반드시 부르는 쪽 트랜잭션 안에서 돈다. 키가 비면 아무것도 하지 않는다. */
+  /**
+   * 주어진 키들을 `allocate` 결과에 맞춘다. 반드시 부르는 쪽 트랜잭션 안에서 돈다. 키가 비면 아무것도 하지 않는다.
+   * 잠금 아래에서 다시 계산한 계획이 잠근 항목 밖을 건드리면 `WidenLocks` 로 넓혀 다시 한다.
+   * 끝내 못 잠그거나 교착이면 `StockAllocationBusyError`(409 `STOCK_ALLOCATION_BUSY`).
+   */
   async settle(
     keys: readonly StockKey[],
     cause: SettleCause,
@@ -114,8 +139,17 @@ export class StockAllocationSettler {
     options: SettleOptions = {},
   ): Promise<SettleResult> {
     if (keys.length === 0) return NO_CHANGE;
-    const plan = await this.planSettle(keys, tx);
-    return this.applySettle(plan, cause, options, tx);
+    return withAllocationLocks(
+      tx,
+      keys,
+      async () => fulfillmentOrderItemIdsOf(await this.planSettle(keys, tx)),
+      async (lockedItemIds, savepoint) => {
+        const plan = await this.planSettle(keys, savepoint);
+        const outside = fulfillmentOrderItemIdsOf(plan).filter((id) => !lockedItemIds.has(id));
+        if (outside.length > 0) throw new WidenLocks(outside);
+        return this.applySettle(plan, cause, options, savepoint);
+      },
+    );
   }
 
   /** 걸음 1 — 키들의 상태를 읽어 차이를 계산한다. 쓰지 않는다. */
@@ -162,7 +196,9 @@ export class StockAllocationSettler {
   }
 
   private async planStrays(tx: DbTx, inputs: readonly AllocationInput[]): Promise<StrayPlan[]> {
-    const strays = inputs.flatMap((input) => input.strays.map((stray) => ({ ...stray, skuId: input.skuId })));
+    const strays = inputs.flatMap((input) =>
+      input.strays.map((stray) => ({ ...stray, skuId: input.skuId, warehouseId: input.warehouseId })),
+    );
     if (strays.length === 0) return [];
     const itemRows = await tx
       .select({ id: wmsTables.shipmentLines.id, itemId: wmsTables.shipmentLines.fulfillmentOrderItemId })
@@ -183,6 +219,8 @@ export class StockAllocationSettler {
         shipmentId: stray.shipmentId,
         fulfillmentOrderItemId,
         skuId: stray.skuId,
+        warehouseId: stray.warehouseId,
+        qty: stray.qty,
       };
     });
   }
@@ -190,6 +228,7 @@ export class StockAllocationSettler {
   /**
    * 걸음 2 — 계산된 차이를 쓴다. 예약 행 → 배정이 바뀐 draft 상자(id 순: 버전 → 재계산) → 떠돌이를 푼 상자(id 순: 투영만)
    * → 판매 가능 수량. 한 상자가 둘 다일 수는 없다(수요 줄은 draft 상자, 떠돌이는 살아 있지 않은 상자).
+   * 판매 가능 수량은 확정 합이 실제로 바뀐 키의 SKU 만 다시 계산한다 — 줄 사이에 옮기기만 한 키는 합이 그대로다.
    */
   private async applySettle(
     plan: SettlePlan,
@@ -219,8 +258,9 @@ export class StockAllocationSettler {
     }
 
     if (!options.sellableByCaller) {
-      const skuIds = [...new Set([...changed.map((line) => line.skuId), ...plan.strays.map((stray) => stray.skuId)])];
-      for (const skuId of skuIds.sort()) await this.unifiedReservation.recalculateSellableForSku(skuId, tx);
+      for (const skuId of skusWithChangedTotal(changed, plan.strays)) {
+        await this.unifiedReservation.recalculateSellableForSku(skuId, tx);
+      }
     }
 
     return {
@@ -271,9 +311,20 @@ export class StockAllocationSettler {
       const updated = await tx
         .update(wmsTables.stockReservations)
         .set({ quantity: line.toQty, updatedAt: now })
-        .where(and(eq(wmsTables.stockReservations.id, kept.id), eq(wmsTables.stockReservations.status, 'confirmed')))
+        .where(
+          and(
+            eq(wmsTables.stockReservations.id, kept.id),
+            eq(wmsTables.stockReservations.status, 'confirmed'),
+            eq(wmsTables.stockReservations.quantity, kept.quantity),
+          ),
+        )
         .returning({ id: wmsTables.stockReservations.id });
-      if (updated.length !== 1) throw new Error(`reservation ${kept.id} changed while settling`);
+      if (updated.length !== 1) {
+        throw new Error(
+          `reservation ${kept.id} is no longer confirmed with quantity ${kept.quantity} — ` +
+            'it changed between plan and apply, which must not happen under the allocation locks',
+        );
+      }
     }
   }
 
@@ -291,7 +342,8 @@ export class StockAllocationSettler {
       .returning({ id: wmsTables.stockReservations.id });
     if (released.length !== reservationIds.length) {
       throw new Error(
-        `reservations changed while settling: expected ${reservationIds.length}, released ${released.length}`,
+        `reservations changed between plan and apply, which must not happen under the allocation locks: ` +
+          `expected ${reservationIds.length} confirmed, released ${released.length}`,
       );
     }
   }
