@@ -75,7 +75,7 @@ describe('재고 배정 순수성 가드', () => {
   it('목록 정렬 SQL 은 이 폴더의 어느 파일도 import 하지 않는다 — 배정(allocate·입력 읽기·맞추기)이 그 순서를 쓰지 않는다', () => {
     const importers = productionFiles()
       .filter((name) => name !== 'allocation-order.sql.ts')
-      .filter((name) => importsOf(read(name)).some((entry) => entry.from === './allocation-order.sql'));
+      .filter((name) => importsOf(read(name)).some((entry) => /allocation-order\.sql(\.ts)?$/.test(entry.from)));
 
     expect(importers).toEqual([]);
   });

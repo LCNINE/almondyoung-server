@@ -99,6 +99,9 @@ const SHIPMENTS_KEYS: Allow = { reservationVersion: [RESERVATION] };
 /** 입점사 폴더(prefix) 파일에만 여는 키 — 입점사 전용 칸이라 창고 흐름은 쓰지 않는다 */
 const SUPPLIER_DIR_SHIPMENTS_KEYS = ['supplierHandoffId'];
 const SUPPLIER_DIR_LINES_KEYS = ['unfulfillableReason', 'unfulfillableReportedAt', 'unfulfillableReportedBy'];
+// 줄 reserved_qty 는 확정 예약 합의 투영이다. 예약 행을 고치는 것은 재고 배정 맞추기(stock-allocation/allocation-settler.ts)지만
+// 투영은 맞추기가 RSV(recompute·syncReservationProjection)를 불러 쓴다 — 그래서 허용 파일은 RSV 하나 그대로다.
+// 예약 행 자체를 누가 쓰는지는 stock-allocation/allocation-wiring.guard.spec.ts 의 규칙 1 이 지킨다.
 const LINES_KEYS: Allow = {
   reservedQty: [RESERVATION],
   lineVersion: [RESERVATION, DISPATCH, BOX_ALLOCATION],

@@ -87,6 +87,7 @@ export class UnifiedReservationService {
   }
 
   /** Keep sellable projections in sync after a reservation-set mutation performed by a domain owner. */
+  // allocation-settle: 예약을 고친 쪽(맞추기·출고 소모·회수 복원)이 부르는 통로 — 배정은 부르는 쪽이 이미 맞췄다
   async recalculateSellableForSku(skuId: string, tx: DbTx): Promise<void> {
     await this.productSellableQuantity.recalculateAndPublishForSku(skuId, tx);
   }

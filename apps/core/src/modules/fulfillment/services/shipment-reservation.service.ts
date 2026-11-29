@@ -382,6 +382,7 @@ export class ShipmentReservationService {
   }
 
   /** Publish one final sellable state per SKU, then refresh progress/invariants. */
+  // allocation-settle: 출고 지시가 같은 트랜잭션에서 그 키를 먼저 맞춘 뒤 부르는 끝맺음이다(shipment-dispatch.service.ts)
   async finalizeDispatchConsumption(shipmentId: string, affectedSkuIds: readonly string[], tx: DbTx): Promise<void> {
     for (const skuId of [...new Set(affectedSkuIds)].sort()) {
       await this.unifiedReservation.recalculateSellableForSku(skuId, tx);
@@ -511,6 +512,7 @@ export class ShipmentReservationService {
   }
 
   /** Final publication after stock reversal, reservation restoration and FO reopen. */
+  // allocation-settle: 회수가 같은 트랜잭션에서 그 키를 먼저 맞춘 뒤 부르는 끝맺음이다(shipment-recall.service.ts)
   async finalizeRecallRestoration(shipmentId: string, affectedSkuIds: readonly string[], tx: DbTx): Promise<void> {
     for (const skuId of [...new Set(affectedSkuIds)].sort()) {
       await this.unifiedReservation.recalculateSellableForSku(skuId, tx);

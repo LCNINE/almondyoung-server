@@ -1,5 +1,3 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
-import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { and, eq } from 'drizzle-orm';
 import * as postgres from 'postgres';
@@ -210,7 +208,8 @@ describeIfDb('상자를 열 때와 입고할 때 배정을 맞춘다 (DB integra
     });
   });
 
-  it('입고는 트랜잭션 안에서 맞추고, 커밋 뒤 따로 도는 재시도가 없다', async () => {
+  // 커밋 뒤 따로 도는 재시도가 없다는 것(파일·호출이 남지 않음)은 allocation-wiring.guard.spec.ts 가 DB 없이 본다
+  it('입고는 트랜잭션 안에서 맞춘다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 0);
       const waiting = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
@@ -226,31 +225,5 @@ describeIfDb('상자를 열 때와 입고할 때 배정을 맞춘다 (DB integra
       expect(await confirmedByLine(tx, world)).toEqual({ [waiting.lineId]: 2 });
       expect(await reservedQtyOf(tx, waiting.lineId)).toBe(2);
     });
-
-    // 입고 직후 재시도(설계 §11)는 없다 — 그 구현·포트·호출이 남아 있지 않다
-    const modules = join(__dirname, '..', '..');
-    for (const removed of [
-      'inventory/inbound/services/inbound-arrival-follow-up.ts',
-      'inventory/inbound/kernel/inbound-arrival-reservations.port.ts',
-      'fulfillment/stock-removal/arrival-reservation-retry.ts',
-    ]) {
-      expect(existsSync(join(modules, removed))).toBe(false);
-    }
-    expect(filesCalling(modules, /\bafterArrival\(|retryForSkus\(/)).toEqual([]);
   });
 });
-
-/** 그 정규식을 부르는 .ts 파일(이 스펙 제외) */
-function filesCalling(root: string, pattern: RegExp): string[] {
-  const found: string[] = [];
-  const walk = (dir: string) => {
-    for (const name of readdirSync(dir)) {
-      const path = join(dir, name);
-      if (statSync(path).isDirectory()) walk(path);
-      else if (name.endsWith('.ts') && path !== __filename && pattern.test(readFileSync(path, 'utf8')))
-        found.push(path);
-    }
-  };
-  walk(root);
-  return found;
-}

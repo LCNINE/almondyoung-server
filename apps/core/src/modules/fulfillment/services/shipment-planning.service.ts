@@ -394,6 +394,7 @@ export class ShipmentPlanningService {
         }
 
         // manifestVersion +1(수령인이 바뀐 때만 — 비번만이면 그대로)은 문의 끝맺음이 한다
+        // allocation-settle: 수령인만 바꾼다 — 줄·수량·상태가 그대로라 배정 입력이 바뀌지 않는다
         const { revision, overridesOrder, before, operation } = await editShipmentManifest(
           this.manifestDeps(),
           { shipmentIds: [shipmentId], allow: ['draft'] },
@@ -492,6 +493,7 @@ export class ShipmentPlanningService {
           throw this.conflict('SHIPMENT_CONSOLIDATED', `Shipment ${shipmentId} carries lines of another sales order`);
         }
 
+        // allocation-settle: 수령인만 바꾼다 — 줄·수량·상태가 그대로라 배정 입력이 바뀌지 않는다
         const revised = await editShipmentManifest(
           this.manifestDeps(),
           { shipmentIds: [shipmentId], allow: ['draft', 'planned'] },
