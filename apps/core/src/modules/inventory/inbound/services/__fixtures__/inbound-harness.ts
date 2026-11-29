@@ -17,10 +17,6 @@ import { MovementService } from '../../../movement/services/movement.service';
 import { InboundReceiptKernel } from '../../kernel/inbound-receipt.kernel';
 import { InboundReservationRelease } from '../../kernel/inbound-reservation-release.port';
 import { InboundReceiptStateReader } from '../inbound-receipt-state.reader';
-import { UnifiedReservationService } from '../../../shared/services/unified-reservation.service';
-import { FulfillmentInvariantService } from '../../../../fulfillment/services/fulfillment-invariant.service';
-import { FulfillmentProgressService } from '../../../../fulfillment/services/fulfillment-progress.service';
-import { ShipmentReservationService } from '../../../../fulfillment/services/shipment-reservation.service';
 import { StockRemovalReservations } from '../../../../fulfillment/stock-removal/stock-removal-reservations';
 import { InboundArrivalFollowUp } from '../inbound-arrival-follow-up';
 import { DeferredArrivalReservations } from '../../kernel/inbound-arrival-reservations.port';
@@ -46,19 +42,9 @@ export function dbServiceFor(database: Database): DbService<typeof wmsSchema> {
   return adapter as unknown as DbService<typeof wmsSchema>;
 }
 
-/** 취소·회송이 놓는 예약 — 운영 배선(StockRemovalModule)과 같은 구현을 쓴다. */
-export function reservationReleaseFor(
-  dbService: DbService<typeof wmsSchema>,
-  sellable: ProductSellableQuantityService,
-): InboundReservationRelease {
-  return new StockRemovalReservations(
-    new ShipmentReservationService(
-      dbService,
-      new UnifiedReservationService(dbService, sellable),
-      new FulfillmentProgressService(),
-      new FulfillmentInvariantService(),
-    ),
-  );
+/** 재고가 줄면 어느 주문이 재고를 잃는지 미리 본다 — 운영 배선(StockRemovalModule)과 같은 구현을 쓴다. */
+export function reservationReleaseFor(): InboundReservationRelease {
+  return new StockRemovalReservations();
 }
 
 /**
@@ -81,26 +67,25 @@ export function buildWiring(database: Database) {
     findById: (skuId: string, tx?: DbTx) =>
       (tx ?? database).query.skus.findFirst({ where: eq(wmsTables.skus.id, skuId) }),
   };
-  const reservations = reservationReleaseFor(dbService, sellable);
+  const reservations = reservationReleaseFor();
   return { dbService, guard, outbox, sellable, eventStore, location, command, idempotency, skuCatalog, reservations };
 }
 
 export function makeInboundService(database: Database): InboundService {
-  const { dbService, skuCatalog, command, location, eventStore, idempotency, guard, reservations } =
-    buildWiring(database);
+  const { dbService, skuCatalog, command, location, eventStore, idempotency, guard } = buildWiring(database);
   return new InboundService(
     dbService,
     skuCatalog as never,
     eventStore,
     idempotency,
-    new InboundReceiptKernel(command, location, eventStore, guard, reservations),
+    new InboundReceiptKernel(command, location, eventStore, guard),
     new InboundArrivalFollowUp(new DeferredArrivalReservations()),
   );
 }
 
 export function makeInboundReceiptKernel(database: Database): InboundReceiptKernel {
-  const { command, location, eventStore, guard, reservations } = buildWiring(database);
-  return new InboundReceiptKernel(command, location, eventStore, guard, reservations);
+  const { command, location, eventStore, guard } = buildWiring(database);
+  return new InboundReceiptKernel(command, location, eventStore, guard);
 }
 
 export function makeInboundReceiptStateReader(database: Database): InboundReceiptStateReader {

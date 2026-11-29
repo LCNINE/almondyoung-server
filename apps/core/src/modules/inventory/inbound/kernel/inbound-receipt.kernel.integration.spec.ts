@@ -142,7 +142,6 @@ describeIfDb('InboundReceiptKernel (PostgreSQL integration)', () => {
             wiring.location,
             wiring.eventStore,
             wiring.guard,
-            wiring.reservations,
           ).recordArrival(
             {
               source: 'direct',
@@ -286,7 +285,7 @@ describeIfDb('InboundReceiptKernel (PostgreSQL integration)', () => {
     });
   });
 
-  it('a reservation that cannot be released refuses the cancellation and rolls back the entire caller transaction', async () => {
+  it('a reservation pinned by work-in-progress refuses the cancellation and rolls back the entire caller transaction', async () => {
     await inRollbackTx(db, async (tx) => {
       const f = await seedWarehouseAndSku(tx, randomUUID());
       const arrival = await kernel.recordArrival(
@@ -329,7 +328,7 @@ describeIfDb('InboundReceiptKernel (PostgreSQL integration)', () => {
         tx.transaction((sp) =>
           kernel.cancelLine({ receiptLineId: arrival.lines[0].id, expected: { source: 'direct' } }, sp),
         ),
-      ).rejects.toThrow(/이 재고를 잡고 있습니다: resv-order-.* 1개/);
+      ).rejects.toThrow(/작업 중인 주문이 잡아 둔 재고라 줄일 수 없습니다\(창고 재고 5, 줄일 수량 5, 작업 중 예약 1\)/);
       expect({
         lines: await tx
           .select()

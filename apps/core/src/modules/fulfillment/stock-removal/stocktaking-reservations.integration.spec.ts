@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { Logger } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import * as postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -24,7 +25,7 @@ import {
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 
-describeIfDb('실사로 재고가 줄 때 넘친 예약 (DB integration)', () => {
+describeIfDb('실사로 재고가 줄 때 — 예약을 미리 놓지 않고 맞추기가 뒤에서부터 놓는다 (DB integration)', () => {
   jest.setTimeout(120_000);
   let client: postgres.Sql;
   let db: Database;
@@ -54,7 +55,6 @@ describeIfDb('실사로 재고가 줄 때 넘친 예약 (DB integration)', () =>
     lineId: string;
     shipmentId: string;
     orderNo: string;
-    at: Date;
   }
 
   async function seedWorld(tx: DbTx, onShelf: number): Promise<World> {
@@ -101,17 +101,10 @@ describeIfDb('실사로 재고가 줄 때 넘친 예약 (DB integration)', () =>
       .update(wmsTables.shipmentLines)
       .set({ createdAt: new Date(at) })
       .where(eq(wmsTables.shipmentLines.id, row.lineId));
-    return { ...row, orderNo, at: new Date(at) };
+    return { ...row, orderNo };
   }
 
-  /** 한 트랜잭션 안에서는 예약 시각이 모두 같다 — 대기 순번을 주문 시각으로 맞춘다. */
-  async function reserve(tx: DbTx, box: Box) {
-    await wired.retryWorker.retryOne(box.lineId, tx);
-    await tx
-      .update(wmsTables.stockReservations)
-      .set({ requestedAt: box.at })
-      .where(eq(wmsTables.stockReservations.shipmentLineId, box.lineId));
-  }
+  const reserve = (tx: DbTx, box: Box) => wired.retryWorker.retryOne(box.lineId, tx);
 
   async function boxOf(tx: DbTx, box: Box) {
     const [line] = await tx
@@ -151,7 +144,7 @@ describeIfDb('실사로 재고가 줄 때 넘친 예약 (DB integration)', () =>
     return { preview, complete };
   }
 
-  it('실물이 모자라면 넘친 예약을 뒤에 온 주문부터 놓고, 상자·재고·예약이 실물에 맞는다', async () => {
+  it('실물이 모자라면 순서가 가장 뒤인 줄부터 잃고, 상자·재고·예약이 실물에 맞는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 10);
       const early = await addOrder(tx, world, 4, '2026-01-01T00:00:00Z');
@@ -176,7 +169,7 @@ describeIfDb('실사로 재고가 줄 때 넘친 예약 (DB integration)', () =>
     });
   });
 
-  it('출고 준비에 들어간 상자가 잡은 몫은 놓지 않고도 완료하며, 그 주문을 알려 준다', async () => {
+  it('실사는 고정분 아래로도 내리고 경고만 남긴다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 5);
       const planned = await addOrder(tx, world, 3, '2026-01-01T00:00:00Z');
@@ -187,6 +180,7 @@ describeIfDb('실사로 재고가 줄 때 넘친 예약 (DB integration)', () =>
         .update(wmsTables.shipments)
         .set({ status: 'planned' })
         .where(eq(wmsTables.shipments.id, planned.shipmentId));
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
 
       const { preview, complete } = await count(tx, world, 1);
       const impact = [
@@ -206,6 +200,10 @@ describeIfDb('실사로 재고가 줄 때 넘친 예약 (DB integration)', () =>
       expect(await availability(tx, world)).toEqual({ onHand: 1, reserved: 3, available: -2 });
       expect(await boxOf(tx, draft)).toEqual({ box: 0, confirmed: 0 });
       expect(await boxOf(tx, planned)).toEqual({ box: 3, confirmed: 3 });
+      const warnings = warn.mock.calls.map(([message]) => String(message));
+      expect(warnings).toEqual([expect.stringContaining('실물이 작업 중인 주문의 예약(고정분)보다 2개 적다')]);
+      expect(warnings[0]).toContain(`sku=${world.skuId}`);
+      warn.mockRestore();
     });
   });
 
@@ -230,41 +228,39 @@ describeIfDb('실사로 재고가 줄 때 넘친 예약 (DB integration)', () =>
     });
   });
 
-  // 같은 트랜잭션 안에서 «끼어든 예약»을 흉내 낸다. 연결 여럿의 실제 경합은 따로 잰다.
-  it('예약을 놓은 뒤 재고를 잠그기 전에 다른 예약이 끼어든 것을 잠근 뒤 알아채면 완료를 되돌린다', async () => {
+  it('검토한 뒤 잃는 수량이 바뀌면 완료를 되돌리고, 다시 검토하면 바뀐 대로 끝난다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 5);
       const held = await addOrder(tx, world, 3, '2026-01-01T00:00:00Z');
-      const waiting = await addOrder(tx, world, 2, '2026-01-02T00:00:00Z');
       await reserve(tx, held);
-      const { complete } = await count(tx, world, 3);
-      const original = wiring.reservations.releaseAvailable.bind(wiring.reservations);
-      const spy = jest.spyOn(wiring.reservations, 'releaseAvailable').mockImplementation(async (...args) => {
-        const released = await original(...args);
-        await reserve(tx, waiting);
-        return released;
-      });
+      const { preview, complete } = await count(tx, world, 3);
+      // 3 으로 세면 잡은 3 은 그대로다 — 검토한 사람은 «잃는 주문 없음»을 봤다
+      expect(preview.reservationImpact).toEqual([]);
+      // 검토와 완료 사이에 주문이 들어와 남는 재고를 받았다
+      const waiting = await addOrder(tx, world, 2, '2026-01-02T00:00:00Z');
+      await reserve(tx, waiting);
+      expect(await boxOf(tx, waiting)).toEqual({ box: 2, confirmed: 2 });
 
       await expect(tx.transaction(() => complete())).rejects.toMatchObject({
         response: { code: 'STOCKTAKING_PREVIEW_STALE' },
       });
-      spy.mockRestore();
-
-      // 실사는 반영되지 않았고 끼어든 예약은 그대로다
+      // 실사는 반영되지 않았다
       expect(await availability(tx, world)).toEqual({ onHand: 5, reserved: 5, available: 0 });
 
-      // 다시 검토하고 완료하면 끼어든 예약까지 놓고 끝난다
+      // 다시 검토하면 새 주문이 잃는 것을 보이고, 완료하면 그대로 끝난다
       const again = await stocktaking.generateAdjustments(sessionIdOf(complete), { contractVersion: 2 }, tx);
       expect(again.reservationImpact).toEqual([
         { skuId: world.skuId, orderCount: 1, quantity: 2, missingQty: 0, heldBy: [] },
       ]);
-      await stocktaking.completeSession(sessionIdOf(complete), tx, {
+      const result = await stocktaking.completeSession(sessionIdOf(complete), tx, {
         contractVersion: 2,
         idempotencyKey: randomUUID(),
         previewToken: again.previewToken,
       });
+      expect(result.reservationImpact).toEqual(again.reservationImpact);
       expect(await availability(tx, world)).toEqual({ onHand: 3, reserved: 3, available: 0 });
       expect(await boxOf(tx, waiting)).toEqual({ box: 0, confirmed: 0 });
+      expect(await boxOf(tx, held)).toEqual({ box: 3, confirmed: 3 });
     });
   });
 });

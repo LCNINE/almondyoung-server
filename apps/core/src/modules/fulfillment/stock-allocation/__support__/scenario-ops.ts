@@ -116,18 +116,16 @@ const receive: ScenarioOp = {
  * 차감(예약 가드를 지난다)의 세 갈래. 한 걸음에 할 수 있는 갈래 가운데 하나를 고른다 — 가용 안이 가장 자주 나온다.
  * - `within-available`: 가용(ON_HAND − 확정 예약 합) 안 → 적용되어야 한다. 거절되면 결함.
  * - `into-pinned`: 차감 뒤 ON_HAND 가 고정분보다 적어진다 → 거절되어야 한다(설계 §6). 적용되면 결함.
- * - `into-draft`: draft 줄의 예약까지 파고들되 고정분은 남긴다. 지금 가드는 확정 예약 합 기준이라 거절하고,
- *   Task 9 가 고정분 기준으로 바꾸면 적용된다 — 그때 `INTO_DRAFT_EXPECT` 한 줄을 'applied' 로 바꾼다.
+ * - `into-draft`: draft 줄의 예약까지 파고들되 고정분은 남긴다 → 적용되어야 한다. 가드는 고정분만 지키고
+ *   draft 줄은 원장이 바뀐 뒤 맞추기가 순서 뒤부터 놓는다(설계 §6).
  */
 const DEDUCT_BRANCHES = ['within-available', 'into-pinned', 'into-draft'] as const;
 type DeductBranch = (typeof DEDUCT_BRANCHES)[number];
-type Expectation = 'applied' | 'rejected' | 'either';
-// Task 9: 이 갈래는 적용되어야 한다 — 가드가 고정분 기준이 되면 'applied' 로 바꾼다
-const INTO_DRAFT_EXPECT: Expectation = 'either';
+type Expectation = 'applied' | 'rejected';
 const DEDUCT_EXPECT: Record<DeductBranch, Expectation> = {
   'within-available': 'applied',
   'into-pinned': 'rejected',
-  'into-draft': INTO_DRAFT_EXPECT,
+  'into-draft': 'applied',
 };
 /** (SKU, 갈래) 후보의 무게 — 가용 안이 적용률을 받친다 */
 const DEDUCT_WEIGHT: Record<DeductBranch, number> = { 'within-available': 3, 'into-pinned': 1, 'into-draft': 1 };

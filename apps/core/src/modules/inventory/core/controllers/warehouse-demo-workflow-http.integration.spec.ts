@@ -109,7 +109,7 @@ describeIfDb('warehouse demo native runner → Core HTTP → PostgreSQL', () => 
             catalog,
             eventStore,
             idempotency,
-            new InboundReceiptKernel(command, location, eventStore, guard, reservations),
+            new InboundReceiptKernel(command, location, eventStore, guard),
             new InboundArrivalFollowUp(new DeferredArrivalReservations()),
           ),
         },

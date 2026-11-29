@@ -9,7 +9,6 @@ import {
 import { InboundService } from '../../../apps/core/src/modules/inventory/inbound/services/inbound.service';
 import { InboundReceiptKernel } from '../../../apps/core/src/modules/inventory/inbound/kernel/inbound-receipt.kernel';
 import { BatchControlledStockGuard } from '../../../apps/core/src/modules/inventory/core/services/batch-controlled-stock.guard';
-import { StockRemovalReservations } from '../../../apps/core/src/modules/fulfillment/stock-removal/stock-removal-reservations';
 import { SkuCatalogService } from '../../../apps/core/src/modules/inventory/sku-catalog/services/sku-catalog.service';
 import { SkuCatalogReader } from '../../../apps/core/src/modules/inventory/sku-catalog/services/sku-catalog.reader';
 import { SkuCatalogManager } from '../../../apps/core/src/modules/inventory/sku-catalog/services/sku-catalog.manager';
@@ -112,7 +111,6 @@ async function main(): Promise<void> {
       wired.location,
       wired.eventStore,
       new BatchControlledStockGuard(),
-      new StockRemovalReservations(wired.shipmentReservations),
     );
     const inboundService = new InboundService(
       dbService,

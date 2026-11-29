@@ -1,6 +1,6 @@
 import { violatesReservationInvariant } from './reservation-invariant';
 
-// 이 술어는 이제 availability 모듈의 violatesAvailability 를 그대로 노출한다.
+// 이 술어는 availability 모듈의 violatesAvailability 를 그대로 노출한다 — 두 번째 인자는 지켜야 할 몫(고정분)이다.
 // 아래 케이스는 위임 전 동작을 그대로 기술한 것 — 위임이 동작을 바꾸지 않음을 고정한다.
 describe('violatesReservationInvariant', () => {
   it('차감 후 ON_HAND 가 예약보다 적으면 위반', () => {

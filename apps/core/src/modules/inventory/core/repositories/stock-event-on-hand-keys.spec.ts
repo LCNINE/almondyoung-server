@@ -1,4 +1,4 @@
-import { onHandKeysOf } from './stock-event-on-hand-keys';
+import { onHandChangesOf, onHandKeysOf } from './stock-event-on-hand-keys';
 
 const SKU = 'sku-1';
 const W1 = 'wh-1';
@@ -58,5 +58,41 @@ describe('onHandKeysOf — 그 이벤트로 창고의 ON_HAND 합이 바뀌는 (
 
   it('창고가 비어 있는 쪽은 세지 않는다', () => {
     expect(onHandKeysOf(event({ warehouseId: null, state: 'ON_HAND' }, none))).toEqual([]);
+  });
+});
+
+describe('onHandChangesOf — 그 키의 ON_HAND 합이 얼마나 바뀌는가 (상자를 먼저 잠글 어림)', () => {
+  const withQty = (from: Side, to: Side, quantity: number) => ({ ...event(from, to), quantity });
+
+  it('빠지는 쪽은 −수량, 들어오는 쪽은 +수량, 같은 창고 안 이동은 없음', () => {
+    expect(onHandChangesOf(withQty({ warehouseId: W1, state: 'ON_HAND' }, none, 3))).toEqual([
+      { warehouseId: W1, skuId: SKU, delta: -3 },
+    ]);
+    expect(onHandChangesOf(withQty(none, { warehouseId: W1, state: 'ON_HAND' }, 2))).toEqual([
+      { warehouseId: W1, skuId: SKU, delta: 2 },
+    ]);
+    expect(
+      onHandChangesOf(withQty({ warehouseId: W1, state: 'ON_HAND' }, { warehouseId: W2, state: 'ON_HAND' }, 4)),
+    ).toEqual([
+      { warehouseId: W1, skuId: SKU, delta: -4 },
+      { warehouseId: W2, skuId: SKU, delta: 4 },
+    ]);
+    expect(
+      onHandChangesOf(withQty({ warehouseId: W1, state: 'ON_HAND' }, { warehouseId: W1, state: 'ON_HAND' }, 4)),
+    ).toEqual([]);
+  });
+
+  it('키는 onHandKeysOf 와 같다 — ON_HAND 가 아닌 쪽·창고 없는 쪽은 세지 않는다', () => {
+    const cases = [
+      withQty({ warehouseId: W1, state: 'IN_TRANSFER' }, { warehouseId: W2, state: 'ON_HAND' }, 1),
+      withQty(none, { warehouseId: W1, state: 'RETURNED' }, 1),
+      withQty({ warehouseId: null, state: 'ON_HAND' }, none, 1),
+      withQty({ warehouseId: W1, state: 'ON_HAND' }, { warehouseId: W1, state: 'DEFECTIVE' }, 1),
+    ];
+    for (const sides of cases) {
+      expect(onHandChangesOf(sides).map(({ warehouseId, skuId }) => ({ warehouseId, skuId }))).toEqual(
+        onHandKeysOf(sides),
+      );
+    }
   });
 });

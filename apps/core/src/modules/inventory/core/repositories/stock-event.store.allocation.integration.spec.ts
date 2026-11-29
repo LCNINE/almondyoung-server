@@ -103,14 +103,11 @@ describeIfDb('원장이 바뀌면 배정을 맞춘다 (DB integration)', () => {
       const world = await seedWorld(tx, 0);
       const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
       expect(await confirmedByLine(tx, world)).toEqual({});
-      const retryOne = jest.spyOn(wired.retryWorker, 'retryOne');
-      const retryAll = jest.spyOn(wired.retryWorker, 'retryUnfulfillable');
 
       await receive(tx, world, 2);
 
       expect(await confirmedByLine(tx, world)).toEqual({ [a.lineId]: 2 });
       expect(await reservedQtyOf(tx, a.lineId)).toBe(2);
-      expect(retryOne.mock.calls.length + retryAll.mock.calls.length).toBe(0);
     });
   });
 

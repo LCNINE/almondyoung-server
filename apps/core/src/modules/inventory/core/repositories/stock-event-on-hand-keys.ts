@@ -24,3 +24,15 @@ export function onHandKeysOf(event: OnHandSides): StockKeyRef[] {
     .filter((warehouseId): warehouseId is string => Boolean(warehouseId))
     .map((warehouseId) => ({ warehouseId, skuId: event.skuId }));
 }
+
+/**
+ * 같은 키에 ON_HAND 합의 증감을 붙인다 — 빠지는 쪽은 −수량, 들어오는 쪽은 +수량.
+ * 원장 명령이 (SKU, 창고) 잠금을 잡기 전에 «이 변화로 배정이 바뀔 상자»를 먼저 잠그는 데 쓴다(`StockAllocationPort.lockBoxes`).
+ */
+export function onHandChangesOf(event: OnHandSides & { quantity: number }): (StockKeyRef & { delta: number })[] {
+  return onHandKeysOf(event).map((key) => ({
+    ...key,
+    delta:
+      event.fromState === 'ON_HAND' && event.fromWarehouseId === key.warehouseId ? -event.quantity : event.quantity,
+  }));
+}

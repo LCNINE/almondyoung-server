@@ -258,8 +258,8 @@ export class InboundShipmentReceivingManager {
         // 커널은 SKU 순으로 부른다 — 도착이 (sku, 창고) 락을 미리 잡는 순서와 같아야 교차 교착이 없다
         const canceledSkuIds = new Set<string>();
         const receiptLines = orderReceiptLinesForCancel(ledger);
-        // 품목마다 «상자 → 재고» 로 잠그면 앞 품목의 재고를 쥔 채 다음 품목의 상자를 잠근다 — 예약은 한 번에 놓는다
-        await this.kernel.releaseForCancel(
+        // 품목마다 «상자 → 재고» 로 잠그면 앞 품목의 재고를 쥔 채 다음 품목의 상자를 잠근다 — 재고를 잃을 상자를 한 번에 먼저 잠근다
+        await this.kernel.lockBoxesForCancel(
           receiptLines.map(({ receiptLineId }) => receiptLineId),
           trx,
         );

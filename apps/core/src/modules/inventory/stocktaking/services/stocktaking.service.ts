@@ -1,5 +1,5 @@
 import { CompleteSessionDto } from '../dto/complete-session.dto';
-import { stocktakingPreviewToken, ReviewedCount } from './stocktaking-preview-token';
+import { stocktakingPreviewToken, ReviewedCount, StocktakingReservationImpact } from './stocktaking-preview-token';
 import { ResetCountDto } from '../dto/reset-count.dto';
 import { StocktakingConflict } from './stocktaking-conflict';
 import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
@@ -8,7 +8,6 @@ import { InjectTypedDb } from '@app/db/decorators';
 import { DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { acquireStockAvailabilityLocks } from '../../shared/locks/stock-availability-lock';
-import { readWarehouseReservationBalance } from '../../shared/locks/reservation-invariant';
 import { count, desc, eq, and, gte, lte, sql } from 'drizzle-orm';
 import { CreateStocktakingSessionDto } from '../dto/create-session.dto';
 import { ListStocktakingSessionsQueryDto } from '../dto/list-sessions-query.dto';
@@ -20,11 +19,15 @@ import { StocktakingSessionDetailDto } from '../dto/session-detail.dto';
 import { InventoryCommandService } from '../../core/services/inventory-command.service';
 import { AdjustmentPreviewItem } from '../dto/adjustment-preview.dto';
 import { AddCountItemDto } from '../dto/add-count-item.dto';
-import {
-  InboundReservationRelease,
-  ReservationReleasePreview,
-  StockRemoval,
-} from '../../inbound/kernel/inbound-reservation-release.port';
+import { InboundReservationRelease, StockRemoval } from '../../inbound/kernel/inbound-reservation-release.port';
+
+/** 완료가 한 상품에 적용할 차이 — 늘어나는 자리의 합과 줄어드는 자리의 합 */
+interface PlannedStockChange {
+  skuId: string;
+  warehouseId: string;
+  up: number;
+  down: number;
+}
 
 @Injectable()
 export class StocktakingService {
@@ -437,22 +440,13 @@ export class StocktakingService {
     return { session, line, ledger };
   }
 
-  /** 완료가 재고를 잠글 상품 전부 — 예약을 놓으며 함께 잠가 뒤의 잠금이 순서를 뒤집지 않게 한다. */
-  private async sessionSkuIds(tx: DbTx, sessionId: string): Promise<string[]> {
-    const rows = await tx
-      .selectDistinct({ skuId: wmsTables.stocktakingLines.skuId })
-      .from(wmsTables.stocktakingLines)
-      .where(eq(wmsTables.stocktakingLines.sessionId, sessionId));
-    return rows.map((row) => row.skuId);
-  }
-
-  /** 완료가 적용할 차이를 잠그기 전에 읽어, 상품마다 순감소분을 낸다(다른 자리에서 늘면 상쇄). */
-  private async plannedRemovals(
+  /** 완료가 적용할 차이를 잠그기 전에 읽어, 상품마다 늘·줄 합을 낸다. */
+  private async plannedChanges(
     tx: DbTx,
     warehouseId: string,
     sessionId: string,
     allCounted: boolean,
-  ): Promise<StockRemoval[]> {
+  ): Promise<PlannedStockChange[]> {
     const { stocktakingLines } = wmsTables;
     const lines = await tx
       .select()
@@ -470,24 +464,81 @@ export class StocktakingService {
         lineId: line.id,
         currentOnHand: (await this.readLedger(tx, line.skuId, warehouseId, line.locationId)).qty,
       });
-    return this.removalsOf(warehouseId, reviewed, lines);
+    return this.changesOf(warehouseId, reviewed, lines);
   }
 
-  private removalsOf(
+  private changesOf(
     warehouseId: string,
     reviewed: readonly { lineId: string; currentOnHand: number }[],
     lines: readonly { id: string; skuId: string; countedQuantity: number | null }[],
-  ): StockRemoval[] {
+  ): PlannedStockChange[] {
     const onHand = new Map(reviewed.map((row) => [row.lineId, row.currentOnHand]));
-    const net = new Map<string, number>();
+    const bySku = new Map<string, PlannedStockChange>();
     for (const line of lines) {
       const current = onHand.get(line.id);
       if (current === undefined || line.countedQuantity === null) continue;
-      net.set(line.skuId, (net.get(line.skuId) ?? 0) + line.countedQuantity - current);
+      const delta = line.countedQuantity - current;
+      const change = bySku.get(line.skuId) ?? { skuId: line.skuId, warehouseId, up: 0, down: 0 };
+      if (delta > 0) change.up += delta;
+      else change.down -= delta;
+      bySku.set(line.skuId, change);
     }
-    return [...net]
-      .filter(([, delta]) => delta < 0)
-      .map(([skuId, delta]) => ({ skuId, warehouseId, quantity: -delta }));
+    return [...bySku.values()];
+  }
+
+  /** 상품마다 순감소분(다른 자리에서 늘면 상쇄). */
+  private removalsOf(changes: readonly PlannedStockChange[]): StockRemoval[] {
+    return changes
+      .filter((change) => change.down > change.up)
+      .map((change) => ({ skuId: change.skuId, warehouseId: change.warehouseId, quantity: change.down - change.up }));
+  }
+
+  /** 줄어드는 상품마다 어느 주문이 재고를 잃는가 — 영향이 없는 상품은 뺀다. */
+  private async reservationImpactOf(
+    removals: readonly StockRemoval[],
+    tx: DbTx,
+  ): Promise<StocktakingReservationImpact[]> {
+    const impact: StocktakingReservationImpact[] = [];
+    for (const removal of removals) {
+      const preview = await this.reservations.preview(removal, tx);
+      if (preview.quantity > 0 || preview.missingQty > 0) impact.push({ skuId: removal.skuId, ...preview });
+    }
+    return impact;
+  }
+
+  /**
+   * 완료가 바꿀 재고로 배정이 바뀔 상자를 (SKU, 창고) 잠금보다 먼저 잠근다(상자 → 재고, 설계 §10). 예약은 놓지 않는다 —
+   * 줄마다의 원장 이벤트 뒤 맞추기가 놓는다. 줄마다 따로 적용하므로 지나는 재고는 (지금 − 줄 합) ~ (지금 + 늘 합) 사이다.
+   * 배정은 재고에 단조라 그 두 끝에서 바뀔 상자를 잠그면 중간에 바뀔 상자도 다 들어간다.
+   */
+  private async lockAllocationBoxes(changes: readonly PlannedStockChange[], tx: DbTx): Promise<void> {
+    const lowest = changes
+      .filter((change) => change.down > 0)
+      .map(({ skuId, warehouseId, down }) => ({ skuId, warehouseId, delta: -down }));
+    const highest = changes
+      .filter((change) => change.up > 0)
+      .map(({ skuId, warehouseId, up }) => ({ skuId, warehouseId, delta: up }));
+    await this.commandService.lockAllocationBoxes(lowest, tx);
+    await this.commandService.lockAllocationBoxes(highest, tx);
+  }
+
+  /** 검토(수량·원장)에 «어느 주문이 재고를 잃는가»를 더하고 둘을 함께 토큰에 싣는다. 재고 잠금 아래에서 부른다. */
+  private async reviewWithImpact(tx: DbTx, sessionId: string) {
+    const review = await this.reviewCounts(tx, sessionId);
+    const reservationImpact = await this.reservationImpactOf(
+      this.removalsOf(this.changesOf(review.session.warehouseId, review.reviewed, review.lines)),
+      tx,
+    );
+    return {
+      ...review,
+      reservationImpact,
+      previewToken: stocktakingPreviewToken(
+        review.session.id,
+        review.session.revision,
+        review.reviewed,
+        reservationImpact,
+      ),
+    };
   }
 
   private async readLedger(tx: DbTx, skuId: string, warehouseId: string, locationId: string | null) {
@@ -609,14 +660,9 @@ export class StocktakingService {
     return this.dbService.run(async (tx) => {
       if (dto.contractVersion === 2) {
         // V2 always reviews every registered line; a caller's variance filter is not completion scope.
-        const review = await this.reviewCounts(tx, sessionId);
-        const reservationImpact: (ReservationReleasePreview & { skuId: string })[] = [];
-        for (const removal of this.removalsOf(review.session.warehouseId, review.reviewed, review.lines)) {
-          const impact = await this.reservations.preview(removal, tx);
-          if (impact.quantity > 0 || impact.missingQty > 0) reservationImpact.push({ skuId: removal.skuId, ...impact });
-        }
+        const review = await this.reviewWithImpact(tx, sessionId);
         return {
-          reservationImpact,
+          reservationImpact: review.reservationImpact,
           adjustmentsCreated: review.preview.length,
           eventsPosted: 0,
           message: '수량을 확인했어요.',
@@ -688,15 +734,14 @@ export class StocktakingService {
       if (!session) throw new NotFoundException(`Session ${sessionId} not found`);
       if (session.status !== 'in_progress') throw new BadRequestException(`Session is not in progress`);
 
-      // 줄어드는 재고를 잡은 예약을 먼저 놓는다 — 출고와 같은 순서(상자 → 재고)로 잠그려고 재고 잠금보다 앞에 둔다.
-      // 그 사이 재고가 움직였으면 아래 검토가 다시 세라고 거절해 이 트랜잭션째 되돌린다.
-      const reservationImpact = await this.reservations.releaseAvailable(
-        await this.plannedRemovals(tx, session.warehouseId, sessionId, dto?.contractVersion === 2),
-        `stocktaking:${sessionId}`,
+      // 예약을 미리 놓지 않는다 — 실물을 줄이면(가드 없이) 맞추기가 순서가 가장 뒤인 draft 줄부터 놓는다(설계 §6).
+      // 그 상자는 출고와 같은 순서(상자 → 재고)로 재고 잠금보다 먼저 잠근다.
+      await this.lockAllocationBoxes(
+        await this.plannedChanges(tx, session.warehouseId, sessionId, dto?.contractVersion === 2),
         tx,
-        await this.sessionSkuIds(tx, sessionId),
       );
-      const review = dto?.contractVersion === 2 ? await this.reviewCounts(tx, sessionId) : undefined;
+      // 재고를 잠근 뒤 다시 본다 — 검토한 사람이 본 수량·원장·«잃는 주문»이 그사이 바뀌었으면 토큰이 달라 되돌린다.
+      const review = dto?.contractVersion === 2 ? await this.reviewWithImpact(tx, sessionId) : undefined;
       if (review && (!dto?.previewToken || dto.previewToken !== review.previewToken))
         throw new StocktakingConflict('STOCKTAKING_PREVIEW_STALE');
       let lines = review?.lines;
@@ -723,12 +768,13 @@ export class StocktakingService {
             .where(eq(stocktakingLines.sessionId, sessionId))
             .for('update');
       }
-      // 재고를 잠근 뒤 다시 본다 — 앞에서 놓을 것이 없어 아무것도 잠그지 않았거나 그사이 재고가 움직였으면
-      // 다른 예약이 끼어들었을 수 있다. 재고를 쥔 채 상자를 잠그면 순서가 뒤집히므로 놓지 않고 되돌린다.
-      for (const removal of await this.plannedRemovals(tx, session.warehouseId, sessionId, !!review)) {
-        if ((await this.reservations.preview(removal, tx)).quantity > 0)
-          throw new StocktakingConflict('STOCKTAKING_PREVIEW_STALE');
-      }
+      // 검토 토큰이 없는 옛 계약은 잠근 뒤의 영향을 그대로 알린다(비교할 미리 본 값이 없다)
+      const reservationImpact =
+        review?.reservationImpact ??
+        (await this.reservationImpactOf(
+          this.removalsOf(await this.plannedChanges(tx, session.warehouseId, sessionId, false)),
+          tx,
+        ));
 
       const reviewedCounts = new Map(review?.reviewed.map((count) => [count.lineId, count]));
       let adjustmentsApplied = 0;
@@ -780,11 +826,15 @@ export class StocktakingService {
             })
             .onConflictDoNothing({ target: stocktakingAdjustments.lineId });
 
+          // 실물이 고정분보다 적어졌으면 막지 않고 알린다 — draft 줄은 맞추기가 이미 놓았고, 남은 모자람은 작업 중인 상자의 몫이다
           if (delta < 0) {
-            const bal = await readWarehouseReservationBalance(tx, line.skuId, session.warehouseId);
-            if (bal.onHand < bal.reserved) {
+            const { missingQty } = await this.reservations.preview(
+              { skuId: line.skuId, warehouseId: session.warehouseId, quantity: 0 },
+              tx,
+            );
+            if (missingQty > 0) {
               this.logger.warn(
-                `실사 하향으로 on_hand<reserved: sku=${line.skuId} wh=${session.warehouseId} on_hand=${bal.onHand} reserved=${bal.reserved} — 대사잡·후속 예약 정리 필요`,
+                `실사 하향으로 실물이 작업 중인 주문의 예약(고정분)보다 ${missingQty}개 적다: sku=${line.skuId} wh=${session.warehouseId} — 작업 중인 상자는 피킹 때 결품으로 처리해야 한다`,
               );
             }
           }
@@ -886,7 +936,6 @@ export class StocktakingService {
       lines,
       reviewed,
       preview,
-      previewToken: stocktakingPreviewToken(session.id, session.revision, reviewed),
     };
   }
 

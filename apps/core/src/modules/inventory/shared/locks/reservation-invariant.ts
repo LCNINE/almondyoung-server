@@ -1,42 +1,38 @@
 import { ConflictException } from '@nestjs/common';
 import { DbTx } from '../../schema/inventory.schema';
 import { readWarehouseAvailability, violatesAvailability } from '../availability/warehouse-availability';
+import { StockAllocationPort } from '../ports/stock-allocation.port';
 
 /**
- * 예약 불변식 — 가용재고 정의는 availability 모듈이 소유한다. 여기는 그 정의를
- * "ON_HAND 를 뺄 수 있는가"라는 질문으로 감싸는 얇은 층이다.
+ * 재고를 줄일 때 지키는 불변식 (재고 배정 설계 §6).
  *
- * export 이름은 호출처 5곳(stock-event.store · inventory-command · stocktaking)을
- * 건드리지 않으려고 유지한다.
+ * 지키는 것은 **고정분**(작업에 들어간 상자가 쥔 확정 예약)뿐이다. 그 위의 draft 줄 예약은 막지 않는다 —
+ * 차감 뒤 원장이 바뀌면 맞추기(`StockAllocationPort.settleAfterLedger`)가 순서가 가장 뒤인 줄부터 놓는다.
+ * 고정분은 출고 쪽이 정의하므로 포트로 묻는다.
  */
 
-/** 창고 grain ON_HAND 원장 합·confirmed 예약 합 (단일 statement 원자 읽기 — torn read 방지). */
-export async function readWarehouseReservationBalance(
-  trx: DbTx,
-  skuId: string,
-  warehouseId: string,
-): Promise<{ onHand: number; reserved: number }> {
-  const { onHand, reserved } = await readWarehouseAvailability(trx, skuId, warehouseId);
-  return { onHand, reserved };
+/** 차감 뒤 창고 ON_HAND 합이 지켜야 할 몫(고정분)보다 적어지면 true. */
+export function violatesReservationInvariant(onHandSum: number, protectedSum: number, removingQty: number): boolean {
+  return violatesAvailability(onHandSum, protectedSum, removingQty);
 }
 
-/** 차감/이동 후 창고 ON_HAND 합이 confirmed 예약 합보다 적어지면 true. */
-export function violatesReservationInvariant(onHandSum: number, reservedSum: number, removingQty: number): boolean {
-  return violatesAvailability(onHandSum, reservedSum, removingQty);
-}
-
-/** 락 획득 후 호출. 창고 합산 예약 불변식 위반 시 409(ConflictException). */
+/**
+ * 차감 뒤 실물이 **고정분**보다 적어지면 409. 그 위의 draft 예약은 맞추기가 순서 뒤부터 놓는다.
+ * (SKU, 창고) 잠금을 잡은 뒤 부른다 — 그 잠금 아래에서는 원장이 움직이지 않는다.
+ */
 export async function assertReservationInvariant(
   trx: DbTx,
+  allocation: StockAllocationPort,
   skuId: string,
   warehouseId: string,
   removingQty: number,
 ): Promise<void> {
-  const { onHand, reserved } = await readWarehouseReservationBalance(trx, skuId, warehouseId);
-  if (violatesReservationInvariant(onHand, reserved, removingQty)) {
+  const { onHand } = await readWarehouseAvailability(trx, skuId, warehouseId);
+  const pinned = await allocation.pinnedQty({ skuId, warehouseId }, trx);
+  if (violatesReservationInvariant(onHand, pinned, removingQty)) {
     throw new ConflictException(
-      `주문이 잡아 둔 재고라 줄일 수 없습니다(창고 재고 ${onHand}, 줄일 수량 ${removingQty}, 주문 예약 ${reserved}). ` +
-        '실물이 없으면 실사로 그 위치를 세어 맞추세요 — 잡아 둔 주문은 다시 재고를 기다립니다.',
+      `작업 중인 주문이 잡아 둔 재고라 줄일 수 없습니다(창고 재고 ${onHand}, 줄일 수량 ${removingQty}, 작업 중 예약 ${pinned}). ` +
+        '실물이 없으면 실사로 그 위치를 세어 맞추세요 — 작업 중인 상자는 피킹 때 결품으로 처리합니다.',
     );
   }
 }

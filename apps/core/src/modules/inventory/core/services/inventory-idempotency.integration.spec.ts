@@ -17,7 +17,6 @@ import { MovementService } from '../../movement/services/movement.service';
 import { ConflictError } from '@app/shared';
 import { DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
-import { reservationReleaseFor } from '../../inbound/services/__fixtures__/inbound-harness';
 import { BatchControlledStockGuard } from './batch-controlled-stock.guard';
 import { StockEventStore } from '../repositories/stock-event.store';
 import { DeferredStockAllocation } from '../../shared/ports/stock-allocation.port';
@@ -68,13 +67,7 @@ describeIfDb('inventory idempotency (DB integration, rollback-only)', () => {
       skuCatalog,
       eventStore,
       idempotency,
-      new InboundReceiptKernel(
-        command,
-        location,
-        eventStore,
-        new BatchControlledStockGuard(),
-        reservationReleaseFor(dbService, sellable),
-      ),
+      new InboundReceiptKernel(command, location, eventStore, new BatchControlledStockGuard()),
       new InboundArrivalFollowUp(new DeferredArrivalReservations()),
     );
     const module = await Test.createTestingModule({

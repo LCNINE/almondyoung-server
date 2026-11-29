@@ -35,11 +35,6 @@ import { InboundService } from '../../apps/core/src/modules/inventory/inbound/se
 import { InventoryIdempotencyService } from '../../apps/core/src/modules/inventory/core/services/inventory-idempotency.service';
 import { InboundReceiptKernel } from '../../apps/core/src/modules/inventory/inbound/kernel/inbound-receipt.kernel';
 import { BatchControlledStockGuard } from '../../apps/core/src/modules/inventory/core/services/batch-controlled-stock.guard';
-import { UnifiedReservationService } from '../../apps/core/src/modules/inventory/shared/services/unified-reservation.service';
-import { StockRemovalReservations } from '../../apps/core/src/modules/fulfillment/stock-removal/stock-removal-reservations';
-import { ShipmentReservationService } from '../../apps/core/src/modules/fulfillment/services/shipment-reservation.service';
-import { FulfillmentProgressService } from '../../apps/core/src/modules/fulfillment/services/fulfillment-progress.service';
-import { FulfillmentInvariantService } from '../../apps/core/src/modules/fulfillment/services/fulfillment-invariant.service';
 import { InboundArrivalFollowUp } from '../../apps/core/src/modules/inventory/inbound/services/inbound-arrival-follow-up';
 import { DeferredArrivalReservations } from '../../apps/core/src/modules/inventory/inbound/kernel/inbound-arrival-reservations.port';
 
@@ -98,20 +93,7 @@ async function main() {
     skuCatalog,
     eventStore,
     idempotency,
-    new InboundReceiptKernel(
-      command,
-      location,
-      eventStore,
-      new BatchControlledStockGuard(),
-      new StockRemovalReservations(
-        new ShipmentReservationService(
-          dbService,
-          new UnifiedReservationService(dbService, sellable),
-          new FulfillmentProgressService(),
-          new FulfillmentInvariantService(),
-        ),
-      ),
-    ),
+    new InboundReceiptKernel(command, location, eventStore, new BatchControlledStockGuard()),
     new InboundArrivalFollowUp(new DeferredArrivalReservations()),
   );
 

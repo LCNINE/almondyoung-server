@@ -65,7 +65,7 @@ describeIfDb('inbound workflow capability → native runner → Core HTTP → Po
             catalog,
             eventStore,
             idempotency,
-            new InboundReceiptKernel(command, location, eventStore, guard, reservations),
+            new InboundReceiptKernel(command, location, eventStore, guard),
             new InboundArrivalFollowUp(new DeferredArrivalReservations()),
           ),
         },

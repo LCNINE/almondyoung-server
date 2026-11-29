@@ -5,6 +5,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { InboundService } from '../../inventory/inbound/services/inbound.service';
 import {
+  buildWiring,
   Database,
   dbServiceFor,
   inRollbackTx,
@@ -13,12 +14,14 @@ import {
   makeInboundService,
 } from '../../inventory/inbound/services/__fixtures__/inbound-harness';
 import { InboundReceiptStateReader } from '../../inventory/inbound/services/inbound-receipt-state.reader';
+import { InboundReservationRelease } from '../../inventory/inbound/kernel/inbound-reservation-release.port';
 import { readWarehouseAvailability } from '../../inventory/shared/availability/warehouse-availability';
 import {
   seedHolder,
   seedMatching,
   seedSalesOrder,
   seedSku,
+  receiveStock,
   seedWarehouseWithZone,
   wireLogistics,
   Wired,
@@ -27,13 +30,14 @@ import {
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 
-describeIfDb('입고 취소·회송이 놓는 예약 (DB integration)', () => {
+describeIfDb('재고가 줄 때 — 고정분만 지키고 draft 줄은 맞추기가 뒤에서부터 놓는다 (DB integration)', () => {
   jest.setTimeout(120_000);
   let client: postgres.Sql;
   let db: Database;
   let wired: Wired;
   let inbound: InboundService;
   let states: InboundReceiptStateReader;
+  let reservations: InboundReservationRelease;
 
   beforeAll(() => {
     client = postgres(DATABASE_URL as string, { max: 1 });
@@ -41,6 +45,7 @@ describeIfDb('입고 취소·회송이 놓는 예약 (DB integration)', () => {
     wired = wireLogistics(dbServiceFor(db), 'v2');
     inbound = makeInboundService(db);
     states = makeInboundReceiptStateReader(db);
+    reservations = buildWiring(db).reservations;
   });
 
   afterAll(async () => {
@@ -50,6 +55,8 @@ describeIfDb('입고 취소·회송이 놓는 예약 (DB integration)', () => {
   interface World {
     warehouseId: string;
     skuId: string;
+    /** 입고 대기가 아닌 평소 선반 — 일반 차감(adjustDown)이 고를 수 있는 재고를 둔다 */
+    locationId: string;
   }
   interface Box {
     lineId: string;
@@ -59,10 +66,10 @@ describeIfDb('입고 취소·회송이 놓는 예약 (DB integration)', () => {
   }
 
   async function seedWorld(tx: DbTx): Promise<World> {
-    const { warehouseId } = await seedWarehouseWithZone(tx);
+    const { warehouseId, locationId } = await seedWarehouseWithZone(tx);
     const { holderId } = await seedHolder(tx);
     const { skuId } = await seedSku(tx, holderId);
-    return { warehouseId, skuId };
+    return { warehouseId, skuId, locationId };
   }
 
   /** 주문 하나를 상자로 만들고 재고 대기 순번을 `at` 으로 맞춘다. */
@@ -136,6 +143,33 @@ describeIfDb('입고 취소·회송이 놓는 예약 (DB integration)', () => {
 
   const availability = (tx: DbTx, world: World) => readWarehouseAvailability(tx, world.skuId, world.warehouseId);
 
+  /** 선반에 재고를 둔다(입고 회차 없이 원장만) — 입고 대기 보호를 받지 않아 일반 차감이 줄일 수 있다 */
+  const stockOnShelf = (tx: DbTx, world: World, quantity: number) =>
+    receiveStock(wired.command, tx, {
+      skuId: world.skuId,
+      warehouseId: world.warehouseId,
+      locationId: world.locationId,
+      quantity,
+    });
+
+  const adjustDown = (tx: DbTx, world: World, quantity: number) =>
+    wired.command.adjustDown(
+      {
+        skuId: world.skuId,
+        warehouseId: world.warehouseId,
+        quantity,
+        reason: 'it-deduct',
+        idempotencyKey: randomUUID(),
+      },
+      tx,
+    );
+
+  /** 상자가 작업에 들어갔다 — 그 줄의 예약이 고정분이 된다 */
+  const markPlanned = (tx: DbTx, box: Box) =>
+    tx.update(wmsTables.shipments).set({ status: 'planned' }).where(eq(wmsTables.shipments.id, box.shipmentId));
+
+  const PINNED_REFUSAL = '작업 중인 주문이 잡아 둔 재고라 줄일 수 없습니다';
+
   it('예약된 입고도 취소되고, 예약·상자·원장이 입고 전으로 돌아간다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx);
@@ -176,24 +210,24 @@ describeIfDb('입고 취소·회송이 놓는 예약 (DB integration)', () => {
     });
   });
 
-  it('못 나가는 상자에서 먼저, 그다음 뒤에 온 주문에서 부족한 만큼만 놓는다', async () => {
+  it('입고 취소로 줄어든 만큼 순서가 가장 뒤인 draft 줄부터 잃는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx);
       const early = await addOrder(tx, world, 2, '2026-01-01T00:00:00Z');
       const late = await addOrder(tx, world, 2, '2026-01-02T00:00:00Z');
-      // 입고가 같은 트랜잭션에서 발견 순으로 배정하므로(원장 → 맞추기) 덜 받은 상자는 가장 늦게 발견한 주문이다
+      // 가장 늦게 발견한 주문 — 순서가 맨 뒤라 덜 받는다(못 나가는 상자)
       const short = await addOrder(tx, world, 5, '2026-01-03T00:00:00Z');
       await receive(tx, world, 2);
-      await reserve(tx, early);
       const { lineId } = await receive(tx, world, 3);
-      await reserve(tx, late);
-      await reserve(tx, short);
+      expect(await boxOf(tx, early)).toEqual({ box: 2, confirmed: 2 });
+      expect(await boxOf(tx, late)).toEqual({ box: 2, confirmed: 2 });
       expect(await boxOf(tx, short)).toEqual({ box: 1, confirmed: 1 });
       const state = await states.getLineState({ lineId, warehouseId: world.warehouseId }, tx);
-      expect(state.cancelReservations).toMatchObject({ orderCount: 2, quantity: 3 });
+      expect(state.cancelReservations).toEqual({ orderCount: 2, quantity: 3, missingQty: 0, heldBy: [] });
 
       await cancel(tx, lineId, 3);
 
+      // 맨 뒤(short) 1개 → 그 앞(late) 2개 순으로 잃는다
       expect(await boxOf(tx, short)).toEqual({ box: 0, confirmed: 0 });
       expect(await boxOf(tx, late)).toEqual({ box: 0, confirmed: 0 });
       expect(await boxOf(tx, early)).toEqual({ box: 2, confirmed: 2 });
@@ -201,24 +235,17 @@ describeIfDb('입고 취소·회송이 놓는 예약 (DB integration)', () => {
     });
   });
 
-  it('우선할당한 주문의 예약은 다른 주문이 놓은 뒤에야 놓는다', async () => {
+  it('우선 순위 주문의 줄은 순서가 앞이라 뒤에 발견한 보통 주문보다 나중에 잃는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx);
       const priority = await addOrder(tx, world, 2, '2026-01-02T00:00:00Z');
       const normal = await addOrder(tx, world, 2, '2026-01-01T00:00:00Z');
-      await tx
-        .update(wmsTables.fulfillmentOrders)
-        .set({ stockAllocation: 'priority' })
-        .where(eq(wmsTables.fulfillmentOrders.id, priority.fulfillmentOrderId));
-      // 우선할당 명령(StockPriorityManager)처럼 배정 순위도 함께 쓴다 — 재고 배정은 항목의 순위를 본다
       await tx
         .update(wmsTables.fulfillmentOrderItems)
         .set({ allocationTier: 'priority' })
         .where(eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, priority.fulfillmentOrderId));
       await receive(tx, world, 2);
       const { lineId } = await receive(tx, world, 2);
-      await reserve(tx, priority);
-      await reserve(tx, normal);
 
       await cancel(tx, lineId, 2);
 
@@ -227,18 +254,13 @@ describeIfDb('입고 취소·회송이 놓는 예약 (DB integration)', () => {
     });
   });
 
-  it('출고 준비에 들어간 주문이 잡은 재고면 주문번호로 거절하고 아무것도 바꾸지 않는다', async () => {
+  it('작업 중인 주문이 잡은 재고까지 파고드는 취소는 409 이고 아무것도 바꾸지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx);
       const planned = await addOrder(tx, world, 3, '2026-01-01T00:00:00Z');
       const draft = await addOrder(tx, world, 1, '2026-01-02T00:00:00Z');
       const { lineId } = await receive(tx, world, 4);
-      await reserve(tx, planned);
-      await reserve(tx, draft);
-      await tx
-        .update(wmsTables.shipments)
-        .set({ status: 'planned' })
-        .where(eq(wmsTables.shipments.id, planned.shipmentId));
+      await markPlanned(tx, planned);
       const state = await states.getLineState({ lineId, warehouseId: world.warehouseId }, tx);
       expect(state.cancelReservations).toEqual({
         orderCount: 1,
@@ -247,9 +269,7 @@ describeIfDb('입고 취소·회송이 놓는 예약 (DB integration)', () => {
         heldBy: [{ orderNo: planned.orderNo, quantity: 3 }],
       });
 
-      await expect(tx.transaction((sp) => cancel(sp as unknown as DbTx, lineId, 4))).rejects.toThrow(
-        `${planned.orderNo} 3개`,
-      );
+      await expect(tx.transaction((sp) => cancel(sp as unknown as DbTx, lineId, 4))).rejects.toThrow(PINNED_REFUSAL);
 
       expect(await boxOf(tx, draft)).toEqual({ box: 1, confirmed: 1 });
       expect(await availability(tx, world)).toEqual({ onHand: 4, reserved: 4, available: 0 });
@@ -304,11 +324,11 @@ describeIfDb('입고 취소·회송이 놓는 예약 (DB integration)', () => {
     });
   });
 
-  it('여러 줄을 한꺼번에 취소하면 줄마다의 예약을 한 번에 놓는다', async () => {
+  it('여러 줄을 한꺼번에 취소하면 상자를 먼저 한 번에 잠그고(예약은 놓지 않는다), 줄마다 원장을 되돌린 뒤 맞춘다', async () => {
     await inRollbackTx(db, async (tx) => {
       const first = await seedWorld(tx);
       const { holderId } = await seedHolder(tx);
-      const second: World = { warehouseId: first.warehouseId, skuId: (await seedSku(tx, holderId)).skuId };
+      const second: World = { ...first, skuId: (await seedSku(tx, holderId)).skuId };
       const boxes = [
         await addOrder(tx, first, 2, '2026-01-01T00:00:00Z'),
         await addOrder(tx, second, 3, '2026-01-02T00:00:00Z'),
@@ -323,11 +343,11 @@ describeIfDb('입고 취소·회송이 놓는 예약 (DB integration)', () => {
         },
         tx,
       );
-      for (const box of boxes) await reserve(tx, box);
       const ids = arrival.lines.map((line) => line.id);
 
-      await kernel.releaseForCancel(ids, tx);
-      for (const box of boxes) expect((await boxOf(tx, box)).confirmed).toBe(0);
+      await kernel.lockBoxesForCancel(ids, tx);
+      expect((await boxOf(tx, boxes[0])).confirmed).toBe(2);
+      expect((await boxOf(tx, boxes[1])).confirmed).toBe(3);
       for (const receiptLineId of ids) {
         await kernel.cancelLine({ receiptLineId, expected: { source: 'inbound_shipment' } }, tx);
       }
@@ -350,6 +370,102 @@ describeIfDb('입고 취소·회송이 놓는 예약 (DB integration)', () => {
       await inbound.cancelInbound(dto, tx);
       await inbound.cancelInbound(dto, tx);
       expect(await availability(tx, world)).toEqual({ onHand: 5, reserved: 3, available: 2 });
+    });
+  });
+
+  it('draft 주문이 쥔 재고는 줄일 수 있고, 순서가 가장 뒤인 줄이 잃는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx);
+      const a = await addOrder(tx, world, 3, '2026-01-01T00:00:00Z');
+      const b = await addOrder(tx, world, 2, '2026-01-02T00:00:00Z');
+      await stockOnShelf(tx, world, 5);
+      expect(await boxOf(tx, a)).toEqual({ box: 3, confirmed: 3 });
+      expect(await boxOf(tx, b)).toEqual({ box: 2, confirmed: 2 });
+
+      await adjustDown(tx, world, 2);
+
+      expect(await boxOf(tx, a)).toEqual({ box: 3, confirmed: 3 });
+      expect(await boxOf(tx, b)).toEqual({ box: 0, confirmed: 0 });
+      expect(await availability(tx, world)).toEqual({ onHand: 3, reserved: 3, available: 0 });
+    });
+  });
+
+  it('고정분 아래로 내려가는 차감은 409 다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx);
+      const planned = await addOrder(tx, world, 4, '2026-01-01T00:00:00Z');
+      await stockOnShelf(tx, world, 5);
+      await markPlanned(tx, planned);
+
+      await expect(tx.transaction((sp) => adjustDown(sp as unknown as DbTx, world, 2))).rejects.toThrow(PINNED_REFUSAL);
+
+      expect(await boxOf(tx, planned)).toEqual({ box: 4, confirmed: 4 });
+      expect(await availability(tx, world)).toEqual({ onHand: 5, reserved: 4, available: 1 });
+      // 고정분까지만은 줄일 수 있다
+      await adjustDown(tx, world, 1);
+      expect(await availability(tx, world)).toEqual({ onHand: 4, reserved: 4, available: 0 });
+    });
+  });
+
+  it('입고 취소는 예약을 따로 풀지 않고 원장을 되돌린 뒤 맞춰진다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx);
+      const box = await addOrder(tx, world, 3, '2026-01-01T00:00:00Z');
+      const { lineId } = await receive(tx, world, 3);
+      expect(await boxOf(tx, box)).toEqual({ box: 3, confirmed: 3 });
+
+      await cancel(tx, lineId, 3);
+
+      const [reversal] = await tx
+        .select({ id: wmsTables.stockEvents.id })
+        .from(wmsTables.stockEvents)
+        .innerJoin(
+          wmsTables.inboundReceiptLines,
+          eq(wmsTables.inboundReceiptLines.eventId, wmsTables.stockEvents.reversalOfEventId),
+        )
+        .where(eq(wmsTables.inboundReceiptLines.id, lineId));
+      const released = await tx
+        .select({ stateReason: wmsTables.stockReservations.stateReason })
+        .from(wmsTables.stockReservations)
+        .where(
+          and(
+            eq(wmsTables.stockReservations.shipmentLineId, box.lineId),
+            eq(wmsTables.stockReservations.status, 'released'),
+          ),
+        );
+      // 놓은 것은 맞추기다 — 사유가 입고 취소 명령이 아니라 그 역분개 이벤트를 가리킨다
+      expect(released.map((row) => row.stateReason)).toEqual([`alloc:ledger:${reversal.id}`]);
+      expect(await boxOf(tx, box)).toEqual({ box: 0, confirmed: 0 });
+    });
+  });
+
+  it('preview 는 실제 차감 뒤 잃는 주문과 같은 답을 낸다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx);
+      const boxes = [
+        await addOrder(tx, world, 2, '2026-01-01T00:00:00Z'),
+        await addOrder(tx, world, 2, '2026-01-02T00:00:00Z'),
+        await addOrder(tx, world, 3, '2026-01-03T00:00:00Z'),
+        await addOrder(tx, world, 1, '2026-01-04T00:00:00Z'),
+      ];
+      await stockOnShelf(tx, world, 8);
+      const removal = { skuId: world.skuId, warehouseId: world.warehouseId, quantity: 5 };
+      const before = new Map<string, number>();
+      for (const box of boxes) before.set(box.lineId, (await boxOf(tx, box)).confirmed);
+
+      const preview = await reservations.preview(removal, tx);
+      await adjustDown(tx, world, removal.quantity);
+
+      const losing: Box[] = [];
+      let lost = 0;
+      for (const box of boxes) {
+        const loss = (before.get(box.lineId) ?? 0) - (await boxOf(tx, box)).confirmed;
+        if (loss > 0) losing.push(box);
+        lost += Math.max(0, loss);
+      }
+      // 8 → 3: 맨 앞 줄 2·둘째 줄 1 만 남는다 — 둘째(일부)·셋째·넷째 주문이 잃는다
+      expect(losing.map((box) => box.orderNo)).toEqual(boxes.slice(1).map((box) => box.orderNo));
+      expect(preview).toEqual({ orderCount: losing.length, quantity: lost, missingQty: 0, heldBy: [] });
     });
   });
 });
