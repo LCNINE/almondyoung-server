@@ -23,6 +23,7 @@ import { FulfillmentCommandService } from './fulfillment-command.service';
 import { FulfillmentInvariantService } from './fulfillment-invariant.service';
 import { FulfillmentWorkflowGate } from './fulfillment-workflow-gate.service';
 import { ShipmentPlanningService } from './shipment-planning.service';
+import { setFillOrder } from '../stock-allocation/__support__/allocation-world';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -103,8 +104,26 @@ describeIfDb('재고 대기 순번 (reservation queue key, DB integration)', () 
     return { line, shipment };
   }
 
+  /**
+   * 라인의 대기 순번(created_at)과 그 주문의 발견 시각(`sales_orders.created_at`)을 함께 `at` 으로 맞춘다.
+   * 상자를 열 때도 배정을 맞추는데, 한 트랜잭션 안에서는 발견 시각이 모두 같아 그 순서가 난수로 갈린다.
+   */
   async function setCreatedAt(tx: DbTx, lineId: string, at: Date) {
-    await tx.update(wmsTables.shipmentLines).set({ createdAt: at }).where(eq(wmsTables.shipmentLines.id, lineId));
+    const [line] = await tx
+      .update(wmsTables.shipmentLines)
+      .set({ createdAt: at })
+      .where(eq(wmsTables.shipmentLines.id, lineId))
+      .returning({ itemId: wmsTables.shipmentLines.fulfillmentOrderItemId });
+    const [item] = await tx
+      .select({ salesOrderId: wmsTables.fulfillmentOrderItems.salesOrderId })
+      .from(wmsTables.fulfillmentOrderItems)
+      .where(eq(wmsTables.fulfillmentOrderItems.id, line.itemId));
+    if (item.salesOrderId) {
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ createdAt: at })
+        .where(eq(wmsTables.salesOrders.id, item.salesOrderId));
+    }
   }
 
   /** 재고를 `qty` 만큼 더한다 — (sku, 창고, 위치, 상태) 한 행이라 있으면 올리고 없으면 만든다. */
@@ -173,6 +192,9 @@ describeIfDb('재고 대기 순번 (reservation queue key, DB integration)', () 
         tx,
       );
       const aTargetLineId = split.target.lines[0].id;
+      // 원래 상자에 남는 줄이 먼저 받는다(설계 §2 ③) — 분할이 채우는 순서를 정하기 전까지 직접 적는다.
+      // 적지 않으면 뒤에서 상자를 열 때의 맞추기가 같은 항목의 두 줄을 줄 id(난수)로 갈라 재고를 옮길 수 있다
+      await setFillOrder(tx, aTargetLineId, 1);
 
       // 주문 B(2026-10-05): 같은 SKU 수량 1, 예약 0 (재고는 A 가 다 가져갔다)
       const b = await addOrder(tx, world, 1);
@@ -213,6 +235,9 @@ describeIfDb('재고 대기 순번 (reservation queue key, DB integration)', () 
         tx,
       );
       const aTargetLineId = split.target.lines[0].id;
+      // 원래 상자에 남는 줄이 먼저 받는다(설계 §2 ③) — 분할이 채우는 순서를 정하기 전까지 직접 적는다.
+      // 적지 않으면 뒤에서 상자를 열 때의 맞추기가 같은 항목의 두 줄을 줄 id(난수)로 갈라 재고를 옮길 수 있다
+      await setFillOrder(tx, aTargetLineId, 1);
 
       // 주문 B(2026-10-05): 같은 SKU 수량 1, 예약 0
       const b = await addOrder(tx, world, 1);

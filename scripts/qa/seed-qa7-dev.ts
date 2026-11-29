@@ -35,8 +35,6 @@ import { InboundService } from '../../apps/core/src/modules/inventory/inbound/se
 import { InventoryIdempotencyService } from '../../apps/core/src/modules/inventory/core/services/inventory-idempotency.service';
 import { InboundReceiptKernel } from '../../apps/core/src/modules/inventory/inbound/kernel/inbound-receipt.kernel';
 import { BatchControlledStockGuard } from '../../apps/core/src/modules/inventory/core/services/batch-controlled-stock.guard';
-import { InboundArrivalFollowUp } from '../../apps/core/src/modules/inventory/inbound/services/inbound-arrival-follow-up';
-import { DeferredArrivalReservations } from '../../apps/core/src/modules/inventory/inbound/kernel/inbound-arrival-reservations.port';
 
 // scripts/seeding/constants/uuids.ts 의 WAREHOUSE_BUCHEON_DOMESTIC
 const WAREHOUSE_BUCHEON = '019d0001-0001-7000-a000-000000000001';
@@ -94,7 +92,6 @@ async function main() {
     eventStore,
     idempotency,
     new InboundReceiptKernel(command, location, eventStore, new BatchControlledStockGuard()),
-    new InboundArrivalFollowUp(new DeferredArrivalReservations()),
   );
 
   try {

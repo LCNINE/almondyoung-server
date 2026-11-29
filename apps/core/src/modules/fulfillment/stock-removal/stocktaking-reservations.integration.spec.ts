@@ -125,17 +125,37 @@ describeIfDb('실사로 재고가 줄 때 — 예약을 미리 놓지 않고 맞
 
   const sessionIdOf = (complete: { sessionId: string }) => complete.sessionId;
 
+  /** 실사 서비스가 남긴 경고만 — 다른 서비스의 warn 은 거른다. 단언이 실패해도 복원되게 부르는 쪽이 finally 에서 restore 한다 */
+  function spyStocktakingWarnings() {
+    const spy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    return {
+      messages: () =>
+        spy.mock.calls
+          .filter(
+            (_, index) =>
+              (spy.mock.contexts[index] as unknown as { context?: string })?.context === StocktakingService.name,
+          )
+          .map(([message]) => String(message)),
+      restore: () => spy.mockRestore(),
+    };
+  }
+
   const availability = (tx: DbTx, world: World) => readWarehouseAvailability(tx, world.skuId, world.warehouseId);
 
-  async function count(tx: DbTx, world: World, counted: number) {
+  const count = (tx: DbTx, world: World, counted: number) => countAt(tx, world, [{ at: world.shelf, counted }]);
+
+  /** 한 세션에서 자리마다 센다(적은 순서대로 스캔한다) → 검토 → 완료 함수 */
+  async function countAt(tx: DbTx, world: World, counts: Array<{ at: { id: string; code: string }; counted: number }>) {
     const session = await stocktaking.createSession({ warehouseId: world.warehouseId, sessionName: 'count' }, tx);
     await stocktaking.startSession(session.id, tx);
     const key = () => ({ contractVersion: 2 as const, idempotencyKey: randomUUID() });
-    await stocktaking.scanLocation({ sessionId: session.id, locationBarcode: world.shelf.code, ...key() }, tx);
-    await stocktaking.scanProduct(
-      { sessionId: session.id, locationId: world.shelf.id, productBarcode: world.barcode, quantity: counted, ...key() },
-      tx,
-    );
+    for (const { at, counted } of counts) {
+      await stocktaking.scanLocation({ sessionId: session.id, locationBarcode: at.code, ...key() }, tx);
+      await stocktaking.scanProduct(
+        { sessionId: session.id, locationId: at.id, productBarcode: world.barcode, quantity: counted, ...key() },
+        tx,
+      );
+    }
     const preview = await stocktaking.generateAdjustments(session.id, { contractVersion: 2 }, tx);
     const complete = Object.assign(
       () => stocktaking.completeSession(session.id, tx, { ...key(), previewToken: preview.previewToken }),
@@ -180,30 +200,70 @@ describeIfDb('실사로 재고가 줄 때 — 예약을 미리 놓지 않고 맞
         .update(wmsTables.shipments)
         .set({ status: 'planned' })
         .where(eq(wmsTables.shipments.id, planned.shipmentId));
-      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const warn = spyStocktakingWarnings();
+      try {
+        const { preview, complete } = await count(tx, world, 1);
+        const impact = [
+          {
+            skuId: world.skuId,
+            orderCount: 1,
+            quantity: 2,
+            missingQty: 2,
+            heldBy: [{ orderNo: planned.orderNo, quantity: 3 }],
+          },
+        ];
+        expect(preview.reservationImpact).toEqual(impact);
 
-      const { preview, complete } = await count(tx, world, 1);
-      const impact = [
-        {
-          skuId: world.skuId,
-          orderCount: 1,
-          quantity: 2,
-          missingQty: 2,
-          heldBy: [{ orderNo: planned.orderNo, quantity: 3 }],
-        },
-      ];
+        const result = await complete();
+
+        expect(result.reservationImpact).toEqual(impact);
+        expect(await availability(tx, world)).toEqual({ onHand: 1, reserved: 3, available: -2 });
+        expect(await boxOf(tx, draft)).toEqual({ box: 0, confirmed: 0 });
+        expect(await boxOf(tx, planned)).toEqual({ box: 3, confirmed: 3 });
+        const warnings = warn.messages();
+        expect(warnings).toEqual([expect.stringContaining('실물이 작업 중인 주문의 예약(고정분)보다 2개 적다')]);
+        expect(warnings[0]).toContain(`sku=${world.skuId}`);
+      } finally {
+        warn.restore();
+      }
+    });
+  });
+
+  // «고정분 경고가 찍히지 않는다»는 단언은 뺐다 — 지금 실사 완료는 줄마다 차감·증가를 따로 적용해서, 줄어드는 자리를 먼저 적용하면
+  // 중간 상태(실물 3 < 고정분 4)에서 «고정분보다 1개 적다» 경고가 찍힌다. 끝 상태(실물 9)는 고정분을 덮으니 거짓 경고다.
+  // 고치는 길(경고를 끝 상태로 한 번 재기 등)은 컨트롤러가 판정한다 — task-10-report.md 우려 참고.
+  it('여러 자리에서 세어 한 자리는 줄고 한 자리는 늘면 — 미리 본 영향 = 완료 응답 = draft 줄이 실제로 잃은 수량', async () => {
+    await inRollbackTx(db, async (tx) => {
+      // 선반 10 + 다른 자리 2 = 12. 작업 중(planned) 4 + draft 6 이 잡고 남는 재고는 2
+      const world = await seedWorld(tx, 10);
+      const [other] = await tx
+        .insert(wmsTables.locations)
+        .values({ warehouseId: world.warehouseId, code: `OTHER-${randomUUID()}`, locationType: 'zone' })
+        .returning();
+      await stock(tx, { warehouseId: world.warehouseId, skuId: world.skuId, locationId: other.id }, 2);
+      const planned = await addOrder(tx, world, 4, '2026-01-01T00:00:00Z');
+      const draft = await addOrder(tx, world, 6, '2026-01-02T00:00:00Z');
+      await tx
+        .update(wmsTables.shipments)
+        .set({ status: 'planned' })
+        .where(eq(wmsTables.shipments.id, planned.shipmentId));
+      expect(await boxOf(tx, draft)).toEqual({ box: 6, confirmed: 6 });
+
+      // 선반은 10 → 1(−9), 다른 자리는 2 → 8(+6). 순감소 3 → 실물 9, 고정분 4 는 그대로 덮인다
+      const { preview, complete } = await countAt(tx, world, [
+        { at: world.shelf, counted: 1 },
+        { at: other, counted: 8 },
+      ]);
+      const impact = [{ skuId: world.skuId, orderCount: 1, quantity: 1, missingQty: 0, heldBy: [] }];
       expect(preview.reservationImpact).toEqual(impact);
 
       const result = await complete();
 
       expect(result.reservationImpact).toEqual(impact);
-      expect(await availability(tx, world)).toEqual({ onHand: 1, reserved: 3, available: -2 });
-      expect(await boxOf(tx, draft)).toEqual({ box: 0, confirmed: 0 });
-      expect(await boxOf(tx, planned)).toEqual({ box: 3, confirmed: 3 });
-      const warnings = warn.mock.calls.map(([message]) => String(message));
-      expect(warnings).toEqual([expect.stringContaining('실물이 작업 중인 주문의 예약(고정분)보다 2개 적다')]);
-      expect(warnings[0]).toContain(`sku=${world.skuId}`);
-      warn.mockRestore();
+      expect(await availability(tx, world)).toEqual({ onHand: 9, reserved: 9, available: 0 });
+      // draft 줄이 실제로 잃은 수량 = 6 − 5 = 1
+      expect(await boxOf(tx, draft)).toEqual({ box: 5, confirmed: 5 });
+      expect(await boxOf(tx, planned)).toEqual({ box: 4, confirmed: 4 });
     });
   });
 

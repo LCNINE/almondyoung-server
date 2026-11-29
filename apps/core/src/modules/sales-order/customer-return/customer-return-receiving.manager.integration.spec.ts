@@ -36,7 +36,7 @@ describeIfDb('CustomerReturnReceivingManager — 반품 도착·검수 (K8 PR6)'
   jest.setTimeout(120_000);
   const { sql: client, db } = makeDb(DATABASE_URL as string);
   const dbService = makeDbService(db);
-  const { command, location, shipmentReservations } = wireLogistics(dbService);
+  const { command, location, shipmentReservations, allocationSettler } = wireLogistics(dbService);
   afterAll(async () => {
     await client.end();
   });
@@ -56,7 +56,7 @@ describeIfDb('CustomerReturnReceivingManager — 반품 도착·검수 (K8 PR6)'
       command,
       coreOrders.publisher as never,
       commands.publisher as never,
-      new CustomerExchangeReleaser(new ExchangeShipmentOpener(shipmentReservations)),
+      new CustomerExchangeReleaser(new ExchangeShipmentOpener(shipmentReservations, allocationSettler)),
     );
     const collected = () => coreOrders.calls().filter((e) => e.idempotencyKey.endsWith(':collected'));
     return { manager, intake, reader, collected, commands: commands.calls };

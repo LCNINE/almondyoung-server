@@ -371,7 +371,9 @@ describeIfDb('재고 배정 잠금 절차 — 동시성 (DB integration)', () =>
       const result = settledOf(inTx(settling, (tx) => settler.settle([world], BULK, tx)));
       await waitUntilBlocked(settling.pid);
 
-      // 그 사이 먼저 발견한 주문 Z 가 커밋된다 — 재고가 이미 모자라 Z 는 예약을 못 받았다
+      // 그 사이 먼저 발견한 주문 Z 의 수요 줄이 커밋된다 — 예약은 못 받았다. 상자를 열 때의 맞추기는 이번 한 번 건너뛴다:
+      // 그 맞추기도 X 를 잠그러 가서 blocker 뒤에 서므로, 맞추기 없이 끼어든 수요 줄로 넓히기만 본다
+      jest.spyOn(settler, 'settle').mockResolvedValueOnce({ changed: [], releasedStrays: 0 });
       const z = await seed((tx) => addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z' }));
       const zItem = await itemOf(z);
       expect(await confirmedOf(z)).toBe(0);

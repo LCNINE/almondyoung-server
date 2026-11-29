@@ -50,7 +50,7 @@ describeIfDb('CustomerReturnSettlementManager — 반품 정산 결과·재발�
   jest.setTimeout(120_000);
   const { sql: client, db } = makeDb(DATABASE_URL as string);
   const dbService = makeDbService(db);
-  const { command, location, shipmentReservations } = wireLogistics(dbService);
+  const { command, location, shipmentReservations, allocationSettler } = wireLogistics(dbService);
   afterAll(async () => {
     await client.end();
   });
@@ -59,7 +59,7 @@ describeIfDb('CustomerReturnSettlementManager — 반품 정산 결과·재발�
     const coreOrders = recorder();
     const commands = recorder();
     const reader = new CustomerReturnReader(dbService);
-    const releaser = new CustomerExchangeReleaser(new ExchangeShipmentOpener(shipmentReservations));
+    const releaser = new CustomerExchangeReleaser(new ExchangeShipmentOpener(shipmentReservations, allocationSettler));
     const intake = new CustomerReturnManager(
       dbService,
       coreOrders.publisher as never,

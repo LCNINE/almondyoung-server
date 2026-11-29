@@ -103,6 +103,9 @@ export class InboundReceiptKernel {
    * 로 거절해 왔다 — 현행 계약이 그렇다).
    */
   async recordArrival(input: RecordArrivalInput, tx: DbTx): Promise<RecordArrivalResult> {
+    // 들어온 재고는 RECEIVE 이벤트마다 같은 트랜잭션에서 맞춘다(커밋 뒤 따로 도는 재시도는 없다). 그 맞추기가 바꿀 상자를
+    // 재고 잠금보다 먼저 한 번에 잠근다(상자 → 재고) — 줄마다 잠그면 앞 품목의 재고를 쥔 채 다음 품목의 상자를 잠근다.
+    await this.lockBoxesForArrival(input, tx);
     // Claim every SKU before the first projection, including opposite input line orders.
     await acquireStockAvailabilityLocks(
       tx,
@@ -270,6 +273,20 @@ export class InboundReceiptKernel {
     }
 
     return line;
+  }
+
+  /**
+   * 도착 전에 재고를 받을 상자를 잠근다 — 줄들의 +수량으로 한 번(같은 SKU 줄은 포트가 합친다). `recordArrival` 이 스스로 부른다.
+   * 커널 앞에서 (SKU, 창고) 잠금을 미리 잡는 호출자는 그 잠금 «앞»에서 이것을 먼저 부른다(같은 트랜잭션의 행 잠금이라 다시 불러도 된다).
+   */
+  async lockBoxesForArrival(
+    input: { warehouseId: string; lines: readonly Pick<ArrivalLineInput, 'skuId' | 'quantity'>[] },
+    tx: DbTx,
+  ): Promise<void> {
+    await this.eventStore.lockAllocationBoxes(
+      input.lines.map((line) => ({ skuId: line.skuId, warehouseId: input.warehouseId, delta: line.quantity })),
+      tx,
+    );
   }
 
   /**

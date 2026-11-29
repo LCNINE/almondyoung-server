@@ -328,7 +328,7 @@ describeIfDb('InboundReceiptKernel (PostgreSQL integration)', () => {
         tx.transaction((sp) =>
           kernel.cancelLine({ receiptLineId: arrival.lines[0].id, expected: { source: 'direct' } }, sp),
         ),
-      ).rejects.toThrow(/작업 중인 주문이 잡아 둔 재고라 줄일 수 없습니다\(창고 재고 5, 줄일 수량 5, 작업 중 예약 1\)/);
+      ).rejects.toThrow(/^주문이 잡아 둔 재고라 줄일 수 없습니다\(창고 재고 5, 줄일 수량 5, 작업 중 예약 1\)/);
       expect({
         lines: await tx
           .select()

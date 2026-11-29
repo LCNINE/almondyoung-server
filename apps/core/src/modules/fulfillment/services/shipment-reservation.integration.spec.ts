@@ -106,7 +106,8 @@ describeIfDb('V2 draft shipment partial reservation (DB integration)', () => {
         quantity: 6,
         status: 'confirmed',
       });
-      expect(firstReservations[0].requestedAt?.getTime()).toBe(first.line.createdAt.getTime());
+      // 상자를 열 때의 예약은 맞추기가 만든다 — 옛 대기 순번(requested_at)을 쓰지 않는다(순서는 `allocate` 가 발견 시각으로 정한다)
+      expect(firstReservations[0].requestedAt).toBeNull();
 
       await tx
         .update(wmsTables.stockLedgers)

@@ -18,8 +18,6 @@ import { InboundReceiptKernel } from '../../kernel/inbound-receipt.kernel';
 import { InboundReservationRelease } from '../../kernel/inbound-reservation-release.port';
 import { InboundReceiptStateReader } from '../inbound-receipt-state.reader';
 import { StockRemovalReservations } from '../../../../fulfillment/stock-removal/stock-removal-reservations';
-import { InboundArrivalFollowUp } from '../inbound-arrival-follow-up';
-import { DeferredArrivalReservations } from '../../kernel/inbound-arrival-reservations.port';
 
 export type Database = PostgresJsDatabase<typeof wmsSchema>;
 
@@ -79,7 +77,6 @@ export function makeInboundService(database: Database): InboundService {
     eventStore,
     idempotency,
     new InboundReceiptKernel(command, location, eventStore, guard),
-    new InboundArrivalFollowUp(new DeferredArrivalReservations()),
   );
 }
 

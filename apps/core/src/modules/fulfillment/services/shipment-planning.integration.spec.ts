@@ -312,10 +312,6 @@ describeIfDb('ShipmentPlanningService (DB integration)', () => {
   ])('splits a $name line without losing reservations on replay', async (scenario) => {
     await inRollbackTx(db, async (tx) => {
       const fixture = await physicalFixture(tx, 8, scenario.onHand);
-      const [originalReservation] = await tx
-        .select()
-        .from(wmsTables.stockReservations)
-        .where(eq(wmsTables.stockReservations.shipmentLineId, fixture.line.id));
       const key = `split-${randomUUID()}`;
       const request = {
         expectedManifestVersion: fixture.shipment.manifestVersion,
@@ -360,9 +356,7 @@ describeIfDb('ShipmentPlanningService (DB integration)', () => {
       expect(lines).toHaveLength(2);
       expect(lines.reduce((sum, line) => sum + line.qty, 0)).toBe(8);
       expect(reservations.reduce((sum, row) => sum + row.quantity, 0)).toBe(scenario.onHand);
-      expect(
-        reservations.every((row) => row.requestedAt?.getTime() === originalReservation.requestedAt?.getTime()),
-      ).toBe(true);
+      // 예약 행의 requested_at(옛 대기 순번)은 보지 않는다 — 순서는 `allocate` 가 발견 시각으로 정하고, 상자를 열 때의 맞추기는 그 칸을 쓰지 않는다
       expect(await confirmedQty(tx, fixture.line.id)).toBe(scenario.sourceReserved);
       expect(await confirmedQty(tx, result.target.lines[0].id)).toBe(scenario.targetReserved);
     });

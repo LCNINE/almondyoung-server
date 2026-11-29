@@ -95,7 +95,7 @@ describeIfDb('재고 우선할당 (DB integration)', () => {
     });
   }
 
-  /** 주문 하나를 만들고 재고 대기 순번을 `at` 으로 맞춘다. */
+  /** 주문 하나를 만들고 발견 시각·재고 대기 순번을 `at` 으로 맞춘다. */
   async function addOrder(tx: DbTx, world: World, items: { qty: number; skuId?: string }[], at: string): Promise<Box> {
     const lines = items.map((item) => ({
       variantId: randomUUID(),
@@ -103,6 +103,11 @@ describeIfDb('재고 우선할당 (DB integration)', () => {
       skuId: item.skuId ?? world.skuId,
     }));
     const { salesOrderId } = await seedSalesOrder(tx, { lines });
+    // 출고주문을 만들며 배정을 맞춘다 — 발견 시각(`sales_orders.created_at`)이 한 트랜잭션 안에서 모두 같으면 순서가 난수로 갈린다
+    await tx
+      .update(wmsTables.salesOrders)
+      .set({ createdAt: new Date(at) })
+      .where(eq(wmsTables.salesOrders.id, salesOrderId));
     for (const line of lines) await seedMatching(tx, { variantId: line.variantId, skuId: line.skuId });
     await wired.fulfillments.create({ salesOrderId, warehouseId: world.warehouseId }, tx);
     const rows = await tx
@@ -300,13 +305,10 @@ describeIfDb('재고 우선할당 (DB integration)', () => {
       await prioritize(tx, later);
       expect(await reserved(tx, later)).toBe(1);
       const order = (await wired.retryWorker.findCandidates(100_000, tx)).map((row) => row.id);
-      const plain = await addOrder(tx, world, [{ qty: 1 }], '2025-12-01T00:00:00Z');
-      const withPlain = (await wired.retryWorker.findCandidates(100_000, tx)).map((row) => row.id);
       expect(order.filter((id) => [earlier.lineId, later.lineId].includes(id))).toEqual([earlier.lineId, later.lineId]);
-      expect(withPlain.filter((id) => [earlier.lineId, plain.lineId].includes(id))).toEqual([
-        earlier.lineId,
-        plain.lineId,
-      ]);
+      // 먼저 발견한 보통 주문이 새로 열려도 우선 순위 줄 뒤에 선다 — 상자를 열며 그 키 전체를 맞추므로 우선할당 둘이 먼저 채워진다
+      const plain = await addOrder(tx, world, [{ qty: 1 }], '2025-12-01T00:00:00Z');
+      expect([await reserved(tx, earlier), await reserved(tx, later), await reserved(tx, plain)]).toEqual([2, 1, 0]);
       await retry(tx, earlier, later);
       expect([await reserved(tx, earlier), await reserved(tx, later)]).toEqual([2, 1]);
       // 우선할당 주문이 잡은 재고는 모자란 채여도 가져가지 않는다
@@ -545,8 +547,9 @@ describeIfDb('재고 우선할당 (DB integration)', () => {
       await seedHandedOverOrder(tx, order.id ?? '');
       await addStock(tx, world, 1);
 
+      // 새 주문을 열며 맞추면 넘긴 주문의 줄이 순위와 상관없이 맨 앞이다(설계 §3) — 먼저 발견한 새 주문보다 앞에서 받는다
       const fresh = await addOrder(tx, world, [{ qty: 1 }], '2026-01-01T00:00:00Z');
-      expect(await reserved(tx, fresh)).toBe(1);
+      expect([await reserved(tx, handedOver), await reserved(tx, fresh)]).toEqual([1, 0]);
       const another = await addOrder(tx, world, [{ qty: 2 }], '2026-01-02T00:00:00Z');
       await addStock(tx, world, 1);
       const queue = (await wired.retryWorker.findCandidates(100_000, tx)).map((row) => row.id);

@@ -168,7 +168,7 @@ describeIfDb('재고가 줄 때 — 고정분만 지키고 draft 줄은 맞추�
   const markPlanned = (tx: DbTx, box: Box) =>
     tx.update(wmsTables.shipments).set({ status: 'planned' }).where(eq(wmsTables.shipments.id, box.shipmentId));
 
-  const PINNED_REFUSAL = '작업 중인 주문이 잡아 둔 재고라 줄일 수 없습니다';
+  const PINNED_REFUSAL = '주문이 잡아 둔 재고라 줄일 수 없습니다';
 
   it('예약된 입고도 취소되고, 예약·상자·원장이 입고 전으로 돌아간다', async () => {
     await inRollbackTx(db, async (tx) => {

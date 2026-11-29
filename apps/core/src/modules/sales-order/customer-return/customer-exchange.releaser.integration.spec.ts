@@ -25,12 +25,12 @@ describeIfDb('CustomerExchangeReleaser — 교환 상자 열기 (K8 PR11)', () =
   jest.setTimeout(120_000);
   const { sql: client, db } = makeDb(DATABASE_URL as string);
   const dbService = makeDbService(db);
-  const { location, shipmentReservations } = wireLogistics(dbService);
+  const { location, shipmentReservations, allocationSettler } = wireLogistics(dbService);
   afterAll(async () => {
     await client.end();
   });
 
-  const releaser = new CustomerExchangeReleaser(new ExchangeShipmentOpener(shipmentReservations));
+  const releaser = new CustomerExchangeReleaser(new ExchangeShipmentOpener(shipmentReservations, allocationSettler));
   const actorId = randomUUID();
   const PICKUP_ADDRESS = {
     recipientName: '회수지',

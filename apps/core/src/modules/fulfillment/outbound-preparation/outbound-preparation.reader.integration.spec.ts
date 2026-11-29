@@ -1084,6 +1084,8 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
       const ready = await make(2);
       const handedOver = await make(4);
       const planned = await make(1);
+      // 다른 창고로 옮길 상자도 먼저 연다 — 상자를 열 때 그 SKU 를 맞추므로, 아래에서 예약을 손으로 고친 뒤에 열면 되돌려 놓는다
+      const other = await make(9);
       const unreserve = (lineId: string, quantity: number) =>
         tx
           .update(wmsTables.stockReservations)
@@ -1103,7 +1105,6 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
         .where(eq(wmsTables.shipments.id, planned.shipment.id));
       // 다른 창고의 상자는 세지 않는다
       const elsewhere = await seedWarehouseWithZone(tx);
-      const other = await make(9);
       await unreserve(other.line.id, 0);
       await tx
         .update(wmsTables.shipments)

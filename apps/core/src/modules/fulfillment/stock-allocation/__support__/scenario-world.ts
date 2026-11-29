@@ -143,6 +143,8 @@ export async function placeOrder(
       status: 'confirmed',
       shippingAddress: SCENARIO_RECIPIENT,
       orderDate: new Date(),
+      // 발견 시각을 출고주문보다 먼저 적는다 — 출고주문을 만들며 맞추기가 이 시각으로 제자리를 찾는다
+      createdAt: args.discoveredAt,
     })
     .returning();
   for (const line of args.lines) {
@@ -161,10 +163,6 @@ export async function placeOrder(
   await world.services
     .on(tx)
     .logistics.fulfillments.create({ salesOrderId: salesOrder.id, warehouseId: world.warehouseId }, tx);
-  await tx
-    .update(wmsTables.salesOrders)
-    .set({ createdAt: args.discoveredAt })
-    .where(eq(wmsTables.salesOrders.id, salesOrder.id));
   return { salesOrderId: salesOrder.id, discoveredAt: args.discoveredAt };
 }
 
@@ -216,7 +214,7 @@ export async function seedScenarioWorld(tx: DbTx, random: () => number): Promise
     });
   }
 
-  // 발견 시각은 서로 다르고 만든 순서와 다르다 — 옛 경로가 잡은 순서(만든 순서)와 함수의 순서가 갈리게
+  // 발견 시각은 서로 다르고 만든 순서와 다르다 — 늦게 만든 주문이 먼저 발견된 것이면 앞 주문의 재고를 가져와야 한다
   const count = intBetween(random, 4, 8);
   const slots = shuffled(
     Array.from({ length: count }, (_, index) => index),
@@ -230,8 +228,7 @@ export async function seedScenarioWorld(tx: DbTx, random: () => number): Promise
     world.orders.push(order);
   }
 
-  // 옛 경로가 잡은 예약은 발견 순이 아닐 수 있다 — 한 번 맞춰 «맞는 상태»에서 출발한다
-  await services.settler.settle(worldKeys(world), { kind: 'bulk', runId: 'scenario-seed' }, tx);
+  // 출고주문을 만들 때마다 맞췄으니 이미 맞는 상태다 — 출발 판정(«출발» 걸음)이 그것을 확인한다
 
   for (const box of await loadBoxes(tx, world)) {
     if (box.status !== 'draft' || box.inBatch || !isFullyReserved(box) || random() >= 0.5) continue;

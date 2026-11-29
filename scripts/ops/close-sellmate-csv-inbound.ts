@@ -106,7 +106,6 @@ async function main() {
       new PurchaseOrderHeaderDeriver(),
       new PurchaseOrderReader(wmsDb),
       sellable,
-      unusedByShortCloseLine('InboundArrivalFollowUp'),
     );
 
     let closed = 0;

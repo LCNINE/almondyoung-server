@@ -126,6 +126,7 @@ export function wireLogistics(
     lineCompositions,
     workflowGate,
     lineCompositionManager,
+    allocationSettler,
     shipmentReservations,
     progress,
   );
