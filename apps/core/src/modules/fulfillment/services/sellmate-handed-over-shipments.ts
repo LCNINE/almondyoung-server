@@ -12,17 +12,45 @@
  */
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
+import { inChunks } from './in-chunks';
 
 // 상자 확정·출고 준비 리더와 같은 꼴 — 판매주문 줄은 소문자 uuid 꼴만 기본키로 찾는다
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export async function loadSellmateShipmentIds(trx: DbTx, shipmentIds: readonly string[]): Promise<Set<string>> {
+  return new Set((await loadSellmateLines(trx, shipmentIds)).map((line) => line.shipmentId));
+}
+
+/** 같은 판정을 줄 단위로 — 주어진 상자들의 줄 가운데 셀메이트 줄의 id. 재고 배정이 줄마다 «넘긴 주문인가»를 읽는다. */
+export async function loadSellmateLineIds(trx: DbTx, shipmentIds: readonly string[]): Promise<Set<string>> {
+  return new Set((await loadSellmateLines(trx, shipmentIds)).map((line) => line.lineId));
+}
+
+/** 한 번에 IN (…) 에 넣는 상자 id 수 — 재고 배정 판정은 draft 상자 전부를 넘긴다. */
+const SHIPMENT_ID_CHUNK = 10_000;
+
+async function loadSellmateLines(
+  trx: DbTx,
+  shipmentIds: readonly string[],
+): Promise<Array<{ lineId: string; shipmentId: string }>> {
+  const lines: Array<{ lineId: string; shipmentId: string }> = [];
+  for (const chunk of inChunks(shipmentIds, SHIPMENT_ID_CHUNK)) {
+    lines.push(...(await loadSellmateLinesOf(trx, chunk)));
+  }
+  return lines;
+}
+
+async function loadSellmateLinesOf(
+  trx: DbTx,
+  shipmentIds: readonly string[],
+): Promise<Array<{ lineId: string; shipmentId: string }>> {
   if (shipmentIds.length === 0) {
-    return new Set();
+    return [];
   }
 
   const candidates = await trx
     .select({
+      lineId: wmsTables.shipmentLines.id,
       shipmentId: wmsTables.shipmentLines.shipmentId,
       salesOrderLineId: wmsTables.fulfillmentOrderItems.salesOrderLineId,
     })
@@ -42,7 +70,7 @@ export async function loadSellmateShipmentIds(trx: DbTx, shipmentIds: readonly s
     .where(inArray(wmsTables.shipmentLines.shipmentId, [...shipmentIds]));
 
   if (candidates.length === 0) {
-    return new Set();
+    return [];
   }
 
   // 출고 품목의 판매주문 줄 참조는 문자열이라 조인하면 인덱스를 못 쓴다 — 기본키로 따로 찾는다
@@ -67,9 +95,7 @@ export async function loadSellmateShipmentIds(trx: DbTx, shipmentIds: readonly s
           );
   const exchangeLineIds = new Set(exchangeRows.map((row) => row.id));
 
-  return new Set(
-    candidates.flatMap(({ shipmentId, salesOrderLineId }) =>
-      salesOrderLineId !== null && exchangeLineIds.has(salesOrderLineId) ? [] : [shipmentId],
-    ),
+  return candidates.flatMap(({ lineId, shipmentId, salesOrderLineId }) =>
+    salesOrderLineId !== null && exchangeLineIds.has(salesOrderLineId) ? [] : [{ lineId, shipmentId }],
   );
 }
