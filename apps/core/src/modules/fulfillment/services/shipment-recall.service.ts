@@ -53,6 +53,10 @@ type RecallIntent = {
 };
 
 type RecallInventoryPort = {
+  lockAllocationBoxes(
+    changes: readonly { skuId: string; warehouseId: string; delta: number }[],
+    tx: DbTx,
+  ): Promise<void>;
   reverseShipmentDispatch(
     input: {
       dispatchAttemptId: string;
@@ -524,6 +528,22 @@ export class ShipmentRecallService {
     // waybill void 게이트는 여기서 재확인하지 않는다 — report 가 같은 tx 에서 voidForRecall(used→voided)을
     // 방금 성공시킨 뒤 이 메서드를 인라인 호출하므로 이미 voided 가 보장된다(구 invoice.status='voided' 게이트 대체).
 
+    // 원장 되돌림이 (SKU, 창고) 잠금을 잡기 «전에» 배정이 바뀔 상자를 잠근다(잠금 순서: 상자 묶음 → 재고) — 끝의 맞추기가
+    // 기다리던 상자를 그 잠금을 쥔 채 잠그면 같은 SKU 의 원장 명령과 교착한다. 변화 = 줄마다 되돌아올 실물. 나눌 재고 +q 로
+    // 어림한 «받을 줄»은 실제 결과(되돌아온 줄이 제 순위로 끼어든 결과)의 상위집합이다 — 앞선 줄은 같게, 뒤 줄은 같거나 덜 받는다.
+    const recallWarehouseId = warehouseIdOf(shipment);
+    const returningQtyBySku = new Map<string, number>();
+    for (const line of await tx
+      .select({ skuId: wmsTables.shipmentLines.skuId, qty: wmsTables.shipmentLines.qty })
+      .from(wmsTables.shipmentLines)
+      .where(eq(wmsTables.shipmentLines.shipmentId, intent.shipmentId))) {
+      returningQtyBySku.set(line.skuId, (returningQtyBySku.get(line.skuId) ?? 0) + line.qty);
+    }
+    await this.inventory.lockAllocationBoxes(
+      [...returningQtyBySku].map(([skuId, delta]) => ({ skuId, warehouseId: recallWarehouseId, delta })),
+      tx,
+    );
+
     const recalledAt = new Date();
     const reversalJournalId = randomUUID();
     await tx.insert(wmsTables.stockJournals).values({
@@ -623,9 +643,8 @@ export class ShipmentRecallService {
     // 원장 되돌림 → 고정분 되살리기 → draft 전이가 다 끝난 끝에서 한 번 맞춘다 — 원장만 되돌려진 중간에 맞추면
     // 기다리던 draft 줄이 아직 고정분인 재고를 받는다. 돌아온 줄은 수요 줄이 되어 제 순서대로 다시 받는다.
     // 판매 가능 수량은 바로 뒤 회수 마무리가 다시 계산한다
-    const warehouseId = warehouseIdOf(shipment);
     await this.allocationSettler.settle(
-      [...new Set(lines.map((line) => line.skuId))].map((skuId) => ({ warehouseId, skuId })),
+      [...new Set(lines.map((line) => line.skuId))].map((skuId) => ({ warehouseId: recallWarehouseId, skuId })),
       { kind: 'shipment', operation: 'recall', shipmentId: intent.shipmentId },
       tx,
       { sellableByCaller: true },

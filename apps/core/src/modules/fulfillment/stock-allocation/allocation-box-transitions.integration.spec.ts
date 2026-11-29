@@ -265,6 +265,40 @@ describeIfDb('상자가 draft 에 들어오고 나갈 때의 배정 (DB integrat
     });
   });
 
+  it('회수는 원장을 되돌리기 전에 배정이 바뀔 상자를 잠근다 — 줄마다 되돌아올 실물만큼의 변화로', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 3);
+      const recalled = await order(tx, world, 3, '2026-01-01T01:00:00Z');
+      await plan(tx, world, recalled);
+      const services = servicesOn(tx);
+      const attemptId = await dispatch(tx, services, world, recalled, 3);
+      await order(tx, world, 3, '2026-01-01T02:00:00Z');
+      const lockBoxes = jest.spyOn(services.logistics.command, 'lockAllocationBoxes');
+      const reverse = jest.spyOn(services.logistics.command, 'reverseShipmentDispatch');
+      const shipment = await shipmentOf(tx, recalled.shipmentId);
+
+      await recallServiceOn(tx, services).report(
+        recalled.shipmentId,
+        attemptId,
+        {
+          dispatchAttemptId: attemptId,
+          expectedManifestVersion: shipment.manifestVersion,
+          physicalRecoveryConfirmed: true,
+          reason: 'package_recovered',
+        },
+        key('recall'),
+        world.actor,
+      );
+
+      // 잠금 순서(상자 묶음 → 재고): 원장 되돌림이 (SKU, 창고) 잠금을 잡기 전에 바뀔 상자를 잠근다
+      expect(lockBoxes.mock.calls.map(([changes]) => [...changes])).toEqual([
+        [{ skuId: world.skuIds[0], warehouseId: world.warehouseId, delta: 3 }],
+      ]);
+      expect(reverse).toHaveBeenCalledTimes(1);
+      expect(lockBoxes.mock.invocationCallOrder[0]).toBeLessThan(reverse.mock.invocationCallOrder[0]);
+    });
+  });
+
   it('출고 뒤 다른 draft 상자의 배정은 그대로다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 4);
