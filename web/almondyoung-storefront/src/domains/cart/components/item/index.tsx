@@ -20,7 +20,6 @@ import {
 } from "@/lib/utils/cart-availability"
 import { resolveQuantityChange } from "@/lib/utils/cart-quantity"
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
-import { orderOptionLabel } from "@/lib/utils/order-option-label"
 import { formatPrice } from "@/lib/utils/price-utils"
 import { HttpTypes } from "@medusajs/types"
 import { Loader2, Minus, Plus, Trash2 } from "lucide-react"
@@ -240,8 +239,6 @@ function DesktopItem({
 
   if (!item) return null
 
-  const optionLabel = orderOptionLabel(item)
-
   const handleOpenModal = () => {
     setInputQuantity(String(item.quantity))
     setIsModalOpen(true)
@@ -329,9 +326,11 @@ function DesktopItem({
         <p className="text-sm font-medium" data-testid="product-title">
           {item.product_title}
         </p>
-        {optionLabel && (
+        {item.variant?.options && item.variant.options.length > 0 && (
           <p className="text-muted-foreground mt-1 text-xs">
-            {optionLabel}
+            {item.variant.options
+              .map((opt) => `${opt.option?.title}: ${opt.value}`)
+              .join(" / ")}
           </p>
         )}
         <ShippingGroupNotice item={item} className="mt-1" />
@@ -539,8 +538,6 @@ function MobileItem({
 
   if (!item) return null
 
-  const optionLabel = orderOptionLabel(item)
-
   const handleOpenModal = () => {
     setInputQuantity(String(item.quantity))
     setIsModalOpen(true)
@@ -616,9 +613,11 @@ function MobileItem({
             <p className="line-clamp-2 text-sm leading-snug font-medium">
               {item.product_title}
             </p>
-            {optionLabel && (
+            {item.variant?.options && item.variant.options.length > 0 && (
               <p className="text-muted-foreground mt-0.5 text-xs">
-                {optionLabel}
+                {item.variant.options
+                  .map((opt) => `${opt.option?.title}: ${opt.value}`)
+                  .join(" / ")}
               </p>
             )}
             <ShippingGroupNotice item={item} className="mt-0.5" />

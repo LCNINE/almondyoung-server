@@ -1,5 +1,5 @@
 import { getOrders } from "@lib/api/medusa/orders"
-import { orderOptionLabel } from "@/lib/utils/order-option-label"
+import type { HttpTypes } from "@medusajs/types"
 import { ShippingItemsSection } from "../../../components/desktop/shipping-items-section"
 import type { ShippingOrder } from "../../../types/mypage-types"
 import {
@@ -42,8 +42,16 @@ export async function ShippingItemsWrapper() {
       const displayPrice = typeof order.total === "number" ? order.total : 0
       const price = `${displayPrice.toLocaleString()}원`
 
-      const optionLabel = firstItem ? orderOptionLabel(firstItem) : null
-      const options = optionLabel ? [optionLabel] : []
+      const options: string[] = []
+      const variantOptions: HttpTypes.StoreProductOptionValue[] = firstItem?.variant?.options ?? []
+      const optionLabel = variantOptions
+        .map((option) => `${option.option?.title}: ${option.value}`)
+        .join(" / ")
+      if (optionLabel) {
+        options.push(optionLabel)
+      } else if (firstItem?.variant?.title && firstItem.variant.title !== "Default") {
+        options.push(firstItem.variant.title)
+      }
 
       return {
         orderId: order.id,

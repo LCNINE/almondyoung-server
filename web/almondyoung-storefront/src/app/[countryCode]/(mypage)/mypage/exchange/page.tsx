@@ -8,7 +8,6 @@ import { getReturnable } from "@/lib/api/medusa/returns"
 import { getSEOTags } from "@/lib/seo"
 import { buildAddressLine } from "@/lib/utils/address-line"
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
-import { orderOptionLabel } from "@/lib/utils/order-option-label"
 import { WithHeaderLayout } from "@components/layout"
 import { unstable_rethrow } from "next/navigation"
 import { getTranslations } from "next-intl/server"
@@ -106,7 +105,7 @@ async function loadReturnData(
     (order.items ?? []).map((item) => ({
       id: item.id,
       title: item.title,
-      variantTitle: orderOptionLabel(item),
+      variantTitle: item.variant_title ?? null,
       thumbnail: item.thumbnail ? getThumbnailUrl(item.thumbnail) : null,
       quantity: item.quantity,
     })),

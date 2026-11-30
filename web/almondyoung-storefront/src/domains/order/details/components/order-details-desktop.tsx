@@ -1,6 +1,5 @@
 "use client"
 
-import { orderOptionLabel } from "@/lib/utils/order-option-label"
 import { orderLineQuantityDiscount } from "@/lib/utils/quantity-discount"
 import { buildAddressLine } from "@/lib/utils/address-line"
 import { cartRequiresShipping } from "@/lib/api/medusa/shipping-method-policy"
@@ -363,7 +362,9 @@ export const OrderDetailsDesktop = ({
             items={(order.items ?? []).map((i) => ({
               id: i.id,
               title: i.title,
-              variantTitle: orderOptionLabel(i),
+              variantTitle: (i.variant?.options
+                ?.map((option) => `${option.option?.title}: ${option.value}`)
+                .join(" / ") || i.variant?.title) ?? null,
             }))}
           />
         </div>

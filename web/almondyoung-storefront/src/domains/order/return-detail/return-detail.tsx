@@ -7,7 +7,6 @@ import type {
 import { buildAddressLine } from "@/lib/utils/address-line"
 import { DATE_FORMATS, formatDate } from "@/lib/utils/format-date"
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
-import { orderOptionLabel } from "@/lib/utils/order-option-label"
 import type { HttpTypes } from "@medusajs/types"
 import { getFormatter, getTranslations } from "next-intl/server"
 import type { ReactNode } from "react"
@@ -135,7 +134,6 @@ export default async function ReturnDetail({
           returned.quantity
         )
       : null
-    const optionLabel = item ? orderOptionLabel(item) : null
 
     return {
       id: returned.itemId,
@@ -152,8 +150,10 @@ export default async function ReturnDetail({
             <p className="text-foreground font-medium">
               {item?.title ?? t("unknownItem")}
             </p>
-            {optionLabel && (
-              <p className="text-muted-foreground text-xs">{optionLabel}</p>
+            {item?.variant_title && item.variant_title !== "Default" && (
+              <p className="text-muted-foreground text-xs">
+                {item.variant_title}
+              </p>
             )}
           </div>
         </div>

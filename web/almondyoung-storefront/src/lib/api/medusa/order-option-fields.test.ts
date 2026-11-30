@@ -21,8 +21,10 @@ vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
 }))
 vi.mock("./auth-utils", () => ({ handleMedusaAuthError: vi.fn() }))
+vi.mock("@lib/utils/medusa-error", () => ({ default: vi.fn() }))
 
 import { getOrder, getOrders } from "./orders"
+import { getCustomerOrders } from "./customer"
 
 const optionFields = ["*items.variant.options", "*items.variant.options.option"]
 
@@ -78,6 +80,15 @@ describe("주문 조회 옵션 관계 필드", () => {
     await getOrder("order_1")
 
     const query = requests.retrieve.mock.calls[0][1] as { fields: string }
+    expect(query.fields.split(",")).toEqual(
+      expect.arrayContaining(optionFields)
+    )
+  })
+
+  it("고객 주문 목록에 옵션 이름과 값을 요청한다", async () => {
+    await getCustomerOrders()
+
+    const query = requests.list.mock.calls[0][0] as { fields: string }
     expect(query.fields.split(",")).toEqual(
       expect.arrayContaining(optionFields)
     )

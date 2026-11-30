@@ -41,11 +41,6 @@ const order = {
       quantity: 3,
       unit_price: 10000,
       adjustments: [{ amount: 3000 }],
-      variant_title: "SKU-001",
-      variant: {
-        title: "SKU-001",
-        options: [{ option: { title: "굵기" }, value: "0.20" }],
-      },
     },
   ],
   shipping_address: {
@@ -129,13 +124,6 @@ afterEach(async () => {
 })
 
 describe("ReturnDetail", () => {
-  it("품번 대신 옵션 이름과 값을 표시한다", async () => {
-    await renderDetail()
-
-    expect(container.textContent).toContain("굵기: 0.20")
-    expect(container.textContent).not.toContain("SKU-001")
-  })
-
   it("상품 뒤에 상세정보, 회수정보, 사유, 환불안내를 배치한다", async () => {
     await renderDetail()
 

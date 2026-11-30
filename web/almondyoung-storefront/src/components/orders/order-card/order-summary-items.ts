@@ -1,5 +1,4 @@
 import type { HttpTypes } from "@medusajs/types"
-import { orderOptionLabel } from "@/lib/utils/order-option-label"
 import { orderLineQuantityDiscount } from "@/lib/utils/quantity-discount"
 import type { CustomerReturn } from "@/lib/types/ui/returns"
 import { isDigitalItem } from "@/lib/api/medusa/shipping-method-policy"
@@ -86,7 +85,9 @@ export function mapOrderSummaryItems(
     const returnText = returnStatus
       ? returnStatusText(returnStatus, item.quantity ?? 0, tList)
       : null
-    const optionLabel = orderOptionLabel(item)
+    const optionLabel = item.variant?.options
+      ?.map((option) => `${option.option?.title}: ${option.value}`)
+      .join(" / ")
 
     return {
       id: item.id,
@@ -103,7 +104,11 @@ export function mapOrderSummaryItems(
       ...(quantityDiscount > 0
         ? { discountNote: tList("quantityDiscount", { amount: quantityDiscount.toLocaleString() }) }
         : {}),
-      options: optionLabel ? [optionLabel] : [],
+      options: optionLabel
+        ? [optionLabel]
+        : item.variant?.title && item.variant.title !== "Default"
+          ? [item.variant.title]
+          : [],
       variantId: item.variant_id ?? undefined,
       isDigital: isDigitalItem(item),
       reviewHref: reviewHrefs[item.id],
