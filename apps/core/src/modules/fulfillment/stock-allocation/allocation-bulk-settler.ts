@@ -10,10 +10,36 @@ export interface SettleAllOptions {
   onKey?: (key: StockKey, result: SettleResult) => void;
   /** 주면 그 키만, 안 주면 DB 전체(수요 줄이나 떠돌이 예약이 있는 모든 키). 통합 스펙이 제 세계의 키만 넘기는 데도 쓴다 */
   keys?: readonly StockKey[];
+  /** 연달아 이만큼 실패하면 멈춘다(기본 20) — 터널·DB 가 끊기면 남은 키가 전부 접속 타임아웃을 기다리며 실패한다. 성공 한 번이면 세기가 0 으로 돌아간다 */
+  maxConsecutiveFailures?: number;
 }
 
+export const DEFAULT_MAX_CONSECUTIVE_FAILURES = 20;
+
+/** 실패한 키 하나. `error` 는 짧은 꼬리표다 — 메시지 원문은 접속 실패의 호스트·쿼리를 들고 있을 수 있어 담지 않는다. */
 export interface FailedKey extends StockKey {
   error: string;
+}
+
+/**
+ * 오류의 짧은 꼬리표 — `STOCK_ALLOCATION_BUSY`, 교착은 `DEADLOCK_40P01`, 그 밖에는 `code`(드라이버 SQLSTATE·`ECONNREFUSED`)나 클래스 이름.
+ * drizzle 이 드라이버 오류를 `cause` 로 감싸므로 사슬을 몇 단계 따라간다.
+ */
+export function failureTagOf(error: unknown): string {
+  let current: unknown = error;
+  let firstCode: string | undefined;
+  for (let depth = 0; depth < 5 && typeof current === 'object' && current !== null; depth++) {
+    if ('getErrorCode' in current && typeof current.getErrorCode === 'function') {
+      const code: unknown = current.getErrorCode();
+      if (code === 'STOCK_ALLOCATION_BUSY') return code;
+    }
+    const code = 'code' in current && typeof current.code === 'string' ? current.code : undefined;
+    if (code === '40P01') return 'DEADLOCK_40P01';
+    firstCode ??= code;
+    current = 'cause' in current ? current.cause : undefined;
+  }
+  if (firstCode) return firstCode;
+  return error instanceof Error ? error.name : typeof error;
 }
 
 export interface SettleAllResult {
@@ -21,6 +47,10 @@ export interface SettleAllResult {
   changedLines: number;
   releasedStrays: number;
   failedKeys: FailedKey[];
+  /** 연속 실패로 멈췄다 */
+  aborted: boolean;
+  /** 멈춰서 시도하지 않은 키 수 */
+  notAttempted: number;
 }
 
 /**
@@ -40,19 +70,37 @@ export class StockAllocationBulkSettler {
 
   async settleAll(runId: string, options: SettleAllOptions): Promise<SettleAllResult> {
     const keys = options.keys ?? (await this.readAllKeys());
-    const result: SettleAllResult = { keys: keys.length, changedLines: 0, releasedStrays: 0, failedKeys: [] };
+    const result: SettleAllResult = {
+      keys: keys.length,
+      changedLines: 0,
+      releasedStrays: 0,
+      failedKeys: [],
+      aborted: false,
+      notAttempted: 0,
+    };
     if (!options.apply) return result;
 
-    for (const key of keys) {
+    const maxConsecutive = options.maxConsecutiveFailures ?? DEFAULT_MAX_CONSECUTIVE_FAILURES;
+    let consecutive = 0;
+    for (const [index, key] of keys.entries()) {
+      let settled: SettleResult;
       try {
-        const settled = await this.dbService.run((trx) => this.settler.settle([key], { kind: 'bulk', runId }, trx));
-        result.changedLines += settled.changed.length;
-        result.releasedStrays += settled.releasedStrays;
-        options.onKey?.(key, settled);
+        settled = await this.dbService.run((trx) => this.settler.settle([key], { kind: 'bulk', runId }, trx));
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        result.failedKeys.push({ warehouseId: key.warehouseId, skuId: key.skuId, error: message });
+        result.failedKeys.push({ warehouseId: key.warehouseId, skuId: key.skuId, error: failureTagOf(error) });
+        consecutive++;
+        if (consecutive >= maxConsecutive) {
+          result.aborted = true;
+          result.notAttempted = keys.length - index - 1;
+          break;
+        }
+        continue;
       }
+      consecutive = 0;
+      result.changedLines += settled.changed.length;
+      result.releasedStrays += settled.releasedStrays;
+      // 키는 이미 커밋됐다 — 콜백이 던져도 그 키를 실패로 적지 않는다
+      options.onKey?.(key, settled);
     }
     return result;
   }

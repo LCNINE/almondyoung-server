@@ -13,7 +13,10 @@
  *
  * 테넌트마다 core 논리 DB 가 따로다 — 이 스크립트는 DATABASE_URL 하나가 가리키는 DB 하나만 다룬다. 테넌트마다 URL 을 바꿔 돌린다.
  * live 의 DATABASE_URL 은 `bash scripts/sellmate/run.sh <stage> …` 가 쓰는 탐색과 같은 방법으로 얻는다(터널 필요).
- * 실패한 키가 있거나 끝 판정이 0 이 아니면 exit code 1.
+ * 실패한 키가 있거나 끝 판정이 0 이 아니면 exit code 1. 모르는 인자는 사용법을 찍고 exit 2.
+ *
+ * 연속 20키가 실패하면 멈춘다(터널·DB 가 끊긴 것이다) — 시도하지 않은 키 수를 알리고 exit 1. 이미 맞춘 키는 다시 돌려도 안전하다.
+ * 출력에는 호스트·DB 이름이 섞이지 않게 오류를 짧은 꼬리표(코드·클래스 이름)로만 찍는다. 로컬에서 원인을 보려면 `DEBUG=1`.
  *
  * 생성 방식: 맞추기가 쓰는 의존성만 손으로 만든다(`close-sellmate-csv-inbound.ts` 선례). Nest 를 띄우지 않는다.
  */
@@ -24,7 +27,12 @@ import { DbService } from '@app/db';
 import { INVENTORY_STREAM } from '@packages/event-contracts/streams';
 import { outboxPublisherFor } from '../../apps/core/src/modules/fulfillment/outbox/__support__/outbox-publisher.factory';
 import { allocationSettlerFor } from '../../apps/core/src/modules/fulfillment/stock-allocation/__support__/settler-wiring';
-import { StockAllocationBulkSettler } from '../../apps/core/src/modules/fulfillment/stock-allocation/allocation-bulk-settler';
+import {
+  DEFAULT_MAX_CONSECUTIVE_FAILURES,
+  failureTagOf,
+  FailedKey,
+  StockAllocationBulkSettler,
+} from '../../apps/core/src/modules/fulfillment/stock-allocation/allocation-bulk-settler';
 import { StockAllocationJudge } from '../../apps/core/src/modules/fulfillment/stock-allocation/stock-allocation.judge';
 import { DriftSummary } from '../../apps/core/src/modules/fulfillment/stock-allocation/allocation-diff';
 import { ProductSellableQuantityService } from '../../apps/core/src/modules/inventory/product-sellable-quantity/services/product-sellable-quantity.service';
@@ -32,7 +40,11 @@ import { wmsSchema } from '../../apps/core/src/modules/inventory/schema/inventor
 import { MetricsService } from '../../apps/core/src/modules/inventory/shared/services/metrics.service';
 import { mergedSchema, MergedSchema } from '../../apps/core/src/platform/database/merged-schema';
 
-const APPLY = process.argv.includes('--apply');
+const ARGS = process.argv.slice(2);
+const APPLY = ARGS.includes('--apply');
+const UNKNOWN_ARGS = ARGS.filter((arg) => arg !== '--apply');
+const DEBUG = Boolean(process.env.DEBUG);
+const TAG_KEYS_SHOWN = 10;
 const PROGRESS_EVERY = 500;
 
 function printSummary(label: string, summary: DriftSummary): void {
@@ -47,7 +59,23 @@ function printSummary(label: string, summary: DriftSummary): void {
   console.log(`   떠돌이 예약 ${summary.strayReservations}건`);
 }
 
+/** 꼬리표마다 «꼬리표 × 건수» 한 줄 + 앞 10개 키. */
+function printFailures(failedKeys: readonly FailedKey[]): void {
+  const byTag = new Map<string, FailedKey[]>();
+  for (const failed of failedKeys) byTag.set(failed.error, [...(byTag.get(failed.error) ?? []), failed]);
+  for (const [tag, failed] of byTag) {
+    console.log(`   ✗ ${tag} × ${failed.length}`);
+    for (const key of failed.slice(0, TAG_KEYS_SHOWN)) console.log(`       창고 ${key.warehouseId} · SKU ${key.skuId}`);
+    if (failed.length > TAG_KEYS_SHOWN) console.log(`       … 외 ${failed.length - TAG_KEYS_SHOWN}키`);
+  }
+}
+
 async function main(): Promise<number> {
+  if (UNKNOWN_ARGS.length > 0) {
+    console.error(`모르는 인자: ${UNKNOWN_ARGS.join(' ')}`);
+    console.error('사용법: DATABASE_URL=… npx tsx scripts/ops/settle-stock-allocation.ts [--apply]');
+    return 2;
+  }
   const url = process.env.DATABASE_URL;
   if (!url) {
     console.error('DATABASE_URL 필요 (core 논리 DB)');
@@ -95,8 +123,13 @@ async function main(): Promise<number> {
     console.log(
       `✅ 키 ${result.keys}개 · 바뀐 줄 ${result.changedLines}줄 · 푼 떠돌이 ${result.releasedStrays}건 · 실패한 키 ${result.failedKeys.length}개`,
     );
-    for (const failed of result.failedKeys) {
-      console.log(`   ✗ 창고 ${failed.warehouseId} · SKU ${failed.skuId}: ${failed.error}`);
+    printFailures(result.failedKeys);
+    if (result.aborted) {
+      console.log(
+        `\n⛔ 연속 ${DEFAULT_MAX_CONSECUTIVE_FAILURES}키 실패로 멈춤 — 시도하지 않은 키 ${result.notAttempted}개. ` +
+          '접속 상태를 확인하고 다시 돌린다(이미 맞춘 키는 다시 돌려도 안전하다). 원인 전체는 DEBUG=1 로 로컬에서 본다.',
+      );
+      return 1;
     }
 
     const after = await judge.judge();
@@ -116,7 +149,9 @@ async function main(): Promise<number> {
 main().then(
   (code) => process.exit(code),
   (err: unknown) => {
-    console.error('\n❌ 실패:', err instanceof Error ? (err.stack ?? err.message) : String(err));
+    // 접속 실패 메시지는 호스트·포트를 담는다 — 기본은 클래스 이름과 code 만 찍는다
+    if (DEBUG) console.error('\n❌ 실패:', err instanceof Error ? (err.stack ?? err.message) : String(err));
+    else console.error('\n❌ 실패:', failureTagOf(err), '(원인 전체는 DEBUG=1)');
     process.exit(1);
   },
 );

@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { eq, sql } from 'drizzle-orm';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { MetricsService } from '../../inventory/shared/services/metrics.service';
@@ -97,7 +98,14 @@ describeIfDb('재고 배정 일괄 맞추기 (DB integration)', () => {
     const result = await bulk.settleAll('spec-dry', { apply: false, keys });
     const summary = await judgeKeys(keys);
 
-    expect(result).toEqual({ keys: 2, changedLines: 0, releasedStrays: 0, failedKeys: [] });
+    expect(result).toEqual({
+      keys: 2,
+      changedLines: 0,
+      releasedStrays: 0,
+      failedKeys: [],
+      aborted: false,
+      notAttempted: 0,
+    });
     expect(settle).not.toHaveBeenCalled();
     expect(await Promise.all(lineIds.map(confirmedOf))).toEqual(before);
     expect(summary).toMatchObject({ checkedKeys: 2, driftedKeys: 2, driftedLines: 4 });
@@ -131,9 +139,72 @@ describeIfDb('재고 배정 일괄 맞추기 (DB integration)', () => {
     const result = await bulk.settleAll('spec-busy', { apply: true, keys });
 
     expect(settle.mock.calls.map(([settleKeys]) => settleKeys[0].skuId)).toEqual([busyKey.skuId, okKey.skuId]);
-    expect(result.failedKeys).toEqual([{ ...busyKey, error: '잠시 뒤 다시 시도해 주세요' }]);
+    expect(result.failedKeys).toEqual([{ ...busyKey, error: 'STOCK_ALLOCATION_BUSY' }]);
     expect(result).toMatchObject({ keys: 2, changedLines: 2 });
     expect(await judgeKeys([busyKey])).toMatchObject({ driftedLines: 2 });
     expect(await judgeKeys([okKey])).toMatchObject({ driftedLines: 0 });
+  });
+
+  it('키 없이 부른 dry-run 은 DB 전체에서 키 목록을 읽되 한 행도 쓰지 않는다', async () => {
+    const { lineIds } = await driftedWorld();
+    const before = await Promise.all(lineIds.map(confirmedOf));
+    const rowsBefore = await reservationRowCount();
+    const settle = jest.spyOn(wired.allocationSettler, 'settle');
+
+    const result = await bulk.settleAll('spec-dry-all', { apply: false });
+
+    expect(result.keys).toBeGreaterThanOrEqual(2);
+    expect(settle).not.toHaveBeenCalled();
+    expect(await Promise.all(lineIds.map(confirmedOf))).toEqual(before);
+    expect(await reservationRowCount()).toBe(rowsBefore);
+  });
+
+  it('연달아 실패가 한도에 닿으면 멈추고 시도하지 않은 키 수를 낸다', async () => {
+    const keys = Array.from({ length: 30 }, () => ({ warehouseId: randomUUID(), skuId: randomUUID() }));
+    const settle = jest
+      .spyOn(wired.allocationSettler, 'settle')
+      .mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.1:5432'));
+
+    const result = await bulk.settleAll('spec-abort', { apply: true, keys });
+
+    expect(settle).toHaveBeenCalledTimes(20);
+    expect(result).toMatchObject({ keys: 30, aborted: true, notAttempted: 10 });
+    expect(result.failedKeys).toHaveLength(20);
+    expect(result.failedKeys.every((failed) => failed.error === 'Error')).toBe(true);
+  });
+
+  it('실패 19번 뒤 성공 한 번이면 멈추지 않는다', async () => {
+    const keys = Array.from({ length: 40 }, () => ({ warehouseId: randomUUID(), skuId: randomUUID() }));
+    let call = 0;
+    const realSettle = wired.allocationSettler.settle.bind(wired.allocationSettler);
+    jest.spyOn(wired.allocationSettler, 'settle').mockImplementation((settleKeys, cause, tx, options) => {
+      call++;
+      if (call === 20 || call > 39) return realSettle(settleKeys, cause, tx, options);
+      return Promise.reject(Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:5432'), { code: 'ECONNREFUSED' }));
+    });
+
+    const result = await bulk.settleAll('spec-reset', { apply: true, keys });
+
+    // 19번 실패 → 성공 → 19번 실패 → 성공: 한도(20)에 닿지 않는다
+    expect(result).toMatchObject({ aborted: false, notAttempted: 0 });
+    expect(result.failedKeys).toHaveLength(38);
+    expect(result.failedKeys[0].error).toBe('ECONNREFUSED');
+  });
+
+  it('onKey 콜백이 던져도 그 키를 실패로 적지 않는다', async () => {
+    const { keys } = await driftedWorld();
+
+    const result = await bulk
+      .settleAll('spec-callback', {
+        apply: true,
+        keys,
+        onKey: () => {
+          throw new Error('callback');
+        },
+      })
+      .catch((error: unknown) => error);
+
+    expect(result).toBeInstanceOf(Error);
+    expect(await judgeKeys([keys[0]])).toMatchObject({ driftedLines: 0 });
   });
 });
