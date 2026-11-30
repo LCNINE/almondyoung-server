@@ -7,7 +7,7 @@ import { join, relative } from 'path';
  * 지운 칼럼: `fulfillment_orders.stock_allocation`, `shipment_lines.demand_requested_at`,
  * `stock_reservations.requested_at`·`timeout_at`·`fulfillment_order_item_id`, 그리고 옛 출고주문 대상 예약(`'FULFILLMENT_ORDER'`).
  * 칼럼은 마이그로 지워졌다 — raw SQL 의 `r.requested_at` 같은 참조는 타입 검사가 못 잡고 런타임에 죽는다.
- * 그래서 이 가드가 그 참조를 생산 코드(스키마 포함)에서 0 으로 묶는다. 예외는 없다.
+ * 그래서 이 가드가 그 참조를 생산 코드(스키마 포함)에서 0 으로 묶는다. 예외는 `EXEMPT_FILES` 한 파일뿐이다.
  *
  * 텍스트 가드라 drizzle `alias()`·`.as()` 별칭과 문자열 조립으로 만든 이름은 못 본다.
  *
@@ -23,6 +23,12 @@ const EXCLUDED_PATH = /(\.spec\.|\.test\.|\/__support__\/|\/__fixtures__\/|\/dri
 
 /** 칼럼을 정의하던 스키마 — 이제 예외가 아니라 검사 대상이다. */
 const SCHEMA_FILE = 'apps/core/src/modules/inventory/schema/inventory.schema.ts';
+
+/**
+ * 명시 예외 — 배포 직전 점검이 지운 칼럼이 남았는지 센다. 이름을 쓰는 게 이 파일의 일이다.
+ * 낡지 않게: 아래 마지막 `it` 이 파일이 있고 실제로 지운 칼럼 이름을 담는지 단언한다.
+ */
+const EXEMPT_FILES: readonly string[] = ['scripts/ops/stock-allocation-contract-preflight.js'];
 
 const LINE_PATTERNS: ReadonlyArray<{ name: string; pattern: RegExp }> = [
   { name: 'fulfillment_orders.stock_allocation', pattern: /\bstock_allocation\b(?!_)/ },
@@ -131,7 +137,8 @@ function productionFiles(): string[] {
 const readRepo = (file: string) => readFileSync(join(REPO_ROOT, file), 'utf8');
 
 describe('재고 배정 contract 가드 — 지울 칼럼을 생산 코드가 읽거나 쓰지 않는다', () => {
-  const files = productionFiles();
+  const allFiles = productionFiles();
+  const files = allFiles.filter((file) => !EXEMPT_FILES.includes(file));
 
   it('검사할 뿌리가 실제로 있고 파일을 읽는다', () => {
     for (const root of GUARDED_ROOTS) {
@@ -200,6 +207,13 @@ describe('재고 배정 contract 가드 — 지울 칼럼을 생산 코드가 �
       'apps/core/src/modules/fulfillment/services/shipment-aggregate.ts',
     ]) {
       expect(readRepo(file)).not.toMatch(/Omit<typeof wmsTables\.shipmentLines\.\$inferSelect/);
+    }
+  });
+
+  it('명시 예외 파일이 실제로 있고 지운 칼럼 이름을 담는다(예외가 낡지 않았다)', () => {
+    for (const file of EXEMPT_FILES) {
+      expect(allFiles).toContain(file);
+      expect(lineHitsOf(file, readRepo(file)).length).toBeGreaterThan(0);
     }
   });
 });
