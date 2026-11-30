@@ -351,13 +351,11 @@ export async function seedWorld(
       .values({
         targetType: 'SHIPMENT_LINE',
         targetId: line.id,
-        fulfillmentOrderItemId: item.id,
         shipmentLineId: line.id,
         skuId,
         warehouseId,
         quantity,
         status: 'confirmed',
-        requestedAt: new Date(),
       })
       .returning();
     shipments.push({ variantId, shipment, line, item, fulfillmentOrder, reservation });

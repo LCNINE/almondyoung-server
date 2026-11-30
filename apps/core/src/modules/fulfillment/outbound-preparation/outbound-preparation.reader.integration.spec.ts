@@ -119,7 +119,7 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
         .where(eq(wmsTables.stockReservations.targetId, partial.line.id));
       await tx
         .update(wmsTables.stockReservations)
-        .set({ status: 'pending' })
+        .set({ status: 'released' })
         .where(eq(wmsTables.stockReservations.targetId, unavailable.line.id));
 
       for (const fixture of [resume, active]) {
@@ -649,7 +649,7 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
     });
   });
 
-  it('순위가 우선인 항목이 든 상자를 앞에 놓고 표시한다 — 합포장은 담긴 항목 하나라도 우선이면, 옛 출고주문 칼럼은 읽지 않는다', async () => {
+  it('순위가 우선인 항목이 든 상자를 앞에 놓고 표시한다 — 합포장은 담긴 항목 하나라도 우선이면', async () => {
     await inRollbackTx(db, async (tx) => {
       const base = await consolidationBase(tx);
       const source = () => createConsolidationSource(tx, wired, base, { quantity: 1, customerId: randomUUID() });
@@ -673,11 +673,6 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
         .where(eq(wmsTables.shipments.id, joined.shipment.id));
       await prioritize(urgent.fulfillmentOrderId);
       await prioritize(joined.fulfillmentOrderId);
-      // 옛 우선할당 칼럼만 켠 상자는 우선이 아니다
-      await tx
-        .update(wmsTables.fulfillmentOrders)
-        .set({ stockAllocation: 'priority' })
-        .where(eq(wmsTables.fulfillmentOrders.id, plain.fulfillmentOrderId));
 
       const summary = await reader.summarize(base.warehouseId, undefined, tx);
       const ready = summary.buckets.find(({ bucket }) => bucket === 'ready')?.shipments ?? [];
@@ -984,7 +979,7 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
 
       await tx
         .update(wmsTables.stockReservations)
-        .set({ status: 'pending' })
+        .set({ status: 'released' })
         .where(eq(wmsTables.stockReservations.targetId, waiting.line.id));
 
       const lineOf = (summary: OutboundPreparationSummaryDto) =>
@@ -1148,7 +1143,7 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
       const unreserve = (lineId: string, quantity: number) =>
         tx
           .update(wmsTables.stockReservations)
-          .set(quantity > 0 ? { quantity } : { status: 'pending' })
+          .set(quantity > 0 ? { quantity } : { status: 'released' })
           .where(eq(wmsTables.stockReservations.targetId, lineId));
 
       await unreserve(unavailable.line.id, 0);

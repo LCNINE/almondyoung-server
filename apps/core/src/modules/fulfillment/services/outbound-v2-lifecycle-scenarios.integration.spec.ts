@@ -356,7 +356,6 @@ describeIfDb('Outbound V2 lifecycle release scenarios', () => {
       warehouseId: warehouse.id,
       quantity,
       status: 'confirmed',
-      requestedAt: new Date(),
     });
     return {
       warehouseId: warehouse.id,

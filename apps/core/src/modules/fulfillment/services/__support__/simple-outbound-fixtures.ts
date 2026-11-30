@@ -106,7 +106,6 @@ export async function addSecondSimpleOutboundLine(
     warehouseId: fixture.warehouseId,
     quantity: qty,
     status: 'confirmed',
-    requestedAt: new Date(),
   });
 
   return { skuId: sku.id, barcode, shipmentLineId: line.id };

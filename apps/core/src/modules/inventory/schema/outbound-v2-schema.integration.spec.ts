@@ -3,7 +3,7 @@ import { outboxPublisherFor } from '../../fulfillment/outbox/__support__/outbox-
 import { randomUUID } from 'crypto';
 import * as postgres from 'postgres';
 import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql as drizzleSql } from 'drizzle-orm';
 import { DbService } from '@app/db';
 import { INVENTORY_STREAM } from '@packages/event-contracts/streams';
 import { DbTx, wmsSchema, wmsTables } from './inventory.schema';
@@ -454,6 +454,7 @@ describeIfDb('outbound-v2-schema (PostgreSQL constraints, rollback-only)', () =>
         shipmentLineId: f.shipmentLine.id,
         skuId: f.sku.id,
         warehouseId: f.warehouse.id,
+        status: 'confirmed' as const,
       };
       await expectViolation(
         tx,
@@ -466,6 +467,17 @@ describeIfDb('outbound-v2-schema (PostgreSQL constraints, rollback-only)', () =>
           sp.insert(wmsTables.stockReservations).values({ ...reservationBase, quantity: 1, invalidatedAt: new Date() }),
         'ck_stock_reservations_invalidation',
       );
+      // 예약 상태는 confirmed·released 둘뿐이다 — enum 에 남은 pending·active 는 CHECK 가 막는다
+      for (const dead of ['pending', 'active']) {
+        await expectViolation(
+          tx,
+          (sp) =>
+            sp
+              .insert(wmsTables.stockReservations)
+              .values({ ...reservationBase, quantity: 1, status: drizzleSql`${dead}::reservation_status` }),
+          'ck_stock_reservations_status_live',
+        );
+      }
       await expectViolation(
         tx,
         (sp) =>

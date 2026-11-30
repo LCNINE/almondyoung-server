@@ -49,9 +49,6 @@ export class ReservationSummaryDto {
   id: string;
 
   @ApiProperty({ nullable: true, required: false })
-  fulfillmentOrderItemId?: string | null;
-
-  @ApiProperty({ nullable: true, required: false })
   shipmentLineId?: string | null;
 
   @ApiProperty()

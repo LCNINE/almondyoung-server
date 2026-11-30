@@ -122,26 +122,6 @@ describeIfDb('FO reservations read (DB integration)', () => {
         quantity: 1,
         status: 'released',
       });
-      await tx.insert(wmsTables.stockReservations).values([
-        {
-          targetType: 'SHIPMENT_LINE',
-          targetId: first.lineId,
-          shipmentLineId: first.lineId,
-          skuId: world.skuId,
-          warehouseId: world.warehouseId,
-          quantity: 1,
-          status: 'pending',
-        },
-        {
-          targetType: 'SHIPMENT_LINE',
-          targetId: first.lineId,
-          shipmentLineId: first.lineId,
-          skuId: world.skuId,
-          warehouseId: world.warehouseId,
-          quantity: 1,
-          status: 'active',
-        },
-      ]);
 
       const initial = await reader.list(first.fulfillmentOrderId, query(), tx);
       expect(initial.total).toBe(2);

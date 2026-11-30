@@ -180,15 +180,13 @@ describeIfDb('BatchInventorySessionService (PostgreSQL integration)', () => {
       })
       .returning();
     await tx.insert(wmsTables.stockReservations).values({
-      targetType: 'FULFILLMENT_ORDER',
-      targetId: fulfillmentOrder.id,
-      fulfillmentOrderItemId: item.id,
+      targetType: 'SHIPMENT_LINE',
+      targetId: line.id,
       shipmentLineId: line.id,
       skuId: source.skuId,
       warehouseId: source.warehouseId,
       quantity,
       status: 'confirmed',
-      requestedAt: new Date(),
     });
     const [batch] = await tx
       .insert(wmsTables.outboundBatches)
@@ -420,7 +418,6 @@ describeIfDb('BatchInventorySessionService (PostgreSQL integration)', () => {
         warehouseId: fixture.source.warehouseId,
         quantity: 2,
         status: 'confirmed',
-        requestedAt: new Date(),
       });
       const [siblingWorkItem] = await tx
         .insert(wmsTables.outboundBatchWorkItems)

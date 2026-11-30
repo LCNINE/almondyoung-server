@@ -43,7 +43,6 @@ export type FulfillmentOrderItemSummary = FulfillmentOrderItem;
 
 export interface ReservationSummary {
   id: string;
-  fulfillmentOrderItemId: string | null;
   skuId: string;
   warehouseId: string;
   quantity: number;
