@@ -184,7 +184,7 @@ const leaves = (
   items: readonly MenuItem[]
 ): { path: string; title: string }[] =>
   items.flatMap((item) => [
-    ...(item.path && !item.isComingSoon
+    ...(item.path && !item.path.includes('?') && !item.isComingSoon
       ? [{ path: item.path, title: item.title }]
       : []),
     ...leaves(item.children ?? []),

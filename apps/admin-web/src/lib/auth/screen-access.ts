@@ -187,7 +187,9 @@ export function parentOf(route: string): string | null {
   return cut === route || cut === '' ? null : cut;
 }
 
-export function resolveScreenAccess(route: string): ScreenAccess | undefined {
+export function resolveScreenAccess(address: string): ScreenAccess | undefined {
+  const route = address.split('?')[0];
+
   if (route === '/') return SCREEN_ACCESS['/'];
   for (let at: string | null = route; at !== null; at = parentOf(at)) {
     if (Object.hasOwn(SCREEN_ACCESS, at)) return SCREEN_ACCESS[at];

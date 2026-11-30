@@ -1,6 +1,6 @@
 import type { MainMenu, MenuItem } from '../utils/menu';
 import { permissionLabel, readRequiredPermissions } from './permission-labels';
-import { canAccess, filterMenuItems, firstAccessiblePath, firstAccessiblePathIn, resolveScreenAccess } from './screen-access';
+import { canAccess, filterMenuItems, isMenuItemVisible, firstAccessiblePath, firstAccessiblePathIn, resolveScreenAccess } from './screen-access';
 
 const held = (...keys: string[]) => new Set(keys);
 
@@ -27,6 +27,36 @@ describe('resolveScreenAccess', () => {
 
   it('never falls back to the dashboard entry', () => {
     expect(resolveScreenAccess('/no-such-area/page')).toBeUndefined();
+  });
+});
+
+describe('menu-only hidden screens and query addresses', () => {
+  it('keeps the permission of screens hidden from the menu', () => {
+    for (const path of [
+      '/order/picking-list',
+      '/order/inspection',
+      '/order/regional-invoice',
+      '/order/location-optimization',
+    ]) {
+      expect(resolveScreenAccess(path)).toBeDefined();
+    }
+  });
+
+  it('strips the query before resolving', () => {
+    expect(resolveScreenAccess('/order/stall-board?stage=track')).toEqual(
+      resolveScreenAccess('/order/stall-board')
+    );
+  });
+
+  it('shows the delivery check item only to who can read fulfillment orders', () => {
+    const track: MenuItem = {
+      id: 'delivery-check',
+      title: '발송 확인',
+      path: '/order/stall-board?stage=track',
+    };
+
+    expect(isMenuItemVisible(track, held('fulfillment.order.read'))).toBe(true);
+    expect(isMenuItemVisible(track, held('order.order.read'))).toBe(false);
   });
 });
 

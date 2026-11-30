@@ -6,7 +6,7 @@ import { Command } from 'cmdk';
 import { Search, X } from 'lucide-react';
 import { usePermissions } from '@/hooks/use-permission';
 import { isMenuItemVisible } from '@/lib/auth/screen-access';
-import { mainMenus, type MenuItem } from '@/lib/utils/menu';
+import { mainMenus, menuLabel, type MenuItem } from '@/lib/utils/menu';
 
 interface MenuEntry {
   label: string;
@@ -15,7 +15,7 @@ interface MenuEntry {
 
 const walk = (items: MenuItem[], trail: string[]): MenuEntry[] =>
   items.flatMap((item) => {
-    const t = [...trail, item.title];
+    const t = [...trail, menuLabel(item)];
     const self =
       item.path && !item.isComingSoon
         ? [{ label: t.join(' > '), path: item.path }]

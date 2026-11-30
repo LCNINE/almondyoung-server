@@ -3,8 +3,8 @@
 // src/components/layout/main-layout.tsx
 'use client';
 
-import { useState, useEffect } from 'react';
-import { usePathname } from 'next/navigation';
+import { Suspense, useCallback, useState, useEffect } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { Header } from './header';
 import { AppSidebar } from './app-sidebar';
 import { SidebarProvider } from '@/components/ui/sidebar';
@@ -14,6 +14,24 @@ import { type MenuItem, getActiveMenuAndItem } from '@/lib/utils/menu';
 interface AdminShellProps {
   banner?: React.ReactNode;
   children: React.ReactNode;
+}
+
+interface ActiveMenuSyncProps {
+  onActive: (menuId: string, itemId: string | undefined) => void;
+}
+
+function ActiveMenuSync({ onActive }: ActiveMenuSyncProps) {
+  const pathname = usePathname();
+  const search = useSearchParams().toString();
+
+  useEffect(() => {
+    const { menuId, itemId } = getActiveMenuAndItem(pathname, search);
+    if (menuId) {
+      onActive(menuId, itemId || undefined);
+    }
+  }, [pathname, search, onActive]);
+
+  return null;
 }
 
 export function AdminShell({ children, banner }: AdminShellProps) {
@@ -27,13 +45,15 @@ export function AdminShell({ children, banner }: AdminShellProps) {
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
-  useEffect(() => {
-    const { menuId, itemId } = getActiveMenuAndItem(pathname);
-    if (menuId) {
+  const handleActive = useCallback(
+    (menuId: string, itemId: string | undefined) => {
       setActiveMenu(menuId);
-      setActiveItem(itemId || undefined);
-    }
+      setActiveItem(itemId);
+    },
+    []
+  );
 
+  useEffect(() => {
     if (pathname === '/') {
       setSidebarOpen(true);
     }
@@ -50,6 +70,9 @@ export function AdminShell({ children, banner }: AdminShellProps) {
 
   return (
     <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarOpen}>
+      <Suspense fallback={null}>
+        <ActiveMenuSync onActive={handleActive} />
+      </Suspense>
       {isArchive ? null : (
         <div className="hidden lg:flex ">
           <AppSidebar
