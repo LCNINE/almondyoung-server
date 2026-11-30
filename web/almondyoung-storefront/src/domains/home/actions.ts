@@ -74,7 +74,7 @@ export async function getBestProductsByCategory({
     filterSoldOut(
       (
         await listProducts({
-          queryParams: { handle: pinHandle, limit: 1 },
+          queryParams: { handle: [pinHandle], limit: 1 },
           regionId,
         })
       ).response.products

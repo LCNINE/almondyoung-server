@@ -2,9 +2,8 @@
 
 import LocalizedClientLink from "@/components/shared/localized-client-link"
 import { NavigationMenuLink } from "@/components/ui/navigation-menu"
-import { getCategoryThumbnail } from "@/domains/category/utils/category-thumbnail"
 import { BRAND_CATEGORY_HANDLE } from "@/lib/constants/brand"
-import type { StoreProductCategoryTree } from "@/lib/types/medusa-category"
+import type { MenuCategory } from "@/domains/category/utils/menu-category"
 import { cn } from "@/lib/utils"
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
 import { ChevronRight } from "lucide-react"
@@ -28,7 +27,7 @@ const HOVER_INTENT_MS = 20
 const MAX_LIST_ITEMS = 14
 
 interface MegaMenuProps {
-  categories: StoreProductCategoryTree[]
+  categories: MenuCategory[]
 }
 
 export function MegaMenu({ categories }: MegaMenuProps) {
@@ -78,7 +77,7 @@ export function MegaMenu({ categories }: MegaMenuProps) {
 
   // 우측 큰 이미지는 대분류로 고정한다. 중분류를 훑을 때마다 이미지가 바뀌면 산만하다.
   const spotlight = l1
-  const spotlightImage = l1 ? getCategoryThumbnail(l1) : null
+  const spotlightImage = l1?.thumbnail ?? null
   const spotlightHref = `/category/${l1?.handle || l1?.id}`
 
   return (
@@ -88,7 +87,7 @@ export function MegaMenu({ categories }: MegaMenuProps) {
         <ul>
           {mainCategories.map((cat) => {
             const id = cat.handle || cat.id
-            const icon = getCategoryThumbnail(cat)
+            const icon = cat.thumbnail
             return (
               <li key={cat.id}>
                 <NavigationMenuLink asChild>

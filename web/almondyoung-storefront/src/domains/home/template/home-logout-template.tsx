@@ -10,7 +10,8 @@ import { MemberSavingsWrapper } from "./member-savings"
 import { CategoryBestProductsWrapper } from "./best-categories"
 import { OverseasShowcaseWrapper } from "./overseas-showcase"
 import { ShopTradeWrapper } from "./shop-trade"
-import { TimeSaleWrapper } from "./time-sale"
+import { isTimeSaleVisible, TimeSaleWrapper } from "./time-sale"
+import { TimeSaleSkeleton } from "./time-sale/skeleton"
 import {
   InterestCategoriesSlot,
   isInterestBannerVisible,
@@ -140,7 +141,10 @@ interface HomeLogoutTemplateProps {
 export async function HomeLogoutTemplate({
   countryCode,
 }: HomeLogoutTemplateProps) {
-  const bannerVisible = await isInterestBannerVisible()
+  const [bannerVisible, timeSaleVisible] = await Promise.all([
+    isInterestBannerVisible(),
+    isTimeSaleVisible(),
+  ])
 
   return (
     <div className="w-full">
@@ -152,7 +156,7 @@ export async function HomeLogoutTemplate({
       </div>
 
       <ErrorBoundary fallback={null}>
-        <Suspense fallback={null}>
+        <Suspense fallback={timeSaleVisible ? <TimeSaleSkeleton /> : null}>
           <TimeSaleWrapper countryCode={countryCode} />
         </Suspense>
       </ErrorBoundary>

@@ -1,10 +1,10 @@
 import { CategoryDropdown } from "@/components/category/dropdown"
 import { ScrollRow } from "@/components/shared/scroll-row"
 import { CategoryThumbnail } from "@/domains/category/components/category-thumbnail"
-import { listRootCategoriesCached } from "@/lib/data/category"
+import { listMenuCategoriesCached } from "@/lib/data/category"
 import { FIXED_CATEGORIES } from "@/lib/constants/categories"
 import { getInterestCategoryKeys } from "@/lib/data/cookies"
-import type { StoreProductCategoryTree } from "@/lib/types/medusa-category"
+import type { MenuCategory } from "@/domains/category/utils/menu-category"
 import { cn } from "@/lib/utils"
 import LocalizedClientLink from "@/components/shared/localized-client-link"
 import { ChartNoAxesColumn } from "lucide-react"
@@ -52,10 +52,10 @@ export async function HomeQuickLinks({
   const tUtility = await getTranslations("header.utility")
   const interestKeys = await getInterestCategoryKeys()
   const interestKeySet = new Set(interestKeys)
-  let dropdownCategories: StoreProductCategoryTree[] = []
+  let dropdownCategories: MenuCategory[] = []
 
   try {
-    dropdownCategories = await listRootCategoriesCached()
+    dropdownCategories = await listMenuCategoriesCached()
   } catch (error) {
     console.error("[HomeQuickLinks] Failed to load dropdown categories:", error)
   }
