@@ -75,7 +75,10 @@ describe('뺄 상품(스펙 §6.2 withdrawing)', () => {
     });
     scan('8801002');
     await waitFor(() => expect(within(list()).getByText('2')).toBeInTheDocument());
-    await act(async () => screen.getByRole('button', { name: '처리 내역 확인' }).click());
+    const retryButton = await screen.findByRole('button', {
+      name: '처리 내역 확인',
+    });
+    await act(async () => retryButton.click());
     await waitFor(() => expect(screen.queryByRole('button', { name: '처리 내역 확인' })).toBeNull());
     expect(within(recent()).getAllByText('헤어클립 집게핀')).toHaveLength(1);
     // 다시 보낸 요청은 같은 키 — 서버는 저장된 결과를 돌려준다(이 가짜 서버는 키를 거르지 않는다)
