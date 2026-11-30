@@ -22,6 +22,7 @@ import { SettleCause, stateReasonOf } from './settle-cause';
  *
  * 두 걸음이 잠금 절차(§10, `withAllocationLocks`) 위에서 돈다:
  *  1) `planSettle` — 키들의 상태를 읽어 차이를 계산한다. 쓰지 않는다. 잠금 없이 한 번(어림), 잠금 아래에서 한 번 더 돈다.
+ *     원장 경로에서 키 잠금을 쥐고 일관되게 읽은(`allocationReadsAgree`) 빈 계획이면 한 번으로 끝난다.
  *  2) `applySettle` — 계산된 차이를 쓴다. **잠금 아래에서 다시 계산한 계획에만 한다** — 바뀔 줄·떠돌이의 상자 묶음과 키의
  *     (SKU, 창고) 잠금을 쥐고 있으니 계획과 쓰는 순간 사이에 그 예약 행을 바꾸거나 그 줄에 확정 행을 더할 수 있는 명령이 없다.
  *     그래서 INSERT 앞에 «이미 생겼나»를 다시 보지 않는다. UPDATE 는 읽은 상태(확정·수량)를 조건으로 걸어, 그래도 어긋나면
@@ -56,7 +57,10 @@ export interface SettleOptions {
   /**
    * 부르는 쪽이 `keys` 의 (SKU, 창고) 잠금을 이미 쥐었다(원장 경로) — 쥐지 않았으면 던진다. 그러면 계획이 비었을 때(바꿀 줄·떠돌이 0)
    * savepoint·잠금 없이 끝낸다. 키 잠금을 쥐면 배정을 바꾸는 명령은 커밋하지 못하고, 키 잠금 없이 입력을 바꾸는 명령(`plan`·배치 시작·
-   * 재계획 대기·미룬 합포장)은 «전량 예약된 상자를 고정분으로 굳히는» 것뿐이라 바꿀 것이 없던 키는 그 뒤에도 바꿀 것이 없다.
+   * 재계획 대기·미룬 합포장)은 상자를 고정분으로 굳히는 것뿐이다. 바꿀 것이 없던 키에서 고정되는 줄은 지금 배정 = 목표인 채로 빠지므로
+   * (재계획 대기·미룬 합포장은 덜 예약된 상자도 굳히지만 결론은 같다) 남은 줄의 목표도 그대로다 — 그 뒤에도 바꿀 것이 없다.
+   * 한 번의 읽기 안 문장 사이 찢김(합계는 굳기 전, 지금 배정은 굳은 뒤를 본 읽기)은 일치 검사(`allocationReadsAgree`)가 거른다 —
+   * 어긋나면 빈 계획이어도 잠금 아래 다시 계산한다.
    * **비지 않은 계획은 믿지 않는다** — 그 상자가 그 사이 고정분이 될 수 있어 잠금 아래 다시 계산이 거른다(계획의 항목 id 를 어림으로 쓴다).
    */
   keyLocksHeldByCaller?: true;
@@ -95,7 +99,34 @@ export interface SettlePlan {
   strays: StrayPlan[];
 }
 
+/** `planSettle` 이 읽은 것 — 계획과, 그 계획을 낸 문장들이 한 상태를 봤는지(`allocationReadsAgree`). */
+interface PlanRead {
+  plan: SettlePlan;
+  readsAgree: boolean;
+}
+
 const NO_CHANGE: SettleResult = { changed: [], releasedStrays: 0 };
+
+/**
+ * 계획 읽기의 문장들(수요 줄 → … → 지금 배정 → 확정 행)이 한 상태를 봤는가. 한 문장 안은 한 스냅숏이지만 문장 사이에는
+ * 키 잠금 없이 상자를 굳히는 명령(`plan`·배치 시작·재계획 대기·미룬 합포장)이나 빼기(배치에서 나와 수요 줄로 돌아옴)가 커밋할 수 있다.
+ * 확정 행은 키 잠금 아래에서만 바뀌므로(원장 경로는 그 잠금을 쥐었다) 일관된 읽기에서는 늘 둘이 같다:
+ *  - 수요 줄마다 확정 행 수량 합 = 지금 배정(없으면 0) — 수요 줄 읽기 뒤에 굳은 줄은 지금 배정에서 빠져 어긋난다.
+ *  - 지금 배정의 줄은 모두 수요 줄 읽기에 있다 — 수요 줄 읽기 뒤에 빼기로 돌아온 줄은 지금 배정에만 있어 어긋난다.
+ * 어긋남은 확정 행이 있는 줄에서만 보인다. 확정 행이 없는 줄은 굳든 풀리든 나눌 재고(고정분)를 바꾸지 않아 계획이 한 상태의 것과 같다.
+ */
+export function allocationReadsAgree(
+  demandLineIds: readonly string[],
+  current: ReadonlyMap<string, number>,
+  rowsByLine: ReadonlyMap<string, readonly ConfirmedRow[]>,
+): boolean {
+  const demand = new Set(demandLineIds);
+  for (const lineId of current.keys()) if (!demand.has(lineId)) return false;
+  return demandLineIds.every((lineId) => {
+    const rowsQty = (rowsByLine.get(lineId) ?? []).reduce((sum, row) => sum + row.quantity, 0);
+    return rowsQty === (current.get(lineId) ?? 0);
+  });
+}
 
 /** 이 차이를 쓰려면 잠가야 할 출고주문 항목 id(정렬·중복 없음) — 바뀔 줄과 떠돌이가 붙은 줄의 항목이다. */
 export function fulfillmentOrderItemIdsOf(plan: SettlePlan): string[] {
@@ -197,13 +228,14 @@ export class StockAllocationSettler implements StockAllocationPort {
     let estimated: SettlePlan | undefined;
     if (options.keyLocksHeldByCaller) {
       await assertStockAvailabilityLocksHeld(tx, keys.map(({ skuId, warehouseId }) => ({ skuId, warehouseId })));
-      estimated = await this.planSettle(keys, tx);
-      if (estimated.lines.length === 0 && estimated.strays.length === 0) return NO_CHANGE;
+      const { plan, readsAgree } = await this.planSettle(keys, tx);
+      if (readsAgree && plan.lines.length === 0 && plan.strays.length === 0) return NO_CHANGE;
+      estimated = plan;
     }
     return withAllocationLocks(
       tx,
       keys,
-      async () => fulfillmentOrderItemIdsOf(estimated ?? (await this.planSettle(keys, tx))),
+      async () => fulfillmentOrderItemIdsOf(estimated ?? (await this.planSettle(keys, tx)).plan),
       (lockedItemIds, savepoint) => this.settleLocked(keys, cause, lockedItemIds, savepoint, options),
     );
   }
@@ -224,23 +256,24 @@ export class StockAllocationSettler implements StockAllocationPort {
     options: SettleOptions = {},
   ): Promise<SettleResult> {
     if (keys.length === 0) return NO_CHANGE;
-    const plan = await this.planSettle(keys, savepoint);
+    const { plan } = await this.planSettle(keys, savepoint);
     const outside = fulfillmentOrderItemIdsOf(plan).filter((id) => !lockedItemIds.has(id));
     if (outside.length > 0) throw new WidenLocks(outside);
     return this.applySettle(plan, cause, options, savepoint);
   }
 
-  /** 걸음 1 — 키들의 상태를 읽어 차이를 계산한다. 쓰지 않는다. */
-  private async planSettle(keys: readonly StockKey[], tx: DbTx): Promise<SettlePlan> {
+  /**
+   * 걸음 1 — 키들의 상태를 읽어 차이를 계산한다. 쓰지 않는다. 읽은 문장들이 한 상태를 봤는지도 함께 낸다 —
+   * 빈 출구(원장 경로)만 그것을 본다. 잠금 아래 계획은 계획만 쓴다.
+   */
+  private async planSettle(keys: readonly StockKey[], tx: DbTx): Promise<PlanRead> {
     const inputs = (await readAllocationInputs(tx, keys)).sort(keyOrder);
     const current = await readCurrentAllocation(tx, keys);
-    const rowsByLine = await this.loadConfirmedRows(
-      tx,
-      inputs.flatMap((input) => input.lines.map((line) => line.lineId)),
-    );
+    const demandLineIds = inputs.flatMap((input) => input.lines.map((line) => line.lineId));
+    const rowsByLine = await this.loadConfirmedRows(tx, demandLineIds);
     const lines = inputs.flatMap((input) => this.planKey(input, current, rowsByLine));
     const strays = await this.planStrays(tx, inputs);
-    return { lines, strays };
+    return { plan: { lines, strays }, readsAgree: allocationReadsAgree(demandLineIds, current, rowsByLine) };
   }
 
   /** 한 키 — 목표와 다른 줄, 그리고 수량은 맞지만 확정 행이 여럿인 줄. 줄이는 줄(합치기 포함)이 먼저다. */

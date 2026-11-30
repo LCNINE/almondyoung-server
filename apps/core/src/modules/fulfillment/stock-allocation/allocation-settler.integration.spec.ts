@@ -8,7 +8,6 @@ import { availableFromView, inRollbackTx, makeDb, makeDbService, wireLogistics, 
 import { addOrder, addSku, Box, seedWorld, setDiscoveredAt, setTier, World } from './__support__/allocation-world';
 import { FulfillmentInvariantService } from '../services/fulfillment-invariant.service';
 import { acquireStockAvailabilityLocks } from '../../inventory/shared/locks/stock-availability-lock';
-import * as reservationModule from '../services/shipment-reservation.service';
 import * as inputsModule from './allocation-inputs.reader';
 import { StockAllocationSettler } from './allocation-settler';
 import { StockKey } from './allocation-inputs.reader';
@@ -505,14 +504,55 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
         const world = await seedWorld(tx, 5);
         await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
         await acquireStockAvailabilityLocks(tx, [world]);
-        const lockGraph = jest.spyOn(reservationModule, 'lockShipmentConnectedComponentGraph');
+        const savepoint = jest.spyOn(tx, 'transaction');
         const readInputs = jest.spyOn(inputsModule, 'readAllocationInputs');
 
         const result = await settler.settle([world], LEDGER, tx, { sellableByCaller: true, keyLocksHeldByCaller: true });
 
         expect(result).toEqual({ changed: [], releasedStrays: 0 });
-        expect(lockGraph).not.toHaveBeenCalled();
+        expect(savepoint).not.toHaveBeenCalled();
         expect(readInputs).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('한 번의 읽기 안에서 문장 사이가 찢겨 빈 계획이 나오면 빈 출구로 끝내지 않고 잠금 아래 다시 계산한다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const world = await seedWorld(tx, 5);
+        const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
+        // 실물이 0 이 됐다 — a 는 쥔 3 을 내놓아야 한다
+        await setOnHand(tx, world, 0);
+        await acquireStockAvailabilityLocks(tx, [world]);
+        // 찢긴 읽기를 흉내 낸다: 수요 줄·합계 문장은 a 를 수요 줄로 봤는데, 지금 배정 문장에서만 a 가 빠졌다
+        // (그 사이 키 잠금 없이 고정분이 됐다면 그렇게 보인다). 어림 계획은 «a 가 0 → 0, 확정 행 1» 로 비어 버린다.
+        const realCurrent = inputsModule.readCurrentAllocation;
+        jest.spyOn(inputsModule, 'readCurrentAllocation').mockImplementationOnce(async (trx, keys) => {
+          const current = await realCurrent(trx, keys);
+          current.delete(a.lineId);
+          return current;
+        });
+        const savepoint = jest.spyOn(tx, 'transaction');
+
+        const result = await settler.settle([world], LEDGER, tx, { sellableByCaller: true, keyLocksHeldByCaller: true });
+
+        expect(savepoint).toHaveBeenCalled();
+        expect(result.changed).toEqual([expect.objectContaining({ lineId: a.lineId, fromQty: 3, toQty: 0 })]);
+        expect(await confirmedByLine(tx, world)).toEqual({});
+      });
+    });
+
+    it('떠돌이만 있는 계획이면(바꿀 줄 0) 빈 출구로 끝내지 않고 떠돌이를 푼다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const world = await seedWorld(tx, 5);
+        const box = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z' });
+        await cancelLeavingReservation(tx, box);
+        await acquireStockAvailabilityLocks(tx, [world]);
+
+        const result = await settler.settle([world], LEDGER, tx, { sellableByCaller: true, keyLocksHeldByCaller: true });
+
+        expect(result).toEqual({ changed: [], releasedStrays: 1 });
+        expect(await reservationRows(tx, box.lineId)).toEqual([
+          expect.objectContaining({ status: 'released', stateReason: 'alloc:ledger:e1' }),
+        ]);
       });
     });
 
