@@ -20,19 +20,24 @@ export function ReconcileReservationsButton() {
   const [error, setError] = useState(false);
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
+  const submitted = useRef(false);
   const reconcile = useReconcileReservations();
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (inFlight.current) return;
 
     setOpen(nextOpen);
-    if (nextOpen) setError(false);
+    if (nextOpen) {
+      submitted.current = false;
+      setError(false);
+    }
   };
 
   const handleConfirm = async () => {
-    if (inFlight.current) return;
+    if (inFlight.current || submitted.current) return;
 
     inFlight.current = true;
+    submitted.current = true;
     setPending(true);
     setError(false);
 
@@ -81,8 +86,15 @@ export function ReconcileReservationsButton() {
 
           <AlertDialogFooter>
             <AlertDialogCancel disabled={pending}>취소</AlertDialogCancel>
-            <Button onClick={() => void handleConfirm()} disabled={pending}>
-              {pending ? '정리 중...' : '예약 정리 실행'}
+            <Button
+              onClick={() => void handleConfirm()}
+              disabled={pending || error}
+            >
+              {pending
+                ? '정리 중...'
+                : error
+                  ? '결과 확인 필요'
+                  : '예약 정리 실행'}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

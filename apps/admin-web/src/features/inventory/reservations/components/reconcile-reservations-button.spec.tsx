@@ -96,4 +96,11 @@ it('keeps the dialog open and makes an uncertain failure visible', async () => {
   expect(screen.getByRole('alertdialog')).toBeTruthy();
   expect(mutateAsync).toHaveBeenCalledTimes(1);
   expect(toast.success).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: '결과 확인 필요' })).toHaveProperty(
+    'disabled',
+    true
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '취소' }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
 });
