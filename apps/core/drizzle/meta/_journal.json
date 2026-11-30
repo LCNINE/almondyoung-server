@@ -1268,6 +1268,13 @@
       "when": 1796015006781,
       "tag": "20261130050326_seed-delivery-message-phrases",
       "breakpoints": true
+    },
+    {
+      "idx": 181,
+      "version": "7",
+      "when": 1796026462495,
+      "tag": "20261130081422_add-stock-reservations-confirmed-sku-warehouse-index",
+      "breakpoints": true
     }
   ]
 }
