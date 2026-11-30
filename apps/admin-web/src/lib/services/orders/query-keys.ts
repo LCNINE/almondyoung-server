@@ -153,6 +153,9 @@ export const orderQueryKeys = {
   consolidationProgress: (shipmentId: string) =>
     ['shipments', shipmentId, 'consolidation-progress'] as const,
 
+  // 배송메시지 확인
+  deliveryMessages: (query: object) => ['delivery-messages', query] as const,
+
   // 위치 최적화 관련
   locationOptimizationZones: ['location-optimization', 'zones'] as const,
 

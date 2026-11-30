@@ -14,6 +14,7 @@ import { locationOptimizationClient } from './location-optimization.client';
 import { matchingClient } from '../matching/matching.client';
 import { waybillsClient } from './waybills.client';
 import { salesOrderAmendmentsClient } from './sales-order-amendments.client';
+import { deliveryMessagesClient } from './delivery-messages.client';
 import { orderProgressClient } from './order-progress.client';
 
 export const orders = {
@@ -31,6 +32,7 @@ export const orders = {
   waybills: waybillsClient,
   amendments: salesOrderAmendmentsClient,
   progress: orderProgressClient,
+  deliveryMessages: deliveryMessagesClient,
 };
 
 export { salesOrders } from './sales-orders.client';

@@ -182,4 +182,13 @@ describe('role editor', () => {
       'catalog.price.write',
     ]);
   });
+
+  it('offers no landing candidate with a query', () => {
+    const paths = landingCandidates(new Set(['fulfillment.order.read'])).map(
+      (c) => c.path
+    );
+
+    expect(paths.filter((path) => path.includes('?'))).toEqual([]);
+    expect(paths).toContain('/order/stall-board');
+  });
 });

@@ -31,7 +31,7 @@ export function CarrierTrackingActions({
       );
       toast[result.tone](result.text);
     } catch (error) {
-      toast.error(getServerDenyMessage(error, '다시 조회하지 못했어요.'));
+      toast.error(getServerDenyMessage(error, '다시 조회하지 못했습니다.'));
     }
   };
 
@@ -45,7 +45,7 @@ export function CarrierTrackingActions({
           disabled={recheck.isPending}
           onClick={() => void run()}
         >
-          {recheck.isPending ? '묻는 중…' : '지금 다시 조회'}
+          {recheck.isPending ? '조회 중…' : '지금 다시 조회'}
         </Button>
       </Can>
       {item.kind !== null && (

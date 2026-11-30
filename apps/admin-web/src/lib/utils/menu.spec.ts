@@ -3,6 +3,8 @@ import {
   getFirstPagePath,
   getMenuById,
   mainMenus,
+  menuLabel,
+  type MenuItem,
 } from './menu';
 
 describe('admin menu navigation', () => {
@@ -109,7 +111,9 @@ describe('admin menu navigation', () => {
       itemId: 'inventory-replenishment-rules',
     });
     const inventory = getMenuById('inventory-product');
-    const ids = (inventory?.children ?? []).map((item) => item.id);
+    const ids = (inventory?.children ?? [])
+      .flatMap((group) => group.children ?? [])
+      .map((item) => item.id);
     expect(ids.indexOf('inventory-replenishment')).toBe(
       ids.indexOf('inventory-purchase-orders') + 1
     );
@@ -118,20 +122,142 @@ describe('admin menu navigation', () => {
     );
   });
 
-  it('이벤트 실패는 주문/출고관리의 정체 보드 바로 아래에 있다', () => {
-    const order = getMenuById('order-shipment');
-    const ids = order?.children.map((item) => item.id) ?? [];
+  it('주문/출고관리는 STEP 1~4 순서로 짜여 있다', () => {
+    const tree = (items: MenuItem[]): unknown[] =>
+      items.map((item) =>
+        item.children
+          ? [menuLabel(item), tree(item.children)]
+          : [menuLabel(item), item.path]
+      );
 
-    expect(ids.indexOf('event-failures')).toBe(ids.indexOf('stall-board') + 1);
-    expect(
-      order?.children.find((item) => item.id === 'event-failures')
-    ).toMatchObject({
-      title: '이벤트 실패',
-      path: '/events/failures',
-    });
-    expect(getActiveMenuAndItem('/events/failures')).toEqual({
-      menuId: 'order-shipment',
-      itemId: 'event-failures',
-    });
+    expect(tree(getMenuById('order-shipment')?.children ?? [])).toEqual([
+      ['주문내역 목록', '/order/history'],
+      [
+        'STEP 1. 주문접수 단계',
+        [
+          ['1-1. 주문입력', '/order/manual-single'],
+          ['1-2. 자동매칭', '/order/matching'],
+          ['1-3. 묶음정리', '/order/consolidation'],
+        ],
+      ],
+      [
+        'STEP 2. 추가 확인 단계',
+        [['2-1. 배송메시지 확인', '/order/delivery-messages']],
+      ],
+      ['STEP 3. 송장생성 단계', [['3-1. 송장 출력', '/order/waybill-issue']]],
+      [
+        'STEP 4. 상품발송 단계',
+        [
+          ['4-2. 출고 진행', '/order/outbound-batches'],
+          ['4-3. 직배 발송', '/order/direct-ship'],
+          ['4-4. 발송 확인', '/order/stall-board?stage=track'],
+        ],
+      ],
+      [
+        '조회',
+        [
+          ['상자 찾기', '/order/fulfillments'],
+          ['정체 보드', '/order/stall-board'],
+          ['와우프레스 발주', '/order/print-orders'],
+          ['이벤트 실패', '/events/failures'],
+        ],
+      ],
+    ]);
   });
+
+  it('menuLabel 은 단계·번호가 없으면 제목을 그대로 쓴다', () => {
+    expect(menuLabel({ id: 'a', title: '제목' })).toBe('제목');
+    expect(menuLabel({ id: 'a', title: '제목', step: 2 })).toBe('STEP 2. 제목');
+    expect(menuLabel({ id: 'a', title: '제목', no: '2-1' })).toBe('2-1. 제목');
+  });
+
+  it('활성 메뉴를 경로와 쿼리로 가린다', () => {
+    const order = (itemId: string) => ({ menuId: 'order-shipment', itemId });
+
+    expect(getActiveMenuAndItem('/order/manual-bulk')).toEqual(
+      order('order-input')
+    );
+    expect(getActiveMenuAndItem('/order/stall-board', 'stage=track')).toEqual(
+      order('delivery-check')
+    );
+    expect(getActiveMenuAndItem('/order/stall-board', '?stage=track')).toEqual(
+      order('delivery-check')
+    );
+    expect(getActiveMenuAndItem('/order/stall-board')).toEqual(
+      order('stall-board')
+    );
+    expect(getActiveMenuAndItem('/order/stall-board', 'stage=reserve')).toEqual(
+      order('stall-board')
+    );
+    expect(getActiveMenuAndItem('/order/fulfillments/abc')).toEqual(
+      order('fulfillments')
+    );
+    expect(getActiveMenuAndItem('/events/failures')).toEqual(
+      order('event-failures')
+    );
+  });
+
+  it('숨긴 개발용 화면은 메뉴에 없다', () => {
+    const paths = new Set<string>();
+    const collect = (items: MenuItem[]) => {
+      for (const item of items) {
+        if (item.path) {
+          paths.add(item.path);
+        }
+        collect(item.children ?? []);
+      }
+    };
+    collect(mainMenus.flatMap((menu) => menu.children));
+
+    for (const hidden of [
+      '/order/picking-list',
+      '/order/inspection',
+      '/order/regional-invoice',
+      '/order/location-optimization',
+    ]) {
+      expect(paths.has(hidden)).toBe(false);
+    }
+  });
+
+  it.each([
+    [
+      'inventory-product',
+      [
+        ['재고 상품 관리', 5],
+        ['상품 입출고', 2],
+        ['바코드 관리', 2],
+        ['창고 재고 관리', 5],
+        ['입고예정일 관리', 1],
+        ['공급처 발주', 5],
+        ['재고 조사', 1],
+        ['상품 매칭', 3],
+        ['실측·3D', 2],
+      ],
+    ],
+    [
+      'product-management',
+      [
+        ['상품', 5],
+        ['분류·태그', 2],
+        ['채널 노출', 2],
+        ['디지털 상품', 2],
+        ['기록·휴지통', 2],
+      ],
+    ],
+  ])(
+    '%s 는 묶음으로 나뉘고 화면이 없는 항목은 준비중으로만 남는다',
+    (id, groups) => {
+      const children = getMenuById(id)?.children ?? [];
+      const leaves = children.flatMap((group) => group.children ?? []);
+
+      expect(
+        children.map((group) => [group.title, group.children?.length])
+      ).toEqual(groups);
+      expect(
+        leaves.every(
+          (item) => Boolean(item.path) !== Boolean(item.isComingSoon)
+        )
+      ).toBe(true);
+    }
+  );
 });

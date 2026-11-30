@@ -55,7 +55,7 @@ it('그 사이 바뀌면 저장을 막고 바뀐 메모를 보이며, 붙여서 
   fireEvent.click(screen.getByRole('button', { name: '고치기' }));
   fireEvent.change(box(), { target: { value: '내 글' } });
   view.rerender(<Host memo="남의 글" />);
-  expect(screen.getByText(/다른 사람이 메모를 바꿨어요/)).toBeTruthy();
+  expect(screen.getByText(/다른 사람이 메모를 먼저 바꿨습니다/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: '저장' })).toBeNull();
   expect(box().value).toBe('내 글');
   fireEvent.click(

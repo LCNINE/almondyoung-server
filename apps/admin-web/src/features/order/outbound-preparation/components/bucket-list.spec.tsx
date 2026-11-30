@@ -185,11 +185,11 @@ it('결품 상자, 배치에서 빠져 돌아온 상자, 그 밖의 상자를 �
   expect(rows[3]).toContain('송장 미발급·재발급 필요');
   expect(rows[3]).toContain('1월 2일 14:49 · OB-2에서 뺌 · 물류앱 작업 시작');
   expect(rows[3]).toContain(
-    '«이어서 출고 준비»를 누르면 새 송장을 받아 다시 배치에 담아요'
+    '이어서 송장 발급을 누르면 새 송장을 받아 다시 배치에 담습니다'
   );
   expect(rows[4]).toContain('1월 2일 15:00 · OB-3에서 뺌');
   expect(rows[4]).toContain('운송사가 송장 접수를 거절했어요');
-  expect(rows[4]).not.toContain('«이어서 출고 준비»');
+  expect(rows[4]).not.toContain('이어서 송장 발급');
   expect(rows[5]).toBe('그 밖의 상자');
   expect(rows[6]).toContain('-');
 });
@@ -231,7 +231,7 @@ it('출고를 되돌린 상자를 따로 묶고 되돌린 때·사유·재고가
     '1월 2일 14:49 출고 되돌림 · 돌려받은 상품은 «출고 재작업존» 재고예요'
   );
   expect(rows[1]).toContain(
-    '«출고 준비»를 누르면 새 송장을 받아 다시 배치에 담아요'
+    '송장 발급을 누르면 새 송장을 받아 다시 배치에 담습니다'
   );
   expect(rows[2]).toBe('그 밖의 상자');
   expect(
@@ -281,7 +281,7 @@ it('출고를 되돌린 뒤 배치에서 다시 빠진 상자는 배치 묶음�
   );
   expect(rows[1]).toContain('1월 2일 15:00 · OB-9에서 뺌 · 관리자 출고 배치');
   expect(rows[1]).toContain('출고 되돌림 — 택배사 인계 실패');
-  expect(rows[1]).toContain('«출고 준비»를 누르면 다시 배치에 담아요');
+  expect(rows[1]).toContain('송장 발급을 누르면 다시 배치에 담습니다');
   expect(rows).toHaveLength(2);
 });
 

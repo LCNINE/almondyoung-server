@@ -19,6 +19,23 @@ export interface MenuItem {
   hasPrintOrderBadge?: boolean;
   hasOutboundPreparationBadge?: boolean;
   hasConsolidationBadge?: boolean;
+  step?: number;
+  no?: string;
+  must?: boolean;
+  alsoActiveOn?: string[];
+}
+
+/** 단계 묶음은 `STEP 1. 제목`, 번호 항목은 `1-1. 제목`으로 그린다. */
+export function menuLabel(item: MenuItem): string {
+  if (item.step !== undefined) {
+    return `STEP ${item.step}. ${item.title}`;
+  }
+
+  if (item.no) {
+    return `${item.no}. ${item.title}`;
+  }
+
+  return item.title;
 }
 
 export interface MainMenu {
@@ -150,105 +167,116 @@ const allMenus: MainMenu[] = [
     defaultPath: '/order/history', // 첫 번째 페이지
     children: [
       {
-        id: 'order-collection',
-        title: '주문수집',
-        children: [{ id: 'matching', title: '매칭', path: '/order/matching' }],
-      },
-      {
-        id: 'order-input',
-        title: '주문입력',
-        children: [
-          {
-            id: 'manual-single',
-            title: '주문입력 (수동/건별)',
-            path: '/order/manual-single',
-          },
-          {
-            id: 'manual-bulk',
-            title: '주문입력 (수동/대량)',
-            path: '/order/manual-bulk',
-          },
-        ],
-      },
-      {
         id: 'order-history',
         title: '주문내역 목록',
         path: '/order/history',
       },
       {
-        id: 'stall-board',
-        title: '정체 보드',
-        path: '/order/stall-board',
-      },
-      {
-        // 주문 경로 양 끝(core·channel-adapter)의 메시지 실패 (#1016 7·8번). 보이기는 경로 권한표가 정한다.
-        id: 'event-failures',
-        title: '이벤트 실패',
-        path: '/events/failures',
-      },
-      {
-        id: 'print-orders',
-        title: '와우프레스 발주',
-        path: '/order/print-orders',
-        hasPrintOrderBadge: true,
-      },
-      {
-        id: 'shipment',
-        title: '출고',
+        id: 'step-1',
+        title: '주문접수 단계',
+        step: 1,
         children: [
           {
-            id: 'waybill-issue',
-            title: '출고 준비',
-            path: '/order/waybill-issue',
-            hasOutboundPreparationBadge: true,
+            id: 'order-input',
+            title: '주문입력',
+            no: '1-1',
+            path: '/order/manual-single',
+            alsoActiveOn: ['/order/manual-bulk'],
           },
           {
-            id: 'fulfillments',
-            title: '출고주문',
-            path: '/order/fulfillments',
-          },
-          {
-            id: 'outbound-batches',
-            title: '출고 배치',
-            path: '/order/outbound-batches',
-          },
-          {
-            id: 'regional-invoice',
-            title: '(자체배송) 지역별 출고',
-            path: '/order/regional-invoice',
-          },
-          {
-            id: 'picking-list',
-            title: '피킹리스트',
-            path: '/order/picking-list',
-          },
-          {
-            id: 'inspection-dispatch',
-            title: '검수발송',
-            path: '/order/inspection',
-          },
-          {
-            id: 'direct-ship',
-            title: '직배 운영',
-            path: '/order/direct-ship',
+            id: 'matching',
+            title: '자동매칭',
+            no: '1-2',
+            path: '/order/matching',
           },
           {
             id: 'consolidation',
-            title: '합칠 수 있는 주문',
+            title: '묶음정리',
+            no: '1-3',
             path: '/order/consolidation',
             hasConsolidationBadge: true,
-          },
-          {
-            id: 'location-optimization',
-            title: '위치 최적화',
-            path: '/order/location-optimization',
           },
         ],
       },
       {
-        id: 'sales-channel-shipment',
-        title: '판매처 발송처리&현황',
-        isComingSoon: true,
+        id: 'step-2',
+        title: '추가 확인 단계',
+        step: 2,
+        children: [
+          {
+            id: 'delivery-messages',
+            title: '배송메시지 확인',
+            no: '2-1',
+            path: '/order/delivery-messages',
+          },
+        ],
+      },
+      {
+        id: 'step-3',
+        title: '송장생성 단계',
+        step: 3,
+        children: [
+          {
+            id: 'waybill-issue',
+            title: '송장 출력',
+            no: '3-1',
+            path: '/order/waybill-issue',
+            hasOutboundPreparationBadge: true,
+          },
+        ],
+      },
+      {
+        id: 'step-4',
+        title: '상품발송 단계',
+        step: 4,
+        children: [
+          {
+            id: 'outbound-batches',
+            title: '출고 진행',
+            no: '4-2',
+            path: '/order/outbound-batches',
+          },
+          {
+            id: 'direct-ship',
+            title: '직배 발송',
+            no: '4-3',
+            path: '/order/direct-ship',
+          },
+          {
+            id: 'delivery-check',
+            title: '발송 확인',
+            no: '4-4',
+            path: '/order/stall-board?stage=track',
+            must: true,
+          },
+        ],
+      },
+      {
+        id: 'order-lookup',
+        title: '조회',
+        children: [
+          {
+            id: 'fulfillments',
+            title: '상자 찾기',
+            path: '/order/fulfillments',
+          },
+          {
+            id: 'stall-board',
+            title: '정체 보드',
+            path: '/order/stall-board',
+          },
+          {
+            id: 'print-orders',
+            title: '와우프레스 발주',
+            path: '/order/print-orders',
+            hasPrintOrderBadge: true,
+          },
+          {
+            id: 'event-failures',
+            title: '이벤트 실패',
+            path: '/events/failures',
+          },
+        ],
       },
     ],
   },
@@ -258,49 +286,85 @@ const allMenus: MainMenu[] = [
     icon: 'ShoppingBag',
     defaultPath: '/mall/products-list',
     children: [
-      { id: 'product-dashboard', title: '대시보드' },
-      { id: 'product-list', title: '목록', path: '/mall/products-list' },
       {
-        id: 'product-registration',
-        title: '등록',
-        path: '/mall/product-registration',
-      },
-      { id: 'product-drafts', title: '작성중인 상품', path: '/mall/my-drafts' },
-      {
-        id: 'product-bulk-sessions',
-        title: '엑셀 일괄 등록/수정',
-        path: '/mall/bulk-sessions',
-      },
-      {
-        id: 'product-category',
-        title: '분류/카테고리',
-        path: '/mall/categories',
-      },
-      { id: 'product-tags', title: '태그', path: '/mall/tags' },
-      {
-        id: 'channel-listings',
-        title: '채널 노출 관리',
-        path: '/mall/channel-listings',
-        hasQuarantineBadge: true,
-      },
-      {
-        id: 'channel-categories',
-        title: '채널 카테고리',
-        path: '/mall/channel-categories',
-      },
-      { id: 'product-display', title: '진열' },
-      { id: 'deleted-products', title: '휴지통(삭제상품 관리)' },
-      { id: 'product-bulk', title: '일괄 작업', path: '/mall/bulk' },
-      { id: 'product-audit', title: '감사 이력', path: '/mall/audit' },
-      {
-        id: 'digital-assets',
-        title: '디지털 자산',
-        path: '/mall/digital-assets',
+        id: 'product-items',
+        title: '상품',
+        children: [
+          {
+            id: 'product-list',
+            title: '상품 목록',
+            path: '/mall/products-list',
+          },
+          {
+            id: 'product-registration',
+            title: '상품 등록',
+            path: '/mall/product-registration',
+          },
+          {
+            id: 'product-drafts',
+            title: '작성중인 상품',
+            path: '/mall/my-drafts',
+          },
+          {
+            id: 'product-bulk-sessions',
+            title: '엑셀 일괄 등록/수정',
+            path: '/mall/bulk-sessions',
+          },
+          { id: 'product-bulk', title: '일괄 작업', path: '/mall/bulk' },
+        ],
       },
       {
-        id: 'digital-ownerships',
-        title: '디지털 사용권',
-        path: '/mall/ownerships',
+        id: 'product-taxonomy',
+        title: '분류·태그',
+        children: [
+          {
+            id: 'product-category',
+            title: '분류/카테고리',
+            path: '/mall/categories',
+          },
+          { id: 'product-tags', title: '태그', path: '/mall/tags' },
+        ],
+      },
+      {
+        id: 'product-channel',
+        title: '채널 노출',
+        children: [
+          {
+            id: 'channel-listings',
+            title: '채널 노출 관리',
+            path: '/mall/channel-listings',
+            hasQuarantineBadge: true,
+          },
+          {
+            id: 'channel-categories',
+            title: '채널 카테고리',
+            path: '/mall/channel-categories',
+          },
+        ],
+      },
+      {
+        id: 'product-digital',
+        title: '디지털 상품',
+        children: [
+          {
+            id: 'digital-assets',
+            title: '디지털 자산',
+            path: '/mall/digital-assets',
+          },
+          {
+            id: 'digital-ownerships',
+            title: '디지털 사용권',
+            path: '/mall/ownerships',
+          },
+        ],
+      },
+      {
+        id: 'product-records',
+        title: '기록·휴지통',
+        children: [
+          { id: 'product-audit', title: '감사 이력', path: '/mall/audit' },
+          { id: 'deleted-products', title: '휴지통', isComingSoon: true },
+        ],
       },
     ],
   },
@@ -311,149 +375,179 @@ const allMenus: MainMenu[] = [
     defaultPath: '/inventory/status', // 첫 번째 페이지
     children: [
       {
-        id: 'inventory-status',
-        title: '재고 현황',
-        path: '/inventory/status',
-      },
-      {
-        id: 'inventory-skus',
-        title: 'SKU 마스터 관리',
-        path: '/inventory/skus',
-      },
-      {
-        id: 'inventory-sku-groups',
-        title: 'SKU 그룹 관리',
-        path: '/inventory/sku-groups',
-      },
-      {
-        id: 'inventory-movement',
-        title: '재고 이동',
-        path: '/inventory/movement',
-      },
-      {
-        id: 'inventory-reservations',
-        title: '재고 예약',
-        path: '/inventory/reservations',
-      },
-      {
-        id: 'inventory-stocktaking',
-        title: '재고 실사',
-        path: '/inventory/stocktaking',
-      },
-      {
-        id: 'inventory-device-work',
-        title: '기기 확인할 일',
-        path: '/inventory/device-work',
-      },
-      {
-        id: 'inventory-purchase-orders',
-        title: '발주관리',
-        path: '/inventory/purchase-orders',
-      },
-      {
-        id: 'inventory-replenishment',
-        title: '보충 제안',
-        path: '/inventory/replenishment',
-      },
-      {
-        id: 'inventory-replenishment-rules',
-        title: '보충 규칙',
-        path: '/inventory/replenishment/rules',
-      },
-      {
-        id: 'inventory-inbound',
-        title: '입고 관리',
-        path: '/inventory/inbound',
-      },
-      {
-        id: 'inventory-inbound-shipments',
-        title: '선적 입고',
-        path: '/inventory/inbound-shipments',
-      },
-      {
-        id: 'inventory-suppliers',
-        title: '공급처 관리',
-        path: '/inventory/suppliers',
-      },
-      {
-        id: 'inventory-supplier-categories',
-        title: '공급처 분류',
-        path: '/inventory/supplier-categories',
-      },
-      {
-        id: 'inventory-locations',
-        title: '로케이션 관리',
-        path: '/inventory/locations',
-      },
-      {
-        id: 'inventory-warehouses',
-        title: '창고 관리',
-        path: '/inventory/warehouses',
-      },
-      {
-        id: 'inventory-delivery-profiles',
-        title: '배송 프로필',
-        path: '/inventory/delivery-profiles',
-      },
-      {
-        id: 'inventory-sku-field-capture',
-        title: '실측 작업 현황',
-        path: '/inventory/sku-field-capture',
-      },
-      {
-        id: 'inventory-sku-3d-models',
-        title: '3D 업로드 현황',
-        path: '/inventory/sku-3d-models',
-      },
-      {
-        id: 'inventory-holders',
-        title: '재고 소유자 관리',
-        path: '/inventory/holders',
-      },
-      {
-        id: 'product-matching',
-        title: '상품 매칭',
-        path: '/matching/products',
-      },
-      {
-        id: 'variant-matching',
-        title: '옵션 매칭',
-        path: '/matching/variants',
-      },
-      {
-        id: 'legacy-ignored-matching',
-        title: '레거시 매칭 감사',
-        path: '/matching/legacy-ignored',
-      },
-      {
-        id: 'product-registration',
-        title: '상품 등록',
-        path: '/inventory/product-registration',
-      },
-      {
-        id: 'purchase-order',
-        title: '발주',
+        id: 'inventory-sku',
+        title: '재고 상품 관리',
         children: [
-          { id: 'domestic-po', title: '발주리스트 (국내)' },
-          { id: 'overseas-po', title: '발주리스트 (해외)' },
-          { id: 'create-po', title: '발주 생성' },
+          {
+            id: 'inventory-status',
+            title: '재고 현황',
+            path: '/inventory/status',
+          },
+          {
+            id: 'inventory-skus',
+            title: 'SKU 마스터 관리',
+            path: '/inventory/skus',
+          },
+          {
+            id: 'inventory-sku-groups',
+            title: 'SKU 그룹 관리',
+            path: '/inventory/sku-groups',
+          },
+          {
+            id: 'product-registration',
+            title: '상품 등록',
+            path: '/inventory/product-registration',
+          },
+          {
+            id: 'inventory-reservations',
+            title: '재고 예약',
+            path: '/inventory/reservations',
+          },
         ],
       },
       {
         id: 'product-inout',
         title: '상품 입출고',
         children: [
-          { id: 'domestic-receiving', title: '입고리스트 (국내)' },
-          { id: 'overseas-receiving', title: '입고리스트 (해외)' },
-          { id: 'individual-inout', title: '개별 입/출고' },
+          {
+            id: 'inventory-inbound',
+            title: '입고 관리',
+            path: '/inventory/inbound',
+          },
+          {
+            id: 'inventory-device-work',
+            title: '기기 확인할 일',
+            path: '/inventory/device-work',
+          },
         ],
       },
       {
         id: 'barcode-management',
         title: '바코드 관리',
         children: [
-          { id: 'product-barcode', title: '상품 바코드' },
-          { id: 'location-barcode', title: '위치 바코드' },
+          { id: 'product-barcode', title: '상품 바코드', isComingSoon: true },
+          { id: 'location-barcode', title: '위치 바코드', isComingSoon: true },
+        ],
+      },
+      {
+        id: 'inventory-warehouse',
+        title: '창고 재고 관리',
+        children: [
+          {
+            id: 'inventory-warehouses',
+            title: '창고 관리',
+            path: '/inventory/warehouses',
+          },
+          {
+            id: 'inventory-locations',
+            title: '로케이션 관리',
+            path: '/inventory/locations',
+          },
+          {
+            id: 'inventory-movement',
+            title: '재고 이동',
+            path: '/inventory/movement',
+          },
+          {
+            id: 'inventory-holders',
+            title: '재고 소유자 관리',
+            path: '/inventory/holders',
+          },
+          {
+            id: 'inventory-delivery-profiles',
+            title: '배송 프로필',
+            path: '/inventory/delivery-profiles',
+          },
+        ],
+      },
+      {
+        id: 'inventory-expected',
+        title: '입고예정일 관리',
+        children: [
+          {
+            id: 'inventory-inbound-shipments',
+            title: '선적 입고',
+            path: '/inventory/inbound-shipments',
+          },
+        ],
+      },
+      {
+        id: 'purchase-order',
+        title: '공급처 발주',
+        children: [
+          {
+            id: 'inventory-purchase-orders',
+            title: '발주관리',
+            path: '/inventory/purchase-orders',
+          },
+          {
+            id: 'inventory-replenishment',
+            title: '보충 제안',
+            path: '/inventory/replenishment',
+          },
+          {
+            id: 'inventory-replenishment-rules',
+            title: '보충 규칙',
+            path: '/inventory/replenishment/rules',
+          },
+          {
+            id: 'inventory-suppliers',
+            title: '공급처 관리',
+            path: '/inventory/suppliers',
+          },
+          {
+            id: 'inventory-supplier-categories',
+            title: '공급처 분류',
+            path: '/inventory/supplier-categories',
+          },
+        ],
+      },
+      {
+        id: 'inventory-count',
+        title: '재고 조사',
+        children: [
+          {
+            id: 'inventory-stocktaking',
+            title: '재고 실사',
+            path: '/inventory/stocktaking',
+          },
+        ],
+      },
+      {
+        id: 'inventory-matching',
+        title: '상품 매칭',
+        children: [
+          {
+            id: 'product-matching',
+            title: '상품 매칭',
+            path: '/matching/products',
+          },
+          {
+            id: 'variant-matching',
+            title: '옵션 매칭',
+            path: '/matching/variants',
+          },
+          {
+            id: 'legacy-ignored-matching',
+            title: '레거시 매칭 감사',
+            path: '/matching/legacy-ignored',
+          },
+        ],
+      },
+      {
+        id: 'inventory-measure',
+        title: '실측·3D',
+        children: [
+          {
+            id: 'inventory-sku-field-capture',
+            title: '실측 작업 현황',
+            path: '/inventory/sku-field-capture',
+          },
+          {
+            id: 'inventory-sku-3d-models',
+            title: '3D 업로드 현황',
+            path: '/inventory/sku-3d-models',
+          },
         ],
       },
     ],
@@ -873,63 +967,95 @@ export function getFirstPagePath(menuId: string): string | null {
   return findFirstPath(menu.children);
 }
 
-// 현재 경로에 해당하는 메뉴와 아이템을 찾는 함수 수정
-export function getActiveMenuAndItem(currentPath: string): {
+function splitAddress(address: string): { base: string; query: string } {
+  const at = address.indexOf('?');
+
+  return at === -1
+    ? { base: address, query: '' }
+    : { base: address.slice(0, at), query: address.slice(at + 1) };
+}
+
+// 현재 경로에 해당하는 메뉴와 아이템을 찾는 함수. 쿼리가 붙은 메뉴는 그 값이 모두 같을 때만 일치한다.
+export function getActiveMenuAndItem(
+  currentPath: string,
+  search = ''
+): {
   menuId: string | null;
   itemId: string | null;
 } {
-  // 정확한 경로 매칭을 찾는 함수
+  const current = new URLSearchParams(search);
+
+  function queryMatches(query: string): boolean {
+    return [...new URLSearchParams(query)].every(
+      ([key, value]) => current.get(key) === value
+    );
+  }
+
   function findExactMatch(
     items: MenuItem[],
-    targetPath: string
+    withQuery: boolean
   ): MenuItem | null {
     for (const item of items) {
-      if (item.path === targetPath) return item;
+      if (item.path) {
+        const { base, query } = splitAddress(item.path);
+        const sameQuery = query !== '' && queryMatches(query);
+        const samePath =
+          base === currentPath || item.alsoActiveOn?.includes(currentPath);
+
+        if (samePath && (withQuery ? sameQuery : query === '')) {
+          return item;
+        }
+      }
+
       if (item.children) {
-        const found = findExactMatch(item.children, targetPath);
+        const found = findExactMatch(item.children, withQuery);
         if (found) return found;
       }
     }
+
     return null;
   }
 
   // 하위 경로 매칭을 찾는 함수 (가장 긴 경로 우선)
-  function findPrefixMatch(
-    items: MenuItem[],
-    targetPath: string
-  ): MenuItem | null {
+  function findPrefixMatch(items: MenuItem[]): MenuItem | null {
     let bestMatch: MenuItem | null = null;
     let bestMatchLength = 0;
 
-    function search(items: MenuItem[]) {
-      for (const item of items) {
-        if (item.path && targetPath.startsWith(item.path + '/')) {
-          if (item.path.length > bestMatchLength) {
+    function walk(list: MenuItem[]) {
+      for (const item of list) {
+        const base = item.path ? splitAddress(item.path).base : '';
+
+        if (base && currentPath.startsWith(base + '/')) {
+          if (base.length > bestMatchLength) {
             bestMatch = item;
-            bestMatchLength = item.path.length;
+            bestMatchLength = base.length;
           }
         }
+
         if (item.children) {
-          search(item.children);
+          walk(item.children);
         }
       }
     }
 
-    search(items);
+    walk(items);
+
     return bestMatch;
   }
 
-  // 1단계: 정확한 경로 매칭 먼저 시도
-  for (const menu of mainMenus) {
-    const exactMatch = findExactMatch(menu.children, currentPath);
-    if (exactMatch) {
-      return { menuId: menu.id, itemId: exactMatch.id };
+  // 1단계: 쿼리가 붙은 정확한 일치, 쿼리 없는 정확한 일치 순
+  for (const withQuery of [true, false]) {
+    for (const menu of mainMenus) {
+      const exactMatch = findExactMatch(menu.children, withQuery);
+      if (exactMatch) {
+        return { menuId: menu.id, itemId: exactMatch.id };
+      }
     }
   }
 
   // 2단계: 하위 경로 매칭 시도 (가장 긴 경로 우선)
   for (const menu of mainMenus) {
-    const prefixMatch = findPrefixMatch(menu.children, currentPath);
+    const prefixMatch = findPrefixMatch(menu.children);
     if (prefixMatch) {
       return { menuId: menu.id, itemId: prefixMatch.id };
     }

@@ -420,7 +420,7 @@ export function BatchDetailDrawer({ batchId, open, onOpenChange }: Props) {
                     </p>
                   ) : eligible.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                      추가할 수 있는 상자가 없습니다. 출고주문에서 계획 확정과 운송장 발급을 마친 상자만 나와요.
+                      추가할 수 있는 상자가 없습니다. 상자 찾기에서 계획 확정과 운송장 발급을 마친 상자만 나와요.
                     </p>
                   ) : (
                     <div className="max-h-48 overflow-auto rounded border">

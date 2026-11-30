@@ -270,7 +270,7 @@ const NEXT_STEP_HINT: Record<NextStepKey, Record<NextStepState, string>> = {
   },
   batch: {
     done: '끝났어요',
-    current: '출고 배치 화면에서 이 상자를 넣어요',
+    current: '출고 진행 화면에서 이 상자를 넣어요',
     later: '운송장 발급 뒤',
   },
 };

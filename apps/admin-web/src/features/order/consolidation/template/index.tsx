@@ -202,7 +202,7 @@ export default function ConsolidationTemplate() {
   return (
     <Container>
       <Header
-        title="합칠 수 있는 주문"
+        title="1-3 묶음정리"
         subtitle="같은 고객, 같은 주소로 가는 주문이에요. 고른 주문은 새 상자 하나, 송장 한 장으로 나가요."
       />
       <div className="flex flex-col gap-4 p-4">

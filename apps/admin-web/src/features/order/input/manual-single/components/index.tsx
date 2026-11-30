@@ -20,6 +20,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { X } from 'lucide-react';
 import { toast } from 'sonner';
+import { OrderInputTabs } from '../../order-input-tabs';
 import { CustomerSearchDialog } from './CustomerSearchDialog';
 import {
   ProductSearchDialog,
@@ -159,7 +160,7 @@ export default function ManualSingleOrderPage() {
     createOrder.mutate(built.payload, {
       onSuccess: () => {
         toast.success(
-          `주문 ${built.payload.channelOrderId} 을 저장했습니다. 출고 준비로 넘어갑니다.`
+          `주문 ${built.payload.channelOrderId} 을 저장했습니다. 송장 출력으로 넘어갑니다.`
         );
         router.push('/order/history');
       },
@@ -173,7 +174,8 @@ export default function ManualSingleOrderPage() {
 
   return (
     <div className="p-6 space-y-6">
-      <h1 className="text-2xl font-bold">주문입력(수동/개별)</h1>
+      <h1 className="text-2xl font-bold">1-1 주문입력</h1>
+      <OrderInputTabs current="single" />
       <p className="text-sm text-muted-foreground">
         주문건을 수동으로 입력하는 페이지
       </p>
@@ -184,9 +186,10 @@ export default function ManualSingleOrderPage() {
             <Label>판매채널</Label>
             <p className="text-sm">수기·기타</p>
             <p className="text-xs text-muted-foreground">
-              전화·방문·미연동 쇼핑몰 주문을 입력합니다. 자사몰·스마트스토어·쿠팡
-              주문은 자동으로 들어오니 여기서 다시 입력하지 마세요. 저장하면
-              바로 출고 준비로 넘어가고, 출고 창고는 출고 준비에서 정해집니다.
+              전화·방문·미연동 쇼핑몰 주문을 입력합니다.
+              자사몰·스마트스토어·쿠팡 주문은 자동으로 들어오니 여기서 다시
+              입력하지 마세요. 저장하면 바로 송장 출력으로 넘어가고, 출고 창고는
+              송장 출력에서 정해집니다.
             </p>
           </div>
 

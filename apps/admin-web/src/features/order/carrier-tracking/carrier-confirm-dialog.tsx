@@ -67,8 +67,8 @@ export function CarrierConfirmDialog({
       const result = await confirm.mutateAsync(request);
       toast.success(
         result.resumeAt
-          ? `확인 기록을 남겼어요. ${kstDateTime(result.resumeAt)}까지 그대로면 다시 떠요.`
-          : '확인 기록을 남기고 끝냈어요.'
+          ? `확인 기록을 남겼습니다. ${kstDateTime(result.resumeAt)}까지 그대로면 다시 표시됩니다.`
+          : '확인 기록을 남기고 종료했습니다.'
       );
       onClose();
     } catch (error) {
@@ -79,7 +79,7 @@ export function CarrierConfirmDialog({
       }
       setUnanswered(null);
       if (code === 'CARRIER_TRACKING_NOT_NEEDED') {
-        toast.info('그 사이 풀려서 남길 확인이 없어요.');
+        toast.info('이미 해소되어 남길 확인이 없습니다.');
         onClose();
         return;
       }
@@ -88,7 +88,7 @@ export function CarrierConfirmDialog({
         return;
       }
       toast.error(
-        parseServerError(error, '확인 기록을 남기지 못했어요.').message
+        parseServerError(error, '확인 기록을 남기지 못했습니다.').message
       );
     }
   };
@@ -121,14 +121,14 @@ export function CarrierConfirmDialog({
           <DialogTitle>송장 {opened.trackingNo} 확인 기록</DialogTitle>
           <DialogDescription className="break-keep">
             {(current && attentionText(current, now)) ||
-              '확인할 것이 없어졌어요.'}
+              '확인할 것이 없어졌습니다.'}
           </DialogDescription>
         </DialogHeader>
         {changed && (
           <p role="alert" className="text-sm font-medium text-destructive">
             {current
-              ? '다른 사람이 먼저 기록했거나 택배사 상태가 바뀌었어요. 아래를 보고 다시 남겨 주세요.'
-              : '다른 사람이 먼저 끝냈거나 택배사 기록이 왔어요. 남긴 기록은 상자 상세에서 볼 수 있어요.'}
+              ? '다른 사람이 먼저 기록했거나 택배사 상태가 바뀌었습니다. 아래 내용을 확인하고 다시 남기십시오.'
+              : '다른 사람이 먼저 종료했거나 택배사 기록이 들어왔습니다. 남긴 기록은 상자 상세에서 볼 수 있습니다.'}
           </p>
         )}
         {current && current.confirmations.length > 0 && (
@@ -159,7 +159,7 @@ export function CarrierConfirmDialog({
                   htmlFor={`${id}-wait`}
                   className="break-keep font-normal leading-normal"
                 >
-                  다음 영업일까지 기다림 — 그때도 그대로면 다시 떠요
+                  다음 영업일까지 대기 · 그때도 그대로면 다시 표시됩니다
                 </Label>
               </div>
               <div className="flex items-start gap-2">
@@ -168,7 +168,7 @@ export function CarrierConfirmDialog({
                   htmlFor={`${id}-closed`}
                   className="break-keep font-normal leading-normal"
                 >
-                  더 볼 것 없음 — 새 택배사 기록이 오기 전에는 다시 안 떠요
+                  확인 종료 · 새 택배사 기록이 들어오기 전에는 다시 표시되지 않습니다
                 </Label>
               </div>
             </RadioGroup>
@@ -184,7 +184,7 @@ export function CarrierConfirmDialog({
               />
               {showError && !note.trim() && (
                 <p role="alert" className="text-sm text-destructive">
-                  다음 사람이 볼 수 있게 확인한 내용을 적어 주세요.
+                  확인한 내용을 적으십시오. 다음 담당자가 봅니다.
                 </p>
               )}
             </div>
@@ -192,8 +192,8 @@ export function CarrierConfirmDialog({
         )}
         {unanswered && (
           <p role="alert" className="text-sm font-medium text-destructive">
-            응답을 받지 못했어요. «같은 기록 다시 보내기»를 누르면 한 번만
-            남아요.
+            응답을 받지 못했습니다. 같은 기록 다시 보내기를 누르면 한 번만
+            남습니다.
           </p>
         )}
         <DialogFooter>

@@ -31,10 +31,12 @@ import { usePendingRefunds } from '@/lib/services/wallet/queries';
 import { pendingTransfersOf } from '@/lib/api/domains/wallet/refund-execution';
 import { emptyCsDraft, type CsDrafts } from '../cs/cs-drafts';
 import { cn } from '@/lib/utils/ui';
+import { CarrierAttentionPanel } from '@/features/order/carrier-tracking/carrier-attention-panel';
 
 export default function StallBoardTemplate() {
   const searchParams = useSearchParams();
   const stageParam = searchParams.get('stage');
+  const trackView = stageParam === 'track';
   const [selected, setSelected] = useState<BoardStageKey>(() =>
     initialBoardStage(stageParam)
   );
@@ -84,6 +86,10 @@ export default function StallBoardTemplate() {
     ...(carrierNote && { track: carrierNote }),
   };
 
+  const [tabChoice, setTabChoice] = useState<'carrier' | 'orders' | null>(null);
+  const attentionCount = carrier.data?.attention ?? 0;
+  const tab =
+    tabChoice ?? (carrier.data && attentionCount === 0 ? 'orders' : 'carrier');
   const stages = summary.data?.stages ?? [];
   const hasSummary = summary.data !== undefined;
   const collect = collectCell(known(quarantine), known(mismatch));
@@ -116,11 +122,20 @@ export default function StallBoardTemplate() {
     now
   );
   const stale = header.tone === 'stale';
+  const shownStage: BoardStageKey = trackView ? 'track' : selected;
 
   return (
     <div className="flex flex-col gap-4 p-5">
+      {trackView && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span>홈 / 주문관리 / STEP 4. 상품발송 단계 /</span>
+          <b>발송 확인</b>
+        </div>
+      )}
       <div className="flex items-baseline justify-between gap-3">
-        <h1 className="text-xl font-bold">정체 보드</h1>
+        <h1 className="text-xl font-bold">
+          {trackView ? '4-4 발송 확인' : '정체 보드'}
+        </h1>
         <span
           className={cn(
             'text-xs text-muted-foreground',
@@ -130,52 +145,153 @@ export default function StallBoardTemplate() {
           {header.text}
         </span>
       </div>
-      <StageBand
-        cells={cells}
-        selected={selected}
-        onSelect={setSelected}
-        now={now}
-        notes={notes}
-      />
-      {selected === 'collect' ? (
-        <div className="flex flex-wrap gap-2 rounded-lg border bg-white px-4 py-6 text-sm">
-          {collectHidden ? (
-            <span className="text-muted-foreground">{collectHidden}</span>
-          ) : collect.links.length === 0 ? (
-            <span className="text-muted-foreground">없음</span>
-          ) : (
-            collect.links.map((link) => (
-              <CanOpen key={link.href} screen={link.href}>
-                <Link
-                  href={link.href}
-                  className="rounded-md border px-3 py-2 hover:border-slate-400"
-                >
-                  {link.label}
-                  {link.count !== null && (
-                    <b className="ml-1.5 tabular-nums">
-                      {link.count.toLocaleString('ko-KR')}
-                    </b>
-                  )}
-                </Link>
-              </CanOpen>
-            ))
-          )}
-        </div>
-      ) : (
-        <StageOrders
-          key={selected}
-          stage={selected}
-          summary={stages.find((s) => s.stage === selected)}
+      {!trackView && (
+        <StageBand
+          cells={cells}
+          selected={selected}
+          onSelect={setSelected}
           now={now}
-          drafts={drafts}
-          setDraft={(id, change) =>
-            setDrafts((all) => ({
-              ...all,
-              [id]: change(all[id] ?? emptyCsDraft()),
-            }))
-          }
+          notes={notes}
         />
       )}
+      {trackView && (
+        <TrackTabs
+          tab={tab}
+          onTab={setTabChoice}
+          attention={attentionCount}
+          open={stages.find((s) => s.stage === 'track')?.open ?? 0}
+        />
+      )}
+      {trackView && (
+        <div
+          role="tabpanel"
+          id="track-panel-carrier"
+          aria-labelledby="track-tab-carrier"
+          hidden={tab !== 'carrier'}
+          className="rounded-lg border bg-white"
+        >
+          <CarrierAttentionPanel now={now} standalone />
+        </div>
+      )}
+      <div
+        role={trackView ? 'tabpanel' : undefined}
+        id={trackView ? 'track-panel-orders' : undefined}
+        aria-labelledby={trackView ? 'track-tab-orders' : undefined}
+        hidden={trackView && tab !== 'orders'}
+      >
+        {shownStage === 'collect' ? (
+          <div className="flex flex-wrap gap-2 rounded-lg border bg-white px-4 py-6 text-sm">
+            {collectHidden ? (
+              <span className="text-muted-foreground">{collectHidden}</span>
+            ) : collect.links.length === 0 ? (
+              <span className="text-muted-foreground">없음</span>
+            ) : (
+              collect.links.map((link) => (
+                <CanOpen key={link.href} screen={link.href}>
+                  <Link
+                    href={link.href}
+                    className="rounded-md border px-3 py-2 hover:border-slate-400"
+                  >
+                    {link.label}
+                    {link.count !== null && (
+                      <b className="ml-1.5 tabular-nums">
+                        {link.count.toLocaleString('ko-KR')}
+                      </b>
+                    )}
+                  </Link>
+                </CanOpen>
+              ))
+            )}
+          </div>
+        ) : (
+          <StageOrders
+            key={shownStage}
+            stage={shownStage}
+            summary={stages.find((s) => s.stage === shownStage)}
+            now={now}
+            drafts={drafts}
+            hidePanel={trackView}
+            setDraft={(id, change) =>
+              setDrafts((all) => ({
+                ...all,
+                [id]: change(all[id] ?? emptyCsDraft()),
+              }))
+            }
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+const TABS = [
+  {
+    key: 'carrier',
+    label: '택배사 확인 필요',
+    hint: '택배사 기록이 어긋난 송장. 처리하면 목록에서 빠집니다.',
+  },
+  {
+    key: 'orders',
+    label: '배송 중인 주문',
+    hint: '발송했고 아직 배송완료가 아닌 주문 전체.',
+  },
+] as const;
+
+function TrackTabs({
+  tab,
+  onTab,
+  attention,
+  open,
+}: {
+  tab: 'carrier' | 'orders';
+  onTab: (next: 'carrier' | 'orders') => void;
+  attention: number;
+  open: number;
+}) {
+  const count = { carrier: attention, orders: open };
+  const active = TABS.find((t) => t.key === tab) ?? TABS[0];
+
+  const move = (event: React.KeyboardEvent, index: number) => {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') {
+      return;
+    }
+    const next = TABS[(index + 1) % TABS.length];
+    onTab(next.key);
+    document.getElementById(`track-tab-${next.key}`)?.focus();
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <div role="tablist" aria-label="발송 확인" className="flex border-b">
+        {TABS.map((t, index) => (
+          <button
+            key={t.key}
+            id={`track-tab-${t.key}`}
+            type="button"
+            role="tab"
+            aria-controls={`track-panel-${t.key}`}
+            aria-selected={tab === t.key}
+            tabIndex={tab === t.key ? 0 : -1}
+            onClick={() => onTab(t.key)}
+            onKeyDown={(event) => move(event, index)}
+            className={cn(
+              '-mb-px min-h-10 border-b-2 border-transparent px-4 text-sm text-muted-foreground',
+              tab === t.key && 'border-primary font-semibold text-foreground'
+            )}
+          >
+            {t.label}{' '}
+            <span
+              className={cn(
+                'tabular-nums',
+                t.key === 'carrier' && count.carrier > 0 && 'text-[#dc2626]'
+              )}
+            >
+              {count[t.key].toLocaleString('ko-KR')}
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground">{active.hint}</p>
     </div>
   );
 }

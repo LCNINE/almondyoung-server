@@ -43,6 +43,7 @@ export {
   useConsolidationCandidatesV2,
   useConsolidationBoard,
   useConsolidationBoardCount,
+  useDeliveryMessages,
   usePlannedShipments,
   useConsolidationLive,
   useConsolidationSavings,

@@ -41,13 +41,13 @@ export function OutboundPreparationMenuBadge() {
     .filter((bucket) => bucket.bucket !== 'unavailable')
     .reduce((sum, bucket) => sum + bucket.count, 0);
 
-  return <CountBadge count={count} label="출고 준비 대기" />;
+  return <CountBadge count={count} label="송장 출력 대기" />;
 }
 
 export function ConsolidationMenuBadge() {
   const board = useConsolidationBoardCount(useDefaultShipmentWarehouse());
 
   return (
-    <CountBadge count={board.data?.groupCount ?? 0} label="합칠 수 있는 주문" />
+    <CountBadge count={board.data?.groupCount ?? 0} label="묶음정리 대기" />
   );
 }

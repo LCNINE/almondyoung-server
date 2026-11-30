@@ -96,7 +96,7 @@ function lackingText(stock: PreparationLineStock): string | null {
   if (lacking <= 0) return null;
 
   return lacking === waiting
-    ? `기다리는 ${waiting}개가 모두 모자라요`
+    ? `기다리는 ${waiting}개 모두 모자람`
     : `모두 ${waiting}개 기다려 ${lacking}개 모자라요`;
 }
 
@@ -173,12 +173,12 @@ export function incomingCopy(
   }
 
   const state = [
-    free > 0 && `이 창고에 남는 재고 ${free}개 — 곧 자동으로 확보돼요`,
+    free > 0 && `이 창고에 남는 재고 ${free}개 — 곧 자동 확보`,
     incoming
       ? coming.length > 0
         ? `이 창고로 올 것: ${coming.join(', ')}`
-        : '이 창고로 올 것은 없어요'
-      : '이 창고로 올 것은 입고 화면에서 확인해 주세요',
+        : '이 창고로 올 것 없음'
+      : '이 창고로 올 것은 입고 화면에서 확인 필요',
     lackingText(stock),
     ...away,
   ]
@@ -208,7 +208,7 @@ export function needsInfoClosing(issues: NeedsInfoIssue[]): string | null {
 
   return issues.length > 1
     ? '모두 고치면 이 상자는 정보 부족에서 빠져요'
-    : '고치면 이 상자는 정보 부족에서 빠져요';
+    : '고치면 이 상자는 정보 부족에서 빠집니다';
 }
 
 /** 정보 부족 문제마다 무엇이 비었는지와 고치는 곳 */
@@ -226,19 +226,19 @@ export function needsInfoCopy(
           label: sku.name,
           href: skuHref(sku.code),
         })),
-        fix: 'SKU 에서 배송 프로필을 정해 주세요',
+        fix: 'SKU 에서 배송 프로필 지정 필요',
       };
     case 'shipping_profile_mixed':
       return {
-        problem: '배송 프로필이 상품마다 달라요',
+        problem: '상품마다 배송 프로필이 다름',
         skus: issue.skus.map((sku) => ({
-          label: `${sku.name} «${sku.profileName}»`,
+          label: `${sku.name} (${sku.profileName})`,
           href: skuHref(sku.code),
         })),
         fix:
           place === 'detail'
-            ? 'SKU 의 배송 프로필을 같게 맞추거나, «분할»로 상자를 나눠 주세요'
-            : 'SKU 의 배송 프로필을 같게 맞추거나, 상자를 배송 프로필별로 나눠 주세요',
+            ? 'SKU 의 배송 프로필을 같게 맞추거나, 분할로 상자를 나누십시오'
+            : 'SKU 의 배송 프로필을 같게 맞추거나, 상자를 배송 프로필별로 나누십시오',
       };
     case 'recipient_incomplete':
       return {
@@ -254,7 +254,7 @@ export function needsInfoCopy(
       return {
         problem: '쇼핑몰 품목 번호가 없거나 맞지 않는 상품',
         skus: issue.skus.map((sku) => ({ label: sku.name, href: null })),
-        fix: '쇼핑몰에 어느 품목이 나갔는지 알릴 수 없어 다시 시도해도 같아요 — 담당자에게 알려 주세요',
+        fix: '쇼핑몰에 어느 품목이 나갔는지 알릴 수 없어 다시 시도해도 같습니다 — 담당자에게 알리십시오',
       };
   }
 }

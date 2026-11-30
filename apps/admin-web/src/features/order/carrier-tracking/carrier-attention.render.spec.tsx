@@ -167,7 +167,7 @@ describe('출고 준비 맨 위 한 줄', () => {
     mockSummary.mockResolvedValue(summary(3));
     show(<CarrierAttentionLine />);
     expect(
-      await screen.findByText('출고했지만 택배사 확인이 필요한 송장 3장')
+      await screen.findByText(/택배사 확인 필요 송장 3장/)
     ).toBeTruthy();
     expect(
       screen.getByRole('link', { name: '확인하러 가기' }).getAttribute('href')
@@ -178,17 +178,17 @@ describe('출고 준비 맨 위 한 줄', () => {
     mockSummary.mockResolvedValue(summary(0, true));
     show(<CarrierAttentionLine />);
     expect(
-      await screen.findByText('택배사 자동 조회가 안 되고 있어요')
+      await screen.findByText('택배사 자동 조회 실패')
     ).toBeTruthy();
   });
 
   it('불러오지 못하면 0장처럼 숨기지 않는다', async () => {
     mockSummary.mockRejectedValue(new Error('down'));
     show(<CarrierAttentionLine />);
-    expect(await screen.findByText(/불러오지 못했어요/)).toBeTruthy();
+    expect(await screen.findByText(/불러오지 못했습니다/)).toBeTruthy();
   });
 
-  it('0장이었어도 다시 읽기가 실패하면 «없음»으로 두지 않는다', async () => {
+  it('0장이었어도 다시 읽기가 실패하면 없음으로 두지 않는다', async () => {
     mockSummary
       .mockResolvedValueOnce(summary(0))
       .mockRejectedValue(new Error('down'));
@@ -196,7 +196,7 @@ describe('출고 준비 맨 위 한 줄', () => {
     await waitFor(() => expect(mockSummary).toHaveBeenCalled());
     expect(container.textContent).toBe('');
     await client.refetchQueries();
-    expect(await screen.findByText(/불러오지 못했어요/)).toBeTruthy();
+    expect(await screen.findByText(/불러오지 못했습니다/)).toBeTruthy();
   });
 
   it('조회 권한이 없으면 묻지 않는다', () => {
@@ -213,9 +213,9 @@ describe('정체 보드 추적의 택배사 확인', () => {
     const row = within(
       await screen.findByRole('group', { name: '택배사 확인이 필요한 송장' })
     );
-    expect(row.getByText(/집하 기록이 없어요/)).toBeTruthy();
+    expect(row.getByText(/출고 후 .*집하 기록 없음/)).toBeTruthy();
     expect(row.getByText(/10분 전 확인/)).toBeTruthy();
-    expect(row.getByText('집하 기록 없음 1장')).toBeTruthy();
+    expect(row.getByText('집하 기록 없음 1건')).toBeTruthy();
     expect(row.getByText(/물류 관리자에게/)).toBeTruthy();
     expect(
       row.getByRole('link', { name: '상자 상세' }).getAttribute('href')
@@ -229,7 +229,7 @@ describe('정체 보드 추적의 택배사 확인', () => {
     mockGranted.delete('order.order.read');
     mockAttention.mockResolvedValue(attention([item()]));
     show(<CarrierAttentionPanel now={NOW} />);
-    await screen.findByText(/집하 기록이 없어요/);
+    await screen.findByText(/출고 후 .*집하 기록 없음/);
     expect(screen.queryByRole('link', { name: '#7' })).toBeNull();
     expect(screen.getByText('#7')).toBeTruthy();
   });
@@ -238,7 +238,7 @@ describe('정체 보드 추적의 택배사 확인', () => {
     mockGranted.delete('fulfillment.warehouse.operate');
     mockAttention.mockResolvedValue(attention([item()]));
     show(<CarrierAttentionPanel now={NOW} />);
-    await screen.findByText(/집하 기록이 없어요/);
+    await screen.findByText(/출고 후 .*집하 기록 없음/);
     expect(screen.queryByRole('button', { name: '지금 다시 조회' })).toBeNull();
     expect(screen.queryByRole('button', { name: '확인 기록' })).toBeNull();
   });
@@ -255,10 +255,10 @@ describe('정체 보드 추적의 택배사 확인', () => {
     expect(mockRecheck).toHaveBeenCalledWith('a1');
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
-        '다시 물었어요. 확인할 것이 없어졌어요.'
+        '다시 조회했습니다. 확인할 것이 없어졌습니다.'
       )
     );
-    expect(screen.queryByText(/집하 기록이 없어요/)).toBeNull();
+    expect(screen.queryByText(/출고 후 .*집하 기록 없음/)).toBeNull();
   });
 
   it('확인 기록은 본 상태를 함께 보낸다. 빈 메모는 보내지 않는다', async () => {
@@ -276,8 +276,8 @@ describe('정체 보드 추적의 택배사 확인', () => {
       dialog.getByRole('button', { name: '확인 기록 남기기' })
     );
     expect(mockConfirm).not.toHaveBeenCalled();
-    expect(dialog.getByText(/확인한 내용을 적어 주세요/)).toBeTruthy();
-    await userEvent.click(dialog.getByRole('radio', { name: /더 볼 것 없음/ }));
+    expect(dialog.getByText(/확인한 내용을 적으십시오/)).toBeTruthy();
+    await userEvent.click(dialog.getByRole('radio', { name: /확인 종료/ }));
     await userEvent.type(
       dialog.getByRole('textbox', { name: '확인한 내용' }),
       ' 배송된 것 확인 '
@@ -350,7 +350,7 @@ describe('정체 보드 추적의 택배사 확인', () => {
     await userEvent.click(
       dialog.getByRole('button', { name: '확인 기록 남기기' })
     );
-    expect(await dialog.findByText(/다른 사람이 먼저 끝냈거나/)).toBeTruthy();
+    expect(await dialog.findByText(/다른 사람이 먼저 종료했거나/)).toBeTruthy();
     expect(
       dialog
         .getByRole('button', { name: '확인 기록 남기기' })
@@ -389,8 +389,8 @@ describe('정체 보드 추적의 택배사 확인', () => {
       })
     );
     show(<CarrierAttentionPanel now={NOW} />);
-    expect(await screen.findByText(/자동 조회가 안 되고 있어요/)).toBeTruthy();
-    expect(screen.getByText('확인하고 기다리는 송장 1장')).toBeTruthy();
+    expect(await screen.findByText(/자동 조회 실패/)).toBeTruthy();
+    expect(screen.getByText('확인 후 대기 중 1건')).toBeTruthy();
     expect(screen.queryByText(/확인이 필요한 송장/)).toBeNull();
   });
 
@@ -399,10 +399,10 @@ describe('정체 보드 추적의 택배사 확인', () => {
       .mockResolvedValueOnce(attention([item()]))
       .mockRejectedValue(new Error('down'));
     const { client } = show(<CarrierAttentionPanel now={NOW} />);
-    await screen.findByText(/집하 기록이 없어요/);
+    await screen.findByText(/출고 후 .*집하 기록 없음/);
     await client.refetchQueries();
-    expect(await screen.findByText(/조금 전 내용을 보이고/)).toBeTruthy();
-    expect(screen.getByText(/집하 기록이 없어요/)).toBeTruthy();
+    expect(await screen.findByText(/조금 전 내용을 표시/)).toBeTruthy();
+    expect(screen.getByText(/출고 후 .*집하 기록 없음/)).toBeTruthy();
   });
 });
 
@@ -414,7 +414,7 @@ describe('상자 상세의 택배사 상태', () => {
       ],
     });
     show(<AttemptCarrierStatus shipmentId="s1" attemptId="a1" />);
-    expect(await screen.findByText(/집하를 기다리는 중/)).toBeTruthy();
+    expect(await screen.findByText(/집하 대기 중/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '확인 기록' })).toBeNull();
     expect(screen.getByRole('button', { name: '지금 다시 조회' })).toBeTruthy();
   });
@@ -443,10 +443,10 @@ describe('상자 상세의 택배사 상태', () => {
     const { client } = show(
       <AttemptCarrierStatus shipmentId="s1" attemptId="a1" />
     );
-    await screen.findByText('택배사가 받았어요.');
+    await screen.findByText('택배사가 받았습니다.');
     await client.refetchQueries();
-    expect(await screen.findByText(/조금 전 내용이에요/)).toBeTruthy();
-    expect(screen.getByText('택배사가 받았어요.')).toBeTruthy();
+    expect(await screen.findByText(/조금 전 내용입니다/)).toBeTruthy();
+    expect(screen.getByText('택배사가 받았습니다.')).toBeTruthy();
   });
 
   it('추적하지 않는 출고에는 아무것도 붙이지 않는다', async () => {

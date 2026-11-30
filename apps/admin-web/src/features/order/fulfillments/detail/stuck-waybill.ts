@@ -81,7 +81,7 @@ function abandonNotAllowed(detail: string): string {
 
 function notDispatchable(detail: string): string {
   return /^shipment [a-z_]+$/.test(detail)
-    ? '계획을 확정한 상자만 송장을 발급할 수 있어요. 출고 준비 화면에서 다시 준비하세요.'
+    ? '계획을 확정한 상자만 송장을 발급할 수 있어요. 송장 출력 화면에서 다시 준비하세요.'
     : '발송할 수 있는 송장이 없어요.';
 }
 

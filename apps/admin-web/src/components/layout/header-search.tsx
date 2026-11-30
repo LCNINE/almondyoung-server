@@ -6,7 +6,7 @@ import { Command } from 'cmdk';
 import { Search, X } from 'lucide-react';
 import { usePermissions } from '@/hooks/use-permission';
 import { isMenuItemVisible } from '@/lib/auth/screen-access';
-import { mainMenus, type MenuItem } from '@/lib/utils/menu';
+import { mainMenus, menuLabel, type MenuItem } from '@/lib/utils/menu';
 
 interface MenuEntry {
   label: string;
@@ -15,7 +15,7 @@ interface MenuEntry {
 
 const walk = (items: MenuItem[], trail: string[]): MenuEntry[] =>
   items.flatMap((item) => {
-    const t = [...trail, item.title];
+    const t = [...trail, menuLabel(item)];
     const self =
       item.path && !item.isComingSoon
         ? [{ label: t.join(' > '), path: item.path }]
@@ -71,7 +71,7 @@ export function HeaderSearch() {
     <Command
       shouldFilter={false}
       label="메뉴 검색"
-      className="relative w-[280px]"
+      className="relative w-[140px] xl:w-[200px]"
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           setOpen(false);
@@ -107,7 +107,7 @@ export function HeaderSearch() {
       </div>
 
       {open && keyword && (
-        <Command.List className="absolute left-0 right-0 top-full z-50 -mt-px max-h-[460px] overflow-y-auto rounded-b-[4px] border border-[#e2e5ea] bg-white py-1 shadow-md">
+        <Command.List className="absolute right-0 top-full z-50 -mt-px w-[280px] max-h-[460px] overflow-y-auto rounded-b-[4px] border border-[#e2e5ea] bg-white py-1 shadow-md">
           <Command.Empty className="px-3 py-2 text-[13px] text-gray-500">
             검색 결과가 없습니다
           </Command.Empty>

@@ -78,6 +78,7 @@ export const SCREEN_ACCESS: Readonly<Record<string, ScreenAccess>> = {
   '/order/outbound-batches': any('fulfillment.shipment.read'),
   '/order/direct-ship': any('fulfillment.order.read'),
   '/order/consolidation': any('fulfillment.shipment.read'),
+  '/order/delivery-messages': any('order.order.read'),
   '/order/location-optimization': any('fulfillment.order.read'),
 
   // 상품
@@ -187,7 +188,9 @@ export function parentOf(route: string): string | null {
   return cut === route || cut === '' ? null : cut;
 }
 
-export function resolveScreenAccess(route: string): ScreenAccess | undefined {
+export function resolveScreenAccess(address: string): ScreenAccess | undefined {
+  const route = address.split('?')[0];
+
   if (route === '/') return SCREEN_ACCESS['/'];
   for (let at: string | null = route; at !== null; at = parentOf(at)) {
     if (Object.hasOwn(SCREEN_ACCESS, at)) return SCREEN_ACCESS[at];

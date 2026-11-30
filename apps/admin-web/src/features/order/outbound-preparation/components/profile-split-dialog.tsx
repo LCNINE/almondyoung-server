@@ -55,7 +55,7 @@ const PROFILE_REASON: OperationReasonValue = {
 };
 
 const NO_ANSWER =
-  '응답을 받지 못했어요. «같은 요청 다시 보내기»를 누르면 한 번만 처리돼요.';
+  '응답을 받지 못했습니다. 같은 요청 다시 보내기를 누르면 한 번만 처리됩니다.';
 
 /**
  * 출고 준비 «정보 부족»에서 배송 프로필이 섞인 상자를 그 자리에서 프로필별로 나눈다.
@@ -119,7 +119,7 @@ export function ProfileSplitDialog({
       await split.mutateAsync(request);
       forgetPending(idempotencyKey);
       setUnanswered(null);
-      toast.success(`${orderText} 상자를 배송 프로필별로 나눴어요.`);
+      toast.success(`${orderText} 상자를 배송 프로필별로 나눴습니다.`);
       onClose();
     } catch (error) {
       const { status } = parseServerError(error);
@@ -173,19 +173,19 @@ export function ProfileSplitDialog({
         <DialogHeader>
           <DialogTitle>배송 프로필별로 나누기</DialogTitle>
           <DialogDescription>
-            {orderText} — 같은 배송 프로필의 상품을 모두 새 상자로 옮겨요.
+            {orderText} — 같은 배송 프로필의 상품을 모두 새 상자로 옮깁니다.
           </DialogDescription>
         </DialogHeader>
 
         {unanswered ? null : unresolved.length > 0 ? (
           <p role="status" className="text-sm break-keep">
-            이 상자에 결과를 모르는 요청이 남아 있어 여기서 나누지 않아요.{' '}
-            {detailLink}에서 그 요청이 처리됐는지 먼저 확인해 주세요.
+            이 상자에 결과를 모르는 요청이 남아 있어 여기서 나누지 않습니다.{' '}
+            {detailLink}에서 그 요청이 처리됐는지 먼저 확인하십시오.
           </p>
         ) : !current ? (
           <p role="status" className="text-sm break-keep">
-            이 상자는 이제 정보 부족에 없어요. 바뀐 상태는 {detailLink}에서
-            확인해 주세요.
+            이 상자는 이제 정보 부족에 없습니다. 바뀐 상태는 {detailLink}에서
+            확인하십시오.
           </p>
         ) : (
           <div className="space-y-4">
@@ -206,7 +206,7 @@ export function ProfileSplitDialog({
         )}
 
         {unanswered && (
-          <p role="alert" className="text-sm break-keep text-amber-700">
+          <p role="alert" className="text-sm break-keep font-semibold text-foreground">
             {NO_ANSWER}
           </p>
         )}

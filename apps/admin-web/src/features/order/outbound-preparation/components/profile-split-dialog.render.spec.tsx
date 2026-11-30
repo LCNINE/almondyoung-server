@@ -108,7 +108,7 @@ it('목록이 준 줄로 남는 것과 보낼 것을 보이고, 고른 프로필
   });
   expect(onClose).toHaveBeenCalled();
   expect(toast.success).toHaveBeenCalledWith(
-    '#A-1 상자를 배송 프로필별로 나눴어요.'
+    '#A-1 상자를 배송 프로필별로 나눴습니다.'
   );
 });
 
@@ -122,7 +122,7 @@ it('응답을 못 받으면 창을 두고, 다시 보낼 때는 같은 요청 �
   });
 
   expect(screen.getByRole('alert').textContent).toContain(
-    '응답을 받지 못했어요'
+    '응답을 받지 못했습니다'
   );
   expect(onClose).not.toHaveBeenCalled();
 
@@ -193,7 +193,7 @@ it('앞서 닫은 창의 결과를 모르는 요청이 남은 상자는 새로 �
   render(dialog());
 
   expect(
-    screen.getByText(/결과를 모르는 요청이 남아 있어 여기서 나누지 않아요/)
+    screen.getByText(/결과를 모르는 요청이 남아 있어 여기서 나누지 않습니다/)
   ).toBeTruthy();
   expect(
     screen.getByRole('link', { name: '상자 상세' }).getAttribute('href')
@@ -227,7 +227,7 @@ it('목록을 다시 읽는 동안에는 낡은 묶음으로 나누지 않는다
 it('목록을 다시 읽어 상자가 정보 부족에서 빠지면 나누기를 막는다', () => {
   render(dialog(null));
 
-  expect(screen.getByText(/이 상자는 이제 정보 부족에 없어요/)).toBeTruthy();
+  expect(screen.getByText(/이 상자는 이제 정보 부족에 없습니다/)).toBeTruthy();
   expect(
     screen.getByRole('button', { name: '나누기' }).hasAttribute('disabled')
   ).toBe(true);

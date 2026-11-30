@@ -7,8 +7,10 @@ import OutboundPreparationTemplate from '@/features/order/outbound-preparation/t
 export default function OrderWaybillIssuePage() {
   return (
     <RouteGuard screen="/order/waybill-issue">
-      <CarrierAttentionLine />
-      <OutboundPreparationTemplate />
+      <div className="space-y-3.5">
+        <CarrierAttentionLine />
+        <OutboundPreparationTemplate />
+      </div>
     </RouteGuard>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { previewMenu } from '@/lib/auth/role-editor';
-import type { MenuItem } from '@/lib/utils/menu';
+import { menuLabel, type MenuItem } from '@/lib/utils/menu';
 
 function Tree({ items }: { items: readonly MenuItem[] }) {
   return (
@@ -11,7 +11,7 @@ function Tree({ items }: { items: readonly MenuItem[] }) {
           <span
             className={item.isComingSoon ? 'text-muted-foreground' : undefined}
           >
-            {item.title}
+            {menuLabel(item)}
           </span>
           {item.children && item.children.length > 0 && (
             <Tree items={item.children} />

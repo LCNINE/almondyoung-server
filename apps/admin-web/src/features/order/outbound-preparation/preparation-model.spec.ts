@@ -147,7 +147,7 @@ describe('locatePreparationTarget', () => {
 
     expect(preparationTargetNotice(found, '완전출고', true)).toBeNull();
     expect(preparationTargetNotice(found, '완전출고', false)).toBe(
-      '이 상자만 골라 두었어요. 피킹 방식을 확인한 뒤 «출고 준비»를 눌러 주세요.'
+      '이 상자만 선택했습니다. 피킹 방식을 확인한 뒤 송장 발급을 누르십시오.'
     );
   });
 });
@@ -197,15 +197,15 @@ describe('batchReturnNextStep', () => {
     [
       'resume',
       true,
-      '«이어서 출고 준비»를 누르면 새 송장을 받아 다시 배치에 담아요',
+      '이어서 송장 발급을 누르면 새 송장을 받아 다시 배치에 담습니다',
     ],
     [
       'resume',
       false,
-      '«이어서 출고 준비»를 누르면 지금 송장으로 다시 배치에 담아요',
+      '이어서 송장 발급을 누르면 지금 송장으로 다시 배치에 담습니다',
     ],
-    ['ready', true, '«출고 준비»를 누르면 다시 배치에 담아요'],
-    ['unavailable', true, '재고가 모자라요 — 재고를 채운 뒤 다시 준비해요'],
+    ['ready', true, '송장 발급을 누르면 다시 배치에 담습니다'],
+    ['unavailable', true, '재고 부족 — 재고를 채운 뒤 다시 준비합니다'],
     ['needs_info', true, null],
   ] as const)('%s, 새 송장 %s', (bucket, needsNewWaybill, expected) => {
     expect(
@@ -254,12 +254,12 @@ describe('recallNextStep', () => {
   });
 
   it.each([
-    ['ready', true, '«출고 준비»를 누르면 새 송장을 받아 다시 배치에 담아요'],
-    ['ready', false, '«출고 준비»를 누르면 다시 배치에 담아요'],
+    ['ready', true, '송장 발급을 누르면 새 송장을 받아 다시 배치에 담습니다'],
+    ['ready', false, '송장 발급을 누르면 다시 배치에 담습니다'],
     [
       'resume',
       false,
-      '«이어서 출고 준비»를 누르면 지금 송장으로 다시 배치에 담아요',
+      '이어서 송장 발급을 누르면 지금 송장으로 다시 배치에 담습니다',
     ],
     ['needs_info', true, null],
   ] as const)('%s, 새 송장 %s', (bucket, needsNewWaybill, expected) => {
@@ -282,7 +282,7 @@ describe('recallNextStep', () => {
         reason: null,
       })
     ).toBe(
-      '«상자 상세»에서 받는 분 주소를 고쳤는지 확인한 뒤 — «출고 준비»를 누르면 새 송장을 받아 다시 배치에 담아요'
+      '상자 상세에서 받는 분 주소를 고쳤는지 확인한 뒤 — 송장 발급을 누르면 새 송장을 받아 다시 배치에 담습니다'
     );
   });
 

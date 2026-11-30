@@ -9,7 +9,7 @@ export async function copyToClipboard(value: string, done: string) {
     await navigator.clipboard.writeText(value);
     toast.success(done);
   } catch {
-    toast.error('복사하지 못했어요. 글자를 직접 선택해 복사해 주세요.');
+    toast.error('복사하지 못했습니다. 글자를 직접 선택해 복사하십시오.');
   }
 }
 

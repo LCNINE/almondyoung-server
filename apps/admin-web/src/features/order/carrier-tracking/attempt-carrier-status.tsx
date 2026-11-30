@@ -44,8 +44,8 @@ export function AttemptCarrierStatus({
 
   const failed = q.isError && (
     <p role="alert" className="text-xs text-destructive">
-      택배사 상태를 불러오지 못했어요.
-      {item ? ' 조금 전 내용이에요. ' : ' '}
+      택배사 상태를 불러오지 못했습니다.
+      {item ? ' 아래는 조금 전 내용입니다. ' : ' '}
       <button
         type="button"
         className="underline"

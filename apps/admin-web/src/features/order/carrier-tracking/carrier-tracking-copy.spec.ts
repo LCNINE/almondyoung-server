@@ -46,23 +46,23 @@ const scan = (code: string, status: string, over = {}) => ({
 describe('택배사 확인 문구', () => {
   it('집하 기록이 없는 것과 묻지 못한 것을 다르게 말한다', () => {
     expect(attentionText(item(), NOW)).toBe(
-      '출고한 지 2일 · 택배사 집하 기록이 없어요'
+      '출고 후 2일 · 집하 기록 없음'
     );
     const unasked = item({
       kind: 'unverified',
       lastOutcome: 'unknown',
       answeredAt: '2026-11-24T00:00:00.000Z',
     });
-    expect(attentionText(unasked, NOW)).toContain('물어보지 못했어요');
+    expect(attentionText(unasked, NOW)).toContain('택배사 조회 안 됨');
     expect(lastCheckText(unasked, NOW)).toBe(
-      '택배사가 답하지 않음 · 마지막 답 6시간 전'
+      '택배사 응답 없음 · 마지막 응답 6시간 전'
     );
     expect(
       lastCheckText(item({ attemptedAt: null, lastOutcome: null }), NOW)
-    ).toBe('아직 택배사에 묻지 않았어요');
+    ).toBe('조회 전');
     expect(
       lastCheckText(item({ lastOutcome: 'unknown', answeredAt: null }), NOW)
-    ).toBe('택배사가 아직 한 번도 답하지 않았어요');
+    ).toBe('택배사 응답 없음');
   });
 
   it('미집하·취소·배송불가는 택배사가 준 이유를 붙인다', () => {
@@ -71,7 +71,7 @@ describe('택배사 확인 문구', () => {
       scan: scan('08', 'pickup_missed', { reason: '화물미준비' }),
     });
     expect(attentionText(missed, NOW)).toBe(
-      '기사가 가져가지 못했어요(미집하) · 화물미준비'
+      '기사 미집하 · 화물미준비'
     );
     expect(lastCheckText(missed, NOW)).toBe(
       '최근 스캔 미집하 · 2시간 전 · 10분 전 확인'
@@ -88,17 +88,17 @@ describe('택배사 확인 문구', () => {
   });
 
   it('되돌릴 수 없는 사람에게는 넘길 사람을 말한다', () => {
-    expect(nextStepText('no_scan', true)).toContain('출고를 되돌린 뒤');
+    expect(nextStepText('no_scan', true)).toContain('출고 되돌린 뒤 송장 다시 발급');
     expect(nextStepText('no_scan', false)).toContain('물류 관리자에게');
-    expect(nextStepText('no_scan', false)).not.toContain('출고를 되돌린 뒤');
+    expect(nextStepText('no_scan', false)).not.toContain('상자 상세에서');
   });
 
   it('확인할 일이 아니면 언제부터 확인할 송장이 되는지 말한다', () => {
     const waiting = item({ kind: null, dueAt: '2026-11-25T06:00:00.000Z' });
-    expect(normalText(waiting, NOW)).toContain('집하를 기다리는 중');
+    expect(normalText(waiting, NOW)).toContain('집하 대기 중');
     expect(normalText(waiting, NOW)).toContain('11월 25일');
     expect(normalText(item({ kind: null, accepted: true }), NOW)).toBe(
-      '택배사가 받았어요.'
+      '택배사가 받았습니다.'
     );
     expect(normalText(item({ kind: null, recalled: true }), NOW)).toContain(
       '되돌린 출고'
@@ -130,9 +130,9 @@ describe('택배사 확인 문구', () => {
         { failing: true, lastAnsweredAt: '2026-11-24T00:00:00.000Z' },
         NOW
       )
-    ).toContain('마지막 답 6시간 전');
+    ).toContain('마지막 응답 6시간 전');
     expect(pollingText({ failing: true, lastAnsweredAt: null }, NOW)).toContain(
-      '한 번도 답하지 않았어요'
+      '택배사 응답 없음'
     );
   });
 
@@ -161,10 +161,10 @@ describe('택배사 확인 문구', () => {
       recheckResult(before, item({ lastOutcome: 'unknown' }), NOW).tone
     ).toBe('error');
     expect(recheckResult(before, item({ kind: null }), NOW).text).toBe(
-      '다시 물었어요. 확인할 것이 없어졌어요.'
+      '다시 조회했습니다. 확인할 것이 없어졌습니다.'
     );
     expect(recheckResult(before, item(), NOW).text).toBe(
-      '다시 물었지만 그대로예요.'
+      '다시 조회했지만 그대로입니다.'
     );
     const missed = item({
       kind: 'pickup_missed',
@@ -180,6 +180,6 @@ describe('택배사 확인 문구', () => {
     ).toContain('미집하');
     expect(
       recheckResult(item({ kind: null }), item({ kind: null }), NOW).text
-    ).toContain('아직 없어요');
+    ).toContain('아직 없습니다');
   });
 });

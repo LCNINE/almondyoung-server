@@ -200,7 +200,7 @@ export async function runOutboundPreparation(
       } catch (error) {
         const { status, message } = parseServerError(
           error,
-          '출고 준비를 처리하지 못했어요.'
+          '송장 발급을 처리하지 못했습니다.'
         );
         const transient = isTransientStatus(status);
 
