@@ -10,6 +10,7 @@ import {
 } from '../../sales-order/channel-cancel-request/channel-cancel-request.types';
 import { followUpDueSql, type OrderCsBrief } from './order-cs.reader';
 import { ReserveShortage } from './reserve-shortage.reader';
+import type { CombinedAllocationTier } from '../allocation-tier/combined-tier';
 import { decodeCursor, encodeCursor } from './order-progress.cursor';
 import { judgedRowsSql, judgedShipmentsSql, openShipmentScopeSql, shipmentScopeSql } from './order-progress.judge-sql';
 import { GaveUpBadge, OrderProgressSummary, assembleSummary, groupGaveUpMarks } from './order-progress.summary';
@@ -88,6 +89,10 @@ export type OrderProgressItem = {
   shortage: ReserveShortage | null;
   /** 서비스가 채운다 — 리더는 늘 null 로 낸다 */
   cs: OrderCsBrief | null;
+  /** 살아 있는 출고주문 항목의 재고 배정 순위(갈리면 mixed). 출고주문·살아 있는 항목이 없으면 null. 서비스가 채운다 */
+  allocationTier: CombinedAllocationTier | null;
+  /** 순위 명령의 대상. 출고주문이 없으면 null. 서비스가 채운다 */
+  fulfillmentOrderId: string | null;
 };
 export type OrderProgressPage = { items: OrderProgressItem[]; nextCursor: string | null };
 
@@ -265,6 +270,8 @@ export class OrderProgressReader {
           walletIntentId: row.walletIntentId ?? null,
           shortage: null,
           cs: null,
+          allocationTier: null,
+          fulfillmentOrderId: null,
         })),
         nextCursor:
           rows.length > query.limit && last

@@ -215,6 +215,28 @@ describeIfDb('기다리는 주문', () => {
     });
   });
 
+  it('보류한 주문은 선반에 재고가 남아도 기다리는 주문으로 센다 — 배정 함수가 보류 줄에 주지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const box = await seedPickableShipment(tx, 2);
+      const held = await sibling(tx, box, 3);
+      await setShelf(tx, box, 5);
+      expect(await waiting(tx, box)).toBeNull();
+
+      // 보류로 바꾼 모습 — 맞추기가 그 줄의 예약을 놓는다
+      const [line] = await tx
+        .select({ itemId: wmsTables.shipmentLines.fulfillmentOrderItemId })
+        .from(wmsTables.shipmentLines)
+        .where(eq(wmsTables.shipmentLines.id, held.shipmentLineId));
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({ allocationTier: 'hold' })
+        .where(eq(wmsTables.fulfillmentOrderItems.id, line.itemId));
+      await dropReservation(tx, held);
+
+      expect(await waiting(tx, box)).toEqual({ orders: 1, qty: 3 });
+    });
+  });
+
   it('요청하지 않은 상품은 섞이지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const box = await seedPickableShipment(tx, 2);

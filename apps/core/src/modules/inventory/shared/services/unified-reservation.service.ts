@@ -1,7 +1,7 @@
 import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
-import { eq, and, sum } from 'drizzle-orm';
+import { eq, and, getTableColumns, sum, SQL } from 'drizzle-orm';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
 import { readWarehouseAvailability } from '../availability/warehouse-availability';
 
@@ -15,6 +15,8 @@ export interface Reservation {
   status: string;
   fulfillmentOrderItemId: string | null;
   shipmentLineId: string | null;
+  /** 상자 줄 예약이면 그 줄의 출고주문 항목의 출고주문 — 화면이 그 주문의 순위를 바꾼다. 다른 대상의 예약은 null */
+  fulfillmentOrderId: string | null;
   timeoutAt: Date | null;
   reason: string | null;
   createdAt: Date;
@@ -96,17 +98,10 @@ export class UnifiedReservationService {
    * 특정 Target의 예약 현황 조회 (FO/Task가 어떤 SKU를 예약했는지)
    */
   async getReservationsByTarget(targetType: string, targetId: string, tx?: DbTx): Promise<Reservation[]> {
-    const db = tx ?? this.db.db;
-
-    const reservations = await db.query.stockReservations.findMany({
-      where: and(
-        eq(wmsTables.stockReservations.targetType, targetType),
-        eq(wmsTables.stockReservations.targetId, targetId),
-        eq(wmsTables.stockReservations.status, 'confirmed'),
-      ),
-    });
-
-    return reservations satisfies Reservation[];
+    return this.confirmedReservationsWhere(
+      tx ?? this.db.db,
+      and(eq(wmsTables.stockReservations.targetType, targetType), eq(wmsTables.stockReservations.targetId, targetId)),
+    );
   }
 
   /**
@@ -115,20 +110,38 @@ export class UnifiedReservationService {
   async getReservationsBySku(skuId: string, warehouseId?: string, tx?: DbTx): Promise<Reservation[]> {
     const db = tx ?? this.db.db;
 
-    const conditions = [
-      eq(wmsTables.stockReservations.skuId, skuId),
-      eq(wmsTables.stockReservations.status, 'confirmed'),
-    ];
+    const conditions = [eq(wmsTables.stockReservations.skuId, skuId)];
 
     if (warehouseId) {
       conditions.push(eq(wmsTables.stockReservations.warehouseId, warehouseId));
     }
 
-    const reservations = await db.query.stockReservations.findMany({
-      where: and(...conditions),
-    });
+    return this.confirmedReservationsWhere(db, and(...conditions));
+  }
 
-    return reservations satisfies Reservation[];
+  /** 확정 예약 행 전부 + 상자 줄 예약이면 그 줄의 출고주문(출고 테이블은 읽기만 한다) */
+  private async confirmedReservationsWhere(
+    db: DbTx | DbService<typeof wmsSchema>['db'],
+    where: SQL | undefined,
+  ): Promise<Reservation[]> {
+    const reservations = wmsTables.stockReservations;
+    const rows = await db
+      .select({
+        ...getTableColumns(reservations),
+        fulfillmentOrderId: wmsTables.fulfillmentOrderItems.fulfillmentOrderId,
+      })
+      .from(reservations)
+      .leftJoin(
+        wmsTables.shipmentLines,
+        and(eq(reservations.targetType, 'SHIPMENT_LINE'), eq(wmsTables.shipmentLines.id, reservations.shipmentLineId)),
+      )
+      .leftJoin(
+        wmsTables.fulfillmentOrderItems,
+        eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+      )
+      .where(and(where, eq(reservations.status, 'confirmed')));
+
+    return rows satisfies Reservation[];
   }
 
   /**

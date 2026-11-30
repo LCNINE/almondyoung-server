@@ -40,6 +40,10 @@ jest.mock('./shortage-stock', () => ({
   loadWaitingQuantities: jest.fn(async () => new Map()),
   readPipelineScope: jest.fn(async () => ({ incoming: false, elsewhere: false })),
 }));
+// 순위 변경으로 재고를 내준 기록은 통합 스펙이 본다
+jest.mock('../allocation-tier/stock-given', () => ({
+  loadStockGiven: jest.fn(async () => new Map()),
+}));
 jest.mock('./batch-returns', () => ({
   ...jest.requireActual<typeof import('./batch-returns')>('./batch-returns'),
   loadReturnedWorkItems: jest.fn(async () => new Map()),

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DbService, InjectTypedDb } from '@app/db';
 import { and, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
+import { receivesStock } from '../stock-allocation/allocate';
 import { allocationOrderSql } from '../stock-allocation/allocation-order.sql';
 import { loadSellmateShipmentIds } from '../services/sellmate-handed-over-shipments';
 import { loadSkuStockBudgets } from './sku-stock-budget';
@@ -57,6 +58,7 @@ export class WaitingOrdersReader {
           reservedQty: reservedByLine.get(row.lineId) ?? 0,
           startedQty: started.get(row.lineId) ?? 0,
           counted: !notOurs.has(row.shipmentId),
+          receives: receivesStock({ tier: row.allocationTier, handedOver: notOurs.has(row.shipmentId) }),
         });
         bySku.set(row.skuId, lines);
       }
@@ -78,6 +80,7 @@ export class WaitingOrdersReader {
         qty: wmsTables.shipmentLines.qty,
         fulfillmentOrderId: wmsTables.fulfillmentOrders.id,
         salesOrderId: wmsTables.fulfillmentOrders.salesOrderId,
+        allocationTier: wmsTables.fulfillmentOrderItems.allocationTier,
       })
       .from(wmsTables.shipments)
       .innerJoin(wmsTables.shipmentLines, eq(wmsTables.shipmentLines.shipmentId, wmsTables.shipments.id))

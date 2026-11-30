@@ -16,6 +16,7 @@ import {
 } from 'class-validator';
 import { StockGivenDto } from './stock-given.dto';
 import { AddressDto } from './address.dto';
+import type { CombinedAllocationTier } from '../allocation-tier/combined-tier';
 
 export class ShipmentCommandReasonDto {
   @IsString()
@@ -390,9 +391,19 @@ export class ShipmentSummaryResponseDto {
   @ApiProperty({
     type: StockGivenDto,
     nullable: true,
-    description: '재고를 내준 기록. 지금은 늘 null — 순위 변경 기록에서 다시 채운다',
+    description:
+      '순위 변경으로 재고를 잃은 마지막 기록 — 시각과 그때 재고를 받은 주문. 우선 상자가 아니고 지금 모자란 draft 상자에만 싣는다',
   })
   stockGiven: StockGivenDto | null;
+
+  @ApiProperty({
+    enum: ['priority', 'normal', 'low', 'hold', 'mixed'],
+    description: '상자 줄의 출고주문 항목 순위 — 모두 같으면 그 값, 갈리면 mixed',
+  })
+  allocationTier: CombinedAllocationTier;
+
+  @ApiProperty({ type: [String], description: '상자 줄이 속한 출고주문(합포장이면 여럿, 정렬) — 순위 명령의 대상' })
+  fulfillmentOrderIds: string[];
 }
 
 export class PendingCancellationItemResponseDto {

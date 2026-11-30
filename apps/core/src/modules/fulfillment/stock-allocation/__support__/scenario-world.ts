@@ -22,6 +22,7 @@ import { FulfillmentCommandService } from '../../services/fulfillment-command.se
 import { WaybillManager } from '../../waybill/waybill.manager';
 import { WaybillReader } from '../../waybill/waybill.reader';
 import { WaybillRepository } from '../../waybill/waybill.repository';
+import { wireAllocationTier } from '../../allocation-tier/__support__/allocation-tier-wiring';
 import type { AllocationTier } from '../allocate';
 import { StockAllocationSettler } from '../allocation-settler';
 import { StockKey } from '../allocation-inputs.reader';
@@ -61,6 +62,8 @@ export interface BoundServices {
   waybillManager: WaybillManager;
   settler: StockAllocationSettler;
   judge: StockAllocationJudge;
+  /** 순위 명령 — 미리보기(reader)와 적용(manager) */
+  allocationTier: ReturnType<typeof wireAllocationTier>;
 }
 
 export interface ScenarioServices {
@@ -110,6 +113,7 @@ export function servicesOn(tx: DbTx): BoundServices {
     compositionEdit: wireLineCompositionEdit(dbService, logistics).service,
     waybillManager,
     settler: logistics.allocationSettler,
+    allocationTier: wireAllocationTier(dbService, logistics.allocationSettler, logistics.workflowGate),
     judge: new StockAllocationJudge(dbService, {
       setStockAllocationDrift: () => undefined,
     } as unknown as MetricsService),

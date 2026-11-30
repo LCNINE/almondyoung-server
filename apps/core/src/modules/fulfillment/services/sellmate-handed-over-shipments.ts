@@ -46,6 +46,26 @@ export function sellmateLineSql(aliases: { item: SQL; fo: SQL }): SQL {
   ))`;
 }
 
+/**
+ * 같은 판정을 출고주문 항목 단위로 — 주어진 항목 가운데 셀메이트 줄의 항목(줄이 없는 항목도 판정한다).
+ * 순위 명령이 «넘긴 주문의 항목은 순위를 바꿀 수 없다»를 본다. 술어는 `sellmateLineSql` 하나다(교환 줄 제외 규칙 포함).
+ */
+export async function loadSellmateItemIds(trx: DbTx, itemIds: readonly string[]): Promise<Set<string>> {
+  if (itemIds.length === 0) return new Set();
+  // execute() 원시 결과 타이핑 — 이 저장소의 문서화된 캐스트
+  const rows = (await trx.execute(sql`
+    SELECT item.id
+      FROM fulfillment_order_items item
+      JOIN fulfillment_orders fo ON fo.id = item.fulfillment_order_id
+     WHERE item.id IN (${sql.join(
+       itemIds.map((id) => sql`${id}::uuid`),
+       sql`, `,
+     )})
+       AND ${sellmateLineSql({ item: sql`item`, fo: sql`fo` })}
+  `)) as unknown as Array<{ id: string }>;
+  return new Set(rows.map((row) => row.id));
+}
+
 /** 한 번에 IN (…) 에 넣는 상자 id 수 — 재고 배정 판정은 draft 상자 전부를 넘긴다. */
 const SHIPMENT_ID_CHUNK = 10_000;
 

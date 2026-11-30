@@ -78,7 +78,7 @@ async function main() {
   const dbService = { db } as never;
   const outbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
   const sellable = new ProductSellableQuantityService(dbService, outbox);
-  // 맞추기는 끝에서 `scripts/ops/settle-stock-allocation.ts` 로 따로 — 여기서는 원장만 쓴다
+  // 맞추기는 끝에서 따로 — 여기서는 원장만 쓴다. `DATABASE_URL=… npx tsx scripts/ops/settle-stock-allocation.ts --apply` (먼저 --apply 없이 dry-run)
   const eventStore = new StockEventStore(dbService, sellable, new DeferredStockAllocation());
   const location = new LocationService(dbService);
   const command = new InventoryCommandService(dbService, eventStore, outbox, location);

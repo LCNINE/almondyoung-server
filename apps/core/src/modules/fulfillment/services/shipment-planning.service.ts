@@ -69,6 +69,9 @@ import {
 } from './shipment-aggregate';
 import { shrinkDraftLines } from './draft-line-shrink';
 import { StockAllocationSettler } from '../stock-allocation/allocation-settler';
+import type { AllocationTier } from '../stock-allocation/allocate';
+import { combinedTierOf } from '../allocation-tier/combined-tier';
+import { loadStockGiven } from '../allocation-tier/stock-given';
 import { fillOrderForSplit, ItemLineFillOrder } from '../stock-allocation/fill-order';
 import { shipmentOwnerOf, warehouseIdOf } from '../shipment/shipment-owner';
 import { missingRecipientFields } from './recipient-completeness';
@@ -1331,6 +1334,7 @@ export class ShipmentPlanningService {
           shipment: wmsTables.shipments,
           line: wmsTables.shipmentLines,
           allocationTier: wmsTables.fulfillmentOrderItems.allocationTier,
+          lineFulfillmentOrderId: wmsTables.fulfillmentOrderItems.fulfillmentOrderId,
         })
         .from(wmsTables.shipmentLines)
         .innerJoin(wmsTables.shipments, eq(wmsTables.shipments.id, wmsTables.shipmentLines.shipmentId))
@@ -1341,7 +1345,9 @@ export class ShipmentPlanningService {
         .where(inArray(wmsTables.shipmentLines.shipmentId, ownShipmentIds))
         .orderBy(asc(wmsTables.shipments.createdAt), asc(wmsTables.shipments.id), asc(wmsTables.shipmentLines.id));
       const byShipment = new Map<string, ShipmentSummaryResponseDto>();
-      for (const { shipment, line, allocationTier } of rows) {
+      const tiersByShipment = new Map<string, AllocationTier[]>();
+      const ordersByShipment = new Map<string, Set<string>>();
+      for (const { shipment, line, allocationTier, lineFulfillmentOrderId } of rows) {
         const summary = byShipment.get(shipment.id) ?? {
           id: shipment.id,
           status: shipment.status,
@@ -1354,15 +1360,33 @@ export class ShipmentPlanningService {
           inspectedQty: 0,
           recoveryCode: shipment.recoveryCode,
           stockPriority: false,
-          // 재고를 내준 기록은 순위 변경 기록에서 다시 채운다 — 그때까지 null
           stockGiven: null,
+          allocationTier: 'normal',
+          fulfillmentOrderIds: [],
         };
         summary.stockPriority ||= allocationTier === 'priority';
         summary.totalQty += line.qty;
         summary.reservedQty += line.reservedQty;
         summary.inspectedQty += line.inspectedQty;
         byShipment.set(shipment.id, summary);
+        tiersByShipment.set(shipment.id, (tiersByShipment.get(shipment.id) ?? []).concat(allocationTier));
+        ordersByShipment.set(shipment.id, (ordersByShipment.get(shipment.id) ?? new Set()).add(lineFulfillmentOrderId));
       }
+      for (const summary of byShipment.values()) {
+        // 줄에서 모은 상자라 순위가 없을 수 없다
+        summary.allocationTier = combinedTierOf(tiersByShipment.get(summary.id) ?? []) ?? 'normal';
+        summary.fulfillmentOrderIds = [...(ordersByShipment.get(summary.id) ?? [])].sort();
+      }
+      // 순위 변경으로 재고를 내준 기록은 우선 상자가 아니고 지금 모자란 draft 상자에만 싣는다(옛 우선할당과 같은 조건)
+      const short = [...byShipment.values()].filter(
+        (summary) =>
+          summary.status === 'draft' && summary.allocationTier !== 'priority' && summary.reservedQty < summary.totalQty,
+      );
+      const given = await loadStockGiven(
+        trx,
+        short.map((summary) => summary.id),
+      );
+      for (const summary of short) summary.stockGiven = given.get(summary.id) ?? null;
       return [...byShipment.values()];
     }, tx);
   }

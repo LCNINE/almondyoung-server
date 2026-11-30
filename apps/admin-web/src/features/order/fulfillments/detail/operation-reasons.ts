@@ -14,7 +14,8 @@ export type ReasonedOperationType =
   | 'stock_priority'
   | 'stock_priority_cancel'
   | 'direct_delivery'
-  | 'direct_delivery_return';
+  | 'direct_delivery_return'
+  | 'allocation_tier';
 
 export type RequestChannel =
   | 'kakao'
@@ -223,6 +224,23 @@ export const OPERATION_REASONS: Record<
       label: '송장을 잘못 넣어 되돌림',
       customerRequest: false,
     },
+    { code: 'other', label: '기타', customerRequest: false },
+  ],
+  // 재고 배정 순위 명령 — 상자 작업이 아니라 순위 변경 기록에 남지만 사유 표는 같이 쓴다
+  allocation_tier: [
+    { code: 'customer_urgent', label: '급한 주문', customerRequest: true },
+    {
+      code: 'promised_next_arrival',
+      label: '다음 입고 때 먼저 보내기로 함',
+      customerRequest: false,
+    },
+    { code: 'can_wait', label: '늦어도 됨', customerRequest: false },
+    {
+      code: 'exclude_from_allocation',
+      label: '배정에서 빼 둠',
+      customerRequest: false,
+    },
+    { code: 'undo', label: '되돌림', customerRequest: false },
     { code: 'other', label: '기타', customerRequest: false },
   ],
 };

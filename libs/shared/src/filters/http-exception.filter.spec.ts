@@ -227,6 +227,22 @@ describe('database deadlock victims', () => {
     expect(renderWithStatus(wrapped)).toMatchObject({ status: 409, body: { code: 'DEADLOCK_RETRY' } });
   });
 
+  it('answers a 40P01 wrapped twice (service wrapping the query builder error) with 409', () => {
+    const wrapped = new Error('service failed', {
+      cause: new Error('Failed query', { cause: driverError('40P01', 'deadlock detected') }),
+    });
+
+    expect(renderWithStatus(wrapped)).toMatchObject({ status: 409, body: { code: 'DEADLOCK_RETRY' } });
+  });
+
+  it('stops following a cyclic cause chain and answers 500', () => {
+    const a = new Error('a');
+    const b = new Error('b', { cause: a });
+    (a as Error & { cause?: unknown }).cause = b;
+
+    expect(renderWithStatus(a)).toMatchObject({ status: 500 });
+  });
+
   it('still answers other driver errors with 500', () => {
     expect(renderWithStatus(driverError('23505', 'duplicate key'))).toMatchObject({
       status: 500,

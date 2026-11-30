@@ -163,13 +163,30 @@ export class StockAllocationSettler implements StockAllocationPort {
       tx,
       keys,
       async () => fulfillmentOrderItemIdsOf(await this.planSettle(keys, tx)),
-      async (lockedItemIds, savepoint) => {
-        const plan = await this.planSettle(keys, savepoint);
-        const outside = fulfillmentOrderItemIdsOf(plan).filter((id) => !lockedItemIds.has(id));
-        if (outside.length > 0) throw new WidenLocks(outside);
-        return this.applySettle(plan, cause, options, savepoint);
-      },
+      (lockedItemIds, savepoint) => this.settleLocked(keys, cause, lockedItemIds, savepoint, options),
     );
+  }
+
+  /**
+   * 이미 잠금을 쥔 채 맞춘다 — `withAllocationLocks` 의 body 안에서만 부른다. `keys` 의 (SKU, 창고) 잠금과
+   * `lockedItemIds` 의 상자 묶음을 그 savepoint 가 쥐고 있어야 한다. 잠금 아래에서 다시 계산한 계획이 잠근 항목 밖을
+   * 건드리면 `WidenLocks` 를 던진다 — 부르는 쪽의 `withAllocationLocks` 가 savepoint 를 되돌리고 넓혀 다시 한다.
+   *
+   * 맞추기 앞에 같은 잠금 아래서 입력을 더 바꾸는 명령(순위 명령: 토큰 확인 → 순위 쓰기 → 맞추기)이 «확인한 것 = 맞춘 것»을
+   * 지키려고 쓴다 — `settle` 을 따로 부르면 잠금을 한 번 놓았다 다시 잡는 틈이 생긴다.
+   */
+  async settleLocked(
+    keys: readonly StockKey[],
+    cause: SettleCause,
+    lockedItemIds: ReadonlySet<string>,
+    savepoint: DbTx,
+    options: SettleOptions = {},
+  ): Promise<SettleResult> {
+    if (keys.length === 0) return NO_CHANGE;
+    const plan = await this.planSettle(keys, savepoint);
+    const outside = fulfillmentOrderItemIdsOf(plan).filter((id) => !lockedItemIds.has(id));
+    if (outside.length > 0) throw new WidenLocks(outside);
+    return this.applySettle(plan, cause, options, savepoint);
   }
 
   /** 걸음 1 — 키들의 상태를 읽어 차이를 계산한다. 쓰지 않는다. */

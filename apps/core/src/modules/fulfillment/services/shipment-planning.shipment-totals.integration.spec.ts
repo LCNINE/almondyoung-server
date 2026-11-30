@@ -15,9 +15,17 @@ import {
   makeConsolidationService,
   makeDb,
   makeDbService,
+  receiveStock,
+  seedMatching,
+  seedSalesOrder,
+  seedSku,
   wireLogistics,
   Wired,
 } from './__support__';
+import { AllocationTierManager } from '../allocation-tier/allocation-tier.manager';
+import { AllocationTierReader } from '../allocation-tier/allocation-tier.reader';
+import { changeTierOf, wireAllocationTier } from '../allocation-tier/__support__/allocation-tier-wiring';
+import { addOrder, addStock, seedWorld } from '../stock-allocation/__support__/allocation-world';
 import { assembleBoxWithdrawal } from './__support__/box-withdrawal-wiring';
 import { ConsolidationService } from './consolidation.service';
 import { FulfillmentCommandService } from './fulfillment-command.service';
@@ -35,6 +43,7 @@ describeIfDb('ShipmentPlanningService.getFulfillmentShipments (DB integration)',
   let wired: Wired;
   let planning: ShipmentPlanningService;
   let consolidation: ConsolidationService;
+  let tiers: { reader: AllocationTierReader; manager: AllocationTierManager };
   const actor = { id: randomUUID(), roles: ['logistics_manager'] };
 
   beforeAll(() => {
@@ -56,6 +65,7 @@ describeIfDb('ShipmentPlanningService.getFulfillmentShipments (DB integration)',
       createCheckpointsForTesting(),
       wired.allocationSettler,
     );
+    tiers = wireAllocationTier(dbService, wired.allocationSettler, wired.workflowGate);
   });
 
   afterAll(async () => {
@@ -152,13 +162,122 @@ describeIfDb('ShipmentPlanningService.getFulfillmentShipments (DB integration)',
         .update(wmsTables.fulfillmentOrders)
         .set({ stockAllocation: 'priority' })
         .where(inArray(wmsTables.fulfillmentOrders.id, [a.fulfillmentOrderId, b.fulfillmentOrderId]));
-      expect(await box()).toMatchObject({ stockPriority: false, stockGiven: null });
+      expect(await box()).toMatchObject({ stockPriority: false, stockGiven: null, allocationTier: 'normal' });
 
       await tx
         .update(wmsTables.fulfillmentOrderItems)
         .set({ allocationTier: 'priority' })
         .where(eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, b.fulfillmentOrderId));
-      expect(await box()).toMatchObject({ stockPriority: true, stockGiven: null });
+      expect(await box()).toMatchObject({ stockPriority: true, stockGiven: null, allocationTier: 'mixed' });
+    });
+  });
+
+  it('합쳐진 상자의 fulfillmentOrderIds 는 담긴 출고주문 둘이다(정렬)', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const base = await consolidationBase(tx);
+      const customerId = randomUUID();
+      const a = await createConsolidationSource(tx, wired, base, { quantity: 1, customerId });
+      const b = await createConsolidationSource(tx, wired, base, { quantity: 1, customerId });
+      const boxId = await mergedBox(tx, a, b);
+
+      const merged = (await planning.getFulfillmentShipments(b.fulfillmentOrderId, tx)).find(
+        (shipment) => shipment.id === boxId,
+      );
+
+      expect(merged?.fulfillmentOrderIds).toEqual([a.fulfillmentOrderId, b.fulfillmentOrderId].sort());
+    });
+  });
+
+  it('보류한 주문의 상자는 allocationTier 가 hold 다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 1);
+      const box = await addOrder(tx, wired, world, { qty: 1, discoveredAt: '2026-01-01T00:00:00Z' });
+
+      await changeTierOf(tiers, tx, { fulfillmentOrderId: box.fulfillmentOrderId, tier: 'hold' });
+
+      expect(await planning.getFulfillmentShipments(box.fulfillmentOrderId, tx)).toEqual([
+        expect.objectContaining({
+          id: box.shipmentId,
+          allocationTier: 'hold',
+          fulfillmentOrderIds: [box.fulfillmentOrderId],
+          stockPriority: false,
+          reservedQty: 0,
+        }),
+      ]);
+    });
+  });
+
+  it('세트의 한 항목만 순위가 다르면 mixed 다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 1);
+      const { skuId: secondSku } = await seedSku(tx, world.holderId);
+      await addStock(tx, world, 1, secondSku);
+      // 세트 하나(두 SKU) 를 담은 주문 라인 — 출고주문 항목 둘이 한 상자에 줄 둘로 든다
+      const variantId = randomUUID();
+      const { salesOrderId } = await seedSalesOrder(tx, { lines: [{ variantId, quantity: 1 }] });
+      const { matchingId } = await seedMatching(tx, { variantId, skuId: world.skuId });
+      await tx
+        .insert(wmsTables.productVariantSkuLinks)
+        .values({ productMatchingId: matchingId, skuId: secondSku, quantity: 1 });
+      await wired.fulfillments.create({ salesOrderId, warehouseId: world.warehouseId }, tx);
+      const items = await tx
+        .select({
+          id: wmsTables.fulfillmentOrderItems.id,
+          skuId: wmsTables.fulfillmentOrderItems.skuId,
+          fulfillmentOrderId: wmsTables.fulfillmentOrderItems.fulfillmentOrderId,
+        })
+        .from(wmsTables.fulfillmentOrderItems)
+        .where(eq(wmsTables.fulfillmentOrderItems.salesOrderId, salesOrderId));
+      expect(items).toHaveLength(2);
+      const summary = async () => (await planning.getFulfillmentShipments(items[0].fulfillmentOrderId, tx))[0];
+      expect(await summary()).toMatchObject({ allocationTier: 'normal' });
+
+      // 순위 명령은 세트를 한 덩어리로 바꾼다 — 항목 하나만 다른 모습은 행을 직접 고쳐 만든다
+      const second = items.find((item) => item.skuId === secondSku);
+      if (!second) throw new Error('세트의 둘째 SKU 항목이 없다');
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({ allocationTier: 'low' })
+        .where(eq(wmsTables.fulfillmentOrderItems.id, second.id));
+
+      expect(await summary()).toMatchObject({ allocationTier: 'mixed', stockPriority: false });
+    });
+  });
+
+  it('순위 변경으로 재고를 잃은 상자는 stockGiven 에 받은 주문 번호가 실린다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      // 재고 4. A(3, 먼저 발견) 가 3, B(4) 가 1 을 쥐고 있다
+      const world = await seedWorld(tx, 4);
+      const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
+      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-02T00:00:00Z' });
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ displayOrderNo: 'ORDER-B' })
+        .where(eq(wmsTables.salesOrders.id, b.salesOrderId));
+      const summaryOf = async (box: typeof a) =>
+        (await planning.getFulfillmentShipments(box.fulfillmentOrderId, tx)).find(
+          (shipment) => shipment.id === box.shipmentId,
+        );
+      expect(await summaryOf(a)).toMatchObject({ reservedQty: 3, stockGiven: null });
+
+      const result = await changeTierOf(tiers, tx, { fulfillmentOrderId: b.fulfillmentOrderId, tier: 'priority' });
+      if (!result.changeId) throw new Error('순위가 바뀌지 않았다');
+      const [change] = await tx
+        .select({ createdAt: wmsTables.allocationTierChanges.createdAt })
+        .from(wmsTables.allocationTierChanges)
+        .where(eq(wmsTables.allocationTierChanges.id, result.changeId));
+
+      expect(await summaryOf(a)).toMatchObject({
+        reservedQty: 0,
+        allocationTier: 'normal',
+        stockGiven: { at: change.createdAt, orderNos: ['ORDER-B'] },
+      });
+      // 받은 쪽은 내준 기록이 없다
+      expect(await summaryOf(b)).toMatchObject({ reservedQty: 4, allocationTier: 'priority', stockGiven: null });
+
+      // 입고로 다시 다 받으면 내준 기록은 보이지 않는다 — 모자란 상자에만 싣는다
+      await receiveStock(wired.command, tx, { ...world, quantity: 3 });
+      expect(await summaryOf(a)).toMatchObject({ reservedQty: 3, stockGiven: null });
     });
   });
 
@@ -206,6 +325,8 @@ describeIfDb('ShipmentPlanningService.getFulfillmentShipments (DB integration)',
           recoveryCode: source.shipment.recoveryCode,
           stockPriority: false,
           stockGiven: null,
+          allocationTier: 'normal',
+          fulfillmentOrderIds: [source.fulfillmentOrderId],
         },
       ]);
     });

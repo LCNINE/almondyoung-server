@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { OrderCsBriefDto } from './order-cs.dto';
 import { ORDER_PROGRESS_STAGES } from '../order-progress.thresholds';
+import type { CombinedAllocationTier } from '../../allocation-tier/combined-tier';
 
 export class OrderProgressStateSummaryDto {
   @ApiProperty() state!: string;
@@ -105,6 +106,14 @@ export class OrderProgressItemDto {
   shortage!: ReserveShortageDto | null;
   @ApiProperty({ nullable: true, type: OrderCsBriefDto, description: '고객에게 연락할 때 보는 값' })
   cs!: OrderCsBriefDto | null;
+  @ApiProperty({
+    nullable: true,
+    enum: ['priority', 'normal', 'low', 'hold', 'mixed'],
+    description: '살아 있는 출고주문 항목의 재고 배정 순위 — 모두 같으면 그 값, 갈리면 mixed. 출고주문·살아 있는 항목이 없으면 null',
+  })
+  allocationTier!: CombinedAllocationTier | null;
+  @ApiProperty({ nullable: true, type: String, description: '순위 명령의 대상 출고주문. 없으면 null' })
+  fulfillmentOrderId!: string | null;
 }
 
 export class OrderProgressPageDto {

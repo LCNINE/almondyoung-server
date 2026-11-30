@@ -31,6 +31,10 @@ import { loadShortPickReturns } from './short-pick-returns';
 import { loadReturnedWorkItems } from './batch-returns';
 import { seedHandedOverOrder } from '../services/__support__/sellmate-handed-over-fixtures';
 import { OutboundPreparationSummaryDto } from '../dto/outbound-preparation.dto';
+import { AllocationTierManager } from '../allocation-tier/allocation-tier.manager';
+import { AllocationTierReader } from '../allocation-tier/allocation-tier.reader';
+import { changeTierOf, wireAllocationTier } from '../allocation-tier/__support__/allocation-tier-wiring';
+import { setDiscoveredAt } from '../stock-allocation/__support__/allocation-world';
 
 const idsIn = (summary: OutboundPreparationSummaryDto, bucket: string) =>
   summary.buckets.find((entry) => entry.bucket === bucket)?.shipments.map((shipment) => shipment.shipmentId) ?? [];
@@ -46,6 +50,7 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
   let reader: OutboundPreparationReader;
   let planning: ShipmentPlanningService;
   let dbService: ReturnType<typeof makeDbService>;
+  let tiers: { reader: AllocationTierReader; manager: AllocationTierManager };
 
   beforeAll(() => {
     if (!DATABASE_URL) throw new Error('DATABASE_URL is required');
@@ -74,6 +79,7 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
         new PurchaseOrderExpectedArrivalReader(dbService),
       ),
     );
+    tiers = wireAllocationTier(dbService, wired.allocationSettler, wired.workflowGate);
   });
 
   afterAll(async () => {
@@ -686,10 +692,65 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
           [mixed.shipment.id, true],
         ]),
       );
+      expect(new Map(ready.map((row) => [row.shipmentId, [row.allocationTier, row.fulfillmentOrderIds]]))).toEqual(
+        new Map([
+          [urgent.shipment.id, ['priority', [urgent.fulfillmentOrderId]]],
+          [plain.shipment.id, ['normal', [plain.fulfillmentOrderId]]],
+          [mixed.shipment.id, ['mixed', [mixed.fulfillmentOrderId, joined.fulfillmentOrderId].sort()]],
+        ]),
+      );
     });
   });
 
-  it('재고를 내준 기록은 아직 싣지 않는다 — 옛 우선할당 기록이 있어도 null', async () => {
+  it('순위 변경으로 재고를 잃은 출고불가 상자는 stockGiven 에 받은 주문 번호가 실리고, 받은 상자에는 없다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      // 재고 4. A(3, 먼저 발견) 가 3, B(4) 가 1 을 쥐고 있다
+      const base = await consolidationBase(tx, 4);
+      const source = (quantity: number) =>
+        createConsolidationSource(tx, wired, base, { quantity, customerId: randomUUID() });
+      const a = await source(3);
+      await setDiscoveredAt(tx, a.salesOrderId, '2026-01-01T00:00:00Z');
+      const b = await source(4);
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ displayOrderNo: 'ORDER-B' })
+        .where(eq(wmsTables.salesOrders.id, b.salesOrderId));
+
+      const result = await changeTierOf(tiers, tx, { fulfillmentOrderId: b.fulfillmentOrderId, tier: 'priority' });
+      if (!result.changeId) throw new Error('순위가 바뀌지 않았다');
+      const [change] = await tx
+        .select({ createdAt: wmsTables.allocationTierChanges.createdAt })
+        .from(wmsTables.allocationTierChanges)
+        .where(eq(wmsTables.allocationTierChanges.id, result.changeId));
+
+      const summary = await reader.summarize(base.warehouseId, undefined, tx);
+      expect(idsIn(summary, 'unavailable')).toEqual([a.shipment.id]);
+      expect(idsIn(summary, 'ready')).toEqual([b.shipment.id]);
+      const rows = new Map(summary.buckets.flatMap(({ shipments }) => shipments.map((row) => [row.shipmentId, row])));
+      expect(rows.get(a.shipment.id)).toMatchObject({
+        allocationTier: 'normal',
+        fulfillmentOrderIds: [a.fulfillmentOrderId],
+        stockGiven: { at: change.createdAt, orderNos: ['ORDER-B'] },
+      });
+      expect(rows.get(b.shipment.id)).toMatchObject({ allocationTier: 'priority', stockGiven: null });
+    });
+  });
+
+  it('보류한 주문의 상자는 allocationTier 가 hold 다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const base = await consolidationBase(tx, 1);
+      const held = await createConsolidationSource(tx, wired, base, { quantity: 1, customerId: randomUUID() });
+
+      await changeTierOf(tiers, tx, { fulfillmentOrderId: held.fulfillmentOrderId, tier: 'hold' });
+
+      const summary = await reader.summarize(base.warehouseId, undefined, tx);
+      const row = summary.buckets.flatMap(({ shipments }) => shipments).find((r) => r.shipmentId === held.shipment.id);
+      expect(row).toMatchObject({ allocationTier: 'hold', fulfillmentOrderIds: [held.fulfillmentOrderId] });
+      expect(idsIn(summary, 'unavailable')).toEqual([held.shipment.id]);
+    });
+  });
+
+  it('옛 우선할당 기록(상자 명령 기록)은 재고를 내준 기록으로 읽지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const base = await consolidationBase(tx);
       const source = (quantity: number) =>

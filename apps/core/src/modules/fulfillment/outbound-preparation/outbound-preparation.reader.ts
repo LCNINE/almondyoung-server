@@ -25,6 +25,8 @@ import { OUR_HOLDER_KEY, preparationOwnerOf } from './preparation-owner';
 import { loadNeedsInfoLines, loadUntrustedLineSkus, needsInfoIssues, needsInfoReasonText } from './needs-info';
 import { loadWaitingQuantities, loadWarehouseStock, readPipelineScope, shortageStockOf } from './shortage-stock';
 import { InboundPipelineReader } from '../../inventory/stock-projection/services/inbound-pipeline.reader';
+import { combinedTierOf } from '../allocation-tier/combined-tier';
+import { loadStockGiven } from '../allocation-tier/stock-given';
 import {
   OutboundPreparationQueryDto,
   OutboundPreparationCountsDto,
@@ -291,8 +293,10 @@ export class OutboundPreparationReader {
             : null,
           owner: owner.key === OUR_HOLDER_KEY ? null : { id: owner.key, name: owner.name },
           stockPriority: priority.has(shipment.id),
-          // 재고를 내준 기록은 순위 변경 기록에서 다시 채운다 — 그때까지 null
           stockGiven: null,
+          // 줄 없는 상자는 받을 재고도 없다 — 기본 순위로 보인다
+          allocationTier: combinedTierOf(shipmentLines.flatMap((line) => line.allocationTier ?? [])) ?? 'normal',
+          fulfillmentOrderIds: [...new Set(shipmentLines.flatMap((line) => line.fulfillmentOrderId ?? []))].sort(),
         });
       }
 
@@ -310,6 +314,10 @@ export class OutboundPreparationReader {
         warehouseId,
         buckets.flatMap(({ bucket, shipments }) => (bucket === 'unavailable' || bucket === 'partial' ? shipments : [])),
         quantitiesByShipment,
+      );
+      await this.fillStockGiven(
+        trx,
+        buckets.flatMap(({ bucket, shipments }) => (bucket === 'unavailable' || bucket === 'partial' ? shipments : [])),
       );
 
       return {
@@ -370,6 +378,16 @@ export class OutboundPreparationReader {
         };
       }
     }
+  }
+
+  // 출고불가·부분출고 상자가 순위 변경으로 재고를 잃은 마지막 기록을 싣는다. 우선 상자는 빼고(옛 우선할당과 같은 조건)
+  private async fillStockGiven(trx: DbTx, shipments: PreparationBucketDto['shipments']): Promise<void> {
+    const waiting = shipments.filter((shipment) => shipment.allocationTier !== 'priority');
+    const given = await loadStockGiven(
+      trx,
+      waiting.map((shipment) => shipment.shipmentId),
+    );
+    for (const shipment of waiting) shipment.stockGiven = given.get(shipment.shipmentId) ?? null;
   }
 
   // 출고불가·부분출고 상자의 모자란 줄마다 이 창고 재고·다른 상자 몫과 들어올 예정을 싣는다.

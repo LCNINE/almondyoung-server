@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { OrderAllocationTierReader } from './order-allocation-tier.reader';
 import { OrderCsReader } from './order-cs.reader';
 import { OrderProgressController } from './order-progress.controller';
 import { OrderProgressManager } from './order-progress.manager';
@@ -21,6 +22,7 @@ import { ReserveShortageReader } from './reserve-shortage.reader';
     OrderProgressService,
     ReserveShortageReader,
     OrderCsReader,
+    OrderAllocationTierReader,
   ],
   exports: [OrderProgressReader],
 })

@@ -58,14 +58,21 @@ function codeOf(value: unknown): unknown {
   return typeof value === 'object' && value !== null && 'code' in value ? value.code : undefined;
 }
 
+/** `cause` 사슬을 따라가는 깊이의 상한 — 서비스가 드라이버 오류를 몇 겹 감싸도 찾되, 순환이 있어도 멈춘다 */
+const MAX_CAUSE_DEPTH = 5;
+
 /**
- * 드라이버의 교착 오류면 그 드라이버 메시지를, 아니면 undefined. 쿼리 빌더(drizzle)는 드라이버 오류를 `cause` 로 감싼다.
+ * 드라이버의 교착 오류면 그 드라이버 메시지를, 아니면 undefined. 쿼리 빌더(drizzle)는 드라이버 오류를 `cause` 로 감싸고,
+ * 서비스가 다시 감싸기도 한다 — 오류 자신과 `cause` 사슬을 `MAX_CAUSE_DEPTH` 단계까지 본다.
  */
 function deadlockMessageOf(exception: unknown): string | undefined {
-  if (!(exception instanceof Error)) return undefined;
-  const cause: unknown = exception.cause;
-  if (codeOf(cause) === DEADLOCK_DETECTED) return cause instanceof Error ? cause.message : String(cause);
-  return codeOf(exception) === DEADLOCK_DETECTED ? exception.message : undefined;
+  let current: unknown = exception;
+  for (let depth = 0; depth <= MAX_CAUSE_DEPTH; depth++) {
+    if (!(current instanceof Error)) return undefined;
+    if (codeOf(current) === DEADLOCK_DETECTED) return current.message;
+    current = current.cause;
+  }
+  return undefined;
 }
 
 @Catch()

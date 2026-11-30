@@ -88,6 +88,10 @@ import { ReadyShipmentsReader } from './reader/ready-shipments.reader';
 import { ReadyShipmentsController } from './controllers/ready-shipments.controller';
 import { WaitingOrdersController } from './controllers/waiting-orders.controller';
 import { StockPriorityController } from './controllers/stock-priority.controller';
+import { AllocationTierController } from './controllers/allocation-tier.controller';
+import { AllocationTierManager } from './allocation-tier/allocation-tier.manager';
+import { AllocationTierReader } from './allocation-tier/allocation-tier.reader';
+import { AllocationTierService } from './allocation-tier/allocation-tier.service';
 import { StockAllocationJudge } from './stock-allocation/stock-allocation.judge';
 import { DirectDeliveryController } from './controllers/direct-delivery.controller';
 import { OneOrderDirectManager } from './supplier-shipment/one-order-direct/one-order-direct.manager';
@@ -174,6 +178,7 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     WaitingOrdersController,
     ReadyShipmentsController,
     StockPriorityController,
+    AllocationTierController,
     DirectDeliveryController,
     PickingV2Controller,
     PickingCommandV2Controller,
@@ -258,6 +263,9 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     WaitingOrdersReader,
     ReadyShipmentsReader,
     StockAllocationJudge,
+    AllocationTierReader,
+    AllocationTierManager,
+    AllocationTierService,
     OneOrderDirectReader,
     OneOrderDirectManager,
     OneOrderDirectService,
