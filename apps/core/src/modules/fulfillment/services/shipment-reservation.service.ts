@@ -193,22 +193,36 @@ export async function lockShipmentConnectedComponentGraph(
     .where(inArray(wmsTables.shipmentLines.fulfillmentOrderItemId, fulfillmentOrderItemIds));
   const initialSignature = membershipSignature(initialFoiMembership, initialComponentLines);
 
-  for (const id of fulfillmentOrderItemIds) {
-    await tx.execute(sql`SELECT id FROM fulfillment_order_items WHERE id = ${id}::uuid FOR UPDATE`);
-  }
+  // 표마다 한 문장 — id 오름차순으로 잠근다(LockRows 가 Sort 위).
+  await tx
+    .select({ id: wmsTables.fulfillmentOrderItems.id })
+    .from(wmsTables.fulfillmentOrderItems)
+    .where(inArray(wmsTables.fulfillmentOrderItems.id, fulfillmentOrderItemIds))
+    .orderBy(asc(wmsTables.fulfillmentOrderItems.id))
+    .for('update');
 
   const componentLines = await tx
     .select({ id: wmsTables.shipmentLines.id, shipmentId: wmsTables.shipmentLines.shipmentId })
     .from(wmsTables.shipmentLines)
     .where(inArray(wmsTables.shipmentLines.fulfillmentOrderItemId, fulfillmentOrderItemIds));
   const shipmentIds = [...new Set(componentLines.map((row) => row.shipmentId))].sort();
-  for (const id of shipmentIds) {
-    await tx.execute(sql`SELECT id FROM shipments WHERE id = ${id}::uuid FOR UPDATE`);
+  if (shipmentIds.length > 0) {
+    await tx
+      .select({ id: wmsTables.shipments.id })
+      .from(wmsTables.shipments)
+      .where(inArray(wmsTables.shipments.id, shipmentIds))
+      .orderBy(asc(wmsTables.shipments.id))
+      .for('update');
   }
 
   const lineIds = [...new Set(componentLines.map((row) => row.id))].sort();
-  for (const id of lineIds) {
-    await tx.execute(sql`SELECT id FROM shipment_lines WHERE id = ${id}::uuid FOR UPDATE`);
+  if (lineIds.length > 0) {
+    await tx
+      .select({ id: wmsTables.shipmentLines.id })
+      .from(wmsTables.shipmentLines)
+      .where(inArray(wmsTables.shipmentLines.id, lineIds))
+      .orderBy(asc(wmsTables.shipmentLines.id))
+      .for('update');
   }
   await lockConfirmedShipmentReservations(lineIds, tx);
 
