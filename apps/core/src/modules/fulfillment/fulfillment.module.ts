@@ -143,7 +143,7 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     // DbService, ScheduleModule, StockEventService
     CoreInventoryModule,
 
-    // BarcodeService, ReservationLifecycleService, UnifiedReservationService, AuditService
+    // BarcodeService, UnifiedReservationService, AuditService
     SharedModule,
 
     // StockAllocationSettler (배정 맞추기)

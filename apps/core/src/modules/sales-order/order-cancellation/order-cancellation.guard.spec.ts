@@ -85,7 +85,7 @@ describe('판매주문 취소 호출자 (K7)', () => {
     // 상자 전 수요엔 예약이 없다(N13) — 예약은 상자 줄의 일이고 출고 모듈이 쥔다.
     expect(
       filesCalling(
-        /ReservationLifecycleService|UnifiedReservationService|ShipmentReservationService/,
+        /UnifiedReservationService|ShipmentReservationService/,
         'apps/core/src/modules/sales-order',
       ),
     ).toEqual([]));

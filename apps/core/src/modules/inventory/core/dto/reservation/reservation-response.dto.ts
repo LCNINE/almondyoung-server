@@ -9,10 +9,10 @@ export class ReservationDto {
 
   @ApiProperty({
     description: '예약 대상 타입',
-    enum: ['FULFILLMENT_ORDER'],
-    example: 'FULFILLMENT_ORDER',
+    enum: ['SHIPMENT_LINE'],
+    example: 'SHIPMENT_LINE',
   })
-  targetType: 'FULFILLMENT_ORDER';
+  targetType: 'SHIPMENT_LINE';
 
   @ApiProperty({
     description: '예약 대상 ID',
@@ -40,7 +40,7 @@ export class ReservationDto {
 
   @ApiProperty({
     description: '예약 상태',
-    enum: ['pending', 'confirmed', 'released', 'active'],
+    enum: ['confirmed', 'released'],
     example: 'confirmed',
   })
   status: string;
@@ -90,7 +90,7 @@ export class ReservationDto {
 export class ReservationSummaryTargetDto {
   @ApiProperty({
     description: '대상 타입',
-    example: 'FULFILLMENT_ORDER',
+    example: 'SHIPMENT_LINE',
   })
   targetType: string;
 

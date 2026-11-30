@@ -39,9 +39,7 @@ function attentionReasons(row: ReservationRow): string[] {
   if (row.box_status && TERMINAL_BOX.has(row.box_status)) reasons.push('box_terminal');
   if (row.invalidated_at) reasons.push('invalidated_confirmed');
 
-  const targetMatches =
-    (row.target_type === 'SHIPMENT_LINE' && row.target_id === row.shipment_line_id) ||
-    (row.target_type === 'FULFILLMENT_ORDER' && row.target_id === row.fulfillment_order_id);
+  const targetMatches = row.target_type === 'SHIPMENT_LINE' && row.target_id === row.shipment_line_id;
   if (!targetMatches) reasons.push('target_mismatch');
   if (row.line_fo_id !== row.fulfillment_order_id) reasons.push('line_ownership_mismatch');
   if (row.sku_id !== row.line_sku_id || row.line_sku_id !== row.foi_sku_id) reasons.push('sku_mismatch');
@@ -71,12 +69,6 @@ export class FulfillmentOrderReservationsReader {
         JOIN shipment_lines sl ON sl.fulfillment_order_item_id = foi.id
         JOIN stock_reservations r ON r.shipment_line_id = sl.id
         WHERE foi.fulfillment_order_id = ${foId} AND r.status = 'confirmed'
-        UNION
-        SELECT r.id
-        FROM stock_reservations r
-        WHERE r.target_type = 'FULFILLMENT_ORDER'
-          AND r.target_id = ${foId}
-          AND r.status = 'confirmed'
       ), page AS (
         SELECT r.id AS reservation_id, r.shipment_line_id, sl.shipment_id AS box_id,
                box.status AS box_status, box.warehouse_id AS box_warehouse_id,

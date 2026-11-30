@@ -242,10 +242,6 @@ describe('FulfillmentsService', () => {
         );
       }),
     };
-    const reservationLifecycle = {
-      handleFulfillmentOrderStatusChange: jest.fn().mockResolvedValue(undefined),
-      releaseLeftoverReservations: jest.fn().mockResolvedValue(0),
-    };
     const outbox = { enqueue: jest.fn().mockResolvedValue(undefined) };
     const shipmentReservation = {
       recompute: jest.fn().mockResolvedValue(undefined),
@@ -278,7 +274,6 @@ describe('FulfillmentsService', () => {
       tx,
       productSkuMapping,
       lineCompositionManager,
-      reservationLifecycle,
       shipmentReservation,
       allocationSettler,
       fulfillmentProgress,

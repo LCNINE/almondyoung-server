@@ -11,7 +11,6 @@ import { StockEventStore } from '../../../inventory/core/repositories/stock-even
 import { LocationService } from '../../../inventory/core/services/location.service';
 import { InventoryCommandService } from '../../../inventory/core/services/inventory-command.service';
 import { UnifiedReservationService } from '../../../inventory/shared/services/unified-reservation.service';
-import { ReservationLifecycleService } from '../../../inventory/shared/services/reservation-lifecycle.service';
 import { BarcodeService } from '../../../inventory/shared/services/barcode.service';
 import { PoliciesService } from '../policies.service';
 import { AvailabilityService } from '../availability.service';
@@ -56,7 +55,6 @@ export interface Wired {
   location: LocationService;
   command: InventoryCommandService;
   unified: UnifiedReservationService;
-  lifecycle: ReservationLifecycleService;
   barcode: BarcodeService;
   policies: PoliciesService;
   availability: AvailabilityService;
@@ -87,7 +85,6 @@ export function wireLogistics(
   const eventStore = new StockEventStore(dbService, sellable, allocationSettler);
   const location = new LocationService(dbService);
   const command = new InventoryCommandService(dbService, eventStore, inventoryPublisher, location);
-  const lifecycle = new ReservationLifecycleService(dbService, unified);
   // 로컬 컨벤션(.env.wms.example)과 동일한 epoch cutover — "모든 주문이 커토버 이후" 를 참으로 만든다.
   // cutover 미설정이면 v2 게이트가 fail-closed 라 backlog enqueue 가 전부 거부된다.
   const workflowGate = new FulfillmentWorkflowGate(
@@ -137,7 +134,6 @@ export function wireLogistics(
     location,
     command,
     unified,
-    lifecycle,
     barcode,
     policies,
     availability,

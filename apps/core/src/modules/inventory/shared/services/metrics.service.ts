@@ -100,13 +100,6 @@ export class MetricsService implements OnModuleInit {
     registers: [register],
   });
 
-  // 좀비 예약 대사 메트릭 — terminal FO 인데 confirmed 로 남은 예약 행 수(직전 대사 heal 전 탐지값).
-  private readonly zombieReservationsGauge = new Gauge({
-    name: 'wms_zombie_reservations_grains',
-    help: 'Number of confirmed reservations still attached to terminal fulfillment orders (last reconcile, pre-heal)',
-    registers: [register],
-  });
-
   // 재고 배정 판정 — 저장된 배정(수요 줄의 확정 예약)이 배정 함수 결과와 다른 줄 수. 테넌트 DB 마다 한 계열이다.
   // 주기마다 다른 태스크가 잴 수 있으므로 값만으로는 낡았는지 모른다 — 잰 시각 게이지와 함께 읽는다.
   private readonly stockAllocationDriftGauge = new Gauge({
@@ -120,12 +113,6 @@ export class MetricsService implements OnModuleInit {
     name: 'wms_stock_allocation_judged_at_seconds',
     help: 'Unix time of the last successful stock allocation judge on this task',
     labelNames: ['database'],
-    registers: [register],
-  });
-
-  private readonly zombieReservationsHealedCounter = new Counter({
-    name: 'wms_zombie_reservations_healed_total',
-    help: 'Cumulative number of zombie reservations released by reconciliation',
     registers: [register],
   });
 
@@ -254,20 +241,10 @@ export class MetricsService implements OnModuleInit {
     this.reservedOverOnHandGauge.set(count);
   }
 
-  /** 직전 좀비 대사에서 탐지된 예약 행 수 — 정상 실행도 0 을 써서 이전 값 잔존을 막는다. */
-  setZombieReservations(count: number) {
-    this.zombieReservationsGauge.set(count);
-  }
-
   /** 이 태스크가 방금 끝낸 재고 배정 판정 — DB 마다 다른 줄 수와 잰 시각. 실패한 판정은 부르지 않는다. */
   setStockAllocationDrift(database: string, lines: number, judgedAt: Date) {
     this.stockAllocationDriftGauge.set({ database }, lines);
     this.stockAllocationJudgedAtGauge.set({ database }, Math.floor(judgedAt.getTime() / 1000));
-  }
-
-  /** 대사로 release 한 좀비 예약 누적 수. */
-  incZombieReservationsHealed(count: number) {
-    if (count > 0) this.zombieReservationsHealedCounter.inc(count);
   }
 
   setFulfillmentInvariantViolations(counts: Record<string, number>) {

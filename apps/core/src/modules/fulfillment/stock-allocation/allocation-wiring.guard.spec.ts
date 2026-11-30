@@ -60,8 +60,6 @@ const RESERVATION_WRITERS: Record<string, string> = {
     '맞추기 — draft 상자 줄의 예약 행을 고치는 유일한 길(설계 §4)',
   'modules/fulfillment/services/shipment-reservation.service.ts':
     '출고 소모(consumeForDispatch)·회수 복원(restoreForRecall) — 작업 중인 상자의 고정분이라 맞추기의 대상이 아니다(설계 §4 예외)',
-  'modules/inventory/shared/services/unified-reservation.service.ts':
-    '옛 출고주문 대상(FULFILLMENT_ORDER) 행만 푸는 야간 좀비 정리(releaseReservation) — 상자 줄 예약은 거절한다',
 };
 
 /** 규칙 4 — 출고주문 항목의 순위를 바꿔도 되는 파일과 그 까닭 */

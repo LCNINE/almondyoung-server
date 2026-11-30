@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { eq, and, getTableColumns, sum, SQL } from 'drizzle-orm';
@@ -43,46 +43,6 @@ export class UnifiedReservationService {
     private readonly productSellableQuantity: ProductSellableQuantityService,
   ) {}
 
-  /**
-   * 예약 해제
-   */
-  // allocation-settle: 상자 줄 예약이 아닌 옛 출고주문 대상 행만 푼다(야간 좀비 정리). 상자 줄 예약은 맞추기만 고친다
-  async releaseReservation(id: string, tx?: DbTx): Promise<void> {
-    return this.db.run(async (trx) => {
-      const [current] = await trx
-        .select({ targetType: wmsTables.stockReservations.targetType })
-        .from(wmsTables.stockReservations)
-        .where(eq(wmsTables.stockReservations.id, id));
-
-      if (!current) {
-        throw new BadRequestException(`Reservation ${id} not found`);
-      }
-      // 상자 줄 예약은 재고 배정 맞추기(settle)만 고친다 — 여기서 풀면 배정 함수가 곧바로 다시 주고 상자 재계산도 빠진다.
-      if (current.targetType === 'SHIPMENT_LINE') {
-        throw new Error(
-          `Shipment-line reservation ${id} is owned by stock allocation settle; it cannot be released here`,
-        );
-      }
-
-      const [updated] = await trx
-        .update(wmsTables.stockReservations)
-        .set({
-          status: 'released',
-          updatedAt: new Date(),
-        })
-        .where(eq(wmsTables.stockReservations.id, id))
-        .returning();
-
-      if (!updated) {
-        throw new BadRequestException(`Reservation ${id} not found`);
-      }
-
-      await this.productSellableQuantity.recalculateAndPublishForSku(updated.skuId, trx);
-
-      this.logger.log(`Released reservation ${id}`);
-    }, tx);
-  }
-
   /** V2 callers already hold the `(sku, warehouse)` advisory lock before this read. */
   async getAvailableQuantity(skuId: string, warehouseId: string, tx: DbTx): Promise<number> {
     return this.getAvailableStock(skuId, warehouseId, tx);
@@ -92,16 +52,6 @@ export class UnifiedReservationService {
   // allocation-settle: 예약을 고친 쪽(맞추기·출고 소모·회수 복원)이 부르는 통로 — 배정은 부르는 쪽이 이미 맞췄다
   async recalculateSellableForSku(skuId: string, tx: DbTx): Promise<void> {
     await this.productSellableQuantity.recalculateAndPublishForSku(skuId, tx);
-  }
-
-  /**
-   * 특정 Target의 예약 현황 조회 (FO/Task가 어떤 SKU를 예약했는지)
-   */
-  async getReservationsByTarget(targetType: string, targetId: string, tx?: DbTx): Promise<Reservation[]> {
-    return this.confirmedReservationsWhere(
-      tx ?? this.db.db,
-      and(eq(wmsTables.stockReservations.targetType, targetType), eq(wmsTables.stockReservations.targetId, targetId)),
-    );
   }
 
   /**
