@@ -82,6 +82,9 @@ export type InterestKey = (typeof INTEREST_CANDIDATE_KEYS)[number]
 
 export const MAX_INTEREST_CATEGORIES = 3
 
+// 관심 분야 하나에서 받는 베스트 상품 수
+export const INTEREST_BEST_LIMIT = 10
+
 // 후보 카테고리만 골라낸 배열 (선택 UI에서 사용)
 export const INTEREST_CANDIDATE_CATEGORIES = FIXED_CATEGORIES.filter((c) =>
   (INTEREST_CANDIDATE_KEYS as readonly string[]).includes(c.key)

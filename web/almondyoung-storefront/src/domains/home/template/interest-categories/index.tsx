@@ -3,7 +3,10 @@ import { InterestSelectorBanner } from "@/domains/home/components/interest/inter
 import { retrieveCustomer } from "@/lib/api/medusa/customer"
 import { getRegion } from "@/lib/api/medusa/regions"
 import { getWishlist } from "@/lib/api/users/wishlist"
-import { INTEREST_CANDIDATE_CATEGORIES } from "@/lib/constants/categories"
+import {
+  INTEREST_BEST_LIMIT,
+  INTEREST_CANDIDATE_CATEGORIES,
+} from "@/lib/constants/categories"
 import {
   getInterestBannerDismissed,
   getInterestCategoryKeys,
@@ -19,7 +22,7 @@ export async function isInterestBannerVisible(): Promise<boolean> {
 
 /*───────────────────────────
  * 홈 관심 분야 슬롯. 1주일 보지 않기를 눌렀으면 비운다.
- * 후보 분야 베스트를 한 번에 받아 두고, 고르는 즉시 화면에서 섞어 보여준다.
+ * 이미 고른 분야 베스트만 서버에서 받고, 새로 고른 분야는 누를 때 받는다.
  *──────────────────────────*/
 export async function InterestCategoriesSlot({
   countryCode,
@@ -32,27 +35,34 @@ export async function InterestCategoriesSlot({
     retrieveCustomer(),
   ])
 
-  const [wishlist, bestLists] = await Promise.all([
+  const selectedCategories = INTEREST_CANDIDATE_CATEGORIES.filter((cat) =>
+    selectedKeys.includes(cat.key)
+  )
+
+  const [wishlist, bestEntries] = await Promise.all([
     customer ? getWishlist().catch(() => []) : Promise.resolve([]),
     Promise.all(
-      INTEREST_CANDIDATE_CATEGORIES.map((cat) =>
+      selectedCategories.map((cat) =>
         getBestProductsByCategory({
           handle: cat.handle,
           regionId: region?.id,
-          limit: 10,
-        }).catch(() => [])
+          limit: INTEREST_BEST_LIMIT,
+        })
+          .then((products) => [cat.key, products] as const)
+          .catch(() => null)
       )
     ),
   ])
 
-  const bestByKey = Object.fromEntries(
-    INTEREST_CANDIDATE_CATEGORIES.map((cat, i) => [cat.key, bestLists[i]])
+  // 실패한 분야는 빼 두어 화면에서 다시 받게 한다
+  const initialBestByKey = Object.fromEntries(
+    bestEntries.filter((entry) => entry !== null)
   )
 
   return (
     <InterestSelectorBanner
       initialKeys={selectedKeys}
-      bestByKey={bestByKey}
+      initialBestByKey={initialBestByKey}
       customer={customer}
       wishlistIds={wishlist.map((item) => item.productId)}
     />

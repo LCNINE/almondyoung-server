@@ -1,6 +1,7 @@
 "use client"
 
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   dismissInterestBanner7Days,
   updateInterestCategories,
@@ -18,8 +19,10 @@ import { ArrowLeftRight, X } from "lucide-react"
 import { HomeRail } from "../shared/home-rail"
 import { InterestKeyChips } from "./interest-key-chips"
 import { mergeBestProducts } from "./merge-best-products"
+import { useInterestBestProducts } from "./use-interest-best-products"
 
 const PREVIEW_LIMIT = 15
+const SKELETON_COUNT = 5
 const STAGGER_MS = 50
 const STAGGER_MAX = 5
 const REVEAL =
@@ -27,24 +30,31 @@ const REVEAL =
 
 interface InterestSelectorBannerProps {
   initialKeys: string[]
-  bestByKey: Record<string, HttpTypes.StoreProduct[]>
+  /** 들어올 때 이미 골라 둔 분야의 베스트 */
+  initialBestByKey: Record<string, HttpTypes.StoreProduct[]>
   customer: StoreCustomerWithGroups | null
   wishlistIds: string[]
 }
 
 export function InterestSelectorBanner({
   initialKeys,
-  bestByKey,
+  initialBestByKey,
   customer,
   wishlistIds,
 }: InterestSelectorBannerProps) {
   const t = useTranslations("home.interestBanner")
   const tCat = useTranslations("categories")
+  const tProducts = useTranslations("category.products")
   const [selected, setSelected] = useState<string[]>(initialKeys)
   // 한 번 고르면 칩을 접고 바꾸기를 누를 때만 다시 펼친다
   const [isPicking, setIsPicking] = useState(initialKeys.length === 0)
   const [, startSave] = useTransition()
   const [isDismissing, startDismiss] = useTransition()
+  const { lists, isLoading, isError, retry } = useInterestBestProducts(
+    selected,
+    initialBestByKey,
+    customer?.id
+  )
 
   const isMembership =
     customer?.groups?.some(
@@ -82,10 +92,9 @@ export function InterestSelectorBanner({
   const selectedNames = selected
     .map((key) => tCat(key as "lash-perm"))
     .join(" · ")
-  const products = mergeBestProducts(
-    selected.map((key) => bestByKey[key] ?? []),
-    PREVIEW_LIMIT
-  )
+  const products = mergeBestProducts(lists, PREVIEW_LIMIT)
+  // 일부 분야만 실패했으면 받은 분야 상품을 그대로 보여 준다
+  const showRetry = !isLoading && isError && products.length === 0
 
   return (
     <section aria-labelledby="interest-selector-title">
@@ -159,27 +168,56 @@ export function InterestSelectorBanner({
             </button>
           </div>
 
-          <HomeRail>
-            {products.map((product, index) => (
-              <div
-                key={product.id}
-                className={REVEAL}
-                style={{
-                  animationDelay: `${Math.min(index, STAGGER_MAX) * STAGGER_MS}ms`,
-                }}
-              >
-                <ProductCard
-                  product={product}
-                  isMembership={isMembership}
-                  isMembershipOnly={getIsMembershipOnly(product)}
-                  isWishlisted={wishlisted.has(product.id ?? "")}
-                  enablePhotoSwipe={false}
-                />
-              </div>
-            ))}
-          </HomeRail>
+          {isLoading && <BestProductsSkeleton />}
+
+          {showRetry && (
+            <div className="flex flex-col items-start gap-3">
+              <p className="text-muted-foreground text-sm">
+                {tProducts("loadFailed")}
+              </p>
+              <Button type="button" variant="outline" onClick={retry}>
+                {tProducts("retry")}
+              </Button>
+            </div>
+          )}
+
+          {!isLoading && !showRetry && (
+            <HomeRail>
+              {products.map((product, index) => (
+                <div
+                  key={product.id}
+                  className={REVEAL}
+                  style={{
+                    animationDelay: `${Math.min(index, STAGGER_MAX) * STAGGER_MS}ms`,
+                  }}
+                >
+                  <ProductCard
+                    product={product}
+                    isMembership={isMembership}
+                    isMembershipOnly={getIsMembershipOnly(product)}
+                    isWishlisted={wishlisted.has(product.id ?? "")}
+                    enablePhotoSwipe={false}
+                  />
+                </div>
+              ))}
+            </HomeRail>
+          )}
         </div>
       )}
     </section>
+  )
+}
+
+function BestProductsSkeleton() {
+  return (
+    <HomeRail>
+      {Array.from({ length: SKELETON_COUNT }, (_, index) => (
+        <div key={index} className="flex flex-col gap-2">
+          <Skeleton className="aspect-square w-full bg-gray-200" />
+          <Skeleton className="h-4 w-4/5 bg-gray-200" />
+          <Skeleton className="h-4 w-2/5 bg-gray-200" />
+        </div>
+      ))}
+    </HomeRail>
   )
 }
