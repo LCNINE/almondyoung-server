@@ -76,6 +76,10 @@ export class InventoryCommandService {
     tx?: DbTx,
   ) {
     if (input.quantity <= 0) throw new BadRequestException('quantity must be positive');
+    // 아래 run 이 tx 없이 새 트랜잭션을 열면 createEvent 는 늘 trx 를 받아 그쪽 검사가 무력해진다 — 같은 문구로 여기서 거른다
+    if (input.allocationBoxesLockedByCaller && !tx) {
+      throw new Error('allocationBoxesLockedByCaller requires the caller transaction');
+    }
     const exec = async (trx: DbTx) => {
       // 1. SKU 정보 조회
       const sku = await trx.query.skus.findFirst({
