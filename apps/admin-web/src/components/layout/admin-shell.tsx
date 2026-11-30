@@ -17,23 +17,23 @@ interface AdminShellProps {
 }
 
 interface ActiveMenuSyncProps {
-  onActive: (
-    menuId: string,
-    itemId: string | undefined,
-    address: string
-  ) => void;
+  onActive: (menuId: string, itemId: string | undefined) => void;
+  onAddress: (address: string) => void;
 }
 
-function ActiveMenuSync({ onActive }: ActiveMenuSyncProps) {
+function ActiveMenuSync({ onActive, onAddress }: ActiveMenuSyncProps) {
   const pathname = usePathname();
   const search = useSearchParams().toString();
 
   useEffect(() => {
     const { menuId, itemId } = getActiveMenuAndItem(pathname, search);
+
+    onAddress(search ? `${pathname}?${search}` : pathname);
+
     if (menuId) {
-      onActive(menuId, itemId || undefined, search ? `${pathname}?${search}` : pathname);
+      onActive(menuId, itemId || undefined);
     }
-  }, [pathname, search, onActive]);
+  }, [pathname, search, onActive, onAddress]);
 
   return null;
 }
@@ -51,10 +51,9 @@ export function AdminShell({ children, banner }: AdminShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const handleActive = useCallback(
-    (menuId: string, itemId: string | undefined, nextAddress: string) => {
+    (menuId: string, itemId: string | undefined) => {
       setActiveMenu(menuId);
       setActiveItem(itemId);
-      setAddress(nextAddress);
     },
     []
   );
@@ -77,7 +76,7 @@ export function AdminShell({ children, banner }: AdminShellProps) {
   return (
     <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarOpen}>
       <Suspense fallback={null}>
-        <ActiveMenuSync onActive={handleActive} />
+        <ActiveMenuSync onActive={handleActive} onAddress={setAddress} />
       </Suspense>
       {isArchive ? null : (
         <div className="hidden lg:flex ">
