@@ -24,23 +24,28 @@ export function tierBadgeText(tier: AllocationTier | 'mixed'): string | null {
   return tier === 'mixed' ? '순위 섞임' : TIER_LABEL[tier];
 }
 
+// 받침 없는 «후순위»·«보류» 는 «로», «우선»·«보통» 은 «으로»
+const PARTICLE: Record<AllocationTier, string> = {
+  priority: '으로',
+  normal: '으로',
+  low: '로',
+  hold: '로',
+};
+/** 주문 번호를 모르면(재고 예약 화면에서 연 창) «이 주문» */
 export function tierDialogTitle(
-  orderText: string,
+  orderText: string | null,
   tier: AllocationTier
 ): string {
-  return `주문 ${orderText} 을 «${TIER_LABEL[tier]}»으로`;
+  const to = `«${TIER_LABEL[tier]}»${PARTICLE[tier]}`;
+  return orderText ? `주문 ${orderText} 을 ${to}` : `이 주문을 ${to}`;
 }
 
-// 받침 없는 «후순위»·«보류» 는 «로», «우선»·«보통» 은 «으로»
-const WITH_EURO: Record<AllocationTier, string> = {
-  priority: '우선으로',
-  normal: '보통으로',
-  low: '후순위로',
-  hold: '보류로',
-};
-
 export function confirmButtonText(tier: AllocationTier): string {
-  return `${WITH_EURO[tier]} 바꾸기`;
+  return `${TIER_LABEL[tier]}${PARTICLE[tier]} 바꾸기`;
+}
+
+export function tierChangedText(tier: AllocationTier): string {
+  return `순위를 ${TIER_LABEL[tier]}${PARTICLE[tier]} 바꿨습니다`;
 }
 
 export interface PreviewRow {

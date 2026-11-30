@@ -10,6 +10,7 @@ import {
   stockGivenText,
   tierBadgeText,
   tierBlockedText,
+  tierChangedText,
   tierDialogTitle,
   tierErrorText,
 } from './allocation-tier-copy';
@@ -69,6 +70,9 @@ describe('allocation-tier-copy', () => {
     expect(tierDialogTitle('A-1023', 'priority')).toBe(
       '주문 A-1023 을 «우선»으로'
     );
+    expect(tierDialogTitle('B-1', 'low')).toBe('주문 B-1 을 «후순위»로');
+    expect(tierDialogTitle(null, 'hold')).toBe('이 주문을 «보류»로');
+    expect(tierChangedText('low')).toBe('순위를 후순위로 바꿨습니다');
     expect(confirmButtonText('priority')).toBe('우선으로 바꾸기');
     expect(confirmButtonText('normal')).toBe('보통으로 바꾸기');
     expect(confirmButtonText('low')).toBe('후순위로 바꾸기');
