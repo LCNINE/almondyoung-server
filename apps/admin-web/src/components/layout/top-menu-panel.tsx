@@ -8,14 +8,19 @@ import { menuIconOf } from '@/lib/utils/menu-icons';
 import { cn } from '@/lib/utils/ui';
 import { MenuItemBadges } from './menu-item-badges';
 import { MenuItemTitle } from './menu-item-title';
+import { hasSolidMenuIcon, SolidMenuIcon } from './solid-menu-icon';
 
 const panelClassName =
-  'absolute z-40 min-w-[185px] border border-[#c8c8c8] bg-white text-[13px] text-[#444] shadow-[0_2px_4px_rgba(0,0,0,0.35)]';
+  'absolute z-40 min-w-[185px] border border-[#c8c8c8] bg-white text-[13px] text-[#4c4c4c] shadow-[0_2px_4px_rgba(0,0,0,0.35)]';
 const rowClassName =
-  'flex h-[30px] w-full items-center gap-[7px] pr-4 pl-[17px] text-left whitespace-nowrap';
-const dividerClassName = 'border-b border-[#ddd] last:border-b-0';
+  'flex h-[30px] w-full items-center gap-[5px] pr-4 pl-4 text-left whitespace-nowrap';
+const dividerClassName = 'border-b border-[#e9e9e9] last:border-b-0';
 
 function RowIcon({ id }: { id: string }) {
+  if (hasSolidMenuIcon(id)) {
+    return <SolidMenuIcon id={id} className="size-3.5" />;
+  }
+
   const Icon = menuIconOf(id);
 
   return <Icon aria-hidden strokeWidth={2.4} className="size-3.5 shrink-0" />;
@@ -31,7 +36,7 @@ function LeafRow({ item, onNavigate }: RowProps) {
     return (
       <span className={cn(rowClassName, 'text-gray-400')}>
         <RowIcon id={item.id} />
-        <MenuItemTitle item={item} tone="sheet" />
+        <MenuItemTitle item={item} />
         {item.isComingSoon && <span className="text-xs">준비중</span>}
       </span>
     );
@@ -41,10 +46,10 @@ function LeafRow({ item, onNavigate }: RowProps) {
     <Link
       href={item.path}
       onClick={onNavigate}
-      className={cn(rowClassName, 'hover:bg-[#16365c] hover:text-white')}
+      className={cn(rowClassName, 'hover:bg-[#15385d] hover:text-white')}
     >
       <RowIcon id={item.id} />
-      <MenuItemTitle item={item} tone="sheet" />
+      <MenuItemTitle item={item} />
       <MenuItemBadges item={item} />
     </Link>
   );
@@ -61,7 +66,7 @@ function SubRows({
     item.children?.length ? (
       <div key={item.id} className={dividerClassName}>
         <p className="flex items-center gap-2 px-[17px] pt-2 pb-1 text-xs font-medium text-gray-500">
-          <MenuItemTitle item={item} tone="sheet" />
+          <MenuItemTitle item={item} />
         </p>
         <SubRows items={item.children} onNavigate={onNavigate} />
       </div>
@@ -71,6 +76,35 @@ function SubRows({
       </div>
     )
   );
+}
+
+function StepRows({
+  items,
+  onNavigate,
+}: {
+  items: readonly MenuItem[];
+  onNavigate: () => void;
+}) {
+  return items.map((item, index) => {
+    const continuesSteps =
+      item.step !== undefined && items[index - 1]?.step !== undefined;
+    const rows = item.children?.length ? item.children : [item];
+
+    return rows.map((row, rowIndex) => (
+      <div
+        key={row.id}
+        className={cn(
+          'border-t border-[#e9e9e9] first:border-t-0',
+          rowIndex === 0 && !continuesSteps && 'border-[#999]'
+        )}
+      >
+        <LeafRow
+          item={{ ...row, no: undefined, must: undefined }}
+          onNavigate={onNavigate}
+        />
+      </div>
+    ));
+  });
 }
 
 interface GroupRowProps extends RowProps {
@@ -92,10 +126,10 @@ function GroupRow({ item, onNavigate, onGroupClick }: GroupRowProps) {
         onClick={() =>
           onGroupClick ? onGroupClick(item.id) : setOpen((value) => !value)
         }
-        className={cn(rowClassName, open && 'bg-[#16365c] text-white')}
+        className={cn(rowClassName, open && 'bg-[#15385d] text-white')}
       >
-        {item.step === undefined && <RowIcon id={item.id} />}
-        <MenuItemTitle item={item} tone="sheet" />
+        <RowIcon id={item.id} />
+        <MenuItemTitle item={item} />
         <ChevronRight aria-hidden strokeWidth={4} className="size-3 shrink-0" />
       </button>
       {open && (
@@ -112,7 +146,7 @@ function GroupRow({ item, onNavigate, onGroupClick }: GroupRowProps) {
   );
 }
 
-/** 헤더 큰 메뉴에 마우스를 올리면 아래로 펼쳐지는 하위 메뉴. 묶음은 오른쪽으로 한 번 더 펼친다. */
+/** 헤더 큰 메뉴에 마우스를 올리면 아래로 펼쳐지는 하위 메뉴. 묶음은 오른쪽으로 한 번 더 펼치고, STEP 메뉴는 한 줄로 이어 보인다. */
 export function TopMenuPanel({
   items,
   onNavigate,
@@ -122,6 +156,19 @@ export function TopMenuPanel({
   onNavigate: () => void;
   onGroupClick?: (id: string) => void;
 }) {
+  if (items.some((item) => item.step !== undefined)) {
+    return (
+      <div
+        className={cn(
+          panelClassName,
+          'top-full left-0 max-h-[calc(100svh-58px)] overflow-y-auto border-t-0 border-b-[#999]'
+        )}
+      >
+        <StepRows items={items} onNavigate={onNavigate} />
+      </div>
+    );
+  }
+
   return (
     <div className={cn(panelClassName, 'top-full left-0 border-t-0')}>
       {items.map((item) => (

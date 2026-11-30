@@ -12,6 +12,7 @@ import { guardedNavigate, navigateTo } from '@/lib/navigation-guard';
 import { IconComponent } from '@/lib/utils/icons';
 import { mainMenus, type MainMenu } from '@/lib/utils/menu';
 import { cn } from '@/lib/utils/ui';
+import { hasSolidMenuIcon, SolidMenuIcon } from './solid-menu-icon';
 import { TopMenuPanel } from './top-menu-panel';
 
 const PRIMARY_MENU_IDS = [
@@ -43,7 +44,7 @@ export function splitTopMenus(menus: readonly MainMenu[]): {
 
 const buttonClassName = (active: boolean, open: boolean) =>
   cn(
-    'relative flex h-full items-center gap-[7px] border border-transparent px-2 text-[15px] font-semibold whitespace-nowrap text-gray-800 outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary xl:px-3.5 min-[1360px]:px-5',
+    'relative flex h-full items-center gap-1 border border-transparent px-2 text-[15px] font-semibold whitespace-nowrap text-gray-800 outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary xl:px-3.5 min-[1360px]:px-5',
     active &&
       'text-primary after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:bg-primary',
     open &&
@@ -118,10 +119,17 @@ export function TopMenu({ activeMenu }: TopMenuProps) {
             onClick={() => goToMenu(menu)}
             className={buttonClassName(isActive(menu), openId === menu.id)}
           >
-            <IconComponent
-              name={menu.icon}
-              className="hidden size-[17px] shrink-0 min-[1360px]:block"
-            />
+            {hasSolidMenuIcon(menu.id) ? (
+              <SolidMenuIcon
+                id={menu.id}
+                className="hidden size-4 min-[1360px]:block"
+              />
+            ) : (
+              <IconComponent
+                name={menu.icon}
+                className="hidden size-[17px] shrink-0 min-[1360px]:block"
+              />
+            )}
             {menuTitle(menu)}
           </button>
           {openId === menu.id && (

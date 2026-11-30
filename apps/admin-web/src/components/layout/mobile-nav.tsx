@@ -79,7 +79,7 @@ function NavSection({
         )}
       >
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
-          <MenuItemTitle item={item} tone="sheet" />
+          <MenuItemTitle item={item} />
           {item.isComingSoon && (
             <span className="shrink-0 text-xs text-gray-400">(준비중)</span>
           )}
@@ -101,7 +101,7 @@ function NavSection({
         )}
       >
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
-          <MenuItemTitle item={item} tone="sheet" />
+          <MenuItemTitle item={item} />
         </span>
         <ChevronDown
           className={cn(

@@ -20,6 +20,13 @@ import {
 import { SidebarMenuItemRecursive } from './sidebar-menu-item';
 import { useCollapsedGroups } from './use-collapsed-groups';
 
+const SIDEBAR_COLORS = {
+  '--sidebar': '#132641',
+  '--sidebar-foreground': '#dcdcdc',
+  '--sidebar-accent': '#2c3e59',
+  '--sidebar-border': '#2c3e59',
+} as React.CSSProperties;
+
 interface AppSidebarProps {
   activeMenu: string;
   activeItem?: string;
@@ -73,10 +80,11 @@ export function AppSidebar({
   return (
     <Sidebar
       collapsible="icon"
-      className="top-[58px] h-[calc(100svh-58px)] border-r"
+      className="top-[58px] h-[calc(100svh-58px)] border-r text-sidebar-foreground"
+      style={SIDEBAR_COLORS}
     >
-      <SidebarHeader className="flex-row items-center justify-between py-3 pr-2 pl-3.5 group-data-[collapsible=icon]:px-2">
-        <span className="truncate text-[17px] font-bold text-sidebar-primary-foreground group-data-[collapsible=icon]:hidden">
+      <SidebarHeader className="h-[60px] flex-row items-center justify-between gap-1 py-4 pr-2 pl-[19px] group-data-[collapsible=icon]:px-2">
+        <span className="flex h-7 min-w-0 items-center border-l-4 border-white pl-[5px] text-lg whitespace-nowrap text-white group-data-[collapsible=icon]:hidden">
           {currentMenu.title}
         </span>
         <SidebarTrigger className="shrink-0 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
@@ -84,11 +92,11 @@ export function AppSidebar({
 
       <SidebarContent className="gap-0 group-data-[collapsible=icon]:hidden">
         {menuCount && (
-          <p className="px-3.5 pt-2 pb-3 text-sm font-semibold">
+          <p className="flex h-[37px] shrink-0 items-center pl-[19px] text-sm font-bold">
             {menuCount.label} : {menuCount.value?.toLocaleString('ko-KR') ?? '-'}
           </p>
         )}
-        <SidebarGroup className="px-0 pt-0">
+        <SidebarGroup className="border-t border-sidebar-border p-0">
           <SidebarMenu className="gap-0">
             {visibleChildren.map((item) => (
               <SidebarMenuItemRecursive

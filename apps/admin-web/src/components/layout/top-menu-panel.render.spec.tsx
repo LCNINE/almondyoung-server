@@ -7,9 +7,8 @@ jest.mock('./menu-item-badges', () => ({ MenuItemBadges: () => null }));
 const items = [
   { id: 'history', title: '주문내역 목록', path: '/order/history' },
   {
-    id: 'step-3',
+    id: 'shipping',
     title: '송장생성 단계',
-    step: 3,
     children: [
       {
         id: 'waybill',
@@ -57,6 +56,21 @@ it('묶음을 눌렀을 때 갈 곳이 있으면 하위 메뉴를 고르지 않�
   fireEvent.mouseEnter(group.parentElement!);
   fireEvent.click(group);
 
-  expect(onGroupClick).toHaveBeenCalledWith('step-3');
+  expect(onGroupClick).toHaveBeenCalledWith('shipping');
   expect(screen.getByText('송장 출력')).toBeTruthy();
+});
+
+it('STEP 메뉴는 단계 이름과 번호 없이 모든 항목을 한 줄로 보인다', () => {
+  render(
+    <TopMenuPanel
+      items={items.map((item) => (item.children ? { ...item, step: 3 } : item))}
+      onNavigate={jest.fn()}
+    />
+  );
+
+  expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
+    '주문내역 목록',
+    '송장 출력',
+  ]);
+  expect(screen.queryByText(/송장생성 단계/)).toBeNull();
 });

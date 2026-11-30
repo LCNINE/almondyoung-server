@@ -264,8 +264,7 @@ function Sidebar({
           variant === 'floating' || variant === 'inset'
             ? 'p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]'
             : 'group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l',
-          // 펼쳐 보일 땐 1단계 메뉴만 있어 고정 너비보다 좁게 둔다
-          'group-data-[peek=open]:w-52 group-data-[peek=closing]:w-(--sidebar-width-icon)',
+          'group-data-[peek=open]:w-(--sidebar-width) group-data-[peek=closing]:w-(--sidebar-width-icon)',
           'group-data-[peek=open]:z-40 group-data-[peek=closing]:z-40 group-data-[peek=open]:overflow-hidden group-data-[peek=closing]:overflow-hidden',
           'group-data-[peek=open]:shadow-[0_16px_32px_rgba(0,0,0,0.25)]',
           className
@@ -283,7 +282,7 @@ function Sidebar({
         <div
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
-          className="bg-sidebar group-data-[variant=floating]:border-sidebar-border flex h-full w-full flex-col group-data-[peek=open]:w-52 group-data-[peek=open]:shrink-0 group-data-[peek=closing]:w-52 group-data-[peek=closing]:shrink-0 group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:shadow-sm"
+          className="bg-sidebar group-data-[variant=floating]:border-sidebar-border flex h-full w-full flex-col group-data-[peek=open]:w-(--sidebar-width) group-data-[peek=open]:shrink-0 group-data-[peek=closing]:w-(--sidebar-width) group-data-[peek=closing]:shrink-0 group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:shadow-sm"
         >
           {children}
         </div>

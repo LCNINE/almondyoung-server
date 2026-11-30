@@ -68,6 +68,7 @@ export function AdminShell({ children, banner }: AdminShellProps) {
     <SidebarProvider
       open={sidebarOpen}
       onOpenChange={setSidebarOpen}
+      style={{ '--sidebar-width': '187px' } as React.CSSProperties}
       className={cn('flex-col', isArchive && 'h-svh overflow-hidden')}
     >
       <Suspense fallback={null}>
