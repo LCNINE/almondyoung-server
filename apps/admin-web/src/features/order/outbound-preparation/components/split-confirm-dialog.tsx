@@ -55,12 +55,12 @@ export function SplitConfirmDialog({
           </AlertDialogTitle>
           <AlertDialogDescription>
             재고가 있는 만큼은 지금 보낼 상자로, 모자란 만큼은 출고불가 상자로
-            나눠요.
+            나눕니다.
           </AlertDialogDescription>
           {chosen.length > 0 && (
             <p className="text-sm text-foreground">
               지금 재고로는 상자 {chosen.length}개가 {chosen.length * 2}개로
-              나뉘어 송장도 {chosen.length * 2}장 필요해요.
+              나뉘어 송장도 {chosen.length * 2}장 필요합니다.
             </p>
           )}
           {totals.now + totals.wait > 0 && (
@@ -116,7 +116,9 @@ export function SplitConfirmDialog({
             role="status"
             className="flex flex-wrap items-center justify-between gap-2 text-sm text-foreground"
           >
-            <span>{excludedCount}건은 나누지 않고 부분출고에 그대로 둬요.</span>
+            <span>
+              {excludedCount}건은 나누지 않고 부분출고에 그대로 둡니다.
+            </span>
             <Button
               type="button"
               size="sm"
@@ -131,7 +133,7 @@ export function SplitConfirmDialog({
           <div className="text-sm text-foreground">
             <p>
               합포장한 상자 {consolidated.length}건은 여기서 나눌 수 없어
-              뺐어요. 상자 상세에서 나눠 주세요.
+              뺐습니다. 상자 상세에서 나누십시오.
             </p>
             <ul
               role="list"

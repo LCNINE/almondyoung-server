@@ -252,7 +252,7 @@ describe('합포장 결과에서 출고 준비로', () => {
     ).toBe('립밤 3개핸드크림 1개');
     expect(
       result
-        .getByRole('link', { name: '이 상자 출고 준비' })
+        .getByRole('link', { name: '이 상자 송장 발급' })
         .getAttribute('href')
     ).toBe('/order/waybill-issue?warehouseId=wh-1&prepare=t-1');
   });

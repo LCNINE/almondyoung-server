@@ -58,14 +58,14 @@ export function ConsolidationOutcomeView({
         {targetShipmentId ? (
           onPrepare ? (
             <Button size="sm" onClick={() => onPrepare(targetShipmentId)}>
-              이 상자 출고 준비
+              이 상자 송장 발급
             </Button>
           ) : (
             <Button size="sm" asChild>
               <Link
                 href={preparationHref(targetShipmentId, outcome.warehouseId)}
               >
-                이 상자 출고 준비
+                이 상자 송장 발급
               </Link>
             </Button>
           )

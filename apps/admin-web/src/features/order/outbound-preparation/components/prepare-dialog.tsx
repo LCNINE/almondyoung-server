@@ -149,7 +149,7 @@ export function PrepareDialog({
         onProgress: update,
         assertActive: () => {
           if (unmounted.current) {
-            throw new Error('화면을 떠나 출고 준비를 중단했어요.');
+            throw new Error('화면을 떠나 송장 발급을 중단했습니다.');
           }
         },
       });
@@ -173,7 +173,7 @@ export function PrepareDialog({
       }
 
       toast.error(
-        getServerDenyMessage(error, '출고 준비를 처리하지 못했어요.')
+        getServerDenyMessage(error, '송장 발급을 처리하지 못했습니다.')
       );
     } finally {
       running.current = false;
@@ -233,36 +233,36 @@ export function PrepareDialog({
           <DialogTitle>
             {!progress ? (
               source === 'mergeable' ? (
-                `합칠 수 있는 ${shipments.length}건을 따로 출고 준비할까요?`
+                `합칠 수 있는 ${shipments.length}건의 송장을 따로 발급할까요?`
               ) : (
-                `${source === 'resume' ? '이어서 처리' : '완전출고'} ${shipments.length}건을 출고 준비할까요?`
+                `${source === 'resume' ? '이어서 처리' : '완전출고'} ${shipments.length}건의 송장을 발급할까요?`
               )
             ) : busy ? (
-              '출고 준비 중이에요'
+              '송장 발급 중'
             ) : nothingSent ? (
               <span className="flex items-center gap-2">
                 <CircleAlert
                   className="size-5 text-destructive"
                   aria-label="실패"
                 />
-                {progress.total}상자를 준비하지 못했어요
+                {progress.total}상자 준비 실패
               </span>
             ) : handedOver === progress.total ? (
-              `${progress.total}상자 출고 준비를 마쳤어요`
+              `${progress.total}상자 송장 발급 완료`
             ) : (
-              `${progress.total}상자 중 ${handedOver}상자를 준비했어요`
+              `${progress.total}상자 중 ${handedOver}상자 준비 완료`
             )}
           </DialogTitle>
           <DialogDescription>
             {!progress
-              ? '상자 확정, 송장 발급, 출고 배치에 담기까지 한 번에 해요.'
+              ? '상자 확정, 송장 발급, 출고 배치에 담기까지 한 번에 처리합니다.'
               : busy
-                ? '상자가 많으면 1분 가까이 걸릴 수 있어요. 창을 닫지 말아 주세요.'
+                ? '상자가 많으면 1분 가까이 걸릴 수 있습니다. 창을 닫지 마십시오.'
                 : progress.batchId && handedOver > 0 && !closed
-                  ? `송장 ${progress.waybilled}장을 발급하고 출고 배치에 담았어요. 아래 순서대로 현장에 넘겨 주세요.`
+                  ? `송장 ${progress.waybilled}장을 발급하고 출고 배치에 담았습니다. 아래 순서대로 현장에 넘기십시오.`
                   : progress.batchId && closed
-                    ? '출고 배치를 확인해 주세요.'
-                    : '출고 배치에 담긴 상자가 없어요. 현장에 넘길 것이 없어요.'}
+                    ? '출고 배치를 확인하십시오.'
+                    : '출고 배치에 담긴 상자가 없습니다. 현장에 넘길 것이 없습니다.'}
           </DialogDescription>
         </DialogHeader>
         {progress ? (
@@ -312,7 +312,7 @@ export function PrepareDialog({
               )}
             {progress.retrying && (
               <p className="text-xs text-muted-foreground">
-                연결이 잠깐 끊겨서 다시 시도하고 있어요.
+                연결이 잠깐 끊겨 다시 시도하고 있습니다.
               </p>
             )}
             {progress.failures.length > 0 && (
@@ -353,7 +353,8 @@ export function PrepareDialog({
                         )}
                         {inBatch.has(failure.shipmentId) && (
                           <p className="text-xs font-medium">
-                            응답은 받지 못했지만 이 상자는 배치에 들어가 있어요.
+                            응답은 받지 못했지만 이 상자는 배치에 들어가
+                            있습니다.
                           </p>
                         )}
                         <p className="font-medium text-destructive">
@@ -451,16 +452,16 @@ function failureHeading({
   const missing = total - inBatch;
 
   if (unsure) {
-    return `${total}상자는 준비하지 못했어요. 배치에 담겼는지는 «출고 진행 열기»에서 확인해 주세요.`;
+    return `${total}상자는 준비하지 못했습니다. 배치에 담겼는지는 출고 진행 열기에서 확인하십시오.`;
   }
 
   if (missing === 0) {
-    return `응답을 받지 못한 ${total}상자도 배치에 들어가 있어요.`;
+    return `응답을 받지 못한 ${total}상자도 배치에 들어가 있습니다.`;
   }
 
   return handedOver
-    ? `${missing}상자는 준비하지 못했어요. 이 배치에 담기지 않았으니 현장에 넘기지 마세요.`
-    : `${missing}상자는 준비하지 못했어요`;
+    ? `${missing}상자는 준비하지 못했습니다. 이 배치에 담기지 않았으니 현장에 넘기지 마십시오.`
+    : `${missing}상자는 준비하지 못했습니다`;
 }
 
 function BatchHandoff({
@@ -487,9 +488,9 @@ function BatchHandoff({
       key: 'select',
       content: (
         <>
-          물류앱 F2 «배치 현황»에서{' '}
+          물류앱 F2 배치 현황에서{' '}
           <span className="whitespace-nowrap font-mono">{code}</span> 를
-          고르세요.
+          선택하십시오.
         </>
       ),
     },
@@ -498,19 +499,19 @@ function BatchHandoff({
           {
             key: 'reprint',
             content:
-              '이미 작업을 시작한 배치예요. «바뀐·미출력 송장만 다시»로 새로 담은 상자의 송장을 뽑아 붙이세요.',
+              '이미 작업을 시작한 배치입니다. 바뀐·미출력 송장만 다시 버튼으로 새로 담은 상자의 송장을 뽑아 붙이십시오.',
           },
         ]
       : [
-          { key: 'start', content: '«작업 시작»을 누르세요.' },
+          { key: 'start', content: '작업 시작을 누르십시오.' },
           {
             key: 'print',
-            content: '«송장 인쇄»로 송장을 뽑아 상자에 붙이세요.',
+            content: '송장 인쇄로 송장을 뽑아 상자에 붙이십시오.',
           },
         ]),
     {
       key: 'scan',
-      content: 'F1 «출고 검수»에서 송장을 스캔하고 상품을 검수하세요.',
+      content: 'F1 출고 검수에서 송장을 스캔하고 상품을 검수하십시오.',
     },
   ];
 
@@ -526,7 +527,7 @@ function BatchHandoff({
         <dd className="font-mono font-semibold">
           {code ?? (
             <span className="font-sans font-normal text-muted-foreground">
-              {failed ? '불러오지 못했어요' : '불러오는 중…'}
+              {failed ? '불러오지 못했습니다' : '불러오는 중…'}
             </span>
           )}
         </dd>
@@ -536,7 +537,7 @@ function BatchHandoff({
             `${boxes}상자`
           ) : (
             <span className="font-normal text-muted-foreground">
-              {failed ? '확인하지 못했어요' : '배치에서 확인하고 있어요'}
+              {failed ? '확인하지 못했습니다' : '배치에서 확인하는 중'}
             </span>
           )}
         </dd>
@@ -545,9 +546,9 @@ function BatchHandoff({
         closed ? (
           <p>
             {closed === 'completed'
-              ? '이 배치는 이미 출고를 마쳤어요.'
-              : '이 배치는 취소됐어요.'}{' '}
-            남은 상자는 송장 출력에서 새로 준비해 주세요.
+              ? '이 배치는 이미 출고를 마쳤습니다.'
+              : '이 배치는 취소됐습니다.'}{' '}
+            남은 상자는 송장 출력에서 새로 준비하십시오.
           </p>
         ) : (
           <ol className="list-decimal space-y-1 pl-5">
@@ -558,7 +559,7 @@ function BatchHandoff({
         )
       ) : failed ? (
         <div className="flex flex-wrap items-center gap-2">
-          <p>배치 정보를 불러오지 못해 현장 순서를 보여 드릴 수 없어요.</p>
+          <p>배치 정보를 불러오지 못해 현장 순서를 표시할 수 없습니다.</p>
           <Button size="sm" variant="outline" onClick={onReload}>
             다시 불러오기
           </Button>

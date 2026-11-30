@@ -1,12 +1,17 @@
 'use client';
 
 import { DirectDeliveryAwaitingLine } from '@/features/order/one-order-direct/direct-delivery-awaiting-line';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
@@ -53,13 +58,37 @@ import {
   type PreparationInput,
 } from '@/lib/services/orders/outbound-preparation-runner';
 
+const FIELD =
+  'bg-white max-md:h-10 max-md:w-full max-md:data-[size=default]:h-10';
+
+function ConditionRow({
+  label,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  htmlFor?: string;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <div className="flex min-h-11 items-center border-b border-[#dfe2e7] bg-[#f5f6f8] px-5 font-semibold max-md:px-2.5 max-md:text-[13px]">
+        {htmlFor ? <label htmlFor={htmlFor}>{label}</label> : label}
+      </div>
+      <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-2 border-b border-[#dfe2e7] px-4 py-1 max-md:px-2 max-md:py-1.5">
+        {children}
+      </div>
+    </>
+  );
+}
+
 export default function OutboundPreparationTemplate() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { data: warehouses = [], isSuccess: warehousesLoaded } =
     useWarehouses();
-  // 합포장 결과의 «이 상자 출고 준비»는 ?warehouseId=&prepare=<상자> 로 들어온다
+  // 합포장 결과의 이 상자 송장 발급은 ?warehouseId=&prepare=<상자> 로 들어온다
   const [pickedWarehouse, setPickedWarehouse] = useState(
     () => searchParams.get('warehouseId') ?? ''
   );
@@ -262,7 +291,7 @@ function PreparationWarehouse({
     const ids = selectedIds(activeBucket);
 
     if (checked && ids.length >= PREPARATION_BATCH_LIMIT) {
-      toast.error('한 번에 100건까지 처리해요');
+      toast.error('한 번에 100건까지 처리할 수 있습니다');
 
       return;
     }
@@ -320,7 +349,7 @@ function PreparationWarehouse({
     }
 
     if (pickingMethod === 'multi_order' && ids.length > Number(cartCapacity)) {
-      toast.error(`카트 용량 ${cartCapacity}건까지만 고를 수 있어요`);
+      toast.error(`카트 용량 ${cartCapacity}건까지만 선택할 수 있습니다`);
 
       return;
     }
@@ -404,7 +433,7 @@ function PreparationWarehouse({
         splitCommand.current = null;
       }
 
-      toast.error(getServerDenyMessage(error, '상자를 나누지 못했어요.'));
+      toast.error(getServerDenyMessage(error, '상자를 나누지 못했습니다.'));
     } finally {
       splitRunning.current = false;
       setSplitting(false);
@@ -412,16 +441,14 @@ function PreparationWarehouse({
   };
 
   return (
-    <div className="space-y-6 p-4">
-      <div>
-        <h1 className="text-lg font-semibold">3-1 송장 출력</h1>
-        <p className="text-sm text-muted-foreground">
-          창고를 고르면 오늘 보낼 상자를 한 번에 준비해요.
-        </p>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3.5 px-4 text-sm">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span>홈 / 주문관리 / STEP 3. 송장생성 단계 /</span>
+        <b>송장 출력</b>
       </div>
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="space-y-1.5">
-          <Label htmlFor="preparation-warehouse">창고</Label>
+      <h1 className="text-lg font-semibold">3-1 송장 출력</h1>
+      <div className="grid grid-cols-[180px_1fr] border-t-2 border-primary max-md:grid-cols-[104px_1fr]">
+        <ConditionRow label="창고" htmlFor="preparation-warehouse">
           <Select
             value={warehouseId}
             onValueChange={onWarehouseChange}
@@ -429,23 +456,26 @@ function PreparationWarehouse({
           >
             <SelectTrigger
               id="preparation-warehouse"
-              className="w-[220px]"
+              className={`w-[220px] ${FIELD}`}
               aria-label="창고"
             >
               <SelectValue placeholder="창고 선택" />
             </SelectTrigger>
             <SelectContent>
               {warehouses.map((warehouse) => (
-                <SelectItem key={warehouse.id} value={warehouse.id}>
+                <SelectItem
+                  key={warehouse.id}
+                  value={warehouse.id}
+                  className="max-md:min-h-10"
+                >
                   {warehouse.name}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-        </div>
+        </ConditionRow>
         {(holderOptions.length > 1 || holderFilter.length > 0) && (
-          <div className="space-y-1.5">
-            <span className="text-sm font-medium leading-none">화주</span>
+          <ConditionRow label="화주">
             <div
               role="group"
               aria-label="화주"
@@ -455,6 +485,7 @@ function PreparationWarehouse({
                 type="button"
                 size="sm"
                 variant={holderFilter.length === 0 ? 'default' : 'outline'}
+                className="max-md:h-10"
                 aria-pressed={holderFilter.length === 0}
                 disabled={busy}
                 onClick={() => pickHolders([])}
@@ -470,6 +501,7 @@ function PreparationWarehouse({
                     type="button"
                     size="sm"
                     variant={on ? 'default' : 'outline'}
+                    className="max-md:h-10"
                     aria-pressed={on}
                     disabled={busy}
                     onClick={() =>
@@ -485,10 +517,9 @@ function PreparationWarehouse({
                 );
               })}
             </div>
-          </div>
+          </ConditionRow>
         )}
-        <div className="space-y-1.5">
-          <Label htmlFor="preparation-picking">피킹 방식</Label>
+        <ConditionRow label="피킹 방식" htmlFor="preparation-picking">
           <Select
             value={pickingMethod}
             onValueChange={(value) => {
@@ -502,26 +533,29 @@ function PreparationWarehouse({
           >
             <SelectTrigger
               id="preparation-picking"
-              className="w-[240px]"
+              className={`w-[240px] ${FIELD}`}
               aria-label="피킹 방식"
             >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {methods.map((method) => (
-                <SelectItem key={method} value={method}>
+                <SelectItem
+                  key={method}
+                  value={method}
+                  className="max-md:min-h-10"
+                >
                   {PICKING_METHOD_LABELS[method]}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-        </div>
+        </ConditionRow>
         {pickingMethod === 'multi_order' && (
-          <div className="space-y-1.5">
-            <Label htmlFor="preparation-capacity">카트 용량</Label>
+          <ConditionRow label="카트 용량" htmlFor="preparation-capacity">
             <Input
               id="preparation-capacity"
-              className="w-[160px]"
+              className={`w-[160px] ${FIELD}`}
               type="number"
               min={1}
               step={1}
@@ -529,33 +563,37 @@ function PreparationWarehouse({
               disabled={busy}
               onChange={(event) => setCartCapacity(event.target.value)}
             />
-          </div>
+          </ConditionRow>
         )}
       </div>
       {warehouseId && !methods.includes(pickingMethod) && (
         <p className="text-sm font-semibold text-foreground">
-          이 창고에서 지원하는 피킹 방식을 골라 주세요.
+          이 창고에서 지원하는 피킹 방식을 선택하십시오.
         </p>
       )}
       {!warehouseId && (
-        <p className="text-sm text-muted-foreground">창고를 골라 주세요.</p>
+        <p className="text-sm text-muted-foreground">창고를 선택하십시오.</p>
       )}
       {canRead && warehouseId && summary.isLoading && (
         <p role="status" className="text-sm text-muted-foreground">
-          송장 출력 내역을 불러오고 있어요.
+          송장 출력 내역을 불러오는 중입니다.
         </p>
       )}
       {!canRead ? (
         shipmentRead.status === 'ready' && (
           <p className="text-sm text-muted-foreground">
             상자 목록은 {permissionLabel('fulfillment.shipment.read')} 권한이
-            있어야 보여요.
+            있어야 볼 수 있습니다.
           </p>
         )
       ) : summary.isError ? (
         <div role="alert" className="space-y-2">
-          <p className="text-sm">송장 출력 내역을 불러오지 못했어요.</p>
-          <Button variant="outline" onClick={() => void summary.refetch()}>
+          <p className="text-sm">송장 출력 내역을 불러오지 못했습니다.</p>
+          <Button
+            variant="outline"
+            className="max-md:h-10"
+            onClick={() => void summary.refetch()}
+          >
             다시 불러오기
           </Button>
         </div>

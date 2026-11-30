@@ -939,14 +939,14 @@ describe('운송장 영역은 지금 쓸 송장과 다음 작업을 먼저 보�
     expect(mockSenderPreview).toHaveBeenLastCalledWith(['box']);
   });
 
-  it('배치에 넣기 전이면 이 상자 출고 준비로 잇는다', () => {
+  it('배치에 넣기 전이면 이 상자 송장 발급로 잇는다', () => {
     show('planned', history);
 
     const current = screen.getByRole('region', { name: '지금 쓸 송장' });
     expect(current.textContent).toContain('다음: 송장 출력');
     expect(
       screen
-        .getByRole('link', { name: '이 상자 출고 준비' })
+        .getByRole('link', { name: '이 상자 송장 발급' })
         .getAttribute('href')
     ).toBe('/order/waybill-issue?warehouseId=wh-1&prepare=box');
     expect(screen.queryByRole('button', { name: '운송장 발급' })).toBeNull();
@@ -965,7 +965,7 @@ describe('운송장 영역은 지금 쓸 송장과 다음 작업을 먼저 보�
       screen.getByRole('link', { name: '배치 보기' }).getAttribute('href')
     ).toBe('/order/outbound-batches?batchId=b-1');
     expect(
-      screen.queryByRole('link', { name: '이 상자 출고 준비' })
+      screen.queryByRole('link', { name: '이 상자 송장 발급' })
     ).toBeNull();
   });
 
@@ -981,7 +981,7 @@ describe('운송장 영역은 지금 쓸 송장과 다음 작업을 먼저 보�
       screen.getByRole('link', { name: '배치 보기' }).getAttribute('href')
     ).toBe('/order/outbound-batches?batchId=b-1');
     expect(
-      screen.queryByRole('link', { name: '이 상자 출고 준비' })
+      screen.queryByRole('link', { name: '이 상자 송장 발급' })
     ).toBeNull();
     expect(screen.getByRole('button', { name: '운송장 발급' })).toBeTruthy();
   });
@@ -1010,7 +1010,7 @@ describe('운송장 영역은 지금 쓸 송장과 다음 작업을 먼저 보�
     expect(screen.getByRole('button', { name: '운송장 발급' })).toBeTruthy();
     expect(
       screen
-        .getByRole('link', { name: '이 상자 출고 준비' })
+        .getByRole('link', { name: '이 상자 송장 발급' })
         .getAttribute('href')
     ).toBe('/order/waybill-issue?warehouseId=wh-1&prepare=box');
     expect(screen.queryByRole('button', { name: '재발급' })).toBeNull();
@@ -1025,7 +1025,7 @@ describe('운송장 영역은 지금 쓸 송장과 다음 작업을 먼저 보�
     ).toContain('계획을 확정하면');
     expect(screen.queryByRole('button', { name: '운송장 발급' })).toBeNull();
     expect(
-      screen.queryByRole('link', { name: '이 상자 출고 준비' })
+      screen.queryByRole('link', { name: '이 상자 송장 발급' })
     ).toBeNull();
   });
 });
@@ -1113,17 +1113,17 @@ describe('출고 준비 전에 고칠 것', () => {
     renderTab();
 
     const notice = screen.getByRole('region', {
-      name: '출고 준비 전에 고칠 것',
+      name: '송장 발급 전에 고칠 것',
     });
 
     expect(
       within(notice)
-        .getByRole('link', { name: '상품 B «냉장»' })
+        .getByRole('link', { name: '상품 B (냉장)' })
         .getAttribute('href')
     ).toBe('/inventory/skus?code=B-01');
     expect(
       within(notice).getByText(
-        'SKU 의 배송 프로필을 같게 맞추거나, «분할»로 상자를 나눠 주세요'
+        'SKU 의 배송 프로필을 같게 맞추거나, 분할로 상자를 나누십시오'
       )
     ).toBeTruthy();
     expect(
@@ -1138,7 +1138,7 @@ describe('출고 준비 전에 고칠 것', () => {
     renderTab();
 
     expect(
-      screen.queryByRole('region', { name: '출고 준비 전에 고칠 것' })
+      screen.queryByRole('region', { name: '송장 발급 전에 고칠 것' })
     ).toBeNull();
   });
 });

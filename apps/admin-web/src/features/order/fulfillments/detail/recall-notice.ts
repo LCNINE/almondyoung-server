@@ -65,7 +65,7 @@ export function recallNoticeOf(
 
   lines.push(
     shipment.status === 'draft'
-      ? '송장 출력에서 다시 준비하면 새 송장을 받아 다시 배치에 담아요.'
+      ? '송장 출력에서 다시 준비하면 새 송장을 받아 다시 배치에 담습니다.'
       : '다시 준비를 마쳤어요 — 배치에 담겨 나가면 이 안내가 사라져요.'
   );
 

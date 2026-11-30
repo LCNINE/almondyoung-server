@@ -68,7 +68,7 @@ describe('blocked-copy', () => {
         },
         TODAY
       )
-    ).toBe('이 창고로 올 것은 없어요 · 다른 창고에 4개 — 옮겨 와야 해요');
+    ).toBe('이 창고로 올 것 없음 · 다른 창고에 4개 — 옮겨 와야 해요');
     expect(
       incomingText(
         {
@@ -79,7 +79,7 @@ describe('blocked-copy', () => {
         },
         TODAY
       )
-    ).toBe('이 창고로 올 것은 입고 화면에서 확인해 주세요');
+    ).toBe('이 창고로 올 것은 입고 화면에서 확인 필요');
     // 판매 창고가 여럿이면 이 창고로 올 것만 모르고, 남는 재고·다른 창고 보유는 그대로 보인다
     expect(
       incomingText(
@@ -92,16 +92,14 @@ describe('blocked-copy', () => {
         TODAY
       )
     ).toBe(
-      '이 창고에 남는 재고 1개 — 곧 자동으로 확보돼요 · 이 창고로 올 것은 입고 화면에서 확인해 주세요 · 다른 창고에 4개 — 옮겨 와야 해요'
+      '이 창고에 남는 재고 1개 — 곧 자동 확보 · 이 창고로 올 것은 입고 화면에서 확인 필요 · 다른 창고에 4개 — 옮겨 와야 해요'
     );
   });
 
   it('막 들어와 아직 확보 전인 재고가 있으면 발주·이동을 권하지 않는다', () => {
     expect(
       incomingText({ onHand: 3, reservedByOthers: 1, ...none }, TODAY)
-    ).toBe(
-      '이 창고에 남는 재고 2개 — 곧 자동으로 확보돼요 · 이 창고로 올 것은 없어요'
-    );
+    ).toBe('이 창고에 남는 재고 2개 — 곧 자동 확보 · 이 창고로 올 것 없음');
     expect(
       incomingText(
         {
@@ -113,7 +111,7 @@ describe('blocked-copy', () => {
         TODAY
       )
     ).toBe(
-      '이 창고에 남는 재고 2개 — 곧 자동으로 확보돼요 · 이 창고로 올 것: 발주 4개'
+      '이 창고에 남는 재고 2개 — 곧 자동 확보 · 이 창고로 올 것: 발주 4개'
     );
   });
 
@@ -130,9 +128,7 @@ describe('blocked-copy', () => {
         { onHand: 5, reservedByOthers: 1, available: 2, ...none },
         TODAY
       )
-    ).toBe(
-      '이 창고에 남는 재고 2개 — 곧 자동으로 확보돼요 · 이 창고로 올 것은 없어요'
-    );
+    ).toBe('이 창고에 남는 재고 2개 — 곧 자동 확보 · 이 창고로 올 것 없음');
   });
 
   it('먼저 들어올 순서로 줄 세운다', () => {
@@ -257,17 +253,17 @@ describe('blocked-copy', () => {
     );
     expect(text(6, { ordered: 6 })).toBe('이 창고로 올 것: 발주 6개');
     expect(text(9, { available: 2, ordered: 6 })).toBe(
-      '이 창고에 남는 재고 2개 — 곧 자동으로 확보돼요 · 이 창고로 올 것: 발주 6개 · 모두 9개 기다려 1개 모자라요'
+      '이 창고에 남는 재고 2개 — 곧 자동 확보 · 이 창고로 올 것: 발주 6개 · 모두 9개 기다려 1개 모자라요'
     );
     expect(text(9, { available: 2 })).toBe(
-      '이 창고에 남는 재고 2개 — 곧 자동으로 확보돼요 · 이 창고로 올 것은 없어요 · 모두 9개 기다려 7개 모자라요'
+      '이 창고에 남는 재고 2개 — 곧 자동 확보 · 이 창고로 올 것 없음 · 모두 9개 기다려 7개 모자라요'
     );
     // 다른 창고에 있는 것은 옮겨 와야 오므로 모자란 수량을 줄이지 않는다
     expect(text(9, { ordered: 6, away: 50 })).toBe(
       '이 창고로 올 것: 발주 6개 · 모두 9개 기다려 3개 모자라요 · 다른 창고에 50개 — 옮겨 와야 해요'
     );
     expect(text(9, { away: 50 })).toBe(
-      '이 창고로 올 것은 없어요 · 기다리는 9개가 모두 모자라요 · 다른 창고에 50개 — 옮겨 와야 해요'
+      '이 창고로 올 것 없음 · 기다리는 9개 모두 모자람 · 다른 창고에 50개 — 옮겨 와야 해요'
     );
     expect(text(9)).toBe(
       '들어올 예정이 없어요 — 기다리는 9개만큼 발주하거나 다른 창고에서 옮겨 와야 해요'
@@ -292,7 +288,7 @@ describe('blocked-copy', () => {
         },
         TODAY
       )
-    ).toBe('이 창고로 올 것은 입고 화면에서 확인해 주세요');
+    ).toBe('이 창고로 올 것은 입고 화면에서 확인 필요');
   });
 
   it('바로 오는 발주의 예정일도 순서에 쓰고, 지난 예정일은 날짜를 모르는 것과 같이 둔다', () => {
@@ -348,7 +344,7 @@ describe('blocked-copy', () => {
     };
 
     expect(needsInfoClosing([recipient])).toBe(
-      '고치면 이 상자는 정보 부족에서 빠져요'
+      '고치면 이 상자는 정보 부족에서 빠집니다'
     );
     expect(
       needsInfoClosing([
@@ -369,14 +365,14 @@ describe('blocked-copy', () => {
     };
 
     expect(needsInfoCopy(issue).skus.map((sku) => sku.label)).toEqual([
-      '상품 A «일반»',
-      '상품 B «냉장»',
+      '상품 A (일반)',
+      '상품 B (냉장)',
     ]);
     expect(needsInfoCopy(issue).fix).toBe(
-      'SKU 의 배송 프로필을 같게 맞추거나, 상자를 배송 프로필별로 나눠 주세요'
+      'SKU 의 배송 프로필을 같게 맞추거나, 상자를 배송 프로필별로 나누십시오'
     );
     expect(needsInfoCopy(issue, 'detail').fix).toBe(
-      'SKU 의 배송 프로필을 같게 맞추거나, «분할»로 상자를 나눠 주세요'
+      'SKU 의 배송 프로필을 같게 맞추거나, 분할로 상자를 나누십시오'
     );
   });
 
@@ -387,6 +383,6 @@ describe('blocked-copy', () => {
     });
 
     expect(copy.skus).toEqual([{ label: '상품 A', href: null }]);
-    expect(copy.fix).toContain('담당자에게 알려 주세요');
+    expect(copy.fix).toContain('담당자에게 알리십시오');
   });
 });

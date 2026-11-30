@@ -144,7 +144,7 @@ jest.mock('@/features/order/fulfillments/detail/consolidation-sheet', () => ({
   }) => (
     <div role="dialog" aria-label="합포장">
       {shipmentId}
-      <button onClick={() => onPrepare?.('ready-2')}>이 상자 출고 준비</button>
+      <button onClick={() => onPrepare?.('ready-2')}>이 상자 송장 발급</button>
     </div>
   ),
 }));
@@ -233,7 +233,7 @@ const steps = (section: HTMLElement) =>
 
 async function start() {
   await userEvent.click(
-    row('완전출고').getByRole('button', { name: '출고 준비' })
+    row('완전출고').getByRole('button', { name: '송장 발급' })
   );
   await userEvent.click(screen.getByRole('button', { name: '시작' }));
 }
@@ -340,7 +340,7 @@ describe('OutboundPreparationTemplate', () => {
 
     expect(
       screen.getByText(
-        `상자 목록은 ${permissionLabel('fulfillment.shipment.read')} 권한이 있어야 보여요.`
+        `상자 목록은 ${permissionLabel('fulfillment.shipment.read')} 권한이 있어야 볼 수 있습니다.`
       )
     ).toBeTruthy();
     expect(useOutboundPreparationSummary).toHaveBeenCalledWith(
@@ -357,17 +357,19 @@ describe('OutboundPreparationTemplate', () => {
     render(<OutboundPreparationTemplate />);
 
     expect(screen.getByText('35장')).toBeTruthy();
-    expect(screen.getByText('단일 7 / 합포 28')).toBeTruthy();
+    expect(screen.getByText('단일 : 7장 / 합포 : 28장')).toBeTruthy();
     expect(
       screen
         .getAllByRole('row')
         .slice(1)
-        .map((element) => within(element).getAllByRole('cell')[0].textContent)
+        .map((element) => element.querySelector('th, td')?.textContent)
     ).toEqual([
+      '● 출고가능여부별',
       '완전출고',
       '부분출고',
       '출고불가',
-      '미매칭',
+      '미할당(미매칭)',
+      '● 확인이 필요한 상자',
       '합칠 주문 있음',
       '이어서 처리',
       '정보 부족',
@@ -378,7 +380,7 @@ describe('OutboundPreparationTemplate', () => {
         .hasAttribute('disabled')
     ).toBe(true);
     expect(
-      row('미매칭')
+      row('미할당(미매칭)')
         .getByRole('link', { name: '매칭하러 가기' })
         .getAttribute('href')
     ).toBe('/order/matching');
@@ -387,13 +389,13 @@ describe('OutboundPreparationTemplate', () => {
   it('확인 문구를 보여 주고 35개 상자를 기본 토탈피킹으로 시작한다', async () => {
     render(<OutboundPreparationTemplate />);
     await userEvent.click(
-      row('완전출고').getByRole('button', { name: '출고 준비' })
+      row('완전출고').getByRole('button', { name: '송장 발급' })
     );
 
-    expect(screen.getByText('완전출고 35건을 출고 준비할까요?')).toBeTruthy();
+    expect(screen.getByText('완전출고 35건의 송장을 발급할까요?')).toBeTruthy();
     expect(
       screen.getByText(
-        '상자 확정, 송장 발급, 출고 배치에 담기까지 한 번에 해요.'
+        '상자 확정, 송장 발급, 출고 배치에 담기까지 한 번에 처리합니다.'
       )
     ).toBeTruthy();
     const sender = screen.getByRole('region', { name: '송장 보내는 분' });
@@ -530,7 +532,7 @@ describe('OutboundPreparationTemplate', () => {
     render(<OutboundPreparationTemplate />);
     await start();
 
-    expect(await screen.findByText('35상자를 준비하지 못했어요')).toBeTruthy();
+    expect(await screen.findByText('35상자 준비 실패')).toBeTruthy();
     expect(screen.queryByRole('link', { name: '출고 진행 열기' })).toBeNull();
     expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull();
     expect(screen.getByRole('button', { name: '닫기' })).toBeTruthy();
@@ -540,9 +542,9 @@ describe('OutboundPreparationTemplate', () => {
     mockAllowed = false;
     render(<OutboundPreparationTemplate />);
 
-    expect(screen.queryByRole('button', { name: '출고 준비' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '송장 발급' })).toBeNull();
     expect(
-      screen.queryByRole('button', { name: '이어서 출고 준비' })
+      screen.queryByRole('button', { name: '이어서 송장 발급' })
     ).toBeNull();
     expect(
       screen.queryByRole('button', { name: '있는 것만 먼저 보내기' })
@@ -605,7 +607,7 @@ describe('OutboundPreparationTemplate', () => {
     expect(screen.getByText('완전출고 내역 · 0건 선택')).toBeTruthy();
     expect(
       row('완전출고')
-        .getByRole('button', { name: '출고 준비' })
+        .getByRole('button', { name: '송장 발급' })
         .hasAttribute('disabled')
     ).toBe(true);
 
@@ -614,9 +616,9 @@ describe('OutboundPreparationTemplate', () => {
     expect(screen.getByText('완전출고 내역 · 1건 선택')).toBeTruthy();
     expect(row('완전출고').getByText('1건 선택')).toBeTruthy();
     await userEvent.click(
-      row('완전출고').getByRole('button', { name: '출고 준비' })
+      row('완전출고').getByRole('button', { name: '송장 발급' })
     );
-    expect(screen.getByText('완전출고 1건을 출고 준비할까요?')).toBeTruthy();
+    expect(screen.getByText('완전출고 1건의 송장을 발급할까요?')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: '시작' }));
 
     expect(mockRun.mock.calls[0][0].shipmentIds).toEqual(['ready-2']);
@@ -731,10 +733,10 @@ describe('OutboundPreparationTemplate', () => {
     );
 
     const dialog = await screen.findByRole('dialog', {
-      name: '1건을 나눴어요',
+      name: '1건을 나눴습니다',
     });
 
-    expect(within(dialog).getByText('1건은 나누지 못했어요')).toBeTruthy();
+    expect(within(dialog).getByText('1건은 나누지 못했습니다')).toBeTruthy();
     expect(within(dialog).getByText('#AY-partial-2')).toBeTruthy();
     expect(within(dialog).getByText('지금 보낼 2 · 기다릴 1')).toBeTruthy();
   });
@@ -760,7 +762,7 @@ describe('OutboundPreparationTemplate', () => {
     ).toBeTruthy();
     expect(
       within(dialog).getByText(
-        '지금 재고로는 상자 33개가 66개로 나뉘어 송장도 66장 필요해요.'
+        '지금 재고로는 상자 33개가 66개로 나뉘어 송장도 66장 필요합니다.'
       )
     ).toBeTruthy();
   });
@@ -894,11 +896,11 @@ describe('OutboundPreparationTemplate', () => {
     expect(within(dialog).getByText('부분출고 1건을 나눌까요?')).toBeTruthy();
     expect(
       within(dialog).getByText(
-        '지금 재고로는 상자 1개가 2개로 나뉘어 송장도 2장 필요해요.'
+        '지금 재고로는 상자 1개가 2개로 나뉘어 송장도 2장 필요합니다.'
       )
     ).toBeTruthy();
     expect(
-      within(dialog).getByText('1건은 나누지 않고 부분출고에 그대로 둬요.')
+      within(dialog).getByText('1건은 나누지 않고 부분출고에 그대로 둡니다.')
     ).toBeTruthy();
 
     await userEvent.click(
@@ -976,10 +978,10 @@ describe('OutboundPreparationTemplate', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: '나누기' }));
     await userEvent.click(
-      await screen.findByRole('button', { name: '지금 보낼 상자 출고 준비' })
+      await screen.findByRole('button', { name: '지금 보낼 상자 송장 발급' })
     );
 
-    expect(screen.getByText('완전출고 2건을 출고 준비할까요?')).toBeTruthy();
+    expect(screen.getByText('완전출고 2건의 송장을 발급할까요?')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: '시작' }));
 
     expect(mockRefetch).not.toHaveBeenCalled();
@@ -1001,12 +1003,12 @@ describe('OutboundPreparationTemplate', () => {
     await userEvent.click(screen.getByRole('button', { name: '나누기' }));
 
     const dialog = await screen.findByRole('dialog', {
-      name: '상자를 나누지 못했어요',
+      name: '상자를 나누지 못했습니다',
     });
 
-    expect(within(dialog).getByText('1건은 나누지 못했어요')).toBeTruthy();
+    expect(within(dialog).getByText('1건은 나누지 못했습니다')).toBeTruthy();
     expect(
-      within(dialog).queryByRole('button', { name: '지금 보낼 상자 출고 준비' })
+      within(dialog).queryByRole('button', { name: '지금 보낼 상자 송장 발급' })
     ).toBeNull();
   });
 
@@ -1072,7 +1074,7 @@ describe('OutboundPreparationTemplate', () => {
     );
 
     expect(
-      screen.getByText('합칠 수 있는 3건을 따로 출고 준비할까요?')
+      screen.getByText('합칠 수 있는 3건의 송장을 따로 발급할까요?')
     ).toBeTruthy();
     expect(mockRun).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: '시작' }));
@@ -1208,7 +1210,7 @@ describe('OutboundPreparationTemplate', () => {
   it('이어서 처리에서는 해당 상자들만 실행한다', async () => {
     render(<OutboundPreparationTemplate />);
     await userEvent.click(
-      screen.getByRole('button', { name: '이어서 출고 준비' })
+      screen.getByRole('button', { name: '이어서 송장 발급' })
     );
     await userEvent.click(screen.getByRole('button', { name: '시작' }));
 
@@ -1227,7 +1229,7 @@ describe('OutboundPreparationTemplate', () => {
     fireEvent.change(capacity, { target: { value: '2.5' } });
     expect(
       row('완전출고')
-        .getByRole('button', { name: '출고 준비' })
+        .getByRole('button', { name: '송장 발급' })
         .hasAttribute('disabled')
     ).toBe(true);
     fireEvent.change(capacity, { target: { value: '40' } });
@@ -1252,7 +1254,7 @@ describe('OutboundPreparationTemplate', () => {
     await start();
 
     expect(
-      screen.getByText('연결이 잠깐 끊겨서 다시 시도하고 있어요.')
+      screen.getByText('연결이 잠깐 끊겨 다시 시도하고 있습니다.')
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: '시작' })).toBeNull();
     await userEvent.keyboard('{Escape}');
@@ -1301,7 +1303,7 @@ describe('OutboundPreparationTemplate', () => {
           setter.mockClear();
         }
 
-        expect(assertActive).toThrow('화면을 떠나 출고 준비를 중단했어요.');
+        expect(assertActive).toThrow('화면을 떠나 송장 발급을 중단했습니다.');
         render(<OutboundPreparationTemplate />);
         await start();
         expect(mockRun.mock.calls[1][0].assertActive).not.toThrow();
@@ -1334,9 +1336,9 @@ describe('OutboundPreparationTemplate', () => {
     render(<OutboundPreparationTemplate />);
 
     expect(
-      screen.getByText('송장 출력 내역을 불러오지 못했어요.')
+      screen.getByText('송장 출력 내역을 불러오지 못했습니다.')
     ).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '출고 준비' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '송장 발급' })).toBeNull();
     await userEvent.click(
       screen.getByRole('button', { name: '다시 불러오기' })
     );
@@ -1406,7 +1408,7 @@ describe('OutboundPreparationTemplate', () => {
   it('확인 창이 열린 뒤 권한을 잃으면 시작을 숨긴다', async () => {
     const { rerender } = render(<OutboundPreparationTemplate />);
     await userEvent.click(
-      row('완전출고').getByRole('button', { name: '출고 준비' })
+      row('완전출고').getByRole('button', { name: '송장 발급' })
     );
     mockAllowed = false;
     rerender(<OutboundPreparationTemplate />);
@@ -1430,7 +1432,7 @@ describe('OutboundPreparationTemplate', () => {
 
       await waitFor(() =>
         expect(
-          screen.getByRole('dialog', { name: '1건을 나눴어요' })
+          screen.getByRole('dialog', { name: '1건을 나눴습니다' })
         ).toBeTruthy()
       );
       expect(mockSplit).toHaveBeenCalledTimes(2);
@@ -1496,7 +1498,7 @@ describe('OutboundPreparationTemplate', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: '나누기' }));
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith('상자를 나누지 못했어요.')
+      expect(toast.error).toHaveBeenCalledWith('상자를 나누지 못했습니다.')
     );
     await userEvent.click(
       screen.getByRole('button', { name: '있는 것만 먼저 보내기' })
@@ -1515,7 +1517,7 @@ describe('합포장 결과에서 넘어온 상자', () => {
     render(<OutboundPreparationTemplate />);
 
     expect(
-      await screen.findByText('완전출고 1건을 출고 준비할까요?')
+      await screen.findByText('완전출고 1건의 송장을 발급할까요?')
     ).toBeTruthy();
     expect(mockReplace).toHaveBeenCalledWith(
       '/order/waybill-issue?warehouseId=w1'
@@ -1532,7 +1534,7 @@ describe('합포장 결과에서 넘어온 상자', () => {
     const { rerender } = render(<OutboundPreparationTemplate />);
 
     expect(screen.queryByText(/피킹 방식을 확인한 뒤/)).toBeNull();
-    expect(screen.queryByText(/출고 준비할까요/)).toBeNull();
+    expect(screen.queryByText(/송장을 발급할까요/)).toBeNull();
     // 처리하기 전에는 주소의 상자를 지우지 않는다(새로고침하면 다시 찾는다)
     expect(mockReplace).not.toHaveBeenCalled();
 
@@ -1540,7 +1542,7 @@ describe('합포장 결과에서 넘어온 상자', () => {
     rerender(<OutboundPreparationTemplate />);
 
     expect(
-      await screen.findByText('완전출고 1건을 출고 준비할까요?')
+      await screen.findByText('완전출고 1건의 송장을 발급할까요?')
     ).toBeTruthy();
     expect(screen.queryByText(/피킹 방식을 확인한 뒤/)).toBeNull();
   });
@@ -1551,10 +1553,10 @@ describe('합포장 결과에서 넘어온 상자', () => {
 
     expect(
       await screen.findByText(
-        '이 상자는 «부분출고» 내역에 있어 바로 출고 준비할 수 없어요. 내역에서 이 상자만 골라 두었어요.'
+        '이 상자는 부분출고 내역에 있어 바로 송장을 발급할 수 없습니다. 내역에서 이 상자만 선택했습니다.'
       )
     ).toBeTruthy();
-    expect(screen.queryByText(/출고 준비할까요/)).toBeNull();
+    expect(screen.queryByText(/송장을 발급할까요/)).toBeNull();
     expect(
       screen.getByLabelText('#AY-partial-2 선택').getAttribute('aria-checked')
     ).toBe('true');
@@ -1566,9 +1568,9 @@ describe('합포장 결과에서 넘어온 상자', () => {
     render(<OutboundPreparationTemplate />);
 
     expect(
-      await screen.findByText(/송장 출력 목록에서 이 상자를 찾지 못했어요/)
+      await screen.findByText(/송장 출력 목록에서 이 상자를 찾지 못했습니다/)
     ).toBeTruthy();
-    expect(screen.queryByText(/출고 준비할까요/)).toBeNull();
+    expect(screen.queryByText(/송장을 발급할까요/)).toBeNull();
   });
 
   it('들어올 때 요약을 다시 읽고, 다 읽은 요약에서 넘어온 상자를 찾는다', async () => {
@@ -1622,7 +1624,7 @@ describe('합포장 결과에서 넘어온 상자', () => {
       rerender(<OutboundPreparationTemplate />);
 
       expect(
-        await screen.findByText('완전출고 1건을 출고 준비할까요?')
+        await screen.findByText('완전출고 1건의 송장을 발급할까요?')
       ).toBeTruthy();
       expect(screen.queryByText(/찾지 못했어요/)).toBeNull();
     } finally {
@@ -1637,12 +1639,12 @@ describe('합포장 결과에서 넘어온 상자', () => {
     );
     await userEvent.click(screen.getAllByRole('button', { name: '합치기' })[0]);
     await userEvent.click(
-      screen.getByRole('button', { name: '이 상자 출고 준비' })
+      screen.getByRole('button', { name: '이 상자 송장 발급' })
     );
 
     expect(screen.queryByRole('dialog', { name: '합포장' })).toBeNull();
     expect(
-      await screen.findByText('완전출고 1건을 출고 준비할까요?')
+      await screen.findByText('완전출고 1건의 송장을 발급할까요?')
     ).toBeTruthy();
 
     await userEvent.click(screen.getByRole('button', { name: '시작' }));
@@ -1688,10 +1690,10 @@ describe('현장에 넘길 배치', () => {
     expect(within(batch).getByText('11/05 토탈피킹 #1')).toBeTruthy();
     expect(within(batch).getByText('35상자')).toBeTruthy();
     expect(steps(batch)).toEqual([
-      '물류앱 F2 «배치 현황»에서 OB-1A2B3C4D5E6F 를 고르세요.',
-      '«작업 시작»을 누르세요.',
-      '«송장 인쇄»로 송장을 뽑아 상자에 붙이세요.',
-      'F1 «출고 검수»에서 송장을 스캔하고 상품을 검수하세요.',
+      '물류앱 F2 배치 현황에서 OB-1A2B3C4D5E6F 를 선택하십시오.',
+      '작업 시작을 누르십시오.',
+      '송장 인쇄로 송장을 뽑아 상자에 붙이십시오.',
+      'F1 출고 검수에서 송장을 스캔하고 상품을 검수하십시오.',
     ]);
     expect(mockLoadBatch).toHaveBeenCalledTimes(1);
     expect(mockLoadBatch).toHaveBeenCalledWith('batch-1');
@@ -1724,7 +1726,7 @@ describe('현장에 넘길 배치', () => {
     expect(await within(await handoff()).findByText('34상자')).toBeTruthy();
     expect(
       await screen.findByText(
-        '1상자는 준비하지 못했어요. 이 배치에 담기지 않았으니 현장에 넘기지 마세요.'
+        '1상자는 준비하지 못했습니다. 이 배치에 담기지 않았으니 현장에 넘기지 마십시오.'
       )
     ).toBeTruthy();
   });
@@ -1736,13 +1738,13 @@ describe('현장에 넘길 배치', () => {
     await start();
 
     expect(
-      await screen.findByText('응답을 받지 못한 1상자도 배치에 들어가 있어요.')
+      await screen.findByText('응답을 받지 못한 1상자도 배치에 들어가 있습니다.')
     ).toBeTruthy();
     expect(within(await handoff()).getByText('35상자')).toBeTruthy();
     expect(
-      screen.getByText('응답은 받지 못했지만 이 상자는 배치에 들어가 있어요.')
+      screen.getByText('응답은 받지 못했지만 이 상자는 배치에 들어가 있습니다.')
     ).toBeTruthy();
-    expect(screen.getByText('35상자 출고 준비를 마쳤어요')).toBeTruthy();
+    expect(screen.getByText('35상자 송장 발급 완료')).toBeTruthy();
     expect(screen.queryByText(/현장에 넘기지 마세요/)).toBeNull();
   });
 
@@ -1762,12 +1764,12 @@ describe('현장에 넘길 배치', () => {
     render(<OutboundPreparationTemplate />);
     await start();
 
-    expect(await screen.findByText('35상자 출고 준비를 마쳤어요')).toBeTruthy();
+    expect(await screen.findByText('35상자 송장 발급 완료')).toBeTruthy();
     expect(screen.getByText(/출고 배치에 담기 35\/35/)).toBeTruthy();
     expect(steps(await handoff())).toHaveLength(4);
     expect(
       screen.queryByText(
-        '출고 배치에 담긴 상자가 없어요. 현장에 넘길 것이 없어요.'
+        '출고 배치에 담긴 상자가 없습니다. 현장에 넘길 것이 없습니다.'
       )
     ).toBeNull();
   });
@@ -1783,7 +1785,7 @@ describe('현장에 넘길 배치', () => {
     expect(steps(batch)).toEqual([]);
     expect(
       screen.getByText(
-        '1상자는 준비하지 못했어요. 배치에 담겼는지는 «출고 진행 열기»에서 확인해 주세요.'
+        '1상자는 준비하지 못했습니다. 배치에 담겼는지는 출고 진행 열기에서 확인하십시오.'
       )
     ).toBeTruthy();
   });
@@ -1815,7 +1817,7 @@ describe('현장에 넘길 배치', () => {
     });
 
     expect(steps(await handoff())[1]).toBe(
-      '이미 작업을 시작한 배치예요. «바뀐·미출력 송장만 다시»로 새로 담은 상자의 송장을 뽑아 붙이세요.'
+      '이미 작업을 시작한 배치입니다. 바뀐·미출력 송장만 다시 버튼으로 새로 담은 상자의 송장을 뽑아 붙이십시오.'
     );
   });
 
@@ -1827,7 +1829,7 @@ describe('현장에 넘길 배치', () => {
     await start();
 
     const batch = await handoff();
-    await within(batch).findByText('불러오지 못했어요');
+    await within(batch).findByText('불러오지 못했습니다');
     expect(within(batch).getByText('11/05 토탈피킹 #1')).toBeTruthy();
     expect(steps(batch)).toEqual([]);
     await userEvent.click(
@@ -1857,8 +1859,8 @@ describe('현장에 넘길 배치', () => {
     await start();
 
     const batch = await handoff();
-    await within(batch).findByText('불러오지 못했어요');
-    expect(within(batch).getByText('확인하지 못했어요')).toBeTruthy();
+    await within(batch).findByText('불러오지 못했습니다');
+    expect(within(batch).getByText('확인하지 못했습니다')).toBeTruthy();
     expect(steps(batch)).toEqual([]);
     await userEvent.click(
       within(batch).getByRole('button', { name: '다시 불러오기' })
@@ -1866,7 +1868,7 @@ describe('현장에 넘길 배치', () => {
 
     await waitFor(() => expect(steps(batch)).toHaveLength(4));
     expect(within(batch).getByText('35상자')).toBeTruthy();
-    expect(screen.getByText('35상자 출고 준비를 마쳤어요')).toBeTruthy();
+    expect(screen.getByText('35상자 송장 발급 완료')).toBeTruthy();
   });
 
   it('다시 시도가 실패해도 배치를 다시 확인해 안내를 되살린다', async () => {
@@ -1894,9 +1896,9 @@ describe('현장에 넘길 배치', () => {
     const batch = await handoff();
     await waitFor(() =>
       expect(steps(batch)).toEqual([
-        '물류앱 F2 «배치 현황»에서 OB-1A2B3C4D5E6F 를 고르세요.',
-        '이미 작업을 시작한 배치예요. «바뀐·미출력 송장만 다시»로 새로 담은 상자의 송장을 뽑아 붙이세요.',
-        'F1 «출고 검수»에서 송장을 스캔하고 상품을 검수하세요.',
+        '물류앱 F2 배치 현황에서 OB-1A2B3C4D5E6F 를 선택하십시오.',
+        '이미 작업을 시작한 배치입니다. 바뀐·미출력 송장만 다시 버튼으로 새로 담은 상자의 송장을 뽑아 붙이십시오.',
+        'F1 출고 검수에서 송장을 스캔하고 상품을 검수하십시오.',
       ])
     );
   });
@@ -1909,7 +1911,7 @@ describe('현장에 넘길 배치', () => {
     const batch = await handoff();
     expect(
       await within(batch).findByText(
-        '이 배치는 이미 출고를 마쳤어요. 남은 상자는 송장 출력에서 새로 준비해 주세요.'
+        '이 배치는 이미 출고를 마쳤습니다. 남은 상자는 송장 출력에서 새로 준비하십시오.'
       )
     ).toBeTruthy();
     expect(steps(batch)).toEqual([]);
@@ -1931,7 +1933,7 @@ describe('현장에 넘길 배치', () => {
 
     expect(
       await screen.findByText(
-        '이 배치는 취소됐어요. 남은 상자는 송장 출력에서 새로 준비해 주세요.'
+        '이 배치는 취소됐습니다. 남은 상자는 송장 출력에서 새로 준비하십시오.'
       )
     ).toBeTruthy();
     expect(steps(await handoff())).toEqual([]);
@@ -1959,7 +1961,7 @@ describe('현장에 넘길 배치', () => {
 
     expect(
       await screen.findByText(
-        '출고 배치에 담긴 상자가 없어요. 현장에 넘길 것이 없어요.'
+        '출고 배치에 담긴 상자가 없습니다. 현장에 넘길 것이 없습니다.'
       )
     ).toBeTruthy();
     expect(

@@ -156,16 +156,16 @@ function returnNextStep(
   switch (bucket) {
     case 'resume':
       return needsNewWaybill
-        ? '«이어서 출고 준비»를 누르면 새 송장을 받아 다시 배치에 담아요'
-        : '«이어서 출고 준비»를 누르면 지금 송장으로 다시 배치에 담아요';
+        ? '이어서 송장 발급을 누르면 새 송장을 받아 다시 배치에 담습니다'
+        : '이어서 송장 발급을 누르면 지금 송장으로 다시 배치에 담습니다';
     case 'ready':
-      return '«출고 준비»를 누르면 다시 배치에 담아요';
+      return '송장 발급을 누르면 다시 배치에 담습니다';
     case 'mergeable':
-      return '같이 보낼 주문과 합치거나 «따로 보내기»로 다시 준비해요';
+      return '같이 보낼 주문과 합치거나 따로 보내기로 다시 준비합니다';
     case 'partial':
-      return '재고가 모자라요 — «있는 것만 먼저 보내기»로 나누거나 재고를 채운 뒤 다시 준비해요';
+      return '재고 부족 — 있는 것만 먼저 보내기로 나누거나 재고를 채운 뒤 다시 준비합니다';
     case 'unavailable':
-      return '재고가 모자라요 — 재고를 채운 뒤 다시 준비해요';
+      return '재고 부족 — 재고를 채운 뒤 다시 준비합니다';
     default:
       return null;
   }
@@ -199,7 +199,7 @@ export function recallNextStep(
 
   const step =
     bucket === 'ready' && recall.needsNewWaybill
-      ? '«출고 준비»를 누르면 새 송장을 받아 다시 배치에 담아요'
+      ? '송장 발급을 누르면 새 송장을 받아 다시 배치에 담습니다'
       : returnNextStep(bucket, recall.needsNewWaybill);
 
   if (!step) {
@@ -207,7 +207,7 @@ export function recallNextStep(
   }
 
   return recall.reasonCode === 'address_correction'
-    ? `«상자 상세»에서 받는 분 주소를 고쳤는지 확인한 뒤 — ${step}`
+    ? `상자 상세에서 받는 분 주소를 고쳤는지 확인한 뒤 — ${step}`
     : step;
 }
 
@@ -342,7 +342,7 @@ function isPreparable(
   return PREPARABLE.has(bucket);
 }
 
-// 다른 화면에서 «이 상자 출고 준비»로 넘어온 상자가 지금 어느 분류에 있는지 찾는다.
+// 다른 화면에서 이 상자 송장 발급으로 넘어온 상자가 지금 어느 분류에 있는지 찾는다.
 export function locatePreparationTarget(
   summary: OutboundPreparationSummary,
   shipmentId: string
@@ -368,16 +368,16 @@ export function preparationTargetNotice(
   canPrepare: boolean
 ): string | null {
   if (target.kind === 'missing') {
-    return '송장 출력 목록에서 이 상자를 찾지 못했어요. 이미 출고 준비를 시작했거나 목록에 아직 불러오지 않은 상자일 수 있어요.';
+    return '송장 출력 목록에서 이 상자를 찾지 못했습니다. 이미 송장 발급을 시작했거나 목록에 아직 불러오지 않은 상자일 수 있습니다.';
   }
 
   if (target.kind === 'review') {
-    return `이 상자는 «${bucketLabel}» 내역에 있어 바로 출고 준비할 수 없어요. 내역에서 이 상자만 골라 두었어요.`;
+    return `이 상자는 ${bucketLabel} 내역에 있어 바로 송장을 발급할 수 없습니다. 내역에서 이 상자만 선택했습니다.`;
   }
 
   return canPrepare
     ? null
-    : '이 상자만 골라 두었어요. 피킹 방식을 확인한 뒤 «출고 준비»를 눌러 주세요.';
+    : '이 상자만 선택했습니다. 피킹 방식을 확인한 뒤 송장 발급을 누르십시오.';
 }
 
 // 넘어온 상자를 처리했거나 창고를 바꾸면 주소에서 상자를 지운다. 주소에 창고가 있으면 지금 창고로 맞춘다.

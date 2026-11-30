@@ -220,7 +220,7 @@ function WaybillSection({
                 asChild
               >
                 <Link href={preparationHref(shipment.id, shipment.warehouseId)}>
-                  이 상자 출고 준비
+                  이 상자 송장 발급
                 </Link>
               </Button>
             )}
@@ -418,11 +418,11 @@ function ShipmentDetailView({
 
         {shipment.needsInfo && shipment.needsInfo.length > 0 && (
           <section
-            aria-label="출고 준비 전에 고칠 것"
+            aria-label="송장 발급 전에 고칠 것"
             className="space-y-1.5 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
           >
             <p className="font-semibold break-keep">
-              출고 준비 전에 고칠 것 — 고치기 전에는 계획 확정·출고 준비가
+              송장 발급 전에 고칠 것 — 고치기 전에는 계획 확정·송장 발급이
               거절돼요
             </p>
             <NeedsInfoList issues={shipment.needsInfo} place="detail" />

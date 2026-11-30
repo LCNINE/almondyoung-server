@@ -556,7 +556,7 @@ describe('합포장 요청 뒤 배치 제외', () => {
     );
     expect(mockPush).toHaveBeenCalledWith('/order/fulfillments?shipmentId=src');
     expect(
-      screen.queryByRole('link', { name: '이 상자 출고 준비' })
+      screen.queryByRole('link', { name: '이 상자 송장 발급' })
     ).toBeNull();
   });
 
@@ -786,7 +786,7 @@ describe('합포장 결과에서 이어 가기', () => {
     ).toBe('립밤 3개');
     expect(
       screen
-        .getByRole('link', { name: '이 상자 출고 준비' })
+        .getByRole('link', { name: '이 상자 송장 발급' })
         .getAttribute('href')
     ).toBe('/order/waybill-issue?warehouseId=wh-9&prepare=target-1');
     expect(onOpenChange).not.toHaveBeenCalled();
@@ -853,7 +853,7 @@ describe('합포장 결과에서 이어 가기', () => {
     await user.click(screen.getByRole('button', { name: '다음' }));
     await request(user);
     await user.click(
-      await screen.findByRole('button', { name: '이 상자 출고 준비' })
+      await screen.findByRole('button', { name: '이 상자 송장 발급' })
     );
 
     expect(onPrepare).toHaveBeenCalledWith('target-1');
