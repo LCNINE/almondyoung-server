@@ -221,6 +221,34 @@ it('입력한 수량으로 이번 상자에 남을 수량과 새 상자로 보�
   });
 });
 
+it('기본은 원래 상자가 재고를 먼저 받고, 고르면 새 상자가 먼저 받는다', async () => {
+  const dialog = await openSplit();
+  const first = within(dialog).getByRole('checkbox', {
+    name: '새 상자가 재고를 먼저 받는다',
+  });
+  expect(first.getAttribute('aria-checked')).toBe('false');
+  await chooseCustomerReason(dialog);
+  await userEvent.click(
+    within(dialog).getByRole('button', { name: '분할하기' })
+  );
+  expect(mockSplit.mock.calls[0][0].data).not.toHaveProperty(
+    'newBoxFillsFirst'
+  );
+
+  await userEvent.click(screen.getByRole('button', { name: '분할' }));
+  const again = screen.getByRole('dialog');
+  await userEvent.click(
+    within(again).getByRole('checkbox', { name: '새 상자가 재고를 먼저 받는다' })
+  );
+  await chooseCustomerReason(again);
+  await userEvent.click(
+    within(again).getByRole('button', { name: '분할하기' })
+  );
+  expect(mockSplit.mock.calls[1][0].data).toMatchObject({
+    newBoxFillsFirst: true,
+  });
+});
+
 it('분할은 사유 이름표와 요청 경로를 보내고 CS 건 번호는 보내지 않는다', async () => {
   const dialog = await openSplit();
   await chooseCustomerReason(dialog);

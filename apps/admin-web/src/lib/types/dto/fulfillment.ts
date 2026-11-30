@@ -914,6 +914,8 @@ export interface ShipmentSplitMove {
 export interface SplitShipmentRequest extends ShipmentCommandReason {
   expectedManifestVersion: number;
   moves: ShipmentSplitMove[];
+  /** 켜면 새 상자가 재고를 먼저 받는다. 없으면 원래 상자가 먼저 */
+  newBoxFillsFirst?: boolean;
 }
 
 export interface SplitUnreservedShipmentRequest extends ShipmentCommandReason {
