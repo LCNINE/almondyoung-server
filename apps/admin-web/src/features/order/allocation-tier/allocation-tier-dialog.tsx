@@ -101,7 +101,7 @@ function TierDialog({
     ? data.orderNos.join(', ')
     : target.orderText;
   const appliable =
-    !!data && !data.blocked && !data.nothingToChange && !gone && !previewGone;
+    !!data && !preview.isError && !data.blocked && !data.nothingToChange && !gone && !previewGone;
 
   const send = async (request: Request) => {
     setProblem(null);
@@ -116,7 +116,8 @@ function TierDialog({
         return;
       }
       setUnanswered(null);
-      setProblem(tierErrorText(error));
+      // BLOCKED 는 다시 읽은 미리보기의 안내가 같은 말을 한다 — 두 줄로 겹치지 않게 한 줄만
+      if (code !== 'ALLOCATION_TIER_BLOCKED') setProblem(tierErrorText(error));
       if (status === 404) {
         setGone(true);
         return;
@@ -161,7 +162,8 @@ function TierDialog({
           !gone && (
             <p className="text-sm">{tierErrorText(preview.error)}</p>
           )
-        ) : !data ? (
+        ) : !data || preview.isError ? (
+          // 다시 읽기가 실패하면 React Query 가 옛 data 를 들고 있다 — 옛 토큰으로 적용하게 두지 않는다
           <div role="alert" className="flex items-center gap-2 text-sm">
             <span>재고를 확인하지 못했습니다.</span>
             <Button

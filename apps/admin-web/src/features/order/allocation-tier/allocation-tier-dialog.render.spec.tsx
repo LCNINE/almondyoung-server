@@ -367,3 +367,42 @@ it('주문 번호를 모르고 미리보기도 읽는 중이면 «이 주문» �
 
   expect(screen.getByRole('heading', { name: '이 주문을 «후순위»로' })).toBeTruthy();
 });
+
+it('BLOCKED 로 거절돼 다시 읽은 미리보기가 blocked 면 안내 문장이 한 번만 보인다', async () => {
+  mockChange.mockRejectedValue(rejection(409, 'ALLOCATION_TIER_BLOCKED'));
+  open();
+  chooseReason();
+  apply();
+  await waitFor(() => expect(refetch).toHaveBeenCalled());
+
+  preview({ blocked: 'handed_over', gains: [], losses: [] });
+  reread();
+
+  expect(
+    screen.getAllByText(/셀메이트(로 내보내는|나 입점사가 보내는) 주문은/)
+  ).toHaveLength(1);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('STALE 뒤 다시 읽기가 실패하면 옛 미리보기로 적용하게 두지 않고 다시 시도를 보인다', async () => {
+  mockChange.mockRejectedValue(
+    rejection(409, 'ALLOCATION_TIER_PREVIEW_STALE')
+  );
+  open();
+  chooseReason();
+  apply();
+  await screen.findByText('그 사이 재고가 바뀌었습니다. 다시 확인해 주세요');
+
+  // React Query 는 다시 읽기가 실패해도 옛 data 를 들고 있다
+  mockPreview.mockReturnValue({
+    ...mockPreview.mock.results[0].value,
+    isError: true,
+    error: new Error('network'),
+  });
+  reread();
+
+  expect(screen.getByText('재고를 확인하지 못했습니다.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '우선으로 바꾸기' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+  expect(refetch).toHaveBeenCalledTimes(2);
+});

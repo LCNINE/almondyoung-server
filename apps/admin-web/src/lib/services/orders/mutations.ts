@@ -702,9 +702,10 @@ export const useChangeAllocationTier = () => {
     onSettled: () => invalidateAllocationViews(queryClient),
   });
 };
-useChangeAllocationTier.permission = [
-  'fulfillment.reservation.transfer',
-] as const satisfies PermissionRequirement;
+// 미리보기 라우트(fulfillment.shipment.read)와 적용 라우트(transfer)를 둘 다 지난다 — 하나만 있으면 창이 403 으로 떨어진다
+useChangeAllocationTier.permission = {
+  allOf: [['fulfillment.reservation.transfer'], ['fulfillment.shipment.read']],
+} as const satisfies PermissionRequirement;
 
 export const useSplitUnreservedMany = () => {
   const queryClient = useQueryClient();

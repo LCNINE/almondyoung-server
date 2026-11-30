@@ -6,12 +6,27 @@ import userEvent from '@testing-library/user-event';
 import type { ReservationDto } from '@/lib/types/dto/inventory';
 import { ReservationsTable } from '.';
 
-let mockCanRun = true;
+let mockHeld = new Set<string>([
+  'fulfillment.reservation.transfer',
+  'fulfillment.shipment.read',
+]);
+// 훅이 선언한 권한을 그대로 판정한다 — 선언이 바뀌면 이 스펙이 알아챈다
 jest.mock('@/hooks/use-permission', () => ({
-  usePermissionCheck: () => ({ canRun: () => mockCanRun }),
+  usePermissionCheck: () => ({
+    canRun: (...actions: { permission: never }[]) => {
+      const { requirementMet } = jest.requireActual<
+        typeof import('@/lib/auth/mutation-permission')
+      >('@/lib/auth/mutation-permission');
+      return actions.every((a) => requirementMet(mockHeld, a.permission));
+    },
+  }),
 }));
 jest.mock('@/lib/services/orders/mutations', () => ({
-  useChangeAllocationTier: jest.fn(),
+  useChangeAllocationTier: Object.assign(jest.fn(), {
+    permission: jest.requireActual<
+      typeof import('@/lib/services/orders/mutations')
+    >('@/lib/services/orders/mutations').useChangeAllocationTier.permission,
+  }),
 }));
 jest.mock('@/features/order/allocation-tier/allocation-tier-dialog', () => ({
   AllocationTierDialog: ({
@@ -107,7 +122,10 @@ const tierMenu = (row: HTMLElement) =>
   within(row).queryByRole('button', { name: '순위 바꾸기' });
 
 beforeEach(() => {
-  mockCanRun = true;
+  mockHeld = new Set([
+    'fulfillment.reservation.transfer',
+    'fulfillment.shipment.read',
+  ]);
 });
 
 it('확정된 상자 줄 예약은 그 주문의 순위를 바꾸는 창을 연다 — 해제 버튼은 없다', async () => {
@@ -136,7 +154,14 @@ it('출고주문이 없는 예약, 풀린 예약에는 «순위 바꾸기» 가 
 });
 
 it('순위를 바꿀 권한이 없으면 «순위 바꾸기» 가 없다', () => {
-  mockCanRun = false;
+  mockHeld = new Set();
+  render(<ReservationsTable data={[reservation('a')]} isLoading={false} />);
+
+  expect(tierMenu(rowOf('a'))).toBeNull();
+});
+
+it('바꿀 권한은 있어도 미리보기를 읽을 권한(출고 작업 조회)이 없으면 메뉴가 없다', () => {
+  mockHeld = new Set(['fulfillment.reservation.transfer']);
   render(<ReservationsTable data={[reservation('a')]} isLoading={false} />);
 
   expect(tierMenu(rowOf('a'))).toBeNull();
