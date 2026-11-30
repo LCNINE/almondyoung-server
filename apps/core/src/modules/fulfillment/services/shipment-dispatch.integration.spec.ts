@@ -224,7 +224,6 @@ describeIfDb('ShipmentDispatchService (PostgreSQL integration)', () => {
       warehouseId: warehouse.id,
       quantity: 2,
       status: 'confirmed',
-      requestedAt: new Date(),
     });
     const [batch] = await tx
       .insert(wmsTables.outboundBatches)
@@ -405,7 +404,6 @@ describeIfDb('ShipmentDispatchService (PostgreSQL integration)', () => {
       warehouseId: fixture.warehouse.id,
       quantity: qty,
       status: 'confirmed',
-      requestedAt: new Date(),
     });
     await tx.insert(wmsTables.pickingSourceAllocations).values({
       workItemId: fixture.workItem.id,
@@ -576,7 +574,6 @@ describeIfDb('ShipmentDispatchService (PostgreSQL integration)', () => {
       warehouseId: warehouseIdOf(base.shipment),
       quantity,
       status: 'confirmed',
-      requestedAt: new Date(),
     });
     const [batch] = await tx
       .insert(wmsTables.outboundBatches)

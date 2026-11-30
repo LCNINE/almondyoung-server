@@ -27,7 +27,7 @@ export interface ReservationReleasePreview {
  * 재고가 빠질 때 어느 주문이 재고를 잃는가를 미리 본다(재고 배정 설계 §6). 예약의 주인은 출고라 구현은 출고 쪽에 있다.
  *
  * 미리보기만 남았다 — 예약을 놓는 일은 이제 없다. 차감은 고정분만 지키고(`assertReservationInvariant`), 원장이 바뀌면
- * 맞추기가 순서가 가장 뒤인 draft 줄부터 놓는다. 이름은 3단계에서 정리한다.
+ * 맞추기가 순서가 가장 뒤인 draft 줄부터 놓는다.
  */
 export abstract class InboundReservationRelease {
   /** 이만큼 줄면 어느 주문이 재고를 잃는가 — `allocate` 를 (나눌 재고 − 수량)으로 돌려 답한다 */

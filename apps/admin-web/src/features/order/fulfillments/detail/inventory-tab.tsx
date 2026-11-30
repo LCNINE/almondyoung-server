@@ -19,14 +19,10 @@ import {
 } from './fulfillment-labels';
 
 export function InventoryTab({ fo }: { fo: FulfillmentOrderDetail }) {
-  const itemById = new Map(fo.items.map((item) => [item.id, item]));
   const itemBySku = new Map(fo.items.map((item) => [item.skuId, item]));
   const productOf = (
     reservation: FulfillmentOrderDetail['reservations'][number]
-  ) =>
-    (reservation.fulfillmentOrderItemId
-      ? itemById.get(reservation.fulfillmentOrderItemId)
-      : undefined) ?? itemBySku.get(reservation.skuId);
+  ) => itemBySku.get(reservation.skuId);
 
   return (
     <div className="flex flex-col gap-6 py-4">

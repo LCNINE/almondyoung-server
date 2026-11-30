@@ -304,7 +304,6 @@ describeIfDb('ShipmentRecallService (PostgreSQL integration)', () => {
         warehouseId: warehouse.id,
         quantity,
         status: 'released',
-        requestedAt: new Date('2026-07-14T01:00:00.000Z'),
         stateReason: `shipment-dispatch:${attempt.id}`,
         invalidatedAt: dispatchedAt,
       })
@@ -461,8 +460,6 @@ describeIfDb('ShipmentRecallService (PostgreSQL integration)', () => {
         expect.objectContaining({
           status: 'confirmed',
           stateReason: `shipment-recall:${fixture.operationId}`,
-          // 되살린 예약은 옛 대기 순번(requested_at)을 물려받지 않는다 — 순서는 배정 함수가 발견 시각으로 정한다
-          requestedAt: null,
         }),
       ]),
     );

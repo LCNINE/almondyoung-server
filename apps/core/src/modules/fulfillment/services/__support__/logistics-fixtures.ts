@@ -423,7 +423,6 @@ export async function seedShipmentForExistingStock(
     warehouseId: stock.warehouseId,
     quantity: qty,
     status: 'confirmed',
-    requestedAt: new Date(),
   });
   const [batch] = await tx
     .insert(wmsTables.outboundBatches)

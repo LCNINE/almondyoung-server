@@ -1275,6 +1275,13 @@
       "when": 1796026462495,
       "tag": "20261130081422_add-stock-reservations-confirmed-sku-warehouse-index",
       "breakpoints": true
+    },
+    {
+      "idx": 182,
+      "version": "7",
+      "when": 1796051664110,
+      "tag": "20261130151424_drop-legacy-stock-allocation-columns",
+      "breakpoints": true
     }
   ]
 }

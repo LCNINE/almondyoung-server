@@ -185,7 +185,6 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
           quantity: 3,
           status: 'confirmed',
           reason: 'stock-allocation',
-          requestedAt: null,
         }),
       ]);
     });

@@ -92,7 +92,6 @@ describeIfDb('ReserveShortageReader (PostgreSQL integration)', () => {
         await tx.insert(wmsTables.stockReservations).values({
           targetType: 'SHIPMENT_LINE',
           targetId: l.foId,
-          fulfillmentOrderItemId: itemIds[i],
           shipmentLineId: box.lineIds[i],
           skuId: l.skuId,
           warehouseId: w.warehouseId,

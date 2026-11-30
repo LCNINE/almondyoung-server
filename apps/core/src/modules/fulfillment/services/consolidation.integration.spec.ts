@@ -562,7 +562,7 @@ describeIfDb('V2 explicit shipment consolidation (DB integration)', () => {
     });
   });
 
-  it('합친 줄은 가장 이른 created_at 을 쓰고 예약 순번 칼럼(demand_requested_at)은 쓰지 않는다', async () => {
+  it('합친 줄은 가장 이른 created_at 을 쓴다', async () => {
     await inRollbackTx(db, async (tx) => {
       const base = await baseFixture(tx, 6);
       const fixture = await createOrderShipment(tx, base, { quantity: 10 });
@@ -613,7 +613,6 @@ describeIfDb('V2 explicit shipment consolidation (DB integration)', () => {
         .from(wmsTables.shipmentLines)
         .where(eq(wmsTables.shipmentLines.shipmentId, result.targetShipmentId!));
       expect(targetLine.createdAt.getTime()).toBe(earliest.getTime());
-      expect(targetLine.demandRequestedAt).toBeNull();
     });
   });
 

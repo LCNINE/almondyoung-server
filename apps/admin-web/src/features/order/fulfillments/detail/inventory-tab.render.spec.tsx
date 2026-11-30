@@ -25,7 +25,6 @@ const fo = {
   reservations: [
     {
       id: 'res-uuid-1',
-      fulfillmentOrderItemId: 'item-uuid-1',
       skuId: 'sku-uuid-1',
       warehouseId: 'wh-uuid-1',
       quantity: 1,

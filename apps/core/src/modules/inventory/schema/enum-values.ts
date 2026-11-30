@@ -4,7 +4,6 @@ import {
   stockStateEnum,
   transitionTypeEnum,
   warehouseTypeEnum,
-  reservationStatusEnum,
   taskStatusEnum,
   unavailableReasonEnum,
   shipmentStatusEnum,
@@ -54,7 +53,8 @@ export type TransitionTypeEnum = (typeof transitionTypeValues)[number];
 export const warehouseTypeValues = warehouseTypeEnum.enumValues;
 export type WarehouseTypeEnum = (typeof warehouseTypeValues)[number];
 
-export const reservationStatusValues = reservationStatusEnum.enumValues;
+// pending·active 는 enum 에만 남고 CHECK(ck_stock_reservations_status_live)가 막는다.
+export const reservationStatusValues = ['confirmed', 'released'] as const;
 export type ReservationStatusEnum = (typeof reservationStatusValues)[number];
 
 export const taskStatusValues = taskStatusEnum.enumValues;

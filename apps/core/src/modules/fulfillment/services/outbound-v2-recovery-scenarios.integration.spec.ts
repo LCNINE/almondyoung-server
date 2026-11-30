@@ -276,7 +276,6 @@ describeIfDb('Outbound V2 recovery release scenarios 16-17 (PostgreSQL integrati
       warehouseId: warehouse.id,
       quantity,
       status: 'confirmed',
-      requestedAt: new Date('2026-07-15T00:00:00.000Z'),
     });
     const [batch] = await tx
       .insert(wmsTables.outboundBatches)

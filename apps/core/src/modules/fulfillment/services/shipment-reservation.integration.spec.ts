@@ -102,12 +102,9 @@ describeIfDb('V2 draft shipment partial reservation (DB integration)', () => {
       expect(firstReservations[0]).toMatchObject({
         targetType: 'SHIPMENT_LINE',
         targetId: first.line.id,
-        fulfillmentOrderItemId: null,
         quantity: 6,
         status: 'confirmed',
       });
-      // 상자를 열 때의 예약은 맞추기가 만든다 — 옛 대기 순번(requested_at)을 쓰지 않는다(순서는 `allocate` 가 발견 시각으로 정한다)
-      expect(firstReservations[0].requestedAt).toBeNull();
 
       await tx
         .update(wmsTables.stockLedgers)
@@ -130,7 +127,6 @@ describeIfDb('V2 draft shipment partial reservation (DB integration)', () => {
         .from(wmsTables.stockReservations)
         .where(eq(wmsTables.stockReservations.shipmentLineId, first.line.id));
       expect(after.quantity).toBe(8);
-      expect(after.requestedAt).toBeNull();
       expect((await loadV2(tx, fixture.salesOrderId)).shipment.reservationVersion).toBe(3);
     });
   });

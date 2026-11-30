@@ -4,15 +4,12 @@ import { join, relative } from 'path';
 /**
  * 재고 배정 3단계(contract) — 지울 칼럼이 생산 코드에 다시 들어오지 않게 지킨다.
  *
- * 지울 칼럼: `fulfillment_orders.stock_allocation`, `shipment_lines.demand_requested_at`,
+ * 지운 칼럼: `fulfillment_orders.stock_allocation`, `shipment_lines.demand_requested_at`,
  * `stock_reservations.requested_at`·`timeout_at`·`fulfillment_order_item_id`, 그리고 옛 출고주문 대상 예약(`'FULFILLMENT_ORDER'`).
- * 칼럼을 지우는 마이그(PR2)를 적용하면 raw SQL 의 `r.requested_at` 같은 참조는 타입 검사가 못 잡고 런타임에 죽는다 —
- * 그래서 이 가드가 그 참조를 생산 코드에서 0 으로 묶는다.
+ * 칼럼은 마이그로 지워졌다 — raw SQL 의 `r.requested_at` 같은 참조는 타입 검사가 못 잡고 런타임에 죽는다.
+ * 그래서 이 가드가 그 참조를 생산 코드(스키마 포함)에서 0 으로 묶는다. 예외는 `EXEMPT_FILES` 한 파일뿐이다.
  *
  * 텍스트 가드라 drizzle `alias()`·`.as()` 별칭과 문자열 조립으로 만든 이름은 못 본다.
- *
- * PR1 에서는 스키마가 칼럼을 아직 정의하므로 스키마 파일 하나와 «읽지 않는다»를 적은 `Omit` 두 곳이 예외다.
- * 예외가 낡지 않게, 예외 자리에 실제로 그 칼럼이 있는지도 단언한다. PR2 가 칼럼을 지우면서 예외를 없애고 이 단언을 뒤집는다.
  *
  * 알려진 한계: 파일 텍스트의 정규식 검사다 — 문자열 조립으로 만든 칼럼 이름은 못 잡는다.
  */
@@ -24,15 +21,14 @@ const GUARDED_ROOTS = ['apps/core/src', 'apps/admin-web/src', 'native/warehouse-
 const SCANNED_EXTENSIONS = /\.(ts|tsx|js|mjs|cjs|sql|sh)$/;
 const EXCLUDED_PATH = /(\.spec\.|\.test\.|\/__support__\/|\/__fixtures__\/|\/drizzle\/|\/node_modules\/)/;
 
-/** 칼럼을 정의하는 스키마 — PR2 가 칼럼과 함께 이 예외를 없앤다. */
-const SCHEMA_EXCEPTION = 'apps/core/src/modules/inventory/schema/inventory.schema.ts';
+/** 칼럼을 정의하던 스키마 — 이제 예외가 아니라 검사 대상이다. */
+const SCHEMA_FILE = 'apps/core/src/modules/inventory/schema/inventory.schema.ts';
 
-/** «옛 순번 칼럼은 읽지 않는다»를 타입으로 적은 자리 — 칼럼이 스키마에 있는 동안만 필요하다. PR2 가 `Omit` 과 함께 없앤다. */
-const OMIT_DEMAND_REQUESTED_AT = /Omit<typeof wmsTables\.shipmentLines\.\$inferSelect, 'demandRequestedAt'>/;
-const OMIT_EXCEPTION_FILES = [
-  'apps/core/src/modules/fulfillment/services/consolidation.service.ts',
-  'apps/core/src/modules/fulfillment/services/shipment-aggregate.ts',
-];
+/**
+ * 명시 예외 — 배포 직전 점검이 지운 칼럼이 남았는지 센다. 이름을 쓰는 게 이 파일의 일이다.
+ * 낡지 않게: 아래 마지막 `it` 이 파일이 있고 실제로 지운 칼럼 이름을 담는지 단언한다.
+ */
+const EXEMPT_FILES: readonly string[] = ['scripts/ops/stock-allocation-contract-preflight.js'];
 
 const LINE_PATTERNS: ReadonlyArray<{ name: string; pattern: RegExp }> = [
   { name: 'fulfillment_orders.stock_allocation', pattern: /\bstock_allocation\b(?!_)/ },
@@ -99,9 +95,8 @@ function reservationAliasesOf(source: string): string[] {
 function lineHitsOf(file: string, source: string): string[] {
   const hits: string[] = [];
   source.split('\n').forEach((line, index) => {
-    const checked = OMIT_EXCEPTION_FILES.includes(file) ? line.replace(OMIT_DEMAND_REQUESTED_AT, '') : line;
     for (const { name, pattern } of LINE_PATTERNS) {
-      if (pattern.test(checked)) hits.push(`${file}:${index + 1} [${name}] ${line.trim()}`);
+      if (pattern.test(line)) hits.push(`${file}:${index + 1} [${name}] ${line.trim()}`);
     }
   });
   return hits;
@@ -141,23 +136,24 @@ function productionFiles(): string[] {
 
 const readRepo = (file: string) => readFileSync(join(REPO_ROOT, file), 'utf8');
 
-describe('재고 배정 contract 가드 — 지울 칼럼을 생산 코드가 읽거나 쓰지 않는다', () => {
-  const files = productionFiles();
+describe('재고 배정 contract 가드 — 지운 칼럼을 생산 코드가 읽거나 쓰지 않는다', () => {
+  const allFiles = productionFiles();
+  const files = allFiles.filter((file) => !EXEMPT_FILES.includes(file));
 
   it('검사할 뿌리가 실제로 있고 파일을 읽는다', () => {
     for (const root of GUARDED_ROOTS) {
       expect(files.some((file) => file.startsWith(`${root}/`))).toBe(true);
     }
-    expect(files).toEqual(expect.arrayContaining([SCHEMA_EXCEPTION, ...OMIT_EXCEPTION_FILES]));
+    expect(files).toContain(SCHEMA_FILE);
   });
 
-  it('지울 칼럼·옛 대상 이름이 스키마 밖 생산 코드에 없다', () => {
-    const hits = files.filter((file) => file !== SCHEMA_EXCEPTION).flatMap((file) => lineHitsOf(file, readRepo(file)));
+  it('지운 칼럼·옛 대상 이름이 생산 코드(스키마 포함)에 없다', () => {
+    const hits = files.flatMap((file) => lineHitsOf(file, readRepo(file)));
     expect(hits).toEqual([]);
   });
 
   it('예약 표를 여는 SQL 이 그 별칭으로 requested_at·fulfillment_order_item_id 를 읽지 않는다', () => {
-    const hits = files.filter((file) => file !== SCHEMA_EXCEPTION).flatMap((file) => aliasHitsOf(file, readRepo(file)));
+    const hits = files.flatMap((file) => aliasHitsOf(file, readRepo(file)));
     expect(hits).toEqual([]);
   });
 
@@ -193,19 +189,31 @@ describe('재고 배정 contract 가드 — 지울 칼럼을 생산 코드가 �
     expect(reservationAliasesOf('from ${wmsTables.stockReservations}\n where x')).toEqual(['stock_reservations']);
   });
 
-  it('예외가 낡지 않았다 — 스키마는 아직 지울 칼럼을 정의한다(PR2 가 «없다»로 뒤집는다)', () => {
-    const schema = readRepo(SCHEMA_EXCEPTION);
-    expect(schema).toMatch(/stockAllocation: varchar\('stock_allocation'/);
-    expect(schema).toMatch(/demandRequestedAt: timestamp\('demand_requested_at'/);
+  it('스키마가 지운 칼럼을 더 정의하지 않고, 예약 상태는 살아 있는 두 값만 받는다', () => {
+    const schema = readRepo(SCHEMA_FILE);
+    expect(schema).not.toMatch(/stockAllocation|StockAllocation/);
+    expect(schema).not.toMatch(/demandRequestedAt/);
     const start = schema.indexOf("pgTable(\n  'stock_reservations'");
     expect(start).toBeGreaterThan(-1);
     const reservationsTable = schema.slice(start, schema.indexOf('\n);', start));
-    expect(reservationsTable).toMatch(/timeoutAt: timestamp\('timeout_at'/);
-    expect(reservationsTable).toMatch(/requestedAt: timestamp\('requested_at'/);
-    expect(reservationsTable).toMatch(/fulfillmentOrderItemId: uuid\('fulfillment_order_item_id'\)/);
+    expect(reservationsTable).not.toMatch(/timeoutAt|requestedAt|fulfillmentOrderItemId/);
+    expect(reservationsTable).not.toMatch(/default\('pending'\)/);
+    expect(reservationsTable).toMatch(/ck_stock_reservations_status_live/);
   });
 
-  it.each(OMIT_EXCEPTION_FILES)('예외가 낡지 않았다 — %s 는 아직 demandRequestedAt 을 Omit 한다', (file) => {
-    expect(readRepo(file)).toMatch(OMIT_DEMAND_REQUESTED_AT);
+  it('상자 줄 행 타입이 지운 순번 칼럼을 Omit 하지 않는다(칼럼이 없으니 Omit 도 없다)', () => {
+    for (const file of [
+      'apps/core/src/modules/fulfillment/services/consolidation.service.ts',
+      'apps/core/src/modules/fulfillment/services/shipment-aggregate.ts',
+    ]) {
+      expect(readRepo(file)).not.toMatch(/Omit<typeof wmsTables\.shipmentLines\.\$inferSelect/);
+    }
+  });
+
+  it('명시 예외 파일이 실제로 있고 지운 칼럼 이름을 담는다(예외가 낡지 않았다)', () => {
+    for (const file of EXEMPT_FILES) {
+      expect(allFiles).toContain(file);
+      expect(lineHitsOf(file, readRepo(file)).length).toBeGreaterThan(0);
+    }
   });
 });
