@@ -116,6 +116,13 @@ function watchShares() {
   };
   timed(StockAllocationSettler.prototype, 'settle', '맞추기 전체(settle)');
   timed(ShipmentReservationService.prototype, 'syncReservationProjection', '뒤처리 — 투영(syncReservationProjection)');
+  // Task 3 부터 맞추기는 복수형을 부른다 — 단수형만 재면 투영 몫이 보고서에서 사라진다. recomputeMany 는 안에서 syncReservationProjections 를 부르므로 겹쳐 잰다
+  timed(
+    ShipmentReservationService.prototype,
+    'syncReservationProjections',
+    '뒤처리 — 투영 여러 상자(syncReservationProjections)',
+  );
+  timed(ShipmentReservationService.prototype, 'recomputeMany', '뒤처리 — 다시 계산 여러 상자(recomputeMany)');
   timed(FulfillmentInvariantService.prototype, 'assertFulfillmentOrders', '뒤처리 — 불변식(assertFulfillmentOrders)');
   timed(ShipmentReservationService.prototype, 'bumpReservationVersions', '버전(bumpReservationVersions)');
   timed(inputsModule, 'readAllocationInputs', '입력 읽기(readAllocationInputs)');
