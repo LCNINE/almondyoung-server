@@ -6,8 +6,13 @@ import {
   MAX_IMAGE_FILE_BYTES,
   layerImageDpi,
   newDesign,
+  parseDesign,
   type Layer,
 } from "./document"
+import { toggleSmooth, withoutPoint } from "../hooks/use-pen-tool"
+import { FRAME_PATHS } from "./art-library"
+import { DRAW_ART } from "./draw-art"
+import { layerPathData, splitContours, toAbsolute } from "./path-shape"
 import { rasterize } from "./design-images"
 import { rememberPreview } from "./image-previews"
 import {
@@ -340,21 +345,219 @@ describe("도형 합치기", () => {
     ).toBe(false)
   })
 
-  it.each([
-    ["떨어진 모양", layer("a"), layer("b", { x: 50 })],
-    ["선", layer("a"), layer("b", { type: "line" })],
-    [
-      "열린 펜 선",
+  const holes = (merged: Layer | null) =>
+    splitContours(merged?.pathPoints ?? []).map((contour) => {
+      const points = toAbsolute(contour, merged!)
+
+      return points.reduce((sum, p, i) => {
+        const q = points[(i + 1) % points.length]
+
+        return sum + (p.x * q.y - q.x * p.y) / 2
+      }, 0)
+    })
+
+  const area = (merged: Layer | null) =>
+    Math.abs(holes(merged).reduce((sum, value) => sum + value, 0))
+
+  it("떨어진 도형은 조각이 둘인 도형 하나가 된다", () => {
+    const result = unitedShape(layer("a"), layer("b", { x: 50 }))
+
+    expect(holes(result)).toHaveLength(2)
+    expect(area(result)).toBeCloseTo(400, 1)
+    expect(result).toMatchObject({ x: 0, width: 70, height: 10 })
+    expect(layerPathData(result!).match(/M/g)).toHaveLength(2)
+    expect(layerPathData(result!).match(/Z/g)).toHaveLength(2)
+  })
+
+  it("가운데가 비면 구멍이 남고, 그 위에 다시 합쳐도 구멍이 유지된다", () => {
+    const u = layer("u", {
+      type: "path",
+      pathClosed: true,
+      width: 30,
+      height: 30,
+      pathPoints: [
+        [0, 0],
+        [1 / 3, 0],
+        [1 / 3, 2 / 3],
+        [2 / 3, 2 / 3],
+        [2 / 3, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ].map(([x, y]) => ({ x, y })),
+    })
+    const ring = unitedShape(u, layer("cap", { width: 30, height: 10 }))
+
+    expect(holes(ring)).toHaveLength(2)
+    expect(area(ring)).toBeCloseTo(800, 0)
+
+    const again = unitedShape(ring!, layer("far", { x: 50 }))
+
+    expect(holes(again)).toHaveLength(3)
+    expect(area(again)).toBeCloseTo(1000, 0)
+  })
+
+  it("구멍 안에 놓인 조각도 남는다", () => {
+    const ring = unitedShape(
+      layer("edge", {
+        type: "ellipse",
+        fill: "none",
+        stroke: "#00ff00",
+        strokeWidth: 2,
+        width: 40,
+        height: 40,
+      }),
+      layer("dot", { x: 15, y: 15, width: 10, height: 10 })
+    )
+
+    expect(holes(ring)).toHaveLength(3)
+    expect(area(ring)).toBeCloseTo(Math.PI * (21 ** 2 - 19 ** 2) + 100, -1)
+    expect(holes(unitedShape(ring!, layer("far", { x: 60 })))).toHaveLength(4)
+  })
+
+  it("선은 두께만큼의 면이 되고 선 색을 이어받는다", () => {
+    const result = unitedShape(
       layer("a"),
       layer("b", {
-        type: "path",
-        pathPoints: [
-          { x: 0, y: 0 },
-          { x: 1, y: 1 },
-        ],
-      }),
-    ],
-  ])("%s은 합치지 않는다", (_, lower, upper) => {
-    expect(unitedShape(lower, upper)).toBeNull()
+        type: "line",
+        x: 50,
+        stroke: "#0000ff",
+        strokeWidth: 2,
+      })
+    )
+
+    // 네모 끝이 양쪽으로 두께의 반씩 나간다
+    expect(area(result)).toBeCloseTo(200 + 22 * 2, 1)
+    expect(result).toMatchObject({ fill: "#0000ff", strokeWidth: 0 })
+    expect(result?.stroke).toBeUndefined()
+  })
+
+  it("점선은 조각마다, 화살표는 촉까지 합친다", () => {
+    const dashes = unitedShape(
+      layer("a"),
+      layer("b", { type: "line", x: 50, strokeWidth: 1, lineDash: [4, 2] })
+    )
+    const arrow = unitedShape(
+      layer("a"),
+      layer("b", { type: "line", x: 50, strokeWidth: 1, lineEnd: "arrow" })
+    )
+
+    expect(holes(dashes)).toHaveLength(1 + 4)
+    expect(holes(arrow)).toHaveLength(2)
+    expect(arrow!.x + arrow!.width).toBeCloseTo(70, 1)
+  })
+
+  it.each([
+    "ring",
+    "dot",
+    "chevron",
+    "bar",
+    "square",
+    "diamond",
+    "notched",
+  ] as const)("%s 끝모양 선을 합친다", (lineEnd) => {
+    expect(
+      unitedShape(
+        layer("a"),
+        layer("b", { type: "line", x: 50, strokeWidth: 1, lineEnd })
+      )
+    ).not.toBeNull()
+  })
+
+  it("열린 펜 선과 손그림, 모양틀도 합친다", () => {
+    const open = layer("b", {
+      type: "path",
+      x: 50,
+      fill: "none",
+      stroke: "#111111",
+      strokeWidth: 1,
+      strokeRound: true,
+      pathPoints: [
+        { x: 0, y: 0.5, ox: 0.17, oy: 0 },
+        { x: 0.5, y: 0.5, ix: 0.33, iy: 1, ox: 0.67, oy: 0 },
+        { x: 1, y: 0.5, ix: 0.83, iy: 1 },
+      ],
+    })
+
+    expect(holes(unitedShape(layer("a"), open))).toHaveLength(2)
+
+    for (const shapeVariant of [
+      ...Object.keys(DRAW_ART),
+      ...Object.keys(FRAME_PATHS),
+    ]) {
+      const result = unitedShape(
+        layer("a"),
+        layer("b", { x: 50, width: 30, height: 30, shapeVariant })
+      )
+
+      expect(result, shapeVariant).not.toBeNull()
+      expect(area(result), shapeVariant).toBeGreaterThan(210)
+      expect(result!.width, shapeVariant).toBeLessThan(90)
+    }
+  })
+
+  it("속이 빈 도형끼리는 테두리를 남긴 채 합친다", () => {
+    const outline = { fill: "none", stroke: "#111111", strokeWidth: 1 }
+    const result = unitedShape(
+      layer("a", outline),
+      layer("b", { ...outline, x: 10 })
+    )
+
+    expect(result).toMatchObject(outline)
+    expect(area(result)).toBeCloseTo(300, 1)
+  })
+
+  it("큰 현수막의 가는 선도 두께가 어긋나지 않는다", () => {
+    const result = unitedShape(
+      layer("a", { width: 3000, height: 10 }),
+      layer("b", {
+        y: 900,
+        width: 3000,
+        height: 0.5,
+        type: "line",
+        strokeWidth: 0.5,
+      })
+    )
+
+    expect(area(result) - 30000).toBeCloseTo(3000.5 * 0.5, -2)
+  })
+
+  it.each(["clipart", "qr", "frame", "effect"] as const)(
+    "%s 는 합치지 않는다",
+    (type) => {
+      expect(unitedShape(layer("a"), layer("b", { type }))).toBeNull()
+    }
+  )
+
+  it("합친 도형은 저장 검사를 통과한다", () => {
+    const design = newDesign("card")
+    const result = unitedShape(
+      layer("a"),
+      layer("b", { x: 30, strokeWidth: 0 })
+    )
+
+    expect(() => parseDesign({ ...design, front: [result!] })).not.toThrow()
+  })
+})
+
+describe("윤곽이 여럿인 도형의 점 편집", () => {
+  const points = unitedShape(layer("a"), layer("b", { x: 50 }))!.pathPoints!
+
+  it("점을 지워도 조각이 이어 붙지 않고, 최소 점만 남은 조각은 통째로 사라진다", () => {
+    const seven = withoutPoint(points, 4, true)!
+
+    expect(splitContours(seven).map((c) => c.length)).toEqual([4, 3])
+    expect(
+      splitContours(withoutPoint(seven, 5, true)!).map((c) => c.length)
+    ).toEqual([4])
+    expect(withoutPoint(points.slice(0, 3), 0, true)).toBeNull()
+  })
+
+  it("곡선으로 바꿀 때 같은 조각의 이웃만 본다", () => {
+    const smooth = toggleSmooth(points, 4, true)
+
+    expect(Math.abs(smooth[4].ix! - smooth[4].x)).toBeLessThan(0.3)
+    expect(smooth[4].start).toBe(true)
+    expect(toggleSmooth(smooth, 4, true)[4].start).toBe(true)
   })
 })

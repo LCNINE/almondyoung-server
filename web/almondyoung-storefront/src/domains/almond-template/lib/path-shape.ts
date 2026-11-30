@@ -10,6 +10,8 @@ export type PathPoint = {
   iy?: number
   ox?: number
   oy?: number
+  // 여러 윤곽을 한 줄에 이어 담을 때 새 윤곽이 시작되는 점
+  start?: true
 }
 
 type Box = { x: number; y: number; width: number; height: number }
@@ -307,15 +309,56 @@ const outOf = (p: PathPoint) =>
 const inOf = (p: PathPoint) =>
   p.ix === undefined || p.iy === undefined ? null : { x: p.ix, y: p.iy }
 
+// 한 줄에 이어 담은 윤곽들을 나눈다. 구멍·떨어진 조각도 윤곽 하나씩이다
+export function splitContours(points: PathPoint[]): PathPoint[][] {
+  const contours: PathPoint[][] = []
+
+  points.forEach((point, i) => {
+    if (i === 0 || point.start) {
+      contours.push([])
+    }
+
+    contours[contours.length - 1].push(point)
+  })
+
+  return contours
+}
+
+export function joinContours(contours: PathPoint[][]): PathPoint[] {
+  return contours.flatMap((contour, c) =>
+    contour.map(({ start: _, ...point }, i) =>
+      c > 0 && i === 0 ? { ...point, start: true as const } : point
+    )
+  )
+}
+
+// 점이 속한 윤곽의 처음과 끝 다음 번호
+export function contourRange(points: PathPoint[], index: number) {
+  let from = index
+  let to = index + 1
+
+  while (from > 0 && !points[from].start) from--
+  while (to < points.length && !points[to].start) to++
+
+  return { from, to }
+}
+
 function segments(points: PathPoint[], closed: boolean) {
   const pairs: [PathPoint, PathPoint][] = []
-  for (let i = 1; i < points.length; i++) pairs.push([points[i - 1], points[i]])
-  if (closed && points.length > 2)
-    pairs.push([points[points.length - 1], points[0]])
+
+  for (const contour of splitContours(points)) {
+    for (let i = 1; i < contour.length; i++)
+      pairs.push([contour[i - 1], contour[i]])
+    if (closed && contour.length > 2)
+      pairs.push([contour[contour.length - 1], contour[0]])
+  }
+
   return pairs
 }
 
 const round = (value: number) => Math.round(value * 1000) / 1000
+// 상자 비율 좌표. 긴 현수막에서도 0.1mm 아래로 어긋나지 않게 더 잘게 남긴다
+const roundRatio = (value: number) => Math.round(value * 1e5) / 1e5
 
 // 상자 좌표(0~1)를 그대로 쓰면 선 두께도 상자 비율로 늘어나므로, 실제 좌표로 펼쳐서 그린다
 export function toAbsolute(points: PathPoint[], box: Box): PathPoint[] {
@@ -324,6 +367,7 @@ export function toAbsolute(points: PathPoint[], box: Box): PathPoint[] {
   const ay = (value: number | undefined) =>
     value === undefined ? undefined : box.y + value * box.height
   return points.map((p) => ({
+    ...p,
     x: box.x + p.x * box.width,
     y: box.y + p.y * box.height,
     ix: ax(p.ix),
@@ -334,7 +378,12 @@ export function toAbsolute(points: PathPoint[], box: Box): PathPoint[] {
 }
 
 export function pathData(points: PathPoint[], closed: boolean) {
-  if (!points.length) return ""
+  return splitContours(points)
+    .map((contour) => contourData(contour, closed))
+    .join(" ")
+}
+
+function contourData(points: PathPoint[], closed: boolean) {
   const parts = [`M${round(points[0].x)} ${round(points[0].y)}`]
   for (const [a, b] of segments(points, closed)) {
     const c1 = outOf(a)
@@ -394,9 +443,9 @@ export function fitPath(points: PathPoint[], closed: boolean) {
   const x = (e.x0 + e.x1) / 2 - width / 2
   const y = (e.y0 + e.y1) / 2 - height / 2
   const nx = (value: number | undefined) =>
-    value === undefined ? undefined : round((value - x) / width)
+    value === undefined ? undefined : roundRatio((value - x) / width)
   const ny = (value: number | undefined) =>
-    value === undefined ? undefined : round((value - y) / height)
+    value === undefined ? undefined : roundRatio((value - y) / height)
   return {
     x: round(x),
     y: round(y),
@@ -412,6 +461,7 @@ export function fitPath(points: PathPoint[], closed: boolean) {
         point.ox = nx(p.ox)
         point.oy = ny(p.oy)
       }
+      if (p.start) point.start = true
       return point
     }),
   }

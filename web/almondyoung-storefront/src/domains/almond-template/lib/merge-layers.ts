@@ -6,6 +6,7 @@ import { unionBounds } from "./canvas-math"
 import { DRAW_ART } from "./draw-art"
 import {
   MAX_IMAGE_FILE_BYTES,
+  MAX_PATH_POINTS,
   SHAPE_TEXT_TYPES,
   type Design,
   type Layer,
@@ -14,14 +15,16 @@ import { rasterize } from "./design-images"
 import { rememberPreview } from "./image-previews"
 import { makeLayer, nextGroupName } from "./layer"
 import { lineWidth } from "./line-shape"
-import { union, type Ring } from "polygon-clipping"
+import { fitPath, joinContours, simplify, type PathPoint } from "./path-shape"
 import {
-  fitPath,
-  shapeOutline,
-  simplify,
-  toAbsolute,
-  type PathPoint,
-} from "./path-shape"
+  inkColor,
+  isInk,
+  isOutlineOnly,
+  isStrokeArt,
+  shapeArea,
+  uniteAreas,
+  type Area,
+} from "./shape-area"
 
 export function mergeDownReason(
   layers: Layer[],
@@ -179,104 +182,63 @@ export function isVectorMerge(lower: Layer, upper: Layer) {
   return [lower, upper].every((layer) => layer.type !== "image" && !layer.image)
 }
 
-const CURVE_STEPS = 16
-const MAX_PATH_POINTS = 400
+// 이보다 성기게 줄여야 점 상한에 들면 모양이 달라 보이므로 합치지 않는다
+const MAX_TOLERANCE_MM = 0.1
 
-function outlineOf(layer: Layer): PathPoint[] | null {
-  if (layer.type === "path")
-    return layer.pathClosed ? (layer.pathPoints ?? null) : null
+function outlinesWithin(area: Area): PathPoint[][] | null {
+  // 닫힌 윤곽이라 시작점을 끝에 한 번 더 붙여 줄인 뒤 뗀다
+  const thin = (tolerance: number) =>
+    area
+      .map((points) => simplify([...points, points[0]], tolerance).slice(0, -1))
+      .filter((points) => points.length > 2)
 
-  return shapeOutline(layer)
-}
+  for (let tolerance = 0.01; tolerance <= MAX_TOLERANCE_MM; tolerance *= 2) {
+    const outlines = thin(tolerance)
 
-// 도형 윤곽을 회전·반전까지 반영한 캔버스 좌표의 꺾은선으로 펼친다
-function worldRing(layer: Layer, outline: PathPoint[]): Ring {
-  const points = toAbsolute(outline, layer)
-  const cx = layer.x + layer.width / 2
-  const cy = layer.y + layer.height / 2
-  const rad = ((layer.rotation ?? 0) * Math.PI) / 180
-  const ring: Ring = []
-
-  const place = (px: number, py: number) => {
-    const dx = (px - cx) * (layer.flipX ? -1 : 1)
-    const dy = (py - cy) * (layer.flipY ? -1 : 1)
-
-    ring.push([
-      cx + dx * Math.cos(rad) - dy * Math.sin(rad),
-      cy + dx * Math.sin(rad) + dy * Math.cos(rad),
-    ])
+    if (outlines.flat().length <= MAX_PATH_POINTS) {
+      return outlines.length ? outlines : null
+    }
   }
 
-  points.forEach((a, i) => {
-    const b = points[(i + 1) % points.length]
-
-    place(a.x, a.y)
-
-    if (a.ox === undefined && b.ix === undefined) {
-      return
-    }
-
-    const c1 = { x: a.ox ?? a.x, y: a.oy ?? a.y }
-    const c2 = { x: b.ix ?? b.x, y: b.iy ?? b.y }
-
-    for (let step = 1; step < CURVE_STEPS; step++) {
-      const t = step / CURVE_STEPS
-      const u = 1 - t
-
-      place(
-        u * u * u * a.x +
-          3 * u * u * t * c1.x +
-          3 * u * t * t * c2.x +
-          t * t * t * b.x,
-        u * u * u * a.y +
-          3 * u * u * t * c1.y +
-          3 * u * t * t * c2.y +
-          t * t * t * b.y
-      )
-    }
-  })
-
-  return ring
+  return null
 }
 
-// 두 도형을 겹친 모양 그대로 펜 도형 하나로 합친다. 색·선·효과는 위 레이어를 따른다.
-// ponytail: 윤곽이 한 줄인 결과만 만든다. 떨어진 모양·구멍은 펜 도형이 여러 윤곽을 받게 되면 더한다
-export function unitedShape(lower: Layer, upper: Layer): Layer | null {
-  const outlines = [lower, upper].map(outlineOf)
-
-  if (!outlines[0] || !outlines[1]) {
-    return null
-  }
-
-  const united = union(
-    [worldRing(lower, outlines[0])],
-    [worldRing(upper, outlines[1])]
+function unitedOutlines(lower: Layer, upper: Layer, outlineOnly: boolean) {
+  const areas = [lower, upper].map((layer) =>
+    shapeArea(layer, !outlineOnly && isInk(layer))
   )
 
-  if (united.length !== 1 || united[0].length !== 1) {
+  return areas.some((area) => !area.length)
+    ? null
+    : outlinesWithin(uniteAreas(...areas))
+}
+
+// 두 도형을 보이는 모양 그대로 펜 도형 하나로 합친다. 색·효과는 위 레이어를 따른다.
+// 선은 두께만큼의 면이 되고, 떨어진 조각과 구멍은 윤곽 여러 개로 남는다
+export function unitedShape(lower: Layer, upper: Layer): Layer | null {
+  const outlineOnly = isOutlineOnly(lower) && isOutlineOnly(upper)
+  const outlines = unitedOutlines(lower, upper, outlineOnly)
+
+  if (!outlines) {
     return null
   }
 
-  const ring = united[0][0].map(([x, y]) => ({ x, y }))
-  let points = ring
-
-  for (
-    let tolerance = 0.005;
-    points.length > MAX_PATH_POINTS + 1;
-    tolerance *= 2
-  ) {
-    points = simplify(ring, tolerance)
-  }
-
-  if (points.length < 4) {
-    return null
-  }
-
-  const fitted = fitPath(points.slice(0, -1), true)
+  const ink =
+    !outlineOnly && isInk(upper)
+      ? {
+          fill: inkColor(upper),
+          gradient: isStrokeArt(upper) ? upper.gradient : undefined,
+          stroke: undefined,
+          strokeWidth: 0,
+          strokeDash: undefined,
+          strokeRound: undefined,
+        }
+      : {}
 
   return {
     ...upper,
-    ...fitted,
+    ...ink,
+    ...fitPath(joinContours(outlines), true),
     id: crypto.randomUUID(),
     type: "path",
     name: "합친 도형",
@@ -289,6 +251,15 @@ export function unitedShape(lower: Layer, upper: Layer): Layer | null {
     cornerRadius: undefined,
     starPoints: undefined,
     starRatio: undefined,
+    brush: undefined,
+    linePath: undefined,
+    lineCurved: undefined,
+    lineDash: undefined,
+    lineDashCustom: undefined,
+    lineStart: undefined,
+    lineEnd: undefined,
+    lineStartSize: undefined,
+    lineEndSize: undefined,
   }
 }
 
