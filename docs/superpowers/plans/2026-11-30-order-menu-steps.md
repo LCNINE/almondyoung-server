@@ -129,3 +129,46 @@
 - [ ] **Step 3:** 구현과 문구 교체, 기존 스펙 기대값 갱신
 - [ ] **Step 4:** 바뀐 파일의 스펙 통과, `cd apps/admin-web && npx tsc --noEmit` 0
 - [ ] **Step 5:** 커밋 `[admin-web] 주문·출고 화면 이름을 메뉴와 맞추고 주문입력 탭과 발송 확인을 연다 (#1626)`
+
+---
+
+# 2-1 배송메시지 확인 (같은 PR)
+
+범위: DB 변경 없이 조회와 화면만. 강조 문구는 코드 상수(`빨리`, `제조일`, `쇼핑백`)이고 화면에서 바꾸는 기능은 만들지 않는다. 위 Global Constraints 중 범위 두 줄(1번만 한다, 2-1 을 메뉴에 넣지 않는다)만 빼고 그대로 적용한다. 커밋은 사람이 화면을 본 뒤에 하므로 작업 트리에 남긴다.
+
+### Task 5: core 조회 API
+
+**Files:** `apps/core/src/modules/sales-order/delivery-message/`(reader·service·controller·DTO·순수 함수와 스펙), `sales-order.module.ts`, `scripts/security/pii-routes.ts`
+
+**Interfaces — Produces:** `GET /delivery-messages`, `@RequirePermission('order.order.read')`, `@PiiResponse`
+- query: `from`, `to`(KST 날짜 `YYYY-MM-DD`, 필수, 양끝 포함, 주문일자 기준, 최대 92일), `salesChannel?`, `stage?: 'all' | 'before_waybill' | 'after_waybill'`(기본 all), `highlightedOnly?: boolean`(기본 true), `keywordType?: 'all' | 'orderNo' | 'recipient'`, `keyword?`, `limit`(기본 50, 최대 100), `offset`
+- response: `{ total, highlightedTotal, matchedTotal, highlightPhrases: string[], items: [{ salesOrderId, orderNo, salesChannel, orderDate, customerName, recipientName, firstProductName, productCount, totalQty, note, entranceHidden }] }`
+  - `total` 은 강조 여부와 상관없이 조건에 맞는 메시지 있는 주문 수, `highlightedTotal` 은 그중 강조 수, `matchedTotal` 은 이번 목록의 전체 수(쪽 나누기용)
+- 대상: `shipping_address.deliveryNote` 를 다듬은 값이 비어 있지 않은 주문. `cancelled` 는 뺀다. 최근 주문부터(주문일자 desc, id desc)
+- `stage`: 그 주문의 상자에 살아 있는 송장이 하나라도 있으면 `after_waybill`. 송장의 살아 있음 판정은 이미 있는 읽기 코드의 정의를 그대로 쓴다
+- 강조는 원문에 문구가 들어 있는지로 서버가 판정한다. 문구는 LIKE 특수문자를 이스케이프한다
+- `note` 는 `maskEntranceCode(note): { text: string; hidden: boolean }` 를 지난 값이다. 순수 함수로 두고 스펙을 쓴다:
+  - `공동현관`·`현관`·`비밀번호`·`비번`·`출입`·`유리문` 이 들어 있는 메시지, 또는 `#`·`*` 과 숫자가 붙은 값이 있는 메시지에서, 길이 3 이상의 `[0-9#*]` 묶음(사이의 공백·하이픈은 한 묶음으로 본다)을 `(비밀번호 있음)` 으로 바꾼다
+  - 그 밖의 메시지는 그대로 둔다(`1004호 앞` 은 그대로)
+- 개인정보: `customerName`·`recipientName` 은 `name`, `note` 는 `text`. `recipientName`·`note` 는 `OPEN_WITH_RECIPIENT`. 주어는 `items[].salesOrderId`(`sales_order`). `pii-routes.ts` 의 `PII_ROUTES` 에 한 줄. `customerName` 이 받는 분 권한으로 열리지 않으므로 `PII_RECIPIENT_ROUTES` 에는 넣지 않는다. 이름 검색(`recipient`)은 받는 분 원문을 볼 권한이 없는 사람에게 값을 흘리지 않게, 이 앱의 다른 목록이 이름 검색을 어떻게 막는지 먼저 보고 같은 방식을 쓴다
+- 레이어·쿼리·에러 규칙은 루트 `CLAUDE.md` 의 Architecture 절을 따른다(`db.query.*` 금지, `as` 금지, 트랜잭션은 `dbService.run`)
+
+- [ ] 실패하는 스펙(가림 함수, 질의 조건·DTO 검증, 서비스 조립) → 구현 → 통과
+- [ ] DB 를 쓰는 스펙은 `describeIfDb` 로 `*.integration.spec.ts` 하나: 빈 메시지·취소 제외, 날짜 경계(KST), 강조만/전체, 송장 전/후, 쪽 나누기
+- [ ] `npm run type-check` 중 core 관련 에러 0, `route-classification`·`pii-routes` 스펙 통과
+
+### Task 6: admin-web 화면
+
+**Files:** `apps/admin-web/src/app/(admin)/order/delivery-messages/page.tsx`, `features/order/delivery-messages/**`, `lib/api/domains/orders/delivery-messages.client.ts`, `lib/services/orders/*`, `lib/auth/screen-access.ts`, `lib/pii/pii-screens.ts`, `lib/utils/menu.ts`·`menu.spec.ts`, `lib/utils/menu-icons.ts`
+
+- 메뉴: `step-2` step 2 `추가 확인 단계` 를 STEP 1 과 3 사이에. 항목 `delivery-messages` 2-1 `배송메시지 확인` `/order/delivery-messages`. 아이콘 `MessageSquareText`
+- 경로 권한 `order.order.read`
+- 화면(시안 2-1): 위치 표시 `홈 / 주문관리 / STEP 2. 추가 확인 단계 / 배송메시지 확인`(마지막만 굵게) → 제목 `2-1 배송메시지 확인` → 검색 조건 표(머리 칸 180px 회색 `#f5f6f8`, 위 2px primary 선) → 가운데 검색 버튼 → `상세요구사항이 입력된 주문 N건 · 강조 N건`(강조만 빨간 굵은 글자) → 결과 표
+  - 검색 조건: 판매처 + 날짜 둘(기본 최근 7일) / 진행상황 라디오 전체·송장 전·송장 후 / 필터 체크 `강조 문구가 있는 것만 표시`(기본 켬) / 통합검색 선택(통합검색·주문번호·수령자) + 입력칸. 검색을 누를 때만 조건이 적용되고 주소 쿼리에 남는다
+  - 칸: 주문일자, 판매처, 주문번호, 주문자/수령자, 상품, 수량, 상세요구사항. 상품이 여럿이면 `외 N종`
+  - 주문번호는 `/order/history?orderNo=<번호>` 링크. 상세요구사항의 강조 문구는 `<mark>`(배경 `#fde68a`, 굵게)
+  - 시안의 `상세요구사항 특정문구 강조` 버튼은 이번에 만들지 않는다. 대신 지금 강조하는 문구를 결과 머리줄에 글자로 보인다(`강조 문구: 빨리, 제조일, 쇼핑백`)
+  - 빈 목록: `강조 문구가 있는 주문이 없어요.` / 강조만 보기를 끈 때 `상세요구사항이 입력된 주문이 없어요.` 불러오는 중·실패(다시 불러오기)도 그린다
+  - 767px 이하: 표 한 줄을 카드 하나로, 누르는 곳 40px 이상
+  - 50개씩 쪽 나누기. 개인정보가 가려진 사람에게는 화면 표의 기존 안내 방식을 쓴다
+- [ ] 실패하는 렌더 스펙(조건 적용은 검색을 눌러야, 강조 표시, 주문번호 링크, 빈 목록 두 가지, 실패) → 구현 → 통과. `screen-access`·`pii-screens`·`menu` 게이트 통과, `tsc --noEmit` 0
