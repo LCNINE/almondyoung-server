@@ -225,6 +225,23 @@ it('응답이 없으면 같은 키로 다시 보낼 수 있다', async () => {
   expect(mockChange.mock.calls[1][0]).toEqual(mockChange.mock.calls[0][0]);
 });
 
+it('5xx 뒤 «같은 요청 다시 보내기» 는 같은 키·같은 본문으로 보낸다', async () => {
+  mockChange
+    .mockRejectedValueOnce(rejection(503))
+    .mockResolvedValueOnce({ changeId: 'c', changedItems: 1, gains: [], losses: [] });
+  const onClose = open();
+  chooseReason();
+  apply();
+
+  fireEvent.click(
+    await screen.findByRole('button', { name: '같은 요청 다시 보내기' })
+  );
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  const [first, second] = mockChange.mock.calls.map((call) => call[0]);
+  expect(second.idempotencyKey).toBe(first.idempotencyKey);
+  expect(second.data).toEqual(first.data);
+});
+
 it('5xx 도 같은 키로 다시 보내게 한다', async () => {
   mockChange.mockRejectedValueOnce(rejection(503));
   open();
@@ -405,4 +422,34 @@ it('STALE 뒤 다시 읽기가 실패하면 옛 미리보기로 적용하게 두
   expect(screen.queryByRole('button', { name: '우선으로 바꾸기' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
   expect(refetch).toHaveBeenCalledTimes(2);
+});
+
+it('움직이는 재고가 없어도 왜 영향이 없는지 «영향 없음» 목록은 보인다', () => {
+  preview({ gains: [], losses: [] });
+  open();
+
+  expect(
+    screen.getByText('다른 주문의 재고는 움직이지 않습니다')
+  ).toBeTruthy();
+  expect(
+    screen.getByRole('list', { name: '영향 없음' }).textContent
+  ).toContain('주문 C-1002 — 영향 없음 (작업 중)');
+});
+
+const radio = () => screen.getByRole('radio', { name: '늦어도 됨' });
+
+it('창을 닫았다 같은 대상으로 다시 열면 사유·오류가 비어 있다', async () => {
+  mockChange.mockRejectedValue(rejection(409, 'STOCK_ALLOCATION_BUSY'));
+  const target = { fulfillmentOrderId: 'fo-1', orderText: 'A-1023', tier: 'priority' as const };
+  const { rerender } = render(<AllocationTierDialog target={target} onClose={jest.fn()} />);
+  chooseReason();
+  expect(radio().getAttribute('aria-checked')).toBe('true');
+  apply();
+  await screen.findByText('잠시 뒤 다시 시도해 주세요');
+
+  rerender(<AllocationTierDialog target={null} onClose={jest.fn()} />);
+  rerender(<AllocationTierDialog target={target} onClose={jest.fn()} />);
+
+  expect(screen.queryByText('잠시 뒤 다시 시도해 주세요')).toBeNull();
+  expect(radio().getAttribute('aria-checked')).toBe('false');
 });

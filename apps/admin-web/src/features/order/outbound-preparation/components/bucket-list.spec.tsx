@@ -775,7 +775,7 @@ it('나눈 상자는 사유 칸에 나눈 이유를 보이고, 다른 사유가 
   expect(reasonOf(2)).toBe('-');
 });
 
-const tierMenus = () => screen.queryAllByRole('button', { name: '순위 바꾸기' });
+const tierMenus = () => screen.queryAllByRole('button', { name: /순위 바꾸기/ });
 
 it('못 나가는 상자도 다 채워진 상자도 순위 메뉴에서 고른 순위로 창을 연다', async () => {
   const { rerender } = render(
@@ -804,6 +804,20 @@ it('못 나가는 상자도 다 채워진 상자도 순위 메뉴에서 고른 �
   await userEvent.click(tierMenus()[0]);
   await userEvent.click(screen.getByRole('menuitemradio', { name: '보류' }));
   expect(screen.getByRole('dialog').textContent).toBe('S2 fo-2 hold 순위 창');
+});
+
+it('순위 메뉴는 주문 번호가 붙은 이름으로 그 행에서 찾을 수 있다', () => {
+  render(
+    list({
+      bucket: 'partial',
+      count: 1,
+      singleCount: 1,
+      multiCount: 0,
+      shipments: [{ ...shipment('s1', null), fulfillmentOrderIds: ['fo-1'] }],
+    })
+  );
+
+  expect(screen.getByRole('button', { name: '주문 S1 순위 바꾸기' })).toBeTruthy();
 });
 
 it('출고 지시된(이어서 처리) 상자에는 순위 메뉴를 두지 않는다', () => {

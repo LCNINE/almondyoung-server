@@ -36,6 +36,15 @@ it('순위가 섞였으면 어느 항목에도 표시가 없다', async () => {
   expect(items().every(([, checked]) => checked === 'false')).toBe(true);
 });
 
+it('label 을 주면 트리거 이름이 되고, 없으면 «순위 바꾸기»', () => {
+  const { rerender } = render(
+    <AllocationTierMenu current={null} onPick={jest.fn()} label="주문 A-1 순위 바꾸기" />
+  );
+  expect(screen.getByRole('button', { name: '주문 A-1 순위 바꾸기' })).toBeTruthy();
+  rerender(<AllocationTierMenu current={null} onPick={jest.fn()} />);
+  expect(screen.getByRole('button', { name: '순위 바꾸기' })).toBeTruthy();
+});
+
 it('배지: 보통·모르는 값은 그리지 않고, 보류·섞임은 그 이름을 보인다', () => {
   const { container, rerender } = render(<AllocationTierBadge tier="normal" />);
   expect(container.textContent).toBe('');

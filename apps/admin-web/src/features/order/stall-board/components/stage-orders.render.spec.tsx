@@ -187,7 +187,7 @@ it('연락처를 싣지 않은 응답은 빈 칸이 아니라 못 불러왔다�
 
 describe('배정 순위', () => {
   const tierMenus = () =>
-    screen.queryAllByRole('button', { name: '순위 바꾸기' });
+    screen.queryAllByRole('button', { name: /순위 바꾸기/ });
 
   it('예약 단계 줄은 출고주문이 있을 때만 순위 메뉴를 두고, 고른 순위로 창을 연다', async () => {
     answerItems([

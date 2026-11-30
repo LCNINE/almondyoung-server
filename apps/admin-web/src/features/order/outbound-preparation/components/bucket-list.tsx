@@ -415,6 +415,11 @@ function TierMenuCell({
         <AllocationTierMenu
           current={shipment.allocationTier}
           disabled={disabled}
+          label={
+            shipment.orderNos.length > 0
+              ? `주문 ${shipment.orderNos.join(', ')} 순위 바꾸기`
+              : undefined
+          }
           onPick={(tier) =>
             onPick({
               fulfillmentOrderId: placement.fulfillmentOrderId,

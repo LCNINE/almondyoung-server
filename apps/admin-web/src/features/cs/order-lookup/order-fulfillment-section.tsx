@@ -93,6 +93,7 @@ function FulfillmentShipments({
                 <Can run={useChangeAllocationTier}>
                   <AllocationTierMenu
                     current={s.allocationTier}
+                    label={`주문 ${orderNo} 순위 바꾸기`}
                     onPick={(tier) =>
                       setTiering({
                         fulfillmentOrderId: fo.id,

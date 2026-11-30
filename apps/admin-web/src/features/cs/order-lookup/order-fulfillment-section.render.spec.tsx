@@ -319,7 +319,7 @@ function showBoxes(...boxes: Record<string, unknown>[]) {
   );
 }
 
-const tierMenu = () => screen.queryByRole('button', { name: '순위 바꾸기' });
+const tierMenu = () => screen.queryByRole('button', { name: /순위 바꾸기/ });
 
 it.each([
   ['재고가 모자란 준비 전 상자', draft({}), true],

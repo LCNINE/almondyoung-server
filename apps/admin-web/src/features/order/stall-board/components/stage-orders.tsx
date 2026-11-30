@@ -353,6 +353,7 @@ function TierMenu(props: {
     <Can run={useChangeAllocationTier}>
       <AllocationTierMenu
         current={props.item.allocationTier}
+        label={`주문 ${props.item.orderNo} 순위 바꾸기`}
         onPick={(tier) =>
           props.onPick({
             fulfillmentOrderId: placement.fulfillmentOrderId,
