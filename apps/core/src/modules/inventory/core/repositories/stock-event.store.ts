@@ -72,6 +72,11 @@ type CreateEventInput = {
    * 출고는 끝에서 한 번 맞춘다 — `finalizeDispatchConsumption`.
    */
   deferSellableProjection?: boolean;
+  /**
+   * 이 이벤트로 배정이 바뀔 상자를 부르는 쪽이 이미 잠갔다(설계 §10) — 입고 커널이 모든 줄의 상자를 한 번에 잠근 뒤 줄마다 받는다.
+   * 표시가 있으면 이벤트 머리의 상자 잠금(어림 읽기 + 묶음 잠금)을 건너뛴다. 같은 트랜잭션이어야 하므로 `tx` 없이는 던진다.
+   */
+  allocationBoxesLockedByCaller?: true;
 };
 
 @Injectable()
@@ -100,6 +105,9 @@ export class StockEventStore {
     }
     if (input.deferSellableProjection && (!input.batchSessionDispatch || !tx)) {
       throw new Error('deferSellableProjection is restricted to a caller-owned batch dispatch transaction');
+    }
+    if (input.allocationBoxesLockedByCaller && !tx) {
+      throw new Error('allocationBoxesLockedByCaller requires the caller transaction');
     }
     return this.dbService.run(async (trx) => {
       // 1) 이벤트 삽입 (멱등키가 있으면 중복 방지)
@@ -140,7 +148,9 @@ export class StockEventStore {
 
       // 잠금 순서(설계 §10): 상자 → (SKU, 창고). 이 이벤트로 배정이 바뀔 상자를 재고 잠금보다 먼저 잡는다 —
       // 멱등 재생은 위에서 이미 돌아갔다. 출고(미룸)는 제 상자 묶음을 쥐고 있고 다른 draft 줄의 배정을 바꾸지 않는다.
-      if (!input.deferSellableProjection) await this.lockAllocationBoxes(onHandChangesOf(event), trx);
+      if (!input.deferSellableProjection && !input.allocationBoxesLockedByCaller) {
+        await this.lockAllocationBoxes(onHandChangesOf(event), trx);
+      }
 
       // This repository is the final write boundary for stock ledger projection.
       // Guard here (after the idempotency claim, before projection) so direct

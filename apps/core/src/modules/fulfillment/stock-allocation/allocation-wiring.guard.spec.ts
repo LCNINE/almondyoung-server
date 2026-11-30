@@ -77,6 +77,15 @@ const SETTLE_LOCKED_CALLERS: Record<string, string> = {
     '순위 명령 — 토큰 확인·순위 쓰기와 같은 잠금 아래에서 맞춘다(withAllocationLocks body 안)',
 };
 
+/** 규칙 6 — `allocationBoxesLockedByCaller` 를 쓰는 파일과 그 까닭 */
+const BOXES_LOCKED_BY_CALLER_USERS: Record<string, string> = {
+  'modules/inventory/core/repositories/stock-event.store.ts':
+    '표시가 있으면 이벤트 머리의 상자 잠금을 건너뛴다 — tx 없이는 던진다',
+  'modules/inventory/core/services/inventory-command.service.ts': 'receive 의 입력을 createEvent 로 넘긴다',
+  'modules/inventory/inbound/kernel/inbound-receipt.kernel.ts':
+    'recordArrival 이 모든 줄의 상자를 한 번에 잠근 뒤 줄마다 표시를 달아 받는다',
+};
+
 /** 규칙 3 — 판매 가능 수량을 다시 세도 맞추기를 따로 지나지 않는 파일과 그 까닭 */
 const SELLABLE_WITHOUT_SETTLE: Record<string, string> = {
   'modules/fulfillment/stock-allocation/allocation-settler.ts': '맞추기 자신 — 다시 세는 것이 맞추기의 끝걸음이다',
@@ -691,6 +700,18 @@ export class B {
         'modules/fulfillment/v.ts:2 settleLocked',
         'modules/fulfillment/v.ts:3 settleLocked',
       ]);
+    });
+  });
+
+  describe('규칙 6 — 상자를 미리 잠갔다는 표시는 입고 커널의 도착만 쓴다', () => {
+    it('allocationBoxesLockedByCaller 를 쓰는 파일은 store·command·입고 커널뿐이다', () => {
+      const users = files
+        .filter((file) => /\ballocationBoxesLockedByCaller\b/.test(codeWithoutComments(readFileSync(file, 'utf8'))))
+        .map(relOf);
+
+      expect(users.filter((path) => !BOXES_LOCKED_BY_CALLER_USERS[path])).toEqual([]);
+      // 허용 목록이 낡지 않게 — 허용한 파일은 실제로 쓴다
+      expect([...users].sort()).toEqual(Object.keys(BOXES_LOCKED_BY_CALLER_USERS).sort());
     });
   });
 

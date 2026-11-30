@@ -154,6 +154,8 @@ export class InboundReceiptKernel {
           reason: input.reason,
           journalId: journal.id,
           idempotencyKey: item.eventKey,
+          // 위에서 모든 줄의 상자를 한 번에 잠갔다 — 이벤트마다 어림 읽기 + 묶음 잠금을 또 하지 않는다
+          allocationBoxesLockedByCaller: true,
         },
         tx,
       );

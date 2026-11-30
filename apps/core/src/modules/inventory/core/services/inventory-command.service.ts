@@ -70,6 +70,8 @@ export class InventoryCommandService {
       idempotencyKey?: string;
       reason?: string;
       journalId?: string;
+      /** 부르는 쪽(입고 커널)이 이 입고로 배정이 바뀔 상자를 이미 잠갔다 — 이벤트별 상자 잠금을 건너뛴다 */
+      allocationBoxesLockedByCaller?: true;
     },
     tx?: DbTx,
   ) {
@@ -111,6 +113,7 @@ export class InventoryCommandService {
           idempotencyKey: input.idempotencyKey,
           reason: input.reason,
           journalId: input.journalId,
+          allocationBoxesLockedByCaller: input.allocationBoxesLockedByCaller,
         },
         trx,
       );
