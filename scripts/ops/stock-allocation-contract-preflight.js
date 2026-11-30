@@ -52,8 +52,11 @@ const CONTRACT_TAG = '20261130151424_drop-legacy-stock-allocation-columns';
 
       if (remaining === 0) {
         console.log('④ 지울 칼럼이 이미 없다 — contract 마이그가 적용됐다(① 건너뜀)');
+      } else if (remaining !== 5) {
+        stop = true;
+        console.log(`④ ✗ 지울 칼럼 ${remaining}/5 개만 남은 중간 상태다 — ① 건너뜀. 멈추고 사람에게`);
       } else {
-        console.log(`④ 지울 칼럼 ${remaining}/5 개가 남아 있다 — 아직 적용 전(5 가 아니면 중간 상태이니 사람에게)`);
+        console.log('④ 지울 칼럼 5/5 개가 남아 있다 — 아직 적용 전');
         const [v] = await tx`
           SELECT
             (SELECT COUNT(*) FROM fulfillment_orders WHERE stock_allocation <> 'normal')::int AS fo_stock_allocation_not_normal,
@@ -100,13 +103,15 @@ const CONTRACT_TAG = '20261130151424_drop-legacy-stock-allocation-columns';
           path.resolve(process.cwd(), 'apps/core/drizzle/meta/_journal.json'),
           path.resolve(process.cwd(), '../../../apps/core/drizzle/meta/_journal.json'),
         ].find((p) => fs.existsSync(p));
-      if (!journalPath) {
-        console.log('③ journal 을 못 찾았다 — JOURNAL_PATH 로 지정');
+      if (!journalPath || !fs.existsSync(journalPath)) {
+        stop = true;
+        console.log('③ ✗ journal 을 못 찾았다 — JOURNAL_PATH 로 지정(대기 마이그를 판정할 수 없다)');
       } else {
         const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8'));
         const pending = journal.entries.filter((e) => e.when > Number(mig.last_when)).map((e) => e.tag);
         console.log(`③ journal ${journal.entries.length} · 적용 ${mig.applied} · 대기 중 마이그:`, pending);
         if (remaining === 0) {
+          if (pending.length > 0) stop = true;
           console.log(`   ${pending.length === 0 ? '✓' : '✗'} 적용 뒤에는 대기 0 이어야 한다`);
         } else if (pending.length === 1 && pending[0] === CONTRACT_TAG) {
           console.log('   ✓ 대기 마이그는 contract 하나뿐');
