@@ -36,7 +36,7 @@ PR1 이 라이브에 배포된 뒤 PR2 가 칼럼을 DROP 한다(`deploy → mig
   - `npm run type-check` 0
   - `npx jest --maxWorkers=2` 0. 이 머신에서만 빨간 ICU 스펙 셋(admin-web 근태 둘·core `waybill-failure-text.spec.ts`)은 제외한다.
   - `npm run test:admin-web` 0
-- PR1 에는 마이그가 없다. PR2 에는 core 마이그 하나만 있고, contract 라 `deploy → migrate` 다. PR2 는 PR1 이 라이브에 배포되기 전엔 머지하지 않는다. expand 마이그와 같은 배치에 싣지 않는다.
+- PR1 에는 마이그가 없다. PR2 에는 core 마이그 하나만 있고, contract 라 `deploy → migrate` 다. PR2 는 PR1 이 라이브에 배포되기 전엔 머지하지 않는다. rebase 때 develop 에 이 마이그보다 늦게 만든 core 마이그가 있으면 이 마이그를 다시 생성한다(아니면 drizzle 가 영영 건너뛴다 — `deploy:preflight`·점검 ③ 이 잡는다). expand 마이그와 같은 배치에 싣지 않는다.
 - 통합 스펙은 스크래치 DB 에 `DATABASE_URL` 을 직접 준다. `test:core:integration:local` 러너는 쓰지 않는다. 새 DB `core_alloc_contract_scratch` 를 만들어 마이그를 적용한다:
 
   ```bash
@@ -264,13 +264,13 @@ PR1 이 develop 에 머지되면 develop 위로 다시 올린다. PR1 이 라이
 4. 배포 뒤 확인: core 로그에 `zombie-reservation-reconciliation` 크론 등록이 사라졌는지, 옛 라우트 등록 줄(`RouterExplorer … stock-priority`)이 없는지, 재고 예약 화면 «SKU»·«주문»·«요약» 모드가 뜨는지.
 5. 그다음 03:15 재고 배정 판정 로그가 «다른 줄 0»인지 확인한다.
 
-**PR2** (core, contract):
-1. PR1 이 라이브인지 태그로 확인한다.
-2. `stock-allocation-contract-preflight.js` 를 테넌트마다 돌린다 → ①②가 기준을 만족해야 한다.
-3. `deploy:preflight` → 대기 마이그가 contract 하나뿐이어야 한다(expand 와 섞이면 1 로 끝난다).
-4. `sst deploy` → ECS 롤아웃 확인 → `db:migrate -- --stage live --deployment lcnine-services --yes`. **배포가 먼저**다.
-   - `db:migrate` 는 ECS 배포가 COMPLETED(옛 태스크 0)된 뒤에만 돈다 — 새 태스크 healthy 만으로는 부족하다.
+**PR2** (core·admin-web, contract. 두 앱은 순서 무관 — 옛 admin-web 은 빠진 필드를 '-'·SKU 대조로 처리한다. 마이그는 core):
+1. PR1 이 라이브인지 태그로 확인한다. 테넌트마다(`DB_NAME`) `scripts/ops/stock-allocation-contract-preflight.js` 를 돌려 exit 0 이어야 한다(④ 5/5 남음, ① 0 이어야 하는 넷 0, ② 뷰 없음, ③ 대기 = 이 마이그 하나, ⑤ 지울 객체 다섯 있고 새 CHECK 는 아직 없음).
+2. `npm run deploy:preflight -- --stage live` → 대기 마이그가 contract 하나뿐이어야 한다. lcnine-services 가 contract 로 «deploy → migrate» 로 판정된다(expand 와 섞이면 1 로 끝난다).
+3. `sst deploy` → core ECS 배포 COMPLETED 확인: `aws ecs describe-services --cluster <cluster> --services <core service> --query 'services[0].deployments[].[status,rolloutState,runningCount]'` 가 PRIMARY 하나·`COMPLETED` 뿐이어야 한다(옛 ACTIVE 0 — 새 태스크 healthy 만으로는 부족하다). 이름은 `sst` 출력·콘솔에서 찾는다(계획에 적지 않는다). **배포가 먼저**다.
+4. 한가한 시간에(03:15 판정 크론·배치 출고 작업 시간대를 피한다) 점검 스크립트를 **한 번 더** 돌리고 `npm run db:migrate -- --stage live --deployment lcnine-services --yes`.
+   - 마이그는 테넌트마다 한 트랜잭션으로 커밋까지 `fulfillment_orders`·`fulfillment_order_items`(FK 를 지우며)·`stock_reservations`·`shipment_lines` 에 ACCESS EXCLUSIVE 를 쥔다 — 잠금 대기 동안 출고 읽기·쓰기가 뒤에 줄 선다(최악 수십 초). 마이그 첫 줄 `SET LOCAL lock_timeout = '10s'`(저장소 선례; drizzle migrate 가 대기 마이그를 한 트랜잭션으로 돌려 SET LOCAL 이 유효하다)가 무한정 줄 서는 것을 막는다.
    - migrate 뒤에 PR1 체크아웃으로 돌리는 일회성 ops 스크립트는 금지다(스키마가 지운 칼럼을 INSERT·SELECT 에 싣는다).
-   - `ADD CONSTRAINT … CHECK` 는 ACCESS EXCLUSIVE 로 표를 훑는다. 맞추기 트랜잭션 뒤에 줄을 서지 않게 마이그 SQL 앞에 `SET lock_timeout = '5s'` 를 두거나 한가한 시간에 돈다(생성 SQL 에 손으로 넣을지는 Task 7 구현자가 판단한다. «생성 SQL 을 손대지 말라»는 CLAUDE.md 규칙은 이미 적용된 마이그에 대한 것이다).
-5. 점검 스크립트를 다시 돌려 ④ «적용됨»을 본다. `--mark-deployed`, 태그.
-6. 되돌리기: PR2 migrate 뒤에는 PR2 이후 코드로만 되돌린다. PR1 태그를 포함해 PR2 이전 이미지는 drizzle 가 지운 칼럼을 INSERT·SELECT 에 싣기 때문에(드리즐은 스키마의 모든 칼럼을 열 목록에 싣는다) 출고 전체가 멈춘다. migrate 전에는 직전 태그로 되돌려도 안전하다.
+5. 어느 테넌트가 잠금 타임아웃·교착으로 실패하면 그 테넌트만 통째로 롤백된다(이력 행 없음) → `--tenant <slug>` 로 다시 돌리거나 `db:migrate` 를 다시 돈다(적용된 테넌트는 건너뛴다). 섞인 상태에서도 PR2 코드는 정상이다(칼럼을 부르지 않는다). 그 사이 `deploy:preflight` 는 테넌트 버전 차이로 1 을 낸다 — 정상.
+6. 테넌트마다 점검 스크립트 → ④ «적용됨»·대기 0. **모든 테넌트가 끝난 뒤에만** `--mark-deployed`·태그.
+7. 되돌리기: PR2 migrate 뒤에는 PR2 이후 코드로만 되돌린다. PR1 태그를 포함해 PR2 이전 이미지는 drizzle 가 지운 칼럼을 INSERT·SELECT 에 싣기 때문에(드리즐은 스키마의 모든 칼럼을 열 목록에 싣는다) 출고 전체가 멈춘다. migrate 전에는 직전 태그로 되돌려도 안전하다.
