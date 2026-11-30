@@ -24,7 +24,7 @@ export default function FulfillmentsListTemplate() {
 
   return (
     <Container>
-      <Header title="출고주문" />
+      <Header title="상자 찾기" />
       <ConsolidationBoardBanner />
       <FulfillmentsTable />
     </Container>

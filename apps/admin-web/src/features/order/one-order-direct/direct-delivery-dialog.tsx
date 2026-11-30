@@ -247,7 +247,7 @@ function TakeoverForm({ data, orderText, busy, locked, onSend }: FormProps) {
       toast.success(
         result.dispatched
           ? `${orderText} 공급처 직배송으로 발송 완료했어요.`
-          : `${orderText} 공급처에 맡겼어요. 송장을 받으면 출고 준비 «직배송 송장 기다림»에서 넣어 주세요.`
+          : `${orderText} 공급처에 맡겼어요. 송장을 받으면 송장 출력 «직배송 송장 기다림»에서 넣어 주세요.`
       );
     });
   };
@@ -313,7 +313,7 @@ function TakeoverForm({ data, orderText, busy, locked, onSend }: FormProps) {
         disabled={locked}
         onCarrier={setCarrier}
         onTrackingNo={setTrackingNo}
-        hint="송장을 아직 못 받았으면 비워 두세요. 맡김만 기록되고, 받으면 출고 준비 «직배송 송장 기다림»에서 넣어요."
+        hint="송장을 아직 못 받았으면 비워 두세요. 맡김만 기록되고, 받으면 송장 출력 «직배송 송장 기다림»에서 넣어요."
         error={
           showErrors && halfTracking
             ? '택배사와 송장번호를 함께 넣거나 둘 다 비워 주세요.'

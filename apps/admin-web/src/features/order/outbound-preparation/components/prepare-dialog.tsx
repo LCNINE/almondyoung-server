@@ -423,7 +423,7 @@ export function PrepareDialog({
               <Link
                 href={`/order/outbound-batches?batchId=${encodeURIComponent(progress.batchId)}`}
               >
-                출고 배치 열기
+                출고 진행 열기
               </Link>
             </Button>
           )}
@@ -451,7 +451,7 @@ function failureHeading({
   const missing = total - inBatch;
 
   if (unsure) {
-    return `${total}상자는 준비하지 못했어요. 배치에 담겼는지는 «출고 배치 열기»에서 확인해 주세요.`;
+    return `${total}상자는 준비하지 못했어요. 배치에 담겼는지는 «출고 진행 열기»에서 확인해 주세요.`;
   }
 
   if (missing === 0) {
@@ -547,7 +547,7 @@ function BatchHandoff({
             {closed === 'completed'
               ? '이 배치는 이미 출고를 마쳤어요.'
               : '이 배치는 취소됐어요.'}{' '}
-            남은 상자는 출고 준비에서 새로 준비해 주세요.
+            남은 상자는 송장 출력에서 새로 준비해 주세요.
           </p>
         ) : (
           <ol className="list-decimal space-y-1 pl-5">

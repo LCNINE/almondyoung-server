@@ -36,6 +36,9 @@ describe('출고 메뉴 배지', () => {
     expect(
       renderToStaticMarkup(createElement(OutboundPreparationMenuBadge))
     ).toContain('>3<');
+    expect(
+      renderToStaticMarkup(createElement(OutboundPreparationMenuBadge))
+    ).toContain('송장 출력 대기 3건');
   });
 
   it('출고 준비할 게 없으면 그리지 않는다', () => {
@@ -54,5 +57,8 @@ describe('출고 메뉴 배지', () => {
     expect(
       renderToStaticMarkup(createElement(ConsolidationMenuBadge))
     ).toContain('>2<');
+    expect(
+      renderToStaticMarkup(createElement(ConsolidationMenuBadge))
+    ).toContain('묶음정리 대기 2건');
   });
 });

@@ -30,6 +30,7 @@ import {
   type VariantLookup,
 } from '../../lib/bulk-order-csv';
 import { describeSaveError } from '../../lib/manual-order';
+import { OrderInputTabs } from '../../order-input-tabs';
 
 type SaveResult =
   | { status: 'saved'; orderId?: string }
@@ -237,7 +238,10 @@ export default function ManualBulkOrderPage() {
     <div className="p-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">주문입력(수동/대량)</h1>
+          <h1 className="text-2xl font-bold">1-1 주문입력</h1>
+          <div className="mt-2">
+            <OrderInputTabs current="bulk" />
+          </div>
           <p className="text-sm text-muted-foreground">
             CSV 로 여러 주문을 한 번에 저장합니다. 수기·기타 채널로 저장되고,
             저장된 주문은 출고 대기열에 등록됩니다. 이 화면의 결과 내역은

@@ -289,7 +289,7 @@ export function ShipmentActions({
     if (nextStatus === 'completed' || nextStatus === 'succeeded') {
       toast.success(
         done === 'recall' && !isSupplier
-          ? '출고를 되돌렸어요 — 출고 준비에서 다시 준비하면 새 송장을 받아요'
+          ? '출고를 되돌렸어요 — 송장 출력에서 다시 준비하면 새 송장을 받아요'
           : `${actionLabel} 완료`
       );
     } else {

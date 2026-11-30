@@ -157,7 +157,7 @@ describe('waybillErrorMessage', () => {
     ],
     [
       'WAYBILL_NOT_DISPATCHABLE: shipment draft',
-      '계획을 확정한 상자만 송장을 발급할 수 있어요. 출고 준비 화면에서 다시 준비하세요.',
+      '계획을 확정한 상자만 송장을 발급할 수 있어요. 송장 출력 화면에서 다시 준비하세요.',
     ],
     [
       'WAYBILL_TRANSIENT_CAP_EXCEEDED (3)',

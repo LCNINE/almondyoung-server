@@ -28,7 +28,7 @@ describe('recallNoticeOf', () => {
     expect(notice?.title).toContain('출고를 되돌렸어요 · 택배사 인계 실패');
     expect(notice?.lines).toEqual([
       '돌려받은 상품은 «출고 재작업존» 재고로 잡혀 있어요.',
-      '출고 준비에서 다시 준비하면 새 송장을 받아 다시 배치에 담아요.',
+      '송장 출력에서 다시 준비하면 새 송장을 받아 다시 배치에 담아요.',
     ]);
   });
 

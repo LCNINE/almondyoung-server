@@ -23,7 +23,7 @@ export function blockerText(
     case 'recovery':
       return '확인이 필요한 상자예요. 상자 상세에서 먼저 정리해 주세요.';
     case 'drop_shipped':
-      return '원래 공급처가 보내는 상품이 들어 있어요. 직배 운영 화면에서 처리해 주세요.';
+      return '원래 공급처가 보내는 상품이 들어 있어요. 직배 발송 화면에서 처리해 주세요.';
     case 'sellmate_handed_over':
       return '셀메이트로 넘긴 주문이라 셀메이트가 보내요. 공급처에도 맡기면 두 번 나가요.';
     case 'recipient_incomplete':

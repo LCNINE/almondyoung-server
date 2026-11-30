@@ -414,7 +414,7 @@ function PreparationWarehouse({
   return (
     <div className="space-y-6 p-4">
       <div>
-        <h1 className="text-lg font-semibold">출고 준비</h1>
+        <h1 className="text-lg font-semibold">3-1 송장 출력</h1>
         <p className="text-sm text-muted-foreground">
           창고를 고르면 오늘 보낼 상자를 한 번에 준비해요.
         </p>
@@ -542,7 +542,7 @@ function PreparationWarehouse({
       )}
       {canRead && warehouseId && summary.isLoading && (
         <p role="status" className="text-sm text-muted-foreground">
-          출고 준비 내역을 불러오고 있어요.
+          송장 출력 내역을 불러오고 있어요.
         </p>
       )}
       {!canRead ? (
@@ -554,7 +554,7 @@ function PreparationWarehouse({
         )
       ) : summary.isError ? (
         <div role="alert" className="space-y-2">
-          <p className="text-sm">출고 준비 내역을 불러오지 못했어요.</p>
+          <p className="text-sm">송장 출력 내역을 불러오지 못했어요.</p>
           <Button variant="outline" onClick={() => void summary.refetch()}>
             다시 불러오기
           </Button>

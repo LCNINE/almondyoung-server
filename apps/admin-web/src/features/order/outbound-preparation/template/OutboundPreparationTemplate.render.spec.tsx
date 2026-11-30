@@ -411,7 +411,7 @@ describe('OutboundPreparationTemplate', () => {
     expect(screen.getByText(/송장 발급 35\/35/)).toBeTruthy();
     expect(screen.getByText(/출고 배치에 담기 35\/35/)).toBeTruthy();
     expect(
-      screen.getByRole('link', { name: '출고 배치 열기' }).getAttribute('href')
+      screen.getByRole('link', { name: '출고 진행 열기' }).getAttribute('href')
     ).toBe('/order/outbound-batches?batchId=batch-1');
   });
 
@@ -531,7 +531,7 @@ describe('OutboundPreparationTemplate', () => {
     await start();
 
     expect(await screen.findByText('35상자를 준비하지 못했어요')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: '출고 배치 열기' })).toBeNull();
+    expect(screen.queryByRole('link', { name: '출고 진행 열기' })).toBeNull();
     expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull();
     expect(screen.getByRole('button', { name: '닫기' })).toBeTruthy();
   });
@@ -1258,7 +1258,7 @@ describe('OutboundPreparationTemplate', () => {
     await userEvent.keyboard('{Escape}');
     expect(screen.getByRole('dialog')).toBeTruthy();
     finish(result());
-    await screen.findByRole('link', { name: '출고 배치 열기' });
+    await screen.findByRole('link', { name: '출고 진행 열기' });
   });
 
   it.each(['success', 'error'])(
@@ -1334,7 +1334,7 @@ describe('OutboundPreparationTemplate', () => {
     render(<OutboundPreparationTemplate />);
 
     expect(
-      screen.getByText('출고 준비 내역을 불러오지 못했어요.')
+      screen.getByText('송장 출력 내역을 불러오지 못했어요.')
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: '출고 준비' })).toBeNull();
     await userEvent.click(
@@ -1566,7 +1566,7 @@ describe('합포장 결과에서 넘어온 상자', () => {
     render(<OutboundPreparationTemplate />);
 
     expect(
-      await screen.findByText(/출고 준비 목록에서 이 상자를 찾지 못했어요/)
+      await screen.findByText(/송장 출력 목록에서 이 상자를 찾지 못했어요/)
     ).toBeTruthy();
     expect(screen.queryByText(/출고 준비할까요/)).toBeNull();
   });
@@ -1783,7 +1783,7 @@ describe('현장에 넘길 배치', () => {
     expect(steps(batch)).toEqual([]);
     expect(
       screen.getByText(
-        '1상자는 준비하지 못했어요. 배치에 담겼는지는 «출고 배치 열기»에서 확인해 주세요.'
+        '1상자는 준비하지 못했어요. 배치에 담겼는지는 «출고 진행 열기»에서 확인해 주세요.'
       )
     ).toBeTruthy();
   });
@@ -1909,7 +1909,7 @@ describe('현장에 넘길 배치', () => {
     const batch = await handoff();
     expect(
       await within(batch).findByText(
-        '이 배치는 이미 출고를 마쳤어요. 남은 상자는 출고 준비에서 새로 준비해 주세요.'
+        '이 배치는 이미 출고를 마쳤어요. 남은 상자는 송장 출력에서 새로 준비해 주세요.'
       )
     ).toBeTruthy();
     expect(steps(batch)).toEqual([]);
@@ -1931,7 +1931,7 @@ describe('현장에 넘길 배치', () => {
 
     expect(
       await screen.findByText(
-        '이 배치는 취소됐어요. 남은 상자는 출고 준비에서 새로 준비해 주세요.'
+        '이 배치는 취소됐어요. 남은 상자는 송장 출력에서 새로 준비해 주세요.'
       )
     ).toBeTruthy();
     expect(steps(await handoff())).toEqual([]);

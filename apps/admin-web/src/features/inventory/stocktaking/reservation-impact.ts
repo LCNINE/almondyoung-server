@@ -17,7 +17,7 @@ export function reservationImpactLines(
         .map((h) => `${h.orderNo ?? '주문번호 없음'} ${h.quantity}개`)
         .join(', ');
       parts.push(
-        `출고 준비에 들어간 주문(${holders})은 예약을 놓지 못해 ${row.missingQty}개가 모자라요. 출고 준비에서 그 주문을 배치에서 빼거나 피킹 때 결품으로 처리해 주세요.`
+        `출고 준비에 들어간 주문(${holders})은 예약을 놓지 못해 ${row.missingQty}개가 모자라요. 송장 출력에서 그 주문을 배치에서 빼거나 피킹 때 결품으로 처리해 주세요.`
       );
     }
     return `${name}: ${parts.join(' ')}`;

@@ -35,6 +35,7 @@ import { cn } from '@/lib/utils/ui';
 export default function StallBoardTemplate() {
   const searchParams = useSearchParams();
   const stageParam = searchParams.get('stage');
+  const trackView = stageParam === 'track';
   const [selected, setSelected] = useState<BoardStageKey>(() =>
     initialBoardStage(stageParam)
   );
@@ -116,11 +117,14 @@ export default function StallBoardTemplate() {
     now
   );
   const stale = header.tone === 'stale';
+  const shownStage: BoardStageKey = trackView ? 'track' : selected;
 
   return (
     <div className="flex flex-col gap-4 p-5">
       <div className="flex items-baseline justify-between gap-3">
-        <h1 className="text-xl font-bold">정체 보드</h1>
+        <h1 className="text-xl font-bold">
+          {trackView ? '4-4 발송 확인' : '정체 보드'}
+        </h1>
         <span
           className={cn(
             'text-xs text-muted-foreground',
@@ -130,14 +134,16 @@ export default function StallBoardTemplate() {
           {header.text}
         </span>
       </div>
-      <StageBand
-        cells={cells}
-        selected={selected}
-        onSelect={setSelected}
-        now={now}
-        notes={notes}
-      />
-      {selected === 'collect' ? (
+      {!trackView && (
+        <StageBand
+          cells={cells}
+          selected={selected}
+          onSelect={setSelected}
+          now={now}
+          notes={notes}
+        />
+      )}
+      {shownStage === 'collect' ? (
         <div className="flex flex-wrap gap-2 rounded-lg border bg-white px-4 py-6 text-sm">
           {collectHidden ? (
             <span className="text-muted-foreground">{collectHidden}</span>
@@ -163,9 +169,9 @@ export default function StallBoardTemplate() {
         </div>
       ) : (
         <StageOrders
-          key={selected}
-          stage={selected}
-          summary={stages.find((s) => s.stage === selected)}
+          key={shownStage}
+          stage={shownStage}
+          summary={stages.find((s) => s.stage === shownStage)}
           now={now}
           drafts={drafts}
           setDraft={(id, change) =>

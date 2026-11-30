@@ -368,7 +368,7 @@ export function preparationTargetNotice(
   canPrepare: boolean
 ): string | null {
   if (target.kind === 'missing') {
-    return '출고 준비 목록에서 이 상자를 찾지 못했어요. 이미 출고 준비를 시작했거나 목록에 아직 불러오지 않은 상자일 수 있어요.';
+    return '송장 출력 목록에서 이 상자를 찾지 못했어요. 이미 출고 준비를 시작했거나 목록에 아직 불러오지 않은 상자일 수 있어요.';
   }
 
   if (target.kind === 'review') {

@@ -123,7 +123,7 @@ export default function MatchingTemplate() {
   return (
     <FilterProvider>
       <Container>
-        <Header title="매칭체크" right={<NameMatchButton />} />
+        <Header title="1-2 자동매칭" right={<NameMatchButton />} />
         <MatchingContent />
       </Container>
     </FilterProvider>

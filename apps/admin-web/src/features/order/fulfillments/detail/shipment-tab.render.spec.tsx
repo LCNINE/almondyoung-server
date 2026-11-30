@@ -943,7 +943,7 @@ describe('운송장 영역은 지금 쓸 송장과 다음 작업을 먼저 보�
     show('planned', history);
 
     const current = screen.getByRole('region', { name: '지금 쓸 송장' });
-    expect(current.textContent).toContain('다음: 출고 준비');
+    expect(current.textContent).toContain('다음: 송장 출력');
     expect(
       screen
         .getByRole('link', { name: '이 상자 출고 준비' })
