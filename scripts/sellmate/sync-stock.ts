@@ -50,6 +50,7 @@ import postgres, { Sql } from 'postgres';
 import { readRows, detectColumns, chunk } from './parse';
 import { excludedReason } from './excluded';
 import { applyStockDelta, BUCHEON_WAREHOUSE_ID } from './stock-delta';
+import { SETTLE_NEXT_STEP } from './settle-next';
 import { reconcileInitExists, SYNC_REFUSAL_AFTER_INIT } from './reconcile/reconcile-store';
 
 const ALLOW_MISSING = process.env.ALLOW_MISSING === '1' || process.env.ALLOW_MISSING === 'true';
@@ -320,6 +321,7 @@ async function main() {
       );
     }
     console.log(`\n✅ 동기화 완료: ${result.applied}건 조정.`);
+    if (result.applied > 0) console.log(SETTLE_NEXT_STEP);
 
     if (result.matchedChanged.length && !SKIP_SELLABLE_CHECK) {
       console.error(

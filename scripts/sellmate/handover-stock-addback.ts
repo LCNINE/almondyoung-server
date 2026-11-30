@@ -34,6 +34,7 @@ import * as path from 'path';
 import postgres, { Sql } from 'postgres';
 import { chunk, readRows } from './parse';
 import { applyStockDelta } from './stock-delta';
+import { SETTLE_NEXT_STEP } from './settle-next';
 import { reconcileInitExists, SYNC_REFUSAL_AFTER_INIT } from './reconcile/reconcile-store';
 import { parseStockRows, StockCount, StockParseError } from './sync-stock';
 
@@ -496,6 +497,7 @@ async function main(): Promise<void> {
       console.log(`\n⚠️  매칭된 SKU ${result.matched}개의 재고가 바뀌었다 — sellable 은 갱신하지 않았다. 이어서:`);
       console.log('   bash scripts/sellmate/run.sh live recalc-sellable .');
     }
+    if (result.changed > 0) console.log(SETTLE_NEXT_STEP);
   } finally {
     await sql.end();
   }

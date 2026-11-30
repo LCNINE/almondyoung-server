@@ -52,6 +52,11 @@ DATABASE_URL=postgres://... DRY_RUN=1 npx tsx scripts/sellmate/sync-stock.ts app
 
 # 실제 반영 (import 먼저 돌려 SKU 가 존재해야 함)
 DATABASE_URL=postgres://... npx tsx scripts/sellmate/sync-stock.ts apps/core/tmp/
+
+# 이어서 재고 배정 맞추기 — sync 는 원장을 직접 써서 배정을 맞추지 않는다
+# (같은 날 close-shipped-shipments 를 돌린다면 그 뒤에. docs/runbooks/selmate-stock-pipeline.md Ⓖ)
+DATABASE_URL=postgres://... npx tsx scripts/ops/settle-stock-allocation.ts            # dry-run
+DATABASE_URL=postgres://... npx tsx scripts/ops/settle-stock-allocation.ts --apply
 ```
 
 ## 재실행/idempotency · 무결성
@@ -191,6 +196,9 @@ T(컷오버) 뒤 매일 저녁, 셀메이트 쪽 변화(마켓 주문·취소·�
 # 2. 미리보기 → 반영 (업로드 CSV 가 만들어진다)
 bash scripts/sellmate/run.sh live evening-reconcile apply apps/core/tmp/<받은 CSV>
 bash scripts/sellmate/run.sh live evening-reconcile apply apps/core/tmp/<받은 CSV> --apply
+# 2-b. 재고 배정 맞추기 — apply 는 원장을 직접 써서 배정을 맞추지 않는다
+bash scripts/sellmate/run.sh live ../ops/settle-stock-allocation            # dry-run
+bash scripts/sellmate/run.sh live ../ops/settle-stock-allocation --apply
 # 3. 업로드 CSV 를 셀메이트 «재고 수정» 에 올린다
 # 4. 셀메이트에서 재고 현황 CSV 를 «다시» 받는다 (새 파일)
 # 5. 판정 → 확정

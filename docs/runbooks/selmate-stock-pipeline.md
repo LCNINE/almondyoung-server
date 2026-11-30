@@ -5,6 +5,7 @@
 - **Ⓐ 재고 동기화 (일일)** — 재고량을 WMS 로 강제 동기화하고 변동분 이벤트를 재발행해 **품절 처리**가 돌게 한다.
 - **Ⓑ 예약 정리 (일일, Ⓐ 직전)** — Medusa 에 영원히 남는 예약(reservation)을 걷어내고 `reserved` 카운터를 예약 원장과 정합시킨다. 안 하면 재고가 이중으로 깎인다.
 - **Ⓒ 상자 종결 (일일, Ⓐ 직후)** — core 에 열린 채 남은 출고 상자를 닫고 거기 붙들린 예약을 푼다. Ⓑ 가 Medusa 쪽이라면 Ⓒ 는 **core 쪽 같은 병**이다.
+- **Ⓖ 재고 배정 맞추기 (일일, Ⓒ 다음)** — Ⓐ·Ⓒ 처럼 원장·예약을 직접 쓰는 스크립트는 재고 배정을 맞추지 않는다. 그 뒤에 한 번 맞춰 기다리던 주문이 재고를 받게 한다.
 - **①③ 입고예정 (재고 동기화 때마다)** — 셀메이트 CSV 의 `입고예정일` 을 core 발주 라인으로 넣고(①) Medusa 로 옮겨(③) **스토어프론트에 입고예정일을 표시**한다.
 - **Ⓓ 기한 지난 발주 종결 (수시, ③ 직전)** — 예정일이 지났는데 미수령인 발주 라인을 잔량 포기로 닫는다. 안 하면 ③ 이 볼 후보가 과거로 오염된다.
 - **Ⓔ 선반 위치 (재고 동기화 때마다, Ⓐ 다음)** — 셀메이트 CSV 의 `상품위치` 를 core `sku_shelf_positions` 에 넣는다. **한진 송장 품목 줄의 `[CC-02-02]` 위치가 여기서 나온다.** 빼먹으면 새 상품·옮긴 상품의 송장에 `[RECEIVING_DEFAULT]` 가 찍힌다.
@@ -23,6 +24,7 @@
    │ Ⓐ import-products → sync-stock → recalc-sellable   (재고 동기화 + 이벤트 발행)
    │      ↑ 반영값 = 현재재고 − 미발송주문수
    │ Ⓒ close-shipped-shipments  (core 유령 예약 해제 — Ⓐ 다음)
+   │ Ⓖ settle-stock-allocation  (재고 배정 맞추기 — Ⓒ 다음, scripts/ops)
    │ Ⓔ load-shelf-positions     (상품위치 → sku_shelf_positions, 송장 품목 줄 위치 — Ⓐ 다음)
    │ Ⓕ build-location-master    (새 선반 코드 → 판매 창고 로케이션 — Ⓔ 다음)
    ▼
@@ -554,9 +556,15 @@ core 에서 `SHIPMENT_LINE` 예약이 풀리는 경로는 출고 확정(`consume
 예약을 빼지 않는다. 그래서 **"재고 16개인데 판매 가능 수량 0 · 구성 SKU 재고 부족"** 이라는 모순된 화면이 된다.
 두 숫자는 같은 SKU 의 서로 다른 지표다.
 
-**순서가 중요하다 — 상자를 먼저 닫고 예약을 푼다.** 재시도 워커
-(`FulfillmentOrderReservationRetryWorker`, 10초 주기)의 후보 조건이 `shipment.status = 'draft'` 라,
-예약만 풀면 풀어준 재고를 같은 유령 라인이 도로 먹는다. 스크립트가 이 순서를 지킨다.
+**순서가 중요하다 — 상자를 먼저 닫고 예약을 푼다.** 재고 배정은 draft 상자의 줄을 수요로 보고, 입력이 바뀌는
+트랜잭션에서 맞춘다(예전의 10초 재시도 워커는 없어졌다). 예약만 풀고 상자를 draft 로 두면 그 SKU 의 다음 맞추기가
+풀어준 재고를 같은 유령 줄에 도로 준다. 스크립트가 이 순서를 지킨다.
+이 스크립트는 예약을 직접 풀 뿐 맞추지 않는다 — 풀린 재고를 기다리던 주문이 받게 **이어서 Ⓖ 재고 배정 맞추기**를 돌린다.
+
+**`mark-core-shipped` 를 돌렸으면 바로 Ⓒ.** `mark-core-shipped.sql.js` 는 출고주문 항목의 `shipped_qty` 를 채우고 상자는
+draft 로 둔다 — Ⓒ 가 닫기 전까지 그 출고주문은 불변식(ACTIVE_LINE_QUANTITY)이 깨진 채다. 그 사이 맞추기가 그 draft 줄의
+배정을 바꾸려 하면 409 `FULFILLMENT_INVARIANT_VIOLATION` 으로 실패하고, 그 SKU 의 입고·차감·새 주문 열기가 통째로 막힌다
+(core 로그에 «재고 배정 맞추기: 상자 …» 줄이 남는다). 그래서 순서는 **`mark-core-shipped` → 바로 Ⓒ → Ⓖ** 다. 맞추기 앞에 Ⓒ.
 
 **무엇을 남기나**: 한 상자에 걸린 FO 가 **전부** terminal(shipped/completed/canceled)일 때만 닫는다.
 합배송으로 진행 중 FO 가 하나라도 섞여 있으면 살아있는 출고 지시라 건드리지 않는다.
@@ -586,6 +594,26 @@ SELECT count(*) AS 막힌_SKU, coalesce(sum(v.on_hand_qty),0) AS 묶인_실재�
 Ⓒ 는 **매일 치우는 것**이지 원인을 없애는 게 아니다. 근인을 없애려면
 `mark-core-shipped.js` 가 출고 반영할 때 상자도 함께 닫아야 한다. 그 전까지는 Ⓒ 를 빼먹으면
 그날 출고분만큼 다시 쌓인다 (2026-09-09 실측: 정리 몇 시간 뒤 이미 상자 5개 / 예약 30행 재적체).
+
+## Ⓖ 재고 배정 맞추기 (일일, Ⓒ 다음) — `scripts/ops/settle-stock-allocation.ts`
+
+재고 배정(어느 주문의 상자가 재고를 쥐는가)은 앱의 명령이 입력(재고·주문·순위)이 바뀌는 트랜잭션 안에서 맞춘다.
+주기적으로 다시 잡는 워커는 없다. 그런데 Ⓐ `sync-stock`·Ⓒ `close-shipped-shipments`·`handover-stock-addback`·
+`retire-conflict-skus`·저녁 맞추기 `apply` 는 원장·예약을 raw SQL 로 직접 써서 **맞추지 않는다** — 그대로 두면 기다리던
+주문이 늘어난(풀린) 재고를 받지 못하고, 판매 가능 수량이 그만큼 높게 나간다. **그래서 이 스크립트들을 돌린 뒤에는
+맞추기 명령을 돌린다.** 그 스크립트들의 끝 안내에 «👉 다음: 재고 배정 맞추기» 줄이 찍힌다.
+
+```bash
+bash scripts/sellmate/run.sh live ../ops/settle-stock-allocation            # 🔍 dry-run — 판정 요약만(쓰지 않음)
+bash scripts/sellmate/run.sh live ../ops/settle-stock-allocation --apply    # ✅ 키마다 맞추고 다시 판정
+```
+
+- `run.sh` 가 `DATABASE_URL` 을 넣는다(스크립트 머리 주석의 `DATABASE_URL=… npx tsx scripts/ops/settle-stock-allocation.ts` 와 같다).
+  테넌트마다 core DB 가 따로다 — DB 마다 한 번.
+- 작업에 들어간 상자(출고 지시 뒤)의 예약은 움직이지 않는다. 멱등 — 다시 돌리면 실패한 키·그 사이 생긴 차이만 움직인다.
+- 실패한 키가 있거나 끝 판정(«다른 줄»·«떠돌이 예약»)이 0 이 아니면 exit 1 — 다시 `--apply`.
+- **Ⓒ 다음에 돌린다.** 실패 꼬리표에 `FULFILLMENT_INVARIANT_VIOLATION` 이 있으면 출고주문 불변식이 깨진 상자가 그 키를
+  막은 것이다(위 Ⓒ «`mark-core-shipped` 를 돌렸으면 바로 Ⓒ») — `close-shipped-shipments` 를 먼저 돌리고 다시.
 
 ## ① 입고예정 적재 — 폐지 (#1240)
 
@@ -1011,9 +1039,11 @@ A-3 은 variant 20,748개를 전부 재계산하지만 **값이 바뀐 것만 �
    apply 후 **Medusa 응답 캐시(1시간) → 스토어프론트 캐시 순서로** 깬다. 순서가 반대면 stale 이 다시
    굳어 헛수고다 (Ⓑ 섹션 "반영은 캐시 2겹" 참조)
 2. `Ⓐ import-products` → `sync-stock` → `recalc-sellable` → 재고 동기화 + 이벤트 발행
-   2-B. **`Ⓒ close-shipped-shipments`** ← Ⓐ 직후. core 에 열린 채 남은 상자를 닫고 유령 예약을 푼다.
+   2-B. **`Ⓒ close-shipped-shipments`** ← Ⓐ 직후(주문수집의 `mark-core-shipped` 를 돌렸으면 그 직후). core 에 열린 채 남은 상자를 닫고 유령 예약을 푼다.
    빼먹으면 실재고가 있는 상품이 계속 품절로 나간다. 끝나고 출력된 `VARIANT_IDS` 로 `recalc-sellable` 한 번 더.
-   2-C. **`Ⓔ load-shelf-positions` → `Ⓕ build-location-master`** ← Ⓐ 다음. 선반 위치 갱신 후 새 칸이 있으면 로케이션을 만든다.
+   2-C. **`Ⓖ settle-stock-allocation`** ← Ⓒ 다음. dry-run → `--apply`. Ⓐ·Ⓒ 는 원장·예약을 직접 써서 재고 배정을 맞추지 않는다.
+   빼먹으면 기다리던 주문이 재고를 못 받고 판매 가능 수량이 높게 나간다.
+   2-D. **`Ⓔ load-shelf-positions` → `Ⓕ build-location-master`** ← Ⓐ 다음. 선반 위치 갱신 후 새 칸이 있으면 로케이션을 만든다.
 3. `② match-sku-to-variant` — `--rule A --apply` → `--rule B --report` 검토 → `--limit 20 --apply` 검증(admin "매칭됨" 확인) → 전체 `--apply`
 4. **`②-B` 한국상품 `pre_stock_sellable`(선판매) 적용** ← 빼먹으면 한국상품이 품절된다
    (+ `②-C` 표에 예외 브랜드가 있으면 같이 다시 걸 것 — 신규 매칭분에는 안 걸려 있다)
@@ -1023,14 +1053,14 @@ A-3 은 variant 20,748개를 전부 재계산하지만 **값이 바뀐 것만 �
 
 **3→4→5 는 세트다.** 3 만 하고 4 를 빼면 한국상품이 품절되고, 5 를 빼면 아무것도 반영되지 않는다.
 
-**일일 운영은 Ⓑ → Ⓐ → Ⓒ → Ⓔ → Ⓕ** 다 (주문수집과 같이). ② 는 신규매칭이 생겼을 때.
+**일일 운영은 Ⓑ → Ⓐ → Ⓒ → Ⓖ → Ⓔ → Ⓕ** 다 (주문수집과 같이 — `mark-core-shipped` 를 돌렸으면 그 직후 Ⓒ). ② 는 신규매칭이 생겼을 때.
 Ⓑ 는 Medusa 예약, Ⓒ 는 core 예약 — **둘 다 있어야 한쪽만 풀린 채 품절로 남지 않는다.**
 
 ## Claude 에게 시키는 법
 
 다음처럼 요청하면 이 런북대로 진행한다:
 
-- "셀메이트 재고 동기화 돌려줘 `<csv>`" → **Ⓑ → Ⓐ → Ⓒ → Ⓔ → Ⓕ** (clear-reservations → A-1→A-2→A-3 → close-shipped-shipments → 영향 variant recalc → load-shelf-positions → build-location-master). Ⓐ-0 제외 목록은 스크립트가 자동 적용
+- "셀메이트 재고 동기화 돌려줘 `<csv>`" → **Ⓑ → Ⓐ → Ⓒ → Ⓖ → Ⓔ → Ⓕ** (clear-reservations → A-1→A-2→A-3 → close-shipped-shipments → 영향 variant recalc → settle-stock-allocation → load-shelf-positions → build-location-master). Ⓐ-0 제외 목록은 스크립트가 자동 적용
 - "재고가 셀메이트랑 다른데?" → ① `sync-stock` dry-run 으로 Core 대조(변동없음이면 Core 는 정상) → ② **Ⓑ 예약 누적** 확인 → ③ 미매칭 여부
 - **"`Medusa product not found` 가 잔뜩 떴어" / "재고동기화 했는데 며칠째 반영이 안 돼"** → 「반영이 늦을 때」의
   **대량 상품등록 절** — 신규 등록 상품의 재고 이벤트가 Medusa 상품 생성보다 먼저 처리된 **순서 문제**다.

@@ -164,7 +164,7 @@
 > 이 절의 `sync-stock` 이 **마지막**이고, 4-4 의 `init --apply` 뒤에는 스크립트가 스스로 거절한다(`init` 이 남기는 가드).
 > 4-4 전에 멈추면 아직 되돌릴 수 있다(다음 날 다시 시작). 4-4 뒤에 멈추면 앞으로만 간다.
 
-순서는 `selmate-stock-pipeline.md` «전체 그림» 그대로다: Ⓑ → Ⓐ → Ⓔ → Ⓕ. 모든 명령은 저장소 루트, 터널 필요. `run.sh` 의 `aws` 호출은 sst 와 같은 기본 프로필(로그인 세션)을 쓴다.
+순서는 `selmate-stock-pipeline.md` «전체 그림» 그대로다: Ⓑ → Ⓐ → Ⓖ → Ⓔ → Ⓕ (Ⓒ 는 T 에 멈춘다 — 4-5). 모든 명령은 저장소 루트, 터널 필요. `run.sh` 의 `aws` 호출은 sst 와 같은 기본 프로필(로그인 세션)을 쓴다.
 
 ### 4-1. Ⓑ Medusa 예약 정리 → 투영 T 설정 (#1247)
 
@@ -214,6 +214,15 @@ bash scripts/sellmate/run.sh live sync-stock <재고 CSV>                  # ⛔
 - `sync-stock` 이 **exit 2**(매칭된 SKU 재고 바뀜)로 끝나면 짝으로 `bash scripts/sellmate/run.sh live recalc-sellable .`(🔍 `DRY_RUN=1` 먼저).
 - 음수 재고 오류면 `CLAMP_NEGATIVE=1` 로 다시(`scripts/sellmate/LAUNCH.md` §4).
 - 실패 시: import·sync 는 단일 트랜잭션이라 중간 실패는 전부 롤백이다. 원인을 고쳐 **같은 파일로** 다시 돈다. core 에 없는 품목으로 멈추면 import 를 먼저 돌렸는지 본다(`ALLOW_MISSING=1` 은 쓰지 않는다 — 그 품목은 저녁 맞추기의 짝 못 지음이 된다).
+
+이어서 **Ⓖ 재고 배정 맞추기** — `sync-stock` 은 원장을 직접 써서 재고 배정을 맞추지 않는다(`selmate-stock-pipeline.md` Ⓖ):
+
+```bash
+bash scripts/sellmate/run.sh live ../ops/settle-stock-allocation            # 🔍 판정 요약
+bash scripts/sellmate/run.sh live ../ops/settle-stock-allocation --apply    # ✅
+```
+
+- 실패 꼬리표 `FULFILLMENT_INVARIANT_VIOLATION` 은 셀메이트 출고 반영 뒤 닫히지 않은 상자가 그 키를 막은 것이다. T 뒤에는 Ⓒ 단독 실행이 금지라(4-5) 그 키는 §7 `close-sellmate-leftovers` 뒤에 다시 `--apply` 한다.
 
 ### 4-3. Ⓔ 선반 위치 → Ⓕ 로케이션 마스터 — 마지막
 
@@ -389,6 +398,9 @@ T 이전 자사몰 주문(넘긴 주문)은 **셀메이트가 끝까지 내보�
 # 1. 셀메이트 재고 현황 CSV 받기(§3 과 같은 법) → apps/core/tmp/<날짜>/  (mkdir -p)
 bash scripts/sellmate/run.sh live evening-reconcile apply apps/core/tmp/<날짜>/<받은 CSV>            # 🔍 품목별 차이·올릴 값
 bash scripts/sellmate/run.sh live evening-reconcile apply apps/core/tmp/<날짜>/<받은 CSV> --apply    # ✅ 원장 반영 + 업로드 CSV
+# 2-b. 재고 배정 맞추기 — apply 는 원장을 직접 써서 배정을 맞추지 않는다(selmate-stock-pipeline.md Ⓖ)
+bash scripts/sellmate/run.sh live ../ops/settle-stock-allocation            # 🔍
+bash scripts/sellmate/run.sh live ../ops/settle-stock-allocation --apply    # ✅
 # 3. 출력에 찍힌 업로드 CSV(기본 apps/core/tmp/sellmate-reconcile-<회차>-upload.csv)를 셀메이트 «재고 수정»
 #    (재고관리 > 재고 조사 > 재고 수정, 창고 «(기본)부천 물류창고», 바코드 A열·수량 B열 — §1 의 확인 결과)에 올린다
 #    → 결과 창의 «입력성공 N건» 과 오류 줄을 본다
@@ -574,7 +586,7 @@ npx tsx scripts/ops/emergency-outbound/index.ts prepare --stage live --warehouse
 | 상자별 지금 단계 | 정체 보드 판정 `order-progress.judge-sql.ts` `judgedShipmentsSql` + `shipmentScopeSql` — 단계 판정은 이 한 벌이다 | — |
 | 수집 | channel_adapter `order_collection_failures` 의 `quarantined` 행(사유 `reason`) | 격리 화면 다시 넣기 |
 | 출고주문 대기열 | core `fulfillment_order_creation_backlogs` — `awaiting_matching`(줄별 사유 `failure_details.missingLines`)·`failed`(`failure_reason`). 행이 아예 없으면 `fulfillment-workflow-gate.service.ts` `shouldEnqueueFo` | 매칭(`/order/matching`) |
-| 예약 | `fulfillment-order-reservation-retry.worker.ts` — draft 상자, 가용재고가 있을 때만 다시 잡는다 | 출고 준비 «있는 것만 먼저», 정체 보드 나눠 보내기 |
+| 예약 | 재고 배정 `stock-allocation/allocate.ts`(순서)·`allocation-settler.ts`(맞추기) — 입력이 바뀌는 트랜잭션에서 맞춘다(주기 워커는 없다). 원장·예약을 직접 쓰는 스크립트 뒤에는 맞추기 명령(`scripts/ops/settle-stock-allocation.ts`)을 돌린다. 어긋남은 판정자 `stock-allocation.judge.ts` | 순위 바꾸기(보류·우선), 출고 준비 «있는 것만 먼저», 정체 보드 나눠 보내기 |
 | 출고 준비 분류 | `outbound-preparation.reader.ts`·`outbound-preparation-classify.ts`, 정보 부족은 `needs-info.ts` `needsInfoIssues`. 셀메이트 넘김(`loadSellmateShipmentIds`)은 화면에서 빠진다(§6) | — |
 | 계획 확정 | `ShipmentPlanningService.plan` 의 `assert*` 순서 | 배송 프로필(`/inventory/delivery-profiles`), 상자 상세 수취인 수정 |
 | 송장 발급 | `WaybillManager.issueForShipment`·`resumeActive`. 교착(`WAYBILL_NEEDS_REVIEW`) = 활성 `pending`/`allocated` 행의 `manifest_version`·`recipient_hash` 가 상자와 다름 — 해시는 TS(`recipientHashOf`)로만 계산된다. SQL 로는 못 본다 | 상자 상세 멈춘 송장 패널(#1241) |
