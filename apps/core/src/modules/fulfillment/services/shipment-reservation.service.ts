@@ -193,7 +193,7 @@ export async function lockShipmentConnectedComponentGraph(
     .where(inArray(wmsTables.shipmentLines.fulfillmentOrderItemId, fulfillmentOrderItemIds));
   const initialSignature = membershipSignature(initialFoiMembership, initialComponentLines);
 
-  // 표마다 한 문장 — id 오름차순으로 잠근다(LockRows 가 Sort 위).
+  // 표마다 한 문장 — `ORDER BY id … FOR UPDATE` 라 id 오름차순으로 잠근다(계획은 Sort 또는 pkey 훑기 위 LockRows).
   await tx
     .select({ id: wmsTables.fulfillmentOrderItems.id })
     .from(wmsTables.fulfillmentOrderItems)
@@ -558,7 +558,7 @@ export class ShipmentReservationService {
   /**
    * `syncReservationProjection` 을 상자 여럿에 한 번에 한다 — 문장 수가 상자 수에 비례하지 않는다.
    * 상자 하나라도 줄이 없으면 NotFoundException. 다시 투영한 출고주문 id(정렬·중복 없음)를 돌려준다.
-   * 쓰기 전에 줄·상자를 id 순 한 문장으로 먼저 잠근다(이미 쥔 행이면 바로 지난다).
+   * 쓰기 전에 상자·줄을 id 순 한 문장씩 먼저 잠근다(이미 쥔 행이면 바로 지난다). 상자가 하나면 상자 잠금 문장은 건너뛴다.
    */
   async syncReservationProjections(shipmentIds: readonly string[], tx: DbTx, at?: Date): Promise<string[]> {
     const uniqueShipmentIds = [...new Set(shipmentIds)].sort();
@@ -595,7 +595,9 @@ export class ShipmentReservationService {
       reservedByLine.set(row.shipmentLineId, (reservedByLine.get(row.shipmentLineId) ?? 0) + row.quantity);
     }
     // 잠금 순서: 출고주문 항목 → 상자 → 줄. 한 문장으로 쓰면 그 문장이 훑는 순서로 잠기므로 id 순 잠금을 먼저 잡는다.
-    await this.lockShipmentsInOrder(uniqueShipmentIds, tx);
+    // 상자가 하나면 상자들 사이에 지킬 순서가 없어 건너뛴다 — 그 행은 끝의 last_updated 쓰기가 잠근다(develop 의 상자 하나짜리 투영과 같다).
+    // 줄은 상자 하나에도 여럿일 수 있어 그대로 잠근다.
+    if (uniqueShipmentIds.length > 1) await this.lockShipmentsInOrder(uniqueShipmentIds, tx);
     await tx
       .select({ id: wmsTables.shipmentLines.id })
       .from(wmsTables.shipmentLines)
@@ -632,7 +634,10 @@ export class ShipmentReservationService {
     return fulfillmentOrderIds;
   }
 
-  /** 상자들을 id 오름차순 한 문장으로 잠근다(LockRows 가 Sort 위). 이미 쥔 행이면 바로 지난다. */
+  /**
+   * 상자들을 id 오름차순 한 문장으로 잠근다 — `ORDER BY id … FOR UPDATE` 라 id 오름차순으로 잠근다(계획은 Sort 또는 pkey 훑기 위 LockRows).
+   * 이미 쥔 행이면 바로 지난다.
+   */
   private async lockShipmentsInOrder(sortedShipmentIds: readonly string[], tx: DbTx): Promise<void> {
     await tx
       .select({ id: wmsTables.shipments.id })
@@ -675,7 +680,8 @@ export class ShipmentReservationService {
   async bumpReservationVersions(shipmentIds: readonly string[], tx: DbTx): Promise<void> {
     const uniqueShipmentIds = [...new Set(shipmentIds)].sort();
     if (uniqueShipmentIds.length === 0) return;
-    await this.lockShipmentsInOrder(uniqueShipmentIds, tx);
+    // 상자가 하나면 UPDATE 한 문장이 그 한 행만 잠근다 — 지킬 순서가 없어 id 순 잠금 문장을 건너뛴다.
+    if (uniqueShipmentIds.length > 1) await this.lockShipmentsInOrder(uniqueShipmentIds, tx);
     await tx
       .update(wmsTables.shipments)
       .set({
