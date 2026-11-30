@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
-import { eq, and, getTableColumns, sum, SQL } from 'drizzle-orm';
+import { eq, and, sum, SQL } from 'drizzle-orm';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
 import { readWarehouseAvailability } from '../availability/warehouse-availability';
 
@@ -13,12 +13,12 @@ export interface Reservation {
   warehouseId: string;
   quantity: number;
   status: string;
-  fulfillmentOrderItemId: string | null;
   shipmentLineId: string | null;
   /** 상자 줄 예약이면 그 줄의 출고주문 항목의 출고주문 — 화면이 그 주문의 순위를 바꾼다. 다른 대상의 예약은 null */
   fulfillmentOrderId: string | null;
-  timeoutAt: Date | null;
   reason: string | null;
+  stateReason: string | null;
+  invalidatedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -69,7 +69,10 @@ export class UnifiedReservationService {
     return this.confirmedReservationsWhere(db, and(...conditions));
   }
 
-  /** 확정 예약 행 전부 + 상자 줄 예약이면 그 줄의 출고주문(출고 테이블은 읽기만 한다) */
+  /**
+   * 확정 예약 행 + 상자 줄 예약이면 그 줄의 출고주문(출고 테이블은 읽기만 한다).
+   * 칼럼을 이름으로 고른다 — 표 전체를 펼치면 지울 칼럼(3단계 contract)까지 읽게 된다.
+   */
   private async confirmedReservationsWhere(
     db: DbTx | DbService<typeof wmsSchema>['db'],
     where: SQL | undefined,
@@ -77,8 +80,20 @@ export class UnifiedReservationService {
     const reservations = wmsTables.stockReservations;
     const rows = await db
       .select({
-        ...getTableColumns(reservations),
+        id: reservations.id,
+        targetType: reservations.targetType,
+        targetId: reservations.targetId,
+        skuId: reservations.skuId,
+        warehouseId: reservations.warehouseId,
+        quantity: reservations.quantity,
+        status: reservations.status,
+        shipmentLineId: reservations.shipmentLineId,
         fulfillmentOrderId: wmsTables.fulfillmentOrderItems.fulfillmentOrderId,
+        reason: reservations.reason,
+        stateReason: reservations.stateReason,
+        invalidatedAt: reservations.invalidatedAt,
+        createdAt: reservations.createdAt,
+        updatedAt: reservations.updatedAt,
       })
       .from(reservations)
       .leftJoin(

@@ -46,26 +46,12 @@ export class ReservationDto {
   status: string;
 
   @ApiProperty({
-    description: 'Fulfillment Order Item ID',
-    example: '550e8400-e29b-41d4-a716-446655440004',
-    nullable: true,
-  })
-  fulfillmentOrderItemId: string | null;
-
-  @ApiProperty({
     description: '상자 줄 예약이면 그 줄의 출고주문 — 순위 명령의 대상. 다른 대상의 예약은 null',
     example: '550e8400-e29b-41d4-a716-446655440005',
     nullable: true,
     type: String,
   })
   fulfillmentOrderId: string | null;
-
-  @ApiProperty({
-    description: '예약 만료 시간',
-    example: '2025-10-21T10:00:00Z',
-    nullable: true,
-  })
-  timeoutAt: Date | null;
 
   @ApiProperty({
     description: '예약 사유',

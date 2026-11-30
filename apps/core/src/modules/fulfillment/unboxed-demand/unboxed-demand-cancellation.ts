@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, eq, inArray, or } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { DbService, InjectTypedDb } from '@app/db';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { reprojectFulfillmentOrders } from '../fulfillment-order/fulfillment-order-projection';
@@ -40,7 +40,7 @@ export class UnboxedDemandCancellation {
         .where(inArray(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, foIds))
         .orderBy(wmsTables.fulfillmentOrderItems.id)
         .for('update');
-      await this.assertNoConfirmedReservations(foIds, items, trx);
+      await this.assertNoConfirmedReservations(items, trx);
 
       const statusByFo = new Map(fos.map((fo) => [fo.id, fo.status]));
       return items.map((item) => this.toDemandItem(item, statusByFo.get(item.fulfillmentOrderId) ?? ''));
@@ -177,37 +177,28 @@ export class UnboxedDemandCancellation {
     };
   }
 
-  private async assertNoConfirmedReservations(foIds: string[], items: FoiRow[], trx: DbTx): Promise<void> {
+  /** 예약은 상자 줄에만 걸린다 — 이 항목들의 상자 줄에 걸린 확정 예약이 하나라도 있으면 상자 전 수요가 아니다. */
+  private async assertNoConfirmedReservations(items: FoiRow[], trx: DbTx): Promise<void> {
+    if (items.length === 0) return;
     const [found] = await trx
       .select({
         id: wmsTables.stockReservations.id,
-        targetType: wmsTables.stockReservations.targetType,
-        targetId: wmsTables.stockReservations.targetId,
-        fulfillmentOrderItemId: wmsTables.stockReservations.fulfillmentOrderItemId,
+        fulfillmentOrderItemId: wmsTables.shipmentLines.fulfillmentOrderItemId,
       })
       .from(wmsTables.stockReservations)
+      .innerJoin(wmsTables.shipmentLines, eq(wmsTables.shipmentLines.id, wmsTables.stockReservations.shipmentLineId))
       .where(
         and(
-          eq(wmsTables.stockReservations.status, 'confirmed'),
-          or(
-            inArray(
-              wmsTables.stockReservations.fulfillmentOrderItemId,
-              items.map((item) => item.id),
-            ),
-            and(
-              eq(wmsTables.stockReservations.targetType, 'FULFILLMENT_ORDER'),
-              inArray(wmsTables.stockReservations.targetId, foIds),
-            ),
+          inArray(
+            wmsTables.shipmentLines.fulfillmentOrderItemId,
+            items.map((item) => item.id),
           ),
+          eq(wmsTables.stockReservations.status, 'confirmed'),
         ),
       )
       .limit(1);
     if (found) {
-      // FOI id 로 걸린 행은 target 이 FO 가 아닐 수 있다 — 점검을 돌린 FO 를 FOI 에서 거꾸로 찾아 적는다.
-      const foId =
-        found.targetType === 'FULFILLMENT_ORDER'
-          ? found.targetId
-          : (items.find((item) => item.id === found.fulfillmentOrderItemId)?.fulfillmentOrderId ?? found.targetId);
+      const foId = items.find((item) => item.id === found.fulfillmentOrderItemId)?.fulfillmentOrderId;
       throw new Error(
         `Unboxed fulfillment order ${foId} has confirmed reservations — unboxed demand carries no reservation (reservation ${found.id})`,
       );

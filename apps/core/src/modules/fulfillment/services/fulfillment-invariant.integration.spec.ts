@@ -112,6 +112,32 @@ describeIfDb('fulfillment-invariant (PostgreSQL locks and read-only reconciliati
     });
   });
 
+  it('상자 줄이 없는 출고주문을 검사해도 예약 읽기에서 실패하지 않는다', async () => {
+    await inRollbackTx(async (tx) => {
+      const f = await fixture(tx);
+      // 주문당 출고주문은 하나다(uq_fulfillment_orders_sales_order) — 상자 없는 출고주문은 다른 주문에 둔다
+      const [otherOrder] = await tx
+        .insert(wmsTables.salesOrders)
+        .values({
+          channelOrderId: `invariant-unboxed-${randomUUID()}`,
+          salesChannel: 'medusa',
+          shippingAddress: {},
+          orderDate: new Date(),
+        })
+        .returning();
+      const [unboxedFo] = await tx
+        .insert(wmsTables.fulfillmentOrders)
+        .values({ salesOrderId: otherOrder.id, warehouseId: f.warehouse.id })
+        .returning();
+      // 상자 줄이 없으니 항목 수량은 취소로 끝나 있어야 보존식이 맞는다
+      await tx
+        .insert(wmsTables.fulfillmentOrderItems)
+        .values({ fulfillmentOrderId: unboxedFo.id, skuId: f.sku.id, qty: 3, canceledQty: 3 });
+
+      await expect(invariant.assertFulfillmentOrders([unboxedFo.id], tx)).resolves.toBeUndefined();
+    });
+  });
+
   it('holds an exact FOI FOR UPDATE lock until the mutation transaction ends', async () => {
     const f = await db.transaction((tx) => fixture(tx as unknown as DbTx));
     let releaseOwner!: () => void;
