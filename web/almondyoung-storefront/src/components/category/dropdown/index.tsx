@@ -11,7 +11,7 @@ import {
   NavigationMenuList,
   NavigationMenuTrigger,
 } from "@/components/ui/navigation-menu"
-import type { StoreProductCategoryTree } from "@/lib/types/medusa-category"
+import type { MenuCategory } from "@/domains/category/utils/menu-category"
 import { cn } from "@/lib/utils"
 import {
   CategoryDropdownTrigger,
@@ -20,7 +20,7 @@ import {
 import { MegaMenu } from "./mega-menu"
 
 interface CategoryDropdownProps {
-  categories: StoreProductCategoryTree[]
+  categories: MenuCategory[]
   variant?: CategoryDropdownVariant
 }
 

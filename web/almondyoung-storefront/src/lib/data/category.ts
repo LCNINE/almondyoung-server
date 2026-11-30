@@ -1,4 +1,5 @@
 import "server-only"
+import { toMenuCategories } from "@/domains/category/utils/menu-category"
 import {
   getCategoryByHandle,
   listCategories,
@@ -32,4 +33,9 @@ export const getCategoryByHandleCached = (segments: string[]) =>
  */
 export const listRootCategoriesCached = cache(async () =>
   listCategories({ parent_category_id: "null" })
+)
+
+/** 메가메뉴용으로 줄인 최상위 트리. 한 렌더에서 같은 객체를 돌려줘야 HTML 에 한 번만 실린다 */
+export const listMenuCategoriesCached = cache(async () =>
+  toMenuCategories(await listRootCategoriesCached())
 )

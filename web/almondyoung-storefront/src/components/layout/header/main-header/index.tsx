@@ -5,7 +5,7 @@ import { SearchCombobox } from "@/components/search/search-combobox"
 import { SearchSheet } from "@/components/search/search-sheet"
 import LocalizedClientLink from "@/components/shared/localized-client-link"
 import { HomeQuickLinks } from "@/domains/home/components/quick-links"
-import { listRootCategoriesCached } from "@/lib/data/category"
+import { listMenuCategoriesCached } from "@/lib/data/category"
 import { getTranslations } from "next-intl/server"
 import Image from "next/image"
 import { Logo } from "./logo"
@@ -13,14 +13,14 @@ import { AccountMenu } from "./user-actions"
 import { MobileAuthLinks, UserInfo } from "./user-info"
 import { TopNoticeBar } from "../top-notice-bar"
 
-type Categories = Awaited<ReturnType<typeof listRootCategoriesCached>>
+type Categories = Awaited<ReturnType<typeof listMenuCategoriesCached>>
 
 export async function MainHeader() {
   const t = await getTranslations("header.utility")
   let categories: Categories = []
 
   try {
-    categories = await listRootCategoriesCached()
+    categories = await listMenuCategoriesCached()
   } catch (error) {
     console.error("[MainHeader] Failed to load categories:", error)
   }
