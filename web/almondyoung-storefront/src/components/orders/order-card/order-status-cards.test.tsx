@@ -161,6 +161,40 @@ afterEach(async () => {
 })
 
 describe("status cards and order actions", () => {
+  it.each([OrderDetailsDesktop, OrderDetailsMobile])(
+    "주문 반품 내역은 옵션 이름과 값을 표시한다",
+    async (Details) => {
+      const orderWithOptions = {
+        ...order,
+        items: (order.items ?? []).map((item) =>
+          item.id === "a"
+            ? {
+                ...item,
+                variant: {
+                  title: "SKU-001",
+                  options: [{ option: { title: "굵기" }, value: "0.20" }],
+                },
+              }
+            : item
+        ),
+      } as HttpTypes.StoreOrder
+
+      await render(
+        <Details order={orderWithOptions} countryCode="kr" returns={[ret]} />
+      )
+
+      const returnsSection = Array.from(
+        container.querySelectorAll("section")
+      ).find(
+        (section) =>
+          section.getAttribute("aria-label") === mypage.order.returns.title
+      )
+      expect(returnsSection?.querySelector("li")?.textContent).toContain(
+        "반품 상품 - 굵기: 0.20"
+      )
+    }
+  )
+
   it("목록에서도 인쇄 제작 중 취소 불가 사유를 보여 준다", async () => {
     await render(
       <OrderActions

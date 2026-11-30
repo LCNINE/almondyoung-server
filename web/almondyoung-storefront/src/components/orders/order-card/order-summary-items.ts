@@ -85,6 +85,9 @@ export function mapOrderSummaryItems(
     const returnText = returnStatus
       ? returnStatusText(returnStatus, item.quantity ?? 0, tList)
       : null
+    const optionLabel = item.variant?.options
+      ?.map((option) => `${option.option?.title}: ${option.value}`)
+      .join(" / ")
 
     return {
       id: item.id,
@@ -101,8 +104,9 @@ export function mapOrderSummaryItems(
       ...(quantityDiscount > 0
         ? { discountNote: tList("quantityDiscount", { amount: quantityDiscount.toLocaleString() }) }
         : {}),
-      options:
-        item.variant?.title && item.variant.title !== "Default"
+      options: optionLabel
+        ? [optionLabel]
+        : item.variant?.title && item.variant.title !== "Default"
           ? [item.variant.title]
           : [],
       variantId: item.variant_id ?? undefined,

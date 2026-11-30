@@ -111,6 +111,9 @@ function ProductItem({
   const { total, originalTotal, hasReducedPrice } = calcItemPrice(item)
 
   const handle = item.product?.handle
+  const optionLabel = item.variant?.options
+    ?.map((option) => `${option.option?.title}: ${option.value}`)
+    .join(" / ")
 
   const summary = (
     <>
@@ -162,7 +165,7 @@ function ProductItem({
             </Badge>
             <span className="text-[13px] text-gray-600 lg:text-sm">
               {t("optionLine", {
-                value: variant_title ?? subtitle ?? t("optionDefault"),
+                value: optionLabel || (variant_title ?? subtitle ?? t("optionDefault")),
                 quantity,
               })}
             </span>

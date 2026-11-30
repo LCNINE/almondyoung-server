@@ -35,6 +35,57 @@ const ret = (overrides: Partial<CustomerReturn> = {}): CustomerReturn => ({
 })
 
 describe("mapOrderSummaryItems", () => {
+  it("옵션 이름과 값을 품번 대신 표시한다", () => {
+    const orderWithOptions = {
+      id: "order-options",
+      items: [
+        {
+          id: "option-item",
+          title: "테스트 상품",
+          quantity: 1,
+          unit_price: 1000,
+          total: 1000,
+          variant: {
+            title: "SKU-001",
+            options: [
+              { option: { title: "굵기" }, value: "0.20" },
+              { option: { title: "컬" }, value: "JC" },
+              { option: { title: "길이" }, value: "7mm" },
+            ],
+          },
+        },
+      ],
+    } as unknown as HttpTypes.StoreOrder
+
+    expect(mapOrderSummaryItems(orderWithOptions, [], t)[0].options).toEqual([
+      "굵기: 0.20 / 컬: JC / 길이: 7mm",
+    ])
+  })
+
+  it("옵션 관계 정보가 없으면 기존 variant 제목을 표시한다", () => {
+    const orderWithoutOptions = {
+      id: "order-without-options",
+      items: [
+        {
+          id: "missing-options",
+          title: "테스트 상품",
+          quantity: 1,
+          variant: { title: "SKU-001" },
+        },
+        {
+          id: "empty-options",
+          title: "테스트 상품",
+          quantity: 1,
+          variant: { title: "SKU-002", options: [] },
+        },
+      ],
+    } as unknown as HttpTypes.StoreOrder
+
+    const options = mapOrderSummaryItems(orderWithoutOptions, [], t).map((item) => item.options)
+
+    expect(options).toEqual([["SKU-001"], ["SKU-002"]])
+  })
+
   it("keeps original returned-line prices, partial quantities and review eligibility", () => {
     const items = mapOrderSummaryItems(order, [ret()], t, { a: "/review/a" })
     const groups = groupOrderItems(items, "상품 준비 중")

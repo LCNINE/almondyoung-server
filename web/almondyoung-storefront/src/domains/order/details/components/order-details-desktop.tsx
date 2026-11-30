@@ -362,7 +362,9 @@ export const OrderDetailsDesktop = ({
             items={(order.items ?? []).map((i) => ({
               id: i.id,
               title: i.title,
-              variantTitle: i.variant?.title ?? null,
+              variantTitle: (i.variant?.options
+                ?.map((option) => `${option.option?.title}: ${option.value}`)
+                .join(" / ") || i.variant?.title) ?? null,
             }))}
           />
         </div>
