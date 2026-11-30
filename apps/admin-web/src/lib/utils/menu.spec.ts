@@ -198,7 +198,9 @@ describe('admin menu navigation', () => {
     const paths = new Set<string>();
     const collect = (items: MenuItem[]) => {
       for (const item of items) {
-        if (item.path) paths.add(item.path);
+        if (item.path) {
+          paths.add(item.path);
+        }
         collect(item.children ?? []);
       }
     };

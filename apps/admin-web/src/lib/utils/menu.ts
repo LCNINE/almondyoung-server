@@ -27,8 +27,13 @@ export interface MenuItem {
 
 /** 단계 묶음은 `STEP 1. 제목`, 번호 항목은 `1-1. 제목`으로 그린다. */
 export function menuLabel(item: MenuItem): string {
-  if (item.step !== undefined) return `STEP ${item.step}. ${item.title}`;
-  if (item.no) return `${item.no}. ${item.title}`;
+  if (item.step !== undefined) {
+    return `STEP ${item.step}. ${item.title}`;
+  }
+
+  if (item.no) {
+    return `${item.no}. ${item.title}`;
+  }
 
   return item.title;
 }
@@ -918,7 +923,9 @@ export function getActiveMenuAndItem(
         const samePath =
           base === currentPath || item.alsoActiveOn?.includes(currentPath);
 
-        if (samePath && (withQuery ? sameQuery : query === '')) return item;
+        if (samePath && (withQuery ? sameQuery : query === '')) {
+          return item;
+        }
       }
 
       if (item.children) {

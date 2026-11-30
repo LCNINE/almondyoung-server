@@ -35,30 +35,14 @@ import {
 } from '@/components/ui/sidebar';
 import { SidebarMenuItemRecursive } from './sidebar-menu-item';
 import { MenuItemBadges } from './menu-item-badges';
+import { MenuItemTitle } from './menu-item-title';
+import { useCollapsedGroups } from './use-collapsed-groups';
 
 interface AppSidebarProps {
   activeMenu: string;
   activeItem?: string;
   onItemClick: (item: MenuItem) => void;
   onMenuChange: (menuId: string) => void;
-}
-
-// 특정 아이템의 부모 경로를 찾는 함수
-function findParentPath(
-  items: MenuItem[],
-  targetId: string,
-  path: string[] = []
-): string[] | null {
-  for (const item of items) {
-    if (item.id === targetId) {
-      return path;
-    }
-    if (item.children) {
-      const found = findParentPath(item.children, targetId, [...path, item.id]);
-      if (found) return found;
-    }
-  }
-  return null;
 }
 
 function FlyoutItems({
@@ -72,7 +56,9 @@ function FlyoutItems({
     if (item.children?.length) {
       return (
         <div key={item.id} className="py-1">
-          <p className="px-2 py-1 text-xs font-medium text-muted-foreground">{item.title}</p>
+          <p className="flex items-center gap-2 px-2 py-1 text-xs font-medium text-muted-foreground">
+            <MenuItemTitle item={item} tone="sheet" />
+          </p>
           <div className="pl-2">
             <FlyoutItems items={item.children} onItemClick={onItemClick} />
           </div>
@@ -82,8 +68,8 @@ function FlyoutItems({
 
     if (!item.path || item.isComingSoon) {
       return (
-        <span key={item.id} className="block px-2 py-1.5 text-sm text-muted-foreground">
-          {item.title}
+        <span key={item.id} className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground">
+          <MenuItemTitle item={item} tone="sheet" />
         </span>
       );
     }
@@ -95,7 +81,7 @@ function FlyoutItems({
         onClick={() => onItemClick(item)}
         className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
       >
-        {item.title}
+        <MenuItemTitle item={item} tone="sheet" />
         <MenuItemBadges item={item} />
       </Link>
     );
@@ -112,7 +98,6 @@ export function AppSidebar({
   const { state, peek, setPeeking } = useSidebar();
   const [flyoutMenu, setFlyoutMenu] = useState<string | null>(null);
   const pathname = usePathname();
-  const [expandedItems, setExpandedItems] = useState<string[]>([]);
   const [browsingAll, setBrowsingAll] = useState(false);
 
   useEffect(() => {
@@ -130,26 +115,11 @@ export function AppSidebar({
     ? mainMenus.filter((menu) => filterMenuItems(menu.children, permissions).length > 0)
     : [];
 
-  // activeItem이 변경될 때 부모 메뉴들을 자동으로 펼침
-  useEffect(() => {
-    if (activeItem && currentMenu) {
-      const parentPath = findParentPath(currentMenu.children, activeItem);
-      if (parentPath && parentPath.length > 0) {
-        setExpandedItems((prev) => {
-          const newExpanded = new Set([...prev, ...parentPath]);
-          return Array.from(newExpanded);
-        });
-      }
-    }
-  }, [activeItem, currentMenu]);
-
-  const toggleExpanded = (itemId: string) => {
-    setExpandedItems((prev) =>
-      prev.includes(itemId)
-        ? prev.filter((id) => id !== itemId)
-        : [...prev, itemId]
-    );
-  };
+  const { collapsedItems, toggleCollapsed } = useCollapsedGroups(
+    currentMenu?.children,
+    activeItem,
+    pathname
+  );
 
   // 배지는 그 메뉴가 보이는 사람에게만 조회한다 — 권한 없는 사람이 셸에서 403 을 내지 않게.
   const canSeeOrderStats = useCan(['order.order.read']);
@@ -323,15 +293,15 @@ export function AppSidebar({
                 </button>
                 {getMenuInfo()}
               </div>
-              <SidebarGroup className="pt-0">
-                <SidebarMenu>
+              <SidebarGroup className="px-0 pt-0">
+                <SidebarMenu className="gap-0">
                   {visibleChildren.map((item) => (
                     <SidebarMenuItemRecursive
                       key={item.id}
                       item={item}
                       activeItem={activeItem}
-                      expandedItems={expandedItems}
-                      onToggleExpanded={toggleExpanded}
+                      collapsedItems={collapsedItems}
+                      onToggleExpanded={toggleCollapsed}
                       onItemClick={onItemClick}
                     />
                   ))}

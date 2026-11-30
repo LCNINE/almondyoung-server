@@ -5,9 +5,11 @@
 
 import Link from 'next/link';
 import { ChevronRight, Folder, FileText } from 'lucide-react';
+import { cn } from '@/lib/utils/ui';
 import { type MenuItem } from '@/lib/utils/menu';
 import { Badge } from '@/components/ui/badge';
 import { MenuItemBadges } from './menu-item-badges';
+import { MenuItemTitle } from './menu-item-title';
 import { IconComponent } from '@/lib/utils/icons';
 import {
   Collapsible,
@@ -25,7 +27,7 @@ import {
 interface SidebarMenuItemRecursiveProps {
   item: MenuItem;
   activeItem?: string;
-  expandedItems: string[];
+  collapsedItems: string[];
   onToggleExpanded: (itemId: string) => void;
   onItemClick: (item: MenuItem) => void;
   level?: number;
@@ -34,18 +36,21 @@ interface SidebarMenuItemRecursiveProps {
 export function SidebarMenuItemRecursive({
   item,
   activeItem,
-  expandedItems,
+  collapsedItems,
   onToggleExpanded,
   onItemClick,
   level = 0,
 }: SidebarMenuItemRecursiveProps) {
   const hasChildren = item.children && item.children.length > 0;
-  const isExpanded = expandedItems.includes(item.id);
+  const isExpanded = !collapsedItems.includes(item.id);
   const isActive = activeItem === item.id;
   const isComingSoon = item.isComingSoon;
 
-  // 아이콘 렌더링 헬퍼
   const renderIcon = () => {
+    if (item.step !== undefined) {
+      return null;
+    }
+
     if (item.icon) {
       return <IconComponent name={item.icon} className="size-4 shrink-0" />;
     }
@@ -55,7 +60,20 @@ export function SidebarMenuItemRecursive({
     return <FileText className="size-4 shrink-0" />;
   };
 
-  // 최상위 메뉴 아이템 (level 0)
+  const titleClassName =
+    'flex min-w-0 flex-1 items-center gap-2 group-data-[collapsible=icon]:hidden';
+  const rowClassName =
+    'h-[38px] rounded-none bg-[hsl(217_33%_21%)] px-3.5 font-semibold hover:bg-sidebar-accent data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold';
+  const subRowClassName = cn(
+    'h-9 translate-x-0 rounded-none border-b border-[hsl(217_33%_21%)] pr-3.5',
+    level === 1 ? 'pl-[22px]' : 'pl-[34px]'
+  );
+  const subLeafClassName = cn(
+    subRowClassName,
+    'data-[active=true]:bg-primary data-[active=true]:text-white data-[active=true]:hover:bg-primary data-[active=true]:hover:text-white'
+  );
+  const subListClassName = 'm-0 translate-x-0 gap-0 border-l-0 p-0';
+
   if (level === 0) {
     if (hasChildren) {
       return (
@@ -69,11 +87,11 @@ export function SidebarMenuItemRecursive({
               <SidebarMenuButton
                 tooltip={item.title}
                 disabled={isComingSoon}
-                className="font-semibold"
+                className={rowClassName}
               >
                 {renderIcon()}
-                <span className="group-data-[collapsible=icon]:hidden">
-                  {item.title}
+                <span className={titleClassName}>
+                  <MenuItemTitle item={item} tone="sidebar" />
                 </span>
                 <ChevronRight className="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90 group-data-[collapsible=icon]:hidden" />
                 {isComingSoon && (
@@ -87,13 +105,13 @@ export function SidebarMenuItemRecursive({
               </SidebarMenuButton>
             </CollapsibleTrigger>
             <CollapsibleContent>
-              <SidebarMenuSub>
+              <SidebarMenuSub className={subListClassName}>
                 {item.children?.map((child) => (
                   <SidebarMenuItemRecursive
                     key={child.id}
                     item={child}
                     activeItem={activeItem}
-                    expandedItems={expandedItems}
+                    collapsedItems={collapsedItems}
                     onToggleExpanded={onToggleExpanded}
                     onItemClick={onItemClick}
                     level={level + 1}
@@ -115,12 +133,12 @@ export function SidebarMenuItemRecursive({
             isActive={isActive}
             tooltip={item.title}
             disabled={isComingSoon}
-            className="font-semibold"
+            className={rowClassName}
           >
             <Link href={item.path} onClick={() => onItemClick(item)}>
               {renderIcon()}
-              <span className="group-data-[collapsible=icon]:hidden">
-                {item.title}
+              <span className={titleClassName}>
+                <MenuItemTitle item={item} tone="sidebar" />
               </span>
               {isComingSoon && (
                 <Badge
@@ -138,12 +156,12 @@ export function SidebarMenuItemRecursive({
             isActive={isActive}
             tooltip={item.title}
             disabled={isComingSoon}
-            className="font-semibold"
+            className={rowClassName}
             onClick={() => onItemClick(item)}
           >
             {renderIcon()}
-            <span className="group-data-[collapsible=icon]:hidden">
-              {item.title}
+            <span className={titleClassName}>
+              <MenuItemTitle item={item} tone="sidebar" />
             </span>
             {isComingSoon && (
               <Badge
@@ -172,10 +190,15 @@ export function SidebarMenuItemRecursive({
           <CollapsibleTrigger asChild>
             <SidebarMenuSubButton
               aria-disabled={isComingSoon}
-              className={isComingSoon ? 'opacity-50 pointer-events-none' : ''}
+              className={cn(
+                subRowClassName,
+                isComingSoon && 'opacity-50 pointer-events-none'
+              )}
             >
               <ChevronRight className="size-3 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
-              <span>{item.title}</span>
+              <span className="flex min-w-0 flex-1 items-center gap-2">
+                <MenuItemTitle item={item} tone="sidebar" />
+              </span>
               {isComingSoon && (
                 <Badge variant="secondary" className="ml-auto text-xs">
                   준비중
@@ -184,13 +207,13 @@ export function SidebarMenuItemRecursive({
             </SidebarMenuSubButton>
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <SidebarMenuSub>
+            <SidebarMenuSub className={subListClassName}>
               {item.children?.map((child) => (
                 <SidebarMenuItemRecursive
                   key={child.id}
                   item={child}
                   activeItem={activeItem}
-                  expandedItems={expandedItems}
+                  collapsedItems={collapsedItems}
                   onToggleExpanded={onToggleExpanded}
                   onItemClick={onItemClick}
                   level={level + 1}
@@ -207,9 +230,15 @@ export function SidebarMenuItemRecursive({
   return (
     <SidebarMenuSubItem>
       {item.path && !isComingSoon ? (
-        <SidebarMenuSubButton asChild isActive={isActive}>
+        <SidebarMenuSubButton
+          asChild
+          isActive={isActive}
+          className={subLeafClassName}
+        >
           <Link href={item.path} onClick={() => onItemClick(item)}>
-            <span>{item.title}</span>
+            <span className="flex min-w-0 flex-1 items-center gap-2">
+              <MenuItemTitle item={item} tone="sidebar" />
+            </span>
             <MenuItemBadges item={item} />
           </Link>
         </SidebarMenuSubButton>
@@ -217,10 +246,15 @@ export function SidebarMenuItemRecursive({
         <SidebarMenuSubButton
           isActive={isActive}
           aria-disabled={isComingSoon}
-          className={isComingSoon ? 'opacity-50 pointer-events-none' : ''}
+          className={cn(
+            subLeafClassName,
+            isComingSoon && 'opacity-50 pointer-events-none'
+          )}
           onClick={() => !isComingSoon && onItemClick(item)}
         >
-          <span>{item.title}</span>
+          <span className="flex min-w-0 flex-1 items-center gap-2">
+            <MenuItemTitle item={item} tone="sidebar" />
+          </span>
           {isComingSoon && (
             <Badge variant="secondary" className="ml-auto text-xs">
               준비중

@@ -24,6 +24,7 @@ import { usePermissions } from '@/hooks/use-permission';
 import { filterMenuItems } from '@/lib/auth/screen-access';
 import { mainMenus, type MainMenu, type MenuItem } from '@/lib/utils/menu';
 import { MenuItemBadges } from './menu-item-badges';
+import { MenuItemTitle } from './menu-item-title';
 
 const iconMap: Record<string, React.ElementType> = {
   Users,
@@ -56,7 +57,7 @@ function NavSection({
   depth: number;
   onNavigate: (path: string, menuId?: string) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(true);
   const hasChildren = item.children && item.children.length > 0;
   const isActive = activeItem === item.id;
 
@@ -66,7 +67,7 @@ function NavSection({
         onClick={() => item.path && !item.isComingSoon && onNavigate(item.path)}
         disabled={!item.path || item.isComingSoon}
         className={cn(
-          'w-full flex items-center gap-1.5 text-left px-3 py-2 text-sm rounded-md transition-colors',
+          'w-full flex min-h-10 items-center gap-1.5 text-left px-3 py-2 text-sm rounded-md transition-colors',
           depth === 2 && 'pl-6',
           depth === 3 && 'pl-9',
           isActive
@@ -76,10 +77,10 @@ function NavSection({
             'opacity-40 cursor-not-allowed hover:bg-transparent'
         )}
       >
-        <span>
-          {item.title}
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <MenuItemTitle item={item} tone="sheet" />
           {item.isComingSoon && (
-            <span className="ml-1.5 text-xs text-gray-400">(준비중)</span>
+            <span className="shrink-0 text-xs text-gray-400">(준비중)</span>
           )}
         </span>
         <MenuItemBadges item={item} />
@@ -98,7 +99,9 @@ function NavSection({
           'text-gray-500 font-medium hover:bg-gray-50'
         )}
       >
-        <span>{item.title}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <MenuItemTitle item={item} tone="sheet" />
+        </span>
         <ChevronDown
           className={cn(
             'w-3.5 h-3.5 transition-transform shrink-0',
