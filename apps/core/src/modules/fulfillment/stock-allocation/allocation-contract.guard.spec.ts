@@ -79,16 +79,42 @@ const SQL_WORDS = new Set([
   'as',
 ]);
 
-/** 파일 안에서 `stock_reservations` 를 여는 별칭(테이블 이름 그대로 쓰는 경우 포함) */
+/** 예약 표를 여는 자리 — 이름 그대로(`stock_reservations`)이거나 drizzle 보간(`${t.stockReservations}`·`${wmsTables.stockReservations}`) */
+const RESERVATION_TABLE = String.raw`(?:\bstock_reservations\b|\$\{[\w.]*\bstockReservations\})`;
+
+/** 파일 안에서 예약 표를 여는 별칭(테이블 이름 그대로 쓰는 경우 포함) */
 function reservationAliasesOf(source: string): string[] {
-  const aliases = new Set<string>();
-  if (!/\bstock_reservations\b/.test(source)) return [];
-  aliases.add('stock_reservations');
-  for (const match of source.matchAll(/\bstock_reservations\b(?:\s+as)?\s+([a-z_][a-z0-9_]*)/gi)) {
+  if (!new RegExp(RESERVATION_TABLE).test(source)) return [];
+  const aliases = new Set<string>(['stock_reservations']);
+  for (const match of source.matchAll(new RegExp(`${RESERVATION_TABLE}(?:\\s+as)?\\s+([a-z_][a-z0-9_]*)`, 'gi'))) {
     const alias = match[1];
     if (!SQL_WORDS.has(alias.toLowerCase())) aliases.add(alias);
   }
   return [...aliases];
+}
+
+/** 줄 패턴 판정 — 한 파일의 위반 줄을 `파일:줄 [이름] 본문` 으로 돌려준다 */
+function lineHitsOf(file: string, source: string): string[] {
+  const hits: string[] = [];
+  source.split('\n').forEach((line, index) => {
+    const checked = OMIT_EXCEPTION_FILES.includes(file) ? line.replace(OMIT_DEMAND_REQUESTED_AT, '') : line;
+    for (const { name, pattern } of LINE_PATTERNS) {
+      if (pattern.test(checked)) hits.push(`${file}:${index + 1} [${name}] ${line.trim()}`);
+    }
+  });
+  return hits;
+}
+
+/** 별칭 판정 — 예약 표를 여는 파일에서 그 별칭으로 지울 칼럼을 읽는 줄을 돌려준다 */
+function aliasHitsOf(file: string, source: string): string[] {
+  const aliases = reservationAliasesOf(source);
+  if (aliases.length === 0) return [];
+  const pattern = new RegExp(`\\b(${aliases.join('|')})\\.(requested_at|fulfillment_order_item_id)\\b`);
+  const hits: string[] = [];
+  source.split('\n').forEach((line, index) => {
+    if (pattern.test(line)) hits.push(`${file}:${index + 1} ${line.trim()}`);
+  });
+  return hits;
 }
 
 function walk(dir: string, out: string[]): void {
@@ -124,41 +150,45 @@ describe('재고 배정 contract 가드 — 지울 칼럼을 생산 코드가 �
   });
 
   it('지울 칼럼·옛 대상 이름이 스키마 밖 생산 코드에 없다', () => {
-    const hits: string[] = [];
-    for (const file of files) {
-      if (file === SCHEMA_EXCEPTION) continue;
-      const lines = readRepo(file).split('\n');
-      lines.forEach((line, index) => {
-        const checked = OMIT_EXCEPTION_FILES.includes(file) ? line.replace(OMIT_DEMAND_REQUESTED_AT, '') : line;
-        for (const { name, pattern } of LINE_PATTERNS) {
-          if (pattern.test(checked)) hits.push(`${file}:${index + 1} [${name}] ${line.trim()}`);
-        }
-      });
-    }
+    const hits = files.filter((file) => file !== SCHEMA_EXCEPTION).flatMap((file) => lineHitsOf(file, readRepo(file)));
     expect(hits).toEqual([]);
   });
 
-  it('stock_reservations 를 여는 SQL 이 그 별칭으로 requested_at·fulfillment_order_item_id 를 읽지 않는다', () => {
-    const hits: string[] = [];
-    for (const file of files) {
-      if (file === SCHEMA_EXCEPTION) continue;
-      const source = readRepo(file);
-      const aliases = reservationAliasesOf(source);
-      if (aliases.length === 0) continue;
-      const pattern = new RegExp(`\\b(${aliases.join('|')})\\.(requested_at|fulfillment_order_item_id)\\b`);
-      source.split('\n').forEach((line, index) => {
-        if (pattern.test(line)) hits.push(`${file}:${index + 1} ${line.trim()}`);
-      });
-    }
+  it('예약 표를 여는 SQL 이 그 별칭으로 requested_at·fulfillment_order_item_id 를 읽지 않는다', () => {
+    const hits = files.filter((file) => file !== SCHEMA_EXCEPTION).flatMap((file) => aliasHitsOf(file, readRepo(file)));
     expect(hits).toEqual([]);
   });
 
-  it('별칭 찾기가 SQL 낱말을 별칭으로 잡지 않는다', () => {
+  it('판정이 표본에서 실제로 위반을 잡는다(음성 대조)', () => {
+    const judge = (source: string) => [...lineHitsOf('sample.ts', source), ...aliasHitsOf('sample.ts', source)];
+
+    expect(judge('SELECT r.id FROM stock_reservations r\n WHERE r.requested_at < now()')).toEqual([
+      'sample.ts:2 WHERE r.requested_at < now()',
+    ]);
+    expect(
+      judge(
+        'sql`select 1\n  join ${t.stockReservations} as r on r.shipment_line_id = sl.id\n  where r.fulfillment_order_item_id is null`',
+      ),
+    ).toEqual(['sample.ts:3 where r.fulfillment_order_item_id is null`']);
+    expect(judge('sql`from ${wmsTables.stockReservations} sr where sr.requested_at is null`')).toHaveLength(1);
+    expect(judge('eq(wmsTables.stockReservations.timeoutAt, x)')).toHaveLength(1);
+    expect(judge("eq(r.targetType, 'FULFILLMENT_ORDER')")).toHaveLength(1);
+    // 예약 표를 열지 않는 파일의 같은 이름 칼럼은 위반이 아니다
+    expect(judge('SELECT cr.requested_at FROM sales_order_cancellation_requests cr')).toEqual([]);
+  });
+
+  it('별칭 찾기가 SQL 낱말을 별칭으로 잡지 않고 보간된 표도 본다', () => {
     expect(
       reservationAliasesOf(
         'FROM stock_reservations r JOIN x ON 1; FROM stock_reservations AS sr WHERE; UPDATE stock_reservations SET',
       ).sort(),
     ).toEqual(['r', 'sr', 'stock_reservations']);
+    expect(
+      reservationAliasesOf(
+        'join ${t.stockReservations} as rr on 1; from ${wmsTables.stockReservations} res\n where',
+      ).sort(),
+    ).toEqual(['res', 'rr', 'stock_reservations']);
+    expect(reservationAliasesOf('from ${wmsTables.stockReservations}\n where x')).toEqual(['stock_reservations']);
   });
 
   it('예외가 낡지 않았다 — 스키마는 아직 지울 칼럼을 정의한다(PR2 가 «없다»로 뒤집는다)', () => {
