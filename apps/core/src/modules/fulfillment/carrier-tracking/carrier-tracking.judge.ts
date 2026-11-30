@@ -85,9 +85,17 @@ export function scanKeyOf(check: TrackingCheckFacts | null): string {
   return `${check.scanCode}@${check.scanAt.toISOString()}`;
 }
 
+/** 택배사가 받았다는 증거는 집하 스캔뿐이다. 응답이 없거나 스캔이 없으면 모른다. */
+export function isCarrierAccepted(
+  carrierAcceptedAt: Date | null,
+  check: Pick<TrackingCheckFacts, 'acceptedScanAt'> | null,
+) {
+  return carrierAcceptedAt !== null || (check?.acceptedScanAt ?? null) !== null;
+}
+
 export function judgeTracking(facts: TrackingFacts, now: Date): TrackingJudgement {
   const { check } = facts;
-  const accepted = facts.carrierAcceptedAt !== null || (check?.acceptedScanAt ?? null) !== null;
+  const accepted = isCarrierAccepted(facts.carrierAcceptedAt, check);
   const dueAt = trackingDueAt(facts.dispatchedAt);
   const scanKey = scanKeyOf(check);
   const kind = attentionKind(facts, accepted, dueAt, now);
