@@ -108,6 +108,7 @@ describeIfDb('OutboundBatchOrchestrator (DB integration)', () => {
       workflowGate,
       assembleBoxWithdrawal(dbService),
       createCheckpointsForTesting(),
+      logistics.allocationSettler,
     );
     const moduleRef = {
       get: jest.fn((token: unknown) => {
@@ -127,6 +128,7 @@ describeIfDb('OutboundBatchOrchestrator (DB integration)', () => {
       commands,
       HANJIN_TEST_CONFIG,
       dbService,
+      logistics.allocationSettler,
     );
     const waybills = new WaybillService(waybillManager);
     const batches = new OutboundBatchOrchestrator(

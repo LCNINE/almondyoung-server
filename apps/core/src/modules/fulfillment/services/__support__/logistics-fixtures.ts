@@ -75,6 +75,9 @@ export async function seedSalesOrder(
       status: 'confirmed',
       shippingAddress: { name: 'IT', address1: 'x' },
       orderDate: new Date(),
+      // 발견 시각(재고 배정의 순서)이 만든 순서를 따르게 — 운영에서는 주문마다 트랜잭션이 달라 시각이 갈리지만,
+      // 한 rollback 트랜잭션 안에서는 기본값 now() 가 모두 같아 배정 순서가 항목 id(난수)로 갈린다
+      createdAt: sql`clock_timestamp()`,
     })
     .returning();
 
@@ -352,6 +355,8 @@ export async function seedShipmentForExistingStock(
       salesChannel: 'medusa',
       shippingAddress: {},
       orderDate: new Date(),
+      // 발견 시각(재고를 받는 순서)이 만든 순서를 따르게 — seedSalesOrder 와 같은 까닭(한 트랜잭션 안의 now() 는 모두 같다)
+      createdAt: sql`clock_timestamp()`,
     })
     .returning();
   const [salesOrderLine] = await tx

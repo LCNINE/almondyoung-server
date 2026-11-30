@@ -4,7 +4,7 @@ import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { MetricsService } from '../../inventory/shared/services/metrics.service';
 import { availableFromView, inRollbackTx, makeDb, makeDbService, wireLogistics, Wired } from '../services/__support__';
-import { addOrder, addSku, Box, seedWorld, setTier, World } from './__support__/allocation-world';
+import { addOrder, addSku, Box, seedWorld, setDiscoveredAt, setTier, World } from './__support__/allocation-world';
 import { StockAllocationSettler } from './allocation-settler';
 import { StockKey } from './allocation-inputs.reader';
 import { StockAllocationJudge } from './stock-allocation.judge';
@@ -95,7 +95,7 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
     const dbService = makeDbService(db);
     wired = wireLogistics(dbService, 'v2');
     judge = new StockAllocationJudge(dbService, { setStockAllocationDrift: jest.fn() } as unknown as MetricsService);
-    settler = new StockAllocationSettler(wired.shipmentReservations, wired.unified);
+    settler = wired.allocationSettler;
   });
 
   afterEach(() => {
@@ -111,7 +111,9 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
       // 재고 5. A(3, 01-02 발견) 가 3 을, B(4, 01-01 발견) 가 2 를 쥐고 있다
       const world = await seedWorld(tx, 5);
       const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-02T00:00:00Z' });
-      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-01T00:00:00Z' });
+      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-03T00:00:00Z' });
+      // 만든 뒤 발견 시각을 앞당겨 저장된 배정과 함수 결과를 어긋나게 한다
+      await setDiscoveredAt(tx, b.salesOrderId, '2026-01-01T00:00:00Z');
       expect(await confirmedByLine(tx, world)).toEqual({ [a.lineId]: 3, [b.lineId]: 2 });
 
       const result = await settler.settle([world], BULK, tx);
@@ -146,7 +148,9 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 5);
       await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-02T00:00:00Z' });
-      await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-01T00:00:00Z' });
+      const later = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-03T00:00:00Z' });
+      // 만든 뒤 발견 시각을 앞당겨 저장된 배정과 함수 결과를 어긋나게 한다
+      await setDiscoveredAt(tx, later.salesOrderId, '2026-01-01T00:00:00Z');
       const sellable = jest.spyOn(wired.unified, 'recalculateSellableForSku');
 
       const result = await settler.settle([world], BULK, tx);
@@ -161,7 +165,9 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 5);
       const a = await addOrder(tx, wired, world, { qty: 5, discoveredAt: '2026-01-02T00:00:00Z' });
-      const b = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
+      const b = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-03T00:00:00Z' });
+      // 만든 뒤 발견 시각을 앞당겨 저장된 배정과 함수 결과를 어긋나게 한다
+      await setDiscoveredAt(tx, b.salesOrderId, '2026-01-01T00:00:00Z');
       expect(await reservationRows(tx, b.lineId)).toEqual([]);
 
       await settler.settle([world], BULK, tx);
@@ -247,9 +253,14 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 5);
       const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-02T00:00:00Z' });
-      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-01T00:00:00Z' });
+      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-03T00:00:00Z' });
       // 재고가 바닥나 처음에도 맞추고 난 뒤에도 0 인 상자
-      const c = await addOrder(tx, wired, world, { qty: 1, discoveredAt: '2026-01-03T00:00:00Z' });
+      const c = await addOrder(tx, wired, world, { qty: 1, discoveredAt: '2026-01-04T00:00:00Z' });
+      // 상자를 열 때마다 맞추므로 어긋남은 따로 만든다 — B 를 먼저 발견한 것으로 고친다(맞추기 없이)
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ createdAt: new Date('2026-01-01T00:00:00Z') })
+        .where(eq(wmsTables.salesOrders.id, b.salesOrderId));
       const before = await versionsOf(tx, [a, b, c]);
 
       await settler.settle([world], BULK, tx);
@@ -329,12 +340,13 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 3);
       const stray = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
+      // 기다리는 줄을 먼저 연다 — 상자를 열 때도 맞추므로, 떠돌이가 생긴 뒤에 열면 그때 이미 풀린다
+      const waiting = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-02T00:00:00Z' });
       // 상자만 canceled — 항목 취소 수량은 그대로라 그 출고주문의 불변식(ACTIVE_LINE_QUANTITY)이 깨져 있다
       await tx
         .update(wmsTables.shipments)
         .set({ status: 'canceled' })
         .where(eq(wmsTables.shipments.id, stray.shipmentId));
-      const waiting = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-02T00:00:00Z' });
       expect(await confirmedByLine(tx, world)).toEqual({ [stray.lineId]: 3 });
       const strayVersion = (await versionsOf(tx, [stray]))[stray.shipmentId];
       const sellable = jest.spyOn(wired.unified, 'recalculateSellableForSku');
@@ -398,9 +410,12 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
       const otherSkuId = await addSku(tx, world, 2);
       const other = { warehouseId: world.warehouseId, skuId: otherSkuId };
       const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-02T00:00:00Z' });
-      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-01T00:00:00Z' });
+      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-03T00:00:00Z' });
+      // 만든 뒤 발견 시각을 앞당겨 저장된 배정과 함수 결과를 어긋나게 한다
+      await setDiscoveredAt(tx, b.salesOrderId, '2026-01-01T00:00:00Z');
       const c = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-02T00:00:00Z', skuId: otherSkuId });
-      const d = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z', skuId: otherSkuId });
+      const d = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-03T00:00:00Z', skuId: otherSkuId });
+      await setDiscoveredAt(tx, d.salesOrderId, '2026-01-01T00:00:00Z');
 
       const result = await settler.settle([world, other], BULK, tx);
 

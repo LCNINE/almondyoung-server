@@ -19,10 +19,12 @@ import { WaybillLabelService } from './waybill-label.service';
 import { WaybillLabelController } from './waybill-label.controller';
 import { LabelCurrencyGuard } from './label-currency.guard';
 import { DemoCarrierRepository } from './carrier/demo/demo-carrier.repository';
+import { StockAllocationModule } from '../stock-allocation/stock-allocation.module';
 
 @Module({
   // FulfillmentCommandService(WaybillManager 의존) 획득. 방향 반전 완료 — FulfillmentModule 이 WaybillModule 을 import(spec §12.1).
-  imports: [FulfillmentCommandModule, LabelRendererModule],
+  // StockAllocationSettler: 송장을 잃은 planned 상자를 draft 로 돌리며(returnIdleToDraft) 배정을 맞춘다.
+  imports: [FulfillmentCommandModule, LabelRendererModule, StockAllocationModule],
   controllers: [WaybillController, WaybillLabelController],
   providers: [
     { provide: HANJIN_CONFIG, useFactory: buildHanjinConfig },

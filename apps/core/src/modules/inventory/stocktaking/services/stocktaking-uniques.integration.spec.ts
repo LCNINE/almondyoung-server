@@ -11,6 +11,7 @@ import { InventoryCommandService } from '../../core/services/inventory-command.s
 import { LocationService } from '../../core/services/location.service';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
+import { DeferredStockAllocation } from '../../shared/ports/stock-allocation.port';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -114,7 +115,7 @@ describeIfDb('stocktaking uniques (DB integration, rollback-only)', () => {
       // 형제 스펙(stocktaking-scan-location 등)과 동일한 조립.
       const outbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
       const sellable = new ProductSellableQuantityService(dbService as never, outbox);
-      const eventStore = new StockEventStore(dbService, sellable);
+      const eventStore = new StockEventStore(dbService, sellable, new DeferredStockAllocation());
       const location = new LocationService(dbService);
       const command = new InventoryCommandService(dbService, eventStore, outbox, location);
       const svc = new StocktakingService(dbService, command, buildWiring(db).reservations);

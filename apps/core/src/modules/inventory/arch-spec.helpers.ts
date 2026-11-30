@@ -41,6 +41,10 @@ export function moduleSpecifiers(file: string): string[] {
  * 함께 잘려나간다.
  */
 export function readCodeWithoutComments(file: string): string {
-  const source = readFileSync(file, 'utf8');
+  return codeWithoutComments(readFileSync(file, 'utf8'));
+}
+
+/** `readCodeWithoutComments` 의 문자열판 — 규칙을 픽스처 문자열로 고정하는 케이스가 쓴다. 한계도 같다. */
+export function codeWithoutComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 }

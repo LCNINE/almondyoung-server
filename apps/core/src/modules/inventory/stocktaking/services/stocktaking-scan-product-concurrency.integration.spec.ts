@@ -11,6 +11,7 @@ import { StocktakingService } from './stocktaking.service';
 import { InventoryCommandService } from '../../core/services/inventory-command.service';
 import { LocationService } from '../../core/services/location.service';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
+import { DeferredStockAllocation } from '../../shared/ports/stock-allocation.port';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -33,7 +34,7 @@ describeIfDb('stocktaking scan-product concurrency (DB integration, commit-type)
     } as unknown as DbService<typeof wmsSchema>;
     const outbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
     const sellable = new ProductSellableQuantityService(dbService as never, outbox);
-    const eventStore = new StockEventStore(dbService, sellable);
+    const eventStore = new StockEventStore(dbService, sellable, new DeferredStockAllocation());
     const location = new LocationService(dbService);
     const command = new InventoryCommandService(dbService, eventStore, outbox, location);
     svc = new StocktakingService(dbService, command, buildWiring(db).reservations);

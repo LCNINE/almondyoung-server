@@ -21,6 +21,7 @@ import { BarcodeService } from '../../inventory/shared/services/barcode.service'
 import { UnifiedReservationService } from '../../inventory/shared/services/unified-reservation.service';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { StockEventStore } from '../../inventory/core/repositories/stock-event.store';
+import { allocationSettlerFor } from '../stock-allocation/__support__/settler-wiring';
 import { LocationService } from '../../inventory/core/services/location.service';
 import { InventoryCommandService } from '../../inventory/core/services/inventory-command.service';
 import { BatchControlledStockGuard } from '../../inventory/core/services/batch-controlled-stock.guard';
@@ -255,6 +256,7 @@ describeIfDb('Outbound V2 concurrency release gate (PostgreSQL integration)', ()
       new FulfillmentWorkflowGate(new ConfigService({ FULFILLMENT_WORKFLOW_MODE: 'v2' })),
       assembleBoxWithdrawal(dbService),
       createCheckpointsForTesting(),
+      logistics.allocationSettler,
     );
   }
 
@@ -357,7 +359,7 @@ describeIfDb('Outbound V2 concurrency release gate (PostgreSQL integration)', ()
     const controlled = new BatchControlledStockGuard();
     const inventory = new InventoryCommandService(
       dbService,
-      new StockEventStore(dbService, sellable, controlled),
+      new StockEventStore(dbService, sellable, allocationSettlerFor(dbService, sellable), controlled),
       inventoryOutbox,
       new LocationService(dbService),
       controlled,
@@ -381,6 +383,7 @@ describeIfDb('Outbound V2 concurrency release gate (PostgreSQL integration)', ()
         {} as never,
         {} as never,
         dbService,
+        allocationSettlerFor(dbService, sellable),
       ),
     );
     return new ShipmentDispatchService(
@@ -398,6 +401,7 @@ describeIfDb('Outbound V2 concurrency release gate (PostgreSQL integration)', ()
       workflow,
       outboxPublisherFor(CORE_ORDER_STREAM, dbService),
       assembleLabels(dbService).guard,
+      allocationSettlerFor(dbService, sellable),
     );
   }
 
@@ -407,7 +411,7 @@ describeIfDb('Outbound V2 concurrency release gate (PostgreSQL integration)', ()
     const sellable = new ProductSellableQuantityService(dbService as never, inventoryOutbox);
     const inventory = new InventoryCommandService(
       dbService,
-      new StockEventStore(dbService, sellable),
+      new StockEventStore(dbService, sellable, allocationSettlerFor(dbService, sellable)),
       inventoryOutbox,
       new LocationService(dbService),
     );
@@ -429,6 +433,7 @@ describeIfDb('Outbound V2 concurrency release gate (PostgreSQL integration)', ()
         new FulfillmentCommandService(dbService),
         {} as never,
         dbService,
+        allocationSettlerFor(dbService, sellable),
       ),
     );
     return new ShipmentRecallService(
@@ -446,6 +451,7 @@ describeIfDb('Outbound V2 concurrency release gate (PostgreSQL integration)', ()
         recall_operator: grantRecallScope ? ['fulfillment.dispatch.recall'] : [],
       }),
       new FulfillmentInvariantService(),
+      allocationSettlerFor(dbService, sellable),
     );
   }
 
@@ -795,71 +801,6 @@ describeIfDb('Outbound V2 concurrency release gate (PostgreSQL integration)', ()
       await tx.delete(wmsTables.warehouses).where(eq(wmsTables.warehouses.id, fixture.warehouse.id));
     });
   }
-
-  it('serializes concurrent reserve retries at a row-lock barrier and conserves demand and stock', async () => {
-    const fixture = await seedReservationFixture(10, 6);
-    const prefix = `v2-reserve-${randomUUID()}`;
-    try {
-      const results = await raceBehindLock({
-        applicationPrefix: prefix,
-        lock: (tx) => tx.execute(sql`SELECT id FROM shipments WHERE id = ${fixture.shipment.id}::uuid FOR UPDATE`),
-        first: (database) =>
-          wireLogistics(makeDbService(database), 'v2').shipmentReservations.reservePartial(fixture.line.id, 10),
-        second: (database) =>
-          wireLogistics(makeDbService(database), 'v2').shipmentReservations.reservePartial(fixture.line.id, 10),
-      });
-      expect(results.every((result) => result.status === 'fulfilled')).toBe(true);
-      const reserveResponses = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
-      expect(reserveResponses.map((response) => response.mutated).sort()).toEqual([false, true]);
-      expect(
-        reserveResponses
-          .map((response) => ({
-            mutated: response.mutated,
-            reservedQty: response.reservedQty,
-            totalReservedQty: response.totalReservedQty,
-          }))
-          .sort((left, right) => Number(left.mutated) - Number(right.mutated)),
-      ).toEqual([
-        { mutated: false, reservedQty: 0, totalReservedQty: 6 },
-        { mutated: true, reservedQty: 6, totalReservedQty: 6 },
-      ]);
-
-      const [line] = await db
-        .select()
-        .from(wmsTables.shipmentLines)
-        .where(eq(wmsTables.shipmentLines.id, fixture.line.id));
-      const [item] = await db
-        .select()
-        .from(wmsTables.fulfillmentOrderItems)
-        .where(eq(wmsTables.fulfillmentOrderItems.id, fixture.item.id));
-      const [fo] = await db
-        .select()
-        .from(wmsTables.fulfillmentOrders)
-        .where(eq(wmsTables.fulfillmentOrders.id, fixture.fo.id));
-      const reservations = await db
-        .select()
-        .from(wmsTables.stockReservations)
-        .where(eq(wmsTables.stockReservations.shipmentLineId, fixture.line.id));
-      const [availability] = await observer<{ on_hand: number; reserved: number; available: number }[]>`
-        SELECT
-          coalesce(sum(sl.qty), 0)::int AS on_hand,
-          coalesce((SELECT sum(sr.quantity) FROM stock_reservations sr WHERE sr.sku_id = ${fixture.sku.id}::uuid AND sr.status = 'confirmed'), 0)::int AS reserved,
-          (coalesce(sum(sl.qty), 0) - coalesce((SELECT sum(sr.quantity) FROM stock_reservations sr WHERE sr.sku_id = ${fixture.sku.id}::uuid AND sr.status = 'confirmed'), 0))::int AS available
-        FROM stock_ledgers sl
-        WHERE sl.sku_id = ${fixture.sku.id}::uuid AND sl.stock_state = 'ON_HAND'
-      `;
-
-      expect(reservations).toHaveLength(1);
-      expect(reservations[0].quantity).toBe(6);
-      expect(line).toMatchObject({ qty: 10, reservedQty: 6 });
-      expect(item).toMatchObject({ qty: 10, reservedQty: 6 });
-      expect(fo).toMatchObject({ totalQty: 10, totalReservedQty: 6 });
-      expect(availability).toEqual({ on_hand: 6, reserved: 6, available: 0 });
-      expect(line.reservedQty).toBeLessThanOrEqual(line.qty);
-    } finally {
-      await cleanupReservationFixture(fixture);
-    }
-  });
 
   it('allows exactly one stale-version split at a row-lock barrier and conserves FOI demand', async () => {
     const fixture = await seedReservationFixture(10, 6, 6);

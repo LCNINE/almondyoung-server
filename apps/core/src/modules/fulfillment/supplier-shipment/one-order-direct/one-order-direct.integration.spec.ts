@@ -75,6 +75,7 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
       outboxPublisherFor(FULFILLMENT_V2_STREAM, dbService),
       outboxPublisherFor(FULFILLMENT_STREAM, dbService),
       outboxPublisherFor(CORE_ORDER_STREAM, dbService),
+      wired.allocationSettler,
     );
   });
 
@@ -135,7 +136,8 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
     }
     await tx
       .update(wmsTables.salesOrders)
-      .set({ customerId: randomUUID(), customerEmail: 'it@example.com', customerName: '고객' })
+      // 재고를 받는 순서는 발견 시각(판매주문 created_at)이 정한다 — 출고주문을 만들기 «전에» 적는다(만들며 맞추기가 그 순서로 받는다)
+      .set({ customerId: randomUUID(), customerEmail: 'it@example.com', customerName: '고객', createdAt: new Date(at) })
       .where(eq(wmsTables.salesOrders.id, salesOrderId));
     await seedMatching(tx, { variantId, skuId: world.skuId });
     await wired.fulfillments.create({ salesOrderId, warehouseId: world.warehouseId }, tx);
@@ -159,10 +161,6 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
       .update(wmsTables.shipmentLines)
       .set({ createdAt: new Date(at) })
       .where(eq(wmsTables.shipmentLines.id, row.lineId));
-    await tx
-      .update(wmsTables.stockReservations)
-      .set({ requestedAt: new Date(at) })
-      .where(eq(wmsTables.stockReservations.shipmentLineId, row.lineId));
     await tx
       .update(wmsTables.shipments)
       .set({
@@ -221,10 +219,13 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
     );
   }
 
-  async function retryAll(tx: DbTx) {
-    for (const candidate of await wired.retryWorker.findCandidates(50, tx)) {
-      await wired.retryWorker.retryOne(candidate.id, tx);
-    }
+  /** 원장을 직접 늘린 `addStock` 뒤에 — 원장 명령이 했을 맞추기를 그 (SKU, 창고)에 한 번 한다 */
+  async function settleStock(tx: DbTx, world: World) {
+    await wired.allocationSettler.settle(
+      [{ skuId: world.skuId, warehouseId: world.warehouseId }],
+      { kind: 'bulk', runId: 'it-add-stock' },
+      tx,
+    );
   }
 
   async function unshipped(tx: DbTx, foId: string): Promise<number> {
@@ -278,7 +279,7 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
       const result = await takeover(tx, world, target);
 
       await addStock(tx, world, 2);
-      await retryAll(tx);
+      await settleStock(tx, world);
 
       expect(await confirmed(tx, result.shipmentId)).toBe(0);
       expect(await confirmed(tx, later.shipmentId)).toBe(2);
@@ -373,10 +374,15 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
     });
   });
 
-  it('창고로 되돌리면 원래 대기 순번에 서서 뒤에 온 주문보다 먼저 재고를 받는다', async () => {
+  it('창고로 되돌리면 발견 순서의 제자리에 서서 뒤에 온 주문보다 먼저 재고를 받는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 0);
       const target = await addOrder(tx, world, 2, '2026-11-01T00:00:00Z');
+      // 줄의 채우는 순서도 넘기기·되받기를 지나 그대로 간다
+      await tx
+        .update(wmsTables.shipmentLines)
+        .set({ fillOrder: 2 })
+        .where(eq(wmsTables.shipmentLines.id, target.lineId));
       const taken = await takeover(tx, world, target);
       const later = await addOrder(tx, world, 2, '2026-11-05T00:00:00Z');
 
@@ -393,11 +399,51 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
       expect(created.status).toBe('draft');
       expect((await box(tx, taken.shipmentId)).status).toBe('superseded');
       expect(await unshipped(tx, target.fulfillmentOrderId)).toBe(2);
+      const [backLine] = await tx
+        .select({
+          fillOrder: wmsTables.shipmentLines.fillOrder,
+          demandRequestedAt: wmsTables.shipmentLines.demandRequestedAt,
+        })
+        .from(wmsTables.shipmentLines)
+        .where(eq(wmsTables.shipmentLines.shipmentId, back.shipmentId));
+      expect(backLine).toEqual({ fillOrder: 2, demandRequestedAt: null });
 
       await addStock(tx, world, 2);
-      await retryAll(tx);
+      await settleStock(tx, world);
       expect(await confirmed(tx, back.shipmentId)).toBe(2);
       expect(await confirmed(tx, later.shipmentId)).toBe(0);
+    });
+  });
+
+  it('직배에서 되받은 줄은 워커 없이 곧바로 재고를 받는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      // 재고 2. 먼저 발견한 target 이 2 를 쥐고, 뒤의 later 는 못 받았다
+      const world = await seedWorld(tx, 2);
+      const target = await addOrder(tx, world, 2, '2026-11-01T00:00:00Z');
+      const later = await addOrder(tx, world, 2, '2026-11-05T00:00:00Z');
+      expect([await confirmed(tx, target.shipmentId), await confirmed(tx, later.shipmentId)]).toEqual([2, 0]);
+
+      // 맡기면 옛 창고 상자가 대체되고, 놓은 재고는 같은 트랜잭션에서 later 가 받는다
+      const taken = await takeover(tx, world, target);
+      expect(taken.releasedQty).toBe(2);
+      expect(await confirmed(tx, target.shipmentId)).toBe(0);
+      expect(await confirmed(tx, later.shipmentId)).toBe(2);
+
+      // 되받으면 새 창고 상자가 먼저 발견한 주문이라 later 의 draft 재고를 곧바로 가져온다 — 워커를 돌리지 않는다
+      const back = await manager.returnToWarehouse(
+        taken.shipmentId,
+        { ...returnReason, expectedManifestVersion: await version(tx, taken.shipmentId) },
+        randomUUID(),
+        actor,
+        tx,
+      );
+      expect(await confirmed(tx, back.shipmentId)).toBe(2);
+      expect(await confirmed(tx, later.shipmentId)).toBe(0);
+      const [line] = await tx
+        .select({ reservedQty: wmsTables.shipmentLines.reservedQty })
+        .from(wmsTables.shipmentLines)
+        .where(eq(wmsTables.shipmentLines.shipmentId, back.shipmentId));
+      expect(line.reservedQty).toBe(2);
     });
   });
 

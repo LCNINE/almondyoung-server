@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { DbService, InjectTypedDb } from '@app/db';
-import { and, asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
-import { reservationQueueOrderSql } from '../services/reservation-queue-key';
+import { allocationOrderSql } from '../stock-allocation/allocation-order.sql';
 import { loadSellmateShipmentIds } from '../services/sellmate-handed-over-shipments';
 import { loadSkuStockBudgets } from './sku-stock-budget';
 import { DemandLine, StockBudget, waitingTotal } from './waiting-orders.calc';
@@ -68,7 +68,7 @@ export class WaitingOrdersReader {
     }, tx);
   }
 
-  /** 나갈 상자의 줄을 재고 대기 순번대로 */
+  /** 나갈 상자의 줄을 재고를 받는 순서대로(배정 함수와 같은 순서) */
   private demandLines(trx: DbTx, warehouseId: string, skuIds: string[]) {
     return trx
       .select({
@@ -97,7 +97,13 @@ export class WaitingOrdersReader {
           inArray(wmsTables.shipmentLines.skuId, skuIds),
         ),
       )
-      .orderBy(reservationQueueOrderSql(sql`shipment_lines`, sql`fulfillment_orders`), asc(wmsTables.shipmentLines.id));
+      .orderBy(
+        allocationOrderSql({
+          line: sql`shipment_lines`,
+          item: sql`fulfillment_order_items`,
+          fo: sql`fulfillment_orders`,
+        }),
+      );
   }
 
   private confirmedReservations(trx: DbTx, warehouseId: string, skuIds: string[]) {

@@ -18,6 +18,7 @@ import { BatchControlledStockGuard } from '../../../inventory/core/services/batc
 import { InventoryCommandService } from '../../../inventory/core/services/inventory-command.service';
 import { LocationService } from '../../../inventory/core/services/location.service';
 import { StockEventStore } from '../../../inventory/core/repositories/stock-event.store';
+import { allocationSettlerFor, allocationSettlerOn } from '../../stock-allocation/__support__/settler-wiring';
 import { ProductSellableQuantityService } from '../../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { AuditService } from '../../../inventory/shared/services/audit.service';
 import { BarcodeService } from '../../../inventory/shared/services/barcode.service';
@@ -133,6 +134,7 @@ export function makeServices(db: Database, tx: DbTx) {
       commands,
       HANJIN_TEST_CONFIG,
       dbService,
+      allocationSettlerOn(dbService),
     ),
   );
   const boxes = new BoxAllocationManager(sessions, new BatchControlledStockGuard());
@@ -194,7 +196,7 @@ export function makeServices(db: Database, tx: DbTx) {
 
   const inventoryOutbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
   const sellable = new ProductSellableQuantityService(dbService as never, inventoryOutbox);
-  const eventStore = new StockEventStore(dbService, sellable, controlled);
+  const eventStore = new StockEventStore(dbService, sellable, allocationSettlerFor(dbService, sellable), controlled);
   const inventory = new InventoryCommandService(
     dbService,
     eventStore,
@@ -232,6 +234,7 @@ export function makeServices(db: Database, tx: DbTx) {
     workflow,
     outboxPublisherFor(CORE_ORDER_STREAM, dbService),
     labelGuard,
+    allocationSettlerFor(dbService, sellable),
   );
   return { batches, dispatch, waybills, picking, sessions, shortPick };
 }

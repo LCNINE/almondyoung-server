@@ -17,7 +17,7 @@ import { FulfillmentInvariantService } from '../services/fulfillment-invariant.s
 import { FulfillmentWorkflowGate } from '../services/fulfillment-workflow-gate.service';
 import { ShipmentPlanningService } from '../services/shipment-planning.service';
 import * as reservationModule from '../services/shipment-reservation.service';
-import { addOrder, addSku, addStock, Box, seedWorld, World } from './__support__/allocation-world';
+import { addOrder, addSku, addStock, Box, seedWorld, setDiscoveredAt, World } from './__support__/allocation-world';
 import { StockKey } from './allocation-inputs.reader';
 import { lockBoxesForStockChange, SETTLE_LOCK_ATTEMPTS, WidenLocks, withAllocationLocks } from './allocation-locks';
 import { StockAllocationSettler } from './allocation-settler';
@@ -105,7 +105,7 @@ describeIfDb('재고 배정 잠금 절차 — 동시성 (DB integration)', () =>
     // 서비스는 늘 넘겨받은 트랜잭션으로 쓴다 — 어느 연결의 트랜잭션이든 그 연결에서 돈다
     const dbService = makeDbService(observer.db);
     wired = wireLogistics(dbService, 'v2');
-    settler = new StockAllocationSettler(wired.shipmentReservations, wired.unified);
+    settler = wired.allocationSettler;
     judge = new StockAllocationJudge(dbService, { setStockAllocationDrift: jest.fn() } as unknown as MetricsService);
     planning = new ShipmentPlanningService(
       dbService,
@@ -116,6 +116,7 @@ describeIfDb('재고 배정 잠금 절차 — 동시성 (DB integration)', () =>
       new FulfillmentWorkflowGate(new ConfigService({ FULFILLMENT_WORKFLOW_MODE: 'v2' })),
       assembleBoxWithdrawal(dbService),
       createCheckpointsForTesting(),
+      wired.allocationSettler,
     );
   });
 
@@ -322,7 +323,9 @@ describeIfDb('재고 배정 잠금 절차 — 동시성 (DB integration)', () =>
       // 재고 5. A(3, 01-02) 가 3 을, B(4, 01-01) 가 2 를 쥐고 있다 — 함수는 A 1, B 4 를 준다
       const world = await newWorld(tx, 5);
       const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-02T00:00:00Z' });
-      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-01T00:00:00Z' });
+      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-03T00:00:00Z' });
+      // 만든 뒤 발견 시각을 앞당겨 저장된 배정과 함수 결과를 어긋나게 한다
+      await setDiscoveredAt(tx, b.salesOrderId, '2026-01-01T00:00:00Z');
       return { world, a, b };
     });
 
@@ -371,7 +374,9 @@ describeIfDb('재고 배정 잠금 절차 — 동시성 (DB integration)', () =>
       const result = settledOf(inTx(settling, (tx) => settler.settle([world], BULK, tx)));
       await waitUntilBlocked(settling.pid);
 
-      // 그 사이 먼저 발견한 주문 Z 가 커밋된다 — 재고가 이미 모자라 Z 는 예약을 못 받았다
+      // 그 사이 먼저 발견한 주문 Z 의 수요 줄이 커밋된다 — 예약은 못 받았다. 상자를 열 때의 맞추기는 이번 한 번 건너뛴다:
+      // 그 맞추기도 X 를 잠그러 가서 blocker 뒤에 서므로, 맞추기 없이 끼어든 수요 줄로 넓히기만 본다
+      jest.spyOn(settler, 'settle').mockResolvedValueOnce({ changed: [], releasedStrays: 0 });
       const z = await seed((tx) => addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z' }));
       const zItem = await itemOf(z);
       expect(await confirmedOf(z)).toBe(0);
@@ -413,7 +418,12 @@ describeIfDb('재고 배정 잠금 절차 — 동시성 (DB integration)', () =>
 
       expectBusy(errorOf(outcome));
       // savepoint 를 되돌린 뒤 바깥 트랜잭션은 멀쩡하다
-      await expect(tx.select({ one: sql<number>`1` }).from(wmsTables.shipmentLines).limit(1)).resolves.toBeDefined();
+      await expect(
+        tx
+          .select({ one: sql<number>`1` })
+          .from(wmsTables.shipmentLines)
+          .limit(1),
+      ).resolves.toBeDefined();
       expect(lockedPerAttempt).toHaveLength(SETTLE_LOCK_ATTEMPTS);
       // 첫 시도는 잠근 항목이 없고, 넓힌 뒤로는 그 항목이 잠근 집합에 든다
       expect(lockedPerAttempt[0]).toEqual([]);

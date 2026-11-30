@@ -218,6 +218,7 @@ function makeService() {
     workflowGate as any,
     coreOrderOutbox as any,
     { assertCurrent: jest.fn(async () => undefined) } as never,
+    { settle: jest.fn(() => Promise.resolve({ changed: [], releasedStrays: 0 })) } as never,
   );
   return {
     service,

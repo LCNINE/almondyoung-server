@@ -10,6 +10,7 @@ import { DbService } from '@app/db';
 import { InventoryCommandService } from '../../inventory/core/services/inventory-command.service';
 import { LocationService } from '../../inventory/core/services/location.service';
 import { StockEventStore } from '../../inventory/core/repositories/stock-event.store';
+import { allocationSettlerFor } from '../stock-allocation/__support__/settler-wiring';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { AuditService } from '../../inventory/shared/services/audit.service';
@@ -77,7 +78,7 @@ describeIfDb('ShipmentRecallService (PostgreSQL integration)', () => {
     dbService = makeDbService(db);
     const inventoryOutbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
     const sellable = new ProductSellableQuantityService(dbService as never, inventoryOutbox);
-    const eventStore = new StockEventStore(dbService, sellable);
+    const eventStore = new StockEventStore(dbService, sellable, allocationSettlerFor(dbService, sellable));
     const inventory = new InventoryCommandService(
       dbService,
       eventStore,
@@ -103,6 +104,7 @@ describeIfDb('ShipmentRecallService (PostgreSQL integration)', () => {
         new FulfillmentCommandService(dbService),
         HANJIN_STUB,
         dbService,
+        allocationSettlerFor(dbService, sellable),
       ),
     );
     service = new ShipmentRecallService(
@@ -117,6 +119,7 @@ describeIfDb('ShipmentRecallService (PostgreSQL integration)', () => {
       { assertV2MutationAllowed: jest.fn() } as never,
       createCheckpointsForTesting(),
       new FulfillmentInvariantService(),
+      allocationSettlerFor(dbService, sellable),
     );
   });
 
@@ -458,7 +461,8 @@ describeIfDb('ShipmentRecallService (PostgreSQL integration)', () => {
         expect.objectContaining({
           status: 'confirmed',
           stateReason: `shipment-recall:${fixture.operationId}`,
-          requestedAt: fixture.consumedReservation.requestedAt,
+          // 되살린 예약은 옛 대기 순번(requested_at)을 물려받지 않는다 — 순서는 배정 함수가 발견 시각으로 정한다
+          requestedAt: null,
         }),
       ]),
     );

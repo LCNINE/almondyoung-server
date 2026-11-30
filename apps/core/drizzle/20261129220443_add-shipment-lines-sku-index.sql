@@ -1,0 +1,1 @@
+CREATE INDEX "idx_shipment_lines_sku" ON "shipment_lines" USING btree ("sku_id");

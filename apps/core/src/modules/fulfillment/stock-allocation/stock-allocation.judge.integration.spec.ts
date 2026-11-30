@@ -4,7 +4,7 @@ import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { MetricsService } from '../../inventory/shared/services/metrics.service';
 import { inRollbackTx, makeDb, makeDbService, wireLogistics, Wired } from '../services/__support__';
-import { addOrder, addSku, seedWorld } from './__support__/allocation-world';
+import { addOrder, addSku, seedWorld, setDiscoveredAt } from './__support__/allocation-world';
 import { StockAllocationJudge } from './stock-allocation.judge';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -55,7 +55,9 @@ describeIfDb('재고 배정 판정자 (DB integration)', () => {
       const world = await seedWorld(tx, 5);
       // 먼저 만든 A 가 3 을, 나중에 만든 B 가 남은 2 를 잡는다. 그런데 core 는 B 를 먼저 발견했다
       const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-02T00:00:00Z' });
-      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-01T00:00:00Z' });
+      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-03T00:00:00Z' });
+      // 만든 뒤 발견 시각을 앞당겨 저장된 배정과 함수 결과를 어긋나게 한다
+      await setDiscoveredAt(tx, b.salesOrderId, '2026-01-01T00:00:00Z');
 
       const summary = await judge.judgeIn(tx, [world]);
 

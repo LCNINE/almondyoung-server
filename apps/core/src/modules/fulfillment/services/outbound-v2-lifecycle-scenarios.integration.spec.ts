@@ -19,6 +19,7 @@ import { BatchControlledStockGuard } from '../../inventory/core/services/batch-c
 import { InventoryCommandService } from '../../inventory/core/services/inventory-command.service';
 import { LocationService } from '../../inventory/core/services/location.service';
 import { StockEventStore } from '../../inventory/core/repositories/stock-event.store';
+import { allocationSettlerFor } from '../stock-allocation/__support__/settler-wiring';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { AuditService } from '../../inventory/shared/services/audit.service';
 import { BarcodeService } from '../../inventory/shared/services/barcode.service';
@@ -126,7 +127,7 @@ describeIfDb('Outbound V2 lifecycle release scenarios', () => {
     const sellable = new ProductSellableQuantityService(dbService as never, inventoryOutbox);
     const inventory = new InventoryCommandService(
       dbService,
-      new StockEventStore(dbService, sellable, controlled),
+      new StockEventStore(dbService, sellable, allocationSettlerFor(dbService, sellable), controlled),
       inventoryOutbox,
       new LocationService(dbService),
       controlled,
@@ -146,6 +147,7 @@ describeIfDb('Outbound V2 lifecycle release scenarios', () => {
       workflow,
       assembleBoxWithdrawal(dbService),
       createCheckpointsForTesting(),
+      allocationSettlerFor(dbService, sellable),
     );
     const serviceRefs: { recall?: ShipmentRecallService } = {};
     const moduleRef = {
@@ -169,6 +171,7 @@ describeIfDb('Outbound V2 lifecycle release scenarios', () => {
       commands,
       HANJIN_TEST_CONFIG,
       dbService,
+      allocationSettlerFor(dbService, sellable),
     );
     const waybills = new WaybillService(waybillManager);
     const recall = new ShipmentRecallService(
@@ -183,6 +186,7 @@ describeIfDb('Outbound V2 lifecycle release scenarios', () => {
       workflow,
       createCheckpointsForTesting(),
       invariant,
+      allocationSettlerFor(dbService, sellable),
     );
     serviceRefs.recall = recall;
     const dispatch = new ShipmentDispatchService(
@@ -200,6 +204,7 @@ describeIfDb('Outbound V2 lifecycle release scenarios', () => {
       workflow,
       outboxPublisherFor(CORE_ORDER_STREAM, dbService),
       assembleLabels(dbService).guard,
+      allocationSettlerFor(dbService, sellable),
     );
     const batches = new OutboundBatchOrchestrator(
       dbService,
@@ -413,7 +418,6 @@ describeIfDb('Outbound V2 lifecycle release scenarios', () => {
     world: LifecycleWorld,
     sourceQty: number,
     targetQty: number,
-    targetInitiallyReserved: boolean,
   ): Promise<[LifecycleItem, LifecycleItem]> {
     const source = world.items[0];
     const [line] = await tx
@@ -460,9 +464,6 @@ describeIfDb('Outbound V2 lifecycle release scenarios', () => {
       world.outboxAggregateIds.push(shipmentId);
     }
     world.items = items;
-    if (targetInitiallyReserved) {
-      await services(tx).reservations.reservePartial(items[1].shipmentLineId, targetQty, tx);
-    }
     return [items[0], items[1]];
   }
 
@@ -689,8 +690,8 @@ describeIfDb('Outbound V2 lifecycle release scenarios', () => {
   it('12. staggered dispatch is exactly-once and V2 batch derived close never double-consumes', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 10, 10);
-      await services(tx).reservations.releasePartial(world.items[0].shipmentLineId, 4, 'prepare backorder split', tx);
-      const [first, second] = await split(tx, world, 6, 4, true);
+      // 분할이 배정을 맞춘다 — 재고 10 이 두 상자(6·4)를 그대로 덮는다
+      const [first, second] = await split(tx, world, 6, 4);
       await planAndIssue(tx, world, first.shipmentId);
       await planAndIssue(tx, world, second.shipmentId);
       const staged = await stageBatch(tx, world, [first.shipmentId, second.shipmentId]);
@@ -926,14 +927,15 @@ describeIfDb('Outbound V2 lifecycle release scenarios', () => {
 
   it('15. partial shipped plus canceled remainder completes the FO', async () => {
     await inRollbackTx(db, async (tx) => {
-      const world = await seedWorld(tx, 10, 10);
-      await services(tx).reservations.releasePartial(world.items[0].shipmentLineId, 4, 'prepare partial shipment', tx);
-      const [first, second] = await split(tx, world, 6, 4, false);
+      // 재고 6 — 나머지 4 는 받을 재고가 없는 이월분이다. (옛 스펙은 재고 10 에서 예약 4 를 풀어 이월분을 만들었으나,
+      // 분할이 배정을 맞추면 남은 재고 4 를 새 상자가 곧바로 받는다 — 재고가 없어야 이월분이다)
+      const world = await seedWorld(tx, 10, 6);
+      const [first, second] = await split(tx, world, 6, 4);
       await planAndIssue(tx, world, first.shipmentId);
       await stageBatch(tx, world, [first.shipmentId]);
       const dispatched = await lastScan(tx, world, first.shipmentId, `lifecycle-case15-dispatch-${randomUUID()}`);
       await checkpoint(tx, world, {
-        onHandQty: 4,
+        onHandQty: 0,
         reservedQty: 0,
         outboxCount: 2,
         inventoryOutboxCount: 1,
@@ -970,7 +972,7 @@ describeIfDb('Outbound V2 lifecycle release scenarios', () => {
       );
       expect(canceled.operationStatus).toBe('completed');
       await checkpoint(tx, world, {
-        onHandQty: 4,
+        onHandQty: 0,
         reservedQty: 0,
         outboxCount: 2,
         inventoryOutboxCount: 1,

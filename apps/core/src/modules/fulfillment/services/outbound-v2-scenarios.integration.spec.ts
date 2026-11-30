@@ -21,6 +21,7 @@ import { DbService } from '@app/db';
 import { AuditService } from '../../inventory/shared/services/audit.service';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { StockEventStore } from '../../inventory/core/repositories/stock-event.store';
+import { allocationSettlerFor } from '../stock-allocation/__support__/settler-wiring';
 import { InventoryCommandService } from '../../inventory/core/services/inventory-command.service';
 import { LocationService } from '../../inventory/core/services/location.service';
 import { UnifiedReservationService } from '../../inventory/shared/services/unified-reservation.service';
@@ -102,6 +103,7 @@ describeIfDb('Outbound V2 release scenarios', () => {
       workflow,
       assembleBoxWithdrawal(dbService),
       createCheckpointsForTesting(),
+      wired.allocationSettler,
     );
     consolidation = new ConsolidationService(
       dbService,
@@ -111,6 +113,7 @@ describeIfDb('Outbound V2 release scenarios', () => {
       audit,
       workflow,
       createCheckpointsForTesting(),
+      wired.allocationSettler,
     );
   });
 
@@ -342,6 +345,7 @@ describeIfDb('Outbound V2 release scenarios', () => {
       workflow,
       assembleBoxWithdrawal(dbService),
       createCheckpointsForTesting(),
+      logistics.allocationSettler,
     );
     const localConsolidation = new ConsolidationService(
       dbService,
@@ -351,6 +355,7 @@ describeIfDb('Outbound V2 release scenarios', () => {
       audit,
       workflow,
       createCheckpointsForTesting(),
+      logistics.allocationSettler,
     );
     // 플랜3: dispatch 는 WaybillService.assertDispatchable/markUsed 를, consolidation void 시나리오는
     // WaybillService.void(commands+repo+reader) 를 소비한다. carrier registry/issue machine/config 는 이
@@ -365,6 +370,7 @@ describeIfDb('Outbound V2 release scenarios', () => {
         commands,
         {} as never,
         dbService,
+        logistics.allocationSettler,
       ),
     );
     const controlled = new BatchControlledStockGuard();
@@ -372,7 +378,7 @@ describeIfDb('Outbound V2 release scenarios', () => {
     const sellable = new ProductSellableQuantityService(dbService as never, inventoryOutbox);
     const inventory = new InventoryCommandService(
       dbService,
-      new StockEventStore(dbService, sellable, controlled),
+      new StockEventStore(dbService, sellable, allocationSettlerFor(dbService, sellable), controlled),
       inventoryOutbox,
       new LocationService(dbService),
       controlled,
@@ -399,6 +405,7 @@ describeIfDb('Outbound V2 release scenarios', () => {
       workflow,
       outboxPublisherFor(CORE_ORDER_STREAM, dbService),
       assembleLabels(dbService).guard,
+      logistics.allocationSettler,
     );
     return { planning: localPlanning, consolidation: localConsolidation, waybills, dispatch, sessions };
   }
@@ -672,10 +679,11 @@ describeIfDb('Outbound V2 release scenarios', () => {
 
   it('01. splits reserved A/backordered B and dispatches A first', async () => {
     await inRollbackTx(db, async (tx) => {
-      const world = await seedWorld(tx, { reserved: [6] });
+      // 재고 6 — B 는 받을 재고가 없는 이월분이다(분할이 배정을 맞추므로 재고가 남으면 B 가 곧바로 받는다)
+      const world = await seedWorld(tx, { reserved: [6], stockQty: 6 });
       const [a, b] = await replaceLineWithSplit(tx, world, world.items[0], [6, 4], [6, 0]);
       await checkpoint(tx, world, {
-        onHandQty: 20,
+        onHandQty: 6,
         reservedQty: 6,
         outboxCount: 0,
         inventoryOutboxCount: 0,
@@ -685,7 +693,7 @@ describeIfDb('Outbound V2 release scenarios', () => {
       });
       const dispatched = await preparePackingAndDispatch(tx, world, a.shipmentId);
       await checkpoint(tx, world, {
-        onHandQty: 14,
+        onHandQty: 0,
         reservedQty: 0,
         outboxCount: 2,
         inventoryOutboxCount: 1,
@@ -703,9 +711,8 @@ describeIfDb('Outbound V2 release scenarios', () => {
   it('02. dispatches FOI 10 as 6/4 with two waybills and attempts', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, { reserved: [6] });
-      const [first, second] = await replaceLineWithSplit(tx, world, world.items[0], [6, 4], [6, 0]);
-      const reservedRemainder = await wired.shipmentReservations.reservePartial(second.shipmentLineId, 4, tx);
-      second.reservationId = reservedRemainder.reservationIds[0];
+      // 재고 20 — 분할이 배정을 맞추므로 나머지 4 도 같은 명령 안에서 예약된다
+      const [first, second] = await replaceLineWithSplit(tx, world, world.items[0], [6, 4], [6, 4]);
       await checkpoint(tx, world, {
         onHandQty: 20,
         reservedQty: 10,

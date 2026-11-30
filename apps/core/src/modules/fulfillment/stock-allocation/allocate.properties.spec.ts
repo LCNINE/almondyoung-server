@@ -1,4 +1,6 @@
 import { allocate, AllocationTier, DemandLine } from './allocate';
+import { comesBefore, orderKey } from './__support__/allocation-order-key';
+import { randomOf } from './__support__/seeded-random';
 
 /**
  * `allocate` 가 «언제나» 지켜야 하는 성질 — 사례가 아니라 규칙으로 못 박는다 (설계 §2).
@@ -7,21 +9,10 @@ import { allocate, AllocationTier, DemandLine } from './allocate';
  * 값의 범위를 일부러 좁게 잡는다 — 같은 순위·같은 시각·같은 항목이 자주 겹쳐야 동률 규칙이 시험된다.
  * 성질이 깨지면 실패 메시지의 씨앗으로 그 입력을 다시 만들 수 있다.
  *
- * 순서의 정의는 이 파일에 따로 적는다(`comesBefore`) — 구현의 비교 함수를 가져다 쓰면 구현으로 구현을 검사하게 된다.
+ * 순서의 정의는 구현과 따로 적는다(`__support__/allocation-order-key.ts` 의 `comesBefore`) — 구현의 비교 함수를 가져다 쓰면
+ * 구현으로 구현을 검사하게 된다.
  */
 const RUNS = 3000;
-
-/** mulberry32 — 씨앗 하나로 같은 수열을 낸다. */
-function randomOf(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const TIERS: AllocationTier[] = ['priority', 'normal', 'low', 'hold'];
 const DAYS = ['2026-01-01', '2026-01-02', '2026-01-03'];
@@ -54,21 +45,6 @@ function forEachCase(check: (testCase: Case) => void): void {
 
 /** 재고를 받을 자격이 있는 줄 — 보류가 아니거나, 셀메이트에 넘긴 주문의 줄. */
 const receives = (line: DemandLine) => line.handedOver || line.tier !== 'hold';
-
-/** 설계 §2 의 순서를 그대로 적은 것: 넘긴 줄 → 순위 → 발견 시각 → 항목 → 줄 순서 → 줄 id. */
-function orderKey(line: DemandLine): Array<number | string> {
-  const tierRank = line.handedOver ? 0 : { priority: 1, normal: 2, low: 3, hold: 4 }[line.tier];
-  return [tierRank, line.discoveredAt.getTime(), line.fulfillmentOrderItemId, line.fillOrder, line.lineId];
-}
-
-function comesBefore(a: DemandLine, b: DemandLine): boolean {
-  const keyA = orderKey(a);
-  const keyB = orderKey(b);
-  for (let index = 0; index < keyA.length; index += 1) {
-    if (keyA[index] !== keyB[index]) return keyA[index] < keyB[index];
-  }
-  return false;
-}
 
 const sum = (values: Iterable<number>) => [...values].reduce((total, value) => total + value, 0);
 const at = (result: Map<string, number>, line: DemandLine) => result.get(line.lineId) ?? Number.NaN;

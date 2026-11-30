@@ -17,9 +17,9 @@ import { MovementService } from '../../movement/services/movement.service';
 import { ConflictError } from '@app/shared';
 import { DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
-import { reservationReleaseFor } from '../../inbound/services/__fixtures__/inbound-harness';
 import { BatchControlledStockGuard } from './batch-controlled-stock.guard';
 import { StockEventStore } from '../repositories/stock-event.store';
+import { DeferredStockAllocation } from '../../shared/ports/stock-allocation.port';
 import { InventoryCommandService } from './inventory-command.service';
 import { LocationService } from './location.service';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
@@ -29,8 +29,6 @@ import { SkuCatalogManager } from '../../sku-catalog/services/sku-catalog.manage
 import { SkuCatalogService } from '../../sku-catalog/services/sku-catalog.service';
 import { InboundService } from '../../inbound/services/inbound.service';
 import { InboundReceiptKernel } from '../../inbound/kernel/inbound-receipt.kernel';
-import { InboundArrivalFollowUp } from '../../inbound/services/inbound-arrival-follow-up';
-import { DeferredArrivalReservations } from '../../inbound/kernel/inbound-arrival-reservations.port';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -54,7 +52,7 @@ describeIfDb('inventory idempotency (DB integration, rollback-only)', () => {
     } as unknown as DbService<typeof wmsSchema>;
     const outbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
     const sellable = new ProductSellableQuantityService(dbService as never, outbox);
-    const eventStore = new StockEventStore(dbService, sellable);
+    const eventStore = new StockEventStore(dbService, sellable, new DeferredStockAllocation());
     const location = new LocationService(dbService);
     const command = new InventoryCommandService(dbService, eventStore, outbox, location);
     const skuReader = new SkuCatalogReader(dbService);
@@ -67,14 +65,7 @@ describeIfDb('inventory idempotency (DB integration, rollback-only)', () => {
       skuCatalog,
       eventStore,
       idempotency,
-      new InboundReceiptKernel(
-        command,
-        location,
-        eventStore,
-        new BatchControlledStockGuard(),
-        reservationReleaseFor(dbService, sellable),
-      ),
-      new InboundArrivalFollowUp(new DeferredArrivalReservations()),
+      new InboundReceiptKernel(command, location, eventStore, new BatchControlledStockGuard()),
     );
     const module = await Test.createTestingModule({
       controllers: [InboundController, MovementController],

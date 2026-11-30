@@ -11,6 +11,7 @@ import { StockStateEnum } from '../../schema/enum-values';
 import { InventoryCommandService } from './inventory-command.service';
 import { LocationService } from './location.service';
 import { StockEventStore } from '../repositories/stock-event.store';
+import { DeferredStockAllocation } from '../../shared/ports/stock-allocation.port';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
 import { readWarehouseAvailability } from '../../shared/availability/warehouse-availability';
 import { seedShipmentLineFor } from '../../../fulfillment/services/__support__/logistics-fixtures';
@@ -45,7 +46,7 @@ describeIfDb('InventoryCommandService 반품 전이 (DB integration, rollback-on
     } as unknown as DbService<typeof wmsSchema>;
     const outbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
     const sellable = new ProductSellableQuantityService(dbService as never, outbox);
-    eventStore = new StockEventStore(dbService, sellable);
+    eventStore = new StockEventStore(dbService, sellable, new DeferredStockAllocation());
     location = new LocationService(dbService);
     command = new InventoryCommandService(dbService, eventStore, outbox, location);
   });

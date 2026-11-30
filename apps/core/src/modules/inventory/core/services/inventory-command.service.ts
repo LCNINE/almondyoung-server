@@ -10,9 +10,9 @@ import {
   acquireStockAvailabilityLock,
   acquireStockAvailabilityLocks,
 } from '../../shared/locks/stock-availability-lock';
-import { assertReservationInvariant } from '../../shared/locks/reservation-invariant';
 import { BatchControlledStockGuard, BatchSessionDispatchAuthorization } from './batch-controlled-stock.guard';
 import { warehouseIdOf } from '../../../fulfillment/shipment/shipment-owner';
+import { StockKeyRef } from '../../shared/ports/stock-allocation.port';
 
 export interface ReturnStockInput {
   skuId: string;
@@ -50,6 +50,14 @@ export class InventoryCommandService {
       .where(eq(wmsTables.stockEvents.idempotencyKey, idempotencyKey))
       .limit(1);
     return existing?.id ?? null;
+  }
+
+  /**
+   * 여러 걸음인 재고 명령(실사 완료 등)이 (SKU, 창고) 잠금을 한꺼번에 잡기 **전에** 부른다 — 그 변화로 배정이 바뀔 상자를
+   * 먼저 잠가 잠금 순서(상자 → 재고)를 지킨다(설계 §10). 원장 이벤트마다 다시 부르는 것은 `StockEventStore` 가 한다.
+   */
+  lockAllocationBoxes(changes: readonly (StockKeyRef & { delta: number })[], tx: DbTx): Promise<void> {
+    return this.eventStore.lockAllocationBoxes(changes, tx);
   }
 
   async receive(
@@ -344,8 +352,16 @@ export class InventoryCommandService {
   ) {
     if (input.quantity <= 0) throw new BadRequestException('quantity must be positive');
     const exec = async (trx: DbTx) => {
+      // 상자 → 재고 순: 출발 창고에서 빠지는 만큼 배정이 바뀔 상자를 먼저 잠근다
+      await this.eventStore.lockAllocationBoxes(
+        [{ skuId: input.skuId, warehouseId: input.fromWarehouseId, delta: -input.quantity }],
+        trx,
+      );
       await acquireStockAvailabilityLock(trx, input.skuId, input.fromWarehouseId);
-      await assertReservationInvariant(trx, input.skuId, input.fromWarehouseId, input.quantity);
+      await this.eventStore.assertRemovable(
+        { skuId: input.skuId, warehouseId: input.fromWarehouseId, quantity: input.quantity },
+        trx,
+      );
 
       // 떠난 재고는 출발 선반이 아니라 운송중존에 둔다. stock_ledgers.location_id 가
       // NOT NULL 이라 어딘가에는 매달려야 하고, 출발 선반에 두면 적치·재고조사가 틀어진다.
@@ -391,6 +407,11 @@ export class InventoryCommandService {
   ) {
     if (input.quantity <= 0) throw new BadRequestException('quantity must be positive');
     const exec = async (trx: DbTx) => {
+      // 상자 → 재고 순: 도착 창고에 들어오는 만큼 배정이 바뀔(받을) 상자를 먼저 잠근다
+      await this.eventStore.lockAllocationBoxes(
+        [{ skuId: input.skuId, warehouseId: input.toWarehouseId, delta: input.quantity }],
+        trx,
+      );
       // ship 과 다른 트랜잭션이므로 자체 락이 필요하다. 도착 창고를 함께 잠가
       // 같은 SKU 의 도착 처리끼리 직렬화한다. 정렬 순서는 교차 데드락 방지용이다.
       await acquireStockAvailabilityLocks(trx, [
@@ -512,6 +533,11 @@ export class InventoryCommandService {
         throw new BadRequestException(`SKU not found: ${input.skuId}`);
       }
 
+      // 상자 → 재고 순: 늘어나는 만큼 배정이 바뀔(받을) 상자를 재고 잠금보다 먼저 잠근다
+      await this.eventStore.lockAllocationBoxes(
+        [{ skuId: input.skuId, warehouseId: input.warehouseId, delta: input.quantity }],
+        trx,
+      );
       // Bootstrap holds system location row locks. Claim stock first, as movement
       // does, so omitted-location adjustments cannot invert stock → location order.
       await acquireStockAvailabilityLock(trx, input.skuId, input.warehouseId);
@@ -584,7 +610,13 @@ export class InventoryCommandService {
   ) {
     if (input.quantity <= 0) throw new BadRequestException('quantity must be positive');
     const exec = async (trx: DbTx) => {
-      // 0. (sku,warehouse) 직렬화 — bypass 여도 락은 획득
+      // 0. 상자 → 재고 순(설계 §10): 줄어드는 만큼 재고를 잃을 draft 상자를 재고 잠금보다 먼저 잠근다 — bypass 여도.
+      //    멱등 재생이면 잠금만 하고 아래에서 돌아간다(같은 트랜잭션의 행 잠금이라 해가 없다).
+      await this.eventStore.lockAllocationBoxes(
+        [{ skuId: input.skuId, warehouseId: input.warehouseId, delta: -input.quantity }],
+        trx,
+      );
+      // 0.1 (sku,warehouse) 직렬화 — bypass 여도 락은 획득
       await acquireStockAvailabilityLock(trx, input.skuId, input.warehouseId);
 
       // 0.5 조기 멱등 흡수 — 락 획득 *이후*에 검사한다. 락은 동시 재시도를
@@ -664,9 +696,12 @@ export class InventoryCommandService {
       }
       const afterQuantity = currentQuantity - input.quantity;
 
-      // 3.5. 예약 불변식 가드 (물리적 사실이면 건너뜀)
+      // 3.5. 고정분 가드 (물리적 사실이면 건너뜀). draft 줄의 예약은 막지 않는다 — 원장이 바뀐 뒤 맞추기가 뒤에서부터 놓는다
       if (!input.bypassReservationGuard) {
-        await assertReservationInvariant(trx, input.skuId, input.warehouseId, input.quantity);
+        await this.eventStore.assertRemovable(
+          { skuId: input.skuId, warehouseId: input.warehouseId, quantity: input.quantity },
+          trx,
+        );
       }
 
       // 4. Stock Event 생성
@@ -792,7 +827,9 @@ export class InventoryCommandService {
         event.toWarehouseId !== input.warehouseId ||
         event.quantity !== input.quantity
       ) {
-        throw new ConflictException(`idempotencyKey ${input.idempotencyKey} already belongs to a different stock event`);
+        throw new ConflictException(
+          `idempotencyKey ${input.idempotencyKey} already belongs to a different stock event`,
+        );
       }
       return { eventId: event.id };
     }, tx);

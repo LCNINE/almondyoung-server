@@ -70,6 +70,15 @@ interface TotalsRow {
   stray_reserved: number | string;
 }
 
+/**
+ * 키 없이(DB 전체를) 읽는 트랜잭션에서만 JIT 을 끈다 — 합계 쿼리의 상관 하위 질의(키마다 원장·예약 합) 때문에 추정 비용이
+ * 수백만으로 잡혀 JIT 이 켜지고, 컴파일이 실행보다 길다(측정 L4: 수요 줄 2.6만·예약 20만 행에서 JIT 켜면 968ms, 끄면 243ms —
+ * 그중 JIT 1,113ms 표시). 키를 주는 요청 경로는 추정 비용이 낮아 건드리지 않는다. `SET LOCAL` 이라 그 트랜잭션 끝까지 간다.
+ */
+async function withoutJit(trx: DbTx): Promise<void> {
+  await trx.execute(sql`SET LOCAL jit = off`);
+}
+
 function keyOf(warehouseId: string, skuId: string): string {
   return `${warehouseId}:${skuId}`;
 }
@@ -125,6 +134,7 @@ function demandLinesSql(keys: readonly StockKey[] | undefined): SQL {
  */
 export async function readAllocationInputs(trx: DbTx, keys?: readonly StockKey[]): Promise<AllocationInput[]> {
   if (keys && keys.length === 0) return [];
+  if (!keys) await withoutJit(trx);
 
   // execute() 원시 결과 타이핑 — warehouse-availability.ts 와 같은 문서화된 캐스트
   const demandRows = (await trx.execute(sql`
@@ -262,6 +272,7 @@ export async function readAllocationInputs(trx: DbTx, keys?: readonly StockKey[]
 /** 수요 줄마다 지금 확정 예약 합. 예약이 없는 줄은 맵에 없다. `allocate` 의 입력이 아니다 — 결과와 견줄 값이다. */
 export async function readCurrentAllocation(trx: DbTx, keys?: readonly StockKey[]): Promise<Map<string, number>> {
   if (keys && keys.length === 0) return new Map();
+  if (!keys) await withoutJit(trx);
 
   const rows = (await trx.execute(sql`
     SELECT reservation.shipment_line_id AS line_id, SUM(reservation.quantity) AS quantity
@@ -278,4 +289,19 @@ export async function readCurrentAllocation(trx: DbTx, keys?: readonly StockKey[
 export async function readPinnedQty(trx: DbTx, key: StockKey): Promise<number> {
   const [input] = await readAllocationInputs(trx, [key]);
   return input.pinnedQty;
+}
+
+/**
+ * 한 상자의 줄이 닿는 (창고, SKU) — 상자의 상태가 바뀌어 그 줄 전부가 수요 줄이 되거나 그만둘 때 맞출 키다.
+ * 입점사 상자(창고 없음)는 우리 재고를 쓰지 않으므로 빈 배열.
+ */
+export async function readShipmentStockKeys(trx: DbTx, shipmentId: string): Promise<StockKey[]> {
+  const rows = (await trx.execute(sql`
+    SELECT DISTINCT shipment.warehouse_id AS warehouse_id, line.sku_id AS sku_id
+      FROM shipment_lines line
+      JOIN shipments shipment ON shipment.id = line.shipment_id
+     WHERE shipment.id = ${shipmentId}::uuid
+       AND shipment.warehouse_id IS NOT NULL
+  `)) as unknown as Array<{ warehouse_id: string; sku_id: string }>;
+  return rows.map((row) => ({ warehouseId: row.warehouse_id, skuId: row.sku_id }));
 }

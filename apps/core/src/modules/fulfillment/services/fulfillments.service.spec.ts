@@ -248,8 +248,11 @@ describe('FulfillmentsService', () => {
     };
     const outbox = { enqueue: jest.fn().mockResolvedValue(undefined) };
     const shipmentReservation = {
-      reservePartial: jest.fn().mockResolvedValue({ mutated: false, reservedQty: 0 }),
       recompute: jest.fn().mockResolvedValue(undefined),
+    };
+    // 맞추기는 목 — 재고가 없어 아무 줄도 바뀌지 않은 결과를 돌려준다(그러면 새 상자는 recompute 로 투영한다)
+    const allocationSettler = {
+      settle: jest.fn().mockResolvedValue({ changed: [], releasedStrays: 0 }),
     };
     const fulfillmentProgress = {
       projectOrder: jest.fn().mockReturnValue({ status: 'created' }),
@@ -264,6 +267,7 @@ describe('FulfillmentsService', () => {
         assertOperationalMutationAllowed: jest.fn(),
       } as any,
       lineCompositionManager as any,
+      allocationSettler as any,
       shipmentReservation as any,
       fulfillmentProgress as any,
     );
@@ -276,6 +280,7 @@ describe('FulfillmentsService', () => {
       lineCompositionManager,
       reservationLifecycle,
       shipmentReservation,
+      allocationSettler,
       fulfillmentProgress,
       outbox,
     };
@@ -371,7 +376,7 @@ describe('FulfillmentsService', () => {
   );
 
   it('salesOrderId에 대한 FO가 이미 있으면 새 FO를 만들지 않고 기존 FO를 반환한다', async () => {
-    const { service, state, productSkuMapping, shipmentReservation } = makeService({
+    const { service, state, productSkuMapping, allocationSettler } = makeService({
       fulfillmentOrders: [
         {
           id: 'fo-existing-1',
@@ -388,11 +393,11 @@ describe('FulfillmentsService', () => {
     expect(state.fulfillmentOrders).toHaveLength(1);
     expect(state.fulfillmentOrderItems).toHaveLength(0);
     expect(productSkuMapping.getByVariant).not.toHaveBeenCalled();
-    expect(shipmentReservation.reservePartial).not.toHaveBeenCalled();
+    expect(allocationSettler.settle).not.toHaveBeenCalled();
   });
 
   it('출고 전 취소된 SalesOrder line 수량은 backlog retry의 FO 생성 수량에서 차감한다', async () => {
-    const { service, state, shipmentReservation } = makeService({
+    const { service, state, shipmentReservation, allocationSettler } = makeService({
       lines: [
         {
           id: salesOrderLineId,
@@ -415,8 +420,8 @@ describe('FulfillmentsService', () => {
 
     const result = await service.create({ salesOrderId, warehouseId });
 
-    // V2 create 는 Draft shipment line 을 만들고 부분예약(reservePartial)에 위임한다 —
-    // FO 상태 투영은 reservePartial 내부 몫이므로(여기서는 목) row 는 created 로 남는다.
+    // V2 create 는 Draft shipment line 을 만들고 끝에서 한 번 배정을 맞춘다 —
+    // FO 상태 투영은 맞추기·recompute 몫이므로(여기서는 목) row 는 created 로 남는다.
     expect(result).toMatchObject({
       id: 'fo-1',
       status: 'created',
@@ -430,7 +435,14 @@ describe('FulfillmentsService', () => {
     });
     expect(state.shipmentLines).toHaveLength(1);
     expect(state.shipmentLines[0]).toMatchObject({ skuId, qty: 4 });
-    expect(shipmentReservation.reservePartial).toHaveBeenCalledWith(state.shipmentLines[0].id, 4, expect.anything());
+    const shipmentId = String(state.shipmentLines[0].shipmentId);
+    expect(allocationSettler.settle).toHaveBeenCalledWith(
+      [{ skuId, warehouseId }],
+      { kind: 'shipment', operation: 'open', shipmentId },
+      expect.anything(),
+    );
+    // 새 상자가 아무것도 받지 못했으니 투영·불변식은 opener 가 맞춘다
+    expect(shipmentReservation.recompute).toHaveBeenCalledWith(shipmentId, expect.anything());
   });
 
   it('matched + void line만 있는 sales order는 물리 FO가 필요 없다고 판별한다', async () => {
@@ -505,7 +517,7 @@ describe('FulfillmentsService', () => {
   });
 
   it('creates no fulfillment order item for an outsourced line', async () => {
-    const { service, state, productSkuMapping, shipmentReservation } = makeService({
+    const { service, state, productSkuMapping, allocationSettler } = makeService({
       lines: [{ id: salesOrderLineId, salesOrderId, variantId, quantity: 1, almondDesignId: 'd1' }],
     });
 
@@ -515,7 +527,7 @@ describe('FulfillmentsService', () => {
     expect(state.fulfillmentOrders).toHaveLength(0);
     expect(state.fulfillmentOrderItems).toHaveLength(0);
     expect(productSkuMapping.getByVariant).not.toHaveBeenCalled();
-    expect(shipmentReservation.reservePartial).not.toHaveBeenCalled();
+    expect(allocationSettler.settle).not.toHaveBeenCalled();
   });
 
   it('디지털 라인과 물리 라인이 섞이면 물리 FO가 필요하다고 판별한다 (디지털 라인은 제외)', async () => {
@@ -551,7 +563,7 @@ describe('FulfillmentsService', () => {
   it.each(['shipped', 'delivered'])(
     '셀메이트가 %s 로 표시한 판매주문에는 FO 를 만들지 않고 null 을 반환한다 (#1016 12번)',
     async (salesOrderStatus) => {
-      const { service, state, productSkuMapping, shipmentReservation } = makeService({ salesOrderStatus });
+      const { service, state, productSkuMapping, allocationSettler } = makeService({ salesOrderStatus });
 
       const result = await service.create({ salesOrderId, warehouseId });
 
@@ -559,12 +571,12 @@ describe('FulfillmentsService', () => {
       expect(state.fulfillmentOrders).toHaveLength(0);
       expect(state.fulfillmentOrderItems).toHaveLength(0);
       expect(productSkuMapping.getByVariant).not.toHaveBeenCalled();
-      expect(shipmentReservation.reservePartial).not.toHaveBeenCalled();
+      expect(allocationSettler.settle).not.toHaveBeenCalled();
     },
   );
 
   it('matched + void line만 있는 sales order는 placeholder FO 없이 null을 반환한다', async () => {
-    const { service, state, shipmentReservation, outbox } = makeService({
+    const { service, state, allocationSettler, outbox } = makeService({
       matching: {
         status: 'matched',
         strategy: 'void',
@@ -578,12 +590,12 @@ describe('FulfillmentsService', () => {
     expect(result).toBeNull();
     expect(state.fulfillmentOrders).toHaveLength(0);
     expect(state.fulfillmentOrderItems).toHaveLength(0);
-    expect(shipmentReservation.reservePartial).not.toHaveBeenCalled();
+    expect(allocationSettler.settle).not.toHaveBeenCalled();
     expect(outbox.enqueue).not.toHaveBeenCalled();
   });
 
   it('matched + void line과 variant line이 섞인 주문은 물리 출고 item만 생성한다', async () => {
-    const { service, state, shipmentReservation } = makeService({
+    const { service, state, allocationSettler } = makeService({
       lines: [
         {
           id: salesOrderLineId,
@@ -627,7 +639,7 @@ describe('FulfillmentsService', () => {
       skuId,
       qty: 2,
     });
-    expect(shipmentReservation.reservePartial).toHaveBeenCalledTimes(1);
+    expect(allocationSettler.settle).toHaveBeenCalledTimes(1);
   });
 
   it('void 매칭 라인과 미해결 라인이 섞이면 void 라인은 제외하고 남은 라인만 awaiting_matching 사유로 남긴다', async () => {

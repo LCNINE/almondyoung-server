@@ -39,7 +39,7 @@ describeIfDb('CustomerReturnCsManager — 미도착 닫기·보류 정산·선�
   jest.setTimeout(120_000);
   const { sql: client, db } = makeDb(DATABASE_URL as string);
   const dbService = makeDbService(db);
-  const { command, location, shipmentReservations } = wireLogistics(dbService);
+  const { command, location, shipmentReservations, allocationSettler } = wireLogistics(dbService);
   afterAll(async () => {
     await client.end();
   });
@@ -48,7 +48,7 @@ describeIfDb('CustomerReturnCsManager — 미도착 닫기·보류 정산·선�
     const coreOrders = recorder();
     const commands = recorder();
     const reader = new CustomerReturnReader(dbService);
-    const releaser = new CustomerExchangeReleaser(new ExchangeShipmentOpener(shipmentReservations));
+    const releaser = new CustomerExchangeReleaser(new ExchangeShipmentOpener(shipmentReservations, allocationSettler));
     const intake = new CustomerReturnManager(
       dbService,
       coreOrders.publisher as never,

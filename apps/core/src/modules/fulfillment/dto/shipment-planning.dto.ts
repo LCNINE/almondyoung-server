@@ -5,6 +5,7 @@ import { NeedsInfoIssueDto } from './outbound-preparation.dto';
 import {
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -49,11 +50,6 @@ export class ShipmentSplitMoveDto {
   @IsInt()
   @Min(1)
   qty: number;
-
-  @IsInt()
-  @Min(0)
-  @IsOptional()
-  targetReservedQty?: number;
 }
 
 export class SplitShipmentDto extends ShipmentCommandReasonDto {
@@ -66,6 +62,12 @@ export class SplitShipmentDto extends ShipmentCommandReasonDto {
   @ValidateNested({ each: true })
   @Type(() => ShipmentSplitMoveDto)
   moves: ShipmentSplitMoveDto[];
+
+  /** 켜면 새 상자가 재고를 먼저 받는다. 기본은 원래 상자가 먼저 — 분할은 순서만 정하고 예약 수량은 배정 함수가 정한다 */
+  @ApiProperty({ description: '켜면 새 상자가 재고를 먼저 받는다. 기본은 원래 상자가 먼저', required: false })
+  @IsOptional()
+  @IsBoolean()
+  newBoxFillsFirst?: boolean;
 }
 
 /** 미예약 몫 전부를 새 상자로 나눈다 — 몫은 서버가 잠금 뒤에 정하므로 라인을 받지 않는다. */
@@ -382,13 +384,13 @@ export class ShipmentSummaryResponseDto {
   @ApiProperty({ nullable: true })
   recoveryCode: string | null;
 
-  @ApiProperty({ description: '우선할당한 상자 — 합포장이면 담긴 주문이 모두 우선할당일 때만 true' })
+  @ApiProperty({ description: '줄 가운데 순위가 우선(priority)인 출고주문 항목이 있는 상자' })
   stockPriority: boolean;
 
   @ApiProperty({
     type: StockGivenDto,
     nullable: true,
-    description: '다른 주문을 우선할당하면서 재고를 내줬고 아직 모자란 준비 전 상자면 그 기록',
+    description: '재고를 내준 기록. 지금은 늘 null — 순위 변경 기록에서 다시 채운다',
   })
   stockGiven: StockGivenDto | null;
 }

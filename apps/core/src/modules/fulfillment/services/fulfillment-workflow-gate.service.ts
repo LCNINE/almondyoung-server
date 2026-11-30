@@ -103,10 +103,6 @@ export class FulfillmentWorkflowGate implements OnModuleInit {
     return this.mode !== 'maintenance';
   }
 
-  shouldRunReservationRetry(): boolean {
-    return this.mode !== 'maintenance';
-  }
-
   shouldRunCarrierTrackingPoll(): boolean {
     return this.mode !== 'maintenance';
   }

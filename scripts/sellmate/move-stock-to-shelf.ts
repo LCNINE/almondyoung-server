@@ -37,6 +37,7 @@ import {
 import { MovementService } from '../../apps/core/src/modules/inventory/movement/services/movement.service';
 import { BatchControlledStockGuard } from '../../apps/core/src/modules/inventory/core/services/batch-controlled-stock.guard';
 import { StockEventStore } from '../../apps/core/src/modules/inventory/core/repositories/stock-event.store';
+import { DeferredStockAllocation } from '../../apps/core/src/modules/inventory/shared/ports/stock-allocation.port';
 import { InventoryIdempotencyService } from '../../apps/core/src/modules/inventory/core/services/inventory-idempotency.service';
 import { ProductSellableQuantityService } from '../../apps/core/src/modules/inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { outboxPublisherFor } from '../../apps/core/src/modules/fulfillment/outbox/__support__/outbox-publisher.factory';
@@ -410,7 +411,8 @@ async function main() {
     );
     const movement = new MovementService(
       dbService,
-      new StockEventStore(dbService, sellable, guard),
+      // 맞추기는 끝에서 `scripts/ops/settle-stock-allocation.ts` 로 따로 — 여기서는 원장만 쓴다
+      new StockEventStore(dbService, sellable, new DeferredStockAllocation(), guard),
       new InventoryIdempotencyService(dbService),
     );
 

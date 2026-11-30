@@ -115,7 +115,7 @@ export class FormExportJobManager {
         RETURNING id, consecutive_failures
       `);
       // drizzle 의 execute 는 postgres-js RowList 를 돌려주며 제네릭이 원소 타입까지
-      // 좁혀주지 않는다 — fulfillment-order-reservation-retry.worker.ts:111 과 같은 선례.
+      // 좁혀주지 않는다 — fulfillment/picking/allocation/allocation.queries.ts 와 같은 선례.
       const [row] = rows as unknown as Array<{ id: string; consecutive_failures: number }>;
       if (!row) return null;
 

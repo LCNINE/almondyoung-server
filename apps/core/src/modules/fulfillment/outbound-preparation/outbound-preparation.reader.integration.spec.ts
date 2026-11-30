@@ -63,6 +63,7 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
       wired.workflowGate,
       assembleBoxWithdrawal(dbService),
       createCheckpointsForTesting(),
+      wired.allocationSettler,
     );
     reader = new OutboundPreparationReader(
       dbService,
@@ -642,7 +643,7 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
     });
   });
 
-  it('우선할당한 상자를 앞에 놓고 표시하고, 합포장은 담긴 주문이 모두 우선할당일 때만 표시한다', async () => {
+  it('순위가 우선인 항목이 든 상자를 앞에 놓고 표시한다 — 합포장은 담긴 항목 하나라도 우선이면, 옛 출고주문 칼럼은 읽지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const base = await consolidationBase(tx);
       const source = () => createConsolidationSource(tx, wired, base, { quantity: 1, customerId: randomUUID() });
@@ -652,9 +653,9 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
       const urgent = await source();
       const prioritize = (fulfillmentOrderId: string) =>
         tx
-          .update(wmsTables.fulfillmentOrders)
-          .set({ stockAllocation: 'priority' })
-          .where(eq(wmsTables.fulfillmentOrders.id, fulfillmentOrderId));
+          .update(wmsTables.fulfillmentOrderItems)
+          .set({ allocationTier: 'priority' })
+          .where(eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, fulfillmentOrderId));
 
       await tx
         .update(wmsTables.shipmentLines)
@@ -666,22 +667,29 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
         .where(eq(wmsTables.shipments.id, joined.shipment.id));
       await prioritize(urgent.fulfillmentOrderId);
       await prioritize(joined.fulfillmentOrderId);
+      // 옛 우선할당 칼럼만 켠 상자는 우선이 아니다
+      await tx
+        .update(wmsTables.fulfillmentOrders)
+        .set({ stockAllocation: 'priority' })
+        .where(eq(wmsTables.fulfillmentOrders.id, plain.fulfillmentOrderId));
 
       const summary = await reader.summarize(base.warehouseId, undefined, tx);
       const ready = summary.buckets.find(({ bucket }) => bucket === 'ready')?.shipments ?? [];
 
-      expect(ready[0]).toMatchObject({ shipmentId: urgent.shipment.id, stockPriority: true });
+      expect(new Set(ready.slice(0, 2).map((row) => row.shipmentId))).toEqual(
+        new Set([urgent.shipment.id, mixed.shipment.id]),
+      );
       expect(new Map(ready.map((row) => [row.shipmentId, row.stockPriority]))).toEqual(
         new Map([
           [urgent.shipment.id, true],
           [plain.shipment.id, false],
-          [mixed.shipment.id, false],
+          [mixed.shipment.id, true],
         ]),
       );
     });
   });
 
-  it('다른 주문을 우선할당하면서 재고를 내준 부분출고 상자에 그 기록을 싣고, 완전출고 상자에는 싣지 않는다', async () => {
+  it('재고를 내준 기록은 아직 싣지 않는다 — 옛 우선할당 기록이 있어도 null', async () => {
     await inRollbackTx(db, async (tx) => {
       const base = await consolidationBase(tx);
       const source = (quantity: number) =>
@@ -713,10 +721,7 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
 
       const summary = await reader.summarize(base.warehouseId, undefined, tx);
       const rows = new Map(summary.buckets.flatMap(({ shipments }) => shipments.map((row) => [row.shipmentId, row])));
-      expect(rows.get(giver.shipment.id)?.stockGiven).toEqual({
-        at: operation.createdAt,
-        orderNos: rows.get(receiver.shipment.id)?.orderNos,
-      });
+      expect(rows.get(giver.shipment.id)?.stockGiven).toBeNull();
       expect(rows.get(refilled.shipment.id)?.stockGiven).toBeNull();
     });
   });
@@ -1084,6 +1089,8 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
       const ready = await make(2);
       const handedOver = await make(4);
       const planned = await make(1);
+      // 다른 창고로 옮길 상자도 먼저 연다 — 상자를 열 때 그 SKU 를 맞추므로, 아래에서 예약을 손으로 고친 뒤에 열면 되돌려 놓는다
+      const other = await make(9);
       const unreserve = (lineId: string, quantity: number) =>
         tx
           .update(wmsTables.stockReservations)
@@ -1103,7 +1110,6 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
         .where(eq(wmsTables.shipments.id, planned.shipment.id));
       // 다른 창고의 상자는 세지 않는다
       const elsewhere = await seedWarehouseWithZone(tx);
-      const other = await make(9);
       await unreserve(other.line.id, 0);
       await tx
         .update(wmsTables.shipments)

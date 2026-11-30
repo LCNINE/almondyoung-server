@@ -26,13 +26,14 @@ describeIfDb('editShipmentManifest', () => {
     return { deps, recompute, wired };
   }
 
-  /** 줄 둘(A, B)이 든 draft 상자 하나. 예약까지 실제 서비스로 만든다. */
-  async function box(tx: DbTx, wired: Wired) {
+  /** 줄 둘(A, B)이 든 draft 상자 하나. 예약까지 실제 서비스로 만든다(재고 0 이면 예약 없음). */
+  async function box(tx: DbTx, wired: Wired, onHand?: number) {
     const fx = await seedOrderWithDraftBox(tx, wired, {
       lines: [
         { quantity: 2, qtyPerUnits: [1] },
         { quantity: 2, qtyPerUnits: [1] },
       ],
+      onHand,
     });
     const lines = await boxLinesOf(tx, fx.shipmentId);
     return { shipmentId: fx.shipmentId, lineA: lines[0].id, lineB: lines[1].id, warehouseId: fx.warehouseId };
@@ -149,7 +150,7 @@ describeIfDb('editShipmentManifest', () => {
         deps,
         { shipmentIds: [b.shipmentId, untouched.shipmentId], allow: ['draft'] },
         async (w) => {
-          await w.setLineQty(b.lineA, b.shipmentId, 2, 2);
+          await w.setLineQty(b.lineA, b.shipmentId, 2);
           await w.reviseRecipient(untouched.shipmentId, { recipientName: 'New' });
           const created = await w.createShipment({
             owner: { kind: 'warehouse', warehouseId: b.warehouseId },
@@ -272,6 +273,84 @@ describeIfDb('editShipmentManifest', () => {
           tx,
         ),
       ).rejects.toThrow(/is not in shipment/);
+    });
+  });
+
+  it('채우는 순서는 잠근 상자의 항목이면 다른 상자의 같은 항목 줄도 고치고, manifest·재계산은 그대로다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { deps, recompute, wired } = makeDeps();
+      // 예약 없는 상자 — 줄을 줄여도 끝맺음의 재계산이 «확정 예약 > 줄 수량»을 만나지 않는다(맞추기는 이 스펙 밖)
+      const b = await box(tx, wired, 0);
+      const s0 = await shipment(tx, b.shipmentId);
+      const itemId = (await line(tx, b.lineA)).fulfillmentOrderItemId;
+      // 같은 항목이 앞선 분할로 다른 상자에도 줄을 가진 상태 — 그 상자는 이 편집 밖이다
+      const elsewhere = await editShipmentManifest(
+        deps,
+        { shipmentIds: [b.shipmentId], allow: ['draft'] },
+        async (w) => {
+          const created = await w.createShipment({
+            owner: { kind: 'warehouse', warehouseId: b.warehouseId },
+            status: 'draft',
+            shippingProfileId: null,
+            recipientSnapshot: s0.recipientSnapshot,
+            entrancePassword: null,
+          });
+          await w.setLineQty(b.lineA, b.shipmentId, 1);
+          return (
+            await w.addLine(created.id, {
+              fulfillmentOrderItemId: itemId,
+              skuId: (await line(tx, b.lineA)).skuId,
+              qty: 1,
+              fillOrder: 1,
+            })
+          ).id;
+        },
+        tx,
+      );
+      expect((await line(tx, elsewhere)).fillOrder).toBe(1);
+      const s1 = await shipment(tx, b.shipmentId);
+      recompute.mockClear();
+
+      await editShipmentManifest(
+        deps,
+        { shipmentIds: [b.shipmentId], allow: ['draft'] },
+        (w) =>
+          w.setFillOrders(itemId, [
+            { lineId: b.lineA, fillOrder: 1 },
+            { lineId: elsewhere, fillOrder: 0 },
+          ]),
+        tx,
+      );
+
+      expect([(await line(tx, b.lineA)).fillOrder, (await line(tx, elsewhere)).fillOrder]).toEqual([1, 0]);
+      expect((await shipment(tx, b.shipmentId)).manifestVersion).toBe(s1.manifestVersion);
+      expect(recompute).not.toHaveBeenCalled();
+    });
+  });
+
+  it('잠근 상자에 없는 항목이나 그 항목의 줄이 아닌 줄의 채우는 순서를 고치면 Error', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { deps, wired } = makeDeps();
+      const b = await box(tx, wired);
+      const other = await box(tx, wired);
+      const otherItem = (await line(tx, other.lineA)).fulfillmentOrderItemId;
+      const ownItem = (await line(tx, b.lineA)).fulfillmentOrderItemId;
+      await expect(
+        editShipmentManifest(
+          deps,
+          { shipmentIds: [b.shipmentId], allow: ['draft'] },
+          (w) => w.setFillOrders(otherItem, [{ lineId: other.lineA, fillOrder: 1 }]),
+          tx,
+        ),
+      ).rejects.toThrow(/outside this edit/);
+      await expect(
+        editShipmentManifest(
+          deps,
+          { shipmentIds: [b.shipmentId], allow: ['draft'] },
+          (w) => w.setFillOrders(ownItem, [{ lineId: b.lineB, fillOrder: 1 }]),
+          tx,
+        ),
+      ).rejects.toThrow(/is not a line of item/);
     });
   });
 

@@ -12,6 +12,7 @@ import { InventoryCommandService } from '../../core/services/inventory-command.s
 import { LocationService } from '../../core/services/location.service';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
+import { DeferredStockAllocation } from '../../shared/ports/stock-allocation.port';
 import { StocktakingService } from './stocktaking.service';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -35,7 +36,7 @@ describeIfDb('stocktaking state machine (DB integration, rollback-only)', () => 
     // InventoryCommandService 를 생성자로 받게 바뀌었는데 이 스펙만 안 따라왔다.
     const outbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
     const sellable = new ProductSellableQuantityService(dbService as never, outbox);
-    const eventStore = new StockEventStore(dbService, sellable);
+    const eventStore = new StockEventStore(dbService, sellable, new DeferredStockAllocation());
     const location = new LocationService(dbService);
     const command = new InventoryCommandService(dbService, eventStore, outbox, location);
     svc = new StocktakingService(dbService, command, buildWiring(db).reservations);

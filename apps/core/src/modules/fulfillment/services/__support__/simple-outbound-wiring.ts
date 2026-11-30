@@ -7,6 +7,8 @@ import { BatchControlledStockGuard } from '../../../inventory/core/services/batc
 import { InventoryCommandService } from '../../../inventory/core/services/inventory-command.service';
 import { LocationService } from '../../../inventory/core/services/location.service';
 import { StockEventStore } from '../../../inventory/core/repositories/stock-event.store';
+import { allocationSettlerFor } from '../../stock-allocation/__support__/settler-wiring';
+import { StockAllocationSettler } from '../../stock-allocation/allocation-settler';
 import { ProductSellableQuantityService } from '../../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { DbTx, wmsSchema } from '../../../inventory/schema/inventory.schema';
 import { outboxPublisherFor } from '../../outbox/__support__/outbox-publisher.factory';
@@ -79,7 +81,7 @@ export function assembleOutboundWithDb(dbService: DbService<typeof wmsSchema>) {
   const fulfillmentV1Publisher = outboxPublisherFor(FULFILLMENT_STREAM, dbService);
   const coreOrderPublisher = outboxPublisherFor(CORE_ORDER_STREAM, dbService);
   const sellable = new ProductSellableQuantityService(dbService as never, inventoryPublisher);
-  const eventStore = new StockEventStore(dbService, sellable, controlled);
+  const eventStore = new StockEventStore(dbService, sellable, allocationSettlerFor(dbService, sellable), controlled);
   const inventory = new InventoryCommandService(
     dbService,
     eventStore,
@@ -94,6 +96,8 @@ export function assembleOutboundWithDb(dbService: DbService<typeof wmsSchema>) {
     new FulfillmentProgressService(),
     invariant,
   );
+  // 계획·출고·결품·송장 정리가 같은 Settler 로 맞춘다 — 스펙이 spy 할 수 있게 낸다
+  const allocationSettler = new StockAllocationSettler(shipmentReservations, unified);
   // dispatch·picking 은 WaybillService 의 읽기/CAS 만, 취소 이탈은 로컬 무효화(void)만 소비한다 — carrier registry·issue
   // machine 은 이 경로에서 호출되지 않아 stub 으로 충분(waybill.manager.integration.spec 패턴). void 는 commands 를 탄다.
   const waybills = new WaybillService(
@@ -105,11 +109,12 @@ export function assembleOutboundWithDb(dbService: DbService<typeof wmsSchema>) {
       commands,
       {} as never,
       dbService,
+      allocationSettler,
     ),
   );
   const boxes = new BoxAllocationManager(sessions, controlled);
   const totes = new ToteLifecycleService(dbService);
-  const shortPicks = new ShortPickExitService(shipmentReservations, waybills, audit);
+  const shortPicks = new ShortPickExitService(waybills, audit, allocationSettler);
   const withdrawals = new BoxWithdrawalService(invariant, boxes, totes, waybills, audit, shortPicks);
   const planning = new ShipmentPlanningService(
     dbService,
@@ -120,6 +125,7 @@ export function assembleOutboundWithDb(dbService: DbService<typeof wmsSchema>) {
     workflowGate,
     withdrawals,
     createCheckpointsForTesting(),
+    allocationSettler,
   );
   // orchestrator 의 moduleRef 는 배치를 떠난 박스의 대기 오퍼레이션 재개에만 쓰인다 — 취소는 위의 계획 서비스가 잇고,
   // 합포장(ConsolidationService)은 단순출고 경로가 닿지 않으므로 no-op stub 이면 된다.
@@ -198,6 +204,7 @@ export function assembleOutboundWithDb(dbService: DbService<typeof wmsSchema>) {
     workflowGate,
     coreOrderPublisher,
     labelGuard,
+    allocationSettler,
   );
   const simple = new SimpleOutboundService(dbService, batches, picking, workflowGate, commands, dispatch, barcodes);
   // 테스트 배선의 전략 레지스트리는 discrete 만 안다 — 다른 방식의 배치는 이것으로 startBatchPicking 을 직접 부른다.
@@ -212,6 +219,7 @@ export function assembleOutboundWithDb(dbService: DbService<typeof wmsSchema>) {
   return {
     simple,
     dispatch,
+    allocationSettler,
     waybills,
     picking,
     batches,

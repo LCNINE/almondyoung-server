@@ -10,8 +10,8 @@ import { InventoryController } from '../controllers/inventory.controller';
 import { InventoryCommandService } from './inventory-command.service';
 import { LocationService } from './location.service';
 import { StockEventStore } from '../repositories/stock-event.store';
+import { DeferredStockAllocation } from '../../shared/ports/stock-allocation.port';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
-import { UnifiedReservationService } from '../../shared/services/unified-reservation.service';
 import { InventoryIdempotencyService } from './inventory-idempotency.service';
 import { StockEventService } from './stock-event.service';
 
@@ -33,11 +33,10 @@ describeIfDb('adjust idempotency (DB integration, committed rows with unique suf
     } as unknown as DbService<typeof wmsSchema>;
     const outbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
     const sellable = new ProductSellableQuantityService(dbService as never, outbox);
-    const eventStore = new StockEventStore(dbService, sellable);
+    const eventStore = new StockEventStore(dbService, sellable, new DeferredStockAllocation());
     const location = new LocationService(dbService);
     const command = new InventoryCommandService(dbService, eventStore, outbox, location);
-    const unifiedReservation = new UnifiedReservationService(dbService, sellable);
-    const stockEvent = new StockEventService(dbService, eventStore, command, unifiedReservation);
+    const stockEvent = new StockEventService(dbService, eventStore, command);
     controller = new InventoryController(stockEvent, command, new InventoryIdempotencyService(dbService));
   });
   afterAll(async () => {

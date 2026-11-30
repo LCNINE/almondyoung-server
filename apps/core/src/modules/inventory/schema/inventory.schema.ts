@@ -2566,6 +2566,9 @@ export const stockReservations = pgTable(
     skuWarehouseIdx: index('stock_reservations_sku_warehouse_idx').on(t.skuId, t.warehouseId),
     statusIdx: index('stock_reservations_status_idx').on(t.status),
     shipmentLineIdx: index('idx_stock_reservations_shipment_line').on(t.shipmentLineId),
+    // 출고 불변식 검사가 «항목 id OR 줄 id» 로 예약을 읽는다 — 없으면 그 OR 이 표 전체를 훑는다(재고 배정 측정 L6).
+    // 칼럼과 함께 사라진다(3단계 지울 후보)
+    fulfillmentOrderItemIdx: index('idx_stock_reservations_fulfillment_order_item').on(t.fulfillmentOrderItemId),
     requestedAtIdx: index('idx_stock_reservations_requested_at').on(t.requestedAt),
     ckReservationQuantityPositive: check('ck_stock_reservations_quantity_positive', sql`${t.quantity} > 0`),
     ckReservationInvalidation: check(
@@ -2707,6 +2710,9 @@ export const shipmentLines = pgTable(
     // FOI → 상자 라인 역방향 — 라인 수량 커널의 배송완료 소포 서브쿼리가 FOI 로 상자 라인을 찾는다 (K6 PR3a, R13).
     // uq_shipment_lines_shipment_foi 는 shipment_id 가 선두라 이 조회에 못 쓴다.
     idxFulfillmentOrderItem: index('idx_shipment_lines_fulfillment_order_item').on(t.fulfillmentOrderItemId),
+    // SKU → 상자 라인 — 재고 배정 입력 읽기가 (창고, SKU) 키로 수요 줄을 찾는다(원장 이벤트마다). 없으면 그 창고의 draft 상자를
+    // 전부 훑은 뒤 SKU 로 거른다(측정 L6: 키 하나에 15ms)
+    idxSku: index('idx_shipment_lines_sku').on(t.skuId),
     // 상자당 FOI 1행 — 멱등 ensure(onConflictDoNothing)의 근거. M:N end-state 에서도 성립.
     uqShipmentFoi: unique('uq_shipment_lines_shipment_foi').on(t.shipmentId, t.fulfillmentOrderItemId),
     ckQtyPositive: check('ck_shipment_lines_qty_positive', sql`${t.qty} > 0`),

@@ -10,7 +10,6 @@ import {
   CompositionItem,
   MatchingFailureReason,
 } from '../../product-matching/line-composition/line-composition';
-import { acquireStockAvailabilityLocks } from '../../inventory/shared/locks/stock-availability-lock';
 import { assertWarehouseSellable } from '../../inventory/shared/availability/sellable-warehouses';
 import { CreateFulfillmentOrderDto } from '../dto/create-fulfillment-order.dto';
 import { FULFILLMENT_STREAM } from '@packages/event-contracts/streams';
@@ -25,6 +24,7 @@ import { openShipment } from '../shipment/shipment-lifecycle';
 import { reprojectFulfillmentOrders } from '../fulfillment-order/fulfillment-order-projection';
 import { directSuppliersOfSkus } from '../supplier-shipment/direct-suppliers-of-skus';
 import { FoConsolidation, loadFoConsolidations } from './fo-consolidation-labels';
+import { StockAllocationSettler } from '../stock-allocation/allocation-settler';
 
 type FulfillmentStatus = (typeof wmsTables.fulfillmentOrders.status.enumValues)[number];
 type FulfillmentMode = (typeof wmsTables.fulfillmentOrders.fulfillmentMode.enumValues)[number];
@@ -62,6 +62,20 @@ type UnmatchedSalesOrderLine = {
 
 function uniqueStrings(values: readonly string[]): string[] {
   return [...new Set(values)].sort();
+}
+
+/** core 가 이 출고주문을 발견한 시각 — 판매주문 created_at, 판매주문이 없으면 출고주문 created_at (재고 배정 입력과 같은 규칙) */
+async function discoveredAtOf(
+  db: DbTx | DbService<typeof wmsSchema>['db'],
+  fulfillmentOrder: { salesOrderId: string | null; createdAt: Date },
+): Promise<Date> {
+  if (!fulfillmentOrder.salesOrderId) return fulfillmentOrder.createdAt;
+  const [salesOrder] = await db
+    .select({ createdAt: wmsTables.salesOrders.createdAt })
+    .from(wmsTables.salesOrders)
+    .where(eq(wmsTables.salesOrders.id, fulfillmentOrder.salesOrderId))
+    .limit(1);
+  return salesOrder?.createdAt ?? fulfillmentOrder.createdAt;
 }
 
 type FoLabels = {
@@ -118,6 +132,7 @@ export class FulfillmentsService {
     private readonly lineCompositions: LineCompositionReader,
     private readonly workflowGate: FulfillmentWorkflowGate,
     private readonly lineCompositionManager: LineCompositionManager,
+    private readonly allocationSettler: StockAllocationSettler,
     @Optional() private readonly shipmentReservation?: ShipmentReservationService,
     @Optional() private readonly fulfillmentProgress?: FulfillmentProgressService,
   ) {}
@@ -266,6 +281,7 @@ export class FulfillmentsService {
           shippingAddress: dto.shippingAddress ?? salesOrder.shippingAddress ?? null,
         })
         .returning();
+      // allocation-settle: 새 주문의 항목은 보통
       const insertedItems = await trx
         .insert(wmsTables.fulfillmentOrderItems)
         .values(itemsToInsert.map((item) => ({ ...item, fulfillmentOrderId: fo.id })))
@@ -301,7 +317,7 @@ export class FulfillmentsService {
               )),
             };
 
-      // 입점사 상자는 예약보다 먼저 연다 — 예약이 부르는 투영이 입점사 라인을 «예약된 것과 같다»로 세야 한다(N4)
+      // 입점사 상자는 맞추기보다 먼저 연다 — 맞추기가 부르는 투영이 입점사 라인을 «예약된 것과 같다»로 세야 한다(N4)
       const itemsBySupplier = new Map<string, Array<(typeof insertedItems)[number]>>();
       for (const item of insertedItems) {
         const supplierId = supplierOfSku.get(item.skuId);
@@ -331,18 +347,17 @@ export class FulfillmentsService {
         return this.getOne(fo.id, trx);
       }
 
-      // Acquire every stock key first so multi-SKU orders cannot deadlock each
-      // other by sales-order line order. reservePartial safely re-enters the locks.
-      await acquireStockAvailabilityLocks(
-        trx,
+      // 상자를 다 연 끝에서 한 번 맞춘다 — 새 줄은 발견 순(설계 §2) 제자리에 들어가고, 그 뒤에 발견된 주문의 draft 줄이
+      // 쥔 재고를 가져올 수 있다. 잠금 순서(상자 묶음 → 재고)는 맞추기가 지킨다. 입점사 상자는 우리 재고를 쓰지 않는다.
+      const settled = await this.allocationSettler.settle(
         warehouseBox.lines.map((line) => ({ skuId: line.skuId, warehouseId: warehouseBox.warehouseId })),
+        { kind: 'shipment', operation: 'open', shipmentId: warehouseBox.shipment.id },
+        trx,
       );
-      let mutated = false;
-      for (const line of warehouseBox.lines.sort((a, b) => a.id.localeCompare(b.id))) {
-        const result = await shipmentReservation.reservePartial(line.id, line.qty, trx);
-        mutated ||= result.mutated;
+      // 새 상자가 하나도 못 받으면 맞추기는 그 상자를 건드리지 않는다 — 줄 reserved_qty·출고주문 투영·불변식은 여기서 맞춘다
+      if (!settled.changed.some((line) => line.shipmentId === warehouseBox.shipment.id)) {
+        await shipmentReservation.recompute(warehouseBox.shipment.id, trx);
       }
-      if (!mutated) await shipmentReservation.recompute(warehouseBox.shipment.id, trx);
 
       this.logger.log(`Created V2 Draft shipment ${warehouseBox.shipment.id} for fulfillment order ${fo.id}`);
       return this.getOne(fo.id, trx);
@@ -614,7 +629,6 @@ export class FulfillmentsService {
               warehouseId: wmsTables.stockReservations.warehouseId,
               quantity: wmsTables.stockReservations.quantity,
               status: wmsTables.stockReservations.status,
-              requestedAt: wmsTables.stockReservations.requestedAt,
             })
             .from(wmsTables.stockReservations)
             .where(
@@ -662,6 +676,7 @@ export class FulfillmentsService {
       itemsWithSku.map((item) => item.salesOrderLineId).filter((lineId): lineId is string => lineId !== null),
     );
     const lineViews = await selectLineCompositionViews(db, salesOrderLineIds);
+    const discoveredAt = await discoveredAtOf(db, fulfillmentOrder);
     const [labeled] = await withFoLabels(db, [fulfillmentOrder], await this.consolidationsOf([fulfillmentOrder], tx));
     return {
       ...labeled,
@@ -669,7 +684,9 @@ export class FulfillmentsService {
       shipments: shipmentList,
       items: itemsWithSku,
       lines: lineViews,
-      reservations: v2Reservations,
+      // 응답의 `requestedAt` 은 옛 예약 순번(예약 행의 requested_at)이 아니라 이 출고주문의 발견 시각이다 — 재고를 받는 순서의 칸.
+      // 필드 이름은 응답 모양을 깨지 않으려고 그대로 둔다
+      reservations: v2Reservations.map((reservation) => ({ ...reservation, requestedAt: discoveredAt })),
       blockedReasons,
     };
   }

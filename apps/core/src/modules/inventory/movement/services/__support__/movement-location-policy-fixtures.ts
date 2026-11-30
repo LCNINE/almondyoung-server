@@ -4,7 +4,6 @@ import { DbTx, wmsTables } from '../../../schema/inventory.schema';
 import { MovementService } from '../movement.service';
 import { InventoryIdempotencyService } from '../../../core/services/inventory-idempotency.service';
 import { BatchControlledStockGuard } from '../../../core/services/batch-controlled-stock.guard';
-import { StockRemovalReservations } from '../../../../fulfillment/stock-removal/stock-removal-reservations';
 import { InboundReceiptKernel } from '../../../inbound/kernel/inbound-receipt.kernel';
 import {
   wireLogistics,
@@ -32,7 +31,6 @@ export function wiringFor(tx: DbTx) {
       wiring.location,
       wiring.eventStore,
       new BatchControlledStockGuard(),
-      new StockRemovalReservations(wiring.shipmentReservations),
     ),
   };
 }

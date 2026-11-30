@@ -44,6 +44,7 @@ import { fakeCarrierGateway } from '../waybill/__support__/waybill-fixtures';
 import type { HanjinConfig } from '../waybill/carrier/hanjin/hanjin.config';
 import type { DbService } from '@app/db';
 import { wmsSchema } from '../../inventory/schema/inventory.schema';
+import { allocationSettlerOn } from '../stock-allocation/__support__/settler-wiring';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -101,6 +102,7 @@ describeIfDb('입점사 상자 발송 되돌리기 (K3 PR5, PostgreSQL integrati
         new FulfillmentCommandService(pinned),
         {} as HanjinConfig,
         pinned,
+        allocationSettlerOn(pinned),
       ),
     );
     return new ShipmentRecallService(
@@ -119,6 +121,7 @@ describeIfDb('입점사 상자 발송 되돌리기 (K3 PR5, PostgreSQL integrati
       { assertV2MutationAllowed: jest.fn() } as never,
       createCheckpointsForTesting(),
       new FulfillmentInvariantService(),
+      allocationSettlerOn(pinned),
     );
   }
 

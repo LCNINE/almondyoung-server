@@ -1,4 +1,4 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { ApplicationException } from './application.exception';
 
@@ -51,8 +51,27 @@ function lineBoxNotDraftDetails(candidate: unknown): LineBoxNotDraftDetails | un
   return { fulfillmentOrderId, boxes };
 }
 
+/** Postgres 교착 감지 — 한쪽 트랜잭션이 끊긴다 */
+const DEADLOCK_DETECTED = '40P01';
+
+function codeOf(value: unknown): unknown {
+  return typeof value === 'object' && value !== null && 'code' in value ? value.code : undefined;
+}
+
+/**
+ * 드라이버의 교착 오류면 그 드라이버 메시지를, 아니면 undefined. 쿼리 빌더(drizzle)는 드라이버 오류를 `cause` 로 감싼다.
+ */
+function deadlockMessageOf(exception: unknown): string | undefined {
+  if (!(exception instanceof Error)) return undefined;
+  const cause: unknown = exception.cause;
+  if (codeOf(cause) === DEADLOCK_DETECTED) return cause instanceof Error ? cause.message : String(cause);
+  return codeOf(exception) === DEADLOCK_DETECTED ? exception.message : undefined;
+}
+
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(GlobalExceptionFilter.name);
+
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<FastifyReply>();
@@ -115,7 +134,11 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         details = lineBoxNotDraftDetails(candidate);
       }
       const required = errorResponse?.requiredPermissions;
-      if (status === 403 && Array.isArray(required) && required.every((key): key is string => typeof key === 'string')) {
+      if (
+        status === 403 &&
+        Array.isArray(required) &&
+        required.every((key): key is string => typeof key === 'string')
+      ) {
         requiredPermissions = required;
       }
       rejectionRecorded = status === 409 && errorResponse?.rejectionRecorded === true;
@@ -128,13 +151,23 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       }
       devMessage = `${exception.message} - ${request.method} ${request.url}`;
     }
-    // 3. 일반 Error 처리
+    // 3. 교착(40P01)으로 끊긴 요청 — 다시 시도하면 되는 요청이다. 어느 자리에서 끊길지는 Postgres 가 고르므로
+    //    명령마다 잡지 않고 여기서 한 번에 409 로 답한다(ConflictError 와 같은 모양). 결함이 아니라 경합이라 warn 한 줄
+    else if (deadlockMessageOf(exception) !== undefined) {
+      status = 409;
+      errorCode = 'DEADLOCK_RETRY';
+      message = '잠시 뒤 다시 시도해 주세요';
+      const driverMessage = deadlockMessageOf(exception);
+      this.logger.warn(`교착으로 끊긴 요청 ${request.method} ${request.url}: ${driverMessage}`);
+      devMessage = `Deadlock: ${driverMessage} - ${request.method} ${request.url}`;
+    }
+    // 4. 일반 Error 처리
     else if (exception instanceof Error) {
       console.error('Unhandled error:', exception);
       message = process.env.NODE_ENV === 'production' ? '서버 오류가 발생했습니다' : exception.message;
       devMessage = `${exception.name}: ${exception.message} - ${request.method} ${request.url}`;
     }
-    // 4. 알 수 없는 에러
+    // 5. 알 수 없는 에러
     else {
       console.error('Unknown error:', exception);
       devMessage = `Unknown error: ${JSON.stringify(exception)} - ${request.method} ${request.url}`;

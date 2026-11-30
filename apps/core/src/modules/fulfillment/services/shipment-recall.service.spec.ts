@@ -21,6 +21,7 @@ function makeService(checkpoints: PermissionCheckpoints = createCheckpointsForTe
     workflowGate as never,
     checkpoints,
     new FulfillmentInvariantService(),
+    {} as never,
   );
   return { service, commands, reservations, workflowGate };
 }

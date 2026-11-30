@@ -8,6 +8,7 @@ import { join } from 'path';
  *  - `allocate` 는 아무것도 import 하지 않고, 수요 줄에 예약에서 온 값이 없다.
  *  - 입력을 읽는 쿼리는 정렬하지 않고(순서는 `allocate` 만 정한다) 순번 장치를 읽지 않는다.
  *  - 이 폴더에서 DB 에 쓰는 것은 맞추기(`allocation-settler.ts`) 하나다 — 판정자는 고치지 않는다.
+ *  - 목록 정렬 SQL(`allocation-order.sql.ts`)은 배정 경로가 쓰지 않는다 — 화면 순서일 뿐 배정을 정하지 않는다.
  *
  * 알려진 한계: 파일 텍스트의 정규식 검사다 — 문자열 조립이나 다른 폴더를 거친 우회는 못 잡는다.
  */
@@ -31,6 +32,7 @@ describe('재고 배정 순수성 가드', () => {
         'allocation-inputs.reader.ts',
         'allocation-settler.ts',
         'allocation-locks.ts',
+        'allocation-order.sql.ts',
       ]),
     );
   });
@@ -68,6 +70,14 @@ describe('재고 배정 순수성 가드', () => {
     // 쓰기 자리(`stateReason,` 단축·`stateReason:` 키)에는 점 접근이 없다 — 읽으려면 행의 `.stateReason`·칼럼 `.stateReason` 이 필요하다
     expect(codeOf(read('allocation-settler.ts'))).not.toMatch(/\.stateReason\b|state_reason/);
     expect(codeOf(read('allocation-locks.ts'))).not.toMatch(/stateReason|state_reason/);
+  });
+
+  it('목록 정렬 SQL 은 이 폴더의 어느 파일도 import 하지 않는다 — 배정(allocate·입력 읽기·맞추기)이 그 순서를 쓰지 않는다', () => {
+    const importers = productionFiles()
+      .filter((name) => name !== 'allocation-order.sql.ts')
+      .filter((name) => importsOf(read(name)).some((entry) => /allocation-order\.sql(\.ts)?$/.test(entry.from)));
+
+    expect(importers).toEqual([]);
   });
 
   it('이 폴더의 스펙 아닌 파일 가운데 DB 에 쓰는 것은 맞추기 하나다', () => {

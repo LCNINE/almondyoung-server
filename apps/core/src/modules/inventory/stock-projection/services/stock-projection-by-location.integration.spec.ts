@@ -9,6 +9,7 @@ import { DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { StockProjectionReader } from './stock-projection.reader';
 import { StockEventStore } from '../../core/repositories/stock-event.store';
+import { DeferredStockAllocation } from '../../shared/ports/stock-allocation.port';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -32,7 +33,7 @@ beforeAll(() => {
   } as unknown as DbService<typeof wmsSchema>;
   const outbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
   const sellable = new ProductSellableQuantityService(dbService as never, outbox);
-  const eventStore = new StockEventStore(dbService, sellable);
+  const eventStore = new StockEventStore(dbService, sellable, new DeferredStockAllocation());
   reader = new StockProjectionReader(dbService, eventStore);
 });
 afterAll(async () => {

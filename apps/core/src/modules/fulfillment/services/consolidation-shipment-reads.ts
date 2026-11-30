@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import { DbService } from '@app/db';
-import { DbTx, StockAllocation, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
+import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
+import type { AllocationTier } from '../stock-allocation/allocate';
 import {
   ConsolidationItemDto,
   ConsolidationOptionShipmentDto,
@@ -40,7 +41,8 @@ export interface OptionLine {
   // 위탁 업체 출고(3pl)면 그 화주. 자사 출고는 null
   ownerId?: string | null;
   ownerName?: string | null;
-  stockAllocation?: StockAllocation;
+  // 그 줄의 출고주문 항목 순위
+  allocationTier?: AllocationTier;
 }
 
 export interface ShipmentProgress {
@@ -83,7 +85,7 @@ export async function loadShipmentLines(trx: ReadDb, shipmentIds: string[]): Pro
       salesOrderCreatedAt: wmsTables.salesOrders.orderDate,
       ownerId: wmsTables.fulfillmentOrders.ownerId,
       ownerName: wmsTables.holders.name,
-      stockAllocation: wmsTables.fulfillmentOrders.stockAllocation,
+      allocationTier: wmsTables.fulfillmentOrderItems.allocationTier,
     })
     .from(wmsTables.shipmentLines)
     .innerJoin(

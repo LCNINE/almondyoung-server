@@ -1,7 +1,7 @@
 import { createCheckpointsForTesting } from '@app/authorization';
 import { randomUUID } from 'crypto';
 import { ConfigService } from '@nestjs/config';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import * as postgres from 'postgres';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
@@ -54,6 +54,7 @@ describeIfDb('ShipmentPlanningService.getFulfillmentShipments (DB integration)',
       new FulfillmentWorkflowGate(new ConfigService({ FULFILLMENT_WORKFLOW_MODE: 'v2' })),
       assembleBoxWithdrawal(dbService),
       createCheckpointsForTesting(),
+      wired.allocationSettler,
     );
   });
 
@@ -136,25 +137,28 @@ describeIfDb('ShipmentPlanningService.getFulfillmentShipments (DB integration)',
     });
   });
 
-  it('합쳐진 상자는 담긴 주문이 모두 우선할당일 때만 우선할당 상자로 돌려준다', async () => {
+  it('합쳐진 상자는 줄 가운데 순위가 우선인 항목이 하나라도 있으면 우선 상자로 돌려준다 — 옛 출고주문 칼럼은 읽지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const base = await consolidationBase(tx);
       const customerId = randomUUID();
       const a = await createConsolidationSource(tx, wired, base, { quantity: 1, customerId });
       const b = await createConsolidationSource(tx, wired, base, { quantity: 1, customerId });
       const boxId = await mergedBox(tx, a, b);
-      const prioritize = (id: string) =>
-        tx
-          .update(wmsTables.fulfillmentOrders)
-          .set({ stockAllocation: 'priority' })
-          .where(eq(wmsTables.fulfillmentOrders.id, id));
       const box = async () =>
         (await planning.getFulfillmentShipments(a.fulfillmentOrderId, tx)).find((shipment) => shipment.id === boxId);
 
-      await prioritize(a.fulfillmentOrderId);
-      expect(await box()).toMatchObject({ stockPriority: false });
-      await prioritize(b.fulfillmentOrderId);
-      expect(await box()).toMatchObject({ stockPriority: true });
+      // 옛 우선할당 칼럼만 켜면 우선이 아니다
+      await tx
+        .update(wmsTables.fulfillmentOrders)
+        .set({ stockAllocation: 'priority' })
+        .where(inArray(wmsTables.fulfillmentOrders.id, [a.fulfillmentOrderId, b.fulfillmentOrderId]));
+      expect(await box()).toMatchObject({ stockPriority: false, stockGiven: null });
+
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({ allocationTier: 'priority' })
+        .where(eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, b.fulfillmentOrderId));
+      expect(await box()).toMatchObject({ stockPriority: true, stockGiven: null });
     });
   });
 

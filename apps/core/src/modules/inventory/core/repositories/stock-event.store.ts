@@ -14,6 +14,8 @@ import { assertInboundOriginRemovalAllowed } from '../../shared/availability/inb
 import { assertReservationInvariant } from '../../shared/locks/reservation-invariant';
 import { BatchControlledStockGuard, BatchSessionDispatchAuthorization } from '../services/batch-controlled-stock.guard';
 import { warehouseIdOf } from '../../../fulfillment/shipment/shipment-owner';
+import { StockAllocationPort, StockKeyRef } from '../../shared/ports/stock-allocation.port';
+import { onHandChangesOf, onHandKeysOf, OnHandSides } from './stock-event-on-hand-keys';
 
 // TransitionType alias for strong typing
 type TransitionType = (typeof wmsTables.stockEvents.$inferInsert)['transitionType'];
@@ -65,6 +67,9 @@ type CreateEventInput = {
    * transaction. Publishing between the ledger decrement and that release
    * would expose a transient, incorrect sellable quantity, so the dispatch
    * owner publishes once after both mutations are complete.
+   *
+   * 재고 배정 맞추기도 같은 까닭으로 미룬다 — 원장만 줄고 예약 소모는 아직인 순간에 맞추면 draft 줄이 잘못 재고를 잃는다.
+   * 출고는 끝에서 한 번 맞춘다 — `finalizeDispatchConsumption`.
    */
   deferSellableProjection?: boolean;
 };
@@ -76,6 +81,7 @@ export class StockEventStore {
   constructor(
     @InjectTypedDb<typeof wmsSchema>() private readonly dbService: DbService<typeof wmsSchema>,
     private readonly productSellableQuantity: ProductSellableQuantityService,
+    private readonly stockAllocation: StockAllocationPort,
     private readonly batchControlledStock: BatchControlledStockGuard = new BatchControlledStockGuard(),
   ) {}
 
@@ -132,6 +138,10 @@ export class StockEventStore {
         return null;
       }
 
+      // 잠금 순서(설계 §10): 상자 → (SKU, 창고). 이 이벤트로 배정이 바뀔 상자를 재고 잠금보다 먼저 잡는다 —
+      // 멱등 재생은 위에서 이미 돌아갔다. 출고(미룸)는 제 상자 묶음을 쥐고 있고 다른 draft 줄의 배정을 바꾸지 않는다.
+      if (!input.deferSellableProjection) await this.lockAllocationBoxes(onHandChangesOf(event), trx);
+
       // This repository is the final write boundary for stock ledger projection.
       // Guard here (after the idempotency claim, before projection) so direct
       // callers cannot bypass batch custody protection and exact replays remain
@@ -153,13 +163,41 @@ export class StockEventStore {
         quantity: event.quantity,
       });
 
+      // 3) 배정 → 판매 가능 수량 (설계 §5). 판매 가능 수량은 맞춘 예약을 보고 센다.
       if (!input.deferSellableProjection) {
+        await this.settleAllocation(event, trx);
         await this.productSellableQuantity.recalculateAndPublishForSku(event.skuId, trx);
       }
 
       this.logger.debug(`Created ${event.transitionType} ev#${event.id} sku=${event.skuId} qty=${event.quantity}`);
       return event;
     }, tx);
+  }
+
+  /**
+   * 그 이벤트로 창고의 ON_HAND 합이 바뀐 (창고, SKU)의 배정을 같은 트랜잭션에서 맞춘다. 바뀐 키가 없으면(같은 창고 안 이동,
+   * ON_HAND 가 아닌 상태끼리) 부르지 않는다. 판매 가능 수량은 부르는 쪽이 곧 다시 센다.
+   */
+  private async settleAllocation(event: StockEventRow, tx: DbTx): Promise<void> {
+    const keys = onHandKeysOf(event);
+    if (keys.length === 0) return;
+    await this.stockAllocation.settleAfterLedger(keys, event.id, tx);
+  }
+
+  /**
+   * (SKU, 창고) 잠금을 잡기 **전에** — 이 재고 변화로 배정이 바뀔 상자를 먼저 잠근다(설계 §10, `StockAllocationPort.lockBoxes`).
+   * 원장 명령은 여기(이벤트 머리)에서 한 번 지나고, 부르는 쪽이 재고 잠금을 먼저 잡는 명령은 그 잠금 앞에서 한 번 더 부른다
+   * (같은 트랜잭션 안의 행 잠금이라 다시 잠가도 된다). 변화가 비면 아무것도 하지 않는다.
+   * `STOCK_ALLOCATION_BUSY`(교착) 는 트랜잭션을 끝낸 뒤다 — 잡고 계속하지 않는다.
+   */
+  async lockAllocationBoxes(changes: readonly (StockKeyRef & { delta: number })[], tx: DbTx): Promise<void> {
+    if (changes.length === 0) return;
+    await this.stockAllocation.lockBoxes(changes, tx);
+  }
+
+  /** 차감 뒤 실물이 고정분(작업에 들어간 상자의 예약)보다 적어지면 409. (SKU, 창고) 잠금을 잡은 뒤 부른다 */
+  async assertRemovable(input: StockKeyRef & { quantity: number }, tx: DbTx): Promise<void> {
+    await assertReservationInvariant(tx, this.stockAllocation, input.skuId, input.warehouseId, input.quantity);
   }
 
   /** Every projection, including receipts and reversals, shares the count baseline lock. */
@@ -638,13 +676,19 @@ export class StockEventStore {
         );
       }
 
-      // 역분개가 ON_HAND 를 순감소시키면(RECEIVE/ADJUST_UP 등 취소) 예약 불변식 가드.
+      // 상자 → (SKU, 창고) 순으로 잠근다 — 반대 이벤트(from/to 를 뒤집은 것)로 배정이 바뀔 상자를 먼저.
+      await this.lockAllocationBoxes(
+        onHandChangesOf({ ...reversedSidesOf(original), quantity: original.quantity }),
+        trx,
+      );
+
+      // 역분개가 ON_HAND 를 순감소시키면(RECEIVE/ADJUST_UP 등 취소) 고정분 가드 — draft 줄의 예약은 맞추기가 놓는다.
       // All directions share the projection lock; only net decrements need the reservation guard.
       await this.lockProjection(trx, original);
       const dec = reversalOnHandDecrement(original);
       if (dec) {
         await acquireStockAvailabilityLock(trx, dec.skuId, dec.warehouseId);
-        await assertReservationInvariant(trx, dec.skuId, dec.warehouseId, dec.quantity);
+        await assertReservationInvariant(trx, this.stockAllocation, dec.skuId, dec.warehouseId, dec.quantity);
       }
 
       // Warehouse-net-zero reversal can still move an exact source location.
@@ -712,6 +756,7 @@ export class StockEventStore {
         quantity: rev.quantity,
       });
 
+      await this.settleAllocation(rev, trx);
       await this.productSellableQuantity.recalculateAndPublishForSku(rev.skuId, trx);
 
       this.logger.log(`Reversed event#${eventId} with new event#${rev.id} (${reverseType})`);
@@ -1009,6 +1054,17 @@ export function reversalTransitionType(t: TransitionType): TransitionType {
     RETURN_REJECT: 'MOVE',
   };
   return map[t];
+}
+
+/** 역분개 이벤트의 양쪽 — 원 이벤트의 from/to 를 뒤집는다. */
+function reversedSidesOf(original: OnHandSides): OnHandSides {
+  return {
+    skuId: original.skuId,
+    fromWarehouseId: original.toWarehouseId,
+    fromState: original.toState,
+    toWarehouseId: original.fromWarehouseId,
+    toState: original.fromState,
+  };
 }
 
 /**

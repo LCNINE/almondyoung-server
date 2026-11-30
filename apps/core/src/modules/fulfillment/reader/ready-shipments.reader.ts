@@ -1,13 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { DbService, InjectTypedDb } from '@app/db';
-import { and, asc, eq, inArray, notInArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { classifyPreparation } from '../outbound-preparation/outbound-preparation-classify';
 import { OutboundPreparationReader } from '../outbound-preparation/outbound-preparation.reader';
 import { loadUntrustedLineSkus } from '../outbound-preparation/needs-info';
 import { loadShipmentLines, OptionLine } from '../services/consolidation-shipment-reads';
 import { isRecipientComplete } from '../services/recipient-completeness';
-import { reservationQueueOrderSql } from '../services/reservation-queue-key';
+import { allocationOrderSql } from '../stock-allocation/allocation-order.sql';
 import { loadSellmateShipmentIds } from '../services/sellmate-handed-over-shipments';
 import { maskName, readRecipientName } from './recipient-snapshot';
 import { judgeReadiness, Readiness, ReadyBoxInput } from './ready-shipments.calc';
@@ -165,7 +165,7 @@ export class ReadyShipmentsReader {
 
   /**
    * 기준 상품 줄에 그 상품의 입고 시각 이후 만들거나 늘린 확정 예약이 있는 상자.
-   * `reservePartial` 은 있던 예약 행을 제자리에서 늘리고 updated_at 만 바꾼다 — created_at 으로 보면 그 상자가 빠진다.
+   * 배정 맞추기는 있던 예약 행을 제자리에서 늘리고 updated_at 만 바꾼다 — created_at 으로 보면 그 상자가 빠진다.
    */
   private async reservedSinceArrival(trx: DbTx, warehouseId: string, since: Map<string, string>): Promise<string[]> {
     const base = sql.join(
@@ -206,7 +206,7 @@ export class ReadyShipmentsReader {
     return new Set(rows.map((row) => row.shipmentId));
   }
 
-  /** 상자를 재고 대기 순번대로 — 줄이 처음 나온 순서 */
+  /** 상자를 재고를 받는 순서대로 — 줄이 처음 나온 순서(배정 함수와 같은 순서, 배정을 정하지는 않는다) */
   private async queueOrder(trx: DbTx, shipmentIds: string[]): Promise<string[]> {
     const rows = await trx
       .select({ shipmentId: wmsTables.shipmentLines.shipmentId })
@@ -220,7 +220,13 @@ export class ReadyShipmentsReader {
         eq(wmsTables.fulfillmentOrders.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId),
       )
       .where(inArray(wmsTables.shipmentLines.shipmentId, shipmentIds))
-      .orderBy(reservationQueueOrderSql(sql`shipment_lines`, sql`fulfillment_orders`), asc(wmsTables.shipmentLines.id));
+      .orderBy(
+        allocationOrderSql({
+          line: sql`shipment_lines`,
+          item: sql`fulfillment_order_items`,
+          fo: sql`fulfillment_orders`,
+        }),
+      );
     return [...new Set(rows.map((row) => row.shipmentId))];
   }
 }

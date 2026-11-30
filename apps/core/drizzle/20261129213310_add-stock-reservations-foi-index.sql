@@ -1,0 +1,1 @@
+CREATE INDEX "idx_stock_reservations_fulfillment_order_item" ON "stock_reservations" USING btree ("fulfillment_order_item_id");

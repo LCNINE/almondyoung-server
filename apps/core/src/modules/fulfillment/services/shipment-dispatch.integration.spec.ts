@@ -19,6 +19,7 @@ import { BatchControlledStockGuard } from '../../inventory/core/services/batch-c
 import { InventoryCommandService } from '../../inventory/core/services/inventory-command.service';
 import { LocationService } from '../../inventory/core/services/location.service';
 import { StockEventStore } from '../../inventory/core/repositories/stock-event.store';
+import { allocationSettlerFor } from '../stock-allocation/__support__/settler-wiring';
 import { ProductSellableQuantityService } from '../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { AuditService } from '../../inventory/shared/services/audit.service';
@@ -70,7 +71,7 @@ describeIfDb('ShipmentDispatchService (PostgreSQL integration)', () => {
     const inventoryOutbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
     const sellable = new ProductSellableQuantityService(dbService as never, inventoryOutbox);
     const controlled = new BatchControlledStockGuard();
-    const eventStore = new StockEventStore(dbService, sellable, controlled);
+    const eventStore = new StockEventStore(dbService, sellable, allocationSettlerFor(dbService, sellable), controlled);
     const inventory = new InventoryCommandService(
       dbService,
       eventStore,
@@ -98,6 +99,7 @@ describeIfDb('ShipmentDispatchService (PostgreSQL integration)', () => {
         {} as never,
         {} as never,
         dbService,
+        allocationSettlerFor(dbService, sellable),
       ),
     );
     return new ShipmentDispatchService(
@@ -115,6 +117,7 @@ describeIfDb('ShipmentDispatchService (PostgreSQL integration)', () => {
       workflow,
       outboxPublisherFor(CORE_ORDER_STREAM, dbService),
       assembleLabels(dbService).guard,
+      allocationSettlerFor(dbService, sellable),
     );
   }
 

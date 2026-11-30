@@ -6,7 +6,6 @@ import { DbTx, wmsTables } from '../../schema/inventory.schema';
 import type { InboundShipment, InboundShipmentLine } from '../../schema/inventory.schema';
 import { InboundReceiptKernel } from '../../inbound/kernel/inbound-receipt.kernel';
 import { InventoryIdempotencyService } from '../../core/services/inventory-idempotency.service';
-import { InboundArrivalFollowUp } from '../../inbound/services/inbound-arrival-follow-up';
 import { warehouseEndpoint, warehouseRequest } from '../../core/services/warehouse-operation-contract';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
 import {
@@ -57,7 +56,6 @@ export class InboundShipmentReceivingManager {
     private readonly kernel: InboundReceiptKernel,
     private readonly idempotency: InventoryIdempotencyService,
     private readonly productSellableQuantity: ProductSellableQuantityService,
-    private readonly arrivalFollowUp: InboundArrivalFollowUp,
   ) {}
 
   async receiveBox(
@@ -69,9 +67,7 @@ export class InboundShipmentReceivingManager {
   ): Promise<ReceiveBoxResult> {
     const endpoint = warehouseEndpoint('inbound_shipment.box.receive', dto);
     const request: ReceiveBoxDto & { shipmentId: string; boxId: string } = { shipmentId, boxId, ...dto };
-    // 원장에 실제로 들어간 것 — 같은 키 재시도(본문을 안 탄다)와 0 만 센 상자는 비어 있다
-    const arrived: { at?: { warehouseId: string; skuIds: string[] } } = {};
-    const result = await this.idempotency.withIdempotency(
+    return this.idempotency.withIdempotency(
       endpoint,
       dto.idempotencyKey,
       warehouseRequest(request, actorId),
@@ -106,10 +102,11 @@ export class InboundShipmentReceivingManager {
           ledger.push({ skuId: u.skuId, quantity: u.quantity });
         }
 
-        // 커널·재계산이 잠금을 누적하기 전에 선점한다: 선적 → 상자 → (sku, 창고)(정렬) → 품목(정렬) → 커널.
-        // 커널 `recordArrival` 도 안에서 (sku, 창고) → 품목 순으로 잡는다 — 품목을 먼저 잡으면 그 순서와 뒤집혀
+        // 커널·재계산이 잠금을 누적하기 전에 선점한다: 선적 → 상자 → 재고를 받을 출고 상자 → (sku, 창고)(정렬) → 품목(정렬) → 커널.
+        // 커널 `recordArrival` 도 안에서 출고 상자 → (sku, 창고) → 품목 순으로 잡는다 — 품목을 먼저 잡으면 그 순서와 뒤집혀
         // 다른 도착·재고 명령과 교착한다. 재고는 원장에 들어갈 SKU 만, 품목은 상자가 닿는 SKU 전부(0 으로 센
         // 줄도 재계산하므로)를 잡는다.
+        await this.kernel.lockBoxesForArrival({ warehouseId: shipment.warehouseId, lines: ledger }, trx);
         await acquireStockAvailabilityLocks(
           trx,
           ledger.map((l) => ({ skuId: l.skuId, warehouseId: shipment.warehouseId })),
@@ -136,9 +133,6 @@ export class InboundShipmentReceivingManager {
               );
         if (arrival && arrival.lines.length !== ledger.length) {
           throw new Error(`kernel returned ${arrival.lines.length} receipt lines for ${ledger.length} inputs`);
-        }
-        if (arrival) {
-          arrived.at = { warehouseId: shipment.warehouseId, skuIds: arrival.lines.map((line) => line.skuId) };
         }
 
         // 집계 id 는 미리 만든다 — RETURNING 행 순서에 기대지 않는다
@@ -184,11 +178,6 @@ export class InboundShipmentReceivingManager {
       },
       tx,
     );
-    // 트랜잭션 주인일 때만 — 바깥 tx 는 아직 커밋 전이라 크론이 맡는다
-    if (tx === undefined && arrived.at) {
-      await this.arrivalFollowUp.afterArrival(arrived.at.warehouseId, arrived.at.skuIds);
-    }
-    return result;
   }
 
   /**
@@ -258,8 +247,8 @@ export class InboundShipmentReceivingManager {
         // 커널은 SKU 순으로 부른다 — 도착이 (sku, 창고) 락을 미리 잡는 순서와 같아야 교차 교착이 없다
         const canceledSkuIds = new Set<string>();
         const receiptLines = orderReceiptLinesForCancel(ledger);
-        // 품목마다 «상자 → 재고» 로 잠그면 앞 품목의 재고를 쥔 채 다음 품목의 상자를 잠근다 — 예약은 한 번에 놓는다
-        await this.kernel.releaseForCancel(
+        // 품목마다 «상자 → 재고» 로 잠그면 앞 품목의 재고를 쥔 채 다음 품목의 상자를 잠근다 — 재고를 잃을 상자를 한 번에 먼저 잠근다
+        await this.kernel.lockBoxesForCancel(
           receiptLines.map(({ receiptLineId }) => receiptLineId),
           trx,
         );

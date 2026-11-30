@@ -30,6 +30,7 @@ import { transitionShipments } from '../shipment/shipment-lifecycle';
 import { FoiSkuMismatchError, MergedLine, mergedLinesByFoi } from '../shipment/merged-lines-by-foi';
 import { editShipmentManifest, ManifestEditDeps } from '../shipment/shipment-manifest-edit';
 import { warehouseIdOf } from '../shipment/shipment-owner';
+import { StockAllocationSettler } from '../stock-allocation/allocation-settler';
 
 const TERMINAL_OR_UNSAFE_SOURCE_STATUSES = new Set([
   'open',
@@ -42,7 +43,8 @@ const TERMINAL_OR_UNSAFE_SOURCE_STATUSES = new Set([
 ]);
 
 type ShipmentRow = typeof wmsTables.shipments.$inferSelect;
-type ShipmentLineRow = typeof wmsTables.shipmentLines.$inferSelect & {
+// 옛 예약 순번 칼럼은 읽지 않는다 — 재고를 받는 순서는 배정 함수가 순위·발견 시각·fill_order 로 정한다(칼럼은 3단계가 지운다)
+type ShipmentLineRow = Omit<typeof wmsTables.shipmentLines.$inferSelect, 'demandRequestedAt'> & {
   fulfillmentOrderId: string;
   salesOrderId: string | null;
   salesOrderLineId: string | null;
@@ -170,6 +172,7 @@ export class ConsolidationService {
     private readonly audit: AuditService,
     private readonly workflowGate: FulfillmentWorkflowGate,
     private readonly checkpoints: PermissionCheckpoints,
+    private readonly allocationSettler: StockAllocationSettler,
   ) {}
 
   async findCandidates(warehouseId: string, sourceShipmentId?: string, tx?: DbTx) {
@@ -519,6 +522,7 @@ export class ConsolidationService {
       .filter((aggregate) => aggregate.shipment.status !== 'draft')
       .map((aggregate) => ({ shipmentId: aggregate.shipment.id, codes: ['SHIPMENT_REOPEN_REQUIRED'] }));
     const allBlockers = this.mergeBlockers([...blockers, ...statusBlockers]);
+    // allocation-settle: 미룬 합포장은 원본 줄의 예약을 고정분으로 굳힐 뿐이라 다른 줄의 배정이 그대로다 — 재개가 맞춘다
     await transitionShipments(tx, {
       shipmentIds: sourceIds,
       from: [...new Set(aggregates.map((aggregate) => aggregate.shipment.status))],
@@ -637,8 +641,10 @@ export class ConsolidationService {
 
     const warehouseId = warehouseIdOf(aggregates[0].shipment);
     const shippingProfileId = aggregates[0].shipment.shippingProfileId;
-    // 대상 줄 reserved_qty 와 대상 재계산은 문의 끝맺음이 한다 — 원본을 superseded 로 바꾼 «뒤»라야
-    // «planned 는 전량 예약» 불변식이 예약이 빠진 planned 원본을 보지 않는다
+    // 예약 행을 옮기지 않는다. 대상 상자에 줄을 만들고 원본을 superseded 로 바꾼 «뒤» 맞춘다 — 원본 줄의 예약은 떠돌이로 풀리고
+    // 대상 줄이 발견 순으로 받는다(설계 §4). 원본이 planned·재계획 대기였으면 고정분이 수요 줄로 돌아오는 것이라, 먼저 발견한
+    // 다른 주문이 기다리고 있으면 대상 줄이 전량을 못 받을 수 있다 — 응답의 대상 상자 줄(reservedQty)에 그대로 드러난다.
+    // 맞추기는 끝맺음 «전» — 끝맺음이 대상 상자를 재계산·불변식 검사한다
     const { target, lineLineage, now } = await editShipmentManifest(
       this.manifestDeps(),
       { shipmentIds: sourceIds, allow: ['draft', 'planned', 'recovery_required'] },
@@ -674,8 +680,9 @@ export class ConsolidationService {
         }
         for (const { fulfillmentOrderItemId, sourceLines, newLine } of merged) {
           const sourceIdsForLine = sourceLines.map((line) => line.id).sort();
-          const targetLine = await writer.addLine(target.id, newLine);
-          await this.reservations.retargetConfirmed(sourceIdsForLine, targetLine.id, tx);
+          // 같은 항목의 다른 상자 줄(앞선 분할)과의 순서를 지킨다 — 합친 줄은 원본 줄 가운데 가장 앞선 자리에 선다
+          const fillOrder = Math.min(...sourceLines.map((line) => line.fillOrder));
+          const targetLine = await writer.addLine(target.id, { ...newLine, fillOrder });
           lineLineage.push({ targetLineId: targetLine.id, fulfillmentOrderItemId, sourceLineIds: sourceIdsForLine });
         }
 
@@ -688,7 +695,15 @@ export class ConsolidationService {
           at: now,
           stale: 'unreachable',
         });
-        await this.reservations.bumpReservationVersions([...sourceIds, target.id], tx);
+        // 원본의 예약은 맞추기가 떠돌이로 풀지만 살아 있지 않은 상자의 버전은 올리지 않는다 — 원본은 여기서 올린다.
+        // 대상 상자는 맞추기가 배정을 바꿨을 때 올린다
+        await this.reservations.bumpReservationVersions(sourceIds, tx);
+        const skuIds = [...new Set(aggregates.flatMap((aggregate) => aggregate.lines.map((line) => line.skuId)))];
+        await this.allocationSettler.settle(
+          skuIds.map((skuId) => ({ warehouseId, skuId })),
+          { kind: 'shipment', operation: 'consolidate', shipmentId: target.id },
+          tx,
+        );
         return { target, lineLineage, now };
       },
       tx,
@@ -783,7 +798,6 @@ export class ConsolidationService {
         lineVersion: wmsTables.shipmentLines.lineVersion,
         createdFromLineId: wmsTables.shipmentLines.createdFromLineId,
         forced: wmsTables.shipmentLines.forced,
-        demandRequestedAt: wmsTables.shipmentLines.demandRequestedAt,
         unfulfillableReason: wmsTables.shipmentLines.unfulfillableReason,
         unfulfillableReportedAt: wmsTables.shipmentLines.unfulfillableReportedAt,
         unfulfillableReportedBy: wmsTables.shipmentLines.unfulfillableReportedBy,

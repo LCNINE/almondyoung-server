@@ -55,8 +55,10 @@ export async function addStock(tx: DbTx, world: World, qty: number, skuId = worl
 }
 
 /**
- * 주문 하나(줄 하나)를 만들어 기존 경로로 상자·예약까지 잡고, core 가 그 주문을 발견한 시각을 `discoveredAt` 으로 맞춘다.
- * 주문을 만든 «순서»가 기존 예약의 순서이고, `discoveredAt` 이 함수가 보는 순서다 — 둘을 따로 줄 수 있다.
+ * 주문 하나(줄 하나)를 만들어 실제 경로(`fulfillments.create`)로 상자를 열고 배정을 맞춘다.
+ * core 가 그 주문을 발견한 시각(`discoveredAt`)은 출고주문을 만들기 «전에» 적는다 — 상자를 열며 맞추기가 그 시각으로
+ * 제자리를 찾으므로, 만든 뒤에 고치면 저장된 배정이 함수 결과와 조용히 어긋난 채 시작한다.
+ * 어긋난 상태가 필요한 스펙은 `setDiscoveredAt` 으로 만든 뒤에 직접 고친다.
  */
 export async function addOrder(
   tx: DbTx,
@@ -66,12 +68,9 @@ export async function addOrder(
 ): Promise<Box> {
   const line = { variantId: randomUUID(), quantity: args.qty, skuId: args.skuId ?? world.skuId };
   const { salesOrderId } = await seedSalesOrder(tx, { lines: [line] });
+  await setDiscoveredAt(tx, salesOrderId, args.discoveredAt);
   await seedMatching(tx, { variantId: line.variantId, skuId: line.skuId });
   await wired.fulfillments.create({ salesOrderId, warehouseId: world.warehouseId }, tx);
-  await tx
-    .update(wmsTables.salesOrders)
-    .set({ createdAt: new Date(args.discoveredAt) })
-    .where(eq(wmsTables.salesOrders.id, salesOrderId));
   const [row] = await tx
     .select({
       lineId: wmsTables.shipmentLines.id,
@@ -89,6 +88,17 @@ export async function addOrder(
     )
     .where(eq(wmsTables.fulfillmentOrders.salesOrderId, salesOrderId));
   return { salesOrderId, ...row };
+}
+
+/**
+ * 판매주문의 발견 시각(`sales_orders.created_at`)을 직접 고친다 — 맞추기를 부르지 않는다.
+ * 출고주문을 만든 뒤에 부르면 저장된 배정과 함수 결과가 어긋난 상태를 만든다(판정자·맞추기 스펙이 쓴다).
+ */
+export async function setDiscoveredAt(tx: DbTx, salesOrderId: string, discoveredAt: string): Promise<void> {
+  await tx
+    .update(wmsTables.salesOrders)
+    .set({ createdAt: new Date(discoveredAt) })
+    .where(eq(wmsTables.salesOrders.id, salesOrderId));
 }
 
 /** 상자를 살아 있는 배치 작업 항목에 넣는다(상자는 draft 그대로). */

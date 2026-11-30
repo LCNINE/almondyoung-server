@@ -26,7 +26,7 @@ describeIfDb('CustomerReturnReader — 상세 뷰 (K8 PR7)', () => {
   jest.setTimeout(120_000);
   const { sql: client, db } = makeDb(DATABASE_URL as string);
   const dbService = makeDbService(db);
-  const { command, location, shipmentReservations } = wireLogistics(dbService);
+  const { command, location, shipmentReservations, allocationSettler } = wireLogistics(dbService);
   afterAll(async () => {
     await client.end();
   });
@@ -43,7 +43,7 @@ describeIfDb('CustomerReturnReader — 상세 뷰 (K8 PR7)', () => {
       command,
       publisher as never,
       publisher as never,
-      new CustomerExchangeReleaser(new ExchangeShipmentOpener(shipmentReservations)),
+      new CustomerExchangeReleaser(new ExchangeShipmentOpener(shipmentReservations, allocationSettler)),
     );
     return { reader, intake, receiving };
   }

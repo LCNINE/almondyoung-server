@@ -1,26 +1,9 @@
-import { Injectable, BadRequestException, ConflictException, Logger } from '@nestjs/common';
+import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { eq, and, sum } from 'drizzle-orm';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
-import { acquireStockAvailabilityLock } from '../locks/stock-availability-lock';
 import { readWarehouseAvailability } from '../availability/warehouse-availability';
-
-export interface ReserveStockDto {
-  // Task 25 contract: V2 예약은 shipment-line 단위만 (FO-target 생성 경로는 은퇴). shipmentLineId 필수.
-  targetType: 'SHIPMENT_LINE';
-  targetId: string;
-  skuId: string;
-  warehouseId: string;
-  quantity: number;
-  fulfillmentOrderItemId?: string; // legacy FO 예약 호환 컬럼(nullable) — V2 는 미설정
-  shipmentLineId: string;
-  requestedAt?: Date;
-  /** Internal: the domain owner already holds the transaction advisory lock. */
-  stockLockHeld?: boolean;
-  timeoutAt?: Date;
-  reason?: string;
-}
 
 export interface Reservation {
   id: string;
@@ -34,7 +17,6 @@ export interface Reservation {
   shipmentLineId: string | null;
   timeoutAt: Date | null;
   reason: string | null;
-  requestedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -60,60 +42,9 @@ export class UnifiedReservationService {
   ) {}
 
   /**
-   * 재고 예약 생성
-   */
-  async reserveStock(dto: ReserveStockDto, tx?: DbTx): Promise<Reservation> {
-    return this.db.run(async (trx) => {
-      if (
-        dto.targetType === 'SHIPMENT_LINE' &&
-        (dto.shipmentLineId !== dto.targetId || dto.fulfillmentOrderItemId !== undefined || !dto.requestedAt)
-      ) {
-        throw new BadRequestException(
-          'SHIPMENT_LINE reservation requires matching shipmentLineId/requestedAt and cannot use fulfillmentOrderItemId',
-        );
-      }
-
-      // 0. (sku,warehouse) 직렬화 — available 확인↔INSERT 사이 TOCTOU 차단
-      if (!dto.stockLockHeld) {
-        await acquireStockAvailabilityLock(trx, dto.skuId, dto.warehouseId);
-      }
-
-      // 1. 사용가능한 재고 확인
-      const availableStock = await this.getAvailableStock(dto.skuId, dto.warehouseId, trx);
-
-      if (availableStock < dto.quantity) {
-        throw new ConflictException(`Insufficient stock. Available: ${availableStock}, Requested: ${dto.quantity}`);
-      }
-
-      // 2. 예약 생성
-      const [reservation] = await trx
-        .insert(wmsTables.stockReservations)
-        .values({
-          targetType: dto.targetType,
-          targetId: dto.targetId,
-          skuId: dto.skuId,
-          warehouseId: dto.warehouseId,
-          quantity: dto.quantity,
-          fulfillmentOrderItemId: dto.fulfillmentOrderItemId,
-          shipmentLineId: dto.shipmentLineId,
-          status: 'confirmed',
-          timeoutAt: dto.timeoutAt,
-          reason: dto.reason,
-          requestedAt: dto.requestedAt,
-        })
-        .returning();
-
-      this.logger.log(`Reserved ${dto.quantity} units of SKU ${dto.skuId} for ${dto.targetType}:${dto.targetId}`);
-
-      await this.productSellableQuantity.recalculateAndPublishForSku(dto.skuId, trx);
-
-      return reservation satisfies Reservation;
-    }, tx);
-  }
-
-  /**
    * 예약 해제
    */
+  // allocation-settle: 상자 줄 예약이 아닌 옛 출고주문 대상 행만 푼다(야간 좀비 정리). 상자 줄 예약은 맞추기만 고친다
   async releaseReservation(id: string, tx?: DbTx): Promise<void> {
     return this.db.run(async (trx) => {
       const [current] = await trx
@@ -124,10 +55,10 @@ export class UnifiedReservationService {
       if (!current) {
         throw new BadRequestException(`Reservation ${id} not found`);
       }
-      // 상자 줄 예약은 상자·출고주문 재계산을 지나야 한다 — 여기서 풀면 그 재계산이 빠진다.
+      // 상자 줄 예약은 재고 배정 맞추기(settle)만 고친다 — 여기서 풀면 배정 함수가 곧바로 다시 주고 상자 재계산도 빠진다.
       if (current.targetType === 'SHIPMENT_LINE') {
         throw new Error(
-          `Shipment-line reservation ${id} must be released by ShipmentReservationService.releaseReservation`,
+          `Shipment-line reservation ${id} is owned by stock allocation settle; it cannot be released here`,
         );
       }
 
@@ -156,6 +87,7 @@ export class UnifiedReservationService {
   }
 
   /** Keep sellable projections in sync after a reservation-set mutation performed by a domain owner. */
+  // allocation-settle: 예약을 고친 쪽(맞추기·출고 소모·회수 복원)이 부르는 통로 — 배정은 부르는 쪽이 이미 맞췄다
   async recalculateSellableForSku(skuId: string, tx: DbTx): Promise<void> {
     await this.productSellableQuantity.recalculateAndPublishForSku(skuId, tx);
   }

@@ -42,7 +42,6 @@ import {
 import { FulfillmentCommandService } from './fulfillment-command.service';
 import { FulfillmentInvariantService } from './fulfillment-invariant.service';
 import { FulfillmentWorkflowGate } from './fulfillment-workflow-gate.service';
-import { loadReservationQueueKey } from './reservation-queue-key';
 import { ShipmentReservationService } from './shipment-reservation.service';
 import { transitionShipments } from '../shipment/shipment-lifecycle';
 import {
@@ -69,6 +68,8 @@ import {
   ShipmentRow,
 } from './shipment-aggregate';
 import { shrinkDraftLines } from './draft-line-shrink';
+import { StockAllocationSettler } from '../stock-allocation/allocation-settler';
+import { fillOrderForSplit, ItemLineFillOrder } from '../stock-allocation/fill-order';
 import { shipmentOwnerOf, warehouseIdOf } from '../shipment/shipment-owner';
 import { missingRecipientFields } from './recipient-completeness';
 import { isUntrustedExternalLine } from './external-line-identity';
@@ -81,7 +82,6 @@ import {
   resolveOperationReason,
   type ResolvedOperationReason,
 } from '../shipment/shipment-operation-reasons';
-import { loadStockGiven } from '../stock-priority/stock-given';
 
 type CancelResponse = {
   operationId: string;
@@ -129,8 +129,6 @@ function assertPositiveSafeInteger(name: string, value: number): void {
     throw new BadRequestException(`${name} must be a positive safe integer`);
   }
 }
-
-export { confirmedReservationReleaseForCancellation } from './draft-line-shrink';
 
 function sameJson(left: unknown, right: unknown): boolean {
   const normalize = (value: unknown): unknown => {
@@ -198,6 +196,7 @@ export class ShipmentPlanningService {
     private readonly workflowGate: FulfillmentWorkflowGate,
     private readonly withdrawals: BoxWithdrawalService,
     private readonly checkpoints: PermissionCheckpoints,
+    private readonly allocationSettler: StockAllocationSettler,
   ) {}
 
   async split(
@@ -259,29 +258,11 @@ export class ShipmentPlanningService {
               throw new BadRequestException('A split must leave positive quantity in the source shipment');
             }
 
-            const confirmedByLine = await this.confirmedReservationQtyByLine(
-              selected.map((entry) => entry.line.id),
-              tx,
-            );
-            const reservationTargets = new Map<string, { source: number; target: number }>();
-            for (const { move, line } of selected) {
-              const confirmed = confirmedByLine.get(line.id) ?? 0;
-              const unreserved = line.qty - confirmed;
-              const minimum = Math.max(0, move.qty - unreserved);
-              const maximum = Math.min(move.qty, confirmed);
-              const requested = move.targetReservedQty ?? minimum;
-              if (requested < minimum || requested > maximum) {
-                throw new BadRequestException(
-                  `targetReservedQty for line ${line.id} must be between ${minimum} and ${maximum}`,
-                );
-              }
-              reservationTargets.set(line.id, { source: confirmed - requested, target: requested });
-            }
-
             return this.applySplit(tx, writer, {
               aggregate: locked,
               selected,
-              reservationTargets,
+              newBoxFillsFirst: dto.newBoxFillsFirst ?? false,
+              operation: 'split',
               actor,
               meta: dto,
               resolvedReason,
@@ -368,13 +349,12 @@ export class ShipmentPlanningService {
                 move: { shipmentLineId: line.id, expectedLineVersion: line.lineVersion, qty: unreservedOf(line) },
                 line,
               }));
-            const reservationTargets = new Map(
-              selected.map(({ line }) => [line.id, { source: confirmedByLine.get(line.id) ?? 0, target: 0 }]),
-            );
+            // 원래 줄이 먼저 받는다(기본) — 재고가 그대로면 맞춘 뒤에도 원래 상자는 전량 예약, 새 상자는 0 이다
             return this.applySplit(tx, writer, {
               aggregate: locked,
               selected,
-              reservationTargets,
+              newBoxFillsFirst: false,
+              operation: 'split-unreserved',
               actor,
               meta: dto,
               resolvedReason,
@@ -414,6 +394,7 @@ export class ShipmentPlanningService {
         }
 
         // manifestVersion +1(수령인이 바뀐 때만 — 비번만이면 그대로)은 문의 끝맺음이 한다
+        // allocation-settle: 수령인만 바꾼다 — 줄·수량·상태가 그대로라 배정 입력이 바뀌지 않는다
         const { revision, overridesOrder, before, operation } = await editShipmentManifest(
           this.manifestDeps(),
           { shipmentIds: [shipmentId], allow: ['draft'] },
@@ -512,6 +493,7 @@ export class ShipmentPlanningService {
           throw this.conflict('SHIPMENT_CONSOLIDATED', `Shipment ${shipmentId} carries lines of another sales order`);
         }
 
+        // allocation-settle: 수령인만 바꾼다 — 줄·수량·상태가 그대로라 배정 입력이 바뀌지 않는다
         const revised = await editShipmentManifest(
           this.manifestDeps(),
           { shipmentIds: [shipmentId], allow: ['draft', 'planned'] },
@@ -617,6 +599,7 @@ export class ShipmentPlanningService {
           requestHash,
           before,
         );
+        // allocation-settle: plan 은 전량 예약된 상자만 통과해 나눌 재고가 바뀌지 않는다
         await transitionShipments(tx, {
           shipmentIds: [shipmentId],
           from: ['draft'],
@@ -860,6 +843,7 @@ export class ShipmentPlanningService {
         if (!settleable) {
           this.requirePermission(actor, FULFILLMENT_PERMISSION.SHIPMENT_REOPEN);
           await this.markActiveWorkItemWaitingForCancellation(shipmentId, operation.id, tx);
+          // allocation-settle: 재계획 대기는 그 줄의 예약을 고정분으로 굳힐 뿐이라 다른 줄의 배정이 그대로다
           await transitionShipments(tx, {
             shipmentIds: [shipmentId],
             from: [aggregate.shipment.status],
@@ -1346,7 +1330,7 @@ export class ShipmentPlanningService {
         .select({
           shipment: wmsTables.shipments,
           line: wmsTables.shipmentLines,
-          stockAllocation: wmsTables.fulfillmentOrders.stockAllocation,
+          allocationTier: wmsTables.fulfillmentOrderItems.allocationTier,
         })
         .from(wmsTables.shipmentLines)
         .innerJoin(wmsTables.shipments, eq(wmsTables.shipments.id, wmsTables.shipmentLines.shipmentId))
@@ -1354,14 +1338,10 @@ export class ShipmentPlanningService {
           wmsTables.fulfillmentOrderItems,
           eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
         )
-        .innerJoin(
-          wmsTables.fulfillmentOrders,
-          eq(wmsTables.fulfillmentOrders.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId),
-        )
         .where(inArray(wmsTables.shipmentLines.shipmentId, ownShipmentIds))
         .orderBy(asc(wmsTables.shipments.createdAt), asc(wmsTables.shipments.id), asc(wmsTables.shipmentLines.id));
       const byShipment = new Map<string, ShipmentSummaryResponseDto>();
-      for (const { shipment, line, stockAllocation } of rows) {
+      for (const { shipment, line, allocationTier } of rows) {
         const summary = byShipment.get(shipment.id) ?? {
           id: shipment.id,
           status: shipment.status,
@@ -1373,23 +1353,16 @@ export class ShipmentPlanningService {
           reservedQty: 0,
           inspectedQty: 0,
           recoveryCode: shipment.recoveryCode,
-          stockPriority: true,
+          stockPriority: false,
+          // 재고를 내준 기록은 순위 변경 기록에서 다시 채운다 — 그때까지 null
           stockGiven: null,
         };
-        summary.stockPriority &&= stockAllocation === 'priority';
+        summary.stockPriority ||= allocationTier === 'priority';
         summary.totalQty += line.qty;
         summary.reservedQty += line.reservedQty;
         summary.inspectedQty += line.inspectedQty;
         byShipment.set(shipment.id, summary);
       }
-      const short = [...byShipment.values()].filter(
-        (summary) => summary.status === 'draft' && !summary.stockPriority && summary.reservedQty < summary.totalQty,
-      );
-      const given = await loadStockGiven(
-        trx,
-        short.map((summary) => summary.id),
-      );
-      for (const summary of short) summary.stockGiven = given.get(summary.id) ?? null;
       return [...byShipment.values()];
     }, tx);
   }
@@ -1483,6 +1456,7 @@ export class ShipmentPlanningService {
     tx: DbTx,
   ): Promise<CancelResponse> {
     const operationId = operation.id;
+    // allocation-settle: applyDraftCancellation 이 상자의 모든 줄을 맞춘다
     await transitionShipments(tx, {
       shipmentIds: [pending.shipmentId],
       from: [aggregate.shipment.status],
@@ -1649,6 +1623,7 @@ export class ShipmentPlanningService {
           break;
 
         case 'revert_planned':
+          // allocation-settle: applyDraftCancellation 이 상자의 모든 줄을 맞춘다
           await transitionShipments(tx, {
             shipmentIds: [shipmentId],
             from: ['planned'],
@@ -1672,7 +1647,9 @@ export class ShipmentPlanningService {
   ): Promise<void> {
     const before = operationBefore ?? this.snapshot(aggregate);
     const shipmentId = aggregate.shipment.id;
-    // 일부 취소의 manifestVersion +1(SQL 증가식 — 앞선 재개봉 D2 의 +1 을 지우지 않는다)과 원본·묘비 재계산은 문의 끝맺음이 한다
+    // 일부 취소의 manifestVersion +1(SQL 증가식 — 앞선 재개봉 D2 의 +1 을 지우지 않는다)과 원본·묘비 재계산은 문의 끝맺음이 한다.
+    // 배정 맞추기는 줄 쓰기·전이가 다 끝난 뒤, 끝맺음 «전»에 문 안에서 한 번 한다 — 줄인 줄의 확정 예약이 줄 수량을 넘는 채로
+    // 끝맺음의 재계산(불변식: 확정 ≤ 줄 수량)을 만나면 안 되기 때문이다. 같은 트랜잭션이라 «끝에서 한 번»과 같은 뜻이다.
     const { tombstone, cancelWholeShipment } = await editShipmentManifest(
       this.manifestDeps(),
       { shipmentIds: [shipmentId], allow: ['draft'] },
@@ -1688,18 +1665,12 @@ export class ShipmentPlanningService {
         const totalShipmentQty = locked.lines.reduce((total, line) => total + line.qty, 0);
         const totalCanceledQty = current.reduce((total, entry) => total + entry.request.qty, 0);
         const wholeShipment = totalShipmentQty === totalCanceledQty;
-        const shrunk = await shrinkDraftLines(
-          this.reservations,
-          writer,
-          {
-            shipment: locked.shipment,
-            lines: current.map(({ request, line }) => ({ line, qty: request.qty })),
-            reason: dto.reason,
-            actorId: actor.id,
-            wholeShipment,
-          },
-          tx,
-        );
+        const shrunk = await shrinkDraftLines(writer, {
+          shipment: locked.shipment,
+          lines: current.map(({ request, line }) => ({ line, qty: request.qty })),
+          actorId: actor.id,
+          wholeShipment,
+        });
 
         const canceledByFoi = new Map<string, number>();
         for (const { request, line } of current) {
@@ -1722,18 +1693,21 @@ export class ShipmentPlanningService {
           shipment: locked.shipment,
           canceled: current.map(({ request, line }) => ({ line, qty: request.qty })),
         });
+        if (wholeShipment) {
+          await transitionShipments(tx, {
+            shipmentIds: [shipmentId],
+            from: ['draft'],
+            to: 'canceled',
+            stale: 'unreachable',
+          });
+        }
+        await this.settleCanceledBox(locked, tx);
         return { tombstone: shrunk.tombstone, cancelWholeShipment: wholeShipment };
       },
       tx,
     );
     if (cancelWholeShipment) {
-      await transitionShipments(tx, {
-        shipmentIds: [shipmentId],
-        from: ['draft'],
-        to: 'canceled',
-        stale: 'unreachable',
-      });
-      // 전량 취소는 줄을 옮기지 않아 문이 재계산하지 않는다 — 지금처럼 canceled 로 바꾼 뒤 부른다
+      // 전량 취소는 줄을 옮기지 않아 문이 재계산하지 않는다 — canceled 로 바꾸고 맞춘 뒤 불변식까지 본다
       await this.reservations.recompute(shipmentId, tx);
     }
 
@@ -1782,6 +1756,23 @@ export class ShipmentPlanningService {
     }
   }
 
+  /**
+   * 취소한 상자의 (창고, SKU)를 맞춘다 — 줄인 줄은 줄 수량 안으로, 묘비로 옮긴 줄과 전량 취소한 상자의 예약은 떠돌이로 풀리고
+   * 놓은 재고는 같은 트랜잭션에서 다음 줄이 받는다. 키는 취소한 줄만이 아니라 그 상자의 줄 전부다: 같은 명령이 앞에서
+   * planned·재계획 대기 상자를 draft 로 돌렸을 수 있고(취소 손질·대기 재개), 그러면 안 건드린 줄도 수요 줄로 돌아왔다.
+   * 입점사 상자는 우리 재고를 쓰지 않으므로 맞출 것이 없다.
+   */
+  private async settleCanceledBox(locked: ShipmentAggregate, tx: DbTx): Promise<void> {
+    const warehouseId = locked.shipment.warehouseId;
+    if (warehouseId === null) return;
+    const skuIds = [...new Set(locked.lines.map((line) => line.skuId))];
+    await this.allocationSettler.settle(
+      skuIds.map((skuId) => ({ warehouseId, skuId })),
+      { kind: 'shipment', operation: 'cancel', shipmentId: locked.shipment.id },
+      tx,
+    );
+  }
+
   /** 구성 편집의 문이 쓰는 의존. 클래스 필드 초기화식에서 만들지 않는다(useDefineForClassFields). */
   private manifestDeps(): ManifestEditDeps {
     return { invariant: this.invariant, reservations: this.reservations };
@@ -1790,8 +1781,12 @@ export class ShipmentPlanningService {
   /**
    * 상자의 한 몫을 새 draft 상자로 옮기는 공통 몸통. `split`(운영자가 몫을 고른다)과 `splitUnreserved`(미예약 몫 전부)가 같이 쓴다.
    * 구성 편집의 문 안에서 부른다 — 잠금·버전·draft·작업 없음 검증은 부르는 쪽과 문의 몫이고, manifestVersion·예약 재계산은
-   * 문의 끝맺음이 한다. 여기서는 operation 을 열고 쓰기 도구로 줄을 옮긴다. 마무리는 문이 끝난 뒤 `completeSplit`.
-   * 일부만 옮기는 라인은 원래 라인의 재고 대기 순번을 새 라인이 이어받는다.
+   * 문의 끝맺음이 한다. 여기서는 operation 을 열고 쓰기 도구로 줄을 옮긴 뒤 배정을 맞춘다. 마무리는 문이 끝난 뒤 `completeSplit`.
+   *
+   * 분할은 예약 행을 옮기지 않는다 — 같은 항목 안의 채우는 순서(`fill_order`)만 정하고 수량은 맞추기가 정한다(설계 §2 ③).
+   * 일부만 옮기는 줄은 새 줄이 원래 줄 뒤(기본) 또는 바로 앞(`newBoxFillsFirst`)에 선다. 통째로 옮기는 줄은 줄 id·순서·예약이 그대로 간다.
+   * 맞추기는 줄 쓰기가 모두 끝난 직후, 끝맺음 «전»에 한 번 — 끝맺음의 재계산이 «확정 예약 > 줄 수량»을 거절하므로
+   * 줄인 원래 줄의 넘치는 예약은 그 전에 새 줄로 넘어가야 한다.
    */
   private async applySplit(
     tx: DbTx,
@@ -1799,7 +1794,8 @@ export class ShipmentPlanningService {
     args: {
       aggregate: ShipmentAggregate;
       selected: Array<{ move: ShipmentSplitMoveDto; line: ShipmentAggregate['lines'][number] }>;
-      reservationTargets: Map<string, { source: number; target: number }>;
+      newBoxFillsFirst: boolean;
+      operation: 'split' | 'split-unreserved';
       actor: ShipmentPlanningActor;
       meta: ShipmentCommandReasonDto;
       resolvedReason: ResolvedOperationReason;
@@ -1807,7 +1803,7 @@ export class ShipmentPlanningService {
       requestHash: string;
     },
   ): Promise<{ operationId: string; shipmentId: string; targetId: string; before: ShipmentManifestSnapshot }> {
-    const { aggregate, selected, reservationTargets, actor, meta, resolvedReason, idempotencyKey, requestHash } = args;
+    const { aggregate, selected, newBoxFillsFirst, actor, meta, resolvedReason, idempotencyKey, requestHash } = args;
     const shipmentId = aggregate.shipment.id;
     const before = this.snapshot(aggregate);
     const operation = await this.createOperation(
@@ -1838,36 +1834,50 @@ export class ShipmentPlanningService {
 
     let wholeLineReservationMove = false;
     for (const { move, line } of selected) {
-      const allocation = reservationTargets.get(line.id);
-      if (!allocation) throw new Error(`Missing reservation allocation for shipment line ${line.id}`);
-
-      const targetReservedQty = allocation.target;
       if (move.qty === line.qty) {
+        // 예약 행은 줄에 붙어 함께 간다 — 맞추기가 옮길 것이 없어 버전을 올리지 않으므로 여기서 올린다
         await writer.moveLine(line.id, shipmentId, target.id);
-        wholeLineReservationMove ||= targetReservedQty > 0;
+        wholeLineReservationMove ||= line.reservedQty > 0;
         continue;
       }
 
-      // 원래 라인의 재고 대기 순번은 예약을 옮기기 «전에» 읽는다 — 새 라인이 «지금» 으로
-      // 줄 맨 뒤에 서면, 나눠 보낸 것 때문에 이 주문이 뒤에 온 주문보다 늦게 재고를 받는다.
-      const demandRequestedAt = await loadReservationQueueKey(tx, line.id);
-      await writer.setLineQty(line.id, shipmentId, line.qty - move.qty, allocation.source);
-      const targetLine = await writer.addLine(target.id, {
+      const order = fillOrderForSplit(
+        await this.itemFillOrders(line.fulfillmentOrderItemId, tx),
+        line.id,
+        newBoxFillsFirst,
+      );
+      if (order.shifted.length > 0) await writer.setFillOrders(line.fulfillmentOrderItemId, order.shifted);
+      await writer.setLineQty(line.id, shipmentId, line.qty - move.qty);
+      await writer.addLine(target.id, {
         fulfillmentOrderItemId: line.fulfillmentOrderItemId,
         skuId: line.skuId,
         qty: move.qty,
         createdFromLineId: line.id,
-        demandRequestedAt,
+        fillOrder: order.newLineFillOrder,
       });
-      if (targetReservedQty > 0) {
-        await this.reservations.transfer(line.id, targetLine.id, targetReservedQty, tx);
-      }
     }
 
     if (wholeLineReservationMove) {
       await this.reservations.bumpReservationVersions([shipmentId, target.id], tx);
     }
+    const warehouseId = aggregate.shipment.warehouseId;
+    if (warehouseId !== null) {
+      const skuIds = [...new Set(selected.map(({ line }) => line.skuId))];
+      await this.allocationSettler.settle(
+        skuIds.map((skuId) => ({ warehouseId, skuId })),
+        { kind: 'shipment', operation: args.operation, shipmentId },
+        tx,
+      );
+    }
     return { operationId: operation.id, shipmentId, targetId: target.id, before };
+  }
+
+  /** 한 항목의 줄 전부(어느 상자든)의 채우는 순서 — 분할이 새 줄의 자리를 정한다. 문이 그 항목의 줄을 잠그고 있다 */
+  private async itemFillOrders(fulfillmentOrderItemId: string, tx: DbTx): Promise<ItemLineFillOrder[]> {
+    return tx
+      .select({ lineId: wmsTables.shipmentLines.id, fillOrder: wmsTables.shipmentLines.fillOrder })
+      .from(wmsTables.shipmentLines)
+      .where(eq(wmsTables.shipmentLines.fulfillmentOrderItemId, fulfillmentOrderItemId));
   }
 
   /** 분할의 마무리 — 문의 끝맺음(manifestVersion·재계산) 뒤의 상태로 operation·감사·응답을 쓴다. */

@@ -610,12 +610,8 @@ describeIfDb('Outbound V2 warehouse release scenarios 06-10', () => {
         .select()
         .from(wmsTables.stockReservations)
         .where(eq(wmsTables.stockReservations.shipmentLineId, world.shipments[1].line.id));
-      expect(reservationsA).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ status: 'confirmed', quantity: 4 }),
-          expect.objectContaining({ status: 'released', quantity: 1 }),
-        ]),
-      );
+      // 결품은 원장을 고치지 않는다 — draft 로 돌아온 A 는 맞추기에서 B 의 고정분 밖 재고 5 를 곧바로 다시 받는다(설계 §11)
+      expect(reservationsA).toEqual([expect.objectContaining({ status: 'confirmed', quantity: 5 })]);
       expect(reservationsB).toEqual([expect.objectContaining({ status: 'confirmed', quantity: 5 })]);
 
       // 동기 end-state: report tx 안에서 A 의 registered waybill 이 이미 voided 로 종결됐다(구 invoice void 등가물).
@@ -664,7 +660,8 @@ describeIfDb('Outbound V2 warehouse release scenarios 06-10', () => {
         balanceQty: 5,
       });
       expect(operation).toMatchObject({ status: 'completed', lastError: null });
-      await expectCoreCheckpoint(tx, world, { onHandQty: 10, reservedQty: 9, availableQty: 1 });
+      // 원장이 그대로라 A 가 다시 받은 5 까지 예약이다 — 실물 부족은 실사·조정이 원장에 반영한다
+      await expectCoreCheckpoint(tx, world, { onHandQty: 10, reservedQty: 10, availableQty: 0 });
       await expectArtifactCardinality(tx, world);
     });
   });

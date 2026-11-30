@@ -7,11 +7,7 @@ import { ReviseShipmentRecipientDto, SplitShipmentDto } from '../dto/shipment-pl
 import { ShipmentPlanningController } from '../controllers/shipment-planning.controller';
 import { canonicalFulfillmentRequestHash } from './fulfillment-command.service';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
-import {
-  confirmedReservationReleaseForCancellation,
-  resolveRecipientRevision,
-  ShipmentPlanningService,
-} from './shipment-planning.service';
+import { resolveRecipientRevision, ShipmentPlanningService } from './shipment-planning.service';
 
 function planningHarness(checkpoints: PermissionCheckpoints = createCheckpointsForTesting()) {
   const execute = jest.fn((input: { canonicalRequest: unknown }) => Promise.resolve(input.canonicalRequest));
@@ -24,6 +20,7 @@ function planningHarness(checkpoints: PermissionCheckpoints = createCheckpointsF
     { assertV2MutationAllowed: jest.fn() } as never,
     {} as never,
     checkpoints,
+    {} as never,
   );
   return { service, execute };
 }
@@ -73,12 +70,6 @@ describe('ShipmentPlanningService command boundary', () => {
   const actor = { id: 'operator-from-jwt', roles: ['warehouse_operator'] };
   const firstLineId = '00000000-0000-4000-8000-000000000001';
   const secondLineId = '00000000-0000-4000-8000-000000000002';
-
-  it('cancels unreserved quantity before releasing confirmed reservations', () => {
-    expect(confirmedReservationReleaseForCancellation(10, 6, 4)).toBe(0);
-    expect(confirmedReservationReleaseForCancellation(10, 6, 6)).toBe(2);
-    expect(confirmedReservationReleaseForCancellation(10, 10, 4)).toBe(4);
-  });
 
   it('normalizes split moves before hashing so client array order is immaterial', async () => {
     const first = planningHarness();
@@ -172,6 +163,37 @@ describe('ShipmentPlanningService command boundary', () => {
       id: 'jwt-operator',
       roles: ['warehouse_operator'],
     });
+  });
+
+  // 전역 ValidationPipe 는 forbidNonWhitelisted 가 꺼져 있어(whitelist 만) 선언되지 않은 필드는 400 이 아니라 벗겨진다.
+  // 옛 화면이 예약 몫(targetReservedQty)을 보내도 분할은 그 값을 보지 않고 채우는 순서만 정한다.
+  it('targetReservedQty 를 보내면 무시된다', async () => {
+    const pipe = createGlobalValidationPipe();
+    const dto = (await pipe.transform(
+      {
+        expectedManifestVersion: 1,
+        reason: 'split',
+        moves: [{ shipmentLineId: firstLineId, expectedLineVersion: 1, qty: 2, targetReservedQty: 2 }],
+      },
+      { type: 'body', metatype: SplitShipmentDto },
+    )) as SplitShipmentDto;
+
+    expect(dto.moves[0]).toEqual({ shipmentLineId: firstLineId, expectedLineVersion: 1, qty: 2 });
+    expect(dto.newBoxFillsFirst).toBeUndefined();
+  });
+
+  it('newBoxFillsFirst 는 참·거짓만 받는다', async () => {
+    const pipe = createGlobalValidationPipe();
+    const body = (newBoxFillsFirst: unknown) => ({
+      expectedManifestVersion: 1,
+      reason: 'split',
+      moves: [{ shipmentLineId: firstLineId, expectedLineVersion: 1, qty: 1 }],
+      newBoxFillsFirst,
+    });
+
+    const dto = (await pipe.transform(body(true), { type: 'body', metatype: SplitShipmentDto })) as SplitShipmentDto;
+    expect(dto.newBoxFillsFirst).toBe(true);
+    await expect(pipe.transform(body('yes'), { type: 'body', metatype: SplitShipmentDto })).rejects.toThrow();
   });
 
   it('rejects a blank reason even when called outside HTTP validation', async () => {

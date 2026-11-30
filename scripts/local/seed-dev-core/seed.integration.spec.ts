@@ -814,7 +814,9 @@ describeIfSeedDb('dev_core 시드', () => {
           logistics.command,
           outboxPublisherFor(CORE_ORDER_STREAM, dbService),
           outboxPublisherFor(CHANNEL_ORDERS_COMMAND_STREAM, dbService),
-          new CustomerExchangeReleaser(new ExchangeShipmentOpener(logistics.shipmentReservations)),
+          new CustomerExchangeReleaser(
+            new ExchangeShipmentOpener(logistics.shipmentReservations, logistics.allocationSettler),
+          ),
         );
         const actorId = '019d0008-0001-7000-a000-000000000001';
         const { items } = await reader.listForReceiving({ warehouseId: BUCHEON, limit: 100 }, tx);

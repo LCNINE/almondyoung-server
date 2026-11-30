@@ -8,10 +8,8 @@ import { StockEventStore } from '../../core/repositories/stock-event.store';
 import { destinationIssue } from '../../shared/policies/location-work-policy';
 import { lockWorkLocations } from '../../shared/locks/location-work-lock';
 import { acquireStockAvailabilityLocks } from '../../shared/locks/stock-availability-lock';
-import { assertReservationInvariant } from '../../shared/locks/reservation-invariant';
 import { BatchControlledStockGuard } from '../../core/services/batch-controlled-stock.guard';
 import { receiptActionPolicy } from '../services/inbound-receipt-policy';
-import { InboundReservationRelease, StockRemoval } from './inbound-reservation-release.port';
 import { lockProductVariantsForSkus } from '../../product-sellable-quantity/services/product-variant-lock';
 
 export type DirectArrivalMethod = 'simple' | 'simple_fullscan' | 'individual';
@@ -95,7 +93,6 @@ export class InboundReceiptKernel {
     private readonly location: LocationService,
     private readonly eventStore: StockEventStore,
     private readonly stockAvailability: BatchControlledStockGuard,
-    private readonly reservations: InboundReservationRelease,
   ) {}
 
   /**
@@ -106,6 +103,9 @@ export class InboundReceiptKernel {
    * 로 거절해 왔다 — 현행 계약이 그렇다).
    */
   async recordArrival(input: RecordArrivalInput, tx: DbTx): Promise<RecordArrivalResult> {
+    // 들어온 재고는 RECEIVE 이벤트마다 같은 트랜잭션에서 맞춘다(커밋 뒤 따로 도는 재시도는 없다). 그 맞추기가 바꿀 상자를
+    // 재고 잠금보다 먼저 한 번에 잠근다(상자 → 재고) — 줄마다 잠그면 앞 품목의 재고를 쥔 채 다음 품목의 상자를 잠근다.
+    await this.lockBoxesForArrival(input, tx);
     // Claim every SKU before the first projection, including opposite input line orders.
     await acquireStockAvailabilityLocks(
       tx,
@@ -226,10 +226,10 @@ export class InboundReceiptKernel {
     }
     // reverseEvent also locks event → stock. Keep the same order to avoid a cycle.
     await this.lockEvent(line.eventId, tx);
-    // 없던 재고에 걸린 예약을 함께 놓는다. 출고와 같은 순서(상자 → 재고)로 잠그려고 재고 잠금보다 먼저 부른다.
-    await this.reservations.release(
-      [{ skuId: line.skuId, warehouseId: receipt.warehouseId, quantity: line.quantity }],
-      `inbound-cancel:${line.id}`,
+    // 예약을 따로 놓지 않는다 — 원장을 되돌리면 맞추기가 순서가 가장 뒤인 draft 줄부터 놓는다(설계 §6).
+    // 그 줄들의 상자는 출고와 같은 순서(상자 → 재고)로 재고 잠금보다 먼저 잠근다. 고정분까지 파고들면 역분개가 409 로 거절한다.
+    await this.eventStore.lockAllocationBoxes(
+      [{ skuId: line.skuId, warehouseId: receipt.warehouseId, delta: -line.quantity }],
       tx,
     );
     const onHand = await this.onHandAt(
@@ -275,18 +275,36 @@ export class InboundReceiptKernel {
     return line;
   }
 
-  /** 여러 줄을 한 트랜잭션에서 취소하기 전에, 그 줄들과 원 이벤트를 잠그고 예약을 한 번에 놓는다. */
-  async releaseForCancel(receiptLineIds: readonly string[], tx: DbTx): Promise<void> {
+  /**
+   * 도착 전에 재고를 받을 상자를 잠근다 — 줄들의 +수량으로 한 번(같은 SKU 줄은 포트가 합친다). `recordArrival` 이 스스로 부른다.
+   * 커널 앞에서 (SKU, 창고) 잠금을 미리 잡는 호출자는 그 잠금 «앞»에서 이것을 먼저 부른다(같은 트랜잭션의 행 잠금이라 다시 불러도 된다).
+   */
+  async lockBoxesForArrival(
+    input: { warehouseId: string; lines: readonly Pick<ArrivalLineInput, 'skuId' | 'quantity'>[] },
+    tx: DbTx,
+  ): Promise<void> {
+    await this.eventStore.lockAllocationBoxes(
+      input.lines.map((line) => ({ skuId: line.skuId, warehouseId: input.warehouseId, delta: line.quantity })),
+      tx,
+    );
+  }
+
+  /**
+   * 여러 줄을 한 트랜잭션에서 취소하기 전에, 그 줄들과 원 이벤트를 잠그고 재고를 잃을 상자를 한 번에 잠근다.
+   * 줄마다 «상자 → 재고» 로 잠그면 앞 품목의 재고를 쥔 채 다음 품목의 상자를 잠근다 — 상자를 모두 먼저 잡는다.
+   * 예약은 놓지 않는다(각 `cancelLine` 의 역분개 뒤 맞추기가 놓는다).
+   */
+  async lockBoxesForCancel(receiptLineIds: readonly string[], tx: DbTx): Promise<void> {
     // 적치는 «줄 → 헤더» 로 잠근다 — 헤더를 쥔 채 다음 줄을 기다리지 않게 줄을 모두 먼저 잠근다
     const lines: InboundReceiptLine[] = [];
     for (const id of receiptLineIds) lines.push(await this.lockLine(id, tx));
-    const removals: StockRemoval[] = [];
+    const changes: { skuId: string; warehouseId: string; delta: number }[] = [];
     for (const line of lines) {
       const receipt = await this.loadReceipt(line.receiptId, tx);
-      removals.push({ skuId: line.skuId, warehouseId: receipt.warehouseId, quantity: line.quantity });
+      changes.push({ skuId: line.skuId, warehouseId: receipt.warehouseId, delta: -line.quantity });
     }
     for (const line of lines) if (line.eventId) await this.lockEvent(line.eventId, tx);
-    await this.reservations.release(removals, 'inbound-cancel:lines', tx);
+    await this.eventStore.lockAllocationBoxes(changes, tx);
   }
 
   /** 즉시 적치 — 원위치(입고 로케이션)에서 같은 창고의 목적지로 내부 이동. 정산에 영향 없음. */
@@ -399,10 +417,10 @@ export class InboundReceiptKernel {
       throw new BadRequestException('quantity exceeds origin available');
     }
 
-    // 원장을 바로 줄이는 경로라 예약 불변식을 여기서 지킨다.
-    await this.reservations.release(
-      [{ skuId: line.skuId, warehouseId: receipt.warehouseId, quantity: input.quantity }],
-      `inbound-return:${line.id}`,
+    // 원장을 바로 줄이는 경로라 고정분 가드를 여기서 지킨다. draft 줄의 예약은 차감 뒤 맞추기가 뒤에서부터 놓는다 —
+    // 그 상자를 재고 잠금보다 먼저 잠근다(상자 → 재고).
+    await this.eventStore.lockAllocationBoxes(
+      [{ skuId: line.skuId, warehouseId: receipt.warehouseId, delta: -input.quantity }],
       tx,
     );
     const onHand = await this.onHandAt(
@@ -412,7 +430,10 @@ export class InboundReceiptKernel {
     if (onHand < input.quantity) {
       throw new BadRequestException('insufficient on-hand at origin');
     }
-    await assertReservationInvariant(tx, line.skuId, receipt.warehouseId, input.quantity);
+    await this.eventStore.assertRemovable(
+      { skuId: line.skuId, warehouseId: receipt.warehouseId, quantity: input.quantity },
+      tx,
+    );
 
     await tx
       .update(wmsTables.inboundReceiptLines)

@@ -29,6 +29,7 @@ import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.sch
 import { AuditService } from '../../inventory/shared/services/audit.service';
 import { BarcodeService } from '../../inventory/shared/services/barcode.service';
 import { acquireStockAvailabilityLocks } from '../../inventory/shared/locks/stock-availability-lock';
+import { StockAllocationSettler } from '../stock-allocation/allocation-settler';
 import { BatchInventorySessionService } from './batch-inventory-session.service';
 import { FulfillmentCommandService } from './fulfillment-command.service';
 import { FulfillmentWorkflowGate } from './fulfillment-workflow-gate.service';
@@ -158,6 +159,7 @@ export class ShipmentDispatchService {
     @InjectPublisher(CORE_ORDER_STREAM)
     private readonly coreOrders: PublisherFor<typeof CORE_ORDER_STREAM>,
     private readonly labels: LabelCurrencyGuard,
+    private readonly allocationSettler: StockAllocationSettler,
   ) {}
 
   async inspectionScan(shipmentId: string, input: InspectionScanInput, tx?: DbTx): Promise<ShipmentDispatchResponse> {
@@ -860,6 +862,15 @@ export class ShipmentDispatchService {
       .set({ status: 'dispatched', dispatchedAt, updatedAt: dispatchedAt })
       .where(and(eq(wmsTables.dispatchAttempts.id, attemptId), eq(wmsTables.dispatchAttempts.status, 'pending')));
 
+    // 원장 차감·예약 소모·상자 전이가 다 끝난 끝에서 한 번 맞춘다(원장 이벤트는 deferSellableProjection 으로 미뤘다).
+    // 실물과 고정분이 같이 줄어 보통은 바뀌는 것이 없다. 판매 가능 수량은 바로 뒤 출고 마무리가 다시 계산한다.
+    // (SKU, 창고) 잠금을 쥔 채 맞춘다 — 보통 계획이 비므로 다른 상자를 잠그지 않는다. 떠돌이가 있을 때만 잠근다
+    await this.allocationSettler.settle(
+      consumption.affectedSkuIds.map((skuId) => ({ warehouseId, skuId })),
+      { kind: 'shipment', operation: 'dispatch', shipmentId: aggregate.shipment.id },
+      tx,
+      { sellableByCaller: true },
+    );
     await this.shipmentReservations.finalizeDispatchConsumption(aggregate.shipment.id, consumption.affectedSkuIds, tx);
     const summaries = await markFullyShippedOrders(tx, aggregate.lines, dispatchedAt);
 

@@ -8,6 +8,7 @@ import { DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
 import { StockEventStore } from '../repositories/stock-event.store';
+import { DeferredStockAllocation } from '../../shared/ports/stock-allocation.port';
 import { LocationService } from './location.service';
 import { InventoryCommandService } from './inventory-command.service';
 
@@ -36,7 +37,7 @@ describeIfDb('InventoryCommandService.moveInternal 창고내 이동 보존 (DB i
 
     const invOutbox = outboxPublisherFor(INVENTORY_STREAM, dbService);
     const sellable = new ProductSellableQuantityService(dbService as never, invOutbox);
-    const eventStore = new StockEventStore(dbService, sellable);
+    const eventStore = new StockEventStore(dbService, sellable, new DeferredStockAllocation());
     const location = new LocationService(dbService);
     command = new InventoryCommandService(dbService, eventStore, invOutbox, location);
   });

@@ -23,7 +23,6 @@ import type { ShipmentPlanningActor } from '../../dto/shipment-planning.dto';
 import { FulfillmentCommandService } from '../../services/fulfillment-command.service';
 import { FulfillmentInvariantService } from '../../services/fulfillment-invariant.service';
 import { FulfillmentWorkflowGate } from '../../services/fulfillment-workflow-gate.service';
-import { loadReservationQueueKey } from '../../services/reservation-queue-key';
 import {
   completeShipmentOperation,
   createShipmentOperation,
@@ -35,8 +34,10 @@ import {
   ShipmentReservationService,
 } from '../../services/shipment-reservation.service';
 import { editShipmentManifest, type ManifestEditDeps } from '../../shipment/shipment-manifest-edit';
+import { StockAllocationSettler } from '../../stock-allocation/allocation-settler';
 import { transitionShipments } from '../../shipment/shipment-lifecycle';
 import { resolveOperationReason } from '../../shipment/shipment-operation-reasons';
+import { warehouseIdOf } from '../../shipment/shipment-owner';
 import { WaybillRepository } from '../../waybill/waybill.repository';
 import { normalizeTrackingNo, shipSupplierShipment, type SupplierDispatchDeps } from '../supplier-dispatch';
 import { SupplierShipmentNotShippableError } from '../supplier-shipment.errors';
@@ -55,12 +56,12 @@ import {
   takeoverBlockers,
 } from './one-order-direct.reader';
 
-/** 예약 행 state_reason 접두 — 어떤 작업이 재고를 놓았는지 행에서 읽힌다. */
-export const DIRECT_DELIVERY_RELEASE_REASON = 'direct-delivery';
-
 /**
  * 한 주문만 공급처가 고객에게 바로 보내게 한다. 상자 주인은 바꿀 수 없으므로(쓰기 가드) 새 상자를 열고 옛 상자를 대체한다 —
- * 입점사 합포장과 같은 모양. 예약 대기 순번은 새 줄의 `demand_requested_at` 으로 물려줘 되돌릴 때 그대로 선다.
+ * 입점사 합포장과 같은 모양. 되돌려도 줄의 자리는 그대로다 — 재고를 받는 순서는 항목의 순위·주문의 발견 시각과 줄의
+ * 채우는 순서(`fill_order`, 새 줄이 물려받는다)에서 나오므로 예약 순번을 물려주지 않는다.
+ * 예약은 직접 놓거나 잡지 않는다 — 상자를 바꾼 뒤 그 (창고, SKU)를 맞춘다(재고 배정 설계 §5): 넘기면 대체된 창고 상자의
+ * 예약이 떠돌이로 풀려 다음 줄이 받고, 되받으면 새 창고 상자의 줄이 발견 순에 따라 곧바로 받는다.
  */
 @Injectable()
 export class OneOrderDirectManager {
@@ -76,6 +77,7 @@ export class OneOrderDirectManager {
     private readonly fulfillmentsV2: PublisherFor<typeof FULFILLMENT_V2_STREAM>,
     @InjectPublisher(FULFILLMENT_STREAM) private readonly fulfillmentsV1: PublisherFor<typeof FULFILLMENT_STREAM>,
     @InjectPublisher(CORE_ORDER_STREAM) private readonly coreOrders: PublisherFor<typeof CORE_ORDER_STREAM>,
+    private readonly allocationSettler: StockAllocationSettler,
   ) {}
 
   /** 창고 상자 → 공급처 상자. 재고를 놓고 넘김 기록을 남긴다. 송장이 있으면 같은 트랜잭션에서 발송까지. */
@@ -104,13 +106,11 @@ export class OneOrderDirectManager {
         const seen = await loadDirectDeliveryFacts(trx, shipmentId);
         const seenWarehouse = seen.box.warehouseId;
         if (seenWarehouse === null) assertTakeover(seen);
-        // 상자 → 재고 순으로 잠근다(예약 재시도 워커와 같은 순서). 잠근 뒤 다시 읽어 판정한다.
+        // 상자 묶음을 잠근 뒤 다시 읽어 판정한다. 재고 키는 끝의 맞추기가 상자 묶음 다음에 잠근다
         if (seenWarehouse !== null) {
-          await this.reservations.lockLinesForReservation(
-            seen.lines.map((l) => l.lineId),
-            seen.lines.map((l) => l.skuId),
-            seenWarehouse,
+          await lockShipmentConnectedComponentGraph(
             trx,
+            seen.lines.map((l) => l.fulfillmentOrderItemId),
           );
         }
         const facts = await loadDirectDeliveryFacts(trx, shipmentId);
@@ -121,10 +121,6 @@ export class OneOrderDirectManager {
           );
         }
         await this.assertSupplier(trx, dto.supplierId);
-
-        // 순번은 예약을 놓기 «전에» 읽는다 — 놓은 뒤에는 확정 예약 행이 사라져 «지금»으로 밀린다
-        const queueKeys = new Map<string, Date>();
-        for (const line of facts.lines) queueKeys.set(line.lineId, await loadReservationQueueKey(trx, line.lineId));
 
         const before = shipmentSnapshot(await loadShipmentAggregate(trx, shipmentId));
         const operation = await createShipmentOperation(trx, {
@@ -147,16 +143,8 @@ export class OneOrderDirectManager {
           { shipmentIds: [shipmentId], allow: ['draft'], at },
           async (writer, aggregates) => {
             const box = aggregates[0].shipment;
-            for (const line of aggregates[0].lines) {
-              if (line.reservedQty <= 0) continue;
-              await this.reservations.releasePartial(
-                line.id,
-                line.reservedQty,
-                `${DIRECT_DELIVERY_RELEASE_REASON}:${operation.id}`,
-                trx,
-              );
-              releasedQty += line.reservedQty;
-            }
+            // 대체된 창고 상자의 예약은 아래 맞추기가 떠돌이로 푼다 — 놓을 수량은 지금 쥔 확정 합이다
+            for (const line of aggregates[0].lines) releasedQty += line.reservedQty;
             const [handoff] = await trx
               .insert(wmsTables.supplierHandoffs)
               .values({ supplierId: dto.supplierId, createdBy: actor.id, createdAt: at })
@@ -178,7 +166,7 @@ export class OneOrderDirectManager {
                 qty: line.qty,
                 createdFromLineId: line.id,
                 createdAt: line.createdAt,
-                demandRequestedAt: queueKeys.get(line.id) ?? line.demandRequestedAt ?? line.createdAt,
+                fillOrder: line.fillOrder,
               });
             }
             await transitionShipments(trx, {
@@ -190,6 +178,13 @@ export class OneOrderDirectManager {
             });
             return target.id;
           },
+          trx,
+        );
+        // 창고 상자가 superseded 가 된 뒤 맞춘다 — 그 상자의 예약은 떠돌이로 풀리고, 놓은 재고는 같은 트랜잭션에서 다음 줄이 받는다
+        const warehouseId = warehouseIdOf(facts.box);
+        await this.allocationSettler.settle(
+          [...new Set(facts.lines.map((line) => line.skuId))].map((skuId) => ({ warehouseId, skuId })),
+          { kind: 'shipment', operation: 'direct-delivery', shipmentId },
           trx,
         );
 
@@ -332,7 +327,7 @@ export class OneOrderDirectManager {
     );
   }
 
-  /** 공급처 상자(발송 전·회수 뒤) → 창고 상자. 재고는 예약 재시도 워커가 원래 순번대로 다시 잡는다. */
+  /** 공급처 상자(발송 전·회수 뒤) → 창고 상자. 새 창고 상자가 생긴 뒤 맞춰, 되받은 줄이 발견 순에 따라 곧바로 재고를 받는다. */
   async returnToWarehouse(
     shipmentId: string,
     dto: DirectDeliveryReturnDto,
@@ -404,7 +399,7 @@ export class OneOrderDirectManager {
                 qty: line.qty,
                 createdFromLineId: line.id,
                 createdAt: line.createdAt,
-                demandRequestedAt: line.demandRequestedAt ?? line.createdAt,
+                fillOrder: line.fillOrder,
               });
             }
             await transitionShipments(trx, {
@@ -416,6 +411,12 @@ export class OneOrderDirectManager {
             });
             return target.id;
           },
+          trx,
+        );
+        // 새 창고 상자가 생긴 뒤 맞춘다 — 되받은 줄의 항목은 그대로라 순위도 그대로다
+        await this.allocationSettler.settle(
+          [...new Set(facts.lines.map((line) => line.skuId))].map((skuId) => ({ warehouseId, skuId })),
+          { kind: 'shipment', operation: 'direct-delivery-return', shipmentId: created },
           trx,
         );
 

@@ -62,6 +62,7 @@ export async function splitOffSupplierLines(
   const [seed] = await readBoxes(tx, [shipmentId]);
   assertEditableSupplierBox(seed);
 
+  // allocation-settle: 입점사 상자는 우리 재고를 쓰지 않는다
   return editShipmentManifest(
     deps,
     { shipmentIds: [shipmentId], allow: ['draft'], at },
@@ -114,6 +115,7 @@ export async function mergeSupplierShipments(
   }
   for (const box of await readBoxes(tx, ids)) assertEditableSupplierBox(box);
 
+  // allocation-settle: 입점사 상자는 우리 재고를 쓰지 않는다
   return editShipmentManifest(
     deps,
     { shipmentIds: ids, allow: ['draft'], at },
@@ -183,6 +185,7 @@ export async function mergeSupplierShipments(
         await writer.addLine(target.id, newLine);
       }
 
+      // allocation-settle: 입점사 상자는 우리 재고를 쓰지 않는다
       await transitionShipments(tx, {
         shipmentIds: ids,
         from: ['draft'],

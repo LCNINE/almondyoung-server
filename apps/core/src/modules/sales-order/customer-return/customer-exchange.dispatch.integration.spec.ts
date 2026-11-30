@@ -35,12 +35,12 @@ describeIfDb('교환 상자 계획·출고 (K8 PR11 C1)', () => {
   jest.setTimeout(120_000);
   const { sql: client, db } = makeDb(DATABASE_URL as string);
   const dbService = makeDbService(db);
-  const { location, shipmentReservations } = wireLogistics(dbService);
+  const { location, shipmentReservations, allocationSettler } = wireLogistics(dbService);
   afterAll(async () => {
     await client.end();
   });
 
-  const releaser = new CustomerExchangeReleaser(new ExchangeShipmentOpener(shipmentReservations));
+  const releaser = new CustomerExchangeReleaser(new ExchangeShipmentOpener(shipmentReservations, allocationSettler));
   const actor = { id: randomUUID(), roles: ['logistics_worker'] };
   const ORIGINAL_SHIPPED_AT = new Date('2026-10-20T01:00:00.000Z');
   const PICKUP_ADDRESS = {

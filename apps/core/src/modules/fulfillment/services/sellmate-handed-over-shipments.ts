@@ -10,7 +10,7 @@
  *
  * 수명: 드레인 끝에 #1243 이 그 상자들을 닫으면 결과가 늘 비어 할 일이 없어진다. 2단계 정리 때 뺀다.
  */
-import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, sql, SQL } from 'drizzle-orm';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { inChunks } from './in-chunks';
 
@@ -24,6 +24,26 @@ export async function loadSellmateShipmentIds(trx: DbTx, shipmentIds: readonly s
 /** 같은 판정을 줄 단위로 — 주어진 상자들의 줄 가운데 셀메이트 줄의 id. 재고 배정이 줄마다 «넘긴 주문인가»를 읽는다. */
 export async function loadSellmateLineIds(trx: DbTx, shipmentIds: readonly string[]): Promise<Set<string>> {
   return new Set((await loadSellmateLines(trx, shipmentIds)).map((line) => line.lineId));
+}
+
+/**
+ * 같은 판정을 SQL 술어로 — 목록 정렬(`allocationOrderSql`)이 줄마다 «넘긴 주문의 줄인가»를 쿼리 안에서 본다.
+ * 위 `loadSellmateLinesOf` 와 뜻이 같아야 한다: 넘긴 판매주문의 FO 이고, 판매주문 줄 참조가 소문자 uuid 꼴이며 그 줄이
+ * 교환 줄이면 제외. 참조가 비었거나 uuid 꼴이 아니면 넘긴 줄이다. 두 정의는 `allocation-order.sql.integration.spec.ts` 가 견준다.
+ * 별칭: item(fulfillment_order_items) · fo(fulfillment_orders).
+ */
+export function sellmateLineSql(aliases: { item: SQL; fo: SQL }): SQL {
+  const { item, fo } = aliases;
+  return sql`(EXISTS (
+    SELECT 1 FROM sellmate_handed_over_orders handed_over WHERE handed_over.sales_order_id = ${fo}.sales_order_id
+  ) AND NOT EXISTS (
+    SELECT 1 FROM sales_order_lines exchange_line
+     WHERE exchange_line.id = CASE
+             WHEN ${item}.sales_order_line_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+             THEN ${item}.sales_order_line_id::uuid
+           END
+       AND exchange_line.exchange_return_line_id IS NOT NULL
+  ))`;
 }
 
 /** 한 번에 IN (…) 에 넣는 상자 id 수 — 재고 배정 판정은 draft 상자 전부를 넘긴다. */

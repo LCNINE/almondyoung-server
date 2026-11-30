@@ -8,18 +8,11 @@ import { InboundPutawayReader } from './services/inbound-putaway.reader';
 import { InboundReceiptStateReader } from './services/inbound-receipt-state.reader';
 import { StockRemovalModule } from '../../fulfillment/stock-removal/stock-removal.module';
 import { InboundReceiptKernel } from './kernel/inbound-receipt.kernel';
-import { InboundArrivalFollowUp } from './services/inbound-arrival-follow-up';
 
 @Module({
   imports: [CoreInventoryModule, SkuCatalogModule, SharedModule, StockRemovalModule],
   controllers: [InboundController],
-  providers: [
-    InboundService,
-    InboundPutawayReader,
-    InboundReceiptStateReader,
-    InboundReceiptKernel,
-    InboundArrivalFollowUp,
-  ],
-  exports: [InboundService, InboundReceiptKernel, InboundArrivalFollowUp],
+  providers: [InboundService, InboundPutawayReader, InboundReceiptStateReader, InboundReceiptKernel],
+  exports: [InboundService, InboundReceiptKernel],
 })
 export class InboundModule {}

@@ -63,6 +63,7 @@ function harness(dbService: unknown = {}, checkpoints: PermissionCheckpoints = c
     {} as never,
     { assertV2MutationAllowed: jest.fn() } as never,
     checkpoints,
+    {} as never,
   );
   return { service, execute };
 }

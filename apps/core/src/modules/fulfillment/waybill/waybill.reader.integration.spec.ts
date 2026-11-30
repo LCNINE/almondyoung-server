@@ -47,6 +47,7 @@ describeIfDb('WaybillReader (DB integration)', () => {
       workflowGate,
       assembleBoxWithdrawal(svc),
       createCheckpointsForTesting(),
+      wired.allocationSettler,
     );
     deps = {
       fulfillments: wired.fulfillments,
