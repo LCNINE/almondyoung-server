@@ -15,8 +15,9 @@ import { ReservationsTable } from '../components/reservations-table';
 import { ReservationSummaryTable } from '../components/summary-table';
 import { ReconcileReservationsButton } from '../components/reconcile-reservations-button';
 import { SkuReservationSearch } from '../components/sku-reservation-search';
+import { OrderReservationSearch } from '../components/order-reservation-search';
 
-type SearchMode = 'sku' | 'target' | 'summary';
+type SearchMode = 'sku' | 'order' | 'target' | 'summary';
 
 export default function ReservationsTemplate() {
   const [mode, setMode] = useState<SearchMode>('sku');
@@ -56,7 +57,7 @@ export default function ReservationsTemplate() {
 
       <div className="px-4 pt-4">
         <div className="flex gap-1 border-b">
-          {(['sku', 'target', 'summary'] as SearchMode[]).map((m) => (
+          {(['sku', 'order', 'target', 'summary'] as SearchMode[]).map((m) => (
             <button
               key={m}
               className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px ${
@@ -68,9 +69,11 @@ export default function ReservationsTemplate() {
             >
               {m === 'sku'
                 ? 'SKU 검색'
-                : m === 'target'
-                  ? 'Target 검색'
-                  : '창고 요약'}
+                : m === 'order'
+                  ? '주문번호 검색'
+                  : m === 'target'
+                    ? 'Target 검색'
+                    : '창고 요약'}
             </button>
           ))}
         </div>
@@ -133,6 +136,9 @@ export default function ReservationsTemplate() {
 
       <div hidden={mode !== 'sku'}>
         <SkuReservationSearch />
+      </div>
+      <div hidden={mode !== 'order'}>
+        <OrderReservationSearch />
       </div>
       {mode === 'target' && (
         <ReservationsTable

@@ -75,7 +75,9 @@ export const useStockSummary = (query: StockSummaryQuery = {}) => {
   });
 };
 
-export const useStockSummaryByGroup = (query: StockSummaryByGroupQuery = {}) => {
+export const useStockSummaryByGroup = (
+  query: StockSummaryByGroupQuery = {}
+) => {
   return useQuery({
     queryKey: inventoryQueryKeys.stockSummaryByGroup(query),
     queryFn: () => stocksClient.getStockSummaryByGroup(query),
@@ -128,7 +130,9 @@ export const useSkus = (query?: Parameters<typeof skusClient.getSkus>[0]) => {
  * SKU 목록 화면용 — 서버 페이징과 total 이 있는 search/advanced 를 쓴다.
  * GET /inventory/skus 는 total 없이 한 쪽(최대 200건)만 준다.
  */
-export const useSkuList = (query: Parameters<typeof skusClient.searchAdvanced>[0]) => {
+export const useSkuList = (
+  query: Parameters<typeof skusClient.searchAdvanced>[0]
+) => {
   return useQuery({
     queryKey: inventoryQueryKeys.skuList(query),
     queryFn: () => skusClient.searchAdvanced(query),
@@ -456,6 +460,55 @@ export const useReservationsByTarget = (
     queryFn: () =>
       reservationsClient.getReservationsByTarget(targetType, targetId),
     enabled: !!targetType && !!targetId,
+  });
+};
+
+export const useReservationOrderCandidates = (
+  request: {
+    orderNo: string;
+    limit: number;
+    offset: number;
+    sequence: number;
+  } | null,
+  enabled: boolean
+) => {
+  return useQuery({
+    queryKey: inventoryQueryKeys.reservationOrderCandidates(
+      request?.orderNo ?? '',
+      request?.limit ?? 10,
+      request?.offset ?? 0,
+      request?.sequence ?? 0
+    ),
+    queryFn: () =>
+      reservationsClient.getOrderCandidates({
+        orderNo: request!.orderNo,
+        limit: request!.limit,
+        offset: request!.offset,
+      }),
+    enabled: enabled && request !== null,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+};
+
+export const useReservationsByFulfillmentOrder = (
+  foId: string | null,
+  page: { limit: number; offset: number },
+  enabled: boolean
+) => {
+  return useQuery({
+    queryKey: inventoryQueryKeys.reservationsByFulfillmentOrder(
+      foId ?? '',
+      page.limit,
+      page.offset
+    ),
+    queryFn: () =>
+      reservationsClient.getReservationsByFulfillmentOrder(foId!, page),
+    enabled: enabled && !!foId,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 };
 

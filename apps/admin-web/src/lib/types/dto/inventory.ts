@@ -1119,7 +1119,10 @@ export interface CreateHolderRequest {
 export type UpdateHolderRequest = Partial<CreateHolderRequest>;
 
 // ===== 재고 예약 (Reservations) =====
-export type ReservationTargetType = 'FULFILLMENT_ORDER' | 'MOVEMENT_TASK' | 'SHIPMENT_LINE';
+export type ReservationTargetType =
+  | 'FULFILLMENT_ORDER'
+  | 'MOVEMENT_TASK'
+  | 'SHIPMENT_LINE';
 export type ReservationStatus = 'pending' | 'confirmed' | 'released' | 'active';
 
 export interface ReservationDto {
@@ -1137,6 +1140,44 @@ export interface ReservationDto {
   reason: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ReservationOrderCandidateDto {
+  salesOrderId: string;
+  displayOrderNo: string | null;
+  channelOrderId: string;
+  salesChannel: string;
+  fulfillmentOrderId: string | null;
+  fulfillmentStatus: string | null;
+}
+
+export interface ReservationOrderCandidatesResponseDto {
+  items: ReservationOrderCandidateDto[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface FulfillmentOrderReservationDto {
+  reservationId: string;
+  shipmentLineId: string;
+  boxId: string;
+  boxStatus: string;
+  warehouseId: string;
+  skuId: string;
+  quantity: number;
+  status: 'confirmed';
+  countsTowardAvailability: true;
+  attentionReasons: string[];
+}
+
+export interface FulfillmentOrderReservationsResponseDto {
+  fulfillmentOrderId: string;
+  fulfillmentStatus: string;
+  items: FulfillmentOrderReservationDto[];
+  total: number;
+  limit: number;
+  offset: number;
 }
 
 export interface ReservationSummaryTargetDto {
@@ -2139,8 +2180,16 @@ export type Sku3dModelUploadListDto = {
 };
 
 export type Sku3dDimensionBasis = 'body' | 'package' | 'unknown';
-export type Sku3dJobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
-export type Sku3dReviewVerdict = 'ready_for_review' | 'needs_revision' | 'needs_photos';
+export type Sku3dJobStatus =
+  | 'queued'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled';
+export type Sku3dReviewVerdict =
+  | 'ready_for_review'
+  | 'needs_revision'
+  | 'needs_photos';
 
 export type Sku3dWorkshopDto = {
   id: string;
@@ -2154,7 +2203,12 @@ export type Sku3dWorkshopDto = {
   updatedAt: string;
 };
 
-export type MyWorkshopStatus = 'making' | 'review' | 'failed' | 'public' | 'waiting';
+export type MyWorkshopStatus =
+  | 'making'
+  | 'review'
+  | 'failed'
+  | 'public'
+  | 'waiting';
 
 /** 내 3D 작업실 목록 한 줄 */
 export type MyWorkshopDto = {
@@ -2183,13 +2237,23 @@ export type Sku3dWorkshopJobDto = {
 export type Sku3dWorkshopReviewDto = {
   summary: string;
   verdict: Sku3dReviewVerdict;
-  issues: { where: string; observed: string; expected: string; severity: 'error' | 'minor' }[];
+  issues: {
+    where: string;
+    observed: string;
+    expected: string;
+    severity: 'error' | 'minor';
+  }[];
   proposals: string[];
   autoFixes: string[];
   unseenFaces: string[];
   assumptions: string[];
   needsPhotos: string[];
-  dimensionsUsed: { widthMm: number; lengthMm: number; heightMm: number; basis: string };
+  dimensionsUsed: {
+    widthMm: number;
+    lengthMm: number;
+    heightMm: number;
+    basis: string;
+  };
 };
 
 export type Sku3dWorkshopRevisionDto = {
@@ -2197,7 +2261,12 @@ export type Sku3dWorkshopRevisionDto = {
   number: number;
   glbSha256: string;
   glbBytes: number;
-  files: { renders: string[]; python: string | null; blend: string | null; plan: string | null };
+  files: {
+    renders: string[];
+    python: string | null;
+    blend: string | null;
+    plan: string | null;
+  };
   review: Sku3dWorkshopReviewDto;
   createdAt: string;
   publishedAt: string | null;

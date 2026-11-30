@@ -26,7 +26,14 @@ export const inventoryQueryKeys = {
   stockSummaryByGroup: (query?: StockSummaryByGroupQuery) =>
     ['stocks', 'summary', 'by-group', query] as const,
   unshippedOrders: (skuId: string, warehouseId: string) =>
-    ['stocks', 'sku', skuId, 'warehouse', warehouseId, 'unshipped-orders'] as const,
+    [
+      'stocks',
+      'sku',
+      skuId,
+      'warehouse',
+      warehouseId,
+      'unshipped-orders',
+    ] as const,
   skuTotalStock: (sku: string) => ['stocks', 'sku', sku, 'total'] as const,
   skuWarehouseStock: (sku: string, warehouseId: string) =>
     ['stocks', 'sku', sku, 'warehouse', warehouseId] as const,
@@ -62,7 +69,8 @@ export const inventoryQueryKeys = {
   inboundItems: (inboundId: string) =>
     ['inbounds', inboundId, 'items'] as const,
   expectedArrivalsRoot: ['expected-arrivals'] as const,
-  expectedArrivals: (warehouseId: string) => ['expected-arrivals', warehouseId] as const,
+  expectedArrivals: (warehouseId: string) =>
+    ['expected-arrivals', warehouseId] as const,
   inboundReceipts: (query?: InboundReceiptsQuery) =>
     ['inbounds', 'receipts', query] as const,
   inboundWorkLogs: (query?: InboundWorkLogsQuery) =>
@@ -130,6 +138,34 @@ export const inventoryQueryKeys = {
     ['inventory', 'reservations', 'by-sku', skuId, warehouseId] as const,
   reservationsByTarget: (targetType: ReservationTargetType, targetId: string) =>
     ['inventory', 'reservations', 'by-target', targetType, targetId] as const,
+  reservationOrderCandidates: (
+    orderNo: string,
+    limit: number,
+    offset: number,
+    sequence: number
+  ) =>
+    [
+      'inventory',
+      'reservations',
+      'order-candidates',
+      orderNo,
+      limit,
+      offset,
+      sequence,
+    ] as const,
+  reservationsByFulfillmentOrder: (
+    foId: string,
+    limit: number,
+    offset: number
+  ) =>
+    [
+      'inventory',
+      'reservations',
+      'by-fulfillment-order',
+      foId,
+      limit,
+      offset,
+    ] as const,
   reservationSummary: (warehouseId: string) =>
     ['inventory', 'reservations', 'summary', warehouseId] as const,
 
