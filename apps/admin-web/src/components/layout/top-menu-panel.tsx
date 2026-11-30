@@ -2,8 +2,9 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ChevronRight, Folder } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { type MenuItem } from '@/lib/utils/menu';
+import { menuIconOf } from '@/lib/utils/menu-icons';
 import { cn } from '@/lib/utils/ui';
 import { MenuItemBadges } from './menu-item-badges';
 import { MenuItemTitle } from './menu-item-title';
@@ -14,18 +15,10 @@ const rowClassName =
   'flex h-[30px] w-full items-center gap-[7px] pr-4 pl-[17px] text-left whitespace-nowrap';
 const dividerClassName = 'border-b border-[#ddd] last:border-b-0';
 
-function ListIcon() {
-  return (
-    <svg
-      aria-hidden
-      viewBox="0 0 12 14"
-      fill="currentColor"
-      fillRule="evenodd"
-      className="w-[11px] shrink-0"
-    >
-      <path d="M4 1.5a2 2 0 0 1 4 0h2.5A1.5 1.5 0 0 1 12 3v9.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 0 12.5V3a1.5 1.5 0 0 1 1.5-1.5zM2.5 6v1.200h1.200V6zm2.300 0v1.200h4.700V6zM2.5 9v1.200h1.200V9zm2.300 0v1.200h4.700V9z" />
-    </svg>
-  );
+function RowIcon({ id }: { id: string }) {
+  const Icon = menuIconOf(id);
+
+  return <Icon aria-hidden strokeWidth={2.4} className="size-3.5 shrink-0" />;
 }
 
 interface RowProps {
@@ -37,7 +30,7 @@ function LeafRow({ item, onNavigate }: RowProps) {
   if (!item.path || item.isComingSoon) {
     return (
       <span className={cn(rowClassName, 'text-gray-400')}>
-        <ListIcon />
+        <RowIcon id={item.id} />
         <MenuItemTitle item={item} tone="sheet" />
         {item.isComingSoon && <span className="text-xs">준비중</span>}
       </span>
@@ -50,7 +43,7 @@ function LeafRow({ item, onNavigate }: RowProps) {
       onClick={onNavigate}
       className={cn(rowClassName, 'hover:bg-[#16365c] hover:text-white')}
     >
-      <ListIcon />
+      <RowIcon id={item.id} />
       <MenuItemTitle item={item} tone="sheet" />
       <MenuItemBadges item={item} />
     </Link>
@@ -95,13 +88,7 @@ function GroupRow({ item, onNavigate }: RowProps) {
         onClick={() => setOpen((value) => !value)}
         className={cn(rowClassName, open && 'bg-[#16365c] text-white')}
       >
-        {item.step === undefined && (
-          <Folder
-            aria-hidden
-            strokeWidth={0}
-            className="size-[13px] shrink-0 fill-current"
-          />
-        )}
+        {item.step === undefined && <RowIcon id={item.id} />}
         <MenuItemTitle item={item} tone="sheet" />
         <ChevronRight aria-hidden strokeWidth={4} className="size-3 shrink-0" />
       </button>

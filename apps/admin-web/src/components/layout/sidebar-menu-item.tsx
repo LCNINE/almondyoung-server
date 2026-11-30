@@ -4,13 +4,13 @@
 'use client';
 
 import Link from 'next/link';
-import { ChevronRight, Folder, FileText } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils/ui';
 import { type MenuItem } from '@/lib/utils/menu';
+import { menuIconOf } from '@/lib/utils/menu-icons';
 import { Badge } from '@/components/ui/badge';
 import { MenuItemBadges } from './menu-item-badges';
 import { MenuItemTitle } from './menu-item-title';
-import { IconComponent } from '@/lib/utils/icons';
 import {
   Collapsible,
   CollapsibleContent,
@@ -51,13 +51,9 @@ export function SidebarMenuItemRecursive({
       return null;
     }
 
-    if (item.icon) {
-      return <IconComponent name={item.icon} className="size-4 shrink-0" />;
-    }
-    if (hasChildren) {
-      return <Folder className="size-4 shrink-0" />;
-    }
-    return <FileText className="size-4 shrink-0" />;
+    const Icon = menuIconOf(item.id);
+
+    return <Icon aria-hidden className="size-4 shrink-0" />;
   };
 
   const titleClassName =
