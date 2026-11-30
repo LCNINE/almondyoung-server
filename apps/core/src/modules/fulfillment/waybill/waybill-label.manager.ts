@@ -5,7 +5,7 @@ import type { HanjinConfig } from './carrier/hanjin/hanjin.config';
 import { buildHanjinLabelData } from './carrier/hanjin/label/hanjin-label-data';
 import { renderHanjinLabel } from './carrier/hanjin/label/hanjin-label-templates';
 import { SvgRasterizer } from '../../../platform/label/svg-rasterizer';
-import { encodeLabelPages } from '../../../platform/label/label-document';
+import { encodeLabelImages, encodeLabelPages } from '../../../platform/label/label-document';
 import { WAYBILL } from './waybill.constants';
 import { WaybillLabelContentAssembler, requirePrintable } from './waybill-label-content.assembler';
 import { WaybillLabelPrintRepository } from './waybill-label-print.repository';
@@ -13,11 +13,13 @@ import { revisionFor } from './label/label-print-policy';
 import { HANJIN_CONFIG, WAYBILL_LABEL_CLOCK } from './waybill.tokens';
 export { assertContextMatchesWaybill, assertLabelAvailable } from './label/label-guards';
 
+export type WaybillLabelFormat = 'zpl' | 'bmp';
+
 export interface WaybillLabel {
   waybillId: string;
   trackingNo: string;
-  format: 'zpl';
-  /** 쪽마다 ^XA…^XZ 를 이어 붙인 문자열 — 앱은 통째로 인쇄한다. */
+  format: WaybillLabelFormat;
+  /** zpl: 쪽마다 ^XA…^XZ 를 이어 붙인 문자열. bmp: 쪽마다 base64 BMP 한 줄. */
   data: string;
   pages: number;
   /** 이 종이의 내용 지문 — 앱이 프린터 전송에 성공한 뒤 출력 확인(POST label-prints)에 그대로 보낸다. */
@@ -44,7 +46,7 @@ export class WaybillLabelManager {
     @Optional() @Inject(WAYBILL_LABEL_CLOCK) private readonly now: () => Date = () => new Date(),
   ) {}
 
-  async render(shipmentId: string, tx?: DbTx): Promise<WaybillLabel> {
+  async render(shipmentId: string, format: WaybillLabelFormat = 'zpl', tx?: DbTx): Promise<WaybillLabel> {
     const { label, revision } = await this.dbService.run(async (trx) => {
       const label = requirePrintable(await this.assembler.current(shipmentId, trx));
       const prints = await this.prints.listByShipments(trx, [shipmentId]);
@@ -55,11 +57,15 @@ export class WaybillLabelManager {
       this.config.labelType,
       buildHanjinLabelData({ content: label.content, now: this.now(), revision }),
     );
-    const data = encodeLabelPages(pages, this.rasterizer, WAYBILL.LABEL_ZPL_COMPRESS);
+    const data =
+      format === 'bmp'
+        ? encodeLabelImages(pages, this.rasterizer)
+        : encodeLabelPages(pages, this.rasterizer, WAYBILL.LABEL_ZPL_COMPRESS);
+
     return {
       waybillId: label.waybill.id,
       trackingNo: label.waybill.trackingNo ?? '',
-      format: 'zpl',
+      format,
       data,
       pages: pages.length,
       fingerprint: label.fingerprint,

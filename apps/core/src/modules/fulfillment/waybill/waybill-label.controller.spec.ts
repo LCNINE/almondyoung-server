@@ -1,4 +1,7 @@
 import { REQUIRED_PERMISSIONS_KEY } from '@app/authorization';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { WaybillLabelQueryDto } from './dto/waybill.dto';
 import { WaybillLabelController } from './waybill-label.controller';
 
 describe('WaybillLabelController', () => {
@@ -7,8 +10,24 @@ describe('WaybillLabelController', () => {
       renderLabel: jest.fn().mockResolvedValue({ waybillId: 'w1', trackingNo: 'T', format: 'zpl', data: '^XA^XZ' }),
     };
     const controller = new WaybillLabelController(svc as never);
-    await expect(controller.label('s1')).resolves.toMatchObject({ format: 'zpl' });
-    expect(svc.renderLabel).toHaveBeenCalledWith('s1');
+    await expect(controller.label('s1', {})).resolves.toMatchObject({ format: 'zpl' });
+    expect(svc.renderLabel).toHaveBeenCalledWith('s1', 'zpl');
+  });
+
+  it('format=bmp 를 서비스에 넘긴다', async () => {
+    const svc = { renderLabel: jest.fn().mockResolvedValue({}) };
+    await new WaybillLabelController(svc as never).label('s1', { format: 'bmp' });
+    expect(svc.renderLabel).toHaveBeenCalledWith('s1', 'bmp');
+  });
+
+  it.each([
+    [{}, 0],
+    [{ format: 'zpl' }, 0],
+    [{ format: 'bmp' }, 0],
+    [{ format: 'pdf' }, 1],
+    [{ format: '' }, 1],
+  ])('조회 조건 %j 의 검증 오류는 %i 개다', (query, errors) => {
+    expect(validateSync(plainToInstance(WaybillLabelQueryDto, query))).toHaveLength(errors);
   });
 
   it('confirmPrint 는 지문과 행위자를 서비스에 넘긴다', async () => {

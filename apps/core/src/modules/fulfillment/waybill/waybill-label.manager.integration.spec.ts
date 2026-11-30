@@ -27,7 +27,7 @@ describeIfDb('WaybillLabelManager.render (DB integration)', () => {
       const { trackingNo } = await promoteToCarrierWaybill(tx, box);
       await startBatchFor(tx, box);
       const { render } = assembleLabels(ambientDbService(tx));
-      const label = await render.render(box.shipmentId, tx);
+      const label = await render.render(box.shipmentId, 'zpl', tx);
       expect(label).toMatchObject({ trackingNo, format: 'zpl', revision: 1 });
       expect(label.fingerprint).toMatch(/^[0-9a-f]{64}$/);
       expect(label.data.startsWith('^XA')).toBe(true);
@@ -40,7 +40,7 @@ describeIfDb('WaybillLabelManager.render (DB integration)', () => {
       const box = await seedPickableShipment(tx, 2);
       await promoteToCarrierWaybill(tx, box);
       const { render } = assembleLabels(ambientDbService(tx));
-      await expect(render.render(box.shipmentId, tx)).rejects.toThrow(/^WAYBILL_LABEL_NOT_ALLOCATED:/);
+      await expect(render.render(box.shipmentId, 'zpl', tx)).rejects.toThrow(/^WAYBILL_LABEL_NOT_ALLOCATED:/);
     });
   });
 
@@ -50,14 +50,14 @@ describeIfDb('WaybillLabelManager.render (DB integration)', () => {
       await promoteToCarrierWaybill(tx, box);
       await startBatchFor(tx, box);
       const { render } = assembleLabels(ambientDbService(tx));
-      const a = await render.render(box.shipmentId, tx);
-      const b = await render.render(box.shipmentId, tx);
+      const a = await render.render(box.shipmentId, 'zpl', tx);
+      const b = await render.render(box.shipmentId, 'zpl', tx);
       expect(b.fingerprint).toBe(a.fingerprint);
       await tx
         .update(wmsTables.locations)
         .set({ code: `MOVED-${randomUUID()}` })
         .where(eq(wmsTables.locations.id, box.locationId));
-      expect((await render.render(box.shipmentId, tx)).fingerprint).not.toBe(a.fingerprint);
+      expect((await render.render(box.shipmentId, 'zpl', tx)).fingerprint).not.toBe(a.fingerprint);
     });
   });
 
@@ -66,7 +66,7 @@ describeIfDb('WaybillLabelManager.render (DB integration)', () => {
       const box = await seedPickableShipment(tx, 2);
       await startBatchFor(tx, box);
       const { render } = assembleLabels(ambientDbService(tx));
-      await expect(render.render(box.shipmentId, tx)).rejects.toThrow(/WAYBILL_LABEL_UNAVAILABLE/);
+      await expect(render.render(box.shipmentId, 'zpl', tx)).rejects.toThrow(/WAYBILL_LABEL_UNAVAILABLE/);
     });
   });
 
@@ -75,7 +75,7 @@ describeIfDb('WaybillLabelManager.render (DB integration)', () => {
       const box = await seedPickableShipment(tx, 2);
       await tx.delete(wmsTables.waybills).where(eq(wmsTables.waybills.id, box.waybillId));
       const { render } = assembleLabels(ambientDbService(tx));
-      await expect(render.render(box.shipmentId, tx)).rejects.toThrow(/WAYBILL_NOT_DISPATCHABLE/);
+      await expect(render.render(box.shipmentId, 'zpl', tx)).rejects.toThrow(/WAYBILL_NOT_DISPATCHABLE/);
     });
   });
 
@@ -97,14 +97,14 @@ describeIfDb('WaybillLabelManager.render (DB integration)', () => {
         })
         .where(eq(wmsTables.shipments.id, box.shipmentId));
       const { render } = assembleLabels(ambientDbService(tx));
-      await expect(render.render(box.shipmentId, tx)).rejects.toThrow(/^WAYBILL_STALE:/);
+      await expect(render.render(box.shipmentId, 'zpl', tx)).rejects.toThrow(/^WAYBILL_STALE:/);
     });
   });
 
   it('없는 shipment 는 404 WAYBILL_SHIPMENT_NOT_FOUND', async () => {
     await inRollbackTx(db, async (tx) => {
       const { render } = assembleLabels(ambientDbService(tx));
-      await expect(render.render(randomUUID(), tx)).rejects.toThrow(/WAYBILL_SHIPMENT_NOT_FOUND/);
+      await expect(render.render(randomUUID(), 'zpl', tx)).rejects.toThrow(/WAYBILL_SHIPMENT_NOT_FOUND/);
     });
   });
 });

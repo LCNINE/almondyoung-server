@@ -39,7 +39,7 @@ describeIfDb('재출력 게이트 (I5)', () => {
     box: { shipmentId: string; actorId: string },
     labels: ReturnType<typeof assembleLabels>,
   ) {
-    const { fingerprint } = await labels.render.render(box.shipmentId, tx);
+    const { fingerprint } = await labels.render.render(box.shipmentId, 'zpl', tx);
     await labels.confirm.confirm(box.shipmentId, fingerprint, { id: box.actorId }, tx);
   }
 
@@ -136,7 +136,7 @@ describeIfDb('재출력 게이트 (I5)', () => {
   it('출고 완료(shipped)된 한진 박스도 같은 지문·판차 1 로 다시 렌더되고 출력 확인된다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, scan, labels } = await preparedBox(tx, 1, true);
-      const printed = await labels.render.render(box.shipmentId, tx);
+      const printed = await labels.render.render(box.shipmentId, 'zpl', tx);
       await labels.confirm.confirm(box.shipmentId, printed.fingerprint, { id: box.actorId }, tx);
       const last = await scan(`scan-${randomUUID()}`);
       if (isPreparationBlocked(last)) throw new Error('Expected prepared outbound state');
@@ -147,7 +147,7 @@ describeIfDb('재출력 게이트 (I5)', () => {
         .where(eq(wmsTables.outboundBatchWorkItems.id, box.workItemId));
       expect(workItem.status).toBe('completed');
 
-      const again = await labels.render.render(box.shipmentId, tx);
+      const again = await labels.render.render(box.shipmentId, 'zpl', tx);
       expect(again).toMatchObject({ fingerprint: printed.fingerprint, revision: 1 });
       const confirmed = await labels.confirm.confirm(box.shipmentId, again.fingerprint, { id: box.actorId }, tx);
       expect(confirmed.revision).toBe(1);
@@ -164,7 +164,7 @@ describeIfDb('재출력 게이트 (I5)', () => {
         .set({ status: 'excluded', exclusionReason: 'test' })
         .where(eq(wmsTables.outboundBatchWorkItems.id, box.workItemId));
       const labels = assembleLabels(ambientDbService(tx));
-      await expect(labels.render.render(box.shipmentId, tx)).rejects.toThrow(/^WAYBILL_LABEL_NOT_ALLOCATED:/);
+      await expect(labels.render.render(box.shipmentId, 'zpl', tx)).rejects.toThrow(/^WAYBILL_LABEL_NOT_ALLOCATED:/);
     });
   });
 });
