@@ -1119,7 +1119,7 @@ export interface CreateHolderRequest {
 export type UpdateHolderRequest = Partial<CreateHolderRequest>;
 
 // ===== 재고 예약 (Reservations) =====
-export type ReservationTargetType = 'FULFILLMENT_ORDER' | 'MOVEMENT_TASK';
+export type ReservationTargetType = 'FULFILLMENT_ORDER' | 'MOVEMENT_TASK' | 'SHIPMENT_LINE';
 export type ReservationStatus = 'pending' | 'confirmed' | 'released' | 'active';
 
 export interface ReservationDto {
