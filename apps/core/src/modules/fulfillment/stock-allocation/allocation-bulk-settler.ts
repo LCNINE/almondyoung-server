@@ -1,4 +1,5 @@
 import { DbService } from '@app/db';
+import { HttpException } from '@nestjs/common';
 import { wmsSchema } from '../../inventory/schema/inventory.schema';
 import { readAllocationInputs, StockKey } from './allocation-inputs.reader';
 import { SettleResult, StockAllocationSettler } from './allocation-settler';
@@ -22,13 +23,19 @@ export interface FailedKey extends StockKey {
 }
 
 /**
- * 오류의 짧은 꼬리표 — `STOCK_ALLOCATION_BUSY`, 교착은 `DEADLOCK_40P01`, 그 밖에는 `code`(드라이버 SQLSTATE·`ECONNREFUSED`)나 클래스 이름.
+ * 오류의 짧은 꼬리표 — `STOCK_ALLOCATION_BUSY`, 교착은 `DEADLOCK_40P01`, HttpException 이면 응답의 `code`
+ * (예: 불변식이 깨진 상자가 막은 `FULFILLMENT_INVARIANT_VIOLATION`), 그 밖에는 `code`(드라이버 SQLSTATE·`ECONNREFUSED`)나 클래스 이름.
  * drizzle 이 드라이버 오류를 `cause` 로 감싸므로 사슬을 몇 단계 따라간다.
  */
 export function failureTagOf(error: unknown): string {
   let current: unknown = error;
   let firstCode: string | undefined;
   for (let depth = 0; depth < 5 && typeof current === 'object' && current !== null; depth++) {
+    if (current instanceof HttpException) {
+      const response = current.getResponse();
+      if (typeof response === 'object' && response !== null && 'code' in response && typeof response.code === 'string')
+        return response.code;
+    }
     if ('getErrorCode' in current && typeof current.getErrorCode === 'function') {
       const code: unknown = current.getErrorCode();
       if (code === 'STOCK_ALLOCATION_BUSY') return code;

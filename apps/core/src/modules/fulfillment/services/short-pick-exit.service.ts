@@ -98,6 +98,8 @@ export class ShortPickExitService {
         conflict('SHIPMENT_STALE_MANIFEST_VERSION', `Shipment ${intent.shipmentId} changed before short-pick exit`),
     });
     // 고정분이던 줄이 수요 줄로 돌아왔다 — 그 상자 줄의 키를 맞춘다(작업 항목은 호출자가 이미 뺐다)
+    // 결품 보고는 채우기 계획(`planRefill` → `lockSkuCapacities`)으로 (SKU, 창고) 잠금을 쥔 채 여기 온다 — 잠금 순서의 역순이라
+    // 교착이면 409(STOCK_ALLOCATION_BUSY)로 끝난다. 받아들인 자리다(최종 리뷰 B-M1)
     await this.allocationSettler.settle(
       await readShipmentStockKeys(trx, shipment.id),
       { kind: 'shipment', operation: 'short-pick', shipmentId: shipment.id },

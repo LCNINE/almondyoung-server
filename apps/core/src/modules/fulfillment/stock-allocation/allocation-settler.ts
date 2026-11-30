@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { and, eq, inArray } from 'drizzle-orm';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { StockAllocationPort, StockKeyRef } from '../../inventory/shared/ports/stock-allocation.port';
@@ -128,8 +128,32 @@ function skusWithChangedTotal(changed: readonly SettledLine[], strays: readonly 
   return [...new Set(skuIds)].sort();
 }
 
+/** 위반 하나를 한 줄로 — `fulfillment-invariant.service.ts` 의 `{ kind, resourceId, message }`. */
+function violationText(violation: unknown): string {
+  if (typeof violation !== 'object' || violation === null) return String(violation);
+  const kind = 'kind' in violation ? String(violation.kind) : '?';
+  const resourceId = 'resourceId' in violation ? String(violation.resourceId) : '?';
+  const message = 'message' in violation ? String(violation.message) : '';
+  return `${kind}(${resourceId}) ${message}`.trim();
+}
+
+/** 재계산 실패의 내용 — HttpException 이면 응답의 `code` 와 위반 목록, 아니면 오류 이름·메시지. */
+function failureDetailOf(error: unknown): string {
+  if (error instanceof HttpException) {
+    const response = error.getResponse();
+    if (typeof response === 'object' && response !== null) {
+      const code = 'code' in response && typeof response.code === 'string' ? response.code : `HTTP ${error.getStatus()}`;
+      const violations = 'violations' in response && Array.isArray(response.violations) ? response.violations : [];
+      return violations.length > 0 ? `${code}: ${violations.map(violationText).join('; ')}` : code;
+    }
+  }
+  return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+}
+
 @Injectable()
 export class StockAllocationSettler implements StockAllocationPort {
+  private readonly logger = new Logger(StockAllocationSettler.name);
+
   constructor(
     private readonly reservations: ShipmentReservationService,
     private readonly unifiedReservation: UnifiedReservationService,
@@ -288,7 +312,12 @@ export class StockAllocationSettler implements StockAllocationPort {
     const changed = plan.lines.filter(isAllocationChange);
     for (const shipmentId of [...new Set(changed.map((line) => line.shipmentId))].sort()) {
       await this.reservations.bumpReservationVersions([shipmentId], tx);
-      await this.reservations.recompute(shipmentId, tx);
+      try {
+        await this.reservations.recompute(shipmentId, tx);
+      } catch (error) {
+        this.reportRecomputeFailure(shipmentId, changed, error);
+        throw error;
+      }
     }
     for (const shipmentId of [...new Set(plan.strays.map((stray) => stray.shipmentId))].sort()) {
       await this.reservations.syncReservationProjection(shipmentId, tx);
@@ -311,6 +340,22 @@ export class StockAllocationSettler implements StockAllocationPort {
       })),
       releasedStrays: plan.strays.length,
     };
+  }
+
+  /**
+   * 배정이 바뀐 상자의 재계산. 그 출고주문의 불변식이 이미 깨져 있으면(예: 셀메이트 출고 반영이 항목만 채우고 상자를 draft 로
+   * 둔 채 `close-shipped-shipments` 전) 409 `FULFILLMENT_INVARIANT_VIOLATION` 이 그 키의 맞추기를 통째로 막는다. 응답만으로는
+   * 어느 상자인지 모르므로 키·상자·위반 내용을 남긴다 — 부르는 쪽이 그대로 다시 던진다(동작은 그대로).
+   */
+  private reportRecomputeFailure(shipmentId: string, changed: readonly SettledLine[], error: unknown): void {
+    const keys = [
+      ...new Set(
+        changed.filter((line) => line.shipmentId === shipmentId).map((line) => `${line.warehouseId}:${line.skuId}`),
+      ),
+    ];
+    this.logger.error(
+      `재고 배정 맞추기: 상자 ${shipmentId} 의 재계산이 실패했다 — 키(창고:SKU) ${keys.join(', ')} · ${failureDetailOf(error)}`,
+    );
   }
 
   /** draft 줄의 확정 행은 줄당 하나 — 목표 0 이면 전부 풀고, 아니면 가장 오래된 행을 목표로 고치고 나머지는 푼다. 없으면 만든다. */
