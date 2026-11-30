@@ -21,6 +21,7 @@ import {
   panCrop,
   panPhoto,
   photoEditOffsets,
+  rotateLayer,
   scaleIntoBox,
   snapBox,
   unionBounds,
@@ -366,6 +367,41 @@ export function useCanvasInteraction({
           ...panPhoto({ ...layer, ...offsets }, p.x - x, p.y - y),
         })
       )
+
+      return
+    }
+
+    if (group && handle === "rotate" && groupBox) {
+      const center = {
+        x: (groupBox.x0 + groupBox.x1) / 2,
+        y: (groupBox.y0 + groupBox.y1) / 2,
+      }
+      const degrees =
+        ((Math.atan2(p.y - center.y, p.x - center.x) -
+          Math.atan2(y - center.y, x - center.x)) *
+          180) /
+        Math.PI
+      const turned = new Map(
+        group.map((from) => [from.id, rotateLayer(from, center, degrees)])
+      )
+
+      // 저장할 수 없는 자리로 나가는 각도에서는 멈춘다
+      if (
+        Array.from(turned.values()).some(
+          (item) =>
+            item.x < -design.widthMm ||
+            item.y < -design.heightMm ||
+            item.x > design.widthMm * 2 ||
+            item.y > design.heightMm * 2
+        )
+      ) {
+        return
+      }
+
+      setDesign((old) => ({
+        ...old,
+        [side]: old[side].map((item) => ({ ...item, ...turned.get(item.id) })),
+      }))
 
       return
     }

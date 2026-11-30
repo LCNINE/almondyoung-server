@@ -8,6 +8,7 @@ import {
   panCrop,
   panPhoto,
   photoEditOffsets,
+  rotateLayer,
   scaleIntoBox,
   scalePhoto,
   snapBox,
@@ -74,6 +75,27 @@ describe("묶음 크기 조절", () => {
       width: 40,
       height: 20,
     })
+  })
+})
+
+describe("묶음 회전", () => {
+  const box = { ...photo, x: 10, y: 10, width: 20, height: 10 }
+
+  it("가운데를 중심으로 자리와 각도를 함께 돌린다", () => {
+    expect(rotateLayer(box, { x: 40, y: 15 }, 90)).toEqual({
+      x: 30,
+      y: -10,
+      rotation: 90,
+    })
+  })
+
+  it("각도는 -180~180 으로 접어 저장 한도를 넘지 않는다", () => {
+    expect(
+      rotateLayer({ ...box, rotation: 350 }, { x: 40, y: 15 }, 170).rotation
+    ).toBe(160)
+    expect(
+      rotateLayer({ ...box, rotation: -170 }, { x: 40, y: 15 }, -200).rotation
+    ).toBe(-10)
   })
 })
 

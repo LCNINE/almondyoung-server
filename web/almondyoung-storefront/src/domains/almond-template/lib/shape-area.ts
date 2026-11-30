@@ -386,14 +386,6 @@ export function isInk(layer: Layer) {
   )
 }
 
-// 속이 빈 닫힌 도형. 이런 것끼리는 테두리 도형으로 합친다
-export const isOutlineOnly = (layer: Layer) =>
-  unfilled(layer) &&
-  layer.type !== "line" &&
-  !(layer.type === "path" && !layer.pathClosed) &&
-  !layer.brush &&
-  !isStrokeArt(layer)
-
 export const isStrokeArt = (layer: Layer) =>
   DRAW_ART[layer.shapeVariant ?? ""]?.mode === "stroke"
 
@@ -401,10 +393,12 @@ export const inkColor = (layer: Layer) =>
   isStrokeArt(layer) ? layer.fill : (layer.stroke ?? layer.fill)
 
 // 레이어가 화면에서 차지하는 면. 합칠 수 없는 레이어면 빈 배열
-export function shapeArea(layer: Layer, asInk: boolean): Area {
+export function shapeArea(layer: Layer): Area {
   const place = worldPlacer(layer)
 
-  return uniteAreas(localArea(layer, asInk).map((points) => points.map(place)))
+  return uniteAreas(
+    localArea(layer, isInk(layer)).map((points) => points.map(place))
+  )
 }
 
 function localArea(layer: Layer, asInk: boolean): Area {
