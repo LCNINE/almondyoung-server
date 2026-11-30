@@ -31,7 +31,7 @@ beforeEach(() => {
   jest.mocked(useReconcileReservations).mockReturnValue({
     mutateAsync,
     isPending: false,
-  } as ReturnType<typeof useReconcileReservations>);
+  } as unknown as ReturnType<typeof useReconcileReservations>);
 });
 
 afterEach(cleanup);
