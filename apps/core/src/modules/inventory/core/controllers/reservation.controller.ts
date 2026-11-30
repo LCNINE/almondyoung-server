@@ -29,7 +29,7 @@ export class ReservationController {
   @ApiResponse({ status: 403, description: '재고 조회 권한이 없습니다.' })
   @ApiResponse({ status: 404, description: '출고주문을 찾을 수 없습니다.' })
   async getReservationsByFulfillmentOrder(
-    @Param('foId', new ParseUUIDPipe({ version: 'all' })) foId: string,
+    @Param('foId', new ParseUUIDPipe({ version: '4' })) foId: string,
     @Query() query: FulfillmentOrderReservationsQueryDto,
   ): Promise<FulfillmentOrderReservationsResponseDto> {
     return this.fulfillmentOrderReservations.list(foId, query);

@@ -1,4 +1,5 @@
 import { ExecutionContext, ForbiddenException, ParseUUIDPipe } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { PermissionGuard, REQUIRED_PERMISSIONS_KEY, enforcedPermissionProvidersForTesting } from '@app/authorization';
 import { ReservationController } from './reservation.controller';
 
@@ -31,8 +32,10 @@ describe('FO reservations controller contract', () => {
   });
 
   it('UUID 형식 오류는 400이다', async () => {
-    const pipe = new ParseUUIDPipe({ version: 'all' });
+    const pipe = new ParseUUIDPipe({ version: '4' });
+    const foId = randomUUID();
 
+    await expect(pipe.transform(foId, { type: 'param', data: 'foId' })).resolves.toBe(foId);
     await expect(pipe.transform('not-a-uuid', { type: 'param', data: 'foId' })).rejects.toMatchObject({ status: 400 });
   });
 });
