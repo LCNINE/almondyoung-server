@@ -28,7 +28,7 @@ import { SettleCause, stateReasonOf } from './settle-cause';
  * 잠금 절차의 실패(넓히기 상한 초과, 교착)만 409 `STOCK_ALLOCATION_BUSY` 다. 원장 경로(`StockEventStore`)가 부른다.
  * 상자 쪽 명령은 뒤 태스크가 잇는다.
  *
- * 떠돌이 예약을 푼 상자(살아 있지 않은 상자)는 투영만 맞춘다(`syncReservationProjection`) — 불변식 검사도 버전 증가도 없다.
+ * 떠돌이 예약을 푼 상자(살아 있지 않은 상자)는 투영만 맞춘다(`syncReservationProjections`) — 불변식 검사도 버전 증가도 없다.
  * 그 출고주문의 불변식이 이미 깨져 있어도(예: 상자만 canceled 이고 항목 취소 수량은 그대로) 그 SKU 의 맞추기를 막지 않기 위해서다.
  * 떠돌이를 푸는 것은 줄 수량·항목 진행을 바꾸지 않고 일관된 쪽으로만 움직인다. 위반은 야간 대사·판정자가 따로 드러낸다.
  * 살아 있지 않은 상자의 reservation_version 은 읽는 곳이 없다.
@@ -287,7 +287,7 @@ export class StockAllocationSettler implements StockAllocationPort {
   }
 
   /**
-   * 걸음 2 — 계산된 차이를 쓴다. 예약 행 → 배정이 바뀐 draft 상자(id 순: 버전 → 재계산) → 떠돌이를 푼 상자(id 순: 투영만)
+   * 걸음 2 — 계산된 차이를 쓴다. 예약 행 → 배정이 바뀐 draft 상자(id 순, 한 번에: 버전 → 투영·불변식) → 떠돌이를 푼 상자(id 순, 한 번에: 투영만)
    * → 판매 가능 수량. 한 상자가 둘 다일 수는 없다(수요 줄은 draft 상자, 떠돌이는 살아 있지 않은 상자).
    * 판매 가능 수량은 확정 합이 실제로 바뀐 키의 SKU 만 다시 계산한다 — 줄 사이에 옮기기만 한 키는 합이 그대로다.
    */
@@ -310,18 +310,17 @@ export class StockAllocationSettler implements StockAllocationPort {
     for (const line of plan.lines) await this.applyLine(tx, line, stateReason, now);
 
     const changed = plan.lines.filter(isAllocationChange);
-    for (const shipmentId of [...new Set(changed.map((line) => line.shipmentId))].sort()) {
-      await this.reservations.bumpReservationVersions([shipmentId], tx);
+    const changedShipmentIds = [...new Set(changed.map((line) => line.shipmentId))].sort();
+    if (changedShipmentIds.length > 0) {
+      await this.reservations.bumpReservationVersions(changedShipmentIds, tx);
       try {
-        await this.reservations.recompute(shipmentId, tx);
+        await this.reservations.recomputeMany(changedShipmentIds, tx);
       } catch (error) {
-        this.reportRecomputeFailure(shipmentId, changed, error);
+        this.reportRecomputeFailure(changedShipmentIds, changed, error);
         throw error;
       }
     }
-    for (const shipmentId of [...new Set(plan.strays.map((stray) => stray.shipmentId))].sort()) {
-      await this.reservations.syncReservationProjection(shipmentId, tx);
-    }
+    await this.reservations.syncReservationProjections([...new Set(plan.strays.map((stray) => stray.shipmentId))], tx);
 
     if (!options.sellableByCaller) {
       for (const skuId of skusWithChangedTotal(changed, plan.strays)) {
@@ -347,14 +346,10 @@ export class StockAllocationSettler implements StockAllocationPort {
    * 둔 채 `close-shipped-shipments` 전) 409 `FULFILLMENT_INVARIANT_VIOLATION` 이 그 키의 맞추기를 통째로 막는다. 응답만으로는
    * 어느 상자인지 모르므로 키·상자·위반 내용을 남긴다 — 부르는 쪽이 그대로 다시 던진다(동작은 그대로).
    */
-  private reportRecomputeFailure(shipmentId: string, changed: readonly SettledLine[], error: unknown): void {
-    const keys = [
-      ...new Set(
-        changed.filter((line) => line.shipmentId === shipmentId).map((line) => `${line.warehouseId}:${line.skuId}`),
-      ),
-    ];
+  private reportRecomputeFailure(shipmentIds: readonly string[], changed: readonly SettledLine[], error: unknown): void {
+    const keys = [...new Set(changed.map((line) => `${line.warehouseId}:${line.skuId}`))];
     this.logger.error(
-      `재고 배정 맞추기: 상자 ${shipmentId} 의 재계산이 실패했다 — 키(창고:SKU) ${keys.join(', ')} · ${failureDetailOf(error)}`,
+      `재고 배정 맞추기: 상자 ${shipmentIds.join(', ')} 의 재계산이 실패했다 — 키(창고:SKU) ${keys.join(', ')} · ${failureDetailOf(error)}`,
     );
   }
 

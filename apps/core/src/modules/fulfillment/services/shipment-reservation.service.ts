@@ -540,6 +540,12 @@ export class ShipmentReservationService {
     await this.invariant.assertFulfillmentOrders(fulfillmentOrderIds, tx);
   }
 
+  /** `recompute` 를 상자 여럿에 한 번에 — 투영 한 번 + 그 출고주문 불변식 한 번. */
+  async recomputeMany(shipmentIds: readonly string[], tx: DbTx): Promise<void> {
+    const fulfillmentOrderIds = await this.syncReservationProjections(shipmentIds, tx);
+    await this.invariant.assertFulfillmentOrders(fulfillmentOrderIds, tx);
+  }
+
   /**
    * 불변식 검사 없이 투영만 맞춘다 — 줄 reserved_qty(확정 예약 합)·출고주문 재투영·상자 last_updated. 다시 투영한 출고주문 id 를 돌려준다.
    * `recompute` 의 앞부분이다. 단독으로는 재고 배정 맞추기가 살아 있지 않은 상자의 떠돌이 예약을 푼 뒤에만 부른다 —
@@ -588,7 +594,8 @@ export class ShipmentReservationService {
       if (!row.shipmentLineId) continue;
       reservedByLine.set(row.shipmentLineId, (reservedByLine.get(row.shipmentLineId) ?? 0) + row.quantity);
     }
-    // 잠금 순서: 줄 → (출고주문 재투영) → 상자. 한 문장으로 쓰면 그 문장이 훑는 순서로 잠기므로 id 순 잠금을 먼저 잡는다.
+    // 잠금 순서: 출고주문 항목 → 상자 → 줄. 한 문장으로 쓰면 그 문장이 훑는 순서로 잠기므로 id 순 잠금을 먼저 잡는다.
+    await this.lockShipmentsInOrder(uniqueShipmentIds, tx);
     await tx
       .select({ id: wmsTables.shipmentLines.id })
       .from(wmsTables.shipmentLines)
@@ -618,7 +625,6 @@ export class ShipmentReservationService {
       );
     const fulfillmentOrderIds = [...new Set(itemRows.map((row) => row.fulfillmentOrderId))].sort();
     await reprojectFulfillmentOrders(tx, fulfillmentOrderIds, at);
-    await this.lockShipmentsInOrder(uniqueShipmentIds, tx);
     await tx
       .update(wmsTables.shipments)
       .set({ lastUpdated: at ?? new Date() })

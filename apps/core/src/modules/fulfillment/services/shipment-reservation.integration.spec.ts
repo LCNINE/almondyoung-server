@@ -362,7 +362,7 @@ describeIfDb('V2 draft shipment partial reservation (DB integration)', () => {
       return { foIds, lines, shipmentIds: [...new Set(lines.map((l) => l.shipmentId))] };
     }
 
-    /** 투영 칼럼을 «줄 위치(주문·항목 순서)» 키로 정규화해 두 벌을 견주게 한다. */
+    /** 투영 칼럼 값 묶음을 정렬해 두 벌을 견주게 한다(세트마다 id 가 달라 위치 키 없이 값만 견준다). */
     async function snapshot(tx: DbTx, set: Awaited<ReturnType<typeof seedSet>>) {
       const lineRows = await tx
         .select({ reservedQty: wmsTables.shipmentLines.reservedQty, qty: wmsTables.shipmentLines.qty })
