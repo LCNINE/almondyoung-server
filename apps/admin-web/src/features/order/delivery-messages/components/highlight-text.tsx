@@ -9,7 +9,8 @@ export function HighlightText({
     return <>{text}</>;
   }
 
-  const pattern = phrases
+  const pattern = [...phrases]
+    .sort((a, b) => b.length - a.length)
     .map((phrase) => phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
     .join('|');
 

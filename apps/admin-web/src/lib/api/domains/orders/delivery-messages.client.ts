@@ -53,6 +53,13 @@ export interface DeliveryMessagePage {
   items: DeliveryMessageItem[];
 }
 
+export interface HighlightPhrase {
+  id: string;
+  phrase: string;
+}
+
+const PHRASES_URL = `${ALMONDYOUNG_API_BASE_URL}/delivery-messages/highlight-phrases`;
+
 export const deliveryMessagesClient = {
   list: async (query: DeliveryMessageQuery): Promise<DeliveryMessagePage> => {
     const res = await client.get(
@@ -61,5 +68,21 @@ export const deliveryMessagesClient = {
     );
 
     return res.data;
+  },
+
+  listPhrases: async (): Promise<HighlightPhrase[]> => {
+    const res = await client.get(PHRASES_URL);
+
+    return res.data;
+  },
+
+  addPhrase: async (phrase: string): Promise<HighlightPhrase> => {
+    const res = await client.post(PHRASES_URL, { phrase });
+
+    return res.data;
+  },
+
+  removePhrase: async (id: string): Promise<void> => {
+    await client.delete(`${PHRASES_URL}/${id}`);
   },
 };

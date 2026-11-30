@@ -1831,6 +1831,13 @@ export const salesOrderLineStateMarks = pgTable(
   }),
 );
 
+export const deliveryMessagePhrases = pgTable('delivery_message_phrases', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  phrase: varchar('phrase', { length: 30 }).notNull().unique(),
+  createdBy: uuid('created_by'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 // 주문 상품 테이블 추가
 export const salesOrderLines = pgTable(
   'sales_order_lines',
@@ -4764,6 +4771,7 @@ export const wmsTables = {
   salesOrderCancellations,
   salesOrderCancellationLines,
   salesOrderLineStateMarks,
+  deliveryMessagePhrases,
   mergeGroups,
   stockReservations,
   fulfillmentOrders,

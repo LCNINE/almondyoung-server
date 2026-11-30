@@ -99,12 +99,13 @@ describe('permission catalog', () => {
       'analytics.keyword.write': ['admin'],
       'system.operations.read': ['admin'],
       'iam.staff_name.read': ['admin', 'logistics_worker', 'logistics_manager'],
+      'order.delivery_message_phrase.write': ['admin', 'logistics_manager'],
     };
     const actual = Object.fromEntries(
       Object.keys(expected).map((key) => [key, findPermission(key)?.grantOnFirstRegistration ?? null]),
     );
     expect(actual).toEqual(expected);
-    expect(PERMISSION_CATALOG).toHaveLength(125);
+    expect(PERMISSION_CATALOG).toHaveLength(126);
   });
 
   it('registers the wage permissions for master only', () => {

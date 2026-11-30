@@ -47,6 +47,7 @@ import { LineStatePublisher } from './line-reservation-state/line-state.publishe
 import { CustomerReturnsController } from './customer-return/customer-returns.controller';
 import { CustomerReturnReceivingController } from './customer-return/customer-return-receiving.controller';
 import { DeliveryMessageController } from './delivery-message/delivery-message.controller';
+import { DeliveryMessagePhraseManager } from './delivery-message/delivery-message-phrase.manager';
 import { DeliveryMessageReader } from './delivery-message/delivery-message.reader';
 import { DeliveryMessageService } from './delivery-message/delivery-message.service';
 import { OrderCancellation } from './order-cancellation/order-cancellation';
@@ -165,6 +166,7 @@ import { SalesOrderLookupService } from './internal/sales-order-lookup.service';
     CustomerReturnPickupManager,
     CustomerReturnPickupCron,
     CustomerReturnService,
+    DeliveryMessagePhraseManager,
     DeliveryMessageReader,
     DeliveryMessageService,
 

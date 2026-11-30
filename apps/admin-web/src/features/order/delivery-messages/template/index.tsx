@@ -9,6 +9,7 @@ import { kstToday } from '@/features/order/matching/lib/date-key';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { getServerDenyMessage, useDeliveryMessages } from '@/lib/services/orders';
 import { MessageTable } from '../components/message-table';
+import { PhraseDialog } from '../components/phrase-dialog';
 import { SearchForm } from '../components/search-form';
 import {
   deliveryMessageParams,
@@ -106,7 +107,10 @@ export default function DeliveryMessagesTemplate() {
         <span>홈 / 주문관리 / STEP 2. 추가 확인 단계 /</span>
         <b>배송메시지 확인</b>
       </div>
-      <h2 className="text-lg font-semibold">2-1 배송메시지 확인</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">2-1 배송메시지 확인</h2>
+        <PhraseDialog />
+      </div>
 
       <SearchForm
         applied={filter}
@@ -151,7 +155,9 @@ export default function DeliveryMessagesTemplate() {
               </span>
             </div>
             <span className="text-muted-foreground">
-              강조 문구: {data.highlightPhrases.join(', ')}
+              {data.highlightPhrases.length > 0
+                ? `강조 문구: ${data.highlightPhrases.join(', ')}`
+                : '강조 문구 없음'}
             </span>
           </div>
 

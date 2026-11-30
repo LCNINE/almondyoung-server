@@ -44,6 +44,7 @@ export {
   useConsolidationBoard,
   useConsolidationBoardCount,
   useDeliveryMessages,
+  useHighlightPhrases,
   usePlannedShipments,
   useConsolidationLive,
   useConsolidationSavings,
@@ -130,6 +131,9 @@ export {
   useMarkDirectShipCancelNoticesNotified,
   useExportDirectShipCancelNoticesFile,
   // 합포장 (D2)
+  // 배송메시지 강조 문구
+  useAddHighlightPhrase,
+  useRemoveHighlightPhrase,
   // FO 액션 (Core /fulfillments canonical)
   // 운송장(waybill) 발급
   useIssueWaybill,
