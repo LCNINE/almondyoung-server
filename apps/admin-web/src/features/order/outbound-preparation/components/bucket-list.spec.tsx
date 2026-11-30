@@ -1,20 +1,26 @@
 /** @jest-environment jsdom */
 import * as React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { BucketList } from './bucket-list';
 import type { PreparationBucketDto } from '@/lib/types/dto/fulfillment';
 
-jest.mock('@/features/order/stock-priority/stock-priority-dialog', () => ({
-  StockPriorityDialog: ({ orderText }: { orderText: string }) => (
-    <div role="dialog">{`${orderText} 우선할당 창`}</div>
-  ),
-  StockPriorityCancelDialog: ({ orderText }: { orderText: string }) => (
-    <div role="dialog">{`${orderText} 우선할당 취소 창`}</div>
-  ),
+jest.mock('@/features/order/allocation-tier/allocation-tier-dialog', () => ({
+  AllocationTierDialog: ({
+    target,
+  }: {
+    target: {
+      fulfillmentOrderId: string;
+      orderText: string | null;
+      tier: string;
+    } | null;
+  }) =>
+    target && (
+      <div role="dialog">{`${target.orderText} ${target.fulfillmentOrderId} ${target.tier} 순위 창`}</div>
+    ),
 }));
 jest.mock('@/lib/services/orders', () => ({
-  useCancelStockPriority: jest.fn(),
-  useSetStockPriority: jest.fn(),
+  useChangeAllocationTier: jest.fn(),
   useCreateShipmentConsolidation: jest.fn(),
   useRunOutboundPreparation: jest.fn(),
   useSplitShipment: jest.fn(),
@@ -49,6 +55,9 @@ jest.mock('@/hooks/use-permission', () => ({
     allowed: screen === '/inventory/replenishment' && mockOpen.replenishment,
   }),
 }));
+Element.prototype.hasPointerCapture = () => false;
+Element.prototype.scrollIntoView = () => {};
+
 beforeEach(() => {
   mockCanRun = true;
   mockOpen.replenishment = true;
@@ -766,53 +775,69 @@ it('나눈 상자는 사유 칸에 나눈 이유를 보이고, 다른 사유가 
   expect(reasonOf(2)).toBe('-');
 });
 
-it('못 나가는 상자에서 우선할당을 열고, 우선할당한 상자는 표시와 취소를 보인다', () => {
-  render(
+const tierMenus = () => screen.queryAllByRole('button', { name: '순위 바꾸기' });
+
+it('못 나가는 상자도 다 채워진 상자도 순위 메뉴에서 고른 순위로 창을 연다', async () => {
+  const { rerender } = render(
     list({
       bucket: 'partial',
-      count: 2,
-      singleCount: 2,
+      count: 1,
+      singleCount: 1,
       multiCount: 0,
-      shipments: [
-        { ...shipment('s1', null), stockPriority: false },
-        { ...shipment('s2', null), stockPriority: true },
-      ],
+      shipments: [{ ...shipment('s1', null), fulfillmentOrderIds: ['fo-1'] }],
     })
   );
 
-  const buttons = screen.getAllByRole('button', { name: /우선할당/ });
-  expect(buttons.map((button) => button.textContent)).toEqual([
-    '우선할당',
-    '우선할당 취소',
-  ]);
-  fireEvent.click(buttons[0]);
-  expect(screen.getByRole('dialog').textContent).toBe('#S1 우선할당 창');
-  fireEvent.click(buttons[1]);
-  expect(screen.getByRole('dialog').textContent).toBe('#S2 우선할당 취소 창');
-});
+  await userEvent.click(tierMenus()[0]);
+  await userEvent.click(screen.getByRole('menuitemradio', { name: '우선' }));
+  expect(screen.getByRole('dialog').textContent).toBe('S1 fo-1 priority 순위 창');
 
-it('나갈 수 있는 상자에는 우선할당을 두지 않고, 표시한 상자의 취소만 둔다', () => {
-  render(
+  rerender(
     list({
       bucket: 'ready',
-      count: 2,
-      singleCount: 2,
+      count: 1,
+      singleCount: 1,
+      multiCount: 0,
+      shipments: [{ ...shipment('s2', null), fulfillmentOrderIds: ['fo-2'] }],
+    })
+  );
+  await userEvent.click(tierMenus()[0]);
+  await userEvent.click(screen.getByRole('menuitemradio', { name: '보류' }));
+  expect(screen.getByRole('dialog').textContent).toBe('S2 fo-2 hold 순위 창');
+});
+
+it('출고 지시된(이어서 처리) 상자에는 순위 메뉴를 두지 않는다', () => {
+  render(
+    list({
+      bucket: 'resume',
+      count: 1,
+      singleCount: 1,
+      multiCount: 0,
+      shipments: [{ ...shipment('s1', null), fulfillmentOrderIds: ['fo-1'] }],
+    })
+  );
+
+  expect(tierMenus()).toEqual([]);
+});
+
+it('합포장 상자에는 메뉴 대신 주문마다 바꾸라고 안내한다', () => {
+  render(
+    list({
+      bucket: 'unavailable',
+      count: 1,
+      singleCount: 1,
       multiCount: 0,
       shipments: [
-        { ...shipment('s1', null), stockPriority: false },
-        { ...shipment('s2', null), stockPriority: true },
+        { ...shipment('s1', null), fulfillmentOrderIds: ['fo-1', 'fo-2'] },
       ],
     })
   );
 
-  expect(
-    screen
-      .getAllByRole('button', { name: /우선할당/ })
-      .map((button) => button.textContent)
-  ).toEqual(['우선할당 취소']);
+  expect(tierMenus()).toEqual([]);
+  expect(screen.getByText('주문마다 주문 조회에서 바꿉니다')).toBeTruthy();
 });
 
-it('우선할당 권한이 없으면 버튼 대신 담당자에게 알리라고 안내한다', () => {
+it('권한이 없으면 순위 메뉴가 안 보인다', () => {
   mockCanRun = false;
   render(
     list({
@@ -820,14 +845,37 @@ it('우선할당 권한이 없으면 버튼 대신 담당자에게 알리라고 
       count: 1,
       singleCount: 1,
       multiCount: 0,
-      shipments: [{ ...shipment('s1', null), stockPriority: false }],
+      shipments: [
+        { ...shipment('s1', null), fulfillmentOrderIds: ['fo-1'] },
+        { ...shipment('s2', null), fulfillmentOrderIds: ['fo-2', 'fo-3'] },
+      ],
     })
   );
 
-  expect(screen.queryByRole('button', { name: '우선할당' })).toBeNull();
+  expect(tierMenus()).toEqual([]);
+  expect(screen.queryByText('주문마다 주문 조회에서 바꿉니다')).toBeNull();
   expect(
-    screen.getByText(/우선할당할 수 있는 담당자에게 알려 주세요/)
+    screen.getByText(/순위를 바꿀 수 있는 담당자에게 알려 주세요/)
   ).toBeTruthy();
+});
+
+it('보류한 주문에 «보류» 배지가 보이고 보통인 주문에는 배지가 없다', () => {
+  render(
+    list({
+      bucket: 'unavailable',
+      count: 2,
+      singleCount: 2,
+      multiCount: 0,
+      shipments: [
+        { ...shipment('s1', null), allocationTier: 'hold' },
+        { ...shipment('s2', null), allocationTier: 'normal' },
+      ],
+    })
+  );
+
+  const rows = screen.getAllByRole('row').slice(1);
+  expect(rows[0].querySelectorAll('td')[0].textContent).toBe('#S1보류');
+  expect(rows[1].querySelectorAll('td')[0].textContent).toBe('#S2');
 });
 
 it('재고를 내준 상자는 언제 어느 주문에 내줬는지 보인다', () => {
@@ -840,7 +888,6 @@ it('재고를 내준 상자는 언제 어느 주문에 내줬는지 보인다', 
       shipments: [
         {
           ...shipment('s1', null),
-          stockPriority: false,
           stockGiven: { at: '2026-01-05T03:04:00Z', orderNos: ['B-1'] },
         },
       ],
@@ -848,7 +895,7 @@ it('재고를 내준 상자는 언제 어느 주문에 내줬는지 보인다', 
   );
 
   expect(
-    screen.getByText(/우선할당한 주문\(#B-1\)에 재고를 내줬어요/)
+    screen.getByText(/순위가 바뀐 주문\(#B-1\)에 재고를 내줬습니다/)
   ).toBeTruthy();
 });
 

@@ -9,17 +9,19 @@ const TONE: Record<AllocationTier | 'mixed', string> = {
   mixed: 'bg-muted text-foreground',
 };
 
-/** 주문의 배정 순위. 보통(정상)과 모르는 값은 그리지 않는다 */
+/** 주문의 배정 순위. 보통(정상)과 모르는 값은 그리지 않는다. 기본은 주문 번호 아래 한 줄 */
 export function AllocationTierBadge({
   tier,
+  className = 'mt-1 block',
 }: {
   tier: AllocationTier | 'mixed' | null | undefined;
+  className?: string;
 }) {
   const text = tier ? tierBadgeText(tier) : null;
   if (!tier || !text) return null;
   return (
     <span
-      className={`mt-1 block w-fit rounded px-1.5 py-0.5 text-xs font-semibold ${TONE[tier]}`}
+      className={`${className} w-fit rounded px-1.5 py-0.5 text-xs font-semibold ${TONE[tier]}`}
     >
       {text}
     </span>

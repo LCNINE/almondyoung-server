@@ -17,17 +17,18 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { DirectDeliveryButton } from '@/features/order/one-order-direct/direct-delivery-button';
-import { StockPriorityBadge } from '@/features/order/stock-priority/stock-priority-badge';
-import { stockGivenText } from '@/features/order/stock-priority/stock-priority-copy';
+import { AllocationTierBadge } from '@/features/order/allocation-tier/allocation-tier-badge';
+import { stockGivenText } from '@/features/order/allocation-tier/allocation-tier-copy';
 import {
-  StockPriorityCancelDialog,
-  StockPriorityDialog,
-} from '@/features/order/stock-priority/stock-priority-dialog';
+  AllocationTierDialog,
+  type AllocationTierDialogTarget,
+} from '@/features/order/allocation-tier/allocation-tier-dialog';
+import { AllocationTierMenu } from '@/features/order/allocation-tier/allocation-tier-menu';
+import { preparationTierMenu } from '@/features/order/allocation-tier/tier-menu-placement';
 import {
-  useCancelStockPriority,
+  useChangeAllocationTier,
   useCreateShipmentConsolidation,
   useRunOutboundPreparation,
-  useSetStockPriority,
   useSplitShipment,
 } from '@/lib/services/orders';
 import type { PreparationBucketDto } from '@/lib/types/dto/fulfillment';
@@ -81,11 +82,9 @@ export function BucketList({
     shipmentId: string;
     orderText: string;
   } | null>(null);
-  const [prioritizing, setPrioritizing] = useState<{
-    shipmentId: string;
-    orderText: string;
-    cancel: boolean;
-  } | null>(null);
+  const [tiering, setTiering] = useState<AllocationTierDialogTarget | null>(
+    null
+  );
   const selected = new Set(selectedIds);
   const choosable = SELECTABLE_BUCKETS.has(bucket.bucket);
   const showsRecipient = bucket.bucket === 'ready';
@@ -150,13 +149,13 @@ export function BucketList({
       </h2>
       {bucket.bucket === 'unavailable' && (
         <p className="text-sm text-muted-foreground">
-          재고가 들어오면 먼저 주문한 순서로 자동으로 확보돼요.{' '}
+          재고가 들어오면 순위가 높은 주문부터, 같은 순위면 먼저 주문한 순서로
+          자동으로 확보돼요.{' '}
           <Can
-            run={useSetStockPriority}
-            fallback="먼저 보내야 하는 주문은 우선할당할 수 있는 담당자에게 알려 주세요."
+            run={useChangeAllocationTier}
+            fallback="먼저 보내야 하는 주문은 순위를 바꿀 수 있는 담당자에게 알려 주세요."
           >
-            먼저 보내야 하는 주문은 «우선할당»을 누르면 다른 대기 주문이 잡은
-            재고를 옮겨 와요.
+            먼저 보내야 하는 주문은 «순위 바꾸기»에서 «우선»으로 바꾸세요.
           </Can>
         </p>
       )}
@@ -240,7 +239,7 @@ export function BucketList({
                   )}
                   <TableCell className="tabular-nums">
                     {plannedOrderText(shipment)}
-                    {shipment.stockPriority && <StockPriorityBadge />}
+                    <AllocationTierBadge tier={shipment.allocationTier} />
                     {shipment.owner && (
                       <span className="mt-1 block w-fit rounded bg-muted px-1.5 py-0.5 text-xs font-semibold text-foreground">
                         3PL · {shipment.owner.name}
@@ -336,44 +335,12 @@ export function BucketList({
                             </Button>
                           </Can>
                         )}
-                      {(bucket.bucket === 'unavailable' ||
-                        bucket.bucket === 'partial') &&
-                        !shipment.stockPriority && (
-                          <Can run={useSetStockPriority}>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={busy}
-                              onClick={() =>
-                                setPrioritizing({
-                                  shipmentId: shipment.shipmentId,
-                                  orderText: plannedOrderText(shipment),
-                                  cancel: false,
-                                })
-                              }
-                            >
-                              우선할당
-                            </Button>
-                          </Can>
-                        )}
-                      {shipment.stockPriority && (
-                        <Can run={useCancelStockPriority}>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={busy}
-                            onClick={() =>
-                              setPrioritizing({
-                                shipmentId: shipment.shipmentId,
-                                orderText: plannedOrderText(shipment),
-                                cancel: true,
-                              })
-                            }
-                          >
-                            우선할당 취소
-                          </Button>
-                        </Can>
-                      )}
+                      <TierMenuCell
+                        bucket={bucket.bucket}
+                        shipment={shipment}
+                        disabled={busy}
+                        onPick={setTiering}
+                      />
                       {(bucket.bucket === 'unavailable' ||
                         bucket.bucket === 'partial') && (
                         <DirectDeliveryButton
@@ -417,21 +384,47 @@ export function BucketList({
           onClose={() => setSplitting(null)}
         />
       )}
-      {prioritizing &&
-        (prioritizing.cancel ? (
-          <StockPriorityCancelDialog
-            shipmentId={prioritizing.shipmentId}
-            orderText={prioritizing.orderText}
-            onClose={() => setPrioritizing(null)}
-          />
-        ) : (
-          <StockPriorityDialog
-            shipmentId={prioritizing.shipmentId}
-            orderText={prioritizing.orderText}
-            onClose={() => setPrioritizing(null)}
-          />
-        ))}
+      <AllocationTierDialog target={tiering} onClose={() => setTiering(null)} />
     </section>
+  );
+}
+
+// 순위는 주문(출고주문) 단위다 — 합포장 상자는 어느 주문을 바꿀지 이 줄로 정할 수 없다
+function TierMenuCell({
+  bucket,
+  shipment,
+  disabled,
+  onPick,
+}: {
+  bucket: PreparationBucketDto['bucket'];
+  shipment: PreparationBucketDto['shipments'][number];
+  disabled: boolean;
+  onPick: (target: AllocationTierDialogTarget) => void;
+}) {
+  const placement = preparationTierMenu(bucket, shipment);
+
+  if (placement.kind === 'none') return null;
+
+  return (
+    <Can run={useChangeAllocationTier}>
+      {placement.kind === 'per_order' ? (
+        <span className="self-center text-xs text-muted-foreground">
+          주문마다 주문 조회에서 바꿉니다
+        </span>
+      ) : (
+        <AllocationTierMenu
+          current={shipment.allocationTier}
+          disabled={disabled}
+          onPick={(tier) =>
+            onPick({
+              fulfillmentOrderId: placement.fulfillmentOrderId,
+              orderText: shipment.orderNos.join(', ') || null,
+              tier,
+            })
+          }
+        />
+      )}
+    </Can>
   );
 }
 
