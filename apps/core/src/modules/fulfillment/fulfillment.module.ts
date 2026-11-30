@@ -68,6 +68,7 @@ import { CarrierTrackingPoller } from './services/carrier-tracking.poller';
 import { CarrierTrackingChecker } from './carrier-tracking/carrier-tracking.checker';
 import { CarrierTrackingManager } from './carrier-tracking/carrier-tracking.manager';
 import { CarrierTrackingReader } from './carrier-tracking/carrier-tracking.reader';
+import { ConsignmentWaybillReader } from './carrier-tracking/consignment-waybill.reader';
 import { CarrierTrackingService } from './carrier-tracking/carrier-tracking.service';
 import { CarrierTrackingController } from './controllers/carrier-tracking.controller';
 import { ShipmentShortPickService } from './services/shipment-short-pick.service';
@@ -211,6 +212,7 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     CarrierTrackingPoller,
     CarrierTrackingChecker,
     CarrierTrackingReader,
+    ConsignmentWaybillReader,
     CarrierTrackingManager,
     CarrierTrackingService,
     ShipmentShortPickService,
