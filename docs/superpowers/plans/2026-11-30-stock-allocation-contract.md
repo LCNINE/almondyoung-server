@@ -5,7 +5,7 @@
 **Goal:** 재고 배정 2단계가 이미 쓰지 않는 라우트·응답 필드·옛 출고주문 대상 예약 경로·칼럼을 지운다. 동작은 바꾸지 않는다.
 
 **Architecture:** expand-contract(ADR-0005 §5)의 contract 다. PR 은 배포 경계로 둘이다.
-PR1 은 코드에서 사용을 멈춘다(라우트·DTO·응답 필드·옛 경로 삭제, 칼럼 읽기·쓰기 끊기, 마이그 없음).
+PR1 은 코드에서 사용을 멈춘다(라우트·DTO·응답 필드·옛 경로 삭제, 칼럼을 명시적으로 읽고 쓰는 곳 끊기, 마이그 없음). PR1 은 칼럼을 명시적으로 읽고 쓰지 않는다 — 드리즐의 암묵 전 칼럼 나열(INSERT 열 목록·인자 없는 select·returning·db.query)은 스키마가 칼럼을 들고 있는 한 남는다.
 PR1 이 라이브에 배포된 뒤 PR2 가 칼럼을 DROP 한다(`deploy → migrate`).
 
 **Tech Stack:** NestJS · drizzle-orm(postgres.js) · Next.js admin-web · jest
@@ -216,9 +216,10 @@ PR1 이 develop 에 머지되면 develop 위로 다시 올린다. PR1 이 라이
     - `status` 는 `.default('pending')` 을 지우고 `.$type<'confirmed' | 'released'>()`, CHECK `ck_stock_reservations_status_live` = `status IN ('confirmed','released')`. enum 84-85 주석에 «pending·active 는 값만 남고 CHECK 가 막는다»를 적는다.
   - `shipment_lines`: 2714 `demandRequestedAt`
 - Modify: `fulfillment/services/shipment-aggregate.ts:15`, `services/consolidation.service.ts:47` 의 `Omit<…, 'demandRequestedAt'>` → `Omit` 을 없앤다.
+- Modify(이미 죽은 필드 — core 가 한 번도 채우지 않는다): 출고주문 상세 예약 요약의 `fulfillmentOrderItemId` — `apps/core/src/modules/fulfillment/dto/fulfillment-order-response.dto.ts:52`, `apps/admin-web/src/lib/types/dto/fulfillment.ts:46`, `apps/admin-web/src/features/order/fulfillments/detail/inventory-tab.tsx:27`(항목 대조를 SKU 대조만으로), `items-tab.tsx:103`(열 제거 또는 상자 줄 기준 — 구현자 판단, 화면 변화 최소).
 - Modify: `allocation-contract.guard.spec.ts` — 스키마 예외를 없애고, «스키마에 칼럼이 남았다» 단언을 «없다»로 뒤집는다.
 - Create: `apps/core/drizzle/<timestamp>_drop-legacy-stock-allocation-columns.sql`(+`meta/`)
-- Test: type-check 가 가리키는 스펙·픽스처(`requestedAt: new Date()` 를 넣는 통합 스펙 열 남짓, `__support__/simple-outbound-fixtures.ts:109`, `order-progress.fixtures.ts`, `one-order-direct.integration.spec.ts:405-409`, `consolidation.integration.spec.ts:565-616`, `shipment-planning.integration.spec.ts:1625`, `shipment-recall.integration.spec.ts:307·465`, `shipment-reservation.integration.spec.ts:110·133`, `shipment-planning.shipment-totals`·`outbound-preparation.reader` 스펙의 `.set({ stockAllocation: 'priority' })`). 지운 칼럼을 쓰는 값·단언은 지운다. 순위를 세우던 픽스처는 출고주문 항목 순위로 세운다(2단계 순위 칼럼, `allocation-tier` 스펙들의 방식).
+- Test: type-check 가 가리키는 스펙·픽스처(`requestedAt: new Date()` 를 넣는 통합 스펙 열 남짓, `__support__/simple-outbound-fixtures.ts:109`, `order-progress.fixtures.ts`, `one-order-direct.integration.spec.ts:405-409`, `consolidation.integration.spec.ts:565-616`, `shipment-planning.integration.spec.ts:1625`, `shipment-recall.integration.spec.ts:307·465`, `shipment-reservation.integration.spec.ts:110·133`, `apps/core/src/modules/fulfillment/services/batch-inventory-session.integration.spec.ts:183`(옛 대상·FOI·requestedAt 예약 시드), `scripts/sellmate/reconcile/reconcile-store.integration.spec.ts:132`(via :62, raw SQL 로 status 'pending' 예약 시드 — PR2 CHECK 에 걸린다. type-check·가드 모두 못 잡는다), `shipment-planning.shipment-totals`·`outbound-preparation.reader` 스펙의 `.set({ stockAllocation: 'priority' })`). 지운 칼럼을 쓰는 값·단언은 지운다. 순위를 세우던 픽스처는 출고주문 항목 순위로 세운다(2단계 순위 칼럼, `allocation-tier` 스펙들의 방식).
 
 - [ ] **Step 1:** 가드 스펙을 뒤집어 FAIL 을 본다.
 - [ ] **Step 2:** 스키마를 고치고 `npm run db:generate:core -- --name drop-legacy-stock-allocation-columns` 를 돌린다.
@@ -268,5 +269,8 @@ PR1 이 develop 에 머지되면 develop 위로 다시 올린다. PR1 이 라이
 2. `stock-allocation-contract-preflight.js` 를 테넌트마다 돌린다 → ①②가 기준을 만족해야 한다.
 3. `deploy:preflight` → 대기 마이그가 contract 하나뿐이어야 한다(expand 와 섞이면 1 로 끝난다).
 4. `sst deploy` → ECS 롤아웃 확인 → `db:migrate -- --stage live --deployment lcnine-services --yes`. **배포가 먼저**다.
+   - `db:migrate` 는 ECS 배포가 COMPLETED(옛 태스크 0)된 뒤에만 돈다 — 새 태스크 healthy 만으로는 부족하다.
+   - migrate 뒤에 PR1 체크아웃으로 돌리는 일회성 ops 스크립트는 금지다(스키마가 지운 칼럼을 INSERT·SELECT 에 싣는다).
+   - `ADD CONSTRAINT … CHECK` 는 ACCESS EXCLUSIVE 로 표를 훑는다. 맞추기 트랜잭션 뒤에 줄을 서지 않게 마이그 SQL 앞에 `SET lock_timeout = '5s'` 를 두거나 한가한 시간에 돈다(생성 SQL 에 손으로 넣을지는 Task 7 구현자가 판단한다. «생성 SQL 을 손대지 말라»는 CLAUDE.md 규칙은 이미 적용된 마이그에 대한 것이다).
 5. 점검 스크립트를 다시 돌려 ④ «적용됨»을 본다. `--mark-deployed`, 태그.
-6. 되돌리기: PR2 마이그 뒤엔 칼럼이 없다. PR1 이후 코드는 칼럼을 안 쓰므로 PR1 태그로 재배포하는 것은 안전하다. **2단계 이전 태그로는 되돌리지 않는다**(옛 코드가 지운 칼럼을 읽는다).
+6. 되돌리기: PR2 migrate 뒤에는 PR2 이후 코드로만 되돌린다. PR1 태그를 포함해 PR2 이전 이미지는 drizzle 가 지운 칼럼을 INSERT·SELECT 에 싣기 때문에(드리즐은 스키마의 모든 칼럼을 열 목록에 싣는다) 출고 전체가 멈춘다. migrate 전에는 직전 태그로 되돌려도 안전하다.
