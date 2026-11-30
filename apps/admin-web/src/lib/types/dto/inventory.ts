@@ -1131,8 +1131,8 @@ export interface ReservationDto {
   quantity: number;
   status: ReservationStatus;
   fulfillmentOrderItemId: string | null;
-  /** 상자 줄 예약이면 그 줄의 출고주문 — 순위 창을 여는 대상. 다른 대상 예약·옛 core 응답은 null */
-  fulfillmentOrderId?: string | null;
+  /** 상자 줄 예약이면 그 줄의 출고주문 — 순위 창을 여는 대상. 다른 대상 예약은 null */
+  fulfillmentOrderId: string | null;
   timeoutAt: string | null;
   reason: string | null;
   createdAt: string;

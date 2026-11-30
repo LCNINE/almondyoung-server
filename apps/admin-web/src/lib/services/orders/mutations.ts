@@ -675,7 +675,7 @@ useSplitUnreservedShipment.permission = [
   'fulfillment.warehouse.operate',
 ] as const satisfies PermissionRequirement;
 
-// 순위·우선할당 모두 — 다른 주문의 상자도 바뀐다 — 상자·출고주문·출고 준비·정체 보드·재고를 모두 다시 읽는다
+// 순위·우선할당은 다른 주문의 상자도 바꾼다. 상자·출고주문·출고 준비·정체 보드·재고를 모두 다시 읽는다
 function invalidateAllocationViews(
   queryClient: ReturnType<typeof useQueryClient>
 ) {

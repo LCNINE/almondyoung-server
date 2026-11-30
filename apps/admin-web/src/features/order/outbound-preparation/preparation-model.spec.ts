@@ -103,6 +103,8 @@ describe('locatePreparationTarget', () => {
     shipmentId,
     orderNos: [],
     itemSummary: '상품',
+    allocationTier: 'normal' as const,
+    fulfillmentOrderIds: [],
     totalQty: 1,
     single: true,
     reason: null,

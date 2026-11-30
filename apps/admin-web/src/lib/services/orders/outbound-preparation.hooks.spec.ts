@@ -86,6 +86,8 @@ describe('outbound preparation hooks', () => {
       shipmentId,
       orderNos: [],
       itemSummary: '',
+      allocationTier: 'normal' as const,
+      fulfillmentOrderIds: [],
       totalQty: 1,
       single: true,
       reason: null,

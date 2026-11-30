@@ -46,6 +46,8 @@ describe('outboundPreparationClient', () => {
               shipmentId: 's-1',
               orderNos: ['order-1'],
               itemSummary: '상품 1',
+              allocationTier: 'normal' as const,
+              fulfillmentOrderIds: [],
               totalQty: 2,
               single: true,
               reason: null,

@@ -58,6 +58,8 @@ const shipment = (shipmentId: string, reason: string | null) => ({
   shipmentId,
   orderNos: [shipmentId.toUpperCase()],
   itemSummary: '상품',
+  allocationTier: 'normal' as const,
+  fulfillmentOrderIds: [],
   totalQty: 1,
   single: true,
   reason,

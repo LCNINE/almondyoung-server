@@ -709,10 +709,10 @@ export interface ShipmentAdminSummary {
   stockPriority?: boolean;
   // 다른 주문을 우선할당하면서 재고를 내준 기록. 옛 core 응답엔 없다
   stockGiven?: StockGiven | null;
-  // 줄의 출고주문 항목 순위 — 갈리면 'mixed'. 옛 core 응답엔 없다
-  allocationTier?: AllocationTier | 'mixed';
-  // 줄이 속한 출고주문(합포장이면 여럿) — 순위 명령의 대상 후보. 옛 core 응답엔 없다
-  fulfillmentOrderIds?: string[];
+  // 줄의 출고주문 항목 순위 — 갈리면 'mixed'
+  allocationTier: AllocationTier | 'mixed';
+  // 줄이 속한 출고주문(합포장이면 여럿) — 순위 명령의 대상 후보
+  fulfillmentOrderIds: string[];
 }
 
 export interface ShipmentLineOrigin {
@@ -1293,10 +1293,10 @@ export interface PreparationShipmentDto {
   stockPriority?: boolean;
   // 다른 주문을 우선할당하면서 재고를 내준 기록. 옛 core 응답엔 없다
   stockGiven?: StockGiven | null;
-  // 줄의 출고주문 항목 순위 — 갈리면 'mixed'. 옛 core 응답엔 없다
-  allocationTier?: AllocationTier | 'mixed';
-  // 줄이 속한 출고주문(합포장이면 여럿). 옛 core 응답엔 없다
-  fulfillmentOrderIds?: string[];
+  // 줄의 출고주문 항목 순위 — 갈리면 'mixed'
+  allocationTier: AllocationTier | 'mixed';
+  // 줄이 속한 출고주문(합포장이면 여럿)
+  fulfillmentOrderIds: string[];
   // 정보 부족 상자만: 고쳐야 할 것 전부. 서버가 주기 전 응답에는 없다
   needsInfo?: NeedsInfoIssue[];
   /** 배송 프로필이 섞인 정보 부족 상자만 — 그 자리에서 나누는 데 쓰는 줄. 옛 core 응답엔 없다 */
