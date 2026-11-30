@@ -5,8 +5,6 @@ import { client } from '../../client';
 import type {
   ReservationDto,
   ReservationSummaryDto,
-  ReconcileReservationsResponseDto,
-  ReservationTargetType,
   ReservationOrderCandidatesResponseDto,
   FulfillmentOrderReservationsResponseDto,
 } from '../../../types/dto/inventory';
@@ -42,16 +40,6 @@ export const reservationsClient = {
     return response.data;
   },
 
-  getReservationsByTarget: async (
-    targetType: ReservationTargetType,
-    targetId: string
-  ): Promise<ReservationDto[]> => {
-    const response = await client.get(
-      `${ALMONDYOUNG_API_BASE_URL}/inventory/reservations/by-target?targetType=${encodeURIComponent(targetType)}&targetId=${encodeURIComponent(targetId)}`
-    );
-    return response.data;
-  },
-
   getReservationsBySku: async (
     skuId: string,
     warehouseId?: string
@@ -71,12 +59,4 @@ export const reservationsClient = {
     );
     return response.data;
   },
-
-  reconcileReservations:
-    async (): Promise<ReconcileReservationsResponseDto> => {
-      const response = await client.post(
-        `${ALMONDYOUNG_API_BASE_URL}/inventory/reservations/reconcile`
-      );
-      return response.data;
-    },
 };

@@ -1,9 +1,7 @@
 'use client';
 
-import Link from 'next/link';
 import { createColumnHelper } from '@tanstack/react-table';
 import { useMemo } from 'react';
-import { ExternalLink } from 'lucide-react';
 import { DateCell } from '@/components/table/table-cells/common';
 import { AllocationTierMenu } from '@/features/order/allocation-tier/allocation-tier-menu';
 import { reservationTierTarget } from '@/features/order/allocation-tier/tier-menu-placement';
@@ -13,15 +11,11 @@ import type { ReservationDto } from '@/lib/types/dto/inventory';
 const columnHelper = createColumnHelper<ReservationDto>();
 
 const STATUS_LABELS: Record<string, string> = {
-  pending: '대기',
   confirmed: '확정',
   released: '해제',
-  active: '활성',
 };
 
 const TARGET_TYPE_LABELS: Record<string, string> = {
-  FULFILLMENT_ORDER: '풀필먼트 주문',
-  MOVEMENT_TASK: '이동 작업',
   SHIPMENT_LINE: '상자 줄',
 };
 
@@ -49,26 +43,11 @@ export const useReservationsTableColumns = (actions: RowActions) => {
       }),
       columnHelper.accessor('targetId', {
         header: '대상 ID',
-        cell: ({ getValue, row }) => {
-          const id = getValue();
-          if (row.original.targetType === 'FULFILLMENT_ORDER') {
-            return (
-              <Link
-                href={`/order/fulfillments/${id}`}
-                className="flex items-center gap-1 font-mono text-xs hover:underline"
-                onClick={(e) => e.stopPropagation()}
-              >
-                {id.slice(0, 8)}…
-                <ExternalLink className="h-3 w-3 text-muted-foreground" />
-              </Link>
-            );
-          }
-          return (
-            <span className="font-mono text-xs text-muted-foreground">
-              {id.slice(0, 8)}…
-            </span>
-          );
-        },
+        cell: ({ getValue }) => (
+          <span className="font-mono text-xs text-muted-foreground">
+            {getValue().slice(0, 8)}…
+          </span>
+        ),
       }),
       columnHelper.accessor('skuId', {
         header: 'SKU ID',

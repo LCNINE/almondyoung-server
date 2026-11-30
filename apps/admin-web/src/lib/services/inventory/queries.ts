@@ -27,7 +27,6 @@ import type {
   StockSummaryQuery,
   StockSummaryByGroupQuery,
   StockHistoryQuery,
-  ReservationTargetType,
   StocktakingSessionQuery,
   SupplierFiltersDto,
   HolderFiltersDto,
@@ -448,18 +447,6 @@ export const useReservationsBySku = (skuId: string, warehouseId?: string) => {
     queryKey: inventoryQueryKeys.reservationsBySku(skuId, warehouseId),
     queryFn: () => reservationsClient.getReservationsBySku(skuId, warehouseId),
     enabled: !!skuId,
-  });
-};
-
-export const useReservationsByTarget = (
-  targetType: ReservationTargetType,
-  targetId: string
-) => {
-  return useQuery({
-    queryKey: inventoryQueryKeys.reservationsByTarget(targetType, targetId),
-    queryFn: () =>
-      reservationsClient.getReservationsByTarget(targetType, targetId),
-    enabled: !!targetType && !!targetId,
   });
 };
 

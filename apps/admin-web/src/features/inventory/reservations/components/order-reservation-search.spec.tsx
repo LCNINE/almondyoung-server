@@ -42,10 +42,6 @@ jest.mock('./sku-reservation-search', () => ({
 }));
 jest.mock('./reservations-table', () => ({ ReservationsTable: () => null }));
 jest.mock('./summary-table', () => ({ ReservationSummaryTable: () => null }));
-jest.mock('./reconcile-reservations-button', () => ({
-  ReconcileReservationsButton: () => null,
-}));
-
 const first: ReservationOrderCandidateDto = {
   salesOrderId: 'so-a',
   displayOrderNo: '20261130-101',

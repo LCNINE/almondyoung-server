@@ -17,7 +17,7 @@ import { join, relative } from 'path';
 const REPO_ROOT = join(__dirname, '../../../../../..');
 
 /** 검사할 생산 코드 뿌리. 다른 앱이 지울 칼럼을 읽게 되면 여기에 더한다. */
-const GUARDED_ROOTS = ['apps/core/src', 'native/warehouse-app/src', 'scripts'];
+const GUARDED_ROOTS = ['apps/core/src', 'apps/admin-web/src', 'native/warehouse-app/src', 'scripts'];
 
 const SCANNED_EXTENSIONS = /\.(ts|tsx|js|mjs|cjs|sql|sh)$/;
 const EXCLUDED_PATH = /(\.spec\.|\.test\.|\/__support__\/|\/__fixtures__\/|\/drizzle\/|\/node_modules\/)/;

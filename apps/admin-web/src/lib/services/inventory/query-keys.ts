@@ -5,7 +5,6 @@ import type {
   StockSummaryQuery,
   StockSummaryByGroupQuery,
   StockHistoryQuery,
-  ReservationTargetType,
   StocktakingSessionQuery,
   SupplierFiltersDto,
   HolderFiltersDto,
@@ -136,8 +135,6 @@ export const inventoryQueryKeys = {
   // 재고 예약 관련
   reservationsBySku: (skuId: string, warehouseId?: string) =>
     ['inventory', 'reservations', 'by-sku', skuId, warehouseId] as const,
-  reservationsByTarget: (targetType: ReservationTargetType, targetId: string) =>
-    ['inventory', 'reservations', 'by-target', targetType, targetId] as const,
   reservationOrderCandidates: (
     orderNo: string,
     limit: number,

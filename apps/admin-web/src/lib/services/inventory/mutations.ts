@@ -596,18 +596,6 @@ export const useCompleteStocktakingSession = () => {
 };
 useCompleteStocktakingSession.permission = ['inventory.stock.adjust'] as const satisfies PermissionRequirement;
 
-// 재고 예약 관련 mutations
-export const useReconcileReservations = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => reservationsClient.reconcileReservations(),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['inventory', 'reservations'] });
-    },
-  });
-};
-useReconcileReservations.permission = ['inventory.stock.adjust'] as const satisfies PermissionRequirement;
-
 // 발주 관련 뮤테이션
 export const useCreatePurchaseOrder = () => {
   const queryClient = useQueryClient();
