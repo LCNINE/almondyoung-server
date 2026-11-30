@@ -30,6 +30,9 @@ const BOX_ALLOCATION = 'fulfillment/services/box-allocation.manager.ts';
 const TRACKING = 'fulfillment/services/shipment-delivery-tracking.service.ts';
 const PASSWORD_CLEANER = 'sales-order/services/entrance-password-cleaner.ts';
 
+// 줄 reserved_qty 투영을 여러 줄 한 문장으로 쓰는 RSV 의 `UPDATE … FROM (VALUES …)` 한 꼴만 허용한다(위 LINES_KEYS.reservedQty 와 같은 칸).
+const RESERVED_QTY_BULK_SQL = /^\s*update\s+shipment_lines\s+set\s+reserved_qty\s*=\s*v\.qty\s+from\s+\(values\s*$/i;
+
 const RAW_SQL = /\b(update|insert\s+into|delete\s+from)\s+(only\s+)?(("?public"?\s*\.\s*)?)"?shipment(s|_lines)\b/i;
 
 function walk(dir: string): string[] {
@@ -206,7 +209,8 @@ function violationsIn(path: string): string[] {
       ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)
         ? node.text
         : null;
-    if (text !== null && RAW_SQL.test(text)) out.push(`${at(node)} — raw SQL 로 상자를 쓴다`);
+    if (text !== null && RAW_SQL.test(text) && !(rel === RESERVATION && RESERVED_QTY_BULK_SQL.test(text)))
+      out.push(`${at(node)} — raw SQL 로 상자를 쓴다`);
     node.forEachChild(visit);
   };
   visit(src);
