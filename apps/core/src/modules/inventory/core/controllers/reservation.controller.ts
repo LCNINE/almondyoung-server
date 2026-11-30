@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Param, Query, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Post, Get, Param, Query, HttpCode, HttpStatus, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { RequirePermission } from '@app/authorization';
 import { UnifiedReservationService } from '../../shared/services/unified-reservation.service';
@@ -7,6 +7,9 @@ import { ReservationDto, ReservationSummaryDto } from '../dto/reservation/reserv
 import { ReservationOrderCandidatesQueryDto } from '../dto/reservation/order-candidates-query.dto';
 import { ReservationOrderCandidatesResponseDto } from '../dto/reservation/order-candidates-response.dto';
 import { ReservationOrderCandidatesService } from '../services/reservation-order-candidates.service';
+import { FulfillmentOrderReservationsQueryDto } from '../dto/reservation/fulfillment-order-reservations-query.dto';
+import { FulfillmentOrderReservationsResponseDto } from '../dto/reservation/fulfillment-order-reservations-response.dto';
+import { FulfillmentOrderReservationsService } from '../services/fulfillment-order-reservations.service';
 
 @ApiTags('Inventory - Reservations')
 @Controller('inventory/reservations')
@@ -15,7 +18,22 @@ export class ReservationController {
     private readonly unifiedReservation: UnifiedReservationService,
     private readonly reconciliation: FulfillmentReservationReconciliationService,
     private readonly orderCandidates: ReservationOrderCandidatesService,
+    private readonly fulfillmentOrderReservations: FulfillmentOrderReservationsService,
   ) {}
+
+  @RequirePermission('inventory.stock.read')
+  @Get('by-fulfillment-order/:foId')
+  @ApiOperation({ summary: '출고주문에 귀속된 확정 예약 조회' })
+  @ApiResponse({ status: 200, type: FulfillmentOrderReservationsResponseDto })
+  @ApiResponse({ status: 400, description: '출고주문 ID나 페이지 값이 올바르지 않습니다.' })
+  @ApiResponse({ status: 403, description: '재고 조회 권한이 없습니다.' })
+  @ApiResponse({ status: 404, description: '출고주문을 찾을 수 없습니다.' })
+  async getReservationsByFulfillmentOrder(
+    @Param('foId', new ParseUUIDPipe({ version: '4' })) foId: string,
+    @Query() query: FulfillmentOrderReservationsQueryDto,
+  ): Promise<FulfillmentOrderReservationsResponseDto> {
+    return this.fulfillmentOrderReservations.list(foId, query);
+  }
 
   @RequirePermission('inventory.stock.read')
   @Get('order-candidates')
