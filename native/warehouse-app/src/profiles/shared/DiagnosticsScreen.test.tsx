@@ -3,7 +3,7 @@ import { vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryPrefs } from '../../core/data/devicePrefs';
-import { BARCODE_LABEL_PRINTER_KEY } from '../../core/hardware/print/labelPrinter';
+import { BARCODE_LABEL_PRINTER_KEY, LABEL_PRINTER_KEY, PrinterError } from '../../core/hardware/print/labelPrinter';
 import { ScanProvider } from '../../core/hardware/scan/ScanProvider';
 import { SessionProvider } from '../../app/session-context';
 import { DiagnosticsScreen, PrinterDiagnostics } from './DiagnosticsScreen';
@@ -46,6 +46,33 @@ describe('PrinterDiagnostics', () => {
     expect(prints.label.mock.calls[0]?.[0]).toBe('spooler://LBL');
     expect(prints.waybill).not.toHaveBeenCalled();
     expect(promptSpy).not.toHaveBeenCalled();
+  });
+
+  it('보낸 결과와 실패를 영문 원문 대신 현장 문장으로 알린다', async () => {
+    const failing = vi.fn(async (_target: string, _text: string) => {
+      throw new PrinterError('connect 10.0.0.5:9100 failed: refused');
+    });
+    const prints = { waybill: failing, label: vi.fn(async (_target: string, _text: string) => {}) };
+    const onStatus = vi.fn();
+    const prefs = createMemoryPrefs({
+      [BARCODE_LABEL_PRINTER_KEY]: 'spooler://LBL',
+      [LABEL_PRINTER_KEY]: 'tcp://10.0.0.5:9100',
+    });
+
+    render(<PrinterDiagnostics onStatus={onStatus} prefs={prefs} prints={prints} />);
+
+    await userEvent.click(screen.getByRole('button', { name: '라벨 프린터 테스트 인쇄' }));
+    expect(onStatus).toHaveBeenLastCalledWith(expect.stringContaining('종이가 나왔는지 프린터에서 확인해 주세요'));
+    await userEvent.click(screen.getByRole('button', { name: '송장 프린터 테스트 인쇄' }));
+    expect(onStatus).toHaveBeenLastCalledWith(expect.stringContaining('네트워크 프린터에 연결하지 못했어요'));
+    expect(onStatus).not.toHaveBeenLastCalledWith(expect.stringContaining('connect'));
+    expect(onStatus).not.toHaveBeenCalledWith('printed');
+    failing.mockImplementationOnce(async () => {
+      throw new PrinterError('weird native error');
+    });
+    await userEvent.click(screen.getByRole('button', { name: '송장 프린터 테스트 인쇄' }));
+    expect(onStatus).toHaveBeenLastCalledWith(expect.stringContaining('관리자에게 알려 주세요'));
+    expect(onStatus).not.toHaveBeenLastCalledWith(expect.stringContaining('weird'));
   });
 
   it('칸이 비었으면 그 칸의 설정 안내를 보인다', async () => {

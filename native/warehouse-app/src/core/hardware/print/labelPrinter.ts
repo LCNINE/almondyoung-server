@@ -27,6 +27,49 @@ export const NO_PRINTER_MESSAGE =
 export const PRINTER_FAILURE_MESSAGE =
   '프린터로 보내지 못했어요. 전원·연결과 설정의 프린터 이름을 확인해 주세요.';
 
+/** 인쇄 대기열이 받으면 «보냄» 이다. 종이가 나왔는지는 앱이 알 수 없다. */
+export const SENT_NOT_PRINTED_NOTE = '종이가 나왔는지는 앱이 알 수 없어요';
+
+const FAILURE_REASONS: [RegExp, string][] = [
+  [
+    /cannot open printer|OpenPrinter/i,
+    '이 이름의 프린터를 Windows 에서 찾지 못했어요. 설정의 이름이 «프린터 및 스캐너» 이름과 같은지 확인해 주세요.',
+  ],
+  [
+    /StartDocPrinter|StartPagePrinter|WritePrinter|spooler accepted/i,
+    'Windows 인쇄 대기열로 보내다 실패했어요. 일부가 나왔을 수 있으니 종이를 먼저 확인하고, 프린터 전원과 USB 연결을 본 뒤 다시 인쇄해 주세요.',
+  ],
+  [
+    /^(connect|resolve) .* failed|^no address for/i,
+    '네트워크 프린터에 연결하지 못했어요. 프린터 주소와 전원을 확인해 주세요.',
+  ],
+  [
+    /^write to .* failed/i,
+    '네트워크 프린터로 보내다 끊겼어요. 일부가 나왔을 수 있으니 종이를 먼저 확인하고, 전원과 연결을 본 뒤 다시 인쇄해 주세요.',
+  ],
+  [
+    /only available on Windows/i,
+    '이 이름 형식은 Windows PC 에서만 쓸 수 있어요. 설정의 프린터 이름을 확인해 주세요.',
+  ],
+  [
+    /empty printer name|empty host|unrecognized target/i,
+    '설정의 프린터 이름이 비어 있거나 형식이 맞지 않아요.',
+  ],
+];
+
+/** 네이티브 인쇄 오류 원문을 현장 문장으로. 모르는 원문이면 null. */
+export function printerFailureReason(detail: string): string | null {
+  return FAILURE_REASONS.find(([pattern]) => pattern.test(detail))?.[1] ?? null;
+}
+
+export const UNKNOWN_PRINTER_FAILURE =
+  '프린터 전원·연결과 설정의 이름을 확인한 뒤 다시 인쇄해 주세요. 그래도 안 되면 관리자에게 알려 주세요.';
+
+/** 화면에 보일 문장 — 원문은 보이지 않는다(콘솔 기록에만 남는다). */
+export function printerFailureText(detail: string): string {
+  return printerFailureReason(detail) ?? UNKNOWN_PRINTER_FAILURE;
+}
+
 export function readPrinter(prefs: DevicePrefs, slot: PrinterSlot): string | null {
   const target = prefs.get(SLOT_KEY[slot]);
   return target ? target : null;
@@ -74,6 +117,8 @@ export function makePrintRaw(slot: PrinterSlot): PrintRaw {
         data: Array.from(new TextEncoder().encode(text)),
       });
     } catch (error) {
+      // 원문은 화면에 보이지 않는다 — 지원할 때 개발자 도구에서 본다
+      console.warn('print_raw failed', String(error));
       reportPrintOutcome(false, slot);
       throw new PrinterError(String(error));
     }

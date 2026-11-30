@@ -8,7 +8,10 @@ import { renderTestLabel, renderTestLabel50x30 } from '../../core/hardware/print
 import {
   NO_LABEL_PRINTER_MESSAGE,
   NO_PRINTER_MESSAGE,
+  PRINTER_FAILURE_MESSAGE,
+  PrinterError,
   printRaw,
+  printerFailureText,
   printRawLabel,
   readPrinter,
   type PrintRaw,
@@ -93,7 +96,7 @@ export function PrinterDiagnostics({
   prefs?: DevicePrefs;
   prints?: Record<PrinterSlot, PrintRaw>;
 }) {
-  const run = async (slot: PrinterSlot, empty: string) => {
+  const run = async (slot: PrinterSlot, empty: string, title: string) => {
     const target = readPrinter(prefs, slot);
     if (!target) {
       onStatus(empty);
@@ -105,9 +108,10 @@ export function PrinterDiagnostics({
         : renderTestLabel({ title: 'ALMOND WMS', barcode: '8801234' });
     try {
       await prints[slot](target, zpl);
-      onStatus('printed');
+      onStatus(`${title} 테스트를 인쇄 대기열로 보냈어요. 종이가 나왔는지 프린터에서 확인해 주세요.`);
     } catch (e) {
-      onStatus(`print error: ${e}`);
+      const detail = e instanceof PrinterError ? e.detail : String(e);
+      onStatus(`${PRINTER_FAILURE_MESSAGE} ${printerFailureText(detail)}`);
     }
   };
   return (
@@ -115,7 +119,7 @@ export function PrinterDiagnostics({
       <h2 className="font-medium">Printer</h2>
       <div className="flex gap-2">
         {SLOTS.map(({ slot, title, empty }) => (
-          <Button key={slot} onClick={() => void run(slot, empty)}>
+          <Button key={slot} onClick={() => void run(slot, empty, title)}>
             {title} 테스트 인쇄
           </Button>
         ))}

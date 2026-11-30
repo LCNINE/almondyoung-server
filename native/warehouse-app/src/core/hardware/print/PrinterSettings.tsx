@@ -2,12 +2,14 @@ import { useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { cn } from '../../design/cn';
 import { localStoragePrefs, type DevicePrefs } from '../../data/devicePrefs';
+import { PrinterFailureDetail } from './PrinterFailureDetail';
 import { renderTestLabel, renderTestLabel50x30 } from './zpl';
 import {
   NO_LABEL_PRINTER_MESSAGE,
   NO_PRINTER_MESSAGE,
   PRINTER_FAILURE_MESSAGE,
   PrinterError,
+  SENT_NOT_PRINTED_NOTE,
   printRaw,
   printRawLabel,
   printerNameOf,
@@ -70,7 +72,10 @@ export function PrinterSettings({
           ? renderTestLabel50x30()
           : renderTestLabel({ title: 'ALMOND WMS', barcode: '8801234' }),
       );
-      setStatus({ kind: 'ok', text: `${title} 로 테스트를 보냈어요. 프린터에서 나왔는지 확인해 주세요.` });
+      setStatus({
+        kind: 'ok',
+        text: `${title}로 테스트를 보냈어요. ${SENT_NOT_PRINTED_NOTE}. 프린터에서 나왔는지 확인해 주세요.`,
+      });
     } catch (error) {
       setStatus({
         kind: 'error',
@@ -131,7 +136,7 @@ export function PrinterSettings({
           className={cn('text-sm', status.kind === 'error' ? 'text-[#aa4037]' : 'text-[#27272a]')}
         >
           {status.text}
-          {status.detail && <span className="block text-xs text-[#71717a]">{status.detail}</span>}
+          {status.detail && <PrinterFailureDetail detail={status.detail} />}
         </p>
       )}
     </div>

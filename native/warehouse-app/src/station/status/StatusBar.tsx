@@ -73,7 +73,7 @@ export function StatusBar({ tab, prefs = localStoragePrefs }: { tab: TabKey | nu
             {item.label}
           </span>
         ) : (
-          <span key={item.id} data-tone={item.tone} className="flex items-center gap-1.5">
+          <span key={item.id} data-tone={item.tone} title={item.hint} className="flex items-center gap-1.5">
             <span aria-hidden className={cn('h-2 w-2 rounded-full', DOT[item.tone])} />
             {item.label}
           </span>

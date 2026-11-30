@@ -22,6 +22,26 @@ describe('statusBarItems', () => {
   });
 
   it.each([
+    [{ configured: true, lastFailed: false }, '프린터 설정됨'],
+    [{ configured: false, lastFailed: false }, '프린터 미설정'],
+    [{ configured: true, lastFailed: true }, '프린터 보내기 실패'],
+  ])('프린터 %o → «%s» (초록은 설정됐다는 뜻이지 종이가 나왔다는 뜻이 아니다)', (printer, label) => {
+    const item = statusBarItems({ ...base, printer }).find((i) => i.id === 'printer');
+    expect(item?.label).toBe(label);
+    expect(item?.hint).toContain('종이');
+  });
+
+  it('보내기 실패는 종이가 안 나왔다고 단정하지 않고 확인하게 한다', () => {
+    const item = statusBarItems({
+      ...base,
+      printer: { configured: true, lastFailed: true },
+    }).find((i) => i.id === 'printer');
+
+    expect(item?.hint).toContain('종이가 나왔는지 먼저 확인');
+    expect(item?.hint).not.toContain('나오지 않았');
+  });
+
+  it.each([
     ['up', 'ok'],
     ['down', 'bad'],
     ['unknown', 'idle'],

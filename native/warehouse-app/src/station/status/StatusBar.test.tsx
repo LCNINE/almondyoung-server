@@ -10,7 +10,7 @@ import type { StoredOperation } from '../../core/operations/operationStore';
 import { BatchProgressProvider, useBatchProgress } from './batchProgress';
 import { StatusBar } from './StatusBar';
 
-const toneOf = (label: string) => screen.getByText(label).closest('[data-tone]')?.getAttribute('data-tone');
+const toneOf = (label: string | RegExp) => screen.getByText(label).closest('[data-tone]')?.getAttribute('data-tone');
 
 function Batch() {
   useBatchProgress({ code: 'B-1002', done: 13, total: 40 });
@@ -22,13 +22,14 @@ describe('StatusBar', () => {
     resetPrintOutcome();
     const prefs = createMemoryPrefs();
     render(<StatusBar tab="F1" prefs={prefs} />);
-    expect(toneOf('프린터')).toBe('bad');
+    expect(toneOf('프린터 미설정')).toBe('bad');
     act(() => writeLabelPrinter(prefs, 'XP-DT108B'));
-    expect(toneOf('프린터')).toBe('ok');
+    expect(toneOf('프린터 설정됨')).toBe('ok');
+    expect(screen.getByText('프린터 설정됨').closest('[data-tone]')).toHaveAttribute('title', expect.stringContaining('종이'));
     act(() => reportPrintOutcome(false));
-    expect(toneOf('프린터')).toBe('bad');
+    expect(toneOf('프린터 보내기 실패')).toBe('bad');
     act(() => writeLabelPrinter(prefs, 'XP-DT108B'));
-    expect(toneOf('프린터')).toBe('ok');
+    expect(toneOf('프린터 설정됨')).toBe('ok');
   });
 
   it('서버: 마지막 요청이 서버에 못 닿았으면 빨강', () => {

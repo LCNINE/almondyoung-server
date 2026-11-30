@@ -112,7 +112,7 @@ describe('BatchLabelPrintButton', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: '인쇄' }));
     expect(await screen.findByRole('status')).toHaveTextContent('보냄 2 · 실패 0 · 미인쇄 0');
     // 스풀러가 받았다는 뜻일 뿐 종이가 나왔다는 뜻이 아니다.
-    expect(screen.getByText('프린터에서 2장이 나왔는지 확인해 주세요.')).toBeInTheDocument();
+    expect(screen.getByText('«보냄»은 인쇄 대기열이 받았다는 뜻이에요. 종이 2장이 나왔는지 프린터에서 확인해 주세요.')).toBeInTheDocument();
     // 거절 건이 없으면 사유 목록도 없다.
     expect(screen.queryByRole('list')).toBeNull();
     expect(print.mock.calls).toEqual([
@@ -176,23 +176,32 @@ describe('BatchLabelPrintButton', () => {
     expect(paths).toEqual(['/shipments/b/waybill/label']);
   });
 
-  it('프린터 실패면 멈추고 원문과 미인쇄 수를 보인다', async () => {
+  it('프린터 실패면 멈추고 현장 문장과 미인쇄 수를 보인다', async () => {
     mount({
       workItems: [
         { id: '1', shipmentId: 'a', status: 'queued' },
         { id: '2', shipmentId: 'b', status: 'queued' },
       ],
       print: async () => {
-        throw new PrinterError('OpenPrinterW failed: 1801');
+        throw new PrinterError("cannot open printer 'XP': 1801");
       },
     });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '인쇄' }));
     expect(await screen.findByRole('status')).toHaveTextContent('보냄 0 · 실패 0 · 미인쇄 2');
-    expect(screen.queryByText(/프린터에서 \d+장이 나왔는지/)).toBeNull();
+    expect(screen.queryByText(/종이 \d+장이 나왔는지/)).toBeNull();
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('프린터로 보내지 못했어요');
-    expect(alert).toHaveTextContent('OpenPrinterW failed: 1801');
+    expect(alert).toHaveTextContent('프린터를 Windows 에서 찾지 못했어요');
+    expect(alert).not.toHaveTextContent('cannot open printer');
+  });
+
+  it('보낸 결과는 «프린터로 보냄»으로 적고 종이가 나왔다고 말하지 않는다', async () => {
+    mount({ workItems: [{ id: '1', shipmentId: 'a', status: 'queued' }] });
+    await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '인쇄' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('프린터로 보냄 1 · 실패 0 · 미인쇄 0');
+    expect(screen.queryByText(/인쇄 완료|출력 완료/)).toBeNull();
   });
 
   it('품목이 많아 여러 장인 송장은 장수 안내에 추가 쪽까지 센다', async () => {
@@ -212,7 +221,7 @@ describe('BatchLabelPrintButton', () => {
     const dialog = await screen.findByRole('dialog', { name: '송장 2건을 인쇄할까요?' });
     await userEvent.click(within(dialog).getByRole('button', { name: '인쇄' }));
     expect(await screen.findByRole('status')).toHaveTextContent('보냄 2 · 실패 0 · 미인쇄 0');
-    expect(screen.getByText('프린터에서 4장이 나왔는지 확인해 주세요.')).toBeInTheDocument();
+    expect(screen.getByText('«보냄»은 인쇄 대기열이 받았다는 뜻이에요. 종이 4장이 나왔는지 프린터에서 확인해 주세요.')).toBeInTheDocument();
   });
 
   it('한 장도 못 찍었으면 이 기기 인쇄 기록을 남기지 않는다', async () => {
