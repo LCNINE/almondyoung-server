@@ -111,7 +111,9 @@ describe('admin menu navigation', () => {
       itemId: 'inventory-replenishment-rules',
     });
     const inventory = getMenuById('inventory-product');
-    const ids = (inventory?.children ?? []).map((item) => item.id);
+    const ids = (inventory?.children ?? [])
+      .flatMap((group) => group.children ?? [])
+      .map((item) => item.id);
     expect(ids.indexOf('inventory-replenishment')).toBe(
       ids.indexOf('inventory-purchase-orders') + 1
     );
@@ -138,10 +140,7 @@ describe('admin menu navigation', () => {
           ['1-3. 묶음정리', '/order/consolidation'],
         ],
       ],
-      [
-        'STEP 3. 송장생성 단계',
-        [['3-1. 송장 출력', '/order/waybill-issue']],
-      ],
+      ['STEP 3. 송장생성 단계', [['3-1. 송장 출력', '/order/waybill-issue']]],
       [
         'STEP 4. 상품발송 단계',
         [
@@ -215,4 +214,46 @@ describe('admin menu navigation', () => {
       expect(paths.has(hidden)).toBe(false);
     }
   });
+
+  it.each([
+    [
+      'inventory-product',
+      [
+        ['재고 상품 관리', 5],
+        ['상품 입출고', 2],
+        ['바코드 관리', 2],
+        ['창고 재고 관리', 5],
+        ['입고예정일 관리', 1],
+        ['공급처 발주', 5],
+        ['재고 조사', 1],
+        ['상품 매칭', 3],
+        ['실측·3D', 2],
+      ],
+    ],
+    [
+      'product-management',
+      [
+        ['상품', 5],
+        ['분류·태그', 2],
+        ['채널 노출', 2],
+        ['디지털 상품', 2],
+        ['기록·휴지통', 2],
+      ],
+    ],
+  ])(
+    '%s 는 묶음으로 나뉘고 화면이 없는 항목은 준비중으로만 남는다',
+    (id, groups) => {
+      const children = getMenuById(id)?.children ?? [];
+      const leaves = children.flatMap((group) => group.children ?? []);
+
+      expect(
+        children.map((group) => [group.title, group.children?.length])
+      ).toEqual(groups);
+      expect(
+        leaves.every(
+          (item) => Boolean(item.path) !== Boolean(item.isComingSoon)
+        )
+      ).toBe(true);
+    }
+  );
 });

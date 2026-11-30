@@ -273,49 +273,85 @@ const allMenus: MainMenu[] = [
     icon: 'ShoppingBag',
     defaultPath: '/mall/products-list',
     children: [
-      { id: 'product-dashboard', title: '대시보드' },
-      { id: 'product-list', title: '목록', path: '/mall/products-list' },
       {
-        id: 'product-registration',
-        title: '등록',
-        path: '/mall/product-registration',
-      },
-      { id: 'product-drafts', title: '작성중인 상품', path: '/mall/my-drafts' },
-      {
-        id: 'product-bulk-sessions',
-        title: '엑셀 일괄 등록/수정',
-        path: '/mall/bulk-sessions',
-      },
-      {
-        id: 'product-category',
-        title: '분류/카테고리',
-        path: '/mall/categories',
-      },
-      { id: 'product-tags', title: '태그', path: '/mall/tags' },
-      {
-        id: 'channel-listings',
-        title: '채널 노출 관리',
-        path: '/mall/channel-listings',
-        hasQuarantineBadge: true,
-      },
-      {
-        id: 'channel-categories',
-        title: '채널 카테고리',
-        path: '/mall/channel-categories',
-      },
-      { id: 'product-display', title: '진열' },
-      { id: 'deleted-products', title: '휴지통(삭제상품 관리)' },
-      { id: 'product-bulk', title: '일괄 작업', path: '/mall/bulk' },
-      { id: 'product-audit', title: '감사 이력', path: '/mall/audit' },
-      {
-        id: 'digital-assets',
-        title: '디지털 자산',
-        path: '/mall/digital-assets',
+        id: 'product-items',
+        title: '상품',
+        children: [
+          {
+            id: 'product-list',
+            title: '상품 목록',
+            path: '/mall/products-list',
+          },
+          {
+            id: 'product-registration',
+            title: '상품 등록',
+            path: '/mall/product-registration',
+          },
+          {
+            id: 'product-drafts',
+            title: '작성중인 상품',
+            path: '/mall/my-drafts',
+          },
+          {
+            id: 'product-bulk-sessions',
+            title: '엑셀 일괄 등록/수정',
+            path: '/mall/bulk-sessions',
+          },
+          { id: 'product-bulk', title: '일괄 작업', path: '/mall/bulk' },
+        ],
       },
       {
-        id: 'digital-ownerships',
-        title: '디지털 사용권',
-        path: '/mall/ownerships',
+        id: 'product-taxonomy',
+        title: '분류·태그',
+        children: [
+          {
+            id: 'product-category',
+            title: '분류/카테고리',
+            path: '/mall/categories',
+          },
+          { id: 'product-tags', title: '태그', path: '/mall/tags' },
+        ],
+      },
+      {
+        id: 'product-channel',
+        title: '채널 노출',
+        children: [
+          {
+            id: 'channel-listings',
+            title: '채널 노출 관리',
+            path: '/mall/channel-listings',
+            hasQuarantineBadge: true,
+          },
+          {
+            id: 'channel-categories',
+            title: '채널 카테고리',
+            path: '/mall/channel-categories',
+          },
+        ],
+      },
+      {
+        id: 'product-digital',
+        title: '디지털 상품',
+        children: [
+          {
+            id: 'digital-assets',
+            title: '디지털 자산',
+            path: '/mall/digital-assets',
+          },
+          {
+            id: 'digital-ownerships',
+            title: '디지털 사용권',
+            path: '/mall/ownerships',
+          },
+        ],
+      },
+      {
+        id: 'product-records',
+        title: '기록·휴지통',
+        children: [
+          { id: 'product-audit', title: '감사 이력', path: '/mall/audit' },
+          { id: 'deleted-products', title: '휴지통', isComingSoon: true },
+        ],
       },
     ],
   },
@@ -326,149 +362,179 @@ const allMenus: MainMenu[] = [
     defaultPath: '/inventory/status', // 첫 번째 페이지
     children: [
       {
-        id: 'inventory-status',
-        title: '재고 현황',
-        path: '/inventory/status',
-      },
-      {
-        id: 'inventory-skus',
-        title: 'SKU 마스터 관리',
-        path: '/inventory/skus',
-      },
-      {
-        id: 'inventory-sku-groups',
-        title: 'SKU 그룹 관리',
-        path: '/inventory/sku-groups',
-      },
-      {
-        id: 'inventory-movement',
-        title: '재고 이동',
-        path: '/inventory/movement',
-      },
-      {
-        id: 'inventory-reservations',
-        title: '재고 예약',
-        path: '/inventory/reservations',
-      },
-      {
-        id: 'inventory-stocktaking',
-        title: '재고 실사',
-        path: '/inventory/stocktaking',
-      },
-      {
-        id: 'inventory-device-work',
-        title: '기기 확인할 일',
-        path: '/inventory/device-work',
-      },
-      {
-        id: 'inventory-purchase-orders',
-        title: '발주관리',
-        path: '/inventory/purchase-orders',
-      },
-      {
-        id: 'inventory-replenishment',
-        title: '보충 제안',
-        path: '/inventory/replenishment',
-      },
-      {
-        id: 'inventory-replenishment-rules',
-        title: '보충 규칙',
-        path: '/inventory/replenishment/rules',
-      },
-      {
-        id: 'inventory-inbound',
-        title: '입고 관리',
-        path: '/inventory/inbound',
-      },
-      {
-        id: 'inventory-inbound-shipments',
-        title: '선적 입고',
-        path: '/inventory/inbound-shipments',
-      },
-      {
-        id: 'inventory-suppliers',
-        title: '공급처 관리',
-        path: '/inventory/suppliers',
-      },
-      {
-        id: 'inventory-supplier-categories',
-        title: '공급처 분류',
-        path: '/inventory/supplier-categories',
-      },
-      {
-        id: 'inventory-locations',
-        title: '로케이션 관리',
-        path: '/inventory/locations',
-      },
-      {
-        id: 'inventory-warehouses',
-        title: '창고 관리',
-        path: '/inventory/warehouses',
-      },
-      {
-        id: 'inventory-delivery-profiles',
-        title: '배송 프로필',
-        path: '/inventory/delivery-profiles',
-      },
-      {
-        id: 'inventory-sku-field-capture',
-        title: '실측 작업 현황',
-        path: '/inventory/sku-field-capture',
-      },
-      {
-        id: 'inventory-sku-3d-models',
-        title: '3D 업로드 현황',
-        path: '/inventory/sku-3d-models',
-      },
-      {
-        id: 'inventory-holders',
-        title: '재고 소유자 관리',
-        path: '/inventory/holders',
-      },
-      {
-        id: 'product-matching',
-        title: '상품 매칭',
-        path: '/matching/products',
-      },
-      {
-        id: 'variant-matching',
-        title: '옵션 매칭',
-        path: '/matching/variants',
-      },
-      {
-        id: 'legacy-ignored-matching',
-        title: '레거시 매칭 감사',
-        path: '/matching/legacy-ignored',
-      },
-      {
-        id: 'product-registration',
-        title: '상품 등록',
-        path: '/inventory/product-registration',
-      },
-      {
-        id: 'purchase-order',
-        title: '발주',
+        id: 'inventory-sku',
+        title: '재고 상품 관리',
         children: [
-          { id: 'domestic-po', title: '발주리스트 (국내)' },
-          { id: 'overseas-po', title: '발주리스트 (해외)' },
-          { id: 'create-po', title: '발주 생성' },
+          {
+            id: 'inventory-status',
+            title: '재고 현황',
+            path: '/inventory/status',
+          },
+          {
+            id: 'inventory-skus',
+            title: 'SKU 마스터 관리',
+            path: '/inventory/skus',
+          },
+          {
+            id: 'inventory-sku-groups',
+            title: 'SKU 그룹 관리',
+            path: '/inventory/sku-groups',
+          },
+          {
+            id: 'product-registration',
+            title: '상품 등록',
+            path: '/inventory/product-registration',
+          },
+          {
+            id: 'inventory-reservations',
+            title: '재고 예약',
+            path: '/inventory/reservations',
+          },
         ],
       },
       {
         id: 'product-inout',
         title: '상품 입출고',
         children: [
-          { id: 'domestic-receiving', title: '입고리스트 (국내)' },
-          { id: 'overseas-receiving', title: '입고리스트 (해외)' },
-          { id: 'individual-inout', title: '개별 입/출고' },
+          {
+            id: 'inventory-inbound',
+            title: '입고 관리',
+            path: '/inventory/inbound',
+          },
+          {
+            id: 'inventory-device-work',
+            title: '기기 확인할 일',
+            path: '/inventory/device-work',
+          },
         ],
       },
       {
         id: 'barcode-management',
         title: '바코드 관리',
         children: [
-          { id: 'product-barcode', title: '상품 바코드' },
-          { id: 'location-barcode', title: '위치 바코드' },
+          { id: 'product-barcode', title: '상품 바코드', isComingSoon: true },
+          { id: 'location-barcode', title: '위치 바코드', isComingSoon: true },
+        ],
+      },
+      {
+        id: 'inventory-warehouse',
+        title: '창고 재고 관리',
+        children: [
+          {
+            id: 'inventory-warehouses',
+            title: '창고 관리',
+            path: '/inventory/warehouses',
+          },
+          {
+            id: 'inventory-locations',
+            title: '로케이션 관리',
+            path: '/inventory/locations',
+          },
+          {
+            id: 'inventory-movement',
+            title: '재고 이동',
+            path: '/inventory/movement',
+          },
+          {
+            id: 'inventory-holders',
+            title: '재고 소유자 관리',
+            path: '/inventory/holders',
+          },
+          {
+            id: 'inventory-delivery-profiles',
+            title: '배송 프로필',
+            path: '/inventory/delivery-profiles',
+          },
+        ],
+      },
+      {
+        id: 'inventory-expected',
+        title: '입고예정일 관리',
+        children: [
+          {
+            id: 'inventory-inbound-shipments',
+            title: '선적 입고',
+            path: '/inventory/inbound-shipments',
+          },
+        ],
+      },
+      {
+        id: 'purchase-order',
+        title: '공급처 발주',
+        children: [
+          {
+            id: 'inventory-purchase-orders',
+            title: '발주관리',
+            path: '/inventory/purchase-orders',
+          },
+          {
+            id: 'inventory-replenishment',
+            title: '보충 제안',
+            path: '/inventory/replenishment',
+          },
+          {
+            id: 'inventory-replenishment-rules',
+            title: '보충 규칙',
+            path: '/inventory/replenishment/rules',
+          },
+          {
+            id: 'inventory-suppliers',
+            title: '공급처 관리',
+            path: '/inventory/suppliers',
+          },
+          {
+            id: 'inventory-supplier-categories',
+            title: '공급처 분류',
+            path: '/inventory/supplier-categories',
+          },
+        ],
+      },
+      {
+        id: 'inventory-count',
+        title: '재고 조사',
+        children: [
+          {
+            id: 'inventory-stocktaking',
+            title: '재고 실사',
+            path: '/inventory/stocktaking',
+          },
+        ],
+      },
+      {
+        id: 'inventory-matching',
+        title: '상품 매칭',
+        children: [
+          {
+            id: 'product-matching',
+            title: '상품 매칭',
+            path: '/matching/products',
+          },
+          {
+            id: 'variant-matching',
+            title: '옵션 매칭',
+            path: '/matching/variants',
+          },
+          {
+            id: 'legacy-ignored-matching',
+            title: '레거시 매칭 감사',
+            path: '/matching/legacy-ignored',
+          },
+        ],
+      },
+      {
+        id: 'inventory-measure',
+        title: '실측·3D',
+        children: [
+          {
+            id: 'inventory-sku-field-capture',
+            title: '실측 작업 현황',
+            path: '/inventory/sku-field-capture',
+          },
+          {
+            id: 'inventory-sku-3d-models',
+            title: '3D 업로드 현황',
+            path: '/inventory/sku-3d-models',
+          },
         ],
       },
     ],
