@@ -125,13 +125,14 @@ async function printAfterJoin(deps: JoinDeps, shipmentId: string, printable: boo
       message: `${lead} 이 PC 에는 송장 프린터가 없어요 — 프린터 있는 자리에서 송장을 출력해야 피킹할 수 있어요.`,
     };
   }
+  const target = deps.printer;
   try {
     const label = await printOneLabel(
       {
-        fetchLabel: (id) => fetchWaybillLabel(deps.api, id),
+        fetchLabel: (id) => fetchWaybillLabel(deps.api, id, target),
         confirm: (id, fingerprint) => confirmLabelPrinted(deps.api, id, fingerprint),
         print: deps.print,
-        target: deps.printer,
+        target,
       },
       shipmentId,
     );

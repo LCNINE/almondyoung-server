@@ -224,6 +224,19 @@ describe('BatchLabelPrintButton', () => {
     expect(screen.getByText('«보냄»은 인쇄 대기열이 받았다는 뜻이에요. 종이 4장이 나왔는지 프린터에서 확인해 주세요.')).toBeInTheDocument();
   });
 
+  it('드라이버가 거절하면 전원·연결이 아니라 거절 사유만 알린다', async () => {
+    mount({
+      workItems: [{ id: '1', shipmentId: 'a', status: 'queued' }],
+      print: async () => {
+        throw new PrinterError('printer paper too small: 800x400, label 800x984');
+      },
+    });
+    await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '인쇄' }));
+    const alert = await screen.findByText(/드라이버의 용지가 송장보다 작아요/);
+    expect(alert.closest('[role="alert"]')).not.toHaveTextContent('프린터로 보내지 못했어요');
+  });
+
   it('한 장도 못 찍었으면 이 기기 인쇄 기록을 남기지 않는다', async () => {
     const { prefs } = mount({
       workItems: [{ id: '1', shipmentId: 'a', status: 'queued' }],

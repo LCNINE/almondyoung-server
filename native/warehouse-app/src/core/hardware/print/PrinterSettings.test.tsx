@@ -123,3 +123,69 @@ describe('PrinterSettings 라벨 칸·두 절', () => {
     expect(printLbl).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('인쇄 방식', () => {
+  const mode = () => screen.getByLabelText('송장 프린터 인쇄 방식');
+
+  it('송장 칸에만 있고 처음은 지금 방식이다', () => {
+    const { unmount } = render(<PrinterSettings slot="waybill" prefs={createMemoryPrefs()} print={vi.fn()} />);
+    expect(mode()).toHaveValue('zpl');
+    unmount();
+    render(<PrinterSettings slot="label" prefs={createMemoryPrefs()} print={vi.fn()} />);
+    expect(screen.queryByLabelText(/인쇄 방식/)).toBeNull();
+  });
+
+  it('드라이버를 골라 저장하면 driver:// 로 남는다', async () => {
+    const prefs = createMemoryPrefs({ [LABEL_PRINTER_KEY]: 'spooler://XP' });
+    render(<PrinterSettings slot="waybill" prefs={prefs} print={vi.fn()} />);
+    await userEvent.selectOptions(mode(), 'driver');
+    await userEvent.click(screen.getByRole('button', { name: '송장 프린터 저장' }));
+    expect(prefs.get(LABEL_PRINTER_KEY)).toBe('driver://XP');
+  });
+
+  it('이름만 고쳐 저장해도 고른 방식이 남는다', async () => {
+    const prefs = createMemoryPrefs({ [LABEL_PRINTER_KEY]: 'driver://XP' });
+    render(<PrinterSettings slot="waybill" prefs={prefs} print={vi.fn()} />);
+    expect(mode()).toHaveValue('driver');
+    expect(screen.getByLabelText('송장 프린터 이름')).toHaveValue('XP');
+    await userEvent.type(screen.getByLabelText('송장 프린터 이름'), '2');
+    await userEvent.click(screen.getByRole('button', { name: '송장 프린터 저장' }));
+    expect(prefs.get(LABEL_PRINTER_KEY)).toBe('driver://XP2');
+  });
+
+  it.each(['tcp://10.0.0.5', 'driver://tcp://10.0.0.5'])('네트워크 주소(%s)에 드라이버를 고르면 저장하지 않고 알린다', async (address) => {
+    const prefs = createMemoryPrefs({ [LABEL_PRINTER_KEY]: 'spooler://XP' });
+    const print = vi.fn();
+    render(<PrinterSettings slot="waybill" prefs={prefs} print={print} />);
+    await userEvent.clear(screen.getByLabelText('송장 프린터 이름'));
+    await userEvent.type(screen.getByLabelText('송장 프린터 이름'), address);
+    await userEvent.selectOptions(mode(), 'driver');
+    for (const name of ['송장 프린터 저장', '송장 프린터 테스트 인쇄']) {
+      await userEvent.click(screen.getByRole('button', { name }));
+      expect(screen.getByRole('alert')).toHaveTextContent('네트워크 주소는 지금 방식(ZPL)으로만 쓸 수 있어요.');
+    }
+    expect(prefs.get(LABEL_PRINTER_KEY)).toBe('spooler://XP');
+    expect(print).not.toHaveBeenCalled();
+  });
+
+  it('드라이버 테스트 인쇄는 시험 그림을 보낸다', async () => {
+    const prefs = createMemoryPrefs({ [LABEL_PRINTER_KEY]: 'driver://XP' });
+    const print = vi.fn(async () => {});
+    render(<PrinterSettings slot="waybill" prefs={prefs} print={print} />);
+    await userEvent.click(screen.getByRole('button', { name: '송장 프린터 테스트 인쇄' }));
+    const [target, data] = print.mock.calls[0] as unknown as [string, string];
+    expect(target).toBe('driver://XP');
+    expect(atob(data).startsWith('BM')).toBe(true);
+  });
+
+  it('드라이버가 거절하면 전원·연결이 아니라 거절 사유만 알린다', async () => {
+    const prefs = createMemoryPrefs({ [LABEL_PRINTER_KEY]: 'driver://XP' });
+    const print = vi.fn(async () => {
+      throw new PrinterError('printer paper too small: 800x400, label 800x984');
+    });
+    render(<PrinterSettings slot="waybill" prefs={prefs} print={print} />);
+    await userEvent.click(screen.getByRole('button', { name: '송장 프린터 테스트 인쇄' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/^드라이버의 용지가 송장보다 작아요\. 프린터 기본 설정에서 용지 크기를 확인해 주세요\.$/);
+  });
+});

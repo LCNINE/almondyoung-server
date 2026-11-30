@@ -12,6 +12,7 @@ import { useUnsavedWork } from '../../core/operations/useUnsavedWork';
 import {
   NO_PRINTER_MESSAGE,
   PRINTER_FAILURE_MESSAGE,
+  driverRefusalText,
   printRaw,
   readLabelPrinter,
   type PrintRaw,
@@ -208,7 +209,7 @@ export function BatchLabelPrintButton({
         shipmentIds,
         target,
         print,
-        fetchLabel: (id) => fetchWaybillLabel(api, id),
+        fetchLabel: (id) => fetchWaybillLabel(api, id, target),
         confirm: (id, fingerprint) => confirmLabelPrinted(api, id, fingerprint),
         onProgress: (done, total) => setPhase({ kind: 'running', done, total }),
         shouldStop: () => stopRequested.current,
@@ -333,7 +334,7 @@ export function BatchLabelPrintButton({
           )}
           {phase.result.printerError !== undefined && (
             <p role="alert">
-              {PRINTER_FAILURE_MESSAGE}
+              {driverRefusalText(phase.result.printerError) === null && PRINTER_FAILURE_MESSAGE}
               <PrinterFailureDetail detail={phase.result.printerError} />
             </p>
           )}

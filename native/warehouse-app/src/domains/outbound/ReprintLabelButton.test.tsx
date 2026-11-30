@@ -93,6 +93,19 @@ describe('ReprintLabelButton', () => {
     expect(alert).toHaveTextContent('OpenPrinterW failed: 1801');
   });
 
+  it('드라이버가 거절하면 원문 없이 사유만 보인다', async () => {
+    mount({
+      respond: async () => label,
+      print: async () => {
+        throw new PrinterError('printer paper too small: 800x400, label 800x984');
+      },
+    });
+    await userEvent.click(screen.getByRole('button', { name: '송장 재출력' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('드라이버의 용지가 송장보다 작아요');
+    expect(alert).not.toHaveTextContent('printer paper');
+  });
+
   it('프린터 미설정이면 API 를 부르지 않고 안내한다', async () => {
     const { paths } = mount({ respond: async () => label, printer: null });
     await userEvent.click(screen.getByRole('button', { name: '송장 재출력' }));
