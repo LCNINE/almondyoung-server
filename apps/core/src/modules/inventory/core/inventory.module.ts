@@ -11,6 +11,8 @@ import { InventoryController } from './controllers/inventory.controller';
 import { LocationController } from './controllers/location.controller';
 import { SkuManagersController, ManagerSkusController } from './controllers/sku-managers.controller';
 import { ReservationController } from './controllers/reservation.controller';
+import { ReservationOrderCandidatesReader } from './readers/reservation-order-candidates.reader';
+import { ReservationOrderCandidatesService } from './services/reservation-order-candidates.service';
 import { HolderController } from './controllers/holder.controller';
 import { LedgerReconciliationController } from './controllers/ledger-reconciliation.controller';
 
@@ -54,6 +56,8 @@ import { StockEventStore } from './repositories/stock-event.store';
     { provide: LOCATION_RESOLUTION_STRATEGY, useClass: FifoLocationStrategy },
     LedgerReconciliationService,
     FulfillmentReservationReconciliationService,
+    ReservationOrderCandidatesReader,
+    ReservationOrderCandidatesService,
     InventoryIdempotencyService,
     HolderService,
     BatchControlledStockGuard,

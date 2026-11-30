@@ -4,6 +4,9 @@ import { RequirePermission } from '@app/authorization';
 import { UnifiedReservationService } from '../../shared/services/unified-reservation.service';
 import { FulfillmentReservationReconciliationService } from '../services/fulfillment-reservation-reconciliation.service';
 import { ReservationDto, ReservationSummaryDto } from '../dto/reservation/reservation-response.dto';
+import { ReservationOrderCandidatesQueryDto } from '../dto/reservation/order-candidates-query.dto';
+import { ReservationOrderCandidatesResponseDto } from '../dto/reservation/order-candidates-response.dto';
+import { ReservationOrderCandidatesService } from '../services/reservation-order-candidates.service';
 
 @ApiTags('Inventory - Reservations')
 @Controller('inventory/reservations')
@@ -11,7 +14,19 @@ export class ReservationController {
   constructor(
     private readonly unifiedReservation: UnifiedReservationService,
     private readonly reconciliation: FulfillmentReservationReconciliationService,
+    private readonly orderCandidates: ReservationOrderCandidatesService,
   ) {}
+
+  @RequirePermission('inventory.stock.read')
+  @Get('order-candidates')
+  @ApiOperation({ summary: '주문번호와 일치하는 판매주문·출고주문 후보 조회' })
+  @ApiResponse({ status: 200, type: ReservationOrderCandidatesResponseDto })
+  @ApiResponse({ status: 403, description: '재고 조회 권한이 없습니다.' })
+  async getOrderCandidates(
+    @Query() query: ReservationOrderCandidatesQueryDto,
+  ): Promise<ReservationOrderCandidatesResponseDto> {
+    return this.orderCandidates.list(query);
+  }
 
   /**
    * 특정 Target의 예약 조회
