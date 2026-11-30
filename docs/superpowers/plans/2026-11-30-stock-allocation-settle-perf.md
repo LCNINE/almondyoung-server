@@ -206,6 +206,8 @@ id 순 잠금을 잡은 뒤** 쓰기 한 문장을 보낸다(이미 쥔 행이�
 
 ### Task 5: ① 원장 경로 — 키 잠금을 쥔 채 부르면 어림이 곧 계획이다
 
+> 사용자 결정(2026-11-30): 찢긴 읽기의 틈 때문에 걷어 냈다. 원장 경로도 develop 처럼 어림 + 잠금 아래 다시 계산을 지난다.
+
 **Files:**
 - Modify: `stock-availability-lock.ts`(새 가드), `allocation-settler.ts`(`SettleOptions`, `settle`, `settleAfterLedger`), `stock-allocation.port.ts`(문서)
 - Test: `allocation-settler.integration.spec.ts`, 새 `apps/core/src/modules/inventory/shared/locks/stock-availability-lock.integration.spec.ts`

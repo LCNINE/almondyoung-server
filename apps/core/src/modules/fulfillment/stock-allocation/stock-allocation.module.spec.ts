@@ -28,16 +28,13 @@ describe('StockAllocationModule', () => {
     expect(moduleRef.get(StockAllocationPort)).toBe(moduleRef.get(StockAllocationSettler));
   });
 
-  it('settleAfterLedger 는 원장 사유·sellableByCaller·keyLocksHeldByCaller 로 settle 을 부른다', async () => {
+  it('settleAfterLedger 는 원장 사유·sellableByCaller 로 settle 을 부른다', async () => {
     const settler = new StockAllocationSettler({} as never, {} as never);
     const settle = jest.spyOn(settler, 'settle').mockResolvedValue({ changed: [], releasedStrays: 0 });
     const tx = {} as DbTx;
     const keys = [{ warehouseId: 'w', skuId: 's' }];
     await settler.settleAfterLedger(keys, 'evt-1', tx);
-    expect(settle).toHaveBeenCalledWith(keys, { kind: 'ledger', eventId: 'evt-1' }, tx, {
-      sellableByCaller: true,
-      keyLocksHeldByCaller: true,
-    });
+    expect(settle).toHaveBeenCalledWith(keys, { kind: 'ledger', eventId: 'evt-1' }, tx, { sellableByCaller: true });
   });
 });
 
