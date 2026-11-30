@@ -177,6 +177,13 @@ export class BatchResultItemDto {
 
 export type WaybillActor = { id: string; roles: string[] };
 
+export class WaybillLabelQueryDto {
+  @ApiPropertyOptional({ enum: ['zpl', 'bmp'], default: 'zpl', description: 'bmp 는 윈도우 드라이버 인쇄용 그림' })
+  @IsOptional()
+  @IsIn(['zpl', 'bmp'])
+  format?: 'zpl' | 'bmp';
+}
+
 export class WaybillLabelResponseDto {
   @ApiProperty()
   waybillId: string;
@@ -184,13 +191,15 @@ export class WaybillLabelResponseDto {
   @ApiProperty()
   trackingNo: string;
 
-  @ApiProperty({ enum: ['zpl'] })
-  format: 'zpl';
+  @ApiProperty({ enum: ['zpl', 'bmp'] })
+  format: 'zpl' | 'bmp';
 
-  @ApiProperty({ description: '프린터에 그대로 보낼 ZPL (ASCII)' })
+  @ApiProperty({
+    description: 'zpl: 프린터에 그대로 보낼 ZPL (ASCII). bmp: 쪽마다 1비트 BMP 하나를 base64 로 적고 줄바꿈으로 이음',
+  })
   data: string;
 
-  @ApiProperty({ description: '쪽 수 — data 안의 ^XA…^XZ 개수. 품목이 4줄을 넘는 FS 는 2 이상' })
+  @ApiProperty({ description: '쪽 수 — data 안의 ^XA…^XZ 또는 그림 개수. 품목이 4줄을 넘는 FS 는 2 이상' })
   pages: number;
 
   @ApiProperty({

@@ -41,7 +41,7 @@ describeIfDb('송장 스캔 — 결품 (스펙 §10.5·§9, PR 4)', () => {
       const spare = await seedSpareStock(tx, box, 5);
       const { trackingNo } = await promoteToCarrierWaybill(tx, box);
       const labels = assembleLabels(ambientDbService(tx));
-      const { fingerprint } = await labels.render.render(box.shipmentId, tx);
+      const { fingerprint } = await labels.render.render(box.shipmentId, 'zpl', tx);
       await labels.confirm.confirm(box.shipmentId, fingerprint, { id: box.actorId }, tx);
       await report(2);
       const found = await readerFor(tx).byTrackingNo(trackingNo);

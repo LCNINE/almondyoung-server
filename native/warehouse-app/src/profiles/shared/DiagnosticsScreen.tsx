@@ -4,12 +4,13 @@ import { useState } from 'react';
 import { Button } from '../../core/design/Button';
 import { useScanner, useScanEmit } from '../../core/hardware/scan/useScanner';
 import { scanWithCamera } from '../../core/hardware/scan/camera';
-import { renderTestLabel, renderTestLabel50x30 } from '../../core/hardware/print/zpl';
+import { testLabelFor } from '../../core/hardware/print/testImage';
 import {
   NO_LABEL_PRINTER_MESSAGE,
   NO_PRINTER_MESSAGE,
   PRINTER_FAILURE_MESSAGE,
   PrinterError,
+  driverRefusalText,
   printRaw,
   printerFailureText,
   printRawLabel,
@@ -102,16 +103,12 @@ export function PrinterDiagnostics({
       onStatus(empty);
       return;
     }
-    const zpl =
-      slot === 'label'
-        ? renderTestLabel50x30()
-        : renderTestLabel({ title: 'ALMOND WMS', barcode: '8801234' });
     try {
-      await prints[slot](target, zpl);
+      await prints[slot](target, testLabelFor(slot, target));
       onStatus(`${title} 테스트를 인쇄 대기열로 보냈어요. 종이가 나왔는지 프린터에서 확인해 주세요.`);
     } catch (e) {
       const detail = e instanceof PrinterError ? e.detail : String(e);
-      onStatus(`${PRINTER_FAILURE_MESSAGE} ${printerFailureText(detail)}`);
+      onStatus(driverRefusalText(detail) ?? `${PRINTER_FAILURE_MESSAGE} ${printerFailureText(detail)}`);
     }
   };
   return (

@@ -83,4 +83,17 @@ describe('PrinterDiagnostics', () => {
     expect(onStatus).toHaveBeenCalledWith(expect.stringContaining('송장 프린터가 설정되지 않았어요'));
     expect(prints.waybill).not.toHaveBeenCalled();
   });
+
+  it('드라이버 대상이면 시험 그림을 보내고, 거절 사유만 알린다', async () => {
+    const failing = vi.fn(async (_target: string, _text: string) => {
+      throw new PrinterError('printer resolution mismatch: printer 300dpi, label 203dpi');
+    });
+    const prints = { waybill: failing, label: vi.fn(async (_target: string, _text: string) => {}) };
+    const onStatus = vi.fn();
+    const prefs = createMemoryPrefs({ [LABEL_PRINTER_KEY]: 'driver://XP' });
+    render(<PrinterDiagnostics onStatus={onStatus} prefs={prefs} prints={prints} />);
+    await userEvent.click(screen.getByRole('button', { name: '송장 프린터 테스트 인쇄' }));
+    expect(atob(failing.mock.calls[0][1]).startsWith('BM')).toBe(true);
+    expect(onStatus.mock.calls[0][0]).toMatch(/^이 프린터 해상도에서는/);
+  });
 });

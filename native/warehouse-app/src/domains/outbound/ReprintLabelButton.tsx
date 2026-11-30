@@ -8,6 +8,7 @@ import {
   NO_PRINTER_MESSAGE,
   PrinterError,
   printRaw,
+  driverRefusalText,
   readLabelPrinter,
   type PrintRaw,
 } from '../../core/hardware/print/labelPrinter';
@@ -57,7 +58,7 @@ export function ReprintLabelButton({
     try {
       const label = await printOneLabel(
         {
-          fetchLabel: (id) => fetchWaybillLabel(api, id),
+          fetchLabel: (id) => fetchWaybillLabel(api, id, target),
           confirm: (id, fingerprint) => confirmLabelPrinted(api, id, fingerprint),
           print,
           target,
@@ -69,7 +70,7 @@ export function ReprintLabelButton({
       setStatus({
         kind: 'error',
         text: labelErrorMessage(error),
-        detail: error instanceof PrinterError ? error.detail : undefined,
+        detail: error instanceof PrinterError && driverRefusalText(error.detail) === null ? error.detail : undefined,
       });
     } finally {
       running.current = false;

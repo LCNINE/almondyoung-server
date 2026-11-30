@@ -3,6 +3,7 @@ import { createMemoryPrefs } from '../../data/devicePrefs';
 import {
   LABEL_PRINTER_KEY,
   PrinterError,
+  printModeOf,
   printRaw,
   printRawLabel,
   BARCODE_LABEL_PRINTER_KEY,
@@ -116,5 +117,75 @@ describe('프린터 칸 둘', () => {
     await expect(printRawLabel('spooler://L', '^XA^XZ')).rejects.toBeInstanceOf(PrinterError);
     expect(lastPrintFailed('label')).toBe(true);
     expect(lastPrintFailed('waybill')).toBe(false);
+  });
+});
+
+describe('인쇄 방식', () => {
+  beforeEach(() => invokeMock.mockReset());
+
+  it('드라이버를 고르면 driver:// 로 저장하고 이름만 되돌린다', () => {
+    const prefs = createMemoryPrefs();
+    writePrinter(prefs, 'waybill', ' XP-DT108B ', 'driver');
+    expect(prefs.get(LABEL_PRINTER_KEY)).toBe('driver://XP-DT108B');
+    expect(printerNameOf('driver://XP-DT108B')).toBe('XP-DT108B');
+  });
+
+  it('붙여 넣은 접두어가 겹치지 않고, 고른 방식이 이긴다', () => {
+    const prefs = createMemoryPrefs();
+    writePrinter(prefs, 'waybill', 'driver://XP', 'driver');
+    expect(prefs.get(LABEL_PRINTER_KEY)).toBe('driver://XP');
+    writePrinter(prefs, 'waybill', 'driver://XP', 'zpl');
+    expect(prefs.get(LABEL_PRINTER_KEY)).toBe('spooler://XP');
+  });
+
+  it('방식을 안 주면 지금처럼 spooler:// 다', () => {
+    const prefs = createMemoryPrefs();
+    writePrinter(prefs, 'waybill', 'XP');
+    expect(prefs.get(LABEL_PRINTER_KEY)).toBe('spooler://XP');
+  });
+
+  it.each([
+    [null, 'zpl'],
+    ['spooler://XP', 'zpl'],
+    ['tcp://10.0.0.5:9100', 'zpl'],
+    ['driver://XP', 'driver'],
+  ] as const)('%s 의 방식은 %s', (target, mode) => {
+    expect(printModeOf(target)).toBe(mode);
+  });
+
+  it('driver 대상은 쪽마다 그림 바이트로 풀어 print_image 를 부른다', async () => {
+    invokeMock.mockResolvedValueOnce(undefined);
+    await printRaw('driver://XP', `${btoa('BM1')}\n${btoa('BM\u00ff')}`);
+    expect(invokeMock).toHaveBeenCalledWith('print_image', {
+      target: 'driver://XP',
+      pages: [
+        [66, 77, 49],
+        [66, 77, 255],
+      ],
+    });
+    expect(lastPrintFailed()).toBe(false);
+  });
+
+  it('드라이버 실패도 PrinterError 와 상태바 실패로 남는다', async () => {
+    invokeMock.mockRejectedValueOnce('StartPage failed: x');
+    await expect(printRaw('driver://XP', btoa('BM'))).rejects.toBeInstanceOf(PrinterError);
+    expect(lastPrintFailed()).toBe(true);
+  });
+
+  it.each([
+    'printer resolution mismatch: printer 300dpi, label 203dpi',
+    'printer paper too small: 800x400, label 800x984',
+    'bad label image: too short',
+  ])('찍기 전 거절(%s)은 상태바의 프린터 실패로 남기지 않는다', async (detail) => {
+    invokeMock.mockResolvedValueOnce(undefined);
+    await printRaw('driver://XP', btoa('BM'));
+    invokeMock.mockRejectedValueOnce(detail);
+    await expect(printRaw('driver://XP', btoa('BM'))).rejects.toBeInstanceOf(PrinterError);
+    expect(lastPrintFailed()).toBe(false);
+  });
+
+  it('그림이 아닌 데이터는 프린터 명령을 부르지 않고 PrinterError', async () => {
+    await expect(printRaw('driver://XP', '^XA^XZ')).rejects.toBeInstanceOf(PrinterError);
+    expect(invokeMock).not.toHaveBeenCalled();
   });
 });

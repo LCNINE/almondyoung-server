@@ -7,8 +7,11 @@ import {
   WAYBILL_STALE_MESSAGE,
 } from '../../core/data/errorMessage';
 import {
+  LabelFormatError,
   PRINTER_FAILURE_MESSAGE,
   PrinterError,
+  driverRefusalText,
+  printModeOf,
   type PrintRaw,
 } from '../../core/hardware/print/labelPrinter';
 
@@ -80,8 +83,11 @@ export interface BatchWorkItem {
   status: string;
 }
 
-export function fetchWaybillLabel(api: ApiClient, shipmentId: string): Promise<WaybillLabel> {
-  return api.request<WaybillLabel>({ path: `/shipments/${shipmentId}/waybill/label` });
+/** 드라이버로 찍는 대상이면 그림을, 아니면 프린터 바이트를 받는다. */
+export function fetchWaybillLabel(api: ApiClient, shipmentId: string, target: string): Promise<WaybillLabel> {
+  const query = printModeOf(target) === 'driver' ? '?format=bmp' : '';
+
+  return api.request<WaybillLabel>({ path: `/shipments/${shipmentId}/waybill/label${query}` });
 }
 
 export function fetchBatchWorkItems(api: ApiClient, batchId: string): Promise<BatchWorkItem[]> {
@@ -135,7 +141,7 @@ function statusOf(error: unknown): number | undefined {
 }
 
 export function labelErrorMessage(error: unknown): string {
-  if (error instanceof PrinterError) return PRINTER_FAILURE_MESSAGE;
+  if (error instanceof PrinterError) return driverRefusalText(error.detail) ?? PRINTER_FAILURE_MESSAGE;
   if (error instanceof LabelConfirmError) {
     return error.reason instanceof ConflictError && /^LABEL_CONTENT_CHANGED:/.test(error.reason.message)
       ? '인쇄하는 사이 송장 내용이 바뀌었어요. 방금 나온 송장은 버리고 다시 인쇄해 주세요.'
@@ -174,10 +180,11 @@ export type LabelPrintDeps = {
   target: string;
 };
 
-/** 한 장. format 은 보지 않는다 — core 가 TSPL 로 옮겨도 앱을 다시 배포하지 않기 위해서다. */
+/** 한 장. format 은 그림인지만 본다 — core 가 ZPL 을 TSPL 로 옮겨도 앱을 다시 배포하지 않기 위해서다. */
 export async function printOneLabel(deps: LabelPrintDeps, shipmentId: string): Promise<WaybillLabel> {
   const label = await deps.fetchLabel(shipmentId);
   if (!label.data) throw new EmptyLabelError(`empty label for shipment ${shipmentId}`);
+  if ((label.format === 'bmp') !== (printModeOf(deps.target) === 'driver')) throw new LabelFormatError();
   await deps.print(deps.target, label.data);
   // 전송 성공 뒤에만 확인한다(스펙 §10.3). 실패해도 종이는 이미 나왔다 — 장수는 세고 «다시» 대상으로 남긴다.
   try {

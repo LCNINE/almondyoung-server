@@ -169,7 +169,7 @@ describeIfDb('송장 스캔 — 빠지는·빠진 박스 (스펙 §10.5, PR 3)',
         tx,
       );
       const { trackingNo } = await promoteToCarrierWaybill(tx, second);
-      const { fingerprint } = await labels.render.render(second.shipmentId, tx);
+      const { fingerprint } = await labels.render.render(second.shipmentId, 'zpl', tx);
       await labels.confirm.confirm(second.shipmentId, fingerprint, { id: second.actorId }, tx);
       // 출력은 예전에 일어났다 — 다시 계획된 작업 항목(현재 트랜잭션 시각)보다 앞선다.
       await tx

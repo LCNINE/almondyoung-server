@@ -26,6 +26,16 @@ describe('printerFailureReason', () => {
     ['empty printer name', '프린터 이름이 비어 있거나'],
     ['unrecognized target: foo', '프린터 이름이 비어 있거나'],
     ['spooler printing is only available on Windows', 'Windows PC 에서만'],
+    ['driver printing is only available on Windows', 'Windows PC 에서만'],
+    ['printer resolution mismatch: printer 300dpi, label 203dpi', '이 프린터 해상도에서는'],
+    ['printer paper too small: 800x400, label 800x984', '드라이버의 용지가 송장보다 작아요'],
+    ['bad label image: too short', '송장 그림을 읽지 못했어요'],
+    ['label format mismatch', '드라이버 인쇄를 지원하지 않아요'],
+    ['StartDoc failed: x', 'Windows 인쇄 대기열로 보내다 실패했어요'],
+    ['StartPage failed: x', 'Windows 인쇄 대기열로 보내다 실패했어요'],
+    ['StretchDIBits failed: x', 'Windows 인쇄 대기열로 보내다 실패했어요'],
+    ['EndPage failed: x', 'Windows 인쇄 대기열로 보내다 실패했어요'],
+    ['EndDoc failed: x', 'Windows 인쇄 대기열로 보내다 실패했어요'],
   ])('%s → 현장 문장', (detail, expected) => {
     expect(printerFailureReason(detail)).toContain(expected);
   });

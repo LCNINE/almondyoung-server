@@ -171,3 +171,19 @@ describe('joinBoxIntoBatch', () => {
     expect(outcome).toMatchObject({ kind: 'joined', print: 'no_printer' });
   });
 });
+
+it('드라이버 프린터면 합류 뒤 그림을 받아 보낸다', async () => {
+  const printed: string[] = [];
+  const { api, calls } = fakeApi((o) => {
+    if (o.path === '/shipments/s-1/waybills') return { status: 'registered', source: 'carrier', carrier: 'HANJIN', trackingNo: '4527' };
+    if (o.path.includes('/waybill/label?')) return { ...label, format: 'bmp', data: 'Qk0=' };
+    return {};
+  });
+  await joinBoxIntoBatch(
+    { api, print: async (target, data) => void printed.push(`${target} ${data}`), printer: 'driver://XP', newKey: () => 'k' },
+    'b-1',
+    candidate(),
+  );
+  expect(calls.map((c) => c.path)).toContain('/shipments/s-1/waybill/label?format=bmp');
+  expect(printed).toEqual(['driver://XP Qk0=']);
+});

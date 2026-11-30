@@ -1,3 +1,6 @@
+mod bmp;
+#[cfg(windows)]
+mod win_gdi;
 #[cfg(windows)]
 mod win_spooler;
 
@@ -108,6 +111,40 @@ pub fn print_raw(target: String, data: Vec<u8>) -> Result<(), String> {
     }
 }
 
+#[cfg(windows)]
+fn send_driver(name: &str, pages: &[bmp::Bmp]) -> Result<(), String> {
+    win_gdi::print(name, pages)
+}
+
+#[cfg(not(windows))]
+fn send_driver(_name: &str, _pages: &[bmp::Bmp]) -> Result<(), String> {
+    Err("driver printing is only available on Windows".into())
+}
+
+/// Print rendered label images (one 1-bit BMP per page) through the printer's own Windows driver,
+/// as a single job.
+#[tauri::command(async)]
+pub fn print_image(target: String, pages: Vec<Vec<u8>>) -> Result<(), String> {
+    let name = target
+        .strip_prefix("driver://")
+        .ok_or_else(|| format!("unrecognized target: {target}"))?;
+    if name.is_empty() {
+        return Err("empty printer name".into());
+    }
+    let parsed = pages
+        .iter()
+        .map(|page| bmp::parse(page))
+        .collect::<Result<Vec<_>, _>>()?;
+    let first = parsed.first().ok_or("nothing to print")?;
+    if parsed
+        .iter()
+        .any(|page| (page.width, page.height, page.dpi) != (first.width, first.height, first.dpi))
+    {
+        return Err("bad label image: pages differ in size".into());
+    }
+    send_driver(name, &parsed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,5 +253,15 @@ mod tests {
     #[test]
     fn rejects_an_empty_job() {
         assert!(print_raw("tcp://127.0.0.1:9100".into(), Vec::new()).is_err());
+    }
+
+    #[test]
+    fn print_image_rejects_bad_targets_and_empty_jobs() {
+        assert!(print_image("driver://XP".into(), Vec::new()).is_err());
+        assert!(print_image("driver://".into(), vec![vec![0]]).is_err());
+        assert!(print_image("spooler://XP".into(), vec![vec![0]]).is_err());
+        assert!(print_image("driver://XP".into(), vec![vec![0]])
+            .unwrap_err()
+            .starts_with("bad label image"));
     }
 }

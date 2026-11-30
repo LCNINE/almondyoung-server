@@ -201,6 +201,32 @@ describe('WaybillLabelManager.render — labelType 배선', () => {
     expect(label.data.match(/\^B2R/g)).toHaveLength(1); // ITF 는 첫 쪽에만
   });
 
+  it('format 을 안 주면 zpl 이다', async () => {
+    expect(await buildManager('FS').render('s1')).toMatchObject({ format: 'zpl' });
+  });
+
+  it('bmp 는 데이터만 다르고 지문·판차·쪽 수는 ZPL 과 같다', async () => {
+    const zpl = await buildManager('FS').render('s1');
+    const bmp = await buildManager('FS').render('s1', 'bmp');
+    expect(bmp).toEqual({ ...zpl, format: 'bmp', data: bmp.data });
+
+    const image = Buffer.from(bmp.data, 'base64');
+    expect(image.toString('ascii', 0, 2)).toBe('BM');
+    expect([image.readInt32LE(18), image.readInt32LE(22)]).toEqual([800, 984]);
+  });
+
+  it('bmp 도 FS 품목 5줄이면 쪽마다 한 줄씩 2줄이다', async () => {
+    const items = ['가', '나', '다', '라', '마'].map((n, i) => ({
+      locationCode: `A-0${i}`,
+      skuId: `k${i}`,
+      name: n,
+      quantity: 1,
+    }));
+    const label = await buildManager('FS', items).render('s1', 'bmp');
+    expect(label.pages).toBe(2);
+    expect(label.data.split('\n')).toHaveLength(2);
+  });
+
   it('지문과 판차 1(첫 판)을 싣는다', async () => {
     const label = await buildManager('FS').render('s1');
     expect(label).toMatchObject({ fingerprint: FINGERPRINT, revision: 1 });

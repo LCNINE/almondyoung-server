@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError, ConflictError } from '../../core/data/httpClient';
 import type { ApiClient } from '../../core/data/httpClient';
 import { createMemoryPrefs } from '../../core/data/devicePrefs';
-import { PrinterError } from '../../core/hardware/print/labelPrinter';
+import { LabelFormatError, PrinterError } from '../../core/hardware/print/labelPrinter';
 import {
   EmptyLabelError,
   LabelConfirmError,
@@ -51,13 +51,17 @@ describe('API 호출', () => {
     const api: ApiClient = {
       request: (async (o: { path: string }) => {
         paths.push(o.path);
-        return o.path.endsWith('/label') ? label('s1') : [];
+        return o.path.includes('/label') ? label('s1') : [];
       }) as unknown as ApiClient['request'],
     };
-    await fetchWaybillLabel(api, 's1');
+    await fetchWaybillLabel(api, 's1', 'spooler://XP');
+    await fetchWaybillLabel(api, 's1', 'tcp://10.0.0.5');
+    await fetchWaybillLabel(api, 's1', 'driver://XP');
     await fetchBatchWorkItems(api, 'b1');
     expect(paths).toEqual([
       '/shipments/s1/waybill/label',
+      '/shipments/s1/waybill/label',
+      '/shipments/s1/waybill/label?format=bmp',
       '/outbound-batches/b1/work-items',
     ]);
   });
@@ -347,5 +351,58 @@ describe('배치 인쇄 기록', () => {
     expect(readBatchPrintedAt(prefs, 'b1')).toBe('2026-09-27T00:12:00.000Z');
     expect(prefs.get('almondwms.labelPrinter.batch.b1')).toBe('2026-09-27T00:12:00.000Z');
     expect(readBatchPrintedAt(prefs, 'b2')).toBeNull();
+  });
+});
+
+describe('드라이버 인쇄의 형식 확인', () => {
+  const image = (id: string): WaybillLabel => ({ ...label(id), format: 'bmp', data: btoa('BM') });
+
+  it('driver 대상이 그림을 받으면 그대로 보내고 출력 확인을 남긴다', async () => {
+    const print = vi.fn(async () => {});
+    const confirm = vi.fn(async () => {});
+    await printOneLabel({ fetchLabel: async () => image('s1'), print, confirm, target: 'driver://XP' }, 's1');
+    expect(print).toHaveBeenCalledWith('driver://XP', btoa('BM'));
+    expect(confirm).toHaveBeenCalledWith('s1', 'f'.repeat(64));
+  });
+
+  it.each([
+    ['driver 대상에 ZPL 이 오면', 'driver://XP', label('s1')],
+    ['spooler 대상에 그림이 오면', 'spooler://XP', image('s1')],
+  ])('%s 찍지도 확인하지도 않는다', async (_name, target, got) => {
+    const print = vi.fn(async () => {});
+    const confirm = vi.fn(async () => {});
+    await expect(
+      printOneLabel({ fetchLabel: async () => got, print, confirm, target }, 's1')
+    ).rejects.toBeInstanceOf(LabelFormatError);
+    expect(print).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('배치는 첫 건에서 멈추고 나머지를 안 뽑은 것으로 남긴다', async () => {
+    const print = vi.fn(async () => {});
+    const result = await runBatchLabelPrint({
+      shipmentIds: ['a', 'b', 'c'],
+      target: 'driver://XP',
+      fetchLabel: async (id) => label(id),
+      confirm: async () => {},
+      print,
+    });
+    expect(result.printerError).toBe('label format mismatch');
+    expect(result.notAttempted).toEqual(['a', 'b', 'c']);
+    expect(print).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [new LabelFormatError(), '서버가 아직 드라이버 인쇄를 지원하지 않아요. 관리자에게 알려 주세요.'],
+    [
+      new PrinterError('printer resolution mismatch: printer 300dpi, label 203dpi'),
+      '이 프린터 해상도에서는 드라이버 인쇄를 쓸 수 없어요. 설정에서 지금 방식(ZPL)으로 바꾸거나 관리자에게 알려 주세요.',
+    ],
+    [
+      new PrinterError('printer paper too small: 800x400, label 800x984'),
+      '드라이버의 용지가 송장보다 작아요. 프린터 기본 설정에서 용지 크기를 확인해 주세요.',
+    ],
+  ])('프린터 전원 문제로 안내하지 않는다', (error, text) => {
+    expect(labelErrorMessage(error)).toBe(text);
   });
 });

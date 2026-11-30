@@ -23,7 +23,7 @@ describeIfDb('송장 상태 리더 (DB integration)', () => {
       expect((await labels.states.forShipment(box.shipmentId, tx))?.state).toBe('not_started');
       await startBatchFor(tx, box);
       expect((await labels.states.forShipment(box.shipmentId, tx))?.state).toBe('never_printed');
-      const { fingerprint } = await labels.render.render(box.shipmentId, tx);
+      const { fingerprint } = await labels.render.render(box.shipmentId, 'zpl', tx);
       await labels.confirm.confirm(box.shipmentId, fingerprint, { id: box.actorId }, tx);
       expect((await labels.states.forShipment(box.shipmentId, tx))?.state).toBe('current');
       const newCode = `MOVED-${randomUUID()}`;

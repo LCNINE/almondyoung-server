@@ -1,7 +1,12 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, UnauthorizedException } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse } from '@nestjs/swagger';
 import { User, RequirePermission } from '@app/authorization';
-import { ConfirmLabelPrintDto, LabelPrintConfirmationDto, WaybillLabelResponseDto } from './dto/waybill.dto';
+import {
+  ConfirmLabelPrintDto,
+  LabelPrintConfirmationDto,
+  WaybillLabelQueryDto,
+  WaybillLabelResponseDto,
+} from './dto/waybill.dto';
 import { WaybillLabelService } from './waybill-label.service';
 
 type AuthenticatedUser = { id?: string; userId?: string; sub?: string };
@@ -10,12 +15,12 @@ type AuthenticatedUser = { id?: string; userId?: string; sub?: string };
 export class WaybillLabelController {
   constructor(private readonly labels: WaybillLabelService) {}
 
-  // 한진 자체출력 운송장(ZPL). 부작용 없음 — 재출력은 같은 호출을 한 번 더(#913).
+  // 한진 자체출력 운송장. 기본은 ZPL, format=bmp 는 윈도우 드라이버 인쇄용 그림. 부작용 없음 — 재출력은 같은 호출을 한 번 더.
   @RequirePermission('fulfillment.shipment.read')
   @Get('shipments/:shipmentId/waybill/label')
   @ApiOkResponse({ type: WaybillLabelResponseDto })
-  label(@Param('shipmentId') shipmentId: string) {
-    return this.labels.renderLabel(shipmentId);
+  label(@Param('shipmentId') shipmentId: string, @Query() query: WaybillLabelQueryDto) {
+    return this.labels.renderLabel(shipmentId, query.format ?? 'zpl');
   }
 
   // 배치 카드의 «재출력 필요 N» 과 「실패·미인쇄만 다시」 대상(never_printed·reprint_required). 조회 전용.

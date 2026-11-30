@@ -23,7 +23,7 @@ export async function printWaybill(
   try {
     await printOneLabel(
       {
-        fetchLabel: (id) => fetchWaybillLabel(deps.api, id),
+        fetchLabel: (id) => fetchWaybillLabel(deps.api, id, target),
         confirm: (id, fingerprint) => confirmLabelPrinted(deps.api, id, fingerprint),
         print: deps.print,
         target,

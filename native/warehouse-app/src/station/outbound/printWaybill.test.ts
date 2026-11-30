@@ -49,4 +49,22 @@ describe('printWaybill — 지금의 단건 출력 경로(스펙 §6.2)', () => 
       message: PRINTER_FAILURE_MESSAGE,
     });
   });
+
+  it('드라이버를 고른 PC 는 그림을 받아 그 대상으로 보낸다', async () => {
+    const calls: string[] = [];
+    const print = vi.fn(async () => {});
+    const api = {
+      request: vi.fn(async (o: { method?: string; path: string }) => {
+        calls.push(`${o.method ?? 'GET'} ${o.path}`);
+        return { waybillId: 'wb', trackingNo: 'T', format: 'bmp', data: 'Qk0=', fingerprint: 'fp', revision: 1 };
+      }),
+    };
+    const prefs = createMemoryPrefs({ [LABEL_PRINTER_KEY]: 'driver://XP' });
+    expect(await printWaybill({ api: api as never, print, prefs }, 's-1')).toEqual({ ok: true });
+    expect(print).toHaveBeenCalledWith('driver://XP', 'Qk0=');
+    expect(calls).toEqual([
+      'GET /shipments/s-1/waybill/label?format=bmp',
+      'POST /shipments/s-1/waybill/label-prints',
+    ]);
+  });
 });
