@@ -16,19 +16,16 @@ import { readAllocationInputs, readCurrentAllocation, StockKey } from './allocat
  * (그 안에서 잡은 행 잠금·advisory 잠금이 풀린다 — `allocation-lock-facts.integration.spec.ts`) 넓혀 다시 잠근다.
  *
  * 멈춰 서지 않는다: 이 절차가 기다리는 것은 Postgres 잠금뿐이라 서로 다른 명령이 각자 제 상자를 쥔 채 상대를 기다리면
- * Postgres 가 한쪽을 끊는다(40P01). 끊긴 쪽은 409 `STOCK_ALLOCATION_BUSY` 로 답한다(`busyReason` 으로 까닭을 가른다).
- *  - `withAllocationLocks`: 40P01 로 중단되는 것은 savepoint 뿐이다 — 바깥 트랜잭션은 `rollback to` 뒤 멀쩡하다.
- *    savepoint 를 되돌리면 그 안에서 잡은 잠금이 풀려 상대가 지나갈 수 있으니 같은 씨앗으로 `DEADLOCK_RETRIES` 번 다시 한다.
- *    다시 해도 같은 교착이 날 수 있다 — savepoint 밖에서 쥔 잠금(원장 경로의 (SKU, 창고) 잠금, 입고 커널이 미리 잠근 상자)은
- *    다시 하는 동안에도 그대로라 고리가 그것을 지나면 깨지지 않는다. 그때는 BUSY(`deadlock`) 다.
- *  - `lockBoxesForStockChange`: savepoint 가 없어 40P01 이 바깥 트랜잭션을 끝낸다 — 다시 시도하지 않고 BUSY(`deadlock`) 로 답한다.
+ * Postgres 가 한쪽을 끊는다(40P01). 그 명령은 다시 시도하지 않고 409 `STOCK_ALLOCATION_BUSY` 로 답한다(`busyReason` 으로 까닭을 가른다).
+ *  - `withAllocationLocks`: 40P01 로 중단되는 것은 savepoint 뿐이라 바깥 트랜잭션은 `rollback to` 뒤 멀쩡하다.
+ *    그래도 다시 하지 않는다. savepoint 밖에서 쥔 잠금(원장 경로의 (SKU, 창고) 잠금, 입고 커널이 미리 잠근 상자)은
+ *    다시 하는 동안에도 그대로라 고리가 그것을 지나면 같은 교착을 다시 만난다. L5 실측(8연결 60초): 한 번 다시 하게 했더니
+ *    BUSY(교착) 43·33 → 35·19·28 로 줄지 않고 처리량 1060·1012 → 881·500·837 건, p95 1.7~1.8s → 2.5~3.1s 로 나빠졌다.
+ *  - `lockBoxesForStockChange`: savepoint 가 없어 40P01 이 바깥 트랜잭션을 끝낸다.
  */
 
 /** 잠금 아래에서 다시 계산하는 횟수의 상한 — 넓히기·묶음이 바뀐 재시도를 모두 센다. */
 export const SETTLE_LOCK_ATTEMPTS = 3;
-
-/** savepoint 안 교착(40P01)에 같은 씨앗으로 다시 하는 횟수 — 넓히기 상한(SETTLE_LOCK_ATTEMPTS)과 따로 센다. */
-export const DEADLOCK_RETRIES = 1;
 
 /** 잠근 집합 밖의 상자가 바뀌어야 한다 — savepoint 를 되돌리고 넓혀 다시 한다 */
 export class WidenLocks extends Error {
@@ -85,7 +82,7 @@ async function lockComponent(tx: DbTx, seeds: readonly string[]): Promise<string
  *  3) body(locked) — 잠금 아래에서 다시 계산한다. 잠근 집합 밖이 필요하면 WidenLocks 를 던진다
  *  4) WidenLocks 면 savepoint 가 되돌려지고(잠금이 풀린다) 넓힌 집합으로 2) 부터. SETTLE_LOCK_ATTEMPTS 를 넘기면
  *     ConflictError('잠시 뒤 다시 시도해 주세요', code STOCK_ALLOCATION_BUSY)
- * 드라이버가 40P01(교착)을 내면 같은 씨앗으로 DEADLOCK_RETRIES 번 다시 하고, 또 나면 같은 ConflictError 로 바꿔 던진다 — 500 이 아니라 409 다.
+ * 드라이버가 40P01(교착)을 내면 곧바로 같은 ConflictError 로 바꿔 던진다 — 500 이 아니라 409 다.
  *
  * `lockedItemIds` 는 실제로 잠긴 출고주문 항목 전체다 — 씨앗과 이어진 묶음(같은 출고주문의 형제 항목, 같은 상자의 다른 줄의 항목)까지.
  * 그 항목의 상자·줄·확정 예약 행도 잠겨 있다. 상자 묶음이 잠그는 사이 바뀌면(묶음 잠금의 «retry the command») 같은 씨앗으로
@@ -102,9 +99,7 @@ export async function withAllocationLocks<T>(
 ): Promise<T> {
   const pairs = keys.map((key) => ({ skuId: key.skuId, warehouseId: key.warehouseId }));
   let seeds = sortedUnique(await estimate());
-  let attempt = 1;
-  let deadlockRetries = 0;
-  while (attempt <= SETTLE_LOCK_ATTEMPTS) {
+  for (let attempt = 1; attempt <= SETTLE_LOCK_ATTEMPTS; attempt += 1) {
     try {
       return await tx.transaction(async (savepoint) => {
         const locked = await lockComponent(savepoint, seeds);
@@ -114,21 +109,10 @@ export async function withAllocationLocks<T>(
     } catch (error) {
       if (error instanceof WidenLocks) {
         seeds = sortedUnique([...seeds, ...error.fulfillmentOrderItemIds]);
-        attempt += 1;
         continue;
       }
-      if (error instanceof ComponentMoved) {
-        attempt += 1;
-        continue;
-      }
-      if (pgCodeOf(error) === DEADLOCK_DETECTED) {
-        // savepoint 가 되돌려져 그 안에서 잡은 잠금은 풀렸다 — 상대가 지나갈 수 있으니 같은 씨앗으로 다시 한다(넓히기 횟수에 안 든다)
-        if (deadlockRetries < DEADLOCK_RETRIES) {
-          deadlockRetries += 1;
-          continue;
-        }
-        throw new StockAllocationBusyError('deadlock');
-      }
+      if (error instanceof ComponentMoved) continue;
+      if (pgCodeOf(error) === DEADLOCK_DETECTED) throw new StockAllocationBusyError('deadlock');
       throw error;
     }
   }

@@ -1,6 +1,5 @@
 import { DbTx } from '../../inventory/schema/inventory.schema';
 import {
-  DEADLOCK_RETRIES,
   SETTLE_LOCK_ATTEMPTS,
   StockAllocationBusyError,
   WidenLocks,
@@ -26,31 +25,21 @@ function fakeTx(plan: Array<unknown>) {
 const deadlock = () => ({ code: '40P01' });
 const noEstimate = () => Promise.resolve([] as string[]);
 
-describe('withAllocationLocks — 교착 다시 시도', () => {
-  it('savepoint 안 교착 한 번이면 다시 해서 body 결과를 돌려준다', async () => {
+describe('withAllocationLocks — 교착은 다시 하지 않는다', () => {
+  it("savepoint 안 교착이면 곧바로 busyReason 'deadlock'", async () => {
     const { tx, transaction } = fakeTx([deadlock(), 'run']);
-    const body = jest.fn().mockResolvedValue('done');
-    await expect(withAllocationLocks(tx, [], noEstimate, body)).resolves.toBe('done');
-    expect(transaction).toHaveBeenCalledTimes(1 + DEADLOCK_RETRIES);
-    expect(body).toHaveBeenCalledTimes(1);
-  });
-
-  it('두 번 연달아 교착이면 StockAllocationBusyError(busyReason deadlock)', async () => {
-    const { tx, transaction } = fakeTx([deadlock()]);
-    const failure = await withAllocationLocks(tx, [], noEstimate, jest.fn()).catch((error: unknown) => error);
+    const body = jest.fn();
+    const failure = await withAllocationLocks(tx, [], noEstimate, body).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(StockAllocationBusyError);
     expect(failure).toMatchObject({ busyReason: 'deadlock' });
-    expect(transaction).toHaveBeenCalledTimes(1 + DEADLOCK_RETRIES);
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(body).not.toHaveBeenCalled();
   });
 
   it('cause 로 감싼 40P01 도 같다', async () => {
-    const wrapped = { cause: deadlock() };
-    const retried = fakeTx([wrapped, 'run']);
-    await expect(withAllocationLocks(retried.tx, [], noEstimate, jest.fn().mockResolvedValue(7))).resolves.toBe(7);
-    const failing = fakeTx([wrapped]);
-    await expect(withAllocationLocks(failing.tx, [], noEstimate, jest.fn())).rejects.toMatchObject({
-      busyReason: 'deadlock',
-    });
+    const { tx, transaction } = fakeTx([{ cause: deadlock() }, 'run']);
+    await expect(withAllocationLocks(tx, [], noEstimate, jest.fn())).rejects.toMatchObject({ busyReason: 'deadlock' });
+    expect(transaction).toHaveBeenCalledTimes(1);
   });
 
   it("넓히기 상한을 넘기면 busyReason 'lock-attempts'", async () => {
@@ -61,22 +50,10 @@ describe('withAllocationLocks — 교착 다시 시도', () => {
     expect(transaction).toHaveBeenCalledTimes(SETTLE_LOCK_ATTEMPTS);
   });
 
-  it('교착 다시 시도는 넓히기 횟수에 들지 않는다', async () => {
-    const { tx } = fakeTx([new WidenLocks([]), new WidenLocks([]), deadlock(), 'run']);
-    await expect(withAllocationLocks(tx, [], noEstimate, jest.fn().mockResolvedValue('ok'))).resolves.toBe('ok');
-  });
-
   it('다른 드라이버 오류(23505)는 그대로 던진다', async () => {
     const original = { code: '23505' };
     const { tx, transaction } = fakeTx([original]);
     await expect(withAllocationLocks(tx, [], noEstimate, jest.fn())).rejects.toBe(original);
     expect(transaction).toHaveBeenCalledTimes(1);
-  });
-
-  it('estimate 는 한 번만 부른다', async () => {
-    const { tx } = fakeTx([deadlock(), 'run']);
-    const estimate = jest.fn().mockResolvedValue([]);
-    await withAllocationLocks(tx, [], estimate, jest.fn().mockResolvedValue(1));
-    expect(estimate).toHaveBeenCalledTimes(1);
   });
 });
