@@ -98,6 +98,29 @@ export function scaleIntoBox(layer: Layer, from: Box, to: Box) {
   }
 }
 
+// 묶음 가운데를 중심으로 돌린다. 여럿을 돌리면 0.1mm 반올림으로 사이가 벌어져 0.01 단위로 남긴다
+export function rotateLayer(
+  layer: Layer,
+  center: { x: number; y: number },
+  degrees: number
+) {
+  const fine = (value: number) => Math.round(value * 100) / 100
+  const rad = (degrees * Math.PI) / 180
+  const dx = layer.x + layer.width / 2 - center.x
+  const dy = layer.y + layer.height / 2 - center.y
+  const angle = (layer.rotation ?? 0) + degrees
+
+  return {
+    x: fine(
+      center.x + dx * Math.cos(rad) - dy * Math.sin(rad) - layer.width / 2
+    ),
+    y: fine(
+      center.y + dx * Math.sin(rad) + dy * Math.cos(rad) - layer.height / 2
+    ),
+    rotation: fine(angle - Math.round(angle / 360) * 360),
+  }
+}
+
 // 옛 SVG의 slice 내부에서 잘린 여백까지 offset에 반영해, 첫 수정 때 사진 위치를 보존한다.
 export function photoEditOffsets(layer: Layer) {
   const before = photoBox(layer)

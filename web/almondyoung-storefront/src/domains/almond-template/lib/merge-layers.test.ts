@@ -496,15 +496,45 @@ describe("도형 합치기", () => {
     }
   })
 
-  it("속이 빈 도형끼리는 테두리를 남긴 채 합친다", () => {
+  it("속이 빈 도형 안에 든 도형도 각자 두께 그대로 남는다", () => {
+    const outline = { type: "ellipse", fill: "none" } as const
+    const result = unitedShape(
+      layer("outer", {
+        ...outline,
+        stroke: "#111111",
+        strokeWidth: 4,
+        width: 40,
+        height: 40,
+      }),
+      layer("inner", {
+        ...outline,
+        stroke: "#cc4477",
+        strokeWidth: 2,
+        x: 10,
+        y: 10,
+        width: 20,
+        height: 20,
+      })
+    )
+
+    expect(holes(result)).toHaveLength(4)
+    expect(area(result)).toBeCloseTo(
+      Math.PI * (22 ** 2 - 18 ** 2 + 11 ** 2 - 9 ** 2),
+      -1
+    )
+    expect(result).toMatchObject({ fill: "#cc4477", strokeWidth: 0 })
+  })
+
+  it("일부만 겹친 속이 빈 도형은 겹친 선까지 남는다", () => {
     const outline = { fill: "none", stroke: "#111111", strokeWidth: 1 }
     const result = unitedShape(
       layer("a", outline),
       layer("b", { ...outline, x: 10 })
     )
 
-    expect(result).toMatchObject(outline)
-    expect(area(result)).toBeCloseTo(300, 1)
+    // 바깥 사각형 하나에 빈칸 셋
+    expect(holes(result)).toHaveLength(4)
+    expect(area(result)).toBeCloseTo(31 * 11 - 9 * 9 * 3, 1)
   })
 
   it("큰 현수막의 가는 선도 두께가 어긋나지 않는다", () => {

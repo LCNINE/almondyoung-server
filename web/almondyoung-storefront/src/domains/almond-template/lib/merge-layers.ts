@@ -19,7 +19,6 @@ import { fitPath, joinContours, simplify, type PathPoint } from "./path-shape"
 import {
   inkColor,
   isInk,
-  isOutlineOnly,
   isStrokeArt,
   shapeArea,
   uniteAreas,
@@ -203,10 +202,8 @@ function outlinesWithin(area: Area): PathPoint[][] | null {
   return null
 }
 
-function unitedOutlines(lower: Layer, upper: Layer, outlineOnly: boolean) {
-  const areas = [lower, upper].map((layer) =>
-    shapeArea(layer, !outlineOnly && isInk(layer))
-  )
+function unitedOutlines(lower: Layer, upper: Layer) {
+  const areas = [lower, upper].map(shapeArea)
 
   return areas.some((area) => !area.length)
     ? null
@@ -216,24 +213,22 @@ function unitedOutlines(lower: Layer, upper: Layer, outlineOnly: boolean) {
 // 두 도형을 보이는 모양 그대로 펜 도형 하나로 합친다. 색·효과는 위 레이어를 따른다.
 // 선은 두께만큼의 면이 되고, 떨어진 조각과 구멍은 윤곽 여러 개로 남는다
 export function unitedShape(lower: Layer, upper: Layer): Layer | null {
-  const outlineOnly = isOutlineOnly(lower) && isOutlineOnly(upper)
-  const outlines = unitedOutlines(lower, upper, outlineOnly)
+  const outlines = unitedOutlines(lower, upper)
 
   if (!outlines) {
     return null
   }
 
-  const ink =
-    !outlineOnly && isInk(upper)
-      ? {
-          fill: inkColor(upper),
-          gradient: isStrokeArt(upper) ? upper.gradient : undefined,
-          stroke: undefined,
-          strokeWidth: 0,
-          strokeDash: undefined,
-          strokeRound: undefined,
-        }
-      : {}
+  const ink = isInk(upper)
+    ? {
+        fill: inkColor(upper),
+        gradient: isStrokeArt(upper) ? upper.gradient : undefined,
+        stroke: undefined,
+        strokeWidth: 0,
+        strokeDash: undefined,
+        strokeRound: undefined,
+      }
+    : {}
 
   return {
     ...upper,

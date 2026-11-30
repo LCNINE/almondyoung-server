@@ -852,6 +852,17 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
                     onPointerDown={(event) => startGroupResize(event, handle)}
                   />
                 ))}
+                {/* 위쪽은 그룹·삭제 버튼과 겹쳐서 아래에 둔다 */}
+                <g
+                  transform={`rotate(180 ${(groupBox.x0 + groupBox.x1) / 2} ${groupBox.y1})`}
+                >
+                  <RotateHandle
+                    x={(groupBox.x0 + groupBox.x1) / 2}
+                    y={groupBox.y1}
+                    scale={scale}
+                    onPointerDown={(event) => startGroupResize(event, "rotate")}
+                  />
+                </g>
               </g>
             )}
             {guides && (
