@@ -8,7 +8,8 @@ pub fn run() {
     .invoke_handler(tauri::generate_handler![
       oauth_loopback::oauth_loopback_start,
       oauth_loopback::oauth_loopback_wait,
-      printing::print_raw
+      printing::print_raw,
+      printing::print_image
     ])
     .plugin(
             tauri_plugin_stronghold::Builder::new(|pass| {

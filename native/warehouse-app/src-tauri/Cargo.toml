@@ -43,6 +43,8 @@ windows = { version = "0.61", features = [
   "Win32_Graphics_Printing",
   # OpenPrinterW is gated behind Gdi: its PRINTER_DEFAULTSW carries a DEVMODEW.
   "Win32_Graphics_Gdi",
+  # StartDocW and friends for driver printing (printing/win_gdi.rs).
+  "Win32_Storage_Xps",
 ] }
 
 # `tauri dev` builds in the dev profile, which leaves dependencies unoptimized
