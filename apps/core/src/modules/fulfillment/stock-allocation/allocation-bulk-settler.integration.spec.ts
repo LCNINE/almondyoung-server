@@ -132,7 +132,7 @@ describeIfDb('재고 배정 일괄 맞추기 (DB integration)', () => {
     const settle = jest
       .spyOn(wired.allocationSettler, 'settle')
       .mockImplementation((settleKeys, cause, tx, options) => {
-        if (settleKeys[0].skuId === busyKey.skuId) return Promise.reject(new StockAllocationBusyError());
+        if (settleKeys[0].skuId === busyKey.skuId) return Promise.reject(new StockAllocationBusyError('deadlock'));
         return realSettle(settleKeys, cause, tx, options);
       });
 

@@ -598,7 +598,7 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
             });
             kind = !outcome.ran ? 'notRun' : outcome.rejection !== undefined ? 'rejected' : 'applied';
           } catch (error) {
-            if (isBusy(error)) kind = 'busy';
+            if (isBusy(error)) kind = error.busyReason === 'lock-attempts' ? 'busyLockAttempts' : 'busy';
             // 교착 피해자 — HTTP 로는 전역 필터가 409 DEADLOCK_RETRY 로 답한다(다시 시도하면 되는 요청)
             else if (pgCodeOf(error) === DEADLOCK_DETECTED) kind = 'deadlock';
             else {
@@ -609,7 +609,7 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
           }
           const ms = elapsedMs(started);
           durations.push({ op: op.name, ms, kind });
-          const entry = tally.get(op.name) ?? { applied: 0, rejected: 0, notRun: 0, busy: 0, deadlock: 0, error: 0 };
+          const entry = tally.get(op.name) ?? { applied: 0, rejected: 0, notRun: 0, busy: 0, busyLockAttempts: 0, deadlock: 0, error: 0 };
           entry[kind] += 1;
           tally.set(op.name, entry);
         }
@@ -626,7 +626,9 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
         finalCheck = describeError(error);
       }
       const total = durations.length;
-      const busy = durations.filter((entry) => entry.kind === 'busy').length;
+      const busyDeadlock = durations.filter((entry) => entry.kind === 'busy').length;
+      const busyLockAttempts = durations.filter((entry) => entry.kind === 'busyLockAttempts').length;
+      const busy = busyDeadlock + busyLockAttempts;
       const deadlocks = durations.filter((entry) => entry.kind === 'deadlock').length;
       const errors = durations.filter((entry) => entry.kind === 'error').length;
       const slow = durations.filter((entry) => entry.ms > 5000);
@@ -639,11 +641,12 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
         size: `명령 ${total}`,
         limit:
           '5초 넘는 명령 0, 도메인 거절·BUSY·교착이 아닌 예외 0, 끝 판정 차이 0·떠돌이 0·재고 일관, BUSY + 교착 ≤ 5%',
-        measured: `5초 넘는 명령 ${slow.length}, 그 밖의 예외 ${errors}, BUSY ${busy}(${percent(busy)}) + 교착 ${deadlocks}(${percent(deadlocks)}) = ${(retryRate * 100).toFixed(2)}%, 가장 긴 명령 ${longest.op} ${longest.ms.toFixed(0)}ms, 끝 판정 ${finalCheck === 'ok' ? '통과' : '실패'}`,
+        measured: `5초 넘는 명령 ${slow.length}, 그 밖의 예외 ${errors}, BUSY ${busy}(${percent(busy)}; 교착 ${busyDeadlock}·횟수 ${busyLockAttempts}) + 교착 ${deadlocks}(${percent(deadlocks)}) = ${(retryRate * 100).toFixed(2)}%, 가장 긴 명령 ${longest.op} ${longest.ms.toFixed(0)}ms, 끝 판정 ${finalCheck === 'ok' ? '통과' : '실패'}`,
         pass: slow.length === 0 && errors === 0 && finalCheck === 'ok' && retryRate <= 0.05,
         detail: {
           tally: Object.fromEntries(tally),
           busy,
+          busyByReason: { deadlock: busyDeadlock, 'lock-attempts': busyLockAttempts },
           deadlocks,
           errorSamples,
           slowest: [...durations].sort((a, b) => b.ms - a.ms).slice(0, 10),
@@ -664,7 +667,7 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
   });
 });
 
-type Kind = 'applied' | 'rejected' | 'notRun' | 'busy' | 'deadlock' | 'error';
+type Kind = 'applied' | 'rejected' | 'notRun' | 'busy' | 'busyLockAttempts' | 'deadlock' | 'error';
 
 interface PlanNode {
   'Node Type': string;
@@ -693,7 +696,7 @@ function pgCodeOf(error: unknown): string | undefined {
 }
 
 /** 잠금을 다투다 진 명령 — 409 STOCK_ALLOCATION_BUSY */
-function isBusy(error: unknown): boolean {
+function isBusy(error: unknown): error is StockAllocationBusyError {
   return error instanceof StockAllocationBusyError;
 }
 
