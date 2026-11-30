@@ -19,7 +19,7 @@ export function CustomerCell(props: {
     return (
       <div>
         <div>{props.customerName ?? ''}</div>
-        <div className="text-xs text-red-600">연락처를 불러오지 못했어요</div>
+        <div className="text-xs text-red-600">연락처를 불러오지 못했습니다</div>
       </div>
     );
   const people = contactPeople(props.customerName, props.cs);
@@ -49,7 +49,7 @@ export function CustomerCell(props: {
 export function GoodsCell(props: { cs: CsBrief | null }) {
   if (!props.cs)
     return (
-      <span className="text-xs text-red-600">상품을 불러오지 못했어요</span>
+      <span className="text-xs text-red-600">상품을 불러오지 못했습니다</span>
     );
   return (
     <div className="min-w-40 max-w-64 break-keep">
@@ -73,7 +73,7 @@ export function ContactCell(props: {
   if (!cs)
     return (
       <span className="text-xs text-red-600">
-        연락 기록을 불러오지 못했어요
+        연락 기록을 불러오지 못했습니다
       </span>
     );
   const last = cs.lastContact;

@@ -66,7 +66,7 @@ it('응답을 못 받으면 글을 두고 다시 눌러도 같은 요청 id 로 
   save();
   await waitFor(() =>
     expect(toast.error).toHaveBeenCalledWith(
-      expect.stringContaining('한 번만 남아요')
+      expect.stringContaining('한 번만 남습니다')
     )
   );
   expect(screen.getByLabelText<HTMLInputElement>('연락 내용').value).toBe(
@@ -111,14 +111,14 @@ it('결과를 고르지 않으면 남길 수 없다', async () => {
   expect(
     screen.getByRole<HTMLButtonElement>('button', { name: '남기기' }).disabled
   ).toBe(true);
-  await screen.findByText('아직 연락하지 않았어요.');
+  await screen.findByText('아직 연락 기록이 없습니다.');
 });
 
 it('못 읽으면 «없음»이 아니라 못 읽었다고 하고 다시 읽는다', async () => {
   jest.mocked(orderCsClient.contacts).mockRejectedValueOnce(new Error('x'));
   show();
-  await screen.findByText('연락 기록을 불러오지 못했어요.');
-  expect(screen.queryByText('아직 연락하지 않았어요.')).toBeNull();
+  await screen.findByText('연락 기록을 불러오지 못했습니다.');
+  expect(screen.queryByText('아직 연락 기록이 없습니다.')).toBeNull();
   jest.mocked(orderCsClient.contacts).mockResolvedValue([
     {
       id: '1',

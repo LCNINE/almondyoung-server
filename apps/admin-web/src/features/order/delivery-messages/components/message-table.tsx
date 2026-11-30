@@ -3,6 +3,7 @@ import { kstToday } from '@/features/order/matching/lib/date-key';
 import type { DeliveryMessagePage } from '@/lib/api/domains/orders/delivery-messages.client';
 import { siteLabel } from '@/lib/api/domains/sales-channel/vocabulary';
 import { cn } from '@/lib/utils/ui';
+import { readableOrderNo } from '@/lib/utils/order-no';
 import { HighlightText } from './highlight-text';
 
 const COLUMNS = [
@@ -25,7 +26,7 @@ const WRAP = 'min-w-40 whitespace-normal break-words';
 export function MessageTable({ data }: { data: DeliveryMessagePage }) {
   return (
     <table className="w-full border-collapse text-sm max-md:block">
-      <thead className="max-md:hidden">
+      <thead className="max-md:sr-only">
         <tr className="border-b">
           {COLUMNS.map((column) => (
             <th
@@ -52,9 +53,10 @@ export function MessageTable({ data }: { data: DeliveryMessagePage }) {
             <td data-l="주문번호" className={cn(CENTER, 'max-md:items-center')}>
               <Link
                 href={`/order/history?orderNo=${encodeURIComponent(item.orderNo)}`}
+                title={item.orderNo}
                 className="inline-flex items-center font-medium text-[#1d4ed8] max-md:min-h-10"
               >
-                #{item.orderNo}
+                #{readableOrderNo(item.orderNo)}
               </Link>
             </td>
             <td data-l="주문자/수령자" className={CENTER}>

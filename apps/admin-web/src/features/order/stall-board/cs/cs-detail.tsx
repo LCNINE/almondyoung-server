@@ -35,6 +35,7 @@ import { CopyText, copyToClipboard } from './copy-text';
 import type { CsDraft, SetCsDraft } from './cs-drafts';
 import { customerNotice } from './customer-notice';
 import { MemoEditor } from './memo-editor';
+import { readableOrderNo } from '@/lib/utils/order-no';
 
 const won = (v: number | null | undefined) =>
   typeof v === 'number' ? `${v.toLocaleString('ko-KR')}원` : '-';
@@ -193,13 +194,18 @@ function OtherOrders({ context }: { context: CsContext }) {
             <li key={o.salesOrderId} className="flex flex-wrap gap-x-2">
               <CanOpen
                 screen="/cs"
-                fallback={<span className="font-mono">{o.orderNo}</span>}
+                fallback={
+                  <span className="font-mono" title={o.orderNo}>
+                    {readableOrderNo(o.orderNo)}
+                  </span>
+                }
               >
                 <Link
                   className="font-mono text-primary underline underline-offset-2"
+                  title={o.orderNo}
                   href={`/cs?orderId=${encodeURIComponent(o.salesOrderId)}&orderNo=${encodeURIComponent(o.orderNo)}`}
                 >
-                  {o.orderNo}
+                  {readableOrderNo(o.orderNo)}
                 </Link>
               </CanOpen>
               <span className="tabular-nums text-muted-foreground">
@@ -231,7 +237,7 @@ function OtherOrders({ context }: { context: CsContext }) {
       )}
       {context.moreOtherOrders && (
         <p className="text-xs text-muted-foreground">
-          최근 {otherOrders.length}건만 보여요. 더 오래된 주문이 있어요.
+          최근 {otherOrders.length}건만 표시합니다. 더 오래된 주문이 있습니다.
         </p>
       )}
       {joinable > 0 && (
@@ -312,14 +318,16 @@ export function CsDetail(props: {
       className="flex flex-col gap-3 whitespace-normal bg-slate-50 px-4 py-3 text-left"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <strong className="font-mono">{item.orderNo}</strong>
+        <strong className="font-mono" title={item.orderNo}>
+          {readableOrderNo(item.orderNo)}
+        </strong>
         <span className="rounded bg-white px-1.5 py-0.5 text-xs">
           {stateLabel(item.state)}
         </span>
         {!props.inList && (
           <span className="text-xs font-semibold text-red-600">
-            지금 이 목록에 없어요. 다른 단계로 넘어갔거나 목록 조건에서
-            빠졌어요.
+            현재 목록에 없습니다. 다른 단계로 넘어갔거나 목록 조건에서
+            빠졌습니다.
           </span>
         )}
         <span className="ml-auto flex flex-wrap gap-1.5">
@@ -372,7 +380,7 @@ export function CsDetail(props: {
             <>
               {order.isError && (
                 <RetryLine
-                  text="새 주문 정보를 확인하지 못했어요. 아래는 조금 전 값이에요."
+                  text="새 주문 정보를 확인하지 못했습니다. 아래는 조금 전 값입니다."
                   onRetry={() => void order.refetch()}
                 />
               )}
@@ -389,7 +397,7 @@ export function CsDetail(props: {
             </>
           ) : order.isError || gate.failed ? (
             <RetryLine
-              text="주문 정보를 불러오지 못했어요."
+              text="주문 정보를 불러오지 못했습니다."
               onRetry={() => void order.refetch()}
             />
           ) : gate.hiddenReason ? (
@@ -415,7 +423,7 @@ export function CsDetail(props: {
           {props.inList && item.shortage && (
             <section aria-label="막힌 이유">
               <div className="mb-1 flex items-center gap-2">
-                <h3 className="text-sm font-semibold">재고가 모자라요</h3>
+                <h3 className="text-sm font-semibold">재고 부족</h3>
                 <ShortageSplitAction shortage={item.shortage} />
               </div>
               <div className="text-[13px]">
@@ -428,7 +436,7 @@ export function CsDetail(props: {
             <>
               {context.isError && (
                 <RetryLine
-                  text="새 값을 확인하지 못했어요. 아래는 조금 전 값이에요."
+                  text="새 값을 확인하지 못했습니다. 아래는 조금 전 값입니다."
                   onRetry={() => void context.refetch()}
                 />
               )}
@@ -437,7 +445,7 @@ export function CsDetail(props: {
             </>
           ) : context.isError ? (
             <RetryLine
-              text="송장과 다른 주문을 불러오지 못했어요."
+              text="송장과 다른 주문을 불러오지 못했습니다."
               onRetry={() => void context.refetch()}
             />
           ) : (

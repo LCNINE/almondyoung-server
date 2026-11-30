@@ -136,7 +136,7 @@ it('못 읽은 목록은 «없음»이 아니라 못 읽었다고 한다', () =>
   answer([], { isError: true });
   render(<Host />);
   expect(screen.getByRole('alert').textContent).toContain(
-    '목록을 불러오지 못했어요'
+    '목록을 불러오지 못했습니다'
   );
   expect(screen.queryByText('이 단계에 머무는 주문 없음')).toBeNull();
 });
@@ -147,9 +147,9 @@ it('연락처를 싣지 않은 응답은 빈 칸이 아니라 못 불러왔다�
   });
   render(<Host />);
   for (const text of [
-    '연락처를 불러오지 못했어요',
-    '상품을 불러오지 못했어요',
-    '연락 기록을 불러오지 못했어요',
+    '연락처를 불러오지 못했습니다',
+    '상품을 불러오지 못했습니다',
+    '연락 기록을 불러오지 못했습니다',
   ])
     expect(screen.getByText(text)).toBeTruthy();
 });

@@ -63,13 +63,13 @@ export function ContactLog(props: {
       {
         onSuccess: () => {
           onDraft(emptyContactDraft());
-          toast.success('연락 기록을 남겼어요.');
+          toast.success('연락 기록을 남겼습니다.');
         },
         onError: (error) => {
           const parsed = parseServerError(error);
           toast.error(
             parsed.status === null
-              ? '저장됐는지 확인하지 못했어요. 다시 누르면 한 번만 남아요.'
+              ? '저장 여부를 확인하지 못했습니다. 다시 누르면 한 번만 남습니다.'
               : parsed.message
           );
         },
@@ -134,7 +134,7 @@ export function ContactLog(props: {
       {contacts.data === undefined ? (
         contacts.isError ? (
           <RetryLine
-            text="연락 기록을 불러오지 못했어요."
+            text="연락 기록을 불러오지 못했습니다."
             onRetry={() => void contacts.refetch()}
           />
         ) : (
@@ -144,13 +144,13 @@ export function ContactLog(props: {
         <>
           {contacts.isError && (
             <RetryLine
-              text="새 기록을 확인하지 못했어요. 아래는 조금 전 기록이에요."
+              text="새 기록을 확인하지 못했습니다. 아래는 조금 전 기록입니다."
               onRetry={() => void contacts.refetch()}
             />
           )}
           {contacts.data.length === 0 ? (
             <p className="text-xs text-muted-foreground">
-              아직 연락하지 않았어요.
+              아직 연락 기록이 없습니다.
             </p>
           ) : (
             <ul

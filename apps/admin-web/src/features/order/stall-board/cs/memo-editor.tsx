@@ -34,7 +34,7 @@ export function MemoEditor(props: {
       {
         onSuccess: () => {
           setEditing(null);
-          toast.success('메모를 저장했어요.');
+          toast.success('메모를 저장했습니다.');
           void queryClient.invalidateQueries({
             queryKey: orderCsKeys.order(props.salesOrderId),
           });
@@ -43,7 +43,7 @@ export function MemoEditor(props: {
           });
         },
         onError: (error) => {
-          const parsed = parseServerError(error, '메모를 저장하지 못했어요.');
+          const parsed = parseServerError(error, '메모를 저장하지 못했습니다.');
           // 적던 글은 두고 바뀐 메모만 다시 읽는다
           if (parsed.conflict)
             void queryClient.invalidateQueries({
@@ -76,7 +76,7 @@ export function MemoEditor(props: {
         <p className="whitespace-pre-wrap break-words text-[13px]">
           {changed && (
             <span className="block text-xs font-semibold text-red-600">
-              그 사이 다른 사람이 메모를 바꿨어요. 지금 메모는 아래와 같아요.
+              다른 사람이 메모를 먼저 바꿨습니다. 현재 메모는 아래와 같습니다.
             </span>
           )}
           {props.memo || (

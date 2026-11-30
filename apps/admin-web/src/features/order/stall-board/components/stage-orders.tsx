@@ -24,6 +24,8 @@ import { emptyCsDraft } from '../cs/cs-drafts';
 import { ContactCell, CustomerCell, GoodsCell } from '../cs/cs-cells';
 import { CsDetail } from '../cs/cs-detail';
 import { cn } from '@/lib/utils/ui';
+import { getSalesChannelLabel } from '@/lib/services/orders/transformers';
+import { readableOrderNo } from '@/lib/utils/order-no';
 
 /** 아래 목록 — 세부 상태 칩, 갇힘만, 채널, 정렬. 체류 긴 순이 기본(스펙 D7). 주문번호를 누르면 줄 아래에 CS 상세를 편다. */
 export function StageOrders(props: {
@@ -32,6 +34,7 @@ export function StageOrders(props: {
   now: Date;
   drafts: CsDrafts;
   setDraft: SetCsDraft;
+  hidePanel?: boolean;
 }) {
   const [state, setState] = useState('');
   const [stuck, setStuck] = useState(false);
@@ -84,9 +87,15 @@ export function StageOrders(props: {
   return (
     <section className="flex flex-col rounded-lg border bg-white">
       <div className="flex flex-col gap-2.5 border-b px-4 pb-2.5 pt-3.5">
-        <h2 className="text-base font-semibold">
-          {meta.no ? `${meta.no} ${meta.name}` : meta.name}
-        </h2>
+        {!props.hidePanel && (
+          <h2 className="text-base font-semibold">
+            {props.stage === 'track'
+              ? '발송 후 추적'
+              : meta.no
+                ? `${meta.no} ${meta.name}`
+                : meta.name}
+          </h2>
+        )}
         {props.summary && props.summary.states.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {[{ state: '', open, stuck: 0 }, ...props.summary.states].map(
@@ -143,10 +152,10 @@ export function StageOrders(props: {
             onChange={(e) => setChannel(e.target.value)}
           >
             <option value="">모든 채널</option>
-            <option value="medusa">medusa</option>
-            <option value="naver">naver</option>
-            <option value="coupang">coupang</option>
-            <option value="3pl">3pl</option>
+            <option value="medusa">{getSalesChannelLabel('medusa')}</option>
+            <option value="naver">{getSalesChannelLabel('naver')}</option>
+            <option value="coupang">{getSalesChannelLabel('coupang')}</option>
+            <option value="3pl">{getSalesChannelLabel('3pl')}</option>
           </select>
           <select
             className="rounded-md border px-2 py-1 text-[13px]"
@@ -159,7 +168,9 @@ export function StageOrders(props: {
         </div>
       </div>
       {isCancelRequest && <PendingTransfers now={props.now} />}
-      {props.stage === 'track' && <CarrierAttentionPanel now={props.now} />}
+      {props.stage === 'track' && !props.hidePanel && (
+        <CarrierAttentionPanel now={props.now} />
+      )}
       {detail && !listed && <div className="border-b">{detail}</div>}
       {q.isError && (
         <div
@@ -167,8 +178,8 @@ export function StageOrders(props: {
           className="flex items-center gap-2 border-b px-4 py-2 text-sm text-red-600"
         >
           {items.length > 0
-            ? '새 목록을 확인하지 못했어요. 아래는 조금 전 목록이에요.'
-            : '목록을 불러오지 못했어요.'}
+            ? '새 목록을 확인하지 못했습니다. 아래는 조금 전 목록입니다.'
+            : '목록을 불러오지 못했습니다.'}
           <button
             type="button"
             className="rounded-md border px-2 py-0.5 text-xs"
@@ -217,12 +228,13 @@ export function StageOrders(props: {
                       <button
                         type="button"
                         aria-expanded={expanded}
+                        title={r.orderNo}
                         className="whitespace-nowrap font-mono text-[13px] text-primary underline underline-offset-2"
                         onClick={() => toggle(r)}
                       >
-                        {expanded ? '▾' : '▸'} {r.orderNo}
+                        {expanded ? '▾' : '▸'} {readableOrderNo(r.orderNo)}
                       </button>
-                      <div className="text-xs text-muted-foreground">{r.salesChannel}</div>
+                      <div className="text-xs text-muted-foreground">{getSalesChannelLabel(r.salesChannel)}</div>
                     </td>
                     <td className="px-4 py-2">
                       <CustomerCell customerName={r.customerName} cs={r.cs} />

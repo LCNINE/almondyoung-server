@@ -215,7 +215,7 @@ describe('배송메시지 확인', () => {
     search();
 
     expect(screen.getByRole('alert').textContent).toBe(
-      '한 번에 최대 92일까지 볼 수 있어요.'
+      '한 번에 최대 92일까지 볼 수 있습니다.'
     );
     expect(mockReplace).not.toHaveBeenCalled();
   });
@@ -278,13 +278,13 @@ describe('배송메시지 확인', () => {
     mockList.data = page({ matchedTotal: 0, items: [] });
     const { rerender } = render(<DeliveryMessagesTemplate />);
 
-    expect(screen.getByText('강조 문구가 있는 주문이 없어요.')).toBeTruthy();
+    expect(screen.getByText('강조 문구가 있는 주문이 없습니다.')).toBeTruthy();
 
     mockParams = new URLSearchParams('highlight=all');
     rerender(<DeliveryMessagesTemplate />);
 
     expect(
-      screen.getByText('상세요구사항이 입력된 주문이 없어요.')
+      screen.getByText('상세요구사항이 입력된 주문이 없습니다.')
     ).toBeTruthy();
   });
 
@@ -292,12 +292,12 @@ describe('배송메시지 확인', () => {
     mockList = { isLoading: true, isError: false, error: null };
     const { rerender } = render(<DeliveryMessagesTemplate />);
 
-    expect(screen.getByText('배송메시지를 불러오고 있어요.')).toBeTruthy();
+    expect(screen.getByText('배송메시지를 불러오는 중입니다.')).toBeTruthy();
 
     mockList = { isLoading: false, isError: true, error: new Error('x') };
     rerender(<DeliveryMessagesTemplate />);
 
-    expect(screen.getByText('배송메시지를 불러오지 못했어요.')).toBeTruthy();
+    expect(screen.getByText('배송메시지를 불러오지 못했습니다.')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '다시 불러오기' }));
 
@@ -325,7 +325,7 @@ describe('배송메시지 확인', () => {
     mockList.data = page({ matchedTotal: 60, items: [] });
     render(<DeliveryMessagesTemplate />);
 
-    expect(screen.getByText('이 쪽에는 주문이 없어요.')).toBeTruthy();
+    expect(screen.getByText('이 쪽에는 주문이 없습니다.')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '이전' }));
 

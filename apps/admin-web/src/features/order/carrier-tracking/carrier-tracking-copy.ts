@@ -56,25 +56,25 @@ const withReason = (text: string, item: CarrierTrackingItem) =>
 export function attentionText(item: CarrierTrackingItem, now: Date): string {
   switch (item.kind) {
     case 'recalled_but_moving':
-      return '되돌린 출고의 송장을 택배사가 가져갔어요 — 고객에게 두 번 갈 수 있어요';
+      return '되돌린 출고의 송장을 택배사가 수거 · 이중 배송 가능';
     case 'invalid_waybill':
-      return '택배사가 이 송장번호는 틀린 번호라고 답했어요';
+      return '택배사 응답: 없는 송장번호';
     case 'canceled':
-      return withReason('택배사에서 예약이 취소됐어요', item);
+      return withReason('택배사 예약취소', item);
     case 'pickup_missed':
-      return withReason('기사가 가져가지 못했어요(미집하)', item);
+      return withReason('기사 미집하', item);
     case 'undeliverable':
-      return withReason('배송하지 못했어요(배송불가)', item);
+      return withReason('배송불가', item);
     case 'not_applied':
-      return '택배사는 배송완료인데 우리 기록은 배송 전이에요';
+      return '택배사는 배송완료, 우리 기록은 배송 전';
     case 'no_scan':
-      return `출고한 지 ${since(item.dispatchedAt, now)} · 택배사 집하 기록이 없어요`;
+      return `출고 후 ${since(item.dispatchedAt, now)} · 집하 기록 없음`;
     case 'unverified':
-      return `출고한 지 ${since(item.dispatchedAt, now)} · 택배사에 물어보지 못했어요`;
+      return `출고 후 ${since(item.dispatchedAt, now)} · 택배사 조회 안 됨`;
     case 'poll_ended':
       return item.accepted
-        ? '출고한 지 14일이 지나 자동 조회를 멈췄어요 · 배송완료 기록이 없어요'
-        : '출고한 지 14일이 지나 자동 조회를 멈췄어요 · 집하 기록이 없어요';
+        ? '14일 경과로 자동 조회 종료 · 배송완료 기록 없음'
+        : '14일 경과로 자동 조회 종료 · 집하 기록 없음';
     default:
       return '';
   }
@@ -88,7 +88,7 @@ export const ATTENTION_TITLE: Record<CarrierAttentionKind, string> = {
   undeliverable: '배송불가',
   not_applied: '배송완료가 반영되지 않음',
   no_scan: '집하 기록 없음',
-  unverified: '택배사에 묻지 못함',
+  unverified: '택배사 조회 안 됨',
   poll_ended: '자동 조회 끝남',
 };
 
@@ -110,26 +110,25 @@ export function nextStepText(
   canRecall: boolean
 ): string {
   const recall = canRecall
-    ? '상자가 창고에 있으면 «상자 상세»에서 출고를 되돌린 뒤 다시 출고 준비하세요.'
-    : '상자가 창고에 있으면 물류 관리자에게 송장번호를 알리고 출고 되돌리기를 맡기세요.';
-  const handed =
-    '이미 넘겼으면 택배사에 송장번호로 확인하고 «확인 기록»을 남기세요.';
+    ? '상자가 창고에 있으면 상자 상세에서 출고 되돌린 뒤 송장 다시 발급'
+    : '상자가 창고에 있으면 물류 관리자에게 출고 되돌리기 요청';
+  const handed = '이미 넘겼으면 택배사에 확인 후 확인 기록 남기기';
   switch (kind) {
     case 'recalled_but_moving':
-      return '다시 출고하기 전에 택배사에 송장번호로 확인하세요. 새 송장으로 이미 나갔으면 택배사에 회수를 요청하고 «확인 기록»을 남기세요.';
+      return '다시 출고하기 전 택배사에 확인 · 새 송장으로 이미 나갔으면 회수 요청 후 확인 기록 남기기';
     case 'invalid_waybill':
     case 'canceled':
     case 'pickup_missed':
     case 'no_scan':
-      return `${recall} ${handed}`;
+      return `${recall} · ${handed}`;
     case 'unverified':
-      return `자동으로 다시 물어요. «지금 다시 조회»도 안 되면 택배사에 송장번호로 확인하세요. ${recall}`;
+      return `자동으로 다시 조회합니다 · 계속 안 되면 택배사에 송장번호로 확인 · ${recall}`;
     case 'undeliverable':
-      return '받는 분 연락처·주소를 확인해 택배사에 다시 배송을 요청하고 «확인 기록»을 남기세요. 반송되면 주문내역에서 반품을 접수하세요.';
+      return '연락처와 주소 확인 후 택배사에 재배송 요청, 확인 기록 남기기 · 반송되면 주문내역에서 반품 접수';
     case 'not_applied':
-      return '«지금 다시 조회»를 눌러도 그대로면 배송을 확인했다고 «확인 기록»에 적어 끝내세요. 고객 화면의 배송 상태는 바뀌지 않아요.';
+      return '지금 다시 조회 후에도 그대로면 확인 기록 남기기 · 고객 화면의 배송 상태는 바뀌지 않습니다';
     case 'poll_ended':
-      return '«지금 다시 조회»로 다시 묻고, 그대로면 택배사에 송장번호로 확인해 결과를 «확인 기록»에 적으세요.';
+      return '지금 다시 조회 · 그대로면 택배사에 확인 후 확인 기록 남기기';
     default:
       return '';
   }
@@ -141,21 +140,21 @@ export function lastCheckText(item: CarrierTrackingItem, now: Date): string {
     ? `최근 스캔 ${scanLabel(item)}${item.scan.location ? ` · ${item.scan.location}` : ''} · ${ago(item.scan.at, now)}`
     : '';
   const asked = !item.attemptedAt
-    ? '아직 택배사에 묻지 않았어요'
+    ? '조회 전'
     : item.lastOutcome === 'unknown'
       ? item.answeredAt
-        ? `택배사가 답하지 않음 · 마지막 답 ${ago(item.answeredAt, now)}`
-        : '택배사가 아직 한 번도 답하지 않았어요'
+        ? `택배사 응답 없음 · 마지막 응답 ${ago(item.answeredAt, now)}`
+        : '택배사 응답 없음'
       : `${ago(item.attemptedAt, now)} 확인`;
   return [scan, asked].filter(Boolean).join(' · ');
 }
 
 /** 확인할 일이 아닐 때의 한 줄(상자 상세) */
 export function normalText(item: CarrierTrackingItem, now: Date): string {
-  if (item.recalled) return '되돌린 출고예요. 택배사가 가져간 기록은 없어요.';
-  if (item.accepted) return '택배사가 받았어요.';
+  if (item.recalled) return '되돌린 출고입니다. 택배사가 수거한 기록은 없습니다.';
+  if (item.accepted) return '택배사가 받았습니다.';
   if (new Date(item.dueAt) <= now) return '';
-  return `집하를 기다리는 중 — ${kstDateTime(item.dueAt)}까지 집하 기록이 없으면 확인할 송장으로 떠요.`;
+  return `집하 대기 중 · ${kstDateTime(item.dueAt)}까지 집하 기록이 없으면 확인 필요 송장으로 표시됩니다.`;
 }
 
 export function confirmationText(
@@ -176,8 +175,8 @@ export function pollingText(
 ): string {
   if (!polling.failing) return '';
   return polling.lastAnsweredAt
-    ? `택배사 자동 조회가 안 되고 있어요(마지막 답 ${ago(polling.lastAnsweredAt, now)}). 아래는 그때까지 확인한 내용이고, 자동으로 다시 물어요.`
-    : '택배사가 아직 한 번도 답하지 않았어요. 자동으로 다시 물어요.';
+    ? `택배사 자동 조회 실패 · 마지막 응답 ${ago(polling.lastAnsweredAt, now)} · 자동으로 다시 조회합니다`
+    : '택배사 응답 없음 · 자동으로 다시 조회합니다';
 }
 
 export function recheckResult(
@@ -188,7 +187,7 @@ export function recheckResult(
   if (!after || after.lastOutcome === 'unknown') {
     return {
       tone: 'error',
-      text: '택배사가 답하지 않았어요. 자동으로 다시 물어요.',
+      text: '택배사 응답이 없습니다. 자동으로 다시 조회합니다.',
     };
   }
   if (after.kind !== null) {
@@ -196,16 +195,16 @@ export function recheckResult(
     return {
       tone: 'info',
       text: same
-        ? '다시 물었지만 그대로예요.'
-        : `다시 물었어요. ${attentionText(after, now)}`,
+        ? '다시 조회했지만 그대로입니다.'
+        : `다시 조회했습니다. ${attentionText(after, now)}`,
     };
   }
   return {
     tone: 'success',
     text:
       before.kind === null
-        ? `다시 물었어요. ${after.accepted ? '택배사가 받았어요.' : '택배사 기록이 아직 없어요.'}`
-        : '다시 물었어요. 확인할 것이 없어졌어요.',
+        ? `다시 조회했습니다. ${after.accepted ? '택배사가 받았습니다.' : '택배사 기록은 아직 없습니다.'}`
+        : '다시 조회했습니다. 확인할 것이 없어졌습니다.',
   };
 }
 

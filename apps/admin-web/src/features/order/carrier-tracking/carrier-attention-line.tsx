@@ -13,7 +13,7 @@ export function CarrierAttentionLine() {
 
   const failed = q.isError && (
     <span className="text-destructive">
-      택배사 확인이 필요한 송장이 있는지 불러오지 못했어요.{' '}
+      택배사 확인 필요 송장을 불러오지 못했습니다.{' '}
       <button
         type="button"
         className="font-medium underline"
@@ -33,10 +33,10 @@ export function CarrierAttentionLine() {
 
   const text =
     attention > 0
-      ? `출고했지만 택배사 확인이 필요한 송장 ${attention.toLocaleString('ko-KR')}장${
-          polling.failing ? ' · 지금 택배사 자동 조회가 안 되고 있어요' : ''
+      ? `택배사 확인 필요 송장 ${attention.toLocaleString('ko-KR')}장${
+          polling.failing ? ' · 택배사 자동 조회 실패' : ''
         }`
-      : '택배사 자동 조회가 안 되고 있어요';
+      : '택배사 자동 조회 실패';
   return (
     <p className="mx-4 mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">
       <span className="break-keep">{text}</span>

@@ -45,11 +45,11 @@ export function periodError(from: string, to: string): string | null {
   }
 
   if (from > to) {
-    return '시작일이 종료일보다 늦어요.';
+    return '시작일이 종료일보다 늦습니다.';
   }
 
   if ((Date.parse(to) - Date.parse(from)) / DAY_MS + 1 > MAX_PERIOD_DAYS) {
-    return `한 번에 최대 ${MAX_PERIOD_DAYS}일까지 볼 수 있어요.`;
+    return `한 번에 최대 ${MAX_PERIOD_DAYS}일까지 볼 수 있습니다.`;
   }
 
   return null;

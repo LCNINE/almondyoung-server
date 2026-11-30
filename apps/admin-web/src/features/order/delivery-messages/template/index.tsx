@@ -20,12 +20,12 @@ const PAGE_SIZE = 50;
 
 function emptyText(highlightedOnly: boolean, matchedTotal: number): string {
   if (matchedTotal > 0) {
-    return '이 쪽에는 주문이 없어요.';
+    return '이 쪽에는 주문이 없습니다.';
   }
 
   return highlightedOnly
-    ? '강조 문구가 있는 주문이 없어요.'
-    : '상세요구사항이 입력된 주문이 없어요.';
+    ? '강조 문구가 있는 주문이 없습니다.'
+    : '상세요구사항이 입력된 주문이 없습니다.';
 }
 
 export default function DeliveryMessagesTemplate() {
@@ -116,7 +116,7 @@ export default function DeliveryMessagesTemplate() {
 
       {list.isLoading ? (
         <p className="px-4 py-8 text-center text-muted-foreground">
-          배송메시지를 불러오고 있어요.
+          배송메시지를 불러오는 중입니다.
         </p>
       ) : list.isError || !data ? (
         <Alert variant="destructive">
@@ -125,7 +125,7 @@ export default function DeliveryMessagesTemplate() {
             <span>
               {getServerDenyMessage(
                 list.error,
-                '배송메시지를 불러오지 못했어요.'
+                '배송메시지를 불러오지 못했습니다.'
               )}
             </span>
             <Button
