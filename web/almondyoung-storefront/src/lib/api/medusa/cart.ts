@@ -951,15 +951,13 @@ export async function updateLineItem({
 }: {
   lineId: string
   quantity: number
-  cartId?: string
+  cartId: string
 }) {
   if (!lineId) {
     throw new Error("Missing lineItem ID when updating line item")
   }
 
-  const targetCartId = cartId || (await getCartId())
-
-  if (!targetCartId) {
+  if (!cartId) {
     throw new Error("Missing cart ID when updating line item")
   }
 
@@ -968,7 +966,7 @@ export async function updateLineItem({
   }
 
   await sdk.store.cart
-    .updateLineItem(targetCartId, lineId, { quantity }, {}, headers)
+    .updateLineItem(cartId, lineId, { quantity }, {}, headers)
     .then(async () => {
       const cartCacheTag = await getCacheTag("carts")
       revalidateTag(cartCacheTag)
@@ -979,14 +977,12 @@ export async function updateLineItem({
     .catch(medusaError)
 }
 
-export async function deleteLineItem(lineId: string, cartId?: string) {
+export async function deleteLineItem(lineId: string, cartId: string) {
   if (!lineId) {
     throw new Error("Missing lineItem ID when deleting line item")
   }
 
-  const targetCartId = cartId || (await getCartId())
-
-  if (!targetCartId) {
+  if (!cartId) {
     throw new Error("Missing cart ID when deleting line item")
   }
 
@@ -995,7 +991,7 @@ export async function deleteLineItem(lineId: string, cartId?: string) {
   }
 
   await sdk.store.cart
-    .deleteLineItem(targetCartId, lineId, {}, headers)
+    .deleteLineItem(cartId, lineId, {}, headers)
     .then(async () => {
       const cartCacheTag = await getCacheTag("carts")
       revalidateTag(cartCacheTag)
@@ -1009,13 +1005,12 @@ export async function deleteLineItem(lineId: string, cartId?: string) {
 /**
  * 여러 line item을 한 번에 삭제합니다 (batch delete)
  * @param lineIds 삭제할 line item ID 배열
+ * @param cartId 화면에 보이는 카트 ID. 복구된 카트는 쿠키에 없을 수 있어 쿠키로 찾지 않는다.
  */
-export async function deleteLineItems(lineIds: string[]) {
+export async function deleteLineItems(lineIds: string[], cartId: string) {
   if (!lineIds || lineIds.length === 0) {
     return
   }
-
-  const cartId = await getCartId()
 
   if (!cartId) {
     throw new Error("Missing cart ID when deleting line items")

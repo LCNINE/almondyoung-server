@@ -53,6 +53,7 @@ const unavailableHintKey = (reason?: UnavailableReason) =>
       : "soldOutHint"
 
 type ItemProps = {
+  cartId: string
   item: HttpTypes.StoreCartLineItem
   children: ReactElement
   selected?: boolean
@@ -93,6 +94,7 @@ type DesktopItemProps = Partial<ItemChildProps> & {
 type MobileItemProps = Partial<ItemChildProps>
 
 function Item({
+  cartId,
   item,
   children,
   selected,
@@ -145,7 +147,11 @@ function Item({
 
     startTransition(async () => {
       try {
-        await updateLineItem({ lineId: item.id, quantity: change.quantity })
+        await updateLineItem({
+          cartId,
+          lineId: item.id,
+          quantity: change.quantity,
+        })
       } catch (err) {
         const raw = err instanceof Error ? err.message : ""
         // 재고 정보가 방금 바뀌어 상한 검사를 통과했는데도 실패한 경우. 백엔드가 한글로 던진
@@ -169,7 +175,7 @@ function Item({
   const handleDelete = async () => {
     setDeleting(true)
     try {
-      await deleteLineItem(item.id)
+      await deleteLineItem(item.id, cartId)
     } catch {
       toast.error(t("deleteItemError"))
     } finally {

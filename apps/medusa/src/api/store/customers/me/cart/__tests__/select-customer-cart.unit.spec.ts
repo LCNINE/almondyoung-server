@@ -34,7 +34,31 @@ describe('selectCustomerCart', () => {
     expect(target?.id).toBe('main');
   });
 
-  it('표시 없는 옛 카트의 완료는 기준이 되지 않는다', () => {
+  it('복구된 옛 카트를 주문하면 더 오래된 카트는 되살아나지 않는다', () => {
+    const { target } = selectCustomerCart([
+      { id: 'july-3', updated_at: '2026-07-03', items: [line('l1', 'sponge')] },
+      {
+        id: 'july-6',
+        updated_at: '2026-11-30T06:13Z',
+        completed_at: '2026-11-30T06:13Z',
+        metadata: { shipping_memo_type: 'security' },
+        items: [{ ...line('l2', 'rod'), created_at: '2026-11-30T06:12Z' }],
+      },
+    ]);
+
+    expect(target).toBeNull();
+  });
+
+  it('표시를 붙이기 전에 만든 바로구매 카트를 나중에 결제해도 담아 둔 장바구니가 남는다', () => {
+    const { target } = selectCustomerCart([
+      { id: 'main', updated_at: '2026-11-10', metadata: { cart_kind: 'shopping' }, items: [line('l1', 'a')] },
+      { id: 'legacy-buy-now', completed_at: '2026-11-12T01:00Z', items: [{ ...line('l2', 'b'), created_at: '2026-11-09' }] },
+    ]);
+
+    expect(target?.id).toBe('main');
+  });
+
+  it('표시를 붙이기 전에 완료된 카트는 기준이 되지 않는다', () => {
     const { target } = selectCustomerCart([
       { id: 'main', updated_at: '2026-11-01', items: [line('l1', 'a')] },
       { id: 'legacy-done', completed_at: '2026-11-05' },

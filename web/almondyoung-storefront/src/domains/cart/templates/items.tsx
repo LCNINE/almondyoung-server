@@ -19,6 +19,7 @@ import { toast } from "sonner"
 import Item from "../components/item"
 
 type ItemsProps = {
+  cartId: string
   items: HttpTypes.StoreCartLineItem[]
   selectedIds: Set<string>
   allSelected: boolean
@@ -33,6 +34,7 @@ type ItemsProps = {
 }
 
 export default function Items({
+  cartId,
   items,
   selectedIds,
   allSelected,
@@ -65,7 +67,7 @@ export default function Items({
 
     startTransition(async () => {
       try {
-        await deleteLineItems(Array.from(selectedIds))
+        await deleteLineItems(Array.from(selectedIds), cartId)
         toast.success(t("deleteSelectedSuccess", { count: selectedIds.size }))
       } catch {
         toast.error(t("deleteSelectedError"))
@@ -109,6 +111,7 @@ export default function Items({
             </div>
             <div className="flex-1">
               <Item
+                cartId={cartId}
                 item={item}
                 isUnavailable={isItemUnavailable(item)}
                 unavailableReason={unavailableReasonOf(item)}
@@ -150,6 +153,7 @@ export default function Items({
             {items?.map((item) => (
               <Item
                 key={item.id}
+                cartId={cartId}
                 item={item}
                 selected={selectedIds.has(item.id)}
                 onSelectChange={(checked) => onSelectItem(item.id, checked)}

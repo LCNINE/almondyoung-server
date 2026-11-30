@@ -10,7 +10,7 @@ async function getCustomerCart(scope: any, customerId: string) {
 
   const { data: carts } = await query.graph({
     entity: 'cart',
-    fields: ['id', 'completed_at', 'updated_at', 'metadata', 'items.id', 'items.variant_id', 'items.quantity', 'items.metadata'],
+    fields: ['id', 'completed_at', 'updated_at', 'metadata', 'items.id', 'items.variant_id', 'items.quantity', 'items.metadata', 'items.created_at'],
     filters: { customer_id: customerId },
   });
 

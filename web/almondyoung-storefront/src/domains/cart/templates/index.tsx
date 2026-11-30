@@ -189,6 +189,7 @@ export default function CartTemplate({
           <Card>
             <CardContent className="pt-6">
               <Items
+                cartId={cart?.id ?? ""}
                 items={sortedItems}
                 selectedIds={selectedIds}
                 allSelected={allSelected}

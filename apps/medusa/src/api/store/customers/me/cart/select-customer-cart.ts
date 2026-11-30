@@ -1,7 +1,10 @@
 // 일반 장바구니 주문(cart_kind=shopping 완료)보다 먼저 손댄 카트는 복구하지 않고, 남은 후보는 최신 하나로 합친다.
-// 표시 없는 옛 카트·바로구매·부분 결제의 완료는 기준이 되지 않아 담아 둔 장바구니가 숨지 않는다.
+// 바로구매·부분 결제와, 장바구니로 썼는지 알 수 없는 표시 없는 카트의 완료는 기준이 되지 않아 담아 둔 장바구니가 숨지 않는다.
 export const CART_KIND_SHOPPING = 'shopping';
 export const CART_KIND_BUY_NOW = 'buy_now';
+
+// 바로구매 카트는 만들 때만 상품이 담기고 이 뒤에 만든 것에는 표시가 있다. 표시 없는 카트에 이 뒤 담긴 상품이 있으면 복구해 쓴 장바구니다.
+const CART_KIND_LABELED_SINCE = new Date('2026-11-12T00:00:00+09:00').getTime();
 
 // 이보다 오래 손대지 않은 카트는 합치지 않는다. 고객이 잊은 상품이 한꺼번에 튀어나오지 않게.
 const MERGE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
@@ -12,6 +15,7 @@ export type CartLine = {
   id: string;
   variant_id?: string | null;
   quantity: number;
+  created_at?: string | Date | null;
   metadata?: Record<string, unknown> | null;
 };
 
@@ -35,15 +39,27 @@ function isShoppingCandidate(cart: CustomerCartRow) {
   return !isDerived(cart) && m.cart_kind !== CART_KIND_BUY_NOW && !m.merged_into;
 }
 
+function isShoppingOrder(cart: CustomerCartRow) {
+  if (!cart.completed_at || isDerived(cart)) {
+    return false;
+  }
+
+  const kind = meta(cart).cart_kind;
+
+  if (kind) {
+    return kind === CART_KIND_SHOPPING;
+  }
+
+  return (cart.items ?? []).some((line) => time(line.created_at) >= CART_KIND_LABELED_SINCE);
+}
+
 export function selectCustomerCart<T extends CustomerCartRow>(
   carts: T[],
   now = Date.now(),
 ): { target: T | null; mergeSources: T[] } {
   const lastShoppingOrderAt = Math.max(
     0,
-    ...carts
-      .filter((cart) => cart.completed_at && meta(cart).cart_kind === CART_KIND_SHOPPING && !isDerived(cart))
-      .map((cart) => time(cart.completed_at)),
+    ...carts.filter(isShoppingOrder).map((cart) => time(cart.completed_at)),
   );
 
   const candidates = carts
