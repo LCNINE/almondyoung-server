@@ -2,6 +2,7 @@ import { ReservationController } from './reservation.controller';
 import type { UnifiedReservationService } from '../../shared/services/unified-reservation.service';
 import type { FulfillmentReservationReconciliationService } from '../services/fulfillment-reservation-reconciliation.service';
 import type { ReservationOrderCandidatesService } from '../services/reservation-order-candidates.service';
+import type { FulfillmentOrderReservationsService } from '../services/fulfillment-order-reservations.service';
 
 describe('ReservationController.reconcile', () => {
   it('reconcileAndHeal 을 호출하고 heal 카운트를 반환한다', async () => {
@@ -16,6 +17,7 @@ describe('ReservationController.reconcile', () => {
       {} as unknown as UnifiedReservationService,
       reconciliation,
       {} as unknown as ReservationOrderCandidatesService,
+      {} as unknown as FulfillmentOrderReservationsService,
     );
 
     const result = await controller.reconcileReservations();

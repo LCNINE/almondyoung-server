@@ -13,6 +13,8 @@ import { SkuManagersController, ManagerSkusController } from './controllers/sku-
 import { ReservationController } from './controllers/reservation.controller';
 import { ReservationOrderCandidatesReader } from './readers/reservation-order-candidates.reader';
 import { ReservationOrderCandidatesService } from './services/reservation-order-candidates.service';
+import { FulfillmentOrderReservationsReader } from './readers/fulfillment-order-reservations.reader';
+import { FulfillmentOrderReservationsService } from './services/fulfillment-order-reservations.service';
 import { HolderController } from './controllers/holder.controller';
 import { LedgerReconciliationController } from './controllers/ledger-reconciliation.controller';
 
@@ -58,6 +60,8 @@ import { StockEventStore } from './repositories/stock-event.store';
     FulfillmentReservationReconciliationService,
     ReservationOrderCandidatesReader,
     ReservationOrderCandidatesService,
+    FulfillmentOrderReservationsReader,
+    FulfillmentOrderReservationsService,
     InventoryIdempotencyService,
     HolderService,
     BatchControlledStockGuard,
