@@ -13,7 +13,7 @@ describe('일괄 맞추기의 실패 꼬리표', () => {
   });
 
   it('잠금 다툼은 STOCK_ALLOCATION_BUSY, 교착은 DEADLOCK_40P01', () => {
-    expect(failureTagOf(new StockAllocationBusyError())).toBe('STOCK_ALLOCATION_BUSY');
+    expect(failureTagOf(new StockAllocationBusyError('deadlock'))).toBe('STOCK_ALLOCATION_BUSY');
     expect(failureTagOf(Object.assign(new Error('deadlock detected'), { code: '40P01' }))).toBe('DEADLOCK_40P01');
   });
 

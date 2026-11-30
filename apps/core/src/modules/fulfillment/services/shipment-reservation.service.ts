@@ -193,22 +193,36 @@ export async function lockShipmentConnectedComponentGraph(
     .where(inArray(wmsTables.shipmentLines.fulfillmentOrderItemId, fulfillmentOrderItemIds));
   const initialSignature = membershipSignature(initialFoiMembership, initialComponentLines);
 
-  for (const id of fulfillmentOrderItemIds) {
-    await tx.execute(sql`SELECT id FROM fulfillment_order_items WHERE id = ${id}::uuid FOR UPDATE`);
-  }
+  // 표마다 한 문장 — `ORDER BY id … FOR UPDATE` 라 id 오름차순으로 잠근다(계획은 Sort 또는 pkey 훑기 위 LockRows).
+  await tx
+    .select({ id: wmsTables.fulfillmentOrderItems.id })
+    .from(wmsTables.fulfillmentOrderItems)
+    .where(inArray(wmsTables.fulfillmentOrderItems.id, fulfillmentOrderItemIds))
+    .orderBy(asc(wmsTables.fulfillmentOrderItems.id))
+    .for('update');
 
   const componentLines = await tx
     .select({ id: wmsTables.shipmentLines.id, shipmentId: wmsTables.shipmentLines.shipmentId })
     .from(wmsTables.shipmentLines)
     .where(inArray(wmsTables.shipmentLines.fulfillmentOrderItemId, fulfillmentOrderItemIds));
   const shipmentIds = [...new Set(componentLines.map((row) => row.shipmentId))].sort();
-  for (const id of shipmentIds) {
-    await tx.execute(sql`SELECT id FROM shipments WHERE id = ${id}::uuid FOR UPDATE`);
+  if (shipmentIds.length > 0) {
+    await tx
+      .select({ id: wmsTables.shipments.id })
+      .from(wmsTables.shipments)
+      .where(inArray(wmsTables.shipments.id, shipmentIds))
+      .orderBy(asc(wmsTables.shipments.id))
+      .for('update');
   }
 
   const lineIds = [...new Set(componentLines.map((row) => row.id))].sort();
-  for (const id of lineIds) {
-    await tx.execute(sql`SELECT id FROM shipment_lines WHERE id = ${id}::uuid FOR UPDATE`);
+  if (lineIds.length > 0) {
+    await tx
+      .select({ id: wmsTables.shipmentLines.id })
+      .from(wmsTables.shipmentLines)
+      .where(inArray(wmsTables.shipmentLines.id, lineIds))
+      .orderBy(asc(wmsTables.shipmentLines.id))
+      .for('update');
   }
   await lockConfirmedShipmentReservations(lineIds, tx);
 
@@ -526,22 +540,43 @@ export class ShipmentReservationService {
     await this.invariant.assertFulfillmentOrders(fulfillmentOrderIds, tx);
   }
 
+  /** `recompute` 를 상자 여럿에 한 번에 — 투영 한 번 + 그 출고주문 불변식 한 번. */
+  async recomputeMany(shipmentIds: readonly string[], tx: DbTx): Promise<void> {
+    const fulfillmentOrderIds = await this.syncReservationProjections(shipmentIds, tx);
+    await this.invariant.assertFulfillmentOrders(fulfillmentOrderIds, tx);
+  }
+
   /**
    * 불변식 검사 없이 투영만 맞춘다 — 줄 reserved_qty(확정 예약 합)·출고주문 재투영·상자 last_updated. 다시 투영한 출고주문 id 를 돌려준다.
    * `recompute` 의 앞부분이다. 단독으로는 재고 배정 맞추기가 살아 있지 않은 상자의 떠돌이 예약을 푼 뒤에만 부른다 —
    * 그 상자의 출고주문 불변식이 이미 깨져 있어도 그 SKU 의 맞추기를 막지 않게(불변식 위반은 야간 대사·판정자가 드러낸다).
    */
   async syncReservationProjection(shipmentId: string, tx: DbTx, at?: Date): Promise<string[]> {
+    return this.syncReservationProjections([shipmentId], tx, at);
+  }
+
+  /**
+   * `syncReservationProjection` 을 상자 여럿에 한 번에 한다 — 문장 수가 상자 수에 비례하지 않는다.
+   * 상자 하나라도 줄이 없으면 NotFoundException. 다시 투영한 출고주문 id(정렬·중복 없음)를 돌려준다.
+   * 쓰기 전에 상자·줄을 id 순 한 문장씩 먼저 잠근다(이미 쥔 행이면 바로 지난다). 상자가 하나면 상자 잠금 문장은 건너뛴다.
+   */
+  async syncReservationProjections(shipmentIds: readonly string[], tx: DbTx, at?: Date): Promise<string[]> {
+    const uniqueShipmentIds = [...new Set(shipmentIds)].sort();
+    if (uniqueShipmentIds.length === 0) return [];
     const lines = await tx
       .select({
         id: wmsTables.shipmentLines.id,
+        shipmentId: wmsTables.shipmentLines.shipmentId,
         fulfillmentOrderItemId: wmsTables.shipmentLines.fulfillmentOrderItemId,
       })
       .from(wmsTables.shipmentLines)
-      .where(eq(wmsTables.shipmentLines.shipmentId, shipmentId));
-    if (lines.length === 0) throw new NotFoundException(`Shipment ${shipmentId} has no lines`);
+      .where(inArray(wmsTables.shipmentLines.shipmentId, uniqueShipmentIds));
+    const shipmentsWithLines = new Set(lines.map((line) => line.shipmentId));
+    for (const shipmentId of uniqueShipmentIds) {
+      if (!shipmentsWithLines.has(shipmentId)) throw new NotFoundException(`Shipment ${shipmentId} has no lines`);
+    }
 
-    const lineIds = lines.map((line) => line.id);
+    const lineIds = lines.map((line) => line.id).sort();
     const confirmed = await tx
       .select({
         shipmentLineId: wmsTables.stockReservations.shipmentLineId,
@@ -559,12 +594,25 @@ export class ShipmentReservationService {
       if (!row.shipmentLineId) continue;
       reservedByLine.set(row.shipmentLineId, (reservedByLine.get(row.shipmentLineId) ?? 0) + row.quantity);
     }
-    for (const line of lines) {
-      await tx
-        .update(wmsTables.shipmentLines)
-        .set({ reservedQty: reservedByLine.get(line.id) ?? 0 })
-        .where(eq(wmsTables.shipmentLines.id, line.id));
-    }
+    // 잠금 순서: 출고주문 항목 → 상자 → 줄. 한 문장으로 쓰면 그 문장이 훑는 순서로 잠기므로 id 순 잠금을 먼저 잡는다.
+    // 상자가 하나면 상자들 사이에 지킬 순서가 없어 건너뛴다 — 그 행은 끝의 last_updated 쓰기가 잠근다(develop 의 상자 하나짜리 투영과 같다).
+    // 줄은 상자 하나에도 여럿일 수 있어 그대로 잠근다.
+    if (uniqueShipmentIds.length > 1) await this.lockShipmentsInOrder(uniqueShipmentIds, tx);
+    await tx
+      .select({ id: wmsTables.shipmentLines.id })
+      .from(wmsTables.shipmentLines)
+      .where(inArray(wmsTables.shipmentLines.id, lineIds))
+      .orderBy(asc(wmsTables.shipmentLines.id))
+      .for('update');
+    const values = sql.join(
+      lineIds.map((id) => sql`(${id}::uuid, ${reservedByLine.get(id) ?? 0}::int)`),
+      sql`, `,
+    );
+    await tx.execute(sql`
+      UPDATE shipment_lines SET reserved_qty = v.qty
+        FROM (VALUES ${values}) AS v(id, qty)
+       WHERE shipment_lines.id = v.id
+    `);
 
     const itemRows = await tx
       .select({
@@ -582,8 +630,21 @@ export class ShipmentReservationService {
     await tx
       .update(wmsTables.shipments)
       .set({ lastUpdated: at ?? new Date() })
-      .where(eq(wmsTables.shipments.id, shipmentId));
+      .where(inArray(wmsTables.shipments.id, uniqueShipmentIds));
     return fulfillmentOrderIds;
+  }
+
+  /**
+   * 상자들을 id 오름차순 한 문장으로 잠근다 — `ORDER BY id … FOR UPDATE` 라 id 오름차순으로 잠근다(계획은 Sort 또는 pkey 훑기 위 LockRows).
+   * 이미 쥔 행이면 바로 지난다.
+   */
+  private async lockShipmentsInOrder(sortedShipmentIds: readonly string[], tx: DbTx): Promise<void> {
+    await tx
+      .select({ id: wmsTables.shipments.id })
+      .from(wmsTables.shipments)
+      .where(inArray(wmsTables.shipments.id, [...sortedShipmentIds]))
+      .orderBy(asc(wmsTables.shipments.id))
+      .for('update');
   }
 
   private async loadLineContext(shipmentLineId: string, tx: DbTx): Promise<LineContext> {
@@ -617,15 +678,17 @@ export class ShipmentReservationService {
 
   /** 상자들의 reservationVersion 을 SQL 증가식으로 올린다(id 정렬). 분할의 통째 이동처럼 예약이 줄째 상자를 옮길 때도 부른다. */
   async bumpReservationVersions(shipmentIds: readonly string[], tx: DbTx): Promise<void> {
-    for (const shipmentId of [...new Set(shipmentIds)].sort()) {
-      await tx
-        .update(wmsTables.shipments)
-        .set({
-          reservationVersion: sql`${wmsTables.shipments.reservationVersion} + 1`,
-          lastUpdated: new Date(),
-        })
-        .where(eq(wmsTables.shipments.id, shipmentId));
-    }
+    const uniqueShipmentIds = [...new Set(shipmentIds)].sort();
+    if (uniqueShipmentIds.length === 0) return;
+    // 상자가 하나면 UPDATE 한 문장이 그 한 행만 잠근다 — 지킬 순서가 없어 id 순 잠금 문장을 건너뛴다.
+    if (uniqueShipmentIds.length > 1) await this.lockShipmentsInOrder(uniqueShipmentIds, tx);
+    await tx
+      .update(wmsTables.shipments)
+      .set({
+        reservationVersion: sql`${wmsTables.shipments.reservationVersion} + 1`,
+        lastUpdated: new Date(),
+      })
+      .where(inArray(wmsTables.shipments.id, uniqueShipmentIds));
   }
 
   private async loadReservationVersion(shipmentId: string, tx: DbTx): Promise<number> {

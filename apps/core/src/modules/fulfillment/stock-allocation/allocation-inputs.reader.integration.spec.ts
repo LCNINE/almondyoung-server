@@ -232,6 +232,53 @@ describeIfDb('재고 배정 입력 읽기 (DB integration)', () => {
     });
   });
 
+  it('readPinnedQty 는 readAllocationInputs 의 pinnedQty 와 같다 — 다섯 상태', async () => {
+    const cancel = (tx: DbTx, shipmentId: string) =>
+      tx.update(wmsTables.shipments).set({ status: 'canceled' }).where(eq(wmsTables.shipments.id, shipmentId));
+    const expectSame = async (tx: DbTx, key: { warehouseId: string; skuId: string }, expected: number) => {
+      const [input] = await readAllocationInputs(tx, [key]);
+      expect(await readPinnedQty(tx, key)).toBe(input.pinnedQty);
+      expect(input.pinnedQty).toBe(expected);
+    };
+    const at = '2026-01-01T00:00:00Z';
+
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 20);
+      await expectSame(tx, world, 0); // 예약 없음
+    });
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 20);
+      await addOrder(tx, wired, world, { qty: 3, discoveredAt: at });
+      await expectSame(tx, world, 0); // 수요 줄 예약만
+    });
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 20);
+      const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: at });
+      await putInBatch(tx, world, a.shipmentId);
+      await expectSame(tx, world, 3); // 작업에 들어간 상자
+    });
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 20);
+      const a = await addOrder(tx, wired, world, { qty: 2, discoveredAt: at });
+      await cancel(tx, a.shipmentId);
+      await expectSame(tx, world, 0); // 떠돌이
+    });
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 20);
+      const pinned = await addOrder(tx, wired, world, { qty: 3, discoveredAt: at });
+      const stray = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-02T00:00:00Z' });
+      await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-03T00:00:00Z' });
+      const planned = await addOrder(tx, wired, world, { qty: 5, discoveredAt: '2026-01-04T00:00:00Z' });
+      await putInBatch(tx, world, pinned.shipmentId);
+      await cancel(tx, stray.shipmentId);
+      await tx
+        .update(wmsTables.shipments)
+        .set({ status: 'planned' })
+        .where(eq(wmsTables.shipments.id, planned.shipmentId));
+      await expectSame(tx, world, 8); // 넷 다 섞임
+    });
+  });
+
   it('keys 를 주면 그 키만 읽고, 안 주면 수요가 있는 모든 키를 읽는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 5);

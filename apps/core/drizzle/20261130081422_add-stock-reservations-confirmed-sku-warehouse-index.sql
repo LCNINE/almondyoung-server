@@ -1,0 +1,1 @@
+CREATE INDEX "idx_stock_reservations_confirmed_sku_warehouse" ON "stock_reservations" USING btree ("sku_id","warehouse_id") WHERE "stock_reservations"."status" = 'confirmed';

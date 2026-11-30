@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
-import { BadRequestException } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { and, eq, inArray } from 'drizzle-orm';
 import * as postgres from 'postgres';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
@@ -297,6 +297,123 @@ describeIfDb('V2 draft shipment partial reservation (DB integration)', () => {
       await wired.fulfillments.create({ salesOrderId, warehouseId }, tx);
       const loaded = await loadV2(tx, salesOrderId);
       expect(loaded.shipment).toMatchObject({ status: 'draft', shippingProfileId: null });
+    });
+  });
+  // 투영 맞추기 — 상자마다 따로(syncReservationProjection) 한 것과 한 번에(syncReservationProjections) 한 것이 같아야 한다
+  describe('syncReservationProjections', () => {
+    /** 한 벌: 상자 둘(줄 셋), 확정 예약 일부. 줄·출고주문 투영을 일부러 틀어 둔다. */
+    async function seedSet(tx: DbTx) {
+      const { warehouseId, locationId } = await seedWarehouseWithZone(tx);
+      const { holderId } = await seedHolder(tx);
+      const skuA = (await seedSku(tx, holderId)).skuId;
+      const skuB = (await seedSku(tx, holderId)).skuId;
+      for (const [skuId, qty] of [
+        [skuA, 2],
+        [skuB, 5],
+      ] as const) {
+        await tx.insert(wmsTables.stockLedgers).values({ skuId, warehouseId, locationId, stockState: 'ON_HAND', qty });
+      }
+      const variantA = randomUUID();
+      const variantB = randomUUID();
+      const first = await seedSalesOrder(tx, {
+        lines: [
+          { variantId: variantA, quantity: 3 },
+          { variantId: variantB, quantity: 4 },
+        ],
+      });
+      const second = await seedSalesOrder(tx, { lines: [{ variantId: variantA, quantity: 2 }] });
+      await seedMatching(tx, { variantId: variantA, skuId: skuA });
+      await seedMatching(tx, { variantId: variantB, skuId: skuB });
+      await wired.fulfillments.create({ salesOrderId: first.salesOrderId, warehouseId }, tx);
+      await wired.fulfillments.create({ salesOrderId: second.salesOrderId, warehouseId }, tx);
+      const orderIds = [first.salesOrderId, second.salesOrderId];
+      const fos = await tx
+        .select({ id: wmsTables.fulfillmentOrders.id, salesOrderId: wmsTables.fulfillmentOrders.salesOrderId })
+        .from(wmsTables.fulfillmentOrders)
+        .where(inArray(wmsTables.fulfillmentOrders.salesOrderId, orderIds));
+      const foIds = fos.map((fo) => fo.id);
+      const lines = await tx
+        .select({
+          id: wmsTables.shipmentLines.id,
+          shipmentId: wmsTables.shipmentLines.shipmentId,
+          foId: wmsTables.fulfillmentOrderItems.fulfillmentOrderId,
+          foiId: wmsTables.shipmentLines.fulfillmentOrderItemId,
+        })
+        .from(wmsTables.shipmentLines)
+        .innerJoin(
+          wmsTables.fulfillmentOrderItems,
+          eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+        )
+        .where(inArray(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, foIds));
+      // 투영을 일부러 틀어 둔다
+      await tx
+        .update(wmsTables.shipmentLines)
+        .set({ reservedQty: 0 })
+        .where(
+          inArray(
+            wmsTables.shipmentLines.id,
+            lines.map((l) => l.id),
+          ),
+        );
+      await tx
+        .update(wmsTables.fulfillmentOrders)
+        .set({ totalReservedQty: 0 })
+        .where(inArray(wmsTables.fulfillmentOrders.id, foIds));
+      return { foIds, lines, shipmentIds: [...new Set(lines.map((l) => l.shipmentId))] };
+    }
+
+    /** 투영 칼럼 값 묶음을 정렬해 두 벌을 견주게 한다(세트마다 id 가 달라 위치 키 없이 값만 견준다). */
+    async function snapshot(tx: DbTx, set: Awaited<ReturnType<typeof seedSet>>) {
+      const lineRows = await tx
+        .select({ reservedQty: wmsTables.shipmentLines.reservedQty, qty: wmsTables.shipmentLines.qty })
+        .from(wmsTables.shipmentLines)
+        .where(
+          inArray(
+            wmsTables.shipmentLines.id,
+            set.lines.map((l) => l.id),
+          ),
+        );
+      const foRows = await tx
+        .select({
+          status: wmsTables.fulfillmentOrders.status,
+          totalReservedQty: wmsTables.fulfillmentOrders.totalReservedQty,
+        })
+        .from(wmsTables.fulfillmentOrders)
+        .where(inArray(wmsTables.fulfillmentOrders.id, set.foIds));
+      const key = (r: object) => JSON.stringify(r);
+      return { lines: lineRows.map(key).sort(), fos: foRows.map(key).sort() };
+    }
+
+    it('상자 둘을 한 번에 맞추면 상자마다 따로 맞춘 것과 줄 reserved_qty·출고주문 투영·반환 id 가 같다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const one = await seedSet(tx);
+        const many = await seedSet(tx);
+        expect(one.shipmentIds).toHaveLength(2);
+
+        const foIdsOne = new Set<string>();
+        for (const shipmentId of one.shipmentIds) {
+          for (const id of await wired.shipmentReservations.syncReservationProjection(shipmentId, tx)) foIdsOne.add(id);
+        }
+        const returned = await wired.shipmentReservations.syncReservationProjections(
+          [...many.shipmentIds].reverse(),
+          tx,
+        );
+
+        expect(returned).toEqual([...many.foIds].sort());
+        expect(returned).toHaveLength(foIdsOne.size);
+        expect(await snapshot(tx, many)).toEqual(await snapshot(tx, one));
+        // 0 으로 틀어 둔 줄이 실제로 채워졌다
+        expect((await snapshot(tx, many)).lines.some((l) => !l.includes('"reservedQty":0'))).toBe(true);
+      });
+    });
+
+    it('상자 하나라도 줄이 없으면 NotFoundException', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const set = await seedSet(tx);
+        await expect(
+          wired.shipmentReservations.syncReservationProjections([set.shipmentIds[0], randomUUID()], tx),
+        ).rejects.toBeInstanceOf(NotFoundException);
+      });
     });
   });
 });
