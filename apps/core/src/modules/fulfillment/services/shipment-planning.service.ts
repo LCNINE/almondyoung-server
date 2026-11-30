@@ -1359,12 +1359,10 @@ export class ShipmentPlanningService {
           reservedQty: 0,
           inspectedQty: 0,
           recoveryCode: shipment.recoveryCode,
-          stockPriority: false,
           stockGiven: null,
           allocationTier: 'normal',
           fulfillmentOrderIds: [],
         };
-        summary.stockPriority ||= allocationTier === 'priority';
         summary.totalQty += line.qty;
         summary.reservedQty += line.reservedQty;
         summary.inspectedQty += line.inspectedQty;

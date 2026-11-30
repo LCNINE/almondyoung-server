@@ -122,10 +122,6 @@ export class FulfillmentReconciliationService {
        WHERE coalesce(rt.qty, 0) > sl.qty
           OR (s.status = 'planned' AND coalesce(rt.qty, 0) <> sl.qty)
       UNION ALL
-      SELECT 'CONFIRMED_RESERVATION', r.id::text, 'confirmed V2 fulfillment reservation has no shipment line'
-        FROM stock_reservations r
-       WHERE r.status = 'confirmed' AND r.fulfillment_order_item_id IS NOT NULL AND r.shipment_line_id IS NULL
-      UNION ALL
       SELECT 'ACTIVE_INVOICE_VERSION', w.id::text,
              concat('waybillManifest=', coalesce(w.manifest_version::text, 'null'),
                     ', shipmentManifest=', s.manifest_version)

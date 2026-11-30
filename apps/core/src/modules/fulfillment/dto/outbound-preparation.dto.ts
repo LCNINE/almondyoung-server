@@ -172,8 +172,6 @@ export class PreparationShipmentDto {
   recallReturn: PreparationRecallReturnDto | null;
   // 위탁 업체(3pl) 상자면 그 화주. 자사 상자는 null
   owner: PreparationOwnerDto | null;
-  // 줄 가운데 순위가 우선(priority)인 출고주문 항목이 있는 상자
-  stockPriority: boolean;
   // 순위 변경으로 재고를 잃은 마지막 기록. 출고불가·부분출고 상자 가운데 우선 상자가 아닌 것에만 싣는다
   stockGiven: StockGivenDto | null;
   // 상자 줄의 출고주문 항목 순위 — 모두 같으면 그 값, 갈리면 mixed

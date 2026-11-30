@@ -385,9 +385,6 @@ export class ShipmentSummaryResponseDto {
   @ApiProperty({ nullable: true })
   recoveryCode: string | null;
 
-  @ApiProperty({ description: '줄 가운데 순위가 우선(priority)인 출고주문 항목이 있는 상자' })
-  stockPriority: boolean;
-
   @ApiProperty({
     type: StockGivenDto,
     nullable: true,

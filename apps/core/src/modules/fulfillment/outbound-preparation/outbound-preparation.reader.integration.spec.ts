@@ -685,13 +685,6 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
       expect(new Set(ready.slice(0, 2).map((row) => row.shipmentId))).toEqual(
         new Set([urgent.shipment.id, mixed.shipment.id]),
       );
-      expect(new Map(ready.map((row) => [row.shipmentId, row.stockPriority]))).toEqual(
-        new Map([
-          [urgent.shipment.id, true],
-          [plain.shipment.id, false],
-          [mixed.shipment.id, true],
-        ]),
-      );
       expect(new Map(ready.map((row) => [row.shipmentId, [row.allocationTier, row.fulfillmentOrderIds]]))).toEqual(
         new Map([
           [urgent.shipment.id, ['priority', [urgent.fulfillmentOrderId]]],

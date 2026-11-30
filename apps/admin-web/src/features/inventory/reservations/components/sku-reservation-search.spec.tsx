@@ -26,10 +26,6 @@ jest.mock('./reservations-table', () => ({
   ),
 }));
 jest.mock('./summary-table', () => ({ ReservationSummaryTable: () => null }));
-jest.mock('./reconcile-reservations-button', () => ({
-  ReconcileReservationsButton: () => null,
-}));
-
 const sku = {
   id: 'sku-internal-id',
   name: '점검 상품',
@@ -376,7 +372,7 @@ it('keeps the SKU choice and result across tab visits without hidden requests', 
   );
   expect(await screen.findByText('예약 1건')).toBeTruthy();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Target 검색' }));
+  fireEvent.click(screen.getByRole('button', { name: '주문번호 검색' }));
   fireEvent.click(screen.getByRole('button', { name: '창고 요약' }));
 
   expect(searchAdvanced).toHaveBeenCalledTimes(1);

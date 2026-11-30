@@ -499,7 +499,6 @@ export class ShipmentReservationService {
           warehouseId: row.warehouseId,
           quantity: row.quantity,
           status: 'confirmed' as const,
-          timeoutAt: row.timeoutAt,
           reason: `Shipment dispatch recall ${recallOperationId}`,
           stateReason: restoredReason,
         })),

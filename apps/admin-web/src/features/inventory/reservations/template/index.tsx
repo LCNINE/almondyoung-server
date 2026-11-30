@@ -6,42 +6,23 @@ import { Header } from '@/components/admin-ui-experimental/common/header/header'
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  useReservationsByTarget,
-  useReservationSummary,
-} from '@/lib/services/inventory';
-import type { ReservationTargetType } from '@/lib/types/dto/inventory';
+import { useReservationSummary } from '@/lib/services/inventory';
 import { ReservationsTable } from '../components/reservations-table';
 import { ReservationSummaryTable } from '../components/summary-table';
-import { ReconcileReservationsButton } from '../components/reconcile-reservations-button';
 import { SkuReservationSearch } from '../components/sku-reservation-search';
 import { OrderReservationSearch } from '../components/order-reservation-search';
 
-type SearchMode = 'sku' | 'order' | 'target' | 'summary';
+type SearchMode = 'sku' | 'order' | 'summary';
 
 export default function ReservationsTemplate() {
   const [mode, setMode] = useState<SearchMode>('sku');
-
-  const [targetType, setTargetType] =
-    useState<ReservationTargetType>('FULFILLMENT_ORDER');
-  const [targetId, setTargetId] = useState('');
-  const [committedTargetType, setCommittedTargetType] =
-    useState<ReservationTargetType>('FULFILLMENT_ORDER');
-  const [committedTargetId, setCommittedTargetId] = useState('');
 
   const [summaryWarehouseId, setSummaryWarehouseId] = useState('');
   const [committedSummaryWarehouseId, setCommittedSummaryWarehouseId] =
     useState('');
 
-  const { data: targetReservations = [], isLoading: isTargetLoading } =
-    useReservationsByTarget(committedTargetType, committedTargetId);
   const { data: summaryData = [], isLoading: isSummaryLoading } =
     useReservationSummary(committedSummaryWarehouseId);
-
-  const handleTargetSearch = () => {
-    setCommittedTargetType(targetType);
-    setCommittedTargetId(targetId);
-  };
 
   const handleSummarySearch = () => {
     setCommittedSummaryWarehouseId(summaryWarehouseId);
@@ -52,12 +33,11 @@ export default function ReservationsTemplate() {
       <Header
         title="재고 예약"
         subtitle="SKU · 주문 · 창고별 재고 예약을 모니터링하고 관리합니다."
-        right={<ReconcileReservationsButton />}
       />
 
       <div className="px-4 pt-4">
         <div className="flex gap-1 border-b">
-          {(['sku', 'order', 'target', 'summary'] as SearchMode[]).map((m) => (
+          {(['sku', 'order', 'summary'] as SearchMode[]).map((m) => (
             <button
               key={m}
               className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px ${
@@ -71,47 +51,12 @@ export default function ReservationsTemplate() {
                 ? 'SKU 검색'
                 : m === 'order'
                   ? '주문번호 검색'
-                  : m === 'target'
-                    ? 'Target 검색'
-                    : '창고 요약'}
+                  : '창고 요약'}
             </button>
           ))}
         </div>
 
         <div className="mt-4">
-          {mode === 'target' && (
-            <div className="flex items-end gap-3 mb-4">
-              <div className="space-y-1">
-                <Label className="text-xs">대상 타입</Label>
-                <select
-                  value={targetType}
-                  onChange={(e) =>
-                    setTargetType(e.target.value as ReservationTargetType)
-                  }
-                  className="flex h-9 w-48 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                >
-                  <option value="FULFILLMENT_ORDER">풀필먼트 주문</option>
-                  <option value="MOVEMENT_TASK">이동 작업</option>
-                </select>
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">대상 ID</Label>
-                <Input
-                  value={targetId}
-                  onChange={(e) => setTargetId(e.target.value)}
-                  placeholder="대상 ID 입력"
-                  className="w-64"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleTargetSearch();
-                  }}
-                />
-              </div>
-              <Button size="sm" onClick={handleTargetSearch}>
-                검색
-              </Button>
-            </div>
-          )}
-
           {mode === 'summary' && (
             <div className="flex items-end gap-3 mb-4">
               <div className="space-y-1">
@@ -140,12 +85,6 @@ export default function ReservationsTemplate() {
       <div hidden={mode !== 'order'}>
         <OrderReservationSearch />
       </div>
-      {mode === 'target' && (
-        <ReservationsTable
-          data={targetReservations}
-          isLoading={isTargetLoading}
-        />
-      )}
       {mode === 'summary' && (
         <ReservationSummaryTable
           data={summaryData}

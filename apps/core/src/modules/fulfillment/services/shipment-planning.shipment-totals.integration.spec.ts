@@ -162,13 +162,13 @@ describeIfDb('ShipmentPlanningService.getFulfillmentShipments (DB integration)',
         .update(wmsTables.fulfillmentOrders)
         .set({ stockAllocation: 'priority' })
         .where(inArray(wmsTables.fulfillmentOrders.id, [a.fulfillmentOrderId, b.fulfillmentOrderId]));
-      expect(await box()).toMatchObject({ stockPriority: false, stockGiven: null, allocationTier: 'normal' });
+      expect(await box()).toMatchObject({ stockGiven: null, allocationTier: 'normal' });
 
       await tx
         .update(wmsTables.fulfillmentOrderItems)
         .set({ allocationTier: 'priority' })
         .where(eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, b.fulfillmentOrderId));
-      expect(await box()).toMatchObject({ stockPriority: true, stockGiven: null, allocationTier: 'mixed' });
+      expect(await box()).toMatchObject({ stockGiven: null, allocationTier: 'mixed' });
     });
   });
 
@@ -200,7 +200,6 @@ describeIfDb('ShipmentPlanningService.getFulfillmentShipments (DB integration)',
           id: box.shipmentId,
           allocationTier: 'hold',
           fulfillmentOrderIds: [box.fulfillmentOrderId],
-          stockPriority: false,
           reservedQty: 0,
         }),
       ]);
@@ -240,7 +239,7 @@ describeIfDb('ShipmentPlanningService.getFulfillmentShipments (DB integration)',
         .set({ allocationTier: 'low' })
         .where(eq(wmsTables.fulfillmentOrderItems.id, second.id));
 
-      expect(await summary()).toMatchObject({ allocationTier: 'mixed', stockPriority: false });
+      expect(await summary()).toMatchObject({ allocationTier: 'mixed' });
     });
   });
 
@@ -323,7 +322,6 @@ describeIfDb('ShipmentPlanningService.getFulfillmentShipments (DB integration)',
           reservedQty: 2,
           inspectedQty: 1,
           recoveryCode: source.shipment.recoveryCode,
-          stockPriority: false,
           stockGiven: null,
           allocationTier: 'normal',
           fulfillmentOrderIds: [source.fulfillmentOrderId],

@@ -1,7 +1,7 @@
-import { Injectable, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
-import { eq, and, getTableColumns, sum, SQL } from 'drizzle-orm';
+import { eq, and, sum, SQL } from 'drizzle-orm';
 import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
 import { readWarehouseAvailability } from '../availability/warehouse-availability';
 
@@ -13,12 +13,12 @@ export interface Reservation {
   warehouseId: string;
   quantity: number;
   status: string;
-  fulfillmentOrderItemId: string | null;
   shipmentLineId: string | null;
-  /** 상자 줄 예약이면 그 줄의 출고주문 항목의 출고주문 — 화면이 그 주문의 순위를 바꾼다. 다른 대상의 예약은 null */
+  /** 상자 줄 예약이면 그 줄의 출고주문 항목의 출고주문 — 화면이 그 주문의 순위를 바꾼다. 줄이나 항목을 못 찾으면(LEFT JOIN) null */
   fulfillmentOrderId: string | null;
-  timeoutAt: Date | null;
   reason: string | null;
+  stateReason: string | null;
+  invalidatedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -36,52 +36,10 @@ export interface ReservationSummary {
 
 @Injectable()
 export class UnifiedReservationService {
-  private readonly logger = new Logger(UnifiedReservationService.name);
-
   constructor(
     private readonly db: DbService<typeof wmsSchema>,
     private readonly productSellableQuantity: ProductSellableQuantityService,
   ) {}
-
-  /**
-   * 예약 해제
-   */
-  // allocation-settle: 상자 줄 예약이 아닌 옛 출고주문 대상 행만 푼다(야간 좀비 정리). 상자 줄 예약은 맞추기만 고친다
-  async releaseReservation(id: string, tx?: DbTx): Promise<void> {
-    return this.db.run(async (trx) => {
-      const [current] = await trx
-        .select({ targetType: wmsTables.stockReservations.targetType })
-        .from(wmsTables.stockReservations)
-        .where(eq(wmsTables.stockReservations.id, id));
-
-      if (!current) {
-        throw new BadRequestException(`Reservation ${id} not found`);
-      }
-      // 상자 줄 예약은 재고 배정 맞추기(settle)만 고친다 — 여기서 풀면 배정 함수가 곧바로 다시 주고 상자 재계산도 빠진다.
-      if (current.targetType === 'SHIPMENT_LINE') {
-        throw new Error(
-          `Shipment-line reservation ${id} is owned by stock allocation settle; it cannot be released here`,
-        );
-      }
-
-      const [updated] = await trx
-        .update(wmsTables.stockReservations)
-        .set({
-          status: 'released',
-          updatedAt: new Date(),
-        })
-        .where(eq(wmsTables.stockReservations.id, id))
-        .returning();
-
-      if (!updated) {
-        throw new BadRequestException(`Reservation ${id} not found`);
-      }
-
-      await this.productSellableQuantity.recalculateAndPublishForSku(updated.skuId, trx);
-
-      this.logger.log(`Released reservation ${id}`);
-    }, tx);
-  }
 
   /** V2 callers already hold the `(sku, warehouse)` advisory lock before this read. */
   async getAvailableQuantity(skuId: string, warehouseId: string, tx: DbTx): Promise<number> {
@@ -92,16 +50,6 @@ export class UnifiedReservationService {
   // allocation-settle: 예약을 고친 쪽(맞추기·출고 소모·회수 복원)이 부르는 통로 — 배정은 부르는 쪽이 이미 맞췄다
   async recalculateSellableForSku(skuId: string, tx: DbTx): Promise<void> {
     await this.productSellableQuantity.recalculateAndPublishForSku(skuId, tx);
-  }
-
-  /**
-   * 특정 Target의 예약 현황 조회 (FO/Task가 어떤 SKU를 예약했는지)
-   */
-  async getReservationsByTarget(targetType: string, targetId: string, tx?: DbTx): Promise<Reservation[]> {
-    return this.confirmedReservationsWhere(
-      tx ?? this.db.db,
-      and(eq(wmsTables.stockReservations.targetType, targetType), eq(wmsTables.stockReservations.targetId, targetId)),
-    );
   }
 
   /**
@@ -119,7 +67,10 @@ export class UnifiedReservationService {
     return this.confirmedReservationsWhere(db, and(...conditions));
   }
 
-  /** 확정 예약 행 전부 + 상자 줄 예약이면 그 줄의 출고주문(출고 테이블은 읽기만 한다) */
+  /**
+   * 확정 예약 행 + 상자 줄 예약이면 그 줄의 출고주문(출고 테이블은 읽기만 한다).
+   * 칼럼을 이름으로 고른다 — 표 전체를 펼치면 지울 칼럼(3단계 contract)까지 읽게 된다.
+   */
   private async confirmedReservationsWhere(
     db: DbTx | DbService<typeof wmsSchema>['db'],
     where: SQL | undefined,
@@ -127,8 +78,20 @@ export class UnifiedReservationService {
     const reservations = wmsTables.stockReservations;
     const rows = await db
       .select({
-        ...getTableColumns(reservations),
+        id: reservations.id,
+        targetType: reservations.targetType,
+        targetId: reservations.targetId,
+        skuId: reservations.skuId,
+        warehouseId: reservations.warehouseId,
+        quantity: reservations.quantity,
+        status: reservations.status,
+        shipmentLineId: reservations.shipmentLineId,
         fulfillmentOrderId: wmsTables.fulfillmentOrderItems.fulfillmentOrderId,
+        reason: reservations.reason,
+        stateReason: reservations.stateReason,
+        invalidatedAt: reservations.invalidatedAt,
+        createdAt: reservations.createdAt,
+        updatedAt: reservations.updatedAt,
       })
       .from(reservations)
       .leftJoin(
@@ -171,6 +134,7 @@ export class UnifiedReservationService {
     const db = tx ?? this.db.db;
 
     const reservations = await db.query.stockReservations.findMany({
+      columns: { skuId: true, warehouseId: true, quantity: true, targetType: true, targetId: true },
       where: and(
         eq(wmsTables.stockReservations.warehouseId, warehouseId),
         eq(wmsTables.stockReservations.status, 'confirmed'),

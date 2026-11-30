@@ -7,7 +7,7 @@ import { codeWithoutComments, collectTsFiles } from '../../inventory/arch-spec.h
  * 재고 배정 배선 가드 (설계 §5 «새 가드») — 입력이 바뀌는 자리마다 맞추기(settle)를 지나는 배선이 다시 풀리지 않게 지킨다.
  * 범위는 `apps/core/src` 전체(스펙·`__support__`·`__fixtures__` 제외).
  *
- * 1. `stock_reservations` 에 쓰는 파일은 셋뿐이다 — 맞추기, 출고 소모·회수 복원(RSV), 옛 출고주문 대상 행의 야간 좀비 정리.
+ * 1. `stock_reservations` 에 쓰는 파일은 둘뿐이다 — 맞추기, 출고 소모·회수 복원(RSV).
  * 2. 상자 커널(`openShipment`·`editShipmentManifest`, `from`·`to` 에 `'draft'` 가 든 `transitionShipments`)을 부르는 자리는
  *    맞추기를 지나거나 `// allocation-settle: <까닭>` 마커를 단다. 입점사 상자만 다루는 파일(`supplier-shipment/supplier-*.ts`)은
  *    마커로 «우리 재고를 쓰지 않는다»를 적는다.
@@ -60,8 +60,6 @@ const RESERVATION_WRITERS: Record<string, string> = {
     '맞추기 — draft 상자 줄의 예약 행을 고치는 유일한 길(설계 §4)',
   'modules/fulfillment/services/shipment-reservation.service.ts':
     '출고 소모(consumeForDispatch)·회수 복원(restoreForRecall) — 작업 중인 상자의 고정분이라 맞추기의 대상이 아니다(설계 §4 예외)',
-  'modules/inventory/shared/services/unified-reservation.service.ts':
-    '옛 출고주문 대상(FULFILLMENT_ORDER) 행만 푸는 야간 좀비 정리(releaseReservation) — 상자 줄 예약은 거절한다',
 };
 
 /** 규칙 4 — 출고주문 항목의 순위를 바꿔도 되는 파일과 그 까닭 */
@@ -444,8 +442,8 @@ describe('재고 배정 배선 가드', () => {
     );
   });
 
-  describe('규칙 1 — 예약 행을 쓰는 파일은 셋뿐이다', () => {
-    it('맞추기·출고 소모와 회수 복원·옛 출고주문 행 정리 밖에서 stock_reservations 에 쓰지 않는다', () => {
+  describe('규칙 1 — 예약 행을 쓰는 파일은 둘뿐이다', () => {
+    it('맞추기·출고 소모와 회수 복원 밖에서 stock_reservations 에 쓰지 않는다', () => {
       const writers = files
         .map((file) => ({
           path: relOf(file),

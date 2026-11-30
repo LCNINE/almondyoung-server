@@ -1119,11 +1119,8 @@ export interface CreateHolderRequest {
 export type UpdateHolderRequest = Partial<CreateHolderRequest>;
 
 // ===== 재고 예약 (Reservations) =====
-export type ReservationTargetType =
-  | 'FULFILLMENT_ORDER'
-  | 'MOVEMENT_TASK'
-  | 'SHIPMENT_LINE';
-export type ReservationStatus = 'pending' | 'confirmed' | 'released' | 'active';
+export type ReservationTargetType = 'SHIPMENT_LINE';
+export type ReservationStatus = 'confirmed' | 'released';
 
 export interface ReservationDto {
   id: string;
@@ -1133,10 +1130,8 @@ export interface ReservationDto {
   warehouseId: string;
   quantity: number;
   status: ReservationStatus;
-  fulfillmentOrderItemId: string | null;
-  /** 상자 줄 예약이면 그 줄의 출고주문 — 순위 창을 여는 대상. 다른 대상 예약은 null */
+  /** 상자 줄 예약이면 그 줄의 출고주문 — 순위 창을 여는 대상. 줄이나 항목을 못 찾으면 null */
   fulfillmentOrderId: string | null;
-  timeoutAt: string | null;
   reason: string | null;
   createdAt: string;
   updatedAt: string;
@@ -1191,11 +1186,6 @@ export interface ReservationSummaryDto {
   warehouseId: string;
   totalReserved: number;
   byTarget: ReservationSummaryTargetDto[];
-}
-
-export interface ReconcileReservationsResponseDto {
-  healedFos: number;
-  healedReservations: number;
 }
 
 // ===== 재고 실사 (Stocktaking) =====

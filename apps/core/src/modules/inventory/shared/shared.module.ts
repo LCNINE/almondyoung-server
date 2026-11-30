@@ -6,7 +6,6 @@ import { AuditService } from './services/audit.service';
 import { MetricsService } from './services/metrics.service';
 import { HealthService } from './services/health.service';
 import { UnifiedReservationService } from './services/unified-reservation.service';
-import { ReservationLifecycleService } from './services/reservation-lifecycle.service';
 import { HealthController } from './controllers/health.controller';
 import { BarcodeGenerationController } from './controllers/barcode-generation.controller';
 import { ProductSellableQuantityModule } from '../product-sellable-quantity/product-sellable-quantity.module';
@@ -22,7 +21,6 @@ import { ProductSellableQuantityModule } from '../product-sellable-quantity/prod
     MetricsService,
     HealthService,
     UnifiedReservationService,
-    ReservationLifecycleService,
   ],
   exports: [
     BarcodeService,
@@ -32,7 +30,6 @@ import { ProductSellableQuantityModule } from '../product-sellable-quantity/prod
     MetricsService,
     HealthService,
     UnifiedReservationService,
-    ReservationLifecycleService,
   ],
 })
 export class SharedModule {}
