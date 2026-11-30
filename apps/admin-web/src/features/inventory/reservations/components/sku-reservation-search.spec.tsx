@@ -12,12 +12,17 @@ import { CustomError } from '@/lib/api/customError';
 import { skusClient } from '@/lib/api/domains/inventory/skus.client';
 import { reservationsClient } from '@/lib/api/domains/inventory/reservations.client';
 import type { ReservationDto, SkuResponseDto } from '@/lib/types/dto/inventory';
+import ReservationsTemplate from '../template';
 import { SkuReservationSearch } from './sku-reservation-search';
 
 jest.mock('./reservations-table', () => ({
   ReservationsTable: ({ data }: { data: ReservationDto[] }) => (
     <div>예약 {data.length}건</div>
   ),
+}));
+jest.mock('./summary-table', () => ({ ReservationSummaryTable: () => null }));
+jest.mock('./reconcile-reservations-button', () => ({
+  ReconcileReservationsButton: () => null,
 }));
 
 const sku = {
@@ -48,6 +53,24 @@ function renderSearch() {
   return render(
     <QueryClientProvider client={queryClient}>
       <SkuReservationSearch />
+    </QueryClientProvider>
+  );
+}
+
+function renderTemplate() {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+        staleTime: 5 * 60 * 1000,
+        refetchOnWindowFocus: false,
+      },
+    },
+  });
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ReservationsTemplate />
     </QueryClientProvider>
   );
 }
@@ -251,4 +274,33 @@ it('distinguishes reservation denial and lets a failed lookup recover', async ()
 
   expect(await screen.findByText('예약 1건')).toBeTruthy();
   expect(getReservationsBySku).toHaveBeenCalledTimes(3);
+});
+
+it('keeps the SKU choice and result across tab visits without hidden requests', async () => {
+  searchAdvanced.mockResolvedValue(response([sku]));
+  getReservationsBySku.mockResolvedValue([{ id: 'reservation-1' }]);
+  renderTemplate();
+
+  typeQuery('SKU-01');
+  submitQuery();
+  fireEvent.click(
+    await screen.findByRole('button', { name: '점검 상품 (SKU-01)' })
+  );
+  expect(await screen.findByText('예약 1건')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Target 검색' }));
+  fireEvent.click(screen.getByRole('button', { name: '창고 요약' }));
+
+  expect(searchAdvanced).toHaveBeenCalledTimes(1);
+  expect(getReservationsBySku).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole('button', { name: 'SKU 검색' }));
+
+  expect(screen.getByLabelText('상품명·SKU 코드·바코드')).toHaveProperty(
+    'value',
+    'SKU-01'
+  );
+  expect(screen.getByText('예약 1건')).toBeTruthy();
+  expect(searchAdvanced).toHaveBeenCalledTimes(1);
+  expect(getReservationsBySku).toHaveBeenCalledTimes(1);
 });

@@ -131,7 +131,9 @@ export default function ReservationsTemplate() {
         </div>
       </div>
 
-      {mode === 'sku' && <SkuReservationSearch />}
+      <div hidden={mode !== 'sku'}>
+        <SkuReservationSearch />
+      </div>
       {mode === 'target' && (
         <ReservationsTable
           data={targetReservations}
