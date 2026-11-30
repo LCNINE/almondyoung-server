@@ -31,6 +31,7 @@ import { intBetween, pickAny, pickOne, randomOf } from './__support__/seeded-ran
  * | L4 | 입력 읽기(키 300 / 키 없음)·지금 배정 읽기의 EXPLAIN (ANALYZE, BUFFERS) | 수요 줄 20,000·예약 행 약 200,000 | 각 500ms 안, stock_reservations 순차 훑기 없음 |
  * | L5 | 연결 8개가 60초 동안 무작위 명령을 SKU 5종에 몰아 돌린다 | — | 5초 넘게 기다린 명령 0, 도메인 거절·BUSY·교착(40P01, HTTP 로는 409) 이 아닌 예외 0, 끝에 판정 차이 0·떠돌이 0·재고 일관, BUSY + 교착 ≤ 5% |
  * | L6 | 테넌트 DB 하나 통째로 맞추기 — 키마다 트랜잭션 하나 | 키 5,000 | 5분 안 |
+ * | L7 | L1 과 같은 입고(SKU 300종, +10)인데 기다리는 줄이 없다 | 줄 0 | 기준 없음(보고만). 걸음별 몫·호출 수 |
  *
  * 커밋하는 대량 데이터를 쓴다 — `REQUIRE_ALLOC_LOAD=1` 이고 DB 이름에 `scratch` 가 든 `DATABASE_URL` 에서만 돈다(접속 뒤
  * current_database() 로 다시 확인한다). 만든 행은 `afterAll` 이 뿌리(창고·보관 주체·판매주문·배송 프로필)에서 외래 키를 거꾸로 따라 지우고,
@@ -116,6 +117,13 @@ function watchShares() {
   };
   timed(StockAllocationSettler.prototype, 'settle', '맞추기 전체(settle)');
   timed(ShipmentReservationService.prototype, 'syncReservationProjection', '뒤처리 — 투영(syncReservationProjection)');
+  // Task 3 부터 맞추기는 복수형을 부른다 — 단수형만 재면 투영 몫이 보고서에서 사라진다. recomputeMany 는 안에서 syncReservationProjections 를 부르므로 겹쳐 잰다
+  timed(
+    ShipmentReservationService.prototype,
+    'syncReservationProjections',
+    '뒤처리 — 투영 여러 상자(syncReservationProjections)',
+  );
+  timed(ShipmentReservationService.prototype, 'recomputeMany', '뒤처리 — 다시 계산 여러 상자(recomputeMany)');
   timed(FulfillmentInvariantService.prototype, 'assertFulfillmentOrders', '뒤처리 — 불변식(assertFulfillmentOrders)');
   timed(ShipmentReservationService.prototype, 'bumpReservationVersions', '버전(bumpReservationVersions)');
   timed(inputsModule, 'readAllocationInputs', '입력 읽기(readAllocationInputs)');
@@ -516,6 +524,47 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
     expect(ms).toBeLessThan(300_000);
   });
 
+  /**
+   * L7 — L1 과 같은 입고인데 기다리는 줄이 없다(바꿀 것이 없는 원장 명령). 기준 없는 보고 케이스 — 원장 경로가 «바꿀 것이 없을 때»
+   * 쓰는 비용(키마다 맞추기의 어림·잠금 아래 읽기)을 걸음별 몫과 호출 수로 남긴다.
+   */
+  it('L7 — 기다리는 줄이 없는 SKU 300종을 한 트랜잭션에 입고 (보고만)', async () => {
+    const keys = await newKeys(300);
+    await main.sql`ANALYZE`;
+    const watch = watchLockedItems();
+    const profile = watchShares();
+
+    const started = process.hrtime.bigint();
+    await makeInboundService(main.db).simpleInbound({
+      warehouseId: keys.warehouseId,
+      items: keys.skuIds.map((skuId) => ({ skuId, quantity: 10 })),
+      idempotencyKey: keyFor(roots.idempotencyKeys),
+    });
+    const ms = elapsedMs(started);
+    profile.restore();
+    watch.restore();
+
+    const drift = await driftOf(keys.skuIds.map((skuId) => keyOf(keys, skuId)));
+    const shares = { ...profile.shares, '묶음 잠금(lockShipmentConnectedComponentGraph)': watch.lockShare() };
+    results.push({
+      id: 'L7',
+      what: '기다리는 줄이 없는 SKU 300종을 한 트랜잭션에 입고(SKU 마다 +10)',
+      size: '줄 0, 받는 SKU 300',
+      limit: '기준 없음(보고)',
+      measured: `${ms.toFixed(0)}ms(SKU당 ${(ms / 300).toFixed(1)}ms)`,
+      pass: true,
+      detail: {
+        ms,
+        drift,
+        shares: Object.fromEntries(
+          Object.entries(shares).map(([label, share]) => [label, { calls: share.calls, ms: Math.round(share.ms) }]),
+        ),
+      },
+    });
+
+    expect(drift).toMatchObject({ driftedLines: 0, strayReservations: 0 });
+  });
+
   it('L5 — 연결 8개가 60초 동안 무작위 명령을 SKU 5종에 몰아 돌린다', async () => {
     const pool = postgres(DATABASE_URL as string, { max: L5_CONNECTIONS + 1 });
     const poolDb: PostgresJsDatabase<typeof wmsSchema> = drizzle(pool, { schema: wmsSchema });
@@ -549,7 +598,7 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
             });
             kind = !outcome.ran ? 'notRun' : outcome.rejection !== undefined ? 'rejected' : 'applied';
           } catch (error) {
-            if (isBusy(error)) kind = 'busy';
+            if (isBusy(error)) kind = error.busyReason === 'lock-attempts' ? 'busyLockAttempts' : 'busy';
             // 교착 피해자 — HTTP 로는 전역 필터가 409 DEADLOCK_RETRY 로 답한다(다시 시도하면 되는 요청)
             else if (pgCodeOf(error) === DEADLOCK_DETECTED) kind = 'deadlock';
             else {
@@ -560,7 +609,15 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
           }
           const ms = elapsedMs(started);
           durations.push({ op: op.name, ms, kind });
-          const entry = tally.get(op.name) ?? { applied: 0, rejected: 0, notRun: 0, busy: 0, deadlock: 0, error: 0 };
+          const entry = tally.get(op.name) ?? {
+            applied: 0,
+            rejected: 0,
+            notRun: 0,
+            busy: 0,
+            busyLockAttempts: 0,
+            deadlock: 0,
+            error: 0,
+          };
           entry[kind] += 1;
           tally.set(op.name, entry);
         }
@@ -577,7 +634,9 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
         finalCheck = describeError(error);
       }
       const total = durations.length;
-      const busy = durations.filter((entry) => entry.kind === 'busy').length;
+      const busyDeadlock = durations.filter((entry) => entry.kind === 'busy').length;
+      const busyLockAttempts = durations.filter((entry) => entry.kind === 'busyLockAttempts').length;
+      const busy = busyDeadlock + busyLockAttempts;
       const deadlocks = durations.filter((entry) => entry.kind === 'deadlock').length;
       const errors = durations.filter((entry) => entry.kind === 'error').length;
       const slow = durations.filter((entry) => entry.ms > 5000);
@@ -590,11 +649,12 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
         size: `명령 ${total}`,
         limit:
           '5초 넘는 명령 0, 도메인 거절·BUSY·교착이 아닌 예외 0, 끝 판정 차이 0·떠돌이 0·재고 일관, BUSY + 교착 ≤ 5%',
-        measured: `5초 넘는 명령 ${slow.length}, 그 밖의 예외 ${errors}, BUSY ${busy}(${percent(busy)}) + 교착 ${deadlocks}(${percent(deadlocks)}) = ${(retryRate * 100).toFixed(2)}%, 가장 긴 명령 ${longest.op} ${longest.ms.toFixed(0)}ms, 끝 판정 ${finalCheck === 'ok' ? '통과' : '실패'}`,
+        measured: `5초 넘는 명령 ${slow.length}, 그 밖의 예외 ${errors}, BUSY ${busy}(${percent(busy)}; 교착 ${busyDeadlock}·횟수 ${busyLockAttempts}) + 교착 ${deadlocks}(${percent(deadlocks)}) = ${(retryRate * 100).toFixed(2)}%, 가장 긴 명령 ${longest.op} ${longest.ms.toFixed(0)}ms, 끝 판정 ${finalCheck === 'ok' ? '통과' : '실패'}`,
         pass: slow.length === 0 && errors === 0 && finalCheck === 'ok' && retryRate <= 0.05,
         detail: {
           tally: Object.fromEntries(tally),
           busy,
+          busyByReason: { deadlock: busyDeadlock, 'lock-attempts': busyLockAttempts },
           deadlocks,
           errorSamples,
           slowest: [...durations].sort((a, b) => b.ms - a.ms).slice(0, 10),
@@ -615,7 +675,7 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
   });
 });
 
-type Kind = 'applied' | 'rejected' | 'notRun' | 'busy' | 'deadlock' | 'error';
+type Kind = 'applied' | 'rejected' | 'notRun' | 'busy' | 'busyLockAttempts' | 'deadlock' | 'error';
 
 interface PlanNode {
   'Node Type': string;
@@ -644,7 +704,7 @@ function pgCodeOf(error: unknown): string | undefined {
 }
 
 /** 잠금을 다투다 진 명령 — 409 STOCK_ALLOCATION_BUSY */
-function isBusy(error: unknown): boolean {
+function isBusy(error: unknown): error is StockAllocationBusyError {
   return error instanceof StockAllocationBusyError;
 }
 

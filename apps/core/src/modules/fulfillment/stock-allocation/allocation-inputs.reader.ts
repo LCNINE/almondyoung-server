@@ -287,8 +287,26 @@ export async function readCurrentAllocation(trx: DbTx, keys?: readonly StockKey[
 
 /** 한 키의 고정분만 — 작업에 들어간 상자가 쥔 확정 예약 합. 원장 명령의 차감 가드가 쓴다. */
 export async function readPinnedQty(trx: DbTx, key: StockKey): Promise<number> {
-  const [input] = await readAllocationInputs(trx, [key]);
-  return input.pinnedQty;
+  // 수요 줄·떠돌이 정의는 `readAllocationInputs` 의 합계 문장과 같은 조각을 쓴다. 줄·원장·셀메이트 줄은 읽지 않는다 —
+  // 고정분 = 키의 확정 예약 합 − 수요 줄에 붙은 확정 합 − 떠돌이 확정 합.
+  const keys = [key];
+  const [row] = (await trx.execute(sql`
+    SELECT COALESCE((
+             SELECT SUM(reservation.quantity) FROM stock_reservations reservation
+              WHERE reservation.sku_id = ${key.skuId}::uuid
+                AND reservation.warehouse_id = ${key.warehouseId}::uuid
+                AND reservation.status = 'confirmed'
+           ), 0)
+         - COALESCE((
+             SELECT SUM(reservation.quantity) FROM stock_reservations reservation
+              WHERE reservation.status = 'confirmed'
+                AND reservation.shipment_line_id IN (SELECT line.id ${demandLinesSql(keys)})
+           ), 0)
+         - COALESCE((
+             SELECT SUM(reservation.quantity) ${strayReservationsSql(keys)}
+           ), 0) AS pinned
+  `)) as unknown as Array<{ pinned: number | string }>;
+  return Number(row.pinned);
 }
 
 /**

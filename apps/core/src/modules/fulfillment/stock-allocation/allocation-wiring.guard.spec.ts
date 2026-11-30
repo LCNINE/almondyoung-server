@@ -7,7 +7,7 @@ import { codeWithoutComments, collectTsFiles } from '../../inventory/arch-spec.h
  * 재고 배정 배선 가드 (설계 §5 «새 가드») — 입력이 바뀌는 자리마다 맞추기(settle)를 지나는 배선이 다시 풀리지 않게 지킨다.
  * 범위는 `apps/core/src` 전체(스펙·`__support__`·`__fixtures__` 제외).
  *
- * 1. `stock_reservations` 에 쓰는 파일은 셋뿐이다 — 맞추기, 출고 소모·회수 복원(RSV), 옛 출고주문 대상 행의 야간 좀비 정리.
+ * 1. `stock_reservations` 에 쓰는 파일은 둘뿐이다 — 맞추기, 출고 소모·회수 복원(RSV).
  * 2. 상자 커널(`openShipment`·`editShipmentManifest`, `from`·`to` 에 `'draft'` 가 든 `transitionShipments`)을 부르는 자리는
  *    맞추기를 지나거나 `// allocation-settle: <까닭>` 마커를 단다. 입점사 상자만 다루는 파일(`supplier-shipment/supplier-*.ts`)은
  *    마커로 «우리 재고를 쓰지 않는다»를 적는다.
@@ -20,6 +20,8 @@ import { codeWithoutComments, collectTsFiles } from '../../inventory/arch-spec.h
  *    순위를 바꾸고 맞추지 않는 길이 생기지 않게(설계 §5 «순위 → 새 순위 명령 하나»). 항목 INSERT 때 값을 주는 것은 규칙 3 이 본다.
  * 5. 잠금을 쥔 채 맞추는 `settleLocked(` 를 부르는 파일은 맞추기 자신과 순위 명령뿐이다 — `withAllocationLocks` 의 body 밖에서
  *    부르면 잠금 없이 예약 행을 쓴다(그 약속은 타입이 지키지 못한다).
+ * 6. 상자를 미리 잠갔다는 표시(`allocationBoxesLockedByCaller`)를 쓰는 파일은 원장 저장소·입고 명령·입고 커널뿐이다 —
+ *    표시를 단 원장 쓰기는 이벤트 머리의 상자 잠금을 건너뛰므로, 상자를 미리 잠그지 않은 길이 달면 잠금 순서가 깨진다.
  *
  * 규칙 2·3 은 파일이 아니라 **호출 지점마다** 본다. 한 호출은 다음 가운데 하나면 통과한다:
  *  - 그 호출의 시작 줄 또는 그 위 세 줄 안에 마커가 있다 — 그 줄이 호출을 품은 맨 바깥 함수 안일 때만(다른 함수의 마커는 안 먹는다)
@@ -40,6 +42,7 @@ import { codeWithoutComments, collectTsFiles } from '../../inventory/arch-spec.h
  * - `transitionShipments` 의 `from`·`to` 가 정적으로 풀리지 않으면(변수) `'draft'` 가 들 수 있는 것으로 친다(넓게 잡는다)
  * - 규칙 4 는 `.set(` 의 첫 인자가 객체 리터럴일 때 그 안의 `allocationTier` 키만 본다 — 변수에 담아 넘긴 객체, raw SQL 의
  *   테이블 이름 보간 뒤에 갈라진 `SET`, `WHERE` 뒤의 비교는 보지 않는다
+ * - 규칙 6 은 파일 단위다 — 허용한 파일 안에 표시를 다는 다른 호출이 생겨도 못 본다
  */
 const SRC = join(__dirname, '../../..');
 /** 상자 커널을 정의하는 파일 — 규칙 2·3 의 호출 검사에서 뺀다 */
@@ -57,8 +60,6 @@ const RESERVATION_WRITERS: Record<string, string> = {
     '맞추기 — draft 상자 줄의 예약 행을 고치는 유일한 길(설계 §4)',
   'modules/fulfillment/services/shipment-reservation.service.ts':
     '출고 소모(consumeForDispatch)·회수 복원(restoreForRecall) — 작업 중인 상자의 고정분이라 맞추기의 대상이 아니다(설계 §4 예외)',
-  'modules/inventory/shared/services/unified-reservation.service.ts':
-    '옛 출고주문 대상(FULFILLMENT_ORDER) 행만 푸는 야간 좀비 정리(releaseReservation) — 상자 줄 예약은 거절한다',
 };
 
 /** 규칙 4 — 출고주문 항목의 순위를 바꿔도 되는 파일과 그 까닭 */
@@ -75,6 +76,15 @@ const SETTLE_LOCKED_CALLERS: Record<string, string> = {
     '맞추기 자신 — settle 이 withAllocationLocks body 에서 부른다',
   'modules/fulfillment/allocation-tier/allocation-tier.manager.ts':
     '순위 명령 — 토큰 확인·순위 쓰기와 같은 잠금 아래에서 맞춘다(withAllocationLocks body 안)',
+};
+
+/** 규칙 6 — `allocationBoxesLockedByCaller` 를 쓰는 파일과 그 까닭 */
+const BOXES_LOCKED_BY_CALLER_USERS: Record<string, string> = {
+  'modules/inventory/core/repositories/stock-event.store.ts':
+    '표시가 있으면 이벤트 머리의 상자 잠금을 건너뛴다 — tx 없이는 던진다',
+  'modules/inventory/core/services/inventory-command.service.ts': 'receive 의 입력을 createEvent 로 넘긴다',
+  'modules/inventory/inbound/kernel/inbound-receipt.kernel.ts':
+    'recordArrival 이 모든 줄의 상자를 한 번에 잠근 뒤 줄마다 표시를 달아 받는다',
 };
 
 /** 규칙 3 — 판매 가능 수량을 다시 세도 맞추기를 따로 지나지 않는 파일과 그 까닭 */
@@ -432,8 +442,8 @@ describe('재고 배정 배선 가드', () => {
     );
   });
 
-  describe('규칙 1 — 예약 행을 쓰는 파일은 셋뿐이다', () => {
-    it('맞추기·출고 소모와 회수 복원·옛 출고주문 행 정리 밖에서 stock_reservations 에 쓰지 않는다', () => {
+  describe('규칙 1 — 예약 행을 쓰는 파일은 둘뿐이다', () => {
+    it('맞추기·출고 소모와 회수 복원 밖에서 stock_reservations 에 쓰지 않는다', () => {
       const writers = files
         .map((file) => ({
           path: relOf(file),
@@ -691,6 +701,18 @@ export class B {
         'modules/fulfillment/v.ts:2 settleLocked',
         'modules/fulfillment/v.ts:3 settleLocked',
       ]);
+    });
+  });
+
+  describe('규칙 6 — 상자를 미리 잠갔다는 표시는 입고 커널의 도착만 쓴다', () => {
+    it('allocationBoxesLockedByCaller 를 쓰는 파일은 store·command·입고 커널뿐이다', () => {
+      const users = files
+        .filter((file) => /\ballocationBoxesLockedByCaller\b/.test(codeWithoutComments(readFileSync(file, 'utf8'))))
+        .map(relOf);
+
+      expect(users.filter((path) => !BOXES_LOCKED_BY_CALLER_USERS[path])).toEqual([]);
+      // 허용 목록이 낡지 않게 — 허용한 파일은 실제로 쓴다
+      expect([...users].sort()).toEqual(Object.keys(BOXES_LOCKED_BY_CALLER_USERS).sort());
     });
   });
 

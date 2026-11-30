@@ -237,7 +237,6 @@ export async function seedConfirmedReservation(
   await tx.insert(wmsTables.stockReservations).values({
     targetType: 'SHIPMENT_LINE',
     targetId: args.foId,
-    fulfillmentOrderItemId: args.foItemId,
     shipmentLineId: args.shipmentLineId,
     skuId: w.skuId,
     warehouseId: w.warehouseId,

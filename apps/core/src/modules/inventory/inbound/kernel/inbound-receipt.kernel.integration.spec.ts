@@ -158,6 +158,63 @@ describeIfDb('InboundReceiptKernel (PostgreSQL integration)', () => {
       });
     });
 
+    it('SKU 셋을 한 번에 도착시키면 원장 쪽 상자 잠금 어림은 커널의 한 번뿐이다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const first = await seedWarehouseAndSku(tx, randomUUID());
+        const second = await seedWarehouseAndSku(tx, randomUUID());
+        const third = await seedWarehouseAndSku(tx, randomUUID());
+        const wiring = buildWiring(db);
+        const lock = jest.spyOn(wiring.eventStore, 'lockAllocationBoxes');
+        try {
+          const result = await new InboundReceiptKernel(
+            wiring.command,
+            wiring.location,
+            wiring.eventStore,
+            wiring.guard,
+          ).recordArrival(
+            {
+              source: 'direct',
+              method: 'simple',
+              warehouseId: first.warehouseId,
+              reason: 'simple_inbound',
+              lines: [first, second, third].map((fx, index) => ({
+                skuId: fx.skuId,
+                quantity: index + 1,
+                eventKey: randomUUID(),
+              })),
+            },
+            tx,
+          );
+
+          expect(lock).toHaveBeenCalledTimes(1);
+          // 결과는 표시 없이 한 것과 같다 — 줄마다 이벤트·원장이 그대로 선다
+          expect(result.lines.map((line) => line.quantity)).toEqual([1, 2, 3]);
+          const events = await tx
+            .select({ skuId: wmsTables.stockEvents.skuId, quantity: wmsTables.stockEvents.quantity })
+            .from(wmsTables.stockEvents)
+            .where(inArray(wmsTables.stockEvents.skuId, [first.skuId, second.skuId, third.skuId]));
+          expect(events.map((e) => e.quantity).sort()).toEqual([1, 2, 3]);
+        } finally {
+          lock.mockRestore();
+        }
+      });
+    });
+
+    it('tx 없이 allocationBoxesLockedByCaller 를 주면 던진다', async () => {
+      const wiring = buildWiring(db);
+      await expect(
+        wiring.eventStore.createEvent({
+          skuId: randomUUID(),
+          toWarehouseId: randomUUID(),
+          toState: 'ON_HAND',
+          transitionType: 'RECEIVE',
+          quantity: 1,
+          occurredAt: new Date(),
+          allocationBoxesLockedByCaller: true,
+        }),
+      ).rejects.toThrow('allocationBoxesLockedByCaller requires the caller transaction');
+    });
+
     it('records an inbound_shipment arrival as planned', async () => {
       await inRollbackTx(db, async (tx) => {
         const fx = await seedWarehouseAndSku(tx, randomUUID());

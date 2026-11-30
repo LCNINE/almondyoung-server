@@ -42,7 +42,7 @@ async function seedReservation(
     skuId: string;
     salesOrderId: string;
     qty: number;
-    status: 'confirmed' | 'pending';
+    status: 'confirmed' | 'released';
     warehouseId?: string;
     /** false 면 shipments.opened_for_fulfillment_order_id 를 NULL 로 둔다(합배송 상자) */
     openedForFo?: boolean;
@@ -126,10 +126,10 @@ describeIfDb('reconcile-store (DB integration)', () => {
         const sku = await seedSku(tx);
         const handed = await seedSalesOrder(tx);
         const normal = await seedSalesOrder(tx);
-        const pending = await seedSalesOrder(tx);
+        const released = await seedSalesOrder(tx);
         await seedReservation(tx, { skuId: sku, salesOrderId: handed, qty: 2, status: 'confirmed' });
         await seedReservation(tx, { skuId: sku, salesOrderId: normal, qty: 1, status: 'confirmed' });
-        await seedReservation(tx, { skuId: sku, salesOrderId: pending, qty: 5, status: 'pending' });
+        await seedReservation(tx, { skuId: sku, salesOrderId: released, qty: 5, status: 'released' });
         const runId = await seedInitRun(tx);
         await insertHandedOver(tx, runId, [{ salesOrderId: handed, displayId: 1, medusaOrderId: 'TEST-M-1' }]);
 

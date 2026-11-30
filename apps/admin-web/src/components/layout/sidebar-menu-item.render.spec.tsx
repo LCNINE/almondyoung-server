@@ -69,11 +69,10 @@ function renderItem(item: MenuItem, collapsedItems: string[] = []) {
 }
 
 describe('SidebarMenuItemRecursive', () => {
-  it('step 이 있는 묶음은 STEP 배지와 제목을 그린다', () => {
+  it('step 이 있는 묶음은 단계 번호와 제목을 한 줄로 그린다', () => {
     renderItem(group);
 
-    expect(screen.getByText('STEP 3')).toBeTruthy();
-    expect(screen.getByText('출고 단계')).toBeTruthy();
+    expect(screen.getByText('STEP 3. 출고 단계')).toBeTruthy();
   });
 
   it('번호와 필수가 있는 항목은 링크로 나온다', () => {

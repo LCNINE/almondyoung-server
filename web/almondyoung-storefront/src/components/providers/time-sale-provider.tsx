@@ -5,6 +5,10 @@ import type { TimeSale } from "@/lib/api/medusa/time-sale"
 import { readTiers } from "@/lib/utils/quantity-discount"
 import { useCart } from "@/contexts/cart-context"
 import { isMembershipGroup } from "@/lib/utils/membership-group"
+import {
+  unpackTimeSales,
+  type PackedTimeSale,
+} from "@/lib/utils/time-sale-context"
 
 type TimeSaleContextValue = {
   sales: TimeSale[]
@@ -28,23 +32,24 @@ const TimeSaleContext = createContext<TimeSaleContextValue>(EMPTY)
  * 가격인지 알아야 그 상품에 **자기 세일의** 남은 시간을 붙일 수 있다.
  */
 export function TimeSaleProvider({
-  sales,
+  sales: packedSales,
   children,
 }: {
-  sales: TimeSale[]
+  sales: PackedTimeSale[]
   children: ReactNode
 }) {
-  const value = useMemo(
-    () => ({
+  const value = useMemo(() => {
+    const sales = unpackTimeSales(packedSales)
+
+    return {
       sales,
       byPriceListId: new Map(
         sales.flatMap((sale) =>
           sale.priceListIds.map((id) => [id, sale] as const)
         )
       ),
-    }),
-    [sales]
-  )
+    }
+  }, [packedSales])
 
   return (
     <TimeSaleContext.Provider value={value}>

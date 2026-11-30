@@ -26,7 +26,6 @@ import { InventoryQueryService } from './services/inventory-query.service';
 import { SkuManagersService } from './services/sku-managers.service';
 import { FifoLocationStrategy, LOCATION_RESOLUTION_STRATEGY } from './services/location-resolution.strategy';
 import { LedgerReconciliationService } from './services/ledger-reconciliation.service';
-import { FulfillmentReservationReconciliationService } from './services/fulfillment-reservation-reconciliation.service';
 import { InventoryIdempotencyService } from './services/inventory-idempotency.service';
 import { HolderService } from './services/holder.service';
 import { BatchControlledStockGuard } from './services/batch-controlled-stock.guard';
@@ -57,7 +56,6 @@ import { StockEventStore } from './repositories/stock-event.store';
     SkuManagersService,
     { provide: LOCATION_RESOLUTION_STRATEGY, useClass: FifoLocationStrategy },
     LedgerReconciliationService,
-    FulfillmentReservationReconciliationService,
     ReservationOrderCandidatesReader,
     ReservationOrderCandidatesService,
     FulfillmentOrderReservationsReader,

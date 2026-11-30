@@ -119,7 +119,7 @@ describeIfDb('상자 전 수요 취소 (PostgreSQL integration)', () => {
     });
   });
 
-  it('확정 예약이 있는 상자 전 FO 는 잠글 때 던진다 (N13)', async () => {
+  it('상자 줄에 확정 예약이 걸린 항목은 취소를 거절한다 (N13)', async () => {
     for (const [status, throws] of [
       ['confirmed', true],
       ['released', false],
@@ -137,8 +137,8 @@ describeIfDb('상자 전 수요 취소 (PostgreSQL integration)', () => {
           .values({ shipmentId: shipment.id, fulfillmentOrderItemId: foItemId, skuId: w.skuId, qty: 1 })
           .returning();
         await tx.insert(wmsTables.stockReservations).values({
-          targetType: 'FULFILLMENT_ORDER',
-          targetId: foId,
+          targetType: 'SHIPMENT_LINE',
+          targetId: line.id,
           shipmentLineId: line.id,
           skuId: w.skuId,
           warehouseId: w.warehouseId,
@@ -147,7 +147,8 @@ describeIfDb('상자 전 수요 취소 (PostgreSQL integration)', () => {
         });
 
         const locked = cmd.lockForCancellation(order.salesOrderId, tx);
-        if (throws) await expect(locked).rejects.toThrow(/has confirmed reservations/);
+        if (throws)
+          await expect(locked).rejects.toThrow(`Unboxed fulfillment order ${foId} has confirmed reservations`);
         else await expect(locked).resolves.toHaveLength(1);
       });
     }

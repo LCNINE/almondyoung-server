@@ -191,7 +191,6 @@ describeIfDb('Outbound V2 concurrency release gate (PostgreSQL integration)', ()
           warehouseId: warehouse.id,
           quantity: reserved,
           status: 'confirmed',
-          requestedAt: new Date('2026-07-15T00:00:00.000Z'),
         });
       }
       return { warehouse, location, holder, sku, fo, item, shipment, line, quantity, stock };
@@ -567,7 +566,6 @@ describeIfDb('Outbound V2 concurrency release gate (PostgreSQL integration)', ()
         warehouseId: warehouse.id,
         quantity: 2,
         status: 'confirmed',
-        requestedAt: new Date('2026-07-15T00:00:00.000Z'),
       });
       const [batch] = await tx
         .insert(wmsTables.outboundBatches)

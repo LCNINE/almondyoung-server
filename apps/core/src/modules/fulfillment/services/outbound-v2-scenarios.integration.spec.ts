@@ -263,7 +263,6 @@ describeIfDb('Outbound V2 release scenarios', () => {
             warehouseId: warehouse.id,
             quantity: reservedQty,
             status: 'confirmed',
-            requestedAt: new Date(),
           })
           .returning();
         reservationId = reservation.id;

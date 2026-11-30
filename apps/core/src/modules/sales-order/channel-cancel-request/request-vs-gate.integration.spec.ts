@@ -1,4 +1,4 @@
-import { eq, sql as drizzleSql } from 'drizzle-orm';
+import { eq, inArray, sql as drizzleSql } from 'drizzle-orm';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { makeDb } from '../../fulfillment/services/__support__';
 import * as f from '../../fulfillment/order-progress/__support__/order-progress.fixtures';
@@ -65,7 +65,7 @@ describeIfDb('요청 vs 관문 — 같은 박스 행 잠금으로 직렬화 (DB 
     // 커밋된 시드라 FK 순서대로 직접 지운다(주문 줄은 먼저).
     await main.db
       .delete(wmsTables.stockReservations)
-      .where(eq(wmsTables.stockReservations.fulfillmentOrderItemId, seeded.foItemId));
+      .where(inArray(wmsTables.stockReservations.shipmentLineId, seeded.lineIds));
     await main.db.delete(wmsTables.shipmentLines).where(eq(wmsTables.shipmentLines.shipmentId, seeded.shipmentId));
     await main.db.delete(wmsTables.shipments).where(eq(wmsTables.shipments.id, seeded.shipmentId));
     await main.db

@@ -292,7 +292,6 @@ export class OutboundPreparationReader {
               }
             : null,
           owner: owner.key === OUR_HOLDER_KEY ? null : { id: owner.key, name: owner.name },
-          stockPriority: priority.has(shipment.id),
           stockGiven: null,
           // 줄 없는 상자는 받을 재고도 없다 — 기본 순위로 보인다
           allocationTier: combinedTierOf(shipmentLines.flatMap((line) => line.allocationTier ?? [])) ?? 'normal',

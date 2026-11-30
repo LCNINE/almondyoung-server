@@ -6,6 +6,7 @@ import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.sch
 import { MetricsService } from '../../inventory/shared/services/metrics.service';
 import { availableFromView, inRollbackTx, makeDb, makeDbService, wireLogistics, Wired } from '../services/__support__';
 import { addOrder, addSku, Box, seedWorld, setDiscoveredAt, setTier, World } from './__support__/allocation-world';
+import { FulfillmentInvariantService } from '../services/fulfillment-invariant.service';
 import { StockAllocationSettler } from './allocation-settler';
 import { StockKey } from './allocation-inputs.reader';
 import { StockAllocationJudge } from './stock-allocation.judge';
@@ -184,7 +185,6 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
           quantity: 3,
           status: 'confirmed',
           reason: 'stock-allocation',
-          requestedAt: null,
         }),
       ]);
     });
@@ -387,21 +387,45 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
     });
   });
 
-  it('배정이 바뀐 draft 상자의 출고주문 불변식이 깨져 있으면 키·상자·위반 내용을 남기고 그대로 409 로 끝난다', async () => {
+  it('한 맞추기에서 상자 셋이 바뀌면 불변식 검사는 한 번이다 — 인자에 세 상자의 출고주문 전부', async () => {
     await inRollbackTx(db, async (tx) => {
-      const world = await seedWorld(tx, 3);
-      const box = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
-      expect(await confirmedByLine(tx, world)).toEqual({ [box.lineId]: 3 });
+      const world = await seedWorld(tx, 6);
+      const a = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-02T00:00:00Z' });
+      const b = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-03T00:00:00Z' });
+      const c = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-04T00:00:00Z' });
+      // 뒤 둘을 앞당겨 순서를 뒤집는다 — 셋 모두 몫이 바뀐다
+      await setDiscoveredAt(tx, c.salesOrderId, '2026-01-01T00:00:00Z');
+      await setDiscoveredAt(tx, b.salesOrderId, '2026-01-01T12:00:00Z');
+      const assertSpy = jest.spyOn(FulfillmentInvariantService.prototype, 'assertFulfillmentOrders');
+
+      const result = await settler.settle([world], BULK, tx);
+
+      expect(result.changed.map((line) => line.shipmentId).sort()).toEqual(
+        [a.shipmentId, b.shipmentId, c.shipmentId].sort(),
+      );
+      expect(assertSpy).toHaveBeenCalledTimes(1);
+      const [foIds] = assertSpy.mock.calls[0];
+      expect([...foIds].sort()).toEqual([a, b, c].map((box) => box.fulfillmentOrderId).sort());
+      expect(foIds).toHaveLength(3);
+    });
+  });
+
+  it('상자 둘이 바뀌고 그중 하나의 출고주문 불변식이 깨져 있으면 두 상자·키·위반 내용을 한 줄로 남기고 그대로 409 로 끝난다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+      const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-02T00:00:00Z' });
+      const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-03T00:00:00Z' });
+      await setDiscoveredAt(tx, b.salesOrderId, '2026-01-01T00:00:00Z');
       // 셀메이트 출고 반영(mark-core-shipped)처럼 — 항목은 출고로 채우고 상자는 draft 로 둔다(ACTIVE_LINE_QUANTITY 가 깨진다)
       const [line] = await tx
         .select({ itemId: wmsTables.shipmentLines.fulfillmentOrderItemId })
         .from(wmsTables.shipmentLines)
-        .where(eq(wmsTables.shipmentLines.id, box.lineId));
+        .where(eq(wmsTables.shipmentLines.id, a.lineId));
       await tx
         .update(wmsTables.fulfillmentOrderItems)
         .set({ shippedQty: 3, status: 'shipped' })
         .where(eq(wmsTables.fulfillmentOrderItems.id, line.itemId));
-      await setOnHand(tx, world, 0);
+      const before = await confirmedByLine(tx, world);
       const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
 
       await expect(settler.settle([world], BULK, tx)).rejects.toMatchObject({
@@ -410,12 +434,13 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
 
       const messages = logged.mock.calls.map(([message]) => String(message));
       expect(messages).toHaveLength(1);
-      expect(messages[0]).toContain(box.shipmentId);
+      expect(messages[0]).toContain(a.shipmentId);
+      expect(messages[0]).toContain(b.shipmentId);
       expect(messages[0]).toContain(`${world.warehouseId}:${world.skuId}`);
       expect(messages[0]).toContain('FULFILLMENT_INVARIANT_VIOLATION');
       expect(messages[0]).toContain('ACTIVE_LINE_QUANTITY');
       // 바깥 트랜잭션은 그대로다 — 예약도 바뀌지 않았다
-      expect(await confirmedByLine(tx, world)).toEqual({ [box.lineId]: 3 });
+      expect(await confirmedByLine(tx, world)).toEqual(before);
     });
   });
 

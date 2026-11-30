@@ -16,7 +16,6 @@ const validSnapshot = (): FulfillmentInvariantSnapshot => ({
   reservations: [
     {
       id: 'reservation-1',
-      fulfillmentOrderItemId: 'foi-1',
       shipmentLineId: 'line-1',
       status: 'confirmed',
       quantity: 4,

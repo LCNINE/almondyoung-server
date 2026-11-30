@@ -5,7 +5,7 @@ import { join } from 'path';
  * #1247 — 판매주문 줄 상태(예약·출고·전달·출고 전 취소)가 바뀌는 트랜잭션은 그 주문에 «더러움» 표시를 한다.
  * 표시 지점은 둘이다: 예약·출고·입점사·FO 수량 변화가 전부 지나는 `reprojectFulfillmentOrders`,
  * 취소 기록의 단 하나의 문 `recordSalesOrderCancellation`. 예약 행은 재고 배정 맞추기만 고치고,
- * 맞추기는 배정이 바뀐 상자마다 `recompute` → `reprojectFulfillmentOrders` 로 지나간다.
+ * 맞추기는 `applySettle` → `recomputeMany` → `syncReservationProjections` → `reprojectFulfillmentOrders` 로 지나간다.
  * 표시가 빠지면 폴러가 그 변화를 영영 내보내지 않고 Medusa 예약이 어긋난 채로 남는다 — 그래서 본문이
  * `markLineStateDirty*` 를 부르는지 소스로 지킨다.
  */
@@ -40,9 +40,12 @@ describe('줄 상태 더러움 표시 지점 (#1247)', () => {
     expect(functionBody(path, name)).toMatch(/\bmarkLineStateDirty(ForFulfillmentOrders)?\(\s*(tx|trx)\b/);
   });
 
-  it('StockAllocationSettler.applySettle 본문이 바뀐 상자를 recompute 한다', () => {
+  it('StockAllocationSettler.applySettle 이 바뀐 상자를 recomputeMany 로 한 번에 다시 계산하고, 그 사슬이 reprojectFulfillmentOrders 에 닿는다', () => {
+    const rsv = 'apps/core/src/modules/fulfillment/services/shipment-reservation.service.ts';
     expect(
       methodBody('apps/core/src/modules/fulfillment/stock-allocation/allocation-settler.ts', 'applySettle'),
-    ).toMatch(/\bthis\.reservations\.recompute\(/);
+    ).toMatch(/\bthis\.reservations\.recomputeMany\(/);
+    expect(methodBody(rsv, 'recomputeMany')).toMatch(/\bthis\.syncReservationProjections\(/);
+    expect(methodBody(rsv, 'syncReservationProjections')).toMatch(/\breprojectFulfillmentOrders\(/);
   });
 });

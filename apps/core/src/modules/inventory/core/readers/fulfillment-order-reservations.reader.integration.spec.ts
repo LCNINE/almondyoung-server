@@ -79,7 +79,7 @@ describeIfDb('FO reservations read (DB integration)', () => {
         .insert(wmsTables.shipmentLines)
         .values({ shipmentId: otherBox.id, fulfillmentOrderItemId: firstLine.itemId, skuId: world.skuId, qty: 1 })
         .returning({ id: wmsTables.shipmentLines.id });
-      const [v2, legacy, anomaly, otherFo] = await tx
+      const [v2, anomaly, otherFo] = await tx
         .insert(wmsTables.stockReservations)
         .values([
           {
@@ -89,15 +89,6 @@ describeIfDb('FO reservations read (DB integration)', () => {
             skuId: world.skuId,
             warehouseId: world.warehouseId,
             quantity: 2,
-            status: 'confirmed',
-          },
-          {
-            targetType: 'FULFILLMENT_ORDER',
-            targetId: first.fulfillmentOrderId,
-            shipmentLineId: first.lineId,
-            skuId: world.skuId,
-            warehouseId: world.warehouseId,
-            quantity: 1,
             status: 'confirmed',
           },
           {
@@ -131,51 +122,30 @@ describeIfDb('FO reservations read (DB integration)', () => {
         quantity: 1,
         status: 'released',
       });
-      await tx.insert(wmsTables.stockReservations).values([
-        {
-          targetType: 'SHIPMENT_LINE',
-          targetId: first.lineId,
-          shipmentLineId: first.lineId,
-          skuId: world.skuId,
-          warehouseId: world.warehouseId,
-          quantity: 1,
-          status: 'pending',
-        },
-        {
-          targetType: 'SHIPMENT_LINE',
-          targetId: first.lineId,
-          shipmentLineId: first.lineId,
-          skuId: world.skuId,
-          warehouseId: world.warehouseId,
-          quantity: 1,
-          status: 'active',
-        },
-      ]);
 
       const initial = await reader.list(first.fulfillmentOrderId, query(), tx);
-      expect(initial.total).toBe(3);
+      expect(initial.total).toBe(2);
       expect(initial.items.map((item) => item.reservationId)).toEqual(
-        expect.arrayContaining([v2.id, legacy.id, anomaly.id]),
+        expect.arrayContaining([v2.id, anomaly.id]),
       );
       expect(initial.items.map((item) => item.reservationId)).not.toContain(otherFo.id);
       expect(new Set(initial.items.map((item) => item.boxId))).toEqual(new Set([first.shipmentId, otherBox.id]));
-      expect(initial.items.reduce((sum, item) => sum + item.quantity, 0)).toBe(4);
+      expect(initial.items.reduce((sum, item) => sum + item.quantity, 0)).toBe(3);
       expect(initial.items.find((item) => item.reservationId === anomaly.id)?.attentionReasons).toEqual(
         expect.arrayContaining(['invalidated_confirmed', 'target_mismatch', 'sku_mismatch', 'warehouse_mismatch']),
       );
-      expect((await readWarehouseAvailability(tx, world.skuId, world.warehouseId)).reserved).toBe(5);
+      expect((await readWarehouseAvailability(tx, world.skuId, world.warehouseId)).reserved).toBe(4);
       expect((await readWarehouseAvailability(tx, mismatchedSkuId, mismatchedWarehouseId)).reserved).toBe(1);
 
       const firstPage = await reader.list(first.fulfillmentOrderId, query(1, 0), tx);
       const secondPage = await reader.list(first.fulfillmentOrderId, query(1, 1), tx);
-      const thirdPage = await reader.list(first.fulfillmentOrderId, query(1, 2), tx);
-      const emptyPage = await reader.list(first.fulfillmentOrderId, query(1, 3), tx);
-      expect([firstPage, secondPage, thirdPage].map((page) => page.total)).toEqual([3, 3, 3]);
+      const emptyPage = await reader.list(first.fulfillmentOrderId, query(1, 2), tx);
+      expect([firstPage, secondPage].map((page) => page.total)).toEqual([2, 2]);
       expect(
-        new Set([firstPage, secondPage, thirdPage].flatMap((page) => page.items.map((item) => item.reservationId))),
-      ).toEqual(new Set([v2.id, legacy.id, anomaly.id]));
-      expect([firstPage, secondPage, thirdPage].flatMap((page) => page.items)).toEqual(initial.items);
-      expect(emptyPage).toMatchObject({ total: 3, items: [] });
+        new Set([firstPage, secondPage].flatMap((page) => page.items.map((item) => item.reservationId))),
+      ).toEqual(new Set([v2.id, anomaly.id]));
+      expect([firstPage, secondPage].flatMap((page) => page.items)).toEqual(initial.items);
+      expect(emptyPage).toMatchObject({ total: 2, items: [] });
 
       await tx
         .update(wmsTables.fulfillmentOrders)
@@ -186,7 +156,7 @@ describeIfDb('FO reservations read (DB integration)', () => {
         .set({ status: 'superseded', supersededAt: new Date() })
         .where(eq(wmsTables.shipments.id, first.shipmentId));
       const terminal = await reader.list(first.fulfillmentOrderId, query(), tx);
-      expect(terminal.total).toBe(3);
+      expect(terminal.total).toBe(2);
       expect(terminal.items.every((item) => item.countsTowardAvailability)).toBe(true);
       expect(terminal.items.find((item) => item.reservationId === v2.id)?.attentionReasons).toEqual(
         expect.arrayContaining(['fulfillment_order_terminal', 'box_terminal']),

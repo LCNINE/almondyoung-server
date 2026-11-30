@@ -1,8 +1,7 @@
-import { Controller, Post, Get, Param, Query, HttpCode, HttpStatus, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Param, Query, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { RequirePermission } from '@app/authorization';
 import { UnifiedReservationService } from '../../shared/services/unified-reservation.service';
-import { FulfillmentReservationReconciliationService } from '../services/fulfillment-reservation-reconciliation.service';
 import { ReservationDto, ReservationSummaryDto } from '../dto/reservation/reservation-response.dto';
 import { ReservationOrderCandidatesQueryDto } from '../dto/reservation/order-candidates-query.dto';
 import { ReservationOrderCandidatesResponseDto } from '../dto/reservation/order-candidates-response.dto';
@@ -16,7 +15,6 @@ import { FulfillmentOrderReservationsService } from '../services/fulfillment-ord
 export class ReservationController {
   constructor(
     private readonly unifiedReservation: UnifiedReservationService,
-    private readonly reconciliation: FulfillmentReservationReconciliationService,
     private readonly orderCandidates: ReservationOrderCandidatesService,
     private readonly fulfillmentOrderReservations: FulfillmentOrderReservationsService,
   ) {}
@@ -44,41 +42,6 @@ export class ReservationController {
     @Query() query: ReservationOrderCandidatesQueryDto,
   ): Promise<ReservationOrderCandidatesResponseDto> {
     return this.orderCandidates.list(query);
-  }
-
-  /**
-   * 특정 Target의 예약 조회
-   */
-  @RequirePermission('inventory.stock.read')
-  @Get('by-target')
-  @ApiOperation({
-    summary: 'Target별 예약 조회',
-    description: 'FO가 예약한 모든 SKU 정보를 조회합니다.',
-  })
-  @ApiQuery({
-    name: 'targetType',
-    description: '대상 타입',
-    enum: ['FULFILLMENT_ORDER'],
-    example: 'FULFILLMENT_ORDER',
-  })
-  @ApiQuery({
-    name: 'targetId',
-    description: '대상 ID',
-    example: '550e8400-e29b-41d4-a716-446655440000',
-  })
-  @ApiResponse({
-    status: 200,
-    description: '예약 목록',
-    type: [ReservationDto],
-  })
-  @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })
-  async getReservationsByTarget(
-    @Query('targetType') targetType: string,
-    @Query('targetId') targetId: string,
-  ): Promise<ReservationDto[]> {
-    const reservations = await this.unifiedReservation.getReservationsByTarget(targetType, targetId);
-
-    return reservations as ReservationDto[];
   }
 
   /**
@@ -140,32 +103,5 @@ export class ReservationController {
     const summary = await this.unifiedReservation.getReservationSummary(warehouseId);
 
     return summary as ReservationSummaryDto[];
-  }
-
-  /**
-   * 예약 정합성 정리 (관리자용) — terminal FO 의 잔존 confirmed 예약을 대사 후 해제.
-   */
-  @RequirePermission('inventory.stock.adjust')
-  @Post('reconcile')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: '예약 정합성 정리',
-    description: 'terminal FO(shipped/completed/canceled)에 남은 confirmed 예약(좀비)을 탐지·해제합니다.',
-  })
-  @ApiResponse({
-    status: 200,
-    description: '해제 결과',
-    schema: {
-      type: 'object',
-      properties: {
-        healedFos: { type: 'number', example: 2 },
-        healedReservations: { type: 'number', example: 5 },
-      },
-    },
-  })
-  @ApiResponse({ status: 403, description: '재고 원장 조정 권한이 없습니다.' })
-  async reconcileReservations(): Promise<{ healedFos: number; healedReservations: number }> {
-    const result = await this.reconciliation.reconcileAndHeal();
-    return { healedFos: result.healedFos, healedReservations: result.healedReservations };
   }
 }

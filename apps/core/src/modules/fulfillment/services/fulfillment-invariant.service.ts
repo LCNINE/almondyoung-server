@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { asc, eq, inArray, or, sql } from 'drizzle-orm';
+import { asc, eq, inArray, sql } from 'drizzle-orm';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { WAYBILL_TERMINAL_STATUSES } from '../waybill/waybill.constants';
 import { LINE_ATTRIBUTED_CUSTODY } from './line-attributed-custody';
@@ -59,8 +59,7 @@ export interface FulfillmentInvariantSnapshot {
   }>;
   reservations: Array<{
     id: string;
-    fulfillmentOrderItemId: string | null;
-    shipmentLineId: string | null;
+    shipmentLineId: string;
     status: string;
     quantity: number;
   }>;
@@ -193,20 +192,6 @@ export function collectFulfillmentInvariantViolations(
         kind: 'CONFIRMED_RESERVATION',
         resourceId: line.id,
         message: `shipmentStatus=${shipmentStatus ?? 'missing'}, lineQty=${line.qty}, confirmed=${confirmedQty}`,
-      });
-    }
-  }
-
-  for (const reservation of snapshot.reservations) {
-    if (
-      reservation.status === 'confirmed' &&
-      reservation.fulfillmentOrderItemId !== null &&
-      reservation.shipmentLineId === null
-    ) {
-      violations.push({
-        kind: 'CONFIRMED_RESERVATION',
-        resourceId: reservation.id,
-        message: 'confirmed V2 fulfillment reservation has no shipment line',
       });
     }
   }
@@ -546,25 +531,21 @@ export class FulfillmentInvariantService {
     ) {
       componentChanged();
     }
+    // 예약은 언제나 상자 줄에 걸린다(shipment_line_id NOT NULL) — 줄이 없으면 읽을 예약도 없다
     const shipmentLineIds = shipmentLines.map((line) => line.id);
-    const reservationWhere = shipmentLineIds.length
-      ? or(
-          inArray(wmsTables.stockReservations.fulfillmentOrderItemId, connectedFoiIds),
-          inArray(wmsTables.stockReservations.shipmentLineId, shipmentLineIds),
-        )
-      : inArray(wmsTables.stockReservations.fulfillmentOrderItemId, connectedFoiIds);
-    const reservations = await tx
-      .select({
-        id: wmsTables.stockReservations.id,
-        fulfillmentOrderItemId: wmsTables.stockReservations.fulfillmentOrderItemId,
-        shipmentLineId: wmsTables.stockReservations.shipmentLineId,
-        status: wmsTables.stockReservations.status,
-        quantity: wmsTables.stockReservations.quantity,
-      })
-      .from(wmsTables.stockReservations)
-      .where(reservationWhere)
-      .orderBy(asc(wmsTables.stockReservations.createdAt), asc(wmsTables.stockReservations.id))
-      .for('update');
+    const reservations = shipmentLineIds.length
+      ? await tx
+          .select({
+            id: wmsTables.stockReservations.id,
+            shipmentLineId: wmsTables.stockReservations.shipmentLineId,
+            status: wmsTables.stockReservations.status,
+            quantity: wmsTables.stockReservations.quantity,
+          })
+          .from(wmsTables.stockReservations)
+          .where(inArray(wmsTables.stockReservations.shipmentLineId, shipmentLineIds))
+          .orderBy(asc(wmsTables.stockReservations.createdAt), asc(wmsTables.stockReservations.id))
+          .for('update')
+      : [];
 
     const waybills = shipmentIds.length
       ? await tx

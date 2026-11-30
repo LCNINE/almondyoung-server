@@ -1,7 +1,7 @@
 import { createCheckpointsForTesting } from '@app/authorization';
 import { randomUUID } from 'crypto';
 import { ConfigService } from '@nestjs/config';
-import { eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import * as postgres from 'postgres';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
@@ -147,7 +147,7 @@ describeIfDb('ShipmentPlanningService.getFulfillmentShipments (DB integration)',
     });
   });
 
-  it('합쳐진 상자는 줄 가운데 순위가 우선인 항목이 하나라도 있으면 우선 상자로 돌려준다 — 옛 출고주문 칼럼은 읽지 않는다', async () => {
+  it('합쳐진 상자는 줄 가운데 순위가 우선인 항목이 하나라도 있으면 우선 상자로 돌려준다', async () => {
     await inRollbackTx(db, async (tx) => {
       const base = await consolidationBase(tx);
       const customerId = randomUUID();
@@ -157,18 +157,13 @@ describeIfDb('ShipmentPlanningService.getFulfillmentShipments (DB integration)',
       const box = async () =>
         (await planning.getFulfillmentShipments(a.fulfillmentOrderId, tx)).find((shipment) => shipment.id === boxId);
 
-      // 옛 우선할당 칼럼만 켜면 우선이 아니다
-      await tx
-        .update(wmsTables.fulfillmentOrders)
-        .set({ stockAllocation: 'priority' })
-        .where(inArray(wmsTables.fulfillmentOrders.id, [a.fulfillmentOrderId, b.fulfillmentOrderId]));
-      expect(await box()).toMatchObject({ stockPriority: false, stockGiven: null, allocationTier: 'normal' });
+      expect(await box()).toMatchObject({ stockGiven: null, allocationTier: 'normal' });
 
       await tx
         .update(wmsTables.fulfillmentOrderItems)
         .set({ allocationTier: 'priority' })
         .where(eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, b.fulfillmentOrderId));
-      expect(await box()).toMatchObject({ stockPriority: true, stockGiven: null, allocationTier: 'mixed' });
+      expect(await box()).toMatchObject({ stockGiven: null, allocationTier: 'mixed' });
     });
   });
 
@@ -200,7 +195,6 @@ describeIfDb('ShipmentPlanningService.getFulfillmentShipments (DB integration)',
           id: box.shipmentId,
           allocationTier: 'hold',
           fulfillmentOrderIds: [box.fulfillmentOrderId],
-          stockPriority: false,
           reservedQty: 0,
         }),
       ]);
@@ -240,7 +234,7 @@ describeIfDb('ShipmentPlanningService.getFulfillmentShipments (DB integration)',
         .set({ allocationTier: 'low' })
         .where(eq(wmsTables.fulfillmentOrderItems.id, second.id));
 
-      expect(await summary()).toMatchObject({ allocationTier: 'mixed', stockPriority: false });
+      expect(await summary()).toMatchObject({ allocationTier: 'mixed' });
     });
   });
 
@@ -323,7 +317,6 @@ describeIfDb('ShipmentPlanningService.getFulfillmentShipments (DB integration)',
           reservedQty: 2,
           inspectedQty: 1,
           recoveryCode: source.shipment.recoveryCode,
-          stockPriority: false,
           stockGiven: null,
           allocationTier: 'normal',
           fulfillmentOrderIds: [source.fulfillmentOrderId],

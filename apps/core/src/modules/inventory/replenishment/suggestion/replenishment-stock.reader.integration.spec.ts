@@ -105,7 +105,7 @@ describeIfDb('ReplenishmentStockReader (DB integration)', () => {
     });
   });
 
-  it('확정 예약만 센다 — pending 은 제외, 판매창고분을 따로 낸다', async () => {
+  it('확정 예약만 센다 — 해제한 예약은 제외, 판매창고분을 따로 낸다', async () => {
     await inRollbackTx(db, async (trx) => {
       const { china, bucheon, skuId } = await seedWorld(trx);
       await receiveStock(w.command, trx, {
@@ -122,7 +122,7 @@ describeIfDb('ReplenishmentStockReader (DB integration)', () => {
       });
       const lineSell = await seedShipmentLineFor(trx, { skuId, warehouseId: bucheon.warehouseId, qty: 7 });
       const lineChina = await seedShipmentLineFor(trx, { skuId, warehouseId: china.warehouseId, qty: 3 });
-      const linePending = await seedShipmentLineFor(trx, { skuId, warehouseId: bucheon.warehouseId, qty: 9 });
+      const lineReleased = await seedShipmentLineFor(trx, { skuId, warehouseId: bucheon.warehouseId, qty: 9 });
       await trx.insert(wmsTables.stockReservations).values([
         {
           targetType: 'SHIPMENT_LINE',
@@ -144,12 +144,12 @@ describeIfDb('ReplenishmentStockReader (DB integration)', () => {
         },
         {
           targetType: 'SHIPMENT_LINE',
-          targetId: linePending,
-          shipmentLineId: linePending,
+          targetId: lineReleased,
+          shipmentLineId: lineReleased,
           skuId,
           warehouseId: bucheon.warehouseId,
           quantity: 9,
-          status: 'pending',
+          status: 'released',
         },
       ]);
 

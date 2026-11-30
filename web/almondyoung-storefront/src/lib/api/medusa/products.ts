@@ -10,6 +10,7 @@ import type { HttpTypes } from "@medusajs/types"
 import type { ProductSortBy, ProductSortOrder } from "@/lib/types/common/filter"
 import { PRODUCT_LIST_TAG } from "@lib/data/cache-tags"
 import { PRODUCT_LIST_FIELDS } from "@lib/data/product-fields"
+import { toListProducts } from "@lib/utils/list-product"
 import { getRegion, retrieveRegion } from "./regions"
 
 /**
@@ -130,7 +131,11 @@ export const listProducts = async ({
 
       return {
         response: {
-          products,
+          // handle 하나로 부르면 상세 화면이라 SEO 값이 필요하다
+          products:
+            typeof queryParams?.handle === "string"
+              ? products
+              : toListProducts(products),
           count,
         },
         nextPage: nextPage,
@@ -240,7 +245,7 @@ export const listProductsSorted = async ({
 
       return {
         response: {
-          products,
+          products: toListProducts(products),
           count,
         },
         nextPage,

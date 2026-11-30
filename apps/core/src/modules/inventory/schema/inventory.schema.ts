@@ -81,7 +81,8 @@ export const transferOrderStatusEnum = pgEnum('transfer_order_status', [
   'closed', // shipped = received + lost (미도착 잔량 0)
 ]);
 
-// DEAD 값(producer 0) — 제거 예정: dev DB 복구 후(현황판 작업8b). 'pending'(컬럼 default이나 실 insert는 항상 'confirmed')·'active'. 라이브: confirmed/released.
+// 살아 있는 값은 confirmed·released 둘이다. pending·active 는 enum 값만 남고 stock_reservations 의 CHECK
+// (ck_stock_reservations_status_live)가 막는다 — enum 값 제거는 타입 재생성이 필요해 하지 않는다.
 export const reservationStatusEnum = pgEnum('reservation_status', ['pending', 'confirmed', 'released', 'active']);
 export const taskStatusEnum = pgEnum('task_status', ['created', 'picking', 'packed', 'shipped', 'canceled']);
 export const unavailableReasonEnum = pgEnum('unavailable_reason', ['pb', 'foreign', 'low_margin']);
@@ -2327,8 +2328,6 @@ export const mergeGroups = pgTable('merge_groups', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-export type StockAllocation = 'normal' | 'priority';
-
 // Fulfillment Orders (FO)
 export const fulfillmentOrders = pgTable(
   'fulfillment_orders',
@@ -2342,8 +2341,6 @@ export const fulfillmentOrders = pgTable(
     // 출고 관련 필드들 (batchId 는 Task 25 contract 에서 제거 — FO↔batch 링크 은퇴, batch 단위는 shipment)
     fulfillmentMode: fulfillmentModeEnum('fulfillment_mode'),
     priority: taskPriorityEnum('priority').notNull().default('normal'),
-    // 재고 배정 순서. priority 는 대기 순번과 상관없이 먼저 받는다(여럿이면 그 안에서 대기 순번).
-    stockAllocation: varchar('stock_allocation', { length: 16 }).$type<StockAllocation>().notNull().default('normal'),
 
     // 수량 관련 필드들
     totalItems: integer('total_items').notNull().default(0),
@@ -2374,14 +2371,6 @@ export const fulfillmentOrders = pgTable(
     uqSalesOrder: uniqueIndex('uq_fulfillment_orders_sales_order')
       .on(t.salesOrderId)
       .where(sql`${t.salesOrderId} IS NOT NULL`),
-    // 우선할당 줄이 받을 몫은 예약마다 읽는다 — 표시된 주문만 담는다
-    idxStockPriority: index('idx_fulfillment_orders_stock_priority')
-      .on(t.id)
-      .where(sql`${t.stockAllocation} = 'priority'`),
-    ckStockAllocation: check(
-      'ck_fulfillment_orders_stock_allocation',
-      sql`${t.stockAllocation} IN ('normal', 'priority')`,
-    ),
   }),
 );
 
@@ -2536,13 +2525,9 @@ export const stockReservations = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
 
     // 통합 예약 대상 정보
-    targetType: varchar('target_type', { length: 50 }).notNull(), // 'FULFILLMENT_ORDER' 만 사용 (구 이동작업 예약 타입 제거)
-    targetId: uuid('target_id').notNull(), // FO ID
+    targetType: varchar('target_type', { length: 50 }).notNull(), // 상자 줄('SHIPMENT_LINE')만 사용
+    targetId: uuid('target_id').notNull(), // 상자 줄 ID
 
-    // 기존 FO 호환성을 위해 유지 (nullable로 변경)
-    fulfillmentOrderItemId: uuid('fulfillment_order_item_id').references(() => fulfillmentOrderItems.id, {
-      onDelete: 'cascade',
-    }),
     // Task 25 contract: legacy FO-target 예약 제거 후 shipment-line 예약만 남아 NOT NULL 강제.
     shipmentLineId: uuid('shipment_line_id')
       .references(() => shipmentLines.id, { onDelete: 'restrict' })
@@ -2556,12 +2541,11 @@ export const stockReservations = pgTable(
       .references(() => warehouses.id, { onDelete: 'restrict' })
       .notNull(),
     quantity: integer('quantity').notNull(),
-    status: reservationStatusEnum('status').notNull().default('pending'),
+    // 기본값이 없다 — 예약은 언제나 confirmed 로 만들고 released 로 끝난다.
+    status: reservationStatusEnum('status').$type<'confirmed' | 'released'>().notNull(),
 
     // 예약 메타 정보
-    timeoutAt: timestamp('timeout_at', { withTimezone: true }),
     reason: text('reason'), // 예약 사유
-    requestedAt: timestamp('requested_at', { withTimezone: true }),
     stateReason: varchar('state_reason', { length: 128 }),
     invalidatedAt: timestamp('invalidated_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -2572,16 +2556,19 @@ export const stockReservations = pgTable(
     targetIdx: index('stock_reservations_target_idx').on(t.targetType, t.targetId),
     skuWarehouseIdx: index('stock_reservations_sku_warehouse_idx').on(t.skuId, t.warehouseId),
     statusIdx: index('stock_reservations_status_idx').on(t.status),
+    // 재고 배정 입력 읽기의 «그 키의 확정 예약 합»과 떠돌이 문장이 (SKU, 창고) 로 확정 예약만 읽는다. 위 색인은 released 가 대부분이라
+    // 크고(측정 L4: 예약 20만 중 확정 1.2만), 계획기가 status 색인으로 DB 의 확정 예약 전부를 읽은 뒤 키로 거르는 쪽을 골랐다.
+    // 키 하나의 수요 줄 예약 합(demand_reserved)은 이 색인이 아니라 줄 색인/상태 색인 쪽이다.
+    confirmedSkuWarehouseIdx: index('idx_stock_reservations_confirmed_sku_warehouse')
+      .on(t.skuId, t.warehouseId)
+      .where(sql`${t.status} = 'confirmed'`),
     shipmentLineIdx: index('idx_stock_reservations_shipment_line').on(t.shipmentLineId),
-    // 출고 불변식 검사가 «항목 id OR 줄 id» 로 예약을 읽는다 — 없으면 그 OR 이 표 전체를 훑는다(재고 배정 측정 L6).
-    // 칼럼과 함께 사라진다(3단계 지울 후보)
-    fulfillmentOrderItemIdx: index('idx_stock_reservations_fulfillment_order_item').on(t.fulfillmentOrderItemId),
-    requestedAtIdx: index('idx_stock_reservations_requested_at').on(t.requestedAt),
     ckReservationQuantityPositive: check('ck_stock_reservations_quantity_positive', sql`${t.quantity} > 0`),
     ckReservationInvalidation: check(
       'ck_stock_reservations_invalidation',
       sql`${t.invalidatedAt} IS NULL OR ${t.stateReason} IS NOT NULL`,
     ),
+    ckReservationStatusLive: check('ck_stock_reservations_status_live', sql`${t.status} IN ('confirmed', 'released')`),
   }),
 );
 
@@ -2703,9 +2690,6 @@ export const shipmentLines = pgTable(
       onDelete: 'set null',
     }),
     forced: boolean('forced').notNull().default(false),
-    // 분할로 새로 생긴 라인이 원래 라인의 재고 대기 순번을 이어받는 값 — NULL 이면 created_at.
-    // 안 이어받으면 나눠 보낸 미예약 몫이 «지금» 줄 맨 뒤로 가서, 나눈 것 때문에 더 늦게 받는다.
-    demandRequestedAt: timestamp('demand_requested_at', { withTimezone: true }),
     // 입점사가 «못 보냄»으로 돌려준 줄(K3, 스펙 §4.1). 취소가 아니라 사실 기록이라 수량은 그대로다. 셋은 함께 있거나 함께 없다.
     unfulfillableReason: text('unfulfillable_reason'),
     unfulfillableReportedAt: timestamp('unfulfillable_reported_at', { withTimezone: true }),
@@ -5168,10 +5152,6 @@ export const stockReservationsRelations = relations(stockReservations, ({ one })
     fields: [stockReservations.warehouseId],
     references: [warehouses.id],
   }),
-  fulfillmentOrderItem: one(fulfillmentOrderItems, {
-    fields: [stockReservations.fulfillmentOrderItemId],
-    references: [fulfillmentOrderItems.id],
-  }),
   shipmentLine: one(shipmentLines, {
     fields: [stockReservations.shipmentLineId],
     references: [shipmentLines.id],
@@ -5265,7 +5245,6 @@ export const fulfillmentOrderItemsRelations = relations(fulfillmentOrderItems, (
     fields: [fulfillmentOrderItems.skuId],
     references: [skus.id],
   }),
-  stockReservations: many(stockReservations),
   shipmentLines: many(shipmentLines),
 }));
 

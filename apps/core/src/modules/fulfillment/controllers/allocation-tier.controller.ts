@@ -12,7 +12,7 @@ import { AllocationTierService } from '../allocation-tier/allocation-tier.servic
 
 type AuthenticatedUser = { id?: string; userId?: string; sub?: string; roles?: string[] };
 
-/** 주문의 재고 배정 순위 — 미리 보고 바꾼다 (설계 §7). 옛 우선할당(`/shipments/:id/stock-priority`)을 대신한다. */
+/** 주문의 재고 배정 순위 — 미리 보고 바꾼다 (설계 §7). */
 @ApiTags('Outbound')
 @Controller('allocation-tiers')
 export class AllocationTierController {

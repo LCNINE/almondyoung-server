@@ -367,7 +367,6 @@ describeIfDb('ShipmentPlanningService (DB integration)', () => {
       expect(lines).toHaveLength(2);
       expect(lines.reduce((sum, line) => sum + line.qty, 0)).toBe(8);
       expect(reservations.reduce((sum, row) => sum + row.quantity, 0)).toBe(scenario.onHand);
-      // 예약 행의 requested_at(옛 대기 순번)은 보지 않는다 — 순서는 `allocate` 가 발견 시각으로 정하고, 상자를 열 때의 맞추기는 그 칸을 쓰지 않는다
       expect(await confirmedQty(tx, fixture.line.id)).toBe(scenario.sourceReserved);
       expect(await confirmedQty(tx, result.target.lines[0].id)).toBe(scenario.targetReserved);
     });
@@ -991,7 +990,6 @@ describeIfDb('ShipmentPlanningService (DB integration)', () => {
         ...firstReservation,
         id: undefined,
         shipmentLineId: untouched.id,
-        fulfillmentOrderItemId: secondItem.id,
         quantity: 2,
       });
       await tx
@@ -1614,7 +1612,7 @@ describeIfDb('ShipmentPlanningService (DB integration)', () => {
         ]);
         // 예약 0 라인은 통째 이동 — 라인 id 를 유지한다
         expect(byId(result.target).get(box.l3.id)).toMatchObject({ qty: 1, reservedQty: 0 });
-        // 일부 예약 라인의 미예약 몫은 새 라인으로 — 원래 라인 뒤에 선다(채우는 순서). 옛 대기 순번은 쓰지 않는다
+        // 일부 예약 라인의 미예약 몫은 새 라인으로 — 원래 라인 뒤에 선다(채우는 순서)
         const moved = result.target.lines.find((line) => line.id !== box.l3.id);
         expect(moved).toBeDefined();
         const [movedRow] = await tx
@@ -1622,7 +1620,6 @@ describeIfDb('ShipmentPlanningService (DB integration)', () => {
           .from(wmsTables.shipmentLines)
           .where(eq(wmsTables.shipmentLines.id, (moved as { id: string }).id));
         expect(movedRow.createdFromLineId).toBe(box.l2.id);
-        expect(movedRow.demandRequestedAt).toBeNull();
         const [sourceRow] = await tx
           .select()
           .from(wmsTables.shipmentLines)

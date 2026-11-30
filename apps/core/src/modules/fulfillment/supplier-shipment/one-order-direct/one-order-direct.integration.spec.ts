@@ -400,13 +400,10 @@ describeIfDb('한 주문만 공급처 직배송 (DB integration)', () => {
       expect((await box(tx, taken.shipmentId)).status).toBe('superseded');
       expect(await unshipped(tx, target.fulfillmentOrderId)).toBe(2);
       const [backLine] = await tx
-        .select({
-          fillOrder: wmsTables.shipmentLines.fillOrder,
-          demandRequestedAt: wmsTables.shipmentLines.demandRequestedAt,
-        })
+        .select({ fillOrder: wmsTables.shipmentLines.fillOrder })
         .from(wmsTables.shipmentLines)
         .where(eq(wmsTables.shipmentLines.shipmentId, back.shipmentId));
-      expect(backLine).toEqual({ fillOrder: 2, demandRequestedAt: null });
+      expect(backLine).toEqual({ fillOrder: 2 });
 
       await addStock(tx, world, 2);
       await settleStock(tx, world);

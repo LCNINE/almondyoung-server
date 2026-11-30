@@ -87,7 +87,6 @@ import { WaitingOrdersReader } from './reader/waiting-orders.reader';
 import { ReadyShipmentsReader } from './reader/ready-shipments.reader';
 import { ReadyShipmentsController } from './controllers/ready-shipments.controller';
 import { WaitingOrdersController } from './controllers/waiting-orders.controller';
-import { StockPriorityController } from './controllers/stock-priority.controller';
 import { AllocationTierController } from './controllers/allocation-tier.controller';
 import { AllocationTierManager } from './allocation-tier/allocation-tier.manager';
 import { AllocationTierReader } from './allocation-tier/allocation-tier.reader';
@@ -122,7 +121,6 @@ import { ReturnBinController } from './controllers/return-bin.controller';
 import { ToteController } from './controllers/tote.controller';
 import { ShipmentTrackingController } from './controllers/shipment-tracking.controller';
 import { ShipmentShortPickController } from './controllers/shipment-short-pick.controller';
-import { ReservationReleaseController } from './controllers/reservation-release.controller';
 import { ShipmentRecallController, ShipmentRecallOperationController } from './controllers/shipment-recall.controller';
 
 @Module({
@@ -145,7 +143,7 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     // DbService, ScheduleModule, StockEventService
     CoreInventoryModule,
 
-    // BarcodeService, ReservationLifecycleService, UnifiedReservationService, AuditService
+    // BarcodeService, UnifiedReservationService, AuditService
     SharedModule,
 
     // StockAllocationSettler (배정 맞추기)
@@ -177,7 +175,6 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     BatchPickListController,
     WaitingOrdersController,
     ReadyShipmentsController,
-    StockPriorityController,
     AllocationTierController,
     DirectDeliveryController,
     PickingV2Controller,
@@ -194,7 +191,6 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     ShipmentTrackingController,
     CarrierTrackingController,
     ShipmentShortPickController,
-    ReservationReleaseController,
     ShipmentRecallController,
     ShipmentRecallOperationController,
     OutboundRefillController,

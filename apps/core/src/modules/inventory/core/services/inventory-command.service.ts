@@ -70,10 +70,16 @@ export class InventoryCommandService {
       idempotencyKey?: string;
       reason?: string;
       journalId?: string;
+      /** 부르는 쪽(입고 커널)이 이 입고로 배정이 바뀔 상자를 이미 잠갔다 — 이벤트별 상자 잠금을 건너뛴다 */
+      allocationBoxesLockedByCaller?: true;
     },
     tx?: DbTx,
   ) {
     if (input.quantity <= 0) throw new BadRequestException('quantity must be positive');
+    // 아래 run 이 tx 없이 새 트랜잭션을 열면 createEvent 는 늘 trx 를 받아 그쪽 검사가 무력해진다 — 같은 문구로 여기서 거른다
+    if (input.allocationBoxesLockedByCaller && !tx) {
+      throw new Error('allocationBoxesLockedByCaller requires the caller transaction');
+    }
     const exec = async (trx: DbTx) => {
       // 1. SKU 정보 조회
       const sku = await trx.query.skus.findFirst({
@@ -111,6 +117,7 @@ export class InventoryCommandService {
           idempotencyKey: input.idempotencyKey,
           reason: input.reason,
           journalId: input.journalId,
+          allocationBoxesLockedByCaller: input.allocationBoxesLockedByCaller,
         },
         trx,
       );

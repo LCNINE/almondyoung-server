@@ -86,7 +86,6 @@ export function ItemsTab({ fo }: { fo: FulfillmentOrderDetail }) {
               <TableHeader>
                 <TableRow>
                   <TableHead>예약 ID</TableHead>
-                  <TableHead>FOI ID</TableHead>
                   <TableHead>SKU ID</TableHead>
                   <TableHead>창고 ID</TableHead>
                   <TableHead className="text-right">수량</TableHead>
@@ -98,9 +97,6 @@ export function ItemsTab({ fo }: { fo: FulfillmentOrderDetail }) {
                   <TableRow key={r.id}>
                     <TableCell className="font-mono text-xs text-muted-foreground">
                       {truncateId(r.id)}
-                    </TableCell>
-                    <TableCell className="font-mono text-xs text-muted-foreground">
-                      {r.fulfillmentOrderItemId ? truncateId(r.fulfillmentOrderItemId) : '-'}
                     </TableCell>
                     <TableCell className="font-mono text-xs">
                       {truncateId(r.skuId)}
