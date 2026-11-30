@@ -75,6 +75,16 @@ const fitsDesign = (next: Design) => {
   }
 }
 
+const tryUnite = (lower: Layer, upper: Layer) => {
+  try {
+    return unitedShape(lower, upper)
+  } catch (error) {
+    reportFailure(error, "layer_unite")
+
+    return null
+  }
+}
+
 export function useLayerActions({
   design,
   change,
@@ -109,7 +119,7 @@ export function useLayerActions({
     const index = layers.findIndex((layer) => layer.id === id)
 
     if (isVectorMerge(layers[index - 1], layers[index])) {
-      const united = unitedShape(layers[index - 1], layers[index])
+      const united = tryUnite(layers[index - 1], layers[index])
 
       const next = united && {
         ...design,
@@ -126,7 +136,7 @@ export function useLayerActions({
 
       change({ ...design, [side]: groupMergedLayers(layers, id) })
       setMessage(
-        "떨어져 있거나 가운데가 비는 모양, 선·클립아트는 한 도형으로 합칠 수 없어 그룹으로 묶었습니다."
+        "여러 색이 든 클립아트나 아주 복잡한 모양은 한 도형으로 합칠 수 없어 그룹으로 묶었습니다."
       )
 
       return

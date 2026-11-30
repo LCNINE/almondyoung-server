@@ -157,22 +157,9 @@ it("겹친 도형끼리는 그림으로 굽지 않고 도형 하나로 합친다
   })
 })
 
-it("떨어진 도형끼리는 그룹으로 묶는다", async () => {
-  const shape = {
-    ...makeLayer("ellipse", design),
-    name: "원",
-    x: 0,
-    y: 0,
-    width: 1,
-    height: 1,
-  }
-  const far = {
-    ...upper,
-    x: design.widthMm - 1,
-    y: design.heightMm - 1,
-    width: 1,
-    height: 1,
-  }
+it("도형과 클립아트는 그룹으로 묶는다", async () => {
+  const shape = makeLayer("ellipse", design)
+  const far = { ...makeLayer("clipart", design), id: upper.id }
   front = [shape, far]
   await act(async () => root.unmount())
   root = createRoot(document.createElement("div"))
@@ -182,7 +169,7 @@ it("떨어진 도형끼리는 그룹으로 묶는다", async () => {
   const [a, b] = history.design.front
   expect(rasterMergedLayer).not.toHaveBeenCalled()
   expect(a).toMatchObject({ id: shape.id, type: "ellipse" })
-  expect(b).toMatchObject({ id: far.id, type: "rect" })
+  expect(b).toMatchObject({ id: far.id, type: "clipart" })
   expect(a.groupId).toBeTruthy()
   expect(b.groupId).toBe(a.groupId)
 })

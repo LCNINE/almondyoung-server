@@ -730,6 +730,8 @@ function validEffects(layer: Layer) {
   )
 }
 
+export const MAX_PATH_POINTS = 1000
+
 // 핸들은 곡선 상자 밖으로 나갈 수 있어 0~1 보다 넓게 받는다
 function validPath(layer: Layer) {
   const points = layer.pathPoints
@@ -737,7 +739,7 @@ function validPath(layer: Layer) {
   return (
     Array.isArray(points) &&
     points.length >= 2 &&
-    points.length <= 400 &&
+    points.length <= MAX_PATH_POINTS &&
     optional(layer.pathClosed, isBool) &&
     points.every(
       (p) =>
@@ -745,6 +747,7 @@ function validPath(layer: Layer) {
         typeof p === "object" &&
         coord(p.x) &&
         coord(p.y) &&
+        optional(p.start, (v) => v === true) &&
         (p.ix === undefined) === (p.iy === undefined) &&
         (p.ox === undefined) === (p.oy === undefined) &&
         optional(p.ix, coord) &&

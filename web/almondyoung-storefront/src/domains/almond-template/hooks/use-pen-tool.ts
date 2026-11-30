@@ -13,7 +13,10 @@ import { lineFromPoints } from "../lib/line-shape"
 import { DRAW_ART } from "../lib/draw-art"
 import {
   fitPath,
+  contourRange,
+  joinContours,
   refitPathLayer,
+  splitContours,
   shapeOutline,
   smoothStroke,
   toAbsolute,
@@ -72,6 +75,9 @@ export function moveHandle(
 }
 
 // 꺾인 점은 이웃을 잇는 방향으로 핸들을 달아 부드럽게, 부드러운 점은 핸들을 떼어 꺾는다
+const cornerOf = ({ x, y, start }: PathPoint): PathPoint =>
+  start ? { x, y, start } : { x, y }
+
 export function toggleSmooth(
   points: PathPoint[],
   index: number,
@@ -79,11 +85,13 @@ export function toggleSmooth(
 ) {
   const p = points[index]
   if (handleOf(p, "in") || handleOf(p, "out"))
-    return points.map((item, i) =>
-      i === index ? { x: item.x, y: item.y } : item
-    )
+    return points.map((item, i) => (i === index ? cornerOf(item) : item))
+  const { from, to } = contourRange(points, index)
+  const contour = points.slice(from, to)
   const at = (i: number) =>
-    closed ? points[(i + points.length) % points.length] : points[i]
+    closed
+      ? contour[(i - from + contour.length) % contour.length]
+      : contour[i - from]
   const prev = at(index - 1) ?? p
   const next = at(index + 1) ?? p
   const length = Math.hypot(next.x - prev.x, next.y - prev.y)
@@ -650,6 +658,7 @@ export function usePenTool({
         pathPoints: layer.pathPoints.map((p, i) =>
           i === activePoint
             ? {
+                ...p,
                 x: p.x + mx,
                 y: p.y + my,
                 ix: shift(p.ix, mx),
@@ -678,12 +687,13 @@ export function usePenTool({
   const removeActivePoint = () => {
     const layer = editing
     if (!layer?.pathPoints || activePoint === null) return
-    if (layer.pathPoints.length <= (layer.pathClosed ? 3 : 2)) return
-    change(
-      updateLayer(design, side, layer.id, {
-        pathPoints: layer.pathPoints.filter((_, i) => i !== activePoint),
-      })
+    const points = withoutPoint(
+      layer.pathPoints,
+      activePoint,
+      !!layer.pathClosed
     )
+    if (!points) return
+    change(updateLayer(design, side, layer.id, { pathPoints: points }))
     setActivePoint(null)
   }
 
@@ -804,10 +814,31 @@ export function usePenTool({
   }
 }
 
+// 점 하나를 지운다. 조각이 여럿이면 최소 점만 남은 조각은 통째로 지운다
+export function withoutPoint(
+  points: PathPoint[],
+  index: number,
+  closed: boolean
+): PathPoint[] | null {
+  const { from, to } = contourRange(points, index)
+  const whole = to - from <= (closed ? 3 : 2)
+
+  if (whole && to - from === points.length) {
+    return null
+  }
+
+  const contours = splitContours(points).map((contour) =>
+    whole && contour[0] === points[from]
+      ? []
+      : contour.filter((point) => point !== points[index])
+  )
+
+  return joinContours(contours.filter((contour) => contour.length))
+}
+
 // 비율 좌표를 mm 로 펴서 잰다. 곡선 구간은 양끝을 잇는 직선으로 어림한다
 export function nearestSegment(layer: Layer, at: { x: number; y: number }) {
   const points = layer.pathPoints ?? []
-  const count = layer.pathClosed ? points.length : points.length - 1
   const toMm = (p: { x: number; y: number }) => ({
     x: p.x * layer.width,
     y: p.y * layer.height,
@@ -816,9 +847,15 @@ export function nearestSegment(layer: Layer, at: { x: number; y: number }) {
   let best = 0
   let bestDistance = Infinity
 
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < points.length; i++) {
+    const { from, to } = contourRange(points, i)
+
+    if (i + 1 === to && !layer.pathClosed) {
+      continue
+    }
+
     const a = toMm(points[i])
-    const b = toMm(points[(i + 1) % points.length])
+    const b = toMm(points[i + 1 === to ? from : i + 1])
     const dx = b.x - a.x
     const dy = b.y - a.y
     const t =
