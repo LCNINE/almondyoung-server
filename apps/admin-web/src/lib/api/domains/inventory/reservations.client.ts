@@ -40,12 +40,6 @@ export const reservationsClient = {
     return response.data;
   },
 
-  releaseReservation: async (id: string): Promise<void> => {
-    await client.delete(
-      `${ALMONDYOUNG_API_BASE_URL}/inventory/reservations/${encodeURIComponent(id)}`
-    );
-  },
-
   reconcileReservations: async (): Promise<ReconcileReservationsResponseDto> => {
     const response = await client.post(
       `${ALMONDYOUNG_API_BASE_URL}/inventory/reservations/reconcile`

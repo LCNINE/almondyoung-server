@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { OrderFulfillmentSection } from './order-fulfillment-section';
 import { salesOrderStatusLabel } from './order-status-label';
 
@@ -13,20 +14,30 @@ jest.mock('@/lib/services/orders/queries', () => ({
 }));
 
 jest.mock('@/lib/services/orders/mutations', () => ({
-  useCancelStockPriority: jest.fn(),
-  useSetStockPriority: jest.fn(),
+  useChangeAllocationTier: jest.fn(),
 }));
+let mockCanRun = true;
 jest.mock('@/components/auth/can', () => ({
-  Can: ({ children }: { children: React.ReactNode }) => children,
+  Can: ({ children }: { children: React.ReactNode }) =>
+    mockCanRun ? children : null,
 }));
-jest.mock('@/features/order/stock-priority/stock-priority-dialog', () => ({
-  StockPriorityDialog: ({ orderText }: { orderText: string }) => (
-    <div role="dialog">{`${orderText} 우선할당 창`}</div>
-  ),
-  StockPriorityCancelDialog: ({ orderText }: { orderText: string }) => (
-    <div role="dialog">{`${orderText} 우선할당 취소 창`}</div>
-  ),
+jest.mock('@/features/order/allocation-tier/allocation-tier-dialog', () => ({
+  AllocationTierDialog: ({
+    target,
+  }: {
+    target: {
+      fulfillmentOrderId: string;
+      orderText: string | null;
+      tier: string;
+    } | null;
+  }) =>
+    target && (
+      <div role="dialog">{`${target.orderText} ${target.fulfillmentOrderId} ${target.tier} 순위 창`}</div>
+    ),
 }));
+
+Element.prototype.hasPointerCapture = () => false;
+Element.prototype.scrollIntoView = () => {};
 
 let mockGateStatus: 'ready' | 'loading' | 'error' = 'ready';
 
@@ -62,6 +73,7 @@ jest.mock('next/dynamic', () => ({
 const fo = { id: 'fo-1', status: 'shipped' };
 
 beforeEach(() => {
+  mockCanRun = true;
   mockShipments.mockReset();
   mockGateStatus = 'ready';
   mockPermissions = ['fulfillment.order.read', 'fulfillment.shipment.read'];
@@ -286,20 +298,14 @@ const draft = (over: Record<string, unknown>) => ({
   supplierId: null,
   totalQty: 3,
   reservedQty: 1,
-  stockPriority: false,
+  allocationTier: 'normal',
+  fulfillmentOrderIds: ['fo-1'],
   ...over,
 });
 
-it.each([
-  ['재고가 모자란 준비 전 상자', draft({}), '우선할당'],
-  ['우선할당한 상자', draft({ stockPriority: true }), '우선할당 취소'],
-  ['재고를 다 잡은 상자', draft({ reservedQty: 3 }), null],
-  ['입점사 상자', draft({ supplierId: 'sup' }), null],
-  ['계획을 확정한 상자', draft({ status: 'planned' }), null],
-  ['표시를 모르는 옛 응답', draft({ stockPriority: undefined }), null],
-])('%s', (_name, box, button) => {
+function showBoxes(...boxes: Record<string, unknown>[]) {
   mockShipments.mockReturnValue({
-    data: [box],
+    data: boxes,
     isPending: false,
     isError: false,
     refetch: jest.fn(),
@@ -311,11 +317,47 @@ it.each([
       fulfillmentOrder={fo}
     />
   );
+}
 
-  const found = screen.queryByRole('button', { name: /우선할당/ });
-  expect(found?.textContent ?? null).toBe(button);
-  if (found) {
-    fireEvent.click(found);
-    expect(screen.getByRole('dialog').textContent).toBe(`#AY-1 ${button} 창`);
-  }
+const tierMenu = () => screen.queryByRole('button', { name: /순위 바꾸기/ });
+
+it.each([
+  ['재고가 모자란 준비 전 상자', draft({}), true],
+  ['재고를 다 잡은 준비 전 상자 — 다 채워져도 내릴 수 있다', draft({ reservedQty: 3 }), true],
+  ['합포장 상자 — 대상은 이 출고주문', draft({ fulfillmentOrderIds: ['fo-1', 'fo-9'] }), true],
+  ['입점사 상자', draft({ supplierId: 'sup' }), false],
+  ['계획을 확정한 상자', draft({ status: 'planned' }), false],
+])('%s', (_name, box, shown) => {
+  showBoxes(box);
+
+  expect(tierMenu() !== null).toBe(shown);
+});
+
+it('고른 순위로 이 출고주문의 창을 연다', async () => {
+  showBoxes(draft({ fulfillmentOrderIds: ['fo-1', 'fo-9'] }));
+
+  await userEvent.click(tierMenu()!);
+  await userEvent.click(screen.getByRole('menuitemradio', { name: '후순위' }));
+  expect(screen.getByRole('dialog').textContent).toBe('AY-1 fo-1 low 순위 창');
+});
+
+it('순위를 바꿀 권한이 없으면 메뉴가 없다', () => {
+  mockCanRun = false;
+  showBoxes(draft({}));
+
+  expect(tierMenu()).toBeNull();
+});
+
+it('보류한 상자는 «보류» 배지를, 재고를 내준 상자는 내준 기록을 보인다', () => {
+  showBoxes(
+    draft({
+      allocationTier: 'hold',
+      stockGiven: { at: '2026-01-05T03:04:00Z', orderNos: ['B-1'] },
+    })
+  );
+
+  expect(screen.getByText('보류')).toBeTruthy();
+  expect(
+    screen.getByText(/순위 변경으로 #B-1에 재고를 내줬습니다/)
+  ).toBeTruthy();
 });

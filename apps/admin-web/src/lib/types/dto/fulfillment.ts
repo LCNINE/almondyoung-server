@@ -705,10 +705,12 @@ export interface ShipmentAdminSummary {
   reservedQty: number;
   inspectedQty: number;
   recoveryCode: string | null;
-  // 우선할당한 상자. 옛 core 응답엔 없다
-  stockPriority?: boolean;
-  // 다른 주문을 우선할당하면서 재고를 내준 기록. 옛 core 응답엔 없다
+  // 순위 변경으로 재고를 잃은 마지막 기록 — 우선이 아니고 지금 모자란 draft 상자에만. 옛 core 응답엔 없다
   stockGiven?: StockGiven | null;
+  // 줄의 출고주문 항목 순위 — 갈리면 'mixed'
+  allocationTier: AllocationTier | 'mixed';
+  // 줄이 속한 출고주문(합포장이면 여럿) — 순위 명령의 대상 후보
+  fulfillmentOrderIds: string[];
 }
 
 export interface ShipmentLineOrigin {
@@ -910,6 +912,8 @@ export interface ShipmentSplitMove {
 export interface SplitShipmentRequest extends ShipmentCommandReason {
   expectedManifestVersion: number;
   moves: ShipmentSplitMove[];
+  /** 켜면 새 상자가 재고를 먼저 받는다. 없으면 원래 상자가 먼저 */
+  newBoxFillsFirst?: boolean;
 }
 
 export interface SplitUnreservedShipmentRequest extends ShipmentCommandReason {
@@ -921,59 +925,67 @@ export interface StockGiven {
   orderNos: string[];
 }
 
-export interface StockPriorityHeld {
-  reason: 'priority' | 'ready' | 'in_progress' | 'other';
-  orderNos: string[];
-  qty: number;
+// ── 배정 순위 (core allocation-tier.dto.ts 와 같다) ─────────────────────────
+export type AllocationTier = 'priority' | 'normal' | 'low' | 'hold';
+
+/** 순위를 바꿀 대상 — fulfillmentOrderId 또는 fulfillmentOrderItemIds(1~200개) 가운데 정확히 하나 */
+export interface AllocationTierTarget {
+  fulfillmentOrderId?: string;
+  fulfillmentOrderItemIds?: string[];
+  tier: AllocationTier;
 }
 
-export interface StockPriorityTake {
-  shipmentId: string;
-  orderNos: string[];
+/** 재고를 얻거나 잃는 상자 줄 하나 */
+export interface AllocationTierLine {
+  orderNo: string;
   skuName: string;
-  qty: number;
-  // 가져오기 전에 나갈 수 있던 상자인가
-  ready: boolean;
-  // 가져온 뒤 이 상자에 잡힌 재고가 하나도 없는가
-  emptied: boolean;
+  fromQty: number;
+  toQty: number;
+  /** 바꾸기 전에 그 상자가 다 받아 나갈 수 있었나 */
+  readyBefore: boolean;
+  /** 바꾼 뒤 그 상자가 다 받아 나갈 수 있나 */
+  readyAfter: boolean;
 }
 
-export interface StockPriorityPlan {
-  freeQty: number;
-  takes: StockPriorityTake[];
-  missingQty: number;
-  token: string;
+export type AllocationTierUnaffectedReason =
+  | 'in_progress'
+  | 'handed_over'
+  | 'no_draft_line';
+
+export interface AllocationTierUnaffected {
+  orderNo: string;
+  reason: AllocationTierUnaffectedReason;
 }
 
-export interface StockPriorityPreview {
-  shipmentId: string;
+export type AllocationTierBlocked = 'handed_over' | 'supplier_box';
+
+export interface AllocationTierPreview {
+  tier: AllocationTier;
+  /** 순위를 바꾸는 주문 */
   orderNos: string[];
-  stockAllocation: 'normal' | 'priority';
-  blocked: string | null;
-  lines: {
-    skuId: string;
-    skuName: string;
-    qty: number;
-    reservedQty: number;
-    missingQty: number;
-  }[];
-  plan: StockPriorityPlan | null;
-  planWithReady: StockPriorityPlan | null;
-  // 옛 core 응답엔 없다
-  held?: StockPriorityHeld[];
+  /** 이 미리보기 그대로 적용할 때 보내는 값 */
+  token: string;
+  /** 대상 항목이 모두 이미 그 순위 — gains·losses 는 빈 배열 */
+  nothingToChange: boolean;
+  gains: AllocationTierLine[];
+  losses: AllocationTierLine[];
+  unaffected: AllocationTierUnaffected[];
+  /** 순위를 바꿀 수 없는 까닭. 있으면 적용은 409 */
+  blocked: AllocationTierBlocked | null;
 }
 
-export interface SetStockPriorityRequest extends ShipmentCommandReason {
-  planToken: string;
-  includeReady?: boolean;
+export interface ChangeAllocationTierRequest
+  extends AllocationTierTarget,
+    ShipmentCommandReason {
+  previewToken: string;
 }
 
-export interface StockPriorityResult {
-  shipmentId: string;
-  movedQty: number;
-  freeQty: number;
-  missingQty: number;
-  operationId: string;
+export interface AllocationTierResult {
+  /** 바뀐 항목이 없으면 null(기록을 남기지 않는다) */
+  changeId: string | null;
+  changedItems: number;
+  gains: AllocationTierLine[];
+  losses: AllocationTierLine[];
 }
 
 export interface ReviseShipmentRecipientRequest extends ShipmentCommandReason {
@@ -1222,10 +1234,12 @@ export interface PreparationShipmentDto {
   recallReturn?: PreparationRecallReturn | null;
   // 위탁 업체(3pl) 상자면 그 화주. 자사 상자는 null
   owner?: { id: string; name: string } | null;
-  // 우선할당한 상자. 옛 core 응답엔 없다
-  stockPriority?: boolean;
-  // 다른 주문을 우선할당하면서 재고를 내준 기록. 옛 core 응답엔 없다
+  // 순위 변경으로 재고를 잃은 마지막 기록 — 우선이 아니고 지금 모자란 draft 상자에만. 옛 core 응답엔 없다
   stockGiven?: StockGiven | null;
+  // 줄의 출고주문 항목 순위 — 갈리면 'mixed'
+  allocationTier: AllocationTier | 'mixed';
+  // 줄이 속한 출고주문(합포장이면 여럿)
+  fulfillmentOrderIds: string[];
   // 정보 부족 상자만: 고쳐야 할 것 전부. 서버가 주기 전 응답에는 없다
   needsInfo?: NeedsInfoIssue[];
   /** 배송 프로필이 섞인 정보 부족 상자만 — 그 자리에서 나누는 데 쓰는 줄. 옛 core 응답엔 없다 */

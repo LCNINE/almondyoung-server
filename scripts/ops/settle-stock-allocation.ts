@@ -12,7 +12,15 @@
  *   DATABASE_URL=… npx tsx scripts/ops/settle-stock-allocation.ts --apply
  *
  * 테넌트마다 core 논리 DB 가 따로다 — 이 스크립트는 DATABASE_URL 하나가 가리키는 DB 하나만 다룬다. 테넌트마다 URL 을 바꿔 돌린다.
- * live 의 DATABASE_URL 은 `bash scripts/sellmate/run.sh <stage> …` 가 쓰는 탐색과 같은 방법으로 얻는다(터널 필요).
+ * live 의 DATABASE_URL 은 `bash scripts/sellmate/run.sh <stage> …` 가 쓰는 탐색과 같은 방법으로 얻는다(터널 필요). 그 러너로 바로 돌려도 된다:
+ *
+ *   bash scripts/sellmate/run.sh live ../ops/settle-stock-allocation            # dry-run
+ *   bash scripts/sellmate/run.sh live ../ops/settle-stock-allocation --apply
+ *
+ * 언제: 배포 뒤 한 번, 그리고 원장·예약을 앱 밖에서 직접 쓰는 스크립트(셀메이트 `sync-stock`·`close-shipped-shipments`·
+ * 저녁 맞추기 `apply` 등)를 돌릴 때마다 그 뒤에 — 앱의 명령은 입력이 바뀌는 트랜잭션에서 맞추지만 그 스크립트들은 맞추지 않는다.
+ * 실패 꼬리표에 `FULFILLMENT_INVARIANT_VIOLATION` 이 있으면 출고주문 불변식이 깨진 상자(셀메이트 출고 반영 뒤 닫히지 않은 상자)가
+ * 그 키를 막은 것이다 — `close-shipped-shipments` 를 먼저 돌리고 다시 돌린다.
  * 실패한 키가 있거나 끝 판정이 0 이 아니면 exit code 1. 모르는 인자는 사용법을 찍고 exit 2.
  *
  * 연속 20키가 실패하면 멈춘다(터널·DB 가 끊긴 것이다) — 시도하지 않은 키 수를 알리고 exit 1. 이미 맞춘 키는 다시 돌려도 안전하다.
@@ -124,6 +132,12 @@ async function main(): Promise<number> {
       `✅ 키 ${result.keys}개 · 바뀐 줄 ${result.changedLines}줄 · 푼 떠돌이 ${result.releasedStrays}건 · 실패한 키 ${result.failedKeys.length}개`,
     );
     printFailures(result.failedKeys);
+    if (result.failedKeys.some((failed) => failed.error === 'FULFILLMENT_INVARIANT_VIOLATION')) {
+      console.log(
+        '\n👉 출고주문 불변식이 깨진 상자가 있다 — `close-shipped-shipments` 를 먼저 돌린 뒤 다시 --apply 한다' +
+          '(셀메이트 출고 반영이 항목만 채우고 상자를 draft 로 둔 상태다. 어느 상자인지는 위에 찍힌 «재고 배정 맞추기: 상자 …» 오류 줄).',
+      );
+    }
     if (result.aborted) {
       console.log(
         `\n⛔ 연속 ${DEFAULT_MAX_CONSECUTIVE_FAILURES}키 실패로 멈춤 — 시도하지 않은 키 ${result.notAttempted}개. ` +

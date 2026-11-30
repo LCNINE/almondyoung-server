@@ -21,7 +21,12 @@ export abstract class StockAllocationPort {
   abstract settleAfterLedger(keys: readonly StockKeyRef[], eventId: string, tx: DbTx): Promise<void>;
 }
 
-/** Nest 밖(스크립트)에서 원장만 쓸 때. 맞추기는 스크립트가 끝에서 따로 부른다 */
+/**
+ * Nest 밖(스크립트)에서 원장만 쓸 때. 맞추기는 스크립트가 끝에서 따로 부른다.
+ *
+ * ⚠️ 차감을 하는 스크립트는 이 포트를 쓰지 않는다 — `pinnedQty` 가 0 이라 원장의 고정분 가드(작업에 들어간 상자가 쥔 재고 밑으로
+ * 내리지 못하게 하는 검사)가 꺼진다. 지금 쓰는 곳은 같은 창고 안 이동(`move-stock-to-shelf`)과 QA 시드뿐이다.
+ */
 export class DeferredStockAllocation extends StockAllocationPort {
   async lockBoxes(): Promise<void> {}
 

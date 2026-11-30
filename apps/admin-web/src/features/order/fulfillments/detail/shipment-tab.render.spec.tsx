@@ -178,6 +178,8 @@ const summary = (id: string, status: string): ShipmentAdminSummary => ({
   status,
   warehouseId: 'wh-1',
   supplierId: null,
+  allocationTier: 'normal',
+  fulfillmentOrderIds: [],
   manifestVersion: 1,
   reservationVersion: 1,
   totalQty: 1,

@@ -3,6 +3,7 @@
 // 정체 보드 응답 정형·표기 순수 함수. admin-web 은 컴포넌트 테스트가 안 되므로 화면이 읽는 판정은 전부 여기서 한다.
 // 서버 원형: apps/core/src/modules/fulfillment/order-progress/order-progress.controller.ts
 
+import type { AllocationTier } from '../../../types/dto/fulfillment';
 import { formatDwell } from '../../../utils/format-dwell';
 import { toCsBrief, type CsBrief } from './order-cs.shape';
 import { toSettlementView } from './cancel-request.shape';
@@ -85,6 +86,10 @@ export interface ProgressItem {
   shortage: ReserveShortageView | null;
   /** 고객에게 연락할 때 보는 값. 옛 core 응답엔 없다 → null */
   cs: CsBrief | null;
+  /** 살아 있는 출고주문 항목 순위. 출고주문이 없거나 옛 core 응답이면 null */
+  allocationTier: AllocationTier | 'mixed' | null;
+  /** 순위 명령의 대상 출고주문. 없거나 옛 core 응답이면 null */
+  fulfillmentOrderId: string | null;
 }
 export interface ReserveShortageItemView {
   skuId: string;
@@ -156,19 +161,29 @@ export function toShortageView(value: unknown): ReserveShortageView | null {
   };
 }
 
+const ALLOCATION_TIER_VALUES: readonly string[] = ['priority', 'normal', 'low', 'hold', 'mixed'];
+function toAllocationTier(value: unknown): AllocationTier | 'mixed' | null {
+  return typeof value === 'string' && ALLOCATION_TIER_VALUES.includes(value)
+    ? (value as AllocationTier | 'mixed')
+    : null;
+}
+
 export function toProgressPage(body: unknown): ProgressPage {
   const v = unwrap(body);
   if (!isRecord(v) || !Array.isArray(v.items))
     return { items: [], nextCursor: null };
   return {
     items: v.items.map((item) => {
-      const row = item as ProgressItem & { settlement?: unknown; walletIntentId?: unknown; shortage?: unknown; cs?: unknown };
+      const row = item as ProgressItem & { settlement?: unknown; walletIntentId?: unknown; shortage?: unknown; cs?: unknown; allocationTier?: unknown; fulfillmentOrderId?: unknown };
       return {
         ...row,
         settlement: toSettlementView(row.settlement),
         walletIntentId: typeof row.walletIntentId === 'string' ? row.walletIntentId : null,
         shortage: toShortageView(row.shortage),
         cs: toCsBrief(row.cs),
+        allocationTier: toAllocationTier(row.allocationTier),
+        fulfillmentOrderId:
+          typeof row.fulfillmentOrderId === 'string' ? row.fulfillmentOrderId : null,
       };
     }),
     nextCursor: typeof v.nextCursor === 'string' ? v.nextCursor : null,

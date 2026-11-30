@@ -22,10 +22,10 @@ import type {
   FulfillmentRequestOutcome,
   SplitShipmentRequest,
   SplitUnreservedShipmentRequest,
-  SetStockPriorityRequest,
-  ShipmentCommandReason,
-  StockPriorityPreview,
-  StockPriorityResult,
+  AllocationTierPreview,
+  AllocationTierResult,
+  AllocationTierTarget,
+  ChangeAllocationTierRequest,
   ReviseShipmentRecipientRequest,
   PlanShipmentRequest,
   ShipmentPlanningCommandResponse,
@@ -130,38 +130,26 @@ export const fulfillmentOrder = {
     return response.data;
   },
 
-  getStockPriority: async (
-    shipmentId: string
-  ): Promise<StockPriorityPreview> => {
-    const response = await client.get(
-      `${ALMONDYOUNG_API_BASE_URL}/shipments/${encodeURIComponent(shipmentId)}/stock-priority`
-    );
-    return response.data;
-  },
-
-  setStockPriority: async (
-    shipmentId: string,
-    data: SetStockPriorityRequest,
-    idempotencyKey: string
-  ): Promise<StockPriorityResult> => {
+  previewAllocationTier: async (
+    target: AllocationTierTarget
+  ): Promise<AllocationTierPreview> => {
     const response = await client.post(
-      `${ALMONDYOUNG_API_BASE_URL}/shipments/${encodeURIComponent(shipmentId)}/stock-priority`,
-      data,
-      { headers: { 'Idempotency-Key': idempotencyKey } }
+      `${ALMONDYOUNG_API_BASE_URL}/allocation-tiers/preview`,
+      target
     );
     return response.data;
   },
 
-  cancelStockPriority: async (
-    shipmentId: string,
-    data: ShipmentCommandReason,
+  changeAllocationTier: async (
+    data: ChangeAllocationTierRequest,
     idempotencyKey: string
-  ): Promise<void> => {
-    await client.post(
-      `${ALMONDYOUNG_API_BASE_URL}/shipments/${encodeURIComponent(shipmentId)}/stock-priority/cancel`,
+  ): Promise<AllocationTierResult> => {
+    const response = await client.post(
+      `${ALMONDYOUNG_API_BASE_URL}/allocation-tiers`,
       data,
       { headers: { 'Idempotency-Key': idempotencyKey } }
     );
+    return response.data;
   },
 
   reviseShipmentRecipient: async (

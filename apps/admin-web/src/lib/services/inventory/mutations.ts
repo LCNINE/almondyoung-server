@@ -597,17 +597,6 @@ export const useCompleteStocktakingSession = () => {
 useCompleteStocktakingSession.permission = ['inventory.stock.adjust'] as const satisfies PermissionRequirement;
 
 // 재고 예약 관련 mutations
-export const useReleaseReservation = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => reservationsClient.releaseReservation(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['inventory', 'reservations'] });
-    },
-  });
-};
-useReleaseReservation.permission = ['inventory.stock.adjust'] as const satisfies PermissionRequirement;
-
 export const useReconcileReservations = () => {
   const queryClient = useQueryClient();
   return useMutation({

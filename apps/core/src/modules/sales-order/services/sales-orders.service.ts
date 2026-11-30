@@ -2028,6 +2028,8 @@ export class SalesOrdersService {
         });
       }
     }
+    // 상자마다 cancelOutstanding 이 맞춘다 — 상자가 여럿이면 앞 상자에서 쥔 (SKU, 창고) 잠금을 쥔 채 다음 상자를 맞출 수 있다.
+    // 교착이면 409(STOCK_ALLOCATION_BUSY)로 끝난다. 받아들인 자리다(최종 리뷰 B-M1)
     for (const [shipmentId, request] of [...cancellationByShipment.entries()].sort(([a], [b]) => a.localeCompare(b))) {
       const result = await planning.cancelOutstanding(
         shipmentId,

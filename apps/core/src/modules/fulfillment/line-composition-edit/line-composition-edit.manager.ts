@@ -340,6 +340,8 @@ export class LineCompositionEditManager {
         new Map([[input.salesOrderLineId, units]]),
         new Map([[input.salesOrderLineId, input.after]]),
       );
+      // 상자마다 amend 가 맞춘다 — 상자가 여럿이면 앞 상자에서 쥔 (SKU, 창고) 잠금을 쥔 채 다음 상자를 맞출 수 있다.
+      // 교착이면 409(STOCK_ALLOCATION_BUSY)로 끝난다. 받아들인 자리다(최종 리뷰 B-M1)
       const result = await this.amender.amend(shipmentId, target, input.reasonCode, { id: input.actorId }, trx);
       if (result.changed) changedShipmentIds.push(shipmentId);
     }

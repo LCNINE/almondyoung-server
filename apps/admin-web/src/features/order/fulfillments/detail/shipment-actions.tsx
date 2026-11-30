@@ -114,6 +114,8 @@ type ActionDraft = {
   // 배송 프로필이 섞인 상자는 프로필 묶음째 나누는 것이 기본이다
   splitMode: 'profile' | 'line';
   splitGroupKey: string;
+  // 상품별 나누기에서 새 상자가 재고를 먼저 받는가. 기본은 원래 상자가 먼저
+  newBoxFillsFirst: boolean;
   shippingProfileId: string;
   reasonValue: OperationReasonValue;
   note: string;
@@ -161,6 +163,7 @@ function freshDraft(shipment: ShipmentAdminDetail): ActionDraft {
     qty: '1',
     splitMode: groups.length > 1 ? 'profile' : 'line',
     splitGroupKey: defaultSplitGroupKey(groups),
+    newBoxFillsFirst: false,
     shippingProfileId: shipment.shippingProfileId ?? '',
     reasonValue: EMPTY_REASON,
     note: '',
@@ -189,6 +192,7 @@ export function ShipmentActions({
     qty,
     splitMode,
     splitGroupKey,
+    newBoxFillsFirst,
     shippingProfileId,
     reasonValue,
     note,
@@ -430,6 +434,7 @@ export function ShipmentActions({
               qty: quantity,
             },
           ],
+          ...(newBoxFillsFirst ? { newBoxFillsFirst: true } : {}),
           ...toOperationReasonPayload('split', reasonValue),
         };
         const run: () => Promise<void> = async () => {
@@ -707,6 +712,21 @@ export function ShipmentActions({
                   value={qty}
                   onChange={(event) => edit('qty', event.target.value)}
                 />
+              </div>
+              <div className="col-span-2 flex items-center gap-2">
+                <Checkbox
+                  id="split-new-box-first"
+                  checked={newBoxFillsFirst}
+                  onCheckedChange={(checked) =>
+                    edit('newBoxFillsFirst', checked === true)
+                  }
+                />
+                <Label
+                  htmlFor="split-new-box-first"
+                  className="font-normal"
+                >
+                  새 상자가 재고를 먼저 받는다
+                </Label>
               </div>
               <div className="col-span-2">
                 {preview ? (

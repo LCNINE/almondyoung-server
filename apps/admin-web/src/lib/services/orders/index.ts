@@ -57,7 +57,7 @@ export {
   useFulfillmentOutboxEvents,
   useFulfillmentShipments,
   useShipmentDetail,
-  useStockPriorityPreview,
+  useAllocationTierPreview,
   useFulfillmentOperation,
   useFulfillmentRequestOutcome,
   useShipmentRecallOperation,
@@ -91,8 +91,7 @@ export {
   // 출고주문(FO) 액션
   useSplitShipment,
   useSplitUnreservedShipment,
-  useSetStockPriority,
-  useCancelStockPriority,
+  useChangeAllocationTier,
   useSplitUnreservedMany,
   useRunOutboundPreparation,
   useReviseShipmentRecipient,

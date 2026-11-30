@@ -18,6 +18,15 @@ import { CarrierAttentionPanel } from '@/features/order/carrier-tracking/carrier
 import { PendingTransfers } from './pending-transfers';
 import { ShortageCell } from './shortage-cell';
 import { ShortageSplitAction } from './shortage-split-action';
+import { Can } from '@/components/auth/can';
+import { AllocationTierBadge } from '@/features/order/allocation-tier/allocation-tier-badge';
+import {
+  AllocationTierDialog,
+  type AllocationTierDialogTarget,
+} from '@/features/order/allocation-tier/allocation-tier-dialog';
+import { AllocationTierMenu } from '@/features/order/allocation-tier/allocation-tier-menu';
+import { boardTierMenu } from '@/features/order/allocation-tier/tier-menu-placement';
+import { useChangeAllocationTier } from '@/lib/services/orders/mutations';
 import { useOperatorNames } from '@/features/order/fulfillments/detail/operation-operator';
 import type { CsDrafts, SetCsDraft } from '../cs/cs-drafts';
 import { emptyCsDraft } from '../cs/cs-drafts';
@@ -40,6 +49,9 @@ export function StageOrders(props: {
   const [opened, setOpened] = useState<ProgressItem | null>(null);
   const [channel, setChannel] = useState('');
   const [sort, setSort] = useState<'dwell' | 'ordered'>('dwell');
+  const [tiering, setTiering] = useState<AllocationTierDialogTarget | null>(
+    null
+  );
   const isCancelRequest = props.stage === 'cancel_request';
   const isReserve = props.stage === 'reserve';
   const q = useOrderProgressOrders({
@@ -210,6 +222,8 @@ export function StageOrders(props: {
               {items.map((r) => {
                 const badge = gaveUpBadge(r.gaveUp);
                 const expanded = opened?.salesOrderId === r.salesOrderId;
+                // 보류 주문은 일부러 재고를 잡지 않는다 — 모자람·입고 예정·나눠 보내기는 재고 부족처럼 읽힌다
+                const held = r.allocationTier === 'hold';
                 return (
                   <Fragment key={r.salesOrderId}>
                   <tr className="border-t hover:bg-slate-50">
@@ -240,6 +254,10 @@ export function StageOrders(props: {
                       <span className="whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-xs">
                         {r.settlement ? settlementLabel(r.settlement) : stateLabel(r.state)}
                       </span>
+                      <AllocationTierBadge
+                        tier={r.allocationTier}
+                        className="ml-1.5 inline-block"
+                      />
                       {badge && (
                         <span
                           className="ml-1.5 rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-600"
@@ -260,8 +278,14 @@ export function StageOrders(props: {
                     </td>
                     {isReserve && (
                       <td className="px-4 py-2">
-                        {r.shortage && (
-                          <ShortageCell shortage={r.shortage} now={props.now} />
+                        {held ? (
+                          <span className="whitespace-nowrap text-xs text-muted-foreground">
+                            보류 — 재고를 잡지 않습니다
+                          </span>
+                        ) : (
+                          r.shortage && (
+                            <ShortageCell shortage={r.shortage} now={props.now} />
+                          )
                         )}
                       </td>
                     )}
@@ -280,7 +304,10 @@ export function StageOrders(props: {
                     </td>
                     {isReserve && (
                       <td className="px-4 py-2 text-right whitespace-nowrap">
-                        {r.shortage ? <ShortageSplitAction shortage={r.shortage} /> : null}
+                        <div className="flex justify-end gap-1">
+                          {r.shortage && !held ? <ShortageSplitAction shortage={r.shortage} /> : null}
+                          <TierMenu item={r} stage={props.stage} onPick={setTiering} />
+                        </div>
                       </td>
                     )}
                     {isCancelRequest && (
@@ -318,6 +345,31 @@ export function StageOrders(props: {
           더 보기
         </button>
       )}
+      <AllocationTierDialog target={tiering} onClose={() => setTiering(null)} />
     </section>
+  );
+}
+
+function TierMenu(props: {
+  item: ProgressItem;
+  stage: BoardStageKey;
+  onPick: (target: AllocationTierDialogTarget) => void;
+}) {
+  const placement = boardTierMenu(props.stage, props.item);
+  if (placement.kind !== 'menu') return null;
+  return (
+    <Can run={useChangeAllocationTier}>
+      <AllocationTierMenu
+        current={props.item.allocationTier}
+        label={`주문 ${props.item.orderNo} 순위 바꾸기`}
+        onPick={(tier) =>
+          props.onPick({
+            fulfillmentOrderId: placement.fulfillmentOrderId,
+            orderText: props.item.orderNo,
+            tier,
+          })
+        }
+      />
+    </Can>
   );
 }

@@ -26,6 +26,7 @@ import postgres, { Sql } from 'postgres';
 import { readRows } from './parse';
 import { parseCollectedAt } from './handover-stock-addback';
 import { applyStockDelta } from './stock-delta';
+import { SETTLE_NEXT_STEP } from './settle-next';
 import { readStockCsv } from './reconcile/stock-csv';
 import { parseOwnMallDisplayIds } from './reconcile/orders-csv';
 import { UploadLine, writeUploadCsv } from './reconcile/upload-csv';
@@ -591,6 +592,7 @@ export async function runApply(d: Deps, stock: StockInput, apply: boolean): Prom
       writeUploadCsv(uploadFile, lines);
       d.log(`\n✅ 반영(회차 ${runId}, 업로드 대기). 업로드 파일 ${lines.length}품목: ${uploadFile}`);
       d.log('   셀메이트 재고수정에 올린 뒤 재고 현황을 다시 받아 close 를 돌린다.');
+      if (touched.length > 0) d.log(SETTLE_NEXT_STEP);
     } else {
       d.log(`\n✅ DRY-RUN — DB 미반영, 파일 안 씀(업로드 ${lines.length}품목). 반영은 --apply.`);
     }

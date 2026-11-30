@@ -36,6 +36,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import postgres from 'postgres';
+import { SETTLE_NEXT_STEP } from './settle-next';
 
 const DRY_RUN = process.env.DRY_RUN === '1' || process.env.DRY_RUN === 'true';
 const OUT_VARIANTS = process.env.OUT_VARIANTS || 'apps/core/tmp/closeout-variant-ids.txt';
@@ -187,6 +188,7 @@ async function main() {
     console.log(`   영향 variant ${ids.length}개 → ${OUT_VARIANTS}`);
     console.log(`\n★ 이어서 재계산해야 스토어프론트에 반영된다:`);
     console.log(`   VARIANT_IDS=$(paste -sd, ${OUT_VARIANTS}) bash scripts/sellmate/run.sh live recalc-sellable .`);
+    console.log(SETTLE_NEXT_STEP);
   } finally {
     await sql.end();
   }

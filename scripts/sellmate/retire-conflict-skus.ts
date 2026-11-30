@@ -16,6 +16,7 @@
  */
 import postgres, { Sql } from 'postgres';
 import { applyStockDelta, BUCHEON_WAREHOUSE_ID } from './stock-delta';
+import { SETTLE_NEXT_STEP } from './settle-next';
 import { lockStock } from './reconcile/reconcile-store';
 import { recalcSellableForSkus } from './recalc-sellable';
 import { ConflictRow, Holder, Plan, planRetire } from './retire-conflict-plan';
@@ -150,6 +151,7 @@ async function main(): Promise<void> {
     );
     const variants = await recalcSellableForSkus(url, changed.skuIds, false);
     console.log(`   sellable 재계산 variant ${variants}개. 이어서 짝 표를 다시 돌린다.`);
+    if (changed.skuIds.length > 0) console.log(SETTLE_NEXT_STEP);
   } finally {
     await sql.end();
   }

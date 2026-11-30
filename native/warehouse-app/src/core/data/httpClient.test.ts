@@ -100,6 +100,11 @@ it('작업자가 이미 다른 박스를 잡고 있다는 거절은 확정 거�
   ).toBe('rejected');
 });
 
+it('재고 배정 잠금 다툼·교착의 409 는 확정 거절이다 — 트랜잭션째 되돌아가 반영된 것이 없고, 다시 하면 된다', () => {
+  for (const code of ['STOCK_ALLOCATION_BUSY', 'DEADLOCK_RETRY'])
+    expect(new ConflictError('busy', code).outcome).toBe('rejected');
+});
+
 it('classifies only the named inactive movement destination conflict as rejected', () => {
   expect(
     new ApiError('inactive destination', 409, 'MOVEMENT_DESTINATION_INACTIVE')

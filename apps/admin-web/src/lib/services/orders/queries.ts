@@ -29,6 +29,7 @@ import type {
   OutboundPreparationCounts,
   ConsolidationBoardCount,
   PreparationBucket,
+  AllocationTierTarget,
 } from '@/lib/types/dto/fulfillment';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
 
@@ -522,11 +523,17 @@ export const useFulfillmentShipments = (
   });
 };
 
-/** 재고는 계속 바뀐다 — 창을 열 때마다 새로 읽고 남기지 않는다 */
-export const useStockPriorityPreview = (shipmentId: string) => {
+/** 미리보기는 POST 지만 읽기다. 재고는 계속 바뀐다 — 열 때마다 새로 읽고 남기지 않는다 */
+export const useAllocationTierPreview = (
+  target: AllocationTierTarget | null
+) => {
   return useQuery({
-    queryKey: orderQueryKeys.stockPriority(shipmentId),
-    queryFn: () => orders.fulfillmentOrder.getStockPriority(shipmentId),
+    queryKey: orderQueryKeys.allocationTierPreview(target),
+    queryFn: () => {
+      if (!target) throw new Error('배정 순위 미리보기 대상이 없습니다');
+      return orders.fulfillmentOrder.previewAllocationTier(target);
+    },
+    enabled: target !== null,
     staleTime: 0,
     gcTime: 0,
   });

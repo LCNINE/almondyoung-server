@@ -1119,7 +1119,7 @@ export interface CreateHolderRequest {
 export type UpdateHolderRequest = Partial<CreateHolderRequest>;
 
 // ===== 재고 예약 (Reservations) =====
-export type ReservationTargetType = 'FULFILLMENT_ORDER' | 'MOVEMENT_TASK';
+export type ReservationTargetType = 'FULFILLMENT_ORDER' | 'MOVEMENT_TASK' | 'SHIPMENT_LINE';
 export type ReservationStatus = 'pending' | 'confirmed' | 'released' | 'active';
 
 export interface ReservationDto {
@@ -1131,6 +1131,8 @@ export interface ReservationDto {
   quantity: number;
   status: ReservationStatus;
   fulfillmentOrderItemId: string | null;
+  /** 상자 줄 예약이면 그 줄의 출고주문 — 순위 창을 여는 대상. 다른 대상 예약은 null */
+  fulfillmentOrderId: string | null;
   timeoutAt: string | null;
   reason: string | null;
   createdAt: string;

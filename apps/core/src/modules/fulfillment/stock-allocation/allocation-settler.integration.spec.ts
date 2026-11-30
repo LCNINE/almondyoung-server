@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { and, eq, inArray } from 'drizzle-orm';
 import * as postgres from 'postgres';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
@@ -383,6 +384,38 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
 
       expect(await confirmedByLine(tx, world)).toEqual({ [planned.lineId]: 4 });
       expect(result.changed).toEqual([expect.objectContaining({ lineId: draft.lineId, fromQty: 1, toQty: 0 })]);
+    });
+  });
+
+  it('배정이 바뀐 draft 상자의 출고주문 불변식이 깨져 있으면 키·상자·위반 내용을 남기고 그대로 409 로 끝난다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 3);
+      const box = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
+      expect(await confirmedByLine(tx, world)).toEqual({ [box.lineId]: 3 });
+      // 셀메이트 출고 반영(mark-core-shipped)처럼 — 항목은 출고로 채우고 상자는 draft 로 둔다(ACTIVE_LINE_QUANTITY 가 깨진다)
+      const [line] = await tx
+        .select({ itemId: wmsTables.shipmentLines.fulfillmentOrderItemId })
+        .from(wmsTables.shipmentLines)
+        .where(eq(wmsTables.shipmentLines.id, box.lineId));
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({ shippedQty: 3, status: 'shipped' })
+        .where(eq(wmsTables.fulfillmentOrderItems.id, line.itemId));
+      await setOnHand(tx, world, 0);
+      const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+      await expect(settler.settle([world], BULK, tx)).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'FULFILLMENT_INVARIANT_VIOLATION' }),
+      });
+
+      const messages = logged.mock.calls.map(([message]) => String(message));
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toContain(box.shipmentId);
+      expect(messages[0]).toContain(`${world.warehouseId}:${world.skuId}`);
+      expect(messages[0]).toContain('FULFILLMENT_INVARIANT_VIOLATION');
+      expect(messages[0]).toContain('ACTIVE_LINE_QUANTITY');
+      // 바깥 트랜잭션은 그대로다 — 예약도 바뀌지 않았다
+      expect(await confirmedByLine(tx, world)).toEqual({ [box.lineId]: 3 });
     });
   });
 

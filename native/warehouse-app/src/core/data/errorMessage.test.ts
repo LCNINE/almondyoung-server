@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { errorMessage } from './errorMessage';
+import { errorMessage, STOCK_ALLOCATION_BUSY_MESSAGE } from './errorMessage';
 import {
   ApiError,
   ConflictError,
@@ -17,6 +17,18 @@ describe('errorMessage', () => {
     expect(errorMessage(new ConflictError(reserved, 'Conflict'), 'adjust')).toBe(reserved);
     expect(errorMessage(new ConflictError('version conflict', 'Conflict'), 'adjust')).toMatch(/먼저 변경/);
     expect(errorMessage(new ConflictError(reserved, 'Conflict'), 'movement')).toMatch(/먼저 변경/);
+  });
+  it('재고 배정 잠금 다툼·교착은 잠시 뒤 다시 하라고 안내한다 — 어느 화면이든, 출고 저장 경로여도', () => {
+    for (const code of ['STOCK_ALLOCATION_BUSY', 'DEADLOCK_RETRY']) {
+      expect(errorMessage(new ConflictError('busy', code))).toBe(STOCK_ALLOCATION_BUSY_MESSAGE);
+      expect(errorMessage(new ConflictError('busy', code), 'adjust')).toBe(STOCK_ALLOCATION_BUSY_MESSAGE);
+      expect(
+        errorMessage(
+          new ConflictError('busy', code, undefined, undefined, '/shipments/s1/simple-outbound-scans'),
+          'outbound'
+        )
+      ).toBe(STOCK_ALLOCATION_BUSY_MESSAGE);
+    }
   });
   it('응답을 받지 못한 요청은 연결을 확인하라고 안내한다', () => {
     for (const context of [undefined, 'barcode', 'outbound'] as const)

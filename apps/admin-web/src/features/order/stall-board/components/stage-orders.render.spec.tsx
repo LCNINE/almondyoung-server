@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import { useState } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 const list = jest.fn();
 jest.mock('@/lib/services/orders/queries', () => ({
@@ -14,13 +15,35 @@ jest.mock('@/features/order/carrier-tracking/carrier-attention-panel', () => ({
 }));
 jest.mock('./pending-transfers', () => ({ PendingTransfers: () => null }));
 jest.mock('./shortage-split-action', () => ({
-  ShortageSplitAction: () => null,
+  ShortageSplitAction: () => <button type="button">나눠 보내기</button>,
 }));
 jest.mock('@/features/order/cancel-settlement/settlement-actions', () => ({
   SettlementActions: () => null,
 }));
 jest.mock('@/features/order/cancel-settlement/manual-refund-todo', () => ({
   ManualRefundTodo: () => null,
+}));
+jest.mock('@/lib/services/orders/mutations', () => ({
+  useChangeAllocationTier: jest.fn(),
+}));
+let mockCanRun = true;
+jest.mock('@/components/auth/can', () => ({
+  Can: ({ children }: { children: React.ReactNode }) =>
+    mockCanRun ? children : null,
+}));
+jest.mock('@/features/order/allocation-tier/allocation-tier-dialog', () => ({
+  AllocationTierDialog: ({
+    target,
+  }: {
+    target: {
+      fulfillmentOrderId: string;
+      orderText: string | null;
+      tier: string;
+    } | null;
+  }) =>
+    target && (
+      <div role="dialog">{`${target.orderText} ${target.fulfillmentOrderId} ${target.tier} 순위 창`}</div>
+    ),
 }));
 jest.mock('../cs/cs-detail', () => ({
   CsDetail: (p: {
@@ -50,6 +73,8 @@ const item = (id: string) => ({
   stuck: false,
   settlement: null,
   walletIntentId: null,
+  allocationTier: null,
+  fulfillmentOrderId: null,
   shortage: null,
   cs: {
     customerPhone: '010-1111-2222',
@@ -69,13 +94,15 @@ const answer = (ids: string[], more: object = {}) =>
     refetch: jest.fn(),
     ...more,
   });
+const answerItems = (items: object[]) =>
+  list.mockReturnValue({ data: { pages: [{ items }] }, refetch: jest.fn() });
 
 const NOW = new Date('2026-11-24T01:00:00Z');
-function Host() {
+function Host({ stage = 'fo' }: { stage?: 'fo' | 'reserve' }) {
   const [drafts, setDrafts] = useState<CsDrafts>({});
   return (
     <StageOrders
-      stage="fo"
+      stage={stage}
       summary={undefined}
       now={NOW}
       drafts={drafts}
@@ -86,7 +113,11 @@ function Host() {
   );
 }
 
+Element.prototype.hasPointerCapture = () => false;
+Element.prototype.scrollIntoView = () => {};
+
 beforeEach(() => {
+  mockCanRun = true;
   Object.defineProperty(globalThis.crypto, 'randomUUID', {
     configurable: true,
     value: () => 'id',
@@ -152,4 +183,70 @@ it('연락처를 싣지 않은 응답은 빈 칸이 아니라 못 불러왔다�
     '연락 기록을 불러오지 못했어요',
   ])
     expect(screen.getByText(text)).toBeTruthy();
+});
+
+describe('배정 순위', () => {
+  const tierMenus = () =>
+    screen.queryAllByRole('button', { name: /순위 바꾸기/ });
+
+  it('예약 단계 줄은 출고주문이 있을 때만 순위 메뉴를 두고, 고른 순위로 창을 연다', async () => {
+    answerItems([
+      { ...item('a'), fulfillmentOrderId: 'fo-a', allocationTier: 'normal' },
+      item('b'),
+    ]);
+    render(<Host stage="reserve" />);
+
+    expect(tierMenus()).toHaveLength(1);
+    await userEvent.click(tierMenus()[0]);
+    await userEvent.click(screen.getByRole('menuitemradio', { name: '보류' }));
+    expect(screen.getByRole('dialog').textContent).toBe('no-a fo-a hold 순위 창');
+  });
+
+  it('다른 단계 줄과 권한 없는 사람에게는 메뉴가 없다', () => {
+    answerItems([{ ...item('a'), fulfillmentOrderId: 'fo-a' }]);
+    const view = render(<Host />);
+    expect(tierMenus()).toEqual([]);
+
+    mockCanRun = false;
+    view.rerender(<Host stage="reserve" />);
+    expect(tierMenus()).toEqual([]);
+  });
+
+  it('예약 단계의 보류 주문은 모자란 상품 대신 «재고를 잡지 않는다» 고 하고 나눠 보내기를 숨긴다', () => {
+    const shortage = {
+      shipmentId: 'box-1',
+      manifestVersion: 1,
+      consolidated: false,
+      splittable: true,
+      skuKinds: 1,
+      shortSkuKinds: 1,
+      items: [{ skuId: 'k1', skuName: '가위', shortQty: 2, expectedArrival: null }],
+    };
+    answerItems([
+      { ...item('a'), fulfillmentOrderId: 'fo-a', allocationTier: 'hold', shortage },
+      { ...item('b'), fulfillmentOrderId: 'fo-b', allocationTier: 'normal', shortage },
+    ]);
+    render(<Host stage="reserve" />);
+
+    const [held, normal] = screen.getAllByRole('row').slice(1);
+    expect(within(held).getByText('보류 — 재고를 잡지 않습니다')).toBeTruthy();
+    expect(within(held).queryByRole('list', { name: '모자란 상품' })).toBeNull();
+    expect(within(held).queryByRole('button', { name: '나눠 보내기' })).toBeNull();
+    // 보류를 풀 수 있게 순위 메뉴는 남는다
+    expect(within(held).getByRole('button', { name: /순위 바꾸기/ })).toBeTruthy();
+    expect(within(normal).getByRole('list', { name: '모자란 상품' })).toBeTruthy();
+    expect(within(normal).getByRole('button', { name: '나눠 보내기' })).toBeTruthy();
+  });
+
+  it('보류한 주문은 세부 상태에 «보류» 배지가 보이고 보통인 주문에는 없다', () => {
+    answerItems([
+      { ...item('a'), allocationTier: 'hold' },
+      { ...item('b'), allocationTier: 'normal' },
+    ]);
+    render(<Host />);
+
+    const [a, b] = screen.getAllByRole('row').slice(1);
+    expect(within(a).getByText('보류')).toBeTruthy();
+    expect(within(b).queryByText('보통')).toBeNull();
+  });
 });
