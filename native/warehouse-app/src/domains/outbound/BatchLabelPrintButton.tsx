@@ -7,6 +7,7 @@ import { useApiClient } from '../../core/data/ApiClientProvider';
 import { localStoragePrefs, type DevicePrefs } from '../../core/data/devicePrefs';
 import { errorMessage } from '../../core/data/errorMessage';
 import { cn } from '../../core/design/cn';
+import { PrinterFailureDetail } from '../../core/hardware/print/PrinterFailureDetail';
 import { useUnsavedWork } from '../../core/operations/useUnsavedWork';
 import {
   NO_PRINTER_MESSAGE,
@@ -317,12 +318,14 @@ export function BatchLabelPrintButton({
       {phase.kind === 'done' && (
         <div className="space-y-1 text-sm">
           <p role="status">
-            보냄 {phase.result.printed.length} · 실패 {phase.result.skipped.length} · 미인쇄{' '}
+            프린터로 보냄 {phase.result.printed.length} · 실패 {phase.result.skipped.length} · 미인쇄{' '}
             {phase.result.notAttempted.length}
           </p>
           {/* 스풀러가 받았다는 뜻일 뿐이다 — 꺼지거나 걸린 USB 프린터도 대개 작업을 받아 준다. */}
           {phase.result.printed.length > 0 && (
-            <p className="text-xs text-gray-500">프린터에서 {phase.result.sheets}장이 나왔는지 확인해 주세요.</p>
+            <p className="text-xs text-gray-500">
+              «보냄»은 인쇄 대기열이 받았다는 뜻이에요. 종이 {phase.result.sheets}장이 나왔는지 프린터에서 확인해 주세요.
+            </p>
           )}
           {/* 확인 기록만 실패한 송장도 종이는 나갔다(sheets 에 센다) */}
           {phase.result.sheets > 0 && afterPrinted !== undefined && (
@@ -331,7 +334,7 @@ export function BatchLabelPrintButton({
           {phase.result.printerError !== undefined && (
             <p role="alert">
               {PRINTER_FAILURE_MESSAGE}
-              <span className="block text-xs text-gray-500">{phase.result.printerError}</span>
+              <PrinterFailureDetail detail={phase.result.printerError} />
             </p>
           )}
           {skippedGroups.length > 0 && (

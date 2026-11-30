@@ -32,7 +32,9 @@ describe('PrinterSettings 송장 칸', () => {
     const [target, text] = print.mock.calls[0] as unknown as [string, string];
     expect(target).toBe('spooler://XP');
     expect(text.startsWith('^XA')).toBe(true);
-    expect(await screen.findByRole('status')).toHaveTextContent('테스트를 보냈어요');
+    const status = await screen.findByRole('status');
+    expect(status).toHaveTextContent('테스트를 보냈어요');
+    expect(status).toHaveTextContent('종이가 나왔는지는 앱이 알 수 없어요');
   });
 
   it('이름 없이 테스트 인쇄하면 안내만 한다', async () => {
@@ -43,16 +45,17 @@ describe('PrinterSettings 송장 칸', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('송장 프린터가 설정되지 않았어요');
   });
 
-  it('프린터 실패는 현장 문구와 원문을 함께 보인다', async () => {
+  it('프린터 실패는 현장 문장만 보이고 원문은 화면에 없다', async () => {
     const print = vi.fn(async () => {
-      throw new PrinterError('OpenPrinterW failed: 1801');
+      throw new PrinterError("cannot open printer 'WRONG': 1801");
     });
     render(<PrinterSettings slot="waybill" prefs={createMemoryPrefs()} print={print} />);
     await userEvent.type(screen.getByLabelText('송장 프린터 이름'), 'WRONG');
     await userEvent.click(screen.getByRole('button', { name: '송장 프린터 테스트 인쇄' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('프린터로 보내지 못했어요');
-    expect(alert).toHaveTextContent('OpenPrinterW failed: 1801');
+    expect(alert).toHaveTextContent('프린터를 Windows 에서 찾지 못했어요');
+    expect(alert).not.toHaveTextContent('cannot open printer');
   });
 
   it('같은 틱에 두 번 눌러도 테스트 라벨은 한 장만 보낸다', async () => {
