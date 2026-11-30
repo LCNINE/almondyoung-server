@@ -30,6 +30,7 @@ import type {
   ConsolidationBoardCount,
   PreparationBucket,
 } from '@/lib/types/dto/fulfillment';
+import type { DeliveryMessageQuery } from '@/lib/api/domains/orders/delivery-messages.client';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
 
 // 주문 관련 쿼리
@@ -402,6 +403,12 @@ export const useConsolidationBoardCount = (warehouseId: string) =>
     queryKey: orderQueryKeys.consolidationBoardCount(warehouseId),
     queryFn: () => orders.consolidation.getBoardCount(warehouseId),
     enabled: !!warehouseId,
+  });
+
+export const useDeliveryMessages = (query: DeliveryMessageQuery) =>
+  useQuery({
+    queryKey: orderQueryKeys.deliveryMessages(query),
+    queryFn: () => orders.deliveryMessages.list(query),
   });
 
 export const usePlannedShipments = (warehouseId: string) =>

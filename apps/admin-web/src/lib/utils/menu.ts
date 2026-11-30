@@ -199,6 +199,19 @@ const allMenus: MainMenu[] = [
         ],
       },
       {
+        id: 'step-2',
+        title: '추가 확인 단계',
+        step: 2,
+        children: [
+          {
+            id: 'delivery-messages',
+            title: '배송메시지 확인',
+            no: '2-1',
+            path: '/order/delivery-messages',
+          },
+        ],
+      },
+      {
         id: 'step-3',
         title: '송장생성 단계',
         step: 3,

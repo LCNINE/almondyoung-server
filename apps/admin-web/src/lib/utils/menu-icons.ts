@@ -160,6 +160,7 @@ const MENU_ICONS: Readonly<Record<string, LucideIcon>> = {
   'order-input': FilePenLine,
   matching: Link2,
   consolidation: PackagePlus,
+  'delivery-messages': MessageSquareText,
   'waybill-issue': Printer,
   'outbound-batches': ListChecks,
   'direct-ship': Truck,

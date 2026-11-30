@@ -140,6 +140,10 @@ describe('admin menu navigation', () => {
           ['1-3. 묶음정리', '/order/consolidation'],
         ],
       ],
+      [
+        'STEP 2. 추가 확인 단계',
+        [['2-1. 배송메시지 확인', '/order/delivery-messages']],
+      ],
       ['STEP 3. 송장생성 단계', [['3-1. 송장 출력', '/order/waybill-issue']]],
       [
         'STEP 4. 상품발송 단계',

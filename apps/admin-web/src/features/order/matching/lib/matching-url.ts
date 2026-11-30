@@ -14,7 +14,7 @@ export const NO_DATE: MatchingDate = {
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
-function isDateKey(value: string | null): value is string {
+export function isDateKey(value: string | null): value is string {
   if (!value || !DATE_KEY.test(value)) return false;
   const [y, m, d] = value.split('-').map(Number);
   const day = new Date(Date.UTC(y, m - 1, d));
