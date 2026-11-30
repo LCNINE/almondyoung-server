@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { skusClient } from '@/lib/api/domains/inventory/skus.client';
 import { parseServerError } from '@/lib/api/server-error';
-import { useReservationsBySku } from '@/lib/services/inventory';
+import { useReservationsBySku, useWarehouses } from '@/lib/services/inventory';
 import type { SkuResponseDto } from '@/lib/types/dto/inventory';
 import { ReservationsTable } from './reservations-table';
 
@@ -20,13 +20,25 @@ type SubmittedSearch = {
 
 export function SkuReservationSearch() {
   const [input, setInput] = useState('');
-  const [warehouseId, setWarehouseId] = useState('');
+  const [warehouseChoice, setWarehouseChoice] = useState('');
   const [submittedSearch, setSubmittedSearch] =
     useState<SubmittedSearch | null>(null);
   const [selectedSku, setSelectedSku] = useState<SkuResponseDto | null>(null);
   const [selectedWarehouseId, setSelectedWarehouseId] = useState('');
   const [warehouseChanged, setWarehouseChanged] = useState(false);
   const searchSequence = useRef(0);
+
+  const warehousesQuery = useWarehouses();
+  const warehouses = warehousesQuery.data ?? [];
+  const selectedWarehouse = warehouseChoice.startsWith('warehouse:')
+    ? warehouses.find(
+        (warehouse) => `warehouse:${warehouse.id}` === warehouseChoice
+      )
+    : null;
+  const warehouseReady =
+    warehousesQuery.isSuccess &&
+    warehouses.length > 0 &&
+    (warehouseChoice === 'all' || !!selectedWarehouse);
 
   const skuSearch = useQuery({
     queryKey: [
@@ -47,8 +59,9 @@ export function SkuReservationSearch() {
     refetchOnReconnect: false,
   });
 
+  const activeSku = warehouseReady ? selectedSku : null;
   const reservationSearch = useReservationsBySku(
-    selectedSku?.id ?? '',
+    activeSku?.id ?? '',
     selectedWarehouseId || undefined
   );
   const searchIgnored =
@@ -74,7 +87,7 @@ export function SkuReservationSearch() {
   };
 
   const handleWarehouseChange = (value: string) => {
-    setWarehouseId(value);
+    setWarehouseChoice(value);
     setWarehouseChanged((previous) => previous || selectedSku !== null);
     clearSelection();
   };
@@ -88,8 +101,10 @@ export function SkuReservationSearch() {
   };
 
   const handleSkuSelect = (sku: SkuResponseDto) => {
+    if (!warehouseReady) return;
+
     setSelectedSku(sku);
-    setSelectedWarehouseId(warehouseId.trim());
+    setSelectedWarehouseId(selectedWarehouse?.id ?? '');
     setWarehouseChanged(false);
   };
 
@@ -114,14 +129,32 @@ export function SkuReservationSearch() {
 
   let reservationMessage: string | null = null;
 
-  if (selectedSku && reservationSearch.isFetching) {
+  let warehouseMessage: string | null = null;
+
+  if (warehousesQuery.isPending) {
+    warehouseMessage = '창고 목록을 불러오고 있습니다.';
+  } else if (warehousesQuery.isError) {
+    warehouseMessage = parseServerError(warehousesQuery.error).denied
+      ? '창고 목록 조회 권한이 없습니다. 관리자에게 재고 조회 권한을 확인해 달라고 요청해 주세요.'
+      : '창고 목록을 불러오지 못했습니다. 다시 시도해 주세요.';
+  } else if (warehouses.length === 0) {
+    warehouseMessage = '등록된 창고가 없습니다. 창고 목록을 확인해 주세요.';
+  } else if (warehouseChoice && !warehouseReady) {
+    warehouseMessage =
+      '선택한 창고를 목록에서 찾을 수 없습니다. 다시 선택해 주세요.';
+  } else if (!warehouseChoice) {
+    warehouseMessage =
+      '예약을 보려면 전체 창고 또는 창고 이름을 선택해 주세요.';
+  }
+
+  if (activeSku && reservationSearch.isFetching) {
     reservationMessage = '선택한 상품의 예약을 조회하고 있습니다.';
-  } else if (selectedSku && reservationSearch.isError) {
+  } else if (activeSku && reservationSearch.isError) {
     reservationMessage = parseServerError(reservationSearch.error).denied
       ? '선택한 상품의 예약 조회 권한이 없습니다.'
       : '선택한 상품의 예약 조회에 실패했습니다. 다시 조회해 주세요.';
   } else if (
-    selectedSku &&
+    activeSku &&
     reservationSearch.isSuccess &&
     reservationSearch.data.length === 0
   ) {
@@ -150,15 +183,32 @@ export function SkuReservationSearch() {
         </div>
         <div className="space-y-1">
           <Label htmlFor="reservation-sku-warehouse" className="text-xs">
-            창고 ID (선택)
+            창고
           </Label>
-          <Input
+          <select
             id="reservation-sku-warehouse"
-            value={warehouseId}
+            value={warehouseChoice}
             onChange={(event) => handleWarehouseChange(event.target.value)}
-            placeholder="창고 ID 입력"
-            className="w-48"
-          />
+            disabled={!warehousesQuery.isSuccess || warehouses.length === 0}
+            className="h-9 w-48 rounded-md border border-input bg-background px-3 text-sm"
+          >
+            <option value="" disabled>
+              창고 선택
+            </option>
+            {warehousesQuery.isSuccess && warehouses.length > 0 ? (
+              <>
+                <option value="all">전체 창고</option>
+                {warehouses.map((warehouse) => (
+                  <option
+                    key={warehouse.id}
+                    value={`warehouse:${warehouse.id}`}
+                  >
+                    {warehouse.name}
+                  </option>
+                ))}
+              </>
+            ) : null}
+          </select>
         </div>
         <Button
           size="sm"
@@ -173,6 +223,25 @@ export function SkuReservationSearch() {
         <p role="status" className="mb-3 text-sm text-muted-foreground">
           {searchMessage}
         </p>
+      ) : null}
+
+      {warehouseMessage ? (
+        <p role="status" className="mb-3 text-sm text-muted-foreground">
+          {warehouseMessage}
+        </p>
+      ) : null}
+
+      {warehousesQuery.isError ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            void warehousesQuery.refetch();
+          }}
+        >
+          창고 목록 다시 조회
+        </Button>
       ) : null}
 
       {warehouseChanged ? (
@@ -192,9 +261,10 @@ export function SkuReservationSearch() {
               <li key={sku.id}>
                 <Button
                   type="button"
-                  variant={selectedSku?.id === sku.id ? 'secondary' : 'outline'}
+                  variant={activeSku?.id === sku.id ? 'secondary' : 'outline'}
                   onClick={() => handleSkuSelect(sku)}
-                  aria-pressed={selectedSku?.id === sku.id}
+                  disabled={!warehouseReady}
+                  aria-pressed={activeSku?.id === sku.id}
                   className="h-auto max-w-full whitespace-normal text-left"
                 >
                   {sku.name} ({sku.code})
@@ -217,7 +287,7 @@ export function SkuReservationSearch() {
         </p>
       ) : null}
 
-      {selectedSku &&
+      {activeSku &&
       reservationSearch.isError &&
       !reservationSearch.isFetching ? (
         <Button
@@ -232,7 +302,7 @@ export function SkuReservationSearch() {
         </Button>
       ) : null}
 
-      {selectedSku &&
+      {activeSku &&
       reservationSearch.isSuccess &&
       reservationSearch.data.length > 0 ? (
         <ReservationsTable data={reservationSearch.data} isLoading={false} />
