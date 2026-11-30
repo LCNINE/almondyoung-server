@@ -41,6 +41,8 @@ const item = (patch: Partial<ProgressItem> = {}): ProgressItem => ({
   stuck: false,
   settlement: null,
   walletIntentId: null,
+  allocationTier: null,
+  fulfillmentOrderId: null,
   shortage: null,
   cs: null,
   ...patch,

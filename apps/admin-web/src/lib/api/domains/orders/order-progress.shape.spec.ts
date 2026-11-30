@@ -217,6 +217,21 @@ describe('자동 멈춤 표시 (#1016 12번)', () => {
     expect(page.items[1]).toMatchObject({ walletIntentId: null, settlement: null });
   });
 
+  it('배정 순위·출고주문 id 를 통과시키고, 없거나 낯선 값은 null', () => {
+    const base = { salesOrderId: 's', orderNo: 'A', channelOrderId: 'c', salesChannel: 'medusa', customerName: null, orderedAt: 'x', state: null, stageEnteredAt: 'x', stuck: false };
+    const page = toProgressPage({
+      items: [
+        { ...base, allocationTier: 'mixed', fulfillmentOrderId: 'fo-1' },
+        { ...base, allocationTier: 'bogus', fulfillmentOrderId: 3 },
+        base,
+      ],
+      nextCursor: null,
+    });
+    expect(page.items[0]).toMatchObject({ allocationTier: 'mixed', fulfillmentOrderId: 'fo-1' });
+    expect(page.items[1]).toMatchObject({ allocationTier: null, fulfillmentOrderId: null });
+    expect(page.items[2]).toMatchObject({ allocationTier: null, fulfillmentOrderId: null });
+  });
+
   describe('예약 단계 부족 정보(#1016 15번)', () => {
     const shortage = (over: Partial<ReserveShortageView> = {}): ReserveShortageView => ({
       shipmentId: 'sh1',

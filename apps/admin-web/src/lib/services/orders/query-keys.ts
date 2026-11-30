@@ -55,6 +55,21 @@ export const orderQueryKeys = {
     ids.length === 1
       ? (['shipments', ids[0], 'sender-preview'] as const)
       : (['shipments', 'sender-preview', [...ids].sort()] as const),
+  // 대상(출고주문 또는 항목 id 들)과 순위로 만든 안정된 키 — undefined 를 넣지 않는다
+  allocationTierPreview: (target: {
+    fulfillmentOrderId?: string;
+    fulfillmentOrderItemIds?: string[];
+    tier: string;
+  } | null) =>
+    target === null
+      ? (['allocation-tier', 'none'] as const)
+      : ([
+          'allocation-tier',
+          target.fulfillmentOrderId
+            ? `order:${target.fulfillmentOrderId}`
+            : `items:${[...(target.fulfillmentOrderItemIds ?? [])].sort().join(',')}`,
+          target.tier,
+        ] as const),
   stockPriority: (id: string) => ['stock-priority', id] as const,
   fulfillmentOperation: (id: string) => ['fulfillment-operations', id] as const,
   fulfillmentRequestOutcome: (commandType: string, idempotencyKey: string) =>

@@ -24,6 +24,7 @@ import type {
 import type {
   SplitShipmentRequest,
   SplitUnreservedShipmentRequest,
+  ChangeAllocationTierRequest,
   SetStockPriorityRequest,
   ShipmentCommandReason,
   ReviseShipmentRecipientRequest,
@@ -674,8 +675,8 @@ useSplitUnreservedShipment.permission = [
   'fulfillment.warehouse.operate',
 ] as const satisfies PermissionRequirement;
 
-// 다른 주문의 상자도 바뀐다 — 상자·출고주문·출고 준비·정체 보드·재고를 모두 다시 읽는다
-function invalidateStockPriority(
+// 순위·우선할당 모두 — 다른 주문의 상자도 바뀐다 — 상자·출고주문·출고 준비·정체 보드·재고를 모두 다시 읽는다
+function invalidateAllocationViews(
   queryClient: ReturnType<typeof useQueryClient>
 ) {
   for (const queryKey of [
@@ -707,10 +708,27 @@ export const useSetStockPriority = () => {
         data,
         idempotencyKey
       ),
-    onSettled: () => invalidateStockPriority(queryClient),
+    onSettled: () => invalidateAllocationViews(queryClient),
   });
 };
 useSetStockPriority.permission = [
+  'fulfillment.reservation.transfer',
+] as const satisfies PermissionRequirement;
+
+export const useChangeAllocationTier = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      data,
+      idempotencyKey,
+    }: {
+      data: ChangeAllocationTierRequest;
+      idempotencyKey: string;
+    }) => orders.fulfillmentOrder.changeAllocationTier(data, idempotencyKey),
+    onSettled: () => invalidateAllocationViews(queryClient),
+  });
+};
+useChangeAllocationTier.permission = [
   'fulfillment.reservation.transfer',
 ] as const satisfies PermissionRequirement;
 
@@ -731,7 +749,7 @@ export const useCancelStockPriority = () => {
         data,
         idempotencyKey
       ),
-    onSettled: () => invalidateStockPriority(queryClient),
+    onSettled: () => invalidateAllocationViews(queryClient),
   });
 };
 useCancelStockPriority.permission = [

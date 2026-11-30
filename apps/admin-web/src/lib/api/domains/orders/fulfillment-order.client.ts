@@ -22,6 +22,10 @@ import type {
   FulfillmentRequestOutcome,
   SplitShipmentRequest,
   SplitUnreservedShipmentRequest,
+  AllocationTierPreview,
+  AllocationTierResult,
+  AllocationTierTarget,
+  ChangeAllocationTierRequest,
   SetStockPriorityRequest,
   ShipmentCommandReason,
   StockPriorityPreview,
@@ -146,6 +150,28 @@ export const fulfillmentOrder = {
   ): Promise<StockPriorityResult> => {
     const response = await client.post(
       `${ALMONDYOUNG_API_BASE_URL}/shipments/${encodeURIComponent(shipmentId)}/stock-priority`,
+      data,
+      { headers: { 'Idempotency-Key': idempotencyKey } }
+    );
+    return response.data;
+  },
+
+  previewAllocationTier: async (
+    target: AllocationTierTarget
+  ): Promise<AllocationTierPreview> => {
+    const response = await client.post(
+      `${ALMONDYOUNG_API_BASE_URL}/allocation-tiers/preview`,
+      target
+    );
+    return response.data;
+  },
+
+  changeAllocationTier: async (
+    data: ChangeAllocationTierRequest,
+    idempotencyKey: string
+  ): Promise<AllocationTierResult> => {
+    const response = await client.post(
+      `${ALMONDYOUNG_API_BASE_URL}/allocation-tiers`,
       data,
       { headers: { 'Idempotency-Key': idempotencyKey } }
     );

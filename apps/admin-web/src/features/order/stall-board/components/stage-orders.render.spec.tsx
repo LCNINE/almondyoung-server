@@ -50,6 +50,8 @@ const item = (id: string) => ({
   stuck: false,
   settlement: null,
   walletIntentId: null,
+  allocationTier: null,
+  fulfillmentOrderId: null,
   shortage: null,
   cs: {
     customerPhone: '010-1111-2222',
