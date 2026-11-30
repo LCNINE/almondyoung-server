@@ -32,6 +32,10 @@ describe('출고 준비 목록의 순위 메뉴', () => {
       preparationTierMenu('unavailable', { fulfillmentOrderIds: [] })
     ).toEqual({ kind: 'none' });
   });
+
+  it('옛 core 응답(배포 창)처럼 출고주문 목록이 없으면 메뉴 없이 넘어간다 — 목록 전체가 죽지 않게', () => {
+    expect(preparationTierMenu('ready', {})).toEqual({ kind: 'none' });
+  });
 });
 
 describe('주문 조회의 순위 메뉴', () => {

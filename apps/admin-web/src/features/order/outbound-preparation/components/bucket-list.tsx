@@ -409,7 +409,7 @@ function TierMenuCell({
     <Can run={useChangeAllocationTier}>
       {placement.kind === 'per_order' ? (
         <span className="self-center text-xs text-muted-foreground">
-          주문마다 주문 조회에서 바꿉니다
+          주문마다 따로 바꿉니다 — 정체 보드의 예약 단계나 주문 조회에서
         </span>
       ) : (
         <AllocationTierMenu

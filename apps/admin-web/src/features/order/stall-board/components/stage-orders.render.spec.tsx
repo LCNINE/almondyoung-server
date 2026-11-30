@@ -15,7 +15,7 @@ jest.mock('@/features/order/carrier-tracking/carrier-attention-panel', () => ({
 }));
 jest.mock('./pending-transfers', () => ({ PendingTransfers: () => null }));
 jest.mock('./shortage-split-action', () => ({
-  ShortageSplitAction: () => null,
+  ShortageSplitAction: () => <button type="button">나눠 보내기</button>,
 }));
 jest.mock('@/features/order/cancel-settlement/settlement-actions', () => ({
   SettlementActions: () => null,
@@ -210,6 +210,32 @@ describe('배정 순위', () => {
     mockCanRun = false;
     view.rerender(<Host stage="reserve" />);
     expect(tierMenus()).toEqual([]);
+  });
+
+  it('예약 단계의 보류 주문은 모자란 상품 대신 «재고를 잡지 않는다» 고 하고 나눠 보내기를 숨긴다', () => {
+    const shortage = {
+      shipmentId: 'box-1',
+      manifestVersion: 1,
+      consolidated: false,
+      splittable: true,
+      skuKinds: 1,
+      shortSkuKinds: 1,
+      items: [{ skuId: 'k1', skuName: '가위', shortQty: 2, expectedArrival: null }],
+    };
+    answerItems([
+      { ...item('a'), fulfillmentOrderId: 'fo-a', allocationTier: 'hold', shortage },
+      { ...item('b'), fulfillmentOrderId: 'fo-b', allocationTier: 'normal', shortage },
+    ]);
+    render(<Host stage="reserve" />);
+
+    const [held, normal] = screen.getAllByRole('row').slice(1);
+    expect(within(held).getByText('보류 — 재고를 잡지 않습니다')).toBeTruthy();
+    expect(within(held).queryByRole('list', { name: '모자란 상품' })).toBeNull();
+    expect(within(held).queryByRole('button', { name: '나눠 보내기' })).toBeNull();
+    // 보류를 풀 수 있게 순위 메뉴는 남는다
+    expect(within(held).getByRole('button', { name: /순위 바꾸기/ })).toBeTruthy();
+    expect(within(normal).getByRole('list', { name: '모자란 상품' })).toBeTruthy();
+    expect(within(normal).getByRole('button', { name: '나눠 보내기' })).toBeTruthy();
   });
 
   it('보류한 주문은 세부 상태에 «보류» 배지가 보이고 보통인 주문에는 없다', () => {

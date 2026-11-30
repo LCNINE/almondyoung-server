@@ -848,7 +848,7 @@ it('합포장 상자에는 메뉴 대신 주문마다 바꾸라고 안내한다'
   );
 
   expect(tierMenus()).toEqual([]);
-  expect(screen.getByText('주문마다 주문 조회에서 바꿉니다')).toBeTruthy();
+  expect(screen.getByText('주문마다 따로 바꿉니다 — 정체 보드의 예약 단계나 주문 조회에서')).toBeTruthy();
 });
 
 it('권한이 없으면 순위 메뉴가 안 보인다', () => {
@@ -867,7 +867,7 @@ it('권한이 없으면 순위 메뉴가 안 보인다', () => {
   );
 
   expect(tierMenus()).toEqual([]);
-  expect(screen.queryByText('주문마다 주문 조회에서 바꿉니다')).toBeNull();
+  expect(screen.queryByText('주문마다 따로 바꿉니다 — 정체 보드의 예약 단계나 주문 조회에서')).toBeNull();
   expect(
     screen.getByText(/순위를 바꿀 수 있는 담당자에게 알려 주세요/)
   ).toBeTruthy();
@@ -909,7 +909,7 @@ it('재고를 내준 상자는 언제 어느 주문에 내줬는지 보인다', 
   );
 
   expect(
-    screen.getByText(/순위가 바뀐 주문\(#B-1\)에 재고를 내줬습니다/)
+    screen.getByText(/순위 변경으로 #B-1에 재고를 내줬습니다/)
   ).toBeTruthy();
 });
 

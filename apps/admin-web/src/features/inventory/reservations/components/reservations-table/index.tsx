@@ -23,7 +23,7 @@ export function ReservationsTable({ data, isLoading }: Props) {
   const [tiering, setTiering] = useState<AllocationTierDialogTarget | null>(null);
 
   // 이 화면은 재고 조회 권한으로 열린다 — 순위 바꾸기는 그 권한이 따로 있어야 보인다
-  const { canRun } = usePermissionCheck();
+  const { canRun, isPermissionLoading } = usePermissionCheck();
   const canChangeTier = canRun(useChangeAllocationTier);
   const actions = useMemo(
     () => ({
@@ -32,8 +32,11 @@ export function ReservationsTable({ data, isLoading }: Props) {
         ? (fulfillmentOrderId: string, tier: AllocationTierDialogTarget['tier']) =>
             setTiering({ fulfillmentOrderId, orderText: null, tier })
         : undefined,
+      // 권한이 없다고 확인됐을 때만 — 확인 중엔 «없음» 으로 말하지 않는다
+      tierLockedText:
+        !canChangeTier && !isPermissionLoading ? '순위는 담당자가 바꿉니다' : undefined,
     }),
-    [canChangeTier]
+    [canChangeTier, isPermissionLoading]
   );
   const columns = useReservationsTableColumns(actions);
 

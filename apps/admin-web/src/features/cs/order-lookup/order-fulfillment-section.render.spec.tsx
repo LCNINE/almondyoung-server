@@ -358,6 +358,6 @@ it('보류한 상자는 «보류» 배지를, 재고를 내준 상자는 내준 
 
   expect(screen.getByText('보류')).toBeTruthy();
   expect(
-    screen.getByText(/순위가 바뀐 주문\(#B-1\)에 재고를 내줬습니다/)
+    screen.getByText(/순위 변경으로 #B-1에 재고를 내줬습니다/)
   ).toBeTruthy();
 });

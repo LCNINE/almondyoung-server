@@ -222,6 +222,8 @@ export function StageOrders(props: {
               {items.map((r) => {
                 const badge = gaveUpBadge(r.gaveUp);
                 const expanded = opened?.salesOrderId === r.salesOrderId;
+                // 보류 주문은 일부러 재고를 잡지 않는다 — 모자람·입고 예정·나눠 보내기는 재고 부족처럼 읽힌다
+                const held = r.allocationTier === 'hold';
                 return (
                   <Fragment key={r.salesOrderId}>
                   <tr className="border-t hover:bg-slate-50">
@@ -276,8 +278,14 @@ export function StageOrders(props: {
                     </td>
                     {isReserve && (
                       <td className="px-4 py-2">
-                        {r.shortage && (
-                          <ShortageCell shortage={r.shortage} now={props.now} />
+                        {held ? (
+                          <span className="whitespace-nowrap text-xs text-muted-foreground">
+                            보류 — 재고를 잡지 않습니다
+                          </span>
+                        ) : (
+                          r.shortage && (
+                            <ShortageCell shortage={r.shortage} now={props.now} />
+                          )
                         )}
                       </td>
                     )}
@@ -297,7 +305,7 @@ export function StageOrders(props: {
                     {isReserve && (
                       <td className="px-4 py-2 text-right whitespace-nowrap">
                         <div className="flex justify-end gap-1">
-                          {r.shortage ? <ShortageSplitAction shortage={r.shortage} /> : null}
+                          {r.shortage && !held ? <ShortageSplitAction shortage={r.shortage} /> : null}
                           <TierMenu item={r} stage={props.stage} onPick={setTiering} />
                         </div>
                       </td>

@@ -96,6 +96,43 @@ describe('allocation-tier-copy', () => {
     expect(rows.nothingToChange).toBe(false);
   });
 
+  it('보류·후순위로 내리면 재고를 받는 쪽은 다른 주문이다 — 받는 줄에 그 주문 번호를, 내주는 줄은 «이 주문» 으로', () => {
+    const rows = previewRowsOf(
+      preview({
+        tier: 'hold',
+        orderNos: ['A-1023'],
+        gains: [
+          line({
+            orderNo: 'B-0991',
+            fromQty: 0,
+            toQty: 3,
+            readyBefore: false,
+            readyAfter: true,
+          }),
+        ],
+        losses: [
+          line({
+            orderNo: 'A-1023',
+            fromQty: 3,
+            toQty: 0,
+            readyBefore: true,
+            readyAfter: false,
+          }),
+        ],
+      })
+    );
+    expect(rows.gains[0]).toEqual({
+      text: '주문 B-0991 · 블랙 네일팁 M',
+      qtyText: '0개 → 3개',
+      outcome: '나갈 수 있게 됩니다',
+    });
+    expect(rows.losses[0]).toEqual({
+      text: '이 주문 · 블랙 네일팁 M',
+      qtyText: '3개 → 0개',
+      outcome: '나갈 수 있음 → 못 나감',
+    });
+  });
+
   it('결과 문구는 준비 상태가 바뀔 때만 붙는다', () => {
     const rows = previewRowsOf(
       preview({
@@ -172,9 +209,8 @@ describe('allocation-tier-copy', () => {
       at: '2026-11-29T03:00:00.000Z',
       orderNos: ['A-1', 'A-2', 'A-3', 'A-4'],
     });
-    expect(text).toContain('12:00');
-    expect(text).toContain('#A-1, #A-2, #A-3 외 1건');
-    expect(text).toContain('재고를 내줬습니다');
+    // 순위가 바뀐 것은 이 주문일 수도, 받은 주문일 수도 있다 — 누가 바꿨는지 말하지 않는다
+    expect(text).toMatch(/12:00 순위 변경으로 #A-1, #A-2, #A-3 외 1건에 재고를 내줬습니다$/);
     expect(
       stockGivenText({ at: '2026-11-29T03:00:00.000Z', orderNos: [] })
     ).toContain('다른 주문');

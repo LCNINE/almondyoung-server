@@ -18,13 +18,14 @@ const NONE: TierMenuPlacement = { kind: 'none' };
 /**
  * 출고 준비 목록은 창고 상자(입점사 상자는 목록에 없다) 가운데 draft·planned 만 싣는다.
  * «이어서 처리» 는 planned(출고 지시됨) 상자라 순위를 바꿔도 예약이 움직이지 않는다 — 메뉴를 두지 않는다.
+ * 옛 core 응답(배포 창)엔 `fulfillmentOrderIds` 가 없다 — 메뉴만 빼고 목록은 그린다.
  */
 export function preparationTierMenu(
   bucket: PreparationBucket,
-  shipment: Pick<PreparationShipmentDto, 'fulfillmentOrderIds'>
+  shipment: Partial<Pick<PreparationShipmentDto, 'fulfillmentOrderIds'>>
 ): TierMenuPlacement {
   if (bucket === 'resume') return NONE;
-  const [only, ...rest] = shipment.fulfillmentOrderIds;
+  const [only, ...rest] = shipment.fulfillmentOrderIds ?? [];
   if (!only) return NONE;
   return rest.length > 0
     ? { kind: 'per_order' }

@@ -28,6 +28,8 @@ const TARGET_TYPE_LABELS: Record<string, string> = {
 type RowActions = {
   // 넘기지 않으면 순위 메뉴를 그리지 않는다(권한 없음)
   onChangeTier?: (fulfillmentOrderId: string, tier: AllocationTier) => void;
+  // 메뉴가 없을 때 순위를 바꿀 수 있는 줄에 대신 보일 한 줄(권한 없음이 확인됐을 때만 넘긴다)
+  tierLockedText?: string;
 };
 
 export const useReservationsTableColumns = (actions: RowActions) => {
@@ -110,6 +112,11 @@ export const useReservationsTableColumns = (actions: RowActions) => {
                   current={null}
                   onPick={(tier) => onChangeTier(fulfillmentOrderId, tier)}
                 />
+              )}
+              {!onChangeTier && fulfillmentOrderId && actions.tierLockedText && (
+                <span className="text-xs text-muted-foreground">
+                  {actions.tierLockedText}
+                </span>
               )}
             </div>
           );

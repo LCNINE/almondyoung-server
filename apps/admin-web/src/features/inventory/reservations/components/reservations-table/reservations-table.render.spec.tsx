@@ -10,9 +10,11 @@ let mockHeld = new Set<string>([
   'fulfillment.reservation.transfer',
   'fulfillment.shipment.read',
 ]);
+let mockPermissionLoading = false;
 // 훅이 선언한 권한을 그대로 판정한다 — 선언이 바뀌면 이 스펙이 알아챈다
 jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({
+    isPermissionLoading: mockPermissionLoading,
     canRun: (...actions: { permission: never }[]) => {
       const { requirementMet } = jest.requireActual<
         typeof import('@/lib/auth/mutation-permission')
@@ -122,6 +124,7 @@ const tierMenu = (row: HTMLElement) =>
   within(row).queryByRole('button', { name: '순위 바꾸기' });
 
 beforeEach(() => {
+  mockPermissionLoading = false;
   mockHeld = new Set([
     'fulfillment.reservation.transfer',
     'fulfillment.shipment.read',
@@ -153,11 +156,27 @@ it('출고주문이 없는 예약, 풀린 예약에는 «순위 바꾸기» 가 
   expect(tierMenu(rowOf('b'))).toBeNull();
 });
 
-it('순위를 바꿀 권한이 없으면 «순위 바꾸기» 가 없다', () => {
+it('순위를 바꿀 권한이 없으면 «순위 바꾸기» 대신 담당자가 바꾼다고 알린다 — 대상이 아닌 줄엔 아무것도 없다', () => {
   mockHeld = new Set();
+  render(
+    <ReservationsTable
+      data={[reservation('a'), reservation('b', { status: 'released' })]}
+      isLoading={false}
+    />
+  );
+
+  expect(tierMenu(rowOf('a'))).toBeNull();
+  expect(within(rowOf('a')).getByText('순위는 담당자가 바꿉니다')).toBeTruthy();
+  expect(within(rowOf('b')).queryByText('순위는 담당자가 바꿉니다')).toBeNull();
+});
+
+it('권한을 확인하는 동안은 «담당자가 바꿉니다» 를 띄우지 않는다', () => {
+  mockHeld = new Set();
+  mockPermissionLoading = true;
   render(<ReservationsTable data={[reservation('a')]} isLoading={false} />);
 
   expect(tierMenu(rowOf('a'))).toBeNull();
+  expect(within(rowOf('a')).queryByText('순위는 담당자가 바꿉니다')).toBeNull();
 });
 
 it('바꿀 권한은 있어도 미리보기를 읽을 권한(출고 작업 조회)이 없으면 메뉴가 없다', () => {

@@ -57,18 +57,28 @@ export interface PreviewRow {
 const qtyOf = (line: AllocationTierLine) =>
   `${line.fromQty}개 → ${line.toQty}개`;
 
-function gainRow(line: AllocationTierLine): PreviewRow {
+/**
+ * core 의 gains·losses 는 «대상 주문의 줄» 이 아니라 예약이 늘고 준 «모든 줄» 이다 — 주문을 보류·후순위로 내리면
+ * 받는 쪽은 다른 주문이고, 내주는 쪽이 대상 주문이다. 그래서 줄마다 그 주문이 대상인지 보고 주어를 정한다.
+ */
+type IsTarget = (orderNo: string) => boolean;
+
+function gainRow(line: AllocationTierLine, isTarget: IsTarget): PreviewRow {
+  const becameReady = !line.readyBefore && line.readyAfter;
+  if (isTarget(line.orderNo))
+    return {
+      text: line.skuName,
+      qtyText: qtyOf(line),
+      outcome: becameReady ? '이 주문이 나갈 수 있게 됩니다' : null,
+    };
   return {
-    text: line.skuName,
+    text: `주문 ${line.orderNo} · ${line.skuName}`,
     qtyText: qtyOf(line),
-    outcome:
-      !line.readyBefore && line.readyAfter
-        ? '이 주문이 나갈 수 있게 됩니다'
-        : null,
+    outcome: becameReady ? '나갈 수 있게 됩니다' : null,
   };
 }
 
-function lossRow(line: AllocationTierLine): PreviewRow {
+function lossRow(line: AllocationTierLine, isTarget: IsTarget): PreviewRow {
   const outcome = line.readyBefore
     ? line.readyAfter
       ? null
@@ -77,7 +87,7 @@ function lossRow(line: AllocationTierLine): PreviewRow {
       ? null
       : '못 나감 그대로';
   return {
-    text: `주문 ${line.orderNo} · ${line.skuName}`,
+    text: `${isTarget(line.orderNo) ? '이 주문' : `주문 ${line.orderNo}`} · ${line.skuName}`,
     qtyText: qtyOf(line),
     outcome,
   };
@@ -98,9 +108,11 @@ export function previewRowsOf(preview: AllocationTierPreview): {
   /** 대상이 이미 그 순위다 — 서버 값 그대로 */
   nothingToChange: boolean;
 } {
+  const targets = new Set(preview.orderNos);
+  const isTarget: IsTarget = (orderNo) => targets.has(orderNo);
   return {
-    gains: preview.gains.map(gainRow),
-    losses: preview.losses.map(lossRow),
+    gains: preview.gains.map((line) => gainRow(line, isTarget)),
+    losses: preview.losses.map((line) => lossRow(line, isTarget)),
     unaffected: preview.unaffected.map(
       (row) => `주문 ${row.orderNo} — 영향 없음 (${UNAFFECTED[row.reason]})`
     ),
@@ -149,7 +161,7 @@ const orderList = (orderNos: string[]) =>
           .join(', ')} 외 ${orderNos.length - 3}건`
       : orderNos.map((no) => `#${no}`).join(', ');
 
-/** 순위가 바뀐 다른 주문에 재고를 내준 기록 */
+/** 순위 변경으로 이 상자가 다른 주문에 재고를 내준 기록. 순위가 바뀐 쪽은 이 주문일 수도, 받은 주문일 수도 있다 — 누가 바꿨는지 말하지 않는다 */
 export function stockGivenText(given: StockGiven): string {
   const at = new Date(given.at).toLocaleString('ko-KR', {
     month: 'numeric',
@@ -158,5 +170,5 @@ export function stockGivenText(given: StockGiven): string {
     minute: '2-digit',
     timeZone: 'Asia/Seoul',
   });
-  return `${at}에 순위가 바뀐 주문(${orderList(given.orderNos)})에 재고를 내줬습니다`;
+  return `${at} 순위 변경으로 ${orderList(given.orderNos)}에 재고를 내줬습니다`;
 }
