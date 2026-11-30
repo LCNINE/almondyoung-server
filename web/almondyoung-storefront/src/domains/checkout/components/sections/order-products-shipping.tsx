@@ -7,6 +7,7 @@ import { useTimeSaleForLine } from "@/components/providers/time-sale-provider"
 import { ShippingGroupNotice } from "@/domains/cart/components/shipping-group-notice"
 import { cartRequiresShipping } from "@/lib/api/medusa/shipping-method-policy"
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
+import { orderOptionLabel } from "@/lib/utils/order-option-label"
 import { calcItemPrice, formatPrice } from "@/lib/utils/price-utils"
 import { StoreCart, StoreCartLineItem } from "@medusajs/types"
 import Image from "next/image"
@@ -105,15 +106,11 @@ function ProductItem({
 }) {
   const t = useTranslations("checkout.orderProducts")
   const lineSale = useTimeSaleForLine(item)
-  const { thumbnail, product_title, title, variant_title, subtitle, quantity } =
-    item
+  const { thumbnail, product_title, title, quantity } = item
   const productTitle = product_title ?? title
   const { total, originalTotal, hasReducedPrice } = calcItemPrice(item)
 
   const handle = item.product?.handle
-  const optionLabel = item.variant?.options
-    ?.map((option) => `${option.option?.title}: ${option.value}`)
-    .join(" / ")
 
   const summary = (
     <>
@@ -165,7 +162,7 @@ function ProductItem({
             </Badge>
             <span className="text-[13px] text-gray-600 lg:text-sm">
               {t("optionLine", {
-                value: optionLabel || (variant_title ?? subtitle ?? t("optionDefault")),
+                value: orderOptionLabel(item) ?? t("optionDefault"),
                 quantity,
               })}
             </span>

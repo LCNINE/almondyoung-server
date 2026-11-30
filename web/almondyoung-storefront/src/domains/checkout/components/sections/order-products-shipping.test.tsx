@@ -61,4 +61,32 @@ describe("결제 화면 상품 옵션", () => {
 
     expect(html).toContain("SKU-002 | 1개")
   })
+
+  it("옵션 없는 상품은 기본으로 표시한다", () => {
+    const item = {
+      id: "item_3",
+      title: "테스트 상품",
+      variant_title: "기본 품목",
+      unit_price: 1000,
+      quantity: 1,
+      requires_shipping: false,
+      variant: {
+        title: "기본 품목",
+        options: [{ option: { title: "기본 옵션" }, value: "기본 옵션값" }],
+      },
+    } as unknown as StoreCartLineItem
+
+    const html = renderToStaticMarkup(
+      <NextIntlClientProvider
+        locale="ko"
+        messages={{ checkout }}
+        timeZone="Asia/Seoul"
+      >
+        <OrderProductsSection products={[item]} shipping={0} />
+      </NextIntlClientProvider>
+    )
+
+    expect(html).toContain(">기본 | 1개<")
+    expect(html).not.toContain("기본 옵션값")
+  })
 })

@@ -257,7 +257,7 @@ export const getCustomerOrders = async (params?: {
         limit: params?.limit ?? 10,
         offset: params?.offset ?? 0,
         fields:
-          "*items,*items.variant,*items.variant.product,*items.variant.options,*items.variant.options.option,*shipping_address,*billing_address",
+          "*items,*items.variant,*items.variant.product,*shipping_address,*billing_address",
       },
       headers
     )
