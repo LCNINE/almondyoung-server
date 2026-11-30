@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { AuditService } from '../../inventory/shared/services/audit.service';
 import { inRollbackTx, makeDb, makeDbService, wireLogistics, Wired } from '../services/__support__';
@@ -428,6 +428,91 @@ describeIfDb('DraftBoxAmender (#1063 스펙 §6.3)', () => {
         // 보류라 더한 SKU 의 재고도 잡지 않는다
         expect((await boxLinesOf(tx, held.shipmentId)).map((line) => line.reservedQty)).toEqual([0, 0]);
         await noDrift(tx, world, [world.skuId, added]);
+      });
+    });
+
+    /** 그 출고주문의 살아 있는 항목(qty − 취소 > 0)을 모두 그 순위로 — 순위 명령이 바꾸는 집합과 같다 */
+    async function setLiveTier(tx: DbTx, fulfillmentOrderId: string, tier: 'hold' | 'priority') {
+      const items = wmsTables.fulfillmentOrderItems;
+      await tx
+        .update(items)
+        .set({ allocationTier: tier })
+        .where(and(eq(items.fulfillmentOrderId, fulfillmentOrderId), sql`${items.qty} - ${items.canceledQty} > 0`));
+    }
+
+    async function tierBySku(tx: DbTx, fulfillmentOrderId: string): Promise<Map<string, string>> {
+      const rows = await tx
+        .select({ skuId: wmsTables.fulfillmentOrderItems.skuId, tier: wmsTables.fulfillmentOrderItems.allocationTier })
+        .from(wmsTables.fulfillmentOrderItems)
+        .where(eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, fulfillmentOrderId));
+      return new Map(rows.map((row) => [row.skuId, row.tier]));
+    }
+
+    it('교체 → 보류 → 되돌림: 되살아난 항목도 보류이고 재고를 잡지 않는다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { logistics, amender } = wire();
+        const world = await seedWorld(tx, 2);
+        const swapTo = await addSku(tx, world, 2);
+        const order = await addOrder(tx, logistics, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z' });
+        const lineId = await salesOrderLineOf(tx, order);
+
+        // A→B: A 항목은 qty 0 으로 죽는다. 그 뒤 주문을 보류 — 순위 명령은 살아 있는 B 항목만 바꾼다
+        await amender.amend(order.shipmentId, target(lineId, 2, [{ skuId: swapTo, qtyPerUnit: 1 }]), 'it', actor, tx);
+        await setLiveTier(tx, order.fulfillmentOrderId, 'hold');
+        await logistics.allocationSettler.settle(
+          [{ warehouseId: world.warehouseId, skuId: swapTo }],
+          { kind: 'tier-change', changeId: randomUUID() },
+          tx,
+        );
+        expect((await tierBySku(tx, order.fulfillmentOrderId)).get(world.skuId)).toBe('normal');
+
+        // B→A: 죽어 있던 A 항목이 되살아난다 — 옛 순위(보통)가 아니라 대신한 B 의 순위(보류)를 받는다
+        await amender.amend(
+          order.shipmentId,
+          target(lineId, 2, [{ skuId: world.skuId, qtyPerUnit: 1 }]),
+          'it',
+          actor,
+          tx,
+        );
+
+        const tiers = await tierBySku(tx, order.fulfillmentOrderId);
+        expect([tiers.get(world.skuId), tiers.get(swapTo)]).toEqual(['hold', 'hold']);
+        expect(await boxLinesOf(tx, order.shipmentId)).toMatchObject([{ skuId: world.skuId, qty: 2, reservedQty: 0 }]);
+        await noDrift(tx, world, [world.skuId, swapTo]);
+      });
+    });
+
+    it('교체 → 우선 → 되돌림: 되살아난 항목도 우선이라 먼저 발견한 주문의 재고를 가져온다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { logistics, amender } = wire();
+        // A 재고 2. 먼저 발견한 other 가 2 를 쥐었다
+        const world = await seedWorld(tx, 2);
+        const swapTo = await addSku(tx, world, 2);
+        const other = await addOrder(tx, logistics, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z' });
+        const order = await addOrder(tx, logistics, world, { qty: 2, discoveredAt: '2026-01-02T00:00:00Z' });
+        const lineId = await salesOrderLineOf(tx, order);
+
+        await amender.amend(order.shipmentId, target(lineId, 2, [{ skuId: swapTo, qtyPerUnit: 1 }]), 'it', actor, tx);
+        await setLiveTier(tx, order.fulfillmentOrderId, 'priority');
+        await logistics.allocationSettler.settle(
+          [{ warehouseId: world.warehouseId, skuId: swapTo }],
+          { kind: 'tier-change', changeId: randomUUID() },
+          tx,
+        );
+
+        await amender.amend(
+          order.shipmentId,
+          target(lineId, 2, [{ skuId: world.skuId, qtyPerUnit: 1 }]),
+          'it',
+          actor,
+          tx,
+        );
+
+        expect((await tierBySku(tx, order.fulfillmentOrderId)).get(world.skuId)).toBe('priority');
+        // 보통으로 되살아났다면 뒤에 발견한 이 주문은 하나도 못 받는다
+        expect(await boxLinesOf(tx, order.shipmentId)).toMatchObject([{ skuId: world.skuId, qty: 2, reservedQty: 2 }]);
+        expect(await boxLinesOf(tx, other.shipmentId)).toMatchObject([{ qty: 2, reservedQty: 0 }]);
+        await noDrift(tx, world, [world.skuId, swapTo]);
       });
     });
   });

@@ -16,8 +16,8 @@ import { codeWithoutComments, collectTsFiles } from '../../inventory/arch-spec.h
  *    (설계 §5: 판매 가능 수량을 다시 세는 곳이면 배정도 다시 센다). `fulfillment_order_items` 에 INSERT 하는 파일은
  *    `tierForNewItem` 을 import 하거나 그 INSERT 에 마커를 단다(새 항목의 순위, 설계 §3).
  * 4. `allocation_tier` 를 바꾸는(`.set({ allocationTier … })`·raw `SET … allocation_tier =`) 파일은 순위 명령
- *    (`allocation-tier.manager.ts`) 하나뿐이다 — 순위를 바꾸고 맞추지 않는 길이 생기지 않게(설계 §5 «순위 → 새 순위 명령 하나»).
- *    항목 INSERT 때 값을 주는 것은 규칙 3 이 본다.
+ *    (`allocation-tier.manager.ts`)과, 죽었던 항목을 되살리며 새 항목 규칙을 다시 적용하는 상자 고치기(`draft-box-amender.ts`)뿐이다 —
+ *    순위를 바꾸고 맞추지 않는 길이 생기지 않게(설계 §5 «순위 → 새 순위 명령 하나»). 항목 INSERT 때 값을 주는 것은 규칙 3 이 본다.
  * 5. 잠금을 쥔 채 맞추는 `settleLocked(` 를 부르는 파일은 맞추기 자신과 순위 명령뿐이다 — `withAllocationLocks` 의 body 밖에서
  *    부르면 잠금 없이 예약 행을 쓴다(그 약속은 타입이 지키지 못한다).
  *
@@ -65,6 +65,8 @@ const RESERVATION_WRITERS: Record<string, string> = {
 const TIER_WRITERS: Record<string, string> = {
   'modules/fulfillment/allocation-tier/allocation-tier.manager.ts':
     '순위 명령 — 같은 잠금 아래에서 순위를 쓰고 그 (창고, SKU)를 맞춘다(설계 §7)',
+  'modules/fulfillment/draft-box/draft-box-amender.ts':
+    '죽었던 항목(qty − 취소 = 0)을 되살릴 때 새 항목 규칙(`tierForNewItem`)을 다시 적용한다 — 줄 쓰기 끝에 그 (창고, SKU)를 맞춘다(설계 §3)',
 };
 
 /** 규칙 5 — `settleLocked(` 를 불러도 되는 파일과 그 까닭 */

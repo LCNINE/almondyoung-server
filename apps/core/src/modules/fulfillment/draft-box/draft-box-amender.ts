@@ -254,8 +254,10 @@ export class DraftBoxAmender {
   }
 
   /**
-   * (FO, 라인, SKU) 항목의 수요를 늘린다. 없으면 같은 라인의 항목을 본떠 만든다 — qty 0 으로 대체됐던 항목도 되살린다(순위는 그대로).
-   * 새로 만드는 항목의 순위는 `tierForNewItem` 이 정한다(재고 배정 설계 §3).
+   * (FO, 라인, SKU) 항목의 수요를 늘린다. 없으면 같은 라인의 항목을 본떠 만든다 — qty 0 으로 대체됐던 항목도 되살린다.
+   * 새로 만드는 항목과 되살리는 항목(qty − 취소 = 0)의 순위는 `tierForNewItem` 이 정한다(재고 배정 설계 §3).
+   * 죽어 있던 동안 순위 명령은 그 항목을 건너뛰었다(살아 있는 항목만 고친다) — 옛 순위를 그대로 두면 보류한 주문이
+   * SKU 를 되돌리는 순간 조용히 재고를 잡는다. 살아 있는 항목을 늘릴 때는 순위를 건드리지 않는다.
    */
   private async growItem(
     trx: DbTx,
@@ -271,13 +273,22 @@ export class DraftBoxAmender {
       eq(items.salesOrderLineId, salesOrderLineId),
     );
     const [existing] = await trx
-      .select({ id: items.id })
+      .select({ id: items.id, qty: items.qty, canceledQty: items.canceledQty })
       .from(items)
       .where(and(sameLine, eq(items.skuId, skuId)))
       .orderBy(asc(items.id))
       .limit(1);
-    if (existing) {
+    if (existing && existing.qty - existing.canceledQty > 0) {
       await this.growKnownItem(trx, existing.id, qty);
+      return existing.id;
+    }
+    if (existing) {
+      // 되살린다 — 자신은 죽어 있어 형제 규칙에 끼지 않는다
+      const allocationTier = await this.tierOfNewItem(trx, fulfillmentOrderId, lineage.replacedItemIds);
+      await trx
+        .update(items)
+        .set({ qty: sql`${items.qty} + ${qty}`, allocationTier, updatedAt: new Date() })
+        .where(eq(items.id, existing.id));
       return existing.id;
     }
     const [template] = await trx
