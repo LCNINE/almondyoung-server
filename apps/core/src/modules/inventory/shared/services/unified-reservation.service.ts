@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { eq, and, sum, SQL } from 'drizzle-orm';
@@ -14,7 +14,7 @@ export interface Reservation {
   quantity: number;
   status: string;
   shipmentLineId: string | null;
-  /** 상자 줄 예약이면 그 줄의 출고주문 항목의 출고주문 — 화면이 그 주문의 순위를 바꾼다. 다른 대상의 예약은 null */
+  /** 상자 줄 예약이면 그 줄의 출고주문 항목의 출고주문 — 화면이 그 주문의 순위를 바꾼다. 줄이나 항목을 못 찾으면(LEFT JOIN) null */
   fulfillmentOrderId: string | null;
   reason: string | null;
   stateReason: string | null;
@@ -36,8 +36,6 @@ export interface ReservationSummary {
 
 @Injectable()
 export class UnifiedReservationService {
-  private readonly logger = new Logger(UnifiedReservationService.name);
-
   constructor(
     private readonly db: DbService<typeof wmsSchema>,
     private readonly productSellableQuantity: ProductSellableQuantityService,
@@ -136,6 +134,7 @@ export class UnifiedReservationService {
     const db = tx ?? this.db.db;
 
     const reservations = await db.query.stockReservations.findMany({
+      columns: { skuId: true, warehouseId: true, quantity: true, targetType: true, targetId: true },
       where: and(
         eq(wmsTables.stockReservations.warehouseId, warehouseId),
         eq(wmsTables.stockReservations.status, 'confirmed'),

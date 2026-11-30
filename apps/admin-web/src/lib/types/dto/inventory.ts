@@ -1130,7 +1130,7 @@ export interface ReservationDto {
   warehouseId: string;
   quantity: number;
   status: ReservationStatus;
-  /** 상자 줄 예약이면 그 줄의 출고주문 — 순위 창을 여는 대상. 다른 대상 예약은 null */
+  /** 상자 줄 예약이면 그 줄의 출고주문 — 순위 창을 여는 대상. 줄이나 항목을 못 찾으면 null */
   fulfillmentOrderId: string | null;
   reason: string | null;
   createdAt: string;
