@@ -36,7 +36,11 @@ describe('맞추기 차이에서 잠글 출고주문 항목', () => {
 });
 
 describe('맞추기 계획 읽기가 한 상태를 봤는가 (문장 사이 찢김)', () => {
-  const row = (id: string, quantity: number): ConfirmedRow => ({ id, quantity, createdAt: new Date('2026-01-01T00:00:00Z') });
+  const row = (id: string, quantity: number): ConfirmedRow => ({
+    id,
+    quantity,
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+  });
 
   it('일관된 읽기 — 수요 줄마다 확정 행 합이 지금 배정과 같으면 일치한다(예약 없는 줄은 둘 다 없다)', () => {
     const current = new Map([['l1', 3]]);

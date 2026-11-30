@@ -1,11 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { makeDb } from '../../../fulfillment/services/__support__';
 import { DbTx } from '../../schema/inventory.schema';
-import {
-  acquireStockAvailabilityLocks,
-  assertStockAvailabilityLocksHeld,
-  StockPair,
-} from './stock-availability-lock';
+import { acquireStockAvailabilityLocks, assertStockAvailabilityLocksHeld, StockPair } from './stock-availability-lock';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;

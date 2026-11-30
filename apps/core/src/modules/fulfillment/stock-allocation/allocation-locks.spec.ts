@@ -1,10 +1,5 @@
 import { DbTx } from '../../inventory/schema/inventory.schema';
-import {
-  SETTLE_LOCK_ATTEMPTS,
-  StockAllocationBusyError,
-  WidenLocks,
-  withAllocationLocks,
-} from './allocation-locks';
+import { SETTLE_LOCK_ATTEMPTS, StockAllocationBusyError, WidenLocks, withAllocationLocks } from './allocation-locks';
 
 /**
  * 가짜 tx — `transaction(fn)` 이 `plan` 의 차례대로 오류를 던지거나 `fn(savepoint)` 를 돌린다(끝 걸음이 되풀이된다).

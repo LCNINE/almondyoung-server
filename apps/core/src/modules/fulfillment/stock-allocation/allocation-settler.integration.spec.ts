@@ -507,7 +507,10 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
         const savepoint = jest.spyOn(tx, 'transaction');
         const readInputs = jest.spyOn(inputsModule, 'readAllocationInputs');
 
-        const result = await settler.settle([world], LEDGER, tx, { sellableByCaller: true, keyLocksHeldByCaller: true });
+        const result = await settler.settle([world], LEDGER, tx, {
+          sellableByCaller: true,
+          keyLocksHeldByCaller: true,
+        });
 
         expect(result).toEqual({ changed: [], releasedStrays: 0 });
         expect(savepoint).not.toHaveBeenCalled();
@@ -532,7 +535,10 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
         });
         const savepoint = jest.spyOn(tx, 'transaction');
 
-        const result = await settler.settle([world], LEDGER, tx, { sellableByCaller: true, keyLocksHeldByCaller: true });
+        const result = await settler.settle([world], LEDGER, tx, {
+          sellableByCaller: true,
+          keyLocksHeldByCaller: true,
+        });
 
         expect(savepoint).toHaveBeenCalled();
         expect(result.changed).toEqual([expect.objectContaining({ lineId: a.lineId, fromQty: 3, toQty: 0 })]);
@@ -547,7 +553,10 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
         await cancelLeavingReservation(tx, box);
         await acquireStockAvailabilityLocks(tx, [world]);
 
-        const result = await settler.settle([world], LEDGER, tx, { sellableByCaller: true, keyLocksHeldByCaller: true });
+        const result = await settler.settle([world], LEDGER, tx, {
+          sellableByCaller: true,
+          keyLocksHeldByCaller: true,
+        });
 
         expect(result).toEqual({ changed: [], releasedStrays: 1 });
         expect(await reservationRows(tx, box.lineId)).toEqual([

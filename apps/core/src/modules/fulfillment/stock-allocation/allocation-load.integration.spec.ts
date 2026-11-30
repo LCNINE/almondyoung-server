@@ -609,7 +609,15 @@ describeLoad('재고 배정 부하·동시성 측정 (스크래치 DB 전용)', 
           }
           const ms = elapsedMs(started);
           durations.push({ op: op.name, ms, kind });
-          const entry = tally.get(op.name) ?? { applied: 0, rejected: 0, notRun: 0, busy: 0, busyLockAttempts: 0, deadlock: 0, error: 0 };
+          const entry = tally.get(op.name) ?? {
+            applied: 0,
+            rejected: 0,
+            notRun: 0,
+            busy: 0,
+            busyLockAttempts: 0,
+            deadlock: 0,
+            error: 0,
+          };
           entry[kind] += 1;
           tally.set(op.name, entry);
         }

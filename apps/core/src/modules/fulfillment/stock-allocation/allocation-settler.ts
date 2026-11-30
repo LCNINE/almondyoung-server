@@ -181,7 +181,8 @@ function failureDetailOf(error: unknown): string {
   if (error instanceof HttpException) {
     const response = error.getResponse();
     if (typeof response === 'object' && response !== null) {
-      const code = 'code' in response && typeof response.code === 'string' ? response.code : `HTTP ${error.getStatus()}`;
+      const code =
+        'code' in response && typeof response.code === 'string' ? response.code : `HTTP ${error.getStatus()}`;
       const violations = 'violations' in response && Array.isArray(response.violations) ? response.violations : [];
       return violations.length > 0 ? `${code}: ${violations.map(violationText).join('; ')}` : code;
     }
@@ -227,7 +228,10 @@ export class StockAllocationSettler implements StockAllocationPort {
     if (keys.length === 0) return NO_CHANGE;
     let estimated: SettlePlan | undefined;
     if (options.keyLocksHeldByCaller) {
-      await assertStockAvailabilityLocksHeld(tx, keys.map(({ skuId, warehouseId }) => ({ skuId, warehouseId })));
+      await assertStockAvailabilityLocksHeld(
+        tx,
+        keys.map(({ skuId, warehouseId }) => ({ skuId, warehouseId })),
+      );
       const { plan, readsAgree } = await this.planSettle(keys, tx);
       if (readsAgree && plan.lines.length === 0 && plan.strays.length === 0) return NO_CHANGE;
       estimated = plan;
@@ -396,7 +400,11 @@ export class StockAllocationSettler implements StockAllocationPort {
    * 둔 채 `close-shipped-shipments` 전) 409 `FULFILLMENT_INVARIANT_VIOLATION` 이 그 키의 맞추기를 통째로 막는다. 응답만으로는
    * 어느 상자인지 모르므로 키·상자·위반 내용을 남긴다 — 부르는 쪽이 그대로 다시 던진다(동작은 그대로).
    */
-  private reportRecomputeFailure(shipmentIds: readonly string[], changed: readonly SettledLine[], error: unknown): void {
+  private reportRecomputeFailure(
+    shipmentIds: readonly string[],
+    changed: readonly SettledLine[],
+    error: unknown,
+  ): void {
     const keys = [...new Set(changed.map((line) => `${line.warehouseId}:${line.skuId}`))];
     this.logger.error(
       `재고 배정 맞추기: 상자 ${shipmentIds.join(', ')} 의 재계산이 실패했다 — 키(창고:SKU) ${keys.join(', ')} · ${failureDetailOf(error)}`,
