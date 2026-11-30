@@ -15,11 +15,11 @@ const items: MenuItem[] = [
   },
 ];
 
-function setup(activeItem: string, pathname: string) {
+function setup(activeItem: string, address: string) {
   return renderHook(
-    (props: { activeItem: string; pathname: string }) =>
-      useCollapsedGroups(items, props.activeItem, props.pathname),
-    { initialProps: { activeItem, pathname } }
+    (props: { activeItem: string; address: string }) =>
+      useCollapsedGroups(items, props.activeItem, props.address),
+    { initialProps: { activeItem, address } }
   );
 }
 
@@ -34,7 +34,7 @@ describe('useCollapsedGroups', () => {
     const { result, rerender } = setup('bulk', '/order/manual-bulk');
 
     act(() => result.current.toggleCollapsed('step-1'));
-    rerender({ activeItem: 'bulk', pathname: '/order/manual-bulk' });
+    rerender({ activeItem: 'bulk', address: '/order/manual-bulk' });
 
     expect(result.current.collapsedItems).toEqual(['step-1']);
   });
@@ -43,7 +43,16 @@ describe('useCollapsedGroups', () => {
     const { result, rerender } = setup('bulk', '/order/manual-bulk');
 
     act(() => result.current.toggleCollapsed('step-1'));
-    rerender({ activeItem: 'bulk', pathname: '/order/manual-single' });
+    rerender({ activeItem: 'bulk', address: '/order/manual-single' });
+
+    expect(result.current.collapsedItems).toEqual([]);
+  });
+
+  it('주소의 쿼리만 바뀌어도 접힌 묶음을 다시 펼친다', () => {
+    const { result, rerender } = setup('bulk', '/order/stall-board?stage=reserve');
+
+    act(() => result.current.toggleCollapsed('step-1'));
+    rerender({ activeItem: 'bulk', address: '/order/stall-board' });
 
     expect(result.current.collapsedItems).toEqual([]);
   });
@@ -52,7 +61,7 @@ describe('useCollapsedGroups', () => {
     const { result, rerender } = setup('bulk', '/order/manual-bulk');
 
     act(() => result.current.toggleCollapsed('step-1'));
-    rerender({ activeItem: 'single', pathname: '/order/manual-single' });
+    rerender({ activeItem: 'single', address: '/order/manual-single' });
 
     expect(result.current.collapsedItems).toEqual([]);
   });

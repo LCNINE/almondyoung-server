@@ -23,6 +23,7 @@ import { toast } from 'sonner';
 interface HeaderProps {
   activeMenu: string;
   activeItem?: string;
+  address: string;
   onMenuChange: (menuId: string) => void;
   withSidebar: boolean;
 }
@@ -30,6 +31,7 @@ interface HeaderProps {
 export function Header({
   activeMenu,
   activeItem,
+  address,
   onMenuChange,
   withSidebar,
 }: HeaderProps) {
@@ -75,6 +77,7 @@ export function Header({
         <MobileNav
           activeMenu={activeMenu}
           activeItem={activeItem}
+          address={address}
           onMenuChange={onMenuChange}
         />
 

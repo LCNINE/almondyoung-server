@@ -43,6 +43,7 @@ const iconMap: Record<string, React.ElementType> = {
 interface MobileNavProps {
   activeMenu: string;
   activeItem?: string;
+  address: string;
   onMenuChange: (menuId: string) => void;
 }
 
@@ -180,6 +181,7 @@ function TopMenuSection({
 export function MobileNav({
   activeMenu,
   activeItem,
+  address,
   onMenuChange,
 }: MobileNavProps) {
   const router = useRouter();
@@ -219,7 +221,7 @@ export function MobileNav({
               LCNINE
             </span>
           </div>
-          <nav className="flex-1 overflow-y-auto">
+          <nav key={`${activeItem}|${address}`} className="flex-1 overflow-y-auto">
             {visibleMenus.map((menu) => (
               <TopMenuSection
                 key={menu.id}

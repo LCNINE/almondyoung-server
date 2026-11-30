@@ -41,6 +41,7 @@ import { useCollapsedGroups } from './use-collapsed-groups';
 interface AppSidebarProps {
   activeMenu: string;
   activeItem?: string;
+  address: string;
   onItemClick: (item: MenuItem) => void;
   onMenuChange: (menuId: string) => void;
 }
@@ -91,6 +92,7 @@ function FlyoutItems({
 export function AppSidebar({
   activeMenu,
   activeItem,
+  address,
   onItemClick,
   onMenuChange,
 }: AppSidebarProps) {
@@ -118,7 +120,7 @@ export function AppSidebar({
   const { collapsedItems, toggleCollapsed } = useCollapsedGroups(
     currentMenu?.children,
     activeItem,
-    pathname
+    address
   );
 
   // 배지는 그 메뉴가 보이는 사람에게만 조회한다 — 권한 없는 사람이 셸에서 403 을 내지 않게.

@@ -28,7 +28,7 @@ export function findParentPath(
 export function useCollapsedGroups(
   items: MenuItem[] | undefined,
   activeItem: string | undefined,
-  pathname: string
+  address: string
 ) {
   const [collapsedItems, setCollapsedItems] = useState<string[]>([]);
 
@@ -48,7 +48,7 @@ export function useCollapsedGroups(
         ? prev.filter((id) => !parentPath.includes(id))
         : prev
     );
-  }, [pathname, activeItem, items]);
+  }, [address, activeItem, items]);
 
   const toggleCollapsed = (itemId: string) => {
     setCollapsedItems((prev) =>

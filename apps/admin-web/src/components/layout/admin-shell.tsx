@@ -17,7 +17,11 @@ interface AdminShellProps {
 }
 
 interface ActiveMenuSyncProps {
-  onActive: (menuId: string, itemId: string | undefined) => void;
+  onActive: (
+    menuId: string,
+    itemId: string | undefined,
+    address: string
+  ) => void;
 }
 
 function ActiveMenuSync({ onActive }: ActiveMenuSyncProps) {
@@ -27,7 +31,7 @@ function ActiveMenuSync({ onActive }: ActiveMenuSyncProps) {
   useEffect(() => {
     const { menuId, itemId } = getActiveMenuAndItem(pathname, search);
     if (menuId) {
-      onActive(menuId, itemId || undefined);
+      onActive(menuId, itemId || undefined, search ? `${pathname}?${search}` : pathname);
     }
   }, [pathname, search, onActive]);
 
@@ -38,6 +42,7 @@ export function AdminShell({ children, banner }: AdminShellProps) {
   const pathname = usePathname();
   const [activeMenu, setActiveMenu] = useState('company');
   const [activeItem, setActiveItem] = useState<string | undefined>();
+  const [address, setAddress] = useState(pathname);
 
   // 아카이브는 자기 사이드바(문서 트리)를 직접 그리고 화면 높이를 꽉 채운다.
   // 다른 경로의 레이아웃은 그대로 둔다.
@@ -46,9 +51,10 @@ export function AdminShell({ children, banner }: AdminShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const handleActive = useCallback(
-    (menuId: string, itemId: string | undefined) => {
+    (menuId: string, itemId: string | undefined, nextAddress: string) => {
       setActiveMenu(menuId);
       setActiveItem(itemId);
+      setAddress(nextAddress);
     },
     []
   );
@@ -78,6 +84,7 @@ export function AdminShell({ children, banner }: AdminShellProps) {
           <AppSidebar
             activeMenu={activeMenu}
             activeItem={activeItem}
+            address={address}
             onItemClick={handleItemClick}
             onMenuChange={handleMenuChange}
           />
@@ -93,6 +100,7 @@ export function AdminShell({ children, banner }: AdminShellProps) {
         <Header
           activeMenu={activeMenu}
           activeItem={activeItem ?? undefined}
+          address={address}
           onMenuChange={handleMenuChange}
           withSidebar={!isArchive}
         />
