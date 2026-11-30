@@ -14,6 +14,7 @@ import Link from 'next/link';
 import { AssistantButton } from '@/features/assistant/components/assistant-button';
 import { HeaderSearch } from './header-search';
 import { MobileNav } from './mobile-nav';
+import { TopMenu } from './top-menu';
 import { useSignout } from '@/lib/services/auth';
 import { usePermissions } from '@/hooks/use-permission';
 import { useMe } from '@/lib/services/users';
@@ -25,7 +26,6 @@ interface HeaderProps {
   activeItem?: string;
   address: string;
   onMenuChange: (menuId: string) => void;
-  withSidebar: boolean;
 }
 
 export function Header({
@@ -33,7 +33,6 @@ export function Header({
   activeItem,
   address,
   onMenuChange,
-  withSidebar,
 }: HeaderProps) {
   const { mutateAsync: signout, isPending: isSigningOut } = useSignout();
 
@@ -72,7 +71,7 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-30 bg-white border-b border-gray-200 shadow-sm">
-      <div className="flex items-center justify-between px-4 py-3 lg:px-6 lg:py-2">
+      <div className="flex items-center justify-between px-4 py-3 lg:h-14 lg:px-5 lg:py-0">
         {/* 햄버거 (모바일) */}
         <MobileNav
           activeMenu={activeMenu}
@@ -84,14 +83,16 @@ export function Header({
         {/* 로고 */}
         <Link
           href="/"
-          className={`flex items-center mx-3 lg:mr-6 lg:mx-0 shrink-0 ${withSidebar ? 'lg:hidden' : ''}`}
+          className="mx-3 flex shrink-0 items-center lg:mr-6 lg:ml-0"
         >
           <span className="text-lg font-bold tracking-tight text-blue-600">
             LCNINE
           </span>
         </Link>
 
-        <div className="ml-auto flex items-center gap-2">
+        <TopMenu activeMenu={activeMenu} onMenuChange={onMenuChange} />
+
+        <div className="ml-auto flex items-center gap-2 pl-2">
           <div className="hidden lg:block">
             <HeaderSearch />
           </div>

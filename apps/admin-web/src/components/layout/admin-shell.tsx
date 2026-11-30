@@ -40,7 +40,9 @@ function ActiveMenuSync({ onActive, onAddress }: ActiveMenuSyncProps) {
 
 export function AdminShell({ children, banner }: AdminShellProps) {
   const pathname = usePathname();
-  const [activeMenu, setActiveMenu] = useState('company');
+  const [activeMenu, setActiveMenu] = useState(
+    () => getActiveMenuAndItem(pathname).menuId ?? ''
+  );
   const [activeItem, setActiveItem] = useState<string | undefined>();
   const [address, setAddress] = useState(pathname);
 
@@ -58,59 +60,47 @@ export function AdminShell({ children, banner }: AdminShellProps) {
     []
   );
 
-  useEffect(() => {
-    if (pathname === '/') {
-      setSidebarOpen(true);
-    }
-  }, [pathname]);
-
-  const handleMenuChange = (menuId: string) => {
-    setActiveMenu(menuId);
-    setActiveItem(undefined);
-  };
-
   const handleItemClick = (item: MenuItem) => {
     setActiveItem(item.id);
   };
 
   return (
-    <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarOpen}>
+    <SidebarProvider
+      open={sidebarOpen}
+      onOpenChange={setSidebarOpen}
+      className={cn('flex-col', isArchive && 'h-svh overflow-hidden')}
+    >
       <Suspense fallback={null}>
         <ActiveMenuSync onActive={handleActive} onAddress={setAddress} />
       </Suspense>
-      {isArchive ? null : (
-        <div className="hidden lg:flex ">
-          <AppSidebar
-            activeMenu={activeMenu}
-            activeItem={activeItem}
-            address={address}
-            onItemClick={handleItemClick}
-            onMenuChange={handleMenuChange}
-          />
-        </div>
-      )}
-      <div
-        className={cn(
-          'flex flex-col flex-1 min-w-0',
-          isArchive && 'h-svh overflow-hidden'
+      <Header
+        activeMenu={activeMenu}
+        activeItem={activeItem}
+        address={address}
+        onMenuChange={setActiveMenu}
+      />
+      <div className="flex min-h-0 flex-1">
+        {isArchive || pathname === '/' ? null : (
+          <div className="hidden lg:flex">
+            <AppSidebar
+              activeMenu={activeMenu}
+              activeItem={activeItem}
+              address={address}
+              onItemClick={handleItemClick}
+            />
+          </div>
         )}
-      >
-        {banner}
-        <Header
-          activeMenu={activeMenu}
-          activeItem={activeItem ?? undefined}
-          address={address}
-          onMenuChange={handleMenuChange}
-          withSidebar={!isArchive}
-        />
-        <main
-          className={cn(
-            'bg-white',
-            isArchive ? 'flex-1 min-h-0 overflow-hidden' : 'py-4'
-          )}
-        >
-          {children}
-        </main>
+        <div className="flex min-w-0 flex-1 flex-col">
+          {banner}
+          <main
+            className={cn(
+              'bg-white',
+              isArchive ? 'min-h-0 flex-1 overflow-hidden' : 'py-4'
+            )}
+          >
+            {children}
+          </main>
+        </div>
       </div>
     </SidebarProvider>
   );

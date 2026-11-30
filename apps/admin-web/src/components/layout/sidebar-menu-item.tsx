@@ -63,10 +63,10 @@ export function SidebarMenuItemRecursive({
   const titleClassName =
     'flex min-w-0 flex-1 items-center gap-2 group-data-[collapsible=icon]:hidden';
   const rowClassName =
-    'h-[38px] rounded-none bg-[hsl(217_33%_21%)] px-3.5 font-semibold hover:bg-sidebar-accent data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold';
+    'h-[38px] gap-1.5 rounded-none bg-[hsl(217_33%_21%)] pr-2.5 pl-3 font-semibold hover:bg-sidebar-accent data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold';
   const subRowClassName = cn(
-    'h-9 translate-x-0 rounded-none border-b border-[hsl(217_33%_21%)] pr-3.5',
-    level === 1 ? 'pl-[22px]' : 'pl-[34px]'
+    'h-9 translate-x-0 rounded-none border-b border-[hsl(217_33%_21%)] pr-3',
+    level === 1 ? 'pl-[18px]' : 'pl-[30px]'
   );
   const subLeafClassName = cn(
     subRowClassName,
