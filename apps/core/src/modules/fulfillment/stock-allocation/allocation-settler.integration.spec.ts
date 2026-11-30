@@ -7,6 +7,9 @@ import { MetricsService } from '../../inventory/shared/services/metrics.service'
 import { availableFromView, inRollbackTx, makeDb, makeDbService, wireLogistics, Wired } from '../services/__support__';
 import { addOrder, addSku, Box, seedWorld, setDiscoveredAt, setTier, World } from './__support__/allocation-world';
 import { FulfillmentInvariantService } from '../services/fulfillment-invariant.service';
+import { acquireStockAvailabilityLocks } from '../../inventory/shared/locks/stock-availability-lock';
+import * as reservationModule from '../services/shipment-reservation.service';
+import * as inputsModule from './allocation-inputs.reader';
 import { StockAllocationSettler } from './allocation-settler';
 import { StockKey } from './allocation-inputs.reader';
 import { StockAllocationJudge } from './stock-allocation.judge';
@@ -482,6 +485,72 @@ describeIfDb('재고 배정 맞추기 (DB integration)', () => {
       expect(await confirmedByLine(tx, other)).toEqual({ [d.lineId]: 2 });
       expect(result.changed.map((line) => line.lineId).sort()).toEqual([a.lineId, b.lineId, c.lineId, d.lineId].sort());
       expect(await judge.judgeIn(tx, [world, other])).toMatchObject({ driftedLines: 0, strayReservations: 0 });
+    });
+  });
+
+  describe('keyLocksHeldByCaller (원장 경로)', () => {
+    const LEDGER = { kind: 'ledger', eventId: 'e1' } as const;
+
+    it('keyLocksHeldByCaller 인데 키 잠금이 없으면 던진다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const world = await seedWorld(tx, 5);
+        await expect(
+          settler.settle([world], LEDGER, tx, { sellableByCaller: true, keyLocksHeldByCaller: true }),
+        ).rejects.toThrow(`stock availability lock not held: ${world.skuId}:${world.warehouseId}`);
+      });
+    });
+
+    it('키 잠금을 쥐고 바꿀 것이 없으면 savepoint 를 열지 않고 입력을 한 번만 읽는다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const world = await seedWorld(tx, 5);
+        await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
+        await acquireStockAvailabilityLocks(tx, [world]);
+        const lockGraph = jest.spyOn(reservationModule, 'lockShipmentConnectedComponentGraph');
+        const readInputs = jest.spyOn(inputsModule, 'readAllocationInputs');
+
+        const result = await settler.settle([world], LEDGER, tx, { sellableByCaller: true, keyLocksHeldByCaller: true });
+
+        expect(result).toEqual({ changed: [], releasedStrays: 0 });
+        expect(lockGraph).not.toHaveBeenCalled();
+        expect(readInputs).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('키 잠금을 쥐고 바꿀 것이 있으면 입력 읽기는 두 번(어림·잠금 아래)이고 결과는 옵션 없이 한 것과 같다', async () => {
+      const run = async (options: { sellableByCaller?: boolean; keyLocksHeldByCaller?: true }) => {
+        let reads = 0;
+        let outcome: { changed: unknown; confirmed: Record<string, number> } | undefined;
+        await inRollbackTx(db, async (tx) => {
+          const world = await seedWorld(tx, 5);
+          const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-02T00:00:00Z' });
+          const b = await addOrder(tx, wired, world, { qty: 4, discoveredAt: '2026-01-03T00:00:00Z' });
+          await setDiscoveredAt(tx, b.salesOrderId, '2026-01-01T00:00:00Z');
+          await acquireStockAvailabilityLocks(tx, [world]);
+          const readInputs = jest.spyOn(inputsModule, 'readAllocationInputs');
+          const result = await settler.settle([world], LEDGER, tx, options);
+          reads = readInputs.mock.calls.length;
+          readInputs.mockRestore();
+          const confirmed = await confirmedByLine(tx, world);
+          // 줄 id 는 실행마다 다르다 — 순서대로 a, b 로 바꿔 견준다
+          outcome = {
+            changed: result.changed.map(({ lineId, fromQty, toQty }) => ({
+              line: lineId === a.lineId ? 'a' : 'b',
+              fromQty,
+              toQty,
+            })),
+            confirmed: { a: confirmed[a.lineId], b: confirmed[b.lineId] },
+          };
+        });
+        return { reads, outcome };
+      };
+
+      const plain = await run({ sellableByCaller: true });
+      const held = await run({ sellableByCaller: true, keyLocksHeldByCaller: true });
+
+      expect(plain.reads).toBe(2);
+      expect(held.reads).toBe(2);
+      expect(held.outcome).toEqual(plain.outcome);
+      expect(held.outcome?.confirmed).toEqual({ a: 1, b: 4 });
     });
   });
 });

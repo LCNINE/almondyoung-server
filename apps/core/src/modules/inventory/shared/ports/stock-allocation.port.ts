@@ -17,7 +17,10 @@ export abstract class StockAllocationPort {
   /** 작업에 들어간 상자가 쥔 확정 예약 합 */
   abstract pinnedQty(key: StockKeyRef, tx: DbTx): Promise<number>;
 
-  /** 원장이 바뀐 키를 맞춘다. 판매 가능 수량은 부르는 쪽이 곧 다시 계산한다 */
+  /**
+   * 원장이 바뀐 키를 맞춘다. 판매 가능 수량은 부르는 쪽이 곧 다시 계산한다.
+   * `keys` 의 (SKU, 창고) 잠금을 쥔 채 부른다 — 쥐지 않으면 던진다(바꿀 것이 없을 때 잠그지 않고 끝내려고 그 약속을 믿는다).
+   */
   abstract settleAfterLedger(keys: readonly StockKeyRef[], eventId: string, tx: DbTx): Promise<void>;
 }
 

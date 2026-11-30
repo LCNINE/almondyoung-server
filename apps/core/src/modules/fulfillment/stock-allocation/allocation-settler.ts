@@ -12,6 +12,7 @@ import {
   readPinnedQty,
   StockKey,
 } from './allocation-inputs.reader';
+import { assertStockAvailabilityLocksHeld } from '../../inventory/shared/locks/stock-availability-lock';
 import { lockBoxesForStockChange, WidenLocks, withAllocationLocks } from './allocation-locks';
 import { SettleCause, stateReasonOf } from './settle-cause';
 
@@ -52,6 +53,13 @@ export interface SettleResult {
 export interface SettleOptions {
   /** 부르는 쪽이 곧 판매 가능 수량을 다시 계산한다(원장 경로) */
   sellableByCaller?: boolean;
+  /**
+   * 부르는 쪽이 `keys` 의 (SKU, 창고) 잠금을 이미 쥐었다(원장 경로) — 쥐지 않았으면 던진다. 그러면 계획이 비었을 때(바꿀 줄·떠돌이 0)
+   * savepoint·잠금 없이 끝낸다. 키 잠금을 쥐면 배정을 바꾸는 명령은 커밋하지 못하고, 키 잠금 없이 입력을 바꾸는 명령(`plan`·배치 시작·
+   * 재계획 대기·미룬 합포장)은 «전량 예약된 상자를 고정분으로 굳히는» 것뿐이라 바꿀 것이 없던 키는 그 뒤에도 바꿀 것이 없다.
+   * **비지 않은 계획은 믿지 않는다** — 그 상자가 그 사이 고정분이 될 수 있어 잠금 아래 다시 계산이 거른다(계획의 항목 id 를 어림으로 쓴다).
+   */
+  keyLocksHeldByCaller?: true;
 }
 
 /** 확정 예약 행 하나 — 고칠 행을 찾는 데만 쓴다. */
@@ -168,7 +176,10 @@ export class StockAllocationSettler implements StockAllocationPort {
   }
 
   async settleAfterLedger(keys: readonly StockKeyRef[], eventId: string, tx: DbTx): Promise<void> {
-    await this.settle(keys, { kind: 'ledger', eventId }, tx, { sellableByCaller: true });
+    await this.settle(keys, { kind: 'ledger', eventId }, tx, {
+      sellableByCaller: true,
+      keyLocksHeldByCaller: true,
+    });
   }
 
   /**
@@ -183,10 +194,16 @@ export class StockAllocationSettler implements StockAllocationPort {
     options: SettleOptions = {},
   ): Promise<SettleResult> {
     if (keys.length === 0) return NO_CHANGE;
+    let estimated: SettlePlan | undefined;
+    if (options.keyLocksHeldByCaller) {
+      await assertStockAvailabilityLocksHeld(tx, keys.map(({ skuId, warehouseId }) => ({ skuId, warehouseId })));
+      estimated = await this.planSettle(keys, tx);
+      if (estimated.lines.length === 0 && estimated.strays.length === 0) return NO_CHANGE;
+    }
     return withAllocationLocks(
       tx,
       keys,
-      async () => fulfillmentOrderItemIdsOf(await this.planSettle(keys, tx)),
+      async () => fulfillmentOrderItemIdsOf(estimated ?? (await this.planSettle(keys, tx))),
       (lockedItemIds, savepoint) => this.settleLocked(keys, cause, lockedItemIds, savepoint, options),
     );
   }
