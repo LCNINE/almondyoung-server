@@ -1581,3 +1581,33 @@ export const useManualRefundCancelSettlement = () => {
 useManualRefundCancelSettlement.permission = [
   'payment.refund.execute',
 ] as const satisfies PermissionRequirement;
+
+export const useAddHighlightPhrase = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (phrase: string) => orders.deliveryMessages.addPhrase(phrase),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: orderQueryKeys.allDeliveryMessages,
+      }),
+  });
+};
+useAddHighlightPhrase.permission = [
+  'order.delivery_message_phrase.write',
+] as const satisfies PermissionRequirement;
+
+export const useRemoveHighlightPhrase = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => orders.deliveryMessages.removePhrase(id),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: orderQueryKeys.allDeliveryMessages,
+      }),
+  });
+};
+useRemoveHighlightPhrase.permission = [
+  'order.delivery_message_phrase.write',
+] as const satisfies PermissionRequirement;

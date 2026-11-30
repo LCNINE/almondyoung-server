@@ -7,7 +7,9 @@ import {
   seedWaybill,
   seedWorld,
 } from '../../fulfillment/order-progress/__support__/order-progress.fixtures';
+import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
+import { DeliveryMessagePhraseManager } from './delivery-message-phrase.manager';
 import { DeliveryMessageReader } from './delivery-message.reader';
 import { ListDeliveryMessagesQueryDto } from './dto/list-delivery-messages.dto';
 
@@ -24,12 +26,21 @@ describeIfDb('DeliveryMessageReader', () => {
 
   const { sql: client, db } = makeDb(DATABASE_URL ?? '');
   const reader = new DeliveryMessageReader(makeDbService(db));
+  const manager = new DeliveryMessagePhraseManager(makeDbService(db));
 
   afterAll(async () => {
     await client.end();
   });
 
   const at = (time: string) => new Date(`${DAY}T${time}+09:00`);
+
+  async function phrases(tx: DbTx, values: string[]) {
+    await tx.delete(wmsTables.deliveryMessagePhrases);
+
+    for (const [index, phrase] of values.entries()) {
+      await tx.insert(wmsTables.deliveryMessagePhrases).values({ phrase, createdAt: new Date(index) });
+    }
+  }
 
   async function order(tx: DbTx, note: string | null, over: OrderOver = {}) {
     const seeded = await seedOrder(tx);
@@ -46,7 +57,11 @@ describeIfDb('DeliveryMessageReader', () => {
   }
 
   async function list(tx: DbTx, over: Partial<ListDeliveryMessagesQueryDto> = {}, canSearchRecipient = true) {
-    const query = Object.assign(new ListDeliveryMessagesQueryDto(), { from: DAY, to: DAY }, over);
+    const query = Object.assign(
+      new ListDeliveryMessagesQueryDto(),
+      { from: DAY, to: DAY, highlightedOnly: false },
+      over,
+    );
     const page = await reader.list(query, canSearchRecipient, tx);
 
     return { ...page, ids: page.items.map((item) => item.salesOrderId) };
@@ -60,7 +75,7 @@ describeIfDb('DeliveryMessageReader', () => {
       await order(tx, '빨리', { shippingAddress: { recipientName: '받는분' } });
       await order(tx, '빨리', { status: 'cancelled' });
 
-      const page = await list(tx, { highlightedOnly: false });
+      const page = await list(tx);
 
       expect(page.ids).toEqual([kept.salesOrderId]);
       expect(page.items[0]).toMatchObject({
@@ -85,6 +100,8 @@ describeIfDb('DeliveryMessageReader', () => {
 
   it('강조만과 전체를 가른다', () =>
     inRollbackTx(db, async (tx) => {
+      await phrases(tx, ['빨리', '제조일', '쇼핑백']);
+
       for (const phrase of ['빨리', '제조일', '쇼핑백']) {
         await order(tx, `${phrase} 부탁해요`);
       }
@@ -92,13 +109,58 @@ describeIfDb('DeliveryMessageReader', () => {
       await order(tx, '문 앞');
 
       const counts = { total: 4, highlightedTotal: 3, highlightPhrases: ['빨리', '제조일', '쇼핑백'] };
-      const highlighted = await list(tx);
-      const all = await list(tx, { highlightedOnly: false });
+      const highlighted = await list(tx, { highlightedOnly: true });
+      const all = await list(tx);
 
       expect(highlighted).toMatchObject({ ...counts, matchedTotal: 3 });
       expect(highlighted.ids).toHaveLength(3);
       expect(all).toMatchObject({ ...counts, matchedTotal: 4 });
       expect(all.ids).toHaveLength(4);
+    }));
+
+  it('문구가 없으면 강조 주문도 없다', () =>
+    inRollbackTx(db, async (tx) => {
+      await phrases(tx, []);
+      await order(tx, '빨리');
+
+      const empty = { total: 1, highlightedTotal: 0, highlightPhrases: [] };
+
+      expect(await list(tx, { highlightedOnly: true })).toMatchObject({ ...empty, matchedTotal: 0, ids: [] });
+      expect(await list(tx)).toMatchObject({ ...empty, matchedTotal: 1 });
+    }));
+
+  it('문구의 %와 _ 는 글자 그대로 찾는다', () =>
+    inRollbackTx(db, async (tx) => {
+      await phrases(tx, ['빨%리', '제_일']);
+      await order(tx, '빨리 제조일');
+      const matched = await order(tx, '빨%리');
+
+      expect((await list(tx, { highlightedOnly: true })).ids).toEqual([matched.salesOrderId]);
+    }));
+
+  it('문구를 넣고 지운다', () =>
+    inRollbackTx(db, async (tx) => {
+      await phrases(tx, ['빨리']);
+      const added = await manager.create(' 문자  먼저 ', null, tx);
+
+      expect((await reader.listPhrases(tx)).map((item) => item.phrase)).toEqual(['빨리', '문자 먼저']);
+      await expect(manager.create('문자 먼저', null, tx)).rejects.toThrow(ConflictError);
+
+      await manager.remove(added.id, tx);
+
+      expect((await reader.listPhrases(tx)).map((item) => item.phrase)).toEqual(['빨리']);
+      await expect(manager.remove(added.id, tx)).rejects.toThrow(NotFoundError);
+    }));
+
+  it('문구는 30개까지 넣는다', () =>
+    inRollbackTx(db, async (tx) => {
+      await phrases(
+        tx,
+        Array.from({ length: 29 }, (_, index) => '가'.repeat(index + 1)),
+      );
+
+      await manager.create('문자', null, tx);
+      await expect(manager.create('메모', null, tx)).rejects.toThrow(BadRequestError);
     }));
 
   it('살아 있는 송장이 하나라도 있으면 송장 후다', () =>

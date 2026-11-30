@@ -1254,6 +1254,20 @@
       "when": 1795989883449,
       "tag": "20261129220443_add-shipment-lines-sku-index",
       "breakpoints": true
+    },
+    {
+      "idx": 179,
+      "version": "7",
+      "when": 1796015004853,
+      "tag": "20261130050324_add-delivery-message-phrases",
+      "breakpoints": true
+    },
+    {
+      "idx": 180,
+      "version": "7",
+      "when": 1796015006781,
+      "tag": "20261130050326_seed-delivery-message-phrases",
+      "breakpoints": true
     }
   ]
 }

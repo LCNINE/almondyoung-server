@@ -35,6 +35,8 @@ jest.mock('@/hooks/use-permission', () => ({
   }),
 }));
 
+jest.mock('../components/phrase-dialog', () => ({ PhraseDialog: () => null }));
+
 jest.mock('@/lib/services/orders', () => ({
   getServerDenyMessage: (_error: unknown, fallback: string) => fallback,
   useDeliveryMessages: (query: DeliveryMessageQuery) => {
@@ -260,6 +262,22 @@ describe('배송메시지 확인', () => {
     expect(
       [...row.querySelectorAll('mark')].map((mark) => mark.textContent)
     ).toEqual(['빨리', '쇼핑백']);
+  });
+
+  it('강조 문구가 없으면 없다고 적는다', () => {
+    mockList.data = page({ highlightPhrases: [] });
+    render(<DeliveryMessagesTemplate />);
+
+    expect(screen.getByText('강조 문구 없음')).toBeTruthy();
+  });
+
+  it('겹치는 문구는 긴 것을 강조한다', () => {
+    mockList.data = page({ highlightPhrases: ['빨리', '빨리 보내고'] });
+    render(<DeliveryMessagesTemplate />);
+
+    expect(
+      [...document.querySelectorAll('mark')].map((mark) => mark.textContent)
+    ).toEqual(['빨리 보내고']);
   });
 
   it('메시지의 태그는 글자로 그린다', () => {

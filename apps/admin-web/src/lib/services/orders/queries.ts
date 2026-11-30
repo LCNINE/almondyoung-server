@@ -412,6 +412,12 @@ export const useDeliveryMessages = (query: DeliveryMessageQuery) =>
     queryFn: () => orders.deliveryMessages.list(query),
   });
 
+export const useHighlightPhrases = () =>
+  useQuery({
+    queryKey: orderQueryKeys.highlightPhrases,
+    queryFn: () => orders.deliveryMessages.listPhrases(),
+  });
+
 export const usePlannedShipments = (warehouseId: string) =>
   useQuery({
     queryKey: orderQueryKeys.plannedShipments(warehouseId),

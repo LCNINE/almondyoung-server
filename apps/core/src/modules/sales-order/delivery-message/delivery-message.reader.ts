@@ -26,15 +26,16 @@ import { likeContains } from '../../inventory/sku-field-capture/sku-field-captur
 import { extractDisplayOrderNo } from '../utils/display-order-no.util';
 import { kstDayStart } from '../utils/kst-date.util';
 import { DeliveryMessageItemDto, DeliveryMessagePageDto } from './dto/delivery-message-response.dto';
+import { DeliveryMessagePhraseDto } from './dto/delivery-message-phrase.dto';
 import { DeliveryMessageStage, ListDeliveryMessagesQueryDto } from './dto/list-delivery-messages.dto';
 import { maskEntranceCode } from './mask-entrance-code';
 
-const HIGHLIGHT_PHRASES = ['빨리', '제조일', '쇼핑백'];
 const MAX_PERIOD_DAYS = 92;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const SO = wmsTables.salesOrders;
 const L = wmsTables.salesOrderLines;
+const P = wmsTables.deliveryMessagePhrases;
 
 const deliveryNote = sql<string>`${SO.shippingAddress}->>'deliveryNote'`;
 const recipientName = sql<string | null>`${SO.shippingAddress}->>'recipientName'`;
@@ -97,6 +98,13 @@ export class DeliveryMessageReader {
     private readonly dbService: DbService<typeof wmsSchema>,
   ) {}
 
+  async listPhrases(tx?: DbTx): Promise<DeliveryMessagePhraseDto[]> {
+    return this.dbService.run(
+      (trx) => trx.select({ id: P.id, phrase: P.phrase }).from(P).orderBy(asc(P.createdAt), asc(P.id)),
+      tx,
+    );
+  }
+
   async list(
     query: ListDeliveryMessagesQueryDto,
     canSearchRecipient: boolean,
@@ -105,6 +113,7 @@ export class DeliveryMessageReader {
     const { start, end } = deliveryMessagePeriod(query.from, query.to);
 
     return this.dbService.run(async (trx) => {
+      const highlightPhrases = (await this.listPhrases(trx)).map((item) => item.phrase);
       const base = and(
         gte(SO.orderDate, start),
         lt(SO.orderDate, end),
@@ -114,7 +123,8 @@ export class DeliveryMessageReader {
         this.stageCondition(trx, query.stage),
         this.keywordCondition(query, canSearchRecipient),
       );
-      const highlighted = or(...HIGHLIGHT_PHRASES.map((phrase) => like(deliveryNote, likeContains(phrase))));
+      const highlighted =
+        or(...highlightPhrases.map((phrase) => like(deliveryNote, likeContains(phrase)))) ?? sql`false`;
 
       const [counts] = await trx
         .select({
@@ -158,7 +168,7 @@ export class DeliveryMessageReader {
         total: counts.total,
         highlightedTotal: counts.highlightedTotal,
         matchedTotal: query.highlightedOnly ? counts.highlightedTotal : counts.total,
-        highlightPhrases: [...HIGHLIGHT_PHRASES],
+        highlightPhrases,
         items: assembleDeliveryMessageItems(orders, lines),
       };
     }, tx);

@@ -1,12 +1,12 @@
 import { ForbiddenException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { createCheckpointsForTesting, PermissionCheckpoints } from '@app/authorization';
+import { createCheckpointsForTesting, PermissionCheckpoints, REQUIRED_PERMISSIONS_KEY } from '@app/authorization';
 import { DeliveryMessageController } from './delivery-message.controller';
 import { DeliveryMessageService } from './delivery-message.service';
 import { ListDeliveryMessagesQueryDto } from './dto/list-delivery-messages.dto';
 
 describe('DeliveryMessageController 수령자 검색', () => {
-  const service = { list: jest.fn() };
+  const service = { list: jest.fn(), listPhrases: jest.fn(), createPhrase: jest.fn(), removePhrase: jest.fn() };
   const checkpoints = createCheckpointsForTesting({
     pii: ['customer.pii.read'],
     recipient: ['fulfillment.recipient.read'],
@@ -18,7 +18,7 @@ describe('DeliveryMessageController 수령자 검색', () => {
     Object.assign(new ListDeliveryMessagesQueryDto(), { from: '2026-11-24', to: '2026-11-30' }, over);
 
   beforeEach(async () => {
-    service.list.mockReset();
+    jest.resetAllMocks();
 
     const module = await Test.createTestingModule({
       controllers: [DeliveryMessageController],
@@ -56,5 +56,32 @@ describe('DeliveryMessageController 수령자 검색', () => {
     void controller.list(queryOf({ keywordType: 'recipient', keyword: ' ' }), undefined);
 
     expect(service.list).toHaveBeenCalled();
+  });
+
+  it('만든 사람의 id 를 넘기고 없으면 비운다', () => {
+    void controller.createPhrase({ phrase: '문자' }, { userId: 'user-1', roles: ['recipient'] });
+    void controller.createPhrase({ phrase: '문자' }, { roles: ['recipient'] });
+
+    expect(service.createPhrase.mock.calls).toEqual([
+      ['문자', 'user-1'],
+      ['문자', null],
+    ]);
+  });
+
+  it.each(['plain', 'pii'])('원문을 볼 수 없는 사람(%s)은 문구를 바꾸지 못한다', (role) => {
+    expect(() => controller.createPhrase({ phrase: '문자' }, { roles: [role] })).toThrow(ForbiddenException);
+    expect(() => controller.removePhrase('id', { roles: [role] })).toThrow(ForbiddenException);
+    expect(service.createPhrase).not.toHaveBeenCalled();
+    expect(service.removePhrase).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['listPhrases', 'order.order.read'],
+    ['createPhrase', 'order.delivery_message_phrase.write'],
+    ['removePhrase', 'order.delivery_message_phrase.write'],
+  ] as const)('%s 는 %s 권한을 본다', (method, permission) => {
+    expect(Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, DeliveryMessageController.prototype[method])).toEqual([
+      permission,
+    ]);
   });
 });

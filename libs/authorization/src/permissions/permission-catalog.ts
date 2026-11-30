@@ -168,6 +168,17 @@ export const PERMISSION_CATALOG = [
     grant: ADMIN_LOGISTICS_MANAGER,
     requires: ['order.order.read'],
   }),
+  permission(
+    'order.delivery_message_phrase.write',
+    '배송메시지 강조 문구 관리',
+    '배송메시지 확인에서 강조할 문구를 넣고 지운다',
+    {
+      owners: ['core', 'admin-web'],
+      grant: ADMIN_LOGISTICS_MANAGER,
+      // 문구는 배송메시지 원문과 맞춰 본다 — 원문을 볼 수 있는 사람만 정한다
+      requires: ['order.order.read', 'fulfillment.recipient.read'],
+    },
+  ),
   permission('order.claim.read', '반품·교환 조회', '반품·교환 접수 내역을 본다', {
     owners: ['core'],
     grant: ADMIN_INTERN,
