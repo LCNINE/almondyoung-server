@@ -73,7 +73,7 @@ export function AppSidebar({
   return (
     <Sidebar
       collapsible="icon"
-      className="top-14 h-[calc(100svh-3.5rem)] border-r"
+      className="top-[58px] h-[calc(100svh-58px)] border-r"
     >
       <SidebarHeader className="flex-row items-center justify-between py-3 pr-2 pl-3.5 group-data-[collapsible=icon]:px-2">
         <span className="truncate text-[17px] font-bold text-sidebar-primary-foreground group-data-[collapsible=icon]:hidden">

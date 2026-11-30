@@ -1,19 +1,18 @@
 'use client';
 
+import { useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { ChevronDown } from 'lucide-react';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { usePermissions } from '@/hooks/use-permission';
-import { filterMenuItems, firstAccessiblePathIn } from '@/lib/auth/screen-access';
+import {
+  filterMenuItems,
+  firstAccessiblePathIn,
+} from '@/lib/auth/screen-access';
 import { guardedNavigate, navigateTo } from '@/lib/navigation-guard';
 import { IconComponent } from '@/lib/utils/icons';
 import { mainMenus, type MainMenu } from '@/lib/utils/menu';
 import { cn } from '@/lib/utils/ui';
+import { TopMenuPanel } from './top-menu-panel';
 
 const PRIMARY_MENU_IDS = [
   'order-shipment',
@@ -42,10 +41,13 @@ export function splitTopMenus(menus: readonly MainMenu[]): {
   };
 }
 
-const buttonClassName = (active: boolean) =>
+const buttonClassName = (active: boolean, open: boolean) =>
   cn(
-    'flex h-full items-center gap-[7px] border-b-[3px] px-2 text-[15px] font-semibold whitespace-nowrap outline-hidden transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary xl:px-3.5',
-    active ? 'border-primary text-primary' : 'border-transparent text-gray-800'
+    'relative flex h-full items-center gap-[7px] border border-transparent px-2 text-[15px] font-semibold whitespace-nowrap text-gray-800 outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary xl:px-3.5 min-[1360px]:px-5',
+    active &&
+      'text-primary after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:bg-primary',
+    open &&
+      'z-50 h-[calc(100%+2px)] border-[#2f7df6] border-b-white bg-white text-[#2f7df6] after:hidden'
   );
 
 interface TopMenuProps {
@@ -53,20 +55,28 @@ interface TopMenuProps {
   onMenuChange: (menuId: string) => void;
 }
 
+const MORE_ID = 'more';
+
 export function TopMenu({ activeMenu, onMenuChange }: TopMenuProps) {
   const router = useRouter();
   const pathname = usePathname();
   const { status, permissions } = usePermissions();
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const visibleMenus =
     status === 'ready'
-      ? mainMenus.filter(
-          (menu) => filterMenuItems(menu.children, permissions).length > 0
-        )
+      ? mainMenus
+          .map((menu) => ({
+            ...menu,
+            children: filterMenuItems(menu.children, permissions),
+          }))
+          .filter((menu) => menu.children.length > 0)
       : [];
   const { primary, rest } = splitTopMenus(visibleMenus);
-  const isActive = (menu: MainMenu) => pathname !== '/' && menu.id === activeMenu;
+  const isActive = (menu: MainMenu) =>
+    pathname !== '/' && menu.id === activeMenu;
   const activeRest = rest.find(isActive);
+  const close = () => setOpenId(null);
 
   const goToMenu = (menu: MainMenu) => {
     const path = firstAccessiblePathIn(menu, permissions);
@@ -80,55 +90,76 @@ export function TopMenu({ activeMenu, onMenuChange }: TopMenuProps) {
     });
   };
 
+  const hoverProps = (id: string) => ({
+    className: 'relative h-full',
+    onMouseEnter: () => setOpenId(id),
+    onMouseLeave: close,
+  });
+
   return (
-    <nav aria-label="큰 메뉴" className="hidden h-full gap-0.5 lg:flex">
+    <nav
+      aria-label="큰 메뉴"
+      className="hidden h-full lg:flex"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          close();
+        }
+      }}
+    >
       {primary.map((menu) => (
-        <button
-          key={menu.id}
-          type="button"
-          aria-current={isActive(menu) ? 'page' : undefined}
-          onClick={() => goToMenu(menu)}
-          className={buttonClassName(isActive(menu))}
-        >
-          <IconComponent
-            name={menu.icon}
-            className="hidden size-[17px] shrink-0 min-[1360px]:block"
-          />
-          {menuTitle(menu)}
-        </button>
+        <div key={menu.id} {...hoverProps(menu.id)}>
+          <button
+            type="button"
+            aria-current={isActive(menu) ? 'page' : undefined}
+            onClick={() => {
+              close();
+              goToMenu(menu);
+            }}
+            className={buttonClassName(isActive(menu), openId === menu.id)}
+          >
+            <IconComponent
+              name={menu.icon}
+              className="hidden size-[17px] shrink-0 min-[1360px]:block"
+            />
+            {menuTitle(menu)}
+          </button>
+          {openId === menu.id && (
+            <TopMenuPanel items={menu.children} onNavigate={close} />
+          )}
+        </div>
       ))}
 
       {rest.length > 0 && (
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger
-            className={cn(
-              buttonClassName(activeRest !== undefined),
-              'group/more'
+        <div {...hoverProps(MORE_ID)}>
+          <button
+            type="button"
+            aria-expanded={openId === MORE_ID}
+            onClick={() => setOpenId(MORE_ID)}
+            className={buttonClassName(
+              activeRest !== undefined,
+              openId === MORE_ID
             )}
           >
             {activeRest ? menuTitle(activeRest) : '더보기'}
-            <ChevronDown className="size-[17px] shrink-0 transition-transform group-data-[state=open]/more:rotate-180" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="start"
-            sideOffset={0}
-            className="w-[180px] rounded-t-none rounded-b-lg p-1.5"
-          >
-            {rest.map((menu) => (
-              <DropdownMenuItem
-                key={menu.id}
-                aria-current={isActive(menu) ? 'page' : undefined}
-                onSelect={() => goToMenu(menu)}
-                className={cn(
-                  'cursor-pointer px-3 py-[9px] font-medium',
-                  isActive(menu) && 'text-primary'
-                )}
-              >
-                {menuTitle(menu)}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+            <ChevronDown
+              className={cn(
+                'size-[17px] shrink-0 transition-transform',
+                openId === MORE_ID && 'rotate-180'
+              )}
+            />
+          </button>
+          {openId === MORE_ID && (
+            <TopMenuPanel
+              items={rest.map(({ id, title, icon, children }) => ({
+                id,
+                title,
+                icon,
+                children,
+              }))}
+              onNavigate={close}
+            />
+          )}
+        </div>
       )}
     </nav>
   );

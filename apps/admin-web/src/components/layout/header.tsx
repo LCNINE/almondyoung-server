@@ -70,7 +70,7 @@ export function Header({
   const getUserRole = () => roles.map((role) => role.displayName).join(', ') || '사용자';
 
   return (
-    <header className="sticky top-0 z-30 bg-white border-b border-gray-200 shadow-sm">
+    <header className="sticky top-0 z-30 border-b border-gray-200 bg-white shadow-sm lg:border-b-2 lg:border-[#a5a5a5] lg:shadow-none">
       <div className="flex items-center justify-between px-4 py-3 lg:h-14 lg:px-5 lg:py-0">
         {/* 햄버거 (모바일) */}
         <MobileNav
