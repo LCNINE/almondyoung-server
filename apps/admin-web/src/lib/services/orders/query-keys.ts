@@ -70,7 +70,6 @@ export const orderQueryKeys = {
             : `items:${[...(target.fulfillmentOrderItemIds ?? [])].sort().join(',')}`,
           target.tier,
         ] as const),
-  stockPriority: (id: string) => ['stock-priority', id] as const,
   fulfillmentOperation: (id: string) => ['fulfillment-operations', id] as const,
   fulfillmentRequestOutcome: (commandType: string, idempotencyKey: string) =>
     [

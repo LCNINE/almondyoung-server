@@ -25,8 +25,6 @@ import type {
   SplitShipmentRequest,
   SplitUnreservedShipmentRequest,
   ChangeAllocationTierRequest,
-  SetStockPriorityRequest,
-  ShipmentCommandReason,
   ReviseShipmentRecipientRequest,
   PlanShipmentRequest,
   RecallShipmentRequest,
@@ -675,7 +673,7 @@ useSplitUnreservedShipment.permission = [
   'fulfillment.warehouse.operate',
 ] as const satisfies PermissionRequirement;
 
-// 순위·우선할당은 다른 주문의 상자도 바꾼다. 상자·출고주문·출고 준비·정체 보드·재고를 모두 다시 읽는다
+// 순위 변경은 다른 주문의 상자도 바꾼다. 상자·출고주문·출고 준비·정체 보드·재고를 모두 다시 읽는다
 function invalidateAllocationViews(
   queryClient: ReturnType<typeof useQueryClient>
 ) {
@@ -691,30 +689,6 @@ function invalidateAllocationViews(
   }
 }
 
-export const useSetStockPriority = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      shipmentId,
-      data,
-      idempotencyKey,
-    }: {
-      shipmentId: string;
-      data: SetStockPriorityRequest;
-      idempotencyKey: string;
-    }) =>
-      orders.fulfillmentOrder.setStockPriority(
-        shipmentId,
-        data,
-        idempotencyKey
-      ),
-    onSettled: () => invalidateAllocationViews(queryClient),
-  });
-};
-useSetStockPriority.permission = [
-  'fulfillment.reservation.transfer',
-] as const satisfies PermissionRequirement;
-
 export const useChangeAllocationTier = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -729,30 +703,6 @@ export const useChangeAllocationTier = () => {
   });
 };
 useChangeAllocationTier.permission = [
-  'fulfillment.reservation.transfer',
-] as const satisfies PermissionRequirement;
-
-export const useCancelStockPriority = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      shipmentId,
-      data,
-      idempotencyKey,
-    }: {
-      shipmentId: string;
-      data: ShipmentCommandReason;
-      idempotencyKey: string;
-    }) =>
-      orders.fulfillmentOrder.cancelStockPriority(
-        shipmentId,
-        data,
-        idempotencyKey
-      ),
-    onSettled: () => invalidateAllocationViews(queryClient),
-  });
-};
-useCancelStockPriority.permission = [
   'fulfillment.reservation.transfer',
 ] as const satisfies PermissionRequirement;
 
