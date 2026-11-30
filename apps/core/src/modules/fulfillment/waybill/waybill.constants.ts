@@ -11,8 +11,8 @@ export const WAYBILL = {
   TRANSIENT_DEFAULT_BACKOFF_MS: 60 * 60 * 1000,
   BATCH_CONCURRENCY: 8, // issueBatch bounded 병렬(§10).
   BATCH_TIME_BUDGET_MS: 45_000, // 동기 배치 시간예산(< ALB 60s). 초과 시 미완건 조기반환(§10).
-  // 운송장 라벨 ^GF 의 ZPL ACS 압축. 창고 XP-DT108B(ZPL 에뮬레이션)에서 실물 확인 전까지 끈다(#913 스펙 §10-3).
-  LABEL_ZPL_COMPRESS: false,
+  // 운송장 라벨 ^GF 의 ZPL ACS 압축. 창고 XP-DT108B 실물 출력에서 비압축과 같은 결과였다(2026-09-28). 압축을 못 읽는 프린터면 끈다.
+  LABEL_ZPL_COMPRESS: true,
   ERROR: {
     NOT_FOUND: 'WAYBILL_NOT_FOUND',
     SHIPMENT_NOT_FOUND: 'WAYBILL_SHIPMENT_NOT_FOUND',
