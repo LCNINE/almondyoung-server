@@ -1,0 +1,122 @@
+/**
+ * 재고 배정 일괄 맞추기 — 테넌트 core DB 하나의 «저장된 배정»(수요 줄의 확정 예약)을 `allocate` 결과에 맞춘다.
+ * 재고 배정 2단계 배포 뒤 DB 마다 한 번, 판정자가 «다른 줄 0» 을 보일 때까지. 멱등.
+ *
+ * 하는 일 (--apply): 수요 줄이나 떠돌이 예약이 있는 모든 (창고, SKU) 키를 **키마다 트랜잭션 하나로** `StockAllocationSettler.settle` 한다.
+ * 한 키가 잠금 다툼(409 STOCK_ALLOCATION_BUSY)·교착으로 실패해도 나머지를 계속하고, 실패한 키를 끝에 낸다(그 키만 다시 돌리면 된다).
+ * 작업에 들어간 상자의 예약은 움직이지 않는다. 끝에 판정자를 DB 전체로 다시 돌려 남은 차이를 낸다.
+ *
+ * 기본은 dry-run — 판정자 요약만 낸다(한 행도 쓰지 않는다). 반드시 dry-run 을 먼저 본다.
+ *
+ *   DATABASE_URL=… npx tsx scripts/ops/settle-stock-allocation.ts            # dry-run
+ *   DATABASE_URL=… npx tsx scripts/ops/settle-stock-allocation.ts --apply
+ *
+ * 테넌트마다 core 논리 DB 가 따로다 — 이 스크립트는 DATABASE_URL 하나가 가리키는 DB 하나만 다룬다. 테넌트마다 URL 을 바꿔 돌린다.
+ * live 의 DATABASE_URL 은 `bash scripts/sellmate/run.sh <stage> …` 가 쓰는 탐색과 같은 방법으로 얻는다(터널 필요).
+ * 실패한 키가 있거나 끝 판정이 0 이 아니면 exit code 1.
+ *
+ * 생성 방식: 맞추기가 쓰는 의존성만 손으로 만든다(`close-sellmate-csv-inbound.ts` 선례). Nest 를 띄우지 않는다.
+ */
+import { randomUUID } from 'crypto';
+import postgres from 'postgres';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import { DbService } from '@app/db';
+import { INVENTORY_STREAM } from '@packages/event-contracts/streams';
+import { outboxPublisherFor } from '../../apps/core/src/modules/fulfillment/outbox/__support__/outbox-publisher.factory';
+import { allocationSettlerFor } from '../../apps/core/src/modules/fulfillment/stock-allocation/__support__/settler-wiring';
+import { StockAllocationBulkSettler } from '../../apps/core/src/modules/fulfillment/stock-allocation/allocation-bulk-settler';
+import { StockAllocationJudge } from '../../apps/core/src/modules/fulfillment/stock-allocation/stock-allocation.judge';
+import { DriftSummary } from '../../apps/core/src/modules/fulfillment/stock-allocation/allocation-diff';
+import { ProductSellableQuantityService } from '../../apps/core/src/modules/inventory/product-sellable-quantity/services/product-sellable-quantity.service';
+import { wmsSchema } from '../../apps/core/src/modules/inventory/schema/inventory.schema';
+import { MetricsService } from '../../apps/core/src/modules/inventory/shared/services/metrics.service';
+import { mergedSchema, MergedSchema } from '../../apps/core/src/platform/database/merged-schema';
+
+const APPLY = process.argv.includes('--apply');
+const PROGRESS_EVERY = 500;
+
+function printSummary(label: string, summary: DriftSummary): void {
+  console.log(`📋 ${label}`);
+  console.log(
+    `   잰 키 ${summary.checkedKeys}개 · 다른 키 ${summary.driftedKeys}개 · 다른 줄 ${summary.driftedLines}줄`,
+  );
+  console.log(
+    `   잃는 상자 ${summary.shipmentsLosing}개(${summary.qtyLosing}) · 얻는 상자 ${summary.shipmentsGaining}개(${summary.qtyGaining})`,
+  );
+  console.log(`   가장 많이 바뀌는 키의 상자 ${summary.maxShipmentsPerKey}개`);
+  console.log(`   떠돌이 예약 ${summary.strayReservations}건`);
+}
+
+async function main(): Promise<number> {
+  const url = process.env.DATABASE_URL;
+  if (!url) {
+    console.error('DATABASE_URL 필요 (core 논리 DB)');
+    return 1;
+  }
+
+  // DbService 생성자는 tsx 에서 CJS interop 문제로 못 쓴다 — prototype 만 빌려 클라이언트를 주입한다(close-sellmate-csv-inbound.ts 와 같다).
+  const client = postgres(url, { max: 4 });
+  const dbService: DbService<MergedSchema> = Object.assign(Object.create(DbService.prototype), {
+    _client: client,
+    _db: drizzle(client, { schema: mergedSchema }),
+  });
+  // 스크립트 경계의 좁은 캐스팅: 맞추기·판정자의 타입은 DbService<wmsSchema> 이고 mergedSchema 는 그 상위집합이다.
+  const wmsDb = dbService as unknown as DbService<typeof wmsSchema>;
+
+  try {
+    const sellable = new ProductSellableQuantityService(
+      dbService,
+      outboxPublisherFor(INVENTORY_STREAM, dbService as never),
+    );
+    const settler = allocationSettlerFor(wmsDb, sellable);
+    const bulk = new StockAllocationBulkSettler(wmsDb, settler);
+    // 게이지는 크론만 쓴다 — 스크립트는 `judge()` 만 부른다.
+    const judge = new StockAllocationJudge(wmsDb, {} as MetricsService);
+
+    console.log('대상 DB 1개');
+    const before = await judge.judge();
+    printSummary('판정 — 저장된 배정과 함수 결과', before);
+
+    if (!APPLY) {
+      console.log('\n🔍 DRY-RUN — DB 미반영. --apply 를 붙이면 맞춘다.');
+      return 0;
+    }
+
+    const runId = `bulk-${randomUUID()}`;
+    console.log(`\n▶ 맞추기 시작 (runId ${runId})`);
+    let done = 0;
+    const result = await bulk.settleAll(runId, {
+      apply: true,
+      onKey: () => {
+        done++;
+        if (done % PROGRESS_EVERY === 0) console.log(`   … ${done}키 맞춤`);
+      },
+    });
+    console.log(
+      `✅ 키 ${result.keys}개 · 바뀐 줄 ${result.changedLines}줄 · 푼 떠돌이 ${result.releasedStrays}건 · 실패한 키 ${result.failedKeys.length}개`,
+    );
+    for (const failed of result.failedKeys) {
+      console.log(`   ✗ 창고 ${failed.warehouseId} · SKU ${failed.skuId}: ${failed.error}`);
+    }
+
+    const after = await judge.judge();
+    printSummary('다시 판정', after);
+    const clean = after.driftedLines === 0 && after.strayReservations === 0;
+    if (result.failedKeys.length > 0 || !clean) {
+      console.log('\n⚠️ 아직 0 이 아니다 — 다시 --apply 로 돌린다(실패한 키·그 사이 생긴 차이만 움직인다).');
+      return 1;
+    }
+    console.log('\n✅ 판정 차이 0');
+    return 0;
+  } finally {
+    await dbService.onApplicationShutdown();
+  }
+}
+
+main().then(
+  (code) => process.exit(code),
+  (err: unknown) => {
+    console.error('\n❌ 실패:', err instanceof Error ? (err.stack ?? err.message) : String(err));
+    process.exit(1);
+  },
+);
