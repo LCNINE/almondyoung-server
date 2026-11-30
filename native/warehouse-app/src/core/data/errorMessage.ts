@@ -74,6 +74,11 @@ export const WAYBILL_LABEL_NOT_ALLOCATED_MESSAGE =
 
 export const SHIPMENT_WITHDRAWN_MESSAGE = '빠진 박스예요. 송장은 버려 주세요.';
 
+/** 재고 배정 잠금 다툼·교착(409 STOCK_ALLOCATION_BUSY·DEADLOCK_RETRY) — 반영된 것이 없다 */
+export const STOCK_ALLOCATION_BUSY_MESSAGE =
+  '다른 작업과 겹쳐 반영하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+const STOCK_ALLOCATION_BUSY_CODES = ['STOCK_ALLOCATION_BUSY', 'DEADLOCK_RETRY'];
+
 // 출고 저장 경로(스캔·강제출고)가 저장점 안에서 거절한 코드를 현장이 할 일로 묶는다.
 const RETRY_OUTBOUND_MESSAGE = '방금 박스 상태가 바뀌어 반영하지 못했어요. 한 번 더 해 주세요.';
 const BATCH_RECORD_MISSING_MESSAGE =
@@ -291,6 +296,8 @@ export function errorMessage(error: unknown, context?: ErrorContext): string {
   if (error instanceof NetworkError) return NETWORK_FAILURE_MESSAGE;
   if (error instanceof ApiError && error.code === 'OPERATION_ABANDONED')
     return OPERATION_ABANDONED_MESSAGE;
+  if (error instanceof ApiError && error.code && STOCK_ALLOCATION_BUSY_CODES.includes(error.code))
+    return STOCK_ALLOCATION_BUSY_MESSAGE;
   if (context === 'return-putaway') {
     if (error instanceof ApiError && error.code && RETURN_PUTAWAY_MESSAGES[error.code])
       return RETURN_PUTAWAY_MESSAGES[error.code];
