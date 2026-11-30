@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useTransition } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { ChevronDown } from 'lucide-react';
 import { usePermissions } from '@/hooks/use-permission';
@@ -52,16 +52,16 @@ const buttonClassName = (active: boolean, open: boolean) =>
 
 interface TopMenuProps {
   activeMenu: string;
-  onMenuChange: (menuId: string) => void;
 }
 
 const MORE_ID = 'more';
 
-export function TopMenu({ activeMenu, onMenuChange }: TopMenuProps) {
+export function TopMenu({ activeMenu }: TopMenuProps) {
   const router = useRouter();
   const pathname = usePathname();
   const { status, permissions } = usePermissions();
   const [openId, setOpenId] = useState<string | null>(null);
+  const [isNavigating, startNavigation] = useTransition();
 
   const visibleMenus =
     status === 'ready'
@@ -81,12 +81,12 @@ export function TopMenu({ activeMenu, onMenuChange }: TopMenuProps) {
   const goToMenu = (menu: MainMenu) => {
     const path = firstAccessiblePathIn(menu, permissions);
 
-    guardedNavigate(() => {
-      onMenuChange(menu.id);
+    if (!path) {
+      return;
+    }
 
-      if (path) {
-        navigateTo(router, path);
-      }
+    guardedNavigate(() => {
+      startNavigation(() => navigateTo(router, path));
     });
   };
 
@@ -99,7 +99,11 @@ export function TopMenu({ activeMenu, onMenuChange }: TopMenuProps) {
   return (
     <nav
       aria-label="큰 메뉴"
-      className="hidden h-full lg:flex"
+      aria-busy={isNavigating}
+      className={cn(
+        'hidden h-full lg:flex',
+        isNavigating && '[&_button]:cursor-progress'
+      )}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           close();
@@ -111,10 +115,7 @@ export function TopMenu({ activeMenu, onMenuChange }: TopMenuProps) {
           <button
             type="button"
             aria-current={isActive(menu) ? 'page' : undefined}
-            onClick={() => {
-              close();
-              goToMenu(menu);
-            }}
+            onClick={() => goToMenu(menu)}
             className={buttonClassName(isActive(menu), openId === menu.id)}
           >
             <IconComponent

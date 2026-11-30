@@ -90,7 +90,7 @@ export function Header({
           </span>
         </Link>
 
-        <TopMenu activeMenu={activeMenu} onMenuChange={onMenuChange} />
+        <TopMenu activeMenu={activeMenu} />
 
         <div className="ml-auto flex items-center gap-2 pl-2">
           <div className="hidden lg:block">
