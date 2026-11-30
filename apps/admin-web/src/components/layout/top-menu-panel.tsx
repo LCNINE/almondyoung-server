@@ -73,7 +73,11 @@ function SubRows({
   );
 }
 
-function GroupRow({ item, onNavigate }: RowProps) {
+interface GroupRowProps extends RowProps {
+  onGroupClick?: (id: string) => void;
+}
+
+function GroupRow({ item, onNavigate, onGroupClick }: GroupRowProps) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -85,7 +89,9 @@ function GroupRow({ item, onNavigate }: RowProps) {
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() =>
+          onGroupClick ? onGroupClick(item.id) : setOpen((value) => !value)
+        }
         className={cn(rowClassName, open && 'bg-[#16365c] text-white')}
       >
         {item.step === undefined && <RowIcon id={item.id} />}
@@ -110,16 +116,22 @@ function GroupRow({ item, onNavigate }: RowProps) {
 export function TopMenuPanel({
   items,
   onNavigate,
+  onGroupClick,
 }: {
   items: readonly MenuItem[];
   onNavigate: () => void;
+  onGroupClick?: (id: string) => void;
 }) {
   return (
     <div className={cn(panelClassName, 'top-full left-0 border-t-0')}>
       {items.map((item) => (
         <div key={item.id} className={dividerClassName}>
           {item.children?.length ? (
-            <GroupRow item={item} onNavigate={onNavigate} />
+            <GroupRow
+              item={item}
+              onNavigate={onNavigate}
+              onGroupClick={onGroupClick}
+            />
           ) : (
             <LeafRow item={item} onNavigate={onNavigate} />
           )}

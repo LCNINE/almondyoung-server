@@ -158,6 +158,14 @@ export function TopMenu({ activeMenu }: TopMenuProps) {
                 children,
               }))}
               onNavigate={close}
+              onGroupClick={(id) => {
+                const menu = rest.find((candidate) => candidate.id === id);
+
+                if (menu) {
+                  close();
+                  goToMenu(menu);
+                }
+              }}
             />
           )}
         </div>

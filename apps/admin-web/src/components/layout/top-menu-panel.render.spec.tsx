@@ -42,3 +42,21 @@ it('묶음은 마우스를 올릴 때만 하위 메뉴를 펼치고, 고르면 �
   fireEvent.mouseLeave(group.parentElement!);
   expect(screen.queryByText('송장 출력')).toBeNull();
 });
+
+it('묶음을 눌렀을 때 갈 곳이 있으면 하위 메뉴를 고르지 않아도 그 묶음을 알린다', () => {
+  const onGroupClick = jest.fn();
+  render(
+    <TopMenuPanel
+      items={items}
+      onNavigate={jest.fn()}
+      onGroupClick={onGroupClick}
+    />
+  );
+
+  const group = screen.getByRole('button', { name: /송장생성 단계/ });
+  fireEvent.mouseEnter(group.parentElement!);
+  fireEvent.click(group);
+
+  expect(onGroupClick).toHaveBeenCalledWith('step-3');
+  expect(screen.getByText('송장 출력')).toBeTruthy();
+});
