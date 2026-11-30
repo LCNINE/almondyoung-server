@@ -280,7 +280,7 @@ savepoint·잠금 없이 `NO_CHANGE` → 비지 않으면 그 계획의 항목 i
 - [ ] **Step 3: 스크래치 DB 둘에 적용.** `DATABASE_URL=<각 URL> npx drizzle-kit migrate --config apps/core/drizzle.config.ts`, `pg_indexes` 로 확인.
 - [ ] **Step 4: 색인 뒤 EXPLAIN.** 같은 문장들이 새 색인을 타는지(키 1·키 300). 안 타면 보고서에 그대로 적는다(색인은 그래도 두지 않는다 — 안 타면 지운다, 컨트롤러 판단).
 - [ ] **Step 5: 마이그 이력을 읽는 스펙.** `npx jest scripts/ops/batch-deploy-preflight.spec.ts`. 시나리오(씨앗 40)·측정.
-- [ ] **Step 6: 보고서에 라이브 잠금 시간 어림.** `stock_reservations` 약 1.8만 행(2026-11-30) — 스크래치의 20만 행에서 `CREATE INDEX` 걸린 시간을 재고
+- [ ] **Step 6: 보고서에 라이브 잠금 시간 어림.** `stock_reservations` 행 수는 배포 전 라이브에서 `count(*)` 로 잰다 — 스크래치의 20만 행에서 `CREATE INDEX` 걸린 시간을 재고
   비례로 어림한다(쓰기가 막히는 시간). PR 본문에 들어간다.
 - [ ] **Step 7: 커밋(schema + SQL + meta 한 커밋)** — `[core] 확정 예약 (SKU, 창고) 부분 색인`
 
