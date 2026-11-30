@@ -136,7 +136,7 @@ function productionFiles(): string[] {
 
 const readRepo = (file: string) => readFileSync(join(REPO_ROOT, file), 'utf8');
 
-describe('재고 배정 contract 가드 — 지울 칼럼을 생산 코드가 읽거나 쓰지 않는다', () => {
+describe('재고 배정 contract 가드 — 지운 칼럼을 생산 코드가 읽거나 쓰지 않는다', () => {
   const allFiles = productionFiles();
   const files = allFiles.filter((file) => !EXEMPT_FILES.includes(file));
 

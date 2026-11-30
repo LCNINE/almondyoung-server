@@ -6,6 +6,8 @@
 //   ② 지울 칼럼에 기대는 뷰(pg_depend) = 없어야 한다(있으면 DROP COLUMN 이 실패한다)
 //   ③ journal 수(이 체크아웃) ↔ drizzle.__drizzle_migrations 행 수, 대기 마이그 — 배포할 커밋을 체크아웃한 채로 돌린다
 //   ④ 칼럼이 이미 없으면 «적용됨» 을 출력하고 ① 은 건너뛴다
+//   ⑤ 마이그가 이름으로 지우는 객체 다섯(CHECK 하나·FK 하나·인덱스 셋)이 있고 새 CHECK 는 아직 없음(적용 전 ④ 5/5 일 때만).
+//      적용 뒤(④ 0)에는 새 CHECK 가 있는지만 본다. FK 이름은 63자로 잘려 저장되므로 앞 63자로 비교한다
 // 실행(사람): sst tunnel 을 띄운 뒤
 //   cd deployments/lcnine/services && npx sst shell --stage live -- node -e "$(cat ../../../scripts/ops/stock-allocation-contract-preflight.js)"
 //   다른 테넌트 core DB: DB_NAME=<테넌트 core DB> 를 앞에 붙인다(기본 'core').
@@ -36,6 +38,15 @@ function connect() {
   return postgres(process.env.DATABASE_URL, { max: 1 });
 }
 const sql = connect();
+
+const DROPPED_CHECK = 'ck_fulfillment_orders_stock_allocation';
+const DROPPED_FK = 'stock_reservations_fulfillment_order_item_id_fulfillment_order_items_id_fk';
+const DROPPED_INDEXES = [
+  'idx_fulfillment_orders_stock_priority',
+  'idx_stock_reservations_fulfillment_order_item',
+  'idx_stock_reservations_requested_at',
+];
+const NEW_CHECK = 'ck_stock_reservations_status_live';
 
 const CONTRACT_TAG = '20261130151424_drop-legacy-stock-allocation-columns';
 
@@ -78,6 +89,29 @@ const CONTRACT_TAG = '20261130151424_drop-legacy-stock-allocation-columns';
         } else {
           console.log('   ✓ 0 이어야 하는 네 값이 모두 0');
         }
+      }
+
+      const [o] = await tx`
+        SELECT
+          (SELECT COUNT(*) FROM pg_constraint WHERE contype = 'c' AND conname = ${DROPPED_CHECK})::int AS dropped_check,
+          (SELECT COUNT(*) FROM pg_constraint WHERE contype = 'f' AND conname = left(${DROPPED_FK}::text, 63))::int AS dropped_fk,
+          (SELECT COUNT(*) FROM pg_indexes WHERE schemaname = 'public' AND indexname IN ${tx(DROPPED_INDEXES)})::int AS dropped_indexes,
+          (SELECT COUNT(*) FROM pg_constraint WHERE contype = 'c' AND conname = ${NEW_CHECK})::int AS new_check`;
+      if (remaining === 5) {
+        const bad = [];
+        if (o.dropped_check !== 1) bad.push(DROPPED_CHECK);
+        if (o.dropped_fk !== 1) bad.push('지울 FK(stock_reservations → fulfillment_order_items)');
+        if (o.dropped_indexes !== 3) bad.push(`지울 인덱스 3개 중 ${o.dropped_indexes}개`);
+        if (o.new_check !== 0) bad.push(`${NEW_CHECK} 가 이미 있다`);
+        if (bad.length > 0) stop = true;
+        console.log(
+          bad.length === 0
+            ? '⑤ ✓ 지울 객체 다섯(CHECK·FK·인덱스 셋)이 있고 새 CHECK 는 아직 없다'
+            : `⑤ ✗ 마이그가 이름으로 지우는 객체와 어긋난다 — 멈추고 사람에게: ${bad.join(', ')}`,
+        );
+      } else if (remaining === 0) {
+        if (o.new_check !== 1) stop = true;
+        console.log(o.new_check === 1 ? `⑤ ✓ ${NEW_CHECK} 있음` : `⑤ ✗ ${NEW_CHECK} 가 없다`);
       }
 
       const deps = await tx`

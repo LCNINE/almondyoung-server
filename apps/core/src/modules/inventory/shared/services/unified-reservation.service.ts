@@ -69,7 +69,7 @@ export class UnifiedReservationService {
 
   /**
    * 확정 예약 행 + 상자 줄 예약이면 그 줄의 출고주문(출고 테이블은 읽기만 한다).
-   * 칼럼을 이름으로 고른다 — 표 전체를 펼치면 지울 칼럼(3단계 contract)까지 읽게 된다.
+   * 응답 모양을 고정하려고 칼럼을 이름으로 고른다.
    */
   private async confirmedReservationsWhere(
     db: DbTx | DbService<typeof wmsSchema>['db'],
