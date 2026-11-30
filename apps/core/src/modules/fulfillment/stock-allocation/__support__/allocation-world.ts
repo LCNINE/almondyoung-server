@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { and, eq } from 'drizzle-orm';
+import type { AllocationTier } from '../allocate';
 import { DbTx, wmsTables } from '../../../inventory/schema/inventory.schema';
 import {
   seedHolder,
@@ -97,4 +98,21 @@ export async function putInBatch(tx: DbTx, world: World, shipmentId: string): Pr
     .values({ batchNumber: `alloc-${randomUUID()}`, warehouseId: world.warehouseId, pickingMethod: 'individual' })
     .returning();
   await tx.insert(wmsTables.outboundBatchWorkItems).values({ batchId: batch.id, shipmentId });
+}
+
+/** 상자 줄이 달린 출고주문 항목의 배정 순위를 직접 쓴다. */
+export async function setTier(tx: DbTx, box: Box, tier: AllocationTier): Promise<void> {
+  const [line] = await tx
+    .select({ itemId: wmsTables.shipmentLines.fulfillmentOrderItemId })
+    .from(wmsTables.shipmentLines)
+    .where(eq(wmsTables.shipmentLines.id, box.lineId));
+  await tx
+    .update(wmsTables.fulfillmentOrderItems)
+    .set({ allocationTier: tier })
+    .where(eq(wmsTables.fulfillmentOrderItems.id, line.itemId));
+}
+
+/** 상자 줄의 채우는 순서를 직접 쓴다. */
+export async function setFillOrder(tx: DbTx, lineId: string, fillOrder: number): Promise<void> {
+  await tx.update(wmsTables.shipmentLines).set({ fillOrder }).where(eq(wmsTables.shipmentLines.id, lineId));
 }

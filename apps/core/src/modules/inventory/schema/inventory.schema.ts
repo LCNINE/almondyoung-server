@@ -34,6 +34,8 @@ import type {
   CustomerReturnSettlement,
   CustomerReturnSettlementOutcome,
 } from '../../sales-order/customer-return/customer-return.types';
+// 타입만 가져온다 — 배정 함수 파일은 아무것도 import 하지 않아 순환이 생기지 않는다
+import type { AllocationTier } from '../../fulfillment/stock-allocation/allocate';
 
 /*───────────────────────────
  * ENUM DECLARATIONS
@@ -2683,6 +2685,8 @@ export const shipmentLines = pgTable(
       .notNull(),
     qty: integer('qty').notNull(),
     reservedQty: integer('reserved_qty').notNull().default(0),
+    // 같은 (창고, SKU) 안에서 이 줄을 채우는 순서 — 같은 순위 안의 타이브레이크. 0 이면 기본(접수 순)
+    fillOrder: integer('fill_order').notNull().default(0),
     inspectedQty: integer('inspected_qty').notNull().default(0),
     lineVersion: integer('line_version').notNull().default(1),
     createdFromLineId: uuid('created_from_line_id').references((): AnyPgColumn => shipmentLines.id, {
@@ -3619,11 +3623,17 @@ export const fulfillmentOrderItems = pgTable(
     shippedQty: integer('shipped_qty').notNull().default(0),
     canceledQty: integer('canceled_qty').notNull().default(0),
     status: varchar('status', { length: 32 }).notNull().default('pending'),
+    // 재고 배정 순위 — priority(우선) · normal(보통) · low(후순위) · hold(보류)
+    allocationTier: varchar('allocation_tier', { length: 16 }).$type<AllocationTier>().notNull().default('normal'),
 
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
+    ckAllocationTier: check(
+      'ck_fulfillment_order_items_allocation_tier',
+      sql`${t.allocationTier} IN ('priority', 'normal', 'low', 'hold')`,
+    ),
     idxFulfillmentOrder: index('idx_fulfillment_order_items_fo').on(t.fulfillmentOrderId),
     idxSalesOrder: index('idx_fulfillment_order_items_so').on(t.salesOrderId),
     idxSku: index('idx_fulfillment_order_items_sku').on(t.skuId),
@@ -3914,6 +3924,79 @@ export const shipmentOperationMembers = pgTable(
       sql`(${t.beforeManifestVersion} IS NULL OR ${t.beforeManifestVersion} > 0)
         AND (${t.afterManifestVersion} IS NULL OR ${t.afterManifestVersion} > 0)`,
     ),
+  }),
+);
+
+/**
+ * 재고 배정 순위 변경 기록. 행 하나 = 사람이 한 번 내린 «순위 바꾸기» 명령 하나.
+ * 사유 칼럼은 shipment_operations 와 같은 뜻이다. 되돌려 쓰는 일 없는 기록이라 지우지 않는다.
+ */
+export const allocationTierChanges = pgTable(
+  'allocation_tier_changes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    actorId: uuid('actor_id').notNull(),
+    reason: varchar('reason', { length: 500 }).notNull(),
+    reasonCode: varchar('reason_code', { length: 64 }),
+    requestChannel: varchar('request_channel', { length: 32 }),
+    csCaseId: uuid('cs_case_id'),
+    note: text('note'),
+    idempotencyKey: varchar('idempotency_key', { length: 255 }).notNull(),
+    // 미리보기에서 받은 토큰 — 적용 때 같은 계산인지 맞춰 본다
+    previewToken: varchar('preview_token', { length: 64 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    uqIdempotency: unique('uq_allocation_tier_changes_idempotency').on(t.idempotencyKey),
+  }),
+);
+
+/** 순위 변경 하나가 바꾼 출고주문 항목과 그 전후 순위. */
+export const allocationTierChangeItems = pgTable(
+  'allocation_tier_change_items',
+  {
+    changeId: uuid('change_id')
+      .references(() => allocationTierChanges.id, { onDelete: 'cascade' })
+      .notNull(),
+    fulfillmentOrderItemId: uuid('fulfillment_order_item_id')
+      .references(() => fulfillmentOrderItems.id, { onDelete: 'restrict' })
+      .notNull(),
+    fromTier: varchar('from_tier', { length: 16 }).$type<AllocationTier>().notNull(),
+    toTier: varchar('to_tier', { length: 16 }).$type<AllocationTier>().notNull(),
+  },
+  (t) => ({
+    pk: primaryKey(t.changeId, t.fulfillmentOrderItemId),
+    ckFromTier: check(
+      'ck_allocation_tier_change_items_from_tier',
+      sql`${t.fromTier} IN ('priority', 'normal', 'low', 'hold')`,
+    ),
+    ckToTier: check(
+      'ck_allocation_tier_change_items_to_tier',
+      sql`${t.toTier} IN ('priority', 'normal', 'low', 'hold')`,
+    ),
+  }),
+);
+
+/** 순위 변경이 다시 맞춘 결과로 상자 줄의 예약 수량이 바뀐 자국(전후 수량). */
+export const allocationTierChangeEffects = pgTable(
+  'allocation_tier_change_effects',
+  {
+    changeId: uuid('change_id')
+      .references(() => allocationTierChanges.id, { onDelete: 'cascade' })
+      .notNull(),
+    shipmentLineId: uuid('shipment_line_id')
+      .references(() => shipmentLines.id, { onDelete: 'restrict' })
+      .notNull(),
+    shipmentId: uuid('shipment_id').notNull(),
+    skuId: uuid('sku_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    fromQty: integer('from_qty').notNull(),
+    toQty: integer('to_qty').notNull(),
+  },
+  (t) => ({
+    pk: primaryKey(t.changeId, t.shipmentLineId),
+    idxShipment: index('idx_allocation_tier_change_effects_shipment').on(t.shipmentId),
+    ckQtyNonnegative: check('ck_allocation_tier_change_effects_qty', sql`${t.fromQty} >= 0 AND ${t.toQty} >= 0`),
   }),
 );
 
@@ -4734,6 +4817,9 @@ export const wmsTables = {
   carrierTrackingConfirmations,
   shipmentOperations,
   shipmentOperationMembers,
+  allocationTierChanges,
+  allocationTierChangeItems,
+  allocationTierChangeEffects,
   outboundBatchWorkItems,
   pickingPlans,
   pickingPlanMembers,

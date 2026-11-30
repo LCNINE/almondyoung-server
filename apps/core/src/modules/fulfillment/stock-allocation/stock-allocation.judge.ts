@@ -38,7 +38,8 @@ export class StockAllocationJudge {
     const inputs = await readAllocationInputs(trx, keys);
     const current = await readCurrentAllocation(trx, keys);
     const drifts: AllocationDrift[] = inputs.flatMap((input) => diffAllocation(input, current));
-    return summarizeDrift(inputs.length, drifts);
+    const strayReservations = inputs.reduce((sum, input) => sum + input.strays.length, 0);
+    return summarizeDrift(inputs.length, drifts, strayReservations);
   }
 
   /**
@@ -57,8 +58,10 @@ export class StockAllocationJudge {
       new Date(),
     );
 
-    if (summary.driftedLines === 0) {
+    if (summary.driftedLines === 0 && summary.strayReservations === 0) {
       this.logger.log(`재고 배정 판정: 다른 줄 없음 (키 ${summary.checkedKeys}개)`);
+    } else if (summary.driftedLines === 0) {
+      this.logger.warn(`재고 배정 판정: 살아 있지 않은 상자에 남은 예약이 있다 ${JSON.stringify(summary)}`);
     } else {
       this.logger.warn(`재고 배정 판정: 저장된 배정이 함수 결과와 다르다 ${JSON.stringify(summary)}`);
     }

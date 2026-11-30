@@ -112,6 +112,7 @@ export async function loadShipmentAggregate(tx: DbTx, shipmentId: string): Promi
       skuId: wmsTables.shipmentLines.skuId,
       qty: wmsTables.shipmentLines.qty,
       reservedQty: wmsTables.shipmentLines.reservedQty,
+      fillOrder: wmsTables.shipmentLines.fillOrder,
       inspectedQty: wmsTables.shipmentLines.inspectedQty,
       lineVersion: wmsTables.shipmentLines.lineVersion,
       createdFromLineId: wmsTables.shipmentLines.createdFromLineId,

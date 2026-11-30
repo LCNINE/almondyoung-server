@@ -4,8 +4,8 @@ import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { inRollbackTx, makeDb, makeDbService, wireLogistics, Wired } from '../services/__support__';
 import { seedHandedOverOrder } from '../services/__support__/sellmate-handed-over-fixtures';
-import { addOrder, addSku, putInBatch, seedWorld } from './__support__/allocation-world';
-import { readAllocationInputs, readCurrentAllocation } from './allocation-inputs.reader';
+import { addOrder, addSku, putInBatch, seedWorld, setFillOrder, setTier } from './__support__/allocation-world';
+import { readAllocationInputs, readCurrentAllocation, readPinnedQty } from './allocation-inputs.reader';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -100,18 +100,16 @@ describeIfDb('재고 배정 입력 읽기 (DB integration)', () => {
     });
   });
 
-  it('우선할당한 출고주문의 줄은 priority 다', async () => {
+  it('순위는 출고주문 항목의 칼럼에서, 줄 순서는 줄의 칼럼에서 읽는다', async () => {
     await inRollbackTx(db, async (tx) => {
-      const world = await seedWorld(tx, 5);
-      const a = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-01T00:00:00Z' });
-      await tx
-        .update(wmsTables.fulfillmentOrders)
-        .set({ stockAllocation: 'priority' })
-        .where(eq(wmsTables.fulfillmentOrders.id, a.fulfillmentOrderId));
+      const world = await seedWorld(tx, 0);
+      const box = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z' });
+      await setTier(tx, box, 'hold');
+      await setFillOrder(tx, box.lineId, 3);
 
       const [input] = await readAllocationInputs(tx, [world]);
 
-      expect(input.lines[0].tier).toBe('priority');
+      expect(input.lines[0]).toMatchObject({ tier: 'hold', fillOrder: 3 });
     });
   });
 
@@ -147,12 +145,89 @@ describeIfDb('재고 배정 입력 읽기 (DB integration)', () => {
     });
   });
 
-  it('수요 줄이 없는 키는 결과에 없다', async () => {
+  it('키를 주면 수요 줄이 없는 키도 돌려준다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 5);
 
-      expect(await readAllocationInputs(tx, [world])).toEqual([]);
+      expect(await readAllocationInputs(tx, [world])).toEqual([
+        expect.objectContaining({
+          warehouseId: world.warehouseId,
+          skuId: world.skuId,
+          onHand: 5,
+          pinnedQty: 0,
+          freeQty: 5,
+          lines: [],
+          strays: [],
+        }),
+      ]);
       expect(await readAllocationInputs(tx, [])).toEqual([]);
+    });
+  });
+
+  it('키를 안 주면 수요 줄도 떠돌이도 없는 키는 결과에 없다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+
+      const all = await readAllocationInputs(tx);
+
+      expect(all.some((input) => input.warehouseId === world.warehouseId && input.skuId === world.skuId)).toBe(false);
+    });
+  });
+
+  it('취소된 상자의 줄에 남은 확정 예약은 고정분이 아니라 떠돌이다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+      const box = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z' });
+      await tx
+        .update(wmsTables.shipments)
+        .set({ status: 'canceled' })
+        .where(eq(wmsTables.shipments.id, box.shipmentId));
+
+      const [input] = await readAllocationInputs(tx, [world]);
+
+      expect(input).toMatchObject({ pinnedQty: 0, freeQty: 5, lines: [] });
+      expect(input.strays).toEqual([
+        { reservationId: expect.any(String), lineId: box.lineId, shipmentId: box.shipmentId, qty: 2 },
+      ]);
+    });
+  });
+
+  it('키를 안 주면 수요 줄이 없어도 떠돌이가 있는 키는 읽는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+      const box = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z' });
+      await tx
+        .update(wmsTables.shipments)
+        .set({ status: 'canceled' })
+        .where(eq(wmsTables.shipments.id, box.shipmentId));
+
+      const all = await readAllocationInputs(tx);
+
+      const mine = all.find((input) => input.warehouseId === world.warehouseId && input.skuId === world.skuId);
+      expect(mine).toMatchObject({ lines: [], strays: [{ lineId: box.lineId, qty: 2 }] });
+    });
+  });
+
+  it('planned 상자의 확정 예약은 떠돌이가 아니라 고정분이다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+      const box = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z' });
+      await tx.update(wmsTables.shipments).set({ status: 'planned' }).where(eq(wmsTables.shipments.id, box.shipmentId));
+
+      const [input] = await readAllocationInputs(tx, [world]);
+
+      expect(input).toMatchObject({ pinnedQty: 2, freeQty: 3, lines: [], strays: [] });
+    });
+  });
+
+  it('readPinnedQty 는 한 키의 고정분만 준다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 5);
+      const a = await addOrder(tx, wired, world, { qty: 2, discoveredAt: '2026-01-01T00:00:00Z' });
+      await addOrder(tx, wired, world, { qty: 1, discoveredAt: '2026-01-02T00:00:00Z' });
+      await tx.update(wmsTables.shipments).set({ status: 'planned' }).where(eq(wmsTables.shipments.id, a.shipmentId));
+
+      expect(await readPinnedQty(tx, world)).toBe(2);
     });
   });
 

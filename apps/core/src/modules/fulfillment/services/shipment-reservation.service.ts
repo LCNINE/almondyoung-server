@@ -265,11 +265,15 @@ async function lockConfirmedShipmentReservations(shipmentLineIds: readonly strin
  * will subsequently lock a dispatch attempt. Callers may discover their seed
  * line optimistically, but must re-read and validate its identity after this
  * helper returns.
+ *
+ * Returns the locked fulfillment-order-item ids (sorted) — every item in the
+ * connected component, not only the seeds. Their shipments, lines and confirmed
+ * line reservations are locked too.
  */
 export async function lockShipmentConnectedComponentGraph(
   tx: DbTx,
   seedFulfillmentOrderItemIds: readonly string[],
-): Promise<void> {
+): Promise<string[]> {
   const seedIds = [...new Set(seedFulfillmentOrderItemIds)].sort();
   if (seedIds.length === 0) {
     throw new ConflictException('Reservation component has no fulfillment-order-item seed');
@@ -369,6 +373,7 @@ export async function lockShipmentConnectedComponentGraph(
   ) {
     throw new ConflictException('Reservation component changed while acquiring locks; retry the command');
   }
+  return stableFoiIds;
 }
 
 /**
@@ -1174,6 +1179,16 @@ export class ShipmentReservationService {
 
   /** Refresh V2 read models and run the locked-row invariant before commit. `at` = FO 투영·상자 last_updated 시각(기본 지금). */
   async recompute(shipmentId: string, tx: DbTx, at?: Date): Promise<void> {
+    const fulfillmentOrderIds = await this.syncReservationProjection(shipmentId, tx, at);
+    await this.invariant.assertFulfillmentOrders(fulfillmentOrderIds, tx);
+  }
+
+  /**
+   * 불변식 검사 없이 투영만 맞춘다 — 줄 reserved_qty(확정 예약 합)·출고주문 재투영·상자 last_updated. 다시 투영한 출고주문 id 를 돌려준다.
+   * `recompute` 의 앞부분이다. 단독으로는 재고 배정 맞추기가 살아 있지 않은 상자의 떠돌이 예약을 푼 뒤에만 부른다 —
+   * 그 상자의 출고주문 불변식이 이미 깨져 있어도 그 SKU 의 맞추기를 막지 않게(불변식 위반은 야간 대사·판정자가 드러낸다).
+   */
+  async syncReservationProjection(shipmentId: string, tx: DbTx, at?: Date): Promise<string[]> {
     const lines = await tx
       .select({
         id: wmsTables.shipmentLines.id,
@@ -1225,7 +1240,7 @@ export class ShipmentReservationService {
       .update(wmsTables.shipments)
       .set({ lastUpdated: at ?? new Date() })
       .where(eq(wmsTables.shipments.id, shipmentId));
-    await this.invariant.assertFulfillmentOrders(fulfillmentOrderIds, tx);
+    return fulfillmentOrderIds;
   }
 
   private async loadLineContext(shipmentLineId: string, tx: DbTx): Promise<LineContext> {
