@@ -2574,6 +2574,7 @@ export const stockReservations = pgTable(
     statusIdx: index('stock_reservations_status_idx').on(t.status),
     // 재고 배정 입력 읽기의 «그 키의 확정 예약 합»과 떠돌이 문장이 (SKU, 창고) 로 확정 예약만 읽는다. 위 색인은 released 가 대부분이라
     // 크고(측정 L4: 예약 20만 중 확정 1.2만), 계획기가 status 색인으로 DB 의 확정 예약 전부를 읽은 뒤 키로 거르는 쪽을 골랐다.
+    // 키 하나의 수요 줄 예약 합(demand_reserved)은 이 색인이 아니라 줄 색인/상태 색인 쪽이다.
     confirmedSkuWarehouseIdx: index('idx_stock_reservations_confirmed_sku_warehouse')
       .on(t.skuId, t.warehouseId)
       .where(sql`${t.status} = 'confirmed'`),

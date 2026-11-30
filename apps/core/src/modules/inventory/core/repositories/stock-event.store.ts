@@ -73,7 +73,8 @@ type CreateEventInput = {
    */
   deferSellableProjection?: boolean;
   /**
-   * 이 이벤트로 배정이 바뀔 상자를 부르는 쪽이 이미 잠갔다(설계 §10) — 입고 커널이 모든 줄의 상자를 한 번에 잠근 뒤 줄마다 받는다.
+   * 이 이벤트로 배정이 바뀔 상자를 부르는 쪽이 미리 잠갔다(설계 §10, 합친 변화로 어림) — 입고 커널이 모든 줄의 상자를 한 번에 잠근 뒤
+   * 줄마다 받는다. 빗나간 상자는 맞추기가 키 잠금 아래에서 더 잠근다(교착이면 409).
    * 표시가 있으면 이벤트 머리의 상자 잠금(어림 읽기 + 묶음 잠금)을 건너뛴다. 같은 트랜잭션이어야 하므로 `tx` 없이는 던진다.
    */
   allocationBoxesLockedByCaller?: true;
@@ -146,7 +147,7 @@ export class StockEventStore {
         return null;
       }
 
-      // 잠금 순서(설계 §10): 상자 → (SKU, 창고). 이 이벤트로 배정이 바뀔 상자를 재고 잠금보다 먼저 잡는다 —
+      // 잠금 순서(설계 §10): 상자 → (SKU, 창고). 이 이벤트로 배정이 바뀔 상자를 재고 잠금보다 먼저 잡는다(표시가 있으면 부르는 쪽이 이미 했다) —
       // 멱등 재생은 위에서 이미 돌아갔다. 출고(미룸)는 제 상자 묶음을 쥐고 있고 다른 draft 줄의 배정을 바꾸지 않는다.
       if (!input.deferSellableProjection && !input.allocationBoxesLockedByCaller) {
         await this.lockAllocationBoxes(onHandChangesOf(event), trx);

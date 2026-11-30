@@ -8,6 +8,7 @@ import * as ts from 'typescript';
  * (2) 재개봉 리셋·버전 증가 규칙, (3) 커스터디·송장 가드 순서가 다시 호출자마다 복사되어 갈린다.
  * 이 가드는 «커널 밖에서 상자를 insert·delete 하거나, 허용 목록 밖의 키를 update 하거나, 별칭(update·insert·delete 인자로 쓰이거나 export 되는 것)·raw SQL 로 우회하는 곳이
  * 없다»를 지킨다. 허용 목록은 파일 경로 단위다 — 예약 버전·출입 비밀번호 비움·검수 흔적처럼 상태가 아닌 부수 필드만 연다.
+ * raw SQL 의 예외는 하나다 — RSV 가 줄 reserved_qty 투영을 여러 줄 한 문장으로 쓰는 `UPDATE shipment_lines SET reserved_qty = v.qty FROM (VALUES …)` 한 꼴.
  * 커널의 생성 도구 `insertShipment`·`insertShipmentLine`(shipment-lifecycle.ts)은 커널 폴더 밖에서 import(재export 포함)하면 위반이다.
  * 다른 export(`openShipment` 등)는 허용한다.
  * 알려진 한계(잡지 못한다):

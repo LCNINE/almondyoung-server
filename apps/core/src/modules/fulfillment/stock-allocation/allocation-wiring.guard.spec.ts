@@ -20,6 +20,8 @@ import { codeWithoutComments, collectTsFiles } from '../../inventory/arch-spec.h
  *    순위를 바꾸고 맞추지 않는 길이 생기지 않게(설계 §5 «순위 → 새 순위 명령 하나»). 항목 INSERT 때 값을 주는 것은 규칙 3 이 본다.
  * 5. 잠금을 쥔 채 맞추는 `settleLocked(` 를 부르는 파일은 맞추기 자신과 순위 명령뿐이다 — `withAllocationLocks` 의 body 밖에서
  *    부르면 잠금 없이 예약 행을 쓴다(그 약속은 타입이 지키지 못한다).
+ * 6. 상자를 미리 잠갔다는 표시(`allocationBoxesLockedByCaller`)를 쓰는 파일은 원장 저장소·입고 명령·입고 커널뿐이다 —
+ *    표시를 단 원장 쓰기는 이벤트 머리의 상자 잠금을 건너뛰므로, 상자를 미리 잠그지 않은 길이 달면 잠금 순서가 깨진다.
  *
  * 규칙 2·3 은 파일이 아니라 **호출 지점마다** 본다. 한 호출은 다음 가운데 하나면 통과한다:
  *  - 그 호출의 시작 줄 또는 그 위 세 줄 안에 마커가 있다 — 그 줄이 호출을 품은 맨 바깥 함수 안일 때만(다른 함수의 마커는 안 먹는다)
@@ -40,6 +42,7 @@ import { codeWithoutComments, collectTsFiles } from '../../inventory/arch-spec.h
  * - `transitionShipments` 의 `from`·`to` 가 정적으로 풀리지 않으면(변수) `'draft'` 가 들 수 있는 것으로 친다(넓게 잡는다)
  * - 규칙 4 는 `.set(` 의 첫 인자가 객체 리터럴일 때 그 안의 `allocationTier` 키만 본다 — 변수에 담아 넘긴 객체, raw SQL 의
  *   테이블 이름 보간 뒤에 갈라진 `SET`, `WHERE` 뒤의 비교는 보지 않는다
+ * - 규칙 6 은 파일 단위다 — 허용한 파일 안에 표시를 다는 다른 호출이 생겨도 못 본다
  */
 const SRC = join(__dirname, '../../..');
 /** 상자 커널을 정의하는 파일 — 규칙 2·3 의 호출 검사에서 뺀다 */

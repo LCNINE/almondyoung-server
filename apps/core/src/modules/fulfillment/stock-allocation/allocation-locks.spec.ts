@@ -27,6 +27,7 @@ const noEstimate = () => Promise.resolve([] as string[]);
 
 describe('withAllocationLocks — 교착은 다시 하지 않는다', () => {
   it("savepoint 안 교착이면 곧바로 busyReason 'deadlock'", async () => {
+    // 두 번째 'run' 단계는 지우지 않는다 — 다시 시도가 되살아나면 body 가 불려 이 테스트가 빨개진다
     const { tx, transaction } = fakeTx([deadlock(), 'run']);
     const body = jest.fn();
     const failure = await withAllocationLocks(tx, [], noEstimate, body).catch((error: unknown) => error);

@@ -154,7 +154,8 @@ export class InboundReceiptKernel {
           reason: input.reason,
           journalId: journal.id,
           idempotencyKey: item.eventKey,
-          // 위에서 모든 줄의 상자를 한 번에 잠갔다 — 이벤트마다 어림 읽기 + 묶음 잠금을 또 하지 않는다
+          // 위에서 모든 줄의 상자를 한 번에 미리 잠갔다(합친 변화로 어림) — 이벤트마다 어림 읽기 + 묶음 잠금을 또 하지 않는다.
+          // 빗나간 상자는 맞추기가 키 잠금 아래에서 더 잠근다(교착이면 409)
           allocationBoxesLockedByCaller: true,
         },
         tx,
