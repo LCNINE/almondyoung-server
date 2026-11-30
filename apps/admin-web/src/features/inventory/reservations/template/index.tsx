@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
-  useReservationsBySku,
   useReservationsByTarget,
   useReservationSummary,
 } from '@/lib/services/inventory';
@@ -15,16 +14,12 @@ import type { ReservationTargetType } from '@/lib/types/dto/inventory';
 import { ReservationsTable } from '../components/reservations-table';
 import { ReservationSummaryTable } from '../components/summary-table';
 import { ReconcileReservationsButton } from '../components/reconcile-reservations-button';
+import { SkuReservationSearch } from '../components/sku-reservation-search';
 
 type SearchMode = 'sku' | 'target' | 'summary';
 
 export default function ReservationsTemplate() {
   const [mode, setMode] = useState<SearchMode>('sku');
-
-  const [skuId, setSkuId] = useState('');
-  const [skuWarehouseId, setSkuWarehouseId] = useState('');
-  const [committedSkuId, setCommittedSkuId] = useState('');
-  const [committedSkuWarehouseId, setCommittedSkuWarehouseId] = useState('');
 
   const [targetType, setTargetType] =
     useState<ReservationTargetType>('FULFILLMENT_ORDER');
@@ -37,17 +32,10 @@ export default function ReservationsTemplate() {
   const [committedSummaryWarehouseId, setCommittedSummaryWarehouseId] =
     useState('');
 
-  const { data: skuReservations = [], isLoading: isSkuLoading } =
-    useReservationsBySku(committedSkuId, committedSkuWarehouseId || undefined);
   const { data: targetReservations = [], isLoading: isTargetLoading } =
     useReservationsByTarget(committedTargetType, committedTargetId);
   const { data: summaryData = [], isLoading: isSummaryLoading } =
     useReservationSummary(committedSummaryWarehouseId);
-
-  const handleSkuSearch = () => {
-    setCommittedSkuId(skuId);
-    setCommittedSkuWarehouseId(skuWarehouseId);
-  };
 
   const handleTargetSearch = () => {
     setCommittedTargetType(targetType);
@@ -88,38 +76,6 @@ export default function ReservationsTemplate() {
         </div>
 
         <div className="mt-4">
-          {mode === 'sku' && (
-            <div className="flex items-end gap-3 mb-4">
-              <div className="space-y-1">
-                <Label className="text-xs">SKU ID</Label>
-                <Input
-                  value={skuId}
-                  onChange={(e) => setSkuId(e.target.value)}
-                  placeholder="SKU ID 입력"
-                  className="w-64"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleSkuSearch();
-                  }}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">창고 ID (선택)</Label>
-                <Input
-                  value={skuWarehouseId}
-                  onChange={(e) => setSkuWarehouseId(e.target.value)}
-                  placeholder="창고 ID 입력"
-                  className="w-48"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleSkuSearch();
-                  }}
-                />
-              </div>
-              <Button size="sm" onClick={handleSkuSearch}>
-                검색
-              </Button>
-            </div>
-          )}
-
           {mode === 'target' && (
             <div className="flex items-end gap-3 mb-4">
               <div className="space-y-1">
@@ -175,9 +131,9 @@ export default function ReservationsTemplate() {
         </div>
       </div>
 
-      {mode === 'sku' && (
-        <ReservationsTable data={skuReservations} isLoading={isSkuLoading} />
-      )}
+      <div hidden={mode !== 'sku'}>
+        <SkuReservationSearch />
+      </div>
       {mode === 'target' && (
         <ReservationsTable
           data={targetReservations}
