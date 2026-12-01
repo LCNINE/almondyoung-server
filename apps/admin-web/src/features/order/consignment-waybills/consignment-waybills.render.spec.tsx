@@ -1,0 +1,253 @@
+/** @jest-environment jsdom */
+import * as React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { CustomError } from '@/lib/api/customError';
+import type {
+  ConsignmentWaybillPage,
+  ConsignmentWaybillQuery,
+} from '@/lib/api/domains/orders/carrier-tracking.client';
+import ConsignmentWaybillsTemplate from './template';
+
+const mockWaybills = jest.fn<
+  Promise<ConsignmentWaybillPage>,
+  [ConsignmentWaybillQuery]
+>();
+const mockHolders = jest.fn();
+const mockGranted = new Set<string>();
+
+jest.mock('@/lib/api/domains/orders/carrier-tracking.client', () => ({
+  carrierTrackingClient: {
+    holderWaybills: (query: ConsignmentWaybillQuery) => mockWaybills(query),
+  },
+}));
+
+jest.mock('@/lib/api/domains/inventory/holders.client', () => ({
+  holdersClient: { list: (filters: unknown) => mockHolders(filters) },
+}));
+
+jest.mock('@/hooks/use-permission', () => ({
+  useCan: (keys: string[]) => ({
+    status: 'ready',
+    allowed: keys.some((key) => mockGranted.has(key)),
+  }),
+}));
+
+const HOLDER = { id: 'h-1', name: '위탁 업체 가', isOurAsset: false };
+
+const page = (
+  over: Partial<ConsignmentWaybillPage> = {}
+): ConsignmentWaybillPage => ({
+  rows: [
+    {
+      dispatchAttemptId: 'a1',
+      attemptNo: 1,
+      shipmentId: 'aaaaaaaa-0000-4000-8000-000000000001',
+      shipmentStatus: 'shipped',
+      carrier: 'hanjin',
+      trackingNo: '100000000001',
+      dispatchedAt: '2026-01-05T03:00:00.000Z',
+      number: { state: 'old', reason: 'recalled' },
+      pickup: 'scanned',
+    },
+    {
+      dispatchAttemptId: 'a2',
+      attemptNo: 2,
+      shipmentId: 'aaaaaaaa-0000-4000-8000-000000000001',
+      shipmentStatus: 'shipped',
+      carrier: 'hanjin',
+      trackingNo: '100000000002',
+      dispatchedAt: '2026-01-06T03:00:00.000Z',
+      number: { state: 'current' },
+      pickup: 'unknown',
+    },
+  ],
+  mixed: [
+    {
+      shipmentId: 'bbbbbbbb-0000-4000-8000-000000000002',
+      reason: 'mixed_holder',
+    },
+  ],
+  total: 2,
+  from: '2026-01-01T00:00:00+09:00',
+  to: '2026-01-08T00:00:00+09:00',
+  limit: 50,
+  offset: 0,
+  ...over,
+});
+
+function renderScreen() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ConsignmentWaybillsTemplate />
+    </QueryClientProvider>
+  );
+}
+
+async function search(user: ReturnType<typeof userEvent.setup>) {
+  await user.selectOptions(await screen.findByLabelText('화주'), HOLDER.id);
+  await user.click(screen.getByRole('button', { name: '조회' }));
+}
+
+beforeEach(() => {
+  mockWaybills.mockReset();
+  mockHolders.mockReset();
+  mockHolders.mockResolvedValue({
+    data: [HOLDER],
+    total: 1,
+    page: 1,
+    limit: 100,
+  });
+  mockGranted.clear();
+  mockGranted.add('inventory.stock.read');
+  mockGranted.add('fulfillment.shipment.read');
+});
+
+it('조회를 누르기 전에는 송장을 부르지 않고 그렇다고 말한다', async () => {
+  renderScreen();
+
+  await screen.findByLabelText('화주');
+  expect(screen.getByText(/«조회»를 눌러 주세요/)).toBeTruthy();
+  expect(mockWaybills).not.toHaveBeenCalled();
+  expect(mockHolders).toHaveBeenCalledWith({ isOurAsset: false, limit: 100 });
+});
+
+it('고른 화주·한국 시간 기간·첫 쪽으로 부르고, 현재/옛 번호와 접수 미확인·섞인 상자를 나눠 보인다', async () => {
+  const user = userEvent.setup();
+  mockWaybills.mockResolvedValue(page());
+  renderScreen();
+
+  fireEvent.change(screen.getByLabelText('출고일 시작'), {
+    target: { value: '2026-01-01' },
+  });
+  fireEvent.change(screen.getByLabelText('출고일 끝'), {
+    target: { value: '2026-01-07' },
+  });
+  await search(user);
+
+  expect(mockWaybills).toHaveBeenCalledWith({
+    holderId: HOLDER.id,
+    from: '2026-01-01T00:00:00+09:00',
+    to: '2026-01-08T00:00:00+09:00',
+    limit: 50,
+    offset: 0,
+  });
+  expect(await screen.findByText('현재 번호')).toBeTruthy();
+  expect(screen.getByText('옛 번호 · 출고를 되돌림')).toBeTruthy();
+  expect(screen.getByText('접수 미확인')).toBeTruthy();
+  expect(screen.getByRole('note').textContent).toContain('상자 bbbbbbbb');
+  expect(
+    screen.getByText(/위탁 업체 가 · 2026-01-01 ~ 2026-01-07/)
+  ).toBeTruthy();
+});
+
+it('권한 거절을 0건처럼 보이지 않는다', async () => {
+  const user = userEvent.setup();
+  mockWaybills.mockRejectedValue(
+    new CustomError({ message: 'Forbidden', statusCode: 403 })
+  );
+  renderScreen();
+
+  await search(user);
+
+  expect((await screen.findByRole('alert')).textContent).toContain('권한');
+  expect(screen.queryByText('이 기간에 출고한 상자가 없어요.')).toBeNull();
+});
+
+it('없는 화주는 다시 고르라고 말한다', async () => {
+  const user = userEvent.setup();
+  mockWaybills.mockRejectedValue(
+    new CustomError({ message: 'Not Found', statusCode: 404 })
+  );
+  renderScreen();
+
+  await search(user);
+
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    '화주를 찾지 못했어요'
+  );
+});
+
+it('기간 안 상자가 없으면 0건을 말한다', async () => {
+  const user = userEvent.setup();
+  mockWaybills.mockResolvedValue(page({ rows: [], mixed: [], total: 0 }));
+  renderScreen();
+
+  await search(user);
+
+  expect(
+    await screen.findByText('이 기간에 출고한 상자가 없어요.')
+  ).toBeTruthy();
+});
+
+it('31일을 넘는 기간은 부르지 않고 고치라고 말한다', async () => {
+  const user = userEvent.setup();
+  renderScreen();
+
+  fireEvent.change(screen.getByLabelText('출고일 시작'), {
+    target: { value: '2026-01-01' },
+  });
+  fireEvent.change(screen.getByLabelText('출고일 끝'), {
+    target: { value: '2026-02-01' },
+  });
+  await search(user);
+
+  expect(screen.getByRole('alert').textContent).toContain('31일');
+  expect(mockWaybills).not.toHaveBeenCalled();
+});
+
+it('다음 쪽을 부르는 동안 앞 쪽 번호를 새 쪽처럼 보이지 않는다', async () => {
+  const user = userEvent.setup();
+  let resolveNext: (value: ConsignmentWaybillPage) => void = () => undefined;
+  mockWaybills
+    .mockResolvedValueOnce(page({ total: 120 }))
+    .mockImplementationOnce(
+      () =>
+        new Promise<ConsignmentWaybillPage>((resolve) => {
+          resolveNext = resolve;
+        })
+    );
+  renderScreen();
+
+  await search(user);
+  await screen.findByText('100000000002');
+  await user.click(screen.getByRole('button', { name: '다음' }));
+
+  expect(mockWaybills).toHaveBeenLastCalledWith(
+    expect.objectContaining({ offset: 50 })
+  );
+  expect(await screen.findByText('불러오는 중…')).toBeTruthy();
+  expect(screen.queryByText('100000000002')).toBeNull();
+
+  resolveNext(page({ total: 120, offset: 50, rows: [], mixed: [] }));
+
+  expect(await screen.findByText(/이 쪽에는 상자가 없어요/)).toBeTruthy();
+});
+
+it('화주 목록 권한이 없으면 화주를 부르지 않고 어느 권한인지 말한다', async () => {
+  mockGranted.delete('inventory.stock.read');
+  renderScreen();
+
+  expect(screen.getByText(/화주 목록을 볼 권한\(재고 조회\)/)).toBeTruthy();
+  expect(
+    (screen.getByRole('button', { name: '조회' }) as HTMLButtonElement).disabled
+  ).toBe(true);
+  expect(mockHolders).not.toHaveBeenCalled();
+});
+
+it('같은 조건으로 다시 조회하면 지금 값을 다시 받는다', async () => {
+  const user = userEvent.setup();
+  mockWaybills.mockResolvedValue(page());
+  renderScreen();
+
+  await search(user);
+  await screen.findByText('100000000002');
+  await user.click(screen.getByRole('button', { name: '조회' }));
+
+  await waitFor(() => expect(mockWaybills).toHaveBeenCalledTimes(2));
+});

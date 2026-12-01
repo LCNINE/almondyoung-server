@@ -79,6 +79,8 @@ export const SCREEN_ACCESS: Readonly<Record<string, ScreenAccess>> = {
   '/order/outbound-batches': any('fulfillment.shipment.read'),
   '/order/direct-ship': any('fulfillment.order.read'),
   '/order/consolidation': any('fulfillment.shipment.read'),
+  // 화주 고르기(재고 조회)는 화면 안에서 따로 판정한다
+  '/order/consignment-waybills': any('fulfillment.shipment.read'),
   '/order/delivery-messages': any('order.order.read'),
   '/order/location-optimization': any('fulfillment.order.read'),
 
