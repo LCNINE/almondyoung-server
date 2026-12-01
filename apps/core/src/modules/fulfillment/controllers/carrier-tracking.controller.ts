@@ -8,9 +8,10 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   UnauthorizedException,
 } from '@nestjs/common';
-import { ApiHeader, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiHeader, ApiOkResponse, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { RequirePermission, User } from '@app/authorization';
 import { CarrierTrackingService } from '../carrier-tracking/carrier-tracking.service';
 import {
@@ -20,6 +21,7 @@ import {
   CarrierTrackingSummaryDto,
   ConfirmCarrierTrackingDto,
 } from '../carrier-tracking/dto/carrier-tracking.dto';
+import { ConsignmentWaybillPageDto, ConsignmentWaybillQueryDto } from '../carrier-tracking/dto/consignment-waybill.dto';
 
 type AuthenticatedUser = { id?: string; userId?: string; sub?: string } | undefined;
 
@@ -51,6 +53,20 @@ export class CarrierTrackingController {
   @ApiOkResponse({ type: CarrierTrackingShipmentDto })
   forShipment(@Param('shipmentId', new ParseUUIDPipe()) shipmentId: string): Promise<CarrierTrackingShipmentDto> {
     return this.service.forShipment(shipmentId);
+  }
+
+  @RequirePermission('fulfillment.shipment.read')
+  @Get('holders/:holderId/waybills')
+  @ApiOperation({ summary: '위탁 화주 상자별 출고 송장 — 지금 번호·옛 번호와 택배사 접수 확인' })
+  @ApiOkResponse({ type: ConsignmentWaybillPageDto })
+  @ApiResponse({ status: 400, description: '화주 id·기간·페이지 값이 올바르지 않습니다.' })
+  @ApiResponse({ status: 403, description: '출고 작업 조회 권한이 없습니다.' })
+  @ApiResponse({ status: 404, description: '화주를 찾을 수 없습니다.' })
+  consignmentWaybills(
+    @Param('holderId', new ParseUUIDPipe()) holderId: string,
+    @Query() query: ConsignmentWaybillQueryDto,
+  ): Promise<ConsignmentWaybillPageDto> {
+    return this.service.consignmentWaybills(holderId, query);
   }
 
   @RequirePermission('fulfillment.warehouse.operate')
