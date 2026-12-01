@@ -1282,6 +1282,13 @@
       "when": 1796051664110,
       "tag": "20261130151424_drop-legacy-stock-allocation-columns",
       "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "7",
+      "when": 1796091040415,
+      "tag": "20261201021040_add-sales-order-exports",
+      "breakpoints": true
     }
   ]
 }

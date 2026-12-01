@@ -50,6 +50,13 @@ import { DeliveryMessageController } from './delivery-message/delivery-message.c
 import { DeliveryMessagePhraseManager } from './delivery-message/delivery-message-phrase.manager';
 import { DeliveryMessageReader } from './delivery-message/delivery-message.reader';
 import { DeliveryMessageService } from './delivery-message/delivery-message.service';
+import { OrderWorkViewController } from './order-work-view/order-work-view.controller';
+import { OrderWorkViewReader } from './order-work-view/order-work-view.reader';
+import { OrderWorkViewService } from './order-work-view/order-work-view.service';
+import { SalesOrderExportController } from './sales-order-export/sales-order-export.controller';
+import { SalesOrderExportManager } from './sales-order-export/sales-order-export.manager';
+import { SalesOrderExportReader } from './sales-order-export/sales-order-export.reader';
+import { SalesOrderExportService } from './sales-order-export/sales-order-export.service';
 import { OrderCancellation } from './order-cancellation/order-cancellation';
 import { OrderCancellationReader } from './order-cancellation/order-cancellation.reader';
 import { INTERNAL_KEY_ENV } from '@app/authorization';
@@ -125,6 +132,8 @@ import { SalesOrderLookupService } from './internal/sales-order-lookup.service';
     CustomerReturnsController,
     CustomerReturnReceivingController,
     DeliveryMessageController,
+    OrderWorkViewController,
+    SalesOrderExportController,
     OrderEventsConsumer,
     // 채널 대사(#1016 45번)의 묶음 조회 — 호출자는 channel-adapter
     SalesOrdersInternalController,
@@ -169,6 +178,11 @@ import { SalesOrderLookupService } from './internal/sales-order-lookup.service';
     DeliveryMessagePhraseManager,
     DeliveryMessageReader,
     DeliveryMessageService,
+    OrderWorkViewReader,
+    OrderWorkViewService,
+    SalesOrderExportReader,
+    SalesOrderExportManager,
+    SalesOrderExportService,
 
     // 채널 대사(#1016 45번)의 묶음 조회 — 호출자는 channel-adapter
     SalesOrderLookupReader,

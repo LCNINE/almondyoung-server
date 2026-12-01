@@ -37,6 +37,7 @@ const READ_VIA_WRITE_VERB: Record<string, string> = {
   'core POST /versions/:versionId/pricing/calculate': '가격을 계산해 돌려줄 뿐 저장하지 않는다',
   'core POST /matchings/variants/:variantId/sku-lookup': '본문 조건으로 조회한다',
   'core POST /matchings/variants/batch': '여러 변형을 한 번에 조회한다',
+  'core POST /sales-orders/work-view': '여러 주문의 매칭·상자·재고를 한 번에 조회한다',
   'core POST /waybills/sender-preview': '고른 상자의 송장 보내는 분을 조회만 한다 — 발급하지 않는다',
   'core POST /allocation-tiers/preview': '순위 변경 미리보기 — 대상 묶음이 본문이라 POST 다. 저장하지 않는다',
   'core POST /inventory/labels/locations': '라벨 ZPL 을 만들어 돌려줄 뿐 저장하지 않는다(#1281)',
@@ -57,6 +58,8 @@ const READ_VIA_WRITE_VERB: Record<string, string> = {
 const NON_READ_GET: Record<string, string> = {
   'core GET /admin/print-catalog/:kind/options': '게시 모달이 고르는 와우프레스 옵션 — 게시(쓰기)와 같은 문이다',
   'core GET /direct-ship/handoffs/:handoffId/sheet': '내보내기다 — 입점사 시트 다시 받기',
+  'core GET /sales-order-exports': '내보내기 권한자 자신의 내보내기 작업 목록이다',
+  'core GET /sales-order-exports/:id/rows': '내보내기다. 자기 작업의 주문 줄만 받는다',
   'core GET /shipment-recall-operations/:operationId': '회수 작업 상태 — 회수 권한자의 작업 화면',
   'core GET /admin/customer-return-receiving':
     '창고 반품 도착·검수 작업 화면의 목록 — 도착·검수 쓰기와 같은 문이다(K8 PR7b N2, 창고 작업자엔 order.claim.read 가 없다)',

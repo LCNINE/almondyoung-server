@@ -1,5 +1,5 @@
-import { sql, type SQL, type SQLWrapper } from 'drizzle-orm';
-import { type CancellationShipmentPhase, wmsTables } from '../../inventory/schema/inventory.schema';
+import { eq, inArray, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
+import { type CancellationShipmentPhase, type DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { CONFIRMED_LINE_RESERVATION_WHERE } from '../../fulfillment/order-progress/shipment-reservation-totals.sql';
 import { claimTotalsBySkuSql, heldCustomerReturnLinesSql } from './claim-quantities.sql';
 
@@ -245,4 +245,24 @@ export function lineSkuQuantitiesSql(salesOrderScope: SQL): SQL {
         on claim.sales_order_line_id = sku_key.sales_order_line_id
        and claim.sku_id = sku_key.sku_id
   `;
+}
+
+/** 주문들의 취소 줄과 그 취소가 언제 왜 있었는지. 수량은 싣지 않는다(수량은 `lineCanceledQuantitySql`) */
+export async function cancelledLineEvents(tx: DbTx, salesOrderIds: string[]) {
+  const c = wmsTables.salesOrderCancellations;
+  const cl = wmsTables.salesOrderCancellationLines;
+
+  return tx
+    .select({
+      id: cl.id,
+      salesOrderId: cl.salesOrderId,
+      salesOrderLineId: cl.salesOrderLineId,
+      shipmentPhase: cl.shipmentPhase,
+      reasonCode: c.reasonCode,
+      cancelledBy: c.cancelledBy,
+      occurredAt: c.occurredAt,
+    })
+    .from(cl)
+    .innerJoin(c, eq(c.id, cl.cancellationId))
+    .where(inArray(cl.salesOrderId, salesOrderIds));
 }

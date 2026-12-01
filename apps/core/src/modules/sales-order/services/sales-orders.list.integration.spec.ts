@@ -453,4 +453,20 @@ describeIfDb('SalesOrdersService.list — server-side filters (DB integration, r
       expect(res.lineTotal).toBe(3);
     });
   });
+
+  it('sort=oldest 는 먼저 들어온 주문부터 돌려준다', async () => {
+    await run(async (tx, svc, tag) => {
+      const ids = [
+        await insertOrder(tx, { channelOrderId: `${tag}-1` }),
+        await insertOrder(tx, { channelOrderId: `${tag}-2` }),
+      ].sort();
+
+      // 한 트랜잭션의 createdAt 은 같아 id 2차 정렬이 순서를 정한다
+      const oldest = await listByKeyword(svc, tx, { keyword: tag, sort: 'oldest' });
+      const newest = await listByKeyword(svc, tx, { keyword: tag });
+
+      expect(oldest.data.map((d) => d.id)).toEqual(ids);
+      expect(newest.data.map((d) => d.id)).toEqual([...ids].reverse());
+    });
+  });
 });
