@@ -12,6 +12,7 @@ import {
   readLabelPrinter,
   type PrintRaw,
 } from '../../core/hardware/print/labelPrinter';
+import { PrinterFailureDetail } from '../../core/hardware/print/PrinterFailureDetail';
 import { confirmLabelPrinted, fetchWaybillLabel, labelErrorMessage, printOneLabel } from './waybillLabel';
 
 type Status = { kind: 'ok' | 'error'; text: string; detail?: string };
@@ -88,7 +89,7 @@ export function ReprintLabelButton({
       {status && (
         <p role={status.kind === 'error' ? 'alert' : 'status'} className="text-sm">
           {status.text}
-          {status.detail && <span className="block text-xs text-gray-500">{status.detail}</span>}
+          {status.detail !== undefined && <PrinterFailureDetail detail={status.detail} />}
         </p>
       )}
     </div>

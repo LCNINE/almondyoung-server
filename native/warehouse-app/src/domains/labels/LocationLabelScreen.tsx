@@ -14,11 +14,13 @@ import { encodeCode128B } from '../../station/code128';
 import {
   NO_LABEL_PRINTER_MESSAGE,
   PRINTER_FAILURE_MESSAGE,
+  driverRefusalText,
   printerNameOf,
   readPrinter,
   printRawLabel,
   type PrintRaw,
 } from '../../core/hardware/print/labelPrinter';
+import { PrinterFailureDetail } from '../../core/hardware/print/PrinterFailureDetail';
 import { useLocationSearch } from '../warehouse/useLocationSearch';
 import { WarehousePicker } from '../warehouse/WarehousePicker';
 import { fetchLocationLabels, skipReasonText, type LabelBatch } from './labelApi';
@@ -377,8 +379,8 @@ function OutcomeText({ outcome }: { outcome: Outcome }) {
     case 'printer-error':
       return (
         <p role="alert" className="text-[13px] text-[#aa4037]">
-          {PRINTER_FAILURE_MESSAGE}
-          <span className="block text-xs text-[#71717a]">{r.detail}</span>
+          {driverRefusalText(r.detail) === null && PRINTER_FAILURE_MESSAGE}
+          <PrinterFailureDetail detail={r.detail} />
         </p>
       );
     case 'nothing':

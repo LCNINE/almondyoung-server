@@ -6,9 +6,11 @@ import { Button } from '../../core/design/Button';
 import {
   NO_LABEL_PRINTER_MESSAGE,
   PRINTER_FAILURE_MESSAGE,
+  driverRefusalText,
   printRawLabel,
   type PrintRaw,
 } from '../../core/hardware/print/labelPrinter';
+import { PrinterFailureDetail } from '../../core/hardware/print/PrinterFailureDetail';
 import { useSkuDetail } from '../inventory/useSkuDetail';
 import { fetchSkuLabels, skipReasonText, type LabelBatch, type SkuLabelSize } from './labelApi';
 import { SKU_LABEL_SIZE_KEY, usePrintLabels, type PrintResult } from './usePrintLabels';
@@ -136,8 +138,8 @@ function OutcomeText({ outcome }: { outcome: Outcome }) {
     case 'printer-error':
       return (
         <p role="alert" className="text-sm text-red-600">
-          {PRINTER_FAILURE_MESSAGE}
-          <span className="block text-xs text-gray-500">{r.detail}</span>
+          {driverRefusalText(r.detail) === null && PRINTER_FAILURE_MESSAGE}
+          <PrinterFailureDetail detail={r.detail} />
         </p>
       );
     case 'nothing':

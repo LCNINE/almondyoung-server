@@ -11,7 +11,7 @@ import { ApiClientProvider } from '../../core/data/ApiClientProvider';
 import { createMemoryPrefs } from '../../core/data/devicePrefs';
 import type { ApiClient } from '../../core/data/httpClient';
 import type { Session } from '../../core/auth/session';
-import { BARCODE_LABEL_PRINTER_KEY } from '../../core/hardware/print/labelPrinter';
+import { BARCODE_LABEL_PRINTER_KEY, PrinterError } from '../../core/hardware/print/labelPrinter';
 import { LocationLabelScreen } from './LocationLabelScreen';
 import type { LabelBatch } from './labelApi';
 
@@ -58,7 +58,7 @@ function BusProbe() {
   return null;
 }
 
-function setup(batch: LabelBatch = OK) {
+function setup(batch: LabelBatch = OK, printImpl?: () => Promise<void>) {
   const labelCalls: unknown[] = [];
   const request = vi.fn(async (o: { path: string; body?: unknown }) => {
     if (o.path.startsWith('/locations/warehouses/w-1/racks')) return RACKS;
@@ -83,7 +83,7 @@ function setup(batch: LabelBatch = OK) {
     [BARCODE_LABEL_PRINTER_KEY]: 'spooler://TX400',
     'almondwms.warehouse': JSON.stringify({ id: 'w-1', name: '본창고' }),
   });
-  const print = vi.fn(async () => {});
+  const print = vi.fn(printImpl ?? (async () => {}));
   const rootRoute = createRootRoute();
   const index = createRoute({
     getParentRoute: () => rootRoute,
@@ -315,5 +315,34 @@ describe('LocationLabelScreen', () => {
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
     await screen.findByText('라벨 4장을 보냈어요');
     expect(print).toHaveBeenCalledTimes(1);
+  });
+
+  it('프린터 실패는 현장 문장만 보이고 원문은 보이지 않는다', async () => {
+    setup(OK, async () => {
+      throw new PrinterError('OpenPrinterW failed: 1801');
+    });
+    await pickRack();
+    await waitFor(() => expect(screen.getByRole('button', { name: '랙 전체 출력' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: '랙 전체 출력' }));
+
+    const alert = await screen.findByRole('alert');
+
+    expect(alert).toHaveTextContent('프린터로 보내지 못했어요');
+    expect(alert).toHaveTextContent('이 이름의 프린터를 Windows 에서 찾지 못했어요');
+    expect(alert).not.toHaveTextContent('OpenPrinterW');
+  });
+
+  it('보내다 끊기면 종이를 먼저 확인하라고 안내한다', async () => {
+    setup(OK, async () => {
+      throw new PrinterError('EndDoc failed: 1804');
+    });
+    await pickRack();
+    await waitFor(() => expect(screen.getByRole('button', { name: '랙 전체 출력' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: '랙 전체 출력' }));
+
+    const alert = await screen.findByRole('alert');
+
+    expect(alert).toHaveTextContent('일부가 나왔을 수 있으니 종이를 먼저 확인');
+    expect(alert).not.toHaveTextContent('EndDoc');
   });
 });
