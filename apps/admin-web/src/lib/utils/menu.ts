@@ -266,6 +266,11 @@ const allMenus: MainMenu[] = [
             path: '/order/stall-board',
           },
           {
+            id: 'consignment-waybills',
+            title: '위탁 송장 조회',
+            path: '/order/consignment-waybills',
+          },
+          {
             id: 'print-orders',
             title: '와우프레스 발주',
             path: '/order/print-orders',

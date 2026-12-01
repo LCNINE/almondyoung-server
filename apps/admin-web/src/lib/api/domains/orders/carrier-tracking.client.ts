@@ -71,6 +71,44 @@ export interface ConfirmCarrierTrackingRequest {
   expectedConfirmationId: string | null;
 }
 
+export interface ConsignmentWaybillRow {
+  dispatchAttemptId: string;
+  attemptNo: number;
+  shipmentId: string;
+  shipmentStatus: string;
+  carrier: string;
+  trackingNo: string;
+  dispatchedAt: string;
+  number: {
+    state: 'current' | 'old';
+    reason?: 'recalled' | 'waybill_not_used';
+  };
+  pickup: 'scanned' | 'unknown';
+}
+
+export interface ConsignmentMixedShipment {
+  shipmentId: string;
+  reason: 'mixed_holder' | 'mixed_mode';
+}
+
+export interface ConsignmentWaybillPage {
+  rows: ConsignmentWaybillRow[];
+  mixed: ConsignmentMixedShipment[];
+  total: number;
+  from: string;
+  to: string;
+  limit: number;
+  offset: number;
+}
+
+export interface ConsignmentWaybillQuery {
+  holderId: string;
+  from: string;
+  to: string;
+  limit: number;
+  offset: number;
+}
+
 const BASE = `${ALMONDYOUNG_API_BASE_URL}/carrier-tracking`;
 const attemptPath = (id: string) =>
   `${BASE}/attempts/${encodeURIComponent(id)}`;
@@ -87,6 +125,24 @@ export const carrierTrackingClient = {
   ): Promise<{ items: CarrierTrackingItem[] }> =>
     (await client.get(`${BASE}/shipments/${encodeURIComponent(shipmentId)}`))
       .data,
+
+  holderWaybills: async ({
+    holderId,
+    ...page
+  }: ConsignmentWaybillQuery): Promise<ConsignmentWaybillPage> => {
+    const params = new URLSearchParams({
+      from: page.from,
+      to: page.to,
+      limit: String(page.limit),
+      offset: String(page.offset),
+    });
+
+    return (
+      await client.get(
+        `${BASE}/holders/${encodeURIComponent(holderId)}/waybills?${params}`
+      )
+    ).data;
+  },
 
   recheck: async (
     dispatchAttemptId: string

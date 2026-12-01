@@ -1,9 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { holdersClient } from '@/lib/api/domains/inventory/holders.client';
+import { isCustomError } from '@/lib/api/customError';
 import {
   carrierTrackingClient,
   type ConfirmCarrierTrackingRequest,
+  type ConsignmentWaybillQuery,
 } from '@/lib/api/domains/orders/carrier-tracking.client';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
+import { inventoryQueryKeys } from '../inventory/query-keys';
 import { orderQueryKeys } from './query-keys';
 
 // 출고 키 아래에 둔다 — 되돌리기처럼 상자를 바꾸는 명령이 이 목록도 다시 읽게 한다
@@ -13,7 +17,46 @@ const keys = {
   attention: () => [...keys.all, 'attention'] as const,
   shipment: (shipmentId: string) =>
     [...keys.all, 'shipment', shipmentId] as const,
+  consignment: (query: ConsignmentWaybillQuery) =>
+    [...keys.all, 'consignment', query] as const,
 };
+
+const CONSIGNMENT_HOLDERS = { isOurAsset: false, limit: 100 } as const;
+
+// 입력·권한·없는 화주는 다시 불러도 같은 답이라 되풀이하지 않는다
+const retryUnlessClientError = (failureCount: number, error: unknown) =>
+  !(
+    isCustomError(error) &&
+    error.statusCode >= 400 &&
+    error.statusCode < 500
+  ) && failureCount < 2;
+
+/** 위탁(우리 재고가 아닌) 화주 — 화주 목록 권한이 없으면 부르지 않는다 */
+export function useConsignmentHolders(enabled: boolean) {
+  return useQuery({
+    queryKey: inventoryQueryKeys.holders(CONSIGNMENT_HOLDERS),
+    queryFn: () => holdersClient.list(CONSIGNMENT_HOLDERS),
+    enabled,
+    staleTime: 5 * 60_000,
+    retry: retryUnlessClientError,
+  });
+}
+
+/**
+ * 조회를 누르기 전(query 가 null)에는 부르지 않는다.
+ * 공통 클라이언트가 GET 을 이미 다시 부르므로 여기서 또 되풀이하지 않는다 — 긴 기간 조회가 장애 때 곱절로 쌓인다.
+ */
+export function useConsignmentWaybills(query: ConsignmentWaybillQuery | null) {
+  return useQuery({
+    queryKey: query ? keys.consignment(query) : [...keys.all, 'consignment'],
+    queryFn: () =>
+      query
+        ? carrierTrackingClient.holderWaybills(query)
+        : Promise.reject(new Error('조회 조건이 없어요.')),
+    enabled: query !== null,
+    retry: false,
+  });
+}
 
 export function useCarrierTrackingSummary(enabled: boolean) {
   return useQuery({
