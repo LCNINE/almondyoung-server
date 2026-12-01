@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DbService, InjectTypedDb } from '@app/db';
-import { BadRequestError } from '@app/shared';
+import { BadRequestError, NotFoundError } from '@app/shared';
 import { and, asc, count, eq, gte, inArray, isNotNull, lt, max, sql } from 'drizzle-orm';
 import { wmsSchema, wmsTables, type DbTx } from '../../inventory/schema/inventory.schema';
 import {
@@ -50,6 +50,7 @@ export class ConsignmentWaybillReader {
   async forHolder(holderId: string, query: ConsignmentWaybillPageQuery, tx?: DbTx): Promise<ConsignmentWaybillPage> {
     const page = consignmentWaybillPageOf(query);
     return this.dbService.run(async (trx) => {
+      await this.assertHolder(trx, holderId);
       const { shipmentIds, total } = await this.pageOf(trx, holderId, page);
       if (shipmentIds.length === 0) return { ...page, total, rows: [], mixed: [] };
       const orders = await this.ordersOf(trx, shipmentIds);
@@ -64,6 +65,16 @@ export class ConsignmentWaybillReader {
       );
       return { ...page, total, ...judged };
     }, tx);
+  }
+
+  /** 요청 테넌트 DB 에 없는 화주(다른 테넌트의 id 포함)는 없음이다 — 빈 페이지와 구별한다 */
+  private async assertHolder(trx: DbTx, holderId: string): Promise<void> {
+    const [found] = await trx
+      .select({ id: wmsTables.holders.id })
+      .from(wmsTables.holders)
+      .where(eq(wmsTables.holders.id, holderId))
+      .limit(1);
+    if (!found) throw new NotFoundError('화주를 찾을 수 없습니다.');
   }
 
   /**

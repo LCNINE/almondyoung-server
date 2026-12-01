@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { NotFoundError } from '@app/shared';
 import { eq } from 'drizzle-orm';
 import * as postgres from 'postgres';
 import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
@@ -271,6 +272,19 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
       // 판정 결과에 다른 화주 식별자가 실리지 않는다
       expect(JSON.stringify(out)).not.toContain(otherHolderId);
       expect(JSON.stringify(out)).not.toContain(ownHolderId);
+    });
+  });
+
+  it('이 DB 에 없는 화주는 없음으로 거절하고, 있는 화주의 상자 0개는 빈 페이지로 준다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { holderId } = await consignment(tx);
+
+      await expect(reader(tx).forHolder(randomUUID(), recent(), tx)).rejects.toBeInstanceOf(NotFoundError);
+      await expect(reader(tx).forHolder(holderId, recent(), tx)).resolves.toMatchObject({
+        rows: [],
+        mixed: [],
+        total: 0,
+      });
     });
   });
 

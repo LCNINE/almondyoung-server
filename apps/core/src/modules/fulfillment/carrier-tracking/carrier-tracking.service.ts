@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { CarrierTrackingManager } from './carrier-tracking.manager';
 import { CarrierTrackingReader, pollingOf, type TrackedAttempt } from './carrier-tracking.reader';
+import { ConsignmentWaybillReader } from './consignment-waybill.reader';
+import { ConsignmentWaybillPageDto, ConsignmentWaybillQueryDto } from './dto/consignment-waybill.dto';
 import type { TrackingConfirmationFacts } from './carrier-tracking.judge';
 import {
   CarrierTrackingAttentionDto,
@@ -20,7 +22,13 @@ export class CarrierTrackingService {
   constructor(
     private readonly reader: CarrierTrackingReader,
     private readonly manager: CarrierTrackingManager,
+    private readonly consignment: ConsignmentWaybillReader,
   ) {}
+
+  consignmentWaybills(holderId: string, query: ConsignmentWaybillQueryDto): Promise<ConsignmentWaybillPageDto> {
+    const { from, to, limit, offset } = query;
+    return this.consignment.forHolder(holderId, { from: new Date(from), to: new Date(to), limit, offset });
+  }
 
   async summary(): Promise<CarrierTrackingSummaryDto> {
     const now = new Date();
