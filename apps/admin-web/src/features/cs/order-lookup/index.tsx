@@ -63,13 +63,17 @@ function parseAddress(sa: unknown): {
 /** salesChannel 은 객체({name,type}) 또는 문자열로 올 수 있다. */
 function formatChannel(c: unknown): string {
   if (!c) return '-';
-  if (typeof c === 'string') return siteLabel(c);
+
+  let name: unknown = c;
   if (typeof c === 'object') {
     const o = c as Record<string, unknown>;
-    const name = typeof o.name === 'string' ? o.name : o.type;
-    return siteLabel(typeof name === 'string' ? name : '-');
+    name = typeof o.name === 'string' ? o.name : o.type;
   }
-  return '-';
+
+  if (typeof name !== 'string') return '-';
+
+  const label = siteLabel(name);
+  return label === name ? '채널 확인 필요' : label;
 }
 
 const SEARCH_TYPES: Array<{ value: OrderKeywordType; label: string }> = [

@@ -119,6 +119,36 @@ it('빈 검색어는 보내지 않고 조회 실패를 다시 시도할 수 있�
   expect(mockGetSalesOrders).toHaveBeenCalledTimes(2);
 });
 
+it.each([
+  ['문자열', 'unknown_channel'],
+  ['객체', { name: 'unknown_channel', type: 'MARKETPLACE' }],
+])(
+  '알 수 없는 %s 채널의 원문을 검색 결과에 노출하지 않는다',
+  async (_kind, salesChannel) => {
+    mockGetSalesOrders.mockResolvedValueOnce({
+      data: [
+        {
+          id: 'so-1',
+          displayOrderNo: '20261127-1001',
+          channelOrderId: 'order_123',
+          salesChannel,
+        },
+      ],
+      total: 1,
+    });
+    showSearch();
+
+    fireEvent.change(screen.getByLabelText('검색어'), {
+      target: { value: '20261127-1001' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+    const link = await screen.findByRole('link', { name: /20261127-1001/ });
+    expect(link.textContent).toContain('채널 확인 필요');
+    expect(link.textContent).not.toContain('unknown_channel');
+  }
+);
+
 it('CS 상세에서 주문내역의 조건부 조치와 반품 진행 내역으로 잇는다', async () => {
   mockSearchParams = 'orderId=so-1';
   mockGetSalesOrder.mockResolvedValue({
