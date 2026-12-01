@@ -23,7 +23,7 @@ import { useFulfillmentShipments } from '@/lib/services/orders/queries';
 // 이력 창은 주문 이력 표 모듈에 있다 — 누를 때만 불러온다
 const BusinessTimelineModal = dynamic(
   () =>
-    import('@/features/order/history/components/table').then(
+    import('@/features/order/history/components/table/business-timeline-modal').then(
       (m) => m.BusinessTimelineModal
     ),
   { ssr: false }

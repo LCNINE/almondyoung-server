@@ -129,4 +129,49 @@ describe('refundOfTimeline', () => {
     ]);
     expect(r.refundStatus).toBeUndefined();
   });
+
+  it('처리할 환불이 걸린 줄을 그 환불 기록에서만 읽는다', () => {
+    const line = (salesOrderLineId: string) => [
+      { salesOrderLineId, quantity: 1 },
+    ];
+    const r = refundOfTimeline([
+      link('b', '2026-10-01T00:00:00Z', {
+        refundStatus: 'manual_pending',
+        cancelledLines: line('b'),
+      }),
+      link('a', '2026-10-02T00:00:00Z', {
+        refundStatus: 'succeeded',
+        cancelledLines: line('a'),
+      }),
+    ]);
+
+    expect(r).toMatchObject({ refundLinkId: 'b', lineIds: ['b'] });
+  });
+
+  it('잔액이 안 맞는 실패가 뒤에 와도 줄은 완료할 링크의 것이고, 완료하면 그 줄에 남는다', () => {
+    const cancelledLines = [{ salesOrderLineId: 'b', quantity: 1 }];
+    const pending = link('b', '2026-10-01T00:00:00Z', {
+      refundStatus: 'manual_pending',
+      cancelledLines,
+    });
+
+    expect(
+      refundOfTimeline([
+        pending,
+        link('mismatch', '2026-10-02T00:00:00Z', {
+          refundStatus: 'failed',
+          errorCode: 'REFUND_AMOUNT_EXCEEDS_AVAILABLE',
+        }),
+      ])
+    ).toMatchObject({ refundLinkId: 'b', lineIds: ['b'] });
+    expect(
+      refundOfTimeline([
+        pending,
+        link('done', '2026-10-02T00:00:00Z', {
+          refundStatus: 'succeeded',
+          completedRefundLinkId: 'b',
+        }),
+      ])
+    ).toMatchObject({ refundStatus: 'succeeded', lineIds: ['b'] });
+  });
 });

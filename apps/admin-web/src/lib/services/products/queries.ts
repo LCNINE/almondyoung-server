@@ -304,10 +304,11 @@ export const useVariant = (id: string) => {
  * Variant 일괄 조회 (PIM batch endpoint)
  * 매칭 페이지 등에서 N+1 방지용
  */
-export const useVariantsBatch = (ids: string[]) => {
+/** includeInactive 면 판매 중인 버전에서 빠진 품목도 마지막 공개 버전의 이름으로 받는다 */
+export const useVariantsBatch = (ids: string[], includeInactive = false) => {
   return useQuery({
-    queryKey: productQueryKeys.variantsBatch(ids),
-    queryFn: () => products.variants.getBatch(ids),
+    queryKey: [...productQueryKeys.variantsBatch(ids), { includeInactive }],
+    queryFn: () => products.variants.getBatch(ids, includeInactive),
     enabled: ids.length > 0,
     staleTime: 60 * 1000,
     gcTime: 5 * 60 * 1000,

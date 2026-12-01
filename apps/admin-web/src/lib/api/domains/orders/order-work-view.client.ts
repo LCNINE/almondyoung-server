@@ -1,0 +1,102 @@
+'use client';
+
+import { ALMONDYOUNG_API_BASE_URL } from '@/const';
+import type { AllocationTier } from '@/lib/types/dto/fulfillment';
+import type {
+  CompositionItemView,
+  CompositionSource,
+} from '@/lib/types/dto/line-composition';
+import type {
+  MatchingStatus,
+  MatchingStrategy,
+  OrderLineMatchedSku,
+} from '@/lib/types/dto/matching';
+import { client } from '../../client';
+
+export type WorkTier = AllocationTier | 'mixed';
+
+export interface WorkLine {
+  salesOrderLineId: string;
+  canceledQty: number;
+  matchingId: string | null;
+  matchingStatus: MatchingStatus | null;
+  matchingStrategy: MatchingStrategy | null;
+  matchedSkus: OrderLineMatchedSku[];
+  compositionSource: CompositionSource | null;
+  composition: CompositionItemView[];
+  /** 굳힌 라인은 그 구성, 아니면 지금 상품매칭. 재고는 출고주문 창고의 정상 재고 */
+  items: (CompositionItemView & { stockQty: number | null })[];
+  allocationTier: WorkTier | null;
+}
+
+export interface WorkBoxLine {
+  shipmentLineId: string;
+  lineVersion: number;
+  salesOrderLineId: string | null;
+  skuId: string;
+  qty: number;
+  reservedQty: number;
+  allocationTier: WorkTier | null;
+}
+
+export interface WorkBox {
+  shipmentId: string;
+  status: string;
+  supplierBox: boolean;
+  manifestVersion: number;
+  otherOrders: boolean;
+  totalQty: number;
+  inBatch: boolean;
+  waybill: {
+    id: string;
+    trackingNo: string | null;
+    carrier: string;
+    status: string;
+  } | null;
+  dispatchAttemptId: string | null;
+  lines: WorkBoxLine[];
+}
+
+export type CsRecordType =
+  | 'consult'
+  | 'address'
+  | 'order_edit'
+  | 'product_change'
+  | 'cancel_before'
+  | 'cancel_after'
+  | 'soldout'
+  | 'return'
+  | 'exchange';
+
+export interface CsRecord {
+  key: string;
+  type: CsRecordType;
+  done: boolean;
+  /** 한 줄에만 걸린 기록이면 그 줄 */
+  salesOrderLineId: string | null;
+  /** 일부 상자에만 걸린 기록이면 그 상자들 */
+  shipmentIds: string[] | null;
+  at: string;
+  actorId: string | null;
+}
+
+export interface OrderWork {
+  salesOrderId: string;
+  fulfillmentOrderId: string | null;
+  warehouseId: string | null;
+  warehouseName: string | null;
+  lines: WorkLine[];
+  boxes: WorkBox[];
+  csRecords: CsRecord[];
+}
+
+export const orderWorkViewClient = {
+  batch: async (salesOrderIds: string[]): Promise<OrderWork[]> => {
+    const response = await client.post<{ orders: OrderWork[] }>(
+      `${ALMONDYOUNG_API_BASE_URL}/sales-orders/work-view`,
+      { salesOrderIds }
+    );
+
+    return response.data.orders;
+  },
+};

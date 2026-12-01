@@ -8,6 +8,7 @@ import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { toShipmentPhase } from '@/lib/api/domains/orders/shipment-phase.shape';
 import type { ShipmentPhase } from '@/lib/api/domains/orders/shipment-phase.shape';
 import { formatCustomerOrderNo } from '../utils/customer-order-no';
+import type { OptionState } from '../utils/option-text';
 import { isOrderLineMatched } from './demo-order-line';
 import {
   awaitsSettlementResult,
@@ -53,6 +54,10 @@ export type OrderLineRow = {
   memberEmail?: string;
   customerName?: string; // 하위호환: 주문자 표기 (회원 이름 → 없으면 배송지 이름)
   address?: string;
+  postalCode?: string;
+  roadAddress?: string;
+  detailAddress?: string;
+  deliveryNote?: string;
   personalCustomsCode?: string; // 해외직구 개인통관고유부호 (해외직구 주문만)
   totalAmount?: number;
   shippingFee?: number;
@@ -64,8 +69,11 @@ export type OrderLineRow = {
 
   // 라인
   variantId: string;
+  /** 자사몰 상품 주소에 쓰는 상품 ID */
+  masterId?: string;
   productName: string;
   optionName?: string;
+  optionState?: OptionState;
   quantity: number;
   unitPrice?: number;
   totalPrice?: number;
@@ -86,6 +94,8 @@ export type OrderLineRow = {
 
   // 취소 주문 환불 상태
   refundStatus?: string;
+  /** 환불이 걸린 판매 줄. 모르면 없음(주문의 첫 줄에서 처리) */
+  refundLineIds?: string[];
 
   // 수동완료 대상 business link ID (부분취소가 여러 건인 경우 가장 최근 manual_pending 링크)
   refundLinkId?: string;
@@ -164,7 +174,7 @@ export function useSalesOrderRows(query: SalesOrdersQuery & { _t?: number }) {
       if (item?.variantId) allVariantIds.add(item.variantId);
     });
   });
-  const variantMapQuery = useVariantsBatch(Array.from(allVariantIds));
+  const variantMapQuery = useVariantsBatch(Array.from(allVariantIds), true);
 
   // 4) 사용자 맵
   const allCustomerIds = new Set<string>();
@@ -261,6 +271,16 @@ export function useSalesOrderRows(query: SalesOrdersQuery & { _t?: number }) {
         return `${sa.roadAddress ?? ''} ${sa.detailAddress ?? ''}`.trim();
       })();
 
+      const addressParts =
+        shippingAddress && typeof shippingAddress === 'object'
+          ? {
+              postalCode: shippingAddress.postalCode,
+              roadAddress: shippingAddress.roadAddress,
+              detailAddress: shippingAddress.detailAddress,
+              deliveryNote: shippingAddress.deliveryNote,
+            }
+          : {};
+
       // 해외직구 주문만 채워짐 (shippingAddress JSON 안에 저장)
       const personalCustomsCode =
         shippingAddress && typeof shippingAddress === 'object'
@@ -301,6 +321,7 @@ export function useSalesOrderRows(query: SalesOrdersQuery & { _t?: number }) {
           manualReason,
           awaitingDecision: refundAwaitingDecision,
           needsBalanceReconciliation: refundNeedsBalanceReconciliation,
+          lineIds: refundLineIds,
         } = idx === 0
           ? refundOfTimeline(detail?.businessTimeline ?? [])
           : {
@@ -310,6 +331,7 @@ export function useSalesOrderRows(query: SalesOrdersQuery & { _t?: number }) {
               manualReason: undefined,
               awaitingDecision: false,
               needsBalanceReconciliation: false,
+              lineIds: undefined,
             };
 
         const walletIntentId: string | null | undefined =
@@ -337,6 +359,7 @@ export function useSalesOrderRows(query: SalesOrdersQuery & { _t?: number }) {
           memberName: userInfo?.username,
           memberEmail: userInfo?.email ?? detail?.customerEmail ?? undefined,
           address,
+          ...addressParts,
           personalCustomsCode,
           totalAmount: detail?.totalAmount ?? listItem.totalAmount,
           shippingFee: detail?.shippingFee ?? listItem.shippingFee ?? 0,
@@ -346,9 +369,15 @@ export function useSalesOrderRows(query: SalesOrdersQuery & { _t?: number }) {
           workLogs: detail?.workLogs ?? [],
 
           variantId: line.variantId,
+          masterId: variant?.isActive === false ? undefined : variant?.masterId,
           productName:
             line.productName ?? variant?.masterName ?? line.variantId,
           optionName: optionName ?? undefined,
+          optionState: variant
+            ? 'known'
+            : variantMapQuery.isLoading
+              ? 'loading'
+              : 'unknown',
           quantity: Number(line.quantity ?? 1),
           warehouseCancelPendingQty: Number(
             line.warehouseCancelPendingQty ?? 0
@@ -371,6 +400,7 @@ export function useSalesOrderRows(query: SalesOrdersQuery & { _t?: number }) {
           manualReason,
           refundAwaitingDecision,
           refundNeedsBalanceReconciliation,
+          refundLineIds,
           walletIntentId,
 
           // 전체 주문 라인들 추가
@@ -413,6 +443,7 @@ export function useSalesOrderRows(query: SalesOrdersQuery & { _t?: number }) {
           memberName: userInfo?.username,
           memberEmail: userInfo?.email ?? detail?.customerEmail ?? undefined,
           address,
+          ...addressParts,
           totalAmount: listItem.totalAmount,
           shippingFee: 0,
           orderStatus: listItem.status,
@@ -447,6 +478,7 @@ export function useSalesOrderRows(query: SalesOrdersQuery & { _t?: number }) {
     detailQueries.data,
     detailQueries.isPlaceholderData,
     variantMapQuery.data,
+    variantMapQuery.isLoading,
     userMapQuery.data,
   ]);
 

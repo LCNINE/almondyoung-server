@@ -8,11 +8,10 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils/cn';
 import { ArrowDown, ArrowUp } from 'lucide-react';
-import { Table } from '@/components/admin-ui-experimental/common/table/table';
 import type { TableColumn } from './data-table';
 
 /**
- * MergedDataTable — admin-ui-experimental Table 위에 rowspan 지원을 추가한 공통 컴포넌트
+ * MergedDataTable — 칸선이 있는 표에 rowspan 지원을 더한 공통 컴포넌트
  *
  * - `groupKey`로 연속된 행을 그룹화하여 `merged: true` 컬럼에 rowspan을 적용합니다.
  * - `mergeCheckbox: true`이면 체크박스도 그룹당 1개로 병합됩니다.
@@ -61,6 +60,8 @@ type WithSelection<T> = BaseProps<T> & {
      */
     isRowSelectable?: (row: T) => boolean;
     selectedRowClassName?: string;
+    /** 체크박스 아래에 그릴 것(행 번호 등) */
+    renderUnderCheckbox?: (row: T) => React.ReactNode;
 };
 
 type WithoutSelection<T> = BaseProps<T> & {
@@ -70,9 +71,16 @@ type WithoutSelection<T> = BaseProps<T> & {
     onSelectedRowKeysChange?: never;
     isRowSelectable?: never;
     selectedRowClassName?: never;
+    renderUnderCheckbox?: never;
 };
 
 export type MergedDataTableProps<T> = WithSelection<T> | WithoutSelection<T>;
+
+const HEAD_CELL =
+    'h-[52px] border-t-2 border-b-2 border-r border-t-[#066d9b] border-b-[#b2b2b2] border-r-[#cecece] border-l-[#cecece] bg-[#f8f8f8] px-1 text-center font-bold';
+const BODY_CELL =
+    'border-b border-r border-[#cecece] px-1.5 py-[7px] align-middle break-keep [overflow-wrap:anywhere]';
+const STICKY_HEAD = 'min-[1441px]:sticky min-[1441px]:top-[58px] min-[1441px]:z-20';
 
 type RowMeta<T> = {
     row: T;
@@ -109,7 +117,8 @@ export function MergedDataTable<T extends Record<string, unknown>>(
         selectedRowKeys,
         onSelectedRowKeysChange,
         isRowSelectable,
-        selectedRowClassName = 'bg-blue-50',
+        selectedRowClassName = 'bg-[#d6e8fb]',
+        renderUnderCheckbox,
     } = props as WithSelection<T>;
 
     const [sortConfig, setSortConfig] = useState<{
@@ -173,6 +182,20 @@ export function MergedDataTable<T extends Record<string, unknown>>(
         return result;
     }, [sortedData, getRowId, getGroupId]);
 
+    const boxes = useMemo(() => {
+        const result: RowMeta<T>[][] = [];
+
+        for (const meta of rows) {
+            if (meta.span > 0) {
+                result.push([meta]);
+            } else {
+                result[result.length - 1].push(meta);
+            }
+        }
+
+        return result;
+    }, [rows]);
+
     /* ── 선택 로직 ─────────────────────────────────────── */
     const allSelectableKeys = useMemo<Set<string>>(() => {
         if (!selectable) return new Set();
@@ -225,15 +248,15 @@ export function MergedDataTable<T extends Record<string, unknown>>(
 
     /* ── 렌더 ──────────────────────────────────────────── */
     return (
-        <div className={className}>
-            <Table>
-                <Table.Header>
-                    <Table.Row>
+        <div className={cn('max-[1440px]:overflow-x-auto', className)}>
+            <table className="w-full min-w-[1200px] table-fixed border-separate border-spacing-0 text-[13px] leading-[1.45] tracking-[-0.02em] text-[#333]">
+                <thead>
+                    <tr>
                         {selectable && (
-                            <Table.Head className={cn('w-[40px] text-center', stickyHeader && 'sticky top-0 z-20 bg-background')}>
+                            <th className={cn(HEAD_CELL, 'w-[38px] border-l', stickyHeader && STICKY_HEAD)}>
                                 <div className="flex justify-center items-center">
                                     <Checkbox
-                                        className="w-4 h-4"
+                                        className="w-4 h-4 border-[#8a8a8a] bg-white"
                                         checked={
                                             isAllSelected ? true
                                             : isIndeterminate ? 'indeterminate'
@@ -243,17 +266,16 @@ export function MergedDataTable<T extends Record<string, unknown>>(
                                         aria-label="모두 선택"
                                     />
                                 </div>
-                            </Table.Head>
+                            </th>
                         )}
                         {columns.map((col) => (
-                            <Table.Head
+                            <th
                                 key={col.key}
                                 className={cn(
-                                    col.align === 'right' ? 'text-right'
-                                    : col.align === 'left' ? 'text-left'
-                                    : 'text-center',
-                                    col.sortable && 'cursor-pointer hover:bg-muted/80',
-                                    stickyHeader && 'sticky top-0 z-20 bg-background',
+                                    HEAD_CELL,
+                                    col.sortable && 'cursor-pointer',
+                                    !selectable && 'first:border-l',
+                                    stickyHeader && STICKY_HEAD,
                                 )}
                                 style={col.width ? { width: col.width } : undefined}
                                 onClick={() => col.sortable && handleSort(col.key)}
@@ -265,38 +287,41 @@ export function MergedDataTable<T extends Record<string, unknown>>(
                                             ? <ArrowUp size={12} />
                                             : <ArrowDown size={12} />)}
                                 </div>
-                            </Table.Head>
+                            </th>
                         ))}
-                    </Table.Row>
-                </Table.Header>
-                <Table.Body>
+                    </tr>
+                </thead>
                     {loading || isFetching ? (
-                        // 스켈레톤 로딩 (DataTable 방식 참고)
+                        <tbody>{
                         Array.from({ length: 10 }).map((_, i) => (
-                            <Table.Row key={`skeleton-${i}`}>
+                            <tr key={`skeleton-${i}`}>
                                 {selectable && (
-                                    <Table.Cell>
+                                    <td>
                                         <Skeleton className="h-4 w-4 mx-auto" />
-                                    </Table.Cell>
+                                    </td>
                                 )}
                                 {columns.map((col) => (
-                                    <Table.Cell key={col.key}>
+                                    <td key={col.key}>
                                         <Skeleton className="h-4 w-full" />
-                                    </Table.Cell>
+                                    </td>
                                 ))}
-                            </Table.Row>
+                            </tr>
                         ))
+                        }</tbody>
                     ) : rows.length === 0 ? (
-                        <Table.Row>
-                            <Table.Cell
+                        <tbody><tr>
+                            <td
                                 colSpan={columns.length + (selectable ? 1 : 0)}
                                 className="py-8 text-center text-muted-foreground"
                             >
                                 {emptyMessage}
-                            </Table.Cell>
-                        </Table.Row>
+                            </td>
+                        </tr></tbody>
                     ) : (
-                        rows.map(({ row, rowId, groupId, span, globalIndex }) => {
+                        // 묶음마다 tbody 하나 — 가리킨 줄과 그 묶음의 합친 칸을 함께 강조한다
+                        boxes.map((box) => (
+                        <tbody key={box[0].rowId} className="group/box">
+                        {box.map(({ row, rowId, groupId, span, globalIndex }) => {
                             const isFirst = span > 0;
                             const selKey = mergeCheckbox ? groupId : rowId;
                             const isSelected =
@@ -307,12 +332,12 @@ export function MergedDataTable<T extends Record<string, unknown>>(
                             const href = navigateTo ? navigateTo(row) : undefined;
 
                             return (
-                                <Table.Row
+                                <tr
                                     key={rowId}
                                     className={cn(
-                                        isSelected && selectedRowClassName,
+                                        'bg-white',
                                         rowClass,
-                                        'hover:bg-muted/50 transition-colors',
+                                        'hover:bg-[#ffeeee]!',
                                         (href || onRowClick) && 'cursor-pointer',
                                     )}
                                     onClick={(e) => {
@@ -330,12 +355,12 @@ export function MergedDataTable<T extends Record<string, unknown>>(
                                     {selectable && (mergeCheckbox ? isFirst : true) && (
                                         <td
                                             rowSpan={mergeCheckbox ? span : 1}
-                                            className="h-10 px-2 align-middle text-center border-b"
+                                            className={cn(BODY_CELL, 'border-l text-center', isSelected && selectedRowClassName)}
                                             onClick={(e) => e.stopPropagation()}
                                         >
                                             <div className="flex justify-center items-center">
                                                 <Checkbox
-                                                    className="w-4 h-4"
+                                                    className="w-4 h-4 border-[#8a8a8a] bg-white"
                                                     checked={isSelected}
                                                     disabled={!canSelect}
                                                     onCheckedChange={() =>
@@ -344,6 +369,7 @@ export function MergedDataTable<T extends Record<string, unknown>>(
                                                     aria-label="행 선택"
                                                 />
                                             </div>
+                                            {renderUnderCheckbox?.(row)}
                                         </td>
                                     )}
 
@@ -363,14 +389,11 @@ export function MergedDataTable<T extends Record<string, unknown>>(
                                                 key={col.key}
                                                 rowSpan={col.merged ? span : 1}
                                                 className={cn(
-                                                    'h-10 px-2 align-top border-b text-sm',
+                                                    BODY_CELL,
+                                                    col.merged && 'group-hover/box:bg-[#ffeeee]',
+                                                    !selectable && 'first:border-l',
                                                     alignClass,
                                                 )}
-                                                style={
-                                                    col.width
-                                                        ? { width: col.width, maxWidth: col.width, wordBreak: 'break-word', whiteSpace: 'normal' }
-                                                        : { wordBreak: 'break-word', whiteSpace: 'normal' }
-                                                }
                                             >
                                                 {col.render
                                                     ? col.render(value as unknown, row as unknown as T, globalIndex)
@@ -378,12 +401,13 @@ export function MergedDataTable<T extends Record<string, unknown>>(
                                             </td>
                                         );
                                     })}
-                                </Table.Row>
+                                </tr>
                             );
-                        })
+                        })}
+                        </tbody>
+                        ))
                     )}
-                </Table.Body>
-            </Table>
+            </table>
         </div>
     );
 }

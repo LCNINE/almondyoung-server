@@ -28,6 +28,42 @@ jest.mock('@/lib/services/orders', () => ({
   ) => mockOperationsHook(id, options),
 }));
 
+jest.mock('@/lib/services/orders/order-work-view', () => ({
+  useOrderWorkView: () => ({
+    works: new Map(),
+    ready: true,
+    failed: false,
+    refetch: jest.fn(),
+  }),
+}));
+jest.mock('../list/bulk-dialog', () => ({ BulkDialog: () => null }));
+jest.mock('../list/export-menu', () => ({ ExportMenu: () => null }));
+jest.mock('../list/sms-dialog', () => ({ SmsDialog: () => null }));
+jest.mock('../list/split-dialog', () => ({ SplitDialog: () => null }));
+jest.mock('../list/row-info-dialogs', () => ({
+  CompositionDialog: () => null,
+  TrackingDialog: () => null,
+}));
+jest.mock(
+  '@/features/order/matching/components/table/InventoryMatchingDialog',
+  () => ({ InventoryMatchingDialog: () => null })
+);
+jest.mock(
+  '@/features/order/line-composition/components/line-composition-dialog',
+  () => ({ LineCompositionDialog: () => null })
+);
+jest.mock(
+  '@/features/order/line-composition/components/existing-lines-dialog',
+  () => ({
+    ExistingLinesDialog: () => null,
+    useExistingLinesFollowUp: () => ({
+      state: null,
+      check: jest.fn(),
+      close: jest.fn(),
+    }),
+  })
+);
+
 jest.mock('@/lib/services/users/queries', () => ({
   useAdminUsersByIds: (_ids: string[], options: { enabled?: boolean }) => ({
     data: options.enabled
@@ -54,7 +90,7 @@ jest.mock('@/components/common/merged-data-table', () => ({
       {data.length === 0 && <p>{emptyMessage}</p>}
       {data.map((r) => (
         <div key={r.rowId}>
-          {columns.find((c) => c.label === '기능')?.render?.(undefined, r)}
+          {columns.find((c) => c.label === 'C/S상태')?.render?.(undefined, r)}
         </div>
       ))}
     </>
@@ -103,7 +139,8 @@ jest.mock('sonner', () => ({
   toast: { success: jest.fn(), error: jest.fn() },
 }));
 
-import OrderTable, { BusinessTimelineModal } from './index';
+import { BusinessTimelineModal } from './business-timeline-modal';
+import OrderTable from './index';
 
 const row = { orderId: 'order-1', orderNo: 'A-100' } as OrderLineRow;
 
@@ -232,13 +269,15 @@ describe('주문 행의 계좌 대기 안내', () => {
         </QueryClientProvider>
       );
 
+      fireEvent.click(screen.getByText('-환불계좌미처리'));
+
       expect(screen.getByText('환불 계좌 필요')).toBeTruthy();
       expect(screen.queryByRole('link', { name: '환불 내역 보기' })).toBeNull();
       expect(
         screen.getByRole('button', { name: '직접 송금했어요' })
       ).toBeTruthy();
       if (orderStatus === 'cancelled')
-        expect(screen.getByText('주문 취소됨')).toBeTruthy();
+        expect(screen.getByText('취소된 주문입니다.')).toBeTruthy();
 
       mockBankRefunds.mockReturnValue({ data: [] });
       mockRows.mockReturnValue({
@@ -263,9 +302,9 @@ describe('주문 행의 계좌 대기 안내', () => {
 
       expect(screen.queryByText('환불 계좌 필요')).toBeNull();
       expect(screen.getByRole('link', { name: '환불 내역 보기' })).toBeTruthy();
-      expect(screen.getByText('수동처리 필요')).toBeTruthy();
+      expect(screen.getByText('환불을 어떻게 할지 정해야 합니다.')).toBeTruthy();
       if (orderStatus === 'cancelled')
-        expect(screen.getByText('취소됨')).toBeTruthy();
+        expect(screen.getByText('취소된 주문입니다.')).toBeTruthy();
     }
   );
 });
@@ -459,7 +498,7 @@ describe('주문 목록 조회 실패', () => {
     expect(screen.getByText('주문을 불러오지 못했어요.')).toBeTruthy();
     expect(screen.queryByText(/이 조건에 맞는 주문이 없어요/)).toBeNull();
     expect(screen.queryByText(/"검색" 버튼을 눌러/)).toBeNull();
-    expect(document.body.textContent).toContain('총 주문 -건');
+    expect(document.body.textContent).toContain('총-선택 0건');
     expect(document.body.textContent).not.toContain('전체 0건');
 
     fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
@@ -501,7 +540,7 @@ describe('주문 목록 조회 실패', () => {
 
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText('이 조건에 맞는 주문이 없어요.')).toBeTruthy();
-    expect(document.body.textContent).toContain('총 주문 0건');
+    expect(document.body.textContent).toContain('총0건');
   });
 
   it('주소에 남은 쪽이 지금 결과보다 뒤면 마지막 쪽으로 옮긴다', () => {

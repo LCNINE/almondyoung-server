@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import dayjs from 'dayjs';
 import { useOrderHistoryFilter } from '../../contexts/filter.context';
-import type { QuickDateOption, KeywordType, OrderTypeFilter } from '../../contexts/filter.context';
+import type { QuickDateOption, KeywordType, OrderTypeFilter, OrderHistoryFilter } from '../../contexts/filter.context';
 
 const QUICK_DATE_OPTIONS: { key: QuickDateOption; label: string; fromDays: number; toDays: number }[] = [
     { key: 'today',     label: '오늘',     fromDays: 0,  toDays: 0 },
@@ -32,6 +32,9 @@ const TYPE_OPTIONS: { value: OrderTypeFilter; label: string }[] = [
     { value: 'all',       label: '전체' },
 ];
 
+// 정렬은 표 위에서 바꾼다. 여기 든 옛 값으로 덮지 않는다
+const withoutSort = ({ sort: _sort, ...rest }: OrderHistoryFilter): Partial<OrderHistoryFilter> => rest;
+
 export default function FilterBox() {
     const { filter, setFilter, triggerSearch, urlVersion } = useOrderHistoryFilter();
     const [local, setLocal] = useState(filter);
@@ -52,25 +55,26 @@ export default function FilterBox() {
         const next = { ...local, quickDate: opt.key, dateFrom: from, dateTo: to };
         setLocal(next);
         // 빠른 일자 선택은 즉시 조회 (검색 버튼 재클릭 불필요)
-        setFilter(next);
+        setFilter(withoutSort(next));
         triggerSearch();
     };
 
     const onSearch = () => {
-        setFilter(local);
+        setFilter(withoutSort(local));
         triggerSearch();
     };
 
     return (
-        <div className="rounded-xl border bg-white p-4 mb-4 space-y-3">
+        <div className="mx-3 mb-4 border border-[#ccc] border-t-2 border-t-[#2c6a9b] text-[13px] tracking-[-0.02em] text-[#333]">
             {/* 판매처 */}
-            <div className="flex items-center gap-3 flex-wrap">
-                <span className="text-sm font-medium text-gray-700 w-14 shrink-0">판매처</span>
+            <div className="flex items-stretch border-b border-[#e3e3e3]">
+                <span className="flex w-[92px] shrink-0 items-center border-r border-[#e3e3e3] bg-[#f5f5f5] px-3 font-bold">판매처</span>
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3.5 gap-y-1.5 px-3 py-1.5">
                 <div className="flex items-center gap-4 flex-wrap">
                     {CHANNELS.map((channel) => (
                         <label
                             key={channel.value}
-                            className="flex items-center gap-1 text-sm cursor-pointer"
+                            className="flex items-center gap-1 cursor-pointer"
                         >
                             <input
                                 type="checkbox"
@@ -97,17 +101,19 @@ export default function FilterBox() {
                         </label>
                     ))}
                 </div>
+                </div>
             </div>
 
             {/* 일자 */}
-            <div className="flex items-center gap-3 flex-wrap">
-                <span className="text-sm font-medium text-gray-700 w-14 shrink-0">일자</span>
-                <select className="border rounded h-9 px-2 text-sm min-w-[100px]">
+            <div className="flex items-stretch border-b border-[#e3e3e3]">
+                <span className="flex w-[92px] shrink-0 items-center border-r border-[#e3e3e3] bg-[#f5f5f5] px-3 font-bold">일자</span>
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3.5 gap-y-1.5 px-3 py-1.5">
+                <select className="border rounded h-7 px-2 min-w-[100px]">
                     <option>주문일자</option>
                 </select>
                 <div className="flex items-center gap-2 flex-wrap">
                     {QUICK_DATE_OPTIONS.map((opt) => (
-                        <label key={opt.key} className="flex items-center gap-1 text-sm cursor-pointer">
+                        <label key={opt.key} className="flex items-center gap-1 cursor-pointer">
                             <input
                                 type="radio"
                                 name="quickDate"
@@ -122,7 +128,7 @@ export default function FilterBox() {
                         <div className="relative flex items-center">
                             <input
                                 type="date"
-                                className="border rounded h-9 px-2 text-sm w-36"
+                                className="border rounded h-7 px-2 w-36"
                                 value={local.dateFrom}
                                 onChange={(e) => setLocal({ ...local, dateFrom: e.target.value, quickDate: 'custom' })}
                             />
@@ -131,20 +137,22 @@ export default function FilterBox() {
                         <div className="relative flex items-center">
                             <input
                                 type="date"
-                                className="border rounded h-9 px-2 text-sm w-36"
+                                className="border rounded h-7 px-2 w-36"
                                 value={local.dateTo}
                                 onChange={(e) => setLocal({ ...local, dateTo: e.target.value, quickDate: 'custom' })}
                             />
                         </div>
                     </div>
                 </div>
+                </div>
             </div>
 
             {/* 키워드 */}
-            <div className="flex items-center gap-3 flex-wrap">
-                <span className="text-sm font-medium text-gray-700 w-14 shrink-0">키워드</span>
+            <div className="flex items-stretch border-b border-[#e3e3e3]">
+                <span className="flex w-[92px] shrink-0 items-center border-r border-[#e3e3e3] bg-[#f5f5f5] px-3 font-bold">키워드</span>
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3.5 gap-y-1.5 px-3 py-1.5">
                 <select
-                    className="border rounded h-9 px-2 text-sm min-w-[100px]"
+                    className="border rounded h-7 px-2 min-w-[100px]"
                     value={local.keywordType}
                     onChange={(e) => setLocal({ ...local, keywordType: e.target.value as KeywordType })}
                 >
@@ -154,7 +162,7 @@ export default function FilterBox() {
                 </select>
                 <input
                     type="text"
-                    className="border rounded h-9 px-3 text-sm flex-1 min-w-[200px]"
+                    className="border rounded h-7 px-3 flex-1 min-w-[200px]"
                     placeholder={
                         local.keywordType === '주문번호'
                             ? '20260910-3900 / 3900 / order_01J… 모두 가능'
@@ -164,24 +172,25 @@ export default function FilterBox() {
                     onChange={(e) => setLocal({ ...local, keyword: e.target.value || undefined })}
                     onKeyDown={(e) => e.key === 'Enter' && onSearch()}
                 />
+                </div>
             </div>
 
             {/* 조건이 조용히 걸려 0건이 나오던 일을 없애려면, 무시한다는 사실을 화면이 말해야 한다. */}
             {local.keywordType === '주문번호' && (
-                <div className="flex items-center gap-3">
-                    <span className="w-14 shrink-0" />
-                    <p className="text-xs text-blue-700">
+                <div className="border-b border-[#e3e3e3] px-3 py-1.5">
+                    <p className="text-xs text-gray-600">
                         주문번호 검색은 <b>기간·구분·취소제외 조건을 무시하고</b> 전체 기간에서 찾습니다.
                     </p>
                 </div>
             )}
 
             {/* 구분 */}
-            <div className="flex items-center gap-3 flex-wrap">
-                <span className="text-sm font-medium text-gray-700 w-14 shrink-0">구분</span>
+            <div className="flex items-stretch border-b border-[#e3e3e3]">
+                <span className="flex w-[92px] shrink-0 items-center border-r border-[#e3e3e3] bg-[#f5f5f5] px-3 font-bold">구분</span>
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3.5 gap-y-1.5 px-3 py-1.5">
                 <div className="flex items-center gap-4 flex-wrap">
                     {TYPE_OPTIONS.map((opt) => (
-                        <label key={opt.value} className="flex items-center gap-1 text-sm cursor-pointer">
+                        <label key={opt.value} className="flex items-center gap-1 cursor-pointer">
                             <input
                                 type="radio"
                                 name="type"
@@ -193,7 +202,7 @@ export default function FilterBox() {
                         </label>
                     ))}
                 </div>
-                <label className="flex items-center gap-1 text-sm text-gray-700 cursor-pointer">
+                <label className="flex items-center gap-1 cursor-pointer">
                     <input
                         type="checkbox"
                         checked={local.excludeTerminal}
@@ -202,22 +211,23 @@ export default function FilterBox() {
                     />
                     취소/타임아웃 제외
                 </label>
-                <label className="flex items-center gap-1 text-sm text-orange-700 font-medium cursor-pointer">
+                <label className="flex items-center gap-1 cursor-pointer font-bold">
                     <input
                         type="checkbox"
                         checked={local.refundIssueOnly}
                         onChange={(e) => setLocal({ ...local, refundIssueOnly: e.target.checked, excludeTerminal: e.target.checked ? false : local.excludeTerminal, type: e.target.checked ? 'all' : local.type })}
-                        className="accent-orange-600"
+                        className="accent-blue-600"
                     />
                     환불 결정 전·실패만
                 </label>
+                </div>
             </div>
 
             {/* 검색 버튼 */}
-            <div className="flex justify-center pt-2">
+            <div className="flex justify-center py-2.5">
                 <button
                     onClick={onSearch}
-                    className="h-11 px-12 rounded-md bg-orange-500 hover:bg-orange-600 text-white font-medium text-base transition-colors"
+                    className="h-9 rounded-[3px] border border-[#245b88] bg-[#2f6ea5] px-12 text-sm font-bold text-white hover:bg-[#245b88]"
                 >
                     검색
                 </button>

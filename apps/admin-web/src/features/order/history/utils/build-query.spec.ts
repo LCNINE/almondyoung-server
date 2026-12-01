@@ -10,6 +10,7 @@ const base: OrderHistoryFilter = {
   dateFrom: '2026-09-10',
   dateTo: '2026-09-10',
   keywordType: '통합검색',
+  sort: 'newest',
 };
 
 describe('buildQuery — 주문내역 조회 조건', () => {

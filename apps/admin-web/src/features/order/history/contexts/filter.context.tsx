@@ -27,6 +27,7 @@ export interface OrderHistoryFilter {
     dateTo: string;             // YYYY-MM-DD
     keywordType: KeywordType;
     keyword?: string;
+    sort: 'newest' | 'oldest';
 }
 
 type Ctx = {
