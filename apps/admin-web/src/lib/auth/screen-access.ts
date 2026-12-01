@@ -67,6 +67,7 @@ export const SCREEN_ACCESS: Readonly<Record<string, ScreenAccess>> = {
   '/order/print-orders': any('order.order.read'),
   '/order/channel-mismatches': any('channel.account.read'),
   '/order/manual-single': any('order.order.write'),
+  '/order-add-window': any('order.order.write'),
   '/order/manual-bulk': any('order.order.write'),
   '/order/history': any('order.order.read'),
   '/order/stall-board': any('fulfillment.order.read'),

@@ -29,7 +29,7 @@ import {
 } from '@/components/ui/table';
 
 /** 상품검색 창이 한 번에 받는 건수. */
-const SEARCH_LIMIT = 20;
+export const SEARCH_LIMIT = 20;
 /** 미리보기에 다 담기지 않은 옵션을 펼칠 때 받는 건수. */
 const ALL_OPTIONS_LIMIT = 100;
 
@@ -43,7 +43,7 @@ export type ProductSearchPick = {
   price: number | null;
 };
 
-type OptionChoice = {
+export type OptionChoice = {
   variantId: string;
   name: string;
   price: number | null;
@@ -216,17 +216,16 @@ function MasterRow({
   );
 }
 
-function AllOptions({
+/** 상품 하나의 옵션 전부. 쪽을 넘겨 받는다 */
+export function useAllOptions({
   masterId,
   variantCount,
   previews,
-  onChoose,
 }: {
   masterId: string;
   /** 응답 전에 쓰는 요약의 옵션 수. 응답이 오면 그 total 을 따른다. */
   variantCount: number;
   previews: OptionChoice[];
-  onChoose: (option: OptionChoice) => void;
 }) {
   const [page, setPage] = useState(1);
   const variants = useVariantRowsByMaster(masterId, {
@@ -276,6 +275,18 @@ function AllOptions({
   });
   const from = (page - 1) * ALL_OPTIONS_LIMIT + 1;
   const to = Math.min(page * ALL_OPTIONS_LIMIT, total);
+
+  return { options, total, from, to, page, setPage, needsLabels, variants, labels };
+}
+
+function AllOptions({
+  onChoose,
+  ...target
+}: Parameters<typeof useAllOptions>[0] & {
+  onChoose: (option: OptionChoice) => void;
+}) {
+  const { options, total, from, to, page, setPage, needsLabels, variants, labels } =
+    useAllOptions(target);
 
   return (
     <>
