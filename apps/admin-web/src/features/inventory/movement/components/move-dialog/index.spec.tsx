@@ -3,6 +3,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { toast } from 'sonner';
+import { CustomError, isCustomError } from '@/lib/api/customError';
 import { useMoveImmediately, useWarehouses } from '@/lib/services/inventory';
 import { MoveDialog } from './index';
 
@@ -135,7 +136,37 @@ it('창고를 자동 선택하지 않고 명시 선택한 내부 ID만 이동 �
   );
 });
 
+it('취소하고 다시 열면 이전 창고를 자동 선택하지 않는다', () => {
+  const onOpenChange = jest.fn();
+  const view = render(<MoveDialog open onOpenChange={onOpenChange} />);
+  fillExistingLine();
+
+  fireEvent.change(screen.getByRole('combobox', { name: '창고' }), {
+    target: { value: warehouses[0].id },
+  });
+  expect(
+    screen.getByRole('button', { name: '이동 실행' }).hasAttribute('disabled')
+  ).toBe(false);
+
+  fireEvent.click(screen.getByRole('button', { name: '취소' }));
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+
+  view.rerender(<MoveDialog open={false} onOpenChange={onOpenChange} />);
+  view.rerender(<MoveDialog open onOpenChange={onOpenChange} />);
+
+  expect(screen.getByRole('combobox', { name: '창고' })).toHaveProperty(
+    'value',
+    ''
+  );
+  expect(
+    screen.getByRole('button', { name: '이동 실행' }).hasAttribute('disabled')
+  ).toBe(true);
+});
+
 it('로딩, 권한 거절, 일반 오류와 재조회, 진짜 빈 목록을 구별하고 제출을 막는다', () => {
+  const forbidden = new CustomError({ message: '거절', statusCode: 403 });
+  expect(isCustomError(forbidden)).toBe(true);
+
   warehouseResult = {
     ...warehouseResult,
     data: undefined,
@@ -154,7 +185,7 @@ it('로딩, 권한 거절, 일반 오류와 재조회, 진짜 빈 목록을 구�
     isLoading: false,
     isFetching: false,
     isError: true,
-    error: Object.assign(new Error('거절'), { statusCode: 403 }),
+    error: forbidden,
   };
   view.rerender(<MoveDialog open onOpenChange={jest.fn()} />);
   expect(screen.getByText('창고 목록을 볼 권한이 없습니다.')).toBeTruthy();
