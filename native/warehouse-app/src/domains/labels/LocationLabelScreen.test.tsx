@@ -147,7 +147,7 @@ describe('LocationLabelScreen', () => {
     expect(rackQueryPaths[0]).toContain('columnName=A');
     expect(rackQueryPaths[0]).toContain('rackNumber=7');
     await userEvent.click(screen.getByRole('button', { name: '랙 전체 출력' }));
-    await screen.findByText('라벨 4장을 보냈어요');
+    await screen.findByText('라벨 4장을 프린터로 보냈어요');
     expect(labelCalls).toEqual([{ rackId: 'r-1' }]);
   });
 
@@ -193,7 +193,8 @@ describe('LocationLabelScreen', () => {
     await pickRack();
     await waitFor(() => expect(screen.getByRole('button', { name: '랙 전체 출력' })).toBeEnabled());
     await userEvent.click(screen.getByRole('button', { name: '랙 전체 출력' }));
-    expect(await screen.findByText('라벨 4장을 보냈어요')).toBeInTheDocument();
+    expect(await screen.findByText('라벨 4장을 프린터로 보냈어요')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('종이가 나왔는지는 앱이 알 수 없어요. 프린터에서 나왔는지 확인해 주세요.');
     expect(labelCalls).toEqual([{ rackId: 'r-1' }]);
     expect(print).toHaveBeenCalledTimes(1);
   });
@@ -217,7 +218,7 @@ describe('LocationLabelScreen', () => {
     await waitFor(() => expect(button).toBeEnabled());
     expect(screen.getByText('총 3장')).toBeInTheDocument();
     await userEvent.click(button);
-    await screen.findByText('라벨 4장을 보냈어요');
+    await screen.findByText('라벨 4장을 프린터로 보냈어요');
     expect(labelCalls).toEqual([{ rackId: 'r-1' }]);
     expect(print).toHaveBeenCalledTimes(1);
   });
@@ -254,7 +255,7 @@ describe('LocationLabelScreen', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'M-07-꼭대기 고르기' }));
     await userEvent.click(screen.getByRole('button', { name: 'M-07-01 고르기' }));
     await userEvent.click(screen.getByRole('button', { name: '고른 칸 출력' }));
-    await screen.findByText('라벨 4장을 보냈어요');
+    await screen.findByText('라벨 4장을 프린터로 보냈어요');
     expect(labelCalls).toEqual([{ locationIds: ['l-2', 'l-1'] }]);
     expect(screen.getByText('코드 순서로 나와요')).toBeInTheDocument();
   });
@@ -313,7 +314,7 @@ describe('LocationLabelScreen', () => {
     button.click();
     button.click();
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
-    await screen.findByText('라벨 4장을 보냈어요');
+    await screen.findByText('라벨 4장을 프린터로 보냈어요');
     expect(print).toHaveBeenCalledTimes(1);
   });
 

@@ -15,6 +15,7 @@ import {
   NO_LABEL_PRINTER_MESSAGE,
   PRINTER_FAILURE_MESSAGE,
   driverRefusalText,
+  SENT_NOT_PRINTED_NOTE,
   printerNameOf,
   readPrinter,
   printRawLabel,
@@ -392,7 +393,8 @@ function OutcomeText({ outcome }: { outcome: Outcome }) {
     case 'sent':
       return (
         <div role="status" className="text-[13px] text-[#27272a]">
-          <p>{`라벨 ${r.labels}장을 보냈어요`}</p>
+          <p>{`라벨 ${r.labels}장을 프린터로 보냈어요`}</p>
+          <p>{`${SENT_NOT_PRINTED_NOTE}. 프린터에서 나왔는지 확인해 주세요.`}</p>
           {r.skipped.length ? (
             <div className="text-[#9a681c]">
               <SkipList skipped={r.skipped} picked={outcome.picked} />

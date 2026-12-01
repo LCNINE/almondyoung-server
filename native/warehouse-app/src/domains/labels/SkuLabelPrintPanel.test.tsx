@@ -82,7 +82,8 @@ describe('SkuLabelPrintPanel', () => {
     button.click();
     button.click();
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText('라벨 3장을 보냈어요')).toBeInTheDocument();
+    expect(await screen.findByText('라벨 3장을 프린터로 보냈어요')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('종이가 나왔는지는 앱이 알 수 없어요. 프린터에서 나왔는지 확인해 주세요.');
     expect(print).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('찍을 라벨이 없어요')).not.toBeInTheDocument();
   });
@@ -121,7 +122,7 @@ describe('SkuLabelPrintPanel', () => {
     const first = render(ui());
     await userEvent.click(screen.getByRole('button', { name: '1×3' }));
     await userEvent.click(screen.getByRole('button', { name: '라벨 출력' }));
-    await screen.findByText('라벨 3장을 보냈어요');
+    await screen.findByText('라벨 3장을 프린터로 보냈어요');
     expect(labelCalls[0]).toEqual({ size: '30x10', items: [{ skuId: 'sku-1', copies: 1 }] });
     expect(prefs.get(SKU_LABEL_SIZE_KEY)).toBe('30x10');
     first.unmount();
@@ -137,7 +138,7 @@ describe('SkuLabelPrintPanel', () => {
     await userEvent.clear(input);
     await userEvent.type(input, '3');
     await userEvent.click(screen.getByRole('button', { name: '라벨 출력' }));
-    await screen.findByText('라벨 3장을 보냈어요');
+    await screen.findByText('라벨 3장을 프린터로 보냈어요');
     expect(labelCalls[0]).toEqual({ size: '50x30', items: [{ skuId: 'sku-1', copies: 3 }] });
   });
 
