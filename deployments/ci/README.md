@@ -11,7 +11,7 @@
 ## v2의 동작과 범위
 
 1. 환경별·스택별 마지막 성공 커밋을 전용 S3 `success/<stage>.json`에서 읽습니다. 각 스택의 성공 직후에만 해당 기준을 갱신합니다. 실패한 스택은 이전 기준을 유지합니다.
-2. Git 변경 경로를 계산합니다. auth 변경은 services에도 전파하고 공용 라이브러리·패키지·루트 의존성·공통 배포 구성·미분류 경로는 두 스택을 모두 선택합니다. 기준/커밋을 못 찾으면 전체를 선택합니다. 문서만 바뀌면 앱 배포는 생략합니다. 외부 Secret·SSM·콘솔 설정 변경은 Git으로 감지할 수 없으므로 `--force-full`을 사용합니다.
+2. Git 변경 경로를 계산합니다. auth 변경은 services에도 전파하고 공용 라이브러리·패키지·루트 의존성·공통 배포 구성·미분류 경로는 두 스택을 모두 선택합니다. 기준/커밋을 못 찾으면 전체를 선택합니다. 문서만 바뀌면 앱 배포는 생략합니다. 두 스택의 입력이 아닌 경로도 생략합니다. 물류앱(`native/warehouse-app/`)은 자체 릴리스로 나가고, 이 runner·gateway(`scripts/deployment/pipeline.py`·그 테스트, `scripts/almondyoung-deploy.py`, `deployments/ci/`)는 develop checkout이나 관리자 AWS 적용으로 반영되기 때문입니다. 같은 폴더의 `migrate.ts`·`tenant-slot-protection.ts`와 그 밖의 `native/` 앱은 종전대로 두 스택을 고릅니다. 외부 Secret·SSM·콘솔 설정 변경은 Git으로 감지할 수 없으므로 `--force-full`을 사용합니다.
 3. 전용 S3 `cache/<stage>/...`에서 npm/Yarn 다운로드 캐시와 네 Next.js 앱의 `.next/cache`를 복원합니다. 환경·Linux ARM64·Node/npm/Yarn/SST 버전·lockfile/package.json·Next/OpenNext 설정으로 키를 나눕니다. 기존 ECR Docker 캐시는 유지합니다. 전체 `node_modules`, `.env`, AWS credentials, SST 상태/비밀값은 캐시하지 않습니다.
 4. 앱 변경 여부와 무관하게 auth/services의 Drizzle 마이그레이션을 검사합니다. 기존 SST DB 링크와 SSM 테넌트 목록을 사용하며 모든 Core 테넌트 DB를 포함합니다. DB별 advisory lock을 가진 동일 연결에서 이력의 시간·해시가 저장소의 연속된 이력과 일치하는지 확인하고 미적용 항목만 실행합니다. 하나라도 실패하면 앱 배포를 시작하지 않습니다.
 5. 선택한 스택만 기존 SST 명령으로 auth → services 순서로 배포합니다. services 내부 앱별 빌드 생략/상태 분리는 이번 변경에 포함되지 않습니다. 리소스 선언을 조건부로 제거하지 않습니다.
