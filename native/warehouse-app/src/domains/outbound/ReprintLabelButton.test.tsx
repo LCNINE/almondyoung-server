@@ -80,7 +80,7 @@ describe('ReprintLabelButton', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('재발급을 요청해 주세요');
   });
 
-  it('프린터 실패는 원문을 함께 보인다', async () => {
+  it('프린터 실패는 현장 문장만 보이고 원문은 보이지 않는다', async () => {
     mount({
       respond: async () => label,
       print: async () => {
@@ -90,7 +90,23 @@ describe('ReprintLabelButton', () => {
     await userEvent.click(screen.getByRole('button', { name: '송장 재출력' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('프린터로 보내지 못했어요');
-    expect(alert).toHaveTextContent('OpenPrinterW failed: 1801');
+    expect(alert).toHaveTextContent('이 이름의 프린터를 Windows 에서 찾지 못했어요');
+    expect(alert).not.toHaveTextContent('OpenPrinterW');
+  });
+
+  it('보내다 끊기면 종이를 먼저 확인하라고 안내한다', async () => {
+    mount({
+      respond: async () => label,
+      print: async () => {
+        throw new PrinterError('write to 10.0.0.9:9100 failed: broken pipe');
+      },
+    });
+    await userEvent.click(screen.getByRole('button', { name: '송장 재출력' }));
+
+    const alert = await screen.findByRole('alert');
+
+    expect(alert).toHaveTextContent('일부가 나왔을 수 있으니 종이를 먼저 확인');
+    expect(alert).not.toHaveTextContent('broken pipe');
   });
 
   it('드라이버가 거절하면 원문 없이 사유만 보인다', async () => {

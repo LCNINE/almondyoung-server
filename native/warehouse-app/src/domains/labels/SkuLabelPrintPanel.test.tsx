@@ -141,7 +141,7 @@ describe('SkuLabelPrintPanel', () => {
     expect(labelCalls[0]).toEqual({ size: '50x30', items: [{ skuId: 'sku-1', copies: 3 }] });
   });
 
-  it('프린터 실패는 현장 문구와 원문을 보인다', async () => {
+  it('프린터 실패는 현장 문장만 보이고 원문은 보이지 않는다', async () => {
     const { ui } = setup({
       print: async () => {
         throw new PrinterError('OpenPrinterW failed: 1801');
@@ -149,8 +149,57 @@ describe('SkuLabelPrintPanel', () => {
     });
     render(ui());
     await userEvent.click(screen.getByRole('button', { name: '라벨 출력' }));
+
     const alert = await screen.findByRole('alert');
+
     expect(alert).toHaveTextContent('프린터로 보내지 못했어요');
-    expect(alert).toHaveTextContent('OpenPrinterW failed: 1801');
+    expect(alert).toHaveTextContent('이 이름의 프린터를 Windows 에서 찾지 못했어요');
+    expect(alert).not.toHaveTextContent('OpenPrinterW');
+  });
+
+  it('보내다 끊기면 종이를 먼저 확인하라고 안내한다', async () => {
+    const { ui } = setup({
+      print: async () => {
+        throw new PrinterError('WritePrinter failed: 5');
+      },
+    });
+    render(ui());
+    await userEvent.click(screen.getByRole('button', { name: '라벨 출력' }));
+
+    const alert = await screen.findByRole('alert');
+
+    expect(alert).toHaveTextContent('일부가 나왔을 수 있으니 종이를 먼저 확인');
+    expect(alert).not.toHaveTextContent('WritePrinter');
+  });
+
+  it('모르는 원문도 화면에 그대로 보이지 않는다', async () => {
+    const { ui } = setup({
+      print: async () => {
+        throw new Error('unexpected native failure 0x8007');
+      },
+    });
+    render(ui());
+    await userEvent.click(screen.getByRole('button', { name: '라벨 출력' }));
+
+    const alert = await screen.findByRole('alert');
+
+    expect(alert).toHaveTextContent('프린터 전원·연결과 설정의 이름을 확인한 뒤 다시 인쇄해 주세요');
+    expect(alert).not.toHaveTextContent('0x8007');
+  });
+
+  it('드라이버가 찍기 전에 거절하면 그 사유만 보인다', async () => {
+    const { ui } = setup({
+      print: async () => {
+        throw new PrinterError('label format mismatch');
+      },
+    });
+    render(ui());
+    await userEvent.click(screen.getByRole('button', { name: '라벨 출력' }));
+
+    const alert = await screen.findByRole('alert');
+
+    expect(alert).toHaveTextContent('서버가 아직 드라이버 인쇄를 지원하지 않아요');
+    expect(alert).not.toHaveTextContent('프린터로 보내지 못했어요');
+    expect(alert).not.toHaveTextContent('label format');
   });
 });
