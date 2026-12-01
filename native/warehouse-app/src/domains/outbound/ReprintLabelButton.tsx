@@ -10,6 +10,7 @@ import {
   printRaw,
   driverRefusalText,
   readLabelPrinter,
+  SENT_NOT_PRINTED_NOTE,
   type PrintRaw,
 } from '../../core/hardware/print/labelPrinter';
 import { PrinterFailureDetail } from '../../core/hardware/print/PrinterFailureDetail';
@@ -66,7 +67,12 @@ export function ReprintLabelButton({
         },
         shipmentId
       );
-      setStatus({ kind: 'ok', text: `송장을 다시 인쇄했어요 (${label.trackingNo}${label.revision >= 2 ? ` · ${label.revision}판` : ''}).` });
+      const revision = label.revision >= 2 ? ` · ${label.revision}판` : '';
+
+      setStatus({
+        kind: 'ok',
+        text: `송장을 프린터로 보냈어요 (${label.trackingNo}${revision}). ${SENT_NOT_PRINTED_NOTE}. 프린터에서 나왔는지 확인해 주세요.`,
+      });
     } catch (error) {
       setStatus({
         kind: 'error',

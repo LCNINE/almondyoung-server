@@ -66,7 +66,11 @@ describe('ReprintLabelButton', () => {
   it('인쇄 뒤 지문으로 출력을 확인하고, 2판 이상이면 판차를 보인다', async () => {
     const { bodies } = mount({ respond: async () => ({ ...label, revision: 2 }) });
     await userEvent.click(screen.getByRole('button', { name: '송장 재출력' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('송장을 다시 인쇄했어요 (T-1 · 2판).');
+    const status = await screen.findByRole('status');
+
+    expect(status).toHaveTextContent('송장을 프린터로 보냈어요 (T-1 · 2판).');
+    expect(status).toHaveTextContent('종이가 나왔는지는 앱이 알 수 없어요. 프린터에서 나왔는지 확인해 주세요.');
+    expect(status).not.toHaveTextContent('인쇄했어요');
     expect(bodies).toEqual([{ fingerprint: 'f'.repeat(64) }]);
   });
 
