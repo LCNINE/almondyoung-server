@@ -68,6 +68,19 @@ class PipelineTest(unittest.TestCase):
                      'scripts/deployment/pipeline.pyc', 'deployments/cid/x.yml'):
             self.assertEqual(pipeline.affected_units([name]), {'auth', 'services'}, name)
 
+    def test_security_gate_inputs_do_not_redeploy_auth(self):
+        # AdminWeb 의 next build 가 spec import 를 따라 타입을 검사하므로 services 는 남긴다
+        self.assertEqual(pipeline.affected_units(['scripts/security/pii-routes.ts']), {'services'})
+        self.assertEqual(pipeline.affected_units(['scripts/security/route-classification.spec.ts']), set())
+        self.assertEqual(pipeline.choose_units({'auth': A, 'services': A}, B, lambda *_: [
+            'scripts/security/pii-routes.ts', 'scripts/security/route-classification.spec.ts',
+            'apps/core/src/main.ts']), ['services'])
+
+    def test_other_security_scripts_stay_shared(self):
+        for name in ('scripts/security/pii-routes.spec.ts', 'scripts/security/role-name-scan.ts',
+                     'scripts/security/route-authz-audit.js', 'scripts/security/pii-routes.tsx'):
+            self.assertEqual(pipeline.affected_units([name]), {'auth', 'services'}, name)
+
     def test_missing_history_falls_back_to_full(self):
         def unavailable(*_):
             raise subprocess.CalledProcessError(1, 'git')
