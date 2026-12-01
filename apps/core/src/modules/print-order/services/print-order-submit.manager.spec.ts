@@ -300,7 +300,7 @@ function context(variantId: string): PrintOrderLineContext {
   return {
     line: { id: LINE_ID, variantId, quantity: 2 },
     order: {
-      channelOrderId: 'order_01J',
+      orderNo: 'order_01J',
       customerId: CUSTOMER_ID,
       shippingAddress: {
         recipientName: '홍길동',

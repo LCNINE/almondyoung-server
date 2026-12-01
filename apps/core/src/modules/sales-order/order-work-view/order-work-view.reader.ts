@@ -140,11 +140,13 @@ export class OrderWorkViewReader {
     return tx
       .select({
         salesOrderId: SO.id,
+        manualVendorName: wmsTables.manualOrderVendors.name,
         fulfillmentOrderId: FO.id,
         warehouseId: FO.warehouseId,
         warehouseName: wmsTables.warehouses.name,
       })
       .from(SO)
+      .leftJoin(wmsTables.manualOrderVendors, eq(wmsTables.manualOrderVendors.id, SO.manualVendorId))
       .leftJoin(FO, eq(FO.salesOrderId, SO.id))
       .leftJoin(wmsTables.warehouses, eq(wmsTables.warehouses.id, FO.warehouseId))
       .where(inArray(SO.id, ids));

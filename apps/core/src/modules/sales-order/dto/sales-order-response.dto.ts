@@ -128,6 +128,15 @@ export class SalesOrderResponseDto {
   @ApiProperty({ description: '판매 채널', enum: SALES_CHANNELS })
   salesChannel: string;
 
+  @ApiProperty({ description: '수기 주문 판매처 ID', nullable: true, required: false })
+  manualVendorId?: string | null;
+
+  @ApiProperty({ description: '수기 주문 판매처 이름', nullable: true, required: false })
+  manualVendorName?: string | null;
+
+  @ApiProperty({ description: '수기 주문 입력 차수 ID', nullable: true, required: false })
+  manualInputBatchId?: string | null;
+
   @ApiProperty({ description: 'Wallet 결제 인텐트 ID (결제 상세 연결용)', nullable: true })
   walletIntentId: string | null;
 

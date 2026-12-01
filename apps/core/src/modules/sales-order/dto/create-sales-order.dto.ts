@@ -149,4 +149,14 @@ export class CreateSalesOrderDto {
   @IsString()
   @IsOptional()
   walletIntentId?: string;
+
+  @ApiProperty({ description: '수기 주문 판매처. 있으면 같은 주문번호를 판매처마다 따로 쓴다', required: false })
+  @IsUUID()
+  @IsOptional()
+  manualVendorId?: string;
+
+  @ApiProperty({ description: '수기 주문을 저장한 입력 차수. 판매처가 같아야 한다', required: false })
+  @IsUUID()
+  @IsOptional()
+  manualInputBatchId?: string;
 }

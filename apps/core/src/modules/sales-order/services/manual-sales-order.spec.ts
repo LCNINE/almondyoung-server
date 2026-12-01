@@ -26,11 +26,15 @@ function manualDto(overrides: Partial<CreateSalesOrderDto> = {}): CreateSalesOrd
   };
 }
 
-function makeService(existing: unknown = undefined) {
+function makeService(existing: unknown = undefined, lookups: unknown[][] = []) {
   const inserted: Array<{ table: unknown; values: unknown }> = [];
   const tx: any = {
     query: { salesOrders: { findFirst: jest.fn().mockResolvedValue(existing) } },
-    select: jest.fn(() => ({ from: () => ({ where: jest.fn().mockResolvedValue([]) }) })),
+    select: jest.fn(() => ({
+      from: () => ({
+        where: () => Object.assign(Promise.resolve([]), { limit: () => Promise.resolve(lookups.shift() ?? []) }),
+      }),
+    })),
     insert: jest.fn((table: unknown) => ({
       values: (values: Record<string, unknown> | Array<Record<string, unknown>>) => {
         inserted.push({ table, values });
@@ -126,5 +130,64 @@ describe('SalesOrdersService.createManual', () => {
 
     await expect(service.createManual(manualDto({ salesChannel }))).rejects.toBeInstanceOf(BadRequestError);
     expect(inserted).toHaveLength(0);
+  });
+});
+
+describe('SalesOrdersService.createManual 판매처', () => {
+  const VENDOR_ID = '33333333-3333-4333-8333-333333333333';
+  const BATCH_ID = '44444444-4444-4444-8444-444444444444';
+  const vendor = { id: VENDOR_ID, name: '예시거래처', isActive: true };
+  const vendorDto = (overrides: Partial<CreateSalesOrderDto> = {}) =>
+    manualDto({ channelOrderId: ' 1001 ', manualVendorId: VENDOR_ID, ...overrides });
+
+  it('판매처 id 를 앞에 붙여 저장하고 화면 번호는 원래 번호로 둔다', async () => {
+    const { service, inserted } = makeService(undefined, [[vendor], [{ vendorId: VENDOR_ID }]]);
+
+    const order = await service.createManual(vendorDto({ manualInputBatchId: BATCH_ID }));
+
+    expect(order).toMatchObject({ manualVendorName: '예시거래처' });
+    expect(inserted.find((row) => row.table === wmsTables.salesOrders)?.values).toMatchObject({
+      channelOrderId: `${VENDOR_ID}:1001`,
+      displayOrderNo: '1001',
+      manualVendorId: VENDOR_ID,
+      manualInputBatchId: BATCH_ID,
+    });
+  });
+
+  it('중복 안내는 판매처 id 없이 원래 번호로 한다', async () => {
+    const { service } = makeService({ id: ORDER_ID }, [[vendor]]);
+    const error: unknown = await service.createManual(vendorDto()).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ConflictError);
+    expect(error).toMatchObject({ message: expect.stringContaining('1001') });
+    expect(error).not.toMatchObject({ message: expect.stringContaining(VENDOR_ID) });
+  });
+
+  it.each([
+    ['없는 판매처', vendorDto(), [[]]],
+    ['비활성 판매처', vendorDto(), [[{ ...vendor, isActive: false }]]],
+    ['없는 차수', vendorDto({ manualInputBatchId: BATCH_ID }), [[vendor], []]],
+    ['다른 판매처의 차수', vendorDto({ manualInputBatchId: BATCH_ID }), [[vendor], [{ vendorId: ORDER_ID }]]],
+    ['판매처 없는 차수', manualDto({ manualInputBatchId: BATCH_ID }), []],
+    ['65자 주문번호', vendorDto({ channelOrderId: 'a'.repeat(65) }), [[vendor]]],
+    ['빈 주문번호', vendorDto({ channelOrderId: '  ' }), [[vendor]]],
+  ])('%s는 저장하지 않는다', async (_, dto, lookups: unknown[][]) => {
+    const { service, inserted } = makeService(undefined, lookups);
+
+    await expect(service.createManual(dto)).rejects.toBeInstanceOf(BadRequestError);
+    expect(inserted).toEqual([]);
+  });
+
+  it('채널 수집 경로의 create 는 본문에 실린 판매처를 쓰지 않는다', async () => {
+    const { service, inserted } = makeService();
+
+    await service.create({ ...vendorDto({ manualInputBatchId: BATCH_ID }), salesChannel: 'medusa' });
+
+    expect(inserted.find((row) => row.table === wmsTables.salesOrders)?.values).toMatchObject({
+      channelOrderId: ' 1001 ',
+      displayOrderNo: null,
+      manualVendorId: null,
+      manualInputBatchId: null,
+    });
   });
 });

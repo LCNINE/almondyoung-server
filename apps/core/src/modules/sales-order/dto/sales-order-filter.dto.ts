@@ -1,5 +1,17 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsEnum, IsDateString, IsInt, Min, IsIn, IsString, IsBoolean, IsArray } from 'class-validator';
+import {
+  IsOptional,
+  IsEnum,
+  IsDateString,
+  IsInt,
+  Min,
+  IsIn,
+  IsString,
+  IsBoolean,
+  IsArray,
+  IsUUID,
+  ValidateIf,
+} from 'class-validator';
 import { Transform } from 'class-transformer';
 import { orderStatusEnum, salesChannelEnum } from '../schema/sales-order.schema';
 
@@ -25,6 +37,8 @@ export const ORDER_LIST_SORTS = ['newest', 'oldest'] as const;
 export type OrderListSort = (typeof ORDER_LIST_SORTS)[number];
 
 const toBool = ({ value }: { value: unknown }) => value === true || value === 'true' || value === '1';
+
+export const NO_MANUAL_VENDOR = 'none';
 
 export class SalesOrderFilterDto {
   @ApiPropertyOptional({ description: '조회 시작일 (YYYY-MM-DD)' })
@@ -67,6 +81,17 @@ export class SalesOrderFilterDto {
   @IsArray()
   @IsEnum(salesChannelValues, { each: true })
   channels?: SalesChannelEnum[];
+
+  @ApiPropertyOptional({ description: "수기 주문 판매처. 'none' 은 판매처가 없는 주문" })
+  @IsOptional()
+  @ValidateIf((dto: SalesOrderFilterDto) => dto.manualVendorId !== NO_MANUAL_VENDOR)
+  @IsUUID()
+  manualVendorId?: string;
+
+  @ApiPropertyOptional({ description: '수기 주문 입력 차수' })
+  @IsOptional()
+  @IsUUID()
+  manualInputBatchId?: string;
 
   @ApiPropertyOptional({ description: '주문 상태(단일)', enum: orderStatusValues })
   @IsOptional()

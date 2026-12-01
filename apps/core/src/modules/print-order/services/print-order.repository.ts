@@ -44,7 +44,7 @@ export const PRINT_HELD_FOR_DECREASE =
 
 export interface PrintOrderLineContext {
   line: { id: string; variantId: string; quantity: number };
-  order: { channelOrderId: string; customerId: string | null; shippingAddress: unknown };
+  order: { orderNo: string; customerId: string | null; shippingAddress: unknown };
 }
 
 @Injectable()
@@ -506,6 +506,8 @@ export class PrintOrderRepository {
           variantId: lines.variantId,
           quantity: lines.quantity,
           channelOrderId: orders.channelOrderId,
+          displayOrderNo: orders.displayOrderNo,
+          manualVendorId: orders.manualVendorId,
           customerId: orders.customerId,
           shippingAddress: orders.shippingAddress,
         })
@@ -515,7 +517,11 @@ export class PrintOrderRepository {
       if (!row) return null;
       return {
         line: { id: row.id, variantId: row.variantId, quantity: row.quantity },
-        order: { channelOrderId: row.channelOrderId, customerId: row.customerId, shippingAddress: row.shippingAddress },
+        order: {
+          orderNo: (row.manualVendorId && row.displayOrderNo) || row.channelOrderId,
+          customerId: row.customerId,
+          shippingAddress: row.shippingAddress,
+        },
       };
     }, tx);
   }

@@ -101,6 +101,13 @@ describe('SalesOrderExportManager 정렬', () => {
 });
 
 describe('storedExportFilter', () => {
+  it('판매처와 입력 차수를 남긴다', () => {
+    expect(storedExportFilter({ manualVendorId: idOf(1), manualInputBatchId: idOf(2) })).toEqual({
+      manualVendorId: idOf(1),
+      manualInputBatchId: idOf(2),
+    });
+  });
+
   it('검색어가 없으면 keywordType 도 남기지 않는다', () => {
     expect(storedExportFilter({ status: 'confirmed', keyword: ' ', keywordType: 'receiver' })).toEqual({
       status: 'confirmed',

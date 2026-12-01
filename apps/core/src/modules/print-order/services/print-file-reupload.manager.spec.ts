@@ -32,7 +32,7 @@ class FakeRepo extends PrintOrderRepository {
   } as PrintOrderRow;
   context: PrintOrderLineContext = {
     line: { id: LINE, variantId: 'v-1', quantity: 1 },
-    order: { channelOrderId: 'order_1', customerId: CUSTOMER, shippingAddress: {} },
+    order: { orderNo: 'order_1', customerId: CUSTOMER, shippingAddress: {} },
   };
   constructor() {
     super(noDb);

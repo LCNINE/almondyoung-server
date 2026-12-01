@@ -69,7 +69,7 @@ class FakeRepo extends PrintOrderRepository {
   findLineContext = jest.fn<Promise<PrintOrderLineContext | null>, [string, unknown?]>((lineId) =>
     Promise.resolve({
       line: { id: lineId, variantId: LINE_VARIANT, quantity: 1 },
-      order: { channelOrderId: 'c', customerId: null, shippingAddress: null },
+      order: { orderNo: 'c', customerId: null, shippingAddress: null },
     }),
   );
   update = jest.fn((id: string, patch: Partial<PrintOrderRow>) => {

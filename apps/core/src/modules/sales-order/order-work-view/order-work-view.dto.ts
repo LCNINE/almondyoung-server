@@ -115,6 +115,7 @@ export class OrderCsRecordDto {
 
 export class OrderWorkViewOrderDto {
   @ApiProperty() salesOrderId: string;
+  @ApiProperty({ type: String, nullable: true, description: '수기 주문 판매처 이름' }) manualVendorName: string | null;
   @ApiProperty({ type: String, nullable: true }) fulfillmentOrderId: string | null;
   @ApiProperty({ type: String, nullable: true }) warehouseId: string | null;
   @ApiProperty({ type: String, nullable: true }) warehouseName: string | null;

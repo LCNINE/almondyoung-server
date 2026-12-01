@@ -38,6 +38,8 @@ const READ_VIA_WRITE_VERB: Record<string, string> = {
   'core POST /matchings/variants/:variantId/sku-lookup': '본문 조건으로 조회한다',
   'core POST /matchings/variants/batch': '여러 변형을 한 번에 조회한다',
   'core POST /sales-orders/work-view': '여러 주문의 매칭·상자·재고를 한 번에 조회한다',
+  'core POST /manual-order-vendors/:id/product-matches/lookup': '저장된 상품 매칭을 여러 건 조회한다',
+  'core POST /manual-order-vendors/:id/order-nos/lookup': '이미 저장된 주문번호를 여러 건 조회한다',
   'core POST /waybills/sender-preview': '고른 상자의 송장 보내는 분을 조회만 한다 — 발급하지 않는다',
   'core POST /allocation-tiers/preview': '순위 변경 미리보기 — 대상 묶음이 본문이라 POST 다. 저장하지 않는다',
   'core POST /inventory/labels/locations': '라벨 ZPL 을 만들어 돌려줄 뿐 저장하지 않는다(#1281)',

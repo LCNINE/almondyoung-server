@@ -57,6 +57,18 @@ import { SalesOrderExportController } from './sales-order-export/sales-order-exp
 import { SalesOrderExportManager } from './sales-order-export/sales-order-export.manager';
 import { SalesOrderExportReader } from './sales-order-export/sales-order-export.reader';
 import { SalesOrderExportService } from './sales-order-export/sales-order-export.service';
+import { ManualOrderInputBatchManager } from './manual-order-input/manual-order-input-batch.manager';
+import { ManualOrderVendorCategoriesController } from './manual-order-input/manual-order-vendor-categories.controller';
+import { ManualOrderVendorCategoriesManager } from './manual-order-input/manual-order-vendor-categories.manager';
+import { ManualOrderVendorCategoriesReader } from './manual-order-input/manual-order-vendor-categories.reader';
+import { ManualOrderVendorCategoriesService } from './manual-order-input/manual-order-vendor-categories.service';
+import { ManualOrderVendorsController } from './manual-order-input/manual-order-vendors.controller';
+import { ManualOrderVendorsManager } from './manual-order-input/manual-order-vendors.manager';
+import { ManualOrderVendorsReader } from './manual-order-input/manual-order-vendors.reader';
+import { ManualOrderVendorsService } from './manual-order-input/manual-order-vendors.service';
+import { OrderInputsController } from './manual-order-input/order-inputs.controller';
+import { OrderInputsReader } from './manual-order-input/order-inputs.reader';
+import { OrderInputsService } from './manual-order-input/order-inputs.service';
 import { OrderCancellation } from './order-cancellation/order-cancellation';
 import { OrderCancellationReader } from './order-cancellation/order-cancellation.reader';
 import { INTERNAL_KEY_ENV } from '@app/authorization';
@@ -134,6 +146,9 @@ import { SalesOrderLookupService } from './internal/sales-order-lookup.service';
     DeliveryMessageController,
     OrderWorkViewController,
     SalesOrderExportController,
+    ManualOrderVendorsController,
+    ManualOrderVendorCategoriesController,
+    OrderInputsController,
     OrderEventsConsumer,
     // 채널 대사(#1016 45번)의 묶음 조회 — 호출자는 channel-adapter
     SalesOrdersInternalController,
@@ -183,6 +198,15 @@ import { SalesOrderLookupService } from './internal/sales-order-lookup.service';
     SalesOrderExportReader,
     SalesOrderExportManager,
     SalesOrderExportService,
+    ManualOrderVendorsReader,
+    ManualOrderVendorCategoriesReader,
+    ManualOrderVendorsManager,
+    ManualOrderVendorCategoriesManager,
+    ManualOrderVendorsService,
+    ManualOrderVendorCategoriesService,
+    ManualOrderInputBatchManager,
+    OrderInputsReader,
+    OrderInputsService,
 
     // 채널 대사(#1016 45번)의 묶음 조회 — 호출자는 channel-adapter
     SalesOrderLookupReader,
