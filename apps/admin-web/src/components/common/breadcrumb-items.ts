@@ -67,10 +67,13 @@ export const getBreadcrumbItems = (pathname: string): BreadcrumbItem[] => {
       items.push({ label: '주문내역 목록' });
     } else if (pathname.includes('/matching')) {
       items.push({ label: '매칭' });
-    } else if (pathname.includes('/manual-single')) {
-      items.push({ label: '주문입력 (수동/건별)' });
-    } else if (pathname.includes('/manual-bulk')) {
-      items.push({ label: '주문입력 (수동/대량)' });
+    } else if (pathname === '/order/input') {
+      items.push({ label: '주문 입력' });
+    } else if (pathname.startsWith('/order/input/rounds')) {
+      items.push({ label: '차수별 입력리스트' });
+    } else if (pathname.startsWith('/order/input/upload')) {
+      items.push({ label: '주문 입력', href: '/order/input' });
+      items.push({ label: '수동 주문 입력' });
     } else if (pathname.includes('/regional-invoice')) {
       items.push({ label: '지역별 출고' });
     } else if (pathname.includes('/regional-invoice')) {

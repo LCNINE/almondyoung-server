@@ -82,6 +82,8 @@ export interface CsRecord {
 
 export interface OrderWork {
   salesOrderId: string;
+  /** 수기 주문의 판매처 이름. 옛 응답엔 없다 */
+  manualVendorName?: string | null;
   fulfillmentOrderId: string | null;
   warehouseId: string | null;
   warehouseName: string | null;

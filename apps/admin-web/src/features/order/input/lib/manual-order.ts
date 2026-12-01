@@ -6,6 +6,7 @@ export const MANUAL_ORDER_SALES_CHANNEL = '3pl' as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ORDER_NO_MAX = 255;
+const VENDOR_ORDER_NO_MAX = 64;
 // 수량·금액 칸은 DB integer
 const INT_MAX = 2_147_483_647;
 
@@ -70,6 +71,9 @@ export type ManualOrderInput = {
   memo?: string;
   /** 주문일자(YYYY-MM-DD). 없으면 저장한 시각 */
   orderDate?: string;
+  /** 판매처. 있으면 같은 주문번호를 판매처마다 따로 쓴다 */
+  manualVendorId?: string;
+  manualInputBatchId?: string;
 };
 
 export type ManualOrderField =
@@ -96,10 +100,11 @@ export function buildManualOrder(input: ManualOrderInput): ManualOrderResult {
   const add = (field: ManualOrderField, message: string) =>
     issues.push({ field, message });
 
+  const orderNoMax = input.manualVendorId ? VENDOR_ORDER_NO_MAX : ORDER_NO_MAX;
   const orderNo = text(input.orderNo);
   if (!orderNo) add('orderNo', '주문번호를 입력해 주세요.');
-  else if (orderNo.length > ORDER_NO_MAX)
-    add('orderNo', `주문번호는 ${ORDER_NO_MAX}자 이하로 적어 주세요.`);
+  else if (orderNo.length > orderNoMax)
+    add('orderNo', `주문번호는 ${orderNoMax}자 이하로 적어 주세요.`);
 
   const customerId = text(input.customerId);
   if (customerId && !isUuid(customerId))
@@ -190,6 +195,10 @@ export function buildManualOrder(input: ManualOrderInput): ManualOrderResult {
       shippingFee: 0,
       ...(memo ? { memo } : {}),
       ...(orderDate ? { orderDate: `${orderDate}T00:00:00+09:00` } : {}),
+      ...(input.manualVendorId ? { manualVendorId: input.manualVendorId } : {}),
+      ...(input.manualInputBatchId
+        ? { manualInputBatchId: input.manualInputBatchId }
+        : {}),
     },
   };
 }

@@ -1,9 +1,11 @@
+import { NO_VENDOR } from '@/features/order/input/input-links';
 import type {
   KeywordType,
   OrderHistoryFilter,
   OrderTypeFilter,
   QuickDateOption,
 } from '../contexts/filter.context';
+import { isUuid } from '@/features/order/input/lib/manual-order';
 import { pointedOrderNo } from './pointed-order';
 
 // 주문내역 검색 조건과 쪽을 주소에 남긴다 — 새로고침·뒤로가기·링크 공유에 같은 목록이 나오게.
@@ -57,6 +59,9 @@ const QUICK_DATES: readonly QuickDateOption[] = [
   'custom',
 ];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+const uuidOf = (raw: string | null): string | undefined =>
+  raw !== null && isUuid(raw) ? raw : undefined;
 
 const oneOf = <T extends string>(
   values: readonly T[],
@@ -133,6 +138,11 @@ export function historyStateFromParams(
         .split(',')
         .map((channel) => channel.trim())
         .filter(Boolean),
+      manualVendorId:
+        params.get('manualVendorId') === NO_VENDOR
+          ? NO_VENDOR
+          : uuidOf(params.get('manualVendorId')),
+      manualInputBatchId: uuidOf(params.get('manualInputBatchId')),
       quickDate,
       dateFrom,
       dateTo,
@@ -158,6 +168,14 @@ export function historyParams(
   if (filter.refundIssueOnly) params.set('refund', '1');
   if (filter.channels.length > 0)
     params.set('channels', filter.channels.join(','));
+  if (filter.manualVendorId) {
+    params.set('manualVendorId', filter.manualVendorId);
+  }
+
+  if (filter.manualInputBatchId) {
+    params.set('manualInputBatchId', filter.manualInputBatchId);
+  }
+
   if (filter.keyword) {
     params.set('kt', filter.keywordType);
     params.set('q', filter.keyword);

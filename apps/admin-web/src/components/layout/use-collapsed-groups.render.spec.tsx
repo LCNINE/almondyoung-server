@@ -9,8 +9,8 @@ const items: MenuItem[] = [
     title: '주문접수 단계',
     step: 1,
     children: [
-      { id: 'bulk', title: '일괄 주문입력', path: '/order/manual-bulk' },
-      { id: 'single', title: '단건 주문입력', path: '/order/manual-single' },
+      { id: 'bulk', title: '일괄 주문입력', path: '/order/input/upload' },
+      { id: 'single', title: '단건 주문입력', path: '/order/input' },
     ],
   },
 ];
@@ -25,25 +25,25 @@ function setup(activeItem: string, address: string) {
 
 describe('useCollapsedGroups', () => {
   it('아무것도 접지 않은 채로 시작한다', () => {
-    const { result } = setup('bulk', '/order/manual-bulk');
+    const { result } = setup('bulk', '/order/input/upload');
 
     expect(result.current.collapsedItems).toEqual([]);
   });
 
   it('묶음을 접은 채 같은 화면에 머물면 접힌 채로 둔다', () => {
-    const { result, rerender } = setup('bulk', '/order/manual-bulk');
+    const { result, rerender } = setup('bulk', '/order/input/upload');
 
     act(() => result.current.toggleCollapsed('step-1'));
-    rerender({ activeItem: 'bulk', address: '/order/manual-bulk' });
+    rerender({ activeItem: 'bulk', address: '/order/input/upload' });
 
     expect(result.current.collapsedItems).toEqual(['step-1']);
   });
 
   it('활성 항목 id 가 같아도 화면을 옮기면 접힌 묶음을 다시 펼친다', () => {
-    const { result, rerender } = setup('bulk', '/order/manual-bulk');
+    const { result, rerender } = setup('bulk', '/order/input/upload');
 
     act(() => result.current.toggleCollapsed('step-1'));
-    rerender({ activeItem: 'bulk', address: '/order/manual-single' });
+    rerender({ activeItem: 'bulk', address: '/order/input' });
 
     expect(result.current.collapsedItems).toEqual([]);
   });
@@ -58,10 +58,10 @@ describe('useCollapsedGroups', () => {
   });
 
   it('활성 항목이 바뀌어도 접힌 묶음을 다시 펼친다', () => {
-    const { result, rerender } = setup('bulk', '/order/manual-bulk');
+    const { result, rerender } = setup('bulk', '/order/input/upload');
 
     act(() => result.current.toggleCollapsed('step-1'));
-    rerender({ activeItem: 'single', address: '/order/manual-single' });
+    rerender({ activeItem: 'single', address: '/order/input' });
 
     expect(result.current.collapsedItems).toEqual([]);
   });

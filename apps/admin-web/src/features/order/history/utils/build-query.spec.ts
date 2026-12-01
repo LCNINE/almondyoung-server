@@ -24,6 +24,18 @@ describe('buildQuery — 주문내역 조회 조건', () => {
     ).toEqual(['naver', 'coupang']);
   });
 
+  it('판매처는 기간과 함께, 입력 차수는 기간 없이 보낸다', () => {
+    expect(buildQuery({ ...base, manualVendorId: 'v' }, 0)).toMatchObject({
+      manualVendorId: 'v',
+      startDate: '2026-09-10',
+    });
+
+    const byBatch = buildQuery({ ...base, manualInputBatchId: 'b' }, 0);
+    expect(byBatch.manualInputBatchId).toBe('b');
+    expect(byBatch.startDate).toBeUndefined();
+    expect(byBatch.endDate).toBeUndefined();
+  });
+
   it('주문번호 검색은 기간·구분·취소제외를 걸지 않는다', () => {
     const q = buildQuery(
       { ...base, keywordType: '주문번호', keyword: '20260910-3900' },

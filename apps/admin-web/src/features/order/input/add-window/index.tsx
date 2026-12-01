@@ -13,16 +13,20 @@ import {
   useCreateSalesOrder,
   useSplitShipment,
 } from '@/lib/services/orders';
+import { useManualOrderVendors } from '@/lib/services/orders/order-inputs';
 import { useVariantsBatch } from '@/lib/services/products';
+import type { ManualOrderVendor } from '@/lib/api/domains/orders/order-inputs.client';
 import type { CreateSalesOrderDto } from '@/lib/types/dto/orders';
 import { cn } from '@/lib/utils/ui';
 import {
   buildManualOrder,
   describeSaveError,
   generateAddedOrderNo,
+  generateManualOrderNo,
 } from '../lib/manual-order';
 import { prefillOf, type OrderPrefill } from '../lib/prefill-from-order';
 import { notifyOrderAdded } from './add-window';
+import { CustomerSearchDialog } from './customer-search-dialog';
 import { findAddedOrderId, finishAddedOrder } from './finish-added-order';
 import {
   appendPicks,
@@ -65,6 +69,28 @@ const todayKst = () =>
   new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
 
 type Recipient = OrderPrefill['recipient'];
+type SaveMode = 'save' | 'next' | 'keep';
+
+const BLANK: OrderPrefill = {
+  buyer: { name: '', phone: '', email: '' },
+  recipient: {
+    name: '',
+    phone: '',
+    zip: '',
+    addr1: '',
+    addr2: '',
+    msg: '',
+    customsCode: '',
+  },
+  orderNo: '',
+  salesChannel: '3pl',
+};
+const FRESH_ITEMS = 5;
+const REASON_VALUE = 'reason:';
+
+// 가려진 회원 정보를 주문에 저장하지 않는다
+const unmasked = (value: string | undefined) =>
+  value && !value.includes('*') ? value : undefined;
 
 /** 주문내역의 추가주문생성 창 */
 export default function OrderAddWindow({
@@ -103,35 +129,74 @@ export default function OrderAddWindow({
   const ready = source !== null && (!variantId || !variants.isPending);
 
   return (
+    <WindowFrame>
+      {query.isError && !source ? (
+        <p role="alert" className="py-10 text-center text-[12px]">
+          원래 주문을 불러오지 못했습니다.{' '}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => void query.refetch()}
+          >
+            다시 시도
+          </button>
+        </p>
+      ) : ready ? (
+        <AddForm
+          key={source.masked ? 'masked' : 'open'}
+          prefill={source.prefill}
+          masked={source.masked}
+          optionText={variants.data?.get(variantId ?? '')?.optionLabel ?? ''}
+        />
+      ) : (
+        <p role="status" className="py-10 text-center text-[12px]">
+          원래 주문을 불러오는 중입니다.
+        </p>
+      )}
+    </WindowFrame>
+  );
+}
+
+/** 주문 입력의 개별주문입력 창 */
+export function OrderInputWindow() {
+  const vendors = useManualOrderVendors();
+
+  return (
+    <WindowFrame>
+      {vendors.data ? (
+        <AddForm
+          prefill={BLANK}
+          masked={false}
+          optionText=""
+          vendors={vendors.data.filter((vendor) => vendor.isActive)}
+        />
+      ) : vendors.isError ? (
+        <p role="alert" className="py-10 text-center text-[12px]">
+          판매처를 불러오지 못했습니다.{' '}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => void vendors.refetch()}
+          >
+            다시 시도
+          </button>
+        </p>
+      ) : (
+        <p role="status" className="py-10 text-center text-[12px]">
+          판매처를 불러오는 중입니다.
+        </p>
+      )}
+    </WindowFrame>
+  );
+}
+
+function WindowFrame({ children }: { children: ReactNode }) {
+  return (
     <div className="flex min-h-screen flex-col bg-white text-[11px] text-[#333]">
       <header className="flex h-[38px] shrink-0 items-center bg-[#00325c] px-4 text-[12px] text-white">
         주문정보 입력
       </header>
-      <main className="flex-1 px-4 pt-2.5 pb-6">
-        {query.isError && !source ? (
-          <p role="alert" className="py-10 text-center text-[12px]">
-            원래 주문을 불러오지 못했습니다.{' '}
-            <button
-              type="button"
-              className="underline"
-              onClick={() => void query.refetch()}
-            >
-              다시 시도
-            </button>
-          </p>
-        ) : ready ? (
-          <AddForm
-            key={source.masked ? 'masked' : 'open'}
-            prefill={source.prefill}
-            masked={source.masked}
-            optionText={variants.data?.get(variantId ?? '')?.optionLabel ?? ''}
-          />
-        ) : (
-          <p role="status" className="py-10 text-center text-[12px]">
-            원래 주문을 불러오는 중입니다.
-          </p>
-        )}
-      </main>
+      <main className="flex-1 px-4 pt-2.5 pb-6">{children}</main>
       <footer className="h-[38px] shrink-0 bg-[#00325c]" />
     </div>
   );
@@ -141,11 +206,19 @@ function AddForm({
   prefill,
   masked,
   optionText,
+  vendors,
 }: {
   prefill: OrderPrefill;
   masked: boolean;
   optionText: string;
+  /** 있으면 개별주문입력, 없으면 추가주문생성 */
+  vendors?: ManualOrderVendor[];
 }) {
+  const fresh = vendors !== undefined;
+  const nextOrderNo = () =>
+    fresh ? generateManualOrderNo() : generateAddedOrderNo(prefill.orderNo);
+  const blankItems = () =>
+    Array.from({ length: fresh ? FRESH_ITEMS : 1 }, newItem);
   const create = useCreateSalesOrder();
   const changeTier = useChangeAllocationTier();
   const split = useSplitShipment();
@@ -154,34 +227,25 @@ function AddForm({
   const canSplit = canRun(useSplitShipment);
 
   const [orderDate, setOrderDate] = useState(todayKst);
-  const [orderNo, setOrderNo] = useState(() =>
-    generateAddedOrderNo(prefill.orderNo)
-  );
-  const [reason, setReason] = useState('');
-  const [buyer, setBuyer] = useState(
-    masked ? { name: '', phone: '', email: '' } : prefill.buyer
-  );
+  const [generatedNo, setGeneratedNo] = useState(nextOrderNo);
+  const [orderNo, setOrderNo] = useState(generatedNo);
+  const [addReason, setAddReason] = useState('');
+  const [origin, setOrigin] = useState('');
+  const [memberId, setMemberId] = useState<string>();
+  const [memberOpen, setMemberOpen] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [buyer, setBuyer] = useState(masked ? BLANK.buyer : prefill.buyer);
   const [recipient, setRecipient] = useState<Recipient>(
-    masked
-      ? {
-          name: '',
-          phone: '',
-          zip: '',
-          addr1: '',
-          addr2: '',
-          msg: '',
-          customsCode: '',
-        }
-      : prefill.recipient
+    masked ? BLANK.recipient : prefill.recipient
   );
   const [linkMember, setLinkMember] = useState(true);
   const [memo, setMemo] = useState('');
-  const [items, setItems] = useState<AddItem[]>(() => [
-    prefill.line ? itemOfLine(prefill.line, optionText) : newItem(),
-  ]);
+  const [items, setItems] = useState<AddItem[]>(() =>
+    prefill.line ? [itemOfLine(prefill.line, optionText)] : blankItems()
+  );
   const [hold, setHold] = useState(false);
   const [happo, setHappo] = useState(true);
-  const [busy, setBusy] = useState<'save' | 'keep' | null>(null);
+  const [busy, setBusy] = useState<SaveMode | null>(null);
   const [saved, setSaved] = useState(false);
   const [unanswered, setUnanswered] = useState<CreateSalesOrderDto | null>(
     null
@@ -194,7 +258,19 @@ function AddForm({
 
   // 응답을 못 받은 저장은 같은 내용으로만 다시 보낸다
   const locked = busy !== null || saved || unanswered !== null;
-  const baseMemo = `${reason ? `[${reason}] ` : ''}${prefill.orderNo} 추가 주문`;
+  const reason = fresh
+    ? origin.startsWith(REASON_VALUE)
+      ? origin.slice(REASON_VALUE.length)
+      : ''
+    : addReason;
+  const vendorId = fresh && !reason && origin ? origin : undefined;
+  const reasonText = reason ? `[${reason}] ` : '';
+  const baseMemo = `${reasonText}${prefill.orderNo} 추가 주문`;
+  const totalQuantity = items.reduce(
+    (sum, item) => sum + Number(item.quantity),
+    0
+  );
+  const totalAmount = items.reduce((sum, item) => sum + Number(item.amount), 0);
   const sameAsBuyer =
     recipient.name === buyer.name && recipient.phone === buyer.phone;
 
@@ -222,7 +298,10 @@ function AddForm({
     } catch (error) {
       const existing =
         retry && describeSaveError(error).kind === 'duplicate'
-          ? await findAddedOrderId(payload)
+          ? await findAddedOrderId(
+              payload,
+              payload.channelOrderId === generatedNo
+            )
           : null;
 
       if (existing) {
@@ -233,17 +312,23 @@ function AddForm({
     }
   };
 
-  const save = async (mode: 'save' | 'keep') => {
+  const save = async (mode: SaveMode) => {
     if (busy !== null || saved) {
       return;
     }
+
+    setNotice('');
 
     let payload = unanswered;
 
     if (!payload) {
       const built = buildManualOrder({
         orderNo,
-        customerId: linkMember ? prefill.customerId : undefined,
+        customerId: fresh
+          ? memberId
+          : linkMember
+            ? prefill.customerId
+            : undefined,
         buyer,
         recipient: {
           name: recipient.name,
@@ -255,8 +340,11 @@ function AddForm({
           personalCustomsCode: recipient.customsCode,
         },
         lines: manualLinesOf(items),
-        memo: [baseMemo, memo.trim()].filter(Boolean).join('\n'),
+        memo: fresh
+          ? `${reasonText}${memo.trim()}`
+          : [baseMemo, memo.trim()].filter(Boolean).join('\n'),
         orderDate: orderDate === todayKst() ? undefined : orderDate,
+        manualVendorId: vendorId,
       });
 
       if (!built.payload) {
@@ -303,14 +391,36 @@ function AddForm({
     notifyOrderAdded(orderNo);
     setBusy(null);
 
-    if (mode === 'keep') {
-      toast.success(`주문 ${orderNo}을 저장했습니다.`);
+    if (mode !== 'save') {
+      if (fresh) {
+        setNotice(
+          mode === 'next'
+            ? '저장했습니다. 다음 주문을 입력해 주세요.'
+            : '저장했습니다. 주문자와 배송지는 그대로 두었습니다.'
+        );
+      } else {
+        toast.success(`주문 ${orderNo}을 저장했습니다.`);
+      }
+
       setProblems(after);
-      setOrderNo(generateAddedOrderNo(prefill.orderNo));
+
+      const next = nextOrderNo();
+
+      setGeneratedNo(next);
+      setOrderNo(next);
       setRecipient((prev) => ({ ...prev, msg: '' }));
       setMemo('');
       setHold(false);
-      setItems([newItem()]);
+      setItems(blankItems());
+
+      if (mode === 'next') {
+        setOrderDate(todayKst());
+        setOrigin('');
+        setMemberId(undefined);
+        setBuyer(BLANK.buyer);
+        setRecipient(BLANK.recipient);
+        setHappo(true);
+      }
 
       return;
     }
@@ -341,10 +451,47 @@ function AddForm({
       setBuyer((prev) => ({ ...prev, [key]: e.target.value })),
   });
 
+  const copyBuyer = () =>
+    setRecipient((prev) => ({
+      ...prev,
+      name: buyer.name,
+      phone: buyer.phone,
+    }));
+  const sameCheck = fresh ? (
+    <button
+      type="button"
+      className={cn(BUTTON, WHITE, 'h-[22px] px-2 text-[11px]')}
+      disabled={locked}
+      onClick={copyBuyer}
+    >
+      주문자와 정보같음
+    </button>
+  ) : (
+    <label className="flex h-[22px] items-center gap-1.5 rounded-[3px] border border-[#ccc] bg-[#eee] px-2.5 font-bold">
+      <input
+        type="checkbox"
+        checked={sameAsBuyer}
+        disabled={locked || sameAsBuyer}
+        onChange={copyBuyer}
+      />
+      주문자와 정보같음
+    </label>
+  );
+  const phoneRow = (
+    <Row label="휴대폰" required>
+      <input aria-label="휴대폰" {...person('phone')} />
+    </Row>
+  );
+
   return (
     <>
       <div className="sticky top-0 z-10 mb-2.5 bg-white pb-1">
         <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+          {fresh && (
+            <span role="status" className="mr-auto text-[12px] font-bold">
+              {notice}
+            </span>
+          )}
           <label
             className="flex items-center gap-1"
             title={canHold ? undefined : '권한 없음'}
@@ -389,6 +536,16 @@ function AddForm({
               >
                 {busy === 'save' ? '처리중...' : '저장'}
               </button>
+              {fresh && (
+                <button
+                  type="button"
+                  className={cn(BUTTON, WHITE, 'ml-1.5')}
+                  disabled={busy !== null || saved}
+                  onClick={() => void save('next')}
+                >
+                  {busy === 'next' ? '처리중...' : '저장후계속'}
+                </button>
+              )}
               <button
                 type="button"
                 className={cn(BUTTON, WHITE, 'ml-1.5')}
@@ -446,10 +603,34 @@ function AddForm({
               />
             </Row>
             <Row label="판매처" required>
-              <div className={cn(INPUT, 'bg-[#eee] leading-5')}>
-                수기·기타 (원래{' '}
-                {CHANNEL[prefill.salesChannel] ?? prefill.salesChannel})
-              </div>
+              {fresh ? (
+                <select
+                  aria-label="판매처"
+                  className={cn(INPUT, 'px-1.5')}
+                  value={origin}
+                  disabled={locked}
+                  onChange={(e) => setOrigin(e.target.value)}
+                >
+                  <option value="">전화·방문 주문</option>
+                  {vendors.map((vendor) => (
+                    <option key={vendor.id} value={vendor.id}>
+                      {vendor.name}
+                    </option>
+                  ))}
+                  <optgroup label="사유">
+                    {REASONS.map((r) => (
+                      <option key={r} value={`${REASON_VALUE}${r}`}>
+                        ※{r}※
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              ) : (
+                <div className={cn(INPUT, 'bg-[#eee] leading-5')}>
+                  수기·기타 (원래{' '}
+                  {CHANNEL[prefill.salesChannel] ?? prefill.salesChannel})
+                </div>
+              )}
             </Row>
           </Pair>
           <Pair>
@@ -462,29 +643,63 @@ function AddForm({
                 onChange={(e) => setOrderNo(e.target.value)}
               />
             </Row>
-            <Row label="추가 사유">
-              <select
-                aria-label="추가 사유"
-                className={cn(INPUT, 'px-1.5')}
-                value={reason}
-                disabled={locked}
-                onChange={(e) => setReason(e.target.value)}
-              >
-                <option value="">선택 안 함</option>
-                {REASONS.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
-            </Row>
+            {fresh ? (
+              <Row label="회원">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    className={cn(BUTTON, WHITE, 'h-[22px] px-2 text-[11px]')}
+                    disabled={locked}
+                    onClick={() => setMemberOpen(true)}
+                  >
+                    회원검색
+                  </button>
+                  {memberId && (
+                    <>
+                      회원 주문
+                      <button
+                        type="button"
+                        className="underline"
+                        disabled={locked}
+                        onClick={() => setMemberId(undefined)}
+                      >
+                        비회원으로
+                      </button>
+                    </>
+                  )}
+                </div>
+              </Row>
+            ) : (
+              <Row label="추가 사유">
+                <select
+                  aria-label="추가 사유"
+                  className={cn(INPUT, 'px-1.5')}
+                  value={reason}
+                  disabled={locked}
+                  onChange={(e) => setAddReason(e.target.value)}
+                >
+                  <option value="">선택 안 함</option>
+                  {REASONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </Row>
+            )}
           </Pair>
           <p className="pl-[94px] leading-4 font-bold">
-            <span className="text-[#f00]">
-              저장하면 새 주문 1건이 생깁니다. 원래 주문은 바뀌지 않습니다.
-            </span>
-            <br />
-            같은 주문번호로는 한 번만 저장됩니다.
+            {fresh ? (
+              '같은 판매처에서 같은 주문번호는 한 번만 저장됩니다.'
+            ) : (
+              <>
+                <span className="text-[#f00]">
+                  저장하면 새 주문 1건이 생깁니다. 원래 주문은 바뀌지 않습니다.
+                </span>
+                <br />
+                같은 주문번호로는 한 번만 저장됩니다.
+              </>
+            )}
           </p>
           <Row label="상세요구사항">
             <textarea
@@ -511,48 +726,34 @@ function AddForm({
             <Row label="주문자이메일">
               <input aria-label="주문자이메일" {...payer('email')} />
             </Row>
-            <Row label="회원">
-              {prefill.customerId ? (
-                <label className="flex h-[22px] items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={linkMember}
-                    disabled={locked}
-                    onChange={(e) => setLinkMember(e.target.checked)}
-                  />
-                  원래 주문의 회원으로 저장
-                </label>
-              ) : (
-                <span className="leading-[22px]">비회원 주문</span>
-              )}
-            </Row>
+            {fresh ? (
+              <Row label="">{sameCheck}</Row>
+            ) : (
+              <Row label="회원">
+                {prefill.customerId ? (
+                  <label className="flex h-[22px] items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={linkMember}
+                      disabled={locked}
+                      onChange={(e) => setLinkMember(e.target.checked)}
+                    />
+                    원래 주문의 회원으로 저장
+                  </label>
+                ) : (
+                  <span className="leading-[22px]">비회원 주문</span>
+                )}
+              </Row>
+            )}
           </Pair>
           <Pair>
             <Row label="수령자" required>
               <input aria-label="수령자" {...person('name')} />
             </Row>
-            <Row label="">
-              <label className="flex h-[22px] items-center gap-1.5 rounded-[3px] border border-[#ccc] bg-[#eee] px-2.5 font-bold">
-                <input
-                  type="checkbox"
-                  checked={sameAsBuyer}
-                  disabled={locked || sameAsBuyer}
-                  onChange={() =>
-                    setRecipient((prev) => ({
-                      ...prev,
-                      name: buyer.name,
-                      phone: buyer.phone,
-                    }))
-                  }
-                />
-                주문자와 정보같음
-              </label>
-            </Row>
+            {fresh ? phoneRow : <Row label="">{sameCheck}</Row>}
           </Pair>
           <Pair>
-            <Row label="휴대폰" required>
-              <input aria-label="휴대폰" {...person('phone')} />
-            </Row>
+            {!fresh && phoneRow}
             <Row label="우편번호" required>
               <div className="flex">
                 <input
@@ -581,14 +782,18 @@ function AddForm({
               {...person('addr2')}
             />
           </Row>
-          {prefill.recipient.customsCode && (
+          {(fresh || prefill.recipient.customsCode) && (
             <Row label="통관부호">
-              <input aria-label="통관부호" {...person('customsCode')} />
+              <input
+                aria-label="통관부호"
+                placeholder={fresh ? '해외직구 상품일 때만' : undefined}
+                {...person('customsCode')}
+              />
             </Row>
           )}
           <div className="h-3" />
           <Row label="메모">
-            <p className="mb-1 leading-[22px]">{baseMemo}</p>
+            {!fresh && <p className="mb-1 leading-[22px]">{baseMemo}</p>}
             <textarea
               aria-label="메모"
               className={cn(INPUT, 'h-[60px] resize-none py-1')}
@@ -625,7 +830,7 @@ function AddForm({
               <Row
                 label={
                   <>
-                    {i > 0 && (
+                    {i > 0 && !fresh && (
                       <button
                         type="button"
                         aria-label={`${i + 1}번 상품 칸 삭제`}
@@ -644,8 +849,29 @@ function AddForm({
                   </>
                 }
               >
-                <div className={cn(INPUT, 'bg-[#eee] leading-5')}>
-                  {item.variantId ? item.optionText || '단일상품' : ''}
+                <div className="flex gap-1.5">
+                  <div className={cn(INPUT, 'bg-[#eee] leading-5')}>
+                    {item.variantId ? item.optionText || '단일상품' : ''}
+                  </div>
+                  {i > 0 && fresh && (
+                    <button
+                      type="button"
+                      aria-label={`${i + 1}번 상품 칸 삭제`}
+                      className={cn(
+                        BUTTON,
+                        WHITE,
+                        'h-[22px] shrink-0 px-2 text-[11px]'
+                      )}
+                      disabled={locked}
+                      onClick={() =>
+                        setItems((prev) =>
+                          prev.filter((other) => other.id !== item.id)
+                        )
+                      }
+                    >
+                      삭제
+                    </button>
+                  )}
                 </div>
               </Row>
               <Pair>
@@ -704,6 +930,12 @@ function AddForm({
               등록칸추가
             </button>
           </div>
+          {fresh && (
+            <p className="pt-4 text-right text-[13px] font-bold">
+              총 {totalQuantity.toLocaleString()}개 /{' '}
+              {totalAmount.toLocaleString()}원
+            </p>
+          )}
         </div>
       </div>
 
@@ -714,6 +946,21 @@ function AddForm({
           setRecipient((prev) => ({ ...prev, zip: zipcode, addr1: address }))
         }
       />
+      {fresh && (
+        <CustomerSearchDialog
+          open={memberOpen}
+          onOpenChange={setMemberOpen}
+          onSelect={(member) => {
+            setMemberId(member.id);
+            setBuyer((prev) => ({
+              name: unmasked(member.name) ?? prev.name,
+              phone: unmasked(member.phone) ?? prev.phone,
+              email: unmasked(member.email) ?? prev.email,
+            }));
+          }}
+          title="회원검색"
+        />
+      )}
       {picking && (
         <ProductPicker
           multi={picking.itemId === null}

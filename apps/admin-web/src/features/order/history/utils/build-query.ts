@@ -29,10 +29,15 @@ export function buildQuery(
   const isOrderNoLookup =
     !refundIssueOnly && !!keyword && filter.keywordType === '주문번호';
 
+  // 한 번에 올린 주문의 주문일자가 서로 다를 수 있어 차수로 볼 때는 기간을 걸지 않는다
+  const anyDate = isOrderNoLookup || !!filter.manualInputBatchId;
+
   return {
     channels: filter.channels.length > 0 ? filter.channels : undefined,
-    startDate: isOrderNoLookup ? undefined : filter.dateFrom,
-    endDate: isOrderNoLookup ? undefined : filter.dateTo,
+    manualVendorId: filter.manualVendorId,
+    manualInputBatchId: filter.manualInputBatchId,
+    startDate: anyDate ? undefined : filter.dateFrom,
+    endDate: anyDate ? undefined : filter.dateTo,
     typeGroup: refundIssueOnly || isOrderNoLookup ? undefined : filter.type,
     // 취소/타임아웃 제외는 '전체' 구분일 때만 의미
     excludeTerminal:

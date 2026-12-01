@@ -27,7 +27,12 @@ const routeOf = (file: string) =>
     .join('/');
 
 /** redirect() 만 하는 페이지 — 도착 화면이 판정한다. */
-const REDIRECT_ONLY = new Set(['/mall/marketing/campaigns', '/statistics']);
+const REDIRECT_ONLY = new Set([
+  '/mall/marketing/campaigns',
+  '/order/manual-bulk',
+  '/order/manual-single',
+  '/statistics',
+]);
 
 const all = pages(APP).map((file) => ({ file, route: routeOf(file), source: readFileSync(file, 'utf8') }));
 /** `<RouteGuard` 와 `screen=` 사이 줄바꿈·공백을 허용한다(prettier 가 속성을 다음 줄로 내린다). */

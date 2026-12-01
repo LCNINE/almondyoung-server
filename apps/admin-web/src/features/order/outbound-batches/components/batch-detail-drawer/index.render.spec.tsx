@@ -576,7 +576,7 @@ describe('상자 추가와 재고 작업 안내는 배치 상태를 따른다', 
     expect(mockEligibleEnabled).not.toContain(true);
     expect(screen.queryByText('추가할 수 있는 상자')).toBeNull();
     expect(screen.queryByRole('button', { name: '추가' })).toBeNull();
-    expect(screen.queryByText('#B-9')).toBeNull();
+    expect(screen.queryByText('B-9')).toBeNull();
     expect(screen.getByText('출고를 마쳐 재고 작업이 끝났어요.')).toBeTruthy();
     expect(screen.queryByText('피킹 시작 전입니다.')).toBeNull();
   });
@@ -687,7 +687,7 @@ describe('상자 추가와 재고 작업 안내는 배치 상태를 따른다', 
     renderDrawer();
 
     expect(mockEligibleEnabled).toContain(true);
-    expect(screen.getByText('#B-9')).toBeTruthy();
+    expect(screen.getByText('B-9')).toBeTruthy();
     expect(screen.getByRole('button', { name: '추가' })).toBeTruthy();
   });
 

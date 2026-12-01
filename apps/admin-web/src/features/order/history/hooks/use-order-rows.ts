@@ -43,6 +43,8 @@ export type OrderLineRow = {
   channelOrderId: string;
   orderDate: string;
   channel: string;
+  /** 수기 주문의 판매처 이름 */
+  manualVendorName?: string;
   cancelRequest: CancelRequestView | null;
   phone?: string;
   /** 배송지에 적힌 이름 (= core sales_orders.customer_name). 회원 이름과 다를 수 있다. */
@@ -350,6 +352,8 @@ export function useSalesOrderRows(query: SalesOrdersQuery & { _t?: number }) {
           channelOrderId,
           orderDate: listItem.orderDate ?? listItem.createdAt,
           channel: listItem.salesChannel ?? detail?.salesChannel ?? 'medusa',
+          manualVendorName:
+            listItem.manualVendorName ?? detail?.manualVendorName ?? undefined,
           cancelRequest: toCancelRequestView(detail?.cancelRequest),
           phone,
           customerName,
@@ -434,6 +438,7 @@ export function useSalesOrderRows(query: SalesOrdersQuery & { _t?: number }) {
           channelOrderId,
           orderDate: listItem.orderDate ?? listItem.createdAt,
           channel: listItem.salesChannel ?? 'medusa',
+          manualVendorName: listItem.manualVendorName ?? undefined,
           cancelRequest: null,
           phone,
           customerName,

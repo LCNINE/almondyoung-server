@@ -1,9 +1,12 @@
 // src/features/order/history/components/filter-box/index.tsx
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import dayjs from 'dayjs';
+import { NO_VENDOR } from '@/features/order/input/input-links';
+import { useManualOrderVendors } from '@/lib/services/orders/order-inputs';
 import { useOrderHistoryFilter } from '../../contexts/filter.context';
+import { LIST_SMALL } from '../list/list-dialog';
 import type { QuickDateOption, KeywordType, OrderTypeFilter, OrderHistoryFilter } from '../../contexts/filter.context';
 
 const QUICK_DATE_OPTIONS: { key: QuickDateOption; label: string; fromDays: number; toDays: number }[] = [
@@ -59,6 +62,12 @@ export default function FilterBox() {
         triggerSearch();
     };
 
+    const clearInput = (key: 'manualVendorId' | 'manualInputBatchId') => {
+        setLocal((prev) => ({ ...prev, [key]: undefined }));
+        setFilter({ [key]: undefined });
+        triggerSearch();
+    };
+
     const onSearch = () => {
         setFilter(withoutSort(local));
         triggerSearch();
@@ -103,6 +112,15 @@ export default function FilterBox() {
                 </div>
                 </div>
             </div>
+
+            {local.manualVendorId && (
+                <VendorCondition vendorId={local.manualVendorId} onClear={() => clearInput('manualVendorId')} />
+            )}
+            {local.manualInputBatchId && (
+                <InputCondition label="입력 차수" onClear={() => clearInput('manualInputBatchId')}>
+                    <b>한 번에 올린 엑셀 주문만</b> (기간과 상관없이 보입니다)
+                </InputCondition>
+            )}
 
             {/* 일자 */}
             <div className="flex items-stretch border-b border-[#e3e3e3]">
@@ -230,6 +248,39 @@ export default function FilterBox() {
                     className="h-9 rounded-[3px] border border-[#245b88] bg-[#2f6ea5] px-12 text-sm font-bold text-white hover:bg-[#245b88]"
                 >
                     검색
+                </button>
+            </div>
+        </div>
+    );
+}
+
+function VendorCondition({ vendorId, onClear }: { vendorId: string; onClear: () => void }) {
+    const vendors = useManualOrderVendors();
+    const name = vendors.data?.find((vendor) => vendor.id === vendorId)?.name;
+
+    return (
+        <InputCondition label="등록 판매처" onClear={onClear}>
+            <b>{vendorId === NO_VENDOR ? '없음 (수기·사유 주문)' : (name ?? '등록 판매처 하나')}</b>
+        </InputCondition>
+    );
+}
+
+function InputCondition({
+    label,
+    onClear,
+    children,
+}: {
+    label: string;
+    onClear: () => void;
+    children: ReactNode;
+}) {
+    return (
+        <div className="flex items-stretch border-b border-[#e3e3e3]">
+            <span className="flex w-[92px] shrink-0 items-center border-r border-[#e3e3e3] bg-[#f5f5f5] px-3 font-bold">{label}</span>
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1.5 px-3 py-1.5">
+                {children}
+                <button type="button" className={LIST_SMALL} aria-label={`${label} 조건 지우기`} onClick={onClear}>
+                    지우기
                 </button>
             </div>
         </div>

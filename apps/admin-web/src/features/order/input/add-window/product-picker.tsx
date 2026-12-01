@@ -14,12 +14,12 @@ import {
 import { useMastersSummary } from '@/lib/services/products';
 import type { MasterSummaryDto } from '@/lib/types/dto/products';
 import { cn } from '@/lib/utils/ui';
+import type { AddItemPick } from './items';
 import {
   SEARCH_LIMIT,
   useAllOptions,
   type OptionChoice,
-} from '../manual-single/components/product-search-dialog';
-import type { AddItemPick } from './items';
+} from './use-all-options';
 
 const won = (price: number | null) =>
   price === null ? '가격 없음' : price.toLocaleString();

@@ -10,6 +10,8 @@ export const channelQueryKeys = {
     [...channelQueryKeys.failures, 'list', query] as const,
   failure: (id: string) => [...channelQueryKeys.failures, id] as const,
 
+  orderCollection: ['order-collection', 'status'] as const,
+
   // 뮤테이션은 `mismatches` 접두사로 목록·요약을 함께 무효화한다 — 하위 키에 undefined 를 섞지 않는다.
   mismatches: ['order-reconcile-findings'] as const,
   mismatchSummary: ['order-reconcile-findings', 'summary'] as const,

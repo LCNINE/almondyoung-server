@@ -1,14 +1,5 @@
 import { CustomError } from '@/lib/api/customError';
 import {
-  BULK_ORDER_COLUMNS,
-  CSV_BOM,
-  groupBulkOrders,
-  parseCsv,
-  readBulkOrderCsv,
-  toCsv,
-  variantIdsOf,
-} from './bulk-order-csv';
-import {
   buildManualOrder,
   describeSaveError,
   generateManualOrderNo,
@@ -69,6 +60,17 @@ describe('buildManualOrder', () => {
       shippingFee: 0,
       memo: '전화 접수',
     });
+  });
+
+  it('판매처와 입력 차수를 함께 보내고 판매처 주문번호는 64자까지 받는다', () => {
+    const vendor = { manualVendorId: V2, manualInputBatchId: CUSTOMER };
+
+    expect(buildManualOrder(input(vendor)).payload).toMatchObject(vendor);
+    expect(
+      buildManualOrder(input({ ...vendor, orderNo: 'a'.repeat(65) })).issues
+    ).toEqual([
+      { field: 'orderNo', message: '주문번호는 64자 이하로 적어 주세요.' },
+    ]);
   });
 
   it('asks for whole won amounts', () => {
@@ -182,152 +184,5 @@ describe('describeSaveError', () => {
       message:
         '저장하지 못했습니다. 입력값을 확인해 주세요. (lines should not be empty)',
     });
-  });
-});
-
-describe('bulk order csv', () => {
-  const header = BULK_ORDER_COLUMNS.join(',');
-  const row = (
-    values: Partial<Record<(typeof BULK_ORDER_COLUMNS)[number], string>>
-  ) =>
-    toCsv([
-      BULK_ORDER_COLUMNS.map(
-        (c) =>
-          values[c] ??
-          (
-            {
-              orderNo: 'SO-1',
-              recipientName: '받는 분',
-              recipientPhone: '010-0000-0000',
-              zip: '00000',
-              addr1: '도로명 1, 2층',
-              addr2: '101호',
-              variantId: V1,
-              quantity: '1',
-              unitPrice: '1,000',
-            } as Record<string, string>
-          )[c] ??
-          ''
-      ),
-    ]);
-  const variants = new Map([
-    [V1, { label: '상품 A' }],
-    [V2, { label: '상품 B' }],
-  ]);
-
-  it('parses quoted commas, escaped quotes, CRLF and the excel BOM', () => {
-    expect(parseCsv(CSV_BOM + 'a,b\r\n"x, y","say ""hi"""\r\n')).toEqual({
-      rows: [
-        ['a', 'b'],
-        ['x, y', 'say "hi"'],
-      ],
-      unclosedQuoteRow: null,
-    });
-  });
-
-  it('refuses a file whose quote never closes instead of swallowing the next orders', () => {
-    // 엑셀이 아니라 손으로 고친 파일에서 생긴다 — 메모 칸을 따옴표로 열고 닫지 않았다
-    const broken = row({ memo: 'MEMO' }).replace('MEMO', '"메모');
-    const csv = [header, broken, row({ orderNo: 'SO-2' })].join('\n');
-    expect(readBulkOrderCsv(csv).fileIssues).toEqual([
-      '2행에서 시작한 따옴표(")가 닫히지 않았습니다. 그 행의 칸을 확인해 주세요.',
-    ]);
-  });
-
-  it('rejects a unit price with decimals', () => {
-    const [order] = groupBulkOrders(
-      readBulkOrderCsv([header, row({ unitPrice: '1.5' })].join('\n')).rows,
-      variants
-    );
-    expect(order.issues).toEqual([
-      '[2행] unitPrice 는 원 단위 정수로 적어 주세요. 무상이면 0.',
-    ]);
-  });
-
-  it('groups rows by order number and builds one request per order', () => {
-    const csv = [
-      header,
-      row({}),
-      row({ variantId: V2, quantity: '3', unitPrice: '200' }),
-    ].join('\r\n');
-    const read = readBulkOrderCsv(csv);
-    expect(read.fileIssues).toEqual([]);
-
-    const [order] = groupBulkOrders(read.rows, variants);
-    expect(order.issues).toEqual([]);
-    expect(order.lineNos).toEqual([2, 3]);
-    expect(order.payload).toMatchObject({
-      channelOrderId: 'SO-1',
-      shippingAddress: { roadAddress: '도로명 1, 2층' },
-      lines: [
-        { variantId: V1, productName: '상품 A', quantity: 1, unitPrice: 1000 },
-        { variantId: V2, productName: '상품 B', quantity: 3, unitPrice: 200 },
-      ],
-      totalAmount: 1600,
-    });
-  });
-
-  it('points at the row and column of each problem', () => {
-    const csv = [
-      header,
-      row({ variantId: 'SKU-1', quantity: '0' }),
-      row({ recipientName: '다른 사람', unitPrice: '' }),
-      row({ orderNo: '' }),
-      row({ orderNo: 'SO-2', variantId: V2, addr2: '' }),
-    ].join('\n');
-    const orders = groupBulkOrders(
-      readBulkOrderCsv(csv).rows,
-      new Map([[V1, { label: '상품 A' }]])
-    );
-
-    expect(orders.map((o) => o.issues)).toEqual([
-      ['[4행] orderNo 를 입력해 주세요.'],
-      [
-        '[3행] 같은 주문번호의 2행과 주문 정보가 다릅니다 (recipientName). 한 주문의 행은 상품 칸만 달라야 합니다.',
-        '[2행] variantId 가 옵션 ID 형식이 아닙니다.',
-        '[2행] quantity 는 1 이상의 정수로 적어 주세요.',
-        '[3행] unitPrice 는 원 단위 정수로 적어 주세요. 무상이면 0.',
-      ],
-      [
-        `[5행] 판매 중인 상품 옵션을 찾을 수 없습니다 (${V2}).`,
-        "[5행] 상세 주소를 입력해 주세요. 없으면 '없음'이라고 적어 주세요.",
-      ],
-    ]);
-    expect(orders.every((o) => o.payload === null)).toBe(true);
-  });
-
-  it('keeps excel row numbers when the file has blank rows', () => {
-    const csv = [header, row({}), ',,,', '', row({ quantity: 'x' })].join('\n');
-    const [order] = groupBulkOrders(readBulkOrderCsv(csv).rows, variants);
-    expect(order.lineNos).toEqual([2, 5]);
-    expect(order.issues).toEqual([
-      '[5행] quantity 는 1 이상의 정수로 적어 주세요.',
-    ]);
-  });
-
-  it('blocks orders until the options are looked up', () => {
-    const [order] = groupBulkOrders(
-      readBulkOrderCsv([header, row({})].join('\n')).rows,
-      null
-    );
-    expect(order.payload).toBeNull();
-    expect(order.issues).toEqual([
-      '[2행] 상품 정보를 아직 확인하지 못했습니다. 잠시 뒤 다시 확인해 주세요.',
-    ]);
-  });
-
-  it('asks for the new template when an old one is uploaded', () => {
-    const old =
-      'orderNo,customerId,warehouseId,skuId,quantity,unitPrice\nSO-1,,WH-1,SKU-1,1,100';
-    expect(readBulkOrderCsv(old).fileIssues).toEqual([
-      '이전 양식입니다. 「양식 내려받기」로 새 양식을 받아 다시 작성해 주세요.',
-    ]);
-  });
-
-  it('only looks up ids that are option ids', () => {
-    const csv = [header, row({}), row({ variantId: 'SKU-1' }), row({})].join(
-      '\n'
-    );
-    expect(variantIdsOf(readBulkOrderCsv(csv).rows)).toEqual([V1]);
   });
 });

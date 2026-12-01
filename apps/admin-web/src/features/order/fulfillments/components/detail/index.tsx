@@ -23,6 +23,7 @@ import { HistoryTab } from '../../detail/history-tab';
 import { LineCompositions } from '../../detail/line-compositions';
 import { useAssignLineComposition } from '@/lib/services/orders/line-composition';
 import { foItemStatusLabel } from '../../../line-composition/line-composition-view';
+import { orderNoLabel } from '@/lib/utils/order-no';
 
 // 종료 상태 — 라인 구성 편집을 막는다
 const TERMINAL_STATUSES = new Set(['shipped', 'completed', 'canceled']);
@@ -98,7 +99,7 @@ export function FulfillmentDetail({
         <InfoRow label="주문번호">
           {data.displayOrderNo ? (
             <span>
-              #{data.displayOrderNo}
+              {orderNoLabel(data.displayOrderNo)}
               {data.salesChannel && (
                 <span className="ml-2 text-xs text-gray-500">
                   {siteLabel(data.salesChannel)}

@@ -103,8 +103,9 @@ const SHOWN: Readonly<Record<string, PiiScreen>> = {
   '/order/waybill-issue': RECIPIENT_ALL,
   // 상자를 나눈 응답이 받는 분 정보를 싣는다
   '/order/history': RECIPIENT_MIXED,
-  '/order/manual-single': CUSTOMER_MIXED,
-  '/order-add-window/[id]': CUSTOMER_MIXED,
+  // 작업자 이름을 직원 목록으로 받는다
+  '/order/input/rounds': CUSTOMER,
+  '/order-add-window': CUSTOMER_MIXED,
   '/order/matching': CUSTOMER,
   '/order/print-orders': CUSTOMER,
   '/order/regional-invoice': CUSTOMER,
@@ -143,9 +144,10 @@ export const PII_SCREEN_NOT_SHOWN: Readonly<Record<string, string>> = {
   '/mall/products-list/[masterId]': '상품 상세 — 등록자 고르기가 없다',
   '/mall/shop-listings/new': '새로 입력하는 만들기 폼이다',
   '/mall/top-notices': '띠 문구와 링크만 다루고 개인정보 API 를 부르지 않는다',
-  '/order/manual-bulk': '주문 등록만 부르고 주문 목록·상세를 그리지 않는다',
   '/order/consignment-waybills':
     '고객 개인정보를 부르지 않는다. 상자·송장번호·택배사·출고 시각과 화주(거래처) 이름만 그린다',
+  '/order/input':
+    '건수만 센다. 수동 입력은 올린 파일을 그리고, 저장 확인에 부른 주문은 그리지 않는다',
   '/order/outbound-batches':
     '상자를 넣고 빼는 쓰기만 부르고 받는 분 정보를 응답에서 그리지 않는다',
   '/payments/methods': SIBLING_PAYMENT,

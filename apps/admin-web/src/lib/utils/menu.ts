@@ -180,8 +180,7 @@ const allMenus: MainMenu[] = [
             id: 'order-input',
             title: '주문입력',
             no: '1-1',
-            path: '/order/manual-single',
-            alsoActiveOn: ['/order/manual-bulk'],
+            path: '/order/input',
           },
           {
             id: 'matching',

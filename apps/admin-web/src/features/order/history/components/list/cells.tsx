@@ -32,7 +32,7 @@ const STOREFRONT_URL = (process.env.NEXT_PUBLIC_STOREFRONT_URL ?? '').replace(
 );
 
 /** 판매처를 누르면 여는 판매처 사이트 */
-const CHANNEL_SITE: Record<string, string> = {
+export const CHANNEL_SITE: Record<string, string> = {
   medusa: STOREFRONT_URL,
   naver: 'https://sell.smartstore.naver.com/#/home/about',
   coupang: 'https://wing.coupang.com',
@@ -45,7 +45,13 @@ const CHANNEL_NAME: Record<string, string> = {
   '3pl': '수기·기타',
 };
 
-export function ChannelCell({ channel }: { channel: string }) {
+export function ChannelCell({
+  channel,
+  vendorName,
+}: {
+  channel: string;
+  vendorName?: string;
+}) {
   const site = CHANNEL_SITE[channel];
   const content = (
     <>
@@ -71,7 +77,7 @@ export function ChannelCell({ channel }: { channel: string }) {
         )}
       </span>
       <span className="mt-0.5 block text-[#1d4f91]">
-        {CHANNEL_NAME[channel] ?? channel}
+        {vendorName ?? CHANNEL_NAME[channel] ?? channel}
       </span>
     </>
   );

@@ -84,6 +84,8 @@ export interface CreateSalesOrderDto {
   shippingFee?: number;
   memo?: string;
   orderDate?: string;
+  manualVendorId?: string;
+  manualInputBatchId?: string;
 }
 
 export interface CreateSalesOrderResponseDto {
@@ -99,6 +101,10 @@ export interface SalesOrderDto {
   channelOrderId: string;
   /** 고객에게 보여주는 주문번호(Medusa display_id 등). 채널이 안 주면 null → channelOrderId 가 곧 고객 주문번호. */
   displayOrderNo?: string | null;
+  /** 수기 주문의 판매처 */
+  manualVendorId?: string | null;
+  manualVendorName?: string | null;
+  manualInputBatchId?: string | null;
   /** 주문한 회원의 user-service UUID. 비-로그인 외부채널 주문은 null. */
   customerId?: string | null;
   /** 배송지에 적힌 이름. 회원 이름과 다를 수 있어 «주문자» 로 읽으면 안 된다. */
@@ -502,6 +508,8 @@ export interface SalesOrdersQuery {
   sort?: 'newest' | 'oldest';
   status?: SalesOrderStatus;
   channels?: string[];
+  manualVendorId?: string;
+  manualInputBatchId?: string;
   startDate?: string;
   endDate?: string;
   /** 구분 (재고/매칭 상태) — 서버측 필터 */
