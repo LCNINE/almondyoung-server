@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { movementErrorMessage } from './error-message';
 import {
   Dialog,
@@ -12,8 +12,16 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { toast } from 'sonner';
-import { useMoveImmediately } from '@/lib/services/inventory';
+import { isCustomError } from '@/lib/api/customError';
+import { useMoveImmediately, useWarehouses } from '@/lib/services/inventory';
 import type { MoveBatchLineDto } from '@/lib/types/dto/inventory';
 import { Plus, Trash2 } from 'lucide-react';
 
@@ -24,6 +32,14 @@ type Props = {
 
 export function MoveDialog({ open, onOpenChange }: Props) {
   const mutation = useMoveImmediately();
+  const {
+    data: warehouses,
+    isLoading: warehousesLoading,
+    isFetching: warehousesFetching,
+    isError: warehousesError,
+    error: warehouseError,
+    refetch: refetchWarehouses,
+  } = useWarehouses();
 
   const [warehouseId, setWarehouseId] = useState('');
   const [actorId, setActorId] = useState('');
@@ -31,6 +47,33 @@ export function MoveDialog({ open, onOpenChange }: Props) {
   const [lines, setLines] = useState<MoveBatchLineDto[]>([
     { skuId: '', fromLocationId: '', toLocationId: '', quantity: 1 },
   ]);
+
+  const warehousesPending = warehousesLoading || warehousesFetching;
+  const selectedWarehouseId =
+    !warehousesPending &&
+    !warehousesError &&
+    warehouses?.some((warehouse) => warehouse.id === warehouseId)
+      ? warehouseId
+      : '';
+
+  useEffect(() => {
+    if (
+      !warehousesPending &&
+      !warehousesError &&
+      warehouseId &&
+      !warehouses?.some((warehouse) => warehouse.id === warehouseId)
+    ) {
+      setWarehouseId('');
+    }
+  }, [warehouseId, warehouses, warehousesError, warehousesPending]);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      setWarehouseId('');
+    }
+
+    onOpenChange(nextOpen);
+  };
 
   const addLine = () =>
     setLines((prev) => [
@@ -45,10 +88,11 @@ export function MoveDialog({ open, onOpenChange }: Props) {
     );
 
   const handleSubmit = async () => {
-    if (!warehouseId.trim()) {
-      toast.error('창고 ID를 입력해주세요.');
+    if (!selectedWarehouseId) {
+      toast.error('창고를 선택해 주세요.');
       return;
     }
+
     if (
       lines.some(
         (l) =>
@@ -60,13 +104,13 @@ export function MoveDialog({ open, onOpenChange }: Props) {
     }
     try {
       await mutation.mutateAsync({
-        warehouseId,
+        warehouseId: selectedWarehouseId,
         actorId: actorId.trim() || undefined,
         memo: memo.trim() || undefined,
         lines,
       });
       toast.success('이동이 완료되었습니다.');
-      onOpenChange(false);
+      handleOpenChange(false);
       setWarehouseId('');
       setActorId('');
       setMemo('');
@@ -79,21 +123,63 @@ export function MoveDialog({ open, onOpenChange }: Props) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>즉시 이동</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label>창고 ID</Label>
-              <Input
-                placeholder="창고 ID (동일 창고 내 이동)"
-                value={warehouseId}
-                onChange={(e) => setWarehouseId(e.target.value)}
-              />
+              <Label htmlFor="movement-warehouse">창고</Label>
+              <Select
+                value={selectedWarehouseId}
+                onValueChange={setWarehouseId}
+                disabled={
+                  warehousesPending ||
+                  warehousesError ||
+                  !warehouses?.length ||
+                  mutation.isPending
+                }
+              >
+                <SelectTrigger id="movement-warehouse" aria-label="창고">
+                  <SelectValue placeholder="창고 선택" />
+                </SelectTrigger>
+                <SelectContent>
+                  {(warehouses ?? []).map((warehouse) => (
+                    <SelectItem key={warehouse.id} value={warehouse.id}>
+                      {warehouse.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {warehousesPending ? (
+                <p className="text-sm text-muted-foreground">
+                  창고 목록을 불러오는 중입니다.
+                </p>
+              ) : warehousesError ? (
+                <div className="space-y-1">
+                  <p role="alert" className="text-sm text-destructive">
+                    {isCustomError(warehouseError) &&
+                    warehouseError.statusCode === 403
+                      ? '창고 목록을 볼 권한이 없습니다.'
+                      : '창고 목록을 불러오지 못했습니다.'}
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void refetchWarehouses()}
+                  >
+                    다시 불러오기
+                  </Button>
+                </div>
+              ) : warehouses?.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  등록된 창고가 없습니다.
+                </p>
+              ) : null}
             </div>
             <div className="space-y-1">
               <Label>작업자 ID (선택)</Label>
@@ -184,10 +270,13 @@ export function MoveDialog({ open, onOpenChange }: Props) {
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)}>
             취소
           </Button>
-          <Button onClick={handleSubmit} disabled={mutation.isPending}>
+          <Button
+            onClick={() => void handleSubmit()}
+            disabled={!selectedWarehouseId || mutation.isPending}
+          >
             {mutation.isPending ? '처리 중…' : '이동 실행'}
           </Button>
         </DialogFooter>
