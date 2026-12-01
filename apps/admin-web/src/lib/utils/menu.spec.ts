@@ -158,6 +158,7 @@ describe('admin menu navigation', () => {
         [
           ['상자 찾기', '/order/fulfillments'],
           ['정체 보드', '/order/stall-board'],
+          ['위탁 송장 조회', '/order/consignment-waybills'],
           ['와우프레스 발주', '/order/print-orders'],
           ['이벤트 실패', '/events/failures'],
         ],
