@@ -162,6 +162,39 @@ afterEach(async () => {
 
 describe("status cards and order actions", () => {
   it.each([OrderDetailsDesktop, OrderDetailsMobile])(
+    "주문 반품 내역에서 기본 옵션값과 품번을 숨긴다",
+    async (Details) => {
+      const orderWithDefaultOption = {
+        ...order,
+        items: (order.items ?? []).map((item) =>
+          item.id === "a"
+            ? {
+                ...item,
+                variant: {
+                  title: "SKU-DEFAULT",
+                  options: [{ option: { title: "기본 옵션" }, value: "기본 옵션값" }],
+                },
+              }
+            : item
+        ),
+      } as HttpTypes.StoreOrder
+
+      await render(
+        <Details order={orderWithDefaultOption} countryCode="kr" returns={[ret]} />
+      )
+
+      const returnsSection = Array.from(container.querySelectorAll("section")).find(
+        (section) => section.getAttribute("aria-label") === mypage.order.returns.title
+      )
+      const returnItem = returnsSection?.querySelector("li")?.textContent
+
+      expect(returnItem).toContain("반품 상품")
+      expect(returnItem).not.toContain("기본 옵션값")
+      expect(returnItem).not.toContain("SKU-DEFAULT")
+    }
+  )
+
+  it.each([OrderDetailsDesktop, OrderDetailsMobile])(
     "주문 반품 내역은 옵션 이름과 값을 표시한다",
     async (Details) => {
       const orderWithOptions = {

@@ -7,6 +7,30 @@ import checkout from "@/i18n/messages/ko/checkout.json"
 import { OrderProductsSection } from "./order-products-shipping"
 
 describe("결제 화면 상품 옵션", () => {
+  it("기본 옵션값은 숨기고 품번 대신 기본 수량을 표시한다", () => {
+    const item = {
+      id: "item_default",
+      title: "단일 상품",
+      variant_title: "SKU-DEFAULT",
+      unit_price: 1000,
+      quantity: 1,
+      requires_shipping: false,
+      variant: {
+        options: [{ option: { title: "기본 옵션" }, value: "기본 옵션값" }],
+      },
+    } as unknown as StoreCartLineItem
+
+    const html = renderToStaticMarkup(
+      <NextIntlClientProvider locale="ko" messages={{ checkout }} timeZone="Asia/Seoul">
+        <OrderProductsSection products={[item]} shipping={0} />
+      </NextIntlClientProvider>
+    )
+
+    expect(html).toContain("기본 | 1개")
+    expect(html).not.toContain("기본 옵션값")
+    expect(html).not.toContain("SKU-DEFAULT")
+  })
+
   it("품번 대신 옵션 이름과 값을 표시한다", () => {
     const item = {
       id: "item_1",

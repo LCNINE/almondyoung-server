@@ -111,9 +111,18 @@ function ProductItem({
   const { total, originalTotal, hasReducedPrice } = calcItemPrice(item)
 
   const handle = item.product?.handle
-  const optionLabel = item.variant?.options
-    ?.map((option) => `${option.option?.title}: ${option.value}`)
+  const variantOptions = item.variant?.options
+  const optionLabel = variantOptions
+    ?.filter((option) => option.value !== "기본 옵션값")
+    .map((option) => `${option.option?.title}: ${option.value}`)
     .join(" / ")
+  const itemTitle = variant_title ?? subtitle
+  const fallbackTitle =
+    !variantOptions?.length &&
+    itemTitle !== "Default" &&
+    itemTitle !== "기본 옵션값"
+      ? itemTitle
+      : null
 
   const summary = (
     <>
@@ -165,7 +174,7 @@ function ProductItem({
             </Badge>
             <span className="text-[13px] text-gray-600 lg:text-sm">
               {t("optionLine", {
-                value: optionLabel || (variant_title ?? subtitle ?? t("optionDefault")),
+                value: optionLabel || fallbackTitle || t("optionDefault"),
                 quantity,
               })}
             </span>

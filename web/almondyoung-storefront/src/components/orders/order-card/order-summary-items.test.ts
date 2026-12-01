@@ -35,6 +35,25 @@ const ret = (overrides: Partial<CustomerReturn> = {}): CustomerReturn => ({
 })
 
 describe("mapOrderSummaryItems", () => {
+  it("기본 옵션값만 있는 상품은 품번으로 되돌아가지 않는다", () => {
+    const orderWithDefaultOption = {
+      id: "order-default",
+      items: [
+        {
+          id: "default-item",
+          title: "단일 상품",
+          quantity: 1,
+          variant: {
+            title: "SKU-DEFAULT",
+            options: [{ option: { title: "기본 옵션" }, value: "기본 옵션값" }],
+          },
+        },
+      ],
+    } as unknown as HttpTypes.StoreOrder
+
+    expect(mapOrderSummaryItems(orderWithDefaultOption, [], t)[0].options).toEqual([])
+  })
+
   it("옵션 이름과 값을 품번 대신 표시한다", () => {
     const orderWithOptions = {
       id: "order-options",

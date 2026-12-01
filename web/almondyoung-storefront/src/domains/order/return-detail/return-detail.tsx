@@ -127,6 +127,16 @@ export default async function ReturnDetail({
 
   const productRows = ret.items.map((returned) => {
     const item = itemsById.get(returned.itemId)
+    const optionLabel =
+      item?.variant?.options
+        ?.filter((option) => option.value !== "기본 옵션값")
+        .map((option) => `${option.option?.title}: ${option.value}`)
+        .join(" / ") ||
+      (!item?.variant?.options?.length &&
+      item?.variant_title !== "Default" &&
+      item?.variant_title !== "기본 옵션값"
+        ? item?.variant_title ?? null
+        : null)
     const amount = item
       ? returnedAmount(
           originalLineTotal(item),
@@ -150,9 +160,9 @@ export default async function ReturnDetail({
             <p className="text-foreground font-medium">
               {item?.title ?? t("unknownItem")}
             </p>
-            {item?.variant_title && item.variant_title !== "Default" && (
+            {optionLabel && (
               <p className="text-muted-foreground text-xs">
-                {item.variant_title}
+                {optionLabel}
               </p>
             )}
           </div>

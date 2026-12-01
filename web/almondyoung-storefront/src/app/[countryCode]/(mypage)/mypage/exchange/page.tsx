@@ -105,7 +105,16 @@ async function loadReturnData(
     (order.items ?? []).map((item) => ({
       id: item.id,
       title: item.title,
-      variantTitle: item.variant_title ?? null,
+      variantTitle:
+        item.variant?.options
+          ?.filter((option) => option.value !== "기본 옵션값")
+          .map((option) => `${option.option?.title}: ${option.value}`)
+          .join(" / ") ||
+        (!item.variant?.options?.length &&
+        item.variant_title !== "Default" &&
+        item.variant_title !== "기본 옵션값"
+          ? item.variant_title ?? null
+          : null),
       thumbnail: item.thumbnail ? getThumbnailUrl(item.thumbnail) : null,
       quantity: item.quantity,
     })),

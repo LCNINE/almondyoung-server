@@ -85,9 +85,17 @@ export function mapOrderSummaryItems(
     const returnText = returnStatus
       ? returnStatusText(returnStatus, item.quantity ?? 0, tList)
       : null
-    const optionLabel = item.variant?.options
-      ?.map((option) => `${option.option?.title}: ${option.value}`)
+    const variantOptions = item.variant?.options
+    const optionLabel = variantOptions
+      ?.filter((option) => option.value !== "기본 옵션값")
+      .map((option) => `${option.option?.title}: ${option.value}`)
       .join(" / ")
+    const fallbackTitle =
+      !variantOptions?.length &&
+      item.variant?.title !== "Default" &&
+      item.variant?.title !== "기본 옵션값"
+        ? item.variant?.title
+        : null
 
     return {
       id: item.id,
@@ -104,11 +112,7 @@ export function mapOrderSummaryItems(
       ...(quantityDiscount > 0
         ? { discountNote: tList("quantityDiscount", { amount: quantityDiscount.toLocaleString() }) }
         : {}),
-      options: optionLabel
-        ? [optionLabel]
-        : item.variant?.title && item.variant.title !== "Default"
-          ? [item.variant.title]
-          : [],
+      options: optionLabel ? [optionLabel] : fallbackTitle ? [fallbackTitle] : [],
       variantId: item.variant_id ?? undefined,
       isDigital: isDigitalItem(item),
       reviewHref: reviewHrefs[item.id],

@@ -42,15 +42,15 @@ export async function ShippingItemsWrapper() {
       const displayPrice = typeof order.total === "number" ? order.total : 0
       const price = `${displayPrice.toLocaleString()}원`
 
-      const options: string[] = []
       const variantOptions: HttpTypes.StoreProductOptionValue[] = firstItem?.variant?.options ?? []
       const optionLabel = variantOptions
+        .filter((option) => option.value !== "기본 옵션값")
         .map((option) => `${option.option?.title}: ${option.value}`)
         .join(" / ")
-      if (optionLabel) {
-        options.push(optionLabel)
-      } else if (firstItem?.variant?.title && firstItem.variant.title !== "Default") {
-        options.push(firstItem.variant.title)
+      const options = optionLabel ? [optionLabel] : []
+      const title = firstItem?.variant?.title
+      if (!variantOptions.length && title && title !== "Default" && title !== "기본 옵션값") {
+        options.push(title)
       }
 
       return {

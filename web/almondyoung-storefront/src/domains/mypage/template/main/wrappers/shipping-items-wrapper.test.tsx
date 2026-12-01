@@ -19,6 +19,33 @@ import { ShippingItemsWrapper } from "./shipping-items-wrapper"
 beforeEach(() => getOrders.mockReset())
 
 describe("배송 중 상품 옵션", () => {
+  it("기본 옵션값만 있는 상품은 옵션 목록을 비운다", async () => {
+    getOrders.mockResolvedValue({
+      orders: [
+        {
+          id: "order_default",
+          status: "pending",
+          items: [
+            {
+              title: "단일 상품",
+              variant: {
+                title: "SKU-DEFAULT",
+                options: [{ option: { title: "기본 옵션" }, value: "기본 옵션값" }],
+              },
+            },
+          ],
+        },
+      ],
+    })
+
+    const element = await ShippingItemsWrapper()
+    const { initialOrders } = element.props as {
+      initialOrders: Array<{ options: string[] }>
+    }
+
+    expect(initialOrders[0].options).toEqual([])
+  })
+
   it("품번 대신 옵션 이름과 값을 전달한다", async () => {
     getOrders.mockResolvedValue({
       orders: [

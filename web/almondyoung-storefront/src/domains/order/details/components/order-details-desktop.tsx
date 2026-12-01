@@ -362,9 +362,16 @@ export const OrderDetailsDesktop = ({
             items={(order.items ?? []).map((i) => ({
               id: i.id,
               title: i.title,
-              variantTitle: (i.variant?.options
-                ?.map((option) => `${option.option?.title}: ${option.value}`)
-                .join(" / ") || i.variant?.title) ?? null,
+              variantTitle:
+                i.variant?.options
+                  ?.filter((option) => option.value !== "기본 옵션값")
+                  .map((option) => `${option.option?.title}: ${option.value}`)
+                  .join(" / ") ||
+                (!i.variant?.options?.length &&
+                i.variant?.title !== "Default" &&
+                i.variant?.title !== "기본 옵션값"
+                  ? i.variant?.title ?? null
+                  : null),
             }))}
           />
         </div>
