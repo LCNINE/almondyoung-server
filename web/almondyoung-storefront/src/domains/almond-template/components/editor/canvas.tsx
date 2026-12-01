@@ -619,11 +619,13 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
                     onPointerEnter={() => setHoveredId(layer.id)}
                     onPointerLeave={() => setHoveredId(null)}
                     style={eraserActive ? { cursor: ERASER_CURSOR } : undefined}
+                    // 종이를 덮은 잠긴 질감이 클릭을 먹으면 아래 요소를 하나도 잡을 수 없다
                     className={
-                      layer.locked ||
-                      (mode === "customer" && layer.editable === false)
-                        ? "cursor-default"
-                        : "cursor-move"
+                      layer.locked
+                        ? "pointer-events-none"
+                        : mode === "customer" && layer.editable === false
+                          ? "cursor-default"
+                          : "cursor-move"
                     }
                   >
                     <StackedLayer
