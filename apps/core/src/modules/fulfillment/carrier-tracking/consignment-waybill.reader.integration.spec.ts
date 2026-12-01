@@ -36,6 +36,14 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
 
   const reader = (tx: DbTx) => new ConsignmentWaybillReader(makeDbService(tx as never));
 
+  /** 기존 판정 테스트용 — 하루 전부터 지금 뒤까지 한 페이지 */
+  const recent = () => ({
+    from: new Date(Date.now() - 24 * HOUR),
+    to: new Date(Date.now() + HOUR),
+    limit: 100,
+    offset: 0,
+  });
+
   /** 화주(없으면 자사 출고주문) 한 건의 상자를 만든다 */
   async function seedBox(
     tx: DbTx,
@@ -86,9 +94,10 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
       waybillStatus?: 'used' | 'voided';
       shipmentStatus?: 'shipped' | 'in_transit' | 'delivered';
       acceptedScanAt?: Date;
+      dispatchedAt?: Date;
     } = {},
   ) {
-    const dispatchedAt = new Date(Date.now() - 2 * HOUR);
+    const dispatchedAt = over.dispatchedAt ?? new Date(Date.now() - 2 * HOUR);
     const trackingNo = `T${randomUUID().replaceAll('-', '').slice(0, 20)}`;
     const [waybill] = await tx
       .insert(wmsTables.waybills)
@@ -149,7 +158,7 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
       const d = await dispatch(tx, delivered.shipmentId, { shipmentStatus: 'delivered', acceptedScanAt: new Date() });
       const s = await dispatch(tx, shipped.shipmentId);
 
-      const out = await reader(tx).forHolder(holderId, tx);
+      const out = await reader(tx).forHolder(holderId, recent(), tx);
 
       expect(out.mixed).toEqual([]);
       expect(out.rows).toHaveLength(2);
@@ -173,7 +182,7 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
       const first = await dispatch(tx, box.shipmentId, { recalled: true, acceptedScanAt: new Date() });
       const second = await dispatch(tx, box.shipmentId, { attemptNo: 2 });
 
-      const { rows } = await reader(tx).forHolder(holderId, tx);
+      const { rows } = await reader(tx).forHolder(holderId, recent(), tx);
 
       expect(rows.find((r) => r.trackingNo === first.trackingNo)).toMatchObject({
         number: { state: 'old', reason: 'recalled' },
@@ -189,7 +198,7 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
       const box = await seedBox(tx, warehouseId, holderId, holderId);
       await dispatch(tx, box.shipmentId, { waybillStatus: 'voided' });
 
-      const { rows } = await reader(tx).forHolder(holderId, tx);
+      const { rows } = await reader(tx).forHolder(holderId, recent(), tx);
 
       expect(rows).toHaveLength(1);
       expect(rows[0].number).toEqual({ state: 'old', reason: 'waybill_not_used' });
@@ -209,7 +218,7 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
       await dispatch(tx, other.shipmentId);
       await dispatch(tx, own.shipmentId);
 
-      const out = await reader(tx).forHolder(holderId, tx);
+      const out = await reader(tx).forHolder(holderId, recent(), tx);
 
       expect(out.rows.map((r) => r.trackingNo)).toEqual([m.trackingNo]);
       expect(out.mixed).toEqual([]);
@@ -229,7 +238,7 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         .where(eq(wmsTables.shipmentLines.id, stray.lineId));
       await dispatch(tx, box.shipmentId);
 
-      const out = await reader(tx).forHolder(holderId, tx);
+      const out = await reader(tx).forHolder(holderId, recent(), tx);
 
       expect(out.rows).toEqual([]);
       expect(out.mixed).toEqual([{ shipmentId: box.shipmentId, reason: 'mixed_mode' }]);
@@ -255,13 +264,97 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         .where(eq(wmsTables.shipmentLines.id, foreign.lineId));
       await dispatch(tx, box.shipmentId);
 
-      const out = await reader(tx).forHolder(holderId, tx);
+      const out = await reader(tx).forHolder(holderId, recent(), tx);
 
       expect(out.rows).toEqual([]);
       expect(out.mixed).toEqual([{ shipmentId: box.shipmentId, reason: 'mixed_holder' }]);
       // 판정 결과에 다른 화주 식별자가 실리지 않는다
       expect(JSON.stringify(out)).not.toContain(otherHolderId);
       expect(JSON.stringify(out)).not.toContain(ownHolderId);
+    });
+  });
+
+  describe('기간·페이지', () => {
+    const T0 = new Date('2026-01-10T00:00:00Z');
+    const at = (hours: number) => new Date(T0.getTime() + hours * HOUR);
+    const period = { from: at(0), to: at(24) };
+
+    /** 옛 출고를 되돌리고 다시 출고한 상자 — 시도 둘 */
+    async function reshipped(tx: DbTx, warehouseId: string, holderId: string, oldAt: Date, newAt: Date) {
+      const box = await seedBox(tx, warehouseId, holderId, holderId);
+      const old = await dispatch(tx, box.shipmentId, { recalled: true, dispatchedAt: oldAt });
+      const cur = await dispatch(tx, box.shipmentId, { attemptNo: 2, dispatchedAt: newAt });
+      return { shipmentId: box.shipmentId, old: old.trackingNo, cur: cur.trackingNo };
+    }
+
+    it('상자의 가장 늦은 출고 시각이 [from,to) 안이면 그 상자의 시도를 전부 싣고, 밖이면 옛 시도가 안이어도 싣지 않는다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, holderId } = await consignment(tx);
+        const atFrom = await seedBox(tx, warehouseId, holderId, holderId);
+        const atTo = await seedBox(tx, warehouseId, holderId, holderId);
+        const before = await seedBox(tx, warehouseId, holderId, holderId);
+        const f = await dispatch(tx, atFrom.shipmentId, { dispatchedAt: at(0) });
+        await dispatch(tx, atTo.shipmentId, { dispatchedAt: at(24) });
+        await dispatch(tx, before.shipmentId, { dispatchedAt: at(-1) });
+        const movedIn = await reshipped(tx, warehouseId, holderId, at(-5), at(3));
+        await reshipped(tx, warehouseId, holderId, at(2), at(30));
+
+        const out = await reader(tx).forHolder(holderId, { ...period, limit: 100, offset: 0 }, tx);
+
+        expect(out.total).toBe(2);
+        expect(out.rows.map((r) => r.trackingNo)).toEqual([f.trackingNo, movedIn.old, movedIn.cur]);
+        expect(out.rows.find((r) => r.trackingNo === movedIn.old)?.number).toEqual({
+          state: 'old',
+          reason: 'recalled',
+        });
+      });
+    });
+
+    it('페이지는 상자 단위라 한 상자의 시도가 두 페이지로 갈리지 않고, 같은 시각은 상자 id 순이며 total 은 페이지마다 같다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, holderId } = await consignment(tx);
+        const a = await reshipped(tx, warehouseId, holderId, at(1), at(5));
+        const b = await reshipped(tx, warehouseId, holderId, at(2), at(5));
+        const c = await reshipped(tx, warehouseId, holderId, at(3), at(4));
+        const [first, second] = [a, b].sort((x, y) => (x.shipmentId < y.shipmentId ? -1 : 1));
+
+        const p1 = await reader(tx).forHolder(holderId, { ...period, limit: 2, offset: 0 }, tx);
+        const p2 = await reader(tx).forHolder(holderId, { ...period, limit: 2, offset: 2 }, tx);
+        const p3 = await reader(tx).forHolder(holderId, { ...period, limit: 2, offset: 4 }, tx);
+
+        expect([p1.total, p2.total, p3.total]).toEqual([3, 3, 3]);
+        expect(p1.rows.map((r) => r.trackingNo)).toEqual([c.old, c.cur, first.old, first.cur]);
+        expect(p2.rows.map((r) => r.trackingNo)).toEqual([second.old, second.cur]);
+        expect(p3.rows).toEqual([]);
+        expect(p3.mixed).toEqual([]);
+        expect(p1).toMatchObject({ limit: 2, offset: 0, from: period.from, to: period.to });
+      });
+    });
+
+    it('섞인 상자도 페이지의 한 칸으로 세고 total 에 든다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, holderId } = await consignment(tx);
+        const { holderId: otherHolderId } = await seedHolder(tx);
+        const mixedBox = await seedBox(tx, warehouseId, holderId, holderId);
+        const foreign = await seedBox(tx, warehouseId, otherHolderId, otherHolderId);
+        await tx
+          .update(wmsTables.shipmentLines)
+          .set({ shipmentId: mixedBox.shipmentId })
+          .where(eq(wmsTables.shipmentLines.id, foreign.lineId));
+        await dispatch(tx, mixedBox.shipmentId, { dispatchedAt: at(1) });
+        const plain = await seedBox(tx, warehouseId, holderId, holderId);
+        const p = await dispatch(tx, plain.shipmentId, { dispatchedAt: at(2) });
+
+        const p1 = await reader(tx).forHolder(holderId, { ...period, limit: 1, offset: 0 }, tx);
+        const p2 = await reader(tx).forHolder(holderId, { ...period, limit: 1, offset: 1 }, tx);
+
+        expect(p1.total).toBe(2);
+        expect(p1.rows).toEqual([]);
+        expect(p1.mixed).toEqual([{ shipmentId: mixedBox.shipmentId, reason: 'mixed_holder' }]);
+        expect(p2.total).toBe(2);
+        expect(p2.rows.map((r) => r.trackingNo)).toEqual([p.trackingNo]);
+        expect(p2.mixed).toEqual([]);
+      });
     });
   });
 });
