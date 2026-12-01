@@ -21,7 +21,11 @@ WEB = ('web/auth-web', 'apps/admin-web', 'web/almondyoung-storefront', 'apps/wal
 # AWS change, never from an app deployment.
 OUTSIDE_STACKS = ('native/warehouse-app/', 'deployments/ci/')
 OUTSIDE_STACK_FILES = ('scripts/deployment/pipeline.py', 'scripts/deployment/test_pipeline.py',
-                       'scripts/deployment/test_gateway.py', 'scripts/almondyoung-deploy.py')
+                       'scripts/deployment/test_gateway.py', 'scripts/almondyoung-deploy.py',
+                       # Jest gate only; nothing imports it.
+                       'scripts/security/route-classification.spec.ts')
+# Never in an image or runtime, but an AdminWeb spec imports it and next build type-checks specs.
+SERVICES_BUILD_FILES = ('scripts/security/pii-routes.ts',)
 
 
 def log(step, **values):
@@ -41,7 +45,9 @@ def affected_units(paths):
             continue
         if path.startswith(OUTSIDE_STACKS) or path in OUTSIDE_STACK_FILES:
             continue
-        if path.startswith(('apps/user-service/', 'web/auth-web/', 'deployments/lcnine/auth/')):
+        if path in SERVICES_BUILD_FILES:
+            affected.add('services')
+        elif path.startswith(('apps/user-service/', 'web/auth-web/', 'deployments/lcnine/auth/')):
             affected.add('auth')
         elif path.startswith(('apps/', 'web/', 'deployments/lcnine/services/')):
             affected.add('services')
