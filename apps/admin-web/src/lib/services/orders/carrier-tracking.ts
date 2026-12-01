@@ -42,7 +42,10 @@ export function useConsignmentHolders(enabled: boolean) {
   });
 }
 
-/** 조회를 누르기 전(query 가 null)에는 부르지 않는다 */
+/**
+ * 조회를 누르기 전(query 가 null)에는 부르지 않는다.
+ * 공통 클라이언트가 GET 을 이미 다시 부르므로 여기서 또 되풀이하지 않는다 — 긴 기간 조회가 장애 때 곱절로 쌓인다.
+ */
 export function useConsignmentWaybills(query: ConsignmentWaybillQuery | null) {
   return useQuery({
     queryKey: query ? keys.consignment(query) : [...keys.all, 'consignment'],
@@ -51,7 +54,7 @@ export function useConsignmentWaybills(query: ConsignmentWaybillQuery | null) {
         ? carrierTrackingClient.holderWaybills(query)
         : Promise.reject(new Error('조회 조건이 없어요.')),
     enabled: query !== null,
-    retry: retryUnlessClientError,
+    retry: false,
   });
 }
 

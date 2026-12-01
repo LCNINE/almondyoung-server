@@ -159,6 +159,21 @@ it('권한 거절을 0건처럼 보이지 않는다', async () => {
   expect(screen.queryByText('이 기간에 출고한 상자가 없어요.')).toBeNull();
 });
 
+it('서버 오류는 화면에서 다시 부르지 않는다 — 요청 재시도는 공통 클라이언트가 한다', async () => {
+  const user = userEvent.setup();
+  mockWaybills.mockRejectedValue(
+    new CustomError({ message: 'Internal', statusCode: 500 })
+  );
+  renderScreen();
+
+  await search(user);
+
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    '불러오지 못했어요'
+  );
+  expect(mockWaybills).toHaveBeenCalledTimes(1);
+});
+
 it('없는 화주는 다시 고르라고 말한다', async () => {
   const user = userEvent.setup();
   mockWaybills.mockRejectedValue(
