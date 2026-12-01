@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DbService, InjectTypedDb } from '@app/db';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { BadRequestError } from '@app/shared';
+import { and, asc, count, eq, gte, inArray, isNotNull, lt, max, sql } from 'drizzle-orm';
 import { wmsSchema, wmsTables, type DbTx } from '../../inventory/schema/inventory.schema';
 import {
   judgeConsignmentWaybills,
@@ -8,6 +9,35 @@ import {
   type ConsignmentOrderFacts,
   type ConsignmentWaybillJudgement,
 } from './consignment-waybill.judge';
+
+export const MAX_PERIOD_DAYS = 31;
+export const MAX_PAGE_LIMIT = 100;
+export const MAX_PAGE_OFFSET = 10_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 상자의 가장 늦은 출고 시각이 [from, to) 안인 상자를 limit 개씩 고른다 */
+export type ConsignmentWaybillPageQuery = { from: Date; to: Date; limit: number; offset: number };
+
+/** 한 페이지 = 고른 상자들의 모든 출고 시도. total 은 기간 안 상자 수(섞인 상자 포함) */
+export type ConsignmentWaybillPage = ConsignmentWaybillJudgement & ConsignmentWaybillPageQuery & { total: number };
+
+export function consignmentWaybillPageOf(query: ConsignmentWaybillPageQuery): ConsignmentWaybillPageQuery {
+  const { from, to, limit, offset } = query;
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
+    throw new BadRequestError('조회 기간이 올바른 날짜가 아닙니다.');
+  }
+  if (to.getTime() <= from.getTime()) throw new BadRequestError('조회 기간의 끝은 시작보다 늦어야 합니다.');
+  if (to.getTime() - from.getTime() > MAX_PERIOD_DAYS * DAY_MS) {
+    throw new BadRequestError(`조회 기간은 ${MAX_PERIOD_DAYS}일까지입니다.`);
+  }
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_LIMIT) {
+    throw new BadRequestError(`한 번에 1~${MAX_PAGE_LIMIT}개 상자까지 볼 수 있습니다.`);
+  }
+  if (!Number.isInteger(offset) || offset < 0 || offset > MAX_PAGE_OFFSET) {
+    throw new BadRequestError(`건너뛸 상자 수는 0~${MAX_PAGE_OFFSET}입니다.`);
+  }
+  return { from, to, limit, offset };
+}
 
 /** 위탁 화주의 출고 상자마다 출고 송장이 지금 번호인지, 택배사가 받았는지 읽는다. 쓰지 않는다. */
 @Injectable()
@@ -17,22 +47,78 @@ export class ConsignmentWaybillReader {
     private readonly dbService: DbService<typeof wmsSchema>,
   ) {}
 
-  async forHolder(holderId: string, tx?: DbTx): Promise<ConsignmentWaybillJudgement> {
+  async forHolder(holderId: string, query: ConsignmentWaybillPageQuery, tx?: DbTx): Promise<ConsignmentWaybillPage> {
+    const page = consignmentWaybillPageOf(query);
     return this.dbService.run(async (trx) => {
-      const shipmentIds = await this.shipmentsOf(trx, holderId);
-      if (shipmentIds.length === 0) return { rows: [], mixed: [] };
+      const { shipmentIds, total } = await this.pageOf(trx, holderId, page);
+      if (shipmentIds.length === 0) return { ...page, total, rows: [], mixed: [] };
       const orders = await this.ordersOf(trx, shipmentIds);
-      const facts = await this.dispatchesOf(trx, shipmentIds);
-      return judgeConsignmentWaybills(
+      const position = new Map(shipmentIds.map((id, i) => [id, i]));
+      // 페이지 순서(상자) 안에서 출고 순서 — 정렬이 안정적이라 같은 페이지는 같은 줄 순서다
+      const facts = (await this.dispatchesOf(trx, shipmentIds)).sort(
+        (x, y) => (position.get(x.shipmentId) ?? 0) - (position.get(y.shipmentId) ?? 0),
+      );
+      const judged = judgeConsignmentWaybills(
         holderId,
         facts.map((fact) => ({ ...fact, orders: orders.get(fact.shipmentId) ?? [] })),
       );
+      return { ...page, total, ...judged };
     }, tx);
   }
 
-  /** 화주는 출고주문에만 있다 — 상자 줄 → 출고주문 항목 → 출고주문으로 잇는다 */
-  private async shipmentsOf(trx: DbTx, holderId: string): Promise<string[]> {
+  /**
+   * 상자를 고른다 — 출고 시도가 아니라 상자가 단위라 한 상자의 옛 번호·새 번호가 두 페이지로 갈리지 않는다.
+   * 기간은 상자의 가장 늦은 출고 시각으로 본다. 정렬은 (그 시각, 상자 id). total 과 페이지는 한 문장에서 읽고, 마지막 페이지 뒤일 때만 따로 센다.
+   */
+  private async pageOf(
+    trx: DbTx,
+    holderId: string,
+    page: ConsignmentWaybillPageQuery,
+  ): Promise<{ shipmentIds: string[]; total: number }> {
+    const a = wmsTables.dispatchAttempts;
+    const w = wmsTables.waybills;
+    const latest = max(a.dispatchedAt);
+    const inPeriod = trx
+      .select({ shipmentId: a.shipmentId, latest: latest.as('latest') })
+      .from(a)
+      .innerJoin(w, eq(w.id, a.waybillId))
+      .where(and(inArray(a.shipmentId, this.holderShipments(trx, holderId)), ...this.dispatchedWarehouse()))
+      .groupBy(a.shipmentId)
+      // 집계식에는 열 타입이 없어 Date 를 그대로 넘길 수 없다 — 시각 문자열을 timestamptz 로 바꿔 비교한다
+      .having(
+        and(
+          gte(latest, sql`${page.from.toISOString()}::timestamptz`),
+          lt(latest, sql`${page.to.toISOString()}::timestamptz`),
+        ),
+      )
+      .as('in_period');
     const rows = await trx
+      .select({ shipmentId: inPeriod.shipmentId, total: sql<number>`count(*) over ()`.mapWith(Number) })
+      .from(inPeriod)
+      .orderBy(asc(inPeriod.latest), asc(inPeriod.shipmentId))
+      .limit(page.limit)
+      .offset(page.offset);
+    if (rows.length > 0) return { shipmentIds: rows.map((r) => r.shipmentId), total: rows[0].total };
+    if (page.offset === 0) return { shipmentIds: [], total: 0 };
+    // 마지막 페이지 뒤 — 고른 상자가 없어도 total 은 준다
+    const [{ total }] = await trx.select({ total: count() }).from(inPeriod);
+    return { shipmentIds: [], total };
+  }
+
+  /** 페이지 고르기와 시도 읽기가 같은 출고만 본다 */
+  private dispatchedWarehouse() {
+    const a = wmsTables.dispatchAttempts;
+    return [
+      eq(a.kind, 'warehouse'),
+      inArray(a.status, ['dispatched', 'recalled']),
+      isNotNull(a.dispatchedAt),
+      isNotNull(wmsTables.waybills.trackingNo),
+    ];
+  }
+
+  /** 화주는 출고주문에만 있다 — 상자 줄 → 출고주문 항목 → 출고주문으로 잇는다 */
+  private holderShipments(trx: DbTx, holderId: string) {
+    return trx
       .selectDistinct({ shipmentId: wmsTables.shipmentLines.shipmentId })
       .from(wmsTables.shipmentLines)
       .innerJoin(
@@ -46,7 +132,6 @@ export class ConsignmentWaybillReader {
       .where(
         and(eq(wmsTables.fulfillmentOrders.ownerId, holderId), eq(wmsTables.fulfillmentOrders.fulfillmentMode, '3pl')),
       );
-    return rows.map((row) => row.shipmentId);
   }
 
   /** 상자마다 든 출고주문의 화주·모드 전부 — 섞였는지는 판정이 본다 */
@@ -96,9 +181,7 @@ export class ConsignmentWaybillReader {
       .innerJoin(s, eq(s.id, a.shipmentId))
       .innerJoin(w, eq(w.id, a.waybillId))
       .leftJoin(c, eq(c.dispatchAttemptId, a.id))
-      .where(
-        and(inArray(a.shipmentId, shipmentIds), eq(a.kind, 'warehouse'), inArray(a.status, ['dispatched', 'recalled'])),
-      )
+      .where(and(inArray(a.shipmentId, shipmentIds), ...this.dispatchedWarehouse()))
       .orderBy(asc(a.dispatchedAt), asc(a.id));
     return rows.flatMap(({ attemptStatus, trackingNo, dispatchedAt, acceptedScanAt, ...row }) => {
       // dispatched·recalled 는 dispatchedAt 이 있어야 한다(DB 체크). 번호 없는 송장은 업체에 알릴 번호가 없다
