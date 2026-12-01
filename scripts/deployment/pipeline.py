@@ -16,6 +16,12 @@ UNITS = ('auth', 'services')
 ROOT = Path(__file__).resolve().parents[2]
 SHA = re.compile(r'^[0-9a-f]{40}$')
 WEB = ('web/auth-web', 'apps/admin-web', 'web/almondyoung-storefront', 'apps/wallet-web')
+# Not an input of either SST stack: the warehouse app ships through its own release workflow,
+# and these runner/gateway files take effect from the develop checkout or an admin-applied
+# AWS change, never from an app deployment.
+OUTSIDE_STACKS = ('native/warehouse-app/', 'deployments/ci/')
+OUTSIDE_STACK_FILES = ('scripts/deployment/pipeline.py', 'scripts/deployment/test_pipeline.py',
+                       'scripts/deployment/test_gateway.py', 'scripts/almondyoung-deploy.py')
 
 
 def log(step, **values):
@@ -32,6 +38,8 @@ def affected_units(paths):
     affected = set()
     for path in paths:
         if path.startswith('docs/') or path.endswith('.md'):
+            continue
+        if path.startswith(OUTSIDE_STACKS) or path in OUTSIDE_STACK_FILES:
             continue
         if path.startswith(('apps/user-service/', 'web/auth-web/', 'deployments/lcnine/auth/')):
             affected.add('auth')

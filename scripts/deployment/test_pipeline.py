@@ -50,6 +50,24 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(pipeline.choose_units({'auth': A, 'services': A}, B,
                          lambda *_: ['docs/runbooks/lcnine-public-deployment.md']), [])
 
+    def test_warehouse_app_is_not_a_stack_input(self):
+        native = 'native/warehouse-app/src/domains/labels/LocationLabelScreen.tsx'
+        self.assertEqual(pipeline.choose_units({'auth': A, 'services': A}, B,
+                         lambda *_: [native, 'apps/core/src/main.ts']), ['services'])
+        self.assertEqual(pipeline.choose_units({'auth': A, 'services': A}, B, lambda *_: [native]), [])
+
+    def test_pipeline_control_plane_does_not_redeploy(self):
+        for name in ('scripts/deployment/pipeline.py', 'scripts/deployment/test_pipeline.py',
+                     'scripts/deployment/test_gateway.py', 'scripts/almondyoung-deploy.py',
+                     'deployments/ci/buildspec.yml', 'deployments/ci/deploy_control.py'):
+            self.assertEqual(pipeline.affected_units([name]), set(), name)
+
+    def test_lookalike_paths_stay_shared(self):
+        for name in ('native/storefront-app/src/App.tsx', 'native/warehouse-app-shared/x.ts',
+                     'scripts/deployment/migrate.ts', 'scripts/deployment/tenant-slot-protection.ts',
+                     'scripts/deployment/pipeline.pyc', 'deployments/cid/x.yml'):
+            self.assertEqual(pipeline.affected_units([name]), {'auth', 'services'}, name)
+
     def test_missing_history_falls_back_to_full(self):
         def unavailable(*_):
             raise subprocess.CalledProcessError(1, 'git')
