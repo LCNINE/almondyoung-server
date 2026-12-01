@@ -139,7 +139,7 @@
     "stockConflictToast": "Adding this exceeds available stock once items already in your cart are counted. Please check your cart.",
     "stockShortToast": "Not enough stock. Please reduce the quantity and try again.",
     "membersOnlyCta": "Join membership to purchase",
-    "almondDesignAttached": "Your edited Almond Template design will be added with this item.",
+    "almondDesignAttached": "Your edited design will be added with this item.",
     "almondDesignSizeMismatch": "Size doesn't match",
     "almondDesignTitle": "Your design",
     "almondDesignChooseOption": "Choose an option and this design will be added with it.",
@@ -361,7 +361,7 @@
     "steps": {
       "edit": {
         "title": "Edit the design",
-        "body": "Change your shop name, prices and photos in Almond Template."
+        "body": "Change your shop name, prices and photos in the template."
       },
       "print": {
         "title": "Printing starts at payment",
@@ -428,9 +428,9 @@
     }
   },
   "printFile": {
-    "templateButton": "Design with Almond Template",
+    "templateButton": "Design with a template",
     "fileButton": "Order with my file",
-    "sourceRequired": "Design with Almond Template or upload your file to order",
+    "sourceRequired": "Design with a template or upload your file to order",
     "title": "Upload your print file",
     "subtitle": "Upload one file made for the selected option",
     "pick": "Choose file",

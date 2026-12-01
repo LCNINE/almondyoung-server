@@ -36,7 +36,7 @@
     "logout": "Log out",
     "withdraw": "Delete Account",
     "business": "Business Info",
-    "almondTemplates": "My Designs (Almond Template)"
+    "almondTemplates": "My Designs (AY Print)"
   },
   "quickLink": {
     "orderList": "Orders",
@@ -1737,9 +1737,9 @@
   },
   "almondTemplates": {
     "title": "My Designs",
-    "description": "Designs you saved in Almond Template. Continue editing or order them.",
+    "description": "Designs you saved in AY Print. Continue editing or order them.",
     "empty": "No saved designs yet.",
-    "browse": "Browse Almond Template",
+    "browse": "Browse AY Print",
     "edit": "Continue editing",
     "delete": "Delete",
     "deleteConfirm": "Delete “{title}”? This cannot be undone.",

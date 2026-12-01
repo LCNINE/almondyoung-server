@@ -12,6 +12,7 @@ import {
   listAdminAlmondTemplates,
   listAlmondTemplates,
 } from "@/lib/api/ugc/almond-templates"
+import { getTranslations } from "next-intl/server"
 import { notFound, redirect } from "next/navigation"
 
 type Props = {
@@ -26,7 +27,11 @@ type Props = {
   }>
 }
 
-export const metadata = { title: "아몬드템플릿" }
+export async function generateMetadata() {
+  const t = await getTranslations("header.utility")
+
+  return { title: t("almondTemplate") }
+}
 
 export default async function AlmondTemplatePage({
   params,

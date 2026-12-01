@@ -11,6 +11,7 @@ import { ChartNoAxesColumn } from "lucide-react"
 import { getTranslations } from "next-intl/server"
 import Image from "next/image"
 import {
+  ALMOND_TEMPLATE_IMAGE_URL,
   ALMOND_YOUNG_PLAY_IMAGE_URL,
   ALMOND_YOUNG_PLAY_URL,
   BEAUTY_EXAM_IMAGE_URL,
@@ -130,7 +131,7 @@ export async function HomeQuickLinks({
     {
       label: tUtility("almondTemplate"),
       href: "/almond-template/landing",
-      imageUrl: "/images/almond-template-palette.png",
+      imageUrl: ALMOND_TEMPLATE_IMAGE_URL,
       imageClassName: "object-contain p-2",
       imageWrapClassName: "bg-white",
     },

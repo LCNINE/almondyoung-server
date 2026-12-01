@@ -139,7 +139,7 @@
     "stockConflictToast": "カート内の数量と合わせると在庫を超えます。カートの数量をご確認ください。",
     "stockShortToast": "在庫が不足しているため追加できません。数量を減らしてお試しください。",
     "membersOnlyCta": "メンバーシップに加入して購入",
-    "almondDesignAttached": "編集したアーモンドテンプレートのデザインが一緒に追加されます。",
+    "almondDesignAttached": "編集したデザインが一緒に追加されます。",
     "almondDesignSizeMismatch": "サイズが合いません",
     "almondDesignTitle": "編集したデザイン",
     "almondDesignChooseOption": "オプションを選ぶとこのデザインも一緒に追加されます。",
@@ -361,7 +361,7 @@
     "steps": {
       "edit": {
         "title": "デザインを直す",
-        "body": "アーモンドテンプレートで店名・価格・写真を変更します。"
+        "body": "テンプレートで店名・価格・写真を変更します。"
       },
       "print": {
         "title": "お支払い後すぐ印刷",
@@ -428,9 +428,9 @@
     }
   },
   "printFile": {
-    "templateButton": "アーモンドテンプレートでデザイン",
+    "templateButton": "テンプレートでデザイン",
     "fileButton": "自分のファイルで注文",
-    "sourceRequired": "アーモンドテンプレートでデザインするか、ファイルをアップロードすると注文できます",
+    "sourceRequired": "テンプレートでデザインするか、ファイルをアップロードすると注文できます",
     "title": "印刷ファイルをアップロードしてください",
     "subtitle": "選んだオプションに合わせたファイルを1つだけアップロードできます",
     "pick": "ファイルを選択",

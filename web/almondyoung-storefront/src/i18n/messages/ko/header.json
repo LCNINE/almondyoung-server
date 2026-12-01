@@ -1,7 +1,8 @@
 {
   "utility": {
     "support": "고객센터",
-    "almondTemplate": "아몬드템플릿",
+    "almondTemplate": "AY 프린트",
+    "almondTemplateWord": "프린트",
     "login": "로그인",
     "signup": "회원가입",
     "orderLookup": "주문조회",

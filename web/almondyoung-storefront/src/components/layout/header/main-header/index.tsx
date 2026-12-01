@@ -8,6 +8,7 @@ import { HomeQuickLinks } from "@/domains/home/components/quick-links"
 import { listMenuCategoriesCached } from "@/lib/data/category"
 import { getTranslations } from "next-intl/server"
 import Image from "next/image"
+import { ALMOND_TEMPLATE_IMAGE_URL } from "../header-links"
 import { Logo } from "./logo"
 import { AccountMenu } from "./user-actions"
 import { MobileAuthLinks, UserInfo } from "./user-info"
@@ -100,15 +101,15 @@ export async function MainHeader() {
                   </div>
                   <LocalizedClientLink
                     href="/almond-template/landing"
-                    className="flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-white pr-4 pl-3 text-[13px] font-medium text-gray-900 shadow-sm transition-opacity hover:opacity-90"
+                    className="flex h-8 shrink-0 items-center gap-1 rounded-full bg-white px-3 text-[16px] leading-none font-black text-black shadow-sm transition-opacity hover:opacity-90"
                   >
                     <Image
-                      src="/images/almond-template-palette.png"
-                      alt=""
-                      width={22}
-                      height={22}
+                      src={ALMOND_TEMPLATE_IMAGE_URL}
+                      alt="AY"
+                      width={26}
+                      height={14}
                     />
-                    {t("almondTemplate")}
+                    {t("almondTemplateWord")}
                   </LocalizedClientLink>
                 </div>
               </div>

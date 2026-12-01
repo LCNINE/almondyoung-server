@@ -1,7 +1,8 @@
 {
   "utility": {
     "support": "Support",
-    "almondTemplate": "Almond Template",
+    "almondTemplate": "AY Print",
+    "almondTemplateWord": "PRINT",
     "login": "Log in",
     "signup": "Sign up",
     "orderLookup": "Orders",

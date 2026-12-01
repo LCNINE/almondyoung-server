@@ -2,6 +2,7 @@
 
 import { cn } from "@/lib/utils"
 import { ArrowLeft, Info, Palette, Search, SquarePlus } from "lucide-react"
+import { useTranslations } from "next-intl"
 import { useMemo, useRef, useState } from "react"
 import {
   PRINT_PRODUCTS,
@@ -126,6 +127,7 @@ export function AlmondTemplateGallery({
   const startKind = product?.kind ?? initialKind
   const failed = templates === null
   const items = useMemo(() => (templates ?? []).filter(published), [templates])
+  const t = useTranslations("header.utility")
   const [group, setGroup] = useState<string>(
     startKind ? groupFor(startKind) : "all"
   )
@@ -264,18 +266,18 @@ export function AlmondTemplateGallery({
 
   return (
     <main className="mx-auto w-full max-w-[1500px] pt-0 pb-0 font-[Pretendard] tracking-[-0.1px] text-[#656565] md:pt-6">
-      <h1 className="sr-only">아몬드템플릿</h1>
+      <h1 className="sr-only">{t("almondTemplate")}</h1>
       <div className="text-[13px] md:hidden">
         <div className="relative flex h-[50px] items-center justify-center border-b border-[#d9d9d9] px-[13px]">
           <a
             href={`/${countryCode}/almond-template/landing`}
-            aria-label="아몬드템플릿 첫 화면으로"
+            aria-label={`${t("almondTemplate")} 첫 화면으로`}
             className="absolute left-[13px]"
           >
             <ArrowLeft className="h-6 w-6 text-[#333]" strokeWidth={1.5} />
           </a>
           <h2 className="text-[18.85px] font-normal text-[#333]">
-            아몬드템플릿
+            {t("almondTemplate")}
           </h2>
         </div>
         {(

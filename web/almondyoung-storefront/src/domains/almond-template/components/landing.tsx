@@ -3,6 +3,7 @@
 import LocalizedClientLink from "@/components/shared/localized-client-link"
 import { cn } from "@/lib/utils"
 import type { Banner } from "@/lib/types/ui/pim"
+import { useTranslations } from "next-intl"
 import { useState } from "react"
 import { type PrintKind } from "../lib/catalog"
 import { LandingHeroBanners } from "./landing-hero-banners"
@@ -54,6 +55,7 @@ type Props = {
 }
 
 export function AlmondTemplateLanding({ cards, banners }: Props) {
+  const t = useTranslations("header.utility")
   const [tab, setTab] = useState(TABS[0].id)
   const kinds = TABS.find((entry) => entry.id === tab)?.kinds ?? TABS[0].kinds
   const visibleCards = cards.filter((card) => kinds.includes(card.kind))
@@ -79,7 +81,7 @@ export function AlmondTemplateLanding({ cards, banners }: Props) {
           <div className="pointer-events-auto w-full bg-black/30 px-6 pt-6 pb-2 md:w-[430px] md:px-10 md:pt-[30px]">
             <div className="flex items-center justify-between border-b border-white pb-2">
               <h2 className="text-[20px] font-semibold text-white md:text-[22px]">
-                아몬드템플릿 이용 안내
+                {t("almondTemplate")} 이용 안내
               </h2>
               <LocalizedClientLink
                 href="/almond-template"
@@ -108,7 +110,7 @@ export function AlmondTemplateLanding({ cards, banners }: Props) {
           {!hasBanners && (
             <div className="text-center md:self-center md:text-right">
               <span className="inline-block rounded-full bg-white px-6 py-2 text-[16px] text-[#333] md:text-[20px]">
-                아몬드템플릿 새소식
+                {t("almondTemplate")} 새소식
               </span>
               <p className="mt-5 text-[32px] leading-[1.2] font-extrabold text-white [text-shadow:0_2px_8px_rgba(0,0,0,0.15)] md:text-[48px]">
                 디자이너 없이도

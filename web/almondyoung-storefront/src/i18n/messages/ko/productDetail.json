@@ -139,7 +139,7 @@
     "stockConflictToast": "장바구니에 담긴 수량까지 더하면 재고를 넘어요. 장바구니 수량을 확인해 주세요.",
     "stockShortToast": "재고가 부족해 담을 수 없어요. 수량을 줄여 다시 시도해 주세요.",
     "membersOnlyCta": "멤버십 가입하고 구매하기",
-    "almondDesignAttached": "편집한 아몬드템플릿 시안이 함께 담깁니다.",
+    "almondDesignAttached": "편집한 시안이 함께 담깁니다.",
     "almondDesignSizeMismatch": "시안과 크기가 달라요",
     "almondDesignTitle": "편집한 시안",
     "almondDesignChooseOption": "옵션을 고르면 이 시안이 함께 담깁니다.",
@@ -361,7 +361,7 @@
     "steps": {
       "edit": {
         "title": "디자인 고치기",
-        "body": "아몬드템플릿에서 가게 이름, 가격, 사진을 바꿔요."
+        "body": "템플릿에서 가게 이름, 가격, 사진을 바꿔요."
       },
       "print": {
         "title": "결제하면 바로 인쇄",
@@ -428,9 +428,9 @@
     }
   },
   "printFile": {
-    "templateButton": "아몬드템플릿으로 디자인",
+    "templateButton": "템플릿으로 디자인",
     "fileButton": "내 파일로 주문",
-    "sourceRequired": "아몬드템플릿으로 디자인하거나 내 파일을 올려야 주문할 수 있어요",
+    "sourceRequired": "템플릿으로 디자인하거나 내 파일을 올려야 주문할 수 있어요",
     "title": "인쇄 파일을 올려 주세요",
     "subtitle": "고른 옵션에 맞춘 파일 하나만 올릴 수 있어요",
     "pick": "파일 선택",

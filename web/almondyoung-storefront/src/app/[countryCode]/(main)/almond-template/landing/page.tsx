@@ -15,8 +15,13 @@ import {
 } from "@/lib/api/ugc/almond-templates"
 import { getActiveBanners, isBannerGroupVisible } from "@/lib/utils/banner"
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
+import { getTranslations } from "next-intl/server"
 
-export const metadata = { title: "아몬드템플릿" }
+export async function generateMetadata() {
+  const t = await getTranslations("header.utility")
+
+  return { title: t("almondTemplate") }
+}
 
 const HERO_BANNER_GROUP = "ALMOND_TEMPLATE_HERO"
 
