@@ -4,6 +4,7 @@ import { DataType, NewSyncStatus, SyncStatus, UpdateSyncStatus, ChannelAdapterSc
 import { eq, and } from 'drizzle-orm';
 import { DbService } from '@app/db';
 import { channelAdapterSchema } from '../schema';
+import { SyncableChannel } from './order-collection/syncable-channels';
 
 /**
  * 채널별 동기화 상태 및 통계 관리 서비스 (PostgreSQL 기반)
@@ -215,7 +216,7 @@ export class SyncStatusService {
    * @param dataType 데이터 타입
    * @returns 동기화 상태 레코드
    */
-  async getSyncStatus(channel: ChannelType, dataType: DataType): Promise<SyncStatus | null> {
+  async getSyncStatus(channel: ChannelType | SyncableChannel, dataType: DataType): Promise<SyncStatus | null> {
     try {
       const [record] = await this.db.db
         .select()

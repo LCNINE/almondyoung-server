@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { Param, SQL } from 'drizzle-orm';
+import { ConflictError } from '@app/shared';
 import { ORDER_STREAM } from '@packages/event-contracts/streams';
 import { OrderPollerOrchestrator } from './order-poller.orchestrator';
 import {
@@ -2549,7 +2550,10 @@ describe('OrderPollerOrchestrator — 수집 커밋 뒤 acknowledgeCollected 훅
     return mock;
   }
 
-  function setup(fetchResult: object | object[], options: { acknowledge?: jest.Mock | null; failOnEnqueueFor?: string } = {}) {
+  function setup(
+    fetchResult: object | object[],
+    options: { acknowledge?: jest.Mock | null; failOnEnqueueFor?: string } = {},
+  ) {
     const acknowledge =
       options.acknowledge === undefined ? jest.fn().mockResolvedValue(undefined) : options.acknowledge;
     const provider: ChannelOrderProvider = {
@@ -2688,19 +2692,48 @@ describe('OrderPollerOrchestrator — 겹친 주기 막기·주기 로그 (#1245
     expect(condition()).toBe(true);
   }
 
-  function build(providers: ChannelOrderProvider[], syncStatus = makeSyncStatus()) {
+  function build(
+    providers: ChannelOrderProvider[],
+    syncStatus = makeSyncStatus(),
+    lockedElsewhere: () => boolean = () => false,
+  ) {
     return new OrderPollerOrchestrator(
       providers,
       syncStatus as any,
       { enqueue: jest.fn().mockResolvedValue(undefined) } as any,
       makeHashService() as any,
       makeFailureService() as any,
-      makeDb() as any,
+      makeDb({ lockedElsewhere }) as any,
       makeSalesChannelClient(['coupang', 'medusa']) as any,
     );
   }
 
   afterEach(() => jest.restoreAllMocks());
+
+  it('잠금을 얻다 실패한 채널이 있어도 나머지 채널은 돈다', async () => {
+    const provider = (channel: 'coupang' | 'medusa'): ChannelOrderProvider => ({
+      channel,
+      fetchOrders: jest.fn().mockResolvedValue(empty),
+    });
+    const [first, second] = [provider('coupang'), provider('medusa')];
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    let tries = 0;
+    const orchestrator = build([first, second], makeSyncStatus(), () => {
+      tries += 1;
+
+      if (tries === 1) {
+        throw new Error('db down');
+      }
+
+      return false;
+    });
+
+    await orchestrator.poll();
+
+    expect(first.fetchOrders).not.toHaveBeenCalled();
+    expect(second.fetchOrders).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('[coupang] 수집 주기를 시작하지 못했다'));
+  });
 
   it('같은 채널의 앞 주기가 아직 돌면 이번 주기는 그 채널을 건너뛰고 warn 한다', async () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
@@ -2744,6 +2777,90 @@ describe('OrderPollerOrchestrator — 겹친 주기 막기·주기 로그 (#1245
     gate.resolve(empty);
     await first;
     expect(other.fetchOrders).toHaveBeenCalledTimes(2);
+  });
+
+  it('다른 태스크가 같은 채널을 돌리고 있으면 크론은 아무것도 쓰지 않고 건너뛰고, 풀리면 다시 돈다', async () => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    let locked = true;
+    const syncStatus = makeSyncStatus();
+    const provider: ChannelOrderProvider = { channel: 'coupang', fetchOrders: jest.fn().mockResolvedValue(empty) };
+    const orchestrator = build([provider], syncStatus, () => locked);
+
+    await orchestrator.poll();
+    expect(provider.fetchOrders).not.toHaveBeenCalled();
+    expect(syncStatus.recordSyncStart).not.toHaveBeenCalled();
+
+    locked = false;
+    await orchestrator.poll();
+    expect(provider.fetchOrders).toHaveBeenCalledTimes(1);
+  });
+
+  describe('수동 실행', () => {
+    it('그 채널만 돌리고 주기가 끝나기 전에 접수를 돌려준다', async () => {
+      const gate = deferred<typeof empty>();
+      const target: ChannelOrderProvider = { channel: 'coupang', fetchOrders: jest.fn().mockReturnValue(gate.promise) };
+      const other: ChannelOrderProvider = { channel: 'medusa', fetchOrders: jest.fn().mockResolvedValue(empty) };
+      const syncStatus = makeSyncStatus();
+      const orchestrator = build([target, other], syncStatus);
+
+      await expect(orchestrator.startChannelRun('coupang')).resolves.toBe('accepted');
+      await until(() => (target.fetchOrders as jest.Mock).mock.calls.length === 1);
+      expect(syncStatus.recordSyncComplete).not.toHaveBeenCalled();
+      expect(other.fetchOrders).not.toHaveBeenCalled();
+
+      gate.resolve(empty);
+      await until(() => syncStatus.recordSyncComplete.mock.calls.length === 1);
+    });
+
+    it('이미 도는 주기가 있으면 already_running 이고, 끝나면 다시 받는다', async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const gate = deferred<typeof empty>();
+      const provider: ChannelOrderProvider = {
+        channel: 'coupang',
+        fetchOrders: jest.fn().mockReturnValueOnce(gate.promise).mockResolvedValue(empty),
+      };
+      const orchestrator = build([provider]);
+
+      const cron = orchestrator.poll();
+      await until(() => (provider.fetchOrders as jest.Mock).mock.calls.length === 1);
+      await expect(orchestrator.startChannelRun('coupang')).resolves.toBe('already_running');
+      expect(provider.fetchOrders).toHaveBeenCalledTimes(1);
+
+      gate.resolve(empty);
+      await cron;
+      await expect(orchestrator.startChannelRun('coupang')).resolves.toBe('accepted');
+    });
+
+    it('다른 태스크가 돌리고 있어도 already_running', async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const provider: ChannelOrderProvider = { channel: 'coupang', fetchOrders: jest.fn().mockResolvedValue(empty) };
+      const orchestrator = build([provider], makeSyncStatus(), () => true);
+
+      await expect(orchestrator.startChannelRun('coupang')).resolves.toBe('already_running');
+      expect(provider.fetchOrders).not.toHaveBeenCalled();
+    });
+
+    it('비활성 채널은 ConflictError', async () => {
+      const provider: ChannelOrderProvider = { channel: 'naver', fetchOrders: jest.fn().mockResolvedValue(empty) };
+
+      await expect(build([provider]).startChannelRun('naver')).rejects.toBeInstanceOf(ConflictError);
+      expect(provider.fetchOrders).not.toHaveBeenCalled();
+    });
+
+    it('주기가 throw 해도 처리되지 않은 거절을 남기지 않고 막기를 푼다', async () => {
+      const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const syncStatus = makeSyncStatus();
+      syncStatus.recordSyncFailure.mockRejectedValueOnce(new Error('db down'));
+      const provider: ChannelOrderProvider = {
+        channel: 'coupang',
+        fetchOrders: jest.fn().mockRejectedValueOnce(new Error('쿠팡 500')).mockResolvedValue(empty),
+      };
+      const orchestrator = build([provider], syncStatus);
+
+      await expect(orchestrator.startChannelRun('coupang')).resolves.toBe('accepted');
+      await until(() => error.mock.calls.some(([message]) => String(message).includes('수동 수집 주기가 중단됐다')));
+      await expect(orchestrator.startChannelRun('coupang')).resolves.toBe('accepted');
+    });
   });
 
   it('주기가 throw 해도 막기를 푼다', async () => {
@@ -3146,7 +3263,7 @@ function makeFailureService() {
   };
 }
 
-function makeDb(options: { conflictOnInsert?: boolean; collected?: string[] } = {}) {
+function makeDb(options: { conflictOnInsert?: boolean; collected?: string[]; lockedElsewhere?: () => boolean } = {}) {
   const mappings = new Map<string, any>();
   // 이 폴링 이전에 이미 존재하던 매핑. **배치 조회에만** 보인다.
   //
@@ -3193,7 +3310,10 @@ function makeDb(options: { conflictOnInsert?: boolean; collected?: string[] } = 
       transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
         const before = new Map(mappings);
         try {
-          return await fn({ insert });
+          return await fn({
+            insert,
+            execute: () => Promise.resolve([{ locked: !options.lockedElsewhere?.() }]),
+          });
         } catch (error) {
           mappings.clear();
           for (const [key, value] of before.entries()) {

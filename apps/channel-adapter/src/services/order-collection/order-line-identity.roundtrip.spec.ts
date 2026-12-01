@@ -101,6 +101,7 @@ describe('external order-line identity real component round trip', () => {
         }),
         transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
           fn({
+            execute: () => Promise.resolve([{ locked: true }]),
             insert: () => ({
               values: (value: Record<string, unknown>) => ({
                 onConflictDoNothing: () => ({
