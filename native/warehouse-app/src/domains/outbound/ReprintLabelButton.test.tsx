@@ -98,7 +98,7 @@ describe('ReprintLabelButton', () => {
     mount({
       respond: async () => label,
       print: async () => {
-        throw new PrinterError('write to 10.0.0.9:9100 failed: broken pipe');
+        throw new PrinterError('write to 192.0.2.1:9100 failed: broken pipe');
       },
     });
     await userEvent.click(screen.getByRole('button', { name: '송장 재출력' }));
