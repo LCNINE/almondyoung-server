@@ -88,6 +88,8 @@ import { ReadyShipmentsReader } from './reader/ready-shipments.reader';
 import { ReadyShipmentsController } from './controllers/ready-shipments.controller';
 import { WaitingOrdersController } from './controllers/waiting-orders.controller';
 import { AllocationTierController } from './controllers/allocation-tier.controller';
+import { StockHoldCurrentController } from './controllers/stock-hold-current.controller';
+import { StockHoldCurrentReader } from './stock-hold/stock-hold-current.reader';
 import { AllocationTierManager } from './allocation-tier/allocation-tier.manager';
 import { AllocationTierReader } from './allocation-tier/allocation-tier.reader';
 import { AllocationTierService } from './allocation-tier/allocation-tier.service';
@@ -176,6 +178,7 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     WaitingOrdersController,
     ReadyShipmentsController,
     AllocationTierController,
+    StockHoldCurrentController,
     DirectDeliveryController,
     PickingV2Controller,
     PickingCommandV2Controller,
@@ -212,6 +215,7 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     CarrierTrackingChecker,
     CarrierTrackingReader,
     ConsignmentWaybillReader,
+    StockHoldCurrentReader,
     CarrierTrackingManager,
     CarrierTrackingService,
     ShipmentShortPickService,
