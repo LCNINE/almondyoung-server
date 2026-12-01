@@ -33,6 +33,7 @@ export const PII_ROUTES: readonly string[] = [
   'core GET /outbound-preparation',
   'core GET /sales-order-amendments',
   'core GET /sales-order-amendments/:id',
+  'core GET /sales-order-exports/:id/rows',
   'core GET /sales-orders',
   'core GET /sales-orders/:id',
   'core GET /sales-orders/:id/amendments',

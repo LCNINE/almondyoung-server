@@ -3,15 +3,13 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
+  LIST_BUTTON,
+  LIST_BUTTON_PRIMARY,
+  LIST_FORM_TABLE,
+  ListDialog,
+  Notice,
+  NoticeLine,
+} from '../list/list-dialog';
 import { useAdminManualRefundComplete } from '@/lib/services/orders';
 import type { OrderLineRow } from '@/features/order/history/hooks/use-order-rows';
 
@@ -49,7 +47,7 @@ export function ManualRefundCompleteModal({
         adminNote: adminNote.trim() || undefined,
         refundLinkId: order.refundLinkId,
       });
-      toast.success('수동 환불 완료로 처리되었습니다.');
+      toast.success('환불 완료로 기록했습니다.');
       onDone?.(result.refundStatus);
       handleClose();
     } catch (err: unknown) {
@@ -58,82 +56,86 @@ export function ManualRefundCompleteModal({
     }
   };
 
-  if (!order) return null;
+  if (!order || !open) return null;
+
+  const noteRequired = !!order.refundNeedsBalanceReconciliation;
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>수동 환불 완료 확인</DialogTitle>
-          <p className="text-xs text-gray-500 mt-1">
-            주문번호: {order.orderNo}
-          </p>
-        </DialogHeader>
-
-        <div className="space-y-4">
-          <div className="rounded bg-amber-50 border border-amber-200 px-3 py-3 text-sm text-amber-800">
-            <p className="font-medium mb-1">
-              이 액션은 PG/은행 자동 환불이 아닙니다.
-            </p>
-            <p className="text-xs leading-relaxed">
-              외부(PG·은행·수동 이체)에서 이미 환불한 사실을 운영자가 확인하고
-              내부 상태를 완료로 기록합니다. 실제 환불 처리가 완료된 경우에만
-              확인하세요.
-            </p>
-          </div>
-
-          {order.refundNeedsBalanceReconciliation && (
-            <div className="rounded bg-red-50 border border-red-200 px-3 py-3 text-xs text-red-800 leading-relaxed">
-              Wallet 환불 가능 금액과 요청 금액이 다릅니다. 결제 내역에서 기존
-              환불 ID·금액·상태와 남은 환불액을 대조하세요. 부족한 금액은
-              외부에서 실제 환불한 뒤, 전체 완료 근거를 메모에 남겨야 합니다.
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <Label>
-              처리 메모{' '}
-              {order.refundNeedsBalanceReconciliation ? '(필수)' : '(선택)'}
-            </Label>
-            <Textarea
-              value={adminNote}
-              onChange={(e) => setAdminNote(e.target.value)}
-              placeholder="환불 완료 확인 근거, 처리 방법, 담당자 등을 입력하세요"
-              rows={3}
-              maxLength={500}
-            />
-            <p className="text-xs text-gray-400">{adminNote.length}/500</p>
-          </div>
-
-          {order.totalAmount != null && (
-            <div className="rounded border px-3 py-2 text-sm bg-gray-50">
-              <span className="text-gray-500">주문 금액: </span>
-              <span className="font-medium">
-                {order.totalAmount.toLocaleString()}원
-              </span>
-            </div>
-          )}
-        </div>
-
-        <DialogFooter>
-          <Button
-            variant="outline"
+    <ListDialog
+      title="직접 환불 완료"
+      className="sm:max-w-[560px]"
+      locked={mutation.isPending}
+      onClose={handleClose}
+      footer={
+        <>
+          <button
+            type="button"
+            className={LIST_BUTTON_PRIMARY}
+            onClick={handleSubmit}
+            disabled={mutation.isPending || (noteRequired && !adminNote.trim())}
+          >
+            {mutation.isPending ? '처리 중...' : '환불 완료로 기록'}
+          </button>
+          <button
+            type="button"
+            className={LIST_BUTTON}
             onClick={handleClose}
             disabled={mutation.isPending}
           >
             닫기
-          </Button>
-          <Button
-            onClick={handleSubmit}
-            disabled={
-              mutation.isPending ||
-              (order.refundNeedsBalanceReconciliation && !adminNote.trim())
-            }
-          >
-            {mutation.isPending ? '처리 중...' : '수동 완료 확인'}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          </button>
+        </>
+      }
+    >
+      <Notice tone="danger">
+        <NoticeLine>
+          <b>이 버튼으로는 돈이 나가지 않습니다.</b>
+        </NoticeLine>
+        <NoticeLine>
+          은행이나 판매처에서 이미 환불한 것을 기록만 합니다. 실제로 환불을
+          끝낸 뒤 눌러 주세요.
+        </NoticeLine>
+        {noteRequired && (
+          <NoticeLine>
+            환불 가능 금액과 요청 금액이 다릅니다. 결제 내역에서 기존 환불과
+            남은 금액을 확인하고, 부족한 금액을 환불한 뒤 근거를 메모에 남겨
+            주세요.
+          </NoticeLine>
+        )}
+      </Notice>
+      <table className={LIST_FORM_TABLE}>
+        <tbody>
+          <tr>
+            <th>주문번호</th>
+            <td>{order.orderNo}</td>
+          </tr>
+          {order.totalAmount != null && (
+            <tr>
+              <th>주문 금액</th>
+              <td>{order.totalAmount.toLocaleString()}원</td>
+            </tr>
+          )}
+          <tr>
+            <th className="align-top">
+              <label htmlFor="manual-refund-note">
+                처리 메모 {noteRequired ? '(필수)' : '(선택)'}
+              </label>
+            </th>
+            <td>
+              <textarea
+                id="manual-refund-note"
+                rows={4}
+                maxLength={500}
+                placeholder="언제 어떻게 환불했는지 적어 주세요"
+                className="my-1 block w-full rounded-[2px] border border-[#b6bec6] px-2.5 py-1.5 outline-none focus:border-[#555]"
+                value={adminNote}
+                onChange={(e) => setAdminNote(e.target.value)}
+              />
+              <span className="text-[#999]">{adminNote.length}/500</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </ListDialog>
   );
 }

@@ -1,0 +1,298 @@
+import { and, asc, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm';
+import { salesOrderContacts } from '../../customer-service/schema/customer-service.schema';
+import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
+import { cancelledLineEvents } from '../line-quantities/line-quantities.sql';
+import { OrderCsRecordDto, OrderCsRecordType } from './order-work-view.dto';
+
+export type OrderCsRecord = OrderCsRecordDto & { salesOrderId: string };
+
+const CANCEL_REASON_OUT_OF_STOCK = 'OUT_OF_STOCK';
+
+const AMENDMENT_TYPE: Record<string, OrderCsRecordType> = {
+  shipping_address_change: 'address',
+  replace_product: 'product_change',
+  add_product: 'order_edit',
+  quantity_correction: 'order_edit',
+  amount_correction: 'order_edit',
+  unmatched_line: 'order_edit',
+};
+
+/** 주문에 남은 C/S 처리 기록을 시간 순으로. 자유 글(상담 내용·메모)은 싣지 않는다 */
+export async function selectOrderCsRecords(tx: DbTx, ids: string[]): Promise<OrderCsRecord[]> {
+  const groups = await Promise.all([
+    contacts(tx, ids),
+    amendments(tx, ids),
+    recipientRevisions(tx, ids),
+    cancellations(tx, ids),
+    returns(tx, ids),
+  ]);
+
+  return groups.flat().sort((a, b) => a.at.localeCompare(b.at) || a.key.localeCompare(b.key));
+}
+
+async function contacts(tx: DbTx, ids: string[]): Promise<OrderCsRecord[]> {
+  const C = salesOrderContacts;
+  const rows = await tx
+    .select({
+      id: C.id,
+      salesOrderId: C.salesOrderId,
+      followUpOn: C.followUpOn,
+      authorId: C.authorId,
+      createdAt: C.createdAt,
+    })
+    .from(C)
+    .where(inArray(C.salesOrderId, ids))
+    .orderBy(desc(C.createdAt), desc(C.id));
+  const latest = new Set<string>();
+
+  return rows.map((row) => {
+    // 다시 연락할 날은 가장 최근 기록의 것만 유효하다
+    const isLatest = !latest.has(row.salesOrderId);
+    latest.add(row.salesOrderId);
+
+    return {
+      key: `contact:${row.id}`,
+      salesOrderId: row.salesOrderId,
+      type: 'consult',
+      done: !isLatest || row.followUpOn === null,
+      salesOrderLineId: null,
+      shipmentIds: null,
+      at: row.createdAt.toISOString(),
+      actorId: row.authorId,
+    };
+  });
+}
+
+async function amendments(tx: DbTx, ids: string[]): Promise<OrderCsRecord[]> {
+  const A = wmsTables.salesOrderAmendments;
+  const rows = await tx
+    .select({
+      id: A.id,
+      salesOrderId: A.salesOrderId,
+      status: A.status,
+      deltas: A.deltas,
+      createdBy: A.createdBy,
+      occurredAt: A.occurredAt,
+    })
+    .from(A)
+    .where(and(inArray(A.salesOrderId, ids), inArray(A.status, ['applied', 'pending', 'dismissed', 'superseded'])));
+
+  return rows.flatMap((row) => {
+    const records = new Map<string, OrderCsRecord>();
+
+    for (const delta of deltasOf(row.deltas)) {
+      const type = AMENDMENT_TYPE[delta.type];
+      const applied = delta.outcome === 'applied';
+
+      // 다음 변경이 대체한 기록은 이미 적용된 것만 이력이다
+      if (!type || (row.status === 'superseded' && !applied)) {
+        continue;
+      }
+
+      const key = `amendment:${row.id}:${type}:${delta.salesOrderLineId ?? ''}`;
+      const done = applied || row.status !== 'pending';
+
+      records.set(key, {
+        key,
+        salesOrderId: row.salesOrderId,
+        type,
+        done: done && (records.get(key)?.done ?? true),
+        salesOrderLineId: delta.salesOrderLineId,
+        shipmentIds: null,
+        at: row.occurredAt.toISOString(),
+        actorId: row.createdBy,
+      });
+    }
+
+    return [...records.values()];
+  });
+}
+
+function deltasOf(deltas: unknown) {
+  if (!Array.isArray(deltas)) {
+    return [];
+  }
+
+  return deltas.flatMap((delta: unknown) => {
+    if (typeof delta !== 'object' || delta === null || !('type' in delta) || typeof delta.type !== 'string') {
+      return [];
+    }
+
+    return [
+      {
+        type: delta.type,
+        outcome: 'outcome' in delta ? delta.outcome : null,
+        salesOrderLineId:
+          'salesOrderLineId' in delta && typeof delta.salesOrderLineId === 'string' ? delta.salesOrderLineId : null,
+      },
+    ];
+  });
+}
+
+type BoxChange = {
+  operationId: string;
+  type: string;
+  status: string;
+  operatorId: string;
+  createdAt: Date;
+  shipmentId: string;
+  role: string;
+  itemId: string;
+};
+
+/**
+ * 상자를 나눈 뒤에도 남도록 지금 상자가 아니라 작업 당시 담겨 있던 줄로 잇는다.
+ * 고친 상자에서 나중에 나뉘거나 합쳐진 상자도 그 줄이 옮겨 간 곳이므로 같이 본다.
+ */
+async function recipientRevisions(tx: DbTx, ids: string[]): Promise<OrderCsRecord[]> {
+  const {
+    fulfillmentOrders: FO,
+    fulfillmentOrderItems: FOI,
+    shipmentOperationMembers: OM,
+    shipmentOperations: O,
+  } = wmsTables;
+  const items = await tx
+    .select({
+      id: FOI.id,
+      salesOrderId: FO.salesOrderId,
+      salesOrderLineId: FOI.salesOrderLineId,
+      createdAt: FO.createdAt,
+    })
+    .from(FOI)
+    .innerJoin(FO, eq(FO.id, FOI.fulfillmentOrderId))
+    .where(inArray(FO.salesOrderId, ids));
+
+  if (items.length === 0) {
+    return [];
+  }
+
+  const itemById = new Map(items.map((item) => [item.id, item]));
+  const since = new Date(Math.min(...items.map((item) => item.createdAt.getTime())));
+  const packedItem = sql<string>`packed.line ->> 'fulfillmentOrderItemId'`;
+  const changes: BoxChange[] = await tx
+    .selectDistinct({
+      operationId: O.id,
+      type: O.type,
+      status: O.status,
+      operatorId: O.operatorId,
+      createdAt: O.createdAt,
+      shipmentId: OM.shipmentId,
+      role: OM.role,
+      itemId: packedItem,
+    })
+    .from(O)
+    .innerJoin(OM, eq(OM.operationId, O.id))
+    .innerJoin(
+      sql`jsonb_array_elements(
+        coalesce(${OM.beforeManifestSnapshot} -> 'lines', '[]') || coalesce(${OM.afterManifestSnapshot} -> 'lines', '[]')
+      ) as packed(line)`,
+      sql`true`,
+    )
+    .where(
+      and(
+        inArray(O.type, ['recipient_revision', 'split', 'consolidate']),
+        gte(O.createdAt, since),
+        inArray(packedItem, [...itemById.keys()]),
+      ),
+    );
+  const moves = changes
+    .filter((change) => change.type !== 'recipient_revision')
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const records = new Map<string, OrderCsRecord>();
+
+  for (const change of changes) {
+    const item = itemById.get(change.itemId);
+
+    if (change.type !== 'recipient_revision' || !item?.salesOrderId) {
+      continue;
+    }
+
+    const key = `revision:${change.operationId}:${item.salesOrderId}:${item.salesOrderLineId ?? ''}`;
+    const boxes = new Set(records.get(key)?.shipmentIds ?? []);
+    descendantBoxes(change, moves).forEach((box) => boxes.add(box));
+
+    records.set(key, {
+      key,
+      salesOrderId: item.salesOrderId,
+      type: 'address',
+      done: change.status === 'completed',
+      salesOrderLineId: item.salesOrderLineId,
+      shipmentIds: [...boxes],
+      at: change.createdAt.toISOString(),
+      actorId: change.operatorId,
+    });
+  }
+
+  return [...records.values()];
+}
+
+/** 고친 상자와, 그 뒤 거기서 나뉘거나 합쳐진 상자들 */
+function descendantBoxes(revision: BoxChange, moves: BoxChange[]): Set<string> {
+  const boxes = new Set([revision.shipmentId]);
+
+  for (const move of moves) {
+    const fromRevised = move.role === 'source' && move.createdAt > revision.createdAt && boxes.has(move.shipmentId);
+
+    if (!fromRevised) {
+      continue;
+    }
+
+    moves
+      .filter((other) => other.operationId === move.operationId && other.role === 'target')
+      .forEach((target) => boxes.add(target.shipmentId));
+  }
+
+  return boxes;
+}
+
+async function cancellations(tx: DbTx, ids: string[]): Promise<OrderCsRecord[]> {
+  const rows = await cancelledLineEvents(tx, ids);
+
+  return rows.map((row) => ({
+    key: `cancellation:${row.id}`,
+    salesOrderId: row.salesOrderId,
+    type: cancelTypeOf(row),
+    done: true,
+    salesOrderLineId: row.salesOrderLineId,
+    shipmentIds: null,
+    at: row.occurredAt.toISOString(),
+    actorId: row.cancelledBy,
+  }));
+}
+
+function cancelTypeOf(row: { shipmentPhase: string; reasonCode: string | null }): OrderCsRecordType {
+  if (row.shipmentPhase === 'after_shipment') {
+    return 'cancel_after';
+  }
+
+  return row.reasonCode === CANCEL_REASON_OUT_OF_STOCK ? 'soldout' : 'cancel_before';
+}
+
+async function returns(tx: DbTx, ids: string[]): Promise<OrderCsRecord[]> {
+  const R = wmsTables.customerReturns;
+  const RL = wmsTables.customerReturnLines;
+  const rows = await tx
+    .select({
+      id: RL.id,
+      salesOrderId: R.salesOrderId,
+      salesOrderLineId: RL.salesOrderLineId,
+      kind: R.kind,
+      status: R.status,
+      requestedAt: R.requestedAt,
+    })
+    .from(RL)
+    .innerJoin(R, eq(R.id, RL.customerReturnId))
+    .where(and(inArray(R.salesOrderId, ids), ne(R.status, 'cancelled')))
+    .orderBy(asc(R.requestedAt));
+
+  return rows.map((row) => ({
+    key: `return:${row.id}`,
+    salesOrderId: row.salesOrderId,
+    type: row.kind,
+    done: row.status === 'settled',
+    salesOrderLineId: row.salesOrderLineId,
+    shipmentIds: null,
+    at: row.requestedAt.toISOString(),
+    actorId: null,
+  }));
+}

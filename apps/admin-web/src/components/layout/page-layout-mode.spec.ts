@@ -9,6 +9,7 @@ it.each([
   '/mobile/check-in',
   '/dialog/customer',
   '/customer-window/1',
+  '/order-add-window/1',
   '/mall/marketing/time-sale',
 ])('renders %s without loading the PC shell', (pathname) => {
   expect(usesStandaloneLayout(pathname)).toBe(true);

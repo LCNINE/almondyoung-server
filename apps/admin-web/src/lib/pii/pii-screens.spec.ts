@@ -258,7 +258,7 @@ describe('standingPiiNotice — [보기]가 화면 안 상세만 여는 화면',
 
   it('실제 표 — 목록과 상세를 함께 그리는 화면은 상세만 연다', () => {
     expect(resolvePiiScreen('/messages/inbox')).toEqual(DD);
-    expect(resolvePiiScreen('/order/history')).toEqual(DD);
+    expect(resolvePiiScreen('/order/history')).toEqual({ ...DD, opens: 'recipient' });
   });
 });
 

@@ -16,7 +16,6 @@ import type { MatchingLinkInputDto } from '@/lib/types/dto/matching';
 import {
   useChangeMatchingStrategy,
   useResolveMatching,
-  useUpsertVariantMatching,
 } from '@/lib/services/matching';
 import { useDeliveryProfiles } from '@/lib/services/inventory';
 import {
@@ -55,11 +54,13 @@ import {
   type AutoTabState,
 } from '../../lib/build-matching-links';
 import {
-  pickCompositionRoute,
   shouldChangeStrategyForVoid,
   pickDefaultTab,
 } from '../../lib/matching-save-route';
-import { buildLegacySkuMappings } from '../../lib/build-legacy-sku-mappings';
+import {
+  MATCHING_STOCK_POLICY,
+  useSaveSkuComposition,
+} from '../../lib/use-save-sku-composition';
 
 interface InventoryMatchingDialogProps {
   isOpen: boolean;
@@ -76,7 +77,7 @@ export function InventoryMatchingDialog({
   onSaved,
 }: InventoryMatchingDialogProps) {
   const resolveMatching = useResolveMatching();
-  const upsertVariantMatching = useUpsertVariantMatching();
+  const saveComposition = useSaveSkuComposition();
   const changeMatchingStrategy = useChangeMatchingStrategy();
 
   const [activeTab, setActiveTab] = useState<'auto' | 'manual' | 'none'>(
@@ -236,7 +237,7 @@ export function InventoryMatchingDialog({
 
   const isSaving =
     resolveMatching.isPending ||
-    upsertVariantMatching.isPending ||
+    saveComposition.isPending ||
     changeMatchingStrategy.isPending;
 
   // 수동 탭 판매 상품 카드용 표시명
@@ -331,37 +332,8 @@ export function InventoryMatchingDialog({
     const matchingId = line.matchingId;
 
     try {
-      const stockPolicy = {
-        preStockSellable: true,
-        alwaysSellableZeroStock: false,
-      };
-
-      /** 매칭 링크를 저장한다. 상태에 따라 뒷단이 갈리지만 payload 모양은 같다. */
-      const saveSkuComposition = async (links: MatchingLinkInputDto[]) => {
-        if (pickCompositionRoute(line.matchingStatus) === 'upsert') {
-          await upsertVariantMatching.mutateAsync({
-            variantId: line.variantId,
-            data: { links, policy: stockPolicy },
-          });
-          return;
-        }
-
-        await resolveMatching.mutateAsync({
-          id: matchingId,
-          data: {
-            ignore: false,
-            strategy: 'variant',
-            stockPolicy,
-            links,
-            // 배포 순서 안전장치: 옛 core 는 links 를 모르고 whitelist 로 조용히 지운다.
-            // 기존 SKU 참조만 추려 skuMappings 로도 실어 보내면, 새 core 는 links 를
-            // 우선하고(그 우선순위를 지키는 테스트가 있다) 옛 core 는 skuMappings 를 쓴다.
-            // newSku 만 있는 auto 탭은 어차피 옛 core 에서 불가능하므로 빈 배열이 된다.
-            skuMappings: buildLegacySkuMappings(links),
-            isGift: false,
-          },
-        });
-      };
+      const saveSkuComposition = (links: MatchingLinkInputDto[]) =>
+        saveComposition.save({ ...line, matchingId }, links);
 
       if (activeTab === 'auto') {
         // 새 재고상품을 만들고 이 판매상품에 링크한다 — 한 트랜잭션, 한 호출.
@@ -399,7 +371,7 @@ export function InventoryMatchingDialog({
             ignore: false,
             resolveAsVoid: true,
             strategy: 'void',
-            stockPolicy,
+            stockPolicy: MATCHING_STOCK_POLICY,
             isGift: false,
           },
         });

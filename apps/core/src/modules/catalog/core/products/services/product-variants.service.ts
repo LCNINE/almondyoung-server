@@ -487,13 +487,18 @@ export class ProductVariantsService {
     }
   }
 
-  async findByIds(ids: string[]): Promise<
+  /** includeInactive 면 판매 중인 버전에서 빠진 품목도 마지막으로 공개했던 버전의 이름으로 낸다 */
+  async findByIds(
+    ids: string[],
+    includeInactive = false,
+  ): Promise<
     {
       id: string;
       variantName?: string;
       variantCode?: string;
       masterId: string;
       masterName: string;
+      isActive: boolean;
       optionLabel?: string;
       thumbnail?: string | null;
     }[]
@@ -508,6 +513,7 @@ export class ProductVariantsService {
         variantCode: productVariants.variantCode,
         masterId: productMasterVariants.masterId,
         versionId: productMasterVariants.versionId,
+        versionStatus: productMasterVersions.status,
         masterName: productMasterVersions.name,
         // 대표 이미지의 원본은 product_images 다. 버전의 thumbnail 컬럼은 새로 만든 상품에서 비어 있다
         thumbnail: sql<string | null>`coalesce(${productImages.fileId}::text, ${productMasterVersions.thumbnail})`,
@@ -516,13 +522,18 @@ export class ProductVariantsService {
       .innerJoin(productMasterVariants, eq(productMasterVariants.variantId, productVariants.id))
       .innerJoin(
         productMasterVersions,
-        and(eq(productMasterVersions.id, productMasterVariants.versionId), eq(productMasterVersions.status, 'active')),
+        and(
+          eq(productMasterVersions.id, productMasterVariants.versionId),
+          inArray(productMasterVersions.status, includeInactive ? ['active', 'inactive'] : ['active']),
+        ),
       )
       .leftJoin(
         productImages,
         and(eq(productImages.versionId, productMasterVersions.id), eq(productImages.isPrimary, true)),
       )
-      .where(inArray(productVariants.id, ids));
+      .where(inArray(productVariants.id, ids))
+      // updated_at 은 공개·되돌리기·비공개 때 찍힌다. 되돌린 옛 버전이 마지막 공개본일 수 있어 버전 번호로 고르지 않는다
+      .orderBy(desc(sql`(${productMasterVersions.status} = 'active')`), desc(productMasterVersions.updatedAt));
 
     if (!rows.length) return [];
 
@@ -583,6 +594,7 @@ export class ProductVariantsService {
       variantCode: row.variantCode ?? undefined,
       masterId: row.masterId,
       masterName: row.masterName,
+      isActive: row.versionStatus === 'active',
       optionLabel: optionMap.get(row.variantId)?.join(', '),
       thumbnail: row.thumbnail ?? null,
     }));

@@ -17,12 +17,12 @@ import {
 import type { OrderLineRow } from '../../hooks/use-order-rows';
 import type { RefundDto } from '@/lib/types/dto/wallet';
 
-jest.mock(
-  '@/features/payments/components/refund-table/bank-refund-button',
-  () => ({
-    BankRefundButton: () => <button>계좌로 환불</button>,
-  })
-);
+jest.mock('../list/bank-refund-dialog', () => ({
+  BankRefundDialog: () => null,
+}));
+jest.mock('@/components/auth/can', () => ({
+  Can: ({ children }: { children: React.ReactNode }) => children,
+}));
 jest.mock('@/features/payments/components/refund-table/confirm-cell', () => ({
   RefundConfirmCell: () => <button>직접 송금했어요</button>,
 }));

@@ -42,3 +42,34 @@ describe('SalesOrdersService.list 판매처 SQL', () => {
     }
   });
 });
+
+describe('SalesOrdersService.list 정렬 SQL', () => {
+  it.each([
+    { filter: {}, direction: 'desc' },
+    { filter: { sort: 'newest' }, direction: 'desc' },
+    { filter: { sort: 'oldest' }, direction: 'asc' },
+  ] satisfies { filter: SalesOrderFilterDto; direction: string }[])(
+    '$filter 이면 $direction 이다',
+    async ({ filter, direction }) => {
+      const queries: string[] = [];
+      const db = drizzle(async (sql) => {
+        queries.push(sql);
+
+        return { rows: sql.includes('count(*)') ? [[0]] : [] };
+      });
+      const module = await Test.createTestingModule({ providers: [SalesOrdersService] })
+        .useMocker(() => ({ run: (fn: (tx: typeof db) => Promise<unknown>) => fn(db) }))
+        .compile();
+
+      try {
+        await module.get(SalesOrdersService).list(filter);
+
+        expect(queries.find((sql) => sql.includes('order by'))).toMatch(
+          new RegExp(`order by "sales_orders"\\."created_at" ${direction}, "sales_orders"\\."id" ${direction}`),
+        );
+      } finally {
+        await module.close();
+      }
+    },
+  );
+});

@@ -77,6 +77,7 @@ export function defaultHistoryFilter(today: string): OrderHistoryFilter {
     dateTo: today,
     keywordType: '통합검색',
     keyword: undefined,
+    sort: 'newest',
   };
 }
 
@@ -137,6 +138,7 @@ export function historyStateFromParams(
       dateTo,
       keywordType: oneOf(KEYWORD_TYPES, params.get('kt')) ?? base.keywordType,
       keyword,
+      sort: params.get('sort') === 'oldest' ? 'oldest' : 'newest',
     },
     page: Number.isInteger(page) && page > 1 ? page - 1 : 0,
   };
@@ -160,6 +162,7 @@ export function historyParams(
     params.set('kt', filter.keywordType);
     params.set('q', filter.keyword);
   }
+  if (filter.sort === 'oldest') params.set('sort', 'oldest');
   if (page > 0) params.set('page', String(page + 1));
   return params;
 }

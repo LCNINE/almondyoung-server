@@ -25,10 +25,12 @@ import type { RefundDto } from '@/lib/types/dto/wallet';
 export function RefundConfirmCell({
   refund,
   label = '완료 처리',
+  className,
   onConfirmed,
 }: {
   refund: RefundDto;
   label?: string;
+  className?: string;
   onConfirmed?: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -56,9 +58,10 @@ export function RefundConfirmCell({
             size="sm"
             variant={label === '완료 처리' ? 'outline' : 'link'}
             className={
-              label === '완료 처리'
+              className ??
+              (label === '완료 처리'
                 ? 'h-7 text-xs'
-                : 'h-7 text-xs text-gray-500 underline'
+                : 'h-7 text-xs text-gray-500 underline')
             }
             disabled={confirm.isPending}
             onClick={(e) => e.stopPropagation()}

@@ -322,6 +322,13 @@
     @apply border-border outline-ring/50;
   }
 
+  /* 튕길 때 헤더는 움직이고 고정된 사이드바는 남아 어긋난다. 모바일은 당겨서 새로고침을 쓰므로 PC 폭에서만 */
+  @media (min-width: 1024px) {
+    html {
+      overscroll-behavior-y: none;
+    }
+  }
+
   body {
     @apply bg-background text-foreground;
   }

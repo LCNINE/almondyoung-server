@@ -1,9 +1,19 @@
-import type { RefundDto } from '@/lib/types/dto/wallet';
-import { BankRefundButton } from '@/features/payments/components/refund-table/bank-refund-button';
+'use client';
+
+import { useState } from 'react';
+import { Can } from '@/components/auth/can';
+import {
+  canExecuteBankRefund,
+  isPendingBankRefund,
+} from '@/features/payments/components/refund-table/bank-refund';
 import { RefundConfirmCell } from '@/features/payments/components/refund-table/confirm-cell';
-import { isPendingBankRefund } from '@/features/payments/components/refund-table/bank-refund';
+import { useConfirmRefund, useExecuteBankRefund } from '@/lib/services/wallet';
+import type { RefundDto } from '@/lib/types/dto/wallet';
+import { BankRefundDialog } from '../list/bank-refund-dialog';
+import { ActionLine, LIST_ACTION } from '../list/list-dialog';
 
 export function OrderBankRefundCard({ refund }: { refund: RefundDto }) {
+  const [open, setOpen] = useState(false);
   const pending = isPendingBankRefund(refund);
 
   if (
@@ -16,23 +26,46 @@ export function OrderBankRefundCard({ refund }: { refund: RefundDto }) {
     return null;
 
   return (
-    <div className="rounded border border-gray-200 p-2 space-y-2 min-w-36">
-      <div className="flex justify-between gap-2 text-xs">
-        <span>환불</span>
-        <strong>{refund.amount.toLocaleString('ko-KR')}원</strong>
-      </div>
-      <span
-        className={`inline-flex rounded px-2 py-1 text-xs ${pending ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-700'}`}
-      >
-        {pending ? '환불 계좌 필요' : '환불 완료'}
-      </span>
+    <div className="space-y-1.5">
+      <p className="flex gap-2">
+        <b>{refund.amount.toLocaleString('ko-KR')}원</b>
+        <span className={pending ? 'font-bold text-[#c20000]' : undefined}>
+          {pending ? '환불 계좌 필요' : '환불 완료'}
+        </span>
+      </p>
       {pending && (
-        <div className="flex flex-col items-center gap-1">
-          <BankRefundButton refund={refund} primary />
-          {refund.manualConfirmable && (
-            <RefundConfirmCell refund={refund} label="직접 송금했어요" />
+        <>
+          {canExecuteBankRefund(refund) && (
+            <Can run={useExecuteBankRefund}>
+              <ActionLine
+                label="계좌로 환불"
+                description="계좌를 입력하면 실제 돈이 나갑니다."
+                onClick={() => setOpen(true)}
+              />
+            </Can>
           )}
-        </div>
+          {refund.manualConfirmable && (
+            <Can run={useConfirmRefund}>
+              <div className="flex items-center gap-2.5">
+                <RefundConfirmCell
+                  refund={refund}
+                  label="직접 송금했어요"
+                  className={`${LIST_ACTION} no-underline`}
+                />
+                <span className="text-[#666]">
+                  이미 송금했을 때 누릅니다. 돈은 나가지 않고 기록만 남습니다.
+                </span>
+              </div>
+            </Can>
+          )}
+        </>
+      )}
+      {open && (
+        <BankRefundDialog
+          refund={refund}
+          intentId={refund.intentId}
+          onClose={() => setOpen(false)}
+        />
       )}
     </div>
   );

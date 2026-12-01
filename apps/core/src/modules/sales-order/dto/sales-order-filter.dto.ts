@@ -21,6 +21,9 @@ export type OrderTypeGroup = (typeof ORDER_TYPE_GROUPS)[number];
 export const ORDER_KEYWORD_TYPES = ['all', 'orderNo', 'receiver', 'phone', 'product'] as const;
 export type OrderKeywordType = (typeof ORDER_KEYWORD_TYPES)[number];
 
+export const ORDER_LIST_SORTS = ['newest', 'oldest'] as const;
+export type OrderListSort = (typeof ORDER_LIST_SORTS)[number];
+
 const toBool = ({ value }: { value: unknown }) => value === true || value === 'true' || value === '1';
 
 export class SalesOrderFilterDto {
@@ -96,6 +99,11 @@ export class SalesOrderFilterDto {
   @IsOptional()
   @IsIn(ORDER_KEYWORD_TYPES)
   keywordType?: OrderKeywordType;
+
+  @ApiPropertyOptional({ description: '정렬 (기본 newest)', enum: ORDER_LIST_SORTS })
+  @IsOptional()
+  @IsIn(ORDER_LIST_SORTS)
+  sort?: OrderListSort;
 
   @ApiPropertyOptional({ description: '조회할 최대 개수', default: 20 })
   @IsOptional()

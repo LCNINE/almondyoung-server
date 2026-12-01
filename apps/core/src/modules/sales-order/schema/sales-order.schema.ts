@@ -12,6 +12,7 @@ export {
   orderEvents,
   mergeGroups,
   salesOrderAmendments,
+  salesOrderExports,
   orderStatusEnum,
   salesChannelEnum,
   eventTypeOrderEnum,

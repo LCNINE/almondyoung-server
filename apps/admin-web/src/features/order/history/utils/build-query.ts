@@ -44,6 +44,7 @@ export function buildQuery(
     keywordType: keyword
       ? (KEYWORD_TYPE_MAP[filter.keywordType] ?? 'all')
       : undefined,
+    sort: filter.sort === 'oldest' ? 'oldest' : undefined,
     limit: pageSize,
     offset: page * pageSize,
   };

@@ -171,8 +171,15 @@ export const useAdminCancelSalesOrder = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, body }: { id: string; body?: CancelSalesOrderDto }) =>
-      orders.salesOrders.adminCancelSalesOrder(id, body),
+    mutationFn: ({
+      id,
+      body,
+      idempotencyKey,
+    }: {
+      id: string;
+      body?: CancelSalesOrderDto;
+      idempotencyKey?: string;
+    }) => orders.salesOrders.adminCancelSalesOrder(id, body, idempotencyKey),
     onSuccess: (_, { id }) => {
       queryClient.invalidateQueries({ queryKey: ['sales-orders'] });
       queryClient.invalidateQueries({ queryKey: orderQueryKeys.orders });

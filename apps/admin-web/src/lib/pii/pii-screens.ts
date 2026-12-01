@@ -101,8 +101,10 @@ const SHOWN: Readonly<Record<string, PiiScreen>> = {
   '/order/picking-list': RECIPIENT_ALL_MIXED,
   '/order/stall-board': RECIPIENT_MIXED,
   '/order/waybill-issue': RECIPIENT_ALL,
-  '/order/history': CUSTOMER_MIXED,
+  // 상자를 나눈 응답이 받는 분 정보를 싣는다
+  '/order/history': RECIPIENT_MIXED,
   '/order/manual-single': CUSTOMER_MIXED,
+  '/order-add-window/[id]': CUSTOMER_MIXED,
   '/order/matching': CUSTOMER,
   '/order/print-orders': CUSTOMER,
   '/order/regional-invoice': CUSTOMER,

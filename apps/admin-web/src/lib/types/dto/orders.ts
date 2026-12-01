@@ -77,11 +77,13 @@ export interface CreateSalesOrderDto {
     roadAddress: string;
     detailAddress: string;
     deliveryNote?: string;
+    personalCustomsCode?: string;
   };
   lines: CreateSalesOrderLineDto[];
   totalAmount?: number;
   shippingFee?: number;
   memo?: string;
+  orderDate?: string;
 }
 
 export interface CreateSalesOrderResponseDto {
@@ -119,6 +121,7 @@ export interface SalesOrderDto {
   /** 상세 조회에만 싣는다 — 창고(출고주문에 들어감)·인쇄·디지털 라인 수. 옛 응답엔 없다 */
   lineRouteCounts?: { warehouse: number; outsourced: number; digital: number };
   lines: {
+    id?: string;
     variantId: string;
     matchingResolved?: boolean;
     productName?: string;
@@ -495,6 +498,8 @@ export type OrderKeywordType =
   | 'product';
 
 export interface SalesOrdersQuery {
+  /** 없으면 최신순 */
+  sort?: 'newest' | 'oldest';
   status?: SalesOrderStatus;
   channels?: string[];
   startDate?: string;

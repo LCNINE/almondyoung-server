@@ -6,21 +6,40 @@ export const MANUAL_ORDER_SALES_CHANNEL = '3pl' as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ORDER_NO_MAX = 255;
+// 수량·금액 칸은 DB integer
+const INT_MAX = 2_147_483_647;
 
 export const isUuid = (value: string) => UUID.test(value);
 
 const pad = (n: number, width = 2) => String(n).padStart(width, '0');
+
+function randomSuffix(length: number, random: () => number): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suffix = '';
+
+  for (let i = 0; i < length; i += 1) {
+    suffix += chars[Math.floor(random() * chars.length) % chars.length];
+  }
+
+  return suffix;
+}
+
+/** 원래 주문번호로 검색되게 그 번호를 담는다. 한 주문에 여러 번 추가할 수 있어 임의 4자를 붙인다 */
+export function generateAddedOrderNo(
+  originalOrderNo: string,
+  random: () => number = Math.random
+): string {
+  const base = /^추가-(.+)-[A-Z2-9]{4}$/.exec(originalOrderNo)?.[1];
+
+  return `추가-${base ?? originalOrderNo}-${randomSuffix(4, random)}`;
+}
 
 /** 날짜 + 임의 6자. 새로고침해도 같은 번호가 다시 나오지 않는다. */
 export function generateManualOrderNo(
   now: Date = new Date(),
   random: () => number = Math.random
 ): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let suffix = '';
-  for (let i = 0; i < 6; i += 1) {
-    suffix += chars[Math.floor(random() * chars.length) % chars.length];
-  }
+  const suffix = randomSuffix(6, random);
   return `SO-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${suffix}`;
 }
 
@@ -30,6 +49,8 @@ export type ManualOrderLineInput = {
   label: string;
   quantity: number;
   unitPrice: number | null;
+  /** 줄 금액. 없으면 단가 x 수량 */
+  amount?: number;
 };
 
 export type ManualOrderInput = {
@@ -43,9 +64,12 @@ export type ManualOrderInput = {
     roadAddress: string;
     detailAddress: string;
     deliveryNote?: string;
+    personalCustomsCode?: string;
   };
   lines: ManualOrderLineInput[];
   memo?: string;
+  /** 주문일자(YYYY-MM-DD). 없으면 저장한 시각 */
+  orderDate?: string;
 };
 
 export type ManualOrderField =
@@ -115,6 +139,14 @@ export function buildManualOrder(input: ManualOrderInput): ManualOrderResult {
       add('lines', `${name}: 단가는 0 이상으로 적어 주세요.`);
   });
 
+  const tooBig = input.lines.some((line) => line.quantity > INT_MAX);
+  const total = input.lines.reduce(
+    (sum, line) => sum + (line.amount ?? (line.unitPrice ?? 0) * line.quantity),
+    0
+  );
+  if (tooBig || total > INT_MAX)
+    add('lines', '수량이나 금액이 너무 큽니다. 다시 확인해 주세요.');
+
   if (issues.length > 0) return { payload: null, issues };
 
   const lines = input.lines.map((line) => {
@@ -124,7 +156,7 @@ export function buildManualOrder(input: ManualOrderInput): ManualOrderResult {
       productName: line.label,
       quantity: line.quantity,
       unitPrice,
-      totalPrice: unitPrice * line.quantity,
+      totalPrice: line.amount ?? unitPrice * line.quantity,
     };
   });
   const buyer = {
@@ -135,6 +167,8 @@ export function buildManualOrder(input: ManualOrderInput): ManualOrderResult {
   };
   const memo = text(input.memo);
   const deliveryNote = text(r.deliveryNote);
+  const personalCustomsCode = text(r.personalCustomsCode);
+  const orderDate = text(input.orderDate);
 
   return {
     issues: [],
@@ -149,11 +183,13 @@ export function buildManualOrder(input: ManualOrderInput): ManualOrderResult {
         roadAddress: text(r.roadAddress),
         detailAddress: text(r.detailAddress),
         ...(deliveryNote ? { deliveryNote } : {}),
+        ...(personalCustomsCode ? { personalCustomsCode } : {}),
       },
       lines,
       totalAmount: lines.reduce((sum, line) => sum + line.totalPrice, 0),
       shippingFee: 0,
       ...(memo ? { memo } : {}),
+      ...(orderDate ? { orderDate: `${orderDate}T00:00:00+09:00` } : {}),
     },
   };
 }

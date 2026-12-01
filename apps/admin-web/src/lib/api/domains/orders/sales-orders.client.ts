@@ -24,6 +24,7 @@ import type {
   UpdateSalesOrderDto,
   UpdateSalesOrderResponseDto,
 } from '../../../types/dto/orders';
+import { parsePiiHeaders } from '@/lib/pii/pii-notices';
 import { client } from '../../client';
 
 // 쿼리 파라미터를 URL에 추가하는 헬퍼 함수
@@ -83,6 +84,22 @@ export const salesOrders = {
       `${ALMONDYOUNG_API_BASE_URL}/sales-orders/${encodeURIComponent(id)}`
     );
     return response.data;
+  },
+
+  /** 값을 다른 주문에 옮겨 적을 때 쓴다. 가려진 응답이면 masked */
+  getSalesOrderForCopy: async (
+    id: string
+  ): Promise<{ order: SalesOrderDto; masked: boolean }> => {
+    const response = await client.get<SalesOrderDto>(
+      `${ALMONDYOUNG_API_BASE_URL}/sales-orders/${encodeURIComponent(id)}`
+    );
+    const masked = parsePiiHeaders((name) => {
+      const value: unknown = response.headers[name];
+
+      return typeof value === 'string' ? value : undefined;
+    });
+
+    return { order: response.data, masked: masked !== null };
   },
 
   // 판매 주문 확정

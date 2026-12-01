@@ -8,7 +8,7 @@ jest.mock(
 );
 
 import { randomUUID } from 'crypto';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { TestingModule } from '@nestjs/testing';
 import type { DbService } from '@app/db';
 import { outbox_events } from '@app/events';
@@ -17,6 +17,7 @@ import {
   pricingRules,
   productMasterPricingRules,
   productMasterVariants,
+  productMasterVersions,
   productMasters,
   productOptionValues,
   productOptionValueDisplays,
@@ -67,11 +68,20 @@ describeIfDb('상품 목록 품목 미리보기 (실 Postgres)', () => {
     process.env.KAFKA_BROKERS = process.env.KAFKA_BROKERS ?? 'localhost:9092';
     process.env.KAFKA_BOOTSTRAP_TOPICS = process.env.KAFKA_BOOTSTRAP_TOPICS ?? 'false';
     process.env.FULFILLMENT_WORKFLOW_MODE = process.env.FULFILLMENT_WORKFLOW_MODE ?? 'maintenance';
+    process.env.TENANT_GATE_MODE = process.env.TENANT_GATE_MODE ?? 'warn';
+    process.env.TENANT_LIST =
+      process.env.TENANT_LIST ??
+      JSON.stringify([
+        { id: '1', slug: 'one', coreDb: 'variant_preview_scratch', publicBucket: 'b-one', privateBucket: 'b-one' },
+      ]);
 
     const { Test } = await import('@nestjs/testing');
     const { ConfigModule } = await import('@nestjs/config');
     const { DbModule, DbService } = await import('@app/db');
-    const { AuthorizationModule } = await import('@app/authorization');
+    const { AuthorizationModule, PermissionModule } = await import('@app/authorization');
+    const { EventsModule } = await import('@app/events');
+    const { INVENTORY_STREAM } = await import('@packages/event-contracts/streams');
+    const { TenancyModule } = await import('@app/tenancy');
     const { mergedSchema } = await import('../../../../../platform/database/merged-schema');
     const { CatalogModule } = await import('../../../catalog.module');
     const { ProductMastersService } = await import('./product-masters.service');
@@ -82,6 +92,7 @@ describeIfDb('상품 목록 품목 미리보기 (실 Postgres)', () => {
     moduleRef = await Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({ isGlobal: true }),
+        TenancyModule,
         DbModule.forRootAsync({
           useFactory: (configService) => ({
             connectionString: configService.get<string>('DATABASE_URL') ?? '',
@@ -89,6 +100,9 @@ describeIfDb('상품 목록 품목 미리보기 (실 Postgres)', () => {
           schema: mergedSchema,
         }),
         AuthorizationModule.forAuthOnly(),
+        PermissionModule.forRoot({ service: 'core', tenancy: 'per-token' }),
+        // 앱에서는 InventoryModule 이 전역으로 등록하는 publisher 다
+        EventsModule.forApp({ publishes: [INVENTORY_STREAM], serviceName: 'almondyoung', enableDLQ: true }),
         CatalogModule,
       ],
     }).compile();
@@ -285,6 +299,58 @@ describeIfDb('상품 목록 품목 미리보기 (실 Postgres)', () => {
     });
   }
 
+  type VersionUpdate = Parameters<typeof masters.updateVersion>[1];
+
+  async function draftFrom(parentVersionId: string, data: VersionUpdate): Promise<string> {
+    const draft = await versions.createDraftVersion(parentVersionId, randomUUID());
+    await masters.updateVersion(draft.id, data, randomUUID());
+
+    return draft.id;
+  }
+
+  async function publishFrom(parentVersionId: string, data: VersionUpdate): Promise<string> {
+    const versionId = await draftFrom(parentVersionId, data);
+    await versions.publishVersion(versionId, randomUUID());
+
+    return versionId;
+  }
+
+  /** 옵션이 한 축인 버전의 표시명 → 품목·옵션 값 id */
+  async function optionsOf(versionId: string) {
+    const rows = await db.run((trx) =>
+      trx
+        .select({
+          label: productOptionValueDisplays.displayName,
+          variantId: productMasterVariants.variantId,
+          optionValueId: productOptionValues.id,
+          optionGroupId: productOptionValues.optionGroupId,
+        })
+        .from(productMasterVariants)
+        .innerJoin(variantOptionValues, eq(variantOptionValues.variantId, productMasterVariants.variantId))
+        .innerJoin(productOptionValues, eq(productOptionValues.id, variantOptionValues.optionValueId))
+        .innerJoin(
+          productOptionValueDisplays,
+          and(
+            eq(productOptionValueDisplays.optionValueId, productOptionValues.id),
+            eq(productOptionValueDisplays.versionId, productMasterVariants.versionId),
+          ),
+        )
+        .where(eq(productMasterVariants.versionId, versionId)),
+    );
+    const byLabel = new Map(rows.map((row) => [row.label, row]));
+
+    return (label: string) => {
+      const option = byLabel.get(label);
+      if (!option) throw new Error(`옵션이 없다: ${label}`);
+
+      return option;
+    };
+  }
+
+  function removeOption(option: { optionGroupId: string; optionValueId: string }): VersionUpdate['optionDiff'] {
+    return { removeValues: [{ optionGroupId: option.optionGroupId, optionValueIds: [option.optionValueId] }] };
+  }
+
   async function listPreviews(masterIds: string[]) {
     const result = await masters.getMasters({ page: 1, limit: 50, ids: masterIds, mode: 'all' });
     return new Map(
@@ -390,6 +456,126 @@ describeIfDb('상품 목록 품목 미리보기 (실 Postgres)', () => {
 
     expect(labelOfA).toBe('빨강');
     expect(labelOfB).toBe('파랑');
+  });
+
+  it('findByIds 는 빠진 품목을 기본으로 안 내고, includeInactive 면 빠지기 전 버전의 이름·라벨로 낸다', async () => {
+    const v1 = await seedProduct({
+      name: '빠진 옵션 v1',
+      basePrice: 10000,
+      options: [{ group: '색상', values: ['빨강', '파랑'] }],
+    });
+    const blue = (await optionsOf(v1.versionId))('파랑');
+    await publishFrom(v1.versionId, { name: '빠진 옵션 v2', optionDiff: removeOption(blue) });
+
+    expect(await variants.findByIds([blue.variantId])).toEqual([]);
+
+    const found = await variants.findByIds([blue.variantId], true);
+
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({
+      id: blue.variantId,
+      masterId: v1.masterId,
+      masterName: '빠진 옵션 v1',
+      optionLabel: '파랑',
+      isActive: false,
+    });
+  });
+
+  it('findByIds 는 판매 중 버전에도 있는 품목을 includeInactive 여도 판매 중 버전 이름으로 한 번만 낸다', async () => {
+    const v1 = await seedProduct({
+      name: '남은 옵션 v1',
+      basePrice: 10000,
+      options: [{ group: '색상', values: ['빨강', '파랑'] }],
+    });
+    const optionOf = await optionsOf(v1.versionId);
+    const red = optionOf('빨강');
+    const blue = optionOf('파랑');
+    const v2 = await publishFrom(v1.versionId, { name: '남은 옵션 v2', optionDiff: removeOption(blue) });
+
+    // 비공개 버전의 수정 시각이 판매 중 버전보다 뒤여도 판매 중 버전이 먼저여야 한다
+    await db.run((trx) =>
+      trx
+        .update(productMasterVersions)
+        .set({ updatedAt: new Date(Date.now() + 60_000) })
+        .where(eq(productMasterVersions.id, v1.versionId)),
+    );
+
+    const found = await variants.findByIds([red.variantId, blue.variantId], true);
+
+    expect((await optionsOf(v2))('빨강').variantId).toBe(red.variantId);
+    expect(found).toHaveLength(2);
+    expect(found.filter((item) => item.id === red.variantId)).toEqual([
+      expect.objectContaining({ masterName: '남은 옵션 v2', optionLabel: '빨강', isActive: true }),
+    ]);
+  });
+
+  it('findByIds 는 버전 번호가 아니라 마지막으로 공개했던 버전의 이름·라벨을 고른다', async () => {
+    const v1 = await seedProduct({
+      name: '되돌린 상품 v1',
+      basePrice: 10000,
+      options: [{ group: '색상', values: ['빨강', '파랑', '초록'] }],
+    });
+    const optionOf = await optionsOf(v1.versionId);
+    const blue = optionOf('파랑');
+    const green = optionOf('초록');
+
+    const v2 = await publishFrom(v1.versionId, {
+      name: '되돌린 상품 v2',
+      optionDiff: {
+        ...removeOption(green),
+        modifyDisplay: [
+          {
+            optionGroupId: blue.optionGroupId,
+            values: [{ optionValueId: blue.optionValueId, displayName: '하늘' }],
+          },
+        ],
+      },
+    });
+    await versions.publishVersion(v1.versionId, randomUUID());
+    await publishFrom(v1.versionId, { name: '되돌린 상품 v3', optionDiff: removeOption(blue) });
+
+    const found = await variants.findByIds([blue.variantId], true);
+
+    expect((await optionsOf(v2))('하늘').variantId).toBe(blue.variantId);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ masterName: '되돌린 상품 v1', optionLabel: '파랑', isActive: false });
+  });
+
+  it('findByIds 는 되돌린 적이 없으면 빠지기 직전 버전의 이름을 고른다', async () => {
+    const v1 = await seedProduct({
+      name: '이어 공개 v1',
+      basePrice: 10000,
+      options: [{ group: '색상', values: ['빨강', '파랑'] }],
+    });
+    const blue = (await optionsOf(v1.versionId))('파랑');
+    const v2 = await publishFrom(v1.versionId, { name: '이어 공개 v2' });
+    await publishFrom(v2, { name: '이어 공개 v3', optionDiff: removeOption(blue) });
+
+    const found = await variants.findByIds([blue.variantId], true);
+
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ masterName: '이어 공개 v2', isActive: false });
+  });
+
+  it('findByIds 는 draft 에만 있는 품목을 includeInactive 여도 내지 않는다', async () => {
+    const v1 = await seedProduct({
+      name: '초안 상품 v1',
+      basePrice: 10000,
+      options: [{ group: '색상', values: ['빨강'] }],
+    });
+    const red = (await optionsOf(v1.versionId))('빨강');
+    const draftId = await draftFrom(v1.versionId, {
+      name: '초안 상품 v2',
+      optionDiff: {
+        addValues: [{ optionGroupId: red.optionGroupId, values: [{ displayName: '노랑', sortOrder: 1 }] }],
+      },
+    });
+    const yellow = (await optionsOf(draftId))('노랑');
+
+    const found = await variants.findByIds([red.variantId, yellow.variantId], true);
+
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ id: red.variantId, masterName: '초안 상품 v1', isActive: true });
   });
 
   it('품목이 상한을 넘으면 잘라서 내려주되 variantCount 는 전체 개수를 유지한다', async () => {

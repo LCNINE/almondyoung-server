@@ -34,6 +34,7 @@ import type {
   CustomerReturnSettlement,
   CustomerReturnSettlementOutcome,
 } from '../../sales-order/customer-return/customer-return.types';
+import type { SalesOrderExportFilter } from '../../sales-order/sales-order-export/sales-order-export.types';
 // 타입만 가져온다 — 배정 함수 파일은 아무것도 import 하지 않아 순환이 생기지 않는다
 import type { AllocationTier } from '../../fulfillment/stock-allocation/allocate';
 
@@ -1838,6 +1839,28 @@ export const deliveryMessagePhrases = pgTable('delivery_message_phrases', {
   createdBy: uuid('created_by'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const salesOrderExports = pgTable(
+  'sales_order_exports',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    requestedBy: uuid('requested_by').notNull(),
+    filter: jsonb('filter').$type<SalesOrderExportFilter>().notNull(),
+    scope: varchar('scope', { length: 16 }).$type<'filter' | 'selected'>().notNull(),
+    salesOrderIds: uuid('sales_order_ids').array().notNull(),
+    // 고른 줄만 내려받는 작업의 대상. 없으면 주문의 모든 줄
+    salesOrderLineIds: uuid('sales_order_line_ids').array(),
+    orderCount: integer('order_count').notNull(),
+    status: varchar('status', { length: 16 }).$type<'ready' | 'downloaded'>().notNull().default('ready'),
+    downloadedAt: timestamp('downloaded_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    idxRequestedByCreatedAt: index('idx_sales_order_exports_requested_by_created_at').on(t.requestedBy, t.createdAt),
+    ckScope: check('ck_sales_order_exports_scope', sql`${t.scope} IN ('filter', 'selected')`),
+    ckStatus: check('ck_sales_order_exports_status', sql`${t.status} IN ('ready', 'downloaded')`),
+  }),
+);
 
 // 주문 상품 테이블 추가
 export const salesOrderLines = pgTable(
@@ -4756,6 +4779,7 @@ export const wmsTables = {
   salesOrderCancellationLines,
   salesOrderLineStateMarks,
   deliveryMessagePhrases,
+  salesOrderExports,
   mergeGroups,
   stockReservations,
   fulfillmentOrders,

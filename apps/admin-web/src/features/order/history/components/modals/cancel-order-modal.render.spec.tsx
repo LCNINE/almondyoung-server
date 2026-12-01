@@ -9,17 +9,14 @@ import { CancelOrderModal } from './cancel-order-modal';
 const mutateAsync = jest.fn();
 const getPaymentDetailMock = jest.fn();
 
-jest.mock(
-  '@/features/payments/components/refund-table/bank-refund-button',
-  () => ({
-    BankRefundForm: ({ intentId }: { intentId: string }) => (
-      <div>
-        <h2>주문을 취소했어요</h2>
-        <button data-intent={intentId}>계좌로 환불</button>
-      </div>
-    ),
-  })
-);
+jest.mock('../list/bank-refund-dialog', () => ({
+  BankRefundDialog: ({ intentId }: { intentId: string }) => (
+    <div role="dialog">
+      <h2>주문을 취소했어요</h2>
+      <button data-intent={intentId}>계좌로 환불</button>
+    </div>
+  ),
+}));
 
 jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({ can: () => true }),

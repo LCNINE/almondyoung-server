@@ -67,7 +67,7 @@ describe('SalesOrdersService.createManual', () => {
     });
     expect(backlog.enqueueForSalesOrder).toHaveBeenCalledWith(
       ORDER_ID,
-      { eventOccurredAt: orderRow.orderDate, isNewSalesOrder: true },
+      { eventOccurredAt: expect.any(Date), isNewSalesOrder: true },
       tx,
     );
     expect(order.id).toBe(ORDER_ID);

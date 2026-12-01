@@ -18,6 +18,8 @@ export interface RefundOfTimeline {
   /** 환불 실행/안 함을 운영자가 골라야 하는 상태 */
   awaitingDecision: boolean;
   needsBalanceReconciliation?: boolean;
+  /** 이 환불이 걸린 판매 줄. 기록에 없으면 없음 */
+  lineIds?: string[];
 }
 
 export function refundOfTimeline(timeline: TimelineLike[]): RefundOfTimeline {
@@ -53,6 +55,17 @@ export function refundOfTimeline(timeline: TimelineLike[]): RefundOfTimeline {
     ? latest
     : (pendingLink ?? latest);
   const estimate = pendingLink?.metadata?.refundEstimateAmount;
+  // 버튼이 처리하는 링크의 줄을 쓴다. 완료 링크는 닫은 링크의 줄을 이어받는다
+  const target = pendingLink ?? latest;
+  const closed = links.find(
+    (t) =>
+      t.id !== undefined && t.id === target?.metadata?.completedRefundLinkId
+  );
+  const ownLines = lineIdsOf(target?.metadata?.cancelledLines);
+  const lineIds =
+    ownLines.length > 0
+      ? ownLines
+      : lineIdsOf(closed?.metadata?.cancelledLines);
   const refundStatus = effective?.metadata?.refundStatus as string | undefined;
 
   return {
@@ -65,6 +78,22 @@ export function refundOfTimeline(timeline: TimelineLike[]): RefundOfTimeline {
       refundStatus === 'requested' ||
       (refundStatus === 'manual_pending' &&
         effective?.metadata?.awaitingDecision === true),
+    ...(lineIds.length > 0 ? { lineIds } : {}),
     ...(needsBalanceReconciliation ? { needsBalanceReconciliation: true } : {}),
   };
+}
+
+function lineIdsOf(lines: unknown): string[] {
+  if (!Array.isArray(lines)) {
+    return [];
+  }
+
+  return lines.flatMap((line: unknown) =>
+    typeof line === 'object' &&
+    line !== null &&
+    'salesOrderLineId' in line &&
+    typeof line.salesOrderLineId === 'string'
+      ? [line.salesOrderLineId]
+      : []
+  );
 }

@@ -141,11 +141,17 @@ export class ProductVariantsController {
   })
   @ApiQuery({ name: 'ids', required: true, type: String, description: '쉼표로 구분된 variant ID 목록' })
   @ApiResponse({ status: 200, description: 'Variant 일괄 조회 성공' })
-  async getVariantsBatch(@Query('ids') idsStr: string) {
+  @ApiQuery({
+    name: 'includeInactive',
+    required: false,
+    type: String,
+    description: 'true 면 판매 중인 버전에서 빠진 품목도 마지막 공개 버전의 이름으로 낸다',
+  })
+  async getVariantsBatch(@Query('ids') idsStr: string, @Query('includeInactive') includeInactive?: string) {
     if (!idsStr) return [];
     const ids = idsStr.split(',').filter(Boolean);
     if (!ids.length) return [];
-    return this.productVariantsService.findByIds(ids);
+    return this.productVariantsService.findByIds(ids, includeInactive === 'true');
   }
 
   @RequirePermission('catalog.product.read')
