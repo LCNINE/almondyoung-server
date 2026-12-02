@@ -18,12 +18,14 @@ export function useSaveSkuComposition() {
   const upsert = useUpsertVariantMatching();
 
   const save = async (
-    line: Pick<OrderLineDto, 'variantId' | 'matchingStatus'> & {
-      matchingId: string;
-    },
+    line: Pick<OrderLineDto, 'variantId' | 'matchingStatus' | 'matchingId'>,
     links: MatchingLinkInputDto[]
   ) => {
-    if (pickCompositionRoute(line.matchingStatus) === 'upsert') {
+    const matchingId = line.matchingId;
+
+    const route = pickCompositionRoute(line.matchingStatus, matchingId);
+
+    if (!matchingId || route === 'upsert') {
       await upsert.mutateAsync({
         variantId: line.variantId,
         data: { links, policy: MATCHING_STOCK_POLICY },
@@ -33,7 +35,7 @@ export function useSaveSkuComposition() {
     }
 
     await resolve.mutateAsync({
-      id: line.matchingId,
+      id: matchingId,
       data: {
         ignore: false,
         strategy: 'variant',

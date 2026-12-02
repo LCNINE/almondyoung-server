@@ -65,7 +65,7 @@ export default function DirectShipTemplate() {
 
   return (
     <Container>
-      <Header title="4-3 직배 발송" />
+      <Header title="4-2 직배 발송" />
       {!summariesLoading && !directSuppliersLoading && tab !== 'cancel-notices' && (
         <SupplierPicker
           chips={picker.chips}

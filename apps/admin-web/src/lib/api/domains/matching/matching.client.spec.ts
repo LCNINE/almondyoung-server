@@ -32,6 +32,30 @@ it.each([true, false])(
   }
 );
 
+it('sends variantId and manualVendorId on order lines', async () => {
+  await matchingClient.getOrderLines({
+    variantId: 'v1',
+    manualVendorId: 'none',
+  });
+
+  expect(get).toHaveBeenCalledWith(
+    '/core/matchings/order-lines?variantId=v1&manualVendorId=none'
+  );
+});
+
+it('requests order line groups with filters', async () => {
+  await matchingClient.getOrderLineGroups({
+    excludeMatched: true,
+    salesChannel: 'naver',
+    limit: 50,
+    offset: 0,
+  });
+
+  expect(get).toHaveBeenCalledWith(
+    '/core/matchings/order-line-groups?excludeMatched=true&salesChannel=naver&limit=50&offset=0'
+  );
+});
+
 it('previews with GET and applies with POST without client candidate IDs', async () => {
   const preview = { candidates: 2, waitingOrderCandidates: 1, sample: [] };
   const applied = { resolved: 2, skipped: 0, failed: [] };

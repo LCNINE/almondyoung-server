@@ -32,6 +32,9 @@ export const useResolveMatching = () => {
       queryClient.invalidateQueries({
         queryKey: matchingQueryKeys.orderLineLists(),
       });
+      queryClient.invalidateQueries({
+        queryKey: matchingQueryKeys.orderLineGroupLists(),
+      });
       queryClient.invalidateQueries({ queryKey: matchingQueryKeys.all });
     },
   });
@@ -63,6 +66,9 @@ export const useResolveLegacyIgnoredMatching = () => {
       });
       queryClient.invalidateQueries({
         queryKey: matchingQueryKeys.orderLineLists(),
+      });
+      queryClient.invalidateQueries({
+        queryKey: matchingQueryKeys.orderLineGroupLists(),
       });
       queryClient.invalidateQueries({ queryKey: matchingQueryKeys.all });
     },
@@ -101,6 +107,9 @@ export const useChangeMatchingStrategy = () => {
       });
       queryClient.invalidateQueries({
         queryKey: matchingQueryKeys.orderLineLists(),
+      });
+      queryClient.invalidateQueries({
+        queryKey: matchingQueryKeys.orderLineGroupLists(),
       });
     },
   });
@@ -153,6 +162,9 @@ export const useUpdateVariantStockPolicy = () => {
         queryKey: matchingQueryKeys.orderLineLists(),
       });
       queryClient.invalidateQueries({
+        queryKey: matchingQueryKeys.orderLineGroupLists(),
+      });
+      queryClient.invalidateQueries({
         queryKey: productQueryKeys.mastersSummaryLists(),
       });
     },
@@ -179,6 +191,9 @@ export const useUpdateVariantMatching = () => {
       queryClient.invalidateQueries({ queryKey: matchingQueryKeys.lists() });
       queryClient.invalidateQueries({
         queryKey: matchingQueryKeys.orderLineLists(),
+      });
+      queryClient.invalidateQueries({
+        queryKey: matchingQueryKeys.orderLineGroupLists(),
       });
       queryClient.invalidateQueries({ queryKey: matchingQueryKeys.all });
     },
@@ -211,6 +226,9 @@ export const useUpsertVariantMatching = () => {
       queryClient.invalidateQueries({ queryKey: matchingQueryKeys.lists() });
       queryClient.invalidateQueries({
         queryKey: matchingQueryKeys.orderLineLists(),
+      });
+      queryClient.invalidateQueries({
+        queryKey: matchingQueryKeys.orderLineGroupLists(),
       });
       queryClient.invalidateQueries({ queryKey: matchingQueryKeys.all });
       queryClient.invalidateQueries({

@@ -30,6 +30,7 @@ describe('ProductMatchingController', () => {
 
 describe('ProductMatchingController name matching and shipping filter', () => {
   const getOrderLines = jest.fn().mockResolvedValue({ data: [], total: 0 });
+  const getOrderLineGroups = jest.fn().mockResolvedValue({ data: [], total: 0, totalLines: 0 });
   const preview = jest.fn().mockResolvedValue({ candidates: 0, waitingOrderCandidates: 0, sample: [] });
   const apply = jest.fn().mockResolvedValue({ resolved: 0, skipped: 0, failed: [] });
   let controller: ProductMatchingController;
@@ -40,7 +41,7 @@ describe('ProductMatchingController name matching and shipping filter', () => {
     const module = await Test.createTestingModule({
       controllers: [ProductMatchingController],
       providers: [
-        { provide: ProductMatchingService, useValue: { getOrderLines } },
+        { provide: ProductMatchingService, useValue: { getOrderLines, getOrderLineGroups } },
         { provide: NameMatchService, useValue: { preview, apply } },
       ],
     })
@@ -66,6 +67,53 @@ describe('ProductMatchingController name matching and shipping filter', () => {
     );
 
     expect(getOrderLines).toHaveBeenCalledWith(expect.objectContaining({ excludeShipped: excludeShipped === 'true' }));
+  });
+
+  it('forwards variantId and manualVendorId to the service', async () => {
+    await controller.getOrderLines(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      '50',
+      '0',
+      undefined,
+      'variant-1',
+      'none',
+    );
+
+    expect(getOrderLines).toHaveBeenCalledWith(
+      expect.objectContaining({ variantId: 'variant-1', manualVendorId: 'none' }),
+    );
+  });
+
+  it('parses order-line-groups query and declares the read permission', async () => {
+    await controller.getOrderLineGroups(
+      'true',
+      'true',
+      'manual',
+      undefined,
+      undefined,
+      '키워드',
+      'productName',
+      '20',
+      '40',
+    );
+
+    expect(getOrderLineGroups).toHaveBeenCalledWith(
+      expect.objectContaining({
+        excludeMatched: true,
+        excludeShipped: true,
+        salesChannel: 'manual',
+        keyword: '키워드',
+        limit: 20,
+        offset: 40,
+      }),
+    );
+    expect(Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, controller.getOrderLineGroups)).toEqual(['order.order.read']);
   });
 
   it('delegates preview and apply and declares their existing permissions', async () => {

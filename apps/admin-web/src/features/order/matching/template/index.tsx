@@ -1,15 +1,16 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Container } from '@/components/admin-ui-experimental/common/container/container';
-import { Header } from '@/components/admin-ui-experimental/common/header/header';
-import { Button } from '@/components/ui/button';
+import { Can } from '@/components/auth/can';
 import { useMatchingFilter } from '../contexts/filter.context';
 import { FilterProvider } from '../contexts/filter.context';
-import { useOrderLines } from '@/lib/services/matching';
+import { useOrderLineGroups } from '@/lib/services/matching';
 import { FilterBox } from '../components/filter-box';
 import { MatchingTable } from '../components/table';
 import { NameMatchButton } from '../components/name-match-button';
+import { SMALL_BUTTON } from '../components/mockup-styles';
+import { SkuFormDialog } from '@/features/inventory/skus/components/sku-form-dialog';
+import { useCreateSku } from '@/lib/services/inventory';
 import { kstToday } from '../lib/date-key';
 
 const CATEGORY_TO_CHANNEL: Record<string, string> = {
@@ -40,7 +41,7 @@ function MatchingContent() {
     setOffset(0);
   }, [appliedFilters]);
 
-  const serverQuery = useMemo(() => {
+  const lineFilters = useMemo(() => {
     const keyword = appliedFilters.keyword?.trim() || undefined;
     const isOrderNumberSearch =
       appliedFilters.keywordType === 'orderNumber' && !!keyword;
@@ -76,52 +77,87 @@ function MatchingContent() {
       keywordType: keyword
         ? KEYWORD_TYPE_MAP[appliedFilters.keywordType]
         : undefined,
-      limit: LIMIT,
-      offset,
     };
-  }, [appliedFilters, offset]);
+  }, [appliedFilters]);
 
-  const { data: response, isLoading, error } = useOrderLines(serverQuery);
+  const serverQuery = useMemo(
+    () => ({ ...lineFilters, limit: LIMIT, offset }),
+    [lineFilters, offset]
+  );
 
-  const lines = response?.data ?? [];
+  const { data: response, isLoading, error } = useOrderLineGroups(serverQuery);
+
+  const groups = response?.data ?? [];
+  const groupCount = response?.total ?? '-';
+  const lineCount = response?.totalLines ?? '-';
+  const [skuFormOpen, setSkuFormOpen] = useState(false);
 
   return (
     <div>
       <FilterBox />
 
-      <div className="px-4 py-3">
-        <p className="text-sm font-semibold text-muted-foreground">
-          {serverQuery.excludeMatched ? '매칭대기' : '주문 줄'}{' '}
-          {response?.total ?? '-'}건
-        </p>
+      <h2 className="m-0 border-b-2 border-b-[#066d9b] pb-2.5 text-sm font-bold">
+        자동매칭
+      </h2>
+
+      <div className="mt-3.5 mb-3 flex flex-wrap justify-between gap-1.5">
+        <div className="flex flex-wrap items-center gap-[5px]">
+          <NameMatchButton />
+          <span className="ml-1.5 text-xs">
+            {lineFilters.excludeMatched ? '재고 연결 안 된 상품' : '상품'}{' '}
+            <b className="text-[#c00]">{groupCount}개</b> · 주문 {lineCount}건
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-[5px]">
+          <Can run={useCreateSku}>
+            <button
+              type="button"
+              className={SMALL_BUTTON}
+              onClick={() => setSkuFormOpen(true)}
+            >
+              상품 등록
+            </button>
+          </Can>
+        </div>
       </div>
 
-      <MatchingTable data={lines} isLoading={isLoading} error={error} />
+      <MatchingTable
+        groups={groups}
+        lineFilters={lineFilters}
+        isLoading={isLoading}
+        error={error}
+      />
 
       {response && response.total > LIMIT && (
         <div className="flex items-center justify-center gap-2 p-4">
-          <Button
-            variant="outline"
-            size="sm"
+          <button
+            type="button"
+            className={SMALL_BUTTON}
             disabled={offset === 0}
             onClick={() => setOffset(Math.max(0, offset - LIMIT))}
           >
             이전
-          </Button>
-          <span className="text-sm text-muted-foreground">
+          </button>
+          <span className="text-xs text-[#777]">
             {Math.floor(offset / LIMIT) + 1} /{' '}
             {Math.ceil(response.total / LIMIT)}
           </span>
-          <Button
-            variant="outline"
-            size="sm"
+          <button
+            type="button"
+            className={SMALL_BUTTON}
             disabled={offset + LIMIT >= response.total}
             onClick={() => setOffset(offset + LIMIT)}
           >
             다음
-          </Button>
+          </button>
         </div>
       )}
+
+      <SkuFormDialog
+        open={skuFormOpen}
+        sku={null}
+        onOpenChange={setSkuFormOpen}
+      />
     </div>
   );
 }
@@ -129,10 +165,10 @@ function MatchingContent() {
 export default function MatchingTemplate() {
   return (
     <FilterProvider>
-      <Container>
-        <Header title="1-2 자동매칭" right={<NameMatchButton />} />
+      <div className="bg-white p-[30px] text-[13px] text-[#333]">
+        <h1 className="sr-only">1-2 자동매칭</h1>
         <MatchingContent />
-      </Container>
+      </div>
     </FilterProvider>
   );
 }

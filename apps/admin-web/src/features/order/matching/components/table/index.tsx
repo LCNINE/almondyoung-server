@@ -1,597 +1,428 @@
-// src/features/order/matching/components/table/index.tsx
 'use client';
 
 import React, { useMemo, useState } from 'react';
 import type { OrderLineDto } from '@/lib/types/dto/orders';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Checkbox } from '@/components/ui/checkbox';
-import { InventoryMatchingDialog } from './InventoryMatchingDialog';
+import type { OrderLineGroupDto } from '@/lib/types/dto/matching';
+import type { ManualOrderVendorSite } from '@/lib/api/domains/orders/order-inputs.client';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useVariantsBatch } from '@/lib/services/products';
 import type { BatchVariantInfo } from '@/lib/api/domains/products/variants.client';
-import { Skeleton } from '@/components/ui/skeleton';
 import {
   useChangeMatchingStrategy,
   useResolveMatching,
   useUpsertVariantMatching,
 } from '@/lib/services/matching';
 import { usePermissionCheck } from '@/hooks/use-permission';
-import { RefreshCw } from 'lucide-react';
+import { VendorMark, siteMark } from '../../../input/vendor-mark';
+import { VENDOR_SITE_GROUPS } from '../../../input/vendor-sites';
 import {
   ExistingLinesDialog,
   useExistingLinesFollowUp,
 } from '../../../line-composition/components/existing-lines-dialog';
-import { useAssignLineComposition } from '@/lib/services/orders/line-composition';
-import { LineCompositionDialog } from '../../../line-composition/components/line-composition-dialog';
-import {
-  compositionItemText,
-  matchingRowTarget,
-  sourceBadge,
-  type LineCompositionTarget,
-} from '../../../line-composition/line-composition-view';
+import { matchingRowTarget } from '../../../line-composition/line-composition-view';
 import { formatCustomerOrderNo } from '@/features/order/history/utils/customer-order-no';
+import { cn } from '@/lib/utils/cn';
+import { StockLinkDialog, type StockLinkTarget } from '../stock-link-dialog';
+import {
+  BODY_CELL,
+  COUNT_LINK,
+  HEAD_CELL,
+  MUTED,
+  SMALL_BUTTON,
+} from '../mockup-styles';
+import { GroupOrders, type MatchingLineFilters } from './group-orders';
 
 interface MatchingTableProps {
-  data: OrderLineDto[];
+  groups: OrderLineGroupDto[];
+  lineFilters: MatchingLineFilters;
   isLoading: boolean;
   error: Error | null;
 }
 
-function salesChannelLabel(salesChannel: string): string {
-  switch (salesChannel) {
-    case 'medusa':
-      return '자사몰';
-    case 'naver':
-      return '네이버 스마트스토어';
-    case 'coupang':
-      return '쿠팡';
-    case '3pl':
-      return '수기·기타';
-    default:
-      return '기타';
-  }
+const COLUMN_COUNT = 5;
+const SKELETON_ROWS = 8;
+
+const CHANNEL_MARKS: Record<string, string> = {
+  medusa: 'medusa',
+  naver: 'naver',
+  coupang: 'coupang',
+};
+
+const CHANNEL_NAMES: Record<string, string> = {
+  medusa: '자사몰',
+  naver: '스마트스토어',
+  coupang: '쿠팡',
+  '3pl': '수기·기타',
+};
+
+const groupKey = (group: OrderLineGroupDto): string =>
+  `${group.salesChannel}|${group.manualVendor?.id ?? 'none'}|${group.variantId}`;
+
+const vendorName = (group: OrderLineGroupDto): string =>
+  group.manualVendor?.name ??
+  CHANNEL_NAMES[group.salesChannel] ??
+  group.salesChannel;
+
+const VENDOR_SITES: string[] = VENDOR_SITE_GROUPS.flatMap((g) =>
+  g.sites.map((site) => site.value)
+);
+
+function isManualVendorSite(site: string): site is ManualOrderVendorSite {
+  return VENDOR_SITES.includes(site);
 }
 
-// ────────────────────────────────────────────────────────────
-// 매칭 셀 렌더 (오른쪽 칼럼 전체 내용)
-// ────────────────────────────────────────────────────────────
-function MatchingContent({
-  line,
-  onInventoryMatching,
-  onResolveAsVoid,
-  canAssignLine,
-  isResolvingAsVoid,
-}: {
-  line: OrderLineDto;
-  // 넘기지 않으면 그 버튼을 그리지 않는다(권한 없음)
-  onInventoryMatching?: (line: OrderLineDto) => void;
-  onResolveAsVoid?: (matchingId: string) => void;
-  canAssignLine: boolean;
-  isResolvingAsVoid: boolean;
-}) {
-  // 개별 지정 라인은 상품매칭 상태가 아니라 라인 구성을 보인다(스펙 §8)
-  const badge = sourceBadge(line.compositionSource);
-  if (badge) {
-    return (
-      <div className="space-y-1 py-1">
-        <Badge variant="secondary">{badge}</Badge>
-        {(line.composition ?? []).map((item) => (
-          <div key={item.skuId} className="text-sm text-gray-800">
-            {compositionItemText(item)}
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  // 상품매칭 행이 없으면 어느 저장 경로도 matchingId를 받을 수 없다.
-  if (!line.matchingId) {
-    return (
-      <div className="space-y-1 py-1 text-sm">
-        <p className="font-medium text-red-600">상품 매칭 정보 없음</p>
-        <p className="text-xs text-gray-600">
-          {canAssignLine
-            ? '이 주문만 처리하려면 주문번호 옆 「이 주문만」을 사용하세요.'
-            : '이 주문만 처리하려면 매칭 쓰기 권한이 필요합니다.'}
-        </p>
-      </div>
-    );
-  }
-
-  // 전략 미결정 (matchingId 없거나 pending)
-  if (
-    !line.matchingId ||
-    !line.matchingStatus ||
-    line.matchingStatus === 'pending'
-  ) {
-    return (
-      <div className="flex items-center gap-3 py-1">
-        <span className="text-red-500 font-bold text-sm">전략 미결정</span>
-        {onInventoryMatching && (
-          <Button
-            size="sm"
-            onClick={() => onInventoryMatching?.(line)}
-            className="bg-orange-500 hover:bg-orange-600 text-white h-7 px-3 text-xs flex items-center gap-1"
-          >
-            <RefreshCw className="w-3 h-3" />
-            SKU 구성 매칭
-          </Button>
-        )}
-      </div>
-    );
-  }
-
-  // 전략 결정 완료 (matched)
-  if (line.matchingStatus === 'matched') {
-    if (line.matchingStrategy === 'void') {
-      return (
-        <div className="flex items-center gap-3 py-1">
-          <span className="text-gray-500 text-sm">재고상품 비매칭</span>
-          {onInventoryMatching && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => onInventoryMatching?.(line)}
-              className="h-7 px-3 text-xs flex items-center gap-1"
-            >
-              <RefreshCw className="w-3 h-3" />
-              SKU 구성 매칭
-            </Button>
-          )}
-        </div>
-      );
-    }
-
-    if (line.matchingStrategy !== 'variant') {
-      return (
-        <div className="flex items-center gap-3 py-1">
-          <span className="text-orange-600 text-sm">전략 미결정</span>
-          {onInventoryMatching && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => onInventoryMatching?.(line)}
-              className="h-7 px-3 text-xs flex items-center gap-1"
-            >
-              <RefreshCw className="w-3 h-3" />
-              SKU 구성 매칭
-            </Button>
-          )}
-        </div>
-      );
-    }
-
-    if (line.matchedSkus.length === 0) {
-      return (
-        <div className="flex items-center gap-3 py-1">
-          <span className="text-orange-600 text-sm">SKU 구성 매칭 불완전</span>
-          {onInventoryMatching && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => onInventoryMatching?.(line)}
-              className="h-7 px-3 text-xs flex items-center gap-1"
-            >
-              <RefreshCw className="w-3 h-3" />
-              SKU 구성 매칭
-            </Button>
-          )}
-        </div>
-      );
-    }
-
-    return (
-      <div className="space-y-0">
-        {/* 각 SKU 행 */}
-        {line.matchedSkus.map((sku) => (
-          <div
-            key={sku.skuId}
-            className="py-1 border-b border-gray-100 last:border-b-0"
-          >
-            {/* SKU 이름 + 버튼 */}
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-medium text-gray-800">
-                {sku.skuName}
-                {sku.quantity > 1 && (
-                  <span className="text-gray-500 ml-1 text-xs">
-                    (수량: ×{sku.quantity})
-                  </span>
-                )}
-              </span>
-              <div className="flex items-center gap-1 shrink-0">
-                {onInventoryMatching && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => onInventoryMatching?.(line)}
-                    className="h-6 px-2 text-xs flex items-center gap-1"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    SKU 재매칭
-                  </Button>
-                )}
-                {onInventoryMatching && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => onInventoryMatching?.(line)}
-                    className="h-6 px-2 text-xs"
-                  >
-                    SKU 구성 수정
-                  </Button>
-                )}
-              </div>
-            </div>
-            {/* 바코드/수량 정보 */}
-            <div className="text-xs text-gray-500 mt-0.5">
-              • 주문수량 × {sku.quantity} = {line.quantity * sku.quantity}
-              {sku.skuCode && (
-                <span className="ml-2">[바코드: {sku.skuCode}]</span>
-              )}
-            </div>
-          </div>
-        ))}
-        {/* 재고상품 비매칭 전환 + 가격 */}
-        <div className="flex items-center gap-3 pt-1.5">
-          {onResolveAsVoid && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                line.matchingId && onResolveAsVoid?.(line.matchingId)
-              }
-              disabled={isResolvingAsVoid}
-              className="h-6 px-2 text-xs text-gray-600 border-gray-300"
-            >
-              재고상품 비매칭
-            </Button>
-          )}
-          {line.unitPrice != null && (
-            <span className="text-xs text-gray-500">
-              판매가: {line.unitPrice.toLocaleString()}원
-            </span>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // 레거시 ignored는 완료가 아니라 감사 대상으로 노출한다.
-  if (line.matchingStatus === 'ignored') {
-    return (
-      <div className="flex items-center gap-3 py-1">
-        <span className="text-gray-500 text-sm">레거시 감사 대상</span>
-        {onInventoryMatching && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => onInventoryMatching?.(line)}
-            className="h-7 px-3 text-xs flex items-center gap-1"
-          >
-            <RefreshCw className="w-3 h-3" />
-            SKU 구성 매칭
-          </Button>
-        )}
-      </div>
-    );
-  }
-
-  return null;
+export function groupLine(group: OrderLineGroupDto): OrderLineDto {
+  return {
+    id: groupKey(group),
+    variantId: group.variantId,
+    productName: group.productName,
+    quantity: group.quantity,
+    salesOrderId: '',
+    channelOrderId: '',
+    salesChannel: group.salesChannel,
+    orderDate: group.latestOrderDate,
+    channelProductId: group.channelProductId,
+    manualVendorId: group.manualVendor?.id,
+    matchingId: group.matchingId,
+    matchingStatus: group.matchingStatus,
+    matchingStrategy: group.matchingStrategy,
+    matchedSkus: group.matchedSkus,
+  };
 }
 
-// ────────────────────────────────────────────────────────────
-// 행 컴포넌트 — Fragment로 2개의 <tr> 반환
-// ────────────────────────────────────────────────────────────
-function OrderLineRows({
-  line,
-  index,
-  totalCount,
-  variantInfo,
-  isSelected,
-  onRowSelect,
-  onInventoryMatching,
-  onResolveAsVoid,
-  isResolvingAsVoid,
-  onOverride,
+function VendorCell({ group }: { group: OrderLineGroupDto }) {
+  const name = vendorName(group);
+  const site = group.manualVendor?.site ?? '';
+
+  return (
+    <div className="flex flex-col items-center">
+      {group.manualVendor && isManualVendorSite(site) ? (
+        <VendorMark kind={siteMark(site)} label={name} />
+      ) : (
+        <VendorMark
+          kind={CHANNEL_MARKS[group.salesChannel] ?? 'etc'}
+          label={name}
+        />
+      )}
+      <div className="mt-1 font-bold text-[#1e3a5f]">{name}</div>
+    </div>
+  );
+}
+
+function OutgoingStock({
+  group,
+  sameProductVendors,
+  onConnect,
 }: {
-  line: OrderLineDto;
-  index: number;
-  totalCount: number;
-  variantInfo?: BatchVariantInfo;
-  isSelected: boolean;
-  onRowSelect: (id: string, checked: boolean) => void;
-  onInventoryMatching?: (line: OrderLineDto) => void;
-  onResolveAsVoid?: (matchingId: string) => void;
-  isResolvingAsVoid: boolean;
-  onOverride?: (line: OrderLineDto) => void;
+  group: OrderLineGroupDto;
+  sameProductVendors: string[];
+  onConnect?: () => void;
 }) {
-  const displayName =
-    variantInfo?.masterName || line.productName || '상품명 없음';
-  const optionLabel =
-    variantInfo?.optionLabel || variantInfo?.variantName || '';
+  const matched = group.matchingStatus === 'matched';
+  const linked =
+    matched &&
+    group.matchingStrategy === 'variant' &&
+    group.matchedSkus.length > 0;
+  const voided = matched && group.matchingStrategy === 'void';
 
   return (
     <>
-      {/* ── 메인 행 ── */}
-      <tr className="bg-white">
-        {/* 체크박스 + 번호 (rowspan=2) */}
-        <td
-          rowSpan={2}
-          className="px-3 py-3 border-b border-gray-200 align-top w-12"
-        >
-          <div className="flex flex-col items-center gap-1.5">
-            <Checkbox
-              checked={isSelected}
-              onCheckedChange={(checked) => onRowSelect(line.id, !!checked)}
-            />
-            <span className="text-xs text-gray-500 font-medium">
-              {totalCount - index}
-            </span>
-          </div>
-        </td>
-
-        {/* 채널 마크 (rowspan=2) */}
-        <td
-          rowSpan={2}
-          className="px-3 py-3 border-b border-gray-200 align-top w-[130px]"
-        >
-          <span className="text-xs font-medium text-gray-700">
-            {salesChannelLabel(line.salesChannel)}
-          </span>
-        </td>
-
-        {/* 상품명 + 옵션 */}
-        <td className="px-4 pt-3 pb-1 align-top">
-          <div className="font-medium text-sm text-gray-900 leading-snug">
-            {displayName}
-          </div>
-          {optionLabel && (
-            <div className="text-xs text-gray-500 mt-0.5">- {optionLabel}</div>
-          )}
-        </td>
-
-        {/* 매칭 셀 (rowspan=2) */}
-        <td
-          rowSpan={2}
-          className="px-4 py-3 border-b border-gray-200 align-top w-[380px] border-l border-l-gray-100"
-        >
-          <MatchingContent
-            line={line}
-            onInventoryMatching={onInventoryMatching}
-            onResolveAsVoid={onResolveAsVoid}
-            canAssignLine={!!onOverride}
-            isResolvingAsVoid={isResolvingAsVoid}
-          />
-        </td>
-      </tr>
-
-      {/* ── 주문 상세 행 ── */}
-      <tr className="bg-white">
-        <td className="px-4 pb-3 pt-1 border-b border-gray-200 align-top">
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-gray-400">주문번호</span>
-            <span className="text-blue-600 underline cursor-pointer hover:text-blue-800">
-              {formatCustomerOrderNo(
-                line.displayOrderNo,
-                line.orderDate,
-                line.channelOrderId
+      {linked ? (
+        <>
+          {group.matchedSkus.map((sku) => (
+            <div key={sku.skuId}>
+              <b className="text-[#1e3a5f]">{sku.skuName}</b> ×{sku.quantity}
+              {sku.skuCode && (
+                <span className={cn(MUTED, 'ml-1')}>
+                  [바코드 {sku.skuCode}]
+                </span>
               )}
-            </span>
-            {onOverride && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="ml-auto h-6 px-2 text-xs whitespace-nowrap"
-                onClick={() => onOverride(line)}
-              >
-                이 주문만
-              </Button>
-            )}
-          </div>
-          <div className="text-xs text-gray-500 mt-0.5 space-x-2">
-            <span>수량: {line.quantity}개</span>
-            {line.totalPrice != null && (
-              <span>판매금액: {line.totalPrice.toLocaleString()}원</span>
-            )}
-            {line.customerName && (
-              <span>수령자/주문자: {line.customerName}</span>
-            )}
-          </div>
-        </td>
-      </tr>
+            </div>
+          ))}
+          {onConnect && (
+            <button
+              type="button"
+              className={cn(SMALL_BUTTON, 'mt-1')}
+              onClick={onConnect}
+            >
+              수정
+            </button>
+          )}
+        </>
+      ) : voided ? (
+        <div>
+          <span>재고 안 쓰는 상품</span>
+          {onConnect && (
+            <button
+              type="button"
+              className={cn(SMALL_BUTTON, 'ml-1.5')}
+              onClick={onConnect}
+            >
+              수정
+            </button>
+          )}
+        </div>
+      ) : (
+        <div>
+          <b className="text-[#c00]">재고 연결 안 됨</b>
+          {onConnect && (
+            <button
+              type="button"
+              className={cn(SMALL_BUTTON, 'ml-1.5')}
+              onClick={onConnect}
+            >
+              재고 상품 연결
+            </button>
+          )}
+        </div>
+      )}
+      {sameProductVendors.length > 0 && (
+        <div className={cn(MUTED, 'mt-1')}>
+          같은 상품: {sameProductVendors.join(', ')} 줄도 같이 바뀜
+        </div>
+      )}
     </>
   );
 }
 
-// ────────────────────────────────────────────────────────────
-// 메인 테이블 컴포넌트
-// ────────────────────────────────────────────────────────────
-export function MatchingTable({ data, isLoading, error }: MatchingTableProps) {
-  const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
-  const [showInventoryDialog, setShowInventoryDialog] = useState(false);
-  const [currentLine, setCurrentLine] = useState<OrderLineDto | null>(null);
-  const [overrideTarget, setOverrideTarget] =
-    useState<LineCompositionTarget | null>(null);
+function GroupRow({
+  group,
+  displayName,
+  optionLabel,
+  sameProductVendors,
+  expanded,
+  lineFilters,
+  onToggle,
+  onConnect,
+  onOverride,
+}: {
+  group: OrderLineGroupDto;
+  displayName: string;
+  optionLabel: string;
+  sameProductVendors: string[];
+  expanded: boolean;
+  lineFilters: MatchingLineFilters;
+  onToggle: () => void;
+  onConnect?: () => void;
+  onOverride: (line: OrderLineDto) => void;
+}) {
+  return (
+    <>
+      <tr>
+        <td className={cn(BODY_CELL, 'text-center')}>
+          <VendorCell group={group} />
+        </td>
+        <td className={cn(BODY_CELL, 'text-center')}>
+          {group.channelProductId || '-'}
+        </td>
+        <td className={BODY_CELL}>
+          {displayName}
+          <div className={MUTED}>{optionLabel}</div>
+        </td>
+        <td className={BODY_CELL}>
+          <OutgoingStock
+            group={group}
+            sameProductVendors={sameProductVendors}
+            onConnect={onConnect}
+          />
+        </td>
+        <td className={cn(BODY_CELL, 'border-r-0 text-center')}>
+          <button
+            type="button"
+            className={COUNT_LINK}
+            aria-expanded={expanded}
+            onClick={onToggle}
+          >
+            {group.lineCount}건 {expanded ? '⌃' : '⌄'}
+          </button>
+        </td>
+      </tr>
+      {expanded && (
+        <tr>
+          <td
+            colSpan={COLUMN_COUNT}
+            className={cn(BODY_CELL, 'border-r-0 bg-[#f8f8f8] px-3 pt-2 pb-3')}
+          >
+            <GroupOrders
+              group={group}
+              lineFilters={lineFilters}
+              onOverride={onOverride}
+            />
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
 
-  const changeMatchingStrategy = useChangeMatchingStrategy();
+const productText = (
+  variantInfo: BatchVariantInfo | undefined,
+  group: OrderLineGroupDto
+) => ({
+  displayName: variantInfo?.masterName || group.productName,
+  optionLabel:
+    variantInfo?.optionLabel || variantInfo?.variantName || '옵션 없음',
+});
+
+export function MatchingTable({
+  groups,
+  lineFilters,
+  isLoading,
+  error,
+}: MatchingTableProps) {
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
+  const [linkTarget, setLinkTarget] = useState<StockLinkTarget | null>(null);
+
   const followUp = useExistingLinesFollowUp();
-  const isResolvingAsVoid = changeMatchingStrategy.isPending;
   const { canRun } = usePermissionCheck();
+  const canConnect = canRun(
+    useResolveMatching,
+    useUpsertVariantMatching,
+    useChangeMatchingStrategy
+  );
 
   const variantIds = useMemo(
-    () => [...new Set(data.map((l) => l.variantId).filter(Boolean))],
-    [data]
+    () => [...new Set(groups.map((g) => g.variantId).filter(Boolean))],
+    [groups]
   );
   const { data: variantMap } = useVariantsBatch(variantIds);
 
-  const handleRowSelect = (id: string, checked: boolean) => {
-    const next = new Set(selectedRows);
-    if (checked) {
-      next.add(id);
-    } else {
-      next.delete(id);
+  const groupsByVariant = useMemo(() => {
+    const map = new Map<string, OrderLineGroupDto[]>();
+
+    for (const group of groups) {
+      map.set(group.variantId, [...(map.get(group.variantId) ?? []), group]);
     }
-    setSelectedRows(next);
-  };
 
-  const handleInventoryMatching = (line: OrderLineDto) => {
-    setCurrentLine(line);
-    setShowInventoryDialog(true);
-  };
+    return map;
+  }, [groups]);
 
-  const handleResolveAsVoid = async (matchingId: string) => {
-    if (
-      !confirm(
-        '현재 SKU 구성을 삭제하고 재고상품 비매칭 전략으로 변경하시겠습니까?'
-      )
-    )
-      return;
-    await changeMatchingStrategy.mutateAsync({
-      id: matchingId,
-      data: { strategy: 'void' },
-    });
+  const sameProductVendors = (group: OrderLineGroupDto): string[] =>
+    (groupsByVariant.get(group.variantId) ?? [])
+      .filter((other) => groupKey(other) !== groupKey(group))
+      .map(vendorName);
+
+  const toggle = (key: string) => {
+    const next = new Set(expandedKeys);
+
+    if (next.has(key)) {
+      next.delete(key);
+    } else {
+      next.add(key);
+    }
+
+    setExpandedKeys(next);
   };
 
   if (error) {
     return (
-      <div className="flex items-center justify-center h-64 border rounded-lg bg-white">
-        <div className="text-red-500 text-sm">
-          오류가 발생했습니다: {error.message}
-        </div>
+      <div className="border-t-2 border-t-[#066d9b] py-8 text-center text-[13px] text-[#c00]">
+        오류가 발생했습니다: {error.message}
       </div>
     );
   }
 
-  const SKELETON_ROWS = 8;
-
   return (
-    <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="min-w-full border-collapse">
-          <thead>
-            <tr className="bg-gray-50 border-b border-gray-200">
-              <th className="px-3 py-3 w-12">
-                <Checkbox
-                  checked={selectedRows.size === data.length && data.length > 0}
-                  onCheckedChange={(checked) => {
-                    setSelectedRows(
-                      checked ? new Set(data.map((l) => l.id)) : new Set()
-                    );
-                  }}
-                />
-              </th>
-              <th className="px-3 py-3 text-center text-xs font-medium text-gray-600 w-[130px]">
-                판매처명
-              </th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-600">
-                판매처상품명
-              </th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-600 w-[380px] border-l border-l-gray-100">
-                매칭상품명 / 수량
-              </th>
-            </tr>
-          </thead>
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[1000px] border-collapse">
+        <thead>
+          <tr>
+            <th className={cn(HEAD_CELL, 'w-[150px]')}>판매처</th>
+            <th className={cn(HEAD_CELL, 'w-[110px]')}>판매처상품코드</th>
+            <th className={HEAD_CELL}>판매처상품명 / 옵션</th>
+            <th className={HEAD_CELL}>나가는 재고 상품</th>
+            <th className={cn(HEAD_CELL, 'w-20 border-r-0')}>건수</th>
+          </tr>
+        </thead>
+        {isLoading ? (
           <tbody>
-            {isLoading ? (
-              Array.from({ length: SKELETON_ROWS }).map((_, i) => (
-                <React.Fragment key={`skeleton-${i}`}>
-                  <tr className="bg-white">
-                    <td
-                      rowSpan={2}
-                      className="px-3 py-3 border-b border-gray-200 align-top w-12"
-                    >
-                      <Skeleton className="h-4 w-4 mx-auto mb-1" />
-                      <Skeleton className="h-3 w-4 mx-auto" />
-                    </td>
-                    <td
-                      rowSpan={2}
-                      className="px-3 py-3 border-b border-gray-200 align-top"
-                    >
-                      <Skeleton className="h-8 w-24 mx-auto" />
-                    </td>
-                    <td className="px-4 pt-3 pb-1">
-                      <Skeleton className="h-4 w-48 mb-1" />
-                      <Skeleton className="h-3 w-24" />
-                    </td>
-                    <td
-                      rowSpan={2}
-                      className="px-4 py-3 border-b border-gray-200 align-top w-[380px]"
-                    >
-                      <Skeleton className="h-6 w-32 mb-2" />
-                      <Skeleton className="h-6 w-20" />
-                    </td>
-                  </tr>
-                  <tr className="bg-white">
-                    <td className="px-4 pb-3 pt-1 border-b border-gray-200">
-                      <Skeleton className="h-3 w-36 mb-1" />
-                      <Skeleton className="h-3 w-48" />
-                    </td>
-                  </tr>
-                </React.Fragment>
-              ))
-            ) : data.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={4}
-                  className="px-4 py-16 text-center text-gray-400 text-sm"
-                >
-                  검색 결과가 없습니다. 조건을 바꾸고 다시 검색해 주세요.
+            {Array.from({ length: SKELETON_ROWS }).map((_, i) => (
+              <tr key={`skeleton-${i}`}>
+                <td className={BODY_CELL}>
+                  <Skeleton className="mx-auto h-8 w-24" />
+                </td>
+                <td className={BODY_CELL}>
+                  <Skeleton className="mx-auto h-4 w-20" />
+                </td>
+                <td className={BODY_CELL}>
+                  <Skeleton className="mb-1 h-4 w-48" />
+                  <Skeleton className="h-3 w-24" />
+                </td>
+                <td className={BODY_CELL}>
+                  <Skeleton className="h-6 w-40" />
+                </td>
+                <td className={cn(BODY_CELL, 'border-r-0')}>
+                  <Skeleton className="mx-auto h-4 w-10" />
                 </td>
               </tr>
-            ) : (
-              data.map((line, index) => (
-                <OrderLineRows
-                  key={line.id}
-                  line={line}
-                  index={index}
-                  totalCount={data.length}
-                  variantInfo={variantMap?.get(line.variantId)}
-                  isSelected={selectedRows.has(line.id)}
-                  onRowSelect={handleRowSelect}
-                  onInventoryMatching={
-                    canRun(
-                      useResolveMatching,
-                      useUpsertVariantMatching,
-                      useChangeMatchingStrategy
-                    )
-                      ? handleInventoryMatching
+            ))}
+          </tbody>
+        ) : groups.length === 0 ? (
+          <tbody>
+            <tr>
+              <td
+                colSpan={COLUMN_COUNT}
+                className={cn(BODY_CELL, 'border-r-0 py-[30px] text-center')}
+              >
+                검색 결과가 없습니다. 조건을 바꾸고 다시 검색해 주세요.
+              </td>
+            </tr>
+          </tbody>
+        ) : (
+          groups.map((group) => {
+            const key = groupKey(group);
+            const { displayName, optionLabel } = productText(
+              variantMap?.get(group.variantId),
+              group
+            );
+            const label = `${vendorName(group)} · ${displayName} (${optionLabel})`;
+
+            return (
+              <tbody key={key}>
+                <GroupRow
+                  group={group}
+                  displayName={displayName}
+                  optionLabel={optionLabel}
+                  sameProductVendors={sameProductVendors(group)}
+                  expanded={expandedKeys.has(key)}
+                  lineFilters={lineFilters}
+                  onToggle={() => toggle(key)}
+                  onConnect={
+                    canConnect
+                      ? () =>
+                          setLinkTarget({
+                            mode: 'variant',
+                            line: groupLine(group),
+                            label,
+                            searchSeed: displayName,
+                          })
                       : undefined
                   }
-                  onResolveAsVoid={
-                    canRun(useChangeMatchingStrategy)
-                      ? handleResolveAsVoid
-                      : undefined
-                  }
-                  isResolvingAsVoid={isResolvingAsVoid}
-                  onOverride={
-                    canRun(useAssignLineComposition)
-                      ? (line) => setOverrideTarget(matchingRowTarget(line))
-                      : undefined
+                  onOverride={(line) =>
+                    setLinkTarget({
+                      mode: 'line',
+                      target: matchingRowTarget(line),
+                      label: `${label} · 주문 ${formatCustomerOrderNo(line.displayOrderNo, line.orderDate, line.channelOrderId)}`,
+                      searchSeed: displayName,
+                    })
                   }
                 />
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+              </tbody>
+            );
+          })
+        )}
+      </table>
 
-      {/* 재고 생성/매칭 다이얼로그 */}
-      <InventoryMatchingDialog
-        isOpen={showInventoryDialog}
-        line={currentLine}
-        onSaved={followUp.check}
-        onClose={() => {
-          setShowInventoryDialog(false);
-          setCurrentLine(null);
-        }}
-      />
-
-      {/* 이 주문만 — 상품매칭을 만들지 않고 이 라인의 구성을 지정한다 */}
-      {overrideTarget && (
-        <LineCompositionDialog
-          key={overrideTarget.salesOrderLineId}
-          target={overrideTarget}
-          onClose={() => setOverrideTarget(null)}
+      {linkTarget && (
+        <StockLinkDialog
+          key={
+            linkTarget.mode === 'line'
+              ? linkTarget.target.salesOrderLineId
+              : linkTarget.line.id
+          }
+          target={linkTarget}
+          onSaved={followUp.check}
+          onClose={() => setLinkTarget(null)}
         />
       )}
 

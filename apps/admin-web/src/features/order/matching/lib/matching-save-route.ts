@@ -3,12 +3,15 @@ import type { MatchingStatus } from '@/lib/types/dto/matching';
 export type MatchingSaveRoute = 'resolve' | 'upsert';
 
 /**
- * pending 매칭(또는 상태 미확정)은 PATCH resolve 로, 이미 전략이 결정된 matched/ignored
- * 매칭은 PUT upsert 로 라우팅한다.
+ * 매칭 행이 없으면 PUT upsert 로, pending 매칭(또는 상태 미확정)은 PATCH resolve 로,
+ * 이미 전략이 결정된 matched/ignored 매칭은 PUT upsert 로 라우팅한다.
  */
 export function pickCompositionRoute(
-  matchingStatus: MatchingStatus | null | undefined
+  matchingStatus: MatchingStatus | null | undefined,
+  matchingId?: string | null
 ): MatchingSaveRoute {
+  if (!matchingId) return 'upsert';
+
   return matchingStatus && matchingStatus !== 'pending' ? 'upsert' : 'resolve';
 }
 

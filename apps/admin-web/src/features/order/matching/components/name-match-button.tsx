@@ -14,6 +14,8 @@ import {
   useApplyNameMatch,
   useNameMatchPreview,
 } from '@/lib/services/matching';
+import { cn } from '@/lib/utils/cn';
+import { SMALL_BUTTON } from './mockup-styles';
 
 type Progress = {
   resolved: number;
@@ -70,14 +72,13 @@ export function NameMatchButton() {
 
   return (
     <Can run={useApplyNameMatch}>
-      <Button
-        variant="default"
-        size="sm"
-        className="bg-orange-500 hover:bg-orange-600"
+      <button
+        type="button"
+        className={cn(SMALL_BUTTON, 'border-[#066d9b] text-[#066d9b]')}
         onClick={() => changeOpen(true)}
       >
         전부 새로 매칭하기
-      </Button>
+      </button>
       <Dialog open={open} onOpenChange={changeOpen}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>

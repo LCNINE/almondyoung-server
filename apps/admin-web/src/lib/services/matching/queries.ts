@@ -6,6 +6,7 @@ import { matchingClient } from '@/lib/api/domains/matching';
 import { createDefaultStockPolicy } from './transformers';
 import type {
   MatchingsQuery,
+  OrderLineGroupsQuery,
   OrderLinesQuery,
   VariantSkuLookupDto,
 } from '@/lib/types/dto/matching';
@@ -109,6 +110,15 @@ export const useOrderLines = (query: OrderLinesQuery = {}) => {
   return useQuery({
     queryKey: matchingQueryKeys.orderLines(query),
     queryFn: () => matchingClient.getOrderLines(query),
+    staleTime: 30 * 1000,
+    gcTime: 5 * 60 * 1000,
+  });
+};
+
+export const useOrderLineGroups = (query: OrderLineGroupsQuery = {}) => {
+  return useQuery({
+    queryKey: matchingQueryKeys.orderLineGroups(query),
+    queryFn: () => matchingClient.getOrderLineGroups(query),
     staleTime: 30 * 1000,
     gcTime: 5 * 60 * 1000,
   });

@@ -11,6 +11,7 @@ import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
 function invalidateCompositionReaders(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: orderQueryKeys.fulfillments });
   queryClient.invalidateQueries({ queryKey: matchingQueryKeys.orderLineLists() });
+  queryClient.invalidateQueries({ queryKey: matchingQueryKeys.orderLineGroupLists() });
   queryClient.invalidateQueries({ queryKey: orderQueryKeys.orders });
 }
 

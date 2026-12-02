@@ -232,19 +232,19 @@ const allMenus: MainMenu[] = [
           {
             id: 'outbound-batches',
             title: '출고 진행',
-            no: '4-2',
+            no: '4-1',
             path: '/order/outbound-batches',
           },
           {
             id: 'direct-ship',
             title: '직배 발송',
-            no: '4-3',
+            no: '4-2',
             path: '/order/direct-ship',
           },
           {
             id: 'delivery-check',
             title: '발송 확인',
-            no: '4-4',
+            no: '4-3',
             path: '/order/stall-board?stage=track',
             must: true,
           },

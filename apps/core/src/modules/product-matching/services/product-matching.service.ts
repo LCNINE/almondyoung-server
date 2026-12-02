@@ -5,7 +5,7 @@ import { Injectable, Logger, NotFoundException, BadRequestException } from '@nes
 import { InjectTypedDb } from '@app/db/decorators';
 import { wmsTables, wmsSchema, DbTx } from '../../inventory/schema/inventory.schema';
 import { type AnyTx, DbService } from '@app/db';
-import { and, eq, desc, count, inArray, isNull, gte, lte, ilike, SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, desc, count, inArray, isNull, gte, lte, ilike, SQL, sql } from 'drizzle-orm';
 import { ResolveLegacyIgnoredMatchingDto, ResolveMatchingDto, StockPolicyDto } from '../dto/resolve-matching.dto';
 import { MatchingStrategy, MatchingContext, SkuQuantityMapping } from '../strategies/matching-strategy.interface';
 import { VoidMatchingStrategy } from '../strategies/void-matching.strategy';
@@ -59,6 +59,16 @@ type ProductMatchingListRow = {
   createdAt: Date;
   updatedAt: Date;
 };
+
+interface OrderLineFilterParams {
+  excludeMatched?: boolean;
+  excludeShipped?: boolean;
+  salesChannel?: string;
+  startDate?: string;
+  endDate?: string;
+  keyword?: string;
+  keywordType?: 'productName' | 'orderNumber' | 'customerName';
+}
 
 @Injectable()
 export class ProductMatchingService {
@@ -761,83 +771,22 @@ export class ProductMatchingService {
   }
 
   async getOrderLines(
-    params: {
+    params: OrderLineFilterParams & {
       matchingStatus?: 'pending' | 'matched' | 'ignored' | 'unregistered';
-      excludeMatched?: boolean;
-      excludeShipped?: boolean;
-      salesChannel?: string;
-      startDate?: string;
-      endDate?: string;
-      keyword?: string;
-      keywordType?: 'productName' | 'orderNumber' | 'customerName';
+      variantId?: string;
+      manualVendorId?: string;
       limit?: number;
       offset?: number;
     },
     tx?: DbTx,
   ) {
-    const { matchingStatus, excludeMatched, salesChannel, startDate, endDate, keyword, keywordType } = params;
     const limit = params.limit ?? 50;
     const offset = params.offset ?? 0;
 
     return this.dbService.run(async (trx) => {
-      const { salesOrderLines, salesOrders, productMatchings, productVariantSkuLinks, skus } = wmsTables;
+      const { salesOrderLines, salesOrders, productMatchings } = wmsTables;
 
-      const conditions: SQL<unknown>[] = [];
-
-      if (matchingStatus === 'unregistered') {
-        conditions.push(isNull(productMatchings.id));
-      } else if (matchingStatus) {
-        conditions.push(eq(productMatchings.status, matchingStatus));
-      } else if (excludeMatched) {
-        // «해결된 라인 제외» 판정은 라인 구성 판정의 SQL 짝 하나로 한다(#1063) — 1회 지정·void 로 풀린 라인도 빠진다
-        conditions.push(sql`NOT ${lineResolvedSql()}`);
-        conditions.push(sql`NOT ${printLineSql()}`);
-      }
-
-      if (params.excludeShipped) {
-        conditions.push(sql`${salesOrders.status} NOT IN ('shipped', 'delivered')`);
-        conditions.push(sql`NOT EXISTS (
-          SELECT 1 FROM ${wmsTables.fulfillmentOrders}
-          WHERE ${wmsTables.fulfillmentOrders.salesOrderId} = ${salesOrders.id}
-            AND ${wmsTables.fulfillmentOrders.shippedAt} IS NOT NULL
-        )`);
-      }
-
-      if (salesChannel) {
-        conditions.push(eq(salesOrders.salesChannel, salesChannel as (typeof salesOrders.salesChannel)['_']['data']));
-      }
-
-      if (startDate) {
-        conditions.push(gte(salesOrders.orderDate, kstDayStart(startDate)));
-      }
-      if (endDate) {
-        conditions.push(lte(salesOrders.orderDate, kstDayEndInclusive(endDate)));
-      }
-
-      if (keyword) {
-        if (keywordType === 'orderNumber') {
-          const pattern = `%${keyword}%`;
-
-          conditions.push(sql`(
-            ${channelOrderNoLike(pattern)}
-            OR (
-              ${salesOrders.manualVendorId} IS NULL
-              AND ${salesOrders.displayOrderNo} IS NOT NULL
-              AND CONCAT(
-                TO_CHAR(${salesOrders.orderDate} AT TIME ZONE 'Asia/Seoul', 'YYYYMMDD'),
-                '-',
-                ${salesOrders.displayOrderNo}
-              ) ILIKE ${pattern}
-            )
-          )`);
-        } else if (keywordType === 'customerName') {
-          conditions.push(ilike(salesOrders.customerName, `%${keyword}%`));
-        } else {
-          conditions.push(ilike(salesOrderLines.productName, `%${keyword}%`));
-        }
-      }
-
-      const where = conditions.length > 0 ? and(...conditions) : undefined;
+      const where = this.buildOrderLineWhere(params);
 
       const [{ total }] = await trx
         .select({ total: count() })
@@ -856,6 +805,8 @@ export class ProductMatchingService {
           totalPrice: salesOrderLines.totalPrice,
           lineCreatedAt: salesOrderLines.createdAt,
           salesOrderId: salesOrders.id,
+          channelProductId: salesOrderLines.channelProductId,
+          manualVendorId: salesOrders.manualVendorId,
           channelOrderId: salesOrders.channelOrderId,
           displayOrderNo: salesOrders.displayOrderNo,
           salesChannel: salesOrders.salesChannel,
@@ -880,28 +831,7 @@ export class ProductMatchingService {
       }
 
       const matchingIds = rows.map((r) => r.matchingId).filter((id): id is string => id !== null);
-      const skuLinks =
-        matchingIds.length > 0
-          ? await trx
-              .select({
-                productMatchingId: productVariantSkuLinks.productMatchingId,
-                skuId: productVariantSkuLinks.skuId,
-                quantity: productVariantSkuLinks.quantity,
-                skuName: skus.name,
-                skuCode: skus.code,
-              })
-              .from(productVariantSkuLinks)
-              .innerJoin(skus, eq(productVariantSkuLinks.skuId, skus.id))
-              .where(inArray(productVariantSkuLinks.productMatchingId, matchingIds))
-          : [];
-
-      const skusByMatchingId = new Map<string, (typeof skuLinks)[0][]>();
-      for (const link of skuLinks) {
-        if (!skusByMatchingId.has(link.productMatchingId)) {
-          skusByMatchingId.set(link.productMatchingId, []);
-        }
-        skusByMatchingId.get(link.productMatchingId)!.push(link);
-      }
+      const skusByMatchingId = await this.loadMatchedSkus(trx, matchingIds);
 
       // 굳힌 라인은 상품매칭이 아니라 라인 구성을 보여 준다 — 개별 지정·상품매칭 변경 뒤에는 둘이 다르다
       const compositionsByLine = await selectCompositionItemViews(
@@ -915,6 +845,8 @@ export class ProductMatchingService {
         quantity: row.quantity,
         unitPrice: row.unitPrice ?? undefined,
         totalPrice: row.totalPrice ?? undefined,
+        channelProductId: row.channelProductId ?? undefined,
+        manualVendorId: row.manualVendorId ?? undefined,
         salesOrderId: row.salesOrderId,
         channelOrderId: row.channelOrderId,
         displayOrderNo: row.displayOrderNo,
@@ -938,6 +870,219 @@ export class ProductMatchingService {
       }));
 
       return { data, total, page: Math.floor(offset / limit) + 1, limit };
+    }, tx);
+  }
+
+  private buildOrderLineWhere(
+    params: OrderLineFilterParams & {
+      matchingStatus?: 'pending' | 'matched' | 'ignored' | 'unregistered';
+      variantId?: string;
+      manualVendorId?: string;
+    },
+  ) {
+    const { matchingStatus, excludeMatched, salesChannel, startDate, endDate, keyword, keywordType } = params;
+    const { salesOrderLines, salesOrders, productMatchings } = wmsTables;
+
+    const conditions: SQL<unknown>[] = [];
+
+    if (matchingStatus === 'unregistered') {
+      conditions.push(isNull(productMatchings.id));
+    } else if (matchingStatus) {
+      conditions.push(eq(productMatchings.status, matchingStatus));
+    } else if (excludeMatched) {
+      conditions.push(sql`NOT ${lineResolvedSql()}`);
+      conditions.push(sql`NOT ${printLineSql()}`);
+    }
+
+    if (params.excludeShipped) {
+      conditions.push(sql`${salesOrders.status} NOT IN ('shipped', 'delivered')`);
+      conditions.push(sql`NOT EXISTS (
+        SELECT 1 FROM ${wmsTables.fulfillmentOrders}
+        WHERE ${wmsTables.fulfillmentOrders.salesOrderId} = ${salesOrders.id}
+          AND ${wmsTables.fulfillmentOrders.shippedAt} IS NOT NULL
+      )`);
+    }
+
+    if (salesChannel) {
+      conditions.push(eq(salesOrders.salesChannel, salesChannel as (typeof salesOrders.salesChannel)['_']['data']));
+    }
+
+    if (startDate) {
+      conditions.push(gte(salesOrders.orderDate, kstDayStart(startDate)));
+    }
+    if (endDate) {
+      conditions.push(lte(salesOrders.orderDate, kstDayEndInclusive(endDate)));
+    }
+
+    if (keyword) {
+      if (keywordType === 'orderNumber') {
+        const pattern = `%${keyword}%`;
+
+        conditions.push(sql`(
+          ${channelOrderNoLike(pattern)}
+          OR (
+            ${salesOrders.manualVendorId} IS NULL
+            AND ${salesOrders.displayOrderNo} IS NOT NULL
+            AND CONCAT(
+              TO_CHAR(${salesOrders.orderDate} AT TIME ZONE 'Asia/Seoul', 'YYYYMMDD'),
+              '-',
+              ${salesOrders.displayOrderNo}
+            ) ILIKE ${pattern}
+          )
+        )`);
+      } else if (keywordType === 'customerName') {
+        conditions.push(ilike(salesOrders.customerName, `%${keyword}%`));
+      } else {
+        conditions.push(ilike(salesOrderLines.productName, `%${keyword}%`));
+      }
+    }
+
+    if (params.variantId) {
+      conditions.push(eq(salesOrderLines.variantId, params.variantId));
+    }
+
+    if (params.manualVendorId === 'none') {
+      conditions.push(isNull(salesOrders.manualVendorId));
+    } else if (params.manualVendorId) {
+      conditions.push(eq(salesOrders.manualVendorId, params.manualVendorId));
+    }
+
+    return conditions.length > 0 ? and(...conditions) : undefined;
+  }
+
+  private async loadMatchedSkus(trx: DbTx, matchingIds: string[]) {
+    const { productVariantSkuLinks, skus } = wmsTables;
+    const skusByMatchingId = new Map<
+      string,
+      { skuId: string; skuName: string; skuCode: string | undefined; quantity: number }[]
+    >();
+
+    if (matchingIds.length === 0) {
+      return skusByMatchingId;
+    }
+
+    const skuLinks = await trx
+      .select({
+        productMatchingId: productVariantSkuLinks.productMatchingId,
+        skuId: productVariantSkuLinks.skuId,
+        quantity: productVariantSkuLinks.quantity,
+        skuName: skus.name,
+        skuCode: skus.code,
+      })
+      .from(productVariantSkuLinks)
+      .innerJoin(skus, eq(productVariantSkuLinks.skuId, skus.id))
+      .where(inArray(productVariantSkuLinks.productMatchingId, matchingIds));
+
+    for (const link of skuLinks) {
+      const list = skusByMatchingId.get(link.productMatchingId) ?? [];
+
+      list.push({
+        skuId: link.skuId,
+        skuName: link.skuName,
+        skuCode: link.skuCode ?? undefined,
+        quantity: link.quantity,
+      });
+      skusByMatchingId.set(link.productMatchingId, list);
+    }
+
+    return skusByMatchingId;
+  }
+
+  async getOrderLineGroups(params: OrderLineFilterParams & { limit?: number; offset?: number }, tx?: DbTx) {
+    const limit = params.limit ?? 50;
+    const offset = params.offset ?? 0;
+
+    return this.dbService.run(async (trx) => {
+      const { salesOrderLines, salesOrders, productMatchings, manualOrderVendors } = wmsTables;
+
+      const where = this.buildOrderLineWhere(params);
+
+      const [{ total }] = await trx
+        .select({
+          total:
+            sql<number>`count(distinct (${salesOrders.salesChannel}, ${salesOrders.manualVendorId}, ${salesOrderLines.variantId}))`.mapWith(
+              Number,
+            ),
+        })
+        .from(salesOrderLines)
+        .innerJoin(salesOrders, eq(salesOrderLines.salesOrderId, salesOrders.id))
+        .leftJoin(productMatchings, eq(salesOrderLines.variantId, productMatchings.variantId))
+        .where(where);
+
+      const [{ totalLines }] = await trx
+        .select({ totalLines: count() })
+        .from(salesOrderLines)
+        .innerJoin(salesOrders, eq(salesOrderLines.salesOrderId, salesOrders.id))
+        .leftJoin(productMatchings, eq(salesOrderLines.variantId, productMatchings.variantId))
+        .where(where);
+
+      const rows = await trx
+        .select({
+          salesChannel: salesOrders.salesChannel,
+          manualVendorId: salesOrders.manualVendorId,
+          vendorName: manualOrderVendors.name,
+          vendorSite: manualOrderVendors.site,
+          variantId: salesOrderLines.variantId,
+          channelProductId: sql<string | null>`max(${salesOrderLines.channelProductId})`,
+          productName: sql<string>`max(${salesOrderLines.productName})`,
+          lineCount: count(),
+          quantity: sql<number>`coalesce(sum(${salesOrderLines.quantity}), 0)`.mapWith(Number),
+          latestOrderDate: sql<Date>`max(${salesOrders.orderDate})`.mapWith(salesOrders.orderDate),
+          matchingId: productMatchings.id,
+          matchingStatus: productMatchings.status,
+          matchingStrategy: productMatchings.strategy,
+        })
+        .from(salesOrderLines)
+        .innerJoin(salesOrders, eq(salesOrderLines.salesOrderId, salesOrders.id))
+        .leftJoin(productMatchings, eq(salesOrderLines.variantId, productMatchings.variantId))
+        .leftJoin(manualOrderVendors, eq(manualOrderVendors.id, salesOrders.manualVendorId))
+        .where(where)
+        .groupBy(
+          salesOrders.salesChannel,
+          salesOrders.manualVendorId,
+          manualOrderVendors.name,
+          manualOrderVendors.site,
+          salesOrderLines.variantId,
+          productMatchings.id,
+          productMatchings.status,
+          productMatchings.strategy,
+        )
+        .orderBy(
+          desc(sql`max(${salesOrderLines.createdAt})`),
+          asc(salesOrderLines.variantId),
+          asc(salesOrders.salesChannel),
+          sql`${salesOrders.manualVendorId} asc nulls first`,
+        )
+        .limit(limit)
+        .offset(offset);
+
+      const page = Math.floor(offset / limit) + 1;
+
+      if (rows.length === 0) {
+        return { data: [], total, totalLines, page, limit };
+      }
+
+      const matchingIds = rows.map((r) => r.matchingId).filter((id): id is string => id !== null);
+      const skusByMatchingId = await this.loadMatchedSkus(trx, matchingIds);
+
+      const data = rows.map((row) => ({
+        salesChannel: row.salesChannel,
+        manualVendor: row.manualVendorId
+          ? { id: row.manualVendorId, name: row.vendorName ?? '', site: row.vendorSite ?? 'etc' }
+          : null,
+        variantId: row.variantId,
+        channelProductId: row.channelProductId ?? undefined,
+        productName: row.productName,
+        lineCount: row.lineCount,
+        quantity: row.quantity,
+        latestOrderDate: row.latestOrderDate.toISOString(),
+        matchingId: row.matchingId ?? undefined,
+        matchingStatus: row.matchingStatus ?? undefined,
+        matchingStrategy: row.matchingStrategy ?? undefined,
+        matchedSkus: row.matchingId ? (skusByMatchingId.get(row.matchingId) ?? []) : [],
+      }));
+
+      return { data, total, totalLines, page, limit };
     }, tx);
   }
 

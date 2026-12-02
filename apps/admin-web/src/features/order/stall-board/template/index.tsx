@@ -134,7 +134,7 @@ export default function StallBoardTemplate() {
       )}
       <div className="flex items-baseline justify-between gap-3">
         <h1 className="text-xl font-bold">
-          {trackView ? '4-4 발송 확인' : '정체 보드'}
+          {trackView ? '4-3 발송 확인' : '정체 보드'}
         </h1>
         <span
           className={cn(

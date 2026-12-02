@@ -148,9 +148,9 @@ describe('admin menu navigation', () => {
       [
         'STEP 4. 상품발송 단계',
         [
-          ['4-2. 출고 진행', '/order/outbound-batches'],
-          ['4-3. 직배 발송', '/order/direct-ship'],
-          ['4-4. 발송 확인', '/order/stall-board?stage=track'],
+          ['4-1. 출고 진행', '/order/outbound-batches'],
+          ['4-2. 직배 발송', '/order/direct-ship'],
+          ['4-3. 발송 확인', '/order/stall-board?stage=track'],
         ],
       ],
       [

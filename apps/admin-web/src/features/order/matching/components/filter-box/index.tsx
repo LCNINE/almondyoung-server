@@ -1,197 +1,220 @@
-// src/features/order/matching/components/filter-box/index.tsx
 'use client';
 
 import React from 'react';
-import { useMatchingFilter } from '../../contexts/filter.context';
 import {
-  FormField,
-  FormSelect,
-  FormInput,
-  FormCheckbox,
-  FormRadioGroup,
-  FormDateRangePicker,
-} from '@/components/common';
-import { Button } from '@/components/common/button';
-import { dateKeyOf, dateOfKey } from '../../lib/date-key';
+  useMatchingFilter,
+  type MatchingFilter,
+} from '../../contexts/filter.context';
+import {
+  CHECK_LABEL,
+  CHIP,
+  LABEL_CELL,
+  MUTED,
+  VALUE_CELL,
+} from '../mockup-styles';
 
 const SALES_CHANNEL_OPTIONS = [
-  { value: 'all', label: '판매처 전체' },
+  { value: 'all', label: '전체 판매처' },
   { value: 'medusa', label: '자사몰 (Medusa)' },
   { value: 'naver', label: '네이버 스마트스토어' },
   { value: 'coupang', label: '쿠팡' },
   { value: '3pl', label: '수기·기타' },
 ];
 
-const KEYWORD_TYPE_OPTIONS = [
-  { value: 'sellerProductName', label: '판매처 상품명' },
-  { value: 'orderNumber', label: '주문번호' },
-  { value: 'customerName', label: '고객명' },
+type KeywordType = MatchingFilter['keywordType'];
+
+const KEYWORD_TYPE_OPTIONS: {
+  value: KeywordType;
+  label: string;
+  placeholder: string;
+}[] = [
+  {
+    value: 'sellerProductName',
+    label: '판매처 상품명',
+    placeholder: '상품명이나 옵션',
+  },
+  { value: 'orderNumber', label: '주문번호', placeholder: '주문번호' },
+  { value: 'customerName', label: '고객명', placeholder: '고객명' },
 ];
 
-const DATE_TYPE_OPTIONS = [
-  { value: 'today', label: '오늘' },
-  { value: 'custom', label: '임의기간' },
-];
+const isKeywordType = (value: string): value is KeywordType =>
+  KEYWORD_TYPE_OPTIONS.some((option) => option.value === value);
 
 export function FilterBox() {
   const { filters, setFilters, applySearch } = useMatchingFilter();
-
-  const handleSearch = () => {
-    applySearch();
-  };
+  const custom = filters.dateType === 'custom';
+  const keywordPlaceholder =
+    KEYWORD_TYPE_OPTIONS.find((option) => option.value === filters.keywordType)
+      ?.placeholder ?? '';
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
-      applySearch();
-    }
+    if (e.key === 'Enter') applySearch();
   };
 
   return (
-    <div className="space-y-4">
-      {/* 필터박스 */}
-      <div className="border border-[#C6C6C6] rounded-[10px] bg-[#F5F5F5] p-8">
-        <div className="space-y-6">
-          {/* 판매처 */}
-          <FormField
-            label="판매처"
-            direction="horizontal"
-            className="items-start"
-            labelClassName="w-[90px] pt-1.5"
-          >
-            <div className="flex gap-2.5">
-              <FormSelect
-                options={SALES_CHANNEL_OPTIONS}
-                placeholder="판매처 전체"
+    <div>
+      <table className="w-full border-collapse border-t-2 border-t-[#066d9b]">
+        <tbody>
+          <tr>
+            <th scope="row" className={LABEL_CELL}>
+              판매처
+            </th>
+            <td className={VALUE_CELL}>
+              <select
+                aria-label="판매처"
+                className={`${CHIP} min-w-[140px]`}
                 value={filters.sellerCategory || 'all'}
-                onValueChange={(value) =>
+                onChange={(e) =>
                   setFilters({
-                    sellerCategory: value === 'all' ? undefined : value,
+                    sellerCategory:
+                      e.target.value === 'all' ? undefined : e.target.value,
                   })
                 }
-                className="w-[220px]"
-              />
-            </div>
-          </FormField>
-
-          {/* 주문일자 */}
-          <FormField
-            label="주문일자"
-            direction="horizontal"
-            className="items-start"
-            labelClassName="w-[90px] pt-1.5"
-          >
-            <div className="space-y-3 flex-1">
-              <FormRadioGroup
-                options={DATE_TYPE_OPTIONS}
-                value={filters.dateType}
-                onValueChange={(value) =>
-                  setFilters({ dateType: value as 'today' | 'custom' })
-                }
-                orientation="horizontal"
-              />
-              {filters.dateType === 'custom' && (
-                <FormDateRangePicker
-                  value={
-                    filters.startDate || filters.endDate
-                      ? {
-                          from: filters.startDate
-                            ? dateOfKey(filters.startDate)
-                            : undefined,
-                          to: filters.endDate
-                            ? dateOfKey(filters.endDate)
-                            : undefined,
-                        }
-                      : undefined
+              >
+                {SALES_CHANNEL_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </td>
+          </tr>
+          <tr>
+            <th scope="row" className={LABEL_CELL}>
+              필터
+            </th>
+            <td className={VALUE_CELL}>
+              <label className={CHECK_LABEL}>
+                <input
+                  type="checkbox"
+                  checked={filters.excludeMatched}
+                  onChange={(e) =>
+                    setFilters({ excludeMatched: e.target.checked })
                   }
-                  onChange={(range) =>
-                    setFilters({
-                      startDate: range?.from
-                        ? dateKeyOf(range.from)
-                        : undefined,
-                      endDate: range?.to ? dateKeyOf(range.to) : undefined,
-                    })
-                  }
-                  placeholder="날짜 범위를 선택하세요"
                 />
+                재고 연결 안 된 것만
+              </label>
+              <label className={CHECK_LABEL}>
+                <input
+                  type="checkbox"
+                  checked={filters.showCanceledOrders}
+                  onChange={(e) =>
+                    setFilters({ showCanceledOrders: e.target.checked })
+                  }
+                />
+                취소주문 표시
+              </label>
+              <label className={CHECK_LABEL}>
+                <input
+                  type="checkbox"
+                  checked={filters.excludeShipped}
+                  onChange={(e) =>
+                    setFilters({ excludeShipped: e.target.checked })
+                  }
+                />
+                발송완료 제외
+              </label>
+            </td>
+          </tr>
+          <tr>
+            <th scope="row" className={LABEL_CELL}>
+              주문일자
+            </th>
+            <td className={VALUE_CELL}>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className={`${CHECK_LABEL} mr-0`}>
+                  <input
+                    type="radio"
+                    name="matching-date-type"
+                    checked={filters.dateType === 'today'}
+                    onChange={() => setFilters({ dateType: 'today' })}
+                  />
+                  오늘
+                </label>
+                <label className={CHECK_LABEL}>
+                  <input
+                    type="radio"
+                    name="matching-date-type"
+                    checked={custom}
+                    onChange={() => setFilters({ dateType: 'custom' })}
+                  />
+                  임의기간
+                </label>
+                <input
+                  type="date"
+                  aria-label="시작일"
+                  className={CHIP}
+                  disabled={!custom}
+                  value={filters.startDate ?? ''}
+                  onChange={(e) =>
+                    setFilters({ startDate: e.target.value || undefined })
+                  }
+                />
+                ~
+                <input
+                  type="date"
+                  aria-label="종료일"
+                  className={CHIP}
+                  disabled={!custom}
+                  value={filters.endDate ?? ''}
+                  onChange={(e) =>
+                    setFilters({ endDate: e.target.value || undefined })
+                  }
+                />
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <th scope="row" className={LABEL_CELL}>
+              판매처 상품명
+            </th>
+            <td className={VALUE_CELL}>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="검색 종류"
+                  className={CHIP}
+                  value={filters.keywordType}
+                  onChange={(e) => {
+                    if (isKeywordType(e.target.value)) {
+                      setFilters({ keywordType: e.target.value });
+                    }
+                  }}
+                >
+                  {KEYWORD_TYPE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  aria-label="검색어"
+                  className={`${CHIP} min-w-[220px] placeholder:text-[#999]`}
+                  placeholder={keywordPlaceholder}
+                  value={filters.keyword || ''}
+                  onChange={(e) => setFilters({ keyword: e.target.value })}
+                  onKeyDown={handleKeyDown}
+                />
+              </div>
+              {filters.keywordType === 'orderNumber' && (
+                <p className={`${MUTED} mt-1`}>
+                  주문번호로 찾을 땐 날짜·재고 연결 안 된 것만·발송완료 제외를
+                  적용하지 않습니다.
+                </p>
               )}
-            </div>
-          </FormField>
+            </td>
+          </tr>
+        </tbody>
+      </table>
 
-          {/* 키워드 */}
-          <FormField
-            label="키워드"
-            direction="horizontal"
-            className="items-start"
-            labelClassName="w-[90px] pt-1.5"
-          >
-            <div className="flex flex-wrap gap-2.5 flex-1">
-              <FormSelect
-                options={KEYWORD_TYPE_OPTIONS}
-                placeholder="판매처 상품명"
-                value={filters.keywordType}
-                onValueChange={(value) =>
-                  setFilters({
-                    keywordType: value as
-                      | 'sellerProductName'
-                      | 'orderNumber'
-                      | 'customerName',
-                  })
-                }
-                className="w-[136px]"
-              />
-              <FormInput
-                placeholder="키워드를 입력하세요"
-                value={filters.keyword || ''}
-                onChange={(e) => setFilters({ keyword: e.target.value })}
-                onKeyDown={handleKeyDown}
-                className="min-w-[200px] flex-1"
-              />
-            </div>
-          </FormField>
-          {filters.keywordType === 'orderNumber' && (
-            <p className="pl-[90px] text-xs text-gray-600">
-              주문번호 검색은 날짜·매칭완료 제외·발송완료 제외 조건을 적용하지
-              않습니다.
-            </p>
-          )}
-
-          {/* 체크박스들 */}
-          <div className="flex items-center gap-6 pl-[90px]">
-            <FormCheckbox
-              label="매칭완료 제외"
-              checked={filters.excludeMatched}
-              onCheckedChange={(checked) =>
-                setFilters({ excludeMatched: !!checked })
-              }
-            />
-            <FormCheckbox
-              label="취소주문 표시"
-              checked={filters.showCanceledOrders}
-              onCheckedChange={(checked) =>
-                setFilters({ showCanceledOrders: !!checked })
-              }
-            />
-            <FormCheckbox
-              label="발송완료 건 제외"
-              checked={filters.excludeShipped}
-              onCheckedChange={(checked) =>
-                setFilters({ excludeShipped: !!checked })
-              }
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* 검색 버튼 */}
-      <div className="flex justify-center pt-4">
-        <Button
-          onClick={handleSearch}
-          variant="primary"
-          size="lg"
-          className="shrink-0 whitespace-nowrap px-8"
+      <div className="my-4 text-center">
+        <button
+          type="button"
+          className="h-[34px] cursor-pointer rounded-[3px] border border-[#00549b] bg-[#00549b] px-[26px] text-[15px] font-bold text-white"
+          onClick={applySearch}
         >
           검색
-        </Button>
+        </button>
       </div>
     </div>
   );
