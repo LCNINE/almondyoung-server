@@ -34,6 +34,13 @@ export interface AmendResult {
   tombstoneShipmentId: string | null;
 }
 
+interface NewItemAllocationState {
+  allocationTier: AllocationTier;
+  allocationExcludePreviousTier: AllocationTier | null;
+  allocationExcludeReason: string | null;
+  allocationExcludedAt: Date | null;
+}
+
 /**
  * 작성 중(draft) 박스를 목표 내용에 맞춘다(#1063 스펙 §6.3). 라인 구성 변경과 S2(주문 수정 전파)가 같은 실행부를 쓴다.
  * 줄어든 수량은 FO 항목 qty 를 줄인다 — canceledQty 는 고객 취소로 읽혀(출고 완료 판정·환불) 쓰면 안 된다.
@@ -284,10 +291,10 @@ export class DraftBoxAmender {
     }
     if (existing) {
       // 되살린다 — 자신은 죽어 있어 형제 규칙에 끼지 않는다
-      const allocationTier = await this.tierOfNewItem(trx, fulfillmentOrderId, lineage.replacedItemIds);
+      const allocation = await this.allocationOfNewItem(trx, fulfillmentOrderId, lineage.replacedItemIds);
       await trx
         .update(items)
-        .set({ qty: sql`${items.qty} + ${qty}`, allocationTier, updatedAt: new Date() })
+        .set({ qty: sql`${items.qty} + ${qty}`, ...allocation, updatedAt: new Date() })
         .where(eq(items.id, existing.id));
       return existing.id;
     }
@@ -298,7 +305,7 @@ export class DraftBoxAmender {
       .orderBy(asc(items.id))
       .limit(1);
     if (!template) throw new Error(`No fulfillment item to copy for line ${salesOrderLineId}`);
-    const allocationTier = await this.tierOfNewItem(trx, fulfillmentOrderId, lineage.replacedItemIds);
+    const allocation = await this.allocationOfNewItem(trx, fulfillmentOrderId, lineage.replacedItemIds);
     const [inserted] = await trx
       .insert(items)
       .values({
@@ -309,36 +316,78 @@ export class DraftBoxAmender {
         skuId,
         qty,
         status: 'pending',
-        allocationTier,
+        ...allocation,
       })
       .returning({ id: items.id });
     return inserted.id;
   }
 
   /**
-   * 새 항목의 순위 — 대신하는 항목들이 한 순위면 그것을 물려받고, 대신하는 항목이 없거나 순위가 섞였으면
-   * 그 출고주문의 살아 있는 항목(qty − 취소 > 0) 규칙을 쓴다. 보류한 주문에 생긴 항목이 조용히 재고를 잡지 않게.
+   * 새 항목의 순위와 배정 제외 표지 — 대체 항목의 값을 우선하고, 없으면 살아 있는 형제를 본다.
+   * 제외 표지의 이전 순위·사유·시각을 하나로 정할 수 없으면 409로 막아 보류 항목이 조용히 재고를 잡거나
+   * 표지가 없는 새 항목 때문에 해제가 막히는 일을 피한다.
    */
-  private async tierOfNewItem(
+  private async allocationOfNewItem(
     trx: DbTx,
     fulfillmentOrderId: string,
     replacedItemIds: readonly string[],
-  ): Promise<AllocationTier> {
+  ): Promise<NewItemAllocationState> {
     const items = wmsTables.fulfillmentOrderItems;
+    const allocationColumns = {
+      tier: items.allocationTier,
+      previousTier: items.allocationExcludePreviousTier,
+      reason: items.allocationExcludeReason,
+      excludedAt: items.allocationExcludedAt,
+    };
     const replaced =
       replacedItemIds.length === 0
         ? []
         : await trx
-            .select({ tier: items.allocationTier })
+            .select(allocationColumns)
             .from(items)
             .where(inArray(items.id, [...replacedItemIds]));
     const [first, ...rest] = replaced.map((row) => row.tier);
     const replaces = first !== undefined && rest.every((tier) => tier === first) ? first : undefined;
     const siblings = await trx
-      .select({ tier: items.allocationTier })
+      .select(allocationColumns)
       .from(items)
       .where(and(eq(items.fulfillmentOrderId, fulfillmentOrderId), gt(sql`${items.qty} - ${items.canceledQty}`, 0)));
-    return tierForNewItem({ replaces, siblings: siblings.map((row) => row.tier) });
+    const allocationTier = tierForNewItem({ replaces, siblings: siblings.map((row) => row.tier) });
+    const sources = replacedItemIds.length > 0 ? replaced : siblings;
+    const excluded = sources.filter((row) => row.previousTier !== null);
+
+    if (excluded.length === 0) {
+      return {
+        allocationTier,
+        allocationExcludePreviousTier: null,
+        allocationExcludeReason: null,
+        allocationExcludedAt: null,
+      };
+    }
+
+    const [source] = excluded;
+    if (
+      allocationTier !== 'hold' ||
+      excluded.length !== sources.length ||
+      sources.some(
+        (row) =>
+          row.previousTier !== source.previousTier ||
+          row.reason !== source.reason ||
+          row.excludedAt?.getTime() !== source.excludedAt?.getTime(),
+      )
+    ) {
+      throw new ConflictException({
+        code: 'ALLOCATION_EXCLUSION_LINEAGE_AMBIGUOUS',
+        message: '배정 제외 항목의 이전 순위를 하나로 정할 수 없습니다',
+      });
+    }
+
+    return {
+      allocationTier,
+      allocationExcludePreviousTier: source.previousTier,
+      allocationExcludeReason: source.reason,
+      allocationExcludedAt: source.excludedAt,
+    };
   }
 
   private async recomputeTotals(trx: DbTx, fulfillmentOrderId: string): Promise<void> {

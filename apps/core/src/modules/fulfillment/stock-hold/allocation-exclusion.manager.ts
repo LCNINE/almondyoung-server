@@ -125,6 +125,7 @@ export class AllocationExclusionManager {
     dto: ShipmentCommandReasonDto,
     idempotencyKey: string,
     actor: ShipmentPlanningActor,
+    tx?: DbTx,
   ): Promise<AllocationExclusionResult> {
     this.workflowGate.assertV2MutationAllowed('shipment.allocation_exclude_cancel');
     if (!dto.reason.trim()) throw new BadRequestException('사유를 입력해 주세요');
@@ -149,7 +150,8 @@ export class AllocationExclusionManager {
           throw new ConflictException({ code: 'ALLOCATION_NOT_EXCLUDED' });
         }
 
-        // 제약은 제외 표지가 있으면 등급이 hold 여야 한다. 같은 잠금·트랜잭션에서 표지를 먼저 지운다.
+        // 제약은 제외 표지가 있으면 등급이 hold 여야 한다. 죽은 항목에도 표지가 남을 수 있으므로
+        // 같은 잠금·트랜잭션에서 출고주문 범위 전체의 표지를 먼저 지운다.
         const at = new Date();
         const cleared = await trx
           .update(ITEM)
@@ -159,9 +161,10 @@ export class AllocationExclusionManager {
             allocationExcludedAt: null,
             updatedAt: at,
           })
-          .where(inArray(ITEM.id, itemIds))
+          .where(inArray(ITEM.id, scope.itemIds))
           .returning({ id: ITEM.id });
-        if (cleared.length !== itemIds.length) throw new ConflictException({ code: 'ALLOCATION_EXCLUSION_CHANGED' });
+        if (cleared.length !== scope.itemIds.length)
+          throw new ConflictException({ code: 'ALLOCATION_EXCLUSION_CHANGED' });
 
         for (const tier of RESTORE_ORDER) {
           const group = items.filter((item) => item.previousTier === tier).map((item) => item.id);
@@ -200,6 +203,7 @@ export class AllocationExclusionManager {
         const response = { shipmentId, changedItems: items.length };
         return { response, resourceType: 'shipment', resourceId: shipmentId };
       },
+      tx,
     );
   }
 }
