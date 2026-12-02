@@ -1,4 +1,5 @@
 // ../../schema/inventory.schema.ts
+import type { ExtraSendReason } from '../../sales-order/lines/core-added-line';
 import { sql, eq, type InferSelectModel, type InferInsertModel, InferSelectViewModel } from 'drizzle-orm';
 import {
   pgTable,
@@ -1980,11 +1981,26 @@ export const salesOrderLines = pgTable(
     exchangeReturnLineId: uuid('exchange_return_line_id').references((): AnyPgColumn => customerReturnLines.id, {
       onDelete: 'restrict',
     }),
+    /** 보낼 것 더하기(CS 허브 PR2c)로 core 가 더한 0원 줄의 사유. 일반·교환 줄은 null */
+    extraSendReason: varchar('extra_send_reason', { length: 16 }).$type<ExtraSendReason>(),
+    /** 재발송(missing·damaged)이면 다시 보낸 원래 줄. 그 밖은 null */
+    // 자기 표를 가리킨다 — 반환 타입을 적어 추론 순환을 막는다. ON DELETE 기본(NO ACTION): 주문 cascade 삭제가 같은 문장에서 둘 다 지운다
+    resendOfLineId: uuid('resend_of_line_id').references((): AnyPgColumn => salesOrderLines.id),
 
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
+    idxResendOf: index('idx_sales_order_lines_resend_of')
+      .on(t.resendOfLineId)
+      .where(sql`${t.resendOfLineId} IS NOT NULL`),
+    extraSendCheck: check(
+      'ck_sales_order_lines_extra_send',
+      sql`
+    (${t.extraSendReason} IS NULL AND ${t.resendOfLineId} IS NULL)
+    OR (${t.extraSendReason} IN ('missing', 'damaged') AND ${t.resendOfLineId} IS NOT NULL AND ${t.exchangeReturnLineId} IS NULL)
+    OR (${t.extraSendReason} IN ('sample', 'service') AND ${t.resendOfLineId} IS NULL AND ${t.exchangeReturnLineId} IS NULL)`,
+    ),
     idxSalesOrderId: index('idx_sales_order_lines_sales_order_id').on(t.salesOrderId), // EXISTS/조인 주문별 라인 조회
     idxVariant: index('idx_sales_order_lines_variant').on(t.variantId),
     idxChannelOrderItem: index('idx_sales_order_lines_channel_order_item').on(t.channelOrderItemId),
