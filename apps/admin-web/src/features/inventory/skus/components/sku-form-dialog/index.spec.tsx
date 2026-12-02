@@ -54,10 +54,10 @@ beforeEach(() => {
   mockCreate.mockResolvedValue({});
 });
 
-it('생성 모드는 상품 등록 제목에 빈 필수 칸 안내와 함께 등록 버튼이 꺼져 있다', () => {
+it('생성 모드는 재고 상품 등록 제목에 빈 필수 칸 안내와 함께 등록 버튼이 꺼져 있다', () => {
   mount();
 
-  expect(screen.getByRole('heading', { name: '상품 등록' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '재고 상품 등록' })).toBeTruthy();
   expect(
     screen.getByRole('button', { name: '등록' }).hasAttribute('disabled')
   ).toBe(true);

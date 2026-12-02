@@ -115,7 +115,7 @@ function MatchingContent() {
               className={SMALL_BUTTON}
               onClick={() => setSkuFormOpen(true)}
             >
-              상품 등록
+              재고 상품 등록
             </button>
           </Can>
         </div>

@@ -220,10 +220,10 @@ export function SkuFormDialog({ open, sku, onOpenChange }: Props) {
     try {
       if (isEdit) {
         await updateMutation.mutateAsync({ id: sku.id, data: payload });
-        toast.success('상품을 수정했습니다.');
+        toast.success('재고 상품을 수정했습니다.');
       } else {
         await createMutation.mutateAsync(payload);
-        toast.success('상품을 등록했습니다.');
+        toast.success('재고 상품을 등록했습니다.');
       }
 
       onOpenChange(false);
@@ -253,7 +253,7 @@ export function SkuFormDialog({ open, sku, onOpenChange }: Props) {
       >
         <div className="flex items-center justify-between border-b-2 border-b-[#066d9b] px-[18px] py-3.5">
           <DialogTitle className="text-[15px] font-bold">
-            {isEdit ? '상품 수정' : '상품 등록'}
+            {isEdit ? '재고 상품 수정' : '재고 상품 등록'}
           </DialogTitle>
           <button
             type="button"
