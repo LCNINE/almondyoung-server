@@ -68,13 +68,13 @@ jest.mock('../components/stage-orders', () => {
 import StallBoardTemplate from './index';
 
 describe('정체 보드 템플릿', () => {
-  it('stage=track 이면 StageBand 없이 4-4 발송 확인 제목과 탭을 그린다', () => {
+  it('stage=track 이면 StageBand 없이 4-3 발송 확인 제목과 탭을 그린다', () => {
     mockStage = 'track';
     mockAttention = undefined;
     render(<StallBoardTemplate />);
 
     expect(
-      screen.getByRole('heading', { level: 1, name: '4-4 발송 확인' })
+      screen.getByRole('heading', { level: 1, name: '4-3 발송 확인' })
     ).toBeTruthy();
     expect(screen.queryByTestId('stage-band')).toBeNull();
     expect(
@@ -175,6 +175,6 @@ describe('정체 보드 템플릿', () => {
     render(<StallBoardTemplate />);
 
     expect(screen.getByTestId('stage-band').textContent).toBe('reserve');
-    expect(screen.queryByText('4-4 발송 확인')).toBeNull();
+    expect(screen.queryByText('4-3 발송 확인')).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { createModel3dProjectionStub } from './__fixtures__/model3d-projection.stub';
 import { BadRequestError } from '@app/shared';
 import { ProductMatchingService } from './product-matching.service';
@@ -80,6 +81,7 @@ function makeTx(selectRowsQueue: unknown[][] = [[]]) {
       const builder: Record<string, jest.Mock> = {};
       builder.from = jest.fn(() => builder);
       builder.where = jest.fn(() => builder);
+      builder.groupBy = jest.fn(() => builder);
       builder.leftJoin = jest.fn(() => builder);
       builder.innerJoin = jest.fn(() => builder);
       builder.orderBy = jest.fn(() => builder);
@@ -900,5 +902,119 @@ describe('ProductMatchingService displayed order number', () => {
     expect(query.sql).toContain("'Asia/Seoul'");
     expect(query.sql).toContain('"sales_orders"."display_order_no"');
     expect(query.params).toContain('%20990102-1234%');
+  });
+});
+
+describe('ProductMatchingService order line variant and vendor filter', () => {
+  it('adds variant and no-vendor conditions shared by count and rows', async () => {
+    const { service } = makeService();
+    const tx = makeTx([[{ total: 0 }], []]);
+
+    await service.getOrderLines(
+      { variantId: '11111111-1111-1111-1111-111111111111', manualVendorId: 'none' },
+      tx as unknown as DbTx,
+    );
+
+    const countWhere = tx.select.mock.results[0].value.where.mock.calls[0][0];
+    const rowsWhere = tx.select.mock.results[1].value.where.mock.calls[0][0];
+    const query = new PgDialect().sqlToQuery(countWhere).sql;
+
+    expect(rowsWhere).toBe(countWhere);
+    expect(query).toContain('"sales_order_lines"."variant_id" = ');
+    expect(query).toContain('"sales_orders"."manual_vendor_id" is null');
+  });
+
+  it('filters by a vendor id when one is given', async () => {
+    const { service } = makeService();
+    const tx = makeTx([[{ total: 0 }], []]);
+
+    await service.getOrderLines({ manualVendorId: '22222222-2222-2222-2222-222222222222' }, tx as unknown as DbTx);
+
+    const where = tx.select.mock.results[0].value.where.mock.calls[0][0];
+
+    expect(new PgDialect().sqlToQuery(where).sql).toContain('"sales_orders"."manual_vendor_id" = ');
+  });
+});
+
+describe('ProductMatchingService getOrderLineGroups', () => {
+  const groupRow = {
+    salesChannel: 'manual',
+    manualVendorId: null,
+    vendorName: null,
+    vendorSite: null,
+    variantId: 'v1',
+    channelProductId: null,
+    productName: '상품',
+    lineCount: 3,
+    quantity: 5,
+    latestOrderDate: new Date('2026-12-01T00:00:00.000Z'),
+    matchingId: 'm1',
+    matchingStatus: 'matched',
+    matchingStrategy: 'variant',
+  };
+
+  it('uses one where for group count, line count and rows and groups by the three keys', async () => {
+    const { service } = makeService();
+    const tx = makeTx([[{ total: 0 }], [{ totalLines: 0 }], []]);
+
+    await service.getOrderLineGroups({ salesChannel: 'manual', excludeShipped: true }, tx as unknown as DbTx);
+
+    const wheres = [0, 1, 2].map((i) => tx.select.mock.results[i].value.where.mock.calls[0][0]);
+    const rowsBuilder = tx.select.mock.results[2].value;
+    const groupSql = rowsBuilder.groupBy.mock.calls[0].map(
+      (c: unknown) => new PgDialect().sqlToQuery(sql`${c}`).sql,
+    );
+    const orderSql = rowsBuilder.orderBy.mock.calls[0].map(
+      (c: unknown) => new PgDialect().sqlToQuery(sql`${c}`).sql,
+    );
+
+    expect(wheres[1]).toBe(wheres[0]);
+    expect(wheres[2]).toBe(wheres[0]);
+    expect(groupSql).toEqual(
+      expect.arrayContaining([
+        '"sales_orders"."sales_channel"',
+        '"sales_orders"."manual_vendor_id"',
+        '"sales_order_lines"."variant_id"',
+      ]),
+    );
+    expect(orderSql[0]).toContain('max("sales_order_lines"."created_at")');
+  });
+
+  it('maps rows with matched skus and a null manual vendor', async () => {
+    const { service } = makeService();
+    const vendorRow = {
+      ...groupRow,
+      variantId: 'v2',
+      manualVendorId: 'mv1',
+      vendorName: '거래처',
+      vendorSite: 'etc',
+      channelProductId: 'cp1',
+      matchingId: null,
+      matchingStatus: null,
+      matchingStrategy: null,
+    };
+    const tx = makeTx([
+      [{ total: 2 }],
+      [{ totalLines: 4 }],
+      [groupRow, vendorRow],
+      [{ productMatchingId: 'm1', skuId: 's1', quantity: 2, skuName: 'SKU', skuCode: null }],
+    ]);
+
+    const result = await service.getOrderLineGroups({ limit: 10, offset: 10 }, tx as unknown as DbTx);
+
+    expect(result.total).toBe(2);
+    expect(result.totalLines).toBe(4);
+    expect(result.page).toBe(2);
+    expect(result.data[0]).toMatchObject({
+      manualVendor: null,
+      channelProductId: undefined,
+      latestOrderDate: '2026-12-01T00:00:00.000Z',
+      matchedSkus: [{ skuId: 's1', skuName: 'SKU', skuCode: undefined, quantity: 2 }],
+    });
+    expect(result.data[1]).toMatchObject({
+      manualVendor: { id: 'mv1', name: '거래처', site: 'etc' },
+      channelProductId: 'cp1',
+      matchedSkus: [],
+    });
   });
 });

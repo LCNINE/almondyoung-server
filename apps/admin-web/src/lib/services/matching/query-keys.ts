@@ -17,6 +17,11 @@ export const matchingQueryKeys = {
   orderLines: (query: unknown) =>
     [...matchingQueryKeys.orderLineLists(), query] as const,
 
+  orderLineGroupLists: () =>
+    [...matchingQueryKeys.all, 'order-line-groups'] as const,
+  orderLineGroups: (query: unknown) =>
+    [...matchingQueryKeys.orderLineGroupLists(), query] as const,
+
   details: () => [...matchingQueryKeys.all, 'detail'] as const,
   detail: (id: string) => [...matchingQueryKeys.details(), id] as const,
 

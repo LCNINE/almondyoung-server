@@ -32,6 +32,7 @@ it.each([
     };
     render(<FilterBox />);
 
-    for (const date of shown) expect(screen.getByText(date)).toBeTruthy();
+    for (const date of shown)
+      expect(screen.getByDisplayValue(date)).toBeTruthy();
   }
 );

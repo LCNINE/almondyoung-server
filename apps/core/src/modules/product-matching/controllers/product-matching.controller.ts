@@ -107,6 +107,8 @@ export class ProductMatchingController {
   @ApiQuery({ name: 'keywordType', required: false, enum: ['productName', 'orderNumber', 'customerName'] })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'offset', required: false, type: Number })
+  @ApiQuery({ name: 'variantId', required: false, type: String })
+  @ApiQuery({ name: 'manualVendorId', required: false, type: String, description: "판매처 id, 판매처 없음은 'none'" })
   @ApiResponse({ status: 200, description: '주문 라인별 매칭 현황을 반환합니다.' })
   async getOrderLines(
     @Query('matchingStatus') matchingStatus?: 'pending' | 'matched' | 'ignored' | 'unregistered',
@@ -119,9 +121,13 @@ export class ProductMatchingController {
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
     @Query('excludeShipped') excludeShipped?: string,
+    @Query('variantId') variantId?: string,
+    @Query('manualVendorId') manualVendorId?: string,
   ) {
     try {
       return await this.productMatchingService.getOrderLines({
+        variantId,
+        manualVendorId,
         matchingStatus,
         excludeMatched: excludeMatched === 'true',
         excludeShipped: excludeShipped === 'true',
@@ -137,6 +143,43 @@ export class ProductMatchingController {
       if (e instanceof HttpException) throw e;
       throw new InternalServerErrorException(e.message);
     }
+  }
+
+  @RequirePermission('order.order.read')
+  @Get('order-line-groups')
+  @ApiOperation({ summary: '주문 라인을 판매처·상품 옵션별로 묶어 조회' })
+  @ApiQuery({ name: 'excludeMatched', required: false, type: Boolean })
+  @ApiQuery({ name: 'excludeShipped', required: false, type: Boolean })
+  @ApiQuery({ name: 'salesChannel', required: false, type: String })
+  @ApiQuery({ name: 'startDate', required: false, type: String, description: 'ISO 날짜 (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'endDate', required: false, type: String, description: 'ISO 날짜 (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'keyword', required: false, type: String })
+  @ApiQuery({ name: 'keywordType', required: false, enum: ['productName', 'orderNumber', 'customerName'] })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
+  @ApiQuery({ name: 'offset', required: false, type: Number })
+  @ApiResponse({ status: 200, description: '판매처·상품 옵션별 묶음과 줄 수를 반환합니다.' })
+  async getOrderLineGroups(
+    @Query('excludeMatched') excludeMatched?: string,
+    @Query('excludeShipped') excludeShipped?: string,
+    @Query('salesChannel') salesChannel?: string,
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
+    @Query('keyword') keyword?: string,
+    @Query('keywordType') keywordType?: 'productName' | 'orderNumber' | 'customerName',
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    return this.productMatchingService.getOrderLineGroups({
+      excludeMatched: excludeMatched === 'true',
+      excludeShipped: excludeShipped === 'true',
+      salesChannel,
+      startDate,
+      endDate,
+      keyword,
+      keywordType,
+      limit: limit ? parseInt(limit, 10) : 50,
+      offset: offset ? parseInt(offset, 10) : 0,
+    });
   }
 
   @RequirePermission('order.matching.write')

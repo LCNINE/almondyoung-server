@@ -97,7 +97,11 @@ export function LineCompositionDialog({
           <Button variant="outline" onClick={onClose} disabled={assign.isPending}>
             닫기
           </Button>
-          <Button onClick={onSave} disabled={picked.length === 0 || assign.isPending}>
+          <Button
+            className="bg-[#00549b] font-bold text-white hover:bg-[#00467f] active:bg-[#00467f] disabled:bg-[#00549b]"
+            onClick={onSave}
+            disabled={picked.length === 0 || assign.isPending}
+          >
             {error?.retry ? '다시 시도' : '저장'}
           </Button>
         </div>

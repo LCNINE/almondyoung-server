@@ -9,7 +9,7 @@ export default function OutboundBatchesTemplate() {
   return (
     <Container>
       <Header
-        title="4-2 출고 진행"
+        title="4-1 출고 진행"
         subtitle="현장이 배치마다 어디까지 했는지 봐요."
       />
       <Suspense

@@ -194,6 +194,8 @@ export interface OrderLineDto {
   customerName?: string;
   customerPhone?: string;
   orderDate: string;
+  channelProductId?: string;
+  manualVendorId?: string;
   matchingId?: string;
   matchingStatus?: MatchingStatus;
   matchingStrategy?: MatchingStrategy;
@@ -220,8 +222,51 @@ export interface OrderLinesQuery {
   endDate?: string;
   keyword?: string;
   keywordType?: 'productName' | 'orderNumber' | 'customerName';
+  variantId?: string;
+  manualVendorId?: string;
   limit?: number;
   offset?: number;
+}
+
+export interface OrderLineGroupsQuery {
+  excludeMatched?: boolean;
+  excludeShipped?: boolean;
+  salesChannel?: string;
+  startDate?: string;
+  endDate?: string;
+  keyword?: string;
+  keywordType?: 'productName' | 'orderNumber' | 'customerName';
+  limit?: number;
+  offset?: number;
+}
+
+export interface OrderLineGroupVendorDto {
+  id: string;
+  name: string;
+  site: string;
+}
+
+export interface OrderLineGroupDto {
+  salesChannel: string;
+  manualVendor: OrderLineGroupVendorDto | null;
+  variantId: string;
+  channelProductId?: string;
+  productName: string;
+  lineCount: number;
+  quantity: number;
+  latestOrderDate: string;
+  matchingId?: string;
+  matchingStatus?: MatchingStatus;
+  matchingStrategy?: MatchingStrategy;
+  matchedSkus: OrderLineMatchedSku[];
+}
+
+export interface OrderLineGroupsResponseDto {
+  data: OrderLineGroupDto[];
+  total: number;
+  totalLines: number;
+  page: number;
+  limit: number;
 }
 
 export interface VariantMatchingDto {

@@ -23,6 +23,8 @@ import type {
   VariantMatchingDto,
   VariantSkuLookupDto,
   VariantSkuLookupResponseDto,
+  OrderLineGroupsQuery,
+  OrderLineGroupsResponseDto,
   OrderLinesQuery,
   OrderLinesResponseDto,
   UpsertMatchingDto,
@@ -106,6 +108,9 @@ export const matchingClient = {
     if (query.endDate) params.append('endDate', query.endDate);
     if (query.keyword) params.append('keyword', query.keyword);
     if (query.keywordType) params.append('keywordType', query.keywordType);
+    if (query.variantId) params.append('variantId', query.variantId);
+    if (query.manualVendorId)
+      params.append('manualVendorId', query.manualVendorId);
     if (query.limit !== undefined) params.append('limit', String(query.limit));
     if (query.offset !== undefined)
       params.append('offset', String(query.offset));
@@ -113,6 +118,29 @@ export const matchingClient = {
     const response = await client.get(
       `${ALMONDYOUNG_API_BASE_URL}/matchings/order-lines?${params.toString()}`
     );
+    return response.data;
+  },
+
+  getOrderLineGroups: async (
+    query: OrderLineGroupsQuery = {}
+  ): Promise<OrderLineGroupsResponseDto> => {
+    const params = new URLSearchParams();
+
+    if (query.excludeMatched) params.append('excludeMatched', 'true');
+    if (query.excludeShipped) params.append('excludeShipped', 'true');
+    if (query.salesChannel) params.append('salesChannel', query.salesChannel);
+    if (query.startDate) params.append('startDate', query.startDate);
+    if (query.endDate) params.append('endDate', query.endDate);
+    if (query.keyword) params.append('keyword', query.keyword);
+    if (query.keywordType) params.append('keywordType', query.keywordType);
+    if (query.limit !== undefined) params.append('limit', String(query.limit));
+    if (query.offset !== undefined)
+      params.append('offset', String(query.offset));
+
+    const response = await client.get(
+      `${ALMONDYOUNG_API_BASE_URL}/matchings/order-line-groups?${params.toString()}`
+    );
+
     return response.data;
   },
 

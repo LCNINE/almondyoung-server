@@ -6,14 +6,20 @@ import {
 
 describe('pickCompositionRoute', () => {
   it('routes pending (or unset) matchings to resolve', () => {
-    expect(pickCompositionRoute('pending')).toBe('resolve');
-    expect(pickCompositionRoute(null)).toBe('resolve');
-    expect(pickCompositionRoute(undefined)).toBe('resolve');
+    expect(pickCompositionRoute('pending', 'm1')).toBe('resolve');
+    expect(pickCompositionRoute(null, 'm1')).toBe('resolve');
+    expect(pickCompositionRoute(undefined, 'm1')).toBe('resolve');
   });
 
   it('routes matched and ignored matchings to upsert', () => {
-    expect(pickCompositionRoute('matched')).toBe('upsert');
-    expect(pickCompositionRoute('ignored')).toBe('upsert');
+    expect(pickCompositionRoute('matched', 'm1')).toBe('upsert');
+    expect(pickCompositionRoute('ignored', 'm1')).toBe('upsert');
+  });
+
+  it('routes lines without a matching row to upsert', () => {
+    expect(pickCompositionRoute('pending')).toBe('upsert');
+    expect(pickCompositionRoute(undefined, undefined)).toBe('upsert');
+    expect(pickCompositionRoute(null, null)).toBe('upsert');
   });
 });
 
