@@ -19,6 +19,7 @@ import { lookupTierMenu } from '@/features/order/allocation-tier/tier-menu-place
 import { useReadGate } from '@/features/main/read-gate';
 import { useChangeAllocationTier } from '@/lib/services/orders/mutations';
 import { useFulfillmentShipments } from '@/lib/services/orders/queries';
+import { StockHoldControls } from '@/features/order/stock-hold/stock-hold-controls';
 
 // 이력 창은 주문 이력 표 모듈에 있다 — 누를 때만 불러온다
 const BusinessTimelineModal = dynamic(
@@ -105,6 +106,11 @@ function FulfillmentShipments({
                 </Can>
               </>
             )}
+            <StockHoldControls
+              shipmentId={s.id}
+              status={s.status}
+              hold={s.stockHold}
+            />
           </li>
         ))}
       </ul>
