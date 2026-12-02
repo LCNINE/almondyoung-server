@@ -113,8 +113,14 @@ it('상자 읽기 권한에서 Core 보류 표시만 보이고 권한이 없으�
   mockCanRun = false;
   mockShipments.mockReturnValue({
     data: [
-      draft({
+      {
         id: 'held-box',
+        status: 'draft',
+        supplierId: null,
+        totalQty: 3,
+        reservedQty: 1,
+        allocationTier: 'normal',
+        fulfillmentOrderIds: ['fo-1'],
         stockHold: {
           excluded: { reason: '내부 사유', at: null },
           shipHold: {
@@ -123,7 +129,7 @@ it('상자 읽기 권한에서 Core 보류 표시만 보이고 권한이 없으�
             until: '2099-03-01T15:00:00.000Z',
           },
         },
-      }),
+      },
     ],
     isPending: false,
     isError: false,
