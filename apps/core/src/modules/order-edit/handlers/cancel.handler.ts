@@ -18,7 +18,7 @@ import {
   sellerCenterMessage,
 } from '../../sales-order/order-cancellation/channel-cancellation-capability';
 import { OrderCancellation } from '../../sales-order/order-cancellation/order-cancellation';
-import { SalesOrdersService, type CancellationPlan } from '../../sales-order/services/sales-orders.service';
+import type { CancellationPlan } from '../../sales-order/services/sales-orders.service';
 import { OrderEditRefusedError, OrderEditReplayMismatchError } from '../order-edit.errors';
 import { orderEditNote } from '../order-edit.manager';
 import { CancelFacts, OrderEditTargetReader } from '../order-edit-target.reader';
@@ -91,7 +91,6 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
   constructor(
     private readonly cancellation: OrderCancellation,
     private readonly cancelRequests: ChannelCancelRequestReader,
-    private readonly salesOrders: SalesOrdersService,
     private readonly targets: OrderEditTargetReader,
   ) {}
 
@@ -116,7 +115,7 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
 
     let plan: CancellationPlan;
     try {
-      plan = await this.salesOrders.planCancellation(salesOrderId, edit.lines, tx);
+      plan = await this.cancellation.plan(salesOrderId, edit.lines, tx);
     } catch (error) {
       if (isBadRequestRefusal(error)) return blocked(errorDetail(error));
       throw error;

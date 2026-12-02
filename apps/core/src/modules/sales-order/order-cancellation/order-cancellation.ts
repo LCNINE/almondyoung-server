@@ -11,7 +11,7 @@ import {
   PrintShippedError,
   type PrintCancelResult,
 } from '../../print-order/services/print-order-cancellation.manager';
-import { SalesOrdersService } from '../services/sales-orders.service';
+import { SalesOrdersService, type CancellationPlan } from '../services/sales-orders.service';
 import { CancellationRefundManager } from '../cancellation-refund/cancellation-refund.manager';
 import { REFUND_REQUESTED, type RefundPolicy } from '../cancellation-refund/cancellation-refund.types';
 import { ChannelCancelRequestService } from '../channel-cancel-request/channel-cancel-request.service';
@@ -120,6 +120,14 @@ export class OrderCancellation {
     private readonly reader: OrderCancellationReader,
     private readonly refunds: CancellationRefundManager,
   ) {}
+
+  /**
+   * 미리보기용 읽기 전용 판정 — 잠그지 않는다. 주문 편집 관문의 취소 미리보기가 쓴다(순서는 여전히 이 커널이 쥔다).
+   * 호출자 트랜잭션에서 읽는다.
+   */
+  async plan(salesOrderId: string, lines: CancelLine[] | undefined, tx: DbTx): Promise<CancellationPlan> {
+    return this.salesOrders.planCancellation(salesOrderId, lines, tx);
+  }
 
   async request(intent: CancellationRequest): Promise<CancellationOutcome> {
     const so = await this.db.run((tx) => this.reader.salesOrder(intent.salesOrderId, tx));

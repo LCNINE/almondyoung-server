@@ -9,6 +9,8 @@ import {
   loadShipmentAggregate,
 } from '../fulfillment/services/shipment-aggregate';
 import type { EligibilityLine } from '../fulfillment/services/consolidation-eligibility';
+import { readLineQuantities } from '../sales-order/line-quantities/line-quantities.reader';
+import { cancellationLineQuantities } from '../sales-order/line-quantities/line-quantities.sql';
 import { CHANNEL_CANCEL_REQUEST_REASON } from '../sales-order/channel-cancel-request/channel-cancel-request.types';
 import type { OrderEditRefusal } from './order-edit.types';
 
@@ -425,24 +427,15 @@ export class OrderEditTargetReader {
         ),
       )
       .orderBy(asc(wmsTables.salesOrderAmendments.id));
-    const lines = await tx
-      .select({
-        salesOrderLineId: wmsTables.salesOrderCancellationLines.salesOrderLineId,
-        quantity: wmsTables.salesOrderCancellationLines.quantity,
-      })
-      .from(wmsTables.salesOrderCancellationLines)
-      .innerJoin(
-        wmsTables.salesOrderCancellations,
-        eq(wmsTables.salesOrderCancellations.id, wmsTables.salesOrderCancellationLines.cancellationId),
-      )
-      .where(eq(wmsTables.salesOrderCancellations.salesOrderId, salesOrderId));
-    const byLine = new Map<string, number>();
-    for (const line of lines)
-      byLine.set(line.salesOrderLineId, (byLine.get(line.salesOrderLineId) ?? 0) + line.quantity);
+    const quantities = await readLineQuantities(tx, salesOrderId);
+    const cancelledByLine: [string, number][] = [...quantities.values()]
+      .filter((line) => line.canceled > 0)
+      .map((line): [string, number] => [line.salesOrderLineId, line.canceled])
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     return {
       cancellationIds: cancellations.map((row) => row.id),
       cancelRequestIds: requests.map((row) => row.id),
-      cancelledByLine: [...byLine.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      cancelledByLine,
     };
   }
 
@@ -488,22 +481,29 @@ export class OrderEditTargetReader {
       )
       .limit(1);
     if (!cancellation) return null;
-    const rows = await tx
-      .select({
-        salesOrderLineId: wmsTables.salesOrderCancellationLines.salesOrderLineId,
-        channelOrderItemId: wmsTables.salesOrderLines.channelOrderItemId,
-        quantity: wmsTables.salesOrderCancellationLines.quantity,
-      })
-      .from(wmsTables.salesOrderCancellationLines)
-      .innerJoin(
-        wmsTables.salesOrderLines,
-        eq(wmsTables.salesOrderLines.id, wmsTables.salesOrderCancellationLines.salesOrderLineId),
-      )
-      .where(eq(wmsTables.salesOrderCancellationLines.cancellationId, cancellation.id));
+    const rows = await cancellationLineQuantities(tx, cancellation.id);
+    const itemIds = rows.length
+      ? await tx
+          .select({
+            id: wmsTables.salesOrderLines.id,
+            channelOrderItemId: wmsTables.salesOrderLines.channelOrderItemId,
+          })
+          .from(wmsTables.salesOrderLines)
+          .where(
+            inArray(
+              wmsTables.salesOrderLines.id,
+              rows.map((row) => row.salesOrderLineId),
+            ),
+          )
+      : [];
+    const channelItemOf = new Map(itemIds.map((row) => [row.id, row.channelOrderItemId]));
     const byLine = new Map<string, { salesOrderLineId: string; channelOrderItemId: string | null; quantity: number }>();
     for (const row of rows) {
-      const seen = byLine.get(row.salesOrderLineId);
-      byLine.set(row.salesOrderLineId, { ...row, quantity: (seen?.quantity ?? 0) + row.quantity });
+      byLine.set(row.salesOrderLineId, {
+        salesOrderLineId: row.salesOrderLineId,
+        channelOrderItemId: channelItemOf.get(row.salesOrderLineId) ?? null,
+        quantity: row.quantity,
+      });
     }
     const lines = [...byLine.values()].sort((a, b) =>
       a.salesOrderLineId < b.salesOrderLineId ? -1 : a.salesOrderLineId > b.salesOrderLineId ? 1 : 0,

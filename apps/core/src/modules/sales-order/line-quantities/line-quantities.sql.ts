@@ -1,4 +1,4 @@
-import { eq, inArray, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
+import { asc, eq, inArray, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import { type CancellationShipmentPhase, type DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { CONFIRMED_LINE_RESERVATION_WHERE } from '../../fulfillment/order-progress/shipment-reservation-totals.sql';
 import { claimTotalsBySkuSql, heldCustomerReturnLinesSql } from './claim-quantities.sql';
@@ -265,4 +265,24 @@ export async function cancelledLineEvents(tx: DbTx, salesOrderIds: string[]) {
     .from(cl)
     .innerJoin(c, eq(c.id, cl.cancellationId))
     .where(inArray(cl.salesOrderId, salesOrderIds));
+}
+
+/**
+ * 한 취소의 줄마다 취소된 수량 — 상자 단계별 줄이 여럿일 수 있어 판매 줄마다 합친다. 판매 줄 id 순. 읽기만 한다(잠그지 않는다)
+ */
+export async function cancellationLineQuantities(
+  tx: DbTx,
+  cancellationId: string,
+): Promise<{ salesOrderLineId: string; quantity: number }[]> {
+  const cl = wmsTables.salesOrderCancellationLines;
+  const rows = await tx
+    .select({
+      salesOrderLineId: cl.salesOrderLineId,
+      quantity: sql<number>`sum(${cl.quantity})::int`,
+    })
+    .from(cl)
+    .where(eq(cl.cancellationId, cancellationId))
+    .groupBy(cl.salesOrderLineId)
+    .orderBy(asc(cl.salesOrderLineId));
+  return rows;
 }

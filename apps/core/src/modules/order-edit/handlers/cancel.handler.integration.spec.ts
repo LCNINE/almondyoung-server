@@ -74,7 +74,7 @@ describeIfDb('CancelEditHandler', () => {
   function wire(tx: DbTx) {
     const w = wireCancelRequest(tx);
     const targets = new OrderEditTargetReader();
-    const handler = new CancelEditHandler(w.cancellation, w.reader, w.salesOrders, targets);
+    const handler = new CancelEditHandler(w.cancellation, w.reader, targets);
     const { manager } = wireOrderEdit(savepointDbService(tx), [handler], checkpoints);
     return { w, handler, manager, targets };
   }
