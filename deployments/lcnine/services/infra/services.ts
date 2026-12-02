@@ -1180,8 +1180,6 @@ export function setup(infra: SharedInfra) {
       NEXT_PUBLIC_BASE_URL: storefrontUrl,
       NEXT_PUBLIC_DEFAULT_REGION: 'kr',
       NEXT_PUBLIC_WALLET_WEB_URL: url('wallet-web'),
-      // 게시 전 미리보기 창은 이 origin 에서 온 초안 메시지만 받는다
-      NEXT_PUBLIC_ADMIN_ORIGIN: url('admin'),
       NEXT_PUBLIC_MEMBERSHIP_INVOICE_BILLING_ENABLED: invoiceBillingEnabled,
       NEXT_PUBLIC_MEDUSA_MEMBERSHIP_GROUP_ID: 'cusgroup_01KFZ12A1M344F6HKGDV35J28A',
       NEXT_PUBLIC_BACKEND_DOMAIN: backendRootDomain,

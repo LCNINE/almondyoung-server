@@ -1,3 +1,15 @@
+// 어드민은 쇼핑몰과 같은 루트 도메인의 admin 하위 도메인이다. Lambda 환경변수 4KB 한도 때문에 따로 두지 않고
+// 도메인 변수에서 만든다. 로컬처럼 주소가 다르면 NEXT_PUBLIC_ADMIN_ORIGIN 으로 덮어쓴다
+export function adminOriginOf(env: {
+  NEXT_PUBLIC_ADMIN_ORIGIN?: string
+  NEXT_PUBLIC_BACKEND_DOMAIN?: string
+}): string {
+  if (env.NEXT_PUBLIC_ADMIN_ORIGIN) return env.NEXT_PUBLIC_ADMIN_ORIGIN
+  if (!env.NEXT_PUBLIC_BACKEND_DOMAIN) return ""
+
+  return `https://admin.${env.NEXT_PUBLIC_BACKEND_DOMAIN}`
+}
+
 export const PREVIEW_READY = "almond-publish-preview:ready"
 export const PREVIEW_DRAFT = "almond-publish-preview:draft"
 

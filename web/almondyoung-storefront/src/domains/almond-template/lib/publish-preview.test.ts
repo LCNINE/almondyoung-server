@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
-  isTemplateId,
   PREVIEW_DRAFT,
+  adminOriginOf,
+  isTemplateId,
   readPreviewDraft,
 } from "./publish-preview"
 
@@ -95,5 +96,20 @@ describe("isTemplateId", () => {
       )
     ).toBe(false)
     expect(isTemplateId("0b6f5c3e-1d2a-4f7b-9c8d-123456789abc/x")).toBe(false)
+  })
+})
+
+describe("adminOriginOf", () => {
+  it("쇼핑몰 도메인의 admin 하위 도메인을 쓰고, 따로 정하면 그 값을 쓴다", () => {
+    expect(adminOriginOf({ NEXT_PUBLIC_BACKEND_DOMAIN: "shop.example" })).toBe(
+      "https://admin.shop.example"
+    )
+    expect(
+      adminOriginOf({
+        NEXT_PUBLIC_ADMIN_ORIGIN: "http://localhost:8002",
+        NEXT_PUBLIC_BACKEND_DOMAIN: "shop.example",
+      })
+    ).toBe("http://localhost:8002")
+    expect(adminOriginOf({})).toBe("")
   })
 })

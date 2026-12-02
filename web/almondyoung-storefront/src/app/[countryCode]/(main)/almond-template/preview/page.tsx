@@ -1,7 +1,10 @@
 import type { Metadata } from "next"
 import { notFound, redirect } from "next/navigation"
 import { getTranslations } from "next-intl/server"
-import { isTemplateId } from "@/domains/almond-template/lib/publish-preview"
+import {
+  adminOriginOf,
+  isTemplateId,
+} from "@/domains/almond-template/lib/publish-preview"
 import {
   PublishPreviewDescription,
   PublishPreviewProvider,
@@ -64,7 +67,10 @@ export default async function AlmondTemplatePreviewPage({
     : undefined
   const paperTemplate = paperTemplateOf(template.productId, [template])
   const detailTemplate = detailTemplateOf(template.productId, [template])
-  const adminOrigin = process.env.NEXT_PUBLIC_ADMIN_ORIGIN ?? ""
+  const adminOrigin = adminOriginOf({
+    NEXT_PUBLIC_ADMIN_ORIGIN: process.env.NEXT_PUBLIC_ADMIN_ORIGIN,
+    NEXT_PUBLIC_BACKEND_DOMAIN: process.env.NEXT_PUBLIC_BACKEND_DOMAIN,
+  })
 
   return (
     <PublishPreviewProvider adminOrigin={adminOrigin}>
