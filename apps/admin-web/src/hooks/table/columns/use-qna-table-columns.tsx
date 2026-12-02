@@ -39,9 +39,15 @@ function QuestionCell({
         .filter(Boolean)
         .join(' · ')
     : null;
-  const context = question.productId
+  const product = question.productId
     ? (productName ?? '상품 정보를 불러오지 못했어요')
-    : category;
+    : null;
+  const context = [
+    question.orderDisplayId ? `주문 #${question.orderDisplayId}` : category,
+    product,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <div className="min-w-0 py-1">

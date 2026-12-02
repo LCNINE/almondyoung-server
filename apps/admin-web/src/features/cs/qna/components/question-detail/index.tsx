@@ -20,9 +20,14 @@ import {
   CarouselNext,
   type CarouselApi,
 } from '@/components/ui/carousel';
-import { ChevronRight, LockIcon, PackageIcon } from 'lucide-react';
+import { ChevronRight, LockIcon, PackageIcon, ReceiptIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useMastersByIds } from '@/lib/services/products/queries';
+import { useMedusaOrderById } from '@/lib/services/medusa-customers';
+import {
+  formatCurrency,
+  fulfillmentStatusLabel,
+} from '@/features/customers/detail-window/lib/order-labels';
 import { resolvePublicFileUrl } from '@/lib/utils/file-url';
 import Image from 'next/image';
 
@@ -77,6 +82,107 @@ function ProductStrip({ productId }: { productId: string }) {
   );
 }
 
+function OrderStrip({
+  orderId,
+  orderDisplayId,
+  lineItemIds,
+}: {
+  orderId: string;
+  orderDisplayId: number | null;
+  lineItemIds: string[];
+}) {
+  const { data, isLoading, isError } = useMedusaOrderById(orderId);
+  const order = data?.order;
+  const picked = new Set(lineItemIds);
+  // 고객이 고른 상품을 위로 올린다
+  const items = [...(order?.items ?? [])].sort(
+    (a, b) => Number(picked.has(b.id)) - Number(picked.has(a.id))
+  );
+
+  return (
+    <div className="mb-5 overflow-hidden rounded-lg border">
+      <div className="bg-muted/40 flex items-center gap-3 border-b p-3">
+        <div className="bg-background flex size-10 shrink-0 items-center justify-center rounded-md border">
+          <ReceiptIcon className="text-muted-foreground size-4" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-muted-foreground text-xs">
+            {order
+              ? `문의한 주문 · ${new Date(order.created_at).toLocaleDateString('ko-KR')} 주문 · ${fulfillmentStatusLabel(order.fulfillment_status)}`
+              : '문의한 주문'}
+          </p>
+          <p className="text-sm font-semibold">
+            주문 #{order?.display_id ?? orderDisplayId}
+            {order &&
+              ` · ${order.items?.length ?? 0}건 · ${formatCurrency(order.total, order.currency_code)}`}
+          </p>
+        </div>
+        <Link
+          href={`/order/history?orderNo=${encodeURIComponent(orderId)}`}
+          target="_blank"
+          className="flex shrink-0 items-center gap-0.5 text-sm font-medium hover:underline"
+        >
+          주문 상세
+          <ChevronRight className="size-4" />
+        </Link>
+      </div>
+
+      {isLoading ? (
+        <p className="text-muted-foreground p-3 text-sm">불러오는 중…</p>
+      ) : isError || !order ? (
+        <p className="text-muted-foreground p-3 text-sm">
+          주문 정보를 불러오지 못했어요
+        </p>
+      ) : (
+        <ul className="divide-y">
+          {items.map((item) => {
+            const thumbnail = resolvePublicFileUrl(item.thumbnail);
+
+            return (
+              <li key={item.id} className="flex items-center gap-3 px-3 py-2.5">
+                <div className="bg-muted relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md">
+                  {thumbnail ? (
+                    <Image
+                      src={thumbnail}
+                      alt=""
+                      fill
+                      unoptimized
+                      className="object-cover"
+                    />
+                  ) : (
+                    <PackageIcon className="text-muted-foreground size-4" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p
+                    className={
+                      picked.has(item.id)
+                        ? 'truncate text-sm font-semibold'
+                        : 'text-muted-foreground truncate text-sm'
+                    }
+                  >
+                    {item.product_title ?? item.title}
+                  </p>
+                  <p className="text-muted-foreground text-xs">
+                    {[item.variant_title, `${item.quantity}개`]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                </div>
+                {picked.has(item.id) && (
+                  <span className="bg-foreground text-background inline-flex h-[22px] shrink-0 items-center rounded-full px-2 text-[11px] font-semibold">
+                    문의한 상품
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function QuestionDetailContent({ questionId }: { questionId: string }) {
   const { data } = useQuestion(questionId);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
@@ -112,7 +218,15 @@ function QuestionDetailContent({ questionId }: { questionId: string }) {
         </p>
       )}
 
-      {data.productId && <ProductStrip productId={data.productId} />}
+      {data.orderId ? (
+        <OrderStrip
+          orderId={data.orderId}
+          orderDisplayId={data.orderDisplayId}
+          lineItemIds={data.orderLineItemIds}
+        />
+      ) : (
+        data.productId && <ProductStrip productId={data.productId} />
+      )}
 
       <div className="flex flex-wrap items-center gap-1.5">
         <QnaStatusCell status={data.status} />
