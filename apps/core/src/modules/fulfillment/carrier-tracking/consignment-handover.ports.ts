@@ -1,11 +1,20 @@
 import type { DbTx } from '../../inventory/schema/inventory.schema';
-import type { ConsignmentHandoverFact } from './consignment-handover.judge';
+import type { ConsignmentHandoverFact, ConsignmentHandoverViewFacts } from './consignment-handover.judge';
 
 /** 전달 기록 저장소. 한 번의 기록 명령으로 남긴 줄은 그 명령에 묶인다 */
 export interface ConsignmentHandoverStore {
   insert(tx: DbTx, commandRequestId: string, rows: ConsignmentHandoverFact[]): Promise<{ id: string }[]>;
   /** 이 상자들의 기록과 이 주문들의 기록. 알린 시각, 기록 순으로 준다 */
   listFor(tx: DbTx, scope: { shipmentIds: string[]; salesOrderIds: string[] }): Promise<ConsignmentHandoverFact[]>;
+}
+
+/**
+ * 조회 화면용 전달 기록 — 쓰기·멱등 판단은 ConsignmentHandoverStore 가 한다. 읽는 양은 기록 수가 아니라
+ * 페이지 상자 수와 그 상자의 출고 수로 정해진다.
+ */
+export interface ConsignmentHandoverViews {
+  /** pages = 페이지 상자마다 든 판매주문 */
+  forPage(tx: DbTx, pages: ReadonlyMap<string, string[]>): Promise<ConsignmentHandoverViewFacts>;
 }
 
 /** 기록하려는 출고의 상자를 잠그고 지금 판정을 다시 낸다 */
@@ -23,3 +32,4 @@ export interface ConsignmentHandoverTargets {
 
 export const CONSIGNMENT_HANDOVER_STORE = Symbol('CONSIGNMENT_HANDOVER_STORE');
 export const CONSIGNMENT_HANDOVER_TARGETS = Symbol('CONSIGNMENT_HANDOVER_TARGETS');
+export const CONSIGNMENT_HANDOVER_VIEWS = Symbol('CONSIGNMENT_HANDOVER_VIEWS');

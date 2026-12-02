@@ -10,7 +10,9 @@ import { FulfillmentCommandService } from '../services/fulfillment-command.servi
 import { ConsignmentHandoverTargetReader } from './consignment-handover-target.reader';
 import { ConsignmentHandoverStaleError } from './consignment-handover.errors';
 import { ConsignmentHandoverManager } from './consignment-handover.manager';
+import { SAME_ORDER_HANDOVER_LIMIT } from './consignment-handover.judge';
 import { ConsignmentHandoverDrizzleStore } from './consignment-handover.store';
+import { ConsignmentHandoverViewReader } from './consignment-handover-view.reader';
 import { ConsignmentWaybillReader } from './consignment-waybill.reader';
 import { consignment, dispatch, recallAndRedispatch, seedBox } from './__support__/consignment-seed';
 
@@ -34,7 +36,7 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
   });
 
   const reader = (tx: DbTx) =>
-    new ConsignmentWaybillReader(makeDbService(tx as never), new ConsignmentHandoverDrizzleStore());
+    new ConsignmentWaybillReader(makeDbService(tx as never), new ConsignmentHandoverViewReader());
 
   /** 기존 판정 테스트용 — 하루 전부터 지금 뒤까지 한 페이지 */
   const recent = () => ({
@@ -105,6 +107,7 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
           attention: 'number_changed',
           handover: { state: 'not_handed' },
           sameOrderHandovers: [],
+          sameOrderHandoversTruncated: false,
         },
       ]);
     });
@@ -539,6 +542,84 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
 
         const out = await reader(tx).forHolder(holderId, recent(), tx);
         expect(out.shipments.map((s) => [s.shipmentId, s.sameOrderHandovers])).toEqual([[box.shipmentId, []]]);
+      });
+    });
+
+    /** 같은 주문의 다른 상자를 만들어 출고하고 그 번호를 at 에 알린 기록을 남긴다(기록이 이 주문도 알린 것으로) */
+    async function sameOrderBoxRecordedAt(
+      tx: DbTx,
+      ctx: { warehouseId: string; holderId: string; salesOrderId: string },
+      at: Date,
+    ) {
+      const other = await seedBox(tx, ctx.warehouseId, ctx.holderId, ctx.holderId);
+      const d = await dispatch(tx, other.shipmentId, { dispatchedAt: new Date(Date.now() - 3 * HOUR) });
+      await manager(tx).record(
+        { holderId: ctx.holderId, dispatchAttemptIds: [d.attemptId] },
+        `k-${randomUUID()}`,
+        actor,
+        at,
+      );
+      const [h] = await tx
+        .select({ id: wmsTables.consignmentWaybillHandovers.id })
+        .from(wmsTables.consignmentWaybillHandovers)
+        .where(eq(wmsTables.consignmentWaybillHandovers.shipmentId, other.shipmentId));
+      await tx
+        .insert(wmsTables.consignmentWaybillHandoverOrders)
+        .values({ handoverId: h.id, salesOrderId: ctx.salesOrderId });
+      return { shipmentId: other.shipmentId, trackingNo: d.trackingNo };
+    }
+
+    it('조회 응답: 같은 번호를 여러 번 기록해도 (상자, 출고)마다 한 줄만 읽고, 옛 번호만 알린 상자는 가장 늦은 옛 기록으로 정정 필요다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, holderId } = await consignment(tx);
+        const box = await seedBox(tx, warehouseId, holderId, holderId);
+        const old = await dispatch(tx, box.shipmentId, { dispatchedAt: new Date(Date.now() - 2 * HOUR) });
+        const actors = Array.from({ length: 6 }, () => ({ id: randomUUID(), roles: [] }));
+        for (const [i, a] of actors.entries()) {
+          const at = new Date(Date.UTC(2026, 0, 5, 3, i));
+          await manager(tx).record({ holderId, dispatchAttemptIds: [old.attemptId] }, `k-${randomUUID()}`, a, at);
+        }
+        await recallAndRedispatch(tx, box.shipmentId, old.attemptId);
+
+        const own = (await new ConsignmentHandoverViewReader().forPage(tx, new Map([[box.shipmentId, []]]))).own;
+        expect(own).toHaveLength(1);
+        const out = await reader(tx).forHolder(holderId, recent(), tx);
+        expect(out.shipments[0].handover).toEqual({
+          state: 'correction_needed',
+          lastOld: {
+            dispatchAttemptId: old.attemptId,
+            trackingNo: old.trackingNo,
+            handedOverAt: new Date(Date.UTC(2026, 0, 5, 3, 5)),
+            recordedBy: actors[5].id,
+          },
+        });
+      });
+    });
+
+    it('조회 응답: 같은 주문 다른 상자 기록은 상한까지 싣고, 넘으면 가장 늦은 것만 남기며 넘쳤다고 표시한다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, holderId } = await consignment(tx);
+        const box = await seedBox(tx, warehouseId, holderId, holderId);
+        await dispatch(tx, box.shipmentId);
+        const ctx = { warehouseId, holderId, salesOrderId: box.salesOrderId };
+        const others: { shipmentId: string; trackingNo: string }[] = [];
+        for (let i = 0; i < SAME_ORDER_HANDOVER_LIMIT; i++) {
+          others.push(await sameOrderBoxRecordedAt(tx, ctx, new Date(Date.UTC(2026, 0, 5, 3, i))));
+        }
+        const mine = async () =>
+          (await reader(tx).forHolder(holderId, recent(), tx)).shipments.find((s) => s.shipmentId === box.shipmentId);
+
+        const atLimit = await mine();
+        expect(atLimit?.sameOrderHandovers.map((h) => h.trackingNo)).toEqual(others.map((o) => o.trackingNo));
+        expect(atLimit?.sameOrderHandoversTruncated).toBe(false);
+
+        for (let i = 0; i < 2; i++) {
+          others.push(await sameOrderBoxRecordedAt(tx, ctx, new Date(Date.UTC(2026, 0, 5, 4, i))));
+        }
+        const over = await mine();
+        // 가장 오래된 두 상자가 빠지고 늦은 10건이 알린 시각 순으로 남는다
+        expect(over?.sameOrderHandovers.map((h) => h.trackingNo)).toEqual(others.slice(2).map((o) => o.trackingNo));
+        expect(over?.sameOrderHandoversTruncated).toBe(true);
       });
     });
   });

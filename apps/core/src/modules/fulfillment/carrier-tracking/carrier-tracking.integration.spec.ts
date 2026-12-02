@@ -32,7 +32,7 @@ import { CarrierTrackingChecker } from './carrier-tracking.checker';
 import { CarrierTrackingManager } from './carrier-tracking.manager';
 import { CarrierTrackingReader } from './carrier-tracking.reader';
 import { CarrierTrackingService } from './carrier-tracking.service';
-import { ConsignmentHandoverDrizzleStore } from './consignment-handover.store';
+import { ConsignmentHandoverViewReader } from './consignment-handover-view.reader';
 import { ConsignmentWaybillReader } from './consignment-waybill.reader';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -108,7 +108,7 @@ describeIfDb('택배사 접수 대사 (DB integration)', () => {
     const service = new CarrierTrackingService(
       reader,
       manager,
-      new ConsignmentWaybillReader(dbService, new ConsignmentHandoverDrizzleStore()),
+      new ConsignmentWaybillReader(dbService, new ConsignmentHandoverViewReader()),
     );
     const poller = new CarrierTrackingPoller(dbService, checker, gate);
     return { gateway, checker, reader, manager, service, poller, dbService };
