@@ -17,6 +17,7 @@ import { LineCompositionManager } from '../../product-matching/line-composition/
 import { CustomerReturnManager } from './customer-return.manager';
 import { CustomerExchangeReleaser } from './customer-exchange.releaser';
 import { ExchangeShipmentOpener } from '../../fulfillment/exchange-shipment/exchange-shipment-opener';
+import { markLineAsExtraSend } from '../../fulfillment/services/__support__/sellmate-handed-over-fixtures';
 import { exchangeBoxOf } from './__support__/exchange-box';
 
 /**
@@ -380,6 +381,22 @@ describeIfDb('교환 상자 계획·출고 (K8 PR11 C1)', () => {
       const { shipmentId } = await planAndDispatch(tx, w, s);
 
       await expectExchangeDispatchFacts(tx, s, shipmentId, 2);
+    });
+  });
+
+  it('dispatches a core-added line without channel identity', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = await seedWorld(tx);
+      const s = await seedExchange(tx, w);
+      expect(await releaser.release(tx, { customerReturnId: s.customerReturnId, actorId: actor.id })).toBe(true);
+      const opened = await exchangeBoxOf(tx, s.salesOrderId);
+      // 같은 상자의 줄을 «보낼 것 더하기»(sample)로 바꾼다 — 교환 표시도 채널 품목 번호도 없는 core 가 더한 줄
+      await markLineAsExtraSend(tx, opened.lines[0].id, 'sample');
+
+      const { shipmentId } = await planAndDispatch(tx, w, s);
+
+      await expectExchangeDispatchFacts(tx, s, shipmentId, 2);
+      expect((await exchangeBoxOf(tx, s.salesOrderId)).lines[0].channelOrderItemId).toBeNull();
     });
   });
 

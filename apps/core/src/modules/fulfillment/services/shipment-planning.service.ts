@@ -2123,6 +2123,7 @@ export class ShipmentPlanningService {
       channelOrderItemId: string | null;
       channelProductId: string | null;
       exchangeReturnLineId: string | null;
+      extraSendReason: string | null;
     }>
   > {
     const ids = uniqueSorted(lines.flatMap((line) => (line.salesOrderLineId ? [line.salesOrderLineId] : [])));
@@ -2139,7 +2140,8 @@ export class ShipmentPlanningService {
              so.display_order_no AS "displayOrderNo",
              sol.channel_order_item_id AS "channelOrderItemId",
              sol.channel_product_id AS "channelProductId",
-             sol.exchange_return_line_id::text AS "exchangeReturnLineId"
+             sol.exchange_return_line_id::text AS "exchangeReturnLineId",
+             sol.extra_send_reason AS "extraSendReason"
         FROM sales_order_lines sol
         JOIN sales_orders so ON so.id = sol.sales_order_id
        WHERE sol.id::text IN (${idList})
@@ -2154,6 +2156,7 @@ export class ShipmentPlanningService {
       channelOrderItemId: string | null;
       channelProductId: string | null;
       exchangeReturnLineId: string | null;
+      extraSendReason: string | null;
     }>;
   }
 

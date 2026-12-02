@@ -1,8 +1,8 @@
-import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, or } from 'drizzle-orm';
 import { DbTx, wmsTables } from '../../../inventory/schema/inventory.schema';
 
 /**
- * 판매주문의 교환 줄(K8 PR11)과 그 줄로 열린 교환 상자 — FOI·상자·상자 줄·확정 예약 합. 교환 상자 열기를 부르는 스펙들이 같이 쓴다.
+ * 판매주문의 교환 줄(K8 PR11)·보낼 것 더하기 줄(core 가 더한 줄)과 그 줄로 열린 교환 상자 — FOI·상자·상자 줄·확정 예약 합. 교환 상자 열기를 부르는 스펙들이 같이 쓴다.
  */
 export async function exchangeBoxOf(tx: DbTx, salesOrderId: string) {
   const lines = await tx
@@ -11,7 +11,10 @@ export async function exchangeBoxOf(tx: DbTx, salesOrderId: string) {
     .where(
       and(
         eq(wmsTables.salesOrderLines.salesOrderId, salesOrderId),
-        isNotNull(wmsTables.salesOrderLines.exchangeReturnLineId),
+        or(
+          isNotNull(wmsTables.salesOrderLines.exchangeReturnLineId),
+          isNotNull(wmsTables.salesOrderLines.extraSendReason),
+        ),
       ),
     );
   const items =
