@@ -1303,6 +1303,13 @@
       "when": 1796179621441,
       "tag": "20261202024631_stock-hold-state",
       "breakpoints": true
+    },
+    {
+      "idx": 186,
+      "version": "7",
+      "when": 1796191715353,
+      "tag": "20261202060835_add-consignment-waybill-handovers",
+      "breakpoints": true
     }
   ]
 }
