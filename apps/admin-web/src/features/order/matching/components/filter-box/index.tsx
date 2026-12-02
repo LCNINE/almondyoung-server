@@ -9,7 +9,7 @@ import {
   FormInput,
   FormCheckbox,
   FormRadioGroup,
-  FormDateRangePicker
+  FormDateRangePicker,
 } from '@/components/common';
 import { Button } from '@/components/common/button';
 import { dateKeyOf, dateOfKey } from '../../lib/date-key';
@@ -64,7 +64,9 @@ export function FilterBox() {
                 placeholder="판매처 전체"
                 value={filters.sellerCategory || 'all'}
                 onValueChange={(value) =>
-                  setFilters({ sellerCategory: value === 'all' ? undefined : value })
+                  setFilters({
+                    sellerCategory: value === 'all' ? undefined : value,
+                  })
                 }
                 className="w-[220px]"
               />
@@ -82,7 +84,9 @@ export function FilterBox() {
               <FormRadioGroup
                 options={DATE_TYPE_OPTIONS}
                 value={filters.dateType}
-                onValueChange={(value) => setFilters({ dateType: value as 'today' | 'custom' })}
+                onValueChange={(value) =>
+                  setFilters({ dateType: value as 'today' | 'custom' })
+                }
                 orientation="horizontal"
               />
               {filters.dateType === 'custom' && (
@@ -90,14 +94,20 @@ export function FilterBox() {
                   value={
                     filters.startDate || filters.endDate
                       ? {
-                          from: filters.startDate ? dateOfKey(filters.startDate) : undefined,
-                          to: filters.endDate ? dateOfKey(filters.endDate) : undefined,
+                          from: filters.startDate
+                            ? dateOfKey(filters.startDate)
+                            : undefined,
+                          to: filters.endDate
+                            ? dateOfKey(filters.endDate)
+                            : undefined,
                         }
                       : undefined
                   }
                   onChange={(range) =>
                     setFilters({
-                      startDate: range?.from ? dateKeyOf(range.from) : undefined,
+                      startDate: range?.from
+                        ? dateKeyOf(range.from)
+                        : undefined,
                       endDate: range?.to ? dateKeyOf(range.to) : undefined,
                     })
                   }
@@ -114,13 +124,18 @@ export function FilterBox() {
             className="items-start"
             labelClassName="w-[90px] pt-1.5"
           >
-            <div className="flex gap-2.5 flex-1">
+            <div className="flex flex-wrap gap-2.5 flex-1">
               <FormSelect
                 options={KEYWORD_TYPE_OPTIONS}
                 placeholder="판매처 상품명"
                 value={filters.keywordType}
                 onValueChange={(value) =>
-                  setFilters({ keywordType: value as 'sellerProductName' | 'orderNumber' | 'customerName' })
+                  setFilters({
+                    keywordType: value as
+                      | 'sellerProductName'
+                      | 'orderNumber'
+                      | 'customerName',
+                  })
                 }
                 className="w-[136px]"
               />
@@ -129,27 +144,39 @@ export function FilterBox() {
                 value={filters.keyword || ''}
                 onChange={(e) => setFilters({ keyword: e.target.value })}
                 onKeyDown={handleKeyDown}
-                className="flex-1"
+                className="min-w-[200px] flex-1"
               />
             </div>
           </FormField>
+          {filters.keywordType === 'orderNumber' && (
+            <p className="pl-[90px] text-xs text-gray-600">
+              주문번호 검색은 날짜·매칭완료 제외·발송완료 제외 조건을 적용하지
+              않습니다.
+            </p>
+          )}
 
           {/* 체크박스들 */}
           <div className="flex items-center gap-6 pl-[90px]">
             <FormCheckbox
               label="매칭완료 제외"
               checked={filters.excludeMatched}
-              onCheckedChange={(checked) => setFilters({ excludeMatched: !!checked })}
+              onCheckedChange={(checked) =>
+                setFilters({ excludeMatched: !!checked })
+              }
             />
             <FormCheckbox
               label="취소주문 표시"
               checked={filters.showCanceledOrders}
-              onCheckedChange={(checked) => setFilters({ showCanceledOrders: !!checked })}
+              onCheckedChange={(checked) =>
+                setFilters({ showCanceledOrders: !!checked })
+              }
             />
             <FormCheckbox
               label="발송완료 건 제외"
               checked={filters.excludeShipped}
-              onCheckedChange={(checked) => setFilters({ excludeShipped: !!checked })}
+              onCheckedChange={(checked) =>
+                setFilters({ excludeShipped: !!checked })
+              }
             />
           </div>
         </div>
@@ -161,7 +188,7 @@ export function FilterBox() {
           onClick={handleSearch}
           variant="primary"
           size="lg"
-          className="px-8"
+          className="shrink-0 whitespace-nowrap px-8"
         >
           검색
         </Button>

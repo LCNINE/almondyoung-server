@@ -41,6 +41,9 @@ function MatchingContent() {
   }, [appliedFilters]);
 
   const serverQuery = useMemo(() => {
+    const keyword = appliedFilters.keyword?.trim() || undefined;
+    const isOrderNumberSearch =
+      appliedFilters.keywordType === 'orderNumber' && !!keyword;
     const salesChannel =
       appliedFilters.sellerCategory && appliedFilters.sellerCategory !== 'all'
         ? (CATEGORY_TO_CHANNEL[appliedFilters.sellerCategory] ??
@@ -50,23 +53,27 @@ function MatchingContent() {
     let startDate: string | undefined;
     let endDate: string | undefined;
 
-    if (appliedFilters.dateType === 'today') {
+    if (!isOrderNumberSearch && appliedFilters.dateType === 'today') {
       const today = kstToday();
       startDate = today;
       endDate = today;
-    } else if (appliedFilters.dateType === 'custom') {
+    } else if (!isOrderNumberSearch && appliedFilters.dateType === 'custom') {
       startDate = appliedFilters.startDate;
       endDate = appliedFilters.endDate;
     }
 
     return {
-      excludeMatched: appliedFilters.excludeMatched || undefined,
-      excludeShipped: appliedFilters.excludeShipped || undefined,
+      excludeMatched: isOrderNumberSearch
+        ? undefined
+        : appliedFilters.excludeMatched || undefined,
+      excludeShipped: isOrderNumberSearch
+        ? undefined
+        : appliedFilters.excludeShipped || undefined,
       salesChannel,
       startDate,
       endDate,
-      keyword: appliedFilters.keyword || undefined,
-      keywordType: appliedFilters.keyword
+      keyword,
+      keywordType: keyword
         ? KEYWORD_TYPE_MAP[appliedFilters.keywordType]
         : undefined,
       limit: LIMIT,
