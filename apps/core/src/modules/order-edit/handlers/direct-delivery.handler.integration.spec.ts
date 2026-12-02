@@ -457,4 +457,37 @@ describeIfDb('DirectDeliveryEditHandler', () => {
       expect(boxes.filter((b) => b.supplierId === supplierId && b.status !== 'superseded')).toHaveLength(1);
     });
   });
+
+  it('shows the tracking number the way the kernel normalizes it', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { box, supplierId } = await seedBox(tx, wired);
+      const edit = {
+        kind: 'direct_delivery' as const,
+        shipmentId: box.shipmentId,
+        supplierId,
+        carrier: 'HANJIN' as const,
+        trackingNo: ' ab-12 3 ',
+      };
+      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      expect(seen.allowed).toBe(true);
+      expect(seen.effects).toContainEqual({ text: '송장 HANJIN AB123 로 바로 발송합니다', tone: 'neutral' });
+    });
+  });
+
+  it('refuses a box that only opened for this order and holds none of its lines', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { world, box, supplierId } = await seedBox(tx, wired);
+      const mine = await addOrder(tx, wired, world, { qty: 1, discoveredAt: '2026-01-02T00:00:00Z' });
+      await tx
+        .update(wmsTables.shipments)
+        .set({ openedForFulfillmentOrderId: mine.fulfillmentOrderId })
+        .where(eq(wmsTables.shipments.id, box.shipmentId));
+      const edit = { kind: 'direct_delivery' as const, shipmentId: box.shipmentId, supplierId };
+      const seen = await manager.preview(mine.salesOrderId, edit, tx);
+      expect(seen.allowed).toBe(false);
+      expect(seen.refusal?.code).toBe('ORDER_EDIT_TARGET_NOT_IN_ORDER');
+    });
+  });
 });

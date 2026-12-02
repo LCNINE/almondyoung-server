@@ -57,7 +57,10 @@ export class DirectDeliveryDispatchEditHandler implements OrderEditHandler<'dire
     edit: OrderEditInputOf<'direct_delivery_dispatch'>,
   ): Promise<HandlerPreview> {
     if (!(await this.targets.shipmentInOrder(tx, salesOrderId, edit.shipmentId))) return NOT_IN_ORDER;
-    const blocked = directBlockerRefusal(dispatchBlockers(await loadDirectDeliveryFacts(tx, edit.shipmentId)));
+    const facts = await loadDirectDeliveryFacts(tx, edit.shipmentId);
+    const blocked = directBlockerRefusal(dispatchBlockers(facts), 'dispatch', {
+      supplierBox: facts.box.supplierId !== null,
+    });
     if (blocked) return { refusal: blocked };
     const [version] = await this.targets.shipmentVersions(tx, [edit.shipmentId]);
     return {
@@ -125,7 +128,9 @@ export class DirectDeliveryReturnEditHandler implements OrderEditHandler<'direct
   ): Promise<HandlerPreview> {
     if (!(await this.targets.shipmentInOrder(tx, salesOrderId, edit.shipmentId))) return NOT_IN_ORDER;
     const facts = await loadDirectDeliveryFacts(tx, edit.shipmentId);
-    const blocked = directBlockerRefusal(returnBlockers(facts));
+    const blocked = directBlockerRefusal(returnBlockers(facts), 'return', {
+      supplierBox: facts.box.supplierId !== null,
+    });
     if (blocked) return { refusal: blocked };
     const [version] = await this.targets.shipmentVersions(tx, [edit.shipmentId]);
     const effects: OrderEditEffect[] = [{ text: '창고 출고로 되돌립니다 — 재고를 다시 배정합니다', tone: 'neutral' }];

@@ -12,6 +12,7 @@ import {
   makeConsolidationService,
   makeDb,
   makeDbService,
+  pendingConsolidationBlockedByWaybill,
   wireLogistics,
   Wired,
 } from '../../fulfillment/services/__support__';
@@ -187,6 +188,55 @@ describeIfDb('ConsolidateEditHandler', () => {
       const { wired, manager } = wire(tx);
       const { a, b } = await twoOrders(tx, wired);
       const seen = await manager.preview(a.salesOrderId, editOf(a.shipment.id, [b.shipment.id, a.shipment.id]), tx);
+      expect(seen.allowed).toBe(false);
+      expect(seen.refusal?.code).toBe('ORDER_EDIT_BLOCKED');
+    });
+  });
+
+  it('refuses a box that is already the source of a deferred merge', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const pending = await pendingConsolidationBlockedByWaybill(
+        tx,
+        wired,
+        makeConsolidationService(makeDbService(db), wired),
+      );
+      const seen = await manager.preview(
+        pending.first.salesOrderId,
+        editOf(pending.first.shipment.id, [pending.second.shipment.id]),
+        tx,
+      );
+      expect(seen.allowed).toBe(false);
+      expect(seen.refusal?.code).toBe('ORDER_EDIT_BOX_IN_WORK');
+      expect(seen.refusal?.message).toContain('이미 합치기를 기다리는 상자');
+    });
+  });
+
+  it('refuses an entry box that already shipped', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { a, b } = await twoOrders(tx, wired);
+      await tx.update(wmsTables.shipments).set({ status: 'shipped' }).where(eq(wmsTables.shipments.id, a.shipment.id));
+      const seen = await manager.preview(a.salesOrderId, editOf(a.shipment.id, [b.shipment.id]), tx);
+      expect(seen.allowed).toBe(false);
+      expect(seen.refusal?.code).toBe('ORDER_EDIT_BOX_NOT_DRAFT');
+    });
+  });
+
+  it('refuses an entry box that is a supplier box', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { a, b } = await twoOrders(tx, wired);
+      const [supplier] = await tx
+        .insert(wmsTables.suppliers)
+        .values({ name: `it-consolidate-${randomUUID().slice(0, 8)}` })
+        .returning({ id: wmsTables.suppliers.id });
+      const supplierId = supplier.id;
+      await tx
+        .update(wmsTables.shipments)
+        .set({ supplierId, warehouseId: null })
+        .where(eq(wmsTables.shipments.id, a.shipment.id));
+      const seen = await manager.preview(a.salesOrderId, editOf(a.shipment.id, [b.shipment.id]), tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_BLOCKED');
     });

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import type { Permission } from '@app/authorization';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
+import { normalizeTrackingNo } from '../../fulfillment/supplier-shipment/supplier-dispatch';
 import { ShipmentPlanningService } from '../../fulfillment/services/shipment-planning.service';
 import { OneOrderDirectManager } from '../../fulfillment/supplier-shipment/one-order-direct/one-order-direct.manager';
 import {
@@ -42,6 +43,10 @@ function planHandover(
     : lines
         .filter((line) => line.salesOrderId === salesOrderId)
         .map((line) => ({ shipmentLineId: line.id, qty: line.qty }));
+  // 이 주문의 줄이 하나도 없으면 넘길 것이 없다 — 상자가 이 주문을 위해 열렸을 뿐인 경우
+  if (!explicit && moves.length === 0) {
+    return { refusal: { code: 'ORDER_EDIT_TARGET_NOT_IN_ORDER', message: '이 주문의 상자 줄이 아닙니다' } };
+  }
   const refusal = moveRefusal(lines, salesOrderId, moves, { supplierBox: false });
   if (refusal === null) return { refusal: null, whole: false, moves };
   // 고른 줄이 상자의 모든 줄을 전량 덮는다 — 앞선 판정(중복·남의 줄·수량)은 모두 통과한 뒤다
@@ -74,7 +79,9 @@ export class DirectDeliveryEditHandler implements OrderEditHandler<'direct_deliv
       return { refusal: { code: 'ORDER_EDIT_BLOCKED', message: '없는 공급처입니다' } };
     }
     const facts = await loadDirectDeliveryFacts(tx, edit.shipmentId);
-    const blocked = directBlockerRefusal(takeoverBlockers(facts));
+    const blocked = directBlockerRefusal(takeoverBlockers(facts), 'takeover', {
+      supplierBox: facts.box.supplierId !== null,
+    });
     if (blocked) return { refusal: blocked };
 
     const lines = await this.targets.linesOfShipment(tx, edit.shipmentId);
@@ -114,7 +121,10 @@ export class DirectDeliveryEditHandler implements OrderEditHandler<'direct_deliv
       effects.push({ text: `창고 예약 ${released}개를 다른 주문에 돌립니다`, tone: 'loss' });
     }
     if (edit.carrier && edit.trackingNo) {
-      effects.push({ text: `송장 ${edit.carrier} ${edit.trackingNo} 로 바로 발송합니다`, tone: 'neutral' });
+      effects.push({
+        text: `송장 ${edit.carrier} ${normalizeTrackingNo(edit.trackingNo)} 로 바로 발송합니다`,
+        tone: 'neutral',
+      });
     }
     const [version] = await this.targets.shipmentVersions(tx, [edit.shipmentId]);
     return {

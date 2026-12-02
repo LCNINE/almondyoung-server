@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { ConfigService } from '@nestjs/config';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { DbService } from '@app/db';
 import { createCheckpointsForTesting } from '@app/authorization';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
@@ -85,6 +85,43 @@ describeIfDb('RecipientEditHandler', () => {
       .set({ recipientSnapshot: ADDRESS_A })
       .where(eq(wmsTables.shipments.id, box.shipmentId));
     return box;
+  }
+
+  /** 같은 주문의 줄 하나를 입점사에 넘긴 상자로 둔다 — 이 상자의 배송지는 우리가 바꾸지 못한다 */
+  async function addHandedOffBox(tx: DbTx, box: Box): Promise<string> {
+    const [line] = await tx
+      .select({
+        itemId: wmsTables.shipmentLines.fulfillmentOrderItemId,
+        skuId: wmsTables.shipmentLines.skuId,
+      })
+      .from(wmsTables.shipmentLines)
+      .where(eq(wmsTables.shipmentLines.id, box.lineId));
+    const [supplier] = await tx
+      .insert(wmsTables.suppliers)
+      .values({ name: `it-recipient-${randomUUID().slice(0, 8)}` })
+      .returning({ id: wmsTables.suppliers.id });
+    const [handoff] = await tx
+      .insert(wmsTables.supplierHandoffs)
+      .values({ supplierId: supplier.id, createdBy: 'it' })
+      .returning({ id: wmsTables.supplierHandoffs.id });
+    const [supplierBox] = await tx
+      .insert(wmsTables.shipments)
+      .values({
+        supplierId: supplier.id,
+        supplierHandoffId: handoff.id,
+        status: 'draft',
+        recipientSnapshot: ADDRESS_A,
+      })
+      .returning({ id: wmsTables.shipments.id });
+    await tx
+      .insert(wmsTables.shipmentLines)
+      .values({ shipmentId: supplierBox.id, fulfillmentOrderItemId: line.itemId, skuId: line.skuId, qty: 1 });
+    // 항목 수량 = 상자 줄 합 불변식을 지킨다
+    await tx
+      .update(wmsTables.fulfillmentOrderItems)
+      .set({ qty: sql`${wmsTables.fulfillmentOrderItems.qty} + 1` })
+      .where(eq(wmsTables.fulfillmentOrderItems.id, line.itemId));
+    return supplierBox.id;
   }
 
   async function shipmentOf(tx: DbTx, shipmentId: string) {
@@ -378,6 +415,42 @@ describeIfDb('RecipientEditHandler', () => {
       const seen = await manager.preview(box.salesOrderId, editOf({ ...ADDRESS_A, phone: ` ${ADDRESS_A.phone} ` }), tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_NOTHING_TO_CHANGE');
+    });
+  });
+
+  it('skips boxes handed to a supplier and changes the warehouse box', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const box = await seedBox(tx, wired);
+      const supplierBoxId = await addHandedOffBox(tx, box);
+      const edit = editOf(ADDRESS_B);
+      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      expect(seen.allowed).toBe(true);
+      expect(seen.effects).toContainEqual({
+        text: '입점사에 넘긴 상자 1개는 바뀌지 않습니다. 입점사에 직접 알리세요',
+        tone: 'loss',
+      });
+      await manager.apply(
+        { salesOrderId: box.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        'k-recipient-handed-off',
+        MASTER,
+        tx,
+      );
+      expect((await shipmentOf(tx, box.shipmentId)).recipientSnapshot).toMatchObject({ phone: ADDRESS_B.phone });
+      expect((await shipmentOf(tx, supplierBoxId)).recipientSnapshot).toMatchObject({ phone: ADDRESS_A.phone });
+    });
+  });
+
+  it('refuses when every live box was handed to a supplier', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const box = await seedBox(tx, wired);
+      await addHandedOffBox(tx, box);
+      await tx.update(wmsTables.shipments).set({ status: 'shipped' }).where(eq(wmsTables.shipments.id, box.shipmentId));
+      const seen = await manager.preview(box.salesOrderId, editOf(ADDRESS_B), tx);
+      expect(seen.allowed).toBe(false);
+      expect(seen.refusal?.code).toBe('ORDER_EDIT_BLOCKED');
+      expect(seen.refusal?.message).toContain('입점사');
     });
   });
 });

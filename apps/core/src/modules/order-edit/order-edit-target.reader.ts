@@ -6,6 +6,7 @@ import {
   assertShipmentHasNoCustodyOrActiveWork,
   loadShipmentAggregate,
 } from '../fulfillment/services/shipment-aggregate';
+import type { EligibilityLine } from '../fulfillment/services/consolidation-eligibility';
 import type { OrderEditRefusal } from './order-edit.types';
 
 /** 상자 줄 하나 — 편집 처리기가 읽는 모양 */
@@ -110,6 +111,50 @@ export class OrderEditTargetReader {
       .where(and(eq(wmsTables.shipments.id, shipmentId), eq(wmsTables.fulfillmentOrders.salesOrderId, salesOrderId)))
       .limit(1);
     return Boolean(byOpened);
+  }
+
+  /**
+   * 합치기 출발 상자의 판정 재료 — 상태·입점사 상자 여부·줄 별 «창고 직접 출고 여부»(커널 `consolidate` 의 첫 판정이 보는 값).
+   * 상자가 없으면 null, 줄이 없으면 lines 가 빈 배열이다.
+   */
+  async consolidationEntryFacts(
+    tx: DbTx,
+    shipmentId: string,
+  ): Promise<{
+    status: string;
+    supplierId: string | null;
+    shippingProfileId: string | null;
+    lines: EligibilityLine[];
+  } | null> {
+    const [shipment] = await tx
+      .select({
+        status: wmsTables.shipments.status,
+        supplierId: wmsTables.shipments.supplierId,
+        shippingProfileId: wmsTables.shipments.shippingProfileId,
+      })
+      .from(wmsTables.shipments)
+      .where(eq(wmsTables.shipments.id, shipmentId))
+      .limit(1);
+    if (!shipment) return null;
+    const lines = await tx
+      .select({
+        salesOrderId: wmsTables.fulfillmentOrders.salesOrderId,
+        fulfillmentMode: wmsTables.fulfillmentOrders.fulfillmentMode,
+        skuStockType: wmsTables.skus.stockType,
+        skuProfileId: wmsTables.skus.deliveryProfileId,
+      })
+      .from(wmsTables.shipmentLines)
+      .innerJoin(
+        wmsTables.fulfillmentOrderItems,
+        eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+      )
+      .innerJoin(
+        wmsTables.fulfillmentOrders,
+        eq(wmsTables.fulfillmentOrders.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId),
+      )
+      .innerJoin(wmsTables.skus, eq(wmsTables.skus.id, wmsTables.shipmentLines.skuId))
+      .where(eq(wmsTables.shipmentLines.shipmentId, shipmentId));
+    return { ...shipment, lines };
   }
 
   /** 상자들의 상태·버전 — 지문 재료. id 순으로 정렬한다 */

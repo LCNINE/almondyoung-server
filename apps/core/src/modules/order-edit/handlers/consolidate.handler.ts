@@ -5,6 +5,7 @@ import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import type { ConsolidationOptionDto } from '../../fulfillment/dto/consolidation.dto';
 import { ConsolidationOptionsReader } from '../../fulfillment/services/consolidation-options.reader';
 import { ConsolidationService } from '../../fulfillment/services/consolidation.service';
+import { linesAreInHouse } from '../../fulfillment/services/consolidation-eligibility';
 import { loadSellmateShipmentIds } from '../../fulfillment/services/sellmate-handed-over-shipments';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
 import type {
@@ -14,6 +15,7 @@ import type {
   OrderEditEffect,
   OrderEditHandler,
   OrderEditInputOf,
+  OrderEditRefusal,
 } from '../order-edit.types';
 
 type ConsolidateEdit = OrderEditInputOf<'consolidate'>;
@@ -40,6 +42,8 @@ export class ConsolidateEditHandler implements OrderEditHandler<'consolidate'> {
     if (!(await this.targets.shipmentInOrder(tx, salesOrderId, edit.shipmentId))) {
       return { refusal: { code: 'ORDER_EDIT_TARGET_NOT_IN_ORDER', message: '이 주문의 상자가 아닙니다' } };
     }
+    const entryRefusal = await this.entryBoxRefusal(tx, edit.shipmentId);
+    if (entryRefusal) return { refusal: entryRefusal };
     const chosen = edit.withShipmentIds;
     if (chosen.includes(edit.shipmentId) || new Set(chosen).size !== chosen.length) {
       return {
@@ -127,6 +131,32 @@ export class ConsolidateEditHandler implements OrderEditHandler<'consolidate'> {
       relatedOrders: others.map((salesOrderId) => ({ salesOrderId, deltas, links })),
       amendmentId: null,
     };
+  }
+
+  /**
+   * 보고 있는 상자가 합치기의 출발이 될 수 있나 — 커널의 첫 판정(`assertInitialSourceStatusesSafe`·창고 직접 출고 여부)과 같은 기준.
+   * 후보 상자는 `findOptions` 가 거르지만 출발 상자는 그대로 돌려주므로 여기서 본다.
+   */
+  private async entryBoxRefusal(tx: DbTx, shipmentId: string): Promise<OrderEditRefusal | null> {
+    const facts = await this.targets.consolidationEntryFacts(tx, shipmentId);
+    if (!facts || facts.lines.length === 0) {
+      return { code: 'ORDER_EDIT_BLOCKED', message: '합칠 줄이 없는 상자입니다' };
+    }
+    const shipment = facts;
+    const lines = facts.lines;
+    if (shipment.status === 'recovery_required') {
+      return { code: 'ORDER_EDIT_BOX_IN_WORK', message: '이미 합치기를 기다리는 상자입니다. 끝난 뒤 다시 하세요' };
+    }
+    if (shipment.status !== 'draft' && shipment.status !== 'planned') {
+      return {
+        code: 'ORDER_EDIT_BOX_NOT_DRAFT',
+        message: '아직 나가지 않은 상자만 합칠 수 있습니다. 출고 준비에서 빼기로 되돌린 뒤 다시 하세요',
+      };
+    }
+    if (shipment.supplierId !== null || !linesAreInHouse(lines, shipment.shippingProfileId)) {
+      return { code: 'ORDER_EDIT_BLOCKED', message: '입점사 직배 상품이 있는 상자는 합칠 수 없습니다' };
+    }
+    return null;
   }
 
   /** 고객에게 보이는 주문번호 — 없으면 채널 주문번호 */

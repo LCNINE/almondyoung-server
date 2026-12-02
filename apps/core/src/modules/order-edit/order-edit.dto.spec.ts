@@ -147,9 +147,40 @@ describe('order edit DTO — consolidate', () => {
       expect(await errorsOf({ ...base, carrier: 'HANJIN' })).toBeGreaterThan(0);
     });
 
+    it('rejects a tracking number that has nothing but dashes and spaces', async () => {
+      for (const trackingNo of ['-', '- -', '   ', '---']) {
+        expect(await errorsOf({ ...base, carrier: 'HANJIN', trackingNo })).toBeGreaterThan(0);
+      }
+      expect(await errorsOf({ ...base, carrier: 'HANJIN', trackingNo: '1234-5678' })).toBe(0);
+    });
+
     it('rejects empty moves and a zero quantity', async () => {
       expect(await errorsOf({ ...base, moves: [] })).toBeGreaterThan(0);
       expect(await errorsOf({ ...base, moves: [{ shipmentLineId: ID, qty: 0 }] })).toBeGreaterThan(0);
     });
+  });
+});
+
+describe('order edit DTO — direct_delivery_dispatch', () => {
+  const base = { kind: 'direct_delivery_dispatch', shipmentId: ID, carrier: 'HANJIN' };
+
+  it('rejects a tracking number that has nothing but dashes and spaces', async () => {
+    expect(await errorsOf({ ...base, trackingNo: 'T1' })).toBe(0);
+    for (const trackingNo of ['-', '- -', '   ']) {
+      expect(await errorsOf({ ...base, trackingNo })).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('order edit DTO — apply reason length', () => {
+  const base = { salesOrderId: ID, edit: { kind: 'split_unreserved', shipmentId: ID }, previewToken: 'abc' };
+
+  it('limits reason to 480 characters so the direct takeover prefix still fits varchar(500)', async () => {
+    expect(
+      await validate(plainToInstance(OrderEditApplyRequestDto, { ...base, reason: '가'.repeat(480) })),
+    ).toHaveLength(0);
+    expect(
+      (await validate(plainToInstance(OrderEditApplyRequestDto, { ...base, reason: '가'.repeat(481) }))).length,
+    ).toBeGreaterThan(0);
   });
 });

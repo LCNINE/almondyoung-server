@@ -39,7 +39,10 @@ export const ORDER_EDIT_KINDS = [
   'consolidate',
 ] as const;
 
-/** 판별 합집합의 바탕 — `kind` 가 세 종류가 아니면 여기서 걸린다 */
+/** 송장 번호에 하이픈·공백이 아닌 글자가 하나는 있다 — 커널이 정규화(`normalizeTrackingNo`)한 값이 빈 문자열이면 적용에서 400 이 나기 때문 */
+const HAS_TRACKING_CHARACTER = /[^-\s]/;
+
+/** 판별 합집합의 바탕 — `kind` 가 편집 종류가 아니면 여기서 걸린다 */
 export class OrderEditInputBaseDto {
   @ApiProperty({ enum: ORDER_EDIT_KINDS })
   @IsIn(ORDER_EDIT_KINDS)
@@ -159,6 +162,7 @@ export class DirectDeliveryEditDto extends OrderEditInputBaseDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(64)
+  @Matches(HAS_TRACKING_CHARACTER, { message: 'trackingNo must contain more than dashes and spaces' })
   trackingNo?: string;
 }
 
@@ -179,6 +183,7 @@ export class DirectDeliveryDispatchEditDto extends OrderEditInputBaseDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(64)
+  @Matches(HAS_TRACKING_CHARACTER, { message: 'trackingNo must contain more than dashes and spaces' })
   trackingNo: string;
 }
 
@@ -312,6 +317,12 @@ export class OrderEditApplyRequestDto extends ShipmentCommandReasonDto {
   @IsOptional()
   @MaxLength(96)
   declare reasonCode?: string;
+
+  /** `shipment_operations.reason` 이 varchar(500) 이고 줄 직배 넘기기는 «직배로 돌리기 — » 를 앞에 붙인다 */
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(480)
+  declare reason: string;
 
   @ApiProperty()
   @IsUUID()

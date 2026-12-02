@@ -16,7 +16,7 @@ export function sumBySku(rows: SkuQty[]): SkuQty[] {
 const blocked = (message: string): OrderEditRefusal => ({ code: 'ORDER_EDIT_BLOCKED', message });
 
 /**
- * 줄 고르기 공통 판정(나누기·합치기·직배 나누기) — 거절이면 사유, 아니면 null.
+ * 줄 고르기 공통 판정(나누기·직배 넘기기) — 거절이면 사유, 아니면 null.
  * 순수 함수다. «이 주문의 줄인가»는 줄의 `salesOrderId` 로만 가른다(주문이 없는 줄도 이 주문 것이 아니다).
  * 상자에 남는지는 다른 주문 줄까지 센 상자 합으로 본다.
  */

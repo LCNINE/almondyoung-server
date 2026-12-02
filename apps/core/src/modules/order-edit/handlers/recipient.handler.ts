@@ -49,6 +49,8 @@ interface RecipientPlan {
   /** 바뀌는 상자마다 커널에 넘길 스냅샷 — 폼이 안 보여 준 칸(통관 코드 등)은 상자 것을 그대로 둔다 */
   mergedByBox: Map<string, AddressInput>;
   fields: RecipientField[];
+  /** 입점사에 넘겨서 건드리지 않는 상자 수 */
+  handedOff: number;
   fingerprint: unknown;
 }
 
@@ -105,6 +107,12 @@ export class RecipientEditHandler implements OrderEditHandler<'recipient'> {
     if (plan.changedIds.length > 1) {
       effects.push({ text: `상자 ${plan.changedIds.length}개에 함께 적용`, tone: 'neutral' });
     }
+    if (plan.handedOff > 0) {
+      effects.push({
+        text: `입점사에 넘긴 상자 ${plan.handedOff}개는 바뀌지 않습니다. 입점사에 직접 알리세요`,
+        tone: 'loss',
+      });
+    }
     const others = await this.otherOrders(tx, salesOrderId, plan.changedIds);
     if (others.length > 0) {
       effects.push({ text: `함께 담긴 다른 주문 ${others.length}건의 배송지도 바뀝니다`, tone: 'loss' });
@@ -129,6 +137,11 @@ export class RecipientEditHandler implements OrderEditHandler<'recipient'> {
     const versions = new Map(
       (await this.targets.shipmentVersions(tx, plan.changedIds)).map((row) => [row.id, row.manifestVersion]),
     );
+    const manifestVersionOf = (id: string): number => {
+      const version = versions.get(id);
+      if (version === undefined) throw new Error(`order edit: manifest version missing for shipment ${id}`);
+      return version;
+    };
     const operationIds: string[] = [];
     for (const id of plan.changedIds) {
       const result = await this.planning.reviseRecipient(
@@ -139,7 +152,7 @@ export class RecipientEditHandler implements OrderEditHandler<'recipient'> {
           requestChannel: ctx.requestChannel ?? undefined,
           csCaseId: ctx.csCaseId ?? undefined,
           note: ctx.note ?? undefined,
-          expectedManifestVersion: versions.get(id) ?? 1,
+          expectedManifestVersion: manifestVersionOf(id),
           recipientSnapshot: plan.mergedByBox.get(id),
           entrancePassword: edit.entrancePassword,
         },
@@ -175,19 +188,22 @@ export class RecipientEditHandler implements OrderEditHandler<'recipient'> {
     if (live.length === 0) {
       return refuse('ORDER_EDIT_BLOCKED', '배송지를 바꿀 상자가 없습니다 — 출고주문이 아직 없거나 모두 나갔습니다');
     }
-    if (live.some((box) => box.status !== 'draft')) {
+    // 입점사에 넘긴 상자는 우리가 바꿀 수 없다 — 빼고 진행하되 효과로 알린다
+    const handedOff = live.filter((box) => box.supplierHandoffId !== null).length;
+    const targets = live.filter((box) => box.supplierHandoffId === null);
+    if (targets.length === 0) {
+      return refuse('ORDER_EDIT_BLOCKED', '입점사에 이미 넘긴 상자입니다. 입점사에 직접 알리세요');
+    }
+    if (targets.some((box) => box.status !== 'draft')) {
       return refuse(
         'ORDER_EDIT_BOX_NOT_DRAFT',
         '작성 중인 상자만 배송지를 바꿀 수 있습니다. 출고 준비에서 빼기로 작성 중으로 되돌린 뒤 다시 하세요',
       );
     }
-    const boxIds = live.map((box) => box.id);
+    const boxIds = targets.map((box) => box.id);
     const sellmate = await loadSellmateShipmentIds(tx, boxIds);
     if (sellmate.size > 0) {
       return refuse('ORDER_EDIT_BLOCKED', '셀메이트로 내보내는 상자입니다. 셀메이트에서 고치세요');
-    }
-    if (live.some((box) => box.supplierHandoffId !== null)) {
-      return refuse('ORDER_EDIT_BLOCKED', '입점사에 이미 넘긴 상자입니다. 입점사에 직접 알리세요');
     }
     for (const id of boxIds) {
       const inWork = await this.targets.boxWorkRefusal(tx, id);
@@ -221,6 +237,7 @@ export class RecipientEditHandler implements OrderEditHandler<'recipient'> {
     return {
       plan: {
         boxIds,
+        handedOff,
         changedIds,
         mergedByBox,
         fields: RECIPIENT_FIELDS.filter((field) => fieldSet.has(field)),
