@@ -20,7 +20,9 @@ export async function printLabelImages(images: readonly LabelImage[]): Promise<v
     const doc = frame.contentDocument;
     const win = frame.contentWindow;
     if (!doc || !win) throw new Error('인쇄 창을 열 수 없습니다.');
-    await Promise.all(Array.from(doc.images, (img) => img.decode()));
+    await Promise.all(Array.from(doc.images, (img) => img.decode())).catch(() => {
+      throw new Error('라벨 그림을 열지 못했어요. 미리보기를 다시 만든 뒤 인쇄해 주세요.');
+    });
     // print() 는 인쇄 창이 닫힐 때까지 막는 브라우저와 바로 돌아오는 브라우저가 있다 — 닫힌 뒤(afterprint) 지운다.
     win.addEventListener('afterprint', () => frame.remove(), { once: true });
     win.focus();

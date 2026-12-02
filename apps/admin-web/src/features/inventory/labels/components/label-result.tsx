@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { LabelImageBatch } from '@/lib/api/domains/inventory/labels.client';
+import { AFTER_PRINT_HINTS } from '../lib/label-print-document';
 import { printLabelImages } from '../lib/print-labels';
 import { skipReasonText, type SkipContext } from '../lib/skip-reason';
 import { LabelPreview } from './label-preview';
@@ -79,9 +80,14 @@ export function LabelResultView({
         </section>
       ) : null}
       {status?.kind === 'printed' ? (
-        <p role="status" className="text-sm">
-          {`라벨 ${status.labels}장의 인쇄 창을 열었어요. 프린터에서 나왔는지 확인해 주세요.`}
-        </p>
+        <div role="status" className="space-y-1 text-sm">
+          <p>{`라벨 ${status.labels}장의 인쇄 창을 열었어요. 프린터에서 나왔는지 확인해 주세요.`}</p>
+          <ul className="list-disc pl-5 text-muted-foreground">
+            {AFTER_PRINT_HINTS.map((hint) => (
+              <li key={hint}>{hint}</li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       {status?.kind === 'error' ? (
         <p role="alert" className="text-sm text-destructive">
