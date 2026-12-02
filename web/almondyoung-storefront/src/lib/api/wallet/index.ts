@@ -209,6 +209,7 @@ export async function retryInvoicePaymentAction(
     `/v1/me/invoices/${invoiceId}/retry`,
     {
       method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
       withAuth: true,
     }
   )
