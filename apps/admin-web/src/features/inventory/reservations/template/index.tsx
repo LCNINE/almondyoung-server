@@ -6,13 +6,17 @@ import { Header } from '@/components/admin-ui-experimental/common/header/header'
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { parseServerError } from '@/lib/api/server-error';
 import { useReservationSummary } from '@/lib/services/inventory';
-import { ReservationsTable } from '../components/reservations-table';
 import { ReservationSummaryTable } from '../components/summary-table';
 import { SkuReservationSearch } from '../components/sku-reservation-search';
 import { OrderReservationSearch } from '../components/order-reservation-search';
 
 type SearchMode = 'sku' | 'order' | 'summary';
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const WAREHOUSE_ID_GUIDANCE =
+  '창고 ID는 UUID 형식의 내부 번호를 입력해 주세요. 창고 이름은 SKU 검색 탭에서 창고를 선택해 주세요.';
 
 export default function ReservationsTemplate() {
   const [mode, setMode] = useState<SearchMode>('sku');
@@ -20,13 +24,26 @@ export default function ReservationsTemplate() {
   const [summaryWarehouseId, setSummaryWarehouseId] = useState('');
   const [committedSummaryWarehouseId, setCommittedSummaryWarehouseId] =
     useState('');
+  const [summaryInputError, setSummaryInputError] = useState('');
 
-  const { data: summaryData = [], isLoading: isSummaryLoading } =
-    useReservationSummary(committedSummaryWarehouseId);
+  const summaryQuery = useReservationSummary(committedSummaryWarehouseId);
 
   const handleSummarySearch = () => {
-    setCommittedSummaryWarehouseId(summaryWarehouseId);
+    const trimmedId = summaryWarehouseId.trim();
+    if (!UUID_PATTERN.test(trimmedId)) {
+      setCommittedSummaryWarehouseId('');
+      setSummaryInputError(WAREHOUSE_ID_GUIDANCE);
+      return;
+    }
+
+    setSummaryWarehouseId(trimmedId);
+    setSummaryInputError('');
+    setCommittedSummaryWarehouseId(trimmedId);
   };
+
+  const summaryError = summaryQuery.isError
+    ? parseServerError(summaryQuery.error)
+    : null;
 
   return (
     <Container>
@@ -58,14 +75,18 @@ export default function ReservationsTemplate() {
 
         <div className="mt-4">
           {mode === 'summary' && (
-            <div className="flex items-end gap-3 mb-4">
-              <div className="space-y-1">
+            <div className="mb-4 flex flex-wrap items-end gap-3">
+              <div className="w-full space-y-1 sm:w-auto">
                 <Label className="text-xs">창고 ID</Label>
                 <Input
                   value={summaryWarehouseId}
-                  onChange={(e) => setSummaryWarehouseId(e.target.value)}
+                  onChange={(e) => {
+                    setSummaryWarehouseId(e.target.value);
+                    setCommittedSummaryWarehouseId('');
+                    setSummaryInputError('');
+                  }}
                   placeholder="창고 ID 입력"
-                  className="w-64"
+                  className="w-full sm:w-64"
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') handleSummarySearch();
                   }}
@@ -86,10 +107,28 @@ export default function ReservationsTemplate() {
         <OrderReservationSearch />
       </div>
       {mode === 'summary' && (
-        <ReservationSummaryTable
-          data={summaryData}
-          isLoading={isSummaryLoading}
-        />
+        <>
+          {summaryInputError || !committedSummaryWarehouseId ? (
+            <p role="status" className="px-4 text-sm text-muted-foreground">
+              {summaryInputError || WAREHOUSE_ID_GUIDANCE}
+            </p>
+          ) : summaryQuery.isFetching || summaryQuery.isPending ? (
+            <p role="status" className="px-4 text-sm">
+              창고 예약 요약을 조회하고 있습니다.
+            </p>
+          ) : summaryError ? (
+            <p role="alert" className="px-4 text-sm text-destructive">
+              {summaryError.denied
+                ? '창고 예약 요약 조회 권한이 없습니다.'
+                : '창고 예약 요약 조회에 실패했습니다. 다시 검색해 주세요.'}
+            </p>
+          ) : summaryQuery.isSuccess ? (
+            <ReservationSummaryTable
+              data={summaryQuery.data}
+              isLoading={false}
+            />
+          ) : null}
+        </>
       )}
     </Container>
   );
