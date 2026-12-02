@@ -172,6 +172,9 @@ describe('allocation-tier-copy', () => {
 
   it('바꿀 수 없는 까닭', () => {
     expect(tierBlockedText(null)).toBeNull();
+    expect(tierBlockedText('allocation_excluded')).toBe(
+      '배정 제외를 해제한 뒤 순위를 바꿔 주세요'
+    );
     expect(tierBlockedText('handed_over')).toBe(
       '셀메이트로 내보내는 주문은 순위를 바꿀 수 없습니다'
     );
@@ -210,7 +213,9 @@ describe('allocation-tier-copy', () => {
       orderNos: ['A-1', 'A-2', 'A-3', 'A-4'],
     });
     // 순위가 바뀐 것은 이 주문일 수도, 받은 주문일 수도 있다 — 누가 바꿨는지 말하지 않는다
-    expect(text).toMatch(/12:00 순위 변경으로 #A-1, #A-2, #A-3 외 1건에 재고를 내줬습니다$/);
+    expect(text).toMatch(
+      /12:00 순위 변경으로 #A-1, #A-2, #A-3 외 1건에 재고를 내줬습니다$/
+    );
     expect(
       stockGivenText({ at: '2026-11-29T03:00:00.000Z', orderNos: [] })
     ).toContain('다른 주문');

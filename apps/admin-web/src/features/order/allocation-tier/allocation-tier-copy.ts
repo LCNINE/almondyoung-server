@@ -126,6 +126,7 @@ export function nothingToChangeText(tier: AllocationTier): string {
 }
 
 const BLOCKED: Record<AllocationTierBlocked, string> = {
+  allocation_excluded: '배정 제외를 해제한 뒤 순위를 바꿔 주세요',
   handed_over: '셀메이트로 내보내는 주문은 순위를 바꿀 수 없습니다',
   supplier_box: '입점사가 직접 보내는 주문은 순위를 바꿀 수 없습니다',
 };

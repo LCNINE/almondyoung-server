@@ -375,6 +375,7 @@ describe('OutboundPreparationTemplate', () => {
       '합칠 주문 있음',
       '이어서 처리',
       '정보 부족',
+      '배정 제외·발송 보류',
     ]);
     expect(
       row('출고불가')
@@ -1744,7 +1745,9 @@ describe('현장에 넘길 배치', () => {
     await start();
 
     expect(
-      await screen.findByText('응답을 받지 못한 1상자도 배치에 들어가 있습니다.')
+      await screen.findByText(
+        '응답을 받지 못한 1상자도 배치에 들어가 있습니다.'
+      )
     ).toBeTruthy();
     expect(within(await handoff()).getByText('35상자')).toBeTruthy();
     expect(
