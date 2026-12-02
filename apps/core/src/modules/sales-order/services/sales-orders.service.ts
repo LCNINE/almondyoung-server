@@ -63,7 +63,11 @@ import { CreateSalesOrderDto } from '../dto/create-sales-order.dto';
 import { UpdateSalesOrderDto } from '../dto/update-sales-order.dto';
 import { SalesOrderFilterDto } from '../dto/sales-order-filter.dto';
 import { kstDayStart, kstDayEndInclusive, kstTodayRange } from '../utils/kst-date.util';
-import { describeManualOrderConflict, manualOrderConflictError } from '../manual-order-input/manual-order-conflict';
+import {
+  describeManualOrderConflict,
+  findManualOrderConflict,
+  manualOrderConflictError,
+} from '../manual-order-input/manual-order-conflict';
 import { salesOrderListOrder, salesOrderListWhere } from './sales-order-list-filter';
 import { ChannelCancelRequestReader } from '../channel-cancel-request/channel-cancel-request.reader';
 import { toCancelRequestView } from '../channel-cancel-request/channel-cancel-request.types';
@@ -476,10 +480,7 @@ export class SalesOrdersService {
 
         const existing = await this.findByChannelOrderId(MANUAL_ORDER_SALES_CHANNEL, orderDto.channelOrderId, trx);
         if (existing) {
-          throw manualOrderConflictError(
-            dto.channelOrderId,
-            await describeManualOrderConflict(trx, existing).catch(() => null),
-          );
+          throw await manualOrderConflictError(dto.channelOrderId, () => describeManualOrderConflict(trx, existing));
         }
         const order = await this.create(orderDto, trx, { paymentConfirmed: true, manualOrigin });
         const queued = await this.fulfillmentBacklog.enqueueForSalesOrder(
@@ -499,24 +500,12 @@ export class SalesOrdersService {
       })
       .catch(async (error: unknown) => {
         if (isChannelOrderNumberConflict(error)) {
-          throw manualOrderConflictError(
-            dto.channelOrderId,
-            await this.racedManualOrderConflict(dto).catch(() => null),
+          throw await manualOrderConflictError(dto.channelOrderId, () =>
+            this.db.run((trx) => findManualOrderConflict(trx, dto)),
           );
         }
         throw error;
       });
-  }
-
-  // 같은 번호를 동시에 저장해 유일 제약에 걸렸다 — 트랜잭션이 되돌려졌으니 먼저 저장된 주문을 새로 읽는다
-  private async racedManualOrderConflict(dto: CreateSalesOrderDto) {
-    return this.db.run(async (trx) => {
-      const origin = await resolveManualOrderOrigin(trx, dto).catch(() => null);
-      const channelOrderId = origin ? manualVendorChannelOrderId(origin) : dto.channelOrderId;
-      const existing = await this.findByChannelOrderId(MANUAL_ORDER_SALES_CHANNEL, channelOrderId, trx);
-
-      return existing ? describeManualOrderConflict(trx, existing) : null;
-    });
   }
 
   async update(id: string, dto: UpdateSalesOrderDto, tx?: DbTx) {

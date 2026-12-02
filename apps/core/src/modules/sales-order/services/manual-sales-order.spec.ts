@@ -85,6 +85,18 @@ describe('SalesOrdersService.createManual', () => {
     expect(backlog.enqueueForSalesOrder).not.toHaveBeenCalled();
   });
 
+  it('keeps the 409 conflict without details when the earlier order cannot be described', async () => {
+    const { service, tx } = makeService({ id: 'existing-order' });
+    tx.select.mockImplementation(() => {
+      throw new Error('db down');
+    });
+
+    const error: unknown = await service.createManual(manualDto()).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ConflictError);
+    expect(error).toMatchObject({ message: expect.stringContaining('SO-20260101-AB12CD'), details: undefined });
+  });
+
   it('reports a concurrent save of the same order number as a conflict', async () => {
     const { service, tx } = makeService();
     const pgError = { code: '23505', constraint_name: 'sales_orders_sales_channel_channel_order_id_unique' };

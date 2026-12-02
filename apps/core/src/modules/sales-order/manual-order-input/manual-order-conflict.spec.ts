@@ -88,15 +88,20 @@ describe('describeManualOrderConflict', () => {
 });
 
 describe('manualOrderConflictError', () => {
-  it('먼저 넣은 주문을 details 에 싣는다', () => {
+  it('먼저 넣은 주문을 details 에 싣는다', async () => {
     const conflict = { orderNo: '1001', vendorName: '판매처', round: 2, createdBy: WORKER_ID, createdAt: 'x' };
-    const error = manualOrderConflictError('1001', conflict);
+    const error = await manualOrderConflictError('1001', () => Promise.resolve(conflict));
 
     expect(error).toBeInstanceOf(ConflictError);
     expect(error.details).toEqual({ manualOrderConflict: conflict });
   });
 
-  it('읽지 못했으면 details 없이 겹침만 알린다', () => {
-    expect(manualOrderConflictError('1001', null).details).toBeUndefined();
+  it('상세 조회가 실패해도 같은 메시지의 ConflictError 이고 상세만 빠진다', async () => {
+    const plain = await manualOrderConflictError('1001', () => Promise.resolve(null));
+    const failed = await manualOrderConflictError('1001', () => Promise.reject(new Error('db down')));
+
+    expect(failed).toBeInstanceOf(ConflictError);
+    expect(failed.message).toBe(plain.message);
+    expect(failed.details).toBeUndefined();
   });
 });

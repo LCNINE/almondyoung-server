@@ -208,7 +208,7 @@ describe('수동 주문 입력', () => {
               vendorName: '예시거래처',
               round: 3,
               createdBy: 'u1',
-              createdAt: '2026-12-02T01:10:00.000Z',
+              createdAt: new Date().toISOString(),
             },
           },
         },
@@ -222,7 +222,7 @@ describe('수동 주문 입력', () => {
     expect(
       screen.getByText('올린 1건 중 1건은 김담당님이 먼저 넣었어요.')
     ).toBeTruthy();
-    expect(screen.getByText('예시거래처 · 3차 · 10:10')).toBeTruthy();
+    expect(screen.getByText(/^예시거래처 · 3차 · \d{2}:\d{2}$/)).toBeTruthy();
 
     await user.click(screen.getAllByRole('button', { name: '확인' })[0]);
 

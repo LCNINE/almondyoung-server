@@ -32,6 +32,7 @@ import type {
   AllocationTierTarget,
 } from '@/lib/types/dto/fulfillment';
 import type { DeliveryMessageQuery } from '@/lib/api/domains/orders/delivery-messages.client';
+import type { OrderStepCountKey } from '@/lib/api/domains/orders/order-steps.client';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
 
 // 주문 관련 쿼리
@@ -942,10 +943,13 @@ export function useOrderProgressSummary(options: { enabled?: boolean } = {}) {
   });
 }
 
-export const useOrderStepRemaining = (options: { enabled?: boolean } = {}) =>
+export const useOrderStepRemaining = (
+  step: OrderStepCountKey,
+  options: { enabled?: boolean } = {}
+) =>
   useQuery({
-    queryKey: orderQueryKeys.stepRemaining,
-    queryFn: () => orders.steps.remaining(),
+    queryKey: orderQueryKeys.stepRemaining(step),
+    queryFn: () => orders.steps.remaining(step),
     refetchInterval: 60_000,
     enabled: options.enabled,
   });

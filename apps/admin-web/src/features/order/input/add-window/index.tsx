@@ -958,7 +958,7 @@ function AddForm({
       {conflict && (
         <AlreadyInDialog
           title={ORDER_CONFLICT_TITLE}
-          {...singleConflictText(conflict.found, conflictNameOf)}
+          {...singleConflictText(conflict.found, conflictNameOf, new Date())}
           onClose={() => setConflict(null)}
         />
       )}

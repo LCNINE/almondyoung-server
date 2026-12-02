@@ -56,11 +56,13 @@ export const orderQueryKeys = {
       ? (['shipments', ids[0], 'sender-preview'] as const)
       : (['shipments', 'sender-preview', [...ids].sort()] as const),
   // 대상(출고주문 또는 항목 id 들)과 순위로 만든 안정된 키 — undefined 를 넣지 않는다
-  allocationTierPreview: (target: {
-    fulfillmentOrderId?: string;
-    fulfillmentOrderItemIds?: string[];
-    tier: string;
-  } | null) =>
+  allocationTierPreview: (
+    target: {
+      fulfillmentOrderId?: string;
+      fulfillmentOrderItemIds?: string[];
+      tier: string;
+    } | null
+  ) =>
     target === null
       ? (['allocation-tier', 'none'] as const)
       : ([
@@ -171,7 +173,7 @@ export const orderQueryKeys = {
   dailyOrderStatus: (from: string, to: string) =>
     ['orders', 'stats', 'daily', { from, to }] as const,
 
-  stepRemaining: ['order-steps', 'remaining'] as const,
+  stepRemaining: (step: string) => ['order-steps', step, 'remaining'] as const,
 
   // 정체 보드
   progressSummary: ['order-progress', 'summary'] as const,

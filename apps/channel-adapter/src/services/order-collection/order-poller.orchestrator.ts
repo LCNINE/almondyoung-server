@@ -109,7 +109,7 @@ export class OrderPollerOrchestrator {
    * 5분을 넘긴 주기(쿠팡 단건 조회가 많거나 응답이 느린 날) 위에 다음 주기가 겹쳐 같은 창을 두 번 돈다.
    * 프로세스 안에서만 막는다 — 태스크 사이의 겹침은 `startWithChannelCycleLock` 이 막는다.
    */
-  private readonly runningCycles = new Map<SalesChannel, { since: number; starter: CycleStarter }>();
+  private readonly runningCycles = new Map<SalesChannel, { since: number; starter: CycleStarter; locked: boolean }>();
 
   constructor(
     @Inject(CHANNEL_ORDER_PROVIDER)
@@ -213,18 +213,27 @@ export class OrderPollerOrchestrator {
         `[${provider.channel}] 앞 주기가 아직 돈다 (${Date.now() - running.since}ms 째) — 이번 주기는 이 채널을 건너뛴다.`,
       );
 
+      // 잠금을 기다리는 요청자는 실행자가 아니다
       return {
         kind: 'busy',
-        running: { runningSince: new Date(running.since), startedBy: startedByOf(running.starter) },
+        running: running.locked
+          ? { runningSince: new Date(running.since), startedBy: startedByOf(running.starter) }
+          : null,
       };
     }
 
     const release = () => this.runningCycles.delete(provider.channel);
-    this.runningCycles.set(provider.channel, { since: Date.now(), starter });
+    const entry = { since: Date.now(), starter, locked: false };
+    this.runningCycles.set(provider.channel, entry);
 
     let cycle: StartedChannelCycle | null;
     try {
-      cycle = await startWithChannelCycleLock(this.db, provider.channel, () => this.runChannelCycle(provider, starter));
+      cycle = await startWithChannelCycleLock(this.db, provider.channel, () => {
+        entry.since = Date.now();
+        entry.locked = true;
+
+        return this.runChannelCycle(provider, starter);
+      });
     } catch (error) {
       release();
       throw error;

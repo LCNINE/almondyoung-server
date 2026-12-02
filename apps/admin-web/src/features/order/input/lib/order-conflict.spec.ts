@@ -18,6 +18,7 @@ const conflict = (
 });
 const names: Record<string, string> = { u1: '김담당', u2: '박담당' };
 const nameOf = (id: string | null) => (id ? (names[id] ?? '') : '');
+const NOW = new Date('2026-12-02T05:00:00.000Z');
 
 describe('먼저 넣은 주문 읽기', () => {
   it('409 details 에서 꺼낸다', () => {
@@ -47,7 +48,8 @@ describe('겹침 모달 문구', () => {
       uploadConflictText(
         [conflict(), conflict({ orderNo: '1002' })],
         { sent: 10, saved: 8 },
-        nameOf
+        nameOf,
+        NOW
       )
     ).toEqual({
       body: '올린 10건 중 2건은 김담당님이 먼저 넣었어요.',
@@ -62,11 +64,12 @@ describe('겹침 모달 문구', () => {
       uploadConflictText(
         [conflict(), conflict({ createdBy: 'u2' })],
         { sent: 2, saved: 0 },
-        nameOf
+        nameOf,
+        NOW
       ).body
     ).toBe('올린 2건 중 2건은 다른 사람이 먼저 넣었어요.');
     expect(
-      uploadConflictText([null], { sent: 1, saved: 0 }, nameOf)
+      uploadConflictText([null], { sent: 1, saved: 0 }, nameOf, NOW)
     ).toMatchObject({
       body: '올린 1건 중 1건은 다른 사람이 먼저 넣었어요.',
       details: [],
@@ -77,7 +80,8 @@ describe('겹침 모달 문구', () => {
     expect(
       singleConflictText(
         conflict({ vendorName: null, round: null, createdBy: null }),
-        nameOf
+        nameOf,
+        NOW
       )
     ).toEqual({
       body: '이 주문은 다른 사람이 먼저 넣었어요.',
@@ -85,5 +89,16 @@ describe('겹침 모달 문구', () => {
       guide:
         '이 주문은 저장하지 않았어요. 같은 주문을 두 번 넣지 않았는지 확인해 주세요.',
     });
+  });
+
+  it('오늘이 아닌 차수는 날짜까지 적어 구분한다', () => {
+    expect(
+      uploadConflictText(
+        [conflict(), conflict({ createdAt: '2026-12-01T01:10:00.000Z' })],
+        { sent: 2, saved: 0 },
+        nameOf,
+        NOW
+      ).details
+    ).toEqual(['도매몰 · 2차 · 10:10', '도매몰 · 2차 · 12-01 10:10']);
   });
 });

@@ -2695,7 +2695,7 @@ describe('OrderPollerOrchestrator — 겹친 주기 막기·주기 로그 (#1245
   function build(
     providers: ChannelOrderProvider[],
     syncStatus = makeSyncStatus(),
-    lockedElsewhere: () => boolean = () => false,
+    lockedElsewhere: () => boolean | Promise<boolean> = () => false,
   ) {
     return new OrderPollerOrchestrator(
       providers,
@@ -2840,6 +2840,7 @@ describe('OrderPollerOrchestrator — 겹친 주기 막기·주기 로그 (#1245
       const syncStatus = makeSyncStatus();
       const since = new Date('2026-12-02T05:30:00.000Z');
       syncStatus.getSyncStatus.mockResolvedValueOnce({
+        status: 'in_progress',
         runStartedAt: since,
         runStartedByKind: 'user',
         runStartedByName: '김담당',
@@ -2875,6 +2876,41 @@ describe('OrderPollerOrchestrator — 겹친 주기 막기·주기 로그 (#1245
       });
 
       gate.resolve(empty);
+    });
+
+    it('다른 태스크가 잡았는데 시작 기록이 끝난 주기 것이면 누가 돌리는지 비운다', async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const provider: ChannelOrderProvider = { channel: 'coupang', fetchOrders: jest.fn().mockResolvedValue(empty) };
+      const syncStatus = makeSyncStatus();
+      syncStatus.getSyncStatus.mockResolvedValueOnce({
+        status: 'completed',
+        runStartedAt: new Date('2026-12-02T05:00:00.000Z'),
+        runStartedByKind: 'user',
+        runStartedByName: '김담당',
+      });
+      const orchestrator = build([provider], syncStatus, () => true);
+
+      await expect(orchestrator.startChannelRun('coupang', USER)).resolves.toEqual({
+        result: 'already_running',
+        running: null,
+      });
+    });
+
+    it('잠금을 기다리는 요청자는 실행자로 알리지 않는다', async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const lock = deferred<boolean>();
+      const provider: ChannelOrderProvider = { channel: 'coupang', fetchOrders: jest.fn().mockResolvedValue(empty) };
+      const syncStatus = makeSyncStatus();
+      const orchestrator = build([provider], syncStatus, () => lock.promise);
+
+      const first = orchestrator.startChannelRun('coupang', USER);
+
+      await expect(
+        orchestrator.startChannelRun('coupang', { kind: 'user', userId: 'u2', name: '박담당' }),
+      ).resolves.toEqual({ result: 'already_running', running: null });
+
+      lock.resolve(false);
+      await first;
     });
 
     it('다른 태스크의 시작 기록을 못 읽으면 누가 돌리는지만 비운다', async () => {
@@ -3315,7 +3351,13 @@ function makeFailureService() {
   };
 }
 
-function makeDb(options: { conflictOnInsert?: boolean; collected?: string[]; lockedElsewhere?: () => boolean } = {}) {
+function makeDb(
+  options: {
+    conflictOnInsert?: boolean;
+    collected?: string[];
+    lockedElsewhere?: () => boolean | Promise<boolean>;
+  } = {},
+) {
   const mappings = new Map<string, any>();
   // 이 폴링 이전에 이미 존재하던 매핑. **배치 조회에만** 보인다.
   //
@@ -3364,7 +3406,7 @@ function makeDb(options: { conflictOnInsert?: boolean; collected?: string[]; loc
         try {
           return await fn({
             insert,
-            execute: () => Promise.resolve([{ locked: !options.lockedElsewhere?.() }]),
+            execute: async () => [{ locked: !(await options.lockedElsewhere?.()) }],
           });
         } catch (error) {
           mappings.clear();

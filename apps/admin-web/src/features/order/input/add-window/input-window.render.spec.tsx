@@ -147,7 +147,7 @@ describe('개별주문입력 창', () => {
               vendorName: '예시거래처',
               round: 2,
               createdBy: null,
-              createdAt: '2026-12-02T01:10:00.000Z',
+              createdAt: new Date().toISOString(),
             },
           },
         },
@@ -161,6 +161,6 @@ describe('개별주문입력 창', () => {
     expect(
       screen.getByText('이 주문은 다른 사람이 먼저 넣었어요.')
     ).toBeTruthy();
-    expect(screen.getByText('예시거래처 · 2차 · 10:10')).toBeTruthy();
+    expect(screen.getByText(/^예시거래처 · 2차 · \d{2}:\d{2}$/)).toBeTruthy();
   });
 });

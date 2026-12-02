@@ -677,7 +677,8 @@ export default function OrderUploadTemplate({
           {...uploadConflictText(
             conflictNotice.conflicts,
             conflictNotice,
-            conflictNameOf
+            conflictNameOf,
+            new Date()
           )}
           onClose={() => setConflictNotice(null)}
         />

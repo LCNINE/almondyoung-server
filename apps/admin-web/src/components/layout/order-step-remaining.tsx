@@ -12,6 +12,7 @@ import {
   useSupplierQueue,
 } from '@/lib/services/orders';
 import { useCarrierTrackingSummary } from '@/lib/services/orders/carrier-tracking';
+import { useOrderProgressSummary } from '@/lib/services/orders/queries';
 import type { MenuItem, OrderStepKey } from '@/lib/utils/menu';
 import { cn } from '@/lib/utils/ui';
 
@@ -35,11 +36,11 @@ function useDefaultShipmentWarehouse(): string {
 }
 
 function useMatchingRemaining(): StepRemainingCount {
-  const { data } = useOrderStepRemaining({
+  const { data } = useOrderStepRemaining('matching', {
     enabled: useAllowed('order.order.read'),
   });
 
-  return data ? { count: data.matching, unit: '개' } : null;
+  return data ? { count: data.count, unit: '개' } : null;
 }
 
 function useConsolidationRemaining(): StepRemainingCount {
@@ -68,11 +69,11 @@ function useWaybillRemaining(): StepRemainingCount {
 }
 
 function useOutboundBatchesRemaining(): StepRemainingCount {
-  const { data } = useOrderStepRemaining({
-    enabled: useAllowed('order.order.read'),
+  const { data } = useOrderStepRemaining('outbound-batches', {
+    enabled: useAllowed('fulfillment.shipment.read'),
   });
 
-  return data ? { count: data.outboundBatches, unit: '차수' } : null;
+  return data ? { count: data.count, unit: '차수' } : null;
 }
 
 // 넘긴 상자는 입점사 차례라 아직 안 넘긴 상자만 센다
@@ -92,12 +93,19 @@ function useDirectShipRemaining(): StepRemainingCount {
   };
 }
 
+// 화면의 두 탭(택배사 확인·주문)에 뜨는 수를 더한다
 function useCarrierCheckRemaining(): StepRemainingCount {
-  const { data } = useCarrierTrackingSummary(
-    useAllowed('fulfillment.order.read')
-  );
+  const allowed = useAllowed('fulfillment.order.read');
+  const carrier = useCarrierTrackingSummary(allowed).data;
+  const progress = useOrderProgressSummary({ enabled: allowed }).data;
 
-  return data ? { count: data.attention, unit: '건' } : null;
+  if (!carrier || !progress) {
+    return null;
+  }
+
+  const open = progress.stages.find((s) => s.stage === 'track')?.open ?? 0;
+
+  return { count: carrier.attention + open, unit: '건' };
 }
 
 const COUNTERS: Record<OrderStepKey, () => StepRemainingCount> = {

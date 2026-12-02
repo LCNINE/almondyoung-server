@@ -36,10 +36,11 @@ export function starterColumns(starter: CycleStarter, at: Date): Partial<UpdateS
   };
 }
 
+// 끝난 주기의 기록은 지금 도는 사람이 아니다
 export function runningCycleOf(
-  record: Pick<SyncStatus, 'runStartedAt' | 'runStartedByKind' | 'runStartedByName'> | null,
+  record: Pick<SyncStatus, 'status' | 'runStartedAt' | 'runStartedByKind' | 'runStartedByName'> | null,
 ): RunningCycle | null {
-  if (!record?.runStartedAt) {
+  if (record?.status !== 'in_progress' || !record.runStartedAt) {
     return null;
   }
 

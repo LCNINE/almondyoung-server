@@ -4,11 +4,6 @@ import { DbService, InjectTypedDb } from '@app/db';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { ProductMatchingService } from '../../product-matching/services/product-matching.service';
 
-export type OrderStepRemaining = {
-  matching: number;
-  outboundBatches: number;
-};
-
 const OPEN_BATCH_STATUSES = ['created', 'picking'] as const;
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
@@ -22,20 +17,20 @@ export class OrderStepsReader {
   ) {}
 
   // 자동매칭 화면 첫 조회와 같은 조건이다: 오늘 주문, 재고 연결 안 된 상품
-  async remaining(now: Date, tx?: DbTx): Promise<OrderStepRemaining> {
+  async matching(now: Date, tx?: DbTx): Promise<number> {
     const today = kstDateKey(now);
 
+    return this.productMatching.countOrderLineGroups({ excludeMatched: true, startDate: today, endDate: today }, tx);
+  }
+
+  async outboundBatches(tx?: DbTx): Promise<number> {
     return this.dbService.run(async (trx) => {
-      const matching = await this.productMatching.countOrderLineGroups(
-        { excludeMatched: true, startDate: today, endDate: today },
-        trx,
-      );
       const [{ openBatches }] = await trx
         .select({ openBatches: count() })
         .from(wmsTables.outboundBatches)
         .where(inArray(wmsTables.outboundBatches.status, [...OPEN_BATCH_STATUSES]));
 
-      return { matching, outboundBatches: openBatches };
+      return openBatches;
     }, tx);
   }
 }

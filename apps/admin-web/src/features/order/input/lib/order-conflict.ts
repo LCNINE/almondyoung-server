@@ -1,6 +1,6 @@
 import { CHANNEL } from '@/features/order/history/utils/channel-label';
 import { parseServerError, record } from '@/lib/api/server-error';
-import { kstClock } from '../input-links';
+import { clockText } from '../input-links';
 
 export type ManualOrderConflict = {
   orderNo: string;
@@ -55,7 +55,8 @@ function whoOf(
 }
 
 function detailsOf(
-  conflicts: readonly (ManualOrderConflict | null)[]
+  conflicts: readonly (ManualOrderConflict | null)[],
+  now: Date
 ): string[] {
   const lines = conflicts.flatMap((conflict) =>
     conflict
@@ -63,7 +64,7 @@ function detailsOf(
           [
             conflict.vendorName ?? CHANNEL['3pl'],
             conflict.round !== null ? `${conflict.round}차` : null,
-            kstClock(conflict.createdAt),
+            clockText(conflict.createdAt, now),
           ]
             .filter(Boolean)
             .join(' · '),
@@ -77,22 +78,24 @@ function detailsOf(
 export function uploadConflictText(
   conflicts: readonly (ManualOrderConflict | null)[],
   counts: { sent: number; saved: number },
-  nameOf: (id: string | null) => string
+  nameOf: (id: string | null) => string,
+  now: Date
 ): ConflictText {
   return {
     body: `올린 ${counts.sent.toLocaleString('ko-KR')}건 중 ${conflicts.length.toLocaleString('ko-KR')}건은 ${whoOf(conflicts, nameOf)} 먼저 넣었어요.`,
-    details: detailsOf(conflicts),
+    details: detailsOf(conflicts, now),
     guide: `겹치지 않은 ${counts.saved.toLocaleString('ko-KR')}건만 저장했어요. 같은 파일을 두 번 올리지 않았는지 확인해 주세요.`,
   };
 }
 
 export function singleConflictText(
   conflict: ManualOrderConflict | null,
-  nameOf: (id: string | null) => string
+  nameOf: (id: string | null) => string,
+  now: Date
 ): ConflictText {
   return {
     body: `이 주문은 ${whoOf([conflict], nameOf)} 먼저 넣었어요.`,
-    details: detailsOf([conflict]),
+    details: detailsOf([conflict], now),
     guide:
       '이 주문은 저장하지 않았어요. 같은 주문을 두 번 넣지 않았는지 확인해 주세요.',
   };

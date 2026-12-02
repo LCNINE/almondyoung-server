@@ -5,29 +5,32 @@ import type { ProductMatchingService } from '../../product-matching/services/pro
 import type { wmsSchema } from '../../inventory/schema/inventory.schema';
 import { OrderStepsReader, kstDateKey } from './order-steps.reader';
 
-function makeTx(openBatches: number) {
+function makeReader(openBatches = 0) {
   const where = jest.fn<Promise<{ openBatches: number }[]>, [unknown]>().mockResolvedValue([{ openBatches }]);
   const from = jest.fn().mockReturnValue({ where });
-  const select = jest.fn().mockReturnValue({ from });
+  const tx = { select: jest.fn().mockReturnValue({ from }) };
+  const db = { run: (fn: (trx: unknown) => unknown) => fn(tx) } as unknown as DbService<typeof wmsSchema>;
+  const countOrderLineGroups = jest.fn().mockResolvedValue(5);
+  const matching = { countOrderLineGroups } as unknown as ProductMatchingService;
 
-  return { tx: { select }, where };
+  return { reader: new OrderStepsReader(db, matching), where, countOrderLineGroups };
 }
 
 describe('OrderStepsReader', () => {
-  it('자동매칭은 오늘 KST 주문 중 재고 연결 안 된 상품을, 출고는 끝나지 않은 차수를 센다', async () => {
-    const { tx, where } = makeTx(2);
-    const db = { run: (fn: (trx: unknown) => unknown) => fn(tx) } as unknown as DbService<typeof wmsSchema>;
-    const countOrderLineGroups = jest.fn().mockResolvedValue(5);
-    const matching = { countOrderLineGroups } as unknown as ProductMatchingService;
-    const reader = new OrderStepsReader(db, matching);
+  it('자동매칭은 오늘 KST 주문 중 재고 연결 안 된 상품을 센다', async () => {
+    const { reader, countOrderLineGroups } = makeReader();
 
-    const result = await reader.remaining(new Date('2026-12-01T16:30:00.000Z'));
-
-    expect(result).toEqual({ matching: 5, outboundBatches: 2 });
+    await expect(reader.matching(new Date('2026-12-01T16:30:00.000Z'))).resolves.toBe(5);
     expect(countOrderLineGroups).toHaveBeenCalledWith(
       { excludeMatched: true, startDate: '2026-12-02', endDate: '2026-12-02' },
-      tx,
+      undefined,
     );
+  });
+
+  it('출고는 끝나지 않은 차수를 센다', async () => {
+    const { reader, where } = makeReader(2);
+
+    await expect(reader.outboundBatches()).resolves.toBe(2);
 
     const whereSql = new PgDialect().sqlToQuery(sql`${where.mock.calls[0][0]}`);
 

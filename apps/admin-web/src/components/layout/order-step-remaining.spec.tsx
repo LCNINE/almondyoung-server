@@ -1,4 +1,3 @@
-import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { MenuItem } from '@/lib/utils/menu';
 
@@ -7,11 +6,15 @@ const mockBoard = jest.fn();
 const mockPreparation = jest.fn();
 const mockSuppliers = jest.fn();
 const mockCarrier = jest.fn();
+const mockProgress = jest.fn();
 jest.mock('@/lib/services/orders', () => ({
-  useOrderStepRemaining: () => mockSteps(),
+  useOrderStepRemaining: (step: string) => mockSteps(step),
   useConsolidationBoardCount: () => mockBoard(),
   useOutboundPreparationCounts: () => mockPreparation(),
   useSupplierQueue: () => mockSuppliers(),
+}));
+jest.mock('@/lib/services/orders/queries', () => ({
+  useOrderProgressSummary: () => mockProgress(),
 }));
 jest.mock('@/lib/services/orders/carrier-tracking', () => ({
   useCarrierTrackingSummary: () => mockCarrier(),
@@ -31,15 +34,15 @@ const item = (stepRemaining?: MenuItem['stepRemaining']): MenuItem => ({
   stepRemaining,
 });
 const chip = (menu: MenuItem) =>
-  renderToStaticMarkup(createElement(StepRemainingChip, { item: menu }));
+  renderToStaticMarkup(<StepRemainingChip item={menu} />);
 const title = (menu: MenuItem) =>
-  renderToStaticMarkup(
-    createElement(StepDoneText, { item: menu, children: menu.title })
-  );
+  renderToStaticMarkup(<StepDoneText item={menu}>{menu.title}</StepDoneText>);
 
 describe('주문/출고 단계 메뉴의 남은 건수', () => {
   beforeEach(() => {
-    mockSteps.mockReturnValue({ data: { matching: 5, outboundBatches: 0 } });
+    mockSteps.mockImplementation((step: string) => ({
+      data: { count: step === 'matching' ? 5 : 0 },
+    }));
     mockBoard.mockReturnValue({ data: undefined });
   });
 
@@ -88,8 +91,23 @@ describe('주문/출고 단계 메뉴의 남은 건수', () => {
     expect(chip(item('directShip'))).toContain('>3건<');
   });
 
-  it('발송 확인은 택배사 확인이 필요한 송장을 센다', () => {
+  it('발송 확인은 택배사 확인과 주문 탭의 미완료를 함께 센다', () => {
+    const track = (open: number) => ({
+      data: { stages: [{ stage: 'track', open, stuck: 0, states: [] }] },
+    });
+
     mockCarrier.mockReturnValue({ data: { attention: 0 } });
+    mockProgress.mockReturnValue(track(2));
+
+    expect(chip(item('carrierCheck'))).toContain('>2건<');
+    expect(title(item('carrierCheck'))).not.toContain('line-through');
+
+    mockCarrier.mockReturnValue({ data: { attention: 1 } });
+
+    expect(chip(item('carrierCheck'))).toContain('>3건<');
+
+    mockCarrier.mockReturnValue({ data: { attention: 0 } });
+    mockProgress.mockReturnValue(track(0));
 
     expect(title(item('carrierCheck'))).toContain('line-through');
   });
