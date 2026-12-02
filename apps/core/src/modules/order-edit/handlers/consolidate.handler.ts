@@ -21,7 +21,7 @@ import type {
 
 type ConsolidateEdit = OrderEditInputOf<'consolidate'>;
 
-/** 적용이 쓰는 것 — 미리보기가 읽은 합칠 상자들의 버전(출발 상자가 맨 앞)·보고 있는 주문 말고 닿는 주문 id·효과 문구 */
+/** 적용이 쓰는 것 — 미리보기가 읽은 합칠 상자들의 버전(상자 id 순 — 받는 분을 정하는 출발 상자는 `recipientSourceShipmentId` 로 따로 넘긴다)·보고 있는 주문 말고 닿는 주문 id·효과 문구 */
 interface ConsolidatePlan {
   sources: { shipmentId: string; expectedManifestVersion: number; expectedReservationVersion: number }[];
   otherOrderIds: string[];

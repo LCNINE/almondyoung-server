@@ -171,7 +171,8 @@ export class OrderEditManager {
 
   /**
    * 위임 편집 — 커널이 자기 트랜잭션을 쥔다. 커널이 이 키로 이미 끝났으면(재시도) 주문 확인·미리보기·토큰을 건너뛴다 — 전체 취소 뒤엔
-   * 주문이 닫혀 미리보기가 거절하기 때문이다. 그래도 커널은 같은 키로 다시 부른다(커널이 재생하며 본문이 첫 요청과 다른지 판정한다).
+   * 주문이 닫혀 미리보기가 거절하기 때문이다. 그래도 커널은 같은 키로 다시 부른다. 본문이 첫 요청과 다르면 거절하는 것은 처리기마다의
+   * 몫이다 — 커널이 재생하며 판정하거나(취소의 수기 갈래), 커널이 대조 없이 앞 결과를 돌려주면 `settle` 이 판정한다(취소의 자사몰 갈래).
    * 커널이 던지면 커맨드 트랜잭션째 되돌아가 같은 키로 다시 시도할 수 있고, 커널이 커밋한 뒤 기록 전에 죽으면 다음 시도가 재시도 갈래로 온다.
    */
   private async applyDelegated(
@@ -183,7 +184,8 @@ export class OrderEditManager {
     const done = await handler.kernelDone(trx, ctx.salesOrderId, ctx.kernelKey);
     const previewEffects = done ? [] : (await this.verifiedPreview(trx, handler, input, ctx.actor)).effects;
     // 관문 트랜잭션을 연 채로 커널을 부른다 — 커널은 다른 연결에서 판매주문·출고 행을 잠근다. 여기까지 관문 트랜잭션이 쥔 것은
-    // advisory 잠금 둘(주문 편집·커맨드 키)과 커맨드 행뿐이어야 한다. 앞 단계가 행을 잠그면 커널이 그 행에서 기다려 자기 교착이다.
+    // advisory 잠금 둘(주문 편집·커맨드 키)과 커맨드 행뿐이어야 한다 — 앞 단계(미리보기·kernelDone)는 행을 잠그지도 쓰지도 않는다.
+    // 앞 단계가 행을 잠그거나 쓰면 커널이 그 행에서 기다려 자기 교착이다. settle 은 커널이 커밋한 뒤라 써도 된다.
     await handler.delegate(ctx, input.edit);
     const settled = await handler.settle(trx, ctx, input.edit);
     return this.record(
