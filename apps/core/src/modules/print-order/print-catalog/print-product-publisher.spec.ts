@@ -180,6 +180,26 @@ describe('PrintProductPublisher', () => {
     expect(bulkUpdateVariantsInDraft).not.toHaveBeenCalled();
   });
 
+  it('writes the shipping group into the first published version in the same transaction', async () => {
+    await publisher.publish(input({ shippingGroupCode: 'print-card' }), 'admin-1');
+
+    const [, data, , tx] = updateVersion.mock.calls[0];
+    expect(data).toMatchObject({ shippingGroupCode: 'print-card' });
+    expect(tx).toBe(TX);
+  });
+
+  it('leaves the shipping group alone when none is given', async () => {
+    await publisher.publish(input(), 'admin-1');
+
+    expect(updateVersion.mock.calls[0][1]).not.toHaveProperty('shippingGroupCode');
+  });
+
+  it('accepts an empty description', async () => {
+    await publisher.publish(input({ description: '' }), 'admin-1');
+
+    expect(updateVersion.mock.calls[0][1]).toMatchObject({ description: '' });
+  });
+
   it('adds accessory option axes after the base axes and resolves variants across all of them', async () => {
     const withStand = (key: string, value: string, price: number, accessories?: string[]) => ({
       key,
@@ -295,10 +315,23 @@ describe('PrintProductPublisher', () => {
       expect(publishVersion).toHaveBeenCalledWith('v-draft', 'admin-1', TX);
     });
 
-    it('links a template published before automatic ordering existed', async () => {
-      await publisher.republish({ ...input(), masterId: MASTER }, 'admin-1');
+    it('keeps the current shipping group even when one is sent', async () => {
+      findClaimedMaster.mockResolvedValue(MASTER);
 
-      expect(claimTemplate).toHaveBeenCalledWith('tpl-1', MASTER, TX);
+      await publisher.republish({ ...input({ shippingGroupCode: 'print-sign' }), masterId: MASTER }, 'admin-1');
+
+      expect(updateVersion.mock.calls[0][1]).not.toHaveProperty('shippingGroupCode');
+    });
+
+    it('refuses a template that was never linked, so a caller cannot overwrite an arbitrary product', async () => {
+      findClaimedMaster.mockResolvedValue(null);
+
+      await expect(publisher.republish({ ...input(), masterId: MASTER }, 'admin-1')).rejects.toBeInstanceOf(
+        BadRequestError,
+      );
+      expect(claimTemplate).not.toHaveBeenCalled();
+      expect(quotes).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
     });
 
     it('refuses a template linked to another product before calling Wowpress', async () => {

@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -12,6 +12,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -162,9 +163,16 @@ export class PublishPrintProductDto extends PrintSizeQueryDto {
   @MaxLength(255)
   name!: string;
 
-  @ApiProperty()
+  @ApiProperty({ description: '상품 상세에 덧붙일 내용(마크다운). 비워도 된다' })
   @IsString()
+  @MaxLength(5000)
   description!: string;
+
+  @ApiPropertyOptional({ description: '배송비 그룹 코드. 처음 게시할 때만 쓰고 다시 게시할 때는 무시한다', example: 'print-card' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-z0-9][a-z0-9-]{0,49}$/, { message: 'shippingGroupCode 는 영소문자·숫자·하이픈 50자 이내여야 합니다.' })
+  shippingGroupCode?: string;
 
   @ApiProperty({ description: '템플릿 미리보기 이미지 fileId' })
   @IsUUID()

@@ -41,6 +41,8 @@ export interface PublishPrintProductInput {
   name: string;
   description: string;
   thumbnailFileId: string;
+  // 처음 게시할 때만 버전에 쓴다. 다시 게시는 지금 상품의 배송비 그룹을 그대로 둔다
+  shippingGroupCode?: string;
   combos: PublishPrintCombo[];
 }
 
@@ -140,8 +142,13 @@ export class PrintProductPublisher {
   async republish(input: PublishPrintProductInput & { masterId: string }, userId: string, tx?: AnyTx): Promise<{ masterId: string; versionId: string }> {
     const mergedTx = tx as MergedTx | undefined;
 
+    // 다시 게시는 템플릿 관리 권한만 보므로, 연결표에 이 템플릿으로 연결된 상품만 고칠 수 있게 한다.
+    // 요청에 담긴 masterId 를 믿고 연결하면 다른 상품의 옵션·가격을 덮어쓸 수 있다
     const claimed = await this.specs.findClaimedMaster(input.templateId, mergedTx);
-    if (claimed && claimed !== input.masterId) {
+    if (!claimed) {
+      throw new BadRequestError('게시하기로 만든 상품이 아니라 다시 게시할 수 없습니다.');
+    }
+    if (claimed !== input.masterId) {
       throw new BadRequestError('이 템플릿은 다른 상품에 연결되어 있습니다.');
     }
 
@@ -151,14 +158,6 @@ export class PrintProductPublisher {
     const productInfo = buildProductInfo(input, verdicts);
 
     return this.dbService.run(async (trx) => {
-      // 자동 발주 연결 이전에 게시한 상품은 연결표에 없으므로 여기서 잇는다
-      if (!claimed) {
-        const claim = await this.specs.claimTemplate(input.templateId, input.masterId, trx);
-        if (!claim.claimed && claim.masterId !== input.masterId) {
-          throw new BadRequestError('이 템플릿은 다른 상품에 연결되어 있습니다.');
-        }
-      }
-
       const active = await this.versions.getActiveVersion(input.masterId, trx);
       const draft = await this.versions.createDraftVersion(active.id, userId, true, trx);
       const groups = await this.optionLoader.getOptionGroups(trx, input.masterId, draft.id, LOCALE);
@@ -182,7 +181,7 @@ export class PrintProductPublisher {
     masterId: string,
     versionId: string,
     input: PublishPrintProductInput,
-    // keepIdentity 면 이름·설명·대표 이미지는 지금 상품 그대로 둔다(어드민에서 고쳤을 수 있다)
+    // keepIdentity 면 이름·설명·대표 이미지·배송비 그룹은 지금 상품 그대로 둔다(어드민에서 고쳤을 수 있다)
     parts: { lineSpecs: WowpressLineSpec[]; productInfo: ProductInfoDto; removeGroupIds: string[]; keepIdentity?: boolean },
     userId: string,
     trx: MergedTx,
@@ -192,7 +191,12 @@ export class PrintProductPublisher {
       {
         ...(parts.keepIdentity
           ? {}
-          : { name: input.name, description: input.description, thumbnailFileId: input.thumbnailFileId }),
+          : {
+              name: input.name,
+              description: input.description,
+              thumbnailFileId: input.thumbnailFileId,
+              ...(input.shippingGroupCode ? { shippingGroupCode: input.shippingGroupCode } : {}),
+            }),
         productInfo: parts.productInfo,
         optionDiff: {
           ...(parts.removeGroupIds.length > 0 ? { remove: parts.removeGroupIds } : {}),

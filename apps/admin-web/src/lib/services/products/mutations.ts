@@ -1099,12 +1099,7 @@ export const usePublishPrintProduct = () => {
   });
 };
 usePublishPrintProduct.permission = {
-  allOf: [
-    ['catalog.product.write'],
-    ['catalog.price.write'],
-    ['marketing.almond_template.write'],
-    ['marketing.almond_template.publish'],
-  ],
+  allOf: [['marketing.almond_template.publish'], ['marketing.almond_template.write']],
 } as const satisfies PermissionRequirement;
 
 export const useRepublishPrintProduct = () => {
@@ -1114,9 +1109,7 @@ export const useRepublishPrintProduct = () => {
     onSuccess: () => invalidate(),
   });
 };
-useRepublishPrintProduct.permission = {
-  allOf: [['catalog.product.write'], ['catalog.price.write'], ['marketing.almond_template.write']],
-} as const satisfies PermissionRequirement;
+useRepublishPrintProduct.permission = ['marketing.almond_template.write'] as const satisfies PermissionRequirement;
 
 export const useDeleteAlmondTemplate = () => {
   const invalidate = useInvalidateAlmondTemplates();

@@ -13,6 +13,7 @@ function entity(design: Record<string, unknown>): AlmondTemplateEntity {
     colors: ['#ffffff'],
     design,
     thumbnailSvg: '<svg></svg>',
+    printCheck: null,
     status: 'draft',
     createdBy: '33333333-3333-4333-8333-333333333333',
     updatedBy: null,

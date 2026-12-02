@@ -2,7 +2,10 @@ import { type InferSelectModel } from 'drizzle-orm';
 import { almondTemplates } from '../../db/schema';
 
 export type AlmondTemplateEntity = InferSelectModel<typeof almondTemplates>;
-export type AlmondTemplateSummary = Omit<AlmondTemplateEntity, 'design' | 'thumbnailSvg' | 'deletedAt' | 'deletedBy'> & {
+export type AlmondTemplateSummary = Omit<
+  AlmondTemplateEntity,
+  'design' | 'thumbnailSvg' | 'printCheck' | 'deletedAt' | 'deletedBy'
+> & {
   kind: string | null;
   printsBack: boolean;
 };

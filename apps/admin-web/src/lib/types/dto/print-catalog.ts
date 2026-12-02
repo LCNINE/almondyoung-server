@@ -82,9 +82,12 @@ export interface PublishPrintProductDto extends PrintSizeDto {
   templateId: string;
   kind: PrintKind;
   name: string;
+  /** 상품 상세에 덧붙일 내용(마크다운). 비워도 된다 */
   description: string;
   /** 템플릿 미리보기 이미지 fileId */
   thumbnailFileId: string;
+  /** 배송비 그룹 코드. 처음 게시할 때만 쓰이고 다시 게시할 때는 무시된다 */
+  shippingGroupCode?: string;
   combos: PublishPrintComboDto[];
 }
 
