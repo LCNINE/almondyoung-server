@@ -29,7 +29,7 @@ PR3 이후는 PR1 계획 §0 그대로. PR6(화면) 은 2a·2b·2c 라이브 뒤
 
 **PR2b 착수 때 쓸 조사 결과(잃지 않게 여기 적는다):** `OrderCancellation.request(intent)`(`sales-order/order-cancellation/order-cancellation.ts`)는 tx 인자가 없고 `SalesOrderModule` 이 export 하지 않는다. 읽기 전용 판정은 `SalesOrdersService.planCancellation(salesOrderId, lines, tx)`, 환불 경로는 `cancellationCapabilityOf(salesChannel)`(`channel-cancellation-capability.ts`), core 정산 추정은 `CancellationRefundManager.effectFor`. 채널 갈래(Medusa)는 커널이 `sales_order_amendments` 행(`status 'settling'`, id = 요청 id, `createdBy` null)을 쓰고, core 갈래(`3pl`)는 행을 안 쓰며 결과에 id 가 없다(`sales_order_cancellations` 를 `metadata->>'fulfillmentCommandSourceKey'` 로 찾는다). 관문의 «기록 단계»는 커널을 같은 키로 다시 불러 재생시키고 미리보기·토큰 확인을 건너뛰어야 재시도가 끝난다(전체 취소 뒤엔 `ORDER_EDIT_ORDER_CLOSED` 가 된다). `FulfillmentCommandService` 에는 begin/complete 분리 API 가 없다.
 
-**PR2c 착수 때 고칠 «교환 줄» 판정 자리:** `fulfillment/services/external-line-identity.ts`(`isUntrustedExternalLine`) · `fulfillment/services/dispatch-effects.ts`(`loadEventLineIdentities`) · `fulfillment/services/sellmate-handed-over-shipments.ts`(`sellmateLineSql`·`loadSellmateLinesOf`) · `sales-order/channel-order-change/channel-order-diff.ts`(`channelLinesOnly`·`removesAllLines`) · `sales-order/services/sales-orders.service.ts`(`isExchangeLine` — 더한 줄을 취소할 수 있게 둘지 정한다). 새 줄은 `ExchangeShipmentOpener.open`(FO 없는 주문은 `Error`, 직배 SKU 는 400)으로 연다 — 직배 SKU 를 기존 FO 에 더하는 길은 코드에 없으니 v1 은 거절.
+**PR2c 착수 때 고칠 «교환 줄» 판정 자리:** `fulfillment/services/external-line-identity.ts`(`isUntrustedExternalLine`) · `fulfillment/services/dispatch-effects.ts`(`loadEventLineIdentities`) · `fulfillment/services/sellmate-handed-over-shipments.ts`(`sellmateLineSql`·`loadSellmateLinesOf`) · `sales-order/channel-order-change/channel-order-diff.ts`(`channelLinesOnly`·`removesAllLines`) · `sales-order/services/sales-orders.service.ts`(`isExchangeLine` — 더한 줄을 취소할 수 있게 둘지 정한다). 새 줄은 `ExchangeShipmentOpener.open`(FO 없는 주문은 `Error`, 직배 SKU 는 400)으로 연다 — 직배 SKU 를 기존 FO 에 더하는 길은 코드에 없으니 v1 은 거절. **새 상자의 받는 분은 주문서 주소가 아니라 그 주문의 가장 최근 상자 주소를 쓴다** — 2a 의 배송지 편집이 상자만 바꾸기 때문이다(아래 Task 2 «왜 상자만»).
 
 ---
 
@@ -160,12 +160,16 @@ docs/superpowers/specs/2026-12-01-cs-hub-order-edit-design.md          # 전제 
   export type RecipientField = (typeof RECIPIENT_FIELDS)[number];
 
   class RecipientEditHandler implements OrderEditHandler<'recipient'>   // permission 'fulfillment.shipment.override_recipient'
+
+  // OrderEditTargetReader 에 추가 — 읽기만(행을 잠그지 않는다)
+  livePrintCount(tx: DbTx, salesOrderId: string): Promise<number>   // print_orders 중 status ≠ 'cancelled'
   ```
-- 대상 상자 = Task 1 `liveShipmentsOfOrder`. 하나도 없으면 `ORDER_EDIT_BLOCKED`(«배송지를 바꿀 상자가 없습니다 — 출고주문이 아직 없거나 모두 나갔습니다»). 그 주문 주문서(`sales_orders.shipping_address`)는 바꾸지 않는다 — 커널이 상자만 바꾼다(PR 본문 «알려진 한계»에 적는다).
+- **왜 상자만 바꾸나(주문서 주소는 그대로).** 채널 변경 대조(`sales-order/channel-order-change/channel-order-diff.ts` `diffChannelSnapshot`)가 Medusa 스냅샷 주소를 core 의 `sales_orders.shipping_address` 와 비교한다. 관문이 주문서 주소를 쓰면 그 주문의 다음 스냅샷(채널 취소·반품 정산의 재수집, «다시 확인») 때 대조가 «채널이 주소를 바꿨다»로 읽고 주문서와 남은 상자를 Medusa 의 옛 주소로 되돌린다. 상자만 바꾸면 주문서 = Medusa 라 되돌림이 없다(커널 권한 이름 `override_recipient` 의 모델). 사용자 결정 2026-12-02.
+- 대상 상자 = Task 1 `liveShipmentsOfOrder`. 하나도 없으면 `ORDER_EDIT_BLOCKED`(«배송지를 바꿀 상자가 없습니다 — 출고주문이 아직 없거나 모두 나갔습니다»).
 - 미리보기 거절 순서: 대상 상자 중 하나라도 `draft` 가 아니면 `ORDER_EDIT_BOX_NOT_DRAFT` → 셀메이트가 내보내는 상자(`loadSellmateShipmentIds`)면 `ORDER_EDIT_BLOCKED` → 입점사에 넘긴 상자(`supplier_handoff_id` 있음)면 `ORDER_EDIT_BLOCKED`(«입점사에 이미 넘긴 상자입니다. 입점사에 직접 알리세요») → 상자마다 `boxWorkRefusal` → 모든 상자에서 `resolveRecipientRevision` 이 바뀐 것 없음이면 `ORDER_EDIT_NOTHING_TO_CHANGE`.
 - 바뀐 칸 = 상자들의 현재 스냅샷과 요청을 칸마다 비교한 합집합(`RECIPIENT_FIELDS` 순서), `passwordChanged` 면 `entrancePassword`.
 - 지문 = `{ boxes: shipmentVersions(대상), current: 상자마다 recipientSnapshot·entrancePassword 의 canonical 해시 }` — 해시는 `canonicalFulfillmentRequestHash`, 원문을 지문에 넣지 않는다(토큰은 해시라 원문이 나가지 않지만 지문 객체가 로그에 찍힐 일을 막는다).
-- 효과(값 없이): `«바뀌는 것: 받는 분 · 연락처 · 주소»`(neutral, 칸 이름을 한국어로 — `recipientName` 받는 분, `phone` 연락처, `postalCode`/`roadAddress`/`detailAddress` 주소(한 번만), `deliveryNote` 배송 메모, `entrancePassword` 공동현관 비밀번호), 상자가 둘 이상이면 `«상자 {n}개에 함께 적용»`(neutral), 다른 주문이 함께 든 상자가 있으면 `«함께 담긴 다른 주문 {m}건의 배송지도 바뀝니다»`(loss).
+- 효과(값 없이): `«바뀌는 것: 받는 분 · 연락처 · 주소»`(neutral, 칸 이름을 한국어로 — `recipientName` 받는 분, `phone` 연락처, `postalCode`/`roadAddress`/`detailAddress` 주소(한 번만), `deliveryNote` 배송 메모, `entrancePassword` 공동현관 비밀번호), 상자가 둘 이상이면 `«상자 {n}개에 함께 적용»`(neutral), 다른 주문이 함께 든 상자가 있으면 `«함께 담긴 다른 주문 {m}건의 배송지도 바뀝니다»`(loss), `livePrintCount > 0` 이면 `«인쇄물 {k}건은 바꾸기 전 주소로 업체에 갑니다. 업체에 직접 알리세요»`(loss) — 인쇄 발주 워커는 주문서 주소를 읽는다(`print-order/services/print-order.repository.ts`). 인쇄물이 있어도 거절하지 않는다(나머지 상품의 주소는 고칠 수 있어야 한다).
 - 적용: 바뀌는 상자마다 `reviseRecipient(id, { reason, reasonCode, requestChannel, csCaseId, note, expectedManifestVersion: <tx 에서 다시 읽은 값>, recipientSnapshot, entrancePassword }, `${ctx.kernelKey}:${id}`, ctx.actor, tx)`. 델타 하나(바뀐 상자 id·칸·operationId 들), 링크 operationId 마다 `{ targetType: 'shipment_operation', targetId, relationName: 'applied_by' }`, `relatedOrders` = `ordersOfShipments(바뀐 상자) − 보고 있는 주문` 각각에 같은 델타·링크.
 - DTO: `RecipientEditDto { kind: 'recipient'; @IsOptional @ValidateNested @Type(() => AddressDto) recipientSnapshot?; @IsOptional @IsString @MaxLength(100) entrancePassword? }` + 클래스 검증 «둘 중 하나는 있어야 한다»(커스텀 `@ValidateIf` 대신 `recipientSnapshot === undefined && !entrancePassword?.trim()` 이면 실패하는 작은 데코레이터 또는 `@IsDefined` 를 `ValidateIf` 와 짝지어 — 구현자가 고르되 스펙이 판정한다).
 - 컨트롤러: 두 라우트에 `@PiiWrite({ fields: ['edit.recipientSnapshot', 'edit.entrancePassword'], rawWith: OPEN_WITH_RECIPIENT })`. `PII_WRITE_ROUTES` 에 `'core POST /order-edits'`, `'core POST /order-edits/preview'`.
@@ -178,6 +182,8 @@ docs/superpowers/specs/2026-12-01-cs-hub-order-edit-design.md          # 전제 
   - `it('refuses a box with an active waybill in preview')` → `ORDER_EDIT_BOX_IN_WORK`.
   - `it('records every order of a consolidated box')`: 다른 주문의 줄을 같은 상자로 옮겨 둔다 → 효과에 tone `loss` «다른 주문 1건», 적용 → 두 주문에 기록 각 1행, 응답 `relatedAmendmentIds.length === 1`.
   - `it('is stale when the box changed after preview')`: 미리보기 뒤 커널 `reviseRecipient` 를 직접 불러 주소 C 로 → 적용 `ORDER_EDIT_PREVIEW_STALE`.
+  - `it('warns that print goes to the old address')`: 그 주문에 `print_orders` 한 행(`status` 가 취소 아님) → 미리보기 allowed, 효과에 tone `loss` «인쇄물 1건», 적용 성공. 취소된 인쇄 행만 있으면 그 효과가 없다.
+  - `it('leaves the order address untouched')`: 적용 뒤 `sales_orders.shipping_address` 가 적용 전과 같다.
   - `order-edit.dto.spec.ts`: `it('accepts a recipient edit with only a password')`, `it('rejects an empty recipient edit')`(둘 다 없음 → 오류), `it('rejects an incomplete address')`(`phone` 없음 → 오류).
 - [ ] **Step 2:** 실행 → FAIL.
 - [ ] **Step 3:** 델타·입력·DTO·처리기·모듈 등록·컨트롤러 데코레이터·`pii-routes.ts` 구현.
@@ -347,10 +353,10 @@ docs/superpowers/specs/2026-12-01-cs-hub-order-edit-design.md          # 전제 
 - [ ] **Step 1: 설계 정정** (`docs/superpowers/specs/2026-12-01-cs-hub-order-edit-design.md`):
   - §2 G2 와 §5.2 «두 종류의 편집»: 합치기를 트랜잭션 편집으로 옮기고 근거 한 줄(`consolidate` 가 tx 를 받고 미뤄 두기도 같은 트랜잭션의 쓰기, 2026-12-02 조사). 위임 편집은 취소(수량 줄이기 포함)만.
   - §5.4 «보낼 것 더하기»: «판매 라인 없는 FO 항목은 만들지 않는다 — 불변식·투영·라인 상태(K6)가 그대로 견딘다»에 정정 — 교환 표시 칸(`exchange_return_line_id`)이 없는 0원 줄은 채널 줄로 읽혀 계획·발송이 막히므로 `sales_order_lines` 에 사유·원래 줄 칸을 더하고 «교환 줄» 판정 자리를 «core 가 더한 줄»로 넓힌다(PR2c, 사용자 승인 2026-12-02). 직배 SKU 는 v1 에서 거절.
-  - §5.4 «배송지»: 상자만 바뀌고 주문서 주소는 그대로라는 한 줄.
+  - §5.4 «상자 나누기 / 배송지»: 배송지는 상자만 바꾸고 주문서 주소는 그대로 둔다 — 이유는 채널 대조의 되돌림(Task 2 «왜 상자만»), 사용자 결정 2026-12-02. 합쳐진 상자는 함께 담긴 주문 모두에 적용하고 주문마다 기록. 인쇄물은 주문서 주소로 발주되므로 미리보기가 경고한다. 새 상자를 여는 편집(보낼 것 더하기)은 최근 상자 주소를 쓴다.
   - §8 의 2번(«취소·합치기는 위임 편집») 고침.
 - [ ] **Step 2:** 이 PR 의 통합 스펙 전부: `DATABASE_URL=$SCRATCH npx jest --runInBand --testPathPattern='apps/core/src/modules/order-edit'` → PASS. 그리고 커널 쪽 회귀: `…/fulfillment/services/consolidation.integration.spec.ts`, `…/one-order-direct/one-order-direct.integration.spec.ts`, `…/fulfillment/services/shipment-planning.integration.spec.ts` → PASS.
 - [ ] **Step 3:** 게이트: `npm run type-check` → 0, `npx jest --maxWorkers=2` → 실패 0(ICU 근태 스펙은 develop 기준선과 같은지 비교).
 - [ ] **Step 4:** 부팅 확인 — 워크트리에서 메인의 `apps/core/.env` 로 core 를 띄워 «Nest application successfully started», DI 오류 없음, `Mapped {/order-edits, POST}` 를 본 뒤 끈다.
-- [ ] **Step 5:** PR 본문(`mattpocock-skills:pr` 스킬): 배포 = core 한 번, 마이그 없음, 순서 무관, 화면 없음(휴면). 알려진 한계: 배송지는 상자만(주문서 주소 그대로) · 미뤄 둔 합치기가 나중에 끝나도 기록은 그대로(링크로 따라감) · 직배 송장 넣기 커널엔 사유 칸이 없어 관문 기록에만 남음 · 미리보기 권한은 여전히 `order.order.read`(PR6 전에 정함). PR2b·2c 범위 요약(§0).
+- [ ] **Step 5:** PR 본문(`mattpocock-skills:pr` 스킬): 배포 = core 한 번, 마이그 없음, 순서 무관, 화면 없음(휴면). 알려진 한계: 배송지는 상자만(주문서 주소 그대로 — 채널 대조 되돌림 때문. 마이페이지엔 Medusa 주소, 인쇄물은 옛 주소로 발주, 교환 상자는 회수 주소가 없으면 주문서 주소) · 미뤄 둔 합치기가 나중에 끝나도 기록은 그대로(링크로 따라감) · 직배 송장 넣기 커널엔 사유 칸이 없어 관문 기록에만 남음 · 미리보기 권한은 여전히 `order.order.read`(PR6 전에 정함). PR2b·2c 범위 요약(§0).
 - [ ] **Step 6:** 커밋 `[docs] CS 허브 설계: 합치기는 트랜잭션 편집, 보낼 것 더하기는 표시 칸이 필요`.
