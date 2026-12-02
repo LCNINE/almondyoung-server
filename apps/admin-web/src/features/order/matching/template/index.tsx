@@ -91,7 +91,7 @@ function MatchingContent() {
 
       <div className="px-4 py-3">
         <p className="text-sm font-semibold text-muted-foreground">
-          {appliedFilters.excludeMatched ? '매칭대기' : '주문 줄'}{' '}
+          {serverQuery.excludeMatched ? '매칭대기' : '주문 줄'}{' '}
           {response?.total ?? '-'}건
         </p>
       </div>
