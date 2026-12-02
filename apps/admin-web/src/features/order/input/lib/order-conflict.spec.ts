@@ -12,12 +12,10 @@ const conflict = (
   orderNo: '1001',
   vendorName: '도매몰',
   round: 2,
-  createdBy: 'u1',
+  createdByName: '김담당',
   createdAt: '2026-12-02T01:10:00.000Z',
   ...over,
 });
-const names: Record<string, string> = { u1: '김담당', u2: '박담당' };
-const nameOf = (id: string | null) => (id ? (names[id] ?? '') : '');
 const NOW = new Date('2026-12-02T05:00:00.000Z');
 
 describe('먼저 넣은 주문 읽기', () => {
@@ -48,7 +46,6 @@ describe('겹침 모달 문구', () => {
       uploadConflictText(
         [conflict(), conflict({ orderNo: '1002' })],
         { sent: 10, saved: 8 },
-        nameOf,
         NOW
       )
     ).toEqual({
@@ -59,17 +56,16 @@ describe('겹침 모달 문구', () => {
     });
   });
 
-  it('여러 사람이거나 누군지 모르면 다른 사람이', () => {
+  it('여러 사람이거나 이름이 없는 옛 기록이면 다른 사람이', () => {
     expect(
       uploadConflictText(
-        [conflict(), conflict({ createdBy: 'u2' })],
+        [conflict(), conflict({ createdByName: '박담당' })],
         { sent: 2, saved: 0 },
-        nameOf,
         NOW
       ).body
     ).toBe('올린 2건 중 2건은 다른 사람이 먼저 넣었어요.');
     expect(
-      uploadConflictText([null], { sent: 1, saved: 0 }, nameOf, NOW)
+      uploadConflictText([null], { sent: 1, saved: 0 }, NOW)
     ).toMatchObject({
       body: '올린 1건 중 1건은 다른 사람이 먼저 넣었어요.',
       details: [],
@@ -79,8 +75,7 @@ describe('겹침 모달 문구', () => {
   it('개별 입력은 한 건 문구로', () => {
     expect(
       singleConflictText(
-        conflict({ vendorName: null, round: null, createdBy: null }),
-        nameOf,
+        conflict({ vendorName: null, round: null, createdByName: null }),
         NOW
       )
     ).toEqual({
@@ -96,7 +91,6 @@ describe('겹침 모달 문구', () => {
       uploadConflictText(
         [conflict(), conflict({ createdAt: '2026-12-01T01:10:00.000Z' })],
         { sent: 2, saved: 0 },
-        nameOf,
         NOW
       ).details
     ).toEqual(['도매몰 · 2차 · 10:10', '도매몰 · 2차 · 12-01 10:10']);

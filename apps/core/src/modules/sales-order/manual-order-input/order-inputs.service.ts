@@ -16,8 +16,12 @@ export class OrderInputsService {
     private readonly batches: ManualOrderInputBatchManager,
   ) {}
 
-  createBatch(dto: CreateManualOrderInputBatchDto, createdBy: string): Promise<ManualOrderInputBatchDto> {
-    return this.batches.create(dto, createdBy);
+  createBatch(
+    dto: CreateManualOrderInputBatchDto,
+    createdBy: string,
+    createdByName: string | null,
+  ): Promise<ManualOrderInputBatchDto> {
+    return this.batches.create(dto, createdBy, createdByName);
   }
 
   async rounds(query: OrderInputRoundsQueryDto): Promise<OrderInputRoundsDto> {

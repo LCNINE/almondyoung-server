@@ -13,9 +13,6 @@ jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({ canRun: () => true }),
 }));
 jest.mock('@/lib/api/domains', () => ({ orders: {} }));
-jest.mock('@/features/order/fulfillments/detail/operation-operator', () => ({
-  useOperatorNames: () => () => '',
-}));
 jest.mock('@/lib/services/orders', () => ({
   useCreateSalesOrder: () => ({ mutateAsync: mockCreate }),
   useChangeAllocationTier: () => ({ mutateAsync: jest.fn() }),
@@ -146,7 +143,7 @@ describe('개별주문입력 창', () => {
               orderNo: '1001',
               vendorName: '예시거래처',
               round: 2,
-              createdBy: null,
+              createdByName: null,
               createdAt: new Date().toISOString(),
             },
           },

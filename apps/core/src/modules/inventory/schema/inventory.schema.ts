@@ -1810,6 +1810,7 @@ export const manualOrderInputBatches = pgTable(
     fileName: varchar('file_name', { length: 255 }).notNull(),
     totalCount: integer('total_count').notNull(),
     createdBy: uuid('created_by').notNull(),
+    createdByName: varchar('created_by_name', { length: 100 }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
@@ -1875,6 +1876,8 @@ export const salesOrders = pgTable(
     manualInputBatchId: uuid('manual_input_batch_id').references(() => manualOrderInputBatches.id, {
       onDelete: 'restrict',
     }),
+    // 수동 주문을 넣은 작업자 이름(토큰 기준). 차수 없이 넣은 주문의 겹침 안내에 쓴다
+    manualCreatedByName: varchar('manual_created_by_name', { length: 100 }),
 
     // #1247: 줄 예약 상태 스냅샷(`SalesOrderLineReservationState`)을 낼 때마다 오르는 주문별 버전.
     // 쓰는 곳은 발행 폴러(`LineStatePublisher`) 하나다 — 바뀐 쪽은 `sales_order_line_state_marks` 에 표시만 한다.

@@ -41,7 +41,7 @@ describe('describeManualOrderConflict', () => {
         round({ kind: 'channel', channel: 'naver', vendorId: null, at: new Date('2026-12-02T00:05:00.000Z') }),
         round({ kind: 'excel', batchId: BATCH_ID, createdBy: WORKER_ID, at: batchAt }),
       ]);
-    const tx = fakeTx([[{ createdBy: WORKER_ID, createdAt: batchAt }], [{ name: '판매처' }]]);
+    const tx = fakeTx([[{ createdBy: WORKER_ID, createdByName: '김담당', createdAt: batchAt }], [{ name: '판매처' }]]);
 
     await expect(
       describeManualOrderConflict(tx, {
@@ -50,6 +50,7 @@ describe('describeManualOrderConflict', () => {
         salesChannel: '3pl',
         manualVendorId: VENDOR_ID,
         manualInputBatchId: BATCH_ID,
+        manualCreatedByName: null,
         createdAt: new Date('2026-12-02T01:11:00.000Z'),
       }),
     ).resolves.toEqual({
@@ -57,12 +58,13 @@ describe('describeManualOrderConflict', () => {
       vendorName: '판매처',
       round: 2,
       createdBy: WORKER_ID,
+      createdByName: '김담당',
       createdAt: '2026-12-02T01:10:00.000Z',
     });
     expect(loadDayRounds).toHaveBeenCalledWith(tx, '2026-12-02');
   });
 
-  it('개별 입력 주문은 같은 시간 묶음의 차수를 쓰고 넣은 사람은 모른다', async () => {
+  it('개별 입력 주문은 같은 시간 묶음의 차수를 쓰고 주문에 남은 이름을 싣는다', async () => {
     const createdAt = new Date('2026-12-02T03:40:00.000Z');
     jest
       .mocked(loadDayRounds)
@@ -75,6 +77,7 @@ describe('describeManualOrderConflict', () => {
         salesChannel: '3pl',
         manualVendorId: null,
         manualInputBatchId: null,
+        manualCreatedByName: '박담당',
         createdAt,
       }),
     ).resolves.toEqual({
@@ -82,6 +85,7 @@ describe('describeManualOrderConflict', () => {
       vendorName: null,
       round: 1,
       createdBy: null,
+      createdByName: '박담당',
       createdAt: '2026-12-02T03:40:00.000Z',
     });
   });
@@ -89,7 +93,14 @@ describe('describeManualOrderConflict', () => {
 
 describe('manualOrderConflictError', () => {
   it('먼저 넣은 주문을 details 에 싣는다', async () => {
-    const conflict = { orderNo: '1001', vendorName: '판매처', round: 2, createdBy: WORKER_ID, createdAt: 'x' };
+    const conflict = {
+      orderNo: '1001',
+      vendorName: '판매처',
+      round: 2,
+      createdBy: WORKER_ID,
+      createdByName: '김담당',
+      createdAt: 'x',
+    };
     const error = await manualOrderConflictError('1001', () => Promise.resolve(conflict));
 
     expect(error).toBeInstanceOf(ConflictError);

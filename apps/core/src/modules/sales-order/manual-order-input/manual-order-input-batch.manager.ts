@@ -8,13 +8,24 @@ import { CreateManualOrderInputBatchDto, ManualOrderInputBatchDto } from './orde
 export class ManualOrderInputBatchManager {
   constructor(@InjectTypedDb<typeof wmsSchema>() private readonly dbService: DbService<typeof wmsSchema>) {}
 
-  async create(dto: CreateManualOrderInputBatchDto, createdBy: string, tx?: DbTx): Promise<ManualOrderInputBatchDto> {
+  async create(
+    dto: CreateManualOrderInputBatchDto,
+    createdBy: string,
+    createdByName: string | null,
+    tx?: DbTx,
+  ): Promise<ManualOrderInputBatchDto> {
     return this.dbService.run(async (trx) => {
       await assertActiveManualVendor(trx, dto.vendorId);
 
       const [batch] = await trx
         .insert(wmsTables.manualOrderInputBatches)
-        .values({ vendorId: dto.vendorId, fileName: dto.fileName, totalCount: dto.totalCount, createdBy })
+        .values({
+          vendorId: dto.vendorId,
+          fileName: dto.fileName,
+          totalCount: dto.totalCount,
+          createdBy,
+          createdByName,
+        })
         .returning();
 
       return batch;

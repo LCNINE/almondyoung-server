@@ -62,9 +62,6 @@ jest.mock('@/lib/services/orders/order-inputs', () => ({
 jest.mock('@/lib/services/products', () => ({
   useVariantsBatch: () => mockVariants(),
 }));
-jest.mock('@/features/order/fulfillments/detail/operation-operator', () => ({
-  useOperatorNames: () => (id: string | null) => (id === 'u1' ? '김담당' : ''),
-}));
 jest.mock('../column-mapping', () => ({ ColumnMappingDialog: () => null }));
 jest.mock('../add-window/finish-added-order', () => ({
   findAddedOrderId: jest.fn().mockResolvedValue('so'),
@@ -207,7 +204,7 @@ describe('수동 주문 입력', () => {
               orderNo: 'A-1',
               vendorName: '예시거래처',
               round: 3,
-              createdBy: 'u1',
+              createdByName: '김담당',
               createdAt: new Date().toISOString(),
             },
           },

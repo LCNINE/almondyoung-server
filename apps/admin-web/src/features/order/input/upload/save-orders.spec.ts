@@ -119,7 +119,7 @@ describe('주문 차례로 저장', () => {
       orderNo: 'a',
       vendorName: '판매처',
       round: 2,
-      createdBy: 'u1',
+      createdByName: '김담당',
       createdAt: '2026-12-02T01:10:00.000Z',
     };
     const create = jest.fn().mockRejectedValue(

@@ -10,8 +10,9 @@ import {
   OrderInputSummaryQueryDto,
 } from './order-inputs.dto';
 import { OrderInputsService } from './order-inputs.service';
+import { actorNameOf, type TokenUser } from './manual-order-actor';
 
-type AuthenticatedUser = { userId?: string; id?: string; sub?: string };
+type AuthenticatedUser = TokenUser & { userId?: string; id?: string; sub?: string };
 
 function actorOf(user: AuthenticatedUser | undefined): string {
   const id = user?.userId ?? user?.id ?? user?.sub;
@@ -36,7 +37,7 @@ export class OrderInputsController {
     @Body() dto: CreateManualOrderInputBatchDto,
     @User() user?: AuthenticatedUser,
   ): Promise<ManualOrderInputBatchDto> {
-    return this.service.createBatch(dto, actorOf(user));
+    return this.service.createBatch(dto, actorOf(user), actorNameOf(user));
   }
 
   @RequirePermission('order.order.read')

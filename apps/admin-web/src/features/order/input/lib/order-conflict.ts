@@ -6,7 +6,7 @@ export type ManualOrderConflict = {
   orderNo: string;
   vendorName: string | null;
   round: number | null;
-  createdBy: string | null;
+  createdByName: string | null;
   createdAt: string;
 };
 
@@ -36,22 +36,20 @@ export function manualOrderConflictOf(
     vendorName:
       typeof conflict.vendorName === 'string' ? conflict.vendorName : null,
     round: typeof conflict.round === 'number' ? conflict.round : null,
-    createdBy:
-      typeof conflict.createdBy === 'string' ? conflict.createdBy : null,
+    createdByName:
+      typeof conflict.createdByName === 'string'
+        ? conflict.createdByName
+        : null,
     createdAt: conflict.createdAt,
   };
 }
 
-// 한 사람이 넣은 것이 확실할 때만 이름을 부른다
-function whoOf(
-  conflicts: readonly (ManualOrderConflict | null)[],
-  nameOf: (id: string | null) => string
-): string {
-  const people = new Set(conflicts.map((conflict) => conflict?.createdBy));
+// 한 사람이 넣은 것이 확실할 때만 이름을 부른다 — 이름이 없는 옛 기록은 누군지 모른다
+function whoOf(conflicts: readonly (ManualOrderConflict | null)[]): string {
+  const people = new Set(conflicts.map((conflict) => conflict?.createdByName));
   const [only] = [...people];
-  const name = people.size === 1 && only ? nameOf(only) : '';
 
-  return name ? `${name}님이` : '다른 사람이';
+  return people.size === 1 && only ? `${only}님이` : '다른 사람이';
 }
 
 function detailsOf(
@@ -78,11 +76,10 @@ function detailsOf(
 export function uploadConflictText(
   conflicts: readonly (ManualOrderConflict | null)[],
   counts: { sent: number; saved: number },
-  nameOf: (id: string | null) => string,
   now: Date
 ): ConflictText {
   return {
-    body: `올린 ${counts.sent.toLocaleString('ko-KR')}건 중 ${conflicts.length.toLocaleString('ko-KR')}건은 ${whoOf(conflicts, nameOf)} 먼저 넣었어요.`,
+    body: `올린 ${counts.sent.toLocaleString('ko-KR')}건 중 ${conflicts.length.toLocaleString('ko-KR')}건은 ${whoOf(conflicts)} 먼저 넣었어요.`,
     details: detailsOf(conflicts, now),
     guide: `겹치지 않은 ${counts.saved.toLocaleString('ko-KR')}건만 저장했어요. 같은 파일을 두 번 올리지 않았는지 확인해 주세요.`,
   };
@@ -90,11 +87,10 @@ export function uploadConflictText(
 
 export function singleConflictText(
   conflict: ManualOrderConflict | null,
-  nameOf: (id: string | null) => string,
   now: Date
 ): ConflictText {
   return {
-    body: `이 주문은 ${whoOf([conflict], nameOf)} 먼저 넣었어요.`,
+    body: `이 주문은 ${whoOf([conflict])} 먼저 넣었어요.`,
     details: detailsOf([conflict], now),
     guide:
       '이 주문은 저장하지 않았어요. 같은 주문을 두 번 넣지 않았는지 확인해 주세요.',

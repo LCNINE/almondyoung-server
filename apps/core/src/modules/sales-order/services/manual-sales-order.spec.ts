@@ -77,6 +77,15 @@ describe('SalesOrdersService.createManual', () => {
     expect(order.id).toBe(ORDER_ID);
   });
 
+  it('stores the name of the operator who entered the order', async () => {
+    const { service, inserted } = makeService();
+
+    await service.createManual(manualDto(), '김담당');
+
+    const orderRow = inserted.find((row) => row.table === wmsTables.salesOrders)?.values as Record<string, unknown>;
+    expect(orderRow.manualCreatedByName).toBe('김담당');
+  });
+
   it('rejects an order number that is already saved without writing anything', async () => {
     const { service, backlog, inserted } = makeService({ id: 'existing-order' });
 

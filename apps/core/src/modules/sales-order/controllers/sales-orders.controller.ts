@@ -19,6 +19,7 @@ import { SalesOrderShipmentOperationsService } from '../services/sales-order-shi
 import { SalesOrderAmendmentsService } from '../services/sales-order-amendments.service';
 import { StoreSalesOrdersService } from '../services/store-sales-orders.service';
 import { CreateSalesOrderDto } from '../dto/create-sales-order.dto';
+import { actorNameOf, type TokenUser } from '../manual-order-input/manual-order-actor';
 import { UpdateSalesOrderDto } from '../dto/update-sales-order.dto';
 import { SalesOrderResponseDto } from '../dto/sales-order-response.dto';
 import { DailyStatsQueryDto } from '../dto/daily-stats-query.dto';
@@ -68,8 +69,8 @@ export class SalesOrdersController {
   @ApiResponse({ status: 201, description: '판매 주문 생성 성공' })
   @ApiResponse({ status: 400, description: '잘못된 요청 데이터' })
   @ApiResponse({ status: 409, description: '같은 주문번호로 저장된 주문이 있음' })
-  create(@Body() dto: CreateSalesOrderDto) {
-    return this.service.createManual(dto);
+  create(@Body() dto: CreateSalesOrderDto, @User() user?: TokenUser) {
+    return this.service.createManual(dto, actorNameOf(user));
   }
 
   @PiiResponse({

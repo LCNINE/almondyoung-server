@@ -58,7 +58,6 @@ import {
   uploadConflictText,
   type ManualOrderConflict,
 } from '../lib/order-conflict';
-import { useOperatorNames } from '@/features/order/fulfillments/detail/operation-operator';
 import { useLeaveWarning } from './use-leave-warning';
 
 const COLUMNS = [52, 130, 90, 0, 0, 60, 100, 170];
@@ -117,9 +116,6 @@ export default function OrderUploadTemplate({
     sent: number;
     saved: number;
   } | null>(null);
-  const conflictNameOf = useOperatorNames(
-    conflictNotice?.conflicts.map((conflict) => conflict?.createdBy) ?? []
-  );
   const [mappingOpen, setMappingOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const loadId = useRef(0);
@@ -677,7 +673,6 @@ export default function OrderUploadTemplate({
           {...uploadConflictText(
             conflictNotice.conflicts,
             conflictNotice,
-            conflictNameOf,
             new Date()
           )}
           onClose={() => setConflictNotice(null)}

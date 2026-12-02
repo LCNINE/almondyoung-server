@@ -15,6 +15,7 @@ export type ManualOrderConflict = {
   vendorName: string | null;
   round: number | null;
   createdBy: string | null;
+  createdByName: string | null;
   createdAt: string;
 };
 
@@ -24,10 +25,11 @@ type ExistingManualOrder = {
   salesChannel: string;
   manualVendorId: string | null;
   manualInputBatchId: string | null;
+  manualCreatedByName: string | null;
   createdAt: Date;
 };
 
-// 고객 정보는 싣지 않는다 — 누가(작업자 id)·언제·몇 차로 넣었는지만
+// 고객 정보는 싣지 않는다 — 누가(작업자)·언제·몇 차로 넣었는지만
 export async function describeManualOrderConflict(
   tx: DbTx,
   existing: ExistingManualOrder,
@@ -35,7 +37,7 @@ export async function describeManualOrderConflict(
   const batch = existing.manualInputBatchId
     ? ((
         await tx
-          .select({ createdBy: B.createdBy, createdAt: B.createdAt })
+          .select({ createdBy: B.createdBy, createdByName: B.createdByName, createdAt: B.createdAt })
           .from(B)
           .where(eq(B.id, existing.manualInputBatchId))
           .limit(1)
@@ -57,6 +59,7 @@ export async function describeManualOrderConflict(
       createdAt: existing.createdAt,
     }),
     createdBy: batch?.createdBy ?? null,
+    createdByName: batch?.createdByName ?? existing.manualCreatedByName,
     createdAt: at.toISOString(),
   };
 }

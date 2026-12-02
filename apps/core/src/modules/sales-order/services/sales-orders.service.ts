@@ -311,7 +311,7 @@ export class SalesOrdersService {
   async create(
     dto: CreateSalesOrderDto,
     tx?: DbTx,
-    opts: { paymentConfirmed?: boolean; manualOrigin?: ManualOrderOrigin | null } = {},
+    opts: { paymentConfirmed?: boolean; manualOrigin?: ManualOrderOrigin | null; createdByName?: string | null } = {},
   ) {
     this.assertUniqueTrustedChannelOrderItemIds(dto.salesChannel, Array.isArray(dto.lines) ? dto.lines : []);
 
@@ -343,6 +343,7 @@ export class SalesOrdersService {
             walletIntentId: dto.walletIntentId ?? null,
             manualVendorId: opts.manualOrigin?.vendorId ?? null,
             manualInputBatchId: opts.manualOrigin?.batchId ?? null,
+            manualCreatedByName: opts.createdByName ?? null,
             orderDate,
             // 최초 insert 경로라 기존 값을 덮어쓸 걱정이 없다 (existing row 없음).
             // 리플레이가 이 값을 지울 수 있는지는 여기가 아니라 OrderModified 소비 경로가
@@ -456,7 +457,7 @@ export class SalesOrdersService {
   }
 
   // 관리자가 입력하는 주문은 이미 받은 주문이라 저장과 함께 출고 대기열에 넣는다(채널 수집의 결제 확인 주문과 같은 자리)
-  async createManual(dto: CreateSalesOrderDto) {
+  async createManual(dto: CreateSalesOrderDto, createdByName: string | null = null) {
     if (dto.salesChannel !== MANUAL_ORDER_SALES_CHANNEL) {
       throw new BadRequestError('직접 입력한 주문은 수기·기타 채널로만 저장할 수 있습니다.');
     }
@@ -482,7 +483,7 @@ export class SalesOrdersService {
         if (existing) {
           throw await manualOrderConflictError(dto.channelOrderId, () => describeManualOrderConflict(trx, existing));
         }
-        const order = await this.create(orderDto, trx, { paymentConfirmed: true, manualOrigin });
+        const order = await this.create(orderDto, trx, { paymentConfirmed: true, manualOrigin, createdByName });
         const queued = await this.fulfillmentBacklog.enqueueForSalesOrder(
           order.id,
           // 주문일자는 작업자가 지난 날짜로 적을 수 있다. 출고로 넘길지는 저장한 시각으로 정한다

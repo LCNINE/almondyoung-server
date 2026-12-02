@@ -32,7 +32,6 @@ import {
   singleConflictText,
   type ManualOrderConflict,
 } from '../lib/order-conflict';
-import { useOperatorNames } from '@/features/order/fulfillments/detail/operation-operator';
 import { notifyOrderAdded } from './add-window';
 import { CustomerSearchDialog } from './customer-search-dialog';
 import { findAddedOrderId, finishAddedOrder } from './finish-added-order';
@@ -262,7 +261,6 @@ function AddForm({
   const [conflict, setConflict] = useState<{
     found: ManualOrderConflict | null;
   } | null>(null);
-  const conflictNameOf = useOperatorNames([conflict?.found?.createdBy]);
   const [addressOpen, setAddressOpen] = useState(false);
   const [picking, setPicking] = useState<{ itemId: string | null } | null>(
     null
@@ -958,7 +956,7 @@ function AddForm({
       {conflict && (
         <AlreadyInDialog
           title={ORDER_CONFLICT_TITLE}
-          {...singleConflictText(conflict.found, conflictNameOf, new Date())}
+          {...singleConflictText(conflict.found, new Date())}
           onClose={() => setConflict(null)}
         />
       )}
