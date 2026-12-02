@@ -24,6 +24,7 @@ import { inboundClient } from '../../api/domains/inventory/inbound.client';
 import { movementClient } from '../../api/domains/inventory/movement.client';
 import { warehouseTransfersClient } from '../../api/domains/inventory/warehouse-transfers.client';
 import { replenishmentClient } from '../../api/domains/inventory/replenishment.client';
+import { labelsClient, type LocationLabelsRequest, type SkuLabelsRequest } from '../../api/domains/inventory/labels.client';
 import type {
   AdjustStockDto,
   CreateSkuDto,
@@ -520,6 +521,15 @@ export const useRemoveSkuFromGroup = () => {
   });
 };
 useRemoveSkuFromGroup.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
+
+/** 라벨 그림을 만든다(읽기만 한다 — 무엇도 바꾸지 않아 무효화할 쿼리가 없다). 인쇄는 브라우저가 한다(#1539). */
+export const useSkuLabelImages = () =>
+  useMutation({ mutationFn: (data: SkuLabelsRequest) => labelsClient.skuLabelImages(data) });
+useSkuLabelImages.permission = ['inventory.stock.read'] as const satisfies PermissionRequirement;
+
+export const useLocationLabelImages = () =>
+  useMutation({ mutationFn: (data: LocationLabelsRequest) => labelsClient.locationLabelImages(data) });
+useLocationLabelImages.permission = ['inventory.stock.read'] as const satisfies PermissionRequirement;
 
 // 재고 실사 관련 mutations
 export const useCreateStocktakingSession = () => {

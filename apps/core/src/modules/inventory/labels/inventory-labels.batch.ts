@@ -1,5 +1,5 @@
 import { BadRequestError } from '@app/shared';
-import { encodeLabelRuns } from '../../../platform/label/label-document';
+import { encodeLabelImageRuns, encodeLabelRuns, type LabelImage } from '../../../platform/label/label-document';
 import type { LabelSpec } from '../../../platform/label/label-model';
 import type { SvgRasterizer } from '../../../platform/label/svg-rasterizer';
 import type { LabelSkipReason, Rendered } from './label-templates';
@@ -16,6 +16,9 @@ export const LABEL_DOTS_PER_MM = 12;
 export const LABEL_MAX_TOTAL = 500;
 /** 항목 하나의 장수 상한. */
 export const LABEL_MAX_COPIES = 200;
+/** 상한 문구 — DTO 검증과 이 묶음 검사가 같이 쓴다. 웹·앱은 이 문구를 그대로 보인다. */
+export const LABEL_COPIES_MESSAGE = `라벨 장수는 1~${LABEL_MAX_COPIES} 사이여야 합니다.`;
+export const LABEL_TOTAL_MESSAGE = `한 번에 ${LABEL_MAX_TOTAL}장까지 찍을 수 있습니다.`;
 
 /** 요청 한 줄. `render` 는 상한 검사를 통과한 뒤에만 부른다. */
 export interface LabelCandidate {
@@ -34,9 +37,15 @@ export interface LabelSkip {
   reason: LabelSkipReason;
 }
 
+/** zpl = 앱이 프린터로 바로 보내는 명령, png = 웹이 브라우저 인쇄로 넘기는 그림(#1539). */
+export type LabelFormat = 'zpl' | 'png';
+
 export interface LabelBatch {
-  format: 'zpl';
+  format: LabelFormat;
+  /** ZPL. png 이면 빈 문자열. */
   data: string;
+  /** png 일 때만 — 라벨 종류마다 그림 하나와 장수. */
+  images?: LabelImage[];
   labels: number;
   skipped: LabelSkip[];
 }
@@ -49,16 +58,17 @@ export function buildLabelBatch(
   candidates: readonly LabelCandidate[],
   rasterizer: SvgRasterizer,
   compress: boolean = LABEL_ZPL_COMPRESS,
+  format: LabelFormat = 'zpl',
 ): LabelBatch {
   let total = 0;
   for (const c of candidates) {
     if (!Number.isInteger(c.copies) || c.copies < 1 || c.copies > LABEL_MAX_COPIES) {
-      throw new BadRequestError(`라벨 장수는 1~${LABEL_MAX_COPIES} 사이여야 합니다.`);
+      throw new BadRequestError(LABEL_COPIES_MESSAGE);
     }
     total += c.copies;
   }
   if (total > LABEL_MAX_TOTAL) {
-    throw new BadRequestError(`한 번에 ${LABEL_MAX_TOTAL}장까지 찍을 수 있습니다. (요청 ${total}장)`);
+    throw new BadRequestError(`${LABEL_TOTAL_MESSAGE} (요청 ${total}장)`);
   }
 
   const runs: { spec: LabelSpec; copies: number }[] = [];
@@ -73,5 +83,8 @@ export function buildLabelBatch(
       skipped.push({ ref: c.ref, code: c.code, reason: rendered.reason });
     }
   }
-  return { format: 'zpl', data: encodeLabelRuns(runs, rasterizer, compress, LABEL_DOTS_PER_MM, true), labels, skipped };
+  if (format === 'png') {
+    return { format, data: '', images: encodeLabelImageRuns(runs, rasterizer, LABEL_DOTS_PER_MM), labels, skipped };
+  }
+  return { format, data: encodeLabelRuns(runs, rasterizer, compress, LABEL_DOTS_PER_MM, true), labels, skipped };
 }

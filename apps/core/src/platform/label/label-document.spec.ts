@@ -1,6 +1,7 @@
 import type { LabelSpec } from './label-model';
 import { SvgRasterizer } from './svg-rasterizer';
-import { encodeLabelImages, encodeLabelPages, encodeLabelRuns } from './label-document';
+import { inflateSync } from 'zlib';
+import { encodeLabelImageRuns, encodeLabelImages, encodeLabelPages, encodeLabelRuns } from './label-document';
 import { rotateClockwise } from './zpl-encoder';
 import { encodeBmp } from './bmp-encoder';
 import { mmToDots, type LabelRotation } from './label-model';
@@ -89,5 +90,50 @@ describe('encodeLabelImages', () => {
 
   it('프린터 인쇄폭보다 넓으면 던진다', () => {
     expect(() => encodeLabelImages([waybill(0)], rasterizer)).toThrow(/printer max/);
+  });
+});
+
+describe('encodeLabelImageRuns', () => {
+  const rasterizer = new SvgRasterizer();
+  const sku: LabelSpec = {
+    widthMm: 30,
+    heightMm: 10,
+    rotation: 0,
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 10"></svg>',
+    barcodes: [{ kind: 'CODE128_OPTIMAL', data: '88012345678', xMm: 4, yMm: 0.6, heightMm: 5, moduleDots: 1 }],
+  };
+
+  /** 1비트 PNG 의 한 행을 검정 여부 배열로 푼다. */
+  function row(pngBase64: string, y: number): boolean[] {
+    const png = Buffer.from(pngBase64, 'base64');
+    const width = png.readUInt32BE(16);
+    let at = 8;
+    const idat: Buffer[] = [];
+    while (at < png.length) {
+      const length = png.readUInt32BE(at);
+      if (png.toString('ascii', at + 4, at + 8) === 'IDAT') idat.push(png.subarray(at + 8, at + 8 + length));
+      at += 12 + length;
+    }
+    const raw = inflateSync(Buffer.concat(idat));
+    const stride = Math.ceil(width / 8) + 1;
+    return Array.from({ length: width }, (_, x) => (raw[y * stride + 1 + (x >> 3)] & (0x80 >> (x & 7))) === 0);
+  }
+
+  it('ZPL 과 같은 해상도·막대로 그린다 — 첫 막대가 ^FO 자리에서 ^BY × 2 dot 폭으로 시작한다', () => {
+    const zpl = encodeLabelRuns([{ spec: sku, copies: 1 }], rasterizer, false, 12);
+    const [, x, y, by] = /\^FO(\d+),(\d+)\^BY(\d+)/.exec(zpl)!.map(Number);
+    const [image] = encodeLabelImageRuns([{ spec: sku, copies: 3 }], rasterizer, 12);
+    expect(image).toMatchObject({ widthMm: 30, heightMm: 10, copies: 3 });
+
+    const line = row(image.png, y + 1);
+    expect(line).toHaveLength(360);
+    expect(line.indexOf(true)).toBe(x);
+    expect(line.indexOf(false, x) - x).toBe(2 * by);
+  });
+
+  it('회전한 라벨은 받지 않는다', () => {
+    expect(() => encodeLabelImageRuns([{ spec: { ...sku, rotation: 90 }, copies: 1 }], rasterizer, 12)).toThrow(
+      /rotation 0/,
+    );
   });
 });

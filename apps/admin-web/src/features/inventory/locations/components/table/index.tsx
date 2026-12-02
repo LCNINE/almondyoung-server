@@ -10,6 +10,7 @@ import {
   useAddCustomBin,
   useCreateRack,
   useCreateZoneLocation,
+  useLocationLabelImages,
   useLocations,
 } from '@/lib/services/inventory';
 import { usePermissionCheck } from '@/hooks/use-permission';
@@ -20,6 +21,7 @@ import { RackFormDialog } from '../rack-form-dialog';
 import { ZoneFormDialog } from '../zone-form-dialog';
 import { CustomBinFormDialog } from '../custom-bin-form-dialog';
 import { ColumnsManagementDialog } from '../columns-management-dialog';
+import { LocationLabelDialog } from '../../../labels/components/location-label-dialog';
 
 const PAGE_SIZE = 20;
 
@@ -37,9 +39,11 @@ export function LocationsTable({ warehouseId }: Props) {
   const [zoneOpen, setZoneOpen] = useState(false);
   const [customBinOpen, setCustomBinOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
+  const [labelMode, setLabelMode] = useState<'selected' | 'rack' | null>(null);
   const { canRun } = usePermissionCheck();
+  const canPrintLabels = canRun(useLocationLabelImages);
 
-  const columns = useLocationsTableColumns({ onDetail: setDetailRow });
+  const columns = useLocationsTableColumns({ onDetail: setDetailRow, selectable: canPrintLabels });
 
   const rows = data?.items ?? [];
   const total = data?.total ?? 0;
@@ -50,7 +54,10 @@ export function LocationsTable({ warehouseId }: Props) {
     count: total,
     pageSize: PAGE_SIZE,
     getRowId: (row) => row.id,
+    enableRowSelection: canPrintLabels,
   });
+
+  const selectedRows = table.getSelectedRowModel().rows;
 
   return (
     <>
@@ -73,7 +80,24 @@ export function LocationsTable({ warehouseId }: Props) {
             커스텀 빈 추가
           </Button>
         )}
+        {canPrintLabels && (
+          <Button size="sm" variant="outline" onClick={() => setLabelMode('rack')}>
+            랙 라벨 출력
+          </Button>
+        )}
       </div>
+
+      {selectedRows.length > 0 && (
+        <div className="mt-3 flex items-center gap-2 border-y bg-muted/50 p-3">
+          <span className="text-sm text-muted-foreground">{selectedRows.length}개 선택됨</span>
+          <Button size="sm" variant="outline" onClick={() => setLabelMode('selected')}>
+            라벨 출력
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => table.resetRowSelection()}>
+            선택 해제
+          </Button>
+        </div>
+      )}
 
       <DataTable
         table={table}
@@ -90,6 +114,24 @@ export function LocationsTable({ warehouseId }: Props) {
         open={!!detailRow}
         onOpenChange={(open) => { if (!open) setDetailRow(null); }}
       />
+
+      {labelMode === 'rack' ? (
+        <LocationLabelDialog
+          key="rack"
+          mode="rack"
+          warehouseId={warehouseId}
+          open
+          onOpenChange={(open) => { if (!open) setLabelMode(null); }}
+        />
+      ) : (
+        <LocationLabelDialog
+          key="selected"
+          mode="selected"
+          locations={selectedRows.map((r) => ({ id: r.original.id, code: r.original.code }))}
+          open={labelMode === 'selected'}
+          onOpenChange={(open) => { if (!open) setLabelMode(null); }}
+        />
+      )}
 
       <RackFormDialog open={rackOpen} onOpenChange={setRackOpen} warehouseId={warehouseId} />
       <ZoneFormDialog open={zoneOpen} onOpenChange={setZoneOpen} warehouseId={warehouseId} />

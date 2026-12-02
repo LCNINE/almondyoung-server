@@ -28,6 +28,24 @@ describe('barWidths', () => {
     expect(sum(barWidths(b))).toBe((planCode128('11198120000')?.modules ?? 0) * 2);
   });
 
+  it.each(['1234A', '1234567A', 'A>B', 'T-01-01', '0000000000017', 'SKU-0001'])(
+    'CODE128_OPTIMAL %p 는 ZPL 계획과 같은 코드워드로 그려 폭이 계획과 같다',
+    (data) => {
+      const b: BarcodePlacement = { ...ITF, kind: 'CODE128_OPTIMAL', data, moduleDots: 1 };
+      expect(sum(barWidths(b))).toBe(planCode128(data)?.modules);
+    },
+  );
+
+  it('«1234A» 는 계획대로 집합 B 로 시작한다(자동 부호화의 집합 C 시작과 다르다)', () => {
+    const widths = barWidths({ ...ITF, kind: 'CODE128_OPTIMAL', data: '1234A', moduleDots: 1 });
+    expect(widths.slice(0, 6)).toEqual([2, 1, 1, 2, 1, 4]);
+  });
+
+  it('계획과 자동 부호화가 같은 데이터는 막대가 CODE128 과 똑같다(체크·종료 기호 포함)', () => {
+    const optimal = barWidths({ ...ITF, kind: 'CODE128_OPTIMAL', data: 'T-01-01', moduleDots: 1 });
+    expect(optimal).toEqual(barWidths({ ...ITF, kind: 'CODE128', data: 'T-01-01', moduleDots: 1 }));
+  });
+
   it('CODE128 세 글자는 68모듈이다', () => {
     expect(sum(barWidths({ ...ITF, kind: 'CODE128', data: '150', moduleDots: 2 }))).toBe(136);
   });

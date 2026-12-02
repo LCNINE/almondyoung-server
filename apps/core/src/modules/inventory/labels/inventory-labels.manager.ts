@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BadRequestError } from '@app/shared';
 import { SvgRasterizer } from '../../../platform/label/svg-rasterizer';
-import { buildLabelBatch, type LabelBatch, type LabelCandidate } from './inventory-labels.batch';
+import { buildLabelBatch, LABEL_ZPL_COMPRESS, type LabelBatch, type LabelCandidate } from './inventory-labels.batch';
 import type { LocationLabelsRequestDto, SkuLabelsRequestDto } from './inventory-labels.dto';
 import { InventoryLabelsReader } from './inventory-labels.reader';
 import { renderLocationLabel, renderSkuLabel } from './label-templates';
@@ -33,7 +33,7 @@ export class InventoryLabelsManager {
           candidates.push({ ref: id, code: null, copies: 1, render: () => ({ ok: false, reason: 'NOT_FOUND' }) });
       }
     }
-    return buildLabelBatch(candidates, this.rasterizer);
+    return buildLabelBatch(candidates, this.rasterizer, LABEL_ZPL_COMPRESS, dto.format);
   }
 
   async skuLabels(dto: SkuLabelsRequestDto): Promise<LabelBatch> {
@@ -53,6 +53,6 @@ export class InventoryLabelsManager {
             : renderSkuLabel(dto.size, { name: sku.name, barcode }),
       };
     });
-    return buildLabelBatch(candidates, this.rasterizer);
+    return buildLabelBatch(candidates, this.rasterizer, LABEL_ZPL_COMPRESS, dto.format);
   }
 }

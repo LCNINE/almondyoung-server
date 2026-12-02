@@ -12,6 +12,7 @@ import {
   useCreateSku,
   useDeleteSku,
   useRemoveSkuFromGroup,
+  useSkuLabelImages,
   useSkuList,
   useUpdateSku,
 } from '@/lib/services/inventory';
@@ -21,6 +22,7 @@ import { SkuFormDialog } from '../sku-form-dialog';
 import { ChangeGroupDialog } from '../change-group-dialog';
 import { DeleteSkuDialog } from '../delete-sku-dialog';
 import { BulkAddToGroupDialog } from '../bulk-add-to-group-dialog';
+import { SkuLabelDialog } from '../../../labels/components/sku-label-dialog';
 import { Button } from '@/components/ui/button';
 import {
   SKU_SEARCH_IGNORED_MESSAGE,
@@ -42,6 +44,7 @@ export function SkusTable() {
   );
   const [deleteRow, setDeleteRow] = useState<SkuResponseDto | null>(null);
   const [bulkGroupOpen, setBulkGroupOpen] = useState(false);
+  const [labelOpen, setLabelOpen] = useState(false);
 
   const handleEdit = useCallback((row: SkuResponseDto) => setEditRow(row), []);
   const handleChangeGroup = useCallback(
@@ -94,6 +97,11 @@ export function SkusTable() {
           <span className="text-sm text-muted-foreground">
             {selectedRows.length}개 선택됨
           </span>
+          {canRun(useSkuLabelImages) && (
+            <Button size="sm" variant="outline" onClick={() => setLabelOpen(true)}>
+              라벨 출력
+            </Button>
+          )}
           {canRun(useBulkAddSkusToGroup) && (
             <Button
               size="sm"
@@ -155,6 +163,17 @@ export function SkusTable() {
         onOpenChange={(open) => {
           if (!open) setDeleteRow(null);
         }}
+      />
+
+      <SkuLabelDialog
+        skus={selectedRows.map(({ original: r }) => ({
+          id: r.id,
+          code: r.code,
+          name: r.name,
+          barcode: (r.barcodes.find((b) => b.isPrimary) ?? r.barcodes[0])?.barcode ?? null,
+        }))}
+        open={labelOpen}
+        onOpenChange={setLabelOpen}
       />
 
       <BulkAddToGroupDialog

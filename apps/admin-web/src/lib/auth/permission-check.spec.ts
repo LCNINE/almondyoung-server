@@ -1,4 +1,4 @@
-import { blockedReason, checkCan, permissionDeniedMessage, openState, permissionCheckFrom, runState, shouldRefreshPermissionsAfter403, showTrigger } from './permission-check';
+import { blockedReason, checkCan, permissionDeniedMessage, openState, permissionCheckFrom, permissionsForRender, runState, shouldRefreshPermissionsAfter403, showTrigger } from './permission-check';
 
 const data = { roles: [], permissions: new Set(['order.order.read']), version: 'v1', landingPath: null };
 
@@ -112,5 +112,24 @@ describe('links to another screen', () => {
 
   it('refuses a screen the access table does not know', () => {
     expect(() => openState({ isPending: false, isError: false, data }, '/no-such-screen')).toThrow('/no-such-screen');
+  });
+});
+
+describe('permissionsForRender', () => {
+  const loaded = { isPending: false, isError: false, data };
+
+  it('서버가 권한을 넣지 않은 첫 hydrate 동안은 브라우저가 받은 권한이 있어도 «확인 중»으로 그린다', () => {
+    const view = permissionsForRender(loaded, true, false);
+    expect(view.data).toBeUndefined();
+    expect(checkCan(view, ['order.order.read'])).toEqual({ status: 'loading' });
+    expect(permissionCheckFrom(view).isPermissionLoading).toBe(true);
+  });
+
+  it('서버가 넣은 권한이 있으면 hydrate 중에도 그대로 쓴다', () => {
+    expect(permissionsForRender(loaded, true, true)).toBe(loaded);
+  });
+
+  it('hydrate 가 끝나면 실제 조회 결과로 판정한다', () => {
+    expect(permissionsForRender(loaded, false, false)).toBe(loaded);
   });
 });

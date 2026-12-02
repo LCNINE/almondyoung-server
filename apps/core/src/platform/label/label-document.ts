@@ -4,10 +4,12 @@ import {
   DOTS_PER_MM,
   mmToDots,
   PRINTER_MAX_WIDTH_MM,
+  scaleBarcode,
   type LabelRotation,
   type LabelSpec,
   type MonoBitmap,
 } from './label-model';
+import { encodePng } from './png-encoder';
 import type { SvgRasterizer } from './svg-rasterizer';
 import { encodeZpl, rotateClockwise } from './zpl-encoder';
 
@@ -77,4 +79,30 @@ export function encodeLabelImages(pages: readonly LabelSpec[], rasterizer: SvgRa
       return encodeBmp(printed).toString('base64');
     })
     .join('\n');
+}
+
+/** 브라우저 인쇄용 라벨 한 종류. 같은 그림을 `copies` 장 찍는다. */
+export interface LabelImage {
+  widthMm: number;
+  heightMm: number;
+  copies: number;
+  /** 1비트 PNG base64. 픽셀 하나가 프린터 dot 하나다. */
+  png: string;
+}
+
+/**
+ * 라벨 묶음을 브라우저 인쇄용 그림으로 만든다(#1539). `encodeLabelRuns` 와 같은 해상도로 그리고 막대도 같은 규칙
+ * (`scaleBarcode`)으로 옮겨, ZPL 과 같은 라벨이 나온다. 브라우저가 쪽 방향을 정하므로 회전한 라벨은 받지 않는다.
+ */
+export function encodeLabelImageRuns(
+  runs: readonly { spec: LabelSpec; copies: number }[],
+  rasterizer: SvgRasterizer,
+  dotsPerMm: number = DOTS_PER_MM,
+): LabelImage[] {
+  return runs.map(({ spec, copies }) => {
+    if (spec.rotation !== 0) throw new Error(`label image needs rotation 0, got ${spec.rotation}`);
+    const drawn = rasterizer.rasterize(spec.svg, mmToDots(spec.widthMm, dotsPerMm));
+    spec.barcodes.forEach((barcode) => drawBarcode(drawn, scaleBarcode(barcode, dotsPerMm), dotsPerMm));
+    return { widthMm: spec.widthMm, heightMm: spec.heightMm, copies, png: encodePng(drawn).toString('base64') };
+  });
 }

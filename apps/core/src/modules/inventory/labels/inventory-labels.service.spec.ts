@@ -109,6 +109,13 @@ describe('InventoryLabelsService', () => {
       expect(count(res.data, '^PQ1')).toBe(1);
     });
 
+    it('장수 201 은 상한 문구로 거절한다', async () => {
+      skusForLabels.mockResolvedValue([sku(ID_A, '8801234567894')]);
+      await expect(service.skuLabels({ size: '50x30', items: [{ skuId: ID_A, copies: 201 }] })).rejects.toThrow(
+        '라벨 장수는 1~200 사이여야 합니다.',
+      );
+    });
+
     it('copies 합이 501 이면 렌더 전에 BadRequestError 다', async () => {
       skusForLabels.mockResolvedValue([sku(ID_A, '8801234567894')]);
       const spy = jest.spyOn(rasterizer, 'rasterize');
@@ -138,5 +145,34 @@ describe('InventoryLabelsService', () => {
       });
       expect(res.labels).toBe(500);
     });
+
+    it("format: 'png' 는 ZPL 없이 라벨 종류마다 그림 하나와 장수를 주고 건너뛴 줄은 같다", async () => {
+      skusForLabels.mockResolvedValue([sku(ID_A, '8801234567894'), sku(ID_B, null)]);
+      const res = await service.skuLabels({
+        size: '30x10',
+        format: 'png',
+        items: [
+          { skuId: ID_A, copies: 3 },
+          { skuId: ID_B, copies: 1 },
+        ],
+      });
+      expect(res).toMatchObject({ format: 'png', data: '', labels: 3 });
+      expect(res.images).toEqual([{ widthMm: 30, heightMm: 10, copies: 3, png: expect.any(String) }]);
+      expect(Buffer.from(res.images![0].png, 'base64').readUInt32BE(16)).toBe(360); // 30mm × 12 dot/mm
+      expect(res.skipped).toEqual([{ ref: ID_B, code: 'C-22', reason: 'NO_BARCODE' }]);
+    });
+  });
+
+  it("로케이션도 format: 'png' 면 50×30 그림을 코드 순서로 준다", async () => {
+    locationsForLabels.mockResolvedValue([
+      { id: ID_A, code: 'A-01-01' },
+      { id: ID_B, code: 'A-01-02' },
+    ]);
+    const res = await service.locationLabels({ rackId: ID_C, format: 'png' });
+    expect(res).toMatchObject({ format: 'png', data: '', labels: 2 });
+    expect(res.images?.map((i) => [i.widthMm, i.heightMm, i.copies])).toEqual([
+      [50, 30, 1],
+      [50, 30, 1],
+    ]);
   });
 });
