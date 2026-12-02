@@ -189,6 +189,7 @@ function GroupRow({
   group,
   displayName,
   optionLabel,
+  productCode,
   sameProductVendors,
   expanded,
   lineFilters,
@@ -199,6 +200,7 @@ function GroupRow({
   group: OrderLineGroupDto;
   displayName: string;
   optionLabel: string;
+  productCode: string;
   sameProductVendors: string[];
   expanded: boolean;
   lineFilters: MatchingLineFilters;
@@ -212,9 +214,7 @@ function GroupRow({
         <td className={cn(BODY_CELL, 'text-center')}>
           <VendorCell group={group} />
         </td>
-        <td className={cn(BODY_CELL, 'text-center')}>
-          {group.channelProductId || '-'}
-        </td>
+        <td className={cn(BODY_CELL, 'text-center')}>{productCode}</td>
         <td className={BODY_CELL}>
           {displayName}
           <div className={MUTED}>{optionLabel}</div>
@@ -261,7 +261,15 @@ const productText = (
 ) => ({
   displayName: variantInfo?.masterName || group.productName,
   optionLabel:
-    variantInfo?.optionLabel || variantInfo?.variantName || '옵션 없음',
+    variantInfo?.optionLabel ||
+    (variantInfo?.variantName !== variantInfo?.variantCode
+      ? variantInfo?.variantName
+      : undefined) ||
+    '옵션 없음',
+  productCode:
+    (group.salesChannel === 'medusa'
+      ? variantInfo?.variantCode
+      : group.channelProductId || variantInfo?.variantCode) || '-',
 });
 
 export function MatchingTable({
@@ -371,7 +379,7 @@ export function MatchingTable({
         ) : (
           groups.map((group) => {
             const key = groupKey(group);
-            const { displayName, optionLabel } = productText(
+            const { displayName, optionLabel, productCode } = productText(
               variantMap?.get(group.variantId),
               group
             );
@@ -383,6 +391,7 @@ export function MatchingTable({
                   group={group}
                   displayName={displayName}
                   optionLabel={optionLabel}
+                  productCode={productCode}
                   sameProductVendors={sameProductVendors(group)}
                   expanded={expandedKeys.has(key)}
                   lineFilters={lineFilters}

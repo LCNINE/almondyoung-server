@@ -25,8 +25,10 @@ jest.mock('@/lib/services/matching', () => ({
 jest.mock('@/lib/services/orders/line-composition', () => ({
   useAssignLineComposition: jest.fn(),
 }));
+let mockVariants: Map<string, unknown> | undefined;
+
 jest.mock('@/lib/services/products', () => ({
-  useVariantsBatch: () => ({ data: undefined }),
+  useVariantsBatch: () => ({ data: mockVariants }),
 }));
 jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({ canRun: () => mockCanRun }),
@@ -57,6 +59,10 @@ const group = (over: Partial<OrderLineGroupDto>): OrderLineGroupDto => ({
   latestOrderDate: '2026-12-01T00:00:00.000Z',
   matchedSkus: [],
   ...over,
+});
+
+beforeEach(() => {
+  mockVariants = undefined;
 });
 
 const renderTable = (groups: OrderLineGroupDto[]) =>
@@ -232,4 +238,27 @@ it('이 주문만 다르게는 주문 번호를 붙인 주문 단위 창을 연�
   );
 
   mockLines = [];
+});
+
+it('자사몰은 옵션 코드를, 다른 판매처는 판매처 상품 코드를 판매처상품코드에 그린다', () => {
+  mockVariants = new Map([
+    [
+      'v-1',
+      {
+        id: 'v-1',
+        masterId: 'm-1',
+        masterName: '젤 네일',
+        variantName: 'P0000ABC000A',
+        variantCode: 'P0000ABC000A',
+      },
+    ],
+  ]);
+  renderTable([
+    group({ channelProductId: 'simple-product-x' }),
+    group({ salesChannel: 'naver', channelProductId: '8812345' }),
+  ]);
+
+  expect(screen.getByText('P0000ABC000A')).toBeTruthy();
+  expect(screen.getByText('8812345')).toBeTruthy();
+  expect(screen.queryByText('simple-product-x')).toBeNull();
 });
