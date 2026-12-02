@@ -6,14 +6,9 @@ import type { OrderLineDto } from '@/lib/types/dto/orders';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
-import { ProductRegistrationDialog } from './ProductRegistrationDialog';
 import { InventoryMatchingDialog } from './InventoryMatchingDialog';
 import { useVariantsBatch } from '@/lib/services/products';
 import type { BatchVariantInfo } from '@/lib/api/domains/products/variants.client';
-import {
-  SalesChannelMark,
-  type SalesChannelType,
-} from '@/components/common/sales-channel-mark';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   useChangeMatchingStrategy,
@@ -26,6 +21,7 @@ import {
   ExistingLinesDialog,
   useExistingLinesFollowUp,
 } from '../../../line-composition/components/existing-lines-dialog';
+import { useAssignLineComposition } from '@/lib/services/orders/line-composition';
 import { LineCompositionDialog } from '../../../line-composition/components/line-composition-dialog';
 import {
   compositionItemText,
@@ -33,7 +29,7 @@ import {
   sourceBadge,
   type LineCompositionTarget,
 } from '../../../line-composition/line-composition-view';
-import { shownChannelOrderNo } from '@/lib/utils/order-no';
+import { formatCustomerOrderNo } from '@/features/order/history/utils/customer-order-no';
 
 interface MatchingTableProps {
   data: OrderLineDto[];
@@ -41,19 +37,18 @@ interface MatchingTableProps {
   error: Error | null;
 }
 
-// WMS salesChannelEnum → SalesChannelType
-function toChannelType(salesChannel: string): SalesChannelType {
+function salesChannelLabel(salesChannel: string): string {
   switch (salesChannel) {
     case 'medusa':
-      return 'almondyoung';
+      return '자사몰';
     case 'naver':
-      return 'naver_smartstore';
+      return '네이버 스마트스토어';
     case 'coupang':
-      return 'coupang';
+      return '쿠팡';
     case '3pl':
-      return 'phone_order';
+      return '수기·기타';
     default:
-      return 'other';
+      return '기타';
   }
 }
 
@@ -63,15 +58,15 @@ function toChannelType(salesChannel: string): SalesChannelType {
 function MatchingContent({
   line,
   onInventoryMatching,
-  onProductRegistration,
   onResolveAsVoid,
+  canAssignLine,
   isResolvingAsVoid,
 }: {
   line: OrderLineDto;
   // 넘기지 않으면 그 버튼을 그리지 않는다(권한 없음)
   onInventoryMatching?: (line: OrderLineDto) => void;
-  onProductRegistration?: (line: OrderLineDto) => void;
   onResolveAsVoid?: (matchingId: string) => void;
+  canAssignLine: boolean;
   isResolvingAsVoid: boolean;
 }) {
   // 개별 지정 라인은 상품매칭 상태가 아니라 라인 구성을 보인다(스펙 §8)
@@ -89,20 +84,16 @@ function MatchingContent({
     );
   }
 
-  // 외부채널 + PIM 미등록 → 상품 생성 필요
-  if (!line.matchingId && line.salesChannel !== 'medusa') {
+  // 상품매칭 행이 없으면 어느 저장 경로도 matchingId를 받을 수 없다.
+  if (!line.matchingId) {
     return (
-      <div className="flex items-center gap-3 py-1">
-        <span className="text-red-500 font-bold text-sm">상품 없음</span>
-        {onProductRegistration && (
-        <Button
-          size="sm"
-          onClick={() => onProductRegistration?.(line)}
-          className="bg-gray-800 hover:bg-gray-900 text-white h-7 px-3 text-xs"
-        >
-          상품 생성
-        </Button>
-        )}
+      <div className="space-y-1 py-1 text-sm">
+        <p className="font-medium text-red-600">상품 매칭 정보 없음</p>
+        <p className="text-xs text-gray-600">
+          {canAssignLine
+            ? '이 주문만 처리하려면 주문번호 옆 「이 주문만」을 사용하세요.'
+            : '이 주문만 처리하려면 매칭 쓰기 권한이 필요합니다.'}
+        </p>
       </div>
     );
   }
@@ -117,14 +108,14 @@ function MatchingContent({
       <div className="flex items-center gap-3 py-1">
         <span className="text-red-500 font-bold text-sm">전략 미결정</span>
         {onInventoryMatching && (
-        <Button
-          size="sm"
-          onClick={() => onInventoryMatching?.(line)}
-          className="bg-orange-500 hover:bg-orange-600 text-white h-7 px-3 text-xs flex items-center gap-1"
-        >
-          <RefreshCw className="w-3 h-3" />
-          SKU 구성 매칭
-        </Button>
+          <Button
+            size="sm"
+            onClick={() => onInventoryMatching?.(line)}
+            className="bg-orange-500 hover:bg-orange-600 text-white h-7 px-3 text-xs flex items-center gap-1"
+          >
+            <RefreshCw className="w-3 h-3" />
+            SKU 구성 매칭
+          </Button>
         )}
       </div>
     );
@@ -137,15 +128,15 @@ function MatchingContent({
         <div className="flex items-center gap-3 py-1">
           <span className="text-gray-500 text-sm">재고상품 비매칭</span>
           {onInventoryMatching && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => onInventoryMatching?.(line)}
-            className="h-7 px-3 text-xs flex items-center gap-1"
-          >
-            <RefreshCw className="w-3 h-3" />
-            SKU 구성 매칭
-          </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => onInventoryMatching?.(line)}
+              className="h-7 px-3 text-xs flex items-center gap-1"
+            >
+              <RefreshCw className="w-3 h-3" />
+              SKU 구성 매칭
+            </Button>
           )}
         </div>
       );
@@ -156,15 +147,15 @@ function MatchingContent({
         <div className="flex items-center gap-3 py-1">
           <span className="text-orange-600 text-sm">전략 미결정</span>
           {onInventoryMatching && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => onInventoryMatching?.(line)}
-            className="h-7 px-3 text-xs flex items-center gap-1"
-          >
-            <RefreshCw className="w-3 h-3" />
-            SKU 구성 매칭
-          </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => onInventoryMatching?.(line)}
+              className="h-7 px-3 text-xs flex items-center gap-1"
+            >
+              <RefreshCw className="w-3 h-3" />
+              SKU 구성 매칭
+            </Button>
           )}
         </div>
       );
@@ -175,15 +166,15 @@ function MatchingContent({
         <div className="flex items-center gap-3 py-1">
           <span className="text-orange-600 text-sm">SKU 구성 매칭 불완전</span>
           {onInventoryMatching && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => onInventoryMatching?.(line)}
-            className="h-7 px-3 text-xs flex items-center gap-1"
-          >
-            <RefreshCw className="w-3 h-3" />
-            SKU 구성 매칭
-          </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => onInventoryMatching?.(line)}
+              className="h-7 px-3 text-xs flex items-center gap-1"
+            >
+              <RefreshCw className="w-3 h-3" />
+              SKU 구성 매칭
+            </Button>
           )}
         </div>
       );
@@ -209,25 +200,25 @@ function MatchingContent({
               </span>
               <div className="flex items-center gap-1 shrink-0">
                 {onInventoryMatching && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => onInventoryMatching?.(line)}
-                  className="h-6 px-2 text-xs flex items-center gap-1"
-                >
-                  <RefreshCw className="w-3 h-3" />
-                  SKU 재매칭
-                </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onInventoryMatching?.(line)}
+                    className="h-6 px-2 text-xs flex items-center gap-1"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    SKU 재매칭
+                  </Button>
                 )}
                 {onInventoryMatching && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => onInventoryMatching?.(line)}
-                  className="h-6 px-2 text-xs"
-                >
-                  SKU 구성 수정
-                </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onInventoryMatching?.(line)}
+                    className="h-6 px-2 text-xs"
+                  >
+                    SKU 구성 수정
+                  </Button>
                 )}
               </div>
             </div>
@@ -243,15 +234,17 @@ function MatchingContent({
         {/* 재고상품 비매칭 전환 + 가격 */}
         <div className="flex items-center gap-3 pt-1.5">
           {onResolveAsVoid && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => line.matchingId && onResolveAsVoid?.(line.matchingId)}
-            disabled={isResolvingAsVoid}
-            className="h-6 px-2 text-xs text-gray-600 border-gray-300"
-          >
-            재고상품 비매칭
-          </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                line.matchingId && onResolveAsVoid?.(line.matchingId)
+              }
+              disabled={isResolvingAsVoid}
+              className="h-6 px-2 text-xs text-gray-600 border-gray-300"
+            >
+              재고상품 비매칭
+            </Button>
           )}
           {line.unitPrice != null && (
             <span className="text-xs text-gray-500">
@@ -269,15 +262,15 @@ function MatchingContent({
       <div className="flex items-center gap-3 py-1">
         <span className="text-gray-500 text-sm">레거시 감사 대상</span>
         {onInventoryMatching && (
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => onInventoryMatching?.(line)}
-          className="h-7 px-3 text-xs flex items-center gap-1"
-        >
-          <RefreshCw className="w-3 h-3" />
-          SKU 구성 매칭
-        </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => onInventoryMatching?.(line)}
+            className="h-7 px-3 text-xs flex items-center gap-1"
+          >
+            <RefreshCw className="w-3 h-3" />
+            SKU 구성 매칭
+          </Button>
         )}
       </div>
     );
@@ -297,7 +290,6 @@ function OrderLineRows({
   isSelected,
   onRowSelect,
   onInventoryMatching,
-  onProductRegistration,
   onResolveAsVoid,
   isResolvingAsVoid,
   onOverride,
@@ -309,10 +301,9 @@ function OrderLineRows({
   isSelected: boolean;
   onRowSelect: (id: string, checked: boolean) => void;
   onInventoryMatching?: (line: OrderLineDto) => void;
-  onProductRegistration?: (line: OrderLineDto) => void;
   onResolveAsVoid?: (matchingId: string) => void;
   isResolvingAsVoid: boolean;
-  onOverride: (line: OrderLineDto) => void;
+  onOverride?: (line: OrderLineDto) => void;
 }) {
   const displayName =
     variantInfo?.masterName || line.productName || '상품명 없음';
@@ -344,10 +335,9 @@ function OrderLineRows({
           rowSpan={2}
           className="px-3 py-3 border-b border-gray-200 align-top w-[130px]"
         >
-          <SalesChannelMark
-            channel={toChannelType(line.salesChannel)}
-            size="sm"
-          />
+          <span className="text-xs font-medium text-gray-700">
+            {salesChannelLabel(line.salesChannel)}
+          </span>
         </td>
 
         {/* 상품명 + 옵션 */}
@@ -368,8 +358,8 @@ function OrderLineRows({
           <MatchingContent
             line={line}
             onInventoryMatching={onInventoryMatching}
-            onProductRegistration={onProductRegistration}
             onResolveAsVoid={onResolveAsVoid}
+            canAssignLine={!!onOverride}
             isResolvingAsVoid={isResolvingAsVoid}
           />
         </td>
@@ -381,16 +371,22 @@ function OrderLineRows({
           <div className="flex items-center gap-2 text-xs">
             <span className="text-gray-400">주문번호</span>
             <span className="text-blue-600 underline cursor-pointer hover:text-blue-800">
-              {shownChannelOrderNo(line.channelOrderId)}
+              {formatCustomerOrderNo(
+                line.displayOrderNo,
+                line.orderDate,
+                line.channelOrderId
+              )}
             </span>
-            <Button
-              size="sm"
-              variant="outline"
-              className="ml-auto h-6 px-2 text-xs"
-              onClick={() => onOverride(line)}
-            >
-              이 주문만
-            </Button>
+            {onOverride && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="ml-auto h-6 px-2 text-xs whitespace-nowrap"
+                onClick={() => onOverride(line)}
+              >
+                이 주문만
+              </Button>
+            )}
           </div>
           <div className="text-xs text-gray-500 mt-0.5 space-x-2">
             <span>수량: {line.quantity}개</span>
@@ -413,9 +409,9 @@ function OrderLineRows({
 export function MatchingTable({ data, isLoading, error }: MatchingTableProps) {
   const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
   const [showInventoryDialog, setShowInventoryDialog] = useState(false);
-  const [showProductDialog, setShowProductDialog] = useState(false);
   const [currentLine, setCurrentLine] = useState<OrderLineDto | null>(null);
-  const [overrideTarget, setOverrideTarget] = useState<LineCompositionTarget | null>(null);
+  const [overrideTarget, setOverrideTarget] =
+    useState<LineCompositionTarget | null>(null);
 
   const changeMatchingStrategy = useChangeMatchingStrategy();
   const followUp = useExistingLinesFollowUp();
@@ -441,11 +437,6 @@ export function MatchingTable({ data, isLoading, error }: MatchingTableProps) {
   const handleInventoryMatching = (line: OrderLineDto) => {
     setCurrentLine(line);
     setShowInventoryDialog(true);
-  };
-
-  const handleProductRegistration = (line: OrderLineDto) => {
-    setCurrentLine(line);
-    setShowProductDialog(true);
   };
 
   const handleResolveAsVoid = async (matchingId: string) => {
@@ -544,8 +535,7 @@ export function MatchingTable({ data, isLoading, error }: MatchingTableProps) {
                   colSpan={4}
                   className="px-4 py-16 text-center text-gray-400 text-sm"
                 >
-                  데이터가 없습니다. 필터 조건을 설정하고 검색 버튼을
-                  눌러주세요.
+                  검색 결과가 없습니다. 조건을 바꾸고 다시 검색해 주세요.
                 </td>
               </tr>
             ) : (
@@ -559,14 +549,25 @@ export function MatchingTable({ data, isLoading, error }: MatchingTableProps) {
                   isSelected={selectedRows.has(line.id)}
                   onRowSelect={handleRowSelect}
                   onInventoryMatching={
-                    canRun(useResolveMatching, useUpsertVariantMatching, useChangeMatchingStrategy)
+                    canRun(
+                      useResolveMatching,
+                      useUpsertVariantMatching,
+                      useChangeMatchingStrategy
+                    )
                       ? handleInventoryMatching
                       : undefined
                   }
-                  onProductRegistration={canRun(useResolveMatching) ? handleProductRegistration : undefined}
-                  onResolveAsVoid={canRun(useChangeMatchingStrategy) ? handleResolveAsVoid : undefined}
+                  onResolveAsVoid={
+                    canRun(useChangeMatchingStrategy)
+                      ? handleResolveAsVoid
+                      : undefined
+                  }
                   isResolvingAsVoid={isResolvingAsVoid}
-                  onOverride={(line) => setOverrideTarget(matchingRowTarget(line))}
+                  onOverride={
+                    canRun(useAssignLineComposition)
+                      ? (line) => setOverrideTarget(matchingRowTarget(line))
+                      : undefined
+                  }
                 />
               ))
             )}
@@ -585,16 +586,6 @@ export function MatchingTable({ data, isLoading, error }: MatchingTableProps) {
         }}
       />
 
-      {/* 외부채널 상품 등록 다이얼로그 */}
-      <ProductRegistrationDialog
-        isOpen={showProductDialog}
-        line={currentLine}
-        onClose={() => {
-          setShowProductDialog(false);
-          setCurrentLine(null);
-        }}
-      />
-
       {/* 이 주문만 — 상품매칭을 만들지 않고 이 라인의 구성을 지정한다 */}
       {overrideTarget && (
         <LineCompositionDialog
@@ -604,7 +595,13 @@ export function MatchingTable({ data, isLoading, error }: MatchingTableProps) {
         />
       )}
 
-      {followUp.state && <ExistingLinesDialog key={followUp.state.variantId} state={followUp.state} onClose={followUp.close} />}
+      {followUp.state && (
+        <ExistingLinesDialog
+          key={followUp.state.variantId}
+          state={followUp.state}
+          onClose={followUp.close}
+        />
+      )}
     </div>
   );
 }

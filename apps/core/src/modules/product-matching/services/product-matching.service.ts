@@ -816,7 +816,20 @@ export class ProductMatchingService {
 
       if (keyword) {
         if (keywordType === 'orderNumber') {
-          conditions.push(channelOrderNoLike(`%${keyword}%`));
+          const pattern = `%${keyword}%`;
+
+          conditions.push(sql`(
+            ${channelOrderNoLike(pattern)}
+            OR (
+              ${salesOrders.manualVendorId} IS NULL
+              AND ${salesOrders.displayOrderNo} IS NOT NULL
+              AND CONCAT(
+                TO_CHAR(${salesOrders.orderDate} AT TIME ZONE 'Asia/Seoul', 'YYYYMMDD'),
+                '-',
+                ${salesOrders.displayOrderNo}
+              ) ILIKE ${pattern}
+            )
+          )`);
         } else if (keywordType === 'customerName') {
           conditions.push(ilike(salesOrders.customerName, `%${keyword}%`));
         } else {
