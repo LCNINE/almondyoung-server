@@ -20,6 +20,15 @@ export class QuestionResponseDto {
   @ApiPropertyOptional({ description: '세부 문의 유형 (1:1 문의일 때만)', nullable: true })
   subCategory: string | null;
 
+  @ApiPropertyOptional({ description: '문의한 Medusa 주문 ID (1:1 문의에서 고른 경우)', nullable: true })
+  orderId: string | null;
+
+  @ApiPropertyOptional({ description: '문의한 주문의 주문번호(display_id)', nullable: true })
+  orderDisplayId: number | null;
+
+  @ApiProperty({ description: '문의한 주문 라인 ID 목록', type: [String] })
+  orderLineItemIds: string[];
+
   @ApiProperty({ description: '질문 제목' })
   title: string;
 

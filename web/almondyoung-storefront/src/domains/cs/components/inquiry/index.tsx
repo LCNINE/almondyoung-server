@@ -15,7 +15,7 @@ export function Inquiry({ product }: InquiryProps) {
   const searchParams = useSearchParams()
   const t = useTranslations("cs.inquiry")
   const productId = product?.id ?? searchParams.get("productId") ?? undefined
-  const orderNumber = searchParams.get("orderNumber")
+  const orderId = searchParams.get("orderId") ?? undefined
 
   const handleSuccess = () => {
     toast.success(t("successToast"), {
@@ -38,7 +38,7 @@ export function Inquiry({ product }: InquiryProps) {
         <InquiryForm
           productId={productId}
           productTitle={product?.title}
-          orderNumber={orderNumber ?? undefined}
+          orderId={orderId}
           onSuccess={handleSuccess}
         />
       </div>

@@ -153,6 +153,9 @@ interface QuestionResponseDto {
   productId: string | null
   category: QuestionCategory | null
   subCategory: string | null
+  orderId: string | null
+  orderDisplayId: number | null
+  orderLineItemIds: string[]
   title: string
   content: string
   isSecret: boolean
@@ -177,6 +180,9 @@ interface CreateQuestionDto {
   productId?: string
   category?: QuestionCategory
   subCategory?: string
+  orderId?: string
+  orderDisplayId?: number
+  orderLineItemIds?: string[]
   title: string
   content: string
   isSecret?: boolean

@@ -98,6 +98,9 @@ export interface QuestionDto {
   productId: string | null;
   category: QuestionCategory | null;
   subCategory: string | null;
+  orderId: string | null;
+  orderDisplayId: number | null;
+  orderLineItemIds: string[];
   title: string;
   content: string;
   isSecret: boolean;

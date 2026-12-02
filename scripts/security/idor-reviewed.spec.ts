@@ -578,7 +578,7 @@ const IDOR_REVIEWED: Record<string, { verdict: Verdict; evidence: string; predic
   },
   'ugc-service DELETE /qna/questions/:id': {
     verdict: 'SAFE',
-    evidence: 'apps/ugc-service/src/qna/qna.service.ts:223',
+    evidence: 'apps/ugc-service/src/qna/qna.service.ts:231',
     predicate: '.where(and(eq(questions.id, id), eq(questions.userId, userId), isNull(questions.deletedAt)))',
     note: 'soft delete UPDATE 자체에 userId 조건 포함(분리 가드 없음, PATCH보다 더 견고).',
   },
@@ -637,19 +637,19 @@ const IDOR_REVIEWED: Record<string, { verdict: Verdict; evidence: string; predic
   },
   'ugc-service GET /qna/questions': {
     verdict: 'SAFE',
-    evidence: 'apps/ugc-service/src/qna/qna.service.ts:350',
+    evidence: 'apps/ugc-service/src/qna/qna.service.ts:359',
     predicate: 'const shouldHide = q.isSecret && !isAdmin && q.userId !== currentUserId;',
     note: "currentUserId는 @OptionalAuth() 하의 @User('userId') 토큰값이며 쿼리로 스푸핑 불가(QuestionListQueryDto에 userId 필드 없음).",
   },
   'ugc-service GET /qna/questions/:id': {
     verdict: 'SAFE',
-    evidence: 'apps/ugc-service/src/qna/qna.service.ts:268',
+    evidence: 'apps/ugc-service/src/qna/qna.service.ts:277',
     predicate: 'if (question.isSecret && !isAdmin && question.userId !== currentUserId) {',
     note: 'DB WHERE절이 아닌 앱 레벨 체크지만 currentUserId(토큰)로 비밀글 접근을 실제로 차단(ForbiddenException). 비밀글이 아니면 원래 공개 자원이라 IDOR 대상 아님.',
   },
   'ugc-service GET /qna/questions/me': {
     verdict: 'SAFE',
-    evidence: 'apps/ugc-service/src/qna/qna.service.ts:489',
+    evidence: 'apps/ugc-service/src/qna/qna.service.ts:498',
     predicate: 'const conditions: SQL[] = [eq(questions.userId, userId), isNull(questions.deletedAt)];',
   },
   'ugc-service GET /reviews/eligibilities': {
@@ -708,9 +708,9 @@ const IDOR_REVIEWED: Record<string, { verdict: Verdict; evidence: string; predic
   },
   'ugc-service PATCH /qna/questions/:id': {
     verdict: 'SAFE',
-    evidence: 'apps/ugc-service/src/qna/qna.service.ts:185',
+    evidence: 'apps/ugc-service/src/qna/qna.service.ts:193',
     predicate: '.where(and(eq(questions.id, id), eq(questions.userId, userId), isNull(questions.deletedAt)));',
-    note: '실제 UPDATE(183행)는 eq(questions.id, id)만 쓰지만 같은 트랜잭션 내 이 줄의 사전 SELECT 가드가 없으면 진행되지 않아(NotFoundException) 현재는 안전. 취약점은 아니나 observations에 리팩터링 위험 기록.',
+    note: '실제 UPDATE(205행)는 eq(questions.id, id)만 쓰지만 같은 트랜잭션 내 이 줄의 사전 SELECT 가드가 없으면 진행되지 않아(NotFoundException) 현재는 안전. 취약점은 아니나 observations에 리팩터링 위험 기록.',
   },
   'ugc-service PATCH /reviews/:id': {
     verdict: 'SAFE',

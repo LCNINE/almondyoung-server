@@ -105,8 +105,6 @@
         "contentMin": "最低 {min} 文字以上入力してください。",
         "contentMax": "最大 {max} 文字まで入力できます。"
       },
-      "orderLabel": "注文番号",
-      "autoTitleWithOrder": "注文番号 {orderNumber}",
       "contentHelper": "{min}文字以上ご記入ください",
       "optional": "任意",
       "removePhoto": "写真を削除"
@@ -155,6 +153,46 @@
         "suggestion": "サービス改善提案",
         "partnership": "提携・協力のお問い合わせ",
         "etc": "その他"
+      }
+    },
+    "target": {
+      "orderItemsLabel": "どの注文のどの商品ですか？",
+      "orderLabel": "どの注文ですか？",
+      "productLabel": "どの商品ですか？",
+      "required": "必須",
+      "pickOrderAndItems": "注文と商品を選ぶ",
+      "pickOrder": "注文を選ぶ",
+      "pickProduct": "商品を選ぶ",
+      "change": "変更",
+      "orderMeta": "{date} · 注文番号 #{displayId}",
+      "itemsMore": "{name} ほか{count}件",
+      "allItems": "注文商品すべて（{count}件）",
+      "pickItemsPrompt": "どの商品のお問い合わせか選んでください",
+      "noOrder": "支払ったのに注文が表示されません",
+      "sheetOrders": "注文を選ぶ",
+      "sheetItems": "商品を選ぶ",
+      "sheetProducts": "商品を選ぶ",
+      "loadMore": "以前の注文をもっと見る",
+      "loading": "読み込み中です",
+      "noOrders": "最近の注文はありません",
+      "loadFail": "注文を読み込めませんでした。タップして再試行してください。",
+      "itemsMeta": "注文番号 #{displayId} · {count}点",
+      "selectAll": "すべて選択",
+      "deselectAll": "すべて解除",
+      "confirmItems": "{count}点を選択",
+      "confirmEmpty": "商品を選んでください",
+      "searchPlaceholder": "商品名で探す",
+      "searchAria": "商品検索",
+      "recentProducts": "最近注文した商品",
+      "searchResults": "検索結果",
+      "noProducts": "商品が見つかりません",
+      "quantity": "{count}個",
+      "back": "注文一覧へ",
+      "close": "閉じる",
+      "errors": {
+        "orderRequired": "注文を選んでください。",
+        "itemRequired": "どの商品のお問い合わせか選んでください。",
+        "productRequired": "商品を選んでください。"
       }
     }
   }

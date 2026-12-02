@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 import { QnaService } from './qna.service';
@@ -33,5 +33,53 @@ describe('QnaService.getQuestion — 삭제된 문의', () => {
 
   it('고객에게 삭제된 문의는 없는 문의다', async () => {
     await expect(makeService().getQuestion('q1', 'u1', false)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('QnaService.createQuestion — 문의한 주문', () => {
+  function makeService() {
+    const inserted: Record<string, unknown>[] = [];
+    const tx = {
+      insert: () => ({
+        values: (row: Record<string, unknown>) => {
+          inserted.push(row);
+
+          return { returning: () => Promise.resolve([{ id: 'q1', ...row }]) };
+        },
+      }),
+    };
+    const service = new QnaService({ db: { transaction: (fn: (t: unknown) => unknown) => fn(tx) } } as never, {} as never);
+    jest.spyOn(service as never, 'insertQuestionMedia').mockResolvedValue(undefined as never);
+
+    return { service, inserted };
+  }
+
+  const base = { nickname: '고객', category: 'delivery' as const, subCategory: 'delay', title: 't', content: 'c' };
+
+  it('고른 주문과 주문 라인을 중복 없이 저장한다', async () => {
+    const { service, inserted } = makeService();
+    await service.createQuestion('u1', {
+      ...base,
+      orderId: 'order_1',
+      orderDisplayId: 10482,
+      orderLineItemIds: ['l1', 'l1', 'l2'],
+    });
+
+    expect(inserted[0]).toMatchObject({ orderId: 'order_1', orderDisplayId: 10482, orderLineItemIds: ['l1', 'l2'] });
+  });
+
+  it('주문 없이 주문 라인만 오면 거절한다', async () => {
+    const { service } = makeService();
+
+    await expect(service.createQuestion('u1', { ...base, orderLineItemIds: ['l1'] })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
+  it('주문을 고르지 않은 문의는 빈 주문으로 저장한다', async () => {
+    const { service, inserted } = makeService();
+    await service.createQuestion('u1', base);
+
+    expect(inserted[0]).toMatchObject({ orderId: null, orderDisplayId: null, orderLineItemIds: [] });
   });
 });

@@ -9,8 +9,10 @@ import {
   IsArray,
   ArrayMaxSize,
   IsIn,
+  IsInt,
+  Min,
 } from 'class-validator';
-import { MAX_QUESTION_MEDIA_COUNT, QUESTION_CATEGORIES, type QuestionCategory } from '../constants';
+import { MAX_ORDER_LINE_ITEMS, MAX_QUESTION_MEDIA_COUNT, QUESTION_CATEGORIES, type QuestionCategory } from '../constants';
 
 export class CreateQuestionDto {
   @ApiProperty({ description: '작성자 닉네임', example: '홍길동', maxLength: 30 })
@@ -45,6 +47,26 @@ export class CreateQuestionDto {
   @IsString()
   @MaxLength(50)
   subCategory?: string;
+
+  @ApiPropertyOptional({ description: '문의한 Medusa 주문 ID - 1:1 문의에서 주문을 고른 경우', maxLength: 255 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  orderId?: string;
+
+  @ApiPropertyOptional({ description: '문의한 주문의 주문번호(display_id)' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  orderDisplayId?: number;
+
+  @ApiPropertyOptional({ description: '문의한 주문 라인 ID 목록', type: [String], maxItems: MAX_ORDER_LINE_ITEMS })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_ORDER_LINE_ITEMS)
+  @IsString({ each: true })
+  @MaxLength(255, { each: true })
+  orderLineItemIds?: string[];
 
   @ApiProperty({ description: '질문 제목', example: '사이즈 문의드립니다', maxLength: 200 })
   @IsString()

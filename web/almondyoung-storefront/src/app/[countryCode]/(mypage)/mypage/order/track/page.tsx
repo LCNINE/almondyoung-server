@@ -240,7 +240,11 @@ export default async function OrderTrackPage({ searchParams }: OrderTrackPagePro
 
             <div className="flex gap-2">
               <LocalizedClientLink
-                href="/cs?tab=inquiry"
+                href={
+                  orderId
+                    ? `/cs?tab=inquiry&orderId=${encodeURIComponent(orderId)}`
+                    : "/cs?tab=inquiry"
+                }
                 className="border-border active:bg-secondary flex h-11 flex-1 items-center justify-center rounded-lg border bg-white text-sm font-medium"
               >
                 {t("inquiry")}
