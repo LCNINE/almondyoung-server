@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { ChevronDown } from 'lucide-react';
 import {
   useMatchingFilter,
   type MatchingFilter,
@@ -10,6 +11,8 @@ import {
   CHIP,
   LABEL_CELL,
   MUTED,
+  SELECT_ARROW,
+  SELECT_CHIP,
   VALUE_CELL,
 } from '../mockup-styles';
 
@@ -60,23 +63,26 @@ export function FilterBox() {
               판매처
             </th>
             <td className={VALUE_CELL}>
-              <select
-                aria-label="판매처"
-                className={`${CHIP} min-w-[140px]`}
-                value={filters.sellerCategory || 'all'}
-                onChange={(e) =>
-                  setFilters({
-                    sellerCategory:
-                      e.target.value === 'all' ? undefined : e.target.value,
-                  })
-                }
-              >
-                {SALES_CHANNEL_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+              <span className="relative inline-flex min-w-[140px]">
+                <select
+                  aria-label="판매처"
+                  className={SELECT_CHIP}
+                  value={filters.sellerCategory || 'all'}
+                  onChange={(e) =>
+                    setFilters({
+                      sellerCategory:
+                        e.target.value === 'all' ? undefined : e.target.value,
+                    })
+                  }
+                >
+                  {SALES_CHANNEL_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown aria-hidden="true" className={SELECT_ARROW} />
+              </span>
             </td>
           </tr>
           <tr>
@@ -170,22 +176,25 @@ export function FilterBox() {
             </th>
             <td className={VALUE_CELL}>
               <div className="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label="검색 종류"
-                  className={CHIP}
-                  value={filters.keywordType}
-                  onChange={(e) => {
-                    if (isKeywordType(e.target.value)) {
-                      setFilters({ keywordType: e.target.value });
-                    }
-                  }}
-                >
-                  {KEYWORD_TYPE_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
+                <span className="relative inline-flex">
+                  <select
+                    aria-label="검색 종류"
+                    className={SELECT_CHIP}
+                    value={filters.keywordType}
+                    onChange={(e) => {
+                      if (isKeywordType(e.target.value)) {
+                        setFilters({ keywordType: e.target.value });
+                      }
+                    }}
+                  >
+                    {KEYWORD_TYPE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown aria-hidden="true" className={SELECT_ARROW} />
+                </span>
                 <input
                   type="text"
                   aria-label="검색어"

@@ -6,6 +6,11 @@ export const VALUE_CELL = 'border-b border-[#ddd] px-3 py-1.5 text-[13px]';
 export const CHIP =
   'inline-flex h-[26px] items-center whitespace-nowrap rounded-[3px] border border-[#bbb] bg-white px-2 text-xs text-[#333]';
 
+export const SELECT_CHIP = `${CHIP} w-full cursor-pointer appearance-none pr-7`;
+
+export const SELECT_ARROW =
+  'pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#555]';
+
 export const SMALL_BUTTON =
   'h-[26px] cursor-pointer whitespace-nowrap rounded-[3px] border border-[#bbb] bg-white px-2 text-xs text-[#333] hover:border-[#066d9b] hover:text-[#066d9b] disabled:cursor-not-allowed disabled:opacity-45';
 
