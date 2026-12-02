@@ -8,6 +8,7 @@ import {
   returnBlockers,
 } from '../../fulfillment/supplier-shipment/one-order-direct/one-order-direct.reader';
 import { normalizeTrackingNo } from '../../fulfillment/supplier-shipment/supplier-dispatch';
+import type { OperatorEditDelta } from '../../sales-order/amendments/operator-edit-delta';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
 import type {
   ApplyContext,
@@ -22,6 +23,22 @@ import { directBlockerRefusal } from './direct-delivery-refusal';
 const NOT_IN_ORDER = {
   refusal: { code: 'ORDER_EDIT_TARGET_NOT_IN_ORDER', message: '이 주문의 상자가 아닙니다' },
 } as const satisfies HandlerPreview;
+
+/** 같은 상자에 줄이 담긴 다른 주문 — 커널이 상자를 바꾸기 전에 읽는다. 기록은 주문마다 한 행(설계 §5.4) */
+async function otherOrdersOf(
+  targets: OrderEditTargetReader,
+  tx: DbTx,
+  salesOrderId: string,
+  shipmentId: string,
+): Promise<string[]> {
+  return (await targets.ordersOfShipments(tx, [shipmentId])).filter((id) => id !== salesOrderId);
+}
+
+function withOthersEffect(effects: OrderEditEffect[], others: string[]): OrderEditEffect[] {
+  return others.length === 0
+    ? effects
+    : [...effects, { text: `함께 담긴 다른 주문 ${others.length}건에도 적용됩니다`, tone: 'loss' }];
+}
 
 /** 편집 «직배 송장 넣기» — 공급처 상자에 송장을 넣어 발송한 것으로 한다. 송장 번호는 커널과 같은 기준으로 정리해 보인다 */
 @Injectable()
@@ -46,12 +63,10 @@ export class DirectDeliveryDispatchEditHandler implements OrderEditHandler<'dire
     return {
       refusal: null,
       fingerprint: { shipmentId: edit.shipmentId, manifestVersion: version.manifestVersion },
-      effects: [
-        {
-          text: `송장 ${edit.carrier} ${normalizeTrackingNo(edit.trackingNo)} 로 발송합니다`,
-          tone: 'neutral',
-        },
-      ],
+      effects: withOthersEffect(
+        [{ text: `송장 ${edit.carrier} ${normalizeTrackingNo(edit.trackingNo)} 로 발송합니다`, tone: 'neutral' }],
+        await otherOrdersOf(this.targets, tx, salesOrderId, edit.shipmentId),
+      ),
     };
   }
 
@@ -62,6 +77,7 @@ export class DirectDeliveryDispatchEditHandler implements OrderEditHandler<'dire
   ): Promise<HandlerApplied> {
     const seen = await this.preview(tx, ctx.salesOrderId, edit);
     if (seen.refusal) throw new Error('order edit target vanished between preview and apply');
+    const others = await otherOrdersOf(this.targets, tx, ctx.salesOrderId, edit.shipmentId);
     const [version] = await this.targets.shipmentVersions(tx, [edit.shipmentId]);
     // 커널 DTO 에는 사유 칸이 없다 — 사유·메모는 관문 기록에만 남는다
     const sent = await this.direct.dispatch(
@@ -71,19 +87,21 @@ export class DirectDeliveryDispatchEditHandler implements OrderEditHandler<'dire
       ctx.actor,
       tx,
     );
+    const deltas: OperatorEditDelta[] = [
+      {
+        type: 'direct_delivery_dispatch',
+        shipmentId: sent.shipmentId,
+        waybillId: sent.waybillId,
+        carrier: edit.carrier,
+        trackingNo: normalizeTrackingNo(edit.trackingNo),
+      },
+    ];
+    const links = [{ targetType: 'waybill', targetId: sent.waybillId, relationName: 'applied_by' }];
     return {
-      deltas: [
-        {
-          type: 'direct_delivery_dispatch',
-          shipmentId: sent.shipmentId,
-          waybillId: sent.waybillId,
-          carrier: edit.carrier,
-          trackingNo: normalizeTrackingNo(edit.trackingNo),
-        },
-      ],
+      deltas,
       effects: seen.effects,
-      links: [{ targetType: 'waybill', targetId: sent.waybillId, relationName: 'applied_by' }],
-      relatedOrders: [],
+      links,
+      relatedOrders: others.map((id) => ({ salesOrderId: id, deltas, links })),
       amendmentId: null,
     };
   }
@@ -116,18 +134,19 @@ export class DirectDeliveryReturnEditHandler implements OrderEditHandler<'direct
     }
     return {
       refusal: null,
+      effects: withOthersEffect(effects, await otherOrdersOf(this.targets, tx, salesOrderId, edit.shipmentId)),
       fingerprint: {
         shipmentId: edit.shipmentId,
         manifestVersion: version.manifestVersion,
         reservationVersion: version.reservationVersion,
       },
-      effects,
     };
   }
 
   async apply(tx: DbTx, ctx: ApplyContext, edit: OrderEditInputOf<'direct_delivery_return'>): Promise<HandlerApplied> {
     const seen = await this.preview(tx, ctx.salesOrderId, edit);
     if (seen.refusal) throw new Error('order edit target vanished between preview and apply');
+    const others = await otherOrdersOf(this.targets, tx, ctx.salesOrderId, edit.shipmentId);
     const [version] = await this.targets.shipmentVersions(tx, [edit.shipmentId]);
     const returned = await this.direct.returnToWarehouse(
       edit.shipmentId,
@@ -143,19 +162,21 @@ export class DirectDeliveryReturnEditHandler implements OrderEditHandler<'direct
       ctx.actor,
       tx,
     );
+    const deltas: OperatorEditDelta[] = [
+      {
+        type: 'direct_delivery_return',
+        previousShipmentId: returned.previousShipmentId,
+        shipmentId: returned.shipmentId,
+        operationId: returned.operationId,
+        wasHandedOff: returned.wasHandedOff,
+      },
+    ];
+    const links = [{ targetType: 'shipment_operation', targetId: returned.operationId, relationName: 'applied_by' }];
     return {
-      deltas: [
-        {
-          type: 'direct_delivery_return',
-          previousShipmentId: returned.previousShipmentId,
-          shipmentId: returned.shipmentId,
-          operationId: returned.operationId,
-          wasHandedOff: returned.wasHandedOff,
-        },
-      ],
+      deltas,
       effects: seen.effects,
-      links: [{ targetType: 'shipment_operation', targetId: returned.operationId, relationName: 'applied_by' }],
-      relatedOrders: [],
+      links,
+      relatedOrders: others.map((id) => ({ salesOrderId: id, deltas, links })),
       amendmentId: null,
     };
   }
