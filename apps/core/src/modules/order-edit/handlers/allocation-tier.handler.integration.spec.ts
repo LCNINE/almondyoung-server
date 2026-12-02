@@ -78,6 +78,56 @@ describeIfDb('AllocationTierEditHandler', () => {
     });
   });
 
+  it('배정 제외된 항목은 주문 편집 미리보기에서 막고, 적용도 409로 거절하며 표지를 남긴다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { b } = await twoOrders(tx, wired);
+      const edit = { kind: 'allocation_tier' as const, tier: 'priority' as const };
+      const before = await manager.preview(b.salesOrderId, edit, tx);
+      const [item] = await tx
+        .select({ id: wmsTables.shipmentLines.fulfillmentOrderItemId })
+        .from(wmsTables.shipmentLines)
+        .where(eq(wmsTables.shipmentLines.id, b.lineId));
+
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({
+          allocationTier: 'hold',
+          allocationExcludePreviousTier: 'normal',
+          allocationExcludeReason: 'CS 확인',
+          allocationExcludedAt: new Date(),
+        })
+        .where(eq(wmsTables.fulfillmentOrderItems.id, item.id));
+
+      const blocked = await manager.preview(b.salesOrderId, edit, tx);
+      expect(blocked.allowed).toBe(false);
+      expect(blocked.refusal).toMatchObject({
+        code: 'ORDER_EDIT_BLOCKED',
+        message: '배정 제외를 해제한 뒤 순위를 바꿔 주세요',
+      });
+      const refusal = await manager
+        .apply(
+          { salesOrderId: b.salesOrderId, edit, previewToken: before.token as string, ...REASON },
+          'k-tier-excluded',
+          MASTER,
+          tx,
+        )
+        .catch((error: unknown) => error);
+      expect(refusal).toBeInstanceOf(OrderEditRefusedError);
+      expect((refusal as OrderEditRefusedError).getErrorCode()).toBe('ORDER_EDIT_BLOCKED');
+      expect((refusal as OrderEditRefusedError).getHttpStatus()).toBe(409);
+
+      const [after] = await tx
+        .select({
+          tier: wmsTables.fulfillmentOrderItems.allocationTier,
+          previousTier: wmsTables.fulfillmentOrderItems.allocationExcludePreviousTier,
+        })
+        .from(wmsTables.fulfillmentOrderItems)
+        .where(eq(wmsTables.fulfillmentOrderItems.id, item.id));
+      expect(after).toEqual({ tier: 'hold', previousTier: 'normal' });
+    });
+  });
+
   it('applies with the preview token and records one amendment', async () => {
     await inRollbackTx(db, async (tx) => {
       const { wired, manager } = wire(tx);

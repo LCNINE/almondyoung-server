@@ -13,6 +13,7 @@ import type { ShippingAddress } from '@packages/event-contracts/streams';
 import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { cancellationVoidKey } from './waybill-void-keys';
+import { loadHoldDetails } from '../stock-hold/held-shipments';
 import { AuditService } from '../../inventory/shared/services/audit.service';
 import {
   CancelShipmentOutstandingDto,
@@ -1374,6 +1375,11 @@ export class ShipmentPlanningService {
         // 줄에서 모은 상자라 순위가 없을 수 없다
         summary.allocationTier = combinedTierOf(tiersByShipment.get(summary.id) ?? []) ?? 'normal';
         summary.fulfillmentOrderIds = [...(ordersByShipment.get(summary.id) ?? [])].sort();
+      }
+      const holds = await loadHoldDetails(trx, [...byShipment.keys()]);
+      for (const summary of byShipment.values()) {
+        const hold = holds.get(summary.id);
+        if (hold) summary.stockHold = hold;
       }
       // 순위 변경으로 재고를 내준 기록은 우선 상자가 아니고 지금 모자란 draft 상자에만 싣는다(옛 우선할당과 같은 조건)
       const short = [...byShipment.values()].filter(

@@ -20,6 +20,7 @@ import { tierChangeToken } from './tier-change.token';
 export interface TierTargetItem {
   id: string;
   tier: AllocationTier;
+  excludedPreviousTier: AllocationTier | null;
 }
 
 /**
@@ -212,11 +213,13 @@ export class AllocationTierReader {
       gains: lines.filter((line) => line.toQty > line.fromQty).map(toDto),
       losses: lines.filter((line) => line.toQty < line.fromQty).map(toDto),
       unaffected: [...unaffected.values()],
-      blocked: rejectedReasons.has('handed_over')
-        ? 'handed_over'
-        : rejectedReasons.has('supplier_box')
-          ? 'supplier_box'
-          : null,
+      blocked: frame.targets.some((target) => target.excludedPreviousTier !== null)
+        ? 'allocation_excluded'
+        : rejectedReasons.has('handed_over')
+          ? 'handed_over'
+          : rejectedReasons.has('supplier_box')
+            ? 'supplier_box'
+            : null,
     };
   }
 
@@ -224,7 +227,11 @@ export class AllocationTierReader {
     if (itemIds.length === 0) return [];
     const items = wmsTables.fulfillmentOrderItems;
     const rows = await trx
-      .select({ id: items.id, tier: items.allocationTier })
+      .select({
+        id: items.id,
+        tier: items.allocationTier,
+        excludedPreviousTier: items.allocationExcludePreviousTier,
+      })
       .from(items)
       .where(inArray(items.id, [...itemIds]));
     return rows.sort((a, b) => compareText(a.id, b.id));

@@ -79,11 +79,11 @@ export class AllocationTierPreviewDto {
   @ApiProperty({ type: [AllocationTierLineDto], description: '재고를 내주는 줄' }) losses: AllocationTierLineDto[];
   @ApiProperty({ type: [AllocationTierUnaffectedDto] }) unaffected: AllocationTierUnaffectedDto[];
   @ApiProperty({
-    enum: ['handed_over', 'supplier_box'],
+    enum: ['allocation_excluded', 'handed_over', 'supplier_box'],
     nullable: true,
-    description: '순위를 바꿀 수 없는 까닭 — 셀메이트에 넘긴 주문 · 입점사 상자. 있으면 적용은 409',
+    description: '순위를 바꿀 수 없는 까닭 — 배정 제외 · 셀메이트에 넘긴 주문 · 입점사 상자. 있으면 적용은 409',
   })
-  blocked: 'handed_over' | 'supplier_box' | null;
+  blocked: 'allocation_excluded' | 'handed_over' | 'supplier_box' | null;
 }
 
 export class AllocationTierResultDto {
