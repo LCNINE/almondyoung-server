@@ -127,3 +127,14 @@ it('무제한이면 배송 프로필이 필수가 아니다', async () => {
   expect(within(labelCell('배송 프로필')).queryByText('*')).toBeNull();
   expect(screen.getByRole('status').textContent).toBe('상품명을 넣어 주세요');
 });
+
+it('그룹과 배송 프로필 옆에 만들기 화면으로 가는 새 탭 링크를 둔다', () => {
+  mount();
+
+  const groupLink = screen.getByRole('link', { name: '그룹 만들기' });
+  const profileLink = screen.getByRole('link', { name: '배송 프로필 만들기' });
+
+  expect(groupLink.getAttribute('href')).toBe('/inventory/sku-groups');
+  expect(groupLink.getAttribute('target')).toBe('_blank');
+  expect(profileLink.getAttribute('href')).toBe('/inventory/delivery-profiles');
+});

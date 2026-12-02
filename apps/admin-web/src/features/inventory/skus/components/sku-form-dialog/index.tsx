@@ -51,6 +51,11 @@ const INPUT =
 
 const SELECT = cn(SELECT_CHIP, 'h-[30px] text-[13px]');
 
+const CREATE_LINK = cn(
+  SMALL_BUTTON,
+  'inline-flex h-[30px] shrink-0 items-center no-underline'
+);
+
 function hasBatchim(word: string): boolean {
   const code = word.charCodeAt(word.length - 1) - 0xac00;
 
@@ -305,22 +310,35 @@ export function SkuFormDialog({ open, sku, onOpenChange }: Props) {
                   <label htmlFor="sku-form-group">그룹</label>
                 </th>
                 <td className={VALUE_CELL}>
-                  <span className="relative flex w-full">
-                    <select
-                      id="sku-form-group"
-                      className={SELECT}
-                      value={form.groupId}
-                      onChange={(e) => set('groupId')(e.target.value)}
+                  <div className="flex items-center gap-1.5">
+                    <span className="relative flex min-w-0 flex-1">
+                      <select
+                        id="sku-form-group"
+                        className={SELECT}
+                        value={form.groupId}
+                        onChange={(e) => set('groupId')(e.target.value)}
+                      >
+                        <option value="">그룹 없음</option>
+                        {(groups ?? []).map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        aria-hidden="true"
+                        className={SELECT_ARROW}
+                      />
+                    </span>
+                    <ShellLink
+                      href="/inventory/sku-groups"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={CREATE_LINK}
                     >
-                      <option value="">그룹 없음</option>
-                      {(groups ?? []).map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.name}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown aria-hidden="true" className={SELECT_ARROW} />
-                  </span>
+                      그룹 만들기
+                    </ShellLink>
+                  </div>
                 </td>
               </tr>
               <tr>
@@ -368,29 +386,39 @@ export function SkuFormDialog({ open, sku, onOpenChange }: Props) {
                       .
                     </p>
                   ) : (
-                    <span className="relative flex w-full">
-                      <select
-                        id="sku-form-delivery-profile"
-                        className={SELECT}
-                        value={form.deliveryProfileId}
-                        onChange={(e) =>
-                          set('deliveryProfileId')(e.target.value)
-                        }
-                      >
-                        <option value="">
-                          {isEdit ? '선택 안 함' : '선택하세요'}
-                        </option>
-                        {profiles.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
+                    <div className="flex items-center gap-1.5">
+                      <span className="relative flex min-w-0 flex-1">
+                        <select
+                          id="sku-form-delivery-profile"
+                          className={SELECT}
+                          value={form.deliveryProfileId}
+                          onChange={(e) =>
+                            set('deliveryProfileId')(e.target.value)
+                          }
+                        >
+                          <option value="">
+                            {isEdit ? '선택 안 함' : '선택하세요'}
                           </option>
-                        ))}
-                      </select>
-                      <ChevronDown
-                        aria-hidden="true"
-                        className={SELECT_ARROW}
-                      />
-                    </span>
+                          {profiles.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown
+                          aria-hidden="true"
+                          className={SELECT_ARROW}
+                        />
+                      </span>
+                      <ShellLink
+                        href="/inventory/delivery-profiles"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={CREATE_LINK}
+                      >
+                        배송 프로필 만들기
+                      </ShellLink>
+                    </div>
                   )}
                 </td>
               </tr>
