@@ -59,6 +59,7 @@ import { FulfillmentOrderCreationBacklogService } from '../../fulfillment/backlo
 import { LibraryService } from '../../library/services/library.service';
 import { randomUUID } from 'crypto';
 import { PRINT_SOURCE_MISSING_ERROR } from '../../print-order/print-source';
+import { WOWPRESS_PRODUCTS } from '../../print-order/wowpress/wowpress-products';
 import { CORE_ORDER_STREAM, FULFILLMENT_STREAM } from '@packages/event-contracts/streams';
 import { InjectPublisher, PublisherFor } from '@app/events';
 import { ORDER_EVENTS } from '../common/events';
@@ -2950,8 +2951,10 @@ export class SalesOrdersService {
     }));
   }
 
-  // 템플릿으로 게시한 상품만 print_product_specs 에 행이 있다. 완성품 카드(WOWPRESS_PRODUCTS)는 시안 없이 사면 창고 재고로 나가므로 넣지 않는다
-  private async madeToOrderVariants(trx: DbTx, variantIds: string[]): Promise<Set<string>> {
+  // 완성품 카드(WOWPRESS_PRODUCTS)는 시안 없이 사면 외주 완성품으로 나간다. 사양 행이 옮겨져 있어도 주문제작으로 보지 않는다
+  private async madeToOrderVariants(trx: DbTx, ids: string[]): Promise<Set<string>> {
+    const variantIds = ids.filter((id) => !WOWPRESS_PRODUCTS[id]);
+
     if (variantIds.length === 0) {
       return new Set();
     }

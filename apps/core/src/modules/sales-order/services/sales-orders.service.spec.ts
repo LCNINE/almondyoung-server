@@ -284,6 +284,16 @@ describe('SalesOrdersService external order-line identity', () => {
     ]);
   });
 
+  it('keeps a finished aftercare card off the board even when its spec row was copied to the table', async () => {
+    const { service, state } = makeService();
+    const cardVariantId = '8f1018f2-9285-4d74-8e15-e70e74eb706f';
+    state.madeToOrderVariants.push(cardVariantId);
+
+    await service.createFromEvent(payload([item({ variantId: cardVariantId })]));
+
+    expect(state.printOrders).toEqual([]);
+  });
+
   it('stores absent legacy/manual identity as null without using channelOrderId', async () => {
     const { service, state } = makeService();
 
