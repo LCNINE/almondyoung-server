@@ -2,20 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { ShellLink } from '@/components/layout/tenant-shell/shell-link';
-import { FormField } from '@/components/common/form/form-field';
-import { FormInput } from '@/components/common/form/form-input';
-import { FormSelect } from '@/components/common/form/form-select';
-import { FormSection } from '@/components/common/form/form-section';
 import {
   useCreateSku,
   useUpdateSku,
@@ -26,7 +16,19 @@ import {
 import { useSku } from '@/lib/services/inventory';
 import { directDeliverySuppliers } from '@/lib/utils/direct-delivery-suppliers';
 import type { SkuResponseDto, CreateSkuDto } from '@/lib/types/dto/inventory';
+import { cn } from '@/lib/utils/cn';
+import {
+  CHECK_LABEL,
+  LABEL_CELL,
+  MUTED,
+  PRIMARY_BUTTON,
+  SELECT_ARROW,
+  SELECT_CHIP,
+  SMALL_BUTTON,
+  VALUE_CELL,
+} from '@/features/order/matching/components/mockup-styles';
 import { BarcodeListSection } from '../barcode-list-section';
+import { GroupSelect } from './group-select';
 import {
   deliveryProfileMissing,
   requiresDeliveryProfile,
@@ -43,10 +45,34 @@ const STOCK_TYPE_OPTIONS = [
   { value: 'consignment', label: '위탁' },
 ];
 
-// Radix SelectItem 은 value="" 를 금지한다. 폼 상태는 '' 을 「프로필 없음」으로 쓰므로,
-// 화면 표시용으로만 이 센티널을 쓰고 onValueChange 에서 즉시 '' 로 되돌린다.
-const NO_DELIVERY_PROFILE = '__none__';
-const NO_DIRECT_SUPPLIER = '__none__';
+const DIRECT_SUPPLIER_REQUIRED = '직배 SKU 는 직배 입점사가 필요합니다.';
+
+const INPUT =
+  'h-[30px] w-full rounded-[3px] border border-[#bbb] px-2 text-[13px] placeholder:text-[#999]';
+
+const SELECT = cn(SELECT_CHIP, 'h-[30px] text-[13px]');
+
+const CREATE_LINK = cn(
+  SMALL_BUTTON,
+  'inline-flex h-[30px] shrink-0 items-center no-underline'
+);
+
+function hasBatchim(word: string): boolean {
+  const code = word.charCodeAt(word.length - 1) - 0xac00;
+
+  return code >= 0 && code <= 11171 && code % 28 !== 0;
+}
+
+function missingNotice(fields: string[]): string {
+  const joined = fields
+    .map((field, i) =>
+      i < fields.length - 1 ? field + (hasBatchim(field) ? '과' : '와') : field
+    )
+    .join(' ');
+  const last = fields[fields.length - 1];
+
+  return `${joined}${hasBatchim(last) ? '을' : '를'} 넣어 주세요`;
+}
 
 type Props = {
   open: boolean;
@@ -97,9 +123,7 @@ function formFromSku(
 export function SkuFormDialog({ open, sku, onOpenChange }: Props) {
   const isEdit = !!sku;
   const [form, setForm] = useState<FormState>(DEFAULT_FORM);
-  const [errors, setErrors] = useState<
-    Partial<Record<keyof FormState, string>>
-  >({});
+  const [serverNotice, setServerNotice] = useState('');
 
   const createMutation = useCreateSku();
   const updateMutation = useUpdateSku();
@@ -134,7 +158,7 @@ export function SkuFormDialog({ open, sku, onOpenChange }: Props) {
   useEffect(() => {
     if (open) {
       setForm(sku ? formFromSku(sku, directSupplierIds) : DEFAULT_FORM);
-      setErrors({});
+      setServerNotice('');
     }
     // 직배 목록이 늦게 와도 폼 입력을 덮지 않도록 목록 도착은 의존성에서 뺀다 — 아래 별도 효과가 빈 칸만 채운다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -153,33 +177,22 @@ export function SkuFormDialog({ open, sku, onOpenChange }: Props) {
   const set = (field: keyof FormState) => (value: string) =>
     setForm((prev) => ({ ...prev, [field]: value }));
 
-  const validate = (): boolean => {
-    const next: typeof errors = {};
-    if (!form.name.trim()) next.name = '이름은 필수입니다.';
-    if (
-      deliveryProfileMissing({
-        original,
-        stockType: form.stockType,
-        deliveryProfileId: form.deliveryProfileId,
-      })
-    ) {
-      next.deliveryProfileId = '사입·위탁 SKU 는 배송 프로필이 필요합니다.';
-    }
-    if (
-      directSupplierMissing({
-        original,
-        stockType: form.stockType,
-        directSupplierId: form.directSupplierId,
-      })
-    ) {
-      next.directSupplierId = '직배 SKU 는 직배 입점사가 필요합니다.';
-    }
-    setErrors(next);
-    return Object.keys(next).length === 0;
-  };
+  const missing = [
+    !form.name.trim() && '상품명',
+    deliveryProfileMissing({
+      original,
+      stockType: form.stockType,
+      deliveryProfileId: form.deliveryProfileId,
+    }) && '배송 프로필',
+    directSupplierMissing({
+      original,
+      stockType: form.stockType,
+      directSupplierId: form.directSupplierId,
+    }) && '직배 입점사',
+  ].filter((field): field is string => !!field);
 
   const handleSubmit = async () => {
-    if (!validate()) return;
+    if (missing.length > 0) return;
 
     const profileChanged =
       form.deliveryProfileId !== (original?.deliveryProfileId ?? '');
@@ -208,23 +221,25 @@ export function SkuFormDialog({ open, sku, onOpenChange }: Props) {
       }),
     };
 
+    setServerNotice('');
+
     try {
       if (isEdit) {
         await updateMutation.mutateAsync({ id: sku.id, data: payload });
-        toast.success('SKU가 수정되었습니다.');
+        toast.success('재고 상품을 수정했습니다.');
       } else {
         await createMutation.mutateAsync(payload);
-        toast.success('SKU가 생성되었습니다.');
+        toast.success('재고 상품을 등록했습니다.');
       }
+
       onOpenChange(false);
     } catch (e: any) {
       if (e?.response?.data?.code === 'SKU_DIRECT_SUPPLIER_REQUIRED') {
-        setErrors((prev) => ({
-          ...prev,
-          directSupplierId: '직배 SKU 는 직배 입점사가 필요합니다.',
-        }));
+        setServerNotice(DIRECT_SUPPLIER_REQUIRED);
+
         return;
       }
+
       const msg =
         e?.response?.data?.message ?? e?.message ?? '오류가 발생했습니다.';
       toast.error(msg);
@@ -232,172 +247,270 @@ export function SkuFormDialog({ open, sku, onOpenChange }: Props) {
   };
 
   const isPending = createMutation.isPending || updateMutation.isPending;
-
-  const groupOptions = [
-    { value: '', label: '그룹 없음' },
-    ...(groups ?? []).map((g) => ({ value: g.id, label: g.name })),
-  ];
+  const notice = missing.length > 0 ? missingNotice(missing) : serverNotice;
+  const required = <span className="ml-0.5 text-[#c00]">*</span>;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{isEdit ? 'SKU 편집' : 'SKU 생성'}</DialogTitle>
-        </DialogHeader>
+      <DialogContent
+        aria-describedby={undefined}
+        showCloseButton={false}
+        className="flex max-h-[86vh] w-[620px] max-w-[92%] flex-col gap-0 rounded-[4px] border-0 p-0 text-[13px] text-[#333] shadow-[0_8px_30px_rgba(0,0,0,0.25)] sm:max-w-[620px]"
+      >
+        <div className="flex items-center justify-between border-b-2 border-b-[#066d9b] px-[18px] py-3.5">
+          <DialogTitle className="text-[15px] font-bold">
+            {isEdit ? '재고 상품 수정' : '재고 상품 등록'}
+          </DialogTitle>
+          <button
+            type="button"
+            className={SMALL_BUTTON}
+            onClick={() => onOpenChange(false)}
+          >
+            닫기
+          </button>
+        </div>
 
-        <div className="space-y-4 py-2">
-          <FormSection title="기본 정보">
-            <FormField label="SKU명" required errorMessage={errors.name}>
-              <FormInput
-                value={form.name}
-                onChange={(e) => set('name')(e.target.value)}
-                placeholder="예: J-Curl Lash 0.15mm 10mm"
-                error={!!errors.name}
-              />
-            </FormField>
-
-            <FormField label="사업자용 상품명">
-              <FormInput
-                value={form.businessProductName}
-                onChange={(e) => set('businessProductName')(e.target.value)}
-                placeholder="선택 사항"
-              />
-            </FormField>
-          </FormSection>
-
-          <FormSection title="분류">
-            <FormField label="SKU 그룹">
-              <FormSelect
-                value={form.groupId}
-                onValueChange={set('groupId')}
-                options={groupOptions}
-                placeholder="그룹 선택"
-              />
-            </FormField>
-          </FormSection>
-
-          <FormSection title="재고 정책">
-            <FormField label="재고 유형">
-              <FormSelect
-                value={form.stockType}
-                onValueChange={set('stockType')}
-                options={STOCK_TYPE_OPTIONS}
-              />
-            </FormField>
-
-            <FormField
-              label="배송 프로필"
-              required={requiresDeliveryProfile(form.stockType)}
-              errorMessage={errors.deliveryProfileId}
-            >
-              {profilesLoading ? (
-                <p className="text-sm text-muted-foreground">불러오는 중…</p>
-              ) : profilesError ? (
-                <p className="text-sm text-destructive">
-                  배송 프로필을 불러오지 못했습니다.
-                </p>
-              ) : profiles.length === 0 ? (
-                <p className="text-sm text-destructive">
-                  배송 프로필이 없습니다 —{' '}
-                  <Link
-                    href="/inventory/delivery-profiles"
-                    className="underline"
-                  >
-                    먼저 등록하세요
-                  </Link>
-                  .
-                </p>
-              ) : (
-                <FormSelect
-                  value={form.deliveryProfileId || NO_DELIVERY_PROFILE}
-                  onValueChange={(value) =>
-                    set('deliveryProfileId')(
-                      value === NO_DELIVERY_PROFILE ? '' : value
-                    )
-                  }
-                  options={[
-                    { value: NO_DELIVERY_PROFILE, label: '선택 안 함' },
-                    ...profiles.map((p) => ({ value: p.id, label: p.name })),
-                  ]}
-                  placeholder="배송 프로필 선택"
-                  error={!!errors.deliveryProfileId}
-                />
-              )}
-            </FormField>
-
-            {form.stockType === 'drop_shipped' && (
-              <FormField
-                label="직배 입점사"
-                required
-                errorMessage={errors.directSupplierId}
-              >
-                {directSuppliersLoading ? (
-                  <p className="text-sm text-muted-foreground">불러오는 중…</p>
-                ) : directSuppliersError ? (
-                  <p className="text-sm text-destructive">
-                    직배 입점사를 불러오지 못했습니다.
-                  </p>
-                ) : directList.length === 0 ? (
-                  <p className="text-sm text-destructive">
-                    직배 공급사가 없습니다 —{' '}
-                    <ShellLink href="/inventory/suppliers" className="underline">
-                      공급사 화면에서 ‘직배’로 등록하세요
-                    </ShellLink>
-                    .
-                  </p>
-                ) : (
-                  <FormSelect
-                    value={form.directSupplierId || NO_DIRECT_SUPPLIER}
-                    onValueChange={(value) =>
-                      set('directSupplierId')(
-                        value === NO_DIRECT_SUPPLIER ? '' : value
-                      )
-                    }
-                    options={[
-                      { value: NO_DIRECT_SUPPLIER, label: '선택 안 함' },
-                      ...directList.map((s) => ({
-                        value: s.id,
-                        label: s.name,
-                      })),
-                    ]}
-                    placeholder="직배 입점사 선택"
-                    error={!!errors.directSupplierId}
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-[18px] py-3.5">
+          <table className="w-full border-collapse border-t-2 border-t-[#066d9b]">
+            <tbody>
+              <tr>
+                <th scope="row" className={cn(LABEL_CELL, 'w-[130px]')}>
+                  <label htmlFor="sku-form-name">상품명</label>
+                  {required}
+                </th>
+                <td className={VALUE_CELL}>
+                  <input
+                    id="sku-form-name"
+                    type="text"
+                    className={INPUT}
+                    value={form.name}
+                    onChange={(e) => set('name')(e.target.value)}
+                    placeholder="예: J-Curl Lash 0.15mm 10mm"
                   />
-                )}
-              </FormField>
-            )}
+                </td>
+              </tr>
+              <tr>
+                <th scope="row" className={cn(LABEL_CELL, 'w-[130px]')}>
+                  <label htmlFor="sku-form-business-name">
+                    사업자용 상품명
+                  </label>
+                </th>
+                <td className={VALUE_CELL}>
+                  <input
+                    id="sku-form-business-name"
+                    type="text"
+                    className={INPUT}
+                    value={form.businessProductName}
+                    onChange={(e) => set('businessProductName')(e.target.value)}
+                    placeholder="없으면 비워 두세요"
+                  />
+                </td>
+              </tr>
+              <tr>
+                <th scope="row" className={cn(LABEL_CELL, 'w-[130px]')}>
+                  <label htmlFor="sku-form-group">그룹</label>
+                </th>
+                <td className={VALUE_CELL}>
+                  <div className="flex items-center gap-1.5">
+                    <GroupSelect
+                      id="sku-form-group"
+                      groups={groups ?? []}
+                      value={form.groupId}
+                      onChange={set('groupId')}
+                    />
+                    <ShellLink
+                      href="/inventory/sku-groups"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={CREATE_LINK}
+                    >
+                      그룹 만들기
+                    </ShellLink>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row" className={cn(LABEL_CELL, 'w-[130px]')}>
+                  재고 유형
+                </th>
+                <td className={VALUE_CELL}>
+                  <div role="radiogroup" aria-label="재고 유형">
+                    {STOCK_TYPE_OPTIONS.map((option) => (
+                      <label key={option.value} className={CHECK_LABEL}>
+                        <input
+                          type="radio"
+                          name="sku-form-stock-type"
+                          value={option.value}
+                          checked={form.stockType === option.value}
+                          onChange={() => set('stockType')(option.value)}
+                        />
+                        {option.label}
+                      </label>
+                    ))}
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row" className={cn(LABEL_CELL, 'w-[130px]')}>
+                  <label htmlFor="sku-form-delivery-profile">배송 프로필</label>
+                  {requiresDeliveryProfile(form.stockType) && required}
+                </th>
+                <td className={VALUE_CELL}>
+                  {profilesLoading ? (
+                    <p className={cn(MUTED, 'm-0')}>불러오는 중…</p>
+                  ) : profilesError ? (
+                    <p className="m-0 text-[#c00]">
+                      배송 프로필을 불러오지 못했습니다.
+                    </p>
+                  ) : profiles.length === 0 ? (
+                    <p className="m-0 text-[#c00]">
+                      배송 프로필이 없습니다 —{' '}
+                      <Link
+                        href="/inventory/delivery-profiles"
+                        className="underline"
+                      >
+                        먼저 등록하세요
+                      </Link>
+                      .
+                    </p>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <span className="relative flex min-w-0 flex-1">
+                        <select
+                          id="sku-form-delivery-profile"
+                          className={SELECT}
+                          value={form.deliveryProfileId}
+                          onChange={(e) =>
+                            set('deliveryProfileId')(e.target.value)
+                          }
+                        >
+                          <option value="">
+                            {isEdit ? '선택 안 함' : '선택하세요'}
+                          </option>
+                          {profiles.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown
+                          aria-hidden="true"
+                          className={SELECT_ARROW}
+                        />
+                      </span>
+                      <ShellLink
+                        href="/inventory/delivery-profiles"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={CREATE_LINK}
+                      >
+                        배송 프로필 만들기
+                      </ShellLink>
+                    </div>
+                  )}
+                </td>
+              </tr>
+              {form.stockType === 'drop_shipped' && (
+                <tr>
+                  <th scope="row" className={cn(LABEL_CELL, 'w-[130px]')}>
+                    <label htmlFor="sku-form-direct-supplier">
+                      직배 입점사
+                    </label>
+                    {required}
+                  </th>
+                  <td className={VALUE_CELL}>
+                    {directSuppliersLoading ? (
+                      <p className={cn(MUTED, 'm-0')}>불러오는 중…</p>
+                    ) : directSuppliersError ? (
+                      <p className="m-0 text-[#c00]">
+                        직배 입점사를 불러오지 못했습니다.
+                      </p>
+                    ) : directList.length === 0 ? (
+                      <p className="m-0 text-[#c00]">
+                        직배 공급사가 없습니다 —{' '}
+                        <ShellLink
+                          href="/inventory/suppliers"
+                          className="underline"
+                        >
+                          공급사 화면에서 ‘직배’로 등록하세요
+                        </ShellLink>
+                        .
+                      </p>
+                    ) : (
+                      <span className="relative flex w-full">
+                        <select
+                          id="sku-form-direct-supplier"
+                          className={SELECT}
+                          value={form.directSupplierId}
+                          onChange={(e) =>
+                            set('directSupplierId')(e.target.value)
+                          }
+                        >
+                          <option value="">
+                            {isEdit ? '선택 안 함' : '선택하세요'}
+                          </option>
+                          {directList.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown
+                          aria-hidden="true"
+                          className={SELECT_ARROW}
+                        />
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
 
-            <p className="text-xs text-muted-foreground">
-              안전재고는 수요 통계로 계산됩니다. 예외(제외 · 고정 안전재고 ·
-              α)는{' '}
-              <ShellLink
-                href="/inventory/replenishment/rules?tab=skus"
-                className="underline"
-              >
-                보충 규칙 › SKU 예외
-              </ShellLink>
-              에서 둡니다.
-            </p>
-          </FormSection>
+          <p className={cn(MUTED, 'm-0')}>
+            안전재고는 수요 통계로 계산합니다. 예외는{' '}
+            <ShellLink
+              href="/inventory/replenishment/rules?tab=skus"
+              className="underline"
+            >
+              보충 규칙 &gt; SKU 예외
+            </ShellLink>
+            에서 둡니다.
+          </p>
 
           {isEdit && (
-            <FormSection title="바코드">
+            <div>
+              <div className="mb-1.5 text-[13px] font-bold">바코드</div>
               <BarcodeListSection
                 skuId={sku.id}
                 barcodes={freshSku?.barcodes ?? sku.barcodes}
               />
-            </FormSection>
+            </div>
           )}
         </div>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+        <div className="flex items-center justify-end gap-1.5 border-t border-[#ddd] px-[18px] py-3">
+          {notice && (
+            <p role="status" className={cn(MUTED, 'm-0 mr-auto')}>
+              {notice}
+            </p>
+          )}
+          <button
+            type="button"
+            className={cn(SMALL_BUTTON, 'h-8 px-3.5')}
+            onClick={() => onOpenChange(false)}
+          >
             취소
-          </Button>
-          <Button onClick={handleSubmit} disabled={isPending}>
-            {isPending ? '저장 중…' : isEdit ? '저장' : '생성'}
-          </Button>
-        </DialogFooter>
+          </button>
+          <button
+            type="button"
+            className={PRIMARY_BUTTON}
+            disabled={missing.length > 0 || isPending}
+            onClick={handleSubmit}
+          >
+            {isPending ? '저장 중…' : isEdit ? '저장' : '등록'}
+          </button>
+        </div>
       </DialogContent>
     </Dialog>
   );
