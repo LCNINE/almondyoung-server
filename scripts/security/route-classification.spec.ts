@@ -42,6 +42,7 @@ const READ_VIA_WRITE_VERB: Record<string, string> = {
   'core POST /manual-order-vendors/:id/order-nos/lookup': '이미 저장된 주문번호를 여러 건 조회한다',
   'core POST /waybills/sender-preview': '고른 상자의 송장 보내는 분을 조회만 한다 — 발급하지 않는다',
   'core POST /allocation-tiers/preview': '순위 변경 미리보기 — 대상 묶음이 본문이라 POST 다. 저장하지 않는다',
+  'core POST /order-edits/preview': '편집 미리보기 — 편집 인자가 본문이라 POST 다. 저장하지 않는다',
   'core POST /inventory/labels/locations': '라벨 ZPL 을 만들어 돌려줄 뿐 저장하지 않는다(#1281)',
   'core POST /inventory/labels/skus': '라벨 ZPL 을 만들어 돌려줄 뿐 저장하지 않는다(#1281)',
   'core PUT /inventory/devices/:deviceId/unresolved-operations':

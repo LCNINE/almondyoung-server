@@ -1,0 +1,168 @@
+import { ApiExtraModels, ApiProperty, getSchemaPath } from '@nestjs/swagger';
+import { Type, TypeOptions } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsDefined,
+  IsIn,
+  IsNotEmpty,
+  IsObject,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
+import { ALLOCATION_TIERS } from '../../fulfillment/dto/allocation-tier.dto';
+import { LineCompositionItemDto } from '../../fulfillment/line-composition-edit/line-composition-edit.dto';
+import { ShipmentCommandReasonDto } from '../../fulfillment/dto/shipment-planning.dto';
+import type { AllocationTier } from '../../fulfillment/stock-allocation/allocate';
+
+export const ORDER_EDIT_KINDS = ['allocation_tier', 'line_composition', 'split_unreserved'] as const;
+
+/** 판별 합집합의 바탕 — `kind` 가 세 종류가 아니면 여기서 걸린다 */
+export class OrderEditInputBaseDto {
+  @ApiProperty({ enum: ORDER_EDIT_KINDS })
+  @IsIn(ORDER_EDIT_KINDS)
+  kind: (typeof ORDER_EDIT_KINDS)[number];
+}
+
+export class AllocationTierEditDto extends OrderEditInputBaseDto {
+  @ApiProperty({ enum: ['allocation_tier'] })
+  @IsIn(['allocation_tier'])
+  declare kind: 'allocation_tier';
+
+  @ApiProperty({ enum: ALLOCATION_TIERS })
+  @IsIn(ALLOCATION_TIERS)
+  tier: AllocationTier;
+
+  @ApiProperty({ required: false, type: [String], description: '비우면 주문 전체 — 살아 있는 항목 전부' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @IsUUID('all', { each: true })
+  fulfillmentOrderItemIds?: string[];
+}
+
+export class LineCompositionEditDto extends OrderEditInputBaseDto {
+  @ApiProperty({ enum: ['line_composition'] })
+  @IsIn(['line_composition'])
+  declare kind: 'line_composition';
+
+  @ApiProperty()
+  @IsUUID()
+  salesOrderLineId: string;
+
+  @ApiProperty({ type: [LineCompositionItemDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => LineCompositionItemDto)
+  items: LineCompositionItemDto[];
+}
+
+export class SplitUnreservedEditDto extends OrderEditInputBaseDto {
+  @ApiProperty({ enum: ['split_unreserved'] })
+  @IsIn(['split_unreserved'])
+  declare kind: 'split_unreserved';
+
+  @ApiProperty()
+  @IsUUID()
+  shipmentId: string;
+}
+
+export type OrderEditInputDto = AllocationTierEditDto | LineCompositionEditDto | SplitUnreservedEditDto;
+
+const EDIT_TYPE_OPTIONS: TypeOptions = {
+  discriminator: {
+    property: 'kind',
+    subTypes: [
+      { value: AllocationTierEditDto, name: 'allocation_tier' },
+      { value: LineCompositionEditDto, name: 'line_composition' },
+      { value: SplitUnreservedEditDto, name: 'split_unreserved' },
+    ],
+  },
+  keepDiscriminatorProperty: true,
+};
+
+@ApiExtraModels(AllocationTierEditDto, LineCompositionEditDto, SplitUnreservedEditDto)
+export class OrderEditPreviewRequestDto {
+  @ApiProperty()
+  @IsUUID()
+  salesOrderId: string;
+
+  @ApiProperty({
+    description: '편집 하나 — `kind` 로 갈린다',
+    oneOf: [
+      { $ref: getSchemaPath(AllocationTierEditDto) },
+      { $ref: getSchemaPath(LineCompositionEditDto) },
+      { $ref: getSchemaPath(SplitUnreservedEditDto) },
+    ],
+  })
+  @IsDefined()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => OrderEditInputBaseDto, EDIT_TYPE_OPTIONS)
+  edit: OrderEditInputDto;
+}
+
+@ApiExtraModels(AllocationTierEditDto, LineCompositionEditDto, SplitUnreservedEditDto)
+export class OrderEditApplyRequestDto extends ShipmentCommandReasonDto {
+  /** 편집 기록 `reason_code` 칸이 varchar(96) 이다 */
+  @IsString()
+  @IsOptional()
+  @MaxLength(96)
+  declare reasonCode?: string;
+
+  @ApiProperty()
+  @IsUUID()
+  salesOrderId: string;
+
+  @ApiProperty({
+    description: '편집 하나 — `kind` 로 갈린다',
+    oneOf: [
+      { $ref: getSchemaPath(AllocationTierEditDto) },
+      { $ref: getSchemaPath(LineCompositionEditDto) },
+      { $ref: getSchemaPath(SplitUnreservedEditDto) },
+    ],
+  })
+  @IsDefined()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => OrderEditInputBaseDto, EDIT_TYPE_OPTIONS)
+  edit: OrderEditInputDto;
+
+  @ApiProperty({ description: '미리보기의 token' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  previewToken: string;
+}
+
+export class OrderEditEffectDto {
+  @ApiProperty({ description: '사람이 읽는 결과 한 줄' }) text: string;
+  @ApiProperty({ enum: ['neutral', 'gain', 'loss'] }) tone: 'neutral' | 'gain' | 'loss';
+}
+
+export class OrderEditRefusalDto {
+  @ApiProperty({ description: '`ORDER_EDIT_*` 거절 코드' }) code: string;
+  @ApiProperty() message: string;
+}
+
+export class OrderEditPreviewResponseDto {
+  @ApiProperty({ enum: ORDER_EDIT_KINDS }) kind: (typeof ORDER_EDIT_KINDS)[number];
+  @ApiProperty({ description: '적용할 수 있나' }) allowed: boolean;
+  @ApiProperty({ type: OrderEditRefusalDto, nullable: true }) refusal: OrderEditRefusalDto | null;
+  @ApiProperty({ nullable: true, type: String, description: '적용 때 그대로 보내는 값 — 거절이면 null' })
+  token: string | null;
+  @ApiProperty({ type: [OrderEditEffectDto] }) effects: OrderEditEffectDto[];
+}
+
+export class OrderEditApplyResponseDto {
+  @ApiProperty({ enum: ORDER_EDIT_KINDS }) kind: (typeof ORDER_EDIT_KINDS)[number];
+  @ApiProperty({ description: '편집 기록 id' }) amendmentId: string;
+  @ApiProperty({ type: [OrderEditEffectDto] }) effects: OrderEditEffectDto[];
+}
