@@ -23,13 +23,16 @@ import { AddressDto } from '../../fulfillment/dto/address.dto';
 import { ALLOCATION_TIERS } from '../../fulfillment/dto/allocation-tier.dto';
 import { LineCompositionItemDto } from '../../fulfillment/line-composition-edit/line-composition-edit.dto';
 import { ShipmentCommandReasonDto } from '../../fulfillment/dto/shipment-planning.dto';
+import { carrierEnum } from '../../inventory/schema/inventory.schema';
 import type { AllocationTier } from '../../fulfillment/stock-allocation/allocate';
+import type { Carrier } from '../order-edit.types';
 
 export const ORDER_EDIT_KINDS = [
   'allocation_tier',
   'line_composition',
   'split_unreserved',
   'split',
+  'direct_delivery',
   'recipient',
   'consolidate',
 ] as const;
@@ -121,6 +124,42 @@ export class SplitEditDto extends OrderEditInputBaseDto {
   newBoxFillsFirst?: boolean;
 }
 
+export class DirectDeliveryEditDto extends OrderEditInputBaseDto {
+  @ApiProperty({ enum: ['direct_delivery'] })
+  @IsIn(['direct_delivery'])
+  declare kind: 'direct_delivery';
+
+  @ApiProperty()
+  @IsUUID()
+  shipmentId: string;
+
+  @ApiProperty()
+  @IsUUID()
+  supplierId: string;
+
+  @ApiProperty({ type: [ShipmentMoveDto], required: false, description: '넘길 줄과 수량 — 생략하면 상자째' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => ShipmentMoveDto)
+  moves?: ShipmentMoveDto[];
+
+  // 송장은 택배사와 번호가 함께 있어야 한다 — 커널은 DTO 에서만 지킨다
+  @ApiProperty({ enum: carrierEnum.enumValues, required: false })
+  @ValidateIf((edit: DirectDeliveryEditDto) => edit.trackingNo !== undefined)
+  @IsIn(carrierEnum.enumValues)
+  carrier?: Carrier;
+
+  @ApiProperty({ required: false })
+  @ValidateIf((edit: DirectDeliveryEditDto) => edit.carrier !== undefined)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  trackingNo?: string;
+}
+
 export class RecipientEditDto extends OrderEditInputBaseDto {
   @ApiProperty({ enum: ['recipient'] })
   @IsIn(['recipient'])
@@ -163,6 +202,7 @@ export type OrderEditInputDto =
   | LineCompositionEditDto
   | SplitUnreservedEditDto
   | SplitEditDto
+  | DirectDeliveryEditDto
   | RecipientEditDto
   | ConsolidateEditDto;
 
@@ -174,6 +214,7 @@ const EDIT_TYPE_OPTIONS: TypeOptions = {
       { value: LineCompositionEditDto, name: 'line_composition' },
       { value: SplitUnreservedEditDto, name: 'split_unreserved' },
       { value: SplitEditDto, name: 'split' },
+      { value: DirectDeliveryEditDto, name: 'direct_delivery' },
       { value: RecipientEditDto, name: 'recipient' },
       { value: ConsolidateEditDto, name: 'consolidate' },
     ],
@@ -186,6 +227,7 @@ const EDIT_TYPE_OPTIONS: TypeOptions = {
   LineCompositionEditDto,
   SplitUnreservedEditDto,
   SplitEditDto,
+  DirectDeliveryEditDto,
   RecipientEditDto,
   ConsolidateEditDto,
 )
@@ -201,6 +243,7 @@ export class OrderEditPreviewRequestDto {
       { $ref: getSchemaPath(LineCompositionEditDto) },
       { $ref: getSchemaPath(SplitUnreservedEditDto) },
       { $ref: getSchemaPath(SplitEditDto) },
+      { $ref: getSchemaPath(DirectDeliveryEditDto) },
       { $ref: getSchemaPath(RecipientEditDto) },
       { $ref: getSchemaPath(ConsolidateEditDto) },
     ],
@@ -217,6 +260,7 @@ export class OrderEditPreviewRequestDto {
   LineCompositionEditDto,
   SplitUnreservedEditDto,
   SplitEditDto,
+  DirectDeliveryEditDto,
   RecipientEditDto,
   ConsolidateEditDto,
 )
@@ -238,6 +282,7 @@ export class OrderEditApplyRequestDto extends ShipmentCommandReasonDto {
       { $ref: getSchemaPath(LineCompositionEditDto) },
       { $ref: getSchemaPath(SplitUnreservedEditDto) },
       { $ref: getSchemaPath(SplitEditDto) },
+      { $ref: getSchemaPath(DirectDeliveryEditDto) },
       { $ref: getSchemaPath(RecipientEditDto) },
       { $ref: getSchemaPath(ConsolidateEditDto) },
     ],

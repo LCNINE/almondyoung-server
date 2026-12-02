@@ -39,6 +39,16 @@ export type OperatorEditDelta =
       operationId: string;
       moved: { skuId: string; qty: number }[];
     }
+  | {
+      type: 'direct_delivery';
+      sourceShipmentId: string;
+      supplierShipmentId: string;
+      supplierId: string;
+      splitOperationId: string | null;
+      takeoverOperationId: string;
+      moved: { skuId: string; qty: number }[];
+      dispatched: boolean;
+    }
   | { type: 'recipient'; shipmentIds: string[]; fields: RecipientField[]; operationIds: string[] }
   | {
       type: 'shipment_consolidation';

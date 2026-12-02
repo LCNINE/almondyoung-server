@@ -2,9 +2,13 @@ import type { Permission } from '@app/authorization';
 import type { DbTx } from '../inventory/schema/inventory.schema';
 import type { AddressDto } from '../fulfillment/dto/address.dto';
 import type { ShipmentPlanningActor } from '../fulfillment/dto/shipment-planning.dto';
+import type { carrierEnum } from '../inventory/schema/inventory.schema';
 import type { AllocationTier } from '../fulfillment/stock-allocation/allocate';
 import type { CompositionItem } from '../product-matching/line-composition/line-composition';
 import type { AmendmentLink, OperatorEditDelta } from '../sales-order/amendments/operator-edit-delta';
+
+/** 택배사 — 스키마의 carrier enum 값 */
+export type Carrier = (typeof carrierEnum.enumValues)[number];
 
 /** 배송지 — 상자 수령인 스냅샷과 같은 칸(fulfillment 의 AddressDto) */
 export type AddressInput = AddressDto;
@@ -20,6 +24,14 @@ export type OrderEditInput =
   | { kind: 'line_composition'; salesOrderLineId: string; items: CompositionItem[] }
   | { kind: 'split_unreserved'; shipmentId: string }
   | { kind: 'split'; shipmentId: string; moves: ShipmentMoveInput[]; newBoxFillsFirst?: boolean }
+  | {
+      kind: 'direct_delivery';
+      shipmentId: string;
+      supplierId: string;
+      moves?: ShipmentMoveInput[];
+      carrier?: Carrier;
+      trackingNo?: string;
+    }
   | { kind: 'recipient'; recipientSnapshot?: AddressInput; entrancePassword?: string }
   | { kind: 'consolidate'; shipmentId: string; withShipmentIds: string[] };
 export type OrderEditKind = OrderEditInput['kind'];

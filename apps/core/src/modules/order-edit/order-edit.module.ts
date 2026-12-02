@@ -8,6 +8,7 @@ import { OrderEditService } from './order-edit.service';
 import { OrderEditTargetReader } from './order-edit-target.reader';
 import { AllocationTierEditHandler } from './handlers/allocation-tier.handler';
 import { ConsolidateEditHandler } from './handlers/consolidate.handler';
+import { DirectDeliveryEditHandler } from './handlers/direct-delivery.handler';
 import { LineCompositionEditHandler } from './handlers/line-composition.handler';
 import { RecipientEditHandler } from './handlers/recipient.handler';
 import { SplitEditHandler } from './handlers/split.handler';
@@ -23,6 +24,7 @@ import { ORDER_EDIT_HANDLERS, OrderEditHandler } from './order-edit.types';
     LineCompositionEditHandler,
     SplitUnreservedEditHandler,
     SplitEditHandler,
+    DirectDeliveryEditHandler,
     RecipientEditHandler,
     ConsolidateEditHandler,
     {
@@ -33,6 +35,7 @@ import { ORDER_EDIT_HANDLERS, OrderEditHandler } from './order-edit.types';
         LineCompositionEditHandler,
         SplitUnreservedEditHandler,
         SplitEditHandler,
+        DirectDeliveryEditHandler,
         RecipientEditHandler,
         ConsolidateEditHandler,
       ],

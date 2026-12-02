@@ -115,4 +115,25 @@ describe('order edit DTO — consolidate', () => {
     ).toBeGreaterThan(0);
     expect(await errorsOf({ kind: 'consolidate', withShipmentIds: [ID] })).toBeGreaterThan(0);
   });
+
+  describe('direct_delivery', () => {
+    const base = { kind: 'direct_delivery', shipmentId: ID, supplierId: ID };
+
+    it('accepts a whole box and a box with chosen lines', async () => {
+      expect(await errorsOf(base)).toBe(0);
+      expect(
+        await errorsOf({ ...base, moves: [{ shipmentLineId: ID, qty: 1 }], carrier: 'HANJIN', trackingNo: 'T1' }),
+      ).toBe(0);
+    });
+
+    it('rejects a tracking number without a carrier', async () => {
+      expect(await errorsOf({ ...base, trackingNo: 'T1' })).toBeGreaterThan(0);
+      expect(await errorsOf({ ...base, carrier: 'HANJIN' })).toBeGreaterThan(0);
+    });
+
+    it('rejects empty moves and a zero quantity', async () => {
+      expect(await errorsOf({ ...base, moves: [] })).toBeGreaterThan(0);
+      expect(await errorsOf({ ...base, moves: [{ shipmentLineId: ID, qty: 0 }] })).toBeGreaterThan(0);
+    });
+  });
 });
