@@ -31,9 +31,9 @@ describe('matchingDateFromParams', () => {
     'from=20260101&to=20260131',
     'from=2026-01-31&to=2026-01-01',
     'date=yesterday',
-  ])('읽을 수 없는 값은 날짜 조건 없음: %p', (query) => {
+  ])('날짜가 없거나 읽을 수 없으면 오늘: %p', (query) => {
     const date = read(query);
-    expect(date.dateType).toBe('custom');
+    expect(date.dateType).toBe('today');
     expect(date.startDate).toBeUndefined();
     expect(date.endDate).toBeUndefined();
   });
@@ -54,7 +54,6 @@ describe('matchingDateQuery', () => {
       { dateType: 'custom' as const, startDate: '2026-01-01' },
       'from=2026-01-01',
     ],
-    [{ dateType: 'custom' as const }, ''],
   ])('%p → %p', (date, query) => {
     expect(matchingDateQuery(date)).toBe(query);
     expect(matchingDateQuery(read(query))).toBe(query);

@@ -53,6 +53,7 @@ it('검색하면 고른 주문일자만 주소에 남긴다', () => {
   render(ui());
   act(() =>
     ctx.setFilters({
+      dateType: 'custom',
       startDate: '2026-01-01',
       endDate: '2026-01-31',
       keywordType: 'customerName',
@@ -78,7 +79,13 @@ it('주소가 이미 같으면 다시 쓰지 않는다', () => {
 
 it('검색을 이어서 하면 앞 검색의 주소가 늦게 와도 뒤 검색을 되돌리지 않는다', () => {
   const view = render(ui());
-  act(() => ctx.setFilters({ startDate: '2026-01-01', endDate: '2026-01-31' }));
+  act(() =>
+    ctx.setFilters({
+      dateType: 'custom',
+      startDate: '2026-01-01',
+      endDate: '2026-01-31',
+    })
+  );
   act(() => ctx.applySearch());
   act(() => ctx.setFilters({ startDate: '2026-02-01', endDate: '2026-02-28' }));
   act(() => ctx.applySearch());

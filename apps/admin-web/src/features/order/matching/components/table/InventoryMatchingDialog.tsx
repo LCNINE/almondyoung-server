@@ -69,7 +69,7 @@ interface InventoryMatchingDialogProps {
   onSaved?: (variantId: string) => void;
 }
 
-/** 재고 생성/상품매칭 다이얼로그 (자동/수동/비매칭) */
+/** SKU 구성 매칭 다이얼로그 (자동/수동/비매칭) */
 export function InventoryMatchingDialog({
   isOpen,
   onClose,
@@ -269,11 +269,15 @@ export function InventoryMatchingDialog({
 
   /** 자동 매칭 - 옵션 행 업데이트 */
   const updateOptionName = (id: string, name: string) =>
-    setOptionRows((rows) => rows.map((r) => (r.id === id ? { ...r, name } : r)));
+    setOptionRows((rows) =>
+      rows.map((r) => (r.id === id ? { ...r, name } : r))
+    );
 
   const updateOptionQuantity = (id: string, quantity: number) =>
     setOptionRows((rows) =>
-      rows.map((r) => (r.id === id ? { ...r, quantity: normalizeQuantity(quantity) } : r))
+      rows.map((r) =>
+        r.id === id ? { ...r, quantity: normalizeQuantity(quantity) } : r
+      )
     );
 
   // 검색 다이얼로그 핸들러들
@@ -326,7 +330,9 @@ export function InventoryMatchingDialog({
   const onSave = async () => {
     if (!line) return;
     if (!line.matchingId) {
-      toast.error('매칭 레코드가 없습니다. 관리자에게 문의하세요.');
+      toast.error(
+        '상품 매칭 정보가 없어 저장할 수 없습니다. 이 주문만 구성을 사용해 주세요.'
+      );
       return;
     }
     const matchingId = line.matchingId;
@@ -393,7 +399,7 @@ export function InventoryMatchingDialog({
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="max-w-5xl max-h-[90vh] p-0 flex flex-col">
         <DialogHeader className="px-6 py-4 border-b shrink-0">
-          <DialogTitle>재고 생성</DialogTitle>
+          <DialogTitle>SKU 구성 매칭</DialogTitle>
         </DialogHeader>
 
         {/* 매칭 대상 상품 정보 */}
@@ -414,20 +420,21 @@ export function InventoryMatchingDialog({
           </div>
         </div>
 
-        {/* matchingId 없는 경우 경고 */}
+        {/* 상품 매칭 정보가 없으면 어느 탭에서도 저장할 수 없다. 선택 전에 이유를 알린다. */}
         {!line.matchingId && (
           <div className="mx-6 mt-3 shrink-0 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            이 주문의 매칭 레코드가 없습니다. PIM에서 상품 이벤트가 누락되었을
-            수 있습니다. 관리자에게 문의하세요.
+            상품 매칭 정보가 없어 이 창에서는 저장할 수 없습니다. 이 주문의 출고
+            구성만 정하려면 창을 닫고 주문 줄의 「이 주문만」을 사용하세요. 같은
+            상품에 계속 적용하려면 상품 매칭 정보를 복구한 뒤 다시 열어 주세요.
           </div>
         )}
 
         {/* 탭 네비게이션 */}
-        <div className="flex border-b px-0 shrink-0">
+        <div className="flex shrink-0 overflow-x-auto border-b px-0">
           <button
             onClick={() => setActiveTab('auto')}
             className={cn(
-              'px-6 py-3 text-sm font-medium transition-colors border-b-2',
+              'shrink-0 whitespace-nowrap border-b-2 px-6 py-3 text-sm font-medium transition-colors',
               activeTab === 'auto'
                 ? 'text-white bg-orange-500 border-orange-500'
                 : 'text-gray-600 bg-gray-100 hover:bg-gray-200 border-transparent'
@@ -438,7 +445,7 @@ export function InventoryMatchingDialog({
           <button
             onClick={() => setActiveTab('manual')}
             className={cn(
-              'px-6 py-3 text-sm font-medium transition-colors border-b-2',
+              'shrink-0 whitespace-nowrap border-b-2 px-6 py-3 text-sm font-medium transition-colors',
               activeTab === 'manual'
                 ? 'text-white bg-orange-500 border-orange-500'
                 : 'text-gray-600 bg-gray-100 hover:bg-gray-200 border-transparent'
@@ -449,7 +456,7 @@ export function InventoryMatchingDialog({
           <button
             onClick={() => setActiveTab('none')}
             className={cn(
-              'px-6 py-3 text-sm font-medium transition-colors border-b-2',
+              'shrink-0 whitespace-nowrap border-b-2 px-6 py-3 text-sm font-medium transition-colors',
               activeTab === 'none'
                 ? 'text-white bg-orange-500 border-orange-500'
                 : 'text-gray-600 bg-gray-100 hover:bg-gray-200 border-transparent'
@@ -505,7 +512,7 @@ export function InventoryMatchingDialog({
 
                 <FormField label="공급처(발주처)" required>
                   <div className="flex gap-2">
-                    <div className="flex-1">
+                    <div className="min-w-0 flex-1">
                       <FormSelect
                         options={
                           suppliers?.map((s: any) => ({
@@ -521,6 +528,7 @@ export function InventoryMatchingDialog({
                     <Button
                       variant="secondary"
                       size="sm"
+                      className="shrink-0 whitespace-nowrap"
                       onClick={() => setShowSupplierSearch(true)}
                     >
                       검색
@@ -528,6 +536,7 @@ export function InventoryMatchingDialog({
                     <Button
                       variant="secondary"
                       size="sm"
+                      className="shrink-0 whitespace-nowrap"
                       onClick={() => setShowSupplierSearch(true)}
                     >
                       신규 등록
@@ -537,7 +546,7 @@ export function InventoryMatchingDialog({
 
                 <FormField label="재고소유" required>
                   <div className="flex gap-2">
-                    <div className="flex-1">
+                    <div className="min-w-0 flex-1">
                       <FormSelect
                         options={
                           holders?.map((h: any) => ({
@@ -553,6 +562,7 @@ export function InventoryMatchingDialog({
                     <Button
                       variant="secondary"
                       size="sm"
+                      className="shrink-0 whitespace-nowrap"
                       onClick={() => setShowHolderSearch(true)}
                     >
                       검색
@@ -560,6 +570,7 @@ export function InventoryMatchingDialog({
                     <Button
                       variant="secondary"
                       size="sm"
+                      className="shrink-0 whitespace-nowrap"
                       onClick={() => setShowHolderSearch(true)}
                     >
                       신규 등록
@@ -605,7 +616,9 @@ export function InventoryMatchingDialog({
                   <div className="flex gap-2">
                     <FormInput
                       value={importDeclarationNumber}
-                      onChange={(e) => setImportDeclarationNumber(e.target.value)}
+                      onChange={(e) =>
+                        setImportDeclarationNumber(e.target.value)
+                      }
                       className="flex-1"
                       placeholder="수입신고필증 번호"
                     />
@@ -631,19 +644,29 @@ export function InventoryMatchingDialog({
                   <table className="w-full">
                     <thead className="bg-gray-50 border-b">
                       <tr>
-                        <th className="px-4 py-2 text-left text-xs font-medium w-16">번호</th>
-                        <th className="px-4 py-2 text-left text-xs font-medium">옵션상세명칭</th>
-                        <th className="px-4 py-2 text-right text-xs font-medium w-32">수량</th>
+                        <th className="px-4 py-2 text-left text-xs font-medium w-16">
+                          번호
+                        </th>
+                        <th className="px-4 py-2 text-left text-xs font-medium">
+                          옵션상세명칭
+                        </th>
+                        <th className="px-4 py-2 text-right text-xs font-medium w-32">
+                          수량
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
                       {optionRows.map((row, idx) => (
                         <tr key={row.id} className="border-b last:border-0">
-                          <td className="px-4 py-2 text-center text-sm">{idx + 1}</td>
+                          <td className="px-4 py-2 text-center text-sm">
+                            {idx + 1}
+                          </td>
                           <td className="px-4 py-2">
                             <FormInput
                               value={row.name}
-                              onChange={(e) => updateOptionName(row.id, e.target.value)}
+                              onChange={(e) =>
+                                updateOptionName(row.id, e.target.value)
+                              }
                               placeholder="옵션명을 입력하세요"
                             />
                           </td>
@@ -651,7 +674,10 @@ export function InventoryMatchingDialog({
                             <FormNumberInput
                               value={String(row.quantity)}
                               onChange={(e) =>
-                                updateOptionQuantity(row.id, Number(e.target.value))
+                                updateOptionQuantity(
+                                  row.id,
+                                  Number(e.target.value)
+                                )
                               }
                               suffix="개"
                               className="text-right"
@@ -764,11 +790,13 @@ export function InventoryMatchingDialog({
                   <h3 className="text-sm font-medium text-gray-700 mb-3">
                     현재 매칭된 재고상품
                   </h3>
-                  <PickedSkuList
-                    value={linkedSkus}
-                    onRemove={handleRemoveSku}
-                    onQuantityChange={handleUpdateQuantity}
-                  />
+                  <div className="[&_.truncate]:whitespace-normal [&_.truncate]:break-words">
+                    <PickedSkuList
+                      value={linkedSkus}
+                      onRemove={handleRemoveSku}
+                      onQuantityChange={handleUpdateQuantity}
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -780,13 +808,17 @@ export function InventoryMatchingDialog({
                   </h3>
                 </div>
 
-                <SkuSearchPanel
-                  query={skuSearch}
-                  onQueryChange={setSkuSearch}
-                  suggestedQuery={sellingProductName}
-                  picked={linkedSkus}
-                  onAdd={handleAddSku}
-                />
+                {line.matchingId && (
+                  <div className="[&>div>div:first-child]:flex-wrap [&>div>div:first-child>div:nth-child(2)]:min-w-[220px] [&>div>div:last-child>div:last-child]:hidden">
+                    <SkuSearchPanel
+                      query={skuSearch}
+                      onQueryChange={setSkuSearch}
+                      suggestedQuery={sellingProductName}
+                      picked={linkedSkus}
+                      onAdd={handleAddSku}
+                    />
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -813,7 +845,7 @@ export function InventoryMatchingDialog({
           <Button
             onClick={onSave}
             className={cn(
-              'px-12 py-2',
+              'whitespace-nowrap px-12 py-2',
               isFormValid()
                 ? 'bg-orange-500 hover:bg-orange-600 text-white'
                 : 'bg-gray-300 text-gray-500 cursor-not-allowed'
@@ -824,10 +856,10 @@ export function InventoryMatchingDialog({
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             ) : null}
             {activeTab === 'auto'
-              ? '자동 SKU 구성 매칭'
+              ? '자동 매칭 저장'
               : activeTab === 'manual'
-                ? '수동 SKU 구성 매칭'
-                : '재고상품 비매칭'}
+                ? '수동 매칭 저장'
+                : '비매칭 저장'}
           </Button>
         </div>
 
@@ -837,7 +869,9 @@ export function InventoryMatchingDialog({
           onClose={() => setShowSupplierSearch(false)}
           type="supplier"
           onSelect={handleSupplierSelect}
-          onCreate={canRun(useCreateSupplier) ? handleSupplierCreate : undefined}
+          onCreate={
+            canRun(useCreateSupplier) ? handleSupplierCreate : undefined
+          }
           searchResults={supplierSearchResults?.data || []}
           isLoading={searchingSuppliers}
           onSearch={handleSupplierSearch}

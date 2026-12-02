@@ -6,8 +6,8 @@ export type MatchingDate = Pick<
   'dateType' | 'startDate' | 'endDate'
 >;
 
-export const NO_DATE: MatchingDate = {
-  dateType: 'custom',
+export const DEFAULT_DATE: MatchingDate = {
+  dateType: 'today',
   startDate: undefined,
   endDate: undefined,
 };
@@ -25,7 +25,7 @@ export function isDateKey(value: string | null): value is string {
   );
 }
 
-/** 주소의 주문일자. 읽을 수 없는 값이면 날짜 조건 없음. */
+/** 주소의 주문일자. 날짜가 없거나 읽을 수 없으면 오늘. */
 export function matchingDateFromParams(params: {
   get(name: string): string | null;
 }): MatchingDate {
@@ -36,7 +36,8 @@ export function matchingDateFromParams(params: {
   const to = params.get('to');
   const startDate = isDateKey(from) ? from : undefined;
   const endDate = isDateKey(to) ? to : undefined;
-  if (startDate && endDate && startDate > endDate) return NO_DATE;
+  if (startDate && endDate && startDate > endDate) return DEFAULT_DATE;
+  if (!startDate && !endDate) return DEFAULT_DATE;
   return { dateType: 'custom', startDate, endDate };
 }
 
