@@ -18,6 +18,7 @@ import type {
   OrderEditHandler,
   OrderEditInputOf,
   OrderEditRefusal,
+  AddressInput,
 } from '../order-edit.types';
 
 type RecipientEdit = OrderEditInputOf<'recipient'>;
@@ -45,6 +46,8 @@ interface RecipientPlan {
   boxIds: string[];
   /** 실제로 바뀌는 상자 */
   changedIds: string[];
+  /** 바뀌는 상자마다 커널에 넘길 스냅샷 — 폼이 안 보여 준 칸(통관 코드 등)은 상자 것을 그대로 둔다 */
+  mergedByBox: Map<string, AddressInput>;
   fields: RecipientField[];
   fingerprint: unknown;
 }
@@ -53,9 +56,28 @@ const refuse = (code: OrderEditRefusal['code'], message: string): { refusal: Ord
   refusal: { code, message },
 });
 
+/** 상자의 현재 스냅샷에서 폼 여섯 칸 밖의 칸은 두고, 그 위에 요청의 여섯 칸을 얹는다 */
+function mergeSnapshot(current: unknown, requested: AddressInput): AddressInput {
+  const kept =
+    typeof current === 'object' && current !== null
+      ? Object.fromEntries(Object.entries(current).filter(([key]) => !SNAPSHOT_FIELDS.some((field) => field === key)))
+      : {};
+  return {
+    ...kept,
+    recipientName: requested.recipientName,
+    phone: requested.phone,
+    postalCode: requested.postalCode,
+    roadAddress: requested.roadAddress,
+    detailAddress: requested.detailAddress,
+    deliveryNote: requested.deliveryNote,
+  };
+}
+
 function fieldValue(snapshot: unknown, field: string): unknown {
   if (typeof snapshot !== 'object' || snapshot === null) return undefined;
   const value: unknown = Reflect.get(snapshot, field);
+  // 커널의 sameJson 과 같게 — 문자열은 앞뒤 공백을 자르고 null 은 없는 것으로 본다
+  if (typeof value === 'string') return value.trim();
   return value ?? undefined;
 }
 
@@ -118,7 +140,7 @@ export class RecipientEditHandler implements OrderEditHandler<'recipient'> {
           csCaseId: ctx.csCaseId ?? undefined,
           note: ctx.note ?? undefined,
           expectedManifestVersion: versions.get(id) ?? 1,
-          recipientSnapshot: edit.recipientSnapshot ?? undefined,
+          recipientSnapshot: plan.mergedByBox.get(id),
           entrancePassword: edit.entrancePassword,
         },
         `${ctx.kernelKey}:${id}`,
@@ -173,21 +195,21 @@ export class RecipientEditHandler implements OrderEditHandler<'recipient'> {
     }
 
     const recipients = await this.recipientsOf(tx, boxIds);
-    const requested = {
-      recipientSnapshot: edit.recipientSnapshot ?? undefined,
-      entrancePassword: edit.entrancePassword,
-    };
     const changedIds: string[] = [];
+    const mergedByBox = new Map<string, AddressInput>();
     const fieldSet = new Set<RecipientField>();
     for (const box of recipients) {
-      const revision = resolveRecipientRevision(box, requested);
+      const merged = edit.recipientSnapshot ? mergeSnapshot(box.recipientSnapshot, edit.recipientSnapshot) : undefined;
+      const revision = resolveRecipientRevision(box, {
+        recipientSnapshot: merged,
+        entrancePassword: edit.entrancePassword,
+      });
       if (!revision.snapshotChanged && !revision.passwordChanged) continue;
       changedIds.push(box.id);
-      if (revision.snapshotChanged) {
+      if (merged && revision.snapshotChanged) {
+        mergedByBox.set(box.id, merged);
         for (const field of SNAPSHOT_FIELDS) {
-          if (fieldValue(box.recipientSnapshot, field) !== fieldValue(requested.recipientSnapshot, field)) {
-            fieldSet.add(field);
-          }
+          if (fieldValue(box.recipientSnapshot, field) !== fieldValue(merged, field)) fieldSet.add(field);
         }
       }
       if (revision.passwordChanged) fieldSet.add('entrancePassword');
@@ -200,6 +222,7 @@ export class RecipientEditHandler implements OrderEditHandler<'recipient'> {
       plan: {
         boxIds,
         changedIds,
+        mergedByBox,
         fields: RECIPIENT_FIELDS.filter((field) => fieldSet.has(field)),
         fingerprint: {
           boxes: versions,

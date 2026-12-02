@@ -328,4 +328,56 @@ describeIfDb('RecipientEditHandler', () => {
       expect(await orderAddressOf(tx, box.salesOrderId)).toEqual(before);
     });
   });
+
+  async function withCustomsCode(tx: DbTx, shipmentId: string) {
+    await tx
+      .update(wmsTables.shipments)
+      .set({ recipientSnapshot: { ...ADDRESS_A, personalCustomsCode: 'P123456789012' } })
+      .where(eq(wmsTables.shipments.id, shipmentId));
+  }
+
+  it('keeps fields the form never showed and reports only the changed field', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const box = await seedBox(tx, wired);
+      await withCustomsCode(tx, box.shipmentId);
+      const edit = editOf(ADDRESS_B);
+      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      expect(seen.effects[0].text).toBe('바뀌는 것: 연락처');
+      await manager.apply(
+        { salesOrderId: box.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        'k-recipient-customs',
+        MASTER,
+        tx,
+      );
+      const shipment = await shipmentOf(tx, box.shipmentId);
+      expect(shipment.recipientSnapshot).toMatchObject({
+        phone: ADDRESS_B.phone,
+        personalCustomsCode: 'P123456789012',
+      });
+      const rows = await amendmentsOf(tx, box.salesOrderId);
+      expect((rows[0].deltas as Array<{ fields: string[] }>)[0].fields).toEqual(['phone']);
+    });
+  });
+
+  it('refuses when the six fields equal the box even if it holds extra fields', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const box = await seedBox(tx, wired);
+      await withCustomsCode(tx, box.shipmentId);
+      const seen = await manager.preview(box.salesOrderId, editOf(ADDRESS_A), tx);
+      expect(seen.allowed).toBe(false);
+      expect(seen.refusal?.code).toBe('ORDER_EDIT_NOTHING_TO_CHANGE');
+    });
+  });
+
+  it('refuses a request that differs only by surrounding whitespace', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const box = await seedBox(tx, wired);
+      const seen = await manager.preview(box.salesOrderId, editOf({ ...ADDRESS_A, phone: ` ${ADDRESS_A.phone} ` }), tx);
+      expect(seen.allowed).toBe(false);
+      expect(seen.refusal?.code).toBe('ORDER_EDIT_NOTHING_TO_CHANGE');
+    });
+  });
 });
