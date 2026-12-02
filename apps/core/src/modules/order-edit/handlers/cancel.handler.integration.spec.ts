@@ -315,7 +315,9 @@ describeIfDb('CancelEditHandler', () => {
 
       const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
       expect(seen.allowed).toBe(true);
-      expect(texts(seen.effects).some((text) => /^송금 대기 [\d,]+원\(추정\)이 남습니다/.test(text))).toBe(true);
+      // 계산기는 수기 주문(3pl)에 추정액을 내지 않는다(0) — 관문은 없는 금액을 지어내지 않는다
+      expect(texts(seen.effects)).toContain('환불 결정 대기로 남습니다. 이체한 뒤 [수동 환불 완료]를 누르세요');
+      expect(texts(seen.effects).some((text) => text.includes('0원'))).toBe(false);
 
       const result = await manager.apply(
         { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
@@ -466,7 +468,9 @@ describeIfDb('CancelEditHandler', () => {
 
       const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
       expect(seen.allowed).toBe(true);
-      expect(texts(seen.effects)).toContain('송장·작업이 걸린 상자 1개는 정리된 뒤 취소가 끝납니다(미뤄 둠)');
+      expect(texts(seen.effects)).toContain(
+        '송장·작업이 걸린 상자 1개는 송장을 무효로 하고 취소합니다 — 배치 작업 중이면 작업에서 빠진 뒤 끝납니다',
+      );
 
       const result = await manager.apply(
         { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
@@ -499,7 +503,7 @@ describeIfDb('CancelEditHandler', () => {
 
       const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
       expect(seen.allowed).toBe(true);
-      expect(texts(seen.effects).some((text) => text.includes('미뤄 둠'))).toBe(false);
+      expect(texts(seen.effects).some((text) => text.startsWith('송장·작업이 걸린 상자'))).toBe(false);
       await manager.apply(
         { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
         'cancel-manual-planned',

@@ -112,8 +112,8 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
     const livePrints = edit.lines ? printLineIds.filter((id) => planLineIds.has(id)).length : printLineIds.length;
     const boxes = await this.targets.liveShipmentsOfLines(tx, [...planLineIds]);
     let boxesInWork = 0;
-    // 커널(`cancelOutstanding`)이 사람에게 재개방을 묻지 않는 상자는 손질 없는 작성 중 상자뿐이다 — 작업이 걸린 상자(대기·손질)와
-    // 계획된 상자(planned → draft 되돌리기도 손질, cancel-readiness)는 묻는다. 효과의 «미뤄 둠»은 작업이 걸린 상자만 센다
+    // 커널과 같은 판정: shipment-planning.service.ts cancelOutstanding 의 requirePermission(SHIPMENT_REOPEN)(대기·이탈·`readiness.steps.length`)과
+    // cancel-readiness.ts 의 steps(작업 제외·송장 무효·`revert_planned`) — 손질 없는 작성 중 상자만 묻지 않는다. 효과 문구는 작업이 걸린 상자만 센다
     let needsReopen = false;
     for (const box of boxes) {
       const inWork = box.status === 'recovery_required' || (await this.targets.boxWorkRefusal(tx, box.id)) !== null;
@@ -221,14 +221,16 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
   }
 }
 
-/** 수기 주문 일부 취소의 환불 추정액 — 커널의 환불 방침(`CancellationRefundManager.effectFor`)과 같은 계산기·같은 값 */
-function coreEstimateOf(facts: CancelFacts, cancelledLines: CancellationPlan['lines']): number {
-  return calculatePartialCancellationRefund({
+/** 수기 주문 일부 취소의 환불 추정액 — 커널의 환불 방침(`CancellationRefundManager.effectFor`)과 같은 계산기·같은 값. 0 이면 null */
+function coreEstimateOf(facts: CancelFacts, cancelledLines: CancellationPlan['lines']): number | null {
+  const { refundEstimateAmount } = calculatePartialCancellationRefund({
     salesChannel: facts.salesChannel,
     walletIntentId: facts.walletIntentId,
     totalAmount: facts.totalAmount,
     shippingFee: facts.shippingFee,
     allOrderLines: facts.lines.map((line) => ({ id: line.id, quantity: line.quantity, unitPrice: line.unitPrice })),
     cancelledLines,
-  }).refundEstimateAmount;
+  });
+  // 계산기가 추정하지 못한 경우(수기 주문은 늘 CHANNEL_ORDER 로 0)엔 금액을 지어내지 않는다 — «환불 결정 대기» 안내
+  return refundEstimateAmount > 0 ? refundEstimateAmount : null;
 }

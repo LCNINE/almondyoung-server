@@ -68,7 +68,7 @@ export function cancelEffects(facts: CancelPreviewFacts): OrderEditEffect[] {
   }
   if (facts.boxesInWork > 0) {
     effects.push({
-      text: `송장·작업이 걸린 상자 ${facts.boxesInWork}개는 정리된 뒤 취소가 끝납니다(미뤄 둠)`,
+      text: `송장·작업이 걸린 상자 ${facts.boxesInWork}개는 송장을 무효로 하고 취소합니다 — 배치 작업 중이면 작업에서 빠진 뒤 끝납니다`,
       tone: 'loss',
     });
   }
