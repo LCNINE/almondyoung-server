@@ -13,7 +13,7 @@ import {
   World,
 } from '../../fulfillment/stock-allocation/__support__/allocation-world';
 import { wireOrderEdit } from '../__support__/order-edit-wiring';
-import { OrderEditPreviewStaleError } from '../order-edit.errors';
+import { OrderEditPreviewStaleError, OrderEditRefusedError } from '../order-edit.errors';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
 import { AllocationTierEditHandler } from './allocation-tier.handler';
 
@@ -97,9 +97,21 @@ describeIfDb('AllocationTierEditHandler', () => {
         .from(wmsTables.salesOrderAmendments)
         .where(eq(wmsTables.salesOrderAmendments.salesOrderId, b.salesOrderId));
       expect(rows).toHaveLength(1);
-      const deltas = rows[0].deltas as Array<{ type: string; tier: string }>;
+      const deltas = rows[0].deltas as Array<{ type: string; tier: string; changeId: string | null }>;
       expect(deltas[0].type).toBe('allocation_tier');
       expect(deltas[0].tier).toBe('priority');
+      expect(deltas[0].changeId).not.toBeNull();
+      const links = await tx
+        .select()
+        .from(wmsTables.businessLinks)
+        .where(eq(wmsTables.businessLinks.sourceId, rows[0].id));
+      expect(links).toEqual([
+        expect.objectContaining({
+          targetType: 'allocation_tier_change',
+          targetId: deltas[0].changeId,
+          relationName: 'applied_by',
+        }),
+      ]);
     });
   });
 
@@ -137,6 +149,38 @@ describeIfDb('AllocationTierEditHandler', () => {
       );
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_TARGET_NOT_IN_ORDER');
+    });
+  });
+
+  it('refuses to apply items of another order and writes nothing', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { a, b } = await twoOrders(tx, wired);
+      const own = await manager.preview(b.salesOrderId, { kind: 'allocation_tier', tier: 'priority' }, tx);
+      const [item] = await tx
+        .select({ id: wmsTables.shipmentLines.fulfillmentOrderItemId })
+        .from(wmsTables.shipmentLines)
+        .where(eq(wmsTables.shipmentLines.id, a.lineId));
+      const edit = { kind: 'allocation_tier' as const, tier: 'priority' as const, fulfillmentOrderItemIds: [item.id] };
+      const error = await manager
+        .apply(
+          { salesOrderId: b.salesOrderId, edit, previewToken: own.token as string, ...REASON },
+          'k-tier-foreign',
+          MASTER,
+          tx,
+        )
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(OrderEditRefusedError);
+      expect((error as OrderEditRefusedError).getErrorCode()).toBe('ORDER_EDIT_TARGET_NOT_IN_ORDER');
+      for (const order of [a, b]) {
+        const rows = await tx
+          .select()
+          .from(wmsTables.salesOrderAmendments)
+          .where(eq(wmsTables.salesOrderAmendments.salesOrderId, order.salesOrderId));
+        expect(rows).toHaveLength(0);
+      }
+      expect(await confirmed(tx, a)).toBe(1);
+      expect(await confirmed(tx, b)).toBe(0);
     });
   });
 
