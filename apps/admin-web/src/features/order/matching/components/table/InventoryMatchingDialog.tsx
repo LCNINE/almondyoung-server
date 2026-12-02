@@ -767,15 +767,6 @@ export function InventoryMatchingDialog({
                           옵션: {sellingProductOption}
                         </div>
                       )}
-                      <div className="flex justify-end mt-2">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-6 w-6 p-0 rounded-full"
-                        >
-                          <ArrowRight className="w-3 h-3" />
-                        </Button>
-                      </div>
                     </div>
                   </div>
                 </div>
