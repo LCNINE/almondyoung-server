@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { eq } from 'drizzle-orm';
+import { ConflictError } from '@app/shared';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { inRollbackTx, makeDb } from '../../fulfillment/services/__support__';
 import { seedHolder, seedSku } from '../../fulfillment/services/__support__/logistics-fixtures';
@@ -144,6 +145,30 @@ describeIfDb('ExtraSendLineCreator — 보낼 것 더하기 0원 줄', () => {
       ]);
       expect((await readLine(tx, ids[0])).extraSendReason).toBe('service');
       expect((await readLine(tx, ids[1])).extraSendReason).toBe('damaged');
+    });
+  });
+
+  it.each(['cancelled', 'timeout'] as const)('refuses a %s order and writes no line', async (status) => {
+    await inRollbackTx(db, async (tx) => {
+      const s = await seedFrozen(tx);
+      // 미리보기 뒤 잠금 전에 전체 취소가 커밋된 경합 — 관문의 닫힌 주문 판정은 잠그지 않고 읽는다
+      await tx.update(wmsTables.salesOrders).set({ status }).where(eq(wmsTables.salesOrders.id, s.salesOrderId));
+      const linesBefore = await tx
+        .select({ id: wmsTables.salesOrderLines.id })
+        .from(wmsTables.salesOrderLines)
+        .where(eq(wmsTables.salesOrderLines.salesOrderId, s.salesOrderId));
+
+      const created = makeCreator(tx).create(tx, s.salesOrderId, [
+        { kind: 'resend', reason: 'missing', sourceLineId: s.lineId, quantity: 1 },
+      ]);
+
+      await expect(created).rejects.toBeInstanceOf(ConflictError);
+      await expect(created).rejects.toThrow('취소되었거나 기한이 지난 주문에는 보낼 것을 더할 수 없습니다');
+      const linesAfter = await tx
+        .select({ id: wmsTables.salesOrderLines.id })
+        .from(wmsTables.salesOrderLines)
+        .where(eq(wmsTables.salesOrderLines.salesOrderId, s.salesOrderId));
+      expect(linesAfter).toHaveLength(linesBefore.length);
     });
   });
 

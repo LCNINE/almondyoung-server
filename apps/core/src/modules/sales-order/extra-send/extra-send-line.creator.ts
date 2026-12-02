@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
+import { ConflictError } from '@app/shared';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import type { CompositionItem } from '../../product-matching/line-composition/line-composition';
 import { LineCompositionManager } from '../../product-matching/line-composition/line-composition.manager';
@@ -27,14 +28,21 @@ export type ExtraSendLineSpec =
 export class ExtraSendLineCreator {
   constructor(private readonly lineCompositions: LineCompositionManager) {}
 
-  /** 판매주문 행을 잠그고 spec 마다 0원 줄을 넣는다. 넣은 줄 id 를 spec 순서대로 돌려준다 */
+  /**
+   * 판매주문 행을 잠그고 spec 마다 0원 줄을 넣는다. 넣은 줄 id 를 spec 순서대로 돌려준다.
+   * 닫힌 주문(취소·기한 지남)은 잠근 뒤에 다시 거절한다 — 관문 미리보기의 판정은 잠그지 않고 읽고, 고객 취소·채널 취소·관리자
+   * 취소 문은 관문 advisory 잠금을 쥐지 않으므로 그 사이에 전체 취소가 커밋될 수 있다(그대로 가면 취소된 주문에 상자가 열린다)
+   */
   async create(tx: DbTx, salesOrderId: string, specs: readonly ExtraSendLineSpec[]): Promise<string[]> {
     const [order] = await tx
-      .select({ id: wmsTables.salesOrders.id })
+      .select({ id: wmsTables.salesOrders.id, status: wmsTables.salesOrders.status })
       .from(wmsTables.salesOrders)
       .where(eq(wmsTables.salesOrders.id, salesOrderId))
       .for('update');
     if (!order) throw new Error(`Sales order not found: ${salesOrderId}`);
+    if (order.status === 'cancelled' || order.status === 'timeout') {
+      throw new ConflictError('취소되었거나 기한이 지난 주문에는 보낼 것을 더할 수 없습니다');
+    }
 
     const createdIds: string[] = [];
     for (const spec of specs) {
