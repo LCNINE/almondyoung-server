@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { LabelImageBatch } from '@/lib/api/domains/inventory/labels.client';
+import { createLatestRequest } from '../lib/latest-request';
 import { AFTER_PRINT_HINTS } from '../lib/label-print-document';
 import { printLabelImages } from '../lib/print-labels';
 import { skipReasonText, type SkipContext } from '../lib/skip-reason';
@@ -19,16 +20,22 @@ export function useLabelResult() {
   const [preview, setPreview] = useState<LabelImageBatch | null>(null);
   const [status, setStatus] = useState<Status>(null);
   const [printing, setPrinting] = useState(false);
+  const requests = useRef(createLatestRequest()).current;
 
   const reset = () => {
+    requests.invalidate();
     setPreview(null);
     setStatus(null);
   };
   const load = async (make: () => Promise<LabelImageBatch>) => {
+    const token = requests.begin();
+    setPreview(null);
     setStatus(null);
     try {
-      setPreview(await make());
+      const batch = await make();
+      if (requests.isCurrent(token)) setPreview(batch);
     } catch (error) {
+      if (!requests.isCurrent(token)) return;
       setPreview(null);
       setStatus({ kind: 'error', text: errorText(error) });
     }
