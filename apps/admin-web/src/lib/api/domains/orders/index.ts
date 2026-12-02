@@ -16,6 +16,7 @@ import { waybillsClient } from './waybills.client';
 import { salesOrderAmendmentsClient } from './sales-order-amendments.client';
 import { deliveryMessagesClient } from './delivery-messages.client';
 import { orderProgressClient } from './order-progress.client';
+import { orderStepsClient } from './order-steps.client';
 
 export const orders = {
   salesOrders,
@@ -32,6 +33,7 @@ export const orders = {
   waybills: waybillsClient,
   amendments: salesOrderAmendmentsClient,
   progress: orderProgressClient,
+  steps: orderStepsClient,
   deliveryMessages: deliveryMessagesClient,
 };
 
@@ -48,3 +50,4 @@ export { locationOptimizationClient } from './location-optimization.client';
 export { waybillsClient } from './waybills.client';
 export { salesOrderAmendmentsClient } from './sales-order-amendments.client';
 export { orderProgressClient } from './order-progress.client';
+export { orderStepsClient } from './order-steps.client';

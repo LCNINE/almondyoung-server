@@ -27,6 +27,7 @@ import { OrderEditModule } from './modules/order-edit/order-edit.module';
 import { FulfillmentOutboxDispatchGateModule } from './modules/fulfillment/outbox/fulfillment-dispatch-gate.module';
 import { WaybillModule } from './modules/fulfillment/waybill/waybill.module';
 import { OrderProgressModule } from './modules/fulfillment/order-progress/order-progress.module';
+import { OrderStepsModule } from './modules/fulfillment/order-steps/order-steps.module';
 import { CoreEventFailuresModule } from './modules/event-failures/event-failures.module';
 import { OrderReconcileModule } from './modules/fulfillment/order-reconcile/order-reconcile.module';
 import { LibraryModule } from './modules/library/library.module';
@@ -78,6 +79,7 @@ import { coreRequestTenantProviders } from './platform/tenancy/core-request-tena
     OrderEditModule,
     WaybillModule,
     OrderProgressModule,
+    OrderStepsModule,
     OrderReconcileModule,
     CoreEventFailuresModule,
     LibraryModule,

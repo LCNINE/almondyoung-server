@@ -171,6 +171,8 @@ export const orderQueryKeys = {
   dailyOrderStatus: (from: string, to: string) =>
     ['orders', 'stats', 'daily', { from, to }] as const,
 
+  stepRemaining: ['order-steps', 'remaining'] as const,
+
   // 정체 보드
   progressSummary: ['order-progress', 'summary'] as const,
   progressOrders: (params: {

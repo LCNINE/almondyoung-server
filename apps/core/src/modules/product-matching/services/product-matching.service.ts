@@ -60,7 +60,7 @@ type ProductMatchingListRow = {
   updatedAt: Date;
 };
 
-interface OrderLineFilterParams {
+export interface OrderLineFilterParams {
   excludeMatched?: boolean;
   excludeShipped?: boolean;
   salesChannel?: string;
@@ -988,6 +988,28 @@ export class ProductMatchingService {
     return skusByMatchingId;
   }
 
+  async countOrderLineGroups(params: OrderLineFilterParams, tx?: DbTx): Promise<number> {
+    return this.dbService.run((trx) => this.countGroups(trx, this.buildOrderLineWhere(params)), tx);
+  }
+
+  private async countGroups(trx: DbTx, where: SQL<unknown> | undefined): Promise<number> {
+    const { salesOrderLines, salesOrders, productMatchings } = wmsTables;
+
+    const [{ total }] = await trx
+      .select({
+        total:
+          sql<number>`count(distinct (${salesOrders.salesChannel}, ${salesOrders.manualVendorId}, ${salesOrderLines.variantId}))`.mapWith(
+            Number,
+          ),
+      })
+      .from(salesOrderLines)
+      .innerJoin(salesOrders, eq(salesOrderLines.salesOrderId, salesOrders.id))
+      .leftJoin(productMatchings, eq(salesOrderLines.variantId, productMatchings.variantId))
+      .where(where);
+
+    return total;
+  }
+
   async getOrderLineGroups(params: OrderLineFilterParams & { limit?: number; offset?: number }, tx?: DbTx) {
     const limit = params.limit ?? 50;
     const offset = params.offset ?? 0;
@@ -996,18 +1018,7 @@ export class ProductMatchingService {
       const { salesOrderLines, salesOrders, productMatchings, manualOrderVendors } = wmsTables;
 
       const where = this.buildOrderLineWhere(params);
-
-      const [{ total }] = await trx
-        .select({
-          total:
-            sql<number>`count(distinct (${salesOrders.salesChannel}, ${salesOrders.manualVendorId}, ${salesOrderLines.variantId}))`.mapWith(
-              Number,
-            ),
-        })
-        .from(salesOrderLines)
-        .innerJoin(salesOrders, eq(salesOrderLines.salesOrderId, salesOrders.id))
-        .leftJoin(productMatchings, eq(salesOrderLines.variantId, productMatchings.variantId))
-        .where(where);
+      const total = await this.countGroups(trx, where);
 
       const [{ totalLines }] = await trx
         .select({ totalLines: count() })
