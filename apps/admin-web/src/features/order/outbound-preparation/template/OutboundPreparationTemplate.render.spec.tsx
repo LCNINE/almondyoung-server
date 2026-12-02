@@ -375,6 +375,7 @@ describe('OutboundPreparationTemplate', () => {
       '합칠 주문 있음',
       '이어서 처리',
       '정보 부족',
+      '배정 제외·발송 보류',
     ]);
     expect(
       row('출고불가')

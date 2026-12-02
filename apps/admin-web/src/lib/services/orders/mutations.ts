@@ -709,6 +709,35 @@ export const useChangeAllocationTier = () => {
     onSettled: () => invalidateAllocationViews(queryClient),
   });
 };
+
+export const useCancelStockHold = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      shipmentId,
+      kind,
+      reason,
+      idempotencyKey,
+    }: {
+      shipmentId: string;
+      kind: 'allocation-exclude' | 'ship-hold';
+      reason: string;
+      idempotencyKey: string;
+    }) =>
+      orders.fulfillmentOrder.cancelStockHold(
+        shipmentId,
+        kind,
+        reason,
+        idempotencyKey
+      ),
+    // 응답을 잃어도 Core에서 해제가 끝났을 수 있으므로 현재 상태를 다시 읽는다.
+    onSettled: () => invalidateAllocationViews(queryClient),
+  });
+};
+useCancelStockHold.permission = [
+  'fulfillment.order.hold',
+] as const satisfies PermissionRequirement;
 // 미리보기 라우트(fulfillment.shipment.read)와 적용 라우트(transfer)를 둘 다 지난다 — 하나만 있으면 창이 403 으로 떨어진다
 useChangeAllocationTier.permission = {
   allOf: [['fulfillment.reservation.transfer'], ['fulfillment.shipment.read']],

@@ -710,6 +710,12 @@ export interface ShipmentAdminSummary {
   allocationTier: AllocationTier | 'mixed';
   // 줄이 속한 출고주문(합포장이면 여럿) — 순위 명령의 대상 후보
   fulfillmentOrderIds: string[];
+  stockHold?: StockHoldView;
+}
+
+export interface StockHoldView {
+  excluded: { reason: string | null; at: string | null } | null;
+  shipHold: { reason: string | null; at: string | null; until: string } | null;
 }
 
 export interface ShipmentLineOrigin {
@@ -956,7 +962,10 @@ export interface AllocationTierUnaffected {
   reason: AllocationTierUnaffectedReason;
 }
 
-export type AllocationTierBlocked = 'handed_over' | 'supplier_box';
+export type AllocationTierBlocked =
+  | 'allocation_excluded'
+  | 'handed_over'
+  | 'supplier_box';
 
 export interface AllocationTierPreview {
   tier: AllocationTier;
@@ -974,8 +983,7 @@ export interface AllocationTierPreview {
 }
 
 export interface ChangeAllocationTierRequest
-  extends AllocationTierTarget,
-    ShipmentCommandReason {
+  extends AllocationTierTarget, ShipmentCommandReason {
   previewToken: string;
 }
 
@@ -1153,7 +1161,8 @@ export type PreparationBucket =
   | 'unavailable'
   | 'mergeable'
   | 'resume'
-  | 'needs_info';
+  | 'needs_info'
+  | 'held';
 
 export interface PreparationIncoming {
   // 이 창고로 오는 이동 지시 잔량·발주 잔량·선적 잔량. 예정일은 YYYY-MM-DD
@@ -1211,6 +1220,8 @@ export interface NeedsInfoSku {
 
 export interface PreparationShipmentDto {
   shipmentId: string;
+  status?: 'draft' | 'planned';
+  stockHold?: StockHoldView;
   orderNos: string[];
   // 상자에 든 판매 주문 수. 옛 core 응답엔 없다
   orderCount?: number;

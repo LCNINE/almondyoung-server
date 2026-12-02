@@ -38,6 +38,18 @@ import { ALMONDYOUNG_API_BASE_URL } from '@/const';
 import { client } from '../../client';
 
 export const fulfillmentOrder = {
+  cancelStockHold: async (
+    shipmentId: string,
+    kind: 'allocation-exclude' | 'ship-hold',
+    reason: string,
+    idempotencyKey: string
+  ): Promise<void> => {
+    await client.post(
+      `${ALMONDYOUNG_API_BASE_URL}/shipments/${encodeURIComponent(shipmentId)}/${kind}/cancel`,
+      { reason },
+      { headers: { 'Idempotency-Key': idempotencyKey } }
+    );
+  },
   // 출고주문 목록 조회 (GET /fulfillments — 메인 FulfillmentsController, {data,total})
   list: async (
     query: FulfillmentOrdersQuery = {}
