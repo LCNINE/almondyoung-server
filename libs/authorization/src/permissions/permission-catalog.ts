@@ -208,6 +208,17 @@ export const PERMISSION_CATALOG = [
     owners: ['core'],
     grant: ADMIN,
   }),
+  permission(
+    'fulfillment.order.hold',
+    '재고 배정 제외·발송 보류',
+    '출고주문의 배정을 제외하거나 발송을 보류하고 해제한다',
+    {
+      owners: ['core'],
+      // 현행 카탈로그는 intern 쓰기 권한을 금지한다. C-4의 intern 요청은 별도 권한 판정 뒤 반영한다.
+      grant: ADMIN_LOGISTICS_MANAGER,
+      requires: ['fulfillment.order.read'],
+    },
+  ),
   permission('fulfillment.shipment.read', '출고 작업 조회', '출고 상자·배치·송장 상세를 본다', {
     owners: ['core'],
     grant: ADMIN_LOGISTICS,
