@@ -39,11 +39,17 @@ export interface AdminAlmondTemplateDetailDto extends AdminAlmondTemplateSummary
   design: AlmondTemplateDesignDto
 }
 
+export interface AlmondTemplatePrintCheckDto {
+  issues: string[]
+  warnings: string[]
+}
+
 export interface UpsertAlmondTemplateDto {
   id?: string
   design: AlmondTemplateDesignDto
   thumbnailSvg: string
   status: AlmondTemplateStatus
+  printCheck?: AlmondTemplatePrintCheckDto
 }
 
 export interface AlmondSavedDesignSummaryDto {

@@ -990,6 +990,42 @@ export function outsideSafeArea(design: Design, layer: Layer) {
   )
 }
 
+// 재단선에 닿은 그림이 재단 여유까지 덮지 않으면 재단이 조금 밀렸을 때 흰 테두리가 남는다.
+// 디자이너 게시 검사에서만 쓴다. 글자·QR 은 안전선 검사가 따로 본다. 회전한 레이어는 경계를 어림할 수 없어 보지 않는다
+const EDGE_TOLERANCE_MM = 1
+
+export function bleedGaps(design: Design): string[] {
+  const bleed = PRINT_SPECS[design.kind].bleedMm
+  if (!bleed) return []
+
+  const gaps: string[] = []
+  for (const [side, layers] of [
+    ["앞면", design.front],
+    ["뒷면", design.back],
+  ] as const) {
+    for (const layer of layers) {
+      if (layer.visible === false || layer.rotation) continue
+      if (layer.type === "text" || layer.type === "qr") continue
+
+      const right = layer.x + layer.width
+      const bottom = layer.y + layer.height
+      const touches = [
+        layer.x <= EDGE_TOLERANCE_MM && layer.x > -bleed,
+        layer.y <= EDGE_TOLERANCE_MM && layer.y > -bleed,
+        right >= design.widthMm - EDGE_TOLERANCE_MM &&
+          right < design.widthMm + bleed,
+        bottom >= design.heightMm - EDGE_TOLERANCE_MM &&
+          bottom < design.heightMm + bleed,
+      ]
+      if (touches.some(Boolean))
+        gaps.push(
+          `${side}의 ${layer.name}: 가장자리에 닿았는데 재단 여유 ${bleed}mm까지 덮지 않아요. 재단이 밀리면 흰 테두리가 보일 수 있어요.`
+        )
+    }
+  }
+  return gaps
+}
+
 export function printIssues(design: Design): string[] {
   const issues: string[] = []
   if (!design.front.length) issues.push("앞면에 인쇄할 내용이 없습니다.")
