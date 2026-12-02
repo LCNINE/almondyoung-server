@@ -59,6 +59,11 @@ describe("paperTemplateOf", () => {
     })
     expect(
       paperTemplateOf("p5", [
+        { id: "t5", productId: "p5", kind: "bizcard", size: "140x60" },
+      ])
+    ).toBeUndefined()
+    expect(
+      paperTemplateOf("p5", [
         { id: "t5", productId: "p5", kind: "mini", size: "150x300" },
       ])
     ).toEqual({ id: "t5", shape: "mini" })

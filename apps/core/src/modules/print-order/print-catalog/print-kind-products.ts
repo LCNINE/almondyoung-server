@@ -24,7 +24,11 @@ const BANNER_HEAT_CUT = 11411;
 // bleedMm 은 스토어프론트 편집기(PRINT_SPECS)의 재단 여유와 같아야 bleedMatches 가 실제 편집기를 반영한다
 export const PRINT_KIND_PRODUCTS: Record<PrintKind, PrintKindProduct[]> = {
   card: [{ prodno: 40073, sizeno: 5458, bleedMm: 1, fileFormat: 'pdf', fileDpi: 300 }],
-  bizcard: [{ prodno: 40073, sizeno: 5458, bleedMm: 1, fileFormat: 'pdf', fileDpi: 300 }],
+  bizcard: [
+    { prodno: 40073, sizeno: 5458, bleedMm: 1, fileFormat: 'pdf', fileDpi: 300 },
+    // 쿠폰형 140x60 은 일반명함 비규격으로 접수된다(와우프레스 상품 페이지 2026-12-02)
+    { prodno: 40073, sizeno: 7071, wsize: 140, hsize: 60, bleedMm: 1, fileFormat: 'pdf', fileDpi: 300 },
+  ],
   nail: [{ prodno: 40073, sizeno: 7071, wsize: 90, hsize: 90, bleedMm: 1, fileFormat: 'pdf', fileDpi: 300 }],
   pet: [{ prodno: 40106, sizeno: 5670, bleedMm: 0, fileFormat: 'jpg', fileDpi: 150 }],
   // 미니 투명배너는 AI·EPS 만 받는다(방울이 답변 2026-11-13)
@@ -119,7 +123,8 @@ const cardCases: PrintAccessoryAxis = {
     { key: 'clear-2', label: '반투명 케이스(100매용) 2개', prodno: 40124, sizeno: 7037, qty: 2, unitPrice: 500 },
     { key: 'premium-1', label: '프리미엄 케이스(100매용) 1개', prodno: 40590, sizeno: 7037, qty: 1, unitPrice: 1500 },
     { key: 'premium-2', label: '프리미엄 케이스(100매용) 2개', prodno: 40590, sizeno: 7037, qty: 2, unitPrice: 1500 },
-  ],
+    // 케이스는 90x50 명함용이라 쿠폰형 140x60 에는 붙이지 않는다
+  ].map((choice) => ({ ...choice, forSizeno: 5458 })),
 };
 
 export const PRINT_KIND_ACCESSORIES: Partial<Record<PrintKind, PrintAccessoryAxis[]>> = {

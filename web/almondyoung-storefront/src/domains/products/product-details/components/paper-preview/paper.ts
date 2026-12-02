@@ -102,6 +102,9 @@ export function paperTemplateOf(
   if (!template?.kind) return undefined
 
   const shape = SHAPE_BY_KIND[template.kind]
+  // 명함 모델은 90x50 이라 쿠폰형 140x60 같은 다른 크기는 늘어나 보인다. 3D 없이 대표 이미지만 쓴다
+  if (shape === "card" && !["90x50", "50x90"].includes(template.size ?? ""))
+    return undefined
 
   return {
     id: template.id,

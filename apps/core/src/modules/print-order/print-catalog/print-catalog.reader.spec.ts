@@ -64,6 +64,14 @@ describe('PrintCatalogReader', () => {
     expect(spec.prsjob[0]).toMatchObject({ sizeno: 7071, wsize: 90, hsize: 90 });
   });
 
+  it('쿠폰형 명함 140x60 은 비규격으로 싣고 90x50 용 케이스는 내지 않는다', async () => {
+    const spec = reader.toSpec('bizcard', { width: 140, height: 60 }, combo('k'), card);
+
+    expect(spec.prsjob[0]).toMatchObject({ sizeno: 7071, wsize: 140, hsize: 60 });
+    expect((await reader.options('bizcard', { width: 140, height: 60 })).accessoryAxes).toEqual([]);
+    expect((await reader.options('bizcard', { width: 90, height: 50 })).accessoryAxes).toHaveLength(1);
+  });
+
   it('toSpec: 맞는 크기가 없으면 BadRequestError', () => {
     expect(() => reader.toSpec('bizcard', { width: 10, height: 10 }, combo('k'), card)).toThrow(BadRequestError);
   });
