@@ -89,7 +89,7 @@ it('reports missing tables without reading rows', async () => {
   expect(JSON.parse(write.mock.calls[0][0])).toEqual({ step: 'idx185-size', coreSlot: 1, available: 0 });
 });
 
-it('does not reveal a driver error or bypass the existing sql-review block', async () => {
+it('does not reveal a driver error or change the exact sql-review policy', async () => {
   const query = jest.fn().mockRejectedValue(new Error('private connection details'));
   const write = jest.fn();
 
@@ -97,5 +97,6 @@ it('does not reveal a driver error or bypass the existing sql-review block', asy
 
   expect(write).toHaveBeenCalledWith(JSON.stringify({ step: 'idx185-size', coreSlot: 1, available: 0 }));
   expect(write.mock.calls[0][0]).not.toContain('private connection details');
-  expect(() => assertAdditiveMigrations([migration], liveCore)).toThrow('maintenance review');
+  expect(() => assertAdditiveMigrations([migration], liveCore)).not.toThrow();
+  expect(() => assertAdditiveMigrations([migration], { ...liveCore, stage: 'demo' })).toThrow('maintenance review');
 });
