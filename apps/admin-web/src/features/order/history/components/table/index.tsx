@@ -340,7 +340,9 @@ export default function OrderTable() {
         key: 'channel',
         label: '판매처',
         width: '78px',
-        render: (_, r) => <ChannelCell channel={r.channel} />,
+        render: (_, r) => (
+          <ChannelCell channel={r.channel} vendorName={r.manualVendorName} />
+        ),
       },
       {
         key: 'orderNo',

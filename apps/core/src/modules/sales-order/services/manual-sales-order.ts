@@ -10,10 +10,14 @@ const MAX_CAUSE_DEPTH = 5;
 
 /** drizzle 은 드라이버 오류를 감싸므로 `.cause` 를 따라 내려가며 채널 주문번호 유일 제약 위반을 찾는다 */
 export function isChannelOrderNumberConflict(error: unknown): boolean {
+  return isUniqueViolation(error, CHANNEL_ORDER_UNIQUE);
+}
+
+export function isUniqueViolation(error: unknown, constraint: string): boolean {
   let current: unknown = error;
   for (let depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth += 1) {
     const row = current as { code?: string; constraint_name?: string; cause?: unknown };
-    if (row.code === UNIQUE_VIOLATION && row.constraint_name === CHANNEL_ORDER_UNIQUE) {
+    if (row.code === UNIQUE_VIOLATION && row.constraint_name === constraint) {
       return true;
     }
     current = row.cause;

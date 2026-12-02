@@ -22,6 +22,7 @@ import {
   useMarkDirectShipCancelNoticesNotified,
 } from '@/lib/services/orders';
 import { groupBySupplier, isOverdue } from './cancel-notice-view';
+import { shownChannelOrderNo } from '@/lib/utils/order-no';
 
 function elapsed(createdAt: string, now: Date): string {
   const h = Math.floor(
@@ -179,7 +180,9 @@ export function CancelNoticesPanel() {
                   onCheckedChange={() => toggle(r.id)}
                 />
               </TableCell>
-              <TableCell>{r.channelOrderId ?? r.salesOrderId}</TableCell>
+              <TableCell>
+                {shownChannelOrderNo(r.channelOrderId ?? r.salesOrderId)}
+              </TableCell>
               <TableCell>{r.skuName}</TableCell>
               <TableCell className="text-right">{r.canceledQty}</TableCell>
               <TableCell>

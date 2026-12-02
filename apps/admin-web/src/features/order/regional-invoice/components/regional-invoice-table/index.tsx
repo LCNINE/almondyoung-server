@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/table';
 import { useSalesOrders } from '@/lib/services/orders';
 import { useState } from 'react';
+import { shownChannelOrderNo } from '@/lib/utils/order-no';
 
 const TableHeads = [
   { label: '출고요청날짜', key: 'shippingDate' },
@@ -186,7 +187,7 @@ export default function RegionalInvoiceTable() {
                         rowSpan={maxProducts}
                         className="text-center border-r border-gray-300 px-2 py-3 align-middle text-black text-xs break-words whitespace-pre-line leading-tight max-w-[160px]"
                       >
-                        {item.channelOrderId}
+                        {shownChannelOrderNo(item.channelOrderId)}
                       </TableCell>
 
                       {/* 판매처 */}

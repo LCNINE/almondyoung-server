@@ -23,6 +23,7 @@ import { CUSTOMER_FILE_UNDELIVERED_ERROR } from '../print-source';
 import { type PrintOrderRow } from '../schema/print-order.schema';
 import { VENDOR_CANCELLED, VENDOR_JOB_ERROR_PREFIX } from './print-order-tracking.manager';
 import { lineCanceledQuantitySql, lineRemainingSql } from '../../sales-order/line-quantities/line-quantities.sql';
+import { channelOrderNoLike } from '../../sales-order/manual-order-input/channel-order-no-like';
 import { printLineSql } from '../../product-matching/line-composition/line-resolved.sql';
 
 export const PRINT_ORDER_TABS = [
@@ -355,7 +356,7 @@ export class PrintOrderReader {
     const pattern = `%${escapeLike(term)}%`;
     const phone = phoneDigits(term);
     return or(
-      ilike(orders.channelOrderId, pattern),
+      channelOrderNoLike(pattern),
       ilike(orders.displayOrderNo, pattern),
       ilike(orders.customerName, pattern),
       phone.length >= 3 ? sql`${storedPhoneDigits(orders.customerPhone)} LIKE ${`%${phone}%`}` : undefined,

@@ -287,7 +287,7 @@ export class PrintOrderSubmitManager {
           ordbody: lane.spec.confirmed ? '' : TEST_MEMO,
           ordkey: lane.ctx.line.id,
         })),
-        ordtitle: `아몬드영 ${first.ctx.order.channelOrderId}`,
+        ordtitle: `아몬드영 ${first.ctx.order.orderNo}`,
         receiver: {
           name: first.address.recipientName,
           tel: first.address.phone,

@@ -58,6 +58,7 @@ import {
   type HandoffClaim,
   type HandoffTarget,
 } from './handoff-dialog';
+import { orderNoLabel } from '@/lib/utils/order-no';
 
 interface Props {
   batchId: string;
@@ -442,7 +443,7 @@ export function BatchDetailDrawer({ batchId, open, onOpenChange }: Props) {
                                   href={`/order/fulfillments?shipmentId=${item.shipmentId}`}
                                   title={`상자 ${item.shipmentId} · manifest v${item.manifestVersion} / reservation v${item.reservationVersion}`}
                                 >
-                                  {item.displayOrderNo ? `#${item.displayOrderNo}` : '주문번호 없음'}
+                                  {item.displayOrderNo ? orderNoLabel(item.displayOrderNo) : '주문번호 없음'}
                                 </Link>
                                 <p className="text-xs text-muted-foreground">
                                   {item.itemSummary}
@@ -529,7 +530,7 @@ export function BatchDetailDrawer({ batchId, open, onOpenChange }: Props) {
                             href={`/order/fulfillments?shipmentId=${item.shipmentId}`}
                             title={`상자 ${item.shipmentId} · 작업 ${item.id} · lease v${item.leaseVersion}`}
                           >
-                            {item.displayOrderNo ? `#${item.displayOrderNo}` : '주문번호 없음'}
+                            {item.displayOrderNo ? orderNoLabel(item.displayOrderNo) : '주문번호 없음'}
                           </Link>
                           <p className="text-xs text-muted-foreground">
                             {item.itemSummary}
@@ -886,7 +887,7 @@ function closedSessionText(batch: OutboundBatchV2): string {
 }
 
 function orderLabel(item: WorkItem): string {
-  return item.displayOrderNo ? `#${item.displayOrderNo}` : '주문번호 없음';
+  return item.displayOrderNo ? orderNoLabel(item.displayOrderNo) : '주문번호 없음';
 }
 
 /**

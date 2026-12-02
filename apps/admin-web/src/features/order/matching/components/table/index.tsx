@@ -33,6 +33,7 @@ import {
   sourceBadge,
   type LineCompositionTarget,
 } from '../../../line-composition/line-composition-view';
+import { shownChannelOrderNo } from '@/lib/utils/order-no';
 
 interface MatchingTableProps {
   data: OrderLineDto[];
@@ -380,7 +381,7 @@ function OrderLineRows({
           <div className="flex items-center gap-2 text-xs">
             <span className="text-gray-400">주문번호</span>
             <span className="text-blue-600 underline cursor-pointer hover:text-blue-800">
-              {line.channelOrderId}
+              {shownChannelOrderNo(line.channelOrderId)}
             </span>
             <Button
               size="sm"

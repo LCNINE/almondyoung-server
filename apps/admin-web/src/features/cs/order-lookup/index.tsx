@@ -23,6 +23,7 @@ import { useMedusaOrderById } from '@/lib/services/medusa-customers/queries';
 import { paymentStatusLabel } from '@/features/customers/detail-window/lib/order-labels';
 import { OrderFulfillmentSection } from './order-fulfillment-section';
 import { salesOrderStatusLabel } from './order-status-label';
+import { shownChannelOrderNo } from '@/lib/utils/order-no';
 
 function formatWon(v?: number | null): string {
   if (v === undefined || v === null) return '-';
@@ -323,7 +324,10 @@ export default function CsOrderLookup() {
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           {/* CS 는 고객이 불러주는 번호로 대조하는 화면이라 내부 ID 가 아니라 고객 주문번호를 앞에 둔다. */}
           <Field label="주문번호" value={customerOrderNo} />
-          <Field label="판매처 주문번호" value={order.channelOrderId ?? '-'} />
+          <Field
+            label="판매처 주문번호"
+            value={shownChannelOrderNo(order.channelOrderId ?? '-')}
+          />
           <Field label="판매채널" value={formatChannel(order.salesChannel)} />
           <Field label="주문상태" value={salesOrderStatusLabel(order.status)} />
           {medusaOrder?.order?.payment_status && (

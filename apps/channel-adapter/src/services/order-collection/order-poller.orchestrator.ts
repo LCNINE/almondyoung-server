@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { CronOnce } from '@app/cron-once';
 import { eq, and, inArray } from 'drizzle-orm';
 import { DbService } from '@app/db';
+import { ConflictError, UpstreamUnavailableError } from '@app/shared';
 import { InjectPublisher, PublisherFor } from '@app/events';
 import {
   ChannelCancelRequestedPayload,
@@ -44,6 +45,8 @@ import {
 import { OrderProcessingStageError, errorMessage } from './order-processing-stage.error';
 import { OrderCollectionFailure } from '../../types';
 import { SalesChannelClient } from '../clients/sales-channel.client';
+import { StartedChannelCycle, startWithChannelCycleLock } from './channel-cycle-lock';
+import { SyncableChannel } from './syncable-channels';
 import { coupangRateLimiter } from '../../adapters/coupang/clients/coupang-rate-limiter';
 
 const POLLING_RESOURCE_TYPE_ORDER = 'order';
@@ -68,6 +71,9 @@ type ProcessPollItemResult = {
   // 이번 호출이 매핑을 새로 만들었는가(OrderCreated). 즉시 끌어오기의 응답을 가른다.
   created?: boolean;
 };
+
+/** 채널 한 주기를 지금 돌려 달라는 요청의 결과. */
+export type ChannelRunStart = 'accepted' | 'already_running';
 
 /** 즉시 끌어오기의 결과 (스펙 §9.1 의 네 값 + 계획 단계에서 더한 셋). */
 export type OrderSyncOutcome =
@@ -96,7 +102,7 @@ export class OrderPollerOrchestrator {
   /**
    * 채널별로 지금 도는 주기의 시작 시각. `@CronOnce` 는 주기당 한 번을 선점할 뿐 앞 실행을 기다리지 않아,
    * 5분을 넘긴 주기(쿠팡 단건 조회가 많거나 응답이 느린 날) 위에 다음 주기가 겹쳐 같은 창을 두 번 돈다.
-   * 프로세스 안에서만 막는다 — 태스크 사이의 겹침은 `cron_runs` 선점이 이미 막는다.
+   * 프로세스 안에서만 막는다 — 태스크 사이의 겹침은 `startWithChannelCycleLock` 이 막는다.
    */
   private readonly runningCycles = new Map<SalesChannel, number>();
 
@@ -133,8 +139,6 @@ export class OrderPollerOrchestrator {
     }
 
     for (const provider of this.providers) {
-      const channelType = provider.channel as ChannelType;
-
       // 비활성 채널은 **아무것도 하기 전에** 빠진다. recordSyncStart 아래로 내려가면 워터마크가
       // 전진해 꺼둔 기간의 주문을 영구히 잃는다.
       if (!activeSites.has(provider.channel)) {
@@ -142,317 +146,390 @@ export class OrderPollerOrchestrator {
         continue;
       }
 
-      const runningSince = this.runningCycles.get(provider.channel);
-      if (runningSince !== undefined) {
-        // 건너뛰기는 무손실이다 — recordSyncStart 전이라 워터마크가 그대로고, 앞 주기가 끝나면 다음 주기가 이어 받는다.
-        this.logger.warn(
-          `[${provider.channel}] 앞 주기가 아직 돈다 (${Date.now() - runningSince}ms 째) — 이번 주기는 이 채널을 건너뛴다.`,
-        );
-        continue;
-      }
-      const providerCycleStartedAt = Date.now();
-      const coupangCallsBefore = coupangRateLimiter.callCount;
-      this.runningCycles.set(provider.channel, providerCycleStartedAt);
+      let cycle: StartedChannelCycle | null;
 
       try {
-        // 자동 재시도는 이번 주기 **전에** 갱신된 행만 고른다 — 이번 주기에 막 실패한 주문을 같은 주기에 또 치지 않는다 (스펙 §6.1).
-        const cycleStartedAt = new Date();
-        const syncStatus = await this.syncStatusService.getSyncStatus(channelType, 'orders');
-        const since = this.applyWatermarkLookback(syncStatus?.lastSyncAt ?? null);
+        cycle = await this.startChannelCycle(provider);
+      } catch (error) {
+        // 잠금을 못 얻은 채널 때문에 나머지 채널까지 건너뛰지 않는다.
+        this.logger.error(`[${provider.channel}] 수집 주기를 시작하지 못했다: ${errorMessage(error)}`);
+        continue;
+      }
 
-        await this.syncStatusService.recordSyncStart(channelType, 'orders');
+      await cycle?.finished;
+    }
+  }
 
-        const startTime = Date.now();
-        const {
-          orders,
-          failures,
-          lifecycleEvents = [],
-          processingFailures = [],
-          completedWindowEnd,
-        } = await provider.fetchOrders(since);
-        const orderedItems: OrderedPollItem[] = [
-          ...orders.map((item) => ({ kind: 'order' as const, item })),
-          ...failures.map((item) => ({ kind: 'failure' as const, item })),
-          ...processingFailures.map((item) => ({ kind: 'processing_failure' as const, item })),
-          ...lifecycleEvents.map((item) => ({ kind: 'lifecycle' as const, item })),
-        ].sort((a, b) => {
-          const byTime = new Date(a.item.sourceUpdatedAt).getTime() - new Date(b.item.sourceUpdatedAt).getTime();
-          if (byTime !== 0) return byTime;
-          return this.pollItemPriority(a.kind) - this.pollItemPriority(b.kind);
+  /**
+   * 채널 하나를 크론과 같은 처리로 지금 한 주기 돌린다. 주기가 끝나길 기다리지 않는다 — ALB 유휴 제한(60초)을 넘길 수 있다.
+   * 결과는 크론과 똑같이 sync_statuses 와 격리 행에 남는다.
+   */
+  async startChannelRun(channel: SyncableChannel): Promise<ChannelRunStart> {
+    const provider = this.providers.find((candidate) => candidate.channel === channel);
+
+    if (!provider) {
+      throw new Error(`No order provider registered for channel: ${channel}`);
+    }
+
+    let activeSites: string[];
+    try {
+      activeSites = await this.salesChannelClient.getActiveSites();
+    } catch (error) {
+      this.logger.error(`[${channel}] 활성 판매채널 조회에 실패해 수동 수집을 시작하지 않는다: ${errorMessage(error)}`);
+      throw new UpstreamUnavailableError('판매채널 활성 여부를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+    }
+
+    if (!activeSites.includes(channel)) {
+      throw new ConflictError('비활성 판매채널이라 주문을 가져올 수 없습니다.');
+    }
+
+    const cycle = await this.startChannelCycle(provider);
+
+    if (!cycle) {
+      return 'already_running';
+    }
+
+    void cycle.finished.catch((error: unknown) =>
+      this.logger.error(`[${channel}] 수동 수집 주기가 중단됐다: ${errorMessage(error)}`),
+    );
+
+    return 'accepted';
+  }
+
+  /** 크론과 수동 실행이 같이 쓰는 입구. 프로세스 안은 `runningCycles`, 태스크 사이는 DB 잠금이 막는다. 이미 돌면 null. */
+  private async startChannelCycle(provider: ChannelOrderProvider): Promise<StartedChannelCycle | null> {
+    const runningSince = this.runningCycles.get(provider.channel);
+
+    if (runningSince !== undefined) {
+      // 건너뛰기는 무손실이다 — recordSyncStart 전이라 워터마크가 그대로고, 앞 주기가 끝나면 다음 주기가 이어 받는다.
+      this.logger.warn(
+        `[${provider.channel}] 앞 주기가 아직 돈다 (${Date.now() - runningSince}ms 째) — 이번 주기는 이 채널을 건너뛴다.`,
+      );
+      return null;
+    }
+
+    const release = () => this.runningCycles.delete(provider.channel);
+    this.runningCycles.set(provider.channel, Date.now());
+
+    let cycle: StartedChannelCycle | null;
+    try {
+      cycle = await startWithChannelCycleLock(this.db, provider.channel, () => this.runChannelCycle(provider));
+    } catch (error) {
+      release();
+      throw error;
+    }
+
+    if (!cycle) {
+      release();
+      this.logger.warn(`[${provider.channel}] 다른 태스크에서 주기가 돈다 — 이번 주기는 이 채널을 건너뛴다.`);
+      return null;
+    }
+
+    return { finished: cycle.finished.finally(release) };
+  }
+
+  private async runChannelCycle(provider: ChannelOrderProvider): Promise<void> {
+    const channelType = provider.channel as ChannelType;
+    const providerCycleStartedAt = Date.now();
+    const coupangCallsBefore = coupangRateLimiter.callCount;
+
+    try {
+      // 자동 재시도는 이번 주기 **전에** 갱신된 행만 고른다 — 이번 주기에 막 실패한 주문을 같은 주기에 또 치지 않는다 (스펙 §6.1).
+      const cycleStartedAt = new Date();
+      const syncStatus = await this.syncStatusService.getSyncStatus(channelType, 'orders');
+      const since = this.applyWatermarkLookback(syncStatus?.lastSyncAt ?? null);
+
+      await this.syncStatusService.recordSyncStart(channelType, 'orders');
+
+      const startTime = Date.now();
+      const {
+        orders,
+        failures,
+        lifecycleEvents = [],
+        processingFailures = [],
+        completedWindowEnd,
+      } = await provider.fetchOrders(since);
+      const orderedItems: OrderedPollItem[] = [
+        ...orders.map((item) => ({ kind: 'order' as const, item })),
+        ...failures.map((item) => ({ kind: 'failure' as const, item })),
+        ...processingFailures.map((item) => ({ kind: 'processing_failure' as const, item })),
+        ...lifecycleEvents.map((item) => ({ kind: 'lifecycle' as const, item })),
+      ].sort((a, b) => {
+        const byTime = new Date(a.item.sourceUpdatedAt).getTime() - new Date(b.item.sourceUpdatedAt).getTime();
+        if (byTime !== 0) return byTime;
+        return this.pollItemPriority(a.kind) - this.pollItemPriority(b.kind);
+      });
+
+      // 이미 수집된 주문의 식별 실패는 격리 대상이 아니다 (#647). 폴링당 한 번만 조회한다.
+      const collectedOrders = await this.findCollectedOrders(
+        provider.channel,
+        failures.map((failure) => failure.externalOrderId),
+      );
+      // 이전 주기에 처리에 실패해 열려 있는 행. 이번 주기에 그 주문이 성공하면 닫는다 (#1016 1번 행 스펙 §5.4).
+      const openProcessingFailures = await this.orderCollectionFailureService.findOpenProcessingFailures(
+        provider.channel,
+        [...new Set(orderedItems.map((entry) => entry.item.externalOrderId))],
+      );
+
+      let emitted = 0;
+      let dedupedUnchanged = 0;
+      let quarantined = 0;
+      let skippedAlreadyCollected = 0;
+      const skippedExternalOrderIds: string[] = [];
+      let lifecycleRecorded = 0;
+      let processingFailed = 0;
+      // 처리 실패 없이 결과에 닿은 항목 수(주문·lifecycle·식별 격리). 0 인데 실패가 있으면 주기 전체가 실패한 것이다.
+      let itemsHandled = 0;
+      // 이번 주기에 처리에 실패한 주문. 같은 주문의 남은 항목은 건너뛴다 — 되살릴 때 주문과 lifecycle 을
+      // 통째로 다시 가져오므로 잃지 않고, 건너뛰지 않으면 그 주문의 lifecycle 이 매핑을 못 찾아 «종결»로
+      // 판정돼 방금 만든 실패 행을 닫아 버린다 (스펙 §5.2).
+      const failedExternalOrderIds = new Set<string>();
+      // 이번 주기에 항목이 성공한 주문. 열린 처리 실패 행을 닫는 근거다.
+      const succeededOrders = new Map<string, { wmsOrderId?: string; terminal: boolean }>();
+      const noteSucceeded = (externalOrderId: string, wmsOrderId: string | undefined, terminal: boolean) => {
+        const previous = succeededOrders.get(externalOrderId);
+        succeededOrders.set(externalOrderId, {
+          wmsOrderId: wmsOrderId ?? previous?.wmsOrderId,
+          terminal: terminal || (previous?.terminal ?? false),
         });
+      };
+      // 이번 주기에 «주문 후보»가 처리에 성공해 Core 주문이 있는 주문 — 채널 접수 상태로 넘길 후보(`acknowledgeCollected`).
+      const acknowledgeCandidates = new Set<string>();
+      let watermark: Date | null = null;
+      // An unrecorded lifecycle observation (no Core mapping yet) for an order that is still
+      // collectable — currently quarantined and awaiting replay — must NOT let the durable
+      // watermark move past it. The replay path only reprocesses the order candidate, never its
+      // lifecycle events, so advancing past such an observation drops the refund/cancel signal
+      // permanently once the order falls outside the lookback window. We therefore hold the
+      // watermark below the earliest such observation until the order is collected and the
+      // signal is recorded. A lifecycle observation whose order is NOT collectable (terminal
+      // lifecycle-only snapshot: refunded/canceled and never collected) advances normally, so
+      // terminal snapshots can't stall the poller forever.
+      let watermarkHeldAt: Date | null = null;
 
-        // 이미 수집된 주문의 식별 실패는 격리 대상이 아니다 (#647). 폴링당 한 번만 조회한다.
-        const collectedOrders = await this.findCollectedOrders(
-          provider.channel,
-          failures.map((failure) => failure.externalOrderId),
-        );
-        // 이전 주기에 처리에 실패해 열려 있는 행. 이번 주기에 그 주문이 성공하면 닫는다 (#1016 1번 행 스펙 §5.4).
-        const openProcessingFailures = await this.orderCollectionFailureService.findOpenProcessingFailures(
-          provider.channel,
-          [...new Set(orderedItems.map((entry) => entry.item.externalOrderId))],
-        );
+      // 이 폴링에서 실제로 격리된 주문들. 매핑이 없고 replay 로 수집될 예정이므로 그
+      // lifecycle 관측은 종결이 아니라 일시적이다.
+      // 건너뛸 항목은 제외한다. 사실 이 filter 는 현재 불변식상 no-op 이다 — 매핑이 있으면
+      // `processLifecycleItem` 이 같은 술어로 매핑을 찾아 `recorded: true` 를 내므로 아래
+      // `has()` 분기에 애초에 도달하지 않는다. 그래도 남겨둔다: 두 조회의 술어가 갈리는 날
+      // 이 filter 가 없으면 기수집 주문 때문에 워터마크가 묶인다.
+      const quarantinedExternalOrderIds = new Set(
+        failures
+          .filter((failure) => !this.isAlreadyCollectedIdentificationFailure(failure, collectedOrders))
+          .map((failure) => failure.externalOrderId),
+      );
 
-        let emitted = 0;
-        let dedupedUnchanged = 0;
-        let quarantined = 0;
-        let skippedAlreadyCollected = 0;
-        const skippedExternalOrderIds: string[] = [];
-        let lifecycleRecorded = 0;
-        let processingFailed = 0;
-        // 처리 실패 없이 결과에 닿은 항목 수(주문·lifecycle·식별 격리). 0 인데 실패가 있으면 주기 전체가 실패한 것이다.
-        let itemsHandled = 0;
-        // 이번 주기에 처리에 실패한 주문. 같은 주문의 남은 항목은 건너뛴다 — 되살릴 때 주문과 lifecycle 을
-        // 통째로 다시 가져오므로 잃지 않고, 건너뛰지 않으면 그 주문의 lifecycle 이 매핑을 못 찾아 «종결»로
-        // 판정돼 방금 만든 실패 행을 닫아 버린다 (스펙 §5.2).
-        const failedExternalOrderIds = new Set<string>();
-        // 이번 주기에 항목이 성공한 주문. 열린 처리 실패 행을 닫는 근거다.
-        const succeededOrders = new Map<string, { wmsOrderId?: string; terminal: boolean }>();
-        const noteSucceeded = (externalOrderId: string, wmsOrderId: string | undefined, terminal: boolean) => {
-          const previous = succeededOrders.get(externalOrderId);
-          succeededOrders.set(externalOrderId, {
-            wmsOrderId: wmsOrderId ?? previous?.wmsOrderId,
-            terminal: terminal || (previous?.terminal ?? false),
-          });
-        };
-        // 이번 주기에 «주문 후보»가 처리에 성공해 Core 주문이 있는 주문 — 채널 접수 상태로 넘길 후보(`acknowledgeCollected`).
-        const acknowledgeCandidates = new Set<string>();
-        let watermark: Date | null = null;
-        // An unrecorded lifecycle observation (no Core mapping yet) for an order that is still
-        // collectable — currently quarantined and awaiting replay — must NOT let the durable
-        // watermark move past it. The replay path only reprocesses the order candidate, never its
-        // lifecycle events, so advancing past such an observation drops the refund/cancel signal
-        // permanently once the order falls outside the lookback window. We therefore hold the
-        // watermark below the earliest such observation until the order is collected and the
-        // signal is recorded. A lifecycle observation whose order is NOT collectable (terminal
-        // lifecycle-only snapshot: refunded/canceled and never collected) advances normally, so
-        // terminal snapshots can't stall the poller forever.
-        let watermarkHeldAt: Date | null = null;
+      const advanceWatermark = (sourceUpdatedAt: string) => {
+        const itemTimestamp = this.toValidDate(sourceUpdatedAt);
+        if (!itemTimestamp) {
+          return;
+        }
+        if (watermarkHeldAt && itemTimestamp >= watermarkHeldAt) {
+          return;
+        }
+        watermark = this.maxDate(watermark, sourceUpdatedAt);
+      };
+      const holdWatermark = (sourceUpdatedAt: string) => {
+        const itemTimestamp = this.toValidDate(sourceUpdatedAt);
+        if (!itemTimestamp) {
+          return;
+        }
+        watermarkHeldAt = this.minDate(watermarkHeldAt, itemTimestamp);
+      };
+      // 기록했으면 지나간다. 기록이 throw 하면 그대로 바깥 catch 로 가서 주기 전체가 실패하고 워터마크가
+      // 멈춘다 — 그때는 DB 장애라 멈추는 게 맞다 (스펙 D4).
+      const recordItemFailure = async (failure: OrderProcessingFailureItem) => {
+        await this.recordProcessingFailure(provider.channel, failure);
+        failedExternalOrderIds.add(failure.externalOrderId);
+        processingFailed++;
+        advanceWatermark(failure.sourceUpdatedAt);
+      };
 
-        // 이 폴링에서 실제로 격리된 주문들. 매핑이 없고 replay 로 수집될 예정이므로 그
-        // lifecycle 관측은 종결이 아니라 일시적이다.
-        // 건너뛸 항목은 제외한다. 사실 이 filter 는 현재 불변식상 no-op 이다 — 매핑이 있으면
-        // `processLifecycleItem` 이 같은 술어로 매핑을 찾아 `recorded: true` 를 내므로 아래
-        // `has()` 분기에 애초에 도달하지 않는다. 그래도 남겨둔다: 두 조회의 술어가 갈리는 날
-        // 이 filter 가 없으면 기수집 주문 때문에 워터마크가 묶인다.
-        const quarantinedExternalOrderIds = new Set(
-          failures
-            .filter((failure) => !this.isAlreadyCollectedIdentificationFailure(failure, collectedOrders))
-            .map((failure) => failure.externalOrderId),
-        );
+      for (const orderedItem of orderedItems) {
+        if (failedExternalOrderIds.has(orderedItem.item.externalOrderId)) {
+          advanceWatermark(orderedItem.item.sourceUpdatedAt);
+          continue;
+        }
 
-        const advanceWatermark = (sourceUpdatedAt: string) => {
-          const itemTimestamp = this.toValidDate(sourceUpdatedAt);
-          if (!itemTimestamp) {
-            return;
-          }
-          if (watermarkHeldAt && itemTimestamp >= watermarkHeldAt) {
-            return;
-          }
-          watermark = this.maxDate(watermark, sourceUpdatedAt);
-        };
-        const holdWatermark = (sourceUpdatedAt: string) => {
-          const itemTimestamp = this.toValidDate(sourceUpdatedAt);
-          if (!itemTimestamp) {
-            return;
-          }
-          watermarkHeldAt = this.minDate(watermarkHeldAt, itemTimestamp);
-        };
-        // 기록했으면 지나간다. 기록이 throw 하면 그대로 바깥 catch 로 가서 주기 전체가 실패하고 워터마크가
-        // 멈춘다 — 그때는 DB 장애라 멈추는 게 맞다 (스펙 D4).
-        const recordItemFailure = async (failure: OrderProcessingFailureItem) => {
-          await this.recordProcessingFailure(provider.channel, failure);
-          failedExternalOrderIds.add(failure.externalOrderId);
-          processingFailed++;
-          advanceWatermark(failure.sourceUpdatedAt);
-        };
+        if (orderedItem.kind === 'processing_failure') {
+          await recordItemFailure(orderedItem.item);
+          continue;
+        }
 
-        for (const orderedItem of orderedItems) {
-          if (failedExternalOrderIds.has(orderedItem.item.externalOrderId)) {
-            advanceWatermark(orderedItem.item.sourceUpdatedAt);
-            continue;
-          }
-
-          if (orderedItem.kind === 'processing_failure') {
-            await recordItemFailure(orderedItem.item);
-            continue;
-          }
-
-          if (orderedItem.kind === 'failure') {
-            if (this.isAlreadyCollectedIdentificationFailure(orderedItem.item, collectedOrders)) {
-              // 만들 주문이 이미 있다. 변경 여부는 계산할 수 없다 — 라인을 식별하지 못하면
-              // 변경 해시의 입력이 빈 식별자로 채워져 의미 없는 값이 된다.
-              //
-              // 옛 코드가 남긴 격리가 열려 있으면 여기서 닫는다. 그러지 않으면 이 주문은
-              // 앞으로 계속 건너뛰어지므로 그 행을 닫아줄 경로가 영영 없다 — 일회성 스크립트가
-              // 놓친 행(배포와 스크립트 실행 사이에 생긴 행 등)이 고아로 남는다.
-              await this.closeOpenQuarantineAsCollected(
-                provider.channel,
-                orderedItem.item.externalOrderId,
-                collectedOrders.get(orderedItem.item.externalOrderId),
-              );
-              skippedAlreadyCollected++;
-              skippedExternalOrderIds.push(orderedItem.item.externalOrderId);
-              itemsHandled++;
-              advanceWatermark(orderedItem.item.sourceUpdatedAt);
-              continue;
-            }
-            await this.orderCollectionFailureService.recordFailure(provider.channel, orderedItem.item);
-            quarantined++;
+        if (orderedItem.kind === 'failure') {
+          if (this.isAlreadyCollectedIdentificationFailure(orderedItem.item, collectedOrders)) {
+            // 만들 주문이 이미 있다. 변경 여부는 계산할 수 없다 — 라인을 식별하지 못하면
+            // 변경 해시의 입력이 빈 식별자로 채워져 의미 없는 값이 된다.
+            //
+            // 옛 코드가 남긴 격리가 열려 있으면 여기서 닫는다. 그러지 않으면 이 주문은
+            // 앞으로 계속 건너뛰어지므로 그 행을 닫아줄 경로가 영영 없다 — 일회성 스크립트가
+            // 놓친 행(배포와 스크립트 실행 사이에 생긴 행 등)이 고아로 남는다.
+            await this.closeOpenQuarantineAsCollected(
+              provider.channel,
+              orderedItem.item.externalOrderId,
+              collectedOrders.get(orderedItem.item.externalOrderId),
+            );
+            skippedAlreadyCollected++;
+            skippedExternalOrderIds.push(orderedItem.item.externalOrderId);
             itemsHandled++;
             advanceWatermark(orderedItem.item.sourceUpdatedAt);
             continue;
           }
+          await this.orderCollectionFailureService.recordFailure(provider.channel, orderedItem.item);
+          quarantined++;
+          itemsHandled++;
+          advanceWatermark(orderedItem.item.sourceUpdatedAt);
+          continue;
+        }
 
-          if (orderedItem.kind === 'lifecycle') {
-            let result: ProcessPollItemResult;
-            try {
-              result = await this.processLifecycleItem(provider, orderedItem.item);
-            } catch (error) {
-              await recordItemFailure({
-                externalOrderId: orderedItem.item.externalOrderId,
-                sourceUpdatedAt: orderedItem.item.sourceUpdatedAt,
-                stage: 'enqueue_lifecycle',
-                error: errorMessage(error),
-                input: lifecycleInput(orderedItem.item),
-              });
-              continue;
-            }
-            itemsHandled++;
-            if (result.recorded) {
-              noteSucceeded(orderedItem.item.externalOrderId, result.wmsOrderId, false);
-            }
-            emitted += result.emitted;
-            dedupedUnchanged += result.dedupedUnchanged;
-            lifecycleRecorded += result.emitted;
-            if (!result.recorded && quarantinedExternalOrderIds.has(orderedItem.item.externalOrderId)) {
-              // Still collectable: the order is re-quarantined this poll (eligible, mapping gap not
-              // yet fixed). Hold the watermark so the observation is not lost before collection.
-              holdWatermark(orderedItem.item.sourceUpdatedAt);
-            } else {
-              // Recorded, terminal, or a non-terminal observation with nowhere to go yet. A terminal
-              // observation whose order carried an orphaned quarantine from an earlier poll (it has
-              // since gone canceled/refunded and is no longer eligible) must close that quarantine —
-              // otherwise it is left open for a replay that can never collect it, and the terminal
-              // signal is durably lost. Closing it records the terminal outcome, so the watermark can
-              // safely advance.
-              // 취소요청(`ChannelCancelRequested`)은 종결이 아니다 — 고객 철회·우리 발송(=거부)이면 주문은 다시
-              // 수집 대상이 된다. 미수집 주문의 열린 격리를 그것으로 닫지 않는다. 워터마크는 지나간다 —
-              // 지금의 pending 스냅샷과 같고, 클레임이 바뀌면 변경 피드가 그 주문을 다시 준다.
-              if (!result.recorded && orderedItem.item.eventType !== 'ChannelCancelRequested') {
-                await this.resolveOrphanedQuarantine(provider.channel, orderedItem.item);
-              }
-              advanceWatermark(orderedItem.item.sourceUpdatedAt);
-            }
-            continue;
-          }
-
+        if (orderedItem.kind === 'lifecycle') {
           let result: ProcessPollItemResult;
           try {
-            result = await this.processOrderItem(provider, orderedItem.item);
+            result = await this.processLifecycleItem(provider, orderedItem.item);
           } catch (error) {
             await recordItemFailure({
               externalOrderId: orderedItem.item.externalOrderId,
               sourceUpdatedAt: orderedItem.item.sourceUpdatedAt,
-              stage: 'enqueue_order',
+              stage: 'enqueue_lifecycle',
               error: errorMessage(error),
-              input: orderInput(orderedItem.item),
+              input: lifecycleInput(orderedItem.item),
             });
             continue;
           }
           itemsHandled++;
+          if (result.recorded) {
+            noteSucceeded(orderedItem.item.externalOrderId, result.wmsOrderId, false);
+          }
           emitted += result.emitted;
           dedupedUnchanged += result.dedupedUnchanged;
-          noteSucceeded(
-            orderedItem.item.externalOrderId,
-            result.wmsOrderId,
-            orderedItem.item.eligibleForOrderCreation === false,
-          );
-          if (result.wmsOrderId && orderedItem.item.eligibleForOrderCreation !== false) {
-            acknowledgeCandidates.add(orderedItem.item.externalOrderId);
+          lifecycleRecorded += result.emitted;
+          if (!result.recorded && quarantinedExternalOrderIds.has(orderedItem.item.externalOrderId)) {
+            // Still collectable: the order is re-quarantined this poll (eligible, mapping gap not
+            // yet fixed). Hold the watermark so the observation is not lost before collection.
+            holdWatermark(orderedItem.item.sourceUpdatedAt);
+          } else {
+            // Recorded, terminal, or a non-terminal observation with nowhere to go yet. A terminal
+            // observation whose order carried an orphaned quarantine from an earlier poll (it has
+            // since gone canceled/refunded and is no longer eligible) must close that quarantine —
+            // otherwise it is left open for a replay that can never collect it, and the terminal
+            // signal is durably lost. Closing it records the terminal outcome, so the watermark can
+            // safely advance.
+            // 취소요청(`ChannelCancelRequested`)은 종결이 아니다 — 고객 철회·우리 발송(=거부)이면 주문은 다시
+            // 수집 대상이 된다. 미수집 주문의 열린 격리를 그것으로 닫지 않는다. 워터마크는 지나간다 —
+            // 지금의 pending 스냅샷과 같고, 클레임이 바뀌면 변경 피드가 그 주문을 다시 준다.
+            if (!result.recorded && orderedItem.item.eventType !== 'ChannelCancelRequested') {
+              await this.resolveOrphanedQuarantine(provider.channel, orderedItem.item);
+            }
+            advanceWatermark(orderedItem.item.sourceUpdatedAt);
           }
-          advanceWatermark(orderedItem.item.sourceUpdatedAt);
+          continue;
         }
 
-        await this.closeRecoveredProcessingFailures(openProcessingFailures, failedExternalOrderIds, succeededOrders);
-        await this.acknowledgeCollected(
-          provider,
-          [...acknowledgeCandidates].filter((externalOrderId) => !failedExternalOrderIds.has(externalOrderId)),
-        );
-
-        // 🔴 조용한 창은 워터마크를 영원히 묶는다. 닫힌 조회 창(`[since, since+24h]`)을 쓰는
-        // source 는 그 창에 변경이 하나도 없으면 항목 0건을 낸다 — 그러면 워터마크가 `null` 로
-        // 남고 `recordSyncComplete` 는 `lastSyncAt` 을 건드리지 않으므로 다음 주기가 **같은 닫힌
-        // 창**을 다시 묻는다. 조용한 24시간 하나가 수집을 영구히 정지시키는 것이다.
-        //
-        // 항목이 하나라도 있었으면 그 항목들의 시각이 워터마크의 근거이므로 여기 오지 않는다.
-        // 즉 이 갈래는 "아무것도 없었다" 는 사실만 다루며, 그때 `watermarkHeldAt` 도 정의상 없다.
-        // 열린 질의를 쓰는 source(Medusa)는 `completedWindowEnd` 를 내지 않으므로 무영향이다.
-        if (orderedItems.length === 0 && completedWindowEnd) {
-          watermark = completedWindowEnd;
-          this.logger.log(
-            `[${provider.channel}] 변경 0건 — 완료한 조회 창 끝(${completedWindowEnd.toISOString()})으로 워터마크를 전진시킨다.`,
-          );
-        }
-
-        if (skippedAlreadyCollected > 0) {
-          // 기대되는 정상 상태다 — 사라진 Medusa variant 를 가진 기수집 주문이 재폴링되면 매번
-          // 발생한다. warn 으로 올리면 바로 아래 진짜 격리 warn 이 묻힌다.
-          //
-          // 건너뛴 항목은 행을 남기지 않으므로 **이 로그가 유일한 흔적**이다. 그래서 개수만이
-          // 아니라 주문 id 를 싣는다(상한을 둔다).
-          const sample = skippedExternalOrderIds.slice(0, SKIPPED_LOG_SAMPLE_SIZE);
-          const suffix = skippedExternalOrderIds.length > sample.length ? ', …' : '';
-          this.logger.log(
-            `[${provider.channel}] Skipped ${skippedAlreadyCollected} identification failures for orders already collected into Core (#647): ${sample.join(', ')}${suffix}`,
-          );
-        }
-
-        if (quarantined > 0) {
-          this.logger.warn(
-            `[${provider.channel}] Quarantined ${quarantined} order collection failures due to missing PIM identity metadata`,
-          );
-        }
-
-        if (processingFailed > 0 && itemsHandled === 0) {
-          // 한 건도 성공하지 못했다 — 계약 배포 사고처럼 모든 적재가 실패하는 경우다. 주문 단위 격리 덕에 워터마크는
-          // 전진하므로 sync 상태도 «성공»으로 남는다. warn 으로만 두면 그 사고가 일상적인 격리 로그에 묻힌다.
-          this.logger.error(
-            `[${provider.channel}] 이번 주기 항목이 전부 처리에 실패했다 — ${processingFailed}건 격리, 성공 0건. 배포·계약 문제를 의심하라 (#1016 1번 행)`,
-          );
-        } else if (processingFailed > 0) {
-          this.logger.warn(
-            `[${provider.channel}] ${processingFailed}건의 주문이 처리에 실패해 그 주문만 격리했다 — 나머지는 수집했다 (#1016 1번 행)`,
-          );
-        }
-
-        await this.syncStatusService.recordSyncComplete(channelType, 'orders', {
-          eventCount: emitted,
-          processingTime: Date.now() - startTime,
-          watermark,
-        });
-
-        this.logger.log(
-          `[${provider.channel}] Polled ${orders.length} order candidates (emitted: ${emitted}, lifecycle: ${lifecycleRecorded}, deduped: ${dedupedUnchanged}, quarantined: ${quarantined}, skippedAlreadyCollected: ${skippedAlreadyCollected}, processingFailed: ${processingFailed})`,
-        );
-
-        // 워터마크를 확정한 **뒤**에 돈다. 재시도가 터져도 이 채널의 sync 상태가 «실패»로 바뀌지 않는다 (스펙 §6.1).
+        let result: ProcessPollItemResult;
         try {
-          await this.retryProcessingFailures(provider, cycleStartedAt);
+          result = await this.processOrderItem(provider, orderedItem.item);
         } catch (error) {
-          this.logger.error(`[${provider.channel}] 처리 실패 자동 재시도 중단: ${errorMessage(error)}`);
+          await recordItemFailure({
+            externalOrderId: orderedItem.item.externalOrderId,
+            sourceUpdatedAt: orderedItem.item.sourceUpdatedAt,
+            stage: 'enqueue_order',
+            error: errorMessage(error),
+            input: orderInput(orderedItem.item),
+          });
+          continue;
         }
-      } catch (error) {
-        await this.syncStatusService.recordSyncFailure(channelType, 'orders', {
-          message: error.message,
-        });
-        this.logger.error(`[${provider.channel}] Order polling failed: ${error.message}`);
-      } finally {
-        this.runningCycles.delete(provider.channel);
-        // 쿠팡 호출 수는 프로세스 전체 계수기의 앞뒤 차라, 같은 시간에 돈 송장 업로드 등 다른 쿠팡 호출도 섞인다.
-        const coupangCalls =
-          provider.channel === 'coupang' ? `, 쿠팡 호출 ${coupangRateLimiter.callCount - coupangCallsBefore}회` : '';
-        this.logger.log(`[${provider.channel}] 주기 끝 — ${Date.now() - providerCycleStartedAt}ms${coupangCalls}`);
+        itemsHandled++;
+        emitted += result.emitted;
+        dedupedUnchanged += result.dedupedUnchanged;
+        noteSucceeded(
+          orderedItem.item.externalOrderId,
+          result.wmsOrderId,
+          orderedItem.item.eligibleForOrderCreation === false,
+        );
+        if (result.wmsOrderId && orderedItem.item.eligibleForOrderCreation !== false) {
+          acknowledgeCandidates.add(orderedItem.item.externalOrderId);
+        }
+        advanceWatermark(orderedItem.item.sourceUpdatedAt);
       }
+
+      await this.closeRecoveredProcessingFailures(openProcessingFailures, failedExternalOrderIds, succeededOrders);
+      await this.acknowledgeCollected(
+        provider,
+        [...acknowledgeCandidates].filter((externalOrderId) => !failedExternalOrderIds.has(externalOrderId)),
+      );
+
+      // 🔴 조용한 창은 워터마크를 영원히 묶는다. 닫힌 조회 창(`[since, since+24h]`)을 쓰는
+      // source 는 그 창에 변경이 하나도 없으면 항목 0건을 낸다 — 그러면 워터마크가 `null` 로
+      // 남고 `recordSyncComplete` 는 `lastSyncAt` 을 건드리지 않으므로 다음 주기가 **같은 닫힌
+      // 창**을 다시 묻는다. 조용한 24시간 하나가 수집을 영구히 정지시키는 것이다.
+      //
+      // 항목이 하나라도 있었으면 그 항목들의 시각이 워터마크의 근거이므로 여기 오지 않는다.
+      // 즉 이 갈래는 "아무것도 없었다" 는 사실만 다루며, 그때 `watermarkHeldAt` 도 정의상 없다.
+      // 열린 질의를 쓰는 source(Medusa)는 `completedWindowEnd` 를 내지 않으므로 무영향이다.
+      if (orderedItems.length === 0 && completedWindowEnd) {
+        watermark = completedWindowEnd;
+        this.logger.log(
+          `[${provider.channel}] 변경 0건 — 완료한 조회 창 끝(${completedWindowEnd.toISOString()})으로 워터마크를 전진시킨다.`,
+        );
+      }
+
+      if (skippedAlreadyCollected > 0) {
+        // 기대되는 정상 상태다 — 사라진 Medusa variant 를 가진 기수집 주문이 재폴링되면 매번
+        // 발생한다. warn 으로 올리면 바로 아래 진짜 격리 warn 이 묻힌다.
+        //
+        // 건너뛴 항목은 행을 남기지 않으므로 **이 로그가 유일한 흔적**이다. 그래서 개수만이
+        // 아니라 주문 id 를 싣는다(상한을 둔다).
+        const sample = skippedExternalOrderIds.slice(0, SKIPPED_LOG_SAMPLE_SIZE);
+        const suffix = skippedExternalOrderIds.length > sample.length ? ', …' : '';
+        this.logger.log(
+          `[${provider.channel}] Skipped ${skippedAlreadyCollected} identification failures for orders already collected into Core (#647): ${sample.join(', ')}${suffix}`,
+        );
+      }
+
+      if (quarantined > 0) {
+        this.logger.warn(
+          `[${provider.channel}] Quarantined ${quarantined} order collection failures due to missing PIM identity metadata`,
+        );
+      }
+
+      if (processingFailed > 0 && itemsHandled === 0) {
+        // 한 건도 성공하지 못했다 — 계약 배포 사고처럼 모든 적재가 실패하는 경우다. 주문 단위 격리 덕에 워터마크는
+        // 전진하므로 sync 상태도 «성공»으로 남는다. warn 으로만 두면 그 사고가 일상적인 격리 로그에 묻힌다.
+        this.logger.error(
+          `[${provider.channel}] 이번 주기 항목이 전부 처리에 실패했다 — ${processingFailed}건 격리, 성공 0건. 배포·계약 문제를 의심하라 (#1016 1번 행)`,
+        );
+      } else if (processingFailed > 0) {
+        this.logger.warn(
+          `[${provider.channel}] ${processingFailed}건의 주문이 처리에 실패해 그 주문만 격리했다 — 나머지는 수집했다 (#1016 1번 행)`,
+        );
+      }
+
+      await this.syncStatusService.recordSyncComplete(channelType, 'orders', {
+        eventCount: emitted,
+        processingTime: Date.now() - startTime,
+        watermark,
+      });
+
+      this.logger.log(
+        `[${provider.channel}] Polled ${orders.length} order candidates (emitted: ${emitted}, lifecycle: ${lifecycleRecorded}, deduped: ${dedupedUnchanged}, quarantined: ${quarantined}, skippedAlreadyCollected: ${skippedAlreadyCollected}, processingFailed: ${processingFailed})`,
+      );
+
+      // 워터마크를 확정한 **뒤**에 돈다. 재시도가 터져도 이 채널의 sync 상태가 «실패»로 바뀌지 않는다 (스펙 §6.1).
+      try {
+        await this.retryProcessingFailures(provider, cycleStartedAt);
+      } catch (error) {
+        this.logger.error(`[${provider.channel}] 처리 실패 자동 재시도 중단: ${errorMessage(error)}`);
+      }
+    } catch (error) {
+      await this.syncStatusService.recordSyncFailure(channelType, 'orders', {
+        message: error.message,
+      });
+      this.logger.error(`[${provider.channel}] Order polling failed: ${error.message}`);
+    } finally {
+      // 쿠팡 호출 수는 프로세스 전체 계수기의 앞뒤 차라, 같은 시간에 돈 송장 업로드 등 다른 쿠팡 호출도 섞인다.
+      const coupangCalls =
+        provider.channel === 'coupang' ? `, 쿠팡 호출 ${coupangRateLimiter.callCount - coupangCallsBefore}회` : '';
+      this.logger.log(`[${provider.channel}] 주기 끝 — ${Date.now() - providerCycleStartedAt}ms${coupangCalls}`);
     }
   }
 

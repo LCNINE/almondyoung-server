@@ -18,6 +18,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { orderNoLabel } from '@/lib/utils/order-no';
 
 const columnHelper = createColumnHelper<FulfillmentOrderListItem>();
 
@@ -28,7 +29,7 @@ export const useFulfillmentsTableColumns = () => {
         header: '주문번호',
         cell: ({ row }) =>
           row.original.displayOrderNo ? (
-            <span>#{row.original.displayOrderNo}</span>
+            <span>{orderNoLabel(row.original.displayOrderNo)}</span>
           ) : (
             <IdCell value={row.original.id} />
           ),

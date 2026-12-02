@@ -22,6 +22,7 @@ import {
 } from 'drizzle-orm';
 import { WAYBILL_TERMINAL_STATUSES } from '../../fulfillment/waybill/waybill.constants';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
+import { channelOrderNoLike } from '../manual-order-input/channel-order-no-like';
 import { likeContains } from '../../inventory/sku-field-capture/sku-field-capture.rules';
 import { extractDisplayOrderNo } from '../utils/display-order-no.util';
 import { kstDayStart } from '../utils/kst-date.util';
@@ -204,7 +205,7 @@ export class DeliveryMessageReader {
 
     const pattern = likeContains(keyword);
     const displayNo = extractDisplayOrderNo(keyword);
-    const orderNo = or(ilike(SO.channelOrderId, pattern), displayNo ? eq(SO.displayOrderNo, displayNo) : undefined);
+    const orderNo = or(channelOrderNoLike(pattern), displayNo ? eq(SO.displayOrderNo, displayNo) : undefined);
     const recipient = canSearchRecipient ? ilike(recipientName, pattern) : sql`false`;
 
     switch (query.keywordType) {

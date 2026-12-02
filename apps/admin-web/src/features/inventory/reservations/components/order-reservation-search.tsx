@@ -14,6 +14,7 @@ import {
   useReservationsByFulfillmentOrder,
 } from '@/lib/services/inventory';
 import type { ReservationOrderCandidateDto } from '@/lib/types/dto/inventory';
+import { shownChannelOrderNo } from '@/lib/utils/order-no';
 
 const CANDIDATE_LIMIT = 10;
 const RESERVATION_LIMIT = 20;
@@ -59,7 +60,9 @@ const FO_STATUS_TEXT: Record<string, string> = {
 };
 
 function orderNumber(candidate: ReservationOrderCandidateDto): string {
-  return candidate.displayOrderNo ?? candidate.channelOrderId;
+  return (
+    candidate.displayOrderNo ?? shownChannelOrderNo(candidate.channelOrderId)
+  );
 }
 
 function statusText(status: string): string {
@@ -264,7 +267,7 @@ export function OrderReservationSearch() {
                   onClick={() => selectCandidate(candidate)}
                 >
                   주문 {orderNumber(candidate)} · {candidate.salesChannel} ·
-                  채널 ID {candidate.channelOrderId} ·{' '}
+                  채널 ID {shownChannelOrderNo(candidate.channelOrderId)} ·{' '}
                   {candidate.fulfillmentOrderId
                     ? `출고주문 ${statusText(candidate.fulfillmentStatus ?? '')}`
                     : '출고주문 없음'}

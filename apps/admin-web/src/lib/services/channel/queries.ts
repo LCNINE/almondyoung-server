@@ -9,6 +9,7 @@ import {
   QUARANTINE_LIST_LIMIT,
   orderCollectionFailuresClient,
 } from '@/lib/api/domains/channel/order-collection-failures.client';
+import { orderCollectionClient } from '@/lib/api/domains/channel/order-collection.client';
 import { orderReconcileFindingsClient } from '@/lib/api/domains/channel/order-reconcile-findings.client';
 import { reservationReconcileRunsClient } from '@/lib/api/domains/channel/reservation-reconcile-runs.client';
 import { reservationRunsRefetchInterval } from '@/features/order/channel-mismatches/display';
@@ -79,5 +80,18 @@ export function useReservationReconcileRuns() {
     queryFn: () => reservationReconcileRunsClient.overview(),
     refetchInterval: (query) =>
       reservationRunsRefetchInterval(query.state.data),
+  });
+}
+
+/** 채널별 주문 수집 상태. 수집이 도는 동안은 짧게 다시 읽는다 */
+export function useOrderCollectionStatus(options: { following: boolean }) {
+  return useQuery({
+    queryKey: channelQueryKeys.orderCollection,
+    queryFn: () => orderCollectionClient.status(),
+    staleTime: 0,
+    refetchInterval: (query) =>
+      options.following || query.state.data?.some((row) => row.running)
+        ? 3_000
+        : 60_000,
   });
 }

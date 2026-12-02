@@ -18,6 +18,7 @@ import { BadRequestError } from '@app/shared';
 import { MatchingLinkResolver } from './matching-link-resolver';
 import { lineResolvedSql, printLineSql } from '../line-composition/line-resolved.sql';
 import { selectCompositionItemViews } from '../line-composition/line-composition-views';
+import { channelOrderNoLike } from '../../sales-order/manual-order-input/channel-order-no-like';
 import { kstDayEndInclusive, kstDayStart } from '../../sales-order/utils/kst-date.util';
 
 export interface PimSkuComponent {
@@ -815,7 +816,7 @@ export class ProductMatchingService {
 
       if (keyword) {
         if (keywordType === 'orderNumber') {
-          conditions.push(ilike(salesOrders.channelOrderId, `%${keyword}%`));
+          conditions.push(channelOrderNoLike(`%${keyword}%`));
         } else if (keywordType === 'customerName') {
           conditions.push(ilike(salesOrders.customerName, `%${keyword}%`));
         } else {
@@ -843,6 +844,7 @@ export class ProductMatchingService {
           lineCreatedAt: salesOrderLines.createdAt,
           salesOrderId: salesOrders.id,
           channelOrderId: salesOrders.channelOrderId,
+          displayOrderNo: salesOrders.displayOrderNo,
           salesChannel: salesOrders.salesChannel,
           customerName: salesOrders.customerName,
           customerPhone: salesOrders.customerPhone,
@@ -902,6 +904,7 @@ export class ProductMatchingService {
         totalPrice: row.totalPrice ?? undefined,
         salesOrderId: row.salesOrderId,
         channelOrderId: row.channelOrderId,
+        displayOrderNo: row.displayOrderNo,
         salesChannel: row.salesChannel,
         customerName: row.customerName ?? undefined,
         customerPhone: row.customerPhone ?? undefined,

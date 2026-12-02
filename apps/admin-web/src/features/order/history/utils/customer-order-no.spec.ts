@@ -25,4 +25,13 @@ describe('formatCustomerOrderNo', () => {
     expect(formatCustomerOrderNo('3900', null, 'order_01J8')).toBe('3900');
     expect(formatCustomerOrderNo('3900', '이건 날짜가 아니다', 'order_01J8')).toBe('3900');
   });
+
+  it('수기 판매처 주문은 날짜와 판매처 id 없이 판매처 주문번호만 보인다', () => {
+    const channelOrderId = '11111111-1111-4111-8111-111111111111:B2B-1';
+
+    expect(
+      formatCustomerOrderNo('B2B-1', '2026-12-01T01:00:00.000Z', channelOrderId)
+    ).toBe('B2B-1');
+    expect(formatCustomerOrderNo(null, null, channelOrderId)).toBe('B2B-1');
+  });
 });

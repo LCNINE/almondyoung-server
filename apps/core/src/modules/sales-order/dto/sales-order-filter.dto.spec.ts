@@ -45,3 +45,13 @@ describe('SalesOrderFilterDto.channels', () => {
     ).toEqual(['channel']);
   });
 });
+
+describe('SalesOrderFilterDto.manualVendorId', () => {
+  it.each(['none', '11111111-1111-4111-8111-111111111111', undefined])('%s 를 받는다', (manualVendorId) => {
+    expect(validateSync(plainToInstance(SalesOrderFilterDto, { manualVendorId }))).toEqual([]);
+  });
+
+  it('다른 값은 거절한다', () => {
+    expect(validateSync(plainToInstance(SalesOrderFilterDto, { manualVendorId: 'abc' }))).toHaveLength(1);
+  });
+});

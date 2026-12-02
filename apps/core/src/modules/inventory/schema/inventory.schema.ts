@@ -8,6 +8,7 @@ import {
   varchar,
   boolean,
   integer,
+  numeric,
   bigint,
   bigserial,
   doublePrecision,
@@ -35,6 +36,10 @@ import type {
   CustomerReturnSettlementOutcome,
 } from '../../sales-order/customer-return/customer-return.types';
 import type { SalesOrderExportFilter } from '../../sales-order/sales-order-export/sales-order-export.types';
+import type {
+  ManualOrderColumnMapping,
+  ManualOrderVendorSite,
+} from '../../sales-order/manual-order-input/manual-order-input.types';
 // 타입만 가져온다 — 배정 함수 파일은 아무것도 import 하지 않아 순환이 생기지 않는다
 import type { AllocationTier } from '../../fulfillment/stock-allocation/allocate';
 
@@ -1746,6 +1751,72 @@ export const productSellableQuantityProjections = pgTable(
 /*───────────────────────────
  * ORDER MANAGEMENT
  *──────────────────────────*/
+export const manualOrderVendorCategories = pgTable('manual_order_vendor_categories', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: varchar('name', { length: 50 }).notNull().unique(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const manualOrderVendors = pgTable(
+  'manual_order_vendors',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: varchar('name', { length: 100 }).notNull().unique(),
+    categoryId: uuid('category_id').references(() => manualOrderVendorCategories.id, { onDelete: 'set null' }),
+    site: varchar('site', { length: 32 }).$type<ManualOrderVendorSite>().notNull().default('etc'),
+    siteUrl: varchar('site_url', { length: 500 }).notNull().default(''),
+    code: varchar('code', { length: 50 }).notNull().default(''),
+    feeRate: numeric('fee_rate', { precision: 5, scale: 2, mode: 'number' }).notNull().default(0),
+    loginId: varchar('login_id', { length: 100 }).notNull().default(''),
+    memo: text('memo').notNull().default(''),
+    columnMapping: jsonb('column_mapping').$type<ManualOrderColumnMapping>(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    idxCategory: index('idx_manual_order_vendors_category').on(t.categoryId),
+  }),
+);
+
+export const manualOrderProductMatches = pgTable(
+  'manual_order_product_matches',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    vendorId: uuid('vendor_id')
+      .references(() => manualOrderVendors.id, { onDelete: 'restrict' })
+      .notNull(),
+    sourceName: varchar('source_name', { length: 255 }).notNull(),
+    sourceOption: varchar('source_option', { length: 255 }).notNull().default(''),
+    variantId: uuid('variant_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    uqSource: unique('uq_manual_order_product_matches_source').on(t.vendorId, t.sourceName, t.sourceOption),
+  }),
+);
+
+// 저장하지 못한 줄의 내용은 개인정보라 남기지 않고 파일 안 주문 수만 남긴다
+export const manualOrderInputBatches = pgTable(
+  'manual_order_input_batches',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    vendorId: uuid('vendor_id')
+      .references(() => manualOrderVendors.id, { onDelete: 'restrict' })
+      .notNull(),
+    fileName: varchar('file_name', { length: 255 }).notNull(),
+    totalCount: integer('total_count').notNull(),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    idxCreatedAt: index('idx_manual_order_input_batches_created_at').on(t.createdAt),
+  }),
+);
+
 // 주문 테이블 추가
 export const salesOrders = pgTable(
   'sales_orders',
@@ -1800,6 +1871,11 @@ export const salesOrders = pgTable(
     confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
     processedAt: timestamp('processed_at', { withTimezone: true }),
 
+    manualVendorId: uuid('manual_vendor_id').references(() => manualOrderVendors.id, { onDelete: 'restrict' }),
+    manualInputBatchId: uuid('manual_input_batch_id').references(() => manualOrderInputBatches.id, {
+      onDelete: 'restrict',
+    }),
+
     // #1247: 줄 예약 상태 스냅샷(`SalesOrderLineReservationState`)을 낼 때마다 오르는 주문별 버전.
     // 쓰는 곳은 발행 폴러(`LineStatePublisher`) 하나다 — 바뀐 쪽은 `sales_order_line_state_marks` 에 표시만 한다.
     lineStateVersion: integer('line_state_version').notNull().default(0),
@@ -1812,6 +1888,9 @@ export const salesOrders = pgTable(
     idxOrderDate: index('idx_sales_orders_order_date').on(t.orderDate), // 주문내역/통계의 주 기간필터
     // 주문번호 검색은 기간 조건을 빼고 도는 등호 조회다 — 인덱스가 없으면 전체 스캔이 된다.
     idxDisplayOrderNo: index('idx_sales_orders_display_order_no').on(t.displayOrderNo),
+    idxCreatedAt: index('idx_sales_orders_created_at').on(t.createdAt),
+    idxManualVendor: index('idx_sales_orders_manual_vendor').on(t.manualVendorId),
+    idxManualInputBatch: index('idx_sales_orders_manual_input_batch').on(t.manualInputBatchId),
   }),
 );
 
@@ -4761,6 +4840,10 @@ export const wmsTables = {
   productMatchings,
   productVariantSkuLinks,
   productSellableQuantityProjections,
+  manualOrderVendorCategories,
+  manualOrderVendors,
+  manualOrderProductMatches,
+  manualOrderInputBatches,
   salesOrders,
   salesOrderLines,
   salesOrderLineCompositions,

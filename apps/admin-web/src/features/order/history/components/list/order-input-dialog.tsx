@@ -34,6 +34,7 @@ import { isMaskedRecipient } from '../../utils/masked-recipient';
 import { recipientEditBlockOf, type WorkRow } from '../../utils/work-rows';
 import { PurchaseSatisfactionSection } from '../purchase-satisfaction-section';
 import { ListDialog, LIST_INPUT } from './list-dialog';
+import { shownChannelOrderNo } from '@/lib/utils/order-no';
 
 const BUTTON =
   'inline-flex h-8 items-center rounded-[3px] px-3 text-[13px] text-white disabled:cursor-not-allowed disabled:opacity-50';
@@ -290,12 +291,14 @@ export function OrderInputDialog({
             <Box>{dayjs(row.orderDate).format('YYYY-MM-DD')}</Box>
           </Row>
           <Row label="판매처" required>
-            <Box>{CHANNEL[row.channel] ?? row.channel}</Box>
+            <Box>
+              {row.manualVendorName ?? CHANNEL[row.channel] ?? row.channel}
+            </Box>
           </Row>
           <Row label="판매처주문번호" required>
             <Box>{row.orderNo}</Box>
           </Row>
-          {row.channelOrderId !== row.orderNo && (
+          {shownChannelOrderNo(row.channelOrderId) !== row.orderNo && (
             <Row label="SEQ 코드">
               <Box>{row.channelOrderId}</Box>
             </Row>

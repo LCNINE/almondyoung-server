@@ -24,7 +24,7 @@ class FakeRepo extends PrintOrderRepository {
   findLineContext = jest.fn(() =>
     Promise.resolve({
       line: { id: 'line-1', variantId: 'v-1', quantity: 1 },
-      order: { channelOrderId: 'order_1', customerId: this.customerId, shippingAddress: {} },
+      order: { orderNo: 'order_1', customerId: this.customerId, shippingAddress: {} },
     } as PrintOrderLineContext),
   );
 }

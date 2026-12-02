@@ -13,6 +13,17 @@ describe('labelOrderNoOf', () => {
     );
   });
 
+  it('수기 판매처 주문은 판매처 주문번호 그대로', () => {
+    expect(
+      labelOrderNoOf({
+        displayOrderNo: 'B2B-1',
+        orderDate,
+        channelOrderId: '11111111-1111-4111-8111-111111111111:B2B-1',
+        manualVendorId: '11111111-1111-4111-8111-111111111111',
+      }),
+    ).toBe('B2B-1');
+  });
+
   it('둘 다 없으면 null', () => {
     expect(labelOrderNoOf({ displayOrderNo: null, orderDate: null, channelOrderId: null })).toBeNull();
   });

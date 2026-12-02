@@ -33,6 +33,7 @@ import { useSkuSearch } from '@/lib/services/inventory';
 import { useDebounced } from '@/hooks/use-debounced';
 import { Search, Trash2, Link2, X, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils/cn';
+import { shownChannelOrderNo } from '@/lib/utils/order-no';
 
 /** 옵션 1개 형태 */
 type LocalOption = {
@@ -258,7 +259,10 @@ export function ProductRegistrationDialog({
                 </div>
               </FormField>
               <FormField label="판매처 상품코드">
-                <FormInput value={line.channelOrderId || ''} readOnly />
+                <FormInput
+                  value={shownChannelOrderNo(line.channelOrderId || '')}
+                  readOnly
+                />
               </FormField>
             </FormLayout>
 

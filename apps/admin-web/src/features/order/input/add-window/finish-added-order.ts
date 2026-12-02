@@ -13,6 +13,7 @@ import type {
   SplitShipmentRequest,
 } from '@/lib/types/dto/fulfillment';
 import type { CreateSalesOrderDto } from '@/lib/types/dto/orders';
+import { prefillOf, type OrderPrefill } from '../lib/prefill-from-order';
 
 const TRIES = 15;
 const WAIT_MS = 1000;
@@ -172,6 +173,17 @@ async function hold(fulfillmentOrderId: string, commands: Commands) {
   });
 }
 
+const recipientKey = (recipient: OrderPrefill['recipient']) =>
+  JSON.stringify([
+    recipient.name,
+    recipient.phone,
+    recipient.zip,
+    recipient.addr1,
+    recipient.addr2,
+    recipient.msg,
+    recipient.customsCode,
+  ]);
+
 const linesKey = (lines: { variantId: string; quantity: number }[]) =>
   lines
     .map((line) => `${line.variantId}:${Number(line.quantity)}`)
@@ -180,28 +192,43 @@ const linesKey = (lines: { variantId: string; quantity: number }[]) =>
 
 /** 응답을 못 받은 저장이 실제로 됐는지 찾는다. 번호만 같은 다른 주문은 우리가 만든 것이 아니다 */
 export async function findAddedOrderId(
-  payload: CreateSalesOrderDto
+  payload: CreateSalesOrderDto,
+  /** 이 창이 만든 번호 그대로인가 */
+  generatedNo = false
 ): Promise<string | null> {
+  // 판매처 주문은 앞에 판매처 id 를 붙여 저장된다
+  const channelOrderId = payload.manualVendorId
+    ? `${payload.manualVendorId}:${payload.channelOrderId}`
+    : payload.channelOrderId;
   const { data } = await orders.salesOrders.getSalesOrders({
     channels: [payload.salesChannel],
-    keyword: payload.channelOrderId,
+    keyword: channelOrderId,
     keywordType: 'orderNo',
     limit: 100,
     offset: 0,
   });
-  const id = data.find(
-    (order) => order.channelOrderId === payload.channelOrderId
-  )?.id;
+  const id = data.find((order) => order.channelOrderId === channelOrderId)?.id;
 
   if (!id) {
     return null;
   }
 
-  const order = await orders.salesOrders.getSalesOrder(id);
-  const same =
+  const { order, masked } = await orders.salesOrders.getSalesOrderForCopy(id);
+  const sameLines =
     order.totalAmount === payload.totalAmount &&
-    (order.memo ?? '') === (payload.memo ?? '') &&
     linesKey(order.lines) === linesKey(payload.lines);
 
-  return same ? id : null;
+  // 받는 분이 가려져 있으면 겹칠 수 없는 자동 번호만 우리 주문으로 본다
+  const sameOwner = masked
+    ? generatedNo
+    : (order.memo ?? '') === (payload.memo ?? '') &&
+      recipientKey(prefillOf(order).recipient) ===
+        recipientKey(
+          prefillOf({
+            ...order,
+            shippingAddress: JSON.stringify(payload.shippingAddress),
+          }).recipient
+        );
+
+  return sameLines && sameOwner ? id : null;
 }

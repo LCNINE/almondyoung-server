@@ -112,6 +112,7 @@ import { MembershipDailySyncService } from './services/membership-daily-sync.ser
 import { CouponIssueReconciliationService } from './services/coupon-issue-reconciliation.service';
 import { InternalMembershipController } from './controllers/internal-membership.controller';
 import { OrderCollectionFailuresController } from './controllers/order-collection-failures.controller';
+import { OrderCollectionController } from './controllers/order-collection.controller';
 import { ChannelOrderSyncController } from './controllers/channel-order-sync.controller';
 import { OrderReconcileFindingsController } from './controllers/order-reconcile-findings.controller';
 import { ReservationReconcileRunsController } from './controllers/reservation-reconcile-runs.controller';
@@ -133,6 +134,8 @@ import { ChannelOrderTranslator } from './services/order-collection/channel-orde
 import { ChannelLineIdentityResolver } from './services/order-collection/channel-line-identity.resolver';
 import { createOrderProvider } from './services/order-collection/translating-order.provider';
 import { OrderCollectionFailureService } from './services/order-collection/order-collection-failure.service';
+import { OrderCollectionRunService } from './services/order-collection/order-collection-run.service';
+import { OrderCollectionStatusReader } from './services/order-collection/order-collection-status.reader';
 import { OrderPollerOrchestrator } from './services/order-collection/order-poller.orchestrator';
 import { ChannelOrderCancelManager } from './services/order-cancel/channel-order-cancel.manager';
 import { CustomerCancelApprover } from './services/order-cancel/customer-cancel-approver';
@@ -297,6 +300,7 @@ const NO_KAFKA_PUBLISHER_STREAMS: StreamConfig[] = [
           UserEventConsumer,
           PaymentEventsConsumer,
           OrderCollectionFailuresController,
+          OrderCollectionController,
           ChannelOrderSyncController,
           OrderReconcileFindingsController,
           ReservationReconcileRunsController,
@@ -408,6 +412,7 @@ const NO_KAFKA_PUBLISHER_STREAMS: StreamConfig[] = [
       : [{ provide: CHANNEL_ORDER_PROVIDER, useValue: [] }]),
     OrderPollerOrchestrator,
     OrderCollectionFailureService,
+    ...(!IS_SAFE_DEMO_MODE ? [OrderCollectionStatusReader, OrderCollectionRunService] : []),
 
     // 채널 주문 대사 (#1016 45번). source 는 «since 이후 갱신 전부»를 주는 열린 질의만 — 지금은 Medusa.
     ...(!IS_SAFE_DEMO_MODE

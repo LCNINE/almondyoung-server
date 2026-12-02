@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DbService } from '@app/db';
 import { InjectTypedDb } from '@app/db/decorators';
-import { and, asc, count, eq, or } from 'drizzle-orm';
+import { and, asc, count, eq, isNotNull, or } from 'drizzle-orm';
 import { extractDisplayOrderNo } from '../../../sales-order/utils/display-order-no.util';
 import { DbTx, salesChannelEnum, wmsSchema, wmsTables } from '../../schema/inventory.schema';
 import { ReservationOrderCandidatesQueryDto } from '../dto/reservation/order-candidates-query.dto';
@@ -18,7 +18,11 @@ export class ReservationOrderCandidatesReader {
     const channelMatches = salesChannelEnum.enumValues.map((channel) =>
       and(eq(salesOrder.salesChannel, channel), eq(salesOrder.channelOrderId, query.orderNo)),
     );
-    const where = or(displayNo ? eq(salesOrder.displayOrderNo, displayNo) : undefined, ...channelMatches);
+    const where = or(
+      displayNo ? eq(salesOrder.displayOrderNo, displayNo) : undefined,
+      and(isNotNull(salesOrder.manualVendorId), eq(salesOrder.displayOrderNo, query.orderNo)),
+      ...channelMatches,
+    );
     const db = tx ?? this.dbService.db;
 
     const [totalRow] = await db.select({ value: count() }).from(salesOrder).where(where);

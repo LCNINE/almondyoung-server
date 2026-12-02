@@ -22,6 +22,10 @@ export interface OrderHistoryFilter {
     excludeTerminal: boolean;
     refundIssueOnly: boolean;   // 환불 실패/수동처리 주문만 표시
     channels: string[];
+    /** 수기 주문 판매처 */
+    manualVendorId?: string;
+    /** 엑셀 입력 차수 */
+    manualInputBatchId?: string;
     quickDate: QuickDateOption;
     dateFrom: string;           // YYYY-MM-DD
     dateTo: string;             // YYYY-MM-DD

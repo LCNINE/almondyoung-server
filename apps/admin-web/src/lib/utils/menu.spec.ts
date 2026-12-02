@@ -135,7 +135,7 @@ describe('admin menu navigation', () => {
       [
         'STEP 1. 주문접수 단계',
         [
-          ['1-1. 주문입력', '/order/manual-single'],
+          ['1-1. 주문입력', '/order/input'],
           ['1-2. 자동매칭', '/order/matching'],
           ['1-3. 묶음정리', '/order/consolidation'],
         ],
@@ -175,7 +175,7 @@ describe('admin menu navigation', () => {
   it('활성 메뉴를 경로와 쿼리로 가린다', () => {
     const order = (itemId: string) => ({ menuId: 'order-shipment', itemId });
 
-    expect(getActiveMenuAndItem('/order/manual-bulk')).toEqual(
+    expect(getActiveMenuAndItem('/order/input/upload')).toEqual(
       order('order-input')
     );
     expect(getActiveMenuAndItem('/order/stall-board', 'stage=track')).toEqual(

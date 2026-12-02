@@ -219,7 +219,7 @@ describe('배치 상세에 남는 상자 추가 결과', () => {
 
   function addButton(shipmentId: string) {
     const row = Array.from(document.querySelectorAll('tr')).find((candidate) =>
-      candidate.textContent?.includes(`#${shipmentId}`)
+      candidate.textContent?.includes(shipmentId)
     );
     const button = row?.querySelector('button');
     if (!button) throw new Error(`${shipmentId}의 추가 버튼이 없습니다.`);

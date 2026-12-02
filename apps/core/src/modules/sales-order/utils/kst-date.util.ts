@@ -3,6 +3,7 @@
 // 서버 프로세스 TZ 에 의존하지 않도록 오프셋을 명시적으로 다룬다.
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** `YYYY-MM-DD`(KST 달력일)의 00:00:00.000 KST 를 UTC Date 로 변환. */
 export function kstDayStart(dateStr: string): Date {
@@ -12,6 +13,13 @@ export function kstDayStart(dateStr: string): Date {
 /** `YYYY-MM-DD`(KST 달력일)의 23:59:59.999 KST 를 UTC Date 로 변환 (inclusive 상한). */
 export function kstDayEndInclusive(dateStr: string): Date {
   return new Date(`${dateStr}T23:59:59.999+09:00`);
+}
+
+/** `YYYY-MM-DD`(KST 달력일) 하루의 [시작, 다음 날 시작) 을 UTC Date 로 변환. */
+export function kstDayRange(dateStr: string): { start: Date; endExclusive: Date } {
+  const start = kstDayStart(dateStr);
+
+  return { start, endExclusive: new Date(start.getTime() + DAY_MS) };
 }
 
 /**

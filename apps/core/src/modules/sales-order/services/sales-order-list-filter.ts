@@ -9,6 +9,7 @@ import {
   ilike,
   inArray,
   isNotNull,
+  isNull,
   lte,
   notExists,
   notInArray,
@@ -18,8 +19,9 @@ import {
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
-import { SalesOrderFilterDto } from '../dto/sales-order-filter.dto';
+import { NO_MANUAL_VENDOR, SalesOrderFilterDto } from '../dto/sales-order-filter.dto';
 import { extractDisplayOrderNo } from '../utils/display-order-no.util';
+import { channelOrderNoLike } from '../manual-order-input/channel-order-no-like';
 import { kstDayEndInclusive, kstDayStart } from '../utils/kst-date.util';
 
 export type SalesOrderListFilter = Omit<SalesOrderFilterDto, 'limit' | 'offset'>;
@@ -57,6 +59,18 @@ export function salesOrderListWhere(trx: DbTx, params: SalesOrderListFilter): SQ
 
   if (channels.length > 0) {
     conditions.push(inArray(S.salesOrders.salesChannel, channels));
+  }
+
+  if (params.manualVendorId) {
+    conditions.push(
+      params.manualVendorId === NO_MANUAL_VENDOR
+        ? isNull(S.salesOrders.manualVendorId)
+        : eq(S.salesOrders.manualVendorId, params.manualVendorId),
+    );
+  }
+
+  if (params.manualInputBatchId) {
+    conditions.push(eq(S.salesOrders.manualInputBatchId, params.manualInputBatchId));
   }
 
   if (params.status) {
@@ -224,7 +238,8 @@ export function salesOrderListWhere(trx: DbTx, params: SalesOrderListFilter): SQ
     // 모두 같은 번호로 읽도록 여기서 한 번만 정규화한다.
     const displayNo = extractDisplayOrderNo(raw);
     const orderNoCond = or(
-      ilike(S.salesOrders.channelOrderId, kw),
+      channelOrderNoLike(kw),
+      eq(S.salesOrders.channelOrderId, raw),
       sql`${S.salesOrders.id}::text ILIKE ${kw}`,
       ...(displayNo ? [eq(S.salesOrders.displayOrderNo, displayNo)] : []),
     )!;

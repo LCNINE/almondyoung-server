@@ -41,6 +41,23 @@ describe('주문내역 주소', () => {
     expect(params.has('cat')).toBe(false);
   });
 
+  it('판매처와 입력 차수 조건을 되살리고 id 모양이 아니면 버린다', () => {
+    const vendor = '11111111-1111-4111-8111-111111111111';
+    const batch = '22222222-2222-4222-8222-222222222222';
+    const { filter } = read(
+      `manualVendorId=${vendor}&manualInputBatchId=${batch}`
+    );
+    const params = historyParams(filter, 0);
+
+    expect(filter).toMatchObject({
+      manualVendorId: vendor,
+      manualInputBatchId: batch,
+    });
+    expect(params.get('manualVendorId')).toBe(vendor);
+    expect(params.get('manualInputBatchId')).toBe(batch);
+    expect(read('manualVendorId=abc').filter.manualVendorId).toBeUndefined();
+  });
+
   it('쉼표 사이 공백과 빈 값은 버리고 새 파라미터를 우선한다', () => {
     expect(
       read('channels= naver, ,coupang, &channel=medusa').filter.channels

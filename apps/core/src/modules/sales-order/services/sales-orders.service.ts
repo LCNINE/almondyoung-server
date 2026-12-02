@@ -41,6 +41,12 @@ import {
   isChannelOrderNumberConflict,
   manualOrderNumberConflictMessage,
 } from './manual-sales-order';
+import {
+  manualVendorChannelOrderId,
+  manualVendorNames,
+  resolveManualOrderOrigin,
+  type ManualOrderOrigin,
+} from '../manual-order-input/manual-order-origin';
 import { lineSkuQuantitiesSql } from '../line-quantities/line-quantities.sql';
 import { LineQuantities, readLineQuantities } from '../line-quantities/line-quantities.reader';
 import { cancellableSalesUnits } from '../line-quantities/line-sales-units';
@@ -300,7 +306,11 @@ export class SalesOrdersService {
 
   // paymentConfirmed: 결제 확정을 모르는 주문의 인쇄는 발주하지 않되 빠뜨리지도 않는다.
   // failed 로 만들어 워커는 집지 않고, 보드 발주 실패 탭에서 운영자가 결제를 확인한 뒤 재전송한다
-  async create(dto: CreateSalesOrderDto, tx?: DbTx, opts: { paymentConfirmed?: boolean } = {}) {
+  async create(
+    dto: CreateSalesOrderDto,
+    tx?: DbTx,
+    opts: { paymentConfirmed?: boolean; manualOrigin?: ManualOrderOrigin | null } = {},
+  ) {
     this.assertUniqueTrustedChannelOrderItemIds(dto.salesChannel, Array.isArray(dto.lines) ? dto.lines : []);
 
     const timer = this.metrics?.startOrderTimer('create');
@@ -329,6 +339,8 @@ export class SalesOrdersService {
             isMerged: false,
             memo: dto.memo ?? null,
             walletIntentId: dto.walletIntentId ?? null,
+            manualVendorId: opts.manualOrigin?.vendorId ?? null,
+            manualInputBatchId: opts.manualOrigin?.batchId ?? null,
             orderDate,
             // 최초 insert 경로라 기존 값을 덮어쓸 걱정이 없다 (existing row 없음).
             // 리플레이가 이 값을 지울 수 있는지는 여기가 아니라 OrderModified 소비 경로가
@@ -459,10 +471,15 @@ export class SalesOrdersService {
     }
     return this.db
       .run(async (trx) => {
-        if (await this.findByChannelOrderId(MANUAL_ORDER_SALES_CHANNEL, dto.channelOrderId, trx)) {
+        const manualOrigin = await resolveManualOrderOrigin(trx, dto);
+        const orderDto = manualOrigin
+          ? { ...dto, channelOrderId: manualVendorChannelOrderId(manualOrigin), displayOrderNo: manualOrigin.orderNo }
+          : dto;
+
+        if (await this.findByChannelOrderId(MANUAL_ORDER_SALES_CHANNEL, orderDto.channelOrderId, trx)) {
           throw new ConflictError(manualOrderNumberConflictMessage(dto.channelOrderId));
         }
-        const order = await this.create(dto, trx, { paymentConfirmed: true });
+        const order = await this.create(orderDto, trx, { paymentConfirmed: true, manualOrigin });
         const queued = await this.fulfillmentBacklog.enqueueForSalesOrder(
           order.id,
           // 주문일자는 작업자가 지난 날짜로 적을 수 있다. 출고로 넘길지는 저장한 시각으로 정한다
@@ -475,7 +492,8 @@ export class SalesOrdersService {
             '지금은 출고 작업을 받을 수 없어 주문을 저장하지 않았습니다. 잠시 뒤 다시 저장해 주세요.',
           );
         }
-        return order;
+
+        return { ...order, manualVendorName: manualOrigin?.vendorName ?? null };
       })
       .catch((error: unknown) => {
         if (isChannelOrderNumberConflict(error)) {
@@ -715,8 +733,10 @@ export class SalesOrdersService {
     const warehouseCancelPending = foRow?.hasCancelWaitingBox
       ? await this.loadWarehouseCancelPending(id, db)
       : new Map<string, number>();
+    const vendorNames = await manualVendorNames(db, [order]);
     return {
       ...order,
+      manualVendorName: vendorNames.get(order.manualVendorId ?? '') ?? null,
       shipmentPhase,
       fulfillmentOrder: fulfillmentOrder ?? null,
       // 출고주문이 없을 때 «아직 안 생김»과 «생길 라인이 없음»을 화면이 가른다
@@ -899,6 +919,7 @@ export class SalesOrdersService {
         .where(inArray(S.salesOrderLines.salesOrderId, orderIds));
       // 페이지 주문 전부를 한 번에 — 주문마다 부르면 N+1 이다
       const phaseByOrderId = await this.loadShipmentPhases(orderIds, trx);
+      const vendorNames = await manualVendorNames(trx, orders);
 
       const linesByOrderId = new Map<string, typeof lines>();
       for (const line of lines) {
@@ -910,6 +931,7 @@ export class SalesOrdersService {
 
       const data = orders.map((order) => ({
         ...order,
+        manualVendorName: vendorNames.get(order.manualVendorId ?? '') ?? null,
         shipmentPhase: phaseByOrderId.get(order.id) ?? FALLBACK_SHIPMENT_PHASE,
         lines: linesByOrderId.get(order.id) || [],
       }));

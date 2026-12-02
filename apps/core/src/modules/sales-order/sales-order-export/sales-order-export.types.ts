@@ -18,6 +18,8 @@ export function storedExportFilter(filter: SalesOrderListFilter): SalesOrderExpo
     endDate: filter.endDate,
     channel: filter.channel,
     channels: filter.channels,
+    manualVendorId: filter.manualVendorId,
+    manualInputBatchId: filter.manualInputBatchId,
     status: filter.status,
     typeGroup: filter.typeGroup,
     excludeTerminal: filter.excludeTerminal,

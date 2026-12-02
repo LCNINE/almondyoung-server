@@ -9,7 +9,7 @@ import { findAddedOrderId, finishAddedOrder } from './finish-added-order';
 jest.mock('@/lib/api/domains', () => ({
   orders: {
     fulfillmentOrder: { previewAllocationTier: jest.fn() },
-    salesOrders: { getSalesOrders: jest.fn(), getSalesOrder: jest.fn() },
+    salesOrders: { getSalesOrders: jest.fn(), getSalesOrderForCopy: jest.fn() },
   },
 }));
 jest.mock('@/lib/api/domains/orders/order-work-view.client', () => ({
@@ -113,6 +113,7 @@ describe('findAddedOrderId', () => {
   const payload = {
     channelOrderId: '추가-1',
     salesChannel: '3pl',
+    shippingAddress: { recipientName: '받는 분', roadAddress: '예시 주소' },
     totalAmount: 100,
     memo: 'm',
     lines: [{ variantId: 'v', quantity: 1 }],
@@ -120,21 +121,64 @@ describe('findAddedOrderId', () => {
 
   it('내용까지 같은 주문만 우리가 저장한 것으로 본다', async () => {
     const list = jest.mocked(orders.salesOrders.getSalesOrders);
-    const detail = jest.mocked(orders.salesOrders.getSalesOrder);
+    const detail = jest.mocked(orders.salesOrders.getSalesOrderForCopy);
     const found = { ...payload, id: 'so' };
 
     list.mockResolvedValue({ data: [found] } as unknown as Awaited<
       ReturnType<typeof list>
     >);
-    detail.mockResolvedValueOnce(
-      found as unknown as Awaited<ReturnType<typeof detail>>
-    );
+    detail.mockResolvedValueOnce({
+      order: found,
+      masked: false,
+    } as unknown as Awaited<ReturnType<typeof detail>>);
     expect(await findAddedOrderId(payload)).toBe('so');
 
     detail.mockResolvedValueOnce({
-      ...found,
-      totalAmount: 999,
+      order: {
+        ...found,
+        shippingAddress: { recipientName: '받는 분', roadAddress: '다른 주소' },
+      },
+      masked: false,
     } as unknown as Awaited<ReturnType<typeof detail>>);
     expect(await findAddedOrderId(payload)).toBeNull();
+
+    // 가려진 주문은 직접 적은 번호면 믿지 않는다
+    detail.mockResolvedValueOnce({
+      order: found,
+      masked: true,
+    } as unknown as Awaited<ReturnType<typeof detail>>);
+    expect(await findAddedOrderId(payload)).toBeNull();
+
+    detail.mockResolvedValueOnce({
+      order: found,
+      masked: true,
+    } as unknown as Awaited<ReturnType<typeof detail>>);
+    expect(await findAddedOrderId(payload, true)).toBe('so');
+
+    detail.mockResolvedValueOnce({
+      order: { ...found, totalAmount: 999 },
+      masked: false,
+    } as unknown as Awaited<ReturnType<typeof detail>>);
+    expect(await findAddedOrderId(payload)).toBeNull();
+  });
+
+  it('판매처 주문은 판매처 id 를 붙인 번호로 찾는다', async () => {
+    const list = jest.mocked(orders.salesOrders.getSalesOrders);
+    const detail = jest.mocked(orders.salesOrders.getSalesOrderForCopy);
+    const found = { ...payload, id: 'so', channelOrderId: 'vendor:추가-1' };
+
+    list.mockResolvedValue({
+      data: [{ ...found, id: 'other', channelOrderId: '추가-1' }, found],
+    } as unknown as Awaited<ReturnType<typeof list>>);
+    detail.mockResolvedValue({
+      order: found,
+      masked: false,
+    } as unknown as Awaited<ReturnType<typeof detail>>);
+
+    expect(
+      await findAddedOrderId({ ...payload, manualVendorId: 'vendor' })
+    ).toBe('so');
+    expect(list.mock.calls[0][0].keyword).toBe('vendor:추가-1');
+    expect(detail).toHaveBeenCalledWith('so');
   });
 });
