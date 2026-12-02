@@ -1,12 +1,21 @@
 import { compatibleShippingProfileId } from '../services/shipping-profile';
 
 // 분류 이름의 정본. 응답 순서·쿼리 검증·타입이 모두 여기서 나온다.
-export const PREPARATION_BUCKETS = ['ready', 'partial', 'unavailable', 'mergeable', 'resume', 'needs_info'] as const;
+export const PREPARATION_BUCKETS = [
+  'ready',
+  'partial',
+  'unavailable',
+  'mergeable',
+  'resume',
+  'needs_info',
+  'held',
+] as const;
 export type PreparationBucket = (typeof PREPARATION_BUCKETS)[number];
 
 export interface PreparationFacts {
   status: 'draft' | 'planned';
   hasActiveWorkItem: boolean;
+  held?: boolean;
   lines: { qty: number; confirmedQty: number }[];
   profileIds: (string | null)[];
   recipientComplete: boolean;
@@ -17,6 +26,10 @@ export interface PreparationFacts {
 export function classifyPreparation(f: PreparationFacts): PreparationBucket | null {
   if (f.hasActiveWorkItem) {
     return null;
+  }
+
+  if (f.held) {
+    return 'held';
   }
 
   if (f.status === 'planned') {

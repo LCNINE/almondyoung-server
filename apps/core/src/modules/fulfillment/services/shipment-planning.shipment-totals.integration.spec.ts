@@ -201,6 +201,38 @@ describeIfDb('ShipmentPlanningService.getFulfillmentShipments (DB integration)',
     });
   });
 
+  it('CS 상자 목록은 수동 hold와 제외·날짜 보류를 구분한다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const world = await seedWorld(tx, 1);
+      const box = await addOrder(tx, wired, world, { qty: 1, discoveredAt: '2026-01-01T00:00:00Z' });
+      const until = new Date('2099-03-01T15:00:00.000Z');
+
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({ allocationTier: 'hold' })
+        .where(eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, box.fulfillmentOrderId));
+      expect((await planning.getFulfillmentShipments(box.fulfillmentOrderId, tx))[0].stockHold).toBeUndefined();
+
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({
+          allocationExcludePreviousTier: 'normal',
+          allocationExcludeReason: '제외',
+          allocationExcludedAt: new Date(),
+        })
+        .where(eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, box.fulfillmentOrderId));
+      await tx
+        .update(wmsTables.fulfillmentOrders)
+        .set({ shipHoldUntil: until, shipHoldReason: '대기', shipHoldSetAt: new Date() })
+        .where(eq(wmsTables.fulfillmentOrders.id, box.fulfillmentOrderId));
+
+      expect((await planning.getFulfillmentShipments(box.fulfillmentOrderId, tx))[0].stockHold).toMatchObject({
+        excluded: { reason: '제외' },
+        shipHold: { reason: '대기', until: until.toISOString() },
+      });
+    });
+  });
+
   it('세트의 한 항목만 순위가 다르면 mixed 다', async () => {
     await inRollbackTx(db, async (tx) => {
       const world = await seedWorld(tx, 1);

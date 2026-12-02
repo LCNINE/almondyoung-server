@@ -169,6 +169,7 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
         ['mergeable', 2],
         ['resume', 1],
         ['needs_info', 1],
+        ['held', 0],
       ]);
       expect(summary.awaitingMatchingCount - before.count).toBe(2);
 
@@ -206,6 +207,59 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
       expect(
         readyShipments?.every(({ orderNos, itemSummary }) => orderNos.length === 1 && itemSummary.length > 0),
       ).toBe(true);
+    });
+  });
+
+  it('제외·유효한 날짜 보류는 출고 대상에서 빼고 상태를 한 번에 표시한다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const base = await consolidationBase(tx);
+      const excluded = await createConsolidationSource(tx, wired, base, {
+        quantity: 1,
+        customerId: randomUUID(),
+      });
+      const held = await createConsolidationSource(tx, wired, base, {
+        quantity: 1,
+        customerId: randomUUID(),
+      });
+      const manual = await createConsolidationSource(tx, wired, base, {
+        quantity: 1,
+        customerId: randomUUID(),
+      });
+      const until = new Date('2099-03-01T15:00:00.000Z');
+
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({
+          allocationTier: 'hold',
+          allocationExcludePreviousTier: 'normal',
+          allocationExcludeReason: '제외',
+          allocationExcludedAt: new Date(),
+        })
+        .where(eq(wmsTables.fulfillmentOrderItems.id, excluded.fulfillmentOrderItemId));
+      await tx
+        .update(wmsTables.fulfillmentOrders)
+        .set({ shipHoldUntil: until, shipHoldReason: '날짜 대기', shipHoldSetAt: new Date() })
+        .where(eq(wmsTables.fulfillmentOrders.id, held.fulfillmentOrderId));
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({ allocationTier: 'hold' })
+        .where(eq(wmsTables.fulfillmentOrderItems.id, manual.fulfillmentOrderItemId));
+
+      const summary = await reader.summarize(base.warehouseId, undefined, tx);
+      const stopped = summary.buckets.find(({ bucket }) => bucket === 'held');
+
+      expect(stopped?.shipments.map(({ shipmentId }) => shipmentId).sort()).toEqual(
+        [excluded.shipmentId, held.shipmentId].sort(),
+      );
+      expect(stopped?.shipments.find(({ shipmentId }) => shipmentId === excluded.shipmentId)?.stockHold).toMatchObject({
+        excluded: { reason: '제외' },
+        shipHold: null,
+      });
+      expect(stopped?.shipments.find(({ shipmentId }) => shipmentId === held.shipmentId)?.stockHold).toMatchObject({
+        excluded: null,
+        shipHold: { reason: '날짜 대기', until: until.toISOString() },
+      });
+      expect(idsIn(summary, 'held')).not.toContain(manual.shipmentId);
     });
   });
 
@@ -557,7 +611,7 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
     });
   });
 
-  it('대상 상자가 없어도 빈 버킷 6개와 전 창고 매칭 대기 건수를 반환한다', async () => {
+  it('대상 상자가 없어도 빈 버킷 7개와 전 창고 매칭 대기 건수를 반환한다', async () => {
     await inRollbackTx(db, async (tx) => {
       const [backlog] = await tx
         .select({ count: count() })
@@ -572,6 +626,7 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
         'mergeable',
         'resume',
         'needs_info',
+        'held',
       ]);
       expect(
         summary.buckets.every(

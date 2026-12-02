@@ -1296,6 +1296,13 @@
       "when": 1796111358363,
       "tag": "20261201074918_add-manual-order-vendors",
       "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1796179621441,
+      "tag": "20261202024631_stock-hold-state",
+      "breakpoints": true
     }
   ]
 }

@@ -15,6 +15,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { StockGivenDto } from './stock-given.dto';
+import { StockHoldViewDto } from './stock-hold-view.dto';
 import { AddressDto } from './address.dto';
 import type { CombinedAllocationTier } from '../allocation-tier/combined-tier';
 
@@ -401,6 +402,9 @@ export class ShipmentSummaryResponseDto {
 
   @ApiProperty({ type: [String], description: '상자 줄이 속한 출고주문(합포장이면 여럿, 정렬) — 순위 명령의 대상' })
   fulfillmentOrderIds: string[];
+
+  @ApiProperty({ type: StockHoldViewDto, required: false })
+  stockHold?: StockHoldViewDto;
 }
 
 export class PendingCancellationItemResponseDto {
