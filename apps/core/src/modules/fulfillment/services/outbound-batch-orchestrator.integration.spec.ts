@@ -291,7 +291,8 @@ describeIfDb('OutboundBatchOrchestrator (DB integration)', () => {
       locked = resolve;
     });
     const holding = blocker.begin(async (tx) => {
-      await tx`SELECT id FROM fulfillment_order_items WHERE id = ${fixture.item.id} FOR UPDATE`;
+      const query = tx as unknown as postgres.Sql;
+      await query`SELECT id FROM fulfillment_order_items WHERE id = ${fixture.item.id} FOR UPDATE`;
       locked();
       await released;
     });
@@ -372,7 +373,8 @@ describeIfDb('OutboundBatchOrchestrator (DB integration)', () => {
       locked = resolve;
     });
     const holding = blocker.begin(async (tx) => {
-      await tx`SELECT id FROM fulfillment_order_items WHERE id = ${itemId} FOR UPDATE`;
+      const query = tx as unknown as postgres.Sql;
+      await query`SELECT id FROM fulfillment_order_items WHERE id = ${itemId} FOR UPDATE`;
       locked();
       await released;
     });

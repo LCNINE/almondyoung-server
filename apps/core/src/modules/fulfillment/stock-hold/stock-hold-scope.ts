@@ -130,22 +130,18 @@ export async function lockStockHoldScope(
 
       // 인계 집합의 INSERT 는 판매주문 FK를 본다. 부모 행을 잠가 인계 판정 뒤의 삽입을 막는다.
       const orders = wmsTables.fulfillmentOrders;
-      const salesOrderIds = scope.fulfillmentOrderIds.length
+      const salesOrders = scope.fulfillmentOrderIds.length
         ? await savepoint
             .selectDistinct({ id: orders.salesOrderId })
             .from(orders)
             .where(inArray(orders.id, scope.fulfillmentOrderIds))
         : [];
+      const salesOrderIds = salesOrders.map((row) => row.id).filter((id): id is string => id !== null);
       if (salesOrderIds.length > 0) {
         await savepoint
           .select({ id: wmsTables.salesOrders.id })
           .from(wmsTables.salesOrders)
-          .where(
-            inArray(
-              wmsTables.salesOrders.id,
-              salesOrderIds.map((row) => row.id),
-            ),
-          )
+          .where(inArray(wmsTables.salesOrders.id, salesOrderIds))
           .orderBy(wmsTables.salesOrders.id)
           .for('update');
       }

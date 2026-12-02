@@ -40,11 +40,12 @@ describeIfDb('배정 제외 범위 잠금 (격리 DB)', () => {
     });
   }
 
-  async function blockedByLock(query: (tx: postgres.TransactionSql) => Promise<unknown>): Promise<void> {
+  async function blockedByLock(query: (tx: postgres.Sql) => Promise<unknown>): Promise<void> {
     await expect(
       contender.begin(async (tx) => {
-        await tx`SET LOCAL lock_timeout = '300ms'`;
-        return query(tx);
+        const tagged = tx as unknown as postgres.Sql;
+        await tagged`SET LOCAL lock_timeout = '300ms'`;
+        return query(tagged);
       }),
     ).rejects.toMatchObject({ code: '55P03' });
   }

@@ -159,7 +159,8 @@ describeIfDb('배정 제외 명령과 부분 실패 재시도 (격리 DB)', () =
       release = resolve;
     });
     const changing = contender.begin(async (tx) => {
-      await tx`UPDATE shipments SET status = 'planned' WHERE id = ${first.shipmentId}`;
+      const query = tx as unknown as postgres.Sql;
+      await query`UPDATE shipments SET status = 'planned' WHERE id = ${first.shipmentId}`;
       ready();
       await finish;
     });
@@ -213,14 +214,15 @@ describeIfDb('배정 제외 명령과 부분 실패 재시도 (격리 DB)', () =
       );
     const working = contender
       .begin(async (tx) => {
+        const query = tx as unknown as postgres.Sql;
         await itemReady;
-        await tx`SELECT id FROM outbound_batch_work_items WHERE id = ${workItemId} FOR UPDATE`;
+        await query`SELECT id FROM outbound_batch_work_items WHERE id = ${workItemId} FOR UPDATE`;
         workLocked();
         // 제외 명령이 작업 행을 기다릴 때 기존 경로가 항목 잠금을 요청한다.
         let waiting = false;
         for (let attempt = 0; attempt < 80; attempt += 1) {
-          await tx`SELECT pg_stat_clear_snapshot()`;
-          const [row] = await tx`
+          await query`SELECT pg_stat_clear_snapshot()`;
+          const [row] = await query`
             SELECT count(*)::int AS n FROM pg_stat_activity
              WHERE datname = current_database()
                AND pid <> pg_backend_pid()
@@ -234,7 +236,7 @@ describeIfDb('배정 제외 명령과 부분 실패 재시도 (격리 DB)', () =
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
         expect(waiting).toBe(true);
-        await tx`SELECT id FROM fulfillment_order_items WHERE id = ${itemId} FOR UPDATE`;
+        await query`SELECT id FROM fulfillment_order_items WHERE id = ${itemId} FOR UPDATE`;
       })
       .then(
         () => ({ ok: true as const }),
@@ -310,10 +312,11 @@ describeIfDb('배정 제외 명령과 부분 실패 재시도 (격리 DB)', () =
       );
     const working = contender
       .begin(async (tx) => {
+        const query = tx as unknown as postgres.Sql;
         await itemReady;
-        await tx`SELECT id FROM outbound_batch_work_items WHERE id = ${workItemId} FOR UPDATE`;
+        await query`SELECT id FROM outbound_batch_work_items WHERE id = ${workItemId} FOR UPDATE`;
         workLocked();
-        await tx`SELECT id FROM fulfillment_order_items WHERE id = ${itemId} FOR UPDATE`;
+        await query`SELECT id FROM fulfillment_order_items WHERE id = ${itemId} FOR UPDATE`;
       })
       .then(
         () => ({ ok: true as const }),
