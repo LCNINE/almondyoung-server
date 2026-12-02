@@ -778,22 +778,6 @@ export function InventoryMatchingDialog({
                   <h3 className="text-sm font-medium text-gray-700">
                     재고상품 검색
                   </h3>
-                  <div className="flex gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="text-xs px-3 py-1 h-7"
-                    >
-                      젤로젤로 필요오프 베이스젤
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="text-xs px-3 py-1 h-7"
-                    >
-                      젤로젤로 우드스틱
-                    </Button>
-                  </div>
                 </div>
 
                 <SkuSearchPanel
