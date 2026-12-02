@@ -3,13 +3,29 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SkuFormDialog } from './index';
 
+class NoopResizeObserver {
+  observe() {}
+
+  unobserve() {}
+
+  disconnect() {}
+}
+
+globalThis.ResizeObserver = NoopResizeObserver;
+Element.prototype.scrollIntoView = jest.fn();
+
 const mockCreate = jest.fn();
 const mockUpdate = jest.fn();
 
 jest.mock('@/lib/services/inventory', () => ({
   useCreateSku: () => ({ mutateAsync: mockCreate, isPending: false }),
   useUpdateSku: () => ({ mutateAsync: mockUpdate, isPending: false }),
-  useSkuGroups: () => ({ data: [{ id: 'g1', name: '속눈썹' }] }),
+  useSkuGroups: () => ({
+    data: [
+      { id: 'g1', name: '속눈썹', code: 'LASH' },
+      { id: 'g2', name: '반영구 색소', code: 'PMU' },
+    ],
+  }),
   useDeliveryProfiles: () => ({
     data: [{ id: 'dp1', name: '기본 택배' }],
     isLoading: false,
@@ -71,7 +87,8 @@ it('필수 칸을 채우면 등록 버튼이 켜지고 고른 값으로 생성�
   const { onOpenChange } = mount();
 
   await user.type(screen.getByLabelText(/^상품명/), '  J컬 래쉬 ');
-  await user.selectOptions(screen.getByLabelText(/^그룹/), 'g1');
+  await user.click(screen.getByRole('combobox', { name: '그룹' }));
+  await user.click(screen.getByRole('option', { name: /속눈썹/ }));
   await user.selectOptions(screen.getByLabelText(/^배송 프로필/), 'dp1');
 
   const submit = screen.getByRole('button', { name: '등록' });
@@ -137,4 +154,22 @@ it('그룹과 배송 프로필 옆에 만들기 화면으로 가는 새 탭 링�
   expect(groupLink.getAttribute('href')).toBe('/inventory/sku-groups');
   expect(groupLink.getAttribute('target')).toBe('_blank');
   expect(profileLink.getAttribute('href')).toBe('/inventory/delivery-profiles');
+});
+
+it('그룹은 이름이나 코드로 검색해서 고른다', async () => {
+  mount();
+
+  await userEvent.click(screen.getByRole('combobox', { name: '그룹' }));
+  await userEvent.type(
+    screen.getByPlaceholderText('그룹 이름이나 코드'),
+    'pmu'
+  );
+
+  expect(screen.queryByRole('option', { name: /속눈썹/ })).toBeNull();
+
+  await userEvent.click(screen.getByRole('option', { name: /반영구 색소/ }));
+
+  expect(screen.getByRole('combobox', { name: '그룹' }).textContent).toContain(
+    '반영구 색소'
+  );
 });

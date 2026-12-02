@@ -28,6 +28,7 @@ import {
   VALUE_CELL,
 } from '@/features/order/matching/components/mockup-styles';
 import { BarcodeListSection } from '../barcode-list-section';
+import { GroupSelect } from './group-select';
 import {
   deliveryProfileMissing,
   requiresDeliveryProfile,
@@ -311,25 +312,12 @@ export function SkuFormDialog({ open, sku, onOpenChange }: Props) {
                 </th>
                 <td className={VALUE_CELL}>
                   <div className="flex items-center gap-1.5">
-                    <span className="relative flex min-w-0 flex-1">
-                      <select
-                        id="sku-form-group"
-                        className={SELECT}
-                        value={form.groupId}
-                        onChange={(e) => set('groupId')(e.target.value)}
-                      >
-                        <option value="">그룹 없음</option>
-                        {(groups ?? []).map((g) => (
-                          <option key={g.id} value={g.id}>
-                            {g.name}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown
-                        aria-hidden="true"
-                        className={SELECT_ARROW}
-                      />
-                    </span>
+                    <GroupSelect
+                      id="sku-form-group"
+                      groups={groups ?? []}
+                      value={form.groupId}
+                      onChange={set('groupId')}
+                    />
                     <ShellLink
                       href="/inventory/sku-groups"
                       target="_blank"
