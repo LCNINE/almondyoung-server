@@ -130,7 +130,8 @@ function stateView(s: ConsignmentHandoverState<ConsignmentHandoverRecord>): Cons
 /**
  * 상자 판정마다 전달 상태를 붙인다.
  * validAttemptIds = 페이지 밖 상자까지 포함한 «지금 알릴 번호를 낸 출고» — 다른 상자 번호가 지금 유효한지 정한다.
- * ourShipmentIds = 이 화주로 판정된 상자 — 그 밖(다른 화주·섞인 상자)의 기록은 싣지 않는다. 걸러져 줄어도 truncated 는 그대로 둔다.
+ * ourShipmentIds = 이 화주로 판정된 상자 — 상한은 읽을 때 이미 이 화주 순수 상자에만 걸었다. 여기서는 재판정에서 빠진 상자를
+ * 한 번 더 막는 방어일 뿐이고, truncated 는 받은 그대로 둔다.
  */
 export function withHandovers(
   summaries: ConsignmentShipmentSummary[],

@@ -13,8 +13,8 @@ export interface ConsignmentHandoverStore {
  * 페이지 상자 수와 그 상자의 출고 수로 정해진다.
  */
 export interface ConsignmentHandoverViews {
-  /** pages = 페이지 상자마다 든 판매주문 */
-  forPage(tx: DbTx, pages: ReadonlyMap<string, string[]>): Promise<ConsignmentHandoverViewFacts>;
+  /** pages = 페이지 상자마다 든 판매주문. 같은 주문 기록은 이 화주의 순수 상자 것만 상한 안에 센다 */
+  forPage(tx: DbTx, holderId: string, pages: ReadonlyMap<string, string[]>): Promise<ConsignmentHandoverViewFacts>;
 }
 
 /** 기록하려는 출고의 상자를 잠그고 지금 판정을 다시 낸다 */

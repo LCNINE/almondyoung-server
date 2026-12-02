@@ -75,7 +75,11 @@ export class ConsignmentWaybillReader {
     const shipmentIds = judged.shipments.map((s) => s.shipmentId);
     if (shipmentIds.length === 0) return [];
     const orders = await this.salesOrdersOf(trx, shipmentIds);
-    const facts = await this.handovers.forPage(trx, new Map(shipmentIds.map((id) => [id, orders.get(id) ?? []])));
+    const facts = await this.handovers.forPage(
+      trx,
+      holderId,
+      new Map(shipmentIds.map((id) => [id, orders.get(id) ?? []])),
+    );
     const onPage = new Set(shipmentIds);
     const others = [
       ...new Set(

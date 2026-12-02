@@ -545,16 +545,20 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
       });
     });
 
-    /** 같은 주문의 다른 상자를 만들어 출고하고 그 번호를 at 에 알린 기록을 남긴다(기록이 이 주문도 알린 것으로) */
+    /**
+     * 같은 주문의 다른 상자를 만들어 출고하고 그 번호를 at 에 알린 기록을 남긴다(기록이 이 주문도 알린 것으로).
+     * ownerId 를 주면 그 화주의 상자로 만들고 그 화주로 기록한다
+     */
     async function sameOrderBoxRecordedAt(
       tx: DbTx,
       ctx: { warehouseId: string; holderId: string; salesOrderId: string },
       at: Date,
+      ownerId = ctx.holderId,
     ) {
-      const other = await seedBox(tx, ctx.warehouseId, ctx.holderId, ctx.holderId);
+      const other = await seedBox(tx, ctx.warehouseId, ownerId, ownerId);
       const d = await dispatch(tx, other.shipmentId, { dispatchedAt: new Date(Date.now() - 3 * HOUR) });
       await manager(tx).record(
-        { holderId: ctx.holderId, dispatchAttemptIds: [d.attemptId] },
+        { holderId: ownerId, dispatchAttemptIds: [d.attemptId] },
         `k-${randomUUID()}`,
         actor,
         at,
@@ -581,7 +585,8 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         }
         await recallAndRedispatch(tx, box.shipmentId, old.attemptId);
 
-        const own = (await new ConsignmentHandoverViewReader().forPage(tx, new Map([[box.shipmentId, []]]))).own;
+        const own = (await new ConsignmentHandoverViewReader().forPage(tx, holderId, new Map([[box.shipmentId, []]])))
+          .own;
         expect(own).toHaveLength(1);
         const out = await reader(tx).forHolder(holderId, recent(), tx);
         expect(out.shipments[0].handover).toEqual({
@@ -620,6 +625,39 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         // 가장 오래된 두 상자가 빠지고 늦은 10건이 알린 시각 순으로 남는다
         expect(over?.sameOrderHandovers.map((h) => h.trackingNo)).toEqual(others.slice(2).map((o) => o.trackingNo));
         expect(over?.sameOrderHandoversTruncated).toBe(true);
+      });
+    });
+
+    it('조회 응답: 다른 화주 상자의 최근 기록이 상한을 채워도, 이 화주의 오래된 기록이 밀리지 않고 넘침도 이 화주 기록으로만 센다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, holderId } = await consignment(tx);
+        const { holderId: otherHolderId } = await seedHolder(tx);
+        const box = await seedBox(tx, warehouseId, holderId, holderId);
+        await dispatch(tx, box.shipmentId);
+        const ctx = { warehouseId, holderId, salesOrderId: box.salesOrderId };
+        const mineOld = await sameOrderBoxRecordedAt(tx, ctx, new Date(Date.UTC(2026, 0, 5, 1, 0)));
+        const theirs: { shipmentId: string; trackingNo: string }[] = [];
+        for (let i = 0; i <= SAME_ORDER_HANDOVER_LIMIT; i++) {
+          theirs.push(await sameOrderBoxRecordedAt(tx, ctx, new Date(Date.UTC(2026, 0, 5, 3, i)), otherHolderId));
+        }
+        const view = async () =>
+          (await reader(tx).forHolder(holderId, recent(), tx)).shipments.find((s) => s.shipmentId === box.shipmentId);
+        const theirNos = new Set(theirs.map((t) => t.trackingNo));
+
+        // 다른 화주 11건 + 이 화주 1건 → 이 화주 1건만, 넘침 없음
+        const one = await view();
+        expect(one?.sameOrderHandovers.map((h) => h.trackingNo)).toEqual([mineOld.trackingNo]);
+        expect(one?.sameOrderHandoversTruncated).toBe(false);
+
+        // 이 화주 기록이 11건이 되면 가장 늦은 10건과 넘침 — 다른 화주 기록은 끝까지 섞이지 않는다
+        const mine = [mineOld];
+        for (let i = 1; i <= SAME_ORDER_HANDOVER_LIMIT; i++) {
+          mine.push(await sameOrderBoxRecordedAt(tx, ctx, new Date(Date.UTC(2026, 0, 5, 1, i))));
+        }
+        const eleven = await view();
+        expect(eleven?.sameOrderHandovers.map((h) => h.trackingNo)).toEqual(mine.slice(1).map((m) => m.trackingNo));
+        expect(eleven?.sameOrderHandoversTruncated).toBe(true);
+        expect(eleven?.sameOrderHandovers.some((h) => theirNos.has(h.trackingNo))).toBe(false);
       });
     });
   });

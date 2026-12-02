@@ -20,10 +20,14 @@ function uuidArray(ids: string[]) {
  */
 @Injectable()
 export class ConsignmentHandoverViewReader implements ConsignmentHandoverViews {
-  async forPage(tx: DbTx, pages: ReadonlyMap<string, string[]>): Promise<ConsignmentHandoverViewFacts> {
+  async forPage(
+    tx: DbTx,
+    holderId: string,
+    pages: ReadonlyMap<string, string[]>,
+  ): Promise<ConsignmentHandoverViewFacts> {
     const shipmentIds = [...pages.keys()];
     if (shipmentIds.length === 0) return { own: [], sameOrder: new Map() };
-    return { own: await this.ownLatest(tx, shipmentIds), sameOrder: await this.sameOrder(tx, pages) };
+    return { own: await this.ownLatest(tx, shipmentIds), sameOrder: await this.sameOrder(tx, holderId, pages) };
   }
 
   /** 페이지 상자의 (상자, 출고)마다 가장 늦은 기록. 같은 시각이면 먼저 받은 것. 알린 시각, 기록 순으로 준다 */
@@ -55,9 +59,12 @@ export class ConsignmentHandoverViewReader implements ConsignmentHandoverViews {
   /**
    * 페이지 상자마다, 그 상자 판매주문을 다른 상자 번호로 알린 기록 — (다른 상자, 출고)마다 가장 늦은 것을
    * 늦은 순으로 상한 + 1 줄까지 읽는다. 넘치면 가장 늦은 상한 줄만 남기고 truncated 를 켠다.
+   * 다른 상자는 이 화주의 순수 상자(출고주문이 전부 이 화주의 3pl — 판정의 섞임 규칙과 같다)만 센다. 상한보다 먼저 걸러야
+   * 다른 화주 기록이 자리를 차지해 이 화주 기록이 밀려나지 않는다.
    */
   private async sameOrder(
     tx: DbTx,
+    holderId: string,
     pages: ReadonlyMap<string, string[]>,
   ): Promise<Map<string, ConsignmentSameOrderSlice>> {
     const pairs = [...pages].flatMap(([shipmentId, orders]) => orders.map((o) => [shipmentId, o] as const));
@@ -80,6 +87,17 @@ export class ConsignmentHandoverViewReader implements ConsignmentHandoverViews {
           FROM page
           JOIN consignment_waybill_handover_orders ho ON ho.sales_order_id = page.sales_order_id
           JOIN consignment_waybill_handovers h ON h.id = ho.handover_id AND h.shipment_id <> page.for_shipment_id
+         WHERE EXISTS (
+                 SELECT 1 FROM shipment_lines sl
+                   JOIN fulfillment_order_items foi ON foi.id = sl.fulfillment_order_item_id
+                   JOIN fulfillment_orders fo ON fo.id = foi.fulfillment_order_id
+                  WHERE sl.shipment_id = h.shipment_id)
+           AND NOT EXISTS (
+                 SELECT 1 FROM shipment_lines sl
+                   JOIN fulfillment_order_items foi ON foi.id = sl.fulfillment_order_item_id
+                   JOIN fulfillment_orders fo ON fo.id = foi.fulfillment_order_id
+                  WHERE sl.shipment_id = h.shipment_id
+                    AND (fo.owner_id IS DISTINCT FROM ${holderId}::uuid OR fo.fulfillment_mode::text IS DISTINCT FROM '3pl'))
          ORDER BY page.for_shipment_id, h.shipment_id, h.dispatch_attempt_id, h.handed_over_at DESC, h.id
       ),
       ranked AS (
