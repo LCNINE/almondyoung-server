@@ -1,0 +1,604 @@
+import { randomUUID } from 'crypto';
+import { and, eq, ne } from 'drizzle-orm';
+import { DbService } from '@app/db';
+import { createCheckpointsForTesting } from '@app/authorization';
+import { ConflictError } from '@app/shared';
+import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
+import { inRollbackTx, makeDb } from '../../fulfillment/services/__support__';
+import { canonicalFulfillmentRequestHash } from '../../fulfillment/services/fulfillment-command.service';
+import {
+  PrintInProductionError,
+  PrintOrderCancellationManager,
+} from '../../print-order/services/print-order-cancellation.manager';
+import { CHANNEL_CANCEL_REQUEST_REASON } from '../../sales-order/channel-cancel-request/channel-cancel-request.types';
+import {
+  markLineShipped,
+  seedChannelOrder,
+  wireCancelRequest,
+} from '../../sales-order/channel-cancel-request/__support__/cancel-request.fixtures';
+import { wireOrderEdit } from '../__support__/order-edit-wiring';
+import { OrderEditTargetReader } from '../order-edit-target.reader';
+import type { ApplyContext, OrderEditInputOf } from '../order-edit.types';
+import { CancelEditHandler } from './cancel.handler';
+
+const DATABASE_URL = process.env.DATABASE_URL;
+const describeIfDb = DATABASE_URL ? describe : describe.skip;
+
+/** 취소·편집에 출고 재개방까지 — 기본 권한 사본에서 master 는 카탈로그 전부라 커널의 판정도 지난다 */
+const MASTER = { id: randomUUID(), roles: ['master'] };
+/** 취소·편집만 — 출고 재개방이 없다 */
+const CS = { id: randomUUID(), roles: ['cs'] };
+const REASON = { reason: '고객이 전화로 취소를 원함' } as const;
+const INTENT_ID = 'intent-order-edit-cancel-it';
+const TOTAL = 3000;
+
+type CancelEdit = OrderEditInputOf<'cancel'>;
+
+/** 운영처럼 트랜잭션을 여는 dbService — 바깥 롤백 트랜잭션 안의 savepoint */
+function savepointDbService(tx: DbTx): DbService<typeof wmsSchema> {
+  return {
+    db: tx,
+    run: <T>(fn: (trx: DbTx) => Promise<T>, provided?: DbTx): Promise<T> =>
+      provided ? fn(provided) : tx.transaction((savepoint) => fn(savepoint as unknown as DbTx)),
+  } as unknown as DbService<typeof wmsSchema>;
+}
+
+describeIfDb('CancelEditHandler', () => {
+  jest.setTimeout(120_000);
+  const { sql: client, db } = makeDb(DATABASE_URL as string);
+  afterAll(async () => {
+    await client.end();
+  });
+
+  const checkpoints = createCheckpointsForTesting({
+    master: ['order.order.edit', 'order.order.cancel', 'fulfillment.shipment.reopen'],
+    cs: ['order.order.edit', 'order.order.cancel'],
+  });
+
+  let printGate: jest.SpyInstance;
+  beforeEach(() => {
+    // 인쇄 업체(와우프레스) 호출 — 인쇄 행이 없으면 할 일이 없다는 결과
+    printGate = jest
+      .spyOn(PrintOrderCancellationManager.prototype, 'cancelForOrder')
+      .mockResolvedValue({ vendorCancelled: [], locallyCancelled: [] });
+  });
+  afterEach(() => {
+    printGate.mockRestore();
+  });
+
+  function wire(tx: DbTx) {
+    const w = wireCancelRequest(tx);
+    const targets = new OrderEditTargetReader();
+    const handler = new CancelEditHandler(w.cancellation, w.reader, w.salesOrders, targets);
+    const { manager } = wireOrderEdit(savepointDbService(tx), [handler], checkpoints);
+    return { w, handler, manager, targets };
+  }
+
+  /** core 가 돈을 쥔 수기 주문(3pl) — 결제 intent·총액이 있다 */
+  async function seedManualOrder(tx: DbTx, w: ReturnType<typeof wireCancelRequest>, withFo = false) {
+    const seed = await seedChannelOrder(tx, w, { withFo, salesChannel: '3pl' });
+    await tx
+      .update(wmsTables.salesOrders)
+      .set({ walletIntentId: INTENT_ID, totalAmount: TOTAL })
+      .where(eq(wmsTables.salesOrders.id, seed.salesOrderId));
+    return seed;
+  }
+
+  /** `shipment-planning.integration.spec.ts` 의 `seedWaybill` 과 같은 insert */
+  async function seedWaybill(tx: DbTx, shipmentId: string) {
+    const [shipment] = await tx.select().from(wmsTables.shipments).where(eq(wmsTables.shipments.id, shipmentId));
+    await tx.insert(wmsTables.waybills).values({
+      shipmentId,
+      source: 'manual',
+      carrier: 'HANJIN',
+      status: 'registered',
+      trackingNo: `cancel-tracking-${shipmentId}`,
+      manifestVersion: shipment.manifestVersion,
+      recipientHash: canonicalFulfillmentRequestHash(shipment.recipientSnapshot),
+    });
+  }
+
+  async function amendmentsOf(tx: DbTx, salesOrderId: string) {
+    return tx
+      .select()
+      .from(wmsTables.salesOrderAmendments)
+      .where(eq(wmsTables.salesOrderAmendments.salesOrderId, salesOrderId));
+  }
+
+  async function cancelRequestsOf(tx: DbTx, salesOrderId: string) {
+    return tx
+      .select()
+      .from(wmsTables.salesOrderAmendments)
+      .where(
+        and(
+          eq(wmsTables.salesOrderAmendments.salesOrderId, salesOrderId),
+          eq(wmsTables.salesOrderAmendments.reasonCode, CHANNEL_CANCEL_REQUEST_REASON),
+        ),
+      );
+  }
+
+  async function gatewayRowsOf(tx: DbTx, salesOrderId: string) {
+    return tx
+      .select()
+      .from(wmsTables.salesOrderAmendments)
+      .where(
+        and(
+          eq(wmsTables.salesOrderAmendments.salesOrderId, salesOrderId),
+          eq(wmsTables.salesOrderAmendments.origin, 'operator'),
+          ne(wmsTables.salesOrderAmendments.reasonCode, CHANNEL_CANCEL_REQUEST_REASON),
+        ),
+      );
+  }
+
+  async function cancellationsOf(tx: DbTx, salesOrderId: string) {
+    return tx
+      .select()
+      .from(wmsTables.salesOrderCancellations)
+      .where(eq(wmsTables.salesOrderCancellations.salesOrderId, salesOrderId));
+  }
+
+  async function linksFrom(tx: DbTx, amendmentId: string) {
+    return tx.select().from(wmsTables.businessLinks).where(eq(wmsTables.businessLinks.sourceId, amendmentId));
+  }
+
+  async function refundLinksOf(tx: DbTx, salesOrderId: string) {
+    return tx
+      .select()
+      .from(wmsTables.businessLinks)
+      .where(
+        and(
+          eq(wmsTables.businessLinks.sourceId, salesOrderId),
+          eq(wmsTables.businessLinks.relationName, 'cancellation_linked_wallet_refund'),
+        ),
+      );
+  }
+
+  async function commandRowsOf(tx: DbTx, idempotencyKey: string) {
+    return tx
+      .select()
+      .from(wmsTables.fulfillmentCommandRequests)
+      .where(
+        and(
+          eq(wmsTables.fulfillmentCommandRequests.commandType, 'order_edit.apply'),
+          eq(wmsTables.fulfillmentCommandRequests.idempotencyKey, idempotencyKey),
+        ),
+      );
+  }
+
+  async function orderStatusOf(tx: DbTx, salesOrderId: string): Promise<string> {
+    const [row] = await tx
+      .select({ status: wmsTables.salesOrders.status })
+      .from(wmsTables.salesOrders)
+      .where(eq(wmsTables.salesOrders.id, salesOrderId));
+    return row.status;
+  }
+
+  async function codeOf(outcome: Promise<unknown>): Promise<string> {
+    const error: unknown = await outcome.then(
+      () => {
+        throw new Error('거절될 줄 알았는데 끝났다');
+      },
+      (caught: unknown) => caught,
+    );
+    if (!(error instanceof ConflictError)) throw error;
+    expect(error.getHttpStatus()).toBe(409);
+    return error.getErrorCode();
+  }
+
+  function texts(effects: { text: string }[]): string[] {
+    return effects.map((effect) => effect.text);
+  }
+
+  function ctxOf(salesOrderId: string, kernelKey: string): ApplyContext {
+    return {
+      salesOrderId,
+      actor: MASTER,
+      reason: REASON.reason,
+      reasonCode: null,
+      note: null,
+      requestChannel: null,
+      csCaseId: null,
+      kernelKey,
+    };
+  }
+
+  it('cancels a medusa order and keeps the kernel request row as the record', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, manager } = wire(tx);
+      const seed = await seedChannelOrder(tx, w, { withFo: false });
+      const edit: CancelEdit = { kind: 'cancel', cancelReason: 'CUSTOMER_REQUEST' };
+
+      const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(seen.allowed).toBe(true);
+      expect(texts(seen.effects)).toContain('결제한 수단으로 자동 환불됩니다. 따로 계좌이체하지 마세요');
+
+      const result = await manager.apply(
+        { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        'cancel-medusa-full',
+        MASTER,
+      );
+
+      const [request, ...others] = await cancelRequestsOf(tx, seed.salesOrderId);
+      expect(others).toHaveLength(0);
+      expect(result.status).toBe('settling');
+      expect(result.amendmentId).toBe(request.id);
+      expect(request.createdBy).toBe(MASTER.id);
+      expect(await gatewayRowsOf(tx, seed.salesOrderId)).toHaveLength(0);
+      expect(result.effects).toEqual(seen.effects);
+    });
+  });
+
+  it('reduces a medusa line quantity', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, manager } = wire(tx);
+      const seed = await seedChannelOrder(tx, w, { withFo: false });
+      const edit: CancelEdit = {
+        kind: 'cancel',
+        cancelReason: 'ADMIN_REQUEST',
+        lines: [{ salesOrderLineId: seed.lineIds[0], quantity: 1 }],
+      };
+
+      const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(seen.allowed).toBe(true);
+      await manager.apply(
+        { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        'cancel-medusa-partial',
+        MASTER,
+      );
+
+      const [request] = await cancelRequestsOf(tx, seed.salesOrderId);
+      expect(request.deltas).toEqual([
+        {
+          type: 'cancel_line',
+          salesOrderLineId: seed.lineIds[0],
+          channelOrderItemId: seed.lines[0].item,
+          quantity: 1,
+        },
+      ]);
+      expect(await orderStatusOf(tx, seed.salesOrderId)).toBe('confirmed');
+    });
+  });
+
+  it('passes an already refunded amount to the medusa partial cancel', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, manager } = wire(tx);
+      const seed = await seedChannelOrder(tx, w, { withFo: false });
+      const edit: CancelEdit = {
+        kind: 'cancel',
+        cancelReason: 'ADMIN_REQUEST',
+        lines: [{ salesOrderLineId: seed.lineIds[0], quantity: 1 }],
+        alreadyRefundedAmount: 1000,
+      };
+
+      const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(texts(seen.effects)).toContain('이미 돌려준 1,000원은 자동 환불에서 뺍니다');
+      await manager.apply(
+        { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        'cancel-medusa-refunded',
+        MASTER,
+      );
+
+      const [request] = await cancelRequestsOf(tx, seed.salesOrderId);
+      expect(request.metadata).toMatchObject({ request: { command: { alreadyRefundedAmount: 1000 } } });
+    });
+  });
+
+  it('refuses an already refunded amount on a manual order', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, manager } = wire(tx);
+      const seed = await seedManualOrder(tx, w);
+      const edit: CancelEdit = {
+        kind: 'cancel',
+        cancelReason: 'ADMIN_REQUEST',
+        lines: [{ salesOrderLineId: seed.lineIds[0], quantity: 1 }],
+        alreadyRefundedAmount: 1000,
+      };
+
+      const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(seen.allowed).toBe(false);
+      expect(seen.refusal).toEqual({
+        code: 'ORDER_EDIT_BLOCKED',
+        message: '이미 돌려준 금액은 자사몰 주문의 수량 줄이기에만 적을 수 있습니다',
+      });
+    });
+  });
+
+  it('cancels part of a manual order and records it in the same line shape', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, manager } = wire(tx);
+      const seed = await seedManualOrder(tx, w);
+      const edit: CancelEdit = {
+        kind: 'cancel',
+        cancelReason: 'ADMIN_REQUEST',
+        lines: [{ salesOrderLineId: seed.lineIds[0], quantity: 1 }],
+      };
+
+      const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(seen.allowed).toBe(true);
+      expect(texts(seen.effects).some((text) => /^송금 대기 [\d,]+원\(추정\)이 남습니다/.test(text))).toBe(true);
+
+      const result = await manager.apply(
+        { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        'cancel-manual-partial',
+        MASTER,
+      );
+
+      const rows = await gatewayRowsOf(tx, seed.salesOrderId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ id: result.amendmentId, status: 'applied', createdBy: MASTER.id });
+      expect(rows[0].deltas).toEqual([
+        {
+          type: 'cancel_line',
+          salesOrderLineId: seed.lineIds[0],
+          channelOrderItemId: seed.lines[0].item,
+          quantity: 1,
+        },
+      ]);
+      expect(result.status).toBe('applied');
+      const [cancellation, ...more] = await cancellationsOf(tx, seed.salesOrderId);
+      expect(more).toHaveLength(0);
+      const links = await linksFrom(tx, result.amendmentId);
+      expect(links).toEqual([
+        expect.objectContaining({
+          targetType: 'order_cancellation',
+          targetId: cancellation.id,
+          relationName: 'applied_by',
+        }),
+      ]);
+      const refunds = await refundLinksOf(tx, seed.salesOrderId);
+      expect(refunds).toHaveLength(1);
+      expect(refunds[0].metadata).toMatchObject({ refundStatus: 'manual_pending' });
+    });
+  });
+
+  it('refuses a full manual cancel after something shipped', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, manager } = wire(tx);
+      const seed = await seedManualOrder(tx, w, true);
+      await markLineShipped(tx, seed.lineIds[0], 1);
+      const edit: CancelEdit = { kind: 'cancel', cancelReason: 'ADMIN_REQUEST' };
+
+      const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(seen.allowed).toBe(false);
+      expect(seen.refusal?.code).toBe('ORDER_EDIT_BLOCKED');
+      expect(seen.refusal?.message).toMatch(/수량 줄이기|부분 취소/);
+    });
+  });
+
+  it('refuses a marketplace order with the seller center message', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, manager } = wire(tx);
+      const seed = await seedChannelOrder(tx, w, { withFo: false, salesChannel: 'naver' });
+      const edit: CancelEdit = { kind: 'cancel', cancelReason: 'CUSTOMER_REQUEST' };
+
+      const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(seen.allowed).toBe(false);
+      expect(seen.refusal?.code).toBe('ORDER_EDIT_BLOCKED');
+      expect(seen.refusal?.message).toContain('판매자센터');
+      expect(await amendmentsOf(tx, seed.salesOrderId)).toHaveLength(0);
+      expect(await cancellationsOf(tx, seed.salesOrderId)).toHaveLength(0);
+    });
+  });
+
+  it('refuses a line of another order', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, manager } = wire(tx);
+      const seed = await seedChannelOrder(tx, w, { withFo: false });
+      const other = await seedChannelOrder(tx, w, { withFo: false });
+      const edit: CancelEdit = {
+        kind: 'cancel',
+        cancelReason: 'ADMIN_REQUEST',
+        lines: [{ salesOrderLineId: other.lineIds[0], quantity: 1 }],
+      };
+
+      const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(seen.refusal).toEqual({ code: 'ORDER_EDIT_TARGET_NOT_IN_ORDER', message: '이 주문의 상품 줄이 아닙니다' });
+    });
+  });
+
+  it('refuses the same line twice', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, manager } = wire(tx);
+      const seed = await seedChannelOrder(tx, w, { withFo: false });
+      const edit: CancelEdit = {
+        kind: 'cancel',
+        cancelReason: 'ADMIN_REQUEST',
+        lines: [
+          { salesOrderLineId: seed.lineIds[0], quantity: 1 },
+          { salesOrderLineId: seed.lineIds[0], quantity: 1 },
+        ],
+      };
+
+      const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(seen.refusal).toEqual({ code: 'ORDER_EDIT_BLOCKED', message: '같은 줄을 두 번 골랐습니다' });
+    });
+  });
+
+  it('refuses when the print vendor is in production', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, manager } = wire(tx);
+      const seed = await seedChannelOrder(tx, w, { withFo: false });
+      await tx.insert(wmsTables.printOrders).values({
+        salesOrderId: seed.salesOrderId,
+        salesOrderLineId: seed.lineIds[0],
+        almondDesignId: randomUUID(),
+        status: 'pending',
+      });
+      const edit: CancelEdit = {
+        kind: 'cancel',
+        cancelReason: 'ADMIN_REQUEST',
+        lines: [{ salesOrderLineId: seed.lineIds[0], quantity: 1 }],
+      };
+
+      const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(seen.allowed).toBe(true);
+      expect(texts(seen.effects)).toContain(
+        '인쇄물 1건을 업체에서 먼저 취소합니다 — 제작에 들어갔으면 취소가 거절됩니다',
+      );
+
+      printGate.mockRejectedValue(new PrintInProductionError());
+      const outcome = manager.apply(
+        { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        'cancel-print-refused',
+        MASTER,
+      );
+      expect(await codeOf(outcome)).toBe('ORDER_EDIT_BLOCKED');
+      expect(await commandRowsOf(tx, 'cancel-print-refused')).toHaveLength(0);
+      expect(await cancelRequestsOf(tx, seed.salesOrderId)).toHaveLength(0);
+      expect(await cancellationsOf(tx, seed.salesOrderId)).toHaveLength(0);
+      expect(await orderStatusOf(tx, seed.salesOrderId)).toBe('confirmed');
+    });
+  });
+
+  it('needs reopen to cancel a manual order with a box in work', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, manager, targets } = wire(tx);
+      const seed = await seedManualOrder(tx, w, true);
+      const [box, ...moreBoxes] = await targets.liveShipmentsOfOrder(tx, seed.salesOrderId);
+      expect(moreBoxes).toHaveLength(0);
+      await seedWaybill(tx, box.id);
+      const edit: CancelEdit = { kind: 'cancel', cancelReason: 'ADMIN_REQUEST' };
+
+      const refused = await manager.preview(seed.salesOrderId, edit, CS);
+      expect(refused.allowed).toBe(false);
+      expect(refused.refusal?.code).toBe('ORDER_EDIT_NOT_PERMITTED');
+      expect(refused.refusal?.message).toContain('출고 재개방');
+
+      const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(seen.allowed).toBe(true);
+      expect(texts(seen.effects)).toContain('송장·작업이 걸린 상자 1개는 정리된 뒤 취소가 끝납니다(미뤄 둠)');
+
+      const result = await manager.apply(
+        { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        'cancel-manual-box-in-work',
+        MASTER,
+      );
+      expect(result.status).toBe('applied');
+      expect(await cancellationsOf(tx, seed.salesOrderId)).toHaveLength(1);
+      // 커널(수기 갈래)은 송장만 걸린 상자를 미루지 않고 그 자리에서 손질한다 — 송장을 무효로 하고 상자를 취소한다(재개방 권한으로).
+      // 배치 작업 중인 상자는 대기(recovery_required)로 미룬다. 어느 쪽이든 사람에게 재개방 권한이 있어야 한다
+      const [after] = await tx.select().from(wmsTables.shipments).where(eq(wmsTables.shipments.id, box.id));
+      const [waybill] = await tx.select().from(wmsTables.waybills).where(eq(wmsTables.waybills.shipmentId, box.id));
+      expect(after.status).toBe('canceled');
+      expect(waybill.status).toBe('voided');
+      expect(await orderStatusOf(tx, seed.salesOrderId)).toBe('cancelled');
+    });
+  });
+
+  it('needs reopen to cancel a manual order with a planned box', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, manager, targets } = wire(tx);
+      const seed = await seedManualOrder(tx, w, true);
+      const [box] = await targets.liveShipmentsOfOrder(tx, seed.salesOrderId);
+      // 작업은 없지만 계획된 상자 — 커널은 planned → draft 되돌리기를 손질로 보고 재개방 권한을 요구한다(cancel-readiness)
+      await tx.update(wmsTables.shipments).set({ status: 'planned' }).where(eq(wmsTables.shipments.id, box.id));
+      const edit: CancelEdit = { kind: 'cancel', cancelReason: 'ADMIN_REQUEST' };
+
+      const refused = await manager.preview(seed.salesOrderId, edit, CS);
+      expect(refused.refusal?.code).toBe('ORDER_EDIT_NOT_PERMITTED');
+
+      const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(seen.allowed).toBe(true);
+      expect(texts(seen.effects).some((text) => text.includes('미뤄 둠'))).toBe(false);
+      await manager.apply(
+        { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        'cancel-manual-planned',
+        MASTER,
+      );
+      expect(await orderStatusOf(tx, seed.salesOrderId)).toBe('cancelled');
+    });
+  });
+
+  it('cancels a manual order with a plain draft box without reopen', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, manager } = wire(tx);
+      const seed = await seedManualOrder(tx, w, true);
+      const edit: CancelEdit = { kind: 'cancel', cancelReason: 'ADMIN_REQUEST' };
+
+      const seen = await manager.preview(seed.salesOrderId, edit, CS);
+      expect(seen.allowed).toBe(true);
+      await manager.apply(
+        { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        'cancel-manual-draft',
+        CS,
+      );
+      expect(await orderStatusOf(tx, seed.salesOrderId)).toBe('cancelled');
+    });
+  });
+
+  it('finishes the record when the kernel already ran (medusa full)', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, handler, manager } = wire(tx);
+      const seed = await seedChannelOrder(tx, w, { withFo: false });
+      const edit: CancelEdit = { kind: 'cancel', cancelReason: 'CUSTOMER_REQUEST' };
+      const KEY = 'cancel-retry-medusa';
+      const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
+
+      // 커널만 끝났다 — 관문 기록 전에 죽었다
+      await handler.delegate(ctxOf(seed.salesOrderId, `${KEY}:cancel`), edit);
+      expect(await orderStatusOf(tx, seed.salesOrderId)).toBe('cancelled');
+
+      const result = await manager.apply(
+        { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        KEY,
+        MASTER,
+      );
+
+      const [request, ...others] = await cancelRequestsOf(tx, seed.salesOrderId);
+      expect(others).toHaveLength(0);
+      expect(result.amendmentId).toBe(request.id);
+      expect(request.createdBy).toBe(MASTER.id);
+      expect(await gatewayRowsOf(tx, seed.salesOrderId)).toHaveLength(0);
+    });
+  });
+
+  it('finishes the record when the kernel already ran (manual partial)', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, handler, manager } = wire(tx);
+      const seed = await seedManualOrder(tx, w);
+      const edit: CancelEdit = {
+        kind: 'cancel',
+        cancelReason: 'ADMIN_REQUEST',
+        lines: [{ salesOrderLineId: seed.lineIds[0], quantity: 1 }],
+      };
+      const KEY = 'cancel-retry-manual';
+      const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
+
+      await handler.delegate(ctxOf(seed.salesOrderId, `${KEY}:cancel`), edit);
+      expect(await cancellationsOf(tx, seed.salesOrderId)).toHaveLength(1);
+
+      const result = await manager.apply(
+        { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        KEY,
+        MASTER,
+      );
+
+      const rows = await gatewayRowsOf(tx, seed.salesOrderId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].id).toBe(result.amendmentId);
+      expect(await cancellationsOf(tx, seed.salesOrderId)).toHaveLength(1);
+    });
+  });
+
+  it('replays the same response for the same idempotency key', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, manager } = wire(tx);
+      const seed = await seedManualOrder(tx, w);
+      const edit: CancelEdit = {
+        kind: 'cancel',
+        cancelReason: 'ADMIN_REQUEST',
+        lines: [{ salesOrderLineId: seed.lineIds[0], quantity: 1 }],
+      };
+      const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
+      const input = { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON };
+
+      const first = await manager.apply(input, 'cancel-replay', MASTER);
+      const second = await manager.apply(input, 'cancel-replay', MASTER);
+
+      expect(second.amendmentId).toBe(first.amendmentId);
+      expect(second).toEqual(first);
+      expect(await cancellationsOf(tx, seed.salesOrderId)).toHaveLength(1);
+      expect(await gatewayRowsOf(tx, seed.salesOrderId)).toHaveLength(1);
+    });
+  });
+});

@@ -62,7 +62,7 @@ export type SettlementFailedFact = Pick<
   'requestId' | 'retryable' | 'failureCode' | 'message' | 'at'
 >;
 
-function cancelScope(
+export function cancelScope(
   lines: CancelRequestInput['lines'],
   plan: { hasShippedQuantity: boolean; leavesNothing: boolean },
   requesterKind: CancelRequester['kind'],

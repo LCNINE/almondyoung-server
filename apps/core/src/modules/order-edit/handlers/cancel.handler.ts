@@ -1,0 +1,234 @@
+import { Injectable } from '@nestjs/common';
+import { and, eq, isNull } from 'drizzle-orm';
+import type { Permission } from '@app/authorization';
+import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
+import { REQUEST_CHANNEL_CODES } from '../../fulfillment/shipment/shipment-operation-reasons';
+import { PrintInProductionError, PrintShippedError } from '../../print-order/services/print-order-cancellation.manager';
+import { calculatePartialCancellationRefund } from '../../sales-order/cancellation-refund/partial-cancellation-refund-calculator';
+import { cancelScope } from '../../sales-order/channel-cancel-request/channel-cancel-request.manager';
+import { ChannelCancelRequestReader } from '../../sales-order/channel-cancel-request/channel-cancel-request.reader';
+import type { CancelRequestLine } from '../../sales-order/channel-cancel-request/channel-cancel-request.types';
+import { errorDetail, isBadRequestRefusal } from '../../sales-order/channel-order-change/channel-change-blockers';
+import {
+  cancellationCapabilityOf,
+  sellerCenterMessage,
+} from '../../sales-order/order-cancellation/channel-cancellation-capability';
+import { OrderCancellation } from '../../sales-order/order-cancellation/order-cancellation';
+import { SalesOrdersService, type CancellationPlan } from '../../sales-order/services/sales-orders.service';
+import { OrderEditRefusedError } from '../order-edit.errors';
+import { orderEditNote } from '../order-edit.manager';
+import { CancelFacts, OrderEditTargetReader } from '../order-edit-target.reader';
+import type {
+  ApplyContext,
+  DelegatedOrderEditHandler,
+  DelegatedSettled,
+  HandlerPreview,
+  OrderEditInputOf,
+  OrderEditRefusal,
+} from '../order-edit.types';
+import { cancelEffects } from './cancel-effects';
+
+type CancelEdit = OrderEditInputOf<'cancel'>;
+
+/** 수기 주문(core 정산)에서 작업이 걸린 상자를 취소하는 사람 권한 — `cancelOutstanding` 의 대기·손질 갈래 판정 */
+const REOPEN: Permission = 'fulfillment.shipment.reopen';
+
+function blocked(message: string): { refusal: OrderEditRefusal } {
+  return { refusal: { code: 'ORDER_EDIT_BLOCKED', message } };
+}
+
+/** 커널의 «이 요청은 받을 수 없다» — 400 판정 거절과 인쇄 업체의 «멈출 수 없다». 그 밖(409 데이터 어긋남·503)은 거절이 아니다 */
+function isKernelRefusal(error: unknown): boolean {
+  return isBadRequestRefusal(error) || error instanceof PrintInProductionError || error instanceof PrintShippedError;
+}
+
+/**
+ * 편집 «취소»(발송 전 취소 · 수량 줄이기) — K7 취소 커널(`OrderCancellation.request`)에 맡기는 위임 처리기.
+ * 커널이 채널 판정 → 재전송 → 판정 → 인쇄 업체 취소(외부 HTTP) → 확정 순서를 쥐고 자기 트랜잭션을 연다. 미리보기는 커널이 요청 때
+ * 하는 판정(`planCancellation`·`cancelScope`)을 잠그지 않고 먼저 불러 한국어로 거절하고, 환불 경로를 사람 말로 보인다.
+ * 기록: 자사몰(`command`)은 커널이 쓴 취소 요청 행이 그대로 기록이고 관문은 `created_by` 만 채운다. 수기 주문(`core`)은 커널이 편집
+ * 기록을 쓰지 않으므로 관문이 같은 `cancel_line` 모양으로 한 행 쓴다. `preview`·`kernelDone`·`settle` 은 행을 잠그지 않는다.
+ */
+@Injectable()
+export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
+  readonly mode = 'delegated' as const;
+  readonly kind = 'cancel';
+  readonly permission: Permission = 'order.order.cancel';
+
+  constructor(
+    private readonly cancellation: OrderCancellation,
+    private readonly cancelRequests: ChannelCancelRequestReader,
+    private readonly salesOrders: SalesOrdersService,
+    private readonly targets: OrderEditTargetReader,
+  ) {}
+
+  async preview(tx: DbTx, salesOrderId: string, edit: CancelEdit): Promise<HandlerPreview<null>> {
+    const facts = await this.targets.cancelFacts(tx, salesOrderId);
+    const capability = cancellationCapabilityOf(facts.salesChannel);
+    const route = capability.cancel;
+    if (route === 'seller_center') return blocked(sellerCenterMessage(facts.salesChannel));
+
+    const lineById = new Map(facts.lines.map((line) => [line.id, line]));
+    if (edit.lines) {
+      const ids = edit.lines.map((line) => line.salesOrderLineId);
+      if (new Set(ids).size !== ids.length) return blocked('같은 줄을 두 번 골랐습니다');
+      // planCancellation 은 남의 줄에 500 을 던지므로 먼저 거른다
+      if (ids.some((id) => !lineById.has(id))) {
+        return { refusal: { code: 'ORDER_EDIT_TARGET_NOT_IN_ORDER', message: '이 주문의 상품 줄이 아닙니다' } };
+      }
+    }
+    if (edit.alreadyRefundedAmount !== undefined && !capability.acceptsAlreadyRefundedOffset) {
+      return blocked('이미 돌려준 금액은 자사몰 주문의 수량 줄이기에만 적을 수 있습니다');
+    }
+
+    let plan: CancellationPlan;
+    try {
+      plan = await this.salesOrders.planCancellation(salesOrderId, edit.lines, tx);
+    } catch (error) {
+      if (isBadRequestRefusal(error)) return blocked(errorDetail(error));
+      throw error;
+    }
+    const { scope, convertedFromFull } = cancelScope(edit.lines, plan, 'operator');
+    if (edit.alreadyRefundedAmount !== undefined && scope === 'full') {
+      return blocked('이미 돌려준 금액은 일부 취소에만 적을 수 있습니다 — 전체 취소는 남은 결제 금액이 환불됩니다');
+    }
+    if (route === 'core' && !edit.lines && plan.hasShippedQuantity) {
+      return blocked('이미 나간 상품이 있어 주문 전체를 취소할 수 없습니다. 수량 줄이기로 남은 것만 취소하세요');
+    }
+    if (
+      route === 'command' &&
+      scope === 'partial' &&
+      plan.lines.some((line) => !lineById.get(line.salesOrderLineId)?.channelOrderItemId)
+    ) {
+      return blocked('채널 줄 번호가 없는 상품은 자사몰에 취소를 요청할 수 없습니다');
+    }
+
+    const planLines = [...plan.lines].sort((a, b) =>
+      a.salesOrderLineId < b.salesOrderLineId ? -1 : a.salesOrderLineId > b.salesOrderLineId ? 1 : 0,
+    );
+    const planLineIds = new Set(planLines.map((line) => line.salesOrderLineId));
+    const printLineIds = await this.targets.livePrintLineIds(tx, salesOrderId);
+    // 커널의 인쇄 gate 는 요청의 줄로 부른다 — 줄이 없으면(전체) 주문의 인쇄 전부
+    const livePrints = edit.lines ? printLineIds.filter((id) => planLineIds.has(id)).length : printLineIds.length;
+    const boxes = await this.targets.liveShipmentsOfLines(tx, [...planLineIds]);
+    let boxesInWork = 0;
+    // 커널(`cancelOutstanding`)이 사람에게 재개방을 묻지 않는 상자는 손질 없는 작성 중 상자뿐이다 — 작업이 걸린 상자(대기·손질)와
+    // 계획된 상자(planned → draft 되돌리기도 손질, cancel-readiness)는 묻는다. 효과의 «미뤄 둠»은 작업이 걸린 상자만 센다
+    let needsReopen = false;
+    for (const box of boxes) {
+      const inWork = box.status === 'recovery_required' || (await this.targets.boxWorkRefusal(tx, box.id)) !== null;
+      if (inWork) boxesInWork++;
+      if (inWork || box.status !== 'draft') needsReopen = true;
+    }
+    const versions = await this.targets.shipmentVersions(
+      tx,
+      boxes.map((box) => box.id),
+    );
+    const order = await this.targets.orderState(tx, salesOrderId);
+
+    return {
+      refusal: null,
+      fingerprint: {
+        status: order?.status ?? null,
+        scope,
+        lines: planLines,
+        prints: printLineIds,
+        boxes: versions.map((box) => [box.id, box.status, box.manifestVersion, box.reservationVersion]),
+      },
+      effects: cancelEffects({
+        route,
+        scope,
+        convertedFromFull,
+        lines: planLines.map((line) => ({
+          productName: lineById.get(line.salesOrderLineId)?.productName ?? line.salesOrderLineId,
+          quantity: line.quantity,
+        })),
+        alreadyRefundedAmount: edit.alreadyRefundedAmount ?? null,
+        coreEstimate: route === 'core' && scope === 'partial' ? coreEstimateOf(facts, planLines) : null,
+        livePrints,
+        boxesInWork,
+      }),
+      // 수기 갈래는 상자 취소를 사람 권한으로 한다. 자사몰 갈래는 커널이 시스템 행위자로 상자를 취소한다
+      permissions: route === 'core' && needsReopen ? [REOPEN] : [],
+      plan: null,
+    };
+  }
+
+  async kernelDone(tx: DbTx, salesOrderId: string, kernelKey: string): Promise<boolean> {
+    const route = await this.routeOf(tx, salesOrderId);
+    if (route === 'command') return (await this.cancelRequests.findBySourceKey(salesOrderId, kernelKey, tx)) !== null;
+    if (route === 'core') return (await this.targets.coreCancellationOfKey(tx, salesOrderId, kernelKey)) !== null;
+    return false;
+  }
+
+  async delegate(ctx: ApplyContext, edit: CancelEdit): Promise<void> {
+    const requestChannel = REQUEST_CHANNEL_CODES.find((code) => code === ctx.requestChannel);
+    const reasonDetail = orderEditNote(ctx.reason, ctx.note);
+    try {
+      // 결과는 쓰지 않는다 — 기록은 settle 이 DB 에서 읽는다(재시도 갈래와 한 길)
+      await this.cancellation.request({
+        requester: { kind: 'operator', actorId: ctx.actor.id },
+        actorRoles: ctx.actor.roles,
+        salesOrderId: ctx.salesOrderId,
+        sourceKey: ctx.kernelKey,
+        reasonCode: edit.cancelReason,
+        ...(reasonDetail ? { reasonDetail } : {}),
+        ...(requestChannel ? { requestChannel } : {}),
+        ...(edit.lines ? { lines: edit.lines } : {}),
+        ...(edit.alreadyRefundedAmount !== undefined ? { alreadyRefundedAmount: edit.alreadyRefundedAmount } : {}),
+      });
+    } catch (error) {
+      if (isKernelRefusal(error)) {
+        throw new OrderEditRefusedError({ code: 'ORDER_EDIT_BLOCKED', message: errorDetail(error) });
+      }
+      throw error;
+    }
+  }
+
+  async settle(tx: DbTx, ctx: ApplyContext): Promise<DelegatedSettled> {
+    const route = await this.routeOf(tx, ctx.salesOrderId);
+    if (route === 'command') {
+      const row = await this.cancelRequests.findBySourceKey(ctx.salesOrderId, ctx.kernelKey, tx);
+      if (!row) throw new Error('cancel kernel left no result for key');
+      // 커널 행이 곧 기록이다(설계 §5.3) — 행위자는 metadata.request.requestedBy 에만 있어 관문이 created_by 를 채운다
+      await tx
+        .update(wmsTables.salesOrderAmendments)
+        .set({ createdBy: ctx.actor.id })
+        .where(and(eq(wmsTables.salesOrderAmendments.id, row.id), isNull(wmsTables.salesOrderAmendments.createdBy)));
+      return { amendmentId: row.id, status: row.status, deltas: [], links: [], relatedOrders: [], effects: [] };
+    }
+    const cancellation = await this.targets.coreCancellationOfKey(tx, ctx.salesOrderId, ctx.kernelKey);
+    if (!cancellation) throw new Error('cancel kernel left no result for key');
+    const deltas: CancelRequestLine[] = cancellation.lines.map((line) => ({
+      type: 'cancel_line',
+      salesOrderLineId: line.salesOrderLineId,
+      channelOrderItemId: line.channelOrderItemId,
+      quantity: line.quantity,
+    }));
+    return {
+      amendmentId: null,
+      status: 'applied',
+      deltas,
+      links: [{ targetType: 'order_cancellation', targetId: cancellation.id, relationName: 'applied_by' }],
+      relatedOrders: [],
+      effects: [],
+    };
+  }
+
+  private async routeOf(tx: DbTx, salesOrderId: string): Promise<'command' | 'seller_center' | 'core'> {
+    const facts = await this.targets.cancelFacts(tx, salesOrderId);
+    return cancellationCapabilityOf(facts.salesChannel).cancel;
+  }
+}
+
+/** 수기 주문 일부 취소의 환불 추정액 — 커널의 환불 방침(`CancellationRefundManager.effectFor`)과 같은 계산기·같은 값 */
+function coreEstimateOf(facts: CancelFacts, cancelledLines: CancellationPlan['lines']): number {
+  return calculatePartialCancellationRefund({
+    salesChannel: facts.salesChannel,
+    walletIntentId: facts.walletIntentId,
+    totalAmount: facts.totalAmount,
+    shippingFee: facts.shippingFee,
+    allOrderLines: facts.lines.map((line) => ({ id: line.id, quantity: line.quantity, unitPrice: line.unitPrice })),
+    cancelledLines,
+  }).refundEstimateAmount;
+}

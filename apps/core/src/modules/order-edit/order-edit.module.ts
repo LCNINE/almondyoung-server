@@ -7,6 +7,7 @@ import { OrderEditManager } from './order-edit.manager';
 import { OrderEditService } from './order-edit.service';
 import { OrderEditTargetReader } from './order-edit-target.reader';
 import { AllocationTierEditHandler } from './handlers/allocation-tier.handler';
+import { CancelEditHandler } from './handlers/cancel.handler';
 import { ConsolidateEditHandler } from './handlers/consolidate.handler';
 import { DirectDeliveryEditHandler } from './handlers/direct-delivery.handler';
 import {
@@ -33,6 +34,7 @@ import { ORDER_EDIT_HANDLERS, OrderEditHandler } from './order-edit.types';
     DirectDeliveryReturnEditHandler,
     RecipientEditHandler,
     ConsolidateEditHandler,
+    CancelEditHandler,
     {
       provide: ORDER_EDIT_HANDLERS,
       useFactory: (...handlers: OrderEditHandler[]) => handlers,
@@ -46,6 +48,7 @@ import { ORDER_EDIT_HANDLERS, OrderEditHandler } from './order-edit.types';
         DirectDeliveryReturnEditHandler,
         RecipientEditHandler,
         ConsolidateEditHandler,
+        CancelEditHandler,
       ],
     },
     OrderEditTargetReader,
