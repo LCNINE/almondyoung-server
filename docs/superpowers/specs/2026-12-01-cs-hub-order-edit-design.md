@@ -131,7 +131,7 @@ CS 가 고객에게 연락해 셋 중 하나를 고르게 한다.
 ### 5.1 모듈 자리
 
 - 새 모듈 `apps/core/src/modules/order-edit/`(이름은 빌더가 다듬어도 된다). 판매주문·출고 둘 다에 걸치는 **이음매(seam)** 다.
-  CLAUDE.md 의 «Cross-BC seam» 규칙을 따른다: `DbService<MergedSchema>` 를 선언하는 몇 안 되는 서비스 중 하나가 되고, 그 사실을 짧은 목록에 올린다.
+  판매주문·출고 표가 모두 `wmsSchema` 안에 있어 관문은 `DbService<typeof wmsSchema>` 하나로 충분하다(`DbService<MergedSchema>` 이음매 목록에 오르지 않는다).
 - 계층은 저장소 규칙 그대로: Controller → Service(2~3줄) → 편집 종류별 Manager → 기존 커널.
 - 관문 자체는 테이블을 거의 직접 쓰지 않는다. 직접 쓰는 것은 편집 기록(§5.3)과 CS 메모(§5.5)뿐이다.
 
