@@ -32,6 +32,8 @@ export type OrderEditInput =
       carrier?: Carrier;
       trackingNo?: string;
     }
+  | { kind: 'direct_delivery_dispatch'; shipmentId: string; carrier: Carrier; trackingNo: string }
+  | { kind: 'direct_delivery_return'; shipmentId: string }
   | { kind: 'recipient'; recipientSnapshot?: AddressInput; entrancePassword?: string }
   | { kind: 'consolidate'; shipmentId: string; withShipmentIds: string[] };
 export type OrderEditKind = OrderEditInput['kind'];

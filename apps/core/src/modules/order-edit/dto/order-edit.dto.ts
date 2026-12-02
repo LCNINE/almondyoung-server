@@ -33,6 +33,8 @@ export const ORDER_EDIT_KINDS = [
   'split_unreserved',
   'split',
   'direct_delivery',
+  'direct_delivery_dispatch',
+  'direct_delivery_return',
   'recipient',
   'consolidate',
 ] as const;
@@ -160,6 +162,36 @@ export class DirectDeliveryEditDto extends OrderEditInputBaseDto {
   trackingNo?: string;
 }
 
+export class DirectDeliveryDispatchEditDto extends OrderEditInputBaseDto {
+  @ApiProperty({ enum: ['direct_delivery_dispatch'] })
+  @IsIn(['direct_delivery_dispatch'])
+  declare kind: 'direct_delivery_dispatch';
+
+  @ApiProperty({ description: '공급처 상자' })
+  @IsUUID()
+  shipmentId: string;
+
+  @ApiProperty({ enum: carrierEnum.enumValues })
+  @IsIn(carrierEnum.enumValues)
+  carrier: Carrier;
+
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  trackingNo: string;
+}
+
+export class DirectDeliveryReturnEditDto extends OrderEditInputBaseDto {
+  @ApiProperty({ enum: ['direct_delivery_return'] })
+  @IsIn(['direct_delivery_return'])
+  declare kind: 'direct_delivery_return';
+
+  @ApiProperty({ description: '창고로 되돌릴 공급처 상자' })
+  @IsUUID()
+  shipmentId: string;
+}
+
 export class RecipientEditDto extends OrderEditInputBaseDto {
   @ApiProperty({ enum: ['recipient'] })
   @IsIn(['recipient'])
@@ -203,6 +235,8 @@ export type OrderEditInputDto =
   | SplitUnreservedEditDto
   | SplitEditDto
   | DirectDeliveryEditDto
+  | DirectDeliveryDispatchEditDto
+  | DirectDeliveryReturnEditDto
   | RecipientEditDto
   | ConsolidateEditDto;
 
@@ -215,6 +249,8 @@ const EDIT_TYPE_OPTIONS: TypeOptions = {
       { value: SplitUnreservedEditDto, name: 'split_unreserved' },
       { value: SplitEditDto, name: 'split' },
       { value: DirectDeliveryEditDto, name: 'direct_delivery' },
+      { value: DirectDeliveryDispatchEditDto, name: 'direct_delivery_dispatch' },
+      { value: DirectDeliveryReturnEditDto, name: 'direct_delivery_return' },
       { value: RecipientEditDto, name: 'recipient' },
       { value: ConsolidateEditDto, name: 'consolidate' },
     ],
@@ -228,6 +264,8 @@ const EDIT_TYPE_OPTIONS: TypeOptions = {
   SplitUnreservedEditDto,
   SplitEditDto,
   DirectDeliveryEditDto,
+  DirectDeliveryDispatchEditDto,
+  DirectDeliveryReturnEditDto,
   RecipientEditDto,
   ConsolidateEditDto,
 )
@@ -244,6 +282,8 @@ export class OrderEditPreviewRequestDto {
       { $ref: getSchemaPath(SplitUnreservedEditDto) },
       { $ref: getSchemaPath(SplitEditDto) },
       { $ref: getSchemaPath(DirectDeliveryEditDto) },
+      { $ref: getSchemaPath(DirectDeliveryDispatchEditDto) },
+      { $ref: getSchemaPath(DirectDeliveryReturnEditDto) },
       { $ref: getSchemaPath(RecipientEditDto) },
       { $ref: getSchemaPath(ConsolidateEditDto) },
     ],
@@ -261,6 +301,8 @@ export class OrderEditPreviewRequestDto {
   SplitUnreservedEditDto,
   SplitEditDto,
   DirectDeliveryEditDto,
+  DirectDeliveryDispatchEditDto,
+  DirectDeliveryReturnEditDto,
   RecipientEditDto,
   ConsolidateEditDto,
 )
@@ -283,6 +325,8 @@ export class OrderEditApplyRequestDto extends ShipmentCommandReasonDto {
       { $ref: getSchemaPath(SplitUnreservedEditDto) },
       { $ref: getSchemaPath(SplitEditDto) },
       { $ref: getSchemaPath(DirectDeliveryEditDto) },
+      { $ref: getSchemaPath(DirectDeliveryDispatchEditDto) },
+      { $ref: getSchemaPath(DirectDeliveryReturnEditDto) },
       { $ref: getSchemaPath(RecipientEditDto) },
       { $ref: getSchemaPath(ConsolidateEditDto) },
     ],

@@ -1,16 +1,8 @@
 import { randomUUID } from 'crypto';
-import { ConfigService } from '@nestjs/config';
 import { and, eq } from 'drizzle-orm';
 import { DbService } from '@app/db';
 import { createCheckpointsForTesting } from '@app/authorization';
-import {
-  CORE_ORDER_STREAM,
-  FULFILLMENT_STREAM,
-  FULFILLMENT_V2_STREAM,
-  SHIPMENT_STREAM,
-} from '@packages/event-contracts/streams';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
-import { AuditService } from '../../inventory/shared/services/audit.service';
 import {
   inRollbackTx,
   makeDb,
@@ -20,18 +12,8 @@ import {
   wireLogistics,
   Wired,
 } from '../../fulfillment/services/__support__';
-import { assembleBoxWithdrawal } from '../../fulfillment/services/__support__/box-withdrawal-wiring';
-import {
-  canonicalFulfillmentRequestHash,
-  FulfillmentCommandService,
-} from '../../fulfillment/services/fulfillment-command.service';
-import { FulfillmentInvariantService } from '../../fulfillment/services/fulfillment-invariant.service';
-import { FulfillmentWorkflowGate } from '../../fulfillment/services/fulfillment-workflow-gate.service';
-import { ShipmentPlanningService } from '../../fulfillment/services/shipment-planning.service';
-import { outboxPublisherFor } from '../../fulfillment/outbox/__support__/outbox-publisher.factory';
-import { OneOrderDirectManager } from '../../fulfillment/supplier-shipment/one-order-direct/one-order-direct.manager';
+import { canonicalFulfillmentRequestHash } from '../../fulfillment/services/fulfillment-command.service';
 import { SupplierTrackingInUseError } from '../../fulfillment/supplier-shipment/supplier-shipment.errors';
-import { WaybillRepository } from '../../fulfillment/waybill/waybill.repository';
 import {
   addOrder,
   addSku,
@@ -39,6 +21,7 @@ import {
   seedWorld,
   World,
 } from '../../fulfillment/stock-allocation/__support__/allocation-world';
+import { wireDirectKernels } from '../__support__/direct-kernel-wiring';
 import { wireOrderEdit } from '../__support__/order-edit-wiring';
 import { seedSupplier } from '../__support__/supplier-fixture';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
@@ -78,32 +61,7 @@ describeIfDb('DirectDeliveryEditHandler', () => {
   function wire(tx: DbTx) {
     const dbService = makeDbService(db);
     const wired: Wired = wireLogistics(dbService, 'v2');
-    const gate = new FulfillmentWorkflowGate(new ConfigService({ FULFILLMENT_WORKFLOW_MODE: 'v2' }));
-    const commands = new FulfillmentCommandService(dbService);
-    const planning = new ShipmentPlanningService(
-      dbService,
-      commands,
-      wired.shipmentReservations,
-      new FulfillmentInvariantService(),
-      new AuditService(dbService),
-      gate,
-      assembleBoxWithdrawal(dbService),
-      createCheckpointsForTesting(),
-      wired.allocationSettler,
-    );
-    const direct = new OneOrderDirectManager(
-      commands,
-      wired.shipmentReservations,
-      new FulfillmentInvariantService(),
-      new AuditService(dbService),
-      new WaybillRepository(dbService),
-      gate,
-      outboxPublisherFor(SHIPMENT_STREAM, dbService),
-      outboxPublisherFor(FULFILLMENT_V2_STREAM, dbService),
-      outboxPublisherFor(FULFILLMENT_STREAM, dbService),
-      outboxPublisherFor(CORE_ORDER_STREAM, dbService),
-      wired.allocationSettler,
-    );
+    const { planning, direct } = wireDirectKernels(dbService, wired);
     const handler = new DirectDeliveryEditHandler(planning, direct, new OrderEditTargetReader());
     const { manager } = wireOrderEdit(savepointDbService(tx), [handler], checkpoints);
     return { wired, manager };

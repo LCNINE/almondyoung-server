@@ -16,6 +16,22 @@ describe('order edit DTO', () => {
       await errorsOf({ kind: 'line_composition', salesOrderLineId: ID, items: [{ skuId: ID, qtyPerUnit: 2 }] }),
     ).toBe(0);
     expect(await errorsOf({ kind: 'split_unreserved', shipmentId: ID })).toBe(0);
+    expect(await errorsOf({ kind: 'split', shipmentId: ID, moves: [{ shipmentLineId: ID, qty: 1 }] })).toBe(0);
+    expect(await errorsOf({ kind: 'direct_delivery', shipmentId: ID, supplierId: ID })).toBe(0);
+    expect(
+      await errorsOf({ kind: 'direct_delivery_dispatch', shipmentId: ID, carrier: 'HANJIN', trackingNo: '123' }),
+    ).toBe(0);
+    expect(await errorsOf({ kind: 'direct_delivery_return', shipmentId: ID })).toBe(0);
+    expect(await errorsOf({ kind: 'recipient', entrancePassword: '#1234' })).toBe(0);
+    expect(await errorsOf({ kind: 'consolidate', shipmentId: ID, withShipmentIds: [ID] })).toBe(0);
+  });
+
+  it('requires carrier and tracking number to dispatch', async () => {
+    expect(await errorsOf({ kind: 'direct_delivery_dispatch', shipmentId: ID })).toBeGreaterThan(0);
+    expect(await errorsOf({ kind: 'direct_delivery_dispatch', shipmentId: ID, carrier: 'HANJIN' })).toBeGreaterThan(0);
+    expect(
+      await errorsOf({ kind: 'direct_delivery_dispatch', shipmentId: ID, carrier: 'NOPE', trackingNo: '1' }),
+    ).toBeGreaterThan(0);
   });
 
   it('rejects an unknown kind', async () => {

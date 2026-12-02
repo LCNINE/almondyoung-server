@@ -1,4 +1,5 @@
 import type { AllocationTier } from '../../fulfillment/stock-allocation/allocate';
+import type { Carrier } from '../../order-edit/order-edit.types';
 import type { CompositionItem } from '../../product-matching/line-composition/line-composition';
 
 /** 배송지 편집이 바꾼 칸 — 이름만 기록한다(값은 개인정보라 담지 않는다) */
@@ -48,6 +49,14 @@ export type OperatorEditDelta =
       takeoverOperationId: string;
       moved: { skuId: string; qty: number }[];
       dispatched: boolean;
+    }
+  | { type: 'direct_delivery_dispatch'; shipmentId: string; waybillId: string; carrier: Carrier; trackingNo: string }
+  | {
+      type: 'direct_delivery_return';
+      previousShipmentId: string;
+      shipmentId: string;
+      operationId: string;
+      wasHandedOff: boolean;
     }
   | { type: 'recipient'; shipmentIds: string[]; fields: RecipientField[]; operationIds: string[] }
   | {
