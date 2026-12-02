@@ -503,6 +503,66 @@ describeIfDb('OrderEditManager', () => {
     });
   });
 
+  // 다른 연결이 같은 주문의 편집 잠금을 쥐고 있다 — 기다리며 풀 연결을 쥐지 않고 바로 409(어느 편집 종류든 같은 잠금)
+  it('refuses at once while another connection edits the same order', async () => {
+    const other = makeDb(DATABASE_URL as string);
+    try {
+      await inRollbackTx(db, async (tx) => {
+        const handler = new FakeHandler();
+        const { salesOrderId, manager, edit } = await world(tx, handler);
+        const seen = await manager.preview(salesOrderId, edit, MASTER);
+        // 회귀(다시 기다리는 잠금)면 무한히 기다리지 않고 잠금 대기 시간 초과로 빨개지게
+        await tx.execute(sql`SET LOCAL lock_timeout = '3s'`);
+
+        let release: () => void = () => undefined;
+        const released = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let holding: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => {
+          holding = resolve;
+        });
+        const holder = other.sql.begin(async (otherTx) => {
+          await otherTx.unsafe('SELECT pg_advisory_xact_lock(hashtext($1))', [`order_edit:${salesOrderId}`]);
+          holding();
+          await released;
+        });
+        await held;
+
+        const outcome = manager.apply(
+          { salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+          'k-busy',
+          MASTER,
+        );
+        const error: unknown = await outcome.then(
+          () => new Error('거절될 줄 알았는데 끝났다'),
+          (caught: unknown) => caught,
+        );
+        release();
+        await holder;
+
+        if (!(error instanceof ConflictError)) throw error;
+        expect(error.getErrorCode()).toBe('ORDER_EDIT_IN_PROGRESS');
+        expect(error.getHttpStatus()).toBe(409);
+        expect(error.message).toBe('같은 주문을 다른 편집이 고치는 중입니다. 잠시 뒤 다시 하세요');
+        expect(handler.applyCalls).toBe(0);
+        const rows = await tx
+          .select()
+          .from(wmsTables.fulfillmentCommandRequests)
+          .where(
+            and(
+              eq(wmsTables.fulfillmentCommandRequests.commandType, 'order_edit.apply'),
+              eq(wmsTables.fulfillmentCommandRequests.idempotencyKey, 'k-busy'),
+            ),
+          );
+        expect(rows).toHaveLength(0);
+        expect(await amendmentsOf(tx, salesOrderId)).toHaveLength(0);
+      });
+    } finally {
+      await other.sql.end();
+    }
+  });
+
   it('refuses edits on a cancelled order', async () => {
     await inRollbackTx(db, async (tx) => {
       const handler = new FakeHandler();

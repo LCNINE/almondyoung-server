@@ -39,3 +39,14 @@ export class OrderEditReplayMismatchError extends ConflictError {
     return 'FULFILLMENT_IDEMPOTENCY_MISMATCH';
   }
 }
+
+/** 같은 주문을 다른 편집이 고치는 중이다 — 기다리지 않고 바로 거절한다(기다리는 동안 연결을 쥐어 풀을 말리지 않게) */
+export class OrderEditInProgressError extends ConflictError {
+  constructor() {
+    super('같은 주문을 다른 편집이 고치는 중입니다. 잠시 뒤 다시 하세요');
+  }
+
+  getErrorCode(): string {
+    return 'ORDER_EDIT_IN_PROGRESS';
+  }
+}

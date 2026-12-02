@@ -8,7 +8,7 @@ import { ShipmentPlanningActor } from '../fulfillment/dto/shipment-planning.dto'
 import { FulfillmentCommandService } from '../fulfillment/services/fulfillment-command.service';
 import { SalesOrderAmendmentsService } from '../sales-order/services/sales-order-amendments.service';
 import { authzSubjectOf } from '../../platform/auth/system-actor';
-import { OrderEditPreviewStaleError, OrderEditRefusedError } from './order-edit.errors';
+import { OrderEditInProgressError, OrderEditPreviewStaleError, OrderEditRefusedError } from './order-edit.errors';
 import { orderEditToken } from './order-edit-token';
 import { OrderEditTargetReader } from './order-edit-target.reader';
 import {
@@ -43,11 +43,15 @@ export interface OrderEditApplyInput {
 }
 
 /**
- * 주문 하나의 적용을 줄 세운다 — 키가 다른 두 적용이 같은 주문에서 둘 다 «지문 그대로»를 통과하지 못하게(트랜잭션 끝에 풀림).
- * 이 잠금은 관문의 적용만 잡는다.
+ * 주문 하나의 적용을 하나씩만 — 키가 다른 두 적용이 같은 주문에서 둘 다 «지문 그대로»를 통과하지 못하게(트랜잭션 끝에 풀림).
+ * 이 잠금은 관문의 적용만 잡는다. 기다리지 않는다: 다른 편집이 쥐고 있으면 바로 409 `ORDER_EDIT_IN_PROGRESS` — 기다리는 적용마다 풀
+ * 연결을 하나씩 쥐는데, 위임 편집은 느린 커널 호출 동안 잠금을 쥐어 대기열이 커널 자신의 연결까지 말릴 수 있다.
  */
 async function lockOrderForEdit(tx: DbTx, salesOrderId: string): Promise<void> {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`order_edit:${salesOrderId}`}))`);
+  const [row] = await tx.execute<{ locked: boolean }>(
+    sql`SELECT pg_try_advisory_xact_lock(hashtext(${`order_edit:${salesOrderId}`})) AS locked`,
+  );
+  if (row?.locked !== true) throw new OrderEditInProgressError();
 }
 
 /** 편집 기록의 메모 — 사유 글을 앞에, 메모가 있으면 « — » 로 잇는다(사유 글이 기록에서 사라지지 않게) */
@@ -62,7 +66,7 @@ export function orderEditNote(reason: string, note: string | null | undefined): 
  * 미리보기: 주문 확인(없으면 404, 취소·타임아웃이면 거절) → 처리기 `permission` 확인 → 처리기 미리보기 → 그 상태가 더 요구하는
  * 권한(`permissions`) 확인(없으면 `ORDER_EDIT_NOT_PERMITTED` 거절) → 지문으로 토큰. 읽기만 한다.
  * 적용(한 트랜잭션, `order_edit.apply` 커맨드 멱등):
- *  ⓪ 주문별 advisory 잠금 — 같은 주문의 적용은 한 번에 하나
+ *  ⓪ 주문별 advisory 잠금 — 같은 주문의 적용은 한 번에 하나. 기다리지 않고 409 `ORDER_EDIT_IN_PROGRESS`
  *  ① 그 편집 커널의 권한을 checkpoint 로 확인 — 관문이 권한 우회로가 되지 않게(403)
  *  ② 주문 확인 ③ 처리기 미리보기를 다시 — 거절이면 409 그 거절 코드(그 계획이 ⑤ 적용에 넘어간다), 상태가 더 요구하는 권한이
  *     없으면 403
