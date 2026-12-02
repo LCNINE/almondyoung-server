@@ -24,7 +24,8 @@ import {
 import { PrinterFailureDetail } from '../../core/hardware/print/PrinterFailureDetail';
 import { useLocationSearch } from '../warehouse/useLocationSearch';
 import { WarehousePicker } from '../warehouse/WarehousePicker';
-import { fetchLocationLabels, skipReasonText, type LabelBatch } from './labelApi';
+import { labelSkipReasonText } from '@packages/domain-types/inventory-label';
+import { fetchLocationLabels, type LabelBatch } from './labelApi';
 import { usePrintLabels, type PrintResult } from './usePrintLabels';
 import { rackLabelOf, useRackLocations, useRacks } from './useRacks';
 
@@ -41,7 +42,7 @@ interface Picked {
 function skipLines(skipped: LabelBatch['skipped'], picked: Picked[]): string[] {
   return skipped.map((s) => {
     const code = s.code ?? picked.find((p) => p.id === s.ref)?.code ?? s.ref;
-    return `${code} — ${skipReasonText(s.reason, 'location')}`;
+    return `${code} — ${labelSkipReasonText(s.reason, 'location')}`;
   });
 }
 

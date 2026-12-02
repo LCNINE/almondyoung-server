@@ -10,3 +10,4 @@ export * from './listing-resolution-cause';
 export * from './coupon-visibility';
 export * from './coupon-auto-issue-trigger';
 export * from './coupon-trigger-sources';
+export * from './inventory-label';

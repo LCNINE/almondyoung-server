@@ -13,7 +13,8 @@ import {
 } from '../../core/hardware/print/labelPrinter';
 import { PrinterFailureDetail } from '../../core/hardware/print/PrinterFailureDetail';
 import { useSkuDetail } from '../inventory/useSkuDetail';
-import { fetchSkuLabels, skipReasonText, type LabelBatch, type SkuLabelSize } from './labelApi';
+import { labelSkipReasonText } from '@packages/domain-types/inventory-label';
+import { fetchSkuLabels, type LabelBatch, type SkuLabelSize } from './labelApi';
 import { SKU_LABEL_SIZE_KEY, usePrintLabels, type PrintResult } from './usePrintLabels';
 
 const SIZES: { value: SkuLabelSize; text: string }[] = [
@@ -28,7 +29,7 @@ function readSize(prefs: DevicePrefs): SkuLabelSize {
 
 function skipText(skipped: LabelBatch['skipped'], size: SkuLabelSize): string {
   const context = size === '30x10' ? 'sku-30x10' : 'sku-50x30';
-  return skipped.map((s) => skipReasonText(s.reason, context)).join(' · ');
+  return skipped.map((s) => labelSkipReasonText(s.reason, context)).join(' · ');
 }
 
 type Outcome = { kind: 'result'; result: PrintResult; size: SkuLabelSize } | { kind: 'error'; text: string };

@@ -8,18 +8,25 @@ import tailwindcss from '@tailwindcss/vite';
 const permissionCatalog = fileURLToPath(
   new URL('../../libs/authorization/src/permissions', import.meta.url)
 );
+// 라벨 건너뜀 사유·문구는 Core·관리자 웹과 같은 원본을 쓴다(이 파일 하나만 — 패키지의 다른 파일은 가져오지 않는다).
+const labelContract = fileURLToPath(
+  new URL('../../packages/domain-types/inventory-label.ts', import.meta.url)
+);
 
 // Fixed port + no clearScreen so the Tauri CLI can attach later (on the dev box).
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
-    alias: { '@permission-catalog': `${permissionCatalog}/index.ts` },
+    alias: {
+      '@permission-catalog': `${permissionCatalog}/index.ts`,
+      '@packages/domain-types/inventory-label': labelContract,
+    },
   },
   clearScreen: false,
   server: {
     port: 1420,
     strictPort: true,
-    fs: { allow: ['.', permissionCatalog] },
+    fs: { allow: ['.', permissionCatalog, labelContract] },
   },
   test: {
     environment: 'jsdom',

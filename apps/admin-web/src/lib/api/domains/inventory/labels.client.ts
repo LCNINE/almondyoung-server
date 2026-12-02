@@ -2,13 +2,14 @@
 
 import { ALMONDYOUNG_API_BASE_URL } from '@/const';
 import { client } from '../../client';
+import type { LabelSkipReason } from '@packages/domain-types/inventory-label';
 
 const BASE = `${ALMONDYOUNG_API_BASE_URL}/inventory/labels`;
 
 /** SKU 라벨 크기. 30×10 mm = 1×3, 50×30 mm = 3×5(물류앱과 같다). */
 export type SkuLabelSize = '30x10' | '50x30';
 
-export type LabelSkipReason = 'UNSUPPORTED_CODE' | 'NO_BARCODE' | 'BARCODE_TOO_WIDE' | 'NOT_FOUND';
+export type { LabelSkipReason };
 
 /** 브라우저 인쇄용 라벨 한 종류. png 는 1비트 PNG base64 이고 픽셀 하나가 라벨 프린터 dot 하나다. */
 export interface LabelImage {
