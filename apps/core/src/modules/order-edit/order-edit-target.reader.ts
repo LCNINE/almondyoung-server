@@ -101,4 +101,15 @@ export class OrderEditTargetReader {
       .where(inArray(wmsTables.shipments.id, [...new Set(shipmentIds)]));
     return rows.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
+
+  /** SKU 코드 — 효과 문구용. 없는 id 는 빠진다 */
+  async skuCodes(tx: DbTx, skuIds: string[]): Promise<Map<string, string>> {
+    const ids = [...new Set(skuIds)];
+    if (ids.length === 0) return new Map();
+    const rows = await tx
+      .select({ id: wmsTables.skus.id, code: wmsTables.skus.code })
+      .from(wmsTables.skus)
+      .where(inArray(wmsTables.skus.id, ids));
+    return new Map(rows.map((row) => [row.id, row.code]));
+  }
 }
