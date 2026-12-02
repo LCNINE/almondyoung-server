@@ -391,8 +391,8 @@ export class OrderEditTargetReader {
   }
 
   /**
-   * 주어진 줄 중 이 주문에서 core 가 더한 줄(교환 대체 줄·보낼 것 더하기 줄)의 id — 커널의 돈 없는 판정
-   * (`OrderCancellationReader.coreAddedLineIds`)과 같은 술어·같은 모양. 읽기만 한다(행을 잠그지 않는다)
+   * 주어진 줄 중 이 주문에서 core 가 더한 0원 줄(교환 대체 줄·보낼 것 더하기 줄)의 id — 커널의 돈 없는 판정
+   * (`OrderCancellationReader.coreAddedLineIds`)과 같은 술어·같은 0원 조건·같은 모양. 둘을 함께 고친다. 읽기만 한다(행을 잠그지 않는다)
    */
   async coreAddedLineIds(tx: DbTx, salesOrderId: string, lineIds: string[]): Promise<Set<string>> {
     if (lineIds.length === 0) return new Set();
@@ -401,9 +401,22 @@ export class OrderEditTargetReader {
     const rows = await tx
       .select({ id: t.id })
       .from(t)
-      .where(and(eq(t.salesOrderId, salesOrderId), coreAddedLineSql(sql`${t}`)));
+      .where(and(eq(t.salesOrderId, salesOrderId), coreAddedLineSql(sql`${t}`), sql`coalesce(${t.totalPrice}, 0) = 0`));
     const coreAdded = new Set(rows.map((row) => row.id));
     return new Set(lineIds.filter((id) => coreAdded.has(id)));
+  }
+
+  /**
+   * 이 주문의 보낼 것 더하기 줄 id — 취소 미리보기가 «더한 줄을 따로 취소하라»고 알릴 때만 쓴다. 교환 줄은 빠진다(교환 줄은 취소할 수
+   * 없어 따로 취소하라는 안내가 틀리다 — 커널의 교환 줄 거절로 간다). 돈 없는 갈래의 판정은 `coreAddedLineIds` 다. 읽기만 한다
+   */
+  async extraSendLineIds(tx: DbTx, salesOrderId: string): Promise<Set<string>> {
+    const t = wmsTables.salesOrderLines;
+    const rows = await tx
+      .select({ id: t.id })
+      .from(t)
+      .where(and(eq(t.salesOrderId, salesOrderId), isNotNull(t.extraSendReason)));
+    return new Set(rows.map((row) => row.id));
   }
 
   /** 살아 있는 인쇄 행(isLivePrint)의 판매 줄 id — 행마다 하나, 정렬. 읽기만 한다 */

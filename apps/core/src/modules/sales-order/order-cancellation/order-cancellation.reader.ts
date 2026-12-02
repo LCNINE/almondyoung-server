@@ -67,7 +67,11 @@ export class OrderCancellationReader {
     return { ...so, lines };
   }
 
-  /** 주어진 줄 중 core 가 더한 줄(교환·보낼 것 더하기)의 id — 그 주문의 줄만 */
+  /**
+   * 주어진 줄 중 core 가 더한 0원 줄(교환·보낼 것 더하기)의 id — 그 주문의 줄만. 돈 없는 취소의 판정이라 0원도 여기서 본다:
+   * 0원 불변식은 생성기만 지키므로(DB CHECK 없음) 값이 붙은 더한 줄이 생겨도 환불을 건너뛰는 갈래로 가지 않게.
+   * 관문(`OrderEditTargetReader.coreAddedLineIds`)이 같은 판정을 한다 — 둘을 함께 고친다
+   */
   async coreAddedLineIds(salesOrderId: string, salesOrderLineIds: string[], tx: DbTx): Promise<Set<string>> {
     if (salesOrderLineIds.length === 0) return new Set();
     const t = wmsTables.salesOrderLines;
@@ -76,7 +80,7 @@ export class OrderCancellationReader {
     const rows = await tx
       .select({ id: t.id })
       .from(t)
-      .where(and(eq(t.salesOrderId, salesOrderId), coreAddedLineSql(sql`${t}`)));
+      .where(and(eq(t.salesOrderId, salesOrderId), coreAddedLineSql(sql`${t}`), sql`coalesce(${t.totalPrice}, 0) = 0`));
     const coreAdded = new Set(rows.map((row) => row.id));
     return new Set(salesOrderLineIds.filter((id) => coreAdded.has(id)));
   }

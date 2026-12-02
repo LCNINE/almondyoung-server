@@ -245,7 +245,9 @@ export class OrderCancellation {
     );
 
     const scope = lines && lines.length > 0 ? 'partial' : 'full';
-    if (!effect) return { kind: 'applied', scope, refund: { refundStatus: REFUND_NOT_REQUIRED } };
+    if (money === 'none') return { kind: 'applied', scope, refund: { refundStatus: REFUND_NOT_REQUIRED } };
+    // core 갈래는 늘 환불 효과를 적는다(`effectFor`) — 비었으면 결함이다. «돌려줄 돈 없음»으로 답해 환불이 조용히 빠지지 않게 멈춘다
+    if (!effect) throw new Error(`core-settled cancellation for SO ${so.id} left no refund effect`);
     if (effect.refundStatus === REFUND_REQUESTED) {
       return { kind: 'applied', scope, refund: { refundStatus: await this.executeAfterCommit(so.id) } };
     }

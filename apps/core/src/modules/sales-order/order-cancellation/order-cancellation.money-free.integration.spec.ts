@@ -272,6 +272,32 @@ describeIfDb('더한 줄만 고른 운영자 취소 — 돈 없는 취소 (K7, C
     });
   });
 
+  it('keeps the channel path for a core-added line that carries a price', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const wallet = walletMock();
+      const w = wireCancelRequest(tx, { walletRefundClient: wallet.client });
+      const seed = await seedPaidOrder(tx, w, 'medusa');
+      const added = await addCoreAddedLine(tx, w, seed, 1);
+      // 0원 불변식을 생성기 밖에서 깬 줄 — 값이 붙은 더한 줄은 환불을 건너뛰는 돈 없는 취소로 가면 안 된다
+      await tx
+        .update(wmsTables.salesOrderLines)
+        .set({ totalPrice: 1000 })
+        .where(eq(wmsTables.salesOrderLines.id, added));
+      const before = await outboxIds(tx);
+
+      const request = w.cancellation.request(
+        operator(seed.salesOrderId, 'k-priced-added', [{ salesOrderLineId: added, quantity: 1 }]),
+      );
+
+      await expect(request).rejects.toBeInstanceOf(BadRequestError);
+      await expect(request).rejects.toThrow('채널 줄 번호가 없는 줄은 채널에 취소를 요청할 수 없습니다');
+      expect(await cancellationsOf(tx, seed.salesOrderId)).toHaveLength(0);
+      expect(await itemsOf(tx, added)).toEqual([{ qty: 1, canceledQty: 0 }]);
+      expect(await newEventTypes(tx, before)).toEqual([]);
+      expect(wallet.refundByIntent).not.toHaveBeenCalled();
+    });
+  });
+
   it('takes core-added lines along in a full cancel', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wireCancelRequest(tx, { walletRefundClient: walletMock().client });
