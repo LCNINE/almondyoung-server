@@ -5,16 +5,34 @@ import { useMemo } from 'react';
 import type { LocationDto } from '@/lib/types/dto/inventory';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 
 const columnHelper = createColumnHelper<LocationDto>();
 
 type RowActions = {
   onDetail: (row: LocationDto) => void;
+  /** 행 선택 칸을 보일지(라벨 출력 권한이 있을 때만 고를 이유가 있다). */
+  selectable?: boolean;
 };
+
+const selectColumn = columnHelper.display({
+  id: 'select',
+  meta: { clickTogglesRowSelection: true },
+  header: ({ table }) => (
+    <Checkbox
+      checked={table.getIsAllPageRowsSelected() || (table.getIsSomePageRowsSelected() && 'indeterminate')}
+      onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+      aria-label="전체 선택"
+      onClick={(event) => event.stopPropagation()}
+    />
+  ),
+  cell: ({ row }) => <Checkbox checked={row.getIsSelected()} aria-label="행 선택" className="pointer-events-none" />,
+});
 
 export const useLocationsTableColumns = (actions: RowActions) => {
   return useMemo(
     () => [
+      ...(actions.selectable ? [selectColumn] : []),
       columnHelper.accessor('code', {
         header: '코드',
         cell: ({ getValue }) => <span className="font-mono text-sm">{getValue()}</span>,
