@@ -39,7 +39,14 @@ export type OperatorEditDelta =
       operationId: string;
       moved: { skuId: string; qty: number }[];
     }
-  | { type: 'recipient'; shipmentIds: string[]; fields: RecipientField[]; operationIds: string[] };
+  | { type: 'recipient'; shipmentIds: string[]; fields: RecipientField[]; operationIds: string[] }
+  | {
+      type: 'shipment_consolidation';
+      operationId: string;
+      operationStatus: 'pending' | 'completed';
+      sourceShipmentIds: string[];
+      targetShipmentId: string | null;
+    };
 
 export type OperatorEditDeltaType = OperatorEditDelta['type'];
 

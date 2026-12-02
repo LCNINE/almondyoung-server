@@ -296,6 +296,8 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     PickingStrategyRegistry,
     // 리컨실러 25번(대기 중 합포장 재개)이 쓴다
     ConsolidationService,
+    // 주문 편집 관문(order-edit)의 «합치기» 처리기가 후보 판정을 쓴다
+    ConsolidationOptionsReader,
     // 주문 편집 관문(order-edit)의 «배정 순위» 처리기가 쓴다
     AllocationTierReader,
     AllocationTierManager,

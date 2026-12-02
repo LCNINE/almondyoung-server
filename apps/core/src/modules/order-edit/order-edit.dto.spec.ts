@@ -104,3 +104,15 @@ describe('order edit DTO', () => {
     expect(await errorsOf({ kind: 'split', shipmentId: ID, moves: [] })).toBeGreaterThan(0);
   });
 });
+
+describe('order edit DTO — consolidate', () => {
+  it('accepts a consolidate edit and rejects empty, too many or malformed lists', async () => {
+    expect(await errorsOf({ kind: 'consolidate', shipmentId: ID, withShipmentIds: [ID] })).toBe(0);
+    expect(await errorsOf({ kind: 'consolidate', shipmentId: ID, withShipmentIds: [] })).toBeGreaterThan(0);
+    expect(await errorsOf({ kind: 'consolidate', shipmentId: ID, withShipmentIds: ['nope'] })).toBeGreaterThan(0);
+    expect(
+      await errorsOf({ kind: 'consolidate', shipmentId: ID, withShipmentIds: Array.from({ length: 21 }, () => ID) }),
+    ).toBeGreaterThan(0);
+    expect(await errorsOf({ kind: 'consolidate', withShipmentIds: [ID] })).toBeGreaterThan(0);
+  });
+});

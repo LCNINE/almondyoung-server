@@ -1,0 +1,194 @@
+import { createCheckpointsForTesting } from '@app/authorization';
+import { randomUUID } from 'crypto';
+import { eq, sql } from 'drizzle-orm';
+import { DbService } from '@app/db';
+import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
+import {
+  CONSOLIDATION_RECIPIENT,
+  consolidationBase,
+  ConsolidationBase,
+  createConsolidationSource,
+  inRollbackTx,
+  makeConsolidationService,
+  makeDb,
+  makeDbService,
+  wireLogistics,
+  Wired,
+} from '../../fulfillment/services/__support__';
+import { canonicalFulfillmentRequestHash } from '../../fulfillment/services/fulfillment-command.service';
+import { ConsolidationOptionsReader } from '../../fulfillment/services/consolidation-options.reader';
+import { wireOrderEdit } from '../__support__/order-edit-wiring';
+import { OrderEditPreviewStaleError } from '../order-edit.errors';
+import { OrderEditTargetReader } from '../order-edit-target.reader';
+import { ConsolidateEditHandler } from './consolidate.handler';
+
+const DATABASE_URL = process.env.DATABASE_URL;
+const describeIfDb = DATABASE_URL ? describe : describe.skip;
+
+const ACTOR = { id: randomUUID(), roles: ['logistics_manager'] };
+const REASON = { reason: '같은 고객 두 주문을 한 상자로', reasonCode: 'same_address' } as const;
+
+/** 운영처럼 트랜잭션을 여는 dbService — 바깥 롤백 트랜잭션 안의 savepoint */
+function savepointDbService(tx: DbTx): DbService<typeof wmsSchema> {
+  return {
+    db: tx,
+    run: <T>(fn: (trx: DbTx) => Promise<T>, provided?: DbTx): Promise<T> =>
+      provided ? fn(provided) : tx.transaction((savepoint) => fn(savepoint as unknown as DbTx)),
+  } as unknown as DbService<typeof wmsSchema>;
+}
+
+describeIfDb('ConsolidateEditHandler', () => {
+  jest.setTimeout(60_000);
+  const { sql: client, db } = makeDb(DATABASE_URL as string);
+  afterAll(async () => {
+    await client.end();
+  });
+
+  const checkpoints = createCheckpointsForTesting({
+    logistics_manager: ['fulfillment.shipment.consolidate', 'fulfillment.shipment.reopen'],
+  });
+
+  function wire(tx: DbTx) {
+    const dbService = makeDbService(db);
+    const wired: Wired = wireLogistics(dbService, 'v2');
+    const spDb = savepointDbService(tx);
+    const handler = new ConsolidateEditHandler(
+      makeConsolidationService(dbService, wired),
+      new ConsolidationOptionsReader(spDb),
+      new OrderEditTargetReader(),
+    );
+    const { manager } = wireOrderEdit(spDb, [handler], checkpoints);
+    return { wired, manager };
+  }
+
+  async function twoOrders(tx: DbTx, wired: Wired) {
+    const base: ConsolidationBase = await consolidationBase(tx);
+    const customerId = randomUUID();
+    const a = await createConsolidationSource(tx, wired, base, { quantity: 1, customerId });
+    const b = await createConsolidationSource(tx, wired, base, { quantity: 1, customerId });
+    return { a, b };
+  }
+
+  const editOf = (shipmentId: string, withShipmentIds: string[]) => ({
+    kind: 'consolidate' as const,
+    shipmentId,
+    withShipmentIds,
+  });
+
+  async function amendmentsOf(tx: DbTx, salesOrderId: string) {
+    return tx
+      .select()
+      .from(wmsTables.salesOrderAmendments)
+      .where(eq(wmsTables.salesOrderAmendments.salesOrderId, salesOrderId));
+  }
+
+  it('merges B into A and records both orders', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { a, b } = await twoOrders(tx, wired);
+      const edit = editOf(a.shipment.id, [b.shipment.id]);
+      const seen = await manager.preview(a.salesOrderId, edit, tx);
+      expect(seen.allowed).toBe(true);
+      expect(seen.effects[0].text).toContain('상자 2개를 하나로 합칩니다');
+      const applied = await manager.apply(
+        { salesOrderId: a.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        'k-consolidate-1',
+        ACTOR,
+        tx,
+      );
+      expect(applied.relatedAmendmentIds).toHaveLength(1);
+      const rowsA = await amendmentsOf(tx, a.salesOrderId);
+      const rowsB = await amendmentsOf(tx, b.salesOrderId);
+      expect(rowsA).toHaveLength(1);
+      expect(rowsB).toHaveLength(1);
+      const deltaA = (
+        rowsA[0].deltas as Array<{ type: string; operationStatus: string; targetShipmentId: string | null }>
+      )[0];
+      expect(deltaA.type).toBe('shipment_consolidation');
+      expect(deltaA.operationStatus).toBe('completed');
+      expect(deltaA.targetShipmentId).toEqual(expect.any(String));
+      expect((rowsB[0].deltas as unknown[])[0]).toEqual((rowsA[0].deltas as unknown[])[0]);
+    });
+  });
+
+  it('refuses a box with a different address', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { a, b } = await twoOrders(tx, wired);
+      await tx
+        .update(wmsTables.shipments)
+        .set({ recipientSnapshot: { ...CONSOLIDATION_RECIPIENT, roadAddress: 'Busan other road 9' } })
+        .where(eq(wmsTables.shipments.id, b.shipment.id));
+      const seen = await manager.preview(a.salesOrderId, editOf(a.shipment.id, [b.shipment.id]), tx);
+      expect(seen.allowed).toBe(false);
+      expect(seen.refusal?.code).toBe('ORDER_EDIT_BLOCKED');
+      expect(seen.refusal?.message).toContain('주소');
+    });
+  });
+
+  it('previews a deferred merge when a box has a waybill', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { a, b } = await twoOrders(tx, wired);
+      await tx.update(wmsTables.shipments).set({ status: 'planned' }).where(eq(wmsTables.shipments.id, b.shipment.id));
+      await tx.insert(wmsTables.waybills).values({
+        shipmentId: b.shipment.id,
+        source: 'manual',
+        carrier: 'HANJIN',
+        status: 'registered',
+        trackingNo: `consolidate-edit-${randomUUID()}`,
+        manifestVersion: b.shipment.manifestVersion,
+        recipientHash: canonicalFulfillmentRequestHash(b.shipment.recipientSnapshot),
+      });
+      const edit = editOf(a.shipment.id, [b.shipment.id]);
+      const seen = await manager.preview(a.salesOrderId, edit, tx);
+      expect(seen.allowed).toBe(true);
+      expect(seen.effects).toContainEqual({
+        text: '송장 무효·작업 제외가 끝난 뒤 합쳐집니다(미뤄 둠)',
+        tone: 'loss',
+      });
+      await manager.apply(
+        { salesOrderId: a.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        'k-consolidate-pending',
+        ACTOR,
+        tx,
+      );
+      for (const id of [a.salesOrderId, b.salesOrderId]) {
+        const rows = await amendmentsOf(tx, id);
+        expect(rows).toHaveLength(1);
+        expect((rows[0].deltas as unknown[])[0]).toMatchObject({ operationStatus: 'pending', targetShipmentId: null });
+      }
+    });
+  });
+
+  it('is stale when a box changed after preview', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { a, b } = await twoOrders(tx, wired);
+      const edit = editOf(a.shipment.id, [b.shipment.id]);
+      const seen = await manager.preview(a.salesOrderId, edit, tx);
+      await tx
+        .update(wmsTables.shipments)
+        .set({ manifestVersion: sql`${wmsTables.shipments.manifestVersion} + 1` })
+        .where(eq(wmsTables.shipments.id, b.shipment.id));
+      await expect(
+        manager.apply(
+          { salesOrderId: a.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+          'k-consolidate-stale',
+          ACTOR,
+          tx,
+        ),
+      ).rejects.toBeInstanceOf(OrderEditPreviewStaleError);
+    });
+  });
+
+  it('refuses its own box in the chosen list', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { a, b } = await twoOrders(tx, wired);
+      const seen = await manager.preview(a.salesOrderId, editOf(a.shipment.id, [b.shipment.id, a.shipment.id]), tx);
+      expect(seen.allowed).toBe(false);
+      expect(seen.refusal?.code).toBe('ORDER_EDIT_BLOCKED');
+    });
+  });
+});

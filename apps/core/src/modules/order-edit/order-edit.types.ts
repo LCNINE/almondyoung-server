@@ -20,7 +20,8 @@ export type OrderEditInput =
   | { kind: 'line_composition'; salesOrderLineId: string; items: CompositionItem[] }
   | { kind: 'split_unreserved'; shipmentId: string }
   | { kind: 'split'; shipmentId: string; moves: ShipmentMoveInput[]; newBoxFillsFirst?: boolean }
-  | { kind: 'recipient'; recipientSnapshot?: AddressInput; entrancePassword?: string };
+  | { kind: 'recipient'; recipientSnapshot?: AddressInput; entrancePassword?: string }
+  | { kind: 'consolidate'; shipmentId: string; withShipmentIds: string[] };
 export type OrderEditKind = OrderEditInput['kind'];
 export type OrderEditInputOf<K extends OrderEditKind> = Extract<OrderEditInput, { kind: K }>;
 

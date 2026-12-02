@@ -31,6 +31,7 @@ export const ORDER_EDIT_KINDS = [
   'split_unreserved',
   'split',
   'recipient',
+  'consolidate',
 ] as const;
 
 /** 판별 합집합의 바탕 — `kind` 가 세 종류가 아니면 여기서 걸린다 */
@@ -140,12 +141,30 @@ export class RecipientEditDto extends OrderEditInputBaseDto {
   entrancePassword?: string;
 }
 
+export class ConsolidateEditDto extends OrderEditInputBaseDto {
+  @ApiProperty({ enum: ['consolidate'] })
+  @IsIn(['consolidate'])
+  declare kind: 'consolidate';
+
+  @ApiProperty({ description: '보고 있는 주문의 상자 — 받는 분은 이 상자 것을 쓴다' })
+  @IsUUID()
+  shipmentId: string;
+
+  @ApiProperty({ type: [String], description: '함께 합칠 다른 상자 — 후보는 consolidation-options 로 본다' })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @IsUUID('all', { each: true })
+  withShipmentIds: string[];
+}
+
 export type OrderEditInputDto =
   | AllocationTierEditDto
   | LineCompositionEditDto
   | SplitUnreservedEditDto
   | SplitEditDto
-  | RecipientEditDto;
+  | RecipientEditDto
+  | ConsolidateEditDto;
 
 const EDIT_TYPE_OPTIONS: TypeOptions = {
   discriminator: {
@@ -156,12 +175,20 @@ const EDIT_TYPE_OPTIONS: TypeOptions = {
       { value: SplitUnreservedEditDto, name: 'split_unreserved' },
       { value: SplitEditDto, name: 'split' },
       { value: RecipientEditDto, name: 'recipient' },
+      { value: ConsolidateEditDto, name: 'consolidate' },
     ],
   },
   keepDiscriminatorProperty: true,
 };
 
-@ApiExtraModels(AllocationTierEditDto, LineCompositionEditDto, SplitUnreservedEditDto, SplitEditDto, RecipientEditDto)
+@ApiExtraModels(
+  AllocationTierEditDto,
+  LineCompositionEditDto,
+  SplitUnreservedEditDto,
+  SplitEditDto,
+  RecipientEditDto,
+  ConsolidateEditDto,
+)
 export class OrderEditPreviewRequestDto {
   @ApiProperty()
   @IsUUID()
@@ -175,6 +202,7 @@ export class OrderEditPreviewRequestDto {
       { $ref: getSchemaPath(SplitUnreservedEditDto) },
       { $ref: getSchemaPath(SplitEditDto) },
       { $ref: getSchemaPath(RecipientEditDto) },
+      { $ref: getSchemaPath(ConsolidateEditDto) },
     ],
   })
   @IsDefined()
@@ -184,7 +212,14 @@ export class OrderEditPreviewRequestDto {
   edit: OrderEditInputDto;
 }
 
-@ApiExtraModels(AllocationTierEditDto, LineCompositionEditDto, SplitUnreservedEditDto, SplitEditDto, RecipientEditDto)
+@ApiExtraModels(
+  AllocationTierEditDto,
+  LineCompositionEditDto,
+  SplitUnreservedEditDto,
+  SplitEditDto,
+  RecipientEditDto,
+  ConsolidateEditDto,
+)
 export class OrderEditApplyRequestDto extends ShipmentCommandReasonDto {
   /** 편집 기록 `reason_code` 칸이 varchar(96) 이다 */
   @IsString()
@@ -204,6 +239,7 @@ export class OrderEditApplyRequestDto extends ShipmentCommandReasonDto {
       { $ref: getSchemaPath(SplitUnreservedEditDto) },
       { $ref: getSchemaPath(SplitEditDto) },
       { $ref: getSchemaPath(RecipientEditDto) },
+      { $ref: getSchemaPath(ConsolidateEditDto) },
     ],
   })
   @IsDefined()
