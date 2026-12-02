@@ -1,4 +1,5 @@
 export const MAX_QUESTION_MEDIA_COUNT = 5;
+export const MAX_ORDER_LINE_ITEMS = 100;
 
 export const QUESTION_STATUSES = ['active', 'answered'] as const;
 export type QuestionStatus = (typeof QUESTION_STATUSES)[number];

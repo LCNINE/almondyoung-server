@@ -130,6 +130,11 @@ export class QnaService {
   async createQuestion(userId: string, dto: CreateQuestionDto, tx?: DbTransaction): Promise<QuestionWithDetailsEntity> {
     return this.inTx(async (tx) => {
       const mediaFileIds = this.normalizeMediaFileIds(dto.mediaFileIds);
+      const orderLineItemIds = [...new Set(dto.orderLineItemIds ?? [])];
+
+      if (!dto.orderId && (dto.orderDisplayId !== undefined || orderLineItemIds.length > 0)) {
+        throw new BadRequestException('주문을 고르지 않고 주문번호나 주문 상품을 보낼 수 없습니다');
+      }
 
       const [question] = await tx
         .insert(questions)
@@ -139,6 +144,9 @@ export class QnaService {
           productId: dto.productId ?? null,
           category: dto.category ?? null,
           subCategory: dto.subCategory ?? null,
+          orderId: dto.orderId ?? null,
+          orderDisplayId: dto.orderDisplayId ?? null,
+          orderLineItemIds,
           title: dto.title,
           content: dto.content,
           isSecret: dto.isSecret ?? false,

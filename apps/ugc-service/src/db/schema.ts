@@ -206,6 +206,9 @@ export const questions = pgTable(
     productId: uuid('product_id'), // optional: 상품 문의일 때만
     category: questionCategoryEnum('category'), // optional: 1:1 문의일 때 사용
     subCategory: varchar('sub_category', { length: 50 }), // optional: 1:1 문의일 때 사용
+    orderId: varchar('order_id', { length: 255 }), // optional: 1:1 문의에서 고객이 고른 Medusa 주문
+    orderDisplayId: integer('order_display_id'),
+    orderLineItemIds: text('order_line_item_ids').array().notNull().default([]),
     title: varchar('title', { length: 200 }).notNull(),
     content: text('content').notNull(),
     isSecret: boolean('is_secret').notNull().default(false),
@@ -219,6 +222,7 @@ export const questions = pgTable(
     index('questions_created_at').on(table.createdAt),
     index('questions_status').on(table.status),
     index('questions_category').on(table.category),
+    index('questions_order_id').on(table.orderId),
   ],
 );
 
