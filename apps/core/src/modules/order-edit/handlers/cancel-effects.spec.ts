@@ -1,0 +1,95 @@
+import { cancelEffects, CancelPreviewFacts, formatWon } from './cancel-effects';
+
+const base: CancelPreviewFacts = {
+  route: 'command',
+  scope: 'partial',
+  convertedFromFull: false,
+  lines: [],
+  alreadyRefundedAmount: null,
+  coreEstimate: null,
+  livePrints: 0,
+  boxesInWork: 0,
+};
+
+describe('cancelEffects', () => {
+  it('tells a medusa customer refund goes back automatically', () => {
+    const effects = cancelEffects({ ...base, route: 'command' });
+    expect(effects).toEqual([
+      {
+        text: '결제한 수단으로 자동 환불됩니다. 따로 계좌이체하지 마세요',
+        tone: 'loss',
+      },
+    ]);
+  });
+
+  it('subtracts an already refunded amount', () => {
+    const effects = cancelEffects({ ...base, route: 'command', alreadyRefundedAmount: 3000 });
+    expect(effects).toEqual([
+      { text: '결제한 수단으로 자동 환불됩니다. 따로 계좌이체하지 마세요', tone: 'loss' },
+      { text: '이미 돌려준 3,000원은 자동 환불에서 뺍니다', tone: 'neutral' },
+    ]);
+  });
+
+  it('shows the manual transfer estimate for a partial manual cancel', () => {
+    const effects = cancelEffects({ ...base, route: 'core', coreEstimate: 12500 });
+    expect(effects).toEqual([
+      {
+        text: '송금 대기 12,500원(추정)이 남습니다. 이체한 뒤 [수동 환불 완료]를 누르세요',
+        tone: 'loss',
+      },
+    ]);
+  });
+
+  it('asks for a refund decision on a full manual cancel', () => {
+    const effects = cancelEffects({ ...base, route: 'core', scope: 'full', coreEstimate: null });
+    expect(effects).toEqual([
+      { text: '주문 전체를 취소합니다', tone: 'neutral' },
+      {
+        text: '환불 결정 대기로 남습니다. 이체한 뒤 [수동 환불 완료]를 누르세요',
+        tone: 'loss',
+      },
+    ]);
+  });
+
+  it('warns about prints and boxes in work', () => {
+    const effects = cancelEffects({ ...base, route: 'core', livePrints: 2, boxesInWork: 1 });
+    expect(effects).toEqual([
+      { text: '환불 결정 대기로 남습니다. 이체한 뒤 [수동 환불 완료]를 누르세요', tone: 'loss' },
+      { text: '인쇄물 2건을 업체에서 먼저 취소합니다 — 제작에 들어갔으면 취소가 거절됩니다', tone: 'loss' },
+      { text: '송장·작업이 걸린 상자 1개는 정리된 뒤 취소가 끝납니다(미뤄 둠)', tone: 'loss' },
+    ]);
+  });
+
+  it('orders effects as listed', () => {
+    const effects = cancelEffects({
+      route: 'command',
+      scope: 'full',
+      convertedFromFull: true,
+      lines: [
+        { productName: '아몬드', quantity: 2 },
+        { productName: '호두', quantity: 1 },
+      ],
+      alreadyRefundedAmount: 1000,
+      coreEstimate: null,
+      livePrints: 3,
+      boxesInWork: 2,
+    });
+    expect(effects.map((e) => e.text)).toEqual([
+      '주문 전체를 취소합니다',
+      '이미 나간 상품이 있어 남은 것만 취소합니다',
+      '아몬드 2개를 취소합니다',
+      '호두 1개를 취소합니다',
+      '결제한 수단으로 자동 환불됩니다. 따로 계좌이체하지 마세요',
+      '이미 돌려준 1,000원은 자동 환불에서 뺍니다',
+      '인쇄물 3건을 업체에서 먼저 취소합니다 — 제작에 들어갔으면 취소가 거절됩니다',
+      '송장·작업이 걸린 상자 2개는 정리된 뒤 취소가 끝납니다(미뤄 둠)',
+    ]);
+  });
+
+  it('formats won with thousands separators', () => {
+    expect(formatWon(0)).toBe('0원');
+    expect(formatWon(999)).toBe('999원');
+    expect(formatWon(1000)).toBe('1,000원');
+    expect(formatWon(1234567)).toBe('1,234,567원');
+  });
+});
