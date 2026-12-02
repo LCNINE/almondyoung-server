@@ -1,0 +1,129 @@
+/** @jest-environment jsdom */
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { SkuFormDialog } from './index';
+
+const mockCreate = jest.fn();
+const mockUpdate = jest.fn();
+
+jest.mock('@/lib/services/inventory', () => ({
+  useCreateSku: () => ({ mutateAsync: mockCreate, isPending: false }),
+  useUpdateSku: () => ({ mutateAsync: mockUpdate, isPending: false }),
+  useSkuGroups: () => ({ data: [{ id: 'g1', name: '속눈썹' }] }),
+  useDeliveryProfiles: () => ({
+    data: [{ id: 'dp1', name: '기본 택배' }],
+    isLoading: false,
+    isError: false,
+  }),
+  useSuppliers: () => ({
+    data: {
+      data: [
+        {
+          id: 'sup1',
+          name: '직배 상사',
+          purchaseSettings: { isDirectDelivery: true },
+        },
+      ],
+    },
+    isLoading: false,
+    isError: false,
+  }),
+  useSku: () => ({ data: undefined }),
+}));
+jest.mock('sonner', () => ({
+  toast: { success: jest.fn(), error: jest.fn() },
+}));
+jest.mock('../barcode-list-section', () => ({
+  BarcodeListSection: () => null,
+}));
+
+function mount() {
+  const onOpenChange = jest.fn();
+
+  render(<SkuFormDialog open sku={null} onOpenChange={onOpenChange} />);
+
+  return { onOpenChange };
+}
+
+function labelCell(name: string) {
+  return screen.getByRole('rowheader', { name: new RegExp(`^${name}`) });
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockCreate.mockResolvedValue({});
+});
+
+it('생성 모드는 상품 등록 제목에 빈 필수 칸 안내와 함께 등록 버튼이 꺼져 있다', () => {
+  mount();
+
+  expect(screen.getByRole('heading', { name: '상품 등록' })).toBeTruthy();
+  expect(
+    screen.getByRole('button', { name: '등록' }).hasAttribute('disabled')
+  ).toBe(true);
+  expect(screen.getByRole('status').textContent).toBe(
+    '상품명과 배송 프로필을 넣어 주세요'
+  );
+});
+
+it('필수 칸을 채우면 등록 버튼이 켜지고 고른 값으로 생성한다', async () => {
+  const user = userEvent.setup();
+  const { onOpenChange } = mount();
+
+  await user.type(screen.getByLabelText(/^상품명/), '  J컬 래쉬 ');
+  await user.selectOptions(screen.getByLabelText(/^그룹/), 'g1');
+  await user.selectOptions(screen.getByLabelText(/^배송 프로필/), 'dp1');
+
+  const submit = screen.getByRole('button', { name: '등록' });
+
+  expect(submit.hasAttribute('disabled')).toBe(false);
+  expect(screen.queryByRole('status')).toBeNull();
+
+  await user.click(submit);
+
+  expect(mockCreate).toHaveBeenCalledWith({
+    name: 'J컬 래쉬',
+    businessProductName: undefined,
+    stockType: 'physical',
+    skuGroupId: 'g1',
+    deliveryProfileId: 'dp1',
+  });
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+});
+
+it('직배를 고르면 직배 입점사 줄이 나오고 안내에 직배 입점사가 들어간다', async () => {
+  const user = userEvent.setup();
+  mount();
+
+  expect(screen.queryByLabelText(/^직배 입점사/)).toBeNull();
+
+  await user.click(screen.getByRole('radio', { name: '직배' }));
+
+  expect(within(labelCell('직배 입점사')).getByText('*')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe(
+    '상품명과 직배 입점사를 넣어 주세요'
+  );
+
+  await user.type(screen.getByLabelText(/^상품명/), '직배 상품');
+  await user.selectOptions(screen.getByLabelText(/^직배 입점사/), 'sup1');
+  await user.click(screen.getByRole('button', { name: '등록' }));
+
+  expect(mockCreate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      stockType: 'drop_shipped',
+      supplierIds: ['sup1'],
+    })
+  );
+});
+
+it('무제한이면 배송 프로필이 필수가 아니다', async () => {
+  const user = userEvent.setup();
+  mount();
+
+  expect(within(labelCell('배송 프로필')).queryByText('*')).toBeTruthy();
+
+  await user.click(screen.getByRole('radio', { name: '무제한' }));
+
+  expect(within(labelCell('배송 프로필')).queryByText('*')).toBeNull();
+  expect(screen.getByRole('status').textContent).toBe('상품명을 넣어 주세요');
+});
