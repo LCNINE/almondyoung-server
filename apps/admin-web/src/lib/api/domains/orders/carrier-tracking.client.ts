@@ -79,6 +79,8 @@ export interface ConsignmentWaybillRow {
   carrier: string;
   trackingNo: string;
   dispatchedAt: string;
+  /** 이 상자의 송장 라벨에 찍히는 주문번호 */
+  orderNos: string[];
   number: {
     state: 'current' | 'old';
     reason?: 'recalled' | 'waybill_not_used';

@@ -3,6 +3,7 @@ import { DbService, InjectTypedDb } from '@app/db';
 import { BadRequestError, NotFoundError } from '@app/shared';
 import { and, asc, count, eq, gte, inArray, isNotNull, lt, max, sql } from 'drizzle-orm';
 import { wmsSchema, wmsTables, type DbTx } from '../../inventory/schema/inventory.schema';
+import { labelOrderNoOf } from '../waybill/waybill.reader';
 import {
   judgeConsignmentWaybills,
   type ConsignmentDispatchFacts,
@@ -145,13 +146,18 @@ export class ConsignmentWaybillReader {
       );
   }
 
-  /** 상자마다 든 출고주문의 화주·모드 전부 — 섞였는지는 판정이 본다 */
+  /** 상자마다 든 출고주문의 화주·모드·라벨 주문번호 전부 — 섞였는지는 판정이 본다 */
   private async ordersOf(trx: DbTx, shipmentIds: string[]): Promise<Map<string, ConsignmentOrderFacts[]>> {
+    const so = wmsTables.salesOrders;
     const rows = await trx
       .selectDistinct({
         shipmentId: wmsTables.shipmentLines.shipmentId,
         ownerId: wmsTables.fulfillmentOrders.ownerId,
         fulfillmentMode: wmsTables.fulfillmentOrders.fulfillmentMode,
+        displayOrderNo: so.displayOrderNo,
+        orderDate: so.orderDate,
+        channelOrderId: so.channelOrderId,
+        manualVendorId: so.manualVendorId,
       })
       .from(wmsTables.shipmentLines)
       .innerJoin(
@@ -162,9 +168,14 @@ export class ConsignmentWaybillReader {
         wmsTables.fulfillmentOrders,
         eq(wmsTables.fulfillmentOrders.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId),
       )
+      // 판매주문 없는 출고주문(보상 등)도 있다 — 주문번호만 비고 섞임 판정은 그대로 한다
+      .leftJoin(so, eq(so.id, wmsTables.fulfillmentOrders.salesOrderId))
       .where(inArray(wmsTables.shipmentLines.shipmentId, shipmentIds));
     const out = new Map<string, ConsignmentOrderFacts[]>();
-    for (const { shipmentId, ...order } of rows) out.set(shipmentId, [...(out.get(shipmentId) ?? []), order]);
+    for (const { shipmentId, ownerId, fulfillmentMode, ...order } of rows) {
+      const fact = { ownerId, fulfillmentMode, labelOrderNo: labelOrderNoOf(order) };
+      out.set(shipmentId, [...(out.get(shipmentId) ?? []), fact]);
+    }
     return out;
   }
 

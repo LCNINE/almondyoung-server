@@ -1,4 +1,9 @@
-import { judgeConsignmentWaybills, numberOf, type ConsignmentDispatchFacts } from './consignment-waybill.judge';
+import {
+  judgeConsignmentWaybills,
+  labelOrderNosOf,
+  numberOf,
+  type ConsignmentDispatchFacts,
+} from './consignment-waybill.judge';
 
 const fact = (over: Partial<ConsignmentDispatchFacts> = {}): ConsignmentDispatchFacts => ({
   dispatchAttemptId: 'a1',
@@ -12,7 +17,7 @@ const fact = (over: Partial<ConsignmentDispatchFacts> = {}): ConsignmentDispatch
   dispatchedAt: new Date('2026-01-01T00:00:00Z'),
   carrierAcceptedAt: null,
   check: null,
-  orders: [{ ownerId: 'h', fulfillmentMode: '3pl' }],
+  orders: [{ ownerId: 'h', fulfillmentMode: '3pl', labelOrderNo: null }],
   ...over,
 });
 
@@ -29,6 +34,22 @@ describe('위탁 화주 출고 송장 판정', () => {
     });
   });
 
+  it('상자의 라벨 주문번호를 겹치지 않게 모으고, 번호 없는 주문은 빼며 순서는 고정한다', () => {
+    expect(
+      labelOrderNosOf([
+        { ownerId: 'h', fulfillmentMode: '3pl', labelOrderNo: 'B-2' },
+        { ownerId: 'h', fulfillmentMode: '3pl', labelOrderNo: null },
+        { ownerId: 'h', fulfillmentMode: '3pl', labelOrderNo: 'A-1' },
+        { ownerId: 'h', fulfillmentMode: '3pl', labelOrderNo: 'B-2' },
+      ]),
+    ).toEqual(['A-1', 'B-2']);
+    const row = judgeConsignmentWaybills('h', [
+      fact({ orders: [{ ownerId: 'h', fulfillmentMode: '3pl', labelOrderNo: 'A-1' }] }),
+    ]).rows[0];
+    expect(row.orderNos).toEqual(['A-1']);
+    expect(judgeConsignmentWaybills('h', [fact()]).rows[0].orderNos).toEqual([]);
+  });
+
   it('집하 스캔이 있어야 받았다고 하고, 없으면 모름이다', () => {
     const at = new Date();
     expect(judgeConsignmentWaybills('h', [fact()]).rows[0].pickup).toBe('unknown');
@@ -40,11 +61,15 @@ describe('위탁 화주 출고 송장 판정', () => {
     const out = judgeConsignmentWaybills('h', [
       fact({
         orders: [
-          { ownerId: 'h', fulfillmentMode: '3pl' },
-          { ownerId: 'h', fulfillmentMode: 'in_house' },
+          { ownerId: 'h', fulfillmentMode: '3pl', labelOrderNo: null },
+          { ownerId: 'h', fulfillmentMode: 'in_house', labelOrderNo: null },
         ],
       }),
-      fact({ dispatchAttemptId: 'a2', shipmentId: 's2', orders: [{ ownerId: 'h', fulfillmentMode: null }] }),
+      fact({
+        dispatchAttemptId: 'a2',
+        shipmentId: 's2',
+        orders: [{ ownerId: 'h', fulfillmentMode: null, labelOrderNo: null }],
+      }),
     ]);
     expect(out.rows).toEqual([]);
     expect(out.mixed).toEqual([
@@ -59,22 +84,22 @@ describe('위탁 화주 출고 송장 판정', () => {
         dispatchAttemptId: 'a4',
         shipmentId: 's3',
         orders: [
-          { ownerId: 'h', fulfillmentMode: '3pl' },
-          { ownerId: 'other', fulfillmentMode: '3pl' },
+          { ownerId: 'h', fulfillmentMode: '3pl', labelOrderNo: null },
+          { ownerId: 'other', fulfillmentMode: '3pl', labelOrderNo: null },
         ],
       }),
       fact({
         orders: [
-          { ownerId: 'h', fulfillmentMode: '3pl' },
-          { ownerId: null, fulfillmentMode: 'in_house' },
+          { ownerId: 'h', fulfillmentMode: '3pl', labelOrderNo: null },
+          { ownerId: null, fulfillmentMode: 'in_house', labelOrderNo: null },
         ],
       }),
       fact({
         dispatchAttemptId: 'a2',
         attemptNo: 2,
         orders: [
-          { ownerId: 'h', fulfillmentMode: '3pl' },
-          { ownerId: null, fulfillmentMode: 'in_house' },
+          { ownerId: 'h', fulfillmentMode: '3pl', labelOrderNo: null },
+          { ownerId: null, fulfillmentMode: 'in_house', labelOrderNo: null },
         ],
       }),
       fact({ dispatchAttemptId: 'a3', shipmentId: 's2', orders: [] }),

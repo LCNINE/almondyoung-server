@@ -14,6 +14,7 @@ import {
   seedWarehouseWithZone,
   wireLogistics,
 } from '../services/__support__';
+import { labelOrderNoOf } from '../waybill/waybill.reader';
 import { ConsignmentWaybillReader } from './consignment-waybill.reader';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -74,7 +75,7 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         eq(wmsTables.fulfillmentOrders.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId),
       )
       .where(eq(wmsTables.fulfillmentOrders.salesOrderId, salesOrderId));
-    return { shipmentId: line.shipmentId, lineId: line.id };
+    return { shipmentId: line.shipmentId, lineId: line.id, salesOrderId };
   }
 
   async function journal(tx: DbTx) {
@@ -190,6 +191,21 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         pickup: 'scanned',
       });
       expect(rows.filter((r) => r.number.state === 'current').map((r) => r.trackingNo)).toEqual([second.trackingNo]);
+
+      // 옛 번호·새 번호 줄 모두 송장 라벨과 같은 주문번호를 싣는다
+      const so = wmsTables.salesOrders;
+      const [order] = await tx
+        .select({
+          displayOrderNo: so.displayOrderNo,
+          orderDate: so.orderDate,
+          channelOrderId: so.channelOrderId,
+          manualVendorId: so.manualVendorId,
+        })
+        .from(so)
+        .where(eq(so.id, box.salesOrderId));
+      const label = labelOrderNoOf(order);
+      expect(label).not.toBeNull();
+      expect(rows.map((r) => r.orderNos)).toEqual([[label], [label]]);
     });
   });
 

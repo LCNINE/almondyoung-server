@@ -17,7 +17,12 @@ export type ConsignmentDispatchFacts = {
   orders: ConsignmentOrderFacts[];
 };
 
-export type ConsignmentOrderFacts = { ownerId: string | null; fulfillmentMode: string | null };
+export type ConsignmentOrderFacts = {
+  ownerId: string | null;
+  fulfillmentMode: string | null;
+  /** 송장 라벨에 찍히는 주문번호. 없으면 null */
+  labelOrderNo: string | null;
+};
 
 /**
  * current = 지금 업체에 알려도 되는 번호(출고가 살아 있고 그 송장이 used).
@@ -33,6 +38,8 @@ export type ConsignmentWaybillRow = {
   carrier: string;
   trackingNo: string;
   dispatchedAt: Date;
+  /** 이 상자의 송장 라벨에 찍히는 주문번호 — 업체가 받은 번호와 맞춰 볼 때 쓴다 */
+  orderNos: string[];
   number: ConsignmentWaybillNumber;
   /** scanned = 집하 스캔으로 택배사가 받은 것을 확인했다. unknown = 확인하지 못했다(접수됐다고 보지 않는다) */
   pickup: 'scanned' | 'unknown';
@@ -69,6 +76,10 @@ export function mixReasonOf(
   return null;
 }
 
+export function labelOrderNosOf(orders: ConsignmentOrderFacts[]): string[] {
+  return [...new Set(orders.flatMap((o) => (o.labelOrderNo ? [o.labelOrderNo] : [])))].sort();
+}
+
 /** 한 화주의 출고 송장을 현재/옛 번호와 집하 확인 여부로 가른다. 화주가 섞인 상자는 판정하지 않고 드러낸다. */
 export function judgeConsignmentWaybills(
   holderId: string,
@@ -90,6 +101,7 @@ export function judgeConsignmentWaybills(
       carrier: fact.carrier,
       trackingNo: fact.trackingNo,
       dispatchedAt: fact.dispatchedAt,
+      orderNos: labelOrderNosOf(fact.orders),
       number: numberOf(fact),
       pickup: isCarrierAccepted(fact.carrierAcceptedAt, fact.check) ? 'scanned' : 'unknown',
     });

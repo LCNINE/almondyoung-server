@@ -2,9 +2,13 @@ import { CustomError } from '@/lib/api/customError';
 import type { ConsignmentWaybillRow } from '@/lib/api/domains/orders/carrier-tracking.client';
 import {
   addDays,
+  changedText,
+  currentCount,
   defaultPeriod,
   groupByShipment,
+  handoverText,
   numberText,
+  orderNosText,
   periodQuery,
   rangeText,
   seoulToday,
@@ -21,6 +25,7 @@ const row = (
   carrier: 'hanjin',
   trackingNo: '100000000001',
   dispatchedAt: '2026-01-05T03:00:00.000Z',
+  orderNos: ['ORD-1'],
   number: { state: 'current' },
   pickup: 'scanned',
   ...over,
@@ -93,6 +98,56 @@ describe('상자별 묶기', () => {
       'a2',
     ]);
     expect(groups.map((g) => g.hasCurrent)).toEqual([true, false]);
+    expect(groups.map((g) => g.hasOld)).toEqual([true, true]);
+  });
+});
+
+describe('업체 전달 목록', () => {
+  it('현재 번호만, 상자 순서대로 탭으로 나눠 담는다', () => {
+    const rows = [
+      row({
+        dispatchAttemptId: 'a1',
+        trackingNo: 'OLD',
+        number: { state: 'old', reason: 'recalled' },
+      }),
+      row({ dispatchAttemptId: 'a2', trackingNo: 'NEW', pickup: 'unknown' }),
+      row({
+        dispatchAttemptId: 'a3',
+        shipmentId: 's2',
+        orderNos: [],
+        trackingNo: 'T2',
+      }),
+    ];
+
+    expect(handoverText(rows).split('\n')).toEqual([
+      '주문번호\t택배사\t송장번호\t택배사 접수',
+      'ORD-1\thanjin\tNEW\t접수 미확인',
+      '주문번호 없음\thanjin\tT2\t택배사 접수 확인',
+    ]);
+    expect(currentCount(rows)).toBe(2);
+  });
+
+  it('주문이 여럿이면 쉼표로 잇고, 없으면 없다고 쓴다', () => {
+    expect(orderNosText(['A', 'B'])).toBe('A, B');
+    expect(orderNosText([])).toBe('주문번호 없음');
+  });
+
+  it('번호가 바뀐 상자만 정정을 말하고, 접수 취소는 말하지 않는다', () => {
+    const [changed, plain, none] = groupByShipment([
+      row({ shipmentId: 's1', number: { state: 'old', reason: 'recalled' } }),
+      row({ dispatchAttemptId: 'a2', shipmentId: 's1' }),
+      row({ dispatchAttemptId: 'a3', shipmentId: 's2' }),
+      row({
+        dispatchAttemptId: 'a4',
+        shipmentId: 's3',
+        number: { state: 'old', reason: 'waybill_not_used' },
+      }),
+    ]);
+
+    expect(changedText(changed)).toContain('정정해 주세요');
+    expect(changedText(changed)).not.toContain('취소');
+    expect(changedText(plain)).toBeNull();
+    expect(changedText(none)).toBe('업체에 알릴 현재 번호가 없어요');
   });
 });
 

@@ -53,6 +53,8 @@ export class ConsignmentWaybillRowDto {
   @ApiProperty() carrier!: string;
   @ApiProperty() trackingNo!: string;
   @ApiProperty() dispatchedAt!: Date;
+  @ApiProperty({ type: [String], description: '이 상자의 송장 라벨에 찍히는 주문번호' })
+  orderNos!: string[];
   @ApiProperty({ type: ConsignmentWaybillNumberDto }) number!: ConsignmentWaybillNumberDto;
   @ApiProperty({ enum: ['scanned', 'unknown'], description: 'unknown = 택배사 접수를 확인하지 못했다' })
   pickup!: 'scanned' | 'unknown';

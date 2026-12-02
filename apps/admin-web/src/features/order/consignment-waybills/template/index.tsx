@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -17,12 +18,16 @@ import {
 import { cn } from '@/lib/utils';
 import {
   PAGE_SIZE,
+  changedText,
+  currentCount,
   defaultPeriod,
   dispatchedText,
   groupByShipment,
+  handoverText,
   holderErrorText,
   mixedText,
   numberText,
+  orderNosText,
   periodQuery,
   pickupText,
   rangeText,
@@ -193,6 +198,7 @@ export default function ConsignmentWaybillsTemplate() {
           ) : (
             <WaybillResult
               page={waybills.data}
+              refreshing={waybills.isFetching}
               onFirst={() => goTo(0)}
               onPrev={() =>
                 goTo(Math.max(0, submitted.offset - submitted.limit))
@@ -287,17 +293,31 @@ function HolderPicker({
 
 function WaybillResult({
   page,
+  refreshing,
   onFirst,
   onPrev,
   onNext,
 }: {
   page: ConsignmentWaybillPage;
+  /** 다시 불러오는 동안 보이는 목록은 이전 값이다 — 그 번호를 업체 목록으로 복사하지 않는다 */
+  refreshing: boolean;
   onFirst: () => void;
   onPrev: () => void;
   onNext: () => void;
 }) {
   const groups = groupByShipment(page.rows);
   const count = groups.length + page.mixed.length;
+  const current = currentCount(page.rows);
+  const changed = groups.filter((g) => g.hasCurrent && g.hasOld).length;
+
+  async function copyHandover() {
+    try {
+      await navigator.clipboard.writeText(handoverText(page.rows));
+      toast.success(`현재 번호 ${current}건을 복사했어요.`);
+    } catch {
+      toast.error('복사하지 못했어요. 목록에서 번호를 직접 옮겨 주세요.');
+    }
+  }
 
   if (page.total === 0) {
     return (
@@ -315,6 +335,14 @@ function WaybillResult({
         </span>
 
         <div className="flex gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={current === 0 || refreshing}
+            onClick={copyHandover}
+          >
+            이 쪽 현재 번호 {current}건 복사
+          </Button>
           <Button
             size="sm"
             variant="outline"
@@ -343,6 +371,13 @@ function WaybillResult({
         </div>
       )}
 
+      {changed > 0 && (
+        <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          이 쪽에 번호가 바뀐 상자가 {changed}개 있어요. 옛 번호를 이미 업체에
+          알렸다면 현재 번호로 정정해 주세요.
+        </p>
+      )}
+
       {page.mixed.length > 0 && (
         <div
           role="note"
@@ -367,12 +402,22 @@ function WaybillResult({
         {groups.map((group) => (
           <li key={group.shipmentId} className="rounded-md border">
             <header className="flex items-baseline justify-between border-b bg-muted/40 px-3 py-1.5 text-sm">
-              <span className="font-medium">
-                상자 {shortId(group.shipmentId)}
+              <span>
+                <span className="font-medium">
+                  {orderNosText(group.orderNos)}
+                </span>
+                <span className="ml-2 text-xs text-muted-foreground">
+                  상자 {shortId(group.shipmentId)}
+                </span>
               </span>
-              {!group.hasCurrent && (
-                <span className="text-xs text-red-600">
-                  업체에 알릴 현재 번호가 없어요
+              {changedText(group) && (
+                <span
+                  className={cn(
+                    'text-xs',
+                    group.hasCurrent ? 'text-amber-800' : 'text-red-600'
+                  )}
+                >
+                  {changedText(group)}
                 </span>
               )}
             </header>
