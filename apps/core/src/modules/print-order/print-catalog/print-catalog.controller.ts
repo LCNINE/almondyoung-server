@@ -10,8 +10,7 @@ import {
 } from './dto/print-catalog.dto';
 import { PrintCatalogService } from './print-catalog.service';
 
-const PUBLISH_DENIED = '템플릿 상품을 게시하려면 가격 변경과 아몬드템플릿 관리 권한도 필요합니다.';
-const FIRST_PUBLISH_DENIED = '아몬드템플릿 상품 게시는 정중식에게 문의해 주세요.';
+const PUBLISH_DENIED = '아몬드템플릿 상품을 게시하려면 아몬드템플릿 관리 권한도 필요합니다.';
 
 @ApiTags('Admin - Print Catalog')
 @Controller('admin/print-catalog')
@@ -35,37 +34,30 @@ export class PrintCatalogController {
     return this.service.quotes(kind, { width: body.width, height: body.height }, body.combos);
   }
 
-  // 데코레이터는 한 키만 받으므로 가격·템플릿 권한은 핸들러에서 따로 확인한다
-  @RequirePermission('catalog.product.write')
+  // 게시가 만드는 상품과 가격은 그 템플릿 전용이라 전체 상품·가격 쓰기 권한은 보지 않는다.
+  // 데코레이터는 한 키만 받으므로 템플릿 관리 권한은 핸들러에서 따로 확인한다
+  @RequirePermission('marketing.almond_template.publish')
   @Post('publish')
   @HttpCode(200)
   @ApiOperation({ summary: '아몬드템플릿을 판매 상품으로 게시(이미 게시했으면 기존 상품을 돌려준다)' })
   publish(@Body() body: PublishPrintProductDto, @User() user: { userId: string; roles?: string[] }) {
-    this.assertCanPublish(user);
-    if (!this.checkpoints.check('print_catalog.publish', { roles: user.roles ?? [] }, ['marketing.almond_template.publish'])) {
-      throw new ForbiddenException(FIRST_PUBLISH_DENIED);
+    if (!this.checkpoints.check('print_catalog.publish', { roles: user.roles ?? [] }, ['marketing.almond_template.write'])) {
+      throw new ForbiddenException(PUBLISH_DENIED);
     }
 
     return this.service.publish(body, user.userId);
   }
 
-  @RequirePermission('catalog.product.write')
+  // 템플릿 관리 권한은 그 템플릿으로 게시한 상품만 고친다. 연결표에 없는 옛 게시 상품을 잇는 건 상품 쓰기 권한이 있을 때만이다
+  @RequirePermission('marketing.almond_template.write')
   @Post('republish')
   @HttpCode(200)
   @ApiOperation({ summary: '이미 게시한 아몬드템플릿 상품을 같은 상품의 새 버전으로 다시 게시(부자재 옵션·상품정보 반영)' })
   republish(@Body() body: RepublishPrintProductDto, @User() user: { userId: string; roles?: string[] }) {
-    this.assertCanPublish(user);
+    const allowLegacyLink = this.checkpoints.check('print_catalog.republish', { roles: user.roles ?? [] }, [
+      'catalog.product.write',
+    ]);
 
-    return this.service.republish(body, user.userId);
-  }
-
-  private assertCanPublish(user: { roles?: string[] }): void {
-    const subject = { roles: user.roles ?? [] };
-    const canPrice = this.checkpoints.check('print_catalog.publish', subject, ['catalog.price.write']);
-    const canTemplate = this.checkpoints.check('print_catalog.publish', subject, ['marketing.almond_template.write']);
-
-    if (!canPrice || !canTemplate) {
-      throw new ForbiddenException(PUBLISH_DENIED);
-    }
+    return this.service.republish(body, user.userId, { allowLegacyLink });
   }
 }

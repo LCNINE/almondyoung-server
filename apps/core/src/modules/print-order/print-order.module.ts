@@ -42,6 +42,7 @@ import { PrintOrderTrackingWorker } from './workers/print-order-tracking.worker'
   ],
   exports: [
     WowpressClient,
+    UgcAlmondDesignClient,
     PrintOrderReader,
     PrintOrderCancellationManager,
     PrintOrderAdminManager,

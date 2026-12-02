@@ -1,6 +1,33 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsObject, IsOptional, IsString, IsUUID } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsIn,
+  IsObject,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
 import { ALMOND_TEMPLATE_STATUSES, type AlmondTemplateStatus } from '../constants/almond-template.constants';
+
+export class AlmondTemplatePrintCheckDto {
+  @ApiProperty({ description: '주문을 막는 문제(빈 문구·작은 글자·안전선 밖 등)', type: [String] })
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @MaxLength(500, { each: true })
+  issues: string[];
+
+  @ApiProperty({ description: '경고(낮은 해상도·재단 여유를 덮지 않은 가장자리 등)', type: [String] })
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @MaxLength(500, { each: true })
+  warnings: string[];
+}
 
 export class UpsertAlmondTemplateDto {
   @ApiPropertyOptional({ description: '갱신할 시안 id. 없으면 새로 만든다', format: 'uuid' })
@@ -23,6 +50,16 @@ export class UpsertAlmondTemplateDto {
   @ApiProperty({ enum: ALMOND_TEMPLATE_STATUSES })
   @IsIn(ALMOND_TEMPLATE_STATUSES)
   status: AlmondTemplateStatus;
+
+  @ApiPropertyOptional({
+    description: '디자이너 편집기가 이 디자인으로 계산한 인쇄 전 확인. 없으면 저장된 검사 결과를 비운다',
+    type: AlmondTemplatePrintCheckDto,
+  })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => AlmondTemplatePrintCheckDto)
+  printCheck?: AlmondTemplatePrintCheckDto;
 }
 
 export class UpdateAlmondTemplateStatusDto {
@@ -57,8 +94,18 @@ export class AdminAlmondTemplateSummaryResponseDto extends AlmondTemplateSummary
   @ApiProperty() createdAt: string;
 }
 
+export class AlmondTemplatePrintCheckResponseDto extends AlmondTemplatePrintCheckDto {
+  @ApiProperty() checkedAt: string;
+}
+
 export class AdminAlmondTemplateDetailResponseDto extends AdminAlmondTemplateSummaryResponseDto {
   @ApiProperty({ type: 'object', additionalProperties: true }) design: Record<string, unknown>;
+  @ApiProperty({
+    type: AlmondTemplatePrintCheckResponseDto,
+    nullable: true,
+    description: '편집기로 저장한 적이 없거나 검사 없이 디자인이 바뀌었으면 null',
+  })
+  printCheck: AlmondTemplatePrintCheckResponseDto | null;
 }
 
 export class AlmondTemplatePreviewImageResponseDto {

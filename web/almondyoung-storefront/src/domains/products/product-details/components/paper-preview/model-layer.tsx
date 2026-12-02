@@ -12,6 +12,7 @@ import {
 } from "../model3d-viewer"
 import type { ModelShape, PaperVariant } from "./paper"
 import { usePickedPaper } from "./paper-store"
+import { useLoadDesign } from "./template-design-source"
 
 // 대표 이미지 첫 칸의 3D. 그 상품 템플릿 시안을 입힌 명함이 옵션에서 고른 용지 질감으로 바뀐다
 export function PaperModelLayer({
@@ -41,6 +42,7 @@ export function PaperModelLayer({
   onStatusRef.current = onStatus
   const alt = t("modelAlt", { name: productName })
   const interactionPrompt = t("interactionPrompt")
+  const loadDesign = useLoadDesign()
 
   useEffect(() => {
     const hints: Navigator & DeviceHints = navigator
@@ -75,6 +77,7 @@ export function PaperModelLayer({
               onStatusRef.current?.("ready")
             },
             onError: fail,
+            loadDesign,
           })
         })
         .then((cleanup) => {
@@ -89,7 +92,7 @@ export function PaperModelLayer({
       cancelWait()
       dispose?.()
     }
-  }, [templateId, shape, alt, interactionPrompt])
+  }, [templateId, shape, alt, interactionPrompt, loadDesign])
 
   useEffect(() => {
     const viewer =

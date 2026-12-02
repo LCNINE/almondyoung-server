@@ -1,6 +1,7 @@
 import { DbService } from '@app/db';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
-import type { UgcServiceSchema } from '../../db/schema';
+import type { AlmondTemplatePrintCheck, UgcServiceSchema } from '../../db/schema';
+import type { CorePrintCatalogClient } from '../clients/core-print-catalog.client';
 import { AlmondTemplateManager, parseAlmondTemplate } from './almond-template.manager';
 
 const PRODUCT = 'A1B2C3D4-1111-4111-8111-111111111111';
@@ -25,6 +26,9 @@ const design = (overrides: Record<string, unknown> = {}): Record<string, unknown
   back: [],
   ...overrides,
 });
+
+const claimedMaster = jest.fn();
+const core = { claimedMaster } as unknown as CorePrintCatalogClient;
 
 describe('parseAlmondTemplate', () => {
   it('제목을 다듬고 색을 소문자로 중복 없이 도출하고 업종·용도 기본값을 채운다', () => {
@@ -91,7 +95,7 @@ describe('AlmondTemplateManager.upsert', () => {
   } as unknown as DbService<UgcServiceSchema>;
 
   it('검증에 실패하면 DB 에 닿지 않고 400 으로 거부한다', async () => {
-    const manager = new AlmondTemplateManager(explodingDb);
+    const manager = new AlmondTemplateManager(explodingDb, core);
     await expect(manager.upsert(design({ version: 0 }), SVG, 'published', ADMIN)).rejects.toThrow(BadRequestError);
   });
 
@@ -126,7 +130,9 @@ describe('AlmondTemplateManager.upsert', () => {
 
   it('id 가 없으면 새로 만든다', async () => {
     const { db, calls } = dbReturning([{ id: ID }]);
-    await expect(new AlmondTemplateManager(db).upsert(design(), SVG, 'draft', ADMIN)).resolves.toEqual({ id: ID });
+    await expect(new AlmondTemplateManager(db, core).upsert(design(), SVG, 'draft', ADMIN)).resolves.toEqual({
+      id: ID,
+    });
     expect(calls).toEqual([
       { op: 'insert', values: expect.objectContaining({ title: '시안 A', status: 'draft', createdBy: ADMIN }) },
     ]);
@@ -134,16 +140,31 @@ describe('AlmondTemplateManager.upsert', () => {
 
   it('id 가 있으면 그 시안을 갱신하고 게시 상태는 건드리지 않는다', async () => {
     const { db, calls } = dbReturning([{ id: ID }]);
-    await new AlmondTemplateManager(db).upsert(design(), SVG, 'draft', ADMIN, ID);
+    await new AlmondTemplateManager(db, core).upsert(design(), SVG, 'draft', ADMIN, ID);
     expect(calls).toHaveLength(1);
     expect(calls[0].op).toBe('update');
     expect(calls[0].set).toMatchObject({ title: '시안 A', updatedBy: ADMIN });
     expect(calls[0].set).not.toHaveProperty('status');
   });
 
+  it('편집기 검사 결과는 저장 시각과 함께 남기고, 검사 없이 저장하면 비운다', async () => {
+    const { db, calls } = dbReturning([{ id: ID }]);
+    const manager = new AlmondTemplateManager(db, core);
+    await manager.upsert(design(), SVG, 'draft', ADMIN, ID, { issues: ['작은 글자'], warnings: [] });
+    await manager.upsert(design(), SVG, 'draft', ADMIN, ID);
+
+    const [checked, unchecked] = calls.map(
+      (call) => (call.set as { printCheck: AlmondTemplatePrintCheck | null }).printCheck,
+    );
+
+    expect(checked).toMatchObject({ issues: ['작은 글자'], warnings: [] });
+    expect(typeof checked?.checkedAt).toBe('string');
+    expect(unchecked).toBeNull();
+  });
+
   it('갱신은 보낸 productId 로 연결 상품을 바꾸지 않는다', async () => {
     const { db, calls } = dbReturning([{ id: ID }]);
-    await new AlmondTemplateManager(db).upsert(design(), SVG, 'draft', ADMIN, ID);
+    await new AlmondTemplateManager(db, core).upsert(design(), SVG, 'draft', ADMIN, ID);
     const set = calls[0].set as { productId: unknown; design: unknown };
     expect(typeof set.productId).not.toBe('string');
     expect(set.design).not.toEqual(expect.objectContaining({ productId: PRODUCT.toLowerCase() }));
@@ -151,27 +172,27 @@ describe('AlmondTemplateManager.upsert', () => {
 
   it('없는 id 는 404', async () => {
     const { db } = dbReturning([]);
-    await expect(new AlmondTemplateManager(db).upsert(design(), SVG, 'draft', ADMIN, ID)).rejects.toThrow(
+    await expect(new AlmondTemplateManager(db, core).upsert(design(), SVG, 'draft', ADMIN, ID)).rejects.toThrow(
       NotFoundError,
     );
   });
 
   it.each([undefined, ID])('같은 상품·크기·이름이 이미 있으면 덮어쓰지 않고 409 (id=%s)', async (id) => {
     const { db } = dbReturning(uniqueViolation);
-    await expect(new AlmondTemplateManager(db).upsert(design(), SVG, 'draft', ADMIN, id)).rejects.toThrow(
+    await expect(new AlmondTemplateManager(db, core).upsert(design(), SVG, 'draft', ADMIN, id)).rejects.toThrow(
       ConflictError,
     );
   });
 
   it('삭제는 행을 지우지 않고 지운 사람과 시각을 남긴다', async () => {
     const { db, calls } = dbReturning([{ id: ID }]);
-    await new AlmondTemplateManager(db).remove(ID, ADMIN);
+    await new AlmondTemplateManager(db, core).remove(ID, ADMIN);
     expect(calls).toEqual([{ op: 'update', set: { deletedAt: expect.any(Date), deletedBy: ADMIN } }]);
   });
 
   it('없거나 이미 지운 시안을 지우면 404', async () => {
     const { db } = dbReturning([]);
-    await expect(new AlmondTemplateManager(db).remove(ID, ADMIN)).rejects.toThrow(NotFoundError);
+    await expect(new AlmondTemplateManager(db, core).remove(ID, ADMIN)).rejects.toThrow(NotFoundError);
   });
   describe('linkProduct', () => {
     const NEW_PRODUCT = 'B1B2C3D4-2222-4222-8222-222222222222';
@@ -209,9 +230,43 @@ describe('AlmondTemplateManager.upsert', () => {
       design: { title: 'A', productId: PRODUCT.toLowerCase() },
     };
 
+    beforeEach(() => {
+      claimedMaster.mockReset();
+      claimedMaster.mockResolvedValue(NEW_LOWER);
+    });
+
+    it('core 가 이 템플릿으로 게시한 상품이 아니면 쓰지 않고 409', async () => {
+      claimedMaster.mockResolvedValue('c1c2c3d4-3333-4333-8333-333333333333');
+      const { db, sets } = linkDb(draft);
+
+      await expect(new AlmondTemplateManager(db, core).linkProduct(ID, NEW_PRODUCT, ADMIN)).rejects.toThrow(
+        ConflictError,
+      );
+      expect(claimedMaster).toHaveBeenCalledWith(ID);
+      expect(sets).toHaveLength(0);
+    });
+
+    it('core 에 게시 기록이 없으면 409', async () => {
+      claimedMaster.mockResolvedValue(null);
+      const { db, sets } = linkDb(draft);
+
+      await expect(new AlmondTemplateManager(db, core).linkProduct(ID, NEW_PRODUCT, ADMIN)).rejects.toThrow(
+        ConflictError,
+      );
+      expect(sets).toHaveLength(0);
+    });
+
+    it('core 가 대문자로 돌려줘도 같은 상품으로 본다', async () => {
+      claimedMaster.mockResolvedValue(NEW_PRODUCT);
+
+      await expect(
+        new AlmondTemplateManager(linkDb(draft).db, core).linkProduct(ID, NEW_PRODUCT, ADMIN),
+      ).resolves.toMatchObject({ productId: NEW_LOWER });
+    });
+
     it('한 번의 UPDATE 로 productId·status 를 바꾸고 design 은 SQL 로 키만 바꾼다', async () => {
       const { db, sets } = linkDb(draft);
-      const row = await new AlmondTemplateManager(db).linkProduct(ID, NEW_PRODUCT, ADMIN);
+      const row = await new AlmondTemplateManager(db, core).linkProduct(ID, NEW_PRODUCT, ADMIN);
 
       expect(row).toMatchObject({ productId: NEW_LOWER, status: 'published', updatedBy: ADMIN });
       expect(sets).toHaveLength(1);
@@ -221,28 +276,29 @@ describe('AlmondTemplateManager.upsert', () => {
 
     it('같은 값으로 두 번 부르면 두 번째는 첫 결과를 그대로 돌려주고 쓰지 않는다', async () => {
       const first = linkDb(draft);
-      const linked = await new AlmondTemplateManager(first.db).linkProduct(ID, NEW_PRODUCT, ADMIN);
+      const linked = await new AlmondTemplateManager(first.db, core).linkProduct(ID, NEW_PRODUCT, ADMIN);
       const second = linkDb(linked);
-      const again = await new AlmondTemplateManager(second.db).linkProduct(ID, NEW_PRODUCT, ADMIN);
+      const again = await new AlmondTemplateManager(second.db, core).linkProduct(ID, NEW_PRODUCT, ADMIN);
 
       expect(first.sets).toHaveLength(1);
       expect(second.sets).toHaveLength(0);
       expect(again).toBe(linked);
       expect(again).toMatchObject({ productId: NEW_LOWER, status: 'published' });
+      expect(claimedMaster).toHaveBeenCalledTimes(1);
     });
 
     it('UUID 가 아니면 400, 없는 시안이면 404', async () => {
-      await expect(new AlmondTemplateManager(linkDb(draft).db).linkProduct(ID, 'x', ADMIN)).rejects.toThrow(
+      await expect(new AlmondTemplateManager(linkDb(draft).db, core).linkProduct(ID, 'x', ADMIN)).rejects.toThrow(
         BadRequestError,
       );
-      await expect(new AlmondTemplateManager(linkDb(undefined).db).linkProduct(ID, NEW_PRODUCT, ADMIN)).rejects.toThrow(
-        NotFoundError,
-      );
+      await expect(
+        new AlmondTemplateManager(linkDb(undefined).db, core).linkProduct(ID, NEW_PRODUCT, ADMIN),
+      ).rejects.toThrow(NotFoundError);
     });
 
     it('unique 충돌은 409', async () => {
       await expect(
-        new AlmondTemplateManager(linkDb(draft, uniqueViolation).db).linkProduct(ID, NEW_PRODUCT, ADMIN),
+        new AlmondTemplateManager(linkDb(draft, uniqueViolation).db, core).linkProduct(ID, NEW_PRODUCT, ADMIN),
       ).rejects.toThrow(ConflictError);
     });
   });

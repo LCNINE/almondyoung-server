@@ -25,7 +25,14 @@ import {
   rasterThumbnail,
   uploadDesignImages,
 } from "../lib/design-images"
-import { hasProduct, parseDesign, type Design } from "../lib/document"
+import {
+  bleedGaps,
+  hasProduct,
+  parseDesign,
+  printIssues,
+  printWarnings,
+  type Design,
+} from "../lib/document"
 import type { PublishedTemplate } from "../lib/gallery-filter"
 import { printSvg } from "../components/print-svg"
 import { fitTextBoxes } from "../components/graphic"
@@ -122,8 +129,19 @@ export function useTemplateStorage({
     ? {
         list: listAdminAlmondTemplates,
         get: getAdminAlmondTemplate,
+        // 게시 페이지가 검사 단계에서 이 결과를 읽는다. 글자 크기는 브라우저 글꼴로 재야 해서 여기서 계산해 보낸다
         upsert: (dto: { id?: string; design: Design; thumbnailSvg: string }) =>
-          upsertAlmondTemplate({ ...dto, status: "draft" }),
+          upsertAlmondTemplate({
+            ...dto,
+            status: "draft",
+            printCheck: {
+              issues: printIssues(dto.design),
+              warnings: [
+                ...printWarnings(dto.design),
+                ...bleedGaps(dto.design),
+              ],
+            },
+          }),
         remove: deleteAlmondTemplate,
       }
     : {

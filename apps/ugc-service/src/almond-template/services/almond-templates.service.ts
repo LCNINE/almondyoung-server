@@ -11,6 +11,7 @@ import {
   type UpsertAlmondTemplateDto,
 } from '../dto/almond-template.dto';
 import { AlmondTemplateMapper } from '../mappers/almond-template.mapper';
+import { type AlmondTemplatePublishCheck } from '../types/almond-template.types';
 
 @Injectable()
 export class AlmondTemplatesService {
@@ -33,6 +34,10 @@ export class AlmondTemplatesService {
     return this.reader.findThumbnail(id);
   }
 
+  getPublishCheck(id: string): Promise<AlmondTemplatePublishCheck> {
+    return this.reader.findPublishCheck(id);
+  }
+
   async listForAdmin(): Promise<AdminAlmondTemplateSummaryResponseDto[]> {
     return (await this.reader.listAll()).map((row) => AlmondTemplateMapper.toAdminSummary(row));
   }
@@ -41,7 +46,7 @@ export class AlmondTemplatesService {
   }
   async upsert(dto: UpsertAlmondTemplateDto, userId: string): Promise<AdminAlmondTemplateDetailResponseDto> {
     return AlmondTemplateMapper.toAdminDetail(
-      await this.manager.upsert(dto.design, dto.thumbnailSvg, dto.status, userId, dto.id),
+      await this.manager.upsert(dto.design, dto.thumbnailSvg, dto.status, userId, dto.id, dto.printCheck),
     );
   }
   async updateStatus(

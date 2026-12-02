@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { DbService, InjectDb } from '@app/db';
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { almondTemplates, type UgcServiceSchema, type UgcTx } from '../../db/schema';
+import { almondTemplates, type AlmondTemplatePrintCheck, type UgcServiceSchema, type UgcTx } from '../../db/schema';
 import {
   ALMOND_TEMPLATE_DEFAULT_INDUSTRY,
   ALMOND_TEMPLATE_DEFAULT_PURPOSE,
@@ -14,6 +14,7 @@ import {
   type AlmondTemplateStatus,
 } from '../constants/almond-template.constants';
 import { isUniqueViolation } from '../../shop-listings/shop-listing.util';
+import { CorePrintCatalogClient } from '../clients/core-print-catalog.client';
 import { type AlmondTemplateEntity, type AlmondTemplateRecord } from '../types/almond-template.types';
 
 const TITLE_UNIQUE_CONSTRAINT = 'almond_templates_product_size_title_unique';
@@ -115,7 +116,10 @@ export function parseAlmondTemplate(design: Record<string, unknown>, thumbnailSv
 
 @Injectable()
 export class AlmondTemplateManager {
-  constructor(@InjectDb() private readonly db: DbService<UgcServiceSchema>) {}
+  constructor(
+    @InjectDb() private readonly db: DbService<UgcServiceSchema>,
+    private readonly core: CorePrintCatalogClient,
+  ) {}
 
   async upsert(
     design: Record<string, unknown>,
@@ -123,16 +127,20 @@ export class AlmondTemplateManager {
     status: AlmondTemplateStatus,
     userId: string,
     id?: string,
+    check?: Pick<AlmondTemplatePrintCheck, 'issues' | 'warnings'>,
     tx?: UgcTx,
   ): Promise<AlmondTemplateEntity> {
     const record = parseAlmondTemplate(design, thumbnailSvg);
+    const printCheck = check
+      ? { issues: check.issues, warnings: check.warnings, checkedAt: new Date().toISOString() }
+      : null;
 
     try {
       return await this.db.run(async (trx) => {
         if (!id) {
           const [created] = await trx
             .insert(almondTemplates)
-            .values({ ...record, status, createdBy: userId, updatedBy: userId })
+            .values({ ...record, printCheck, status, createdBy: userId, updatedBy: userId })
             .returning();
           return created;
         }
@@ -141,6 +149,7 @@ export class AlmondTemplateManager {
           .update(almondTemplates)
           .set({
             ...record,
+            printCheck,
             productId: sql`${almondTemplates.productId}`,
             design: sql`jsonb_set(${JSON.stringify(record.design)}::jsonb, '{productId}', to_jsonb(${almondTemplates.productId}))`,
             updatedBy: userId,
@@ -180,16 +189,25 @@ export class AlmondTemplateManager {
     if (!UUID.test(productId)) throw new BadRequestError('상품 ID 가 올바르지 않습니다.');
     const normalized = productId.toLowerCase();
 
+    const current = await this.db.run(async (trx) => {
+      const [row] = await trx
+        .select()
+        .from(almondTemplates)
+        .where(and(eq(almondTemplates.id, id), isNull(almondTemplates.deletedAt)))
+        .limit(1);
+      if (!row) throw new NotFoundError(`Almond template not found: ${id}`);
+      return row;
+    }, tx);
+    if (current.productId === normalized && current.status === 'published') return current;
+
+    // 연결하면 그 상품 상세가 템플릿 상세로 바뀌므로, core 가 이 템플릿으로 게시한 상품에만 잇는다
+    const claimed = await this.core.claimedMaster(id);
+    if (claimed?.toLowerCase() !== normalized) {
+      throw new ConflictError('이 템플릿으로 게시한 상품에만 연결할 수 있습니다.');
+    }
+
     try {
       return await this.db.run(async (trx) => {
-        const [current] = await trx
-          .select()
-          .from(almondTemplates)
-          .where(and(eq(almondTemplates.id, id), isNull(almondTemplates.deletedAt)))
-          .limit(1);
-        if (!current) throw new NotFoundError(`Almond template not found: ${id}`);
-        if (current.productId === normalized && current.status === 'published') return current;
-
         // 읽은 design 을 다시 쓰지 않고 SQL 에서 productId 키만 바꿔, 사이에 끼어든 저장을 덮지 않는다
         const [linked] = await trx
           .update(almondTemplates)

@@ -3,6 +3,7 @@ import { PRINT_PRODUCTS, PRINT_SPECS, sizeFromOption } from "./catalog"
 import { makeLayer } from "./layer"
 import { CLIPART_IDS } from "./art-library"
 import {
+  bleedGaps,
   hasProduct,
   imageDpi,
   newDesign,
@@ -837,5 +838,67 @@ describe("withBackgroundImage", () => {
       backgroundPixelHeight: 10,
     })
     expect(next.backgroundImage).toBe("file:old")
+  })
+})
+
+describe("재단 여유 가장자리 검사", () => {
+  it("재단선에 닿았지만 재단 여유까지 덮지 않은 그림만 짚는다", () => {
+    const design = newDesign("leaflet")
+    const flush = {
+      ...makeLayer("rect", design),
+      name: "바탕",
+      x: 0,
+      y: 0,
+      width: design.widthMm,
+      height: 40,
+    }
+    const bled = {
+      ...makeLayer("rect", design),
+      name: "띠",
+      x: -2,
+      y: 100,
+      width: design.widthMm + 4,
+      height: 20,
+    }
+    const inside = {
+      ...makeLayer("rect", design),
+      name: "상자",
+      x: 20,
+      y: 200,
+      width: 50,
+      height: 20,
+    }
+    design.front = [flush, bled, inside]
+
+    expect(bleedGaps(design)).toEqual([expect.stringContaining("앞면의 바탕")])
+  })
+
+  it("재단 여유가 없는 종류와 회전한 레이어는 보지 않는다", () => {
+    const pet = newDesign("pet")
+    pet.front = [{ ...makeLayer("rect", pet), x: 0, y: 0 }]
+    const leaflet = newDesign("leaflet")
+    leaflet.front = [
+      { ...makeLayer("rect", leaflet), x: 0, y: 0, rotation: 15 },
+    ]
+
+    expect(bleedGaps(pet)).toEqual([])
+    expect(bleedGaps(leaflet)).toEqual([])
+  })
+
+  it("뒷면은 인쇄할 때만 본다", () => {
+    const design = newDesign("bizcard")
+    const flush = { ...makeLayer("rect", design), name: "띠", x: 0, y: 10 }
+    design.front = [{ ...flush, name: "앞 띠" }]
+
+    expect(printsBack(design)).toBe(false)
+    expect(bleedGaps(design)).toEqual([expect.stringContaining("앞면의 앞 띠")])
+
+    design.back = [{ ...flush, name: "뒤 띠" }]
+
+    expect(printsBack(design)).toBe(true)
+    expect(bleedGaps(design)).toEqual([
+      expect.stringContaining("앞면의 앞 띠"),
+      expect.stringContaining("뒷면의 뒤 띠"),
+    ])
   })
 })

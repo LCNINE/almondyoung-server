@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
+import { CorePrintCatalogClient } from './clients/core-print-catalog.client';
 import { PrintFileClient } from './clients/print-file.client';
 import { PublicFileClient } from './clients/public-file.client';
 import { AlmondFontsController } from './controllers/almond-fonts.controller';
 import { AlmondTemplateCategoriesController } from './controllers/almond-template-categories.controller';
 import { AdminAlmondDesignsController } from './controllers/admin-almond-designs.controller';
 import { InternalAlmondDesignsController } from './controllers/internal-almond-designs.controller';
+import { InternalAlmondTemplatesController } from './controllers/internal-almond-templates.controller';
 import { AdminAlmondTemplatesController } from './controllers/admin-almond-templates.controller';
 import { AlmondDesignsController } from './controllers/almond-designs.controller';
 import { AlmondSavedDesignsController } from './controllers/almond-saved-designs.controller';
@@ -37,6 +39,7 @@ import { AlmondTemplatesService } from './services/almond-templates.service';
     AlmondDesignsController,
     AdminAlmondDesignsController,
     InternalAlmondDesignsController,
+    InternalAlmondTemplatesController,
     AlmondSavedDesignsController,
     AlmondSavedDesignWithdrawalConsumer,
     AlmondFontsController,
@@ -54,6 +57,7 @@ import { AlmondTemplatesService } from './services/almond-templates.service';
     AlmondPrintRenderer,
     PublicFileClient,
     PrintFileClient,
+    CorePrintCatalogClient,
     AlmondPrintFileManager,
     AlmondSavedDesignsService,
     AlmondSavedDesignReader,

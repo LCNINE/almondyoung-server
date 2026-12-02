@@ -1,10 +1,10 @@
 import type { ModelViewerElement } from "@google/model-viewer"
-import { getAlmondTemplate } from "@/lib/api/ugc/almond-templates"
 import { parseDesign, printsBack } from "@/domains/almond-template/lib/document"
 import { printSvg } from "@/domains/almond-template/components/print-svg"
 import { rasterPng } from "@/domains/almond-template/lib/design-images"
 import { mountViewer } from "../model3d-viewer/mount-viewer"
 import { PAPER_MODELS, type ModelShape, type PaperVariant } from "./paper"
+import { type LoadDesign, loadPublishedDesign } from "./template-design-source"
 
 type PaperViewerOptions = {
   templateId: string
@@ -14,6 +14,7 @@ type PaperViewerOptions = {
   variant: () => PaperVariant
   onReady: () => void
   onError: () => void
+  loadDesign?: LoadDesign
 }
 
 const FIELD_OF_VIEW = "28deg"
@@ -28,6 +29,7 @@ export async function mountPaperViewer(
     variant,
     onReady,
     onError,
+    loadDesign = loadPublishedDesign,
   }: PaperViewerOptions
 ) {
   const model = PAPER_MODELS[shape]
@@ -71,10 +73,10 @@ export async function mountPaperViewer(
 
     // Artwork is optional; keep both faces plain if fonts, images or the API fail.
     try {
-      const template = await getAlmondTemplate(templateId)
+      const raw = await loadDesign(templateId)
       if (disposed) return
 
-      const design = parseDesign(template.design)
+      const design = parseDesign(raw)
       const [frontBlob, backBlob] = await Promise.all([
         printSvg(design, "front", 0).then((markup) => rasterPng(markup, 1600)),
         printsBack(design)

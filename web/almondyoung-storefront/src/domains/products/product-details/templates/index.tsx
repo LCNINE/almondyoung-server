@@ -26,6 +26,8 @@ import { ImageGallery } from "../components/image-gallery"
 import { hasPrintInfo, PrintInfo } from "../components/paper-preview/print-info"
 import { PaperCompare } from "../components/paper-preview/paper-compare"
 import { PrintDetail } from "../components/paper-preview/print-detail"
+import { placeDescription } from "../components/paper-preview/template-addendum"
+import { TemplateAddendumSection } from "../components/paper-preview/template-addendum-section"
 import {
   choosesPaper,
   detailTemplateOf,
@@ -85,6 +87,10 @@ export async function ProductTemplate({
     .filter((variant) => variant !== undefined)
   const detailTemplate = detailTemplateOf(pimMasterId ?? product.id, templates)
   const paperSummary = templates?.find((t) => t.id === detailTemplate?.id)
+  const placement = placeDescription(
+    pimDetail?.description,
+    !!detailTemplate && !!paperSummary
+  )
   // 용지를 고르는 종류는 용지 옵션이 있어야 3D 를 띄운다. 용지가 하나인 종류(미니배너·입간판·현수막)는 옵션 없이 띄운다
   const paper =
     paperTemplate && (!choosesPaper(paperTemplate.shape) || paperValues?.length)
@@ -156,6 +162,7 @@ export async function ProductTemplate({
                   <ProductDetailInfoWrapper
                     pricedProduct={product}
                     pimDetail={pimDetail}
+                    templateProduct={placement.templateProduct}
                     extra={
                       detailTemplate && paperSummary ? (
                         <PrintDetail
@@ -164,6 +171,14 @@ export async function ProductTemplate({
                           thumbnail={paperSummary.thumbnail}
                           name={product.title ?? ""}
                           templateId={detailTemplate.id}
+                          addendum={
+                            placement.addendum && (
+                              <TemplateAddendumSection
+                                markdown={placement.addendum}
+                                name={product.title ?? ""}
+                              />
+                            )
+                          }
                         />
                       ) : undefined
                     }

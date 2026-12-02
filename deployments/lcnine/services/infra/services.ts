@@ -546,6 +546,9 @@ export function setup(infra: SharedInfra) {
     UGC_INTERNAL_KEY: ugcInternalKey.value,
     FILE_SERVICE_URL: url('file'),
     FILE_SERVICE_INTERNAL_KEY: fileServiceInternalKey.value,
+    // 아몬드템플릿을 상품에 연결하기 전에 core 연결표에서 그 템플릿으로 게시한 상품인지 묻는다
+    CORE_SERVICE_URL: url('core'),
+    CORE_INTERNAL_KEY: coreInternalKey.value,
     // 역할별 권한 사본을 user-service 에서 받는다(@app/authorization PermissionModule).
     USER_SERVICE_URL: idpUserServiceUrl,
     USER_SERVICE_INTERNAL_KEY: idpUserServiceInternalKey,
@@ -1177,6 +1180,8 @@ export function setup(infra: SharedInfra) {
       NEXT_PUBLIC_BASE_URL: storefrontUrl,
       NEXT_PUBLIC_DEFAULT_REGION: 'kr',
       NEXT_PUBLIC_WALLET_WEB_URL: url('wallet-web'),
+      // 게시 전 미리보기 창은 이 origin 에서 온 초안 메시지만 받는다
+      NEXT_PUBLIC_ADMIN_ORIGIN: url('admin'),
       NEXT_PUBLIC_MEMBERSHIP_INVOICE_BILLING_ENABLED: invoiceBillingEnabled,
       NEXT_PUBLIC_MEDUSA_MEMBERSHIP_GROUP_ID: 'cusgroup_01KFZ12A1M344F6HKGDV35J28A',
       NEXT_PUBLIC_BACKEND_DOMAIN: backendRootDomain,

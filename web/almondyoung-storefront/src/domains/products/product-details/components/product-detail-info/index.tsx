@@ -11,6 +11,7 @@ import { ProductDescriptionMarkdown } from "./product-description-markdown"
 import { shouldShowFloatingCollapse } from "./floating-collapse"
 import { optimizeDescriptionHtmlImages } from "./description-html-images"
 import { formatProductInfoText } from "./format-product-info-text"
+import { bottomDetail } from "../paper-preview/template-addendum"
 
 type ProductInfo = {
   productNumber?: string
@@ -35,6 +36,8 @@ type Props = {
   productName: string
   /** 상세 설명 앞에 붙는 본문(아몬드템플릿 인쇄 상품의 제작 안내 등) */
   extra?: ReactNode
+  /** 템플릿 상품이면 마크다운 설명은 extra 가 품고 있어 아래에 다시 그리지 않는다 */
+  templateProduct?: boolean
 }
 
 const COLLAPSED_HEIGHT = 500
@@ -46,6 +49,7 @@ export function ProductDetailInfo({
   detailImages,
   productName,
   extra,
+  templateProduct = false,
 }: Props) {
   const t = useTranslations("productDetail.info")
   const [isExpanded, setIsExpanded] = useState(false)
@@ -75,6 +79,8 @@ export function ProductDetailInfo({
     setIsExpanded(false)
     sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
   }
+
+  const bottom = bottomDetail({ templateProduct, description, descriptionHtml })
 
   const infoFields = [
     { key: "productNumber", label: t("fieldProductNumber") },
@@ -138,7 +144,7 @@ export function ProductDetailInfo({
           style={isExpanded ? undefined : { maxHeight: COLLAPSED_HEIGHT }}
         >
           {extra}
-          {description?.trim() ? (
+          {bottom === "markdown" && description ? (
             <section>
               <h4 className="sr-only">{t("detailSrTitle")}</h4>
               <ProductDescriptionMarkdown
@@ -146,7 +152,7 @@ export function ProductDetailInfo({
                 imageAltFallback={productName}
               />
             </section>
-          ) : descriptionHtml ? (
+          ) : bottom === "html" ? (
             <section>
               <h4 className="sr-only">{t("detailSrTitle")}</h4>
               <div
@@ -154,7 +160,7 @@ export function ProductDetailInfo({
                 dangerouslySetInnerHTML={descriptionHtmlProps}
               />
             </section>
-          ) : (
+          ) : bottom === "images" ? (
             <section className="space-y-4">
               <h4 className="sr-only">{t("detailImagesSrTitle")}</h4>
               {detailImages.map((image, idx) => (
@@ -175,7 +181,7 @@ export function ProductDetailInfo({
                 </figure>
               ))}
             </section>
-          )}
+          ) : null}
         </div>
 
         {/* 그라데이션 오버레이 (접혀있을 때) */}

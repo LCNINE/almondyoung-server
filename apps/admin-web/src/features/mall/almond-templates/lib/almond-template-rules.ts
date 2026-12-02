@@ -5,6 +5,10 @@ import type {
 
 export type AlmondTemplateTab = AlmondTemplateStatus | 'all';
 
+export const STOREFRONT_URL = process.env.NEXT_PUBLIC_STOREFRONT_URL ?? '';
+export const DEFAULT_COUNTRY =
+  process.env.NEXT_PUBLIC_STOREFRONT_DEFAULT_COUNTRY ?? 'kr';
+
 export const ALMOND_TEMPLATE_KIND_LABELS: Record<string, string> = {
   pet: 'PET 입간판·X배너',
   mini: '테이블 미니배너',
@@ -102,4 +106,15 @@ export function almondTemplateEditorUrl(
   const params = new URLSearchParams({ mode: 'designer' });
   if (templateId) params.set('template', templateId);
   return `${base}/${country}/almond-template?${params.toString()}`;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// 게시 페이지 주소의 id 는 그대로 ugc 경로에 붙으므로 UUID 가 아니면 부르지 않는다
+export function isAlmondTemplateId(value: string): boolean {
+  return UUID.test(value);
+}
+
+export function almondTemplatePublishPath(templateId: string): string {
+  return `/mall/almond-templates/${encodeURIComponent(templateId)}/publish`;
 }

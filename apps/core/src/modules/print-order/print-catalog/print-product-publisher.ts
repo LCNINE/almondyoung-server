@@ -13,6 +13,7 @@ import { ProductVariantsService } from '../../catalog/core/products/services/pro
 import { ProductVersionsService } from '../../catalog/core/products/services/product-versions.service';
 import { BulkSessionComboResolver } from '../../catalog/operations/bulk-session/services/bulk-session.combos';
 import { ProductMatchingService } from '../../product-matching/services/product-matching.service';
+import { UgcAlmondDesignClient } from '../clients/ugc-almond-design.client';
 import { PrintProductSpecRepository } from '../repositories/print-product-spec.repository';
 import type { JobcostVerdict } from '../wowpress/wowpress-body';
 import type { WowpressLineSpec } from '../wowpress/wowpress.types';
@@ -41,7 +42,14 @@ export interface PublishPrintProductInput {
   name: string;
   description: string;
   thumbnailFileId: string;
+  // 처음 게시할 때만 버전에 쓴다. 다시 게시는 지금 상품의 배송비 그룹을 그대로 둔다
+  shippingGroupCode?: string;
   combos: PublishPrintCombo[];
+}
+
+export interface RepublishOptions {
+  // 자동 발주 연결 전에 게시해 연결표에 없는 템플릿을 요청의 상품에 잇는다. 상품 쓰기 권한이 있는 사람만 켠다
+  allowLegacyLink: boolean;
 }
 
 export interface PublishPrintProductResult {
@@ -94,6 +102,7 @@ export class PrintProductPublisher {
     private readonly optionLoader: OptionReadLoader,
     private readonly combos: BulkSessionComboResolver,
     private readonly matching: ProductMatchingService,
+    private readonly ugc: UgcAlmondDesignClient,
   ) {}
 
   async publish(input: PublishPrintProductInput, userId: string, tx?: AnyTx): Promise<PublishPrintProductResult> {
@@ -106,6 +115,7 @@ export class PrintProductPublisher {
       return { masterId: existing, created: false };
     }
 
+    await this.assertTemplateMatches(input);
     this.assertCombos(input.combos);
     const verdicts = await this.assertPricesAboveCost(input);
     const lineSpecs = await this.buildSpecs(input);
@@ -137,21 +147,33 @@ export class PrintProductPublisher {
 
   // 이미 게시한 템플릿을 같은 상품의 새 버전으로 다시 게시한다(부자재 옵션·상품정보 추가 등).
   // 옛 버전과 그 variant·발주 사양은 그대로 남아 이미 들어온 주문은 옛 사양으로 발주된다
-  async republish(input: PublishPrintProductInput & { masterId: string }, userId: string, tx?: AnyTx): Promise<{ masterId: string; versionId: string }> {
+  async republish(
+    input: PublishPrintProductInput & { masterId: string },
+    userId: string,
+    options: RepublishOptions,
+    tx?: AnyTx,
+  ): Promise<{ masterId: string; versionId: string }> {
     const mergedTx = tx as MergedTx | undefined;
 
+    // 템플릿 관리 권한만으로는 연결표에 이 템플릿으로 연결된 상품만 고칠 수 있다.
+    // 요청에 담긴 masterId 를 믿고 연결하면 다른 상품의 옵션·가격을 덮어쓸 수 있어, 연결이 없을 때 잇는 건 상품 쓰기 권한이 있을 때만 한다
     const claimed = await this.specs.findClaimedMaster(input.templateId, mergedTx);
+    if (!claimed && !options.allowLegacyLink) {
+      throw new BadRequestError(
+        '게시하기로 만든 상품이 아니라 다시 게시할 수 없습니다. 상품 수정 권한이 있는 사람에게 요청해 주세요.',
+      );
+    }
     if (claimed && claimed !== input.masterId) {
       throw new BadRequestError('이 템플릿은 다른 상품에 연결되어 있습니다.');
     }
 
+    await this.assertTemplateMatches(input);
     this.assertCombos(input.combos);
     const verdicts = await this.assertPricesAboveCost(input);
     const lineSpecs = await this.buildSpecs(input);
     const productInfo = buildProductInfo(input, verdicts);
 
     return this.dbService.run(async (trx) => {
-      // 자동 발주 연결 이전에 게시한 상품은 연결표에 없으므로 여기서 잇는다
       if (!claimed) {
         const claim = await this.specs.claimTemplate(input.templateId, input.masterId, trx);
         if (!claim.claimed && claim.masterId !== input.masterId) {
@@ -182,7 +204,7 @@ export class PrintProductPublisher {
     masterId: string,
     versionId: string,
     input: PublishPrintProductInput,
-    // keepIdentity 면 이름·설명·대표 이미지는 지금 상품 그대로 둔다(어드민에서 고쳤을 수 있다)
+    // keepIdentity 면 이름·설명·대표 이미지·배송비 그룹은 지금 상품 그대로 둔다(어드민에서 고쳤을 수 있다)
     parts: { lineSpecs: WowpressLineSpec[]; productInfo: ProductInfoDto; removeGroupIds: string[]; keepIdentity?: boolean },
     userId: string,
     trx: MergedTx,
@@ -192,7 +214,12 @@ export class PrintProductPublisher {
       {
         ...(parts.keepIdentity
           ? {}
-          : { name: input.name, description: input.description, thumbnailFileId: input.thumbnailFileId }),
+          : {
+              name: input.name,
+              description: input.description,
+              thumbnailFileId: input.thumbnailFileId,
+              ...(input.shippingGroupCode ? { shippingGroupCode: input.shippingGroupCode } : {}),
+            }),
         productInfo: parts.productInfo,
         optionDiff: {
           ...(parts.removeGroupIds.length > 0 ? { remove: parts.removeGroupIds } : {}),
@@ -213,6 +240,33 @@ export class PrintProductPublisher {
       })),
       trx,
     );
+  }
+
+  // 요청의 종류·크기를 믿지 않고 ugc 의 템플릿과 대조한다. 인쇄 전 확인을 마치지 않은 템플릿은 상품으로 만들지 않는다
+  private async assertTemplateMatches(input: PublishPrintProductInput): Promise<void> {
+    const template = await this.ugc.template(input.templateId);
+    if (!template) {
+      throw new BadRequestError('템플릿을 찾을 수 없습니다.');
+    }
+
+    if (template.kind !== input.kind) {
+      throw new BadRequestError('템플릿 종류가 게시 요청과 다릅니다.');
+    }
+
+    const sameSize =
+      (template.widthMm === input.width && template.heightMm === input.height) ||
+      (template.widthMm === input.height && template.heightMm === input.width);
+    if (!sameSize) {
+      throw new BadRequestError('템플릿 크기가 게시 요청과 다릅니다.');
+    }
+
+    if (!template.printCheck) {
+      throw new BadRequestError('인쇄 전 확인 결과가 없습니다. 편집기에서 템플릿을 다시 저장해 주세요.');
+    }
+
+    if (template.printCheck.issues.length > 0) {
+      throw new BadRequestError('인쇄 전 확인에서 고칠 문제가 남아 있어 게시할 수 없습니다.');
+    }
   }
 
   private assertCombos(combos: PublishPrintCombo[]): void {

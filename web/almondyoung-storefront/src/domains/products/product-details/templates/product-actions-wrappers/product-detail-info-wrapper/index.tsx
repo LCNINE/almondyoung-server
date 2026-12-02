@@ -11,6 +11,7 @@ interface Props {
   /** page 에서 await 해 내려준 PIM 상세. 조회 실패(또는 pimMasterId 없음)면 null */
   pimDetail: ProductDetail | null
   extra?: ReactNode
+  templateProduct?: boolean
 }
 
 export type ProductInfo = {
@@ -31,6 +32,7 @@ export async function ProductDetailInfoWrapper({
   pricedProduct,
   pimDetail,
   extra,
+  templateProduct,
 }: Props) {
   // 종전엔 여기서 PIM 을 fetch 하다 실패하면 ErrorBoundary 폴백이 떴다.
   // 지금은 page 가 실패를 null 로 넘기므로 같은 문구를 직접 렌더한다.
@@ -66,6 +68,7 @@ export async function ProductDetailInfoWrapper({
       detailImages={detailImageUrls}
       productName={pricedProduct.title}
       extra={extra}
+      templateProduct={templateProduct}
     />
   )
 }

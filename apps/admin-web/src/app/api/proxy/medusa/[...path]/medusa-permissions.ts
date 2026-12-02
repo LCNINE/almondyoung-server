@@ -63,7 +63,7 @@ export const MEDUSA_PERMISSIONS: readonly Rule[] = [
   rule('GET', 'admin/price-preferences', 'system.region.read'),
   rule('POST', 'admin/price-preferences', 'system.region.write'),
   rule('POST', 'admin/price-preferences/:id', 'system.region.write'),
-  rule('GET', 'admin/shipping-groups', 'system.shipping_profile.read', 'catalog.product.read'),
+  rule('GET', 'admin/shipping-groups', 'system.shipping_profile.read', 'catalog.product.read', 'marketing.almond_template.publish'),
   rule('POST', 'admin/shipping-groups', 'system.shipping_profile.write'),
   rule('POST', 'admin/shipping-groups/:code', 'system.shipping_profile.write'),
   rule('DELETE', 'admin/shipping-groups/:code', 'system.shipping_profile.write'),

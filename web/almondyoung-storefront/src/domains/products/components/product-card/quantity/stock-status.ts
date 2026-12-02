@@ -28,7 +28,7 @@ export const getVariantLabel = (variant: HttpTypes.StoreProductVariant) =>
   "기본 옵션"
 
 export const calculateStockStatus = (
-  product: HttpTypes.StoreProduct
+  product: Pick<HttpTypes.StoreProduct, "variants">
 ): StockStatus => {
   const variants = product.variants ?? []
   if (variants.length === 0) return { kind: "untracked" }

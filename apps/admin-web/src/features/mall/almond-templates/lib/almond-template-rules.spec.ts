@@ -4,6 +4,7 @@ import {
   almondTemplateKindLabel,
   countByTab,
   filterAlmondTemplates,
+  isAlmondTemplateId,
   kindFilterOptions,
   KIND_FILTER_ALL,
   KIND_FILTER_NONE,
@@ -83,5 +84,15 @@ describe('스토어프론트 편집기 주소', () => {
 
   it('기본 주소가 없으면 null 이다', () => {
     expect(almondTemplateEditorUrl('', 'kr', 't1')).toBeNull();
+  });
+});
+
+describe('게시 페이지 주소의 템플릿 id', () => {
+  it('UUID 만 템플릿 id 로 받는다', () => {
+    expect(isAlmondTemplateId('0b9d2c7e-4f1a-4c3b-9d2e-1a2b3c4d5e6f')).toBe(
+      true
+    );
+    expect(isAlmondTemplateId('../users')).toBe(false);
+    expect(isAlmondTemplateId('')).toBe(false);
   });
 });
