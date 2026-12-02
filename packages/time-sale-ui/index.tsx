@@ -8,7 +8,10 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type DragEvent,
   type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
   type ReactNode,
 } from 'react';
 import {
@@ -973,6 +976,7 @@ const productListStyle = (c: SaleComponent, rows = 1): CSSProperties => ({
   gap: c.options.gap,
   overflowX: c.type === 'carousel' ? 'auto' : undefined,
   scrollSnapType: 'x mandatory',
+  ...(c.type === 'carousel' ? { scrollbarWidth: 'none', cursor: 'grab' } : {}),
 });
 
 const defaultEndedCss: SaleCss = { filter: 'grayscale(100%)', opacity: 0.5, pointerEvents: 'none' };
@@ -1465,6 +1469,20 @@ export function activePageOf(scrollLeft: number, starts: number[], maxScroll: nu
   return best;
 }
 
+// 마우스 끌기를 놓았을 때 붙을 위치. 40px 넘게 끌었으면 끈 방향의 다음 페이지, 아니면 가장 가까운 페이지.
+export function dragTargetOf(starts: number[], scrollLeft: number, dx: number) {
+  if (starts.length === 0) return 0;
+
+  if (Math.abs(dx) >= 40) {
+    const next =
+      dx < 0 ? starts.find((s) => s >= scrollLeft - 1) : [...starts].reverse().find((s) => s <= scrollLeft + 1);
+
+    if (next !== undefined) return next;
+  }
+
+  return starts.reduce((best, s) => (Math.abs(s - scrollLeft) < Math.abs(best - scrollLeft) ? s : best));
+}
+
 const startsOf = (el: HTMLElement, columns: number) => {
   const box = el.getBoundingClientRect().left;
 
@@ -1475,20 +1493,20 @@ const startsOf = (el: HTMLElement, columns: number) => {
   return Array.from(new Set(pageStarts(offsets, columns).map((offset) => Math.min(offset, maxScroll))));
 };
 
-// 가로 스크롤을 duration(초) 동안 부드럽게 옮긴다. 0 이거나 움직임 줄이기 설정이면 즉시 이동.
-// 애니메이션 중에는 스냅을 꺼 두고, 돌려받은 함수로 취소하면 스냅을 복원한다.
-function scrollToX(el: HTMLElement, left: number, duration: number) {
+// 가로 스크롤을 duration(초) 동안 천천히 시작해 천천히 멈추게 옮긴다. 0 이거나 움직임 줄이기 설정이면 즉시 이동.
+// 애니메이션 중에는 스냅을 꺼 두고, 돌려받은 함수로 취소하면 스냅을 snap 으로 복원한다.
+// 끌기처럼 이미 스냅을 꺼 둔 쪽은 원래 값을 snap 으로 넘긴다. 먼저 켜면 브라우저가 가까운 카드로 튕겨 버린다.
+function scrollToX(el: HTMLElement, left: number, duration: number, snap = el.style.scrollSnapType) {
   const target = Math.max(0, Math.min(left, el.scrollWidth - el.clientWidth));
 
   if (duration <= 0 || matchMedia('(prefers-reduced-motion: reduce)').matches) {
     el.scrollLeft = target;
+    el.style.scrollSnapType = snap;
 
     return () => undefined;
   }
 
   const from = el.scrollLeft;
-
-  const snap = el.style.scrollSnapType;
 
   const startedAt = performance.now();
   let frame = 0;
@@ -1502,7 +1520,9 @@ function scrollToX(el: HTMLElement, left: number, duration: number) {
   const step = (time: number) => {
     const t = Math.min(1, (time - startedAt) / (duration * 1000));
 
-    el.scrollLeft = from + (target - from) * (1 - Math.pow(1 - t, 3));
+    const eased = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+
+    el.scrollLeft = from + (target - from) * eased;
     if (t < 1) frame = requestAnimationFrame(step);
     else cancel();
   };
@@ -1582,9 +1602,9 @@ function Products({
   useEffect(() => setPage(0), [products.length, size]);
 
   // 새 이동을 시작하기 전에 진행 중인 애니메이션을 끊는다.
-  const goTo = (el: HTMLElement, left: number) => {
+  const goTo = (el: HTMLElement, left: number, snap?: string) => {
     cancelScroll.current();
-    cancelScroll.current = scrollToX(el, left, c.options.duration);
+    cancelScroll.current = scrollToX(el, left, c.options.duration, snap);
   };
 
   const goToPage = (el: HTMLElement, index: number) => {
@@ -1629,6 +1649,65 @@ function Products({
 
   useEffect(() => () => cancelScroll.current(), []);
 
+  // 마우스로 누른 채 끌어 넘기기. 터치는 브라우저 기본 스와이프에 맡긴다.
+  const drag = useRef<{ x: number; left: number; snap: string; cursor: string; moved: boolean } | null>(null);
+  const dragged = useRef(false);
+
+  const dragHandlers =
+    c.type === 'carousel'
+      ? {
+          onDragStart: (e: DragEvent) => e.preventDefault(),
+          onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
+            if (e.pointerType !== 'mouse' || e.button !== 0) return;
+
+            const el = e.currentTarget;
+
+            cancelScroll.current();
+            dragged.current = false;
+            drag.current = { x: e.clientX, left: el.scrollLeft, snap: el.style.scrollSnapType, cursor: el.style.cursor, moved: false };
+          },
+          onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
+            const d = drag.current;
+
+            if (!d) return;
+
+            const el = e.currentTarget;
+            const dx = e.clientX - d.x;
+
+            if (!d.moved && Math.abs(dx) > 5) {
+              d.moved = true;
+              el.setPointerCapture(e.pointerId);
+              el.style.scrollSnapType = 'none';
+              el.style.cursor = 'grabbing';
+            }
+
+            if (d.moved) el.scrollLeft = d.left - dx;
+          },
+          onPointerUp: (e: PointerEvent<HTMLDivElement>) => endDrag(e),
+          onPointerCancel: (e: PointerEvent<HTMLDivElement>) => endDrag(e),
+          onClickCapture: (e: MouseEvent) => {
+            if (!dragged.current) return;
+
+            dragged.current = false;
+            e.preventDefault();
+            e.stopPropagation();
+          },
+        }
+      : {};
+
+  const endDrag = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+
+    drag.current = null;
+    if (!d?.moved) return;
+
+    const el = e.currentTarget;
+
+    dragged.current = true;
+    el.style.cursor = d.cursor;
+    goTo(el, dragTargetOf(startsOf(el, stepSize * carouselRows), el.scrollLeft, e.clientX - d.x), d.snap);
+  };
+
   const moveBy = (direction: number) => {
     const el = scroll.current;
 
@@ -1648,8 +1727,11 @@ function Products({
   return (
     <div style={{ position: 'relative' }}>
       {c.options.badge in badgePaths && <BadgeDefs prefix={badgePrefix} />}
+      {c.type === 'carousel' && <style>{`.ts-carousel-list::-webkit-scrollbar{display:none}`}</style>}
       <div
         ref={scroll}
+        className={c.type === 'carousel' ? 'ts-carousel-list' : undefined}
+        {...dragHandlers}
         style={
           {
             ...productListStyle(c, carouselRows),

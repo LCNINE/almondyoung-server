@@ -160,7 +160,7 @@ export const createSaleComponent = (type: SaleComponent['type'], id = `${type}-$
     gap: 3,
     autoplay: true,
     delay: 2,
-    duration: 0.4,
+    duration: 0.7,
     loop: true,
     arrows: true,
     dots: true,

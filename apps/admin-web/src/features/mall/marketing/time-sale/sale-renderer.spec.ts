@@ -10,6 +10,7 @@ import {
   BADGE_SHAPES,
   SaleRenderer,
   activePageOf,
+  dragTargetOf,
   pageStarts,
   timerParts,
   previewAnchorFor,
@@ -749,6 +750,16 @@ describe('렌더러 옵션', () => {
     expect(activePageOf(190, starts, 600)).toBe(1);
     expect(activePageOf(600, starts, 500)).toBe(3);
     expect(activePageOf(500, starts, 500)).toBe(3);
+  });
+
+  it('끌기를 놓으면 40px 이상은 끈 방향 다음 페이지, 미만은 가까운 페이지로 붙는다', () => {
+    const starts = [0, 200, 400, 600];
+
+    expect(dragTargetOf(starts, 50, -50)).toBe(200);
+    expect(dragTargetOf(starts, 150, 50)).toBe(0);
+    expect(dragTargetOf(starts, 230, -30)).toBe(200);
+    expect(dragTargetOf(starts, 650, -50)).toBe(600);
+    expect(dragTargetOf([], 100, -50)).toBe(0);
   });
 
   it('페이지가 하나여도 dots 가 true 면 점 하나', () => {
