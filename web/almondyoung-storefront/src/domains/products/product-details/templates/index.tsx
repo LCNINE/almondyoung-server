@@ -7,6 +7,7 @@ import {
   needsTemplateList,
   templateProductOf,
 } from "@/domains/almond-template/lib/template-product"
+import { isMadeToOrder } from "@/domains/almond-template/lib/customer-print-file"
 import { listAlmondTemplates } from "@/lib/api/ugc/almond-templates"
 import { ErrorBoundary } from "@/components/shared/error-boundary"
 import {
@@ -79,7 +80,9 @@ export async function ProductTemplate({
       ? await listAlmondTemplates().catch(() => null)
       : []
   const isCustomOrder =
-    !!pimMasterId && !!templateProductOf(pimMasterId, templates ?? [])
+    !!pimMasterId &&
+    isMadeToOrder(pimMasterId) &&
+    !!templateProductOf(pimMasterId, templates ?? [])
   const paperTemplate = paperTemplateOf(pimMasterId ?? product.id, templates)
   const paperValues = product.options
     ?.flatMap((option) => option.values ?? [])

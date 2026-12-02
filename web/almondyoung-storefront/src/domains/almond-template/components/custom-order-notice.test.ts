@@ -25,6 +25,22 @@ describe("custom order notice", () => {
     expect(isCustomOrderPaymentBlocked([], false)).toBe(false)
   })
 
+  it("skips the agreement for fixed print products, even with a design", () => {
+    const fixed = "9e7c17e5-849b-4c60-8a64-9fca5e0c7b29"
+    expect(
+      isCustomOrderPaymentBlocked(
+        [{ product_handle: fixed, metadata: { almond_design_id: "d1" } }],
+        false
+      )
+    ).toBe(false)
+    expect(
+      isCustomOrderPaymentBlocked(
+        [{ product_handle: "published", metadata: { almond_design_id: "d1" } }],
+        false
+      )
+    ).toBe(true)
+  })
+
   it("asks for the agreement when the cart carries a customer print file", () => {
     const items = [{ metadata: { print_file_id: "f1" } }]
     expect(isCustomOrderPaymentBlocked(items, false)).toBe(true)

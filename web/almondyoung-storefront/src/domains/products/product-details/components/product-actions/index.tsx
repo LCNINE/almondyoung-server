@@ -127,6 +127,9 @@ export default function ProductActions({
     ? templateProductOf(printProductId, templates ?? [])
     : undefined
   const hasAlmondTemplate = !!templateProduct
+  // 고정 목록의 인쇄 완성품은 주문제작이 아니라 안내를 띄우지 않는다
+  const isCustomOrder =
+    hasAlmondTemplate && !!printProductId && isMadeToOrder(printProductId)
 
   const paperTemplate = paperTemplateOf(printProductId ?? product.id, templates)
   const paperOption = product.options?.find((option) =>
@@ -439,11 +442,7 @@ export default function ProductActions({
       : undefined
   const lineMetadata = almondDesignMetadata ?? printFileMetadata
   // 템플릿으로 게시한 주문제작 상품은 시안이나 고객 파일이 있어야 인쇄할 것이 생긴다. 완성품은 그대로 산다
-  const needsPrintSource =
-    hasAlmondTemplate &&
-    !!printProductId &&
-    isMadeToOrder(printProductId) &&
-    !lineMetadata
+  const needsPrintSource = isCustomOrder && !lineMetadata
   const openFileOrder = () => {
     if (!customer) {
       startTransition(() => {
@@ -754,7 +753,7 @@ export default function ProductActions({
             </>
           )}
 
-          {hasAlmondTemplate && <CustomOrderNotice className="my-2" />}
+          {isCustomOrder && <CustomOrderNotice className="my-2" />}
         </div>
 
         {/* 하단 고정 액션 버튼 (스크롤 영역 밖) */}
@@ -874,7 +873,7 @@ export default function ProductActions({
         printFile={printFileMetadata ? printFile : null}
         purchaseHidden={needsPrintSource}
         designAttached={!!almondDesignMetadata}
-        showCustomOrderNotice={hasAlmondTemplate}
+        showCustomOrderNotice={isCustomOrder}
         almondDesignId={almondDesignShown ? almondDesignId : undefined}
         almondDesignHint={almondSizeHint}
         blockedLabel={

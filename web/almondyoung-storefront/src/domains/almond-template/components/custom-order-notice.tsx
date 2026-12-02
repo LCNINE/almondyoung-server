@@ -3,6 +3,7 @@
 import { Check } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { cn } from "@/lib/utils"
+import { isMadeToOrder } from "../lib/customer-print-file"
 
 interface CustomOrderNoticeProps {
   id?: string
@@ -16,12 +17,15 @@ interface CustomOrderNoticeProps {
 
 interface MetadataCarrier {
   metadata?: Record<string, unknown> | null
+  product_handle?: string | null
 }
 
-// 아몬드템플릿 시안이나 고객이 올린 인쇄 파일이 붙은 줄 = 주문제작 인쇄 줄
+// 템플릿으로 게시한 상품에 시안이나 고객 인쇄 파일이 붙은 줄 = 주문제작 인쇄 줄. 상품 handle 은 PIM masterId 다
 export function cartHasAlmondDesign(items: readonly MetadataCarrier[]) {
   return items.some(
-    (item) => !!item.metadata?.almond_design_id || !!item.metadata?.print_file_id
+    (item) =>
+      isMadeToOrder(item.product_handle ?? "") &&
+      (!!item.metadata?.almond_design_id || !!item.metadata?.print_file_id)
   )
 }
 
