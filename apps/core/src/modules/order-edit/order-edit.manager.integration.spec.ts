@@ -12,9 +12,9 @@ import type {
   ApplyContext,
   HandlerApplied,
   HandlerPreview,
-  OrderEditHandler,
   OrderEditInputOf,
   OrderEditRefusal,
+  TransactionOrderEditHandler,
 } from './order-edit.types';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -23,11 +23,27 @@ const describeIfDb = DATABASE_URL ? describe : describe.skip;
 const MASTER = { id: randomUUID(), roles: ['master'] };
 const REASON = { reason: '있는 것만 먼저', reasonCode: 'cs_partial_first' } as const;
 
+/** 가짜 처리기의 계획 — 미리보기마다 새 표지를 달아, 적용이 어느 미리보기의 계획을 받았는지 가린다 */
+interface FakePlan {
+  marker: string;
+}
+
 /** 가짜 처리기 — 미리보기는 받은 지문·거절을 돌려주고, 적용은 횟수를 세며 델타 하나를 돌려준다 */
-class FakeHandler implements OrderEditHandler<'split_unreserved'> {
+class FakeHandler implements TransactionOrderEditHandler<'split_unreserved', FakePlan> {
+  readonly mode = 'transaction';
   readonly kind = 'split_unreserved';
   readonly permission = 'fulfillment.warehouse.operate';
   applyCalls = 0;
+  previewCalls = 0;
+  /** 가장 나중 미리보기가 만든 계획의 표지 */
+  lastPreviewMarker: string | null = null;
+  private nextPlan(): FakePlan {
+    const plan = { marker: randomUUID() };
+    this.lastPreviewMarker = plan.marker;
+    return plan;
+  }
+  /** 적용이 받은 계획 */
+  appliedPlan: FakePlan | null = null;
 
   constructor(
     public fingerprint: unknown = { version: 1 },
@@ -36,20 +52,28 @@ class FakeHandler implements OrderEditHandler<'split_unreserved'> {
     public relatedOrderIds: string[] = [],
   ) {}
 
-  preview(): Promise<HandlerPreview> {
+  preview(): Promise<HandlerPreview<FakePlan>> {
+    this.previewCalls += 1;
     if (this.refusal) return Promise.resolve({ refusal: this.refusal });
     return Promise.resolve({
       refusal: null,
       fingerprint: this.fingerprint,
       effects: [{ text: '먼저 보냄: SKU-A 1개', tone: 'gain' }],
+      plan: this.nextPlan(),
     });
   }
 
   /** 적용 중 트랜잭션을 들여다볼 때 — 관문이 쥔 잠금 확인 등 */
   probe: ((tx: DbTx) => Promise<void>) | null = null;
 
-  async apply(tx: DbTx, ctx: ApplyContext, edit: OrderEditInputOf<'split_unreserved'>): Promise<HandlerApplied> {
+  async apply(
+    tx: DbTx,
+    ctx: ApplyContext,
+    edit: OrderEditInputOf<'split_unreserved'>,
+    plan: FakePlan,
+  ): Promise<HandlerApplied> {
     this.applyCalls += 1;
+    this.appliedPlan = plan;
     if (this.probe) await this.probe(tx);
     if (this.throwOnApply) throw new ConflictError('상자가 작성 중이 아닙니다');
     const operationId = randomUUID();
@@ -128,6 +152,22 @@ describeIfDb('OrderEditManager', () => {
       });
       expect(result.effects).toEqual([{ text: '나눔 k1:split_unreserved', tone: 'neutral' }]);
       expect(handler.applyCalls).toBe(1);
+    });
+  });
+
+  it('previews once per apply and hands that plan to the handler', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const handler = new FakeHandler();
+      const { salesOrderId, manager, edit } = await world(tx, handler);
+
+      const seen = await manager.preview(salesOrderId, edit);
+      expect(handler.previewCalls).toBe(1);
+      await manager.apply({ salesOrderId, edit, previewToken: seen.token as string, ...REASON }, 'k-plan', MASTER);
+
+      // 미리보기 1 + 적용 안의 미리보기 1 — 처리기 적용이 미리보기를 또 부르지 않는다
+      expect(handler.previewCalls).toBe(2);
+      expect(handler.appliedPlan?.marker).toEqual(expect.any(String));
+      expect(handler.lastPreviewMarker).toBe(handler.appliedPlan?.marker);
     });
   });
 

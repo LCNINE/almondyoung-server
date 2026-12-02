@@ -325,9 +325,11 @@ describeIfDb('DirectDeliveryEditHandler', () => {
       expect(theirs).toEqual([expect.objectContaining({ supplierId: null, status: 'draft' })]);
       expect(await amendmentsOf(tx, foreign.salesOrderId)).toHaveLength(0);
       const [row] = await amendmentsOf(tx, box.salesOrderId);
-      expect(row.deltas).toEqual([
-        expect.objectContaining({ type: 'direct_delivery', splitOperationId: expect.any(String) }),
-      ]);
+      // 델타 칸의 타입은 jsonb 라 열려 있다 — 칸마다 값과 종류를 직접 본다
+      const deltas = row.deltas as Array<Record<string, unknown>>;
+      expect(deltas).toHaveLength(1);
+      expect(deltas[0].type).toBe('direct_delivery');
+      expect(typeof deltas[0].splitOperationId).toBe('string');
     });
   });
 

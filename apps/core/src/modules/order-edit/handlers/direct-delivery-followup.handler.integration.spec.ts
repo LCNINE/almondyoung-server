@@ -211,15 +211,16 @@ describeIfDb('DirectDeliveryDispatchEditHandler · DirectDeliveryReturnEditHandl
       expect((await boxOf(tx, fresh[0].id)).supplierId).toBeNull();
       const rows = await amendmentsOf(tx, box.salesOrderId);
       const row = rows.find((r) => (r.deltas as Array<{ type: string }>)[0]?.type === 'direct_delivery_return');
-      expect(row?.deltas).toEqual([
-        {
-          type: 'direct_delivery_return',
-          previousShipmentId: supplierBoxId,
-          shipmentId: fresh[0].id,
-          operationId: expect.any(String),
-          wasHandedOff: expect.any(Boolean),
-        },
-      ]);
+      // 델타 칸의 타입은 jsonb 라 열려 있다 — 칸마다 값과 종류를 직접 본다
+      const deltas = row?.deltas as Array<Record<string, unknown>>;
+      expect(deltas).toHaveLength(1);
+      expect(deltas[0]).toMatchObject({
+        type: 'direct_delivery_return',
+        previousShipmentId: supplierBoxId,
+        shipmentId: fresh[0].id,
+      });
+      expect(typeof deltas[0].operationId).toBe('string');
+      expect(typeof deltas[0].wasHandedOff).toBe('boolean');
       const links = await tx
         .select()
         .from(wmsTables.businessLinks)

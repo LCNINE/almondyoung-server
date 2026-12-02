@@ -62,10 +62,12 @@ export interface OrderEditEffect {
 /**
  * 처리기의 미리보기. 거절이 아니면 `fingerprint` 가 «그 편집이 기대는 지금 상태»를 담는다 — 관문이 이것으로 토큰을 만들고,
  * 적용 때 같은 트랜잭션에서 다시 계산해 비교한다(다르면 409 `ORDER_EDIT_PREVIEW_STALE`).
+ * `plan` 은 적용이 쓰는 값(대상 id·커널에 넘길 버전 등)을 미리보기가 읽은 대로 담은 것이다 — 관문이 토큰을 맞춰 본 그 미리보기의 계획을
+ * 적용에 그대로 넘기므로 처리기는 적용에서 미리보기를 다시 부르거나 버전을 다시 읽지 않는다.
  */
-export type HandlerPreview =
+export type HandlerPreview<P = unknown> =
   | { refusal: OrderEditRefusal }
-  | { refusal: null; fingerprint: unknown; effects: OrderEditEffect[] };
+  | { refusal: null; fingerprint: unknown; effects: OrderEditEffect[]; plan: P };
 
 export interface ApplyContext {
   salesOrderId: string;
@@ -97,14 +99,19 @@ export interface HandlerApplied {
   amendmentId: string | null;
 }
 
-/** 편집 종류 하나의 처리기 — 미리보기는 읽기 전용 계산, 적용은 관문의 트랜잭션 안에서 커널을 부른다 */
-export interface OrderEditHandler<K extends OrderEditKind = OrderEditKind> {
+/** 관문 트랜잭션 안에서 커널을 부르는 처리기 — 미리보기는 읽기 전용 계산, 적용은 관문의 트랜잭션 안에서 커널을 부른다 */
+export interface TransactionOrderEditHandler<K extends OrderEditKind = OrderEditKind, P = unknown> {
+  readonly mode: 'transaction';
   readonly kind: K;
   /** 그 커널의 기존 라우트 권한 — 관문이 checkpoint 로 함께 확인한다 */
   readonly permission: Permission;
-  preview(tx: DbTx, salesOrderId: string, edit: OrderEditInputOf<K>): Promise<HandlerPreview>;
-  apply(tx: DbTx, ctx: ApplyContext, edit: OrderEditInputOf<K>): Promise<HandlerApplied>;
+  preview(tx: DbTx, salesOrderId: string, edit: OrderEditInputOf<K>): Promise<HandlerPreview<P>>;
+  /** `plan` = 같은 트랜잭션에서 관문이 토큰을 대조한 미리보기의 계획. 미리보기를 다시 부르거나 버전을 다시 읽지 않는다 */
+  apply(tx: DbTx, ctx: ApplyContext, edit: OrderEditInputOf<K>, plan: P): Promise<HandlerApplied>;
 }
+
+/** 처리기 — 지금은 트랜잭션 처리기뿐이다 */
+export type OrderEditHandler = TransactionOrderEditHandler;
 
 /** 처리기 등록부 주입 토큰 — 모듈이 처리기 배열을 넘긴다 */
 export const ORDER_EDIT_HANDLERS = Symbol('ORDER_EDIT_HANDLERS');

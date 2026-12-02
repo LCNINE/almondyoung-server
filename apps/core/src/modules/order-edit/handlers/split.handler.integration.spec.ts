@@ -14,7 +14,7 @@ import {
 import { FulfillmentInvariantService } from '../../fulfillment/services/fulfillment-invariant.service';
 import { FulfillmentWorkflowGate } from '../../fulfillment/services/fulfillment-workflow-gate.service';
 import { ShipmentPlanningService } from '../../fulfillment/services/shipment-planning.service';
-import { addOrder, addStock, Box, seedWorld } from '../../fulfillment/stock-allocation/__support__/allocation-world';
+import { addOrder, Box, seedWorld } from '../../fulfillment/stock-allocation/__support__/allocation-world';
 import { wireOrderEdit } from '../__support__/order-edit-wiring';
 import { OrderEditPreviewStaleError } from '../order-edit.errors';
 import { OrderEditTargetReader } from '../order-edit-target.reader';

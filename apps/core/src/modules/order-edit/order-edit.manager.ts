@@ -58,7 +58,7 @@ export function orderEditNote(reason: string, note: string | null | undefined): 
  * 적용(한 트랜잭션, `order_edit.apply` 커맨드 멱등):
  *  ⓪ 주문별 advisory 잠금 — 같은 주문의 적용은 한 번에 하나
  *  ① 그 편집 커널의 권한을 checkpoint 로 확인 — 관문이 권한 우회로가 되지 않게(403)
- *  ② 주문 확인 ③ 처리기 미리보기를 다시 — 거절이면 409 그 거절 코드
+ *  ② 주문 확인 ③ 처리기 미리보기를 다시 — 거절이면 409 그 거절 코드(그 계획이 ⑤ 적용에 넘어간다)
  *  ④ 다시 계산한 토큰(편집 인자 포함)이 미리보기 토큰과 다르면 409 `ORDER_EDIT_PREVIEW_STALE`
  *  ⑤ 처리기 적용(커널) ⑥ 커널이 기록을 안 썼으면 관문이 한 행 쓴다 ⑦ 응답을 커맨드 행에 남긴다
  * 어느 단계에서 던져도 트랜잭션째 되돌아가고 커맨드 행도 남지 않아, 같은 키로 다시 보내면 다시 시도된다.
@@ -139,6 +139,7 @@ export class OrderEditManager {
             kernelKey: `${idempotencyKey.trim()}:${edit.kind}`,
           },
           edit,
+          seen.plan,
         );
         const amendmentId =
           applied.amendmentId ??
