@@ -127,3 +127,51 @@ describe('count method additive migration review', () => {
     expect(migration.sql.join(' ')).toContain("DEFAULT 'counted' NOT NULL");
   });
 });
+
+describe('stock hold state migration review', () => {
+  const timestamp = 1796179621441;
+  const hash = '857142221986a49329bc030a677de1ac458627dcdbb198a6e1429160a5b84c72';
+  const migration = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === timestamp,
+  )!;
+
+  it('allows only the reviewed seven statements in live Core', () => {
+    expect(migration).toBeDefined();
+    expect(migration.hash).toBe(hash);
+    expect(migration.sql).toHaveLength(7);
+
+    const statements = migration.sql.map((statement) => statement.trim());
+    expect(statements.slice(0, 6).every((statement) => /ADD COLUMN/.test(statement))).toBe(true);
+    expect(statements.slice(0, 6).every((statement) => !/DEFAULT|NOT NULL/i.test(statement))).toBe(true);
+    expect(statements[6]).toContain('ADD CONSTRAINT "ck_fulfillment_order_items_allocation_exclude_prior_tier" CHECK');
+    expect(statements.join(' ')).not.toMatch(/\b(DROP|DELETE|UPDATE|TRUNCATE)\b/i);
+    expect(() => assertAdditiveMigrations([migration], liveCore)).not.toThrow();
+  });
+
+  it.each([
+    undefined,
+    { ...liveCore, stage: 'demo' },
+    { ...liveCore, deployment: 'lcnine-auth' },
+    { ...liveCore, service: 'analytics' },
+  ])('keeps other contexts behind maintenance review: %j', (context) => {
+    expect(() => assertAdditiveMigrations([migration], context)).toThrow('maintenance review');
+  });
+
+  it('keeps changed SQL, timestamp, and later unsafe migrations blocked', () => {
+    const changedSql = `${migration.sql.join('--> statement-breakpoint')}\nDELETE FROM fulfillment_order_items;`;
+    const changed = {
+      ...migration,
+      sql: changedSql.split('--> statement-breakpoint'),
+      hash: createHash('sha256').update(changedSql).digest('hex'),
+    };
+
+    expect(() => assertAdditiveMigrations([changed], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, hash: 'changed' }], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, folderMillis: timestamp + 1 }], liveCore)).toThrow(
+      'maintenance review',
+    );
+    expect(() => assertAdditiveMigrations([migration, file(timestamp + 1, 'DELETE FROM orders;')], liveCore)).toThrow(
+      String(timestamp + 1),
+    );
+  });
+});
