@@ -9,6 +9,7 @@ import {
   loadShipmentAggregate,
 } from '../fulfillment/services/shipment-aggregate';
 import type { EligibilityLine } from '../fulfillment/services/consolidation-eligibility';
+import { CHANNEL_CANCEL_REQUEST_REASON } from '../sales-order/channel-cancel-request/channel-cancel-request.types';
 import type { OrderEditRefusal } from './order-edit.types';
 
 /** 상자 줄 하나 — 편집 처리기가 읽는 모양 */
@@ -51,6 +52,16 @@ export interface CancelFacts {
 export interface CoreCancellationOfKey {
   id: string;
   lines: { salesOrderLineId: string; channelOrderItemId: string | null; quantity: number }[];
+}
+
+/** 그 주문에 이미 남은 취소 — 취소 미리보기의 지문 재료(상자 없는 일부 취소는 상자·인쇄·주문 상태를 바꾸지 않는다) */
+export interface CancelHistory {
+  /** 판매주문 취소 행 id — 정렬 */
+  cancellationIds: string[];
+  /** 채널 취소 요청 행(`CHANNEL_CANCEL_REQUEST`) id — 정렬 */
+  cancelRequestIds: string[];
+  /** 판매 줄마다 이미 취소된 수량 — 줄 id 순, 취소가 없는 줄은 빠진다 */
+  cancelledByLine: [string, number][];
 }
 
 /** 아직 나가지 않은 상자 상태 */
@@ -372,6 +383,67 @@ export class OrderEditTargetReader {
       .filter(isLivePrint)
       .map((row) => row.salesOrderLineId)
       .sort();
+  }
+
+  /**
+   * 인쇄 gate 가 «일부 수량만 취소할 수 없다»로 막는 판매 줄 id — 커널(`PrintOrderCancellationManager.partialLineIds`)과 같은 기준:
+   * 인쇄 행이 있고, 운영자가 취소를 마무리한 행(`cancelled` + `cancel_resolved_at`)도 시안·파일이 없는 행도 아니다. 정렬·중복 없음.
+   * 읽기만 한다
+   */
+  async printWholeLineIds(tx: DbTx, salesOrderId: string): Promise<string[]> {
+    const rows = await tx
+      .select({
+        salesOrderLineId: wmsTables.printOrders.salesOrderLineId,
+        status: wmsTables.printOrders.status,
+        cancelResolvedAt: wmsTables.printOrders.cancelResolvedAt,
+        almondDesignId: wmsTables.printOrders.almondDesignId,
+        printFileId: wmsTables.printOrders.printFileId,
+      })
+      .from(wmsTables.printOrders)
+      .where(eq(wmsTables.printOrders.salesOrderId, salesOrderId));
+    const ids = rows
+      .filter((row) => !(row.status === 'cancelled' && row.cancelResolvedAt !== null))
+      .filter((row) => row.almondDesignId !== null || row.printFileId !== null)
+      .map((row) => row.salesOrderLineId);
+    return [...new Set(ids)].sort();
+  }
+
+  /** 그 주문에 이미 남은 취소 행·취소 요청 행과 줄마다 취소된 수량. 읽기만 한다(행을 잠그지 않는다) */
+  async cancelHistory(tx: DbTx, salesOrderId: string): Promise<CancelHistory> {
+    const cancellations = await tx
+      .select({ id: wmsTables.salesOrderCancellations.id })
+      .from(wmsTables.salesOrderCancellations)
+      .where(eq(wmsTables.salesOrderCancellations.salesOrderId, salesOrderId))
+      .orderBy(asc(wmsTables.salesOrderCancellations.id));
+    const requests = await tx
+      .select({ id: wmsTables.salesOrderAmendments.id })
+      .from(wmsTables.salesOrderAmendments)
+      .where(
+        and(
+          eq(wmsTables.salesOrderAmendments.salesOrderId, salesOrderId),
+          eq(wmsTables.salesOrderAmendments.reasonCode, CHANNEL_CANCEL_REQUEST_REASON),
+        ),
+      )
+      .orderBy(asc(wmsTables.salesOrderAmendments.id));
+    const lines = await tx
+      .select({
+        salesOrderLineId: wmsTables.salesOrderCancellationLines.salesOrderLineId,
+        quantity: wmsTables.salesOrderCancellationLines.quantity,
+      })
+      .from(wmsTables.salesOrderCancellationLines)
+      .innerJoin(
+        wmsTables.salesOrderCancellations,
+        eq(wmsTables.salesOrderCancellations.id, wmsTables.salesOrderCancellationLines.cancellationId),
+      )
+      .where(eq(wmsTables.salesOrderCancellations.salesOrderId, salesOrderId));
+    const byLine = new Map<string, number>();
+    for (const line of lines)
+      byLine.set(line.salesOrderLineId, (byLine.get(line.salesOrderLineId) ?? 0) + line.quantity);
+    return {
+      cancellationIds: cancellations.map((row) => row.id),
+      cancelRequestIds: requests.map((row) => row.id),
+      cancelledByLine: [...byLine.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    };
   }
 
   /** 그 판매 줄들이 담긴, 아직 나가지 않은 상자(draft·planned·recovery_required) — id 순. 읽기만 한다 */

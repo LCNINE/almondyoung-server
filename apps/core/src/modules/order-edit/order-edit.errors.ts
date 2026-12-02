@@ -25,3 +25,17 @@ export class OrderEditPreviewStaleError extends ConflictError {
     return 'ORDER_EDIT_PREVIEW_STALE';
   }
 }
+
+/**
+ * 같은 Idempotency-Key 가 다른 취소 본문으로 다시 왔다 — 커널이 그 키로 이미 끝낸 요청과 다르다. 코드는 수기 갈래의 커널
+ * (`SalesOrdersService.validateCancellationReplay`)이 같은 경우에 내는 것과 같다
+ */
+export class OrderEditReplayMismatchError extends ConflictError {
+  constructor() {
+    super('이 Idempotency-Key 는 다른 취소 요청에 이미 쓰였습니다. 새 키로 다시 미리 보고 적용해 주세요');
+  }
+
+  getErrorCode(): string {
+    return 'FULFILLMENT_IDEMPOTENCY_MISMATCH';
+  }
+}
