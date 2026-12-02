@@ -1,6 +1,6 @@
 import { Body, Controller, Headers, HttpCode, HttpStatus, Post, UnauthorizedException } from '@nestjs/common';
 import { ApiConflictResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { RequirePermission, User } from '@app/authorization';
+import { OPEN_WITH_RECIPIENT, PiiWrite, RequirePermission, User } from '@app/authorization';
 import { ShipmentPlanningActor } from '../fulfillment/dto/shipment-planning.dto';
 import {
   OrderEditApplyRequestDto,
@@ -19,6 +19,7 @@ export class OrderEditController {
   constructor(private readonly orderEdits: OrderEditService) {}
 
   @RequirePermission('order.order.read')
+  @PiiWrite({ fields: ['edit.recipientSnapshot', 'edit.entrancePassword'], rawWith: OPEN_WITH_RECIPIENT })
   @Post('preview')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: '편집 미리보기 — 결과 한 줄들과 적용용 token. 저장하지 않는다' })
@@ -28,6 +29,7 @@ export class OrderEditController {
   }
 
   @RequirePermission('order.order.edit')
+  @PiiWrite({ fields: ['edit.recipientSnapshot', 'edit.entrancePassword'], rawWith: OPEN_WITH_RECIPIENT })
   @Post()
   @ApiOperation({ summary: '편집을 적용한다 — 미리보기의 token·사유·Idempotency-Key 헤더가 필요하다' })
   @ApiOkResponse({ type: OrderEditApplyResponseDto })

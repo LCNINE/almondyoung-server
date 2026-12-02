@@ -11,15 +11,18 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   MaxLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { AddressDto } from '../../fulfillment/dto/address.dto';
 import { ALLOCATION_TIERS } from '../../fulfillment/dto/allocation-tier.dto';
 import { LineCompositionItemDto } from '../../fulfillment/line-composition-edit/line-composition-edit.dto';
 import { ShipmentCommandReasonDto } from '../../fulfillment/dto/shipment-planning.dto';
 import type { AllocationTier } from '../../fulfillment/stock-allocation/allocate';
 
-export const ORDER_EDIT_KINDS = ['allocation_tier', 'line_composition', 'split_unreserved'] as const;
+export const ORDER_EDIT_KINDS = ['allocation_tier', 'line_composition', 'split_unreserved', 'recipient'] as const;
 
 /** 판별 합집합의 바탕 — `kind` 가 세 종류가 아니면 여기서 걸린다 */
 export class OrderEditInputBaseDto {
@@ -74,7 +77,31 @@ export class SplitUnreservedEditDto extends OrderEditInputBaseDto {
   shipmentId: string;
 }
 
-export type OrderEditInputDto = AllocationTierEditDto | LineCompositionEditDto | SplitUnreservedEditDto;
+export class RecipientEditDto extends OrderEditInputBaseDto {
+  @ApiProperty({ enum: ['recipient'] })
+  @IsIn(['recipient'])
+  declare kind: 'recipient';
+
+  @ApiProperty({ type: AddressDto, required: false, description: '새 배송지 — 비밀번호만 바꿀 때는 생략' })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => AddressDto)
+  recipientSnapshot?: AddressDto;
+
+  // 배송지가 없으면 비밀번호가 있어야 한다 — 둘 다 없는 편집은 바꿀 것이 없다
+  @ApiProperty({ required: false, description: '공동현관 비밀번호 — 배송지를 생략하면 필수' })
+  @ValidateIf((edit: RecipientEditDto) => edit.recipientSnapshot == null || edit.entrancePassword !== undefined)
+  @IsString()
+  @MaxLength(100)
+  @Matches(/\S/, { message: 'entrancePassword must not be blank' })
+  entrancePassword?: string;
+}
+
+export type OrderEditInputDto =
+  | AllocationTierEditDto
+  | LineCompositionEditDto
+  | SplitUnreservedEditDto
+  | RecipientEditDto;
 
 const EDIT_TYPE_OPTIONS: TypeOptions = {
   discriminator: {
@@ -83,12 +110,13 @@ const EDIT_TYPE_OPTIONS: TypeOptions = {
       { value: AllocationTierEditDto, name: 'allocation_tier' },
       { value: LineCompositionEditDto, name: 'line_composition' },
       { value: SplitUnreservedEditDto, name: 'split_unreserved' },
+      { value: RecipientEditDto, name: 'recipient' },
     ],
   },
   keepDiscriminatorProperty: true,
 };
 
-@ApiExtraModels(AllocationTierEditDto, LineCompositionEditDto, SplitUnreservedEditDto)
+@ApiExtraModels(AllocationTierEditDto, LineCompositionEditDto, SplitUnreservedEditDto, RecipientEditDto)
 export class OrderEditPreviewRequestDto {
   @ApiProperty()
   @IsUUID()
@@ -100,6 +128,7 @@ export class OrderEditPreviewRequestDto {
       { $ref: getSchemaPath(AllocationTierEditDto) },
       { $ref: getSchemaPath(LineCompositionEditDto) },
       { $ref: getSchemaPath(SplitUnreservedEditDto) },
+      { $ref: getSchemaPath(RecipientEditDto) },
     ],
   })
   @IsDefined()
@@ -109,7 +138,7 @@ export class OrderEditPreviewRequestDto {
   edit: OrderEditInputDto;
 }
 
-@ApiExtraModels(AllocationTierEditDto, LineCompositionEditDto, SplitUnreservedEditDto)
+@ApiExtraModels(AllocationTierEditDto, LineCompositionEditDto, SplitUnreservedEditDto, RecipientEditDto)
 export class OrderEditApplyRequestDto extends ShipmentCommandReasonDto {
   /** 편집 기록 `reason_code` 칸이 varchar(96) 이다 */
   @IsString()
@@ -127,6 +156,7 @@ export class OrderEditApplyRequestDto extends ShipmentCommandReasonDto {
       { $ref: getSchemaPath(AllocationTierEditDto) },
       { $ref: getSchemaPath(LineCompositionEditDto) },
       { $ref: getSchemaPath(SplitUnreservedEditDto) },
+      { $ref: getSchemaPath(RecipientEditDto) },
     ],
   })
   @IsDefined()

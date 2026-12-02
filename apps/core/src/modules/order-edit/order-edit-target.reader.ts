@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNotNull, ne } from 'drizzle-orm';
 import { DbTx, wmsTables } from '../inventory/schema/inventory.schema';
 import {
   assertShipmentHasNoActiveWaybill,
@@ -232,5 +232,14 @@ export class OrderEditTargetReader {
         ),
       )
       .orderBy(asc(wmsTables.shipments.id));
+  }
+
+  /** 그 주문의 인쇄 발주 중 취소되지 않은 것의 수 — 읽기만 한다(행을 잠그지 않는다) */
+  async livePrintCount(tx: DbTx, salesOrderId: string): Promise<number> {
+    const [row] = await tx
+      .select({ total: count() })
+      .from(wmsTables.printOrders)
+      .where(and(eq(wmsTables.printOrders.salesOrderId, salesOrderId), ne(wmsTables.printOrders.status, 'cancelled')));
+    return row?.total ?? 0;
   }
 }

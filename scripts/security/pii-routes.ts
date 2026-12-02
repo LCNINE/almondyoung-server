@@ -170,6 +170,8 @@ export const PII_WRITE_ROUTES: readonly string[] = [
   'core PATCH /cs-cases/:caseId/comments/:commentId',
   'core PATCH /sales-orders/:id',
   'core PATCH /shipments/:id/recipient',
+  'core POST /order-edits',
+  'core POST /order-edits/preview',
   'notification POST /sms-gate/conversations/reply',
   'user-service PATCH /admin/users/:userId',
   'user-service POST /admin/business-licenses//user/:userId',

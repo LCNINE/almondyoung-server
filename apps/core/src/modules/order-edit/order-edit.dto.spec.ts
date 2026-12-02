@@ -69,4 +69,27 @@ describe('order edit DTO', () => {
     });
     expect(await validate(ok)).toHaveLength(0);
   });
+
+  const ADDRESS = {
+    recipientName: '김가나',
+    phone: '010-1111-2222',
+    postalCode: '04524',
+    roadAddress: '서울 중구 세종대로 110',
+    detailAddress: '1층',
+  };
+
+  it('accepts a recipient edit with only a password', async () => {
+    expect(await errorsOf({ kind: 'recipient', entrancePassword: '1234#' })).toBe(0);
+    expect(await errorsOf({ kind: 'recipient', recipientSnapshot: ADDRESS })).toBe(0);
+  });
+
+  it('rejects an empty recipient edit', async () => {
+    expect(await errorsOf({ kind: 'recipient' })).toBeGreaterThan(0);
+    expect(await errorsOf({ kind: 'recipient', entrancePassword: '   ' })).toBeGreaterThan(0);
+  });
+
+  it('rejects an incomplete address', async () => {
+    const withoutPhone = { ...ADDRESS, phone: undefined };
+    expect(await errorsOf({ kind: 'recipient', recipientSnapshot: withoutPhone })).toBeGreaterThan(0);
+  });
 });

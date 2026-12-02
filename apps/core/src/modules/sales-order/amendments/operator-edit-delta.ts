@@ -1,6 +1,18 @@
 import type { AllocationTier } from '../../fulfillment/stock-allocation/allocate';
 import type { CompositionItem } from '../../product-matching/line-composition/line-composition';
 
+/** 배송지 편집이 바꾼 칸 — 이름만 기록한다(값은 개인정보라 담지 않는다) */
+export const RECIPIENT_FIELDS = [
+  'recipientName',
+  'phone',
+  'postalCode',
+  'roadAddress',
+  'detailAddress',
+  'deliveryNote',
+  'entrancePassword',
+] as const;
+export type RecipientField = (typeof RECIPIENT_FIELDS)[number];
+
 /**
  * 운영자 편집 기록(sales_order_amendments.deltas)의 델타 합집합. 개인정보(이름·연락처·주소·계좌)는 담지 않는다.
  */
@@ -19,7 +31,8 @@ export type OperatorEditDelta =
       targetShipmentId: string;
       operationId: string;
       moved: { skuId: string; qty: number }[];
-    };
+    }
+  | { type: 'recipient'; shipmentIds: string[]; fields: RecipientField[]; operationIds: string[] };
 
 export type OperatorEditDeltaType = OperatorEditDelta['type'];
 
