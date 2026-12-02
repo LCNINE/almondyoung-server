@@ -45,24 +45,34 @@ const page = (
       attemptNo: 1,
       shipmentId: 'aaaaaaaa-0000-4000-8000-000000000001',
       shipmentStatus: 'shipped',
-      carrier: 'hanjin',
+      carrier: 'HANJIN',
+      carrierName: '한진택배',
       trackingNo: '100000000001',
       dispatchedAt: '2026-01-05T03:00:00.000Z',
-      orderNos: ['ORD-1'],
       number: { state: 'old', reason: 'recalled' },
       pickup: 'scanned',
+      carrierAnsweredAt: '2026-01-05T04:00:00.000Z',
     },
     {
       dispatchAttemptId: 'a2',
       attemptNo: 2,
       shipmentId: 'aaaaaaaa-0000-4000-8000-000000000001',
       shipmentStatus: 'shipped',
-      carrier: 'hanjin',
+      carrier: 'HANJIN',
+      carrierName: '한진택배',
       trackingNo: '100000000002',
       dispatchedAt: '2026-01-06T03:00:00.000Z',
-      orderNos: ['ORD-1'],
       number: { state: 'current' },
       pickup: 'unknown',
+      carrierAnsweredAt: '2026-01-06T04:00:00.000Z',
+    },
+  ],
+  shipments: [
+    {
+      shipmentId: 'aaaaaaaa-0000-4000-8000-000000000001',
+      orderNos: ['ORD-1'],
+      handoverDispatchAttemptId: 'a2',
+      attention: 'number_changed',
     },
   ],
   mixed: [
@@ -173,14 +183,25 @@ it('상자를 라벨 주문번호로 보이고, 번호가 바뀐 상자를 알�
 
   expect(writeText).toHaveBeenCalledTimes(1);
   const copied = writeText.mock.calls[0][0];
-  expect(copied).toContain('ORD-1\thanjin\t100000000002\t접수 미확인');
+  expect(copied).toContain('ORD-1\t한진택배\t100000000002\t접수 미확인');
   expect(copied).not.toContain('100000000001');
 });
 
 it('현재 번호가 없는 쪽은 복사할 수 없다', async () => {
   const user = userEvent.setup();
   const base = page();
-  mockWaybills.mockResolvedValue(page({ rows: [base.rows[0]] }));
+  mockWaybills.mockResolvedValue(
+    page({
+      rows: [base.rows[0]],
+      shipments: [
+        {
+          ...base.shipments[0],
+          handoverDispatchAttemptId: null,
+          attention: 'no_current_number',
+        },
+      ],
+    })
+  );
   renderScreen();
   await search(user);
 
@@ -240,7 +261,9 @@ it('없는 화주는 다시 고르라고 말한다', async () => {
 
 it('기간 안 상자가 없으면 0건을 말한다', async () => {
   const user = userEvent.setup();
-  mockWaybills.mockResolvedValue(page({ rows: [], mixed: [], total: 0 }));
+  mockWaybills.mockResolvedValue(
+    page({ rows: [], shipments: [], mixed: [], total: 0 })
+  );
   renderScreen();
 
   await search(user);
@@ -289,7 +312,9 @@ it('다음 쪽을 부르는 동안 앞 쪽 번호를 새 쪽처럼 보이지 않
   expect(await screen.findByText('불러오는 중…')).toBeTruthy();
   expect(screen.queryByText('100000000002')).toBeNull();
 
-  resolveNext(page({ total: 120, offset: 50, rows: [], mixed: [] }));
+  resolveNext(
+    page({ total: 120, offset: 50, rows: [], shipments: [], mixed: [] })
+  );
 
   expect(await screen.findByText(/이 쪽에는 상자가 없어요/)).toBeTruthy();
 });

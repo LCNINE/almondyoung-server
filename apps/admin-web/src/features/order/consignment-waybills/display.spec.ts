@@ -1,15 +1,19 @@
 import { CustomError } from '@/lib/api/customError';
-import type { ConsignmentWaybillRow } from '@/lib/api/domains/orders/carrier-tracking.client';
+import type {
+  ConsignmentShipmentSummary,
+  ConsignmentWaybillRow,
+} from '@/lib/api/domains/orders/carrier-tracking.client';
 import {
   addDays,
-  changedText,
-  currentCount,
+  attentionText,
   defaultPeriod,
   groupByShipment,
+  handoverCount,
   handoverText,
   numberText,
   orderNosText,
   periodQuery,
+  pickupText,
   rangeText,
   seoulToday,
   waybillErrorText,
@@ -22,12 +26,23 @@ const row = (
   attemptNo: 1,
   shipmentId: 's1',
   shipmentStatus: 'shipped',
-  carrier: 'hanjin',
+  carrier: 'HANJIN',
+  carrierName: '한진택배',
   trackingNo: '100000000001',
   dispatchedAt: '2026-01-05T03:00:00.000Z',
-  orderNos: ['ORD-1'],
   number: { state: 'current' },
   pickup: 'scanned',
+  carrierAnsweredAt: '2026-01-05T04:00:00.000Z',
+  ...over,
+});
+
+const summary = (
+  over: Partial<ConsignmentShipmentSummary> = {}
+): ConsignmentShipmentSummary => ({
+  shipmentId: 's1',
+  orderNos: ['ORD-1'],
+  handoverDispatchAttemptId: 'a1',
+  attention: null,
   ...over,
 });
 
@@ -77,54 +92,79 @@ describe('기간', () => {
 });
 
 describe('상자별 묶기', () => {
-  it('서버 순서를 지키고, 한 상자의 옛·현재 번호를 한 묶음에 둔다', () => {
-    const groups = groupByShipment([
-      row({
-        dispatchAttemptId: 'a1',
-        shipmentId: 's2',
-        number: { state: 'old', reason: 'recalled' },
-      }),
-      row({ dispatchAttemptId: 'a2', shipmentId: 's2' }),
-      row({
-        dispatchAttemptId: 'a3',
-        shipmentId: 's1',
-        number: { state: 'old', reason: 'waybill_not_used' },
-      }),
-    ]);
+  it('서버가 준 상자 순서와 판정을 그대로 쓰고, 출고 줄을 상자 밑에 붙인다', () => {
+    const groups = groupByShipment({
+      shipments: [
+        summary({ shipmentId: 's2', handoverDispatchAttemptId: 'a2' }),
+        summary({
+          shipmentId: 's1',
+          handoverDispatchAttemptId: null,
+          attention: 'no_current_number',
+        }),
+      ],
+      rows: [
+        row({
+          dispatchAttemptId: 'a1',
+          shipmentId: 's2',
+          number: { state: 'old', reason: 'recalled' },
+        }),
+        row({ dispatchAttemptId: 'a2', shipmentId: 's2' }),
+        row({
+          dispatchAttemptId: 'a3',
+          shipmentId: 's1',
+          number: { state: 'old', reason: 'waybill_not_used' },
+        }),
+      ],
+    });
 
-    expect(groups.map((g) => g.shipmentId)).toEqual(['s2', 's1']);
+    expect(groups.map((g) => g.summary.shipmentId)).toEqual(['s2', 's1']);
     expect(groups[0].attempts.map((a) => a.dispatchAttemptId)).toEqual([
       'a1',
       'a2',
     ]);
-    expect(groups.map((g) => g.hasCurrent)).toEqual([true, false]);
-    expect(groups.map((g) => g.hasOld)).toEqual([true, true]);
+    expect(groups[1].summary.attention).toBe('no_current_number');
   });
 });
 
 describe('업체 전달 목록', () => {
-  it('현재 번호만, 상자 순서대로 탭으로 나눠 담는다', () => {
-    const rows = [
-      row({
-        dispatchAttemptId: 'a1',
-        trackingNo: 'OLD',
-        number: { state: 'old', reason: 'recalled' },
-      }),
-      row({ dispatchAttemptId: 'a2', trackingNo: 'NEW', pickup: 'unknown' }),
-      row({
-        dispatchAttemptId: 'a3',
-        shipmentId: 's2',
-        orderNos: [],
-        trackingNo: 'T2',
-      }),
-    ];
+  it('서버가 정한 알릴 번호만, 상자 순서대로 탭으로 나눠 담는다', () => {
+    const page = {
+      shipments: [
+        summary({
+          shipmentId: 's1',
+          handoverDispatchAttemptId: 'a2',
+          attention: 'number_changed',
+        }),
+        summary({
+          shipmentId: 's2',
+          orderNos: [],
+          handoverDispatchAttemptId: 'a3',
+        }),
+        summary({
+          shipmentId: 's3',
+          handoverDispatchAttemptId: null,
+          attention: 'multiple_current_numbers',
+        }),
+      ],
+      rows: [
+        row({
+          dispatchAttemptId: 'a1',
+          trackingNo: 'OLD',
+          number: { state: 'old', reason: 'recalled' },
+        }),
+        row({ dispatchAttemptId: 'a2', trackingNo: 'NEW', pickup: 'unknown' }),
+        row({ dispatchAttemptId: 'a3', shipmentId: 's2', trackingNo: 'T2' }),
+        row({ dispatchAttemptId: 'a4', shipmentId: 's3', trackingNo: 'X1' }),
+        row({ dispatchAttemptId: 'a5', shipmentId: 's3', trackingNo: 'X2' }),
+      ],
+    };
 
-    expect(handoverText(rows).split('\n')).toEqual([
+    expect(handoverText(page).split('\n')).toEqual([
       '주문번호\t택배사\t송장번호\t택배사 접수',
-      'ORD-1\thanjin\tNEW\t접수 미확인',
-      '주문번호 없음\thanjin\tT2\t택배사 접수 확인',
+      'ORD-1\t한진택배\tNEW\t접수 미확인',
+      '주문번호 없음\t한진택배\tT2\t택배사 접수 확인',
     ]);
-    expect(currentCount(rows)).toBe(2);
+    expect(handoverCount(page)).toBe(2);
   });
 
   it('주문이 여럿이면 쉼표로 잇고, 없으면 없다고 쓴다', () => {
@@ -132,22 +172,14 @@ describe('업체 전달 목록', () => {
     expect(orderNosText([])).toBe('주문번호 없음');
   });
 
-  it('번호가 바뀐 상자만 정정을 말하고, 접수 취소는 말하지 않는다', () => {
-    const [changed, plain, none] = groupByShipment([
-      row({ shipmentId: 's1', number: { state: 'old', reason: 'recalled' } }),
-      row({ dispatchAttemptId: 'a2', shipmentId: 's1' }),
-      row({ dispatchAttemptId: 'a3', shipmentId: 's2' }),
-      row({
-        dispatchAttemptId: 'a4',
-        shipmentId: 's3',
-        number: { state: 'old', reason: 'waybill_not_used' },
-      }),
-    ]);
-
-    expect(changedText(changed)).toContain('정정해 주세요');
-    expect(changedText(changed)).not.toContain('취소');
-    expect(changedText(plain)).toBeNull();
-    expect(changedText(none)).toBe('업체에 알릴 현재 번호가 없어요');
+  it('서버 판정을 문구로만 바꾸고, 접수 취소는 말하지 않는다', () => {
+    expect(attentionText('number_changed')).toContain('정정해 주세요');
+    expect(attentionText('number_changed')).not.toContain('취소');
+    expect(attentionText('multiple_current_numbers')).toContain('둘 이상');
+    expect(attentionText('no_current_number')).toBe(
+      '업체에 알릴 현재 번호가 없어요'
+    );
+    expect(attentionText(null)).toBeNull();
   });
 });
 
@@ -164,6 +196,16 @@ describe('번호 문구', () => {
     ],
   ])('%j → %s', (number, text) => {
     expect(numberText(row({ number }))).toBe(text);
+  });
+});
+
+describe('접수 문구', () => {
+  it('집하 스캔이 없으면 미확인이고, 택배사 답을 아직 못 받았으면 그렇다고 덧붙인다', () => {
+    expect(pickupText(row())).toBe('택배사 접수 확인');
+    expect(pickupText(row({ pickup: 'unknown' }))).toBe('접수 미확인');
+    expect(
+      pickupText(row({ pickup: 'unknown', carrierAnsweredAt: null }))
+    ).toBe('접수 미확인 · 택배사 답 아직 없음');
   });
 });
 

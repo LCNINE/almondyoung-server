@@ -1,6 +1,8 @@
 import { isCustomError } from '@/lib/api/customError';
 import type {
   ConsignmentMixedShipment,
+  ConsignmentShipmentSummary,
+  ConsignmentWaybillPage,
   ConsignmentWaybillRow,
 } from '@/lib/api/domains/orders/carrier-tracking.client';
 
@@ -77,79 +79,75 @@ export function periodQuery(fromDate: string, toDate: string): PeriodResult {
 }
 
 export interface ShipmentGroup {
-  shipmentId: string;
-  orderNos: string[];
+  summary: ConsignmentShipmentSummary;
   attempts: ConsignmentWaybillRow[];
-  hasCurrent: boolean;
-  hasOld: boolean;
 }
 
-/** 서버가 준 순서(상자 → 출고 순)를 지키며 상자별로 묶는다 */
+/** 서버가 준 상자 순서와 상자 판정을 그대로 쓰고, 출고 줄만 상자 밑에 붙인다 */
 export function groupByShipment(
-  rows: ConsignmentWaybillRow[]
+  page: Pick<ConsignmentWaybillPage, 'rows' | 'shipments'>
 ): ShipmentGroup[] {
-  const groups: ShipmentGroup[] = [];
-  const byId = new Map<string, ShipmentGroup>();
-
-  for (const row of rows) {
-    let group = byId.get(row.shipmentId);
-
-    if (!group) {
-      group = {
-        shipmentId: row.shipmentId,
-        orderNos: row.orderNos,
-        attempts: [],
-        hasCurrent: false,
-        hasOld: false,
-      };
-      byId.set(row.shipmentId, group);
-      groups.push(group);
-    }
-
-    group.attempts.push(row);
-    group.hasCurrent ||= row.number.state === 'current';
-    group.hasOld ||= row.number.state === 'old';
-  }
-
-  return groups;
+  return page.shipments.map((summary) => ({
+    summary,
+    attempts: page.rows.filter((row) => row.shipmentId === summary.shipmentId),
+  }));
 }
 
 export function orderNosText(orderNos: string[]): string {
   return orderNos.length > 0 ? orderNos.join(', ') : '주문번호 없음';
 }
 
-/**
- * 번호가 바뀐 상자. 옛 번호를 업체에 알렸는지는 아직 기록하지 않으므로 «알렸다면»으로 말하고,
- * 옛 번호의 택배사 접수가 취소됐다고도 말하지 않는다.
- */
-export function changedText(group: ShipmentGroup): string | null {
-  if (!group.hasCurrent) return '업체에 알릴 현재 번호가 없어요';
+/** 서버 판정을 문구로만 바꾼다. 옛 번호 접수가 취소됐다고는 말하지 않는다 */
+export function attentionText(
+  attention: ConsignmentShipmentSummary['attention']
+): string | null {
+  if (attention === 'no_current_number')
+    return '업체에 알릴 현재 번호가 없어요';
 
-  if (group.hasOld) {
+  if (attention === 'multiple_current_numbers') {
+    return '현재 번호가 둘 이상이라 알릴 번호를 정할 수 없어요 — 상자를 확인해 주세요';
+  }
+
+  if (attention === 'number_changed') {
     return '번호가 바뀐 상자 — 옛 번호를 이미 알렸다면 현재 번호로 정정해 주세요';
   }
 
   return null;
 }
 
-/** 업체에 보낼 목록 — 현재 번호만, 상자 순서대로. 탭으로 나눠 표에 그대로 붙일 수 있다 */
-export function handoverText(rows: ConsignmentWaybillRow[]): string {
-  const lines = rows
-    .filter((row) => row.number.state === 'current')
-    .map((row) =>
-      [
-        orderNosText(row.orderNos),
-        row.carrier,
-        row.trackingNo,
-        pickupText(row),
-      ].join('\t')
+/** 업체에 보낼 줄 — 서버가 정한 알릴 번호만, 상자 순서대로 */
+function handoverRows(
+  page: Pick<ConsignmentWaybillPage, 'rows' | 'shipments'>
+): { summary: ConsignmentShipmentSummary; row: ConsignmentWaybillRow }[] {
+  return page.shipments.flatMap((summary) => {
+    const row = page.rows.find(
+      (r) => r.dispatchAttemptId === summary.handoverDispatchAttemptId
     );
+
+    return row ? [{ summary, row }] : [];
+  });
+}
+
+/** 탭으로 나눠 표에 그대로 붙일 수 있다 */
+export function handoverText(
+  page: Pick<ConsignmentWaybillPage, 'rows' | 'shipments'>
+): string {
+  const lines = handoverRows(page).map(({ summary, row }) =>
+    [
+      orderNosText(summary.orderNos),
+      row.carrierName,
+      row.trackingNo,
+      pickupText(row),
+    ].join('\t')
+  );
 
   return ['주문번호\t택배사\t송장번호\t택배사 접수', ...lines].join('\n');
 }
 
-export function currentCount(rows: ConsignmentWaybillRow[]): number {
-  return rows.filter((row) => row.number.state === 'current').length;
+export function handoverCount(
+  page: Pick<ConsignmentWaybillPage, 'rows' | 'shipments'>
+): number {
+  return handoverRows(page).length;
 }
 
 export function numberText(row: ConsignmentWaybillRow): string {
@@ -164,7 +162,11 @@ export function numberText(row: ConsignmentWaybillRow): string {
 }
 
 export function pickupText(row: ConsignmentWaybillRow): string {
-  return row.pickup === 'scanned' ? '택배사 접수 확인' : '접수 미확인';
+  if (row.pickup === 'scanned') return '택배사 접수 확인';
+
+  return row.carrierAnsweredAt === null
+    ? '접수 미확인 · 택배사 답 아직 없음'
+    : '접수 미확인';
 }
 
 export function mixedText(item: ConsignmentMixedShipment): string {

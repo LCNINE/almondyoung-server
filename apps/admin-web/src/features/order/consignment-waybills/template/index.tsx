@@ -18,11 +18,11 @@ import {
 import { cn } from '@/lib/utils';
 import {
   PAGE_SIZE,
-  changedText,
-  currentCount,
+  attentionText,
   defaultPeriod,
   dispatchedText,
   groupByShipment,
+  handoverCount,
   handoverText,
   holderErrorText,
   mixedText,
@@ -305,14 +305,16 @@ function WaybillResult({
   onPrev: () => void;
   onNext: () => void;
 }) {
-  const groups = groupByShipment(page.rows);
+  const groups = groupByShipment(page);
   const count = groups.length + page.mixed.length;
-  const current = currentCount(page.rows);
-  const changed = groups.filter((g) => g.hasCurrent && g.hasOld).length;
+  const current = handoverCount(page);
+  const changed = page.shipments.filter(
+    (s) => s.attention === 'number_changed'
+  ).length;
 
   async function copyHandover() {
     try {
-      await navigator.clipboard.writeText(handoverText(page.rows));
+      await navigator.clipboard.writeText(handoverText(page));
       toast.success(`현재 번호 ${current}건을 복사했어요.`);
     } catch {
       toast.error('복사하지 못했어요. 목록에서 번호를 직접 옮겨 주세요.');
@@ -399,35 +401,41 @@ function WaybillResult({
       )}
 
       <ul className="flex flex-col gap-2">
-        {groups.map((group) => (
-          <li key={group.shipmentId} className="rounded-md border">
-            <header className="flex items-baseline justify-between border-b bg-muted/40 px-3 py-1.5 text-sm">
-              <span>
-                <span className="font-medium">
-                  {orderNosText(group.orderNos)}
+        {groups.map(({ summary, attempts }) => {
+          const notice = attentionText(summary.attention);
+
+          return (
+            <li key={summary.shipmentId} className="rounded-md border">
+              <header className="flex items-baseline justify-between border-b bg-muted/40 px-3 py-1.5 text-sm">
+                <span>
+                  <span className="font-medium">
+                    {orderNosText(summary.orderNos)}
+                  </span>
+                  <span className="ml-2 text-xs text-muted-foreground">
+                    상자 {shortId(summary.shipmentId)}
+                  </span>
                 </span>
-                <span className="ml-2 text-xs text-muted-foreground">
-                  상자 {shortId(group.shipmentId)}
-                </span>
-              </span>
-              {changedText(group) && (
-                <span
-                  className={cn(
-                    'text-xs',
-                    group.hasCurrent ? 'text-amber-800' : 'text-red-600'
-                  )}
-                >
-                  {changedText(group)}
-                </span>
-              )}
-            </header>
-            <ul className="divide-y">
-              {group.attempts.map((row) => (
-                <WaybillLine key={row.dispatchAttemptId} row={row} />
-              ))}
-            </ul>
-          </li>
-        ))}
+                {notice && (
+                  <span
+                    className={cn(
+                      'text-xs',
+                      summary.attention === 'number_changed'
+                        ? 'text-amber-800'
+                        : 'text-red-600'
+                    )}
+                  >
+                    {notice}
+                  </span>
+                )}
+              </header>
+              <ul className="divide-y">
+                {attempts.map((row) => (
+                  <WaybillLine key={row.dispatchAttemptId} row={row} />
+                ))}
+              </ul>
+            </li>
+          );
+        })}
       </ul>
     </>
   );
@@ -446,7 +454,7 @@ function WaybillLine({ row }: { row: ConsignmentWaybillRow }) {
       >
         {row.trackingNo}
       </span>
-      <span className="text-muted-foreground">{row.carrier}</span>
+      <span className="text-muted-foreground">{row.carrierName}</span>
       <span className="text-muted-foreground">
         {dispatchedText(row.dispatchedAt)} 출고
       </span>

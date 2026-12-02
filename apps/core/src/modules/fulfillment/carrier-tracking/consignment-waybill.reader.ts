@@ -53,7 +53,7 @@ export class ConsignmentWaybillReader {
     return this.dbService.run(async (trx) => {
       await this.assertHolder(trx, holderId);
       const { shipmentIds, total } = await this.pageOf(trx, holderId, page);
-      if (shipmentIds.length === 0) return { ...page, total, rows: [], mixed: [] };
+      if (shipmentIds.length === 0) return { ...page, total, rows: [], shipments: [], mixed: [] };
       const orders = await this.ordersOf(trx, shipmentIds);
       const position = new Map(shipmentIds.map((id, i) => [id, i]));
       // 페이지 순서(상자) 안에서 출고 순서 — 정렬이 안정적이라 같은 페이지는 같은 줄 순서다
@@ -206,6 +206,7 @@ export class ConsignmentWaybillReader {
         dispatchedAt: a.dispatchedAt,
         carrierAcceptedAt: a.carrierAcceptedAt,
         acceptedScanAt: c.acceptedScanAt,
+        carrierAnsweredAt: c.answeredAt,
       })
       .from(a)
       .innerJoin(s, eq(s.id, a.shipmentId))
@@ -213,11 +214,20 @@ export class ConsignmentWaybillReader {
       .leftJoin(c, eq(c.dispatchAttemptId, a.id))
       .where(and(inArray(a.shipmentId, shipmentIds), ...this.dispatchedWarehouse()))
       .orderBy(asc(a.dispatchedAt), asc(a.id));
-    return rows.flatMap(({ attemptStatus, trackingNo, dispatchedAt, acceptedScanAt, ...row }) => {
+    return rows.flatMap(({ attemptStatus, trackingNo, dispatchedAt, acceptedScanAt, carrierAnsweredAt, ...row }) => {
       // dispatched·recalled 는 dispatchedAt 이 있어야 한다(DB 체크). 번호 없는 송장은 업체에 알릴 번호가 없다
       if (!trackingNo || !dispatchedAt) return [];
       if (attemptStatus !== 'dispatched' && attemptStatus !== 'recalled') return [];
-      return [{ ...row, attemptStatus, trackingNo, dispatchedAt, check: { acceptedScanAt } }];
+      return [
+        {
+          ...row,
+          attemptStatus,
+          trackingNo,
+          dispatchedAt,
+          carrierAnsweredAt,
+          check: { acceptedScanAt },
+        },
+      ];
     });
   }
 }

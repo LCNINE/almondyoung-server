@@ -184,7 +184,7 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
       const first = await dispatch(tx, box.shipmentId, { recalled: true, acceptedScanAt: new Date() });
       const second = await dispatch(tx, box.shipmentId, { attemptNo: 2 });
 
-      const { rows } = await reader(tx).forHolder(holderId, recent(), tx);
+      const { rows, shipments } = await reader(tx).forHolder(holderId, recent(), tx);
 
       expect(rows.find((r) => r.trackingNo === first.trackingNo)).toMatchObject({
         number: { state: 'old', reason: 'recalled' },
@@ -192,7 +192,7 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
       });
       expect(rows.filter((r) => r.number.state === 'current').map((r) => r.trackingNo)).toEqual([second.trackingNo]);
 
-      // 옛 번호·새 번호 줄 모두 송장 라벨과 같은 주문번호를 싣는다
+      // 상자 판정: 라벨과 같은 주문번호, 새 번호를 알릴 번호로, 옛 번호를 알렸다면 정정
       const so = wmsTables.salesOrders;
       const [order] = await tx
         .select({
@@ -205,7 +205,14 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         .where(eq(so.id, box.salesOrderId));
       const label = labelOrderNoOf(order);
       expect(label).not.toBeNull();
-      expect(rows.map((r) => r.orderNos)).toEqual([[label], [label]]);
+      expect(shipments).toEqual([
+        {
+          shipmentId: box.shipmentId,
+          orderNos: [label],
+          handoverDispatchAttemptId: second.attemptId,
+          attention: 'number_changed',
+        },
+      ]);
     });
   });
 
