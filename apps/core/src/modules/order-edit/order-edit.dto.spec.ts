@@ -184,3 +184,33 @@ describe('order edit DTO — apply reason length', () => {
     ).toBeGreaterThan(0);
   });
 });
+
+describe('order edit DTO — cancel', () => {
+  it('accepts a cancel with lines', async () => {
+    expect(await errorsOf({ kind: 'cancel', cancelReason: 'CUSTOMER_REQUEST' })).toBe(0);
+    expect(
+      await errorsOf({
+        kind: 'cancel',
+        cancelReason: 'ADMIN_REQUEST',
+        lines: [{ salesOrderLineId: ID, quantity: 2 }],
+        alreadyRefundedAmount: 1000,
+      }),
+    ).toBe(0);
+  });
+
+  it('rejects an unknown cancel reason', async () => {
+    expect(await errorsOf({ kind: 'cancel', cancelReason: 'CHANNEL_CANCEL' })).toBeGreaterThan(0);
+    expect(await errorsOf({ kind: 'cancel' })).toBeGreaterThan(0);
+  });
+
+  it('rejects a zero quantity cancel line', async () => {
+    expect(
+      await errorsOf({ kind: 'cancel', cancelReason: 'OTHER', lines: [{ salesOrderLineId: ID, quantity: 0 }] }),
+    ).toBeGreaterThan(0);
+    expect(await errorsOf({ kind: 'cancel', cancelReason: 'OTHER', lines: [] })).toBeGreaterThan(0);
+    expect(
+      await errorsOf({ kind: 'cancel', cancelReason: 'OTHER', lines: [{ salesOrderLineId: 'x', quantity: 1 }] }),
+    ).toBeGreaterThan(0);
+    expect(await errorsOf({ kind: 'cancel', cancelReason: 'OTHER', alreadyRefundedAmount: 0 })).toBeGreaterThan(0);
+  });
+});

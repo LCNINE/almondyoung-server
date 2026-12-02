@@ -10,18 +10,25 @@ import type {
   HandlerApplied,
   HandlerPreview,
   OrderEditEffect,
-  OrderEditHandler,
   OrderEditInputOf,
+  TransactionOrderEditHandler,
 } from '../order-edit.types';
 
 type TierEdit = OrderEditInputOf<'allocation_tier'>;
+/** 적용이 쓰는 것 — 미리보기가 읽은 커널 대상·커널 미리보기 토큰·살아 있는 항목 id */
+interface TierPlan {
+  target: AllocationTierTargetDto;
+  tierToken: string;
+  itemIds: string[];
+}
 type TierLine = TierChangeDescription['gains'][number];
 
 const lineText = (line: TierLine): string => `${line.orderNo} ${line.skuName} ${line.fromQty}→${line.toQty}개`;
 
 /** 편집 «배정 순위» — 커널(순위 명령)의 미리보기·적용을 관문의 한 길로 감싼다 */
 @Injectable()
-export class AllocationTierEditHandler implements OrderEditHandler<'allocation_tier'> {
+export class AllocationTierEditHandler implements TransactionOrderEditHandler<'allocation_tier', TierPlan> {
+  readonly mode = 'transaction' as const;
   readonly kind = 'allocation_tier';
   readonly permission: Permission = 'fulfillment.reservation.transfer';
 
@@ -31,7 +38,7 @@ export class AllocationTierEditHandler implements OrderEditHandler<'allocation_t
     private readonly targets: OrderEditTargetReader,
   ) {}
 
-  async preview(tx: DbTx, salesOrderId: string, edit: TierEdit): Promise<HandlerPreview> {
+  async preview(tx: DbTx, salesOrderId: string, edit: TierEdit): Promise<HandlerPreview<TierPlan>> {
     const target = await this.targetOf(tx, salesOrderId, edit);
     if ('refusal' in target) return { refusal: target.refusal };
     const seen = await this.tiers.preview(target.target, tx);
@@ -55,31 +62,33 @@ export class AllocationTierEditHandler implements OrderEditHandler<'allocation_t
       ...seen.gains.map((line) => ({ text: lineText(line), tone: 'gain' as const })),
       ...seen.losses.map((line) => ({ text: lineText(line), tone: 'loss' as const })),
     ];
-    return { refusal: null, fingerprint: { tierToken: seen.token }, effects };
+    const itemIds = await this.tiers.loadTargetIds(tx, target.target);
+    return {
+      refusal: null,
+      permissions: [],
+      fingerprint: { tierToken: seen.token },
+      effects,
+      plan: { target: target.target, tierToken: seen.token, itemIds },
+    };
   }
 
-  async apply(tx: DbTx, ctx: ApplyContext, edit: TierEdit): Promise<HandlerApplied> {
-    const target = await this.targetOf(tx, ctx.salesOrderId, edit);
-    if ('refusal' in target) throw new Error('order edit target vanished between preview and apply');
-    // 같은 트랜잭션에서 커널 미리보기를 다시 불러 그 토큰으로 적용한다 — 관문이 이미 지문(토큰)을 견줬다
-    const seen = await this.tiers.preview(target.target, tx);
+  async apply(tx: DbTx, ctx: ApplyContext, edit: TierEdit, plan: TierPlan): Promise<HandlerApplied> {
     const result = await this.tierManager.change(
       {
-        ...target.target,
+        ...plan.target,
         reason: ctx.reason,
         reasonCode: ctx.reasonCode ?? undefined,
         requestChannel: ctx.requestChannel ?? undefined,
         csCaseId: ctx.csCaseId ?? undefined,
-        previewToken: seen.token,
+        previewToken: plan.tierToken,
       },
       ctx.kernelKey,
       ctx.actor,
       tx,
     );
-    const itemIds = await this.tiers.loadTargetIds(tx, target.target);
     return {
       deltas: [
-        { type: 'allocation_tier', fulfillmentOrderItemIds: itemIds, tier: edit.tier, changeId: result.changeId },
+        { type: 'allocation_tier', fulfillmentOrderItemIds: plan.itemIds, tier: edit.tier, changeId: result.changeId },
       ],
       effects: [
         ...result.gains.map((line) => ({ text: lineText(line), tone: 'gain' as const })),

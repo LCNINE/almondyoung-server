@@ -15,15 +15,24 @@ import type {
   HandlerApplied,
   HandlerPreview,
   OrderEditEffect,
-  OrderEditHandler,
   OrderEditInputOf,
   OrderEditRefusal,
   ShipmentMoveInput,
+  TransactionOrderEditHandler,
 } from '../order-edit.types';
 import { directBlockerRefusal } from './direct-delivery-refusal';
 import { moveRefusal, sumBySku } from './shipment-moves';
 
 type DirectEdit = OrderEditInputOf<'direct_delivery'>;
+
+/** 적용이 쓰는 것 — 상자째인지·나눌 줄과 줄 버전·상자 버전·넘겨지는 몫·효과 문구 */
+interface DirectPlan {
+  whole: boolean;
+  moves: { shipmentLineId: string; qty: number; expectedLineVersion: number }[];
+  manifestVersion: number;
+  moved: { skuId: string; qty: number }[];
+  effects: OrderEditEffect[];
+}
 
 type HandoverPlan = { refusal: OrderEditRefusal } | { refusal: null; whole: boolean; moves: ShipmentMoveInput[] };
 
@@ -56,7 +65,8 @@ function planHandover(
 
 /** 편집 «직배로 넘기기» — 상자째 또는 고른 줄만 공급처가 고객에게 바로 보내게 한다(나누기 → 넘기기, 한 트랜잭션) */
 @Injectable()
-export class DirectDeliveryEditHandler implements OrderEditHandler<'direct_delivery'> {
+export class DirectDeliveryEditHandler implements TransactionOrderEditHandler<'direct_delivery', DirectPlan> {
+  readonly mode = 'transaction' as const;
   readonly kind = 'direct_delivery';
   readonly permission: Permission = 'fulfillment.order.write';
 
@@ -66,7 +76,7 @@ export class DirectDeliveryEditHandler implements OrderEditHandler<'direct_deliv
     private readonly targets: OrderEditTargetReader,
   ) {}
 
-  async preview(tx: DbTx, salesOrderId: string, edit: DirectEdit): Promise<HandlerPreview> {
+  async preview(tx: DbTx, salesOrderId: string, edit: DirectEdit): Promise<HandlerPreview<DirectPlan>> {
     if (!(await this.targets.shipmentInOrder(tx, salesOrderId, edit.shipmentId))) {
       return { refusal: { code: 'ORDER_EDIT_TARGET_NOT_IN_ORDER', message: '이 주문의 상자가 아닙니다' } };
     }
@@ -85,9 +95,9 @@ export class DirectDeliveryEditHandler implements OrderEditHandler<'direct_deliv
     if (blocked) return { refusal: blocked };
 
     const lines = await this.targets.linesOfShipment(tx, edit.shipmentId);
-    const plan = planHandover(lines, salesOrderId, edit.moves);
-    if (plan.refusal) return { refusal: plan.refusal };
-    const { whole, moves } = plan;
+    const handover = planHandover(lines, salesOrderId, edit.moves);
+    if (handover.refusal) return { refusal: handover.refusal };
+    const { whole, moves } = handover;
     const withOthers = !whole && !(edit.moves && edit.moves.length > 0);
 
     const byId = new Map(lines.map((line) => [line.id, line]));
@@ -129,6 +139,7 @@ export class DirectDeliveryEditHandler implements OrderEditHandler<'direct_deliv
     const [version] = await this.targets.shipmentVersions(tx, [edit.shipmentId]);
     return {
       refusal: null,
+      permissions: [],
       fingerprint: {
         shipmentId: edit.shipmentId,
         manifestVersion: version.manifestVersion,
@@ -137,30 +148,29 @@ export class DirectDeliveryEditHandler implements OrderEditHandler<'direct_deliv
         supplierId: edit.supplierId,
       },
       effects,
+      plan: {
+        whole,
+        moves: whole
+          ? []
+          : picked.map(({ line, qty }) => ({
+              shipmentLineId: line.id,
+              qty,
+              expectedLineVersion: line.lineVersion,
+            })),
+        manifestVersion: version.manifestVersion,
+        moved: movedBySku,
+        effects,
+      },
     };
   }
 
-  async apply(tx: DbTx, ctx: ApplyContext, edit: DirectEdit): Promise<HandlerApplied> {
-    const seen = await this.preview(tx, ctx.salesOrderId, edit);
-    if (seen.refusal) throw new Error('order edit target vanished between preview and apply');
-    const lines = await this.targets.linesOfShipment(tx, edit.shipmentId);
-    const plan = planHandover(lines, ctx.salesOrderId, edit.moves);
-    if (plan.refusal) throw new Error('order edit target vanished between preview and apply');
-    const { whole } = plan;
-    const byId = new Map<string, ShipmentLineView>(lines.map((line) => [line.id, line]));
+  async apply(tx: DbTx, ctx: ApplyContext, edit: DirectEdit, plan: DirectPlan): Promise<HandlerApplied> {
     const actor = ctx.actor;
 
     let targetShipmentId = edit.shipmentId;
     let splitOperationId: string | null = null;
-    let movedSource = lines.map((line) => ({ skuId: line.skuId, qty: line.qty }));
-    const [sourceVersion] = await this.targets.shipmentVersions(tx, [edit.shipmentId]);
-    let manifestVersion = sourceVersion.manifestVersion;
-    if (!whole) {
-      const moves = plan.moves.map((move) => {
-        const line = byId.get(move.shipmentLineId);
-        if (!line) throw new Error('order edit target vanished between preview and apply');
-        return { shipmentLineId: move.shipmentLineId, qty: move.qty, expectedLineVersion: line.lineVersion };
-      });
+    let manifestVersion = plan.manifestVersion;
+    if (!plan.whole) {
       // 직배 사유 코드는 나누기 사유 목록에 없다 — 코드 없이 사유 문장만 싣는다
       const split = await this.planning.split(
         edit.shipmentId,
@@ -168,7 +178,7 @@ export class DirectDeliveryEditHandler implements OrderEditHandler<'direct_deliv
           reason: `직배로 돌리기 — ${ctx.reason}`,
           note: ctx.note ?? undefined,
           expectedManifestVersion: manifestVersion,
-          moves,
+          moves: plan.moves,
         },
         `${ctx.kernelKey}:split`,
         actor,
@@ -177,10 +187,6 @@ export class DirectDeliveryEditHandler implements OrderEditHandler<'direct_deliv
       targetShipmentId = split.target.shipmentId;
       manifestVersion = split.target.manifestVersion;
       splitOperationId = split.operationId;
-      movedSource = plan.moves.flatMap((move) => {
-        const line = byId.get(move.shipmentLineId);
-        return line ? [{ skuId: line.skuId, qty: move.qty }] : [];
-      });
     }
     const took = await this.direct.takeover(
       targetShipmentId,
@@ -208,11 +214,11 @@ export class DirectDeliveryEditHandler implements OrderEditHandler<'direct_deliv
           supplierId: edit.supplierId,
           splitOperationId,
           takeoverOperationId: took.operationId,
-          moved: sumBySku(movedSource),
+          moved: plan.moved,
           dispatched: took.dispatched,
         },
       ],
-      effects: seen.effects,
+      effects: plan.effects,
       links: [
         ...(splitOperationId
           ? [{ targetType: 'shipment_operation', targetId: splitOperationId, relationName: 'applied_by' }]

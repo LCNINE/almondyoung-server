@@ -10,15 +10,26 @@ import type {
   HandlerApplied,
   HandlerPreview,
   OrderEditEffect,
-  OrderEditHandler,
   OrderEditInputOf,
+  TransactionOrderEditHandler,
 } from '../order-edit.types';
 
 type SplitEdit = OrderEditInputOf<'split_unreserved'>;
 
+/** 적용이 쓰는 것 — 미리보기가 읽은 상자 버전·나눠질 몫·효과 문구 */
+interface SplitUnreservedPlan {
+  manifestVersion: number;
+  moved: { skuId: string; qty: number }[];
+  effects: OrderEditEffect[];
+}
+
 /** 편집 «있는 것만 먼저» — 상자의 미예약 몫을 새 작성 중 상자로 나누는 커널(`splitUnreserved`)을 관문의 한 길로 감싼다 */
 @Injectable()
-export class SplitUnreservedEditHandler implements OrderEditHandler<'split_unreserved'> {
+export class SplitUnreservedEditHandler implements TransactionOrderEditHandler<
+  'split_unreserved',
+  SplitUnreservedPlan
+> {
+  readonly mode = 'transaction' as const;
   readonly kind = 'split_unreserved';
   readonly permission: Permission = 'fulfillment.warehouse.operate';
 
@@ -27,7 +38,7 @@ export class SplitUnreservedEditHandler implements OrderEditHandler<'split_unres
     private readonly targets: OrderEditTargetReader,
   ) {}
 
-  async preview(tx: DbTx, salesOrderId: string, edit: SplitEdit): Promise<HandlerPreview> {
+  async preview(tx: DbTx, salesOrderId: string, edit: SplitEdit): Promise<HandlerPreview<SplitUnreservedPlan>> {
     if (!(await this.targets.shipmentInOrder(tx, salesOrderId, edit.shipmentId))) {
       return { refusal: { code: 'ORDER_EDIT_TARGET_NOT_IN_ORDER', message: '이 주문의 상자가 아닙니다' } };
     }
@@ -69,21 +80,18 @@ export class SplitUnreservedEditHandler implements OrderEditHandler<'split_unres
     ];
     return {
       refusal: null,
+      permissions: [],
       fingerprint: {
         shipmentId: edit.shipmentId,
         manifestVersion: version.manifestVersion,
         reservationVersion: version.reservationVersion,
       },
       effects,
+      plan: { manifestVersion: version.manifestVersion, moved: missing, effects },
     };
   }
 
-  async apply(tx: DbTx, ctx: ApplyContext, edit: SplitEdit): Promise<HandlerApplied> {
-    const seen = await this.preview(tx, ctx.salesOrderId, edit);
-    if (seen.refusal) throw new Error('order edit target vanished between preview and apply');
-    const [version] = await this.targets.shipmentVersions(tx, [edit.shipmentId]);
-    const lines = await this.linesOf(tx, edit.shipmentId);
-    const moved = sumBySku(lines.map((line) => ({ skuId: line.skuId, qty: line.qty - line.reservedQty })));
+  async apply(tx: DbTx, ctx: ApplyContext, edit: SplitEdit, plan: SplitUnreservedPlan): Promise<HandlerApplied> {
     const result = await this.planning.splitUnreserved(
       edit.shipmentId,
       {
@@ -92,7 +100,7 @@ export class SplitUnreservedEditHandler implements OrderEditHandler<'split_unres
         requestChannel: ctx.requestChannel ?? undefined,
         csCaseId: ctx.csCaseId ?? undefined,
         note: ctx.note ?? undefined,
-        expectedManifestVersion: version.manifestVersion,
+        expectedManifestVersion: plan.manifestVersion,
       },
       ctx.kernelKey,
       ctx.actor,
@@ -105,10 +113,10 @@ export class SplitUnreservedEditHandler implements OrderEditHandler<'split_unres
           sourceShipmentId: result.source.shipmentId,
           targetShipmentId: result.target.shipmentId,
           operationId: result.operationId,
-          moved,
+          moved: plan.moved,
         },
       ],
-      effects: seen.effects,
+      effects: plan.effects,
       links: [{ targetType: 'shipment_operation', targetId: result.operationId, relationName: 'applied_by' }],
       relatedOrders: [],
       amendmentId: null,

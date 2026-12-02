@@ -16,11 +16,16 @@ import type {
   ApplyContext,
   HandlerApplied,
   HandlerPreview,
-  OrderEditHandler,
   OrderEditInputOf,
+  TransactionOrderEditHandler,
 } from '../order-edit.types';
 
 type CompositionEdit = OrderEditInputOf<'line_composition'>;
+
+/** 적용이 쓰는 것 — 미리보기가 읽은 지금 구성 */
+interface CompositionPlan {
+  current: CompositionItem[];
+}
 
 const compositionText = (items: readonly CompositionItem[], codes: Map<string, string>): string =>
   items.length === 0
@@ -29,7 +34,8 @@ const compositionText = (items: readonly CompositionItem[], codes: Map<string, s
 
 /** 편집 «상품 바꾸기» — 라인 구성 커널(`assignToLine`)의 읽기·적용을 관문의 한 길로 감싼다. 새 판정 규칙은 없다 */
 @Injectable()
-export class LineCompositionEditHandler implements OrderEditHandler<'line_composition'> {
+export class LineCompositionEditHandler implements TransactionOrderEditHandler<'line_composition', CompositionPlan> {
+  readonly mode = 'transaction' as const;
   readonly kind = 'line_composition';
   readonly permission: Permission = 'order.matching.write';
 
@@ -39,7 +45,7 @@ export class LineCompositionEditHandler implements OrderEditHandler<'line_compos
     private readonly targets: OrderEditTargetReader,
   ) {}
 
-  async preview(tx: DbTx, salesOrderId: string, edit: CompositionEdit): Promise<HandlerPreview> {
+  async preview(tx: DbTx, salesOrderId: string, edit: CompositionEdit): Promise<HandlerPreview<CompositionPlan>> {
     if (!(await this.targets.lineInOrder(tx, salesOrderId, edit.salesOrderLineId))) {
       return {
         refusal: { code: 'ORDER_EDIT_TARGET_NOT_IN_ORDER', message: '이 주문의 상품이 아닙니다' },
@@ -77,17 +83,19 @@ export class LineCompositionEditHandler implements OrderEditHandler<'line_compos
     );
     return {
       refusal: null,
+      permissions: [],
       fingerprint: {
         current,
         boxes: versions.map((box) => ({ id: box.id, manifestVersion: box.manifestVersion })),
       },
       effects: [{ text: `${compositionText(current, codes)} → ${compositionText(after, codes)}`, tone: 'neutral' }],
+      plan: { current },
     };
   }
 
-  async apply(tx: DbTx, ctx: ApplyContext, edit: CompositionEdit): Promise<HandlerApplied> {
+  async apply(tx: DbTx, ctx: ApplyContext, edit: CompositionEdit, plan: CompositionPlan): Promise<HandlerApplied> {
     const lineId = edit.salesOrderLineId;
-    const before = (await selectFrozenCompositions(tx, [lineId])).get(lineId) ?? [];
+    const before = plan.current;
     const result = await this.compositions.assignToLine(
       ctx.salesOrderId,
       lineId,

@@ -91,7 +91,7 @@ describeIfDb('LineCompositionEditHandler', () => {
         salesOrderLineId: lineId,
         items: [{ skuId: y, qtyPerUnit: 1 }],
       };
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       expect(seen.effects).toHaveLength(1);
       expect(seen.effects[0].text).toContain('→');
@@ -124,7 +124,7 @@ describeIfDb('LineCompositionEditHandler', () => {
         salesOrderLineId: lineIds[0],
         items: [{ skuId: world.skuId, qtyPerUnit: 3 }],
       };
-      const seen = await manager.preview(salesOrderId, edit, tx);
+      const seen = await manager.preview(salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       await manager.apply(
         { salesOrderId, edit, previewToken: seen.token as string, ...REASON },
@@ -160,6 +160,7 @@ describeIfDb('LineCompositionEditHandler', () => {
           salesOrderLineId: await lineIdOf(tx, box.salesOrderId),
           items: [{ skuId: y, qtyPerUnit: 1 }],
         },
+        MASTER,
         tx,
       );
       expect(seen.allowed).toBe(false);
@@ -181,6 +182,7 @@ describeIfDb('LineCompositionEditHandler', () => {
           salesOrderLineId: await lineIdOf(tx, box.salesOrderId),
           items: [{ skuId: y, qtyPerUnit: 1 }],
         },
+        MASTER,
         tx,
       );
       expect(seen.refusal?.code).toBe('ORDER_EDIT_BOX_NOT_DRAFT');
@@ -200,7 +202,7 @@ describeIfDb('LineCompositionEditHandler', () => {
         salesOrderLineId: lineId,
         items: [{ skuId: y, qtyPerUnit: 1 }],
       };
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       await kernel.service.assignToLine(box.salesOrderId, lineId, { items: [{ skuId: z, qtyPerUnit: 1 }] }, MASTER, tx);
       await expect(
         manager.apply(
@@ -226,7 +228,7 @@ describeIfDb('LineCompositionEditHandler', () => {
         salesOrderLineId: lineId,
         items: [{ skuId: y, qtyPerUnit: 1 }],
       };
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       await putInBatch(tx, world, box.shipmentId);
       await expect(
         manager.apply(
@@ -254,11 +256,11 @@ describeIfDb('LineCompositionEditHandler', () => {
         items: [{ skuId: y, qtyPerUnit: 1 }],
       };
       const foreign = { ...own, salesOrderLineId: await lineIdOf(tx, a.salesOrderId) };
-      const seen = await manager.preview(b.salesOrderId, foreign, tx);
+      const seen = await manager.preview(b.salesOrderId, foreign, MASTER, tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_TARGET_NOT_IN_ORDER');
 
-      const ownSeen = await manager.preview(b.salesOrderId, own, tx);
+      const ownSeen = await manager.preview(b.salesOrderId, own, MASTER, tx);
       const error = await manager
         .apply(
           { salesOrderId: b.salesOrderId, edit: foreign, previewToken: ownSeen.token as string, ...REASON },
@@ -287,6 +289,7 @@ describeIfDb('LineCompositionEditHandler', () => {
           salesOrderLineId: await lineIdOf(tx, box.salesOrderId),
           items: [{ skuId: world.skuId, qtyPerUnit: 1 }],
         },
+        MASTER,
         tx,
       );
       expect(seen.refusal?.code).toBe('ORDER_EDIT_NOTHING_TO_CHANGE');

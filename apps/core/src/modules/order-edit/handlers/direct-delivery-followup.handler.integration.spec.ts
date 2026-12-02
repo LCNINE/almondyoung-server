@@ -77,7 +77,7 @@ describeIfDb('DirectDeliveryDispatchEditHandler · DirectDeliveryReturnEditHandl
       .where(eq(wmsTables.salesOrderLines.salesOrderId, box.salesOrderId));
     const supplierId = await seedSupplier(tx, world.skuId);
     const edit = { kind: 'direct_delivery' as const, shipmentId: box.shipmentId, supplierId };
-    const seen = await manager.preview(box.salesOrderId, edit, tx);
+    const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
     await manager.apply(
       { salesOrderId: box.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
       `k-seed-${randomUUID()}`,
@@ -139,7 +139,7 @@ describeIfDb('DirectDeliveryDispatchEditHandler · DirectDeliveryReturnEditHandl
       const { wired, manager } = wire(tx);
       const { box, supplierBoxId } = await seedSupplierBox(tx, wired, manager);
       const edit = { kind: 'direct_delivery_dispatch' as const, shipmentId: supplierBoxId, ...DISPATCH };
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       expect(seen.effects).toEqual([{ text: '송장 HANJIN AB1234 로 발송합니다', tone: 'neutral' }]);
       const before = (await amendmentsOf(tx, box.salesOrderId)).length;
@@ -184,6 +184,7 @@ describeIfDb('DirectDeliveryDispatchEditHandler · DirectDeliveryReturnEditHandl
       const seen = await manager.preview(
         box.salesOrderId,
         { kind: 'direct_delivery_dispatch', shipmentId: box.shipmentId, ...DISPATCH },
+        MASTER,
         tx,
       );
       expect(seen.allowed).toBe(false);
@@ -196,7 +197,7 @@ describeIfDb('DirectDeliveryDispatchEditHandler · DirectDeliveryReturnEditHandl
       const { wired, manager } = wire(tx);
       const { box, supplierBoxId } = await seedSupplierBox(tx, wired, manager);
       const edit = { kind: 'direct_delivery_return' as const, shipmentId: supplierBoxId };
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       expect(seen.effects.map((e) => e.text)).toContain('창고 출고로 되돌립니다 — 재고를 다시 배정합니다');
       await manager.apply(
@@ -211,15 +212,16 @@ describeIfDb('DirectDeliveryDispatchEditHandler · DirectDeliveryReturnEditHandl
       expect((await boxOf(tx, fresh[0].id)).supplierId).toBeNull();
       const rows = await amendmentsOf(tx, box.salesOrderId);
       const row = rows.find((r) => (r.deltas as Array<{ type: string }>)[0]?.type === 'direct_delivery_return');
-      expect(row?.deltas).toEqual([
-        {
-          type: 'direct_delivery_return',
-          previousShipmentId: supplierBoxId,
-          shipmentId: fresh[0].id,
-          operationId: expect.any(String),
-          wasHandedOff: expect.any(Boolean),
-        },
-      ]);
+      // 델타 칸의 타입은 jsonb 라 열려 있다 — 칸마다 값과 종류를 직접 본다
+      const deltas = row?.deltas as Array<Record<string, unknown>>;
+      expect(deltas).toHaveLength(1);
+      expect(deltas[0]).toMatchObject({
+        type: 'direct_delivery_return',
+        previousShipmentId: supplierBoxId,
+        shipmentId: fresh[0].id,
+      });
+      expect(typeof deltas[0].operationId).toBe('string');
+      expect(typeof deltas[0].wasHandedOff).toBe('boolean');
       const links = await tx
         .select()
         .from(wmsTables.businessLinks)
@@ -247,6 +249,7 @@ describeIfDb('DirectDeliveryDispatchEditHandler · DirectDeliveryReturnEditHandl
       const seen = await manager.preview(
         box.salesOrderId,
         { kind: 'direct_delivery_return', shipmentId: supplierBoxId },
+        MASTER,
         tx,
       );
       expect(seen.allowed).toBe(false);
@@ -262,7 +265,7 @@ describeIfDb('DirectDeliveryDispatchEditHandler · DirectDeliveryReturnEditHandl
       const { wired, manager } = wire(tx);
       const { box, supplierBoxId } = await seedSupplierBox(tx, wired, manager);
       const edit = { kind: 'direct_delivery_return' as const, shipmentId: supplierBoxId };
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       await tx
         .update(wmsTables.shipments)
         .set({ manifestVersion: (await boxOf(tx, supplierBoxId)).manifestVersion + 1 })
@@ -286,7 +289,7 @@ describeIfDb('DirectDeliveryDispatchEditHandler · DirectDeliveryReturnEditHandl
       const { wired, manager, direct } = wire(tx);
       const { box, supplierBoxId } = await seedSupplierBox(tx, wired, manager);
       const edit = { kind: 'direct_delivery_return' as const, shipmentId: supplierBoxId };
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       const version = (await boxOf(tx, supplierBoxId)).manifestVersion;
       await direct.dispatch(
@@ -333,7 +336,7 @@ describeIfDb('DirectDeliveryDispatchEditHandler · DirectDeliveryReturnEditHandl
       const { box, world, supplierBoxId } = await seedSupplierBox(tx, wired, manager);
       const { foreign } = await addForeignLine(tx, wired, world, supplierBoxId);
       const edit = { kind: 'direct_delivery_dispatch' as const, shipmentId: supplierBoxId, ...DISPATCH };
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       expect(seen.effects.map((e) => e.text)).toContain('함께 담긴 다른 주문 1건에도 적용됩니다');
       const before = (await amendmentsOf(tx, foreign.salesOrderId)).length;
@@ -359,7 +362,7 @@ describeIfDb('DirectDeliveryDispatchEditHandler · DirectDeliveryReturnEditHandl
       const { box, world, supplierBoxId } = await seedSupplierBox(tx, wired, manager);
       const { foreign } = await addForeignLine(tx, wired, world, supplierBoxId);
       const edit = { kind: 'direct_delivery_return' as const, shipmentId: supplierBoxId };
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       expect(seen.effects.map((e) => e.text)).toContain('함께 담긴 다른 주문 1건에도 적용됩니다');
       const done = await manager.apply(

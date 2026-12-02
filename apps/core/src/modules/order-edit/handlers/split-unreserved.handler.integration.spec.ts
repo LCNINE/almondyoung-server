@@ -90,7 +90,7 @@ describeIfDb('SplitUnreservedEditHandler', () => {
       const { wired, manager } = wire(tx);
       const { world, box } = await seedBox(tx, wired, 1, 3);
       const edit = editOf(box);
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       expect(seen.effects.map((e) => e.tone).sort()).toEqual(['gain', 'neutral']);
       expect(seen.effects.find((e) => e.tone === 'gain')?.text).toMatch(/^먼저 보냄: .+ 1개$/);
@@ -154,7 +154,7 @@ describeIfDb('SplitUnreservedEditHandler', () => {
         manifestVersion: shipment.manifestVersion,
         recipientHash: canonicalFulfillmentRequestHash(shipment.recipientSnapshot),
       });
-      const seen = await manager.preview(box.salesOrderId, editOf(box), tx);
+      const seen = await manager.preview(box.salesOrderId, editOf(box), MASTER, tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_BOX_IN_WORK');
     });
@@ -165,7 +165,7 @@ describeIfDb('SplitUnreservedEditHandler', () => {
       const { wired, manager } = wire(tx);
       const { box } = await seedBox(tx, wired, 1, 3);
       const edit = editOf(box);
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       await manager.apply(
         {
           salesOrderId: box.salesOrderId,
@@ -187,7 +187,7 @@ describeIfDb('SplitUnreservedEditHandler', () => {
     await inRollbackTx(db, async (tx) => {
       const { wired, manager } = wire(tx);
       const { box } = await seedBox(tx, wired, 3, 3);
-      const seen = await manager.preview(box.salesOrderId, editOf(box), tx);
+      const seen = await manager.preview(box.salesOrderId, editOf(box), MASTER, tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_NOTHING_TO_CHANGE');
       expect(seen.refusal?.message).toBe('모자란 상품이 없습니다');
@@ -198,7 +198,7 @@ describeIfDb('SplitUnreservedEditHandler', () => {
     await inRollbackTx(db, async (tx) => {
       const { wired, manager } = wire(tx);
       const { box } = await seedBox(tx, wired, 0, 3);
-      const seen = await manager.preview(box.salesOrderId, editOf(box), tx);
+      const seen = await manager.preview(box.salesOrderId, editOf(box), MASTER, tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_NOTHING_TO_CHANGE');
       expect(seen.refusal?.message).toBe('있는 것이 없어 먼저 보낼 수 없습니다');
@@ -210,7 +210,7 @@ describeIfDb('SplitUnreservedEditHandler', () => {
       const { wired, manager } = wire(tx);
       const { world, box } = await seedBox(tx, wired, 1, 3);
       const edit = editOf(box);
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       await addStock(tx, world, 1);
       // 재고가 늘면 맞추기가 돌아 예약이 오른다 — 지문의 reservationVersion 이 바뀐다
       await wired.allocationSettler.settle([world], { kind: 'bulk', runId: 'split-unreserved-spec' }, tx);
@@ -233,7 +233,7 @@ describeIfDb('SplitUnreservedEditHandler', () => {
       const { wired, manager } = wire(tx);
       const { world, box } = await seedBox(tx, wired, 1, 3);
       const edit = editOf(box);
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       await addStock(tx, world, 2);
       // 재고가 늘면 맞추기가 돌아 예약이 오른다 — 지문의 reservationVersion 이 바뀐다
       await wired.allocationSettler.settle([world], { kind: 'bulk', runId: 'split-unreserved-spec' }, tx);
@@ -254,7 +254,7 @@ describeIfDb('SplitUnreservedEditHandler', () => {
       const { wired, manager } = wire(tx);
       const { world, box: mine } = await seedBox(tx, wired, 1, 3);
       const other = await addOrder(tx, wired, world, { qty: 1, discoveredAt: '2026-01-02T00:00:00Z' });
-      const seen = await manager.preview(mine.salesOrderId, editOf(other), tx);
+      const seen = await manager.preview(mine.salesOrderId, editOf(other), MASTER, tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_TARGET_NOT_IN_ORDER');
     });
@@ -265,7 +265,7 @@ describeIfDb('SplitUnreservedEditHandler', () => {
       const { wired, manager } = wire(tx);
       const { world, box: mine } = await seedBox(tx, wired, 1, 3);
       const other = await addOrder(tx, wired, world, { qty: 3, discoveredAt: '2026-01-02T00:00:00Z' });
-      const own = await manager.preview(mine.salesOrderId, editOf(mine), tx);
+      const own = await manager.preview(mine.salesOrderId, editOf(mine), MASTER, tx);
       const before = await linesOf(tx, other.shipmentId);
       const error = await manager
         .apply(

@@ -7,8 +7,11 @@ import { OrderEditApplyResult, OrderEditInput, OrderEditPreviewResult } from './
 export class OrderEditService {
   constructor(private readonly manager: OrderEditManager) {}
 
-  preview(dto: { salesOrderId: string; edit: OrderEditInput }): Promise<OrderEditPreviewResult> {
-    return this.manager.preview(dto.salesOrderId, dto.edit);
+  preview(
+    dto: { salesOrderId: string; edit: OrderEditInput },
+    actor: ShipmentPlanningActor,
+  ): Promise<OrderEditPreviewResult> {
+    return this.manager.preview(dto.salesOrderId, dto.edit, actor);
   }
 
   apply(dto: OrderEditApplyInput, idempotencyKey: string, actor: ShipmentPlanningActor): Promise<OrderEditApplyResult> {

@@ -25,7 +25,8 @@ import { LineCompositionItemDto } from '../../fulfillment/line-composition-edit/
 import { ShipmentCommandReasonDto } from '../../fulfillment/dto/shipment-planning.dto';
 import { carrierEnum } from '../../inventory/schema/inventory.schema';
 import type { AllocationTier } from '../../fulfillment/stock-allocation/allocate';
-import type { Carrier } from '../order-edit.types';
+import { CANCEL_EDIT_REASONS } from '../order-edit.types';
+import type { CancelEditReason, Carrier } from '../order-edit.types';
 
 export const ORDER_EDIT_KINDS = [
   'allocation_tier',
@@ -37,6 +38,7 @@ export const ORDER_EDIT_KINDS = [
   'direct_delivery_return',
   'recipient',
   'consolidate',
+  'cancel',
 ] as const;
 
 /** 송장 번호에 하이픈·공백이 아닌 글자가 하나는 있다 — 커널이 정규화(`normalizeTrackingNo`)한 값이 빈 문자열이면 적용에서 400 이 나기 때문 */
@@ -234,6 +236,50 @@ export class ConsolidateEditDto extends OrderEditInputBaseDto {
   withShipmentIds: string[];
 }
 
+export class CancelLineDto {
+  @ApiProperty()
+  @IsUUID()
+  salesOrderLineId: string;
+
+  @ApiProperty({ minimum: 1 })
+  @IsInt()
+  @Min(1)
+  quantity: number;
+}
+
+export class CancelEditDto extends OrderEditInputBaseDto {
+  @ApiProperty({ enum: ['cancel'] })
+  @IsIn(['cancel'])
+  declare kind: 'cancel';
+
+  @ApiProperty({ enum: CANCEL_EDIT_REASONS })
+  @IsIn(CANCEL_EDIT_REASONS)
+  cancelReason: CancelEditReason;
+
+  @ApiProperty({
+    type: [CancelLineDto],
+    required: false,
+    description: '줄일 줄과 수량 — 생략하면 주문 전체(발송 전 취소)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => CancelLineDto)
+  lines?: CancelLineDto[];
+
+  @ApiProperty({
+    required: false,
+    minimum: 1,
+    description: '이번 취소 품목에 이미 다른 경로로 돌려준 금액(원) — 자사몰 수량 줄이기만',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  alreadyRefundedAmount?: number;
+}
+
 export type OrderEditInputDto =
   | AllocationTierEditDto
   | LineCompositionEditDto
@@ -243,7 +289,8 @@ export type OrderEditInputDto =
   | DirectDeliveryDispatchEditDto
   | DirectDeliveryReturnEditDto
   | RecipientEditDto
-  | ConsolidateEditDto;
+  | ConsolidateEditDto
+  | CancelEditDto;
 
 const EDIT_TYPE_OPTIONS: TypeOptions = {
   discriminator: {
@@ -258,6 +305,7 @@ const EDIT_TYPE_OPTIONS: TypeOptions = {
       { value: DirectDeliveryReturnEditDto, name: 'direct_delivery_return' },
       { value: RecipientEditDto, name: 'recipient' },
       { value: ConsolidateEditDto, name: 'consolidate' },
+      { value: CancelEditDto, name: 'cancel' },
     ],
   },
   keepDiscriminatorProperty: true,
@@ -273,6 +321,7 @@ const EDIT_TYPE_OPTIONS: TypeOptions = {
   DirectDeliveryReturnEditDto,
   RecipientEditDto,
   ConsolidateEditDto,
+  CancelEditDto,
 )
 export class OrderEditPreviewRequestDto {
   @ApiProperty()
@@ -291,6 +340,7 @@ export class OrderEditPreviewRequestDto {
       { $ref: getSchemaPath(DirectDeliveryReturnEditDto) },
       { $ref: getSchemaPath(RecipientEditDto) },
       { $ref: getSchemaPath(ConsolidateEditDto) },
+      { $ref: getSchemaPath(CancelEditDto) },
     ],
   })
   @IsDefined()
@@ -310,6 +360,7 @@ export class OrderEditPreviewRequestDto {
   DirectDeliveryReturnEditDto,
   RecipientEditDto,
   ConsolidateEditDto,
+  CancelEditDto,
 )
 export class OrderEditApplyRequestDto extends ShipmentCommandReasonDto {
   /** 편집 기록 `reason_code` 칸이 varchar(96) 이다 */
@@ -340,6 +391,7 @@ export class OrderEditApplyRequestDto extends ShipmentCommandReasonDto {
       { $ref: getSchemaPath(DirectDeliveryReturnEditDto) },
       { $ref: getSchemaPath(RecipientEditDto) },
       { $ref: getSchemaPath(ConsolidateEditDto) },
+      { $ref: getSchemaPath(CancelEditDto) },
     ],
   })
   @IsDefined()
@@ -379,5 +431,6 @@ export class OrderEditApplyResponseDto {
   @ApiProperty({ description: '편집 기록 id' }) amendmentId: string;
   @ApiProperty({ type: [String], description: '같은 편집이 닿은 다른 주문의 편집 기록 id' })
   relatedAmendmentIds: string[];
+  @ApiProperty({ example: 'applied', description: '기록 상태 — 자사몰 취소는 settling(정산 중)' }) status: string;
   @ApiProperty({ type: [OrderEditEffectDto] }) effects: OrderEditEffectDto[];
 }

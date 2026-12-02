@@ -15,10 +15,10 @@ import type {
   HandlerApplied,
   HandlerPreview,
   OrderEditEffect,
-  OrderEditHandler,
   OrderEditInputOf,
   OrderEditRefusal,
   AddressInput,
+  TransactionOrderEditHandler,
 } from '../order-edit.types';
 
 type RecipientEdit = OrderEditInputOf<'recipient'>;
@@ -49,9 +49,21 @@ interface RecipientPlan {
   /** 바뀌는 상자마다 커널에 넘길 스냅샷 — 폼이 안 보여 준 칸(통관 코드 등)은 상자 것을 그대로 둔다 */
   mergedByBox: Map<string, AddressInput>;
   fields: RecipientField[];
+  /** 바뀌는 상자마다 커널에 넘길 상자 버전 */
+  manifestVersions: Map<string, number>;
   /** 입점사에 넘겨서 건드리지 않는 상자 수 */
   handedOff: number;
   fingerprint: unknown;
+}
+
+/** 적용이 쓰는 것 — 바뀌는 상자·상자마다의 병합 스냅샷과 버전·바뀐 칸·함께 담긴 다른 주문 id·효과 문구 */
+interface RecipientApplyPlan {
+  changedIds: string[];
+  mergedByBox: Map<string, AddressInput>;
+  manifestVersions: Map<string, number>;
+  fields: RecipientField[];
+  otherOrderIds: string[];
+  effects: OrderEditEffect[];
 }
 
 const refuse = (code: OrderEditRefusal['code'], message: string): { refusal: OrderEditRefusal } => ({
@@ -90,7 +102,8 @@ function fieldValue(snapshot: unknown, field: string): unknown {
  * 기록·미리보기·지문에는 값이 아니라 바뀐 칸 이름과 해시만 싣는다.
  */
 @Injectable()
-export class RecipientEditHandler implements OrderEditHandler<'recipient'> {
+export class RecipientEditHandler implements TransactionOrderEditHandler<'recipient', RecipientApplyPlan> {
+  readonly mode = 'transaction' as const;
   readonly kind = 'recipient';
   readonly permission: Permission = 'fulfillment.shipment.override_recipient';
 
@@ -99,7 +112,7 @@ export class RecipientEditHandler implements OrderEditHandler<'recipient'> {
     private readonly targets: OrderEditTargetReader,
   ) {}
 
-  async preview(tx: DbTx, salesOrderId: string, edit: RecipientEdit): Promise<HandlerPreview> {
+  async preview(tx: DbTx, salesOrderId: string, edit: RecipientEdit): Promise<HandlerPreview<RecipientApplyPlan>> {
     const planned = await this.plan(tx, salesOrderId, edit);
     if ('refusal' in planned) return planned;
     const { plan } = planned;
@@ -124,21 +137,25 @@ export class RecipientEditHandler implements OrderEditHandler<'recipient'> {
         tone: 'loss',
       });
     }
-    return { refusal: null, fingerprint: plan.fingerprint, effects };
+    return {
+      refusal: null,
+      permissions: [],
+      fingerprint: plan.fingerprint,
+      effects,
+      plan: {
+        changedIds: plan.changedIds,
+        mergedByBox: plan.mergedByBox,
+        manifestVersions: plan.manifestVersions,
+        fields: plan.fields,
+        otherOrderIds: others,
+        effects,
+      },
+    };
   }
 
-  async apply(tx: DbTx, ctx: ApplyContext, edit: RecipientEdit): Promise<HandlerApplied> {
-    const seen = await this.preview(tx, ctx.salesOrderId, edit);
-    if (seen.refusal) throw new Error('order edit target vanished between preview and apply');
-    const planned = await this.plan(tx, ctx.salesOrderId, edit);
-    if ('refusal' in planned) throw new Error('order edit target vanished between preview and apply');
-    const { plan } = planned;
-
-    const versions = new Map(
-      (await this.targets.shipmentVersions(tx, plan.changedIds)).map((row) => [row.id, row.manifestVersion]),
-    );
+  async apply(tx: DbTx, ctx: ApplyContext, edit: RecipientEdit, plan: RecipientApplyPlan): Promise<HandlerApplied> {
     const manifestVersionOf = (id: string): number => {
-      const version = versions.get(id);
+      const version = plan.manifestVersions.get(id);
       if (version === undefined) throw new Error(`order edit: manifest version missing for shipment ${id}`);
       return version;
     };
@@ -168,12 +185,11 @@ export class RecipientEditHandler implements OrderEditHandler<'recipient'> {
       targetId,
       relationName: 'applied_by',
     }));
-    const others = await this.otherOrders(tx, ctx.salesOrderId, plan.changedIds);
     return {
       deltas,
-      effects: seen.effects,
+      effects: plan.effects,
       links,
-      relatedOrders: others.map((salesOrderId) => ({ salesOrderId, deltas, links })),
+      relatedOrders: plan.otherOrderIds.map((salesOrderId) => ({ salesOrderId, deltas, links })),
       amendmentId: null,
     };
   }
@@ -240,6 +256,7 @@ export class RecipientEditHandler implements OrderEditHandler<'recipient'> {
         handedOff,
         changedIds,
         mergedByBox,
+        manifestVersions: new Map(versions.map((row) => [row.id, row.manifestVersion])),
         fields: RECIPIENT_FIELDS.filter((field) => fieldSet.has(field)),
         fingerprint: {
           boxes: versions,

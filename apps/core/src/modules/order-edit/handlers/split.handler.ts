@@ -4,22 +4,31 @@ import type { Permission } from '@app/authorization';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { loadSellmateShipmentIds } from '../../fulfillment/services/sellmate-handed-over-shipments';
 import { ShipmentPlanningService } from '../../fulfillment/services/shipment-planning.service';
-import { OrderEditTargetReader, ShipmentLineView } from '../order-edit-target.reader';
+import { OrderEditTargetReader } from '../order-edit-target.reader';
 import type {
   ApplyContext,
   HandlerApplied,
   HandlerPreview,
   OrderEditEffect,
-  OrderEditHandler,
   OrderEditInputOf,
+  TransactionOrderEditHandler,
 } from '../order-edit.types';
 import { moveRefusal, sumBySku } from './shipment-moves';
 
 type SplitEdit = OrderEditInputOf<'split'>;
 
+/** 적용이 쓰는 것 — 미리보기가 읽은 상자 버전·줄마다 커널에 넘길 줄 버전·옮겨지는 몫·효과 문구 */
+interface SplitPlan {
+  manifestVersion: number;
+  moves: { shipmentLineId: string; qty: number; expectedLineVersion: number }[];
+  moved: { skuId: string; qty: number }[];
+  effects: OrderEditEffect[];
+}
+
 /** 편집 «나누기» — 고른 줄·수량을 새 작성 중 상자로 옮기는 커널(`split`)을 관문의 한 길로 감싼다 */
 @Injectable()
-export class SplitEditHandler implements OrderEditHandler<'split'> {
+export class SplitEditHandler implements TransactionOrderEditHandler<'split', SplitPlan> {
+  readonly mode = 'transaction' as const;
   readonly kind = 'split';
   readonly permission: Permission = 'fulfillment.warehouse.operate';
 
@@ -28,7 +37,7 @@ export class SplitEditHandler implements OrderEditHandler<'split'> {
     private readonly targets: OrderEditTargetReader,
   ) {}
 
-  async preview(tx: DbTx, salesOrderId: string, edit: SplitEdit): Promise<HandlerPreview> {
+  async preview(tx: DbTx, salesOrderId: string, edit: SplitEdit): Promise<HandlerPreview<SplitPlan>> {
     if (!(await this.targets.shipmentInOrder(tx, salesOrderId, edit.shipmentId))) {
       return { refusal: { code: 'ORDER_EDIT_TARGET_NOT_IN_ORDER', message: '이 주문의 상자가 아닙니다' } };
     }
@@ -82,6 +91,7 @@ export class SplitEditHandler implements OrderEditHandler<'split'> {
     }
     return {
       refusal: null,
+      permissions: [],
       fingerprint: {
         shipmentId: edit.shipmentId,
         manifestVersion: version.manifestVersion,
@@ -89,20 +99,20 @@ export class SplitEditHandler implements OrderEditHandler<'split'> {
         lineVersions: picked.map(({ line }) => [line.id, line.lineVersion]).sort(compareById),
       },
       effects,
+      plan: {
+        manifestVersion: version.manifestVersion,
+        moves: picked.map(({ line, qty }) => ({
+          shipmentLineId: line.id,
+          qty,
+          expectedLineVersion: line.lineVersion,
+        })),
+        moved: movedBySku,
+        effects,
+      },
     };
   }
 
-  async apply(tx: DbTx, ctx: ApplyContext, edit: SplitEdit): Promise<HandlerApplied> {
-    const seen = await this.preview(tx, ctx.salesOrderId, edit);
-    if (seen.refusal) throw new Error('order edit target vanished between preview and apply');
-    const [version] = await this.targets.shipmentVersions(tx, [edit.shipmentId]);
-    const lines = await this.targets.linesOfShipment(tx, edit.shipmentId);
-    const byId = new Map<string, ShipmentLineView>(lines.map((line) => [line.id, line]));
-    const moves = edit.moves.map((move) => {
-      const line = byId.get(move.shipmentLineId);
-      if (!line) throw new Error('order edit target vanished between preview and apply');
-      return { shipmentLineId: move.shipmentLineId, qty: move.qty, expectedLineVersion: line.lineVersion };
-    });
+  async apply(tx: DbTx, ctx: ApplyContext, edit: SplitEdit, plan: SplitPlan): Promise<HandlerApplied> {
     const result = await this.planning.split(
       edit.shipmentId,
       {
@@ -111,19 +121,13 @@ export class SplitEditHandler implements OrderEditHandler<'split'> {
         requestChannel: ctx.requestChannel ?? undefined,
         csCaseId: ctx.csCaseId ?? undefined,
         note: ctx.note ?? undefined,
-        expectedManifestVersion: version.manifestVersion,
-        moves,
+        expectedManifestVersion: plan.manifestVersion,
+        moves: plan.moves,
         newBoxFillsFirst: edit.newBoxFillsFirst,
       },
       ctx.kernelKey,
       ctx.actor,
       tx,
-    );
-    const moved = sumBySku(
-      edit.moves.flatMap((move) => {
-        const line = byId.get(move.shipmentLineId);
-        return line ? [{ skuId: line.skuId, qty: move.qty }] : [];
-      }),
     );
     return {
       deltas: [
@@ -132,10 +136,10 @@ export class SplitEditHandler implements OrderEditHandler<'split'> {
           sourceShipmentId: result.source.shipmentId,
           targetShipmentId: result.target.shipmentId,
           operationId: result.operationId,
-          moved,
+          moved: plan.moved,
         },
       ],
-      effects: seen.effects,
+      effects: plan.effects,
       links: [{ targetType: 'shipment_operation', targetId: result.operationId, relationName: 'applied_by' }],
       relatedOrders: [],
       amendmentId: null,

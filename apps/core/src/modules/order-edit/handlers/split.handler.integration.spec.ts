@@ -14,7 +14,7 @@ import {
 import { FulfillmentInvariantService } from '../../fulfillment/services/fulfillment-invariant.service';
 import { FulfillmentWorkflowGate } from '../../fulfillment/services/fulfillment-workflow-gate.service';
 import { ShipmentPlanningService } from '../../fulfillment/services/shipment-planning.service';
-import { addOrder, addStock, Box, seedWorld } from '../../fulfillment/stock-allocation/__support__/allocation-world';
+import { addOrder, Box, seedWorld } from '../../fulfillment/stock-allocation/__support__/allocation-world';
 import { wireOrderEdit } from '../__support__/order-edit-wiring';
 import { OrderEditPreviewStaleError } from '../order-edit.errors';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
@@ -105,7 +105,7 @@ describeIfDb('SplitEditHandler', () => {
       const { wired, manager } = wire(tx);
       const { world, box } = await seedBox(tx, wired, 3, 3);
       const edit = editOf(box, 2);
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       expect(seen.effects.map((e) => e.text)).toEqual([
         expect.stringMatching(/^새 상자로: .+ 2개$/),
@@ -156,6 +156,7 @@ describeIfDb('SplitEditHandler', () => {
       const seen = await manager.preview(
         box.salesOrderId,
         { kind: 'split', shipmentId: box.shipmentId, moves: [{ shipmentLineId: foreign.lineId, qty: 1 }] },
+        MASTER,
         tx,
       );
       expect(seen.allowed).toBe(false);
@@ -177,7 +178,7 @@ describeIfDb('SplitEditHandler', () => {
         manifestVersion: shipment.manifestVersion,
         recipientHash: canonicalFulfillmentRequestHash(shipment.recipientSnapshot),
       });
-      const seen = await manager.preview(box.salesOrderId, editOf(box, 1), tx);
+      const seen = await manager.preview(box.salesOrderId, editOf(box, 1), MASTER, tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_BOX_IN_WORK');
     });
@@ -188,7 +189,7 @@ describeIfDb('SplitEditHandler', () => {
       const { wired, manager, planning } = wire(tx);
       const { box } = await seedBox(tx, wired, 3, 3);
       const edit = editOf(box, 1);
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       const [version] = await new OrderEditTargetReader().shipmentVersions(tx, [box.shipmentId]);
       const [line] = await new OrderEditTargetReader().linesOfShipment(tx, box.shipmentId);
       await planning.split(
@@ -219,7 +220,7 @@ describeIfDb('SplitEditHandler', () => {
       const { wired, manager } = wire(tx);
       const { box } = await seedBox(tx, wired, 3, 3);
       const edit = editOf(box, 1);
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       await manager.apply(
         {
           salesOrderId: box.salesOrderId,

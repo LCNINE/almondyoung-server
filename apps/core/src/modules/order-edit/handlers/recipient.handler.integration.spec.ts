@@ -155,7 +155,7 @@ describeIfDb('RecipientEditHandler', () => {
       const { wired, manager } = wire(tx);
       const box = await seedBox(tx, wired);
       const edit = editOf(ADDRESS_B);
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       expect(seen.effects[0]).toEqual({ text: '바뀌는 것: 연락처', tone: 'neutral' });
       expect(JSON.stringify(seen)).not.toContain(ADDRESS_B.phone);
@@ -185,7 +185,7 @@ describeIfDb('RecipientEditHandler', () => {
       const box = await seedBox(tx, wired);
       const before = await shipmentOf(tx, box.shipmentId);
       const edit = editOf(undefined, '1234#');
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       await manager.apply(
         { salesOrderId: box.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
@@ -202,11 +202,32 @@ describeIfDb('RecipientEditHandler', () => {
     });
   });
 
+  it('does not reveal a matching password without the edit permission', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const box = await seedBox(tx, wired);
+      const stranger = { id: randomUUID(), roles: ['stranger'] };
+      const edit = editOf(undefined, '1234#');
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
+      await manager.apply(
+        { salesOrderId: box.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        'k-recipient-pw-set',
+        MASTER,
+        tx,
+      );
+
+      const asked = await manager.preview(box.salesOrderId, edit, stranger, tx);
+
+      expect(asked.allowed).toBe(false);
+      expect(asked.refusal?.code).toBe('ORDER_EDIT_NOT_PERMITTED');
+    });
+  });
+
   it('refuses when nothing changes', async () => {
     await inRollbackTx(db, async (tx) => {
       const { wired, manager } = wire(tx);
       const box = await seedBox(tx, wired);
-      const seen = await manager.preview(box.salesOrderId, editOf(ADDRESS_A), tx);
+      const seen = await manager.preview(box.salesOrderId, editOf(ADDRESS_A), MASTER, tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_NOTHING_TO_CHANGE');
     });
@@ -217,7 +238,7 @@ describeIfDb('RecipientEditHandler', () => {
       const { wired, manager } = wire(tx);
       const box = await seedBox(tx, wired);
       await tx.update(wmsTables.shipments).set({ status: 'planned' }).where(eq(wmsTables.shipments.id, box.shipmentId));
-      const seen = await manager.preview(box.salesOrderId, editOf(ADDRESS_B), tx);
+      const seen = await manager.preview(box.salesOrderId, editOf(ADDRESS_B), MASTER, tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_BOX_NOT_DRAFT');
     });
@@ -237,7 +258,7 @@ describeIfDb('RecipientEditHandler', () => {
         manifestVersion: shipment.manifestVersion,
         recipientHash: canonicalFulfillmentRequestHash(shipment.recipientSnapshot),
       });
-      const seen = await manager.preview(box.salesOrderId, editOf(ADDRESS_B), tx);
+      const seen = await manager.preview(box.salesOrderId, editOf(ADDRESS_B), MASTER, tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_BOX_IN_WORK');
     });
@@ -248,7 +269,7 @@ describeIfDb('RecipientEditHandler', () => {
       const { wired, manager } = wire(tx);
       const box = await seedBox(tx, wired);
       await tx.update(wmsTables.shipments).set({ status: 'shipped' }).where(eq(wmsTables.shipments.id, box.shipmentId));
-      const seen = await manager.preview(box.salesOrderId, editOf(ADDRESS_B), tx);
+      const seen = await manager.preview(box.salesOrderId, editOf(ADDRESS_B), MASTER, tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_BLOCKED');
     });
@@ -265,7 +286,7 @@ describeIfDb('RecipientEditHandler', () => {
         .set({ shipmentId: mine.shipmentId })
         .where(eq(wmsTables.shipmentLines.id, other.lineId));
       const edit = editOf(ADDRESS_B);
-      const seen = await manager.preview(mine.salesOrderId, edit, tx);
+      const seen = await manager.preview(mine.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       expect(seen.effects).toContainEqual({ text: '함께 담긴 다른 주문 1건의 배송지도 바뀝니다', tone: 'loss' });
       const applied = await manager.apply(
@@ -287,7 +308,7 @@ describeIfDb('RecipientEditHandler', () => {
       const { wired, manager, planning } = wire(tx);
       const box = await seedBox(tx, wired);
       const edit = editOf(ADDRESS_B);
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       const shipment = await shipmentOf(tx, box.shipmentId);
       await planning.reviseRecipient(
         box.shipmentId,
@@ -326,7 +347,7 @@ describeIfDb('RecipientEditHandler', () => {
       const { wired, manager } = wire(tx);
       const box = await seedBox(tx, wired);
       await addPrint(tx, box.salesOrderId, 'cancelled');
-      const none = await manager.preview(box.salesOrderId, editOf(ADDRESS_B), tx);
+      const none = await manager.preview(box.salesOrderId, editOf(ADDRESS_B), MASTER, tx);
       expect(none.effects.some((effect) => effect.text.includes('인쇄물'))).toBe(false);
       // 줄 하나에 인쇄 발주는 하나뿐이다 — 취소 행을 살려 둔다
       await tx
@@ -334,7 +355,7 @@ describeIfDb('RecipientEditHandler', () => {
         .set({ status: 'pending' })
         .where(eq(wmsTables.printOrders.salesOrderId, box.salesOrderId));
       const edit = editOf(ADDRESS_B);
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       expect(seen.effects).toContainEqual({
         text: '인쇄물 1건은 바꾸기 전 주소로 업체에 갑니다. 업체에 직접 알리세요',
@@ -355,7 +376,7 @@ describeIfDb('RecipientEditHandler', () => {
       const box = await seedBox(tx, wired);
       const before = await orderAddressOf(tx, box.salesOrderId);
       const edit = editOf(ADDRESS_B);
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       await manager.apply(
         { salesOrderId: box.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
         'k-recipient-order-addr',
@@ -379,7 +400,7 @@ describeIfDb('RecipientEditHandler', () => {
       const box = await seedBox(tx, wired);
       await withCustomsCode(tx, box.shipmentId);
       const edit = editOf(ADDRESS_B);
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       expect(seen.effects[0].text).toBe('바뀌는 것: 연락처');
       await manager.apply(
         { salesOrderId: box.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
@@ -402,7 +423,7 @@ describeIfDb('RecipientEditHandler', () => {
       const { wired, manager } = wire(tx);
       const box = await seedBox(tx, wired);
       await withCustomsCode(tx, box.shipmentId);
-      const seen = await manager.preview(box.salesOrderId, editOf(ADDRESS_A), tx);
+      const seen = await manager.preview(box.salesOrderId, editOf(ADDRESS_A), MASTER, tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_NOTHING_TO_CHANGE');
     });
@@ -412,7 +433,12 @@ describeIfDb('RecipientEditHandler', () => {
     await inRollbackTx(db, async (tx) => {
       const { wired, manager } = wire(tx);
       const box = await seedBox(tx, wired);
-      const seen = await manager.preview(box.salesOrderId, editOf({ ...ADDRESS_A, phone: ` ${ADDRESS_A.phone} ` }), tx);
+      const seen = await manager.preview(
+        box.salesOrderId,
+        editOf({ ...ADDRESS_A, phone: ` ${ADDRESS_A.phone} ` }),
+        MASTER,
+        tx,
+      );
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_NOTHING_TO_CHANGE');
     });
@@ -424,7 +450,7 @@ describeIfDb('RecipientEditHandler', () => {
       const box = await seedBox(tx, wired);
       const supplierBoxId = await addHandedOffBox(tx, box);
       const edit = editOf(ADDRESS_B);
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       expect(seen.effects).toContainEqual({
         text: '입점사에 넘긴 상자 1개는 바뀌지 않습니다. 입점사에 직접 알리세요',
@@ -447,7 +473,7 @@ describeIfDb('RecipientEditHandler', () => {
       const box = await seedBox(tx, wired);
       await addHandedOffBox(tx, box);
       await tx.update(wmsTables.shipments).set({ status: 'shipped' }).where(eq(wmsTables.shipments.id, box.shipmentId));
-      const seen = await manager.preview(box.salesOrderId, editOf(ADDRESS_B), tx);
+      const seen = await manager.preview(box.salesOrderId, editOf(ADDRESS_B), MASTER, tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_BLOCKED');
       expect(seen.refusal?.message).toContain('입점사');

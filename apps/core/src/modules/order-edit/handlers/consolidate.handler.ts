@@ -3,6 +3,7 @@ import { inArray } from 'drizzle-orm';
 import type { Permission } from '@app/authorization';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import type { ConsolidationOptionDto } from '../../fulfillment/dto/consolidation.dto';
+import { canonicalConsolidationRecipient } from '../../fulfillment/services/consolidation-options';
 import { ConsolidationOptionsReader } from '../../fulfillment/services/consolidation-options.reader';
 import { ConsolidationService } from '../../fulfillment/services/consolidation.service';
 import { linesAreInHouse } from '../../fulfillment/services/consolidation-eligibility';
@@ -13,12 +14,38 @@ import type {
   HandlerApplied,
   HandlerPreview,
   OrderEditEffect,
-  OrderEditHandler,
   OrderEditInputOf,
   OrderEditRefusal,
+  TransactionOrderEditHandler,
 } from '../order-edit.types';
 
 type ConsolidateEdit = OrderEditInputOf<'consolidate'>;
+
+/** 적용이 쓰는 것 — 미리보기가 읽은 합칠 상자들의 버전(상자 id 순 — 받는 분을 정하는 출발 상자는 `recipientSourceShipmentId` 로 따로 넘긴다)·보고 있는 주문 말고 닿는 주문 id·효과 문구 */
+interface ConsolidatePlan {
+  sources: { shipmentId: string; expectedManifestVersion: number; expectedReservationVersion: number }[];
+  otherOrderIds: string[];
+  effects: OrderEditEffect[];
+}
+
+/** 커널의 `sameRecipient` — 정규화한 둘이 모두 있고 같아야 «같다». 비었거나 정규화가 안 되면 «다르다» */
+function sameRecipient(left: unknown, right: unknown): boolean {
+  const leftCanonical = canonicalConsolidationRecipient(left);
+  const rightCanonical = canonicalConsolidationRecipient(right);
+  return Boolean(leftCanonical && rightCanonical && JSON.stringify(leftCanonical) === JSON.stringify(rightCanonical));
+}
+
+/** 합친 상자가 받을 사람 = 출발 상자의 받는 분. 원본 상자마다·줄의 주문서 주소마다 그것과 다르면 «수취 정보 변경 확정» 권한이 든다 */
+function overridesRecipient(
+  entryRecipient: unknown,
+  boxes: { recipientSnapshot: unknown }[],
+  orderAddresses: unknown[],
+): boolean {
+  return (
+    boxes.some((box) => !sameRecipient(box.recipientSnapshot, entryRecipient)) ||
+    orderAddresses.some((address) => !sameRecipient(address, entryRecipient))
+  );
+}
 
 const REASON_MESSAGES: Record<string, string> = {
   address_differs: '받는 분 주소가 다릅니다',
@@ -28,7 +55,8 @@ const REASON_MESSAGES: Record<string, string> = {
 
 /** 편집 «합치기» — 보고 있는 주문의 상자에 같은 고객의 다른 상자를 합치는 커널(`consolidate`)을 관문의 한 길로 감싼다 */
 @Injectable()
-export class ConsolidateEditHandler implements OrderEditHandler<'consolidate'> {
+export class ConsolidateEditHandler implements TransactionOrderEditHandler<'consolidate', ConsolidatePlan> {
+  readonly mode = 'transaction' as const;
   readonly kind = 'consolidate';
   readonly permission: Permission = 'fulfillment.shipment.consolidate';
 
@@ -38,7 +66,7 @@ export class ConsolidateEditHandler implements OrderEditHandler<'consolidate'> {
     private readonly targets: OrderEditTargetReader,
   ) {}
 
-  async preview(tx: DbTx, salesOrderId: string, edit: ConsolidateEdit): Promise<HandlerPreview> {
+  async preview(tx: DbTx, salesOrderId: string, edit: ConsolidateEdit): Promise<HandlerPreview<ConsolidatePlan>> {
     if (!(await this.targets.shipmentInOrder(tx, salesOrderId, edit.shipmentId))) {
       return { refusal: { code: 'ORDER_EDIT_TARGET_NOT_IN_ORDER', message: '이 주문의 상자가 아닙니다' } };
     }
@@ -71,7 +99,8 @@ export class ConsolidateEditHandler implements OrderEditHandler<'consolidate'> {
     }
 
     const versions = await this.targets.shipmentVersions(tx, allIds);
-    const orderNos = await this.orderNumbers(tx, await this.targets.ordersOfShipments(tx, allIds));
+    const orderIds = await this.targets.ordersOfShipments(tx, allIds);
+    const orderNos = await this.orderNumbers(tx, orderIds);
     const effects: OrderEditEffect[] = [
       { text: `상자 ${allIds.length}개를 하나로 합칩니다 — 주문 ${orderNos.join(', ')}`, tone: 'neutral' },
     ];
@@ -81,27 +110,38 @@ export class ConsolidateEditHandler implements OrderEditHandler<'consolidate'> {
     if (deferred) {
       effects.push({ text: '송장 무효·작업 제외가 끝난 뒤 합쳐집니다(미뤄 둠)', tone: 'loss' });
     }
+    const permissions: Permission[] = [];
+    // 커널(`consolidation.service.ts`)과 같은 기준 — 열려 있지 않은 원본이 있거나 미뤄 둠이면 재개방
+    if ([source, ...picked].some((box) => box.status !== 'draft') || deferred) {
+      permissions.push('fulfillment.shipment.reopen');
+    }
+    const orderAddresses = await this.targets.orderAddressesOfShipments(tx, allIds);
+    if (overridesRecipient(source.recipientSnapshot, [source, ...picked], orderAddresses)) {
+      permissions.push('fulfillment.shipment.override_recipient');
+    }
     return {
       refusal: null,
       fingerprint: {
         shipments: versions.map((v) => [v.id, v.status, v.manifestVersion, v.reservationVersion]),
       },
       effects,
-    };
-  }
-
-  async apply(tx: DbTx, ctx: ApplyContext, edit: ConsolidateEdit): Promise<HandlerApplied> {
-    const seen = await this.preview(tx, ctx.salesOrderId, edit);
-    if (seen.refusal) throw new Error('order edit target vanished between preview and apply');
-    const allIds = [edit.shipmentId, ...edit.withShipmentIds];
-    const versions = await this.targets.shipmentVersions(tx, allIds);
-    const result = await this.consolidation.consolidate(
-      {
+      permissions,
+      plan: {
         sources: versions.map((v) => ({
           shipmentId: v.id,
           expectedManifestVersion: v.manifestVersion,
           expectedReservationVersion: v.reservationVersion,
         })),
+        otherOrderIds: orderIds.filter((id) => id !== salesOrderId),
+        effects,
+      },
+    };
+  }
+
+  async apply(tx: DbTx, ctx: ApplyContext, edit: ConsolidateEdit, plan: ConsolidatePlan): Promise<HandlerApplied> {
+    const result = await this.consolidation.consolidate(
+      {
+        sources: plan.sources,
         recipientSourceShipmentId: edit.shipmentId,
         reason: ctx.reason,
         reasonCode: ctx.reasonCode ?? undefined,
@@ -123,12 +163,11 @@ export class ConsolidateEditHandler implements OrderEditHandler<'consolidate'> {
       },
     ];
     const links = [{ targetType: 'shipment_operation', targetId: result.operationId, relationName: 'applied_by' }];
-    const others = (await this.targets.ordersOfShipments(tx, allIds)).filter((id) => id !== ctx.salesOrderId);
     return {
       deltas,
-      effects: seen.effects,
+      effects: plan.effects,
       links,
-      relatedOrders: others.map((salesOrderId) => ({ salesOrderId, deltas, links })),
+      relatedOrders: plan.otherOrderIds.map((salesOrderId) => ({ salesOrderId, deltas, links })),
       amendmentId: null,
     };
   }
