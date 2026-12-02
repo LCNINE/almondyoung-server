@@ -1,12 +1,9 @@
 import type { DbTx } from '../../inventory/schema/inventory.schema';
 import type { ConsignmentHandoverFact } from './consignment-handover.judge';
 
-/**
- * 전달 기록 저장소. 표는 아직 없다 — 재고 보류 마이그가 먼저 들어간 뒤 만든다.
- * 그때 이 포트를 drizzle 저장소로 구현하고 모듈에 등록한다.
- */
+/** 전달 기록 저장소. 한 번의 기록 명령으로 남긴 줄은 그 명령에 묶인다 */
 export interface ConsignmentHandoverStore {
-  insert(tx: DbTx, rows: ConsignmentHandoverFact[]): Promise<{ id: string }[]>;
+  insert(tx: DbTx, commandRequestId: string, rows: ConsignmentHandoverFact[]): Promise<{ id: string }[]>;
   /** 이 상자들의 기록과 이 주문들의 기록. 알린 시각, 기록 순으로 준다 */
   listFor(tx: DbTx, scope: { shipmentIds: string[]; salesOrderIds: string[] }): Promise<ConsignmentHandoverFact[]>;
 }

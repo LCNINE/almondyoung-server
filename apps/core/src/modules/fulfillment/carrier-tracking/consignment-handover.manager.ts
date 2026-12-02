@@ -50,7 +50,7 @@ export class ConsignmentHandoverManager {
         idempotencyKey,
         canonicalRequest: { holderId: input.holderId, ids, actorId: actor.id },
       },
-      async (trx) => {
+      async (trx, commandRequestId) => {
         const targets = await this.targets.lockAndJudge(trx, input.holderId, ids);
         const stale = staleAttemptIdsOf(ids, targets);
         if (stale.length > 0) throw new ConsignmentHandoverStaleError(stale.length);
@@ -70,7 +70,7 @@ export class ConsignmentHandoverManager {
             : [],
         );
         const before = await this.store.listFor(trx, { shipmentIds: rows.map((r) => r.shipmentId), salesOrderIds: [] });
-        const inserted = await this.store.insert(trx, rows);
+        const inserted = await this.store.insert(trx, commandRequestId, rows);
         const response: ConsignmentHandoverResult = {
           recorded: rows.length,
           handedOverAt: now.toISOString(),

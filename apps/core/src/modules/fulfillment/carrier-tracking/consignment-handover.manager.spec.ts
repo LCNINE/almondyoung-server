@@ -26,7 +26,7 @@ function setup(targets: ConsignmentHandoverTarget[], existing: ConsignmentHandov
     },
   } as unknown as FulfillmentCommandService;
   const store: ConsignmentHandoverStore = {
-    insert: async (_tx, rows) => {
+    insert: async (_tx, _commandRequestId, rows) => {
       saved.push(...rows);
       return rows.map((_, i) => ({ id: `h-${saved.length + i}` }));
     },
