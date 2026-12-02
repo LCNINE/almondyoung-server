@@ -90,6 +90,38 @@ function list(bucket: PreparationBucketDto) {
   );
 }
 
+it('held 응답은 쓰기 권한 없이도 상태만 보이고 사유·시간·해제 동작은 보이지 않는다', () => {
+  mockCanRun = false;
+  render(
+    list({
+      bucket: 'held',
+      count: 1,
+      singleCount: 1,
+      multiCount: 0,
+      shipments: [
+        {
+          ...shipment('held-box', null),
+          stockHold: {
+            excluded: { reason: '내부 사유', at: null },
+            shipHold: {
+              reason: '고객 요청',
+              at: null,
+              until: '2099-03-01T15:00:00.000Z',
+            },
+          },
+        },
+      ],
+    })
+  );
+
+  expect(screen.getByText('배정 제외')).toBeTruthy();
+  expect(screen.getByText('발송 보류')).toBeTruthy();
+  expect(screen.queryByText('내부 사유')).toBeNull();
+  expect(screen.queryByText('고객 요청')).toBeNull();
+  expect(screen.queryByText(/2099/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /해제|순위 바꾸기/ })).toBeNull();
+});
+
 it('이어서 할 상자는 송장 실패 사유와 상자 상세 링크를 보이고, 사유가 없으면 링크도 없다', () => {
   render(
     list({
@@ -775,7 +807,8 @@ it('나눈 상자는 사유 칸에 나눈 이유를 보이고, 다른 사유가 
   expect(reasonOf(2)).toBe('-');
 });
 
-const tierMenus = () => screen.queryAllByRole('button', { name: /순위 바꾸기/ });
+const tierMenus = () =>
+  screen.queryAllByRole('button', { name: /순위 바꾸기/ });
 
 it('못 나가는 상자도 다 채워진 상자도 순위 메뉴에서 고른 순위로 창을 연다', async () => {
   const { rerender } = render(
@@ -790,7 +823,9 @@ it('못 나가는 상자도 다 채워진 상자도 순위 메뉴에서 고른 �
 
   await userEvent.click(tierMenus()[0]);
   await userEvent.click(screen.getByRole('menuitemradio', { name: '우선' }));
-  expect(screen.getByRole('dialog').textContent).toBe('S1 fo-1 priority 순위 창');
+  expect(screen.getByRole('dialog').textContent).toBe(
+    'S1 fo-1 priority 순위 창'
+  );
 
   rerender(
     list({
@@ -817,7 +852,9 @@ it('순위 메뉴는 주문 번호가 붙은 이름으로 그 행에서 찾을 �
     })
   );
 
-  expect(screen.getByRole('button', { name: '주문 S1 순위 바꾸기' })).toBeTruthy();
+  expect(
+    screen.getByRole('button', { name: '주문 S1 순위 바꾸기' })
+  ).toBeTruthy();
 });
 
 it('출고 지시된(이어서 처리) 상자에는 순위 메뉴를 두지 않는다', () => {
@@ -848,7 +885,11 @@ it('합포장 상자에는 메뉴 대신 주문마다 바꾸라고 안내한다'
   );
 
   expect(tierMenus()).toEqual([]);
-  expect(screen.getByText('주문마다 따로 바꿉니다 — 정체 보드의 예약 단계나 주문 조회에서')).toBeTruthy();
+  expect(
+    screen.getByText(
+      '주문마다 따로 바꿉니다 — 정체 보드의 예약 단계나 주문 조회에서'
+    )
+  ).toBeTruthy();
 });
 
 it('권한이 없으면 순위 메뉴가 안 보인다', () => {
@@ -867,7 +908,11 @@ it('권한이 없으면 순위 메뉴가 안 보인다', () => {
   );
 
   expect(tierMenus()).toEqual([]);
-  expect(screen.queryByText('주문마다 따로 바꿉니다 — 정체 보드의 예약 단계나 주문 조회에서')).toBeNull();
+  expect(
+    screen.queryByText(
+      '주문마다 따로 바꿉니다 — 정체 보드의 예약 단계나 주문 조회에서'
+    )
+  ).toBeNull();
   expect(
     screen.getByText(/순위를 바꿀 수 있는 담당자에게 알려 주세요/)
   ).toBeTruthy();

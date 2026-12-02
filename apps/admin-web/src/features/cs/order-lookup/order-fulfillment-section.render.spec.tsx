@@ -109,6 +109,58 @@ it('출고주문과 상자로 바로 가는 링크를 보이고 쓰지 않는 �
   expect(screen.queryByText(/bbbbbbbb/)).toBeNull();
 });
 
+it('상자 읽기 권한에서 Core 보류 표시만 보이고 권한이 없으면 상자와 함께 숨긴다', () => {
+  mockCanRun = false;
+  mockShipments.mockReturnValue({
+    data: [
+      {
+        id: 'held-box',
+        status: 'draft',
+        supplierId: null,
+        totalQty: 3,
+        reservedQty: 1,
+        allocationTier: 'normal',
+        fulfillmentOrderIds: ['fo-1'],
+        stockHold: {
+          excluded: { reason: '내부 사유', at: null },
+          shipHold: {
+            reason: '고객 요청',
+            at: null,
+            until: '2099-03-01T15:00:00.000Z',
+          },
+        },
+      },
+    ],
+    isPending: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+
+  const view = () => (
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+    />
+  );
+  const { rerender } = render(view());
+
+  expect(mockShipments).toHaveBeenCalledWith('fo-1', { enabled: true });
+  expect(screen.getByText('배정 제외')).toBeTruthy();
+  expect(screen.getByText('발송 보류')).toBeTruthy();
+  expect(screen.queryByText('내부 사유')).toBeNull();
+  expect(screen.queryByText('고객 요청')).toBeNull();
+  expect(screen.queryByText(/2099/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /해제/ })).toBeNull();
+
+  mockPermissions = ['fulfillment.order.read'];
+  rerender(view());
+
+  expect(mockShipments).toHaveBeenLastCalledWith('fo-1', { enabled: false });
+  expect(screen.queryByText('배정 제외')).toBeNull();
+  expect(screen.queryByText('발송 보류')).toBeNull();
+});
+
 it('주문 이력 보기를 누르면 이 주문의 이력 창을 연다', () => {
   render(
     <OrderFulfillmentSection
@@ -323,8 +375,16 @@ const tierMenu = () => screen.queryByRole('button', { name: /순위 바꾸기/ }
 
 it.each([
   ['재고가 모자란 준비 전 상자', draft({}), true],
-  ['재고를 다 잡은 준비 전 상자 — 다 채워져도 내릴 수 있다', draft({ reservedQty: 3 }), true],
-  ['합포장 상자 — 대상은 이 출고주문', draft({ fulfillmentOrderIds: ['fo-1', 'fo-9'] }), true],
+  [
+    '재고를 다 잡은 준비 전 상자 — 다 채워져도 내릴 수 있다',
+    draft({ reservedQty: 3 }),
+    true,
+  ],
+  [
+    '합포장 상자 — 대상은 이 출고주문',
+    draft({ fulfillmentOrderIds: ['fo-1', 'fo-9'] }),
+    true,
+  ],
   ['입점사 상자', draft({ supplierId: 'sup' }), false],
   ['계획을 확정한 상자', draft({ status: 'planned' }), false],
 ])('%s', (_name, box, shown) => {

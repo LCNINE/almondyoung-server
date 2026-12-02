@@ -54,6 +54,7 @@ import {
 import { kstToday } from '@/features/order/matching/lib/date-key';
 import { incomingCopy, shortageLineText } from '../blocked-copy';
 import { BUCKET_LABELS } from './bucket-table';
+import { StockHoldStatus } from '@/features/order/stock-hold/stock-hold-status';
 import { NeedsInfoList } from './needs-info-list';
 import { ProfileSplitDialog } from './profile-split-dialog';
 
@@ -335,12 +336,17 @@ export function BucketList({
                             </Button>
                           </Can>
                         )}
-                      <TierMenuCell
-                        bucket={bucket.bucket}
-                        shipment={shipment}
-                        disabled={busy}
-                        onPick={setTiering}
-                      />
+                      {bucket.bucket !== 'held' && (
+                        <TierMenuCell
+                          bucket={bucket.bucket}
+                          shipment={shipment}
+                          disabled={busy}
+                          onPick={setTiering}
+                        />
+                      )}
+                      {bucket.bucket === 'held' && (
+                        <StockHoldStatus hold={shipment.stockHold} />
+                      )}
                       {(bucket.bucket === 'unavailable' ||
                         bucket.bucket === 'partial') && (
                         <DirectDeliveryButton

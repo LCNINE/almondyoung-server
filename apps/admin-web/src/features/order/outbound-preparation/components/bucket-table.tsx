@@ -21,6 +21,7 @@ export const BUCKET_LABELS: Record<PreparationBucket, string> = {
   mergeable: '합칠 주문 있음',
   resume: '이어서 처리',
   needs_info: '정보 부족',
+  held: '배정 제외·발송 보류',
 };
 
 const COLUMNS = ['구분', '인쇄대기송장수', '기능'];
@@ -32,7 +33,7 @@ const SECTIONS = [
   },
   {
     title: '확인이 필요한 상자',
-    rows: ['mergeable', 'resume', 'needs_info'],
+    rows: ['mergeable', 'resume', 'needs_info', 'held'],
   },
 ] as const;
 
