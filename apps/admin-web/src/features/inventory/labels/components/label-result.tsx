@@ -1,12 +1,12 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { labelSkipReasonText, type LabelSkipContext } from '@packages/domain-types/inventory-label';
 import { Button } from '@/components/ui/button';
 import type { LabelImageBatch } from '@/lib/api/domains/inventory/labels.client';
 import { createLatestRequest } from '../lib/latest-request';
 import { AFTER_PRINT_HINTS } from '../lib/label-print-document';
 import { printLabelImages } from '../lib/print-labels';
-import { skipReasonText, type SkipContext } from '../lib/skip-reason';
 import { LabelPreview } from './label-preview';
 
 type Status = { kind: 'printed'; labels: number } | { kind: 'error'; text: string } | null;
@@ -64,7 +64,7 @@ export function LabelResultView({
   nameOf,
 }: {
   result: LabelResultState;
-  context: SkipContext;
+  context: LabelSkipContext;
   nameOf: (ref: string, code: string | null) => string;
 }) {
   const { preview, status } = result;
@@ -80,7 +80,7 @@ export function LabelResultView({
           {preview.skipped.length ? (
             <ul className="text-sm text-amber-700">
               {preview.skipped.map((s) => (
-                <li key={s.ref}>{`${nameOf(s.ref, s.code)}: ${skipReasonText(s.reason, context)}`}</li>
+                <li key={s.ref}>{`${nameOf(s.ref, s.code)}: ${labelSkipReasonText(s.reason, context)}`}</li>
               ))}
             </ul>
           ) : null}

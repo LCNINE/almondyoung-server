@@ -1,3 +1,4 @@
+import { LABEL_SKIP_REASONS } from '@packages/domain-types';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -86,7 +87,7 @@ export class LabelSkipDto {
   @ApiProperty({ type: String, nullable: true, description: '로케이션 코드 또는 SKU 코드(못 찾았으면 null)' })
   code!: string | null;
 
-  @ApiProperty({ enum: ['UNSUPPORTED_CODE', 'NO_BARCODE', 'BARCODE_TOO_WIDE', 'NOT_FOUND'] })
+  @ApiProperty({ enum: LABEL_SKIP_REASONS })
   reason!: LabelSkipReason;
 }
 

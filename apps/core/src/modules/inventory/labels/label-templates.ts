@@ -7,9 +7,10 @@ import {
 import { planCode128 } from '../../../platform/label/code128';
 import { svgDocument, text, wrapLines } from '../../../platform/label/svg-elements';
 import { fitSizePt, fitText } from '../../../platform/label/svg-text';
+import type { LabelSkipReason } from '@packages/domain-types';
 
-/** 라벨을 못 그린 사유. NO_BARCODE·NOT_FOUND 는 호출하는 쪽(서비스)이 쓴다. */
-export type LabelSkipReason = 'UNSUPPORTED_CODE' | 'NO_BARCODE' | 'BARCODE_TOO_WIDE' | 'NOT_FOUND';
+/** 라벨을 못 그린 사유는 웹·물류앱과 같은 원본을 쓴다. */
+export type { LabelSkipReason };
 export type SkuLabelSize = '30x10' | '50x30';
 export type Rendered = { ok: true; spec: LabelSpec } | { ok: false; reason: LabelSkipReason };
 

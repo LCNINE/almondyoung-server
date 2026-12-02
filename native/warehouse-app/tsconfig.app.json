@@ -18,6 +18,9 @@
     "paths": {
       "@permission-catalog": [
         "../../libs/authorization/src/permissions/index.ts"
+      ],
+      "@packages/domain-types/inventory-label": [
+        "../../packages/domain-types/inventory-label.ts"
       ]
     },
 
