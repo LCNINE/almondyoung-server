@@ -16,6 +16,9 @@ export const LABEL_DOTS_PER_MM = 12;
 export const LABEL_MAX_TOTAL = 500;
 /** 항목 하나의 장수 상한. */
 export const LABEL_MAX_COPIES = 200;
+/** 상한 문구 — DTO 검증과 이 묶음 검사가 같이 쓴다. 웹·앱은 이 문구를 그대로 보인다. */
+export const LABEL_COPIES_MESSAGE = `라벨 장수는 1~${LABEL_MAX_COPIES} 사이여야 합니다.`;
+export const LABEL_TOTAL_MESSAGE = `한 번에 ${LABEL_MAX_TOTAL}장까지 찍을 수 있습니다.`;
 
 /** 요청 한 줄. `render` 는 상한 검사를 통과한 뒤에만 부른다. */
 export interface LabelCandidate {
@@ -60,12 +63,12 @@ export function buildLabelBatch(
   let total = 0;
   for (const c of candidates) {
     if (!Number.isInteger(c.copies) || c.copies < 1 || c.copies > LABEL_MAX_COPIES) {
-      throw new BadRequestError(`라벨 장수는 1~${LABEL_MAX_COPIES} 사이여야 합니다.`);
+      throw new BadRequestError(LABEL_COPIES_MESSAGE);
     }
     total += c.copies;
   }
   if (total > LABEL_MAX_TOTAL) {
-    throw new BadRequestError(`한 번에 ${LABEL_MAX_TOTAL}장까지 찍을 수 있습니다. (요청 ${total}장)`);
+    throw new BadRequestError(`${LABEL_TOTAL_MESSAGE} (요청 ${total}장)`);
   }
 
   const runs: { spec: LabelSpec; copies: number }[] = [];

@@ -12,7 +12,13 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import type { LabelFormat } from './inventory-labels.batch';
+import {
+  LABEL_COPIES_MESSAGE,
+  LABEL_MAX_COPIES,
+  LABEL_MAX_TOTAL,
+  LABEL_TOTAL_MESSAGE,
+  type LabelFormat,
+} from './inventory-labels.batch';
 import type { LabelSkipReason, SkuLabelSize } from './label-templates';
 
 export class LocationLabelsRequestDto {
@@ -25,7 +31,7 @@ export class LocationLabelsRequestDto {
   @IsOptional()
   @IsArray()
   @ArrayMinSize(1)
-  @ArrayMaxSize(500)
+  @ArrayMaxSize(LABEL_MAX_TOTAL, { message: LABEL_TOTAL_MESSAGE })
   @IsUUID('all', { each: true })
   locationIds?: string[];
 
@@ -44,10 +50,10 @@ export class SkuLabelItemDto {
   @IsUUID()
   skuId!: string;
 
-  @ApiProperty({ minimum: 1, maximum: 200, description: '찍을 장수' })
-  @IsInt()
-  @Min(1)
-  @Max(200)
+  @ApiProperty({ minimum: 1, maximum: LABEL_MAX_COPIES, description: '찍을 장수' })
+  @IsInt({ message: LABEL_COPIES_MESSAGE })
+  @Min(1, { message: LABEL_COPIES_MESSAGE })
+  @Max(LABEL_MAX_COPIES, { message: LABEL_COPIES_MESSAGE })
   copies!: number;
 }
 
@@ -59,7 +65,7 @@ export class SkuLabelsRequestDto {
   @ApiProperty({ type: [SkuLabelItemDto] })
   @IsArray()
   @ArrayMinSize(1)
-  @ArrayMaxSize(500)
+  @ArrayMaxSize(LABEL_MAX_TOTAL, { message: LABEL_TOTAL_MESSAGE })
   @ValidateNested({ each: true })
   @Type(() => SkuLabelItemDto)
   items!: SkuLabelItemDto[];
