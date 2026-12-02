@@ -26,7 +26,6 @@ it.each([
       dateType: 'custom',
       keywordType: 'sellerProductName',
       excludeMatched: true,
-      showCanceledOrders: false,
       excludeShipped: false,
       ...dates,
     };

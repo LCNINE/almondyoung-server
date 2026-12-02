@@ -103,16 +103,6 @@ export function FilterBox() {
               <label className={CHECK_LABEL}>
                 <input
                   type="checkbox"
-                  checked={filters.showCanceledOrders}
-                  onChange={(e) =>
-                    setFilters({ showCanceledOrders: e.target.checked })
-                  }
-                />
-                취소주문 표시
-              </label>
-              <label className={CHECK_LABEL}>
-                <input
-                  type="checkbox"
                   checked={filters.excludeShipped}
                   onChange={(e) =>
                     setFilters({ excludeShipped: e.target.checked })

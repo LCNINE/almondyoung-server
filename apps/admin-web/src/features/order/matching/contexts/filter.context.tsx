@@ -28,7 +28,6 @@ export interface MatchingFilter {
 
   // 체크박스 옵션
   excludeMatched: boolean;
-  showCanceledOrders: boolean;
   excludeShipped: boolean;
 }
 
@@ -44,7 +43,6 @@ const defaultFilters: MatchingFilter = {
   dateType: 'today',
   keywordType: 'sellerProductName',
   excludeMatched: true,
-  showCanceledOrders: false,
   excludeShipped: false,
 };
 
