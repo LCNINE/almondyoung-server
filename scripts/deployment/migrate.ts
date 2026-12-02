@@ -15,6 +15,7 @@ import {
   AppliedMigration,
   MigrationReviewRequiredError,
 } from './migration-policy';
+import { maybeReportStockHoldSize } from './migration-size-diagnostic';
 
 async function main() {
   const args = parseCommonArgs(process.argv);
@@ -36,8 +37,10 @@ async function main() {
   process.chdir(resolve(__dirname, '../..'));
   const checkOnly = process.argv.includes('--check-only');
 
+  let coreSlot = 0;
   for (const service of resolveRegistry({ deployment: args.deployment })) {
     if (!service.drizzleConfig) continue; // Medusa keeps its existing container-start migration owner.
+    if (service.name === 'core') coreSlot += 1;
 
     const label = serviceLabel(service);
     const config = require(resolve(service.drizzleConfig)).default;
@@ -78,6 +81,14 @@ async function main() {
 
       const pending = pendingMigrations(files, applied);
       phase = 'sql-review';
+      await maybeReportStockHoldSize(
+        checkOnly,
+        { stage: args.stage, deployment: args.deployment, service: service.name },
+        pending,
+        coreSlot,
+        (sql) => client.query(sql),
+        (line) => console.log(line),
+      );
       assertAdditiveMigrations(pending, { stage: args.stage, deployment: args.deployment, service: service.name });
       console.log(JSON.stringify({ step: 'migration', service: label, pending: pending.length }));
       phase = 'apply';
