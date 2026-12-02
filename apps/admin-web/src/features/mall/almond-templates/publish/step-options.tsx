@@ -80,25 +80,49 @@ export function StepOptions({
   onRetryFailed,
 }: StepOptionsProps) {
   const failed = rows.filter((r) => r.cost === null).length;
+  const [choosing, setChoosing] = useState(false);
+  const axisNames = ['papers', 'colors', 'qtys'] as const;
 
   return (
     <div className="flex flex-col gap-4 text-sm">
-      {(['papers', 'colors', 'qtys'] as const).map((axis) => (
-        <div key={axis}>
-          <div className="mb-2 font-medium">{AXIS_TITLES[axis]}</div>
-          <div className="flex flex-wrap gap-2">
-            {axes[axis].map((choice) => (
-              <Chip
-                key={choice.value}
-                on={picked[axis].includes(choice.value)}
-                onClick={() => onToggleAxis(axis, choice.value)}
-              >
-                {choice.label}
-              </Chip>
+      {choosing ? (
+        axisNames.map((axis) => (
+          <div key={axis}>
+            <div className="mb-2 font-medium">{AXIS_TITLES[axis]}</div>
+            <div className="flex flex-wrap gap-2">
+              {axes[axis].map((choice) => (
+                <Chip
+                  key={choice.value}
+                  on={picked[axis].includes(choice.value)}
+                  onClick={() => onToggleAxis(axis, choice.value)}
+                >
+                  {choice.label}
+                </Chip>
+              ))}
+            </div>
+          </div>
+        ))
+      ) : (
+        <div className="flex items-start justify-between gap-4 rounded-lg border px-4 py-3">
+          <div className="flex flex-col gap-1">
+            <div className="font-medium">이 옵션으로 올라가요</div>
+            {axisNames.map((axis) => (
+              <div key={axis} className="text-muted-foreground">
+                {AXIS_TITLES[axis]}{' '}
+                <span className="text-foreground">
+                  {axes[axis]
+                    .filter((choice) => picked[axis].includes(choice.value))
+                    .map((choice) => choice.label)
+                    .join(', ')}
+                </span>
+              </div>
             ))}
           </div>
+          <Button variant="outline" size="sm" onClick={() => setChoosing(true)}>
+            직접 고르기
+          </Button>
         </div>
-      ))}
+      )}
 
       {requiredAwkLabels.length > 0 && (
         <p className="text-muted-foreground text-xs">필수 후가공은 {requiredAwkLabels.join(', ')}로 골라 뒀어요.</p>

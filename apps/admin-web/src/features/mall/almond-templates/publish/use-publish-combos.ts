@@ -33,6 +33,7 @@ import {
   type PickedAxes,
 } from './publish-model';
 import type { AxisName, OptionRow } from './step-options';
+import { fixedPick } from '../publish-page/kind-defaults';
 
 export interface ComboInput {
   picked: PickedAxes;
@@ -82,16 +83,11 @@ export function usePublishCombos({
   const quotes = usePrintQuotes();
   const { picked, off: offList, edited, discountPct } = input;
 
-  // 처음 옵션을 받으면 첫 용지·모든 면·첫 수량을 골라 둔다
+  // 처음 옵션을 받으면 종류마다 정해 둔 용지·면·수량을 골라 둔다
   useEffect(() => {
     if (!options) return;
 
-    const firstQty = qtyChoices(options.quantities)[0];
-    onInitialPick({
-      papers: options.papers.slice(0, 1).map((p) => p.paperno),
-      colors: options.colors.map((c) => c.colorno),
-      qtys: firstQty === undefined ? [] : [firstQty],
-    });
+    onInitialPick(fixedPick(kind, { width, height }, options, template.printsBack ?? true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [options]);
 

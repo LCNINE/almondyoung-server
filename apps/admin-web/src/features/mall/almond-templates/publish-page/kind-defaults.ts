@@ -1,5 +1,5 @@
-import type { PrintComboDto, PrintKind } from '@/lib/types/dto/print-catalog';
-import { priceFor } from '../publish/publish-model';
+import type { PrintComboDto, PrintKind, PrintOptionsDto } from '@/lib/types/dto/print-catalog';
+import { priceFor, qtyChoices, type PickedAxes } from '../publish/publish-model';
 
 export const PRICE_TIMES = [2, 2.5, 3] as const;
 export type PriceTimes = (typeof PRICE_TIMES)[number];
@@ -9,7 +9,10 @@ export type PriceMethod = 'table' | PriceTimes;
 export const TABLE_FALLBACK_TIMES: PriceTimes = 2.5;
 
 const UNCOATED_250 = 22904;
+const UNCOATED_300 = 22905;
 const MATTE_250 = 22908;
+const FOAMEX_3T = 21046;
+const SNOW_250 = 20421;
 const ONE_SIDE = 255;
 const BOTH_SIDES = 256;
 
@@ -21,6 +24,10 @@ interface KindDefaults {
   startMethod: PriceMethod;
   // 크기(짧은 변x긴 변 mm)마다 조합 키 → 판매가
   tables: Readonly<Record<string, PriceTable>>;
+  // 게시할 때 미리 골라 두는 용지. null 이면 와우프레스 첫 용지(용지가 하나뿐인 종류)
+  papers: readonly number[] | null;
+  // 미리 골라 두는 수량. 'table' 은 그 크기 가격표의 수량, 숫자는 와우프레스 수량 목록의 앞에서 몇 개
+  qtys: readonly number[] | 'table' | number;
 }
 
 // 용지·면이 하나뿐인 종류는 수량만으로 값을 찾는다
@@ -65,18 +72,24 @@ export const KIND_DEFAULTS: Record<PrintKind, KindDefaults> = {
     priceTableLabel: '명함 가격표',
     startMethod: 'table',
     tables: { '50x90': cardTable },
+    papers: [UNCOATED_250, MATTE_250],
+    qtys: 'table',
   },
   bizcard: {
     shippingGroupCode: 'print-card',
     priceTableLabel: '명함 가격표',
     startMethod: 'table',
     tables: { '50x90': cardTable },
+    papers: [UNCOATED_250, MATTE_250],
+    qtys: 'table',
   },
   nail: {
     shippingGroupCode: 'print-card',
     priceTableLabel: '네일팁 가격표',
     startMethod: 'table',
     tables: { '90x90': nailTable },
+    papers: [UNCOATED_250, MATTE_250],
+    qtys: 'table',
   },
   mini: {
     shippingGroupCode: 'print-mini',
@@ -86,12 +99,16 @@ export const KIND_DEFAULTS: Record<PrintKind, KindDefaults> = {
       '150x300': byQty({ 1: 15000, 2: 27000, 5: 59000 }),
       '180x420': byQty({ 1: 19000, 2: 34000, 5: 75000 }),
     },
+    papers: null,
+    qtys: 'table',
   },
   pet: {
     shippingGroupCode: 'print-sign',
     priceTableLabel: '입간판·현수막 가격표',
     startMethod: 'table',
     tables: { '600x1800': byQty({ 1: 32000, 2: 59000, 3: 85000 }) },
+    papers: null,
+    qtys: 'table',
   },
   window: {
     shippingGroupCode: 'print-sign',
@@ -102,6 +119,8 @@ export const KIND_DEFAULTS: Record<PrintKind, KindDefaults> = {
       '800x800': oneAndTwo(22000),
       '1000x1000': oneAndTwo(25000),
     },
+    papers: null,
+    qtys: 'table',
   },
   menu: {
     shippingGroupCode: 'print-board',
@@ -112,18 +131,24 @@ export const KIND_DEFAULTS: Record<PrintKind, KindDefaults> = {
       '210x297': oneAndTwo(30000),
       '297x420': oneAndTwo(42000),
     },
+    papers: [FOAMEX_3T],
+    qtys: 'table',
   },
   leaflet: {
     shippingGroupCode: 'print-card',
     priceTableLabel: null,
     startMethod: 2,
     tables: {},
+    papers: [SNOW_250],
+    qtys: 3,
   },
   invitation: {
     shippingGroupCode: null,
     priceTableLabel: null,
     startMethod: TABLE_FALLBACK_TIMES,
     tables: {},
+    papers: [UNCOATED_300],
+    qtys: [50, 100],
   },
 };
 
@@ -140,6 +165,41 @@ export function startPriceMethod(kind: PrintKind): PriceMethod {
 
 export function defaultShippingGroupCode(kind: PrintKind): string | null {
   return KIND_DEFAULTS[kind].shippingGroupCode;
+}
+
+// 게시하는 사람이 옵션을 만지지 않게 종류마다 정해 둔 용지·면·수량. 와우프레스에 없는 값은 빠진다.
+// 면은 템플릿을 따른다: 뒷면이 있으면 양면(sidesFor 가 이미 단면을 뺐다), 없으면 단면
+export function fixedPick(
+  kind: PrintKind,
+  size: { width: number; height: number },
+  options: Pick<PrintOptionsDto, 'papers' | 'colors' | 'quantities'>,
+  printsBack: boolean
+): PickedAxes {
+  const preset = KIND_DEFAULTS[kind];
+  const available = options.papers.map((p) => p.paperno);
+  const wanted = preset.papers?.filter((paperno) => available.includes(paperno)) ?? [];
+  const oneSide = options.colors.filter((c) => c.label.includes('단면'));
+  const colors = printsBack || oneSide.length === 0 ? options.colors : oneSide;
+  const allowed = qtyChoices(options.quantities);
+
+  return {
+    papers: wanted.length > 0 ? wanted : available.slice(0, 1),
+    colors: colors.map((c) => c.colorno),
+    qtys: presetQtys(kind, size, allowed),
+  };
+}
+
+function presetQtys(kind: PrintKind, size: { width: number; height: number }, allowed: number[]): number[] {
+  const { qtys, tables } = KIND_DEFAULTS[kind];
+  if (typeof qtys === 'number') return allowed.slice(0, qtys);
+
+  const wanted =
+    qtys === 'table'
+      ? Object.keys(tables[sizeKey(size)] ?? {}).map((key) => Number(key.split('-').at(-1)))
+      : [...qtys];
+  const fits = [...new Set(wanted)].filter((qty) => allowed.includes(qty)).sort((a, b) => a - b);
+
+  return fits.length > 0 ? fits : allowed.slice(0, 1);
 }
 
 // 가격표의 판매가. 크기나 조합이 표에 없으면 null
