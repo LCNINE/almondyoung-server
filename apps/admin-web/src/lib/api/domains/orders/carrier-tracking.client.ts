@@ -77,6 +77,7 @@ export interface ConsignmentWaybillRow {
   shipmentId: string;
   shipmentStatus: string;
   carrier: string;
+  carrierName: string;
   trackingNo: string;
   dispatchedAt: string;
   number: {
@@ -84,6 +85,22 @@ export interface ConsignmentWaybillRow {
     reason?: 'recalled' | 'waybill_not_used';
   };
   pickup: 'scanned' | 'unknown';
+  /** 택배사가 마지막으로 답한 시각. null 이면 아직 답을 받지 못했다 */
+  carrierAnsweredAt: string | null;
+}
+
+/** 상자 하나의 업무 판정 — 서버가 정한다. 화면은 다시 계산하지 않는다 */
+export interface ConsignmentShipmentSummary {
+  shipmentId: string;
+  /** 송장 라벨에 찍히는 주문번호(라벨과 같은 순서) */
+  orderNos: string[];
+  /** 업체에 알릴 번호를 낸 출고. 정해지지 않으면 null */
+  handoverDispatchAttemptId: string | null;
+  attention:
+    | 'no_current_number'
+    | 'number_changed'
+    | 'multiple_current_numbers'
+    | null;
 }
 
 export interface ConsignmentMixedShipment {
@@ -93,6 +110,7 @@ export interface ConsignmentMixedShipment {
 
 export interface ConsignmentWaybillPage {
   rows: ConsignmentWaybillRow[];
+  shipments: ConsignmentShipmentSummary[];
   mixed: ConsignmentMixedShipment[];
   total: number;
   from: string;

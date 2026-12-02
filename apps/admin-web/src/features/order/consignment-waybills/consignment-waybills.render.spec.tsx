@@ -45,22 +45,34 @@ const page = (
       attemptNo: 1,
       shipmentId: 'aaaaaaaa-0000-4000-8000-000000000001',
       shipmentStatus: 'shipped',
-      carrier: 'hanjin',
+      carrier: 'HANJIN',
+      carrierName: '한진택배',
       trackingNo: '100000000001',
       dispatchedAt: '2026-01-05T03:00:00.000Z',
       number: { state: 'old', reason: 'recalled' },
       pickup: 'scanned',
+      carrierAnsweredAt: '2026-01-05T04:00:00.000Z',
     },
     {
       dispatchAttemptId: 'a2',
       attemptNo: 2,
       shipmentId: 'aaaaaaaa-0000-4000-8000-000000000001',
       shipmentStatus: 'shipped',
-      carrier: 'hanjin',
+      carrier: 'HANJIN',
+      carrierName: '한진택배',
       trackingNo: '100000000002',
       dispatchedAt: '2026-01-06T03:00:00.000Z',
       number: { state: 'current' },
       pickup: 'unknown',
+      carrierAnsweredAt: '2026-01-06T04:00:00.000Z',
+    },
+  ],
+  shipments: [
+    {
+      shipmentId: 'aaaaaaaa-0000-4000-8000-000000000001',
+      orderNos: ['ORD-1'],
+      handoverDispatchAttemptId: 'a2',
+      attention: 'number_changed',
     },
   ],
   mixed: [
@@ -146,6 +158,65 @@ it('고른 화주·한국 시간 기간·첫 쪽으로 부르고, 현재/옛 번
   ).toBeTruthy();
 });
 
+it('상자를 라벨 주문번호로 보이고, 번호가 바뀐 상자를 알리며, 복사는 현재 번호만 담는다', async () => {
+  const user = userEvent.setup();
+  const writeText = jest.fn<Promise<void>, [string]>().mockResolvedValue();
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText },
+  });
+  mockWaybills.mockResolvedValue(page());
+  renderScreen();
+  await search(user);
+
+  expect(await screen.findByText('ORD-1')).toBeTruthy();
+  expect(
+    screen.getByText(
+      '번호가 바뀐 상자 — 옛 번호를 이미 알렸다면 현재 번호로 정정해 주세요'
+    )
+  ).toBeTruthy();
+  expect(screen.getByText(/번호가 바뀐 상자가 1개 있어요/)).toBeTruthy();
+
+  await user.click(
+    screen.getByRole('button', { name: '이 쪽 현재 번호 1건 복사' })
+  );
+
+  expect(writeText).toHaveBeenCalledTimes(1);
+  const copied = writeText.mock.calls[0][0];
+  expect(copied).toContain('ORD-1\t한진택배\t100000000002\t접수 미확인');
+  expect(copied).not.toContain('100000000001');
+});
+
+it('현재 번호가 없는 쪽은 복사할 수 없다', async () => {
+  const user = userEvent.setup();
+  const base = page();
+  mockWaybills.mockResolvedValue(
+    page({
+      rows: [base.rows[0]],
+      shipments: [
+        {
+          ...base.shipments[0],
+          handoverDispatchAttemptId: null,
+          attention: 'no_current_number',
+        },
+      ],
+    })
+  );
+  renderScreen();
+  await search(user);
+
+  expect(
+    await screen.findByText('업체에 알릴 현재 번호가 없어요')
+  ).toBeTruthy();
+  expect(
+    (
+      screen.getByRole('button', {
+        name: '이 쪽 현재 번호 0건 복사',
+      }) as HTMLButtonElement
+    ).disabled
+  ).toBe(true);
+});
+
 it('권한 거절을 0건처럼 보이지 않는다', async () => {
   const user = userEvent.setup();
   mockWaybills.mockRejectedValue(
@@ -190,7 +261,9 @@ it('없는 화주는 다시 고르라고 말한다', async () => {
 
 it('기간 안 상자가 없으면 0건을 말한다', async () => {
   const user = userEvent.setup();
-  mockWaybills.mockResolvedValue(page({ rows: [], mixed: [], total: 0 }));
+  mockWaybills.mockResolvedValue(
+    page({ rows: [], shipments: [], mixed: [], total: 0 })
+  );
   renderScreen();
 
   await search(user);
@@ -239,7 +312,9 @@ it('다음 쪽을 부르는 동안 앞 쪽 번호를 새 쪽처럼 보이지 않
   expect(await screen.findByText('불러오는 중…')).toBeTruthy();
   expect(screen.queryByText('100000000002')).toBeNull();
 
-  resolveNext(page({ total: 120, offset: 50, rows: [], mixed: [] }));
+  resolveNext(
+    page({ total: 120, offset: 50, rows: [], shipments: [], mixed: [] })
+  );
 
   expect(await screen.findByText(/이 쪽에는 상자가 없어요/)).toBeTruthy();
 });
@@ -265,4 +340,29 @@ it('같은 조건으로 다시 조회하면 지금 값을 다시 받는다', asy
   await user.click(screen.getByRole('button', { name: '조회' }));
 
   await waitFor(() => expect(mockWaybills).toHaveBeenCalledTimes(2));
+});
+
+it('다시 불러오는 동안에는 앞서 받은 번호를 복사하지 못한다', async () => {
+  const user = userEvent.setup();
+  let release: (value: ConsignmentWaybillPage) => void = () => {};
+  mockWaybills.mockResolvedValueOnce(page()).mockImplementationOnce(
+    () =>
+      new Promise<ConsignmentWaybillPage>((resolve) => {
+        release = resolve;
+      })
+  );
+  renderScreen();
+
+  await search(user);
+  const copy = (await screen.findByRole('button', {
+    name: '이 쪽 현재 번호 1건 복사',
+  })) as HTMLButtonElement;
+  expect(copy.disabled).toBe(false);
+
+  await user.click(screen.getByRole('button', { name: '조회' }));
+  await waitFor(() => expect(mockWaybills).toHaveBeenCalledTimes(2));
+  expect(copy.disabled).toBe(true);
+
+  release(page());
+  await waitFor(() => expect(copy.disabled).toBe(false));
 });

@@ -3,6 +3,7 @@ import { DbService, InjectTypedDb } from '@app/db';
 import { BadRequestError, NotFoundError } from '@app/shared';
 import { and, asc, count, eq, gte, inArray, isNotNull, lt, max, sql } from 'drizzle-orm';
 import { wmsSchema, wmsTables, type DbTx } from '../../inventory/schema/inventory.schema';
+import { labelOrderNoOf } from '../waybill/waybill.reader';
 import {
   judgeConsignmentWaybills,
   type ConsignmentDispatchFacts,
@@ -52,7 +53,7 @@ export class ConsignmentWaybillReader {
     return this.dbService.run(async (trx) => {
       await this.assertHolder(trx, holderId);
       const { shipmentIds, total } = await this.pageOf(trx, holderId, page);
-      if (shipmentIds.length === 0) return { ...page, total, rows: [], mixed: [] };
+      if (shipmentIds.length === 0) return { ...page, total, rows: [], shipments: [], mixed: [] };
       const orders = await this.ordersOf(trx, shipmentIds);
       const position = new Map(shipmentIds.map((id, i) => [id, i]));
       // 페이지 순서(상자) 안에서 출고 순서 — 정렬이 안정적이라 같은 페이지는 같은 줄 순서다
@@ -145,13 +146,21 @@ export class ConsignmentWaybillReader {
       );
   }
 
-  /** 상자마다 든 출고주문의 화주·모드 전부 — 섞였는지는 판정이 본다 */
+  /**
+   * 상자마다 든 출고주문의 화주·모드·라벨 주문번호 전부 — 섞였는지는 판정이 본다.
+   * 라벨과 같은 순서(상자 줄 id 순, 처음 나온 주문 먼저)로 모은다 — 라벨은 그 첫 주문을 «외 N건» 앞에 찍는다.
+   */
   private async ordersOf(trx: DbTx, shipmentIds: string[]): Promise<Map<string, ConsignmentOrderFacts[]>> {
+    const so = wmsTables.salesOrders;
     const rows = await trx
-      .selectDistinct({
+      .select({
         shipmentId: wmsTables.shipmentLines.shipmentId,
         ownerId: wmsTables.fulfillmentOrders.ownerId,
         fulfillmentMode: wmsTables.fulfillmentOrders.fulfillmentMode,
+        displayOrderNo: so.displayOrderNo,
+        orderDate: so.orderDate,
+        channelOrderId: so.channelOrderId,
+        manualVendorId: so.manualVendorId,
       })
       .from(wmsTables.shipmentLines)
       .innerJoin(
@@ -162,9 +171,19 @@ export class ConsignmentWaybillReader {
         wmsTables.fulfillmentOrders,
         eq(wmsTables.fulfillmentOrders.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId),
       )
-      .where(inArray(wmsTables.shipmentLines.shipmentId, shipmentIds));
+      // 판매주문 없는 출고주문(보상 등)도 있다 — 주문번호만 비고 섞임 판정은 그대로 한다
+      .leftJoin(so, eq(so.id, wmsTables.fulfillmentOrders.salesOrderId))
+      .where(inArray(wmsTables.shipmentLines.shipmentId, shipmentIds))
+      .orderBy(asc(wmsTables.shipmentLines.id));
     const out = new Map<string, ConsignmentOrderFacts[]>();
-    for (const { shipmentId, ...order } of rows) out.set(shipmentId, [...(out.get(shipmentId) ?? []), order]);
+    const seen = new Set<string>();
+    for (const { shipmentId, ownerId, fulfillmentMode, ...order } of rows) {
+      const fact = { ownerId, fulfillmentMode, labelOrderNo: labelOrderNoOf(order) };
+      const key = JSON.stringify([shipmentId, fact.ownerId, fact.fulfillmentMode, fact.labelOrderNo]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.set(shipmentId, [...(out.get(shipmentId) ?? []), fact]);
+    }
     return out;
   }
 
@@ -187,6 +206,7 @@ export class ConsignmentWaybillReader {
         dispatchedAt: a.dispatchedAt,
         carrierAcceptedAt: a.carrierAcceptedAt,
         acceptedScanAt: c.acceptedScanAt,
+        carrierAnsweredAt: c.answeredAt,
       })
       .from(a)
       .innerJoin(s, eq(s.id, a.shipmentId))
@@ -194,11 +214,20 @@ export class ConsignmentWaybillReader {
       .leftJoin(c, eq(c.dispatchAttemptId, a.id))
       .where(and(inArray(a.shipmentId, shipmentIds), ...this.dispatchedWarehouse()))
       .orderBy(asc(a.dispatchedAt), asc(a.id));
-    return rows.flatMap(({ attemptStatus, trackingNo, dispatchedAt, acceptedScanAt, ...row }) => {
+    return rows.flatMap(({ attemptStatus, trackingNo, dispatchedAt, acceptedScanAt, carrierAnsweredAt, ...row }) => {
       // dispatched·recalled 는 dispatchedAt 이 있어야 한다(DB 체크). 번호 없는 송장은 업체에 알릴 번호가 없다
       if (!trackingNo || !dispatchedAt) return [];
       if (attemptStatus !== 'dispatched' && attemptStatus !== 'recalled') return [];
-      return [{ ...row, attemptStatus, trackingNo, dispatchedAt, check: { acceptedScanAt } }];
+      return [
+        {
+          ...row,
+          attemptStatus,
+          trackingNo,
+          dispatchedAt,
+          carrierAnsweredAt,
+          check: { acceptedScanAt },
+        },
+      ];
     });
   }
 }

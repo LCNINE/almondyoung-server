@@ -50,12 +50,38 @@ export class ConsignmentWaybillRowDto {
   @ApiProperty() attemptNo!: number;
   @ApiProperty() shipmentId!: string;
   @ApiProperty() shipmentStatus!: string;
-  @ApiProperty() carrier!: string;
+  @ApiProperty({ description: '택배사 코드' }) carrier!: string;
+  @ApiProperty({ description: '택배사 이름' }) carrierName!: string;
   @ApiProperty() trackingNo!: string;
   @ApiProperty() dispatchedAt!: Date;
   @ApiProperty({ type: ConsignmentWaybillNumberDto }) number!: ConsignmentWaybillNumberDto;
   @ApiProperty({ enum: ['scanned', 'unknown'], description: 'unknown = 택배사 접수를 확인하지 못했다' })
   pickup!: 'scanned' | 'unknown';
+  @ApiProperty({
+    type: Date,
+    nullable: true,
+    description: '택배사가 마지막으로 답한 시각. null 이면 아직 택배사 답을 받지 못했다',
+  })
+  carrierAnsweredAt!: Date | null;
+}
+
+export class ConsignmentShipmentSummaryDto {
+  @ApiProperty() shipmentId!: string;
+  @ApiProperty({ type: [String], description: '이 상자의 송장 라벨에 찍히는 주문번호(라벨과 같은 순서)' })
+  orderNos!: string[];
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: '업체에 알릴 번호를 낸 출고. 하나로 정해지지 않으면 null — 전달 목록에 넣지 않는다',
+  })
+  handoverDispatchAttemptId!: string | null;
+  @ApiProperty({
+    enum: ['no_current_number', 'number_changed', 'multiple_current_numbers'],
+    nullable: true,
+    description:
+      'no_current_number = 알릴 현재 번호 없음, number_changed = 옛 번호를 알렸다면 정정 필요, multiple_current_numbers = 현재 번호가 둘 이상',
+  })
+  attention!: 'no_current_number' | 'number_changed' | 'multiple_current_numbers' | null;
 }
 
 export class ConsignmentMixedShipmentDto {
@@ -66,6 +92,8 @@ export class ConsignmentMixedShipmentDto {
 
 export class ConsignmentWaybillPageDto {
   @ApiProperty({ type: [ConsignmentWaybillRowDto] }) rows!: ConsignmentWaybillRowDto[];
+  @ApiProperty({ type: [ConsignmentShipmentSummaryDto], description: '판정한 상자마다 한 줄, 페이지 순서' })
+  shipments!: ConsignmentShipmentSummaryDto[];
   @ApiProperty({ type: [ConsignmentMixedShipmentDto] }) mixed!: ConsignmentMixedShipmentDto[];
   @ApiProperty({ description: '기간 안 상자 수(섞인 상자 포함)' }) total!: number;
   @ApiProperty() from!: Date;
