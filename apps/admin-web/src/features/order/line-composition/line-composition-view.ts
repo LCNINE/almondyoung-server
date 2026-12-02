@@ -136,6 +136,8 @@ export const COMPOSITION_ERROR_MESSAGES: Record<string, string> = {
   SHIPMENT_ACTIVE_INVOICE:
     '송장이 발행된 박스입니다. 송장을 취소한 뒤 다시 하세요.',
   AMEND_WOULD_EMPTY_BOX: '박스가 비게 되어 바꿀 수 없습니다.',
+  ALLOCATION_EXCLUSION_LINEAGE_AMBIGUOUS:
+    '배정 제외 상태가 일치하지 않습니다. 기존 출고의 배정 제외를 해제하거나 SKU 구성을 확인한 뒤 다시 적용해 주세요.',
 };
 
 export interface CompositionErrorView {

@@ -165,6 +165,15 @@ describe('applyResultText', () => {
 });
 
 describe('compositionErrorView', () => {
+  it('배정 제외 표지가 섞이면 기존 출고 적용의 복구 길을 안내한다', () => {
+    const view = compositionErrorView(
+      serverError(409, { code: 'ALLOCATION_EXCLUSION_LINEAGE_AMBIGUOUS' })
+    );
+
+    expect(view.message).toContain('배정 제외를 해제하거나 SKU 구성을 확인');
+    expect(view.retry).toBe(false);
+  });
+
   it('배치에 든 박스 → 배치 링크(드로어가 열린다)', () => {
     const view = compositionErrorView(
       serverError(409, {
