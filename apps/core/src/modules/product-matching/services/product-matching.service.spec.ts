@@ -885,3 +885,20 @@ describe('ProductMatchingService order date range', () => {
     expect(bounds).toEqual(['2026-03-01T15:00:00.000Z', '2026-03-02T14:59:59.999Z']);
   });
 });
+
+describe('ProductMatchingService displayed order number', () => {
+  it('searches the KST date and display number as one customer-facing number', async () => {
+    const { service } = makeService();
+    const tx = makeTx([[{ total: 0 }], []]);
+
+    await service.getOrderLines({ keywordType: 'orderNumber', keyword: '20990102-1234' }, tx as unknown as DbTx);
+
+    const where = tx.select.mock.results[0].value.where.mock.calls[0][0];
+    const query = new PgDialect().sqlToQuery(where);
+
+    expect(query.sql).toContain('TO_CHAR');
+    expect(query.sql).toContain("'Asia/Seoul'");
+    expect(query.sql).toContain('"sales_orders"."display_order_no"');
+    expect(query.params).toContain('%20990102-1234%');
+  });
+});

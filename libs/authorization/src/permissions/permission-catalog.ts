@@ -157,6 +157,11 @@ export const PERMISSION_CATALOG = [
     grant: ADMIN,
     ...DANGEROUS,
   }),
+  permission('order.order.edit', '주문 편집', 'CS 가 주문 하나를 고친다(순위·상품 바꾸기·나누기 등). 편집마다 그 기능의 권한도 함께 필요하다', {
+    owners: ['core', 'admin-web'],
+    grant: ADMIN,
+    requires: ['order.order.read'],
+  }),
   permission('order.order.export', '주문 내보내기', '주문 목록을 엑셀로 내려받는다', {
     owners: ['core'],
     grant: ADMIN,

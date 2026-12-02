@@ -11,6 +11,7 @@ import {
 } from '../dto/create-sales-order-amendment.dto';
 import { CHANNEL_ORDER_MODIFIED_REASON, type RecordedChannelDelta } from '../channel-order-change/channel-order-change.types';
 import type { CompositionItem } from '../../product-matching/line-composition/line-composition';
+import type { AmendmentLink, OperatorEditDelta } from '../amendments/operator-edit-delta';
 
 type BusinessLinkInsert = InferInsertModel<typeof wmsTables.businessLinks>;
 type SalesOrderAmendmentRow = typeof wmsTables.salesOrderAmendments.$inferSelect;
@@ -284,15 +285,41 @@ export class SalesOrderAmendmentsService {
     },
     tx: DbTx,
   ): Promise<string> {
-    const deltas = [
+    return this.recordOperatorEdit(
       {
-        type: 'line_composition',
-        salesOrderLineId: input.salesOrderLineId,
-        before: input.before,
-        after: input.after,
-        shipmentIds: input.shipmentIds,
+        salesOrderId: input.salesOrderId,
+        deltas: [
+          {
+            type: 'line_composition',
+            salesOrderLineId: input.salesOrderLineId,
+            before: input.before,
+            after: input.after,
+            shipmentIds: input.shipmentIds,
+          },
+        ],
+        reasonCode: input.reasonCode,
+        note: input.note,
+        actorId: input.actorId,
       },
-    ];
+      tx,
+    );
+  }
+
+  /**
+   * 운영자 편집 한 건 = 한 행. 상거래 변경이 아니라 출고 지시만 바뀌므로 fulfillment_only, 이미 반영된 기록이라 applied.
+   * 델타 모양은 쓰는 쪽이 보장한다(OperatorEditDelta). links 는 이 행을 source 로 하는 business_links 를 줄마다 더한다.
+   */
+  async recordOperatorEdit(
+    input: {
+      salesOrderId: string;
+      deltas: readonly OperatorEditDelta[];
+      reasonCode: string;
+      note: string | null;
+      actorId: string;
+      links?: readonly AmendmentLink[];
+    },
+    tx: DbTx,
+  ): Promise<string> {
     const [amendment] = await tx
       .insert(wmsTables.salesOrderAmendments)
       .values({
@@ -300,7 +327,7 @@ export class SalesOrderAmendmentsService {
         amendmentKind: 'fulfillment_only',
         reasonCode: input.reasonCode,
         note: input.note,
-        deltas,
+        deltas: [...input.deltas],
         metadata: {},
         createdBy: input.actorId,
         origin: 'operator',
@@ -319,10 +346,23 @@ export class SalesOrderAmendmentsService {
         amendmentKind: 'fulfillment_only',
         origin: 'operator',
         status: 'applied',
-        deltaTypes: ['line_composition'],
+        deltaTypes: input.deltas.map((delta) => delta.type),
       },
       occurredAt: amendment.occurredAt,
     });
+    for (const link of input.links ?? []) {
+      await tx.insert(wmsTables.businessLinks).values({
+        sourceType: AMENDMENT_REF_TYPE,
+        sourceId: amendment.id,
+        sourceExternalRef: null,
+        targetType: link.targetType,
+        targetId: link.targetId,
+        targetExternalRef: null,
+        relationName: link.relationName,
+        metadata: {},
+        occurredAt: amendment.occurredAt,
+      });
+    }
     return amendment.id;
   }
 

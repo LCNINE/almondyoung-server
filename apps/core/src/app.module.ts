@@ -23,6 +23,7 @@ import { InventoryModule } from './modules/inventory/inventory.module';
 import { ProductMatchingModule } from './modules/product-matching/product-matching.module';
 import { SalesOrderModule } from './modules/sales-order/sales-order.module';
 import { FulfillmentModule } from './modules/fulfillment/fulfillment.module';
+import { OrderEditModule } from './modules/order-edit/order-edit.module';
 import { FulfillmentOutboxDispatchGateModule } from './modules/fulfillment/outbox/fulfillment-dispatch-gate.module';
 import { WaybillModule } from './modules/fulfillment/waybill/waybill.module';
 import { OrderProgressModule } from './modules/fulfillment/order-progress/order-progress.module';
@@ -74,6 +75,7 @@ import { coreRequestTenantProviders } from './platform/tenancy/core-request-tena
     SalesOrderModule,
     FulfillmentOutboxDispatchGateModule,
     FulfillmentModule,
+    OrderEditModule,
     WaybillModule,
     OrderProgressModule,
     OrderReconcileModule,

@@ -189,6 +189,7 @@ export interface OrderLineDto {
   totalPrice?: number;
   salesOrderId: string;
   channelOrderId: string;
+  displayOrderNo?: string | null;
   salesChannel: string;
   customerName?: string;
   customerPhone?: string;

@@ -2,7 +2,13 @@
 // 매칭 필터 컨텍스트
 'use client';
 
-import React, { createContext, useContext, useRef, useState, ReactNode } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useRef,
+  useState,
+  ReactNode,
+} from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { matchingDateFromParams, matchingDateQuery } from '../lib/matching-url';
 
@@ -27,22 +33,24 @@ export interface MatchingFilter {
 }
 
 interface MatchingFilterContextType {
-  filters: MatchingFilter;          // draft (UI state)
-  appliedFilters: MatchingFilter;   // applied (actual query state)
+  filters: MatchingFilter; // draft (UI state)
+  appliedFilters: MatchingFilter; // applied (actual query state)
   setFilters: (filters: Partial<MatchingFilter>) => void;
   applySearch: () => void;
   resetFilters: () => void;
 }
 
 const defaultFilters: MatchingFilter = {
-  dateType: 'custom',
+  dateType: 'today',
   keywordType: 'sellerProductName',
   excludeMatched: true,
   showCanceledOrders: false,
   excludeShipped: false,
 };
 
-const MatchingFilterContext = createContext<MatchingFilterContextType | undefined>(undefined);
+const MatchingFilterContext = createContext<
+  MatchingFilterContextType | undefined
+>(undefined);
 
 export function FilterProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -68,8 +76,8 @@ export function FilterProvider({ children }: { children: ReactNode }) {
     } else if (incoming !== matchingDateQuery(appliedFilters)) {
       written.current = [];
       const date = matchingDateFromParams(searchParams);
-      setFiltersState(prev => ({ ...prev, ...date }));
-      setAppliedFilters(prev => ({ ...prev, ...date }));
+      setFiltersState((prev) => ({ ...prev, ...date }));
+      setAppliedFilters((prev) => ({ ...prev, ...date }));
     }
   }
 
@@ -77,11 +85,13 @@ export function FilterProvider({ children }: { children: ReactNode }) {
     const query = matchingDateQuery(next);
     if (window.location.search.slice(1) === query) return;
     written.current = [...written.current, query];
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    router.replace(query ? `${pathname}?${query}` : pathname, {
+      scroll: false,
+    });
   };
 
   const setFilters = (newFilters: Partial<MatchingFilter>) => {
-    setFiltersState(prev => ({ ...prev, ...newFilters }));
+    setFiltersState((prev) => ({ ...prev, ...newFilters }));
   };
 
   const applySearch = () => {
@@ -96,7 +106,9 @@ export function FilterProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <MatchingFilterContext.Provider value={{ filters, appliedFilters, setFilters, applySearch, resetFilters }}>
+    <MatchingFilterContext.Provider
+      value={{ filters, appliedFilters, setFilters, applySearch, resetFilters }}
+    >
       {children}
     </MatchingFilterContext.Provider>
   );
