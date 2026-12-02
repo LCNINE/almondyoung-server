@@ -5,7 +5,7 @@ import { and, asc, count, eq, gte, inArray, isNotNull, lt, max, sql } from 'driz
 import { wmsSchema, wmsTables, type DbTx } from '../../inventory/schema/inventory.schema';
 import { labelOrderNoOf } from '../waybill/waybill.reader';
 import { withHandovers, type ConsignmentShipmentHandoverView } from './consignment-handover.judge';
-import { CONSIGNMENT_HANDOVER_STORE, type ConsignmentHandoverStore } from './consignment-handover.ports';
+import { CONSIGNMENT_HANDOVER_VIEWS, type ConsignmentHandoverViews } from './consignment-handover.ports';
 import {
   judgeConsignmentWaybills,
   type ConsignmentDispatchFacts,
@@ -49,7 +49,7 @@ export class ConsignmentWaybillReader {
   constructor(
     @InjectTypedDb<typeof wmsSchema>()
     private readonly dbService: DbService<typeof wmsSchema>,
-    @Inject(CONSIGNMENT_HANDOVER_STORE) private readonly handovers: ConsignmentHandoverStore,
+    @Inject(CONSIGNMENT_HANDOVER_VIEWS) private readonly handovers: ConsignmentHandoverViews,
   ) {}
 
   async forHolder(holderId: string, query: ConsignmentWaybillPageQuery, tx?: DbTx): Promise<ConsignmentWaybillPage> {
@@ -64,7 +64,7 @@ export class ConsignmentWaybillReader {
 
   /**
    * 상자별 전달 상태와 같은 주문을 다른 상자 번호로 알린 기록을 붙인다. 읽기만 한다.
-   * 다른 상자가 페이지 밖이면 그 상자만 다시 판정해 그 번호가 지금도 알릴 번호인지 정한다.
+   * 다른 상자가 페이지 밖이면 그 상자만 다시 판정해 그 번호가 지금도 알릴 번호인지 정한다(상자마다 상한까지라 재판정 수도 묶인다).
    * 이 화주로 판정되지 않는 상자의 기록은 버린다.
    */
   private async withHandoversOf(
@@ -75,24 +75,23 @@ export class ConsignmentWaybillReader {
     const shipmentIds = judged.shipments.map((s) => s.shipmentId);
     if (shipmentIds.length === 0) return [];
     const orders = await this.salesOrdersOf(trx, shipmentIds);
-    const salesOrderIds = [...new Set([...orders.values()].flat())];
-    const handovers = await this.handovers.listFor(trx, { shipmentIds, salesOrderIds });
+    const facts = await this.handovers.forPage(
+      trx,
+      holderId,
+      new Map(shipmentIds.map((id) => [id, orders.get(id) ?? []])),
+    );
     const onPage = new Set(shipmentIds);
-    const others = [...new Set(handovers.map((h) => h.shipmentId).filter((id) => !onPage.has(id)))].sort();
-    const elsewhere = others.length > 0 ? (await this.judgeShipments(trx, holderId, others)).shipments : [];
-    const valid = new Set(
-      [...judged.shipments, ...elsewhere].flatMap((s) =>
-        s.handoverDispatchAttemptId ? [s.handoverDispatchAttemptId] : [],
+    const others = [
+      ...new Set(
+        [...facts.sameOrder.values()]
+          .flatMap((slice) => slice.records.map((r) => r.shipmentId))
+          .filter((id) => !onPage.has(id)),
       ),
-    );
-    // 이 화주로 판정되지 않는 상자(다른 화주·섞인 상자)의 기록은 싣지 않는다 — 남의 송장번호를 내보내지 않는다
-    const ours = new Set([...judged.shipments, ...elsewhere].map((s) => s.shipmentId));
-    return withHandovers(
-      judged.shipments,
-      orders,
-      handovers.filter((h) => ours.has(h.shipmentId)),
-      valid,
-    );
+    ].sort();
+    const elsewhere = others.length > 0 ? (await this.judgeShipments(trx, holderId, others)).shipments : [];
+    const judgedAll = [...judged.shipments, ...elsewhere];
+    const valid = new Set(judgedAll.flatMap((s) => (s.handoverDispatchAttemptId ? [s.handoverDispatchAttemptId] : [])));
+    return withHandovers(judged.shipments, facts, valid, new Set(judgedAll.map((s) => s.shipmentId)));
   }
 
   /** 상자에 든 판매주문. 판매주문 없는 출고주문(보상 등)은 싣지 않는다 */

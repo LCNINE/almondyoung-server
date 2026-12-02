@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsInt, IsISO8601, Matches } from 'class-validator';
+import { SAME_ORDER_HANDOVER_LIMIT } from '../consignment-handover.judge';
 import { MAX_PAGE_LIMIT, MAX_PAGE_OFFSET, MAX_PERIOD_DAYS } from '../consignment-waybill.reader';
 
 /** 날짜만 주면 어느 시간대의 하루인지 갈리므로 시각과 시간대를 함께 받는다 */
@@ -118,9 +119,13 @@ export class ConsignmentShipmentSummaryDto {
   handover!: ConsignmentHandoverStateDto;
   @ApiProperty({
     type: [ConsignmentSameOrderHandoverDto],
-    description: '이 상자 주문을 다른 상자 번호로 알린 기록(알린 시각 순)',
+    description: '이 상자 주문을 다른 상자 번호로 알린 기록 — (다른 상자, 출고)마다 가장 늦은 한 줄, 알린 시각 순',
   })
   sameOrderHandovers!: ConsignmentSameOrderHandoverDto[];
+  @ApiProperty({
+    description: `true 면 같은 주문 기록이 ${SAME_ORDER_HANDOVER_LIMIT}건보다 많아 가장 늦은 ${SAME_ORDER_HANDOVER_LIMIT}건만 실었다 — 화면은 «더 있음»을 보인다`,
+  })
+  sameOrderHandoversTruncated!: boolean;
 }
 
 export class ConsignmentMixedShipmentDto {
