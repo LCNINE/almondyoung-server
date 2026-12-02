@@ -49,6 +49,9 @@ export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse)
       fields: ['id'],
       filters: { currency_code: 'krw' },
     });
+    if (!regions[0]) {
+      return res.status(409).json({ message: 'KRW region not found; cannot create a cart' });
+    }
     const storeModule = req.scope.resolve(Modules.STORE);
     const [store] = await storeModule.listStores({}, { select: ['id', 'default_sales_channel_id'] });
 
@@ -56,7 +59,7 @@ export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse)
       input: {
         customer_id: customer.id,
         email: customer.email ?? undefined,
-        region_id: regions[0]?.id,
+        region_id: regions[0].id,
         sales_channel_id: store?.default_sales_channel_id ?? undefined,
         metadata: { cart_kind: CART_KIND_SHOPPING },
       },
