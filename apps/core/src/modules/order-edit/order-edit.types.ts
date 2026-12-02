@@ -156,8 +156,12 @@ export interface DelegatedOrderEditHandler<K extends OrderEditKind = OrderEditKi
   readonly permission: Permission;
   /** 행을 잠그지도 쓰지도 않는다 */
   preview(tx: DbTx, salesOrderId: string, edit: OrderEditInputOf<K>): Promise<HandlerPreview<null>>;
-  /** 이 커널 키로 커널이 이미 무언가를 남겼나 — 재시도(커널은 끝났고 관문 기록은 못 했다)를 알아본다. 행을 잠그지도 쓰지도 않는다 */
-  kernelDone(tx: DbTx, salesOrderId: string, kernelKey: string): Promise<boolean>;
+  /**
+   * 이 커널 키로 커널이 이미 무언가를 남겼나 — 재시도(커널은 끝났고 관문 기록은 못 했다)를 알아본다. 본문은 커널의 갈래가 본문에 따라
+   * 갈릴 때 어느 갈래의 기록을 볼지 고르는 데 쓴다. 같은 키가 다른 갈래의 기록을 이미 남겼으면 409 를 던질 수 있다(커널을 부르기 전).
+   * 행을 잠그지도 쓰지도 않는다
+   */
+  kernelDone(tx: DbTx, salesOrderId: string, kernelKey: string, edit: OrderEditInputOf<K>): Promise<boolean>;
   /** 커널을 부른다 — 커널이 자기 트랜잭션을 연다. 같은 키면 커널이 재생한다. 커널 거절은 OrderEditRefusedError */
   delegate(ctx: ApplyContext, edit: OrderEditInputOf<K>): Promise<void>;
   /**

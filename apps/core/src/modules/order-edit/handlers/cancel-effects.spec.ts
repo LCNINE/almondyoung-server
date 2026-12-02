@@ -63,6 +63,26 @@ describe('cancelEffects', () => {
     ]);
   });
 
+  it('says there is no money for core-added lines', () => {
+    const effects = cancelEffects({
+      ...base,
+      route: 'free',
+      lines: [{ productName: '샘플', quantity: 1 }],
+      livePrints: 1,
+      boxesInWork: 1,
+    });
+    expect(effects).toEqual([
+      { text: '샘플 1개를 취소합니다', tone: 'neutral' },
+      { text: '더한 줄이라 돌려줄 돈이 없습니다', tone: 'neutral' },
+      { text: '인쇄물 1건을 업체에서 먼저 취소합니다 — 제작에 들어갔으면 취소가 거절됩니다', tone: 'loss' },
+      {
+        text: '송장·작업이 걸린 상자 1개는 송장을 무효로 하고 취소합니다 — 배치 작업 중이면 작업에서 빠진 뒤 끝납니다',
+        tone: 'loss',
+      },
+    ]);
+    expect(effects.some((effect) => effect.text.includes('환불'))).toBe(false);
+  });
+
   it('orders effects as listed', () => {
     const effects = cancelEffects({
       route: 'command',

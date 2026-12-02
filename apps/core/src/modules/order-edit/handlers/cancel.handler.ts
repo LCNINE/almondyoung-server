@@ -42,6 +42,19 @@ const REASON_DETAIL_MAX = 500;
 
 type AmendmentRow = typeof wmsTables.salesOrderAmendments.$inferSelect;
 
+/** 채널의 취소 경로(`cancellationCapabilityOf(채널).cancel`) */
+type ChannelRoute = 'command' | 'seller_center' | 'core';
+
+/**
+ * 이 편집이 가는 취소 경로 — 커널(`OrderCancellation.request` 의 `isMoneyFree`)과 같은 판정. 관문 편집은 늘 운영자 요청이라 줄만 본다:
+ * 고른 줄이 하나 이상이고 모두 이 주문에서 core 가 더한 줄이면 'free'(채널과 상관없이 core 가 돈 없이 취소), 아니면 채널의 경로
+ */
+interface CancelRoute {
+  route: ChannelRoute | 'free';
+  /** 고른 줄 중 core 가 더한 줄이 있다 — 'free' 가 아니면 산 줄과 섞인 고르기다 */
+  picksCoreAdded: boolean;
+}
+
 /** 줄마다 수량을 합친 표 — 같은 줄이 두 번 오면 더한다(커널의 정규화와 같게) */
 function quantityByLine(lines: { salesOrderLineId: string; quantity: number }[]): Map<string, number> {
   const byLine = new Map<string, number>();
@@ -78,9 +91,12 @@ function isKernelRefusal(error: unknown): boolean {
  * 하는 판정(`planCancellation`·`cancelScope`)을 잠그지 않고 먼저 불러 한국어로 거절하고, 환불 경로를 사람 말로 보인다.
  * 기록: 자사몰(`command`)은 커널이 쓴 취소 요청 행이 그대로 기록이고 관문은 `created_by` 만 채운다. 수기 주문(`core`)은 커널이 편집
  * 기록을 쓰지 않으므로 관문이 같은 `cancel_line` 모양으로 한 행 쓴다.
+ * 돈 없는 취소(`free`, CS 허브 PR2c): 고른 줄이 모두 core 가 더한 0원 줄이면 커널은 채널과 상관없이 core 에서 돈 없이 취소한다(채널 요청·
+ * 환불 기록 없음). 관문도 같은 판정으로 판매자센터·채널 줄 번호 거절을 건너뛰고, 기록은 수기 갈래처럼 그 키의 취소 행으로 쓴다.
  * `preview`·`kernelDone` 은 행을 잠그지도 쓰지도 않는다 — 관문 트랜잭션은 `delegate` 전에 어떤 행도 잠그거나 쓰지 않는다(커널이 다른
  * 연결에서 그 행을 잠근다). `settle` 은 커널이 커밋한 뒤에 돌고 쓸 수 있다(자사몰 행의 `created_by`).
- * 같은 키의 재시도에서 본문이 첫 요청과 다른지는 수기 갈래는 커널(`validateCancellationReplay`)이, 자사몰 갈래는 `settle` 이 판정한다.
+ * 같은 키의 재시도에서 본문이 첫 요청과 다른지는 수기·돈 없는 갈래는 커널(`validateCancellationReplay`)이, 자사몰 갈래는 `settle` 이,
+ * 갈래를 바꾼 재시도는 `kernelDone` 이 판정한다.
  */
 @Injectable()
 export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
@@ -97,7 +113,11 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
   async preview(tx: DbTx, salesOrderId: string, edit: CancelEdit): Promise<HandlerPreview<null>> {
     const facts = await this.targets.cancelFacts(tx, salesOrderId);
     const capability = cancellationCapabilityOf(facts.salesChannel);
-    const route = capability.cancel;
+    const { route, picksCoreAdded } = await this.routeFor(tx, salesOrderId, facts.salesChannel, edit);
+    // 산 줄과 섞인 고르기 — 커널은 채널 경로로 보내 더한 줄(채널 줄 번호 없음)에서 거절한다. 판매자센터 안내보다 먼저 알린다
+    if (picksCoreAdded && (route === 'command' || route === 'seller_center')) {
+      return blocked('보낼 것 더하기로 더한 줄은 따로 취소하세요');
+    }
     if (route === 'seller_center') return blocked(sellerCenterMessage(facts.salesChannel));
 
     const lineById = new Map(facts.lines.map((line) => [line.id, line]));
@@ -108,6 +128,10 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
       if (ids.some((id) => !lineById.has(id))) {
         return { refusal: { code: 'ORDER_EDIT_TARGET_NOT_IN_ORDER', message: '이 주문의 상품 줄이 아닙니다' } };
       }
+    }
+    // 돈 없는 취소엔 돌려줄 돈이 없다 — 커널(`requestCoreSettled`)과 같은 문구로 먼저 거절한다
+    if (edit.alreadyRefundedAmount !== undefined && route === 'free') {
+      return blocked('더한 줄의 취소엔 이미 돌려준 금액을 적지 않습니다');
     }
     if (edit.alreadyRefundedAmount !== undefined && !capability.acceptsAlreadyRefundedOffset) {
       return blocked('이미 돌려준 금액은 자사몰 주문의 수량 줄이기에만 적을 수 있습니다');
@@ -196,17 +220,32 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
         livePrints,
         boxesInWork,
       }),
-      // 수기 갈래는 상자 취소를 사람 권한으로 한다. 자사몰 갈래는 커널이 시스템 행위자로 상자를 취소한다
-      permissions: route === 'core' && needsReopen ? [REOPEN] : [],
+      // 수기·돈 없는 갈래는 상자 취소를 사람 권한으로 한다. 자사몰 갈래는 커널이 시스템 행위자로 상자를 취소한다
+      permissions: (route === 'core' || route === 'free') && needsReopen ? [REOPEN] : [],
       plan: null,
     };
   }
 
-  async kernelDone(tx: DbTx, salesOrderId: string, kernelKey: string): Promise<boolean> {
-    const route = await this.routeOf(tx, salesOrderId);
-    if (route === 'command') return (await this.cancelRequests.findBySourceKey(salesOrderId, kernelKey, tx)) !== null;
-    if (route === 'core') return (await this.targets.coreCancellationOfKey(tx, salesOrderId, kernelKey)) !== null;
-    return false;
+  /**
+   * 커널이 이 키로 남긴 것 — 자사몰 갈래는 취소 요청 행, 수기·돈 없는 갈래는 그 키의 취소 행. 같은 키가 갈래를 바꿔 다시 오면(돈 없는
+   * 취소 ↔ 자사몰 채널 취소) 커널은 대조하지 않는다 — 갈래마다 자기 재생 기록만 보므로 두 번째 취소(채널 취소면 자동 환불까지)가
+   * 같은 키로 일어난다. 커널을 부르기 전에 여기서 409 로 막는다
+   */
+  async kernelDone(tx: DbTx, salesOrderId: string, kernelKey: string, edit: CancelEdit): Promise<boolean> {
+    const facts = await this.targets.cancelFacts(tx, salesOrderId);
+    const { route } = await this.routeFor(tx, salesOrderId, facts.salesChannel, edit);
+    const channelRoute = cancellationCapabilityOf(facts.salesChannel).cancel;
+    const request =
+      channelRoute === 'command' ? await this.cancelRequests.findBySourceKey(salesOrderId, kernelKey, tx) : null;
+    const cancellation = await this.targets.coreCancellationOfKey(tx, salesOrderId, kernelKey);
+    // 채널 갈래(자사몰·판매자센터)는 관문 키로 취소 행을 남기지 않는다 — 채널 취소의 취소 행 키는 `cancel-request:<요청 id>` 다.
+    // 그러니 이 키의 취소 행은 앞선 돈 없는 취소의 것이다
+    if (route === 'command' || route === 'seller_center') {
+      if (cancellation) throw new OrderEditReplayMismatchError();
+      return request !== null;
+    }
+    if (request) throw new OrderEditReplayMismatchError();
+    return cancellation !== null;
   }
 
   async delegate(ctx: ApplyContext, edit: CancelEdit): Promise<void> {
@@ -241,7 +280,8 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
   }
 
   async settle(tx: DbTx, ctx: ApplyContext, edit: CancelEdit): Promise<DelegatedSettled> {
-    const route = await this.routeOf(tx, ctx.salesOrderId);
+    const facts = await this.targets.cancelFacts(tx, ctx.salesOrderId);
+    const { route } = await this.routeFor(tx, ctx.salesOrderId, facts.salesChannel, edit);
     if (route === 'command') {
       const row = await this.cancelRequests.findBySourceKey(ctx.salesOrderId, ctx.kernelKey, tx);
       if (!row) throw new Error('cancel kernel left no result for key');
@@ -254,6 +294,7 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
         .where(and(eq(wmsTables.salesOrderAmendments.id, row.id), isNull(wmsTables.salesOrderAmendments.createdBy)));
       return { amendmentId: row.id, status: row.status, deltas: [], links: [], relatedOrders: [], effects: [] };
     }
+    // 수기·돈 없는 갈래 — 커널은 관문 기록을 쓰지 않는다. 그 키의 취소 행으로 관문이 같은 `cancel_line` 모양의 기록을 쓴다
     const cancellation = await this.targets.coreCancellationOfKey(tx, ctx.salesOrderId, ctx.kernelKey);
     if (!cancellation) throw new Error('cancel kernel left no result for key');
     const deltas: CancelRequestLine[] = cancellation.lines.map((line) => ({
@@ -272,9 +313,13 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
     };
   }
 
-  private async routeOf(tx: DbTx, salesOrderId: string): Promise<'command' | 'seller_center' | 'core'> {
-    const facts = await this.targets.cancelFacts(tx, salesOrderId);
-    return cancellationCapabilityOf(facts.salesChannel).cancel;
+  /** 이 편집의 취소 경로 — `CancelRoute`. 읽기만 한다 */
+  private async routeFor(tx: DbTx, salesOrderId: string, salesChannel: string, edit: CancelEdit): Promise<CancelRoute> {
+    const channelRoute = cancellationCapabilityOf(salesChannel).cancel;
+    const ids = edit.lines?.map((line) => line.salesOrderLineId) ?? [];
+    const coreAdded = await this.targets.coreAddedLineIds(tx, salesOrderId, ids);
+    const free = ids.length > 0 && ids.every((id) => coreAdded.has(id));
+    return { route: free ? 'free' : channelRoute, picksCoreAdded: coreAdded.size > 0 };
   }
 }
 

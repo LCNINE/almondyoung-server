@@ -12,6 +12,7 @@ import type { EligibilityLine } from '../fulfillment/services/consolidation-elig
 import { readLineQuantities } from '../sales-order/line-quantities/line-quantities.reader';
 import { cancellationLineQuantities } from '../sales-order/line-quantities/line-quantities.sql';
 import { CHANNEL_CANCEL_REQUEST_REASON } from '../sales-order/channel-cancel-request/channel-cancel-request.types';
+import { coreAddedLineSql } from '../sales-order/lines/core-added-line';
 import type { OrderEditRefusal } from './order-edit.types';
 
 /** 상자 줄 하나 — 편집 처리기가 읽는 모양 */
@@ -387,6 +388,22 @@ export class OrderEditTargetReader {
       .where(eq(wmsTables.salesOrderLines.salesOrderId, salesOrderId))
       .orderBy(asc(wmsTables.salesOrderLines.id));
     return { ...order, lines };
+  }
+
+  /**
+   * 주어진 줄 중 이 주문에서 core 가 더한 줄(교환 대체 줄·보낼 것 더하기 줄)의 id — 커널의 돈 없는 판정
+   * (`OrderCancellationReader.coreAddedLineIds`)과 같은 술어·같은 모양. 읽기만 한다(행을 잠그지 않는다)
+   */
+  async coreAddedLineIds(tx: DbTx, salesOrderId: string, lineIds: string[]): Promise<Set<string>> {
+    if (lineIds.length === 0) return new Set();
+    const t = wmsTables.salesOrderLines;
+    // 요청 줄 id 는 SQL 에 넣지 않는다 — uuid 가 아닌 값이 와도 22P02(500)가 아니라 «더한 줄 아님»이 되어 미리보기의 줄 판정으로 간다
+    const rows = await tx
+      .select({ id: t.id })
+      .from(t)
+      .where(and(eq(t.salesOrderId, salesOrderId), coreAddedLineSql(sql`${t}`)));
+    const coreAdded = new Set(rows.map((row) => row.id));
+    return new Set(lineIds.filter((id) => coreAdded.has(id)));
   }
 
   /** 살아 있는 인쇄 행(isLivePrint)의 판매 줄 id — 행마다 하나, 정렬. 읽기만 한다 */
