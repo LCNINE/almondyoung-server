@@ -105,7 +105,7 @@ describe('permission catalog', () => {
       Object.keys(expected).map((key) => [key, findPermission(key)?.grantOnFirstRegistration ?? null]),
     );
     expect(actual).toEqual(expected);
-    expect(PERMISSION_CATALOG).toHaveLength(126);
+    expect(PERMISSION_CATALOG).toHaveLength(127);
   });
 
   it('registers the wage permissions for master only', () => {

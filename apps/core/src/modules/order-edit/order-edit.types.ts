@@ -1,0 +1,88 @@
+import type { Permission } from '@app/authorization';
+import type { DbTx } from '../inventory/schema/inventory.schema';
+import type { ShipmentPlanningActor } from '../fulfillment/dto/shipment-planning.dto';
+import type { AllocationTier } from '../fulfillment/stock-allocation/allocate';
+import type { CompositionItem } from '../product-matching/line-composition/line-composition';
+import type { AmendmentLink, OperatorEditDelta } from '../sales-order/amendments/operator-edit-delta';
+
+/** 관문이 받는 편집 하나 — 종류(`kind`)마다 인자가 다르다. 편집 하나 = 호출 하나(설계 §5.2) */
+export type OrderEditInput =
+  | { kind: 'allocation_tier'; tier: AllocationTier; fulfillmentOrderItemIds?: string[] }
+  | { kind: 'line_composition'; salesOrderLineId: string; items: CompositionItem[] }
+  | { kind: 'split_unreserved'; shipmentId: string };
+export type OrderEditKind = OrderEditInput['kind'];
+export type OrderEditInputOf<K extends OrderEditKind> = Extract<OrderEditInput, { kind: K }>;
+
+export const ORDER_EDIT_REFUSALS = [
+  'ORDER_EDIT_ORDER_CLOSED', // 취소·타임아웃된 주문
+  'ORDER_EDIT_TARGET_NOT_IN_ORDER', // 다른 주문의 상자·라인·항목
+  'ORDER_EDIT_BOX_NOT_DRAFT', // 작성 중이 아닌 상자 — «빼기로 되돌린 뒤 다시»
+  'ORDER_EDIT_NOTHING_TO_CHANGE', // 적용해도 바뀌는 것이 없다
+  'ORDER_EDIT_BLOCKED', // 셀메이트에 넘긴 주문·입점사 상자 등 커널이 막는 대상
+] as const;
+export type OrderEditRefusalCode = (typeof ORDER_EDIT_REFUSALS)[number];
+export interface OrderEditRefusal {
+  code: OrderEditRefusalCode;
+  message: string;
+}
+
+/** 사람이 읽는 결과 한 줄 — 화면이 그대로 보인다 */
+export interface OrderEditEffect {
+  text: string;
+  tone: 'neutral' | 'gain' | 'loss';
+}
+
+/**
+ * 처리기의 미리보기. 거절이 아니면 `fingerprint` 가 «그 편집이 기대는 지금 상태»를 담는다 — 관문이 이것으로 토큰을 만들고,
+ * 적용 때 같은 트랜잭션에서 다시 계산해 비교한다(다르면 409 `ORDER_EDIT_PREVIEW_STALE`).
+ */
+export type HandlerPreview =
+  | { refusal: OrderEditRefusal }
+  | { refusal: null; fingerprint: unknown; effects: OrderEditEffect[] };
+
+export interface ApplyContext {
+  salesOrderId: string;
+  actor: ShipmentPlanningActor;
+  reason: string;
+  reasonCode: string | null;
+  note: string | null;
+  /** 고객 요청 사유 코드가 요구하는 요청 경로 — 커널이 검증한다 */
+  requestChannel: string | null;
+  csCaseId: string | null;
+  /** 커널 멱등 키 = `${idempotencyKey}:${kind}` — 같은 적용이 두 번 와도 커널도 한 번(설계 §5.2) */
+  kernelKey: string;
+}
+
+export interface HandlerApplied {
+  deltas: OperatorEditDelta[];
+  effects: OrderEditEffect[];
+  links: AmendmentLink[];
+  /** 커널이 이미 amendment 행을 썼으면 그 id — 관문은 두 번째 행을 쓰지 않는다(설계 §5.3) */
+  amendmentId: string | null;
+}
+
+/** 편집 종류 하나의 처리기 — 미리보기는 읽기 전용 계산, 적용은 관문의 트랜잭션 안에서 커널을 부른다 */
+export interface OrderEditHandler<K extends OrderEditKind = OrderEditKind> {
+  readonly kind: K;
+  /** 그 커널의 기존 라우트 권한 — 관문이 checkpoint 로 함께 확인한다 */
+  readonly permission: Permission;
+  preview(tx: DbTx, salesOrderId: string, edit: OrderEditInputOf<K>): Promise<HandlerPreview>;
+  apply(tx: DbTx, ctx: ApplyContext, edit: OrderEditInputOf<K>): Promise<HandlerApplied>;
+}
+
+/** 처리기 등록부 주입 토큰 — 모듈이 처리기 배열을 넘긴다 */
+export const ORDER_EDIT_HANDLERS = Symbol('ORDER_EDIT_HANDLERS');
+
+export interface OrderEditPreviewResult {
+  kind: OrderEditKind;
+  allowed: boolean;
+  refusal: OrderEditRefusal | null;
+  token: string | null;
+  effects: OrderEditEffect[];
+}
+
+export interface OrderEditApplyResult {
+  kind: OrderEditKind;
+  amendmentId: string;
+  effects: OrderEditEffect[];
+}

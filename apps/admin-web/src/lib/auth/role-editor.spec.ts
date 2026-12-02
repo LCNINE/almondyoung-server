@@ -26,7 +26,7 @@ describe('role editor', () => {
     expect(row?.cells.read?.key).toBe('order.order.read');
     expect(row?.cells.write?.key).toBe('order.order.write');
     expect(row?.cells.export?.key).toBe('order.order.export');
-    expect(row?.special.map((c) => c.key)).toEqual(['order.order.cancel']);
+    expect(row?.special.map((c) => c.key)).toEqual(['order.order.cancel', 'order.order.edit']);
   });
 
   it('names a target without a read of its own after its first permission', () => {
