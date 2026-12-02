@@ -13,12 +13,14 @@ on:
     paths:
       - 'native/warehouse-app/**'
       - 'libs/authorization/src/permissions/**'
+      - 'packages/domain-types/inventory-label.ts'
       - '.github/workflows/warehouse-app-gates.yml'
   push:
     branches: [develop]
     paths:
       - 'native/warehouse-app/**'
       - 'libs/authorization/src/permissions/**'
+      - 'packages/domain-types/inventory-label.ts'
       - '.github/workflows/warehouse-app-gates.yml'
 
 concurrency:
