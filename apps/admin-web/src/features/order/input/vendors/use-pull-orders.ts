@@ -7,7 +7,7 @@ import { getServerDenyMessage } from '@/lib/api/server-error';
 import { useRunOrderCollection } from '@/lib/services/channel/mutations';
 import { useOrderCollectionStatus } from '@/lib/services/channel/queries';
 import { useRefreshOrderInputs } from '@/lib/services/orders/order-inputs';
-import { finishedText } from './collection-view';
+import { finishedText, type PullBusy } from './collection-view';
 
 type Outcome = { ok: boolean; text: string };
 
@@ -22,6 +22,7 @@ export function usePullOrders() {
   const [outcomes, setOutcomes] = useState<
     ReadonlyMap<CollectedChannel, Outcome>
   >(new Map());
+  const [busy, setBusy] = useState<readonly PullBusy[]>([]);
   const sent = useRef(new Set<CollectedChannel>());
   const status = useOrderCollectionStatus({ following: following.size > 0 });
   const { data, dataUpdatedAt } = status;
@@ -72,8 +73,19 @@ export function usePullOrders() {
     );
 
     try {
-      await run.mutateAsync(channel);
+      const response = await run.mutateAsync(channel);
       follow(channel, Date.now());
+
+      if (response.result === 'already_running') {
+        setBusy((prev) => [
+          ...prev.filter((other) => other.channel !== channel),
+          {
+            channel,
+            runningSince: response.runningSince ?? null,
+            startedBy: response.startedBy ?? null,
+          },
+        ]);
+      }
     } catch (error) {
       stop([channel]);
       setOutcomes((prev) =>
@@ -88,6 +100,8 @@ export function usePullOrders() {
   return {
     status,
     outcomes: [...outcomes.values()],
+    busy: busy[0] ?? null,
+    dismissBusy: () => setBusy((prev) => prev.slice(1)),
     isPulling: (channel: CollectedChannel) =>
       following.has(channel) ||
       (data ?? []).some((row) => row.channel === channel && row.running),

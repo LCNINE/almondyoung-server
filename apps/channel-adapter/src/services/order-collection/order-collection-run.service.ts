@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ChannelRunStart, OrderPollerOrchestrator } from './order-poller.orchestrator';
 import { ChannelOrderCollectionStatus, OrderCollectionStatusReader } from './order-collection-status.reader';
 import { SyncableChannel } from './syncable-channels';
+import { CycleStarter } from './cycle-starter';
 
 @Injectable()
 export class OrderCollectionRunService {
@@ -14,7 +15,7 @@ export class OrderCollectionRunService {
     return this.statusReader.list();
   }
 
-  start(channel: SyncableChannel): Promise<ChannelRunStart> {
-    return this.orderPoller.startChannelRun(channel);
+  start(channel: SyncableChannel, starter: CycleStarter): Promise<ChannelRunStart> {
+    return this.orderPoller.startChannelRun(channel, starter);
   }
 }

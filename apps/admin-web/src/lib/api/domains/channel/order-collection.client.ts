@@ -18,6 +18,17 @@ export interface OrderCollectionStatus {
   quarantined: number;
 }
 
+export type OrderCollectionStartedBy =
+  | { kind: 'user'; name: string }
+  | { kind: 'cron' };
+
+export interface OrderCollectionRunResult {
+  result: 'accepted' | 'already_running';
+  /** already_running 일 때 돌고 있는 주기의 시작 시각. 모르면 없다 */
+  runningSince?: string;
+  startedBy?: OrderCollectionStartedBy;
+}
+
 export const orderCollectionClient = {
   status: async (): Promise<OrderCollectionStatus[]> => {
     const response = await client.get<{ data: OrderCollectionStatus[] }>(
@@ -27,12 +38,10 @@ export const orderCollectionClient = {
     return response.data.data;
   },
 
-  run: async (
-    channel: CollectedChannel
-  ): Promise<{ result: 'accepted' | 'already_running' }> => {
-    const response = await client.post<{
-      result: 'accepted' | 'already_running';
-    }>(`${BASE}/${encodeURIComponent(channel)}/run`);
+  run: async (channel: CollectedChannel): Promise<OrderCollectionRunResult> => {
+    const response = await client.post<OrderCollectionRunResult>(
+      `${BASE}/${encodeURIComponent(channel)}/run`
+    );
 
     return response.data;
   },

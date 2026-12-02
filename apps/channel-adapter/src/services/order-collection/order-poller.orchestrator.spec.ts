@@ -2803,7 +2803,7 @@ describe('OrderPollerOrchestrator — 겹친 주기 막기·주기 로그 (#1245
       const syncStatus = makeSyncStatus();
       const orchestrator = build([target, other], syncStatus);
 
-      await expect(orchestrator.startChannelRun('coupang')).resolves.toBe('accepted');
+      await expect(orchestrator.startChannelRun('coupang', USER)).resolves.toEqual({ result: 'accepted' });
       await until(() => (target.fetchOrders as jest.Mock).mock.calls.length === 1);
       expect(syncStatus.recordSyncComplete).not.toHaveBeenCalled();
       expect(other.fetchOrders).not.toHaveBeenCalled();
@@ -2823,27 +2823,77 @@ describe('OrderPollerOrchestrator — 겹친 주기 막기·주기 로그 (#1245
 
       const cron = orchestrator.poll();
       await until(() => (provider.fetchOrders as jest.Mock).mock.calls.length === 1);
-      await expect(orchestrator.startChannelRun('coupang')).resolves.toBe('already_running');
+      await expect(orchestrator.startChannelRun('coupang', USER)).resolves.toEqual({
+        result: 'already_running',
+        running: { runningSince: expect.any(Date), startedBy: { kind: 'cron' } },
+      });
       expect(provider.fetchOrders).toHaveBeenCalledTimes(1);
 
       gate.resolve(empty);
       await cron;
-      await expect(orchestrator.startChannelRun('coupang')).resolves.toBe('accepted');
+      await expect(orchestrator.startChannelRun('coupang', USER)).resolves.toEqual({ result: 'accepted' });
     });
 
     it('다른 태스크가 돌리고 있어도 already_running', async () => {
       jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
       const provider: ChannelOrderProvider = { channel: 'coupang', fetchOrders: jest.fn().mockResolvedValue(empty) };
-      const orchestrator = build([provider], makeSyncStatus(), () => true);
+      const syncStatus = makeSyncStatus();
+      const since = new Date('2026-12-02T05:30:00.000Z');
+      syncStatus.getSyncStatus.mockResolvedValueOnce({
+        runStartedAt: since,
+        runStartedByKind: 'user',
+        runStartedByName: '김담당',
+      });
+      const orchestrator = build([provider], syncStatus, () => true);
 
-      await expect(orchestrator.startChannelRun('coupang')).resolves.toBe('already_running');
+      await expect(orchestrator.startChannelRun('coupang', USER)).resolves.toEqual({
+        result: 'already_running',
+        running: { runningSince: since, startedBy: { kind: 'user', name: '김담당' } },
+      });
       expect(provider.fetchOrders).not.toHaveBeenCalled();
+    });
+
+    it('같은 태스크에서 누가 먼저 눌렀는지 알려 주고, 시작 기록에 사람을 남긴다', async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const gate = deferred<typeof empty>();
+      const provider: ChannelOrderProvider = {
+        channel: 'coupang',
+        fetchOrders: jest.fn().mockReturnValue(gate.promise),
+      };
+      const syncStatus = makeSyncStatus();
+      const orchestrator = build([provider], syncStatus);
+
+      await orchestrator.startChannelRun('coupang', USER);
+      await until(() => (provider.fetchOrders as jest.Mock).mock.calls.length === 1);
+
+      expect(syncStatus.recordSyncStart).toHaveBeenCalledWith('coupang', 'orders', USER);
+      await expect(
+        orchestrator.startChannelRun('coupang', { kind: 'user', userId: 'u2', name: '박담당' }),
+      ).resolves.toEqual({
+        result: 'already_running',
+        running: { runningSince: expect.any(Date), startedBy: { kind: 'user', name: '이담당' } },
+      });
+
+      gate.resolve(empty);
+    });
+
+    it('다른 태스크의 시작 기록을 못 읽으면 누가 돌리는지만 비운다', async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const provider: ChannelOrderProvider = { channel: 'coupang', fetchOrders: jest.fn().mockResolvedValue(empty) };
+      const syncStatus = makeSyncStatus();
+      syncStatus.getSyncStatus.mockRejectedValueOnce(new Error('db down'));
+      const orchestrator = build([provider], syncStatus, () => true);
+
+      await expect(orchestrator.startChannelRun('coupang', USER)).resolves.toEqual({
+        result: 'already_running',
+        running: null,
+      });
     });
 
     it('비활성 채널은 ConflictError', async () => {
       const provider: ChannelOrderProvider = { channel: 'naver', fetchOrders: jest.fn().mockResolvedValue(empty) };
 
-      await expect(build([provider]).startChannelRun('naver')).rejects.toBeInstanceOf(ConflictError);
+      await expect(build([provider]).startChannelRun('naver', USER)).rejects.toBeInstanceOf(ConflictError);
       expect(provider.fetchOrders).not.toHaveBeenCalled();
     });
 
@@ -2857,9 +2907,9 @@ describe('OrderPollerOrchestrator — 겹친 주기 막기·주기 로그 (#1245
       };
       const orchestrator = build([provider], syncStatus);
 
-      await expect(orchestrator.startChannelRun('coupang')).resolves.toBe('accepted');
+      await expect(orchestrator.startChannelRun('coupang', USER)).resolves.toEqual({ result: 'accepted' });
       await until(() => error.mock.calls.some(([message]) => String(message).includes('수동 수집 주기가 중단됐다')));
-      await expect(orchestrator.startChannelRun('coupang')).resolves.toBe('accepted');
+      await expect(orchestrator.startChannelRun('coupang', USER)).resolves.toEqual({ result: 'accepted' });
     });
   });
 
@@ -3175,6 +3225,8 @@ function makeLifecycleEvent(
     },
   };
 }
+
+const USER = { kind: 'user' as const, userId: 'u1', name: '이담당' };
 
 function makeSyncStatus(initialLastSyncAt: Date | null = null) {
   let lastSyncAt: Date | null = initialLastSyncAt;

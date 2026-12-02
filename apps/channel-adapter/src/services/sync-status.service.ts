@@ -5,6 +5,7 @@ import { eq, and } from 'drizzle-orm';
 import { DbService } from '@app/db';
 import { channelAdapterSchema } from '../schema';
 import { SyncableChannel } from './order-collection/syncable-channels';
+import { CycleStarter, starterColumns } from './order-collection/cycle-starter';
 
 /**
  * 채널별 동기화 상태 및 통계 관리 서비스 (PostgreSQL 기반)
@@ -42,13 +43,14 @@ export class SyncStatusService {
    * @param dataType 데이터 타입
    * @returns 동기화 세션 ID
    */
-  async recordSyncStart(channel: ChannelType, dataType: DataType): Promise<string> {
+  async recordSyncStart(channel: ChannelType, dataType: DataType, starter?: CycleStarter): Promise<string> {
     const sessionId = `${channel}_${dataType}_${Date.now()}`;
 
     try {
       // sync_statuses 테이블에서 기존 레코드 조회 또는 생성
       await this.upsertSyncStatus(channel, dataType, {
         status: 'in_progress',
+        ...(starter && starterColumns(starter, new Date())),
       });
 
       this.logger.debug(`🚀 동기화 시작 기록: ${sessionId}`);

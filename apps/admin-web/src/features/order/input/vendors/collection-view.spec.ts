@@ -3,6 +3,7 @@ import {
   autoCollectText,
   finishedText,
   lastRunText,
+  pullBusyText,
   stoppedCollections,
   stoppedText,
 } from './collection-view';
@@ -94,4 +95,37 @@ it('지금 켜진 채널만 적는다', () => {
   expect(autoCollectText(rows(false, false, false))).toContain('없어');
   expect(autoCollectText(rows(null, false, false))).toContain('활성 판매처의');
   expect(autoCollectText(undefined)).toContain('활성 판매처의');
+});
+
+describe('이미 가져오는 중 모달 문구', () => {
+  const since = '2026-12-02T05:30:00.000Z';
+
+  it('사람이 시작했으면 그 사람 이름으로', () => {
+    expect(
+      pullBusyText({
+        channel: 'coupang',
+        runningSince: since,
+        startedBy: { kind: 'user', name: '김담당' },
+      })
+    ).toEqual({
+      body: '김담당님이 쿠팡 주문을 가져오고 있어요.',
+      details: ['14:30부터'],
+    });
+  });
+
+  it('크론이면 자동 수집으로', () => {
+    expect(
+      pullBusyText({
+        channel: 'coupang',
+        runningSince: since,
+        startedBy: { kind: 'cron' },
+      }).body
+    ).toBe('자동 수집이 쿠팡 주문을 가져오고 있어요.');
+  });
+
+  it('누가 언제인지 모르면 그 줄을 빼고 말한다', () => {
+    expect(
+      pullBusyText({ channel: 'coupang', runningSince: null, startedBy: null })
+    ).toEqual({ body: '쿠팡 주문을 이미 가져오고 있어요.', details: [] });
+  });
 });

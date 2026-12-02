@@ -50,9 +50,13 @@ import {
   SearchButton,
 } from '../input-ui';
 import { VendorMark, VendorShortcut } from '../vendor-mark';
+import { AlreadyInDialog } from '../already-in-dialog';
 import {
+  PULL_BUSY_GUIDE,
+  PULL_BUSY_TITLE,
   autoCollectText,
   lastRunText,
+  pullBusyText,
   stoppedCollections,
   stoppedText,
 } from './collection-view';
@@ -124,7 +128,8 @@ export default function OrderInputTemplate() {
   const summary = useOrderInputSummary(date);
   const quarantine = useQuarantineSummary({ enabled: canReadChannel });
   const mismatch = useMismatchSummary({ enabled: canReadChannel });
-  const { status, outcomes, isPulling, pull } = usePullOrders();
+  const { status, outcomes, isPulling, pull, busy, dismissBusy } =
+    usePullOrders();
   const refreshInputs = useRefreshOrderInputs();
 
   useEffect(() => {
@@ -626,6 +631,14 @@ export default function OrderInputTemplate() {
         <ColumnMappingDialog
           initialVendorId={mapping.vendorId}
           onClose={() => setMapping(null)}
+        />
+      )}
+      {busy && (
+        <AlreadyInDialog
+          title={PULL_BUSY_TITLE}
+          {...pullBusyText(busy)}
+          guide={PULL_BUSY_GUIDE}
+          onClose={dismissBusy}
         />
       )}
     </InputFrame>
