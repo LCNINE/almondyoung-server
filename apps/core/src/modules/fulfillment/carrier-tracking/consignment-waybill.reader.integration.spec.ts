@@ -4,16 +4,7 @@ import { eq, sql } from 'drizzle-orm';
 import * as postgres from 'postgres';
 import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
-import {
-  inRollbackTx,
-  makeDbService,
-  seedHolder,
-  seedMatching,
-  seedSalesOrder,
-  seedSku,
-  seedWarehouseWithZone,
-  wireLogistics,
-} from '../services/__support__';
+import { inRollbackTx, makeDbService, seedHolder } from '../services/__support__';
 import { labelOrderNoOf } from '../waybill/waybill.reader';
 import { FulfillmentCommandService } from '../services/fulfillment-command.service';
 import { ConsignmentHandoverTargetReader } from './consignment-handover-target.reader';
@@ -21,6 +12,7 @@ import { ConsignmentHandoverStaleError } from './consignment-handover.errors';
 import { ConsignmentHandoverManager } from './consignment-handover.manager';
 import { ConsignmentHandoverDrizzleStore } from './consignment-handover.store';
 import { ConsignmentWaybillReader } from './consignment-waybill.reader';
+import { consignment, dispatch, seedBox } from './__support__/consignment-seed';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -50,112 +42,6 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
     limit: 100,
     offset: 0,
   });
-
-  /** 화주(없으면 자사 출고주문) 한 건의 상자를 만든다 */
-  async function seedBox(
-    tx: DbTx,
-    warehouseId: string,
-    holderId: string,
-    ownerId: string | null,
-    mode: 'in_house' | '3pl' = '3pl',
-  ) {
-    const { skuId } = await seedSku(tx, holderId);
-    const variantId = randomUUID();
-    const { salesOrderId } = await seedSalesOrder(tx, { lines: [{ variantId, quantity: 1 }] });
-    await seedMatching(tx, { variantId, skuId });
-    const wired = wireLogistics(makeDbService(tx as never), 'v2');
-    await wired.fulfillments.create(
-      ownerId ? { salesOrderId, warehouseId, fulfillmentMode: mode, ownerId } : { salesOrderId, warehouseId },
-      tx,
-    );
-    const [line] = await tx
-      .select({ id: wmsTables.shipmentLines.id, shipmentId: wmsTables.shipmentLines.shipmentId })
-      .from(wmsTables.shipmentLines)
-      .innerJoin(
-        wmsTables.fulfillmentOrderItems,
-        eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
-      )
-      .innerJoin(
-        wmsTables.fulfillmentOrders,
-        eq(wmsTables.fulfillmentOrders.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId),
-      )
-      .where(eq(wmsTables.fulfillmentOrders.salesOrderId, salesOrderId));
-    return { shipmentId: line.shipmentId, lineId: line.id, salesOrderId };
-  }
-
-  async function journal(tx: DbTx) {
-    const [row] = await tx
-      .insert(wmsTables.stockJournals)
-      .values({ sourceType: 'dispatch', idempotencyKey: `consignment-waybill-${randomUUID()}` })
-      .returning();
-    return row.id;
-  }
-
-  /** 출고 한 번. recalled 면 되돌린 출고처럼 송장을 무효로 둔다 */
-  async function dispatch(
-    tx: DbTx,
-    shipmentId: string,
-    over: {
-      attemptNo?: number;
-      recalled?: boolean;
-      waybillStatus?: 'used' | 'voided';
-      shipmentStatus?: 'shipped' | 'in_transit' | 'delivered';
-      acceptedScanAt?: Date;
-      dispatchedAt?: Date;
-    } = {},
-  ) {
-    const dispatchedAt = over.dispatchedAt ?? new Date(Date.now() - 2 * HOUR);
-    const trackingNo = `T${randomUUID().replaceAll('-', '').slice(0, 20)}`;
-    const [waybill] = await tx
-      .insert(wmsTables.waybills)
-      .values({
-        shipmentId,
-        source: 'carrier',
-        carrier: 'HANJIN',
-        status: over.waybillStatus ?? (over.recalled ? 'voided' : 'used'),
-        trackingNo,
-        manifestVersion: 1,
-        recipientHash: 'a'.repeat(64),
-      })
-      .returning();
-    const [attempt] = await tx
-      .insert(wmsTables.dispatchAttempts)
-      .values({
-        shipmentId,
-        attemptNo: over.attemptNo ?? 1,
-        status: over.recalled ? 'recalled' : 'dispatched',
-        idempotencyKey: `consignment-waybill-${randomUUID()}`,
-        waybillId: waybill.id,
-        stockJournalId: await journal(tx),
-        dispatchedAt,
-        ...(over.recalled
-          ? { recalledAt: new Date(dispatchedAt.getTime() + HOUR), reversalJournalId: await journal(tx) }
-          : {}),
-      })
-      .returning();
-    if (over.acceptedScanAt) {
-      await tx.insert(wmsTables.carrierTrackingChecks).values({
-        dispatchAttemptId: attempt.id,
-        attemptedAt: over.acceptedScanAt,
-        outcome: 'scans',
-        answeredAt: over.acceptedScanAt,
-        acceptedScanAt: over.acceptedScanAt,
-      });
-    }
-    if (!over.recalled) {
-      await tx
-        .update(wmsTables.shipments)
-        .set({ status: over.shipmentStatus ?? 'shipped', shippedAt: dispatchedAt })
-        .where(eq(wmsTables.shipments.id, shipmentId));
-    }
-    return { attemptId: attempt.id, trackingNo };
-  }
-
-  async function consignment(tx: DbTx) {
-    const { warehouseId } = await seedWarehouseWithZone(tx);
-    const { holderId } = await seedHolder(tx);
-    return { warehouseId, holderId };
-  }
 
   it('배송완료 상자도 지금 번호로 싣고, 집하 스캔이 없으면 모름으로 둔다', async () => {
     await inRollbackTx(db, async (tx) => {
