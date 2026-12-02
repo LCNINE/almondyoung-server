@@ -10,10 +10,16 @@ import type { AmendmentLink, OperatorEditDelta } from '../sales-order/amendments
 export type AddressInput = AddressDto;
 
 /** 관문이 받는 편집 하나 — 종류(`kind`)마다 인자가 다르다. 편집 하나 = 호출 하나(설계 §5.2) */
+export interface ShipmentMoveInput {
+  shipmentLineId: string;
+  qty: number;
+}
+
 export type OrderEditInput =
   | { kind: 'allocation_tier'; tier: AllocationTier; fulfillmentOrderItemIds?: string[] }
   | { kind: 'line_composition'; salesOrderLineId: string; items: CompositionItem[] }
   | { kind: 'split_unreserved'; shipmentId: string }
+  | { kind: 'split'; shipmentId: string; moves: ShipmentMoveInput[]; newBoxFillsFirst?: boolean }
   | { kind: 'recipient'; recipientSnapshot?: AddressInput; entrancePassword?: string };
 export type OrderEditKind = OrderEditInput['kind'];
 export type OrderEditInputOf<K extends OrderEditKind> = Extract<OrderEditInput, { kind: K }>;

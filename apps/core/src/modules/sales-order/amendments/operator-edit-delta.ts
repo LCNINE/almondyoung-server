@@ -32,6 +32,13 @@ export type OperatorEditDelta =
       operationId: string;
       moved: { skuId: string; qty: number }[];
     }
+  | {
+      type: 'shipment_split';
+      sourceShipmentId: string;
+      targetShipmentId: string;
+      operationId: string;
+      moved: { skuId: string; qty: number }[];
+    }
   | { type: 'recipient'; shipmentIds: string[]; fields: RecipientField[]; operationIds: string[] };
 
 export type OperatorEditDeltaType = OperatorEditDelta['type'];

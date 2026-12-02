@@ -9,6 +9,7 @@ import { OrderEditTargetReader } from './order-edit-target.reader';
 import { AllocationTierEditHandler } from './handlers/allocation-tier.handler';
 import { LineCompositionEditHandler } from './handlers/line-composition.handler';
 import { RecipientEditHandler } from './handlers/recipient.handler';
+import { SplitEditHandler } from './handlers/split.handler';
 import { SplitUnreservedEditHandler } from './handlers/split-unreserved.handler';
 import { ORDER_EDIT_HANDLERS, OrderEditHandler } from './order-edit.types';
 
@@ -20,11 +21,18 @@ import { ORDER_EDIT_HANDLERS, OrderEditHandler } from './order-edit.types';
     AllocationTierEditHandler,
     LineCompositionEditHandler,
     SplitUnreservedEditHandler,
+    SplitEditHandler,
     RecipientEditHandler,
     {
       provide: ORDER_EDIT_HANDLERS,
       useFactory: (...handlers: OrderEditHandler[]) => handlers,
-      inject: [AllocationTierEditHandler, LineCompositionEditHandler, SplitUnreservedEditHandler, RecipientEditHandler],
+      inject: [
+        AllocationTierEditHandler,
+        LineCompositionEditHandler,
+        SplitUnreservedEditHandler,
+        SplitEditHandler,
+        RecipientEditHandler,
+      ],
     },
     OrderEditTargetReader,
     OrderEditManager,

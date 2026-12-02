@@ -92,4 +92,15 @@ describe('order edit DTO', () => {
     const withoutPhone = { ...ADDRESS, phone: undefined };
     expect(await errorsOf({ kind: 'recipient', recipientSnapshot: withoutPhone })).toBeGreaterThan(0);
   });
+
+  it('accepts a split edit and rejects a zero quantity move', async () => {
+    expect(await errorsOf({ kind: 'split', shipmentId: ID, moves: [{ shipmentLineId: ID, qty: 2 }] })).toBe(0);
+    expect(await errorsOf({ kind: 'split', shipmentId: ID, moves: [{ shipmentLineId: ID, qty: 0 }] })).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it('rejects an empty move list', async () => {
+    expect(await errorsOf({ kind: 'split', shipmentId: ID, moves: [] })).toBeGreaterThan(0);
+  });
 });

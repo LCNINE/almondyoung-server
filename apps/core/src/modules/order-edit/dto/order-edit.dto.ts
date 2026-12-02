@@ -4,7 +4,9 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsDefined,
+  IsInt,
   IsIn,
   IsNotEmpty,
   IsObject,
@@ -13,6 +15,7 @@ import {
   IsUUID,
   Matches,
   MaxLength,
+  Min,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -22,7 +25,13 @@ import { LineCompositionItemDto } from '../../fulfillment/line-composition-edit/
 import { ShipmentCommandReasonDto } from '../../fulfillment/dto/shipment-planning.dto';
 import type { AllocationTier } from '../../fulfillment/stock-allocation/allocate';
 
-export const ORDER_EDIT_KINDS = ['allocation_tier', 'line_composition', 'split_unreserved', 'recipient'] as const;
+export const ORDER_EDIT_KINDS = [
+  'allocation_tier',
+  'line_composition',
+  'split_unreserved',
+  'split',
+  'recipient',
+] as const;
 
 /** 판별 합집합의 바탕 — `kind` 가 세 종류가 아니면 여기서 걸린다 */
 export class OrderEditInputBaseDto {
@@ -77,6 +86,40 @@ export class SplitUnreservedEditDto extends OrderEditInputBaseDto {
   shipmentId: string;
 }
 
+export class ShipmentMoveDto {
+  @ApiProperty()
+  @IsUUID()
+  shipmentLineId: string;
+
+  @ApiProperty({ minimum: 1 })
+  @IsInt()
+  @Min(1)
+  qty: number;
+}
+
+export class SplitEditDto extends OrderEditInputBaseDto {
+  @ApiProperty({ enum: ['split'] })
+  @IsIn(['split'])
+  declare kind: 'split';
+
+  @ApiProperty()
+  @IsUUID()
+  shipmentId: string;
+
+  @ApiProperty({ type: [ShipmentMoveDto], description: '새 상자로 옮길 줄과 수량' })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => ShipmentMoveDto)
+  moves: ShipmentMoveDto[];
+
+  @ApiProperty({ required: false, description: '켜면 새 상자가 재고를 먼저 받는다' })
+  @IsOptional()
+  @IsBoolean()
+  newBoxFillsFirst?: boolean;
+}
+
 export class RecipientEditDto extends OrderEditInputBaseDto {
   @ApiProperty({ enum: ['recipient'] })
   @IsIn(['recipient'])
@@ -101,6 +144,7 @@ export type OrderEditInputDto =
   | AllocationTierEditDto
   | LineCompositionEditDto
   | SplitUnreservedEditDto
+  | SplitEditDto
   | RecipientEditDto;
 
 const EDIT_TYPE_OPTIONS: TypeOptions = {
@@ -110,13 +154,14 @@ const EDIT_TYPE_OPTIONS: TypeOptions = {
       { value: AllocationTierEditDto, name: 'allocation_tier' },
       { value: LineCompositionEditDto, name: 'line_composition' },
       { value: SplitUnreservedEditDto, name: 'split_unreserved' },
+      { value: SplitEditDto, name: 'split' },
       { value: RecipientEditDto, name: 'recipient' },
     ],
   },
   keepDiscriminatorProperty: true,
 };
 
-@ApiExtraModels(AllocationTierEditDto, LineCompositionEditDto, SplitUnreservedEditDto, RecipientEditDto)
+@ApiExtraModels(AllocationTierEditDto, LineCompositionEditDto, SplitUnreservedEditDto, SplitEditDto, RecipientEditDto)
 export class OrderEditPreviewRequestDto {
   @ApiProperty()
   @IsUUID()
@@ -128,6 +173,7 @@ export class OrderEditPreviewRequestDto {
       { $ref: getSchemaPath(AllocationTierEditDto) },
       { $ref: getSchemaPath(LineCompositionEditDto) },
       { $ref: getSchemaPath(SplitUnreservedEditDto) },
+      { $ref: getSchemaPath(SplitEditDto) },
       { $ref: getSchemaPath(RecipientEditDto) },
     ],
   })
@@ -138,7 +184,7 @@ export class OrderEditPreviewRequestDto {
   edit: OrderEditInputDto;
 }
 
-@ApiExtraModels(AllocationTierEditDto, LineCompositionEditDto, SplitUnreservedEditDto, RecipientEditDto)
+@ApiExtraModels(AllocationTierEditDto, LineCompositionEditDto, SplitUnreservedEditDto, SplitEditDto, RecipientEditDto)
 export class OrderEditApplyRequestDto extends ShipmentCommandReasonDto {
   /** 편집 기록 `reason_code` 칸이 varchar(96) 이다 */
   @IsString()
@@ -156,6 +202,7 @@ export class OrderEditApplyRequestDto extends ShipmentCommandReasonDto {
       { $ref: getSchemaPath(AllocationTierEditDto) },
       { $ref: getSchemaPath(LineCompositionEditDto) },
       { $ref: getSchemaPath(SplitUnreservedEditDto) },
+      { $ref: getSchemaPath(SplitEditDto) },
       { $ref: getSchemaPath(RecipientEditDto) },
     ],
   })

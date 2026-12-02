@@ -12,7 +12,8 @@ import type { OrderEditRefusal } from './order-edit.types';
 export interface ShipmentLineView {
   id: string;
   fulfillmentOrderItemId: string;
-  salesOrderId: string;
+  /** 항목에 주문이 없으면 null — 그 줄은 어느 주문 것도 아니다 */
+  salesOrderId: string | null;
   skuId: string;
   qty: number;
   reservedQty: number;
@@ -197,15 +198,9 @@ export class OrderEditTargetReader {
         wmsTables.fulfillmentOrderItems,
         eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
       )
-      .where(
-        and(
-          eq(wmsTables.shipmentLines.shipmentId, shipmentId),
-          isNotNull(wmsTables.fulfillmentOrderItems.salesOrderId),
-        ),
-      )
+      .where(eq(wmsTables.shipmentLines.shipmentId, shipmentId))
       .orderBy(asc(wmsTables.shipmentLines.id));
-    // where 의 isNotNull 이 타입에는 반영되지 않아 여기서 좁힌다
-    return rows.flatMap(({ salesOrderId, ...line }) => (salesOrderId ? [{ ...line, salesOrderId }] : []));
+    return rows;
   }
 
   /** 그 주문의 줄이 든 상자 중 아직 나가지 않은 것(draft·planned·recovery_required) — id 순 */
