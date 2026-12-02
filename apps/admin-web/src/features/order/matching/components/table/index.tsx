@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { CanOpen } from '@/components/auth/can';
 import type { OrderLineDto } from '@/lib/types/dto/orders';
 import type { OrderLineGroupDto } from '@/lib/types/dto/matching';
 import type { ManualOrderVendorSite } from '@/lib/api/domains/orders/order-inputs.client';
@@ -288,6 +290,8 @@ export function MatchingTable({
     useUpsertVariantMatching,
     useChangeMatchingStrategy
   );
+  const isOrderNumberSearch =
+    lineFilters.keywordType === 'orderNumber' && !!lineFilters.keyword?.trim();
 
   const variantIds = useMemo(
     () => [...new Set(groups.map((g) => g.variantId).filter(Boolean))],
@@ -372,7 +376,33 @@ export function MatchingTable({
                 colSpan={COLUMN_COUNT}
                 className={cn(BODY_CELL, 'border-r-0 py-[30px] text-center')}
               >
-                검색 결과가 없습니다. 조건을 바꾸고 다시 검색해 주세요.
+                {isOrderNumberSearch ? (
+                  <div className="flex flex-col items-center gap-2">
+                    <span>
+                      현재 조건에서 주문번호와 일치하는 상품이 없습니다.
+                    </span>
+                    <span>
+                      주문번호와 주문 상태를 확인한 뒤 다시 검색해 주세요.
+                    </span>
+                    <div className="flex flex-wrap justify-center gap-x-4 gap-y-2">
+                      <CanOpen screen="/order/history">
+                        <Link
+                          href="/order/history"
+                          className="text-[#066d9b] underline"
+                        >
+                          주문내역에서 확인
+                        </Link>
+                      </CanOpen>
+                      <CanOpen screen="/cs">
+                        <Link href="/cs" className="text-[#066d9b] underline">
+                          CS에서 주문 찾기
+                        </Link>
+                      </CanOpen>
+                    </div>
+                  </div>
+                ) : (
+                  '검색 결과가 없습니다. 조건을 바꾸고 다시 검색해 주세요.'
+                )}
               </td>
             </tr>
           </tbody>
