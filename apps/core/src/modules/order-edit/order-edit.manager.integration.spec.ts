@@ -33,6 +33,7 @@ class FakeHandler implements OrderEditHandler<'split_unreserved'> {
     public fingerprint: unknown = { version: 1 },
     public refusal: OrderEditRefusal | null = null,
     public throwOnApply = false,
+    public relatedOrderIds: string[] = [],
   ) {}
 
   preview(): Promise<HandlerPreview> {
@@ -52,16 +53,18 @@ class FakeHandler implements OrderEditHandler<'split_unreserved'> {
     if (this.probe) await this.probe(tx);
     if (this.throwOnApply) throw new ConflictError('상자가 작성 중이 아닙니다');
     const operationId = randomUUID();
+    const deltas: HandlerApplied['deltas'] = [
+      {
+        type: 'shipment_split_unreserved',
+        sourceShipmentId: edit.shipmentId,
+        targetShipmentId: randomUUID(),
+        operationId,
+        moved: [{ skuId: randomUUID(), qty: 1 }],
+      },
+    ];
     return {
-      deltas: [
-        {
-          type: 'shipment_split_unreserved',
-          sourceShipmentId: edit.shipmentId,
-          targetShipmentId: randomUUID(),
-          operationId,
-          moved: [{ skuId: randomUUID(), qty: 1 }],
-        },
-      ],
+      deltas,
+      relatedOrders: this.relatedOrderIds.map((salesOrderId) => ({ salesOrderId, deltas, links: [] })),
       effects: [{ text: `나눔 ${ctx.kernelKey}`, tone: 'neutral' }],
       links: [{ targetType: 'shipment_operation', targetId: operationId, relationName: 'applied_by' }],
       amendmentId: null,
@@ -364,6 +367,43 @@ describeIfDb('OrderEditManager', () => {
       expect(seen.allowed).toBe(false);
       expect(seen.token).toBeNull();
       expect(seen.refusal?.code).toBe('ORDER_EDIT_ORDER_CLOSED');
+    });
+  });
+
+  it('writes one row per related order', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { salesOrderId: other } = await seedSalesOrder(tx, { lines: [{ variantId: randomUUID(), quantity: 1 }] });
+      const handler = new FakeHandler({ version: 1 }, null, false, [other]);
+      const { salesOrderId, manager, edit } = await world(tx, handler);
+      const seen = await manager.preview(salesOrderId, edit);
+
+      const result = await manager.apply(
+        { salesOrderId, edit, previewToken: seen.token as string, ...REASON, note: '메모' },
+        'k-related',
+        MASTER,
+      );
+
+      const [own] = await amendmentsOf(tx, salesOrderId);
+      const [related, ...rest] = await amendmentsOf(tx, other);
+      expect(rest).toHaveLength(0);
+      expect(result.relatedAmendmentIds).toEqual([related.id]);
+      expect(own.reasonCode).toBe(related.reasonCode);
+      expect(own.note).toBe(related.note);
+      expect(related.createdBy).toBe(MASTER.id);
+    });
+  });
+
+  it('rejects a related record for the edited order itself', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { salesOrderId: seeded } = await seedSalesOrder(tx, { lines: [{ variantId: randomUUID(), quantity: 1 }] });
+      const handler = new FakeHandler({ version: 1 }, null, false, [seeded]);
+      const { manager, edit } = await world(tx, handler);
+      const seen = await manager.preview(seeded, edit);
+
+      await expect(
+        manager.apply({ salesOrderId: seeded, edit, previewToken: seen.token as string, ...REASON }, 'k-self', MASTER),
+      ).rejects.toThrow();
+      expect(await amendmentsOf(tx, seeded)).toHaveLength(0);
     });
   });
 });

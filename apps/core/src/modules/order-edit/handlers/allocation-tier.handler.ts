@@ -86,6 +86,7 @@ export class AllocationTierEditHandler implements OrderEditHandler<'allocation_t
       links: result.changeId
         ? [{ targetType: 'allocation_tier_change', targetId: result.changeId, relationName: 'applied_by' }]
         : [],
+      relatedOrders: [],
       amendmentId: null,
     };
   }

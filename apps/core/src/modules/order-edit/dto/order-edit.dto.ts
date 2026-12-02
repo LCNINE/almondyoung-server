@@ -164,5 +164,7 @@ export class OrderEditPreviewResponseDto {
 export class OrderEditApplyResponseDto {
   @ApiProperty({ enum: ORDER_EDIT_KINDS }) kind: (typeof ORDER_EDIT_KINDS)[number];
   @ApiProperty({ description: '편집 기록 id' }) amendmentId: string;
+  @ApiProperty({ type: [String], description: '같은 편집이 닿은 다른 주문의 편집 기록 id' })
+  relatedAmendmentIds: string[];
   @ApiProperty({ type: [OrderEditEffectDto] }) effects: OrderEditEffectDto[];
 }

@@ -7,7 +7,10 @@ import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.sch
 import { AuditService } from '../../inventory/shared/services/audit.service';
 import { inRollbackTx, makeDb, makeDbService, wireLogistics, Wired } from '../../fulfillment/services/__support__';
 import { assembleBoxWithdrawal } from '../../fulfillment/services/__support__/box-withdrawal-wiring';
-import { FulfillmentCommandService } from '../../fulfillment/services/fulfillment-command.service';
+import {
+  canonicalFulfillmentRequestHash,
+  FulfillmentCommandService,
+} from '../../fulfillment/services/fulfillment-command.service';
 import { FulfillmentInvariantService } from '../../fulfillment/services/fulfillment-invariant.service';
 import { FulfillmentWorkflowGate } from '../../fulfillment/services/fulfillment-workflow-gate.service';
 import { ShipmentPlanningService } from '../../fulfillment/services/shipment-planning.service';
@@ -134,6 +137,26 @@ describeIfDb('SplitUnreservedEditHandler', () => {
           relationName: 'applied_by',
         }),
       ]);
+    });
+  });
+
+  it('refuses a box with an active waybill in preview', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { box } = await seedBox(tx, wired, 1, 3);
+      const [shipment] = await tx.select().from(wmsTables.shipments).where(eq(wmsTables.shipments.id, box.shipmentId));
+      await tx.insert(wmsTables.waybills).values({
+        shipmentId: box.shipmentId,
+        source: 'manual',
+        carrier: 'HANJIN',
+        status: 'registered',
+        trackingNo: `split-tracking-${randomUUID()}`,
+        manifestVersion: shipment.manifestVersion,
+        recipientHash: canonicalFulfillmentRequestHash(shipment.recipientSnapshot),
+      });
+      const seen = await manager.preview(box.salesOrderId, editOf(box), tx);
+      expect(seen.allowed).toBe(false);
+      expect(seen.refusal?.code).toBe('ORDER_EDIT_BOX_IN_WORK');
     });
   });
 

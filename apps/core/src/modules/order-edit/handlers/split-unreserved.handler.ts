@@ -54,6 +54,8 @@ export class SplitUnreservedEditHandler implements OrderEditHandler<'split_unres
         },
       };
     }
+    const inWork = await this.targets.boxWorkRefusal(tx, edit.shipmentId);
+    if (inWork) return { refusal: inWork };
     const lines = await this.linesOf(tx, edit.shipmentId);
     const missing = sumBySku(lines.map((line) => ({ skuId: line.skuId, qty: line.qty - line.reservedQty })));
     const reserved = sumBySku(lines.map((line) => ({ skuId: line.skuId, qty: line.reservedQty })));
@@ -118,6 +120,7 @@ export class SplitUnreservedEditHandler implements OrderEditHandler<'split_unres
       ],
       effects: seen.effects,
       links: [{ targetType: 'shipment_operation', targetId: result.operationId, relationName: 'applied_by' }],
+      relatedOrders: [],
       amendmentId: null,
     };
   }

@@ -55,6 +55,10 @@ export class LineCompositionEditHandler implements OrderEditHandler<'line_compos
         },
       };
     }
+    for (const box of boxes) {
+      const inWork = await this.targets.boxWorkRefusal(tx, box.shipmentId);
+      if (inWork) return { refusal: inWork };
+    }
     if (await this.kernelReader.lineInSupplierShipment(tx, lineId)) {
       return { refusal: { code: 'ORDER_EDIT_BLOCKED', message: '입점사 상자에 담긴 상품은 바꿀 수 없습니다' } };
     }
@@ -99,11 +103,13 @@ export class LineCompositionEditHandler implements OrderEditHandler<'line_compos
       { text: `${compositionText(before, codes)} → ${compositionText(result.items, codes)}`, tone: 'neutral' as const },
     ];
     // 커널이 기록을 썼으면(FO 뒤) 그 행 하나만 — 관문이 두 번째 행을 쓰지 않는다. 안 썼으면(FO 전) 관문이 델타로 쓴다
-    if (result.amendmentId) return { deltas: [], effects, links: [], amendmentId: result.amendmentId };
+    if (result.amendmentId)
+      return { deltas: [], effects, links: [], relatedOrders: [], amendmentId: result.amendmentId };
     return {
       deltas: [{ type: 'line_composition', salesOrderLineId: lineId, before, after: result.items, shipmentIds: [] }],
       effects,
       links: [],
+      relatedOrders: [],
       amendmentId: null,
     };
   }

@@ -1,6 +1,33 @@
-import { Injectable } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import { ConflictException, Injectable } from '@nestjs/common';
+import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { DbTx, wmsTables } from '../inventory/schema/inventory.schema';
+import {
+  assertShipmentHasNoActiveWaybill,
+  assertShipmentHasNoCustodyOrActiveWork,
+  loadShipmentAggregate,
+} from '../fulfillment/services/shipment-aggregate';
+import type { OrderEditRefusal } from './order-edit.types';
+
+/** 상자 줄 하나 — 편집 처리기가 읽는 모양 */
+export interface ShipmentLineView {
+  id: string;
+  fulfillmentOrderItemId: string;
+  salesOrderId: string;
+  skuId: string;
+  qty: number;
+  reservedQty: number;
+  lineVersion: number;
+}
+
+/** 커널의 상자 작업 판정 코드 → 현장 문구 */
+const BOX_WORK_MESSAGES: Readonly<Record<string, string>> = {
+  SHIPMENT_ACTIVE_INVOICE: '송장이 살아 있습니다. 송장을 무효로 한 뒤 다시 하세요',
+  SHIPMENT_ACTIVE_WORK_ITEM: '배치 작업 중인 상자입니다. 출고 준비에서 작업에서 뺀 뒤 다시 하세요',
+  SHIPMENT_CUSTODY_EXISTS: '집품된 수량이 있습니다. 집품을 되돌린 뒤 다시 하세요',
+};
+
+/** 아직 나가지 않은 상자 상태 */
+const LIVE_SHIPMENT_STATUSES = ['draft', 'planned', 'recovery_required'] as const;
 
 /** 편집 대상이 그 주문 것인지와 지문 재료를 읽는다 — 편집 종류 공통. 관문의 트랜잭션 안에서만 부른다 */
 @Injectable()
@@ -111,5 +138,99 @@ export class OrderEditTargetReader {
       .from(wmsTables.skus)
       .where(inArray(wmsTables.skus.id, ids));
     return new Map(rows.map((row) => [row.id, row.code]));
+  }
+
+  /**
+   * 상자가 송장·배치 작업·집품 중이면 거절, 아니면 null — 커널의 판정을 그대로 부른다(새 규칙 없음).
+   * 커널이 던지는 것은 앱 예외라 트랜잭션을 망가뜨리지 않는다.
+   */
+  async boxWorkRefusal(tx: DbTx, shipmentId: string): Promise<OrderEditRefusal | null> {
+    try {
+      const aggregate = await loadShipmentAggregate(tx, shipmentId);
+      await assertShipmentHasNoActiveWaybill(tx, shipmentId);
+      await assertShipmentHasNoCustodyOrActiveWork(tx, aggregate);
+      return null;
+    } catch (error) {
+      if (error instanceof ConflictException) {
+        const body = error.getResponse();
+        const code = typeof body === 'object' && body !== null && 'code' in body ? String(body.code) : '';
+        const message = BOX_WORK_MESSAGES[code];
+        if (message) return { code: 'ORDER_EDIT_BOX_IN_WORK', message };
+      }
+      throw error;
+    }
+  }
+
+  /** 상자들의 줄이 닿는 판매주문 id — 정렬·중복 제거 */
+  async ordersOfShipments(tx: DbTx, shipmentIds: string[]): Promise<string[]> {
+    if (shipmentIds.length === 0) return [];
+    const rows = await tx
+      .selectDistinct({ salesOrderId: wmsTables.fulfillmentOrderItems.salesOrderId })
+      .from(wmsTables.shipmentLines)
+      .innerJoin(
+        wmsTables.fulfillmentOrderItems,
+        eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+      )
+      .where(
+        and(
+          inArray(wmsTables.shipmentLines.shipmentId, [...new Set(shipmentIds)]),
+          isNotNull(wmsTables.fulfillmentOrderItems.salesOrderId),
+        ),
+      );
+    return rows.flatMap((row) => (row.salesOrderId ? [row.salesOrderId] : [])).sort();
+  }
+
+  /** 상자의 줄 — id 순 */
+  async linesOfShipment(tx: DbTx, shipmentId: string): Promise<ShipmentLineView[]> {
+    const rows = await tx
+      .select({
+        id: wmsTables.shipmentLines.id,
+        fulfillmentOrderItemId: wmsTables.shipmentLines.fulfillmentOrderItemId,
+        salesOrderId: wmsTables.fulfillmentOrderItems.salesOrderId,
+        skuId: wmsTables.shipmentLines.skuId,
+        qty: wmsTables.shipmentLines.qty,
+        reservedQty: wmsTables.shipmentLines.reservedQty,
+        lineVersion: wmsTables.shipmentLines.lineVersion,
+      })
+      .from(wmsTables.shipmentLines)
+      .innerJoin(
+        wmsTables.fulfillmentOrderItems,
+        eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+      )
+      .where(
+        and(
+          eq(wmsTables.shipmentLines.shipmentId, shipmentId),
+          isNotNull(wmsTables.fulfillmentOrderItems.salesOrderId),
+        ),
+      )
+      .orderBy(asc(wmsTables.shipmentLines.id));
+    // where 의 isNotNull 이 타입에는 반영되지 않아 여기서 좁힌다
+    return rows.flatMap(({ salesOrderId, ...line }) => (salesOrderId ? [{ ...line, salesOrderId }] : []));
+  }
+
+  /** 그 주문의 줄이 든 상자 중 아직 나가지 않은 것(draft·planned·recovery_required) — id 순 */
+  async liveShipmentsOfOrder(
+    tx: DbTx,
+    salesOrderId: string,
+  ): Promise<{ id: string; status: string; supplierHandoffId: string | null }[]> {
+    return tx
+      .selectDistinct({
+        id: wmsTables.shipments.id,
+        status: wmsTables.shipments.status,
+        supplierHandoffId: wmsTables.shipments.supplierHandoffId,
+      })
+      .from(wmsTables.shipments)
+      .innerJoin(wmsTables.shipmentLines, eq(wmsTables.shipmentLines.shipmentId, wmsTables.shipments.id))
+      .innerJoin(
+        wmsTables.fulfillmentOrderItems,
+        eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+      )
+      .where(
+        and(
+          eq(wmsTables.fulfillmentOrderItems.salesOrderId, salesOrderId),
+          inArray(wmsTables.shipments.status, LIVE_SHIPMENT_STATUSES),
+        ),
+      )
+      .orderBy(asc(wmsTables.shipments.id));
   }
 }
