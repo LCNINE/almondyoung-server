@@ -2,6 +2,7 @@ import type { AllocationTier } from '../../fulfillment/stock-allocation/allocate
 import type { Carrier } from '../../order-edit/order-edit.types';
 import type { CompositionItem } from '../../product-matching/line-composition/line-composition';
 import type { CancelRequestLine } from '../channel-cancel-request/channel-cancel-request.types';
+import type { ExtraSendReason } from '../lines/core-added-line';
 
 /** 배송지 편집이 바꾼 칸 — 이름만 기록한다(값은 개인정보라 담지 않는다) */
 export const RECIPIENT_FIELDS = [
@@ -66,6 +67,14 @@ export type OperatorEditDelta =
       operationStatus: 'pending' | 'completed';
       sourceShipmentIds: string[];
       targetShipmentId: string | null;
+    }
+  // 보낼 것 더하기 — 더한 0원 줄과 그 줄을 담은 새 상자. 받는 분(주소)은 담지 않는다
+  | {
+      type: 'extra_send';
+      reason: ExtraSendReason;
+      lines: { salesOrderLineId: string; resendOfLineId: string | null; variantId: string; quantity: number }[];
+      fulfillmentOrderId: string;
+      shipmentId: string;
     }
   // 취소 기록은 두 갈래 모두 커널의 줄 모양 — 자사몰은 커널의 요청 행, 수기 주문은 관문 행
   | CancelRequestLine;

@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { and, asc, count, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, ne, notInArray, sql } from 'drizzle-orm';
 import { NotFoundError } from '@app/shared';
 import { DbTx, wmsTables } from '../inventory/schema/inventory.schema';
 import { isLivePrint } from '../print-order/services/print-order-board.rules';
@@ -68,6 +68,25 @@ export interface CancelHistory {
 
 /** 아직 나가지 않은 상자 상태 */
 const LIVE_SHIPMENT_STATUSES = ['draft', 'planned', 'recovery_required'] as const;
+/** 물러난 상자 — 취소됐거나 합치기로 다른 상자가 대신한다 */
+const RETIRED_SHIPMENT_STATUSES = ['canceled', 'superseded'] as const;
+
+/** 새 상자의 받는 분 — 그 주문의 가장 최근 상자에서 */
+export interface OrderBoxRecipient {
+  shipmentId: string;
+  recipientSnapshot: unknown;
+  entrancePassword: string | null;
+}
+
+/** 보낼 것 더하기의 재발송 판정 재료 — 원래 줄 */
+export interface ResendSourceLine {
+  id: string;
+  variantId: string;
+  productName: string;
+  quantity: number;
+  exchangeReturnLineId: string | null;
+  extraSendReason: string | null;
+}
 
 /** 편집 대상이 그 주문 것인지와 지문 재료를 읽는다 — 편집 종류 공통. 관문의 트랜잭션 안에서만 부른다 */
 @Injectable()
@@ -509,5 +528,91 @@ export class OrderEditTargetReader {
       a.salesOrderLineId < b.salesOrderLineId ? -1 : a.salesOrderLineId > b.salesOrderLineId ? 1 : 0,
     );
     return { id: cancellation.id, lines };
+  }
+
+  /**
+   * 이 주문 줄이 담긴, 취소되지 않은 가장 최근 상자(created_at desc, id desc)의 받는 분 — 없으면 null.
+   * 합치기로 물러난 상자(superseded)도 빼고, 받는 분이 비어 있는 상자는 받는 분이 될 수 없어 뺀다. 읽기만 한다
+   */
+  async latestRecipientOfOrder(tx: DbTx, salesOrderId: string): Promise<OrderBoxRecipient | null> {
+    const [row] = await tx
+      .select({
+        shipmentId: wmsTables.shipments.id,
+        recipientSnapshot: wmsTables.shipments.recipientSnapshot,
+        entrancePassword: wmsTables.shipments.entrancePassword,
+      })
+      .from(wmsTables.shipments)
+      .innerJoin(wmsTables.shipmentLines, eq(wmsTables.shipmentLines.shipmentId, wmsTables.shipments.id))
+      .innerJoin(
+        wmsTables.fulfillmentOrderItems,
+        eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+      )
+      .where(
+        and(
+          eq(wmsTables.fulfillmentOrderItems.salesOrderId, salesOrderId),
+          notInArray(wmsTables.shipments.status, [...RETIRED_SHIPMENT_STATUSES]),
+          isNotNull(wmsTables.shipments.recipientSnapshot),
+        ),
+      )
+      .orderBy(desc(wmsTables.shipments.createdAt), desc(wmsTables.shipments.id))
+      .limit(1);
+    return row ?? null;
+  }
+
+  /** 주문서의 받는 분 — 주문서 주소·주문일·공동현관 비밀번호. 주문이 없으면 404. 읽기만 한다 */
+  async orderRecipient(
+    tx: DbTx,
+    salesOrderId: string,
+  ): Promise<{ shippingAddress: unknown; orderDate: Date; entrancePassword: string | null }> {
+    const [order] = await tx
+      .select({
+        shippingAddress: wmsTables.salesOrders.shippingAddress,
+        orderDate: wmsTables.salesOrders.orderDate,
+        entrancePassword: wmsTables.salesOrders.entrancePassword,
+      })
+      .from(wmsTables.salesOrders)
+      .where(eq(wmsTables.salesOrders.id, salesOrderId))
+      .limit(1);
+    if (!order) throw new NotFoundError(`Sales order not found: ${salesOrderId}`);
+    return order;
+  }
+
+  /** 그 주문의 FO(0..1) — 없으면 null. 읽기만 한다 */
+  async fulfillmentOrderOf(tx: DbTx, salesOrderId: string): Promise<{ id: string; warehouseId: string | null } | null> {
+    const [row] = await tx
+      .select({ id: wmsTables.fulfillmentOrders.id, warehouseId: wmsTables.fulfillmentOrders.warehouseId })
+      .from(wmsTables.fulfillmentOrders)
+      .where(eq(wmsTables.fulfillmentOrders.salesOrderId, salesOrderId))
+      .limit(1);
+    return row ?? null;
+  }
+
+  /** 그 주문의 줄 중 주어진 id — 재발송 판정용. 다른 주문의 줄·없는 id 는 빠진다. id 순. 읽기만 한다 */
+  async orderLinesForResend(tx: DbTx, salesOrderId: string, lineIds: string[]): Promise<ResendSourceLine[]> {
+    const ids = [...new Set(lineIds)];
+    if (ids.length === 0) return [];
+    return tx
+      .select({
+        id: wmsTables.salesOrderLines.id,
+        variantId: wmsTables.salesOrderLines.variantId,
+        productName: wmsTables.salesOrderLines.productName,
+        quantity: wmsTables.salesOrderLines.quantity,
+        exchangeReturnLineId: wmsTables.salesOrderLines.exchangeReturnLineId,
+        extraSendReason: wmsTables.salesOrderLines.extraSendReason,
+      })
+      .from(wmsTables.salesOrderLines)
+      .where(and(inArray(wmsTables.salesOrderLines.id, ids), eq(wmsTables.salesOrderLines.salesOrderId, salesOrderId)))
+      .orderBy(asc(wmsTables.salesOrderLines.id));
+  }
+
+  /** SKU 중 직배(stock_type 'drop_shipped')인 것. 읽기만 한다 */
+  async dropShippedSkuIds(tx: DbTx, skuIds: string[]): Promise<Set<string>> {
+    const ids = [...new Set(skuIds)];
+    if (ids.length === 0) return new Set();
+    const rows = await tx
+      .select({ id: wmsTables.skus.id })
+      .from(wmsTables.skus)
+      .where(and(inArray(wmsTables.skus.id, ids), eq(wmsTables.skus.stockType, 'drop_shipped')));
+    return new Set(rows.map((row) => row.id));
   }
 }

@@ -214,3 +214,39 @@ describe('order edit DTO — cancel', () => {
     expect(await errorsOf({ kind: 'cancel', cancelReason: 'OTHER', alreadyRefundedAmount: 0 })).toBeGreaterThan(0);
   });
 });
+
+describe('order edit DTO — send_extra', () => {
+  it('accepts a resend', async () => {
+    expect(
+      await errorsOf({ kind: 'send_extra', reason: 'missing', lines: [{ resendOfLineId: ID, quantity: 1 }] }),
+    ).toBe(0);
+    expect(await errorsOf({ kind: 'send_extra', reason: 'sample', lines: [{ variantId: ID, quantity: 999 }] })).toBe(0);
+  });
+
+  it('rejects an unknown extra send reason', async () => {
+    expect(
+      await errorsOf({ kind: 'send_extra', reason: 'exchange', lines: [{ resendOfLineId: ID, quantity: 1 }] }),
+    ).toBeGreaterThan(0);
+    expect(await errorsOf({ kind: 'send_extra', lines: [{ resendOfLineId: ID, quantity: 1 }] })).toBeGreaterThan(0);
+  });
+
+  it('rejects a zero quantity extra line', async () => {
+    expect(
+      await errorsOf({ kind: 'send_extra', reason: 'damaged', lines: [{ resendOfLineId: ID, quantity: 0 }] }),
+    ).toBeGreaterThan(0);
+    expect(
+      await errorsOf({ kind: 'send_extra', reason: 'service', lines: [{ variantId: ID, quantity: 1000 }] }),
+    ).toBeGreaterThan(0);
+    expect(await errorsOf({ kind: 'send_extra', reason: 'missing', lines: [] })).toBeGreaterThan(0);
+    expect(
+      await errorsOf({ kind: 'send_extra', reason: 'missing', lines: [{ resendOfLineId: 'x', quantity: 1 }] }),
+    ).toBeGreaterThan(0);
+    expect(
+      await errorsOf({
+        kind: 'send_extra',
+        reason: 'missing',
+        lines: Array.from({ length: 21 }, () => ({ resendOfLineId: ID, quantity: 1 })),
+      }),
+    ).toBeGreaterThan(0);
+  });
+});
