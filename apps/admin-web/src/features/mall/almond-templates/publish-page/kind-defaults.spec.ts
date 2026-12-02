@@ -3,6 +3,7 @@ import {
   basePriceFor,
   defaultShippingGroupCode,
   detailBlocks,
+  fixedPick,
   priceTableLabel,
   startPriceMethod,
   tablePrice,
@@ -201,5 +202,41 @@ describe('detailBlocks', () => {
   it('puts the addendum right under the hero', () => {
     const blocks = titles('menu');
     expect(blocks.indexOf('덧붙인 내용')).toBe(blocks.indexOf('장면 사진') + 1);
+  });
+});
+
+describe('fixedPick', () => {
+  const colors = [
+    { colorno: 255, label: '단면 칼라4도', jobno: 1 },
+    { colorno: 256, label: '양면 칼라8도', jobno: 2 },
+  ];
+  const paper = (paperno: number) => ({ paperno, label: String(paperno) });
+
+  it('picks the card papers and price table quantities, one side when the template has no back', () => {
+    const options = {
+      papers: [paper(22904), paper(22906), paper(22908)],
+      colors,
+      quantities: [{ key: 'all', values: [500, 1000, 2000] }],
+    };
+
+    expect(fixedPick('card', card, options, false)).toEqual({ papers: [22904, 22908], colors: [255], qtys: [500, 1000] });
+    expect(fixedPick('card', card, { ...options, colors: [colors[1]] }, true).colors).toEqual([256]);
+  });
+
+  it('takes the price table quantities of the size and 3T for a menu board', () => {
+    const options = {
+      papers: [paper(21044), paper(21046)],
+      colors: [{ colorno: 1, label: '단면 칼라', jobno: 1 }],
+      quantities: [{ key: 'all', values: Array.from({ length: 100 }, (_, i) => i + 1) }],
+    };
+
+    expect(fixedPick('menu', { width: 210, height: 297 }, options, false)).toEqual({ papers: [21046], colors: [1], qtys: [1, 2] });
+    expect(fixedPick('mini', { width: 150, height: 300 }, options, false).qtys).toEqual([1, 2, 5]);
+  });
+
+  it('takes the first three leaflet quantities and falls back to the first paper', () => {
+    const options = { papers: [paper(1)], colors, quantities: [{ key: 'sizeno:5577', values: [4, 8, 12, 16] }] };
+
+    expect(fixedPick('leaflet', { width: 210, height: 297 }, options, false)).toEqual({ papers: [1], colors: [255], qtys: [4, 8, 12] });
   });
 });
