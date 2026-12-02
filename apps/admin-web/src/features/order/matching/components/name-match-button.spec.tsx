@@ -1,12 +1,15 @@
 /** @jest-environment jsdom */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { matchingClient } from '@/lib/api/domains/matching';
 import { useOrderLines } from '@/lib/services/matching';
 import { NameMatchButton } from './name-match-button';
 
 let mockAllowed = true;
+
+const textOf = (expected: string) => (_: string, element: Element | null) =>
+  element?.tagName === 'P' && element.textContent === expected;
 
 jest.mock('@/lib/api/domains/matching', () => ({
   matchingClient: {
@@ -84,16 +87,19 @@ it('previews on open, confirms explicitly, shows the result and refetches order 
   );
   expect(
     await screen.findByText(
-      '이름이 똑같은 재고상품이 하나뿐인 2건을 자동으로 연결해요. 주문이 기다리는 건 1건이에요.'
+      textOf('연결할 상품 2건 · 그중 주문이 기다리는 상품 1건')
     )
   ).toBeTruthy();
-  expect(screen.getByText('가방 파랑 → 가방 파랑')).toBeTruthy();
+  const sample = within(screen.getByRole('table', { name: '연결 예시' }));
+  expect(sample.getByText('가방')).toBeTruthy();
+  expect(sample.getByText('파랑')).toBeTruthy();
+  expect(sample.getByText('가방 파랑')).toBeTruthy();
   expect(apply).not.toHaveBeenCalled();
 
   await userEvent.click(screen.getByRole('button', { name: '연결하기' }));
 
   expect(
-    await screen.findByText('1건 연결했어요 · 실패 1건')
+    await screen.findByText(textOf('1건 연결했습니다 · 실패 1건'))
   ).toBeTruthy();
   expect(apply).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(orderLines).toHaveBeenCalledTimes(2));
@@ -116,7 +122,9 @@ it('keeps calling apply in small batches until nothing is left', async () => {
   );
   await userEvent.click(screen.getByRole('button', { name: '연결하기' }));
 
-  expect(await screen.findByText('35건 연결했어요 · 실패 0건')).toBeTruthy();
+  expect(
+    await screen.findByText(textOf('35건 연결했습니다 · 실패 0건'))
+  ).toBeTruthy();
   expect(apply).toHaveBeenCalledTimes(2);
 });
 
@@ -138,7 +146,9 @@ it('stops when a batch connects nothing', async () => {
   );
   await userEvent.click(screen.getByRole('button', { name: '연결하기' }));
 
-  expect(await screen.findByText('0건 연결했어요 · 실패 1건')).toBeTruthy();
+  expect(
+    await screen.findByText(textOf('0건 연결했습니다 · 실패 1건'))
+  ).toBeTruthy();
   expect(apply).toHaveBeenCalledTimes(1);
 });
 
@@ -175,7 +185,7 @@ it('does not apply when there are no candidates', async () => {
     screen.getByRole('button', { name: '전부 새로 매칭하기' })
   );
   await screen.findByText(
-    '이름이 똑같은 재고상품이 하나뿐인 0건을 자동으로 연결해요. 주문이 기다리는 건 0건이에요.'
+    textOf('연결할 상품 0건 · 그중 주문이 기다리는 상품 0건')
   );
   await userEvent.click(screen.getByRole('button', { name: '연결하기' }));
 
