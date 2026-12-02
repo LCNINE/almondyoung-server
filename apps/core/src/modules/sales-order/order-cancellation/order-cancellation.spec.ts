@@ -128,6 +128,8 @@ function makeKernel(
   const reader = {
     salesOrder: jest.fn().mockResolvedValue(options.noSalesOrder ? undefined : so),
     digitalLineIds: jest.fn().mockResolvedValue(new Set<string>()),
+    // 이 스펙의 줄은 모두 채널 줄이다 — 돈 없는 취소 갈래는 통합 스펙(order-cancellation.money-free)이 본다
+    coreAddedLineIds: jest.fn().mockResolvedValue(new Set<string>()),
     hasActivePrintOrder: jest.fn().mockResolvedValue(options.activePrint ?? false),
     cancellationNeedsFollowUp: jest.fn().mockResolvedValue(options.followUp ?? null),
     lockOrderLines: jest.fn().mockResolvedValue({ salesChannel: so.salesChannel, lines: orderLines }),

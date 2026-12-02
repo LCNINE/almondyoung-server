@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { and, eq, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { DbTx, SalesOrder, wmsTables } from '../../inventory/schema/inventory.schema';
 import { isDigitalFulfillmentLine } from '../../product-matching/line-composition/line-composition';
+import { coreAddedLineSql } from '../lines/core-added-line';
 import type { SalesChannelName } from './channel-cancellation-capability';
 
 /** 커널이 취소를 시도하기 전·후에 읽는 것. 의존성이 없다 — 호출자의 트랜잭션으로 읽는다 */
@@ -64,6 +65,20 @@ export class OrderCancellationReader {
       .where(eq(t.salesOrderId, so.id))
       .orderBy(t.id);
     return { ...so, lines };
+  }
+
+  /** 주어진 줄 중 core 가 더한 줄(교환·보낼 것 더하기)의 id — 그 주문의 줄만 */
+  async coreAddedLineIds(salesOrderId: string, salesOrderLineIds: string[], tx: DbTx): Promise<Set<string>> {
+    if (salesOrderLineIds.length === 0) return new Set();
+    const t = wmsTables.salesOrderLines;
+    // 요청 줄 id 는 SQL 에 넣지 않고 주문의 더한 줄과 맞춘다 — uuid 가 아닌 값이 와도 22P02(500)가 아니라
+    // «더한 줄 아님»이 되어 지금 경로의 판정(«이 주문의 줄이 아니다» 400)으로 간다
+    const rows = await tx
+      .select({ id: t.id })
+      .from(t)
+      .where(and(eq(t.salesOrderId, salesOrderId), coreAddedLineSql(sql`${t}`)));
+    const coreAdded = new Set(rows.map((row) => row.id));
+    return new Set(salesOrderLineIds.filter((id) => coreAdded.has(id)));
   }
 
   /** 디지털 이용권 줄 id — 부분 취소는 디지털을 회수하지 않으므로 호출자가 제외한다 */
