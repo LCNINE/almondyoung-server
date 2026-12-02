@@ -109,6 +109,13 @@ describe('InventoryLabelsService', () => {
       expect(count(res.data, '^PQ1')).toBe(1);
     });
 
+    it('장수 201 은 상한 문구로 거절한다', async () => {
+      skusForLabels.mockResolvedValue([sku(ID_A, '8801234567894')]);
+      await expect(service.skuLabels({ size: '50x30', items: [{ skuId: ID_A, copies: 201 }] })).rejects.toThrow(
+        '라벨 장수는 1~200 사이여야 합니다.',
+      );
+    });
+
     it('copies 합이 501 이면 렌더 전에 BadRequestError 다', async () => {
       skusForLabels.mockResolvedValue([sku(ID_A, '8801234567894')]);
       const spy = jest.spyOn(rasterizer, 'rasterize');

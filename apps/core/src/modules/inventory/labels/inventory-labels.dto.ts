@@ -8,7 +8,6 @@ import {
   IsInt,
   IsOptional,
   IsUUID,
-  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -50,10 +49,10 @@ export class SkuLabelItemDto {
   @IsUUID()
   skuId!: string;
 
+  // 상한은 묶음 검사(buildLabelBatch)가 판정한다 — 중첩 DTO 검증 문구는 «items.0.» 접두가 붙어 화면에 그대로 보이기 때문이다.
   @ApiProperty({ minimum: 1, maximum: LABEL_MAX_COPIES, description: '찍을 장수' })
   @IsInt({ message: LABEL_COPIES_MESSAGE })
   @Min(1, { message: LABEL_COPIES_MESSAGE })
-  @Max(LABEL_MAX_COPIES, { message: LABEL_COPIES_MESSAGE })
   copies!: number;
 }
 

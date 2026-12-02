@@ -142,7 +142,7 @@ export function SkuLabelDialog({
           </div>
         </div>
 
-        <ul className="divide-y rounded-md border">
+        <ul className="min-w-0 divide-y rounded-md border">
           {rows.map((r) => (
             <li key={r.id} className="flex items-center gap-2 px-3 py-2">
               <div className="min-w-0 flex-1">

@@ -105,7 +105,7 @@ export function LocationLabelDialog(props: Props) {
             />
           </div>
         ) : (
-          <ul className="divide-y rounded-md border">
+          <ul className="min-w-0 divide-y rounded-md border">
             {rows.map((r) => (
               <li key={r.id} className="flex items-center gap-2 px-3 py-2">
                 <span className="flex-1 font-mono text-sm">{r.code}</span>

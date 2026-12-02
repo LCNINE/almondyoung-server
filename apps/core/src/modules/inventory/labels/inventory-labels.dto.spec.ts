@@ -18,9 +18,15 @@ async function rejection(value: unknown, metatype: ArgumentMetadata['metatype'])
 }
 
 describe('라벨 요청 DTO 거절 문구', () => {
-  it.each([0, 201, 1.5])('장수 %p 는 core 상한 문구로 거절한다', async (copies) => {
+  it('장수 201 은 DTO 를 지나 묶음 검사가 접두 없는 문구로 판정한다', async () => {
+    const dto = (await pipe.transform({ size: '50x30', items: [{ skuId: ID, copies: 201 }] }, meta(SkuLabelsRequestDto))) as SkuLabelsRequestDto;
+    expect(dto.items[0].copies).toBe(201);
+  });
+
+  it.each([0, 1.5])('장수 %p 는 DTO 에서 상한 문구로 거절한다', async (copies) => {
     const messages = await rejection({ size: '50x30', items: [{ skuId: ID, copies }] }, SkuLabelsRequestDto);
-    expect(messages).toEqual(['라벨 장수는 1~200 사이여야 합니다.']);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('라벨 장수는 1~200 사이여야 합니다.');
   });
 
   it('항목이 500개를 넘으면 한 번 상한 문구로 거절한다', async () => {
