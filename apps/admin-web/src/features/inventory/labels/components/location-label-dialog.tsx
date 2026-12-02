@@ -12,7 +12,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { FormSelect } from '@/components/common/form/form-select';
 import { useLocationLabelImages, useLocationRacks } from '@/lib/services/inventory';
-import { LABEL_MAX_TOTAL } from '../lib/label-copies';
 import { LabelActions, LabelResultView, useLabelResult } from './label-result';
 
 export interface LocationLabelTarget {
@@ -66,9 +65,7 @@ export function LocationLabelDialog(props: Props) {
         : '랙을 골라 주세요'
       : rows.length === 0
         ? '찍을 칸이 없어요'
-        : rows.length > LABEL_MAX_TOTAL
-          ? `한 번에 ${LABEL_MAX_TOTAL}장까지 찍을 수 있어요 (지금 ${rows.length}장)`
-          : null;
+        : null;
 
   const remove = (id: string) => {
     setRows((prev) => prev.filter((r) => r.id !== id));
@@ -93,7 +90,7 @@ export function LocationLabelDialog(props: Props) {
           <DialogDescription>
             {props.mode === 'rack'
               ? '고른 랙의 활성 칸 라벨을 코드 순서로 1장씩 찍습니다. 새 랙을 설치할 때 씁니다.'
-              : '고른 칸의 라벨을 코드 순서로 1장씩 찍습니다.'}{' '}
+              : '고른 칸의 라벨을 코드 순서(서버가 정함)로 1장씩 찍습니다.'}{' '}
             미리보기로 라벨을 확인한 뒤 인쇄 창에서 라벨 프린터를 고르세요.
           </DialogDescription>
         </DialogHeader>

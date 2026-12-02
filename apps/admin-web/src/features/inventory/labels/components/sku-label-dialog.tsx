@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useSkuLabelImages } from '@/lib/services/inventory';
 import type { SkuLabelSize } from '@/lib/api/domains/inventory/labels.client';
-import { copiesProblem, LABEL_MAX_COPIES, parseCopies } from '../lib/label-copies';
+import { copiesProblem, parseCopies } from '../lib/label-copies';
 import { LabelActions, LabelResultView, useLabelResult } from './label-result';
 
 export interface SkuLabelTarget {
@@ -130,7 +130,6 @@ export function SkuLabelDialog({
               id="sku-label-bulk"
               type="number"
               min={1}
-              max={LABEL_MAX_COPIES}
               inputMode="numeric"
               className="w-20"
               value={bulk}
@@ -155,7 +154,6 @@ export function SkuLabelDialog({
               <Input
                 type="number"
                 min={1}
-                max={LABEL_MAX_COPIES}
                 inputMode="numeric"
                 aria-label={`${r.name} 장수`}
                 className="w-20"

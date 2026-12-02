@@ -127,9 +127,7 @@ export function LocationsTable({ warehouseId }: Props) {
         <LocationLabelDialog
           key="selected"
           mode="selected"
-          locations={[...selectedRows.map((r) => ({ id: r.original.id, code: r.original.code }))].sort((a, b) =>
-            a.code.localeCompare(b.code)
-          )}
+          locations={selectedRows.map((r) => ({ id: r.original.id, code: r.original.code }))}
           open={labelMode === 'selected'}
           onOpenChange={(open) => { if (!open) setLabelMode(null); }}
         />
