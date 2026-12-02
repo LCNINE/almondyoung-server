@@ -12,13 +12,18 @@ import { OrderEditPreviewStaleError, OrderEditRefusedError } from './order-edit.
 import { orderEditToken } from './order-edit-token';
 import { OrderEditTargetReader } from './order-edit-target.reader';
 import {
+  ApplyContext,
+  DelegatedOrderEditHandler,
+  HandlerApplied,
   ORDER_EDIT_HANDLERS,
   OrderEditApplyResult,
+  OrderEditEffect,
   OrderEditHandler,
   OrderEditInput,
   OrderEditKind,
   OrderEditPreviewResult,
   OrderEditRefusal,
+  TransactionOrderEditHandler,
 } from './order-edit.types';
 
 const COMMAND_TYPE = 'order_edit.apply';
@@ -64,6 +69,8 @@ export function orderEditNote(reason: string, note: string | null | undefined): 
  *  ④ 다시 계산한 토큰(편집 인자 포함)이 미리보기 토큰과 다르면 409 `ORDER_EDIT_PREVIEW_STALE`
  *  ⑤ 처리기 적용(커널) ⑥ 커널이 기록을 안 썼으면 관문이 한 행 쓴다 ⑦ 응답을 커맨드 행에 남긴다
  * 어느 단계에서 던져도 트랜잭션째 되돌아가고 커맨드 행도 남지 않아, 같은 키로 다시 보내면 다시 시도된다.
+ * 위임 편집(`mode: 'delegated'`)은 ① 뒤에 «커널이 이 키로 이미 끝났나»를 보고, 끝났으면 ②~④ 를 건너뛴다. ⑤ 는 커널을 관문
+ * 트랜잭션 밖(다른 연결)에서 부르고, 커널이 남긴 결과를 읽어 ⑥ 을 한다 — 응답 `status` 는 그 기록의 상태다.
  */
 @Injectable()
 export class OrderEditManager {
@@ -121,79 +128,128 @@ export class OrderEditManager {
   ): Promise<OrderEditApplyResult> {
     const { salesOrderId, edit } = input;
     const handler = this.handlerOf(edit.kind);
+    const ctx: ApplyContext = {
+      salesOrderId,
+      actor,
+      reason: input.reason,
+      reasonCode: input.reasonCode ?? null,
+      note: input.note ?? null,
+      requestChannel: input.requestChannel ?? null,
+      csCaseId: input.csCaseId ?? null,
+      kernelKey: `${idempotencyKey.trim()}:${edit.kind}`,
+    };
     return this.commands.execute<OrderEditApplyResult>(
       { commandType: COMMAND_TYPE, idempotencyKey, canonicalRequest: { ...input, actorId: actor.id } },
       async (trx) => {
         await lockOrderForEdit(trx, salesOrderId);
         this.requirePermissions(actor, [handler.permission]);
-        const closed = await this.orderRefusal(trx, salesOrderId);
-        if (closed) throw new OrderEditRefusedError(closed);
-        const seen = await handler.preview(trx, salesOrderId, edit);
-        if (seen.refusal) throw new OrderEditRefusedError(seen.refusal);
-        this.requirePermissions(actor, seen.permissions);
-        if (
-          orderEditToken({ kind: edit.kind, salesOrderId, edit, fingerprint: seen.fingerprint }) !== input.previewToken
-        ) {
-          throw new OrderEditPreviewStaleError();
-        }
-
-        const applied = await handler.apply(
-          trx,
-          {
-            salesOrderId,
-            actor,
-            reason: input.reason,
-            reasonCode: input.reasonCode ?? null,
-            note: input.note ?? null,
-            requestChannel: input.requestChannel ?? null,
-            csCaseId: input.csCaseId ?? null,
-            kernelKey: `${idempotencyKey.trim()}:${edit.kind}`,
-          },
-          edit,
-          seen.plan,
-        );
-        const amendmentId =
-          applied.amendmentId ??
-          (await this.amendments.recordOperatorEdit(
-            {
-              salesOrderId,
-              deltas: applied.deltas,
-              reasonCode: input.reasonCode ?? DEFAULT_REASON_CODE,
-              note: orderEditNote(input.reason, input.note),
-              actorId: actor.id,
-              links: applied.links,
-            },
-            trx,
-          ));
-        const relatedAmendmentIds: string[] = [];
-        for (const related of applied.relatedOrders) {
-          if (related.salesOrderId === salesOrderId) {
-            throw new Error('order edit handler returned a related record for the edited order itself');
-          }
-          relatedAmendmentIds.push(
-            await this.amendments.recordOperatorEdit(
-              {
-                salesOrderId: related.salesOrderId,
-                deltas: related.deltas,
-                reasonCode: input.reasonCode ?? DEFAULT_REASON_CODE,
-                note: orderEditNote(input.reason, input.note),
-                actorId: actor.id,
-                links: related.links,
-              },
-              trx,
-            ),
-          );
-        }
-        const response: OrderEditApplyResult = {
-          kind: edit.kind,
-          amendmentId,
-          relatedAmendmentIds,
-          effects: applied.effects,
-        };
-        return { response, resourceType: 'sales_order_amendment', resourceId: amendmentId };
+        const response =
+          handler.mode === 'delegated'
+            ? await this.applyDelegated(trx, handler, input, ctx)
+            : await this.applyInTransaction(trx, handler, input, ctx);
+        return { response, resourceType: 'sales_order_amendment', resourceId: response.amendmentId };
       },
       tx,
     );
+  }
+
+  /** 관문 트랜잭션 안에서 커널 — 미리보기를 다시 보고 그 계획으로 적용한 뒤 기록한다 */
+  private async applyInTransaction(
+    trx: DbTx,
+    handler: TransactionOrderEditHandler,
+    input: OrderEditApplyInput,
+    ctx: ApplyContext,
+  ): Promise<OrderEditApplyResult> {
+    const { plan } = await this.verifiedPreview(trx, handler, input, ctx.actor);
+    const applied = await handler.apply(trx, ctx, input.edit, plan);
+    return this.record(trx, input, ctx.actor, applied, 'applied');
+  }
+
+  /**
+   * 위임 편집 — 커널이 자기 트랜잭션을 쥔다. 커널이 이 키로 이미 끝났으면(재시도) 주문 확인·미리보기·토큰을 건너뛴다 — 전체 취소 뒤엔
+   * 주문이 닫혀 미리보기가 거절하기 때문이다. 그래도 커널은 같은 키로 다시 부른다(커널이 재생하며 본문이 첫 요청과 다른지 판정한다).
+   * 커널이 던지면 커맨드 트랜잭션째 되돌아가 같은 키로 다시 시도할 수 있고, 커널이 커밋한 뒤 기록 전에 죽으면 다음 시도가 재시도 갈래로 온다.
+   */
+  private async applyDelegated(
+    trx: DbTx,
+    handler: DelegatedOrderEditHandler,
+    input: OrderEditApplyInput,
+    ctx: ApplyContext,
+  ): Promise<OrderEditApplyResult> {
+    const done = await handler.kernelDone(trx, ctx.salesOrderId, ctx.kernelKey);
+    const previewEffects = done ? [] : (await this.verifiedPreview(trx, handler, input, ctx.actor)).effects;
+    // 관문 트랜잭션을 연 채로 커널을 부른다 — 커널은 다른 연결에서 판매주문·출고 행을 잠근다. 여기까지 관문 트랜잭션이 쥔 것은
+    // advisory 잠금 둘(주문 편집·커맨드 키)과 커맨드 행뿐이어야 한다. 앞 단계가 행을 잠그면 커널이 그 행에서 기다려 자기 교착이다.
+    await handler.delegate(ctx, input.edit);
+    const settled = await handler.settle(trx, ctx, input.edit);
+    return this.record(
+      trx,
+      input,
+      ctx.actor,
+      { ...settled, effects: [...previewEffects, ...settled.effects] },
+      settled.status,
+    );
+  }
+
+  /**
+   * 적용 앞의 판정 — 주문 확인 → 처리기 미리보기(거절이면 409 그 거절 코드) → 상태가 더 요구하는 권한(403) → 토큰 대조(409 STALE).
+   * 통과한 미리보기의 계획·효과를 돌려준다.
+   */
+  private async verifiedPreview(
+    trx: DbTx,
+    handler: OrderEditHandler,
+    input: OrderEditApplyInput,
+    actor: ShipmentPlanningActor,
+  ): Promise<{ plan: unknown; effects: OrderEditEffect[] }> {
+    const { salesOrderId, edit } = input;
+    const closed = await this.orderRefusal(trx, salesOrderId);
+    if (closed) throw new OrderEditRefusedError(closed);
+    const seen = await handler.preview(trx, salesOrderId, edit);
+    if (seen.refusal) throw new OrderEditRefusedError(seen.refusal);
+    this.requirePermissions(actor, seen.permissions);
+    if (orderEditToken({ kind: edit.kind, salesOrderId, edit, fingerprint: seen.fingerprint }) !== input.previewToken) {
+      throw new OrderEditPreviewStaleError();
+    }
+    return { plan: seen.plan, effects: seen.effects };
+  }
+
+  /** 커널이 기록을 안 썼으면 관문이 한 행 쓰고, 다른 주문에도 같은 사유·메모·작업자로 한 행씩 — 응답을 만든다 */
+  private async record(
+    trx: DbTx,
+    input: OrderEditApplyInput,
+    actor: ShipmentPlanningActor,
+    applied: HandlerApplied,
+    status: string,
+  ): Promise<OrderEditApplyResult> {
+    const { salesOrderId } = input;
+    const reasonCode = input.reasonCode ?? DEFAULT_REASON_CODE;
+    const note = orderEditNote(input.reason, input.note);
+    const amendmentId =
+      applied.amendmentId ??
+      (await this.amendments.recordOperatorEdit(
+        { salesOrderId, deltas: applied.deltas, reasonCode, note, actorId: actor.id, links: applied.links },
+        trx,
+      ));
+    const relatedAmendmentIds: string[] = [];
+    for (const related of applied.relatedOrders) {
+      if (related.salesOrderId === salesOrderId) {
+        throw new Error('order edit handler returned a related record for the edited order itself');
+      }
+      relatedAmendmentIds.push(
+        await this.amendments.recordOperatorEdit(
+          {
+            salesOrderId: related.salesOrderId,
+            deltas: related.deltas,
+            reasonCode,
+            note,
+            actorId: actor.id,
+            links: related.links,
+          },
+          trx,
+        ),
+      );
+    }
+    return { kind: input.edit.kind, amendmentId, relatedAmendmentIds, status, effects: applied.effects };
   }
 
   /** 사람에게 없는 권한만 한국어 문구로 — 모두 있으면 null */

@@ -10,6 +10,8 @@ import { wireOrderEdit } from './__support__/order-edit-wiring';
 import { OrderEditPreviewStaleError, OrderEditRefusedError } from './order-edit.errors';
 import type {
   ApplyContext,
+  DelegatedOrderEditHandler,
+  DelegatedSettled,
   HandlerApplied,
   HandlerPreview,
   OrderEditInputOf,
@@ -98,6 +100,71 @@ class FakeHandler implements TransactionOrderEditHandler<'split_unreserved', Fak
   }
 }
 
+/**
+ * 가짜 위임 처리기 — 커널은 `ran`(커널이 끝낸 키)에 키를 남기는 것으로 흉내 낸다. 커널이 자기 트랜잭션을 쥐므로
+ * 관문 트랜잭션이 되돌아가도 `ran` 은 남는다(커널은 끝났고 관문 기록은 못 한 재시도를 만들 수 있다).
+ */
+class FakeDelegatedHandler implements DelegatedOrderEditHandler<'split_unreserved'> {
+  readonly mode = 'delegated';
+  readonly kind = 'split_unreserved';
+  readonly permission = 'order.order.edit';
+  readonly ran = new Set<string>();
+  previewCalls = 0;
+  delegateCalls = 0;
+  /** 커널이 받은 키 */
+  delegatedKeys: string[] = [];
+  /** 미리보기 거절 */
+  refusal: OrderEditRefusal | null = null;
+  /** 커널 거절 — 커널은 아무것도 남기지 않는다 */
+  refuse: OrderEditRefusal | null = null;
+  /** 커널이 이미 쓴 기록 행(자사몰 취소의 «정산 중» 행 같은) */
+  kernelRecord: { amendmentId: string; status: string } | null = null;
+
+  preview(): Promise<HandlerPreview<null>> {
+    this.previewCalls += 1;
+    if (this.refusal) return Promise.resolve({ refusal: this.refusal });
+    return Promise.resolve({
+      refusal: null,
+      fingerprint: { version: 1 },
+      effects: [{ text: '취소: SKU-A 1개', tone: 'loss' }],
+      permissions: [],
+      plan: null,
+    });
+  }
+
+  kernelDone(_tx: DbTx, _salesOrderId: string, kernelKey: string): Promise<boolean> {
+    return Promise.resolve(this.ran.has(kernelKey));
+  }
+
+  delegate(ctx: ApplyContext): Promise<void> {
+    this.delegateCalls += 1;
+    this.delegatedKeys.push(ctx.kernelKey);
+    if (this.refuse) return Promise.reject(new OrderEditRefusedError(this.refuse));
+    this.ran.add(ctx.kernelKey);
+    return Promise.resolve();
+  }
+
+  settle(_tx: DbTx, ctx: ApplyContext, edit: OrderEditInputOf<'split_unreserved'>): Promise<DelegatedSettled> {
+    if (!this.ran.has(ctx.kernelKey)) return Promise.reject(new Error('fake kernel left no result for key'));
+    return Promise.resolve({
+      deltas: [
+        {
+          type: 'shipment_split_unreserved',
+          sourceShipmentId: edit.shipmentId,
+          targetShipmentId: randomUUID(),
+          operationId: randomUUID(),
+          moved: [{ skuId: randomUUID(), qty: 1 }],
+        },
+      ],
+      links: [],
+      relatedOrders: [],
+      effects: [],
+      amendmentId: this.kernelRecord?.amendmentId ?? null,
+      status: this.kernelRecord?.status ?? 'applied',
+    });
+  }
+}
+
 /** 운영처럼 트랜잭션을 여는 dbService — 바깥 롤백 트랜잭션 안의 savepoint 라 실패하면 그 적용째 되돌아간다 */
 function savepointDbService(tx: DbTx): DbService<typeof wmsSchema> {
   return {
@@ -114,7 +181,9 @@ describeIfDb('OrderEditManager', () => {
     await client.end();
   });
 
-  const checkpoints = createCheckpointsForTesting({ master: ['fulfillment.warehouse.operate'] });
+  const checkpoints = createCheckpointsForTesting({
+    master: ['fulfillment.warehouse.operate', 'order.order.edit'],
+  });
 
   async function world(tx: DbTx, handler: FakeHandler) {
     const { salesOrderId } = await seedSalesOrder(tx, { lines: [{ variantId: randomUUID(), quantity: 1 }] });
@@ -190,6 +259,7 @@ describeIfDb('OrderEditManager', () => {
         createdBy: MASTER.id,
       });
       expect(result.effects).toEqual([{ text: '나눔 k1:split_unreserved', tone: 'neutral' }]);
+      expect(result.status).toBe('applied');
       expect(handler.applyCalls).toBe(1);
     });
   });
@@ -483,6 +553,186 @@ describeIfDb('OrderEditManager', () => {
         manager.apply({ salesOrderId: seeded, edit, previewToken: seen.token as string, ...REASON }, 'k-self', MASTER),
       ).rejects.toThrow();
       expect(await amendmentsOf(tx, seeded)).toHaveLength(0);
+    });
+  });
+  describe('delegated edits', () => {
+    async function delegatedWorld(tx: DbTx, handler: FakeDelegatedHandler) {
+      const { salesOrderId } = await seedSalesOrder(tx, { lines: [{ variantId: randomUUID(), quantity: 1 }] });
+      const { manager } = wireOrderEdit(savepointDbService(tx), [handler], checkpoints);
+      return { salesOrderId, manager, edit: { kind: 'split_unreserved' as const, shipmentId: randomUUID() } };
+    }
+
+    async function commandRowsOf(tx: DbTx, idempotencyKey: string) {
+      return tx
+        .select()
+        .from(wmsTables.fulfillmentCommandRequests)
+        .where(
+          and(
+            eq(wmsTables.fulfillmentCommandRequests.commandType, 'order_edit.apply'),
+            eq(wmsTables.fulfillmentCommandRequests.idempotencyKey, idempotencyKey),
+          ),
+        );
+    }
+
+    it('delegates once and records the kernel result', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const handler = new FakeDelegatedHandler();
+        const { salesOrderId, manager, edit } = await delegatedWorld(tx, handler);
+        const seen = await manager.preview(salesOrderId, edit, MASTER);
+        expect(seen.allowed).toBe(true);
+
+        const result = await manager.apply(
+          { salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+          'd1',
+          MASTER,
+        );
+
+        expect(handler.delegateCalls).toBe(1);
+        expect(handler.delegatedKeys).toEqual(['d1:split_unreserved']);
+        const rows = await amendmentsOf(tx, salesOrderId);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+          id: result.amendmentId,
+          origin: 'operator',
+          status: 'applied',
+          reasonCode: 'cs_partial_first',
+          createdBy: MASTER.id,
+        });
+        expect(result).toEqual({
+          kind: 'split_unreserved',
+          amendmentId: rows[0].id,
+          relatedAmendmentIds: [],
+          status: 'applied',
+          effects: [{ text: '취소: SKU-A 1개', tone: 'loss' }],
+        });
+      });
+    });
+
+    it('refuses with the kernel refusal and leaves no command or record', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const handler = new FakeDelegatedHandler();
+        const { salesOrderId, manager, edit } = await delegatedWorld(tx, handler);
+        const seen = await manager.preview(salesOrderId, edit, MASTER);
+        handler.refuse = { code: 'ORDER_EDIT_BLOCKED', message: '인쇄 업체가 제작 중입니다' };
+
+        const outcome = manager.apply(
+          { salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+          'd-refused',
+          MASTER,
+        );
+        expect(await codeOf(outcome)).toBe('ORDER_EDIT_BLOCKED');
+        await expect(outcome).rejects.toThrow('인쇄 업체가 제작 중입니다');
+        expect(handler.delegateCalls).toBe(1);
+        expect(await commandRowsOf(tx, 'd-refused')).toHaveLength(0);
+        expect(await amendmentsOf(tx, salesOrderId)).toHaveLength(0);
+      });
+    });
+
+    it('records from the kernel result on retry without previewing', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const handler = new FakeDelegatedHandler();
+        const { salesOrderId, manager, edit } = await delegatedWorld(tx, handler);
+        // 커널은 끝났다(전체 취소로 주문이 닫혔다) — 관문 기록 전에 죽어 같은 키로 다시 온다
+        handler.ran.add('d-retry:split_unreserved');
+        handler.refusal = { code: 'ORDER_EDIT_ORDER_CLOSED', message: '닫힌 주문' };
+        await tx
+          .update(wmsTables.salesOrders)
+          .set({ status: 'cancelled' })
+          .where(eq(wmsTables.salesOrders.id, salesOrderId));
+
+        const result = await manager.apply(
+          { salesOrderId, edit, previewToken: 'token-of-the-first-attempt', ...REASON },
+          'd-retry',
+          MASTER,
+        );
+
+        expect(handler.previewCalls).toBe(0);
+        // 커널을 같은 키로 다시 부른다 — 커널이 재생하며 본문이 첫 요청과 같은지 판정한다
+        expect(handler.delegateCalls).toBe(1);
+        expect(handler.delegatedKeys).toEqual(['d-retry:split_unreserved']);
+        expect(await amendmentsOf(tx, salesOrderId)).toHaveLength(1);
+        expect(result).toMatchObject({ status: 'applied', effects: [] });
+      });
+    });
+
+    it('still requires the handler permission on retry', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const handler = new FakeDelegatedHandler();
+        const { salesOrderId, manager, edit } = await delegatedWorld(tx, handler);
+        handler.ran.add('d-retry-cs:split_unreserved');
+
+        const outcome = manager.apply(
+          { salesOrderId, edit, previewToken: 'token-of-the-first-attempt', ...REASON },
+          'd-retry-cs',
+          { id: randomUUID(), roles: ['cs'] },
+        );
+        await expect(outcome).rejects.toBeInstanceOf(ForbiddenError);
+        expect(handler.delegateCalls).toBe(0);
+        expect(await amendmentsOf(tx, salesOrderId)).toHaveLength(0);
+      });
+    });
+
+    it('checks the preview token before delegating', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const handler = new FakeDelegatedHandler();
+        const { salesOrderId, manager, edit } = await delegatedWorld(tx, handler);
+
+        const outcome = manager.apply(
+          { salesOrderId, edit, previewToken: 'not-a-token', ...REASON },
+          'd-stale',
+          MASTER,
+        );
+        expect(await codeOf(outcome)).toBe('ORDER_EDIT_PREVIEW_STALE');
+        expect(handler.delegateCalls).toBe(0);
+        expect(await commandRowsOf(tx, 'd-stale')).toHaveLength(0);
+      });
+    });
+
+    it('replays the stored response for the same key', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const handler = new FakeDelegatedHandler();
+        const { salesOrderId, manager, edit } = await delegatedWorld(tx, handler);
+        const seen = await manager.preview(salesOrderId, edit, MASTER);
+        const input = { salesOrderId, edit, previewToken: seen.token as string, ...REASON };
+
+        const first = await manager.apply(input, 'd-double', MASTER);
+        const second = await manager.apply(input, 'd-double', MASTER);
+
+        expect(second.amendmentId).toBe(first.amendmentId);
+        expect(second).toEqual(first);
+        expect(handler.delegateCalls).toBe(1);
+        expect(await amendmentsOf(tx, salesOrderId)).toHaveLength(1);
+      });
+    });
+
+    it('keeps the kernel row as the record', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const handler = new FakeDelegatedHandler();
+        const { salesOrderId, manager, edit } = await delegatedWorld(tx, handler);
+        const [kernelRow] = await tx
+          .insert(wmsTables.salesOrderAmendments)
+          .values({
+            salesOrderId,
+            amendmentKind: 'commercial',
+            reasonCode: 'CHANNEL_CANCEL_REQUEST',
+            deltas: [],
+            origin: 'operator',
+            status: 'settling',
+          })
+          .returning({ id: wmsTables.salesOrderAmendments.id });
+        handler.kernelRecord = { amendmentId: kernelRow.id, status: 'settling' };
+        const seen = await manager.preview(salesOrderId, edit, MASTER);
+
+        const result = await manager.apply(
+          { salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+          'd-kernel-row',
+          MASTER,
+        );
+
+        const rows = await amendmentsOf(tx, salesOrderId);
+        expect(rows.map((row) => row.id)).toEqual([kernelRow.id]);
+        expect(result).toMatchObject({ amendmentId: kernelRow.id, status: 'settling' });
+      });
     });
   });
 });

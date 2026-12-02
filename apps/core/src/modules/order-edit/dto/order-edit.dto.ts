@@ -379,5 +379,6 @@ export class OrderEditApplyResponseDto {
   @ApiProperty({ description: '편집 기록 id' }) amendmentId: string;
   @ApiProperty({ type: [String], description: '같은 편집이 닿은 다른 주문의 편집 기록 id' })
   relatedAmendmentIds: string[];
+  @ApiProperty({ example: 'applied', description: '기록 상태 — 자사몰 취소는 settling(정산 중)' }) status: string;
   @ApiProperty({ type: [OrderEditEffectDto] }) effects: OrderEditEffectDto[];
 }

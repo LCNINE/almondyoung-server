@@ -118,8 +118,37 @@ export interface TransactionOrderEditHandler<K extends OrderEditKind = OrderEdit
   apply(tx: DbTx, ctx: ApplyContext, edit: OrderEditInputOf<K>, plan: P): Promise<HandlerApplied>;
 }
 
-/** 처리기 — 지금은 트랜잭션 처리기뿐이다 */
-export type OrderEditHandler = TransactionOrderEditHandler;
+/**
+ * 위임 처리기의 결과 — 기록 상태는 커널 결과를 그대로 옮긴다(설계 §5.2).
+ * `effects` 는 커널 결과에서만 알 수 있는 효과(보통 []) — 응답 효과는 관문이 미리보기의 효과 뒤에 이것을 잇는다.
+ */
+export interface DelegatedSettled extends HandlerApplied {
+  /** 기록 행의 상태. 관문이 쓴 행이면 'applied', 커널 행이면 그 행의 status(예: 'settling') */
+  status: string;
+}
+
+/**
+ * 커널이 자기 트랜잭션·외부 호출을 쥐는 편집(취소) — 관문 트랜잭션 밖에서 부르고 결과를 기록한다.
+ * 관문은 커맨드 트랜잭션을 연 채로 `delegate` 를 부르고 커널은 다른 연결에서 판매주문·출고 행을 잠근다 — 그래서 `preview`·`kernelDone`·
+ * `settle` 은 행을 잠그지 않는다(관문 트랜잭션이 그 행을 쥐면 자기 교착이다).
+ */
+export interface DelegatedOrderEditHandler<K extends OrderEditKind = OrderEditKind> {
+  readonly mode: 'delegated';
+  readonly kind: K;
+  /** 그 커널의 기존 라우트 권한 — 관문이 checkpoint 로 함께 확인한다 */
+  readonly permission: Permission;
+  /** 행을 잠그지 않는다 */
+  preview(tx: DbTx, salesOrderId: string, edit: OrderEditInputOf<K>): Promise<HandlerPreview<null>>;
+  /** 이 커널 키로 커널이 이미 무언가를 남겼나 — 재시도(커널은 끝났고 관문 기록은 못 했다)를 알아본다. 행을 잠그지 않는다 */
+  kernelDone(tx: DbTx, salesOrderId: string, kernelKey: string): Promise<boolean>;
+  /** 커널을 부른다 — 커널이 자기 트랜잭션을 연다. 같은 키면 커널이 재생한다. 커널 거절은 OrderEditRefusedError */
+  delegate(ctx: ApplyContext, edit: OrderEditInputOf<K>): Promise<void>;
+  /** 커널이 그 키로 남긴 결과를 기록할 것으로 옮긴다. 결과가 없으면 던진다(커널 버그). 행을 잠그지 않는다 */
+  settle(tx: DbTx, ctx: ApplyContext, edit: OrderEditInputOf<K>): Promise<DelegatedSettled>;
+}
+
+/** 처리기 — 관문 트랜잭션 안의 커널(`transaction`) 또는 자기 트랜잭션을 쥐는 커널(`delegated`) */
+export type OrderEditHandler = TransactionOrderEditHandler | DelegatedOrderEditHandler;
 
 /** 처리기 등록부 주입 토큰 — 모듈이 처리기 배열을 넘긴다 */
 export const ORDER_EDIT_HANDLERS = Symbol('ORDER_EDIT_HANDLERS');
@@ -137,5 +166,7 @@ export interface OrderEditApplyResult {
   amendmentId: string;
   /** `relatedOrders` 순서대로 쓴 다른 주문의 편집 기록 id */
   relatedAmendmentIds: string[];
+  /** 기록 상태 — 트랜잭션 편집은 'applied', 위임 편집은 커널 결과(예: 자사몰 취소는 'settling') */
+  status: string;
   effects: OrderEditEffect[];
 }
