@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { ExternalLink, ImageIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -43,9 +44,12 @@ import { formatDateTime } from '@/lib/utils/date';
 import {
   ALMOND_TEMPLATE_STATUS_LABELS,
   ALMOND_TEMPLATE_STATUS_TABS,
+  DEFAULT_COUNTRY,
   KIND_FILTER_ALL,
+  STOREFRONT_URL,
   almondTemplateEditorUrl,
   almondTemplateKindLabel,
+  almondTemplatePublishPath,
   countByTab,
   filterAlmondTemplates,
   kindFilterOptions,
@@ -55,10 +59,7 @@ import { PublishDialog } from '../publish/publish-dialog';
 import { isPrintKind } from '../publish/publish-model';
 
 const PER_PAGE = 20;
-const FIRST_PUBLISH_CONTACT = '아몬드템플릿 상품 게시는 정중식에게 문의해 주세요.';
-const STOREFRONT_URL = process.env.NEXT_PUBLIC_STOREFRONT_URL ?? '';
-const DEFAULT_COUNTRY =
-  process.env.NEXT_PUBLIC_STOREFRONT_DEFAULT_COUNTRY ?? 'kr';
+const FIRST_PUBLISH_CONTACT = '게시 권한이 필요해요. 개발 담당자에게 알려 주세요.';
 
 function isAlmondTemplateTab(value: string): value is AlmondTemplateTab {
   return ALMOND_TEMPLATE_STATUS_TABS.some((item) => item.value === value);
@@ -76,11 +77,10 @@ export default function AlmondTemplatesTemplate() {
   const [page, setPage] = useState(1);
   const [deleteTarget, setDeleteTarget] =
     useState<AdminAlmondTemplateDto | null>(null);
-  const [publishTarget, setPublishTarget] =
-    useState<AdminAlmondTemplateDto | null>(null);
   const [republishTarget, setRepublishTarget] =
     useState<AdminAlmondTemplateDto | null>(null);
 
+  const router = useRouter();
   const { data, isLoading, isError, refetch } = useAlmondTemplates();
   const statusMutation = useUpdateAlmondTemplateStatus();
   const deleteMutation = useDeleteAlmondTemplate();
@@ -120,7 +120,7 @@ export default function AlmondTemplatesTemplate() {
 
   const handleToggleStatus = async (template: AdminAlmondTemplateDto) => {
     if (template.status === 'draft' && isPrintKind(template.kind)) {
-      if (canPublishProduct) setPublishTarget(template);
+      if (canPublishProduct) router.push(almondTemplatePublishPath(template.id));
       else toast.info(FIRST_PUBLISH_CONTACT);
 
       return;
@@ -401,15 +401,6 @@ export default function AlmondTemplatesTemplate() {
           totalItems={filtered.length}
           itemsPerPage={PER_PAGE}
           onPageChange={setPage}
-        />
-      )}
-
-      {publishTarget && isPrintKind(publishTarget.kind) && (
-        <PublishDialog
-          key={publishTarget.id}
-          template={publishTarget}
-          kind={publishTarget.kind}
-          onClose={() => setPublishTarget(null)}
         />
       )}
 

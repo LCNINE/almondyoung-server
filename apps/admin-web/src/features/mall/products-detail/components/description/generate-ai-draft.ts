@@ -37,9 +37,10 @@ export async function generateAiDraft(params: {
   fileIds: string[];
   productName?: string;
   presetId?: string;
+  hint?: string;
   onProgress?: (progress: DraftProgress) => void;
 }): Promise<{ markdown: string; truncated: boolean }> {
-  const { fileIds, productName, presetId, onProgress } = params;
+  const { fileIds, productName, presetId, hint, onProgress } = params;
   const chunks = chunkFileIds(fileIds, IMAGES_PER_CHUNK);
 
   let done = 0;
@@ -62,7 +63,7 @@ export async function generateAiDraft(params: {
 
   const composed = await postJson<{ markdown?: string; truncated?: boolean }>(
     '/api/proxy/ai/product-description/compose',
-    { result: mergeExtractResults(results), productName, presetId },
+    { result: mergeExtractResults(results), productName, presetId, hint },
     'AI 초안 생성에 실패했습니다.'
   );
 

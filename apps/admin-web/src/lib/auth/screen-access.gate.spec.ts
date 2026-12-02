@@ -94,6 +94,8 @@ const MASTER_ONLY_TODAY = new Set([
   '/company/attendance/wage/workers',
   '/company/attendance/wage/workers/[userId]',
   '/company/attendance/wage/settings',
+  // 새 화면 — 아몬드템플릿 처음 게시 권한은 첫 부여가 없다(master 와 따로 받은 사람만).
+  '/mall/almond-templates/[id]/publish',
 ]);
 
 describe('admin·master 화면 결과 불변(승인된 변화 제외)', () => {

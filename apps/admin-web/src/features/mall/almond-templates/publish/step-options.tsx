@@ -38,8 +38,8 @@ interface StepOptionsProps {
   picked: PickedAxes;
   onToggleAxis: (axis: AxisName, value: number) => void;
   requiredAwkLabels: string[];
-  times: number;
-  onTimes: (times: number) => void;
+  // 판매가를 정하는 칸. 게시 창은 원가 배수, 게시 페이지는 가격 정하는 방법을 넣는다
+  pricing: ReactNode;
   discountPct: DiscountPct;
   onDiscount: (pct: DiscountPct) => void;
   rows: OptionRow[];
@@ -48,7 +48,7 @@ interface StepOptionsProps {
   onRetryFailed: () => void;
 }
 
-function Chip({ on, onClick, children }: { on: boolean; onClick?: () => void; children: ReactNode }) {
+export function Chip({ on, onClick, children }: { on: boolean; onClick?: () => void; children: ReactNode }) {
   return (
     <button
       type="button"
@@ -71,8 +71,7 @@ export function StepOptions({
   picked,
   onToggleAxis,
   requiredAwkLabels,
-  times,
-  onTimes,
+  pricing,
   discountPct,
   onDiscount,
   rows,
@@ -80,10 +79,6 @@ export function StepOptions({
   onPriceChange,
   onRetryFailed,
 }: StepOptionsProps) {
-  const custom = !TIMES_CHOICES.some((t) => t === times);
-  const [customInput, setCustomInput] = useState(custom ? String(times) : '');
-  const sample = rows.find((r) => typeof r.cost === 'number');
-  const kept = rows.filter((r) => r.edited).length;
   const failed = rows.filter((r) => r.cost === null).length;
 
   return (
@@ -113,48 +108,7 @@ export function StepOptions({
         {rows.length}개 조합이 만들어져요. 와우프레스가 만들 수 없는 조합은 처음부터 빼 뒀어요.
       </div>
 
-      <div>
-        <div className="mb-2 flex items-baseline gap-2 font-medium">
-          판매가 <span className="text-muted-foreground text-xs font-normal">원가의 몇 배로 팔까요?</span>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {TIMES_CHOICES.map((t) => (
-            <Chip key={t} on={times === t} onClick={() => onTimes(t)}>
-              {t}배
-            </Chip>
-          ))}
-          <span
-            className={cn(
-              'flex items-center rounded-full border px-3.5 py-1.5',
-              custom ? 'border-foreground bg-foreground text-background' : 'bg-background'
-            )}
-          >
-            직접
-            <input
-              type="number"
-              min={1}
-              step={0.1}
-              value={customInput}
-              placeholder="1.8"
-              aria-label="직접 정한 배수"
-              className="w-12 border-0 bg-transparent text-right outline-none"
-              onChange={(e) => {
-                setCustomInput(e.target.value);
-                const value = Number(e.target.value);
-                if (value >= 1) onTimes(value);
-              }}
-            />
-            배
-          </span>
-        </div>
-        {sample && typeof sample.cost === 'number' && (
-          <div className="bg-muted/50 mt-2.5 rounded-lg px-3 py-2.5">
-            예) {sample.label}: 원가 {won(sample.cost)} → 판매가 <b>{won(priceFor(sample.cost, times))}</b> (100원
-            단위로 올림)
-            {kept > 0 && <div className="text-muted-foreground text-xs">직접 고친 {kept}칸은 그대로 뒀어요</div>}
-          </div>
-        )}
-      </div>
+      {pricing}
 
       <div>
         <div className="mb-2 flex items-baseline gap-2 font-medium">
@@ -237,6 +191,66 @@ export function StepOptions({
           })}
         </TableBody>
       </Table>
+    </div>
+  );
+}
+
+export function TimesPicker({
+  times,
+  onTimes,
+  rows,
+}: {
+  times: number;
+  onTimes: (times: number) => void;
+  rows: OptionRow[];
+}) {
+  const custom = !TIMES_CHOICES.some((t) => t === times);
+  const [customInput, setCustomInput] = useState(custom ? String(times) : '');
+  const sample = rows.find((r) => typeof r.cost === 'number');
+  const kept = rows.filter((r) => r.edited).length;
+
+  return (
+    <div>
+      <div className="mb-2 flex items-baseline gap-2 font-medium">
+        판매가 <span className="text-muted-foreground text-xs font-normal">원가의 몇 배로 팔까요?</span>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {TIMES_CHOICES.map((t) => (
+          <Chip key={t} on={times === t} onClick={() => onTimes(t)}>
+            {t}배
+          </Chip>
+        ))}
+        <span
+          className={cn(
+            'flex items-center rounded-full border px-3.5 py-1.5',
+            custom ? 'border-foreground bg-foreground text-background' : 'bg-background'
+          )}
+        >
+          직접
+          <input
+            type="number"
+            min={1}
+            step={0.1}
+            value={customInput}
+            placeholder="1.8"
+            aria-label="직접 정한 배수"
+            className="w-12 border-0 bg-transparent text-right outline-none"
+            onChange={(e) => {
+              setCustomInput(e.target.value);
+              const value = Number(e.target.value);
+              if (value >= 1) onTimes(value);
+            }}
+          />
+          배
+        </span>
+      </div>
+      {sample && typeof sample.cost === 'number' && (
+        <div className="bg-muted/50 mt-2.5 rounded-lg px-3 py-2.5">
+          예) {sample.label}: 원가 {won(sample.cost)} → 판매가 <b>{won(priceFor(sample.cost, times))}</b> (100원
+          단위로 올림)
+          {kept > 0 && <div className="text-muted-foreground text-xs">직접 고친 {kept}칸은 그대로 뒀어요</div>}
+        </div>
+      )}
     </div>
   );
 }

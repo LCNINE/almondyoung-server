@@ -971,6 +971,22 @@ export interface AdminAlmondTemplateDto {
   updatedAt: string;
 }
 
+/** 디자이너 편집기가 저장할 때 계산한 인쇄 전 확인 */
+export interface AlmondTemplatePrintCheckDto {
+  /** 인쇄를 막는 문제 */
+  issues: string[];
+  /** 막지는 않는 경고(낮은 해상도·재단 여유를 덮지 않은 가장자리) */
+  warnings: string[];
+  checkedAt: string;
+}
+
+/** ugc `GET /admin/almond-templates/:id` */
+export interface AdminAlmondTemplateDetailDto extends AdminAlmondTemplateDto {
+  design: Record<string, unknown>;
+  /** 편집기로 저장한 적이 없거나 검사 없이 디자인이 바뀌었으면 null */
+  printCheck: AlmondTemplatePrintCheckDto | null;
+}
+
 /** ugc `GET /admin/almond-template-categories` 한 줄 */
 export interface AlmondTemplateCategoryDto {
   id: string;

@@ -591,6 +591,16 @@ export const useAlmondTemplates = () => {
   });
 };
 
+export const useAlmondTemplate = (id: string) => {
+  return useQuery({
+    queryKey: productQueryKeys.almondTemplate(id),
+    queryFn: () => products.almondTemplates.get(id),
+    enabled: !!id,
+    // 편집기에서 고치고 돌아와 다시 검사하면 새 검사 결과를 읽어야 한다
+    staleTime: 0,
+  });
+};
+
 export const usePrintOptions = (kind: PrintKind, width: number, height: number) => {
   return useQuery({
     queryKey: productQueryKeys.printOptions(kind, width, height),

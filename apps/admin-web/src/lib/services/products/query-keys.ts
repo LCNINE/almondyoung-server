@@ -98,6 +98,7 @@ export const productQueryKeys = {
   shopListing: (id: string) => [...productQueryKeys.shopListings, id] as const,
 
   almondTemplates: ['almond-templates'] as const,
+  almondTemplate: (id: string) => ['almond-templates', id] as const,
   almondTemplateCategories: ['almond-template-categories'] as const,
   printOptions: (kind: string, width: number, height: number) =>
     ['print-catalog', 'options', kind, width, height] as const,

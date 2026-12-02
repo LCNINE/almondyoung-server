@@ -4,6 +4,7 @@ import { UGC_SERVICE_BASE_URL } from '@/const';
 import { client } from '../../client';
 import type {
   AdminAlmondDesignDto,
+  AdminAlmondTemplateDetailDto,
   AdminAlmondTemplateDto,
   AlmondTemplateCategoryDto,
   AlmondTemplateStatus,
@@ -15,6 +16,11 @@ const BASE = `${UGC_SERVICE_BASE_URL}/admin/almond-templates`;
 export const almondTemplatesClient = {
   list: async (): Promise<AdminAlmondTemplateDto[]> => {
     const response = await client.get(BASE);
+    return response.data;
+  },
+
+  get: async (id: string): Promise<AdminAlmondTemplateDetailDto> => {
+    const response = await client.get(`${BASE}/${id}`);
     return response.data;
   },
 
