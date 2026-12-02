@@ -17,6 +17,10 @@ jest.mock('../services/consolidation-shipment-reads', () => ({
 jest.mock('../services/sellmate-handed-over-shipments', () => ({
   loadSellmateShipmentIds: jest.fn(async () => new Set<string>()),
 }));
+// 새 보류 표시는 격리 DB 통합 스펙에서 확인한다
+jest.mock('../stock-hold/held-shipments', () => ({
+  loadHoldDetails: jest.fn(async () => new Map()),
+}));
 jest.mock('./short-pick-returns', () => ({
   ...jest.requireActual<typeof import('./short-pick-returns')>('./short-pick-returns'),
   loadShortPickReturns: jest.fn(async () => new Map()),

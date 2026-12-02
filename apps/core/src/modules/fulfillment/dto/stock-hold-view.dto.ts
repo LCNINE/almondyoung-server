@@ -1,0 +1,17 @@
+import { ApiProperty } from '@nestjs/swagger';
+
+export class AllocationExcludedViewDto {
+  @ApiProperty({ nullable: true }) reason: string | null;
+  @ApiProperty({ nullable: true }) at: string | null;
+}
+
+export class ShipHoldViewDto {
+  @ApiProperty({ nullable: true }) reason: string | null;
+  @ApiProperty({ nullable: true }) at: string | null;
+  @ApiProperty() until: string;
+}
+
+export class StockHoldViewDto {
+  @ApiProperty({ type: AllocationExcludedViewDto, nullable: true }) excluded: AllocationExcludedViewDto | null;
+  @ApiProperty({ type: ShipHoldViewDto, nullable: true }) shipHold: ShipHoldViewDto | null;
+}

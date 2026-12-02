@@ -35,6 +35,9 @@ import { BatchInventorySessionService } from './batch-inventory-session.service'
 import { BoxAllocationManager } from './box-allocation.manager';
 import { assembleBoxWithdrawal } from './__support__/box-withdrawal-wiring';
 import { seedHandedOverOrder } from './__support__/sellmate-handed-over-fixtures';
+import { wireAllocationTier } from '../allocation-tier/__support__/allocation-tier-wiring';
+import { AllocationExclusionManager } from '../stock-hold/allocation-exclusion.manager';
+import { addOrder, seedWorld } from '../stock-allocation/__support__/allocation-world';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -264,6 +267,174 @@ describeIfDb('OutboundBatchOrchestrator (DB integration)', () => {
       actor,
     );
   }
+
+  it('#1542 실제 배치 추가와 제외 명령은 같은 연결 묶음 잠금에서 직렬화된다', async () => {
+    const fixture = await committedFixture();
+    const batch = await createBatch(fixture.warehouseId);
+    const dbService = makeDbService(concurrentDb);
+    const tiers = wireAllocationTier(dbService, concurrentWired.allocationSettler, concurrentWired.workflowGate);
+    const exclusion = new AllocationExclusionManager(
+      new FulfillmentCommandService(dbService),
+      tiers.manager,
+      tiers.reader,
+      new AuditService(dbService),
+      concurrentWired.workflowGate,
+    );
+    const blocker = postgres(DATABASE_URL as string, { max: 1 });
+    const observer = postgres(DATABASE_URL as string, { max: 1 });
+    let release!: () => void;
+    let locked!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const ready = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holding = blocker.begin(async (tx) => {
+      const query = tx as unknown as postgres.Sql;
+      await query`SELECT id FROM fulfillment_order_items WHERE id = ${fixture.item.id} FOR UPDATE`;
+      locked();
+      await released;
+    });
+    let raced: Promise<PromiseSettledResult<unknown>[]> | undefined;
+
+    try {
+      await ready;
+      raced = Promise.allSettled([
+        services.batches.addShipment(batch.batchId, fixture.shipment.id, `batch-${randomUUID()}`, master),
+        exclusion.exclude(fixture.shipment.id, { reason: '격리 테스트' }, `exclude-${randomUUID()}`, master),
+      ]);
+      let waiters = 0;
+      for (let attempt = 0; attempt < 80; attempt += 1) {
+        const [row] = await observer`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+           WHERE datname = current_database()
+             AND pid <> pg_backend_pid()
+             AND wait_event_type = 'Lock'
+             AND query LIKE '%fulfillment_order_items%'
+        `;
+        waiters = row.n;
+        if (waiters >= 2) break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      expect(waiters).toBeGreaterThanOrEqual(2);
+      release();
+      await holding;
+      const [added, excluded] = await raced;
+      expect(added.status).toBe('fulfilled');
+      expect(excluded.status).toBe('rejected');
+      if (excluded.status === 'rejected') {
+        expect(excluded.reason).toMatchObject({ response: { reason: 'IN_PROGRESS' } });
+      }
+      const [item] = await db
+        .select({ tier: wmsTables.fulfillmentOrderItems.allocationTier })
+        .from(wmsTables.fulfillmentOrderItems)
+        .where(eq(wmsTables.fulfillmentOrderItems.id, fixture.item.id));
+      expect(item.tier).toBe('normal');
+    } finally {
+      release();
+      await holding.catch(() => undefined);
+      await raced?.catch(() => undefined);
+      await Promise.all([blocker.end(), observer.end()]);
+    }
+  });
+
+  it('#1542 제외가 먼저 끝나면 실제 배치 추가는 제외 상태로 거절되고 작업 항목을 만들지 않는다', async () => {
+    const { world, box, itemId } = await db.transaction(async (tx) => {
+      const world = await seedWorld(tx as DbTx, 1);
+      const box = await addOrder(tx as DbTx, wired, world, {
+        qty: 1,
+        discoveredAt: '2026-01-01T00:00:00Z',
+      });
+      const [item] = await tx
+        .select({ id: wmsTables.shipmentLines.fulfillmentOrderItemId })
+        .from(wmsTables.shipmentLines)
+        .where(eq(wmsTables.shipmentLines.id, box.lineId));
+      return { world, box, itemId: item.id };
+    });
+    const batch = await createBatch(world.warehouseId);
+    const dbService = makeDbService(concurrentDb);
+    const tiers = wireAllocationTier(dbService, concurrentWired.allocationSettler, concurrentWired.workflowGate);
+    const exclusion = new AllocationExclusionManager(
+      new FulfillmentCommandService(dbService),
+      tiers.manager,
+      tiers.reader,
+      new AuditService(dbService),
+      concurrentWired.workflowGate,
+    );
+    const blocker = postgres(DATABASE_URL as string, { max: 1 });
+    const observer = postgres(DATABASE_URL as string, { max: 1 });
+    let release!: () => void;
+    let locked!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const ready = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holding = blocker.begin(async (tx) => {
+      const query = tx as unknown as postgres.Sql;
+      await query`SELECT id FROM fulfillment_order_items WHERE id = ${itemId} FOR UPDATE`;
+      locked();
+      await released;
+    });
+    const waitFor = async (expected: number) => {
+      for (let attempt = 0; attempt < 80; attempt += 1) {
+        const [row] = await observer`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+           WHERE datname = current_database()
+             AND pid <> pg_backend_pid()
+             AND wait_event_type = 'Lock'
+             AND query LIKE '%fulfillment_order_items%'
+        `;
+        if (row.n >= expected) return;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      throw new Error(`기다리는 명령 ${expected}개를 확인하지 못함`);
+    };
+    let excludedResult: Promise<PromiseSettledResult<unknown>> | undefined;
+    let addedResult: Promise<PromiseSettledResult<unknown>> | undefined;
+
+    try {
+      await ready;
+      const excluding = exclusion.exclude(box.shipmentId, { reason: '격리 테스트' }, `exclude-${randomUUID()}`, master);
+      excludedResult = excluding.then(
+        (value): PromiseFulfilledResult<unknown> => ({ status: 'fulfilled', value }),
+        (reason: unknown): PromiseRejectedResult => ({ status: 'rejected', reason }),
+      );
+      await waitFor(1);
+      const adding = services.batches.addShipment(batch.batchId, box.shipmentId, `batch-${randomUUID()}`, master);
+      addedResult = adding.then(
+        (value): PromiseFulfilledResult<unknown> => ({ status: 'fulfilled', value }),
+        (reason: unknown): PromiseRejectedResult => ({ status: 'rejected', reason }),
+      );
+      await waitFor(2);
+      release();
+      const [excluded, added] = await Promise.all([excludedResult!, addedResult!]);
+      expect(excluded.status).toBe('fulfilled');
+      expect(added.status).toBe('rejected');
+      if (added.status === 'rejected') expect(conflictCode(added.reason)).toBe('SHIPMENT_STOCK_HOLD');
+
+      const [item] = await db
+        .select({
+          tier: wmsTables.fulfillmentOrderItems.allocationTier,
+          previousTier: wmsTables.fulfillmentOrderItems.allocationExcludePreviousTier,
+        })
+        .from(wmsTables.fulfillmentOrderItems)
+        .where(eq(wmsTables.fulfillmentOrderItems.id, itemId));
+      expect(item).toEqual({ tier: 'hold', previousTier: 'normal' });
+      const work = await db
+        .select({ id: wmsTables.outboundBatchWorkItems.id })
+        .from(wmsTables.outboundBatchWorkItems)
+        .where(eq(wmsTables.outboundBatchWorkItems.shipmentId, box.shipmentId));
+      expect(work).toHaveLength(0);
+    } finally {
+      release();
+      await holding.catch(() => undefined);
+      await Promise.all([excludedResult?.catch(() => undefined), addedResult?.catch(() => undefined)]);
+      await Promise.all([blocker.end(), observer.end()]);
+    }
+  });
 
   function conflictCode(error: unknown): string | undefined {
     if (!(error instanceof ConflictException)) return undefined;

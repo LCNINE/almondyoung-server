@@ -40,9 +40,11 @@ export class AllocationTierEditHandler implements OrderEditHandler<'allocation_t
         refusal: {
           code: 'ORDER_EDIT_BLOCKED',
           message:
-            seen.blocked === 'handed_over'
-              ? '셀메이트에 넘긴 주문은 순위를 바꿀 수 없습니다'
-              : '입점사 상자는 순위를 바꿀 수 없습니다',
+            seen.blocked === 'allocation_excluded'
+              ? '배정 제외를 해제한 뒤 순위를 바꿔 주세요'
+              : seen.blocked === 'handed_over'
+                ? '셀메이트에 넘긴 주문은 순위를 바꿀 수 없습니다'
+                : '입점사 상자는 순위를 바꿀 수 없습니다',
         },
       };
     }

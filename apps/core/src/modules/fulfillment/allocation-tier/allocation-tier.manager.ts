@@ -74,14 +74,13 @@ export class AllocationTierManager {
       async (trx) => {
         const itemIds = await this.reader.loadTargetIds(trx, dto);
         const seen = await this.reader.frame(trx, itemIds, dto.tier);
+        this.assertNotBlocked(seen);
         if (seen.requests.length === 0) {
           const response: AllocationTierResultDto = { changeId: null, changedItems: 0, gains: [], losses: [] };
           return dto.fulfillmentOrderId
             ? { response, resourceType: 'fulfillment_order', resourceId: dto.fulfillmentOrderId }
             : { response, resourceType: 'fulfillment_order_item', resourceId: itemIds[0] };
         }
-        this.assertNotBlocked(seen);
-
         const applied = await withAllocationLocks(
           trx,
           seen.keys,
@@ -146,6 +145,14 @@ export class AllocationTierManager {
   }
 
   private assertNotBlocked(frame: TierChangeFrame): void {
+    const excluded = frame.targets.filter((target) => target.excludedPreviousTier !== null);
+    if (excluded.length > 0) {
+      throw new AllocationTierBlockedError(
+        'allocation_excluded',
+        excluded.map((target) => target.id),
+      );
+    }
+
     const [first] = frame.preview.rejected;
     if (!first) return;
     const reason = frame.preview.rejected.some((entry) => entry.reason === 'handed_over')

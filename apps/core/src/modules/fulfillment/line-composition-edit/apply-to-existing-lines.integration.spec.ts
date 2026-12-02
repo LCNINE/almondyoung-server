@@ -2,10 +2,14 @@ import { randomUUID } from 'crypto';
 import { ConflictException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
+import { AuditService } from '../../inventory/shared/services/audit.service';
+import { wireAllocationTier } from '../allocation-tier/__support__/allocation-tier-wiring';
 import { inRollbackTx, makeDb, wireLogistics } from '../services/__support__';
 import { ambientDbService } from '../services/__support__/simple-outbound-wiring';
+import { FulfillmentCommandService } from '../services/fulfillment-command.service';
 import { boxLinesOf, seedOrderWithDraftBox } from '../draft-box/__support__/draft-box-fixtures';
 import { seedDirectSupplier } from '../order-progress/__support__/order-progress.fixtures';
+import { AllocationExclusionManager } from '../stock-hold/allocation-exclusion.manager';
 import { wireLineCompositionEdit } from './__support__/line-composition-edit-wiring';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -16,6 +20,18 @@ function wire(tx: DbTx) {
   const dbService = ambientDbService(tx);
   const logistics = wireLogistics(dbService);
   return { logistics, edit: wireLineCompositionEdit(dbService, logistics) };
+}
+
+function exclusionOf(tx: DbTx, w: ReturnType<typeof wire>) {
+  const dbService = ambientDbService(tx);
+  const tiers = wireAllocationTier(dbService, w.logistics.allocationSettler, w.logistics.workflowGate);
+  return new AllocationExclusionManager(
+    new FulfillmentCommandService(dbService),
+    tiers.manager,
+    tiers.reader,
+    new AuditService(dbService),
+    w.logistics.workflowGate,
+  );
 }
 
 describeIfDb('기존 출고에도 적용 (#1063 스펙 §7.2)', () => {
@@ -99,6 +115,257 @@ describeIfDb('기존 출고에도 적용 (#1063 스펙 §7.2)', () => {
           { reason: 'same', count: 1 },
         ],
       });
+    });
+  });
+
+  it('배정 제외 뒤 매칭 구성을 기존 출고에 적용해도 새 항목의 제외 표지와 예약 0을 지키고 해제한다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = wire(tx);
+      const exclusion = exclusionOf(tx, w);
+      const holdActor = { ...actor, roles: ['master'] };
+      const fx = await seedOrderWithDraftBox(tx, w.logistics, {
+        lines: [{ quantity: 1, qtyPerUnits: [1] }],
+        spareSkus: 1,
+      });
+      const [oldSku] = fx.skuIdsByLine[0];
+      const [newSku] = fx.spareSkuIds;
+
+      await exclusion.exclude(fx.shipmentId, { reason: 'CS 확인' }, `exclude-${randomUUID()}`, holdActor, tx);
+
+      const [oldBefore] = await tx
+        .select({
+          previousTier: wmsTables.fulfillmentOrderItems.allocationExcludePreviousTier,
+          reason: wmsTables.fulfillmentOrderItems.allocationExcludeReason,
+          excludedAt: wmsTables.fulfillmentOrderItems.allocationExcludedAt,
+        })
+        .from(wmsTables.fulfillmentOrderItems)
+        .where(eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, fx.fulfillmentOrderId));
+      expect(oldBefore).toMatchObject({ previousTier: 'normal', reason: 'CS 확인' });
+      expect(oldBefore.excludedAt).not.toBeNull();
+      expect(await boxLinesOf(tx, fx.shipmentId)).toMatchObject([{ skuId: oldSku, reservedQty: 0 }]);
+
+      const [matching] = await tx
+        .select({ id: wmsTables.productMatchings.id })
+        .from(wmsTables.productMatchings)
+        .where(eq(wmsTables.productMatchings.variantId, fx.variantIds[0]));
+      await tx
+        .update(wmsTables.productVariantSkuLinks)
+        .set({ skuId: newSku })
+        .where(eq(wmsTables.productVariantSkuLinks.productMatchingId, matching.id));
+
+      expect(await w.edit.manager.applyToExistingLines(fx.variantIds[0], actor, tx)).toEqual({
+        changed: 1,
+        skipped: [],
+      });
+
+      const item = wmsTables.fulfillmentOrderItems;
+      const afterApply = await tx
+        .select({
+          skuId: item.skuId,
+          qty: item.qty,
+          tier: item.allocationTier,
+          previousTier: item.allocationExcludePreviousTier,
+          reason: item.allocationExcludeReason,
+          excludedAt: item.allocationExcludedAt,
+        })
+        .from(item)
+        .where(eq(item.fulfillmentOrderId, fx.fulfillmentOrderId));
+      expect(afterApply).toHaveLength(2);
+      expect(afterApply).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ skuId: oldSku, qty: 0, tier: 'hold', previousTier: 'normal' }),
+          expect.objectContaining({ skuId: newSku, qty: 1, tier: 'hold', previousTier: 'normal' }),
+        ]),
+      );
+      expect(afterApply.every((row) => row.reason === oldBefore.reason)).toBe(true);
+      expect(afterApply.every((row) => row.excludedAt?.getTime() === oldBefore.excludedAt?.getTime())).toBe(true);
+      expect(await boxLinesOf(tx, fx.shipmentId)).toMatchObject([{ skuId: newSku, reservedQty: 0 }]);
+
+      await exclusion.cancel(fx.shipmentId, { reason: '확인 완료' }, `cancel-${randomUUID()}`, holdActor, tx);
+
+      const afterCancel = await tx
+        .select({
+          skuId: item.skuId,
+          tier: item.allocationTier,
+          previousTier: item.allocationExcludePreviousTier,
+          reason: item.allocationExcludeReason,
+          excludedAt: item.allocationExcludedAt,
+        })
+        .from(item)
+        .where(eq(item.fulfillmentOrderId, fx.fulfillmentOrderId));
+      expect(afterCancel).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ skuId: oldSku, previousTier: null, reason: null, excludedAt: null }),
+          expect.objectContaining({
+            skuId: newSku,
+            tier: 'normal',
+            previousTier: null,
+            reason: null,
+            excludedAt: null,
+          }),
+        ]),
+      );
+      expect(await boxLinesOf(tx, fx.shipmentId)).toMatchObject([{ skuId: newSku, reservedQty: 1 }]);
+    });
+  });
+
+  it('제외된 SKU 항목을 다른 SKU로 바꿨다가 되살려도 표지와 예약 0을 지킨다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = wire(tx);
+      const exclusion = exclusionOf(tx, w);
+      const holdActor = { ...actor, roles: ['master'] };
+      const fx = await seedOrderWithDraftBox(tx, w.logistics, {
+        lines: [{ quantity: 1, qtyPerUnits: [1] }],
+        spareSkus: 1,
+      });
+      const [oldSku] = fx.skuIdsByLine[0];
+      const [newSku] = fx.spareSkuIds;
+      const item = wmsTables.fulfillmentOrderItems;
+      const [initial] = await tx
+        .select({ id: item.id })
+        .from(item)
+        .where(eq(item.fulfillmentOrderId, fx.fulfillmentOrderId));
+      const [matching] = await tx
+        .select({ id: wmsTables.productMatchings.id })
+        .from(wmsTables.productMatchings)
+        .where(eq(wmsTables.productMatchings.variantId, fx.variantIds[0]));
+
+      await exclusion.exclude(fx.shipmentId, { reason: 'CS 확인' }, `exclude-${randomUUID()}`, holdActor, tx);
+      await tx
+        .update(wmsTables.productVariantSkuLinks)
+        .set({ skuId: newSku })
+        .where(eq(wmsTables.productVariantSkuLinks.productMatchingId, matching.id));
+      expect(await w.edit.manager.applyToExistingLines(fx.variantIds[0], actor, tx)).toEqual({
+        changed: 1,
+        skipped: [],
+      });
+
+      await tx
+        .update(wmsTables.productVariantSkuLinks)
+        .set({ skuId: oldSku })
+        .where(eq(wmsTables.productVariantSkuLinks.productMatchingId, matching.id));
+      expect(await w.edit.manager.applyToExistingLines(fx.variantIds[0], actor, tx)).toEqual({
+        changed: 1,
+        skipped: [],
+      });
+
+      const revived = await tx
+        .select({
+          id: item.id,
+          skuId: item.skuId,
+          qty: item.qty,
+          tier: item.allocationTier,
+          previousTier: item.allocationExcludePreviousTier,
+          reason: item.allocationExcludeReason,
+          excludedAt: item.allocationExcludedAt,
+        })
+        .from(item)
+        .where(eq(item.fulfillmentOrderId, fx.fulfillmentOrderId));
+      expect(revived).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: initial.id, skuId: oldSku, qty: 1, tier: 'hold', previousTier: 'normal' }),
+          expect.objectContaining({ skuId: newSku, qty: 0, tier: 'hold', previousTier: 'normal' }),
+        ]),
+      );
+      expect(revived.every((row) => row.reason === 'CS 확인' && row.excludedAt !== null)).toBe(true);
+      expect(await boxLinesOf(tx, fx.shipmentId)).toMatchObject([{ skuId: oldSku, reservedQty: 0 }]);
+
+      await exclusion.cancel(fx.shipmentId, { reason: '확인 완료' }, `cancel-${randomUUID()}`, holdActor, tx);
+
+      const afterCancel = await tx
+        .select({
+          skuId: item.skuId,
+          tier: item.allocationTier,
+          previousTier: item.allocationExcludePreviousTier,
+          reason: item.allocationExcludeReason,
+          excludedAt: item.allocationExcludedAt,
+        })
+        .from(item)
+        .where(eq(item.fulfillmentOrderId, fx.fulfillmentOrderId));
+      expect(
+        afterCancel.every((row) => row.previousTier === null && row.reason === null && row.excludedAt === null),
+      ).toBe(true);
+      expect(afterCancel.find((row) => row.skuId === oldSku)?.tier).toBe('normal');
+      expect(await boxLinesOf(tx, fx.shipmentId)).toMatchObject([{ skuId: oldSku, reservedQty: 1 }]);
+    });
+  });
+
+  it('제외 표지가 섞인 두 SKU의 대체는 409로 롤백하고 표지를 맞춘 뒤 재적용할 수 있다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = wire(tx);
+      const exclusion = exclusionOf(tx, w);
+      const holdActor = { ...actor, roles: ['master'] };
+      const fx = await seedOrderWithDraftBox(tx, w.logistics, {
+        lines: [{ quantity: 1, qtyPerUnits: [1, 1] }],
+        spareSkus: 1,
+      });
+      const [firstSku, secondSku] = fx.skuIdsByLine[0];
+      const [newSku] = fx.spareSkuIds;
+      const item = wmsTables.fulfillmentOrderItems;
+
+      await exclusion.exclude(fx.shipmentId, { reason: 'CS 확인' }, `exclude-${randomUUID()}`, holdActor, tx);
+      const [marked] = await tx
+        .select({
+          previousTier: item.allocationExcludePreviousTier,
+          reason: item.allocationExcludeReason,
+          excludedAt: item.allocationExcludedAt,
+        })
+        .from(item)
+        .where(eq(item.skuId, firstSku));
+      await tx
+        .update(item)
+        .set({ allocationExcludePreviousTier: null, allocationExcludeReason: null, allocationExcludedAt: null })
+        .where(eq(item.skuId, secondSku));
+
+      const [matching] = await tx
+        .select({ id: wmsTables.productMatchings.id })
+        .from(wmsTables.productMatchings)
+        .where(eq(wmsTables.productMatchings.variantId, fx.variantIds[0]));
+      await tx
+        .delete(wmsTables.productVariantSkuLinks)
+        .where(eq(wmsTables.productVariantSkuLinks.productMatchingId, matching.id));
+      await tx.insert(wmsTables.productVariantSkuLinks).values({
+        productMatchingId: matching.id,
+        skuId: newSku,
+        quantity: 1,
+      });
+      const before = await boxLinesOf(tx, fx.shipmentId);
+
+      await expect(w.edit.manager.applyToExistingLines(fx.variantIds[0], actor, tx)).rejects.toMatchObject({
+        response: { code: 'ALLOCATION_EXCLUSION_LINEAGE_AMBIGUOUS' },
+        status: 409,
+      });
+      expect(await boxLinesOf(tx, fx.shipmentId)).toEqual(before);
+      expect(
+        await tx.select({ id: item.id }).from(item).where(eq(item.fulfillmentOrderId, fx.fulfillmentOrderId)),
+      ).toHaveLength(2);
+
+      await tx
+        .update(item)
+        .set({
+          allocationExcludePreviousTier: 'priority',
+          allocationExcludeReason: marked.reason,
+          allocationExcludedAt: marked.excludedAt,
+        })
+        .where(eq(item.skuId, secondSku));
+      await expect(w.edit.manager.applyToExistingLines(fx.variantIds[0], actor, tx)).rejects.toMatchObject({
+        response: { code: 'ALLOCATION_EXCLUSION_LINEAGE_AMBIGUOUS' },
+        status: 409,
+      });
+      expect(await boxLinesOf(tx, fx.shipmentId)).toEqual(before);
+
+      await tx
+        .update(item)
+        .set({ allocationExcludePreviousTier: marked.previousTier })
+        .where(eq(item.skuId, secondSku));
+      expect(await w.edit.manager.applyToExistingLines(fx.variantIds[0], actor, tx)).toEqual({
+        changed: 1,
+        skipped: [],
+      });
+      expect(await boxLinesOf(tx, fx.shipmentId)).toMatchObject([{ skuId: newSku, reservedQty: 0 }]);
+
+      await exclusion.cancel(fx.shipmentId, { reason: '확인 완료' }, `cancel-${randomUUID()}`, holdActor, tx);
+      expect(await boxLinesOf(tx, fx.shipmentId)).toMatchObject([{ skuId: newSku, reservedQty: 1 }]);
     });
   });
 

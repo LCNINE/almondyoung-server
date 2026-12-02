@@ -27,6 +27,8 @@ describe('classifyPreparation', () => {
 
   it.each<{ name: string; facts: Partial<PreparationFacts>; expected: PreparationBucket | null }>([
     { name: '전량 예약되고 정보가 완전하면 ready', facts: {}, expected: 'ready' },
+    { name: '배정 제외는 예약 수량과 무관하게 held', facts: { held: true }, expected: 'held' },
+    { name: 'planned 발송 보류도 resume 대신 held', facts: { status: 'planned', held: true }, expected: 'held' },
     {
       name: '준비 완료된 합포장 그룹이면 mergeable',
       facts: { consolidationPeerLines: [[{ qty: 1, confirmedQty: 1 }]] },

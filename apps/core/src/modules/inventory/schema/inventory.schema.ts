@@ -2443,6 +2443,10 @@ export const fulfillmentOrders = pgTable(
     // 출고 관련 필드들 (batchId 는 Task 25 contract 에서 제거 — FO↔batch 링크 은퇴, batch 단위는 shipment)
     fulfillmentMode: fulfillmentModeEnum('fulfillment_mode'),
     priority: taskPriorityEnum('priority').notNull().default('normal'),
+    // 발송 보류는 재고 배정 순위와 독립이다. 과거 시각은 감사 이력에 남고, 읽을 때 현재 시각으로 효력을 판정한다.
+    shipHoldUntil: timestamp('ship_hold_until', { withTimezone: true }),
+    shipHoldReason: varchar('ship_hold_reason', { length: 500 }),
+    shipHoldSetAt: timestamp('ship_hold_set_at', { withTimezone: true }),
 
     // 수량 관련 필드들
     totalItems: integer('total_items').notNull().default(0),
@@ -3724,6 +3728,10 @@ export const fulfillmentOrderItems = pgTable(
     status: varchar('status', { length: 32 }).notNull().default('pending'),
     // 재고 배정 순위 — priority(우선) · normal(보통) · low(후순위) · hold(보류)
     allocationTier: varchar('allocation_tier', { length: 16 }).$type<AllocationTier>().notNull().default('normal'),
+    // #1542 제외만 구별한다. 기존 `hold` 등급을 제외로 오인하지 않고, 풀 때 이전 등급으로 돌린다.
+    allocationExcludePreviousTier: varchar('allocation_exclude_previous_tier', { length: 16 }).$type<AllocationTier>(),
+    allocationExcludeReason: varchar('allocation_exclude_reason', { length: 500 }),
+    allocationExcludedAt: timestamp('allocation_excluded_at', { withTimezone: true }),
 
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -3732,6 +3740,10 @@ export const fulfillmentOrderItems = pgTable(
     ckAllocationTier: check(
       'ck_fulfillment_order_items_allocation_tier',
       sql`${t.allocationTier} IN ('priority', 'normal', 'low', 'hold')`,
+    ),
+    ckAllocationExcludePriorTier: check(
+      'ck_fulfillment_order_items_allocation_exclude_prior_tier',
+      sql`(${t.allocationExcludePreviousTier} IS NULL AND ${t.allocationExcludedAt} IS NULL AND ${t.allocationExcludeReason} IS NULL) OR (${t.allocationExcludePreviousTier} IS NOT NULL AND ${t.allocationExcludePreviousTier} IN ('priority', 'normal', 'low') AND ${t.allocationTier} = 'hold' AND ${t.allocationExcludedAt} IS NOT NULL AND ${t.allocationExcludeReason} IS NOT NULL AND btrim(${t.allocationExcludeReason}) <> '')`,
     ),
     idxFulfillmentOrder: index('idx_fulfillment_order_items_fo').on(t.fulfillmentOrderId),
     idxSalesOrder: index('idx_fulfillment_order_items_so').on(t.salesOrderId),

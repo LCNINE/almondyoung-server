@@ -30,6 +30,7 @@ import { describeStartBlockers, dispatchBlocker } from '../picking/allocation/al
 import { StartBlocker } from '../picking/allocation/allocation.types';
 import { AuditService } from '../../inventory/shared/services/audit.service';
 import { loadSellmateShipmentIds } from './sellmate-handed-over-shipments';
+import { loadHeldShipmentIds } from '../stock-hold/held-shipments';
 import { canonicalFulfillmentRequestHash, FulfillmentCommandService } from './fulfillment-command.service';
 import { FulfillmentInvariantService } from './fulfillment-invariant.service';
 import { FulfillmentWorkflowGate } from './fulfillment-workflow-gate.service';
@@ -1243,6 +1244,13 @@ export class OutboundBatchOrchestrator {
   ): Promise<void> {
     const shipment = aggregate.shipment;
     warehouseIdOf(shipment);
+    const held = (await loadHeldShipmentIds(tx, [shipment.id])).get(shipment.id);
+    if (held) {
+      throw this.conflict(
+        'SHIPMENT_STOCK_HOLD',
+        `Shipment ${shipment.id} is ${held === 'excluded' ? 'excluded from allocation' : 'on shipping hold'}`,
+      );
+    }
     if (shipment.status !== 'planned') {
       throw this.conflict('SHIPMENT_NOT_PLANNED', `Shipment ${shipment.id} must be Planned before batching`);
     }

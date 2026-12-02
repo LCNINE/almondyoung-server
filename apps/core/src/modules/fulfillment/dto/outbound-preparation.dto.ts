@@ -4,6 +4,7 @@ import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsUUID, Matches, Min } from 'class-validator';
 import { PREPARATION_BUCKETS, PreparationBucket } from '../outbound-preparation/outbound-preparation-classify';
 import { ShipmentSplitShareDto } from './consolidation.dto';
+import { StockHoldViewDto } from './stock-hold-view.dto';
 
 export class OutboundPreparationQueryDto {
   @IsUUID()
@@ -151,6 +152,8 @@ export class PreparationRecipientDto {
 
 export class PreparationShipmentDto {
   shipmentId: string;
+  status: 'draft' | 'planned';
+  stockHold?: StockHoldViewDto;
   orderNos: string[];
   // 상자에 든 판매 주문 수. 둘 이상이면 합포장이라 «있는 것만 먼저 보내기»를 거절한다
   orderCount: number;
