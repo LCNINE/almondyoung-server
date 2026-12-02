@@ -404,6 +404,7 @@ const PRODUCT_USAGE: Record<PrintKind, string> = {
   window: '유리창 안쪽에 붙여요.',
   menu: '세워 두거나 벽·유리에 붙여 써요.',
   invitation: '봉투에 넣어 손님께 보내거나 직접 건네요.',
+  leaflet: '메뉴판 속지로 끼우거나 벽에 붙여 써요.',
 };
 
 const unique = (values: string[]): string => [...new Set(values)].join(' / ');

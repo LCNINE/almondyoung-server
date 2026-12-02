@@ -12,6 +12,7 @@ export const CUSTOMER_FILE_EXTENSIONS: Partial<
   mini: ["ai", "eps"],
   menu: ["ai", "eps"],
   invitation: ["pdf", "ai", "eps"],
+  leaflet: ["pdf", "ai", "eps"],
 }
 
 export const CUSTOMER_FILE_MAX_BYTES = 300 * 1024 * 1024

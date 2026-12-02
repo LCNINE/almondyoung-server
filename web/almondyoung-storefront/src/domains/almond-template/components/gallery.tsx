@@ -44,6 +44,7 @@ const GROUPS = [
       "diploma",
       "nail",
       "invitation",
+      "leaflet",
     ],
   },
   { id: "sign", label: "배너·현수막", kinds: ["pet", "mini", "window"] },
@@ -52,7 +53,7 @@ const GROUPS = [
     label: "카드·인쇄물",
     kinds: ["card", "bizcard", "nail", "invitation"],
   },
-  { id: "board", label: "메뉴판·수료증", kinds: ["menu", "diploma"] },
+  { id: "board", label: "메뉴판·수료증", kinds: ["menu", "leaflet", "diploma"] },
 ] as const
 
 const PAGE_SIZE = 18
@@ -76,6 +77,7 @@ const COLUMNS: Record<PrintKind | "default", string> = {
   menu: "grid-cols-1 md:grid-cols-4",
   diploma: "grid-cols-1 md:grid-cols-4",
   invitation: "grid-cols-2 px-[14px] md:grid-cols-5 md:px-0",
+  leaflet: "grid-cols-1 md:grid-cols-4",
   default: "grid-cols-1 md:grid-cols-4",
 }
 
@@ -90,6 +92,7 @@ const MASONRY_COLUMNS: Record<PrintKind | "default", string> = {
   menu: "columns-1 md:columns-4",
   diploma: "columns-1 md:columns-4",
   invitation: "columns-2 px-[14px] md:columns-5 md:px-0",
+  leaflet: "columns-1 md:columns-4",
   default: "columns-1 md:columns-4",
 }
 
@@ -103,6 +106,7 @@ const SHORT_NAMES: Record<PrintKind, string> = {
   menu: "메뉴판",
   diploma: "수료증",
   invitation: "청첩장",
+  leaflet: "종이 메뉴·포스터",
 }
 
 function groupFor(kind: PrintKind) {

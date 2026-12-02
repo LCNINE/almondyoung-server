@@ -22,6 +22,7 @@ const TABS: { id: string; label: string; kinds: PrintKind[] }[] = [
       "menu",
       "diploma",
       "invitation",
+      "leaflet",
     ],
   },
   { id: "sign", label: "배너·현수막", kinds: ["pet", "mini", "window"] },
@@ -30,7 +31,7 @@ const TABS: { id: string; label: string; kinds: PrintKind[] }[] = [
     label: "카드·인쇄물",
     kinds: ["card", "bizcard", "nail", "invitation"],
   },
-  { id: "board", label: "메뉴판·수료증", kinds: ["menu", "diploma"] },
+  { id: "board", label: "메뉴판·수료증", kinds: ["menu", "leaflet", "diploma"] },
 ]
 
 const STEPS = [

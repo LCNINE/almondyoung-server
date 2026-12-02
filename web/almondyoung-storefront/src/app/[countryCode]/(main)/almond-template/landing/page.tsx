@@ -35,6 +35,7 @@ const FALLBACK_DESCRIPTIONS: Record<PrintKind, string> = {
   menu: "시술 메뉴와 가격을 깔끔하게",
   diploma: "교육 수료를 증명하는 디플로마",
   invitation: "소중한 날을 알리는 청첩장·초대장",
+  leaflet: "메뉴판 속지와 매장 포스터를 종이로",
 }
 
 const FALLBACK_ORDER: PrintKind[] = [
@@ -47,6 +48,7 @@ const FALLBACK_ORDER: PrintKind[] = [
   "menu",
   "diploma",
   "invitation",
+  "leaflet",
 ]
 
 const isPrintKind = (kind: string): kind is PrintKind => kind in PRINT_SPECS
