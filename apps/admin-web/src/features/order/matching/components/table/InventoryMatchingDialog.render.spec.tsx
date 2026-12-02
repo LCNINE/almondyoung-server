@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { randomUUID } from 'node:crypto';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { OrderLineDto } from '@/lib/types/dto/orders';
 import { InventoryMatchingDialog } from './InventoryMatchingDialog';
 
@@ -97,6 +97,9 @@ it('수동 매칭의 SKU 검색은 유지하고 무동작 견본 버튼은 보�
   expect(screen.getByTestId('sku-search-panel').textContent).toBe(
     '검색할 상품'
   );
+  expect(
+    within(screen.getByText('판매 상품').nextElementSibling as HTMLElement).queryByRole('button')
+  ).toBeNull();
   expect(
     screen.queryByRole('button', { name: '젤로젤로 필요오프 베이스젤' })
   ).toBeNull();
