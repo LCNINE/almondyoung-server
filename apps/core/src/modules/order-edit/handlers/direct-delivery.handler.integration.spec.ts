@@ -342,6 +342,60 @@ describeIfDb('DirectDeliveryEditHandler', () => {
     });
   });
 
+  it("takes only this order's lines from a consolidated box when no moves are given", async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { world, box, supplierId } = await seedBox(tx, wired, 2);
+      const foreign: Box = await addOrder(tx, wired, world, { qty: 1, discoveredAt: '2026-01-02T00:00:00Z' });
+      await tx
+        .update(wmsTables.shipmentLines)
+        .set({ shipmentId: box.shipmentId })
+        .where(eq(wmsTables.shipmentLines.id, foreign.lineId));
+      const edit = { kind: 'direct_delivery' as const, shipmentId: box.shipmentId, supplierId };
+      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      expect(seen.allowed).toBe(true);
+      expect(seen.effects.map((e) => e.text)).toContain('함께 담긴 다른 주문의 상품은 창고에 남습니다');
+      await manager.apply(
+        { salesOrderId: box.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        'k-dd-consolidated',
+        MASTER,
+        tx,
+      );
+      const mine = await liveBoxesOfOrder(tx, box.salesOrderId);
+      expect(mine.filter((b) => b.supplierId === supplierId && b.status !== 'superseded')).toHaveLength(1);
+      const theirs = (await liveBoxesOfOrder(tx, foreign.salesOrderId)).filter((b) => b.status !== 'superseded');
+      expect(theirs).toEqual([expect.objectContaining({ supplierId: null, status: 'draft' })]);
+      expect(await amendmentsOf(tx, foreign.salesOrderId)).toHaveLength(0);
+      const [row] = await amendmentsOf(tx, box.salesOrderId);
+      expect(row.deltas).toEqual([
+        expect.objectContaining({ type: 'direct_delivery', splitOperationId: expect.any(String) }),
+      ]);
+    });
+  });
+
+  it('refuses duplicate moves even when they would cover the box', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { box, supplierId } = await seedBox(tx, wired, 2);
+      const seen = await manager.preview(
+        box.salesOrderId,
+        {
+          kind: 'direct_delivery',
+          shipmentId: box.shipmentId,
+          supplierId,
+          moves: [
+            { shipmentLineId: box.lineId, qty: 2 },
+            { shipmentLineId: box.lineId, qty: 2 },
+          ],
+        },
+        tx,
+      );
+      expect(seen.allowed).toBe(false);
+      expect(seen.refusal).toMatchObject({ code: 'ORDER_EDIT_BLOCKED', message: '같은 줄을 두 번 골랐습니다' });
+      expect((await boxOf(tx, box.shipmentId)).status).toBe('draft');
+    });
+  });
+
   it('refuses an incomplete recipient', async () => {
     await inRollbackTx(db, async (tx) => {
       const { wired, manager } = wire(tx);

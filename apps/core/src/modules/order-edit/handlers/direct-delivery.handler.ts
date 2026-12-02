@@ -24,11 +24,29 @@ import { moveRefusal, sumBySku } from './shipment-moves';
 
 type DirectEdit = OrderEditInputOf<'direct_delivery'>;
 
-/** `moves` 가 상자의 모든 줄을 전량 덮으면 상자째다 — `moves` 가 없는 것과 같다 */
-function coversWholeBox(lines: ShipmentLineView[], moves: ShipmentMoveInput[] | undefined): boolean {
-  if (!moves || moves.length === 0) return true;
-  const qtyByLine = new Map(moves.map((move) => [move.shipmentLineId, move.qty]));
-  return lines.every((line) => qtyByLine.get(line.id) === line.qty);
+type HandoverPlan = { refusal: OrderEditRefusal } | { refusal: null; whole: boolean; moves: ShipmentMoveInput[] };
+
+/**
+ * 무엇을 넘기는가 — 먼저 고른 줄을 검증한 뒤에야 «상자째»로 판정한다.
+ * `moves` 가 있으면 줄 고르기 판정을 먼저 거치고, 전량이 상자를 다 덮으면(= «남는 것 없음» 거절이 나는 경우) 상자째와 같다.
+ * `moves` 가 없으면 상자의 모든 줄이 이 주문 것일 때만 상자째이고, 다른 주문 줄이 함께 담겼으면 이 주문의 줄 전량을 고른 것으로 본다.
+ */
+function planHandover(
+  lines: ShipmentLineView[],
+  salesOrderId: string,
+  given: ShipmentMoveInput[] | undefined,
+): HandoverPlan {
+  const explicit = given !== undefined && given.length > 0;
+  const moves = explicit
+    ? given
+    : lines
+        .filter((line) => line.salesOrderId === salesOrderId)
+        .map((line) => ({ shipmentLineId: line.id, qty: line.qty }));
+  const refusal = moveRefusal(lines, salesOrderId, moves, { supplierBox: false });
+  if (refusal === null) return { refusal: null, whole: false, moves };
+  // 고른 줄이 상자의 모든 줄을 전량 덮는다 — 앞선 판정(중복·남의 줄·수량)은 모두 통과한 뒤다
+  if (refusal.code === 'ORDER_EDIT_NOTHING_TO_CHANGE') return { refusal: null, whole: true, moves: [] };
+  return { refusal };
 }
 
 /** 편집 «직배로 넘기기» — 상자째 또는 고른 줄만 공급처가 고객에게 바로 보내게 한다(나누기 → 넘기기, 한 트랜잭션) */
@@ -60,14 +78,10 @@ export class DirectDeliveryEditHandler implements OrderEditHandler<'direct_deliv
     if (blocked) return { refusal: blocked };
 
     const lines = await this.targets.linesOfShipment(tx, edit.shipmentId);
-    const whole = coversWholeBox(lines, edit.moves);
-    const moves = whole ? [] : (edit.moves ?? []);
-    if (!whole) {
-      const refusal = moveRefusal(lines, salesOrderId, moves, { supplierBox: false });
-      if (refusal) return { refusal };
-    } else if (edit.moves && edit.moves.length > 0 && lines.some((line) => line.salesOrderId !== salesOrderId)) {
-      return foreignLine();
-    }
+    const plan = planHandover(lines, salesOrderId, edit.moves);
+    if (plan.refusal) return { refusal: plan.refusal };
+    const { whole, moves } = plan;
+    const withOthers = !whole && !(edit.moves && edit.moves.length > 0);
 
     const byId = new Map(lines.map((line) => [line.id, line]));
     const picked = whole
@@ -93,6 +107,7 @@ export class DirectDeliveryEditHandler implements OrderEditHandler<'direct_deliv
       })),
       ...stays.map((row) => ({ text: `창고에 남는 것: ${code(row.skuId)} ${row.qty}개`, tone: 'neutral' as const })),
     ];
+    if (withOthers) effects.push({ text: '함께 담긴 다른 주문의 상품은 창고에 남습니다', tone: 'neutral' });
     // 줄 일부만 넘기면 그 줄의 잡은 재고 중 넘기는 수량만큼이 풀린다
     const released = picked.reduce((sum, { line, qty }) => sum + Math.min(line.reservedQty, qty), 0);
     if (released > 0) {
@@ -119,7 +134,9 @@ export class DirectDeliveryEditHandler implements OrderEditHandler<'direct_deliv
     const seen = await this.preview(tx, ctx.salesOrderId, edit);
     if (seen.refusal) throw new Error('order edit target vanished between preview and apply');
     const lines = await this.targets.linesOfShipment(tx, edit.shipmentId);
-    const whole = coversWholeBox(lines, edit.moves);
+    const plan = planHandover(lines, ctx.salesOrderId, edit.moves);
+    if (plan.refusal) throw new Error('order edit target vanished between preview and apply');
+    const { whole } = plan;
     const byId = new Map<string, ShipmentLineView>(lines.map((line) => [line.id, line]));
     const actor = ctx.actor;
 
@@ -129,7 +146,7 @@ export class DirectDeliveryEditHandler implements OrderEditHandler<'direct_deliv
     const [sourceVersion] = await this.targets.shipmentVersions(tx, [edit.shipmentId]);
     let manifestVersion = sourceVersion.manifestVersion;
     if (!whole) {
-      const moves = (edit.moves ?? []).map((move) => {
+      const moves = plan.moves.map((move) => {
         const line = byId.get(move.shipmentLineId);
         if (!line) throw new Error('order edit target vanished between preview and apply');
         return { shipmentLineId: move.shipmentLineId, qty: move.qty, expectedLineVersion: line.lineVersion };
@@ -150,7 +167,7 @@ export class DirectDeliveryEditHandler implements OrderEditHandler<'direct_deliv
       targetShipmentId = split.target.shipmentId;
       manifestVersion = split.target.manifestVersion;
       splitOperationId = split.operationId;
-      movedSource = (edit.moves ?? []).flatMap((move) => {
+      movedSource = plan.moves.flatMap((move) => {
         const line = byId.get(move.shipmentLineId);
         return line ? [{ skuId: line.skuId, qty: move.qty }] : [];
       });
@@ -196,10 +213,6 @@ export class DirectDeliveryEditHandler implements OrderEditHandler<'direct_deliv
       amendmentId: null,
     };
   }
-}
-
-function foreignLine(): { refusal: OrderEditRefusal } {
-  return { refusal: { code: 'ORDER_EDIT_TARGET_NOT_IN_ORDER', message: '이 주문의 상자 줄이 아닙니다' } };
 }
 
 function compareById(a: (string | number)[], b: (string | number)[]): number {
