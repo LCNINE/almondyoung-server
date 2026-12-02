@@ -108,6 +108,13 @@ export function almondTemplateEditorUrl(
   return `${base}/${country}/almond-template?${params.toString()}`;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// 게시 페이지 주소의 id 는 그대로 ugc 경로에 붙으므로 UUID 가 아니면 부르지 않는다
+export function isAlmondTemplateId(value: string): boolean {
+  return UUID.test(value);
+}
+
 export function almondTemplatePublishPath(templateId: string): string {
   return `/mall/almond-templates/${encodeURIComponent(templateId)}/publish`;
 }

@@ -546,6 +546,9 @@ export function setup(infra: SharedInfra) {
     UGC_INTERNAL_KEY: ugcInternalKey.value,
     FILE_SERVICE_URL: url('file'),
     FILE_SERVICE_INTERNAL_KEY: fileServiceInternalKey.value,
+    // 아몬드템플릿을 상품에 연결하기 전에 core 연결표에서 그 템플릿으로 게시한 상품인지 묻는다
+    CORE_SERVICE_URL: url('core'),
+    CORE_INTERNAL_KEY: coreInternalKey.value,
     // 역할별 권한 사본을 user-service 에서 받는다(@app/authorization PermissionModule).
     USER_SERVICE_URL: idpUserServiceUrl,
     USER_SERVICE_INTERNAL_KEY: idpUserServiceInternalKey,

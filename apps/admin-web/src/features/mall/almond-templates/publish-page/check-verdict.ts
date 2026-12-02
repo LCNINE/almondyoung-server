@@ -146,14 +146,26 @@ export function checkVerdict(input: {
 export const DESIGN_CHANGED = '디자인이 바뀌었어요. 다시 검사해 주세요.';
 export const WOWPRESS_UNCHECKED =
   '와우프레스 정보를 확인하지 못했어요. 다시 검사해 주세요.';
+export const ALREADY_PUBLISHED = '이미 게시한 템플릿이에요.';
 
 export type FreshGate = { allow: true } | { allow: false; reason: string };
 
-// 게시·연결 직전에 방금 다시 읽은 템플릿으로 한 번 더 막는다. 화면의 검사 결과는 다른 탭 저장으로 낡을 수 있다
+// 게시 직전에 방금 다시 읽은 템플릿으로 한 번 더 막는다. 화면의 검사 결과는 다른 탭 저장으로 낡을 수 있다.
+// 검사를 통과한 뒤 디자인이 저장됐으면(updatedAt 이 다르면) 크기·면·종류가 바뀌었을 수 있어 옛 옵션·가격으로 게시하지 않는다
 export function freshCheckGate(
-  fresh: Pick<AdminAlmondTemplateDetailDto, 'printCheck'>,
-  options: OptionsState
+  fresh: Pick<
+    AdminAlmondTemplateDetailDto,
+    'printCheck' | 'updatedAt' | 'status'
+  >,
+  options: OptionsState,
+  checkedUpdatedAt: string | undefined
 ): FreshGate {
+  if (fresh.status === 'published') {
+    return { allow: false, reason: ALREADY_PUBLISHED };
+  }
+  if (!checkedUpdatedAt || fresh.updatedAt !== checkedUpdatedAt) {
+    return { allow: false, reason: DESIGN_CHANGED };
+  }
   if (!fresh.printCheck || fresh.printCheck.issues.length > 0) {
     return { allow: false, reason: DESIGN_CHANGED };
   }
@@ -167,13 +179,14 @@ export function freshCheckGate(
 export const TEMPLATE_UNREAD =
   '템플릿을 다시 읽지 못했어요. 잠시 뒤 다시 시도해 주세요.';
 
-// 게시하기와 게시 마무리 다시 시도가 같이 쓴다. 템플릿을 새로 읽어 그 검사 결과로만 판정한다
+// 템플릿을 새로 읽어 그 결과로만 판정한다. 막혀도 읽은 템플릿을 돌려줘 화면이 새 디자인 기준으로 다시 계산하게 한다
 export async function readFreshGate(
   refresh: () => Promise<AdminAlmondTemplateDetailDto>,
-  options: OptionsState
+  options: OptionsState,
+  checkedUpdatedAt: string | undefined
 ): Promise<
   | { allow: true; fresh: AdminAlmondTemplateDetailDto }
-  | { allow: false; reason: string }
+  | { allow: false; reason: string; fresh?: AdminAlmondTemplateDetailDto }
 > {
   let fresh: AdminAlmondTemplateDetailDto;
   try {
@@ -182,7 +195,51 @@ export async function readFreshGate(
     return { allow: false, reason: TEMPLATE_UNREAD };
   }
 
-  const gate = freshCheckGate(fresh, options);
+  const gate = freshCheckGate(fresh, options, checkedUpdatedAt);
 
-  return gate.allow ? { allow: true, fresh } : gate;
+  return gate.allow ? { allow: true, fresh } : { ...gate, fresh };
+}
+
+export const CHANGED_AFTER_CREATE =
+  '상품을 만든 뒤 디자인이 바뀌었어요. 개발 담당자에게 알려 주세요.';
+export const LINKED_ELSEWHERE =
+  '다른 상품으로 이미 게시한 템플릿이에요. 개발 담당자에게 알려 주세요.';
+
+export type LinkRetryGate =
+  | { action: 'link' }
+  | { action: 'done' }
+  | { action: 'block'; reason: string };
+
+// 상품은 만들고 연결만 남은 경우. 상품은 게시 요청 때 읽은 디자인으로 만들어졌으므로 그 뒤 저장된 디자인에는 연결하지 않는다.
+// 연결 요청이 실제로는 반영됐는데 응답만 못 받았으면 템플릿이 이미 그 상품으로 게시돼 있다
+export function linkRetryGate(
+  fresh: Pick<
+    AdminAlmondTemplateDetailDto,
+    'status' | 'productId' | 'updatedAt'
+  >,
+  masterId: string,
+  publishedUpdatedAt: string | undefined
+): LinkRetryGate {
+  if (fresh.status === 'published') {
+    return fresh.productId.toLowerCase() === masterId.toLowerCase()
+      ? { action: 'done' }
+      : { action: 'block', reason: LINKED_ELSEWHERE };
+  }
+  if (!publishedUpdatedAt || fresh.updatedAt !== publishedUpdatedAt) {
+    return { action: 'block', reason: CHANGED_AFTER_CREATE };
+  }
+
+  return { action: 'link' };
+}
+
+export async function readLinkRetryGate(
+  refresh: () => Promise<AdminAlmondTemplateDetailDto>,
+  masterId: string,
+  publishedUpdatedAt: string | undefined
+): Promise<LinkRetryGate> {
+  try {
+    return linkRetryGate(await refresh(), masterId, publishedUpdatedAt);
+  } catch {
+    return { action: 'block', reason: TEMPLATE_UNREAD };
+  }
 }

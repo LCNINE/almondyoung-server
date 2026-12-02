@@ -999,10 +999,13 @@ export function bleedGaps(design: Design): string[] {
   if (!bleed) return []
 
   const gaps: string[] = []
-  for (const [side, layers] of [
-    ["앞면", design.front],
-    ["뒷면", design.back],
-  ] as const) {
+  const sides = printsBack(design)
+    ? ([
+        ["앞면", design.front],
+        ["뒷면", design.back],
+      ] as const)
+    : ([["앞면", design.front]] as const)
+  for (const [side, layers] of sides) {
     for (const layer of layers) {
       if (layer.visible === false || layer.rotation) continue
       if (layer.type === "text" || layer.type === "qr") continue

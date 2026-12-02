@@ -1,5 +1,7 @@
 /** @jest-environment jsdom */
 import {
+  DESCRIPTION_MAX,
+  fitDescription,
   loadPageDraft,
   pageDraftKey,
   savePageDraft,
@@ -41,5 +43,42 @@ describe('page draft', () => {
     savePageDraft('t1', { ...draft, edited: { a: 12900, b: 0.5 } });
 
     expect(loadPageDraft('t1')?.edited).toEqual({ a: 12900 });
+  });
+
+  it('keeps the design stamps for the publish and link-retry gates', () => {
+    const stamped: PageDraft = {
+      ...draft,
+      checkedUpdatedAt: '2026-12-02T01:00:00Z',
+      pendingMasterId: 'm1',
+      pendingTemplateUpdatedAt: '2026-12-02T01:00:00Z',
+    };
+    savePageDraft('t1', stamped);
+
+    expect(loadPageDraft('t1')).toEqual(stamped);
+  });
+
+  it('cuts a description longer than the limit', () => {
+    savePageDraft('t1', {
+      ...draft,
+      description: 'a'.repeat(DESCRIPTION_MAX + 10),
+    });
+
+    expect(loadPageDraft('t1')?.description).toHaveLength(DESCRIPTION_MAX);
+  });
+});
+
+describe('fitDescription', () => {
+  it('keeps text within the limit as is', () => {
+    expect(fitDescription('짧은 소개')).toEqual({
+      text: '짧은 소개',
+      truncated: false,
+    });
+  });
+
+  it('cuts text over the limit and says so', () => {
+    const result = fitDescription('가'.repeat(DESCRIPTION_MAX + 1));
+
+    expect(result.truncated).toBe(true);
+    expect(result.text).toHaveLength(DESCRIPTION_MAX);
   });
 });

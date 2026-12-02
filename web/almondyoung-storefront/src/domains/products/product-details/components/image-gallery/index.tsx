@@ -180,6 +180,12 @@ export function ImageGallery({ product, paper }: Props) {
       {/* 메인 이미지 — 1단 구간(xl 미만)에서는 컨테이너 폭을 그대로 먹으면
           정사각형이 화면을 넘길 만큼 커진다. 2단으로 갈라지는 xl 부터만 제한을 푼다. */}
       <div className="bg-muted relative aspect-square w-full max-w-[560px] overflow-hidden rounded-lg xl:max-w-none">
+        {/* 사진이 없는 인쇄 상품은 3D·장면 사진이 덮을 때까지(실패하면 계속) 빈 칸 대신 이 문구를 둔다 */}
+        {images.length === 0 && (
+          <span className="text-muted-foreground absolute inset-0 flex items-center justify-center text-sm">
+            {t("noImage")}
+          </span>
+        )}
         {selectedImage && (
           <Image
             src={getThumbnailUrl(selectedImage.url)}

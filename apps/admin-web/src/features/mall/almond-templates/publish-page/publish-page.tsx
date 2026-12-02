@@ -24,6 +24,7 @@ import {
   STOREFRONT_URL,
   almondTemplateEditorUrl,
   almondTemplateKindLabel,
+  isAlmondTemplateId,
 } from '../lib/almond-template-rules';
 import {
   isPrintKind,
@@ -36,9 +37,11 @@ import {
 import { StepOptions } from '../publish/step-options';
 import { usePublishCombos } from '../publish/use-publish-combos';
 import {
+  ALREADY_PUBLISHED,
   checkVerdict,
   isUnsupportedSizeError,
   readFreshGate,
+  readLinkRetryGate,
   type OptionsState,
   type QuoteState,
 } from './check-verdict';
@@ -51,7 +54,9 @@ import {
   tablePrice,
 } from './kind-defaults';
 import {
+  DESCRIPTION_MAX,
   clearPageDraft,
+  fitDescription,
   loadPageDraft,
   savePageDraft,
   type PageDraft,
@@ -137,17 +142,24 @@ function Footer({
   );
 }
 
-function Unsupported() {
+function Notice({ title, body }: { title: string; body?: string }) {
   return (
     <div className="rounded-xl border px-6 py-16 text-center">
-      <p className="font-semibold">이 종류는 아직 못 팔아요</p>
-      <p className="text-muted-foreground mt-1 text-sm">
-        팔고 싶으면 개발 담당자에게 알려 주세요.
-      </p>
+      <p className="font-semibold">{title}</p>
+      {body && <p className="text-muted-foreground mt-1 text-sm">{body}</p>}
       <Button variant="outline" className="mt-5" asChild>
         <Link href={LIST_PATH}>템플릿 목록으로</Link>
       </Button>
     </div>
+  );
+}
+
+function Unsupported() {
+  return (
+    <Notice
+      title="이 종류는 아직 못 팔아요"
+      body="팔고 싶으면 개발 담당자에게 알려 주세요."
+    />
   );
 }
 
@@ -157,7 +169,12 @@ function initialDraft(
 ): PageDraft {
   const saved = loadPageDraft(template.id);
   // 검사는 매번 다시 본다. 상품만 만들고 연결이 남았으면 마지막 단계에서 이어 간다
-  if (saved) return { ...saved, step: saved.pendingMasterId ? 4 : 1 };
+  if (saved)
+    return {
+      ...saved,
+      step: saved.pendingMasterId ? 4 : 1,
+      checkedUpdatedAt: undefined,
+    };
 
   return {
     version: 2,
@@ -401,7 +418,12 @@ function PublishFlow({
         productName: draft.name.trim(),
         hint: AI_HINT,
       });
-      update({ description: markdown });
+      const fitted = fitDescription(markdown);
+      update({ description: fitted.text });
+      if (fitted.truncated)
+        toast.info(
+          `AI 초안이 ${DESCRIPTION_MAX}자를 넘어 뒷부분을 잘랐어요. 확인해 주세요.`
+        );
     } catch (error) {
       toast.error(
         error instanceof Error && error.message
@@ -439,9 +461,27 @@ function PublishFlow({
 
     setPublishing(true);
     try {
-      const gate = await readFreshGate(refreshTemplate, optionsState);
+      const gate = await readFreshGate(
+        refreshTemplate,
+        optionsState,
+        draft.checkedUpdatedAt
+      );
       if (!gate.allow) {
-        update({ step: 1 });
+        const fresh = gate.fresh;
+        const designChanged =
+          !!fresh && fresh.updatedAt !== draft.checkedUpdatedAt;
+        // 다시 읽은 템플릿으로 옵션·견적이 새로 계산된다. 옛 디자인에 맞춰 직접 고친 가격과 종류별 기본값은 버린다
+        update({
+          step: 1,
+          checkedUpdatedAt: undefined,
+          ...(designChanged ? { edited: {} } : {}),
+          ...(fresh && fresh.kind !== kind && isPrintKind(fresh.kind)
+            ? {
+                shippingGroupCode: defaultShippingGroupCode(fresh.kind) ?? '',
+                priceMethod: startPriceMethod(fresh.kind),
+              }
+            : {}),
+        });
         toast.error(gate.reason);
 
         return;
@@ -459,7 +499,10 @@ function PublishFlow({
         shippingGroupCode: group.code,
         combos: rows.filter((r) => r.on).map((r) => r.combo),
       });
-      update({ pendingMasterId: result.masterId });
+      update({
+        pendingMasterId: result.masterId,
+        pendingTemplateUpdatedAt: gate.fresh.updatedAt,
+      });
       await finish(result.masterId);
     } catch (error) {
       toast.error(
@@ -474,9 +517,19 @@ function PublishFlow({
     if (!masterId) return;
 
     setPublishing(true);
-    const gate = await readFreshGate(refreshTemplate, optionsState);
-    if (gate.allow) await finish(masterId);
-    else toast.error(gate.reason);
+    const gate = await readLinkRetryGate(
+      refreshTemplate,
+      masterId,
+      draft.pendingTemplateUpdatedAt
+    );
+    if (gate.action === 'link') {
+      await finish(masterId);
+    } else if (gate.action === 'done') {
+      clearPageDraft(template.id);
+      setDone(true);
+    } else {
+      toast.error(gate.reason);
+    }
     setPublishing(false);
   };
 
@@ -494,6 +547,34 @@ function PublishFlow({
       </div>
     );
   }
+
+  if (masterId) {
+    return (
+      <div className="flex flex-col gap-4">
+        <StepBar step={4} />
+        <p className="py-10 text-center text-sm">
+          상품은 이미 만들었어요. 템플릿 연결만 마무리하면 돼요.
+        </p>
+        <Footer body="상품은 만들었어요. 템플릿 연결만 다시 하면 돼요.">
+          <Button
+            disabled={publishing || !canPublish}
+            onClick={() => void handleRetryFinish()}
+          >
+            게시 마무리 다시 시도
+          </Button>
+        </Footer>
+      </div>
+    );
+  }
+
+  // 다시 게시는 목록의 다시 게시 창에서 한다. 여기서 게시하면 상품이 하나 더 생긴다
+  if (template.status === 'published')
+    return (
+      <Notice
+        title={ALREADY_PUBLISHED}
+        body="옵션·가격을 바꾸려면 템플릿 목록의 다시 게시를 써 주세요."
+      />
+    );
 
   if (verdict.kind === 'unsupported') return <Unsupported />;
 
@@ -525,41 +606,6 @@ function PublishFlow({
         <Button disabled>다음</Button>
       </Footer>
     ) : null;
-
-  // 상품만 만들고 연결이 남았어도 검사를 통과해야 연결한다. 그 사이 디자인이 깨졌으면 검사 화면을 보여 준다
-  if (masterId && verdict.kind !== 'passed') {
-    return (
-      <div className="flex flex-col gap-5">
-        <StepBar step={1} />
-        <StepCheck
-          template={template}
-          thumbnailUrl={thumbnailUrl}
-          print={verdict.print}
-          wowpress={verdict.wowpress}
-        />
-        {checkFooter}
-      </div>
-    );
-  }
-
-  if (masterId) {
-    return (
-      <div className="flex flex-col gap-4">
-        <StepBar step={4} />
-        <p className="py-10 text-center text-sm">
-          상품은 이미 만들었어요. 템플릿 연결만 마무리하면 돼요.
-        </p>
-        <Footer body="상품은 만들었어요. 템플릿 연결만 다시 하면 돼요.">
-          <Button
-            disabled={publishing || !canPublish}
-            onClick={() => void handleRetryFinish()}
-          >
-            게시 마무리 다시 시도
-          </Button>
-        </Footer>
-      </div>
-    );
-  }
 
   const infoReady = draft.name.trim().length > 0 && !!group;
 
@@ -666,7 +712,13 @@ function PublishFlow({
           >
             다시 검사
           </Button>
-          <Button onClick={() => update({ step: 2 })}>다음</Button>
+          <Button
+            onClick={() =>
+              update({ step: 2, checkedUpdatedAt: template.updatedAt })
+            }
+          >
+            다음
+          </Button>
         </Footer>
       )}
       {step === 2 && (
@@ -717,13 +769,14 @@ function PublishFlow({
 }
 
 export function TemplatePublishPage({ id }: { id: string }) {
+  const validId = isAlmondTemplateId(id);
   const {
     data: template,
     isLoading,
     isError,
     refetch,
     isFetching,
-  } = useAlmondTemplate(id);
+  } = useAlmondTemplate(validId ? id : '');
 
   return (
     <div className="flex flex-col gap-4">
@@ -736,6 +789,13 @@ export function TemplatePublishPage({ id }: { id: string }) {
         </Link>
         <h1 className="mt-1 text-xl font-bold">템플릿 게시하기</h1>
       </div>
+
+      {!validId && (
+        <Notice
+          title="템플릿을 찾을 수 없어요"
+          body="주소가 올바른지 확인해 주세요."
+        />
+      )}
 
       {isLoading && (
         <p className="text-muted-foreground py-10 text-center text-sm">

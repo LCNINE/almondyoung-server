@@ -8,6 +8,7 @@ import type { PricingService } from '../../catalog/core/pricing/pricing.service'
 import type { OptionReadLoader } from '../../catalog/core/products/loaders/option-read.loader';
 import type { BulkSessionComboResolver } from '../../catalog/operations/bulk-session/services/bulk-session.combos';
 import type { ProductMatchingService } from '../../product-matching/services/product-matching.service';
+import type { UgcAlmondDesignClient } from '../clients/ugc-almond-design.client';
 import type { PrintProductSpecRepository } from '../repositories/print-product-spec.repository';
 import type { WowpressLineSpec } from '../wowpress/wowpress.types';
 import type { PrintCatalogReader } from './print-catalog.reader';
@@ -16,6 +17,9 @@ import { PrintProductPublisher, type PublishPrintProductInput } from './print-pr
 const TX = { name: 'outer-tx' };
 const MASTER = 'm-new';
 const VERSION = 'v-1';
+
+const TEMPLATE_ONLY = { allowLegacyLink: false };
+const PRODUCT_WRITER = { allowLegacyLink: true };
 
 const idKey = (...ids: string[]): string => [...ids].sort().join('+');
 
@@ -81,6 +85,7 @@ describe('PrintProductPublisher', () => {
   const replaceVersionRules = jest.fn();
   const getOptionGroups = jest.fn();
   const resolveExisting = jest.fn();
+  const template = jest.fn();
 
   const publisher = new PrintProductPublisher(
     { run } as unknown as DbService<MergedSchema>,
@@ -93,6 +98,7 @@ describe('PrintProductPublisher', () => {
     { getOptionGroups } as unknown as OptionReadLoader,
     { resolveExisting } as unknown as BulkSessionComboResolver,
     { handleVariantDeletion } as unknown as ProductMatchingService,
+    { template } as unknown as UgcAlmondDesignClient,
   );
 
   const groups = [
@@ -120,6 +126,12 @@ describe('PrintProductPublisher', () => {
     );
     findClaimedMaster.mockResolvedValue(null);
     claimTemplate.mockResolvedValue({ claimed: true });
+    template.mockResolvedValue({
+      kind: 'bizcard',
+      widthMm: 90,
+      heightMm: 50,
+      printCheck: { issues: [], warnings: ['w'] },
+    });
     createMaster.mockResolvedValue({ id: VERSION, masterId: MASTER });
     getOptionGroups.mockResolvedValue(groups);
     resolveExisting.mockResolvedValueOnce(new Map([['', 'var-default']]));
@@ -238,6 +250,8 @@ describe('PrintProductPublisher', () => {
       ]),
     );
 
+    template.mockResolvedValue({ kind: 'mini', widthMm: 150, heightMm: 300, printCheck: { issues: [], warnings: [] } });
+
     await publisher.publish(
       input({ kind: 'mini', width: 150, height: 300, combos: [withStand('none', '없음', 15000), withStand('one', '1개', 17200, ['stand-1'])] }),
       'admin-1',
@@ -296,7 +310,7 @@ describe('PrintProductPublisher', () => {
     it('publishes a new version of the same product, replacing every option group', async () => {
       findClaimedMaster.mockResolvedValue(MASTER);
 
-      await expect(publisher.republish({ ...input(), masterId: MASTER }, 'admin-1')).resolves.toEqual({
+      await expect(publisher.republish({ ...input(), masterId: MASTER }, 'admin-1', TEMPLATE_ONLY)).resolves.toEqual({
         masterId: MASTER,
         versionId: 'v-draft',
       });
@@ -318,7 +332,11 @@ describe('PrintProductPublisher', () => {
     it('keeps the current shipping group even when one is sent', async () => {
       findClaimedMaster.mockResolvedValue(MASTER);
 
-      await publisher.republish({ ...input({ shippingGroupCode: 'print-sign' }), masterId: MASTER }, 'admin-1');
+      await publisher.republish(
+        { ...input({ shippingGroupCode: 'print-sign' }), masterId: MASTER },
+        'admin-1',
+        TEMPLATE_ONLY,
+      );
 
       expect(updateVersion.mock.calls[0][1]).not.toHaveProperty('shippingGroupCode');
     });
@@ -326,10 +344,61 @@ describe('PrintProductPublisher', () => {
     it('refuses a template that was never linked, so a caller cannot overwrite an arbitrary product', async () => {
       findClaimedMaster.mockResolvedValue(null);
 
-      await expect(publisher.republish({ ...input(), masterId: MASTER }, 'admin-1')).rejects.toBeInstanceOf(
-        BadRequestError,
-      );
+      await expect(
+        publisher.republish({ ...input(), masterId: MASTER }, 'admin-1', TEMPLATE_ONLY),
+      ).rejects.toBeInstanceOf(BadRequestError);
       expect(claimTemplate).not.toHaveBeenCalled();
+      expect(quotes).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it('links a template published before automatic ordering when the caller may write products', async () => {
+      findClaimedMaster.mockResolvedValue(null);
+
+      await expect(publisher.republish({ ...input(), masterId: MASTER }, 'admin-1', PRODUCT_WRITER)).resolves.toEqual({
+        masterId: MASTER,
+        versionId: 'v-draft',
+      });
+
+      expect(claimTemplate).toHaveBeenCalledWith('tpl-1', MASTER, TX);
+      expect(claimTemplate.mock.invocationCallOrder[0]).toBeLessThan(createDraftVersion.mock.invocationCallOrder[0]);
+    });
+
+    it('refuses a legacy link when the template was claimed by another product meanwhile', async () => {
+      findClaimedMaster.mockResolvedValue(null);
+      claimTemplate.mockResolvedValue({ claimed: false, masterId: 'm-other' });
+
+      await expect(
+        publisher.republish({ ...input(), masterId: MASTER }, 'admin-1', PRODUCT_WRITER),
+      ).rejects.toBeInstanceOf(BadRequestError);
+      expect(createDraftVersion).not.toHaveBeenCalled();
+    });
+
+    it('does not claim again when the template is already linked to the product', async () => {
+      findClaimedMaster.mockResolvedValue(MASTER);
+
+      await publisher.republish({ ...input(), masterId: MASTER }, 'admin-1', PRODUCT_WRITER);
+
+      expect(claimTemplate).not.toHaveBeenCalled();
+    });
+
+    it('refuses a template linked to another product even for a product writer', async () => {
+      findClaimedMaster.mockResolvedValue('m-other');
+
+      await expect(
+        publisher.republish({ ...input(), masterId: MASTER }, 'admin-1', PRODUCT_WRITER),
+      ).rejects.toBeInstanceOf(BadRequestError);
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it('verifies the template against ugc before calling Wowpress', async () => {
+      findClaimedMaster.mockResolvedValue(MASTER);
+      template.mockResolvedValue({ kind: 'bizcard', widthMm: 90, heightMm: 50, printCheck: null });
+
+      await expect(
+        publisher.republish({ ...input(), masterId: MASTER }, 'admin-1', TEMPLATE_ONLY),
+      ).rejects.toBeInstanceOf(BadRequestError);
+      expect(template).toHaveBeenCalledWith('tpl-1');
       expect(quotes).not.toHaveBeenCalled();
       expect(run).not.toHaveBeenCalled();
     });
@@ -337,9 +406,9 @@ describe('PrintProductPublisher', () => {
     it('refuses a template linked to another product before calling Wowpress', async () => {
       findClaimedMaster.mockResolvedValue('m-other');
 
-      await expect(publisher.republish({ ...input(), masterId: MASTER }, 'admin-1')).rejects.toBeInstanceOf(
-        BadRequestError,
-      );
+      await expect(
+        publisher.republish({ ...input(), masterId: MASTER }, 'admin-1', TEMPLATE_ONLY),
+      ).rejects.toBeInstanceOf(BadRequestError);
       expect(quotes).not.toHaveBeenCalled();
       expect(run).not.toHaveBeenCalled();
     });
@@ -439,6 +508,74 @@ describe('PrintProductPublisher', () => {
     await expect(publisher.publish(input({ combos }), 'admin-1')).rejects.toThrow(BadRequestError);
 
     expect(quotes).not.toHaveBeenCalled();
+  });
+
+  describe('template verification', () => {
+    const rejects = async () => {
+      await expect(publisher.publish(input(), 'admin-1')).rejects.toBeInstanceOf(BadRequestError);
+      expect(template).toHaveBeenCalledWith('tpl-1');
+      expect(quotes).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
+    };
+
+    it('refuses a missing or deleted template', async () => {
+      template.mockResolvedValue(null);
+      await rejects();
+    });
+
+    it('refuses a kind that differs from the template', async () => {
+      template.mockResolvedValue({ kind: 'card', widthMm: 90, heightMm: 50, printCheck: { issues: [], warnings: [] } });
+      await rejects();
+    });
+
+    it('refuses a template without a kind', async () => {
+      template.mockResolvedValue({ kind: null, widthMm: 90, heightMm: 50, printCheck: { issues: [], warnings: [] } });
+      await rejects();
+    });
+
+    it('refuses a size that differs from the template', async () => {
+      template.mockResolvedValue({
+        kind: 'bizcard',
+        widthMm: 90,
+        heightMm: 55,
+        printCheck: { issues: [], warnings: [] },
+      });
+      await rejects();
+    });
+
+    it('accepts the template size in the other orientation', async () => {
+      template.mockResolvedValue({
+        kind: 'bizcard',
+        widthMm: 50,
+        heightMm: 90,
+        printCheck: { issues: [], warnings: [] },
+      });
+
+      await expect(publisher.publish(input(), 'admin-1')).resolves.toEqual({ masterId: MASTER, created: true });
+    });
+
+    it('refuses a template that was never print checked', async () => {
+      template.mockResolvedValue({ kind: 'bizcard', widthMm: 90, heightMm: 50, printCheck: null });
+      await rejects();
+    });
+
+    it('refuses a template with print check issues', async () => {
+      template.mockResolvedValue({
+        kind: 'bizcard',
+        widthMm: 90,
+        heightMm: 50,
+        printCheck: { issues: ['빈 문구'], warnings: [] },
+      });
+      await rejects();
+    });
+
+    it('does not ask ugc when the template was already published', async () => {
+      findClaimedMaster.mockResolvedValue('m-1');
+
+      await publisher.publish(input(), 'admin-1');
+
+      expect(template).not.toHaveBeenCalled();
+    });
   });
 
   it('only adds an all-variant member price when every combination has one', async () => {

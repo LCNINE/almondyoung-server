@@ -2,10 +2,29 @@
 export function placeDescription(
   description: string | null | undefined,
   hasTemplateDetail: boolean
-): { addendum?: string; hideBottom: boolean } {
-  if (!hasTemplateDetail) return { hideBottom: false }
+): { addendum?: string; templateProduct: boolean } {
+  if (!hasTemplateDetail) return { templateProduct: false }
 
   const addendum = description?.trim()
 
-  return { addendum: addendum || undefined, hideBottom: true }
+  return { addendum: addendum || undefined, templateProduct: true }
+}
+
+export type BottomDetail = "markdown" | "html" | "images" | "none"
+
+// 상세 맨 아래에 무엇을 그릴지. 템플릿 상품은 마크다운 설명이 시안 아래로 옮겨 갔고,
+// 상세 이미지 대체는 상품 사진(시안)을 한 번 더 늘어놓을 뿐이라 그리지 않는다. 직접 넣은 상세 HTML 은 그대로 둔다
+export function bottomDetail({
+  templateProduct,
+  description,
+  descriptionHtml,
+}: {
+  templateProduct: boolean
+  description?: string
+  descriptionHtml?: string
+}): BottomDetail {
+  if (!templateProduct && description?.trim()) return "markdown"
+  if (descriptionHtml) return "html"
+
+  return templateProduct ? "none" : "images"
 }

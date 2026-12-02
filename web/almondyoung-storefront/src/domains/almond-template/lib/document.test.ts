@@ -884,4 +884,21 @@ describe("재단 여유 가장자리 검사", () => {
     expect(bleedGaps(pet)).toEqual([])
     expect(bleedGaps(leaflet)).toEqual([])
   })
+
+  it("뒷면은 인쇄할 때만 본다", () => {
+    const design = newDesign("bizcard")
+    const flush = { ...makeLayer("rect", design), name: "띠", x: 0, y: 10 }
+    design.front = [{ ...flush, name: "앞 띠" }]
+
+    expect(printsBack(design)).toBe(false)
+    expect(bleedGaps(design)).toEqual([expect.stringContaining("앞면의 앞 띠")])
+
+    design.back = [{ ...flush, name: "뒤 띠" }]
+
+    expect(printsBack(design)).toBe(true)
+    expect(bleedGaps(design)).toEqual([
+      expect.stringContaining("앞면의 앞 띠"),
+      expect.stringContaining("뒷면의 뒤 띠"),
+    ])
+  })
 })

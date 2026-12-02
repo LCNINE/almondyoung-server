@@ -11,6 +11,7 @@ import {
   type UpsertAlmondTemplateDto,
 } from '../dto/almond-template.dto';
 import { AlmondTemplateMapper } from '../mappers/almond-template.mapper';
+import { type AlmondTemplatePublishCheck } from '../types/almond-template.types';
 
 @Injectable()
 export class AlmondTemplatesService {
@@ -31,6 +32,10 @@ export class AlmondTemplatesService {
   }
   getThumbnailForAdmin(id: string): Promise<string> {
     return this.reader.findThumbnail(id);
+  }
+
+  getPublishCheck(id: string): Promise<AlmondTemplatePublishCheck> {
+    return this.reader.findPublishCheck(id);
   }
 
   async listForAdmin(): Promise<AdminAlmondTemplateSummaryResponseDto[]> {

@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { won } from '../publish/publish-model';
 import type { DetailBlock } from './kind-defaults';
+import { DESCRIPTION_MAX } from './page-draft';
 
 interface StepPreviewProps {
   thumbnailUrl: string;
@@ -169,9 +170,13 @@ export function StepPreview({
             id="publish-description"
             value={description}
             rows={6}
+            maxLength={DESCRIPTION_MAX}
             placeholder="어울리는 샵이나 쓰기 좋은 상황을 적어 주세요. 마크다운을 쓸 수 있어요."
             onChange={(e) => onDescriptionChange(e.target.value)}
           />
+          <p className="text-muted-foreground mt-1 text-right text-xs tabular-nums">
+            {description.length}/{DESCRIPTION_MAX}
+          </p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {aiAvailable && (
               <Button

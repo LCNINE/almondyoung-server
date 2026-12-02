@@ -162,7 +162,7 @@ export async function ProductTemplate({
                   <ProductDetailInfoWrapper
                     pricedProduct={product}
                     pimDetail={pimDetail}
-                    hideDescription={placement.hideBottom}
+                    templateProduct={placement.templateProduct}
                     extra={
                       detailTemplate && paperSummary ? (
                         <PrintDetail

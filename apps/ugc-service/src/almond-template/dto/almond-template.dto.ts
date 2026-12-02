@@ -56,6 +56,7 @@ export class UpsertAlmondTemplateDto {
     type: AlmondTemplatePrintCheckDto,
   })
   @IsOptional()
+  @IsObject()
   @ValidateNested()
   @Type(() => AlmondTemplatePrintCheckDto)
   printCheck?: AlmondTemplatePrintCheckDto;

@@ -1,13 +1,18 @@
 import type { PrintOptionsDto } from '@/lib/types/dto/print-catalog';
 import type { AdminAlmondTemplateDetailDto } from '@/lib/types/dto/products';
 import {
+  ALREADY_PUBLISHED,
+  CHANGED_AFTER_CREATE,
   DESIGN_CHANGED,
+  LINKED_ELSEWHERE,
   TEMPLATE_UNREAD,
   WOWPRESS_UNCHECKED,
   checkVerdict,
   freshCheckGate,
   isUnsupportedSizeError,
+  linkRetryGate,
   readFreshGate,
+  readLinkRetryGate,
   type OptionsState,
   type QuoteState,
 } from './check-verdict';
@@ -174,60 +179,168 @@ const detail = (
   printCheck,
 });
 
+const CHECKED_AT = '2026-12-02T01:00:00Z';
+
 describe('freshCheckGate', () => {
   it('lets an unchanged clean template through', () => {
-    expect(freshCheckGate(detail(clean), options())).toEqual({ allow: true });
+    expect(freshCheckGate(detail(clean), options(), CHECKED_AT)).toEqual({
+      allow: true,
+    });
   });
 
   it('blocks when the fresh check has issues', () => {
     expect(
       freshCheckGate(
         detail({ ...clean, issues: ['앞면의 문구: 문구가 비어 있습니다.'] }),
-        options()
+        options(),
+        CHECKED_AT
       )
     ).toEqual({ allow: false, reason: DESIGN_CHANGED });
   });
 
   it('blocks when the design changed without a check', () => {
-    expect(freshCheckGate(detail(null), options())).toEqual({
+    expect(freshCheckGate(detail(null), options(), CHECKED_AT)).toEqual({
       allow: false,
       reason: DESIGN_CHANGED,
     });
   });
 
+  it('blocks a design saved again after the check step passed, even with a clean check', () => {
+    expect(
+      freshCheckGate(
+        detail(clean, '2026-12-02T03:00:00Z'),
+        options(),
+        CHECKED_AT
+      )
+    ).toEqual({ allow: false, reason: DESIGN_CHANGED });
+  });
+
+  it('blocks when the check step was never passed', () => {
+    expect(freshCheckGate(detail(clean), options(), undefined)).toEqual({
+      allow: false,
+      reason: DESIGN_CHANGED,
+    });
+  });
+
+  it('blocks a template that is already published', () => {
+    expect(
+      freshCheckGate(
+        { ...detail(clean), status: 'published' },
+        options(),
+        CHECKED_AT
+      )
+    ).toEqual({ allow: false, reason: ALREADY_PUBLISHED });
+  });
+
   it('blocks when wowpress is not confirmed', () => {
-    expect(freshCheckGate(detail(clean), { status: 'loading' })).toEqual({
+    expect(
+      freshCheckGate(detail(clean), { status: 'loading' }, CHECKED_AT)
+    ).toEqual({
       allow: false,
       reason: WOWPRESS_UNCHECKED,
     });
     expect(
-      freshCheckGate(detail(clean), options({ bleedMatches: false }))
+      freshCheckGate(
+        detail(clean),
+        options({ bleedMatches: false }),
+        CHECKED_AT
+      )
     ).toMatchObject({ allow: false });
   });
 });
 
 describe('readFreshGate', () => {
   it('judges the template it just read, not the one on screen', async () => {
-    const refresh = jest.fn().mockResolvedValue(detail(null));
+    const fresh = detail(null);
+    const refresh = jest.fn().mockResolvedValue(fresh);
 
-    await expect(readFreshGate(refresh, options())).resolves.toEqual({
-      allow: false,
-      reason: DESIGN_CHANGED,
-    });
+    await expect(
+      readFreshGate(refresh, options(), CHECKED_AT)
+    ).resolves.toEqual({ allow: false, reason: DESIGN_CHANGED, fresh });
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it('hands back the fresh template so a newer design rebuilds the preview image', async () => {
+  it('passes only the design the check step saw', async () => {
+    const fresh = detail(clean, CHECKED_AT);
+
+    await expect(
+      readFreshGate(() => Promise.resolve(fresh), options(), CHECKED_AT)
+    ).resolves.toEqual({ allow: true, fresh });
+  });
+
+  it('hands back a newer design so options and prices are rebuilt from it', async () => {
     const fresh = detail(clean, '2026-12-02T02:00:00Z');
 
     await expect(
-      readFreshGate(() => Promise.resolve(fresh), options())
-    ).resolves.toEqual({ allow: true, fresh });
+      readFreshGate(() => Promise.resolve(fresh), options(), CHECKED_AT)
+    ).resolves.toEqual({ allow: false, reason: DESIGN_CHANGED, fresh });
   });
 
   it('blocks when the template cannot be read again', async () => {
     await expect(
-      readFreshGate(() => Promise.reject(new Error('offline')), options())
+      readFreshGate(
+        () => Promise.reject(new Error('offline')),
+        options(),
+        CHECKED_AT
+      )
     ).resolves.toEqual({ allow: false, reason: TEMPLATE_UNREAD });
+  });
+});
+
+describe('linkRetryGate', () => {
+  const MASTER = '0b9d2c7e-4f1a-4c3b-9d2e-1a2b3c4d5e6f';
+  const PUBLISHED_AT = '2026-12-02T01:00:00Z';
+
+  it('links when the template is the one the product was made from', () => {
+    expect(linkRetryGate(detail(clean), MASTER, PUBLISHED_AT)).toEqual({
+      action: 'link',
+    });
+  });
+
+  it('refuses to link a design saved after the product was made', () => {
+    expect(
+      linkRetryGate(detail(clean, '2026-12-02T05:00:00Z'), MASTER, PUBLISHED_AT)
+    ).toEqual({ action: 'block', reason: CHANGED_AFTER_CREATE });
+  });
+
+  it('refuses when it does not know which design the product was made from', () => {
+    expect(linkRetryGate(detail(clean), MASTER, undefined)).toEqual({
+      action: 'block',
+      reason: CHANGED_AFTER_CREATE,
+    });
+  });
+
+  it('finishes without linking again when the link already went through', () => {
+    expect(
+      linkRetryGate(
+        {
+          ...detail(clean, '2026-12-02T05:00:00Z'),
+          status: 'published',
+          productId: MASTER.toUpperCase(),
+        },
+        MASTER,
+        PUBLISHED_AT
+      )
+    ).toEqual({ action: 'done' });
+  });
+
+  it('refuses when the template was published to another product', () => {
+    expect(
+      linkRetryGate(
+        { ...detail(clean), status: 'published', productId: 'other' },
+        MASTER,
+        PUBLISHED_AT
+      )
+    ).toEqual({ action: 'block', reason: LINKED_ELSEWHERE });
+  });
+
+  it('blocks when the template cannot be read again', async () => {
+    await expect(
+      readLinkRetryGate(
+        () => Promise.reject(new Error('offline')),
+        MASTER,
+        PUBLISHED_AT
+      )
+    ).resolves.toEqual({ action: 'block', reason: TEMPLATE_UNREAD });
   });
 });

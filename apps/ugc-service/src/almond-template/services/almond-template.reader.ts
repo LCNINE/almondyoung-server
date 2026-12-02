@@ -6,6 +6,7 @@ import { almondTemplates, type UgcServiceSchema, type UgcTx } from '../../db/sch
 import {
   type AdminAlmondTemplateSummary,
   type AlmondTemplateEntity,
+  type AlmondTemplatePublishCheck,
   type AlmondTemplateSummary,
 } from '../types/almond-template.types';
 
@@ -112,6 +113,26 @@ export class AlmondTemplateReader {
         .limit(1);
       if (!row) throw new NotFoundError(`Almond template not found: ${id}`);
       return row;
+    }, tx);
+  }
+
+  async findPublishCheck(id: string, tx?: UgcTx): Promise<AlmondTemplatePublishCheck> {
+    return this.db.run(async (trx) => {
+      const [row] = await trx
+        .select({
+          id: almondTemplates.id,
+          kind: summaryColumns.kind,
+          widthMm: almondTemplates.widthMm,
+          heightMm: almondTemplates.heightMm,
+          status: almondTemplates.status,
+          printCheck: almondTemplates.printCheck,
+        })
+        .from(almondTemplates)
+        .where(and(eq(almondTemplates.id, id), notDeleted))
+        .limit(1);
+      if (!row) throw new NotFoundError(`Almond template not found: ${id}`);
+
+      return { ...row, printCheck: row.printCheck ?? null };
     }, tx);
   }
 }

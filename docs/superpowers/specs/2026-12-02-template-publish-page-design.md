@@ -99,6 +99,9 @@
 
 - 새 페이지 `/mall/almond-templates/[id]/publish` 는 `marketing.almond_template.publish` 로 연다(screen-access 에 한 줄).
 - 게시 API 는 지금 상품 쓰기·가격 쓰기·템플릿 쓰기·템플릿 게시를 모두 요구한다. 템플릿 게시가 만드는 상품과 가격은 그 템플릿 전용이므로 템플릿 쓰기·템플릿 게시만 보게 좁힌다. 디자이너는 다른 상품·가격을 고칠 수 없다.
+- 다시 게시는 템플릿 쓰기만 본다. 고칠 수 있는 건 core 연결표(`print_template_products`)에 그 템플릿으로 연결된 상품뿐이다. 자동 발주 연결 전에 게시해 연결표에 없는 템플릿을 요청의 상품에 잇는 옛 경로는 `catalog.product.write` 가 있는 사람에게만 열린다(그 사람은 원래 아무 상품이나 고칠 수 있다). 다른 상품에 이미 연결된 템플릿은 누구도 옮기지 못한다.
+- 게시·다시 게시 모두 요청의 종류·크기를 믿지 않는다. core 가 와우프레스 견적 전에 ugc 내부 조회(`GET internal/almond-templates/:id`)로 템플릿을 읽어, 없거나 지운 템플릿, 종류가 다른 요청, 크기가 다른 요청(가로세로 뒤바뀐 것은 같은 크기로 본다), 인쇄 전 확인이 없거나 고칠 문제가 남은 템플릿을 400 으로 거절한다.
+- 템플릿을 상품에 잇는 ugc `PUT admin/almond-templates/:id/product` 는 연결하면 그 상품 상세가 템플릿 상세로 바뀌므로, core 내부 조회(`GET internal/print-catalog/templates/:templateId/master`)로 연결표의 상품과 같은지 확인하고 다르면 409 로 거절한다. 그래서 ugc 도 `CORE_SERVICE_URL`·`CORE_INTERNAL_KEY` 를 받는다.
 - 디자이너 계정에 템플릿 조회·쓰기·게시 권한을 주는 것은 배포 때 운영 작업이다. 상품·가격 쓰기 권한은 주지 않는다.
 
 ## 5. 테스트
@@ -110,9 +113,11 @@
 
 ## 6. 배포
 
-- 모두 additive 라 expand 순서: ugc 마이그 → UGC(BundleA→B) → Core → AdminWeb → Storefront.
+- 배포 전: 라이브 ugc 템플릿 중 `product_id` 가 core 연결표(`print_template_products`)에 없는 게시 템플릿 수를 조회한다. 있으면 상품 권한(`catalog.product.write`)을 가진 사람이 그 템플릿을 다시 게시해 연결한다. 연결표에 없으면 템플릿 권한만 가진 사람은 다시 게시도, 상품 연결도 할 수 없다.
+- 모두 additive 라 expand 순서: ugc 마이그 → UGC(BundleA→B) → Core → AdminWeb → 라이브 description 한 줄 비우기 → Storefront.
+- UGC 와 Core 는 서로의 새 내부 경로를 부른다(core 게시 → ugc 템플릿 조회, ugc 연결 → core 연결표 조회). 둘 사이 배포가 끝나기 전에는 템플릿 게시·연결을 하지 않는다.
 - 라이브 데이터(배포 때): 템플릿 상품 버전의 `description` 이 `업종 · 용도` 형태면 비운다. 디자이너 계정 권한 부여.
-- 기존 템플릿은 `print_check` 가 비어 있으므로 게시하려면 편집기에서 한 번 저장해야 한다.
+- 기존 템플릿은 `print_check` 가 비어 있으므로 게시·다시 게시하려면 편집기에서 한 번 저장해야 한다.
 
 ## 7. 하지 않는 것
 

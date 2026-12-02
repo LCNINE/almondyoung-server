@@ -48,11 +48,16 @@ export class PrintCatalogController {
     return this.service.publish(body, user.userId);
   }
 
+  // 템플릿 관리 권한은 그 템플릿으로 게시한 상품만 고친다. 연결표에 없는 옛 게시 상품을 잇는 건 상품 쓰기 권한이 있을 때만이다
   @RequirePermission('marketing.almond_template.write')
   @Post('republish')
   @HttpCode(200)
   @ApiOperation({ summary: '이미 게시한 아몬드템플릿 상품을 같은 상품의 새 버전으로 다시 게시(부자재 옵션·상품정보 반영)' })
-  republish(@Body() body: RepublishPrintProductDto, @User() user: { userId: string }) {
-    return this.service.republish(body, user.userId);
+  republish(@Body() body: RepublishPrintProductDto, @User() user: { userId: string; roles?: string[] }) {
+    const allowLegacyLink = this.checkpoints.check('print_catalog.republish', { roles: user.roles ?? [] }, [
+      'catalog.product.write',
+    ]);
+
+    return this.service.republish(body, user.userId, { allowLegacyLink });
   }
 }

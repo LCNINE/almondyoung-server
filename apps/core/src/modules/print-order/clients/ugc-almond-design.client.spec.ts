@@ -64,6 +64,43 @@ describe('UgcAlmondDesignClient', () => {
     await expect(new UgcAlmondDesignClient(config, outboundTenantForTesting(undefined)).design(ID)).rejects.toThrow();
   });
 
+  it('reads template publish check info', async () => {
+    fetchSpy.mockResolvedValue(
+      jsonResponse(200, {
+        id: ID,
+        kind: 'bizcard',
+        widthMm: 90,
+        heightMm: 50,
+        status: 'draft',
+        printCheck: { issues: [], warnings: ['w'], checkedAt: '2026-12-02T00:00:00.000Z' },
+      }),
+    );
+
+    await expect(new UgcAlmondDesignClient(config, outboundTenantForTesting(undefined)).template(ID)).resolves.toEqual({
+      kind: 'bizcard',
+      widthMm: 90,
+      heightMm: 50,
+      printCheck: { issues: [], warnings: ['w'] },
+    });
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe(`http://ugc.local/internal/almond-templates/${ID}`);
+  });
+
+  it('returns null for a missing or deleted template', async () => {
+    fetchSpy.mockResolvedValue(jsonResponse(404, { message: 'not found' }));
+
+    await expect(
+      new UgcAlmondDesignClient(config, outboundTenantForTesting(undefined)).template(ID),
+    ).resolves.toBeNull();
+  });
+
+  it('throws when the template lookup fails for another reason', async () => {
+    fetchSpy.mockResolvedValue(jsonResponse(500, {}));
+
+    await expect(new UgcAlmondDesignClient(config, outboundTenantForTesting(undefined)).template(ID)).rejects.toThrow(
+      '500',
+    );
+  });
+
   it('refuses when UGC_SERVICE_URL or UGC_INTERNAL_KEY is missing', async () => {
     await expect(
       new UgcAlmondDesignClient(new ConfigService({}), outboundTenantForTesting(undefined)).design(ID),

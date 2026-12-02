@@ -8,6 +8,17 @@ import type { PriceMethod } from './kind-defaults';
 
 export type PageStep = 1 | 2 | 3 | 4;
 
+export const DESCRIPTION_MAX = 5000;
+
+export function fitDescription(text: string): {
+  text: string;
+  truncated: boolean;
+} {
+  return text.length > DESCRIPTION_MAX
+    ? { text: text.slice(0, DESCRIPTION_MAX), truncated: true }
+    : { text, truncated: false };
+}
+
 export interface PageDraft {
   version: 2;
   step: PageStep;
@@ -19,8 +30,12 @@ export interface PageDraft {
   edited: Record<string, number>;
   off: string[];
   description: string;
+  // 검사 단계를 통과할 때 본 템플릿의 updatedAt. 게시 직전에 다시 읽은 값과 다르면 디자인이 바뀐 것이다
+  checkedUpdatedAt?: string;
   // 상품은 만들었는데 템플릿 연결이 남은 경우, 다시 열면 연결만 다시 시도한다
   pendingMasterId?: string;
+  // 그 상품을 만들 때 쓴 템플릿의 updatedAt
+  pendingTemplateUpdatedAt?: string;
 }
 
 const draftSchema = z.object({
@@ -43,7 +58,9 @@ const draftSchema = z.object({
   edited: z.record(z.string(), z.unknown()),
   off: z.array(z.string()),
   description: z.string(),
+  checkedUpdatedAt: z.string().min(1).optional(),
   pendingMasterId: z.string().min(1).optional(),
+  pendingTemplateUpdatedAt: z.string().min(1).optional(),
 });
 
 export const pageDraftKey = (templateId: string): string =>
@@ -63,7 +80,11 @@ export function loadPageDraft(templateId: string): PageDraft | null {
       if (typeof value === 'number' && isValidPrice(value)) edited[key] = value;
     }
 
-    return { ...parsed.data, edited };
+    return {
+      ...parsed.data,
+      edited,
+      description: fitDescription(parsed.data.description).text,
+    };
   } catch {
     return null;
   }
