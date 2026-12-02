@@ -1,4 +1,4 @@
-import { PAPER_ASSETS, type PaperShape } from "./paper"
+import { PAPER_ASSETS, type DetailShape, type PaperShape } from "./paper"
 
 type Point = [number, number]
 
@@ -116,6 +116,6 @@ export const PRINT_SCENES: Partial<Record<PaperShape, PhotoMockup[]>> = {
   menu: MENU_MOCKUPS,
 }
 
-export function hasPrintScenes(shape: PaperShape): boolean {
+export function hasPrintScenes(shape: DetailShape): shape is PaperShape {
   return shape in PRINT_SCENES
 }

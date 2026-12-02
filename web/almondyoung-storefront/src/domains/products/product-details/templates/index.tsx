@@ -28,6 +28,7 @@ import { PaperCompare } from "../components/paper-preview/paper-compare"
 import { PrintDetail } from "../components/paper-preview/print-detail"
 import {
   choosesPaper,
+  detailTemplateOf,
   paperTemplateOf,
   paperVariantOf,
 } from "../components/paper-preview/paper"
@@ -82,7 +83,8 @@ export async function ProductTemplate({
     ?.flatMap((option) => option.values ?? [])
     .map(({ value }) => paperVariantOf(value))
     .filter((variant) => variant !== undefined)
-  const paperSummary = templates?.find((t) => t.id === paperTemplate?.id)
+  const detailTemplate = detailTemplateOf(pimMasterId ?? product.id, templates)
+  const paperSummary = templates?.find((t) => t.id === detailTemplate?.id)
   // 용지를 고르는 종류는 용지 옵션이 있어야 3D 를 띄운다. 용지가 하나인 종류(미니배너·입간판·현수막)는 옵션 없이 띄운다
   const paper =
     paperTemplate && (!choosesPaper(paperTemplate.shape) || paperValues?.length)
@@ -155,13 +157,13 @@ export async function ProductTemplate({
                     pricedProduct={product}
                     pimDetail={pimDetail}
                     extra={
-                      paperTemplate && paperSummary ? (
+                      detailTemplate && paperSummary ? (
                         <PrintDetail
-                          shape={paperTemplate.shape}
+                          shape={detailTemplate.shape}
                           size={paperSummary.size}
                           thumbnail={paperSummary.thumbnail}
                           name={product.title ?? ""}
-                          templateId={paperTemplate.id}
+                          templateId={detailTemplate.id}
                         />
                       ) : undefined
                     }

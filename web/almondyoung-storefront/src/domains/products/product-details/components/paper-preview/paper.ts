@@ -90,6 +90,25 @@ export function choosesPaper(shape: PaperShape): boolean {
   return shape !== "window" && !!PAPER_MODELS[shape].macros
 }
 
+// 상세 본문(주문 단계·사양표·알아 두세요)은 3D 가 없는 종류에도 붙인다. 종이 메뉴·포스터는 본문만 쓴다
+export type DetailShape = PaperShape | "leaflet"
+
+export function detailTemplateOf(
+  productId: string,
+  templates:
+    | Pick<AlmondTemplateSummary, "id" | "productId" | "kind" | "size">[]
+    | null
+): { id: string; shape: DetailShape } | undefined {
+  const paper = paperTemplateOf(productId, templates)
+  if (paper) return paper
+
+  const leaflet = templates?.find(
+    (t) => t.productId === productId && t.kind === "leaflet"
+  )
+
+  return leaflet ? { id: leaflet.id, shape: "leaflet" } : undefined
+}
+
 export function paperTemplateOf(
   productId: string,
   templates:

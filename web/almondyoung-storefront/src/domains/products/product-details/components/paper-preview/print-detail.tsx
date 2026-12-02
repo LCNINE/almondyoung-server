@@ -1,12 +1,12 @@
 import { getTranslations } from "next-intl/server"
-import type { PaperShape } from "./paper"
+import type { DetailShape } from "./paper"
 import { hasPrintScenes } from "./photo-mockup"
 import { PrintScenes } from "./print-scenes"
 
 // 사양표 칸. 값은 messages 의 printDetail.spec.<shape>.<row> 에 있고, 없는 칸은 그리지 않는다
 const SPEC_ROWS = ["material", "print", "finish", "addOn"] as const
 
-const SPEC_KEYS: Record<PaperShape, (typeof SPEC_ROWS)[number][]> = {
+const SPEC_KEYS: Record<DetailShape, (typeof SPEC_ROWS)[number][]> = {
   card: ["material", "print", "addOn"],
   card_portrait: ["material", "print", "addOn"],
   nail: ["material", "print"],
@@ -14,6 +14,7 @@ const SPEC_KEYS: Record<PaperShape, (typeof SPEC_ROWS)[number][]> = {
   pet: ["material", "print", "finish", "addOn"],
   window: ["material", "print", "finish", "addOn"],
   menu: ["material", "print", "addOn"],
+  leaflet: ["material", "print"],
 }
 
 const STEPS = ["edit", "print", "ship"] as const
@@ -27,7 +28,7 @@ export async function PrintDetail({
   name,
   templateId,
 }: {
-  shape: PaperShape
+  shape: DetailShape
   size: string
   thumbnail?: string
   name: string
