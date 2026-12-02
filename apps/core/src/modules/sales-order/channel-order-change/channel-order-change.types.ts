@@ -28,6 +28,8 @@ export interface EffectiveSalesOrderLine {
    * 정산 뒤 `channelOrderItemId` 에 Medusa 대체 품목 줄 id 가 이어져도 그 품목은 스냅샷 쪽에서도 뺀다.
    */
   exchangeReturnLineId: string | null;
+  /** 보낼 것 더하기 줄의 사유 — 있으면 core 가 더한 줄이다(`isCoreAddedLine`). 채널과 비교하지 않는다 */
+  extraSendReason: string | null;
   channelOrderItemId: string | null;
   channelProductId: string | null;
   /** 라인 수량 − 이미 취소된 수량 */

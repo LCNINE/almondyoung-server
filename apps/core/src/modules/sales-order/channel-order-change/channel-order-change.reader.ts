@@ -40,6 +40,7 @@ export class ChannelOrderChangeReader {
       .select({
         id: wmsTables.salesOrderLines.id,
         exchangeReturnLineId: wmsTables.salesOrderLines.exchangeReturnLineId,
+        extraSendReason: wmsTables.salesOrderLines.extraSendReason,
         channelOrderItemId: wmsTables.salesOrderLines.channelOrderItemId,
         channelProductId: wmsTables.salesOrderLines.channelProductId,
         quantity: wmsTables.salesOrderLines.quantity,
@@ -56,6 +57,7 @@ export class ChannelOrderChangeReader {
       lines: lines.map((line) => ({
         id: line.id,
         exchangeReturnLineId: line.exchangeReturnLineId,
+        extraSendReason: line.extraSendReason,
         channelOrderItemId: line.channelOrderItemId,
         channelProductId: line.channelProductId,
         effectiveQuantity: Math.max(0, lineQuantities.get(line.id)?.remaining ?? 0),
