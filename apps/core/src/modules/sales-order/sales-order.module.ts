@@ -33,6 +33,7 @@ import { ChannelCancelSettler } from './channel-cancel-request/channel-cancel-se
 import { ChannelCancelRequestReader } from './channel-cancel-request/channel-cancel-request.reader';
 import { ChannelCancelRequestManager } from './channel-cancel-request/channel-cancel-request.manager';
 import { ChannelCancelRequestService } from './channel-cancel-request/channel-cancel-request.service';
+import { ExtraSendLineCreator } from './extra-send/extra-send-line.creator';
 import { CustomerReturnManager } from './customer-return/customer-return.manager';
 import { CustomerReturnService } from './customer-return/customer-return.service';
 import { CustomerReturnReader } from './customer-return/customer-return.reader';
@@ -183,6 +184,8 @@ import { SalesOrderLookupService } from './internal/sales-order-lookup.service';
     CustomerReturnReceivingManager,
     CustomerReturnSettlementManager,
     CustomerReturnCsManager,
+    // 주문 편집 관문(보낼 것 더하기) — 0원 줄과 굳은 구성만 쓴다
+    ExtraSendLineCreator,
     // 교환 상자 열기 — 검수·CS 문이 부른다(K8 PR11)
     CustomerExchangeReleaser,
     CustomerReturnSettlementRetryCron,
@@ -234,6 +237,7 @@ import { SalesOrderLookupService } from './internal/sales-order-lookup.service';
     StoreSalesOrdersService, // 와우프레스 발주 어드민 (취소 마무리 뒤 운영자 취소)
     OrderCancellation, // 주문 편집 관문(위임 편집)
     ChannelCancelRequestReader, // 주문 편집 관문(위임 편집)
+    ExtraSendLineCreator, // 주문 편집 관문(보낼 것 더하기)
   ],
 })
 export class SalesOrderModule {}
