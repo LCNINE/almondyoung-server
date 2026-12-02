@@ -418,6 +418,10 @@
         "material": "White foam PVC board 3mm",
         "print": "Color, one side",
         "addOn": "Suction cups (we punch matching holes)"
+      },
+      "leaflet": {
+        "material": "Paper (the stock you choose in options)",
+        "print": "Color (one or both sides, as chosen in options)"
       }
     },
     "notesTitle": "Before you order",

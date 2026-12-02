@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { paperVariantOf, paperTemplateOf } from "./paper"
+import { detailTemplateOf, paperVariantOf, paperTemplateOf } from "./paper"
 
 describe("paperVariantOf", () => {
   it.each([
@@ -72,5 +72,25 @@ describe("paperTemplateOf", () => {
         { id: "t6", productId: "p6", kind: "pet", size: "600x1800" },
       ])
     ).toEqual({ id: "t6", shape: "pet" })
+  })
+})
+
+describe("detailTemplateOf", () => {
+  it("종이 메뉴·포스터는 3D 없이 상세 본문만 붙인다", () => {
+    const templates = [
+      { id: "t1", productId: "p1", kind: "leaflet", size: "210x297" },
+      { id: "t2", productId: "p2", kind: "bizcard", size: "90x50" },
+    ]
+
+    expect(paperTemplateOf("p1", templates)).toBeUndefined()
+    expect(detailTemplateOf("p1", templates)).toEqual({
+      id: "t1",
+      shape: "leaflet",
+    })
+    expect(detailTemplateOf("p2", templates)).toEqual({
+      id: "t2",
+      shape: "card",
+    })
+    expect(detailTemplateOf("p3", templates)).toBeUndefined()
   })
 })
