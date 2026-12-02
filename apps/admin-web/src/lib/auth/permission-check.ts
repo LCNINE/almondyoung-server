@@ -18,7 +18,8 @@ const UNCONFIRMED: PermissionsQuery = { isPending: true, isError: false };
 /**
  * 첫 화면 hydrate 중의 권한 판정 입력. 서버가 권한을 미리 넣지 않았으면(BYPASS·서버 조회 실패) 서버 HTML 은 «확인 중»으로
  * 그려졌다 — Suspense 안쪽 화면은 늦게 hydrate 되어 그 사이 브라우저가 받은 권한으로 버튼을 그리면 HTML 과 달라진다.
- * 그래서 hydrate 동안은 서버와 같은 입력을 주고, 끝난 뒤에 실제 조회 결과로 다시 그린다.
+ * 그래서 브라우저가 hydrate 하는 동안은 서버와 같은 입력을 주고, 끝난 뒤에 실제 조회 결과로 다시 그린다.
+ * 서버 렌더 자신은 hydrating=false 로 부른다 — 캐시에 있는 권한이 곧 서버 HTML 의 입력이다.
  */
 export function permissionsForRender<Q extends PermissionsQuery>(query: Q, hydrating: boolean, serverSeeded: boolean): PermissionsQuery {
   return hydrating && !serverSeeded ? UNCONFIRMED : query;

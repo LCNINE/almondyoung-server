@@ -14,7 +14,8 @@ const noSubscribe = () => () => {};
 /** 화면 판정에 쓰는 내 권한 — 첫 hydrate 동안은 서버가 그린 입력과 같게 준다(`permissionsForRender`). */
 function useMyPermissionsForRender() {
   const query = useMyPermissions();
-  const hydrating = useSyncExternalStore(noSubscribe, () => false, () => true);
+  // 서버 렌더는 자기 캐시에 있는 그대로 그린다(그게 서버 HTML 이다) — «hydrate 중»은 브라우저가 그 HTML 을 이어받는 동안뿐이다.
+  const hydrating = useSyncExternalStore(noSubscribe, () => false, () => typeof window !== 'undefined');
   const serverSeeded = useQueryClient().getQueryData(MY_PERMISSIONS_SEEDED_KEY) === true;
   return permissionsForRender(query, hydrating, serverSeeded);
 }
