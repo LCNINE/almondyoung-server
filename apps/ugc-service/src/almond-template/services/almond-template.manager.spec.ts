@@ -1,6 +1,6 @@
 import { DbService } from '@app/db';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
-import type { UgcServiceSchema } from '../../db/schema';
+import type { AlmondTemplatePrintCheck, UgcServiceSchema } from '../../db/schema';
 import { AlmondTemplateManager, parseAlmondTemplate } from './almond-template.manager';
 
 const PRODUCT = 'A1B2C3D4-1111-4111-8111-111111111111';
@@ -139,6 +139,21 @@ describe('AlmondTemplateManager.upsert', () => {
     expect(calls[0].op).toBe('update');
     expect(calls[0].set).toMatchObject({ title: '시안 A', updatedBy: ADMIN });
     expect(calls[0].set).not.toHaveProperty('status');
+  });
+
+  it('편집기 검사 결과는 저장 시각과 함께 남기고, 검사 없이 저장하면 비운다', async () => {
+    const { db, calls } = dbReturning([{ id: ID }]);
+    const manager = new AlmondTemplateManager(db);
+    await manager.upsert(design(), SVG, 'draft', ADMIN, ID, { issues: ['작은 글자'], warnings: [] });
+    await manager.upsert(design(), SVG, 'draft', ADMIN, ID);
+
+    const [checked, unchecked] = calls.map(
+      (call) => (call.set as { printCheck: AlmondTemplatePrintCheck | null }).printCheck,
+    );
+
+    expect(checked).toMatchObject({ issues: ['작은 글자'], warnings: [] });
+    expect(typeof checked?.checkedAt).toBe('string');
+    expect(unchecked).toBeNull();
   });
 
   it('갱신은 보낸 productId 로 연결 상품을 바꾸지 않는다', async () => {

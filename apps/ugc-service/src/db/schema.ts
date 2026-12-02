@@ -617,6 +617,12 @@ export const logoContestVotes = pgTable(
   ],
 );
 
+export interface AlmondTemplatePrintCheck {
+  issues: string[];
+  warnings: string[];
+  checkedAt: string;
+}
+
 export const almondTemplateStatusEnum = pgEnum('almond_template_status', ALMOND_TEMPLATE_STATUSES);
 
 export const almondTemplates = pgTable(
@@ -632,6 +638,9 @@ export const almondTemplates = pgTable(
     colors: jsonb('colors').$type<string[]>().notNull(),
     design: jsonb('design').$type<Record<string, unknown>>().notNull(),
     thumbnailSvg: text('thumbnail_svg').notNull(),
+    // 디자이너 편집기가 저장할 때 계산한 인쇄 전 확인. 글자 크기는 브라우저 글꼴로 재야 해서 서버가 다시 계산하지 않는다.
+    // 검사 없이 디자인이 바뀌면 비운다
+    printCheck: jsonb('print_check').$type<AlmondTemplatePrintCheck>(),
     status: almondTemplateStatusEnum('status').notNull().default('draft'),
     createdBy: uuid('created_by').notNull(),
     updatedBy: uuid('updated_by'),

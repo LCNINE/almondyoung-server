@@ -41,7 +41,7 @@ export class AlmondTemplatesService {
   }
   async upsert(dto: UpsertAlmondTemplateDto, userId: string): Promise<AdminAlmondTemplateDetailResponseDto> {
     return AlmondTemplateMapper.toAdminDetail(
-      await this.manager.upsert(dto.design, dto.thumbnailSvg, dto.status, userId, dto.id),
+      await this.manager.upsert(dto.design, dto.thumbnailSvg, dto.status, userId, dto.id, dto.printCheck),
     );
   }
   async updateStatus(

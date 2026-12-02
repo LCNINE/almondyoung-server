@@ -141,6 +141,13 @@
       "when": 1793851785604,
       "tag": "20261105040945_add-almond-template-categories",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796184520179,
+      "tag": "20261202040840_add-almond-template-print-check",
+      "breakpoints": true
     }
   ]
 }

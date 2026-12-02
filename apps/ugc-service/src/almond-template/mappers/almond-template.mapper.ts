@@ -54,6 +54,6 @@ export class AlmondTemplateMapper {
   }
 
   static toAdminDetail(row: AlmondTemplateEntity): AdminAlmondTemplateDetailResponseDto {
-    return { ...this.toAdminSummaryFromEntity(row), design: row.design };
+    return { ...this.toAdminSummaryFromEntity(row), design: row.design, printCheck: row.printCheck ?? null };
   }
 }

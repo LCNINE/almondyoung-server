@@ -1,0 +1,1 @@
+ALTER TABLE "almond_templates" ADD COLUMN "print_check" jsonb;

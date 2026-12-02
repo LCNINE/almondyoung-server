@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { DbService, InjectDb } from '@app/db';
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { almondTemplates, type UgcServiceSchema, type UgcTx } from '../../db/schema';
+import { almondTemplates, type AlmondTemplatePrintCheck, type UgcServiceSchema, type UgcTx } from '../../db/schema';
 import {
   ALMOND_TEMPLATE_DEFAULT_INDUSTRY,
   ALMOND_TEMPLATE_DEFAULT_PURPOSE,
@@ -123,16 +123,20 @@ export class AlmondTemplateManager {
     status: AlmondTemplateStatus,
     userId: string,
     id?: string,
+    check?: Pick<AlmondTemplatePrintCheck, 'issues' | 'warnings'>,
     tx?: UgcTx,
   ): Promise<AlmondTemplateEntity> {
     const record = parseAlmondTemplate(design, thumbnailSvg);
+    const printCheck = check
+      ? { issues: check.issues, warnings: check.warnings, checkedAt: new Date().toISOString() }
+      : null;
 
     try {
       return await this.db.run(async (trx) => {
         if (!id) {
           const [created] = await trx
             .insert(almondTemplates)
-            .values({ ...record, status, createdBy: userId, updatedBy: userId })
+            .values({ ...record, printCheck, status, createdBy: userId, updatedBy: userId })
             .returning();
           return created;
         }
@@ -141,6 +145,7 @@ export class AlmondTemplateManager {
           .update(almondTemplates)
           .set({
             ...record,
+            printCheck,
             productId: sql`${almondTemplates.productId}`,
             design: sql`jsonb_set(${JSON.stringify(record.design)}::jsonb, '{productId}', to_jsonb(${almondTemplates.productId}))`,
             updatedBy: userId,
