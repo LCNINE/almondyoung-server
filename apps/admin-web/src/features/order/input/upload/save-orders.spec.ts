@@ -113,4 +113,24 @@ describe('주문 차례로 저장', () => {
 
     expect(create).toHaveBeenCalledTimes(1);
   });
+
+  it('409 에 실린 먼저 넣은 주문을 결과에 남긴다', async () => {
+    const conflict = {
+      orderNo: 'a',
+      vendorName: '판매처',
+      round: 2,
+      createdBy: 'u1',
+      createdAt: '2026-12-02T01:10:00.000Z',
+    };
+    const create = jest.fn().mockRejectedValue(
+      new CustomError({
+        message: '이미 있습니다',
+        statusCode: 409,
+        response: { details: { manualOrderConflict: conflict } },
+      })
+    );
+    const results = await run([target('a')], create);
+
+    expect(results.get('a')).toMatchObject({ status: 'duplicate', conflict });
+  });
 });

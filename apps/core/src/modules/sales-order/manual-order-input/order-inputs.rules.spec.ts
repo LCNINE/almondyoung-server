@@ -1,5 +1,5 @@
 import type { OrderInputRoundDto } from './order-inputs.dto';
-import { buildOrderInputSummary, numberRounds } from './order-inputs.rules';
+import { buildOrderInputSummary, kstHourKey, numberRounds, roundOf } from './order-inputs.rules';
 
 type RoundRow = Omit<OrderInputRoundDto, 'round'>;
 
@@ -85,5 +85,35 @@ describe('buildOrderInputSummary', () => {
     expect(summary.unassigned).toEqual({ orderCount: 1, amount: 500 });
     expect(summary.total).toEqual({ orderCount: 7, amount: 4500 });
     expect(parts.reduce((sum, part) => sum + part.amount, 0)).toBe(summary.total.amount);
+  });
+});
+
+describe('roundOf', () => {
+  const rounds = numberRounds(
+    [
+      round({ kind: 'channel', channel: 'naver', at: new Date('2026-12-01T00:10:00Z') }),
+      round({ kind: 'excel', channel: '3pl', vendorId: 'v1', batchId: 'b1', at: new Date('2026-12-01T00:20:00Z') }),
+      round({ kind: 'direct', channel: '3pl', at: new Date('2026-12-01T01:05:00Z') }),
+    ],
+    {},
+  );
+
+  it('엑셀로 넣은 주문은 그 차수 번호', () => {
+    expect(
+      roundOf(rounds, { batchId: 'b1', channel: '3pl', vendorId: 'v1', createdAt: new Date('2026-12-01T00:21:00Z') }),
+    ).toBe(2);
+  });
+
+  it('그 밖은 같은 채널·판매처의 같은 KST 시간 묶음', () => {
+    expect(
+      roundOf(rounds, { batchId: null, channel: '3pl', vendorId: null, createdAt: new Date('2026-12-01T01:59:00Z') }),
+    ).toBe(3);
+    expect(
+      roundOf(rounds, { batchId: null, channel: '3pl', vendorId: null, createdAt: new Date('2026-12-01T02:00:00Z') }),
+    ).toBeNull();
+  });
+
+  it('KST 시간으로 묶는다', () => {
+    expect(kstHourKey(new Date('2026-12-01T15:30:00Z'))).toBe('2026-12-02T00');
   });
 });

@@ -1,9 +1,17 @@
 import type { CreateSalesOrderDto } from '@/lib/types/dto/orders';
 import { describeSaveError } from '../lib/manual-order';
+import {
+  manualOrderConflictOf,
+  type ManualOrderConflict,
+} from '../lib/order-conflict';
 
 export type SaveResult =
   | { status: 'saved' }
-  | { status: 'duplicate'; message: string }
+  | {
+      status: 'duplicate';
+      message: string;
+      conflict: ManualOrderConflict | null;
+    }
   | { status: 'failed'; message: string }
   /** 응답을 못 받아 저장됐는지 모른다. 같은 내용으로만 다시 보낸다 */
   | { status: 'unknown'; payload: CreateSalesOrderDto; message: string };
@@ -35,14 +43,18 @@ async function saveOne(
       return { status: 'unknown', payload, message };
     }
 
+    const duplicate = {
+      status: 'duplicate' as const,
+      message,
+      conflict: manualOrderConflictOf(error),
+    };
+
     if (!retry) {
-      return { status: 'duplicate', message };
+      return duplicate;
     }
 
     try {
-      return (await findExisting(payload))
-        ? { status: 'saved' }
-        : { status: 'duplicate', message };
+      return (await findExisting(payload)) ? { status: 'saved' } : duplicate;
     } catch {
       return {
         status: 'unknown',
