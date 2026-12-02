@@ -226,6 +226,28 @@ export class OrderEditTargetReader {
     return rows.flatMap((row) => (row.salesOrderId ? [row.salesOrderId] : [])).sort();
   }
 
+  /**
+   * 상자들의 줄이 닿는 판매주문의 주문서 주소(`sales_orders.shipping_address`) — 합치기 커널의 «줄의 주문 받는 분»과 같은 값.
+   * 줄마다 한 값(커널이 줄마다 비교한다). 주문이 없는 줄은 null. 읽기만 한다
+   */
+  async orderAddressesOfShipments(tx: DbTx, shipmentIds: string[]): Promise<unknown[]> {
+    if (shipmentIds.length === 0) return [];
+    const rows = await tx
+      .select({ address: wmsTables.salesOrders.shippingAddress })
+      .from(wmsTables.shipmentLines)
+      .innerJoin(
+        wmsTables.fulfillmentOrderItems,
+        eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+      )
+      .innerJoin(
+        wmsTables.fulfillmentOrders,
+        eq(wmsTables.fulfillmentOrders.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId),
+      )
+      .leftJoin(wmsTables.salesOrders, eq(wmsTables.salesOrders.id, wmsTables.fulfillmentOrders.salesOrderId))
+      .where(inArray(wmsTables.shipmentLines.shipmentId, [...new Set(shipmentIds)]));
+    return rows.map((row) => row.address);
+  }
+
   /** 상자의 줄 — id 순 */
   async linesOfShipment(tx: DbTx, shipmentId: string): Promise<ShipmentLineView[]> {
     const rows = await tx

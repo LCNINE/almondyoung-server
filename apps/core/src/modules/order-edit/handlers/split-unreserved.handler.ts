@@ -80,6 +80,7 @@ export class SplitUnreservedEditHandler implements TransactionOrderEditHandler<
     ];
     return {
       refusal: null,
+      permissions: [],
       fingerprint: {
         shipmentId: edit.shipmentId,
         manifestVersion: version.manifestVersion,

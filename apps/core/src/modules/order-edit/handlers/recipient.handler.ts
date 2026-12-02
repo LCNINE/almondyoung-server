@@ -139,6 +139,7 @@ export class RecipientEditHandler implements TransactionOrderEditHandler<'recipi
     }
     return {
       refusal: null,
+      permissions: [],
       fingerprint: plan.fingerprint,
       effects,
       plan: {

@@ -71,7 +71,7 @@ describeIfDb('AllocationTierEditHandler', () => {
     await inRollbackTx(db, async (tx) => {
       const { wired, manager } = wire(tx);
       const { b } = await twoOrders(tx, wired);
-      const seen = await manager.preview(b.salesOrderId, { kind: 'allocation_tier', tier: 'priority' }, tx);
+      const seen = await manager.preview(b.salesOrderId, { kind: 'allocation_tier', tier: 'priority' }, MASTER, tx);
       expect(seen.allowed).toBe(true);
       expect(seen.effects.filter((e) => e.tone === 'gain')).toHaveLength(1);
       expect(seen.effects.filter((e) => e.tone === 'loss')).toHaveLength(1);
@@ -83,7 +83,7 @@ describeIfDb('AllocationTierEditHandler', () => {
       const { wired, manager } = wire(tx);
       const { b } = await twoOrders(tx, wired);
       const edit = { kind: 'allocation_tier' as const, tier: 'priority' as const };
-      const before = await manager.preview(b.salesOrderId, edit, tx);
+      const before = await manager.preview(b.salesOrderId, edit, MASTER, tx);
       const [item] = await tx
         .select({ id: wmsTables.shipmentLines.fulfillmentOrderItemId })
         .from(wmsTables.shipmentLines)
@@ -99,7 +99,7 @@ describeIfDb('AllocationTierEditHandler', () => {
         })
         .where(eq(wmsTables.fulfillmentOrderItems.id, item.id));
 
-      const blocked = await manager.preview(b.salesOrderId, edit, tx);
+      const blocked = await manager.preview(b.salesOrderId, edit, MASTER, tx);
       expect(blocked.allowed).toBe(false);
       expect(blocked.refusal).toMatchObject({
         code: 'ORDER_EDIT_BLOCKED',
@@ -133,7 +133,7 @@ describeIfDb('AllocationTierEditHandler', () => {
       const { wired, manager } = wire(tx);
       const { a, b } = await twoOrders(tx, wired);
       const edit = { kind: 'allocation_tier' as const, tier: 'priority' as const };
-      const seen = await manager.preview(b.salesOrderId, edit, tx);
+      const seen = await manager.preview(b.salesOrderId, edit, MASTER, tx);
       await manager.apply(
         { salesOrderId: b.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
         'k-tier-1',
@@ -170,7 +170,7 @@ describeIfDb('AllocationTierEditHandler', () => {
       const { wired, manager } = wire(tx);
       const { b } = await twoOrders(tx, wired);
       const edit = { kind: 'allocation_tier' as const, tier: 'priority' as const };
-      const seen = await manager.preview(b.salesOrderId, edit, tx);
+      const seen = await manager.preview(b.salesOrderId, edit, MASTER, tx);
       const input = {
         salesOrderId: b.salesOrderId,
         edit,
@@ -189,7 +189,7 @@ describeIfDb('AllocationTierEditHandler', () => {
       const { wired, manager } = wire(tx);
       const { world, a, b } = await twoOrders(tx, wired);
       const edit = { kind: 'allocation_tier' as const, tier: 'priority' as const };
-      const seen = await manager.preview(b.salesOrderId, edit, tx);
+      const seen = await manager.preview(b.salesOrderId, edit, MASTER, tx);
       await addStock(tx, world, 1);
       await expect(
         manager.apply(
@@ -214,6 +214,7 @@ describeIfDb('AllocationTierEditHandler', () => {
       const seen = await manager.preview(
         b.salesOrderId,
         { kind: 'allocation_tier', tier: 'priority', fulfillmentOrderItemIds: [item.id] },
+        MASTER,
         tx,
       );
       expect(seen.allowed).toBe(false);
@@ -225,7 +226,7 @@ describeIfDb('AllocationTierEditHandler', () => {
     await inRollbackTx(db, async (tx) => {
       const { wired, manager } = wire(tx);
       const { a, b } = await twoOrders(tx, wired);
-      const own = await manager.preview(b.salesOrderId, { kind: 'allocation_tier', tier: 'priority' }, tx);
+      const own = await manager.preview(b.salesOrderId, { kind: 'allocation_tier', tier: 'priority' }, MASTER, tx);
       const [item] = await tx
         .select({ id: wmsTables.shipmentLines.fulfillmentOrderItemId })
         .from(wmsTables.shipmentLines)
@@ -257,7 +258,7 @@ describeIfDb('AllocationTierEditHandler', () => {
     await inRollbackTx(db, async (tx) => {
       const { wired, manager } = wire(tx);
       const { b } = await twoOrders(tx, wired);
-      const seen = await manager.preview(b.salesOrderId, { kind: 'allocation_tier', tier: 'normal' }, tx);
+      const seen = await manager.preview(b.salesOrderId, { kind: 'allocation_tier', tier: 'normal' }, MASTER, tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_NOTHING_TO_CHANGE');
     });

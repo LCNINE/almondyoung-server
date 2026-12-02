@@ -83,6 +83,7 @@ export class LineCompositionEditHandler implements TransactionOrderEditHandler<'
     );
     return {
       refusal: null,
+      permissions: [],
       fingerprint: {
         current,
         boxes: versions.map((box) => ({ id: box.id, manifestVersion: box.manifestVersion })),

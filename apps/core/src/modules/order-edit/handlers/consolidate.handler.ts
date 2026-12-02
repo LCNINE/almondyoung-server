@@ -3,6 +3,7 @@ import { inArray } from 'drizzle-orm';
 import type { Permission } from '@app/authorization';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import type { ConsolidationOptionDto } from '../../fulfillment/dto/consolidation.dto';
+import { canonicalConsolidationRecipient } from '../../fulfillment/services/consolidation-options';
 import { ConsolidationOptionsReader } from '../../fulfillment/services/consolidation-options.reader';
 import { ConsolidationService } from '../../fulfillment/services/consolidation.service';
 import { linesAreInHouse } from '../../fulfillment/services/consolidation-eligibility';
@@ -25,6 +26,25 @@ interface ConsolidatePlan {
   sources: { shipmentId: string; expectedManifestVersion: number; expectedReservationVersion: number }[];
   otherOrderIds: string[];
   effects: OrderEditEffect[];
+}
+
+/** 커널의 `sameRecipient` — 정규화한 둘이 모두 있고 같아야 «같다». 비었거나 정규화가 안 되면 «다르다» */
+function sameRecipient(left: unknown, right: unknown): boolean {
+  const leftCanonical = canonicalConsolidationRecipient(left);
+  const rightCanonical = canonicalConsolidationRecipient(right);
+  return Boolean(leftCanonical && rightCanonical && JSON.stringify(leftCanonical) === JSON.stringify(rightCanonical));
+}
+
+/** 합친 상자가 받을 사람 = 출발 상자의 받는 분. 원본 상자마다·줄의 주문서 주소마다 그것과 다르면 «수취 정보 변경 확정» 권한이 든다 */
+function overridesRecipient(
+  entryRecipient: unknown,
+  boxes: { recipientSnapshot: unknown }[],
+  orderAddresses: unknown[],
+): boolean {
+  return (
+    boxes.some((box) => !sameRecipient(box.recipientSnapshot, entryRecipient)) ||
+    orderAddresses.some((address) => !sameRecipient(address, entryRecipient))
+  );
 }
 
 const REASON_MESSAGES: Record<string, string> = {
@@ -90,12 +110,22 @@ export class ConsolidateEditHandler implements TransactionOrderEditHandler<'cons
     if (deferred) {
       effects.push({ text: '송장 무효·작업 제외가 끝난 뒤 합쳐집니다(미뤄 둠)', tone: 'loss' });
     }
+    const permissions: Permission[] = [];
+    // 커널(`consolidation.service.ts`)과 같은 기준 — 열려 있지 않은 원본이 있거나 미뤄 둠이면 재개방
+    if ([source, ...picked].some((box) => box.status !== 'draft') || deferred) {
+      permissions.push('fulfillment.shipment.reopen');
+    }
+    const orderAddresses = await this.targets.orderAddressesOfShipments(tx, allIds);
+    if (overridesRecipient(source.recipientSnapshot, [source, ...picked], orderAddresses)) {
+      permissions.push('fulfillment.shipment.override_recipient');
+    }
     return {
       refusal: null,
       fingerprint: {
         shipments: versions.map((v) => [v.id, v.status, v.manifestVersion, v.reservationVersion]),
       },
       effects,
+      permissions,
       plan: {
         sources: versions.map((v) => ({
           shipmentId: v.id,

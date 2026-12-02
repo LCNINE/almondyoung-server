@@ -65,6 +65,7 @@ export class AllocationTierEditHandler implements TransactionOrderEditHandler<'a
     const itemIds = await this.tiers.loadTargetIds(tx, target.target);
     return {
       refusal: null,
+      permissions: [],
       fingerprint: { tierToken: seen.token },
       effects,
       plan: { target: target.target, tierToken: seen.token, itemIds },

@@ -81,6 +81,7 @@ export class DirectDeliveryDispatchEditHandler implements TransactionOrderEditHa
     );
     return {
       refusal: null,
+      permissions: [],
       fingerprint: { shipmentId: edit.shipmentId, manifestVersion: version.manifestVersion },
       effects,
       plan: { manifestVersion: version.manifestVersion, otherOrderIds: others, effects },
@@ -156,6 +157,7 @@ export class DirectDeliveryReturnEditHandler implements TransactionOrderEditHand
     const shown = withOthersEffect(effects, others);
     return {
       refusal: null,
+      permissions: [],
       effects: shown,
       fingerprint: {
         shipmentId: edit.shipmentId,

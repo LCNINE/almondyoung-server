@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { ConflictException } from '@nestjs/common';
 import { DbService } from '@app/db';
 import { ConflictError, ForbiddenError } from '@app/shared';
-import { createCheckpointsForTesting } from '@app/authorization';
+import { createCheckpointsForTesting, findPermission, type Permission } from '@app/authorization';
 import { DbTx, wmsSchema, wmsTables } from '../inventory/schema/inventory.schema';
 import { inRollbackTx, makeDb, makeDbService, seedSalesOrder } from '../fulfillment/services/__support__';
 import { wireOrderEdit } from './__support__/order-edit-wiring';
@@ -50,6 +50,7 @@ class FakeHandler implements TransactionOrderEditHandler<'split_unreserved', Fak
     public refusal: OrderEditRefusal | null = null,
     public throwOnApply = false,
     public relatedOrderIds: string[] = [],
+    public permissions: Permission[] = [],
   ) {}
 
   preview(): Promise<HandlerPreview<FakePlan>> {
@@ -59,6 +60,7 @@ class FakeHandler implements TransactionOrderEditHandler<'split_unreserved', Fak
       refusal: null,
       fingerprint: this.fingerprint,
       effects: [{ text: '먼저 보냄: SKU-A 1개', tone: 'gain' }],
+      permissions: this.permissions,
       plan: this.nextPlan(),
     });
   }
@@ -127,12 +129,49 @@ describeIfDb('OrderEditManager', () => {
       .where(eq(wmsTables.salesOrderAmendments.salesOrderId, salesOrderId));
   }
 
+  it('refuses in preview without the handler permission before the handler runs', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const handler = new FakeHandler();
+      const { salesOrderId, manager, edit } = await world(tx, handler);
+      const nobody = { id: randomUUID(), roles: ['nobody'] };
+
+      const seen = await manager.preview(salesOrderId, edit, nobody);
+
+      expect(seen).toMatchObject({ allowed: false, token: null, refusal: { code: 'ORDER_EDIT_NOT_PERMITTED' } });
+      expect(seen.refusal?.message).toContain('이 편집에 필요한 권한이 없습니다: ');
+      expect(seen.refusal?.message).toContain(findPermission('fulfillment.warehouse.operate')?.label);
+      expect(handler.previewCalls).toBe(0);
+    });
+  });
+
+  it('refuses a state-dependent permission in preview and forbids it at apply', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const handler = new FakeHandler({ version: 1 }, null, false, [], ['fulfillment.shipment.reopen']);
+      const { salesOrderId, manager, edit } = await world(tx, handler);
+
+      const seen = await manager.preview(salesOrderId, edit, MASTER);
+      expect(seen).toMatchObject({ allowed: false, refusal: { code: 'ORDER_EDIT_NOT_PERMITTED' } });
+      expect(seen.refusal?.message).toBe('이 편집에 필요한 권한이 없습니다: 출고 재개방');
+
+      // 토큰은 다른 사람(권한 있음)이 미리 봐서 얻은 것으로 가정 — 같은 편집의 토큰은 사람과 무관하다
+      const other = new FakeHandler({ version: 1 });
+      const { manager: lenient } = wireOrderEdit(savepointDbService(tx), [other], checkpoints);
+      const token = (await lenient.preview(salesOrderId, edit, MASTER)).token as string;
+
+      const outcome = manager.apply({ salesOrderId, edit, previewToken: token, ...REASON }, 'k-perm', MASTER);
+      await expect(outcome).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(outcome).rejects.toThrow('이 편집에 필요한 권한이 없습니다: 출고 재개방');
+      expect(handler.applyCalls).toBe(0);
+      expect(await amendmentsOf(tx, salesOrderId)).toHaveLength(0);
+    });
+  });
+
   it('previews a token and applies once with it', async () => {
     await inRollbackTx(db, async (tx) => {
       const handler = new FakeHandler();
       const { salesOrderId, manager, edit } = await world(tx, handler);
 
-      const seen = await manager.preview(salesOrderId, edit);
+      const seen = await manager.preview(salesOrderId, edit, MASTER);
       expect(seen).toMatchObject({ kind: 'split_unreserved', allowed: true, refusal: null });
       expect(seen.token).toHaveLength(64);
 
@@ -160,7 +199,7 @@ describeIfDb('OrderEditManager', () => {
       const handler = new FakeHandler();
       const { salesOrderId, manager, edit } = await world(tx, handler);
 
-      const seen = await manager.preview(salesOrderId, edit);
+      const seen = await manager.preview(salesOrderId, edit, MASTER);
       expect(handler.previewCalls).toBe(1);
       await manager.apply({ salesOrderId, edit, previewToken: seen.token as string, ...REASON }, 'k-plan', MASTER);
 
@@ -175,7 +214,7 @@ describeIfDb('OrderEditManager', () => {
     await inRollbackTx(db, async (tx) => {
       const handler = new FakeHandler();
       const { salesOrderId, manager, edit } = await world(tx, handler);
-      const seen = await manager.preview(salesOrderId, edit);
+      const seen = await manager.preview(salesOrderId, edit, MASTER);
       const input = { salesOrderId, edit, previewToken: seen.token as string, ...REASON };
 
       const first = await manager.apply(input, 'k-double', MASTER);
@@ -192,7 +231,7 @@ describeIfDb('OrderEditManager', () => {
     await inRollbackTx(db, async (tx) => {
       const handler = new FakeHandler();
       const { salesOrderId, manager, edit } = await world(tx, handler);
-      const seen = await manager.preview(salesOrderId, edit);
+      const seen = await manager.preview(salesOrderId, edit, MASTER);
 
       handler.fingerprint = { version: 2 };
       const outcome = manager.apply(
@@ -214,7 +253,7 @@ describeIfDb('OrderEditManager', () => {
     await inRollbackTx(db, async (tx) => {
       const handler = new FakeHandler({ version: 1 }, null, true);
       const { salesOrderId, manager, edit } = await world(tx, handler);
-      const seen = await manager.preview(salesOrderId, edit);
+      const seen = await manager.preview(salesOrderId, edit, MASTER);
 
       await expect(
         manager.apply({ salesOrderId, edit, previewToken: seen.token as string, ...REASON }, 'k-throw', MASTER),
@@ -250,7 +289,7 @@ describeIfDb('OrderEditManager', () => {
     await inRollbackTx(db, async (tx) => {
       const handler = new FakeHandler();
       const { salesOrderId, manager, edit } = await world(tx, handler);
-      const seen = await manager.preview(salesOrderId, edit);
+      const seen = await manager.preview(salesOrderId, edit, MASTER);
 
       await expect(
         manager.apply({ salesOrderId, edit, previewToken: seen.token as string, ...REASON }, 'k-cs', {
@@ -286,7 +325,7 @@ describeIfDb('OrderEditManager', () => {
       const handler = new FakeHandler({ version: 1 }, { code: 'ORDER_EDIT_BOX_NOT_DRAFT', message: '작성 중 아님' });
       const { salesOrderId, manager, edit } = await world(tx, handler);
 
-      const seen = await manager.preview(salesOrderId, edit);
+      const seen = await manager.preview(salesOrderId, edit, MASTER);
       expect(seen).toEqual({
         kind: 'split_unreserved',
         allowed: false,
@@ -301,7 +340,7 @@ describeIfDb('OrderEditManager', () => {
     await inRollbackTx(db, async (tx) => {
       const handler = new FakeHandler();
       const { salesOrderId, manager, edit } = await world(tx, handler);
-      const seen = await manager.preview(salesOrderId, edit);
+      const seen = await manager.preview(salesOrderId, edit, MASTER);
 
       handler.refusal = { code: 'ORDER_EDIT_BOX_NOT_DRAFT', message: '작성 중 아님' };
       const outcome = manager.apply(
@@ -320,7 +359,7 @@ describeIfDb('OrderEditManager', () => {
     await inRollbackTx(db, async (tx) => {
       const handler = new FakeHandler();
       const { salesOrderId, manager, edit } = await world(tx, handler);
-      const seen = await manager.preview(salesOrderId, edit);
+      const seen = await manager.preview(salesOrderId, edit, MASTER);
       await tx
         .update(wmsTables.salesOrders)
         .set({ status: 'cancelled' })
@@ -342,7 +381,7 @@ describeIfDb('OrderEditManager', () => {
     await inRollbackTx(db, async (tx) => {
       const handler = new FakeHandler();
       const { salesOrderId, manager, edit } = await world(tx, handler);
-      const seen = await manager.preview(salesOrderId, edit);
+      const seen = await manager.preview(salesOrderId, edit, MASTER);
       const input = { salesOrderId, edit, previewToken: seen.token as string, ...REASON };
       await manager.apply(input, 'k-mismatch', MASTER);
 
@@ -360,7 +399,7 @@ describeIfDb('OrderEditManager', () => {
     await inRollbackTx(db, async (tx) => {
       const handler = new FakeHandler();
       const { salesOrderId, manager, edit } = await world(tx, handler);
-      const seen = await manager.preview(salesOrderId, edit);
+      const seen = await manager.preview(salesOrderId, edit, MASTER);
 
       const other = { kind: 'split_unreserved' as const, shipmentId: randomUUID() };
       const outcome = manager.apply(
@@ -378,7 +417,7 @@ describeIfDb('OrderEditManager', () => {
     await inRollbackTx(db, async (tx) => {
       const handler = new FakeHandler();
       const { salesOrderId, manager, edit } = await world(tx, handler);
-      const seen = await manager.preview(salesOrderId, edit);
+      const seen = await manager.preview(salesOrderId, edit, MASTER);
       const held: number[] = [];
       handler.probe = async (trx) => {
         // bigint 잠금 키는 pg_locks 에 (classid=상위 32비트, objid=하위 32비트, objsubid=1) 로 보인다
@@ -403,7 +442,7 @@ describeIfDb('OrderEditManager', () => {
         .set({ status: 'cancelled' })
         .where(eq(wmsTables.salesOrders.id, salesOrderId));
 
-      const seen = await manager.preview(salesOrderId, edit);
+      const seen = await manager.preview(salesOrderId, edit, MASTER);
       expect(seen.allowed).toBe(false);
       expect(seen.token).toBeNull();
       expect(seen.refusal?.code).toBe('ORDER_EDIT_ORDER_CLOSED');
@@ -415,7 +454,7 @@ describeIfDb('OrderEditManager', () => {
       const { salesOrderId: other } = await seedSalesOrder(tx, { lines: [{ variantId: randomUUID(), quantity: 1 }] });
       const handler = new FakeHandler({ version: 1 }, null, false, [other]);
       const { salesOrderId, manager, edit } = await world(tx, handler);
-      const seen = await manager.preview(salesOrderId, edit);
+      const seen = await manager.preview(salesOrderId, edit, MASTER);
 
       const result = await manager.apply(
         { salesOrderId, edit, previewToken: seen.token as string, ...REASON, note: '메모' },
@@ -438,7 +477,7 @@ describeIfDb('OrderEditManager', () => {
       const { salesOrderId: seeded } = await seedSalesOrder(tx, { lines: [{ variantId: randomUUID(), quantity: 1 }] });
       const handler = new FakeHandler({ version: 1 }, null, false, [seeded]);
       const { manager, edit } = await world(tx, handler);
-      const seen = await manager.preview(seeded, edit);
+      const seen = await manager.preview(seeded, edit, MASTER);
 
       await expect(
         manager.apply({ salesOrderId: seeded, edit, previewToken: seen.token as string, ...REASON }, 'k-self', MASTER),

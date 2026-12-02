@@ -91,6 +91,7 @@ export class SplitEditHandler implements TransactionOrderEditHandler<'split', Sp
     }
     return {
       refusal: null,
+      permissions: [],
       fingerprint: {
         shipmentId: edit.shipmentId,
         manifestVersion: version.manifestVersion,

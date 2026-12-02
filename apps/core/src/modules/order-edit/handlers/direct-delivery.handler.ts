@@ -139,6 +139,7 @@ export class DirectDeliveryEditHandler implements TransactionOrderEditHandler<'d
     const [version] = await this.targets.shipmentVersions(tx, [edit.shipmentId]);
     return {
       refusal: null,
+      permissions: [],
       fingerprint: {
         shipmentId: edit.shipmentId,
         manifestVersion: version.manifestVersion,

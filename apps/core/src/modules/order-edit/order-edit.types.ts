@@ -46,6 +46,7 @@ export const ORDER_EDIT_REFUSALS = [
   'ORDER_EDIT_NOTHING_TO_CHANGE', // 적용해도 바뀌는 것이 없다
   'ORDER_EDIT_BOX_IN_WORK', // 송장 살아 있음·배치 작업 중·집품 수량 있음
   'ORDER_EDIT_BLOCKED', // 셀메이트에 넘긴 주문·입점사 상자 등 커널이 막는 대상
+  'ORDER_EDIT_NOT_PERMITTED', // 이 편집(또는 지금 상태)에 필요한 권한이 없다
 ] as const;
 export type OrderEditRefusalCode = (typeof ORDER_EDIT_REFUSALS)[number];
 export interface OrderEditRefusal {
@@ -67,7 +68,14 @@ export interface OrderEditEffect {
  */
 export type HandlerPreview<P = unknown> =
   | { refusal: OrderEditRefusal }
-  | { refusal: null; fingerprint: unknown; effects: OrderEditEffect[]; plan: P };
+  | {
+      refusal: null;
+      fingerprint: unknown;
+      effects: OrderEditEffect[];
+      /** 이 상태에서 커널이 더 요구하는 권한(처리기의 `permission` 말고). 없으면 [] */
+      permissions: Permission[];
+      plan: P;
+    };
 
 export interface ApplyContext {
   salesOrderId: string;

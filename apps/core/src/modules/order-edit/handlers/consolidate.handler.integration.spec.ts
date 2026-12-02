@@ -27,6 +27,7 @@ const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 
 const ACTOR = { id: randomUUID(), roles: ['logistics_manager'] };
+const CONSOLIDATOR = { id: randomUUID(), roles: ['consolidator'] };
 const REASON = { reason: '같은 고객 두 주문을 한 상자로', reasonCode: 'same_address' } as const;
 
 /** 운영처럼 트랜잭션을 여는 dbService — 바깥 롤백 트랜잭션 안의 savepoint */
@@ -46,7 +47,13 @@ describeIfDb('ConsolidateEditHandler', () => {
   });
 
   const checkpoints = createCheckpointsForTesting({
-    logistics_manager: ['fulfillment.shipment.consolidate', 'fulfillment.shipment.reopen'],
+    // 커널(첫 부여 역할 표)도 같은 역할로 판정하므로 적용까지 가는 사람은 logistics_manager 다
+    logistics_manager: [
+      'fulfillment.shipment.consolidate',
+      'fulfillment.shipment.reopen',
+      'fulfillment.shipment.override_recipient',
+    ],
+    consolidator: ['fulfillment.shipment.consolidate'],
   });
 
   function wire(tx: DbTx) {
@@ -88,7 +95,7 @@ describeIfDb('ConsolidateEditHandler', () => {
       const { wired, manager } = wire(tx);
       const { a, b } = await twoOrders(tx, wired);
       const edit = editOf(a.shipment.id, [b.shipment.id]);
-      const seen = await manager.preview(a.salesOrderId, edit, tx);
+      const seen = await manager.preview(a.salesOrderId, edit, ACTOR, tx);
       expect(seen.allowed).toBe(true);
       expect(seen.effects[0].text).toContain('상자 2개를 하나로 합칩니다');
       const applied = await manager.apply(
@@ -120,7 +127,7 @@ describeIfDb('ConsolidateEditHandler', () => {
         .update(wmsTables.shipments)
         .set({ recipientSnapshot: { ...CONSOLIDATION_RECIPIENT, roadAddress: 'Busan other road 9' } })
         .where(eq(wmsTables.shipments.id, b.shipment.id));
-      const seen = await manager.preview(a.salesOrderId, editOf(a.shipment.id, [b.shipment.id]), tx);
+      const seen = await manager.preview(a.salesOrderId, editOf(a.shipment.id, [b.shipment.id]), ACTOR, tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_BLOCKED');
       expect(seen.refusal?.message).toContain('주소');
@@ -142,7 +149,7 @@ describeIfDb('ConsolidateEditHandler', () => {
         recipientHash: canonicalFulfillmentRequestHash(b.shipment.recipientSnapshot),
       });
       const edit = editOf(a.shipment.id, [b.shipment.id]);
-      const seen = await manager.preview(a.salesOrderId, edit, tx);
+      const seen = await manager.preview(a.salesOrderId, edit, ACTOR, tx);
       expect(seen.allowed).toBe(true);
       expect(seen.effects).toContainEqual({
         text: '송장 무효·작업 제외가 끝난 뒤 합쳐집니다(미뤄 둠)',
@@ -162,12 +169,68 @@ describeIfDb('ConsolidateEditHandler', () => {
     });
   });
 
+  it('refuses a deferred merge without reopen in preview', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { a, b } = await twoOrders(tx, wired);
+      await tx.update(wmsTables.shipments).set({ status: 'planned' }).where(eq(wmsTables.shipments.id, b.shipment.id));
+      await tx.insert(wmsTables.waybills).values({
+        shipmentId: b.shipment.id,
+        source: 'manual',
+        carrier: 'HANJIN',
+        status: 'registered',
+        trackingNo: `consolidate-edit-${randomUUID()}`,
+        manifestVersion: b.shipment.manifestVersion,
+        recipientHash: canonicalFulfillmentRequestHash(b.shipment.recipientSnapshot),
+      });
+      const seen = await manager.preview(a.salesOrderId, editOf(a.shipment.id, [b.shipment.id]), CONSOLIDATOR, tx);
+      expect(seen.allowed).toBe(false);
+      expect(seen.refusal?.code).toBe('ORDER_EDIT_NOT_PERMITTED');
+      expect(seen.refusal?.message).toContain('출고 재개방');
+    });
+  });
+
+  it('needs override_recipient to merge a box whose address was changed', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { a, b } = await twoOrders(tx, wired);
+      const changed = { ...CONSOLIDATION_RECIPIENT, roadAddress: 'Busan changed road 7' };
+      for (const id of [a.shipment.id, b.shipment.id]) {
+        await tx.update(wmsTables.shipments).set({ recipientSnapshot: changed }).where(eq(wmsTables.shipments.id, id));
+      }
+      const edit = editOf(a.shipment.id, [b.shipment.id]);
+
+      const refused = await manager.preview(a.salesOrderId, edit, CONSOLIDATOR, tx);
+      expect(refused.allowed).toBe(false);
+      expect(refused.refusal?.code).toBe('ORDER_EDIT_NOT_PERMITTED');
+      expect(refused.refusal?.message).toContain('수취 정보 변경 확정');
+
+      const seen = await manager.preview(a.salesOrderId, edit, ACTOR, tx);
+      expect(seen.allowed).toBe(true);
+      await expect(
+        manager.apply(
+          { salesOrderId: a.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+          'k-consolidate-override',
+          CONSOLIDATOR,
+          tx,
+        ),
+      ).rejects.toThrow('수취 정보 변경 확정');
+      const applied = await manager.apply(
+        { salesOrderId: a.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        'k-consolidate-override-ok',
+        ACTOR,
+        tx,
+      );
+      expect(applied.amendmentId).toEqual(expect.any(String));
+    });
+  });
+
   it('is stale when a box changed after preview', async () => {
     await inRollbackTx(db, async (tx) => {
       const { wired, manager } = wire(tx);
       const { a, b } = await twoOrders(tx, wired);
       const edit = editOf(a.shipment.id, [b.shipment.id]);
-      const seen = await manager.preview(a.salesOrderId, edit, tx);
+      const seen = await manager.preview(a.salesOrderId, edit, ACTOR, tx);
       await tx
         .update(wmsTables.shipments)
         .set({ manifestVersion: sql`${wmsTables.shipments.manifestVersion} + 1` })
@@ -187,7 +250,12 @@ describeIfDb('ConsolidateEditHandler', () => {
     await inRollbackTx(db, async (tx) => {
       const { wired, manager } = wire(tx);
       const { a, b } = await twoOrders(tx, wired);
-      const seen = await manager.preview(a.salesOrderId, editOf(a.shipment.id, [b.shipment.id, a.shipment.id]), tx);
+      const seen = await manager.preview(
+        a.salesOrderId,
+        editOf(a.shipment.id, [b.shipment.id, a.shipment.id]),
+        ACTOR,
+        tx,
+      );
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_BLOCKED');
     });
@@ -204,6 +272,7 @@ describeIfDb('ConsolidateEditHandler', () => {
       const seen = await manager.preview(
         pending.first.salesOrderId,
         editOf(pending.first.shipment.id, [pending.second.shipment.id]),
+        ACTOR,
         tx,
       );
       expect(seen.allowed).toBe(false);
@@ -217,7 +286,7 @@ describeIfDb('ConsolidateEditHandler', () => {
       const { wired, manager } = wire(tx);
       const { a, b } = await twoOrders(tx, wired);
       await tx.update(wmsTables.shipments).set({ status: 'shipped' }).where(eq(wmsTables.shipments.id, a.shipment.id));
-      const seen = await manager.preview(a.salesOrderId, editOf(a.shipment.id, [b.shipment.id]), tx);
+      const seen = await manager.preview(a.salesOrderId, editOf(a.shipment.id, [b.shipment.id]), ACTOR, tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_BOX_NOT_DRAFT');
     });
@@ -236,7 +305,7 @@ describeIfDb('ConsolidateEditHandler', () => {
         .update(wmsTables.shipments)
         .set({ supplierId, warehouseId: null })
         .where(eq(wmsTables.shipments.id, a.shipment.id));
-      const seen = await manager.preview(a.salesOrderId, editOf(a.shipment.id, [b.shipment.id]), tx);
+      const seen = await manager.preview(a.salesOrderId, editOf(a.shipment.id, [b.shipment.id]), ACTOR, tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_BLOCKED');
     });

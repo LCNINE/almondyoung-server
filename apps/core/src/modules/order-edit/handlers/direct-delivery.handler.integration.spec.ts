@@ -176,7 +176,7 @@ describeIfDb('DirectDeliveryEditHandler', () => {
       const { wired, manager } = wire(tx);
       const { box, supplierId } = await seedBox(tx, wired);
       const edit = { kind: 'direct_delivery' as const, shipmentId: box.shipmentId, supplierId };
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       expect(seen.effects.map((e) => e.text)).toEqual([
         expect.stringMatching(/ 이 보냅니다: .+ 2개$/),
@@ -220,7 +220,7 @@ describeIfDb('DirectDeliveryEditHandler', () => {
         supplierId,
         moves: [{ shipmentLineId: chosen.id, qty: chosen.qty }],
       };
-      const seen = await manager.preview(two.salesOrderId, edit, tx);
+      const seen = await manager.preview(two.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       expect(seen.effects.map((e) => e.text)).toEqual([
         expect.stringMatching(/ 이 보냅니다: .+ 3개$/),
@@ -262,7 +262,7 @@ describeIfDb('DirectDeliveryEditHandler', () => {
         supplierId,
         moves: two.lines.map((l) => ({ shipmentLineId: l.id, qty: l.qty })),
       };
-      const seen = await manager.preview(two.salesOrderId, edit, tx);
+      const seen = await manager.preview(two.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       await manager.apply(
         { salesOrderId: two.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
@@ -293,6 +293,7 @@ describeIfDb('DirectDeliveryEditHandler', () => {
           supplierId,
           moves: [{ shipmentLineId: foreign.lineId, qty: 1 }],
         },
+        MASTER,
         tx,
       );
       expect(seen.allowed).toBe(false);
@@ -310,7 +311,7 @@ describeIfDb('DirectDeliveryEditHandler', () => {
         .set({ shipmentId: box.shipmentId })
         .where(eq(wmsTables.shipmentLines.id, foreign.lineId));
       const edit = { kind: 'direct_delivery' as const, shipmentId: box.shipmentId, supplierId };
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       expect(seen.effects.map((e) => e.text)).toContain('함께 담긴 다른 주문의 상품은 창고에 남습니다');
       await manager.apply(
@@ -348,6 +349,7 @@ describeIfDb('DirectDeliveryEditHandler', () => {
             { shipmentLineId: box.lineId, qty: 2 },
           ],
         },
+        MASTER,
         tx,
       );
       expect(seen.allowed).toBe(false);
@@ -367,6 +369,7 @@ describeIfDb('DirectDeliveryEditHandler', () => {
       const seen = await manager.preview(
         box.salesOrderId,
         { kind: 'direct_delivery', shipmentId: box.shipmentId, supplierId },
+        MASTER,
         tx,
       );
       expect(seen.allowed).toBe(false);
@@ -382,6 +385,7 @@ describeIfDb('DirectDeliveryEditHandler', () => {
       const seen = await manager.preview(
         box.salesOrderId,
         { kind: 'direct_delivery', shipmentId: box.shipmentId, supplierId: randomUUID() },
+        MASTER,
         tx,
       );
       expect(seen.refusal).toMatchObject({ code: 'ORDER_EDIT_BLOCKED', message: '없는 공급처입니다' });
@@ -420,7 +424,7 @@ describeIfDb('DirectDeliveryEditHandler', () => {
         carrier: 'HANJIN' as const,
         trackingNo: 'DUPTRACKING1',
       };
-      const seen = await manager.preview(two.salesOrderId, edit, tx);
+      const seen = await manager.preview(two.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       await expect(
         manager.apply(
@@ -450,7 +454,7 @@ describeIfDb('DirectDeliveryEditHandler', () => {
         supplierId,
         moves: [{ shipmentLineId: chosen.id, qty: chosen.qty }],
       };
-      const seen = await manager.preview(two.salesOrderId, edit, tx);
+      const seen = await manager.preview(two.salesOrderId, edit, MASTER, tx);
       const body = { salesOrderId: two.salesOrderId, edit, previewToken: seen.token as string, ...REASON };
       const first = await manager.apply(body, 'k-dd-replay', MASTER, tx);
       const second = await manager.apply(body, 'k-dd-replay', MASTER, tx);
@@ -471,7 +475,7 @@ describeIfDb('DirectDeliveryEditHandler', () => {
         carrier: 'HANJIN' as const,
         trackingNo: ' ab-12 3 ',
       };
-      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(true);
       expect(seen.effects).toContainEqual({ text: '송장 HANJIN AB123 로 바로 발송합니다', tone: 'neutral' });
     });
@@ -487,7 +491,7 @@ describeIfDb('DirectDeliveryEditHandler', () => {
         .set({ openedForFulfillmentOrderId: mine.fulfillmentOrderId })
         .where(eq(wmsTables.shipments.id, box.shipmentId));
       const edit = { kind: 'direct_delivery' as const, shipmentId: box.shipmentId, supplierId };
-      const seen = await manager.preview(mine.salesOrderId, edit, tx);
+      const seen = await manager.preview(mine.salesOrderId, edit, MASTER, tx);
       expect(seen.allowed).toBe(false);
       expect(seen.refusal?.code).toBe('ORDER_EDIT_TARGET_NOT_IN_ORDER');
     });

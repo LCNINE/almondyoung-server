@@ -18,14 +18,17 @@ type AuthenticatedUser = { id?: string; userId?: string; sub?: string; roles?: s
 export class OrderEditController {
   constructor(private readonly orderEdits: OrderEditService) {}
 
-  @RequirePermission('order.order.read')
+  @RequirePermission('order.order.edit')
   @PiiWrite({ fields: ['edit.recipientSnapshot', 'edit.entrancePassword'], rawWith: OPEN_WITH_RECIPIENT })
   @Post('preview')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: '편집 미리보기 — 결과 한 줄들과 적용용 token. 저장하지 않는다' })
   @ApiOkResponse({ type: OrderEditPreviewResponseDto })
-  preview(@Body() dto: OrderEditPreviewRequestDto): Promise<OrderEditPreviewResponseDto> {
-    return this.orderEdits.preview(dto);
+  preview(
+    @Body() dto: OrderEditPreviewRequestDto,
+    @User() user: AuthenticatedUser,
+  ): Promise<OrderEditPreviewResponseDto> {
+    return this.orderEdits.preview(dto, this.actor(user));
   }
 
   @RequirePermission('order.order.edit')
