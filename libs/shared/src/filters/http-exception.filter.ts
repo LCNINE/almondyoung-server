@@ -1,6 +1,7 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { ApplicationException } from './application.exception';
+import { ConflictError, type ManualOrderConflictDetails } from './domain-exceptions';
 
 interface ErrorResponse {
   code?: string;
@@ -25,6 +26,32 @@ interface LineBoxRef {
 interface LineBoxNotDraftDetails {
   fulfillmentOrderId: string | null;
   boxes: LineBoxRef[];
+}
+
+/** 도메인 오류의 세부 응답은 이 한 형상만 허용한다. 원본 객체의 추가 키는 복사하지 않는다. */
+function manualOrderConflictDetails(candidate: unknown): ManualOrderConflictDetails | undefined {
+  if (typeof candidate !== 'object' || candidate === null || !('manualOrderConflict' in candidate)) return undefined;
+
+  const conflict = candidate.manualOrderConflict;
+  if (typeof conflict !== 'object' || conflict === null) return undefined;
+
+  const { orderNo, vendorName, round, createdByName, createdAt } = conflict as Record<string, unknown>;
+  if (
+    typeof orderNo !== 'string' ||
+    (vendorName !== null && typeof vendorName !== 'string') ||
+    (round !== null && (typeof round !== 'number' || !Number.isInteger(round))) ||
+    (createdByName !== null && typeof createdByName !== 'string') ||
+    typeof createdAt !== 'string'
+  ) {
+    return undefined;
+  }
+
+  const safeName =
+    createdByName && !createdByName.includes('@') && !/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(createdByName)
+      ? createdByName
+      : null;
+
+  return { manualOrderConflict: { orderNo, vendorName, round, createdByName: safeName, createdAt } };
 }
 
 // 판매주문 라인 구성 수정(#1063)을 막은 박스 — 화면이 박스·배치 링크를 만든다. 모양이 하나라도 어긋나면 통째로 버린다
@@ -91,7 +118,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     // 검증 실패 상세 (zod issues 등). 이게 응답에서 빠져 있어서
     // "Invalid pricing rules structure" 만 보이고 어느 룰이 문제인지 알 수 없었다.
     let errors: unknown;
-    let details: PreparationDetails | LineBoxNotDraftDetails | Record<string, unknown> | undefined;
+    let details: PreparationDetails | LineBoxNotDraftDetails | ManualOrderConflictDetails | undefined;
     // 권한 거부(403)가 어떤 권한이 필요한지 알려 주면 화면이 그 이름으로 안내한다. 문자열 목록만 통과시킨다.
     let requiredPermissions: string[] | undefined;
     // 거절을 관리자 화면에 남겼다는 표시 — 현장 앱이 «관리자에게 알려 주세요» 대신 그 사실을 말한다.
@@ -104,7 +131,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       status = exception.getHttpStatus();
       errorCode = exception.getErrorCode();
       message = exception.message;
-      details = exception.details;
+      details = exception instanceof ConflictError ? manualOrderConflictDetails(exception.details) : undefined;
       devMessage = `${exception.name}: ${exception.message} - ${request.method} ${request.url}`;
     }
     // 2. NestJS HttpException 처리

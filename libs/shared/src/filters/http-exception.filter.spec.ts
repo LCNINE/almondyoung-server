@@ -275,10 +275,59 @@ describe('domain exception details', () => {
     return { status, body };
   }
 
-  it('도메인 예외가 실은 details 를 응답에 싣는다', () => {
-    expect(renderDomain(new ConflictError('이미 있습니다', { existing: { round: 2 } }))).toMatchObject({
-      status: 409,
-      body: { code: 'CONFLICT', message: '이미 있습니다', details: { existing: { round: 2 } } },
+  it('수기 주문 충돌의 허용 칸만 details 로 응답한다', () => {
+    const details = {
+      manualOrderConflict: {
+        orderNo: 'TEST-1',
+        vendorName: '판매처',
+        round: 2,
+        createdByName: '김담당',
+        createdAt: '2026-12-02T05:30:00.000Z',
+        createdBy: 'internal-worker-id',
+      },
+      extra: { privateValue: 'do-not-return' },
+    };
+
+    expect(renderDomain(new ConflictError('이미 있습니다', details)).body).toMatchObject({
+      code: 'CONFLICT',
+      message: '이미 있습니다',
+      details: {
+        manualOrderConflict: {
+          orderNo: 'TEST-1',
+          vendorName: '판매처',
+          round: 2,
+          createdByName: '김담당',
+          createdAt: '2026-12-02T05:30:00.000Z',
+        },
+      },
+    });
+    expect(JSON.stringify(renderDomain(new ConflictError('이미 있습니다', details)).body)).not.toContain(
+      'internal-worker-id',
+    );
+    expect(JSON.stringify(renderDomain(new ConflictError('이미 있습니다', details)).body)).not.toContain(
+      'do-not-return',
+    );
+  });
+
+  it('허용하지 않은 details 형상과 이메일 이름은 노출하지 않는다', () => {
+    expect(
+      renderDomain(new ConflictError('이미 있습니다', { existing: { round: 2 } } as never)).body,
+    ).not.toHaveProperty('details');
+    const response = renderDomain(
+      new ConflictError('이미 있습니다', {
+        manualOrderConflict: {
+          orderNo: 'TEST-1',
+          vendorName: null,
+          round: null,
+          createdByName: 'worker@example.invalid',
+          createdAt: '2026-12-02T05:30:00.000Z',
+        },
+      }),
+    );
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      details: { manualOrderConflict: { createdByName: null } },
     });
   });
 

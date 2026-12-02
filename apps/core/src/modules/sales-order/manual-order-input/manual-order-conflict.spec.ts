@@ -57,7 +57,6 @@ describe('describeManualOrderConflict', () => {
       orderNo: '1001',
       vendorName: '판매처',
       round: 2,
-      createdBy: WORKER_ID,
       createdByName: '김담당',
       createdAt: '2026-12-02T01:10:00.000Z',
     });
@@ -84,7 +83,6 @@ describe('describeManualOrderConflict', () => {
       orderNo: 'SO-20261202-AB12CD',
       vendorName: null,
       round: 1,
-      createdBy: null,
       createdByName: '박담당',
       createdAt: '2026-12-02T03:40:00.000Z',
     });
@@ -97,7 +95,6 @@ describe('manualOrderConflictError', () => {
       orderNo: '1001',
       vendorName: '판매처',
       round: 2,
-      createdBy: WORKER_ID,
       createdByName: '김담당',
       createdAt: 'x',
     };
@@ -114,5 +111,26 @@ describe('manualOrderConflictError', () => {
     expect(failed).toBeInstanceOf(ConflictError);
     expect(failed.message).toBe(plain.message);
     expect(failed.details).toBeUndefined();
+  });
+
+  it('저장된 표시 이름이 이메일이면 충돌 상세에서 익명 처리한다', async () => {
+    jest.mocked(loadDayRounds).mockResolvedValue([]);
+    const tx = fakeTx([
+      [{ createdByName: 'worker@example.invalid', createdAt: new Date('2026-12-02T01:10:00.000Z') }],
+      [],
+    ]);
+
+    const conflict = await describeManualOrderConflict(tx, {
+      channelOrderId: '1001',
+      displayOrderNo: null,
+      salesChannel: '3pl',
+      manualVendorId: null,
+      manualInputBatchId: BATCH_ID,
+      manualCreatedByName: null,
+      createdAt: new Date('2026-12-02T01:10:00.000Z'),
+    });
+
+    expect(conflict.createdByName).toBeNull();
+    expect(conflict).not.toHaveProperty('createdBy');
   });
 });

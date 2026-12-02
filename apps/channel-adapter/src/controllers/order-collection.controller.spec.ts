@@ -23,13 +23,13 @@ describe('OrderCollectionController', () => {
     expect(service.start).toHaveBeenCalledWith('naver', { kind: 'user', userId: 'u1', name: '이담당' });
   });
 
-  it('이름이 없는 옛 토큰은 아이디로 물러선다', async () => {
+  it('이름이 없는 옛 토큰은 아이디·이메일을 표시 이름으로 쓰지 않는다', async () => {
     const { controller, service } = makeController();
     service.start.mockResolvedValue({ result: 'accepted' });
 
-    await controller.run('naver', { userId: 'u1', login_id: 'lee' });
+    await controller.run('naver', { userId: 'u1', login_id: 'lee', email: 'worker@example.invalid' });
 
-    expect(service.start).toHaveBeenCalledWith('naver', { kind: 'user', userId: 'u1', name: 'lee' });
+    expect(service.start).toHaveBeenCalledWith('naver', { kind: 'user', userId: 'u1', name: null });
   });
 
   it('이미 돌고 있으면 시작 시각과 시작한 쪽을 싣는다', async () => {

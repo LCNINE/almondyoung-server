@@ -6,6 +6,7 @@ import { kstHourKey, numberRounds, roundOf } from './order-inputs.rules';
 import { MANUAL_ORDER_SALES_CHANNEL, manualOrderNumberConflictMessage } from '../services/manual-sales-order';
 import type { CreateSalesOrderDto } from '../dto/create-sales-order.dto';
 import { manualVendorChannelOrderId, resolveManualOrderOrigin } from './manual-order-origin';
+import { safeActorDisplayName } from './manual-order-actor';
 
 const V = wmsTables.manualOrderVendors;
 const B = wmsTables.manualOrderInputBatches;
@@ -14,7 +15,6 @@ export type ManualOrderConflict = {
   orderNo: string;
   vendorName: string | null;
   round: number | null;
-  createdBy: string | null;
   createdByName: string | null;
   createdAt: string;
 };
@@ -37,7 +37,7 @@ export async function describeManualOrderConflict(
   const batch = existing.manualInputBatchId
     ? ((
         await tx
-          .select({ createdBy: B.createdBy, createdByName: B.createdByName, createdAt: B.createdAt })
+          .select({ createdByName: B.createdByName, createdAt: B.createdAt })
           .from(B)
           .where(eq(B.id, existing.manualInputBatchId))
           .limit(1)
@@ -58,8 +58,7 @@ export async function describeManualOrderConflict(
       vendorId: existing.manualVendorId,
       createdAt: existing.createdAt,
     }),
-    createdBy: batch?.createdBy ?? null,
-    createdByName: batch?.createdByName ?? existing.manualCreatedByName,
+    createdByName: safeActorDisplayName(batch?.createdByName ?? existing.manualCreatedByName),
     createdAt: at.toISOString(),
   };
 }

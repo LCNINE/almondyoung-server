@@ -1,6 +1,17 @@
 import { HttpStatus } from '@nestjs/common';
 import { ApplicationException } from './application.exception';
 
+/** 수기 주문 중복 안내에 필요한 값만 오류 응답으로 내보낸다. */
+export interface ManualOrderConflictDetails {
+  manualOrderConflict: {
+    orderNo: string;
+    vendorName: string | null;
+    round: number | null;
+    createdByName: string | null;
+    createdAt: string;
+  };
+}
+
 export class NotFoundError extends ApplicationException {
   constructor(message: string) {
     super(message);
@@ -30,7 +41,7 @@ export class BadRequestError extends ApplicationException {
 }
 
 export class ConflictError extends ApplicationException {
-  constructor(message: string, details?: Record<string, unknown>) {
+  constructor(message: string, details?: ManualOrderConflictDetails) {
     super(message, details);
   }
 
