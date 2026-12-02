@@ -76,8 +76,9 @@ export function mixReasonOf(
   return null;
 }
 
+/** 라벨과 같은 순서를 지킨다 — 정렬하면 라벨의 «첫 주문 외 N건»과 첫 번호가 달라진다 */
 export function labelOrderNosOf(orders: ConsignmentOrderFacts[]): string[] {
-  return [...new Set(orders.flatMap((o) => (o.labelOrderNo ? [o.labelOrderNo] : [])))].sort();
+  return [...new Set(orders.flatMap((o) => (o.labelOrderNo ? [o.labelOrderNo] : [])))];
 }
 
 /** 한 화주의 출고 송장을 현재/옛 번호와 집하 확인 여부로 가른다. 화주가 섞인 상자는 판정하지 않고 드러낸다. */

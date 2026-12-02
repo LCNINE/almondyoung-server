@@ -34,7 +34,7 @@ describe('위탁 화주 출고 송장 판정', () => {
     });
   });
 
-  it('상자의 라벨 주문번호를 겹치지 않게 모으고, 번호 없는 주문은 빼며 순서는 고정한다', () => {
+  it('상자의 라벨 주문번호를 겹치지 않게 모으고, 번호 없는 주문은 빼며 라벨과 같은 순서를 지킨다', () => {
     expect(
       labelOrderNosOf([
         { ownerId: 'h', fulfillmentMode: '3pl', labelOrderNo: 'B-2' },
@@ -42,7 +42,7 @@ describe('위탁 화주 출고 송장 판정', () => {
         { ownerId: 'h', fulfillmentMode: '3pl', labelOrderNo: 'A-1' },
         { ownerId: 'h', fulfillmentMode: '3pl', labelOrderNo: 'B-2' },
       ]),
-    ).toEqual(['A-1', 'B-2']);
+    ).toEqual(['B-2', 'A-1']);
     const row = judgeConsignmentWaybills('h', [
       fact({ orders: [{ ownerId: 'h', fulfillmentMode: '3pl', labelOrderNo: 'A-1' }] }),
     ]).rows[0];

@@ -146,11 +146,14 @@ export class ConsignmentWaybillReader {
       );
   }
 
-  /** 상자마다 든 출고주문의 화주·모드·라벨 주문번호 전부 — 섞였는지는 판정이 본다 */
+  /**
+   * 상자마다 든 출고주문의 화주·모드·라벨 주문번호 전부 — 섞였는지는 판정이 본다.
+   * 라벨과 같은 순서(상자 줄 id 순, 처음 나온 주문 먼저)로 모은다 — 라벨은 그 첫 주문을 «외 N건» 앞에 찍는다.
+   */
   private async ordersOf(trx: DbTx, shipmentIds: string[]): Promise<Map<string, ConsignmentOrderFacts[]>> {
     const so = wmsTables.salesOrders;
     const rows = await trx
-      .selectDistinct({
+      .select({
         shipmentId: wmsTables.shipmentLines.shipmentId,
         ownerId: wmsTables.fulfillmentOrders.ownerId,
         fulfillmentMode: wmsTables.fulfillmentOrders.fulfillmentMode,
@@ -170,10 +173,15 @@ export class ConsignmentWaybillReader {
       )
       // 판매주문 없는 출고주문(보상 등)도 있다 — 주문번호만 비고 섞임 판정은 그대로 한다
       .leftJoin(so, eq(so.id, wmsTables.fulfillmentOrders.salesOrderId))
-      .where(inArray(wmsTables.shipmentLines.shipmentId, shipmentIds));
+      .where(inArray(wmsTables.shipmentLines.shipmentId, shipmentIds))
+      .orderBy(asc(wmsTables.shipmentLines.id));
     const out = new Map<string, ConsignmentOrderFacts[]>();
+    const seen = new Set<string>();
     for (const { shipmentId, ownerId, fulfillmentMode, ...order } of rows) {
       const fact = { ownerId, fulfillmentMode, labelOrderNo: labelOrderNoOf(order) };
+      const key = JSON.stringify([shipmentId, fact.ownerId, fact.fulfillmentMode, fact.labelOrderNo]);
+      if (seen.has(key)) continue;
+      seen.add(key);
       out.set(shipmentId, [...(out.get(shipmentId) ?? []), fact]);
     }
     return out;
