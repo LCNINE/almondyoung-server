@@ -47,13 +47,9 @@ type ChannelRoute = 'command' | 'seller_center' | 'core';
 
 /**
  * 이 편집이 가는 취소 경로 — 커널(`OrderCancellation.request` 의 `isMoneyFree`)과 같은 판정. 관문 편집은 늘 운영자 요청이라 줄만 본다:
- * 고른 줄이 하나 이상이고 모두 이 주문에서 core 가 더한 줄이면 'free'(채널과 상관없이 core 가 돈 없이 취소), 아니면 채널의 경로
+ * 고른 줄이 하나 이상이고 모두 이 주문에서 core 가 더한 0원 줄이면 'free'(채널과 상관없이 core 가 돈 없이 취소), 아니면 채널의 경로
  */
-interface CancelRoute {
-  route: ChannelRoute | 'free';
-  /** 고른 줄 중 core 가 더한 줄이 있다 — 'free' 가 아니면 산 줄과 섞인 고르기다 */
-  picksCoreAdded: boolean;
-}
+type CancelRoute = ChannelRoute | 'free';
 
 /** 줄마다 수량을 합친 표 — 같은 줄이 두 번 오면 더한다(커널의 정규화와 같게) */
 function quantityByLine(lines: { salesOrderLineId: string; quantity: number }[]): Map<string, number> {
@@ -113,9 +109,13 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
   async preview(tx: DbTx, salesOrderId: string, edit: CancelEdit): Promise<HandlerPreview<null>> {
     const facts = await this.targets.cancelFacts(tx, salesOrderId);
     const capability = cancellationCapabilityOf(facts.salesChannel);
-    const { route, picksCoreAdded } = await this.routeFor(tx, salesOrderId, facts.salesChannel, edit);
-    // 산 줄과 섞인 고르기 — 커널은 채널 경로로 보내 더한 줄(채널 줄 번호 없음)에서 거절한다. 판매자센터 안내보다 먼저 알린다
-    if (picksCoreAdded && (route === 'command' || route === 'seller_center')) {
+    const route = await this.routeFor(tx, salesOrderId, facts.salesChannel, edit);
+    const extraSend = await this.targets.extraSendLineIds(tx, salesOrderId);
+    // 보낼 것 더하기 줄과 다른 줄이 섞인 고르기 — 커널은 채널 경로로 보내 더한 줄(채널 줄 번호 없음)에서 거절한다. 판매자센터 안내보다
+    // 먼저 알린다. 교환 줄은 세지 않는다 — 따로 취소할 수도 없어 커널의 교환 줄 거절로 간다
+    const picked = edit.lines?.map((line) => line.salesOrderLineId) ?? [];
+    const mixesExtraSend = picked.some((id) => extraSend.has(id)) && picked.some((id) => !extraSend.has(id));
+    if (mixesExtraSend && (route === 'command' || route === 'seller_center')) {
       return blocked('보낼 것 더하기로 더한 줄은 따로 취소하세요');
     }
     if (route === 'seller_center') return blocked(sellerCenterMessage(facts.salesChannel));
@@ -151,12 +151,14 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
     if (route === 'core' && !edit.lines && plan.hasShippedQuantity) {
       return blocked('이미 나간 상품이 있어 주문 전체를 취소할 수 없습니다. 수량 줄이기로 남은 것만 취소하세요');
     }
-    if (
-      route === 'command' &&
-      scope === 'partial' &&
-      plan.lines.some((line) => !lineById.get(line.salesOrderLineId)?.channelOrderItemId)
-    ) {
-      return blocked('채널 줄 번호가 없는 상품은 자사몰에 취소를 요청할 수 없습니다');
+    if (route === 'command' && scope === 'partial') {
+      const withoutChannelItem = plan.lines.filter((line) => !lineById.get(line.salesOrderLineId)?.channelOrderItemId);
+      // 주문 전체 취소가 «남은 것만»으로 바뀌어(31번 전환) 아직 안 나간 더한 줄이 딸려 온 경우 — 그 줄을 먼저 돈 없이 따로 취소하면 된다
+      if (convertedFromFull && withoutChannelItem.some((line) => extraSend.has(line.salesOrderLineId))) {
+        return blocked('보낼 것 더하기로 더한 줄이 남아 있습니다 — 그 줄을 먼저 따로 취소하세요');
+      }
+      if (withoutChannelItem.length > 0)
+        return blocked('채널 줄 번호가 없는 상품은 자사몰에 취소를 요청할 수 없습니다');
     }
 
     // 커널의 인쇄 gate(`partialLineIds`)와 같은 판정 — 요청한 줄의 수량이 그 줄 주문 수량보다 적으면 인쇄 업체 주문을 쪼갤 수 없어 거절된다
@@ -233,7 +235,7 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
    */
   async kernelDone(tx: DbTx, salesOrderId: string, kernelKey: string, edit: CancelEdit): Promise<boolean> {
     const facts = await this.targets.cancelFacts(tx, salesOrderId);
-    const { route } = await this.routeFor(tx, salesOrderId, facts.salesChannel, edit);
+    const route = await this.routeFor(tx, salesOrderId, facts.salesChannel, edit);
     const channelRoute = cancellationCapabilityOf(facts.salesChannel).cancel;
     const request =
       channelRoute === 'command' ? await this.cancelRequests.findBySourceKey(salesOrderId, kernelKey, tx) : null;
@@ -281,7 +283,7 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
 
   async settle(tx: DbTx, ctx: ApplyContext, edit: CancelEdit): Promise<DelegatedSettled> {
     const facts = await this.targets.cancelFacts(tx, ctx.salesOrderId);
-    const { route } = await this.routeFor(tx, ctx.salesOrderId, facts.salesChannel, edit);
+    const route = await this.routeFor(tx, ctx.salesOrderId, facts.salesChannel, edit);
     if (route === 'command') {
       const row = await this.cancelRequests.findBySourceKey(ctx.salesOrderId, ctx.kernelKey, tx);
       if (!row) throw new Error('cancel kernel left no result for key');
@@ -319,7 +321,7 @@ export class CancelEditHandler implements DelegatedOrderEditHandler<'cancel'> {
     const ids = edit.lines?.map((line) => line.salesOrderLineId) ?? [];
     const coreAdded = await this.targets.coreAddedLineIds(tx, salesOrderId, ids);
     const free = ids.length > 0 && ids.every((id) => coreAdded.has(id));
-    return { route: free ? 'free' : channelRoute, picksCoreAdded: coreAdded.size > 0 };
+    return free ? 'free' : channelRoute;
   }
 }
 

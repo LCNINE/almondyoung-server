@@ -13,6 +13,7 @@ import {
 } from '../../print-order/services/print-order-cancellation.manager';
 import { CHANNEL_CANCEL_REQUEST_REASON } from '../../sales-order/channel-cancel-request/channel-cancel-request.types';
 import { ExtraSendLineCreator } from '../../sales-order/extra-send/extra-send-line.creator';
+import { insertExchange } from '../../sales-order/line-quantities/__support__/claim-facts.fixtures';
 import {
   markLineShipped,
   seedChannelOrder,
@@ -828,6 +829,72 @@ describeIfDb('CancelEditHandler', () => {
       });
     },
   );
+
+  it('leaves an exchange line mixed with a bought line to the kernel refusal', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, manager } = wire(tx);
+      const seed = await seedChannelOrder(tx, w, { withFo: true });
+      const { exchangeLineId } = await insertExchange(tx, {
+        salesOrderId: seed.salesOrderId,
+        sourceLineId: seed.lineIds[0],
+        quantity: 1,
+      });
+      const edit: CancelEdit = {
+        kind: 'cancel',
+        cancelReason: 'ADMIN_REQUEST',
+        lines: [
+          { salesOrderLineId: seed.lineIds[1], quantity: 1 },
+          { salesOrderLineId: exchangeLineId, quantity: 1 },
+        ],
+      };
+
+      // 교환 줄은 따로 취소할 수도 없다 — «보낼 것 더하기로 더한 줄은 따로 취소하세요»가 아니라 커널의 교환 줄 거절
+      const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(seen.refusal?.code).toBe('ORDER_EDIT_BLOCKED');
+      expect(seen.refusal?.message).toContain('교환 줄은 취소할 수 없습니다');
+    });
+  });
+
+  it('refuses a medusa full cancel turned «remaining only» that would take an added line', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, manager } = wire(tx);
+      const seed = await seedChannelOrder(tx, w, { withFo: true });
+      await addExtraLine(tx, w, seed.salesOrderId, seed.lineIds[0], 1);
+      // 수량만 찍는 지름길이라 미리보기 판정(planCancellation)까지만 맞다 — 맞추기를 부르는 opener 뒤에 찍는다
+      await markLineShipped(tx, seed.lineIds[0], 1);
+      const edit: CancelEdit = { kind: 'cancel', cancelReason: 'ADMIN_REQUEST' };
+
+      const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(seen.refusal).toEqual({
+        code: 'ORDER_EDIT_BLOCKED',
+        message: '보낼 것 더하기로 더한 줄이 남아 있습니다 — 그 줄을 먼저 따로 취소하세요',
+      });
+    });
+  });
+
+  it('keeps the channel path for an added line that carries a price, as the kernel does', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { w, manager } = wire(tx);
+      const seed = await seedChannelOrder(tx, w, { withFo: true });
+      const extraLineId = await addExtraLine(tx, w, seed.salesOrderId, seed.lineIds[0], 1);
+      // 0원 불변식을 생성기 밖에서 깬 줄 — 커널(`isMoneyFree`)과 같이 돈 없는 갈래로 보내지 않는다
+      await tx
+        .update(wmsTables.salesOrderLines)
+        .set({ totalPrice: 1000 })
+        .where(eq(wmsTables.salesOrderLines.id, extraLineId));
+      const edit: CancelEdit = {
+        kind: 'cancel',
+        cancelReason: 'ADMIN_REQUEST',
+        lines: [{ salesOrderLineId: extraLineId, quantity: 1 }],
+      };
+
+      const seen = await manager.preview(seed.salesOrderId, edit, MASTER);
+      expect(seen.refusal).toEqual({
+        code: 'ORDER_EDIT_BLOCKED',
+        message: '채널 줄 번호가 없는 상품은 자사몰에 취소를 요청할 수 없습니다',
+      });
+    });
+  });
 
   it('refuses an already refunded amount on a core-added line', async () => {
     await inRollbackTx(db, async (tx) => {
