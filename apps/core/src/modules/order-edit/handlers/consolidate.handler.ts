@@ -1,0 +1,171 @@
+import { Injectable } from '@nestjs/common';
+import { inArray } from 'drizzle-orm';
+import type { Permission } from '@app/authorization';
+import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
+import type { ConsolidationOptionDto } from '../../fulfillment/dto/consolidation.dto';
+import { ConsolidationOptionsReader } from '../../fulfillment/services/consolidation-options.reader';
+import { ConsolidationService } from '../../fulfillment/services/consolidation.service';
+import { linesAreInHouse } from '../../fulfillment/services/consolidation-eligibility';
+import { loadSellmateShipmentIds } from '../../fulfillment/services/sellmate-handed-over-shipments';
+import { OrderEditTargetReader } from '../order-edit-target.reader';
+import type {
+  ApplyContext,
+  HandlerApplied,
+  HandlerPreview,
+  OrderEditEffect,
+  OrderEditHandler,
+  OrderEditInputOf,
+  OrderEditRefusal,
+} from '../order-edit.types';
+
+type ConsolidateEdit = OrderEditInputOf<'consolidate'>;
+
+const REASON_MESSAGES: Record<string, string> = {
+  address_differs: '받는 분 주소가 다릅니다',
+  incomplete_recipient: '받는 분 정보가 모자랍니다',
+  unknown_customer: '같은 고객인지 알 수 없습니다',
+};
+
+/** 편집 «합치기» — 보고 있는 주문의 상자에 같은 고객의 다른 상자를 합치는 커널(`consolidate`)을 관문의 한 길로 감싼다 */
+@Injectable()
+export class ConsolidateEditHandler implements OrderEditHandler<'consolidate'> {
+  readonly kind = 'consolidate';
+  readonly permission: Permission = 'fulfillment.shipment.consolidate';
+
+  constructor(
+    private readonly consolidation: ConsolidationService,
+    private readonly options: ConsolidationOptionsReader,
+    private readonly targets: OrderEditTargetReader,
+  ) {}
+
+  async preview(tx: DbTx, salesOrderId: string, edit: ConsolidateEdit): Promise<HandlerPreview> {
+    if (!(await this.targets.shipmentInOrder(tx, salesOrderId, edit.shipmentId))) {
+      return { refusal: { code: 'ORDER_EDIT_TARGET_NOT_IN_ORDER', message: '이 주문의 상자가 아닙니다' } };
+    }
+    const entryRefusal = await this.entryBoxRefusal(tx, edit.shipmentId);
+    if (entryRefusal) return { refusal: entryRefusal };
+    const chosen = edit.withShipmentIds;
+    if (chosen.includes(edit.shipmentId) || new Set(chosen).size !== chosen.length) {
+      return {
+        refusal: { code: 'ORDER_EDIT_BLOCKED', message: '합칠 상자가 겹칩니다. 다른 상자를 고르세요' },
+      };
+    }
+    const { source, options } = await this.options.findOptions(edit.shipmentId, tx);
+    const byId = new Map(options.map((option) => [option.shipmentId, option]));
+    const picked: ConsolidationOptionDto[] = [];
+    for (const shipmentId of chosen) {
+      const option = byId.get(shipmentId);
+      if (!option || !option.selectable) {
+        const message = option
+          ? (REASON_MESSAGES[option.reason] ?? '함께 합칠 수 없는 상자입니다')
+          : '함께 합칠 수 없는 상자입니다';
+        return { refusal: { code: 'ORDER_EDIT_BLOCKED', message } };
+      }
+      picked.push(option);
+    }
+    const allIds = [edit.shipmentId, ...chosen];
+    if ((await loadSellmateShipmentIds(tx, allIds)).size > 0) {
+      return {
+        refusal: { code: 'ORDER_EDIT_BLOCKED', message: '셀메이트로 내보내는 상자가 있습니다. 셀메이트에서 고치세요' },
+      };
+    }
+
+    const versions = await this.targets.shipmentVersions(tx, allIds);
+    const orderNos = await this.orderNumbers(tx, await this.targets.ordersOfShipments(tx, allIds));
+    const effects: OrderEditEffect[] = [
+      { text: `상자 ${allIds.length}개를 하나로 합칩니다 — 주문 ${orderNos.join(', ')}`, tone: 'neutral' },
+    ];
+    const deferred = [source, ...picked].some(
+      (box) => box.status !== 'draft' || box.batchId !== null || box.waybillTrackingNo !== null,
+    );
+    if (deferred) {
+      effects.push({ text: '송장 무효·작업 제외가 끝난 뒤 합쳐집니다(미뤄 둠)', tone: 'loss' });
+    }
+    return {
+      refusal: null,
+      fingerprint: {
+        shipments: versions.map((v) => [v.id, v.status, v.manifestVersion, v.reservationVersion]),
+      },
+      effects,
+    };
+  }
+
+  async apply(tx: DbTx, ctx: ApplyContext, edit: ConsolidateEdit): Promise<HandlerApplied> {
+    const seen = await this.preview(tx, ctx.salesOrderId, edit);
+    if (seen.refusal) throw new Error('order edit target vanished between preview and apply');
+    const allIds = [edit.shipmentId, ...edit.withShipmentIds];
+    const versions = await this.targets.shipmentVersions(tx, allIds);
+    const result = await this.consolidation.consolidate(
+      {
+        sources: versions.map((v) => ({
+          shipmentId: v.id,
+          expectedManifestVersion: v.manifestVersion,
+          expectedReservationVersion: v.reservationVersion,
+        })),
+        recipientSourceShipmentId: edit.shipmentId,
+        reason: ctx.reason,
+        reasonCode: ctx.reasonCode ?? undefined,
+        requestChannel: ctx.requestChannel ?? undefined,
+        csCaseId: ctx.csCaseId ?? undefined,
+        note: ctx.note ?? undefined,
+      },
+      ctx.kernelKey,
+      { id: ctx.actor.id, roles: ctx.actor.roles },
+      tx,
+    );
+    const deltas = [
+      {
+        type: 'shipment_consolidation' as const,
+        operationId: result.operationId,
+        operationStatus: result.operationStatus,
+        sourceShipmentIds: result.sourceShipmentIds,
+        targetShipmentId: result.targetShipmentId,
+      },
+    ];
+    const links = [{ targetType: 'shipment_operation', targetId: result.operationId, relationName: 'applied_by' }];
+    const others = (await this.targets.ordersOfShipments(tx, allIds)).filter((id) => id !== ctx.salesOrderId);
+    return {
+      deltas,
+      effects: seen.effects,
+      links,
+      relatedOrders: others.map((salesOrderId) => ({ salesOrderId, deltas, links })),
+      amendmentId: null,
+    };
+  }
+
+  /**
+   * 보고 있는 상자가 합치기의 출발이 될 수 있나 — 커널의 첫 판정(`assertInitialSourceStatusesSafe`·창고 직접 출고 여부)과 같은 기준.
+   * 후보 상자는 `findOptions` 가 거르지만 출발 상자는 그대로 돌려주므로 여기서 본다.
+   */
+  private async entryBoxRefusal(tx: DbTx, shipmentId: string): Promise<OrderEditRefusal | null> {
+    const facts = await this.targets.consolidationEntryFacts(tx, shipmentId);
+    if (!facts || facts.lines.length === 0) {
+      return { code: 'ORDER_EDIT_BLOCKED', message: '합칠 줄이 없는 상자입니다' };
+    }
+    const shipment = facts;
+    const lines = facts.lines;
+    if (shipment.status === 'recovery_required') {
+      return { code: 'ORDER_EDIT_BOX_IN_WORK', message: '이미 합치기를 기다리는 상자입니다. 끝난 뒤 다시 하세요' };
+    }
+    if (shipment.status !== 'draft' && shipment.status !== 'planned') {
+      return {
+        code: 'ORDER_EDIT_BOX_NOT_DRAFT',
+        message: '아직 나가지 않은 상자만 합칠 수 있습니다. 출고 준비에서 빼기로 되돌린 뒤 다시 하세요',
+      };
+    }
+    if (shipment.supplierId !== null || !linesAreInHouse(lines, shipment.shippingProfileId)) {
+      return { code: 'ORDER_EDIT_BLOCKED', message: '입점사 직배 상품이 있는 상자는 합칠 수 없습니다' };
+    }
+    return null;
+  }
+
+  /** 고객에게 보이는 주문번호 — 없으면 채널 주문번호 */
+  private async orderNumbers(tx: DbTx, salesOrderIds: string[]): Promise<string[]> {
+    if (salesOrderIds.length === 0) return [];
+    const rows = await tx
+      .select({ display: wmsTables.salesOrders.displayOrderNo, channel: wmsTables.salesOrders.channelOrderId })
+      .from(wmsTables.salesOrders)
+      .where(inArray(wmsTables.salesOrders.id, salesOrderIds));
+    return rows.map((row) => row.display ?? row.channel).sort();
+  }
+}

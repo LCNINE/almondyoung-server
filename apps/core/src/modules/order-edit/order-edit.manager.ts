@@ -153,7 +153,31 @@ export class OrderEditManager {
             },
             trx,
           ));
-        const response: OrderEditApplyResult = { kind: edit.kind, amendmentId, effects: applied.effects };
+        const relatedAmendmentIds: string[] = [];
+        for (const related of applied.relatedOrders) {
+          if (related.salesOrderId === salesOrderId) {
+            throw new Error('order edit handler returned a related record for the edited order itself');
+          }
+          relatedAmendmentIds.push(
+            await this.amendments.recordOperatorEdit(
+              {
+                salesOrderId: related.salesOrderId,
+                deltas: related.deltas,
+                reasonCode: input.reasonCode ?? DEFAULT_REASON_CODE,
+                note: orderEditNote(input.reason, input.note),
+                actorId: actor.id,
+                links: related.links,
+              },
+              trx,
+            ),
+          );
+        }
+        const response: OrderEditApplyResult = {
+          kind: edit.kind,
+          amendmentId,
+          relatedAmendmentIds,
+          effects: applied.effects,
+        };
         return { response, resourceType: 'sales_order_amendment', resourceId: amendmentId };
       },
       tx,

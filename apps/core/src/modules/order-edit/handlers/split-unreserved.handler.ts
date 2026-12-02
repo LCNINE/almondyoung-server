@@ -4,6 +4,7 @@ import type { Permission } from '@app/authorization';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { ShipmentPlanningService } from '../../fulfillment/services/shipment-planning.service';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
+import { sumBySku } from './shipment-moves';
 import type {
   ApplyContext,
   HandlerApplied,
@@ -14,17 +15,6 @@ import type {
 } from '../order-edit.types';
 
 type SplitEdit = OrderEditInputOf<'split_unreserved'>;
-type SkuQty = { skuId: string; qty: number };
-
-/** 상자 줄의 SKU 별 합 — 같은 SKU 가 여러 줄이면 합친다. SKU id 순으로 고정한다 */
-function sumBySku(rows: SkuQty[]): SkuQty[] {
-  const totals = new Map<string, number>();
-  for (const row of rows) totals.set(row.skuId, (totals.get(row.skuId) ?? 0) + row.qty);
-  return [...totals.entries()]
-    .map(([skuId, qty]) => ({ skuId, qty }))
-    .filter((row) => row.qty > 0)
-    .sort((a, b) => (a.skuId < b.skuId ? -1 : a.skuId > b.skuId ? 1 : 0));
-}
 
 /** 편집 «있는 것만 먼저» — 상자의 미예약 몫을 새 작성 중 상자로 나누는 커널(`splitUnreserved`)을 관문의 한 길로 감싼다 */
 @Injectable()
@@ -54,6 +44,8 @@ export class SplitUnreservedEditHandler implements OrderEditHandler<'split_unres
         },
       };
     }
+    const inWork = await this.targets.boxWorkRefusal(tx, edit.shipmentId);
+    if (inWork) return { refusal: inWork };
     const lines = await this.linesOf(tx, edit.shipmentId);
     const missing = sumBySku(lines.map((line) => ({ skuId: line.skuId, qty: line.qty - line.reservedQty })));
     const reserved = sumBySku(lines.map((line) => ({ skuId: line.skuId, qty: line.reservedQty })));
@@ -118,6 +110,7 @@ export class SplitUnreservedEditHandler implements OrderEditHandler<'split_unres
       ],
       effects: seen.effects,
       links: [{ targetType: 'shipment_operation', targetId: result.operationId, relationName: 'applied_by' }],
+      relatedOrders: [],
       amendmentId: null,
     };
   }

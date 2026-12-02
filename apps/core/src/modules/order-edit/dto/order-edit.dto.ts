@@ -4,24 +4,45 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsDefined,
+  IsInt,
   IsIn,
   IsNotEmpty,
   IsObject,
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   MaxLength,
+  Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { AddressDto } from '../../fulfillment/dto/address.dto';
 import { ALLOCATION_TIERS } from '../../fulfillment/dto/allocation-tier.dto';
 import { LineCompositionItemDto } from '../../fulfillment/line-composition-edit/line-composition-edit.dto';
 import { ShipmentCommandReasonDto } from '../../fulfillment/dto/shipment-planning.dto';
+import { carrierEnum } from '../../inventory/schema/inventory.schema';
 import type { AllocationTier } from '../../fulfillment/stock-allocation/allocate';
+import type { Carrier } from '../order-edit.types';
 
-export const ORDER_EDIT_KINDS = ['allocation_tier', 'line_composition', 'split_unreserved'] as const;
+export const ORDER_EDIT_KINDS = [
+  'allocation_tier',
+  'line_composition',
+  'split_unreserved',
+  'split',
+  'direct_delivery',
+  'direct_delivery_dispatch',
+  'direct_delivery_return',
+  'recipient',
+  'consolidate',
+] as const;
 
-/** 판별 합집합의 바탕 — `kind` 가 세 종류가 아니면 여기서 걸린다 */
+/** 송장 번호에 하이픈·공백이 아닌 글자가 하나는 있다 — 커널이 정규화(`normalizeTrackingNo`)한 값이 빈 문자열이면 적용에서 400 이 나기 때문 */
+const HAS_TRACKING_CHARACTER = /[^-\s]/;
+
+/** 판별 합집합의 바탕 — `kind` 가 편집 종류가 아니면 여기서 걸린다 */
 export class OrderEditInputBaseDto {
   @ApiProperty({ enum: ORDER_EDIT_KINDS })
   @IsIn(ORDER_EDIT_KINDS)
@@ -74,7 +95,155 @@ export class SplitUnreservedEditDto extends OrderEditInputBaseDto {
   shipmentId: string;
 }
 
-export type OrderEditInputDto = AllocationTierEditDto | LineCompositionEditDto | SplitUnreservedEditDto;
+export class ShipmentMoveDto {
+  @ApiProperty()
+  @IsUUID()
+  shipmentLineId: string;
+
+  @ApiProperty({ minimum: 1 })
+  @IsInt()
+  @Min(1)
+  qty: number;
+}
+
+export class SplitEditDto extends OrderEditInputBaseDto {
+  @ApiProperty({ enum: ['split'] })
+  @IsIn(['split'])
+  declare kind: 'split';
+
+  @ApiProperty()
+  @IsUUID()
+  shipmentId: string;
+
+  @ApiProperty({ type: [ShipmentMoveDto], description: '새 상자로 옮길 줄과 수량' })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => ShipmentMoveDto)
+  moves: ShipmentMoveDto[];
+
+  @ApiProperty({ required: false, description: '켜면 새 상자가 재고를 먼저 받는다' })
+  @IsOptional()
+  @IsBoolean()
+  newBoxFillsFirst?: boolean;
+}
+
+export class DirectDeliveryEditDto extends OrderEditInputBaseDto {
+  @ApiProperty({ enum: ['direct_delivery'] })
+  @IsIn(['direct_delivery'])
+  declare kind: 'direct_delivery';
+
+  @ApiProperty()
+  @IsUUID()
+  shipmentId: string;
+
+  @ApiProperty()
+  @IsUUID()
+  supplierId: string;
+
+  @ApiProperty({ type: [ShipmentMoveDto], required: false, description: '넘길 줄과 수량 — 생략하면 상자째' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => ShipmentMoveDto)
+  moves?: ShipmentMoveDto[];
+
+  // 송장은 택배사와 번호가 함께 있어야 한다 — 커널은 DTO 에서만 지킨다
+  @ApiProperty({ enum: carrierEnum.enumValues, required: false })
+  @ValidateIf((edit: DirectDeliveryEditDto) => edit.trackingNo !== undefined)
+  @IsIn(carrierEnum.enumValues)
+  carrier?: Carrier;
+
+  @ApiProperty({ required: false })
+  @ValidateIf((edit: DirectDeliveryEditDto) => edit.carrier !== undefined)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(HAS_TRACKING_CHARACTER, { message: 'trackingNo must contain more than dashes and spaces' })
+  trackingNo?: string;
+}
+
+export class DirectDeliveryDispatchEditDto extends OrderEditInputBaseDto {
+  @ApiProperty({ enum: ['direct_delivery_dispatch'] })
+  @IsIn(['direct_delivery_dispatch'])
+  declare kind: 'direct_delivery_dispatch';
+
+  @ApiProperty({ description: '공급처 상자' })
+  @IsUUID()
+  shipmentId: string;
+
+  @ApiProperty({ enum: carrierEnum.enumValues })
+  @IsIn(carrierEnum.enumValues)
+  carrier: Carrier;
+
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  @Matches(HAS_TRACKING_CHARACTER, { message: 'trackingNo must contain more than dashes and spaces' })
+  trackingNo: string;
+}
+
+export class DirectDeliveryReturnEditDto extends OrderEditInputBaseDto {
+  @ApiProperty({ enum: ['direct_delivery_return'] })
+  @IsIn(['direct_delivery_return'])
+  declare kind: 'direct_delivery_return';
+
+  @ApiProperty({ description: '창고로 되돌릴 공급처 상자' })
+  @IsUUID()
+  shipmentId: string;
+}
+
+export class RecipientEditDto extends OrderEditInputBaseDto {
+  @ApiProperty({ enum: ['recipient'] })
+  @IsIn(['recipient'])
+  declare kind: 'recipient';
+
+  @ApiProperty({ type: AddressDto, required: false, description: '새 배송지 — 비밀번호만 바꿀 때는 생략' })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => AddressDto)
+  recipientSnapshot?: AddressDto;
+
+  // 배송지가 없으면 비밀번호가 있어야 한다 — 둘 다 없는 편집은 바꿀 것이 없다
+  @ApiProperty({ required: false, description: '공동현관 비밀번호 — 배송지를 생략하면 필수' })
+  @ValidateIf((edit: RecipientEditDto) => edit.recipientSnapshot == null || edit.entrancePassword !== undefined)
+  @IsString()
+  @MaxLength(100)
+  @Matches(/\S/, { message: 'entrancePassword must not be blank' })
+  entrancePassword?: string;
+}
+
+export class ConsolidateEditDto extends OrderEditInputBaseDto {
+  @ApiProperty({ enum: ['consolidate'] })
+  @IsIn(['consolidate'])
+  declare kind: 'consolidate';
+
+  @ApiProperty({ description: '보고 있는 주문의 상자 — 받는 분은 이 상자 것을 쓴다' })
+  @IsUUID()
+  shipmentId: string;
+
+  @ApiProperty({ type: [String], description: '함께 합칠 다른 상자 — 후보는 consolidation-options 로 본다' })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @IsUUID('all', { each: true })
+  withShipmentIds: string[];
+}
+
+export type OrderEditInputDto =
+  | AllocationTierEditDto
+  | LineCompositionEditDto
+  | SplitUnreservedEditDto
+  | SplitEditDto
+  | DirectDeliveryEditDto
+  | DirectDeliveryDispatchEditDto
+  | DirectDeliveryReturnEditDto
+  | RecipientEditDto
+  | ConsolidateEditDto;
 
 const EDIT_TYPE_OPTIONS: TypeOptions = {
   discriminator: {
@@ -83,12 +252,28 @@ const EDIT_TYPE_OPTIONS: TypeOptions = {
       { value: AllocationTierEditDto, name: 'allocation_tier' },
       { value: LineCompositionEditDto, name: 'line_composition' },
       { value: SplitUnreservedEditDto, name: 'split_unreserved' },
+      { value: SplitEditDto, name: 'split' },
+      { value: DirectDeliveryEditDto, name: 'direct_delivery' },
+      { value: DirectDeliveryDispatchEditDto, name: 'direct_delivery_dispatch' },
+      { value: DirectDeliveryReturnEditDto, name: 'direct_delivery_return' },
+      { value: RecipientEditDto, name: 'recipient' },
+      { value: ConsolidateEditDto, name: 'consolidate' },
     ],
   },
   keepDiscriminatorProperty: true,
 };
 
-@ApiExtraModels(AllocationTierEditDto, LineCompositionEditDto, SplitUnreservedEditDto)
+@ApiExtraModels(
+  AllocationTierEditDto,
+  LineCompositionEditDto,
+  SplitUnreservedEditDto,
+  SplitEditDto,
+  DirectDeliveryEditDto,
+  DirectDeliveryDispatchEditDto,
+  DirectDeliveryReturnEditDto,
+  RecipientEditDto,
+  ConsolidateEditDto,
+)
 export class OrderEditPreviewRequestDto {
   @ApiProperty()
   @IsUUID()
@@ -100,6 +285,12 @@ export class OrderEditPreviewRequestDto {
       { $ref: getSchemaPath(AllocationTierEditDto) },
       { $ref: getSchemaPath(LineCompositionEditDto) },
       { $ref: getSchemaPath(SplitUnreservedEditDto) },
+      { $ref: getSchemaPath(SplitEditDto) },
+      { $ref: getSchemaPath(DirectDeliveryEditDto) },
+      { $ref: getSchemaPath(DirectDeliveryDispatchEditDto) },
+      { $ref: getSchemaPath(DirectDeliveryReturnEditDto) },
+      { $ref: getSchemaPath(RecipientEditDto) },
+      { $ref: getSchemaPath(ConsolidateEditDto) },
     ],
   })
   @IsDefined()
@@ -109,13 +300,29 @@ export class OrderEditPreviewRequestDto {
   edit: OrderEditInputDto;
 }
 
-@ApiExtraModels(AllocationTierEditDto, LineCompositionEditDto, SplitUnreservedEditDto)
+@ApiExtraModels(
+  AllocationTierEditDto,
+  LineCompositionEditDto,
+  SplitUnreservedEditDto,
+  SplitEditDto,
+  DirectDeliveryEditDto,
+  DirectDeliveryDispatchEditDto,
+  DirectDeliveryReturnEditDto,
+  RecipientEditDto,
+  ConsolidateEditDto,
+)
 export class OrderEditApplyRequestDto extends ShipmentCommandReasonDto {
   /** 편집 기록 `reason_code` 칸이 varchar(96) 이다 */
   @IsString()
   @IsOptional()
   @MaxLength(96)
   declare reasonCode?: string;
+
+  /** `shipment_operations.reason` 이 varchar(500) 이고 줄 직배 넘기기는 «직배로 돌리기 — » 를 앞에 붙인다 */
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(480)
+  declare reason: string;
 
   @ApiProperty()
   @IsUUID()
@@ -127,6 +334,12 @@ export class OrderEditApplyRequestDto extends ShipmentCommandReasonDto {
       { $ref: getSchemaPath(AllocationTierEditDto) },
       { $ref: getSchemaPath(LineCompositionEditDto) },
       { $ref: getSchemaPath(SplitUnreservedEditDto) },
+      { $ref: getSchemaPath(SplitEditDto) },
+      { $ref: getSchemaPath(DirectDeliveryEditDto) },
+      { $ref: getSchemaPath(DirectDeliveryDispatchEditDto) },
+      { $ref: getSchemaPath(DirectDeliveryReturnEditDto) },
+      { $ref: getSchemaPath(RecipientEditDto) },
+      { $ref: getSchemaPath(ConsolidateEditDto) },
     ],
   })
   @IsDefined()
@@ -164,5 +377,7 @@ export class OrderEditPreviewResponseDto {
 export class OrderEditApplyResponseDto {
   @ApiProperty({ enum: ORDER_EDIT_KINDS }) kind: (typeof ORDER_EDIT_KINDS)[number];
   @ApiProperty({ description: '편집 기록 id' }) amendmentId: string;
+  @ApiProperty({ type: [String], description: '같은 편집이 닿은 다른 주문의 편집 기록 id' })
+  relatedAmendmentIds: string[];
   @ApiProperty({ type: [OrderEditEffectDto] }) effects: OrderEditEffectDto[];
 }
