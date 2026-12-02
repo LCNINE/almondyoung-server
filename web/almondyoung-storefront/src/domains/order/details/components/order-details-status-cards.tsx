@@ -59,7 +59,6 @@ export default function OrderDetailsStatusCards({
       orderId={order.id}
       paymentStatus={order.payment_status ?? ""}
       productName={items[0]?.title ?? tList("defaultProductName")}
-      orderNumber={order.display_id ? `#${order.display_id}` : undefined}
       itemCount={items.length}
       coreActions={coreActions}
       bankTransferStatus={bankTransferStatus}

@@ -457,7 +457,6 @@ export function OrderList({
                   orderId={order.orderId}
                   paymentStatus={order.paymentStatus}
                   productName={order.productName}
-                  orderNumber={order.orderNumber}
                   itemCount={order.items.length}
                   showInquiry={
                     order.showInquiry || actions?.fulfillmentStatus === "delivered"

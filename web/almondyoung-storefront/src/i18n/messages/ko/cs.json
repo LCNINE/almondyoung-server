@@ -105,8 +105,6 @@
         "contentMin": "{min}자 이상 적어 주세요.",
         "contentMax": "{max}자까지 적을 수 있어요."
       },
-      "orderLabel": "주문번호",
-      "autoTitleWithOrder": "주문번호 {orderNumber}",
       "contentHelper": "{min}자 이상 적어 주세요",
       "optional": "선택",
       "removePhoto": "사진 삭제"
@@ -155,6 +153,46 @@
         "suggestion": "서비스 개선 제안",
         "partnership": "제휴/협력 문의",
         "etc": "기타"
+      }
+    },
+    "target": {
+      "orderItemsLabel": "어떤 주문의 어떤 상품인가요?",
+      "orderLabel": "어떤 주문인가요?",
+      "productLabel": "어떤 상품인가요?",
+      "required": "필수",
+      "pickOrderAndItems": "주문과 상품 고르기",
+      "pickOrder": "주문 고르기",
+      "pickProduct": "상품 고르기",
+      "change": "변경",
+      "orderMeta": "{date} · 주문번호 #{displayId}",
+      "itemsMore": "{name} 외 {count}건",
+      "allItems": "주문 상품 전체 ({count}건)",
+      "pickItemsPrompt": "어떤 상품 문의인지 골라 주세요",
+      "noOrder": "결제했는데 주문이 보이지 않아요",
+      "sheetOrders": "주문 고르기",
+      "sheetItems": "상품 고르기",
+      "sheetProducts": "상품 고르기",
+      "loadMore": "이전 주문 더 보기",
+      "loading": "불러오는 중이에요",
+      "noOrders": "최근 주문이 없어요",
+      "loadFail": "주문을 불러오지 못했어요. 눌러서 다시 시도해 주세요.",
+      "itemsMeta": "주문번호 #{displayId} · {count}개 상품",
+      "selectAll": "전체 선택",
+      "deselectAll": "전체 해제",
+      "confirmItems": "{count}개 상품 선택",
+      "confirmEmpty": "상품을 골라 주세요",
+      "searchPlaceholder": "상품 이름으로 찾기",
+      "searchAria": "상품 검색",
+      "recentProducts": "최근 주문한 상품",
+      "searchResults": "검색 결과",
+      "noProducts": "찾는 상품이 없어요",
+      "quantity": "{count}개",
+      "back": "주문 목록으로",
+      "close": "닫기",
+      "errors": {
+        "orderRequired": "문의할 주문을 골라 주세요.",
+        "itemRequired": "어떤 상품 문의인지 골라 주세요.",
+        "productRequired": "문의할 상품을 골라 주세요."
       }
     }
   }

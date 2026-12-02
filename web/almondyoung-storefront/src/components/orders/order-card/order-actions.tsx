@@ -54,8 +54,6 @@ interface OrderActionsProps {
   productName: string
   itemCount?: number
   showInquiry?: boolean
-  /** 1:1 문의 제목에 미리 채울 주문번호 */
-  orderNumber?: string
   coreActions?: StoreOrderActionsResponse
   availableActions?: StoreOrderAction[]
   cancelUnavailableReason?: StoreCancelUnavailableReason
@@ -98,7 +96,6 @@ export default function OrderActions({
   productName,
   itemCount = 1,
   showInquiry = true,
-  orderNumber,
   coreActions,
   availableActions: availableActionsProp,
   cancelUnavailableReason: cancelUnavailableReasonProp,
@@ -316,9 +313,7 @@ export default function OrderActions({
     actions.push({
       key: "inquiry",
       label: "1:1 문의",
-      href: orderNumber
-        ? `/cs?tab=inquiry&orderNumber=${encodeURIComponent(orderNumber)}`
-        : "/cs?tab=inquiry",
+      href: `/cs?tab=inquiry&orderId=${encodeURIComponent(orderId)}`,
     })
   }
 

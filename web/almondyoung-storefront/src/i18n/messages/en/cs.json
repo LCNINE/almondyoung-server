@@ -105,8 +105,6 @@
         "contentMin": "Please enter at least {min} characters.",
         "contentMax": "You can enter up to {max} characters."
       },
-      "orderLabel": "Order",
-      "autoTitleWithOrder": "Order {orderNumber}",
       "contentHelper": "Write at least {min} characters",
       "optional": "Optional",
       "removePhoto": "Remove photo"
@@ -155,6 +153,46 @@
         "suggestion": "Service suggestion",
         "partnership": "Partnership inquiry",
         "etc": "Other"
+      }
+    },
+    "target": {
+      "orderItemsLabel": "Which order and item?",
+      "orderLabel": "Which order?",
+      "productLabel": "Which product?",
+      "required": "Required",
+      "pickOrderAndItems": "Choose order and item",
+      "pickOrder": "Choose order",
+      "pickProduct": "Choose product",
+      "change": "Change",
+      "orderMeta": "{date} · Order #{displayId}",
+      "itemsMore": "{name} and {count} more",
+      "allItems": "All items in this order ({count})",
+      "pickItemsPrompt": "Choose which item this is about",
+      "noOrder": "I paid but can't see my order",
+      "sheetOrders": "Choose order",
+      "sheetItems": "Choose item",
+      "sheetProducts": "Choose product",
+      "loadMore": "Show older orders",
+      "loading": "Loading",
+      "noOrders": "No recent orders",
+      "loadFail": "Couldn't load your orders. Tap to try again.",
+      "itemsMeta": "Order #{displayId} · {count} items",
+      "selectAll": "Select all",
+      "deselectAll": "Clear all",
+      "confirmItems": "Choose {count} items",
+      "confirmEmpty": "Choose an item",
+      "searchPlaceholder": "Search by product name",
+      "searchAria": "Search products",
+      "recentProducts": "Recently ordered",
+      "searchResults": "Search results",
+      "noProducts": "No products found",
+      "quantity": "Qty {count}",
+      "back": "Back to orders",
+      "close": "Close",
+      "errors": {
+        "orderRequired": "Please choose an order.",
+        "itemRequired": "Please choose which item this is about.",
+        "productRequired": "Please choose a product."
       }
     }
   }

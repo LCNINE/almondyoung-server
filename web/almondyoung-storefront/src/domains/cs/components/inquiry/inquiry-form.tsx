@@ -15,7 +15,7 @@ import { uploadFile } from "@/lib/api/file/upload"
 import { createQuestion } from "@/lib/api/ugc/qna"
 import type { QuestionCategory } from "@/lib/types/dto/ugc"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { useMemo, useState, useTransition } from "react"
+import { useEffect, useMemo, useState, useTransition } from "react"
 import { useForm, useWatch, type Control } from "react-hook-form"
 import { toast } from "sonner"
 import { useTranslations } from "next-intl"
@@ -26,8 +26,17 @@ import {
   MIN_CONTENT_LENGTH,
   type InquiryFormValues,
 } from "../../schemas/inquiry-schema"
+import { listInquiryOrders } from "../../actions/inquiry-target-data"
+import {
+  canChooseNoOrder,
+  inquiryTargetError,
+  inquiryTargetMode,
+  needsLineItems,
+} from "../../constants/inquiry-target"
+import type { InquiryTarget } from "../../types/inquiry-target"
 import { CategorySelect } from "./category-select"
 import { ImageUpload, type ImagePreview } from "./image-upload"
+import { InquiryTargetPicker } from "./inquiry-target-picker"
 
 function ContentCharCounter({
   control,
@@ -47,24 +56,55 @@ function ContentCharCounter({
 interface InquiryFormProps {
   productId?: string
   productTitle?: string
-  /** 주문에서 들어오면 주문 칩으로 보이고 제목에 붙는다 */
-  orderNumber?: string
+  /** 주문에서 들어오면 그 주문이 미리 골라져 있다 */
+  orderId?: string
   onSuccess?: () => void
 }
 
 export function InquiryForm({
   productId,
   productTitle,
-  orderNumber,
+  orderId,
   onSuccess,
 }: InquiryFormProps) {
   const { user } = useUser()
   const t = useTranslations("cs.inquiry")
   const tForm = useTranslations("cs.inquiry.form")
   const tValidation = useTranslations("cs.inquiry.form.validation")
+  const tTarget = useTranslations("cs.inquiry.target")
   const [images, setImages] = useState<ImagePreview[]>([])
   const [isUploading, setIsUploading] = useState(false)
   const [isPending, startTransition] = useTransition()
+  const [orderTarget, setOrderTarget] = useState<InquiryTarget | null>(null)
+  const [productTarget, setProductTarget] = useState<InquiryTarget | null>(
+    productId && productTitle
+      ? {
+          kind: "product",
+          product: { pimMasterId: productId, title: productTitle, thumbnail: null },
+        }
+      : null
+  )
+  const [showTargetError, setShowTargetError] = useState(false)
+
+  useEffect(() => {
+    if (!orderId) return
+
+    listInquiryOrders(0)
+      .then(({ orders }) => {
+        const order = orders.find((o) => o.id === orderId)
+
+        if (!order) return
+
+        setOrderTarget((prev) =>
+          prev ?? {
+            kind: "order",
+            order,
+            lineItemIds: order.items.length === 1 ? [order.items[0].id] : [],
+          }
+        )
+      })
+      .catch(() => undefined)
+  }, [orderId])
 
   const schema = useMemo(
     () =>
@@ -101,18 +141,41 @@ export function InquiryForm({
 
   const isBusy = isSubmitting || isUploading || isPending
 
-  // 제목 칸은 두지 않는다. 유형은 관리자 목록에 따로 보이므로 주문번호나 내용 첫 줄을 제목으로 쓴다
+  const targetMode = inquiryTargetMode(category, subCategory)
+  const target =
+    targetMode === "order" ? orderTarget : targetMode === "product" ? productTarget : null
+  const targetError = inquiryTargetError(category, subCategory, target)
+
+  // 제목 칸은 두지 않는다. 유형·주문은 관리자 목록에 따로 보이므로 내용 첫 줄을 제목으로 쓴다
   const buildTitle = (data: InquiryFormValues) => {
     const firstLine =
       data.content
         .split("\n")
         .map((line) => line.trim())
         .find(Boolean) ?? ""
-    const title = orderNumber
-      ? tForm("autoTitleWithOrder", { orderNumber })
-      : firstLine
 
-    return title.slice(0, MAX_TITLE_LENGTH)
+    return firstLine.slice(0, MAX_TITLE_LENGTH)
+  }
+
+  const targetFields = () => {
+    if (target?.kind === "order") {
+      const firstItem = target.order.items.find((item) =>
+        target.lineItemIds.includes(item.id)
+      )
+
+      return {
+        productId: firstItem?.pimMasterId ?? undefined,
+        orderId: target.order.id,
+        orderDisplayId: target.order.displayId,
+        orderLineItemIds: target.lineItemIds,
+      }
+    }
+
+    if (target?.kind === "product") {
+      return { productId: target.product.pimMasterId }
+    }
+
+    return { productId }
   }
 
   const uploadImages = async (): Promise<string[]> => {
@@ -129,6 +192,12 @@ export function InquiryForm({
   }
 
   const onSubmit = (data: InquiryFormValues) => {
+    if (targetError) {
+      setShowTargetError(true)
+
+      return
+    }
+
     startTransition(async () => {
       try {
         let mediaFileIds: string[] | undefined
@@ -147,7 +216,7 @@ export function InquiryForm({
 
         await createQuestion({
           nickname: user?.nickname ?? t("defaultNickname"),
-          productId: productId,
+          ...targetFields(),
           category: data.category,
           subCategory: data.subCategory,
           title: buildTitle(data),
@@ -157,6 +226,8 @@ export function InquiryForm({
 
         form.reset()
         setImages([])
+        setOrderTarget(null)
+        setShowTargetError(false)
         onSuccess?.()
       } catch (error: unknown) {
         const err = error as Error & { digest?: string }
@@ -171,24 +242,14 @@ export function InquiryForm({
   return (
     <Form {...form}>
       <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-6">
-        {(orderNumber || productTitle) && (
-          <dl className="bg-muted flex flex-col gap-1 rounded-lg px-4 py-3 text-sm">
-            {orderNumber && (
-              <div className="flex gap-2">
-                <dt className="text-muted-foreground">{tForm("orderLabel")}</dt>
-                <dd className="text-foreground font-medium">{orderNumber}</dd>
-              </div>
-            )}
-            {productTitle && (
-              <div className="flex gap-2">
-                <dt className="text-muted-foreground shrink-0">
-                  {tForm("productLabel")}
-                </dt>
-                <dd className="text-foreground min-w-0 truncate font-medium">
-                  {productTitle}
-                </dd>
-              </div>
-            )}
+        {productTitle && targetMode !== "product" && (
+          <dl className="bg-muted flex gap-2 rounded-lg px-4 py-3 text-sm">
+            <dt className="text-muted-foreground shrink-0">
+              {tForm("productLabel")}
+            </dt>
+            <dd className="text-foreground min-w-0 truncate font-medium">
+              {productTitle}
+            </dd>
           </dl>
         )}
 
@@ -230,6 +291,26 @@ export function InquiryForm({
             </FormItem>
           )}
         />
+
+        {targetMode && (
+          <InquiryTargetPicker
+            mode={targetMode}
+            required={targetMode === "product" || subCategory !== "etc"}
+            needsItems={needsLineItems(category)}
+            allowNoOrder={canChooseNoOrder(subCategory)}
+            target={target}
+            onChange={(next) => {
+              if (targetMode === "product") setProductTarget(next)
+              else setOrderTarget(next)
+            }}
+            error={
+              showTargetError && targetError
+                ? tTarget(`errors.${targetError}`)
+                : undefined
+            }
+            disabled={isBusy}
+          />
+        )}
 
         <FormField
           control={form.control}
