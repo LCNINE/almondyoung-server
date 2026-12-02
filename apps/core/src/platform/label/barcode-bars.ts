@@ -1,6 +1,6 @@
 import * as bwipjs from 'bwip-js';
 import { planCode128 } from './code128';
-import { mmToDots, setBit, type BarcodePlacement, type MonoBitmap } from './label-model';
+import { DOTS_PER_MM, mmToDots, setBit, type BarcodePlacement, type MonoBitmap } from './label-model';
 
 // 자리별 막대 다섯 개의 굵기(W 넓음, N 좁음).
 const ITF_DIGITS = ['NNWWN', 'WNNNW', 'NWNNW', 'WWNNN', 'NNWNW', 'WNWNN', 'NWWNN', 'NNNWW', 'WNNWN', 'NWNWN'] as const;
@@ -45,13 +45,13 @@ export function barWidths(b: BarcodePlacement): number[] {
   return b.kind === 'ITF' ? itfWidths(b) : code128Widths(b);
 }
 
-/** 템플릿 방향(회전 전) 비트맵에 막대를 그린다. */
-export function drawBarcode(bitmap: MonoBitmap, b: BarcodePlacement): void {
+/** 템플릿 방향(회전 전) 비트맵에 막대를 그린다. `dotsPerMm` 은 비트맵 해상도 — 바코드는 이미 그 해상도로 옮겨 와야 한다. */
+export function drawBarcode(bitmap: MonoBitmap, b: BarcodePlacement, dotsPerMm: number = DOTS_PER_MM): void {
   const widths = barWidths(b);
   const total = widths.reduce((sum, w) => sum + w, 0);
-  const left = mmToDots(b.xMm);
-  const top = mmToDots(b.yMm);
-  const bottom = top + mmToDots(b.heightMm);
+  const left = mmToDots(b.xMm, dotsPerMm);
+  const top = mmToDots(b.yMm, dotsPerMm);
+  const bottom = top + mmToDots(b.heightMm, dotsPerMm);
   if (left < 0 || top < 0 || left + total > bitmap.widthDots || bottom > bitmap.heightDots) {
     throw new Error(
       `barcode ${b.kind} is outside the label: x=${left} y=${top} w=${total} on ${bitmap.widthDots}×${bitmap.heightDots}`,

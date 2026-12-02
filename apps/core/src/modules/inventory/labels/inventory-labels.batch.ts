@@ -1,5 +1,5 @@
 import { BadRequestError } from '@app/shared';
-import { encodeLabelRuns } from '../../../platform/label/label-document';
+import { encodeLabelImageRuns, encodeLabelRuns, type LabelImage } from '../../../platform/label/label-document';
 import type { LabelSpec } from '../../../platform/label/label-model';
 import type { SvgRasterizer } from '../../../platform/label/svg-rasterizer';
 import type { LabelSkipReason, Rendered } from './label-templates';
@@ -34,9 +34,15 @@ export interface LabelSkip {
   reason: LabelSkipReason;
 }
 
+/** zpl = 앱이 프린터로 바로 보내는 명령, png = 웹이 브라우저 인쇄로 넘기는 그림(#1539). */
+export type LabelFormat = 'zpl' | 'png';
+
 export interface LabelBatch {
-  format: 'zpl';
+  format: LabelFormat;
+  /** ZPL. png 이면 빈 문자열. */
   data: string;
+  /** png 일 때만 — 라벨 종류마다 그림 하나와 장수. */
+  images?: LabelImage[];
   labels: number;
   skipped: LabelSkip[];
 }
@@ -49,6 +55,7 @@ export function buildLabelBatch(
   candidates: readonly LabelCandidate[],
   rasterizer: SvgRasterizer,
   compress: boolean = LABEL_ZPL_COMPRESS,
+  format: LabelFormat = 'zpl',
 ): LabelBatch {
   let total = 0;
   for (const c of candidates) {
@@ -73,5 +80,8 @@ export function buildLabelBatch(
       skipped.push({ ref: c.ref, code: c.code, reason: rendered.reason });
     }
   }
-  return { format: 'zpl', data: encodeLabelRuns(runs, rasterizer, compress, LABEL_DOTS_PER_MM, true), labels, skipped };
+  if (format === 'png') {
+    return { format, data: '', images: encodeLabelImageRuns(runs, rasterizer, LABEL_DOTS_PER_MM), labels, skipped };
+  }
+  return { format, data: encodeLabelRuns(runs, rasterizer, compress, LABEL_DOTS_PER_MM, true), labels, skipped };
 }

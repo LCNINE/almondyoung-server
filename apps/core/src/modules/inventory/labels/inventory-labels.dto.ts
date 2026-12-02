@@ -12,6 +12,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import type { LabelFormat } from './inventory-labels.batch';
 import type { LabelSkipReason, SkuLabelSize } from './label-templates';
 
 export class LocationLabelsRequestDto {
@@ -27,6 +28,15 @@ export class LocationLabelsRequestDto {
   @ArrayMaxSize(500)
   @IsUUID('all', { each: true })
   locationIds?: string[];
+
+  @ApiPropertyOptional({
+    enum: ['zpl', 'png'],
+    default: 'zpl',
+    description: 'zpl = 라벨 프린터로 바로 보낼 명령(앱), png = 브라우저 인쇄용 그림(웹)',
+  })
+  @IsOptional()
+  @IsIn(['zpl', 'png'])
+  format?: LabelFormat;
 }
 
 export class SkuLabelItemDto {
@@ -53,6 +63,15 @@ export class SkuLabelsRequestDto {
   @ValidateNested({ each: true })
   @Type(() => SkuLabelItemDto)
   items!: SkuLabelItemDto[];
+
+  @ApiPropertyOptional({
+    enum: ['zpl', 'png'],
+    default: 'zpl',
+    description: 'zpl = 라벨 프린터로 바로 보낼 명령(앱), png = 브라우저 인쇄용 그림(웹)',
+  })
+  @IsOptional()
+  @IsIn(['zpl', 'png'])
+  format?: LabelFormat;
 }
 
 export class LabelSkipDto {
@@ -66,12 +85,29 @@ export class LabelSkipDto {
   reason!: LabelSkipReason;
 }
 
-export class LabelBatchDto {
-  @ApiProperty({ enum: ['zpl'] })
-  format!: 'zpl';
+export class LabelImageDto {
+  @ApiProperty()
+  widthMm!: number;
 
-  @ApiProperty({ description: '프린터로 보낼 ZPL. 그릴 것이 없으면 빈 문자열' })
+  @ApiProperty()
+  heightMm!: number;
+
+  @ApiProperty({ description: '이 그림을 찍을 장수' })
+  copies!: number;
+
+  @ApiProperty({ description: '1비트 PNG base64. 픽셀 하나가 라벨 프린터 dot 하나(12 dot/mm)' })
+  png!: string;
+}
+
+export class LabelBatchDto {
+  @ApiProperty({ enum: ['zpl', 'png'] })
+  format!: LabelFormat;
+
+  @ApiProperty({ description: '프린터로 보낼 ZPL. png 이거나 그릴 것이 없으면 빈 문자열' })
   data!: string;
+
+  @ApiPropertyOptional({ type: [LabelImageDto], description: 'png 일 때만. 라벨 종류마다 그림 하나' })
+  images?: LabelImageDto[];
 
   @ApiProperty({ description: '그린 라벨 장수(장수 포함)' })
   labels!: number;

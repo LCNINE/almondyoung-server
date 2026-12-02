@@ -76,6 +76,16 @@ export function barcodeWidthMm(b: BarcodePlacement, dotsPerMm: number = DOTS_PER
   );
 }
 
+/**
+ * 8 dot/mm 템플릿의 바코드를 다른 해상도로 옮긴다. 모듈은 내림해 템플릿 폭을 넘지 않되 2 dot 아래로는 안 가고
+ * (1→2, 2→3, 3→4 @12), 폭이 바뀐 만큼 가운데를 지켜 옮긴다. ZPL 과 그림 출력이 같은 막대를 내게 하는 한 곳이다.
+ */
+export function scaleBarcode(placed: BarcodePlacement, dotsPerMm: number): BarcodePlacement {
+  if (dotsPerMm === DOTS_PER_MM) return placed;
+  const scaled = { ...placed, moduleDots: Math.max(2, Math.floor((placed.moduleDots * dotsPerMm) / DOTS_PER_MM)) };
+  return { ...scaled, xMm: placed.xMm + (barcodeWidthMm(placed) - barcodeWidthMm(scaled, dotsPerMm)) / 2 };
+}
+
 /** 바코드 좌우에 비워 둬야 하는 quiet zone(모듈 × 10). */
 export function quietZoneMm(b: BarcodePlacement): number {
   return (10 * b.moduleDots) / DOTS_PER_MM;
