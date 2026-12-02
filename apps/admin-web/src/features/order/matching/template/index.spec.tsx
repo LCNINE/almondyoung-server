@@ -74,12 +74,12 @@ it('«오늘»은 한국 오전 9시 전에도 한국 날짜로 묻는다', () =
   }
 });
 
-it('상품 등록은 재고 상품 등록 창을 연다', async () => {
+it('재고 상품 등록 버튼은 재고 상품 등록 창을 연다', async () => {
   render(<MatchingTemplate />);
 
   expect(screen.queryByRole('dialog', { name: '재고 상품 등록' })).toBeNull();
 
-  await userEvent.click(screen.getByRole('button', { name: '상품 등록' }));
+  await userEvent.click(screen.getByRole('button', { name: '재고 상품 등록' }));
 
   expect(screen.getByRole('dialog', { name: '재고 상품 등록' })).toBeTruthy();
 });

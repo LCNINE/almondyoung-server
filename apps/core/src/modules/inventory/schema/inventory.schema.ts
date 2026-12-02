@@ -4775,6 +4775,53 @@ export const carrierTrackingConfirmations = pgTable(
   }),
 );
 
+/**
+ * 위탁(수동 3PL) 업체에 송장번호를 알렸다는 기록. 지우지 않는다 — 번호가 바뀌어도 «옛 번호를 알렸다»는 사실이
+ * 정정 판정의 근거라서, 출고 시도가 지워지려 하면 막는다(restrict).
+ */
+export const consignmentWaybillHandovers = pgTable(
+  'consignment_waybill_handovers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    dispatchAttemptId: uuid('dispatch_attempt_id')
+      .notNull()
+      .references(() => dispatchAttempts.id, { onDelete: 'restrict' }),
+    shipmentId: uuid('shipment_id')
+      .notNull()
+      .references(() => shipments.id, { onDelete: 'restrict' }),
+    /** 알릴 때의 송장번호. 출고 시도의 송장이 나중에 바뀌어도 알린 번호는 이것이다. */
+    trackingNo: varchar('tracking_no', { length: 64 }).notNull(),
+    handedOverAt: timestamp('handed_over_at', { withTimezone: true }).notNull(),
+    recordedBy: varchar('recorded_by', { length: 255 }).notNull(),
+    /** 한 번에 남긴 묶음 — 같은 키 재전송을 판정한 명령 */
+    commandRequestId: uuid('command_request_id')
+      .notNull()
+      .references(() => fulfillmentCommandRequests.id, { onDelete: 'restrict' }),
+  },
+  (t) => ({
+    idxShipment: index('idx_consignment_waybill_handovers_shipment').on(t.shipmentId, t.handedOverAt, t.id),
+    idxAttempt: index('idx_consignment_waybill_handovers_attempt').on(t.dispatchAttemptId),
+    idxCommand: index('idx_consignment_waybill_handovers_command').on(t.commandRequestId),
+  }),
+);
+
+/** 알릴 때 상자에 든 판매주문. 같은 주문을 다른 상자 번호로 알린 기록을 찾는 데 쓴다. */
+export const consignmentWaybillHandoverOrders = pgTable(
+  'consignment_waybill_handover_orders',
+  {
+    handoverId: uuid('handover_id')
+      .notNull()
+      .references(() => consignmentWaybillHandovers.id, { onDelete: 'cascade' }),
+    salesOrderId: uuid('sales_order_id')
+      .notNull()
+      .references(() => salesOrders.id, { onDelete: 'restrict' }),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.handoverId, t.salesOrderId] }),
+    idxSalesOrder: index('idx_consignment_waybill_handover_orders_sales_order').on(t.salesOrderId),
+  }),
+);
+
 export const dispatchAttemptSources = pgTable(
   'dispatch_attempt_sources',
   {
@@ -4932,6 +4979,8 @@ export const wmsTables = {
   abandonedOperationKeys,
   carrierTrackingChecks,
   carrierTrackingConfirmations,
+  consignmentWaybillHandovers,
+  consignmentWaybillHandoverOrders,
   shipmentOperations,
   shipmentOperationMembers,
   allocationTierChanges,

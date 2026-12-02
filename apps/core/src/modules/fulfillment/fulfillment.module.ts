@@ -69,6 +69,13 @@ import { CarrierTrackingChecker } from './carrier-tracking/carrier-tracking.chec
 import { CarrierTrackingManager } from './carrier-tracking/carrier-tracking.manager';
 import { CarrierTrackingReader } from './carrier-tracking/carrier-tracking.reader';
 import { ConsignmentWaybillReader } from './carrier-tracking/consignment-waybill.reader';
+import { ConsignmentHandoverTargetReader } from './carrier-tracking/consignment-handover-target.reader';
+import { ConsignmentHandoverManager } from './carrier-tracking/consignment-handover.manager';
+import {
+  CONSIGNMENT_HANDOVER_STORE,
+  CONSIGNMENT_HANDOVER_TARGETS,
+} from './carrier-tracking/consignment-handover.ports';
+import { ConsignmentHandoverDrizzleStore } from './carrier-tracking/consignment-handover.store';
 import { CarrierTrackingService } from './carrier-tracking/carrier-tracking.service';
 import { CarrierTrackingController } from './controllers/carrier-tracking.controller';
 import { ShipmentShortPickService } from './services/shipment-short-pick.service';
@@ -219,6 +226,10 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     CarrierTrackingChecker,
     CarrierTrackingReader,
     ConsignmentWaybillReader,
+    // 위탁 송장 전달 기록 — 라우트는 권한·전달 방식이 정해진 뒤 붙인다
+    { provide: CONSIGNMENT_HANDOVER_STORE, useClass: ConsignmentHandoverDrizzleStore },
+    { provide: CONSIGNMENT_HANDOVER_TARGETS, useClass: ConsignmentHandoverTargetReader },
+    ConsignmentHandoverManager,
     StockHoldCurrentReader,
     AllocationExclusionManager,
     ShipHoldManager,
