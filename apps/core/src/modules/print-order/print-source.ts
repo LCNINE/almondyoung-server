@@ -16,6 +16,7 @@ export const CUSTOMER_FILE_UNDELIVERED_ERROR =
 // 와우프레스 상품 페이지의 접수 가능 파일(2026-11-23 확인). ZIP·ALZ 는 API 업로드가 받지 않아 뺐다.
 // 일반현수막(40115)은 페이지 표기와 이전 답변이 달라 확인 전까지 받지 않는다. 스토어프론트 customer-print-file.ts 와 같아야 한다
 export const CUSTOMER_FILE_EXTENSIONS: Readonly<Record<number, readonly string[]>> = {
+  40044: ['pdf', 'ai', 'eps'],
   40073: ['pdf', 'ai', 'eps'],
   40106: ['ai', 'eps', 'jpg', 'jpeg', 'png'],
   40162: ['ai', 'eps'],

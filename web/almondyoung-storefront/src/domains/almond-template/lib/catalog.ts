@@ -8,6 +8,7 @@ export type PrintKind =
   | "diploma"
   | "nail"
   | "invitation"
+  | "leaflet"
 
 export const PRINT_PRODUCTS: Record<
   string,
@@ -331,6 +332,19 @@ export const PRINT_SPECS: Record<
     minImageDpi: 300,
     duplex: true,
     note: "소량 청첩장 엽서형. 작업 크기는 사방 1mm 크고, 글자·사진은 재단선 안쪽 3mm까지 둡니다.",
+  },
+  leaflet: {
+    label: "종이 메뉴·포스터",
+    sizes: [
+      [210, 297],
+      [297, 420],
+    ],
+    safetyMm: 3,
+    bleedMm: 2,
+    fileScale: 1,
+    minImageDpi: 300,
+    duplex: true,
+    note: "소량전단 종이(A4·A3). 작업 크기는 사방 2mm 크고, 글자·사진은 재단선 안쪽 3mm까지 둡니다.",
   },
 }
 

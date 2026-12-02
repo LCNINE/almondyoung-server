@@ -16,6 +16,9 @@ const mini: WowpressProdInfo = JSON.parse(
 const banner: WowpressProdInfo = JSON.parse(
   readFileSync(join(__dirname, '__fixtures__', 'prod-info-40115.json'), 'utf8'),
 );
+const leaflet: WowpressProdInfo = JSON.parse(
+  readFileSync(join(__dirname, '__fixtures__', 'prod-info-40044.json'), 'utf8'),
+);
 const pet: WowpressProdInfo = JSON.parse(
   readFileSync(join(__dirname, '__fixtures__', 'prod-info-40106.json'), 'utf8'),
 );
@@ -70,6 +73,27 @@ describe('PrintCatalogReader', () => {
     expect(spec.prsjob[0]).toMatchObject({ sizeno: 7071, wsize: 140, hsize: 60 });
     expect((await reader.options('bizcard', { width: 140, height: 60 })).accessoryAxes).toEqual([]);
     expect((await reader.options('bizcard', { width: 90, height: 50 })).accessoryAxes).toHaveLength(1);
+  });
+
+  it('종이 메뉴·포스터는 소량전단 A4·A3 를 PDF 로 접수하고 재단 여유 2mm 가 작업 크기와 맞는다', async () => {
+    const spec = reader.toSpec(
+      'leaflet',
+      { width: 210, height: 297 },
+      { ...combo('k', 4), paperno: 20421, colorno: 255, awk: [29010] },
+      leaflet,
+    );
+
+    expect(spec.prodno).toBe(40044);
+    expect(spec.prsjob[0]).toMatchObject({ sizeno: 5577, paperno: 20421 });
+    expect(spec.file).toEqual({ format: 'pdf', dpi: 300 });
+
+    prodInfo.mockResolvedValue(leaflet);
+    const a3 = await reader.options('leaflet', { width: 420, height: 297 });
+
+    expect(a3.bleedMatches).toBe(true);
+    expect(a3.quantities[0].values.slice(0, 3)).toEqual([2, 4, 6]);
+    expect(a3.requiredAwk.map((awk) => awk.defaultJobno)).toEqual([29010]);
+    expect(a3.accessoryAxes).toEqual([]);
   });
 
   it('toSpec: 맞는 크기가 없으면 BadRequestError', () => {

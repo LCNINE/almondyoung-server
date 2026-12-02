@@ -38,8 +38,9 @@ function recordList(v: unknown): Record<string, unknown>[] | null {
   return rows.every((r): r is Record<string, unknown> => r !== null) ? rows : null;
 }
 
-// 한 건에 넣을 수 있는 최대 매수(와우프레스 상품 페이지 수량 목록, 2026-11-24). 소량 청첩장은 100매까지다
-const MAX_QTY_PER_COUNT: Readonly<Record<number, number>> = { 40572: 100 };
+// 한 건에 넣을 수 있는 최대 매수. 소량 청첩장은 100매(상품 페이지 수량 목록, 2026-11-24),
+// 소량전단 KM-1 은 500매(prod_info ordqtymax, 2026-12-02)까지다
+const MAX_QTY_PER_COUNT: Readonly<Record<number, number>> = { 40044: 500, 40572: 100 };
 // 와우프레스 상품 페이지의 건수 목록이 12건까지다
 const MAX_COUNT = 12;
 

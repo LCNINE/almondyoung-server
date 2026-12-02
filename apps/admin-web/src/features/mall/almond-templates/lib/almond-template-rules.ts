@@ -15,6 +15,7 @@ export const ALMOND_TEMPLATE_KIND_LABELS: Record<string, string> = {
   diploma: '디플로마·수료증',
   nail: '네일팁 종이',
   invitation: '청첩장·초대장',
+  leaflet: '종이 메뉴·포스터',
 };
 
 export const ALMOND_TEMPLATE_STATUS_LABELS: Record<

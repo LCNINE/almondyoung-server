@@ -1,4 +1,4 @@
-export type PrintKind = 'card' | 'bizcard' | 'nail' | 'pet' | 'mini' | 'window' | 'menu' | 'invitation';
+export type PrintKind = 'card' | 'bizcard' | 'nail' | 'pet' | 'mini' | 'window' | 'menu' | 'invitation' | 'leaflet';
 
 export interface PrintKindProduct {
   prodno: number;
@@ -57,6 +57,16 @@ export const PRINT_KIND_PRODUCTS: Record<PrintKind, PrintKindProduct[]> = {
     sizeno,
     bleedMm: 0,
     fileFormat: 'eps' as const,
+    fileDpi: 300,
+  })),
+  // 종이 메뉴 속지·포스터는 소량전단 KM-1 A4(5577)·A3(5576). 작업 크기가 사방 2mm 크다(cutsize 4).
+  // 상품 페이지는 AI·EPS 만 적지만 prod_info filetype 에 PDF 가 있고, 명함·청첩장도 PDF 로 접수됐다.
+  // A4 는 4매, A3 는 2매 단위로 판다(2026-12-02 prod_info·견적 API 실측)
+  leaflet: [5577, 5576].map((sizeno) => ({
+    prodno: 40044,
+    sizeno,
+    bleedMm: 2,
+    fileFormat: 'pdf' as const,
     fileDpi: 300,
   })),
   // 소량 청첩장 엽서형(100×180·110×158). 작업 크기가 사방 1mm 크다(와우프레스 상품 페이지 CSize 2, 2026-11-23).

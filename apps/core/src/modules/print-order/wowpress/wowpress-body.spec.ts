@@ -27,6 +27,8 @@ describe('orderQty', () => {
     expect(orderQty({ prodno: 40572, qtyPerUnit: 50 }, 2)).toEqual({ ordqty: 100, ordcnt: 1 });
     expect(orderQty({ prodno: 40572, qtyPerUnit: 100 }, 2)).toEqual({ ordqty: 100, ordcnt: 2 });
     expect(orderQty({ prodno: 40572, qtyPerUnit: 50 }, 3)).toEqual({ ordqty: 50, ordcnt: 3 });
+    expect(orderQty({ prodno: 40044, qtyPerUnit: 500 }, 2)).toEqual({ ordqty: 500, ordcnt: 2 });
+    expect(orderQty({ prodno: 40044, qtyPerUnit: 100 }, 3)).toEqual({ ordqty: 300, ordcnt: 1 });
   });
 
   it('throws when the units cannot fit the per-count limit or the count list', () => {
