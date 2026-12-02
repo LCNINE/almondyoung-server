@@ -54,6 +54,16 @@ const reviewedDataMigrations = [
     folderMillis: 1796179621441,
     hash: '857142221986a49329bc030a677de1ac458627dcdbb198a6e1429160a5b84c72',
   },
+  // Two new empty tables, five FKs, and four indexes on the new tables only.
+  // ON UPDATE in each FK trips the conservative UPDATE pattern. The FKs still take
+  // SHARE ROW EXCLUSIVE locks on existing referenced tables; review live timing before merging.
+  {
+    stage: 'live',
+    deployment: 'lcnine-services',
+    service: 'core',
+    folderMillis: 1796191715353,
+    hash: '602438ea27b58e327edb936be0f58181fd25b5819fd79bb16906785f9b1c7b45',
+  },
 ];
 
 export class MigrationReviewRequiredError extends Error {

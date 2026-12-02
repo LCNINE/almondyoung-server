@@ -175,3 +175,58 @@ describe('stock hold state migration review', () => {
     );
   });
 });
+
+describe('consignment waybill handover migration review', () => {
+  const timestamp = 1796191715353;
+  const hash = '602438ea27b58e327edb936be0f58181fd25b5819fd79bb16906785f9b1c7b45';
+  const migration = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === timestamp,
+  )!;
+
+  it('allows only two new tables, five foreign keys, and four new-table indexes in live Core', () => {
+    expect(migration).toBeDefined();
+    expect(migration.hash).toBe(hash);
+    expect(migration.sql).toHaveLength(11);
+
+    const statements = migration.sql.map((statement) => statement.trim());
+    expect(statements.slice(0, 2).every((statement) => statement.startsWith('CREATE TABLE'))).toBe(true);
+    expect(
+      statements
+        .slice(2, 7)
+        .every((statement) => statement.includes('ADD CONSTRAINT') && statement.includes('FOREIGN KEY')),
+    ).toBe(true);
+    expect(
+      statements.slice(2, 7).every((statement) => statement.includes('ON DELETE') && statement.includes('ON UPDATE')),
+    ).toBe(true);
+    expect(statements.slice(7).every((statement) => statement.startsWith('CREATE INDEX'))).toBe(true);
+    expect(statements.join(' ')).not.toMatch(/\b(DROP|TRUNCATE|DELETE FROM|UPDATE [^;]+ SET)\b/i);
+    expect(() => assertAdditiveMigrations([migration], liveCore)).not.toThrow();
+  });
+
+  it.each([
+    undefined,
+    { ...liveCore, stage: 'demo' },
+    { ...liveCore, deployment: 'lcnine-auth' },
+    { ...liveCore, service: 'analytics' },
+  ])('keeps other contexts behind maintenance review: %j', (context) => {
+    expect(() => assertAdditiveMigrations([migration], context)).toThrow('maintenance review');
+  });
+
+  it('keeps changed SQL, hash, timestamp, and later unsafe migrations blocked', () => {
+    const changedSql = `${migration.sql.join('--> statement-breakpoint')}\nDELETE FROM sales_orders;`;
+    const changed = {
+      ...migration,
+      sql: changedSql.split('--> statement-breakpoint'),
+      hash: createHash('sha256').update(changedSql).digest('hex'),
+    };
+
+    expect(() => assertAdditiveMigrations([changed], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, hash: 'changed' }], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, folderMillis: timestamp + 1 }], liveCore)).toThrow(
+      'maintenance review',
+    );
+    expect(() => assertAdditiveMigrations([migration, file(timestamp + 1, 'DELETE FROM orders;')], liveCore)).toThrow(
+      String(timestamp + 1),
+    );
+  });
+});
