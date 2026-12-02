@@ -96,7 +96,7 @@ export function GroupSelect({
                 >
                   {g.name}
                   {g.code && (
-                    <span className="ml-auto text-xs text-[#777]">
+                    <span className="ml-auto shrink-0 whitespace-nowrap pl-2 text-xs text-[#777]">
                       {g.code}
                     </span>
                   )}
