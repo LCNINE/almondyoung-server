@@ -97,6 +97,8 @@ export class SplitUnreservedEditHandler implements OrderEditHandler<'split_unres
       {
         reason: ctx.reason,
         reasonCode: ctx.reasonCode ?? undefined,
+        requestChannel: ctx.requestChannel ?? undefined,
+        csCaseId: ctx.csCaseId ?? undefined,
         note: ctx.note ?? undefined,
         expectedManifestVersion: version.manifestVersion,
       },

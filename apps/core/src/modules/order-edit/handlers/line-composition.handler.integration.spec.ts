@@ -3,7 +3,13 @@ import { eq } from 'drizzle-orm';
 import { DbService } from '@app/db';
 import { createCheckpointsForTesting } from '@app/authorization';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
-import { inRollbackTx, makeDb, makeDbService, wireLogistics } from '../../fulfillment/services/__support__';
+import {
+  inRollbackTx,
+  makeDb,
+  makeDbService,
+  seedSalesOrder,
+  wireLogistics,
+} from '../../fulfillment/services/__support__';
 import { wireLineCompositionEdit } from '../../fulfillment/line-composition-edit/__support__/line-composition-edit-wiring';
 import {
   addOrder,
@@ -100,6 +106,43 @@ describeIfDb('LineCompositionEditHandler', () => {
       expect(rows).toHaveLength(1);
       expect((rows[0].deltas as Array<{ type: string }>)[0].type).toBe('line_composition');
       expect(rows[0].note).toBe(REASON.reason);
+    });
+  });
+
+  it('before any fulfillment order the gateway writes the line_composition delta itself', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { manager } = wire(tx);
+      const world = await seedWorld(tx, 5);
+      const { salesOrderId, lineIds } = await seedSalesOrder(tx, {
+        lines: [{ variantId: randomUUID(), quantity: 2 }],
+      });
+      await tx
+        .insert(wmsTables.fulfillmentOrderCreationBacklogs)
+        .values({ salesOrderId, status: 'awaiting_matching', waitingVariantIds: [] });
+      const edit = {
+        kind: 'line_composition' as const,
+        salesOrderLineId: lineIds[0],
+        items: [{ skuId: world.skuId, qtyPerUnit: 3 }],
+      };
+      const seen = await manager.preview(salesOrderId, edit, tx);
+      expect(seen.allowed).toBe(true);
+      await manager.apply(
+        { salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        'k-comp-pre',
+        MASTER,
+        tx,
+      );
+      const rows = await amendmentsOf(tx, salesOrderId);
+      expect(rows).toHaveLength(1);
+      const deltas = rows[0].deltas as Array<{
+        type: string;
+        before: unknown[];
+        after: Array<{ skuId: string; qtyPerUnit: number }>;
+      }>;
+      expect(deltas).toHaveLength(1);
+      expect(deltas[0].type).toBe('line_composition');
+      expect(deltas[0].before).toEqual([]);
+      expect(deltas[0].after).toEqual([{ skuId: world.skuId, qtyPerUnit: 3 }]);
     });
   });
 

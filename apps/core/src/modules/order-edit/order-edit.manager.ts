@@ -33,6 +33,8 @@ export interface OrderEditApplyInput {
   reason: string;
   reasonCode?: string;
   note?: string;
+  requestChannel?: string;
+  csCaseId?: string;
 }
 
 /**
@@ -132,6 +134,8 @@ export class OrderEditManager {
             reason: input.reason,
             reasonCode: input.reasonCode ?? null,
             note: input.note ?? null,
+            requestChannel: input.requestChannel ?? null,
+            csCaseId: input.csCaseId ?? null,
             kernelKey: `${idempotencyKey.trim()}:${edit.kind}`,
           },
           edit,

@@ -26,6 +26,35 @@ describe('order edit DTO', () => {
     expect(await errorsOf({ kind: 'allocation_tier', tier: 'vip' })).toBeGreaterThan(0);
   });
 
+  it('rejects a missing edit and an array edit', async () => {
+    expect(await errorsOf(undefined)).toBeGreaterThan(0);
+    expect(await errorsOf([{ kind: 'split_unreserved', shipmentId: ID }])).toBeGreaterThan(0);
+    for (const edit of [undefined, [{ kind: 'split_unreserved', shipmentId: ID }]]) {
+      const apply = plainToInstance(OrderEditApplyRequestDto, {
+        salesOrderId: ID,
+        edit,
+        reason: '고객 요청',
+        previewToken: 'abc',
+      });
+      expect((await validate(apply)).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('limits reasonCode to 96 characters on apply', async () => {
+    const base = {
+      salesOrderId: ID,
+      edit: { kind: 'split_unreserved', shipmentId: ID },
+      reason: '고객 요청',
+      previewToken: 'abc',
+    };
+    expect(
+      await validate(plainToInstance(OrderEditApplyRequestDto, { ...base, reasonCode: 'a'.repeat(96) })),
+    ).toHaveLength(0);
+    expect(
+      (await validate(plainToInstance(OrderEditApplyRequestDto, { ...base, reasonCode: 'a'.repeat(97) }))).length,
+    ).toBeGreaterThan(0);
+  });
+
   it('requires reason and previewToken on apply', async () => {
     const dto = plainToInstance(OrderEditApplyRequestDto, {
       salesOrderId: ID,

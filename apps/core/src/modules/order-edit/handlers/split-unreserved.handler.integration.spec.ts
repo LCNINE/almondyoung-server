@@ -137,6 +137,29 @@ describeIfDb('SplitUnreservedEditHandler', () => {
     });
   });
 
+  it('applies a customer-request reason code with a request channel', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { box } = await seedBox(tx, wired, 1, 3);
+      const edit = editOf(box);
+      const seen = await manager.preview(box.salesOrderId, edit, tx);
+      await manager.apply(
+        {
+          salesOrderId: box.salesOrderId,
+          edit,
+          previewToken: seen.token as string,
+          reason: '고객이 먼저 보내 달라고 함',
+          reasonCode: 'customer_ship_first',
+          requestChannel: 'kakao',
+        },
+        'k-split-cu',
+        MASTER,
+        tx,
+      );
+      expect(await linesOf(tx, box.shipmentId)).toEqual([{ qty: 1, reservedQty: 1 }]);
+    });
+  });
+
   it('refuses when everything is reserved', async () => {
     await inRollbackTx(db, async (tx) => {
       const { wired, manager } = wire(tx);

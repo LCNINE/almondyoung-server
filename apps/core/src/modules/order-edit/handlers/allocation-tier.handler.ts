@@ -66,6 +66,8 @@ export class AllocationTierEditHandler implements OrderEditHandler<'allocation_t
         ...target.target,
         reason: ctx.reason,
         reasonCode: ctx.reasonCode ?? undefined,
+        requestChannel: ctx.requestChannel ?? undefined,
+        csCaseId: ctx.csCaseId ?? undefined,
         previewToken: seen.token,
       },
       ctx.kernelKey,

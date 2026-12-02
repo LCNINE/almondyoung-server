@@ -4,8 +4,10 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsDefined,
   IsIn,
   IsNotEmpty,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -100,6 +102,8 @@ export class OrderEditPreviewRequestDto {
       { $ref: getSchemaPath(SplitUnreservedEditDto) },
     ],
   })
+  @IsDefined()
+  @IsObject()
   @ValidateNested()
   @Type(() => OrderEditInputBaseDto, EDIT_TYPE_OPTIONS)
   edit: OrderEditInputDto;
@@ -107,6 +111,12 @@ export class OrderEditPreviewRequestDto {
 
 @ApiExtraModels(AllocationTierEditDto, LineCompositionEditDto, SplitUnreservedEditDto)
 export class OrderEditApplyRequestDto extends ShipmentCommandReasonDto {
+  /** 편집 기록 `reason_code` 칸이 varchar(96) 이다 */
+  @IsString()
+  @IsOptional()
+  @MaxLength(96)
+  declare reasonCode?: string;
+
   @ApiProperty()
   @IsUUID()
   salesOrderId: string;
@@ -119,6 +129,8 @@ export class OrderEditApplyRequestDto extends ShipmentCommandReasonDto {
       { $ref: getSchemaPath(SplitUnreservedEditDto) },
     ],
   })
+  @IsDefined()
+  @IsObject()
   @ValidateNested()
   @Type(() => OrderEditInputBaseDto, EDIT_TYPE_OPTIONS)
   edit: OrderEditInputDto;

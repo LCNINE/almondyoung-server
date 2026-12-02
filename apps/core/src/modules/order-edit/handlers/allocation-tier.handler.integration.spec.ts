@@ -115,6 +115,25 @@ describeIfDb('AllocationTierEditHandler', () => {
     });
   });
 
+  it('applies a customer-request reason code with a request channel', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { b } = await twoOrders(tx, wired);
+      const edit = { kind: 'allocation_tier' as const, tier: 'priority' as const };
+      const seen = await manager.preview(b.salesOrderId, edit, tx);
+      const input = {
+        salesOrderId: b.salesOrderId,
+        edit,
+        previewToken: seen.token as string,
+        reason: '고객이 급하다고 함',
+        reasonCode: 'customer_urgent',
+      };
+      await expect(manager.apply(input, 'k-tier-cu-0', MASTER, tx)).rejects.toThrow(/Request channel is required/);
+      await manager.apply({ ...input, requestChannel: 'phone' }, 'k-tier-cu-1', MASTER, tx);
+      expect(await confirmed(tx, b)).toBe(1);
+    });
+  });
+
   it('is stale when stock arrives after preview', async () => {
     await inRollbackTx(db, async (tx) => {
       const { wired, manager } = wire(tx);

@@ -32,7 +32,8 @@ export class OrderEditController {
   @ApiOperation({ summary: '편집을 적용한다 — 미리보기의 token·사유·Idempotency-Key 헤더가 필요하다' })
   @ApiOkResponse({ type: OrderEditApplyResponseDto })
   @ApiConflictResponse({
-    description: '`ORDER_EDIT_PREVIEW_STALE` 미리 본 뒤 바뀜 · `ORDER_EDIT_*` 거절 · `FULFILLMENT_IDEMPOTENCY_MISMATCH`',
+    description:
+      '`ORDER_EDIT_PREVIEW_STALE` 미리 본 뒤 바뀜 · `ORDER_EDIT_*` 거절 · `FULFILLMENT_IDEMPOTENCY_MISMATCH`',
   })
   apply(
     @Body() dto: OrderEditApplyRequestDto,

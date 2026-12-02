@@ -46,6 +46,9 @@ export interface ApplyContext {
   reason: string;
   reasonCode: string | null;
   note: string | null;
+  /** 고객 요청 사유 코드가 요구하는 요청 경로 — 커널이 검증한다 */
+  requestChannel: string | null;
+  csCaseId: string | null;
   /** 커널 멱등 키 = `${idempotencyKey}:${kind}` — 같은 적용이 두 번 와도 커널도 한 번(설계 §5.2) */
   kernelKey: string;
 }
