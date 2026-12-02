@@ -65,6 +65,38 @@ export class ConsignmentWaybillRowDto {
   carrierAnsweredAt!: Date | null;
 }
 
+export class ConsignmentHandoverRecordDto {
+  @ApiProperty({ description: '알린 번호를 낸 출고' }) dispatchAttemptId!: string;
+  @ApiProperty({ description: '업체에 알린 송장번호' }) trackingNo!: string;
+  @ApiProperty({ description: '업체에 알렸다고 기록한 시각' }) handedOverAt!: Date;
+  @ApiProperty({ description: '기록한 관리자 계정 id' }) recordedBy!: string;
+}
+
+export class ConsignmentHandoverStateDto {
+  @ApiProperty({
+    enum: ['undetermined', 'not_handed', 'handed', 'correction_needed'],
+    description:
+      'undetermined = 알릴 번호가 하나로 정해지지 않음, not_handed = 알린 기록 없음, handed = 지금 번호를 알림, correction_needed = 옛 번호만 알림(정정 필요)',
+  })
+  state!: 'undetermined' | 'not_handed' | 'handed' | 'correction_needed';
+  @ApiProperty({ type: ConsignmentHandoverRecordDto, required: false, description: 'handed 일 때 가장 늦은 기록' })
+  last?: ConsignmentHandoverRecordDto;
+  @ApiProperty({
+    type: ConsignmentHandoverRecordDto,
+    required: false,
+    description: 'correction_needed 일 때 옛 번호의 가장 늦은 기록',
+  })
+  lastOld?: ConsignmentHandoverRecordDto;
+}
+
+export class ConsignmentSameOrderHandoverDto {
+  @ApiProperty({ description: '같은 주문이 든 다른 상자' }) shipmentId!: string;
+  @ApiProperty({ description: '그 상자 번호로 알린 송장번호' }) trackingNo!: string;
+  @ApiProperty() handedOverAt!: Date;
+  @ApiProperty({ description: '그 번호가 지금도 어느 상자의 알릴 번호인가. 정정인지 추가 전달인지는 정하지 않는다' })
+  numberNowValid!: boolean;
+}
+
 export class ConsignmentShipmentSummaryDto {
   @ApiProperty() shipmentId!: string;
   @ApiProperty({ type: [String], description: '이 상자의 송장 라벨에 찍히는 주문번호(라벨과 같은 순서)' })
@@ -82,6 +114,13 @@ export class ConsignmentShipmentSummaryDto {
       'no_current_number = 알릴 현재 번호 없음, number_changed = 옛 번호를 알렸다면 정정 필요, multiple_current_numbers = 현재 번호가 둘 이상',
   })
   attention!: 'no_current_number' | 'number_changed' | 'multiple_current_numbers' | null;
+  @ApiProperty({ type: ConsignmentHandoverStateDto, description: '업체에 번호를 알렸다는 기록으로 본 전달 상태' })
+  handover!: ConsignmentHandoverStateDto;
+  @ApiProperty({
+    type: [ConsignmentSameOrderHandoverDto],
+    description: '이 상자 주문을 다른 상자 번호로 알린 기록(알린 시각 순)',
+  })
+  sameOrderHandovers!: ConsignmentSameOrderHandoverDto[];
 }
 
 export class ConsignmentMixedShipmentDto {

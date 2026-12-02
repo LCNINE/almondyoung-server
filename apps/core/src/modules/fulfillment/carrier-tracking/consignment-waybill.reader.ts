@@ -1,9 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { DbService, InjectTypedDb } from '@app/db';
 import { BadRequestError, NotFoundError } from '@app/shared';
 import { and, asc, count, eq, gte, inArray, isNotNull, lt, max, sql } from 'drizzle-orm';
 import { wmsSchema, wmsTables, type DbTx } from '../../inventory/schema/inventory.schema';
 import { labelOrderNoOf } from '../waybill/waybill.reader';
+import { withHandovers, type ConsignmentShipmentHandoverView } from './consignment-handover.judge';
+import { CONSIGNMENT_HANDOVER_STORE, type ConsignmentHandoverStore } from './consignment-handover.ports';
 import {
   judgeConsignmentWaybills,
   type ConsignmentDispatchFacts,
@@ -19,8 +21,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** 상자의 가장 늦은 출고 시각이 [from, to) 안인 상자를 limit 개씩 고른다 */
 export type ConsignmentWaybillPageQuery = { from: Date; to: Date; limit: number; offset: number };
 
-/** 한 페이지 = 고른 상자들의 모든 출고 시도. total 은 기간 안 상자 수(섞인 상자 포함) */
-export type ConsignmentWaybillPage = ConsignmentWaybillJudgement & ConsignmentWaybillPageQuery & { total: number };
+/** 한 페이지 = 고른 상자들의 모든 출고 시도와 상자별 전달 상태. total 은 기간 안 상자 수(섞인 상자 포함) */
+export type ConsignmentWaybillPage = Omit<ConsignmentWaybillJudgement, 'shipments'> &
+  ConsignmentWaybillPageQuery & { shipments: ConsignmentShipmentHandoverView[]; total: number };
 
 export function consignmentWaybillPageOf(query: ConsignmentWaybillPageQuery): ConsignmentWaybillPageQuery {
   const { from, to, limit, offset } = query;
@@ -46,6 +49,7 @@ export class ConsignmentWaybillReader {
   constructor(
     @InjectTypedDb<typeof wmsSchema>()
     private readonly dbService: DbService<typeof wmsSchema>,
+    @Inject(CONSIGNMENT_HANDOVER_STORE) private readonly handovers: ConsignmentHandoverStore,
   ) {}
 
   async forHolder(holderId: string, query: ConsignmentWaybillPageQuery, tx?: DbTx): Promise<ConsignmentWaybillPage> {
@@ -53,8 +57,63 @@ export class ConsignmentWaybillReader {
     return this.dbService.run(async (trx) => {
       await this.assertHolder(trx, holderId);
       const { shipmentIds, total } = await this.pageOf(trx, holderId, page);
-      return { ...page, total, ...(await this.judgeShipments(trx, holderId, shipmentIds)) };
+      const judged = await this.judgeShipments(trx, holderId, shipmentIds);
+      return { ...page, total, ...judged, shipments: await this.withHandoversOf(trx, holderId, judged) };
     }, tx);
+  }
+
+  /**
+   * 상자별 전달 상태와 같은 주문을 다른 상자 번호로 알린 기록을 붙인다. 읽기만 한다.
+   * 다른 상자가 페이지 밖이면 그 상자만 다시 판정해 그 번호가 지금도 알릴 번호인지 정한다.
+   * 이 화주로 판정되지 않는 상자의 기록은 버린다.
+   */
+  private async withHandoversOf(
+    trx: DbTx,
+    holderId: string,
+    judged: ConsignmentWaybillJudgement,
+  ): Promise<ConsignmentShipmentHandoverView[]> {
+    const shipmentIds = judged.shipments.map((s) => s.shipmentId);
+    if (shipmentIds.length === 0) return [];
+    const orders = await this.salesOrdersOf(trx, shipmentIds);
+    const salesOrderIds = [...new Set([...orders.values()].flat())];
+    const handovers = await this.handovers.listFor(trx, { shipmentIds, salesOrderIds });
+    const onPage = new Set(shipmentIds);
+    const others = [...new Set(handovers.map((h) => h.shipmentId).filter((id) => !onPage.has(id)))].sort();
+    const elsewhere = others.length > 0 ? (await this.judgeShipments(trx, holderId, others)).shipments : [];
+    const valid = new Set(
+      [...judged.shipments, ...elsewhere].flatMap((s) =>
+        s.handoverDispatchAttemptId ? [s.handoverDispatchAttemptId] : [],
+      ),
+    );
+    // 이 화주로 판정되지 않는 상자(다른 화주·섞인 상자)의 기록은 싣지 않는다 — 남의 송장번호를 내보내지 않는다
+    const ours = new Set([...judged.shipments, ...elsewhere].map((s) => s.shipmentId));
+    return withHandovers(
+      judged.shipments,
+      orders,
+      handovers.filter((h) => ours.has(h.shipmentId)),
+      valid,
+    );
+  }
+
+  /** 상자에 든 판매주문. 판매주문 없는 출고주문(보상 등)은 싣지 않는다 */
+  async salesOrdersOf(trx: DbTx, shipmentIds: string[]): Promise<Map<string, string[]>> {
+    if (shipmentIds.length === 0) return new Map();
+    const fo = wmsTables.fulfillmentOrders;
+    const rows = await trx
+      .selectDistinct({ shipmentId: wmsTables.shipmentLines.shipmentId, salesOrderId: fo.salesOrderId })
+      .from(wmsTables.shipmentLines)
+      .innerJoin(
+        wmsTables.fulfillmentOrderItems,
+        eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+      )
+      .innerJoin(fo, eq(fo.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId))
+      .where(and(inArray(wmsTables.shipmentLines.shipmentId, shipmentIds), isNotNull(fo.salesOrderId)))
+      .orderBy(asc(wmsTables.shipmentLines.shipmentId), asc(fo.salesOrderId));
+    const out = new Map<string, string[]>();
+    for (const { shipmentId, salesOrderId } of rows) {
+      if (salesOrderId) out.set(shipmentId, [...(out.get(shipmentId) ?? []), salesOrderId]);
+    }
+    return out;
   }
 
   /** 정해진 상자들만 판정한다. 상자 순서는 받은 순서 — 전달 기록이 상자를 잠근 뒤 다시 판정할 때도 쓴다 */

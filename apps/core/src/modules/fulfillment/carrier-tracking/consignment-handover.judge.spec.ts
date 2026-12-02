@@ -2,6 +2,7 @@ import {
   handoverStateOf,
   sameOrderHandoversOf,
   staleAttemptIdsOf,
+  withHandovers,
   type ConsignmentHandoverFact,
 } from './consignment-handover.judge';
 
@@ -81,5 +82,50 @@ describe('기록 시점에 바뀐 번호', () => {
         [{ handoverDispatchAttemptId: 'a-1' }, { handoverDispatchAttemptId: null }],
       ),
     ).toEqual(['a-old']);
+  });
+});
+
+describe('조회 응답의 상자별 전달 상태', () => {
+  const summary = (shipmentId: string, handoverDispatchAttemptId: string | null) => ({
+    shipmentId,
+    orderNos: [],
+    handoverDispatchAttemptId,
+    attention: null,
+  });
+
+  it('상자 순서를 지키고 상자마다 전달 상태와 같은 주문의 다른 상자 기록을 붙인다', () => {
+    const oldBox = fact({ shipmentId: 's-old', dispatchAttemptId: 'a-old', trackingNo: '900000000001' });
+    const views = withHandovers(
+      [summary('s-new', 'a-new'), summary('s-1', 'a-current')],
+      new Map([
+        ['s-new', ['o-1']],
+        ['s-1', ['o-2']],
+      ]),
+      [oldBox, fact({ salesOrderIds: ['o-2'] })],
+      new Set(['a-new', 'a-current']),
+    );
+    expect(views.map((v) => [v.shipmentId, v.handover.state])).toEqual([
+      ['s-new', 'not_handed'],
+      ['s-1', 'handed'],
+    ]);
+    expect(views[0].sameOrderHandovers).toEqual([
+      { shipmentId: 's-old', trackingNo: '900000000001', handedOverAt: oldBox.handedOverAt, numberNowValid: false },
+    ]);
+    expect(views[1].sameOrderHandovers).toEqual([]);
+    // 응답 기록은 번호·시각·기록자만 — 판매주문 id·상자 id 는 싣지 않는다
+    expect(views[1].handover).toEqual({
+      state: 'handed',
+      last: {
+        dispatchAttemptId: 'a-current',
+        trackingNo: '900000000002',
+        handedOverAt: fact({}).handedOverAt,
+        recordedBy: 'u-1',
+      },
+    });
+  });
+
+  it('판매주문을 모르는 상자는 같은 주문 기록을 싣지 않는다', () => {
+    const [view] = withHandovers([summary('s-9', null)], new Map(), [fact({ shipmentId: 's-2' })], new Set());
+    expect(view).toMatchObject({ handover: { state: 'undetermined' }, sameOrderHandovers: [] });
   });
 });

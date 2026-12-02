@@ -38,7 +38,7 @@ describeIfDb('위탁 송장 전달 기록 — 동시성 (DB integration)', () =>
     observer = makeDb(DATABASE_URL as string);
     // 서비스는 늘 넘겨받은 트랜잭션으로 쓴다 — 어느 연결의 트랜잭션이든 그 연결에서 돈다
     const dbService = makeDbService(observer.db);
-    waybills = new ConsignmentWaybillReader(dbService);
+    waybills = new ConsignmentWaybillReader(dbService, store);
     manager = new ConsignmentHandoverManager(
       new FulfillmentCommandService(dbService),
       store,

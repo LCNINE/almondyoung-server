@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { asc, eq, inArray, isNotNull, and } from 'drizzle-orm';
+import { asc, inArray } from 'drizzle-orm';
 import { wmsTables, type DbTx } from '../../inventory/schema/inventory.schema';
 import { lockShipmentConnectedComponentGraph } from '../services/shipment-reservation.service';
 import type { ConsignmentHandoverTarget, ConsignmentHandoverTargets } from './consignment-handover.ports';
@@ -23,7 +23,7 @@ export class ConsignmentHandoverTargetReader implements ConsignmentHandoverTarge
     await lockShipmentConnectedComponentGraph(tx, seeds);
 
     const judged = await this.waybills.judgeShipments(tx, holderId, shipmentIds);
-    const orders = await this.salesOrdersOf(tx, shipmentIds);
+    const orders = await this.waybills.salesOrdersOf(tx, shipmentIds);
     return judged.shipments.map((s) => ({
       shipmentId: s.shipmentId,
       handoverDispatchAttemptId: s.handoverDispatchAttemptId,
@@ -48,25 +48,5 @@ export class ConsignmentHandoverTargetReader implements ConsignmentHandoverTarge
       .from(wmsTables.shipmentLines)
       .where(inArray(wmsTables.shipmentLines.shipmentId, shipmentIds));
     return rows.map((r) => r.id);
-  }
-
-  /** 상자에 든 판매주문. 판매주문 없는 출고주문(보상 등)은 싣지 않는다 */
-  private async salesOrdersOf(tx: DbTx, shipmentIds: string[]): Promise<Map<string, string[]>> {
-    const fo = wmsTables.fulfillmentOrders;
-    const rows = await tx
-      .selectDistinct({ shipmentId: wmsTables.shipmentLines.shipmentId, salesOrderId: fo.salesOrderId })
-      .from(wmsTables.shipmentLines)
-      .innerJoin(
-        wmsTables.fulfillmentOrderItems,
-        eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
-      )
-      .innerJoin(fo, eq(fo.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId))
-      .where(and(inArray(wmsTables.shipmentLines.shipmentId, shipmentIds), isNotNull(fo.salesOrderId)))
-      .orderBy(asc(wmsTables.shipmentLines.shipmentId), asc(fo.salesOrderId));
-    const out = new Map<string, string[]>();
-    for (const { shipmentId, salesOrderId } of rows) {
-      if (salesOrderId) out.set(shipmentId, [...(out.get(shipmentId) ?? []), salesOrderId]);
-    }
-    return out;
   }
 }
