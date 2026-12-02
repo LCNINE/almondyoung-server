@@ -53,19 +53,23 @@ export class ConsignmentWaybillReader {
     return this.dbService.run(async (trx) => {
       await this.assertHolder(trx, holderId);
       const { shipmentIds, total } = await this.pageOf(trx, holderId, page);
-      if (shipmentIds.length === 0) return { ...page, total, rows: [], shipments: [], mixed: [] };
-      const orders = await this.ordersOf(trx, shipmentIds);
-      const position = new Map(shipmentIds.map((id, i) => [id, i]));
-      // 페이지 순서(상자) 안에서 출고 순서 — 정렬이 안정적이라 같은 페이지는 같은 줄 순서다
-      const facts = (await this.dispatchesOf(trx, shipmentIds)).sort(
-        (x, y) => (position.get(x.shipmentId) ?? 0) - (position.get(y.shipmentId) ?? 0),
-      );
-      const judged = judgeConsignmentWaybills(
-        holderId,
-        facts.map((fact) => ({ ...fact, orders: orders.get(fact.shipmentId) ?? [] })),
-      );
-      return { ...page, total, ...judged };
+      return { ...page, total, ...(await this.judgeShipments(trx, holderId, shipmentIds)) };
     }, tx);
+  }
+
+  /** 정해진 상자들만 판정한다. 상자 순서는 받은 순서 — 전달 기록이 상자를 잠근 뒤 다시 판정할 때도 쓴다 */
+  async judgeShipments(trx: DbTx, holderId: string, shipmentIds: string[]): Promise<ConsignmentWaybillJudgement> {
+    if (shipmentIds.length === 0) return { rows: [], shipments: [], mixed: [] };
+    const orders = await this.ordersOf(trx, shipmentIds);
+    const position = new Map(shipmentIds.map((id, i) => [id, i]));
+    // 상자 순서 안에서 출고 순서 — 정렬이 안정적이라 같은 입력은 같은 줄 순서다
+    const facts = (await this.dispatchesOf(trx, shipmentIds)).sort(
+      (x, y) => (position.get(x.shipmentId) ?? 0) - (position.get(y.shipmentId) ?? 0),
+    );
+    return judgeConsignmentWaybills(
+      holderId,
+      facts.map((fact) => ({ ...fact, orders: orders.get(fact.shipmentId) ?? [] })),
+    );
   }
 
   /** 요청 테넌트 DB 에 없는 화주(다른 테넌트의 id 포함)는 없음이다 — 빈 페이지와 구별한다 */
