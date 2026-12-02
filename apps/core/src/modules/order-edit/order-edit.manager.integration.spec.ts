@@ -1,12 +1,13 @@
 import { randomUUID } from 'crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
+import { ConflictException } from '@nestjs/common';
 import { DbService } from '@app/db';
 import { ConflictError, ForbiddenError } from '@app/shared';
 import { createCheckpointsForTesting } from '@app/authorization';
 import { DbTx, wmsSchema, wmsTables } from '../inventory/schema/inventory.schema';
 import { inRollbackTx, makeDb, makeDbService, seedSalesOrder } from '../fulfillment/services/__support__';
 import { wireOrderEdit } from './__support__/order-edit-wiring';
-import { OrderEditPreviewStaleError } from './order-edit.errors';
+import { OrderEditPreviewStaleError, OrderEditRefusedError } from './order-edit.errors';
 import type {
   ApplyContext,
   HandlerApplied,
@@ -43,11 +44,15 @@ class FakeHandler implements OrderEditHandler<'split_unreserved'> {
     });
   }
 
-  apply(_tx: DbTx, ctx: ApplyContext, edit: OrderEditInputOf<'split_unreserved'>): Promise<HandlerApplied> {
+  /** 적용 중 트랜잭션을 들여다볼 때 — 관문이 쥔 잠금 확인 등 */
+  probe: ((tx: DbTx) => Promise<void>) | null = null;
+
+  async apply(tx: DbTx, ctx: ApplyContext, edit: OrderEditInputOf<'split_unreserved'>): Promise<HandlerApplied> {
     this.applyCalls += 1;
-    if (this.throwOnApply) return Promise.reject(new ConflictError('상자가 작성 중이 아닙니다'));
+    if (this.probe) await this.probe(tx);
+    if (this.throwOnApply) throw new ConflictError('상자가 작성 중이 아닙니다');
     const operationId = randomUUID();
-    return Promise.resolve({
+    return {
       deltas: [
         {
           type: 'shipment_split_unreserved',
@@ -60,7 +65,7 @@ class FakeHandler implements OrderEditHandler<'split_unreserved'> {
       effects: [{ text: `나눔 ${ctx.kernelKey}`, tone: 'neutral' }],
       links: [{ targetType: 'shipment_operation', targetId: operationId, relationName: 'applied_by' }],
       amendmentId: null,
-    });
+    };
   }
 }
 
@@ -219,6 +224,131 @@ describeIfDb('OrderEditManager', () => {
     expect(() => wireOrderEdit(makeDbService(db), [new FakeHandler(), new FakeHandler()], checkpoints)).toThrow(
       'order edit handler registered twice: split_unreserved',
     );
+  });
+
+  async function codeOf(outcome: Promise<unknown>): Promise<string> {
+    const error: unknown = await outcome.then(
+      () => {
+        throw new Error('거절될 줄 알았는데 끝났다');
+      },
+      (caught: unknown) => caught,
+    );
+    if (!(error instanceof ConflictError)) throw error;
+    expect(error.getHttpStatus()).toBe(409);
+    return error.getErrorCode();
+  }
+
+  it('previews the handler refusal without a token', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const handler = new FakeHandler({ version: 1 }, { code: 'ORDER_EDIT_BOX_NOT_DRAFT', message: '작성 중 아님' });
+      const { salesOrderId, manager, edit } = await world(tx, handler);
+
+      const seen = await manager.preview(salesOrderId, edit);
+      expect(seen).toEqual({
+        kind: 'split_unreserved',
+        allowed: false,
+        refusal: { code: 'ORDER_EDIT_BOX_NOT_DRAFT', message: '작성 중 아님' },
+        token: null,
+        effects: [],
+      });
+    });
+  });
+
+  it('refuses at apply when the handler preview refuses', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const handler = new FakeHandler();
+      const { salesOrderId, manager, edit } = await world(tx, handler);
+      const seen = await manager.preview(salesOrderId, edit);
+
+      handler.refusal = { code: 'ORDER_EDIT_BOX_NOT_DRAFT', message: '작성 중 아님' };
+      const outcome = manager.apply(
+        { salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        'k-refused',
+        MASTER,
+      );
+      await expect(outcome).rejects.toBeInstanceOf(OrderEditRefusedError);
+      expect(await codeOf(outcome)).toBe('ORDER_EDIT_BOX_NOT_DRAFT');
+      expect(await amendmentsOf(tx, salesOrderId)).toHaveLength(0);
+      expect(handler.applyCalls).toBe(0);
+    });
+  });
+
+  it('refuses at apply on a cancelled order', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const handler = new FakeHandler();
+      const { salesOrderId, manager, edit } = await world(tx, handler);
+      const seen = await manager.preview(salesOrderId, edit);
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ status: 'cancelled' })
+        .where(eq(wmsTables.salesOrders.id, salesOrderId));
+
+      const outcome = manager.apply(
+        { salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+        'k-closed',
+        MASTER,
+      );
+      await expect(outcome).rejects.toBeInstanceOf(OrderEditRefusedError);
+      expect(await codeOf(outcome)).toBe('ORDER_EDIT_ORDER_CLOSED');
+      expect(await amendmentsOf(tx, salesOrderId)).toHaveLength(0);
+      expect(handler.applyCalls).toBe(0);
+    });
+  });
+
+  it('rejects the same idempotency key with a different body', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const handler = new FakeHandler();
+      const { salesOrderId, manager, edit } = await world(tx, handler);
+      const seen = await manager.preview(salesOrderId, edit);
+      const input = { salesOrderId, edit, previewToken: seen.token as string, ...REASON };
+      await manager.apply(input, 'k-mismatch', MASTER);
+
+      const outcome = manager.apply({ ...input, reason: '다른 사유' }, 'k-mismatch', MASTER);
+      await expect(outcome).rejects.toBeInstanceOf(ConflictException);
+      await outcome.catch((error: ConflictException) => {
+        expect(error.getResponse()).toMatchObject({ code: 'FULFILLMENT_IDEMPOTENCY_MISMATCH' });
+      });
+      expect(handler.applyCalls).toBe(1);
+      expect(await amendmentsOf(tx, salesOrderId)).toHaveLength(1);
+    });
+  });
+
+  it('is stale when applying a different edit with the token of another', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const handler = new FakeHandler();
+      const { salesOrderId, manager, edit } = await world(tx, handler);
+      const seen = await manager.preview(salesOrderId, edit);
+
+      const other = { kind: 'split_unreserved' as const, shipmentId: randomUUID() };
+      const outcome = manager.apply(
+        { salesOrderId, edit: other, previewToken: seen.token as string, ...REASON },
+        'k-swap',
+        MASTER,
+      );
+      expect(await codeOf(outcome)).toBe('ORDER_EDIT_PREVIEW_STALE');
+      expect(await amendmentsOf(tx, salesOrderId)).toHaveLength(0);
+      expect(handler.applyCalls).toBe(0);
+    });
+  });
+
+  it('holds the per-order lock while applying', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const handler = new FakeHandler();
+      const { salesOrderId, manager, edit } = await world(tx, handler);
+      const seen = await manager.preview(salesOrderId, edit);
+      const held: number[] = [];
+      handler.probe = async (trx) => {
+        // bigint 잠금 키는 pg_locks 에 (classid=상위 32비트, objid=하위 32비트, objsubid=1) 로 보인다
+        const rows = await trx.execute<{ held: number }>(sql`
+          SELECT count(*)::int AS held FROM pg_locks
+          WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND objsubid = 1
+            AND objid = ((hashtext(${`order_edit:${salesOrderId}`})::bigint & 4294967295)::text)::oid`);
+        held.push(rows[0].held);
+      };
+
+      await manager.apply({ salesOrderId, edit, previewToken: seen.token as string, ...REASON }, 'k-lock', MASTER);
+      expect(held).toEqual([1]);
+    });
   });
 
   it('refuses edits on a cancelled order', async () => {

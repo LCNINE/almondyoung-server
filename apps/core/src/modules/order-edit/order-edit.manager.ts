@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DbService, InjectTypedDb } from '@app/db';
+import { sql } from 'drizzle-orm';
 import { PermissionCheckpoints } from '@app/authorization';
 import { ForbiddenError, NotFoundError } from '@app/shared';
 import { DbTx, wmsSchema } from '../inventory/schema/inventory.schema';
@@ -34,6 +35,14 @@ export interface OrderEditApplyInput {
   note?: string;
 }
 
+/**
+ * 주문 하나의 적용을 줄 세운다 — 키가 다른 두 적용이 같은 주문에서 둘 다 «지문 그대로»를 통과하지 못하게(트랜잭션 끝에 풀림).
+ * 이 잠금은 관문의 적용만 잡는다.
+ */
+async function lockOrderForEdit(tx: DbTx, salesOrderId: string): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`order_edit:${salesOrderId}`}))`);
+}
+
 /** 편집 기록의 메모 — 사유 글을 앞에, 메모가 있으면 « — » 로 잇는다(사유 글이 기록에서 사라지지 않게) */
 export function orderEditNote(reason: string, note: string | null | undefined): string | null {
   const parts = [reason.trim(), note?.trim() ?? ''].filter((part) => part.length > 0);
@@ -45,9 +54,10 @@ export function orderEditNote(reason: string, note: string | null | undefined): 
  *
  * 미리보기: 주문 확인(없으면 404, 취소·타임아웃이면 거절) → 처리기 미리보기 → 지문으로 토큰. 읽기만 한다.
  * 적용(한 트랜잭션, `order_edit.apply` 커맨드 멱등):
+ *  ⓪ 주문별 advisory 잠금 — 같은 주문의 적용은 한 번에 하나
  *  ① 그 편집 커널의 권한을 checkpoint 로 확인 — 관문이 권한 우회로가 되지 않게(403)
  *  ② 주문 확인 ③ 처리기 미리보기를 다시 — 거절이면 409 그 거절 코드
- *  ④ 다시 계산한 토큰이 미리보기 토큰과 다르면 409 `ORDER_EDIT_PREVIEW_STALE`
+ *  ④ 다시 계산한 토큰(편집 인자 포함)이 미리보기 토큰과 다르면 409 `ORDER_EDIT_PREVIEW_STALE`
  *  ⑤ 처리기 적용(커널) ⑥ 커널이 기록을 안 썼으면 관문이 한 행 쓴다 ⑦ 응답을 커맨드 행에 남긴다
  * 어느 단계에서 던져도 트랜잭션째 되돌아가고 커맨드 행도 남지 않아, 같은 키로 다시 보내면 다시 시도된다.
  */
@@ -83,7 +93,7 @@ export class OrderEditManager {
         kind: edit.kind,
         allowed: true,
         refusal: null,
-        token: orderEditToken({ kind: edit.kind, salesOrderId, fingerprint: seen.fingerprint }),
+        token: orderEditToken({ kind: edit.kind, salesOrderId, edit, fingerprint: seen.fingerprint }),
         effects: seen.effects,
       };
     }, tx);
@@ -100,6 +110,7 @@ export class OrderEditManager {
     return this.commands.execute<OrderEditApplyResult>(
       { commandType: COMMAND_TYPE, idempotencyKey, canonicalRequest: { ...input, actorId: actor.id } },
       async (trx) => {
+        await lockOrderForEdit(trx, salesOrderId);
         if (!this.checkpoints.check('order_edit.kind', authzSubjectOf(actor), [handler.permission])) {
           throw new ForbiddenError(`이 편집(${edit.kind})에 필요한 권한이 없습니다: ${handler.permission}`);
         }
@@ -107,7 +118,9 @@ export class OrderEditManager {
         if (closed) throw new OrderEditRefusedError(closed);
         const seen = await handler.preview(trx, salesOrderId, edit);
         if (seen.refusal) throw new OrderEditRefusedError(seen.refusal);
-        if (orderEditToken({ kind: edit.kind, salesOrderId, fingerprint: seen.fingerprint }) !== input.previewToken) {
+        if (
+          orderEditToken({ kind: edit.kind, salesOrderId, edit, fingerprint: seen.fingerprint }) !== input.previewToken
+        ) {
           throw new OrderEditPreviewStaleError();
         }
 
