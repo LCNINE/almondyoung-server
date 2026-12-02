@@ -294,7 +294,14 @@ export class DraftBoxAmender {
       const allocation = await this.allocationOfNewItem(trx, fulfillmentOrderId, lineage.replacedItemIds);
       await trx
         .update(items)
-        .set({ qty: sql`${items.qty} + ${qty}`, ...allocation, updatedAt: new Date() })
+        .set({
+          qty: sql`${items.qty} + ${qty}`,
+          allocationTier: allocation.allocationTier,
+          allocationExcludePreviousTier: allocation.allocationExcludePreviousTier,
+          allocationExcludeReason: allocation.allocationExcludeReason,
+          allocationExcludedAt: allocation.allocationExcludedAt,
+          updatedAt: new Date(),
+        })
         .where(eq(items.id, existing.id));
       return existing.id;
     }
