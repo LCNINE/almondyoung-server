@@ -85,3 +85,58 @@ export function staleAttemptIdsOf(
   const valid = new Set(summaries.flatMap((s) => (s.handoverDispatchAttemptId ? [s.handoverDispatchAttemptId] : [])));
   return [...new Set(requested)].filter((id) => !valid.has(id));
 }
+
+/** 응답에 싣는 기록 한 줄 — 어느 출고 번호를 언제 누가 알렸는지만. 상자·주문 묶음은 상자 줄이 이미 말한다 */
+export type ConsignmentHandoverRecordView = Pick<
+  ConsignmentHandoverFact,
+  'dispatchAttemptId' | 'trackingNo' | 'handedOverAt' | 'recordedBy'
+>;
+
+export type ConsignmentHandoverStateView =
+  | { state: 'undetermined' }
+  | { state: 'not_handed' }
+  | { state: 'handed'; last: ConsignmentHandoverRecordView }
+  | { state: 'correction_needed'; lastOld: ConsignmentHandoverRecordView };
+
+/** 조회 화면이 받는 상자 한 줄 — 번호 판정에 전달 상태와 같은 주문의 다른 상자 기록을 붙인다 */
+export type ConsignmentShipmentHandoverView = ConsignmentShipmentSummary & {
+  handover: ConsignmentHandoverStateView;
+  sameOrderHandovers: ConsignmentSameOrderHandover[];
+};
+
+function recordView(f: ConsignmentHandoverFact): ConsignmentHandoverRecordView {
+  return {
+    dispatchAttemptId: f.dispatchAttemptId,
+    trackingNo: f.trackingNo,
+    handedOverAt: f.handedOverAt,
+    recordedBy: f.recordedBy,
+  };
+}
+
+function stateView(s: ConsignmentHandoverState): ConsignmentHandoverStateView {
+  if (s.state === 'handed') return { state: 'handed', last: recordView(s.last) };
+  if (s.state === 'correction_needed') return { state: 'correction_needed', lastOld: recordView(s.lastOld) };
+  return s;
+}
+
+/**
+ * 상자 판정마다 전달 상태를 붙인다. validAttemptIds 는 페이지 밖 상자까지 포함한 «지금 알릴 번호를 낸 출고»다 —
+ * 같은 주문의 다른 상자가 페이지 밖에 있어도 그 번호가 지금 유효한지 말할 수 있어야 한다.
+ */
+export function withHandovers(
+  summaries: ConsignmentShipmentSummary[],
+  salesOrderIdsOf: ReadonlyMap<string, string[]>,
+  handovers: ConsignmentHandoverFact[],
+  validAttemptIds: ReadonlySet<string>,
+): ConsignmentShipmentHandoverView[] {
+  return summaries.map((summary) => ({
+    ...summary,
+    handover: stateView(handoverStateOf(summary, handovers)),
+    sameOrderHandovers: sameOrderHandoversOf(
+      summary.shipmentId,
+      salesOrderIdsOf.get(summary.shipmentId) ?? [],
+      handovers,
+      validAttemptIds,
+    ),
+  }));
+}
