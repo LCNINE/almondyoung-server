@@ -27,6 +27,7 @@ import { loadWaitingQuantities, loadWarehouseStock, readPipelineScope, shortageS
 import { InboundPipelineReader } from '../../inventory/stock-projection/services/inbound-pipeline.reader';
 import { combinedTierOf } from '../allocation-tier/combined-tier';
 import { loadStockGiven } from '../allocation-tier/stock-given';
+import { loadHoldDetails } from '../stock-hold/held-shipments';
 import {
   OutboundPreparationQueryDto,
   OutboundPreparationCountsDto,
@@ -137,6 +138,7 @@ export class OutboundPreparationReader {
       );
       const kept = candidates.filter((shipment) => !sellmate.has(shipment.id));
       const ids = kept.map((shipment) => shipment.id);
+      const holds = await loadHoldDetails(trx, ids);
       const returned = await loadReturnedWorkItems(trx, ids);
       const shortPicks = await loadShortPickReturns(trx, returned);
       const recalls = await loadRecallReturns(trx, ids);
@@ -199,6 +201,7 @@ export class OutboundPreparationReader {
         const bucketName = classifyPreparation({
           status: shipment.status,
           hasActiveWorkItem: activeIds.has(shipment.id),
+          held: holds.has(shipment.id),
           lines: quantities,
           profileIds,
           recipientComplete: isRecipientComplete(shipment.recipientSnapshot),
@@ -260,6 +263,8 @@ export class OutboundPreparationReader {
 
         bucket.shipments.push({
           shipmentId: shipment.id,
+          status: shipment.status,
+          ...(holds.get(shipment.id) && { stockHold: holds.get(shipment.id) }),
           orderNos: uniqueInOrder(shipmentLines.flatMap((line) => line.displayOrderNo ?? line.channelOrderId ?? [])),
           orderCount: new Set(shipmentLines.map((line) => line.salesOrderId)).size,
           orderedAt: orderedAt.get(shipment.id)?.toISOString() ?? null,

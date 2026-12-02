@@ -1,8 +1,8 @@
 import { ConflictError } from '@app/shared';
 
-/** 순위를 바꿀 수 없는 항목이 들어 있다 — 셀메이트에 넘긴 주문, 입점사 상자 */
+/** 순위를 바꿀 수 없는 항목이 들어 있다 — 배정 제외, 셀메이트에 넘긴 주문, 입점사 상자 */
 export class AllocationTierBlockedError extends ConflictError {
-  constructor(reason: 'handed_over' | 'supplier_box', itemIds: readonly string[]) {
+  constructor(reason: 'allocation_excluded' | 'handed_over' | 'supplier_box', itemIds: readonly string[]) {
     super(`Allocation tier cannot be changed (${reason}): ${itemIds.join(', ')}`);
   }
 

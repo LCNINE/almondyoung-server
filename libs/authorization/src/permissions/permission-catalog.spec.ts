@@ -78,7 +78,9 @@ describe('permission catalog', () => {
   it('gives admin the same fulfillment permissions as the logistics manager', () => {
     const fulfillment = PERMISSION_CATALOG.filter((p) => p.key.startsWith('fulfillment.') && !p.systemOnly);
     const managerOnly = fulfillment.filter(
-      (p) => p.grantOnFirstRegistration.some((r) => r === 'logistics_manager') && !p.grantOnFirstRegistration.some((r) => r === 'admin'),
+      (p) =>
+        p.grantOnFirstRegistration.some((r) => r === 'logistics_manager') &&
+        !p.grantOnFirstRegistration.some((r) => r === 'admin'),
     );
     expect(managerOnly.map((p) => p.key)).toEqual([]);
     expect(findPermission('fulfillment.shipment.read')?.grantOnFirstRegistration).not.toContain('intern');
@@ -105,7 +107,7 @@ describe('permission catalog', () => {
       Object.keys(expected).map((key) => [key, findPermission(key)?.grantOnFirstRegistration ?? null]),
     );
     expect(actual).toEqual(expected);
-    expect(PERMISSION_CATALOG).toHaveLength(127);
+    expect(PERMISSION_CATALOG).toHaveLength(128);
   });
 
   it('registers the wage permissions for master only', () => {
@@ -140,7 +142,11 @@ describe('permission catalog', () => {
   // 셀메이트 컷오버 1단계(#1251 런북 §11-2): 작업자가 막히는 매칭·정체 주문을 물류 관리자가 맡는다.
   // 매칭 화면(/order/matching)과 정체 보드의 주문 링크(/order/history)는 order.order.read, 매칭 저장은 order.matching.write.
   it('gives the logistics manager order read and order matching', () => {
-    expect(findPermission('order.order.read')?.grantOnFirstRegistration).toEqual(['admin', 'intern', 'logistics_manager']);
+    expect(findPermission('order.order.read')?.grantOnFirstRegistration).toEqual([
+      'admin',
+      'intern',
+      'logistics_manager',
+    ]);
     expect(findPermission('order.matching.write')?.grantOnFirstRegistration).toEqual(['admin', 'logistics_manager']);
     expect(findPermission('order.matching.write')?.grantOnFirstRegistration).not.toContain('logistics_worker');
   });
@@ -153,7 +159,10 @@ describe('permission catalog', () => {
   });
 
   it('registers the handler checkpoint keys with today-equivalent grants', () => {
-    expect(findPermission('fulfillment.work.supervise')?.grantOnFirstRegistration).toEqual(['admin', 'logistics_manager']);
+    expect(findPermission('fulfillment.work.supervise')?.grantOnFirstRegistration).toEqual([
+      'admin',
+      'logistics_manager',
+    ]);
     expect(findPermission('fulfillment.work.supervise')?.dangerous).toBe(false);
     expect(findPermission('system.file.manage')?.grantOnFirstRegistration).toEqual([]);
     expect(findPermission('system.file.manage')?.dangerous).toBe(true);
