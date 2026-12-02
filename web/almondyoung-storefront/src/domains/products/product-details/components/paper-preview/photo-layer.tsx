@@ -2,12 +2,12 @@
 
 import { useEffect, useRef, useState } from "react"
 import { cn } from "@/lib/utils"
-import { getAlmondTemplate } from "@/lib/api/ugc/almond-templates"
 import { parseDesign } from "@/domains/almond-template/lib/document"
 import { printSvg } from "@/domains/almond-template/components/print-svg"
 import { rasterPng } from "@/domains/almond-template/lib/design-images"
 import { afterPageIdle, type Model3dStatus } from "../model3d-viewer"
 import { type PhotoMockup, quadMatrix3d } from "./photo-mockup"
+import { useLoadDesign } from "./template-design-source"
 
 // 템플릿 앞면을 그림으로 그려 blob 주소로 준다. 사진 합성 칸들이 같은 그림을 나눠 쓴다
 export function useTemplateArt(
@@ -15,6 +15,7 @@ export function useTemplateArt(
   onStatus?: (status: Model3dStatus) => void
 ): string | undefined {
   const [art, setArt] = useState<string>()
+  const loadDesign = useLoadDesign()
   const onStatusRef = useRef(onStatus)
   onStatusRef.current = onStatus
 
@@ -28,8 +29,8 @@ export function useTemplateArt(
 
     const cancelWait = afterPageIdle(() => {
       void (async () => {
-        const template = await getAlmondTemplate(templateId)
-        const markup = await printSvg(parseDesign(template.design), "front", 0)
+        const design = await loadDesign(templateId)
+        const markup = await printSvg(parseDesign(design), "front", 0)
         const blob = await rasterPng(markup, 1600)
         if (cancelled) return
 
@@ -46,7 +47,7 @@ export function useTemplateArt(
       cancelWait()
       if (url) URL.revokeObjectURL(url)
     }
-  }, [templateId])
+  }, [templateId, loadDesign])
 
   return art
 }

@@ -21,8 +21,14 @@ import {
 } from "../paper-preview/photo-mockup"
 import type { PaperShape, PaperVariant } from "../paper-preview/paper"
 
+// 게시 전 미리보기는 Medusa 상품 없이 템플릿만으로 그리므로 쓰는 칸만 받는다
+export type GalleryProduct = Pick<
+  HttpTypes.StoreProduct,
+  "id" | "title" | "images" | "thumbnail" | "variants" | "metadata"
+>
+
 type Props = {
-  product: HttpTypes.StoreProduct
+  product: GalleryProduct
   // 아몬드템플릿 인쇄 상품이면 그 시안을 입힌 3D·장면 사진을 앞 칸들에 둔다
   paper?: {
     templateId: string
@@ -108,7 +114,8 @@ export function ImageGallery({ product, paper }: Props) {
     setSelectedIndex(index)
   }
 
-  if (images.length === 0) {
+  // 인쇄 상품은 사진이 없어도 3D·장면 사진 칸을 띄운다(게시 전 미리보기에서 썸네일을 못 받은 경우)
+  if (images.length === 0 && !paper) {
     return (
       <section className="bg-muted flex aspect-square items-center justify-center rounded-lg">
         <span className="text-muted-foreground text-sm">{t("noImage")}</span>

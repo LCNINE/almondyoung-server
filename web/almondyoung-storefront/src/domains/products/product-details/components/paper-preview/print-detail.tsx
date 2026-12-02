@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { getTranslations } from "next-intl/server"
 import type { DetailShape } from "./paper"
 import { hasPrintScenes } from "./photo-mockup"
@@ -27,12 +28,15 @@ export async function PrintDetail({
   thumbnail,
   name,
   templateId,
+  addendum,
 }: {
   shape: DetailShape
   size: string
   thumbnail?: string
   name: string
   templateId: string
+  // 게시할 때 덧붙인 내용. 시안 이미지 바로 아래에 둔다
+  addendum?: ReactNode
 }) {
   const t = await getTranslations("productDetail.printDetail")
   const [widthMm, heightMm] = size.split("x").map(Number)
@@ -57,6 +61,8 @@ export async function PrintDetail({
           </figure>
         )
       )}
+
+      {addendum}
 
       <div className="flex flex-col gap-4">
         <h3 className="text-foreground text-center text-xl font-bold">

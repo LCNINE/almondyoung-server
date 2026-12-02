@@ -465,5 +465,13 @@
     "attachedHint": "再制作・返金不可に同意済み",
     "change": "変更",
     "loginRequired": "ログインするとファイルをアップロードできます"
+  },
+  "publishPreview": {
+    "banner": "プレビューです。まだ公開前のため、お客様には表示されません。",
+    "waiting": "管理画面から商品情報を受け取っています。",
+    "priceFrom": "{price}ウォンから",
+    "shippingFee": "送料 {fee}ウォン",
+    "freeShipping": "送料無料",
+    "optionsTitle": "オプション"
   }
 }

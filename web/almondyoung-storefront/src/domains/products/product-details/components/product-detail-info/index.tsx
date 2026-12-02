@@ -35,6 +35,8 @@ type Props = {
   productName: string
   /** 상세 설명 앞에 붙는 본문(아몬드템플릿 인쇄 상품의 제작 안내 등) */
   extra?: ReactNode
+  /** extra 가 상세 설명을 이미 품고 있으면 아래 설명·상세 이미지를 다시 그리지 않는다 */
+  hideDescription?: boolean
 }
 
 const COLLAPSED_HEIGHT = 500
@@ -46,6 +48,7 @@ export function ProductDetailInfo({
   detailImages,
   productName,
   extra,
+  hideDescription = false,
 }: Props) {
   const t = useTranslations("productDetail.info")
   const [isExpanded, setIsExpanded] = useState(false)
@@ -138,7 +141,7 @@ export function ProductDetailInfo({
           style={isExpanded ? undefined : { maxHeight: COLLAPSED_HEIGHT }}
         >
           {extra}
-          {description?.trim() ? (
+          {hideDescription ? null : description?.trim() ? (
             <section>
               <h4 className="sr-only">{t("detailSrTitle")}</h4>
               <ProductDescriptionMarkdown

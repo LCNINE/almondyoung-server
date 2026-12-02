@@ -465,5 +465,13 @@
     "attachedHint": "재제작·환불 불가 동의 완료",
     "change": "바꾸기",
     "loginRequired": "로그인하면 파일을 올릴 수 있어요"
+  },
+  "publishPreview": {
+    "banner": "미리보기예요. 아직 게시 전이라 고객에게는 보이지 않아요.",
+    "waiting": "어드민 창에서 상품 정보를 받는 중이에요.",
+    "priceFrom": "{price}원부터",
+    "shippingFee": "배송비 {fee}원",
+    "freeShipping": "무료배송",
+    "optionsTitle": "옵션"
   }
 }

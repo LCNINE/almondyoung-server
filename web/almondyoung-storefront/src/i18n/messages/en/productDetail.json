@@ -465,5 +465,13 @@
     "attachedHint": "No reprint or refund terms accepted",
     "change": "Change",
     "loginRequired": "Log in to upload a file"
+  },
+  "publishPreview": {
+    "banner": "This is a preview. It isn't published yet, so customers can't see it.",
+    "waiting": "Waiting for product details from the admin window.",
+    "priceFrom": "From ₩{price}",
+    "shippingFee": "Shipping ₩{fee}",
+    "freeShipping": "Free shipping",
+    "optionsTitle": "Options"
   }
 }
