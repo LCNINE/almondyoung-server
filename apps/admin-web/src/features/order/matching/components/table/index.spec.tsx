@@ -4,10 +4,12 @@ import userEvent from '@testing-library/user-event';
 import type { OrderLineGroupDto } from '@/lib/types/dto/matching';
 import { useOrderLines } from '@/lib/services/matching';
 import { MatchingTable } from './index';
+import type { MatchingLineFilters } from './group-orders';
 
 const mockRefetch = jest.fn();
 let mockLinesError = false;
 let mockCanRun = true;
+let mockAllowedScreens = new Set(['/order/history', '/cs']);
 let mockLines: unknown[] = [];
 const mockDialog = jest.fn();
 
@@ -32,6 +34,15 @@ jest.mock('@/lib/services/products', () => ({
 }));
 jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({ canRun: () => mockCanRun }),
+}));
+jest.mock('@/components/auth/can', () => ({
+  CanOpen: ({
+    screen,
+    children,
+  }: {
+    screen: string;
+    children: React.ReactNode;
+  }) => (mockAllowedScreens.has(screen) ? children : null),
 }));
 jest.mock('../stock-link-dialog', () => ({
   StockLinkDialog: (props: unknown) => {
@@ -63,17 +74,79 @@ const group = (over: Partial<OrderLineGroupDto>): OrderLineGroupDto => ({
 
 beforeEach(() => {
   mockVariants = undefined;
+  mockAllowedScreens = new Set(['/order/history', '/cs']);
 });
 
-const renderTable = (groups: OrderLineGroupDto[]) =>
+const renderTable = (
+  groups: OrderLineGroupDto[],
+  lineFilters: MatchingLineFilters = { excludeMatched: true }
+) =>
   render(
     <MatchingTable
       groups={groups}
-      lineFilters={{ excludeMatched: true }}
+      lineFilters={lineFilters}
       isLoading={false}
       error={null}
     />
   );
+
+describe('주문번호 검색 결과가 없을 때', () => {
+  const filters: MatchingLineFilters = {
+    keywordType: 'orderNumber',
+    keyword: 'ORDER-TEST',
+  };
+
+  it.each([
+    [
+      ['/order/history', '/cs'],
+      ['주문내역에서 확인', 'CS에서 주문 찾기'],
+    ],
+    [['/order/history'], ['주문내역에서 확인']],
+    [['/cs'], ['CS에서 주문 찾기']],
+    [[], []],
+  ])('허용된 화면의 이동 경로만 보인다', (allowed, visible) => {
+    mockAllowedScreens = new Set(allowed);
+    const { container } = renderTable([], filters);
+
+    expect(
+      screen.getByText('현재 조건에서 주문번호와 일치하는 상품이 없습니다.')
+    ).toBeTruthy();
+    expect(
+      screen.queryAllByRole('link').map((link) => link.textContent)
+    ).toEqual(visible);
+    expect(container.textContent).not.toContain(filters.keyword);
+    expect(container.innerHTML).not.toContain(filters.keyword);
+
+    for (const link of screen.queryAllByRole('link')) {
+      expect(['/order/history', '/cs']).toContain(link.getAttribute('href'));
+    }
+  });
+
+  it('다른 검색 결과와 조회 오류에는 주문 이동 경로를 제시하지 않는다', () => {
+    const { rerender } = renderTable([], {
+      keywordType: 'productName',
+      keyword: 'sample',
+    });
+
+    expect(
+      screen.getByText(
+        '검색 결과가 없습니다. 조건을 바꾸고 다시 검색해 주세요.'
+      )
+    ).toBeTruthy();
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+
+    rerender(
+      <MatchingTable
+        groups={[]}
+        lineFilters={filters}
+        isLoading={false}
+        error={new Error('failed')}
+      />
+    );
+
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+  });
+});
 
 it('미연결 묶음은 재고 연결 안 됨과 재고 상품 연결 버튼을 그린다', () => {
   renderTable([group({ matchingStatus: 'pending' })]);
