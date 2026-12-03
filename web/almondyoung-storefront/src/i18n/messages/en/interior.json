@@ -1,0 +1,28 @@
+{
+  "title": "Shop Interiors",
+  "subtitle": "Tap a space to look around inside.",
+  "filterLabel": "Business type",
+  "cta": "3D tour",
+  "empty": "No spaces for this type yet.",
+  "types": {
+    "all": "All",
+    "lash-pmu": "Lash & PMU",
+    "nail": "Nail",
+    "hair": "Hair",
+    "skin": "Skin care"
+  },
+  "viewer": {
+    "frameTitle": "{name} 3D tour",
+    "back": "Back to list",
+    "viewLabel": "View",
+    "tabs": {
+      "tour": "3D",
+      "photo": "Photo"
+    },
+    "loading": "Loading the space",
+    "slow": "Your connection is slow, this may take a little longer",
+    "lightNotice": "The 3D tour uses a lot of data. Tap when you're ready.",
+    "failed": "We couldn't load the 3D tour. Please browse the photo instead.",
+    "start": "Start 3D tour"
+  }
+}
