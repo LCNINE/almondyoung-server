@@ -10,17 +10,15 @@ import {
 import { orderCsKeys } from './order-cs';
 import { orderQueryKeys } from './query-keys';
 
-const RECIPIENT_EDIT_PERMISSION = {
-  allOf: [['order.order.edit'], ['fulfillment.shipment.override_recipient']],
-} as const satisfies PermissionRequirement;
-
 export function usePreviewRecipientOrderEdit() {
   return useMutation({
     mutationFn: (data: RecipientEditPreviewRequest) =>
       orderEditClient.previewRecipient(data),
   });
 }
-usePreviewRecipientOrderEdit.permission = RECIPIENT_EDIT_PERMISSION;
+usePreviewRecipientOrderEdit.permission = {
+  allOf: [['order.order.edit'], ['fulfillment.shipment.override_recipient']],
+} as const satisfies PermissionRequirement;
 
 export function useApplyRecipientOrderEdit() {
   const queryClient = useQueryClient();
@@ -65,4 +63,6 @@ export function useApplyRecipientOrderEdit() {
     },
   });
 }
-useApplyRecipientOrderEdit.permission = RECIPIENT_EDIT_PERMISSION;
+useApplyRecipientOrderEdit.permission = {
+  allOf: [['order.order.edit'], ['fulfillment.shipment.override_recipient']],
+} as const satisfies PermissionRequirement;
