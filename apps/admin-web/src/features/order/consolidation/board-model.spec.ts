@@ -11,7 +11,13 @@ import {
   defaultWarehouseId,
   filterBoardGroups,
   groupOrderNos,
+  groupsOnDate,
   isBulkSelectable,
+  localDateKey,
+  mergeFailureMessage,
+  planAutoMerge,
+  planCountText,
+  type AutoMergePlan,
   pickableForMerge,
   replaceResult,
   retryUnconfirmed,
@@ -431,5 +437,166 @@ describe('pickableForMerge', () => {
         (g) => g.key
       )
     ).toEqual(['x', 'y']);
+  });
+});
+
+const unconfirmedResult = (key: string): BulkResult => ({
+  key,
+  orderNos: '',
+  status: 'unconfirmed',
+  message: '',
+  command: { idempotencyKey: 'k', data: { sources: [], reason: '' } },
+  outcome: null,
+  base: BULK_BASE,
+});
+
+const planOf = (counts: {
+  mergeable: number;
+  manual: number;
+  held: number;
+}): AutoMergePlan => {
+  const dummies = (n: number, prefix: string) =>
+    Array.from({ length: n }, (_, i) =>
+      group(`${prefix}${i}`, [shipment(`${prefix}${i}a`), shipment(`${prefix}${i}b`)])
+    );
+
+  return {
+    mergeable: dummies(counts.mergeable, 'm'),
+    manual: dummies(counts.manual, 'n'),
+    heldCount: counts.held,
+  };
+};
+
+const conflictError = (code: string, message: string) =>
+  Object.assign(new Error(message), {
+    response: { status: 409, data: { code, message } },
+  });
+
+describe('localDateKey', () => {
+  it('formats the local date as YYYY-MM-DD', () => {
+    expect(localDateKey(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05');
+  });
+});
+
+describe('groupsOnDate', () => {
+  it('상자 하나라도 고른 로컬 날짜 주문이면 묶음째 넣는다', () => {
+    const old = shipment('o', {
+      orderedAt: new Date(2026, 11, 1, 10).toISOString(),
+    });
+    const today = shipment('t', {
+      orderedAt: new Date(2026, 11, 3, 0, 30).toISOString(),
+    });
+    const other = shipment('p', {
+      orderedAt: new Date(2026, 11, 2, 23, 59).toISOString(),
+    });
+
+    expect(
+      groupsOnDate(
+        [group('g1', [old, today]), group('g2', [old, other])],
+        '2026-12-03'
+      ).map((g) => g.shipments.length)
+    ).toEqual([2]);
+  });
+
+  it('skips shipments without an order date', () => {
+    expect(
+      groupsOnDate(
+        [group('g', [shipment('a', { orderedAt: null })])],
+        '2026-12-03'
+      )
+    ).toEqual([]);
+  });
+});
+
+describe('planAutoMerge', () => {
+  it('직접 확인·확인 필요를 빼고 센다', () => {
+    const ok = group('ok', [shipment('a'), shipment('b')]);
+    const memo = group('memo', [shipment('c'), shipment('d')], {
+      memoDiffers: true,
+    });
+    const held = group('held', [shipment('e'), shipment('f')]);
+    const plan = planAutoMerge([ok, memo, held], [unconfirmedResult('held')]);
+
+    expect(plan.mergeable.map((g) => g.key)).toEqual(['ok']);
+    expect(plan.manual.map((g) => g.key)).toEqual(['memo']);
+    expect(plan.heldCount).toBe(1);
+  });
+});
+
+describe('planCountText', () => {
+  it.each([
+    [
+      { mergeable: 8, manual: 2, held: 0 },
+      '12월 3일 주문이 든 묶음 8개를 묶습니다 · 직접 확인 2묶음은 제외',
+    ],
+    [
+      { mergeable: 4, manual: 2, held: 1 },
+      '12월 3일 주문이 든 묶음 4개를 묶습니다 · 확인 필요 1묶음, 직접 확인 2묶음은 제외',
+    ],
+    [
+      { mergeable: 3, manual: 0, held: 0 },
+      '12월 3일 주문이 든 묶음 3개를 묶습니다',
+    ],
+    [
+      { mergeable: 0, manual: 2, held: 0 },
+      '12월 3일 주문 중 바로 묶을 주문이 없습니다 · 직접 확인 2묶음',
+    ],
+    [
+      { mergeable: 0, manual: 0, held: 0 },
+      '12월 3일 주문 중 묶을 주문이 없습니다.',
+    ],
+  ])('%o', (counts, expected) => {
+    expect(planCountText(planOf(counts), '2026-12-03')).toBe(expected);
+  });
+});
+
+describe('runBulkMerge 진행', () => {
+  it('묶음마다 onProgress(끝난 수, 전체)를 부른다', async () => {
+    const progress: Array<[number, number]> = [];
+
+    await runBulkMerge(
+      [
+        group('x', [shipment('a'), shipment('b')]),
+        group('y', [shipment('c'), shipment('d')]),
+      ],
+      'wh-1',
+      jest.fn().mockResolvedValue({ operationStatus: 'completed' }),
+      String,
+      (done, total) => progress.push([done, total])
+    );
+
+    expect(progress).toEqual([
+      [1, 2],
+      [2, 2],
+    ]);
+  });
+});
+
+describe('mergeFailureMessage', () => {
+  it.each([
+    [
+      'SHIPMENT_STALE_MANIFEST_VERSION',
+      '그사이 다른 작업으로 상자가 바뀌었어요. 묶음발송정리를 다시 눌러 주세요.',
+    ],
+    [
+      'CONSOLIDATION_COMPONENT_CHANGED_RETRY',
+      '그사이 다른 작업으로 상자가 바뀌었어요. 묶음발송정리를 다시 눌러 주세요.',
+    ],
+    [
+      'SHIPMENT_STALE_RESERVATION_VERSION',
+      '그사이 재고 확보 상태가 바뀌었어요. 묶음발송정리를 다시 눌러 주세요.',
+    ],
+  ])('%s', (code, expected) => {
+    expect(
+      mergeFailureMessage(
+        conflictError(code, 'Shipment x manifest version changed')
+      )
+    ).toBe(expected);
+  });
+
+  it('모르는 코드의 영어 메시지는 꼬리로 붙이지 않는다', () => {
+    expect(
+      mergeFailureMessage(conflictError('SOMETHING_NEW', 'Shipment x is weird'))
+    ).toBe('묶지 못했어요. 새로고침해 상자 상태를 확인한 뒤 다시 눌러 주세요.');
   });
 });
