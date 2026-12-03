@@ -1,0 +1,37 @@
+name: Storefront lockfile
+
+# package.json 만 바꾸고 yarn.lock 을 안 올리면, 그 뒤 누가 yarn install 을 하든
+# 상관없는 PR 에 lock 변경이 수백 줄씩 딸려 온다.
+
+on:
+  pull_request:
+    paths:
+      - 'web/almondyoung-storefront/package.json'
+      - 'web/almondyoung-storefront/yarn.lock'
+      - '.github/workflows/storefront-lockfile.yml'
+  push:
+    branches: [develop]
+    paths:
+      - 'web/almondyoung-storefront/package.json'
+      - 'web/almondyoung-storefront/yarn.lock'
+
+concurrency:
+  group: storefront-lockfile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frozen-lockfile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: yarn
+          cache-dependency-path: web/almondyoung-storefront/yarn.lock
+
+      - name: yarn.lock 이 package.json 과 맞는지
+        working-directory: web/almondyoung-storefront
+        run: yarn install --frozen-lockfile --ignore-scripts --ignore-engines --non-interactive
