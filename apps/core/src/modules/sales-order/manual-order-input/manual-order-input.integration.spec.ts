@@ -86,7 +86,7 @@ describeIfDb('수기 주문 판매처 입력 (DB integration, rollback-only)', (
         columnMapping: { headerRow: 1, columns },
       });
       await expect(
-        wire(tx).batches.create({ vendorId: vendor.id, fileName: 'a.xlsx', totalCount: 1 }, randomUUID(), tx),
+        wire(tx).batches.create({ vendorId: vendor.id, fileName: 'a.xlsx', totalCount: 1 }, randomUUID(), null, tx),
       ).rejects.toThrow('사용하지 않는 판매처');
     });
   });
@@ -236,7 +236,7 @@ describeIfDb('수기 주문 판매처 입력 (DB integration, rollback-only)', (
     await inRollbackTx(db, async (tx) => {
       const { manager, batches, workView } = wire(tx);
       const vendor = await manager.create({ name: `예시 ${randomUUID()}` }, tx);
-      const batch = await batches.create({ vendorId: vendor.id, fileName: 'a.xlsx', totalCount: 1 }, randomUUID(), tx);
+      const batch = await batches.create({ vendorId: vendor.id, fileName: 'a.xlsx', totalCount: 1 }, randomUUID(), null, tx);
       const orderNo = `NO-${randomUUID()}`;
       const inBatch = await insertOrder(tx, {
         channelOrderId: `${vendor.id}:${orderNo}`,

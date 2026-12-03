@@ -1,5 +1,6 @@
 import { ArgumentsHost, ConflictException, ForbiddenException, Logger } from '@nestjs/common';
 import { GlobalExceptionFilter } from './http-exception.filter';
+import { ConflictError, NotFoundError } from './domain-exceptions';
 
 describe('domain error response contract', () => {
   it.each([
@@ -251,5 +252,37 @@ describe('database deadlock victims', () => {
     expect(
       renderWithStatus(new Error('Failed query', { cause: driverError('40001', 'could not serialize') })),
     ).toMatchObject({ status: 500 });
+  });
+});
+
+describe('domain exception details', () => {
+  function renderDomain(exception: Error) {
+    let body: unknown;
+    let status: number | undefined;
+    const reply = {
+      status: (value: number) => {
+        status = value;
+        return reply;
+      },
+      send: (value: unknown) => {
+        body = value;
+      },
+    };
+    const host = {
+      switchToHttp: () => ({ getResponse: () => reply, getRequest: () => ({ method: 'POST', url: '/' }) }),
+    } as ArgumentsHost;
+    new GlobalExceptionFilter().catch(exception, host);
+    return { status, body };
+  }
+
+  it('도메인 예외가 실은 details 를 응답에 싣는다', () => {
+    expect(renderDomain(new ConflictError('이미 있습니다', { existing: { round: 2 } }))).toMatchObject({
+      status: 409,
+      body: { code: 'CONFLICT', message: '이미 있습니다', details: { existing: { round: 2 } } },
+    });
+  });
+
+  it('details 가 없으면 응답에 details 를 만들지 않는다', () => {
+    expect(renderDomain(new NotFoundError('없습니다')).body).not.toHaveProperty('details');
   });
 });

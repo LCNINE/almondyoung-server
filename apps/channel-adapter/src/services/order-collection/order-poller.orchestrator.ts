@@ -47,6 +47,7 @@ import { OrderCollectionFailure } from '../../types';
 import { SalesChannelClient } from '../clients/sales-channel.client';
 import { StartedChannelCycle, startWithChannelCycleLock } from './channel-cycle-lock';
 import { SyncableChannel } from './syncable-channels';
+import { CRON_STARTER, CycleStarter, RunningCycle, runningCycleOf, startedByOf } from './cycle-starter';
 import { coupangRateLimiter } from '../../adapters/coupang/clients/coupang-rate-limiter';
 
 const POLLING_RESOURCE_TYPE_ORDER = 'order';
@@ -73,7 +74,11 @@ type ProcessPollItemResult = {
 };
 
 /** 채널 한 주기를 지금 돌려 달라는 요청의 결과. */
-export type ChannelRunStart = 'accepted' | 'already_running';
+export type ChannelRunStart = { result: 'accepted' } | { result: 'already_running'; running: RunningCycle | null };
+
+type ChannelCycleStart =
+  | { kind: 'started'; cycle: StartedChannelCycle }
+  | { kind: 'busy'; running: RunningCycle | null };
 
 /** 즉시 끌어오기의 결과 (스펙 §9.1 의 네 값 + 계획 단계에서 더한 셋). */
 export type OrderSyncOutcome =
@@ -104,7 +109,7 @@ export class OrderPollerOrchestrator {
    * 5분을 넘긴 주기(쿠팡 단건 조회가 많거나 응답이 느린 날) 위에 다음 주기가 겹쳐 같은 창을 두 번 돈다.
    * 프로세스 안에서만 막는다 — 태스크 사이의 겹침은 `startWithChannelCycleLock` 이 막는다.
    */
-  private readonly runningCycles = new Map<SalesChannel, number>();
+  private readonly runningCycles = new Map<SalesChannel, { since: number; starter: CycleStarter; locked: boolean }>();
 
   constructor(
     @Inject(CHANNEL_ORDER_PROVIDER)
@@ -146,17 +151,19 @@ export class OrderPollerOrchestrator {
         continue;
       }
 
-      let cycle: StartedChannelCycle | null;
+      let start: ChannelCycleStart;
 
       try {
-        cycle = await this.startChannelCycle(provider);
+        start = await this.startChannelCycle(provider, CRON_STARTER);
       } catch (error) {
         // 잠금을 못 얻은 채널 때문에 나머지 채널까지 건너뛰지 않는다.
         this.logger.error(`[${provider.channel}] 수집 주기를 시작하지 못했다: ${errorMessage(error)}`);
         continue;
       }
 
-      await cycle?.finished;
+      if (start.kind === 'started') {
+        await start.cycle.finished;
+      }
     }
   }
 
@@ -164,7 +171,7 @@ export class OrderPollerOrchestrator {
    * 채널 하나를 크론과 같은 처리로 지금 한 주기 돌린다. 주기가 끝나길 기다리지 않는다 — ALB 유휴 제한(60초)을 넘길 수 있다.
    * 결과는 크론과 똑같이 sync_statuses 와 격리 행에 남는다.
    */
-  async startChannelRun(channel: SyncableChannel): Promise<ChannelRunStart> {
+  async startChannelRun(channel: SyncableChannel, starter: CycleStarter): Promise<ChannelRunStart> {
     const provider = this.providers.find((candidate) => candidate.channel === channel);
 
     if (!provider) {
@@ -183,37 +190,50 @@ export class OrderPollerOrchestrator {
       throw new ConflictError('비활성 판매채널이라 주문을 가져올 수 없습니다.');
     }
 
-    const cycle = await this.startChannelCycle(provider);
+    const start = await this.startChannelCycle(provider, starter);
 
-    if (!cycle) {
-      return 'already_running';
+    if (start.kind === 'busy') {
+      return { result: 'already_running', running: start.running };
     }
 
-    void cycle.finished.catch((error: unknown) =>
+    void start.cycle.finished.catch((error: unknown) =>
       this.logger.error(`[${channel}] 수동 수집 주기가 중단됐다: ${errorMessage(error)}`),
     );
 
-    return 'accepted';
+    return { result: 'accepted' };
   }
 
-  /** 크론과 수동 실행이 같이 쓰는 입구. 프로세스 안은 `runningCycles`, 태스크 사이는 DB 잠금이 막는다. 이미 돌면 null. */
-  private async startChannelCycle(provider: ChannelOrderProvider): Promise<StartedChannelCycle | null> {
-    const runningSince = this.runningCycles.get(provider.channel);
+  /** 크론과 수동 실행이 같이 쓰는 입구. 프로세스 안은 `runningCycles`, 태스크 사이는 DB 잠금이 막는다. 이미 돌면 누가 돌리는지와 함께 busy. */
+  private async startChannelCycle(provider: ChannelOrderProvider, starter: CycleStarter): Promise<ChannelCycleStart> {
+    const running = this.runningCycles.get(provider.channel);
 
-    if (runningSince !== undefined) {
+    if (running !== undefined) {
       // 건너뛰기는 무손실이다 — recordSyncStart 전이라 워터마크가 그대로고, 앞 주기가 끝나면 다음 주기가 이어 받는다.
       this.logger.warn(
-        `[${provider.channel}] 앞 주기가 아직 돈다 (${Date.now() - runningSince}ms 째) — 이번 주기는 이 채널을 건너뛴다.`,
+        `[${provider.channel}] 앞 주기가 아직 돈다 (${Date.now() - running.since}ms 째) — 이번 주기는 이 채널을 건너뛴다.`,
       );
-      return null;
+
+      // 잠금을 기다리는 요청자는 실행자가 아니다
+      return {
+        kind: 'busy',
+        running: running.locked
+          ? { runningSince: new Date(running.since), startedBy: startedByOf(running.starter) }
+          : null,
+      };
     }
 
     const release = () => this.runningCycles.delete(provider.channel);
-    this.runningCycles.set(provider.channel, Date.now());
+    const entry = { since: Date.now(), starter, locked: false };
+    this.runningCycles.set(provider.channel, entry);
 
     let cycle: StartedChannelCycle | null;
     try {
-      cycle = await startWithChannelCycleLock(this.db, provider.channel, () => this.runChannelCycle(provider));
+      cycle = await startWithChannelCycleLock(this.db, provider.channel, () => {
+        entry.since = Date.now();
+        entry.locked = true;
+
+        return this.runChannelCycle(provider, starter);
+      });
     } catch (error) {
       release();
       throw error;
@@ -222,13 +242,25 @@ export class OrderPollerOrchestrator {
     if (!cycle) {
       release();
       this.logger.warn(`[${provider.channel}] 다른 태스크에서 주기가 돈다 — 이번 주기는 이 채널을 건너뛴다.`);
-      return null;
+
+      return { kind: 'busy', running: await this.runningElsewhere(provider.channel) };
     }
 
-    return { finished: cycle.finished.finally(release) };
+    return { kind: 'started', cycle: { finished: cycle.finished.finally(release) } };
   }
 
-  private async runChannelCycle(provider: ChannelOrderProvider): Promise<void> {
+  // 시작 기록을 못 읽어도 겹침 판정은 그대로다 — 누가 돌리는지만 비운다
+  private async runningElsewhere(channel: SalesChannel): Promise<RunningCycle | null> {
+    try {
+      return runningCycleOf(await this.syncStatusService.getSyncStatus(channel as ChannelType, 'orders'));
+    } catch (error) {
+      this.logger.warn(`[${channel}] 수집 주기 시작 기록을 읽지 못했다: ${errorMessage(error)}`);
+
+      return null;
+    }
+  }
+
+  private async runChannelCycle(provider: ChannelOrderProvider, starter: CycleStarter): Promise<void> {
     const channelType = provider.channel as ChannelType;
     const providerCycleStartedAt = Date.now();
     const coupangCallsBefore = coupangRateLimiter.callCount;
@@ -239,7 +271,7 @@ export class OrderPollerOrchestrator {
       const syncStatus = await this.syncStatusService.getSyncStatus(channelType, 'orders');
       const since = this.applyWatermarkLookback(syncStatus?.lastSyncAt ?? null);
 
-      await this.syncStatusService.recordSyncStart(channelType, 'orders');
+      await this.syncStatusService.recordSyncStart(channelType, 'orders', starter);
 
       const startTime = Date.now();
       const {

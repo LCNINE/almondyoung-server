@@ -25,6 +25,13 @@ import {
   generateManualOrderNo,
 } from '../lib/manual-order';
 import { prefillOf, type OrderPrefill } from '../lib/prefill-from-order';
+import { AlreadyInDialog } from '../already-in-dialog';
+import {
+  ORDER_CONFLICT_TITLE,
+  manualOrderConflictOf,
+  singleConflictText,
+  type ManualOrderConflict,
+} from '../lib/order-conflict';
 import { notifyOrderAdded } from './add-window';
 import { CustomerSearchDialog } from './customer-search-dialog';
 import { findAddedOrderId, finishAddedOrder } from './finish-added-order';
@@ -251,6 +258,9 @@ function AddForm({
     null
   );
   const [problems, setProblems] = useState<string[]>([]);
+  const [conflict, setConflict] = useState<{
+    found: ManualOrderConflict | null;
+  } | null>(null);
   const [addressOpen, setAddressOpen] = useState(false);
   const [picking, setPicking] = useState<{ itemId: string | null } | null>(
     null
@@ -370,6 +380,10 @@ function AddForm({
       setUnanswered(kind === 'retry' ? payload : null);
       setProblems([message]);
       setBusy(null);
+
+      if (kind === 'duplicate') {
+        setConflict({ found: manualOrderConflictOf(error) });
+      }
 
       return;
     }
@@ -939,6 +953,13 @@ function AddForm({
         </div>
       </div>
 
+      {conflict && (
+        <AlreadyInDialog
+          title={ORDER_CONFLICT_TITLE}
+          {...singleConflictText(conflict.found, new Date())}
+          onClose={() => setConflict(null)}
+        />
+      )}
       <AddressSearchDialog
         open={addressOpen}
         onOpenChange={setAddressOpen}

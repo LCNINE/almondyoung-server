@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils/ui';
 import { menuLabel, type MenuItem } from '@/lib/utils/menu';
 import { Badge } from '@/components/ui/badge';
 import { MenuItemBadges } from './menu-item-badges';
+import { StepDoneText } from './order-step-remaining';
 import {
   Collapsible,
   CollapsibleContent,
@@ -59,10 +60,13 @@ export function SidebarMenuItemRecursive({
   const subListClassName = 'm-0 translate-x-0 gap-0 border-l-0 p-0';
 
   const title = (
-    <span className="min-w-0 flex-1 break-keep whitespace-normal!">
+    <StepDoneText
+      item={item}
+      className="min-w-0 flex-1 break-keep whitespace-normal!"
+    >
       {menuLabel(item)}
       {item.must && ' (필수)'}
-    </span>
+    </StepDoneText>
   );
   const comingSoonBadge = isComingSoon && (
     <Badge variant="secondary" className="ml-auto text-xs">

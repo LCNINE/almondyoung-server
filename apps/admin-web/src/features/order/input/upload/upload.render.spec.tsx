@@ -191,6 +191,43 @@ describe('수동 주문 입력', () => {
     expect(mockBatch).toHaveBeenCalledTimes(1);
   });
 
+  it('저장하다 겹친 주문은 누가 언제 몇 차로 넣었는지 모달로 모아 알린다', async () => {
+    const user = await open();
+
+    mockCreate.mockRejectedValueOnce(
+      new CustomError({
+        message: '이미 있음',
+        statusCode: 409,
+        response: {
+          details: {
+            manualOrderConflict: {
+              orderNo: 'A-1',
+              vendorName: '예시거래처',
+              round: 3,
+              createdByName: '김담당',
+              createdAt: new Date().toISOString(),
+            },
+          },
+        },
+      })
+    );
+    await user.click(
+      screen.getByRole('button', { name: '저장할 수 있는 1건 저장' })
+    );
+
+    expect(await screen.findByText('이미 들어온 주문이 있어요')).toBeTruthy();
+    expect(
+      screen.getByText('올린 1건 중 1건은 김담당님이 먼저 넣었어요.')
+    ).toBeTruthy();
+    expect(screen.getByText(/^예시거래처 · 3차 · \d{2}:\d{2}$/)).toBeTruthy();
+
+    await user.click(screen.getAllByRole('button', { name: '확인' })[0]);
+
+    await waitFor(() =>
+      expect(screen.queryByText('이미 들어온 주문이 있어요')).toBeNull()
+    );
+  });
+
   it('이미 있는 주문은 저장 전에 알리고 보내지 않는다', async () => {
     mockExisting.mockReturnValue({ data: ['A-1', 'A-3'], isSuccess: true });
     render(<OrderUploadTemplate initialVendorId={VENDOR} />);

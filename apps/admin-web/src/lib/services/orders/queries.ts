@@ -32,6 +32,7 @@ import type {
   AllocationTierTarget,
 } from '@/lib/types/dto/fulfillment';
 import type { DeliveryMessageQuery } from '@/lib/api/domains/orders/delivery-messages.client';
+import type { OrderStepCountKey } from '@/lib/api/domains/orders/order-steps.client';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
 
 // 주문 관련 쿼리
@@ -112,11 +113,15 @@ export const useOutboundPreparationSummary = (
 };
 
 // 메뉴 배지 — 받는 분이 든 내역 대신 숫자만 받는다
-export const useOutboundPreparationCounts = (warehouseId: string) =>
+export const useOutboundPreparationCounts = (
+  warehouseId: string,
+  options: { refetchInterval?: number } = {}
+) =>
   useQuery({
     queryKey: orderQueryKeys.outboundPreparationCounts(warehouseId),
     queryFn: () => orders.outboundPreparation.counts(warehouseId),
     enabled: !!warehouseId,
+    refetchInterval: options.refetchInterval,
   });
 
 export const useLoadMoreOutboundPreparation = (
@@ -317,10 +322,14 @@ export const useOutboundBatchWorkItems = (id: string) => {
 
 // ===== 직배 운영 — 입점사 상자 (K3) =====
 
-export const useSupplierQueue = () => {
+export const useSupplierQueue = (
+  options: { enabled?: boolean; refetchInterval?: number } = {}
+) => {
   return useQuery({
     queryKey: orderQueryKeys.directShipSupplierQueue,
     queryFn: () => orders.directShip.getSupplierQueue(),
+    enabled: options.enabled,
+    refetchInterval: options.refetchInterval,
   });
 };
 
@@ -399,11 +408,15 @@ export const useConsolidationBoard = (warehouseId: string) => {
   });
 };
 
-export const useConsolidationBoardCount = (warehouseId: string) =>
+export const useConsolidationBoardCount = (
+  warehouseId: string,
+  options: { refetchInterval?: number } = {}
+) =>
   useQuery({
     queryKey: orderQueryKeys.consolidationBoardCount(warehouseId),
     queryFn: () => orders.consolidation.getBoardCount(warehouseId),
     enabled: !!warehouseId,
+    refetchInterval: options.refetchInterval,
   });
 
 export const useDeliveryMessages = (query: DeliveryMessageQuery) =>
@@ -921,13 +934,25 @@ export const useSalesOrderAmendments = (salesOrderId: string) => {
 // ===== 정체 보드 =====
 
 /** 정체 보드 요약 — 투영이 1분 주기라 60초마다 다시 부른다. */
-export function useOrderProgressSummary() {
+export function useOrderProgressSummary(options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: orderQueryKeys.progressSummary,
     queryFn: () => orders.progress.summary(),
     refetchInterval: 60_000,
+    enabled: options.enabled,
   });
 }
+
+export const useOrderStepRemaining = (
+  step: OrderStepCountKey,
+  options: { enabled?: boolean } = {}
+) =>
+  useQuery({
+    queryKey: orderQueryKeys.stepRemaining(step),
+    queryFn: () => orders.steps.remaining(step),
+    refetchInterval: 60_000,
+    enabled: options.enabled,
+  });
 
 /** 정체 보드 단계별 목록. 키에 undefined 를 넣지 않는다 — 빈 문자열/false 로 고정(무효화가 조용히 빗나가지 않게). */
 export function useOrderProgressOrders(params: {

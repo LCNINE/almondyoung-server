@@ -52,6 +52,12 @@ import {
 } from './order-sheet';
 import { readSheet, SheetReadError, type SheetRow } from './read-sheet';
 import { saveOrders, type SaveResult } from './save-orders';
+import { AlreadyInDialog } from '../already-in-dialog';
+import {
+  ORDER_CONFLICT_TITLE,
+  uploadConflictText,
+  type ManualOrderConflict,
+} from '../lib/order-conflict';
 import { useLeaveWarning } from './use-leave-warning';
 
 const COLUMNS = [52, 130, 90, 0, 0, 60, 100, 170];
@@ -105,6 +111,11 @@ export default function OrderUploadTemplate({
     null
   );
   const [finished, setFinished] = useState(false);
+  const [conflictNotice, setConflictNotice] = useState<{
+    conflicts: (ManualOrderConflict | null)[];
+    sent: number;
+    saved: number;
+  } | null>(null);
   const [mappingOpen, setMappingOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const loadId = useRef(0);
@@ -319,6 +330,10 @@ export default function OrderUploadTemplate({
         ).id;
 
       setBatchId(batch);
+
+      const conflicts: (ManualOrderConflict | null)[] = [];
+      let saved = 0;
+
       await saveOrders(
         targets.map((target) => ({
           ...target,
@@ -331,6 +346,14 @@ export default function OrderUploadTemplate({
           create: create.mutateAsync,
           findExisting: (payload) => findAddedOrderId(payload),
           onResult: (key, result) => {
+            if (result.status === 'duplicate') {
+              conflicts.push(result.conflict);
+            }
+
+            if (result.status === 'saved') {
+              saved += 1;
+            }
+
             setResults((prev) => new Map(prev).set(key, result));
             setSaving((prev) => prev && { ...prev, done: prev.done + 1 });
           },
@@ -338,6 +361,10 @@ export default function OrderUploadTemplate({
         }
       );
       setFinished(true);
+
+      if (conflicts.length > 0) {
+        setConflictNotice({ conflicts, sent: targets.length, saved });
+      }
     } catch (error) {
       setProblem(
         getServerDenyMessage(
@@ -638,6 +665,17 @@ export default function OrderUploadTemplate({
         <ColumnMappingDialog
           initialVendorId={vendorId}
           onClose={() => setMappingOpen(false)}
+        />
+      )}
+      {conflictNotice && (
+        <AlreadyInDialog
+          title={ORDER_CONFLICT_TITLE}
+          {...uploadConflictText(
+            conflictNotice.conflicts,
+            conflictNotice,
+            new Date()
+          )}
+          onClose={() => setConflictNotice(null)}
         />
       )}
     </InputFrame>

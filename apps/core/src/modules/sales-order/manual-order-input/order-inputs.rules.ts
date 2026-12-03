@@ -56,6 +56,29 @@ export function buildOrderInputSummary(
   };
 }
 
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+/** KST `YYYY-MM-DDTHH` — 앞 10자가 날짜, 13자가 시간별 차수의 묶음 */
+export const kstHourKey = (at: Date): string => new Date(at.getTime() + KST_OFFSET_MS).toISOString().slice(0, 13);
+
+/** 주문이 들어간 차수 번호. 엑셀은 그 차수, 그 밖은 같은 채널·판매처의 같은 시간 묶음 */
+export function roundOf(
+  rounds: Pick<OrderInputRoundDto, 'round' | 'kind' | 'at' | 'channel' | 'vendorId' | 'batchId'>[],
+  order: { batchId: string | null; channel: string; vendorId: string | null; createdAt: Date },
+): number | null {
+  const found = order.batchId
+    ? rounds.find((round) => round.batchId === order.batchId)
+    : rounds.find(
+        (round) =>
+          round.kind !== 'excel' &&
+          round.channel === order.channel &&
+          round.vendorId === order.vendorId &&
+          kstHourKey(round.at) === kstHourKey(order.createdAt),
+      );
+
+  return found?.round ?? null;
+}
+
 function tieKey(row: Omit<OrderInputRoundDto, 'round'>): string {
   return [row.kind, row.channel, row.vendorId ?? '', row.batchId ?? ''].join(':');
 }

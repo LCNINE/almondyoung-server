@@ -17,13 +17,20 @@ export interface MenuItem {
    */
   hasQuarantineBadge?: boolean;
   hasPrintOrderBadge?: boolean;
-  hasOutboundPreparationBadge?: boolean;
-  hasConsolidationBadge?: boolean;
+  stepRemaining?: OrderStepKey;
   step?: number;
   no?: string;
   must?: boolean;
   alsoActiveOn?: string[];
 }
+
+export type OrderStepKey =
+  | 'matching'
+  | 'consolidation'
+  | 'waybill'
+  | 'outboundBatches'
+  | 'directShip'
+  | 'carrierCheck';
 
 /** 단계 묶음은 `STEP 1. 제목`, 번호 항목은 `1-1. 제목`으로 그린다. */
 export function menuLabel(item: MenuItem): string {
@@ -187,13 +194,14 @@ const allMenus: MainMenu[] = [
             title: '자동매칭',
             no: '1-2',
             path: '/order/matching',
+            stepRemaining: 'matching',
           },
           {
             id: 'consolidation',
             title: '묶음정리',
             no: '1-3',
             path: '/order/consolidation',
-            hasConsolidationBadge: true,
+            stepRemaining: 'consolidation',
           },
         ],
       },
@@ -220,7 +228,7 @@ const allMenus: MainMenu[] = [
             title: '송장 출력',
             no: '3-1',
             path: '/order/waybill-issue',
-            hasOutboundPreparationBadge: true,
+            stepRemaining: 'waybill',
           },
         ],
       },
@@ -234,18 +242,21 @@ const allMenus: MainMenu[] = [
             title: '출고 진행',
             no: '4-1',
             path: '/order/outbound-batches',
+            stepRemaining: 'outboundBatches',
           },
           {
             id: 'direct-ship',
             title: '직배 발송',
             no: '4-2',
             path: '/order/direct-ship',
+            stepRemaining: 'directShip',
           },
           {
             id: 'delivery-check',
             title: '발송 확인',
             no: '4-3',
             path: '/order/stall-board?stage=track',
+            stepRemaining: 'carrierCheck',
             must: true,
           },
         ],

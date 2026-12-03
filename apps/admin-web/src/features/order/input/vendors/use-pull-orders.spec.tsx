@@ -88,4 +88,35 @@ describe('자동가져오기', () => {
     expect(result.current.outcomes[0].ok).toBe(false);
     expect(result.current.outcomes[0].text).toContain('비활성 판매채널');
   });
+
+  it('이미 가져오는 중이면 누가 언제부터인지 모달로 알리고 결과는 계속 따라간다', async () => {
+    mockRun.mockResolvedValue({
+      result: 'already_running',
+      runningSince: '2026-12-02T05:30:00.000Z',
+      startedBy: { kind: 'user', name: '김담당' },
+    });
+    const { result } = renderHook(() => usePullOrders());
+
+    await act(async () => result.current.pull(['naver']));
+
+    expect(result.current.busy).toEqual({
+      channel: 'naver',
+      runningSince: '2026-12-02T05:30:00.000Z',
+      startedBy: { kind: 'user', name: '김담당' },
+    });
+    expect(result.current.isPulling('naver')).toBe(true);
+
+    act(() => result.current.dismissBusy());
+
+    expect(result.current.busy).toBeNull();
+    expect(result.current.isPulling('naver')).toBe(true);
+  });
+
+  it('접수되면 모달을 띄우지 않는다', async () => {
+    const { result } = renderHook(() => usePullOrders());
+
+    await act(async () => result.current.pull(['naver']));
+
+    expect(result.current.busy).toBeNull();
+  });
 });

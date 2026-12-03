@@ -30,8 +30,8 @@ export class BadRequestError extends ApplicationException {
 }
 
 export class ConflictError extends ApplicationException {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, details?: Record<string, unknown>) {
+    super(message, details);
   }
 
   getErrorCode(): string {

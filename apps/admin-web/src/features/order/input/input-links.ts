@@ -36,14 +36,17 @@ export function historyHref(filter: {
 export const uploadHref = (vendorId: string): string =>
   `/order/input/upload?${new URLSearchParams({ vendor: vendorId })}`;
 
-/** 오늘이면 시각만, 아니면 날짜까지 (KST) */
-export function clockText(iso: string, now: Date): string {
-  const at = new Date(iso);
-  const time = at.toLocaleTimeString('sv-SE', {
+export const kstClock = (iso: string): string =>
+  new Date(iso).toLocaleTimeString('sv-SE', {
     timeZone: 'Asia/Seoul',
     hour: '2-digit',
     minute: '2-digit',
   });
+
+/** 오늘이면 시각만, 아니면 날짜까지 (KST) */
+export function clockText(iso: string, now: Date): string {
+  const at = new Date(iso);
+  const time = kstClock(iso);
   const day = todayKst(at);
 
   return day === todayKst(now) ? time : `${day.slice(5)} ${time}`;

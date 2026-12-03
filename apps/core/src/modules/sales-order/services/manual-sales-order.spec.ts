@@ -77,12 +77,33 @@ describe('SalesOrdersService.createManual', () => {
     expect(order.id).toBe(ORDER_ID);
   });
 
+  it('stores the name of the operator who entered the order', async () => {
+    const { service, inserted } = makeService();
+
+    await service.createManual(manualDto(), '김담당');
+
+    const orderRow = inserted.find((row) => row.table === wmsTables.salesOrders)?.values as Record<string, unknown>;
+    expect(orderRow.manualCreatedByName).toBe('김담당');
+  });
+
   it('rejects an order number that is already saved without writing anything', async () => {
     const { service, backlog, inserted } = makeService({ id: 'existing-order' });
 
     await expect(service.createManual(manualDto())).rejects.toBeInstanceOf(ConflictError);
     expect(inserted).toHaveLength(0);
     expect(backlog.enqueueForSalesOrder).not.toHaveBeenCalled();
+  });
+
+  it('keeps the 409 conflict without details when the earlier order cannot be described', async () => {
+    const { service, tx } = makeService({ id: 'existing-order' });
+    tx.select.mockImplementation(() => {
+      throw new Error('db down');
+    });
+
+    const error: unknown = await service.createManual(manualDto()).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ConflictError);
+    expect(error).toMatchObject({ message: expect.stringContaining('SO-20260101-AB12CD'), details: undefined });
   });
 
   it('reports a concurrent save of the same order number as a conflict', async () => {

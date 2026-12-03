@@ -13,7 +13,7 @@ const B = wmsTables.manualOrderInputBatches;
 
 const amountSum = sql<number>`coalesce(sum(${SO.totalAmount}), 0)`.mapWith(Number);
 
-type RoundRow = Omit<OrderInputRoundDto, 'round'>;
+export type RoundRow = Omit<OrderInputRoundDto, 'round'>;
 
 @Injectable()
 export class OrderInputsReader {
@@ -21,12 +21,7 @@ export class OrderInputsReader {
 
   async rounds(query: OrderInputRoundsQueryDto, tx?: DbTx): Promise<OrderInputRoundDto[]> {
     return this.dbService.run(async (trx) => {
-      const [excel, hourly] = await Promise.all([
-        this.excelRounds(trx, query.date),
-        this.hourlyRounds(trx, query.date),
-      ]);
-
-      return numberRounds([...excel, ...hourly], query);
+      return numberRounds(await loadDayRounds(trx, query.date), query);
     }, tx);
   }
 
@@ -53,60 +48,66 @@ export class OrderInputsReader {
       return buildOrderInputSummary(date, rows, vendors);
     }, tx);
   }
+}
 
-  private async excelRounds(tx: DbTx, date: string): Promise<RoundRow[]> {
-    const { start, endExclusive } = kstDayRange(date);
-    const rows = await tx
-      .select({
-        at: B.createdAt,
-        vendorId: B.vendorId,
-        vendorName: V.name,
-        batchId: B.id,
-        fileName: B.fileName,
-        totalCount: B.totalCount,
-        createdBy: B.createdBy,
-        orderCount: count(SO.id),
-        amount: amountSum,
-      })
-      .from(B)
-      .innerJoin(V, eq(V.id, B.vendorId))
-      .leftJoin(SO, eq(SO.manualInputBatchId, B.id))
-      .where(and(gte(B.createdAt, start), lt(B.createdAt, endExclusive)))
-      .groupBy(B.id, V.id);
+export async function loadDayRounds(tx: DbTx, date: string): Promise<RoundRow[]> {
+  const [excel, hourly] = await Promise.all([excelRounds(tx, date), hourlyRounds(tx, date)]);
 
-    return rows.map((row) => ({ ...row, kind: 'excel' as const, channel: MANUAL_ORDER_SALES_CHANNEL }));
-  }
+  return [...excel, ...hourly];
+}
 
-  private async hourlyRounds(tx: DbTx, date: string): Promise<RoundRow[]> {
-    const { start, endExclusive } = kstDayRange(date);
-    const rows = await tx
-      .select({
-        at: min(SO.createdAt),
-        channel: SO.salesChannel,
-        vendorId: SO.manualVendorId,
-        vendorName: V.name,
-        orderCount: count(),
-        amount: amountSum,
-      })
-      .from(SO)
-      .leftJoin(V, eq(V.id, SO.manualVendorId))
-      .where(and(gte(SO.createdAt, start), lt(SO.createdAt, endExclusive), isNull(SO.manualInputBatchId)))
-      .groupBy(SO.salesChannel, SO.manualVendorId, V.name, sql`date_trunc('hour', ${SO.createdAt}, 'Asia/Seoul')`);
+async function excelRounds(tx: DbTx, date: string): Promise<RoundRow[]> {
+  const { start, endExclusive } = kstDayRange(date);
+  const rows = await tx
+    .select({
+      at: B.createdAt,
+      vendorId: B.vendorId,
+      vendorName: V.name,
+      batchId: B.id,
+      fileName: B.fileName,
+      totalCount: B.totalCount,
+      createdBy: B.createdBy,
+      orderCount: count(SO.id),
+      amount: amountSum,
+    })
+    .from(B)
+    .innerJoin(V, eq(V.id, B.vendorId))
+    .leftJoin(SO, eq(SO.manualInputBatchId, B.id))
+    .where(and(gte(B.createdAt, start), lt(B.createdAt, endExclusive)))
+    .groupBy(B.id, V.id);
 
-    return rows.flatMap(({ at, ...row }) =>
-      at === null
-        ? []
-        : [
-            {
-              ...row,
-              at,
-              kind: row.channel === MANUAL_ORDER_SALES_CHANNEL ? ('direct' as const) : ('channel' as const),
-              batchId: null,
-              fileName: null,
-              totalCount: null,
-              createdBy: null,
-            },
-          ],
-    );
-  }
+  return rows.map((row) => ({ ...row, kind: 'excel' as const, channel: MANUAL_ORDER_SALES_CHANNEL }));
+}
+
+async function hourlyRounds(tx: DbTx, date: string): Promise<RoundRow[]> {
+  const { start, endExclusive } = kstDayRange(date);
+  const rows = await tx
+    .select({
+      at: min(SO.createdAt),
+      channel: SO.salesChannel,
+      vendorId: SO.manualVendorId,
+      vendorName: V.name,
+      orderCount: count(),
+      amount: amountSum,
+    })
+    .from(SO)
+    .leftJoin(V, eq(V.id, SO.manualVendorId))
+    .where(and(gte(SO.createdAt, start), lt(SO.createdAt, endExclusive), isNull(SO.manualInputBatchId)))
+    .groupBy(SO.salesChannel, SO.manualVendorId, V.name, sql`date_trunc('hour', ${SO.createdAt}, 'Asia/Seoul')`);
+
+  return rows.flatMap(({ at, ...row }) =>
+    at === null
+      ? []
+      : [
+          {
+            ...row,
+            at,
+            kind: row.channel === MANUAL_ORDER_SALES_CHANNEL ? ('direct' as const) : ('channel' as const),
+            batchId: null,
+            fileName: null,
+            totalCount: null,
+            createdBy: null,
+          },
+        ],
+  );
 }

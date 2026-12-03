@@ -1,6 +1,9 @@
-import type { OrderCollectionStatus } from '@/lib/api/domains/channel/order-collection.client';
+import type {
+  OrderCollectionStartedBy,
+  OrderCollectionStatus,
+} from '@/lib/api/domains/channel/order-collection.client';
 import { CHANNEL } from '@/features/order/history/utils/channel-label';
-import { clockText } from '../input-links';
+import { clockText, kstClock } from '../input-links';
 
 const STOPPED_MS = 15 * 60 * 1000;
 
@@ -97,4 +100,33 @@ export function autoCollectText(
   return names.length > 0
     ? `${names.join(', ')} 주문을 5분마다 자동으로 가져옵니다.`
     : '지금은 활성 판매처가 없어 자동으로 가져오지 않습니다.';
+}
+
+export type PullBusy = {
+  channel: OrderCollectionStatus['channel'];
+  runningSince: string | null;
+  startedBy: OrderCollectionStartedBy | null;
+};
+
+export const PULL_BUSY_TITLE = '이미 주문을 가져오는 중이에요';
+export const PULL_BUSY_GUIDE =
+  '끝나면 가져온 주문이 이 화면에 바로 보여요. 다시 누르지 않아도 됩니다.';
+
+/** 겹쳐 누른 사람에게 누가 언제부터 가져오는지 알린다. 누가인지 모르면 이름 없이 */
+export function pullBusyText(busy: PullBusy): {
+  body: string;
+  details: string[];
+} {
+  const name = CHANNEL[busy.channel] ?? busy.channel;
+  const body =
+    busy.startedBy?.kind === 'user'
+      ? `${busy.startedBy.name}님이 ${name} 주문을 가져오고 있어요.`
+      : busy.startedBy?.kind === 'cron'
+        ? `자동 수집이 ${name} 주문을 가져오고 있어요.`
+        : `${name} 주문을 이미 가져오고 있어요.`;
+
+  return {
+    body,
+    details: busy.runningSince ? [`${kstClock(busy.runningSince)}부터`] : [],
+  };
 }

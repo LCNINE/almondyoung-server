@@ -91,7 +91,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     // 검증 실패 상세 (zod issues 등). 이게 응답에서 빠져 있어서
     // "Invalid pricing rules structure" 만 보이고 어느 룰이 문제인지 알 수 없었다.
     let errors: unknown;
-    let details: PreparationDetails | LineBoxNotDraftDetails | undefined;
+    let details: PreparationDetails | LineBoxNotDraftDetails | Record<string, unknown> | undefined;
     // 권한 거부(403)가 어떤 권한이 필요한지 알려 주면 화면이 그 이름으로 안내한다. 문자열 목록만 통과시킨다.
     let requiredPermissions: string[] | undefined;
     // 거절을 관리자 화면에 남겼다는 표시 — 현장 앱이 «관리자에게 알려 주세요» 대신 그 사실을 말한다.
@@ -104,6 +104,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       status = exception.getHttpStatus();
       errorCode = exception.getErrorCode();
       message = exception.message;
+      details = exception.details;
       devMessage = `${exception.name}: ${exception.message} - ${request.method} ${request.url}`;
     }
     // 2. NestJS HttpException 처리

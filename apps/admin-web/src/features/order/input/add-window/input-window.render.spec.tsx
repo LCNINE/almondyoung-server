@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { CustomError } from '@/lib/api/customError';
 import { OrderInputWindow } from './index';
 
 const VENDOR = '11111111-1111-4111-8111-111111111111';
@@ -129,5 +130,34 @@ describe('개별주문입력 창', () => {
     expect(mockCreate.mock.calls[0][0].manualVendorId).toBeUndefined();
     expect(screen.getByLabelText('수령자')).toHaveProperty('value', '');
     expect(screen.getByLabelText('판매처')).toHaveProperty('value', '');
+  });
+
+  it('같은 주문번호가 먼저 들어와 있으면 한 건 문구로 모달을 띄운다', async () => {
+    mockCreate.mockRejectedValueOnce(
+      new CustomError({
+        message: '이미 있음',
+        statusCode: 409,
+        response: {
+          details: {
+            manualOrderConflict: {
+              orderNo: '1001',
+              vendorName: '예시거래처',
+              round: 2,
+              createdByName: null,
+              createdAt: new Date().toISOString(),
+            },
+          },
+        },
+      })
+    );
+    const user = await fill();
+
+    await user.click(screen.getByRole('button', { name: '저장후계속' }));
+
+    expect(await screen.findByText('이미 들어온 주문이 있어요')).toBeTruthy();
+    expect(
+      screen.getByText('이 주문은 다른 사람이 먼저 넣었어요.')
+    ).toBeTruthy();
+    expect(screen.getByText(/^예시거래처 · 2차 · \d{2}:\d{2}$/)).toBeTruthy();
   });
 });
