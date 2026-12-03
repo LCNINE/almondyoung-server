@@ -628,6 +628,31 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
       });
     });
 
+    it('조회 응답: 이 상자 자신의 기록이 그 주문에서 가장 늦어도, 빠진 자리만큼 다른 상자 기록을 더 읽어 넘침을 놓치지 않는다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, holderId } = await consignment(tx);
+        const box = await seedBox(tx, warehouseId, holderId, holderId);
+        const own = await dispatch(tx, box.shipmentId);
+        const ctx = { warehouseId, holderId, salesOrderId: box.salesOrderId };
+        const others: { shipmentId: string; trackingNo: string }[] = [];
+        for (let i = 0; i <= SAME_ORDER_HANDOVER_LIMIT; i++) {
+          others.push(await sameOrderBoxRecordedAt(tx, ctx, new Date(Date.UTC(2026, 0, 5, 3, i))));
+        }
+        // 이 상자 자신의 번호를 가장 늦게 알린다 — 주문 순위 1등이지만 이 상자의 «다른 상자» 목록에는 들지 않는다
+        await manager(tx).record(
+          { holderId, dispatchAttemptIds: [own.attemptId] },
+          `k-${randomUUID()}`,
+          actor,
+          new Date(Date.UTC(2026, 0, 5, 5, 0)),
+        );
+
+        const out = await reader(tx).forHolder(holderId, recent(), tx);
+        const mine = out.shipments.find((s) => s.shipmentId === box.shipmentId);
+        expect(mine?.sameOrderHandovers.map((h) => h.trackingNo)).toEqual(others.slice(1).map((o) => o.trackingNo));
+        expect(mine?.sameOrderHandoversTruncated).toBe(true);
+      });
+    });
+
     it('조회 응답: 다른 화주 상자의 최근 기록이 상한을 채워도, 이 화주의 오래된 기록이 밀리지 않고 넘침도 이 화주 기록으로만 센다', async () => {
       await inRollbackTx(db, async (tx) => {
         const { warehouseId, holderId } = await consignment(tx);
