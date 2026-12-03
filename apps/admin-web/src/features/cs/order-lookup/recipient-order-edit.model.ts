@@ -22,6 +22,7 @@ export function classifyRecipientEditFailure(
   if (parsed.status === 409) {
     if (parsed.code === 'ORDER_EDIT_PREVIEW_STALE') return 'stale';
     if (parsed.code === 'ORDER_EDIT_IN_PROGRESS') return 'in_progress';
+    if (parsed.code === 'FULFILLMENT_COMMAND_IN_PROGRESS') return 'uncertain';
     if (parsed.code === 'FULFILLMENT_IDEMPOTENCY_MISMATCH') return 'mismatch';
     return 'refused';
   }

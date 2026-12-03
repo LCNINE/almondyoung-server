@@ -119,6 +119,7 @@ describe('CS 수령인 주문 편집 경계', () => {
   it.each([
     ['ORDER_EDIT_PREVIEW_STALE', 'stale'],
     ['ORDER_EDIT_IN_PROGRESS', 'in_progress'],
+    ['FULFILLMENT_COMMAND_IN_PROGRESS', 'uncertain'],
     ['FULFILLMENT_IDEMPOTENCY_MISMATCH', 'mismatch'],
     ['ORDER_EDIT_BOX_NOT_DRAFT', 'refused'],
   ] as const)('409 %s를 %s로 구분한다', (code, expected) => {
