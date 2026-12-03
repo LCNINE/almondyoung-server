@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { SALES_CHANNELS } from '@packages/event-contracts/streams';
+import type { DigitalLinePhase } from '../line-quantities/digital-line-phase.sql';
 import type { OrderShipmentPhase } from '../line-quantities/order-fulfillment-phase.sql';
 
 export class SalesOrderLineResponseDto {
@@ -36,6 +37,13 @@ export class SalesOrderLineResponseDto {
 
   @ApiProperty({ description: '수정 일시' })
   updatedAt: Date;
+
+  @ApiProperty({
+    description: '디지털 줄의 다운로드 단계. 디지털이 아닌 줄은 null',
+    enum: ['download_waiting', 'download_ready', 'downloaded', 'cancelled'],
+    nullable: true,
+  })
+  digitalPhase: DigitalLinePhase | null;
 }
 
 export class BusinessLinkReferenceResponseDto {
@@ -193,8 +201,17 @@ export class SalesOrderResponseDto {
 
   @ApiProperty({
     description:
-      '출고 단계 — 일별 통계와 같은 정의 한 벌. preparing 준비 중 / shipping 배송 중 / delivered 배송 완료 / external_shipped core 밖(셀메이트)에서 출고 / cancelled 취소',
-    enum: ['preparing', 'shipping', 'delivered', 'external_shipped', 'cancelled'],
+      '출고 단계 — 일별 통계와 같은 정의 한 벌. preparing 준비 중 / shipping 배송 중 / delivered 배송 완료 / external_shipped core 밖(셀메이트)에서 출고 / cancelled 취소 / download_waiting·download_ready·downloaded 줄이 전부 디지털인 주문의 다운로드 대기·가능·완료',
+    enum: [
+      'preparing',
+      'shipping',
+      'delivered',
+      'external_shipped',
+      'cancelled',
+      'download_waiting',
+      'download_ready',
+      'downloaded',
+    ],
   })
   shipmentPhase: OrderShipmentPhase;
 

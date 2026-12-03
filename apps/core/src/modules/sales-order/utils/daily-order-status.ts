@@ -8,6 +8,8 @@ export interface DailyOrderStatusPoint {
   /** 셀메이트 등 core 밖에서 나간 주문(sales_orders.status shipped·delivered) */
   externalShipped: number;
   cancelled: number;
+  /** 줄이 전부 디지털인 주문(다운로드 대기·가능·완료) */
+  digital: number;
   /** 그날(KST) 접수된 반품 예정 기록 수 — 취소된 것 포함(K8 PR 10). 교환 칸은 PR 11 이 다시 더한다 */
   return: number;
   total: number;
@@ -15,7 +17,7 @@ export interface DailyOrderStatusPoint {
 
 type OrderRow = Pick<
   DailyOrderStatusPoint,
-  'preparing' | 'shipping' | 'delivered' | 'externalShipped' | 'cancelled' | 'total'
+  'preparing' | 'shipping' | 'delivered' | 'externalShipped' | 'cancelled' | 'digital' | 'total'
 > & {
   day: string;
 };
@@ -42,6 +44,7 @@ export function buildDailyOrderStatusSeries(
       delivered: row?.delivered ?? 0,
       externalShipped: row?.externalShipped ?? 0,
       cancelled: row?.cancelled ?? 0,
+      digital: row?.digital ?? 0,
       return: returnByDay.get(bucket) ?? 0,
       total: row?.total ?? 0,
     });

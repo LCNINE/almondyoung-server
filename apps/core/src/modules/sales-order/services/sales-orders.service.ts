@@ -73,7 +73,7 @@ import { ChannelCancelRequestReader } from '../channel-cancel-request/channel-ca
 import { toCancelRequestView } from '../channel-cancel-request/channel-cancel-request.types';
 import { buildDailyOrderStatusSeries, DailyOrderStatusPoint } from '../utils/daily-order-status';
 import { orderFulfillmentPhaseSql, type OrderShipmentPhase } from '../line-quantities/order-fulfillment-phase.sql';
-import { readOrderFulfillmentPhases } from '../line-quantities/order-fulfillment-phase.reader';
+import { readDigitalLinePhases, readOrderFulfillmentPhases } from '../line-quantities/order-fulfillment-phase.reader';
 import { BusinessLinkReferenceDto, CreateBusinessLinkDto } from '../dto/create-business-link.dto';
 import { CancelSalesOrderDto } from '../dto/cancel-sales-order.dto';
 import { AddressDto } from '../dto/address.dto';
@@ -721,6 +721,7 @@ export class SalesOrdersService {
       .from(wmsTables.salesOrderLines)
       .where(eq(wmsTables.salesOrderLines.salesOrderId, id));
     const shipmentPhase = (await this.loadShipmentPhases([id], db)).get(id) ?? FALLBACK_SHIPMENT_PHASE;
+    const digitalPhases = await readDigitalLinePhases(db, [id]);
     // 판매주문당 출고주문은 많아야 하나다 — 화면이 받는 분 정보가 실린 출고주문 목록을 부르지 않고 바로 이동하게 id·상태만 싣는다
     const [foRow] = await db
       .select({
@@ -748,7 +749,11 @@ export class SalesOrdersService {
       // 출고주문이 없을 때 «아직 안 생김»과 «생길 라인이 없음»을 화면이 가른다
       lineRouteCounts: countLineRoutes(lines),
       // 현장에서 상자가 빠지기를 기다리는 취소 수량 — 상자가 빠져야 그 줄의 취소가 끝난다
-      lines: lines.map((line) => ({ ...line, warehouseCancelPendingQty: warehouseCancelPending.get(line.id) ?? 0 })),
+      lines: lines.map((line) => ({
+        ...line,
+        warehouseCancelPendingQty: warehouseCancelPending.get(line.id) ?? 0,
+        digitalPhase: digitalPhases.get(line.id) ?? null,
+      })),
       businessTimeline: this.toBusinessTimeline(context, businessLinks),
       // 채널 주문 취소 요청(#1016 35번) — admin-web 이 «취소 요청됨»·«취소 실패»를 그린다
       cancelRequest: cancelRequestRow ? toCancelRequestView(cancelRequestRow) : null,
@@ -925,6 +930,7 @@ export class SalesOrdersService {
         .where(inArray(S.salesOrderLines.salesOrderId, orderIds));
       // 페이지 주문 전부를 한 번에 — 주문마다 부르면 N+1 이다
       const phaseByOrderId = await this.loadShipmentPhases(orderIds, trx);
+      const digitalPhases = await readDigitalLinePhases(trx, orderIds);
       const vendorNames = await manualVendorNames(trx, orders);
 
       const linesByOrderId = new Map<string, typeof lines>();
@@ -939,7 +945,10 @@ export class SalesOrdersService {
         ...order,
         manualVendorName: vendorNames.get(order.manualVendorId ?? '') ?? null,
         shipmentPhase: phaseByOrderId.get(order.id) ?? FALLBACK_SHIPMENT_PHASE,
-        lines: linesByOrderId.get(order.id) || [],
+        lines: (linesByOrderId.get(order.id) || []).map((line) => ({
+          ...line,
+          digitalPhase: digitalPhases.get(line.id) ?? null,
+        })),
       }));
 
       return {
@@ -978,6 +987,7 @@ export class SalesOrdersService {
                count(*) FILTER (WHERE ph.admin_phase = 'delivered')::int AS delivered,
                count(*) FILTER (WHERE ph.admin_phase = 'external_shipped')::int AS "externalShipped",
                count(*) FILTER (WHERE ph.admin_phase = 'cancelled')::int AS cancelled,
+               count(*) FILTER (WHERE ph.admin_phase IN ('download_waiting', 'download_ready', 'downloaded'))::int AS digital,
                count(*)::int AS total
           FROM ranged
           JOIN ph ON ph.sales_order_id = ranged.id

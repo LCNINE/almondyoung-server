@@ -5,8 +5,14 @@ import { customerApi, orders } from '@/lib/api/domains';
 import { useVariantsBatch } from '@/lib/services/products';
 import type { SalesOrdersQuery } from '@/lib/types/dto/orders';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
-import { toShipmentPhase } from '@/lib/api/domains/orders/shipment-phase.shape';
-import type { ShipmentPhase } from '@/lib/api/domains/orders/shipment-phase.shape';
+import {
+  toDigitalLinePhase,
+  toShipmentPhase,
+} from '@/lib/api/domains/orders/shipment-phase.shape';
+import type {
+  DigitalLinePhase,
+  ShipmentPhase,
+} from '@/lib/api/domains/orders/shipment-phase.shape';
 import { formatCustomerOrderNo } from '../utils/customer-order-no';
 import type { OptionState } from '../utils/option-text';
 import { isOrderLineMatched } from './demo-order-line';
@@ -93,6 +99,8 @@ export type OrderLineRow = {
 
   /** 주문 «출고 단계» — core 가 정한다. 옛 응답·모르는 값은 null (배지를 그리지 않는다) */
   shipmentPhase: ShipmentPhase | null;
+  /** 디지털 줄의 다운로드 단계. 디지털이 아니거나 옛 응답이면 null */
+  digitalPhase: DigitalLinePhase | null;
 
   // 취소 주문 환불 상태
   refundStatus?: string;
@@ -397,6 +405,7 @@ export function useSalesOrderRows(query: SalesOrdersQuery & { _t?: number }) {
           isDirect: !!line.isDirect,
 
           shipmentPhase,
+          digitalPhase: toDigitalLinePhase(line.digitalPhase),
 
           refundStatus,
           refundLinkId,
@@ -464,6 +473,7 @@ export function useSalesOrderRows(query: SalesOrdersQuery & { _t?: number }) {
           shipmentPhase: toShipmentPhase(
             detail?.shipmentPhase ?? listItem.shipmentPhase
           ),
+          digitalPhase: null,
           walletIntentId:
             detail?.walletIntentId ?? listItem.walletIntentId ?? null,
           lines: [], // 빈 배열

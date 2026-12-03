@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import type { DbService } from '@app/db';
 import type { DbTx, wmsSchema } from '../../inventory/schema/inventory.schema';
 import type { StoreFulfillmentStatus } from '../dto/store-order-actions.dto';
+import { type DigitalLinePhase, digitalLinePhasesSql } from './digital-line-phase.sql';
 import { type OrderShipmentPhase, orderFulfillmentPhaseSql } from './order-fulfillment-phase.sql';
 
 /** 주문 하나의 진행 단계 — 칸의 뜻은 `orderFulfillmentPhaseSql` 이 정한다. */
@@ -42,4 +43,20 @@ export async function readOrderFulfillmentPhases(
       { adminPhase: row.admin_phase, storePhase: row.store_phase, anyShipped: row.any_shipped },
     ]),
   );
+}
+
+/** 디지털 판매 줄 id → 다운로드 단계. 디지털이 아닌 줄은 맵에 없다. 호출자 트랜잭션에서 읽는다(ADR-0025). */
+export async function readDigitalLinePhases(
+  db: DbTx | DbService<typeof wmsSchema>['db'],
+  salesOrderIds: string[],
+): Promise<Map<string, DigitalLinePhase>> {
+  if (salesOrderIds.length === 0) return new Map();
+  const ids = sql.join(
+    salesOrderIds.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+  const rows = await db.execute<{ sales_order_line_id: string; digital_phase: DigitalLinePhase }>(
+    digitalLinePhasesSql(sql`select x.id from unnest(ARRAY[${ids}]::uuid[]) as x(id)`),
+  );
+  return new Map(rows.map((row) => [row.sales_order_line_id, row.digital_phase]));
 }

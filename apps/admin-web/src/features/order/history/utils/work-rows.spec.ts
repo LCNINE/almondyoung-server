@@ -39,6 +39,7 @@ const line = (
   isMatched: true,
   isDirect: false,
   shipmentPhase: 'preparing',
+  digitalPhase: null,
   lines: ['a', 'b'].map((id) => ({
     id,
     variantId: 'v',
@@ -220,6 +221,36 @@ describe('외부 출고 주문', () => {
     expect(splitBlockOf(row)).not.toBeNull();
     expect(bulkItemsOf('cancel', [row])[0].target).toBeNull();
     expect(bulkItemsOf('hold', [row])[0].target).toBeNull();
+  });
+});
+
+describe('디지털 줄', () => {
+  it('다운로드 단계를 배지로 보이고, 디지털 주문은 발송된 것으로 막지 않는다', () => {
+    const digital = (over: Partial<OrderLineRow>) =>
+      buildWorkRows([line('a', over)], work([]))[0];
+
+    expect(
+      rowStateOf(digital({ digitalPhase: 'download_ready' }))?.label
+    ).toBe('다운로드 가능');
+    expect(
+      rowStateOf(
+        digital({
+          digitalPhase: 'downloaded',
+          shipmentPhase: 'external_shipped',
+        })
+      )?.label
+    ).toBe('다운로드 완료');
+    expect(
+      rowStateOf(digital({ digitalPhase: 'download_waiting' }))?.label
+    ).toBe('다운로드 대기');
+    expect(
+      bulkItemsOf('cancel', [
+        digital({
+          digitalPhase: 'downloaded',
+          shipmentPhase: 'downloaded',
+        }),
+      ])[0].target
+    ).not.toBeNull();
   });
 });
 

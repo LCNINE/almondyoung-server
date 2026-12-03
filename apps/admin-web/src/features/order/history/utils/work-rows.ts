@@ -1,7 +1,9 @@
 import { cancelActionOf } from '@/lib/api/domains/orders/cancel-request.shape';
 import {
   badgeKindOf,
+  isDigitalPhase,
   shipmentPhaseLabel,
+  type DigitalLinePhase,
 } from '@/lib/api/domains/orders/shipment-phase.shape';
 import type {
   OrderWork,
@@ -193,6 +195,13 @@ export type RowStateTone =
   | 'muted';
 export type RowState = { label: string; tone: RowStateTone };
 
+const DIGITAL_LINE_STATE: Record<DigitalLinePhase, RowState> = {
+  download_waiting: { label: '다운로드 대기', tone: 'muted' },
+  download_ready: { label: '다운로드 가능', tone: 'ok' },
+  downloaded: { label: '다운로드 완료', tone: 'ship' },
+  cancelled: { label: '취소', tone: 'muted' },
+};
+
 /** 상품 줄 배지 */
 export function rowStateOf(row: WorkRow): RowState | null {
   const { box, shipmentPhase } = row;
@@ -203,6 +212,10 @@ export function rowStateOf(row: WorkRow): RowState | null {
 
   if (!box && row.workLine && row.workLine.canceledQty >= row.quantity) {
     return { label: '취소', tone: 'muted' };
+  }
+
+  if (row.digitalPhase) {
+    return DIGITAL_LINE_STATE[row.digitalPhase];
   }
 
   if (isExternallyShipped(row) && !isShippedBox(box)) {
@@ -490,7 +503,9 @@ function cancelItem(orderId: string, rows: WorkRow[]): BulkItem {
   const sent = (row: WorkRow) =>
     row.box && !isExternallyShipped(row)
       ? isShippedBox(row.box)
-      : row.shipmentPhase !== null && row.shipmentPhase !== 'preparing';
+      : row.shipmentPhase !== null &&
+        row.shipmentPhase !== 'preparing' &&
+        !isDigitalPhase(row.shipmentPhase);
 
   if (rows.some(sent)) {
     return blocked('이미 발송됨. 반품으로 처리');

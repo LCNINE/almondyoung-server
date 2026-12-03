@@ -90,6 +90,7 @@ const row: OrderLineRow = {
   isMatched: true,
   isDirect: false,
   shipmentPhase: null,
+  digitalPhase: null,
   lines: [],
 };
 

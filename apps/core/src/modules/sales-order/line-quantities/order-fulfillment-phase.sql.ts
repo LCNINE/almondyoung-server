@@ -1,9 +1,18 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
+import { digitalLinePhasesSql } from './digital-line-phase.sql';
 import { lineSkuQuantitiesSql } from './line-quantities.sql';
 
 /** 주문의 출고 단계(관리자) — 주문 목록·상세 뱃지와 일별 통계가 같이 쓴다 */
-export type OrderShipmentPhase = 'preparing' | 'shipping' | 'delivered' | 'external_shipped' | 'cancelled';
+export type OrderShipmentPhase =
+  | 'preparing'
+  | 'shipping'
+  | 'delivered'
+  | 'external_shipped'
+  | 'cancelled'
+  | 'download_waiting'
+  | 'download_ready'
+  | 'downloaded';
 
 /**
  * 주문 하나의 진행 단계 사다리 한 벌 (K6 PR2b). 관리자 뱃지·일별 통계·고객 actions 가 모두 이 SQL 을 읽는다 —
@@ -41,7 +50,8 @@ export type OrderShipmentPhase = 'preparing' | 'shipping' | 'delivered' | 'exter
  *
  * 두 화면 값:
  *   admin_phase — SO 칸이 있으면 그것(core 상자가 남아 있어도 셀메이트 출고가 이긴다 — 같은 주문을 두 번 세지 않으려는 순서다),
- *                 없으면 사실 칸(not_created → preparing).
+ *                 없으면 사실 칸(not_created → preparing). 단 줄이 전부 디지털인 주문의 not_created 는 디지털 줄 중
+ *                 가장 덜 된 다운로드 단계다(`digitalLinePhasesSql`, 대기 < 가능 < 완료, 전부 회수면 cancelled).
  *   store_phase — SO cancelled·timeout 이면 canceled. SO shipped·delivered 면 사실 칸이 delivered 일 때만 delivered,
  *                 아니면 shipping. 그 밖은 사실 칸 그대로(cancelled → canceled) (R13).
  * any_shipped 는 사다리와 독립인 사실이다 — SO shipped·delivered, 창고 shipped+forwarded > 0, 인쇄 shipped/delivered 하나 이상.
@@ -54,7 +64,17 @@ export function orderFulfillmentPhaseSql(salesOrderScope: SQL): SQL {
   return sql`
     select ladder.sales_order_id,
            coalesce(ladder.so_phase,
-                    case ladder.facts_phase when 'not_created' then 'preparing' else ladder.facts_phase end) as admin_phase,
+                    case
+                      when ladder.facts_phase = 'not_created' and ladder.digital_only then
+                        case ladder.digital_rank
+                          when 1 then 'download_waiting'
+                          when 2 then 'download_ready'
+                          when 3 then 'downloaded'
+                          else 'cancelled'
+                        end
+                      when ladder.facts_phase = 'not_created' then 'preparing'
+                      else ladder.facts_phase
+                    end) as admin_phase,
            case ladder.so_phase
              when 'cancelled' then 'canceled'
              when 'external_shipped' then case ladder.facts_phase when 'delivered' then 'delivered' else 'shipping' end
@@ -79,7 +99,9 @@ export function orderFulfillmentPhaseSql(salesOrderScope: SQL): SQL {
                end as facts_phase,
                (order_fact.so_status in ('shipped', 'delivered')
                  or order_fact.shipped + order_fact.forwarded > 0
-                 or order_fact.print_moved > 0) as any_shipped
+                 or order_fact.print_moved > 0) as any_shipped,
+               order_fact.digital_only,
+               order_fact.digital_rank
           from (
             select phase_so.id as sales_order_id,
                    phase_so.status::text as so_status,
@@ -92,7 +114,9 @@ export function orderFulfillmentPhaseSql(salesOrderScope: SQL): SQL {
                    coalesce(warehouse_share.outstanding, 0)::int as outstanding,
                    coalesce(print_share.active, 0)::int as print_active,
                    coalesce(print_share.moved, 0)::int as print_moved,
-                   coalesce(print_share.delivered, 0)::int as print_delivered
+                   coalesce(print_share.delivered, 0)::int as print_delivered,
+                   coalesce(line_share.other_lines = 0, false) as digital_only,
+                   line_share.digital_rank
               from ${t.salesOrders} as phase_so
               left join (
                 -- FO 는 SO 당 0..1 이지만 묶어서 접는다 — 주문당 한 행이 조인 모양에 기대지 않게
@@ -123,6 +147,20 @@ export function orderFulfillmentPhaseSql(salesOrderScope: SQL): SQL {
                    and (print_row.almond_design_id is not null or print_row.print_file_id is not null)
                  group by print_row.sales_order_id
               ) as print_share on print_share.sales_order_id = phase_so.id
+              left join (
+                select share_line.sales_order_id,
+                       count(*) filter (where share_line.fulfillment_kind is distinct from 'digital')::int as other_lines,
+                       min(case digital_row.digital_phase
+                             when 'download_waiting' then 1
+                             when 'download_ready' then 2
+                             when 'downloaded' then 3
+                           end)::int as digital_rank
+                  from ${t.salesOrderLines} as share_line
+                  left join (${digitalLinePhasesSql(salesOrderScope)}) as digital_row
+                    on digital_row.sales_order_line_id = share_line.id
+                 where share_line.sales_order_id in (${salesOrderScope})
+                 group by share_line.sales_order_id
+              ) as line_share on line_share.sales_order_id = phase_so.id
              where phase_so.id in (${salesOrderScope})
           ) as order_fact
       ) as ladder

@@ -13,6 +13,9 @@ export const SHIPMENT_PHASES = [
   'delivered',
   'external_shipped',
   'cancelled',
+  'download_waiting',
+  'download_ready',
+  'downloaded',
 ] as const;
 
 export type ShipmentPhase = (typeof SHIPMENT_PHASES)[number];
@@ -23,7 +26,31 @@ const LABELS: Record<ShipmentPhase, string> = {
   delivered: '배송완료',
   external_shipped: '외부 출고',
   cancelled: '취소',
+  download_waiting: '다운로드 대기',
+  download_ready: '다운로드 가능',
+  downloaded: '다운로드 완료',
 };
+
+/** 줄이 전부 디지털인 주문의 단계. 보낼 물건이 없어 발송·출고로 보지 않는다 */
+export function isDigitalPhase(p: ShipmentPhase | null): boolean {
+  return p === 'download_waiting' || p === 'download_ready' || p === 'downloaded';
+}
+
+export const DIGITAL_LINE_PHASES = [
+  'download_waiting',
+  'download_ready',
+  'downloaded',
+  'cancelled',
+] as const;
+
+/** 디지털 판매 줄의 다운로드 단계. 디지털이 아닌 줄은 null */
+export type DigitalLinePhase = (typeof DIGITAL_LINE_PHASES)[number];
+
+export function toDigitalLinePhase(v: unknown): DigitalLinePhase | null {
+  return typeof v === 'string' && (DIGITAL_LINE_PHASES as readonly string[]).includes(v)
+    ? (v as DigitalLinePhase)
+    : null;
+}
 
 /** 모르는 값·옛 core 응답(필드 없음) → null. 새 단계가 core 에 먼저 생겨도 화면이 죽지 않게 한다. */
 export function toShipmentPhase(v: unknown): ShipmentPhase | null {

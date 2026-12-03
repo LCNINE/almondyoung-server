@@ -673,9 +673,9 @@ describe('SalesOrdersService.cancel fulfillment backlog lifecycle', () => {
       cancelledBy: 'admin-1',
     });
 
-    // SO lock + boxed-history probe + 출고 수량 판정(라인 수량 문의 SKU 층) + 응답 getOne 의 출고 단계 조회.
+    // SO lock + boxed-history probe + 출고 수량 판정(라인 수량 문의 SKU 층) + 응답 getOne 의 출고 단계·디지털 줄 단계 조회.
     // FO·FOI 잠금은 출고 모듈 명령이 한다(K7 PR3)
-    expect(tx.execute).toHaveBeenCalledTimes(4);
+    expect(tx.execute).toHaveBeenCalledTimes(5);
     expect(state.salesOrders[0].status).toBe('cancelled');
     expect(state.salesOrderLines).toEqual(originalLines);
     expect(state.salesOrderCancellations).toEqual([
@@ -745,7 +745,7 @@ describe('SalesOrdersService.cancel fulfillment backlog lifecycle', () => {
 
     await service.cancel(salesOrderId);
 
-    expect(tx.execute).toHaveBeenCalledTimes(3); // SO lock + boxed-history probe + 응답 getOne 의 출고 단계 조회
+    expect(tx.execute).toHaveBeenCalledTimes(4); // SO lock + boxed-history probe + 응답 getOne 의 출고 단계·디지털 줄 단계 조회
     expect(backlog.closeOpenForSalesOrder).toHaveBeenCalledWith(salesOrderId, tx);
     expect(state.salesOrderCancellations).toHaveLength(1);
     expect(outbox.enqueue).not.toHaveBeenCalled();

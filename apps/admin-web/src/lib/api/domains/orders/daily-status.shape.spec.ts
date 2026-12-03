@@ -18,13 +18,14 @@ describe('normalizeDailyOrderStatus', () => {
     const raw = { range: { from: 'a', to: 'b' }, series: [point] } as unknown as DailyOrderStatusDto;
     const out = normalizeDailyOrderStatus(raw);
     expect(out.series[0].externalShipped).toBe(0);
+    expect(out.series[0].digital).toBe(0);
     expect(out.series[0].preparing).toBe(2);
     expect(out.range).toEqual({ from: 'a', to: 'b' });
   });
 
   it('새 응답의 값은 그대로 둔다', () => {
-    const raw = { range: { from: 'a', to: 'b' }, series: [{ ...point, externalShipped: 7 }] };
-    expect(normalizeDailyOrderStatus(raw).series[0].externalShipped).toBe(7);
+    const raw = { range: { from: 'a', to: 'b' }, series: [{ ...point, externalShipped: 7, digital: 2 }] };
+    expect(normalizeDailyOrderStatus(raw).series[0]).toMatchObject({ externalShipped: 7, digital: 2 });
   });
 
   it('series 가 비어도(없어도) 죽지 않는다', () => {

@@ -12,6 +12,7 @@ export function normalizeDailyOrderStatus(raw: DailyOrderStatusDto): DailyOrderS
     series: (raw.series ?? []).map((point) => ({
       ...point,
       externalShipped: point.externalShipped ?? 0,
+      digital: point.digital ?? 0,
     })),
   };
 }

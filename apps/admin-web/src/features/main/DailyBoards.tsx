@@ -288,6 +288,7 @@ const ORDER_COLUMNS = [
   { key: 'delivered', label: '배송완료' },
   { key: 'externalShipped', label: '외부 출고' },
   { key: 'cancelled', label: '취소' },
+  { key: 'digital', label: '디지털' },
   { key: 'return', label: '반품' },
   { key: 'total', label: '주문합계' },
 ] as const;

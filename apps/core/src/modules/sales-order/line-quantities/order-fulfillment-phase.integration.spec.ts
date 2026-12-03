@@ -23,6 +23,12 @@ import { PrintOrderReader } from '../../print-order/services/print-order.reader'
 import { insertCustomerReturn, seedComponentSku, seedDeliveredLine } from './__support__/claim-facts.fixtures';
 import { recallParcel, seedDispatchedParcel, seedSupplierShare } from './__support__/shipment-facts.fixtures';
 import { type OrderShipmentPhase, orderFulfillmentPhaseSql } from './order-fulfillment-phase.sql';
+import { type DigitalLinePhase, digitalLinePhasesSql } from './digital-line-phase.sql';
+import {
+  digitalAssetOwnerships,
+  digitalAssets,
+  productVariantDigitalAssetLinks,
+} from '../../library/schema/library.schema';
 import { readOrderFulfillmentPhases } from './order-fulfillment-phase.reader';
 
 /**
@@ -398,10 +404,18 @@ describeIfDb('orderFulfillmentPhaseSql — 진행 단계 사다리 한 벌 (K6 P
         const fo = await f.seedFo(tx, w, o, { status: 'processing' });
         await f.seedBox(tx, w, [fo.foItemId], { status: 'draft' });
       }
+      {
+        // digital — 줄이 전부 디지털이면 준비중이 아니다
+        const o = await f.seedOrder(tx, { status: 'pending', createdAt: day });
+        await tx
+          .update(wmsTables.salesOrderLines)
+          .set({ fulfillmentKind: 'digital' })
+          .where(eq(wmsTables.salesOrderLines.id, o.lineId));
+      }
 
       const after = await pointOf();
       const delta = (
-        k: 'pending' | 'preparing' | 'shipping' | 'delivered' | 'externalShipped' | 'cancelled' | 'total',
+        k: 'pending' | 'preparing' | 'shipping' | 'delivered' | 'externalShipped' | 'cancelled' | 'digital' | 'total',
       ) => after[k] - before[k];
       expect(delta('pending')).toBe(0);
       expect(delta('preparing')).toBe(2);
@@ -409,7 +423,8 @@ describeIfDb('orderFulfillmentPhaseSql — 진행 단계 사다리 한 벌 (K6 P
       expect(delta('delivered')).toBe(1);
       expect(delta('externalShipped')).toBe(2);
       expect(delta('cancelled')).toBe(1);
-      expect(delta('total')).toBe(7);
+      expect(delta('digital')).toBe(1);
+      expect(delta('total')).toBe(8);
     });
   });
 
@@ -677,6 +692,95 @@ describeIfDb('orderFulfillmentPhaseSql — 진행 단계 사다리 한 벌 (K6 P
       // 입점사 상자는 창고 상자 목록에 끼지 않는다 — 끼면 7개, 그것도 넘김 전 상자가 «준비 중»·발송이 «배송 중»으로 두 번 센다
       const actions = await storeServiceFor(tx).getActions(o.salesOrderId, customerId);
       expect(actions.shipmentProgress).toEqual({ total: 4, shipped: 3, delivered: 2 });
+    });
+  });
+
+  describe('디지털 줄 다운로드 단계', () => {
+    type Grant = 'none' | 'ready' | 'downloaded' | 'revoked';
+
+    async function makeDigital(tx: DbTx, o: Order, lineId: string, grant: Grant): Promise<void> {
+      const [line] = await tx
+        .update(wmsTables.salesOrderLines)
+        .set({ fulfillmentKind: 'digital' })
+        .where(eq(wmsTables.salesOrderLines.id, lineId))
+        .returning();
+      const [asset] = await tx.insert(digitalAssets).values({ name: 'CANVA' }).returning();
+      await tx.insert(productVariantDigitalAssetLinks).values({ variantId: line.variantId!, assetId: asset.id });
+      if (grant === 'none') return;
+      await tx.insert(digitalAssetOwnerships).values({
+        customerId: randomUUID(),
+        assetId: asset.id,
+        salesOrderId: o.salesOrderId,
+        exercisedAt: grant === 'downloaded' ? new Date() : null,
+        revokedAt: grant === 'revoked' ? new Date() : null,
+      });
+    }
+
+    async function addLine(tx: DbTx, o: Order): Promise<string> {
+      const [line] = await tx
+        .insert(wmsTables.salesOrderLines)
+        .values({ salesOrderId: o.salesOrderId, variantId: randomUUID(), productName: 'OP', quantity: 1, unitPrice: 1000 })
+        .returning();
+      return line.id;
+    }
+
+    async function lineAndOrderPhase(tx: DbTx, o: Order) {
+      const lines = (await tx.execute(
+        digitalLinePhasesSql(sql`select ${o.salesOrderId}::uuid`),
+      )) as unknown as Array<{ sales_order_line_id: string; digital_phase: DigitalLinePhase }>;
+      return {
+        lines: Object.fromEntries(lines.map((r) => [r.sales_order_line_id, r.digital_phase])),
+        order: await phaseOf(tx, o),
+      };
+    }
+
+    it.each<[Grant, OrderShipmentPhase]>([
+      ['none', 'download_waiting'],
+      ['ready', 'download_ready'],
+      ['downloaded', 'downloaded'],
+      ['revoked', 'cancelled'],
+    ])('digital only order with grant %s is %s, customer sees not_created', async (grant, admin) => {
+      await inRollbackTx(db, async (tx) => {
+        const o = await f.seedOrder(tx, { status: 'pending' });
+        await makeDigital(tx, o, o.lineId, grant);
+        expect(await lineAndOrderPhase(tx, o)).toEqual({
+          lines: { [o.lineId]: admin },
+          order: [admin, 'not_created', false],
+        });
+      });
+    });
+
+    it('digital only order takes the least advanced line', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const o = await f.seedOrder(tx, { status: 'pending' });
+        const second = await addLine(tx, o);
+        await makeDigital(tx, o, o.lineId, 'downloaded');
+        await makeDigital(tx, o, second, 'ready');
+        expect(await lineAndOrderPhase(tx, o)).toEqual({
+          lines: { [o.lineId]: 'downloaded', [second]: 'download_ready' },
+          order: ['download_ready', 'not_created', false],
+        });
+      });
+    });
+
+    it('mixed order without fo stays preparing', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const o = await f.seedOrder(tx, { status: 'pending' });
+        const digital = await addLine(tx, o);
+        await makeDigital(tx, o, digital, 'downloaded');
+        expect(await lineAndOrderPhase(tx, o)).toEqual({
+          lines: { [digital]: 'downloaded' },
+          order: ['preparing', 'not_created', false],
+        });
+      });
+    });
+
+    it('cancelled digital only order is cancelled', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const o = await f.seedOrder(tx, { status: 'cancelled' });
+        await makeDigital(tx, o, o.lineId, 'ready');
+        expect((await lineAndOrderPhase(tx, o)).order[0]).toBe('cancelled');
+      });
     });
   });
 
