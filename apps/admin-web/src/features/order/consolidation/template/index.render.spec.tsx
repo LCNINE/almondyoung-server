@@ -17,7 +17,7 @@ import type {
   ShipmentConsolidationResponse,
 } from '@/lib/types/dto/fulfillment';
 import type { PendingCommand } from '@/features/order/fulfillments/detail/consolidation-sheet-model';
-import { localDateKey } from '../board-model';
+import { kstDateKey } from '../board-model';
 import ConsolidationTemplate from './index';
 
 const mockMutateAsync = jest.fn<
@@ -27,7 +27,11 @@ const mockMutateAsync = jest.fn<
 const mockRefetch = jest.fn<Promise<unknown>, []>();
 const mockInvalidate = jest.fn<Promise<void>, [unknown]>();
 let mockGroups: ConsolidationBoardGroup[] = [];
-let mockBoardState = { isFetching: false, isError: false };
+let mockBoardState = { isFetching: false, isPaused: false, isError: false };
+let mockPermissions: { loading: boolean; denied: string[] } = {
+  loading: false,
+  denied: [],
+};
 
 let mockParams = new URLSearchParams();
 const mockBoardWarehouse = jest.fn<void, [string]>();
@@ -59,6 +63,7 @@ jest.mock('@/lib/services/orders', () => ({
       data: { groups: mockGroups },
       isLoading: false,
       isFetching: mockBoardState.isFetching,
+      isPaused: mockBoardState.isPaused,
       isError: mockBoardState.isError,
       error: null,
       refetch: mockRefetch,
@@ -72,9 +77,10 @@ jest.mock('@/lib/services/orders', () => ({
 
 jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({
-    can: () => true,
+    can: (anyOf: readonly string[]) =>
+      anyOf.some((key) => !mockPermissions.denied.includes(key)),
     canRun: () => true,
-    isPermissionLoading: false,
+    isPermissionLoading: mockPermissions.loading,
   }),
 }));
 
@@ -95,12 +101,7 @@ Object.defineProperty(globalThis.crypto, 'randomUUID', {
 });
 
 const today = new Date();
-const yesterday = new Date(
-  today.getFullYear(),
-  today.getMonth(),
-  today.getDate() - 1,
-  12
-);
+const yesterday = new Date(today.getTime() - 86_400_000);
 
 const box = (
   shipmentId: string,
@@ -162,7 +163,8 @@ beforeEach(() => {
   mockInvalidate.mockResolvedValue(undefined);
   mockMutateAsync.mockResolvedValue(completedResponse());
   mockGroups = [];
-  mockBoardState = { isFetching: false, isError: false };
+  mockBoardState = { isFetching: false, isPaused: false, isError: false };
+  mockPermissions = { loading: false, denied: [] };
 });
 
 describe('묶음발송정리', () => {
@@ -238,20 +240,28 @@ describe('묶음발송정리', () => {
   });
 
   it('보드를 다시 받는 중엔 누를 수 없다', () => {
-    mockBoardState = { isFetching: true, isError: false };
+    mockBoardState = { isFetching: true, isPaused: false, isError: false };
     mockGroups = [todayGroup('g1')];
     const { rerender } = render(<ConsolidationTemplate />);
 
     expect(mergeButton().hasAttribute('disabled')).toBe(true);
 
-    mockBoardState = { isFetching: false, isError: false };
+    mockBoardState = { isFetching: false, isPaused: false, isError: false };
     rerender(<ConsolidationTemplate />);
 
     expect(mergeButton().hasAttribute('disabled')).toBe(false);
   });
 
+  it('오프라인이라 보드 조회가 멈춰 있으면 누를 수 없다', () => {
+    mockBoardState = { isFetching: false, isPaused: true, isError: false };
+    mockGroups = [todayGroup('g1')];
+    render(<ConsolidationTemplate />);
+
+    expect(mergeButton().hasAttribute('disabled')).toBe(true);
+  });
+
   it('보드를 받지 못하면 오류와 다시 불러오기를 보이고 받으면 풀린다', async () => {
-    mockBoardState = { isFetching: false, isError: true };
+    mockBoardState = { isFetching: false, isPaused: false, isError: true };
     mockGroups = [todayGroup('g1')];
     const { rerender } = render(<ConsolidationTemplate />);
 
@@ -264,7 +274,7 @@ describe('묶음발송정리', () => {
 
     expect(mockRefetch).toHaveBeenCalledTimes(1);
 
-    mockBoardState = { isFetching: false, isError: false };
+    mockBoardState = { isFetching: false, isPaused: false, isError: false };
     rerender(<ConsolidationTemplate />);
 
     expect(mergeButton().hasAttribute('disabled')).toBe(false);
@@ -413,17 +423,45 @@ describe('주문일자', () => {
 
     const input = screen.getByLabelText('주문일자');
 
-    expect(input.getAttribute('value')).toBe(localDateKey(today));
+    expect(input.getAttribute('value')).toBe(kstDateKey(today));
     expect(mockHistory).toHaveBeenLastCalledWith({
-      initialDate: localDateKey(today),
+      initialDate: kstDateKey(today),
     });
 
-    fireEvent.change(input, { target: { value: localDateKey(yesterday) } });
+    fireEvent.change(input, { target: { value: kstDateKey(yesterday) } });
 
     expect(screen.getByText(/묶음 1개를 묶습니다/)).toBeTruthy();
     expect(mockHistory).toHaveBeenLastCalledWith({
-      initialDate: localDateKey(yesterday),
+      initialDate: kstDateKey(yesterday),
     });
+  });
+});
+
+describe('묶음정리 내역 권한', () => {
+  const NO_ORDER_READ =
+    '주문 내역을 볼 권한이 없어 묶음정리 내역은 보이지 않습니다.';
+
+  it('주문 내역 권한이 있으면 내역을 그린다', () => {
+    render(<ConsolidationTemplate />);
+
+    expect(mockHistory).toHaveBeenCalled();
+    expect(screen.queryByText(NO_ORDER_READ)).toBeNull();
+  });
+
+  it('주문 내역 권한이 없으면 내역 대신 안내를 단다', () => {
+    mockPermissions = { loading: false, denied: ['order.order.read'] };
+    render(<ConsolidationTemplate />);
+
+    expect(mockHistory).not.toHaveBeenCalled();
+    expect(screen.getByText(NO_ORDER_READ)).toBeTruthy();
+  });
+
+  it('권한을 확인하는 동안은 둘 다 그리지 않는다', () => {
+    mockPermissions = { loading: true, denied: [] };
+    render(<ConsolidationTemplate />);
+
+    expect(mockHistory).not.toHaveBeenCalled();
+    expect(screen.queryByText(NO_ORDER_READ)).toBeNull();
   });
 });
 

@@ -25,12 +25,12 @@ import {
 } from '@/lib/services/orders';
 import type { ConsolidationBoardGroup } from '@/lib/types/dto/fulfillment';
 import {
-  boardRecipientView,
+  boardRecipientName,
   boardRowAction,
   defaultWarehouseId,
   groupOrderNos,
   groupsOnDate,
-  localDateKey,
+  kstDateKey,
   mergeFailureMessage,
   planAutoMerge,
   planCountText,
@@ -82,7 +82,7 @@ export default function ConsolidationTemplate() {
   const [pickedWarehouse, setPickedWarehouse] = useState(
     () => searchParams.get('warehouseId') ?? ''
   );
-  const [orderDate, setOrderDate] = useState(() => localDateKey(new Date()));
+  const [orderDate, setOrderDate] = useState(() => kstDateKey(new Date()));
   // 직접 확인에서 연 합치기는 같은 묶음의 다른 상자를 미리 골라 둔다
   const [sheet, setSheet] = useState<{
     shipmentId: string;
@@ -101,6 +101,7 @@ export default function ConsolidationTemplate() {
     ? pickedWarehouse
     : defaultWarehouseId(warehouses);
   const canRead = can(['fulfillment.shipment.read']);
+  const canReadOrders = can(['order.order.read']);
   const canCreate = canRun(useCreateShipmentConsolidation);
   const board = useConsolidationBoard(canRead ? warehouseId : '');
   const create = useCreateShipmentConsolidation();
@@ -132,7 +133,12 @@ export default function ConsolidationTemplate() {
     ]);
 
   // 보드를 다시 받는 중이거나 받지 못했으면 옛 목록으로 묶지 않는다
-  const locked = running || rechecking > 0 || board.isFetching || board.isError;
+  const locked =
+    running ||
+    rechecking > 0 ||
+    board.isFetching ||
+    board.isPaused ||
+    board.isError;
 
   const mergeAll = async () => {
     const targets = plan.mergeable;
@@ -144,7 +150,6 @@ export default function ConsolidationTemplate() {
     try {
       const collected = await runBulkMerge(
         targets,
-        warehouseId,
         send,
         mergeFailureMessage,
         (done, total) => setProgress({ done, total })
@@ -331,7 +336,7 @@ export default function ConsolidationTemplate() {
                       <br />
                       {groupOrderNos(group)}
                     </td>
-                    <td>{boardRecipientView(group.recipientSnapshot).name}</td>
+                    <td>{boardRecipientName(group.recipientSnapshot)}</td>
                     <td>{manualReason(group)}</td>
                     <td>
                       {canCreate ? (
@@ -362,7 +367,14 @@ export default function ConsolidationTemplate() {
           </section>
         )}
 
-        <HistorySection key={orderDate} initialDate={orderDate} />
+        {!isPermissionLoading &&
+          (canReadOrders ? (
+            <HistorySection key={orderDate} initialDate={orderDate} />
+          ) : (
+            <p className="text-[#999]">
+              주문 내역을 볼 권한이 없어 묶음정리 내역은 보이지 않습니다.
+            </p>
+          ))}
       </div>
 
       {sheet && (

@@ -1,8 +1,6 @@
-import type { ConsolidationOutcome } from '@/features/order/fulfillments/detail/consolidation-result';
 import {
   boxNoText,
   freshCommand,
-  mergedItems,
   keptAfterFailure,
   needsUnwindSteps,
   progressLabel,
@@ -77,20 +75,8 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-export function boardRecipientView(snapshot: Record<string, unknown>): {
-  name: string;
-  address: string;
-  addressNote: string;
-} {
-  const road = text(snapshot.roadAddress);
-  const detail = text(snapshot.detailAddress);
-  const memo = text(snapshot.deliveryNote) || '없음';
-
-  return {
-    name: text(snapshot.recipientName) || '-',
-    address: [road, detail].filter((part) => part !== '').join(', ') || '-',
-    addressNote: detail ? `메모 ${memo}` : `상세주소 없음 · 메모 ${memo}`,
-  };
+export function boardRecipientName(snapshot: Record<string, unknown>): string {
+  return text(snapshot.recipientName) || '-';
 }
 
 export type BulkStatus = 'done' | 'failed' | 'unconfirmed';
@@ -102,14 +88,11 @@ export type BulkResult = {
   message: string;
   command: PendingCommand;
   // 요청이 받아들여졌을 때만 있다
-  outcome: ConsolidationOutcome | null;
+  outcome: { targetShipmentId: string | null } | null;
   base: BulkBase;
 };
 
-type BulkBase = Omit<
-  ConsolidationOutcome,
-  'targetShipmentId' | 'warehouseId'
-> & { warehouseId: string };
+type BulkBase = { orderNos: string; progressShipmentId: string };
 
 export const UNCONFIRMED_MESSAGE = '확인이 필요해요';
 
@@ -135,9 +118,7 @@ async function attempt(
         ? '합쳤어요.'
         : '요청했어요. 상자 화면에서 다음 할 일을 알려 줘요.',
       outcome: {
-        ...base,
         targetShipmentId: completed ? response.targetShipmentId : null,
-        warehouseId: response.target?.warehouseId ?? base.warehouseId,
       },
     };
   } catch (error) {
@@ -161,7 +142,6 @@ async function attempt(
 
 export async function runBulkMerge(
   groups: readonly ConsolidationBoardGroup[],
-  warehouseId: string,
   send: Send,
   describeError: (error: unknown) => string,
   onProgress?: (done: number, total: number) => void
@@ -178,9 +158,7 @@ export async function runBulkMerge(
         group.key,
         {
           orderNos: groupOrderNos(group),
-          items: mergedItems(group.shipments),
           progressShipmentId: group.shipments[0].shipmentId,
-          warehouseId,
         },
         command,
         send,
@@ -240,12 +218,10 @@ export function unconfirmedKeys(results: readonly BulkResult[]): Set<string> {
   );
 }
 
-function pad(value: number): string {
-  return String(value).padStart(2, '0');
-}
+const KST_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' });
 
-export function localDateKey(value: Date): string {
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+export function kstDateKey(value: Date): string {
+  return KST_DAY.format(value);
 }
 
 export function groupsOnDate(
@@ -256,7 +232,7 @@ export function groupsOnDate(
     group.shipments.some(
       (shipment) =>
         shipment.orderedAt !== null &&
-        localDateKey(new Date(shipment.orderedAt)) === orderDate
+        kstDateKey(new Date(shipment.orderedAt)) === orderDate
     )
   );
 }

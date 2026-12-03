@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type {
   OrderWork,
@@ -16,6 +16,7 @@ const mockOrderInputDialog = jest.fn<null, [Record<string, unknown>]>(
   () => null
 );
 const mockBoxSplitDialog = jest.fn<null, [Record<string, unknown>]>(() => null);
+const mockInvalidate = jest.fn<Promise<void>, [unknown]>();
 let mockRows: OrderLineRow[] = [];
 let mockWorks: ReadonlyMap<string, OrderWork> = new Map();
 
@@ -32,6 +33,11 @@ jest.mock('@/features/order/history/hooks/use-order-rows', () => ({
       refetchList: jest.fn(),
     };
   },
+}));
+
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useQueryClient: () => ({ invalidateQueries: mockInvalidate }),
 }));
 
 jest.mock('@/lib/services/orders/order-work-view', () => ({
@@ -144,6 +150,8 @@ beforeEach(() => {
   mockUseSalesOrderRows.mockClear();
   mockOrderInputDialog.mockClear();
   mockBoxSplitDialog.mockClear();
+  mockInvalidate.mockClear();
+  mockInvalidate.mockResolvedValue(undefined);
   mockRows = [
     lineRow('o1', '김하늘', '상품하나'),
     lineRow('o2', '김하늘', '상품둘'),
@@ -204,6 +212,7 @@ it('나누기 창의 상자에는 두 주문의 줄이 모두 들어 있다', as
     expect.objectContaining({
       box: expect.objectContaining({
         shipmentId: 'box-a',
+        otherOrders: false,
         lines: [
           expect.objectContaining({ shipmentLineId: 'sl-o1-l' }),
           expect.objectContaining({ shipmentLineId: 'sl-o2-l' }),
@@ -212,6 +221,32 @@ it('나누기 창의 상자에는 두 주문의 줄이 모두 들어 있다', as
     })
   );
 });
+
+it.each(['input', 'split'])(
+  '%s 창을 닫으면 묶음정리 보드를 다시 받게 한다',
+  async (kind) => {
+    render(<HistorySection initialDate="2026-12-03" />);
+    await userEvent.click(
+      kind === 'input'
+        ? screen.getAllByRole('button', { name: '입력확인' })[0]
+        : screen.getByRole('button', { name: /나누기/ })
+    );
+
+    const dialog = kind === 'input' ? mockOrderInputDialog : mockBoxSplitDialog;
+    const [props] = dialog.mock.calls[dialog.mock.calls.length - 1];
+    const onClose = props.onClose;
+
+    expect(typeof onClose).toBe('function');
+
+    if (typeof onClose === 'function') {
+      act(() => onClose());
+    }
+
+    expect(mockInvalidate).toHaveBeenCalledWith({
+      queryKey: ['shipments', 'consolidation-board'],
+    });
+  }
+);
 
 it('상자의 주문이 다 보이지 않으면 나누기 대신 안내를 단다', () => {
   setWorks(6);
@@ -246,6 +281,17 @@ it('검색을 눌러야 날짜가 조회에 들어간다', async () => {
       offset: 0,
     })
   );
+});
+
+it('날짜를 비우면 검색을 누를 수 없다', () => {
+  render(<HistorySection initialDate="2026-12-03" />);
+  fireEvent.change(screen.getByLabelText('내역 주문일자'), {
+    target: { value: '' },
+  });
+
+  expect(
+    screen.getByRole('button', { name: '검색' }).hasAttribute('disabled')
+  ).toBe(true);
 });
 
 it('판매처를 바꾸면 바로 그 판매처로 조회한다', () => {

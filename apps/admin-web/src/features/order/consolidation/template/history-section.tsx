@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { format } from 'date-fns';
+import { useQueryClient } from '@tanstack/react-query';
 import { useSalesOrderRows } from '@/features/order/history/hooks/use-order-rows';
 import { PAGE_SIZE } from '@/features/order/history/utils/build-query';
 import { CHANNEL } from '@/features/order/history/utils/channel-label';
@@ -22,6 +23,7 @@ import { OrderInputDialog } from '@/features/order/history/components/list/order
 import { BoxSplitDialog } from '@/features/order/history/components/list/split-dialog';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { useSplitShipment } from '@/lib/services/orders';
+import { orderQueryKeys } from '@/lib/services/orders/query-keys';
 import { useOrderWorkView } from '@/lib/services/orders/order-work-view';
 import { cn } from '@/lib/utils/ui';
 import { groupHistoryRows, type HistoryGroup } from '../history-groups';
@@ -42,6 +44,14 @@ export function HistorySection({ initialDate }: { initialDate: string }) {
 
   const { canRun } = usePermissionCheck();
   const canSplit = canRun(useSplitShipment);
+  const queryClient = useQueryClient();
+
+  const closeDialog = () => {
+    setOpened(null);
+    void queryClient.invalidateQueries({
+      queryKey: orderQueryKeys.consolidationBoardAll,
+    });
+  };
 
   const list = useSalesOrderRows({
     startDate: date,
@@ -92,7 +102,10 @@ export function HistorySection({ initialDate }: { initialDate: string }) {
       return null;
     }
 
-    const head = { ...group.rows[0], box: group.box };
+    const head = {
+      ...group.rows[0],
+      box: group.box && { ...group.box, otherOrders: false },
+    };
     const block = blockOf(head);
 
     return (
@@ -269,6 +282,7 @@ export function HistorySection({ initialDate }: { initialDate: string }) {
           <button
             type="button"
             className={LIST_BUTTON_PRIMARY}
+            disabled={draftDate === ''}
             onClick={() => {
               setDate(draftDate);
               setPage(0);
@@ -283,14 +297,14 @@ export function HistorySection({ initialDate }: { initialDate: string }) {
         <OrderInputDialog
           row={opened.row}
           rows={opened.rows}
-          onClose={() => setOpened(null)}
+          onClose={closeDialog}
         />
       )}
       {opened?.kind === 'split' && (
         <BoxSplitDialog
           row={opened.row}
           rows={opened.rows}
-          onClose={() => setOpened(null)}
+          onClose={closeDialog}
         />
       )}
     </section>
