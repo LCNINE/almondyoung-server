@@ -3,9 +3,10 @@ import "server-only";
 import { cookies } from "next/headers";
 
 import type { TokenSet } from "./oidc-client";
+import { ADMIN_ACCESS_TOKEN_COOKIE, ADMIN_REFRESH_TOKEN_COOKIE } from "./session-cookie-names";
 
-const ACCESS_TOKEN = "accessToken";
-const REFRESH_TOKEN = "refreshToken";
+const ACCESS_TOKEN = ADMIN_ACCESS_TOKEN_COOKIE;
+const REFRESH_TOKEN = ADMIN_REFRESH_TOKEN_COOKIE;
 const ID_TOKEN = "idToken";
 const STATE_COOKIE = "oidc_state";
 

@@ -10,7 +10,10 @@ function request(
     method,
     nextUrl: { search: '', origin: 'https://admin.almondyoung-next.com' },
     headers: new Headers({ origin }),
-    cookies: { get: () => (token ? { value: token } : undefined) },
+    cookies: {
+      get: (name: string) =>
+        name === 'adminAccessToken' && token ? { value: token } : undefined,
+    },
     arrayBuffer: async () => new ArrayBuffer(0),
   } as unknown as NextRequest;
 }

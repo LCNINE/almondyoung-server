@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { createAuthorizationRequest } from "@/lib/auth/oidc-client";
+import { sanitizeInternalRedirect } from "@/lib/auth/internal-redirect";
 import { writeStateCookie } from "@/lib/auth/session-cookies";
 import { neutralPageResponse } from "@/lib/tenant-shell/neutral-page";
 import { oidcEndpointsOf, siteOfRequest } from "@/lib/tenant-shell/site.server";
@@ -25,11 +26,4 @@ export async function GET(req: NextRequest): Promise<Response> {
   const res = NextResponse.redirect(authorizeUrl);
   writeStateCookie(res.cookies, stateRecord);
   return res;
-}
-
-function sanitizeInternalRedirect(value: string | null): string {
-  if (!value) return "/";
-  if (!value.startsWith("/")) return "/";
-  if (value.startsWith("//")) return "/";
-  return value;
 }

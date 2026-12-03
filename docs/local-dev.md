@@ -292,10 +292,10 @@ npm run start:main:dev               # core :3100
     2026-08-26 이전의 `generate:token` 이 `iss: 'almondyoung-auth'` 를 박고 있어서 **이 문장이
     사실이 아니었다** (스크립트가 발급한 토큰이 core 에 못 들어갔다). 직접 서명할 때도 페이로드는
     `{ sub, userId, email, roles }` 까지만 둔다.
-  - 쿠키로도 같은 토큰을 쓴다. admin-web 프록시가 `accessToken` 쿠키를 그대로 업스트림에 넘긴다:
+  - 쿠키로도 같은 토큰을 쓴다. admin-web 프록시가 `adminAccessToken` 쿠키를 업스트림에 `accessToken` 으로 넘긴다:
 
     ```bash
-    curl --cookie "accessToken=$TOKEN" http://localhost:8002/api/proxy/api/purchase-orders
+    curl --cookie "adminAccessToken=$TOKEN" http://localhost:8002/api/proxy/api/purchase-orders
     ```
 - 시드는 결정론적이다. SKU 코드 `DEV-SKU-0001…`, 바코드 `88000000001…`, 주문번호 `DEV-ORDER-0001…`, 반품번호 `DEV-RETURN-0001…3`,
   송장번호 `900000000001…`(12자리 숫자 — 실제 한진 형식) 이 리셋해도 그대로라 종이에 적어두고 스캔 테스트에 쓸 수 있다.
