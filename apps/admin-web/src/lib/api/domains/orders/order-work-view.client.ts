@@ -45,6 +45,8 @@ export interface WorkBox {
   supplierBox: boolean;
   manifestVersion: number;
   otherOrders: boolean;
+  /** 상자에 줄이 든 주문 전부. 이 주문 포함 */
+  orderIds: string[];
   totalQty: number;
   inBatch: boolean;
   waybill: {

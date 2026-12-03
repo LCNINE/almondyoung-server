@@ -241,11 +241,12 @@ export class OrderWorkViewReader {
           supplierId: S.supplierId,
           manifestVersion: S.manifestVersion,
           totalQty: sql<number>`sum(${SL.qty})::int`,
-          orderCount: sql<number>`count(distinct ${FOI.fulfillmentOrderId})::int`,
+          orderIds: sql<string[]>`array_agg(distinct ${FO.salesOrderId})`,
         })
         .from(S)
         .innerJoin(SL, eq(SL.shipmentId, S.id))
         .innerJoin(FOI, eq(FOI.id, SL.fulfillmentOrderItemId))
+        .innerJoin(FO, eq(FO.id, FOI.fulfillmentOrderId))
         .where(inArray(S.id, shipmentIds))
         .groupBy(S.id),
       tx
@@ -269,7 +270,8 @@ export class OrderWorkViewReader {
           status: box.status,
           supplierBox: box.supplierId !== null,
           manifestVersion: box.manifestVersion,
-          otherOrders: box.orderCount > 1,
+          otherOrders: box.orderIds.length > 1,
+          orderIds: box.orderIds,
           totalQty: box.totalQty,
           inBatch: inBatch.has(box.shipmentId),
           waybill: waybillByBox.get(box.shipmentId) ?? null,

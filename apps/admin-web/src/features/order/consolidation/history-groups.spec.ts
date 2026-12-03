@@ -3,7 +3,7 @@ import type {
   WorkBoxLine,
 } from '@/lib/api/domains/orders/order-work-view.client';
 import type { WorkRow } from '../history/utils/work-rows';
-import { groupHistoryRows, mergedBoxOf } from './history-groups';
+import { groupHistoryRows, isWholeBox, mergedBoxOf } from './history-groups';
 
 const boxOf = (shipmentId: string, over: Partial<WorkBox> = {}): WorkBox => ({
   shipmentId,
@@ -11,6 +11,7 @@ const boxOf = (shipmentId: string, over: Partial<WorkBox> = {}): WorkBox => ({
   supplierBox: false,
   manifestVersion: 1,
   otherOrders: false,
+  orderIds: [],
   totalQty: 1,
   inBatch: false,
   waybill: null,
@@ -112,7 +113,7 @@ describe('groupHistoryRows', () => {
     ]);
 
     expect(g.box?.lines.map((l) => l.shipmentLineId)).toEqual(['sl-1', 'sl-2']);
-    expect(g.complete).toBe(true);
+    expect(g.box && isWholeBox(g.box)).toBe(true);
   });
 
   it('상자에 이 쪽에 없는 주문이 있으면 다 모이지 않았다고 본다', () => {
@@ -121,14 +122,13 @@ describe('groupHistoryRows', () => {
       row('o2', 'box-a', { totalQty: 3, lines: [boxLine('sl-2', 'o2-a', 1)] }),
     ]);
 
-    expect(g.complete).toBe(false);
+    expect(g.box && isWholeBox(g.box)).toBe(false);
   });
 
   it('상자가 없는 주문은 합칠 상자가 없다', () => {
     const [g] = groupHistoryRows([row('o1', null)]);
 
     expect(g.box).toBeNull();
-    expect(g.complete).toBe(true);
   });
 });
 

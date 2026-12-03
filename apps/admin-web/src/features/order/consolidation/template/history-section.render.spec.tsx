@@ -11,25 +11,35 @@ import type { SalesOrdersQuery } from '@/lib/types/dto/orders';
 import type { OrderLineRow } from '@/features/order/history/hooks/use-order-rows';
 import { HistorySection } from './history-section';
 
-const mockUseSalesOrderRows = jest.fn<unknown, [SalesOrdersQuery]>();
+const mockUseSalesOrderRows = jest.fn<
+  unknown,
+  [SalesOrdersQuery & { orderIds?: string[] }]
+>();
 const mockOrderInputDialog = jest.fn<null, [Record<string, unknown>]>(
   () => null
 );
 const mockBoxSplitDialog = jest.fn<null, [Record<string, unknown>]>(() => null);
 const mockInvalidate = jest.fn<Promise<void>, [unknown]>();
 let mockRows: OrderLineRow[] = [];
+let mockOtherRows: OrderLineRow[] = [];
+let mockOtherSettled = true;
 let mockWorks: ReadonlyMap<string, OrderWork> = new Map();
 
 jest.mock('@/features/order/history/hooks/use-order-rows', () => ({
-  useSalesOrderRows: (query: SalesOrdersQuery) => {
+  useSalesOrderRows: (query: SalesOrdersQuery & { orderIds?: string[] }) => {
     mockUseSalesOrderRows(query);
 
+    const picked = query.orderIds;
+    const items = picked
+      ? mockOtherRows.filter((r) => picked.includes(r.orderId))
+      : mockRows;
+
     return {
-      data: { items: mockRows, total: mockRows.length },
+      data: { items, total: items.length },
       pageCount: 1,
       isInitialLoading: false,
       listFailed: false,
-      listSettled: true,
+      listSettled: picked ? mockOtherSettled : true,
       refetchList: jest.fn(),
     };
   },
@@ -106,13 +116,15 @@ const lineRow = (
 const boxOf = (
   shipmentId: string,
   lineIds: string[],
-  totalQty: number
+  totalQty: number,
+  orderIds: string[] = []
 ): WorkBox => ({
   shipmentId,
   status: 'draft',
   supplierBox: false,
   manifestVersion: 1,
   otherOrders: totalQty > lineIds.length * 2,
+  orderIds,
   totalQty,
   inBatch: false,
   waybill: null,
@@ -157,6 +169,8 @@ beforeEach(() => {
     lineRow('o2', '김하늘', '상품둘'),
     lineRow('o3', '이바다', '상품셋'),
   ];
+  mockOtherRows = [];
+  mockOtherSettled = true;
   setWorks(4);
 });
 
@@ -248,18 +262,71 @@ it.each(['input', 'split'])(
   }
 );
 
-it('상자의 주문이 다 보이지 않으면 나누기 대신 안내를 단다', () => {
-  setWorks(6);
-  render(<HistorySection initialDate="2026-12-03" />);
+it('다른 날짜 주문과 묶인 상자도 나누기 창에 상자의 주문을 전부 넣는다', async () => {
+  const boxA = ['o1', 'o2', 'o9'];
 
-  expect(screen.queryByRole('button', { name: /나누기/ })).toBeNull();
-  expect(screen.getAllByText('다른 주문과 함께 든 상자')).toHaveLength(1);
+  mockOtherRows = [lineRow('o9', '김하늘', '1일에 산 상품')];
+  mockWorks = new Map([
+    ['o1', workOf('o1', boxOf('box-a', ['o1-l'], 6, boxA))],
+    ['o2', workOf('o2', boxOf('box-a', ['o2-l'], 6, boxA))],
+    ['o3', workOf('o3', boxOf('box-b', ['o3-l'], 2, ['o3']))],
+    ['o9', workOf('o9', boxOf('box-a', ['o9-l'], 6, boxA))],
+  ]);
+  render(<HistorySection initialDate="2026-12-03" />);
+  await userEvent.click(screen.getByRole('button', { name: /나누기/ }));
+
+  expect(mockUseSalesOrderRows).toHaveBeenCalledWith(
+    expect.objectContaining({ orderIds: ['o9'] })
+  );
+
+  const [props] =
+    mockBoxSplitDialog.mock.calls[mockBoxSplitDialog.mock.calls.length - 1];
+
+  expect(props.rows).toEqual([
+    expect.objectContaining({ orderId: 'o1' }),
+    expect.objectContaining({ orderId: 'o2' }),
+    expect.objectContaining({ orderId: 'o9' }),
+  ]);
+  expect(props.row).toEqual(
+    expect.objectContaining({
+      box: expect.objectContaining({ otherOrders: false }),
+    })
+  );
 });
 
-it('상자의 주문이 다 보이면 안내 없이 나누기를 단다', () => {
+it('창을 연 뒤 다른 주문을 다시 받는 동안에도 창을 닫지 않는다', async () => {
+  const boxA = ['o1', 'o2', 'o9'];
+
+  mockOtherRows = [lineRow('o9', '김하늘', '1일에 산 상품')];
+  mockWorks = new Map([
+    ['o1', workOf('o1', boxOf('box-a', ['o1-l'], 6, boxA))],
+    ['o2', workOf('o2', boxOf('box-a', ['o2-l'], 6, boxA))],
+    ['o3', workOf('o3', boxOf('box-b', ['o3-l'], 2, ['o3']))],
+    ['o9', workOf('o9', boxOf('box-a', ['o9-l'], 6, boxA))],
+  ]);
+  const view = render(<HistorySection initialDate="2026-12-03" />);
+  await userEvent.click(screen.getByRole('button', { name: /나누기/ }));
+  const opened = mockBoxSplitDialog.mock.calls.length;
+
+  mockOtherSettled = false;
+  view.rerender(<HistorySection initialDate="2026-12-03" />);
+
+  expect(mockBoxSplitDialog.mock.calls.length).toBeGreaterThan(opened);
+  const [props] =
+    mockBoxSplitDialog.mock.calls[mockBoxSplitDialog.mock.calls.length - 1];
+
+  expect(props.rows).toHaveLength(3);
+});
+
+it('표에 한 주문만 보여도 상자에 다른 주문이 있으면 나누기를 단다', () => {
+  mockWorks = new Map([
+    ['o1', workOf('o1', boxOf('box-a', ['o1-l'], 2, ['o1']))],
+    ['o2', workOf('o2', boxOf('box-c', ['o2-l'], 2, ['o2']))],
+    ['o3', workOf('o3', boxOf('box-b', ['o3-l'], 4, ['o3', 'o8']))],
+  ]);
   render(<HistorySection initialDate="2026-12-03" />);
 
-  expect(screen.queryByText('다른 주문과 함께 든 상자')).toBeNull();
+  expect(screen.getAllByRole('button', { name: /나누기/ })).toHaveLength(1);
 });
 
 it('검색을 눌러야 날짜가 조회에 들어간다', async () => {

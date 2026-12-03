@@ -26,7 +26,12 @@ import { useSplitShipment } from '@/lib/services/orders';
 import { orderQueryKeys } from '@/lib/services/orders/query-keys';
 import { useOrderWorkView } from '@/lib/services/orders/order-work-view';
 import { cn } from '@/lib/utils/ui';
-import { groupHistoryRows, type HistoryGroup } from '../history-groups';
+import {
+  groupHistoryRows,
+  isWholeBox,
+  mergedBoxOf,
+  type HistoryGroup,
+} from '../history-groups';
 
 type Opened =
   | { kind: 'input'; row: WorkRow; rows: WorkRow[] }
@@ -94,18 +99,15 @@ export function HistorySection({ initialDate }: { initialDate: string }) {
   };
 
   const renderFunction = (group: HistoryGroup) => {
-    if (!group.complete) {
-      return <span className="text-[#999]">다른 주문과 함께 든 상자</span>;
-    }
-
-    if (group.orderCount < 2 || !canSplit) {
+    if (!canSplit || !group.box) {
       return null;
     }
 
-    const head = {
-      ...group.rows[0],
-      box: group.box && { ...group.box, otherOrders: false },
-    };
+    if (group.orderCount < 2 && !group.box.otherOrders) {
+      return null;
+    }
+
+    const head = { ...group.rows[0], box: group.box };
     const block = blockOf(head);
 
     return (
@@ -301,12 +303,68 @@ export function HistorySection({ initialDate }: { initialDate: string }) {
         />
       )}
       {opened?.kind === 'split' && (
-        <BoxSplitDialog
+        <WholeBoxSplit
           row={opened.row}
           rows={opened.rows}
           onClose={closeDialog}
         />
       )}
     </section>
+  );
+}
+
+/** 다른 날짜 주문과 묶인 상자도 셀메이트처럼 상자에 든 주문을 전부 보여 주고 나눈다 */
+function WholeBoxSplit({
+  row,
+  rows,
+  onClose,
+}: {
+  row: WorkRow;
+  rows: WorkRow[];
+  onClose: () => void;
+}) {
+  const box = row.box;
+  const shown = new Set(rows.map((r) => r.orderId));
+  const missing = (box?.orderIds ?? []).filter((id) => !shown.has(id));
+  const others = useSalesOrderRows({ orderIds: missing, typeGroup: 'all' });
+  const otherWork = useOrderWorkView(missing);
+  const otherRows = useMemo(
+    () =>
+      buildWorkRows(others.data.items, otherWork.works).filter(
+        (r) => r.box?.shipmentId === box?.shipmentId
+      ),
+    [others.data.items, otherWork.works, box?.shipmentId]
+  );
+
+  const [opened, setOpened] = useState<{
+    row: WorkRow;
+    rows: WorkRow[];
+  } | null>(null);
+
+  // 창을 연 뒤 목록을 다시 받아도(나누기 실패 뒤 갱신 등) 창을 닫았다 새로 열지 않는다
+  if (opened === null) {
+    if (missing.length > 0 && (others.listFailed || otherWork.failed)) {
+      setOpened({ row, rows });
+    } else if (
+      missing.length === 0 ||
+      (others.listSettled && otherWork.ready)
+    ) {
+      const all = [...rows, ...otherRows];
+      const whole = mergedBoxOf(all);
+
+      setOpened({
+        row: {
+          ...row,
+          box: whole && { ...whole, otherOrders: !isWholeBox(whole) },
+        },
+        rows: all,
+      });
+    }
+
+    return null;
+  }
+
+  return (
+    <BoxSplitDialog row={opened.row} rows={opened.rows} onClose={onClose} />
   );
 }

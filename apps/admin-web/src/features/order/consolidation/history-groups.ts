@@ -10,7 +10,6 @@ export type HistoryGroup = {
   orderCount: number;
   shaded: boolean;
   box: WorkBox | null;
-  complete: boolean;
 };
 
 export function mergedBoxOf(rows: readonly WorkRow[]): WorkBox | null {
@@ -62,7 +61,6 @@ export function groupHistoryRows(rows: readonly WorkRow[]): HistoryGroup[] {
       orderCount: new Set(members.map((r) => r.orderId)).size,
       shaded: index % 2 === 1,
       box,
-      complete: box === null || isWholeBox(box),
     };
   });
 }
