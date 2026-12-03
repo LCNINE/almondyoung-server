@@ -90,6 +90,7 @@ export const PII_ROUTES: readonly string[] = [
   'user-service GET /admin/business-licenses/:id',
   'user-service GET /admin/roles/:roleId/members',
   'user-service GET /admin/users',
+  'user-service GET /admin/users/batch',
   'user-service GET /admin/users/:userId',
   'user-service GET /consents/profile/:userId',
   'user-service GET /users/find-by-email',

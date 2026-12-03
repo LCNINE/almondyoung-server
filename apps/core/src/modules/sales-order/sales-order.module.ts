@@ -53,6 +53,8 @@ import { DeliveryMessageReader } from './delivery-message/delivery-message.reade
 import { DeliveryMessageService } from './delivery-message/delivery-message.service';
 import { OrderWorkViewController } from './order-work-view/order-work-view.controller';
 import { OrderWorkViewReader } from './order-work-view/order-work-view.reader';
+import { SalesOrderDetailExtrasReader } from './services/sales-order-detail-extras.reader';
+import { SalesOrderListViewService } from './services/sales-order-list-view.service';
 import { OrderWorkViewService } from './order-work-view/order-work-view.service';
 import { SalesOrderExportController } from './sales-order-export/sales-order-export.controller';
 import { SalesOrderExportManager } from './sales-order-export/sales-order-export.manager';
@@ -197,6 +199,8 @@ import { SalesOrderLookupService } from './internal/sales-order-lookup.service';
     DeliveryMessageReader,
     DeliveryMessageService,
     OrderWorkViewReader,
+    SalesOrderDetailExtrasReader,
+    SalesOrderListViewService,
     OrderWorkViewService,
     SalesOrderExportReader,
     SalesOrderExportManager,

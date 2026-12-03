@@ -1320,6 +1320,12 @@ const IDOR_REVIEWED: Record<string, { verdict: Verdict; evidence: string; predic
     predicate: '',
     note: '관리자 회원 관리 화면 — 임의 회원을 식별자로 고르는 것이 기능이다(고객 역할은 이 권한을 갖지 않는다). 판정은 권한 키 customer.profile.read(첫 부여: admin, intern) 하나가 한다. 옛 스코프 가드를 걷어 내며 대상에 들어왔다 — 접근 범위는 권한 강제 이후와 같다.',
   },
+  'user-service GET /admin/users/batch': {
+    verdict: 'N/A',
+    evidence: 'apps/user-service/src/api/admin/users/users.controller.ts:60',
+    predicate: '',
+    note: '관리자 주문 화면이 한 페이지의 주문자(최대 100명)를 한 번에 그린다 — 임의 회원을 식별자로 고르는 것이 기능이다(고객 역할은 이 권한을 갖지 않는다). 판정은 권한 키 customer.profile.read 하나가 하고, UsersBatchReader 가 앱 설정 T 의 계정만 준다. 단건 GET /admin/users/:userId 와 같은 접근 범위다.',
+  },
   'user-service GET /admin/users/:userId': {
     verdict: 'N/A',
     evidence: 'apps/user-service/src/api/admin/users/users.controller.ts:95',
@@ -1792,15 +1798,15 @@ const keyOf = (r: AuditRow): string => `${r.app} ${r.verb} ${r.route}`;
 describe('IDOR 검사 대상 집합', () => {
   it('감사 스크립트가 idorTarget 을 내보낸다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(targets).toHaveLength(291);
+    expect(targets).toHaveLength(292);
   });
 
   // search 와 analytics 가 둘 다 `GET /health` 이고, user-service 와 file-service 가 둘 다
   // `POST /files/upload` 다. `<VERB> <route>` 로 키를 만들면 그만큼 뭉개지고 스냅샷이 조용히 잃는다.
   it('키에 app 이 들어가야 충돌하지 않는다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(new Set(targets.map(keyOf)).size).toBe(291);
-    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(289);
+    expect(new Set(targets.map(keyOf)).size).toBe(292);
+    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(290);
   });
 
   it('감사 스크립트의 대상 집합과 명단이 정확히 일치한다', () => {
