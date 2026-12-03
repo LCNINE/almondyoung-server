@@ -18,12 +18,13 @@ beforeAll(async () => {
 async function invoke(
   handler: Handler,
   acceptEncoding = "br",
-  responseStream = new PassThrough({ highWaterMark: 1 << 20 })
+  responseStream = new PassThrough({ highWaterMark: 1 << 20 }),
+  requestHeaders: Record<string, string> = {}
 ) {
   const lambda = await wrapper(handler, {
     convertFrom: async () => ({
       method: "GET",
-      headers: { "accept-encoding": acceptEncoding },
+      headers: { "accept-encoding": acceptEncoding, ...requestHeaders },
     }),
   })
   const stream = Object.assign(responseStream, { setContentType: vi.fn() })
@@ -129,4 +130,27 @@ describe("streaming wrapper", () => {
 
     expect(aborted).toBe(true)
   })
+
+  it.each([
+    [{ rsc: "1" }, "1"],
+    [{}, "0"],
+    [{ "x-rsc-request": "1" }, "0"],
+  ])(
+    "사이트 안 요청 여부를 rsc 헤더에서 옮겨 싣는다 %o",
+    async (requestHeaders, expected) => {
+      let seen: string | undefined
+
+      await invoke(
+        async (event, options) => {
+          seen = event.headers["x-rsc-request"]
+          await respond("ok")(event, options)
+        },
+        "identity",
+        undefined,
+        requestHeaders
+      )
+
+      expect(seen).toBe(expected)
+    }
+  )
 })
