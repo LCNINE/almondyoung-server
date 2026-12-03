@@ -1,5 +1,5 @@
 import { getOrders } from "@lib/api/medusa/orders"
-import type { HttpTypes } from "@medusajs/types"
+import { getVariantOptionLabel } from "@/lib/utils/variant-option-label"
 import { ShippingItemsSection } from "../../../components/desktop/shipping-items-section"
 import type { ShippingOrder } from "../../../types/mypage-types"
 import {
@@ -42,16 +42,8 @@ export async function ShippingItemsWrapper() {
       const displayPrice = typeof order.total === "number" ? order.total : 0
       const price = `${displayPrice.toLocaleString()}원`
 
-      const variantOptions: HttpTypes.StoreProductOptionValue[] = firstItem?.variant?.options ?? []
-      const optionLabel = variantOptions
-        .filter((option) => option.value !== "기본 옵션값")
-        .map((option) => `${option.option?.title}: ${option.value}`)
-        .join(" / ")
+      const optionLabel = getVariantOptionLabel(firstItem?.variant, firstItem?.variant?.title)
       const options = optionLabel ? [optionLabel] : []
-      const title = firstItem?.variant?.title
-      if (!variantOptions.length && title && title !== "Default" && title !== "기본 옵션값") {
-        options.push(title)
-      }
 
       return {
         orderId: order.id,

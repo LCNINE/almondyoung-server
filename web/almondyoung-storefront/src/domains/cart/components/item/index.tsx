@@ -20,6 +20,7 @@ import {
 } from "@/lib/utils/cart-availability"
 import { resolveQuantityChange } from "@/lib/utils/cart-quantity"
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
+import { getVariantOptionLabel } from "@/lib/utils/variant-option-label"
 import { formatPrice } from "@/lib/utils/price-utils"
 import { HttpTypes } from "@medusajs/types"
 import { Loader2, Minus, Plus, Trash2 } from "lucide-react"
@@ -239,10 +240,7 @@ function DesktopItem({
 
   if (!item) return null
 
-  const optionLabel = item.variant?.options
-    ?.filter((option) => option.value !== "기본 옵션값")
-    .map((option) => `${option.option?.title}: ${option.value}`)
-    .join(" / ")
+  const optionLabel = getVariantOptionLabel(item.variant)
 
   const handleOpenModal = () => {
     setInputQuantity(String(item.quantity))
@@ -541,10 +539,7 @@ function MobileItem({
 
   if (!item) return null
 
-  const optionLabel = item.variant?.options
-    ?.filter((option) => option.value !== "기본 옵션값")
-    .map((option) => `${option.option?.title}: ${option.value}`)
-    .join(" / ")
+  const optionLabel = getVariantOptionLabel(item.variant)
 
   const handleOpenModal = () => {
     setInputQuantity(String(item.quantity))

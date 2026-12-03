@@ -1,5 +1,6 @@
 import type { HttpTypes } from "@medusajs/types"
 import { orderLineQuantityDiscount } from "@/lib/utils/quantity-discount"
+import { getVariantOptionLabel } from "@/lib/utils/variant-option-label"
 import type { CustomerReturn } from "@/lib/types/ui/returns"
 import { isDigitalItem } from "@/lib/api/medusa/shipping-method-policy"
 import {
@@ -85,17 +86,7 @@ export function mapOrderSummaryItems(
     const returnText = returnStatus
       ? returnStatusText(returnStatus, item.quantity ?? 0, tList)
       : null
-    const variantOptions = item.variant?.options
-    const optionLabel = variantOptions
-      ?.filter((option) => option.value !== "기본 옵션값")
-      .map((option) => `${option.option?.title}: ${option.value}`)
-      .join(" / ")
-    const fallbackTitle =
-      !variantOptions?.length &&
-      item.variant?.title !== "Default" &&
-      item.variant?.title !== "기본 옵션값"
-        ? item.variant?.title
-        : null
+    const optionLabel = getVariantOptionLabel(item.variant, item.variant?.title)
 
     return {
       id: item.id,
@@ -112,7 +103,7 @@ export function mapOrderSummaryItems(
       ...(quantityDiscount > 0
         ? { discountNote: tList("quantityDiscount", { amount: quantityDiscount.toLocaleString() }) }
         : {}),
-      options: optionLabel ? [optionLabel] : fallbackTitle ? [fallbackTitle] : [],
+      options: optionLabel ? [optionLabel] : [],
       variantId: item.variant_id ?? undefined,
       isDigital: isDigitalItem(item),
       reviewHref: reviewHrefs[item.id],

@@ -7,6 +7,7 @@ import { useTimeSaleForLine } from "@/components/providers/time-sale-provider"
 import { ShippingGroupNotice } from "@/domains/cart/components/shipping-group-notice"
 import { cartRequiresShipping } from "@/lib/api/medusa/shipping-method-policy"
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
+import { getVariantOptionLabel } from "@/lib/utils/variant-option-label"
 import { calcItemPrice, formatPrice } from "@/lib/utils/price-utils"
 import { StoreCart, StoreCartLineItem } from "@medusajs/types"
 import Image from "next/image"
@@ -111,18 +112,7 @@ function ProductItem({
   const { total, originalTotal, hasReducedPrice } = calcItemPrice(item)
 
   const handle = item.product?.handle
-  const variantOptions = item.variant?.options
-  const optionLabel = variantOptions
-    ?.filter((option) => option.value !== "기본 옵션값")
-    .map((option) => `${option.option?.title}: ${option.value}`)
-    .join(" / ")
-  const itemTitle = variant_title ?? subtitle
-  const fallbackTitle =
-    !variantOptions?.length &&
-    itemTitle !== "Default" &&
-    itemTitle !== "기본 옵션값"
-      ? itemTitle
-      : null
+  const optionLabel = getVariantOptionLabel(item.variant, variant_title ?? subtitle)
 
   const summary = (
     <>
@@ -174,7 +164,7 @@ function ProductItem({
             </Badge>
             <span className="text-[13px] text-gray-600 lg:text-sm">
               {t("optionLine", {
-                value: optionLabel || fallbackTitle || t("optionDefault"),
+                value: optionLabel || t("optionDefault"),
                 quantity,
               })}
             </span>

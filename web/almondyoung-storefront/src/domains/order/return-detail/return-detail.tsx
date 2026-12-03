@@ -7,6 +7,7 @@ import type {
 import { buildAddressLine } from "@/lib/utils/address-line"
 import { DATE_FORMATS, formatDate } from "@/lib/utils/format-date"
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
+import { getVariantOptionLabel } from "@/lib/utils/variant-option-label"
 import type { HttpTypes } from "@medusajs/types"
 import { getFormatter, getTranslations } from "next-intl/server"
 import type { ReactNode } from "react"
@@ -127,16 +128,7 @@ export default async function ReturnDetail({
 
   const productRows = ret.items.map((returned) => {
     const item = itemsById.get(returned.itemId)
-    const optionLabel =
-      item?.variant?.options
-        ?.filter((option) => option.value !== "기본 옵션값")
-        .map((option) => `${option.option?.title}: ${option.value}`)
-        .join(" / ") ||
-      (!item?.variant?.options?.length &&
-      item?.variant_title !== "Default" &&
-      item?.variant_title !== "기본 옵션값"
-        ? item?.variant_title ?? null
-        : null)
+    const optionLabel = getVariantOptionLabel(item?.variant, item?.variant_title)
     const amount = item
       ? returnedAmount(
           originalLineTotal(item),
