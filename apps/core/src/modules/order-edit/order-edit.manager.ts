@@ -181,7 +181,7 @@ export class OrderEditManager {
     input: OrderEditApplyInput,
     ctx: ApplyContext,
   ): Promise<OrderEditApplyResult> {
-    const done = await handler.kernelDone(trx, ctx.salesOrderId, ctx.kernelKey);
+    const done = await handler.kernelDone(trx, ctx.salesOrderId, ctx.kernelKey, input.edit);
     const previewEffects = done ? [] : (await this.verifiedPreview(trx, handler, input, ctx.actor)).effects;
     // 관문 트랜잭션을 연 채로 커널을 부른다 — 커널은 다른 연결에서 판매주문·출고 행을 잠근다. 여기까지 관문 트랜잭션이 쥔 것은
     // advisory 잠금 둘(주문 편집·커맨드 키)과 커맨드 행뿐이어야 한다 — 앞 단계(미리보기·kernelDone)는 행을 잠그지도 쓰지도 않는다.

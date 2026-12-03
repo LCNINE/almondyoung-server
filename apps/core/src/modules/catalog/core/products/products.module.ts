@@ -18,6 +18,7 @@ import { ProductModel3dLoader } from './loaders/product-model3d.loader';
 import { ProductModel3dProjection } from './services/product-model3d-projection';
 import { ProductMatchingModule } from '../../../product-matching/product-matching.module';
 import { LibraryModule } from '../../../library/library.module';
+import { VariantDisplayNameReader } from './variant-display-name.reader';
 import { ProductSellableQuantityModule } from '../../../inventory/product-sellable-quantity/product-sellable-quantity.module';
 
 @Module({
@@ -41,6 +42,7 @@ import { ProductSellableQuantityModule } from '../../../inventory/product-sellab
     TagReadLoader,
     ProductModel3dLoader,
     ProductModel3dProjection,
+    VariantDisplayNameReader,
   ],
   exports: [
     ProductMastersService,
@@ -59,6 +61,8 @@ import { ProductSellableQuantityModule } from '../../../inventory/product-sellab
     // 이미지·구매제약 포함)을 읽는 데 쓴다. export 되지 않으면 BulkSessionModule 이
     // ProductsModule 을 import 해도 이 provider 는 못 보여 DI 가 부팅 시점에 깨진다.
     ProductVersionReadLoader,
+    // 판매주문 쪽(주문 편집 관문)이 «보낼 것 더하기» 줄 이름을 적는 데 쓴다. CatalogModule 이 ProductsModule 을 export 한다.
+    VariantDisplayNameReader,
   ],
 })
 export class ProductsModule {}

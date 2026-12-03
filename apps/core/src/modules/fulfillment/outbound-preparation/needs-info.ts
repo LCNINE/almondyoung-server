@@ -179,6 +179,7 @@ export async function loadUntrustedLineSkus(trx: DbTx, shipmentIds: string[]): P
         channelOrderItemId: wmsTables.salesOrderLines.channelOrderItemId,
         channelProductId: wmsTables.salesOrderLines.channelProductId,
         exchangeReturnLineId: wmsTables.salesOrderLines.exchangeReturnLineId,
+        extraSendReason: wmsTables.salesOrderLines.extraSendReason,
       })
       .from(wmsTables.salesOrderLines)
       .innerJoin(wmsTables.salesOrders, eq(wmsTables.salesOrders.id, wmsTables.salesOrderLines.salesOrderId))

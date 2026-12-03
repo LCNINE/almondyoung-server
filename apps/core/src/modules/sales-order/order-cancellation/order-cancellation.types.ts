@@ -43,6 +43,9 @@ export type CancellationOutcome =
   | { kind: 'replayed' }
   | { kind: 'applied'; scope: 'full' | 'partial'; refund: CancellationRefundResult };
 
+/** 돈 없는 취소(core 가 더한 0원 줄만) — 환불할 것이 없어 환불 기록을 만들지 않았다 */
+export const REFUND_NOT_REQUIRED = 'not_required';
+
 /** core 정산 주문 취소가 남긴 환불. 즉시 환불을 커밋 뒤 실행했으면 그 Wallet 결과, 아니면 취소와 함께 기록한 상태 */
 export type CancellationRefundResult = {
   refundStatus: string;

@@ -5,6 +5,7 @@ const line: ExternalLineOrigin = {
   channelOrderItemId: 'item-1',
   channelProductId: 'product-1',
   exchangeReturnLineId: null,
+  extraSendReason: null,
 };
 
 describe('isUntrustedExternalLine', () => {
@@ -19,6 +20,7 @@ describe('isUntrustedExternalLine', () => {
       { channelOrderItemId: 'product-1', exchangeReturnLineId: 'r-1' },
       true,
     ],
+    ['보낼 것 더하기 줄은 품목 번호가 없어도 된다', { channelOrderItemId: null, extraSendReason: 'sample' }, false],
     ['상품 번호가 없으면 품목 번호만 본다', { channelProductId: null }, false],
     ['검사하지 않는 채널은 번호가 없어도 된다', { salesChannel: 'manual', channelOrderItemId: null }, false],
     ['채널이 없으면 검사하지 않는다', { salesChannel: null, channelOrderItemId: null }, false],

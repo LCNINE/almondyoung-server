@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import * as postgres from 'postgres';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
@@ -13,8 +13,12 @@ import {
   wireLogistics,
   Wired,
 } from './__support__';
-import { markOrderLinesAsExchange, seedHandedOverOrder } from './__support__/sellmate-handed-over-fixtures';
-import { loadSellmateShipmentIds } from './sellmate-handed-over-shipments';
+import {
+  markLineAsExtraSend,
+  markOrderLinesAsExchange,
+  seedHandedOverOrder,
+} from './__support__/sellmate-handed-over-fixtures';
+import { loadSellmateLineIds, sellmateLineSql, loadSellmateShipmentIds } from './sellmate-handed-over-shipments';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -62,6 +66,31 @@ describeIfDb('loadSellmateShipmentIds (DB integration)', () => {
       await markOrderLinesAsExchange(tx, handed.salesOrderId);
 
       expect((await loadSellmateShipmentIds(tx, [handed.shipment.id])).size).toBe(0);
+    });
+  });
+
+  it("does not treat a core-added line of a handed-over order as Sellmate's", async () => {
+    await inRollbackTx(db, async (tx) => {
+      const base = await consolidationBase(tx);
+      const handed = await source(tx, base);
+
+      await seedHandedOverOrder(tx, handed.salesOrderId);
+      expect((await loadSellmateLineIds(tx, [handed.shipment.id])).has(handed.line.id)).toBe(true);
+
+      const [lineRef] = await tx
+        .select({ salesOrderLineId: wmsTables.salesOrderLines.id })
+        .from(wmsTables.salesOrderLines)
+        .where(eq(wmsTables.salesOrderLines.salesOrderId, handed.salesOrderId));
+      await markLineAsExtraSend(tx, lineRef.salesOrderLineId, 'sample');
+
+      expect((await loadSellmateLineIds(tx, [handed.shipment.id])).size).toBe(0);
+      expect((await loadSellmateShipmentIds(tx, [handed.shipment.id])).size).toBe(0);
+      const rows = await tx.execute(sql`
+        SELECT 1 FROM fulfillment_order_items item JOIN fulfillment_orders fo ON fo.id = item.fulfillment_order_id
+         WHERE item.id = ${handed.fulfillmentOrderItemId}
+           AND ${sellmateLineSql({ item: sql`item`, fo: sql`fo` })}
+      `);
+      expect(rows.length).toBe(0);
     });
   });
 

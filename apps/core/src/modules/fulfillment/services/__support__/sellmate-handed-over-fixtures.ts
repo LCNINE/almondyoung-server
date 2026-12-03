@@ -49,3 +49,14 @@ export async function markOrderLinesAsExchange(tx: DbTx, salesOrderId: string): 
       .where(eq(wmsTables.salesOrderLines.id, line.id));
   }
 }
+
+/**
+ * 판매주문 줄 하나를 «보낼 것 더하기» 줄로 표시한다(교환 표시는 푼다) — 술어(`extra_send_reason IS NOT NULL`)만 보는 픽스처다.
+ * sample 은 CHECK 상 원래 줄(`resend_of_line_id`)·교환 표시가 없어야 한다.
+ */
+export async function markLineAsExtraSend(tx: DbTx, salesOrderLineId: string, reason: 'sample'): Promise<void> {
+  await tx
+    .update(wmsTables.salesOrderLines)
+    .set({ exchangeReturnLineId: null, extraSendReason: reason })
+    .where(eq(wmsTables.salesOrderLines.id, salesOrderLineId));
+}

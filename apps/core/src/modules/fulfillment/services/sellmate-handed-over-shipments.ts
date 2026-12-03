@@ -4,14 +4,15 @@
  * 경계는 «셀메이트에 넘긴 주문» 집합(`sellmate_handed_over_orders`, T 에 `evening-reconcile init` 이 한 번 쓴다)이다.
  * 시각으로 자르지 않는다 — 마지막 수집과 T 사이 주문, T 뒤 입금된 주문이 틀린다(2026-11-17 결정).
  *
- * 셀메이트 줄 = 넘긴 판매주문의 FO 에 속하고, 판매주문 줄이 교환 줄(`exchange_return_line_id`)이 아닌 줄.
- * 교환품은 같은 판매주문에 붙지만 앱이 보낸다. 판매주문 줄 참조가 비었거나 uuid 꼴이 아니면 셀메이트 줄로 본다(이중 출고보다 늦은 출고가 낫다).
+ * 셀메이트 줄 = 넘긴 판매주문의 FO 에 속하고, 판매주문 줄이 core 가 더한 줄(교환·보낼 것 더하기)이 아닌 줄.
+ * 교환품·더한 줄은 같은 판매주문에 붙지만 앱이 보낸다. 판매주문 줄 참조가 비었거나 uuid 꼴이 아니면 셀메이트 줄로 본다(이중 출고보다 늦은 출고가 낫다).
  * 셀메이트 상자 = 셀메이트 줄이 하나라도 든 상자.
  *
  * 수명: 드레인 끝에 #1243 이 그 상자들을 닫으면 결과가 늘 비어 할 일이 없어진다. 2단계 정리 때 뺀다.
  */
-import { and, eq, inArray, isNotNull, sql, SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, or, sql, SQL } from 'drizzle-orm';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
+import { coreAddedLineSql } from '../../sales-order/lines/core-added-line';
 import { inChunks } from './in-chunks';
 
 // 상자 확정·출고 준비 리더와 같은 꼴 — 판매주문 줄은 소문자 uuid 꼴만 기본키로 찾는다
@@ -29,7 +30,7 @@ export async function loadSellmateLineIds(trx: DbTx, shipmentIds: readonly strin
 /**
  * 같은 판정을 SQL 술어로 — 목록 정렬(`allocationOrderSql`)이 줄마다 «넘긴 주문의 줄인가»를 쿼리 안에서 본다.
  * 위 `loadSellmateLinesOf` 와 뜻이 같아야 한다: 넘긴 판매주문의 FO 이고, 판매주문 줄 참조가 소문자 uuid 꼴이며 그 줄이
- * 교환 줄이면 제외. 참조가 비었거나 uuid 꼴이 아니면 넘긴 줄이다. 두 정의는 `allocation-order.sql.integration.spec.ts` 가 견준다.
+ * core 가 더한 줄이면 제외. 참조가 비었거나 uuid 꼴이 아니면 넘긴 줄이다. 두 정의는 `allocation-order.sql.integration.spec.ts` 가 견준다.
  * 별칭: item(fulfillment_order_items) · fo(fulfillment_orders).
  */
 export function sellmateLineSql(aliases: { item: SQL; fo: SQL }): SQL {
@@ -37,18 +38,18 @@ export function sellmateLineSql(aliases: { item: SQL; fo: SQL }): SQL {
   return sql`(EXISTS (
     SELECT 1 FROM sellmate_handed_over_orders handed_over WHERE handed_over.sales_order_id = ${fo}.sales_order_id
   ) AND NOT EXISTS (
-    SELECT 1 FROM sales_order_lines exchange_line
-     WHERE exchange_line.id = CASE
+    SELECT 1 FROM sales_order_lines core_added_line
+     WHERE core_added_line.id = CASE
              WHEN ${item}.sales_order_line_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
              THEN ${item}.sales_order_line_id::uuid
            END
-       AND exchange_line.exchange_return_line_id IS NOT NULL
+       AND ${coreAddedLineSql(sql`core_added_line`)}
   ))`;
 }
 
 /**
  * 같은 판정을 출고주문 항목 단위로 — 주어진 항목 가운데 셀메이트 줄의 항목(줄이 없는 항목도 판정한다).
- * 순위 명령이 «넘긴 주문의 항목은 순위를 바꿀 수 없다»를 본다. 술어는 `sellmateLineSql` 하나다(교환 줄 제외 규칙 포함).
+ * 순위 명령이 «넘긴 주문의 항목은 순위를 바꿀 수 없다»를 본다. 술어는 `sellmateLineSql` 하나다(core 가 더한 줄 제외 규칙 포함).
  */
 export async function loadSellmateItemIds(trx: DbTx, itemIds: readonly string[]): Promise<Set<string>> {
   if (itemIds.length === 0) return new Set();
@@ -121,7 +122,7 @@ async function loadSellmateLinesOf(
       ),
     ),
   ];
-  const exchangeRows =
+  const coreAddedRows =
     lineIds.length === 0
       ? []
       : await trx
@@ -130,12 +131,15 @@ async function loadSellmateLinesOf(
           .where(
             and(
               inArray(wmsTables.salesOrderLines.id, lineIds),
-              isNotNull(wmsTables.salesOrderLines.exchangeReturnLineId),
+              or(
+                isNotNull(wmsTables.salesOrderLines.exchangeReturnLineId),
+                isNotNull(wmsTables.salesOrderLines.extraSendReason),
+              ),
             ),
           );
-  const exchangeLineIds = new Set(exchangeRows.map((row) => row.id));
+  const coreAddedLineIds = new Set(coreAddedRows.map((row) => row.id));
 
   return candidates.flatMap(({ lineId, shipmentId, salesOrderLineId }) =>
-    salesOrderLineId !== null && exchangeLineIds.has(salesOrderLineId) ? [] : [{ lineId, shipmentId }],
+    salesOrderLineId !== null && coreAddedLineIds.has(salesOrderLineId) ? [] : [{ lineId, shipmentId }],
   );
 }

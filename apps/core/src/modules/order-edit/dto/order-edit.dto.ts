@@ -14,6 +14,7 @@ import {
   IsString,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
   Min,
   ValidateIf,
@@ -25,6 +26,8 @@ import { LineCompositionItemDto } from '../../fulfillment/line-composition-edit/
 import { ShipmentCommandReasonDto } from '../../fulfillment/dto/shipment-planning.dto';
 import { carrierEnum } from '../../inventory/schema/inventory.schema';
 import type { AllocationTier } from '../../fulfillment/stock-allocation/allocate';
+import { EXTRA_SEND_REASONS } from '../../sales-order/lines/core-added-line';
+import type { ExtraSendReason } from '../../sales-order/lines/core-added-line';
 import { CANCEL_EDIT_REASONS } from '../order-edit.types';
 import type { CancelEditReason, Carrier } from '../order-edit.types';
 
@@ -39,6 +42,7 @@ export const ORDER_EDIT_KINDS = [
   'recipient',
   'consolidate',
   'cancel',
+  'send_extra',
 ] as const;
 
 /** 송장 번호에 하이픈·공백이 아닌 글자가 하나는 있다 — 커널이 정규화(`normalizeTrackingNo`)한 값이 빈 문자열이면 적용에서 400 이 나기 때문 */
@@ -280,6 +284,43 @@ export class CancelEditDto extends OrderEditInputBaseDto {
   alreadyRefundedAmount?: number;
 }
 
+// 줄마다 resendOfLineId·variantId 중 정확히 하나(사유에 맞는 쪽) — 둘을 함께 보는 검사 데코레이터가 없어 미리보기가 거절한다
+export class SendExtraLineDto {
+  @ApiProperty({ required: false, description: '다시 보낼 이 주문의 상품 줄 — 누락·파손 재발송' })
+  @IsOptional()
+  @IsUUID()
+  resendOfLineId?: string;
+
+  @ApiProperty({ required: false, description: '검색으로 고른 품목 — 샘플·서비스' })
+  @IsOptional()
+  @IsUUID()
+  variantId?: string;
+
+  @ApiProperty({ minimum: 1, maximum: 999 })
+  @IsInt()
+  @Min(1)
+  @Max(999)
+  quantity: number;
+}
+
+export class SendExtraEditDto extends OrderEditInputBaseDto {
+  @ApiProperty({ enum: ['send_extra'] })
+  @IsIn(['send_extra'])
+  declare kind: 'send_extra';
+
+  @ApiProperty({ enum: EXTRA_SEND_REASONS })
+  @IsIn(EXTRA_SEND_REASONS)
+  reason: ExtraSendReason;
+
+  @ApiProperty({ type: [SendExtraLineDto], description: '0원으로 더 보낼 줄 — 새 작성 중 상자 하나에 담긴다' })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => SendExtraLineDto)
+  lines: SendExtraLineDto[];
+}
+
 export type OrderEditInputDto =
   | AllocationTierEditDto
   | LineCompositionEditDto
@@ -290,7 +331,8 @@ export type OrderEditInputDto =
   | DirectDeliveryReturnEditDto
   | RecipientEditDto
   | ConsolidateEditDto
-  | CancelEditDto;
+  | CancelEditDto
+  | SendExtraEditDto;
 
 const EDIT_TYPE_OPTIONS: TypeOptions = {
   discriminator: {
@@ -306,6 +348,7 @@ const EDIT_TYPE_OPTIONS: TypeOptions = {
       { value: RecipientEditDto, name: 'recipient' },
       { value: ConsolidateEditDto, name: 'consolidate' },
       { value: CancelEditDto, name: 'cancel' },
+      { value: SendExtraEditDto, name: 'send_extra' },
     ],
   },
   keepDiscriminatorProperty: true,
@@ -322,6 +365,7 @@ const EDIT_TYPE_OPTIONS: TypeOptions = {
   RecipientEditDto,
   ConsolidateEditDto,
   CancelEditDto,
+  SendExtraEditDto,
 )
 export class OrderEditPreviewRequestDto {
   @ApiProperty()
@@ -341,6 +385,7 @@ export class OrderEditPreviewRequestDto {
       { $ref: getSchemaPath(RecipientEditDto) },
       { $ref: getSchemaPath(ConsolidateEditDto) },
       { $ref: getSchemaPath(CancelEditDto) },
+      { $ref: getSchemaPath(SendExtraEditDto) },
     ],
   })
   @IsDefined()
@@ -361,6 +406,7 @@ export class OrderEditPreviewRequestDto {
   RecipientEditDto,
   ConsolidateEditDto,
   CancelEditDto,
+  SendExtraEditDto,
 )
 export class OrderEditApplyRequestDto extends ShipmentCommandReasonDto {
   /** 편집 기록 `reason_code` 칸이 varchar(96) 이다 */
@@ -392,6 +438,7 @@ export class OrderEditApplyRequestDto extends ShipmentCommandReasonDto {
       { $ref: getSchemaPath(RecipientEditDto) },
       { $ref: getSchemaPath(ConsolidateEditDto) },
       { $ref: getSchemaPath(CancelEditDto) },
+      { $ref: getSchemaPath(SendExtraEditDto) },
     ],
   })
   @IsDefined()

@@ -1,3 +1,4 @@
+import { isCoreAddedLine } from '../../sales-order/lines/core-added-line';
 import { ConflictException } from '@nestjs/common';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { PublisherFor } from '@app/events';
@@ -47,11 +48,11 @@ interface EventLineIdentity {
 }
 
 /**
- * 교환 상자 줄(K8 PR11) — 판매 줄에 `exchange_return_line_id` 가 있다. Medusa 품목 id 는 정산 사실이 나중에 채우므로
+ * core 가 더한 줄(교환·보낼 것 더하기) — 판매 줄에 `exchange_return_line_id` 또는 `extra_send_reason` 이 있다. Medusa 품목 id 는 정산 사실이 나중에 채우므로
  * (선발송이면 정산보다 먼저 나간다) 채널 품목 신원을 요구하지 않고, 채널 발송 이벤트 줄에도 싣지 않는다 — 원래 품목 id 로
  * 실으면 그 품목의 발송 수량을 두 번 센다. 고객 발송 알림과 v1 완료 투영의 주문 신원(판매주문·채널 주문 id)만 쓴다.
  */
-interface ExchangeLineIdentity {
+interface CoreAddedLineIdentity {
   fulfillmentOrderId: string;
   salesOrderId: string;
   salesChannel: 'medusa' | 'naver' | 'coupang' | '3pl';
@@ -196,7 +197,7 @@ export async function loadFulfillmentSummaries(tx: DbTx, lines: ShipmentLineRow[
 async function loadEventLineIdentities(
   tx: DbTx,
   shipmentId: string,
-): Promise<{ lines: EventLineIdentity[]; exchangeLines: ExchangeLineIdentity[] }> {
+): Promise<{ lines: EventLineIdentity[]; coreAddedLines: CoreAddedLineIdentity[] }> {
   const rows = await tx
     .select({
       shipmentLineId: wmsTables.shipmentLines.id,
@@ -209,6 +210,7 @@ async function loadEventLineIdentities(
       channelOrderItemId: wmsTables.salesOrderLines.channelOrderItemId,
       channelProductId: wmsTables.salesOrderLines.channelProductId,
       exchangeReturnLineId: wmsTables.salesOrderLines.exchangeReturnLineId,
+      extraSendReason: wmsTables.salesOrderLines.extraSendReason,
       skuId: wmsTables.shipmentLines.skuId,
       qty: wmsTables.shipmentLines.qty,
       fulfillmentOrderItemQty: wmsTables.fulfillmentOrderItems.qty,
@@ -231,7 +233,7 @@ async function loadEventLineIdentities(
     )
     .where(eq(wmsTables.shipmentLines.shipmentId, shipmentId))
     .orderBy(asc(wmsTables.fulfillmentOrders.id), asc(wmsTables.shipmentLines.id));
-  // 교환 줄은 채널 품목 id 없이도 나간다(위 ExchangeLineIdentity) — 판매주문·채널 주문 신원은 그대로 요구한다
+  // core 가 더한 줄은 채널 품목 id 없이도 나간다(위 CoreAddedLineIdentity) — 판매주문·채널 주문 신원은 그대로 요구한다
   const invalid = rows.find(
     (row) =>
       row.salesChannel !== null &&
@@ -239,7 +241,7 @@ async function loadEventLineIdentities(
       (!row.salesOrderId ||
         !row.salesOrderLineId ||
         !UUID_PATTERN.test(row.salesOrderLineId) ||
-        (row.exchangeReturnLineId === null && !row.channelOrderItemId?.trim()) ||
+        (!isCoreAddedLine(row) && !row.channelOrderItemId?.trim()) ||
         !row.channelOrderId?.trim()),
   );
   if (invalid) {
@@ -258,10 +260,10 @@ async function loadEventLineIdentities(
   );
   return {
     lines: identified.filter(
-      (row) => row.exchangeReturnLineId === null && Boolean(row.channelOrderItemId?.trim()),
+      (row) => !isCoreAddedLine(row) && Boolean(row.channelOrderItemId?.trim()),
     ) as EventLineIdentity[],
-    exchangeLines: identified
-      .filter((row) => row.exchangeReturnLineId !== null)
+    coreAddedLines: identified
+      .filter((row) => isCoreAddedLine(row))
       .map((row) => ({
         fulfillmentOrderId: row.fulfillmentOrderId,
         salesOrderId: row.salesOrderId!,
@@ -279,7 +281,7 @@ export async function emitShipmentDispatched(
   const { shipments, fulfillmentsV2, fulfillmentsV1, coreOrders } = deps;
   const { attemptId, attemptNo, dispatchedAt, summaries, waybill } = e;
   const carrier = waybill.carrier;
-  const { lines, exchangeLines } = await loadEventLineIdentities(tx, e.shipmentId);
+  const { lines, coreAddedLines } = await loadEventLineIdentities(tx, e.shipmentId);
   const summaryByFo = new Map(summaries.map((summary) => [summary.fulfillmentOrderId, summary]));
   const orders: ShipmentEventOrder[] = [];
   for (const fulfillmentOrderId of [...new Set(lines.map((line) => line.fulfillmentOrderId))].sort()) {
@@ -320,7 +322,7 @@ export async function emitShipmentDispatched(
   await shipments.enqueue(shipmentShippedOutboxEvent(shipmentPayload), tx);
   // 알림은 채널 발송 이벤트 줄과 별개로 상자가 실은 판매주문마다 하나 — 교환 줄만 실은 상자도 고객에게 알린다
   const noticeOrders: ShipmentNoticeOrder[] = [...orders];
-  for (const exchange of exchangeLines) {
+  for (const exchange of coreAddedLines) {
     if (noticeOrders.some((order) => order.salesOrderId === exchange.salesOrderId)) continue;
     noticeOrders.push({
       salesOrderId: exchange.salesOrderId,
@@ -351,11 +353,11 @@ export async function emitShipmentDispatched(
     };
     await fulfillmentsV2.enqueue(fulfillmentProgressedOutboxEvent(progressed), tx);
 
-    // v1 완료 투영은 FO 당 한 번(멱등 키 `${foId}:fully-shipped`) — 이미 다 나간 FO 에 교환 상자가 더 나가 다시 완료돼도
-    // 아웃박스가 두 번째 행을 버린다. 교환 상자가 마지막으로 FO 를 끝낸 경우를 위해 교환 줄의 주문 신원도 쓴다
+    // v1 완료 투영은 FO 당 한 번(멱등 키 `${foId}:fully-shipped`) — 이미 다 나간 FO 에 교환·보낼 것 더하기 상자가 더 나가 다시 완료돼도
+    // 아웃박스가 두 번째 행을 버린다. 그 상자가 마지막으로 FO 를 끝낸 경우를 위해 core 가 더한 줄의 주문 신원도 쓴다
     const eventLine =
       lines.find((line) => line.fulfillmentOrderId === summary.fulfillmentOrderId) ??
-      exchangeLines.find((line) => line.fulfillmentOrderId === summary.fulfillmentOrderId);
+      coreAddedLines.find((line) => line.fulfillmentOrderId === summary.fulfillmentOrderId);
     if (summary.fullyShipped && summary.salesOrderId && eventLine) {
       const v1Payload: FulfillmentShippedPayload = {
         fulfillmentId: summary.fulfillmentOrderId,

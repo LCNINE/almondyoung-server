@@ -2,8 +2,11 @@ import type { OrderEditEffect } from '../order-edit.types';
 
 /** 취소 미리보기가 안내에 쓰는 사실만 모은 것 — 처리기가 DB 를 읽어 채운다 */
 export interface CancelPreviewFacts {
-  /** cancellationCapabilityOf(채널).cancel — 'seller_center' 는 여기 오기 전에 거절된다 */
-  route: 'command' | 'core';
+  /**
+   * cancellationCapabilityOf(채널).cancel — 'seller_center' 는 여기 오기 전에 거절된다. 'free' 는 고른 줄이 모두 core 가 더한 0원 줄이라
+   * 채널과 상관없이 core 가 돈 없이 취소한다(K7 돈 없는 취소)
+   */
+  route: 'command' | 'core' | 'free';
   scope: 'full' | 'partial';
   /** 운영자 전체 취소인데 이미 나간 몫이 있어 남은 것만 취소된다(자사몰) */
   convertedFromFull: boolean;
@@ -37,7 +40,9 @@ export function cancelEffects(facts: CancelPreviewFacts): OrderEditEffect[] {
     effects.push({ text: `${line.productName} ${line.quantity}개를 취소합니다`, tone: 'neutral' });
   }
 
-  if (facts.route === 'command') {
+  if (facts.route === 'free') {
+    effects.push({ text: '더한 줄이라 돌려줄 돈이 없습니다', tone: 'neutral' });
+  } else if (facts.route === 'command') {
     effects.push({
       text: '결제한 수단으로 자동 환불됩니다. 따로 계좌이체하지 마세요',
       tone: 'loss',

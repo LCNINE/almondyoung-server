@@ -7,6 +7,7 @@ import type { AllocationTier } from '../fulfillment/stock-allocation/allocate';
 import type { CompositionItem } from '../product-matching/line-composition/line-composition';
 import type { AmendmentLink, OperatorEditDelta } from '../sales-order/amendments/operator-edit-delta';
 import type { CancelLine } from '../sales-order/order-cancellation/order-cancellation.types';
+import type { ExtraSendReason } from '../sales-order/lines/core-added-line';
 
 /** 택배사 — 스키마의 carrier enum 값 */
 export type Carrier = (typeof carrierEnum.enumValues)[number];
@@ -23,6 +24,12 @@ export interface ShipmentMoveInput {
 /** 취소 편집의 사유 코드 — 관리자 취소 창의 코드(`CANCEL_CODES`) 중 사람이 고르는 넷 */
 export const CANCEL_EDIT_REASONS = ['CUSTOMER_REQUEST', 'OUT_OF_STOCK', 'ADMIN_REQUEST', 'OTHER'] as const;
 export type CancelEditReason = (typeof CANCEL_EDIT_REASONS)[number];
+
+/**
+ * 보낼 것 더하기의 줄 하나 — 재발송(누락·파손)은 이 주문의 줄(`resendOfLineId`), 샘플·서비스는 검색으로 고른 품목(`variantId`).
+ * 둘 중 정확히 하나를 사유에 맞게 — DTO 는 칸마다만 검사하므로(둘 다·둘 다 없음이 지난다) 미리보기가 거절한다.
+ */
+export type SendExtraLineInput = { resendOfLineId?: string | null; variantId?: string | null; quantity: number };
 
 export type OrderEditInput =
   | { kind: 'allocation_tier'; tier: AllocationTier; fulfillmentOrderItemIds?: string[] }
@@ -42,7 +49,8 @@ export type OrderEditInput =
   | { kind: 'recipient'; recipientSnapshot?: AddressInput; entrancePassword?: string }
   | { kind: 'consolidate'; shipmentId: string; withShipmentIds: string[] }
   // lines 가 없으면 주문 전체(발송 전 취소), 있으면 수량 줄이기
-  | { kind: 'cancel'; cancelReason: CancelEditReason; lines?: CancelLine[]; alreadyRefundedAmount?: number };
+  | { kind: 'cancel'; cancelReason: CancelEditReason; lines?: CancelLine[]; alreadyRefundedAmount?: number }
+  | { kind: 'send_extra'; reason: ExtraSendReason; lines: SendExtraLineInput[] };
 export type OrderEditKind = OrderEditInput['kind'];
 export type OrderEditInputOf<K extends OrderEditKind> = Extract<OrderEditInput, { kind: K }>;
 
@@ -148,8 +156,12 @@ export interface DelegatedOrderEditHandler<K extends OrderEditKind = OrderEditKi
   readonly permission: Permission;
   /** 행을 잠그지도 쓰지도 않는다 */
   preview(tx: DbTx, salesOrderId: string, edit: OrderEditInputOf<K>): Promise<HandlerPreview<null>>;
-  /** 이 커널 키로 커널이 이미 무언가를 남겼나 — 재시도(커널은 끝났고 관문 기록은 못 했다)를 알아본다. 행을 잠그지도 쓰지도 않는다 */
-  kernelDone(tx: DbTx, salesOrderId: string, kernelKey: string): Promise<boolean>;
+  /**
+   * 이 커널 키로 커널이 이미 무언가를 남겼나 — 재시도(커널은 끝났고 관문 기록은 못 했다)를 알아본다. 본문은 커널의 갈래가 본문에 따라
+   * 갈릴 때 어느 갈래의 기록을 볼지 고르는 데 쓴다. 같은 키가 다른 갈래의 기록을 이미 남겼으면 409 를 던질 수 있다(커널을 부르기 전).
+   * 행을 잠그지도 쓰지도 않는다
+   */
+  kernelDone(tx: DbTx, salesOrderId: string, kernelKey: string, edit: OrderEditInputOf<K>): Promise<boolean>;
   /** 커널을 부른다 — 커널이 자기 트랜잭션을 연다. 같은 키면 커널이 재생한다. 커널 거절은 OrderEditRefusedError */
   delegate(ctx: ApplyContext, edit: OrderEditInputOf<K>): Promise<void>;
   /**

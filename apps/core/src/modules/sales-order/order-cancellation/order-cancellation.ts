@@ -20,18 +20,19 @@ import type { CancelRequestView } from '../channel-cancel-request/channel-cancel
 import { errorDetail, isBadRequestRefusal, isDomainRefusal } from '../channel-order-change/channel-change-blockers';
 import { cancellationCapabilityOf, sellerCenterMessage } from './channel-cancellation-capability';
 import { OrderCancellationReader } from './order-cancellation.reader';
-import type {
-  CancelLine,
-  CancellationOutcome,
-  CancellationRefundResult,
-  CancellationRequest,
-  ChannelCancellationReceipt,
-  ChannelCancelledNotice,
-  ChannelCustomerCancelOutcome,
-  ChannelCustomerCancelRequest,
-  ChannelDecreaseNotice,
-  DecreaseOutcome,
-  WalletApprovalNotice,
+import {
+  REFUND_NOT_REQUIRED,
+  type CancelLine,
+  type CancellationOutcome,
+  type CancellationRefundResult,
+  type CancellationRequest,
+  type ChannelCancellationReceipt,
+  type ChannelCancelledNotice,
+  type ChannelCustomerCancelOutcome,
+  type ChannelCustomerCancelRequest,
+  type ChannelDecreaseNotice,
+  type DecreaseOutcome,
+  type WalletApprovalNotice,
 } from './order-cancellation.types';
 
 type OperatorRequest = Extract<CancellationRequest, { requester: { kind: 'operator' } }>;
@@ -104,6 +105,11 @@ function refundResultOf(refundStatus: string, metadata: Record<string, unknown> 
  * 호출자(고객·운영자 문)는 «무엇을 왜 취소하나»만 말하고, 채널 판정 → 키 → 재전송 → 줄 → 판정 → 인쇄 gate → 확정
  * 순서는 여기 한 곳이 정한다. 채널 주문은 채널이 환불하고 core 는 문지기다(ADR-0042·0044). core 가 돈을 쥔 주문(K7 PR4)은
  * 환불 방침을 취소와 같은 트랜잭션의 환불 링크로 남기고, 실행은 결제 쪽(`CancellationRefundManager`)이 한다 — 커널은 Wallet 을 모른다.
+ *
+ * «돈 없는 취소»(CS 허브 PR2c): 운영자가 고른 줄이 모두 core 가 더한 0원 줄(교환 대체 줄·보낼 것 더하기 줄)이면 채널과 상관없이
+ * core 에서 바로 취소한다. 채널은 그 줄을 모르고(채널 품목 번호가 없다) 돌려줄 돈도 없으니 채널 취소 요청·판매자센터 안내·환불 기록
+ * 어느 것도 만들지 않는다 — 재전송 판정·인쇄 gate·판매주문 취소는 core 정산 경로와 같다. 고객 요청·전체 취소·산 줄과 섞인 고르기는
+ * 지금 경로 그대로이고, 전체 취소는 더한 줄도 함께 취소한다(더한 줄은 주문을 따른다).
  */
 @Injectable()
 export class OrderCancellation {
@@ -132,13 +138,15 @@ export class OrderCancellation {
   async request(intent: CancellationRequest): Promise<CancellationOutcome> {
     const so = await this.db.run((tx) => this.reader.salesOrder(intent.salesOrderId, tx));
     if (!so) throw new NotFoundError('주문을 찾을 수 없습니다.');
+    const moneyFree = await this.isMoneyFree(intent, so.id);
 
-    // 마켓은 판매자센터로 — 키가 없어도 이 안내가 먼저다
+    // 마켓은 판매자센터로 — 키가 없어도 이 안내가 먼저다. 돈 없는 취소는 채널이 모르는 줄이라 판매자센터 몫이 아니다
     const route = cancellationCapabilityOf(so.salesChannel).cancel;
-    if (route === 'seller_center') throw new BadRequestError(sellerCenterMessage(so.salesChannel));
+    if (!moneyFree && route === 'seller_center') throw new BadRequestError(sellerCenterMessage(so.salesChannel));
 
     if (!intent.sourceKey) throw new BadRequestError('Idempotency-Key header is required');
-    if (route === 'core') return this.requestCoreSettled(intent, so, intent.sourceKey);
+    if (moneyFree) return this.requestCoreSettled(intent, so, intent.sourceKey, 'none');
+    if (route === 'core') return this.requestCoreSettled(intent, so, intent.sourceKey, 'core');
 
     const replay = await this.cancelRequests.findBySourceKey(so.id, intent.sourceKey);
     if (replay) return { kind: 'channel_request', view: replay };
@@ -150,25 +158,44 @@ export class OrderCancellation {
   }
 
   /**
+   * 돈 없는 취소인가 — 운영자 요청이고, 고른 줄이 하나 이상이며 모두 이 주문에서 core 가 더한 줄(교환·보낼 것 더하기)이다.
+   * 이 주문의 줄이 아닌 id 가 섞이면 아니다(지금 경로가 그 줄을 400 으로 거절한다)
+   */
+  private async isMoneyFree(intent: CancellationRequest, salesOrderId: string): Promise<boolean> {
+    if (!isOperatorRequest(intent) || !intent.lines || intent.lines.length === 0) return false;
+    const lineIds = intent.lines.map((line) => line.salesOrderLineId);
+    const coreAdded = await this.db.run((tx) => this.reader.coreAddedLineIds(salesOrderId, lineIds, tx));
+    return lineIds.every((id) => coreAdded.has(id));
+  }
+
+  /**
    * core 가 돈을 쥔 주문의 취소 요청 (K7 PR4, 스펙 §5.5, D1·D2). 판정 → 인쇄 gate → 트랜잭션[환불 방침 기록 + 취소] → 커밋 뒤
    * 즉시 환불 실행. 환불 효과는 `cancel()` 의 `walletRefund` 로 넘겨 취소와 같은 트랜잭션·같은 취소 id 의 링크가 된다 —
    * 취소가 롤백되면 링크도 없고, 커밋되면 «환불 요청»은 프로세스가 죽어도 남는다(실행이 안 됐으면 관리자 목록에 뜬다).
+   * `money === 'none'` 은 돈 없는 취소다 — 같은 판정·gate·취소를 하되 환불 효과를 만들지도, 실행하지도 않는다.
    */
   private async requestCoreSettled(
     intent: CancellationRequest,
     so: SalesOrderRow,
     sourceKey: string,
+    money: 'core' | 'none',
   ): Promise<CancellationOutcome> {
-    // 문은 취소 경로(cancel === 'core')로 여기 오지만 환불 방침의 근거는 «돈을 누가 쥐나»(settlesMoney)다(스펙 §5.5).
-    // 지금 표에선 둘이 늘 같이 core 라 닿지 않는다 — 표가 갈라지면 채널이 정산할 주문에 Wallet 환불을 적지 않게 결함으로 멈춘다
-    const settlesMoney = cancellationCapabilityOf(so.salesChannel).settlesMoney;
-    if (settlesMoney !== 'core') {
-      throw new Error(
-        `core-settled cancellation for SO ${so.id} on ${so.salesChannel}, but settlesMoney=${settlesMoney}`,
-      );
+    if (money === 'core') {
+      // 문은 취소 경로(cancel === 'core')로 여기 오지만 환불 방침의 근거는 «돈을 누가 쥐나»(settlesMoney)다(스펙 §5.5).
+      // 지금 표에선 둘이 늘 같이 core 라 닿지 않는다 — 표가 갈라지면 채널이 정산할 주문에 Wallet 환불을 적지 않게 결함으로 멈춘다
+      const settlesMoney = cancellationCapabilityOf(so.salesChannel).settlesMoney;
+      if (settlesMoney !== 'core') {
+        throw new Error(
+          `core-settled cancellation for SO ${so.id} on ${so.salesChannel}, but settlesMoney=${settlesMoney}`,
+        );
+      }
     }
     if (isOperatorRequest(intent) && intent.alreadyRefundedAmount !== undefined) {
-      throw new BadRequestError('이미 환불한 금액은 Medusa 주문 부분취소에만 적을 수 있습니다.');
+      throw new BadRequestError(
+        money === 'none'
+          ? '더한 줄의 취소엔 이미 돌려준 금액을 적지 않습니다'
+          : '이미 환불한 금액은 Medusa 주문 부분취소에만 적을 수 있습니다.',
+      );
     }
     // 재전송은 상태 판정보다 먼저다 — 첫 요청이 이미 취소했으면 400 이 아니라 그 결과를 돌려준다.
     // 고객 «인쇄 빼고» 줄은 다시 계산할 수 없다(첫 취소가 계획을 바꿨다) — 재전송 판정은 의도의 줄(=없음)로 한다
@@ -191,13 +218,11 @@ export class OrderCancellation {
 
     const effect = await this.afterPrintCancel(printed, () =>
       this.db.run(async (tx) => {
-        const walletRefund = await this.refunds.effectFor(
-          refundPolicyOf(intent.requester),
-          so,
-          lines,
-          intent.reasonCode,
-          tx,
-        );
+        // 돈 없는 취소는 환불 효과를 만들지 않는다 — `walletRefund` 가 없으면 취소는 환불 링크를 남기지 않는다
+        const walletRefund =
+          money === 'core'
+            ? await this.refunds.effectFor(refundPolicyOf(intent.requester), so, lines, intent.reasonCode, tx)
+            : undefined;
         await this.salesOrders.cancel(
           so.id,
           {
@@ -211,7 +236,7 @@ export class OrderCancellation {
               actorId: actor.actorId,
               actorRoles: actor.actorRoles,
             },
-            walletRefund,
+            ...(walletRefund ? { walletRefund } : {}),
           },
           tx,
         );
@@ -220,6 +245,9 @@ export class OrderCancellation {
     );
 
     const scope = lines && lines.length > 0 ? 'partial' : 'full';
+    if (money === 'none') return { kind: 'applied', scope, refund: { refundStatus: REFUND_NOT_REQUIRED } };
+    // core 갈래는 늘 환불 효과를 적는다(`effectFor`) — 비었으면 결함이다. «돌려줄 돈 없음»으로 답해 환불이 조용히 빠지지 않게 멈춘다
+    if (!effect) throw new Error(`core-settled cancellation for SO ${so.id} left no refund effect`);
     if (effect.refundStatus === REFUND_REQUESTED) {
       return { kind: 'applied', scope, refund: { refundStatus: await this.executeAfterCommit(so.id) } };
     }

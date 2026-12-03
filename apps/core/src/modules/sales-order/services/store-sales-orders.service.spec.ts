@@ -41,6 +41,14 @@ function mockPhase(over: Partial<OrderFulfillmentPhase> = {}) {
   readPhases.mockImplementation((_db, ids) => Promise.resolve(new Map(ids.map((id) => [id, phase]))));
 }
 
+/**
+ * 커널의 «더한 줄» 읽기(`OrderCancellationReader.coreAddedLineIds`)인가. 이 스펙의 가짜 db 는 WHERE 를 보지 않으므로
+ * 그 읽기에는 빈 결과를 준다 — 이 스펙의 줄은 모두 채널 줄이다(돈 없는 취소는 order-cancellation.money-free 통합 스펙이 본다)
+ */
+function isCoreAddedLinesQuery(condition: SQL | undefined): boolean {
+  return condition !== undefined && new PgDialect().sqlToQuery(condition).sql.includes('extra_send_reason');
+}
+
 // ─── Shared fixtures ─────────────────────────────────────────────────────────
 
 const SO_ID = 'so-001';
@@ -210,8 +218,9 @@ function makeContext(
       }),
       select: jest.fn().mockImplementation(() => ({
         from: jest.fn().mockImplementation((table: unknown) => ({
-          where: jest.fn().mockImplementation(() => {
+          where: jest.fn().mockImplementation((condition?: SQL) => {
             const tableName = getTableName(table as Parameters<typeof getTableName>[0]);
+            const coreAddedLines = isCoreAddedLinesQuery(condition);
             return {
               limit: jest.fn().mockReturnValue({
                 then: jest.fn((fn: (r: unknown[]) => unknown) =>
@@ -233,7 +242,13 @@ function makeContext(
                 ),
               }),
               then: jest.fn((fn: (r: unknown[]) => unknown) =>
-                fn(tableName === 'sales_order_lines' ? (options.printLineIds ?? []).map((id) => ({ id })) : fos),
+                fn(
+                  coreAddedLines
+                    ? []
+                    : tableName === 'sales_order_lines'
+                      ? (options.printLineIds ?? []).map((id) => ({ id }))
+                      : fos,
+                ),
               ),
               orderBy: jest.fn().mockReturnValue({
                 then: jest.fn((fn: (r: unknown[]) => unknown) => fn(options.refundLinks ?? [])),
@@ -1483,13 +1498,13 @@ describe('StoreSalesOrdersService', () => {
       db: {
         select: jest.fn().mockImplementation(() => ({
           from: jest.fn().mockImplementation(() => ({
-            where: jest.fn().mockImplementation(() => ({
+            where: jest.fn().mockImplementation((condition?: SQL) => ({
               // limit().then() — findSoOrThrow and businessLink lookups
               limit: jest.fn().mockReturnValue({
                 then: jest.fn((fn: (r: unknown[]) => unknown) => fn([so])),
               }),
               // Direct await without .limit() — salesOrderLines query
-              then: jest.fn((fn: (r: unknown[]) => unknown) => fn(orderLines)),
+              then: jest.fn((fn: (r: unknown[]) => unknown) => fn(isCoreAddedLinesQuery(condition) ? [] : orderLines)),
               orderBy: jest.fn().mockReturnValue({
                 limit: jest.fn().mockReturnValue({
                   then: jest.fn((fn: (r: unknown[]) => unknown) => fn([])),

@@ -379,6 +379,7 @@ describe('OutboundPreparationReader consolidation reservations', () => {
       channelOrderItemId: 'item',
       channelProductId: 'product',
       exchangeReturnLineId: null,
+      extraSendReason: null,
     };
     const select = jest
       .fn()

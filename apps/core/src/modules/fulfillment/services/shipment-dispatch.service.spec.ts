@@ -558,6 +558,8 @@ describe('ShipmentDispatchService', () => {
           channelOrderId: 'channel-order-1',
           channelOrderItemId: 'channel-item-1',
           channelProductId: 'channel-product-1',
+          exchangeReturnLineId: null,
+          extraSendReason: null,
           skuId: IDS.sku,
           qty: 2,
           fulfillmentOrderItemQty: 2,
