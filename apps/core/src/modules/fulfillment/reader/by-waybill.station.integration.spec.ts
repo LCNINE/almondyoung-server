@@ -20,7 +20,7 @@ describeIfDb('송장 스캔 — 스테이션 필드 (스펙 A5)', () => {
     return new ShipmentWaybillReader(dbService, assembleLabels(dbService).states);
   };
 
-  it('시작된 박스는 배송메모·줄별 배정·결품 버전을 싣는다', async () => {
+  it('시작된 박스는 줄별 배정·결품 버전을 싣고, 스냅샷에 배송메모가 있어도 응답에는 싣지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, sessionId } = await startedShortPickBox(tx, 0);
       const [before] = await tx.select().from(wmsTables.shipments).where(eq(wmsTables.shipments.id, box.shipmentId));
@@ -49,7 +49,7 @@ describeIfDb('송장 스캔 — 스테이션 필드 (스펙 A5)', () => {
 
       const found = await readerFor(tx).byTrackingNo(box.trackingNo);
 
-      expect(found.deliveryNote).toBe('문 앞');
+      expect(found).not.toHaveProperty('deliveryNote');
       expect(found.lines).toEqual([
         expect.objectContaining({
           shipmentLineId: box.shipmentLineId,
@@ -155,7 +155,7 @@ describeIfDb('송장 스캔 — 스테이션 필드 (스펙 A5)', () => {
       const found = await readerFor(tx).byTrackingNo(box.trackingNo);
       expect(found.lines.every((line) => line.allocations.length === 0)).toBe(true);
       expect(found.shortPickContext).toBeNull();
-      expect(found.deliveryNote).toBeNull();
+      expect(found).not.toHaveProperty('deliveryNote');
     });
   });
 });
