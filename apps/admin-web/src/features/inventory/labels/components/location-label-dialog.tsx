@@ -96,7 +96,7 @@ export function LocationLabelDialog(props: Props) {
   }
 
   // 오류·목록에서 사라짐은 남은 미리보기를 버린다 — 다시 고르고 새로 미리보기를 만든 뒤에만 찍는다.
-  // 배경 재조회(isFetching)는 잠깐 막기만 한다. 인쇄 창에서 돌아올 때 창 포커스 재조회로 결과 안내가 지워지지 않게.
+  // 다시 조회하는 동안(isFetching — 다시 열 때·재연결·자동 재시도)은 잠깐 막기만 하고, 끝나면 남은 미리보기를 그대로 쓴다.
   const rackInvalid =
     props.mode === 'rack' &&
     (racks.isError ||
