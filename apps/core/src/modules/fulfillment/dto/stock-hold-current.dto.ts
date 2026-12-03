@@ -8,14 +8,16 @@ export class StockHoldCurrentItemDto {
   @ApiProperty({ description: '#1542 배정 제외 여부. 기존 hold 등급만으로는 true가 되지 않는다' }) excluded: boolean;
   @ApiProperty({ enum: ['priority', 'normal', 'low', 'hold'], nullable: true })
   excludedPreviousTier: AllocationTier | null;
-  @ApiProperty({ nullable: true }) excludedReason: string | null;
+  @ApiProperty({ nullable: true, description: '자유입력 사유는 현재 상태 조회에서 기본 비노출(null)' })
+  excludedReason: string | null;
   @ApiProperty({ nullable: true }) excludedAt: string | null;
 }
 
 export class StockHoldCurrentOrderDto {
   @ApiProperty() id: string;
   @ApiProperty({ nullable: true, description: '현재 시각에 유효한 발송 보류 종료 시각' }) holdUntil: string | null;
-  @ApiProperty({ nullable: true }) holdReason: string | null;
+  @ApiProperty({ nullable: true, description: '자유입력 사유는 현재 상태 조회에서 기본 비노출(null)' })
+  holdReason: string | null;
   @ApiProperty({ nullable: true }) holdSetAt: string | null;
 }
 
