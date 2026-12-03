@@ -27,6 +27,7 @@ const mockMutateAsync = jest.fn<
 const mockRefetch = jest.fn<Promise<unknown>, []>();
 const mockInvalidate = jest.fn<Promise<void>, [unknown]>();
 let mockGroups: ConsolidationBoardGroup[] = [];
+let mockBoardState = { isFetching: false, isError: false };
 
 let mockParams = new URLSearchParams();
 const mockBoardWarehouse = jest.fn<void, [string]>();
@@ -57,7 +58,8 @@ jest.mock('@/lib/services/orders', () => ({
     {
       data: { groups: mockGroups },
       isLoading: false,
-      isError: false,
+      isFetching: mockBoardState.isFetching,
+      isError: mockBoardState.isError,
       error: null,
       refetch: mockRefetch,
     }
@@ -160,6 +162,7 @@ beforeEach(() => {
   mockInvalidate.mockResolvedValue(undefined);
   mockMutateAsync.mockResolvedValue(completedResponse());
   mockGroups = [];
+  mockBoardState = { isFetching: false, isError: false };
 });
 
 describe('묶음발송정리', () => {
@@ -234,39 +237,66 @@ describe('묶음발송정리', () => {
     expect(remove).toHaveBeenCalledWith('beforeunload', handler);
   });
 
-  it('묶은 뒤 보드를 다시 받을 때까지 다시 누를 수 없다', async () => {
-    let refetched: () => void = () => undefined;
+  it('보드를 다시 받는 중엔 누를 수 없다', () => {
+    mockBoardState = { isFetching: true, isError: false };
+    mockGroups = [todayGroup('g1')];
+    const { rerender } = render(<ConsolidationTemplate />);
 
-    mockRefetch.mockImplementationOnce(
-      () =>
-        new Promise((ok) => {
-          refetched = () => ok({ isError: false });
-        })
-    );
-    mockGroups = [todayGroup('g1'), todayGroup('g2')];
-    render(<ConsolidationTemplate />);
-    await userEvent.click(mergeButton());
-    await userEvent.click(await screen.findByRole('button', { name: '확인' }));
-
-    expect(mockMutateAsync).toHaveBeenCalledTimes(2);
     expect(mergeButton().hasAttribute('disabled')).toBe(true);
 
-    mockGroups = [todayGroup('g3')];
-    await act(async () => refetched());
+    mockBoardState = { isFetching: false, isError: false };
+    rerender(<ConsolidationTemplate />);
 
     expect(mergeButton().hasAttribute('disabled')).toBe(false);
-    expect(screen.getByText(/묶음 1개를 묶습니다/)).toBeTruthy();
   });
 
-  it('묶은 뒤 보드를 다시 받지 못하면 막힌 채 오류를 보인다', async () => {
-    mockRefetch.mockResolvedValueOnce({ isError: true });
+  it('보드를 받지 못하면 오류와 다시 불러오기를 보이고 받으면 풀린다', async () => {
+    mockBoardState = { isFetching: false, isError: true };
     mockGroups = [todayGroup('g1')];
-    render(<ConsolidationTemplate />);
-    await userEvent.click(mergeButton());
-    await userEvent.click(await screen.findByRole('button', { name: '확인' }));
+    const { rerender } = render(<ConsolidationTemplate />);
 
     expect(mergeButton().hasAttribute('disabled')).toBe(true);
     expect(screen.getByText('묶을 주문을 불러오지 못했습니다.')).toBeTruthy();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: '다시 불러오기' })
+    );
+
+    expect(mockRefetch).toHaveBeenCalledTimes(1);
+
+    mockBoardState = { isFetching: false, isError: false };
+    rerender(<ConsolidationTemplate />);
+
+    expect(mergeButton().hasAttribute('disabled')).toBe(false);
+    expect(screen.queryByRole('button', { name: '다시 불러오기' })).toBeNull();
+  });
+
+  it('다시 확인 중엔 진행 창을 닫아도 누를 수 없다', async () => {
+    let answered: () => void = () => undefined;
+
+    mockMutateAsync
+      .mockRejectedValueOnce(networkError())
+      .mockResolvedValueOnce(completedResponse())
+      .mockImplementationOnce(
+        () =>
+          new Promise((ok) => {
+            answered = () => ok(completedResponse());
+          })
+      );
+    mockGroups = [todayGroup('g1'), todayGroup('g2')];
+    render(<ConsolidationTemplate />);
+    await userEvent.click(mergeButton());
+    await screen.findByText('묶음정리 완료');
+    await userEvent.click(screen.getByRole('button', { name: '다시 확인' }));
+    await userEvent.click(screen.getByRole('button', { name: '확인' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(mergeButton().hasAttribute('disabled')).toBe(true);
+
+    mockGroups = [todayGroup('g3')];
+    await act(async () => answered());
+
+    expect(mergeButton().hasAttribute('disabled')).toBe(false);
   });
 
   it('묶을 게 없으면 버튼이 막힌다', () => {

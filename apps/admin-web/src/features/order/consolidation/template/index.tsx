@@ -90,10 +90,7 @@ export default function ConsolidationTemplate() {
   } | null>(null);
   const [results, setResults] = useState<BulkResult[]>([]);
   const [running, setRunning] = useState(false);
-  const [rechecking, setRechecking] = useState(false);
-  // 묶은 뒤 보드를 다시 받기 전에는 옛 목록으로 다시 묶지 않는다
-  const [refreshing, setRefreshing] = useState(false);
-  const [refreshFailed, setRefreshFailed] = useState(false);
+  const [rechecking, setRechecking] = useState(0);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [progressOpen, setProgressOpen] = useState(false);
 
@@ -128,25 +125,14 @@ export default function ConsolidationTemplate() {
 
   const send = (command: PendingCommand) => create.mutateAsync(command);
 
-  const refreshBoard = async () => {
-    setRefreshing(true);
-
-    try {
-      const next = await board.refetch();
-
-      setRefreshFailed(next.isError);
-    } catch {
-      setRefreshFailed(true);
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
   const reload = () =>
     Promise.all([
-      refreshBoard(),
+      board.refetch(),
       queryClient.invalidateQueries({ queryKey: ['sales-orders'] }),
     ]);
+
+  // 보드를 다시 받는 중이거나 받지 못했으면 옛 목록으로 묶지 않는다
+  const locked = running || rechecking > 0 || board.isFetching || board.isError;
 
   const mergeAll = async () => {
     const targets = plan.mergeable;
@@ -179,14 +165,14 @@ export default function ConsolidationTemplate() {
   };
 
   const recheck = async (result: BulkResult) => {
-    setRechecking(true);
+    setRechecking((count) => count + 1);
 
     try {
       const next = await retryUnconfirmed(result, send, mergeFailureMessage);
 
       setResults((current) => replaceResult(current, next));
     } finally {
-      setRechecking(false);
+      setRechecking((count) => count - 1);
       await reload();
     }
   };
@@ -195,7 +181,7 @@ export default function ConsolidationTemplate() {
     ? '창고를 선택해 주세요.'
     : board.isLoading
       ? '묶을 주문을 불러오고 있습니다.'
-      : board.isError || refreshFailed
+      : board.isError
         ? getServerDenyMessage(board.error, '묶을 주문을 불러오지 못했습니다.')
         : null;
 
@@ -292,20 +278,27 @@ export default function ConsolidationTemplate() {
               <button
                 type="button"
                 className={MERGE_BUTTON}
-                disabled={
-                  running ||
-                  refreshing ||
-                  refreshFailed ||
-                  plan.mergeable.length === 0
-                }
+                disabled={locked || plan.mergeable.length === 0}
                 onClick={mergeAll}
               >
                 묶음발송정리
               </button>
             </div>
           )}
-          <p className="text-center text-[#555]">
+          <p className="flex items-center justify-center gap-2 text-[#555]">
             {loadingText ?? planCountText(plan, orderDate)}
+            {board.isError && (
+              <button
+                type="button"
+                className={LIST_SMALL}
+                disabled={board.isFetching}
+                onClick={() => {
+                  board.refetch();
+                }}
+              >
+                다시 불러오기
+              </button>
+            )}
           </p>
         </section>
 
@@ -395,7 +388,7 @@ export default function ConsolidationTemplate() {
           total={progress.total}
           running={running}
           results={results}
-          canRetry={canCreate && !rechecking}
+          canRetry={canCreate && rechecking === 0}
           onRetry={recheck}
           onClose={() => setProgressOpen(false)}
         />
