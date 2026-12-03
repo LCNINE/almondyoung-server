@@ -283,7 +283,7 @@ export function PeopleCell({
       </div>
       {row.memberId ? (
         <a
-          href={`/users/${row.memberId}`}
+          href={`/customer-window/${row.memberId}`}
           target="_blank"
           rel="noreferrer"
           className={LIST_LINK}

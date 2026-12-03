@@ -18,6 +18,8 @@ import { AdminUsersListResponseDto } from './dto/admin-users-list.response.dto';
 import { GetUsersQueryDto } from './dto/get-users-query.dto';
 import { DateRangeQueryDto } from './dto/date-range-query.dto';
 import { UsersService } from './users.service';
+import { UsersBatchReader } from './users-batch.reader';
+import { UsersBatchQueryDto } from './dto/users-batch-query.dto';
 import { UserConsent } from '../../consents/types/consent.type';
 import { ServedTenantData } from '../../../tenancy/served-tenant.guard';
 
@@ -26,7 +28,10 @@ import { ServedTenantData } from '../../../tenancy/served-tenant.guard';
 @ServedTenantData()
 @Controller('admin/users')
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly usersBatch: UsersBatchReader,
+  ) {}
 
   @PiiResponse({
     fields: { 'data[].username': 'name', 'data[].email': 'email', 'data[].phoneNumber': 'phone' },
@@ -45,6 +50,17 @@ export class UsersController {
   })
   async getUsers(@Query() query: GetUsersQueryDto) {
     return await this.usersService.getUsers(query);
+  }
+
+  @PiiResponse({
+    fields: { 'users[].username': 'name', 'users[].email': 'email', 'users[].phoneNumber': 'phone' },
+    subjects: [{ path: 'users[].id', type: 'user' }],
+  })
+  @RequirePermission('customer.profile.read')
+  @Get('batch')
+  @ApiOperation({ summary: '고른 회원 여러 명(최대 100명)의 이름·아이디·연락처' })
+  async getUsersBatch(@Query() query: UsersBatchQueryDto) {
+    return { users: await this.usersBatch.byIds(query.ids) };
   }
 
   @RequirePermission('customer.profile.read')

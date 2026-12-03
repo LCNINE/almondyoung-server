@@ -69,7 +69,7 @@ import {
   manualOrderConflictError,
 } from '../manual-order-input/manual-order-conflict';
 import { salesOrderListOrder, salesOrderListWhere } from './sales-order-list-filter';
-import { ChannelCancelRequestReader } from '../channel-cancel-request/channel-cancel-request.reader';
+import { SalesOrderDetailExtrasReader } from './sales-order-detail-extras.reader';
 import { toCancelRequestView } from '../channel-cancel-request/channel-cancel-request.types';
 import { buildDailyOrderStatusSeries, DailyOrderStatusPoint } from '../utils/daily-order-status';
 import { orderFulfillmentPhaseSql, type OrderShipmentPhase } from '../line-quantities/order-fulfillment-phase.sql';
@@ -97,7 +97,7 @@ import type { CancellationEffect } from '../cancellation-record/cancellation-lin
 import { recordSalesOrderCancellation } from '../cancellation-record/record-cancellation';
 import { FULFILLMENT_SYSTEM_ACTOR } from '../../../platform/auth/system-actor';
 import { isCustomerRequestReason } from '../../fulfillment/shipment/shipment-operation-reasons';
-import { hasCancelWaitingBoxSql, loadPendingCancellations } from '../../fulfillment/reader/pending-cancellations';
+import { hasCancelWaitingBoxSql } from '../../fulfillment/reader/pending-cancellations';
 
 type SalesOrderLineInsert = InferInsertModel<typeof wmsTables.salesOrderLines>;
 type BusinessLinkInsert = InferInsertModel<typeof wmsTables.businessLinks>;
@@ -737,9 +737,10 @@ export class SalesOrdersService {
     const fulfillmentOrder = foRow ? { id: foRow.id, status: foRow.status } : undefined;
     const { links: businessLinks, context } = await this.loadBusinessTimelineLinks(id, db);
     // 리더는 상태가 없다 — 생성자에 넣으면 이 서비스를 위치 인자로 만드는 통합 스펙이 깨진다
-    const cancelRequestRow = await new ChannelCancelRequestReader().latestFor(id, db);
+    const extras = new SalesOrderDetailExtrasReader();
+    const cancelRequestRow = (await extras.cancelRequests([id], db)).get(id) ?? null;
     const warehouseCancelPending = foRow?.hasCancelWaitingBox
-      ? await this.loadWarehouseCancelPending(id, db)
+      ? await extras.warehouseCancelPending([id], db)
       : new Map<string, number>();
     const vendorNames = await manualVendorNames(db, [order]);
     return {
@@ -759,34 +760,6 @@ export class SalesOrdersService {
       // 채널 주문 취소 요청(#1016 35번) — admin-web 이 «취소 요청됨»·«취소 실패»를 그린다
       cancelRequest: cancelRequestRow ? toCancelRequestView(cancelRequestRow) : null,
     };
-  }
-
-  /** 판매 줄별로, 이 주문의 상자가 현장에서 빠지기를 기다리는 취소 수량 */
-  private async loadWarehouseCancelPending(salesOrderId: string, db: DbTx | WmsDb): Promise<Map<string, number>> {
-    const waiting = await db
-      .select({ shipmentId: wmsTables.shipments.id })
-      .from(wmsTables.shipments)
-      .innerJoin(wmsTables.shipmentLines, eq(wmsTables.shipmentLines.shipmentId, wmsTables.shipments.id))
-      .innerJoin(
-        wmsTables.fulfillmentOrderItems,
-        eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
-      )
-      .where(
-        and(
-          eq(wmsTables.fulfillmentOrderItems.salesOrderId, salesOrderId),
-          eq(wmsTables.shipments.status, 'recovery_required'),
-          eq(wmsTables.shipments.recoveryCode, 'CANCEL_REPLAN_PENDING'),
-        ),
-      );
-    const qtyByLine = new Map<string, number>();
-    const pending = await loadPendingCancellations(db, [...new Set(waiting.map((row) => row.shipmentId))]);
-    for (const cancellation of pending.values()) {
-      for (const line of cancellation.lines) {
-        if (!line.salesOrderLineId) continue;
-        qtyByLine.set(line.salesOrderLineId, (qtyByLine.get(line.salesOrderLineId) ?? 0) + line.qty);
-      }
-    }
-    return qtyByLine;
   }
 
   async createBusinessLink(id: string, dto: CreateBusinessLinkDto, tx?: DbTx) {
@@ -832,8 +805,10 @@ export class SalesOrdersService {
         occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : new Date(),
       };
 
-      const [businessLink] = await trx.insert(wmsTables.businessLinks)
-        .values({ ...values, createdAt: sql`clock_timestamp()` }).returning();
+      const [businessLink] = await trx
+        .insert(wmsTables.businessLinks)
+        .values({ ...values, createdAt: sql`clock_timestamp()` })
+        .returning();
       const context = await this.loadBusinessTimelineContext(id, trx);
       if (sourceBelongsToTimeline) {
         this.collectTimelineCsCaseId(context, source.type, source.id);

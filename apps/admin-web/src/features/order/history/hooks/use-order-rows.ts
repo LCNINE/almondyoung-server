@@ -4,7 +4,13 @@ import { useMemo } from 'react';
 import { customerApi, orders } from '@/lib/api/domains';
 import { useVariantsBatch } from '@/lib/services/products';
 import type { SalesOrdersQuery } from '@/lib/types/dto/orders';
-import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import {
+  useQuery,
+  useQueryClient,
+  keepPreviousData,
+} from '@tanstack/react-query';
+import { workViewKey } from '@/lib/services/orders/order-work-view';
+import type { OrderWork } from '@/lib/api/domains/orders/order-work-view.client';
 import {
   toDigitalLinePhase,
   toShipmentPhase,
@@ -145,13 +151,28 @@ export function useSalesOrderRows(
 ) {
   const { orderIds: pickedIds, ...listParams } = query;
 
+  const queryClient = useQueryClient();
+
   // 1) 목록 (서버 페이지네이션 — 필터·페이지 모두 백엔드가 처리, 한 페이지 = 주문 ≤ limit)
+  // 목록 갈래는 상세 전용 값과 상자 정보를 같은 응답에 받는다. 고른 주문 갈래(나누기 창)는 주문 몇 건뿐이라 상세를 주문마다 읽는다.
   const listQuery = useQuery({
     queryKey: ['sales-orders', 'list-view', query],
     enabled: pickedIds === undefined || pickedIds.length > 0,
     queryFn: async () => {
       if (pickedIds === undefined) {
-        return orders.salesOrders.getSalesOrders(listParams);
+        const res = await orders.salesOrders.getSalesOrders({
+          ...listParams,
+          include: 'detail,work',
+        });
+
+        if (res.works) {
+          queryClient.setQueryData(
+            workViewKey(res.data.map((o) => o.id)),
+            res.works
+          );
+        }
+
+        return res;
       }
 
       const data = await Promise.all(
@@ -169,41 +190,16 @@ export function useSalesOrderRows(
     staleTime: 30 * 1000,
     // 재조회 중에도 이전 결과를 유지 → 빈 화면/스켈레톤 깜빡임 방지
     placeholderData: keepPreviousData,
-  });
-
-  // 2) 상세 병렬 — 현재 페이지의 모든 주문 (페이지가 이미 ≤ limit 이므로 캡 불필요)
-  const listOrderIds: string[] =
-    listQuery.data?.data.map((i: any) => i.id) ?? [];
-  const orderIds = listOrderIds;
-  const detailQueries = useQuery({
-    queryKey: ['sales-orders', 'details', orderIds],
-    enabled: orderIds.length > 0,
-    staleTime: 30 * 1000,
-    // 페이지 이동으로 대상 주문이 바뀌어도 이전 enrichment 를 유지 (테이블 깜빡임 방지)
-    placeholderData: keepPreviousData,
     // 막 시작한 채널 취소 정산의 결과(거절·완료)는 응답 몇 초 뒤 따로 온다 — 그 결과가 올 때까지(최대 2분) 3초마다 다시 읽는다.
-    refetchInterval: (query) =>
-      awaitsSettlementResult(query.state.data ?? [], Date.now()) ? 3000 : false,
-    queryFn: async () => {
-      if (!orderIds.length) return [];
-      const details = await Promise.all(
-        orderIds.map((id: string) =>
-          orders.salesOrders.getSalesOrder(id).catch(() => null)
-        )
-      );
-      return details;
-    },
+    refetchInterval: (q) =>
+      awaitsSettlementResult(q.state.data?.data ?? [], Date.now())
+        ? 3000
+        : false,
   });
 
-  // 3) Variant 맵 (옵션 표시용)
+  // 2) Variant 맵 (옵션 표시용)
   // 주문 라인에는 옵션 정보가 없고 PIM Variant 에만 있으므로 variantId 로 batch 조회한다.
   const allVariantIds = new Set<string>();
-  detailQueries.data?.forEach((detail) => {
-    detail?.lines?.forEach((item: any) => {
-      if (item?.variantId) allVariantIds.add(item.variantId);
-    });
-  });
-  // 개별 상세조회 실패(reject) 시 목록 응답의 lines 로 폴백하므로 그 variantId 도 포함
   listQuery.data?.data?.forEach((li: any) => {
     li?.lines?.forEach((item: any) => {
       if (item?.variantId) allVariantIds.add(item.variantId);
@@ -211,45 +207,35 @@ export function useSalesOrderRows(
   });
   const variantMapQuery = useVariantsBatch(Array.from(allVariantIds), true);
 
-  // 4) 사용자 맵
+  // 3) 사용자 맵
   const allCustomerIds = new Set<string>();
   listQuery.data?.data?.forEach((li: any) => {
     if (li?.customerId) allCustomerIds.add(li.customerId);
   });
-  detailQueries.data?.forEach((d: any) => {
-    if (d?.customerId) allCustomerIds.add(d.customerId);
-  });
   const userIds = Array.from(allCustomerIds);
 
   // 배송지 이름과 회원 이름이 다른 주문이 흔해서, 주문 행에서 회원을 바로 식별할 수 있어야 한다.
-  // 이미 돌던 조회(username/phone)와 «같은 응답»에 loginId·email 이 들어 있으므로 요청은 늘지 않는다.
   const userMapQuery = useQuery({
     queryKey: ['users', 'basic-map', [...userIds].sort().join(',')],
     enabled: userIds.length > 0,
     staleTime: 60 * 1000,
     queryFn: async () => {
-      if (!userIds.length) return {} as Record<string, MemberInfo>;
-      const results = await Promise.all(
-        userIds.map(async (uid) => {
-          try {
-            const user = await customerApi.getCustomerById(uid);
-            return [
-              uid,
-              {
-                username: user.username ?? undefined,
-                loginId: user.loginId ?? undefined,
-                email: user.email ?? undefined,
-                phone: user.profile?.phoneNumber ?? undefined,
-              },
-            ] as const;
-          } catch {
-            // 조회 실패는 «회원이 없다» 가 아니다 — 아이디를 지어내지 않고 비워 둔 채 넘긴다.
-            return [uid, {} as MemberInfo] as const;
-          }
-        })
-      );
       const map: Record<string, MemberInfo> = {};
-      results.forEach(([id, info]) => (map[id] = info));
+
+      try {
+        const users = await customerApi.getCustomersByIds(userIds);
+        users.forEach((user) => {
+          map[user.id] = {
+            username: user.username ?? undefined,
+            loginId: user.loginId ?? undefined,
+            email: user.email ?? undefined,
+            phone: user.phoneNumber ?? undefined,
+          };
+        });
+      } catch {
+        // 조회 실패는 «회원이 없다» 가 아니다 — 아이디를 지어내지 않고 비워 둔 채 넘긴다.
+      }
+
       return map;
     },
   });
@@ -261,12 +247,12 @@ export function useSalesOrderRows(
   } => {
     if (!listQuery.data) return { items: [], total: 0 };
 
-    // 페이지·검색을 바꾸는 동안 보이는 상세는 앞 조회의 값이라 메모를 고칠 근거가 아니다
-    const detailsAreCurrent = !detailQueries.isPlaceholderData;
-    const detailMap = new Map<string, any>();
-    detailQueries.data?.forEach((d: any) => {
-      if (d?.id) detailMap.set(d.id, d);
-    });
+    // 페이지·검색을 바꾸는 동안 보이는 목록은 앞 조회의 값이라 메모를 고칠 근거가 아니다
+    const listIsCurrent = !listQuery.isPlaceholderData;
+    const works = (listQuery.data as { works?: OrderWork[] }).works ?? [];
+    const foByOrder = new Map(
+      works.map((w) => [w.salesOrderId, w.fulfillmentOrderId])
+    );
 
     // useVariantsBatch 의 select 가 Map<variantId, BatchVariantInfo> 로 반환한다.
     const variantMap = variantMapQuery.data ?? new Map();
@@ -275,7 +261,8 @@ export function useSalesOrderRows(
     const lineRows: OrderLineRow[] = [];
 
     listQuery.data.data.forEach((listItem: any) => {
-      const detail = detailMap.get(listItem.id);
+      // 목록 항목이 상세에서 쓰던 값을 모두 싣는다(include=detail). 고른 주문 갈래는 상세 그 자체다.
+      const detail = listItem;
       const customerId = detail?.customerId ?? listItem.customerId;
       const userInfo = customerId ? userMap[customerId] : undefined;
 
@@ -324,13 +311,8 @@ export function useSalesOrderRows(
             undefined)
           : undefined;
 
-      // 상세조회 실패/미도착 시 목록 응답의 lines 로 폴백한다.
-      // (목록 엔드포인트가 이미 lines[productName/quantity/금액]을 반환함 → "상품 정보 없음" 방지)
-      const lines: any[] = detail?.lines?.length
-        ? detail.lines
-        : (listItem.lines ?? []);
+      const lines: any[] = listItem.lines ?? [];
 
-      // 목록·상세 둘 다 같은 값을 싣지만, 상세가 더 최신일 수 있어 상세를 우선한다.
       const shipmentPhase = toShipmentPhase(
         detail?.shipmentPhase ?? listItem.shipmentPhase
       );
@@ -358,7 +340,9 @@ export function useSalesOrderRows(
           needsBalanceReconciliation: refundNeedsBalanceReconciliation,
           lineIds: refundLineIds,
         } = idx === 0
-          ? refundOfTimeline(detail?.businessTimeline ?? [])
+          ? refundOfTimeline(
+              detail?.refundLinks ?? detail?.businessTimeline ?? []
+            )
           : {
               refundStatus: undefined,
               refundLinkId: undefined,
@@ -402,7 +386,7 @@ export function useSalesOrderRows(
           shippingFee: detail?.shippingFee ?? listItem.shippingFee ?? 0,
           orderStatus: listItem.status,
           memo: detail?.memo,
-          memoLoaded: detail != null && detailsAreCurrent,
+          memoLoaded: listIsCurrent,
           workLogs: detail?.workLogs ?? [],
 
           variantId: line.variantId,
@@ -419,7 +403,10 @@ export function useSalesOrderRows(
           warehouseCancelPendingQty: Number(
             line.warehouseCancelPendingQty ?? 0
           ),
-          fulfillmentOrderId: detail?.fulfillmentOrder?.id ?? undefined,
+          fulfillmentOrderId:
+            detail?.fulfillmentOrder?.id ??
+            foByOrder.get(listItem.id) ??
+            undefined,
           unitPrice: line.unitPrice ?? undefined,
           totalPrice: line.totalPrice ?? undefined,
           // 주문 라인에는 이미지가 없어 PIM Variant(마스터 썸네일)에서 가져온다. (products-list 와 동일 소스)
@@ -487,7 +474,7 @@ export function useSalesOrderRows(
           shippingFee: 0,
           orderStatus: listItem.status,
           memo: detail?.memo,
-          memoLoaded: detail != null && detailsAreCurrent,
+          memoLoaded: listIsCurrent,
           workLogs: [],
           variantId: '',
           productName: '(상품 정보 없음)',
@@ -515,8 +502,7 @@ export function useSalesOrderRows(
     return { items: lineRows, total };
   }, [
     listQuery.data,
-    detailQueries.data,
-    detailQueries.isPlaceholderData,
+    listQuery.isPlaceholderData,
     variantMapQuery.data,
     variantMapQuery.isLoading,
     userMapQuery.data,
@@ -539,22 +525,15 @@ export function useSalesOrderRows(
     refetchList: () => listQuery.refetch(),
     isLoading:
       listQuery.isLoading ||
-      detailQueries.isLoading ||
       variantMapQuery.isLoading ||
       userMapQuery.isLoading,
     isFetching:
       listQuery.isFetching ||
-      detailQueries.isFetching ||
       variantMapQuery.isFetching ||
       userMapQuery.isFetching,
-    error:
-      listQuery.error ||
-      detailQueries.error ||
-      variantMapQuery.error ||
-      userMapQuery.error,
+    error: listQuery.error || variantMapQuery.error || userMapQuery.error,
     refetch: () => {
       listQuery.refetch();
-      detailQueries.refetch();
       variantMapQuery.refetch();
       userMapQuery.refetch();
     },

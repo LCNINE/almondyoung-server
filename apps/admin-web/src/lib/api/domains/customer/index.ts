@@ -16,6 +16,14 @@ import {
 } from '@/lib/types/dto/customers';
 import { client } from '../../client';
 
+export interface CustomerBasic {
+  id: string;
+  username: string | null;
+  loginId: string | null;
+  email: string | null;
+  phoneNumber: string | null;
+}
+
 export const customerApi = {
   // 사용자들 조회
   getCustomers: async (): Promise<User[]> => {
@@ -48,6 +56,24 @@ export const customerApi = {
       `${USER_SERVICE_BASE_URL}/admin/users/${id}`
     );
     return response.data;
+  },
+
+  // 고른 회원 여러 명의 이름·아이디·연락처 (서버는 한 번에 100명까지 받는다)
+  getCustomersByIds: async (ids: string[]): Promise<CustomerBasic[]> => {
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      chunks.push(ids.slice(i, i + 100));
+    }
+
+    const pages = await Promise.all(
+      chunks.map((chunk) =>
+        client.get<{ users: CustomerBasic[] }>(
+          `${USER_SERVICE_BASE_URL}/admin/users/batch?ids=${chunk.map(encodeURIComponent).join(',')}`
+        )
+      )
+    );
+
+    return pages.flatMap((res) => res.data.users);
   },
 
   // 이메일로 사용자 찾기
