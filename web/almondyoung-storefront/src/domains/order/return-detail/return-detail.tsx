@@ -7,6 +7,7 @@ import type {
 import { buildAddressLine } from "@/lib/utils/address-line"
 import { DATE_FORMATS, formatDate } from "@/lib/utils/format-date"
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
+import { getVariantOptionLabel } from "@/lib/utils/variant-option-label"
 import type { HttpTypes } from "@medusajs/types"
 import { getFormatter, getTranslations } from "next-intl/server"
 import type { ReactNode } from "react"
@@ -127,6 +128,7 @@ export default async function ReturnDetail({
 
   const productRows = ret.items.map((returned) => {
     const item = itemsById.get(returned.itemId)
+    const optionLabel = getVariantOptionLabel(item?.variant, item?.variant_title)
     const amount = item
       ? returnedAmount(
           originalLineTotal(item),
@@ -150,9 +152,9 @@ export default async function ReturnDetail({
             <p className="text-foreground font-medium">
               {item?.title ?? t("unknownItem")}
             </p>
-            {item?.variant_title && item.variant_title !== "Default" && (
+            {optionLabel && (
               <p className="text-muted-foreground text-xs">
-                {item.variant_title}
+                {optionLabel}
               </p>
             )}
           </div>

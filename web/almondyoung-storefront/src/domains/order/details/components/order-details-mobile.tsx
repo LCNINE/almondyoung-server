@@ -1,6 +1,7 @@
 "use client"
 
 import { orderLineQuantityDiscount } from "@/lib/utils/quantity-discount"
+import { getVariantOptionLabel } from "@/lib/utils/variant-option-label"
 import { cartRequiresShipping } from "@/lib/api/medusa/shipping-method-policy"
 import { buildAddressLine } from "@/lib/utils/address-line"
 import {
@@ -391,7 +392,7 @@ export const OrderDetailsMobile = ({
               items={(order.items ?? []).map((i) => ({
                 id: i.id,
                 title: i.title,
-                variantTitle: i.variant?.title ?? null,
+                variantTitle: getVariantOptionLabel(i.variant, i.variant_title),
               }))}
             />
           </div>
