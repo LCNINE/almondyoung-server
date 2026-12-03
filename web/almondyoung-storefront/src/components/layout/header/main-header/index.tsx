@@ -7,6 +7,8 @@ import LocalizedClientLink from "@/components/shared/localized-client-link"
 import { HomeQuickLinks } from "@/domains/home/components/quick-links"
 import { listMenuCategoriesCached } from "@/lib/data/category"
 import { getTranslations } from "next-intl/server"
+import Image from "next/image"
+import { SHOP_PROMO_BADGE_URL } from "../header-links"
 import { Logo } from "./logo"
 import { AccountMenu } from "./user-actions"
 import { MobileAuthLinks, UserInfo } from "./user-info"
@@ -99,8 +101,15 @@ export async function MainHeader() {
                   </div>
                   <LocalizedClientLink
                     href="/almond-template/landing"
-                    className="flex h-8 shrink-0 items-center rounded-full bg-white px-3 text-[16px] leading-none font-black text-black shadow-sm transition-opacity hover:opacity-90"
+                    className="flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-white pr-3 pl-1 text-[16px] leading-none font-black text-black shadow-sm transition-opacity hover:opacity-90"
                   >
+                    <Image
+                      src={SHOP_PROMO_BADGE_URL}
+                      alt=""
+                      width={24}
+                      height={24}
+                      className="rounded-full"
+                    />
                     {t("almondTemplateWord")}
                   </LocalizedClientLink>
                 </div>

@@ -10,6 +10,7 @@ export const BEAUTY_EXAM_IMAGE_URL = "/images/miyong-pilgi-logo.png"
 export const BEAUTYTOP_HREF = "/beautytop"
 export const ALMOND_TEMPLATE_HREF = "/almond-template/landing"
 export const ALMOND_TEMPLATE_IMAGE_URL = "/images/shop-promo-icon.png"
+export const SHOP_PROMO_BADGE_URL = "/images/shop-promo-badge.png"
 export const MEMBERSHIP_HALL_HREF = "/membership-hall"
 
 // 라이브와 같은 원래 색 아이콘. 바꾸면 버전을 올려 캐시를 끊는다
