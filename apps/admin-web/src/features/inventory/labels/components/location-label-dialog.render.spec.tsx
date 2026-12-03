@@ -96,10 +96,13 @@ beforeEach(() => {
     ...rackState,
     refetch,
   }));
-  (useLocationLabelImages as jest.Mock).mockReturnValue({
-    mutateAsync,
-    isPending: false,
-  });
+  jest.mocked(useLocationLabelImages).mockImplementation(
+    () =>
+      ({
+        mutateAsync,
+        isPending: false,
+      }) as unknown as ReturnType<typeof useLocationLabelImages>
+  );
   mutateAsync.mockResolvedValue({
     format: 'png',
     data: '',
