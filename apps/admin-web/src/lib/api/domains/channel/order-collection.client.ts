@@ -19,7 +19,7 @@ export interface OrderCollectionStatus {
 }
 
 export type OrderCollectionStartedBy =
-  | { kind: 'user'; name: string }
+  | { kind: 'user'; name?: string }
   | { kind: 'cron' };
 
 export interface OrderCollectionRunResult {

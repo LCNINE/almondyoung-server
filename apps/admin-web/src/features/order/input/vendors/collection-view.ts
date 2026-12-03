@@ -119,11 +119,13 @@ export function pullBusyText(busy: PullBusy): {
 } {
   const name = CHANNEL[busy.channel] ?? busy.channel;
   const body =
-    busy.startedBy?.kind === 'user'
+    busy.startedBy?.kind === 'user' && busy.startedBy.name
       ? `${busy.startedBy.name}님이 ${name} 주문을 가져오고 있어요.`
-      : busy.startedBy?.kind === 'cron'
-        ? `자동 수집이 ${name} 주문을 가져오고 있어요.`
-        : `${name} 주문을 이미 가져오고 있어요.`;
+      : busy.startedBy?.kind === 'user'
+        ? `이름을 확인할 수 없는 담당자가 ${name} 주문을 가져오고 있어요.`
+        : busy.startedBy?.kind === 'cron'
+          ? `자동 수집이 ${name} 주문을 가져오고 있어요.`
+          : `${name} 주문을 이미 가져오고 있어요.`;
 
   return {
     body,
