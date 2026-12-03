@@ -13,7 +13,10 @@ import {
 } from '../../core/hardware/print/labelPrinter';
 import { PrinterFailureDetail } from '../../core/hardware/print/PrinterFailureDetail';
 import { useSkuDetail } from '../inventory/useSkuDetail';
-import { labelSkipReasonText } from '@packages/domain-types/inventory-label';
+import {
+  LABEL_MAX_COPIES,
+  labelSkipReasonText,
+} from '@packages/domain-types/inventory-label';
 import { fetchSkuLabels, type LabelBatch, type SkuLabelSize } from './labelApi';
 import { SKU_LABEL_SIZE_KEY, usePrintLabels, type PrintResult } from './usePrintLabels';
 
@@ -21,7 +24,6 @@ const SIZES: { value: SkuLabelSize; text: string }[] = [
   { value: '30x10', text: '1×3' },
   { value: '50x30', text: '3×5' },
 ];
-const MAX_COPIES = 200;
 
 function readSize(prefs: DevicePrefs): SkuLabelSize {
   return prefs.get(SKU_LABEL_SIZE_KEY) === '30x10' ? '30x10' : '50x30';
@@ -54,7 +56,8 @@ export function SkuLabelPrintPanel({
   const barcodes = detail.data?.barcodes ?? [];
   const shown = (barcodes.find((b) => b.isPrimary) ?? barcodes[0])?.barcode;
   const count = Number(copies);
-  const validCopies = Number.isInteger(count) && count >= 1 && count <= MAX_COPIES;
+  const validCopies =
+    Number.isInteger(count) && count >= 1 && count <= LABEL_MAX_COPIES;
 
   const pick = (next: SkuLabelSize) => {
     setSize(next);
@@ -104,7 +107,7 @@ export function SkuLabelPrintPanel({
           <input
             type="number"
             min={1}
-            max={MAX_COPIES}
+            max={LABEL_MAX_COPIES}
             inputMode="numeric"
             className="w-20 rounded border px-2 py-1.5"
             value={copies}

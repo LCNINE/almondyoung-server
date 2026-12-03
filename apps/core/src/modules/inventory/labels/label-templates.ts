@@ -7,11 +7,10 @@ import {
 import { planCode128 } from '../../../platform/label/code128';
 import { svgDocument, text, wrapLines } from '../../../platform/label/svg-elements';
 import { fitSizePt, fitText } from '../../../platform/label/svg-text';
-import type { LabelSkipReason } from '@packages/domain-types';
+import type { LabelSkipReason, SkuLabelSize } from '@packages/domain-types';
 
-/** 라벨을 못 그린 사유는 웹·물류앱과 같은 원본을 쓴다. */
-export type { LabelSkipReason };
-export type SkuLabelSize = '30x10' | '50x30';
+/** 라벨을 못 그린 사유·SKU 라벨 크기는 웹·물류앱과 같은 원본을 쓴다. */
+export type { LabelSkipReason, SkuLabelSize };
 export type Rendered = { ok: true; spec: LabelSpec } | { ok: false; reason: LabelSkipReason };
 
 /** 막대 폭 바닥(dot). 이보다 좁으면 스캐너가 못 읽는다. */
