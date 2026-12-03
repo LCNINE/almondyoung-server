@@ -318,7 +318,7 @@ export function OrderInputDialog({
             <Box>
               {row.memberId ? (
                 <a
-                  href={`/users/${row.memberId}`}
+                  href={`/customer-window/${row.memberId}`}
                   target="_blank"
                   rel="noreferrer"
                   className="text-[#1d4f91] hover:underline"

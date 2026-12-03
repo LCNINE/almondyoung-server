@@ -95,7 +95,7 @@ function BasicInfoContent({ intentId }: { intentId: string }) {
       <KVRow label="사용자">
         {data.userId ? (
           <Link
-            href={`/users/${data.userId}`}
+            href={`/customer-window/${data.userId}`}
             className="font-mono text-xs text-blue-600 hover:underline"
           >
             {data.userId}

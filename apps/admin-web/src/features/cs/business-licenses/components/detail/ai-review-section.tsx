@@ -145,7 +145,7 @@ function DuplicateOwnerTarget({
   return (
     <div className="space-y-0.5">
       <Link
-        href={`/users/${duplicateOf.userId}`}
+        href={`/customer-window/${duplicateOf.userId}`}
         className="inline-flex items-center gap-0.5 font-medium text-blue-600 hover:underline"
       >
         {duplicateOf.userName ?? '-'} · {duplicateOf.email ?? '-'}
