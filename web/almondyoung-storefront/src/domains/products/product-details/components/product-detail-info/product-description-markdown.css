@@ -35,7 +35,7 @@
   content: none;
 }
 
-.pd-markdown > h2:first-of-type {
+.pd-markdown > h2:first-of-type:has(+ ul) {
   margin: 48px 0 16px;
   font-size: 20px;
   text-align: center;
@@ -170,7 +170,7 @@
     font-size: 18px;
   }
 
-  .pd-markdown > h2:first-of-type {
+  .pd-markdown > h2:first-of-type:has(+ ul) {
     margin-top: 56px;
     font-size: 22px;
   }
