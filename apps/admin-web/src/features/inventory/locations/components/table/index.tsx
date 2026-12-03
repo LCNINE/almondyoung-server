@@ -148,9 +148,13 @@ export function LocationsTable({ warehouseId }: Props) {
         count={total}
         pageSize={PAGE_SIZE}
         filters={filters}
+        search
+        searchPlaceholder="로케이션 코드 검색"
+        searchSubmitOnEnter
         noRecords={{
-          message:
-            '로케이션이 없습니다. 창고를 선택하거나 열/랙을 먼저 생성하세요.',
+          message: query.search
+            ? `'${query.search}' 코드의 로케이션을 찾지 못했어요. 바코드를 다시 찍거나 선택한 창고를 확인하세요.`
+            : '로케이션이 없습니다. 창고를 선택하거나 열/랙을 먼저 생성하세요.',
         }}
       />
 
