@@ -230,3 +230,55 @@ describe('consignment waybill handover migration review', () => {
     );
   });
 });
+
+describe('extra send line columns migration review', () => {
+  const timestamp = 1796259923507;
+  const hash = '486d5ccd646df2b60fec7d45b60aa2131c8c9b8bbd677130fc5130754300f9c7';
+  const migration = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === timestamp,
+  )!;
+
+  it('allows only two nullable columns, a self foreign key, a partial index, and a CHECK in live Core', () => {
+    expect(migration).toBeDefined();
+    expect(migration.hash).toBe(hash);
+    expect(migration.sql).toHaveLength(5);
+
+    const statements = migration.sql.map((statement) => statement.trim());
+    expect(
+      statements.slice(0, 2).every((statement) => /^ALTER TABLE "sales_order_lines" ADD COLUMN/.test(statement)),
+    ).toBe(true);
+    expect(statements.slice(0, 2).every((statement) => !/DEFAULT|NOT NULL/i.test(statement))).toBe(true);
+    expect(statements[2]).toContain('FOREIGN KEY ("resend_of_line_id") REFERENCES "public"."sales_order_lines"("id")');
+    expect(statements[3]).toMatch(/^CREATE INDEX "idx_sales_order_lines_resend_of"/);
+    expect(statements[4]).toContain('ADD CONSTRAINT "ck_sales_order_lines_extra_send" CHECK');
+    expect(statements.join(' ')).not.toMatch(/\b(DROP|TRUNCATE|DELETE FROM|UPDATE [^;]+ SET)\b/i);
+    expect(() => assertAdditiveMigrations([migration], liveCore)).not.toThrow();
+  });
+
+  it.each([
+    undefined,
+    { ...liveCore, stage: 'demo' },
+    { ...liveCore, deployment: 'lcnine-auth' },
+    { ...liveCore, service: 'analytics' },
+  ])('keeps other contexts behind maintenance review: %j', (context) => {
+    expect(() => assertAdditiveMigrations([migration], context)).toThrow('maintenance review');
+  });
+
+  it('keeps changed SQL, hash, timestamp, and later unsafe migrations blocked', () => {
+    const changedSql = `${migration.sql.join('--> statement-breakpoint')}\nDELETE FROM sales_order_lines;`;
+    const changed = {
+      ...migration,
+      sql: changedSql.split('--> statement-breakpoint'),
+      hash: createHash('sha256').update(changedSql).digest('hex'),
+    };
+
+    expect(() => assertAdditiveMigrations([changed], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, hash: 'changed' }], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, folderMillis: timestamp + 1 }], liveCore)).toThrow(
+      'maintenance review',
+    );
+    expect(() => assertAdditiveMigrations([migration, file(timestamp + 1, 'DELETE FROM orders;')], liveCore)).toThrow(
+      String(timestamp + 1),
+    );
+  });
+});
