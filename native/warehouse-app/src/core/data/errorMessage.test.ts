@@ -210,9 +210,42 @@ describe('po-receive 문맥', () => {
 });
 
 describe('outbound 문맥', () => {
-  it('출고 문맥의 403 은 강제출고 권한 안내를 준다', () => {
+  it('출고 문맥의 강제출고 403 은 서버가 준 강제출고 권한 이름으로 안내한다', () => {
+    const denied = new ApiError(
+      'POST /shipments/s-1/simple-outbound-forces → 403',
+      403,
+      'FORBIDDEN',
+      undefined,
+      undefined,
+      ['fulfillment.dispatch.force', 'fulfillment.dispatch.station_force']
+    );
+
+    expect(errorMessage(denied, 'outbound')).toBe(
+      '이 작업에는 ‘강제 출고’ 또는 ‘스테이션 강제 출고’ 권한이 필요해요. 관리자에게 권한을 요청해 주세요.'
+    );
+  });
+
+  it('출고 문맥이라도 강제출고가 아닌 403(배치 시작)은 강제출고 권한이라고 안내하지 않는다', () => {
+    const denied = new ApiError(
+      'POST /picking/v2/starts → 403',
+      403,
+      'FORBIDDEN',
+      undefined,
+      undefined,
+      ['fulfillment.warehouse.operate']
+    );
+
+    const message = errorMessage(denied, 'outbound');
+
+    expect(message).toBe(
+      '이 작업에는 ‘출고 현장 작업’ 권한이 필요해요. 관리자에게 권한을 요청해 주세요.'
+    );
+    expect(message).not.toContain('강제');
+  });
+
+  it('출고 문맥의 403 이 요구 권한을 주지 않으면 일반 권한 안내로 간다', () => {
     expect(errorMessage(new Error('POST /x → 403'), 'outbound')).toBe(
-      '강제출고 권한이 없어요. 관리자에게 요청해 주세요.'
+      '이 작업을 할 권한이 없어요. 관리자에게 확인해 주세요.'
     );
   });
 
