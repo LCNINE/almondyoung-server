@@ -14,11 +14,33 @@ const fact = (o: Partial<ConsignmentHandoverFact>): ConsignmentHandoverFact => (
   recordedBy: 'u-1',
   ...o,
 });
-const box = { shipmentId: 's-1', handoverDispatchAttemptId: 'a-current' };
+const box = {
+  shipmentId: 's-1',
+  handoverDispatchAttemptId: 'a-current' as string | null,
+  attention: null as 'no_current_number' | 'number_changed' | 'multiple_current_numbers' | null,
+};
 
 describe('위탁 송장 전달 상태', () => {
-  it('알릴 번호가 정해지지 않은 상자는 기록이 있어도 전달 여부를 따지지 않는다', () => {
-    expect(handoverStateOf({ ...box, handoverDispatchAttemptId: null }, [fact({})])).toEqual({ state: 'undetermined' });
+  it('지금 번호가 둘 이상이라 알릴 번호를 못 정한 상자는 기록이 있어도 전달 여부를 따지지 않는다', () => {
+    const ambiguous = { ...box, handoverDispatchAttemptId: null, attention: 'multiple_current_numbers' as const };
+    expect(handoverStateOf(ambiguous, [fact({})])).toEqual({ state: 'undetermined' });
+  });
+
+  it('되돌리거나 송장이 무효라 지금 번호가 없는데 그 상자 번호를 알렸으면, 알린 번호가 지금은 무효라고 보인다', () => {
+    const recalled = { ...box, handoverDispatchAttemptId: null, attention: 'no_current_number' as const };
+    const early = fact({ dispatchAttemptId: 'a-old', handedOverAt: new Date('2026-01-05T01:00:00Z') });
+    const late = fact({
+      dispatchAttemptId: 'a-old',
+      recordedBy: 'u-2',
+      handedOverAt: new Date('2026-01-05T02:00:00Z'),
+    });
+    expect(handoverStateOf(recalled, [early, late])).toEqual({ state: 'handed_number_invalid', lastOld: late });
+  });
+
+  it('지금 번호가 없고 그 상자 번호를 알린 기록도 없으면 전달 여부를 따지지 않는다', () => {
+    const recalled = { ...box, handoverDispatchAttemptId: null, attention: 'no_current_number' as const };
+    const otherBox = fact({ shipmentId: 's-other', dispatchAttemptId: 'a-x' });
+    expect(handoverStateOf(recalled, [otherBox])).toEqual({ state: 'undetermined' });
   });
 
   it('기록이 없으면 아직 알리지 않았다', () => {
@@ -135,6 +157,25 @@ describe('조회 응답의 상자별 전달 상태', () => {
       lastOld: {
         dispatchAttemptId: 'a-old',
         trackingNo: '900000000002',
+        handedOverAt: lastOld.handedOverAt,
+        recordedBy: 'u-1',
+      },
+    });
+  });
+
+  it('되돌린 뒤 아직 다시 출고하지 않은 상자는 알린 옛 번호를 무효라고 싣는다', () => {
+    const lastOld = fact({ dispatchAttemptId: 'a-old', trackingNo: '900000000001' });
+    const [view] = withHandovers(
+      [{ ...summary('s-1', null), attention: 'no_current_number' }],
+      { own: [record(lastOld)], sameOrder: new Map() },
+      new Set<string>(),
+      new Set(['s-1']),
+    );
+    expect(view.handover).toEqual({
+      state: 'handed_number_invalid',
+      lastOld: {
+        dispatchAttemptId: 'a-old',
+        trackingNo: '900000000001',
         handedOverAt: lastOld.handedOverAt,
         recordedBy: 'u-1',
       },

@@ -14,7 +14,7 @@ import { SAME_ORDER_HANDOVER_LIMIT } from './consignment-handover.judge';
 import { ConsignmentHandoverDrizzleStore } from './consignment-handover.store';
 import { ConsignmentHandoverViewReader } from './consignment-handover-view.reader';
 import { ConsignmentWaybillReader } from './consignment-waybill.reader';
-import { consignment, dispatch, recallAndRedispatch, seedBox } from './__support__/consignment-seed';
+import { consignment, dispatch, recall, recallAndRedispatch, seedBox } from './__support__/consignment-seed';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -443,6 +443,26 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
       });
     });
 
+    it('앞선 기록은 그 출고의 담당자마다 가장 늦은 한 줄만 읽는다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, holderId } = await consignment(tx);
+        const box = await seedBox(tx, warehouseId, holderId, holderId);
+        const now = await dispatch(tx, box.shipmentId);
+        const other = { id: randomUUID(), roles: [] };
+        const record = (who: typeof actor, at: string) =>
+          manager(tx).record({ holderId, dispatchAttemptIds: [now.attemptId] }, `k-${randomUUID()}`, who, new Date(at));
+        await record(actor, '2026-01-05T01:00:00Z');
+        await record(actor, '2026-01-05T02:00:00Z');
+        await record(other, '2026-01-05T01:30:00Z');
+        const result = await record(other, '2026-01-05T03:00:00Z');
+        expect(result.previouslyRecorded).toEqual([
+          { dispatchAttemptId: now.attemptId, recordedBy: other.id, handedOverAt: '2026-01-05T01:30:00.000Z' },
+          { dispatchAttemptId: now.attemptId, recordedBy: actor.id, handedOverAt: '2026-01-05T02:00:00.000Z' },
+        ]);
+        expect(await savedFor(tx, [box.shipmentId])).toHaveLength(4);
+      });
+    });
+
     it('조회 응답: 옛 번호만 알렸으면 정정 필요, 지금 번호까지 알리면 알림으로 바뀐다', async () => {
       await inRollbackTx(db, async (tx) => {
         const { warehouseId, holderId } = await consignment(tx);
@@ -479,6 +499,41 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
             recordedBy: actor.id,
           },
         });
+      });
+    });
+
+    it('조회 응답: 알린 번호를 되돌리고 아직 다시 출고하지 않았으면 무효라고 보이고, 다시 출고하면 정정 필요로 바뀐다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, holderId } = await consignment(tx);
+        const box = await seedBox(tx, warehouseId, holderId, holderId);
+        const old = await dispatch(tx, box.shipmentId, { dispatchedAt: new Date(Date.now() - 2 * HOUR) });
+        const at = new Date('2026-01-05T03:00:00Z');
+        await manager(tx).record({ holderId, dispatchAttemptIds: [old.attemptId] }, `k-${randomUUID()}`, actor, at);
+        const handedOld = {
+          dispatchAttemptId: old.attemptId,
+          trackingNo: old.trackingNo,
+          handedOverAt: at,
+          recordedBy: actor.id,
+        };
+
+        await recall(tx, old.attemptId);
+        const recalled = await reader(tx).forHolder(holderId, recent(), tx);
+        expect(recalled.shipments).toHaveLength(1);
+        expect(recalled.shipments[0]).toMatchObject({
+          handoverDispatchAttemptId: null,
+          attention: 'no_current_number',
+        });
+        expect(recalled.shipments[0].handover).toEqual({ state: 'handed_number_invalid', lastOld: handedOld });
+        // 무효가 된 번호로는 다시 기록할 수 없다 — 아무것도 남지 않는다
+        await expect(
+          manager(tx).record({ holderId, dispatchAttemptIds: [old.attemptId] }, `k-${randomUUID()}`, actor, new Date()),
+        ).rejects.toBeInstanceOf(ConsignmentHandoverStaleError);
+        expect(await savedFor(tx, [box.shipmentId])).toHaveLength(1);
+
+        const now = await dispatch(tx, box.shipmentId, { attemptNo: 2 });
+        const redispatched = await reader(tx).forHolder(holderId, recent(), tx);
+        expect(redispatched.shipments[0].handoverDispatchAttemptId).toBe(now.attemptId);
+        expect(redispatched.shipments[0].handover).toEqual({ state: 'correction_needed', lastOld: handedOld });
       });
     });
 

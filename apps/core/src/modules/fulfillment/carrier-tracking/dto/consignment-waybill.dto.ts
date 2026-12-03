@@ -75,17 +75,17 @@ export class ConsignmentHandoverRecordDto {
 
 export class ConsignmentHandoverStateDto {
   @ApiProperty({
-    enum: ['undetermined', 'not_handed', 'handed', 'correction_needed'],
+    enum: ['undetermined', 'handed_number_invalid', 'not_handed', 'handed', 'correction_needed'],
     description:
-      'undetermined = 알릴 번호가 하나로 정해지지 않음, not_handed = 알린 기록 없음, handed = 지금 번호를 알림, correction_needed = 옛 번호만 알림(정정 필요)',
+      'undetermined = 알릴 번호가 하나로 정해지지 않음, handed_number_invalid = 지금 알릴 번호가 없는데 무효가 된 이 상자 번호를 알림, not_handed = 알린 기록 없음, handed = 지금 번호를 알림, correction_needed = 옛 번호만 알림(정정 필요)',
   })
-  state!: 'undetermined' | 'not_handed' | 'handed' | 'correction_needed';
+  state!: 'undetermined' | 'handed_number_invalid' | 'not_handed' | 'handed' | 'correction_needed';
   @ApiProperty({ type: ConsignmentHandoverRecordDto, required: false, description: 'handed 일 때 가장 늦은 기록' })
   last?: ConsignmentHandoverRecordDto;
   @ApiProperty({
     type: ConsignmentHandoverRecordDto,
     required: false,
-    description: 'correction_needed 일 때 옛 번호의 가장 늦은 기록',
+    description: 'correction_needed·handed_number_invalid 일 때 옛 번호의 가장 늦은 기록',
   })
   lastOld?: ConsignmentHandoverRecordDto;
 }

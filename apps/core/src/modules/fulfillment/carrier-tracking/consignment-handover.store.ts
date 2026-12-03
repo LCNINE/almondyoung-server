@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { asc, inArray, or } from 'drizzle-orm';
+import { asc, desc, inArray, or } from 'drizzle-orm';
 import { wmsTables, type DbTx } from '../../inventory/schema/inventory.schema';
-import type { ConsignmentHandoverFact } from './consignment-handover.judge';
+import type { ConsignmentHandoverFact, ConsignmentHandoverRecord } from './consignment-handover.judge';
 import type { ConsignmentHandoverStore } from './consignment-handover.ports';
 
 /** 전달 기록과 그때 상자에 든 판매주문을 함께 남기고 읽는다. 고치거나 지우지 않는다 */
@@ -74,5 +74,32 @@ export class ConsignmentHandoverDrizzleStore implements ConsignmentHandoverStore
     const ordersOf = new Map<string, string[]>();
     for (const o of orderRows) ordersOf.set(o.handoverId, [...(ordersOf.get(o.handoverId) ?? []), o.salesOrderId]);
     return rows.map(({ id, ...r }) => ({ ...r, salesOrderIds: ordersOf.get(id) ?? [] }));
+  }
+
+  async previousFor(tx: DbTx, dispatchAttemptIds: string[]): Promise<ConsignmentHandoverRecord[]> {
+    const ids = [...new Set(dispatchAttemptIds)];
+    if (ids.length === 0) return [];
+    const h = wmsTables.consignmentWaybillHandovers;
+    const rows = await tx
+      .selectDistinctOn([h.dispatchAttemptId, h.recordedBy], {
+        id: h.id,
+        dispatchAttemptId: h.dispatchAttemptId,
+        shipmentId: h.shipmentId,
+        trackingNo: h.trackingNo,
+        handedOverAt: h.handedOverAt,
+        recordedBy: h.recordedBy,
+      })
+      .from(h)
+      .where(inArray(h.dispatchAttemptId, ids))
+      .orderBy(asc(h.dispatchAttemptId), asc(h.recordedBy), desc(h.handedOverAt), asc(h.id));
+    return rows
+      .sort((x, y) => x.handedOverAt.getTime() - y.handedOverAt.getTime() || x.id.localeCompare(y.id))
+      .map((r) => ({
+        dispatchAttemptId: r.dispatchAttemptId,
+        shipmentId: r.shipmentId,
+        trackingNo: r.trackingNo,
+        handedOverAt: r.handedOverAt,
+        recordedBy: r.recordedBy,
+      }));
   }
 }

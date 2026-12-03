@@ -1,11 +1,20 @@
 import type { DbTx } from '../../inventory/schema/inventory.schema';
-import type { ConsignmentHandoverFact, ConsignmentHandoverViewFacts } from './consignment-handover.judge';
+import type {
+  ConsignmentHandoverFact,
+  ConsignmentHandoverRecord,
+  ConsignmentHandoverViewFacts,
+} from './consignment-handover.judge';
 
 /** 전달 기록 저장소. 한 번의 기록 명령으로 남긴 줄은 그 명령에 묶인다 */
 export interface ConsignmentHandoverStore {
   insert(tx: DbTx, commandRequestId: string, rows: ConsignmentHandoverFact[]): Promise<{ id: string }[]>;
   /** 이 상자들의 기록과 이 주문들의 기록. 알린 시각, 기록 순으로 준다 */
   listFor(tx: DbTx, scope: { shipmentIds: string[]; salesOrderIds: string[] }): Promise<ConsignmentHandoverFact[]>;
+  /**
+   * 이 출고 번호들을 앞서 알린 기록 — (출고, 기록자)마다 가장 늦은 한 줄. 같은 사람이 몇 번 남겼든 늘지 않는다.
+   * 알린 시각, 기록 순으로 준다. 판매주문 묶음은 싣지 않는다
+   */
+  previousFor(tx: DbTx, dispatchAttemptIds: string[]): Promise<ConsignmentHandoverRecord[]>;
 }
 
 /**
