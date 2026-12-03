@@ -4,7 +4,7 @@ import { ArrayMaxSize, ArrayMinSize, IsArray, IsUUID } from 'class-validator';
 
 export class UsersBatchQueryDto {
   @ApiProperty({ description: '회원 id 쉼표 목록(최대 100명)', example: 'uuid1,uuid2' })
-  @Transform(({ value }) =>
+  @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string'
       ? value
           .split(',')

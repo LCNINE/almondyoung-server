@@ -79,12 +79,10 @@ it('include=detail,work 면 상세 전용 값과 상자 정보를 싣고 모르�
   const result = await service.list(query({ include: 'detail, work,foo' }));
 
   expect(result.works).toBe(works);
-  expect(result.data[0]).toEqual(
-    expect.objectContaining({
-      cancelRequest: expect.objectContaining({ id: 'cr-o1', status: 'requested' }),
-      refundLinks: [{ id: 'rl', relationName: 'r' }],
-    }),
-  );
+  expect(result.data[0]).toMatchObject({
+    cancelRequest: { id: 'cr-o1', status: 'requested' },
+    refundLinks: [{ id: 'rl', relationName: 'r' }],
+  });
   expect(result.data[0].lines[0]).toEqual(expect.objectContaining({ warehouseCancelPendingQty: 2 }));
   expect(result.data[1]).toEqual(expect.objectContaining({ cancelRequest: null, refundLinks: [] }));
   expect(result.data[1].lines[0]).toEqual(expect.objectContaining({ warehouseCancelPendingQty: 0 }));
