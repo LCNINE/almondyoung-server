@@ -74,7 +74,7 @@ export function HistorySection({ initialDate }: { initialDate: string }) {
     () => [...new Set(rows.map((r) => r.orderId))],
     [rows]
   );
-  const workView = useOrderWorkView(orderIds);
+  const workView = useOrderWorkView(orderIds, { seededByList: true });
   const ready = workView.ready && list.listSettled;
   const workRows = useMemo(
     () => buildWorkRows(rows, workView.works),

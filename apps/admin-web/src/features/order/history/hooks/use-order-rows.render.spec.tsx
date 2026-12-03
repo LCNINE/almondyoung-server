@@ -3,7 +3,11 @@ import type { ReactNode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { customerApi, orders } from '@/lib/api/domains';
-import { workViewKey } from '@/lib/services/orders/order-work-view';
+import { orderWorkViewClient } from '@/lib/api/domains/orders/order-work-view.client';
+import {
+  useOrderWorkView,
+  workViewKey,
+} from '@/lib/services/orders/order-work-view';
 import { refundOfTimeline } from './refund-link.utils';
 import { useSalesOrderRows } from './use-order-rows';
 
@@ -12,6 +16,9 @@ jest.mock('@/lib/api/domains', () => ({
     salesOrders: { getSalesOrders: jest.fn(), getSalesOrder: jest.fn() },
   },
   customerApi: { getCustomersByIds: jest.fn() },
+}));
+jest.mock('@/lib/api/domains/orders/order-work-view.client', () => ({
+  orderWorkViewClient: { batch: jest.fn() },
 }));
 jest.mock('@/lib/services/products', () => ({
   useVariantsBatch: () => ({ data: new Map(), isLoading: false }),
@@ -74,17 +81,15 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   getSalesOrders.mockReset();
   getSalesOrder.mockReset();
-  getCustomersByIds
-    .mockReset()
-    .mockResolvedValue([
-      {
-        id: 'u-1',
-        username: '김회원',
-        loginId: 'kim',
-        email: 'k@example.test',
-        phoneNumber: '010',
-      },
-    ]);
+  getCustomersByIds.mockReset().mockResolvedValue([
+    {
+      id: 'u-1',
+      username: '김회원',
+      loginId: 'kim',
+      email: 'k@example.test',
+      phoneNumber: '010',
+    },
+  ]);
 });
 
 afterEach(() => {
@@ -182,4 +187,28 @@ it('정산 결과를 기다리는 취소 요청이 있으면 3초 뒤 목록을 
     await jest.advanceTimersByTimeAsync(3100);
   });
   expect(getSalesOrders).toHaveBeenCalledTimes(2);
+});
+
+it('주문을 바꾼 뒤 다시 읽을 때도 상자 정보는 목록 응답으로만 받는다', async () => {
+  const batch = jest.mocked(orderWorkViewClient.batch).mockReset();
+  getSalesOrders.mockResolvedValue(page(['o1', 'o2']) as never);
+
+  const { result } = renderHook(
+    () => {
+      const rows = useSalesOrderRows({ limit: 50, offset: 0 });
+      const ids = [...new Set(rows.data.items.map((r) => r.orderId))];
+
+      return { rows, work: useOrderWorkView(ids, { seededByList: true }) };
+    },
+    { wrapper }
+  );
+
+  await waitFor(() => expect(result.current.work.ready).toBe(true));
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ['sales-orders'] });
+  });
+
+  expect(getSalesOrders).toHaveBeenCalledTimes(2);
+  expect(batch).not.toHaveBeenCalled();
+  expect(result.current.work.works.get('o1')?.fulfillmentOrderId).toBe('fo-o1');
 });

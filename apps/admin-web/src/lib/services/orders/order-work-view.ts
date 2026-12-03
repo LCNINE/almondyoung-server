@@ -1,6 +1,10 @@
 'use client';
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {
   orderWorkViewClient,
   type OrderWork,
@@ -12,11 +16,23 @@ const EMPTY: ReadonlyMap<string, OrderWork> = new Map();
 export const workViewKey = (salesOrderIds: string[]) =>
   ['sales-orders', 'work-view', salesOrderIds] as const;
 
-export function useOrderWorkView(salesOrderIds: string[]) {
+export function useOrderWorkView(
+  salesOrderIds: string[],
+  options: {
+    /** 주문 목록(useSalesOrderRows)이 같은 키에 넣어 준다 — 넣어 둔 값이 있으면 따로 읽지 않는다 */
+    seededByList?: boolean;
+  } = {}
+) {
+  const queryClient = useQueryClient();
+  const key = workViewKey(salesOrderIds);
+  // 비활성 쿼리는 무효화가 다시 읽지 않는다 — 목록이 다시 읽히며 새 값을 넣는다
+  const seeded =
+    options.seededByList === true &&
+    queryClient.getQueryData(key) !== undefined;
   const query = useQuery({
-    queryKey: workViewKey(salesOrderIds),
+    queryKey: key,
     queryFn: () => orderWorkViewClient.batch(salesOrderIds),
-    enabled: salesOrderIds.length > 0,
+    enabled: salesOrderIds.length > 0 && !seeded,
     staleTime: 30 * 1000,
     placeholderData: keepPreviousData,
     select: (orders) =>
