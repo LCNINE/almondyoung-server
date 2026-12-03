@@ -1,3 +1,4 @@
+import { Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { DbService } from '@app/db';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
@@ -18,6 +19,7 @@ export type RefundLinkView = {
 };
 
 /** 주문 상세 화면용 값 중 목록에 없는 것을 여러 주문 한 번에 읽는다. 상태 없음 */
+@Injectable()
 export class SalesOrderDetailExtrasReader {
   /** 주문마다 가장 최근 채널 취소 요청 */
   async cancelRequests(orderIds: string[], db: DbTx | WmsDb): Promise<Map<string, AmendmentRow>> {
