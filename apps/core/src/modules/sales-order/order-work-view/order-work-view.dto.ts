@@ -79,6 +79,7 @@ export class OrderWorkViewBoxDto {
   @ApiProperty() supplierBox: boolean;
   @ApiProperty() manifestVersion: number;
   @ApiProperty({ description: '다른 주문의 라인도 든 상자(합포장)' }) otherOrders: boolean;
+  @ApiProperty({ type: [String], description: '상자에 라인이 든 판매주문 전부. 이 주문 포함' }) orderIds: string[];
   @ApiProperty({ description: '상자 전체 수량. 합포장한 다른 주문 몫까지' }) totalQty: number;
   @ApiProperty({ description: '활성 출고 배치 작업이 있음' }) inBatch: boolean;
   @ApiProperty({ type: OrderWorkViewWaybillDto, nullable: true }) waybill: OrderWorkViewWaybillDto | null;

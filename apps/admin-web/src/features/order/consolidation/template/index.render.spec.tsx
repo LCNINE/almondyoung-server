@@ -2,7 +2,14 @@
  * @jest-environment jsdom
  */
 import { randomUUID } from 'node:crypto';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type {
   ConsolidationBoardGroup,
@@ -10,6 +17,7 @@ import type {
   ShipmentConsolidationResponse,
 } from '@/lib/types/dto/fulfillment';
 import type { PendingCommand } from '@/features/order/fulfillments/detail/consolidation-sheet-model';
+import { kstDateKey } from '../board-model';
 import ConsolidationTemplate from './index';
 
 const mockMutateAsync = jest.fn<
@@ -17,13 +25,25 @@ const mockMutateAsync = jest.fn<
   [PendingCommand]
 >();
 const mockRefetch = jest.fn<Promise<unknown>, []>();
+const mockInvalidate = jest.fn<Promise<void>, [unknown]>();
 let mockGroups: ConsolidationBoardGroup[] = [];
+let mockBoardState = { isFetching: false, isPaused: false, isError: false };
+let mockPermissions: { loading: boolean; denied: string[] } = {
+  loading: false,
+  denied: [],
+};
 
 let mockParams = new URLSearchParams();
 const mockBoardWarehouse = jest.fn<void, [string]>();
+const mockHistory = jest.fn<null, [{ initialDate: string }]>(() => null);
 
 jest.mock('next/navigation', () => ({
   useSearchParams: () => mockParams,
+}));
+
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useQueryClient: () => ({ invalidateQueries: mockInvalidate }),
 }));
 
 jest.mock('@/lib/services/inventory/queries', () => ({
@@ -42,7 +62,9 @@ jest.mock('@/lib/services/orders', () => ({
     {
       data: { groups: mockGroups },
       isLoading: false,
-      isError: false,
+      isFetching: mockBoardState.isFetching,
+      isPaused: mockBoardState.isPaused,
+      isError: mockBoardState.isError,
       error: null,
       refetch: mockRefetch,
     }
@@ -55,9 +77,10 @@ jest.mock('@/lib/services/orders', () => ({
 
 jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({
-    can: () => true,
+    can: (anyOf: readonly string[]) =>
+      anyOf.some((key) => !mockPermissions.denied.includes(key)),
     canRun: () => true,
-    isPermissionLoading: false,
+    isPermissionLoading: mockPermissions.loading,
   }),
 }));
 
@@ -67,8 +90,8 @@ jest.mock('@/features/order/fulfillments/detail/consolidation-sheet', () => ({
   ConsolidationSheet: (props: Record<string, unknown>) => mockSheet(props),
 }));
 
-jest.mock('sonner', () => ({
-  toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() },
+jest.mock('./history-section', () => ({
+  HistorySection: (props: { initialDate: string }) => mockHistory(props),
 }));
 
 // 멱등키를 만드는 crypto.randomUUID 가 jest 의 jsdom(20) 에는 없다.
@@ -77,222 +100,368 @@ Object.defineProperty(globalThis.crypto, 'randomUUID', {
   configurable: true,
 });
 
+const today = new Date();
+const yesterday = new Date(today.getTime() - 86_400_000);
+
 const box = (
   shipmentId: string,
-  items: ConsolidationBoardShipment['items']
+  orderedAt: Date,
+  overrides: Partial<ConsolidationBoardShipment> = {}
 ): ConsolidationBoardShipment => ({
   shipmentId,
   status: 'draft',
   salesOrderNos: [shipmentId.toUpperCase()],
   itemSummary: '상품',
   totalQty: 1,
-  items,
+  items: [{ skuId: `sku-${shipmentId}`, name: '립밤', qty: 1 }],
   batchId: null,
   waybillTrackingNo: null,
   manifestVersion: 1,
   reservationVersion: 1,
-  createdAt: '2026-11-01T00:00:00Z',
-  orderedAt: '2026-11-01T00:00:00Z',
+  createdAt: orderedAt.toISOString(),
+  orderedAt: orderedAt.toISOString(),
   salesChannels: ['medusa'],
   split: null,
+  ...overrides,
 });
 
-const group = (
+const groupOf = (
   key: string,
-  shipments: ConsolidationBoardShipment[]
+  orderedAt: Date,
+  memoDiffers = false
 ): ConsolidationBoardGroup => ({
   key,
-  recipientSnapshot: { recipientName: '김고객', roadAddress: '서울시 1' },
-  memoDiffers: false,
+  recipientSnapshot: { recipientName: `고객${key}`, roadAddress: '서울시 1' },
+  memoDiffers,
   canMergeNow: true,
-  shipments,
+  shipments: [box(`${key}a`, orderedAt), box(`${key}b`, orderedAt)],
 });
+
+const todayGroup = (key: string) => groupOf(key, today);
+const yesterdayGroup = (key: string) => groupOf(key, yesterday);
+const memoGroup = (key: string) => groupOf(key, today, true);
+
+const completedResponse = (): ShipmentConsolidationResponse => ({
+  operationId: 'op-1',
+  operationStatus: 'completed',
+  sourceShipmentIds: [],
+  targetShipmentId: 't-1',
+});
+
+const networkError = () => new Error('Network Error');
+
+const conflictError = () =>
+  Object.assign(new Error('reject'), {
+    response: { status: 409, data: {} },
+  });
+
+const mergeButton = () => screen.getByRole('button', { name: '묶음발송정리' });
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockRefetch.mockResolvedValue(undefined);
-  mockMutateAsync.mockResolvedValue({
-    operationId: 'op-1',
-    operationStatus: 'completed',
-    sourceShipmentIds: [],
-    targetShipmentId: 't-1',
-  });
-  mockGroups = [
-    group('g1', [
-      box('a1', [{ skuId: 'sku-1', name: '립밤', qty: 1 }]),
-      box('a2', [
-        { skuId: 'sku-1', name: '립밤', qty: 2 },
-        { skuId: 'sku-2', name: '핸드크림', qty: 1 },
-      ]),
-    ]),
-    group('g2', [
-      box('b1', [{ skuId: 'sku-3', name: '샴푸', qty: 3 }]),
-      box('b2', [{ skuId: 'sku-4', name: '린스', qty: 2 }]),
-    ]),
-  ];
+  mockRefetch.mockResolvedValue({ isError: false });
+  mockInvalidate.mockResolvedValue(undefined);
+  mockMutateAsync.mockResolvedValue(completedResponse());
+  mockGroups = [];
+  mockBoardState = { isFetching: false, isPaused: false, isError: false };
+  mockPermissions = { loading: false, denied: [] };
 });
 
-describe('합칠 수 있는 주문 상품과 수량', () => {
-  it('묶음마다 상품 종류와 총수량을 요약하고 펼치면 주문별 상품과 수량을 보여 준다', async () => {
-    const user = userEvent.setup();
-
+describe('묶음발송정리', () => {
+  it('고른 날짜의 묶을 수 있는 묶음을 전부 차례로 묶고 진행을 보여 준다', async () => {
+    mockGroups = [
+      todayGroup('g1'),
+      todayGroup('g2'),
+      memoGroup('g3'),
+      yesterdayGroup('g4'),
+    ];
     render(<ConsolidationTemplate />);
 
-    expect(screen.getByText('2종 · 총 4개')).toBeTruthy();
-    expect(screen.queryByRole('list', { name: '주문 #A1 상품' })).toBeNull();
-
-    const toggle = screen.getByRole('button', {
-      name: '#A1, #A2 주문별 상품 보기',
-    });
-
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-
-    await user.click(toggle);
-
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(
-      screen.getByRole('list', { name: '주문 #A1 상품' }).textContent
-    ).toBe('립밤 1개');
-    expect(
-      screen.getByRole('list', { name: '주문 #A2 상품' }).textContent
-    ).toBe('립밤 2개핸드크림 1개');
-    expect(screen.queryByRole('list', { name: '주문 #B1 상품' })).toBeNull();
-  });
-
-  it('선택 항목 합치기는 합친 결과를 상품별로 확인한 뒤에만 요청한다', async () => {
-    const user = userEvent.setup();
-
-    render(<ConsolidationTemplate />);
-
-    await user.click(screen.getByRole('checkbox', { name: '#A1, #A2 선택' }));
-    await user.click(screen.getByRole('button', { name: '선택 항목 합치기' }));
-
-    const dialog = screen.getByRole('dialog', { name: '선택한 주문 합치기' });
-
-    expect(mockMutateAsync).not.toHaveBeenCalled();
-    expect(within(dialog).getByRole('row', { name: /립밤/ }).textContent).toBe(
-      '립밤#A1 1개 + #A2 2개3개'
-    );
-    expect(within(dialog).getByText('2종 · 총 4개')).toBeTruthy();
-    expect(within(dialog).queryByText(/샴푸/)).toBeNull();
-
-    await user.click(within(dialog).getByRole('button', { name: '취소' }));
-
-    expect(mockMutateAsync).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole('button', { name: '선택 항목 합치기' }));
-    await user.click(
-      within(
-        screen.getByRole('dialog', { name: '선택한 주문 합치기' })
-      ).getByRole('button', { name: '1묶음 합치기' })
-    );
-
-    await waitFor(() => expect(mockMutateAsync).toHaveBeenCalledTimes(1));
-    expect(
-      mockMutateAsync.mock.calls[0][0].data.sources.map(
-        (source) => source.shipmentId
-      )
-    ).toEqual(['a1', 'a2']);
-    expect(
-      await screen.findByRole('dialog', { name: '합치기 결과' })
+      screen.getByText(/묶음 2개를 묶습니다 · 직접 확인 1묶음은 제외/)
     ).toBeTruthy();
+
+    await userEvent.click(mergeButton());
+
+    await waitFor(() => expect(mockMutateAsync).toHaveBeenCalledTimes(2));
+    expect(
+      mockMutateAsync.mock.calls.map((call) =>
+        call[0].data.sources.map((source) => source.shipmentId)
+      )
+    ).toEqual([
+      ['g1a', 'g1b'],
+      ['g2a', 'g2b'],
+    ]);
+    expect(await screen.findByText('묶음정리 완료')).toBeTruthy();
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe(
+      '2'
+    );
+    expect(screen.getByText('2묶음을 모두 묶었습니다.')).toBeTruthy();
+    expect(mockRefetch).toHaveBeenCalled();
+    expect(mockInvalidate).toHaveBeenCalledWith({
+      queryKey: ['sales-orders'],
+    });
   });
 
-  it('확인 창을 연 뒤 목록이 다시 불러와져도 확인한 상자만 요청한다', async () => {
-    const user = userEvent.setup();
+  it('실행 중엔 다시 누를 수 없고 나가기 경고를 건다', async () => {
+    let release: () => void = () => undefined;
+
+    mockMutateAsync.mockImplementationOnce(
+      () =>
+        new Promise((ok) => {
+          release = () => ok(completedResponse());
+        })
+    );
+    mockGroups = [todayGroup('g1')];
+    const add = jest.spyOn(window, 'addEventListener');
+    const remove = jest.spyOn(window, 'removeEventListener');
+
+    render(<ConsolidationTemplate />);
+    await userEvent.click(mergeButton());
+
+    // 진행 창이 떠 있는 동안 뒤 화면은 보조기기에서 가려진다
+    expect(
+      screen
+        .getByRole('button', { name: '묶음발송정리', hidden: true })
+        .hasAttribute('disabled')
+    ).toBe(true);
+    expect(screen.getByText('묶음정리 중')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '확인' })).toBeNull();
+    expect(add).toHaveBeenCalledWith('beforeunload', expect.any(Function));
+
+    const handler = add.mock.calls.find(
+      (call) => call[0] === 'beforeunload'
+    )?.[1];
+
+    release();
+
+    await screen.findByText('묶음정리 완료');
+    expect(remove).toHaveBeenCalledWith('beforeunload', handler);
+  });
+
+  it('보드를 다시 받는 중엔 누를 수 없다', () => {
+    mockBoardState = { isFetching: true, isPaused: false, isError: false };
+    mockGroups = [todayGroup('g1')];
     const { rerender } = render(<ConsolidationTemplate />);
 
-    await user.click(screen.getByRole('checkbox', { name: '#A1, #A2 선택' }));
-    await user.click(screen.getByRole('button', { name: '선택 항목 합치기' }));
+    expect(mergeButton().hasAttribute('disabled')).toBe(true);
 
-    mockGroups = [
-      group('g1', [
-        ...mockGroups[0].shipments,
-        box('a3', [{ skuId: 'sku-9', name: '마스크', qty: 5 }]),
-      ]),
-      mockGroups[1],
-    ];
+    mockBoardState = { isFetching: false, isPaused: false, isError: false };
     rerender(<ConsolidationTemplate />);
 
-    const dialog = screen.getByRole('dialog', { name: '선택한 주문 합치기' });
+    expect(mergeButton().hasAttribute('disabled')).toBe(false);
+  });
 
-    expect(within(dialog).queryByText(/마스크/)).toBeNull();
+  it('오프라인이라 보드 조회가 멈춰 있으면 누를 수 없다', () => {
+    mockBoardState = { isFetching: false, isPaused: true, isError: false };
+    mockGroups = [todayGroup('g1')];
+    render(<ConsolidationTemplate />);
 
-    await user.click(
-      within(dialog).getByRole('button', { name: '1묶음 합치기' })
+    expect(mergeButton().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('보드를 받지 못하면 오류와 다시 불러오기를 보이고 받으면 풀린다', async () => {
+    mockBoardState = { isFetching: false, isPaused: false, isError: true };
+    mockGroups = [todayGroup('g1')];
+    const { rerender } = render(<ConsolidationTemplate />);
+
+    expect(mergeButton().hasAttribute('disabled')).toBe(true);
+    expect(screen.getByText('묶을 주문을 불러오지 못했습니다.')).toBeTruthy();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: '다시 불러오기' })
     );
 
-    await waitFor(() => expect(mockMutateAsync).toHaveBeenCalledTimes(1));
-    expect(
-      mockMutateAsync.mock.calls[0][0].data.sources.map(
-        (source) => source.shipmentId
-      )
-    ).toEqual(['a1', 'a2']);
+    expect(mockRefetch).toHaveBeenCalledTimes(1);
+
+    mockBoardState = { isFetching: false, isPaused: false, isError: false };
+    rerender(<ConsolidationTemplate />);
+
+    expect(mergeButton().hasAttribute('disabled')).toBe(false);
+    expect(screen.queryByRole('button', { name: '다시 불러오기' })).toBeNull();
+  });
+
+  it('다시 확인 중엔 진행 창을 닫아도 누를 수 없다', async () => {
+    let answered: () => void = () => undefined;
+
+    mockMutateAsync
+      .mockRejectedValueOnce(networkError())
+      .mockResolvedValueOnce(completedResponse())
+      .mockImplementationOnce(
+        () =>
+          new Promise((ok) => {
+            answered = () => ok(completedResponse());
+          })
+      );
+    mockGroups = [todayGroup('g1'), todayGroup('g2')];
+    render(<ConsolidationTemplate />);
+    await userEvent.click(mergeButton());
+    await screen.findByText('묶음정리 완료');
+    await userEvent.click(screen.getByRole('button', { name: '다시 확인' }));
+    await userEvent.click(screen.getByRole('button', { name: '확인' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(mergeButton().hasAttribute('disabled')).toBe(true);
+
+    mockGroups = [todayGroup('g3')];
+    await act(async () => answered());
+
+    expect(mergeButton().hasAttribute('disabled')).toBe(false);
+  });
+
+  it('묶을 게 없으면 버튼이 막힌다', () => {
+    mockGroups = [memoGroup('g3')];
+    render(<ConsolidationTemplate />);
+
+    expect(mergeButton().hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: '보고 합치기' })).toBeTruthy();
+  });
+
+  it('응답을 못 받은 묶음은 다음 묶음발송정리에서 빠진다', async () => {
+    mockMutateAsync.mockRejectedValueOnce(networkError());
+    mockGroups = [todayGroup('g1'), todayGroup('g2')];
+    render(<ConsolidationTemplate />);
+    await userEvent.click(mergeButton());
+    await screen.findByText(/^확인 필요/);
+
+    expect(screen.getByText(/확인이 필요한 묶음이 1건 있습니다/)).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: '확인' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText(/확인 필요 1묶음/)).toBeTruthy();
+  });
+
+  it('실패와 확인 필요는 표로 남기고 확인 필요만 다시 확인한다', async () => {
+    mockMutateAsync
+      .mockRejectedValueOnce(conflictError())
+      .mockRejectedValueOnce(networkError());
+    mockGroups = [todayGroup('g1'), todayGroup('g2')];
+    render(<ConsolidationTemplate />);
+    await userEvent.click(mergeButton());
+
+    const dialog = within(await screen.findByRole('dialog'));
+
+    await dialog.findByText('묶음정리 완료');
+    expect(dialog.getByText(/2건 중 0건을 합쳤어요/)).toBeTruthy();
+
+    const failedRow = dialog.getByRole('row', { name: /#G1A/ });
+    const heldRow = dialog.getByRole('row', { name: /#G2A/ });
+
+    expect(within(failedRow).getByText(/^실패/)).toBeTruthy();
+    expect(within(failedRow).queryByRole('button')).toBeNull();
+
+    await userEvent.click(
+      within(heldRow).getByRole('button', { name: '다시 확인' })
+    );
+
+    await waitFor(() => expect(mockMutateAsync).toHaveBeenCalledTimes(3));
+    expect(mockMutateAsync.mock.calls[2][0]).toBe(
+      mockMutateAsync.mock.calls[1][0]
+    );
+    expect(await dialog.findByText(/2건 중 1건을 합쳤어요/)).toBeTruthy();
+  });
+
+  it('결과 보기는 진행 창을 끝난 상태로 다시 연다', async () => {
+    mockMutateAsync.mockRejectedValueOnce(networkError());
+    mockGroups = [todayGroup('g1')];
+    render(<ConsolidationTemplate />);
+    await userEvent.click(mergeButton());
+    await userEvent.click(await screen.findByRole('button', { name: '확인' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: '결과 보기' }));
+
+    const dialog = within(screen.getByRole('dialog'));
+
+    expect(dialog.getByText('묶음정리 완료')).toBeTruthy();
+    expect(dialog.getByRole('button', { name: '다시 확인' })).toBeTruthy();
   });
 });
 
-describe('합포장 결과에서 출고 준비로', () => {
-  it('합친 묶음마다 새 상자의 상품과 그 상자만 출고 준비하는 링크를 남긴다', async () => {
-    const user = userEvent.setup();
+describe('직접 확인', () => {
+  it('묶지 않은 이유를 보이고 기능은 묶음의 다른 상자를 미리 고른 시트를 연다', async () => {
+    const waybilled = todayGroup('g5');
 
+    waybilled.shipments = [
+      waybilled.shipments[0],
+      box('g5b', today, { waybillTrackingNo: '1234' }),
+    ];
+    mockGroups = [memoGroup('g3'), waybilled];
     render(<ConsolidationTemplate />);
 
-    await user.click(screen.getByRole('checkbox', { name: '#A1, #A2 선택' }));
-    await user.click(screen.getByRole('button', { name: '선택 항목 합치기' }));
-    await user.click(screen.getByRole('button', { name: '1묶음 합치기' }));
+    const table = within(screen.getByRole('table', { name: '직접 확인' }));
 
-    const result = within(
-      await screen.findByRole('listitem', { name: '#A1, #A2 결과' })
-    );
+    expect(table.getByText('배송 메모가 서로 다름')).toBeTruthy();
+    expect(table.getByText('송장 발급됨')).toBeTruthy();
 
-    expect(result.getByText('주문 #A1, #A2 → 새 상자 1개')).toBeTruthy();
-    expect(
-      result.getByRole('list', { name: '주문 #A1, #A2 새 상자 상품' })
-        .textContent
-    ).toBe('립밤 3개핸드크림 1개');
-    expect(
-      result
-        .getByRole('link', { name: '이 상자 송장 발급' })
-        .getAttribute('href')
-    ).toBe('/order/waybill-issue?warehouseId=wh-1&prepare=t-1');
-  });
-
-  it('실패한 묶음에는 이어 갈 링크를 두지 않는다', async () => {
-    mockMutateAsync.mockRejectedValueOnce(
-      Object.assign(new Error('reject'), {
-        response: { status: 409, data: {} },
-      })
-    );
-    const user = userEvent.setup();
-
-    render(<ConsolidationTemplate />);
-
-    await user.click(screen.getByRole('checkbox', { name: '#A1, #A2 선택' }));
-    await user.click(screen.getByRole('button', { name: '선택 항목 합치기' }));
-    await user.click(screen.getByRole('button', { name: '1묶음 합치기' }));
-
-    const result = within(
-      await screen.findByRole('listitem', { name: '#A1, #A2 결과' })
-    );
-
-    expect(result.getByText('실패')).toBeTruthy();
-    expect(result.queryByRole('link')).toBeNull();
-  });
-
-  it('줄의 합치기는 같은 묶음의 다른 주문을 미리 고른 시트를 연다', async () => {
-    const user = userEvent.setup();
-
-    render(<ConsolidationTemplate />);
-
-    await user.click(screen.getAllByRole('button', { name: '합치기' })[0]);
+    await userEvent.click(table.getByRole('button', { name: '보고 합치기' }));
 
     expect(mockSheet).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        shipmentId: 'a1',
-        preselect: ['a2'],
+        shipmentId: 'g3a',
+        preselect: ['g3b'],
         warehouseId: 'wh-1',
       })
     );
+    expect(table.getByRole('button', { name: '되돌리고 합치기' })).toBeTruthy();
+  });
+
+  it('직접 확인할 묶음이 없으면 표를 그리지 않는다', () => {
+    mockGroups = [todayGroup('g1')];
+    render(<ConsolidationTemplate />);
+
+    expect(screen.queryByRole('table', { name: '직접 확인' })).toBeNull();
+  });
+});
+
+describe('주문일자', () => {
+  it('오늘로 시작하고 바꾸면 그 날짜의 묶음과 내역을 본다', () => {
+    mockGroups = [todayGroup('g1'), yesterdayGroup('g4')];
+    render(<ConsolidationTemplate />);
+
+    const input = screen.getByLabelText('주문일자');
+
+    expect(input.getAttribute('value')).toBe(kstDateKey(today));
+    expect(mockHistory).toHaveBeenLastCalledWith({
+      initialDate: kstDateKey(today),
+    });
+
+    fireEvent.change(input, { target: { value: kstDateKey(yesterday) } });
+
+    expect(screen.getByText(/묶음 1개를 묶습니다/)).toBeTruthy();
+    expect(mockHistory).toHaveBeenLastCalledWith({
+      initialDate: kstDateKey(yesterday),
+    });
+  });
+});
+
+describe('묶음정리 내역 권한', () => {
+  const NO_ORDER_READ =
+    '주문 내역을 볼 권한이 없어 묶음정리 내역은 보이지 않습니다.';
+
+  it('주문 내역 권한이 있으면 내역을 그린다', () => {
+    render(<ConsolidationTemplate />);
+
+    expect(mockHistory).toHaveBeenCalled();
+    expect(screen.queryByText(NO_ORDER_READ)).toBeNull();
+  });
+
+  it('주문 내역 권한이 없으면 내역 대신 안내를 단다', () => {
+    mockPermissions = { loading: false, denied: ['order.order.read'] };
+    render(<ConsolidationTemplate />);
+
+    expect(mockHistory).not.toHaveBeenCalled();
+    expect(screen.getByText(NO_ORDER_READ)).toBeTruthy();
+  });
+
+  it('권한을 확인하는 동안은 둘 다 그리지 않는다', () => {
+    mockPermissions = { loading: true, denied: [] };
+    render(<ConsolidationTemplate />);
+
+    expect(mockHistory).not.toHaveBeenCalled();
+    expect(screen.queryByText(NO_ORDER_READ)).toBeNull();
   });
 });
 

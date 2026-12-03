@@ -59,6 +59,7 @@ const box = (
   supplierBox: false,
   manifestVersion: 1,
   otherOrders: false,
+  orderIds: [],
   totalQty: lines.reduce((sum, [, qty]) => sum + qty, 0),
   inBatch: false,
   waybill: null,

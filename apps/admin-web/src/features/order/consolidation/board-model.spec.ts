@@ -3,16 +3,18 @@ import type {
   ConsolidationBoardShipment,
 } from '@/lib/types/dto/fulfillment';
 import {
-  BOARD_EMPTY_TEXT,
   DEFAULT_MERGE_REASON,
-  boardFooterText,
   boardRowAction,
   buildBoardRequest,
   defaultWarehouseId,
-  filterBoardGroups,
   groupOrderNos,
+  groupsOnDate,
   isBulkSelectable,
-  pickableForMerge,
+  kstDateKey,
+  mergeFailureMessage,
+  planAutoMerge,
+  planCountText,
+  type AutoMergePlan,
   replaceResult,
   retryUnconfirmed,
   runBulkMerge,
@@ -149,66 +151,7 @@ describe('defaultWarehouseId', () => {
   });
 });
 
-describe('filterBoardGroups', () => {
-  const now = new Date(2026, 10, 2, 12, 0, 0);
-  const today = new Date(2026, 10, 2, 9, 0, 0).toISOString();
-  const old = new Date(2026, 9, 1, 9, 0, 0).toISOString();
-  const fresh = group('fresh', [
-    shipment('a', { orderedAt: today }),
-    shipment('b', { orderedAt: today }),
-  ]);
-  const stale = group('stale', [
-    shipment('c', { orderedAt: old, waybillTrackingNo: '1' }),
-    shipment('d', { orderedAt: old }),
-  ]);
-
-  it('returns everything without filters', () => {
-    expect(
-      filterBoardGroups(
-        [fresh, stale],
-        { todayOnly: false, beforeWaybillOnly: false },
-        now
-      )
-    ).toHaveLength(2);
-  });
-
-  it('keeps today orders and waybill-free groups', () => {
-    expect(
-      filterBoardGroups(
-        [fresh, stale],
-        { todayOnly: true, beforeWaybillOnly: false },
-        now
-      ).map((g) => g.key)
-    ).toEqual(['fresh']);
-    expect(
-      filterBoardGroups(
-        [fresh, stale],
-        { todayOnly: false, beforeWaybillOnly: true },
-        now
-      ).map((g) => g.key)
-    ).toEqual(['fresh']);
-  });
-});
-
-describe('texts', () => {
-  it('has an empty message in haeyo style', () => {
-    expect(BOARD_EMPTY_TEXT).toBe('지금 합칠 수 있는 주문이 없어요.');
-  });
-
-  it('counts groups and orders in the footer', () => {
-    const pairs = [
-      group('x', [shipment('a'), shipment('b')]),
-      group('y', [shipment('c'), shipment('d')]),
-    ];
-
-    expect(boardFooterText(pairs)).toBe('2쌍 · 주문 4건');
-    expect(
-      boardFooterText([
-        group('z', [shipment('a'), shipment('b'), shipment('c')]),
-      ])
-    ).toBe('1묶음 · 주문 3건');
-  });
-
+describe('groupOrderNos', () => {
   it('같은 주문을 나눈 상자는 상자 수량으로 구분한다', () => {
     const split = group('s', [
       shipment('a', {
@@ -230,12 +173,7 @@ describe('texts', () => {
   });
 });
 
-const BULK_BASE = {
-  orderNos: '',
-  items: null,
-  progressShipmentId: 'a',
-  warehouseId: 'wh-1',
-};
+const BULK_BASE = { orderNos: '', progressShipmentId: 'a' };
 
 const networkError = () => Object.assign(new Error('Network Error'), {});
 
@@ -256,7 +194,7 @@ describe('runBulkMerge', () => {
       .mockRejectedValueOnce(serverReject(409))
       .mockRejectedValueOnce(networkError());
 
-    const results = await runBulkMerge(groups, 'wh-1', send, () => '막혔어요');
+    const results = await runBulkMerge(groups, send, () => '막혔어요');
 
     expect(send).toHaveBeenCalledTimes(3);
     expect(send.mock.calls[1][0].data.recipientSourceShipmentId).toBe('c');
@@ -273,7 +211,7 @@ describe('runBulkMerge', () => {
   it('treats a 5xx without a verdict as unconfirmed', async () => {
     const send = jest.fn().mockRejectedValue(serverReject(502));
 
-    const [result] = await runBulkMerge([groups[0]], 'wh-1', send, () => 'x');
+    const [result] = await runBulkMerge([groups[0]], send, () => 'x');
 
     expect(result.status).toBe('unconfirmed');
   });
@@ -284,7 +222,7 @@ describe('runBulkMerge', () => {
       .mockRejectedValueOnce(networkError())
       .mockResolvedValueOnce({ operationStatus: 'completed' });
 
-    const [first] = await runBulkMerge([groups[0]], 'wh-1', send, () => 'x');
+    const [first] = await runBulkMerge([groups[0]], send, () => 'x');
     const second = await retryUnconfirmed(first, send, () => 'x');
 
     expect(second.status).toBe('done');
@@ -297,43 +235,26 @@ describe('runBulkMerge', () => {
   it('keeps the key when a retry is still unconfirmed', async () => {
     const send = jest.fn().mockRejectedValue(networkError());
 
-    const [first] = await runBulkMerge([groups[0]], 'wh-1', send, () => 'x');
+    const [first] = await runBulkMerge([groups[0]], send, () => 'x');
     const second = await retryUnconfirmed(first, send, () => 'x');
 
     expect(second.status).toBe('unconfirmed');
     expect(second.command.idempotencyKey).toBe(first.command.idempotencyKey);
   });
 
-  it('keeps the new box and its items so the result can lead to preparation', async () => {
+  it('keeps the new box of a completed merge', async () => {
     const send = jest.fn().mockResolvedValueOnce({
       operationStatus: 'completed',
       targetShipmentId: 'merged',
-      target: { shipmentId: 'merged', warehouseId: 'wh-2' },
     });
-    const withItems = group('x', [
-      shipment('a', { items: [{ skuId: 's1', name: '립밤', qty: 1 }] }),
-      shipment('b', {
-        items: [
-          { skuId: 's1', name: '립밤', qty: 2 },
-          { skuId: 's2', name: '핸드크림', qty: 1 },
-        ],
-      }),
-    ]);
 
-    const [result] = await runBulkMerge([withItems], 'wh-1', send, () => 'x');
+    const [result] = await runBulkMerge([groups[0]], send, () => 'x');
 
-    expect(result.outcome).toMatchObject({
+    expect(result.outcome).toEqual({ targetShipmentId: 'merged' });
+    expect(result.base).toEqual({
       orderNos: '#SO-a, #SO-b',
-      targetShipmentId: 'merged',
-      warehouseId: 'wh-2',
       progressShipmentId: 'a',
     });
-    expect(result.outcome?.items?.map((item) => [item.name, item.qty])).toEqual(
-      [
-        ['립밤', 3],
-        ['핸드크림', 1],
-      ]
-    );
   });
 
   it('has no new box while the merge waits, and points progress at the first box', async () => {
@@ -342,14 +263,11 @@ describe('runBulkMerge', () => {
       targetShipmentId: null,
     });
 
-    const [result] = await runBulkMerge([groups[0]], 'wh-1', send, () => 'x');
+    const [result] = await runBulkMerge([groups[0]], send, () => 'x');
 
     expect(result.status).toBe('done');
-    expect(result.outcome).toMatchObject({
-      targetShipmentId: null,
-      warehouseId: 'wh-1',
-      progressShipmentId: 'a',
-    });
+    expect(result.outcome).toEqual({ targetShipmentId: null });
+    expect(result.base.progressShipmentId).toBe('a');
   });
 
   it('has no outcome when the request failed or is unconfirmed', async () => {
@@ -358,12 +276,7 @@ describe('runBulkMerge', () => {
       .mockRejectedValueOnce(serverReject(409))
       .mockRejectedValueOnce(networkError());
 
-    const results = await runBulkMerge(
-      groups.slice(0, 2),
-      'wh-1',
-      send,
-      () => 'x'
-    );
+    const results = await runBulkMerge(groups.slice(0, 2), send, () => 'x');
 
     expect(results.map((result) => result.outcome)).toEqual([null, null]);
   });
@@ -409,27 +322,160 @@ describe('summarizeBulk', () => {
   });
 });
 
-describe('pickableForMerge', () => {
-  it('leaves out groups that still wait for confirmation', () => {
-    const x = group('x', [shipment('a'), shipment('b')]);
-    const y = group('y', [shipment('c'), shipment('d')]);
-    const held: BulkResult = {
-      key: 'y',
-      orderNos: '',
-      status: 'unconfirmed',
-      message: '',
-      command: { idempotencyKey: 'k', data: { sources: [], reason: '' } },
-      outcome: null,
-      base: BULK_BASE,
-    };
+const unconfirmedResult = (key: string): BulkResult => ({
+  key,
+  orderNos: '',
+  status: 'unconfirmed',
+  message: '',
+  command: { idempotencyKey: 'k', data: { sources: [], reason: '' } },
+  outcome: null,
+  base: BULK_BASE,
+});
+
+const planOf = (counts: {
+  mergeable: number;
+  manual: number;
+  held: number;
+}): AutoMergePlan => {
+  const dummies = (n: number, prefix: string) =>
+    Array.from({ length: n }, (_, i) =>
+      group(`${prefix}${i}`, [
+        shipment(`${prefix}${i}a`),
+        shipment(`${prefix}${i}b`),
+      ])
+    );
+
+  return {
+    mergeable: dummies(counts.mergeable, 'm'),
+    manual: dummies(counts.manual, 'n'),
+    heldCount: counts.held,
+  };
+};
+
+const conflictError = (code: string, message: string) =>
+  Object.assign(new Error(message), {
+    response: { status: 409, data: { code, message } },
+  });
+
+describe('kstDateKey', () => {
+  it('한국 시각의 날짜를 YYYY-MM-DD 로 낸다', () => {
+    expect(kstDateKey(new Date('2026-01-05T14:59:00Z'))).toBe('2026-01-05');
+    expect(kstDateKey(new Date('2026-01-05T15:00:00Z'))).toBe('2026-01-06');
+  });
+});
+
+describe('groupsOnDate', () => {
+  it('상자 하나라도 고른 한국 날짜 주문이면 묶음째 넣는다', () => {
+    const old = shipment('o', { orderedAt: '2026-12-01T01:00:00Z' });
+    const today = shipment('t', { orderedAt: '2026-12-02T15:30:00Z' });
+    const other = shipment('p', { orderedAt: '2026-12-02T14:59:00Z' });
 
     expect(
-      pickableForMerge([x, y], ['x', 'y'], [held]).map((g) => g.key)
-    ).toEqual(['x']);
+      groupsOnDate(
+        [group('g1', [old, today]), group('g2', [old, other])],
+        '2026-12-03'
+      ).map((g) => g.shipments.length)
+    ).toEqual([2]);
+  });
+
+  it('skips shipments without an order date', () => {
     expect(
-      pickableForMerge([x, y], ['x', 'y'], [{ ...held, status: 'done' }]).map(
-        (g) => g.key
+      groupsOnDate(
+        [group('g', [shipment('a', { orderedAt: null })])],
+        '2026-12-03'
       )
-    ).toEqual(['x', 'y']);
+    ).toEqual([]);
+  });
+});
+
+describe('planAutoMerge', () => {
+  it('직접 확인·확인 필요를 빼고 센다', () => {
+    const ok = group('ok', [shipment('a'), shipment('b')]);
+    const memo = group('memo', [shipment('c'), shipment('d')], {
+      memoDiffers: true,
+    });
+    const held = group('held', [shipment('e'), shipment('f')]);
+    const plan = planAutoMerge([ok, memo, held], [unconfirmedResult('held')]);
+
+    expect(plan.mergeable.map((g) => g.key)).toEqual(['ok']);
+    expect(plan.manual.map((g) => g.key)).toEqual(['memo']);
+    expect(plan.heldCount).toBe(1);
+  });
+});
+
+describe('planCountText', () => {
+  it.each([
+    [
+      { mergeable: 8, manual: 2, held: 0 },
+      '12월 3일 주문이 든 묶음 8개를 묶습니다 · 직접 확인 2묶음은 제외',
+    ],
+    [
+      { mergeable: 4, manual: 2, held: 1 },
+      '12월 3일 주문이 든 묶음 4개를 묶습니다 · 확인 필요 1묶음, 직접 확인 2묶음은 제외',
+    ],
+    [
+      { mergeable: 3, manual: 0, held: 0 },
+      '12월 3일 주문이 든 묶음 3개를 묶습니다',
+    ],
+    [
+      { mergeable: 0, manual: 2, held: 0 },
+      '12월 3일 주문 중 바로 묶을 주문이 없습니다 · 직접 확인 2묶음',
+    ],
+    [
+      { mergeable: 0, manual: 0, held: 0 },
+      '12월 3일 주문 중 묶을 주문이 없습니다.',
+    ],
+  ])('%o', (counts, expected) => {
+    expect(planCountText(planOf(counts), '2026-12-03')).toBe(expected);
+  });
+});
+
+describe('runBulkMerge 진행', () => {
+  it('묶음마다 onProgress(끝난 수, 전체)를 부른다', async () => {
+    const progress: Array<[number, number]> = [];
+
+    await runBulkMerge(
+      [
+        group('x', [shipment('a'), shipment('b')]),
+        group('y', [shipment('c'), shipment('d')]),
+      ],
+      jest.fn().mockResolvedValue({ operationStatus: 'completed' }),
+      String,
+      (done, total) => progress.push([done, total])
+    );
+
+    expect(progress).toEqual([
+      [1, 2],
+      [2, 2],
+    ]);
+  });
+});
+
+describe('mergeFailureMessage', () => {
+  it.each([
+    [
+      'SHIPMENT_STALE_MANIFEST_VERSION',
+      '그사이 다른 작업으로 상자가 바뀌었어요. 묶음발송정리를 다시 눌러 주세요.',
+    ],
+    [
+      'CONSOLIDATION_COMPONENT_CHANGED_RETRY',
+      '그사이 다른 작업으로 상자가 바뀌었어요. 묶음발송정리를 다시 눌러 주세요.',
+    ],
+    [
+      'SHIPMENT_STALE_RESERVATION_VERSION',
+      '그사이 재고 확보 상태가 바뀌었어요. 묶음발송정리를 다시 눌러 주세요.',
+    ],
+  ])('%s', (code, expected) => {
+    expect(
+      mergeFailureMessage(
+        conflictError(code, 'Shipment x manifest version changed')
+      )
+    ).toBe(expected);
+  });
+
+  it('모르는 코드의 영어 메시지는 꼬리로 붙이지 않는다', () => {
+    expect(
+      mergeFailureMessage(conflictError('SOMETHING_NEW', 'Shipment x is weird'))
+    ).toBe('묶지 못했어요. 새로고침해 상자 상태를 확인한 뒤 다시 눌러 주세요.');
   });
 });
