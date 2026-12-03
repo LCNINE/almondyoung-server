@@ -91,6 +91,9 @@ export default function ConsolidationTemplate() {
   const [results, setResults] = useState<BulkResult[]>([]);
   const [running, setRunning] = useState(false);
   const [rechecking, setRechecking] = useState(false);
+  // 묶은 뒤 보드를 다시 받기 전에는 옛 목록으로 다시 묶지 않는다
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [progressOpen, setProgressOpen] = useState(false);
 
@@ -125,9 +128,23 @@ export default function ConsolidationTemplate() {
 
   const send = (command: PendingCommand) => create.mutateAsync(command);
 
+  const refreshBoard = async () => {
+    setRefreshing(true);
+
+    try {
+      const next = await board.refetch();
+
+      setRefreshFailed(next.isError);
+    } catch {
+      setRefreshFailed(true);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const reload = () =>
     Promise.all([
-      board.refetch(),
+      refreshBoard(),
       queryClient.invalidateQueries({ queryKey: ['sales-orders'] }),
     ]);
 
@@ -157,9 +174,8 @@ export default function ConsolidationTemplate() {
       ]);
     } finally {
       setRunning(false);
+      await reload();
     }
-
-    await reload();
   };
 
   const recheck = async (result: BulkResult) => {
@@ -171,16 +187,15 @@ export default function ConsolidationTemplate() {
       setResults((current) => replaceResult(current, next));
     } finally {
       setRechecking(false);
+      await reload();
     }
-
-    await reload();
   };
 
   const loadingText = !warehouseId
     ? '창고를 선택해 주세요.'
     : board.isLoading
       ? '묶을 주문을 불러오고 있습니다.'
-      : board.isError
+      : board.isError || refreshFailed
         ? getServerDenyMessage(board.error, '묶을 주문을 불러오지 못했습니다.')
         : null;
 
@@ -277,7 +292,12 @@ export default function ConsolidationTemplate() {
               <button
                 type="button"
                 className={MERGE_BUTTON}
-                disabled={running || plan.mergeable.length === 0}
+                disabled={
+                  running ||
+                  refreshing ||
+                  refreshFailed ||
+                  plan.mergeable.length === 0
+                }
                 onClick={mergeAll}
               >
                 묶음발송정리

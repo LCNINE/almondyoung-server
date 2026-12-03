@@ -3,6 +3,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -155,7 +156,7 @@ const mergeButton = () => screen.getByRole('button', { name: '묶음발송정리
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockRefetch.mockResolvedValue(undefined);
+  mockRefetch.mockResolvedValue({ isError: false });
   mockInvalidate.mockResolvedValue(undefined);
   mockMutateAsync.mockResolvedValue(completedResponse());
   mockGroups = [];
@@ -231,6 +232,41 @@ describe('묶음발송정리', () => {
 
     await screen.findByText('묶음정리 완료');
     expect(remove).toHaveBeenCalledWith('beforeunload', handler);
+  });
+
+  it('묶은 뒤 보드를 다시 받을 때까지 다시 누를 수 없다', async () => {
+    let refetched: () => void = () => undefined;
+
+    mockRefetch.mockImplementationOnce(
+      () =>
+        new Promise((ok) => {
+          refetched = () => ok({ isError: false });
+        })
+    );
+    mockGroups = [todayGroup('g1'), todayGroup('g2')];
+    render(<ConsolidationTemplate />);
+    await userEvent.click(mergeButton());
+    await userEvent.click(await screen.findByRole('button', { name: '확인' }));
+
+    expect(mockMutateAsync).toHaveBeenCalledTimes(2);
+    expect(mergeButton().hasAttribute('disabled')).toBe(true);
+
+    mockGroups = [todayGroup('g3')];
+    await act(async () => refetched());
+
+    expect(mergeButton().hasAttribute('disabled')).toBe(false);
+    expect(screen.getByText(/묶음 1개를 묶습니다/)).toBeTruthy();
+  });
+
+  it('묶은 뒤 보드를 다시 받지 못하면 막힌 채 오류를 보인다', async () => {
+    mockRefetch.mockResolvedValueOnce({ isError: true });
+    mockGroups = [todayGroup('g1')];
+    render(<ConsolidationTemplate />);
+    await userEvent.click(mergeButton());
+    await userEvent.click(await screen.findByRole('button', { name: '확인' }));
+
+    expect(mergeButton().hasAttribute('disabled')).toBe(true);
+    expect(screen.getByText('묶을 주문을 불러오지 못했습니다.')).toBeTruthy();
   });
 
   it('묶을 게 없으면 버튼이 막힌다', () => {

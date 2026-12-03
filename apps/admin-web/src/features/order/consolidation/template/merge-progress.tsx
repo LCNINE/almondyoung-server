@@ -95,7 +95,7 @@ export function MergeProgress({
           <>
             <p className="text-center">
               {allDone
-                ? `${total}묶음을 모두 묶었습니다.`
+                ? `${results.length}묶음을 모두 묶었습니다.`
                 : summarizeBulk(results)}
             </p>
             {rows.length > 0 && (
