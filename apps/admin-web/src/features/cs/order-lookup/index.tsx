@@ -6,10 +6,12 @@
 
 import { Fragment, useMemo, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { orders } from '@/lib/api/domains';
-import { CanOpen } from '@/components/auth/can';
+import { Can, CanOpen } from '@/components/auth/can';
+import { Button } from '@/components/ui/button';
 import { siteLabel } from '@/lib/api/domains/sales-channel/vocabulary';
 import type { OrderKeywordType, SalesOrderDto } from '@/lib/types/dto/orders';
 import { useVariantsBatch } from '@/lib/services/products';
@@ -24,6 +26,15 @@ import { paymentStatusLabel } from '@/features/customers/detail-window/lib/order
 import { OrderFulfillmentSection } from './order-fulfillment-section';
 import { salesOrderStatusLabel } from './order-status-label';
 import { shownChannelOrderNo } from '@/lib/utils/order-no';
+import { useApplyRecipientOrderEdit } from '@/lib/services/orders/order-edit';
+
+const RecipientOrderEditPanel = dynamic(
+  () =>
+    import('./recipient-order-edit').then(
+      (module) => module.RecipientOrderEditPanel
+    ),
+  { ssr: false }
+);
 
 function formatWon(v?: number | null): string {
   if (v === undefined || v === null) return '-';
@@ -248,6 +259,7 @@ export default function CsOrderLookup() {
   const searchParams = useSearchParams();
   const orderId = searchParams.get('orderId') ?? '';
   const orderNoParam = searchParams.get('orderNo') ?? '';
+  const [recipientOpen, setRecipientOpen] = useState(false);
 
   const {
     data: order,
@@ -366,6 +378,18 @@ export default function CsOrderLookup() {
       <section className="rounded-md border border-gray-200 bg-white p-4">
         <h2 className="mb-2 text-sm font-semibold text-gray-700">주문 처리</h2>
         <div className="flex flex-wrap gap-3 text-sm">
+          {order.fulfillmentOrder?.id && (
+            <Can run={useApplyRecipientOrderEdit}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setRecipientOpen(true)}
+              >
+                배송지 바꾸기
+              </Button>
+            </Can>
+          )}
           <CanOpen screen="/order/history">
             <Link
               className="text-primary underline"
@@ -386,6 +410,16 @@ export default function CsOrderLookup() {
         <p className="mt-2 text-xs text-gray-500">
           취소·메모·반품 접수는 주문 상태와 권한에 따라 표시됩니다.
         </p>
+        {recipientOpen && order.fulfillmentOrder?.id && (
+          <Can run={useApplyRecipientOrderEdit}>
+            <RecipientOrderEditPanel
+              key={order.id}
+              salesOrderId={order.id}
+              fulfillmentOrderId={order.fulfillmentOrder.id}
+              onClose={() => setRecipientOpen(false)}
+            />
+          </Can>
+        )}
       </section>
 
       {/* 고객/배송 정보 */}
