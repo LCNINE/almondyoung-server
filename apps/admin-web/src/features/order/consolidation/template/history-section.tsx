@@ -75,8 +75,16 @@ export function HistorySection({ initialDate }: { initialDate: string }) {
     });
   };
 
+  const blockOf = (row: WorkRow) => {
+    if (workView.failed) {
+      return '상자 정보를 불러오지 못했습니다';
+    }
+
+    return ready ? splitBlockOf(row) : '상자 정보 확인 중';
+  };
+
   const renderFunction = (group: HistoryGroup) => {
-    if (group.sharesBoxElsewhere) {
+    if (!group.complete) {
       return <span className="text-[#999]">다른 주문과 함께 든 상자</span>;
     }
 
@@ -84,8 +92,8 @@ export function HistorySection({ initialDate }: { initialDate: string }) {
       return null;
     }
 
-    const head = group.rows[0];
-    const block = ready ? splitBlockOf(head) : '상자 정보 확인 중';
+    const head = { ...group.rows[0], box: group.box };
+    const block = blockOf(head);
 
     return (
       <button
@@ -156,7 +164,7 @@ export function HistorySection({ initialDate }: { initialDate: string }) {
                     <div>
                       {row.productName} ({' '}
                       <span className="font-bold text-[#d9001b]">
-                        {row.boxQuantity ?? row.quantity}
+                        {row.boxQuantity ?? '일부'}
                       </span>{' '}
                       )
                     </div>

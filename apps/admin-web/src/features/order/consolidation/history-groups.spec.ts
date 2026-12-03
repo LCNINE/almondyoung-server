@@ -1,6 +1,9 @@
-import type { WorkBox } from '@/lib/api/domains/orders/order-work-view.client';
+import type {
+  WorkBox,
+  WorkBoxLine,
+} from '@/lib/api/domains/orders/order-work-view.client';
 import type { WorkRow } from '../history/utils/work-rows';
-import { groupHistoryRows } from './history-groups';
+import { groupHistoryRows, mergedBoxOf } from './history-groups';
 
 const boxOf = (shipmentId: string, over: Partial<WorkBox> = {}): WorkBox => ({
   shipmentId,
@@ -14,6 +17,20 @@ const boxOf = (shipmentId: string, over: Partial<WorkBox> = {}): WorkBox => ({
   dispatchAttemptId: null,
   lines: [],
   ...over,
+});
+
+const boxLine = (
+  shipmentLineId: string,
+  salesOrderLineId: string,
+  qty: number
+): WorkBoxLine => ({
+  shipmentLineId,
+  lineVersion: 1,
+  salesOrderLineId,
+  skuId: 'sku',
+  qty,
+  reservedQty: qty,
+  allocationTier: null,
 });
 
 const row = (
@@ -85,9 +102,38 @@ describe('groupHistoryRows', () => {
     ]);
   });
 
-  it('이 쪽에 한 주문만 보여도 상자에 다른 주문이 있으면 알린다', () => {
-    const [g] = groupHistoryRows([row('o1', 'box-a', { otherOrders: true })]);
+  it('같은 상자에 든 주문 줄을 모두 합쳐 상자 하나로 본다', () => {
+    const [g] = groupHistoryRows([
+      row('o1', 'box-a', { totalQty: 3, lines: [boxLine('sl-1', 'o1-a', 1)] }),
+      row('o2', 'box-a', {
+        totalQty: 3,
+        lines: [boxLine('sl-2', 'o2-a', 2), boxLine('sl-1', 'o1-a', 1)],
+      }),
+    ]);
 
-    expect(g.sharesBoxElsewhere).toBe(true);
+    expect(g.box?.lines.map((l) => l.shipmentLineId)).toEqual(['sl-1', 'sl-2']);
+    expect(g.complete).toBe(true);
+  });
+
+  it('상자에 이 쪽에 없는 주문이 있으면 다 모이지 않았다고 본다', () => {
+    const [g] = groupHistoryRows([
+      row('o1', 'box-a', { totalQty: 3, lines: [boxLine('sl-1', 'o1-a', 1)] }),
+      row('o2', 'box-a', { totalQty: 3, lines: [boxLine('sl-2', 'o2-a', 1)] }),
+    ]);
+
+    expect(g.complete).toBe(false);
+  });
+
+  it('상자가 없는 주문은 합칠 상자가 없다', () => {
+    const [g] = groupHistoryRows([row('o1', null)]);
+
+    expect(g.box).toBeNull();
+    expect(g.complete).toBe(true);
+  });
+});
+
+describe('mergedBoxOf', () => {
+  it('줄이 없으면 상자도 없다', () => {
+    expect(mergedBoxOf([])).toBeNull();
   });
 });

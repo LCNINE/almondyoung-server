@@ -1,3 +1,7 @@
+import type {
+  WorkBox,
+  WorkBoxLine,
+} from '@/lib/api/domains/orders/order-work-view.client';
 import type { WorkRow } from '../history/utils/work-rows';
 
 export type HistoryGroup = {
@@ -5,8 +9,35 @@ export type HistoryGroup = {
   rows: WorkRow[];
   orderCount: number;
   shaded: boolean;
-  sharesBoxElsewhere: boolean;
+  box: WorkBox | null;
+  complete: boolean;
 };
+
+export function mergedBoxOf(rows: readonly WorkRow[]): WorkBox | null {
+  const head = rows[0]?.box;
+
+  if (!head) {
+    return null;
+  }
+
+  const lines = new Map<string, WorkBoxLine>();
+
+  for (const row of rows) {
+    for (const line of row.box?.lines ?? []) {
+      if (!lines.has(line.shipmentLineId)) {
+        lines.set(line.shipmentLineId, line);
+      }
+    }
+  }
+
+  return { ...head, lines: [...lines.values()] };
+}
+
+export function isWholeBox(box: WorkBox): boolean {
+  const packed = box.lines.reduce((sum, line) => sum + line.qty, 0);
+
+  return packed === box.totalQty;
+}
 
 export function groupHistoryRows(rows: readonly WorkRow[]): HistoryGroup[] {
   const byKey = new Map<string, WorkRow[]>();
@@ -23,15 +54,15 @@ export function groupHistoryRows(rows: readonly WorkRow[]): HistoryGroup[] {
   }
 
   return [...byKey.entries()].map(([key, members], index) => {
-    const orderCount = new Set(members.map((r) => r.orderId)).size;
+    const box = mergedBoxOf(members);
 
     return {
       key,
       rows: members,
-      orderCount,
+      orderCount: new Set(members.map((r) => r.orderId)).size,
       shaded: index % 2 === 1,
-      sharesBoxElsewhere:
-        orderCount === 1 && members[0].box?.otherOrders === true,
+      box,
+      complete: box === null || isWholeBox(box),
     };
   });
 }

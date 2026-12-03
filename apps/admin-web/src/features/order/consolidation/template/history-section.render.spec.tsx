@@ -97,13 +97,17 @@ const lineRow = (
   lines: [],
 });
 
-const boxOf = (shipmentId: string, lineIds: string[]): WorkBox => ({
+const boxOf = (
+  shipmentId: string,
+  lineIds: string[],
+  totalQty: number
+): WorkBox => ({
   shipmentId,
   status: 'draft',
   supplierBox: false,
   manifestVersion: 1,
-  otherOrders: lineIds.length > 1,
-  totalQty: 2,
+  otherOrders: totalQty > lineIds.length * 2,
+  totalQty,
   inBatch: false,
   waybill: null,
   dispatchAttemptId: null,
@@ -128,6 +132,14 @@ const workOf = (orderId: string, box: WorkBox): OrderWork => ({
   csRecords: [],
 });
 
+const setWorks = (boxATotal: number) => {
+  mockWorks = new Map([
+    ['o1', workOf('o1', boxOf('box-a', ['o1-l'], boxATotal))],
+    ['o2', workOf('o2', boxOf('box-a', ['o2-l'], boxATotal))],
+    ['o3', workOf('o3', boxOf('box-b', ['o3-l'], 2))],
+  ]);
+};
+
 beforeEach(() => {
   mockUseSalesOrderRows.mockClear();
   mockOrderInputDialog.mockClear();
@@ -137,12 +149,7 @@ beforeEach(() => {
     lineRow('o2', '김하늘', '상품둘'),
     lineRow('o3', '이바다', '상품셋'),
   ];
-  const boxA = boxOf('box-a', ['o1-l', 'o2-l']);
-  mockWorks = new Map([
-    ['o1', workOf('o1', boxA)],
-    ['o2', workOf('o2', boxA)],
-    ['o3', workOf('o3', boxOf('box-b', ['o3-l']))],
-  ]);
+  setWorks(4);
 });
 
 it('상자 단위로 묶어 수령자 칸을 합치고 번갈아 칠한다', () => {
@@ -185,6 +192,39 @@ it('나누기는 상자의 줄 전부로 창을 연다', async () => {
       ],
     })
   );
+});
+
+it('나누기 창의 상자에는 두 주문의 줄이 모두 들어 있다', async () => {
+  render(<HistorySection initialDate="2026-12-03" />);
+  await userEvent.click(screen.getByRole('button', { name: /나누기/ }));
+
+  const [props] = mockBoxSplitDialog.mock.calls[0];
+
+  expect(props.row).toEqual(
+    expect.objectContaining({
+      box: expect.objectContaining({
+        shipmentId: 'box-a',
+        lines: [
+          expect.objectContaining({ shipmentLineId: 'sl-o1-l' }),
+          expect.objectContaining({ shipmentLineId: 'sl-o2-l' }),
+        ],
+      }),
+    })
+  );
+});
+
+it('상자의 주문이 다 보이지 않으면 나누기 대신 안내를 단다', () => {
+  setWorks(6);
+  render(<HistorySection initialDate="2026-12-03" />);
+
+  expect(screen.queryByRole('button', { name: /나누기/ })).toBeNull();
+  expect(screen.getAllByText('다른 주문과 함께 든 상자')).toHaveLength(1);
+});
+
+it('상자의 주문이 다 보이면 안내 없이 나누기를 단다', () => {
+  render(<HistorySection initialDate="2026-12-03" />);
+
+  expect(screen.queryByText('다른 주문과 함께 든 상자')).toBeNull();
 });
 
 it('검색을 눌러야 날짜가 조회에 들어간다', async () => {
