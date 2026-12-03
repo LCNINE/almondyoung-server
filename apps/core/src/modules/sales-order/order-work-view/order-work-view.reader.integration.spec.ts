@@ -244,6 +244,8 @@ describeIfDb('OrderWorkViewReader (DB integration, rollback-only)', () => {
         waybill: { carrier: 'HANJIN', status: 'registered' },
       });
       expect(boxes.get(ownBox)?.lines).toHaveLength(2);
+      expect([...(boxes.get(sharedBox)?.orderIds ?? [])].sort()).toEqual([orderId, otherOrderId].sort());
+      expect(boxes.get(ownBox)?.orderIds).toEqual([orderId]);
     });
   });
 

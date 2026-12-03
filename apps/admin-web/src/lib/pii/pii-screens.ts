@@ -91,7 +91,8 @@ const SHOWN: Readonly<Record<string, PiiScreen>> = {
   '/messages/inbox': CUSTOMER_MIXED,
   '/messages/send': CUSTOMER,
 
-  '/order/consolidation': RECIPIENT_ALL,
+  // 묶음정리 내역이 주문내역과 같은 판매주문 목록과 상자 나누기를 쓴다
+  '/order/consolidation': RECIPIENT_MIXED,
   '/order/delivery-messages': RECIPIENT_ALL,
   '/order/direct-ship': RECIPIENT_ALL,
   '/order/fulfillments': RECIPIENT_ALL_MIXED,

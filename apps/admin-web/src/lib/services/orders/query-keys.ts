@@ -139,6 +139,7 @@ export const orderQueryKeys = {
     ['consolidation', 'candidates', warehouseId] as const,
   shipmentConsolidationCandidates: (params: object) =>
     ['shipments', 'consolidation-candidates', params] as const,
+  consolidationBoardAll: ['shipments', 'consolidation-board'] as const,
   consolidationBoard: (warehouseId: string) =>
     ['shipments', 'consolidation-board', warehouseId] as const,
   consolidationBoardCount: (warehouseId: string) =>

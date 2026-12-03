@@ -36,7 +36,7 @@
     "logout": "로그아웃",
     "withdraw": "회원탈퇴",
     "business": "사업자 정보",
-    "almondTemplates": "내 디자인 (AY 프린트)"
+    "almondTemplates": "내 디자인 (샵 홍보물)"
   },
   "quickLink": {
     "orderList": "주문목록",
@@ -1737,9 +1737,9 @@
   },
   "almondTemplates": {
     "title": "내 디자인",
-    "description": "AY 프린트에서 저장한 디자인이에요. 이어서 편집하거나 주문할 수 있어요.",
+    "description": "샵 홍보물에서 저장한 디자인이에요. 이어서 편집하거나 주문할 수 있어요.",
     "empty": "저장한 디자인이 없어요.",
-    "browse": "AY 프린트 둘러보기",
+    "browse": "샵 홍보물 둘러보기",
     "edit": "이어서 편집",
     "delete": "삭제",
     "deleteConfirm": "「{title}」 디자인을 지울까요? 되돌릴 수 없어요.",

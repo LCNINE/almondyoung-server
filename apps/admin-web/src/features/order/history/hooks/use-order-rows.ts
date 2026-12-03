@@ -136,11 +136,36 @@ export type OrderLineRow = {
   }>;
 };
 
-export function useSalesOrderRows(query: SalesOrdersQuery & { _t?: number }) {
+export function useSalesOrderRows(
+  query: SalesOrdersQuery & {
+    _t?: number;
+    /** 주면 목록 검색 대신 이 주문들만 읽는다 */
+    orderIds?: string[];
+  }
+) {
+  const { orderIds: pickedIds, ...listParams } = query;
+
   // 1) 목록 (서버 페이지네이션 — 필터·페이지 모두 백엔드가 처리, 한 페이지 = 주문 ≤ limit)
   const listQuery = useQuery({
     queryKey: ['sales-orders', 'list-view', query],
-    queryFn: () => orders.salesOrders.getSalesOrders(query),
+    enabled: pickedIds === undefined || pickedIds.length > 0,
+    queryFn: async () => {
+      if (pickedIds === undefined) {
+        return orders.salesOrders.getSalesOrders(listParams);
+      }
+
+      const data = await Promise.all(
+        pickedIds.map((id) => orders.salesOrders.getSalesOrder(id))
+      );
+
+      return {
+        data,
+        total: data.length,
+        page: 1,
+        limit: data.length,
+        totalPages: 1,
+      };
+    },
     staleTime: 30 * 1000,
     // 재조회 중에도 이전 결과를 유지 → 빈 화면/스켈레톤 깜빡임 방지
     placeholderData: keepPreviousData,

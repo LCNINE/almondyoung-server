@@ -36,7 +36,7 @@
     "logout": "ログアウト",
     "withdraw": "退会",
     "business": "事業者情報",
-    "almondTemplates": "マイデザイン（AYプリント）"
+    "almondTemplates": "マイデザイン（ショップ販促物）"
   },
   "quickLink": {
     "orderList": "注文履歴",
@@ -1737,9 +1737,9 @@
   },
   "almondTemplates": {
     "title": "マイデザイン",
-    "description": "AYプリントで保存したデザインです。続きを編集したり注文できます。",
+    "description": "ショップ販促物で保存したデザインです。続きを編集したり注文できます。",
     "empty": "保存したデザインはありません。",
-    "browse": "AYプリントを見る",
+    "browse": "ショップ販促物を見る",
     "edit": "続きを編集",
     "delete": "削除",
     "deleteConfirm": "「{title}」を削除しますか？元に戻せません。",
