@@ -2834,7 +2834,7 @@ describe('OrderPollerOrchestrator — 겹친 주기 막기·주기 로그 (#1245
       await expect(orchestrator.startChannelRun('coupang', USER)).resolves.toEqual({ result: 'accepted' });
     });
 
-    it('다른 태스크가 돌리고 있어도 already_running', async () => {
+    it('다른 태스크가 돌리면 저장 이름을 숨기고 already_running 을 알린다', async () => {
       jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
       const provider: ChannelOrderProvider = { channel: 'coupang', fetchOrders: jest.fn().mockResolvedValue(empty) };
       const syncStatus = makeSyncStatus();
@@ -2849,7 +2849,7 @@ describe('OrderPollerOrchestrator — 겹친 주기 막기·주기 로그 (#1245
 
       await expect(orchestrator.startChannelRun('coupang', USER)).resolves.toEqual({
         result: 'already_running',
-        running: { runningSince: since, startedBy: { kind: 'user', name: '김담당' } },
+        running: { runningSince: since, startedBy: { kind: 'user' } },
       });
       expect(provider.fetchOrders).not.toHaveBeenCalled();
     });

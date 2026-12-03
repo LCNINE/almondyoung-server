@@ -57,8 +57,8 @@ export function runningCycleOf(
   }
 
   if (record.runStartedByKind === 'user') {
-    const name = displayNameOf(record.runStartedByName);
-    return { runningSince: record.runStartedAt, startedBy: { kind: 'user', ...(name ? { name } : {}) } };
+    // 기존 저장값에는 표시 이름인지 로그인 ID인지 구분할 출처가 없다.
+    return { runningSince: record.runStartedAt, startedBy: { kind: 'user' } };
   }
 
   return null;

@@ -25,4 +25,15 @@ describe('수집 시작자 표시 경계', () => {
       }),
     ).toEqual({ runningSince: new Date('2026-12-02T05:30:00.000Z'), startedBy: { kind: 'user' } });
   });
+
+  it.each(['staff1', '김담당'])('저장된 이름 %s 는 출처를 증명할 수 없어 응답에서 제외한다', (storedName) => {
+    expect(
+      runningCycleOf({
+        status: 'in_progress',
+        runStartedAt: new Date('2026-12-02T05:30:00.000Z'),
+        runStartedByKind: 'user',
+        runStartedByName: storedName,
+      }),
+    ).toEqual({ runningSince: new Date('2026-12-02T05:30:00.000Z'), startedBy: { kind: 'user' } });
+  });
 });
