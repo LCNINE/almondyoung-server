@@ -8,9 +8,13 @@ import {
 
 const EMPTY: ReadonlyMap<string, OrderWork> = new Map();
 
+/** 주문 목록이 함께 받은 상자 정보를 같은 키로 넣는다 — ids 순서까지 같아야 맞는다 */
+export const workViewKey = (salesOrderIds: string[]) =>
+  ['sales-orders', 'work-view', salesOrderIds] as const;
+
 export function useOrderWorkView(salesOrderIds: string[]) {
   const query = useQuery({
-    queryKey: ['sales-orders', 'work-view', salesOrderIds],
+    queryKey: workViewKey(salesOrderIds),
     queryFn: () => orderWorkViewClient.batch(salesOrderIds),
     enabled: salesOrderIds.length > 0,
     staleTime: 30 * 1000,
