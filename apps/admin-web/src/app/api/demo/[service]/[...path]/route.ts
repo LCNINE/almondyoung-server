@@ -1,3 +1,4 @@
+import { ADMIN_ACCESS_TOKEN_COOKIE } from '@/lib/auth/session-cookie-names';
 import type { NextRequest } from 'next/server';
 import { forwardRequest } from '../../../proxy/_lib/forward';
 import { isDemoConsoleEnabled } from '@/lib/demo/capabilities';
@@ -21,7 +22,7 @@ async function handle(request: NextRequest, { params }: Params) {
       : (service === 'channel' && route === 'runs') ||
         (service === 'core' && ['practice', 'replenishment'].includes(route));
   if (!allowed) return new Response(null, { status: 404 });
-  if (!request.cookies.get('accessToken')?.value)
+  if (!request.cookies.get(ADMIN_ACCESS_TOKEN_COOKIE)?.value)
     return new Response(null, { status: 401 });
   if (
     request.method !== 'GET' &&

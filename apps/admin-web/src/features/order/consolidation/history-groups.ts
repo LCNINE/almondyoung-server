@@ -7,7 +7,6 @@ import type { WorkRow } from '../history/utils/work-rows';
 export type HistoryGroup = {
   key: string;
   rows: WorkRow[];
-  orderCount: number;
   shaded: boolean;
   box: WorkBox | null;
 };
@@ -58,7 +57,6 @@ export function groupHistoryRows(rows: readonly WorkRow[]): HistoryGroup[] {
     return {
       key,
       rows: members,
-      orderCount: new Set(members.map((r) => r.orderId)).size,
       shaded: index % 2 === 1,
       box,
     };

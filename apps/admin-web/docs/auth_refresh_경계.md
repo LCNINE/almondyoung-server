@@ -45,7 +45,7 @@ admin-web 의 OIDC 토큰 refresh 는 세 경로로 나뉘어 있다. 각 경로
 PR 검증 시 아래를 수행:
 
 1. 두 탭 모두 admin-web 동일 페이지 (예: `/users`) 열기.
-2. DevTools → Application → Cookies 에서 `accessToken` 을 삭제 (refresh 강제 유발).
+2. DevTools → Application → Cookies 에서 `adminAccessToken` 을 삭제 (refresh 강제 유발).
 3. 두 탭에서 동시에 새로고침 또는 데이터 fetch 트리거.
 4. DevTools → Network 에서 `/api/auth/refresh` 호출이 **두 탭 합쳐 1회만** 발생하는지 확인.
 5. 두 탭 모두 정상 응답을 받고 로그아웃되지 않는지 확인.
