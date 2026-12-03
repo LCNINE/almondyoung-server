@@ -33,7 +33,7 @@ const round = (over: Partial<RoundRow>): RoundRow => ({
 });
 
 describe('describeManualOrderConflict', () => {
-  it('엑셀로 넣은 주문은 그 차수를 만든 사람과 시각과 번호를 싣는다', async () => {
+  it('엑셀로 넣은 주문은 저장 이름을 숨기고 차수·시각·번호를 유지한다', async () => {
     const batchAt = new Date('2026-12-02T01:10:00.000Z');
     jest
       .mocked(loadDayRounds)
@@ -50,20 +50,20 @@ describe('describeManualOrderConflict', () => {
         salesChannel: '3pl',
         manualVendorId: VENDOR_ID,
         manualInputBatchId: BATCH_ID,
-        manualCreatedByName: null,
         createdAt: new Date('2026-12-02T01:11:00.000Z'),
       }),
     ).resolves.toEqual({
       orderNo: '1001',
       vendorName: '판매처',
       round: 2,
-      createdByName: '김담당',
+      createdByName: null,
       createdAt: '2026-12-02T01:10:00.000Z',
     });
     expect(loadDayRounds).toHaveBeenCalledWith(tx, '2026-12-02');
+    expect(Object.keys((tx.select as unknown as jest.Mock).mock.calls[0][0])).toEqual(['createdAt']);
   });
 
-  it('개별 입력 주문은 같은 시간 묶음의 차수를 쓰고 주문에 남은 이름을 싣는다', async () => {
+  it('개별 입력 주문은 저장 이름을 숨기고 같은 시간 묶음의 차수를 유지한다', async () => {
     const createdAt = new Date('2026-12-02T03:40:00.000Z');
     jest
       .mocked(loadDayRounds)
@@ -76,14 +76,13 @@ describe('describeManualOrderConflict', () => {
         salesChannel: '3pl',
         manualVendorId: null,
         manualInputBatchId: null,
-        manualCreatedByName: '박담당',
         createdAt,
       }),
     ).resolves.toEqual({
       orderNo: 'SO-20261202-AB12CD',
       vendorName: null,
       round: 1,
-      createdByName: '박담당',
+      createdByName: null,
       createdAt: '2026-12-02T03:40:00.000Z',
     });
   });
@@ -113,12 +112,9 @@ describe('manualOrderConflictError', () => {
     expect(failed.details).toBeUndefined();
   });
 
-  it('저장된 표시 이름이 이메일이면 충돌 상세에서 익명 처리한다', async () => {
+  it.each(['staff1', '김담당'])('저장된 이름 %s 는 충돌 상세에서 익명 처리한다', async (storedName) => {
     jest.mocked(loadDayRounds).mockResolvedValue([]);
-    const tx = fakeTx([
-      [{ createdByName: 'worker@example.invalid', createdAt: new Date('2026-12-02T01:10:00.000Z') }],
-      [],
-    ]);
+    const tx = fakeTx([[{ createdByName: storedName, createdAt: new Date('2026-12-02T01:10:00.000Z') }], []]);
 
     const conflict = await describeManualOrderConflict(tx, {
       channelOrderId: '1001',
@@ -126,7 +122,6 @@ describe('manualOrderConflictError', () => {
       salesChannel: '3pl',
       manualVendorId: null,
       manualInputBatchId: BATCH_ID,
-      manualCreatedByName: null,
       createdAt: new Date('2026-12-02T01:10:00.000Z'),
     });
 
