@@ -7,7 +7,10 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { kstToday } from '@/features/order/matching/lib/date-key';
 import { usePermissionCheck } from '@/hooks/use-permission';
-import { getServerDenyMessage, useDeliveryMessages } from '@/lib/services/orders';
+import {
+  getServerDenyMessage,
+  useDeliveryMessages,
+} from '@/lib/services/orders';
 import { MessageTable } from '../components/message-table';
 import { PhraseDialog } from '../components/phrase-dialog';
 import { SearchForm } from '../components/search-form';
@@ -102,10 +105,10 @@ export default function DeliveryMessagesTemplate() {
   );
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-3.5 px-4 text-sm">
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3.5 px-4 text-[12px] text-[#333]">
+      <div className="flex flex-wrap items-center gap-1 border-b border-[#e5e5e5] pb-3 text-[12px] text-[#555]">
         <span>홈 / 주문관리 / STEP 2. 추가 확인 단계 /</span>
-        <b>배송메시지 확인</b>
+        <b className="text-[#333]">배송메시지 확인</b>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">2-1 배송메시지 확인</h2>
@@ -144,11 +147,9 @@ export default function DeliveryMessagesTemplate() {
         </Alert>
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="-mb-2.5 flex flex-wrap items-end justify-between gap-3">
             <div>
-              <b>
-                상세요구사항이 입력된 주문 {data.total.toLocaleString()}건
-              </b>
+              <b>상세요구사항이 입력된 주문 {data.total.toLocaleString()}건</b>
               {' · '}
               <span className="font-semibold text-[#dc2626]">
                 강조 {data.highlightedTotal.toLocaleString()}건
@@ -161,7 +162,7 @@ export default function DeliveryMessagesTemplate() {
             </span>
           </div>
 
-          <div className="overflow-x-auto border-t-2 border-b border-t-primary border-b-[#c9ced6]">
+          <div className="overflow-x-auto border-b-2 border-b-[#b2b2b2]">
             {data.items.length > 0 ? (
               <MessageTable data={data} />
             ) : (

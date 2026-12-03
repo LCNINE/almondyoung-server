@@ -38,18 +38,19 @@ const KEYWORD_TYPES: { value: DeliveryMessageKeywordType; label: string }[] = [
   { value: 'recipient', label: '수령자' },
 ];
 
-const FIELD = 'max-md:h-10 max-md:w-full';
-const SELECT = `bg-white max-md:data-[size=default]:h-10 ${FIELD}`;
+const FIELD =
+  'h-[26px] rounded-[2px] border-[#ccc] bg-white px-2.5 text-[12px] text-[#555] shadow-none md:text-[12px] max-md:h-10 max-md:w-full';
+const SELECT = `${FIELD} data-[size=default]:h-[26px] max-md:data-[size=default]:h-10`;
 const CHOICE =
-  'mr-2.5 inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 max-md:min-h-10';
+  'mr-2 inline-flex cursor-pointer items-center gap-1 max-md:min-h-10';
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
-      <div className="flex min-h-11 items-center border-b border-[#dfe2e7] bg-[#f5f6f8] px-5 font-semibold max-md:px-2.5 max-md:text-[13px]">
+      <div className="flex min-h-[34px] items-center border-r border-b border-r-[#cecece] border-b-[#dbdbdb] bg-[#f6f6f6] py-1 pr-1 pl-5 font-bold max-md:pl-2.5">
         {label}
       </div>
-      <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-2 border-b border-[#dfe2e7] px-4 py-1 max-md:px-2 max-md:py-1.5">
+      <div className="flex min-h-[34px] min-w-0 flex-wrap items-center gap-1.5 border-b border-[#dbdbdb] py-1 pr-1 pl-5 max-md:px-2 max-md:py-1.5">
         {children}
       </div>
     </>
@@ -92,8 +93,8 @@ export function SearchForm({
   };
 
   return (
-    <form onSubmit={submit} noValidate className="grid gap-3.5">
-      <div className="grid grid-cols-[180px_1fr] border-t-2 border-primary max-md:grid-cols-[104px_1fr]">
+    <form onSubmit={submit} noValidate className="grid gap-4">
+      <div className="grid grid-cols-[180px_1fr] border-t-2 border-[#066d9b] max-md:grid-cols-[104px_1fr]">
         <Row label="검색조건">
           <Select
             value={draft.salesChannel ?? 'all'}
@@ -101,7 +102,10 @@ export function SearchForm({
               change({ salesChannel: salesChannelOf(value) })
             }
           >
-            <SelectTrigger aria-label="판매처" className={`w-[200px] ${SELECT}`}>
+            <SelectTrigger
+              aria-label="판매처"
+              className={`w-[200px] ${SELECT}`}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -122,7 +126,7 @@ export function SearchForm({
           <Input
             type="date"
             aria-label="시작일"
-            className={`w-36 bg-white ${FIELD}`}
+            className={`w-32 ${FIELD}`}
             value={draft.from}
             onChange={(event) => change({ from: event.target.value })}
           />
@@ -130,7 +134,7 @@ export function SearchForm({
           <Input
             type="date"
             aria-label="종료일"
-            className={`w-36 bg-white ${FIELD}`}
+            className={`w-32 ${FIELD}`}
             value={draft.to}
             onChange={(event) => change({ to: event.target.value })}
           />
@@ -143,13 +147,13 @@ export function SearchForm({
         <Row label="진행상황">
           <RadioGroup
             aria-label="진행상황"
-            className="flex flex-wrap gap-2"
+            className="flex flex-wrap gap-0"
             value={draft.stage}
             onValueChange={(value) => change({ stage: stageOf(value) })}
           >
             {STAGES.map((stage) => (
               <label key={stage.value} className={CHOICE}>
-                <RadioGroupItem value={stage.value} />
+                <RadioGroupItem value={stage.value} className="size-3.5" />
                 {stage.label}
               </label>
             ))}
@@ -158,6 +162,7 @@ export function SearchForm({
         <Row label="필터">
           <label className={CHOICE}>
             <Checkbox
+              className="size-3.5"
               checked={draft.highlightedOnly}
               onCheckedChange={(checked) =>
                 change({ highlightedOnly: checked === true })
@@ -195,7 +200,7 @@ export function SearchForm({
           </Select>
           <Input
             aria-label="검색어"
-            className={`w-[220px] bg-white ${FIELD}`}
+            className={`w-[200px] ${FIELD}`}
             value={draft.keyword}
             onChange={(event) => change({ keyword: event.target.value })}
           />
@@ -204,7 +209,7 @@ export function SearchForm({
       <div className="text-center">
         <Button
           type="submit"
-          className="gap-1.5 has-[>svg]:px-4 max-md:min-h-11 max-md:w-full"
+          className="h-[34px] gap-1 rounded-[3px] border border-[#02467e] bg-[#025497] px-3 text-[15px] font-normal text-white hover:bg-[#02467e] has-[>svg]:px-3 max-md:min-h-11 max-md:w-full"
         >
           <Search />
           검색
