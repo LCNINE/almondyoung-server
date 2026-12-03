@@ -107,7 +107,15 @@ describe('permission catalog', () => {
       Object.keys(expected).map((key) => [key, findPermission(key)?.grantOnFirstRegistration ?? null]),
     );
     expect(actual).toEqual(expected);
-    expect(PERMISSION_CATALOG).toHaveLength(128);
+    expect(PERMISSION_CATALOG).toHaveLength(129);
+  });
+
+  it('starts hold reason access with no role grant and requires order read', () => {
+    const permission = findPermission('fulfillment.hold_reason.read');
+
+    expect(permission?.grantOnFirstRegistration).toEqual([]);
+    expect(permission?.dangerous).toBe(true);
+    expect(permission?.requires).toEqual(['fulfillment.order.read']);
   });
 
   it('registers the wage permissions for master only', () => {
