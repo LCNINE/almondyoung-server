@@ -4,6 +4,7 @@
 // 반환은 웹 표준 `Response` 로 충분하다 — Next 의 응답 타입은 그 하위 타입이고 이 파일은
 // `Response` 에 없는 기능을 쓰지 않으며, App Router 라우트 핸들러는 `Response` 반환을 받는다.
 import type { NextRequest } from 'next/server';
+import { ADMIN_ACCESS_TOKEN_COOKIE, ADMIN_REFRESH_TOKEN_COOKIE } from '@/lib/auth/session-cookie-names';
 
 const FORWARDED_REQUEST_HEADERS = [
   'x-request-id',
@@ -120,8 +121,8 @@ export async function forwardRequest(
     for (const [name, value] of Object.entries(staffClientHeaders(request))) {
       headers.set(name, value);
     }
-    const accessToken = request.cookies.get('accessToken')?.value ?? '';
-    const refreshToken = request.cookies.get('refreshToken')?.value ?? '';
+    const accessToken = request.cookies.get(ADMIN_ACCESS_TOKEN_COOKIE)?.value ?? '';
+    const refreshToken = request.cookies.get(ADMIN_REFRESH_TOKEN_COOKIE)?.value ?? '';
     headers.set(
       'Cookie',
       `accessToken=${accessToken}; refreshToken=${refreshToken}`

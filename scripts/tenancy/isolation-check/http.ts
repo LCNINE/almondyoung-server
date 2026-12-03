@@ -16,7 +16,7 @@ const TIMEOUT_MS = 30_000;
 export async function probe(method: string, url: string, opts: ProbeOptions = {}): Promise<Probe> {
   const headers: Record<string, string> = { ...opts.headers };
   if (opts.bearer) headers.authorization = `Bearer ${opts.bearer}`;
-  if (opts.cookieToken) headers.cookie = `accessToken=${opts.cookieToken}`;
+  if (opts.cookieToken) headers.cookie = `adminAccessToken=${opts.cookieToken}`;
   if (opts.json !== undefined) headers['content-type'] = 'application/json';
   const res = await fetch(url, {
     method,
