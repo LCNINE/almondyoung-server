@@ -103,7 +103,7 @@ export function HistorySection({ initialDate }: { initialDate: string }) {
       return null;
     }
 
-    if (group.orderCount < 2 && !group.box.otherOrders) {
+    if (group.rows.length < 2 && !group.box.otherOrders) {
       return null;
     }
 
@@ -150,14 +150,14 @@ export function HistorySection({ initialDate }: { initialDate: string }) {
         <table className={LIST_TABLE}>
           <thead>
             <tr>
-              <th>주문일자</th>
-              <th>판매처명·주문번호</th>
-              <th>상품명(수량)</th>
-              <th>주문자</th>
-              <th>수령자</th>
-              <th>주소</th>
-              <th>우편번호</th>
-              <th>기능</th>
+              <th className="w-[7%]">주문일자</th>
+              <th className="w-[10%]">판매처명·주문번호</th>
+              <th className="w-[35%]">상품명(수량)</th>
+              <th className="w-[6%]">주문자</th>
+              <th className="w-[6%]">수령자</th>
+              <th className="w-[21%]">주소</th>
+              <th className="w-[6%]">우편번호</th>
+              <th className="w-[6%]">기능</th>
             </tr>
           </thead>
           <tbody>
@@ -169,7 +169,7 @@ export function HistorySection({ initialDate }: { initialDate: string }) {
                   className={cn(group.shaded && 'bg-[#f5f5f5]')}
                 >
                   <td className="text-center whitespace-nowrap">
-                    {format(new Date(row.orderDate), 'yyyy-MM-dd HH:mm')}
+                    {format(new Date(row.orderDate), 'yyyy-MM-dd')}
                   </td>
                   <td>
                     <div>{channelNameOf(row)}</div>

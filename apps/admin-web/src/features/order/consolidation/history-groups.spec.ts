@@ -90,16 +90,11 @@ describe('groupHistoryRows', () => {
     const groups = groupHistoryRows(rows);
 
     expect(
-      groups.map((g) => [
-        g.key,
-        g.rows.map((r) => r.orderId),
-        g.orderCount,
-        g.shaded,
-      ])
+      groups.map((g) => [g.key, g.rows.map((r) => r.orderId), g.shaded])
     ).toEqual([
-      ['box-a', ['o1', 'o3'], 2, false],
-      ['box-b', ['o2'], 1, true],
-      ['order:o4', ['o4'], 1, false],
+      ['box-a', ['o1', 'o3'], false],
+      ['box-b', ['o2'], true],
+      ['order:o4', ['o4'], false],
     ]);
   });
 

@@ -329,6 +329,25 @@ it('표에 한 주문만 보여도 상자에 다른 주문이 있으면 나누�
   expect(screen.getAllByRole('button', { name: /나누기/ })).toHaveLength(1);
 });
 
+it('한 주문이라도 상자에 줄이 둘 이상이면 나누기를 단다', () => {
+  mockRows = [
+    lineRow('o1', '김하늘', '상품하나'),
+    { ...lineRow('o1', '김하늘', '상품둘'), rowId: 'o1-m', lineId: 'o1-m' },
+  ];
+  mockWorks = new Map([
+    ['o1', workOf('o1', boxOf('box-a', ['o1-l', 'o1-m'], 4, ['o1']))],
+  ]);
+  render(<HistorySection initialDate="2026-12-03" />);
+
+  expect(screen.getAllByRole('button', { name: /나누기/ })).toHaveLength(1);
+});
+
+it('주문일자는 셀메이트처럼 날짜만 보인다', () => {
+  render(<HistorySection initialDate="2026-12-03" />);
+
+  expect(screen.getAllByText('2026-12-03')).toHaveLength(3);
+});
+
 it('검색을 눌러야 날짜가 조회에 들어간다', async () => {
   render(<HistorySection initialDate="2026-12-03" />);
   fireEvent.change(screen.getByLabelText('내역 주문일자'), {
