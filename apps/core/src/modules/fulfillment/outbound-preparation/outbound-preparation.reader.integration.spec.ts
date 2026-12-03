@@ -252,12 +252,12 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
         [excluded.shipmentId, held.shipmentId].sort(),
       );
       expect(stopped?.shipments.find(({ shipmentId }) => shipmentId === excluded.shipmentId)?.stockHold).toMatchObject({
-        excluded: { reason: '제외' },
+        excluded: { reason: null },
         shipHold: null,
       });
       expect(stopped?.shipments.find(({ shipmentId }) => shipmentId === held.shipmentId)?.stockHold).toMatchObject({
         excluded: null,
-        shipHold: { reason: '날짜 대기', until: until.toISOString() },
+        shipHold: { reason: null, until: until.toISOString() },
       });
       expect(idsIn(summary, 'held')).not.toContain(manual.shipmentId);
     });

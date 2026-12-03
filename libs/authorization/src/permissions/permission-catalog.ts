@@ -203,6 +203,12 @@ export const PERMISSION_CATALOG = [
     owners: ['core'],
     grant: ['admin', 'intern', ...LOGISTICS],
   }),
+  permission('fulfillment.hold_reason.read', '보류 사유 열람', '출고주문의 배정 제외·발송 보류 자유입력 사유를 본다', {
+    owners: ['core'],
+    grant: NOBODY,
+    dangerous: true,
+    requires: ['fulfillment.order.read'],
+  }),
   permission(
     'fulfillment.recipient.read',
     '수령인 정보 보기',

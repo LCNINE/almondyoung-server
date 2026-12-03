@@ -4,6 +4,7 @@ import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 export type HoldKind = 'excluded' | 'on_hold';
 
 export interface HoldDisplay {
+  /** 상자 전체 요약에서는 어느 출고주문의 자유입력 사유인지 특정할 수 없어 기본 비노출한다. */
   excluded: { reason: string | null; at: string | null } | null;
   shipHold: { reason: string | null; at: string | null; until: string } | null;
 }
@@ -17,10 +18,8 @@ export async function loadHoldDetails(trx: DbTx, shipmentIds: readonly string[])
     .select({
       shipmentId: wmsTables.shipmentLines.shipmentId,
       previousTier: item.allocationExcludePreviousTier,
-      excludedReason: item.allocationExcludeReason,
       excludedAt: item.allocationExcludedAt,
       holdUntil: order.shipHoldUntil,
-      holdReason: order.shipHoldReason,
       holdAt: order.shipHoldSetAt,
       activeHold: sql<boolean>`${order.shipHoldUntil} > now()`,
     })
@@ -40,13 +39,13 @@ export async function loadHoldDetails(trx: DbTx, shipmentIds: readonly string[])
     if (row.previousTier !== null) {
       const at = row.excludedAt?.toISOString() ?? null;
       if (!current.excluded || (at !== null && (current.excluded.at ?? '') < at)) {
-        current.excluded = { reason: row.excludedReason, at };
+        current.excluded = { reason: null, at };
       }
     }
     if (row.activeHold && row.holdUntil !== null) {
       const until = row.holdUntil.toISOString();
       if (!current.shipHold || current.shipHold.until < until) {
-        current.shipHold = { reason: row.holdReason, at: row.holdAt?.toISOString() ?? null, until };
+        current.shipHold = { reason: null, at: row.holdAt?.toISOString() ?? null, until };
       }
     }
     details.set(row.shipmentId, current);

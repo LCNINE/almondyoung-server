@@ -35,6 +35,24 @@ export function isAllocationExcluded(previousTier: AllocationTier | null): boole
   return previousTier !== null;
 }
 
+function toIsoString(value: Date | string | null): string | null {
+  if (value === null) return null;
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
+
+export function toStockHoldCurrentOrder(order: {
+  id: string;
+  activeUntil: Date | string | null;
+  holdSetAt: Date | string | null;
+}): StockHoldCurrentOrder {
+  return {
+    id: order.id,
+    holdUntil: toIsoString(order.activeUntil),
+    holdReason: null,
+    holdSetAt: order.activeUntil ? toIsoString(order.holdSetAt) : null,
+  };
+}
+
 @Injectable()
 export class StockHoldCurrentReader {
   constructor(@InjectTypedDb<typeof wmsSchema>() private readonly dbService: DbService<typeof wmsSchema>) {}
@@ -54,7 +72,6 @@ export class StockHoldCurrentReader {
           fulfillmentOrderId: wmsTables.fulfillmentOrderItems.fulfillmentOrderId,
           tier: wmsTables.fulfillmentOrderItems.allocationTier,
           excludedPreviousTier: wmsTables.fulfillmentOrderItems.allocationExcludePreviousTier,
-          excludedReason: wmsTables.fulfillmentOrderItems.allocationExcludeReason,
           excludedAt: wmsTables.fulfillmentOrderItems.allocationExcludedAt,
         })
         .from(wmsTables.shipmentLines)
@@ -70,9 +87,8 @@ export class StockHoldCurrentReader {
         ? await trx
             .select({
               id: wmsTables.fulfillmentOrders.id,
-              activeUntil: sql<Date | null>`CASE WHEN ${wmsTables.fulfillmentOrders.shipHoldUntil} > now()
+              activeUntil: sql<Date | string | null>`CASE WHEN ${wmsTables.fulfillmentOrders.shipHoldUntil} > now()
                 THEN ${wmsTables.fulfillmentOrders.shipHoldUntil} END`,
-              holdReason: wmsTables.fulfillmentOrders.shipHoldReason,
               holdSetAt: wmsTables.fulfillmentOrders.shipHoldSetAt,
             })
             .from(wmsTables.fulfillmentOrders)
@@ -89,15 +105,11 @@ export class StockHoldCurrentReader {
           tier: row.tier,
           excluded: isAllocationExcluded(row.excludedPreviousTier),
           excludedPreviousTier: row.excludedPreviousTier,
-          excludedReason: row.excludedPreviousTier ? row.excludedReason : null,
+          // 합포장 상자에는 다른 주문의 자유입력 사유가 섞일 수 있어 기본 응답에서는 숨긴다.
+          excludedReason: null,
           excludedAt: row.excludedPreviousTier ? (row.excludedAt?.toISOString() ?? null) : null,
         })),
-        orders: orders.map((order) => ({
-          id: order.id,
-          holdUntil: order.activeUntil?.toISOString() ?? null,
-          holdReason: order.activeUntil ? order.holdReason : null,
-          holdSetAt: order.activeUntil ? (order.holdSetAt?.toISOString() ?? null) : null,
-        })),
+        orders: orders.map(toStockHoldCurrentOrder),
       };
     }, tx);
   }

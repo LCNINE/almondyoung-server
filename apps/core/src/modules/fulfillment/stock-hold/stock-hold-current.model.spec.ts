@@ -1,5 +1,5 @@
 import { allocate, type DemandLine } from '../stock-allocation/allocate';
-import { isAllocationExcluded } from './stock-hold-current.reader';
+import { isAllocationExcluded, toStockHoldCurrentOrder } from './stock-hold-current.reader';
 
 const older = new Date('2026-01-01T00:00:00Z');
 const newer = new Date('2026-01-02T00:00:00Z');
@@ -36,5 +36,31 @@ describe('#1542를 현행 배정 모델로 이식할 때의 순번', () => {
     expect(isAllocationExcluded(null)).toBe(false);
     expect(isAllocationExcluded('normal')).toBe(true);
     expect(isAllocationExcluded('hold')).toBe(true);
+  });
+});
+
+describe('현재 보류 시각 응답', () => {
+  const until = '2099-03-01T15:00:00.000Z';
+  const setAt = '2026-12-02T00:00:00.000Z';
+
+  it.each([
+    ['Date', new Date(until), new Date(setAt)],
+    ['문자열', until, setAt],
+  ])('%s 입력을 같은 ISO 시각으로 내보낸다', (_, activeUntil, holdSetAt) => {
+    expect(toStockHoldCurrentOrder({ id: 'order-1', activeUntil, holdSetAt })).toEqual({
+      id: 'order-1',
+      holdUntil: until,
+      holdReason: null,
+      holdSetAt: setAt,
+    });
+  });
+
+  it('활성 보류가 없으면 시각을 모두 null로 내보낸다', () => {
+    expect(toStockHoldCurrentOrder({ id: 'order-1', activeUntil: null, holdSetAt: setAt })).toEqual({
+      id: 'order-1',
+      holdUntil: null,
+      holdReason: null,
+      holdSetAt: null,
+    });
   });
 });
