@@ -290,6 +290,79 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         expect(p2.mixed).toEqual([]);
       });
     });
+
+    it('다시 확인할 상자만 고르면 기간 전체에서 판정이 알림을 붙이는 상자만 쪽으로 나누고, 끄면 전부 준다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, holderId } = await consignment(tx);
+        const plainA = await seedBox(tx, warehouseId, holderId, holderId);
+        await dispatch(tx, plainA.shipmentId, { dispatchedAt: at(1) });
+        const plainB = await seedBox(tx, warehouseId, holderId, holderId);
+        await dispatch(tx, plainB.shipmentId, { dispatchedAt: at(2) });
+        const changed = await reshipped(tx, warehouseId, holderId, at(3), at(4));
+        const recalledOnly = await seedBox(tx, warehouseId, holderId, holderId);
+        await dispatch(tx, recalledOnly.shipmentId, { recalled: true, dispatchedAt: at(5) });
+        const voidedOnly = await seedBox(tx, warehouseId, holderId, holderId);
+        await dispatch(tx, voidedOnly.shipmentId, { waybillStatus: 'voided', dispatchedAt: at(7) });
+        const plainC = await seedBox(tx, warehouseId, holderId, holderId);
+        await dispatch(tx, plainC.shipmentId, { dispatchedAt: at(8) });
+
+        const all = await reader(tx).forHolder(holderId, { ...period, limit: 100, offset: 0 }, tx);
+        const p1 = await reader(tx).forHolder(holderId, { ...period, limit: 2, offset: 0, needsCheck: true }, tx);
+        const p2 = await reader(tx).forHolder(holderId, { ...period, limit: 2, offset: 2, needsCheck: true }, tx);
+
+        expect(all.total).toBe(6);
+        expect(all.needsCheck).toBe(false);
+        expect([p1.total, p2.total]).toEqual([3, 3]);
+        expect(p1.needsCheck).toBe(true);
+        expect([...p1.shipments, ...p2.shipments].map((s) => [s.shipmentId, s.attention])).toEqual([
+          [changed.shipmentId, 'number_changed'],
+          [recalledOnly.shipmentId, 'no_current_number'],
+          [voidedOnly.shipmentId, 'no_current_number'],
+        ]);
+        // 판정하는 상자에서는 판정기와 같은 기준 — 끈 쪽에서 알림이 붙은 상자가 곧 고른 상자다(섞인 상자는 다음 사례)
+        expect(all.shipments.filter((s) => s.attention !== null).map((s) => s.shipmentId)).toEqual(
+          [...p1.shipments, ...p2.shipments].map((s) => s.shipmentId),
+        );
+        expect(p1.rows.map((r) => r.trackingNo)).toEqual([changed.old, changed.cur, expect.any(String)]);
+      });
+    });
+
+    it('다시 확인할 상자만 고르면 섞인 상자도 같은 번호 조건일 때만 섞인 상자로 드러내고, 번호가 그대로면 뺀다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, holderId } = await consignment(tx);
+        const { holderId: otherHolderId } = await seedHolder(tx);
+        const mixedBox = async () => {
+          const own = await seedBox(tx, warehouseId, holderId, holderId);
+          const foreign = await seedBox(tx, warehouseId, otherHolderId, otherHolderId);
+          await tx
+            .update(wmsTables.shipmentLines)
+            .set({ shipmentId: own.shipmentId })
+            .where(eq(wmsTables.shipmentLines.id, foreign.lineId));
+          return own.shipmentId;
+        };
+        const mixedChanged = await mixedBox();
+        await dispatch(tx, mixedChanged, { recalled: true, dispatchedAt: at(1) });
+        await dispatch(tx, mixedChanged, { attemptNo: 2, dispatchedAt: at(2) });
+        const mixedPlain = await mixedBox();
+        await dispatch(tx, mixedPlain, { dispatchedAt: at(3) });
+        const plain = await seedBox(tx, warehouseId, holderId, holderId);
+        await dispatch(tx, plain.shipmentId, { dispatchedAt: at(4) });
+
+        const all = await reader(tx).forHolder(holderId, { ...period, limit: 100, offset: 0 }, tx);
+        const checked = await reader(tx).forHolder(
+          holderId,
+          { ...period, limit: 100, offset: 0, needsCheck: true },
+          tx,
+        );
+
+        expect(all.total).toBe(3);
+        expect(all.mixed.map((m) => m.shipmentId)).toEqual([mixedChanged, mixedPlain]);
+        expect(checked.total).toBe(1);
+        expect(checked.mixed).toEqual([{ shipmentId: mixedChanged, reason: 'mixed_holder' }]);
+        expect(checked.shipments).toEqual([]);
+        expect(checked.rows).toEqual([]);
+      });
+    });
   });
 
   describe('전달 기록 — 잠근 뒤 다시 판정', () => {

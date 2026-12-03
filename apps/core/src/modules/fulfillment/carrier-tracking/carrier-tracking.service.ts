@@ -26,8 +26,14 @@ export class CarrierTrackingService {
   ) {}
 
   consignmentWaybills(holderId: string, query: ConsignmentWaybillQueryDto): Promise<ConsignmentWaybillPageDto> {
-    const { from, to, limit, offset } = query;
-    return this.consignment.forHolder(holderId, { from: new Date(from), to: new Date(to), limit, offset });
+    const { from, to, limit, offset, needsCheck } = query;
+    return this.consignment.forHolder(holderId, {
+      from: new Date(from),
+      to: new Date(to),
+      limit,
+      offset,
+      needsCheck: needsCheck ?? false,
+    });
   }
 
   async summary(): Promise<CarrierTrackingSummaryDto> {
