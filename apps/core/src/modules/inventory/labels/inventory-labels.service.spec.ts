@@ -1,4 +1,5 @@
 import { BadRequestError } from '@app/shared';
+import type { LabelBatchResponse, PngLabelBatch } from '@packages/domain-types';
 import { SvgRasterizer } from '../../../platform/label/svg-rasterizer';
 import { InventoryLabelsManager } from './inventory-labels.manager';
 import { InventoryLabelsReader } from './inventory-labels.reader';
@@ -7,6 +8,12 @@ import { InventoryLabelsService } from './inventory-labels.service';
 const ID_A = '11111111-1111-4111-8111-111111111111';
 const ID_B = '22222222-2222-4222-8222-222222222222';
 const ID_C = '33333333-3333-4333-8333-333333333333';
+
+/** png 로 부른 응답만 그림을 싣는다 — 형식을 확인한 뒤에 images 를 읽는다. */
+function asPng(res: LabelBatchResponse): PngLabelBatch {
+  if (res.format !== 'png') throw new Error(`png 응답이 아니다: ${res.format}`);
+  return res;
+}
 
 describe('InventoryLabelsService', () => {
   const rasterizer = new SvgRasterizer();
@@ -157,8 +164,9 @@ describe('InventoryLabelsService', () => {
         ],
       });
       expect(res).toMatchObject({ format: 'png', data: '', labels: 3 });
-      expect(res.images).toEqual([{ widthMm: 30, heightMm: 10, copies: 3, png: expect.any(String) }]);
-      expect(Buffer.from(res.images![0].png, 'base64').readUInt32BE(16)).toBe(360); // 30mm × 12 dot/mm
+      const { images } = asPng(res);
+      expect(images).toEqual([{ widthMm: 30, heightMm: 10, copies: 3, png: expect.any(String) }]);
+      expect(Buffer.from(images[0].png, 'base64').readUInt32BE(16)).toBe(360); // 30mm × 12 dot/mm
       expect(res.skipped).toEqual([{ ref: ID_B, code: 'C-22', reason: 'NO_BARCODE' }]);
     });
   });
@@ -170,7 +178,7 @@ describe('InventoryLabelsService', () => {
     ]);
     const res = await service.locationLabels({ rackId: ID_C, format: 'png' });
     expect(res).toMatchObject({ format: 'png', data: '', labels: 2 });
-    expect(res.images?.map((i) => [i.widthMm, i.heightMm, i.copies])).toEqual([
+    expect(asPng(res).images.map((i) => [i.widthMm, i.heightMm, i.copies])).toEqual([
       [50, 30, 1],
       [50, 30, 1],
     ]);
