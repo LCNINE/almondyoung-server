@@ -20,6 +20,7 @@ export interface MedusaOrder {
     title: string
     thumbnail?: string
     quantity: number
+    variant_title?: string | null
     variant?: {
       id: string
       title: string

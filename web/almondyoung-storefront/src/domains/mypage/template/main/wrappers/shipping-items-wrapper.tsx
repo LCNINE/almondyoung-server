@@ -42,7 +42,7 @@ export async function ShippingItemsWrapper() {
       const displayPrice = typeof order.total === "number" ? order.total : 0
       const price = `${displayPrice.toLocaleString()}원`
 
-      const optionLabel = getVariantOptionLabel(firstItem?.variant, firstItem?.variant?.title)
+      const optionLabel = getVariantOptionLabel(firstItem?.variant, firstItem?.variant_title)
       const options = optionLabel ? [optionLabel] : []
 
       return {

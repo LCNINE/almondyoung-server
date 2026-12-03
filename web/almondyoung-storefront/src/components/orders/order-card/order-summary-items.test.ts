@@ -81,7 +81,7 @@ describe("mapOrderSummaryItems", () => {
     ])
   })
 
-  it("옵션 관계 정보가 없으면 기존 variant 제목을 표시한다", () => {
+  it("옵션 관계 정보가 없으면 주문 당시 variant 제목을 표시한다", () => {
     const orderWithoutOptions = {
       id: "order-without-options",
       items: [
@@ -89,20 +89,29 @@ describe("mapOrderSummaryItems", () => {
           id: "missing-options",
           title: "테스트 상품",
           quantity: 1,
+          variant_title: "SKU-001",
           variant: { title: "SKU-001" },
         },
         {
           id: "empty-options",
           title: "테스트 상품",
           quantity: 1,
+          variant_title: "SKU-002",
           variant: { title: "SKU-002", options: [] },
+        },
+        {
+          id: "deleted-variant",
+          title: "테스트 상품",
+          quantity: 1,
+          variant_title: "SKU-003",
+          variant: null,
         },
       ],
     } as unknown as HttpTypes.StoreOrder
 
     const options = mapOrderSummaryItems(orderWithoutOptions, [], t).map((item) => item.options)
 
-    expect(options).toEqual([["SKU-001"], ["SKU-002"]])
+    expect(options).toEqual([["SKU-001"], ["SKU-002"], ["SKU-003"]])
   })
 
   it("keeps original returned-line prices, partial quantities and review eligibility", () => {

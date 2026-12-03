@@ -86,7 +86,7 @@ export function mapOrderSummaryItems(
     const returnText = returnStatus
       ? returnStatusText(returnStatus, item.quantity ?? 0, tList)
       : null
-    const optionLabel = getVariantOptionLabel(item.variant, item.variant?.title)
+    const optionLabel = getVariantOptionLabel(item.variant, item.variant_title)
 
     return {
       id: item.id,

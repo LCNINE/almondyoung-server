@@ -392,7 +392,7 @@ export const OrderDetailsMobile = ({
               items={(order.items ?? []).map((i) => ({
                 id: i.id,
                 title: i.title,
-                variantTitle: getVariantOptionLabel(i.variant, i.variant?.title),
+                variantTitle: getVariantOptionLabel(i.variant, i.variant_title),
               }))}
             />
           </div>

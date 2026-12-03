@@ -85,7 +85,7 @@ describe("배송 중 상품 옵션", () => {
         {
           id: "order_2",
           status: "pending",
-          items: [{ variant: { title: "SKU-002" } }],
+          items: [{ variant_title: "SKU-002", variant: { title: "SKU-002" } }],
         },
       ],
     })
