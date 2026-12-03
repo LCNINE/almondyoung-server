@@ -55,8 +55,9 @@ const CONTEXTUAL: Record<ErrorContext, Partial<Record<number, string>>> = {
   // 409(낙관락 충돌)는 안 넣는다 — httpClient 가 409 를 ConflictError 로 먼저
   // 던지므로(아래 errorMessage 의 첫 분기) 문맥 표까지 내려오지 않는 죽은
   // 분기가 된다.
+  // 403 은 넣지 않는다 — 출고 문맥은 배치 시작·검수·빼기까지 넓어 «강제출고 권한»으로 묶으면 틀린 권한을
+  // 안내한다. 서버가 준 요구 권한 이름(강제출고면 ‘강제 출고’)이나 일반 권한 문구로 간다.
   outbound: {
-    403: '강제출고 권한이 없어요. 관리자에게 요청해 주세요.',
     404: '이 운송장을 찾을 수 없어요. 번호를 확인해 주세요.',
   },
 };
@@ -382,7 +383,7 @@ export function errorMessage(error: unknown, context?: ErrorContext): string {
         : match
           ? Number(match[1])
           : undefined;
-    // 문맥 문구가 일반 문구보다 먼저다 — 강제출고 권한 부족처럼 화면이 더 정확히 안다.
+    // 문맥 문구가 일반 문구보다 먼저다 — 재고 조정 권한 부족처럼 화면이 더 정확히 안다.
     if (status !== undefined && context) {
       const specific = CONTEXTUAL[context][status];
       if (specific) return specific;

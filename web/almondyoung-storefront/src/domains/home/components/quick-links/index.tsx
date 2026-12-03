@@ -132,8 +132,6 @@ export async function HomeQuickLinks({
       label: tUtility("almondTemplate"),
       href: "/almond-template/landing",
       imageUrl: ALMOND_TEMPLATE_IMAGE_URL,
-      imageClassName: "object-contain p-2",
-      imageWrapClassName: "bg-white",
     },
     ...categoryLinks.map((link) => ({
       ...link,

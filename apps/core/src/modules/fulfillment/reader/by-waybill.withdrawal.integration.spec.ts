@@ -92,7 +92,7 @@ describeIfDb('송장 스캔 — 빠지는·빠진 박스 (스펙 §10.5, PR 3)',
     });
   });
 
-  it('전체 취소로 나가 송장이 무효여도 그 번호로 withdrawn 을 준다', async () => {
+  it('전체 취소로 나가 송장이 무효여도 그 번호로 withdrawn 을 준다 — 배송메모는 싣지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second } = await seedTwoBoxBatch(tx, 1, 10);
       const wiring = assembleOutbound(tx);
@@ -103,6 +103,14 @@ describeIfDb('송장 스캔 — 빠지는·빠진 박스 (스펙 §10.5, PR 3)',
       const [shipment] = await tx
         .select()
         .from(wmsTables.shipments)
+        .where(eq(wmsTables.shipments.id, second.shipmentId));
+      const snapshot =
+        typeof shipment.recipientSnapshot === 'object' && shipment.recipientSnapshot !== null
+          ? shipment.recipientSnapshot
+          : {};
+      await tx
+        .update(wmsTables.shipments)
+        .set({ recipientSnapshot: { ...snapshot, deliveryNote: '문 앞' } })
         .where(eq(wmsTables.shipments.id, second.shipmentId));
       const [line] = await tx
         .select()
@@ -129,6 +137,7 @@ describeIfDb('송장 스캔 — 빠지는·빠진 박스 (스펙 §10.5, PR 3)',
         workItemId: null,
         exitTo: 'canceled',
       });
+      expect(found).not.toHaveProperty('deliveryNote');
     });
   });
 

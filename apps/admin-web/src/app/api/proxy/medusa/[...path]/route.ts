@@ -1,3 +1,4 @@
+import { ADMIN_ACCESS_TOKEN_COOKIE } from '@/lib/auth/session-cookie-names';
 import { NextRequest, NextResponse } from 'next/server';
 import { getMyPermissions, type PermissionState } from '@/lib/auth/my-permissions.server';
 import { canAny } from '@/lib/auth/screen-access';
@@ -52,7 +53,7 @@ function recorderFor(request: NextRequest) {
   return async (entry: MedusaAccessRecord): Promise<void> => {
     const base = process.env.USER_SERVICE_URL;
     if (!base) throw new Error('USER_SERVICE_URL is not configured');
-    const token = request.cookies.get('accessToken')?.value ?? '';
+    const token = request.cookies.get(ADMIN_ACCESS_TOKEN_COOKIE)?.value ?? '';
     const headers: Record<string, string> = { 'Content-Type': 'application/json', Cookie: `accessToken=${token}` };
     for (const name of ['x-request-id', 'user-agent']) {
       const value = request.headers.get(name);

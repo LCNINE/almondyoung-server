@@ -8,7 +8,9 @@ export function AuthExpiredHandler() {
 
   useEffect(() => {
     const handler = () => {
-      router.push('/login');
+      const current = window.location.pathname + window.location.search;
+
+      router.push(`/login?redirect_to=${encodeURIComponent(current)}`);
     };
 
     window.addEventListener('auth:session-expired', handler);

@@ -7,7 +7,7 @@ import type { LabelItemChange, LabelState } from '../waybill/label/label-print-p
 import { LINE_ATTRIBUTED_CUSTODY_TYPES } from '../services/line-attributed-custody';
 import { loadWithdrawalRemovals, WithdrawalRemoval } from '../services/withdrawal-removals.query';
 import { WAYBILL_TERMINAL_STATUSES } from '../waybill/waybill.constants';
-import { maskName, readDeliveryNote, readRecipientName } from './recipient-snapshot';
+import { maskName, readRecipientName } from './recipient-snapshot';
 import { warehouseIdOf } from '../shipment/shipment-owner';
 import { labelLocationCode } from '../waybill/label/label-items';
 import { cancellationVoidKey, withdrawalVoidKey } from '../services/waybill-void-keys';
@@ -17,7 +17,7 @@ import type { ShipmentSplitShareDto } from '../dto/consolidation.dto';
 import { readSkuImageFileIds } from '../../inventory/sku-catalog/services/sku-image-files';
 
 // 보충 대기·배치 오케스트레이터·스펙이 이 경로로 가져다 쓴다 — 정본을 옮긴 뒤에도 그대로 둔다
-export { maskName, readDeliveryNote, readRecipientName } from './recipient-snapshot';
+export { maskName, readRecipientName } from './recipient-snapshot';
 
 export interface ShipmentByWaybillAllocation {
   sourceLocationId: string;
@@ -65,7 +65,6 @@ export interface ShipmentByWaybillResult {
   workItemId: string | null;
   workItemStatus: string | null;
   recipientMasked: string;
-  deliveryNote: string | null;
   /** 위탁 업체(3pl) 박스면 그 화주 이름 — 검수할 때 업체 물건임을 보여 준다. 자사 박스는 null */
   ownerName: string | null;
   /** 나누기로 이어진 상자 묶음 안에서 이 상자의 번호·수량(관리자 합포장 화면과 같은 정의). 나누지 않은 상자·빠진 상자는 null */
@@ -249,7 +248,6 @@ export class ShipmentWaybillReader {
         workItemId: workItem?.id ?? null,
         workItemStatus: workItem?.status ?? null,
         recipientMasked: maskName(readRecipientName(shipment.recipientSnapshot)),
-        deliveryNote: readDeliveryNote(shipment.recipientSnapshot),
         ownerName: await this.loadOwnerName(trx, waybill.shipmentId),
         split: (await loadSplitShares(trx, [waybill.shipmentId])).get(waybill.shipmentId) ?? null,
         lines: lines.map((line) => ({
@@ -297,7 +295,10 @@ export class ShipmentWaybillReader {
       })
       .from(wmsTables.pickingSourceAllocations)
       .innerJoin(wmsTables.locations, eq(wmsTables.locations.id, wmsTables.pickingSourceAllocations.sourceLocationId))
-      .innerJoin(wmsTables.shipmentLines, eq(wmsTables.shipmentLines.id, wmsTables.pickingSourceAllocations.shipmentLineId))
+      .innerJoin(
+        wmsTables.shipmentLines,
+        eq(wmsTables.shipmentLines.id, wmsTables.pickingSourceAllocations.shipmentLineId),
+      )
       .leftJoin(wmsTables.skuShelfPositions, eq(wmsTables.skuShelfPositions.skuId, wmsTables.shipmentLines.skuId))
       .where(eq(wmsTables.pickingSourceAllocations.workItemId, workItemId))
       .orderBy(
@@ -430,7 +431,6 @@ export class ShipmentWaybillReader {
       workItemId: null,
       workItemStatus: null,
       recipientMasked: maskName(readRecipientName(shipment.recipientSnapshot)),
-      deliveryNote: readDeliveryNote(shipment.recipientSnapshot),
       ownerName: await this.loadOwnerName(trx, waybill.shipmentId),
       split: null,
       lines: lines.map((line) => ({ ...line, pickedQty: 0, allocations: [] })),

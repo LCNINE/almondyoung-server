@@ -12,6 +12,9 @@ import {
   PRODUCT_FILE_URL_PREFIX,
   productDescriptionUrlTransform,
 } from './product-description-rendering';
+import '../../../../../../../../web/almondyoung-storefront/src/domains/products/product-details/components/product-detail-info/product-description-markdown.css';
+
+const CAUTION_HEADING = '사용 시 주의사항';
 
 type MutableNode = {
   type?: string;
@@ -88,7 +91,7 @@ type ProductImageProps = React.ImgHTMLAttributes<HTMLImageElement> & {
 
 export function ProductDescriptionMarkdown({ value }: { value: string }) {
   return (
-    <div className="prose prose-sm max-w-none">
+    <div className="pd-markdown prose max-w-none">
       <ReactMarkdown
         remarkPlugins={[
           remarkGfm,
@@ -97,6 +100,18 @@ export function ProductDescriptionMarkdown({ value }: { value: string }) {
         ]}
         urlTransform={productDescriptionUrlTransform}
         components={{
+          h2: ({ node, children }) => {
+            const text = node?.children
+              .map((c) => (c.type === 'text' ? c.value : ''))
+              .join('')
+              .trim();
+
+            return (
+              <h2 className={text === CAUTION_HEADING ? 'pd-caution' : undefined}>
+                {children}
+              </h2>
+            );
+          },
           img: (props: ProductImageProps) => {
             const src = typeof props.src === 'string' ? props.src : '';
             if (!src.startsWith(PRODUCT_FILE_URL_PREFIX)) {

@@ -1,3 +1,4 @@
+import { ADMIN_ACCESS_TOKEN_COOKIE, ADMIN_REFRESH_TOKEN_COOKIE } from '@/lib/auth/session-cookie-names';
 import { cookies } from 'next/headers';
 
 export const TRACKED_SERVICES = [
@@ -41,8 +42,8 @@ function getServiceUrl(envKey: string, fallback: string): string {
 
 async function buildAuthHeaders(): Promise<HeadersInit> {
   const jar = await cookies();
-  const accessToken = jar.get('accessToken')?.value ?? '';
-  const refreshToken = jar.get('refreshToken')?.value ?? '';
+  const accessToken = jar.get(ADMIN_ACCESS_TOKEN_COOKIE)?.value ?? '';
+  const refreshToken = jar.get(ADMIN_REFRESH_TOKEN_COOKIE)?.value ?? '';
   return {
     'Content-Type': 'application/json',
     Cookie: `accessToken=${accessToken}; refreshToken=${refreshToken}`,
