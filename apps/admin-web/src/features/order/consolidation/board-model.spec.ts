@@ -3,13 +3,10 @@ import type {
   ConsolidationBoardShipment,
 } from '@/lib/types/dto/fulfillment';
 import {
-  BOARD_EMPTY_TEXT,
   DEFAULT_MERGE_REASON,
-  boardFooterText,
   boardRowAction,
   buildBoardRequest,
   defaultWarehouseId,
-  filterBoardGroups,
   groupOrderNos,
   groupsOnDate,
   isBulkSelectable,
@@ -18,7 +15,6 @@ import {
   planAutoMerge,
   planCountText,
   type AutoMergePlan,
-  pickableForMerge,
   replaceResult,
   retryUnconfirmed,
   runBulkMerge,
@@ -155,66 +151,7 @@ describe('defaultWarehouseId', () => {
   });
 });
 
-describe('filterBoardGroups', () => {
-  const now = new Date(2026, 10, 2, 12, 0, 0);
-  const today = new Date(2026, 10, 2, 9, 0, 0).toISOString();
-  const old = new Date(2026, 9, 1, 9, 0, 0).toISOString();
-  const fresh = group('fresh', [
-    shipment('a', { orderedAt: today }),
-    shipment('b', { orderedAt: today }),
-  ]);
-  const stale = group('stale', [
-    shipment('c', { orderedAt: old, waybillTrackingNo: '1' }),
-    shipment('d', { orderedAt: old }),
-  ]);
-
-  it('returns everything without filters', () => {
-    expect(
-      filterBoardGroups(
-        [fresh, stale],
-        { todayOnly: false, beforeWaybillOnly: false },
-        now
-      )
-    ).toHaveLength(2);
-  });
-
-  it('keeps today orders and waybill-free groups', () => {
-    expect(
-      filterBoardGroups(
-        [fresh, stale],
-        { todayOnly: true, beforeWaybillOnly: false },
-        now
-      ).map((g) => g.key)
-    ).toEqual(['fresh']);
-    expect(
-      filterBoardGroups(
-        [fresh, stale],
-        { todayOnly: false, beforeWaybillOnly: true },
-        now
-      ).map((g) => g.key)
-    ).toEqual(['fresh']);
-  });
-});
-
-describe('texts', () => {
-  it('has an empty message in haeyo style', () => {
-    expect(BOARD_EMPTY_TEXT).toBe('지금 합칠 수 있는 주문이 없어요.');
-  });
-
-  it('counts groups and orders in the footer', () => {
-    const pairs = [
-      group('x', [shipment('a'), shipment('b')]),
-      group('y', [shipment('c'), shipment('d')]),
-    ];
-
-    expect(boardFooterText(pairs)).toBe('2쌍 · 주문 4건');
-    expect(
-      boardFooterText([
-        group('z', [shipment('a'), shipment('b'), shipment('c')]),
-      ])
-    ).toBe('1묶음 · 주문 3건');
-  });
-
+describe('groupOrderNos', () => {
   it('같은 주문을 나눈 상자는 상자 수량으로 구분한다', () => {
     const split = group('s', [
       shipment('a', {
@@ -415,31 +352,6 @@ describe('summarizeBulk', () => {
   });
 });
 
-describe('pickableForMerge', () => {
-  it('leaves out groups that still wait for confirmation', () => {
-    const x = group('x', [shipment('a'), shipment('b')]);
-    const y = group('y', [shipment('c'), shipment('d')]);
-    const held: BulkResult = {
-      key: 'y',
-      orderNos: '',
-      status: 'unconfirmed',
-      message: '',
-      command: { idempotencyKey: 'k', data: { sources: [], reason: '' } },
-      outcome: null,
-      base: BULK_BASE,
-    };
-
-    expect(
-      pickableForMerge([x, y], ['x', 'y'], [held]).map((g) => g.key)
-    ).toEqual(['x']);
-    expect(
-      pickableForMerge([x, y], ['x', 'y'], [{ ...held, status: 'done' }]).map(
-        (g) => g.key
-      )
-    ).toEqual(['x', 'y']);
-  });
-});
-
 const unconfirmedResult = (key: string): BulkResult => ({
   key,
   orderNos: '',
@@ -457,7 +369,10 @@ const planOf = (counts: {
 }): AutoMergePlan => {
   const dummies = (n: number, prefix: string) =>
     Array.from({ length: n }, (_, i) =>
-      group(`${prefix}${i}`, [shipment(`${prefix}${i}a`), shipment(`${prefix}${i}b`)])
+      group(`${prefix}${i}`, [
+        shipment(`${prefix}${i}a`),
+        shipment(`${prefix}${i}b`),
+      ])
     );
 
   return {

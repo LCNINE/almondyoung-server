@@ -8,10 +8,7 @@ import {
   progressLabel,
   type PendingCommand,
 } from '@/features/order/fulfillments/detail/consolidation-sheet-model';
-import {
-  getServerDenyMessage,
-  parseServerError,
-} from '@/lib/api/server-error';
+import { getServerDenyMessage, parseServerError } from '@/lib/api/server-error';
 import type {
   ConsolidationBoardGroup,
   ConsolidationBoardShipment,
@@ -22,8 +19,6 @@ import type {
 export const MERGE_REASON_CODE = 'same_address';
 
 export const DEFAULT_MERGE_REASON = '같은 주소 주문을 합침';
-
-export const BOARD_EMPTY_TEXT = '지금 합칠 수 있는 주문이 없어요.';
 
 const DEFAULT_WAREHOUSE_NAME = '부천';
 
@@ -72,53 +67,6 @@ export function defaultWarehouseId(
   );
 
   return (preferred ?? warehouses[0])?.id ?? '';
-}
-
-export type BoardFilters = {
-  todayOnly: boolean;
-  beforeWaybillOnly: boolean;
-};
-
-function sameDay(left: Date, right: Date): boolean {
-  return (
-    left.getFullYear() === right.getFullYear() &&
-    left.getMonth() === right.getMonth() &&
-    left.getDate() === right.getDate()
-  );
-}
-
-export function filterBoardGroups(
-  groups: readonly ConsolidationBoardGroup[],
-  filters: BoardFilters,
-  now: Date
-): ConsolidationBoardGroup[] {
-  return groups.filter((group) => {
-    if (
-      filters.beforeWaybillOnly &&
-      group.shipments.some((shipment) => shipment.waybillTrackingNo !== null)
-    ) {
-      return false;
-    }
-
-    if (!filters.todayOnly) {
-      return true;
-    }
-
-    return group.shipments.some(
-      (shipment) =>
-        shipment.orderedAt !== null &&
-        sameDay(new Date(shipment.orderedAt), now)
-    );
-  });
-}
-
-export function boardFooterText(
-  groups: readonly ConsolidationBoardGroup[]
-): string {
-  const orders = groups.reduce((sum, group) => sum + group.shipments.length, 0);
-  const pairsOnly = groups.every((group) => group.shipments.length === 2);
-
-  return `${groups.length}${pairsOnly ? '쌍' : '묶음'} · 주문 ${orders}건`;
 }
 
 export function groupOrderNos(group: ConsolidationBoardGroup): string {
@@ -289,21 +237,6 @@ export function unconfirmedKeys(results: readonly BulkResult[]): Set<string> {
     results
       .filter((result) => result.status === 'unconfirmed')
       .map((result) => result.key)
-  );
-}
-
-export function pickableForMerge(
-  groups: readonly ConsolidationBoardGroup[],
-  selected: readonly string[],
-  results: readonly BulkResult[]
-): ConsolidationBoardGroup[] {
-  const held = unconfirmedKeys(results);
-
-  return groups.filter(
-    (group) =>
-      selected.includes(group.key) &&
-      isBulkSelectable(group) &&
-      !held.has(group.key)
   );
 }
 
