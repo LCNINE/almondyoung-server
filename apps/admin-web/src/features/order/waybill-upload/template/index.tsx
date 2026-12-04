@@ -65,16 +65,15 @@ export default function WaybillUploadTemplate() {
       return;
     }
 
-    setPicked({ fileName: file.name, rows: parsed.rows });
-  };
-
-  const onPreview = async () => {
-    if (!picked) return;
+    const next = { fileName: file.name, rows: parsed.rows };
+    setPicked(next);
 
     try {
-      setPreview(await runPreview.mutateAsync(picked));
+      const result = await runPreview.mutateAsync(next);
+      if (seq === readSeq.current) setPreview(result);
     } catch (error) {
-      toast.error(getServerDenyMessage(error, '미리보기에 실패했습니다.'));
+      if (seq === readSeq.current)
+        toast.error(getServerDenyMessage(error, '미리보기에 실패했습니다.'));
     }
   };
 
@@ -170,22 +169,18 @@ export default function WaybillUploadTemplate() {
                 : '엑셀 파일을 여기로 끌어 놓거나 눌러서 고르세요'}
             </span>
             <span className="text-xs text-muted-foreground">
-              {picked ? '다른 파일로 바꾸려면 다시 누르세요' : '.xls, .xlsx'}
+              {runPreview.isPending
+                ? '미리보기를 불러오는 중입니다'
+                : picked
+                  ? '다른 파일로 바꾸려면 다시 누르세요'
+                  : '.xls, .xlsx'}
             </span>
           </button>
           <div className="flex items-center justify-end gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={onPreview}
-              disabled={!picked || busy || !!applied}
-            >
-              미리보기
-            </Button>
             <Can run={useApplySellmateWaybills}>
               <Button
                 size="sm"
-                onClick={onApply}
+                onClick={() => void onApply()}
                 disabled={!preview || busy || !!applied}
               >
                 적용
