@@ -23,6 +23,17 @@ function migrationSql(): string {
   return file ? readFileSync(join(dir, file), 'utf8') : '';
 }
 
+function valueRows(sql: string): string[] {
+  const values = sql.split(/\bVALUES\b/)[1]?.split(/\bON CONFLICT\b/)[0] ?? '';
+
+  return values
+    .trim()
+    .replace(/^\(/, '')
+    .replace(/\)$/, '')
+    .split(/\)\s*,\s*\(/)
+    .map((row) => row.replace(/\s+/g, ' ').trim());
+}
+
 describe('interior tour file contexts', () => {
   it.each([PHOTO, MODEL])('seeds $id as a public-only context', (expected) => {
     expect(FILE_CONTEXTS.find((context) => context.id === expected.id)).toMatchObject({
@@ -35,13 +46,18 @@ describe('interior tour file contexts', () => {
     });
   });
 
-  it.each([PHOTO, MODEL])('provisions $id in the migration with the same values', (expected) => {
-    const sql = migrationSql();
+  it.each([PHOTO, MODEL])('provisions $id in the migration as one row with the same values', (expected) => {
+    const rows = valueRows(migrationSql()).filter((row) => row.startsWith(`'${expected.id}',`));
 
-    expect(sql).toContain(`'${expected.id}'`);
-    expect(sql).toContain(`'["${expected.mime}"]'::jsonb`);
-    expect(sql).toContain(String(expected.bytes));
-    expect(sql).toContain(`'${expected.prefix}'`);
-    expect(sql).toContain('ON CONFLICT ("id") DO UPDATE');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatch(
+      new RegExp(
+        `^'${expected.id}', '[^']*', '[^']*', true, false, '\\["${expected.mime.replace('*', '\\*')}"\\]'::jsonb, ${expected.bytes}, '${expected.prefix}', true$`,
+      ),
+    );
+  });
+
+  it('upserts on id', () => {
+    expect(migrationSql()).toContain('ON CONFLICT ("id") DO UPDATE');
   });
 });

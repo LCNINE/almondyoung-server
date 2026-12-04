@@ -229,7 +229,6 @@ export class UploadService {
     return this.toUploadResponse(updated);
   }
 
-  // 헤더가 없어도 업로드는 유효하다 — 실패는 경고만 남긴다
   private async applyPublicCacheControl(
     file: { tenantId: RequestTenantId; filePath: string },
     head: { contentType?: string; metadata?: Record<string, string> },
