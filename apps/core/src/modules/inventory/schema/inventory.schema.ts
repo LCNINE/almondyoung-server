@@ -4227,6 +4227,41 @@ export const waybillLabelPrints = pgTable(
   }),
 );
 
+// 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드). 셀메이트로 나간 주문의 송장을 주문 단위로 담는다 —
+// WMS 송장(waybills)은 상자당 활성 1개라 한 주문에 송장 둘인 셀메이트 출고를 담지 못한다.
+export const sellmateWaybillUploads = pgTable('sellmate_waybill_uploads', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  fileName: varchar('file_name', { length: 255 }).notNull(),
+  uploadedBy: uuid('uploaded_by'),
+  uploadedByName: varchar('uploaded_by_name', { length: 100 }),
+  orderCount: integer('order_count').notNull(),
+  waybillCount: integer('waybill_count').notNull(),
+  errorCount: integer('error_count').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드)
+export const sellmateWaybills = pgTable(
+  'sellmate_waybills',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    salesOrderId: uuid('sales_order_id')
+      .references(() => salesOrders.id, { onDelete: 'restrict' })
+      .notNull(),
+    carrier: carrierEnum('carrier').notNull(),
+    trackingNo: varchar('tracking_no', { length: 128 }).notNull(),
+    uploadId: uuid('upload_id')
+      .references(() => sellmateWaybillUploads.id, { onDelete: 'restrict' })
+      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    idxSalesOrder: index('idx_sellmate_waybills_sales_order').on(t.salesOrderId),
+    // 한 송장번호는 한 주문에만 붙는다 — 같은 파일을 다시 올려도 늘지 않는 멱등 앵커
+    uqTrackingNo: uniqueIndex('uq_sellmate_waybills_tracking').on(t.trackingNo),
+  }),
+);
+
 /** Durable external-boundary record used only by the demo carrier provider. */
 export const demoCarrierShipments = pgTable(
   'demo_carrier_shipments',
@@ -4988,6 +5023,8 @@ export const wmsTables = {
   outboundBatches,
   waybills,
   waybillLabelPrints,
+  sellmateWaybillUploads,
+  sellmateWaybills,
   demoCarrierShipments,
 
   // Outbound V2 expand model
