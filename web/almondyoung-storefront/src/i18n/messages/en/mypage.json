@@ -647,7 +647,20 @@
         "returnA": "Go to My Page → Orders → Order details to request a return or exchange."
       },
       "inquiry": "1:1 Inquiry",
-      "csCall": "Customer service {phone}"
+      "csCall": "Customer service {phone}",
+      "popup": {
+        "title": "Track delivery",
+        "loading": "Loading…",
+        "failed": "We couldn't load the delivery details. Please try again shortly.",
+        "empty": "No tracking number yet. It will appear here once your order ships.",
+        "split": "Your order was sent in {count} parcels",
+        "single": "You can check the delivery location on the carrier's site",
+        "carrier": "Carrier",
+        "trackingNumber": "Tracking number",
+        "copy": "Copy",
+        "copied": "Copied",
+        "openCarrier": "Track on {carrier}"
+      }
     },
     "returnRequest": {
       "title": "Request a return",
