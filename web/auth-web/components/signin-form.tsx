@@ -39,6 +39,7 @@ export function SignInForm({
 }: Props) {
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
+  const [rejected, setRejected] = useState(false)
   const isReauth = reauthUserId.length > 0
   const qs = redirectTo
     ? `?${new URLSearchParams({ redirect_to: redirectTo }).toString()}`
@@ -68,7 +69,10 @@ export function SignInForm({
     // 버튼이 위로 튀었다가 다시 내려온다 (성공하면 어차피 화면을 떠난다).
     startTransition(async () => {
       const res = await signInAction(formData)
-      if (res && !res.ok) setError(res.error)
+      if (res && !res.ok) {
+        setError(res.error)
+        setRejected(true)
+      }
     })
   }
 
@@ -116,6 +120,21 @@ export function SignInForm({
         {error}
       </p>
 
+      {isReauth && allowRecovery && rejected && (
+        <div className="flex flex-col gap-3 rounded-xl bg-muted p-4">
+          <p className="text-sm leading-[21px] text-foreground">
+            비밀번호가 기억나지 않으면 휴대폰 인증으로 새로 정할 수 있어요.
+          </p>
+          <Button
+            asChild
+            variant="outline"
+            className="h-11 rounded-lg bg-background text-[15px] font-bold"
+          >
+            <Link href={findAccountHref}>비밀번호 재설정하기</Link>
+          </Button>
+        </div>
+      )}
+
       {/* mt-auto: 여기서부터 아래(CTA·링크)는 화면 하단에 붙는다 */}
       <div className="mt-auto flex flex-col gap-2 pt-6">
         <Button
@@ -145,7 +164,26 @@ export function SignInForm({
           </Link>
         </div>
       )}
-      {(isReauth || hasAccounts) && (
+      {isReauth && allowRecovery && (
+        <div className="flex items-center justify-center text-sm">
+          <Link
+            href={findAccountHref}
+            className="flex min-h-11 items-center rounded-md px-2 text-foreground transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            비밀번호 찾기
+          </Link>
+          <span aria-hidden className="text-border">
+            |
+          </span>
+          <Link
+            href={`/signin${qs}`}
+            className="flex min-h-11 items-center rounded-md px-2 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            다른 계정으로 로그인
+          </Link>
+        </div>
+      )}
+      {((isReauth && !allowRecovery) || (!isReauth && hasAccounts)) && (
         <Button
           asChild
           variant="ghost"
