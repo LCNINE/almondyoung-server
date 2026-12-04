@@ -9,6 +9,7 @@ import { AlertCircle, ChevronLeft, Info, Loader2, Pencil } from 'lucide-react';
 import { CMS_BANKS, formatAccountDigits, getAccountDigits, getBankName } from '@/lib/cms-banks';
 import { AccountHolderType } from '@/components/payer-number-field';
 import { isValidPayerNumber } from '@/lib/payer-number';
+import { cashReceiptNumberError, isValidCashReceiptNumber } from '@/lib/cms-cash-receipt';
 import { redirectToWalletLogin } from '@/lib/auth-expired';
 import {
   AlertDialog,
@@ -29,6 +30,9 @@ export interface CmsAccountDetails {
   phone: string;
   holderType: AccountHolderType;
   payerNumber: string;
+  cashReceipt: boolean;
+  /** 다른 번호로 받기에 넣은 번호. 빈 값이면 명의에 맞는 기본 번호로 받는다 */
+  cashReceiptNumber: string;
 }
 
 export const emptyCmsAccountDetails: CmsAccountDetails = {
@@ -38,6 +42,8 @@ export const emptyCmsAccountDetails: CmsAccountDetails = {
   phone: '',
   holderType: 'personal',
   payerNumber: '',
+  cashReceipt: true,
+  cashReceiptNumber: '',
 };
 
 /**
@@ -135,6 +141,8 @@ export function CmsAccountFields({ value, onChange, onComplete, verified, onVeri
   const [confirmRetryOpen, setConfirmRetryOpen] = useState(false);
   /** 연락처는 타이핑 중에 빨간 줄을 띄우면 방해다 — 칸을 벗어났거나 길이를 다 채웠을 때만 본다. */
   const [phoneTouched, setPhoneTouched] = useState(false);
+  const [customReceiptOpen, setCustomReceiptOpen] = useState(Boolean(value.cashReceiptNumber));
+  const [receiptTouched, setReceiptTouched] = useState(false);
 
   const patch = (next: Partial<CmsAccountDetails>) => onChange({ ...value, ...next });
 
@@ -313,13 +321,18 @@ export function CmsAccountFields({ value, onChange, onComplete, verified, onVeri
   const phoneInvalid = value.phone.length > 0 && !PHONE_PATTERN.test(value.phone);
   const showPhoneError = phoneInvalid && (phoneTouched || value.phone.length >= 11);
 
+  const customReceiptInvalid =
+    value.cashReceipt && value.cashReceiptNumber.length > 0 && !isValidCashReceiptNumber(value.cashReceiptNumber);
+  const receiptError = value.cashReceipt ? cashReceiptNumberError(value.cashReceiptNumber, receiptTouched) : null;
+  const businessReceiptNumber = value.payerNumber.replace(/^(\d{3})(\d{2})(\d{5})$/, '$1-$2-$3');
+
   const canProceed =
     step === 'account'
       ? value.paymentNumber.length > 0
       : step === 'payer'
         ? isValidPayerNumber(value.payerNumber) && !checking
         : step === 'confirm'
-          ? Boolean(value.payerName) && PHONE_PATTERN.test(value.phone)
+          ? Boolean(value.payerName) && PHONE_PATTERN.test(value.phone) && !customReceiptInvalid
           : false;
 
   // 엔터(모바일 키보드의 완료·이동)로도 그 단계의 주 버튼과 같은 일이 일어난다.
@@ -564,6 +577,72 @@ export function CmsAccountFields({ value, onChange, onComplete, verified, onVeri
                 </p>
               )}
             </div>
+          </div>
+
+          <div className="-mx-5 mt-7 border-t-8 border-muted px-5 pt-6">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p id="cash-receipt-label" className="text-[17px] font-bold tracking-tight text-foreground">
+                  현금영수증 받기
+                </p>
+                <p className="mt-1 text-[14px] leading-relaxed text-muted-foreground break-keep">
+                  {!value.cashReceipt
+                    ? '발급하지 않아요.'
+                    : customReceiptOpen && value.cashReceiptNumber
+                      ? '아래 번호로 매달 발급돼요.'
+                      : isPersonal
+                        ? '위 번호로 매달 소득공제용으로 발급돼요.'
+                        : `사업자등록번호 ${businessReceiptNumber} 으로 매달 지출증빙용으로 발급돼요.`}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={value.cashReceipt}
+                aria-labelledby="cash-receipt-label"
+                onClick={() => patch({ cashReceipt: !value.cashReceipt })}
+                className={`flex h-8 w-[52px] shrink-0 items-center rounded-full p-[3px] transition-colors duration-200 ${
+                  value.cashReceipt ? 'justify-end bg-primary' : 'justify-start bg-muted-foreground/40'
+                }`}
+              >
+                <span className="size-[26px] rounded-full bg-background shadow-sm" />
+              </button>
+            </div>
+
+            {value.cashReceipt && !customReceiptOpen && (
+              <button
+                type="button"
+                onClick={() => setCustomReceiptOpen(true)}
+                className="mt-3 py-1.5 text-[13px] text-muted-foreground underline underline-offset-[3px]"
+              >
+                다른 번호로 받기
+              </button>
+            )}
+
+            {value.cashReceipt && customReceiptOpen && (
+              <div className="mt-4">
+                <StackedInput
+                  ariaLabel="현금영수증 받을 번호"
+                  autoFocus
+                  value={value.cashReceiptNumber}
+                  onChange={(next) => {
+                    setReceiptTouched(false);
+                    patch({ cashReceiptNumber: next.slice(0, 20) });
+                  }}
+                  onBlur={() => setReceiptTouched(true)}
+                  placeholder="휴대폰 번호 또는 사업자등록번호"
+                  invalid={Boolean(receiptError)}
+                  describedBy={receiptError ? 'cash-receipt-error' : 'cash-receipt-hint'}
+                />
+                {receiptError ? (
+                  <FieldError id="cash-receipt-error" message={receiptError} />
+                ) : (
+                  <p id="cash-receipt-hint" className="mt-3 text-[13px] leading-relaxed text-muted-foreground">
+                    비워 두면 기본 번호로 발급돼요.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </StepBody>
       )}
