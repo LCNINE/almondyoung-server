@@ -1,4 +1,4 @@
-import { defaultCashReceiptNumber, isValidCashReceiptNumber, resolveCashReceiptNumber } from './cms-cash-receipt';
+import { cashReceiptNumberError, defaultCashReceiptNumber, isValidCashReceiptNumber, resolveCashReceiptNumber } from './cms-cash-receipt';
 
 const base = {
   holderType: 'personal' as const,
@@ -39,5 +39,24 @@ describe('isValidCashReceiptNumber', () => {
     expect(isValidCashReceiptNumber('2208162517')).toBe(true);
     expect(isValidCashReceiptNumber('0101234')).toBe(false);
     expect(isValidCashReceiptNumber('2208162518')).toBe(false);
+  });
+});
+
+describe('cashReceiptNumberError', () => {
+  it('입력 중에는 덜 친 번호에 오류를 띄우지 않는다', () => {
+    expect(cashReceiptNumberError('010123', false)).toBeNull();
+  });
+
+  it('칸을 벗어나면 덜 친 번호에 오류를 띄운다', () => {
+    expect(cashReceiptNumberError('010123', true)).toBe('휴대폰 번호나 사업자등록번호 10자리를 넣어주세요.');
+  });
+
+  it('12자리를 붙여 넣으면 자르지 않고 바로 오류를 띄운다', () => {
+    expect(cashReceiptNumberError('010123456789', false)).not.toBeNull();
+  });
+
+  it('비어 있거나 맞는 번호면 오류가 없다', () => {
+    expect(cashReceiptNumberError('', true)).toBeNull();
+    expect(cashReceiptNumberError('01012345678', true)).toBeNull();
   });
 });

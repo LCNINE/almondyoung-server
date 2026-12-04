@@ -9,7 +9,7 @@ import { AlertCircle, ChevronLeft, Info, Loader2, Pencil } from 'lucide-react';
 import { CMS_BANKS, formatAccountDigits, getAccountDigits, getBankName } from '@/lib/cms-banks';
 import { AccountHolderType } from '@/components/payer-number-field';
 import { isValidPayerNumber } from '@/lib/payer-number';
-import { isValidCashReceiptNumber } from '@/lib/cms-cash-receipt';
+import { cashReceiptNumberError, isValidCashReceiptNumber } from '@/lib/cms-cash-receipt';
 import { redirectToWalletLogin } from '@/lib/auth-expired';
 import {
   AlertDialog,
@@ -142,6 +142,7 @@ export function CmsAccountFields({ value, onChange, onComplete, verified, onVeri
   /** 연락처는 타이핑 중에 빨간 줄을 띄우면 방해다 — 칸을 벗어났거나 길이를 다 채웠을 때만 본다. */
   const [phoneTouched, setPhoneTouched] = useState(false);
   const [customReceiptOpen, setCustomReceiptOpen] = useState(Boolean(value.cashReceiptNumber));
+  const [receiptTouched, setReceiptTouched] = useState(false);
 
   const patch = (next: Partial<CmsAccountDetails>) => onChange({ ...value, ...next });
 
@@ -322,6 +323,7 @@ export function CmsAccountFields({ value, onChange, onComplete, verified, onVeri
 
   const customReceiptInvalid =
     value.cashReceipt && value.cashReceiptNumber.length > 0 && !isValidCashReceiptNumber(value.cashReceiptNumber);
+  const receiptError = value.cashReceipt ? cashReceiptNumberError(value.cashReceiptNumber, receiptTouched) : null;
   const businessReceiptNumber = value.payerNumber.replace(/^(\d{3})(\d{2})(\d{5})$/, '$1-$2-$3');
 
   const canProceed =
@@ -586,7 +588,7 @@ export function CmsAccountFields({ value, onChange, onComplete, verified, onVeri
                 <p className="mt-1 text-[14px] leading-relaxed text-muted-foreground break-keep">
                   {!value.cashReceipt
                     ? '발급하지 않아요.'
-                    : customReceiptOpen
+                    : customReceiptOpen && value.cashReceiptNumber
                       ? '아래 번호로 매달 발급돼요.'
                       : isPersonal
                         ? '위 번호로 매달 소득공제용으로 발급돼요.'
@@ -623,19 +625,22 @@ export function CmsAccountFields({ value, onChange, onComplete, verified, onVeri
                   ariaLabel="현금영수증 받을 번호"
                   autoFocus
                   value={value.cashReceiptNumber}
-                  onChange={(next) => patch({ cashReceiptNumber: next.slice(0, 11) })}
+                  onChange={(next) => {
+                    setReceiptTouched(false);
+                    patch({ cashReceiptNumber: next.slice(0, 20) });
+                  }}
+                  onBlur={() => setReceiptTouched(true)}
                   placeholder="휴대폰 번호 또는 사업자등록번호"
-                  invalid={customReceiptInvalid}
-                  describedBy={customReceiptInvalid ? 'cash-receipt-error' : undefined}
+                  invalid={Boolean(receiptError)}
+                  describedBy={receiptError ? 'cash-receipt-error' : 'cash-receipt-hint'}
                 />
-                <FieldError
-                  id="cash-receipt-error"
-                  message={
-                    customReceiptInvalid && value.cashReceiptNumber.length >= 10
-                      ? '휴대폰 번호나 사업자등록번호 10자리를 넣어주세요.'
-                      : null
-                  }
-                />
+                {receiptError ? (
+                  <FieldError id="cash-receipt-error" message={receiptError} />
+                ) : (
+                  <p id="cash-receipt-hint" className="mt-3 text-[13px] leading-relaxed text-muted-foreground">
+                    비워 두면 기본 번호로 발급돼요.
+                  </p>
+                )}
               </div>
             )}
           </div>
