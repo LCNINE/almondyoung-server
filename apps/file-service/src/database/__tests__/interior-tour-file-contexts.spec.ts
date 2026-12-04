@@ -6,19 +6,28 @@ const PHOTO = {
   id: 'interior-tour-photo',
   mime: 'image/*',
   bytes: 10 * 1024 * 1024,
+  provisionedBytes: 10 * 1024 * 1024,
   prefix: 'interior/photos',
 };
 
 const MODEL = {
   id: 'interior-tour-model',
   mime: 'model/gltf-binary',
-  bytes: 30 * 1024 * 1024,
+  bytes: 100 * 1024 * 1024,
+  provisionedBytes: 30 * 1024 * 1024,
   prefix: 'interior/models',
 };
 
 function migrationSql(): string {
   const dir = join(__dirname, '..', '..', '..', 'drizzle');
   const file = readdirSync(dir).find((name) => name.endsWith('_add-interior-tour-contexts.sql'));
+
+  return file ? readFileSync(join(dir, file), 'utf8') : '';
+}
+
+function raiseSql(): string {
+  const dir = join(__dirname, '..', '..', '..', 'drizzle');
+  const file = readdirSync(dir).find((name) => name.endsWith('_raise-interior-tour-model-limit.sql'));
 
   return file ? readFileSync(join(dir, file), 'utf8') : '';
 }
@@ -52,12 +61,17 @@ describe('interior tour file contexts', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatch(
       new RegExp(
-        `^'${expected.id}', '[^']*', '[^']*', true, false, '\\["${expected.mime.replace('*', '\\*')}"\\]'::jsonb, ${expected.bytes}, '${expected.prefix}', true$`,
+        `^'${expected.id}', '[^']*', '[^']*', true, false, '\\["${expected.mime.replace('*', '\\*')}"\\]'::jsonb, ${expected.provisionedBytes}, '${expected.prefix}', true$`,
       ),
     );
   });
 
   it('upserts on id', () => {
     expect(migrationSql()).toContain('ON CONFLICT ("id") DO UPDATE');
+  });
+
+  it('raises the model limit to the seeded value in a later migration', () => {
+    expect(raiseSql()).toContain(`"max_file_size" = ${MODEL.bytes}`);
+    expect(raiseSql()).toContain(`"id" = '${MODEL.id}'`);
   });
 });

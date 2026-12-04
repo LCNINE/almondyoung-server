@@ -61,11 +61,11 @@ describe('CreateInteriorTourDto', () => {
     await expect(transform({ ...valid, photoFileIds: uuids(30) }, CreateInteriorTourDto)).resolves.toBeDefined();
   });
 
-  it('3D 모델 용량 31457281 바이트를 거부하고 31457280 은 받는다', async () => {
-    await expect(transform({ ...valid, modelSizeBytes: 31457281 }, CreateInteriorTourDto)).rejects.toBeInstanceOf(
+  it('3D 모델 용량 104857601 바이트를 거부하고 104857600 은 받는다', async () => {
+    await expect(transform({ ...valid, modelSizeBytes: 104857601 }, CreateInteriorTourDto)).rejects.toBeInstanceOf(
       BadRequestException,
     );
-    await expect(transform({ ...valid, modelSizeBytes: 31457280 }, CreateInteriorTourDto)).resolves.toBeDefined();
+    await expect(transform({ ...valid, modelSizeBytes: 104857600 }, CreateInteriorTourDto)).resolves.toBeDefined();
   });
 
   it('연락처는 ID 로 받고 null 도 받는다', async () => {

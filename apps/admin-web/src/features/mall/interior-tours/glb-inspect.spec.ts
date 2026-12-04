@@ -125,15 +125,15 @@ describe('interiorGlbProblem', () => {
     expect(interiorGlbProblem(new File(['x'], 'shop.gltf'))).toBe('GLB 파일만 올릴 수 있습니다.');
   });
 
-  it('30MB 를 넘으면 거부한다', () => {
+  it('100MB 를 넘으면 거부한다', () => {
     const file = new File([new Uint8Array(INTERIOR_GLB_MAX_BYTES + 1)], 'shop.glb');
 
     expect(interiorGlbProblem(file)).toBe(
-      '30MB 를 넘어 올릴 수 없습니다. meshopt 나 Draco 로 압축한 파일을 받아 주세요.',
+      '100MB 를 넘어 올릴 수 없습니다. meshopt 나 Draco 로 압축한 파일을 받아 주세요.',
     );
   });
 
-  it('한도는 31457280 이다', () => {
-    expect(INTERIOR_GLB_MAX_BYTES).toBe(31457280);
+  it('한도는 104857600 이다', () => {
+    expect(INTERIOR_GLB_MAX_BYTES).toBe(104857600);
   });
 });

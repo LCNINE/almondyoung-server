@@ -1,4 +1,4 @@
-export const INTERIOR_GLB_MAX_BYTES = 31457280;
+export const INTERIOR_GLB_MAX_BYTES = 104857600;
 
 const GLB_MAGIC = 0x46546c67;
 const GLB_VERSION = 2;
@@ -45,7 +45,7 @@ export function interiorGlbProblem(file: File): string | null {
   }
 
   if (file.size > INTERIOR_GLB_MAX_BYTES) {
-    return '30MB 를 넘어 올릴 수 없습니다. meshopt 나 Draco 로 압축한 파일을 받아 주세요.';
+    return '100MB 를 넘어 올릴 수 없습니다. meshopt 나 Draco 로 압축한 파일을 받아 주세요.';
   }
 
   return null;

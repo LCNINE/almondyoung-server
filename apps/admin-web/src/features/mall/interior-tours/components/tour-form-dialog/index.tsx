@@ -419,7 +419,7 @@ function TourForm({
                   {uploadingModel ? '검사하고 올리는 중…' : 'GLB 파일을 눌러서 고르세요'}
                 </span>
                 <span className="text-muted-foreground text-xs">
-                  최대 30MB · meshopt 또는 Draco 압축 · 미터 단위
+                  최대 100MB · meshopt 또는 Draco 압축 · 미터 단위
                 </span>
               </label>
             ) : (
