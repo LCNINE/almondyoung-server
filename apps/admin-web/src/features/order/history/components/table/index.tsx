@@ -124,11 +124,10 @@ const HIDEABLE_COLUMNS = [
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const HIDDEN_COLUMNS_KEY = 'order-history:hidden-columns';
 
-
-
 export default function OrderTable() {
   // 쪽(0부터)은 주소와 함께 필터 맥락이 들고, 검색하면 첫 쪽으로 돌아간다
-  const { filter, setFilter, searchToken, page, setPage } = useOrderHistoryFilter();
+  const { filter, setFilter, searchToken, page, setPage } =
+    useOrderHistoryFilter();
 
   const queryObj = useMemo(
     () => ({ ...buildQuery(filter, page), _t: searchToken }),
@@ -213,7 +212,7 @@ export default function OrderTable() {
     () => [...new Set(rows.map((r) => r.orderId))],
     [rows]
   );
-  const workView = useOrderWorkView(orderIds);
+  const workView = useOrderWorkView(orderIds, { seededByList: true });
   const workReady = workView.ready && listSettled;
   const workRows = useMemo(
     () => buildWorkRows(rows, workView.works),
@@ -626,7 +625,9 @@ export default function OrderTable() {
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuLabel className="text-xs text-gray-500">보이는 칸</DropdownMenuLabel>
+                <DropdownMenuLabel className="text-xs text-gray-500">
+                  보이는 칸
+                </DropdownMenuLabel>
                 {HIDEABLE_COLUMNS.map((c) => (
                   <DropdownMenuCheckboxItem
                     key={c.key}
@@ -644,7 +645,9 @@ export default function OrderTable() {
               className="h-8 border border-[#bbb] bg-white px-2"
               value={filter.sort}
               onChange={(e) => {
-                setFilter({ sort: e.target.value === 'oldest' ? 'oldest' : 'newest' });
+                setFilter({
+                  sort: e.target.value === 'oldest' ? 'oldest' : 'newest',
+                });
                 setPage(0);
               }}
             >
@@ -713,7 +716,9 @@ export default function OrderTable() {
             cn(
               r.zebra && 'bg-[#ecf5ff]',
               r.orderStatus === 'cancelled' &&
-                !bankRefundsForRow(r, bankRefunds.data ?? []).some(isPendingBankRefund) &&
+                !bankRefundsForRow(r, bankRefunds.data ?? []).some(
+                  isPendingBankRefund
+                ) &&
                 'text-[#999]'
             )
           }
@@ -780,7 +785,10 @@ export default function OrderTable() {
         />
       )}
       {returnOrderId && (
-        <RequestReturnDialog orderId={returnOrderId} onClose={() => setReturnOrderId(null)} />
+        <RequestReturnDialog
+          orderId={returnOrderId}
+          onClose={() => setReturnOrderId(null)}
+        />
       )}
       {bulk?.pick === 'sms' && (
         <SmsDialog rows={bulk.rows} onClose={() => setBulk(null)} />
@@ -794,7 +802,10 @@ export default function OrderTable() {
         />
       )}
       {splitting?.kind === 'even' && (
-        <EvenSplitDialog row={splitting.row} onClose={() => setSplitting(null)} />
+        <EvenSplitDialog
+          row={splitting.row}
+          onClose={() => setSplitting(null)}
+        />
       )}
       {splitting?.kind === 'quantity' && (
         <QuantitySplitDialog

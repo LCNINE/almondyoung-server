@@ -17,21 +17,21 @@ const COLUMNS = [
 ];
 
 const CELL =
-  'border-r border-[#e6e8ec] p-2.5 align-middle whitespace-nowrap last:border-r-0 max-md:border-r-0 max-md:p-0 max-md:whitespace-normal';
+  'border-r border-[#cecece] px-1 py-3 align-middle whitespace-nowrap last:border-r-0 max-md:border-r-0 max-md:p-0 max-md:whitespace-normal';
 const LABELED =
   'max-md:flex max-md:justify-between max-md:gap-3 max-md:text-right max-md:before:shrink-0 max-md:before:text-muted-foreground max-md:before:content-[attr(data-l)]';
 const CENTER = cn(CELL, LABELED, 'text-center');
-const WRAP = 'min-w-40 whitespace-normal break-words';
+const WRAP = 'min-w-40 whitespace-normal break-words px-2.5';
 
 export function MessageTable({ data }: { data: DeliveryMessagePage }) {
   return (
-    <table className="w-full border-collapse text-sm max-md:block">
+    <table className="w-full border-collapse text-[12px] max-md:block">
       <thead className="max-md:sr-only">
-        <tr className="border-b">
+        <tr>
           {COLUMNS.map((column) => (
             <th
               key={column}
-              className="h-10 border-r border-[#dfe2e7] bg-[#f5f6f8] px-2 text-center font-semibold whitespace-nowrap last:border-r-0"
+              className="h-[30px] border-t-2 border-r border-b-2 border-t-[#066d9b] border-r-[#cecece] border-b-[#b2b2b2] bg-[#f8f8f8] p-1.5 text-center font-bold whitespace-nowrap last:border-r-0"
             >
               {column}
             </th>
@@ -42,7 +42,7 @@ export function MessageTable({ data }: { data: DeliveryMessagePage }) {
         {data.items.map((item) => (
           <tr
             key={item.salesOrderId}
-            className="hover:bg-muted/50 not-last:border-b max-md:grid max-md:gap-1.5 max-md:px-3.5 max-md:py-3"
+            className="border-[#dbdbdb] not-first:border-t hover:bg-[#ffeeee] max-md:grid max-md:gap-1.5 max-md:px-3.5 max-md:py-3"
           >
             <td data-l="주문일자" className={CENTER}>
               {kstToday(new Date(item.orderDate))}
@@ -54,7 +54,7 @@ export function MessageTable({ data }: { data: DeliveryMessagePage }) {
               <Link
                 href={`/order/history?orderNo=${encodeURIComponent(item.orderNo)}`}
                 title={item.orderNo}
-                className="inline-flex items-center font-medium text-[#1d4ed8] max-md:min-h-10"
+                className="inline-flex items-center text-[#025497] max-md:min-h-10"
               >
                 #{readableOrderNo(item.orderNo)}
               </Link>

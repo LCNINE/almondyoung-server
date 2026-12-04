@@ -21,6 +21,7 @@ import { Customer } from "@/lib/types/ui/medusa"
 import { listProducts } from "@lib/api/medusa/products"
 import { getRegion } from "@lib/api/medusa/regions"
 import { Metadata } from "next"
+import { headers } from "next/headers"
 import { notFound } from "next/navigation"
 
 const PRODUCT_DETAIL_FIELDS =
@@ -61,10 +62,13 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
     | undefined
   // 상세 HTML 은 Page 도 같은 masterId 로 부르지만 getProductDetailByMasterId 가
   // React.cache() 라 렌더당 1회만 나간다.
+  // 사이트 안 이동·미리 불러오기(RSC)의 설명은 검색엔진·링크 미리보기가 보지 않으니 Core 상세는 문서 요청에서만 읽는다
+  const isRscRequest = (await headers()).get("x-rsc-request") === "1"
   const pimMasterId = product.metadata?.pimMasterId as string | undefined
-  const pimDetail = pimMasterId
-    ? await getProductDetailByMasterId(pimMasterId).catch(() => null)
-    : null
+  const pimDetail =
+    pimMasterId && !isRscRequest
+      ? await getProductDetailByMasterId(pimMasterId).catch(() => null)
+      : null
 
   const title = seo?.seoTitle || product.title
   // 상세 렌더링(product-detail-info)과 같은 우선순위: 마크다운 → 레거시 HTML
