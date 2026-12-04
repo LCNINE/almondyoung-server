@@ -497,6 +497,15 @@ export const PERMISSION_CATALOG = [
     owners: ['core', 'admin-web'],
     grant: ADMIN_INTERN,
   }),
+  permission('marketing.interior.read', '인테리어 조회', '인테리어 매장과 업종을 본다', {
+    owners: ['core', 'admin-web'],
+    grant: ADMIN_INTERN,
+  }),
+  permission('marketing.interior.write', '인테리어 관리', '인테리어 매장 사진·3D 모델과 업종을 올리고 고친다', {
+    owners: ['core', 'admin-web'],
+    grant: ADMIN,
+    requires: ['marketing.interior.read'],
+  }),
   permission('marketing.notice.write', '공지 관리', '공지사항을 쓰고 고친다', {
     owners: ['core'],
     grant: ADMIN,
