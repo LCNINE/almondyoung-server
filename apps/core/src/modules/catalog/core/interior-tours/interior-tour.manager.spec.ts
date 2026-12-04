@@ -95,6 +95,56 @@ function makeManager(options: { categoryExists?: boolean; minSortOrder?: number 
 
 const VALID_CREATE: CreateInteriorTourDto = { name: '매장', categoryId: 'cat-1', photoFileIds: ['p1'] };
 
+function pgError(code: string): Error {
+  return new Error('wrapped', { cause: Object.assign(new Error('pg'), { code }) });
+}
+
+function failingManager(failing: 'insert' | 'update' | 'delete', code: string) {
+  const fail = () => Promise.reject(pgError(code));
+  const ok = () => writable([makeTour()]);
+  const tx = {
+    insert: () => ({ values: () => (failing === 'insert' ? { returning: fail } : ok()) }),
+    update: () => ({
+      set: () => ({ where: () => (failing === 'update' ? { returning: fail, then: undefined } : ok()) }),
+    }),
+    delete: () => ({ where: () => (failing === 'delete' ? fail() : ok()) }),
+  };
+  const db = { run: (cb: (trx: typeof tx) => Promise<unknown>) => cb(tx) };
+  const reader = {
+    categoryExists: jest.fn().mockResolvedValue(true),
+    findMinSortOrder: jest.fn().mockResolvedValue(null),
+    findEntityById: jest.fn().mockResolvedValue(makeTour()),
+    findCategoryNames: jest.fn().mockResolvedValue([{ id: 'cat-1', name: '미용실' }]),
+    countToursByCategory: jest.fn().mockResolvedValue(new Map()),
+  };
+
+  return new InteriorTourManager(db as never, reader as never);
+}
+
+describe('InteriorTourManager 경합', () => {
+  it('create 중 업종이 지워져 FK 가 깨지면 업종 없음으로 바꾼다', async () => {
+    await expect(failingManager('insert', '23503').create(VALID_CREATE)).rejects.toThrow(
+      new BadRequestError('업종을 찾을 수 없습니다.'),
+    );
+  });
+
+  it('update 중 업종이 지워져 FK 가 깨지면 업종 없음으로 바꾼다', async () => {
+    await expect(failingManager('update', '23503').update('tour-1', { categoryId: 'cat-1' })).rejects.toThrow(
+      new BadRequestError('업종을 찾을 수 없습니다.'),
+    );
+  });
+
+  it('FK 가 아닌 오류는 그대로 던진다', async () => {
+    await expect(failingManager('insert', '40001').create(VALID_CREATE)).rejects.toThrow('wrapped');
+  });
+
+  it('업종을 지우는 사이 매장이 생겨 FK 가 깨지면 충돌로 바꾼다', async () => {
+    await expect(failingManager('delete', '23503').syncCategories([])).rejects.toThrow(
+      new ConflictError('업종에 매장이 있어 지울 수 없습니다.'),
+    );
+  });
+});
+
 describe('InteriorTourManager', () => {
   describe('create', () => {
     it('없는 업종이면 거부한다', async () => {
@@ -221,6 +271,29 @@ describe('InteriorTourManager', () => {
       await manager.syncCategories([{ id: 'cat-1', name: '미용실' }]);
 
       expect(deleted).toHaveLength(1);
+    });
+
+    it('이름 바꾸기 체인(A→B, B→C)은 임시 이름을 거쳐 순서와 무관하게 적용한다', async () => {
+      const { manager, updated } = makeManager();
+
+      await manager.syncCategories([
+        { id: 'cat-1', name: '네일샵' },
+        { id: 'cat-2', name: '속눈썹' },
+      ]);
+
+      expect(updated.map((u) => u.name)).toEqual(['__tmp__cat-1', '__tmp__cat-2', '네일샵', '속눈썹']);
+      expect(updated.slice(2).map((u) => u.sortOrder)).toEqual([0, 1]);
+    });
+
+    it('이름 맞바꾸기(A↔B)도 임시 이름을 먼저 준다', async () => {
+      const { manager, updated } = makeManager();
+
+      await manager.syncCategories([
+        { id: 'cat-1', name: '네일샵' },
+        { id: 'cat-2', name: '미용실' },
+      ]);
+
+      expect(updated.map((u) => u.name)).toEqual(['__tmp__cat-1', '__tmp__cat-2', '네일샵', '미용실']);
     });
 
     it('동시 저장으로 이름 unique 가 깨지면 충돌로 바꾼다', async () => {

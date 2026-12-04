@@ -30,6 +30,7 @@ export function planCategorySync(existing: CategoryRow[], items: CategoryInput[]
 
     if (!item.id) {
       plan.creates.push({ name, sortOrder: index });
+
       return;
     }
 

@@ -80,6 +80,29 @@ describe('UpdateInteriorTourDto', () => {
     expect(dto.isPublished).toBe(false);
   });
 
+  it.each([{ name: null }, { categoryId: null }, { photoFileIds: null }, { isPublished: null }])(
+    'null 을 받을 수 없는 필드는 %p 를 거부한다',
+    async (body) => {
+      await expect(transform(body, UpdateInteriorTourDto)).rejects.toBeInstanceOf(BadRequestException);
+    },
+  );
+
+  it('비울 수 있는 필드는 null 을 받는다', async () => {
+    await expect(
+      transform(
+        { modelFileId: null, modelFileName: null, modelSizeBytes: null, contactName: null, contactPhone: null },
+        UpdateInteriorTourDto,
+      ),
+    ).resolves.toBeDefined();
+  });
+
+  it('이름을 보내면 공백을 자르고 공백만이면 거부한다', async () => {
+    const dto = await transform<UpdateInteriorTourDto>({ name: ' 매장 ' }, UpdateInteriorTourDto);
+
+    expect(dto.name).toBe('매장');
+    await expect(transform({ name: '  ' }, UpdateInteriorTourDto)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('보낸 필드는 같은 규칙으로 검사한다', async () => {
     await expect(transform({ photoFileIds: [] }, UpdateInteriorTourDto)).rejects.toBeInstanceOf(BadRequestException);
   });

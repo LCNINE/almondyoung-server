@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import * as postgres from 'postgres';
 import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { DbService } from '@app/db';
 import { ConflictError, NotFoundError } from '@app/shared';
 import { type PimSchema, pimSchema } from '../../schema/catalog.schema';
@@ -13,6 +13,8 @@ const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 
 type Database = PostgresJsDatabase<PimSchema>;
+
+const ROLLBACK = new Error('rollback');
 
 function dbServiceFor(database: Database): DbService<PimSchema> {
   return {
@@ -31,74 +33,93 @@ describeIfDb('InteriorTour 저장/조회 (PostgreSQL 통합)', () => {
   let db: Database;
   let manager: InteriorTourManager;
   let reader: InteriorTourReader;
-  let categoryId: string;
 
-  beforeAll(async () => {
+  beforeAll(() => {
     client = postgres(DATABASE_URL as string, { max: 1 });
     db = drizzle(client, { schema: pimSchema });
     const dbService = dbServiceFor(db);
     reader = new InteriorTourReader(dbService);
     manager = new InteriorTourManager(dbService, reader);
-
-    const [category] = await db
-      .insert(pimSchema.interiorTourCategories)
-      .values({ name: `${PREFIX}-cat`, sortOrder: 9000 })
-      .returning({ id: pimSchema.interiorTourCategories.id });
-    categoryId = category.id;
   });
 
   afterAll(async () => {
-    const ours = (await db.select().from(pimSchema.interiorTourCategories))
-      .filter((row) => row.name.startsWith(PREFIX))
-      .map((row) => row.id);
-
-    await db.delete(pimSchema.interiorTours).where(inArray(pimSchema.interiorTours.categoryId, ours));
-    await db.delete(pimSchema.interiorTourCategories).where(inArray(pimSchema.interiorTourCategories.id, ours));
     await client.end();
   });
 
-  function input(name: string, isPublished: boolean) {
+  async function inRollback(body: (trx: DbTransaction) => Promise<void>): Promise<void> {
+    try {
+      await db.transaction(async (trx) => {
+        await body(trx as unknown as DbTransaction);
+
+        throw ROLLBACK;
+      });
+    } catch (error) {
+      if (error !== ROLLBACK) {
+        throw error;
+      }
+    }
+  }
+
+  async function createCategory(trx: DbTransaction, name: string): Promise<string> {
+    const [category] = await trx
+      .insert(pimSchema.interiorTourCategories)
+      .values({ name: `${PREFIX}-${name}`, sortOrder: 9000 })
+      .returning({ id: pimSchema.interiorTourCategories.id });
+
+    return category.id;
+  }
+
+  function input(categoryId: string, name: string, isPublished: boolean) {
     return { name: `${PREFIX}-${name}`, categoryId, photoFileIds: [randomUUID()], isPublished };
   }
 
-  it('숨김 매장은 공개 조회에 나오지 않는다', async () => {
-    const shown = await manager.create(input('shown', true));
-    const hidden = await manager.create(input('hidden', false));
+  it('숨김 매장은 공개 조회에 나오지 않는다', () =>
+    inRollback(async (trx) => {
+      const categoryId = await createCategory(trx, 'cat');
+      const shown = await manager.create(input(categoryId, 'shown', true), undefined, trx);
+      const hidden = await manager.create(input(categoryId, 'hidden', false), undefined, trx);
 
-    const published = await reader.findPublished();
-    const all = await reader.findAll();
+      const published = await reader.findPublished(trx);
+      const all = await reader.findAll(trx);
 
-    expect(published.map((row) => row.id)).toContain(shown.id);
-    expect(published.map((row) => row.id)).not.toContain(hidden.id);
-    expect(all.map((row) => row.id)).toContain(hidden.id);
-    await expect(reader.findPublishedById(hidden.id)).rejects.toBeInstanceOf(NotFoundError);
-    await expect(reader.findPublishedById(shown.id)).resolves.toMatchObject({ id: shown.id });
-  });
+      expect(published.map((row) => row.id)).toContain(shown.id);
+      expect(published.map((row) => row.id)).not.toContain(hidden.id);
+      expect(all.map((row) => row.id)).toContain(hidden.id);
+      await expect(reader.findPublishedById(hidden.id, trx)).rejects.toBeInstanceOf(NotFoundError);
+      await expect(reader.findPublishedById(shown.id, trx)).resolves.toMatchObject({ id: shown.id });
+    }));
 
-  it('업종 이름을 바꾸면 매장 응답의 categoryName 이 바뀐다', async () => {
-    const tour = await manager.create(input('rename', true));
+  it('업종 이름을 바꾸면 매장 응답의 categoryName 이 바뀐다', () =>
+    inRollback(async (trx) => {
+      const categoryId = await createCategory(trx, 'cat');
+      const tour = await manager.create(input(categoryId, 'rename', true), undefined, trx);
+      const all = await reader.findCategories(trx);
 
-    await manager.syncCategories([
-      ...(await reader.findCategories())
+      await manager.syncCategories(
+        all.map((row) => ({ id: row.id, name: row.id === categoryId ? `${PREFIX}-renamed` : row.name })),
+        trx,
+      );
+
+      const row = await reader.findById(tour.id, trx);
+
+      expect(row.categoryName).toBe(`${PREFIX}-renamed`);
+    }));
+
+  it('매장이 있는 업종은 지울 수 없다', () =>
+    inRollback(async (trx) => {
+      const categoryId = await createCategory(trx, 'cat');
+      await manager.create(input(categoryId, 'guard', true), undefined, trx);
+      const others = (await reader.findCategories(trx))
         .filter((row) => row.id !== categoryId)
-        .map((row) => ({ id: row.id, name: row.name })),
-      { id: categoryId, name: `${PREFIX}-cat-renamed` },
-    ]);
+        .map((row) => ({ id: row.id, name: row.name }));
 
-    const row = await reader.findById(tour.id);
+      await expect(manager.syncCategories(others, trx)).rejects.toBeInstanceOf(ConflictError);
 
-    expect(row.categoryName).toBe(`${PREFIX}-cat-renamed`);
-  });
+      const remaining = await trx
+        .select()
+        .from(pimSchema.interiorTourCategories)
+        .where(eq(pimSchema.interiorTourCategories.id, categoryId));
 
-  it('매장이 있는 업종은 지울 수 없다', async () => {
-    await manager.create(input('guard', true));
-    const others = (await reader.findCategories())
-      .filter((row) => row.id !== categoryId)
-      .map((row) => ({ id: row.id, name: row.name }));
-
-    await expect(manager.syncCategories(others)).rejects.toBeInstanceOf(ConflictError);
-    await expect(
-      db.select().from(pimSchema.interiorTourCategories).where(eq(pimSchema.interiorTourCategories.id, categoryId)),
-    ).resolves.toHaveLength(1);
-  });
+      expect(remaining).toHaveLength(1);
+    }));
 });

@@ -8,11 +8,11 @@ import { InteriorTourEntity, InteriorTourInsert } from '../../schema/catalog.sch
 import { CategoryInput, planCategorySync } from './category-sync';
 import { CreateInteriorTourDto, UpdateInteriorTourDto } from './dto';
 import { InteriorTourReader } from './interior-tour.reader';
+import { PG_FOREIGN_KEY_VIOLATION, PG_UNIQUE_VIOLATION, pgErrorCode } from './pg-error-code';
 
 const { interiorTours, interiorTourCategories } = pimSchema;
 
-const UNIQUE_VIOLATION = '23505';
-const MAX_CAUSE_DEPTH = 5;
+const TEMP_NAME_PREFIX = '__tmp__';
 
 @Injectable()
 export class InteriorTourManager {
@@ -43,7 +43,7 @@ export class InteriorTourManager {
         updatedBy: actorId,
       };
 
-      const [created] = await trx.insert(interiorTours).values(values).returning();
+      const [created] = await trx.insert(interiorTours).values(values).returning().catch(rethrowMissingCategory);
 
       if (!created) {
         throw new Error('Interior tour insert returned no row');
@@ -85,7 +85,8 @@ export class InteriorTourManager {
           updatedAt: new Date(),
         })
         .where(eq(interiorTours.id, id))
-        .returning();
+        .returning()
+        .catch(rethrowMissingCategory);
 
       if (!updated) {
         throw new NotFoundError(`Interior tour not found: ${id}`);
@@ -140,6 +141,13 @@ export class InteriorTourManager {
         for (const update of plan.updates) {
           await trx
             .update(interiorTourCategories)
+            .set({ name: `${TEMP_NAME_PREFIX}${update.id}` })
+            .where(eq(interiorTourCategories.id, update.id));
+        }
+
+        for (const update of plan.updates) {
+          await trx
+            .update(interiorTourCategories)
             .set({ name: update.name, sortOrder: update.sortOrder, updatedAt: new Date() })
             .where(eq(interiorTourCategories.id, update.id));
         }
@@ -148,8 +156,14 @@ export class InteriorTourManager {
           await trx.insert(interiorTourCategories).values(plan.creates);
         }
       } catch (error) {
-        if (isUniqueViolation(error)) {
+        const code = pgErrorCode(error);
+
+        if (code === PG_UNIQUE_VIOLATION) {
           throw new ConflictError('같은 이름의 업종이 있습니다.');
+        }
+
+        if (code === PG_FOREIGN_KEY_VIOLATION) {
+          throw new ConflictError('업종에 매장이 있어 지울 수 없습니다.');
         }
 
         throw error;
@@ -204,18 +218,10 @@ function modelPatch(dto: UpdateInteriorTourDto): Partial<InteriorTourInsert> {
   };
 }
 
-function isUniqueViolation(error: unknown): boolean {
-  let current: unknown = error;
-
-  for (let depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth += 1) {
-    const row = current as { code?: string; cause?: unknown };
-
-    if (row.code === UNIQUE_VIOLATION) {
-      return true;
-    }
-
-    current = row.cause;
+function rethrowMissingCategory(error: unknown): never {
+  if (pgErrorCode(error) === PG_FOREIGN_KEY_VIOLATION) {
+    throw new BadRequestError('업종을 찾을 수 없습니다.');
   }
 
-  return false;
+  throw error;
 }
