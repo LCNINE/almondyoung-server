@@ -1294,6 +1294,7 @@ const invalidateInteriorTours = (queryClient: ReturnType<typeof useQueryClient>)
 
 export const useCreateInteriorTour = () => {
   const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: (dto: CreateInteriorTourDto) => products.interiorTours.create(dto),
     onSuccess: () => invalidateInteriorTours(queryClient),
@@ -1303,6 +1304,7 @@ useCreateInteriorTour.permission = ['marketing.interior.write'] as const satisfi
 
 export const useUpdateInteriorTour = () => {
   const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: ({ id, dto }: { id: string; dto: UpdateInteriorTourDto }) =>
       products.interiorTours.update(id, dto),
@@ -1313,6 +1315,7 @@ useUpdateInteriorTour.permission = ['marketing.interior.write'] as const satisfi
 
 export const useDeleteInteriorTour = () => {
   const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: (id: string) => products.interiorTours.remove(id),
     onSuccess: () => invalidateInteriorTours(queryClient),
@@ -1322,6 +1325,7 @@ useDeleteInteriorTour.permission = ['marketing.interior.write'] as const satisfi
 
 export const useReorderInteriorTours = () => {
   const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: (ids: string[]) => products.interiorTours.reorder(ids),
     onSuccess: () => invalidateInteriorTours(queryClient),
@@ -1331,6 +1335,7 @@ useReorderInteriorTours.permission = ['marketing.interior.write'] as const satis
 
 export const useSaveInteriorTourCategories = () => {
   const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: (items: InteriorTourCategoryItemDto[]) => products.interiorTours.saveCategories(items),
     onSuccess: () => invalidateInteriorTours(queryClient),
@@ -1342,6 +1347,7 @@ useSaveInteriorTourCategories.permission = ['marketing.interior.write'] as const
 
 export const useCreateTopNotice = () => {
   const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: (dto: CreateTopNoticeDto) => products.topNotices.create(dto),
     onSuccess: () => {
@@ -1353,6 +1359,7 @@ useCreateTopNotice.permission = ['marketing.display.write'] as const satisfies P
 
 export const useUpdateTopNotice = () => {
   const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: ({ id, dto }: { id: string; dto: UpdateTopNoticeDto }) =>
       products.topNotices.update(id, dto),
@@ -1365,6 +1372,7 @@ useUpdateTopNotice.permission = ['marketing.display.write'] as const satisfies P
 
 export const useDeleteTopNotice = () => {
   const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: (id: string) => products.topNotices.remove(id),
     onSuccess: () => {

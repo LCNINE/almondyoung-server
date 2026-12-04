@@ -16,21 +16,25 @@ const CATEGORIES = `${ALMONDYOUNG_API_BASE_URL}/interior-tour-categories`;
 export const interiorToursClient = {
   list: async (): Promise<InteriorTourDto[]> => {
     const response = await client.get(TOURS);
+
     return response.data;
   },
 
   listCategories: async (): Promise<InteriorTourCategoryDto[]> => {
     const response = await client.get(CATEGORIES);
+
     return response.data;
   },
 
   create: async (dto: CreateInteriorTourDto): Promise<InteriorTourDto> => {
     const response = await client.post(TOURS, dto);
+
     return response.data;
   },
 
   update: async (id: string, dto: UpdateInteriorTourDto): Promise<InteriorTourDto> => {
     const response = await client.put(`${TOURS}/${id}`, dto);
+
     return response.data;
   },
 
@@ -44,6 +48,7 @@ export const interiorToursClient = {
 
   saveCategories: async (items: InteriorTourCategoryItemDto[]): Promise<InteriorTourCategoryDto[]> => {
     const response = await client.put(CATEGORIES, { items });
+
     return response.data;
   },
 };

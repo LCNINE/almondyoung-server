@@ -1,6 +1,7 @@
 export const INTERIOR_GLB_MAX_BYTES = 31457280;
 
 const GLB_MAGIC = 0x46546c67;
+const GLB_VERSION = 2;
 const JSON_CHUNK = 0x4e4f534a;
 const HEADER_BYTES = 12;
 const CHUNK_HEADER_BYTES = 8;
@@ -39,7 +40,9 @@ export interface GlbInspection {
 }
 
 export function interiorGlbProblem(file: File): string | null {
-  if (!file.name.toLowerCase().endsWith('.glb')) return 'GLB 파일만 올릴 수 있습니다.';
+  if (!file.name.toLowerCase().endsWith('.glb')) {
+    return 'GLB 파일만 올릴 수 있습니다.';
+  }
 
   if (file.size > INTERIOR_GLB_MAX_BYTES) {
     return '30MB 를 넘어 올릴 수 없습니다. meshopt 나 Draco 로 압축한 파일을 받아 주세요.';
@@ -48,19 +51,40 @@ export function interiorGlbProblem(file: File): string | null {
   return null;
 }
 
+function notGlb(): Error {
+  return new Error('GLB 파일이 아닙니다.');
+}
+
 function readJson(buffer: ArrayBuffer): GltfJson {
-  if (buffer.byteLength < HEADER_BYTES + CHUNK_HEADER_BYTES) throw new Error('GLB 파일이 아닙니다.');
+  if (buffer.byteLength < HEADER_BYTES + CHUNK_HEADER_BYTES) {
+    throw notGlb();
+  }
 
   const view = new DataView(buffer);
-  if (view.getUint32(0, true) !== GLB_MAGIC) throw new Error('GLB 파일이 아닙니다.');
+
+  if (view.getUint32(0, true) !== GLB_MAGIC) {
+    throw notGlb();
+  }
+
+  if (view.getUint32(4, true) !== GLB_VERSION) {
+    throw notGlb();
+  }
+
+  if (view.getUint32(8, true) !== buffer.byteLength) {
+    throw notGlb();
+  }
 
   const chunkLength = view.getUint32(HEADER_BYTES, true);
-  if (view.getUint32(HEADER_BYTES + 4, true) !== JSON_CHUNK) throw new Error('GLB 파일이 아닙니다.');
-
   const start = HEADER_BYTES + CHUNK_HEADER_BYTES;
-  const text = new TextDecoder().decode(new Uint8Array(buffer, start, chunkLength));
 
-  return JSON.parse(text) as GltfJson;
+  if (view.getUint32(HEADER_BYTES + 4, true) !== JSON_CHUNK || start + chunkLength > buffer.byteLength) {
+    throw notGlb();
+  }
+
+  const text = new TextDecoder().decode(new Uint8Array(buffer, start, chunkLength));
+  const json: GltfJson = JSON.parse(text);
+
+  return json;
 }
 
 function multiply(a: Matrix, b: Matrix): Matrix {
@@ -78,7 +102,9 @@ function multiply(a: Matrix, b: Matrix): Matrix {
 }
 
 function localMatrix(node: GltfNode): Matrix {
-  if (node.matrix?.length === 16) return node.matrix;
+  if (node.matrix?.length === 16) {
+    return node.matrix;
+  }
 
   const [tx, ty, tz] = node.translation ?? [0, 0, 0];
   const [qx, qy, qz, qw] = node.rotation ?? [0, 0, 0, 1];
@@ -127,14 +153,20 @@ export function inspectGlb(buffer: ArrayBuffer): GlbInspection {
 
   const visit = (index: number, parent: Matrix, trail: Set<number>) => {
     const node = nodes[index];
-    if (!node || trail.has(index)) return;
+
+    if (!node || trail.has(index)) {
+      return;
+    }
 
     const world = multiply(parent, localMatrix(node));
     const primitives = node.mesh === undefined ? [] : (json.meshes?.[node.mesh]?.primitives ?? []);
 
     for (const primitive of primitives) {
       const accessor = accessors[primitive.attributes?.POSITION ?? -1];
-      if (accessor?.min?.length !== 3 || accessor.max?.length !== 3) continue;
+
+      if (accessor?.min?.length !== 3 || accessor.max?.length !== 3) {
+        continue;
+      }
 
       for (let mask = 0; mask < 8; mask++) {
         const corner: Vec3 = [
@@ -148,15 +180,21 @@ export function inspectGlb(buffer: ArrayBuffer): GlbInspection {
           min[axis] = Math.min(min[axis], point[axis]);
           max[axis] = Math.max(max[axis], point[axis]);
         }
+
         found = true;
       }
     }
 
     const nextTrail = new Set(trail).add(index);
-    for (const child of node.children ?? []) visit(child, world, nextTrail);
+
+    for (const child of node.children ?? []) {
+      visit(child, world, nextTrail);
+    }
   };
 
-  for (const root of sceneNodes) visit(root, IDENTITY, new Set());
+  for (const root of sceneNodes) {
+    visit(root, IDENTITY, new Set());
+  }
 
   return {
     compressed,
