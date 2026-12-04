@@ -10,7 +10,9 @@ export type InteriorTourRow = InteriorTourEntity & { categoryName: string };
 
 export type InteriorTourCategoryRow = { id: string; name: string; sortOrder: number; tourCount: number };
 
-const { interiorTours, interiorTourCategories } = pimSchema;
+export type InteriorTourContactRow = { id: string; name: string; phone: string; tourCount: number };
+
+const { interiorTours, interiorTourCategories, interiorTourContacts } = pimSchema;
 
 @Injectable()
 export class InteriorTourReader {
@@ -92,6 +94,36 @@ export class InteriorTourReader {
     }, tx);
   }
 
+  async findContactById(id: string, tx?: DbTransaction): Promise<{ id: string; name: string; phone: string } | null> {
+    return this.db.run(async (trx) => {
+      const [row] = await trx
+        .select({ id: interiorTourContacts.id, name: interiorTourContacts.name, phone: interiorTourContacts.phone })
+        .from(interiorTourContacts)
+        .where(eq(interiorTourContacts.id, id))
+        .limit(1);
+
+      return row ?? null;
+    }, tx);
+  }
+
+  async findContacts(tx?: DbTransaction): Promise<InteriorTourContactRow[]> {
+    return this.db.run(
+      (trx) =>
+        trx
+          .select({
+            id: interiorTourContacts.id,
+            name: interiorTourContacts.name,
+            phone: interiorTourContacts.phone,
+            tourCount: sql<number>`count(${interiorTours.id})::int`,
+          })
+          .from(interiorTourContacts)
+          .leftJoin(interiorTours, eq(interiorTours.contactId, interiorTourContacts.id))
+          .groupBy(interiorTourContacts.id)
+          .orderBy(asc(interiorTourContacts.name), asc(interiorTourContacts.phone)),
+      tx,
+    );
+  }
+
   async lockCategoryNames(tx?: DbTransaction): Promise<{ id: string; name: string }[]> {
     return this.db.run(
       (trx) =>
@@ -140,12 +172,23 @@ export class InteriorTourReader {
 
   private async selectRows(trx: DbTransaction, where?: SQL): Promise<InteriorTourRow[]> {
     const rows = await trx
-      .select({ tour: interiorTours, categoryName: interiorTourCategories.name })
+      .select({
+        tour: interiorTours,
+        categoryName: interiorTourCategories.name,
+        contactName: interiorTourContacts.name,
+        contactPhone: interiorTourContacts.phone,
+      })
       .from(interiorTours)
       .innerJoin(interiorTourCategories, eq(interiorTourCategories.id, interiorTours.categoryId))
+      .leftJoin(interiorTourContacts, eq(interiorTourContacts.id, interiorTours.contactId))
       .where(where)
       .orderBy(asc(interiorTours.sortOrder), asc(interiorTours.createdAt));
 
-    return rows.map((row) => ({ ...row.tour, categoryName: row.categoryName }));
+    return rows.map((row) => ({
+      ...row.tour,
+      categoryName: row.categoryName,
+      contactName: row.contactName,
+      contactPhone: row.contactPhone,
+    }));
   }
 }

@@ -1,6 +1,6 @@
 import { DateMapper } from '../../../common/mappers';
-import { InteriorTourCategoryResponseDto, InteriorTourResponseDto } from '../dto';
-import type { InteriorTourCategoryRow, InteriorTourRow } from '../interior-tour.reader';
+import { InteriorTourCategoryResponseDto, InteriorTourContactResponseDto, InteriorTourResponseDto } from '../dto';
+import type { InteriorTourCategoryRow, InteriorTourContactRow, InteriorTourRow } from '../interior-tour.reader';
 
 export class InteriorTourMapper {
   static toDto(row: InteriorTourRow): InteriorTourResponseDto {
@@ -13,6 +13,7 @@ export class InteriorTourMapper {
       modelFileId: row.modelFileId,
       modelFileName: row.modelFileName,
       modelSizeBytes: row.modelSizeBytes,
+      contactId: row.contactId,
       contactName: row.contactName,
       contactPhone: row.contactPhone,
       isPublished: row.isPublished,
@@ -27,5 +28,9 @@ export class InteriorTourMapper {
 
   static categoryToDtoArray(rows: InteriorTourCategoryRow[]): InteriorTourCategoryResponseDto[] {
     return rows.map((row) => ({ id: row.id, name: row.name, sortOrder: row.sortOrder, tourCount: row.tourCount }));
+  }
+
+  static contactToDtoArray(rows: InteriorTourContactRow[]): InteriorTourContactResponseDto[] {
+    return rows.map((row) => ({ id: row.id, name: row.name, phone: row.phone, tourCount: row.tourCount }));
   }
 }

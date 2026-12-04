@@ -1,6 +1,6 @@
 import { ArgumentMetadata, BadRequestException } from '@nestjs/common';
 import { createGlobalValidationPipe } from '../../../../../platform/http/validation-pipe';
-import { CreateInteriorTourDto, UpdateInteriorTourDto } from './index';
+import { CreateInteriorTourDto, SaveInteriorTourContactDto, UpdateInteriorTourDto } from './index';
 
 const pipe = createGlobalValidationPipe();
 
@@ -56,21 +56,31 @@ describe('CreateInteriorTourDto', () => {
     await expect(transform({ ...valid, modelSizeBytes: 31457280 }, CreateInteriorTourDto)).resolves.toBeDefined();
   });
 
-  it('전화번호 형식을 검사한다', async () => {
-    await expect(transform({ ...valid, contactPhone: '010-0000-0000' }, CreateInteriorTourDto)).resolves.toBeDefined();
-    await expect(transform({ ...valid, contactPhone: '12345' }, CreateInteriorTourDto)).rejects.toBeInstanceOf(
+  it('연락처는 ID 로 받고 null 도 받는다', async () => {
+    await expect(transform({ ...valid, contactId: UUID_A }, CreateInteriorTourDto)).resolves.toBeDefined();
+    await expect(transform({ ...valid, contactId: null }, CreateInteriorTourDto)).resolves.toBeDefined();
+    await expect(transform({ ...valid, contactId: 'x' }, CreateInteriorTourDto)).rejects.toBeInstanceOf(
       BadRequestException,
     );
   });
+});
 
-  it('빈 문자열과 null 연락처는 받는다', async () => {
-    await expect(
-      transform({ ...valid, contactName: '', contactPhone: '' }, CreateInteriorTourDto),
-    ).resolves.toBeDefined();
-    await expect(
-      transform({ ...valid, contactName: null, contactPhone: null }, CreateInteriorTourDto),
-    ).resolves.toBeDefined();
+describe('SaveInteriorTourContactDto', () => {
+  it('이름과 번호를 받고 앞뒤 공백을 자른다', async () => {
+    const dto = await transform<SaveInteriorTourContactDto>(
+      { name: ' 홈랩스 대표 ', phone: ' 010-0000-0000 ' },
+      SaveInteriorTourContactDto,
+    );
+
+    expect(dto).toMatchObject({ name: '홈랩스 대표', phone: '010-0000-0000' });
   });
+
+  it.each([{ name: '', phone: '010-0000-0000' }, { name: '대표', phone: '12345' }, { name: '대표' }])(
+    '%p 는 거부한다',
+    async (body) => {
+      await expect(transform(body, SaveInteriorTourContactDto)).rejects.toBeInstanceOf(BadRequestException);
+    },
+  );
 });
 
 describe('UpdateInteriorTourDto', () => {
@@ -90,7 +100,7 @@ describe('UpdateInteriorTourDto', () => {
   it('비울 수 있는 필드는 null 을 받는다', async () => {
     await expect(
       transform(
-        { modelFileId: null, modelFileName: null, modelSizeBytes: null, contactName: null, contactPhone: null },
+        { modelFileId: null, modelFileName: null, modelSizeBytes: null, contactId: null },
         UpdateInteriorTourDto,
       ),
     ).resolves.toBeDefined();
