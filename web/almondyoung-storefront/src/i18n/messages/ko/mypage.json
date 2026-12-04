@@ -196,8 +196,7 @@
     "orderNumber": "주문번호 {number}",
     "detailAriaLabel": "상세보기",
     "orderTitle": "주문 내역",
-    "trackButton": "배송 조회",
-    "trackToast": "배송 조회는 준비 중이에요. 고객센터로 문의해 주세요."
+    "trackButton": "배송 조회"
   },
   "banner": {
     "savingsThisMonth": "이번달 <strong>{amount}원</strong> 절약했어요!",

@@ -46,7 +46,7 @@ import { useTranslations } from "next-intl"
 import { useRouter } from "next/navigation"
 import { useEffect, useState, useTransition, type ReactNode } from "react"
 import { RefundRequestDialog } from "@/domains/order/details/components/refund-request-dialog"
-import { TrackingDialog } from "./tracking-dialog"
+import { useTracking } from "./tracking-dialog"
 import { toast } from "sonner"
 
 interface OrderActionsProps {
@@ -122,7 +122,7 @@ export default function OrderActions({
     usePrintPartialCancelDialog(() => runCancel(true))
   const router = useRouter()
   const [showRefundDialog, setShowRefundDialog] = useState(false)
-  const [showTrackingDialog, setShowTrackingDialog] = useState(false)
+  const tracking = useTracking(orderId)
 
   useEffect(() => {
     if (!autoOpenRefund) {
@@ -251,7 +251,7 @@ export default function OrderActions({
       key: "track",
       label: "배송 조회",
       icon: Package,
-      onClick: () => setShowTrackingDialog(true),
+      onClick: tracking.track,
     })
   if (canReturn)
     actions.push({
@@ -575,11 +575,7 @@ export default function OrderActions({
       </Dialog>
       {cancelFailureAlert}
       {printPartialCancelDialog}
-      <TrackingDialog
-        orderId={orderId}
-        open={showTrackingDialog}
-        onOpenChange={setShowTrackingDialog}
-      />
+      {tracking.dialog}
     </>
   )
 }

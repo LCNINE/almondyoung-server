@@ -196,8 +196,7 @@
     "orderNumber": "Order #{number}",
     "detailAriaLabel": "View details",
     "orderTitle": "Orders",
-    "trackButton": "Track",
-    "trackToast": "Order tracking is coming soon. Please contact customer support."
+    "trackButton": "Track"
   },
   "banner": {
     "savingsThisMonth": "You saved <strong>{amount} KRW</strong> this month!",

@@ -196,8 +196,7 @@
     "orderNumber": "注文番号 {number}",
     "detailAriaLabel": "詳細表示",
     "orderTitle": "注文履歴",
-    "trackButton": "配送照会",
-    "trackToast": "配送照会は準備中です。カスタマーセンターへお問い合わせください。"
+    "trackButton": "配送照会"
   },
   "banner": {
     "savingsThisMonth": "今月 <strong>{amount}ウォン</strong> 節約しました!",

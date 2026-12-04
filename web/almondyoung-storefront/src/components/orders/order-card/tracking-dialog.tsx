@@ -1,7 +1,7 @@
 "use client"
 
 // 임시: WMS 출고가 정상화되면 이 창을 지우고 배송 조회를 /mypage/order/track 화면으로 되돌린다.
-// 지금은 셀메이트로 출고해 배송 추적을 못 하므로 송장번호와 택배사 조회 링크만 보여 준다.
+// 지금은 셀메이트로 출고해 배송 추적을 못 하므로 택배사 조회 화면으로 보낸다.
 import {
   Dialog,
   DialogContent,
@@ -15,32 +15,30 @@ import {
 } from "@/lib/api/orders/store-orders"
 import { ExternalLink } from "lucide-react"
 import { useTranslations } from "next-intl"
-import { useEffect, useState, useTransition } from "react"
+import { useState, useTransition } from "react"
 
 type Parcel = Pick<
   StoreShipment,
   "carrierName" | "trackingNumber" | "trackingUrl"
 >
 
-export function TrackingDialog({
-  orderId,
-  open,
-  onOpenChange,
-}: {
-  orderId: string
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
+/**
+ * 송장이 하나면 택배사 조회 화면을 새 탭으로 바로 연다.
+ * 송장이 여럿이거나 조회 주소가 없으면 송장 목록 창을 띄운다.
+ */
+export function useTracking(orderId: string) {
+  const [open, setOpen] = useState(false)
   const [parcels, setParcels] = useState<Parcel[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [copied, setCopied] = useState<string | null>(null)
   const [, startTransition] = useTransition()
   const t = useTranslations("mypage.order.delivery.popup")
 
-  useEffect(() => {
-    if (!open) return
+  const track = () => {
+    // 응답을 기다린 뒤 window.open 을 부르면 사파리가 팝업으로 막아서 클릭 순간 빈 탭을 먼저 연다
+    const tab = window.open("", "_blank")
+    if (tab) tab.opener = null
 
-    let alive = true
     setParcels(null)
     setFailed(false)
     setCopied(null)
@@ -48,31 +46,35 @@ export function TrackingDialog({
     startTransition(async () => {
       try {
         const tracking = await getOrderTrackingByMedusaId(orderId)
-        if (!alive) return
-
         const seen = new Set<string>()
-        setParcels(
-          tracking.shipments.filter((s) => {
-            if (!s.trackingNumber || seen.has(s.trackingNumber)) return false
+        const unique = tracking.shipments.filter((s) => {
+          if (!s.trackingNumber || seen.has(s.trackingNumber)) return false
 
-            seen.add(s.trackingNumber)
-            return true
-          })
-        )
+          seen.add(s.trackingNumber)
+          return true
+        })
+        const url = unique.length === 1 ? unique[0].trackingUrl : null
+
+        if (url && tab) {
+          tab.location.href = url
+          return
+        }
+
+        tab?.close()
+        setParcels(unique)
+        setOpen(true)
       } catch (error: unknown) {
+        tab?.close()
         const err = error as Error & { digest?: string }
         // UNAUTHORIZED 는 error.tsx 가 토큰을 되살린다
         if (err.digest === "UNAUTHORIZED" || err.message === "UNAUTHORIZED")
           throw error
 
-        if (alive) setFailed(true)
+        setFailed(true)
+        setOpen(true)
       }
     })
-
-    return () => {
-      alive = false
-    }
-  }, [open, orderId])
+  }
 
   const copy = (no: string) => {
     navigator.clipboard
@@ -91,8 +93,8 @@ export function TrackingDialog({
           ? t("split", { count: parcels.length })
           : t("single")
 
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+  const dialog = (
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader className="text-left">
           <DialogTitle>{t("title")}</DialogTitle>
@@ -144,4 +146,6 @@ export function TrackingDialog({
       </DialogContent>
     </Dialog>
   )
+
+  return { track, dialog }
 }
