@@ -1,0 +1,25 @@
+import { validateTourForm } from './form';
+
+const valid = { name: '네일 아틀리에', categoryId: 'c1', photoFileIds: ['f1'] };
+
+describe('validateTourForm', () => {
+  it('통과하면 빈 객체', () => {
+    expect(validateTourForm(valid)).toEqual({});
+  });
+
+  it('이름이 비면 에러', () => {
+    expect(validateTourForm({ ...valid, name: '' }).name).toBe('매장 이름을 입력하세요.');
+  });
+
+  it('이름이 공백만이어도 에러', () => {
+    expect(validateTourForm({ ...valid, name: '   ' }).name).toBe('매장 이름을 입력하세요.');
+  });
+
+  it('업종이 없으면 에러', () => {
+    expect(validateTourForm({ ...valid, categoryId: '' }).categoryId).toBe('업종을 고르세요.');
+  });
+
+  it('사진이 없으면 에러', () => {
+    expect(validateTourForm({ ...valid, photoFileIds: [] }).photos).toBe('사진을 한 장 이상 올리세요.');
+  });
+});
