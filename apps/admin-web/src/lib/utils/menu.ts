@@ -173,6 +173,12 @@ const allMenus: MainMenu[] = [
     icon: 'Package',
     defaultPath: '/order/history', // 첫 번째 페이지
     children: [
+      // 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드)
+      {
+        id: 'order-waybill-upload',
+        title: '송장번호 업로드',
+        path: '/order/waybill-upload',
+      },
       {
         id: 'order-history',
         title: '주문내역 목록',

@@ -46,6 +46,7 @@ export {
   useOrderStepRemaining,
   useDeliveryMessages,
   useHighlightPhrases,
+  useSellmateWaybillUploads,
   usePlannedShipments,
   useConsolidationLive,
   useConsolidationSavings,
@@ -134,6 +135,8 @@ export {
   // 합포장 (D2)
   // 배송메시지 강조 문구
   useAddHighlightPhrase,
+  usePreviewSellmateWaybills,
+  useApplySellmateWaybills,
   useRemoveHighlightPhrase,
   // FO 액션 (Core /fulfillments canonical)
   // 운송장(waybill) 발급

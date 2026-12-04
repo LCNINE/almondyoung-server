@@ -431,6 +431,12 @@ export const useHighlightPhrases = () =>
     queryFn: () => orders.deliveryMessages.listPhrases(),
   });
 
+export const useSellmateWaybillUploads = () =>
+  useQuery({
+    queryKey: orderQueryKeys.sellmateWaybillUploads,
+    queryFn: () => orders.sellmateWaybills.uploads(),
+  });
+
 export const usePlannedShipments = (warehouseId: string) =>
   useQuery({
     queryKey: orderQueryKeys.plannedShipments(warehouseId),

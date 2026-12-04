@@ -2,6 +2,7 @@
 'use client';
 
 import { useMutation, useQueryClient, type Query } from '@tanstack/react-query';
+import type { SellmateWaybillUpload } from '@/lib/api/domains/orders/sellmate-waybills.client';
 import { toast } from 'sonner';
 import { orderQueryKeys } from './query-keys';
 import {
@@ -1605,6 +1606,29 @@ export const useAddHighlightPhrase = () => {
 };
 useAddHighlightPhrase.permission = [
   'order.delivery_message_phrase.write',
+] as const satisfies PermissionRequirement;
+
+export const usePreviewSellmateWaybills = () =>
+  useMutation({
+    mutationFn: (body: SellmateWaybillUpload) => orders.sellmateWaybills.preview(body),
+  });
+usePreviewSellmateWaybills.permission = [
+  'order.sellmate_waybill.write',
+] as const satisfies PermissionRequirement;
+
+export const useApplySellmateWaybills = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (body: SellmateWaybillUpload) => orders.sellmateWaybills.apply(body),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: orderQueryKeys.sellmateWaybillUploads,
+      }),
+  });
+};
+useApplySellmateWaybills.permission = [
+  'order.sellmate_waybill.write',
 ] as const satisfies PermissionRequirement;
 
 export const useRemoveHighlightPhrase = () => {
