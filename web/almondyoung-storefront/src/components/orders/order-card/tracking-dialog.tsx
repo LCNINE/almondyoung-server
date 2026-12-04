@@ -75,8 +75,10 @@ export function TrackingDialog({
   }, [open, orderId])
 
   const copy = (no: string) => {
-    navigator.clipboard?.writeText(no).catch(() => {})
-    setCopied(no)
+    navigator.clipboard
+      ?.writeText(no)
+      .then(() => setCopied(no))
+      .catch(() => {})
   }
 
   const subtitle = failed
