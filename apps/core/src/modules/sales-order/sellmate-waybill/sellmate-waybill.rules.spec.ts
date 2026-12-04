@@ -76,4 +76,34 @@ describe('judgeSellmateWaybillRows', () => {
     expect(rows).toHaveLength(3);
     expect(counts).toEqual({ orders: 1, waybills: 3, attach: 2, unchanged: 0, error: 1 });
   });
+
+  it('같은 주문의 다른 표기는 한 줄로 묶는다', () => {
+    const { counts } = judgeSellmateWaybillRows(
+      [
+        { line: 2, orderNo: '#8036', carrier: '한진택배', trackingNo: '537995363920' },
+        { line: 3, orderNo: '20261203-8036', carrier: '한진택배', trackingNo: '537995363920' },
+      ],
+      facts(),
+    );
+
+    expect(counts).toEqual({ orders: 1, waybills: 1, attach: 1, unchanged: 0, error: 0 });
+  });
+
+  it.each(['constructor', '__proto__', 'toString'])('택배사 %s 는 CARRIER_UNKNOWN', (carrier) => {
+    const { rows } = judgeSellmateWaybillRows(
+      [{ line: 2, orderNo: '20261203-8036', carrier, trackingNo: '537995363920' }],
+      facts(),
+    );
+
+    expect(rows[0]).toMatchObject({ verdict: 'error', error: 'CARRIER_UNKNOWN', carrierCode: null });
+  });
+
+  it('취소가 택배사 오류보다 먼저다', () => {
+    const { rows } = judgeSellmateWaybillRows(
+      [{ line: 2, orderNo: '20261203-8011', carrier: '번개택배', trackingNo: '537995364011' }],
+      facts(),
+    );
+
+    expect(rows[0].error).toBe('ORDER_CANCELLED');
+  });
 });

@@ -1,6 +1,5 @@
 // 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드)
-import { carrierEnum } from '../../inventory/schema/inventory.schema';
-import { CARRIER_CODE_ALIASES } from '../../fulfillment/waybill/carrier/carrier-names';
+import { parseCarrierName } from '../../fulfillment/waybill/carrier/carrier-names';
 import type { CarrierCode } from '../../fulfillment/waybill/carrier/carrier-gateway.interface';
 import { extractDisplayOrderNo } from '../utils/display-order-no.util';
 
@@ -37,14 +36,6 @@ export type SellmateWaybillFacts = {
   attachedByTrackingNo: Map<string, string>;
 };
 
-export function carrierCodeOf(name: string): CarrierCode | null {
-  const trimmed = name.trim();
-  const code = carrierEnum.enumValues.find((value) => value === trimmed);
-  if (code) return code;
-
-  return CARRIER_CODE_ALIASES[trimmed] ?? CARRIER_CODE_ALIASES[trimmed.toLowerCase()] ?? null;
-}
-
 export function judgeSellmateWaybillRows(
   input: SellmateWaybillInputRow[],
   facts: SellmateWaybillFacts,
@@ -55,7 +46,8 @@ export function judgeSellmateWaybillRows(
 
   for (const raw of input) {
     const row = { ...raw, orderNo: raw.orderNo.trim(), carrier: raw.carrier.trim(), trackingNo: raw.trackingNo.trim() };
-    const key = `${row.orderNo}\u0000${row.trackingNo}`;
+    // 같은 주문의 다른 표기(#8036 / 20261203-8036)도 한 줄로 본다
+    const key = `${extractDisplayOrderNo(row.orderNo) ?? row.orderNo}\u0000${row.trackingNo}`;
     if (seen.has(key)) continue;
 
     seen.add(key);
@@ -87,7 +79,7 @@ function judgeOne(
     verdict: 'error',
     error,
     salesOrderId,
-    carrierCode: carrierCodeOf(row.carrier),
+    carrierCode: parseCarrierName(row.carrier),
   });
 
   if (!row.trackingNo) return fail('TRACKING_MISSING');
@@ -100,7 +92,7 @@ function judgeOne(
 
   if (order.status === 'cancelled') return fail('ORDER_CANCELLED', order.id);
 
-  const carrierCode = carrierCodeOf(row.carrier);
+  const carrierCode = parseCarrierName(row.carrier);
   if (!carrierCode) return fail('CARRIER_UNKNOWN', order.id);
 
   const owner = facts.attachedByTrackingNo.get(row.trackingNo) ?? claimedInFile.get(row.trackingNo);
