@@ -4,6 +4,7 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  CopyObjectCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
@@ -22,6 +23,7 @@ import {
   DirectUploadResult,
   HeadObjectRequest,
   HeadObjectResult,
+  SetPublicCacheControlRequest,
   StorageProviderType,
   StorageError,
 } from '../storage-provider.interface';
@@ -183,7 +185,7 @@ export class S3StorageProvider
         Bucket: bucket,
         Key: request.key,
         ContentType: request.contentType,
-        ...(request.isPublic ? { ACL: 'public-read' as const, CacheControl: PUBLIC_FILE_CACHE_CONTROL } : {}),
+        ...(request.isPublic ? { ACL: 'public-read' as const } : {}),
       });
 
       const uploadUrl = await getSignedUrl(this.presignClient, command, {
@@ -192,7 +194,6 @@ export class S3StorageProvider
 
       const headers: Record<string, string> = {
         'Content-Type': request.contentType,
-        ...(request.isPublic ? { 'Cache-Control': PUBLIC_FILE_CACHE_CONTROL } : {}),
       };
 
       return {
@@ -215,6 +216,7 @@ export class S3StorageProvider
       return {
         size: response.ContentLength ?? 0,
         contentType: response.ContentType,
+        metadata: response.Metadata,
       };
     } catch (error) {
       // 미존재는 정상 흐름(업로드 전 confirm) — 에러로 던지지 않는다
@@ -224,5 +226,22 @@ export class S3StorageProvider
       this.logger.error(`S3 head object failed: ${error.message}`);
       throw new StorageError('S3_HEAD_FAILED', error.message);
     }
+  }
+
+  async setPublicCacheControl(request: SetPublicCacheControlRequest): Promise<void> {
+    const bucket = this.requireBucket(request.bucket);
+
+    await this.s3Client.send(
+      new CopyObjectCommand({
+        Bucket: bucket,
+        Key: request.key,
+        CopySource: `${bucket}/${encodeURIComponent(request.key).replace(/%2F/g, '/')}`,
+        MetadataDirective: 'REPLACE',
+        CacheControl: PUBLIC_FILE_CACHE_CONTROL,
+        ACL: 'public-read',
+        ContentType: request.contentType,
+        Metadata: request.metadata,
+      }),
+    );
   }
 }

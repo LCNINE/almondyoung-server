@@ -17,6 +17,7 @@ describe('UploadService (direct upload)', () => {
     supportsDirectUpload: jest.Mock;
     createDirectUpload: jest.Mock;
     headObject: jest.Mock;
+    setPublicCacheControl: jest.Mock;
     delete: jest.Mock;
     upload: jest.Mock;
   };
@@ -77,6 +78,7 @@ describe('UploadService (direct upload)', () => {
       supportsDirectUpload: jest.fn().mockReturnValue(true),
       createDirectUpload: jest.fn((_tenant: unknown, req: unknown): unknown => directPort.createDirectUpload(req)),
       headObject: jest.fn((_tenant: unknown, req: unknown): unknown => directPort.headObject(req)),
+      setPublicCacheControl: jest.fn().mockResolvedValue(undefined),
       delete: jest.fn().mockResolvedValue(undefined),
       upload: jest.fn(),
     };
@@ -215,6 +217,38 @@ describe('UploadService (direct upload)', () => {
         status: 'active',
         isPublic: true,
       });
+    });
+
+    it('공개 파일은 확정 뒤 HEAD 의 타입·메타데이터로 캐시 헤더를 붙인다', async () => {
+      directPort.headObject.mockResolvedValue({
+        size: 5_000_000,
+        contentType: 'image/webp',
+        metadata: { owner: 'u1' },
+      });
+
+      await service.confirmUpload('file-1', 'user-1');
+
+      expect(storageService.setPublicCacheControl).toHaveBeenCalledWith(pendingFile.tenantId, {
+        key: pendingFile.filePath,
+        contentType: 'image/webp',
+        metadata: { owner: 'u1' },
+      });
+    });
+
+    it('비공개 파일은 캐시 헤더를 붙이지 않는다', async () => {
+      fileRepository.findById.mockResolvedValue({ ...pendingFile, isPublic: false });
+
+      await service.confirmUpload('file-1', 'user-1');
+
+      expect(storageService.setPublicCacheControl).not.toHaveBeenCalled();
+    });
+
+    it('캐시 헤더 설정이 실패해도 확정은 성공한다', async () => {
+      storageService.setPublicCacheControl.mockRejectedValue(new Error('copy denied'));
+
+      const result = await service.confirmUpload('file-1', 'user-1');
+
+      expect(result.status).toBe('active');
     });
 
     it('스토리지에 객체가 없으면 거부한다', async () => {

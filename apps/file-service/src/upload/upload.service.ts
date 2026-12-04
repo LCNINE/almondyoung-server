@@ -222,7 +222,27 @@ export class UploadService {
       activatedAt: new Date(),
     });
 
+    if (file.isPublic) {
+      await this.applyPublicCacheControl(file, head);
+    }
+
     return this.toUploadResponse(updated);
+  }
+
+  // 헤더가 없어도 업로드는 유효하다 — 실패는 경고만 남긴다
+  private async applyPublicCacheControl(
+    file: { tenantId: RequestTenantId; filePath: string },
+    head: { contentType?: string; metadata?: Record<string, string> },
+  ): Promise<void> {
+    try {
+      await this.storageService.setPublicCacheControl(file.tenantId, {
+        key: file.filePath,
+        contentType: head.contentType,
+        metadata: head.metadata,
+      });
+    } catch (error) {
+      this.logger.warn(`Failed to set cache control on ${file.filePath}: ${(error as Error).message}`);
+    }
   }
 
   async batchUploadFiles(

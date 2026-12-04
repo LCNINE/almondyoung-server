@@ -1,5 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-import { PutObjectCommand } from '@aws-sdk/client-s3';
+import { CopyObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { PUBLIC_FILE_CACHE_CONTROL, S3StorageProvider } from './s3-storage.provider';
 
 // getSignedUrl 은 네트워크 없이 서명만 계산하므로 더미 자격증명으로 실 서명을 검증한다.
@@ -43,10 +43,7 @@ describe('S3StorageProvider', () => {
       const params = new URL(result.uploadUrl).searchParams;
       expect(params.get('x-amz-acl')).toBe('public-read');
       expect(params.get('X-Amz-Signature')).toBeTruthy();
-      expect(result.headers).toEqual({
-        'Content-Type': 'image/webp',
-        'Cache-Control': PUBLIC_FILE_CACHE_CONTROL,
-      });
+      expect(result.headers).toEqual({ 'Content-Type': 'image/webp' });
       expect(result.uploadUrl).toContain('public-bucket');
       expect(result.fileUrl).toBe(
         'https://public-bucket.s3.ap-northeast-2.amazonaws.com/banners/images/2026/08/f1.webp',
@@ -87,25 +84,43 @@ describe('S3StorageProvider', () => {
       expect(PUBLIC_FILE_CACHE_CONTROL).toBe('public, max-age=31536000, immutable');
     });
 
-    it('Cache-Control 헤더는 공개에만 실리고 서명(SignedHeaders=host)은 그대로다', async () => {
-      const publicResult = await provider.createDirectUpload({
+    it('직접 업로드 서명은 CacheControl 을 넣지 않고 서명(SignedHeaders=host)은 그대로다', async () => {
+      const result = await provider.createDirectUpload({
         bucket: 'public-bucket',
         key: 'interior/photos/2026/12/p1.webp',
         contentType: 'image/webp',
         isPublic: true,
         expiresIn: 600,
       });
-      const privateResult = await provider.createDirectUpload({
-        bucket: 'private-bucket',
-        key: 'library/digital-assets/2026/12/p2.zip',
-        contentType: 'application/zip',
-        isPublic: false,
-        expiresIn: 600,
+
+      expect(result.headers).toEqual({ 'Content-Type': 'image/webp' });
+      expect(signedHeadersOf(result.uploadUrl)).toBe('host');
+      expect(new URL(result.uploadUrl).searchParams.get('Cache-Control')).toBeNull();
+    });
+
+    it('setPublicCacheControl 은 제자리 CopyObject 로 헤더만 바꾸고 타입·ACL·메타데이터를 보존한다', async () => {
+      const send = jest.fn().mockResolvedValue({});
+      (provider as unknown as { s3Client: { send: jest.Mock } }).s3Client = { send };
+
+      await provider.setPublicCacheControl({
+        bucket: 'public-bucket',
+        key: 'interior/models/2026/12/m1.glb',
+        contentType: 'model/gltf-binary',
+        metadata: { owner: 'u1' },
       });
 
-      expect(signedHeadersOf(publicResult.uploadUrl)).toBe('host');
-      expect(signedHeadersOf(privateResult.uploadUrl)).toBe('host');
-      expect(privateResult.headers).not.toHaveProperty('Cache-Control');
+      const command = send.mock.calls[0][0] as CopyObjectCommand;
+      expect(command).toBeInstanceOf(CopyObjectCommand);
+      expect(command.input).toMatchObject({
+        Bucket: 'public-bucket',
+        Key: 'interior/models/2026/12/m1.glb',
+        CopySource: 'public-bucket/interior/models/2026/12/m1.glb',
+        MetadataDirective: 'REPLACE',
+        CacheControl: PUBLIC_FILE_CACHE_CONTROL,
+        ACL: 'public-read',
+        ContentType: 'model/gltf-binary',
+        Metadata: { owner: 'u1' },
+      });
     });
 
     it.each([
