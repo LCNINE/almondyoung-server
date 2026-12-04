@@ -9,9 +9,10 @@ import {
   Matches,
   MaxLength,
   Validate,
+  ValidateIf,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsValidPayerNumberConstraint } from '../../cms/payer-number';
+import { IsValidCashReceiptNumberConstraint, IsValidPayerNumberConstraint } from '../../cms/payer-number';
 import { IsValidCmsBankCodeConstraint, IsValidCmsAccountLengthConstraint } from '../../cms/cms-banks';
 
 // ─── Billing Method DTOs ────────────────────────────────────────────────────
@@ -129,9 +130,8 @@ export class CmsBankAccountDto {
     description: '현금영수증 받을 번호(휴대폰 또는 사업자등록번호, 숫자만). 빈 값은 안 받기, 없으면 등록은 안 받기·변경은 기존 설정 유지',
     maxLength: 11,
   })
-  @IsOptional()
-  @IsString()
-  @Matches(/^(|01[016789]\d{7,8}|\d{10})$/, { message: 'cashReceiptNumber must be a mobile number or a 10-digit business number' })
+  @ValidateIf((o: CmsBankAccountDto) => o.cashReceiptNumber !== undefined)
+  @Validate(IsValidCashReceiptNumberConstraint)
   cashReceiptNumber?: string;
 }
 

@@ -55,3 +55,17 @@ export class IsValidPayerNumberConstraint implements ValidatorConstraintInterfac
     return 'payerNumber must be a valid 6-digit birthdate (YYMMDD) or a 10-digit business registration number';
   }
 }
+
+/** 현금영수증 받을 번호. 빈 값은 안 받기, 휴대폰 번호 또는 검증 숫자가 맞는 사업자등록번호 */
+@ValidatorConstraint({ name: 'isValidCashReceiptNumber', async: false })
+export class IsValidCashReceiptNumberConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    if (typeof value !== 'string') return false;
+
+    return value === '' || /^01[016789]\d{7,8}$/.test(value) || isValidBusinessRegistrationNumber(value);
+  }
+
+  defaultMessage(): string {
+    return 'cashReceiptNumber must be a mobile number or a valid 10-digit business registration number';
+  }
+}
