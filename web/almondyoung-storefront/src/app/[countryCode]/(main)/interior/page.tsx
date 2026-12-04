@@ -3,16 +3,16 @@ import { getTranslations } from "next-intl/server"
 import LocalizedClientLink from "@/components/shared/localized-client-link"
 import { SiteBreadcrumb } from "@/components/shared/site-breadcrumb"
 import { InteriorTourCard } from "@/domains/interior/components/interior-tour-card"
+import { toInteriorTour } from "@/domains/interior/tours"
 import {
-  INTERIOR_TOURS,
-  INTERIOR_TOUR_TYPES,
-  parseInteriorTourType,
-} from "@/domains/interior/tours"
+  listInteriorTourCategories,
+  listPublicInteriorTours,
+} from "@/lib/api/pim/interior-tours"
 import { cn } from "@/lib/utils"
 
 interface PageProps {
   params: Promise<{ countryCode: string }>
-  searchParams: Promise<{ type?: string }>
+  searchParams: Promise<{ category?: string }>
 }
 
 export async function generateMetadata({
@@ -29,15 +29,17 @@ export async function generateMetadata({
 }
 
 export default async function InteriorPage({ searchParams }: PageProps) {
-  const [{ type: rawType }, t] = await Promise.all([
+  const [{ category }, t, tourDtos, categories] = await Promise.all([
     searchParams,
     getTranslations("interior"),
+    listPublicInteriorTours().catch(() => []),
+    listInteriorTourCategories().catch(() => []),
   ])
-  const type = parseInteriorTourType(rawType)
-  const tours = type
-    ? INTERIOR_TOURS.filter((item) => item.type === type)
-    : INTERIOR_TOURS
-  const filters = [null, ...INTERIOR_TOUR_TYPES]
+  const allTours = tourDtos.map(toInteriorTour)
+  const tours = category
+    ? allTours.filter((item) => item.categoryId === category)
+    : allTours
+  const filters = allTours.length > 0 ? categories : []
 
   return (
     <div className="container mx-auto max-w-[1280px] px-4 pt-6 pb-16 xl:px-8">
@@ -49,20 +51,20 @@ export default async function InteriorPage({ searchParams }: PageProps) {
         </h1>
 
         <nav aria-label={t("filterLabel")} className="flex flex-wrap gap-2">
-          {filters.map((item) => (
+          {[{ id: null, name: t("all") }, ...filters].map((item) => (
             <LocalizedClientLink
-              key={item ?? "all"}
-              href={item ? `/interior?type=${item}` : "/interior"}
+              key={item.id ?? "all"}
+              href={item.id ? `/interior?category=${item.id}` : "/interior"}
               scroll={false}
-              aria-current={item === type ? "page" : undefined}
+              aria-current={item.id === (category ?? null) ? "page" : undefined}
               className={cn(
                 "flex h-9 items-center rounded-full border px-4 text-[14px] transition-colors xl:h-10 xl:px-5",
-                item === type
+                item.id === (category ?? null)
                   ? "border-foreground bg-foreground text-background font-bold"
                   : "border-border text-muted-foreground hover:border-foreground"
               )}
             >
-              {t(`types.${item ?? "all"}`)}
+              {item.name}
             </LocalizedClientLink>
           ))}
         </nav>
@@ -78,7 +80,6 @@ export default async function InteriorPage({ searchParams }: PageProps) {
             <li key={item.id}>
               <InteriorTourCard
                 tour={item}
-                typeLabel={t(`types.${item.type}`)}
                 ctaLabel={t("cta")}
                 priority={index < 4}
               />
@@ -87,7 +88,7 @@ export default async function InteriorPage({ searchParams }: PageProps) {
         </ul>
       ) : (
         <p className="text-muted-foreground py-20 text-center text-[14px]">
-          {t("empty")}
+          {allTours.length > 0 ? t("empty") : t("emptyAll")}
         </p>
       )}
     </div>
