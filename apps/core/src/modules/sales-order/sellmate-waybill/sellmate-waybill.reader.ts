@@ -61,7 +61,7 @@ export class SellmateWaybillReader {
 
   async loadFacts(rows: SellmateWaybillInputRow[], trx: DbTx): Promise<SellmateWaybillFacts> {
     const displayNos = [...new Set(rows.flatMap((row) => extractDisplayOrderNo(row.orderNo) ?? []))];
-    const trackingNos = [...new Set(rows.map((row) => row.trackingNo.trim()).filter(Boolean))];
+    const trackingNos = [...new Set(rows.map((row) => row.trackingNo.replace(/[\s-]/g, '')).filter(Boolean))];
 
     const orders =
       displayNos.length > 0

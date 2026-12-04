@@ -45,7 +45,12 @@ export function judgeSellmateWaybillRows(
   const rows: SellmateWaybillJudgedRow[] = [];
 
   for (const raw of input) {
-    const row = { ...raw, orderNo: raw.orderNo.trim(), carrier: raw.carrier.trim(), trackingNo: raw.trackingNo.trim() };
+    const row = {
+      ...raw,
+      orderNo: raw.orderNo.trim(),
+      carrier: raw.carrier.trim(),
+      trackingNo: raw.trackingNo.replace(/[\s-]/g, ''),
+    };
     // 같은 주문의 다른 표기(#8036 / 20261203-8036)도 한 줄로 본다
     const key = `${extractDisplayOrderNo(row.orderNo) ?? row.orderNo}\u0000${row.trackingNo}`;
     if (seen.has(key)) continue;

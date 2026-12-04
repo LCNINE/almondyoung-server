@@ -912,9 +912,10 @@ export class StoreSalesOrdersService {
       .from(inventoryTables.sellmateWaybills)
       .where(eq(inventoryTables.sellmateWaybills.salesOrderId, salesOrderId))
       .orderBy(inventoryTables.sellmateWaybills.createdAt);
-    const knownNos = new Set(known.map((shipment) => shipment.trackingNumber));
+    const digits = (no: string) => no.replace(/[\s-]/g, '');
+    const knownNos = new Set(known.map((shipment) => digits(shipment.trackingNumber)));
 
-    return buildSellmateShipments(rows.filter((row) => !knownNos.has(row.trackingNo)));
+    return buildSellmateShipments(rows.filter((row) => !knownNos.has(digits(row.trackingNo))));
   }
 
   private async buildV2TrackingShipments(

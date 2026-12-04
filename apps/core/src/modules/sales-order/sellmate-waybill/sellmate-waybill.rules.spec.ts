@@ -106,4 +106,13 @@ describe('judgeSellmateWaybillRows', () => {
 
     expect(rows[0].error).toBe('ORDER_CANCELLED');
   });
+
+  it('송장번호의 하이픈·공백은 지운다', () => {
+    const { rows } = judgeSellmateWaybillRows(
+      [{ line: 2, orderNo: '20261203-8038', carrier: '한진택배', trackingNo: ' 5379-9536-3953 ' }],
+      facts(),
+    );
+
+    expect(rows[0]).toMatchObject({ trackingNo: '537995363953', verdict: 'unchanged' });
+  });
 });
