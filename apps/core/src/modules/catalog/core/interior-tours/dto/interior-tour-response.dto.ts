@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { INTERIOR_TOUR_AREA_BANDS, type InteriorTourAreaBand } from '../interior-tour.constants';
 
 export class InteriorTourResponseDto {
   @ApiProperty() id: string;
@@ -12,6 +13,7 @@ export class InteriorTourResponseDto {
   @ApiProperty({ nullable: true, type: String }) contactId: string | null;
   @ApiProperty({ nullable: true, type: String }) contactName: string | null;
   @ApiProperty({ nullable: true, type: String }) contactPhone: string | null;
+  @ApiProperty({ nullable: true, enum: INTERIOR_TOUR_AREA_BANDS }) areaBand: InteriorTourAreaBand | null;
   @ApiProperty() isPublished: boolean;
   @ApiProperty() sortOrder: number;
   @ApiProperty() updatedAt: string;

@@ -5,3 +5,5 @@ export const INTERIOR_TOUR_MODEL_MAX_BYTES = 31457280;
 export const INTERIOR_TOUR_CONTACT_NAME_MAX = 50;
 export const INTERIOR_TOUR_CONTACT_PHONE_PATTERN = /^0\d{1,2}-?\d{3,4}-?\d{4}$/;
 export const INTERIOR_TOUR_CATEGORY_NAME_MAX = 50;
+export const INTERIOR_TOUR_AREA_BANDS = ['UP_TO_10', '11_15', '16_20', '21_25', '26_30', 'OVER_30'] as const;
+export type InteriorTourAreaBand = (typeof INTERIOR_TOUR_AREA_BANDS)[number];

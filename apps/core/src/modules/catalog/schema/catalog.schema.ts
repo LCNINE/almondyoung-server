@@ -1174,6 +1174,7 @@ export const interiorTours = pgTable(
     contactName: varchar('contact_name', { length: 50 }),
     contactPhone: varchar('contact_phone', { length: 20 }),
     contactId: uuid('contact_id').references(() => interiorTourContacts.id, { onDelete: 'restrict' }),
+    areaBand: varchar('area_band', { length: 20 }),
     isPublished: boolean('is_published').notNull().default(true),
     sortOrder: integer('sort_order').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

@@ -1345,6 +1345,13 @@
       "when": 1796366558233,
       "tag": "20261204064238_add-interior-tour-contacts",
       "breakpoints": true
+    },
+    {
+      "idx": 192,
+      "version": "7",
+      "when": 1796373573878,
+      "tag": "20261204083933_add-interior-tour-area-band",
+      "breakpoints": true
     }
   ]
 }

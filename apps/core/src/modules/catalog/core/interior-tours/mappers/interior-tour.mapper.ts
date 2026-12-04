@@ -1,5 +1,6 @@
 import { DateMapper } from '../../../common/mappers';
 import { InteriorTourCategoryResponseDto, InteriorTourContactResponseDto, InteriorTourResponseDto } from '../dto';
+import { INTERIOR_TOUR_AREA_BANDS, type InteriorTourAreaBand } from '../interior-tour.constants';
 import type { InteriorTourCategoryRow, InteriorTourContactRow, InteriorTourRow } from '../interior-tour.reader';
 
 export class InteriorTourMapper {
@@ -16,6 +17,7 @@ export class InteriorTourMapper {
       contactId: row.contactId,
       contactName: row.contactName,
       contactPhone: row.contactPhone,
+      areaBand: toAreaBand(row.areaBand),
       isPublished: row.isPublished,
       sortOrder: row.sortOrder,
       updatedAt: DateMapper.toNotNullString(row.updatedAt),
@@ -33,4 +35,8 @@ export class InteriorTourMapper {
   static contactToDtoArray(rows: InteriorTourContactRow[]): InteriorTourContactResponseDto[] {
     return rows.map((row) => ({ id: row.id, name: row.name, phone: row.phone, tourCount: row.tourCount }));
   }
+}
+
+function toAreaBand(value: string | null): InteriorTourAreaBand | null {
+  return INTERIOR_TOUR_AREA_BANDS.find((band) => band === value) ?? null;
 }

@@ -15,6 +15,7 @@ function makeTour(overrides: Partial<InteriorTourEntity> = {}): InteriorTourEnti
     contactName: null,
     contactPhone: null,
     contactId: null,
+    areaBand: null,
     isPublished: true,
     sortOrder: 0,
     createdAt: new Date('2026-12-01T00:00:00.000Z'),

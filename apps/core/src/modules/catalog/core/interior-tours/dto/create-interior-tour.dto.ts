@@ -5,6 +5,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -15,10 +16,12 @@ import {
   Min,
 } from 'class-validator';
 import {
+  INTERIOR_TOUR_AREA_BANDS,
   INTERIOR_TOUR_MODEL_MAX_BYTES,
   INTERIOR_TOUR_NAME_MAX,
   INTERIOR_TOUR_PHOTO_MAX,
   INTERIOR_TOUR_PHOTO_MIN,
+  type InteriorTourAreaBand,
 } from '../interior-tour.constants';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -80,6 +83,16 @@ export class CreateInteriorTourDto {
   @IsOptional()
   @IsUUID()
   contactId?: string | null;
+
+  @ApiProperty({
+    description: '평수 구간. null 이면 스토어프론트 평수 필터에서 빠진다.',
+    required: false,
+    nullable: true,
+    enum: INTERIOR_TOUR_AREA_BANDS,
+  })
+  @IsOptional()
+  @IsIn(INTERIOR_TOUR_AREA_BANDS)
+  areaBand?: InteriorTourAreaBand | null;
 
   @ApiProperty({ description: '공개 여부', required: false, default: true })
   @IsOptional()

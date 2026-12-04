@@ -42,6 +42,18 @@ describe('CreateInteriorTourDto', () => {
     );
   });
 
+  it('정해진 평수 구간과 null 은 받고 다른 값은 거부한다', async () => {
+    await expect(transform({ ...valid, areaBand: '16_20' }, CreateInteriorTourDto)).resolves.toMatchObject({
+      areaBand: '16_20',
+    });
+    await expect(transform({ ...valid, areaBand: null }, UpdateInteriorTourDto)).resolves.toMatchObject({
+      areaBand: null,
+    });
+    await expect(transform({ ...valid, areaBand: '12' }, CreateInteriorTourDto)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
   it('사진 31장을 거부하고 30장은 받는다', async () => {
     await expect(transform({ ...valid, photoFileIds: uuids(31) }, CreateInteriorTourDto)).rejects.toBeInstanceOf(
       BadRequestException,
