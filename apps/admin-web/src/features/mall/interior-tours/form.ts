@@ -30,3 +30,21 @@ export function validateTourForm(form: {
 
   return errors;
 }
+
+const CONTACT_PHONE_PATTERN = /^0\d{1,2}-?\d{3,4}-?\d{4}$/;
+
+export function contactProblem(form: { name: string; phone: string }): string {
+  if (!form.name.trim()) {
+    return '연락처 이름을 입력하세요.';
+  }
+
+  if (!form.phone.trim()) {
+    return '전화번호를 입력하세요.';
+  }
+
+  if (!CONTACT_PHONE_PATTERN.test(form.phone.trim())) {
+    return '전화번호 형식을 확인하세요.';
+  }
+
+  return '';
+}

@@ -14,6 +14,7 @@ function makeTour(overrides: Partial<InteriorTourEntity> = {}): InteriorTourEnti
     modelSizeBytes: null,
     contactName: null,
     contactPhone: null,
+    contactId: null,
     isPublished: true,
     sortOrder: 0,
     createdAt: new Date('2026-12-01T00:00:00.000Z'),
@@ -77,6 +78,7 @@ function makeManager(options: { categoryExists?: boolean; minSortOrder?: number 
     ]),
     countToursByCategory: jest.fn().mockResolvedValue(new Map<string, number>()),
     findEntityById: jest.fn().mockResolvedValue(makeTour()),
+    findContactById: jest.fn().mockResolvedValue({ id: 'contact-1', name: '홈랩스 대표', phone: '010-0000-0000' }),
   };
 
   const manager = new InteriorTourManager(db as never, reader as never);
@@ -171,28 +173,33 @@ describe('InteriorTourManager', () => {
       expect(inserted[0]).toMatchObject({ sortOrder: 0 });
     });
 
-    it('연락처 빈 문자열은 null 로 저장한다', async () => {
+    it('연락처가 없으면 연락처 칸을 모두 비운다', async () => {
       const { manager, inserted } = makeManager();
 
-      await manager.create({ ...VALID_CREATE, contactName: '', contactPhone: '' });
+      await manager.create(VALID_CREATE);
 
-      expect(inserted[0]).toMatchObject({ contactName: null, contactPhone: null });
+      expect(inserted[0]).toMatchObject({ contactId: null, contactName: null, contactPhone: null });
     });
 
-    it('이름만 있고 번호가 없으면 거부한다', async () => {
-      const { manager } = makeManager();
+    it('고른 연락처의 이름과 번호를 옛 칸에도 같이 쓴다', async () => {
+      const { manager, inserted } = makeManager();
 
-      await expect(manager.create({ ...VALID_CREATE, contactName: ' 담당자 ' })).rejects.toThrow(
-        new BadRequestError('상담 전화번호를 입력하세요.'),
+      await manager.create({ ...VALID_CREATE, contactId: 'contact-1' });
+
+      expect(inserted[0]).toMatchObject({
+        contactId: 'contact-1',
+        contactName: '홈랩스 대표',
+        contactPhone: '010-0000-0000',
+      });
+    });
+
+    it('없는 연락처를 고르면 거부한다', async () => {
+      const { manager, reader } = makeManager();
+      reader.findContactById.mockResolvedValue(null);
+
+      await expect(manager.create({ ...VALID_CREATE, contactId: 'contact-9' })).rejects.toThrow(
+        new BadRequestError('상담 연락처를 찾을 수 없습니다.'),
       );
-    });
-
-    it('연락처 이름은 trim 해서 저장한다', async () => {
-      const { manager, inserted } = makeManager();
-
-      await manager.create({ ...VALID_CREATE, contactName: ' 담당자 ', contactPhone: '010-0000-0000' });
-
-      expect(inserted[0]).toMatchObject({ contactName: '담당자', contactPhone: '010-0000-0000' });
     });
   });
 
@@ -205,13 +212,12 @@ describe('InteriorTourManager', () => {
       );
     });
 
-    it('기존 이름이 있는 채로 번호만 비우면 거부한다', async () => {
-      const { manager, reader } = makeManager();
-      reader.findEntityById.mockResolvedValue(makeTour({ contactName: '담당자', contactPhone: '010-0000-0000' }));
+    it('연락처를 null 로 보내면 연락처 칸을 모두 비운다', async () => {
+      const { manager, updated } = makeManager();
 
-      await expect(manager.update('tour-1', { contactPhone: null })).rejects.toThrow(
-        new BadRequestError('상담 전화번호를 입력하세요.'),
-      );
+      await manager.update('tour-1', { contactId: null });
+
+      expect(updated[0]).toMatchObject({ contactId: null, contactName: null, contactPhone: null });
     });
 
     it('보내지 않은 필드는 건드리지 않는다', async () => {
@@ -231,14 +237,14 @@ describe('InteriorTourManager', () => {
       expect(Object.keys(updated[0] ?? {}).sort()).toEqual(['isPublished', 'updatedAt', 'updatedBy']);
     });
 
-    it('연락처를 보내지 않으면 기존 연락처를 읽거나 검증하지 않는다', async () => {
+    it('연락처를 보내지 않으면 연락처를 읽지도 쓰지도 않는다', async () => {
       const { manager, reader, updated } = makeManager();
-      reader.findEntityById.mockResolvedValue(makeTour({ contactName: '담당자', contactPhone: null }));
 
       await manager.update('tour-1', { isPublished: false });
 
+      expect(reader.findContactById).not.toHaveBeenCalled();
+      expect(updated[0]).not.toHaveProperty('contactId');
       expect(updated[0]).not.toHaveProperty('contactName');
-      expect(updated[0]).not.toHaveProperty('contactPhone');
     });
 
     it('3D 모델을 비우면 파일명과 용량도 비운다', async () => {

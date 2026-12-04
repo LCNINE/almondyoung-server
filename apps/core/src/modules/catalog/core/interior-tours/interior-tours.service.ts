@@ -4,7 +4,9 @@ import {
   CreateInteriorTourDto,
   InteriorTourCategoryItemDto,
   InteriorTourCategoryResponseDto,
+  InteriorTourContactResponseDto,
   InteriorTourResponseDto,
+  SaveInteriorTourContactDto,
   UpdateInteriorTourDto,
 } from './dto';
 import { InteriorTourManager } from './interior-tour.manager';
@@ -67,5 +69,36 @@ export class InteriorToursService {
     await this.manager.syncCategories(items, knownIds, tx);
 
     return this.listCategories(tx);
+  }
+
+  async listContacts(tx?: DbTransaction): Promise<InteriorTourContactResponseDto[]> {
+    return InteriorTourMapper.contactToDtoArray(await this.reader.findContacts(tx));
+  }
+
+  async createContact(dto: SaveInteriorTourContactDto, tx?: DbTransaction): Promise<InteriorTourContactResponseDto> {
+    const id = await this.manager.createContact(dto, tx);
+
+    return this.findContactDto(id, tx);
+  }
+
+  async updateContact(
+    id: string,
+    dto: SaveInteriorTourContactDto,
+    tx?: DbTransaction,
+  ): Promise<InteriorTourContactResponseDto> {
+    await this.manager.updateContact(id, dto, tx);
+
+    return this.findContactDto(id, tx);
+  }
+
+  private async findContactDto(id: string, tx?: DbTransaction): Promise<InteriorTourContactResponseDto> {
+    const contacts = await this.listContacts(tx);
+    const found = contacts.find((contact) => contact.id === id);
+
+    if (!found) {
+      throw new Error(`Interior tour contact missing after save: ${id}`);
+    }
+
+    return found;
   }
 }

@@ -10,7 +10,7 @@ import { CreateInteriorTourDto, UpdateInteriorTourDto } from './dto';
 import { InteriorTourReader } from './interior-tour.reader';
 import { PG_FOREIGN_KEY_VIOLATION, PG_UNIQUE_VIOLATION, pgErrorCode } from './pg-error-code';
 
-const { interiorTours, interiorTourCategories } = pimSchema;
+const { interiorTours, interiorTourCategories, interiorTourContacts } = pimSchema;
 
 const TEMP_NAME_PREFIX = '__tmp__';
 
@@ -25,7 +25,7 @@ export class InteriorTourManager {
     return this.db.run(async (trx) => {
       await this.assertCategoryExists(dto.categoryId, trx);
 
-      const contact = resolveContact(dto.contactName, dto.contactPhone);
+      const contact = await this.resolveContact(dto.contactId ?? null, trx);
       const minSortOrder = await this.reader.findMinSortOrder(trx);
 
       const values: InteriorTourInsert = {
@@ -35,8 +35,7 @@ export class InteriorTourManager {
         modelFileId: dto.modelFileId ?? null,
         modelFileName: dto.modelFileId ? (dto.modelFileName ?? null) : null,
         modelSizeBytes: dto.modelFileId ? (dto.modelSizeBytes ?? null) : null,
-        contactName: contact.name,
-        contactPhone: contact.phone,
+        ...contact,
         isPublished: dto.isPublished ?? true,
         sortOrder: minSortOrder === null ? 0 : minSortOrder - 1,
         createdBy: actorId,
@@ -64,7 +63,7 @@ export class InteriorTourManager {
         await this.assertCategoryExists(dto.categoryId, trx);
       }
 
-      const contactPatch = await this.resolveContactPatch(id, dto, trx);
+      const contactPatch = dto.contactId === undefined ? {} : await this.resolveContact(dto.contactId, trx);
 
       const [updated] = await trx
         .update(interiorTours)
@@ -172,25 +171,58 @@ export class InteriorTourManager {
     }, tx);
   }
 
-  private async resolveContactPatch(
-    id: string,
-    dto: UpdateInteriorTourDto,
+  async createContact(input: ContactInput, tx?: DbTransaction): Promise<string> {
+    return this.db.run(async (trx) => {
+      const [created] = await trx
+        .insert(interiorTourContacts)
+        .values({ name: input.name, phone: input.phone })
+        .returning({ id: interiorTourContacts.id })
+        .catch(rethrowDuplicatePhone);
+
+      if (!created) {
+        throw new Error('Interior tour contact insert returned no row');
+      }
+
+      return created.id;
+    }, tx);
+  }
+
+  async updateContact(id: string, input: ContactInput, tx?: DbTransaction): Promise<void> {
+    return this.db.run(async (trx) => {
+      const updated = await trx
+        .update(interiorTourContacts)
+        .set({ name: input.name, phone: input.phone, updatedAt: new Date() })
+        .where(eq(interiorTourContacts.id, id))
+        .returning({ id: interiorTourContacts.id })
+        .catch(rethrowDuplicatePhone);
+
+      if (updated.length === 0) {
+        throw new NotFoundError(`Interior tour contact not found: ${id}`);
+      }
+
+      // 옛 contact_name·contact_phone 컬럼을 지울 때 이 갱신도 지운다
+      await trx
+        .update(interiorTours)
+        .set({ contactName: input.name, contactPhone: input.phone })
+        .where(eq(interiorTours.contactId, id));
+    }, tx);
+  }
+
+  private async resolveContact(
+    contactId: string | null,
     tx: DbTransaction,
-  ): Promise<Partial<InteriorTourInsert>> {
-    if (dto.contactName === undefined && dto.contactPhone === undefined) {
-      return {};
+  ): Promise<Pick<InteriorTourInsert, 'contactId' | 'contactName' | 'contactPhone'>> {
+    if (contactId === null) {
+      return { contactId: null, contactName: null, contactPhone: null };
     }
 
-    const existing = await this.reader.findEntityById(id, tx);
-    const contact = resolveContact(
-      dto.contactName === undefined ? existing.contactName : dto.contactName,
-      dto.contactPhone === undefined ? existing.contactPhone : dto.contactPhone,
-    );
+    const contact = await this.reader.findContactById(contactId, tx);
 
-    return {
-      ...(dto.contactName !== undefined ? { contactName: contact.name } : {}),
-      ...(dto.contactPhone !== undefined ? { contactPhone: contact.phone } : {}),
-    };
+    if (!contact) {
+      throw new BadRequestError('상담 연락처를 찾을 수 없습니다.');
+    }
+
+    return { contactId: contact.id, contactName: contact.name, contactPhone: contact.phone };
   }
 
   private async assertCategoryExists(categoryId: string, tx: DbTransaction): Promise<void> {
@@ -223,20 +255,6 @@ function assertSameIds(current: string[], expected: string[], message: string): 
   }
 }
 
-function resolveContact(
-  name: string | null | undefined,
-  phone: string | null | undefined,
-): { name: string | null; phone: string | null } {
-  const resolvedName = name?.trim() || null;
-  const resolvedPhone = phone?.trim() || null;
-
-  if (resolvedName && !resolvedPhone) {
-    throw new BadRequestError('상담 전화번호를 입력하세요.');
-  }
-
-  return { name: resolvedName, phone: resolvedPhone };
-}
-
 function modelPatch(dto: UpdateInteriorTourDto): Partial<InteriorTourInsert> {
   if (dto.modelFileId === null) {
     return { modelFileId: null, modelFileName: null, modelSizeBytes: null };
@@ -249,9 +267,19 @@ function modelPatch(dto: UpdateInteriorTourDto): Partial<InteriorTourInsert> {
   };
 }
 
+type ContactInput = { name: string; phone: string };
+
 function rethrowMissingCategory(error: unknown): never {
   if (pgErrorCode(error) === PG_FOREIGN_KEY_VIOLATION) {
     throw new BadRequestError('업종을 찾을 수 없습니다.');
+  }
+
+  throw error;
+}
+
+function rethrowDuplicatePhone(error: unknown): never {
+  if (pgErrorCode(error) === PG_UNIQUE_VIOLATION) {
+    throw new ConflictError('같은 번호의 연락처가 있습니다.');
   }
 
   throw error;

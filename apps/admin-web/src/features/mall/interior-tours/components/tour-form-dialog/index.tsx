@@ -15,24 +15,24 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
   INTERIOR_TOUR_MODEL_CONTEXT_ID,
   INTERIOR_TOUR_PHOTO_CONTEXT_ID,
   uploadFileToFileService,
 } from '@/lib/api/domains/files/upload.client';
 import { useCreateInteriorTour, useUpdateInteriorTour } from '@/lib/services/products';
-import type { InteriorTourCategoryDto, InteriorTourDto } from '@/lib/types/dto/products';
+import type {
+  InteriorTourCategoryDto,
+  InteriorTourContactDto,
+  InteriorTourDto,
+} from '@/lib/types/dto/products';
 import { cn } from '@/lib/utils';
 import { resolvePublicFileUrl } from '@/lib/utils/file-url';
 import { asGlbFile } from '@/features/inventory/sku-field-capture/model-handoff';
 import { glbChecks, inspectGlb, interiorGlbProblem } from '../../glb-inspect';
 import { MAX_PHOTOS_MESSAGE, MAX_TOUR_PHOTOS, validateTourForm } from '../../form';
+import { CategoriesForm } from '../categories-dialog';
+import { CategoryPicker } from '../category-picker';
+import { ContactPicker } from '../contact-picker';
 
 type ModelState = {
   fileId: string;
@@ -41,14 +41,14 @@ type ModelState = {
   checks: { ok: boolean; text: string }[];
 };
 
+type ContactState = Pick<InteriorTourContactDto, 'id' | 'name' | 'phone'>;
+
 type Props = {
   open: boolean;
   target: InteriorTourDto | null;
   categories: InteriorTourCategoryDto[];
   onOpenChange: (open: boolean) => void;
 };
-
-const PHONE_PATTERN = /^0\d{1,2}-?\d{3,4}-?\d{4}$/;
 
 function megabytes(bytes: number): string {
   return `${(bytes / 1048576).toFixed(1)}MB`;
@@ -59,7 +59,7 @@ export function TourFormDialog({ open, target, categories, onOpenChange }: Props
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[90vh] w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[1060px]">
         {open && (
-          <TourForm
+          <TourFormScreens
             key={target?.id ?? 'new'}
             target={target}
             categories={categories}
@@ -71,7 +71,7 @@ export function TourFormDialog({ open, target, categories, onOpenChange }: Props
   );
 }
 
-function TourForm({
+function TourFormScreens({
   target,
   categories,
   onClose,
@@ -79,6 +79,40 @@ function TourForm({
   target: InteriorTourDto | null;
   categories: InteriorTourCategoryDto[];
   onClose: () => void;
+}) {
+  const [managingCategories, setManagingCategories] = useState(false);
+
+  return (
+    <>
+      <div className={cn('flex min-h-0 flex-1 flex-col', managingCategories && 'hidden')}>
+        <TourForm
+          target={target}
+          categories={categories}
+          onClose={onClose}
+          onManageCategories={() => setManagingCategories(true)}
+        />
+      </div>
+      {managingCategories && (
+        <CategoriesForm
+          categories={categories}
+          backLabel="등록 창으로 돌아가기"
+          onClose={() => setManagingCategories(false)}
+        />
+      )}
+    </>
+  );
+}
+
+function TourForm({
+  target,
+  categories,
+  onClose,
+  onManageCategories,
+}: {
+  target: InteriorTourDto | null;
+  categories: InteriorTourCategoryDto[];
+  onClose: () => void;
+  onManageCategories: () => void;
 }) {
   const createMutation = useCreateInteriorTour();
   const updateMutation = useUpdateInteriorTour();
@@ -96,8 +130,11 @@ function TourForm({
         }
       : null
   );
-  const [contactName, setContactName] = useState(target?.contactName ?? '');
-  const [contactPhone, setContactPhone] = useState(target?.contactPhone ?? '');
+  const [contact, setContact] = useState<ContactState | null>(
+    target?.contactId
+      ? { id: target.contactId, name: target.contactName ?? '', phone: target.contactPhone ?? '' }
+      : null
+  );
   const [isPublished, setIsPublished] = useState(target?.isPublished ?? true);
   const [tried, setTried] = useState(false);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
@@ -106,19 +143,9 @@ function TourForm({
 
   const uploading = uploadingPhotos || uploadingModel;
   const saving = createMutation.isPending || updateMutation.isPending;
-  const errors = validateTourForm({ name, categoryId, photoFileIds });
-  const phone = contactPhone.trim();
-  const contact = contactName.trim();
-
-  const phoneError = !tried
-    ? ''
-    : contact && !phone
-      ? '상담 전화번호를 입력하세요.'
-      : phone && !PHONE_PATTERN.test(phone)
-        ? '전화번호 형식을 확인하세요.'
-        : '';
-
-  const categoryName = categories.find((c) => c.id === categoryId)?.name ?? '';
+  const selectedCategoryId = categories.some((c) => c.id === categoryId) ? categoryId : '';
+  const errors = validateTourForm({ name, categoryId: selectedCategoryId, photoFileIds });
+  const categoryName = categories.find((c) => c.id === selectedCategoryId)?.name ?? '';
   const coverUrl = resolvePublicFileUrl(photoFileIds[0]);
   const has3d = !!model;
 
@@ -197,10 +224,7 @@ function TourForm({
   };
 
   const submit = async () => {
-    const hasErrors = Object.keys(errors).length > 0;
-    const phoneBad = (contact && !phone) || (phone && !PHONE_PATTERN.test(phone));
-
-    if (hasErrors || phoneBad) {
+    if (Object.keys(errors).length > 0) {
       setTried(true);
 
       return;
@@ -212,13 +236,12 @@ function TourForm({
           id: target.id,
           dto: {
             name: name.trim(),
-            categoryId,
+            categoryId: selectedCategoryId,
             photoFileIds,
             modelFileId: model?.fileId ?? null,
             modelFileName: model?.fileName ?? null,
             modelSizeBytes: model?.sizeBytes ?? null,
-            contactName: contact || null,
-            contactPhone: phone || null,
+            contactId: contact?.id ?? null,
             isPublished,
           },
         });
@@ -226,13 +249,12 @@ function TourForm({
       } else {
         await createMutation.mutateAsync({
           name: name.trim(),
-          categoryId,
+          categoryId: selectedCategoryId,
           photoFileIds,
           modelFileId: model?.fileId,
           modelFileName: model?.fileName,
           modelSizeBytes: model?.sizeBytes,
-          contactName: contact || undefined,
-          contactPhone: phone || undefined,
+          contactId: contact?.id,
           isPublished,
         });
         toast.success(`${name.trim()} 을(를) 등록했습니다. 목록 맨 위에 붙습니다.`);
@@ -269,25 +291,23 @@ function TourForm({
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <Label>업종</Label>
-              <Select value={categoryId} onValueChange={setCategoryId} disabled={categories.length === 0}>
-                <SelectTrigger aria-invalid={tried && !!errors.categoryId}>
-                  <SelectValue placeholder="업종을 고르세요" />
-                </SelectTrigger>
-                <SelectContent>
-                  {categories.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {categories.length === 0 && (
-                <p className="text-muted-foreground text-xs">업종 관리에서 업종을 먼저 만드세요.</p>
-              )}
-              {tried && errors.categoryId && categories.length > 0 && (
-                <p className="text-destructive text-xs">{errors.categoryId}</p>
-              )}
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-sm font-medium">업종</span>
+                <button
+                  type="button"
+                  onClick={onManageCategories}
+                  className="text-muted-foreground hover:text-foreground text-xs underline underline-offset-2"
+                >
+                  업종 관리
+                </button>
+              </div>
+              <CategoryPicker
+                categories={categories}
+                value={selectedCategoryId}
+                invalid={tried && !!errors.categoryId}
+                onChange={setCategoryId}
+              />
+              {tried && errors.categoryId && <p className="text-destructive text-xs">{errors.categoryId}</p>}
             </div>
           </div>
 
@@ -425,36 +445,17 @@ function TourForm({
             {modelProblem && <p className="text-destructive text-sm">{modelProblem}</p>}
           </div>
 
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="text-sm font-medium">상담 연락처 (선택)</span>
-              <span className="text-muted-foreground text-xs">
-                전화번호를 적으면 상세 화면에 전화 상담 버튼이 생깁니다
-              </span>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="tour-contact-name">이름</Label>
-                <Input
-                  id="tour-contact-name"
-                  value={contactName}
-                  placeholder="예: 홈랩스 대표"
-                  onChange={(e) => setContactName(e.target.value)}
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="tour-contact-phone">전화번호</Label>
-                <Input
-                  id="tour-contact-phone"
-                  type="tel"
-                  value={contactPhone}
-                  placeholder="예: 010-1234-5678"
-                  aria-invalid={!!phoneError}
-                  onChange={(e) => setContactPhone(e.target.value)}
-                />
-                {phoneError && <p className="text-destructive text-xs">{phoneError}</p>}
-              </div>
-            </div>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium">상담 연락처 (선택)</span>
+            <ContactPicker
+              value={contact?.id ?? null}
+              onChange={(picked) =>
+                setContact(picked ? { id: picked.id, name: picked.name, phone: picked.phone } : null)
+              }
+            />
+            <p className="text-muted-foreground text-xs">
+              한 번 등록한 연락처는 다른 매장에서도 골라 씁니다. 고르면 상세 화면에 전화 상담 버튼이 생깁니다.
+            </p>
           </div>
 
           <label className="flex items-center gap-2.5 text-sm font-medium">
@@ -520,11 +521,11 @@ function TourForm({
                   ? '상세 화면 사진 넘겨 보기'
                   : '사진을 올리면 여기 보입니다'}
             </div>
-            {phone && (
+            {contact && (
               <div className="mx-2.5 mb-2.5 flex h-9 items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-white px-2 text-xs font-semibold whitespace-nowrap text-zinc-950">
                 <Phone className="size-3.5 shrink-0" />
                 <span className="truncate">
-                  {contact ? `${contact} 에게 전화 상담 · ${phone}` : `전화 상담 · ${phone}`}
+                  {`${contact.name} 에게 전화 상담 · ${contact.phone}`}
                 </span>
               </div>
             )}

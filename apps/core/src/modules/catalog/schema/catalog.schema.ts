@@ -1143,6 +1143,20 @@ export const interiorTourCategories = pgTable(
   (table) => [uniqueIndex('uq_interior_tour_categories_name').on(table.name)],
 );
 
+export const interiorTourContacts = pgTable(
+  'interior_tour_contacts',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .$defaultFn(() => uuidv7()),
+    name: varchar('name', { length: 50 }).notNull(),
+    phone: varchar('phone', { length: 20 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('uq_interior_tour_contacts_phone').on(table.phone)],
+);
+
 export const interiorTours = pgTable(
   'interior_tours',
   {
@@ -1159,6 +1173,7 @@ export const interiorTours = pgTable(
     modelSizeBytes: integer('model_size_bytes'),
     contactName: varchar('contact_name', { length: 50 }),
     contactPhone: varchar('contact_phone', { length: 20 }),
+    contactId: uuid('contact_id').references(() => interiorTourContacts.id, { onDelete: 'restrict' }),
     isPublished: boolean('is_published').notNull().default(true),
     sortOrder: integer('sort_order').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -1525,6 +1540,7 @@ export const catalogSchema = {
   notices,
   sitePopups,
   interiorTourCategories,
+  interiorTourContacts,
   interiorTours,
   topNotices,
   productFormExports,

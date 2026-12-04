@@ -10,15 +10,11 @@ import {
   IsOptional,
   IsString,
   IsUUID,
-  Matches,
   Max,
   MaxLength,
   Min,
-  ValidateIf,
 } from 'class-validator';
 import {
-  INTERIOR_TOUR_CONTACT_NAME_MAX,
-  INTERIOR_TOUR_CONTACT_PHONE_PATTERN,
   INTERIOR_TOUR_MODEL_MAX_BYTES,
   INTERIOR_TOUR_NAME_MAX,
   INTERIOR_TOUR_PHOTO_MAX,
@@ -26,8 +22,6 @@ import {
 } from '../interior-tour.constants';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
-
-const NotEmptyString = () => ValidateIf((_object, value) => value !== null && value !== undefined && value !== '');
 
 export class CreateInteriorTourDto {
   @ApiProperty({ description: '매장 이름', maxLength: INTERIOR_TOUR_NAME_MAX })
@@ -77,24 +71,15 @@ export class CreateInteriorTourDto {
   @Max(INTERIOR_TOUR_MODEL_MAX_BYTES)
   modelSizeBytes?: number | null;
 
-  @ApiProperty({ description: '상담 담당자 이름', required: false, nullable: true, type: String })
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(INTERIOR_TOUR_CONTACT_NAME_MAX)
-  contactName?: string | null;
-
   @ApiProperty({
-    description: '상담 전화번호',
+    description: '상담 연락처 ID. null 이면 전화 상담 버튼이 없다.',
     required: false,
     nullable: true,
     type: String,
-    example: '010-0000-0000',
   })
   @IsOptional()
-  @NotEmptyString()
-  @Matches(INTERIOR_TOUR_CONTACT_PHONE_PATTERN, { message: '상담 전화번호 형식이 올바르지 않습니다.' })
-  contactPhone?: string | null;
+  @IsUUID()
+  contactId?: string | null;
 
   @ApiProperty({ description: '공개 여부', required: false, default: true })
   @IsOptional()

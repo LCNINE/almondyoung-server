@@ -5,13 +5,16 @@ import { client } from '../../client';
 import type {
   CreateInteriorTourDto,
   InteriorTourCategoryDto,
+  InteriorTourContactDto,
   SaveInteriorTourCategoriesDto,
+  SaveInteriorTourContactDto,
   InteriorTourDto,
   UpdateInteriorTourDto,
 } from '../../../types/dto/products';
 
 const TOURS = `${ALMONDYOUNG_API_BASE_URL}/interior-tours`;
 const CATEGORIES = `${ALMONDYOUNG_API_BASE_URL}/interior-tour-categories`;
+const CONTACTS = `${ALMONDYOUNG_API_BASE_URL}/interior-tour-contacts`;
 
 export const interiorToursClient = {
   list: async (): Promise<InteriorTourDto[]> => {
@@ -48,6 +51,24 @@ export const interiorToursClient = {
 
   saveCategories: async (dto: SaveInteriorTourCategoriesDto): Promise<InteriorTourCategoryDto[]> => {
     const response = await client.put(CATEGORIES, dto);
+
+    return response.data;
+  },
+
+  listContacts: async (): Promise<InteriorTourContactDto[]> => {
+    const response = await client.get(CONTACTS);
+
+    return response.data;
+  },
+
+  createContact: async (dto: SaveInteriorTourContactDto): Promise<InteriorTourContactDto> => {
+    const response = await client.post(CONTACTS, dto);
+
+    return response.data;
+  },
+
+  updateContact: async (id: string, dto: SaveInteriorTourContactDto): Promise<InteriorTourContactDto> => {
+    const response = await client.put(`${CONTACTS}/${id}`, dto);
 
     return response.data;
   },
