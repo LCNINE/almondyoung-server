@@ -1,7 +1,13 @@
 /**
  * @jest-environment jsdom
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CsOrderLookup, { CsOrderSearch } from './index';
 
@@ -22,6 +28,35 @@ jest.mock('next/navigation', () => ({
 }));
 jest.mock('@/components/auth/can', () => ({
   CanOpen: ({ children }: { children: React.ReactNode }) => children,
+  Can: ({ children }: { children: React.ReactNode }) => children,
+}));
+jest.mock('@/features/order/stall-board/cs/contact-log', () => ({
+  ContactLog: ({
+    salesOrderId,
+    draft,
+    onDraft,
+  }: {
+    salesOrderId: string;
+    draft: {
+      requestId: string;
+      outcome: null;
+      body: string;
+      followUpOn: string;
+    };
+    onDraft: (draft: {
+      requestId: string;
+      outcome: null;
+      body: string;
+      followUpOn: string;
+    }) => void;
+  }) => (
+    <input
+      aria-label="임시 연락 내용"
+      data-order-id={salesOrderId}
+      value={draft.body}
+      onChange={(event) => onDraft({ ...draft, body: event.target.value })}
+    />
+  ),
 }));
 jest.mock('@/lib/services/products', () => ({
   useVariantsBatch: () => ({ data: new Map() }),
@@ -45,6 +80,10 @@ function showSearch() {
 }
 
 beforeEach(() => {
+  Object.defineProperty(globalThis.crypto, 'randomUUID', {
+    configurable: true,
+    value: () => 'draft-id',
+  });
   mockSearchParams = '';
   mockGetSalesOrders.mockReset();
   mockGetSalesOrder.mockReset();
@@ -191,6 +230,89 @@ it('CS 상세에서 주문내역의 조건부 조치와 반품 진행 내역으�
     )
   ).toBeTruthy();
   expect(screen.queryByText('내부 주문 ID')).toBeNull();
+
+  const search = within(
+    screen.getByRole('complementary', { name: '다른 주문 찾기' })
+  );
+  fireEvent.change(search.getByLabelText('검색어'), {
+    target: { value: '다음 주문' },
+  });
+  fireEvent.click(search.getByRole('button', { name: '찾기' }));
+
+  expect(
+    await search.findByRole('link', { name: /20261127-1001/ })
+  ).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'CS 주문조회' })).toBeTruthy();
+});
+
+it('상담 중 다른 주문을 열어도 작성 중인 연락 내용이 주문마다 분리된다', async () => {
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockImplementation(async (id) => ({
+    id,
+    displayOrderNo: id,
+    channelOrderId: id,
+    salesChannel: 'medusa',
+    status: 'confirmed',
+    shippingAddress: '{}',
+    lines: [],
+    fulfillmentOrder: null,
+  }));
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup />
+    </QueryClientProvider>
+  );
+
+  const first = await screen.findByRole('textbox', { name: '임시 연락 내용' });
+  fireEvent.change(first, { target: { value: '첫 주문의 연락 내용' } });
+
+  mockSearchParams = 'orderId=so-2';
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup />
+    </QueryClientProvider>
+  );
+
+  await waitFor(() => {
+    expect(
+      screen
+        .getByRole('textbox', { name: '임시 연락 내용' })
+        .getAttribute('data-order-id')
+    ).toBe('so-2');
+  });
+  expect(
+    (
+      screen.getByRole('textbox', {
+        name: '임시 연락 내용',
+      }) as HTMLInputElement
+    ).value
+  ).toBe('');
+
+  mockSearchParams = 'orderId=so-1';
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup />
+    </QueryClientProvider>
+  );
+
+  await waitFor(() => {
+    expect(
+      screen
+        .getByRole('textbox', { name: '임시 연락 내용' })
+        .getAttribute('data-order-id')
+    ).toBe('so-1');
+  });
+  expect(
+    (
+      screen.getByRole('textbox', {
+        name: '임시 연락 내용',
+      }) as HTMLInputElement
+    ).value
+  ).toBe('첫 주문의 연락 내용');
 });
 
 it('같은 상품의 두 줄 중 URL의 실제 라인 ID 한 줄만 강조한다', async () => {

@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { orders } from '@/lib/api/domains';
-import { CanOpen } from '@/components/auth/can';
+import { Can, CanOpen } from '@/components/auth/can';
 import { siteLabel } from '@/lib/api/domains/sales-channel/vocabulary';
 import type { OrderKeywordType, SalesOrderDto } from '@/lib/types/dto/orders';
 import { useVariantsBatch } from '@/lib/services/products';
@@ -25,6 +25,11 @@ import { OrderFulfillmentSection } from './order-fulfillment-section';
 import { csLineTarget } from './cs-line-target';
 import { salesOrderStatusLabel } from './order-status-label';
 import { shownChannelOrderNo } from '@/lib/utils/order-no';
+import { ContactLog } from '@/features/order/stall-board/cs/contact-log';
+import {
+  emptyContactDraft,
+  type ContactDraft,
+} from '@/features/order/stall-board/cs/cs-drafts';
 
 function formatWon(v?: number | null): string {
   if (v === undefined || v === null) return '-';
@@ -250,6 +255,10 @@ export default function CsOrderLookup() {
   const orderId = searchParams.get('orderId') ?? '';
   const orderNoParam = searchParams.get('orderNo') ?? '';
   const requestedLineId = searchParams.get('lineId');
+  const [contactDrafts, setContactDrafts] = useState<
+    Record<string, ContactDraft>
+  >({});
+  const initialContactDraft = useMemo(emptyContactDraft, [orderId]);
 
   const {
     data: order,
@@ -315,207 +324,244 @@ export default function CsOrderLookup() {
     order.channelOrderId || order.displayOrderNo || customerOrderNo;
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-2">
-        <h1 className="text-lg font-semibold text-gray-900">CS 주문조회</h1>
-        <span className="text-sm text-gray-500">{customerOrderNo}</span>
-      </div>
+    <div className="grid items-start gap-4 xl:grid-cols-[18rem_minmax(0,1fr)]">
+      <aside className="xl:sticky xl:top-4" aria-label="다른 주문 찾기">
+        <CsOrderSearch />
+      </aside>
 
-      {/* 주문 헤더 */}
-      <section className="rounded-md border border-gray-200 bg-white p-4">
-        <h2 className="mb-3 text-sm font-semibold text-gray-700">주문 정보</h2>
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          {/* CS 는 고객이 불러주는 번호로 대조하는 화면이라 내부 ID 가 아니라 고객 주문번호를 앞에 둔다. */}
-          <Field label="주문번호" value={customerOrderNo} />
-          <Field
-            label="판매처 주문번호"
-            value={shownChannelOrderNo(order.channelOrderId ?? '-')}
-          />
-          <Field label="판매채널" value={formatChannel(order.salesChannel)} />
-          <Field label="주문상태" value={salesOrderStatusLabel(order.status)} />
-          {medusaOrder?.order?.payment_status && (
+      <div className="flex min-w-0 flex-col gap-4">
+        <div className="flex items-center gap-2">
+          <h1 className="text-lg font-semibold text-gray-900">CS 주문조회</h1>
+          <span className="text-sm text-gray-500">{customerOrderNo}</span>
+        </div>
+
+        {/* 주문 헤더 */}
+        <section className="rounded-md border border-gray-200 bg-white p-4">
+          <h2 className="mb-3 text-sm font-semibold text-gray-700">
+            주문 정보
+          </h2>
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            {/* CS 는 고객이 불러주는 번호로 대조하는 화면이라 내부 ID 가 아니라 고객 주문번호를 앞에 둔다. */}
+            <Field label="주문번호" value={customerOrderNo} />
             <Field
-              label="결제"
-              value={paymentStatusLabel(medusaOrder.order.payment_status)}
+              label="판매처 주문번호"
+              value={shownChannelOrderNo(order.channelOrderId ?? '-')}
             />
-          )}
-          {/* 단계는 core 가 정한다. 옛 응답이면 «모름» — 빈 칸 대신 칸을 감춘다. */}
-          {shipmentPhaseLabel(toShipmentPhase(order.shipmentPhase)) && (
+            <Field label="판매채널" value={formatChannel(order.salesChannel)} />
             <Field
-              label="출고 단계"
-              value={shipmentPhaseLabel(toShipmentPhase(order.shipmentPhase))}
+              label="주문상태"
+              value={salesOrderStatusLabel(order.status)}
             />
-          )}
-          <Field
-            label="주문일시"
-            value={
-              order.orderDate
-                ? new Date(order.orderDate).toLocaleString('ko-KR')
-                : '-'
-            }
-          />
-          <Field label="주문금액" value={formatWon(order.totalAmount)} />
-          <Field label="배송비" value={formatWon(order.shippingFee)} />
-        </div>
-      </section>
-
-      <OrderFulfillmentSection
-        orderId={order.id}
-        orderNo={customerOrderNo}
-        fulfillmentOrder={order.fulfillmentOrder}
-        lineRouteCounts={order.lineRouteCounts}
-      />
-
-      {target.kind === 'unmatched' && (
-        <div
-          role="alert"
-          className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
-        >
-          연결된 상품 줄을 이 주문에서 확인하지 못했습니다. 아래 주문 상품에서
-          다시 확인해 주세요.
-        </div>
-      )}
-
-      {target.kind === 'line' && (
-        <p
-          role="status"
-          className="rounded-md border border-primary p-3 text-sm text-gray-900"
-        >
-          연결된 상품 줄을 아래 목록에서 강조했습니다. 편집하기 전에 상품과
-          옵션을 다시 확인해 주세요.
-        </p>
-      )}
-
-      <section className="rounded-md border border-gray-200 bg-white p-4">
-        <h2 className="mb-2 text-sm font-semibold text-gray-700">주문 처리</h2>
-        <div className="flex flex-wrap gap-3 text-sm">
-          <CanOpen screen="/order/history">
-            <Link
-              className="text-primary underline"
-              href={`/order/history?orderNo=${encodeURIComponent(linkedOrderNo)}`}
-            >
-              주문내역에서 가능한 조치 확인
-            </Link>
-          </CanOpen>
-          <CanOpen screen="/cs/return-exchange">
-            <Link
-              className="text-primary underline"
-              href={`/cs/return-exchange?q=${encodeURIComponent(linkedOrderNo)}`}
-            >
-              반품·교환 진행 내역
-            </Link>
-          </CanOpen>
-        </div>
-        <p className="mt-2 text-xs text-gray-500">
-          취소·메모·반품 접수는 주문 상태와 권한에 따라 표시됩니다.
-        </p>
-      </section>
-
-      {/* 고객/배송 정보 */}
-      <section className="rounded-md border border-gray-200 bg-white p-4">
-        <h2 className="mb-3 text-sm font-semibold text-gray-700">
-          고객 / 배송
-        </h2>
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          <Field label="주문자" value={order.customerName} />
-          <Field label="이메일" value={order.customerEmail} />
-          <Field label="연락처" value={addr.phone ?? order.customerPhone} />
-          <Field label="수령인" value={addr.recipient ?? order.customerName} />
-          <Field label="배송지" value={addr.address} />
-          {addr.personalCustomsCode && (
-            <Field label="통관부호" value={addr.personalCustomsCode} />
-          )}
-        </div>
-      </section>
-
-      {/* 주문 상품 + 옵션 */}
-      <section className="rounded-md border border-gray-200 bg-white p-4">
-        <h2 className="mb-3 text-sm font-semibold text-gray-700">
-          주문 상품 ({lines.length})
-        </h2>
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-gray-200 text-left text-xs text-gray-500">
-              <th className="p-2">상품명</th>
-              <th className="p-2">옵션</th>
-              <th className="p-2 text-right">수량</th>
-              <th className="p-2 text-right">단가</th>
-              <th className="p-2 text-right">금액</th>
-            </tr>
-          </thead>
-          <tbody>
-            {lines.length === 0 && (
-              <tr>
-                <td colSpan={5} className="p-4 text-center text-gray-400">
-                  상품 정보가 없습니다.
-                </td>
-              </tr>
+            {medusaOrder?.order?.payment_status && (
+              <Field
+                label="결제"
+                value={paymentStatusLabel(medusaOrder.order.payment_status)}
+              />
             )}
-            {lines.map((line, idx) => {
-              const lineId =
-                'id' in line && typeof line.id === 'string'
-                  ? line.id
+            {/* 단계는 core 가 정한다. 옛 응답이면 «모름» — 빈 칸 대신 칸을 감춘다. */}
+            {shipmentPhaseLabel(toShipmentPhase(order.shipmentPhase)) && (
+              <Field
+                label="출고 단계"
+                value={shipmentPhaseLabel(toShipmentPhase(order.shipmentPhase))}
+              />
+            )}
+            <Field
+              label="주문일시"
+              value={
+                order.orderDate
+                  ? new Date(order.orderDate).toLocaleString('ko-KR')
+                  : '-'
+              }
+            />
+            <Field label="주문금액" value={formatWon(order.totalAmount)} />
+            <Field label="배송비" value={formatWon(order.shippingFee)} />
+          </div>
+        </section>
+
+        <OrderFulfillmentSection
+          orderId={order.id}
+          orderNo={customerOrderNo}
+          fulfillmentOrder={order.fulfillmentOrder}
+          lineRouteCounts={order.lineRouteCounts}
+        />
+
+        <Can anyOf={['cs.inquiry.read', 'fulfillment.order.read']}>
+          <section
+            className="rounded-md border border-gray-200 bg-white p-4"
+            aria-label="상담 연락"
+          >
+            <h2 className="mb-3 text-sm font-semibold text-gray-700">
+              상담 연락
+            </h2>
+            <ContactLog
+              salesOrderId={order.id}
+              draft={contactDrafts[order.id] ?? initialContactDraft}
+              onDraft={(draft) =>
+                setContactDrafts((current) => ({
+                  ...current,
+                  [order.id]: draft,
+                }))
+              }
+            />
+          </section>
+        </Can>
+
+        {target.kind === 'unmatched' && (
+          <div
+            role="alert"
+            className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+          >
+            연결된 상품 줄을 이 주문에서 확인하지 못했습니다. 아래 주문 상품에서
+            다시 확인해 주세요.
+          </div>
+        )}
+
+        {target.kind === 'line' && (
+          <p
+            role="status"
+            className="rounded-md border border-primary p-3 text-sm text-gray-900"
+          >
+            연결된 상품 줄을 아래 목록에서 강조했습니다. 편집하기 전에 상품과
+            옵션을 다시 확인해 주세요.
+          </p>
+        )}
+
+        <section className="rounded-md border border-gray-200 bg-white p-4">
+          <h2 className="mb-2 text-sm font-semibold text-gray-700">
+            주문 처리
+          </h2>
+          <div className="flex flex-wrap gap-3 text-sm">
+            <CanOpen screen="/order/history">
+              <Link
+                className="text-primary underline"
+                href={`/order/history?orderNo=${encodeURIComponent(linkedOrderNo)}`}
+              >
+                주문내역에서 가능한 조치 확인
+              </Link>
+            </CanOpen>
+            <CanOpen screen="/cs/return-exchange">
+              <Link
+                className="text-primary underline"
+                href={`/cs/return-exchange?q=${encodeURIComponent(linkedOrderNo)}`}
+              >
+                반품·교환 진행 내역
+              </Link>
+            </CanOpen>
+          </div>
+          <p className="mt-2 text-xs text-gray-500">
+            취소·메모·반품 접수는 주문 상태와 권한에 따라 표시됩니다.
+          </p>
+        </section>
+
+        {/* 고객/배송 정보 */}
+        <section className="rounded-md border border-gray-200 bg-white p-4">
+          <h2 className="mb-3 text-sm font-semibold text-gray-700">
+            고객 / 배송
+          </h2>
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            <Field label="주문자" value={order.customerName} />
+            <Field label="이메일" value={order.customerEmail} />
+            <Field label="연락처" value={addr.phone ?? order.customerPhone} />
+            <Field
+              label="수령인"
+              value={addr.recipient ?? order.customerName}
+            />
+            <Field label="배송지" value={addr.address} />
+            {addr.personalCustomsCode && (
+              <Field label="통관부호" value={addr.personalCustomsCode} />
+            )}
+          </div>
+        </section>
+
+        {/* 주문 상품 + 옵션 */}
+        <section className="rounded-md border border-gray-200 bg-white p-4">
+          <h2 className="mb-3 text-sm font-semibold text-gray-700">
+            주문 상품 ({lines.length})
+          </h2>
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-gray-200 text-left text-xs text-gray-500">
+                <th className="p-2">상품명</th>
+                <th className="p-2">옵션</th>
+                <th className="p-2 text-right">수량</th>
+                <th className="p-2 text-right">단가</th>
+                <th className="p-2 text-right">금액</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="p-4 text-center text-gray-400">
+                    상품 정보가 없습니다.
+                  </td>
+                </tr>
+              )}
+              {lines.map((line, idx) => {
+                const lineId =
+                  'id' in line && typeof line.id === 'string'
+                    ? line.id
+                    : undefined;
+                const channelItemId =
+                  'channelOrderItemId' in line &&
+                  typeof line.channelOrderItemId === 'string'
+                    ? line.channelOrderItemId
+                    : undefined;
+                const variant = line.variantId
+                  ? variantMap?.get(line.variantId)
                   : undefined;
-              const channelItemId =
-                'channelOrderItemId' in line &&
-                typeof line.channelOrderItemId === 'string'
-                  ? line.channelOrderItemId
-                  : undefined;
-              const variant = line.variantId
-                ? variantMap?.get(line.variantId)
-                : undefined;
-              const option = variant?.optionLabel;
-              // core 라인 값이 출고 안내와 같은 근거다. 옛 응답이면 Medusa 주문에서 찾는다
-              const almondDesignId =
-                line.almondDesignId ??
-                almondDesignByItem.get(channelItemId ?? '');
-              return (
-                <Fragment key={lineId ?? idx}>
-                  <tr
-                    className={
-                      target.kind === 'line' && lineId === target.lineId
-                        ? 'border-b border-primary bg-amber-50 last:border-0'
-                        : 'border-b border-gray-100 last:border-0'
-                    }
-                    data-cs-target-line={
-                      target.kind === 'line' && lineId === target.lineId
-                        ? 'true'
-                        : undefined
-                    }
-                  >
-                    <td className="p-2 font-medium text-gray-900">
-                      {line.productName ??
-                        variant?.masterName ??
-                        line.variantId ??
-                        '-'}
-                    </td>
-                    <td className="p-2 text-gray-600">
-                      {option ?? '단일상품'}
-                    </td>
-                    <td className="p-2 text-right">{line.quantity ?? '-'}</td>
-                    <td className="p-2 text-right">
-                      {formatWon(line.unitPrice)}
-                    </td>
-                    <td className="p-2 text-right">
-                      {formatWon(line.totalPrice)}
-                    </td>
-                  </tr>
-                  {almondDesignId && (
-                    <tr className="border-b border-gray-100">
-                      <td colSpan={5} className="px-2 pb-3">
-                        <AlmondDesignPrintCard
-                          designId={almondDesignId}
-                          lineId={lineId}
-                        />
+                const option = variant?.optionLabel;
+                // core 라인 값이 출고 안내와 같은 근거다. 옛 응답이면 Medusa 주문에서 찾는다
+                const almondDesignId =
+                  line.almondDesignId ??
+                  almondDesignByItem.get(channelItemId ?? '');
+                return (
+                  <Fragment key={lineId ?? idx}>
+                    <tr
+                      className={
+                        target.kind === 'line' && lineId === target.lineId
+                          ? 'border-b border-primary bg-amber-50 last:border-0'
+                          : 'border-b border-gray-100 last:border-0'
+                      }
+                      data-cs-target-line={
+                        target.kind === 'line' && lineId === target.lineId
+                          ? 'true'
+                          : undefined
+                      }
+                    >
+                      <td className="p-2 font-medium text-gray-900">
+                        {line.productName ??
+                          variant?.masterName ??
+                          line.variantId ??
+                          '-'}
+                      </td>
+                      <td className="p-2 text-gray-600">
+                        {option ?? '단일상품'}
+                      </td>
+                      <td className="p-2 text-right">{line.quantity ?? '-'}</td>
+                      <td className="p-2 text-right">
+                        {formatWon(line.unitPrice)}
+                      </td>
+                      <td className="p-2 text-right">
+                        {formatWon(line.totalPrice)}
                       </td>
                     </tr>
-                  )}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      </section>
+                    {almondDesignId && (
+                      <tr className="border-b border-gray-100">
+                        <td colSpan={5} className="px-2 pb-3">
+                          <AlmondDesignPrintCard
+                            designId={almondDesignId}
+                            lineId={lineId}
+                          />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </section>
+      </div>
     </div>
   );
 }
