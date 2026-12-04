@@ -22,4 +22,10 @@ export class SaveInteriorTourCategoriesDto {
   @ValidateNested({ each: true })
   @Type(() => InteriorTourCategoryItemDto)
   items: InteriorTourCategoryItemDto[];
+
+  @ApiProperty({ description: '클라이언트가 불러온 업종 ID 전체. 그 사이 목록이 바뀌었으면 409.', type: [String] })
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsUUID('all', { each: true })
+  knownIds: string[];
 }

@@ -60,9 +60,13 @@ export class InteriorTourReader {
     }, tx);
   }
 
-  async findAllTourIds(tx?: DbTransaction): Promise<string[]> {
+  async lockTourIds(tx?: DbTransaction): Promise<string[]> {
     return this.db.run(async (trx) => {
-      const rows = await trx.select({ id: interiorTours.id }).from(interiorTours);
+      const rows = await trx
+        .select({ id: interiorTours.id })
+        .from(interiorTours)
+        .orderBy(asc(interiorTours.id))
+        .for('update');
 
       return rows.map((row) => row.id);
     }, tx);
@@ -88,10 +92,14 @@ export class InteriorTourReader {
     }, tx);
   }
 
-  async findCategoryNames(tx?: DbTransaction): Promise<{ id: string; name: string }[]> {
+  async lockCategoryNames(tx?: DbTransaction): Promise<{ id: string; name: string }[]> {
     return this.db.run(
       (trx) =>
-        trx.select({ id: interiorTourCategories.id, name: interiorTourCategories.name }).from(interiorTourCategories),
+        trx
+          .select({ id: interiorTourCategories.id, name: interiorTourCategories.name })
+          .from(interiorTourCategories)
+          .orderBy(asc(interiorTourCategories.id))
+          .for('update'),
       tx,
     );
   }

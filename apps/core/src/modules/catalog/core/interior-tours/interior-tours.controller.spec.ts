@@ -20,7 +20,10 @@ describe('인테리어 컨트롤러 접근 제어', () => {
   const permissionGuard = enforcedPermissionProvidersForTesting()
     .map((provider): unknown => ('useValue' in provider ? (provider.useValue as unknown) : undefined))
     .find((value): value is PermissionGuard => value instanceof PermissionGuard);
-  if (!permissionGuard) throw new Error('PermissionGuard provider missing');
+
+  if (!permissionGuard) {
+    throw new Error('PermissionGuard provider missing');
+  }
 
   const publicRoutes: [Controller, string][] = [
     [InteriorToursController, 'listPublic'],

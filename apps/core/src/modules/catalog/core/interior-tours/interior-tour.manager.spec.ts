@@ -70,8 +70,8 @@ function makeManager(options: { categoryExists?: boolean; minSortOrder?: number 
   const reader = {
     categoryExists: jest.fn().mockResolvedValue(options.categoryExists ?? true),
     findMinSortOrder: jest.fn().mockResolvedValue(options.minSortOrder ?? null),
-    findAllTourIds: jest.fn().mockResolvedValue(options.tourIds ?? []),
-    findCategoryNames: jest.fn().mockResolvedValue([
+    lockTourIds: jest.fn().mockResolvedValue(options.tourIds ?? []),
+    lockCategoryNames: jest.fn().mockResolvedValue([
       { id: 'cat-1', name: '미용실' },
       { id: 'cat-2', name: '네일샵' },
     ]),
@@ -92,6 +92,8 @@ function makeManager(options: { categoryExists?: boolean; minSortOrder?: number 
     },
   };
 }
+
+const KNOWN = ['cat-1', 'cat-2'];
 
 const VALID_CREATE: CreateInteriorTourDto = { name: '매장', categoryId: 'cat-1', photoFileIds: ['p1'] };
 
@@ -114,7 +116,7 @@ function failingManager(failing: 'insert' | 'update' | 'delete', code: string) {
     categoryExists: jest.fn().mockResolvedValue(true),
     findMinSortOrder: jest.fn().mockResolvedValue(null),
     findEntityById: jest.fn().mockResolvedValue(makeTour()),
-    findCategoryNames: jest.fn().mockResolvedValue([{ id: 'cat-1', name: '미용실' }]),
+    lockCategoryNames: jest.fn().mockResolvedValue([{ id: 'cat-1', name: '미용실' }]),
     countToursByCategory: jest.fn().mockResolvedValue(new Map()),
   };
 
@@ -139,7 +141,7 @@ describe('InteriorTourManager 경합', () => {
   });
 
   it('업종을 지우는 사이 매장이 생겨 FK 가 깨지면 충돌로 바꾼다', async () => {
-    await expect(failingManager('delete', '23503').syncCategories([])).rejects.toThrow(
+    await expect(failingManager('delete', '23503').syncCategories([], ['cat-1'])).rejects.toThrow(
       new ConflictError('업종에 매장이 있어 지울 수 없습니다.'),
     );
   });
@@ -221,6 +223,24 @@ describe('InteriorTourManager', () => {
       expect(updated[0]).not.toHaveProperty('name');
     });
 
+    it('isPublished 만 보내면 isPublished 와 감사 필드만 쓴다', async () => {
+      const { manager, updated } = makeManager();
+
+      await manager.update('tour-1', { isPublished: false }, 'actor-1');
+
+      expect(Object.keys(updated[0] ?? {}).sort()).toEqual(['isPublished', 'updatedAt', 'updatedBy']);
+    });
+
+    it('연락처를 보내지 않으면 기존 연락처를 읽거나 검증하지 않는다', async () => {
+      const { manager, reader, updated } = makeManager();
+      reader.findEntityById.mockResolvedValue(makeTour({ contactName: '담당자', contactPhone: null }));
+
+      await manager.update('tour-1', { isPublished: false });
+
+      expect(updated[0]).not.toHaveProperty('contactName');
+      expect(updated[0]).not.toHaveProperty('contactPhone');
+    });
+
     it('3D 모델을 비우면 파일명과 용량도 비운다', async () => {
       const { manager, updated } = makeManager();
 
@@ -245,6 +265,14 @@ describe('InteriorTourManager', () => {
       await expect(manager.reorder(['a', 'a'])).rejects.toThrow(BadRequestError);
     });
 
+    it('목록을 잠근 뒤에 집합을 확인한다', async () => {
+      const { manager, reader } = makeManager({ tourIds: ['a'] });
+
+      await manager.reorder(['a']);
+
+      expect(reader.lockTourIds).toHaveBeenCalledTimes(1);
+    });
+
     it('집합이 같으면 인덱스대로 sortOrder 를 쓴다', async () => {
       const { manager, updated } = makeManager({ tourIds: ['a', 'b'] });
 
@@ -259,16 +287,40 @@ describe('InteriorTourManager', () => {
       const { manager, reader, deleted } = makeManager();
       reader.countToursByCategory.mockResolvedValue(new Map([['cat-2', 4]]));
 
-      await expect(manager.syncCategories([{ id: 'cat-1', name: '미용실' }])).rejects.toThrow(
+      await expect(manager.syncCategories([{ id: 'cat-1', name: '미용실' }], KNOWN)).rejects.toThrow(
         new ConflictError('"네일샵" 업종에 매장이 있어 지울 수 없습니다.'),
       );
       expect(deleted).toHaveLength(0);
     });
 
+    it('클라이언트가 보지 못한 업종이 생겼으면 충돌로 거부하고 아무것도 쓰지 않는다', async () => {
+      const { manager, deleted, updated } = makeManager();
+
+      await expect(manager.syncCategories([{ id: 'cat-1', name: '미용실' }], ['cat-1'])).rejects.toThrow(
+        new ConflictError('업종 목록이 바뀌었습니다. 새로고침한 뒤 다시 시도하세요.'),
+      );
+      expect(deleted).toHaveLength(0);
+      expect(updated).toHaveLength(0);
+    });
+
+    it('클라이언트가 본 업종이 지워졌어도 충돌로 거부한다', async () => {
+      const { manager } = makeManager();
+
+      await expect(manager.syncCategories([], ['cat-1', 'cat-2', 'cat-3'])).rejects.toBeInstanceOf(ConflictError);
+    });
+
+    it('알고 있는 id 와 현재 id 가 같으면 진행한다', async () => {
+      const { manager } = makeManager();
+
+      await expect(
+        manager.syncCategories([{ id: 'cat-1', name: '미용실' }], ['cat-2', 'cat-1']),
+      ).resolves.toBeUndefined();
+    });
+
     it('매장이 없는 업종은 지운다', async () => {
       const { manager, deleted } = makeManager();
 
-      await manager.syncCategories([{ id: 'cat-1', name: '미용실' }]);
+      await manager.syncCategories([{ id: 'cat-1', name: '미용실' }], KNOWN);
 
       expect(deleted).toHaveLength(1);
     });
@@ -276,10 +328,13 @@ describe('InteriorTourManager', () => {
     it('이름 바꾸기 체인(A→B, B→C)은 임시 이름을 거쳐 순서와 무관하게 적용한다', async () => {
       const { manager, updated } = makeManager();
 
-      await manager.syncCategories([
-        { id: 'cat-1', name: '네일샵' },
-        { id: 'cat-2', name: '속눈썹' },
-      ]);
+      await manager.syncCategories(
+        [
+          { id: 'cat-1', name: '네일샵' },
+          { id: 'cat-2', name: '속눈썹' },
+        ],
+        KNOWN,
+      );
 
       expect(updated.map((u) => u.name)).toEqual(['__tmp__cat-1', '__tmp__cat-2', '네일샵', '속눈썹']);
       expect(updated.slice(2).map((u) => u.sortOrder)).toEqual([0, 1]);
@@ -288,10 +343,13 @@ describe('InteriorTourManager', () => {
     it('이름 맞바꾸기(A↔B)도 임시 이름을 먼저 준다', async () => {
       const { manager, updated } = makeManager();
 
-      await manager.syncCategories([
-        { id: 'cat-1', name: '네일샵' },
-        { id: 'cat-2', name: '미용실' },
-      ]);
+      await manager.syncCategories(
+        [
+          { id: 'cat-1', name: '네일샵' },
+          { id: 'cat-2', name: '미용실' },
+        ],
+        KNOWN,
+      );
 
       expect(updated.map((u) => u.name)).toEqual(['__tmp__cat-1', '__tmp__cat-2', '네일샵', '미용실']);
     });
@@ -307,14 +365,14 @@ describe('InteriorTourManager', () => {
           }),
       };
       const reader = {
-        findCategoryNames: jest.fn().mockResolvedValue([{ id: 'cat-1', name: '미용실' }]),
+        lockCategoryNames: jest.fn().mockResolvedValue([{ id: 'cat-1', name: '미용실' }]),
         countToursByCategory: jest.fn().mockResolvedValue(new Map()),
       };
       const failing = new InteriorTourManager(failingDb as never, reader as never);
 
-      await expect(failing.syncCategories([{ id: 'cat-1', name: '미용실' }, { name: '속눈썹' }])).rejects.toThrow(
-        new ConflictError('같은 이름의 업종이 있습니다.'),
-      );
+      await expect(
+        failing.syncCategories([{ id: 'cat-1', name: '미용실' }, { name: '속눈썹' }], ['cat-1']),
+      ).rejects.toThrow(new ConflictError('같은 이름의 업종이 있습니다.'));
     });
   });
 

@@ -97,6 +97,7 @@ describeIfDb('InteriorTour 저장/조회 (PostgreSQL 통합)', () => {
 
       await manager.syncCategories(
         all.map((row) => ({ id: row.id, name: row.id === categoryId ? `${PREFIX}-renamed` : row.name })),
+        all.map((row) => row.id),
         trx,
       );
 
@@ -109,11 +110,16 @@ describeIfDb('InteriorTour 저장/조회 (PostgreSQL 통합)', () => {
     inRollback(async (trx) => {
       const categoryId = await createCategory(trx, 'cat');
       await manager.create(input(categoryId, 'guard', true), undefined, trx);
-      const others = (await reader.findCategories(trx))
-        .filter((row) => row.id !== categoryId)
-        .map((row) => ({ id: row.id, name: row.name }));
+      const loaded = await reader.findCategories(trx);
+      const others = loaded.filter((row) => row.id !== categoryId).map((row) => ({ id: row.id, name: row.name }));
 
-      await expect(manager.syncCategories(others, trx)).rejects.toBeInstanceOf(ConflictError);
+      await expect(
+        manager.syncCategories(
+          others,
+          loaded.map((row) => row.id),
+          trx,
+        ),
+      ).rejects.toBeInstanceOf(ConflictError);
 
       const remaining = await trx
         .select()

@@ -61,9 +61,10 @@ export class InteriorToursService {
 
   async saveCategories(
     items: InteriorTourCategoryItemDto[],
+    knownIds: string[],
     tx?: DbTransaction,
   ): Promise<InteriorTourCategoryResponseDto[]> {
-    await this.manager.syncCategories(items, tx);
+    await this.manager.syncCategories(items, knownIds, tx);
 
     return this.listCategories(tx);
   }

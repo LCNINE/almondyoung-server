@@ -60,16 +60,11 @@ export class InteriorTourManager {
     tx?: DbTransaction,
   ): Promise<InteriorTourEntity> {
     return this.db.run(async (trx) => {
-      const existing = await this.reader.findEntityById(id, trx);
-
       if (dto.categoryId !== undefined) {
         await this.assertCategoryExists(dto.categoryId, trx);
       }
 
-      const contact = resolveContact(
-        dto.contactName === undefined ? existing.contactName : dto.contactName,
-        dto.contactPhone === undefined ? existing.contactPhone : dto.contactPhone,
-      );
+      const contactPatch = await this.resolveContactPatch(id, dto, trx);
 
       const [updated] = await trx
         .update(interiorTours)
@@ -78,8 +73,7 @@ export class InteriorTourManager {
           ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
           ...(dto.photoFileIds !== undefined ? { photoFileIds: dto.photoFileIds } : {}),
           ...modelPatch(dto),
-          contactName: contact.name,
-          contactPhone: contact.phone,
+          ...contactPatch,
           ...(dto.isPublished !== undefined ? { isPublished: dto.isPublished } : {}),
           updatedBy: actorId,
           updatedAt: new Date(),
@@ -98,7 +92,7 @@ export class InteriorTourManager {
 
   async reorder(ids: string[], tx?: DbTransaction): Promise<void> {
     return this.db.run(async (trx) => {
-      const current = await this.reader.findAllTourIds(trx);
+      const current = await this.reader.lockTourIds(trx);
       const requested = new Set(ids);
       const sameSet =
         requested.size === ids.length && ids.length === current.length && current.every((id) => requested.has(id));
@@ -126,9 +120,16 @@ export class InteriorTourManager {
     }, tx);
   }
 
-  async syncCategories(items: CategoryInput[], tx?: DbTransaction): Promise<void> {
+  async syncCategories(items: CategoryInput[], knownIds: string[], tx?: DbTransaction): Promise<void> {
     return this.db.run(async (trx) => {
-      const existing = await this.reader.findCategoryNames(trx);
+      const existing = await this.reader.lockCategoryNames(trx);
+
+      assertSameIds(
+        existing.map((row) => row.id),
+        knownIds,
+        '업종 목록이 바뀌었습니다. 새로고침한 뒤 다시 시도하세요.',
+      );
+
       const plan = planCategorySync(existing, items);
 
       await this.assertDeletable(existing, plan.deletes, trx);
@@ -171,6 +172,27 @@ export class InteriorTourManager {
     }, tx);
   }
 
+  private async resolveContactPatch(
+    id: string,
+    dto: UpdateInteriorTourDto,
+    tx: DbTransaction,
+  ): Promise<Partial<InteriorTourInsert>> {
+    if (dto.contactName === undefined && dto.contactPhone === undefined) {
+      return {};
+    }
+
+    const existing = await this.reader.findEntityById(id, tx);
+    const contact = resolveContact(
+      dto.contactName === undefined ? existing.contactName : dto.contactName,
+      dto.contactPhone === undefined ? existing.contactPhone : dto.contactPhone,
+    );
+
+    return {
+      ...(dto.contactName !== undefined ? { contactName: contact.name } : {}),
+      ...(dto.contactPhone !== undefined ? { contactPhone: contact.phone } : {}),
+    };
+  }
+
   private async assertCategoryExists(categoryId: string, tx: DbTransaction): Promise<void> {
     if (!(await this.reader.categoryExists(categoryId, tx))) {
       throw new BadRequestError('업종을 찾을 수 없습니다.');
@@ -189,6 +211,15 @@ export class InteriorTourManager {
         throw new ConflictError(`"${category.name}" 업종에 매장이 있어 지울 수 없습니다.`);
       }
     }
+  }
+}
+
+function assertSameIds(current: string[], expected: string[], message: string): void {
+  const expectedSet = new Set(expected);
+  const same = expectedSet.size === current.length && current.every((id) => expectedSet.has(id));
+
+  if (!same) {
+    throw new ConflictError(message);
   }
 }
 
