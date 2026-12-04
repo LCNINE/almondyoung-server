@@ -29,7 +29,7 @@ import type {
   UpdateSitePopupDto,
   CreateInteriorTourDto,
   UpdateInteriorTourDto,
-  InteriorTourCategoryItemDto,
+  SaveInteriorTourCategoriesDto,
   CreateTopNoticeDto,
   UpdateTopNoticeDto,
   CreateTagGroupDto,
@@ -1337,7 +1337,7 @@ export const useSaveInteriorTourCategories = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (items: InteriorTourCategoryItemDto[]) => products.interiorTours.saveCategories(items),
+    mutationFn: (dto: SaveInteriorTourCategoriesDto) => products.interiorTours.saveCategories(dto),
     onSuccess: () => invalidateInteriorTours(queryClient),
   });
 };

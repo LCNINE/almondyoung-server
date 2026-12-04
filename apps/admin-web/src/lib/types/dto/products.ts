@@ -1450,3 +1450,8 @@ export interface InteriorTourCategoryItemDto {
   id?: string;
   name: string;
 }
+
+export interface SaveInteriorTourCategoriesDto {
+  items: InteriorTourCategoryItemDto[];
+  knownIds: string[];
+}

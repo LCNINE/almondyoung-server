@@ -5,7 +5,7 @@ import { client } from '../../client';
 import type {
   CreateInteriorTourDto,
   InteriorTourCategoryDto,
-  InteriorTourCategoryItemDto,
+  SaveInteriorTourCategoriesDto,
   InteriorTourDto,
   UpdateInteriorTourDto,
 } from '../../../types/dto/products';
@@ -46,8 +46,8 @@ export const interiorToursClient = {
     await client.put(`${TOURS}/order`, { ids });
   },
 
-  saveCategories: async (items: InteriorTourCategoryItemDto[]): Promise<InteriorTourCategoryDto[]> => {
-    const response = await client.put(CATEGORIES, { items });
+  saveCategories: async (dto: SaveInteriorTourCategoriesDto): Promise<InteriorTourCategoryDto[]> => {
+    const response = await client.put(CATEGORIES, dto);
 
     return response.data;
   },

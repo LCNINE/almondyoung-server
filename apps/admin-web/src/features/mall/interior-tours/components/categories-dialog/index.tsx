@@ -55,6 +55,7 @@ function CategoriesForm({
   const [newName, setNewName] = useState('');
   const [error, setError] = useState('');
   const [seq, setSeq] = useState(0);
+  const [knownIds] = useState(() => categories.map((c) => c.id));
 
   const clearError = () => setError('');
 
@@ -114,7 +115,10 @@ function CategoriesForm({
     }
 
     try {
-      await saveMutation.mutateAsync(items.map((r) => ({ id: r.id, name: r.name })));
+      await saveMutation.mutateAsync({
+        items: items.map((r) => ({ id: r.id, name: r.name })),
+        knownIds,
+      });
       toast.success('업종을 저장했습니다.');
       onClose();
     } catch (e) {
