@@ -255,24 +255,28 @@ export function InteriorTourViewer({ tour }: { tour: InteriorTour }) {
         )}
       </div>
 
-      {!showTour && photoCount > 1 && (
+      {!showTour && photoCount > 0 && (
         <>
-          <button
-            type="button"
-            aria-label={t("prev")}
-            onClick={() => movePhoto(-1)}
-            className="absolute top-1/2 left-3 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/70 md:left-5"
-          >
-            <ChevronLeft aria-hidden className="h-5 w-5" />
-          </button>
-          <button
-            type="button"
-            aria-label={t("next")}
-            onClick={() => movePhoto(1)}
-            className="absolute top-1/2 right-3 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/70 md:right-5"
-          >
-            <ChevronRight aria-hidden className="h-5 w-5" />
-          </button>
+          {photoCount > 1 && (
+            <>
+              <button
+                type="button"
+                aria-label={t("prev")}
+                onClick={() => movePhoto(-1)}
+                className="absolute top-1/2 left-3 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/70 md:left-5"
+              >
+                <ChevronLeft aria-hidden className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
+                aria-label={t("next")}
+                onClick={() => movePhoto(1)}
+                className="absolute top-1/2 right-3 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/70 md:right-5"
+              >
+                <ChevronRight aria-hidden className="h-5 w-5" />
+              </button>
+            </>
+          )}
           <p
             role="status"
             className={cn(

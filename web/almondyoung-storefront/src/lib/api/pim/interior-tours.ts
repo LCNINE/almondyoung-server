@@ -4,6 +4,7 @@ import type {
   InteriorTourCategoryDto,
   InteriorTourDto,
 } from "@/lib/types/dto/interior-tour"
+import { isInteriorTourId } from "@/domains/interior/tours"
 import { api } from "../api"
 import { HttpApiError } from "../api-error"
 
@@ -20,6 +21,8 @@ export async function listPublicInteriorTours(): Promise<InteriorTourDto[]> {
 export async function getPublicInteriorTour(
   id: string
 ): Promise<InteriorTourDto | null> {
+  if (!isInteriorTourId(id)) return null
+
   try {
     return await api<InteriorTourDto>("pim", `/interior-tours/public/${id}`, {
       method: "GET",

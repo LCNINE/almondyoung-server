@@ -16,7 +16,6 @@
     "failed": "3D를 불러오지 못했어요. 사진으로 둘러봐 주세요.",
     "start": "3D 둘러보기 시작",
     "photoTab": "사진 {count}",
-    "photoOnlyTab": "사진",
     "prev": "이전 사진",
     "next": "다음 사진",
     "position": "{current} / {total}",

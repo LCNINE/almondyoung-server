@@ -3,7 +3,7 @@ import { getTranslations } from "next-intl/server"
 import LocalizedClientLink from "@/components/shared/localized-client-link"
 import { SiteBreadcrumb } from "@/components/shared/site-breadcrumb"
 import { InteriorTourCard } from "@/domains/interior/components/interior-tour-card"
-import { toInteriorTour } from "@/domains/interior/tours"
+import { buildInteriorListView, toInteriorTour } from "@/domains/interior/tours"
 import {
   listInteriorTourCategories,
   listPublicInteriorTours,
@@ -32,14 +32,14 @@ export default async function InteriorPage({ searchParams }: PageProps) {
   const [{ category }, t, tourDtos, categories] = await Promise.all([
     searchParams,
     getTranslations("interior"),
-    listPublicInteriorTours().catch(() => []),
-    listInteriorTourCategories().catch(() => []),
+    listPublicInteriorTours().catch(() => null),
+    listInteriorTourCategories().catch(() => null),
   ])
-  const allTours = tourDtos.map(toInteriorTour)
-  const tours = category
-    ? allTours.filter((item) => item.categoryId === category)
-    : allTours
-  const filters = allTours.length > 0 ? categories : []
+  const { tours, filters, empty } = buildInteriorListView(
+    tourDtos?.map(toInteriorTour) ?? null,
+    categories,
+    category
+  )
 
   return (
     <div className="container mx-auto max-w-[1280px] px-4 pt-6 pb-16 xl:px-8">
@@ -88,7 +88,7 @@ export default async function InteriorPage({ searchParams }: PageProps) {
         </ul>
       ) : (
         <p className="text-muted-foreground py-20 text-center text-[14px]">
-          {allTours.length > 0 ? t("empty") : t("emptyAll")}
+          {empty === "category" ? t("empty") : t("emptyAll")}
         </p>
       )}
     </div>

@@ -16,7 +16,6 @@
     "failed": "We couldn't load the 3D tour. Please browse the photo instead.",
     "start": "Start 3D tour",
     "photoTab": "Photo {count}",
-    "photoOnlyTab": "Photo",
     "prev": "Previous photo",
     "next": "Next photo",
     "position": "{current} / {total}",

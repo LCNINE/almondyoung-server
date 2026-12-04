@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest"
 import type { InteriorTourDto } from "@/lib/types/dto/interior-tour"
-import { toInteriorTour } from "./tours"
+import {
+  buildInteriorListView,
+  isInteriorTourId,
+  toInteriorTour,
+} from "./tours"
+
+const category = (id: string) => ({
+  id,
+  name: "업종",
+  sortOrder: 0,
+  tourCount: 1,
+})
 
 const dto = (patch: Partial<InteriorTourDto> = {}): InteriorTourDto => ({
   id: "t1",
@@ -49,5 +60,47 @@ describe("toInteriorTour", () => {
     expect(
       toInteriorTour(dto({ contactPhone: "010-0000-0000" })).contact
     ).toEqual({ name: "", phone: "010-0000-0000" })
+  })
+})
+
+describe("buildInteriorListView", () => {
+  const tours = [
+    toInteriorTour(dto({ id: "a", categoryId: "c1" })),
+    toInteriorTour(dto({ id: "b", categoryId: "c2" })),
+  ]
+  const categories = [category("c1"), category("c2")]
+
+  it("shows the all-empty state when the categories call failed", () => {
+    expect(buildInteriorListView(tours, null, undefined)).toEqual({
+      tours: [],
+      filters: [],
+      empty: "all",
+    })
+  })
+
+  it("shows the all-empty state when the tours call failed or is empty", () => {
+    expect(buildInteriorListView(null, categories, undefined).empty).toBe("all")
+    expect(buildInteriorListView([], categories, "c1").empty).toBe("all")
+  })
+
+  it("filters by category and keeps the chips", () => {
+    const view = buildInteriorListView(tours, categories, "c2")
+
+    expect(view.tours.map((item) => item.id)).toEqual(["b"])
+    expect(view.filters).toHaveLength(2)
+    expect(view.empty).toBeNull()
+  })
+
+  it("shows the category-empty state for a category with no tours", () => {
+    expect(buildInteriorListView(tours, categories, "c9").empty).toBe(
+      "category"
+    )
+  })
+})
+
+describe("isInteriorTourId", () => {
+  it("accepts a uuid and rejects an old slug", () => {
+    expect(isInteriorTourId("0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b")).toBe(true)
+    expect(isInteriorTourId("nail-atelier")).toBe(false)
   })
 })
