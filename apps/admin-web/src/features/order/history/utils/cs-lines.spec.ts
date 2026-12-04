@@ -92,4 +92,14 @@ describe('C/S상태 줄', () => {
     expect(texts(row(records, box('s2')))).toEqual([]);
     expect(texts(row(records, { box: null }))).toEqual(['-배송지수정처리완료']);
   });
+
+  it('송장변경은 한 줄로 보이고, 바뀐 번호는 마우스를 올렸을 때 보인다', () => {
+    const records = [
+      record({ type: 'waybill_change', note: '4123 → 5678 (합포장)' }),
+    ];
+    const [line] = csLinesOf(row(records), row(records), false);
+
+    expect(line.text).toBe('-송장변경처리완료');
+    expect(line.note).toBe('4123 → 5678 (합포장)');
+  });
 });
