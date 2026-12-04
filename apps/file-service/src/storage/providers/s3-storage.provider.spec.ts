@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
-import { S3StorageProvider } from './s3-storage.provider';
+import { PutObjectCommand } from '@aws-sdk/client-s3';
+import { PUBLIC_FILE_CACHE_CONTROL, S3StorageProvider } from './s3-storage.provider';
 
 // getSignedUrl 은 네트워크 없이 서명만 계산하므로 더미 자격증명으로 실 서명을 검증한다.
 describe('S3StorageProvider', () => {
@@ -42,7 +43,10 @@ describe('S3StorageProvider', () => {
       const params = new URL(result.uploadUrl).searchParams;
       expect(params.get('x-amz-acl')).toBe('public-read');
       expect(params.get('X-Amz-Signature')).toBeTruthy();
-      expect(result.headers).toEqual({ 'Content-Type': 'image/webp' });
+      expect(result.headers).toEqual({
+        'Content-Type': 'image/webp',
+        'Cache-Control': PUBLIC_FILE_CACHE_CONTROL,
+      });
       expect(result.uploadUrl).toContain('public-bucket');
       expect(result.fileUrl).toBe(
         'https://public-bucket.s3.ap-northeast-2.amazonaws.com/banners/images/2026/08/f1.webp',
@@ -75,6 +79,52 @@ describe('S3StorageProvider', () => {
 
       const params = new URL(result.uploadUrl).searchParams;
       expect([...params.keys()].filter((k) => k.toLowerCase().includes('checksum'))).toEqual([]);
+    });
+  });
+
+  describe('공개 파일 장기 캐시', () => {
+    it('PUBLIC_FILE_CACHE_CONTROL 은 1년 immutable 이다', () => {
+      expect(PUBLIC_FILE_CACHE_CONTROL).toBe('public, max-age=31536000, immutable');
+    });
+
+    it('Cache-Control 헤더는 공개에만 실리고 서명(SignedHeaders=host)은 그대로다', async () => {
+      const publicResult = await provider.createDirectUpload({
+        bucket: 'public-bucket',
+        key: 'interior/photos/2026/12/p1.webp',
+        contentType: 'image/webp',
+        isPublic: true,
+        expiresIn: 600,
+      });
+      const privateResult = await provider.createDirectUpload({
+        bucket: 'private-bucket',
+        key: 'library/digital-assets/2026/12/p2.zip',
+        contentType: 'application/zip',
+        isPublic: false,
+        expiresIn: 600,
+      });
+
+      expect(signedHeadersOf(publicResult.uploadUrl)).toBe('host');
+      expect(signedHeadersOf(privateResult.uploadUrl)).toBe('host');
+      expect(privateResult.headers).not.toHaveProperty('Cache-Control');
+    });
+
+    it.each([
+      [true, PUBLIC_FILE_CACHE_CONTROL],
+      [false, undefined],
+    ])('프록시 업로드 isPublic=%s 는 CacheControl=%s 로 올린다', async (isPublic, expected) => {
+      const send = jest.fn().mockResolvedValue({ ETag: 'etag' });
+      (provider as unknown as { s3Client: { send: jest.Mock } }).s3Client = { send };
+
+      await provider.upload({
+        bucket: 'any-bucket',
+        key: 'interior/photos/2026/12/p3.webp',
+        buffer: Buffer.from('x'),
+        contentType: 'image/webp',
+        isPublic,
+      });
+
+      const command = send.mock.calls[0][0] as PutObjectCommand;
+      expect(command.input.CacheControl).toBe(expected);
     });
   });
 

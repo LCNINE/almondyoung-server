@@ -26,6 +26,8 @@ import {
   StorageError,
 } from '../storage-provider.interface';
 
+export const PUBLIC_FILE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+
 @Injectable()
 export class S3StorageProvider
   implements StorageUploadPort, StorageDeletePort, StorageSignedUrlPort, StorageDirectUploadPort
@@ -91,6 +93,7 @@ export class S3StorageProvider
 
       if (isPublic) {
         commandParams.ACL = 'public-read';
+        commandParams.CacheControl = PUBLIC_FILE_CACHE_CONTROL;
       }
 
       const command = new PutObjectCommand(commandParams);
@@ -180,7 +183,7 @@ export class S3StorageProvider
         Bucket: bucket,
         Key: request.key,
         ContentType: request.contentType,
-        ...(request.isPublic ? { ACL: 'public-read' as const } : {}),
+        ...(request.isPublic ? { ACL: 'public-read' as const, CacheControl: PUBLIC_FILE_CACHE_CONTROL } : {}),
       });
 
       const uploadUrl = await getSignedUrl(this.presignClient, command, {
@@ -189,6 +192,7 @@ export class S3StorageProvider
 
       const headers: Record<string, string> = {
         'Content-Type': request.contentType,
+        ...(request.isPublic ? { 'Cache-Control': PUBLIC_FILE_CACHE_CONTROL } : {}),
       };
 
       return {
