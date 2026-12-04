@@ -1221,7 +1221,7 @@ function normalizeCarrierCode(raw: string | null | undefined): string {
   return CARRIER_CODE_ALIASES[trimmed] ?? CARRIER_CODE_ALIASES[upper] ?? trimmed;
 }
 
-function buildTrackingUrl(carrier: string, trackingNo: string): string | null {
+export function buildTrackingUrl(carrier: string, trackingNo: string): string | null {
   switch (carrier) {
     case 'CJ':
       return `https://www.cjlogistics.com/ko/tool/parcel/tracking?gnbInvcNo=${trackingNo}`;

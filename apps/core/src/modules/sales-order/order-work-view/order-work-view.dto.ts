@@ -117,6 +117,13 @@ export class OrderCsRecordDto {
   note?: string | null;
 }
 
+export class OrderUploadedWaybillDto {
+  @ApiProperty({ enum: carrierEnum.enumValues }) carrier: (typeof carrierEnum.enumValues)[number];
+  @ApiProperty() trackingNo: string;
+  @ApiProperty({ type: String, nullable: true, description: '택배사 조회 화면 주소. 모르는 택배사면 null' })
+  trackingUrl: string | null;
+}
+
 export class OrderWorkViewOrderDto {
   @ApiProperty() salesOrderId: string;
   @ApiProperty({ type: String, nullable: true, description: '수기 주문 판매처 이름' }) manualVendorName: string | null;
@@ -126,6 +133,8 @@ export class OrderWorkViewOrderDto {
   @ApiProperty({ type: [OrderWorkViewLineDto] }) lines: OrderWorkViewLineDto[];
   @ApiProperty({ type: [OrderWorkViewBoxDto] }) boxes: OrderWorkViewBoxDto[];
   @ApiProperty({ type: [OrderCsRecordDto] }) csRecords: OrderCsRecordDto[];
+  @ApiProperty({ type: [OrderUploadedWaybillDto], description: '송장번호 업로드로 올린 송장' })
+  uploadedWaybills: OrderUploadedWaybillDto[];
 }
 
 export class OrderWorkViewResponseDto {
