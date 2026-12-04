@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronUp } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   Dialog,
@@ -43,12 +43,14 @@ export function CategoriesDialog({ open, categories, onOpenChange }: Props) {
   );
 }
 
-function CategoriesForm({
+export function CategoriesForm({
   categories,
   onClose,
+  backLabel,
 }: {
   categories: InteriorTourCategoryDto[];
   onClose: () => void;
+  backLabel?: string;
 }) {
   const saveMutation = useSaveInteriorTourCategories();
   const [rows, setRows] = useState<Row[]>(() => rowsFrom(categories));
@@ -129,7 +131,19 @@ function CategoriesForm({
   return (
     <>
       <DialogHeader className="shrink-0 border-b px-6 py-5">
-        <DialogTitle>업종 관리</DialogTitle>
+        <DialogTitle className="flex items-center gap-1.5">
+          {backLabel && (
+            <button
+              type="button"
+              aria-label={backLabel}
+              onClick={onClose}
+              className="hover:bg-accent -ml-1.5 flex size-7 items-center justify-center rounded-md"
+            >
+              <ChevronLeft className="size-4" />
+            </button>
+          )}
+          업종 관리
+        </DialogTitle>
         <DialogDescription>
           스토어프론트 인테리어 목록 위 필터에 이 순서대로 보입니다.
         </DialogDescription>
@@ -208,7 +222,7 @@ function CategoriesForm({
           취소
         </Button>
         <Button onClick={save} disabled={saveMutation.isPending}>
-          저장
+          {backLabel ? '저장하고 돌아가기' : '저장'}
         </Button>
       </DialogFooter>
     </>

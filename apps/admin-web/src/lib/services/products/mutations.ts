@@ -30,6 +30,7 @@ import type {
   CreateInteriorTourDto,
   UpdateInteriorTourDto,
   SaveInteriorTourCategoriesDto,
+  SaveInteriorTourContactDto,
   CreateTopNoticeDto,
   UpdateTopNoticeDto,
   CreateTagGroupDto,
@@ -1290,6 +1291,7 @@ useDeleteSitePopup.permission = ['marketing.display.write'] as const satisfies P
 const invalidateInteriorTours = (queryClient: ReturnType<typeof useQueryClient>) => {
   queryClient.invalidateQueries({ queryKey: productQueryKeys.interiorTours });
   queryClient.invalidateQueries({ queryKey: productQueryKeys.interiorTourCategories });
+  queryClient.invalidateQueries({ queryKey: productQueryKeys.interiorTourContacts });
 };
 
 export const useCreateInteriorTour = () => {
@@ -1342,6 +1344,27 @@ export const useSaveInteriorTourCategories = () => {
   });
 };
 useSaveInteriorTourCategories.permission = ['marketing.interior.write'] as const satisfies PermissionRequirement;
+
+export const useCreateInteriorTourContact = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (dto: SaveInteriorTourContactDto) => products.interiorTours.createContact(dto),
+    onSuccess: () => invalidateInteriorTours(queryClient),
+  });
+};
+useCreateInteriorTourContact.permission = ['marketing.interior.write'] as const satisfies PermissionRequirement;
+
+export const useUpdateInteriorTourContact = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, dto }: { id: string; dto: SaveInteriorTourContactDto }) =>
+      products.interiorTours.updateContact(id, dto),
+    onSuccess: () => invalidateInteriorTours(queryClient),
+  });
+};
+useUpdateInteriorTourContact.permission = ['marketing.interior.write'] as const satisfies PermissionRequirement;
 
 // ===== 상단 공지 띠 뮤테이션 =====
 

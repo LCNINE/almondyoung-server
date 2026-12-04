@@ -1408,11 +1408,24 @@ export interface InteriorTourDto {
   modelFileId: string | null;
   modelFileName: string | null;
   modelSizeBytes: number | null;
+  contactId: string | null;
   contactName: string | null;
   contactPhone: string | null;
   isPublished: boolean;
   sortOrder: number;
   updatedAt: string;
+}
+
+export interface InteriorTourContactDto {
+  id: string;
+  name: string;
+  phone: string;
+  tourCount: number;
+}
+
+export interface SaveInteriorTourContactDto {
+  name: string;
+  phone: string;
 }
 
 export interface InteriorTourCategoryDto {
@@ -1429,8 +1442,7 @@ export interface CreateInteriorTourDto {
   modelFileId?: string | null;
   modelFileName?: string | null;
   modelSizeBytes?: number | null;
-  contactName?: string | null;
-  contactPhone?: string | null;
+  contactId?: string | null;
   isPublished?: boolean;
 }
 
@@ -1441,8 +1453,7 @@ export interface UpdateInteriorTourDto {
   modelFileId?: string | null;
   modelFileName?: string | null;
   modelSizeBytes?: number | null;
-  contactName?: string | null;
-  contactPhone?: string | null;
+  contactId?: string | null;
   isPublished?: boolean;
 }
 

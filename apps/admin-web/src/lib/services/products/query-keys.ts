@@ -110,6 +110,7 @@ export const productQueryKeys = {
 
   interiorTours: ['interior-tours'] as const,
   interiorTourCategories: ['interior-tour-categories'] as const,
+  interiorTourContacts: ['interior-tour-contacts'] as const,
 
   topNotices: ['top-notices'] as const,
   topNoticesList: <T extends object>(query: T) =>
