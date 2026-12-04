@@ -27,6 +27,7 @@ import { salesOrderStatusLabel } from './order-status-label';
 import { shownChannelOrderNo } from '@/lib/utils/order-no';
 import { ContactLog } from '@/features/order/stall-board/cs/contact-log';
 import { MemoEditor } from '@/features/order/stall-board/cs/memo-editor';
+import { LinkedCsCasePanel } from './linked-cs-case-panel';
 import {
   emptyContactDraft,
   type ContactDraft,
@@ -419,6 +420,12 @@ export default function CsOrderLookup() {
               }
             />
           </div>
+          <Can anyOf={['cs.inquiry.read']}>
+            <LinkedCsCasePanel
+              orderId={order.id}
+              timeline={order.businessTimeline}
+            />
+          </Can>
         </section>
 
         {target.kind === 'unmatched' && (

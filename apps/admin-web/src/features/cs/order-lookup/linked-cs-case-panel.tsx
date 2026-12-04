@@ -1,0 +1,79 @@
+'use client';
+
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import type { SalesOrderBusinessTimelineItemDto } from '@/lib/types/dto/orders';
+import { getCsCaseBrief } from './cs-case.client';
+import { linkedCsCaseIds } from './linked-cs-cases';
+
+const statusLabel = {
+  open: '처리 중',
+  pending: '대기',
+  closed: '완료',
+} as const;
+
+export function LinkedCsCasePanel({
+  orderId,
+  timeline,
+}: {
+  orderId: string;
+  timeline: SalesOrderBusinessTimelineItemDto[] | undefined;
+}) {
+  const caseIds = linkedCsCaseIds(orderId, timeline);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const activeId =
+    selectedId && caseIds.includes(selectedId) ? selectedId : null;
+  const detail = useQuery({
+    queryKey: ['cs', 'case', activeId],
+    queryFn: () => getCsCaseBrief(activeId!),
+    enabled: activeId !== null,
+  });
+
+  return (
+    <section
+      aria-label="연결된 CS 건"
+      className="mt-4 border-t border-gray-100 pt-4"
+    >
+      <h3 className="text-sm font-semibold">연결된 CS 건</h3>
+      {caseIds.length === 0 ? (
+        <p className="mt-1 text-sm text-gray-500">연결된 CS 건이 없습니다.</p>
+      ) : (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {caseIds.map((id, index) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={activeId === id}
+              className="rounded-md border border-gray-300 px-3 py-1 text-sm aria-pressed:border-primary"
+              onClick={() => setSelectedId(id)}
+            >
+              CS 건 {index + 1}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {activeId && detail.isPending && (
+        <p className="mt-2 text-sm text-gray-500">CS 건을 불러오는 중…</p>
+      )}
+      {activeId && detail.isError && (
+        <p role="alert" className="mt-2 text-sm text-red-700">
+          CS 건을 읽지 못했습니다. 다시 확인해 주세요.
+        </p>
+      )}
+      {activeId && detail.data && detail.data.id === activeId && (
+        <div className="mt-3 rounded-md bg-gray-50 p-3 text-sm">
+          <p className="font-medium">{detail.data.subject}</p>
+          <p className="mt-1 text-gray-600">
+            상태: {statusLabel[detail.data.status]}
+          </p>
+          {detail.data.description && (
+            <p className="mt-2 whitespace-pre-wrap break-words">
+              {detail.data.description}
+            </p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
