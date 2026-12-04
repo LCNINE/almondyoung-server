@@ -29,7 +29,14 @@ export class SellmateWaybillReader {
     rows: SellmateWaybillInputRow[],
     tx?: DbTx,
   ): Promise<{ rows: SellmateWaybillJudgedRow[]; counts: SellmateWaybillCounts }> {
-    return this.dbService.run(async (trx) => judgeSellmateWaybillRows(rows, await this.loadFacts(trx, rows)), tx);
+    return this.dbService.run(async (trx) => {
+      const judged = judgeSellmateWaybillRows(rows, await this.loadFacts(rows, trx));
+      const errorsFirst = [...judged.rows].sort(
+        (a, b) => Number(b.verdict === 'error') - Number(a.verdict === 'error'),
+      );
+
+      return { rows: errorsFirst, counts: judged.counts };
+    }, tx);
   }
 
   async listUploads(tx?: DbTx) {
@@ -52,7 +59,7 @@ export class SellmateWaybillReader {
     );
   }
 
-  async loadFacts(trx: DbTx, rows: SellmateWaybillInputRow[]): Promise<SellmateWaybillFacts> {
+  async loadFacts(rows: SellmateWaybillInputRow[], trx: DbTx): Promise<SellmateWaybillFacts> {
     const displayNos = [...new Set(rows.flatMap((row) => extractDisplayOrderNo(row.orderNo) ?? []))];
     const trackingNos = [...new Set(rows.map((row) => row.trackingNo.trim()).filter(Boolean))];
 

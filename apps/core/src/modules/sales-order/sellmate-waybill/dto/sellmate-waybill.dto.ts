@@ -1,7 +1,18 @@
 // 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드)
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsInt, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsInt,
+  IsNotEmpty,
+  IsObject,
+  IsString,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 
 export class SellmateWaybillRowDto {
   @ApiProperty({ description: '엑셀 행 번호', example: 2 })
@@ -28,6 +39,7 @@ export class SellmateWaybillRowDto {
 export class SellmateWaybillUploadDto {
   @ApiProperty({ example: '아몬드영_발송파일_0_20261203_184006.xls' })
   @IsString()
+  @IsNotEmpty()
   @MaxLength(255)
   fileName!: string;
 
@@ -35,6 +47,7 @@ export class SellmateWaybillUploadDto {
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(5000)
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => SellmateWaybillRowDto)
   rows!: SellmateWaybillRowDto[];

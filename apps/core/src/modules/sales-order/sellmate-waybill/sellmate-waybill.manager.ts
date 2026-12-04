@@ -1,6 +1,7 @@
 // 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드)
 import { Injectable } from '@nestjs/common';
 import { DbService, InjectTypedDb } from '@app/db';
+import { sql } from 'drizzle-orm';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { SellmateWaybillReader } from './sellmate-waybill.reader';
 import {
@@ -27,7 +28,9 @@ export class SellmateWaybillManager {
     tx?: DbTx,
   ): Promise<{ uploadId: string; counts: SellmateWaybillCounts }> {
     return this.dbService.run(async (trx) => {
-      const judged = judgeSellmateWaybillRows(rows, await this.reader.loadFacts(trx, rows));
+      // 동시에 적용해도 판정이 앞 적용의 결과를 보고 내리게 한 번에 하나씩
+      await trx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('sellmate_waybill.apply'))`);
+      const judged = judgeSellmateWaybillRows(rows, await this.reader.loadFacts(rows, trx));
       const attach = judged.rows.flatMap((row) =>
         row.verdict === 'attach' && row.salesOrderId && row.carrierCode
           ? [{ salesOrderId: row.salesOrderId, carrier: row.carrierCode, trackingNo: row.trackingNo }]

@@ -87,6 +87,12 @@ describeIfDb('SellmateWaybillManager', () => {
       const second = await manager.apply('발송파일.xls', rows, actor, tx);
 
       expect(second.counts).toMatchObject({ attach: 0, unchanged: 2, error: 1 });
+
+      const [record] = await tx
+        .select()
+        .from(wmsTables.sellmateWaybillUploads)
+        .where(eq(wmsTables.sellmateWaybillUploads.id, second.uploadId));
+      expect(record).toMatchObject({ orderCount: 0, waybillCount: 0, errorCount: 1 });
     });
   });
 

@@ -18,11 +18,10 @@ export class SellmateWaybillService {
 
   async preview(rows: SellmateWaybillInputRow[]): Promise<SellmateWaybillPreviewDto> {
     const { rows: judged, counts } = await this.reader.preview(rows);
-    const errorsFirst = [...judged].sort((a, b) => Number(b.verdict === 'error') - Number(a.verdict === 'error'));
 
     return {
       counts,
-      rows: errorsFirst.map(({ line, orderNo, carrier, trackingNo, verdict, error }) => ({
+      rows: judged.map(({ line, orderNo, carrier, trackingNo, verdict, error }) => ({
         line,
         orderNo,
         carrier,
