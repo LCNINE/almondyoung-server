@@ -32,7 +32,7 @@ import { cn } from '@/lib/utils';
 import { resolvePublicFileUrl } from '@/lib/utils/file-url';
 import { asGlbFile } from '@/features/inventory/sku-field-capture/model-handoff';
 import { glbChecks, inspectGlb, interiorGlbProblem } from '../../glb-inspect';
-import { validateTourForm } from '../../form';
+import { MAX_PHOTOS_MESSAGE, MAX_TOUR_PHOTOS, validateTourForm } from '../../form';
 
 type ModelState = {
   fileId: string;
@@ -127,6 +127,12 @@ function TourForm({
     e.target.value = '';
 
     if (files.length === 0) {
+      return;
+    }
+
+    if (photoFileIds.length + files.length > MAX_TOUR_PHOTOS) {
+      toast.error(MAX_PHOTOS_MESSAGE);
+
       return;
     }
 

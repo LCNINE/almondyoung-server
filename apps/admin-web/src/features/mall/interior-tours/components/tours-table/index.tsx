@@ -281,7 +281,12 @@ export function ToursTable() {
           </Button>
         </Can>
         <Can run={useSaveInteriorTourCategories}>
-          <Button size="sm" variant="outline" onClick={() => setCategoriesOpen(true)}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!categoriesQuery.isSuccess}
+            onClick={() => setCategoriesOpen(true)}
+          >
             업종 관리
           </Button>
         </Can>
@@ -391,7 +396,7 @@ export function ToursTable() {
       />
 
       <CategoriesDialog
-        open={categoriesOpen}
+        open={categoriesOpen && categoriesQuery.isSuccess}
         categories={categories}
         onOpenChange={setCategoriesOpen}
       />

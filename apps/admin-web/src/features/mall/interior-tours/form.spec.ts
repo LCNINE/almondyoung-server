@@ -22,4 +22,11 @@ describe('validateTourForm', () => {
   it('사진이 없으면 에러', () => {
     expect(validateTourForm({ ...valid, photoFileIds: [] }).photos).toBe('사진을 한 장 이상 올리세요.');
   });
+
+  it('사진이 31장이면 에러, 30장은 통과', () => {
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `f${i}`);
+
+    expect(validateTourForm({ ...valid, photoFileIds: ids(31) }).photos).toBe('사진은 30장까지 올릴 수 있습니다.');
+    expect(validateTourForm({ ...valid, photoFileIds: ids(30) }).photos).toBeUndefined();
+  });
 });
