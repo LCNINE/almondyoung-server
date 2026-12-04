@@ -19,7 +19,7 @@ export function parseSellmateShipFile(buf: ArrayBuffer): ParsedShipFile {
       ? XLSX.utils.sheet_to_json<unknown[]>(sheet, {
           header: 1,
           defval: '',
-          raw: false,
+          raw: true,
         })
       : [];
   } catch {
@@ -37,9 +37,9 @@ export function parseSellmateShipFile(buf: ArrayBuffer): ParsedShipFile {
   const rows: SellmateWaybillRow[] = [];
 
   table.slice(1).forEach((cells, index) => {
-    const orderNo = String(cells[orderCol] ?? '').trim();
-    const trackingNo = String(cells[trackingCol] ?? '').trim();
-    const carrier = String(cells[carrierCol] ?? '').trim();
+    const orderNo = cellText(cells[orderCol]);
+    const trackingNo = cellText(cells[trackingCol]);
+    const carrier = cellText(cells[carrierCol]);
     if (!orderNo && !trackingNo) return;
 
     const key = `${orderNo}\u0000${trackingNo}`;
@@ -50,4 +50,12 @@ export function parseSellmateShipFile(buf: ArrayBuffer): ParsedShipFile {
   });
 
   return { ok: true, rows };
+}
+
+/** 숫자 셀은 표시 서식(5.37995E+11, 537995363920.00)이 아니라 값으로 읽는다 */
+function cellText(value: unknown): string {
+  if (typeof value === 'number')
+    return Number.isInteger(value) ? value.toFixed(0) : String(value);
+
+  return String(value ?? '').trim();
 }

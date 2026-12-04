@@ -121,4 +121,28 @@ describe('parseSellmateShipFile', () => {
       message: '셀메이트 발송파일이 아닙니다',
     });
   });
+
+  it('xls 의 숫자 서식 송장번호도 값 그대로 읽는다', () => {
+    const sheet = XLSX.utils.aoa_to_sheet([
+      HEADER,
+      [
+        '20261203-8036',
+        537995363920,
+        '',
+        '아몬드영',
+        '한진택배',
+        'A',
+        '받는분',
+      ],
+    ]);
+    sheet.B2.z = '0.00E+00';
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, sheet, '발송파일');
+
+    const result = parseSellmateShipFile(
+      XLSX.write(book, { type: 'array', bookType: 'biff8' })
+    );
+
+    expect(result.ok && result.rows[0].trackingNo).toBe('537995363920');
+  });
 });

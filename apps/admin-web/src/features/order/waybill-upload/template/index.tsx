@@ -2,7 +2,7 @@
 
 // 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드)
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { FileSpreadsheet } from 'lucide-react';
 import { toast } from 'sonner';
 import { Can } from '@/components/auth/can';
@@ -39,6 +39,8 @@ export default function WaybillUploadTemplate() {
   const [preview, setPreview] = useState<SellmateWaybillPreview | null>(null);
   const [applied, setApplied] = useState<SellmateWaybillApplied | null>(null);
   const [tipOpen, setTipOpen] = useState(false);
+  const tipId = useId();
+  const readSeq = useRef(0);
   const runPreview = usePreviewSellmateWaybills();
   const runApply = useApplySellmateWaybills();
   const uploads = useSellmateWaybillUploads();
@@ -47,9 +49,14 @@ export default function WaybillUploadTemplate() {
   const choose = async (file: File | undefined) => {
     if (!file) return;
 
-    const parsed = parseSellmateShipFile(await file.arrayBuffer());
+    // 고르는 즉시 옛 파일·미리보기를 비워 읽는 동안 옛 파일이 적용되지 않게, 늦게 끝난 옛 읽기는 버린다
+    const seq = ++readSeq.current;
+    setPicked(null);
     setPreview(null);
     setApplied(null);
+
+    const parsed = parseSellmateShipFile(await file.arrayBuffer());
+    if (seq !== readSeq.current) return;
 
     if (!parsed.ok) {
       setPicked(null);
@@ -90,13 +97,14 @@ export default function WaybillUploadTemplate() {
             <button
               type="button"
               aria-label="이 화면 안내"
-              aria-expanded={tipOpen}
+              aria-describedby={tipId}
               onClick={() => setTipOpen((open) => !open)}
               className="size-[18px] cursor-pointer rounded-full border border-gray-300 bg-white p-0 text-xs font-bold leading-4 text-gray-500"
             >
               ?
             </button>
             <span
+              id={tipId}
               role="tooltip"
               className={`${tipOpen ? 'block' : 'hidden'} absolute left-[26px] top-1/2 z-10 -translate-y-1/2 whitespace-nowrap rounded bg-gray-900 px-2 py-1.5 text-xs font-normal text-white group-focus-within:block group-hover:block`}
             >
@@ -189,16 +197,18 @@ export default function WaybillUploadTemplate() {
               <AlertDescription className="flex items-center justify-between gap-3">
                 <span>
                   <span className="font-semibold">
-                    주문 {applied.counts.orders}건에 송장{' '}
-                    {applied.counts.attach + applied.counts.unchanged}개를
-                    붙였습니다.
+                    송장 {applied.counts.attach}개를 새로 붙였습니다.
                   </span>
-                  {applied.counts.error > 0 && (
-                    <span className="ml-2 text-muted-foreground">
-                      오류 {applied.counts.error}건은 빼고 붙였어요. 오류 줄은
-                      아래 미리보기에 남아 있어요.
-                    </span>
-                  )}
+                  <span className="ml-2 text-muted-foreground">
+                    {[
+                      applied.counts.unchanged > 0 &&
+                        `이미 붙어 있던 ${applied.counts.unchanged}개는 건너뛰었어요.`,
+                      applied.counts.error > 0 &&
+                        `오류 ${applied.counts.error}건은 빼고 붙였어요.`,
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  </span>
                 </span>
                 <Link
                   href="/order/history"
