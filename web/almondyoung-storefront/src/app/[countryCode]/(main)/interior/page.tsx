@@ -35,6 +35,7 @@ export default async function InteriorPage({ searchParams }: PageProps) {
     listPublicInteriorTours().catch(() => null),
     listInteriorTourCategories().catch(() => null),
   ])
+
   const { tours, filters, empty } = buildInteriorListView(
     tourDtos?.map(toInteriorTour) ?? null,
     categories,

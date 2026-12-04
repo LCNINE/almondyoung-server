@@ -129,7 +129,9 @@ export function InteriorTourViewer({ tour }: { tour: InteriorTour }) {
   const selectView = (next: View) => {
     setView(next)
 
-    if (next === "photo") setPhase("waiting")
+    if (next === "photo") {
+      setPhase("waiting")
+    }
   }
 
   const copyPhone = () => {

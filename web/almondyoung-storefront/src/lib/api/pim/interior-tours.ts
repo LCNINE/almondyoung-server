@@ -21,7 +21,9 @@ export async function listPublicInteriorTours(): Promise<InteriorTourDto[]> {
 export async function getPublicInteriorTour(
   id: string
 ): Promise<InteriorTourDto | null> {
-  if (!isInteriorTourId(id)) return null
+  if (!isInteriorTourId(id)) {
+    return null
+  }
 
   try {
     return await api<InteriorTourDto>("pim", `/interior-tours/public/${id}`, {
