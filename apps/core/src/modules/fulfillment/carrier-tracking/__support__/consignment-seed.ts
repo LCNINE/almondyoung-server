@@ -131,10 +131,10 @@ export async function boxItemsOf(tx: DbTx, shipmentId: string): Promise<string[]
 }
 
 /**
- * 이미 잠근 상자에서 출고 하나를 되돌린 상태로 바꾸고(송장 무효) 새 출고를 낸다. 실제 되돌림 명령의 재고·예약 처리는
+ * 이미 잠근 상자에서 출고 하나를 되돌린 상태로 바꾼다(송장 무효). 실제 되돌림 명령의 재고·예약 처리는
  * 하지 않는다 — 전달 기록과 겨루는 것은 잠금 순서와 «지금 번호»가 바뀌는 결과뿐이다.
  */
-export async function recallAndRedispatch(tx: DbTx, shipmentId: string, attemptId: string) {
+export async function recall(tx: DbTx, attemptId: string): Promise<void> {
   const [old] = await tx
     .update(wmsTables.dispatchAttempts)
     .set({ status: 'recalled', recalledAt: new Date(), reversalJournalId: await journal(tx) })
@@ -146,5 +146,10 @@ export async function recallAndRedispatch(tx: DbTx, shipmentId: string, attemptI
       .set({ status: 'voided', voidedAt: new Date() })
       .where(eq(wmsTables.waybills.id, old.waybillId));
   }
+}
+
+/** 출고 하나를 되돌리고 새 출고를 낸다 */
+export async function recallAndRedispatch(tx: DbTx, shipmentId: string, attemptId: string) {
+  await recall(tx, attemptId);
   return dispatch(tx, shipmentId, { attemptNo: 2 });
 }

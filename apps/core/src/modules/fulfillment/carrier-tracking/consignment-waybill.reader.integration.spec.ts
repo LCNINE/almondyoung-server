@@ -14,7 +14,7 @@ import { SAME_ORDER_HANDOVER_LIMIT } from './consignment-handover.judge';
 import { ConsignmentHandoverDrizzleStore } from './consignment-handover.store';
 import { ConsignmentHandoverViewReader } from './consignment-handover-view.reader';
 import { ConsignmentWaybillReader } from './consignment-waybill.reader';
-import { consignment, dispatch, recallAndRedispatch, seedBox } from './__support__/consignment-seed';
+import { consignment, dispatch, recall, recallAndRedispatch, seedBox } from './__support__/consignment-seed';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -290,6 +290,79 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
         expect(p2.mixed).toEqual([]);
       });
     });
+
+    it('다시 확인할 상자만 고르면 기간 전체에서 판정이 알림을 붙이는 상자만 쪽으로 나누고, 끄면 전부 준다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, holderId } = await consignment(tx);
+        const plainA = await seedBox(tx, warehouseId, holderId, holderId);
+        await dispatch(tx, plainA.shipmentId, { dispatchedAt: at(1) });
+        const plainB = await seedBox(tx, warehouseId, holderId, holderId);
+        await dispatch(tx, plainB.shipmentId, { dispatchedAt: at(2) });
+        const changed = await reshipped(tx, warehouseId, holderId, at(3), at(4));
+        const recalledOnly = await seedBox(tx, warehouseId, holderId, holderId);
+        await dispatch(tx, recalledOnly.shipmentId, { recalled: true, dispatchedAt: at(5) });
+        const voidedOnly = await seedBox(tx, warehouseId, holderId, holderId);
+        await dispatch(tx, voidedOnly.shipmentId, { waybillStatus: 'voided', dispatchedAt: at(7) });
+        const plainC = await seedBox(tx, warehouseId, holderId, holderId);
+        await dispatch(tx, plainC.shipmentId, { dispatchedAt: at(8) });
+
+        const all = await reader(tx).forHolder(holderId, { ...period, limit: 100, offset: 0 }, tx);
+        const p1 = await reader(tx).forHolder(holderId, { ...period, limit: 2, offset: 0, needsCheck: true }, tx);
+        const p2 = await reader(tx).forHolder(holderId, { ...period, limit: 2, offset: 2, needsCheck: true }, tx);
+
+        expect(all.total).toBe(6);
+        expect(all.needsCheck).toBe(false);
+        expect([p1.total, p2.total]).toEqual([3, 3]);
+        expect(p1.needsCheck).toBe(true);
+        expect([...p1.shipments, ...p2.shipments].map((s) => [s.shipmentId, s.attention])).toEqual([
+          [changed.shipmentId, 'number_changed'],
+          [recalledOnly.shipmentId, 'no_current_number'],
+          [voidedOnly.shipmentId, 'no_current_number'],
+        ]);
+        // 판정하는 상자에서는 판정기와 같은 기준 — 끈 쪽에서 알림이 붙은 상자가 곧 고른 상자다(섞인 상자는 다음 사례)
+        expect(all.shipments.filter((s) => s.attention !== null).map((s) => s.shipmentId)).toEqual(
+          [...p1.shipments, ...p2.shipments].map((s) => s.shipmentId),
+        );
+        expect(p1.rows.map((r) => r.trackingNo)).toEqual([changed.old, changed.cur, expect.any(String)]);
+      });
+    });
+
+    it('다시 확인할 상자만 고르면 섞인 상자도 같은 번호 조건일 때만 섞인 상자로 드러내고, 번호가 그대로면 뺀다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, holderId } = await consignment(tx);
+        const { holderId: otherHolderId } = await seedHolder(tx);
+        const mixedBox = async () => {
+          const own = await seedBox(tx, warehouseId, holderId, holderId);
+          const foreign = await seedBox(tx, warehouseId, otherHolderId, otherHolderId);
+          await tx
+            .update(wmsTables.shipmentLines)
+            .set({ shipmentId: own.shipmentId })
+            .where(eq(wmsTables.shipmentLines.id, foreign.lineId));
+          return own.shipmentId;
+        };
+        const mixedChanged = await mixedBox();
+        await dispatch(tx, mixedChanged, { recalled: true, dispatchedAt: at(1) });
+        await dispatch(tx, mixedChanged, { attemptNo: 2, dispatchedAt: at(2) });
+        const mixedPlain = await mixedBox();
+        await dispatch(tx, mixedPlain, { dispatchedAt: at(3) });
+        const plain = await seedBox(tx, warehouseId, holderId, holderId);
+        await dispatch(tx, plain.shipmentId, { dispatchedAt: at(4) });
+
+        const all = await reader(tx).forHolder(holderId, { ...period, limit: 100, offset: 0 }, tx);
+        const checked = await reader(tx).forHolder(
+          holderId,
+          { ...period, limit: 100, offset: 0, needsCheck: true },
+          tx,
+        );
+
+        expect(all.total).toBe(3);
+        expect(all.mixed.map((m) => m.shipmentId)).toEqual([mixedChanged, mixedPlain]);
+        expect(checked.total).toBe(1);
+        expect(checked.mixed).toEqual([{ shipmentId: mixedChanged, reason: 'mixed_holder' }]);
+        expect(checked.shipments).toEqual([]);
+        expect(checked.rows).toEqual([]);
+      });
+    });
   });
 
   describe('전달 기록 — 잠근 뒤 다시 판정', () => {
@@ -443,6 +516,26 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
       });
     });
 
+    it('앞선 기록은 그 출고의 담당자마다 가장 늦은 한 줄만 읽는다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, holderId } = await consignment(tx);
+        const box = await seedBox(tx, warehouseId, holderId, holderId);
+        const now = await dispatch(tx, box.shipmentId);
+        const other = { id: randomUUID(), roles: [] };
+        const record = (who: typeof actor, at: string) =>
+          manager(tx).record({ holderId, dispatchAttemptIds: [now.attemptId] }, `k-${randomUUID()}`, who, new Date(at));
+        await record(actor, '2026-01-05T01:00:00Z');
+        await record(actor, '2026-01-05T02:00:00Z');
+        await record(other, '2026-01-05T01:30:00Z');
+        const result = await record(other, '2026-01-05T03:00:00Z');
+        expect(result.previouslyRecorded).toEqual([
+          { dispatchAttemptId: now.attemptId, recordedBy: other.id, handedOverAt: '2026-01-05T01:30:00.000Z' },
+          { dispatchAttemptId: now.attemptId, recordedBy: actor.id, handedOverAt: '2026-01-05T02:00:00.000Z' },
+        ]);
+        expect(await savedFor(tx, [box.shipmentId])).toHaveLength(4);
+      });
+    });
+
     it('조회 응답: 옛 번호만 알렸으면 정정 필요, 지금 번호까지 알리면 알림으로 바뀐다', async () => {
       await inRollbackTx(db, async (tx) => {
         const { warehouseId, holderId } = await consignment(tx);
@@ -479,6 +572,41 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
             recordedBy: actor.id,
           },
         });
+      });
+    });
+
+    it('조회 응답: 알린 번호를 되돌리고 아직 다시 출고하지 않았으면 무효라고 보이고, 다시 출고하면 정정 필요로 바뀐다', async () => {
+      await inRollbackTx(db, async (tx) => {
+        const { warehouseId, holderId } = await consignment(tx);
+        const box = await seedBox(tx, warehouseId, holderId, holderId);
+        const old = await dispatch(tx, box.shipmentId, { dispatchedAt: new Date(Date.now() - 2 * HOUR) });
+        const at = new Date('2026-01-05T03:00:00Z');
+        await manager(tx).record({ holderId, dispatchAttemptIds: [old.attemptId] }, `k-${randomUUID()}`, actor, at);
+        const handedOld = {
+          dispatchAttemptId: old.attemptId,
+          trackingNo: old.trackingNo,
+          handedOverAt: at,
+          recordedBy: actor.id,
+        };
+
+        await recall(tx, old.attemptId);
+        const recalled = await reader(tx).forHolder(holderId, recent(), tx);
+        expect(recalled.shipments).toHaveLength(1);
+        expect(recalled.shipments[0]).toMatchObject({
+          handoverDispatchAttemptId: null,
+          attention: 'no_current_number',
+        });
+        expect(recalled.shipments[0].handover).toEqual({ state: 'handed_number_invalid', lastOld: handedOld });
+        // 무효가 된 번호로는 다시 기록할 수 없다 — 아무것도 남지 않는다
+        await expect(
+          manager(tx).record({ holderId, dispatchAttemptIds: [old.attemptId] }, `k-${randomUUID()}`, actor, new Date()),
+        ).rejects.toBeInstanceOf(ConsignmentHandoverStaleError);
+        expect(await savedFor(tx, [box.shipmentId])).toHaveLength(1);
+
+        const now = await dispatch(tx, box.shipmentId, { attemptNo: 2 });
+        const redispatched = await reader(tx).forHolder(holderId, recent(), tx);
+        expect(redispatched.shipments[0].handoverDispatchAttemptId).toBe(now.attemptId);
+        expect(redispatched.shipments[0].handover).toEqual({ state: 'correction_needed', lastOld: handedOld });
       });
     });
 
