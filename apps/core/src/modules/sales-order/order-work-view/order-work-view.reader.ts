@@ -129,6 +129,7 @@ export class OrderWorkViewReader {
               shipmentIds: record.shipmentIds,
               at: record.at,
               actorId: record.actorId,
+              note: record.note ?? null,
             })),
           },
         ];

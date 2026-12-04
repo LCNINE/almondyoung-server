@@ -68,7 +68,8 @@ export type CsRecordType =
   | 'cancel_after'
   | 'soldout'
   | 'return'
-  | 'exchange';
+  | 'exchange'
+  | 'waybill_change';
 
 export interface CsRecord {
   key: string;
@@ -80,6 +81,8 @@ export interface CsRecord {
   shipmentIds: string[] | null;
   at: string;
   actorId: string | null;
+  /** 송장변경이면 옛 번호 → 새 번호. 옛 응답엔 없다 */
+  note?: string | null;
 }
 
 export interface OrderWork {
