@@ -8,12 +8,14 @@ import type { InteriorTour } from "@/domains/interior/tours"
 
 interface InteriorTourCardProps {
   tour: InteriorTour
+  areaLabel: string | null
   ctaLabel: string
   priority: boolean
 }
 
 export function InteriorTourCard({
   tour,
+  areaLabel,
   ctaLabel,
   priority,
 }: InteriorTourCardProps) {
@@ -59,7 +61,7 @@ export function InteriorTourCard({
           {tour.name}
         </p>
         <p className="text-muted-foreground mt-0.5 text-[12px] md:text-[13px]">
-          {tour.categoryName}
+          {areaLabel ? `${tour.categoryName} · ${areaLabel}` : tour.categoryName}
         </p>
       </div>
     </LocalizedClientLink>

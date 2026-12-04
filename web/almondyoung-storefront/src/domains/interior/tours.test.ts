@@ -3,6 +3,7 @@ import type { InteriorTourDto } from "@/lib/types/dto/interior-tour"
 import {
   buildInteriorListView,
   isInteriorTourId,
+  toAreaBand,
   toInteriorTour,
 } from "./tours"
 
@@ -22,6 +23,7 @@ const dto = (patch: Partial<InteriorTourDto> = {}): InteriorTourDto => ({
   modelFileId: null,
   contactName: null,
   contactPhone: null,
+  areaBand: null,
   ...patch,
 })
 
@@ -65,36 +67,67 @@ describe("toInteriorTour", () => {
 
 describe("buildInteriorListView", () => {
   const tours = [
-    toInteriorTour(dto({ id: "a", categoryId: "c1" })),
-    toInteriorTour(dto({ id: "b", categoryId: "c2" })),
+    toInteriorTour(dto({ id: "a", categoryId: "c1", areaBand: "11_15" })),
+    toInteriorTour(dto({ id: "b", categoryId: "c2", areaBand: "11_15" })),
+    toInteriorTour(dto({ id: "c", categoryId: "c2", areaBand: "OVER_30" })),
+    toInteriorTour(dto({ id: "d", categoryId: "c2" })),
   ]
   const categories = [category("c1"), category("c2")]
+  const count = (items: { id: string; count: number }[], id: string) =>
+    items.find((item) => item.id === id)?.count
 
   it("shows the all-empty state when the categories call failed", () => {
-    expect(buildInteriorListView(tours, null, undefined)).toEqual({
-      tours: [],
-      filters: [],
-      empty: "all",
-    })
+    expect(buildInteriorListView(tours, null, {}).empty).toBe("all")
   })
 
   it("shows the all-empty state when the tours call failed or is empty", () => {
-    expect(buildInteriorListView(null, categories, undefined).empty).toBe("all")
-    expect(buildInteriorListView([], categories, "c1").empty).toBe("all")
+    expect(buildInteriorListView(null, categories, {}).empty).toBe("all")
+    expect(buildInteriorListView([], categories, { categoryId: "c1" }).empty).toBe(
+      "all"
+    )
   })
 
-  it("filters by category and keeps the chips", () => {
-    const view = buildInteriorListView(tours, categories, "c2")
+  it("shows every tour, including ones without an area band, when nothing is picked", () => {
+    const view = buildInteriorListView(tours, categories, {})
+
+    expect(view.tours).toHaveLength(4)
+    expect(view.total).toBe(4)
+    expect(count(view.categories, "c2")).toBe(3)
+    expect(count(view.areaBands, "11_15")).toBe(2)
+  })
+
+  it("filters by category and area band together", () => {
+    const view = buildInteriorListView(tours, categories, {
+      categoryId: "c2",
+      areaBand: "11_15",
+    })
 
     expect(view.tours.map((item) => item.id)).toEqual(["b"])
-    expect(view.filters).toHaveLength(2)
     expect(view.empty).toBeNull()
   })
 
-  it("shows the category-empty state for a category with no tours", () => {
-    expect(buildInteriorListView(tours, categories, "c9").empty).toBe(
-      "category"
-    )
+  it("counts categories within the picked area band and bands within the picked category", () => {
+    const byArea = buildInteriorListView(tours, categories, { areaBand: "OVER_30" })
+    const byCategory = buildInteriorListView(tours, categories, { categoryId: "c1" })
+
+    expect(count(byArea.categories, "c1")).toBe(0)
+    expect(count(byArea.categories, "c2")).toBe(1)
+    expect(count(byCategory.areaBands, "11_15")).toBe(1)
+    expect(count(byCategory.areaBands, "OVER_30")).toBe(0)
+  })
+
+  it("shows the filtered-empty state when nothing matches", () => {
+    expect(
+      buildInteriorListView(tours, categories, { categoryId: "c9" }).empty
+    ).toBe("filtered")
+  })
+})
+
+describe("toAreaBand", () => {
+  it("keeps a known band and drops anything else", () => {
+    expect(toAreaBand("16_20")).toBe("16_20")
+    expect(toAreaBand("12")).toBeUndefined()
+    expect(toAreaBand(undefined)).toBeUndefined()
   })
 })
 
