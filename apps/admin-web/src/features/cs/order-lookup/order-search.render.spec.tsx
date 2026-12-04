@@ -192,3 +192,94 @@ it('CS 상세에서 주문내역의 조건부 조치와 반품 진행 내역으�
   ).toBeTruthy();
   expect(screen.queryByText('내부 주문 ID')).toBeNull();
 });
+
+it('같은 상품의 두 줄 중 URL의 실제 라인 ID 한 줄만 강조한다', async () => {
+  mockSearchParams = 'orderId=so-1&lineId=line-b';
+  mockGetSalesOrder.mockResolvedValue({
+    id: 'so-1',
+    displayOrderNo: '1001',
+    channelOrderId: 'order_123',
+    orderDate: '2026-11-27T03:00:00.000Z',
+    salesChannel: 'medusa',
+    status: 'confirmed',
+    shippingAddress: '{}',
+    lines: [
+      {
+        id: 'line-a',
+        variantId: 'same',
+        productName: '같은 상품',
+        quantity: 1,
+      },
+      {
+        id: 'line-b',
+        variantId: 'same',
+        productName: '같은 상품',
+        quantity: 2,
+      },
+    ],
+    fulfillmentOrder: null,
+  });
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup />
+    </QueryClientProvider>
+  );
+
+  await screen.findByRole('status');
+  const selected = view.container.querySelectorAll(
+    '[data-cs-target-line="true"]'
+  );
+
+  expect(selected).toHaveLength(1);
+  expect(selected[0].textContent).toContain('2');
+});
+
+it('다른 주문의 라인 ID는 고르지 않고 내부 ID도 오류 화면에 보이지 않는다', async () => {
+  mockSearchParams = 'orderId=so-1&lineId=other-order-line';
+  mockGetSalesOrder.mockResolvedValue({
+    id: 'so-1',
+    channelOrderId: 'order_123',
+    salesChannel: 'medusa',
+    status: 'confirmed',
+    shippingAddress: '{}',
+    lines: [
+      { id: 'line-a', variantId: 'same', productName: '상품', quantity: 1 },
+    ],
+    fulfillmentOrder: null,
+  });
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup />
+    </QueryClientProvider>
+  );
+
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    '확인하지 못했습니다'
+  );
+  expect(
+    view.container.querySelector('[data-cs-target-line="true"]')
+  ).toBeNull();
+  expect(view.container.textContent).not.toContain('other-order-line');
+
+  mockSearchParams = 'orderId=wrong-order';
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup />
+    </QueryClientProvider>
+  );
+
+  expect(
+    await screen.findByText(
+      '주문을 찾을 수 없습니다. 주문번호를 다시 확인해 주세요.'
+    )
+  ).toBeTruthy();
+  expect(view.container.textContent).not.toContain('wrong-order');
+});
