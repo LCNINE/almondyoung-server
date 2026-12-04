@@ -4,6 +4,7 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  CopyObjectCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
@@ -22,9 +23,12 @@ import {
   DirectUploadResult,
   HeadObjectRequest,
   HeadObjectResult,
+  SetPublicCacheControlRequest,
   StorageProviderType,
   StorageError,
 } from '../storage-provider.interface';
+
+export const PUBLIC_FILE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
 @Injectable()
 export class S3StorageProvider
@@ -91,6 +95,7 @@ export class S3StorageProvider
 
       if (isPublic) {
         commandParams.ACL = 'public-read';
+        commandParams.CacheControl = PUBLIC_FILE_CACHE_CONTROL;
       }
 
       const command = new PutObjectCommand(commandParams);
@@ -211,6 +216,7 @@ export class S3StorageProvider
       return {
         size: response.ContentLength ?? 0,
         contentType: response.ContentType,
+        metadata: response.Metadata,
       };
     } catch (error) {
       // 미존재는 정상 흐름(업로드 전 confirm) — 에러로 던지지 않는다
@@ -220,5 +226,22 @@ export class S3StorageProvider
       this.logger.error(`S3 head object failed: ${error.message}`);
       throw new StorageError('S3_HEAD_FAILED', error.message);
     }
+  }
+
+  async setPublicCacheControl(request: SetPublicCacheControlRequest): Promise<void> {
+    const bucket = this.requireBucket(request.bucket);
+
+    await this.s3Client.send(
+      new CopyObjectCommand({
+        Bucket: bucket,
+        Key: request.key,
+        CopySource: `${bucket}/${encodeURIComponent(request.key).replace(/%2F/g, '/')}`,
+        MetadataDirective: 'REPLACE',
+        CacheControl: PUBLIC_FILE_CACHE_CONTROL,
+        ACL: 'public-read',
+        ContentType: request.contentType,
+        Metadata: request.metadata,
+      }),
+    );
   }
 }

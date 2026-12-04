@@ -158,6 +158,7 @@ export const SCREEN_ACCESS: Readonly<Record<string, ScreenAccess>> = {
   '/mall/marketing/time-sale/[id]/edit': any('marketing.promotion.write'),
   '/mall/marketing/events': any('marketing.promotion.read'),
   '/mall/shop-listings': any('cs.review.read'),
+  '/mall/interior-tours': any('marketing.interior.read'),
   '/mall/shop-listings/new': any('marketing.shop_listing.write'),
   '/mall/almond-templates': any('marketing.almond_template.read'),
   '/mall/almond-templates/[id]/publish': any('marketing.almond_template.publish'),

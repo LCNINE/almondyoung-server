@@ -1,0 +1,32 @@
+{
+  "title": "サロンインテリア",
+  "subtitle": "タップして空間の中を見て回れます。",
+  "filterLabel": "業種",
+  "cta": "3Dで見る",
+  "empty": "この業種の空間はまだありません。",
+  "viewer": {
+    "back": "一覧に戻る",
+    "viewLabel": "表示",
+    "tabs": {
+      "tour": "3D"
+    },
+    "loading": "空間を読み込んでいます",
+    "slow": "通信が遅いため、もう少しかかっています",
+    "lightNotice": "3Dはデータを多く使います。準備ができたらタップしてください。",
+    "failed": "3Dを読み込めませんでした。写真でご覧ください。",
+    "start": "3Dツアーを始める",
+    "photoTab": "写真 {count}",
+    "prev": "前の写真",
+    "next": "次の写真",
+    "position": "{current} / {total}",
+    "callNamed": "{name}に電話で相談",
+    "call": "電話で相談",
+    "callHint": "つながらない場合はメッセージを残してください",
+    "contactTitle": "お問い合わせ",
+    "copyNumber": "番号をコピー",
+    "sendText": "メッセージを送る",
+    "copied": "番号をコピーしました"
+  },
+  "all": "すべて",
+  "emptyAll": "まもなくインテリア空間をご紹介します。"
+}

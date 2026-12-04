@@ -27,6 +27,9 @@ import type {
   UpdateNoticeDto,
   CreateSitePopupDto,
   UpdateSitePopupDto,
+  CreateInteriorTourDto,
+  UpdateInteriorTourDto,
+  SaveInteriorTourCategoriesDto,
   CreateTopNoticeDto,
   UpdateTopNoticeDto,
   CreateTagGroupDto,
@@ -1282,10 +1285,69 @@ export const useDeleteSitePopup = () => {
 };
 useDeleteSitePopup.permission = ['marketing.display.write'] as const satisfies PermissionRequirement;
 
+// ===== 인테리어 투어 뮤테이션 =====
+
+const invalidateInteriorTours = (queryClient: ReturnType<typeof useQueryClient>) => {
+  queryClient.invalidateQueries({ queryKey: productQueryKeys.interiorTours });
+  queryClient.invalidateQueries({ queryKey: productQueryKeys.interiorTourCategories });
+};
+
+export const useCreateInteriorTour = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (dto: CreateInteriorTourDto) => products.interiorTours.create(dto),
+    onSuccess: () => invalidateInteriorTours(queryClient),
+  });
+};
+useCreateInteriorTour.permission = ['marketing.interior.write'] as const satisfies PermissionRequirement;
+
+export const useUpdateInteriorTour = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, dto }: { id: string; dto: UpdateInteriorTourDto }) =>
+      products.interiorTours.update(id, dto),
+    onSuccess: () => invalidateInteriorTours(queryClient),
+  });
+};
+useUpdateInteriorTour.permission = ['marketing.interior.write'] as const satisfies PermissionRequirement;
+
+export const useDeleteInteriorTour = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => products.interiorTours.remove(id),
+    onSuccess: () => invalidateInteriorTours(queryClient),
+  });
+};
+useDeleteInteriorTour.permission = ['marketing.interior.write'] as const satisfies PermissionRequirement;
+
+export const useReorderInteriorTours = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (ids: string[]) => products.interiorTours.reorder(ids),
+    onSuccess: () => invalidateInteriorTours(queryClient),
+  });
+};
+useReorderInteriorTours.permission = ['marketing.interior.write'] as const satisfies PermissionRequirement;
+
+export const useSaveInteriorTourCategories = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (dto: SaveInteriorTourCategoriesDto) => products.interiorTours.saveCategories(dto),
+    onSuccess: () => invalidateInteriorTours(queryClient),
+  });
+};
+useSaveInteriorTourCategories.permission = ['marketing.interior.write'] as const satisfies PermissionRequirement;
+
 // ===== 상단 공지 띠 뮤테이션 =====
 
 export const useCreateTopNotice = () => {
   const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: (dto: CreateTopNoticeDto) => products.topNotices.create(dto),
     onSuccess: () => {
@@ -1297,6 +1359,7 @@ useCreateTopNotice.permission = ['marketing.display.write'] as const satisfies P
 
 export const useUpdateTopNotice = () => {
   const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: ({ id, dto }: { id: string; dto: UpdateTopNoticeDto }) =>
       products.topNotices.update(id, dto),
@@ -1309,6 +1372,7 @@ useUpdateTopNotice.permission = ['marketing.display.write'] as const satisfies P
 
 export const useDeleteTopNotice = () => {
   const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: (id: string) => products.topNotices.remove(id),
     onSuccess: () => {

@@ -1,0 +1,109 @@
+import { ArgumentMetadata, BadRequestException } from '@nestjs/common';
+import { createGlobalValidationPipe } from '../../../../../platform/http/validation-pipe';
+import { CreateInteriorTourDto, UpdateInteriorTourDto } from './index';
+
+const pipe = createGlobalValidationPipe();
+
+const UUID_A = '0198a000-0000-7000-8000-000000000001';
+const UUID_B = '0198a000-0000-7000-8000-000000000002';
+
+async function transform<T>(value: unknown, metatype: ArgumentMetadata['metatype']) {
+  return (await pipe.transform(value, { type: 'body', metatype, data: '' })) as T;
+}
+
+function uuids(count: number): string[] {
+  return Array.from({ length: count }, (_, i) => `0198a000-0000-7000-8000-${String(i).padStart(12, '0')}`);
+}
+
+const valid = { name: '매장', categoryId: UUID_A, photoFileIds: [UUID_B] };
+
+describe('CreateInteriorTourDto', () => {
+  it('최소 입력을 받는다', async () => {
+    const dto = await transform<CreateInteriorTourDto>(valid, CreateInteriorTourDto);
+
+    expect(dto).toMatchObject({ name: '매장', photoFileIds: [UUID_B] });
+  });
+
+  it('이름 앞뒤 공백을 자른다', async () => {
+    const dto = await transform<CreateInteriorTourDto>({ ...valid, name: '  매장  ' }, CreateInteriorTourDto);
+
+    expect(dto.name).toBe('매장');
+  });
+
+  it('공백만 있는 이름을 거부한다', async () => {
+    await expect(transform({ ...valid, name: '   ' }, CreateInteriorTourDto)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
+  it('사진이 없으면 거부한다', async () => {
+    await expect(transform({ ...valid, photoFileIds: [] }, CreateInteriorTourDto)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
+  it('사진 31장을 거부하고 30장은 받는다', async () => {
+    await expect(transform({ ...valid, photoFileIds: uuids(31) }, CreateInteriorTourDto)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    await expect(transform({ ...valid, photoFileIds: uuids(30) }, CreateInteriorTourDto)).resolves.toBeDefined();
+  });
+
+  it('3D 모델 용량 31457281 바이트를 거부하고 31457280 은 받는다', async () => {
+    await expect(transform({ ...valid, modelSizeBytes: 31457281 }, CreateInteriorTourDto)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    await expect(transform({ ...valid, modelSizeBytes: 31457280 }, CreateInteriorTourDto)).resolves.toBeDefined();
+  });
+
+  it('전화번호 형식을 검사한다', async () => {
+    await expect(transform({ ...valid, contactPhone: '010-0000-0000' }, CreateInteriorTourDto)).resolves.toBeDefined();
+    await expect(transform({ ...valid, contactPhone: '12345' }, CreateInteriorTourDto)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
+  it('빈 문자열과 null 연락처는 받는다', async () => {
+    await expect(
+      transform({ ...valid, contactName: '', contactPhone: '' }, CreateInteriorTourDto),
+    ).resolves.toBeDefined();
+    await expect(
+      transform({ ...valid, contactName: null, contactPhone: null }, CreateInteriorTourDto),
+    ).resolves.toBeDefined();
+  });
+});
+
+describe('UpdateInteriorTourDto', () => {
+  it('일부 필드만 받는다', async () => {
+    const dto = await transform<UpdateInteriorTourDto>({ isPublished: false }, UpdateInteriorTourDto);
+
+    expect(dto.isPublished).toBe(false);
+  });
+
+  it.each([{ name: null }, { categoryId: null }, { photoFileIds: null }, { isPublished: null }])(
+    'null 을 받을 수 없는 필드는 %p 를 거부한다',
+    async (body) => {
+      await expect(transform(body, UpdateInteriorTourDto)).rejects.toBeInstanceOf(BadRequestException);
+    },
+  );
+
+  it('비울 수 있는 필드는 null 을 받는다', async () => {
+    await expect(
+      transform(
+        { modelFileId: null, modelFileName: null, modelSizeBytes: null, contactName: null, contactPhone: null },
+        UpdateInteriorTourDto,
+      ),
+    ).resolves.toBeDefined();
+  });
+
+  it('이름을 보내면 공백을 자르고 공백만이면 거부한다', async () => {
+    const dto = await transform<UpdateInteriorTourDto>({ name: ' 매장 ' }, UpdateInteriorTourDto);
+
+    expect(dto.name).toBe('매장');
+    await expect(transform({ name: '  ' }, UpdateInteriorTourDto)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('보낸 필드는 같은 규칙으로 검사한다', async () => {
+    await expect(transform({ photoFileIds: [] }, UpdateInteriorTourDto)).rejects.toBeInstanceOf(BadRequestException);
+  });
+});

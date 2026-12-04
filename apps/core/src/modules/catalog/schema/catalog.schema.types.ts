@@ -35,6 +35,8 @@ import {
   banners,
   notices,
   sitePopups,
+  interiorTourCategories,
+  interiorTours,
   topNotices,
 } from './catalog.schema';
 
@@ -122,6 +124,12 @@ export type NoticeInsert = typeof notices.$inferInsert;
 // ===== Site Popup Types =====
 export type SitePopupEntity = typeof sitePopups.$inferSelect;
 export type SitePopupInsert = typeof sitePopups.$inferInsert;
+
+// ===== Interior Tour Types =====
+export type InteriorTourEntity = typeof interiorTours.$inferSelect;
+export type InteriorTourInsert = typeof interiorTours.$inferInsert;
+export type InteriorTourCategoryEntity = typeof interiorTourCategories.$inferSelect;
+export type InteriorTourCategoryInsert = typeof interiorTourCategories.$inferInsert;
 
 // ===== Top Notice Types =====
 export type TopNoticeEntity = typeof topNotices.$inferSelect;

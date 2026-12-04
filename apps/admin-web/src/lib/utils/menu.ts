@@ -806,6 +806,7 @@ const allMenus: MainMenu[] = [
           },
           { id: 'events', title: '이벤트', path: '/mall/marketing/events' },
           { id: 'shop-listings', title: '샵매매', path: '/mall/shop-listings' },
+          { id: 'interior-tours', title: '인테리어', path: '/mall/interior-tours' },
           {
             id: 'almond-templates',
             title: '아몬드템플릿',

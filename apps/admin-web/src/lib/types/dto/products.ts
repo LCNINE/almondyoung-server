@@ -1396,3 +1396,62 @@ export interface AdminAlmondDesignDto {
   design: Record<string, unknown> | null;
   createdAt: string;
 }
+
+// ===== 인테리어 투어 =====
+
+export interface InteriorTourDto {
+  id: string;
+  name: string;
+  categoryId: string;
+  categoryName: string;
+  photoFileIds: string[];
+  modelFileId: string | null;
+  modelFileName: string | null;
+  modelSizeBytes: number | null;
+  contactName: string | null;
+  contactPhone: string | null;
+  isPublished: boolean;
+  sortOrder: number;
+  updatedAt: string;
+}
+
+export interface InteriorTourCategoryDto {
+  id: string;
+  name: string;
+  sortOrder: number;
+  tourCount: number;
+}
+
+export interface CreateInteriorTourDto {
+  name: string;
+  categoryId: string;
+  photoFileIds: string[];
+  modelFileId?: string | null;
+  modelFileName?: string | null;
+  modelSizeBytes?: number | null;
+  contactName?: string | null;
+  contactPhone?: string | null;
+  isPublished?: boolean;
+}
+
+export interface UpdateInteriorTourDto {
+  name?: string;
+  categoryId?: string;
+  photoFileIds?: string[];
+  modelFileId?: string | null;
+  modelFileName?: string | null;
+  modelSizeBytes?: number | null;
+  contactName?: string | null;
+  contactPhone?: string | null;
+  isPublished?: boolean;
+}
+
+export interface InteriorTourCategoryItemDto {
+  id?: string;
+  name: string;
+}
+
+export interface SaveInteriorTourCategoriesDto {
+  items: InteriorTourCategoryItemDto[];
+  knownIds: string[];
+}

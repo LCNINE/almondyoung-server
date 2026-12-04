@@ -11,6 +11,7 @@ import { bannersClient } from './banners.client';
 import { noticesClient } from './notices.client';
 import { shopListingsClient } from './shop-listings.client';
 import { sitePopupsClient } from './site-popups.client';
+import { interiorToursClient } from './interior-tours.client';
 import { topNoticesClient } from './top-notices.client';
 import { bulkClient } from './bulk.client';
 import { bulkSessionClient } from './bulk-session.client';
@@ -36,6 +37,7 @@ export const products = {
   almondTemplates: almondTemplatesClient,
   almondTemplateCategories: almondTemplateCategoriesClient,
   sitePopups: sitePopupsClient,
+  interiorTours: interiorToursClient,
   topNotices: topNoticesClient,
   tags: tagsClient,
   pricing: pricingClient,
@@ -57,6 +59,7 @@ export { noticesClient } from './notices.client';
 export { shopListingsClient } from './shop-listings.client';
 export { almondTemplatesClient } from './almond-templates.client';
 export { sitePopupsClient } from './site-popups.client';
+export { interiorToursClient } from './interior-tours.client';
 export { topNoticesClient } from './top-notices.client';
 export { tagsClient } from './tags.client';
 export { pricingClient } from './pricing.client';

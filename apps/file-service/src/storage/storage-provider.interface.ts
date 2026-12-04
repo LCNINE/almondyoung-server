@@ -87,6 +87,14 @@ export interface HeadObjectRequest {
 export interface HeadObjectResult {
   size: number;
   contentType?: string;
+  metadata?: Record<string, string>;
+}
+
+export interface SetPublicCacheControlRequest {
+  bucket: string | undefined;
+  key: string;
+  contentType?: string;
+  metadata?: Record<string, string>;
 }
 
 // ────────────────────── Capability Ports ──────────────────────
@@ -112,6 +120,7 @@ export interface StorageDirectUploadPort {
   createDirectUpload(request: DirectUploadRequest): Promise<DirectUploadResult>;
   /** 객체가 없으면 null */
   headObject(request: HeadObjectRequest): Promise<HeadObjectResult | null>;
+  setPublicCacheControl(request: SetPublicCacheControlRequest): Promise<void>;
 }
 
 export interface StorageListPort {

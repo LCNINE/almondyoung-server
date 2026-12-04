@@ -1129,6 +1129,49 @@ export const sitePopups = pgTable(
   ],
 );
 
+export const interiorTourCategories = pgTable(
+  'interior_tour_categories',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .$defaultFn(() => uuidv7()),
+    name: varchar('name', { length: 50 }).notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('uq_interior_tour_categories_name').on(table.name)],
+);
+
+export const interiorTours = pgTable(
+  'interior_tours',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .$defaultFn(() => uuidv7()),
+    name: varchar('name', { length: 100 }).notNull(),
+    categoryId: uuid('category_id')
+      .notNull()
+      .references(() => interiorTourCategories.id, { onDelete: 'restrict' }),
+    photoFileIds: uuid('photo_file_ids').array().notNull(),
+    modelFileId: uuid('model_file_id'),
+    modelFileName: varchar('model_file_name', { length: 255 }),
+    modelSizeBytes: integer('model_size_bytes'),
+    contactName: varchar('contact_name', { length: 50 }),
+    contactPhone: varchar('contact_phone', { length: 20 }),
+    isPublished: boolean('is_published').notNull().default(true),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid('created_by'),
+    updatedBy: uuid('updated_by'),
+  },
+  (table) => [
+    index('idx_interior_tours_sort').on(table.sortOrder, table.createdAt),
+    index('idx_interior_tours_category').on(table.categoryId),
+  ],
+);
+
 // ===== TOP NOTICES (스토어프론트 상단 공지 띠) =====
 //
 // 헤더 위 한 줄 띠. 팝업처럼 노출 대상·크기·다시 보지 않기 규칙이 없고 모두에게 같은 띠가 보인다.
@@ -1481,6 +1524,8 @@ export const catalogSchema = {
   banners,
   notices,
   sitePopups,
+  interiorTourCategories,
+  interiorTours,
   topNotices,
   productFormExports,
   productFormExportItems,

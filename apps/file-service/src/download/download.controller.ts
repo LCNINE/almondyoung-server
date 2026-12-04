@@ -25,6 +25,8 @@ import { RequestTenant, type RequestTenantId } from '../tenancy/request-tenant';
  */
 const OPEN_LINK_EXPIRES_IN_SECONDS = 300;
 
+const PUBLIC_REDIRECT_CACHE_CONTROL = 'public, max-age=86400';
+
 @ApiTags('Download')
 @ApiBearerAuth()
 @ApiSecurity('cookie')
@@ -117,6 +119,8 @@ export class DownloadController {
   async servePublicFile(@Param('fileId', ParseUUIDPipe) fileId: string, @Res() res: Response) {
     try {
       const url = await this.downloadService.resolvePublicUrl(fileId);
+      res.setHeader('Cache-Control', PUBLIC_REDIRECT_CACHE_CONTROL);
+
       return res.redirect(302, url);
     } catch (err) {
       // 로컬 개발 편의: 이 인스턴스에 없는 파일은 상위 file-service 로 넘긴다.

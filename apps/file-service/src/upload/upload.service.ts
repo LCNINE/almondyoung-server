@@ -222,7 +222,26 @@ export class UploadService {
       activatedAt: new Date(),
     });
 
+    if (file.isPublic) {
+      await this.applyPublicCacheControl(file, head);
+    }
+
     return this.toUploadResponse(updated);
+  }
+
+  private async applyPublicCacheControl(
+    file: { tenantId: RequestTenantId; filePath: string },
+    head: { contentType?: string; metadata?: Record<string, string> },
+  ): Promise<void> {
+    try {
+      await this.storageService.setPublicCacheControl(file.tenantId, {
+        key: file.filePath,
+        contentType: head.contentType,
+        metadata: head.metadata,
+      });
+    } catch (error) {
+      this.logger.warn(`Failed to set cache control on ${file.filePath}: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   async batchUploadFiles(
