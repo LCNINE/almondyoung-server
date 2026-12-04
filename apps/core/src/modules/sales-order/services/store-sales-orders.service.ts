@@ -19,7 +19,11 @@ import { PrintOrderReader } from '../../print-order/services/print-order.reader'
 import { isLivePrint } from '../../print-order/services/print-order-board.rules';
 import { PrintNeedsPartialCancelError } from '../../print-order/services/print-order-cancellation.manager';
 import { type PrintOrderRow } from '../../print-order/schema/print-order.schema';
-import { StoreOrderTrackingResponseDto, StoreReturnProgressResponseDto, StoreShipmentDto } from '../dto/store-order-tracking.dto';
+import {
+  StoreOrderTrackingResponseDto,
+  StoreReturnProgressResponseDto,
+  StoreShipmentDto,
+} from '../dto/store-order-tracking.dto';
 import { channelRefundStatus, manualTransferOf, needsTransferCheck } from './channel-refund-status';
 import { WalletRefundClient } from './wallet-refund.client';
 import { CancellationRefundManager } from '../cancellation-refund/cancellation-refund.manager';
@@ -394,12 +398,7 @@ export class StoreSalesOrdersService {
     const row = await this.db.db
       .select({ id: inventoryTables.salesOrderLines.id })
       .from(inventoryTables.salesOrderLines)
-      .where(
-        and(
-          eq(inventoryTables.salesOrderLines.salesOrderId, salesOrderId),
-          sql`NOT ${printLineSql()}`,
-        ),
-      )
+      .where(and(eq(inventoryTables.salesOrderLines.salesOrderId, salesOrderId), sql`NOT ${printLineSql()}`))
       .limit(1)
       .then((r) => r[0]);
     return !!row;
@@ -583,12 +582,7 @@ export class StoreSalesOrdersService {
         this.db.db
           .select({ id: inventoryTables.salesOrderLines.id })
           .from(inventoryTables.salesOrderLines)
-          .where(
-            and(
-              eq(inventoryTables.salesOrderLines.salesOrderId, so.id),
-              printLineSql(),
-            ),
-          ),
+          .where(and(eq(inventoryTables.salesOrderLines.salesOrderId, so.id), printLineSql())),
       ]);
       if (activeReturn) claimStatus = 'return_requested';
       if (claimableParcels.some((parcel) => parcel.claimable > 0)) availableActions.push('return');
@@ -860,12 +854,13 @@ export class StoreSalesOrdersService {
 
     // 출고주문이 없으면 배송 정보 없음
     if (foIds.length === 0) {
+      const shipments = [...printShipments, ...(await this.sellmateShipments(so.id, printShipments))];
+
       return {
         orderId: so.id,
         channelOrderId: so.channelOrderId,
-        status:
-          printShipments.length > 0 ? deriveOverallTrackingStatus(printShipments, untrackedPrints) : 'not_shipped',
-        shipments: printShipments,
+        status: shipments.length > 0 ? deriveOverallTrackingStatus(shipments, untrackedPrints) : 'not_shipped',
+        shipments,
       };
     }
 
@@ -893,7 +888,8 @@ export class StoreSalesOrdersService {
         ? await this.buildV2TrackingShipments(fulfillmentOrderItems, shipmentLineRows)
         : await this.buildLegacyTrackingShipments(fos);
 
-    const allShipments = [...shipmentDtos, ...printShipments];
+    const knownShipments = [...shipmentDtos, ...printShipments];
+    const allShipments = [...knownShipments, ...(await this.sellmateShipments(so.id, knownShipments))];
     const overallStatus = deriveOverallTrackingStatus(allShipments, untrackedPrints);
 
     return {
@@ -902,6 +898,24 @@ export class StoreSalesOrdersService {
       status: overallStatus,
       shipments: allShipments,
     };
+  }
+
+  // 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드). 셀메이트로 나간 주문에 CS 가 올린 송장을 덧붙인다
+  private async sellmateShipments(salesOrderId: string, known: StoreShipmentDto[]): Promise<StoreShipmentDto[]> {
+    const rows = await this.db.db
+      .select({
+        id: inventoryTables.sellmateWaybills.id,
+        carrier: inventoryTables.sellmateWaybills.carrier,
+        trackingNo: inventoryTables.sellmateWaybills.trackingNo,
+        createdAt: inventoryTables.sellmateWaybills.createdAt,
+      })
+      .from(inventoryTables.sellmateWaybills)
+      .where(eq(inventoryTables.sellmateWaybills.salesOrderId, salesOrderId))
+      .orderBy(inventoryTables.sellmateWaybills.createdAt);
+    const digits = (no: string) => no.replace(/[\s-]/g, '');
+    const knownNos = new Set(known.map((shipment) => digits(shipment.trackingNumber)));
+
+    return buildSellmateShipments(rows.filter((row) => !knownNos.has(digits(row.trackingNo))));
   }
 
   private async buildV2TrackingShipments(
@@ -1279,6 +1293,28 @@ function buildPrintShipments(rows: PrintOrderRow[]): StoreShipmentDto[] {
       dispatchAttempts: [],
     };
   });
+}
+
+// 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드)
+export function buildSellmateShipments(
+  rows: Array<{ id: string; carrier: string; trackingNo: string; createdAt: Date }>,
+): StoreShipmentDto[] {
+  return rows.map((row) => ({
+    shipmentId: null,
+    fulfillmentOrderId: row.id,
+    fulfillmentOrderIds: [row.id],
+    carrier: row.carrier,
+    carrierName: CARRIER_NAMES[row.carrier] ?? row.carrier,
+    trackingNumber: row.trackingNo,
+    trackingUrl: buildTrackingUrl(row.carrier, row.trackingNo),
+    status: 'shipping',
+    shippedAt: row.createdAt,
+    deliveredAt: null,
+    eta: null,
+    trackingEvents: [],
+    lines: [],
+    dispatchAttempts: [],
+  }));
 }
 
 /** 회수 행 상태를 고객이 읽을 네 갈래로 접는다. 접수 실패(failed)·무효(void)는 다시 접수할 일이라 아직 없는 것으로 본다. */

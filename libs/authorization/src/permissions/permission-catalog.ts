@@ -172,6 +172,16 @@ export const PERMISSION_CATALOG = [
     grant: ADMIN,
     ...DANGEROUS,
   }),
+  permission(
+    'order.sellmate_waybill.write',
+    '셀메이트 송장 올리기',
+    '셀메이트 발송파일로 자사몰 주문에 송장을 붙인다',
+    {
+      owners: ['core', 'admin-web'],
+      grant: ADMIN,
+      requires: ['order.order.read'],
+    },
+  ),
   permission('order.matching.write', '주문 매칭', '수집한 주문을 상품과 매칭한다', {
     owners: ['core'],
     // 물류 관리자가 매칭 대기를 푼다 — 작업자에게는 주지 않는다(잘못 매칭하면 다른 상품이 나간다, #1251 런북 §11-2)
