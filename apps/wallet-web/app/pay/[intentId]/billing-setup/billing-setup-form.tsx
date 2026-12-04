@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { resolveCashReceiptNumber } from '@/lib/cms-cash-receipt';
+// import { resolveCashReceiptNumber } from '@/lib/cms-cash-receipt';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -60,7 +60,7 @@ export function BillingSetupForm({ intentId, returnUrl, initialError, mode }: Bi
     formData.append('payerNumber', payerNumber);
     formData.append('paymentNumber', paymentNumber);
     formData.append('phone', phone);
-    formData.append('cashReceiptNumber', resolveCashReceiptNumber(details));
+    // formData.append('cashReceiptNumber', resolveCashReceiptNumber(details));
     formData.append('file', blob, 'signature.png');
     try {
       const res = await fetch('/api/billing/cms-register-with-agreement', {

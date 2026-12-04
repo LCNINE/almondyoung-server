@@ -579,6 +579,7 @@ export function CmsAccountFields({ value, onChange, onComplete, verified, onVeri
             </div>
           </div>
 
+          {/* 효성 현금영수증 발급 방식이 확인될 때까지 숨긴다.
           <div className="-mx-5 mt-7 border-t-8 border-muted px-5 pt-6">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
@@ -643,7 +644,7 @@ export function CmsAccountFields({ value, onChange, onComplete, verified, onVeri
                 )}
               </div>
             )}
-          </div>
+          </div> */}
         </StepBody>
       )}
 
