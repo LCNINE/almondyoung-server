@@ -240,7 +240,7 @@ export class UploadService {
         metadata: head.metadata,
       });
     } catch (error) {
-      this.logger.warn(`Failed to set cache control on ${file.filePath}: ${(error as Error).message}`);
+      this.logger.warn(`Failed to set cache control on ${file.filePath}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
