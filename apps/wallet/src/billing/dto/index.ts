@@ -124,6 +124,15 @@ export class CmsBankAccountDto {
   @Matches(/^\d{8,20}$/, { message: 'phone must contain 8 to 20 digits' })
   @MaxLength(20)
   phone: string;
+
+  @ApiPropertyOptional({
+    description: '현금영수증 받을 번호(휴대폰 또는 사업자등록번호, 숫자만). 빈 값은 안 받기, 없으면 등록은 안 받기·변경은 기존 설정 유지',
+    maxLength: 11,
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^(|01[016789]\d{7,8}|\d{10})$/, { message: 'cashReceiptNumber must be a mobile number or a 10-digit business number' })
+  cashReceiptNumber?: string;
 }
 
 /** 계좌 등록 + 동의자료. 멤버십 가입 도중이면 가입 의도를 함께 받아 서버가 가입까지 만든다. */
