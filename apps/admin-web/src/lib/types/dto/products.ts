@@ -1411,10 +1411,13 @@ export interface InteriorTourDto {
   contactId: string | null;
   contactName: string | null;
   contactPhone: string | null;
+  areaBand: InteriorTourAreaBand | null;
   isPublished: boolean;
   sortOrder: number;
   updatedAt: string;
 }
+
+export type InteriorTourAreaBand = 'UP_TO_10' | '11_15' | '16_20' | '21_25' | '26_30' | 'OVER_30';
 
 export interface InteriorTourContactDto {
   id: string;
@@ -1443,6 +1446,7 @@ export interface CreateInteriorTourDto {
   modelFileName?: string | null;
   modelSizeBytes?: number | null;
   contactId?: string | null;
+  areaBand?: InteriorTourAreaBand | null;
   isPublished?: boolean;
 }
 
@@ -1454,6 +1458,7 @@ export interface UpdateInteriorTourDto {
   modelFileName?: string | null;
   modelSizeBytes?: number | null;
   contactId?: string | null;
+  areaBand?: InteriorTourAreaBand | null;
   isPublished?: boolean;
 }
 

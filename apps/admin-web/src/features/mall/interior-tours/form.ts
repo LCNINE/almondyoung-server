@@ -1,5 +1,25 @@
+import type { InteriorTourAreaBand } from '@/lib/types/dto/products';
+
 export const MAX_TOUR_PHOTOS = 30;
 export const MAX_PHOTOS_MESSAGE = '사진은 30장까지 올릴 수 있습니다.';
+
+// 스토어프론트 평수 필터와 같은 구간이다
+export const AREA_BAND_OPTIONS: { value: InteriorTourAreaBand; label: string }[] = [
+  { value: 'UP_TO_10', label: '10평 이하' },
+  { value: '11_15', label: '11~15평' },
+  { value: '16_20', label: '16~20평' },
+  { value: '21_25', label: '21~25평' },
+  { value: '26_30', label: '26~30평' },
+  { value: 'OVER_30', label: '30평 초과' },
+];
+
+export function areaBandLabel(value: InteriorTourAreaBand | null): string {
+  return AREA_BAND_OPTIONS.find((option) => option.value === value)?.label ?? '';
+}
+
+export function toAreaBand(value: string): InteriorTourAreaBand | null {
+  return AREA_BAND_OPTIONS.find((option) => option.value === value)?.value ?? null;
+}
 
 export type TourFormErrors = {
   name?: string;

@@ -14,6 +14,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   INTERIOR_TOUR_MODEL_CONTEXT_ID,
   INTERIOR_TOUR_PHOTO_CONTEXT_ID,
@@ -22,6 +23,7 @@ import {
 import { useCreateInteriorTour, useUpdateInteriorTour } from '@/lib/services/products';
 import type {
   InteriorTourCategoryDto,
+  InteriorTourAreaBand,
   InteriorTourContactDto,
   InteriorTourDto,
 } from '@/lib/types/dto/products';
@@ -29,7 +31,14 @@ import { cn } from '@/lib/utils';
 import { resolvePublicFileUrl } from '@/lib/utils/file-url';
 import { asGlbFile } from '@/features/inventory/sku-field-capture/model-handoff';
 import { glbChecks, inspectGlb, interiorGlbProblem } from '../../glb-inspect';
-import { MAX_PHOTOS_MESSAGE, MAX_TOUR_PHOTOS, validateTourForm } from '../../form';
+import {
+  AREA_BAND_OPTIONS,
+  MAX_PHOTOS_MESSAGE,
+  MAX_TOUR_PHOTOS,
+  areaBandLabel,
+  toAreaBand,
+  validateTourForm,
+} from '../../form';
 import { CategoriesForm } from '../categories-dialog';
 import { CategoryPicker } from '../category-picker';
 import { ContactPicker } from '../contact-picker';
@@ -135,6 +144,7 @@ function TourForm({
       ? { id: target.contactId, name: target.contactName ?? '', phone: target.contactPhone ?? '' }
       : null
   );
+  const [areaBand, setAreaBand] = useState<InteriorTourAreaBand | null>(target?.areaBand ?? null);
   const [isPublished, setIsPublished] = useState(target?.isPublished ?? true);
   const [tried, setTried] = useState(false);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
@@ -242,6 +252,7 @@ function TourForm({
             modelFileName: model?.fileName ?? null,
             modelSizeBytes: model?.sizeBytes ?? null,
             contactId: contact?.id ?? null,
+            areaBand,
             isPublished,
           },
         });
@@ -255,6 +266,7 @@ function TourForm({
           modelFileName: model?.fileName,
           modelSizeBytes: model?.sizeBytes,
           contactId: contact?.id,
+          areaBand,
           isPublished,
         });
         toast.success(`${name.trim()} 을(를) 등록했습니다. 목록 맨 위에 붙습니다.`);
@@ -277,7 +289,7 @@ function TourForm({
 
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 overflow-y-auto px-6 py-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-5">
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px]">
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px_140px]">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="tour-name">매장 이름</Label>
               <Input
@@ -308,6 +320,23 @@ function TourForm({
                 onChange={setCategoryId}
               />
               {tried && errors.categoryId && <p className="text-destructive text-xs">{errors.categoryId}</p>}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="tour-area-band">평수</Label>
+              <Select value={areaBand ?? 'none'} onValueChange={(v) => setAreaBand(toAreaBand(v))}>
+                <SelectTrigger id="tour-area-band" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">선택 안 함</SelectItem>
+                  {AREA_BAND_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
 
@@ -493,7 +522,9 @@ function TourForm({
               )}
             </div>
             <div className="p-3">
-              <div className="text-muted-foreground text-xs">{categoryName}</div>
+              <div className="text-muted-foreground text-xs">
+                {[categoryName, areaBandLabel(areaBand)].filter(Boolean).join(' · ')}
+              </div>
               <div className="mt-0.5 text-[15px] font-semibold">{name.trim() || '매장 이름'}</div>
             </div>
           </div>

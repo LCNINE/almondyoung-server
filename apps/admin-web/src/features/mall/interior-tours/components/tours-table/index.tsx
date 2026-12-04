@@ -49,6 +49,7 @@ import {
 } from '@/lib/services/products';
 import type { InteriorTourDto } from '@/lib/types/dto/products';
 import { resolvePublicFileUrl } from '@/lib/utils/file-url';
+import { AREA_BAND_OPTIONS, areaBandLabel } from '../../form';
 import { CategoriesDialog } from '../categories-dialog';
 import { TourDeleteDialog } from '../delete-dialog';
 import { TourFormDialog } from '../tour-form-dialog';
@@ -134,6 +135,9 @@ function TourRow({
       </TableCell>
       <TableCell className="font-medium">{tour.name}</TableCell>
       <TableCell>{tour.categoryName}</TableCell>
+      <TableCell className="whitespace-nowrap">
+        {tour.areaBand ? areaBandLabel(tour.areaBand) : <span className="text-muted-foreground">미입력</span>}
+      </TableCell>
       <TableCell>
         {tour.modelFileId ? (
           <span className="inline-flex items-center gap-1.5">
@@ -180,6 +184,7 @@ export function ToursTable() {
 
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [modelFilter, setModelFilter] = useState<ModelFilter>('all');
+  const [areaFilter, setAreaFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<InteriorTourDto | null>(null);
@@ -201,10 +206,11 @@ export function ToursTable() {
     : serverTours;
 
   const keyword = query.trim();
-  const filtered = categoryFilter !== 'all' || modelFilter !== 'all' || keyword !== '';
+  const filtered = categoryFilter !== 'all' || areaFilter !== 'all' || modelFilter !== 'all' || keyword !== '';
   const visible = ordered.filter(
     (t) =>
       (categoryFilter === 'all' || t.categoryId === categoryFilter) &&
+      (areaFilter === 'all' || (t.areaBand ?? 'none') === areaFilter) &&
       (modelFilter === 'all' || (modelFilter === 'yes') === !!t.modelFileId) &&
       (!keyword || t.name.includes(keyword))
   );
@@ -214,6 +220,7 @@ export function ToursTable() {
 
   const resetFilters = () => {
     setCategoryFilter('all');
+    setAreaFilter('all');
     setModelFilter('all');
     setQuery('');
   };
@@ -310,6 +317,23 @@ export function ToursTable() {
           </Select>
         </label>
         <label className="text-muted-foreground flex items-center gap-1.5 text-sm">
+          평수
+          <Select value={areaFilter} onValueChange={setAreaFilter}>
+            <SelectTrigger size="sm" className="w-28">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">전체</SelectItem>
+              {AREA_BAND_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+              <SelectItem value="none">미입력</SelectItem>
+            </SelectContent>
+          </Select>
+        </label>
+        <label className="text-muted-foreground flex items-center gap-1.5 text-sm">
           3D
           <Select value={modelFilter} onValueChange={(v) => setModelFilter(toModelFilter(v))}>
             <SelectTrigger size="sm" className="w-24">
@@ -346,6 +370,7 @@ export function ToursTable() {
                 <TableHead>사진</TableHead>
                 <TableHead>매장 이름</TableHead>
                 <TableHead>업종</TableHead>
+                <TableHead>평수</TableHead>
                 <TableHead>3D 모델</TableHead>
                 <TableHead>사진 수</TableHead>
                 <TableHead>공개</TableHead>
