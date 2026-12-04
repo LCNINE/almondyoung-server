@@ -58,6 +58,31 @@ jest.mock('@/features/order/stall-board/cs/contact-log', () => ({
     />
   ),
 }));
+jest.mock('@/features/order/stall-board/cs/memo-editor', () => ({
+  MemoEditor: ({
+    salesOrderId,
+    draft,
+    onDraft,
+  }: {
+    salesOrderId: string;
+    draft: { text: string; base: string } | null;
+    onDraft: (draft: { text: string; base: string } | null) => void;
+  }) => (
+    <div>
+      <button type="button" onClick={() => onDraft({ text: '', base: '' })}>
+        메모 적기
+      </button>
+      {draft && (
+        <input
+          aria-label="임시 메모 내용"
+          data-order-id={salesOrderId}
+          value={draft.text}
+          onChange={(event) => onDraft({ ...draft, text: event.target.value })}
+        />
+      )}
+    </div>
+  ),
+}));
 jest.mock('@/lib/services/products', () => ({
   useVariantsBatch: () => ({ data: new Map() }),
 }));
@@ -245,7 +270,7 @@ it('CS 상세에서 주문내역의 조건부 조치와 반품 진행 내역으�
   expect(screen.getByRole('heading', { name: 'CS 주문조회' })).toBeTruthy();
 });
 
-it('상담 중 다른 주문을 열어도 작성 중인 연락 내용이 주문마다 분리된다', async () => {
+it('상담 중 다른 주문을 열어도 작성 중인 연락과 메모가 주문마다 분리된다', async () => {
   mockSearchParams = 'orderId=so-1';
   mockGetSalesOrder.mockImplementation(async (id) => ({
     id,
@@ -269,6 +294,10 @@ it('상담 중 다른 주문을 열어도 작성 중인 연락 내용이 주문�
 
   const first = await screen.findByRole('textbox', { name: '임시 연락 내용' });
   fireEvent.change(first, { target: { value: '첫 주문의 연락 내용' } });
+  fireEvent.click(screen.getByRole('button', { name: '메모 적기' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '임시 메모 내용' }), {
+    target: { value: '첫 주문의 메모' },
+  });
 
   mockSearchParams = 'orderId=so-2';
   view.rerender(
@@ -291,6 +320,7 @@ it('상담 중 다른 주문을 열어도 작성 중인 연락 내용이 주문�
       }) as HTMLInputElement
     ).value
   ).toBe('');
+  expect(screen.queryByRole('textbox', { name: '임시 메모 내용' })).toBeNull();
 
   mockSearchParams = 'orderId=so-1';
   view.rerender(
@@ -313,6 +343,13 @@ it('상담 중 다른 주문을 열어도 작성 중인 연락 내용이 주문�
       }) as HTMLInputElement
     ).value
   ).toBe('첫 주문의 연락 내용');
+  expect(
+    (
+      screen.getByRole('textbox', {
+        name: '임시 메모 내용',
+      }) as HTMLInputElement
+    ).value
+  ).toBe('첫 주문의 메모');
 });
 
 it('같은 상품의 두 줄 중 URL의 실제 라인 ID 한 줄만 강조한다', async () => {

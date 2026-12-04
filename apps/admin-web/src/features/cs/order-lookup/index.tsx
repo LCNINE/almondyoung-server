@@ -26,9 +26,11 @@ import { csLineTarget } from './cs-line-target';
 import { salesOrderStatusLabel } from './order-status-label';
 import { shownChannelOrderNo } from '@/lib/utils/order-no';
 import { ContactLog } from '@/features/order/stall-board/cs/contact-log';
+import { MemoEditor } from '@/features/order/stall-board/cs/memo-editor';
 import {
   emptyContactDraft,
   type ContactDraft,
+  type MemoDraft,
 } from '@/features/order/stall-board/cs/cs-drafts';
 
 function formatWon(v?: number | null): string {
@@ -258,6 +260,9 @@ export default function CsOrderLookup() {
   const [contactDrafts, setContactDrafts] = useState<
     Record<string, ContactDraft>
   >({});
+  const [memoDrafts, setMemoDrafts] = useState<
+    Record<string, MemoDraft | null>
+  >({});
   const initialContactDraft = useMemo(emptyContactDraft, [orderId]);
 
   const {
@@ -385,14 +390,14 @@ export default function CsOrderLookup() {
           lineRouteCounts={order.lineRouteCounts}
         />
 
-        <Can anyOf={['cs.inquiry.read', 'fulfillment.order.read']}>
-          <section
-            className="rounded-md border border-gray-200 bg-white p-4"
-            aria-label="상담 연락"
-          >
-            <h2 className="mb-3 text-sm font-semibold text-gray-700">
-              상담 연락
-            </h2>
+        <section
+          className="rounded-md border border-gray-200 bg-white p-4"
+          aria-label="상담 기록"
+        >
+          <h2 className="mb-3 text-sm font-semibold text-gray-700">
+            상담 기록
+          </h2>
+          <Can anyOf={['cs.inquiry.read', 'fulfillment.order.read']}>
             <ContactLog
               salesOrderId={order.id}
               draft={contactDrafts[order.id] ?? initialContactDraft}
@@ -403,8 +408,18 @@ export default function CsOrderLookup() {
                 }))
               }
             />
-          </section>
-        </Can>
+          </Can>
+          <div className="mt-4 border-t border-gray-100 pt-4">
+            <MemoEditor
+              salesOrderId={order.id}
+              memo={order.memo ?? ''}
+              draft={memoDrafts[order.id] ?? null}
+              onDraft={(draft) =>
+                setMemoDrafts((current) => ({ ...current, [order.id]: draft }))
+              }
+            />
+          </div>
+        </section>
 
         {target.kind === 'unmatched' && (
           <div
