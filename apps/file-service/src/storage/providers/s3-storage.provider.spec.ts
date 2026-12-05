@@ -202,6 +202,7 @@ describe('S3StorageProvider', () => {
           bucket: undefined,
           key: 'a/b.png',
           contentType: 'image/png',
+          contentLength: 1234,
           isPublic: true,
           expiresIn: 600,
         }),
