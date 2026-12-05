@@ -63,6 +63,8 @@ export interface DirectUploadRequest {
   bucket: string | undefined;
   key: string;
   contentType: string;
+  /** 올릴 본문의 바이트 수. 형식과 함께 서명에 들어가, 신고한 것과 다른 본문은 스토리지가 받지 않는다. */
+  contentLength: number;
   isPublic: boolean;
   expiresIn: number;
 }

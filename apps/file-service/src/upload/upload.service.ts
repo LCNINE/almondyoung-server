@@ -65,6 +65,10 @@ export class UploadService {
       this.logger.debug(`Using client Content-Type (normalized): ${normalizedClientMimeType}`);
     }
 
+    // 저장하는 형식은 검증한 형식이다 — 내용으로 판별됐으면 그 값, 판별이 안 되는 형식(텍스트류)만 신고값.
+    // 신고값을 그대로 저장하면 «검증은 PNG 로 받고 서빙은 신고한 형식으로» 가 된다.
+    const storedMimeType = detectedMimeType ?? normalizedClientMimeType;
+
     const isPublic = this.contextValidator.resolveIsPublic(context, dto.isPublic);
 
     const fileId = uuidv7();
@@ -79,7 +83,7 @@ export class UploadService {
     const uploadResult = await this.storageService.upload(tenant, {
       key: filePath,
       buffer: file.buffer,
-      contentType: normalizedClientMimeType,
+      contentType: storedMimeType,
       isPublic,
       metadata: {
         uploadedBy: userId,
@@ -94,7 +98,7 @@ export class UploadService {
       filePath: uploadResult.key,
       url: uploadResult.url,
       size: file.size,
-      mimeType: normalizedClientMimeType,
+      mimeType: storedMimeType,
       status: 'active',
       contextId: context.id,
       uploadedBy: userId,
@@ -144,6 +148,7 @@ export class UploadService {
     const directUpload = await this.storageService.createDirectUpload(tenant, {
       key: filePath,
       contentType: mimeType,
+      contentLength: dto.size,
       isPublic,
       expiresIn: PRESIGN_EXPIRES_IN_SECONDS,
     });
@@ -240,7 +245,9 @@ export class UploadService {
         metadata: head.metadata,
       });
     } catch (error) {
-      this.logger.warn(`Failed to set cache control on ${file.filePath}: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.warn(
+        `Failed to set cache control on ${file.filePath}: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 

@@ -36,6 +36,7 @@ describe('S3StorageProvider', () => {
         bucket: 'public-bucket',
         key: 'banners/images/2026/08/f1.webp',
         contentType: 'image/webp',
+        contentLength: 1234,
         isPublic: true,
         expiresIn: 600,
       });
@@ -55,6 +56,7 @@ describe('S3StorageProvider', () => {
         bucket: 'private-bucket',
         key: 'library/digital-assets/2026/08/f2.zip',
         contentType: 'application/zip',
+        contentLength: 1234,
         isPublic: false,
         expiresIn: 600,
       });
@@ -65,11 +67,44 @@ describe('S3StorageProvider', () => {
       expect(result.uploadUrl).toContain('private-bucket');
     });
 
+    it('형식과 크기를 서명에 넣는다 — 발급 때 검증한 것과 다른 본문은 스토리지가 받지 않는다', async () => {
+      const sign = (contentType: string, contentLength: number) =>
+        provider.createDirectUpload({
+          bucket: 'public-bucket',
+          key: 'a/b.webp',
+          contentType,
+          contentLength,
+          isPublic: true,
+          expiresIn: 600,
+        });
+
+      const base = await sign('image/webp', 1000);
+      expect(signedHeadersOf(base.uploadUrl)).toBe('content-length;content-type;host');
+
+      // 서명은 헤더 값에 묶인다 — 형식이나 크기가 다르면 서명이 달라진다(= 같은 URL 로 다른 값을 PUT 하면 불일치).
+      const signatureOf = (url: string) => new URL(url).searchParams.get('X-Amz-Signature');
+      jest.useFakeTimers({ now: new Date('2026-12-05T00:00:00Z') });
+      try {
+        const [a, b, c, d] = await Promise.all([
+          sign('image/webp', 1000),
+          sign('image/webp', 1000),
+          sign('image/svg+xml', 1000),
+          sign('image/webp', 1001),
+        ]);
+        expect(signatureOf(a.uploadUrl)).toBe(signatureOf(b.uploadUrl));
+        expect(signatureOf(c.uploadUrl)).not.toBe(signatureOf(a.uploadUrl));
+        expect(signatureOf(d.uploadUrl)).not.toBe(signatureOf(a.uploadUrl));
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('checksum 파라미터를 서명에 넣지 않는다 — 있으면 브라우저의 실제 본문 PUT 이 전부 거부된다', async () => {
       const result = await provider.createDirectUpload({
         bucket: 'public-bucket',
         key: 'a/b.webp',
         contentType: 'image/webp',
+        contentLength: 1234,
         isPublic: true,
         expiresIn: 600,
       });
@@ -84,17 +119,18 @@ describe('S3StorageProvider', () => {
       expect(PUBLIC_FILE_CACHE_CONTROL).toBe('public, max-age=31536000, immutable');
     });
 
-    it('직접 업로드 서명은 CacheControl 을 넣지 않고 서명(SignedHeaders=host)은 그대로다', async () => {
+    it('직접 업로드 서명은 CacheControl 을 넣지 않는다 — 브라우저가 싣지 않는 헤더를 서명하면 PUT 이 거부된다', async () => {
       const result = await provider.createDirectUpload({
         bucket: 'public-bucket',
         key: 'interior/photos/2026/12/p1.webp',
         contentType: 'image/webp',
+        contentLength: 1234,
         isPublic: true,
         expiresIn: 600,
       });
 
       expect(result.headers).toEqual({ 'Content-Type': 'image/webp' });
-      expect(signedHeadersOf(result.uploadUrl)).toBe('host');
+      expect(signedHeadersOf(result.uploadUrl)).toBe('content-length;content-type;host');
       expect(new URL(result.uploadUrl).searchParams.get('Cache-Control')).toBeNull();
     });
 
@@ -149,6 +185,7 @@ describe('S3StorageProvider', () => {
         bucket: 'tenant-two-public',
         key: 'products/images/2026/11/f3.png',
         contentType: 'image/png',
+        contentLength: 1234,
         isPublic: true,
         expiresIn: 600,
       });

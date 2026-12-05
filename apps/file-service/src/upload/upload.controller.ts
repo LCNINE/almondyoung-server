@@ -16,7 +16,7 @@ import { UploadService } from './upload.service';
 import { UploadFileDto } from './dto/upload-file.dto';
 import { UploadResponseDto, BatchUploadResponseDto } from './dto/upload-response.dto';
 import { PresignUploadDto, PresignUploadResponseDto, ConfirmUploadDto } from './dto/presign-upload.dto';
-import { UPLOAD_MULTER_OPTIONS } from './multer-options';
+import { BATCH_UPLOAD_MAX_FILES, BATCH_UPLOAD_MULTER_OPTIONS, UPLOAD_MULTER_OPTIONS } from './multer-options';
 import { User, StoreRoute } from '@app/authorization';
 import { RequestTenant, type RequestTenantId } from '../tenancy/request-tenant';
 
@@ -157,7 +157,7 @@ export class UploadController {
     type: BatchUploadResponseDto,
   })
   @ApiResponse({ status: 400, description: 'Bad request' })
-  @UseInterceptors(FilesInterceptor('files', undefined, UPLOAD_MULTER_OPTIONS))
+  @UseInterceptors(FilesInterceptor('files', BATCH_UPLOAD_MAX_FILES, BATCH_UPLOAD_MULTER_OPTIONS))
   async batchUploadFiles(
     @UploadedFiles() files: Express.Multer.File[],
     @Body() dto: UploadFileDto,

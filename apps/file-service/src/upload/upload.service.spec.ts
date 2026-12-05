@@ -134,6 +134,57 @@ describe('UploadService (direct upload)', () => {
     expect(fileRepository.create).not.toHaveBeenCalled();
   });
 
+  describe('uploadFile — 저장하는 형식', () => {
+    // 1x1 PNG
+    const PNG = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const fileOf = (buffer: Buffer, mimetype: string, originalname: string) =>
+      ({ buffer, size: buffer.length, mimetype, originalname }) as Express.Multer.File;
+
+    beforeEach(() => {
+      storageService.upload.mockResolvedValue({
+        key: 'banners/images/k.png',
+        url: 'https://bucket.example/banners/images/k.png',
+        provider: StorageProviderType.S3,
+      });
+    });
+
+    it('내용으로 판별된 형식으로 저장한다 — 신고한 형식이 달라도', async () => {
+      // file-type 은 ESM 전용이라 jest 에서는 불러지지 않는다 — 판별 결과만 세운다.
+      jest.spyOn(fileTypeDetector, 'detectMimeType').mockResolvedValue('image/png');
+
+      await service.uploadFile(fileOf(PNG, 'image/svg+xml', 'x.svg'), { contextId: 'banner-image' }, 'user-1', '1');
+
+      expect(storageService.upload).toHaveBeenCalledWith('1', expect.objectContaining({ contentType: 'image/png' }));
+      expect(fileRepository.create).toHaveBeenCalledWith(expect.objectContaining({ mimeType: 'image/png' }));
+    });
+
+    it('`image/*` 컨텍스트는 svg 를 받지 않는다', async () => {
+      const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+
+      for (const mimetype of ['image/svg+xml', 'image/svg', 'image/svg+xml; charset=utf-8', 'image/SVG+XML']) {
+        await expect(
+          service.uploadFile(fileOf(svg, mimetype, 'x.svg'), { contextId: 'banner-image' }, 'user-1', '1'),
+        ).rejects.toThrow(BadRequestError);
+      }
+      expect(storageService.upload).not.toHaveBeenCalled();
+    });
+
+    it('svg 를 이름으로 적은 컨텍스트는 받는다', async () => {
+      fileContextRepository.findById.mockResolvedValue({ ...imageContext, allowedMimeTypes: ['image/svg+xml'] });
+      const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+
+      await service.uploadFile(fileOf(svg, 'image/svg+xml', 'x.svg'), { contextId: 'banner-image' }, 'user-1', '1');
+
+      expect(storageService.upload).toHaveBeenCalledWith(
+        '1',
+        expect.objectContaining({ contentType: 'image/svg+xml' }),
+      );
+    });
+  });
+
   describe('presignUpload', () => {
     const dto = {
       contextId: 'banner-image',
@@ -163,7 +214,7 @@ describe('UploadService (direct upload)', () => {
       );
 
       expect(directPort.createDirectUpload).toHaveBeenCalledWith(
-        expect.objectContaining({ contentType: 'image/webp', isPublic: true }),
+        expect.objectContaining({ contentType: 'image/webp', contentLength: 5_000_000, isPublic: true }),
       );
     });
 
@@ -178,6 +229,13 @@ describe('UploadService (direct upload)', () => {
       await expect(service.presignUpload({ ...dto, mimeType: 'application/zip' }, 'user-1', '1')).rejects.toThrow(
         BadRequestError,
       );
+    });
+
+    it('`image/*` 컨텍스트는 svg 발급을 거부한다', async () => {
+      await expect(service.presignUpload({ ...dto, mimeType: 'image/svg+xml' }, 'user-1', '1')).rejects.toThrow(
+        BadRequestError,
+      );
+      expect(directPort.createDirectUpload).not.toHaveBeenCalled();
     });
 
     it('비활성 컨텍스트면 발급을 거부한다', async () => {

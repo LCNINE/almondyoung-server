@@ -2,6 +2,22 @@ import { Injectable } from '@nestjs/common';
 import { BadRequestError } from '@app/shared';
 import { FileContext } from '../types/file.types';
 
+/** 브라우저가 직접 열면 그 주소의 문서로 실행되는 형식. */
+const ACTIVE_CONTENT_MIME_TYPES: ReadonlySet<string> = new Set([
+  'image/svg+xml',
+  'text/html',
+  'application/xhtml+xml',
+  'text/xml',
+  'application/xml',
+  'text/javascript',
+  'application/javascript',
+]);
+
+/** `image/svg+xml; charset=utf-8` → `image/svg+xml`. 매개변수나 대소문자로 목록을 비켜 가지 못하게 한다. */
+function baseMimeType(mimeType: string): string {
+  return mimeType.split(';')[0].trim().toLowerCase();
+}
+
 @Injectable()
 export class FileContextValidator {
   getPublicAccessPolicy(context: FileContext): {
@@ -49,12 +65,19 @@ export class FileContextValidator {
    * Check if actual MIME type matches the pattern
    * Supports:
    * - Exact match: "image/jpeg"
-   * - Type wildcard: "image/*" (matches all image types including image/svg+xml)
+   * - Type wildcard: "image/*"
    * - Full wildcard: (matches all types)
+   *
+   * 브라우저가 문서로 열어 스크립트를 돌리는 형식(svg·html·xml)은 와일드카드로는 통과하지 못한다 —
+   * 컨텍스트가 그 형식을 이름으로 적었을 때만 받는다. `image/*` 는 «사진» 을 뜻하고 쓴 것이다.
    */
   private matchesMimeType(actual: string, pattern: string): boolean {
     if (actual === pattern) {
       return true;
+    }
+
+    if (ACTIVE_CONTENT_MIME_TYPES.has(baseMimeType(actual))) {
+      return false;
     }
 
     if (pattern === '*/*') {

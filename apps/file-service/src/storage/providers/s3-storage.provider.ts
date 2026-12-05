@@ -178,18 +178,23 @@ export class S3StorageProvider
 
       // ACL 은 presigner 가 서명된 쿼리 파라미터(x-amz-acl)로 옮기므로 브라우저가
       // 따로 헤더를 실을 필요가 없고, 위조도 안 된다. 이게 없으면 public 버킷 객체가
-      // 직링크로 403 이 난다(프록시 업로드와 동일 정책). ContentType 은 서명에 들어가지
-      // 않는다(SignedHeaders=host) — 저장될 객체 메타데이터용으로 헤더에 실어 보내고,
-      // 신고 타입과 실제 객체의 대조는 confirm 의 HEAD 가 한다.
+      // 직링크로 403 이 난다(프록시 업로드와 동일 정책).
+      //
+      // 형식과 크기도 서명에 넣는다(SignedHeaders=content-length;content-type;host). presigner 는
+      // 기본으로 content-type 을 서명에서 빼므로 signableHeaders 로 되살린다. 그러면 발급 때 검증한
+      // 형식·크기와 다른 PUT 은 스토리지가 거절한다 — confirm 을 부르지 않아도 마찬가지다.
+      // 브라우저는 Content-Length 를 본문 크기로 스스로 싣는다(직접 지정할 수 없는 헤더다).
       const command = new PutObjectCommand({
         Bucket: bucket,
         Key: request.key,
         ContentType: request.contentType,
+        ContentLength: request.contentLength,
         ...(request.isPublic ? { ACL: 'public-read' as const } : {}),
       });
 
       const uploadUrl = await getSignedUrl(this.presignClient, command, {
         expiresIn: request.expiresIn,
+        signableHeaders: new Set(['content-type', 'content-length']),
       });
 
       const headers: Record<string, string> = {
