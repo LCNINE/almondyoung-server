@@ -702,6 +702,18 @@ export const phoneVerifications = pgTable(
   }),
 );
 
+// ==================== 로그인 시도 ====================
+// 계정마다 연속으로 틀린 횟수와 잠긴 시각. IP 가 아니라 계정에 센다 — 호출자가 서버(auth-web)라 IP 는 하나로 뭉친다.
+// users 에 두지 않는 건 계정 행을 그대로 돌려주는 응답·타입에 이 값이 섞이지 않게 하려는 것이다.
+export const loginAttempts = pgTable('login_attempts', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  failedCount: integer('failed_count').notNull().default(0),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 // ==================== 이메일 코드(OTP) 인증 테이블 ====================
 // phone_verifications 미러 — 채널만 이메일. 6자리 코드/3분 만료/시도 제한.
 export const emailVerifications = pgTable(
@@ -998,6 +1010,7 @@ export const userServiceTables = {
   beautytopGrowthNotes,
   userRecentViews,
   phoneVerifications,
+  loginAttempts,
   emailVerifications,
   oauthClients,
   oauthAuthorizationCodes,

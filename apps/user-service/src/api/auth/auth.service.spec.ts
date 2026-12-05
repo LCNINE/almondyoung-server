@@ -8,6 +8,7 @@ import { JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
+import { LoginAttemptLimiter } from './login-attempt.limiter';
 import { LocalSignUpDto } from './dto/sign-up.dto';
 import { ConsentsService } from '../consents/consents.service';
 import { TokensService } from '../tokens/tokens.service';
@@ -106,6 +107,10 @@ describe('AuthService - signUp', () => {
         { provide: RoleAssignmentManager, useValue: { assertNotStaff: jest.fn() } },
         { provide: PlatformOperatorManager, useValue: { assertCanLeave: jest.fn() } },
         { provide: SERVED_TENANT_ID, useValue: SERVED },
+        {
+          provide: LoginAttemptLimiter,
+          useValue: { begin: jest.fn().mockResolvedValue(true), failed: jest.fn(), clear: jest.fn() },
+        },
         {
           provide: Cafe24LinkService,
           useValue: {
@@ -317,6 +322,10 @@ describe('AuthService - 소셜 가입', () => {
         { provide: RoleAssignmentManager, useValue: { assertNotStaff: jest.fn() } },
         { provide: PlatformOperatorManager, useValue: { assertCanLeave: jest.fn() } },
         { provide: SERVED_TENANT_ID, useValue: SERVED },
+        {
+          provide: LoginAttemptLimiter,
+          useValue: { begin: jest.fn().mockResolvedValue(true), failed: jest.fn(), clear: jest.fn() },
+        },
       ],
     }).compile();
     service = module.get(AuthService);
@@ -451,6 +460,10 @@ describe('AuthService - 탈퇴 익명화', () => {
         { provide: RoleAssignmentManager, useValue: leaving },
         { provide: PlatformOperatorManager, useValue: leaving },
         { provide: SERVED_TENANT_ID, useValue: '1' },
+        {
+          provide: LoginAttemptLimiter,
+          useValue: { begin: jest.fn().mockResolvedValue(true), failed: jest.fn(), clear: jest.fn() },
+        },
       ],
     }).compile();
 
@@ -639,6 +652,10 @@ describe('AuthService - 찾기·재설정은 테넌트 안', () => {
         { provide: RoleAssignmentManager, useValue: {} },
         { provide: PlatformOperatorManager, useValue: {} },
         { provide: SERVED_TENANT_ID, useValue: SERVED },
+        {
+          provide: LoginAttemptLimiter,
+          useValue: { begin: jest.fn().mockResolvedValue(true), failed: jest.fn(), clear: jest.fn() },
+        },
       ],
     }).compile();
 

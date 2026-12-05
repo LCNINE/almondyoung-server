@@ -4,8 +4,10 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  Injectable,
+  HttpException,
+  HttpStatus,
   Inject,
+  Injectable,
   InternalServerErrorException,
   Logger,
   NotFoundException,
@@ -28,6 +30,7 @@ import {
   type UserServiceTx,
 } from 'apps/user-service/database/drizzle/schema';
 import * as bcrypt from 'bcrypt';
+import { LOGIN_LOCK_MINUTES, LoginAttemptLimiter } from './login-attempt.limiter';
 import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { DbTransaction, IUser, ProviderType } from '../../commons/types';
@@ -60,6 +63,7 @@ import { inAccountTenant } from '../../tenancy/account-event-tenant';
 import { accountUniqueFieldOf } from '../users/account-unique-field';
 
 const INVALID_CREDENTIALS_MESSAGE = '아이디 또는 비밀번호가 올바르지 않습니다';
+const LOGIN_LOCKED_MESSAGE = `비밀번호를 여러 번 틀려 로그인을 잠시 막았어요. ${LOGIN_LOCK_MINUTES}분 뒤에 다시 시도해 주세요.`;
 const NO_MATCHING_ACCOUNT_MESSAGE = '입력하신 정보와 일치하는 계정이 없습니다';
 const PHONE_PROOF_REQUIRED_MESSAGE = '휴대폰 인증이 필요합니다';
 /** 재설정 토큰의 용도 표지. 같은 비밀로 서명한 다른 토큰(세션·PIN 재설정 등)이 재설정 토큰으로 쓰이지 않게 한다. */
@@ -92,6 +96,7 @@ export class AuthService {
     private readonly operators: Pick<PlatformOperatorManager, 'assertCanLeave'>,
     // 내부 토큰(쇼핑몰·auth-web 세션)과 고객 가입이 섬기는 테넌트.
     @Inject(SERVED_TENANT_ID) private readonly servedTenantId: string,
+    private readonly loginAttempts: LoginAttemptLimiter,
     @Optional() private readonly cafe24LinkService?: Cafe24LinkService,
   ) {}
 
@@ -454,8 +459,17 @@ export class AuthService {
       throw new ForbiddenException('휴면 처리된 사용자입니다. 관리자에게 문의해주세요.');
     }
 
+    // 비교보다 먼저 시도 한 번을 쓴다 — 잠긴 동안에는 맞는 비밀번호도 비교하지 않는다.
+    if (!(await this.loginAttempts.begin(user.id))) {
+      throw new HttpException(LOGIN_LOCKED_MESSAGE, HttpStatus.TOO_MANY_REQUESTS);
+    }
+
     const isAuth = await bcrypt.compare(signInDto.password, user.password ?? '');
-    if (!isAuth) throw new BadRequestException(INVALID_CREDENTIALS_MESSAGE);
+    if (!isAuth) {
+      await this.loginAttempts.failed(user.id);
+      throw new BadRequestException(INVALID_CREDENTIALS_MESSAGE);
+    }
+    await this.loginAttempts.clear(user.id);
 
     const { refreshToken } = await this.setRefreshToken(user.id, reply, signInDto.rememberMe);
     const { accessToken } = await this.setAccessToken(user, reply);
@@ -910,6 +924,7 @@ export class AuthService {
     await this.inTx(async (trx) => {
       await trx.update(userServiceSchema.users).set({ password: hash }).where(eq(userServiceSchema.users.id, user.id));
       await this.endAllSessions(user.id, trx);
+      await this.loginAttempts.clear(user.id, trx);
     });
 
     return;

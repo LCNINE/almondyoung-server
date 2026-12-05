@@ -14,6 +14,7 @@ import { UsersService } from '../users/users.service';
 import { SERVED_TENANT_ID } from '../../tenancy/served-tenant';
 import { INTERNAL_TOKEN_AUDIENCE } from '../../constants/auth.constant';
 import { AuthService } from './auth.service';
+import { LoginAttemptLimiter } from './login-attempt.limiter';
 
 /**
  * 내부 세션 토큰(`aud=user-service-internal`) — 쇼핑몰과 auth-web 이 쿠키로 들고 다니는 세션. 계정은 한 테넌트의 것이라
@@ -93,6 +94,10 @@ describe('내부 세션 토큰 — 계정의 테넌트와 그 테넌트의 부�
         { provide: RoleAssignmentManager, useValue: { assertNotStaff: jest.fn() } },
         { provide: PlatformOperatorManager, useValue: { assertCanLeave: jest.fn() } },
         { provide: SERVED_TENANT_ID, useValue: '1' },
+        {
+          provide: LoginAttemptLimiter,
+          useValue: { begin: jest.fn().mockResolvedValue(true), failed: jest.fn(), clear: jest.fn() },
+        },
       ],
     }).compile();
     service = module.get(AuthService);

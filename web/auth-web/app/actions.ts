@@ -384,10 +384,13 @@ export async function signInAction(formData: FormData): Promise<ActionResult> {
     if (e instanceof ApiError) {
       // 404(존재하지 않는 사용자)도 자격 증명 오류로 묶는다 — 계정 존재 여부를 흘리지 않고,
       // "일시적 오류" 로 오인해 같은 아이디로 계속 재시도하는 것도 막는다.
+      // 429 는 여러 번 틀려 잠긴 계정이다 — 몇 분 뒤인지는 user-service 가 문구로 준다.
       const msg =
-        e.status === 400 || e.status === 401 || e.status === 404
-          ? "아이디 또는 비밀번호가 올바르지 않아요."
-          : "로그인하지 못했어요. 잠시 후 다시 시도해 주세요."
+        e.status === 429
+          ? e.serverMessage
+          : e.status === 400 || e.status === 401 || e.status === 404
+            ? "아이디 또는 비밀번호가 올바르지 않아요."
+            : "로그인하지 못했어요. 잠시 후 다시 시도해 주세요."
       return { ok: false, error: msg }
     }
     return { ok: false, error: userMessage(e, "로그인하지 못했어요.") }
