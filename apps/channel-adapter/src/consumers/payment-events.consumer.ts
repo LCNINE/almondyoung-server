@@ -47,6 +47,7 @@ function isMedusaPaymentEvent(eventType: string): eventType is MedusaPaymentEven
 export class PaymentEventsConsumer {
   private readonly logger = new Logger(PaymentEventsConsumer.name);
   private readonly medusaWebhookUrl: string | null;
+  private readonly medusaWebhookHeaders: Record<string, string>;
 
   constructor(
     private readonly httpService: HttpService,
@@ -55,6 +56,12 @@ export class PaymentEventsConsumer {
   ) {
     const medusaApiUrl = configService.get<string>('MEDUSA_API_URL') ?? '';
     this.medusaWebhookUrl = medusaApiUrl ? `${medusaApiUrl}/hooks/payment-events` : null;
+    // 다른 Medusa 호출과 같은 키로 부른다 (medusa-sdk.config.ts).
+    const medusaApiKey = configService.get<string>('MEDUSA_API_KEY');
+    this.medusaWebhookHeaders = {
+      'Content-Type': 'application/json',
+      ...(medusaApiKey ? { Authorization: `Basic ${Buffer.from(`${medusaApiKey}:`).toString('base64')}` } : {}),
+    };
 
     if (this.medusaWebhookUrl) {
       this.logger.log(`PaymentEventsConsumer initialized: webhookUrl=${this.medusaWebhookUrl}`);
@@ -287,7 +294,7 @@ export class PaymentEventsConsumer {
             correlationId: envelope.correlationId,
           },
           {
-            headers: { 'Content-Type': 'application/json' },
+            headers: this.medusaWebhookHeaders,
             timeout: 10_000,
           },
         ),
