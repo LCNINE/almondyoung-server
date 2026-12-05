@@ -653,20 +653,17 @@ export class AuthService {
         // 토큰 만료/무효라도 cookie clearing은 진행 (idempotent logout).
         let userId: string | null = null;
         try {
-          const payload = await this.jwtService.verifyAsync<{ sub?: string }>(accessToken);
-          if (payload.sub) userId = payload.sub;
+          // access token 은 RS256 이다(`setAccessToken`) — 모듈의 JwtService(HS256 secret)로는 검증되지 않는다.
+          const payload = jwt.verify(accessToken, this.configService.getOrThrow<string>('OAUTH_JWT_PUBLIC_KEY'), {
+            algorithms: ['RS256'],
+          });
+          if (typeof payload === 'object' && typeof payload.sub === 'string') userId = payload.sub;
         } catch {
           // ignore — proceed with cookie clear
         }
 
         if (userId) {
-          await this.tokensService.deleteAllTokens(userId, trx);
-          await trx
-            .update(userServiceSchema.oauthTokens)
-            .set({ isRevoked: true, updatedAt: new Date() })
-            .where(
-              and(eq(userServiceSchema.oauthTokens.userId, userId), eq(userServiceSchema.oauthTokens.isRevoked, false)),
-            );
+          await this.endAllSessions(userId, trx);
           this.logger.log(`SLO: revoked tokens for userId=${userId}`);
         }
 
@@ -909,12 +906,22 @@ export class AuthService {
     const saltOrRounds = 10;
     const hash = await bcrypt.hash(password, saltOrRounds);
 
-    const result = await this.dbService.db
-      .update(userServiceSchema.users)
-      .set({ password: hash })
-      .where(eq(userServiceSchema.users.id, user.id));
+    // 재설정은 «계정을 되찾는» 길이다 — 옛 비밀번호로 열려 있던 세션을 남기면 되찾은 계정에 남이 그대로 남는다.
+    await this.inTx(async (trx) => {
+      await trx.update(userServiceSchema.users).set({ password: hash }).where(eq(userServiceSchema.users.id, user.id));
+      await this.endAllSessions(user.id, trx);
+    });
 
     return;
+  }
+
+  /** 이 계정의 로그인 상태를 전부 끝낸다 — 내부 refresh token 과 OAuth refresh token. 이미 나간 access token 은 만료(15분)까지 남는다. */
+  private async endAllSessions(userId: string, tx: DbTransaction): Promise<void> {
+    await tx
+      .update(userServiceSchema.oauthTokens)
+      .set({ isRevoked: true, updatedAt: new Date() })
+      .where(and(eq(userServiceSchema.oauthTokens.userId, userId), eq(userServiceSchema.oauthTokens.isRevoked, false)));
+    await this.tokensService.deleteAllTokens(userId, tx);
   }
 
   /**

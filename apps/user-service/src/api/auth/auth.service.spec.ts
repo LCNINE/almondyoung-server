@@ -18,6 +18,7 @@ import { SERVED_TENANT_ID } from '../../tenancy/served-tenant';
 import { TENANT_CONTEXT_KEY } from '@app/tenancy';
 import { ClsServiceManager } from 'nestjs-cls';
 import { ProviderType } from '../../commons/types';
+import { userServiceSchema } from 'apps/user-service/database/drizzle/schema';
 
 // bcrypt mock
 jest.mock('bcrypt', () => ({
@@ -556,6 +557,8 @@ describe('AuthService - 탈퇴 익명화', () => {
 describe('AuthService - 찾기·재설정은 테넌트 안', () => {
   let service: AuthService;
   let updated: jest.Mock;
+  let updatedIn: jest.Mock;
+  let deleteAllTokens: jest.Mock;
   let consumed: jest.Mock;
   let jwt: { signAsync: jest.Mock; verify: jest.Mock };
 
@@ -590,6 +593,8 @@ describe('AuthService - 찾기·재설정은 테넌트 안', () => {
     consumed = jest.fn().mockResolvedValue([{ id: VERIFICATION_ID }]);
     verificationRows = () => [{ id: VERIFICATION_ID, phoneNumber: PHONE }];
     updated = jest.fn(() => Object.assign(Promise.resolve(undefined), { returning: consumed }));
+    updatedIn = jest.fn().mockResolvedValue(undefined);
+    deleteAllTokens = jest.fn().mockResolvedValue(undefined);
     jwt = { signAsync: jest.fn().mockResolvedValue('reset-token'), verify: jest.fn() };
 
     const usersService = {
@@ -618,12 +623,18 @@ describe('AuthService - 찾기·재설정은 테넌트 안', () => {
               // 인증 기록과 프로필 둘 다 «같은 번호로 인증됨» 이다.
               select: jest.fn(() => selectChain(verificationRows())),
               update: jest.fn(() => ({ set: jest.fn(() => ({ where: updated })) })),
+              // 재설정은 비밀번호 쓰기와 세션 끊기를 한 트랜잭션으로 묶는다.
+              transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+                fn({
+                  update: jest.fn((table: unknown) => ({ set: jest.fn(() => ({ where: () => updatedIn(table) })) })),
+                }),
+              ),
             },
           },
         },
         { provide: 'STREAM_PUBLISHER_users.events.v1', useValue: { publishEvent: jest.fn() } },
         { provide: ConsentsService, useValue: {} },
-        { provide: TokensService, useValue: {} },
+        { provide: TokensService, useValue: { deleteAllTokens } },
         { provide: Cafe24LinkService, useValue: {} },
         { provide: RoleAssignmentManager, useValue: {} },
         { provide: PlatformOperatorManager, useValue: {} },
@@ -656,7 +667,15 @@ describe('AuthService - 찾기·재설정은 테넌트 안', () => {
 
     jwt.verify.mockReturnValue({ sub: MINE.id, purpose: 'password_reset' });
     await expect(service.resetPassword('t', 'new-password')).resolves.toBeUndefined();
-    expect(updated).toHaveBeenCalledTimes(1);
+    expect(updatedIn).toHaveBeenCalledWith(userServiceSchema.users);
+  });
+
+  it('재설정하면 그 계정의 로그인 상태를 전부 끝낸다', async () => {
+    jwt.verify.mockReturnValue({ sub: MINE.id, purpose: 'password_reset' });
+    await service.resetPassword('t', 'new-password');
+
+    expect(updatedIn).toHaveBeenCalledWith(userServiceSchema.oauthTokens);
+    expect(deleteAllTokens).toHaveBeenCalledWith(MINE.id, expect.anything());
   });
 
   describe('찾기는 인증번호를 맞힌 요청만 연다', () => {
