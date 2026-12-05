@@ -13,6 +13,8 @@ import { Upload } from '../shared/types/file.types';
 import { v7 as uuidv7 } from 'uuid';
 import { LOGO_CONTEST_IMAGE_CONTEXT_ID } from '../database/default-file-contexts';
 import type { RequestTenantId } from '../tenancy/request-tenant';
+import { FileAccess } from '../access/file-access';
+import { JwtPayload } from '../shared/types/jwt-payload.interface';
 
 /** presigned PUT URL 유효 시간. 발급 직후 바로 올리는 흐름이라 길 이유가 없다 */
 const PRESIGN_EXPIRES_IN_SECONDS = 600;
@@ -28,20 +30,23 @@ export class UploadService {
     private readonly fileContextRepository: FileContextRepository,
     private readonly contextValidator: FileContextValidator,
     private readonly fileTypeDetector: FileTypeDetector,
+    private readonly fileAccess: FileAccess,
   ) {}
 
   async uploadFile(
     file: Express.Multer.File,
     dto: UploadFileDto,
-    userId: string,
+    user: JwtPayload,
     tenant: RequestTenantId,
   ): Promise<UploadResponseDto> {
     if (!file) {
       throw new BadRequestError('File is required');
     }
 
+    const userId = user.userId;
     const contextId = dto.contextId ?? dto.context;
     const context = await this.loadActiveContext(contextId);
+    this.fileAccess.assertUploadable(context.id, user);
 
     this.contextValidator.validateFileSize(context, file.size);
 
@@ -118,9 +123,10 @@ export class UploadService {
    */
   async presignUpload(
     dto: PresignUploadDto,
-    userId: string,
+    user: JwtPayload,
     tenant: RequestTenantId,
   ): Promise<PresignUploadResponseDto> {
+    const userId = user.userId;
     if (!this.storageService.supportsDirectUpload()) {
       // 404 는 "이 서버엔 직접 업로드가 없다"는 신호 — 구버전 서버의 미존재 라우트
       // 404 와 같은 코드로 내려, 클라이언트가 한 가지 조건으로 프록시 업로드에 폴백한다
@@ -128,6 +134,7 @@ export class UploadService {
     }
 
     const context = await this.loadActiveContext(dto.contextId);
+    this.fileAccess.assertUploadable(context.id, user);
 
     this.contextValidator.validateFileSize(context, dto.size);
 
@@ -254,14 +261,14 @@ export class UploadService {
   async batchUploadFiles(
     files: Express.Multer.File[],
     dto: UploadFileDto,
-    userId: string,
+    user: JwtPayload,
     tenant: RequestTenantId,
   ): Promise<BatchUploadResponseDto> {
     if (!files || files.length === 0) {
       throw new BadRequestError('At least one file is required');
     }
 
-    const uploadPromises = files.map((file) => this.uploadFile(file, dto, userId, tenant));
+    const uploadPromises = files.map((file) => this.uploadFile(file, dto, user, tenant));
 
     const uploadedFiles = await Promise.all(uploadPromises);
 

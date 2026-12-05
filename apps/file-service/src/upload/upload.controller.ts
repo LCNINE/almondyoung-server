@@ -85,7 +85,7 @@ export class UploadController {
       dto.isPublic = dto.isPublic === 'true';
     }
 
-    return this.uploadService.uploadFile(file, dto, user.userId, tenant);
+    return this.uploadService.uploadFile(file, dto, user, tenant);
   }
 
   @StoreRoute()
@@ -102,7 +102,7 @@ export class UploadController {
     @User() user: JwtPayload,
     @RequestTenant() tenant: RequestTenantId,
   ): Promise<PresignUploadResponseDto> {
-    return this.uploadService.presignUpload(dto, user.userId, tenant);
+    return this.uploadService.presignUpload(dto, user, tenant);
   }
 
   @StoreRoute()
@@ -172,6 +172,6 @@ export class UploadController {
       dto.isPublic = dto.isPublic === 'true';
     }
 
-    return this.uploadService.batchUploadFiles(files, dto, user.userId, tenant);
+    return this.uploadService.batchUploadFiles(files, dto, user, tenant);
   }
 }

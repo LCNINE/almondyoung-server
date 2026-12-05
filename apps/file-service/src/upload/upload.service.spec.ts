@@ -10,6 +10,12 @@ import { FileTypeDetector } from '../shared/services/file-type-detector.service'
 import { StorageProviderType } from '../storage/storage-provider.interface';
 import { FileContext, Upload } from '../shared/types/file.types';
 import { LOGO_CONTEST_IMAGE_CONTEXT_ID } from '../database/default-file-contexts';
+import { createCheckpointsForTesting, PermissionCheckpoints } from '@app/authorization';
+import { FileAccess } from '../access/file-access';
+import { JwtPayload } from '../shared/types/jwt-payload.interface';
+
+const uploader: JwtPayload = { userId: 'user-1', email: '', roles: ['admin'] };
+const customer: JwtPayload = { userId: 'customer-1', email: '', roles: ['user'] };
 
 describe('UploadService (direct upload)', () => {
   let service: UploadService;
@@ -99,6 +105,8 @@ describe('UploadService (direct upload)', () => {
         { provide: StorageService, useValue: storageService },
         { provide: FileRepository, useValue: fileRepository },
         { provide: FileContextRepository, useValue: fileContextRepository },
+        FileAccess,
+        { provide: PermissionCheckpoints, useValue: createCheckpointsForTesting({ admin: ['catalog.product.read'] }) },
       ],
     }).compile();
 
@@ -119,12 +127,12 @@ describe('UploadService (direct upload)', () => {
               originalname: 'logo.png',
             } as Express.Multer.File,
             { contextId: LOGO_CONTEST_IMAGE_CONTEXT_ID },
-            'user-1',
+            uploader,
             '1',
           )
         : service.presignUpload(
             { contextId: LOGO_CONTEST_IMAGE_CONTEXT_ID, fileName: 'logo.png', size: 100, mimeType: 'image/png' },
-            'user-1',
+            uploader,
             '1',
           );
 
@@ -155,7 +163,7 @@ describe('UploadService (direct upload)', () => {
       // file-type 은 ESM 전용이라 jest 에서는 불러지지 않는다 — 판별 결과만 세운다.
       jest.spyOn(fileTypeDetector, 'detectMimeType').mockResolvedValue('image/png');
 
-      await service.uploadFile(fileOf(PNG, 'image/svg+xml', 'x.svg'), { contextId: 'banner-image' }, 'user-1', '1');
+      await service.uploadFile(fileOf(PNG, 'image/svg+xml', 'x.svg'), { contextId: 'banner-image' }, uploader, '1');
 
       expect(storageService.upload).toHaveBeenCalledWith('1', expect.objectContaining({ contentType: 'image/png' }));
       expect(fileRepository.create).toHaveBeenCalledWith(expect.objectContaining({ mimeType: 'image/png' }));
@@ -166,7 +174,7 @@ describe('UploadService (direct upload)', () => {
 
       for (const mimetype of ['image/svg+xml', 'image/svg', 'image/svg+xml; charset=utf-8', 'image/SVG+XML']) {
         await expect(
-          service.uploadFile(fileOf(svg, mimetype, 'x.svg'), { contextId: 'banner-image' }, 'user-1', '1'),
+          service.uploadFile(fileOf(svg, mimetype, 'x.svg'), { contextId: 'banner-image' }, uploader, '1'),
         ).rejects.toThrow(BadRequestError);
       }
       expect(storageService.upload).not.toHaveBeenCalled();
@@ -176,7 +184,7 @@ describe('UploadService (direct upload)', () => {
       fileContextRepository.findById.mockResolvedValue({ ...imageContext, allowedMimeTypes: ['image/svg+xml'] });
       const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
 
-      await service.uploadFile(fileOf(svg, 'image/svg+xml', 'x.svg'), { contextId: 'banner-image' }, 'user-1', '1');
+      await service.uploadFile(fileOf(svg, 'image/svg+xml', 'x.svg'), { contextId: 'banner-image' }, uploader, '1');
 
       expect(storageService.upload).toHaveBeenCalledWith(
         '1',
@@ -194,7 +202,7 @@ describe('UploadService (direct upload)', () => {
     };
 
     it('발급 시점에 컨텍스트 검증을 통과하면 pending 레코드를 만들고 presigned URL 을 돌려준다', async () => {
-      const result = await service.presignUpload(dto, 'user-1', '1');
+      const result = await service.presignUpload(dto, uploader, '1');
 
       expect(result.uploadUrl).toBe('https://bucket.example/signed-put');
       expect(result.headers['Content-Type']).toBe('image/webp');
@@ -219,20 +227,20 @@ describe('UploadService (direct upload)', () => {
     });
 
     it('신고 크기가 컨텍스트 상한을 넘으면 발급을 거부한다', async () => {
-      await expect(service.presignUpload({ ...dto, size: 11 * 1024 * 1024 }, 'user-1', '1')).rejects.toThrow(
+      await expect(service.presignUpload({ ...dto, size: 11 * 1024 * 1024 }, uploader, '1')).rejects.toThrow(
         BadRequestError,
       );
       expect(fileRepository.create).not.toHaveBeenCalled();
     });
 
     it('허용 안 된 MIME 타입이면 발급을 거부한다', async () => {
-      await expect(service.presignUpload({ ...dto, mimeType: 'application/zip' }, 'user-1', '1')).rejects.toThrow(
+      await expect(service.presignUpload({ ...dto, mimeType: 'application/zip' }, uploader, '1')).rejects.toThrow(
         BadRequestError,
       );
     });
 
     it('`image/*` 컨텍스트는 svg 발급을 거부한다', async () => {
-      await expect(service.presignUpload({ ...dto, mimeType: 'image/svg+xml' }, 'user-1', '1')).rejects.toThrow(
+      await expect(service.presignUpload({ ...dto, mimeType: 'image/svg+xml' }, uploader, '1')).rejects.toThrow(
         BadRequestError,
       );
       expect(directPort.createDirectUpload).not.toHaveBeenCalled();
@@ -240,12 +248,12 @@ describe('UploadService (direct upload)', () => {
 
     it('비활성 컨텍스트면 발급을 거부한다', async () => {
       fileContextRepository.findById.mockResolvedValue({ ...imageContext, isActive: false });
-      await expect(service.presignUpload(dto, 'user-1', '1')).rejects.toThrow(BadRequestError);
+      await expect(service.presignUpload(dto, uploader, '1')).rejects.toThrow(BadRequestError);
     });
 
     it('직접 업로드를 지원하지 않는 프로바이더면 404 로 거부해 클라이언트가 폴백하게 한다', async () => {
       storageService.supportsDirectUpload.mockReturnValue(false);
-      await expect(service.presignUpload(dto, 'user-1', '1')).rejects.toThrow(NotFoundError);
+      await expect(service.presignUpload(dto, uploader, '1')).rejects.toThrow(NotFoundError);
     });
   });
 
@@ -359,6 +367,29 @@ describe('UploadService (direct upload)', () => {
       expect(result.status).toBe('active');
       expect(directPort.headObject).not.toHaveBeenCalled();
       expect(fileRepository.updateStatus).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('컨텍스트별 올릴 수 있는 사람', () => {
+    const dto = { contextId: 'banner-image', fileName: 'a.webp', size: 1000, mimeType: 'image/webp' };
+
+    it('고객은 관리자 화면용 컨텍스트에 올리지 못한다 (직접 업로드·프록시 업로드 모두)', async () => {
+      await expect(service.presignUpload(dto, customer, '1')).rejects.toThrow(ForbiddenError);
+      await expect(
+        service.uploadFile(
+          { buffer: Buffer.from('x'), size: 1, mimetype: 'image/png', originalname: 'a.png' } as Express.Multer.File,
+          { contextId: 'banner-image' },
+          customer,
+          '1',
+        ),
+      ).rejects.toThrow(ForbiddenError);
+      expect(fileRepository.create).not.toHaveBeenCalled();
+    });
+
+    it('고객은 쇼핑몰이 쓰는 컨텍스트에는 올린다', async () => {
+      fileContextRepository.findById.mockResolvedValue({ ...imageContext, id: 'review-media' });
+
+      await expect(service.presignUpload({ ...dto, contextId: 'review-media' }, customer, '1')).resolves.toBeDefined();
     });
   });
 });
