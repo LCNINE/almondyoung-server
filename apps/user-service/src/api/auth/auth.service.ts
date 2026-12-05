@@ -540,24 +540,6 @@ export class AuthService {
     }, tx);
   }
 
-  /**
-   * @deprecated body 의 userId 만으로 세션을 시작하는 인증 우회 결함. 새 `callbackSocial` 로 대체.
-   * storefront 가 새 흐름(`?social_token=…` → `/auth/callback/social`) 으로 이전한 뒤 후속 PR 에서 제거.
-   */
-  async setSocialCookie(userId: string, reply: FastifyReply, tx?: DbTransaction) {
-    const client = this.getClient(tx);
-
-    const user = await this.usersService.findUserById(userId, client);
-
-    if (!user) throw new NotFoundException('존재하지 않는 사용자입니다');
-
-    const { refreshToken } = await this.setRefreshToken(user.id, reply, false, tx);
-    const { accessToken } = await this.setAccessToken(user, reply, tx);
-    await this.lastActivityAtUpdate(user as User, tx); // 마지막 활동일 업데이트
-
-    return { accessToken, refreshToken };
-  }
-
   // 소셜 로그인
   private async _signInWithSocialWithTransaction(
     socialUser: {

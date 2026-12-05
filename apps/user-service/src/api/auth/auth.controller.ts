@@ -350,18 +350,6 @@ export class AuthController {
     }
   }
 
-  /**
-   * @deprecated 인증 없는 userId 기반 세션 발급 결함. 신규 `/auth/callback/social` 로 대체.
-   * storefront 가 새 흐름으로 이전한 뒤 후속 PR 에서 제거.
-   */
-  @ApiOperation({ summary: '[DEPRECATED] 소셜로그인 쿠키 설정 — /auth/callback/social 로 대체됨' })
-  @ApiResponse({ status: 200, description: '소셜로그인 쿠키 설정 성공' })
-  @Post('social/set-cookie')
-  @Public()
-  async setSocialCookie(@Body() { userId }: { userId: string }, @Res({ passthrough: true }) res: FastifyReply) {
-    return await this.authService.setSocialCookie(userId, res);
-  }
-
   @ApiOperation({
     summary: '소셜 로그인 콜백 (쿠키 설정)',
     description:

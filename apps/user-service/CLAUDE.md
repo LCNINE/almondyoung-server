@@ -167,7 +167,7 @@ master 가 있으면 409 `TENANT_HAS_MASTER`, 그 아이디의 계정이 그 테
 | `UserPermanentDeleted` | 영구 삭제 |
 
 ### 서비스 간 내부 API
-- **channel-adapter → user-service**: `/cafe24/internal/link-info`, `/cafe24/internal/links` (Public 엔드포인트, 인증 없이 호출)
+- **channel-adapter → user-service**: `/cafe24/internal/link-info`, `/cafe24/internal/links` (`Authorization: Bearer ${USER_SERVICE_INTERNAL_KEY}`)
 
 ## 5. 스키마 구조 요약
 
