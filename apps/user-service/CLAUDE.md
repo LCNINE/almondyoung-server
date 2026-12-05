@@ -140,6 +140,13 @@ master 가 있으면 409 `TENANT_HAS_MASTER`, 그 아이디의 계정이 그 테
 
 **대안은 자원 기준 카운터다** — `phone_verifications.attempts` 처럼 IP 가 아니라 대상 레코드에 시도 횟수를 누적하면 프록시 뒤에서도 정확히 동작한다.
 
+### 휴대폰 인증의 한도와 증표
+인증번호 확인(`/twilio/verify-code`)은 비교보다 먼저 `attempts` 를 조건부 UPDATE 로 한 번 쓴다 — 읽은 값으로 쓰지 않는다. 맞힌 시도는
+되돌려 주므로 같은 코드를 다시 내는 화면(확인 → 제출)은 한도에 걸리지 않는다. 발송은 번호당 분당 3회(채널별)·하루 10회(채널 합산)다.
+확인에 성공하면 증표(`verificationToken`, `phone-proof.ts`)를 돌려주고, 아이디·비밀번호 찾기는 그 증표를 요구한다 — «그 번호가
+인증됨» 만으로는 열리지 않는다. 증표는 재설정 토큰 한 장으로 바꾸면 끝난다(인증 기록 행을 만료시킨다). 재설정 토큰은
+`purpose: 'password_reset'` 을 든 것만 받는다.
+
 ### 스케줄 작업
 `@nestjs/schedule`로 만료된 휴대폰 인증 코드를 자동 처리한다(ExpireExistingCodesService).
 

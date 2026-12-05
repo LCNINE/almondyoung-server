@@ -13,6 +13,7 @@ import { ConsentsService } from '../consents/consents.service';
 import { TokensService } from '../tokens/tokens.service';
 import { UsersService } from '../users/users.service';
 import { Cafe24LinkService } from '../cafe24-link/cafe24-link.service';
+import { PhoneProof, signPhoneProof } from '../phone-verification/phone-proof';
 import { SERVED_TENANT_ID } from '../../tenancy/served-tenant';
 import { TENANT_CONTEXT_KEY } from '@app/tenancy';
 import { ClsServiceManager } from 'nestjs-cls';
@@ -422,7 +423,8 @@ describe('AuthService - 탈퇴 익명화', () => {
       }),
       select: jest.fn(() => ({
         from: () => ({
-          where: () => ({ limit: jest.fn().mockResolvedValue([{ email: 'member@example.com', username: '홍길동', tenantId: '2' }]),
+          where: () => ({
+            limit: jest.fn().mockResolvedValue([{ email: 'member@example.com', username: '홍길동', tenantId: '2' }]),
           }),
         }),
       })),
@@ -554,15 +556,28 @@ describe('AuthService - 탈퇴 익명화', () => {
 describe('AuthService - 찾기·재설정은 테넌트 안', () => {
   let service: AuthService;
   let updated: jest.Mock;
+  let consumed: jest.Mock;
   let jwt: { signAsync: jest.Mock; verify: jest.Mock };
 
   const PHONE = '01012345678';
+  const PROOF_SECRET = 'secret';
+  const VERIFICATION_ID = 7;
+  /** 이 번호의 인증번호를 맞힌 요청이 받은 증표. */
+  const proofFor = (over: Partial<PhoneProof> = {}) =>
+    signPhoneProof(PROOF_SECRET, {
+      vid: VERIFICATION_ID,
+      phone: PHONE,
+      tenant: SERVED,
+      exp: Date.now() + 60_000,
+      ...over,
+    });
   const MINE = { id: '00000000-0000-0000-0000-00000000000a', loginId: 'mine', email: 'mine@example.com' };
   const THEIRS = { id: '00000000-0000-0000-0000-00000000000b', loginId: 'theirs', email: 'theirs@example.com' };
   /** 계정 둘 — MINE 은 T, THEIRS 는 다른 테넌트. 같은 번호를 쓴다. */
   const accountsOf = (tenantId: string) => (tenantId === SERVED ? [MINE] : [THEIRS]);
 
   /** select 체인 — 어떤 경로든 마지막 limit 이 이 값을 낸다(인증 기록·프로필 번호). */
+  let verificationRows: () => unknown[];
   const selectChain = (rows: unknown[]) => {
     const chain: Record<string, jest.Mock> = {};
     for (const step of ['from', 'where', 'orderBy']) chain[step] = jest.fn(() => chain);
@@ -571,7 +586,10 @@ describe('AuthService - 찾기·재설정은 테넌트 안', () => {
   };
 
   beforeEach(async () => {
-    updated = jest.fn().mockResolvedValue(undefined);
+    // 재설정(비밀번호 쓰기)은 await, 증표 소모는 .returning() — 한 mock 이 둘 다 받는다.
+    consumed = jest.fn().mockResolvedValue([{ id: VERIFICATION_ID }]);
+    verificationRows = () => [{ id: VERIFICATION_ID, phoneNumber: PHONE }];
+    updated = jest.fn(() => Object.assign(Promise.resolve(undefined), { returning: consumed }));
     jwt = { signAsync: jest.fn().mockResolvedValue('reset-token'), verify: jest.fn() };
 
     const usersService = {
@@ -592,13 +610,13 @@ describe('AuthService - 찾기·재설정은 테넌트 안', () => {
         AuthService,
         { provide: UsersService, useValue: usersService },
         { provide: JwtService, useValue: jwt },
-        { provide: ConfigService, useValue: { get: jest.fn(), getOrThrow: jest.fn().mockReturnValue('secret') } },
+        { provide: ConfigService, useValue: { get: jest.fn(), getOrThrow: jest.fn().mockReturnValue(PROOF_SECRET) } },
         {
           provide: DbService,
           useValue: {
             db: {
               // 인증 기록과 프로필 둘 다 «같은 번호로 인증됨» 이다.
-              select: jest.fn(() => selectChain([{ phoneNumber: PHONE }])),
+              select: jest.fn(() => selectChain(verificationRows())),
               update: jest.fn(() => ({ set: jest.fn(() => ({ where: updated })) })),
             },
           },
@@ -617,34 +635,69 @@ describe('AuthService - 찾기·재설정은 테넌트 안', () => {
   });
 
   it('아이디 찾기는 같은 번호의 다른 테넌트 계정을 돌려주지 않는다', async () => {
-    await expect(service.forgetUserId(PHONE)).resolves.toEqual({ loginIds: ['mine'] });
+    await expect(service.forgetUserId(PHONE, proofFor())).resolves.toEqual({ loginIds: ['mine'] });
   });
 
   it('비밀번호 찾기에서 다른 테넌트의 아이디는 «일치하는 계정 없음»이다', async () => {
-    await expect(service.forgotPassword(PHONE, 'theirs')).rejects.toMatchObject({ status: 404 });
+    await expect(service.forgotPassword(PHONE, 'theirs', proofFor())).rejects.toMatchObject({ status: 404 });
     expect(jwt.signAsync).not.toHaveBeenCalled();
+    expect(consumed).not.toHaveBeenCalled();
 
-    await expect(service.forgotPassword(PHONE, 'mine')).resolves.toEqual({ verificationToken: 'reset-token' });
-    expect(jwt.signAsync).toHaveBeenCalledWith({ sub: MINE.id }, expect.anything());
+    await expect(service.forgotPassword(PHONE, 'mine', proofFor())).resolves.toEqual({
+      verificationToken: 'reset-token',
+    });
+    expect(jwt.signAsync).toHaveBeenCalledWith({ sub: MINE.id, purpose: 'password_reset' }, expect.anything());
   });
 
   it('재설정 토큰이 다른 테넌트 계정을 가리키면 바꾸지 않는다', async () => {
-    jwt.verify.mockReturnValue({ sub: THEIRS.id });
+    jwt.verify.mockReturnValue({ sub: THEIRS.id, purpose: 'password_reset' });
     await expect(service.resetPassword('t', 'new-password')).rejects.toMatchObject({ status: 404 });
     expect(updated).not.toHaveBeenCalled();
 
-    jwt.verify.mockReturnValue({ sub: MINE.id });
+    jwt.verify.mockReturnValue({ sub: MINE.id, purpose: 'password_reset' });
     await expect(service.resetPassword('t', 'new-password')).resolves.toBeUndefined();
     expect(updated).toHaveBeenCalledTimes(1);
   });
 
-  it('레거시 재설정 토큰(이메일 문자열)도 그 테넌트의 이메일만 찾는다', async () => {
-    jwt.verify.mockReturnValue(THEIRS.email);
-    await expect(service.resetPassword('t', 'new-password')).rejects.toMatchObject({ status: 404 });
-    expect(updated).not.toHaveBeenCalled();
+  describe('찾기는 인증번호를 맞힌 요청만 연다', () => {
+    it.each([
+      ['증표가 없다', () => ''],
+      [
+        '서명이 다르다',
+        () => signPhoneProof('other-secret', { vid: 7, phone: PHONE, tenant: SERVED, exp: Date.now() + 60_000 }),
+      ],
+      ['다른 번호의 증표다', () => proofFor({ phone: '01099998888' })],
+      ['다른 테넌트의 증표다', () => proofFor({ tenant: 'other' })],
+      ['만료됐다', () => proofFor({ exp: Date.now() - 1 })],
+    ])('%s → 400', async (_name, token) => {
+      await expect(service.forgetUserId(PHONE, token())).rejects.toMatchObject({ status: 400 });
+      await expect(service.forgotPassword(PHONE, 'mine', token())).rejects.toMatchObject({ status: 400 });
+      expect(jwt.signAsync).not.toHaveBeenCalled();
+    });
 
-    jwt.verify.mockReturnValue(MINE.email);
-    await expect(service.resetPassword('t', 'new-password')).resolves.toBeUndefined();
-    expect(updated).toHaveBeenCalledTimes(1);
+    it('증표가 가리키는 인증 기록이 유효하지 않으면(이미 쓰였거나 없으면) 400', async () => {
+      verificationRows = () => [];
+      await expect(service.forgetUserId(PHONE, proofFor())).rejects.toMatchObject({ status: 400 });
+    });
+
+    it('같은 증표로 재설정 토큰을 두 번 받지 못한다', async () => {
+      consumed.mockResolvedValueOnce([{ id: VERIFICATION_ID }]).mockResolvedValueOnce([]);
+
+      await expect(service.forgotPassword(PHONE, 'mine', proofFor())).resolves.toBeDefined();
+      await expect(service.forgotPassword(PHONE, 'mine', proofFor())).rejects.toMatchObject({ status: 400 });
+      expect(jwt.signAsync).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('재설정은 재설정 용도로 발급한 토큰만 받는다', () => {
+    it.each([
+      ['용도 표지가 없는 토큰(같은 비밀로 서명한 다른 토큰)', { sub: MINE.id }],
+      ['다른 용도의 토큰', { sub: MINE.id, purpose: 'pin_reset' }],
+      ['문자열 payload', MINE.email],
+    ])('%s → 400', async (_name, payload) => {
+      jwt.verify.mockReturnValue(payload);
+      await expect(service.resetPassword('t', 'new-password')).rejects.toMatchObject({ status: 400 });
+      expect(updated).not.toHaveBeenCalled();
+    });
   });
 });

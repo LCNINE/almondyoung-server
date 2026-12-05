@@ -183,8 +183,8 @@ export class AuthController {
   @ApiResponse({ status: 200, description: '아이디 찾기 SMS 전송 성공' })
   @Post('forget-userid')
   @Public()
-  async forgetUserId(@Body(ValidationPipe) { phoneNumber }: FindUserIdDto) {
-    return this.authService.forgetUserId(phoneNumber);
+  async forgetUserId(@Body(ValidationPipe) { phoneNumber, verificationToken }: FindUserIdDto) {
+    return this.authService.forgetUserId(phoneNumber, verificationToken);
   }
 
   @ApiOperation({ summary: '비밀번호 찾기' })
@@ -202,9 +202,9 @@ export class AuthController {
   @Public()
   async forgotPassword(
     @Body(ValidationPipe)
-    { phoneNumber, loginId }: ForgotPasswordDto,
+    { phoneNumber, loginId, verificationToken }: ForgotPasswordDto,
   ) {
-    return this.authService.forgotPassword(phoneNumber, loginId);
+    return this.authService.forgotPassword(phoneNumber, loginId, verificationToken);
   }
 
   @ApiOperation({ summary: '비밀번호 재설정' })

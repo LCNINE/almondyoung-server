@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, Matches } from 'class-validator';
+import { IsNotEmpty, IsString, Matches } from 'class-validator';
 
 export class ForgotPasswordDto {
   @ApiProperty({
@@ -11,6 +11,11 @@ export class ForgotPasswordDto {
     message: '휴대폰 번호는 E.164 형식이어야 합니다. (예: +821012345678)',
   })
   phoneNumber: string;
+
+  @ApiProperty({ description: '인증번호 확인(`/twilio/verify-code`)이 돌려준 증표' })
+  @IsString({ message: '휴대폰 인증이 필요합니다' })
+  @IsNotEmpty({ message: '휴대폰 인증이 필요합니다' })
+  verificationToken: string;
 
   @ApiProperty({
     description: '로그인 ID',
