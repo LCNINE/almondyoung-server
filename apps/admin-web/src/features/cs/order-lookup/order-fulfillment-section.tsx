@@ -109,7 +109,12 @@ function FulfillmentShipments({
             <StockHoldStatus
               hold={s.stockHold}
               shipmentId={s.id}
-              fulfillmentOrderId={fo.id}
+              fulfillmentOrderId={
+                s.fulfillmentOrderIds?.length === 1 &&
+                s.fulfillmentOrderIds[0] === fo.id
+                  ? fo.id
+                  : undefined
+              }
             />
           </li>
         ))}
