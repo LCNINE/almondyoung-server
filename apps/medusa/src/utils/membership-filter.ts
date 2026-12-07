@@ -117,7 +117,7 @@ export const assertProductVisibleToCustomer = (product: MembershipProduct, isMem
   }
 };
 
-const sanitizeMembershipPriceMetadata = (metadata: Record<string, unknown>) => {
+export const sanitizeMembershipPriceMetadata = (metadata: Record<string, unknown>) => {
   const next = { ...metadata };
   delete next.membershipPrice;
   delete next.membership_price;
