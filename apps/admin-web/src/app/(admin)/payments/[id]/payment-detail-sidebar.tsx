@@ -11,6 +11,7 @@ import {
   useCaptureIntent,
   useCancelIntent,
   useRefundIntent,
+  useApproveRefundRequest,
   usePrintStatusByIntent,
   useMedusaOrderBySession,
   isOrphanPayment,
@@ -31,6 +32,7 @@ import { UserDetailGeneralContent } from '@/app/(admin)/users/[id]/user-detail-g
 import { toast } from 'sonner';
 import { refundFormError, REFUND_KINDS, refundKindLabel, type RefundKind } from '@/lib/api/domains/wallet/refund-kind';
 import { pendingRefundToast } from '@/lib/api/domains/wallet/refund-execution';
+import { recoverRefundedMedusaOrder } from '@/lib/services/wallet/refund-order-recovery';
 import {
   Dialog,
   DialogContent,
@@ -182,7 +184,9 @@ function ActionButtonsContent({ intentId }: { intentId: string }) {
   const succeededCharges = data.charges.filter(
     (c) => c.status === 'SUCCEEDED' && (c.operation === 'AUTHORIZE' || c.operation === 'CAPTURE'),
   );
-  const canRefund = succeededCharges.length > 0 && canRun(useRefundIntent);
+  const medusaOrder = typeof data.metadata?.medusaSessionId === 'string';
+  const canRefund = succeededCharges.length > 0 && canRun(useRefundIntent) && (!medusaOrder || canRun(useApproveRefundRequest));
+  const canRecoverOrder = medusaOrder && data.refunds.length > 0 && canRun(useApproveRefundRequest);
 
   const amountLabel = `${data.payableAmount.toLocaleString('ko-KR')} ${data.currency}`;
 
@@ -218,6 +222,24 @@ function ActionButtonsContent({ intentId }: { intentId: string }) {
   };
 
   const handleRefund = () => exclusive(refundNow);
+  const recoverOrder = async (responseLost = false) => {
+    try {
+      const result = await recoverRefundedMedusaOrder(intentId);
+      if (result.status === 'not_fully_refunded') {
+        toast.info(responseLost
+          ? '환불 응답을 확인하지 못했습니다. Wallet 완료액이 아직 부족하므로 주문 취소를 요청하지 않았습니다. 내역을 다시 확인하세요.'
+          : 'Wallet 환불 완료액이 결제액보다 작아 주문 취소를 요청하지 않았습니다.');
+      } else if (result.skipped === 'no_sales_order' || result.skipped === 'already_shipped') {
+        toast.error('환불은 확인됐지만 주문 취소가 자동 처리되지 않았습니다. 주문·출고 상태를 확인하세요.');
+      } else {
+        toast.success('환불된 주문의 취소 요청을 확인했습니다.');
+      }
+      await intentQuery.refetch();
+    } catch (e) {
+      toast.error(`주문 취소 확인 실패: ${errMessage(e, '재시도해 주세요')}`);
+    }
+  };
+  const handleRecoverOrder = () => exclusive(recoverOrder);
   const refundNow = async () => {
     if (refundGate !== 'open' || !refundChargeId || !refundKind || refundFormError({ kind: refundKind, amount: refundAmount }) || !bankRefundReady) return;
     if (!(await confirmGate('refund'))) return;
@@ -241,10 +263,19 @@ function ActionButtonsContent({ intentId }: { intentId: string }) {
         resetRefundForm();
         return;
       }
-      toast.success('환불 처리 완료');
+      if (medusaOrder && canRun(useApproveRefundRequest)) {
+        await recoverOrder();
+      } else {
+        toast.success('환불 처리 완료');
+      }
       resetRefundForm();
     } catch (e) {
-      toast.error(errMessage(e, '환불 처리 실패'));
+      // Wallet 응답이 유실됐어도 환불을 재요청하지 않고 장부를 읽어 주문 취소만 복구한다.
+      if (medusaOrder && canRun(useApproveRefundRequest)) {
+        await recoverOrder(true);
+      } else {
+        toast.error(errMessage(e, '환불 결과를 확인하지 못했습니다. 결제 내역을 다시 확인하세요.'));
+      }
     }
   };
 
@@ -255,7 +286,7 @@ function ActionButtonsContent({ intentId }: { intentId: string }) {
     setRefundOpen(true);
   };
 
-  if (!canCapture && !canCancel && !canRefund) return null;
+  if (!canCapture && !canCancel && !canRefund && !canRecoverOrder) return null;
 
   return (
     <>
@@ -328,6 +359,11 @@ function ActionButtonsContent({ intentId }: { intentId: string }) {
             disabled={busy || refundGate !== 'open'}
           >
             환불 (Refund)
+          </Button>
+        )}
+        {canRecoverOrder && (
+          <Button className="w-full" variant="outline" onClick={() => void handleRecoverOrder()} disabled={busy}>
+            환불된 주문 취소 확인·재시도
           </Button>
         )}
         {canCancel && (
