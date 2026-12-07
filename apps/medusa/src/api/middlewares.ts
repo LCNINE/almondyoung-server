@@ -8,6 +8,7 @@ import { defaultReturnWriteMiddlewares } from './reject-default-return-writes';
 import { listTransformQueryConfig as ordersListQueryConfig } from './store/orders-list/query-config';
 import { StoreGetOrdersListParams } from './store/orders-list/validators';
 import { perCustomerLimitMiddleware } from './store/carts/middlewares/per-customer-limit';
+import { cartMembershipPriceVisibilityMiddleware } from './store/carts/middlewares/membership-price-visibility';
 import { customerCreationIdentityMiddleware } from './store/customers/identity-metadata';
 import { rejectAwaitingDepositCompleteMiddleware } from './store/carts/middlewares/reject-awaiting-deposit-complete';
 import { membershipPriceVisibilityMiddleware } from './store/products/middlewares/membership-price-visibility';
@@ -87,6 +88,22 @@ export default defineMiddlewares({
       method: 'GET',
       middlewares: membershipPriceVisibilityMiddlewares,
     },
+    // Global matcher covers create, retrieve, edits and nested cart routes before their handlers.
+    // The customer's saved cart has a separate route and returns the same cart payload.
+    {
+      matcher: '/store/carts',
+      middlewares: [
+        authenticate('customer', ['session', 'bearer'], { allowUnauthenticated: true }),
+        cartMembershipPriceVisibilityMiddleware,
+      ],
+    },
+    {
+      matcher: '/store/customers/me/cart',
+      middlewares: [
+        authenticate('customer', ['session', 'bearer'], { allowUnauthenticated: true }),
+        cartMembershipPriceVisibilityMiddleware,
+      ],
+    },
     {
       // 회원 여부로 회원 전용 노출 상품을 목록·개수에서 뺀다. 응답에 상품 본문이 없어 가격 은닉 미들웨어는 필요 없다.
       matcher: '/store/membership-hall',
@@ -145,16 +162,12 @@ export default defineMiddlewares({
     {
       matcher: '/store/coupons/preview',
       method: 'GET',
-      middlewares: [
-        authenticate('customer', ['session', 'bearer'], { allowUnauthenticated: true }),
-      ],
+      middlewares: [authenticate('customer', ['session', 'bearer'], { allowUnauthenticated: true })],
     },
     {
       matcher: '/store/events/:slug',
       method: 'GET',
-      middlewares: [
-        authenticate('customer', ['session', 'bearer'], { allowUnauthenticated: true }),
-      ],
+      middlewares: [authenticate('customer', ['session', 'bearer'], { allowUnauthenticated: true })],
     },
     {
       matcher: '/store/customers/me/promotions',
