@@ -43,7 +43,10 @@ function setup(
   );
   const view = renderHook(
     ({ warehouseId, skuIds }) => useWaitingOrders(warehouseId, skuIds),
-    { wrapper, initialProps: initial }
+    {
+      wrapper,
+      initialProps: initial,
+    }
   );
   return { ...view, request, qc };
 }
@@ -59,6 +62,8 @@ describe('useWaitingOrders', () => {
     await waitFor(() => expect(result.current.of('s1')).toEqual(S1));
     expect(result.current.of('s2')).toBeNull();
     expect(result.current.failed).toBe(false);
+    expect(result.current.ready).toBe(true);
+    expect(result.current.unavailable).toBe(false);
     expect(request).toHaveBeenCalledTimes(1);
     expect(request.mock.calls[0][0].path).toBe(
       '/waiting-orders?warehouseId=w-1&skuIds=s1%2Cs2'
@@ -130,6 +135,19 @@ describe('useWaitingOrders', () => {
     await waitFor(() => expect(request).toHaveBeenCalled());
     await act(async () => {});
     expect(result.current.failed).toBe(false);
+    expect(result.current.ready).toBe(true);
+    expect(result.current.unavailable).toBe(true);
+    expect(result.current.of('s1')).toBeNull();
+  });
+
+  it('정상 빈 결과는 조회 불가와 구분한다', async () => {
+    const { result } = setup(() => ({ items: [] }), {
+      warehouseId: 'w-1',
+      skuIds: ['s1'],
+    });
+
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.unavailable).toBe(false);
     expect(result.current.of('s1')).toBeNull();
   });
 
