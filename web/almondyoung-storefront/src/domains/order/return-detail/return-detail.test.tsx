@@ -76,10 +76,11 @@ let container: HTMLDivElement
 
 async function renderDetail(
   value = ret,
-  paymentMethodLabel: string | null = "테스트카드"
+  paymentMethodLabel: string | null = "테스트카드",
+  orderValue = order
 ) {
   const detail = await ReturnDetail({
-    order,
+    order: orderValue,
     ret: value,
     progress: null,
     paymentMethodLabel,
@@ -124,6 +125,32 @@ afterEach(async () => {
 })
 
 describe("ReturnDetail", () => {
+  it.each([
+    {
+      options: [{ option: { title: "굵기" }, value: "0.20" }],
+      expected: "굵기: 0.20",
+    },
+    {
+      options: [{ option: { title: "기본 옵션" }, value: "기본 옵션값" }],
+      expected: null,
+    },
+  ])("반품 상세에서 실제 옵션만 표시한다: $expected", async ({ options, expected }) => {
+    const orderWithOptions = {
+      ...order,
+      items: (order.items ?? []).map((item) => ({
+        ...item,
+        variant_title: "SKU-001",
+        variant: { options },
+      })),
+    } as HttpTypes.StoreOrder
+
+    await renderDetail(ret, "테스트카드", orderWithOptions)
+
+    if (expected) expect(container.textContent).toContain(expected)
+    expect(container.textContent).not.toContain("SKU-001")
+    expect(container.textContent).not.toContain("기본 옵션값")
+  })
+
   it("상품 뒤에 상세정보, 회수정보, 사유, 환불안내를 배치한다", async () => {
     await renderDetail()
 

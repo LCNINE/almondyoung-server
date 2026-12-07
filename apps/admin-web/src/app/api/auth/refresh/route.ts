@@ -1,3 +1,4 @@
+import { ADMIN_REFRESH_TOKEN_COOKIE } from '@/lib/auth/session-cookie-names';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { refreshTokens } from '@/lib/auth/oidc-client';
@@ -16,7 +17,7 @@ import { writeSessionCookies } from '@/lib/auth/session-cookies';
  * wallet-web 의 같은 라우트도 204 다.
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  const refreshToken = request.cookies.get('refreshToken')?.value;
+  const refreshToken = request.cookies.get(ADMIN_REFRESH_TOKEN_COOKIE)?.value;
 
   if (!refreshToken) {
     return NextResponse.json({ error: 'No refresh token' }, { status: 401 });

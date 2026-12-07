@@ -123,6 +123,16 @@ describe('이미 가져오는 중 모달 문구', () => {
     ).toBe('자동 수집이 쿠팡 주문을 가져오고 있어요.');
   });
 
+  it('시작한 사람 이름이 없으면 식별자 없이 익명 문구를 쓴다', () => {
+    expect(
+      pullBusyText({
+        channel: 'coupang',
+        runningSince: since,
+        startedBy: { kind: 'user' },
+      }).body
+    ).toBe('이름을 확인할 수 없는 담당자가 쿠팡 주문을 가져오고 있어요.');
+  });
+
   it('누가 언제인지 모르면 그 줄을 빼고 말한다', () => {
     expect(
       pullBusyText({ channel: 'coupang', runningSince: null, startedBy: null })

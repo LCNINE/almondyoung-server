@@ -139,6 +139,7 @@ export const orderQueryKeys = {
     ['consolidation', 'candidates', warehouseId] as const,
   shipmentConsolidationCandidates: (params: object) =>
     ['shipments', 'consolidation-candidates', params] as const,
+  consolidationBoardAll: ['shipments', 'consolidation-board'] as const,
   consolidationBoard: (warehouseId: string) =>
     ['shipments', 'consolidation-board', warehouseId] as const,
   consolidationBoardCount: (warehouseId: string) =>
@@ -159,6 +160,8 @@ export const orderQueryKeys = {
   allDeliveryMessages: ['delivery-messages'] as const,
   deliveryMessages: (query: object) => ['delivery-messages', query] as const,
   highlightPhrases: ['delivery-messages', 'highlight-phrases'] as const,
+
+  sellmateWaybillUploads: ['sellmate-waybills', 'uploads'] as const,
 
   // 위치 최적화 관련
   locationOptimizationZones: ['location-optimization', 'zones'] as const,

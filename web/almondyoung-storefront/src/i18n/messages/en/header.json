@@ -1,8 +1,8 @@
 {
   "utility": {
     "support": "Support",
-    "almondTemplate": "AY Print",
-    "almondTemplateWord": "PRINT",
+    "almondTemplate": "Shop Promo",
+    "almondTemplateWord": "Shop Promo",
     "login": "Log in",
     "signup": "Sign up",
     "orderLookup": "Orders",
@@ -26,7 +26,8 @@
     "ariaLabel": "Quick links",
     "prev": "Previous items",
     "next": "More items",
-    "beautytop": "BeautyTop"
+    "beautytop": "BeautyTop",
+    "interior": "Interior"
   },
   "serviceBar": {
     "almondYoungPlay": "Almondyoung Play",

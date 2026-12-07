@@ -267,6 +267,13 @@
       "when": 1794853215907,
       "tag": "20261116182015_backfill-initial-grant-deliveries",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796493484044,
+      "tag": "20261205175804_add-login-attempts",
+      "breakpoints": true
     }
   ]
 }

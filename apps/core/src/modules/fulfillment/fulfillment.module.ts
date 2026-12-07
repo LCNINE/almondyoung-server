@@ -99,6 +99,8 @@ import { WaitingOrdersController } from './controllers/waiting-orders.controller
 import { AllocationTierController } from './controllers/allocation-tier.controller';
 import { StockHoldCurrentController } from './controllers/stock-hold-current.controller';
 import { StockHoldCurrentReader } from './stock-hold/stock-hold-current.reader';
+import { StockHoldReasonController } from './controllers/stock-hold-reason.controller';
+import { StockHoldReasonReader } from './stock-hold/stock-hold-reason.reader';
 import { StockHoldCommandController } from './controllers/stock-hold-command.controller';
 import { AllocationExclusionManager } from './stock-hold/allocation-exclusion.manager';
 import { ShipHoldManager } from './stock-hold/ship-hold.manager';
@@ -191,6 +193,7 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     ReadyShipmentsController,
     AllocationTierController,
     StockHoldCurrentController,
+    StockHoldReasonController,
     StockHoldCommandController,
     DirectDeliveryController,
     PickingV2Controller,
@@ -234,6 +237,7 @@ import { ShipmentRecallController, ShipmentRecallOperationController } from './c
     { provide: CONSIGNMENT_HANDOVER_VIEWS, useClass: ConsignmentHandoverViewReader },
     ConsignmentHandoverManager,
     StockHoldCurrentReader,
+    StockHoldReasonReader,
     AllocationExclusionManager,
     ShipHoldManager,
     CarrierTrackingManager,

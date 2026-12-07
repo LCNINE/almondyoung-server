@@ -270,6 +270,10 @@ export function rowStateOf(row: WorkRow): RowState | null {
     : { label: '출고불가', tone: 'no' };
 }
 
+/** 송장번호 업로드로 올린 송장. 상자에 송장이 있으면 그쪽을 쓴다 */
+export const uploadedWaybillsOf = (row: WorkRow) =>
+  row.box?.waybill?.trackingNo ? [] : (row.work?.uploadedWaybills ?? []);
+
 export function progressOf(row: WorkRow) {
   const shippedPhase =
     row.shipmentPhase === 'shipping' ||
@@ -278,7 +282,11 @@ export function progressOf(row: WorkRow) {
 
   return [
     { label: '매칭작업', done: row.isMatched },
-    { label: '송장입력', done: !!row.box?.waybill?.trackingNo },
+    {
+      label: '송장입력',
+      done:
+        !!row.box?.waybill?.trackingNo || uploadedWaybillsOf(row).length > 0,
+    },
     {
       label: '상품발송',
       done:

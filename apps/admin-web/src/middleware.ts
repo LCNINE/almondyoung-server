@@ -9,13 +9,17 @@ import { tenantShellScreenOf } from './lib/tenant-shell/allowlist';
 import { neutralPageResponse } from './lib/tenant-shell/neutral-page';
 import { resolveSiteForHost } from './lib/tenant-shell/site-lookup';
 import {
+  ADMIN_ACCESS_TOKEN_COOKIE,
+  ADMIN_REFRESH_TOKEN_COOKIE,
+} from './lib/auth/session-cookie-names';
+import {
   admitsToken,
   redirectOriginOf,
   requestHostFrom,
 } from './lib/tenant-shell/site-rules';
 
-const ACCESS_TOKEN = 'accessToken';
-const REFRESH_TOKEN = 'refreshToken';
+const ACCESS_TOKEN = ADMIN_ACCESS_TOKEN_COOKIE;
+const REFRESH_TOKEN = ADMIN_REFRESH_TOKEN_COOKIE;
 const CHANGE_PASSWORD_PATH = '/account/change-password';
 /** 토큰 테넌트가 이 주소의 테넌트와 다를 때 — 로그아웃만 권한다(다시 로그인하면 같은 토큰이 나와 /login 으로 보내면 맴돈다). */
 const WRONG_ACCOUNT_PATH = '/wrong-account';

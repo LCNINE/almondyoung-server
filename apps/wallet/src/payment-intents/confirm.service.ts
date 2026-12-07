@@ -136,6 +136,15 @@ export class ConfirmService {
       await this.cancelStaleCharge(existingActive.id, correlationId, tx);
     }
 
+    // 3.5. userId check — 아래 결제수단 조회가 이 주인으로 좁혀진다
+    if (!intent.userId) {
+      throw new BadRequestException({
+        error: 'INTENT_NOT_CLAIMED',
+        message: 'Intent must have an owner before confirmation',
+      });
+    }
+    const intentUserId: string = intent.userId;
+
     // 4. Calculate amounts
     const pointsAmount = Math.min(pointsToApply, intent.payableAmount);
     const externalAmount = intent.payableAmount - pointsAmount;
@@ -152,7 +161,7 @@ export class ConfirmService {
     // UI 를 숨기지만, API 직접 호출로 다른 결제수단을 실어 보내는 우회를 서버에서 차단한다.
     // 무통장은 자동갱신이 불가해 멤버십은 1회결제로만 굴러가며, 정기결제(CMS 등)는 추후 별도 경로.
     if (externalAmount > 0 && dto.paymentMethodId && intent.metadata?.type === 'MEMBERSHIP_FEE') {
-      const extMethod = await this.resolveExternalMethod(dto.paymentMethodId);
+      const extMethod = await this.resolveExternalMethod(dto.paymentMethodId, intentUserId);
       if (extMethod.type !== 'BANK_TRANSFER') {
         throw new BadRequestException({
           error: 'MEMBERSHIP_REQUIRES_BANK_TRANSFER',
@@ -160,15 +169,6 @@ export class ConfirmService {
         });
       }
     }
-
-    // 6. userId check
-    if (!intent.userId) {
-      throw new BadRequestException({
-        error: 'INTENT_NOT_CLAIMED',
-        message: 'Intent must have an owner before confirmation',
-      });
-    }
-    const intentUserId: string = intent.userId;
 
     if (intent.payableAmount === 0) {
       await this.completeZeroAmountIntent(intentId, intent.status, intentUserId, intent.currency, correlationId, tx);
@@ -349,7 +349,7 @@ export class ConfirmService {
 
     // External-only → primary = external, no discount
     if (pointsAmount === 0 && externalAmount > 0) {
-      const extMethod = await this.resolveExternalMethod(externalMethodId!);
+      const extMethod = await this.resolveExternalMethod(externalMethodId!, userId);
       const extProvider = this.providerRegistry.getProviderOrThrow(extMethod.type);
       return {
         primary: { provider: extProvider, paymentMethodId: extMethod.id, amount: externalAmount },
@@ -359,7 +359,7 @@ export class ConfirmService {
     // Composite → discount = Points, primary = external
     const pointsMethod = await this.paymentMethodsService.findOrCreatePointsMethod(userId, tx);
     const pointsProvider = this.providerRegistry.getProviderOrThrow('POINTS');
-    const extMethod = await this.resolveExternalMethod(externalMethodId!);
+    const extMethod = await this.resolveExternalMethod(externalMethodId!, userId);
     const extProvider = this.providerRegistry.getProviderOrThrow(extMethod.type);
 
     return {
@@ -368,9 +368,10 @@ export class ConfirmService {
     };
   }
 
-  private async resolveExternalMethod(methodId: string) {
+  // 결제수단은 결제 건의 주인 것만 쓴다. 남의 것은 없는 것과 같은 응답을 준다.
+  private async resolveExternalMethod(methodId: string, ownerUserId: string) {
     const method = await this.paymentMethodsService.findById(methodId);
-    if (!method) {
+    if (!method || method.userId !== ownerUserId) {
       throw new NotFoundException({
         error: 'PAYMENT_METHOD_NOT_FOUND',
         message: `Payment method not found: ${methodId}`,

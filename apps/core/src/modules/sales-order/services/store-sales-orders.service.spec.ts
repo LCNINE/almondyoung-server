@@ -2039,6 +2039,45 @@ describe('StoreSalesOrdersService', () => {
       ]);
     });
 
+    const sellmateRow = (overrides: Record<string, unknown> = {}) => ({
+      id: 'smw-1',
+      carrier: 'HANJIN',
+      trackingNo: '537995363920',
+      createdAt: new Date('2026-12-03T09:00:00Z'),
+      ...overrides,
+    });
+
+    it('셀메이트 송장 2개면 shipments 에 두 줄, 각자 조회 링크', async () => {
+      const service = makeTrackingService([
+        [makeSo()],
+        [],
+        [sellmateRow(), sellmateRow({ id: 'smw-2', carrier: 'LOGEN', trackingNo: '45731120061' })],
+      ]);
+
+      const result = await service.getTracking(SO_ID, CUSTOMER_ID);
+
+      expect(result.status).toBe('shipping');
+      expect(result.shipments.map((s) => [s.carrierName, s.trackingNumber, s.trackingUrl])).toEqual([
+        [
+          '한진택배',
+          '537995363920',
+          'https://www.hanjin.co.kr/kor/CMS/DeliveryMgr/WaybillResult.do?mCode=MN038&wblnumText2=537995363920',
+        ],
+        ['로젠택배', '45731120061', 'https://www.ilogen.com/m/personal/trace/45731120061'],
+      ]);
+    });
+
+    it('셀메이트 송장이 이미 보이는 번호와 같으면 한 번만', async () => {
+      const service = makeTrackingService(
+        [[makeSo()], [], [sellmateRow({ carrier: 'LOTTE', trackingNo: '1234567890' })]],
+        [printRow()],
+      );
+
+      const result = await service.getTracking(SO_ID, CUSTOMER_ID);
+
+      expect(result.shipments.map((s) => s.trackingNumber)).toEqual(['1234567890']);
+    });
+
     it('merges print rows sharing a tracking number into one shipment', async () => {
       const service = makeTrackingService(
         [[makeSo()], []],

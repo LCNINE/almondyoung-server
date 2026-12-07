@@ -19,6 +19,7 @@ import { PricingModule } from './core/pricing/pricing.module';
 import { TagsModule } from './core/tags/tags.module';
 import { BannersModule } from './core/banners/banners.module';
 import { NoticesModule } from './core/notices/notices.module';
+import { InteriorToursModule } from './core/interior-tours/interior-tours.module';
 import { SitePopupsModule } from './core/site-popups/site-popups.module';
 import { TopNoticesModule } from './core/top-notices/top-notices.module';
 import { AiPromptsModule } from './core/ai-prompts/ai-prompts.module';
@@ -64,6 +65,7 @@ import { DashboardModule } from './analytics/dashboard/dashboard.module';
     TagsModule,
     BannersModule,
     NoticesModule,
+    InteriorToursModule,
     SitePopupsModule,
     TopNoticesModule,
     AiPromptsModule,
@@ -83,6 +85,7 @@ import { DashboardModule } from './analytics/dashboard/dashboard.module';
     TagsModule,
     BannersModule,
     NoticesModule,
+    InteriorToursModule,
     SitePopupsModule,
     TopNoticesModule,
     AiPromptsModule,

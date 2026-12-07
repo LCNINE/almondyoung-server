@@ -23,11 +23,14 @@ jest.mock('sonner', () => ({
 import { orders } from '@/lib/api/domains';
 import { useUpdateSalesOrderMemo } from './mutations';
 
-const detailsKey = ['sales-orders', 'details', ['o-1', 'o-2']];
-const page = (memo: string | null) => [
-  { id: 'o-1', memo },
-  { id: 'o-2', memo: null },
-];
+const detailsKey = ['sales-orders', 'list-view', { limit: 50, offset: 0 }];
+const page = (memo: string | null) => ({
+  data: [
+    { id: 'o-1', memo },
+    { id: 'o-2', memo: null },
+  ],
+  total: 2,
+});
 
 function setup(readDetails: () => Promise<unknown>) {
   const client = new QueryClient({
@@ -137,23 +140,10 @@ it('does not let the first read of a page started before the save show the old m
   unsubscribe();
 });
 
-it('leaves an order whose detail could not be read unknown', async () => {
-  const { client, result, unsubscribe } = setup(() => new Promise(() => {}));
-  client.setQueryData(detailsKey, [null, { id: 'o-2', memo: null }]);
-
-  await result.current.mutateAsync({ id: 'o-1', memo: '새 메모' });
-
-  expect(client.getQueryData(detailsKey)).toEqual([
-    null,
-    { id: 'o-2', memo: null },
-  ]);
-  unsubscribe();
-});
-
 it('drops order details cached for other pages so they are read again before editing', async () => {
   const { client, result, unsubscribe } = setup(async () => page('새 메모'));
-  const otherPage = ['sales-orders', 'details', ['o-1', 'o-3']];
-  client.setQueryData(otherPage, [{ id: 'o-1', memo: null }]);
+  const otherPage = ['sales-orders', 'list-view', { limit: 50, offset: 50 }];
+  client.setQueryData(otherPage, { data: [{ id: 'o-1', memo: null }] });
 
   await result.current.mutateAsync({ id: 'o-1', memo: '새 메모' });
 

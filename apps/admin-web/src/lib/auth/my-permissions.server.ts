@@ -1,4 +1,5 @@
 import 'server-only';
+import { ADMIN_ACCESS_TOKEN_COOKIE } from '@/lib/auth/session-cookie-names';
 import { cookies } from 'next/headers';
 import { cache } from 'react';
 import { getTokenPayload, verifyAccessToken } from './get-token-payload';
@@ -23,7 +24,7 @@ const FETCH_TIMEOUT_MS = 3_000;
 async function fetchMyPermissions(accessToken?: string): Promise<MyPermissions> {
   const base = process.env.USER_SERVICE_URL;
   if (!base) throw new Error('USER_SERVICE_URL is not configured');
-  const token = accessToken ?? (await cookies()).get('accessToken')?.value ?? '';
+  const token = accessToken ?? (await cookies()).get(ADMIN_ACCESS_TOKEN_COOKIE)?.value ?? '';
   const response = await fetch(`${base.replace(/\/+$/, '')}/me/permissions`, {
     headers: {
       Cookie: `accessToken=${token}`,

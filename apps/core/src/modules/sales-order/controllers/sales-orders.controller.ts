@@ -14,6 +14,7 @@ import {
 import { User, RequirePermission, PiiResponse, PiiWrite } from '@app/authorization';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { ChannelCancelRequestService } from '../channel-cancel-request/channel-cancel-request.service';
+import { SalesOrderListViewService } from '../services/sales-order-list-view.service';
 import { SalesOrdersService } from '../services/sales-orders.service';
 import { SalesOrderShipmentOperationsService } from '../services/sales-order-shipment-operations.service';
 import { SalesOrderAmendmentsService } from '../services/sales-order-amendments.service';
@@ -41,13 +42,14 @@ export class SalesOrdersController {
     private readonly storeSalesOrders: StoreSalesOrdersService,
     private readonly cancelRequests: ChannelCancelRequestService,
     private readonly shipmentOperations: SalesOrderShipmentOperationsService,
+    private readonly listView: SalesOrderListViewService,
   ) {}
 
   @PiiResponse({
     fields: {
-      'customerName': 'name',
-      'customerEmail': 'email',
-      'customerPhone': 'phone',
+      customerName: 'name',
+      customerEmail: 'email',
+      customerPhone: 'phone',
       'shippingAddress.recipientName': 'name',
       'shippingAddress.phone': 'phone',
       'shippingAddress.postalCode': 'postal',
@@ -55,8 +57,8 @@ export class SalesOrdersController {
       'shippingAddress.detailAddress': 'text',
       'shippingAddress.deliveryNote': 'text',
       'shippingAddress.personalCustomsCode': 'secret',
-      'memo': 'text',
-      'entrancePassword': 'secret',
+      memo: 'text',
+      entrancePassword: 'secret',
     },
     subjects: [
       { path: 'id', type: 'sales_order' },
@@ -75,9 +77,9 @@ export class SalesOrdersController {
 
   @PiiResponse({
     fields: {
-      'customerName': 'name',
-      'customerEmail': 'email',
-      'customerPhone': 'phone',
+      customerName: 'name',
+      customerEmail: 'email',
+      customerPhone: 'phone',
       'shippingAddress.recipientName': 'name',
       'shippingAddress.phone': 'phone',
       'shippingAddress.postalCode': 'postal',
@@ -85,8 +87,8 @@ export class SalesOrdersController {
       'shippingAddress.detailAddress': 'text',
       'shippingAddress.deliveryNote': 'text',
       'shippingAddress.personalCustomsCode': 'secret',
-      'memo': 'text',
-      'entrancePassword': 'secret',
+      memo: 'text',
+      entrancePassword: 'secret',
     },
     subjects: [
       { path: 'id', type: 'sales_order' },
@@ -105,9 +107,9 @@ export class SalesOrdersController {
 
   @PiiResponse({
     fields: {
-      'customerName': 'name',
-      'customerEmail': 'email',
-      'customerPhone': 'phone',
+      customerName: 'name',
+      customerEmail: 'email',
+      customerPhone: 'phone',
       'shippingAddress.recipientName': 'name',
       'shippingAddress.phone': 'phone',
       'shippingAddress.postalCode': 'postal',
@@ -115,8 +117,8 @@ export class SalesOrdersController {
       'shippingAddress.detailAddress': 'text',
       'shippingAddress.deliveryNote': 'text',
       'shippingAddress.personalCustomsCode': 'secret',
-      'memo': 'text',
-      'entrancePassword': 'secret',
+      memo: 'text',
+      entrancePassword: 'secret',
     },
     subjects: [
       { path: 'id', type: 'sales_order' },
@@ -133,9 +135,9 @@ export class SalesOrdersController {
 
   @PiiResponse({
     fields: {
-      'customerName': 'name',
-      'customerEmail': 'email',
-      'customerPhone': 'phone',
+      customerName: 'name',
+      customerEmail: 'email',
+      customerPhone: 'phone',
       'shippingAddress.recipientName': 'name',
       'shippingAddress.phone': 'phone',
       'shippingAddress.postalCode': 'postal',
@@ -143,8 +145,8 @@ export class SalesOrdersController {
       'shippingAddress.detailAddress': 'text',
       'shippingAddress.deliveryNote': 'text',
       'shippingAddress.personalCustomsCode': 'secret',
-      'memo': 'text',
-      'entrancePassword': 'secret',
+      memo: 'text',
+      entrancePassword: 'secret',
     },
     subjects: [
       { path: 'id', type: 'sales_order' },
@@ -153,7 +155,9 @@ export class SalesOrdersController {
   })
   @RequirePermission('order.order.cancel')
   @Post(':id/cancel')
-  @ApiOperation({ summary: '판매 주문 취소 (관리자 경로 — 채널 주문은 취소 요청, core 정산 주문은 환불 결정 대기, Wallet 미호출)' })
+  @ApiOperation({
+    summary: '판매 주문 취소 (관리자 경로 — 채널 주문은 취소 요청, core 정산 주문은 환불 결정 대기, Wallet 미호출)',
+  })
   @ApiParam({ name: 'id', description: '판매 주문 ID' })
   @ApiResponse({ status: 200, description: '취소 성공. { status, refundStatus } 반환' })
   cancel(
@@ -286,9 +290,9 @@ export class SalesOrdersController {
 
   @PiiResponse({
     fields: {
-      'customerName': 'name',
-      'customerEmail': 'email',
-      'customerPhone': 'phone',
+      customerName: 'name',
+      customerEmail: 'email',
+      customerPhone: 'phone',
       'shippingAddress.recipientName': 'name',
       'shippingAddress.phone': 'phone',
       'shippingAddress.postalCode': 'postal',
@@ -296,8 +300,8 @@ export class SalesOrdersController {
       'shippingAddress.detailAddress': 'text',
       'shippingAddress.deliveryNote': 'text',
       'shippingAddress.personalCustomsCode': 'secret',
-      'memo': 'text',
-      'entrancePassword': 'secret',
+      memo: 'text',
+      entrancePassword: 'secret',
     },
     subjects: [
       { path: 'id', type: 'sales_order' },
@@ -352,6 +356,6 @@ export class SalesOrdersController {
   @ApiOperation({ summary: '판매 주문 목록 조회' })
   @ApiResponse({ status: 200, description: '목록 조회 성공', type: [SalesOrderResponseDto] })
   list(@Query() query: SalesOrderFilterDto) {
-    return this.service.list(query);
+    return this.listView.list(query);
   }
 }

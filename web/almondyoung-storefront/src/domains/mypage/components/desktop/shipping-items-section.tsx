@@ -5,9 +5,9 @@ import { CustomButton } from "@/components/shared/custom-buttons"
 import { Button } from "@/components/ui/button"
 import { formatDate } from "@/lib/utils/format-date"
 import OrderSummaryCard from "@components/orders/order-card/order-summary-card"
+import { useTracking } from "@components/orders/order-card/tracking-dialog"
 import { ChevronRight, Package } from "lucide-react"
 import { useTranslations } from "next-intl"
-import { toast } from "sonner"
 import type { ShippingOrder } from "../../types/mypage-types"
 
 interface ShippingItemsSectionProps {
@@ -17,39 +17,37 @@ interface ShippingItemsSectionProps {
 function ShippingCard({ order }: { order: ShippingOrder }) {
   const t = useTranslations("mypage.shipping")
 
-  // TODO(물류 API 연동): 배송조회 버튼을 실제 택배사 트래킹 화면으로 연결.
-  // 현재는 도착 예정일/송장 트래킹 데이터 소스가 없어 고객센터 안내 토스트로 대체한다.
-  // deliveryInfo(ShippingOrder) 자리도 물류 API 의 ETA 로 채우면 상태 옆에 "· 7/15(수) 도착 예정" 노출됨.
-  const handleTrack = () => {
-    toast.info(t("trackToast"))
-  }
+  const tracking = useTracking(order.orderId)
 
   return (
-    <OrderSummaryCard
-      orderId={order.orderId}
-      orderDate={formatDate(order.createdAt, "yyyy. M. d")}
-      status={order.status}
-      deliveryInfo={order.deliveryInfo}
-      items={[
-        {
-          id: order.orderId,
-          title: order.productName,
-          thumbnail: order.productImage,
-          price: order.price,
-          options: order.options,
-        },
-      ]}
-    >
-      <CustomButton
-        variant="outline"
-        color="secondary"
-        size="md"
-        fullWidth
-        onClick={handleTrack}
+    <>
+      <OrderSummaryCard
+        orderId={order.orderId}
+        orderDate={formatDate(order.createdAt, "yyyy. M. d")}
+        status={order.status}
+        deliveryInfo={order.deliveryInfo}
+        items={[
+          {
+            id: order.orderId,
+            title: order.productName,
+            thumbnail: order.productImage,
+            price: order.price,
+            options: order.options,
+          },
+        ]}
       >
-        {t("trackButton")}
-      </CustomButton>
-    </OrderSummaryCard>
+        <CustomButton
+          variant="outline"
+          color="secondary"
+          size="md"
+          fullWidth
+          onClick={tracking.track}
+        >
+          {t("trackButton")}
+        </CustomButton>
+      </OrderSummaryCard>
+      {tracking.dialog}
+    </>
   )
 }
 

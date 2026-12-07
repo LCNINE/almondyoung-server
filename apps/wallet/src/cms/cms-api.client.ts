@@ -90,6 +90,8 @@ export interface CreateCmsMemberDto {
   paymentNumber: string;
   payerName: string;
   payerNumber: string;
+  receiptFlag?: 'Y' | 'N';
+  receiptNumber?: string;
 }
 
 export interface UpdateCmsMemberDto {
@@ -99,6 +101,8 @@ export interface UpdateCmsMemberDto {
   paymentNumber?: string;
   payerName?: string;
   payerNumber?: string;
+  receiptFlag?: 'Y' | 'N';
+  receiptNumber?: string;
 }
 
 export interface RequestCmsWithdrawalDto {

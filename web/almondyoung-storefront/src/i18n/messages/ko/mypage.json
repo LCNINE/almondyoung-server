@@ -36,7 +36,7 @@
     "logout": "로그아웃",
     "withdraw": "회원탈퇴",
     "business": "사업자 정보",
-    "almondTemplates": "내 디자인 (AY 프린트)"
+    "almondTemplates": "내 디자인 (샵 홍보물)"
   },
   "quickLink": {
     "orderList": "주문목록",
@@ -196,8 +196,7 @@
     "orderNumber": "주문번호 {number}",
     "detailAriaLabel": "상세보기",
     "orderTitle": "주문 내역",
-    "trackButton": "배송 조회",
-    "trackToast": "배송 조회는 준비 중이에요. 고객센터로 문의해 주세요."
+    "trackButton": "배송 조회"
   },
   "banner": {
     "savingsThisMonth": "이번달 <strong>{amount}원</strong> 절약했어요!",
@@ -647,7 +646,20 @@
         "returnA": "마이페이지 → 주문목록 → 주문 상세에서 반품·교환을 신청할 수 있어요."
       },
       "inquiry": "1:1 문의",
-      "csCall": "고객센터 {phone}"
+      "csCall": "고객센터 {phone}",
+      "popup": {
+        "title": "배송 조회",
+        "loading": "불러오는 중이에요",
+        "failed": "배송 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
+        "empty": "아직 송장번호가 없어요. 상품을 보내면 여기에 보여요.",
+        "split": "상품을 택배 {count}개로 나눠서 보냈어요",
+        "single": "택배사 사이트에서 배송 위치를 확인할 수 있어요",
+        "carrier": "택배사",
+        "trackingNumber": "송장번호",
+        "copy": "복사",
+        "copied": "복사됨",
+        "openCarrier": "{carrier}에서 배송 조회"
+      }
     },
     "returnRequest": {
       "title": "반품 신청",
@@ -1737,9 +1749,9 @@
   },
   "almondTemplates": {
     "title": "내 디자인",
-    "description": "AY 프린트에서 저장한 디자인이에요. 이어서 편집하거나 주문할 수 있어요.",
+    "description": "샵 홍보물에서 저장한 디자인이에요. 이어서 편집하거나 주문할 수 있어요.",
     "empty": "저장한 디자인이 없어요.",
-    "browse": "AY 프린트 둘러보기",
+    "browse": "샵 홍보물 둘러보기",
     "edit": "이어서 편집",
     "delete": "삭제",
     "deleteConfirm": "「{title}」 디자인을 지울까요? 되돌릴 수 없어요.",

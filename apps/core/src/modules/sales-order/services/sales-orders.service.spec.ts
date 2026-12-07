@@ -757,14 +757,14 @@ describe('SalesOrdersService.update accepted contract immutability', () => {
 
   function rows<T>(
     value: T[],
-  ): T[] & { limit: (count: number) => Promise<T[]>; orderBy: () => { limit: (count: number) => Promise<T[]> } } {
+  ): T[] & { limit: (count: number) => Promise<T[]>; orderBy: () => T[] & { limit: (count: number) => Promise<T[]> } } {
     const result = [...value] as T[] & {
       limit: (count: number) => Promise<T[]>;
-      orderBy: () => { limit: (count: number) => Promise<T[]> };
+      orderBy: () => T[] & { limit: (count: number) => Promise<T[]> };
     };
     result.limit = (count: number) => Promise.resolve(result.slice(0, count));
     // getOne 이 최근 취소 요청 행을 정렬해 읽는다 — 이 가짜는 정렬하지 않는다
-    result.orderBy = () => ({ limit: result.limit });
+    result.orderBy = () => result;
     return result;
   }
 
@@ -1762,14 +1762,14 @@ describe('SalesOrderAmendmentsService.create', () => {
 
   function rows<T>(
     value: T[],
-  ): T[] & { limit: (count: number) => Promise<T[]>; orderBy: () => { limit: (count: number) => Promise<T[]> } } {
+  ): T[] & { limit: (count: number) => Promise<T[]>; orderBy: () => T[] & { limit: (count: number) => Promise<T[]> } } {
     const result = [...value] as T[] & {
       limit: (count: number) => Promise<T[]>;
-      orderBy: () => { limit: (count: number) => Promise<T[]> };
+      orderBy: () => T[] & { limit: (count: number) => Promise<T[]> };
     };
     result.limit = (count: number) => Promise.resolve(result.slice(0, count));
     // getOne 이 최근 취소 요청 행을 정렬해 읽는다 — 이 가짜는 정렬하지 않는다
-    result.orderBy = () => ({ limit: result.limit });
+    result.orderBy = () => result;
     return result;
   }
 
@@ -1923,14 +1923,14 @@ describe('SalesOrdersService business links', () => {
 
   function rows<T>(
     value: T[],
-  ): T[] & { limit: (count: number) => Promise<T[]>; orderBy: () => { limit: (count: number) => Promise<T[]> } } {
+  ): T[] & { limit: (count: number) => Promise<T[]>; orderBy: () => T[] & { limit: (count: number) => Promise<T[]> } } {
     const result = [...value] as T[] & {
       limit: (count: number) => Promise<T[]>;
-      orderBy: () => { limit: (count: number) => Promise<T[]> };
+      orderBy: () => T[] & { limit: (count: number) => Promise<T[]> };
     };
     result.limit = (count: number) => Promise.resolve(result.slice(0, count));
     // getOne 이 최근 취소 요청 행을 정렬해 읽는다 — 이 가짜는 정렬하지 않는다
-    result.orderBy = () => ({ limit: result.limit });
+    result.orderBy = () => result;
     return result;
   }
 
@@ -1969,7 +1969,7 @@ describe('SalesOrdersService business links', () => {
           where: () => {
             const result = rows(selectRowsFor(table));
             // 이 가짜는 where 를 무시한다 — getOne 의 «최근 취소 요청» 조회에는 요청 행이 없는 것으로 답한다
-            if (table === wmsTables.salesOrderAmendments) result.orderBy = () => ({ limit: () => Promise.resolve([]) });
+            if (table === wmsTables.salesOrderAmendments) result.orderBy = () => rows([]);
             return result;
           },
         }),

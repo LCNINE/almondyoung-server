@@ -36,7 +36,7 @@
     "logout": "ログアウト",
     "withdraw": "退会",
     "business": "事業者情報",
-    "almondTemplates": "マイデザイン（AYプリント）"
+    "almondTemplates": "マイデザイン（ショップ販促物）"
   },
   "quickLink": {
     "orderList": "注文履歴",
@@ -196,8 +196,7 @@
     "orderNumber": "注文番号 {number}",
     "detailAriaLabel": "詳細表示",
     "orderTitle": "注文履歴",
-    "trackButton": "配送照会",
-    "trackToast": "配送照会は準備中です。カスタマーセンターへお問い合わせください。"
+    "trackButton": "配送照会"
   },
   "banner": {
     "savingsThisMonth": "今月 <strong>{amount}ウォン</strong> 節約しました!",
@@ -647,7 +646,20 @@
         "returnA": "マイページ → 注文一覧 → 注文詳細から返品・交換を申請できます。"
       },
       "inquiry": "1:1お問い合わせ",
-      "csCall": "カスタマーセンター {phone}"
+      "csCall": "カスタマーセンター {phone}",
+      "popup": {
+        "title": "配送状況",
+        "loading": "読み込み中です",
+        "failed": "配送情報を読み込めませんでした。しばらくしてからもう一度お試しください。",
+        "empty": "まだ追跡番号がありません。発送すると、ここに表示されます。",
+        "split": "商品を{count}個の荷物に分けて発送しました",
+        "single": "配送業者のサイトで配送状況を確認できます",
+        "carrier": "配送業者",
+        "trackingNumber": "追跡番号",
+        "copy": "コピー",
+        "copied": "コピー済み",
+        "openCarrier": "{carrier}で配送状況を確認"
+      }
     },
     "returnRequest": {
       "title": "返品を申請",
@@ -1737,9 +1749,9 @@
   },
   "almondTemplates": {
     "title": "マイデザイン",
-    "description": "AYプリントで保存したデザインです。続きを編集したり注文できます。",
+    "description": "ショップ販促物で保存したデザインです。続きを編集したり注文できます。",
     "empty": "保存したデザインはありません。",
-    "browse": "AYプリントを見る",
+    "browse": "ショップ販促物を見る",
     "edit": "続きを編集",
     "delete": "削除",
     "deleteConfirm": "「{title}」を削除しますか？元に戻せません。",

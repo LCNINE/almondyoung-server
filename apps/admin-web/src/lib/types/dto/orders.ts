@@ -2,6 +2,7 @@
 // 주문 관련 DTO 타입 정의
 
 import type { UUID } from './common';
+import type { OrderWork } from '@/lib/api/domains/orders/order-work-view.client';
 import type { FulfillmentOperationStatus } from './fulfillment';
 import type { SalesChannelSite } from '@/lib/api/domains/sales-channel/vocabulary';
 
@@ -124,6 +125,10 @@ export interface SalesOrderDto {
   shipmentPhase?: string;
   /** 상세 조회에만 싣는다(판매주문당 많아야 하나). 옛 응답엔 없다 */
   fulfillmentOrder?: { id: string; status: string } | null;
+  /** 목록을 include=detail 로 부를 때만 싣는다 — 채널 취소 요청 최신 1건 */
+  cancelRequest?: unknown;
+  /** 목록을 include=detail 로 부를 때만 싣는다 — 환불 링크(상세 businessTimeline 의 환불 링크와 같은 모양) */
+  refundLinks?: SalesOrderBusinessTimelineItemDto[];
   /** 상세 조회에만 싣는다 — 창고(출고주문에 들어감)·인쇄·디지털 라인 수. 옛 응답엔 없다 */
   lineRouteCounts?: { warehouse: number; outsourced: number; digital: number };
   lines: {
@@ -136,6 +141,8 @@ export interface SalesOrderDto {
     totalPrice?: number;
     /** 아몬드템플릿 인쇄 라인이면 디자인 id */
     almondDesignId?: string | null;
+    /** 현장에서 상자가 빠지기를 기다리는 취소 수량. 상세 또는 include=detail 목록에만 있다 */
+    warehouseCancelPendingQty?: number;
   }[];
   businessTimeline?: SalesOrderBusinessTimelineItemDto[];
   createdAt: string;
@@ -211,6 +218,8 @@ export interface SalesOrdersResponseDto {
   page: number;
   limit: number;
   totalPages: number;
+  /** include=work 일 때만 — 이 페이지 주문들의 상자 정보 */
+  works?: OrderWork[];
 }
 
 // ===== 아웃바운드 배치 =====
@@ -493,11 +502,7 @@ export interface OrderStatsDto {
 
 // ===== 쿼리 타입들 =====
 /** WMS SalesOrderFilterDto와 일치 */
-export type OrderTypeGroup =
-  | 'all'
-  | 'pending'
-  | 'unmatched'
-  | 'direct';
+export type OrderTypeGroup = 'all' | 'pending' | 'unmatched' | 'direct';
 export type OrderKeywordType =
   | 'all'
   | 'orderNo'
@@ -524,4 +529,6 @@ export interface SalesOrdersQuery {
   keywordType?: OrderKeywordType;
   limit?: number;
   offset?: number;
+  /** 함께 실을 값(쉼표 목록). detail: 취소 요청·환불 링크·현장 취소 대기 수량, work: 상자 정보 */
+  include?: string;
 }

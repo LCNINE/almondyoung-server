@@ -78,6 +78,20 @@
       "when": 1794120687206,
       "tag": "20261108065127_contract-upload-tenant-not-null",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796359243268,
+      "tag": "20261204044043_add-interior-tour-contexts",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796380040939,
+      "tag": "20261204102720_raise-interior-tour-model-limit",
+      "breakpoints": true
     }
   ]
 }

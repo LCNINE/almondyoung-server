@@ -199,7 +199,7 @@ function MembershipRefundRow({
             <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle>
-                  셀메이트에 결의서를 올렸나요?
+                  경리나라에 결의서를 올렸나요?
                 </AlertDialogTitle>
                 <AlertDialogDescription asChild>
                   <div className="space-y-2">
@@ -366,7 +366,7 @@ export function MembershipRefundRequests() {
           </p>
           <ol className="list-decimal space-y-0.5 pl-5 text-sm text-muted-foreground">
             <li>
-              셀메이트에 지출결의서를 올리고{' '}
+              경리나라에 지출결의서를 올리고{' '}
               <b className="text-foreground">올렸어요</b>를 눌러 주세요.
             </li>
             <li>계좌번호를 복사해서 회사 계좌에서 이체해 주세요.</li>
@@ -431,7 +431,7 @@ export function MembershipRefundRequests() {
                   <th className="p-3">환불 금액</th>
                   <th className="p-3">환불 계좌</th>
                   <th className="p-3">해지 일시</th>
-                  <th className="p-3">셀메이트 결의서</th>
+                  <th className="p-3">경리나라 결의서</th>
                   <th className="p-3 text-right">이체 후 기록</th>
                 </tr>
               </thead>

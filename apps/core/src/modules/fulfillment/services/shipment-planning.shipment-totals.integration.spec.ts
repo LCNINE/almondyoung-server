@@ -1,4 +1,5 @@
 import { createCheckpointsForTesting } from '@app/authorization';
+import { NotFoundError } from '@app/shared';
 import { randomUUID } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import { eq } from 'drizzle-orm';
@@ -32,6 +33,8 @@ import { FulfillmentCommandService } from './fulfillment-command.service';
 import { FulfillmentInvariantService } from './fulfillment-invariant.service';
 import { FulfillmentWorkflowGate } from './fulfillment-workflow-gate.service';
 import { ShipmentPlanningService } from './shipment-planning.service';
+import { StockHoldCurrentReader } from '../stock-hold/stock-hold-current.reader';
+import { StockHoldReasonReader } from '../stock-hold/stock-hold-reason.reader';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -227,8 +230,113 @@ describeIfDb('ShipmentPlanningService.getFulfillmentShipments (DB integration)',
         .where(eq(wmsTables.fulfillmentOrders.id, box.fulfillmentOrderId));
 
       expect((await planning.getFulfillmentShipments(box.fulfillmentOrderId, tx))[0].stockHold).toMatchObject({
-        excluded: { reason: '제외' },
-        shipHold: { reason: '대기', until: until.toISOString() },
+        excluded: { reason: null },
+        shipHold: { reason: null, until: until.toISOString() },
+      });
+    });
+  });
+
+  it('합포장 상자의 다른 출고주문 사유를 요약과 현재 상태 GET에 내보내지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const base = await consolidationBase(tx);
+      const customerId = randomUUID();
+      const a = await createConsolidationSource(tx, wired, base, { quantity: 1, customerId });
+      const b = await createConsolidationSource(tx, wired, base, { quantity: 1, customerId });
+      const boxId = await mergedBox(tx, a, b);
+      const at = new Date('2026-12-02T00:00:00.000Z');
+      const until = new Date('2099-03-01T15:00:00.000Z');
+      const privateReason = '테스트 전용 010-0000-0000';
+
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({
+          allocationTier: 'hold',
+          allocationExcludePreviousTier: 'normal',
+          allocationExcludeReason: privateReason,
+          allocationExcludedAt: at,
+        })
+        .where(eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, b.fulfillmentOrderId));
+      await tx
+        .update(wmsTables.fulfillmentOrders)
+        .set({ shipHoldUntil: until, shipHoldReason: privateReason, shipHoldSetAt: at })
+        .where(eq(wmsTables.fulfillmentOrders.id, b.fulfillmentOrderId));
+
+      const summary = (await planning.getFulfillmentShipments(a.fulfillmentOrderId, tx)).find(
+        (shipment) => shipment.id === boxId,
+      );
+      const current = await new StockHoldCurrentReader(makeDbService(db)).load(boxId, tx);
+
+      expect(summary?.stockHold).toMatchObject({
+        excluded: { reason: null, at: at.toISOString() },
+        shipHold: { reason: null, at: at.toISOString(), until: until.toISOString() },
+      });
+      expect(current.items.find((item) => item.fulfillmentOrderId === b.fulfillmentOrderId)).toMatchObject({
+        excluded: true,
+        excludedReason: null,
+        excludedAt: at.toISOString(),
+      });
+      expect(current.orders.find((order) => order.id === b.fulfillmentOrderId)).toMatchObject({
+        holdReason: null,
+        holdUntil: until.toISOString(),
+        holdSetAt: at.toISOString(),
+      });
+      expect(JSON.stringify({ summary, current })).not.toContain(privateReason);
+    });
+  });
+
+  it('전용 조회는 합포장 상자의 선택한 출고주문 사유만 반환하고 필수 감사 실패를 닫는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const base = await consolidationBase(tx);
+      const customerId = randomUUID();
+      const a = await createConsolidationSource(tx, wired, base, { quantity: 1, customerId });
+      const b = await createConsolidationSource(tx, wired, base, { quantity: 1, customerId });
+      const outside = await createConsolidationSource(tx, wired, base, { quantity: 1, customerId });
+      const boxId = await mergedBox(tx, a, b);
+      const at = new Date('2026-12-02T00:00:00.000Z');
+      const until = new Date('2099-03-01T15:00:00.000Z');
+      const privateReason = '테스트 전용 비공개 사유';
+
+      await tx
+        .update(wmsTables.fulfillmentOrderItems)
+        .set({
+          allocationTier: 'hold',
+          allocationExcludePreviousTier: 'normal',
+          allocationExcludeReason: privateReason,
+          allocationExcludedAt: at,
+        })
+        .where(eq(wmsTables.fulfillmentOrderItems.fulfillmentOrderId, b.fulfillmentOrderId));
+      await tx
+        .update(wmsTables.fulfillmentOrders)
+        .set({ shipHoldUntil: until, shipHoldReason: privateReason, shipHoldSetAt: at })
+        .where(eq(wmsTables.fulfillmentOrders.id, b.fulfillmentOrderId));
+
+      const audit = jest.fn().mockResolvedValue(undefined);
+      const reader = new StockHoldReasonReader(makeDbService(db), { logUserActionRequired: audit } as never);
+      const aReason = await reader.load(boxId, a.fulfillmentOrderId, actor.id, tx);
+      const bReason = await reader.load(boxId, b.fulfillmentOrderId, actor.id, tx);
+
+      expect(JSON.stringify(aReason)).not.toContain(privateReason);
+      expect(bReason).toMatchObject({
+        shipmentId: boxId,
+        fulfillmentOrderId: b.fulfillmentOrderId,
+        items: [{ excludedReason: privateReason, excludedAt: at.toISOString() }],
+        order: { holdReason: privateReason, holdUntil: until.toISOString(), holdSetAt: at.toISOString() },
+      });
+      expect(JSON.stringify(audit.mock.calls.map((call) => call.slice(0, 5)))).not.toContain(privateReason);
+      expect(audit).toHaveBeenCalledWith(
+        'stock_hold.reason_read',
+        'fulfillment',
+        'stock_hold.reason_read',
+        { userId: actor.id },
+        { shipmentId: boxId, fulfillmentOrderId: b.fulfillmentOrderId },
+        tx,
+      );
+
+      await expect(reader.load(boxId, outside.fulfillmentOrderId, actor.id, tx)).rejects.toBeInstanceOf(NotFoundError);
+      audit.mockRejectedValueOnce(new Error(privateReason));
+      await expect(reader.load(boxId, b.fulfillmentOrderId, actor.id, tx)).rejects.toMatchObject({
+        status: 503,
+        message: 'Reason access audit unavailable',
       });
     });
   });

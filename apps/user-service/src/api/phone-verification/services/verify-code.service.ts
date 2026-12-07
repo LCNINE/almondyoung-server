@@ -1,12 +1,25 @@
 import { DbService, InjectDb } from '@app/db';
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { userServiceSchema, UserServiceSchema } from 'apps/user-service/database/drizzle/schema';
 import { DbTransaction } from 'apps/user-service/src/commons/types';
-import { and, desc, eq, gt } from 'drizzle-orm';
+import { and, desc, eq, gt, lt, or, sql } from 'drizzle-orm';
 import { VerifyCodeDto } from '../dto/verify-code.dto';
 import { PhoneVerificationException } from '../exceptions/phone-verification.exceptions';
-import { HttpStatus } from '@nestjs/common';
 import { SERVED_TENANT_ID } from '../../../tenancy/served-tenant';
+import { isSameCode, PHONE_PROOF_TTL_MS, signPhoneProof } from '../phone-proof';
+
+/**
+ * 인증을 마친 코드를 같은 화면이 다시 내는 경우(확인 버튼 → 제출)를 받아 주는 시간.
+ * 이 안에서는 같은 코드가 다시 통과한다 — 다만 틀린 코드는 처음과 똑같이 시도 횟수를 쓴다.
+ */
+const REVERIFY_WINDOW_MS = 30 * 60 * 1000;
+
+export interface VerifyCodeResult {
+  message: string;
+  /** 이 요청이 코드를 맞혔다는 증표. 아이디·비밀번호 찾기가 요구한다. */
+  verificationToken: string;
+}
 
 /**
  * 사용자가 입력한 인증번호를 검증하는 서비스
@@ -18,24 +31,19 @@ export class VerifyCodeService {
     @InjectDb() private readonly dbService: DbService<UserServiceSchema>,
     // 휴대폰 인증은 쇼핑몰(T) 화면의 일이고 기록도 T 로 남는다 — 같은 번호로 다른 테넌트에서 진행 중인 인증과 엉키지 않게 T 안에서만 찾는다.
     @Inject(SERVED_TENANT_ID) private readonly servedTenantId: string,
+    private readonly configService: ConfigService,
   ) {}
 
   private getClient(tx?: DbTransaction) {
     return tx ?? this.dbService.db;
   }
 
-  async verifyCode(verifyCodeDto: VerifyCodeDto, tx?: DbTransaction) {
+  async verifyCode(verifyCodeDto: VerifyCodeDto, tx?: DbTransaction): Promise<VerifyCodeResult> {
     const { phoneNumber, code } = verifyCodeDto;
-
+    const table = userServiceSchema.phoneVerifications;
     const client = this.getClient(tx);
 
-    const alreadyVerified = await this.alreadyVerified(phoneNumber, code, tx);
-    if (alreadyVerified) {
-      return '인증이 완료되었습니다';
-    }
-
-    // 가장 최근의 유효한 발급 건 (코드 일치 여부와 무관하게 조회 — 아래에서 비교한다)
-    const verification = await this.findValidVerification(phoneNumber, tx);
+    const verification = await this.findLatestVerification(phoneNumber, tx);
 
     if (!verification) {
       throw new PhoneVerificationException({
@@ -45,8 +53,14 @@ export class VerifyCodeService {
       });
     }
 
-    // 시도 횟수 체크
-    if (verification.attempts >= verification.maxAttempts) {
+    // 비교보다 먼저 시도 한 번을 쓴다. 읽고 → 비교하고 → 쓰면 동시에 들어온 요청이 전부 같은 횟수를 읽는다.
+    const [claimed] = await client
+      .update(table)
+      .set({ attempts: sql`${table.attempts} + 1` })
+      .where(and(eq(table.id, verification.id), lt(table.attempts, table.maxAttempts)))
+      .returning({ attempts: table.attempts, maxAttempts: table.maxAttempts });
+
+    if (!claimed) {
       throw new PhoneVerificationException({
         message: '인증 시도 횟수를 초과했습니다',
         errorCode: 'MAX_ATTEMPTS_EXCEEDED',
@@ -54,75 +68,55 @@ export class VerifyCodeService {
       });
     }
 
-    // 코드 불일치 시 attempts 증가
-    if (verification.code !== code) {
-      await client
-        .update(userServiceSchema.phoneVerifications)
-        .set({
-          attempts: verification.attempts + 1,
-        })
-        .where(eq(userServiceSchema.phoneVerifications.id, verification.id));
-
-      const remainingAttempts = verification.maxAttempts - verification.attempts - 1;
-
+    if (!isSameCode(verification.code, code)) {
       throw new PhoneVerificationException({
-        message: `인증 코드가 일치하지 않습니다 (${remainingAttempts}회 남음)`,
+        message: `인증 코드가 일치하지 않습니다 (${claimed.maxAttempts - claimed.attempts}회 남음)`,
         errorCode: 'INVALID_VERIFICATION_CODE',
         httpStatus: HttpStatus.BAD_REQUEST,
       });
     }
 
-    // 인증 성공
+    // 맞힌 시도는 횟수에서 뺀다 — 같은 코드를 다시 내는 화면이 한도에 걸리지 않게.
+    const verifiedAt = verification.verifiedAt ?? new Date();
     await client
-      .update(userServiceSchema.phoneVerifications)
-      .set({
-        isVerified: true,
-        verifiedAt: new Date(),
-      })
-      .where(eq(userServiceSchema.phoneVerifications.id, verification.id));
+      .update(table)
+      .set({ isVerified: true, verifiedAt, attempts: sql`${table.attempts} - 1` })
+      .where(eq(table.id, verification.id));
 
-    return '인증이 완료되었습니다';
-  }
-
-  // 이미 인증된 코드인지 확인
-  private async alreadyVerified(phoneNumber: string, code: string, tx?: DbTransaction) {
-    const client = this.getClient(tx);
-
-    const [alreadyVerified] = await client
-      .select()
-      .from(userServiceSchema.phoneVerifications)
-      .where(
-        and(
-          eq(userServiceSchema.phoneVerifications.tenantId, this.servedTenantId),
-          eq(userServiceSchema.phoneVerifications.phoneNumber, phoneNumber),
-          eq(userServiceSchema.phoneVerifications.code, code),
-          eq(userServiceSchema.phoneVerifications.isVerified, true),
-        ),
-      )
-      .orderBy(desc(userServiceSchema.phoneVerifications.createdAt))
-      .limit(1);
-
-    return alreadyVerified;
+    return {
+      message: '인증이 완료되었습니다',
+      verificationToken: signPhoneProof(this.configService.getOrThrow<string>('JWT_VERIFICATION_TOKEN_SECRET'), {
+        vid: verification.id,
+        phone: phoneNumber,
+        tenant: this.servedTenantId,
+        exp: verifiedAt.getTime() + PHONE_PROOF_TTL_MS,
+      }),
+    };
   }
 
   /**
-   * 해당 번호의 "가장 최근 미인증·미만료" 발급 건을 가져온다.
+   * 해당 번호의 가장 최근 발급 건 — 아직 유효한 미인증 건이거나, 방금 인증을 마친 건.
+   * 코드 일치 여부와 무관하게 고른다(비교는 시도 횟수를 쓴 뒤에 한다).
    */
-  private async findValidVerification(phoneNumber: string, tx?: DbTransaction) {
-    const client = this.getClient(tx);
+  private async findLatestVerification(phoneNumber: string, tx?: DbTransaction) {
+    const table = userServiceSchema.phoneVerifications;
+    const now = new Date();
 
-    const [verification] = await client
+    const [verification] = await this.getClient(tx)
       .select()
-      .from(userServiceSchema.phoneVerifications)
+      .from(table)
       .where(
         and(
-          eq(userServiceSchema.phoneVerifications.tenantId, this.servedTenantId),
-          eq(userServiceSchema.phoneVerifications.phoneNumber, phoneNumber),
-          eq(userServiceSchema.phoneVerifications.isVerified, false),
-          gt(userServiceSchema.phoneVerifications.expiresAt, new Date()),
+          eq(table.tenantId, this.servedTenantId),
+          eq(table.phoneNumber, phoneNumber),
+          eq(table.isExpired, false),
+          or(
+            and(eq(table.isVerified, false), gt(table.expiresAt, now)),
+            and(eq(table.isVerified, true), gt(table.verifiedAt, new Date(now.getTime() - REVERIFY_WINDOW_MS))),
+          ),
         ),
       )
-      .orderBy(desc(userServiceSchema.phoneVerifications.createdAt))
+      .orderBy(desc(table.createdAt))
       .limit(1);
 
     return verification;

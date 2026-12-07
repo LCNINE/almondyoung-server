@@ -9,6 +9,7 @@ import {
   isHeldRow,
   isSentRow,
   progressOf,
+  uploadedWaybillsOf,
   rowStateOf,
   splitBlockOf,
   type RowStateTone,
@@ -274,6 +275,7 @@ export function PeopleCell({
   onReturn: (() => void) | null;
 }) {
   const trackingNo = row.box?.waybill?.trackingNo;
+  const uploaded = uploadedWaybillsOf(row);
 
   return (
     <>
@@ -283,7 +285,7 @@ export function PeopleCell({
       </div>
       {row.memberId ? (
         <a
-          href={`/users/${row.memberId}`}
+          href={`/customer-window/${row.memberId}`}
           target="_blank"
           rel="noreferrer"
           className={LIST_LINK}
@@ -308,6 +310,22 @@ export function PeopleCell({
           배송추적
         </button>
       )}
+      {uploaded.map((waybill) => (
+        <div key={waybill.trackingNo}>
+          <div>[{waybill.trackingNo}]</div>
+          {waybill.trackingUrl && (
+            <a
+              href={waybill.trackingUrl}
+              target="popup_trace"
+              rel="noreferrer"
+              className={cn(LIST_LINK, 'inline-flex items-center gap-1')}
+            >
+              <Truck className="size-4" />
+              배송추적
+            </a>
+          )}
+        </div>
+      ))}
       {onReturn && (
         <button
           type="button"
@@ -367,7 +385,9 @@ export function ProgressCell({
   onInvoice: (() => void) | null;
   onHold: (() => void) | null;
 }) {
-  const waybill = row.box?.waybill;
+  const waybill = row.box?.waybill?.trackingNo
+    ? row.box.waybill
+    : uploadedWaybillsOf(row)[0];
   const actions = [
     { title: row.isMatched ? '매칭됨' : '매칭 안 됨', onClick: null },
     {

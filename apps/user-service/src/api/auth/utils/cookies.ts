@@ -25,7 +25,8 @@ export function getCookieOptions(env: CookieEnvironment): CookieSerializeOptions
     path: '/',
     httpOnly: true,
     sameSite: isRailway && isLocalFrontend ? 'none' : 'lax', // Railway 환경이어도 프론트가 로컬이면 none
-    secure: isRailway,
+    // https 로 서비스하는 배포(프로덕션 + 로컬 프론트 아님)에서는 늘 Secure. 로컬 http 개발은 Secure 면 쿠키가 안 실린다.
+    secure: isRailway || (isProd && !isLocalFrontend),
     // 프로덕션이고 로컬 프론트가 아닐 때만 domain 설정
     ...(isProd && !isLocalFrontend ? { domain: normalizedCookieDomain ?? `.${getDomain(corsOrigin)}` } : {}),
   };

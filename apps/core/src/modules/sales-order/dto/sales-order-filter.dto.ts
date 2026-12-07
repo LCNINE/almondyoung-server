@@ -130,6 +130,15 @@ export class SalesOrderFilterDto {
   @IsIn(ORDER_LIST_SORTS)
   sort?: OrderListSort;
 
+  @ApiPropertyOptional({
+    description:
+      '함께 실을 값(쉼표 목록). detail: 취소 요청·환불 링크·현장 취소 대기 수량, work: 상자 정보(limit 100 이하)',
+    example: 'detail,work',
+  })
+  @IsOptional()
+  @IsString()
+  include?: string;
+
   @ApiPropertyOptional({ description: '조회할 최대 개수', default: 20 })
   @IsOptional()
   @IsInt()

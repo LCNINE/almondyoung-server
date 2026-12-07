@@ -1,3 +1,4 @@
+import { ADMIN_ACCESS_TOKEN_COOKIE } from '@/lib/auth/session-cookie-names';
 import { cookies } from 'next/headers';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
@@ -24,7 +25,7 @@ const JWKS = OAUTH_JWKS_URL ? createRemoteJWKSet(new URL(OAUTH_JWKS_URL)) : null
  */
 export async function getTokenPayload(): Promise<TokenPayload | null> {
   const cookieStore = await cookies();
-  const token = cookieStore.get('accessToken')?.value;
+  const token = cookieStore.get(ADMIN_ACCESS_TOKEN_COOKIE)?.value;
 
   if (!token) return null;
   return verifyAccessToken(token);

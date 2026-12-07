@@ -70,6 +70,9 @@ const wrapper = async (handler: OpenNextHandler, converter: Converter) =>
     })
 
     const internalEvent = await converter.convertFrom(event)
+    // Next 는 미들웨어·headers() 에서 rsc 헤더를 지운다. 상품 generateMetadata 가 사이트 안 요청인지 알 수 있게 여기서 옮겨 싣는다
+    internalEvent.headers["x-rsc-request"] =
+      internalEvent.headers.rsc === "1" ? "1" : "0"
 
     const streamCreator: StreamCreator = {
       abortSignal: abort.signal,

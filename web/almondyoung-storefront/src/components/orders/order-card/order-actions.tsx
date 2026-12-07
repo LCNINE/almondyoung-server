@@ -46,6 +46,7 @@ import { useTranslations } from "next-intl"
 import { useRouter } from "next/navigation"
 import { useEffect, useState, useTransition, type ReactNode } from "react"
 import { RefundRequestDialog } from "@/domains/order/details/components/refund-request-dialog"
+import { useTracking } from "./tracking-dialog"
 import { toast } from "sonner"
 
 interface OrderActionsProps {
@@ -121,6 +122,7 @@ export default function OrderActions({
     usePrintPartialCancelDialog(() => runCancel(true))
   const router = useRouter()
   const [showRefundDialog, setShowRefundDialog] = useState(false)
+  const tracking = useTracking(orderId)
 
   useEffect(() => {
     if (!autoOpenRefund) {
@@ -243,12 +245,13 @@ export default function OrderActions({
       primary: true,
       onClick: handleConfirmPurchase,
     })
+  // 임시: WMS 출고가 정상화되면 창 대신 href: trackingHref(/mypage/order/track)로 되돌린다
   if (canTrack)
     actions.push({
       key: "track",
       label: "배송 조회",
       icon: Package,
-      href: trackingHref,
+      onClick: tracking.track,
     })
   if (canReturn)
     actions.push({
@@ -356,7 +359,9 @@ export default function OrderActions({
         </a>
       )
     if (action.href)
-      return <LocalizedClientLink href={action.href}>{button}</LocalizedClientLink>
+      return (
+        <LocalizedClientLink href={action.href}>{button}</LocalizedClientLink>
+      )
     return button
   }
 
@@ -570,6 +575,7 @@ export default function OrderActions({
       </Dialog>
       {cancelFailureAlert}
       {printPartialCancelDialog}
+      {tracking.dialog}
     </>
   )
 }

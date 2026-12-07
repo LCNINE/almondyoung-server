@@ -1,8 +1,8 @@
 {
   "utility": {
     "support": "カスタマーサポート",
-    "almondTemplate": "AYプリント",
-    "almondTemplateWord": "プリント",
+    "almondTemplate": "ショップ販促物",
+    "almondTemplateWord": "ショップ販促物",
     "login": "ログイン",
     "signup": "会員登録",
     "orderLookup": "注文照会",
@@ -26,7 +26,8 @@
     "ariaLabel": "おすすめショートカット",
     "prev": "前の項目",
     "next": "次の項目",
-    "beautytop": "ビューティートップ"
+    "beautytop": "ビューティートップ",
+    "interior": "インテリア"
   },
   "serviceBar": {
     "almondYoungPlay": "アーモンドヤン プレイ",

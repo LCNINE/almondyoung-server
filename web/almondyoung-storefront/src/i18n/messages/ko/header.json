@@ -1,8 +1,8 @@
 {
   "utility": {
     "support": "고객센터",
-    "almondTemplate": "AY 프린트",
-    "almondTemplateWord": "프린트",
+    "almondTemplate": "샵 홍보물",
+    "almondTemplateWord": "샵 홍보물",
     "login": "로그인",
     "signup": "회원가입",
     "orderLookup": "주문조회",
@@ -26,7 +26,8 @@
     "ariaLabel": "추천 바로가기",
     "prev": "이전 항목 보기",
     "next": "다음 항목 보기",
-    "beautytop": "뷰티탑"
+    "beautytop": "뷰티탑",
+    "interior": "인테리어"
   },
   "serviceBar": {
     "almondYoungPlay": "아몬드영 플레이",

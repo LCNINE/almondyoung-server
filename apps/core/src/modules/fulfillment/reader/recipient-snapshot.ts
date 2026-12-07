@@ -21,12 +21,3 @@ export function readRecipientName(snapshot: unknown): string {
   const { recipientName } = snapshot;
   return typeof recipientName === 'string' ? recipientName : '';
 }
-
-/** 배송메모만 — 공동현관 비밀번호는 현장 화면에 띄우지 않는다(송장 템플릿만 섞는다). */
-export function readDeliveryNote(snapshot: unknown): string | null {
-  if (!isRecipientRecord(snapshot)) return null;
-  const { deliveryNote } = snapshot;
-  if (typeof deliveryNote !== 'string') return null;
-  const trimmed = deliveryNote.trim();
-  return trimmed ? trimmed : null;
-}

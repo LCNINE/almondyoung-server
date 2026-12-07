@@ -2,6 +2,7 @@
 'use client';
 
 import { useMutation, useQueryClient, type Query } from '@tanstack/react-query';
+import type { SellmateWaybillUpload } from '@/lib/api/domains/orders/sellmate-waybills.client';
 import { toast } from 'sonner';
 import { orderQueryKeys } from './query-keys';
 import {
@@ -92,7 +93,7 @@ useUpdateSalesOrder.permission = [
   'order.order.write',
 ] as const satisfies PermissionRequirement;
 
-const ORDER_HISTORY_DETAILS = ['sales-orders', 'details'] as const;
+const ORDER_HISTORY_LIST = ['sales-orders', 'list-view'] as const;
 
 /** 주문 메모 저장. 저장한 글자는 서버에 그대로 들어가므로 주문내역 목록의 그 주문 메모만 바로 바꾸고, 목록은 뒤에서 다시 읽는다. */
 export const useUpdateSalesOrderMemo = () => {
@@ -114,22 +115,25 @@ export const useUpdateSalesOrderMemo = () => {
         expectedMemo === undefined ? { memo } : { memo, expectedMemo }
       ),
     onSuccess: async (_, { id, memo }) => {
-      // 다른 페이지·검색에 남은 상세는 옛 메모라, 돌아갔을 때 새로 읽기 전에는 고칠 수 없게 지운다
+      // 다른 페이지·검색에 남은 목록은 옛 메모라, 돌아갔을 때 새로 읽기 전에는 고칠 수 없게 지운다
       queryClient.removeQueries({
-        queryKey: ORDER_HISTORY_DETAILS,
+        queryKey: ORDER_HISTORY_LIST,
         type: 'inactive',
       });
       // 저장 전에 시작한 조회(첫 조회 포함)가 옛 메모로 덮지 않게 멈춘다 — 아래 무효화가 다시 읽는다
-      await queryClient.cancelQueries({ queryKey: ORDER_HISTORY_DETAILS });
-      queryClient.setQueriesData<unknown[]>(
-        { queryKey: ORDER_HISTORY_DETAILS },
-        (details) =>
-          details?.map((detail) =>
-            isOrderDetailOf(detail, id) ? { ...detail, memo } : detail
-          )
+      await queryClient.cancelQueries({ queryKey: ORDER_HISTORY_LIST });
+      queryClient.setQueriesData<{ data?: unknown[] }>(
+        { queryKey: ORDER_HISTORY_LIST },
+        (page) =>
+          page?.data && {
+            ...page,
+            data: page.data.map((order) =>
+              isOrderDetailOf(order, id) ? { ...order, memo } : order
+            ),
+          }
       );
       void queryClient.invalidateQueries({ queryKey: orderQueryKeys.orders });
-      void queryClient.invalidateQueries({ queryKey: ORDER_HISTORY_DETAILS });
+      void queryClient.invalidateQueries({ queryKey: ORDER_HISTORY_LIST });
     },
   });
 };
@@ -1602,6 +1606,29 @@ export const useAddHighlightPhrase = () => {
 };
 useAddHighlightPhrase.permission = [
   'order.delivery_message_phrase.write',
+] as const satisfies PermissionRequirement;
+
+export const usePreviewSellmateWaybills = () =>
+  useMutation({
+    mutationFn: (body: SellmateWaybillUpload) => orders.sellmateWaybills.preview(body),
+  });
+usePreviewSellmateWaybills.permission = [
+  'order.sellmate_waybill.write',
+] as const satisfies PermissionRequirement;
+
+export const useApplySellmateWaybills = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (body: SellmateWaybillUpload) => orders.sellmateWaybills.apply(body),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: orderQueryKeys.sellmateWaybillUploads,
+      }),
+  });
+};
+useApplySellmateWaybills.permission = [
+  'order.sellmate_waybill.write',
 ] as const satisfies PermissionRequirement;
 
 export const useRemoveHighlightPhrase = () => {

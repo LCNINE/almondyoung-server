@@ -36,7 +36,7 @@
     "logout": "Log out",
     "withdraw": "Delete Account",
     "business": "Business Info",
-    "almondTemplates": "My Designs (AY Print)"
+    "almondTemplates": "My Designs (Shop Promo)"
   },
   "quickLink": {
     "orderList": "Orders",
@@ -196,8 +196,7 @@
     "orderNumber": "Order #{number}",
     "detailAriaLabel": "View details",
     "orderTitle": "Orders",
-    "trackButton": "Track",
-    "trackToast": "Order tracking is coming soon. Please contact customer support."
+    "trackButton": "Track"
   },
   "banner": {
     "savingsThisMonth": "You saved <strong>{amount} KRW</strong> this month!",
@@ -647,7 +646,20 @@
         "returnA": "Go to My Page → Orders → Order details to request a return or exchange."
       },
       "inquiry": "1:1 Inquiry",
-      "csCall": "Customer service {phone}"
+      "csCall": "Customer service {phone}",
+      "popup": {
+        "title": "Track delivery",
+        "loading": "Loading…",
+        "failed": "We couldn't load the delivery details. Please try again shortly.",
+        "empty": "No tracking number yet. It will appear here once your order ships.",
+        "split": "Your order was sent in {count} parcels",
+        "single": "You can check the delivery location on the carrier's site",
+        "carrier": "Carrier",
+        "trackingNumber": "Tracking number",
+        "copy": "Copy",
+        "copied": "Copied",
+        "openCarrier": "Track on {carrier}"
+      }
     },
     "returnRequest": {
       "title": "Request a return",
@@ -1737,9 +1749,9 @@
   },
   "almondTemplates": {
     "title": "My Designs",
-    "description": "Designs you saved in AY Print. Continue editing or order them.",
+    "description": "Designs you saved in Shop Promo. Continue editing or order them.",
     "empty": "No saved designs yet.",
-    "browse": "Browse AY Print",
+    "browse": "Browse Shop Promo",
     "edit": "Continue editing",
     "delete": "Delete",
     "deleteConfirm": "Delete “{title}”? This cannot be undone.",

@@ -244,6 +244,8 @@ describeIfDb('OrderWorkViewReader (DB integration, rollback-only)', () => {
         waybill: { carrier: 'HANJIN', status: 'registered' },
       });
       expect(boxes.get(ownBox)?.lines).toHaveLength(2);
+      expect([...(boxes.get(sharedBox)?.orderIds ?? [])].sort()).toEqual([orderId, otherOrderId].sort());
+      expect(boxes.get(ownBox)?.orderIds).toEqual([orderId]);
     });
   });
 
@@ -495,6 +497,302 @@ describeIfDb('OrderWorkViewReader (DB integration, rollback-only)', () => {
       expect(order.csRecords).toHaveLength(1);
       expect(order.csRecords[0]).toMatchObject({ type: 'address', done: true, salesOrderLineId: line.id });
       expect([...(order.csRecords[0].shipmentIds ?? [])].sort()).toEqual([revised, late, merged].sort());
+    });
+  });
+
+  it('상자 작업으로 무효된 송장은 다음 송장 번호와 함께 송장변경으로 남고, 취소로 무효된 송장은 남지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const reader = new OrderWorkViewReader(ambientDbService(tx));
+      const { warehouseId } = await seedWarehouseWithZone(tx);
+      const { holderId } = await seedHolder(tx);
+      const sku = await seedSku(tx, holderId);
+      const orderId = await seedOrder(tx);
+      const line = await seedLine(tx, orderId, 1);
+      const foId = await seedFulfillment(tx, orderId, warehouseId);
+      const itemId = await seedItem(tx, { foId, salesOrderId: orderId, lineId: line.id, skuId: sku.skuId });
+      const cancelledOrderId = await seedOrder(tx);
+      const cancelledLine = await seedLine(tx, cancelledOrderId, 1);
+      const cancelledFoId = await seedFulfillment(tx, cancelledOrderId, warehouseId);
+      const cancelledItemId = await seedItem(tx, {
+        foId: cancelledFoId,
+        salesOrderId: cancelledOrderId,
+        lineId: cancelledLine.id,
+        skuId: sku.skuId,
+      });
+      const [packed, merged, cancelledBox] = await Promise.all([
+        seedBox(tx, warehouseId, 'canceled'),
+        seedBox(tx, warehouseId, 'planned'),
+        seedBox(tx, warehouseId, 'canceled'),
+      ]);
+      await seedBoxLine(tx, merged, itemId, sku.skuId, 4);
+      await seedBoxLine(tx, cancelledBox, cancelledItemId, sku.skuId, 4);
+      const operatorId = randomUUID();
+      const base = Date.now();
+      const at = (minute: number) => new Date(base + minute * 60_000);
+      const [operation] = await tx
+        .insert(wmsTables.shipmentOperations)
+        .values({
+          type: 'consolidate',
+          status: 'completed',
+          completedAt: at(1),
+          operatorId,
+          reason: 'test',
+          idempotencyKey: randomUUID(),
+          requestHash: 'x'.repeat(64),
+          createdAt: at(1),
+        })
+        .returning();
+      const lines = { lines: [{ fulfillmentOrderItemId: itemId }] };
+      await tx.insert(wmsTables.shipmentOperationMembers).values([
+        {
+          operationId: operation.id,
+          shipmentId: packed,
+          role: 'source',
+          beforeManifestVersion: 1,
+          afterManifestVersion: 2,
+          beforeManifestSnapshot: lines,
+          afterManifestSnapshot: { lines: [] },
+        },
+        {
+          operationId: operation.id,
+          shipmentId: merged,
+          role: 'target',
+          beforeManifestVersion: 1,
+          afterManifestVersion: 2,
+          beforeManifestSnapshot: null,
+          afterManifestSnapshot: lines,
+        },
+      ]);
+      const waybill = (shipmentId: string, trackingNo: string, issuedMinute: number, voidedMinute?: number) => ({
+        shipmentId,
+        source: 'manual' as const,
+        carrier: 'HANJIN' as const,
+        status: voidedMinute === undefined ? ('registered' as const) : ('voided' as const),
+        trackingNo,
+        manifestVersion: 1,
+        recipientHash: 'x'.repeat(64),
+        issuedAt: at(issuedMinute),
+        voidedAt: voidedMinute === undefined ? null : at(voidedMinute),
+      });
+      const oldNo = `WV-OLD-${randomUUID()}`;
+      const newNo = `WV-NEW-${randomUUID()}`;
+      await tx
+        .insert(wmsTables.waybills)
+        .values([
+          waybill(packed, oldNo, 0, 2),
+          waybill(merged, newNo, 3),
+          waybill(cancelledBox, `WV-CANCEL-${randomUUID()}`, 0, 2),
+        ]);
+
+      const [order, cancelled] = await reader.forOrders([orderId, cancelledOrderId]);
+
+      expect(order.csRecords).toEqual([
+        expect.objectContaining({
+          type: 'waybill_change',
+          done: true,
+          salesOrderLineId: null,
+          shipmentIds: null,
+          at: at(2).toISOString(),
+          actorId: operatorId,
+          note: `${oldNo} → ${newNo} (합포장)`,
+        }),
+      ]);
+      expect(cancelled.csRecords).toEqual([]);
+    });
+  });
+
+  it('두 상자를 합치면 두 송장 모두 합친 상자의 송장으로 바뀌고, 합친 상자 송장을 취소로 무효하면 남지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const reader = new OrderWorkViewReader(ambientDbService(tx));
+      const { warehouseId } = await seedWarehouseWithZone(tx);
+      const { holderId } = await seedHolder(tx);
+      const sku = await seedSku(tx, holderId);
+      const orderId = await seedOrder(tx);
+      const line = await seedLine(tx, orderId, 1);
+      const foId = await seedFulfillment(tx, orderId, warehouseId);
+      const itemId = await seedItem(tx, { foId, salesOrderId: orderId, lineId: line.id, skuId: sku.skuId });
+      const [first, second, merged] = await Promise.all([
+        seedBox(tx, warehouseId, 'canceled'),
+        seedBox(tx, warehouseId, 'canceled'),
+        seedBox(tx, warehouseId, 'canceled'),
+      ]);
+      await seedBoxLine(tx, merged, itemId, sku.skuId, 4);
+      const base = Date.now();
+      const at = (minute: number) => new Date(base + minute * 60_000);
+      const [operation] = await tx
+        .insert(wmsTables.shipmentOperations)
+        .values({
+          type: 'consolidate',
+          status: 'completed',
+          completedAt: at(2),
+          operatorId: randomUUID(),
+          reason: 'test',
+          idempotencyKey: randomUUID(),
+          requestHash: 'x'.repeat(64),
+          createdAt: at(2),
+        })
+        .returning();
+      const lines = { lines: [{ fulfillmentOrderItemId: itemId }] };
+      await tx.insert(wmsTables.shipmentOperationMembers).values(
+        [first, second, merged].map((shipmentId) => ({
+          operationId: operation.id,
+          shipmentId,
+          role: shipmentId === merged ? ('target' as const) : ('source' as const),
+          beforeManifestVersion: 1,
+          afterManifestVersion: 2,
+          beforeManifestSnapshot: shipmentId === merged ? null : lines,
+          afterManifestSnapshot: shipmentId === merged ? lines : { lines: [] },
+        })),
+      );
+      const waybill = (shipmentId: string, trackingNo: string, issuedMinute: number, voidedMinute: number) => ({
+        shipmentId,
+        source: 'manual' as const,
+        carrier: 'HANJIN' as const,
+        status: 'voided' as const,
+        trackingNo,
+        manifestVersion: 1,
+        recipientHash: 'x'.repeat(64),
+        issuedAt: at(issuedMinute),
+        voidedAt: at(voidedMinute),
+      });
+      const [a, b, c] = ['A', 'B', 'C'].map((name) => `WV-${name}-${randomUUID()}`);
+      await tx
+        .insert(wmsTables.waybills)
+        .values([waybill(first, a, 0, 3), waybill(second, b, 1, 3), waybill(merged, c, 4, 6)]);
+
+      const [order] = await reader.forOrders([orderId]);
+
+      expect(order.csRecords.map((record) => record.note).sort()).toEqual([
+        `${a} → ${c} (합포장)`,
+        `${b} → ${c} (합포장)`,
+      ]);
+    });
+  });
+
+  it('송장을 먼저 무효하고 상자를 나눠도 나누기로 남고, 발급에 실패한 송장은 새 번호로 치지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const reader = new OrderWorkViewReader(ambientDbService(tx));
+      const { warehouseId } = await seedWarehouseWithZone(tx);
+      const { holderId } = await seedHolder(tx);
+      const sku = await seedSku(tx, holderId);
+      const orderId = await seedOrder(tx);
+      const line = await seedLine(tx, orderId, 1);
+      const foId = await seedFulfillment(tx, orderId, warehouseId);
+      const itemId = await seedItem(tx, { foId, salesOrderId: orderId, lineId: line.id, skuId: sku.skuId });
+      const box = await seedBox(tx, warehouseId, 'planned');
+      await seedBoxLine(tx, box, itemId, sku.skuId, 4);
+      const base = Date.now();
+      const at = (minute: number) => new Date(base + minute * 60_000);
+      const operatorId = randomUUID();
+      const [operation] = await tx
+        .insert(wmsTables.shipmentOperations)
+        .values({
+          type: 'split',
+          status: 'completed',
+          completedAt: at(2),
+          operatorId,
+          reason: 'test',
+          idempotencyKey: randomUUID(),
+          requestHash: 'x'.repeat(64),
+          createdAt: at(2),
+        })
+        .returning();
+      const lines = { lines: [{ fulfillmentOrderItemId: itemId }] };
+      await tx.insert(wmsTables.shipmentOperationMembers).values({
+        operationId: operation.id,
+        shipmentId: box,
+        role: 'source',
+        beforeManifestVersion: 1,
+        afterManifestVersion: 2,
+        beforeManifestSnapshot: lines,
+        afterManifestSnapshot: lines,
+      });
+      const waybill = (
+        trackingNo: string,
+        status: 'voided' | 'failed' | 'registered',
+        issuedMinute: number,
+        voidedMinute: number | null,
+      ) => ({
+        shipmentId: box,
+        source: 'carrier' as const,
+        carrier: 'HANJIN' as const,
+        status,
+        trackingNo,
+        manifestVersion: 1,
+        recipientHash: 'x'.repeat(64),
+        issuedAt: at(issuedMinute),
+        voidedAt: voidedMinute === null ? null : at(voidedMinute),
+      });
+      const [oldNo, failedNo, newNo] = ['OLD', 'FAILED', 'NEW'].map((name) => `WV-${name}-${randomUUID()}`);
+      await tx
+        .insert(wmsTables.waybills)
+        .values([
+          waybill(oldNo, 'voided', 0, 1),
+          waybill(failedNo, 'failed', 3, null),
+          waybill(newNo, 'registered', 4, null),
+        ]);
+
+      const [order] = await reader.forOrders([orderId]);
+
+      expect(order.csRecords).toEqual([
+        expect.objectContaining({ actorId: operatorId, note: `${oldNo} → ${newNo} (상자 나누기)` }),
+      ]);
+    });
+  });
+
+  it('무효된 뒤 새 송장이 아직 없으면 새 송장 대기로 남는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const reader = new OrderWorkViewReader(ambientDbService(tx));
+      const { warehouseId } = await seedWarehouseWithZone(tx);
+      const { holderId } = await seedHolder(tx);
+      const sku = await seedSku(tx, holderId);
+      const orderId = await seedOrder(tx);
+      const line = await seedLine(tx, orderId, 1);
+      const foId = await seedFulfillment(tx, orderId, warehouseId);
+      const itemId = await seedItem(tx, { foId, salesOrderId: orderId, lineId: line.id, skuId: sku.skuId });
+      const box = await seedBox(tx, warehouseId, 'draft');
+      await seedBoxLine(tx, box, itemId, sku.skuId, 4);
+      const base = Date.now();
+      const [operation] = await tx
+        .insert(wmsTables.shipmentOperations)
+        .values({
+          type: 'recipient_revision',
+          status: 'completed',
+          completedAt: new Date(base),
+          operatorId: randomUUID(),
+          reason: 'test',
+          idempotencyKey: randomUUID(),
+          requestHash: 'x'.repeat(64),
+          createdAt: new Date(base),
+        })
+        .returning();
+      const lines = { lines: [{ fulfillmentOrderItemId: itemId }] };
+      await tx.insert(wmsTables.shipmentOperationMembers).values({
+        operationId: operation.id,
+        shipmentId: box,
+        role: 'target',
+        beforeManifestVersion: 1,
+        afterManifestVersion: 2,
+        beforeManifestSnapshot: lines,
+        afterManifestSnapshot: lines,
+      });
+      const oldNo = `WV-OLD-${randomUUID()}`;
+      await tx.insert(wmsTables.waybills).values({
+        shipmentId: box,
+        source: 'manual',
+        carrier: 'HANJIN',
+        status: 'voided',
+        trackingNo: oldNo,
+        manifestVersion: 1,
+        recipientHash: 'x'.repeat(64),
+        issuedAt: new Date(base - 60_000),
+        voidedAt: new Date(base + 60_000),
+      });
+
+      const [order] = await reader.forOrders([orderId]);
+      const change = order.csRecords.find((record) => record.type === 'waybill_change');
+
+      expect(change?.note).toBe(`${oldNo} → 새 송장 대기 (배송지 수정)`);
     });
   });
 });

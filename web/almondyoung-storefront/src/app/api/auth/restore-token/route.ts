@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { requireBackendBaseUrl } from "@/lib/config/backend"
 import { restoreAccessToken } from "@/lib/auth/user-service"
+import { refreshTokenCookieAttributes } from "@/lib/auth/refresh-token-cookie"
 import { settleSmsRef } from "@/lib/sms-ref/sms-ref"
 import { describeSentSession } from "@/lib/auth/session-snapshot"
 import { createWebLogger } from "@packages/web-observability"
@@ -167,6 +168,7 @@ async function restoreTokens(
       ...(tokenCookieDomain ? { domain: tokenCookieDomain } : {}),
     })
     response.cookies.set("refreshToken", tokens.refresh_token, {
+      ...refreshTokenCookieAttributes(),
       path: "/",
       maxAge: 60 * 60 * 24 * 30,
       ...(tokenCookieDomain ? { domain: tokenCookieDomain } : {}),

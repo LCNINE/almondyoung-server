@@ -1,3 +1,4 @@
+import { ADMIN_ACCESS_TOKEN_COOKIE, ADMIN_REFRESH_TOKEN_COOKIE } from '@/lib/auth/session-cookie-names';
 import { cookies } from 'next/headers';
 
 export const CORE_API_URL = (
@@ -14,8 +15,8 @@ export async function coreAuthHeaders(
   extra?: Record<string, string>
 ): Promise<Record<string, string>> {
   const cookieStore = await cookies();
-  const accessToken = cookieStore.get('accessToken')?.value ?? '';
-  const refreshToken = cookieStore.get('refreshToken')?.value ?? '';
+  const accessToken = cookieStore.get(ADMIN_ACCESS_TOKEN_COOKIE)?.value ?? '';
+  const refreshToken = cookieStore.get(ADMIN_REFRESH_TOKEN_COOKIE)?.value ?? '';
 
   return {
     Cookie: `accessToken=${accessToken}; refreshToken=${refreshToken}`,

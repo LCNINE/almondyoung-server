@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { devToolsNotFound } from '@/lib/dev-tools';
 
 const WALLET_API_URL = process.env.WALLET_API_URL ?? 'http://localhost:3100';
 const WALLET_API_KEY = process.env.WALLET_API_KEY ?? '';
 
 export async function GET(req: NextRequest) {
+  const closed = devToolsNotFound();
+  if (closed) return closed;
+
   const params = req.nextUrl.searchParams;
   const userId = params.get('user_id') ?? '';
   const limit = params.get('limit') ?? '20';

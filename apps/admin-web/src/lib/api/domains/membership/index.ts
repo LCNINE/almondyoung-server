@@ -51,7 +51,7 @@ export interface AdminMemberListItem {
   refundCompleted?: boolean;
   refundCompletedAt?: string | null;
   eligibleRefundAmount?: number | null;
-  /** 셀메이트에 지출결의서를 올렸다고 기록한 시각·관리자. 과도기엔 undefined. */
+  /** 경리나라에 지출결의서를 올렸다고 기록한 시각·관리자. 과도기엔 undefined. */
   refundResolutionSubmittedAt?: string | null;
   refundResolutionSubmittedBy?: string | null;
   hasPaymentIntent?: boolean;
@@ -128,7 +128,7 @@ export interface AdminMemberDetail {
   eligibleRefundAmount: number | null;
   refundCompleted: boolean;
   refundCompletedAt: string | null;
-  /** 셀메이트 지출결의서 기록 시각. 과도기엔 undefined. */
+  /** 경리나라 지출결의서 기록 시각. 과도기엔 undefined. */
   refundResolutionSubmittedAt?: string | null;
   /** 해지 예약을 철회해 자동결제를 재개할 수 있는지(서버 판정). 1회 결제 계약은 false. */
   canUndoCancellation: boolean;

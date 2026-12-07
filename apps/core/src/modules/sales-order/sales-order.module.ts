@@ -51,8 +51,14 @@ import { DeliveryMessageController } from './delivery-message/delivery-message.c
 import { DeliveryMessagePhraseManager } from './delivery-message/delivery-message-phrase.manager';
 import { DeliveryMessageReader } from './delivery-message/delivery-message.reader';
 import { DeliveryMessageService } from './delivery-message/delivery-message.service';
+import { SellmateWaybillController } from './sellmate-waybill/sellmate-waybill.controller';
+import { SellmateWaybillManager } from './sellmate-waybill/sellmate-waybill.manager';
+import { SellmateWaybillReader } from './sellmate-waybill/sellmate-waybill.reader';
+import { SellmateWaybillService } from './sellmate-waybill/sellmate-waybill.service';
 import { OrderWorkViewController } from './order-work-view/order-work-view.controller';
 import { OrderWorkViewReader } from './order-work-view/order-work-view.reader';
+import { SalesOrderDetailExtrasReader } from './services/sales-order-detail-extras.reader';
+import { SalesOrderListViewService } from './services/sales-order-list-view.service';
 import { OrderWorkViewService } from './order-work-view/order-work-view.service';
 import { SalesOrderExportController } from './sales-order-export/sales-order-export.controller';
 import { SalesOrderExportManager } from './sales-order-export/sales-order-export.manager';
@@ -145,6 +151,7 @@ import { SalesOrderLookupService } from './internal/sales-order-lookup.service';
     CustomerReturnsController,
     CustomerReturnReceivingController,
     DeliveryMessageController,
+    SellmateWaybillController,
     OrderWorkViewController,
     SalesOrderExportController,
     ManualOrderVendorsController,
@@ -196,7 +203,12 @@ import { SalesOrderLookupService } from './internal/sales-order-lookup.service';
     DeliveryMessagePhraseManager,
     DeliveryMessageReader,
     DeliveryMessageService,
+    SellmateWaybillManager,
+    SellmateWaybillReader,
+    SellmateWaybillService,
     OrderWorkViewReader,
+    SalesOrderDetailExtrasReader,
+    SalesOrderListViewService,
     OrderWorkViewService,
     SalesOrderExportReader,
     SalesOrderExportManager,

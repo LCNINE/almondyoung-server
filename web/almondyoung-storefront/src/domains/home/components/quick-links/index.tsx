@@ -19,6 +19,8 @@ import {
   CATEGORY_ICON_URLS,
   DABEAU_IMAGE_URL,
   DABEAU_URL,
+  INTERIOR_HREF,
+  INTERIOR_IMAGE_URL,
 } from "@/components/layout/header/header-links"
 import {
   MobileQuickLinks,
@@ -107,6 +109,13 @@ export async function HomeQuickLinks({
       isNew: true,
       imageWrapClassName: "bg-header-background",
     },
+    {
+      label: tQuickLinks("interior"),
+      href: INTERIOR_HREF,
+      imageUrl: INTERIOR_IMAGE_URL,
+      imageClassName: "object-contain",
+      imageWrapClassName: "bg-white",
+    },
   ]
 
   const categoryLinks: CategoryQuickLink[] = [
@@ -132,8 +141,6 @@ export async function HomeQuickLinks({
       label: tUtility("almondTemplate"),
       href: "/almond-template/landing",
       imageUrl: ALMOND_TEMPLATE_IMAGE_URL,
-      imageClassName: "object-contain p-2",
-      imageWrapClassName: "bg-white",
     },
     ...categoryLinks.map((link) => ({
       ...link,

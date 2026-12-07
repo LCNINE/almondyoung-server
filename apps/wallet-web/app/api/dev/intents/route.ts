@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
+import { devToolsNotFound } from '@/lib/dev-tools';
 
 const WALLET_API_URL = process.env.WALLET_API_URL ?? 'http://localhost:3100';
 const WALLET_API_KEY = process.env.WALLET_API_KEY ?? '';
 
 export async function POST(req: NextRequest) {
+  const closed = devToolsNotFound();
+  if (closed) return closed;
+
   const body = await req.json();
   const {
     userId,

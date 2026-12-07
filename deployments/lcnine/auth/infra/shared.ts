@@ -4,6 +4,7 @@
 // 여기서는 SSM으로 id만 읽어 공유한다. Cloud Map 네임스페이스도 VPC에 귀속되므로
 // 같은 VPC에 붙으면 platform의 Redpanda DNS가 자동 해석된다.
 
+import { albAccessLogs } from "../../alb-access-logs";
 import { getLcnineStageProfile } from "../../stage-profile";
 
 export function setup() {
@@ -31,6 +32,7 @@ export function setup() {
       { port: 80, protocol: "http" },
       { port: 443, protocol: "https" },
     ],
+    transform: albAccessLogs("IdpUserAlb"),
   });
 
   // ─── IdP 전용 DB (platform VPC에 배치) ───

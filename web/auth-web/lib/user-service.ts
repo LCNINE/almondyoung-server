@@ -23,11 +23,14 @@ export type VerifyPhoneCodeInput = {
 
 export type FindUserIdInput = {
   phoneNumber: string
+  /** 인증번호 확인이 돌려준 증표 — user-service 는 이것 없이 찾기를 열지 않는다. */
+  verificationToken: string
 }
 
 export type ForgotPasswordInput = {
   loginId: string
   phoneNumber: string
+  verificationToken: string
 }
 
 export type ResetPasswordInput = {
@@ -43,6 +46,8 @@ export type SendPhoneVerificationResult = {
 export type PhoneVerificationResult = {
   success: boolean
   message: string
+  /** 이 요청이 코드를 맞혔다는 증표. 브라우저로 내보내지 않는다. */
+  verificationToken: string
 }
 
 export type FindUserIdResult = {
@@ -154,8 +159,15 @@ export async function verifyPhoneCode(
     redirect: "manual",
   })
   await throwIfBad(res, "verify-phone-code")
-  const message = await readApiData<string>(res)
-  return { success: true, message }
+  const data = await readApiData<{
+    message: string
+    verificationToken: string
+  }>(res)
+  return {
+    success: true,
+    message: data.message,
+    verificationToken: data.verificationToken,
+  }
 }
 
 export async function findUserId(

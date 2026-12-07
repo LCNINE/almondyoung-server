@@ -1,4 +1,4 @@
-import { LABEL_SKIP_REASONS } from '@packages/domain-types';
+import { LABEL_MAX_COPIES, LABEL_MAX_TOTAL, LABEL_SKIP_REASONS } from '@packages/domain-types';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -12,13 +12,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import {
-  LABEL_COPIES_MESSAGE,
-  LABEL_MAX_COPIES,
-  LABEL_MAX_TOTAL,
-  LABEL_TOTAL_MESSAGE,
-  type LabelFormat,
-} from './inventory-labels.batch';
+import { LABEL_COPIES_MESSAGE, LABEL_TOTAL_MESSAGE, type LabelFormat } from './inventory-labels.batch';
 import type { LabelSkipReason, SkuLabelSize } from './label-templates';
 
 export class LocationLabelsRequestDto {

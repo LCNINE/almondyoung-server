@@ -1,0 +1,1 @@
+ALTER TABLE "interior_tours" ADD COLUMN "area_band" varchar(20);

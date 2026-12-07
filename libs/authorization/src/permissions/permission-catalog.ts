@@ -172,6 +172,16 @@ export const PERMISSION_CATALOG = [
     grant: ADMIN,
     ...DANGEROUS,
   }),
+  permission(
+    'order.sellmate_waybill.write',
+    '셀메이트 송장 올리기',
+    '셀메이트 발송파일로 자사몰 주문에 송장을 붙인다',
+    {
+      owners: ['core', 'admin-web'],
+      grant: ADMIN,
+      requires: ['order.order.read'],
+    },
+  ),
   permission('order.matching.write', '주문 매칭', '수집한 주문을 상품과 매칭한다', {
     owners: ['core'],
     // 물류 관리자가 매칭 대기를 푼다 — 작업자에게는 주지 않는다(잘못 매칭하면 다른 상품이 나간다, #1251 런북 §11-2)
@@ -202,6 +212,12 @@ export const PERMISSION_CATALOG = [
   permission('fulfillment.order.read', '출고 현황 조회', '출고 요청·직배송·주문 진행 현황을 본다', {
     owners: ['core'],
     grant: ['admin', 'intern', ...LOGISTICS],
+  }),
+  permission('fulfillment.hold_reason.read', '보류 사유 열람', '출고주문의 배정 제외·발송 보류 자유입력 사유를 본다', {
+    owners: ['core'],
+    grant: NOBODY,
+    dangerous: true,
+    requires: ['fulfillment.order.read'],
   }),
   permission(
     'fulfillment.recipient.read',
@@ -480,6 +496,15 @@ export const PERMISSION_CATALOG = [
   permission('marketing.display.read', '전시·공지 조회', '배너·팝업·공지를 본다', {
     owners: ['core', 'admin-web'],
     grant: ADMIN_INTERN,
+  }),
+  permission('marketing.interior.read', '인테리어 조회', '인테리어 매장과 업종을 본다', {
+    owners: ['core', 'admin-web'],
+    grant: ADMIN_INTERN,
+  }),
+  permission('marketing.interior.write', '인테리어 관리', '인테리어 매장 사진·3D 모델과 업종을 올리고 고친다', {
+    owners: ['core', 'admin-web'],
+    grant: ADMIN,
+    requires: ['marketing.interior.read'],
   }),
   permission('marketing.notice.write', '공지 관리', '공지사항을 쓰고 고친다', {
     owners: ['core'],

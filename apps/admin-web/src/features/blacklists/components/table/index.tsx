@@ -35,7 +35,7 @@ export function BlacklistTable() {
       filters={filters}
       orderBy={[{ key: 'createdAt', label: '등록일' }]}
       search
-      navigateTo={(row) => `/account/customer/${row.original.userId}`}
+      navigateTo={(row) => `/customer-window/${row.original.userId}`}
       noRecords={{ message: '블랙리스트 데이터가 없습니다.' }}
     />
   );

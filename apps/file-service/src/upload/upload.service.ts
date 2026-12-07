@@ -13,6 +13,8 @@ import { Upload } from '../shared/types/file.types';
 import { v7 as uuidv7 } from 'uuid';
 import { LOGO_CONTEST_IMAGE_CONTEXT_ID } from '../database/default-file-contexts';
 import type { RequestTenantId } from '../tenancy/request-tenant';
+import { FileAccess } from '../access/file-access';
+import { JwtPayload } from '../shared/types/jwt-payload.interface';
 
 /** presigned PUT URL 유효 시간. 발급 직후 바로 올리는 흐름이라 길 이유가 없다 */
 const PRESIGN_EXPIRES_IN_SECONDS = 600;
@@ -28,20 +30,23 @@ export class UploadService {
     private readonly fileContextRepository: FileContextRepository,
     private readonly contextValidator: FileContextValidator,
     private readonly fileTypeDetector: FileTypeDetector,
+    private readonly fileAccess: FileAccess,
   ) {}
 
   async uploadFile(
     file: Express.Multer.File,
     dto: UploadFileDto,
-    userId: string,
+    user: JwtPayload,
     tenant: RequestTenantId,
   ): Promise<UploadResponseDto> {
     if (!file) {
       throw new BadRequestError('File is required');
     }
 
+    const userId = user.userId;
     const contextId = dto.contextId ?? dto.context;
     const context = await this.loadActiveContext(contextId);
+    this.fileAccess.assertUploadable(context.id, user);
 
     this.contextValidator.validateFileSize(context, file.size);
 
@@ -65,6 +70,10 @@ export class UploadService {
       this.logger.debug(`Using client Content-Type (normalized): ${normalizedClientMimeType}`);
     }
 
+    // 저장하는 형식은 검증한 형식이다 — 내용으로 판별됐으면 그 값, 판별이 안 되는 형식(텍스트류)만 신고값.
+    // 신고값을 그대로 저장하면 «검증은 PNG 로 받고 서빙은 신고한 형식으로» 가 된다.
+    const storedMimeType = detectedMimeType ?? normalizedClientMimeType;
+
     const isPublic = this.contextValidator.resolveIsPublic(context, dto.isPublic);
 
     const fileId = uuidv7();
@@ -79,7 +88,7 @@ export class UploadService {
     const uploadResult = await this.storageService.upload(tenant, {
       key: filePath,
       buffer: file.buffer,
-      contentType: normalizedClientMimeType,
+      contentType: storedMimeType,
       isPublic,
       metadata: {
         uploadedBy: userId,
@@ -94,7 +103,7 @@ export class UploadService {
       filePath: uploadResult.key,
       url: uploadResult.url,
       size: file.size,
-      mimeType: normalizedClientMimeType,
+      mimeType: storedMimeType,
       status: 'active',
       contextId: context.id,
       uploadedBy: userId,
@@ -114,9 +123,10 @@ export class UploadService {
    */
   async presignUpload(
     dto: PresignUploadDto,
-    userId: string,
+    user: JwtPayload,
     tenant: RequestTenantId,
   ): Promise<PresignUploadResponseDto> {
+    const userId = user.userId;
     if (!this.storageService.supportsDirectUpload()) {
       // 404 는 "이 서버엔 직접 업로드가 없다"는 신호 — 구버전 서버의 미존재 라우트
       // 404 와 같은 코드로 내려, 클라이언트가 한 가지 조건으로 프록시 업로드에 폴백한다
@@ -124,6 +134,7 @@ export class UploadService {
     }
 
     const context = await this.loadActiveContext(dto.contextId);
+    this.fileAccess.assertUploadable(context.id, user);
 
     this.contextValidator.validateFileSize(context, dto.size);
 
@@ -144,6 +155,7 @@ export class UploadService {
     const directUpload = await this.storageService.createDirectUpload(tenant, {
       key: filePath,
       contentType: mimeType,
+      contentLength: dto.size,
       isPublic,
       expiresIn: PRESIGN_EXPIRES_IN_SECONDS,
     });
@@ -222,20 +234,41 @@ export class UploadService {
       activatedAt: new Date(),
     });
 
+    if (file.isPublic) {
+      await this.applyPublicCacheControl(file, head);
+    }
+
     return this.toUploadResponse(updated);
+  }
+
+  private async applyPublicCacheControl(
+    file: { tenantId: RequestTenantId; filePath: string },
+    head: { contentType?: string; metadata?: Record<string, string> },
+  ): Promise<void> {
+    try {
+      await this.storageService.setPublicCacheControl(file.tenantId, {
+        key: file.filePath,
+        contentType: head.contentType,
+        metadata: head.metadata,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Failed to set cache control on ${file.filePath}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   async batchUploadFiles(
     files: Express.Multer.File[],
     dto: UploadFileDto,
-    userId: string,
+    user: JwtPayload,
     tenant: RequestTenantId,
   ): Promise<BatchUploadResponseDto> {
     if (!files || files.length === 0) {
       throw new BadRequestError('At least one file is required');
     }
 
-    const uploadPromises = files.map((file) => this.uploadFile(file, dto, userId, tenant));
+    const uploadPromises = files.map((file) => this.uploadFile(file, dto, user, tenant));
 
     const uploadedFiles = await Promise.all(uploadPromises);
 

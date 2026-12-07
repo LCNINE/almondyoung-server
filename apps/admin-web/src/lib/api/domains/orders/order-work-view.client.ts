@@ -45,6 +45,8 @@ export interface WorkBox {
   supplierBox: boolean;
   manifestVersion: number;
   otherOrders: boolean;
+  /** 상자에 줄이 든 주문 전부. 이 주문 포함 */
+  orderIds: string[];
   totalQty: number;
   inBatch: boolean;
   waybill: {
@@ -66,7 +68,8 @@ export type CsRecordType =
   | 'cancel_after'
   | 'soldout'
   | 'return'
-  | 'exchange';
+  | 'exchange'
+  | 'waybill_change';
 
 export interface CsRecord {
   key: string;
@@ -78,6 +81,8 @@ export interface CsRecord {
   shipmentIds: string[] | null;
   at: string;
   actorId: string | null;
+  /** 송장변경이면 옛 번호 → 새 번호. 옛 응답엔 없다 */
+  note?: string | null;
 }
 
 export interface OrderWork {
@@ -90,6 +95,12 @@ export interface OrderWork {
   lines: WorkLine[];
   boxes: WorkBox[];
   csRecords: CsRecord[];
+  /** 송장번호 업로드로 올린 송장. 옛 응답엔 없다 */
+  uploadedWaybills?: {
+    carrier: string;
+    trackingNo: string;
+    trackingUrl: string | null;
+  }[];
 }
 
 export const orderWorkViewClient = {

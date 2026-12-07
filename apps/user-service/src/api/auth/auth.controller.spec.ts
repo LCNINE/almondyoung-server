@@ -74,7 +74,11 @@ describe('AuthController', () => {
   });
 
   it('결제창 핸드오프 코드는 토큰의 사용자 몫으로만 발급한다', async () => {
-    const dto = { redirectUri: 'https://wallet.example/auth/callback', codeChallenge: 'ch', codeChallengeMethod: 'S256' as const };
+    const dto = {
+      redirectUri: 'https://wallet.example/auth/callback',
+      codeChallenge: 'ch',
+      codeChallengeMethod: 'S256' as const,
+    };
 
     await controller.paymentHandoff(dto, { id: 'token-user' } as never);
 

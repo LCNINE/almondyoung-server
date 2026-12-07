@@ -61,6 +61,7 @@ export function useConsignmentWaybills(query: ConsignmentWaybillQuery | null) {
 export function useCarrierTrackingSummary(enabled: boolean) {
   return useQuery({
     queryKey: keys.summary(),
+    meta: { menuCount: true },
     queryFn: carrierTrackingClient.summary,
     enabled,
     refetchInterval: 5 * 60_000,
