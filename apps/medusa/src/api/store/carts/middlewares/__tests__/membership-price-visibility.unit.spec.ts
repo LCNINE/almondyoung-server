@@ -25,7 +25,7 @@ describe('guest cart membership price response', () => {
             id: 'hidden-line',
             unit_price: 2500,
             product: {
-              metadata: { hideMembershipPriceForNonMembers: true },
+              metadata: { hideMembershipPriceForNonMembers: true, ...memberPrice },
               variants: [{ metadata: memberPrice }],
             },
             variant: { metadata: memberPrice },
@@ -45,6 +45,10 @@ describe('guest cart membership price response', () => {
     expect(result.cart.items[0].unit_price).toBe(2500);
     expect(result.cart.items[0].variant.metadata).toEqual({ publicLabel: 'shown' });
     expect(result.cart.items[0].product.variants?.[0].metadata).toEqual({ publicLabel: 'shown' });
+    expect(result.cart.items[0].product.metadata).toEqual({
+      hideMembershipPriceForNonMembers: true,
+      publicLabel: 'shown',
+    });
     expect(result.cart.items[1].variant.metadata).toBe(memberPrice);
     expect(payload.cart.items[0].variant.metadata).toBe(memberPrice);
   });

@@ -37,14 +37,19 @@ export function transformStoreCartPayload(payload: unknown): unknown {
       changed = true;
     }
 
-    if (product && Array.isArray(product.variants)) {
+    if (product && (isRecord(product.metadata) || Array.isArray(product.variants))) {
       next.product = {
         ...product,
-        variants: product.variants.map((variant) =>
-          isRecord(variant) && isRecord(variant.metadata)
-            ? { ...variant, metadata: sanitizeMembershipPriceMetadata(variant.metadata) }
-            : variant,
-        ),
+        ...(isRecord(product.metadata) ? { metadata: sanitizeMembershipPriceMetadata(product.metadata) } : {}),
+        ...(Array.isArray(product.variants)
+          ? {
+              variants: product.variants.map((variant) =>
+                isRecord(variant) && isRecord(variant.metadata)
+                  ? { ...variant, metadata: sanitizeMembershipPriceMetadata(variant.metadata) }
+                  : variant,
+              ),
+            }
+          : {}),
       };
       changed = true;
     }
