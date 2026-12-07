@@ -21,6 +21,7 @@ import { wireOrderEdit } from '../__support__/order-edit-wiring';
 import { OrderEditPreviewStaleError, OrderEditRefusedError } from '../order-edit.errors';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
 import { LineCompositionEditHandler } from './line-composition.handler';
+import { resendOutcome } from '../__support__/resend-outcome';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -106,6 +107,18 @@ describeIfDb('LineCompositionEditHandler', () => {
       expect(rows).toHaveLength(1);
       expect((rows[0].deltas as Array<{ type: string }>)[0].type).toBe('line_composition');
       expect(rows[0].note).toBe(REASON.reason);
+
+      // 응답을 잃고 새 키로 같은 본문·같은 토큰을 다시 보내도 두 번 적용되지 않는다
+      expect(
+        await resendOutcome(() =>
+          manager.apply(
+            { salesOrderId: box.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+            `k-resend-${randomUUID()}`,
+            MASTER,
+            tx,
+          ),
+        ),
+      ).toBe('ORDER_EDIT_NOTHING_TO_CHANGE');
     });
   });
 
