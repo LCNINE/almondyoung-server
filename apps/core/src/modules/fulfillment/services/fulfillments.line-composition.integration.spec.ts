@@ -6,6 +6,7 @@ import { WarehouseService } from '../../inventory/warehouse/services/warehouse.s
 import { WarehouseReader } from '../../inventory/warehouse/services/warehouse.reader';
 import { WarehouseManager } from '../../inventory/warehouse/services/warehouse.manager';
 import { FulfillmentOrderCreationBacklogWorker } from './fulfillment-order-creation-backlog.worker';
+import { WalletRefundClient } from '../../sales-order/services/wallet-refund.client';
 import { DropShippedSkuSupplierUnresolvedError } from '../supplier-shipment/direct-suppliers-of-skus';
 import { findCompositionInvariantViolations } from '../../product-matching/line-composition/__support__/composition-invariant';
 import {
@@ -223,10 +224,11 @@ describeIfDb('FO 생성의 라인 구성 판정·굳히기 (PostgreSQL integrati
         w.fulfillments,
         warehouses,
         w.workflowGate,
+        new WalletRefundClient(),
       );
 
-      // processOne 은 자기 트랜잭션을 열어 롤백 전용 바깥 tx 에 못 얹는다 — 같은 본문인 processClaimed 를 직접 부른다
-      await worker['processClaimed'](row, tx);
+      // 이 fixture 는 Wallet intent 가 없다. 롤백 전용 tx 안에서 FO 구성 실패 경로만 직접 검증한다.
+      await worker['processClaimed'](row, tx, null);
 
       const [after] = await tx
         .select({ status: wmsTables.fulfillmentOrderCreationBacklogs.status })
