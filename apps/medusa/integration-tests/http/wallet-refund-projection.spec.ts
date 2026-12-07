@@ -24,9 +24,12 @@ medusaIntegrationTestRunner({
       await wallet.start();
       c = await setupCommerce(ctx);
 
+      const [hookUser] = await getContainer()
+        .resolve(Modules.USER)
+        .createUsers([{ email: 'wallet-refund-hook@test.local' }]);
       const apiKeyModule = getContainer().resolve(Modules.API_KEY);
       const [key] = await apiKeyModule.createApiKeys([
-        { title: 'wallet-refund-hook-test', type: 'secret', created_by: 'integration-test' },
+        { title: 'wallet-refund-hook-test', type: 'secret', created_by: hookUser.id },
       ]);
       hookAuthorization = `Basic ${Buffer.from(`${key.token}:`).toString('base64')}`;
     });
