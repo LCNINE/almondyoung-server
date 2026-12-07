@@ -19,7 +19,7 @@ describe('CS 상품 줄 deep-link', () => {
     expect(csLineTarget(lines, 'other-order-line')).toEqual({
       kind: 'unmatched',
     });
-    expect(csLineTarget([{ variantId: 'same-variant' }], 'line-b')).toEqual({
+    expect(csLineTarget([{}], 'line-b')).toEqual({
       kind: 'unmatched',
     });
     expect(
