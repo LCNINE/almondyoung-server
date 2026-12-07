@@ -161,6 +161,45 @@ it('상자 읽기 권한에서 Core 보류 표시만 보이고 권한이 없으�
   expect(screen.queryByText('발송 보류')).toBeNull();
 });
 
+it('합포장 상자에서는 다른 출고주문의 사유를 현재 주문의 사유로 열지 않는다', () => {
+  mockPermissions = [
+    'fulfillment.order.read',
+    'fulfillment.shipment.read',
+    'fulfillment.hold_reason.read',
+  ];
+  mockShipments.mockReturnValue({
+    data: [
+      {
+        id: 'merged-box',
+        status: 'draft',
+        supplierId: null,
+        totalQty: 2,
+        reservedQty: 0,
+        allocationTier: 'hold',
+        fulfillmentOrderIds: ['fo-1', 'fo-2'],
+        stockHold: {
+          excluded: { reason: null, at: null },
+          shipHold: null,
+        },
+      },
+    ],
+    isPending: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+
+  render(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+    />
+  );
+
+  expect(screen.getByText('배정 제외')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /사유 보기/ })).toBeNull();
+});
+
 it('주문 이력 보기를 누르면 이 주문의 이력 창을 연다', () => {
   render(
     <OrderFulfillmentSection

@@ -345,7 +345,15 @@ export function BucketList({
                         />
                       )}
                       {bucket.bucket === 'held' && (
-                        <StockHoldStatus hold={shipment.stockHold} />
+                        <StockHoldStatus
+                          hold={shipment.stockHold}
+                          shipmentId={shipment.shipmentId}
+                          fulfillmentOrderId={
+                            shipment.fulfillmentOrderIds.length === 1
+                              ? shipment.fulfillmentOrderIds[0]
+                              : undefined
+                          }
+                        />
                       )}
                       {(bucket.bucket === 'unavailable' ||
                         bucket.bucket === 'partial') && (
