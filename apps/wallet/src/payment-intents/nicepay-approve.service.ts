@@ -127,7 +127,6 @@ export class NicepayApproveService {
               payableAmount: intent.payableAmount,
               currency: intent.currency,
               occurredAt: now,
-              extra: { medusa_session_id: intent.metadata?.medusa_session_id },
             }),
           },
         },

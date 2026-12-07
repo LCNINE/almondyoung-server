@@ -3,7 +3,6 @@ import { InjectPublisher, PublisherFor } from '@app/events';
 import { PAYMENT_STREAM } from '@packages/event-contracts/streams';
 import { DbService } from '@app/db';
 import { randomBytes } from 'node:crypto';
-import { sql } from 'drizzle-orm';
 import { WalletSchema, paymentIntents, IntentPurpose } from '../schema';
 import { BillingMethodService } from './billing-method.service';
 import { ProviderRegistry } from '../providers/provider.registry';
@@ -12,6 +11,7 @@ import { AutoCaptureService } from '../payment-intents/auto-capture.service';
 import { StateTransitionService } from '../domain/state-transition/state-transition.service';
 import { GatewayEventType, buildPaymentIntentEventPayload } from '../messaging/gateway-event.builder';
 import { ChargeResult } from '../providers/payment-provider.interface';
+import { stampBillingKeys, whereIdempotencyKey } from '../payment-intents/intent-metadata';
 
 export interface DirectChargeResult {
   intentId: string;
@@ -58,7 +58,7 @@ export class DirectBillingChargeService {
     const [existingIntent] = await this.dbService.db
       .select({ id: paymentIntents.id, status: paymentIntents.status })
       .from(paymentIntents)
-      .where(sql`${paymentIntents.metadata}->>'idempotencyKey' = ${params.idempotencyKey}`)
+      .where(whereIdempotencyKey(params.idempotencyKey))
       .limit(1);
 
     if (existingIntent) {
@@ -103,7 +103,7 @@ export class DirectBillingChargeService {
           paymentMethodId: paymentMethod.id,
           clientSecret,
           returnUrl: null,
-          metadata: { idempotencyKey: params.idempotencyKey, ...params.metadata },
+          metadata: stampBillingKeys({ idempotencyKey: params.idempotencyKey }, params.metadata),
           expiresAt,
           version: 0,
         })

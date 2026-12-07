@@ -23,6 +23,7 @@ import { StateTransitionService } from '../domain/state-transition/state-transit
 import { ChargeResult, PaymentProvider } from '../providers/payment-provider.interface';
 import { GatewayEventType, buildPaymentIntentEventPayload } from '../messaging/gateway-event.builder';
 import { InvoiceOutcomeService } from './invoice-outcome.service';
+import { stampBillingKeys } from '../payment-intents/intent-metadata';
 
 /** 스캔 대상 상태 — Phase 1 CHECK 가 이 상태들의 next_attempt_at NOT NULL 을 강제한다. */
 const SCHEDULABLE_STATUSES: InvoiceStatus[] = ['OPEN', 'MANDATE_PENDING', 'PAST_DUE'];
@@ -302,7 +303,7 @@ export class InvoiceExecutorService {
           returnUrl: null,
           // subscriberRef/Type 을 의도적으로 싣지 않는다 — 인보이스 경로의 결과 라우팅은
           // invoice.* 이벤트가 전담하고, 레거시 intent 이벤트 컨슈머가 이중 처리하면 안 된다.
-          metadata: { invoiceId: invoice.id, idempotencyKey: intentIdempotencyKey },
+          metadata: stampBillingKeys({ invoiceId: invoice.id, idempotencyKey: intentIdempotencyKey }, undefined),
           expiresAt: addHours(new Date(), INTENT_EXPIRY_HOURS),
           version: 0,
         })

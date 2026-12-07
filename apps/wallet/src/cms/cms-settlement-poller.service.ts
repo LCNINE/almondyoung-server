@@ -9,13 +9,10 @@ import { kstTodayYyyymmdd, kstYesterdayYyyymmdd } from './cms-date.util';
 import { ChargesService } from '../charges/charges.service';
 import { StateTransitionService } from '../domain/state-transition/state-transition.service';
 import { AutoCaptureService } from '../payment-intents/auto-capture.service';
-import {
-  GatewayEventType,
-  buildPaymentIntentEventPayload,
-  subscriberExtraFromMetadata,
-} from '../messaging/gateway-event.builder';
+import { GatewayEventType, buildPaymentIntentEventPayload } from '../messaging/gateway-event.builder';
 import { PaymentIntentsService } from '../payment-intents/payment-intents.service';
 import { InvoiceOutcomeService } from '../invoices/invoice-outcome.service';
+import { subscriberRouting } from '../payment-intents/intent-metadata';
 
 @Injectable()
 export class CmsSettlementPollerService {
@@ -202,7 +199,7 @@ export class CmsSettlementPollerService {
               payableAmount: intent.payableAmount,
               currency: intent.currency,
               occurredAt: now,
-              extra: subscriberExtraFromMetadata(intentMeta),
+              extra: subscriberRouting(intentMeta),
             }),
           },
         },
@@ -305,7 +302,7 @@ export class CmsSettlementPollerService {
               currency: intent.currency,
               occurredAt: now,
               extra: {
-                ...subscriberExtraFromMetadata(intentMeta),
+                ...subscriberRouting(intentMeta),
                 errorCode: apiData.result?.code,
                 errorMessage: apiData.result?.message,
               },
