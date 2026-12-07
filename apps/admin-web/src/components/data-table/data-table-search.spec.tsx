@@ -81,6 +81,23 @@ describe('DataTableSearch', () => {
     expect(input.selectionEnd).toBe(4);
   });
 
+  it('주소 갱신 뒤 바로 이어 찍는 스캔의 첫 글자를 지킨다', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <DataTableSearch placeholder="검색" submitOnEnter />
+    );
+    const input = screen.getByLabelText('검색') as HTMLInputElement;
+
+    await user.type(input, '1111{Enter}');
+    search = 'q=1111';
+    rerender(<DataTableSearch placeholder="검색" submitOnEnter />);
+
+    await user.keyboard('T-01-05{Enter}');
+
+    expect(input.value).toBe('T-01-05');
+    expect(replace).toHaveBeenLastCalledWith('/inventory/skus?q=T-01-05');
+  });
+
   it('다른 곳에서 바뀐 주소 검색어는 입력칸에 따른다', () => {
     const { rerender } = render(
       <DataTableSearch placeholder="검색" submitOnEnter />
