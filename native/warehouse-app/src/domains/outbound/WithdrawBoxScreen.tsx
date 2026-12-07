@@ -119,7 +119,10 @@ function WithdrawBoxContent({
           <p role="status">다 뺐어요. 이 박스의 송장은 버려 주세요.</p>
           <p className="text-sm text-neutral-500">꺼낸 상품은 되돌림 적치에서 원래 자리에 넣어 주세요.</p>
           {exitTo === 'canceled' ? (
-            <p className="text-sm text-neutral-500">이 상자의 주문은 취소됐어요. 다시 보내지 않아요.</p>
+            <p className="text-sm text-neutral-500">
+              이 상자는 취소되어 다시 보내지 않아요. 주문 전체 취소·환불과 다른 상자의 출고 상태는
+              관리자에서 따로 확인해 주세요.
+            </p>
           ) : exitTo === 'draft' ? (
             <p className="text-sm text-neutral-500">이 상자의 주문은 관리자가 «출고 준비»에서 다시 준비해요.</p>
           ) : null}

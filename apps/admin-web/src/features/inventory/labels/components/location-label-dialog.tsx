@@ -33,7 +33,11 @@ function rackText(columnName: string, rackNumber: number): string {
   return `${columnName}-${String(rackNumber).padStart(2, '0')}`;
 }
 
-type Props = { open: boolean; onOpenChange: (open: boolean) => void } & (
+type Props = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus?: (event: Event) => void;
+} & (
   | { mode: 'selected'; locations: LocationLabelTarget[] }
   | { mode: 'rack'; warehouseId: string }
 );
@@ -43,7 +47,7 @@ type Props = { open: boolean; onOpenChange: (open: boolean) => void } & (
  * 고른 칸만(selected) 또는 랙 하나의 칸 전부(rack).
  */
 export function LocationLabelDialog(props: Props) {
-  const { open, onOpenChange } = props;
+  const { open, onOpenChange, onCloseAutoFocus } = props;
   const [rows, setRows] = useState<LocationLabelTarget[]>([]);
   const [rackId, setRackId] = useState('');
   const make = useLocationLabelImages();
@@ -129,7 +133,10 @@ export function LocationLabelDialog(props: Props) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent
+        className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <DialogHeader>
           <DialogTitle>
             {props.mode === 'rack' ? '랙 라벨 출력' : '로케이션 라벨 출력'}

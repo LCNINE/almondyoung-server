@@ -249,14 +249,15 @@ describe('빠진 박스 뒤 다음 할 일', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/putaway'));
   });
 
-  it('주문이 취소돼 빠진 상자는 다시 준비한다고 하지 않는다', async () => {
+  it('취소되어 빠진 상자는 주문 전체 취소로 단정하지 않는다', async () => {
     const setup = await setupInspection({ boxes: [{ ...WITHDRAWING, canceling: true }] });
     await openBox('421033881907');
     await screen.findByText('뺄 상품을 찍어 주세요');
     scan('8801002');
     await waitFor(() => expect(within(list()).getByText('1')).toBeInTheDocument());
     scan('8801002');
-    expect(await (await next()).findByText(/이 상자의 주문은 취소됐어요/)).toBeInTheDocument();
+    expect(await (await next()).findByText(/이 상자는 취소되어 다시 보내지 않아요/)).toBeInTheDocument();
+    expect(screen.getByText(/주문 전체 취소·환불과 다른 상자의 출고 상태는/)).toBeInTheDocument();
     expect(screen.queryByText(/다시 준비해요/)).toBeNull();
     expect(setup.server.box('421033881907')?.withdrawn).toBe(true);
   });

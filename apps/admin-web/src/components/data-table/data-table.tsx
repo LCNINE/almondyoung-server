@@ -20,6 +20,8 @@ type DataTableProps<TData extends RowData> = {
   searchPlaceholder?: string;
   /** 검색창에서 Enter 로 바로 검색한다(스캐너 입력) */
   searchSubmitOnEnter?: boolean;
+  /** 라벨 창 등을 닫은 뒤 검색창으로 커서를 돌려줄 때 쓴다 */
+  searchInputRef?: React.RefObject<HTMLInputElement | null>;
   navigateTo?: (row: Row<TData>) => string;
   /** navigateTo 경로를 같은 창 이동(router.push) 대신 새 팝업 창으로 연다 */
   openInNewWindow?: boolean;
@@ -44,6 +46,7 @@ export function DataTable<TData extends RowData>({
   search,
   searchPlaceholder,
   searchSubmitOnEnter,
+  searchInputRef,
   navigateTo,
   openInNewWindow,
   noRecords,
@@ -63,6 +66,7 @@ export function DataTable<TData extends RowData>({
         search={search}
         searchPlaceholder={searchPlaceholder}
         searchSubmitOnEnter={searchSubmitOnEnter}
+        searchInputRef={searchInputRef}
         prefix={prefix}
       />
       {toolbar}

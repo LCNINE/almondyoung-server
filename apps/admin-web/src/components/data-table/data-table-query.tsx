@@ -1,5 +1,6 @@
 'use client';
 
+import type { RefObject } from 'react';
 import { DataTableFilter } from './data-table-filter/data-table-filter';
 import { DataTableOrderBy } from './data-table-order-by';
 import { DataTableSearch } from './data-table-search';
@@ -12,6 +13,7 @@ type DataTableQueryProps = {
   search?: boolean;
   searchPlaceholder?: string;
   searchSubmitOnEnter?: boolean;
+  searchInputRef?: RefObject<HTMLInputElement | null>;
   prefix?: string;
 };
 
@@ -22,6 +24,7 @@ export function DataTableQuery({
   search,
   searchPlaceholder,
   searchSubmitOnEnter,
+  searchInputRef,
   prefix,
 }: DataTableQueryProps) {
   const hasFilters = filters && filters.length > 0;
@@ -40,6 +43,7 @@ export function DataTableQuery({
             prefix={prefix}
             placeholder={searchPlaceholder}
             submitOnEnter={searchSubmitOnEnter}
+            inputRef={searchInputRef}
           />
         )}
         {hasOrderBy && (
