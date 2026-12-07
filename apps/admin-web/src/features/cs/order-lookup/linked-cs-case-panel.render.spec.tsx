@@ -91,3 +91,21 @@ it('연결된 CS 건 조회 실패 뒤 같은 건을 다시 읽을 수 있다', 
   expect(await screen.findByText('처리 확인')).toBeTruthy();
   expect(mockGetCsCaseBrief).toHaveBeenCalledTimes(2);
 });
+
+it('연결 정보가 빠진 응답을 연결 건 없음으로 단정하지 않는다', () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <LinkedCsCasePanel orderId="order-old" timeline={undefined} />
+    </QueryClientProvider>
+  );
+
+  expect(
+    screen.getByText('연결된 CS 건 정보를 확인할 수 없습니다.')
+  ).toBeTruthy();
+  expect(screen.queryByText('연결된 CS 건이 없습니다.')).toBeNull();
+  expect(mockGetCsCaseBrief).not.toHaveBeenCalled();
+});

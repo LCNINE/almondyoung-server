@@ -35,7 +35,11 @@ export function LinkedCsCasePanel({
       className="mt-4 border-t border-gray-100 pt-4"
     >
       <h3 className="text-sm font-semibold">연결된 CS 건</h3>
-      {caseIds.length === 0 ? (
+      {timeline === undefined ? (
+        <p className="mt-1 text-sm text-gray-500">
+          연결된 CS 건 정보를 확인할 수 없습니다.
+        </p>
+      ) : caseIds.length === 0 ? (
         <p className="mt-1 text-sm text-gray-500">연결된 CS 건이 없습니다.</p>
       ) : (
         <div className="mt-2 flex flex-wrap gap-2">
