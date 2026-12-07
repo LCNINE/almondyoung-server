@@ -36,6 +36,10 @@ jobs:
           ref: ${{ inputs.target_ref }}
           persist-credentials: false
 
+      # 어느 커밋을 검사했는지 로그에 남긴다.
+      - name: Show checked-out commit
+        run: git log -1 --format='%H %s'
+
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -60,4 +64,4 @@ jobs:
 
       - name: Type check
         working-directory: apps/admin-web
-        run: npx tsc -p tsconfig.json --noEmit --incremental false --pretty false
+        run: npm run type-check -- --incremental false --pretty false
