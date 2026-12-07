@@ -247,6 +247,7 @@ import { SalesOrderLookupService } from './internal/sales-order-lookup.service';
     SalesOrderQueryService, // Fulfillment BC (FO 생성 시 SO/라인 조회)
     ChannelCancelRequestService, // Fulfillment BC (리컨실러 36번 — 정산 재발행)
     StoreSalesOrdersService, // 와우프레스 발주 어드민 (취소 마무리 뒤 운영자 취소)
+    WalletRefundClient, // Fulfillment BC: FO 생성 전 Wallet 완료 환불 확인
     OrderCancellation, // 주문 편집 관문(위임 편집)
     ChannelCancelRequestReader, // 주문 편집 관문(위임 편집)
     ExtraSendLineCreator, // 주문 편집 관문(보낼 것 더하기)
