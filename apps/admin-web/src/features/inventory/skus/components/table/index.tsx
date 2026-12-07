@@ -23,6 +23,10 @@ import { ChangeGroupDialog } from '../change-group-dialog';
 import { DeleteSkuDialog } from '../delete-sku-dialog';
 import { BulkAddToGroupDialog } from '../bulk-add-to-group-dialog';
 import { SkuLabelDialog } from '../../../labels/components/sku-label-dialog';
+import {
+  offPageSelectionText,
+  selectionScope,
+} from '../../../labels/lib/selection-scope';
 import { Button } from '@/components/ui/button';
 import {
   SKU_SEARCH_IGNORED_MESSAGE,
@@ -60,7 +64,9 @@ export function SkusTable() {
 
   const columns = useSkusTableColumns({
     onEdit: canRun(useUpdateSku) ? handleEdit : undefined,
-    onChangeGroup: canRun(useAddSkuToGroup, useRemoveSkuFromGroup) ? handleChangeGroup : undefined,
+    onChangeGroup: canRun(useAddSkuToGroup, useRemoveSkuFromGroup)
+      ? handleChangeGroup
+      : undefined,
     onDelete: canRun(useDeleteSku) ? handleDelete : undefined,
   });
 
@@ -79,6 +85,11 @@ export function SkusTable() {
   });
 
   const selectedRows = table.getSelectedRowModel().rows;
+  const scope = selectionScope(
+    table.getState().rowSelection,
+    selectedRows.length
+  );
+  const offPageText = offPageSelectionText(scope);
 
   return (
     <div>
@@ -92,13 +103,18 @@ export function SkusTable() {
         </div>
       </div>
 
-      {selectedRows.length > 0 && (
-        <div className="flex items-center gap-2 p-3 bg-muted/50 border-b">
+      {scope.total > 0 && (
+        <div className="flex flex-wrap items-center gap-2 p-3 bg-muted/50 border-b">
           <span className="text-sm text-muted-foreground">
             {selectedRows.length}개 선택됨
           </span>
           {canRun(useSkuLabelImages) && (
-            <Button size="sm" variant="outline" onClick={() => setLabelOpen(true)}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setLabelOpen(true)}
+              disabled={selectedRows.length === 0}
+            >
               라벨 출력
             </Button>
           )}
@@ -107,6 +123,7 @@ export function SkusTable() {
               size="sm"
               variant="outline"
               onClick={() => setBulkGroupOpen(true)}
+              disabled={selectedRows.length === 0}
             >
               그룹 일괄 추가
             </Button>
@@ -118,6 +135,11 @@ export function SkusTable() {
           >
             선택 해제
           </Button>
+          {offPageText ? (
+            <p role="status" className="basis-full text-sm text-amber-700">
+              {offPageText}
+            </p>
+          ) : null}
         </div>
       )}
 
@@ -170,7 +192,9 @@ export function SkusTable() {
           id: r.id,
           code: r.code,
           name: r.name,
-          barcode: (r.barcodes.find((b) => b.isPrimary) ?? r.barcodes[0])?.barcode ?? null,
+          barcode:
+            (r.barcodes.find((b) => b.isPrimary) ?? r.barcodes[0])?.barcode ??
+            null,
         }))}
         open={labelOpen}
         onOpenChange={setLabelOpen}
