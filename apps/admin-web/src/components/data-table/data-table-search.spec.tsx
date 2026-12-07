@@ -22,7 +22,7 @@ describe('DataTableSearch', () => {
     const user = userEvent.setup();
     render(<DataTableSearch placeholder="검색" submitOnEnter />);
 
-    const input = screen.getByLabelText('검색') as HTMLInputElement;
+    const input = screen.getByLabelText('검색');
     await user.type(input, '880900000027{Enter}');
 
     expect(replace).toHaveBeenCalledTimes(1);
@@ -51,7 +51,7 @@ describe('DataTableSearch', () => {
     const { rerender } = render(
       <DataTableSearch placeholder="검색" submitOnEnter />
     );
-    const input = screen.getByLabelText('검색') as HTMLInputElement;
+    const input = screen.getByLabelText('검색');
 
     await user.type(input, '1111{Enter}');
     await user.keyboard('22');
@@ -67,13 +67,13 @@ describe('DataTableSearch', () => {
     const { rerender } = render(
       <DataTableSearch placeholder="검색" submitOnEnter />
     );
-    const input = screen.getByLabelText('검색') as HTMLInputElement;
+    const input = screen.getByLabelText('검색');
 
     await user.type(input, '1111{Enter}2222{Enter}');
     search = 'q=1111';
     rerender(<DataTableSearch placeholder="검색" submitOnEnter />);
     expect(input.selectionStart).toBe(0);
-    expect(input.selectionEnd).toBe(input.value.length);
+    expect(input.selectionEnd).toBe(4);
 
     search = 'q=2222';
     rerender(<DataTableSearch placeholder="검색" submitOnEnter />);
@@ -86,7 +86,7 @@ describe('DataTableSearch', () => {
     const { rerender } = render(
       <DataTableSearch placeholder="검색" submitOnEnter />
     );
-    const input = screen.getByLabelText('검색') as HTMLInputElement;
+    const input = screen.getByLabelText('검색');
 
     await user.type(input, '1111{Enter}');
     search = 'q=1111';
@@ -106,9 +106,7 @@ describe('DataTableSearch', () => {
     search = 'q=outside';
     rerender(<DataTableSearch placeholder="검색" submitOnEnter />);
 
-    expect((screen.getByLabelText('검색') as HTMLInputElement).value).toBe(
-      'outside'
-    );
+    expect(screen.getByLabelText('검색').value).toBe('outside');
   });
 
   it('submitOnEnter 가 없으면 Enter 로 바로 보내지 않는다', async () => {
