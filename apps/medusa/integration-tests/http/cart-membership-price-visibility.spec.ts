@@ -86,15 +86,20 @@ medusaIntegrationTestRunner({
       );
       const cartId = created.data.cart.id;
 
-      const retrieved = await api.get(`/store/carts/${cartId}`, headers);
+      const retrieved = await api.get(
+        `/store/carts/${cartId}?fields=*items,*items.variant,*items.variant.product`,
+        headers,
+      );
       const edited = await api.post(`/store/carts/${cartId}`, { email: 'cart-guest@test.local' }, headers);
 
       for (const response of [created, retrieved, edited]) {
         const line = response.data.cart.items[0];
-        expect(line.variant.metadata.membershipPrice).toBeUndefined();
-        expect(line.variant.metadata.membershipTieredPrices).toBeUndefined();
+        expect(JSON.stringify(line)).not.toContain('membershipPrice');
+        expect(JSON.stringify(line)).not.toContain('membershipTieredPrices');
         expect(line.unit_price).toBe(10000);
       }
+
+      expect(retrieved.data.cart.items[0].variant).toBeDefined();
     });
   },
 });
