@@ -4,7 +4,7 @@
 // CS 주문조회 화면. 주문 이력 목록의 주문번호 링크(/cs?orderId=...)로 진입한다.
 // 주문 라인에는 옵션 정보가 없고 PIM Variant 에만 있으므로, variantId 로 batch 조회해 옵션을 표시한다.
 
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useMemo } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
@@ -25,14 +25,8 @@ import { OrderFulfillmentSection } from './order-fulfillment-section';
 import { csLineTarget } from './cs-line-target';
 import { salesOrderStatusLabel } from './order-status-label';
 import { shownChannelOrderNo } from '@/lib/utils/order-no';
-import { ContactLog } from '@/features/order/stall-board/cs/contact-log';
-import { MemoEditor } from '@/features/order/stall-board/cs/memo-editor';
 import { LinkedCsCasePanel } from './linked-cs-case-panel';
-import {
-  emptyContactDraft,
-  type ContactDraft,
-  type MemoDraft,
-} from '@/features/order/stall-board/cs/cs-drafts';
+import { ReadOnlyContactLog } from './read-only-contact-log';
 
 function formatWon(v?: number | null): string {
   if (v === undefined || v === null) return '-';
@@ -258,13 +252,6 @@ export default function CsOrderLookup() {
   const orderId = searchParams.get('orderId') ?? '';
   const orderNoParam = searchParams.get('orderNo') ?? '';
   const requestedLineId = searchParams.get('lineId');
-  const [contactDrafts, setContactDrafts] = useState<
-    Record<string, ContactDraft>
-  >({});
-  const [memoDrafts, setMemoDrafts] = useState<
-    Record<string, MemoDraft | null>
-  >({});
-  const initialContactDraft = useMemo(emptyContactDraft, [orderId]);
 
   const {
     data: order,
@@ -399,26 +386,13 @@ export default function CsOrderLookup() {
             상담 기록
           </h2>
           <Can anyOf={['cs.inquiry.read', 'fulfillment.order.read']}>
-            <ContactLog
-              salesOrderId={order.id}
-              draft={contactDrafts[order.id] ?? initialContactDraft}
-              onDraft={(draft) =>
-                setContactDrafts((current) => ({
-                  ...current,
-                  [order.id]: draft,
-                }))
-              }
-            />
+            <ReadOnlyContactLog salesOrderId={order.id} />
           </Can>
           <div className="mt-4 border-t border-gray-100 pt-4">
-            <MemoEditor
-              salesOrderId={order.id}
-              memo={order.memo ?? ''}
-              draft={memoDrafts[order.id] ?? null}
-              onDraft={(draft) =>
-                setMemoDrafts((current) => ({ ...current, [order.id]: draft }))
-              }
-            />
+            <h3 className="text-sm font-semibold">주문 메모</h3>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm">
+              {order.memo || '메모 없음'}
+            </p>
           </div>
           <Can anyOf={['cs.inquiry.read']}>
             <LinkedCsCasePanel

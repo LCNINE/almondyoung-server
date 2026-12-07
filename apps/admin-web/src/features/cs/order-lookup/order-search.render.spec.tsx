@@ -30,57 +30,9 @@ jest.mock('@/components/auth/can', () => ({
   CanOpen: ({ children }: { children: React.ReactNode }) => children,
   Can: ({ children }: { children: React.ReactNode }) => children,
 }));
-jest.mock('@/features/order/stall-board/cs/contact-log', () => ({
-  ContactLog: ({
-    salesOrderId,
-    draft,
-    onDraft,
-  }: {
-    salesOrderId: string;
-    draft: {
-      requestId: string;
-      outcome: null;
-      body: string;
-      followUpOn: string;
-    };
-    onDraft: (draft: {
-      requestId: string;
-      outcome: null;
-      body: string;
-      followUpOn: string;
-    }) => void;
-  }) => (
-    <input
-      aria-label="임시 연락 내용"
-      data-order-id={salesOrderId}
-      value={draft.body}
-      onChange={(event) => onDraft({ ...draft, body: event.target.value })}
-    />
-  ),
-}));
-jest.mock('@/features/order/stall-board/cs/memo-editor', () => ({
-  MemoEditor: ({
-    salesOrderId,
-    draft,
-    onDraft,
-  }: {
-    salesOrderId: string;
-    draft: { text: string; base: string } | null;
-    onDraft: (draft: { text: string; base: string } | null) => void;
-  }) => (
-    <div>
-      <button type="button" onClick={() => onDraft({ text: '', base: '' })}>
-        메모 적기
-      </button>
-      {draft && (
-        <input
-          aria-label="임시 메모 내용"
-          data-order-id={salesOrderId}
-          value={draft.text}
-          onChange={(event) => onDraft({ ...draft, text: event.target.value })}
-        />
-      )}
-    </div>
+jest.mock('./read-only-contact-log', () => ({
+  ReadOnlyContactLog: ({ salesOrderId }: { salesOrderId: string }) => (
+    <div aria-label="읽기 전용 연락 기록" data-order-id={salesOrderId} />
   ),
 }));
 jest.mock('@/lib/services/products', () => ({
@@ -105,10 +57,6 @@ function showSearch() {
 }
 
 beforeEach(() => {
-  Object.defineProperty(globalThis.crypto, 'randomUUID', {
-    configurable: true,
-    value: () => 'draft-id',
-  });
   mockSearchParams = '';
   mockGetSalesOrders.mockReset();
   mockGetSalesOrder.mockReset();
@@ -270,7 +218,7 @@ it('CS 상세에서 주문내역의 조건부 조치와 반품 진행 내역으�
   expect(screen.getByRole('heading', { name: 'CS 주문조회' })).toBeTruthy();
 });
 
-it('상담 중 다른 주문을 열어도 작성 중인 연락과 메모가 주문마다 분리된다', async () => {
+it('다른 주문을 열면 읽기 전용 연락 기록과 메모가 그 주문 것으로 바뀐다', async () => {
   mockSearchParams = 'orderId=so-1';
   mockGetSalesOrder.mockImplementation(async (id) => ({
     id,
@@ -279,6 +227,7 @@ it('상담 중 다른 주문을 열어도 작성 중인 연락과 메모가 주�
     salesChannel: 'medusa',
     status: 'confirmed',
     shippingAddress: '{}',
+    memo: `${id} 메모`,
     lines: [],
     fulfillmentOrder: null,
   }));
@@ -292,12 +241,11 @@ it('상담 중 다른 주문을 열어도 작성 중인 연락과 메모가 주�
     </QueryClientProvider>
   );
 
-  const first = await screen.findByRole('textbox', { name: '임시 연락 내용' });
-  fireEvent.change(first, { target: { value: '첫 주문의 연락 내용' } });
-  fireEvent.click(screen.getByRole('button', { name: '메모 적기' }));
-  fireEvent.change(screen.getByRole('textbox', { name: '임시 메모 내용' }), {
-    target: { value: '첫 주문의 메모' },
-  });
+  await screen.findByText('so-1 메모');
+  expect(
+    screen.getByLabelText('읽기 전용 연락 기록').getAttribute('data-order-id')
+  ).toBe('so-1');
+  expect(screen.queryByRole('button', { name: '메모 적기' })).toBeNull();
 
   mockSearchParams = 'orderId=so-2';
   view.rerender(
@@ -308,19 +256,11 @@ it('상담 중 다른 주문을 열어도 작성 중인 연락과 메모가 주�
 
   await waitFor(() => {
     expect(
-      screen
-        .getByRole('textbox', { name: '임시 연락 내용' })
-        .getAttribute('data-order-id')
+      screen.getByLabelText('읽기 전용 연락 기록').getAttribute('data-order-id')
     ).toBe('so-2');
   });
-  expect(
-    (
-      screen.getByRole('textbox', {
-        name: '임시 연락 내용',
-      }) as HTMLInputElement
-    ).value
-  ).toBe('');
-  expect(screen.queryByRole('textbox', { name: '임시 메모 내용' })).toBeNull();
+  expect(await screen.findByText('so-2 메모')).toBeTruthy();
+  expect(screen.queryByText('so-1 메모')).toBeNull();
 
   mockSearchParams = 'orderId=so-1';
   view.rerender(
@@ -331,25 +271,11 @@ it('상담 중 다른 주문을 열어도 작성 중인 연락과 메모가 주�
 
   await waitFor(() => {
     expect(
-      screen
-        .getByRole('textbox', { name: '임시 연락 내용' })
-        .getAttribute('data-order-id')
+      screen.getByLabelText('읽기 전용 연락 기록').getAttribute('data-order-id')
     ).toBe('so-1');
   });
-  expect(
-    (
-      screen.getByRole('textbox', {
-        name: '임시 연락 내용',
-      }) as HTMLInputElement
-    ).value
-  ).toBe('첫 주문의 연락 내용');
-  expect(
-    (
-      screen.getByRole('textbox', {
-        name: '임시 메모 내용',
-      }) as HTMLInputElement
-    ).value
-  ).toBe('첫 주문의 메모');
+  expect(await screen.findByText('so-1 메모')).toBeTruthy();
+  expect(screen.queryByText('so-2 메모')).toBeNull();
 });
 
 it('같은 상품의 두 줄 중 URL의 실제 라인 ID 한 줄만 강조한다', async () => {
