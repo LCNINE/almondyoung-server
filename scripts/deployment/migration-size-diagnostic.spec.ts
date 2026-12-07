@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { assertAdditiveMigrations } from './migration-policy';
-import { maybeReportStockHoldSize, shouldReportStockHoldSize } from './migration-size-diagnostic';
+import { maybeReportMigrationSizes, sizeTargetsToReport } from './migration-size-diagnostic';
 
 const liveCore = { stage: 'live', deployment: 'lcnine-services', service: 'core' };
 const migration = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
@@ -15,10 +15,10 @@ function capture(rows: Record<string, unknown>[]) {
 }
 
 it('reports only the exact pending idx185 in live services Core check-only', async () => {
-  expect(shouldReportStockHoldSize(true, liveCore, [migration])).toBe(true);
+  expect(sizeTargetsToReport(true, liveCore, [migration])).toHaveLength(1);
   const { query, write } = capture([{ estimated_rows: '240', total_bytes: '8192', index_bytes: '2048' }]);
 
-  await maybeReportStockHoldSize(true, liveCore, [migration], 1, query, write);
+  await maybeReportMigrationSizes(true, liveCore, [migration], 1, query, write);
 
   expect(query).toHaveBeenCalledTimes(1);
   expect(query.mock.calls[0][0]).toContain('FROM pg_class');
@@ -44,7 +44,7 @@ it.each([
 ] as const)('does not query or log outside the exact context', async (checkOnly, context, pending) => {
   const { query, write } = capture([]);
 
-  await maybeReportStockHoldSize(checkOnly, context, [...pending], 1, query, write);
+  await maybeReportMigrationSizes(checkOnly, context, [...pending], 1, query, write);
 
   expect(query).not.toHaveBeenCalled();
   expect(write).not.toHaveBeenCalled();
@@ -55,7 +55,7 @@ it.each(['-1', '-2', 'NaN', '9007199254740992'])(
   async (estimate) => {
     const { query, write } = capture([{ estimated_rows: estimate, total_bytes: '8192', index_bytes: '2048' }]);
 
-    await maybeReportStockHoldSize(true, liveCore, [migration], 2, query, write);
+    await maybeReportMigrationSizes(true, liveCore, [migration], 2, query, write);
 
     expect(JSON.parse(write.mock.calls[0][0])).toEqual({
       step: 'idx185-size',
@@ -76,7 +76,7 @@ it.each([
 ])('does not claim a size when a byte count is invalid: %j', async (sizes) => {
   const { query, write } = capture([{ estimated_rows: '240', ...sizes }]);
 
-  await maybeReportStockHoldSize(true, liveCore, [migration], 1, query, write);
+  await maybeReportMigrationSizes(true, liveCore, [migration], 1, query, write);
 
   expect(JSON.parse(write.mock.calls[0][0])).toEqual({ step: 'idx185-size', coreSlot: 1, available: 0 });
 });
@@ -84,7 +84,7 @@ it.each([
 it('reports missing tables without reading rows', async () => {
   const { query, write } = capture([]);
 
-  await maybeReportStockHoldSize(true, liveCore, [migration], 1, query, write);
+  await maybeReportMigrationSizes(true, liveCore, [migration], 1, query, write);
 
   expect(JSON.parse(write.mock.calls[0][0])).toEqual({ step: 'idx185-size', coreSlot: 1, available: 0 });
 });
@@ -93,10 +93,102 @@ it('does not reveal a driver error or change the exact sql-review policy', async
   const query = jest.fn().mockRejectedValue(new Error('private connection details'));
   const write = jest.fn();
 
-  await maybeReportStockHoldSize(true, liveCore, [migration], 1, query, write);
+  await maybeReportMigrationSizes(true, liveCore, [migration], 1, query, write);
 
   expect(write).toHaveBeenCalledWith(JSON.stringify({ step: 'idx185-size', coreSlot: 1, available: 0 }));
   expect(write.mock.calls[0][0]).not.toContain('private connection details');
   expect(() => assertAdditiveMigrations([migration], liveCore)).not.toThrow();
   expect(() => assertAdditiveMigrations([migration], { ...liveCore, stage: 'demo' })).toThrow('maintenance review');
+});
+
+describe('idx188 sales_order_lines size', () => {
+  const extraSend = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === 1796259923507,
+  )!;
+
+  it('reports only the exact pending idx188 in live services Core check-only', async () => {
+    expect(extraSend.hash).toBe('486d5ccd646df2b60fec7d45b60aa2131c8c9b8bbd677130fc5130754300f9c7');
+    const { query, write } = capture([{ estimated_rows: '1000', total_bytes: '65536', index_bytes: '16384' }]);
+
+    await maybeReportMigrationSizes(true, liveCore, [extraSend], 2, query, write);
+
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][0]).toContain('FROM pg_class');
+    expect(query.mock.calls[0][0]).toContain("to_regclass('public.sales_order_lines')");
+    expect(query.mock.calls[0][0]).not.toMatch(/count\(|FROM\s+(public\.)?sales_order_lines/i);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(write.mock.calls[0][0])).toEqual({
+      step: 'idx188-size',
+      coreSlot: 2,
+      available: 1,
+      estimatedRows: 1000,
+      totalBytes: 65536,
+      indexBytes: 16384,
+    });
+  });
+
+  it.each([
+    [false, liveCore, [extraSend]],
+    [true, { ...liveCore, stage: 'demo' }, [extraSend]],
+    [true, { ...liveCore, deployment: 'lcnine-auth' }, [extraSend]],
+    [true, { ...liveCore, service: 'analytics' }, [extraSend]],
+    [true, liveCore, [{ ...extraSend, hash: 'changed' }]],
+    [true, liveCore, [{ ...extraSend, folderMillis: extraSend.folderMillis + 1 }]],
+    [true, liveCore, []],
+  ] as const)('does not query or log outside the exact context', async (checkOnly, context, pending) => {
+    const { query, write } = capture([]);
+
+    await maybeReportMigrationSizes(checkOnly, context, [...pending], 1, query, write);
+
+    expect(query).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it.each([[[]], [[{ estimated_rows: '10', total_bytes: '-1', index_bytes: '0' }]]])(
+    'marks a missing table or invalid size as unavailable: %j',
+    async (rows) => {
+      const { query, write } = capture(rows);
+
+      await maybeReportMigrationSizes(true, liveCore, [extraSend], 1, query, write);
+
+      expect(JSON.parse(write.mock.calls[0][0])).toEqual({ step: 'idx188-size', coreSlot: 1, available: 0 });
+    },
+  );
+
+  it('keeps an unusable row estimate null', async () => {
+    const { query, write } = capture([{ estimated_rows: '-1', total_bytes: '8192', index_bytes: '0' }]);
+
+    await maybeReportMigrationSizes(true, liveCore, [extraSend], 1, query, write);
+
+    expect(JSON.parse(write.mock.calls[0][0])).toMatchObject({
+      step: 'idx188-size',
+      available: 1,
+      estimatedRows: null,
+    });
+  });
+
+  it('does not reveal a driver error', async () => {
+    const query = jest.fn().mockRejectedValue(new Error('private connection details'));
+    const write = jest.fn();
+
+    await maybeReportMigrationSizes(true, liveCore, [extraSend], 1, query, write);
+
+    expect(write).toHaveBeenCalledWith(JSON.stringify({ step: 'idx188-size', coreSlot: 1, available: 0 }));
+    expect(write.mock.calls[0][0]).not.toContain('private connection details');
+  });
+
+  it('reports each pending reviewed table on its own line in journal order', async () => {
+    const query = jest
+      .fn()
+      .mockResolvedValue({ rows: [{ estimated_rows: '1', total_bytes: '8192', index_bytes: '0' }] });
+    const write = jest.fn();
+
+    await maybeReportMigrationSizes(true, liveCore, [migration, extraSend], 1, query, write);
+
+    expect(query.mock.calls.map(([sql]) => /to_regclass\('([^']+)'\)/.exec(sql)?.[1])).toEqual([
+      'public.fulfillment_order_items',
+      'public.sales_order_lines',
+    ]);
+    expect(write.mock.calls.map(([line]) => JSON.parse(line).step)).toEqual(['idx185-size', 'idx188-size']);
+  });
 });
