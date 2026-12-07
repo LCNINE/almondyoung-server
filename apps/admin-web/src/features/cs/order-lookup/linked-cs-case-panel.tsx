@@ -57,9 +57,16 @@ export function LinkedCsCasePanel({
         <p className="mt-2 text-sm text-gray-500">CS 건을 불러오는 중…</p>
       )}
       {activeId && detail.isError && (
-        <p role="alert" className="mt-2 text-sm text-red-700">
-          CS 건을 읽지 못했습니다. 다시 확인해 주세요.
-        </p>
+        <div role="alert" className="mt-2 text-sm text-red-700">
+          CS 건을 읽지 못했습니다.
+          <button
+            type="button"
+            className="ml-2 underline"
+            onClick={() => void detail.refetch()}
+          >
+            다시 시도
+          </button>
+        </div>
       )}
       {activeId && detail.data && detail.data.id === activeId && (
         <div className="mt-3 rounded-md bg-gray-50 p-3 text-sm">

@@ -8,6 +8,8 @@ jest.mock('./cs-case.client', () => ({
   getCsCaseBrief: (...args: unknown[]) => mockGetCsCaseBrief(...args),
 }));
 
+beforeEach(() => mockGetCsCaseBrief.mockReset());
+
 const timeline = (orderId: string, caseId: string) => [
   {
     id: 'link-1',
@@ -59,4 +61,33 @@ it('주문에서 확인된 CS 건을 고를 때만 상세를 읽고 주문을 �
 
   await waitFor(() => expect(screen.queryByText('배송지 확인')).toBeNull());
   expect(mockGetCsCaseBrief).toHaveBeenCalledTimes(1);
+});
+
+it('연결된 CS 건 조회 실패 뒤 같은 건을 다시 읽을 수 있다', async () => {
+  mockGetCsCaseBrief
+    .mockRejectedValueOnce(new Error('일시적인 조회 실패'))
+    .mockResolvedValueOnce({
+      id: 'case-retry',
+      status: 'open',
+      subject: '처리 확인',
+      description: null,
+    });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <LinkedCsCasePanel
+        orderId="order-retry"
+        timeline={timeline('order-retry', 'case-retry')}
+      />
+    </QueryClientProvider>
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'CS 건 1' }));
+  fireEvent.click(await screen.findByRole('button', { name: '다시 시도' }));
+
+  expect(await screen.findByText('처리 확인')).toBeTruthy();
+  expect(mockGetCsCaseBrief).toHaveBeenCalledTimes(2);
 });
