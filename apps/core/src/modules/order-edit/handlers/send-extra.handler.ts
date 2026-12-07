@@ -151,6 +151,7 @@ export class SendExtraEditHandler implements TransactionOrderEditHandler<'send_e
     }
 
     const latest = await this.targets.latestRecipientOfOrder(tx, salesOrderId);
+    const alreadyAdded = [...(await this.targets.extraSendLineIds(tx, salesOrderId))].sort();
     let recipientSnapshot: unknown;
     let entrancePassword: string | null;
     if (latest) {
@@ -184,6 +185,9 @@ export class SendExtraEditHandler implements TransactionOrderEditHandler<'send_e
       // 토큰은 sha256 이라 받는 분 스냅샷을 담아도 주소가 새지 않는다
       fingerprint: {
         foId: fo.id,
+        // 이 주문에 이미 더한 줄 — 적용 응답을 잃고 새 키로 같은 본문·토큰을 다시 보내면 낡은 미리보기로 거절되게 한다(더하기는
+        // 몇 번이든 «바뀌는 것이 있는» 편집이라 이것 없이는 같은 것이 두 번 나간다)
+        extraLines: alreadyAdded,
         lines: resolved.lines.map((line, index) => ({
           id: chosen.lines[index].targetId,
           quantity: line.quantity,
