@@ -39,7 +39,8 @@ export function AfterWithdrawal({
       )}
       {exitTo === 'canceled' ? (
         <p className="text-[#535968]">
-          이 상자의 주문은 취소됐어요. 다시 보내지 않아요.
+          이 상자는 취소되어 다시 보내지 않아요. 주문 전체 취소·환불과 다른 상자의 출고 상태는
+          관리자에서 따로 확인해 주세요.
         </p>
       ) : exitTo === 'draft' ? (
         <p className="text-[#535968]">
