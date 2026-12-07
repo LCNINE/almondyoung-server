@@ -52,6 +52,7 @@ describe('FulfillmentOrderCreationBacklogWorker', () => {
       requiresPhysicalFulfillmentOrderError?: Error;
       shouldRunFoCreation?: boolean;
       createReturnsNull?: boolean;
+      refundState?: 'not_fully_refunded' | 'pending_refund' | 'fully_refunded' | 'unknown';
     } = {},
   ) {
     const tx = options.tx ?? makeTx();
@@ -90,6 +91,9 @@ describe('FulfillmentOrderCreationBacklogWorker', () => {
     const workflowGate = {
       shouldRunFoCreation: jest.fn(() => options.shouldRunFoCreation ?? true),
     };
+    const walletRefunds = {
+      fulfillmentRefundState: jest.fn().mockResolvedValue(options.refundState ?? 'not_fully_refunded'),
+    };
 
     const worker = new FulfillmentOrderCreationBacklogWorker(
       db as any,
@@ -97,9 +101,10 @@ describe('FulfillmentOrderCreationBacklogWorker', () => {
       fulfillments as any,
       warehouses as any,
       workflowGate as any,
+      walletRefunds as any,
     );
 
-    return { worker, tx, db, backlog, fulfillments, warehouses, workflowGate };
+    return { worker, tx, db, backlog, fulfillments, warehouses, workflowGate, walletRefunds };
   }
 
   it('creates a fulfillment order and completes the backlog', async () => {
@@ -164,13 +169,23 @@ describe('FulfillmentOrderCreationBacklogWorker', () => {
   });
 
   it('does not create a duplicate fulfillment order when one already exists', async () => {
-    const { worker, backlog, fulfillments } = makeWorker({
-      tx: makeTx({ fulfillmentOrder: { id: 'fo-existing', salesOrderId } }),
+    const { worker, backlog, fulfillments, walletRefunds } = makeWorker({
+      refundState: 'fully_refunded',
+      tx: makeTx({
+        salesOrder: {
+          id: salesOrderId,
+          salesChannel: 'medusa',
+          walletIntentId: 'intent',
+          shippingAddress: { recipientName: 'R' },
+        },
+        fulfillmentOrder: { id: 'fo-existing', salesOrderId },
+      }),
     });
 
     await worker.processOne(backlogId);
 
     expect(fulfillments.create).not.toHaveBeenCalled();
+    expect(walletRefunds.fulfillmentRefundState).not.toHaveBeenCalled();
     expect(backlog.markCompleted).toHaveBeenCalledWith(backlogId, 'fo-existing', expect.anything());
   });
 
@@ -190,6 +205,77 @@ describe('FulfillmentOrderCreationBacklogWorker', () => {
     expect(fulfillments.create).not.toHaveBeenCalled();
     expect(backlog.markNotRequired).toHaveBeenCalledWith(backlogId, expect.anything());
     expect(backlog.markFailed).not.toHaveBeenCalled();
+  });
+
+  it.each(['fully_refunded', 'pending_refund', 'unknown'] as const)(
+    'holds Medusa FO creation when Wallet refund state is %s',
+    async (refundState) => {
+      const { worker, backlog, fulfillments, walletRefunds } = makeWorker({
+        refundState,
+        tx: makeTx({
+          salesOrder: {
+            id: salesOrderId,
+            salesChannel: 'medusa',
+            walletIntentId: 'intent',
+            shippingAddress: { recipientName: 'R' },
+          },
+        }),
+      });
+
+      await worker.processOne(backlogId);
+
+      expect(walletRefunds.fulfillmentRefundState).toHaveBeenCalledWith('intent');
+      expect(fulfillments.create).not.toHaveBeenCalled();
+      expect(backlog.markFailed).toHaveBeenCalledWith(backlogId, 1, expect.any(Error), expect.anything());
+    },
+  );
+
+  it('allows a Medusa FO when only failed or partial refunds remain', async () => {
+    const { worker, backlog, fulfillments } = makeWorker({
+      tx: makeTx({
+        salesOrder: {
+          id: salesOrderId,
+          salesChannel: 'medusa',
+          walletIntentId: 'intent',
+          shippingAddress: { recipientName: 'R' },
+        },
+      }),
+    });
+
+    await worker.processOne(backlogId);
+
+    expect(fulfillments.create).toHaveBeenCalledTimes(1);
+    expect(backlog.markFailed).not.toHaveBeenCalled();
+  });
+
+  it('releases the tenant transaction before reading Wallet', async () => {
+    const { worker, tx, db, walletRefunds } = makeWorker({
+      tx: makeTx({
+        salesOrder: {
+          id: salesOrderId,
+          salesChannel: 'medusa',
+          walletIntentId: 'intent',
+          shippingAddress: { recipientName: 'R' },
+        },
+      }),
+    });
+    const steps: string[] = [];
+    db.db.transaction.mockImplementation(async (fn: (value: any) => Promise<unknown>) => {
+      steps.push('begin');
+      try {
+        return await fn(tx);
+      } finally {
+        steps.push('end');
+      }
+    });
+    walletRefunds.fulfillmentRefundState.mockImplementation(async () => {
+      steps.push('wallet');
+      return 'not_fully_refunded';
+    });
+
+    await worker.processOne(backlogId);
+
+    expect(steps).toEqual(['begin', 'end', 'wallet', 'begin', 'end']);
   });
 
   it('marks a crashed claimed row failed and continues with the rest of the batch', async () => {

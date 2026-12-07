@@ -33,6 +33,8 @@ export type WalletRefundOutcome =
   | { kind: 'no_intent_id' }
   | { kind: 'wallet_unavailable'; errorMessage: string };
 
+export type FulfillmentRefundState = 'not_fully_refunded' | 'pending_refund' | 'fully_refunded' | 'unknown';
+
 /** `GET /v1/payment-intents/:id/refunds`(PR 1) 의 원소 중 core 가 읽는 칸 */
 export interface WalletRefundListItem {
   id: string;
@@ -103,6 +105,43 @@ export class WalletRefundClient {
         `[WalletRefundClient] list refunds ${intentId} failed: ${err instanceof Error ? err.message : String(err)}`,
       );
       return null;
+    }
+  }
+
+  /** FO 생성 직전 Wallet 정본 확인. 읽기 실패·모호한 응답은 출고 허용으로 해석하지 않는다. */
+  async fulfillmentRefundState(intentId: string): Promise<FulfillmentRefundState> {
+    const refunds = await this.listRefundsByIntent(intentId);
+    if (!refunds) return 'unknown';
+    if (refunds.length === 0) return 'not_fully_refunded';
+    if (refunds.some((refund) => !Number.isSafeInteger(refund.amount) || refund.amount <= 0)) return 'unknown';
+    if (refunds.some((refund) => refund.status === 'PENDING')) return 'pending_refund';
+    if (refunds.every((refund) => refund.status === 'FAILED')) return 'not_fully_refunded';
+
+    if (!this.baseUrl || !this.apiKey) return 'unknown';
+    try {
+      const response = await fetch(`${this.baseUrl}/v1/payment-intents/${encodeURIComponent(intentId)}`, {
+        headers: { Authorization: `Bearer ${this.apiKey}` },
+        signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
+      });
+      if (!response.ok) return 'unknown';
+
+      const body: unknown = await response.json();
+      if (typeof body !== 'object' || body === null) return 'unknown';
+      const payableAmount = (body as { payableAmount?: unknown }).payableAmount;
+      if (typeof payableAmount !== 'number' || !Number.isSafeInteger(payableAmount) || payableAmount <= 0) {
+        return 'unknown';
+      }
+
+      const succeededAmount = refunds
+        .filter((refund) => refund.status === 'SUCCEEDED')
+        .reduce((total, refund) => total + refund.amount, 0);
+      if (!Number.isSafeInteger(succeededAmount)) return 'unknown';
+      return succeededAmount >= payableAmount ? 'fully_refunded' : 'not_fully_refunded';
+    } catch (error) {
+      this.logger.warn(
+        `[WalletRefundClient] fulfillment refund read failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return 'unknown';
     }
   }
 
