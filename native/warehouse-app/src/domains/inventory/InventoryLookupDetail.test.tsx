@@ -356,6 +356,12 @@ describe('InventoryLookupScreen 목록과 상세 카드', () => {
     expect(
       within(card).queryByText(/ON_HAND|DEFECTIVE/)
     ).not.toBeInTheDocument();
+    expect(
+      await within(card).findByText('기다리는 주문이 없어요.')
+    ).toBeInTheDocument();
+    expect(
+      within(card).queryByText(/아래 수불 이력 버튼을 열어/)
+    ).not.toBeInTheDocument();
   });
 
   it('선택 SKU의 대기 주문만 표시하고 입고 기본존 ON_HAND 재고에서 적치로 이어진다', async () => {
@@ -480,10 +486,22 @@ describe('InventoryLookupScreen 목록과 상세 카드', () => {
         within(card).queryByText('기다리는 주문이 없어요.')
       ).not.toBeInTheDocument();
       expect(
+        within(card).queryByText(/기다리는 주문 \d+건/)
+      ).not.toBeInTheDocument();
+      expect(
+        within(card).getByText(
+          '아래 수불 이력 버튼을 열어 입고·이동 기록을 확인해 주세요.'
+        )
+      ).toBeInTheDocument();
+      expect(
         await within(card).findByRole('link', {
           name: '입고 기본존 재고를 적치 대기에서 확인',
         })
       ).toHaveAttribute('href', '/putaway?skuId=sku-1');
+      await user.click(within(card).getByRole('button', { name: '수불 이력' }));
+      expect(
+        await within(card).findByRole('region', { name: '수불 이력' })
+      ).toBeInTheDocument();
       view.unmount();
     }
   });

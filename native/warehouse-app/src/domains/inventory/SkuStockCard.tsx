@@ -280,6 +280,11 @@ export function SkuStockCard({
           {waiting.ready && !waiting.unavailable && !waitingForSku ? (
             <p className="text-xs text-[#71717a]">기다리는 주문이 없어요.</p>
           ) : null}
+          {waiting.failed || (waiting.ready && waiting.unavailable) ? (
+            <p className="mt-2 text-xs text-[#71717a]">
+              아래 수불 이력 버튼을 열어 입고·이동 기록을 확인해 주세요.
+            </p>
+          ) : null}
 
           {hasPendingPutaway ? (
             <Link
