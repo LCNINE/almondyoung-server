@@ -94,6 +94,7 @@ export class SellmateWaybillPreviewRowDto {
       'TRACKING_MISSING',
       'CARRIER_UNKNOWN',
       'TRACKING_TAKEN',
+      'TRACKING_IN_WMS',
     ],
     nullable: true,
   })

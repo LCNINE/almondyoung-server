@@ -17,4 +17,5 @@ export const ERROR_TEXT: Record<SellmateWaybillErrorCode, string> = {
   TRACKING_MISSING: '송장번호가 없습니다',
   CARRIER_UNKNOWN: '모르는 택배사입니다',
   TRACKING_TAKEN: '다른 주문에 이미 붙은 송장번호입니다',
+  TRACKING_IN_WMS: '우리 창고 출고 송장 번호입니다 — 출고 화면에서 확인하세요',
 };

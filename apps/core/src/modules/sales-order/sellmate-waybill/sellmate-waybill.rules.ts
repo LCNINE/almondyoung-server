@@ -11,7 +11,8 @@ export type SellmateWaybillErrorCode =
   | 'ORDER_CANCELLED'
   | 'TRACKING_MISSING'
   | 'CARRIER_UNKNOWN'
-  | 'TRACKING_TAKEN';
+  | 'TRACKING_TAKEN'
+  | 'TRACKING_IN_WMS';
 
 export type SellmateWaybillVerdict = 'attach' | 'unchanged' | 'error';
 
@@ -34,6 +35,8 @@ export type SellmateWaybillFacts = {
   ordersByDisplayNo: Map<string, { id: string; status: string }>;
   /** trackingNo → 이미 붙은 주문 id */
   attachedByTrackingNo: Map<string, string>;
+  /** WMS 운송장에 한 번이라도 잡힌 번호(무효·종료 포함). 한 번호는 한 소포라 업로드로 붙이지 않는다 */
+  wmsTrackingNos: Set<string>;
 };
 
 export function judgeSellmateWaybillRows(
@@ -102,6 +105,8 @@ function judgeOne(
 
   const owner = facts.attachedByTrackingNo.get(row.trackingNo) ?? claimedInFile.get(row.trackingNo);
   if (owner && owner !== order.id) return fail('TRACKING_TAKEN', order.id);
+
+  if (facts.wmsTrackingNos.has(row.trackingNo)) return fail('TRACKING_IN_WMS', order.id);
 
   claimedInFile.set(row.trackingNo, order.id);
 

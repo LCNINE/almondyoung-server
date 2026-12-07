@@ -76,7 +76,9 @@ export class StoreShipmentDto {
   @ApiPropertyOptional({ description: 'Shipment ID (선발급 legacy 송장은 null)' })
   shipmentId: string | null;
 
-  @ApiProperty({ description: '출고주문 ID' })
+  @ApiProperty({
+    description: '출고주문 ID. source 가 wms 일 때만 출고주문이고, print 는 인쇄 주문 id, sellmate 는 업로드 송장 행 id 다',
+  })
   fulfillmentOrderId: string;
 
   @ApiProperty({ description: '이 주문에서 shipment에 연결된 출고주문 ID 목록', type: [String] })
@@ -96,6 +98,12 @@ export class StoreShipmentDto {
 
   @ApiProperty({ description: '출고 상태', example: 'in_transit' })
   status: string;
+
+  @ApiProperty({
+    description: '이 송장이 온 곳 — wms 상자 출고, print 인쇄 외주, sellmate 셀메이트 발송파일 업로드',
+    enum: ['wms', 'print', 'sellmate'],
+  })
+  source: 'wms' | 'print' | 'sellmate';
 
   @ApiPropertyOptional({ description: '출고일시' })
   shippedAt: Date | null;

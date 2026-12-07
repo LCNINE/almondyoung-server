@@ -1082,6 +1082,7 @@ export class StoreSalesOrdersService {
           trackingEvents: currentAttempt?.trackingEvents ?? legacyTrackingEvents,
           lines,
           dispatchAttempts: attemptDtos,
+          source: 'wms',
         };
       })
       .filter((shipment): shipment is StoreShipmentDto => shipment !== null)
@@ -1157,6 +1158,7 @@ export class StoreSalesOrdersService {
           trackingEvents,
           lines: [],
           dispatchAttempts: [],
+          source: 'wms',
         },
       ];
     });
@@ -1291,6 +1293,7 @@ function buildPrintShipments(rows: PrintOrderRow[]): StoreShipmentDto[] {
       trackingEvents: [],
       lines: [],
       dispatchAttempts: [],
+      source: 'print',
     };
   });
 }
@@ -1314,6 +1317,7 @@ export function buildSellmateShipments(
     trackingEvents: [],
     lines: [],
     dispatchAttempts: [],
+    source: 'sellmate',
   }));
 }
 

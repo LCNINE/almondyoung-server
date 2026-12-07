@@ -15,6 +15,7 @@ import {
 const SO = wmsTables.salesOrders;
 const W = wmsTables.sellmateWaybills;
 const U = wmsTables.sellmateWaybillUploads;
+const WB = wmsTables.waybills;
 
 const RECENT_UPLOADS = 20;
 
@@ -79,11 +80,17 @@ export class SellmateWaybillReader {
             .where(inArray(W.trackingNo, trackingNos))
         : [];
 
+    const wms =
+      trackingNos.length > 0
+        ? await trx.selectDistinct({ trackingNo: WB.trackingNo }).from(WB).where(inArray(WB.trackingNo, trackingNos))
+        : [];
+
     return {
       ordersByDisplayNo: new Map(
         orders.flatMap((o) => (o.displayOrderNo ? [[o.displayOrderNo, { id: o.id, status: o.status }] as const] : [])),
       ),
       attachedByTrackingNo: new Map(attached.map((w) => [w.trackingNo, w.salesOrderId])),
+      wmsTrackingNos: new Set(wms.flatMap((w) => (w.trackingNo ? [w.trackingNo] : []))),
     };
   }
 }
