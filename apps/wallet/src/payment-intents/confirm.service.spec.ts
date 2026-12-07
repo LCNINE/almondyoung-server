@@ -44,6 +44,7 @@ function makeContext(
     providerActionMode?: 'interactive' | 'offline-wait';
     authorizeResult?: { status: string; nextAction?: Record<string, unknown> };
     methodType?: string;
+    methodOwner?: string;
     intent?: Partial<{ status: string; payableAmount: number; metadata: Record<string, unknown> }>;
     stalePointsCharge?: {
       id: string;
@@ -91,7 +92,12 @@ function makeContext(
   };
 
   const paymentMethodsService = {
-    findById: jest.fn().mockResolvedValue({ id: 'pm-ext', type: opts.methodType ?? 'TOSS', providerData: {} }),
+    findById: jest.fn().mockResolvedValue({
+      id: 'pm-ext',
+      userId: opts.methodOwner ?? 'user-1',
+      type: opts.methodType ?? 'TOSS',
+      providerData: {},
+    }),
     findOrCreatePointsMethod: jest.fn().mockResolvedValue({ id: 'pm-points' }),
   };
 
@@ -121,7 +127,7 @@ function makeContext(
     stateTransitionService as never,
   );
 
-  return { service, pointsProvider, chargesService, updateSet, stateTransitionService };
+  return { service, pointsProvider, extProvider, chargesService, updateSet, stateTransitionService };
 }
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
@@ -332,5 +338,15 @@ describe('ConfirmService', () => {
     await expect(
       service.confirm('intent-1', { paymentMethodId: 'pm-ext', pointsToApply: 0 }, 'corr-1'),
     ).resolves.toBeDefined();
+  });
+
+  it("refuses a payment method that belongs to another user", async () => {
+    const { service, extProvider, chargesService } = makeContext({ methodOwner: 'user-2' });
+
+    await expect(
+      service.confirm('intent-1', { paymentMethodId: 'pm-ext', pointsToApply: 0 }, 'corr-1'),
+    ).rejects.toMatchObject({ response: { error: 'PAYMENT_METHOD_NOT_FOUND' } });
+    expect(chargesService.create).not.toHaveBeenCalled();
+    expect(extProvider.authorize).not.toHaveBeenCalled();
   });
 });

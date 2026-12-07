@@ -28,6 +28,7 @@ export const CS_TYPE_LABEL: Record<CsRecordType, string> = {
   product_change: '13.상품변경',
   address: '배송지수정',
   order_edit: '주문수정',
+  waybill_change: '송장변경',
 };
 
 const CANCEL_TYPES: readonly CsRecordType[] = [
@@ -147,6 +148,7 @@ export function csLinesOf(
     done: r.done,
     at: r.at,
     actorId: r.actorId,
+    note: r.note ?? undefined,
   }));
   const preview = memoPreview(row.memo);
   const extra = [

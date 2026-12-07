@@ -43,10 +43,12 @@ export function SkuLabelDialog({
   skus,
   open,
   onOpenChange,
+  onCloseAutoFocus,
 }: {
   skus: SkuLabelTarget[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   const [size, setSize] = useState<SkuLabelSize>('50x30');
   const [rows, setRows] = useState<SkuLabelTarget[]>([]);
@@ -99,7 +101,10 @@ export function SkuLabelDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent
+        className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <DialogHeader>
           <DialogTitle>라벨 출력</DialogTitle>
           <DialogDescription>

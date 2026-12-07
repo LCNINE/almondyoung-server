@@ -108,6 +108,10 @@ export const productQueryKeys = {
     [...productQueryKeys.sitePopups, 'list', query] as const,
   sitePopup: (id: string) => [...productQueryKeys.sitePopups, id] as const,
 
+  interiorTours: ['interior-tours'] as const,
+  interiorTourCategories: ['interior-tour-categories'] as const,
+  interiorTourContacts: ['interior-tour-contacts'] as const,
+
   topNotices: ['top-notices'] as const,
   topNoticesList: <T extends object>(query: T) =>
     [...productQueryKeys.topNotices, 'list', query] as const,

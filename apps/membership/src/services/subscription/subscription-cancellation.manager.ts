@@ -377,7 +377,7 @@ export class SubscriptionCancellationManager {
   }
 
   /**
-   * 수동 송금 환불의 지출결의서를 셀메이트에 올렸다는 기록. 잘못 누른 경우를 위해 해제도 받는다.
+   * 수동 송금 환불의 지출결의서를 경리나라에 올렸다는 기록. 잘못 누른 경우를 위해 해제도 받는다.
    * 돈이 이미 나간(완료된) 건은 바꾸지 않는다.
    */
   async setRefundResolutionSubmitted(

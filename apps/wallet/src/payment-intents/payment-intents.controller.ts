@@ -74,8 +74,12 @@ export class PaymentIntentsController {
   @Get(':id')
   @WalletJwtAuth()
   @ApiOperation({ summary: 'Get a payment intent' })
-  async findOne(@Param('id') id: string): Promise<PaymentIntentResponseDto> {
+  async findOne(@Param('id') id: string, @Req() req: AuthenticatedRequest): Promise<PaymentIntentResponseDto> {
     const intent = await this.service.findByIdOrThrow(id);
+    // 고객은 자기 결제 건과 아직 주인이 없는 건(결제창 첫 진입)만 본다. 머천트 키 호출은 그대로다.
+    if (req.jwtUserId && intent.userId !== null && intent.userId !== req.jwtUserId) {
+      throw new NotFoundException({ error: 'INTENT_NOT_FOUND', message: `Payment intent not found: ${id}` });
+    }
     return this.toResponse(intent);
   }
 

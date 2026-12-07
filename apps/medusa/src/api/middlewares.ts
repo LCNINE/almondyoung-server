@@ -49,6 +49,11 @@ export default defineMiddlewares({
       matcher: '/*',
       middlewares: [timingMiddleware],
     },
+    // 서버 간 호출(channel-adapter). 다른 Medusa 호출과 같은 시크릿 API 키로 들어온다.
+    {
+      matcher: '/hooks/payment-events',
+      middlewares: [authenticate('user', ['api-key'])],
+    },
     ...adminRouteMiddlewares,
     // 기본 반품·교환·클레임·사유 쓰기 라우트 차단(K8). 우리 반품 라우트는 다른 경로에 둔다.
     ...defaultReturnWriteMiddlewares,

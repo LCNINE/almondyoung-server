@@ -20,6 +20,30 @@ import type { MulterOptions } from '@nestjs/platform-express/multer/interfaces/m
  *
  * 회귀는 `multer-options.spec.ts` 가 실제 multipart 요청으로 잡는다.
  */
-export const UPLOAD_MULTER_OPTIONS: MulterOptions & { defParamCharset: string } = {
+/**
+ * 이 경로는 파일 본문을 통째로 메모리에 받는다(memoryStorage). 컨텍스트별 크기 검사(`validateFileSize`)는
+ * 다 받은 뒤에야 돌기 때문에, 받는 동안의 상한은 여기서 건다 — multer 가 스트림을 세다가 넘는 순간 끊는다(413).
+ *
+ * 이 값은 «본문이 이 서버를 지나가는 업로드» 의 천장이다. 더 큰 파일을 받는 컨텍스트는 presign 경로
+ * (`/files/upload/presign` → 스토리지 직접 PUT)를 쓴다 — 거기서는 본문이 이 서버에 오지 않는다.
+ */
+export const PROXY_UPLOAD_MAX_FILE_BYTES = 100 * 1024 * 1024;
+
+/** 여러 장 업로드(`/files/upload/batch`)의 파일 하나 상한과 장수. 한 요청이 메모리에 올리는 양 = 둘의 곱. */
+export const BATCH_UPLOAD_MAX_FILE_BYTES = 20 * 1024 * 1024;
+export const BATCH_UPLOAD_MAX_FILES = 10;
+
+/** busboy 는 받은 양이 limit 에 «닿는» 순간 끊는다 — 상한 바이트까지는 받으려면 하나 크게 준다. */
+const upTo = (maxBytes: number) => maxBytes + 1;
+
+type UploadMulterOptions = MulterOptions & { defParamCharset: string };
+
+export const UPLOAD_MULTER_OPTIONS: UploadMulterOptions = {
   defParamCharset: 'utf8',
+  limits: { fileSize: upTo(PROXY_UPLOAD_MAX_FILE_BYTES), files: 1 },
+};
+
+export const BATCH_UPLOAD_MULTER_OPTIONS: UploadMulterOptions = {
+  defParamCharset: 'utf8',
+  limits: { fileSize: upTo(BATCH_UPLOAD_MAX_FILE_BYTES), files: BATCH_UPLOAD_MAX_FILES },
 };

@@ -64,6 +64,19 @@ const reviewedDataMigrations = [
     folderMillis: 1796191715353,
     hash: '602438ea27b58e327edb936be0f58181fd25b5819fd79bb16906785f9b1c7b45',
   },
+  // Two nullable columns without defaults on sales_order_lines, a self-referencing FK, a partial index,
+  // and a CHECK that existing rows satisfy (both new columns NULL). ON DELETE/ON UPDATE in the FK and
+  // IS NOT NULL in the CHECK trip the conservative patterns. FK validation, the non-concurrent index, and
+  // the CHECK each scan sales_order_lines inside the migration transaction (write-blocking, then ACCESS
+  // EXCLUSIVE for the CHECK). Verify live size and timing before deploying; lock_timeout and
+  // statement_timeout remain active. Only this unchanged SQL in live Core has been reviewed.
+  {
+    stage: 'live',
+    deployment: 'lcnine-services',
+    service: 'core',
+    folderMillis: 1796259923507,
+    hash: '486d5ccd646df2b60fec7d45b60aa2131c8c9b8bbd677130fc5130754300f9c7',
+  },
 ];
 
 export class MigrationReviewRequiredError extends Error {

@@ -97,7 +97,8 @@ export function CsDialog({
         <thead>
           <tr>
             <th className="w-[150px]">처리일시</th>
-            <th>C/S 유형</th>
+            <th className="w-[90px]">C/S 유형</th>
+            <th>내용</th>
             <th className="w-[90px]">상태</th>
             <th className="w-[120px]">처리자</th>
           </tr>
@@ -107,6 +108,7 @@ export function CsDialog({
             <tr key={r.key} className="text-center">
               <td>{dayjs(r.at).format('YYYY-MM-DD HH:mm')}</td>
               <td>{CS_TYPE_LABEL[r.type]}</td>
+              <td>{r.note || '-'}</td>
               <td className={r.done ? undefined : 'font-bold text-[#c20000]'}>
                 {r.done ? '처리완료' : '미처리'}
               </td>
@@ -115,7 +117,7 @@ export function CsDialog({
           ))}
           {records.length === 0 && (
             <tr>
-              <td colSpan={4} className="py-3 text-center">
+              <td colSpan={5} className="py-3 text-center">
                 C/S 기록 없음
               </td>
             </tr>

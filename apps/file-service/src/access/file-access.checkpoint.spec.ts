@@ -1,11 +1,15 @@
 import { createCheckpointsForTesting, PermissionCheckpoints } from '@app/authorization';
 import { ForbiddenError } from '@app/shared';
 import { Test } from '@nestjs/testing';
-import { DIGITAL_ASSET_FILE_CONTEXT_ID, INBOUND_SHIPMENT_LIST_CONTEXT_ID } from '../database/default-file-contexts';
+import {
+  FILE_CONTEXTS,
+  DIGITAL_ASSET_FILE_CONTEXT_ID,
+  INBOUND_SHIPMENT_LIST_CONTEXT_ID,
+} from '../database/default-file-contexts';
 import { FileRepository } from '../shared/repositories/file.repository';
 import { Upload } from '../shared/types/file.types';
 import { JwtPayload } from '../shared/types/jwt-payload.interface';
-import { FileAccess } from './file-access';
+import { CUSTOMER_UPLOAD_CONTEXT_IDS, FileAccess } from './file-access';
 
 const file: Upload = {
   id: 'f-1',
@@ -117,5 +121,42 @@ describe('FileAccess permission checkpoints', () => {
   it('lets the owner in without any permission', async () => {
     const files = await access({});
     await expect(files.loadReadable('f-1', user('owner', ['logistics_worker']), '1')).resolves.toBe(file);
+  });
+
+  describe('assertUploadable', () => {
+    const delegation: JwtPayload = {
+      userId: 'someone',
+      email: '',
+      roles: [],
+      act: { sub: 'core' },
+      aud: 'file-service',
+    };
+
+    it('lets anyone signed in upload to a storefront context', async () => {
+      const files = await access();
+      for (const contextId of CUSTOMER_UPLOAD_CONTEXT_IDS) {
+        expect(() => files.assertUploadable(contextId, user('c', ['user']))).not.toThrow();
+      }
+    });
+
+    it('keeps every other context to staff and trusted services', async () => {
+      const files = await access();
+      expect(() => files.assertUploadable('banner-image', user('c', ['user', 'membership']))).toThrow(ForbiddenError);
+      expect(() => files.assertUploadable('banner-image', user('n', []))).toThrow(ForbiddenError);
+      expect(() => files.assertUploadable('banner-image', user('w', ['logistics_worker']))).toThrow(ForbiddenError);
+      expect(() => files.assertUploadable('banner-image', user('s', ['stock_reader']))).not.toThrow();
+      expect(() => files.assertUploadable('product-bulk-form', delegation)).not.toThrow();
+    });
+
+    it('refuses staff contexts while the permission copy is unavailable', async () => {
+      const files = await access(null);
+      expect(() => files.assertUploadable('banner-image', user('a', ['admin']))).toThrow(ForbiddenError);
+      expect(() => files.assertUploadable('review-media', user('c', ['user']))).not.toThrow();
+    });
+
+    it('names only contexts that exist', () => {
+      const known = new Set(FILE_CONTEXTS.map((context) => context.id));
+      expect([...CUSTOMER_UPLOAD_CONTEXT_IDS].filter((id) => !known.has(id))).toEqual([]);
+    });
   });
 });

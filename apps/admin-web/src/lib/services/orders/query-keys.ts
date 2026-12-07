@@ -161,6 +161,8 @@ export const orderQueryKeys = {
   deliveryMessages: (query: object) => ['delivery-messages', query] as const,
   highlightPhrases: ['delivery-messages', 'highlight-phrases'] as const,
 
+  sellmateWaybillUploads: ['sellmate-waybills', 'uploads'] as const,
+
   // 위치 최적화 관련
   locationOptimizationZones: ['location-optimization', 'zones'] as const,
 
