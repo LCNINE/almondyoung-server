@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { DataTable } from '@/components/data-table';
 import { useDataTable } from '@/hooks/use-data-table';
 import { useLocationsTableColumns } from '@/hooks/table/columns/use-locations-table-columns';
@@ -26,6 +26,7 @@ import {
   offPageSelectionText,
   selectionScope,
 } from '../../../labels/lib/selection-scope';
+import { focusSearchOnClose } from '../../../labels/lib/search-focus';
 
 const PAGE_SIZE = 20;
 
@@ -46,6 +47,7 @@ export function LocationsTable({ warehouseId }: Props) {
   const [customBinOpen, setCustomBinOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [labelMode, setLabelMode] = useState<'selected' | 'rack' | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const { canRun } = usePermissionCheck();
   const canPrintLabels = canRun(useLocationLabelImages);
 
@@ -72,6 +74,7 @@ export function LocationsTable({ warehouseId }: Props) {
     selectedRows.length
   );
   const offPageText = offPageSelectionText(scope);
+  const returnToSearch = focusSearchOnClose(searchInputRef);
 
   return (
     <>
@@ -151,6 +154,7 @@ export function LocationsTable({ warehouseId }: Props) {
         search
         searchPlaceholder="로케이션 코드 검색"
         searchSubmitOnEnter
+        searchInputRef={searchInputRef}
         noRecords={{
           message: query.search
             ? `'${query.search}' 코드의 로케이션을 찾지 못했어요. 바코드를 다시 찍거나 선택한 창고를 확인하세요.`
@@ -175,6 +179,7 @@ export function LocationsTable({ warehouseId }: Props) {
           onOpenChange={(open) => {
             if (!open) setLabelMode(null);
           }}
+          onCloseAutoFocus={returnToSearch}
         />
       ) : (
         <LocationLabelDialog
@@ -188,6 +193,7 @@ export function LocationsTable({ warehouseId }: Props) {
           onOpenChange={(open) => {
             if (!open) setLabelMode(null);
           }}
+          onCloseAutoFocus={returnToSearch}
         />
       )}
 
