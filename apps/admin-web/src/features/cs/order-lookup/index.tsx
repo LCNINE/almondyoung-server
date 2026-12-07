@@ -22,6 +22,7 @@ import {
 import { useMedusaOrderById } from '@/lib/services/medusa-customers/queries';
 import { paymentStatusLabel } from '@/features/customers/detail-window/lib/order-labels';
 import { OrderFulfillmentSection } from './order-fulfillment-section';
+import { csLineTarget } from './cs-line-target';
 import { salesOrderStatusLabel } from './order-status-label';
 import { shownChannelOrderNo } from '@/lib/utils/order-no';
 
@@ -248,6 +249,7 @@ export default function CsOrderLookup() {
   const searchParams = useSearchParams();
   const orderId = searchParams.get('orderId') ?? '';
   const orderNoParam = searchParams.get('orderNo') ?? '';
+  const requestedLineId = searchParams.get('lineId');
 
   const {
     data: order,
@@ -260,6 +262,7 @@ export default function CsOrderLookup() {
   });
 
   const lines = useMemo(() => order?.lines ?? [], [order]);
+  const target = csLineTarget(lines, requestedLineId);
 
   const variantIds = useMemo(
     () =>
@@ -293,10 +296,10 @@ export default function CsOrderLookup() {
     );
   }
 
-  if (error || !order) {
+  if (error || !order || order.id !== orderId) {
     return (
       <div className="rounded-md border border-red-200 bg-red-50 p-6 text-sm text-red-700">
-        주문을 찾을 수 없습니다. (orderId: {orderId})
+        주문을 찾을 수 없습니다. 주문번호를 다시 확인해 주세요.
       </div>
     );
   }
@@ -362,6 +365,26 @@ export default function CsOrderLookup() {
         fulfillmentOrder={order.fulfillmentOrder}
         lineRouteCounts={order.lineRouteCounts}
       />
+
+      {target.kind === 'unmatched' && (
+        <div
+          role="alert"
+          className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+        >
+          연결된 상품 줄을 이 주문에서 확인하지 못했습니다. 아래 주문 상품에서
+          다시 확인해 주세요.
+        </div>
+      )}
+
+      {target.kind === 'line' && (
+        <p
+          role="status"
+          className="rounded-md border border-primary p-3 text-sm text-gray-900"
+        >
+          연결된 상품 줄을 아래 목록에서 강조했습니다. 편집하기 전에 상품과
+          옵션을 다시 확인해 주세요.
+        </p>
+      )}
 
       <section className="rounded-md border border-gray-200 bg-white p-4">
         <h2 className="mb-2 text-sm font-semibold text-gray-700">주문 처리</h2>
@@ -448,7 +471,18 @@ export default function CsOrderLookup() {
                 almondDesignByItem.get(channelItemId ?? '');
               return (
                 <Fragment key={lineId ?? idx}>
-                  <tr className="border-b border-gray-100 last:border-0">
+                  <tr
+                    className={
+                      target.kind === 'line' && lineId === target.lineId
+                        ? 'border-b border-primary bg-amber-50 last:border-0'
+                        : 'border-b border-gray-100 last:border-0'
+                    }
+                    data-cs-target-line={
+                      target.kind === 'line' && lineId === target.lineId
+                        ? 'true'
+                        : undefined
+                    }
+                  >
                     <td className="p-2 font-medium text-gray-900">
                       {line.productName ??
                         variant?.masterName ??
