@@ -1,5 +1,4 @@
-import { JwtPayload, RequirePermission } from '@app/authorization';
-import { CurrentUser } from '@app/shared/decorators/current-user.decorator';
+import { RequirePermission } from '@app/authorization';
 import { Body, Controller, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { CurrentIamActor, type IamActor } from '../../iam/iam-actor';
@@ -27,11 +26,11 @@ export class AuthController {
     return this.authService.reissueStaffPassword(actor, userId);
   }
 
-  // 고객 계정의 비밀번호까지 바꾼다 — 고객은 T 의 데이터다. 역할이 전역이라 권한 키만으로는 다른 테넌트 토큰을 못 막는다.
+  // 고객 계정의 비밀번호만 바꾼다(직원은 위의 초기화 한 길) — 고객은 T 의 데이터다. 역할이 전역이라 권한 키만으로는 다른 테넌트 토큰을 못 막는다.
   @ServedTenantData()
   @RequirePermission('customer.profile.write')
   @Patch('change-password')
-  changePassword(@Body() changePasswordDto: ChangePasswordDto, @CurrentUser() user: JwtPayload) {
-    return this.authService.changePassword(changePasswordDto, user);
+  changePassword(@Body() changePasswordDto: ChangePasswordDto) {
+    return this.authService.changePassword(changePasswordDto);
   }
 }

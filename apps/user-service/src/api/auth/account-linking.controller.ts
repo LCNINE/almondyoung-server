@@ -40,12 +40,7 @@ export class AccountLinkingController {
     return isProd ? this.configService.getOrThrow('FRONTEND_URL') : 'http://localhost:8000';
   }
 
-  private getLinkResultRedirectUrl(
-    success: boolean,
-    provider: string,
-    redirectTo?: string,
-    error?: string,
-  ): string {
+  private getLinkResultRedirectUrl(success: boolean, provider: string, redirectTo?: string, error?: string): string {
     const path = redirectTo || '/mypage/account/profile';
     const url = new URL(path, this.frontendUrl);
     url.searchParams.set('link_result', success ? 'success' : 'error');

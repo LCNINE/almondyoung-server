@@ -19,6 +19,8 @@ import {
   CATEGORY_ICON_URLS,
   DABEAU_IMAGE_URL,
   DABEAU_URL,
+  INTERIOR_HREF,
+  INTERIOR_IMAGE_URL,
 } from "@/components/layout/header/header-links"
 import {
   MobileQuickLinks,
@@ -106,6 +108,13 @@ export async function HomeQuickLinks({
       imageUrl: null,
       isNew: true,
       imageWrapClassName: "bg-header-background",
+    },
+    {
+      label: tQuickLinks("interior"),
+      href: INTERIOR_HREF,
+      imageUrl: INTERIOR_IMAGE_URL,
+      imageClassName: "object-contain",
+      imageWrapClassName: "bg-white",
     },
   ]
 

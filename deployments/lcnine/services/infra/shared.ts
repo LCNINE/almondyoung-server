@@ -4,6 +4,8 @@
 // 소유하고 여기서는 SSM으로 id/브로커 주소만 읽어 공유한다. DB/Redis/ALB는 services 전용으로
 // 이 앱이 직접 소유한다.
 
+import { albAccessLogs } from '../../alb-access-logs';
+
 export function setup(opts?: { baseDomain?: string }) {
   // "live" 외의 모든 stage는 비운영으로 취급 (도메인 .dev. 접두사 등).
   const isDev = $app.stage !== 'live';
@@ -53,6 +55,7 @@ export function setup(opts?: { baseDomain?: string }) {
       { port: 80, protocol: 'http' },
       { port: 443, protocol: 'https' },
     ],
+    transform: albAccessLogs('SharedAlb'),
   });
 
   // ─── Database ───

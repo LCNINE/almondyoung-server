@@ -1,8 +1,14 @@
-import { Controller, INestApplication, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { Controller, INestApplication, Post, UploadedFile, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
-import { UPLOAD_MULTER_OPTIONS } from './multer-options';
+import {
+  BATCH_UPLOAD_MAX_FILE_BYTES,
+  BATCH_UPLOAD_MAX_FILES,
+  BATCH_UPLOAD_MULTER_OPTIONS,
+  PROXY_UPLOAD_MAX_FILE_BYTES,
+  UPLOAD_MULTER_OPTIONS,
+} from './multer-options';
 
 const KOREAN_FILENAME = '상품일괄양식_2026-08-04.xlsx';
 
@@ -17,6 +23,12 @@ class ProbeController {
   @UseInterceptors(FileInterceptor('file', UPLOAD_MULTER_OPTIONS))
   echo(@UploadedFile() file: Express.Multer.File): { originalname: string } {
     return { originalname: file.originalname };
+  }
+
+  @Post('batch')
+  @UseInterceptors(FilesInterceptor('files', BATCH_UPLOAD_MAX_FILES, BATCH_UPLOAD_MULTER_OPTIONS))
+  count(@UploadedFiles() files: Express.Multer.File[]): { count: number } {
+    return { count: files.length };
   }
 }
 
@@ -66,5 +78,52 @@ describe('업로드 multer 옵션', () => {
 
     expect(res.status).toBe(201);
     expect(readOriginalName(res.body)).toBe('plain-form.xlsx');
+  });
+
+  /**
+   * 본문을 메모리에 받는 경로라, 받는 동안의 상한이 없으면 요청 하나가 프로세스를 죽인다.
+   * 컨텍스트별 크기 검사는 다 받은 뒤에 돈다 — 여기서 보는 것은 그 앞의 천장이다.
+   */
+  describe('받는 동안의 상한', () => {
+    it('단건: 천장까지는 받고, 넘으면 413', async () => {
+      const atLimit = await request(app.getHttpServer())
+        .post('/probe')
+        .attach('file', Buffer.alloc(PROXY_UPLOAD_MAX_FILE_BYTES), { filename: 'at-limit.bin' });
+      expect(atLimit.status).toBe(201);
+
+      const over = await request(app.getHttpServer())
+        .post('/probe')
+        .attach('file', Buffer.alloc(PROXY_UPLOAD_MAX_FILE_BYTES + 1), { filename: 'over.bin' });
+      expect(over.status).toBe(413);
+    });
+
+    it('단건 경로에 파일을 둘 실으면 거절한다', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/probe')
+        .attach('file', Buffer.from('a'), { filename: 'a.bin' })
+        .attach('file', Buffer.from('b'), { filename: 'b.bin' });
+      expect(res.status).toBe(400);
+    });
+
+    it('여러 장: 한 장이 상한을 넘으면 413', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/probe/batch')
+        .attach('files', Buffer.alloc(BATCH_UPLOAD_MAX_FILE_BYTES + 1), { filename: 'over.bin' });
+      expect(res.status).toBe(413);
+    });
+
+    it('여러 장: 장수 상한까지는 받고, 넘으면 거절한다', async () => {
+      const send = (n: number) => {
+        let req = request(app.getHttpServer()).post('/probe/batch');
+        for (let i = 0; i < n; i += 1) req = req.attach('files', Buffer.from('x'), { filename: `${i}.bin` });
+        return req;
+      };
+
+      const atLimit = await send(BATCH_UPLOAD_MAX_FILES);
+      expect(atLimit.status).toBe(201);
+      expect(atLimit.body).toEqual({ count: BATCH_UPLOAD_MAX_FILES });
+
+      expect((await send(BATCH_UPLOAD_MAX_FILES + 1)).status).toBe(400);
+    });
   });
 });

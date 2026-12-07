@@ -1,9 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { NotFoundError, ForbiddenError } from '@app/shared';
-import { AuthzSubject, Permission, PermissionCheckpoints, systemPrincipal } from '@app/authorization';
+import {
+  AuthzSubject,
+  Permission,
+  PERMISSION_CATALOG,
+  PermissionCheckpoints,
+  systemPrincipal,
+} from '@app/authorization';
 import { FileRepository } from '../shared/repositories/file.repository';
 import {
+  ALMOND_PRINT_FILE_CONTEXT_ID,
+  ALMOND_TEMPLATE_FONT_CONTEXT_ID,
+  ALMOND_TEMPLATE_IMAGE_CONTEXT_ID,
   ARCHIVE_PAGE_ATTACHMENT_CONTEXT_ID,
+  CUSTOMER_PRINT_FILE_CONTEXT_ID,
   DIGITAL_ASSET_FILE_CONTEXT_ID,
   INBOUND_SHIPMENT_LIST_CONTEXT_ID,
 } from '../database/default-file-contexts';
@@ -33,6 +43,25 @@ const STAFF_CONTEXT_PERMISSIONS: ReadonlyMap<string, Permission> = new Map<strin
   // 중국 직원이 올리고 한국 쪽이 연다 — 올린 사람만 읽으면 선적 상세에서 원본이 안 열린다.
   [INBOUND_SHIPMENT_LIST_CONTEXT_ID, 'inventory.stock.read'],
 ]);
+
+/**
+ * 고객이 쇼핑몰에서 올리는 컨텍스트. 여기 없는 컨텍스트는 관리자 화면·사내 도구가 쓰는 것이라 직원만 올린다.
+ * 쇼핑몰에 새 업로드를 붙이면 여기에 그 컨텍스트를 더한다 — 빠지면 고객 업로드가 403 이다.
+ */
+export const CUSTOMER_UPLOAD_CONTEXT_IDS: ReadonlySet<string> = new Set([
+  'review-media',
+  'cs-inquiry',
+  'business-verification-file',
+  'shop-listing-image',
+  ALMOND_TEMPLATE_IMAGE_CONTEXT_ID,
+  ALMOND_TEMPLATE_FONT_CONTEXT_ID,
+  ALMOND_PRINT_FILE_CONTEXT_ID,
+  CUSTOMER_PRINT_FILE_CONTEXT_ID,
+]);
+
+// 직원 = 권한을 하나라도 가진 계정. 고객 역할은 권한을 받지 않는다(user-service 가 역할별 권한 사본에서 고객 역할을 뺀다).
+// 컨텍스트마다 화면 권한을 따로 묻지 않는다 — 한 컨텍스트를 여러 화면이 같이 쓴다.
+const ANY_STAFF_PERMISSION: readonly Permission[] = PERMISSION_CATALOG.map((permission) => permission.key);
 
 /** 서비스 위임 토큰의 주체. 사람 주체가 아니다. */
 const FILE_DELEGATION: Readonly<Record<FileDelegate, AuthzSubject>> = {
@@ -67,6 +96,14 @@ export class FileAccess {
       return file;
     }
     throw new ForbiddenError('You do not have permission to access this file');
+  }
+
+  /** 이 사람이 이 컨텍스트에 올릴 수 있는지. 고객용 컨텍스트는 로그인한 누구나, 그 밖은 직원과 서비스 위임만. */
+  assertUploadable(contextId: string, user: JwtPayload): void {
+    if (CUSTOMER_UPLOAD_CONTEXT_IDS.has(contextId)) return;
+    if (this.checkpoints.check('file.staff_context_upload', this.subjectOf(user), ANY_STAFF_PERMISSION)) return;
+
+    throw new ForbiddenError('You do not have permission to upload to this context');
   }
 
   async loadPublicServable(fileId: string): Promise<Upload> {

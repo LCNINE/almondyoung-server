@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { DbService, InjectDb } from '@app/db';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { userServiceSchema, UserServiceSchema } from 'apps/user-service/database/drizzle/schema';
@@ -20,6 +21,12 @@ import { SERVED_TENANT_ID } from '../../../tenancy/served-tenant';
  */
 const RESEND_WINDOW_MS = 60 * 1000;
 const RESEND_LIMIT = 3;
+/**
+ * 번호 하나가 하루에 받을 수 있는 인증번호 수(채널 합산). 발급 한 건마다 코드를 몇 번 넣어 볼 수 있으므로,
+ * 분당 한도만 있으면 하루 동안 넣어 볼 수 있는 횟수가 코드 자릿수에 견줄 만큼 커진다.
+ */
+const DAILY_WINDOW_MS = 24 * 60 * 60 * 1000;
+const DAILY_LIMIT = 10;
 
 @Injectable()
 export class SendMessageService {
@@ -64,6 +71,26 @@ export class SendMessageService {
         });
       }
 
+      // 0-1. 이 번호의 하루 발급 수(채널 합산). 기록은 만료 뒤 24시간 넘게 남으므로(정리 크론) 이 창을 셀 수 있다.
+      const dailySends = await trx
+        .select({ id: userServiceSchema.phoneVerifications.id })
+        .from(userServiceSchema.phoneVerifications)
+        .where(
+          and(
+            eq(userServiceSchema.phoneVerifications.phoneNumber, phoneNumber),
+            gt(userServiceSchema.phoneVerifications.createdAt, new Date(Date.now() - DAILY_WINDOW_MS)),
+          ),
+        )
+        .limit(DAILY_LIMIT);
+
+      if (dailySends.length >= DAILY_LIMIT) {
+        throw new PhoneVerificationException({
+          message: '오늘 받을 수 있는 인증번호를 모두 사용했습니다. 내일 다시 시도해 주세요.',
+          errorCode: 'DAILY_LIMIT_EXCEEDED',
+          httpStatus: HttpStatus.TOO_MANY_REQUESTS,
+        });
+      }
+
       // 1. 번호 형식 검증. 존재하지 않는 번호는 발송 API 가 걸러낸다.
       if (!isKoreanMobileNumber(phoneNumber)) {
         throw new PhoneVerificationException({
@@ -99,6 +126,6 @@ export class SendMessageService {
   }
 
   private generateCode() {
-    return Math.floor(100000 + Math.random() * 900000);
+    return randomInt(100000, 1000000);
   }
 }

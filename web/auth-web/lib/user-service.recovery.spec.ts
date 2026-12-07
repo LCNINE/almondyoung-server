@@ -25,10 +25,12 @@ async function assertRecoveryContracts() {
   })
   const findResult: FindUserIdResult = await findUserId({
     phoneNumber: "+821012345678",
+    verificationToken: verifyResult.verificationToken,
   })
   const forgotResult: ForgotPasswordResult = await forgotPassword({
     loginId: "user123",
     phoneNumber: "+821012345678",
+    verificationToken: verifyResult.verificationToken,
   })
   const resetResult: ResetPasswordResult = await resetPassword({
     token: forgotResult.verificationToken,

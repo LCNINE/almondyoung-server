@@ -76,6 +76,10 @@ export type ResetForgottenPasswordResult =
 
 const PASSWORD_RESET_TOKEN_COOKIE = "passwordResetToken"
 const PASSWORD_RESET_TOKEN_MAX_AGE = 60 * 5
+// 인증번호를 맞힌 증표. 아이디 찾기에서 받아, 계정을 고른 뒤 재설정 토큰을 받을 때 다시 낸다.
+// user-service 의 증표 수명(10분)과 같게 둔다.
+const PHONE_PROOF_COOKIE = "phoneProof"
+const PHONE_PROOF_MAX_AGE = 60 * 10
 
 // user-service 의 ALLOWED_MIME_TYPES 와 같게 유지할 것. webp 는 화면이 사진을 변환해 보내는 형식이다.
 const BUSINESS_FILE_MIME_TYPES = [
@@ -222,6 +226,30 @@ async function clearPasswordResetTokenCookie() {
   })
 }
 
+async function setPhoneProofCookie(token: string) {
+  const jar = await cookies()
+  jar.set(PHONE_PROOF_COOKIE, token, {
+    httpOnly: true,
+    secure: env.cookieSecure,
+    sameSite: env.cookieSameSite,
+    path: "/find-account",
+    maxAge: PHONE_PROOF_MAX_AGE,
+  })
+}
+
+async function takePhoneProofCookie() {
+  const jar = await cookies()
+  const token = jar.get(PHONE_PROOF_COOKIE)?.value ?? null
+  jar.set(PHONE_PROOF_COOKIE, "", {
+    httpOnly: true,
+    secure: env.cookieSecure,
+    sameSite: env.cookieSameSite,
+    path: "/find-account",
+    maxAge: 0,
+  })
+  return token
+}
+
 export async function sendRecoveryCodeAction(
   formData: FormData
 ): Promise<SendRecoveryCodeResult> {
@@ -259,8 +287,9 @@ export async function findUserIdAction(
     const phoneNumber = getNormalizedPhoneNumber(formData)
     const code = getVerificationCode(formData)
 
-    await verifyPhoneCode({ phoneNumber, code })
-    const result = await findUserId({ phoneNumber })
+    const { verificationToken } = await verifyPhoneCode({ phoneNumber, code })
+    const result = await findUserId({ phoneNumber, verificationToken })
+    await setPhoneProofCookie(verificationToken)
 
     return { ok: true, loginIds: result.loginIds }
   } catch (e) {
@@ -270,7 +299,8 @@ export async function findUserIdAction(
 
 /**
  * 아이디 찾기로 이미 번호 인증을 마친 상태에서, 고른 계정의 재설정 토큰만 발급받는다.
- * 인증번호를 다시 받지 않는다 — user-service 가 phone_verifications 로 본인 확인을 재검증한다.
+ * 인증번호를 다시 받지 않는다 — 아이디 찾기 때 받은 증표를 쿠키에서 꺼내 낸다. 증표는 재설정 토큰
+ * 한 장으로 바뀌면 끝나므로, 성공하든 실패하든 여기서 쿠키를 지운다.
  */
 export async function issuePasswordResetTokenAction(
   loginId: string,
@@ -278,7 +308,16 @@ export async function issuePasswordResetTokenAction(
 ): Promise<StartPasswordResetResult> {
   await requireDefaultSite()
   try {
-    const result = await forgotPassword({ loginId, phoneNumber })
+    const verificationToken = await takePhoneProofCookie()
+    if (!verificationToken) {
+      throw new UserFacingError("본인 확인이 만료되었어요. 다시 인증해 주세요.")
+    }
+
+    const result = await forgotPassword({
+      loginId,
+      phoneNumber,
+      verificationToken,
+    })
     await setPasswordResetTokenCookie(result.verificationToken)
 
     return { ok: true }
@@ -345,10 +384,13 @@ export async function signInAction(formData: FormData): Promise<ActionResult> {
     if (e instanceof ApiError) {
       // 404(존재하지 않는 사용자)도 자격 증명 오류로 묶는다 — 계정 존재 여부를 흘리지 않고,
       // "일시적 오류" 로 오인해 같은 아이디로 계속 재시도하는 것도 막는다.
+      // 429 는 여러 번 틀려 잠긴 계정이다 — 몇 분 뒤인지는 user-service 가 문구로 준다.
       const msg =
-        e.status === 400 || e.status === 401 || e.status === 404
-          ? "아이디 또는 비밀번호가 올바르지 않아요."
-          : "로그인하지 못했어요. 잠시 후 다시 시도해 주세요."
+        e.status === 429
+          ? e.serverMessage
+          : e.status === 400 || e.status === 401 || e.status === 404
+            ? "아이디 또는 비밀번호가 올바르지 않아요."
+            : "로그인하지 못했어요. 잠시 후 다시 시도해 주세요."
       return { ok: false, error: msg }
     }
     return { ok: false, error: userMessage(e, "로그인하지 못했어요.") }

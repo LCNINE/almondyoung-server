@@ -23,6 +23,12 @@ export type FileContextSeedRow = {
 export const SKU_3D_MODEL_CONTEXT_ID = 'sku-3d-model';
 export const SKU_3D_MODEL_MAX_SIZE_BYTES = 20 * 1024 * 1024;
 
+export const INTERIOR_TOUR_PHOTO_CONTEXT_ID = 'interior-tour-photo';
+export const INTERIOR_TOUR_PHOTO_MAX_SIZE_BYTES = 10 * 1024 * 1024;
+
+export const INTERIOR_TOUR_MODEL_CONTEXT_ID = 'interior-tour-model';
+export const INTERIOR_TOUR_MODEL_MAX_SIZE_BYTES = 100 * 1024 * 1024;
+
 /** 3D 작업실 검토 파일(GLB·렌더·Python·blend). 비공개 — 열람은 작업실 권한을 본 core 만 위임 토큰으로 연다. */
 export const SKU_3D_WORKSHOP_CONTEXT_ID = 'sku-3d-workshop';
 export const SKU_3D_WORKSHOP_MAX_SIZE_BYTES = 50 * 1024 * 1024;
@@ -96,6 +102,28 @@ export const FILE_CONTEXTS: FileContextSeed[] = [
     allowedMimeTypes: ['model/gltf-binary'],
     maxFileSize: SKU_3D_MODEL_MAX_SIZE_BYTES,
     pathPrefix: 'inventory/sku-3d-models',
+    isActive: true,
+  },
+  {
+    id: INTERIOR_TOUR_PHOTO_CONTEXT_ID,
+    name: 'Interior Tour Photo',
+    description: '인테리어 둘러보기 매장 사진',
+    allowPublic: true,
+    allowPrivate: false,
+    allowedMimeTypes: ['image/*'],
+    maxFileSize: INTERIOR_TOUR_PHOTO_MAX_SIZE_BYTES,
+    pathPrefix: 'interior/photos',
+    isActive: true,
+  },
+  {
+    id: INTERIOR_TOUR_MODEL_CONTEXT_ID,
+    name: 'Interior Tour Model',
+    description: '인테리어 둘러보기 3D 모델(GLB)',
+    allowPublic: true,
+    allowPrivate: false,
+    allowedMimeTypes: ['model/gltf-binary'],
+    maxFileSize: INTERIOR_TOUR_MODEL_MAX_SIZE_BYTES,
+    pathPrefix: 'interior/models',
     isActive: true,
   },
   {

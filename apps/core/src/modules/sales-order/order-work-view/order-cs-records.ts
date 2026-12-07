@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import { salesOrderContacts } from '../../customer-service/schema/customer-service.schema';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { cancelledLineEvents } from '../line-quantities/line-quantities.sql';
@@ -23,6 +23,7 @@ export async function selectOrderCsRecords(tx: DbTx, ids: string[]): Promise<Ord
     contacts(tx, ids),
     amendments(tx, ids),
     recipientRevisions(tx, ids),
+    waybillChanges(tx, ids),
     cancellations(tx, ids),
     returns(tx, ids),
   ]);
@@ -243,6 +244,160 @@ function descendantBoxes(revision: BoxChange, moves: BoxChange[]): Set<string> {
   }
 
   return boxes;
+}
+
+const BOX_OPERATION_LABEL: Record<string, string> = {
+  consolidate: '합포장',
+  split: '상자 나누기',
+  recipient_revision: '배송지 수정',
+};
+
+/**
+ * 무효된 송장마다 한 줄. 이 주문이 담겼던 상자의 다음 송장을 새 번호로 본다.
+ * 상자 작업도 다음 송장도 없는 무효(주문 취소 등)는 번호가 바뀐 게 아니라 남기지 않는다.
+ */
+async function waybillChanges(tx: DbTx, ids: string[]): Promise<OrderCsRecord[]> {
+  const {
+    fulfillmentOrders: FO,
+    fulfillmentOrderItems: FOI,
+    shipmentLines: SL,
+    shipmentOperationMembers: OM,
+    shipmentOperations: O,
+    waybills: W,
+  } = wmsTables;
+  const items = await tx
+    .select({ id: FOI.id, salesOrderId: FO.salesOrderId, createdAt: FO.createdAt })
+    .from(FOI)
+    .innerJoin(FO, eq(FO.id, FOI.fulfillmentOrderId))
+    .where(inArray(FO.salesOrderId, ids));
+
+  if (items.length === 0) {
+    return [];
+  }
+
+  const since = new Date(Math.min(...items.map((item) => item.createdAt.getTime())));
+  const orderByItem = new Map(items.map((item) => [item.id, item.salesOrderId]));
+  const itemIds = [...orderByItem.keys()];
+  const packedItem = sql<string>`packed.line ->> 'fulfillmentOrderItemId'`;
+  const [current, past] = await Promise.all([
+    tx
+      .selectDistinct({ shipmentId: SL.shipmentId, itemId: SL.fulfillmentOrderItemId })
+      .from(SL)
+      .where(inArray(SL.fulfillmentOrderItemId, itemIds)),
+    tx
+      .selectDistinct({ shipmentId: OM.shipmentId, itemId: packedItem })
+      .from(OM)
+      .innerJoin(O, eq(O.id, OM.operationId))
+      .innerJoin(
+        sql`jsonb_array_elements(
+          coalesce(${OM.beforeManifestSnapshot} -> 'lines', '[]') || coalesce(${OM.afterManifestSnapshot} -> 'lines', '[]')
+        ) as packed(line)`,
+        sql`true`,
+      )
+      .where(and(gte(O.createdAt, since), inArray(packedItem, itemIds))),
+  ]);
+  const boxesByOrder = new Map<string, Set<string>>();
+
+  for (const { shipmentId, itemId } of [...current, ...past]) {
+    const orderId = itemId ? orderByItem.get(itemId) : undefined;
+
+    if (!orderId) {
+      continue;
+    }
+
+    boxesByOrder.set(orderId, (boxesByOrder.get(orderId) ?? new Set()).add(shipmentId));
+  }
+
+  const boxIds = [...new Set([...boxesByOrder.values()].flatMap((boxes) => [...boxes]))];
+
+  if (boxIds.length === 0) {
+    return [];
+  }
+
+  const waybills = await tx
+    .select({
+      id: W.id,
+      shipmentId: W.shipmentId,
+      status: W.status,
+      trackingNo: W.trackingNo,
+      issuedAt: sql<Date>`coalesce(${W.issuedAt}, ${W.createdAt})`.mapWith((value: string) => new Date(value)),
+      voidedAt: W.voidedAt,
+    })
+    .from(W)
+    .where(
+      and(
+        inArray(W.shipmentId, boxIds),
+        isNotNull(W.trackingNo),
+        inArray(W.status, ['allocated', 'registered', 'used', 'voided']),
+      ),
+    );
+  const voided = waybills.filter((waybill) => waybill.status === 'voided' && waybill.voidedAt);
+
+  if (voided.length === 0) {
+    return [];
+  }
+
+  const operations = await tx
+    .select({ shipmentId: OM.shipmentId, type: O.type, operatorId: O.operatorId, createdAt: O.createdAt })
+    .from(O)
+    .innerJoin(OM, eq(OM.operationId, O.id))
+    .where(
+      and(
+        inArray(OM.shipmentId, [...new Set(voided.map((waybill) => waybill.shipmentId))]),
+        inArray(O.type, ['consolidate', 'split', 'recipient_revision']),
+      ),
+    )
+    .orderBy(desc(O.createdAt));
+  const records: OrderCsRecord[] = [];
+
+  for (const [salesOrderId, boxes] of boxesByOrder) {
+    const own = waybills
+      .filter((waybill) => boxes.has(waybill.shipmentId))
+      .sort((a, b) => a.issuedAt.getTime() - b.issuedAt.getTime() || a.id.localeCompare(b.id));
+
+    // ponytail: 새 송장은 무효된 뒤 이 주문 상자들에서 처음 발급된 것. 한 주문이 여러 상자로 나뉘어 함께 다시 뽑히면 먼저 뽑힌 쪽을 댄다
+    for (const waybill of own) {
+      const voidedAt = waybill.voidedAt;
+
+      if (waybill.status !== 'voided' || !voidedAt) {
+        continue;
+      }
+
+      const next = own.find((other) => other.id !== waybill.id && other.issuedAt.getTime() >= voidedAt.getTime());
+      // 합포장은 작업 뒤에 무효하고, 나누기·배송지 수정은 무효한 뒤에 작업한다. 그래서 이 송장이 살아 있던 동안부터 다음 송장 전까지의 작업 중 무효 시각에 가장 가까운 것
+      const operation = operations
+        .filter(
+          (op) =>
+            op.shipmentId === waybill.shipmentId &&
+            op.createdAt.getTime() >= waybill.issuedAt.getTime() &&
+            (!next || op.createdAt.getTime() <= next.issuedAt.getTime()),
+        )
+        .sort(
+          (a, b) =>
+            Math.abs(a.createdAt.getTime() - voidedAt.getTime()) - Math.abs(b.createdAt.getTime() - voidedAt.getTime()),
+        )[0];
+
+      if (!operation && !next) {
+        continue;
+      }
+
+      const label = operation ? BOX_OPERATION_LABEL[operation.type] : null;
+
+      records.push({
+        key: `waybill:${waybill.id}:${salesOrderId}`,
+        salesOrderId,
+        type: 'waybill_change',
+        done: true,
+        salesOrderLineId: null,
+        shipmentIds: null,
+        at: voidedAt.toISOString(),
+        actorId: operation?.operatorId ?? null,
+        note: `${waybill.trackingNo} → ${next?.trackingNo ?? '새 송장 대기'}${label ? ` (${label})` : ''}`,
+      });
+    }
+  }
+
+  return records;
 }
 
 async function cancellations(tx: DbTx, ids: string[]): Promise<OrderCsRecord[]> {
