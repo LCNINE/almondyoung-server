@@ -66,6 +66,45 @@ describe('guest cart membership price response', () => {
     expect(result.cart.items[1].variant.metadata).toEqual({ publicLabel: 'shown' });
   });
 
+  it('sanitizes a product expanded below the cart line variant', () => {
+    const payload = {
+      cart: {
+        items: [
+          {
+            variant: {
+              metadata: memberPrice,
+              product: {
+                metadata: { hideMembershipPriceForNonMembers: true, ...memberPrice },
+                variants: [{ metadata: memberPrice }],
+              },
+            },
+          },
+          {
+            product: { metadata: { hideMembershipPriceForNonMembers: false } },
+            variant: {
+              metadata: memberPrice,
+              product: { metadata: { hideMembershipPriceForNonMembers: true, ...memberPrice } },
+            },
+          },
+        ],
+      },
+    };
+
+    const result = transformStoreCartPayload(payload) as typeof payload;
+
+    expect(result.cart.items[0].variant.metadata).toEqual({ publicLabel: 'shown' });
+    expect(result.cart.items[0].variant.product.metadata).toEqual({
+      hideMembershipPriceForNonMembers: true,
+      publicLabel: 'shown',
+    });
+    expect(result.cart.items[0].variant.product.variants[0].metadata).toEqual({ publicLabel: 'shown' });
+    expect(result.cart.items[1].variant.metadata).toEqual({ publicLabel: 'shown' });
+    expect(result.cart.items[1].variant.product.metadata).toEqual({
+      hideMembershipPriceForNonMembers: true,
+      publicLabel: 'shown',
+    });
+  });
+
   it('leaves non-cart error responses and empty carts unchanged', () => {
     const error = { message: 'Cart not found' };
     const empty = { cart: null };
