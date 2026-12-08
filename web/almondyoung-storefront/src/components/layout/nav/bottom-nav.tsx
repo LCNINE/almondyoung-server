@@ -16,8 +16,9 @@ export function BottomNavigation() {
   const t = useTranslations("nav")
 
   // 결제 진입 화면은 하단 고정 CTA 가 같은 자리를 쓴다. success/fail 은 제외.
+  // 인테리어 매장 상세는 전체 화면 투어라 하단 바가 전화 버튼을 가린다.
   if (
-    /\/checkout(\/membership)?$|\/membership\/subscribe\/payment$/.test(
+    /\/checkout(\/membership)?$|\/membership\/subscribe\/payment$|\/interior\/[^/]+$/.test(
       pathname ?? ""
     )
   )

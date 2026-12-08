@@ -23,7 +23,6 @@
   },
   "emptyAll": "곧 인테리어 공간을 소개할게요.",
   "areaLabel": "평수",
-  "allStores": "전체 매장",
   "clear": "조건 지우기",
   "areaBands": {
     "UP_TO_10": "10평 이하",
@@ -35,5 +34,7 @@
   },
   "filterTitle": "조건",
   "clearAll": "모두 지우기",
-  "count": "매장 <strong>{count}</strong>곳"
+  "count": "매장 <strong>{count}</strong>곳",
+  "allTab": "전체",
+  "showCount": "매장 {count}곳 보기"
 }

@@ -2,6 +2,11 @@ import type { Metadata } from "next"
 import { getTranslations } from "next-intl/server"
 import LocalizedClientLink from "@/components/shared/localized-client-link"
 import { SiteBreadcrumb } from "@/components/shared/site-breadcrumb"
+import { InteriorAreaSheet } from "@/domains/interior/components/interior-area-sheet"
+import {
+  InteriorFilterRow,
+  type InteriorFilterOption,
+} from "@/domains/interior/components/interior-filter-row"
 import { InteriorTourCard } from "@/domains/interior/components/interior-tour-card"
 import {
   buildInteriorListView,
@@ -18,14 +23,6 @@ import { cn } from "@/lib/utils"
 interface PageProps {
   params: Promise<{ countryCode: string }>
   searchParams: Promise<{ category?: string; area?: string }>
-}
-
-interface FilterOption {
-  key: string
-  label: string
-  count: number
-  href: string
-  active: boolean
 }
 
 export async function generateMetadata({
@@ -52,28 +49,6 @@ function toHref({ categoryId, areaBand }: InteriorListSelection): string {
   return search ? `/interior?${search}` : "/interior"
 }
 
-function FilterLink({
-  option,
-  className,
-}: {
-  option: FilterOption
-  className: string
-}) {
-  return (
-    <LocalizedClientLink
-      href={option.href}
-      scroll={false}
-      aria-current={option.active ? "page" : undefined}
-      className={className}
-    >
-      {option.label}
-      <span className="ml-auto pl-2 text-[12px] opacity-60">
-        {option.count}
-      </span>
-    </LocalizedClientLink>
-  )
-}
-
 export default async function InteriorPage({ searchParams }: PageProps) {
   const [query, t, tourDtos, categoryDtos] = await Promise.all([
     searchParams,
@@ -86,7 +61,7 @@ export default async function InteriorPage({ searchParams }: PageProps) {
     categoryId: query.category,
     areaBand: toAreaBand(query.area),
   }
-  const { tours, total, categories, areaBands, empty } = buildInteriorListView(
+  const { tours, categories, areaBands, empty } = buildInteriorListView(
     tourDtos?.map(toInteriorTour) ?? null,
     categoryDtos,
     selection
@@ -94,14 +69,7 @@ export default async function InteriorPage({ searchParams }: PageProps) {
   const picked = Boolean(selection.categoryId || selection.areaBand)
 
   // 이미 고른 항목을 다시 누르면 그 조건만 풀린다
-  const allOption: FilterOption = {
-    key: "all",
-    label: t("allStores"),
-    count: total,
-    href: toHref({}),
-    active: !picked,
-  }
-  const categoryOptions: FilterOption[] = categories.map((item) => {
+  const categoryOptions: InteriorFilterOption[] = categories.map((item) => {
     const active = item.id === selection.categoryId
 
     return {
@@ -112,7 +80,7 @@ export default async function InteriorPage({ searchParams }: PageProps) {
       active,
     }
   })
-  const areaOptions: FilterOption[] = areaBands.map((item) => {
+  const areaOptions: InteriorFilterOption[] = areaBands.map((item) => {
     const active = item.id === selection.areaBand
 
     return {
@@ -124,62 +92,21 @@ export default async function InteriorPage({ searchParams }: PageProps) {
     }
   })
 
-  const sideItem = (option: FilterOption) => {
-    const none = option.count === 0 && !option.active
-
-    return (
-      <li key={option.key}>
-        <LocalizedClientLink
-          href={option.href}
-          scroll={false}
-          aria-current={option.active ? "page" : undefined}
-          className={cn(
-            "flex h-9 items-center gap-2.5 text-[14px] hover:underline",
-            option.active
-              ? "text-foreground font-bold"
-              : none
-                ? "text-[#b0b3ba]"
-                : "text-ink"
-          )}
-        >
-          <span
-            aria-hidden="true"
-            className={cn(
-              "bg-background size-[18px] shrink-0 rounded-full",
-              option.active
-                ? "border-primary border-[6px]"
-                : "border-border border-[1.5px]"
-            )}
-          />
-          {option.label}
-          <span
-            className={cn(
-              "ml-auto pl-2 text-[13px]",
-              option.active
-                ? "text-ink font-medium"
-                : none
-                  ? "font-normal text-[#b0b3ba]"
-                  : "text-muted-foreground font-normal"
-            )}
-          >
-            {option.count}
-          </span>
-        </LocalizedClientLink>
-      </li>
-    )
-  }
-  const chip = (option: FilterOption) => (
-    <FilterLink
-      key={option.key}
-      option={option}
-      className={cn(
-        "flex h-9 shrink-0 items-center rounded-full border px-4 text-[14px] whitespace-nowrap transition-colors",
-        option.active
-          ? "border-foreground bg-foreground text-background font-bold"
-          : "border-border text-muted-foreground hover:border-foreground"
-      )}
-    />
-  )
+  const tabs = [
+    {
+      key: "all",
+      label: t("allTab"),
+      href: toHref({ areaBand: selection.areaBand }),
+      active: !selection.categoryId,
+    },
+    ...categories.map((item) => ({
+      key: item.id,
+      label: item.name,
+      href: toHref({ ...selection, categoryId: item.id }),
+      active: item.id === selection.categoryId,
+    })),
+  ]
+  const pickedArea = areaOptions.find((option) => option.active)
 
   return (
     <div className="container mx-auto max-w-[1280px] px-4 pt-6 pb-16 xl:px-8">
@@ -217,40 +144,69 @@ export default async function InteriorPage({ searchParams }: PageProps) {
               {t("filterLabel")}
             </p>
             <ul aria-label={t("filterLabel")}>
-              {categoryOptions.map(sideItem)}
+              {categoryOptions.map((option) => (
+                <InteriorFilterRow key={option.key} option={option} />
+              ))}
             </ul>
             <p className="text-muted-foreground mt-5 mb-1 text-[13px] font-bold">
               {t("areaLabel")}
             </p>
-            <ul aria-label={t("areaLabel")}>{areaOptions.map(sideItem)}</ul>
+            <ul aria-label={t("areaLabel")}>
+              {areaOptions.map((option) => (
+                <InteriorFilterRow key={option.key} option={option} />
+              ))}
+            </ul>
           </nav>
 
           <div>
-            <div className="mb-4 flex flex-col gap-2 md:hidden">
-              <nav
-                aria-label={t("filterLabel")}
-                className="-mx-4 flex gap-2 overflow-x-auto px-4"
-              >
-                {[allOption, ...categoryOptions].map(chip)}
-              </nav>
-              <nav
-                aria-label={t("areaLabel")}
-                className="-mx-4 flex gap-2 overflow-x-auto px-4"
-              >
-                {areaOptions.map(chip)}
-              </nav>
-            </div>
+            <nav
+              aria-label={t("filterLabel")}
+              className="border-border-muted -mx-4 flex gap-5 overflow-x-auto border-b px-4 md:hidden"
+            >
+              {tabs.map((tab) => (
+                <LocalizedClientLink
+                  key={tab.key}
+                  href={tab.href}
+                  scroll={false}
+                  aria-current={tab.active ? "page" : undefined}
+                  className={cn(
+                    "flex h-11 shrink-0 items-center text-[15px] whitespace-nowrap",
+                    tab.active
+                      ? "text-foreground font-bold shadow-[inset_0_-3px_0_var(--primary)]"
+                      : "text-muted-foreground font-medium"
+                  )}
+                >
+                  {tab.label}
+                </LocalizedClientLink>
+              ))}
+            </nav>
 
-            {tours.length > 0 && (
-              <p className="text-ink mb-4 text-[14px]">
-                {t.rich("count", {
-                  count: tours.length,
-                  strong: (chunks) => (
-                    <strong className="text-foreground">{chunks}</strong>
-                  ),
-                })}
-              </p>
-            )}
+            <div className="mt-3.5 mb-3 flex items-center md:mt-0 md:mb-4">
+              {tours.length > 0 && (
+                <p className="text-ink text-[14px]">
+                  {t.rich("count", {
+                    count: tours.length,
+                    strong: (chunks) => (
+                      <strong className="text-foreground">{chunks}</strong>
+                    ),
+                  })}
+                </p>
+              )}
+              <div className="ml-auto md:hidden">
+                <InteriorAreaSheet
+                  title={t("areaLabel")}
+                  triggerLabel={pickedArea?.label ?? t("areaLabel")}
+                  options={areaOptions}
+                  clearHref={
+                    pickedArea
+                      ? toHref({ categoryId: selection.categoryId })
+                      : undefined
+                  }
+                  clearLabel={t("clearAll")}
+                  ctaLabel={t("showCount", { count: tours.length })}
+                />
+              </div>
+            </div>
 
             {tours.length > 0 ? (
               <ul className="grid grid-cols-2 gap-3 md:gap-5 xl:grid-cols-3">

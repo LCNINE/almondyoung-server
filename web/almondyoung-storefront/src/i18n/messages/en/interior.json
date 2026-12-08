@@ -23,7 +23,6 @@
   },
   "emptyAll": "Interior spaces are coming soon.",
   "areaLabel": "Size",
-  "allStores": "All spaces",
   "clear": "Clear filters",
   "areaBands": {
     "UP_TO_10": "Up to 10 pyeong",
@@ -35,5 +34,7 @@
   },
   "filterTitle": "Filters",
   "clearAll": "Clear all",
-  "count": "<strong>{count}</strong> spaces"
+  "count": "<strong>{count}</strong> spaces",
+  "allTab": "All",
+  "showCount": "Show {count} spaces"
 }
