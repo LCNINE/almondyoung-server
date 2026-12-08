@@ -2,6 +2,7 @@ import {
   beforeRangeText,
   defaultSearchForm,
   onlyDay,
+  orderHistoryHref,
   searchProblem,
   toPreparationSearch,
   withoutStart,
@@ -87,5 +88,22 @@ describe('preparation search form', () => {
     expect(
       beforeRangeText({ ...defaultSearchForm(now), period: 'custom' })
     ).toBe('2026-09-10보다 앞선');
+  });
+
+  it('opens the order history with the same order dates and channels', () => {
+    expect(
+      orderHistoryHref({
+        orderedFrom: '2026-09-10',
+        orderedTo: '2026-12-08',
+        channels: ['naver', 'coupang'],
+        holders: ['own'],
+        kind: 'general',
+      })
+    ).toBe(
+      '/order/history?from=2026-09-10&to=2026-12-08&type=all&channels=naver%2Ccoupang'
+    );
+    expect(orderHistoryHref({}, now)).toBe(
+      '/order/history?from=2000-01-01&to=2026-12-08&type=all'
+    );
   });
 });

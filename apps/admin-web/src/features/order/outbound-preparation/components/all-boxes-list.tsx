@@ -12,14 +12,18 @@ import type { OutboundPreparationSummary } from '@/lib/types/dto/fulfillment';
 import { APART_REASON_LABELS, plannedOrderText } from '../preparation-model';
 import { BUCKET_LABELS } from './bucket-table';
 import { OrderAgeCell, useNow } from './bucket-list';
+import { OrderHistoryLink } from './order-history-link';
 
 export const ALL_PRINT_BUCKETS = ['ready', 'partial', 'unavailable'] as const;
 
 // 전체 줄의 내역. 출고 여부가 섞여 있어 여기서는 고르거나 발급하지 않고 보기만 한다
 export function AllBoxesList({
   summary,
+  historyHref,
 }: {
   summary: OutboundPreparationSummary;
+  // 별도인쇄건은 주문일이 아니라 보낼 것을 더한 날로 거르므로 주문내역과 기간이 맞지 않아 두지 않는다
+  historyHref?: string;
 }) {
   const now = useNow();
   const rows = ALL_PRINT_BUCKETS.flatMap((key) =>
@@ -35,7 +39,10 @@ export function AllBoxesList({
 
   return (
     <section className="space-y-3" aria-label="전체 내역">
-      <h2 className="text-sm font-semibold">전체 내역</h2>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-sm font-semibold">전체 내역</h2>
+        {historyHref && <OrderHistoryLink href={historyHref} />}
+      </div>
       <p className="text-sm text-muted-foreground">
         송장은 완전출고 줄에서 발급해요.
         {hidden > 0 &&

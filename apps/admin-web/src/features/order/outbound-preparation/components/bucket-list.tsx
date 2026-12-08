@@ -57,6 +57,7 @@ import { incomingCopy, shortageLineText } from '../blocked-copy';
 import { BUCKET_LABELS } from './bucket-table';
 import { StockHoldStatus } from '@/features/order/stock-hold/stock-hold-status';
 import { NeedsInfoList } from './needs-info-list';
+import { OrderHistoryLink } from './order-history-link';
 import { ProfileSplitDialog } from './profile-split-dialog';
 
 export function BucketList({
@@ -69,6 +70,7 @@ export function BucketList({
   onMerge,
   canPrepare,
   onPrepareSeparately,
+  historyHref,
 }: {
   bucket: PreparationBucketDto;
   warehouseId: string;
@@ -79,6 +81,8 @@ export function BucketList({
   onMerge: (id: string) => void;
   canPrepare: boolean;
   onPrepareSeparately: () => void;
+  // 같은 조건의 주문내역 주소. 없으면 단추를 두지 않는다
+  historyHref?: string;
 }) {
   const [splitting, setSplitting] = useState<{
     shipmentId: string;
@@ -145,10 +149,13 @@ export function BucketList({
       className="space-y-3"
       aria-label={`${BUCKET_LABELS[bucket.bucket]} 내역`}
     >
-      <h2 className="text-sm font-semibold">
-        {BUCKET_LABELS[bucket.bucket]} 내역
-        {choosable && ` · ${selectedIds.length}건 선택`}
-      </h2>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-sm font-semibold">
+          {BUCKET_LABELS[bucket.bucket]} 내역
+          {choosable && ` · ${selectedIds.length}건 선택`}
+        </h2>
+        {historyHref && <OrderHistoryLink href={historyHref} />}
+      </div>
       {bucket.bucket === 'unavailable' && (
         <p className="text-sm text-muted-foreground">
           재고가 들어오면 순위가 높은 주문부터, 같은 순위면 먼저 주문한 순서로

@@ -520,6 +520,55 @@ describe('OutboundPreparationTemplate', () => {
     );
   });
 
+  it('송장 출력 대상 내역에서 같은 주문일자·판매처의 주문내역을 새 탭으로 연다', async () => {
+    render(<OutboundPreparationTemplate />);
+
+    await userEvent.click(
+      row('완전출고').getByRole('button', { name: '내역보기' })
+    );
+
+    const link = within(
+      screen.getByRole('region', { name: '완전출고 내역' })
+    ).getByRole('link', { name: /주문내역에서 보기/ });
+
+    expect(link.getAttribute('href')).toBe(
+      `/order/history?from=${DEFAULT_SEARCH.orderedFrom}&to=${DEFAULT_SEARCH.orderedTo}&type=all`
+    );
+    expect(link.getAttribute('target')).toBe('_blank');
+
+    await userEvent.click(totalRow().getByRole('button', { name: '내역보기' }));
+
+    expect(
+      within(screen.getByRole('region', { name: '전체 내역' })).getByRole(
+        'link',
+        { name: /주문내역에서 보기/ }
+      )
+    ).toBeTruthy();
+
+    await userEvent.click(
+      row('합칠 주문 있음').getByRole('button', { name: '내역보기' })
+    );
+
+    expect(
+      within(
+        screen.getByRole('region', { name: '합칠 주문 있음 내역' })
+      ).queryByRole('link', { name: /주문내역에서 보기/ })
+    ).toBeNull();
+
+    // 별도인쇄건은 보낼 것을 더한 날로 걸러 주문내역과 기간이 맞지 않는다
+    await userEvent.click(screen.getByRole('tab', { name: '별도인쇄건' }));
+    await userEvent.click(
+      row('완전출고').getByRole('button', { name: '내역보기' })
+    );
+
+    expect(
+      within(screen.getByRole('region', { name: '완전출고 내역' })).queryByRole(
+        'link',
+        { name: /주문내역에서 보기/ }
+      )
+    ).toBeNull();
+  });
+
   it('상자 조회 권한이 없으면 안내를 보여 주고 summary 조회를 끈다', () => {
     mockShipmentReadAllowed = false;
 

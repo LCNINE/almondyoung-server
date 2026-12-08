@@ -66,6 +66,7 @@ import {
   defaultSearchForm,
   onlyDay,
   openSearch,
+  orderHistoryHref,
   PREPARATION_CHANNELS,
   PREPARATION_PERIODS,
   type PreparationSearchForm,
@@ -890,7 +891,12 @@ function PreparationWarehouse({
                   search={search}
                 />
                 {activeBucket === 'all' && (
-                  <AllBoxesList summary={summary.data} />
+                  <AllBoxesList
+                    summary={summary.data}
+                    historyHref={
+                      kind === 'general' ? orderHistoryHref(search) : undefined
+                    }
+                  />
                 )}
                 {bucket && (
                   <BucketList
@@ -903,6 +909,11 @@ function PreparationWarehouse({
                     onMerge={setSheetShipmentId}
                     canPrepare={canPrepare}
                     onPrepareSeparately={() => prepare('mergeable')}
+                    historyHref={
+                      kind === 'general' && PRINT_VIEWS.has(bucket.bucket)
+                        ? orderHistoryHref(search)
+                        : undefined
+                    }
                   />
                 )}
                 {summary.data.dateCounts && (

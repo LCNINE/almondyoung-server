@@ -113,6 +113,28 @@ export function beforeRangeText(form: PreparationSearchForm): string {
     : `${form.orderedFrom}보다 앞선`;
 }
 
+// 시작일을 푼 검색을 주문내역으로 옮길 때의 시작일. 주문내역은 기간 양끝이 있어야 그 기간으로 연다
+const OPEN_START = '2000-01-01';
+
+// 같은 주문일자·판매처로 연 주문내역 목록. 주문내역은 상자 분류(완전출고 등)로 거르지 못한다.
+// 구분은 전체로 연다 — 기본값(주문 미확정)은 확정된 주문을 빼서 송장을 기다리는 주문이 빠진다
+export function orderHistoryHref(
+  search: OutboundPreparationSearch,
+  today: Date = new Date()
+): string {
+  const params = new URLSearchParams({
+    from: search.orderedFrom ?? OPEN_START,
+    to: search.orderedTo ?? toLocalDateString(today),
+    type: 'all',
+  });
+
+  if (search.channels?.length) {
+    params.set('channels', search.channels.join(','));
+  }
+
+  return `/order/history?${params.toString()}`;
+}
+
 // 기간을 풀어 오래된 상자까지 본다
 export function withoutStart(
   form: PreparationSearchForm
