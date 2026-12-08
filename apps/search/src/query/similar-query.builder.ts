@@ -11,9 +11,14 @@ type Dsl = Record<string, unknown>;
 export const SIMILAR_THRESHOLD = 20;
 export const SIMILAR_LIMIT = 10;
 export const SIMILAR_VECTOR_POOL = 30;
-// lucene cosinesimil 점수 = (1 + cos) / 2. k-NN 은 하한이 없으면 항상 k 개를 채워 오므로
-// ("롤리킹" 뒤에 "천기석롤러") 점수로 끊는다. 0.72 ≈ cos 0.44.
-export const SIMILAR_VECTOR_MIN_SCORE = 0.72;
+// lucene cosinesimil 점수 = (1 + cos) / 2. k-NN 은 하한이 없으면 항상 k 개를 채워 오므로 점수로 끊는다.
+//
+// 2026-12-08 라이브 사본 실측(상품 11,136건, 검색어 13개):
+//   남겨야 할 것 — "얼리밤" 뒤의 에루샤 화이트밤 0.794 · 블랙밤 0.791
+//   빼야 할 것   — "롤리킹" 뒤의 천기석롤러 0.742 · 롤빗 브러쉬 0.736, "헤이즈" 뒤의 헤이보이 0.769
+// 0.78 이 그 사이다. 완벽히 갈리지는 않는다 — 이 임베딩은 짧은 상품명에서 뜻보다 글자 모양을 따라가서
+// "탑키니" 뒤의 탑코트(0.812), "실키롤즈" 뒤의 실키듀(0.793)는 남는다. 올리면 밤 제품이 같이 빠진다.
+export const SIMILAR_VECTOR_MIN_SCORE = 0.78;
 // 비슷한 상품은 덤이다. 임베딩 API 나 조회가 이보다 오래 걸리면 본 목록만 내보낸다.
 export const SIMILAR_DEADLINE_MS = 800;
 
