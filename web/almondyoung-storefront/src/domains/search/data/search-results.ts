@@ -11,6 +11,7 @@ import {
   PIN_SCORE_RATIO,
   pinOwnBrand,
 } from "../utils/pin-own-brand"
+import { splitSearchProducts } from "../utils/split-search-products"
 import { findOwnBrandAlias } from "./own-brand-aliases"
 import type { HttpTypes } from "@medusajs/types"
 import type {
@@ -26,7 +27,10 @@ export type SearchSort =
   | "review"
 
 export interface SearchProductResult {
+  /** 확실한 결과. pagination 과 정렬은 이 목록 기준이다. */
   items: HttpTypes.StoreProduct[]
+  /** 확실한 결과가 한 화면을 못 채울 때만 오는 「비슷한 상품」. 건수에 들어 있지 않다. */
+  similarItems: HttpTypes.StoreProduct[]
   pagination: {
     page: number
     size: number
@@ -54,6 +58,7 @@ export interface SearchQuery {
 
 const emptyResult = (size: number): SearchProductResult => ({
   items: [],
+  similarItems: [],
   pagination: { page: 1, size, total: 0, totalPages: 0 },
 })
 
@@ -120,22 +125,29 @@ export async function fetchSearchResults(
     pinnedIds
   )
 
-  let items: HttpTypes.StoreProduct[] = []
+  // 자사 상품 끼워 넣기는 본 목록에만 한다. 비슷한 상품은 검색이 준 순서 그대로다.
+  const similarIds = (searchData.similarItems ?? []).map((item) => item.productId)
+  const handles = Array.from(new Set([...masterIds, ...similarIds]))
 
-  if (masterIds.length > 0) {
+  let items: HttpTypes.StoreProduct[] = []
+  let similarItems: HttpTypes.StoreProduct[] = []
+
+  if (handles.length > 0) {
     try {
+      // 두 목록을 한 번에 조회한다 — 구획 하나 때문에 Medusa 왕복을 늘리지 않는다.
       const medusaResult = await listProducts({
-        queryParams: { handle: masterIds, limit: masterIds.length },
+        queryParams: { handle: handles, limit: handles.length },
         regionId,
       })
 
-      // 검색 관련도 순서 복원 — Medusa 는 handle 배열 순서를 보장하지 않는다.
-      const orderMap = new Map(masterIds.map((id, idx) => [id, idx]))
-      items = [...medusaResult.response.products].sort((a, b) => {
-        const orderA = orderMap.get(a.handle ?? "") ?? Infinity
-        const orderB = orderMap.get(b.handle ?? "") ?? Infinity
-        return orderA - orderB
-      })
+      // 검색이 정한 순서 복원 — Medusa 는 handle 배열 순서를 보장하지 않는다.
+      const split = splitSearchProducts(
+        medusaResult.response.products,
+        masterIds,
+        similarIds
+      )
+      items = split.main
+      similarItems = split.similar
     } catch (error) {
       console.error("[search] Medusa 상품 조회 실패:", error)
       return emptyResult(size)
@@ -146,6 +158,10 @@ export async function fetchSearchResults(
     // 소스에서 이미 멤버십 전용 노출을 제외하므로 total/totalPages 는 정확하다.
     // 아래 필터는 아직 재색인 안 된 문서(is_visible_to_members_only 없음) 방어층.
     items: filterProductsByMembershipVisibility(items, isMembership),
+    similarItems: filterProductsByMembershipVisibility(
+      similarItems,
+      isMembership
+    ),
     pagination: {
       page: searchData.pagination.page,
       size: searchData.pagination.size,
