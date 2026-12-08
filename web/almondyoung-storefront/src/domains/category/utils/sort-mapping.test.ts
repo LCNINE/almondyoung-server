@@ -11,6 +11,22 @@ describe("normalizeCategorySort", () => {
     expect(normalizeCategorySort(undefined, "created_at")).toBe("created_at")
   })
 
+  it("신상품 카테고리는 설정 전에도 기존 최신순을 유지한다", () => {
+    expect(normalizeCategorySort(undefined, undefined, "xfpg5f")).toBe(
+      "created_at"
+    )
+    expect(normalizeCategorySort(undefined, null, "xfpg5f")).toBe("created_at")
+  })
+
+  it("신상품 카테고리에도 관리자 설정과 고객 선택을 우선한다", () => {
+    expect(normalizeCategorySort(undefined, "price_desc", "xfpg5f")).toBe(
+      "price_desc"
+    )
+    expect(normalizeCategorySort("sales_desc", "price_desc", "xfpg5f")).toBe(
+      "sales_desc"
+    )
+  })
+
   it("사용자가 고른 정렬이 항상 이긴다", () => {
     expect(normalizeCategorySort("price_asc", "created_at")).toBe("price_asc")
     expect(normalizeCategorySort("sales_desc", "price_desc")).toBe("sales_desc")

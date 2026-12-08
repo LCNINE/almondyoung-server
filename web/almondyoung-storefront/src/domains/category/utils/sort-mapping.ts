@@ -3,6 +3,7 @@ import type { SortOptions } from "@/domains/category/components/refinement-list/
 
 /** 정렬 기본값 */
 export const DEFAULT_CATEGORY_SORT: SortOptions = "review_count_desc"
+const NEW_ARRIVALS_CATEGORY_HANDLE = "xfpg5f"
 
 /** 한 번에 불러올 상품 수 */
 export const PAGE_SIZE_OPTIONS = [12, 24, 60] as const
@@ -26,13 +27,18 @@ const CATEGORY_SORT_OPTIONS = new Set<SortOptions>([
 export function normalizeCategorySort(
   sortBy?: string,
   fallback?: unknown,
+  categoryHandle?: string,
 ): SortOptions {
   if (sortBy && CATEGORY_SORT_OPTIONS.has(sortBy as SortOptions)) {
     return sortBy as SortOptions
   }
 
-  return CATEGORY_SORT_OPTIONS.has(fallback as SortOptions)
-    ? (fallback as SortOptions)
+  if (CATEGORY_SORT_OPTIONS.has(fallback as SortOptions)) {
+    return fallback as SortOptions
+  }
+
+  return categoryHandle === NEW_ARRIVALS_CATEGORY_HANDLE
+    ? "created_at"
     : DEFAULT_CATEGORY_SORT
 }
 
