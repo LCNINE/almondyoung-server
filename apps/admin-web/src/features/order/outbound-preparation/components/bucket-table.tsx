@@ -16,20 +16,11 @@ import type {
 } from '@/lib/types/dto/fulfillment';
 import { cn } from '@/lib/utils/ui';
 
-export const BUCKET_LABELS: Record<PreparationBucket, string> = {
-  ready: '완전출고',
-  partial: '부분출고',
-  unavailable: '출고불가',
-  mergeable: '합칠 주문 있음',
-  resume: '이어서 처리',
-  needs_info: '정보 부족',
-  held: '배정 제외·발송 보류',
-};
+import { BUCKET_LABELS, type PreparationView } from '../preparation-model';
+
+export { BUCKET_LABELS, type PreparationView };
 
 const COLUMNS = ['구분', '인쇄대기송장수', '기능'];
-
-// all: 완전출고·부분출고·출고불가를 합친 줄
-export type PreparationView = PreparationBucket | 'all';
 
 const PRINT_ROWS = ['ready', 'partial', 'unavailable'] as const;
 

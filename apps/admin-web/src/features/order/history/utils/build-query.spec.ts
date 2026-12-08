@@ -36,6 +36,42 @@ describe('buildQuery — 주문내역 조회 조건', () => {
     expect(byBatch.endDate).toBeUndefined();
   });
 
+  it('송장 출력 조건은 그 화면의 검색 조건을 보내고 이 화면의 기간·구분은 걸지 않는다', () => {
+    const q = buildQuery(
+      {
+        ...base,
+        type: 'all',
+        channels: ['naver'],
+        preparation: {
+          warehouseId: 'w',
+          row: 'ready',
+          count: 3,
+          orderedFrom: '2026-09-01',
+          orderedTo: '2026-09-10',
+          channels: ['coupang'],
+          holders: [],
+          kind: 'apart',
+        },
+      },
+      0
+    );
+
+    expect(q).toMatchObject({
+      channels: ['naver'],
+      preparationWarehouseId: 'w',
+      preparationRow: 'ready',
+      preparationOrderedFrom: '2026-09-01',
+      preparationOrderedTo: '2026-09-10',
+      preparationChannels: ['coupang'],
+      preparationKind: 'apart',
+    });
+    expect(q.preparationHolders).toBeUndefined();
+    expect(q.startDate).toBeUndefined();
+    expect(q.endDate).toBeUndefined();
+    expect(q.typeGroup).toBeUndefined();
+    expect(q.excludeTerminal).toBeUndefined();
+  });
+
   it('주문번호 검색은 기간·구분·취소제외를 걸지 않는다', () => {
     const q = buildQuery(
       { ...base, keywordType: '주문번호', keyword: '20260910-3900' },

@@ -1,4 +1,5 @@
 import type { OrderHistoryFilter } from '../contexts/filter.context';
+import { preparationQuery } from './preparation-condition';
 import type {
   OrderKeywordType,
   SalesOrdersQuery,
@@ -29,21 +30,24 @@ export function buildQuery(
   const isOrderNoLookup =
     !refundIssueOnly && !!keyword && filter.keywordType === '주문번호';
 
-  // 한 번에 올린 주문의 주문일자가 서로 다를 수 있어 차수로 볼 때는 기간을 걸지 않는다
-  const anyDate = isOrderNoLookup || !!filter.manualInputBatchId;
+  // 한 번에 올린 주문의 주문일자가 서로 다를 수 있어 차수로 볼 때는 기간을 걸지 않는다.
+  // 송장 출력 조건도 그 화면의 주문일 기준으로 이미 골랐으니 이 화면의 기간·구분을 걸지 않는다
+  const preparation = filter.preparation;
+  const anyDate =
+    isOrderNoLookup || !!filter.manualInputBatchId || !!preparation;
+  const anyType = refundIssueOnly || isOrderNoLookup || !!preparation;
 
   return {
     channels: filter.channels.length > 0 ? filter.channels : undefined,
     manualVendorId: filter.manualVendorId,
     manualInputBatchId: filter.manualInputBatchId,
+    ...(preparation && preparationQuery(preparation)),
     startDate: anyDate ? undefined : filter.dateFrom,
     endDate: anyDate ? undefined : filter.dateTo,
-    typeGroup: refundIssueOnly || isOrderNoLookup ? undefined : filter.type,
+    typeGroup: anyType ? undefined : filter.type,
     // 취소/타임아웃 제외는 '전체' 구분일 때만 의미
     excludeTerminal:
-      !refundIssueOnly && !isOrderNoLookup && filter.type === 'all'
-        ? filter.excludeTerminal
-        : undefined,
+      !anyType && filter.type === 'all' ? filter.excludeTerminal : undefined,
     refundIssueOnly,
     keyword,
     keywordType: keyword

@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import dayjs from 'dayjs';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { historyParams, historyStateFromParams } from '../utils/history-url';
+import type { OrderHistoryPreparation } from '../utils/preparation-condition';
 
 export type QuickDateOption = 'today' | 'yesterday' | 'week' | 'month' | '3m' | 'custom';
 
@@ -26,6 +27,8 @@ export interface OrderHistoryFilter {
     manualVendorId?: string;
     /** 엑셀 입력 차수 */
     manualInputBatchId?: string;
+    /** 송장 출력 표 한 줄의 상자에 든 주문만 */
+    preparation?: OrderHistoryPreparation;
     quickDate: QuickDateOption;
     dateFrom: string;           // YYYY-MM-DD
     dateTo: string;             // YYYY-MM-DD

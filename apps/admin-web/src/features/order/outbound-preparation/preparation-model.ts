@@ -12,6 +12,19 @@ import type { PreparationRecallReturn } from '@/lib/types/dto/preparation-recall
 import { formatDwell } from '@/lib/utils/format-dwell';
 import { arrivalSortKey } from './blocked-copy';
 
+export const BUCKET_LABELS: Record<PreparationBucket, string> = {
+  ready: '완전출고',
+  partial: '부분출고',
+  unavailable: '출고불가',
+  mergeable: '합칠 주문 있음',
+  resume: '이어서 처리',
+  needs_info: '정보 부족',
+  held: '배정 제외·발송 보류',
+};
+
+// all: 완전출고·부분출고·출고불가를 합친 줄
+export type PreparationView = PreparationBucket | 'all';
+
 // 이보다 오래 기다린 주문은 눈에 띄게 그린다 — 정체 보드의 계획 대기 기준(1일)과 같은 길이
 export const LONG_WAIT_MS = 24 * 60 * 60 * 1000;
 

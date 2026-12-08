@@ -58,6 +58,46 @@ describe('주문내역 주소', () => {
     expect(read('manualVendorId=abc').filter.manualVendorId).toBeUndefined();
   });
 
+  it('송장 출력 조건을 되살리고, 창고 id·줄이 틀리면 버린다', () => {
+    const warehouse = '33333333-3333-4333-8333-333333333333';
+    const query = `boxWarehouse=${warehouse}&boxRow=all&boxCount=12&boxFrom=2026-03-01&boxTo=2026-03-10&boxChannels=naver,coupang&boxHolders=own&boxKind=general`;
+    const { filter } = read(query);
+
+    expect(filter.preparation).toEqual({
+      warehouseId: warehouse,
+      row: 'all',
+      count: 12,
+      orderedFrom: '2026-03-01',
+      orderedTo: '2026-03-10',
+      channels: ['naver', 'coupang'],
+      holders: ['own'],
+      kind: 'general',
+    });
+    expect(
+      read(historyParams(filter, 0).toString()).filter.preparation
+    ).toEqual(filter.preparation);
+    expect(
+      read('boxWarehouse=abc&boxRow=ready').filter.preparation
+    ).toBeUndefined();
+    expect(
+      read(
+        `boxWarehouse=${warehouse}&boxRow=ready&boxFrom=2026-13-01&boxTo=2026-02-30`
+      ).filter.preparation
+    ).toMatchObject({ orderedFrom: undefined, orderedTo: undefined });
+    expect(
+      read(`boxWarehouse=${warehouse}&boxRow=shipped`).filter.preparation
+    ).toBeUndefined();
+    expect(
+      read(`boxWarehouse=${warehouse}&boxRow=held&boxCount=x`).filter
+        .preparation
+    ).toMatchObject({
+      row: 'held',
+      count: undefined,
+      channels: [],
+      holders: [],
+    });
+  });
+
   it('쉼표 사이 공백과 빈 값은 버리고 새 파라미터를 우선한다', () => {
     expect(
       read('channels= naver, ,coupang, &channel=medusa').filter.channels

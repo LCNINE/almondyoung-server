@@ -7,6 +7,10 @@ import type {
 } from '../contexts/filter.context';
 import { isUuid } from '@/features/order/input/lib/manual-order';
 import { pointedOrderNo } from './pointed-order';
+import {
+  preparationFromParams,
+  setPreparationParams,
+} from './preparation-condition';
 
 // 주문내역 검색 조건과 쪽을 주소에 남긴다 — 새로고침·뒤로가기·링크 공유에 같은 목록이 나오게.
 
@@ -143,6 +147,7 @@ export function historyStateFromParams(
           ? NO_VENDOR
           : uuidOf(params.get('manualVendorId')),
       manualInputBatchId: uuidOf(params.get('manualInputBatchId')),
+      preparation: preparationFromParams(params),
       quickDate,
       dateFrom,
       dateTo,
@@ -174,6 +179,10 @@ export function historyParams(
 
   if (filter.manualInputBatchId) {
     params.set('manualInputBatchId', filter.manualInputBatchId);
+  }
+
+  if (filter.preparation) {
+    setPreparationParams(params, filter.preparation);
   }
 
   if (filter.keyword) {
