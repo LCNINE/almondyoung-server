@@ -6,16 +6,10 @@
   "empty": "조건에 맞는 공간이 아직 없어요.",
   "viewer": {
     "back": "목록으로",
-    "viewLabel": "보기 방식",
-    "tabs": {
-      "tour": "3D"
-    },
     "loading": "공간을 불러오고 있어요",
     "slow": "인터넷이 느려 조금 더 걸리고 있어요",
     "lightNotice": "3D는 데이터를 많이 써요. 준비되면 눌러 주세요.",
-    "failed": "3D를 불러오지 못했어요. 사진으로 둘러봐 주세요.",
     "start": "3D 둘러보기 시작",
-    "photoTab": "사진 {count}",
     "prev": "이전 사진",
     "next": "다음 사진",
     "position": "{current} / {total}",

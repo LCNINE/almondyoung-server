@@ -35,5 +35,7 @@ export default async function InteriorTourPage({ params }: PageProps) {
 
   if (!dto) notFound()
 
-  return <InteriorTourViewer tour={toInteriorTour(dto)} />
+  const tour = toInteriorTour(dto)
+
+  return <InteriorTourViewer key={tour.id} tour={tour} />
 }
