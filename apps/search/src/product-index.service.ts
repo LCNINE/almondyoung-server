@@ -21,17 +21,6 @@ import { buildConfidentQuery, NoriTokens } from './query/confident-query.builder
 import { buildRescueOrder, QueryRescuer } from './query/query-rescue';
 import { MAX_ALTERNATIVES, SearchDictionaryService } from './query/search-dictionary.service';
 import { spacingVariant } from './query/spacing';
-import {
-  buildTypoSimilarQuery,
-  JAMO_FUZZY2_MIN_LENGTH,
-  JAMO_TYPO_MIN_LENGTH,
-  mergeSimilar,
-  SIMILAR_DEADLINE_MS,
-  SIMILAR_LIMIT,
-  SIMILAR_THRESHOLD,
-  SIMILAR_VECTOR_MIN_SCORE,
-  SIMILAR_VECTOR_POOL,
-} from './query/similar-query.builder';
 
 /** 키워드 ↔ 상품 색인 대조 근거 — 판정 없이 재료만 */
 export interface KeywordMatchEvidence {
@@ -53,6 +42,12 @@ function extractHitNames(response: any): string[] {
 }
 
 const NORI_ANALYZE_CACHE_LIMIT = 2000;
+// 확실한 결과가 한 화면(20건)을 못 채웠을 때만 고친 말과 견준다.
+const RESCUE_BELOW = 20;
+// 관리자 0건 화면의 「자모 유사」 근거가 쓰는 값. 1음절은 자모로 펴도 3자모 이하라 편집거리 1 이
+// 인덱스를 통째로 긁고, 편집거리 2 는 짧은 검색어에서 후보가 폭증한다.
+const JAMO_TYPO_MIN_LENGTH = 2;
+const JAMO_FUZZY2_MIN_LENGTH = 5;
 // 깊은 페이지를 무한정 열어 주지 않는다. 건수도 여기서 막는다.
 const RESULT_WINDOW_LIMIT = 5000;
 // 검색어의 낱말마다 분석 요청과 절이 늘어난다. 공개 엔드포인트라 긴 글을 붙여 넣는 요청 하나가
@@ -70,7 +65,7 @@ function boundKeyword(raw: string | undefined): string {
     .join(' ');
 }
 
-/** 확실한 조회 한 번의 결과. textQuery 는 비슷한 상품을 찾을 때 «이건 빼고» 로 다시 쓴다. */
+/** 확실한 조회 한 번의 결과. textQuery 는 고친 말의 결과가 원래 결과를 품는지 볼 때 다시 쓴다. */
 interface ConfidentPage {
   hits: any[];
   total: number;
@@ -272,8 +267,8 @@ export class ProductIndexService implements OnModuleInit {
   }
 
   /**
-   * 본 목록과 건수는 «확실한 결과»만 쓴다 — 어떤 정렬이든 같다. 닮은 글자·뜻이 가까운 상품은
-   * 확실한 결과가 한 화면을 못 채울 때만 similarItems 로 따로 준다.
+   * 본 목록과 건수는 «확실한 결과»만 쓴다 — 어떤 정렬이든 같다. 닮은 글자나 유사도로 찾은 상품을
+   * 덤으로 붙이지 않는다.
    */
   async searchProducts(query: ProductSearchQueryDto): Promise<ProductSearchResponseDto> {
     const index = this.openSearchService.getProductsIndex();
@@ -312,7 +307,7 @@ export class ProductIndexService implements OnModuleInit {
     const originalTotal = found.total;
     // 한 화면도 못 채웠으면 고쳐 찾아 본다. 0건이면 처음 결과가 나온 말을 쓰고, 몇 건이라도 있으면
     // 고친 말이 그 결과를 다 품으면서 더 많이 찾을 때만 바꾼다.
-    if (found.total < SIMILAR_THRESHOLD && query.correct !== false) {
+    if (found.total < RESCUE_BELOW && query.correct !== false) {
       const rescued = await this.rescue(index, query, keyword, found, sort, from, size);
       if (rescued) {
         found = rescued.page;
@@ -321,7 +316,6 @@ export class ProductIndexService implements OnModuleInit {
       }
     }
 
-    const similarHits = await this.searchSimilar(index, query, usedKeyword, found);
     if (rescuedBy) {
       this.logger.log(`검색어 교정(${rescuedBy.name}): "${keyword}" → "${usedKeyword}" (${found.total}건)`);
     }
@@ -337,7 +331,6 @@ export class ProductIndexService implements OnModuleInit {
       // 추측으로 고쳤으면 원래 말이 찾은 건수(대개 0)를 남긴다.
       keywordMatchCount: guessed ? originalTotal : found.total,
       ...(guessed ? { correctedMatchCount: found.total } : {}),
-      ...(similarHits.length > 0 ? { similarItems: similarHits.map((hit) => this.toItem(hit)) } : {}),
     };
   }
 
@@ -467,114 +460,6 @@ export class ProductIndexService implements OnModuleInit {
   }
 
   /**
-   * 비슷한 상품. 확실한 결과가 한 화면을 못 채운 1페이지 관련도순 검색에만 붙인다.
-   * 여기서 나는 실패는 전부 삼킨다 — 덤이 본 목록을 죽이면 안 된다.
-   */
-  private async searchSimilar(
-    index: string,
-    query: ProductSearchQueryDto,
-    keyword: string,
-    found: ConfidentPage,
-  ): Promise<any[]> {
-    const isFirstPage = (query.page || 1) === 1;
-    if (!isFirstPage || query.sort !== 'relevance' || query.correct === false || found.total >= SIMILAR_THRESHOLD) {
-      return [];
-    }
-
-    const filter = this.buildFilterClauses(query);
-    const lookups = Promise.all([
-      this.searchSimilarByTypo(index, keyword, filter, found.textQuery),
-      this.searchSimilarByVector(index, keyword, filter, found.textQuery),
-    ]);
-
-    // 임베딩 API 는 바깥 서비스다. 느려진 날 본 목록이 같이 느려지면 안 된다.
-    let timer: NodeJS.Timeout | undefined;
-    const deadline = new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), SIMILAR_DEADLINE_MS);
-    });
-    const settled = await Promise.race([lookups, deadline]);
-    clearTimeout(timer);
-
-    if (!settled) {
-      this.logger.warn(`비슷한 상품 조회가 ${SIMILAR_DEADLINE_MS}ms 를 넘겼다 — 본 목록만 쓴다: "${keyword}"`);
-      return [];
-    }
-
-    const [typoHits, vectorHits] = settled;
-    return mergeSimilar(typoHits, vectorHits, new Set(found.hits.map((hit) => hit._id as string)));
-  }
-
-  private async searchSimilarByTypo(
-    index: string,
-    keyword: string,
-    filter: any[],
-    confidentQuery: Record<string, unknown>,
-  ): Promise<any[]> {
-    const typoQuery = buildTypoSimilarQuery(keyword);
-    if (!typoQuery) {
-      return [];
-    }
-
-    try {
-      const response = await this.executeSearch({
-        index,
-        query: { bool: { must: [typoQuery], filter, must_not: [confidentQuery] } },
-        sort: [{ _score: { order: 'desc' } }],
-        from: 0,
-        size: SIMILAR_LIMIT,
-        trackTotalHits: false,
-      });
-      return response.body.hits.hits as any[];
-    } catch (error) {
-      this.logger.warn(
-        `비슷한 상품(오타) 조회 실패 — 본 목록만 쓴다: ${error instanceof Error ? error.message : error}`,
-      );
-      return [];
-    }
-  }
-
-  private async searchSimilarByVector(
-    index: string,
-    keyword: string,
-    filter: any[],
-    confidentQuery: Record<string, unknown>,
-  ): Promise<any[]> {
-    if (!this.embeddingService.enabled) {
-      return [];
-    }
-
-    try {
-      const vector = await this.embeddingService.embedQuery(keyword);
-      if (!vector) {
-        return [];
-      }
-
-      const response = await this.openSearchService.getClient().search({
-        index,
-        body: {
-          size: SIMILAR_VECTOR_POOL,
-          // k-NN 은 하한이 없으면 항상 k 개를 채워 온다. 점수로 끊는다.
-          min_score: SIMILAR_VECTOR_MIN_SCORE,
-          _source: SEARCH_ITEM_SOURCE_FIELDS,
-          query: {
-            bool: {
-              must: [{ knn: { name_vector: { vector, k: SIMILAR_VECTOR_POOL } } }],
-              filter,
-              must_not: [confidentQuery],
-            },
-          },
-        },
-      });
-      return response.body.hits.hits as any[];
-    } catch (error) {
-      this.logger.warn(
-        `비슷한 상품(벡터) 조회 실패 — 본 목록만 쓴다: ${error instanceof Error ? error.message : error}`,
-      );
-      return [];
-    }
-  }
-
-  /**
    * 키워드 ↔ 상품 색인 대조 **근거** — 자동 "판정"에 쓰지 않는다.
    * 사람이 개발/MD 를 판단할 재료로, (1) 문자열 포함 정확 일치(오타보정·fuzzy 없음 —
    * scripts/ops/search-zero-hit/collect.py 의 index_match 와 같은 절)와 (2) 자모 유사
@@ -617,7 +502,7 @@ export class ProductIndexService implements OnModuleInit {
           },
         });
         lines.push({ index });
-        // 자모 유사 — 비슷한 상품의 자모 오타 절(buildTypoSimilarQuery)과 같은 필드·fuzziness 규칙.
+        // 자모 유사 — 완성형 필드에 오타 허용을 풀면 후보가 폭증하므로 자모로 편 필드에서만 푼다.
         // 너무 짧은 키워드는 편집거리 1도 헐거워서 아예 안 돌린다 (match_none).
         lines.push({
           size: EVIDENCE_SAMPLE_SIZE,

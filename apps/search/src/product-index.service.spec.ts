@@ -2,12 +2,6 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { ProductIndexService } from './product-index.service';
 import { SearchDictionaryService } from './query/search-dictionary.service';
-import {
-  SIMILAR_DEADLINE_MS,
-  SIMILAR_LIMIT,
-  SIMILAR_THRESHOLD,
-  SIMILAR_VECTOR_MIN_SCORE,
-} from './query/similar-query.builder';
 import { OpenSearchService } from './opensearch.service';
 import { EmbeddingService } from './embedding.service';
 import { SpellCorrectionService } from './spell-correction.service';
@@ -845,7 +839,7 @@ describe('ProductIndexService.searchProducts - 0건일 때 고쳐 찾기', () =>
     });
   });
 
-  it('correct=false 면 고쳐 찾지 않고 비슷한 상품도 조회하지 않는다', async () => {
+  it('correct=false 면 고쳐 찾지 않는다 — 입력한 그대로 보겠다고 한 것이다', async () => {
     const { service, client, spell } = await makeService({
       search: routedSearch({ confident: found('테이프'), typo: () => [hit('t')] }),
       spell: () => '테이프',
@@ -862,7 +856,6 @@ describe('ProductIndexService.searchProducts - 0건일 때 고쳐 찾기', () =>
 
     expect(result.pagination.total).toBe(0);
     expect(result.correctedQuery).toBeUndefined();
-    expect(result.similarItems).toBeUndefined();
     expect(spell.suggest).not.toHaveBeenCalled();
     expect(kindsCalled(client)).toEqual(['confident']);
   });
@@ -889,178 +882,34 @@ describe('ProductIndexService.searchProducts - 0건일 때 고쳐 찾기', () =>
   });
 });
 
-describe('ProductIndexService.searchProducts - 비슷한 상품', () => {
-  it(`확실한 결과가 ${SIMILAR_THRESHOLD}건 이상이면 조회하지 않는다`, async () => {
+describe('ProductIndexService.searchProducts - 덤으로 붙이는 결과는 없다', () => {
+  // 닮은 글자·유사도로 찾은 「비슷한 상품」은 무관한 상품이 섞여 뺐다(2026-12-08 실측).
+  // 그 자리는 카테고리 기준 구획으로 다시 설계한다 — 그때까지 검색은 확실한 결과만 준다.
+  it('확실한 결과가 적어도 다른 조회를 보내지 않고 임베딩도 부르지 않는다', async () => {
     const { service, client, embedding } = await makeService({
-      search: routedSearch({ confident: () => hits(SIMILAR_THRESHOLD), typo: () => [hit('t')] }),
-      vector: [0.1],
-    });
-
-    const result = await service.searchProducts({ q: '테이프', sort: 'relevance', page: 1, size: 20 } as any);
-
-    expect(kindsCalled(client)).toEqual(['confident']);
-    expect(embedding.embedQuery).not.toHaveBeenCalled();
-    expect(result.similarItems).toBeUndefined();
-  });
-
-  it('그보다 적으면 따로 조회해 similarItems 로 준다 — 건수에는 넣지 않는다', async () => {
-    const { service } = await makeService({
-      search: routedSearch({ confident: () => hits(19), typo: () => [hit('t1')], knn: () => [hit('k1')] }),
+      search: routedSearch({ confident: () => hits(3), typo: () => [hit('t1')], knn: () => [hit('k1')] }),
       vector: [0.1],
     });
 
     const result = await service.searchProducts({ q: '얼리밤', sort: 'relevance', page: 1, size: 20 } as any);
 
-    expect(result.pagination.total).toBe(19);
-    expect(result.keywordMatchCount).toBe(19);
-    expect(result.items).toHaveLength(19);
-    expect(result.similarItems?.map((item) => item.productId)).toEqual(['t1', 'k1']);
+    expect(kindsCalled(client)).toEqual(['confident']);
+    expect(embedding.embedQuery).not.toHaveBeenCalled();
+    expect(result).not.toHaveProperty('similarItems');
+    expect(result.pagination.total).toBe(3);
   });
 
-  it('0건이고 고쳐 찾기도 실패해도 조회한다', async () => {
-    const { service } = await makeService({
+  it('0건이고 고쳐 찾기도 실패하면 빈 결과만 준다', async () => {
+    const { service, client, embedding } = await makeService({
       search: routedSearch({ knn: () => [hit('k1')] }),
       vector: [0.1],
     });
 
     const result = await service.searchProducts({ q: '바리깡', sort: 'relevance', page: 1, size: 20 } as any);
 
-    expect(result.pagination.total).toBe(0);
-    expect(result.keywordMatchCount).toBe(0);
-    expect(result.similarItems?.map((item) => item.productId)).toEqual(['k1']);
-  });
-
-  it('고쳐 찾았으면 고친 말로 비슷한 상품을 찾는다', async () => {
-    const { service, embedding } = await makeService({
-      search: routedSearch({ confident: (q) => (q === '테이프' ? hits(2) : []) }),
-      vector: [0.1],
-    });
-
-    await service.searchProducts({ q: 'xpdlvm', sort: 'relevance', page: 1, size: 20 } as any);
-
-    expect(embedding.embedQuery).toHaveBeenCalledWith('테이프');
-  });
-
-  it('2페이지에서는 조회하지 않는다', async () => {
-    const { service, client, embedding } = await makeService({
-      search: routedSearch({ confident: () => ({ hits: [], total: 5 }) }),
-      vector: [0.1],
-    });
-
-    await service.searchProducts({ q: '얼리밤', sort: 'relevance', page: 2, size: 20 } as any);
-
-    expect(kindsCalled(client)).toEqual(['confident']);
-    expect(embedding.embedQuery).not.toHaveBeenCalled();
-  });
-
-  it('관련도순이 아니면 조회하지 않고 임베딩도 부르지 않는다', async () => {
-    const { service, client, embedding } = await makeService({
-      search: routedSearch({ confident: () => hits(3) }),
-      vector: [0.1],
-    });
-
-    await service.searchProducts({ q: '얼리밤', sort: 'price_asc', page: 1, size: 20 } as any);
-
-    expect(kindsCalled(client)).toEqual(['confident']);
-    expect(embedding.embedQuery).not.toHaveBeenCalled();
-  });
-
-  it('벡터 조회에 점수 하한이 실리고, 확실한 결과는 빼고 찾는다', async () => {
-    const { service, client } = await makeService({
-      search: routedSearch({ confident: () => hits(3) }),
-      vector: [0.1, 0.2],
-    });
-
-    await service.searchProducts({ q: '얼리밤', sort: 'relevance', page: 1, size: 20 } as any);
-
-    const knnCall = client.search.mock.calls.map(([arg]) => arg.body).find((body) => kindOf(body) === 'knn');
-    expect(knnCall.min_score).toBe(SIMILAR_VECTOR_MIN_SCORE);
-    expect(knnCall.query.bool.must_not).toHaveLength(1);
-    expect(JSON.stringify(knnCall.query.bool.filter)).toContain('"status":"active"');
-  });
-
-  it('자모 오타 조회도 확실한 결과를 빼고 판매 중인 상품만 찾는다', async () => {
-    const { service, client } = await makeService({ search: routedSearch({ confident: () => hits(3) }) });
-
-    await service.searchProducts({ q: '얼리밤', sort: 'relevance', page: 1, size: 20 } as any);
-
-    const typoCall = client.search.mock.calls.map(([arg]) => arg.body).find((body) => kindOf(body) === 'typo');
-    expect(typoCall.size).toBe(SIMILAR_LIMIT);
-    expect(typoCall.query.bool.must_not).toHaveLength(1);
-    expect(JSON.stringify(typoCall.query.bool.filter)).toContain('"status":"active"');
-  });
-
-  it('임베딩이 꺼져 있으면 벡터 조회 없이 자모 오타만 쓴다', async () => {
-    const { service, client } = await makeService({
-      search: routedSearch({ confident: () => hits(3), typo: () => [hit('t1')] }),
-    });
-
-    const result = await service.searchProducts({ q: '얼리밤', sort: 'relevance', page: 1, size: 20 } as any);
-
-    expect(kindsCalled(client)).not.toContain('knn');
-    expect(result.similarItems?.map((item) => item.productId)).toEqual(['t1']);
-  });
-
-  it('임베딩이 실패해도 본 목록과 자모 오타 결과는 나간다', async () => {
-    const { service } = await makeService({
-      search: routedSearch({ confident: () => hits(3), typo: () => [hit('t1')] }),
-      vector: [0.1],
-      embedQuery: jest.fn().mockRejectedValue(new Error('openai down')),
-    });
-
-    const result = await service.searchProducts({ q: '얼리밤', sort: 'relevance', page: 1, size: 20 } as any);
-
-    expect(result.items).toHaveLength(3);
-    expect(result.similarItems?.map((item) => item.productId)).toEqual(['t1']);
-  });
-
-  it('비슷한 상품 조회가 통째로 실패해도 본 목록은 나간다', async () => {
-    const search = jest.fn(async ({ body }: any) => {
-      if (kindOf(body) !== 'confident') throw new Error('similar down');
-      return searchResponse(hits(3));
-    });
-    const { service } = await makeService({ search, vector: [0.1] });
-
-    const result = await service.searchProducts({ q: '얼리밤', sort: 'relevance', page: 1, size: 20 } as any);
-
-    expect(result.items).toHaveLength(3);
-    expect(result.pagination.total).toBe(3);
-    expect(result.similarItems).toBeUndefined();
-  });
-
-  it('비슷한 상품 조회가 오래 걸리면 기다리지 않고 본 목록만 준다', async () => {
-    jest.useFakeTimers();
-    try {
-      const { service } = await makeService({
-        search: routedSearch({ confident: () => hits(3), typo: () => [hit('t1')] }),
-        vector: [0.1],
-        embedQuery: jest.fn(() => new Promise(() => undefined)), // 응답 없는 임베딩 API
-      });
-
-      const pending = service.searchProducts({ q: '얼리밤', sort: 'relevance', page: 1, size: 20 } as any);
-      await jest.advanceTimersByTimeAsync(SIMILAR_DEADLINE_MS + 1);
-      const result = await pending;
-
-      expect(result.items).toHaveLength(3);
-      expect(result.similarItems).toBeUndefined();
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  it('비슷한 상품이 없으면 similarItems 필드가 없다', async () => {
-    const { service } = await makeService({ search: routedSearch({ confident: () => hits(3) }) });
-
-    const result = await service.searchProducts({ q: '얼리밤', sort: 'relevance', page: 1, size: 20 } as any);
-
+    expect(result.items).toEqual([]);
     expect(result).not.toHaveProperty('similarItems');
-  });
-
-  it('1음절 검색어는 자모 오타 조회를 보내지 않는다', async () => {
-    const { service, client } = await makeService({ search: routedSearch({ confident: () => hits(3) }) });
-
-    await service.searchProducts({ q: '솜', sort: 'relevance', page: 1, size: 20 } as any);
-
     expect(kindsCalled(client)).toEqual(['confident']);
+    expect(embedding.embedQuery).not.toHaveBeenCalled();
   });
 });

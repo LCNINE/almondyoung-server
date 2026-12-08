@@ -25,11 +25,9 @@ export interface SearchServicePagination {
 export interface SearchServiceProductsResponse {
   items: SearchServiceProductItem[]
   pagination: SearchServicePagination
-  // 고쳐서 찾았을 때의 그 말 ("tpwp" → "세제", "테잎" → "테이프")
+  // 영타로 친 검색어를 되돌린 결과 ("tpwp" → "세제")
   correctedQuery?: string
   relatedKeywords?: string[]
-  // 닮은 글자·뜻이 가까운 상품. pagination.total 에 들어 있지 않다.
-  similarItems?: SearchServiceProductItem[]
 }
 
 // 급상승 검색어 아이템

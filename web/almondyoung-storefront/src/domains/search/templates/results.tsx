@@ -51,12 +51,11 @@ export function SearchResults({
 
   const currentSort = normalizeSearchSort(searchParams.get("sort"))
   const currentPage = Math.max(1, Number(searchParams.get("page")) || 1)
-  const { items, similarItems, pagination } = searchResult
+  const { items, pagination } = searchResult
   const totalPages = Math.max(1, Math.ceil(pagination.total / pagination.size))
 
   const hasKeyword = keyword.length > 0
   const hasResults = items.length > 0
-  const hasSimilar = similarItems.length > 0
 
   // GA4 향상된 측정의 사이트 검색은 최초 로드 시에만 URL을 보므로 SPA 라우팅 검색이 통째로
   // 누락된다. 검색어당 1회 직접 발생시킨다.
@@ -70,14 +69,13 @@ export function SearchResults({
 
   const handleProductSelect = (
     product: HttpTypes.StoreProduct,
-    index: number,
-    list: "results" | "similar" = "results"
+    index: number
   ) => {
     const { cheapestPrice } = getProductPrice({ product })
 
     trackEvent("select_item", {
-      item_list_id: list === "similar" ? "search_similar" : "search_results",
-      item_list_name: list === "similar" ? "Search Similar" : "Search Results",
+      item_list_id: "search_results",
+      item_list_name: "Search Results",
       search_term: keyword,
       currency: toGaCurrency(cheapestPrice?.currency_code),
       items: [
@@ -86,10 +84,7 @@ export function SearchResults({
           item_name: product.title,
           price: cheapestPrice?.calculated_price_number ?? 0,
           quantity: 1,
-          index:
-            list === "similar"
-              ? index
-              : (currentPage - 1) * pagination.size + index,
+          index: (currentPage - 1) * pagination.size + index,
         },
       ],
     })
@@ -163,56 +158,6 @@ export function SearchResults({
     )
   }
 
-  // 건수에 넣지 않는 덤이다. 본 목록과 같은 카드·같은 그리드로, 제목 한 줄만 달아 가른다.
-  const similarSection = hasSimilar ? (
-    <section className="mb-8">
-      <h2 className="mb-4 text-base font-bold text-gray-900 md:text-lg">
-        {t("similarTitle")}
-      </h2>
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
-        {similarItems.map((product, index) => (
-          <ProductCard
-            key={product.id}
-            product={product}
-            isMembership={isMembership}
-            isMembershipOnly={getIsMembershipOnly(product)}
-            countryCode={countryCode}
-            isWishlisted={wishlistIds.includes(product.id ?? "")}
-            onClick={() => handleProductSelect(product, index, "similar")}
-          />
-        ))}
-      </div>
-    </section>
-  ) : null
-
-  const resultHeader = (
-    <div className="mb-6">
-      <h1 className="mb-2 text-xl font-bold text-gray-900 md:text-2xl">
-        <span className="text-olive-600">{t("title", { keyword })}</span>
-      </h1>
-      <p className="text-sm text-gray-500">
-        {t.rich("totalCount", {
-          count: pagination.total.toLocaleString(),
-          strong: (chunks) => (
-            <span className="font-semibold text-gray-700">{chunks}</span>
-          ),
-        })}
-      </p>
-    </div>
-  )
-
-  // 찾는 말로는 0개지만 비슷한 상품은 있다 — 빈 화면 대신 0개라고 밝히고 구획을 보여 준다.
-  if (!hasResults && hasSimilar) {
-    return (
-      <div className="flex flex-col">
-        {brandBanner}
-        {correctionNotice}
-        {resultHeader}
-        {similarSection}
-      </div>
-    )
-  }
-
   if (!hasResults) {
     return (
       <div className="flex flex-col">
@@ -227,7 +172,19 @@ export function SearchResults({
     <div className="flex flex-col">
       {brandBanner}
       {correctionNotice}
-      {resultHeader}
+      <div className="mb-6">
+        <h1 className="mb-2 text-xl font-bold text-gray-900 md:text-2xl">
+          <span className="text-olive-600">{t("title", { keyword })}</span>
+        </h1>
+        <p className="text-sm text-gray-500">
+          {t.rich("totalCount", {
+            count: pagination.total.toLocaleString(),
+            strong: (chunks) => (
+              <span className="font-semibold text-gray-700">{chunks}</span>
+            ),
+          })}
+        </p>
+      </div>
 
       <div className="mb-4 flex items-center justify-between gap-4">
         <div className="min-w-0 flex-1">
@@ -258,8 +215,6 @@ export function SearchResults({
           ))}
         </div>
       </section>
-
-      {similarSection}
 
       <SharedPagination
         currentPage={currentPage}

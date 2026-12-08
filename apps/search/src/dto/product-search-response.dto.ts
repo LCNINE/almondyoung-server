@@ -35,6 +35,4 @@ export class ProductSearchResponseDto {
   keywordMatchCount?: number;
   // 오타 교정으로 찾았을 때 고친 말의 건수.
   correctedMatchCount?: number;
-  // 닮은 글자·뜻이 가까운 상품. 건수에 넣지 않는다. 없으면 필드 자체가 없다.
-  similarItems?: ProductSearchItemDto[];
 }

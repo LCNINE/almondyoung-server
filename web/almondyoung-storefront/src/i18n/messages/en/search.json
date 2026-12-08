@@ -36,8 +36,7 @@
     "loadFail": "[SearchContainer] search failed:",
     "correctedTitle": "Showing results for <strong>{corrected}</strong>.",
     "searchOriginal": "Search instead for <link>{original}</link>?",
-    "relatedTitle": "Related searches",
-    "similarTitle": "Similar products"
+    "relatedTitle": "Related searches"
   },
   "sort": {
     "relevance": "Almondyoung ranking",
