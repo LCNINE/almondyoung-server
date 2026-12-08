@@ -3,6 +3,11 @@ import { sdk } from "@/lib/config/medusa"
 import { siteConfig } from "@/lib/config/site"
 import { MetadataRoute } from "next"
 import { listOpeningAreas, openingPath } from "@/lib/beautytop/opening-areas"
+import {
+  indexCategoryVisibility,
+  isPublicCategoryBranch,
+} from "@/lib/utils/category-visibility"
+import type { HttpTypes } from "@medusajs/types"
 
 // 검색엔진용 전체 URL 목록. countryCode 기본 region(kr) 기준.
 // medusa store API 를 직접 호출한다 (listProducts/getRegion 래퍼는 cookies 에 의존해
@@ -56,13 +61,19 @@ async function getProductItems(): Promise<SitemapItem[]> {
 async function getCategoryItems(): Promise<SitemapItem[]> {
   // /store/product-categories 는 전체 카테고리를 flat 으로 반환(현재 329개 < limit).
   const { product_categories } = await sdk.client.fetch<{
-    product_categories: { handle?: string; updated_at?: string }[]
+    product_categories: HttpTypes.StoreProductCategory[]
   }>("/store/product-categories", {
-    query: { limit: 1000, fields: "handle,updated_at" },
+    query: {
+      limit: 1000,
+      fields: "id,handle,updated_at,metadata,parent_category_id",
+    },
   })
 
+  const byId = indexCategoryVisibility(product_categories)
+
   return product_categories
-    .filter((c): c is { handle: string; updated_at?: string } =>
+    .filter((c) => Boolean(c.id) && isPublicCategoryBranch(c.id, byId))
+    .filter((c): c is HttpTypes.StoreProductCategory & { handle: string } =>
       Boolean(c.handle)
     )
     .map((c) => ({ handle: c.handle, updatedAt: c.updated_at }))
