@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import {
+  fireEvent,
   cleanup,
   render,
   screen,
@@ -247,9 +248,14 @@ const openAddPanel = async () => {
   await userEvent.click(screen.getByRole('button', { name: '상자 추가' }));
 };
 
+/** 넘기기·빼기는 줄의 ⋯ 메뉴 안에 있다 */
+const openRowMenu = (row: HTMLElement = document.body) =>
+  fireEvent.click(within(row).getByRole('button', { name: '더 할 일' }));
+
 const openHandoff = async (button: string) => {
   const user = userEvent.setup();
   renderDrawer();
+  openRowMenu();
   await user.click(screen.getByRole('button', { name: button }));
   return { user, dialog: await screen.findByRole('dialog', { name: button }) };
 };
@@ -288,8 +294,10 @@ it('맡은 작업자를 이름으로 보이고, 시간이 지났으면 이름 �
   const rows = screen.getAllByRole('row');
 
   expect(within(rows[1]).getByText('김하나')).toBeTruthy();
-  expect(within(rows[2]).getByText('김하나 (놓음)')).toBeTruthy();
-  expect(within(rows[2]).getByText('이두리 (시간 지남)')).toBeTruthy();
+  expect(within(rows[2]).getByText('김하나')).toBeTruthy();
+  expect(within(rows[2]).getByText('이두리')).toBeTruthy();
+  expect(within(rows[2]).getByText('응답 없음')).toBeTruthy();
+  expect(within(rows[2]).queryByText(/놓음|시간 지남/)).toBeNull();
 });
 
 it('직원 목록을 볼 수 없으면 맡은 상태만 보인다', () => {
@@ -507,6 +515,7 @@ it('넘기기 창을 연 사이 상자가 피킹을 마치면 창을 닫고, 다
   });
   const user = userEvent.setup();
   const { rerender } = renderDrawer();
+  openRowMenu();
   await user.click(screen.getByRole('button', { name: '피킹 넘기기' }));
   const dialog = await screen.findByRole('dialog', { name: '피킹 넘기기' });
 
@@ -742,8 +751,23 @@ describe('배치 상세 머리·단계 칸·상자 표·현장 바구니', () =>
     const row = screen.getAllByRole('row')[1];
     expect(within(row).getByText('3')).toBeTruthy();
     expect(within(row).getByText('5807-2214-3301')).toBeTruthy();
-    expect(within(row).getByText('-')).toBeTruthy();
+    expect(within(row).getAllByRole('cell').at(-1)?.textContent).toBe('-');
     expect(screen.queryByText('끝난 상자라 할 작업이 없어요')).toBeNull();
+  });
+
+  it('손봐야 할 상자가 위로 오게 복구 필요·피킹 중·대기·완료·빠짐 순으로 줄을 세운다', () => {
+    mockBatch = batchWith([
+      workItem({ id: 'a', status: 'completed', displayOrderNo: 'A-1' }),
+      workItem({ id: 'b', status: 'excluded', exclusionReason: '잘못 넣음', displayOrderNo: 'A-2' }),
+      workItem({ id: 'c', status: 'queued', displayOrderNo: 'A-3' }),
+      workItem({ id: 'd', status: 'picking', displayOrderNo: 'A-4' }),
+      workItem({ id: 'e', status: 'short_pick_recovery', recoveryReason: '재고 모자람', displayOrderNo: 'A-5' }),
+    ]);
+    renderDrawer();
+
+    expect(
+      screen.getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0].textContent)
+    ).toEqual(['A-5', 'A-4', 'A-3', 'A-1', 'A-2']);
   });
 
   it('단계 칸을 누르면 그 상태 상자만 남는다', async () => {
@@ -903,16 +927,16 @@ describe('취소를 기다리는 상자', () => {
     expect(within(row).queryByRole('button')).toBeNull();
   });
 
-  it('그 밖의 상자의 «배치에서 빼기»는 그대로 빨간 단추다', () => {
+  it('그 밖의 상자는 넘기기와 빨간 글씨 «배치에서 빼기»를 줄의 ⋯ 안에 둔다', () => {
     renderDrawer();
     const row = screen.getAllByRole('row')[1];
 
+    expect(within(row).queryByRole('button', { name: '배치에서 빼기' })).toBeNull();
+    openRowMenu(row);
+    expect(screen.getByRole('button', { name: '피킹 넘기기' })).toBeTruthy();
     expect(
-      within(row).getByRole('button', { name: '피킹 넘기기' })
-    ).toBeTruthy();
-    expect(
-      within(row).getByRole('button', { name: '배치에서 빼기' }).className
-    ).toContain('bg-destructive');
+      screen.getByRole('button', { name: '배치에서 빼기' }).className
+    ).toContain('text-red-600');
   });
 
   it.each([
@@ -923,6 +947,7 @@ describe('취소를 기다리는 상자', () => {
     const user = userEvent.setup();
     renderDrawer();
 
+    if (!pending) openRowMenu();
     await user.click(screen.getByRole('button', { name: '배치에서 빼기' }));
     await user.click(screen.getByRole('button', { name: '빼기' }));
 
@@ -989,9 +1014,8 @@ describe('물류앱에서 막힌 상자', () => {
     expect(
       within(row).getByText(/이 줄의 «넘기기»로 담당을 바꿔 주세요/)
     ).toBeTruthy();
-    expect(
-      within(row).getByRole('button', { name: '피킹 넘기기' })
-    ).toBeTruthy();
+    openRowMenu(row);
+    expect(screen.getByRole('button', { name: '피킹 넘기기' })).toBeTruthy();
     unmount();
 
     mockCanHandoff = false;
@@ -1170,6 +1194,7 @@ describe('물류앱에서 막힌 상자', () => {
         onOpenChange={() => undefined}
       />
     );
+    openRowMenu();
     await user.click(screen.getByRole('button', { name: '피킹 넘기기' }));
     const dialog = await screen.findByRole('dialog', { name: '피킹 넘기기' });
     expect(
