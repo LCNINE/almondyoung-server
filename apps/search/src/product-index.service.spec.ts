@@ -986,3 +986,67 @@ describe('ProductIndexService.searchProducts - 덤으로 붙이는 결과는 없
     expect(embedding.embedQuery).not.toHaveBeenCalled();
   });
 });
+
+describe('ProductIndexService.previewTerms', () => {
+  const twelveHits = () => ({
+    hits: Array.from({ length: 6 }, (_, i) => hit(`n${i}`, `이름${i + 1}`)),
+    total: 12,
+  });
+  const byTerm = (q: string) => (q === '쌍꺼풀 테이프' ? twelveHits() : []);
+
+  it('낱말마다 건수와 상품명 다섯 개까지를 돌려준다', async () => {
+    const { service } = await makeService({ search: routedSearch({ confident: byTerm }) });
+
+    expect(await service.previewTerms(['쌍테', '쌍꺼풀 테이프'])).toEqual([
+      { term: '쌍테', count: 0, names: [] },
+      { term: '쌍꺼풀 테이프', count: 12, names: ['이름1', '이름2', '이름3', '이름4', '이름5'] },
+    ]);
+  });
+
+  it('사전으로 풀지 않고 띄어 읽지도 않는다', async () => {
+    const { service, dictionary, spell, client } = await makeService({ search: routedSearch({ confident: byTerm }) });
+    const expand = jest.spyOn(dictionary, 'expand');
+
+    await service.previewTerms(['알콜']);
+
+    expect(expand).not.toHaveBeenCalled();
+    expect(spell.segment).not.toHaveBeenCalled();
+    expect(client.search).toHaveBeenCalledTimes(1);
+  });
+
+  it('낱말을 다듬어 받은 순서대로 돌려준다', async () => {
+    const { service } = await makeService({ search: routedSearch({ confident: byTerm }) });
+
+    const rows = await service.previewTerms(['  쌍꺼풀 테이프 ', '쌍테']);
+
+    expect(rows.map((row) => row.term)).toEqual(['쌍꺼풀 테이프', '쌍테']);
+  });
+
+  it('낱말이 카테고리 이름과 같으면 실제 검색처럼 그 이름의 정확 일치가 들어간다', async () => {
+    const { service, client } = await makeService({
+      search: routedSearch({ confident: () => hits(2) }),
+      categoryNames: (keyword) => (keyword === '펌제' ? ['펌제'] : []),
+    });
+
+    await service.previewTerms(['펌제']);
+
+    expect(JSON.stringify(client.search.mock.calls[0][0].body.query)).toContain('"category_names.keyword":["펌제"]');
+  });
+
+  it('검색 기록을 남기지 않는다 — 상품 색인 읽기 말고는 나가지 않는다', async () => {
+    const { service, client } = await makeService({ search: routedSearch({ confident: byTerm }) });
+    const msearch = jest.fn().mockResolvedValue({ body: { responses: [] } });
+    const writes = { index: jest.fn(), bulk: jest.fn() };
+    Object.assign(client, { msearch, ...writes });
+
+    await service.previewTerms(['알콜', '쌍꺼풀 테이프']);
+
+    expect(client.search.mock.calls.length).toBeGreaterThan(0);
+    for (const [arg] of client.search.mock.calls) expect(arg.index).toBe('search_products');
+    expect(msearch).not.toHaveBeenCalled();
+    expect(writes.index).not.toHaveBeenCalled();
+    expect(writes.bulk).not.toHaveBeenCalled();
+    expect(client.update).not.toHaveBeenCalled();
+    expect(client.delete).not.toHaveBeenCalled();
+  });
+});

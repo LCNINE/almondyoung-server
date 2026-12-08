@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { SearchDictionaryEntry } from '../db/schema';
-import { DictionaryEntryDto, UpsertDictionaryEntryDto } from '../dto/admin-dictionary.dto';
+import { DictionaryEntryDto, DictionaryPreviewRowDto, UpsertDictionaryEntryDto } from '../dto/admin-dictionary.dto';
 import { SearchDictionaryManager } from './search-dictionary.manager';
 import { SearchDictionaryReader } from './search-dictionary.reader';
 
@@ -25,6 +25,10 @@ export class SearchDictionaryAdminService {
 
   async list(status?: SearchDictionaryEntry['status']): Promise<DictionaryEntryDto[]> {
     return (await this.reader.list(status)).map(toDto);
+  }
+
+  preview(terms: string[]): Promise<DictionaryPreviewRowDto[]> {
+    return this.reader.preview(terms);
   }
 
   async create(dto: UpsertDictionaryEntryDto, actorId: string): Promise<DictionaryEntryDto> {

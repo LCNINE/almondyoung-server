@@ -51,6 +51,8 @@ const JAMO_TYPO_MIN_LENGTH = 2;
 const JAMO_FUZZY2_MIN_LENGTH = 5;
 // 깊은 페이지를 무한정 열어 주지 않는다. 건수도 여기서 막는다.
 const RESULT_WINDOW_LIMIT = 5000;
+// 사전 등록 전 미리보기가 낱말마다 보여 주는 상품명 수.
+const PREVIEW_SAMPLE_SIZE = 5;
 // 검색어의 낱말마다 분석 요청과 절이 늘어난다. 공개 엔드포인트라 긴 글을 붙여 넣는 요청 하나가
 // 노드 한 대에 수백 번을 보내지 않게 막는다. 사람이 치는 검색어는 이 안에 든다.
 const MAX_QUERY_WORDS = 10;
@@ -366,21 +368,7 @@ export class ProductIndexService implements OnModuleInit {
     size: number,
   ): Promise<ConfidentPage> {
     const { alternatives, sameWordsCount } = this.alternativesOf(keyword);
-    const noriByAlternative = new Map<string, NoriTokens>();
-    await Promise.all(
-      alternatives.map(async (alternative) => {
-        noriByAlternative.set(alternative, await this.analyzeWords(alternative));
-      }),
-    );
-
-    // 대안이 카테고리 이름과 통째로 같으면 그 카테고리의 상품을 분석기를 거치지 않고 찾는다.
-    const categoryNamesByAlternative = new Map<string, string[]>();
-    for (const alternative of alternatives) {
-      const names = this.categoryNameIndexService.resolve(alternative);
-      if (names.length > 0) categoryNamesByAlternative.set(alternative, names);
-    }
-
-    const textQuery = buildConfidentQuery(alternatives, noriByAlternative, sameWordsCount, categoryNamesByAlternative);
+    const textQuery = await this.buildConfidentClause(alternatives, sameWordsCount);
     const boolQuery = { bool: { must: [textQuery], filter: this.buildFilterClauses(query) } };
     // 창 밖의 페이지는 문서를 가져오지 않고 건수만 센다 — 저장소가 거절(=500)하게 두지 않는다.
     const outOfWindow = from + size > RESULT_WINDOW_LIMIT;
@@ -399,6 +387,61 @@ export class ProductIndexService implements OnModuleInit {
       total: Math.min(RESULT_WINDOW_LIMIT, this.extractTotal(response.body.hits.total)),
       textQuery,
     };
+  }
+
+  /** 대안 목록을 확실한 결과 절 하나로 만든다. 실제 검색과 등록 전 미리보기가 같은 절을 쓰게 여기 한 곳에 둔다. */
+  private async buildConfidentClause(
+    alternatives: string[],
+    sameWordsCount: number,
+  ): Promise<Record<string, unknown>> {
+    const noriByAlternative = new Map<string, NoriTokens>();
+    await Promise.all(
+      alternatives.map(async (alternative) => {
+        noriByAlternative.set(alternative, await this.analyzeWords(alternative));
+      }),
+    );
+
+    // 대안이 카테고리 이름과 통째로 같으면 그 카테고리의 상품을 분석기를 거치지 않고 찾는다.
+    const categoryNamesByAlternative = new Map<string, string[]>();
+    for (const alternative of alternatives) {
+      const names = this.categoryNameIndexService.resolve(alternative);
+      if (names.length > 0) categoryNamesByAlternative.set(alternative, names);
+    }
+
+    return buildConfidentQuery(alternatives, noriByAlternative, sameWordsCount, categoryNamesByAlternative);
+  }
+
+  /**
+   * 사전에 등록하기 전에 «그 말 하나로» 몇 건이 어떤 상품으로 나오는지 본다. 사전으로 풀지도,
+   * 띄어 읽지도, 고쳐 찾지도 않는다 — 사전이 푼 말은 실제 검색에서도 다시 풀리지 않는다.
+   * 필터는 조건 없는 비회원 검색과 같아 손님이 보게 될 건수다. 검색 통계는 이 경로를 거치지 않는다.
+   */
+  async previewTerms(terms: string[]): Promise<Array<{ term: string; count: number; names: string[] }>> {
+    const index = this.openSearchService.getProductsIndex();
+    await this.ensureProductsIndex();
+    // 기다리지 않는다 — 카테고리 이름 일치도 실제 검색과 같은 목록을 본다.
+    void this.categoryNameIndexService.refreshIfStale().catch(() => undefined);
+
+    return Promise.all(
+      terms.map(async (raw) => {
+        const term = raw.trim();
+        const textQuery = await this.buildConfidentClause([term], 1);
+        const query = new ProductSearchQueryDto();
+        query.q = term;
+        const response = await this.executeSearch({
+          index,
+          query: { bool: { must: [textQuery], filter: this.buildFilterClauses(query) } },
+          sort: [{ _score: 'desc' }],
+          from: 0,
+          size: PREVIEW_SAMPLE_SIZE,
+        });
+        return {
+          term,
+          count: Math.min(RESULT_WINDOW_LIMIT, this.extractTotal(response.body.hits.total)),
+          names: extractHitNames(response.body).slice(0, PREVIEW_SAMPLE_SIZE),
+        };
+      }),
+    );
   }
 
   /**

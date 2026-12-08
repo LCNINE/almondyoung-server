@@ -1,5 +1,6 @@
 import type { SearchDictionaryEntry } from '../db/schema';
-import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export const DICTIONARY_KINDS = ['one_way', 'group'] as const;
 export const DICTIONARY_STATUSES = ['candidate', 'active', 'rejected'] as const;
@@ -42,4 +43,21 @@ export class DictionaryEntryDto {
   evidenceCount: number | null;
   memo: string | null;
   updatedAt: string;
+}
+
+export class PreviewDictionaryQueryDto {
+  // ?terms=a 한 개만 와도 배열로 받는다.
+  @Transform(({ value }) => (Array.isArray(value) ? value : [value]))
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(7)
+  @IsString({ each: true })
+  @MaxLength(50, { each: true })
+  terms: string[];
+}
+
+export class DictionaryPreviewRowDto {
+  term: string;
+  count: number;
+  names: string[];
 }

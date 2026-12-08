@@ -560,25 +560,31 @@ const IDOR_REVIEWED: Record<string, { verdict: Verdict; evidence: string; predic
   },
   'search GET /search/admin/dictionary': {
     verdict: 'N/A',
-    evidence: 'apps/search/src/dictionary/admin-dictionary.controller.ts:19',
+    evidence: 'apps/search/src/dictionary/admin-dictionary.controller.ts:25',
     predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
     note: '관리자 검색 사전 목록 — 전사 운영 데이터라 사용자 소유 리소스가 아니다. 컨트롤러 클래스에 JwtAuthGuard + PermissionGuard(권한 키로 판정).',
   },
+  'search GET /search/admin/dictionary/preview': {
+    verdict: 'N/A',
+    evidence: 'apps/search/src/dictionary/admin-dictionary.controller.ts:25',
+    predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
+    note: '관리자 검색 사전 등록 전 미리보기 — 쿼리는 찾아 볼 말뿐이고 응답은 손님이 보는 검색 결과의 건수·상품명이라 사용자 소유 리소스가 아니다. 컨트롤러 클래스에 JwtAuthGuard + PermissionGuard(권한 키로 판정).',
+  },
   'search POST /search/admin/dictionary': {
     verdict: 'N/A',
-    evidence: 'apps/search/src/dictionary/admin-dictionary.controller.ts:19',
+    evidence: 'apps/search/src/dictionary/admin-dictionary.controller.ts:25',
     predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
     note: '관리자 검색 사전 등록 — 전사 운영 데이터라 소유권 개념이 없다. 행위자 id 는 토큰의 userId 만 기록한다. 컨트롤러 클래스에 JwtAuthGuard + PermissionGuard(권한 키로 판정).',
   },
   'search PATCH /search/admin/dictionary/:id': {
     verdict: 'N/A',
-    evidence: 'apps/search/src/dictionary/admin-dictionary.controller.ts:19',
+    evidence: 'apps/search/src/dictionary/admin-dictionary.controller.ts:25',
     predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
     note: '관리자 검색 사전 수정 — 검색 사전은 전사 운영 데이터라 :id 에 소유권 개념이 없어 IDOR 대상 아님. 컨트롤러 클래스에 JwtAuthGuard + PermissionGuard(권한 키로 판정).',
   },
   'search DELETE /search/admin/dictionary/:id': {
     verdict: 'N/A',
-    evidence: 'apps/search/src/dictionary/admin-dictionary.controller.ts:19',
+    evidence: 'apps/search/src/dictionary/admin-dictionary.controller.ts:25',
     predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
     note: '관리자 검색 사전 삭제 — 검색 사전은 전사 운영 데이터라 :id 에 소유권 개념이 없어 IDOR 대상 아님. 컨트롤러 클래스에 JwtAuthGuard + PermissionGuard(권한 키로 판정).',
   },
@@ -1828,15 +1834,15 @@ const keyOf = (r: AuditRow): string => `${r.app} ${r.verb} ${r.route}`;
 describe('IDOR 검사 대상 집합', () => {
   it('감사 스크립트가 idorTarget 을 내보낸다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(targets).toHaveLength(297);
+    expect(targets).toHaveLength(298);
   });
 
   // search 와 analytics 가 둘 다 `GET /health` 이고, user-service 와 file-service 가 둘 다
   // `POST /files/upload` 다. `<VERB> <route>` 로 키를 만들면 그만큼 뭉개지고 스냅샷이 조용히 잃는다.
   it('키에 app 이 들어가야 충돌하지 않는다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(new Set(targets.map(keyOf)).size).toBe(297);
-    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(295);
+    expect(new Set(targets.map(keyOf)).size).toBe(298);
+    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(296);
   });
 
   it('감사 스크립트의 대상 집합과 명단이 정확히 일치한다', () => {
