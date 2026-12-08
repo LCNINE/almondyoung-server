@@ -32,5 +32,8 @@
     "21_25": "21–25 pyeong",
     "26_30": "26–30 pyeong",
     "OVER_30": "Over 30 pyeong"
-  }
+  },
+  "filterTitle": "Filters",
+  "clearAll": "Clear all",
+  "count": "<strong>{count}</strong> spaces"
 }

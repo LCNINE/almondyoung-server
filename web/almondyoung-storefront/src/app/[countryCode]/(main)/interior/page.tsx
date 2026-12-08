@@ -67,7 +67,9 @@ function FilterLink({
       className={className}
     >
       {option.label}
-      <span className="ml-auto pl-2 text-[12px] opacity-60">{option.count}</span>
+      <span className="ml-auto pl-2 text-[12px] opacity-60">
+        {option.count}
+      </span>
     </LocalizedClientLink>
   )
 }
@@ -122,19 +124,50 @@ export default async function InteriorPage({ searchParams }: PageProps) {
     }
   })
 
-  const sideItem = (option: FilterOption) => (
-    <li key={option.key}>
-      <FilterLink
-        option={option}
-        className={cn(
-          "flex min-h-10 items-center rounded-lg px-3 text-[14px] transition-colors",
-          option.active
-            ? "bg-foreground text-background font-bold"
-            : "text-foreground hover:bg-muted"
-        )}
-      />
-    </li>
-  )
+  const sideItem = (option: FilterOption) => {
+    const none = option.count === 0 && !option.active
+
+    return (
+      <li key={option.key}>
+        <LocalizedClientLink
+          href={option.href}
+          scroll={false}
+          aria-current={option.active ? "page" : undefined}
+          className={cn(
+            "flex h-9 items-center gap-2.5 text-[14px] hover:underline",
+            option.active
+              ? "text-foreground font-bold"
+              : none
+                ? "text-[#b0b3ba]"
+                : "text-ink"
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              "bg-background size-[18px] shrink-0 rounded-full",
+              option.active
+                ? "border-primary border-[6px]"
+                : "border-border border-[1.5px]"
+            )}
+          />
+          {option.label}
+          <span
+            className={cn(
+              "ml-auto pl-2 text-[13px]",
+              option.active
+                ? "text-ink font-medium"
+                : none
+                  ? "font-normal text-[#b0b3ba]"
+                  : "text-muted-foreground font-normal"
+            )}
+          >
+            {option.count}
+          </span>
+        </LocalizedClientLink>
+      </li>
+    )
+  }
   const chip = (option: FilterOption) => (
     <FilterLink
       key={option.key}
@@ -166,14 +199,27 @@ export default async function InteriorPage({ searchParams }: PageProps) {
       ) : (
         <div className="md:grid md:grid-cols-[200px_minmax(0,1fr)] md:items-start md:gap-8">
           <nav className="hidden md:sticky md:top-6 md:block">
-            <ul>{sideItem(allOption)}</ul>
-            <p className="text-muted-foreground mt-5 mb-1 px-3 text-[12px] font-bold">
+            <div className="border-border-muted flex items-baseline border-b pb-3">
+              <p className="text-foreground text-[16px] font-bold">
+                {t("filterTitle")}
+              </p>
+              {picked && (
+                <LocalizedClientLink
+                  href={toHref({})}
+                  scroll={false}
+                  className="text-ink ml-auto text-[13px] underline"
+                >
+                  {t("clearAll")}
+                </LocalizedClientLink>
+              )}
+            </div>
+            <p className="text-muted-foreground mt-5 mb-1 text-[13px] font-bold">
               {t("filterLabel")}
             </p>
             <ul aria-label={t("filterLabel")}>
               {categoryOptions.map(sideItem)}
             </ul>
-            <p className="text-muted-foreground mt-5 mb-1 px-3 text-[12px] font-bold">
+            <p className="text-muted-foreground mt-5 mb-1 text-[13px] font-bold">
               {t("areaLabel")}
             </p>
             <ul aria-label={t("areaLabel")}>{areaOptions.map(sideItem)}</ul>
@@ -194,6 +240,17 @@ export default async function InteriorPage({ searchParams }: PageProps) {
                 {areaOptions.map(chip)}
               </nav>
             </div>
+
+            {tours.length > 0 && (
+              <p className="text-ink mb-4 text-[14px]">
+                {t.rich("count", {
+                  count: tours.length,
+                  strong: (chunks) => (
+                    <strong className="text-foreground">{chunks}</strong>
+                  ),
+                })}
+              </p>
+            )}
 
             {tours.length > 0 ? (
               <ul className="grid grid-cols-2 gap-3 md:gap-5 xl:grid-cols-3">

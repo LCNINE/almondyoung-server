@@ -32,5 +32,8 @@
     "21_25": "21〜25坪",
     "26_30": "26〜30坪",
     "OVER_30": "30坪超"
-  }
+  },
+  "filterTitle": "条件",
+  "clearAll": "すべてクリア",
+  "count": "<strong>{count}</strong>店舗"
 }
