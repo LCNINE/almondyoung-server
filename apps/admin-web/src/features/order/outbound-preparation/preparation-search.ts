@@ -1,6 +1,8 @@
 import { subDays } from 'date-fns';
 import { toLocalDateString } from '@/lib/utils/date';
 import type { OutboundPreparationSearch } from '@/lib/types/dto/fulfillment';
+import { setPreparationParams } from '@/features/order/history/utils/preparation-condition';
+import type { PreparationView } from './preparation-model';
 
 export const PREPARATION_PERIODS = [
   { key: '3m', label: '3개월', days: 89 },
@@ -113,24 +115,25 @@ export function beforeRangeText(form: PreparationSearchForm): string {
     : `${form.orderedFrom}보다 앞선`;
 }
 
-// 시작일을 푼 검색을 주문내역으로 옮길 때의 시작일. 주문내역은 기간 양끝이 있어야 그 기간으로 연다
-const OPEN_START = '2000-01-01';
-
-// 같은 주문일자·판매처로 연 주문내역 목록. 주문내역은 상자 분류(완전출고 등)로 거르지 못한다.
-// 구분은 전체로 연다 — 기본값(주문 미확정)은 확정된 주문을 빼서 송장을 기다리는 주문이 빠진다
+// 표 한 줄의 상자에 든 주문만 보이는 주문내역. 분류는 서버가 이 화면과 같은 검색으로 다시 한다
 export function orderHistoryHref(
-  search: OutboundPreparationSearch,
-  today: Date = new Date()
+  warehouseId: string,
+  row: PreparationView,
+  count: number,
+  search: OutboundPreparationSearch
 ): string {
-  const params = new URLSearchParams({
-    from: search.orderedFrom ?? OPEN_START,
-    to: search.orderedTo ?? toLocalDateString(today),
-    type: 'all',
-  });
+  const params = new URLSearchParams();
 
-  if (search.channels?.length) {
-    params.set('channels', search.channels.join(','));
-  }
+  setPreparationParams(params, {
+    warehouseId,
+    row,
+    count,
+    orderedFrom: search.orderedFrom,
+    orderedTo: search.orderedTo,
+    channels: search.channels ?? [],
+    holders: search.holders ?? [],
+    kind: search.kind,
+  });
 
   return `/order/history?${params.toString()}`;
 }

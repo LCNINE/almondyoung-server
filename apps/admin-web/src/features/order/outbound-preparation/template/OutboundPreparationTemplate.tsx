@@ -893,9 +893,14 @@ function PreparationWarehouse({
                 {activeBucket === 'all' && (
                   <AllBoxesList
                     summary={summary.data}
-                    historyHref={
-                      kind === 'general' ? orderHistoryHref(search) : undefined
-                    }
+                    historyHref={orderHistoryHref(
+                      warehouseId,
+                      'all',
+                      summary.data.buckets
+                        .filter((entry) => PRINT_VIEWS.has(entry.bucket))
+                        .reduce((total, entry) => total + entry.count, 0),
+                      search
+                    )}
                   />
                 )}
                 {bucket && (
@@ -909,11 +914,12 @@ function PreparationWarehouse({
                     onMerge={setSheetShipmentId}
                     canPrepare={canPrepare}
                     onPrepareSeparately={() => prepare('mergeable')}
-                    historyHref={
-                      kind === 'general' && PRINT_VIEWS.has(bucket.bucket)
-                        ? orderHistoryHref(search)
-                        : undefined
-                    }
+                    historyHref={orderHistoryHref(
+                      warehouseId,
+                      bucket.bucket,
+                      bucket.count,
+                      search
+                    )}
                   />
                 )}
                 {summary.data.dateCounts && (

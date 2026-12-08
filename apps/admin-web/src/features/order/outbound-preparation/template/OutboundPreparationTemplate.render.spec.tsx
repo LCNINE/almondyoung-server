@@ -520,53 +520,71 @@ describe('OutboundPreparationTemplate', () => {
     );
   });
 
-  it('송장 출력 대상 내역에서 같은 주문일자·판매처의 주문내역을 새 탭으로 연다', async () => {
+  it('모든 줄의 내역에서 그 줄의 상자에 든 주문만 주문내역 새 탭으로 연다', async () => {
+    // 장수는 불러온 상자 수가 아니라 분류의 전체 장수다
+    mockSummary = {
+      ...mockSummary,
+      buckets: mockSummary.buckets.map((bucket) =>
+        bucket.bucket === 'ready'
+          ? { ...bucket, count: 240 }
+          : bucket.bucket === 'unavailable'
+            ? { ...bucket, count: 6 }
+            : bucket
+      ),
+    };
     render(<OutboundPreparationTemplate />);
 
-    await userEvent.click(
-      row('완전출고').getByRole('button', { name: '내역보기' })
-    );
+    const historyOf = (region: string) => {
+      const link = within(
+        screen.getByRole('region', { name: region })
+      ).getByRole('link', { name: /주문내역에서 보기/ });
+      const href = link.getAttribute('href') ?? '';
 
-    const link = within(
-      screen.getByRole('region', { name: '완전출고 내역' })
-    ).getByRole('link', { name: /주문내역에서 보기/ });
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(href.startsWith('/order/history?')).toBe(true);
 
-    expect(link.getAttribute('href')).toBe(
-      `/order/history?from=${DEFAULT_SEARCH.orderedFrom}&to=${DEFAULT_SEARCH.orderedTo}&type=all`
-    );
-    expect(link.getAttribute('target')).toBe('_blank');
+      return Object.fromEntries(new URLSearchParams(href.split('?')[1]));
+    };
+    const search = {
+      boxWarehouse: 'w1',
+      boxFrom: DEFAULT_SEARCH.orderedFrom,
+      boxTo: DEFAULT_SEARCH.orderedTo,
+    };
+
+    for (const [label, rowKey, count] of [
+      ['완전출고', 'ready', '240'],
+      ['합칠 주문 있음', 'mergeable', '4'],
+    ] as const) {
+      await userEvent.click(
+        row(label).getByRole('button', { name: '내역보기' })
+      );
+
+      expect(historyOf(`${label} 내역`)).toMatchObject({
+        ...search,
+        boxRow: rowKey,
+        boxKind: 'general',
+        boxCount: count,
+      });
+    }
 
     await userEvent.click(totalRow().getByRole('button', { name: '내역보기' }));
 
-    expect(
-      within(screen.getByRole('region', { name: '전체 내역' })).getByRole(
-        'link',
-        { name: /주문내역에서 보기/ }
-      )
-    ).toBeTruthy();
+    expect(historyOf('전체 내역')).toMatchObject({
+      ...search,
+      boxRow: 'all',
+      boxCount: String(240 + 33 + 6),
+    });
 
-    await userEvent.click(
-      row('합칠 주문 있음').getByRole('button', { name: '내역보기' })
-    );
-
-    expect(
-      within(
-        screen.getByRole('region', { name: '합칠 주문 있음 내역' })
-      ).queryByRole('link', { name: /주문내역에서 보기/ })
-    ).toBeNull();
-
-    // 별도인쇄건은 보낼 것을 더한 날로 걸러 주문내역과 기간이 맞지 않는다
     await userEvent.click(screen.getByRole('tab', { name: '별도인쇄건' }));
     await userEvent.click(
       row('완전출고').getByRole('button', { name: '내역보기' })
     );
 
-    expect(
-      within(screen.getByRole('region', { name: '완전출고 내역' })).queryByRole(
-        'link',
-        { name: /주문내역에서 보기/ }
-      )
-    ).toBeNull();
+    expect(historyOf('완전출고 내역')).toMatchObject({
+      ...search,
+      boxRow: 'ready',
+      boxKind: 'apart',
+    });
   });
 
   it('상자 조회 권한이 없으면 안내를 보여 주고 summary 조회를 끈다', () => {

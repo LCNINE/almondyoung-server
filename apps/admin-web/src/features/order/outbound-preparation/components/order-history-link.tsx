@@ -1,6 +1,6 @@
 import { ExternalLink } from 'lucide-react';
 
-// 같은 주문일자·판매처의 주문내역을 새 탭에 연다
+// 이 줄의 상자에 든 주문만 주문내역에서 새 탭으로 연다
 export function OrderHistoryLink({ href }: { href: string }) {
   return (
     <a

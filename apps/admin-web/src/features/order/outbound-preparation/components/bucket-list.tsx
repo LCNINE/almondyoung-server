@@ -81,8 +81,8 @@ export function BucketList({
   onMerge: (id: string) => void;
   canPrepare: boolean;
   onPrepareSeparately: () => void;
-  // 같은 조건의 주문내역 주소. 없으면 단추를 두지 않는다
-  historyHref?: string;
+  // 이 줄의 상자에 든 주문만 보이는 주문내역 주소
+  historyHref: string;
 }) {
   const [splitting, setSplitting] = useState<{
     shipmentId: string;
@@ -154,7 +154,7 @@ export function BucketList({
           {BUCKET_LABELS[bucket.bucket]} 내역
           {choosable && ` · ${selectedIds.length}건 선택`}
         </h2>
-        {historyHref && <OrderHistoryLink href={historyHref} />}
+        <OrderHistoryLink href={historyHref} />
       </div>
       {bucket.bucket === 'unavailable' && (
         <p className="text-sm text-muted-foreground">

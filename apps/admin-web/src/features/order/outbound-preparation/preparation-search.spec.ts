@@ -90,20 +90,20 @@ describe('preparation search form', () => {
     ).toBe('2026-09-10보다 앞선');
   });
 
-  it('opens the order history with the same order dates and channels', () => {
+  it('opens the order history with only the orders in one row of boxes', () => {
     expect(
-      orderHistoryHref({
+      orderHistoryHref('w1', 'ready', 12, {
         orderedFrom: '2026-09-10',
         orderedTo: '2026-12-08',
         channels: ['naver', 'coupang'],
         holders: ['own'],
-        kind: 'general',
+        kind: 'apart',
       })
     ).toBe(
-      '/order/history?from=2026-09-10&to=2026-12-08&type=all&channels=naver%2Ccoupang'
+      '/order/history?boxWarehouse=w1&boxRow=ready&boxCount=12&boxFrom=2026-09-10&boxTo=2026-12-08&boxChannels=naver%2Ccoupang&boxHolders=own&boxKind=apart'
     );
-    expect(orderHistoryHref({}, now)).toBe(
-      '/order/history?from=2000-01-01&to=2026-12-08&type=all'
+    expect(orderHistoryHref('w1', 'all', 0, {})).toBe(
+      '/order/history?boxWarehouse=w1&boxRow=all&boxCount=0'
     );
   });
 });

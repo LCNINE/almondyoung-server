@@ -87,6 +87,7 @@ function list(bucket: PreparationBucketDto) {
       onMerge={jest.fn()}
       canPrepare
       onPrepareSeparately={jest.fn()}
+      historyHref="/order/history"
     />
   );
 }
