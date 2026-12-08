@@ -8,6 +8,20 @@
       "when": 1787800438414,
       "tag": "20260827031358_keyword-issues",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796744317259,
+      "tag": "20261208153837_search-dictionary-entries",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796744319621,
+      "tag": "20261208153839_seed-code-synonyms",
+      "breakpoints": true
     }
   ]
 }
