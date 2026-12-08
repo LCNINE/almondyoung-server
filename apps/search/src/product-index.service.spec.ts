@@ -9,7 +9,11 @@ import { SpellCorrectionService } from './spell-correction.service';
 
 // 교정 없음이 기본 — 0건 재검색 경로가 다른 스펙에 끼어들지 않게 한다.
 function makeSpellCorrectionService(suggestion: string | null = null) {
-  return { buildDictionary: jest.fn().mockResolvedValue(undefined), suggest: jest.fn().mockReturnValue(suggestion) };
+  return {
+    buildDictionary: jest.fn().mockResolvedValue(undefined),
+    suggest: jest.fn().mockReturnValue(suggestion),
+    segment: jest.fn().mockReturnValue(null),
+  };
 }
 
 // 벡터 없음이 기본 — 키워드 경로만 검증하는 스펙들이 벡터 융합에 영향받지 않게 한다.
@@ -494,6 +498,7 @@ function confidentQueryText(body: any): string {
 async function makeService(options: {
   search: jest.Mock;
   spell?: (q: string) => string | null;
+  segment?: (word: string) => string[] | null;
   vector?: number[] | null;
   embedQuery?: jest.Mock;
 }) {
@@ -505,6 +510,7 @@ async function makeService(options: {
   const spell = {
     buildDictionary: jest.fn().mockResolvedValue(undefined),
     suggest: jest.fn((q: string) => options.spell?.(q) ?? null),
+    segment: jest.fn((word: string) => options.segment?.(word) ?? null),
   };
   const module: TestingModule = await Test.createTestingModule({
     providers: [
@@ -565,6 +571,29 @@ describe('ProductIndexService.searchProducts - 확실한 결과', () => {
     await service.searchProducts({ q: '알콜', sort: 'relevance', page: 1, size: 20 } as any);
 
     expect(JSON.stringify(client.search.mock.calls[0][0].body.query)).toContain('에탄올');
+  });
+
+  it('붙여 쓴 검색어는 띄어 쓴 대안과 함께 찾는다', async () => {
+    const { service, client } = await makeService({
+      search: routedSearch({ confident: () => hits(20) }),
+      segment: (word) => (word === '노몬드글루' ? ['노몬드', '글루'] : null),
+    });
+
+    const result = await service.searchProducts({ q: '노몬드글루', sort: 'relevance', page: 1, size: 20 } as any);
+
+    const text = JSON.stringify(client.search.mock.calls[0][0].body.query);
+    expect(text).toContain('"query":"노몬드 글루"');
+    expect(text).toContain('"query":"노몬드글루"');
+    // 띄어 읽은 말은 입력한 말과 같은 급이다 — 사전으로 푼 말처럼 뒤로 밀지 않는다.
+    const boosts = client.search.mock.calls[0][0].body.query.function_score.query.bool.must[0].dis_max.queries.map(
+      (q: any) => q.bool.boost,
+    );
+    expect(boosts.slice(0, 2)).toEqual([1, 1]);
+    // 그 뒤는 사전이 푼 말(글루 → 접착제)이다.
+    expect(boosts.slice(2).every((boost: number) => boost < 1)).toBe(true);
+    // 같은 글자를 띄어 읽었을 뿐이다 — 고쳐 찾은 것이 아니다.
+    expect(result.resolution).toBe('original');
+    expect(result.correctedQuery).toBeUndefined();
   });
 
   it('건수는 5000 에서 막는다', async () => {

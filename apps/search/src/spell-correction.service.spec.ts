@@ -103,3 +103,52 @@ describe('SpellCorrectionService', () => {
     expect(failing.suggest('나찌반')).toBeNull();
   });
 });
+
+describe('SpellCorrectionService.segment — 붙여 쓴 말을 상품명의 낱말로 띄어 읽는다', () => {
+  let service: SpellCorrectionService;
+
+  beforeEach(async () => {
+    service = makeService([
+      '노몬드 속눈썹 글루 리무버',
+      '캐릭터 브러쉬 세트',
+      '마이크로 면봉 100p',
+      '아이패치',
+      '속눈썹 영양제',
+    ]);
+    await service.buildDictionary();
+  });
+
+  it('두 낱말을 붙여 쓴 말을 가른다', () => {
+    expect(service.segment('노몬드글루')).toEqual(['노몬드', '글루']);
+    expect(service.segment('캐릭터브러쉬')).toEqual(['캐릭터', '브러쉬']);
+  });
+
+  it('세 낱말도 가른다', () => {
+    expect(service.segment('노몬드속눈썹글루')).toEqual(['노몬드', '속눈썹', '글루']);
+  });
+
+  it('조각이 하나라도 상품명에 없는 말이면 가르지 않는다', () => {
+    expect(service.segment('노몬드굴루')).toBeNull();
+  });
+
+  it('한 글자 조각으로는 가르지 않는다', () => {
+    // "면봉" 은 있지만 "면" + "봉" 으로 쪼개질 여지를 주지 않는다.
+    expect(service.segment('옥돌판')).toBeNull();
+  });
+
+  it('가를 수 없는 한 낱말은 null', () => {
+    expect(service.segment('글루')).toBeNull();
+    expect(service.segment('아이패치')).toBeNull();
+  });
+
+  it('대소문자를 가리지 않는다', () => {
+    const upper = makeService(['NUNU 누누 오케이 테이프']);
+    return upper.buildDictionary().then(() => {
+      expect(upper.segment('누누테이프')).toEqual(['누누', '테이프']);
+    });
+  });
+
+  it('사전을 만들기 전에는 null', () => {
+    expect(makeService(['노몬드 글루']).segment('노몬드글루')).toBeNull();
+  });
+});

@@ -23,6 +23,13 @@ describe('compareSnapshots', () => {
     expect(compareSnapshots(before, after).lostExact).toEqual([{ q: '테이프', id: 'a', name: '유키반 테이프' }]);
   });
 
+  it('바꾼 뒤 목록을 끝까지 받지 못한 검색어는 빠졌다고 단정하지 않는다', () => {
+    const before = [row({ q: '키스', mainIds: ['a'], mainNames: ['키스더걸'] })];
+    // 건수 563 인데 500 건까지만 받았다 — 'a' 가 501 번째 이후일 수 있다.
+    const after = [row({ q: '키스', total: 563, mainIds: ['b'], mainNames: ['키스 핑크'] })];
+    expect(compareSnapshots(before, after).lostExact).toEqual([]);
+  });
+
   it('붙여 쓴 검색어는 공백을 지우고 이름과 견준다', () => {
     const before = [row({ q: '노몬드글루', mainIds: ['a'], mainNames: ['노몬드 글루 5g'] })];
     const after = [row({ q: '노몬드글루' })];

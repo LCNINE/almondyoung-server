@@ -19,7 +19,8 @@ import { SpellCorrectionService } from './spell-correction.service';
 import { compactText, toJamo } from './utils/text.utils';
 import { buildConfidentQuery, NoriTokens } from './query/confident-query.builder';
 import { buildRescueOrder, QueryRescuer } from './query/query-rescue';
-import { SearchDictionaryService } from './query/search-dictionary.service';
+import { MAX_ALTERNATIVES, SearchDictionaryService } from './query/search-dictionary.service';
+import { spacingVariant } from './query/spacing';
 import {
   buildTypoSimilarQuery,
   JAMO_FUZZY2_MIN_LENGTH,
@@ -344,7 +345,7 @@ export class ProductIndexService implements OnModuleInit {
     from: number,
     size: number,
   ): Promise<ConfidentPage> {
-    const alternatives = this.searchDictionaryService.expand(keyword);
+    const { alternatives, sameWordsCount } = this.alternativesOf(keyword);
     const noriByAlternative = new Map<string, NoriTokens>();
     await Promise.all(
       alternatives.map(async (alternative) => {
@@ -352,7 +353,7 @@ export class ProductIndexService implements OnModuleInit {
       }),
     );
 
-    const textQuery = buildConfidentQuery(alternatives, noriByAlternative);
+    const textQuery = buildConfidentQuery(alternatives, noriByAlternative, sameWordsCount);
     const boolQuery = { bool: { must: [textQuery], filter: this.buildFilterClauses(query) } };
     // 창 밖의 페이지는 문서를 가져오지 않고 건수만 센다 — 저장소가 거절(=500)하게 두지 않는다.
     const outOfWindow = from + size > RESULT_WINDOW_LIMIT;
@@ -371,6 +372,21 @@ export class ProductIndexService implements OnModuleInit {
       total: Math.min(RESULT_WINDOW_LIMIT, this.extractTotal(response.body.hits.total)),
       textQuery,
     };
+  }
+
+  /**
+   * 같은 뜻으로 찾을 말들. 첫 번째는 입력한 그대로다.
+   * 붙여 쓴 말을 띄어 읽은 것("노몬드글루" → "노몬드 글루")과 사전으로 푼 것을 더한다 —
+   * 어느 쪽도 글자를 고친 게 아니라서 「고쳐 찾기」가 아니라 확실한 결과로 친다.
+   */
+  private alternativesOf(keyword: string): { alternatives: string[]; sameWordsCount: number } {
+    const spaced = spacingVariant(keyword, (word) => this.spellCorrectionService.segment(word));
+    const forms = [...new Set(spaced ? [keyword, spaced] : [keyword])];
+    const fromDictionary = forms.flatMap((form) => this.searchDictionaryService.expand(form).slice(1));
+
+    // 입력한 말, 띄어 읽은 말, 그다음에 사전으로 푼 말 순서로 둔다.
+    const alternatives = [...new Set([...forms, ...fromDictionary])].slice(0, MAX_ALTERNATIVES);
+    return { alternatives, sameWordsCount: forms.length };
   }
 
   /**

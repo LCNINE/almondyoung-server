@@ -59,6 +59,22 @@ describe('buildConfidentTextQuery', () => {
     expect(phraseFields).toContain('name.standard');
   });
 
+  it('글자를 잃은 두 글자 낱말도 nori 필드에 걸지 않는다 (젤루 → 젤, 펌제 → 펌)', () => {
+    const query = buildConfidentTextQuery('젤루', nori({ 젤루: ['젤'] }));
+    expect(fieldsOf(query, 'match_phrase')).not.toContain('name');
+    expect(JSON.stringify(query)).not.toContain('cross_fields');
+  });
+
+  it('다른 글자로 바뀐 낱말도 nori 필드에 걸지 않는다 (퍼마 → 푸 + 말)', () => {
+    const query = buildConfidentTextQuery('퍼마', nori({ 퍼마: ['푸', '말'] }));
+    expect(fieldsOf(query, 'match_phrase')).not.toContain('name');
+    expect(JSON.stringify(query)).not.toContain('cross_fields');
+  });
+
+  it('영문은 대소문자가 달라도 토큰이 온전하면 nori 필드에 건다', () => {
+    expect(JSON.stringify(buildConfidentTextQuery('LED', nori({ LED: ['led'] })))).toContain('cross_fields');
+  });
+
   it('뭉갠 낱말도 브랜드에는 글자 그대로(자모) 걸린다', () => {
     expect(fieldsOf(buildConfidentTextQuery('오샤레', nori({ 오샤레: ['오'] })), 'match')).toContain('brand_jamo');
   });
@@ -75,6 +91,19 @@ describe('buildConfidentTextQuery', () => {
 
   it('한 글자 낱말도 name_compact.ngram 절을 넣지 않는다', () => {
     expect(dsl(buildConfidentTextQuery('솜', noNori))).not.toContain('name_compact.ngram');
+  });
+
+  it('한 글자 낱말은 낱말 끝에도 건다 — "랩" 으로 "쫀쪼니랩"', () => {
+    const query = buildConfidentTextQuery('랩', nori({ 랩: ['랩'] }));
+    expect(JSON.stringify(query)).toContain('"wildcard":{"name.standard":{"value":"*랩"');
+  });
+
+  it('두 글자 이상 낱말에는 와일드카드를 쓰지 않는다', () => {
+    expect(JSON.stringify(buildConfidentTextQuery('테이프', noNori))).not.toContain('wildcard');
+  });
+
+  it('와일드카드 문자가 든 한 글자 낱말은 그대로 걸지 않는다', () => {
+    expect(JSON.stringify(buildConfidentTextQuery('*', noNori))).not.toContain('wildcard');
   });
 
   it('검색어 전체 가점은 should 에 있어 일치 여부를 바꾸지 않는다', () => {
@@ -95,13 +124,24 @@ describe('buildConfidentQuery', () => {
     expect(buildConfidentQuery(['테이프'], new Map())).toEqual(buildConfidentTextQuery('테이프', noNori));
   });
 
-  it('대안이 둘이면 어느 하나만 맞으면 되고, 원래 검색어의 가중치가 더 높다', () => {
-    const query = buildConfidentQuery(['알콜', '에탄올'], new Map()) as {
-      bool: { should: { bool: { boost: number } }[]; minimum_should_match: number };
+  it('대안이 둘이면 어느 하나만 맞으면 되고, 점수는 더하지 않고 높은 쪽을 쓴다', () => {
+    const query = buildConfidentQuery(['알콜', '에탄올'], new Map()) as { dis_max: { queries: unknown[] } };
+    expect(query.dis_max.queries).toHaveLength(2);
+  });
+
+  it('사전으로 푼 말은 입력한 말보다 뒤에 오도록 가중치를 크게 낮춘다', () => {
+    const query = buildConfidentQuery(['글루', '접착제'], new Map()) as {
+      dis_max: { queries: { bool: { boost: number } }[] };
     };
-    expect(query.bool.should).toHaveLength(2);
-    expect(query.bool.minimum_should_match).toBe(1);
-    expect(query.bool.should[0].bool.boost).toBeGreaterThan(query.bool.should[1].bool.boost);
+    expect(query.dis_max.queries[0].bool.boost).toBe(1);
+    expect(query.dis_max.queries[1].bool.boost).toBeLessThanOrEqual(0.3);
+  });
+
+  it('띄어 읽은 말은 입력한 말과 같은 가중치다 — 같은 글자다', () => {
+    const query = buildConfidentQuery(['노몬드글루', '노몬드 글루', '노몬드 접착제'], new Map(), 2) as {
+      dis_max: { queries: { bool: { boost: number } }[] };
+    };
+    expect(query.dis_max.queries.map((q) => q.bool.boost)).toEqual([1, 1, 0.3]);
   });
 
   it('대안마다 자기 토큰을 쓴다', () => {
@@ -111,9 +151,9 @@ describe('buildConfidentQuery', () => {
         ['노몬드글루', nori({ 노몬드글루: ['노몬드', '글루'] })],
         ['테잎', nori({ 테잎: ['테', '잎'] })],
       ]),
-    ) as { bool: { should: unknown[] } };
-    expect(dsl(query.bool.should[0])).toContain('cross_fields');
-    expect(dsl(query.bool.should[1])).not.toContain('cross_fields');
+    ) as { dis_max: { queries: unknown[] } };
+    expect(dsl(query.dis_max.queries[0])).toContain('cross_fields');
+    expect(dsl(query.dis_max.queries[1])).not.toContain('cross_fields');
   });
 
   it('빈 대안 목록은 match_none', () => {

@@ -73,14 +73,18 @@ export function compareSnapshots(
 
     totals.push({ q: b.q, before: b.total, after: a.total });
 
-    const needle = compact(b.q);
-    const kept = new Set(a.mainIds);
-    b.mainIds.forEach((id, index) => {
-      const name = b.mainNames[index] ?? '';
-      if (compact(name).includes(needle) && !kept.has(id)) {
-        lostExact.push({ q: b.q, id, name });
-      }
-    });
+    // 스냅샷은 앞쪽 몇 페이지만 담는다. 바꾼 뒤 목록을 끝까지 받았을 때만 「빠졌다」고 말할 수 있다.
+    const fetchedAll = a.mainIds.length >= a.total;
+    if (fetchedAll) {
+      const needle = compact(b.q);
+      const kept = new Set(a.mainIds);
+      b.mainIds.forEach((id, index) => {
+        const name = b.mainNames[index] ?? '';
+        if (compact(name).includes(needle) && !kept.has(id)) {
+          lostExact.push({ q: b.q, id, name });
+        }
+      });
+    }
 
     if (b.total > 0 && a.total === 0 && !a.correctedQuery) {
       becameZero.push(b.q);
