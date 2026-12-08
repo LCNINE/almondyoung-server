@@ -1,12 +1,9 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { API } from '@opensearch-project/opensearch';
 import { ProductSearchQueryDto } from './dto/product-search-query.dto';
 import { ProductSearchItemDto, ProductSearchResponseDto } from './dto/product-search-response.dto';
 import { OpenSearchService } from './opensearch.service';
 import {
-  COMPACT_NGRAM_MAX,
-  COMPACT_NGRAM_MIN,
   JAMO_FIELDS_MAPPINGS,
   MEMBERS_ONLY_FIELD_MAPPINGS,
   PRODUCTS_INDEX_MAPPINGS,
@@ -19,9 +16,11 @@ import {
 } from './types/product-document.type';
 import { EmbeddingService } from './embedding.service';
 import { SpellCorrectionService } from './spell-correction.service';
-import { compactText, qwertyToHangul, toJamo } from './utils/text.utils';
-
-type SearchStage = 'strict' | 'fallback';
+import { compactText, toJamo } from './utils/text.utils';
+import { buildConfidentQuery, NoriTokens } from './query/confident-query.builder';
+import { buildRescueOrder, QueryRescuer } from './query/query-rescue';
+import { MAX_ALTERNATIVES, SearchDictionaryService } from './query/search-dictionary.service';
+import { spacingVariant } from './query/spacing';
 
 /** 키워드 ↔ 상품 색인 대조 근거 — 판정 없이 재료만 */
 export interface KeywordMatchEvidence {
@@ -42,31 +41,38 @@ function extractHitNames(response: any): string[] {
     .filter((name): name is string => typeof name === 'string' && name.length > 0);
 }
 
-// nori 가 미등록 고유명사를 동사 활용형으로 오분석해 토큰을 통째로 날려버리는 경우가 있다.
-// 예: "오샤레" → 오(VV 동사어간) + 샤(E 어미) + 레(E 어미) → posfilter 가 E 를 버려 ["오"] 만 남는다.
-// 남은 "오" 는 "타사와라"("와라"→"오") 같은 무관 상품과 name^8 로 매칭돼 정답을 랭킹 밖으로 밀어낸다.
-// nori 토큰 총 길이가 원문의 이 비율 미만이면 "뭉갬"으로 보고 nori 기반 절을 통째로 뺀다.
-// (측정: 오샤레 0.33 / 타사와라 0.75 / 그 외 대표 키워드 1.00 — 임계 0.6 은 양쪽에 여유가 있다.)
-const NORI_COLLAPSE_RATIO_THRESHOLD = 0.6;
-
-// 벡터는 키워드가 이만큼도 못 찾았을 때만 보강으로 태운다. 한 화면(20 건) 기준.
-export const VECTOR_FILL_KEYWORD_LIMIT = 20;
-
-// 그때도 덧붙이는 건 이만큼까지다. k-NN 은 유사도 하한이 없어 항상 k 개를 채워 오므로
-// ("니치반" 키워드 3 건 + 벡터 99 건) 개수로 막지 않으면 무관 상품이 화면을 덮는다.
-export const VECTOR_FILL_LIMIT = 10;
-// 1~2음절 쿼리는 정상이어도 비율이 튀기 쉬워 감지 대상에서 뺀다.
-const NORI_COLLAPSE_MIN_LENGTH = 3;
 const NORI_ANALYZE_CACHE_LIMIT = 2000;
-// RRF 상수. 1위와 2위의 격차를 완충한다.
-const RRF_K = 60;
-// 벡터 순위에 곱하는 가중치. 1.0(동등)으로 배포했더니 "펌지"의 1위가 실제 펌지에서
-// "펌지 대용 리본"으로 밀렸다 — 벡터가 펌제·펌스틱을 "펌 관련"으로 뭉쳐 끌어올린 탓이다.
-// 0.3 이면 평가셋 적중은 그대로(10/17)면서 인기 검색어 1위 변경이 57 → 42 로 줄었다.
-const RRF_VECTOR_WEIGHT = 0.3;
-const VECTOR_POOL_LIMIT = 100;
+// 확실한 결과가 한 화면(20건)을 못 채웠을 때만 고친 말과 견준다.
+const RESCUE_BELOW = 20;
+// 관리자 0건 화면의 「자모 유사」 근거가 쓰는 값. 1음절은 자모로 펴도 3자모 이하라 편집거리 1 이
+// 인덱스를 통째로 긁고, 편집거리 2 는 짧은 검색어에서 후보가 폭증한다.
+const JAMO_TYPO_MIN_LENGTH = 2;
+const JAMO_FUZZY2_MIN_LENGTH = 5;
+// 깊은 페이지를 무한정 열어 주지 않는다. 건수도 여기서 막는다.
+const RESULT_WINDOW_LIMIT = 5000;
+// 검색어의 낱말마다 분석 요청과 절이 늘어난다. 공개 엔드포인트라 긴 글을 붙여 넣는 요청 하나가
+// 노드 한 대에 수백 번을 보내지 않게 막는다. 사람이 치는 검색어는 이 안에 든다.
+const MAX_QUERY_WORDS = 10;
+const MAX_QUERY_WORD_LENGTH = 100;
 
-// 후보 전체의 벡터·본문을 전송하지 않고, 현재 페이지를 표시할 필드만 조회한다.
+function boundKeyword(raw: string | undefined): string {
+  return (raw ?? '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, MAX_QUERY_WORDS)
+    .map((word) => word.slice(0, MAX_QUERY_WORD_LENGTH))
+    .join(' ');
+}
+
+/** 확실한 조회 한 번의 결과. textQuery 는 고친 말의 결과가 원래 결과를 품는지 볼 때 다시 쓴다. */
+interface ConfidentPage {
+  hits: any[];
+  total: number;
+  textQuery: Record<string, unknown>;
+}
+
+// 본문·벡터는 전송하지 않고, 목록을 그릴 필드만 조회한다.
 const SEARCH_ITEM_SOURCE_FIELDS = [
   'master_id',
   'version_id',
@@ -80,33 +86,25 @@ const SEARCH_ITEM_SOURCE_FIELDS = [
   'category_ids',
 ];
 
-// 자모 오타 절을 태울 최소 길이(공백 제외 음절 수).
-// 2음절을 막으면 "헨나"→헤나, "깍이"→깎이 같은 유일한 정답까지 0건이 된다. 대신 "태그"→"택1"
-// 처럼 후보가 넓어지는 검색어가 같이 열리므로 boost 로 뒤로 민다. 자모 절은 fallback 에만 있어
-// 정상 매칭되는 검색어의 상위 순위는 건드리지 않는다.
-const JAMO_TYPO_MIN_LENGTH = 2;
-const JAMO_SHORT_BOOST = 0.3;
-const JAMO_SHORT_MAX_LENGTH = 2;
-// 편집거리 2 를 허용할 최소 길이. 짧은 검색어에서 열면 후보가 폭증한다.
-const JAMO_FUZZY2_MIN_LENGTH = 5;
-
 @Injectable()
 export class ProductIndexService implements OnModuleInit {
   private readonly logger = new Logger(ProductIndexService.name);
-  private readonly keywordResultPoolLimit = 5000;
   private readonly reviewScoreWeight: number;
   private readonly salesScoreWeight: number;
   private readonly reviewSortVolumeWeight: number;
   private readonly reviewSortCountSaturation: number;
   private initPromise: Promise<void> | null = null;
-  private readonly noriCollapseCache = new Map<string, boolean>();
+  private readonly noriTokenCache = new Map<string, string[]>();
+  private readonly rescueOrder: QueryRescuer[];
 
   constructor(
     private readonly openSearchService: OpenSearchService,
     private readonly configService: ConfigService,
     private readonly embeddingService: EmbeddingService,
     private readonly spellCorrectionService: SpellCorrectionService,
+    private readonly searchDictionaryService: SearchDictionaryService,
   ) {
+    this.rescueOrder = buildRescueOrder(spellCorrectionService);
     this.reviewScoreWeight = this.parsePositiveNumber(configService.get<string>('REVIEW_SCORE_WEIGHT'), 0.1);
     this.salesScoreWeight = this.parsePositiveNumber(configService.get<string>('SALES_SCORE_WEIGHT'), 0.1);
     this.reviewSortVolumeWeight = this.parsePositiveNumber(
@@ -181,9 +179,7 @@ export class ProductIndexService implements OnModuleInit {
     }
 
     try {
-      const [vector] = await this.embeddingService.embedProductNames([
-        { name: document.name, brand: document.brand },
-      ]);
+      const [vector] = await this.embeddingService.embedProductNames([{ name: document.name, brand: document.brand }]);
       return vector ? { name_vector: vector } : {};
     } catch (error) {
       this.logger.warn(`상품명 임베딩 실패 — 벡터 없이 색인한다: ${error instanceof Error ? error.message : error}`);
@@ -270,6 +266,10 @@ export class ProductIndexService implements OnModuleInit {
     }
   }
 
+  /**
+   * 본 목록과 건수는 «확실한 결과»만 쓴다 — 어떤 정렬이든 같다. 닮은 글자나 유사도로 찾은 상품을
+   * 덤으로 붙이지 않는다.
+   */
   async searchProducts(query: ProductSearchQueryDto): Promise<ProductSearchResponseDto> {
     const index = this.openSearchService.getProductsIndex();
     await this.ensureProductsIndex();
@@ -278,120 +278,185 @@ export class ProductIndexService implements OnModuleInit {
     const size = query.size || 20;
     const from = (page - 1) * size;
     const sort = this.buildSort(query);
-    const hasKeyword = Boolean(query.q?.trim());
+    const keyword = boundKeyword(query.q);
+    const pagination = (total: number) => ({ page, size, total, totalPages: Math.ceil(total / size) });
 
-    let resultHits: any[] = [];
-    let total = 0;
-    let keywordMatchCount = 0;
-
-    if (hasKeyword) {
-      const noriCollapsed = await this.isNoriCollapsed(query.q!.trim());
-      const strictQuery = this.buildQuery(query, 'strict', noriCollapsed);
-      const fallbackQuery = this.buildQuery(query, 'fallback', noriCollapsed);
-      // strict 우선순서를 유지하고 현재 페이지까지의 후보만 조회한다.
-      // 벡터 보충 대상(20건 미만)은 전체 키워드 후보를 모은 뒤 RRF에 넘긴다.
-      const candidateLimit = Math.min(this.keywordResultPoolLimit, Math.max(VECTOR_FILL_KEYWORD_LIMIT, from + size));
-      // 건수는 strict/fallback의 합집합으로 구하고 기존 5000건 상한을 유지한다.
-      const strictResponse = await this.executeSearch({
-        index,
-        query: strictQuery,
-        sort,
-        from: 0,
-        size: candidateLimit,
-        fetchSource: false,
-        trackTotalHits: false,
-        // global 집계 안에서 동일한 필터를 포함한 합집합을 센다. 후보 정렬은 strict 그대로다.
-        // 검색마다 순위/건수 요청을 동시에 보내 작은 노드의 큐를 늘리지 않게 한 요청에 묶는다.
-        aggregations: {
-          keyword_pool: {
-            global: {},
-            aggs: {
-              matches: { filter: { bool: { should: [strictQuery, fallbackQuery], minimum_should_match: 1 } } },
-            },
-          },
-        },
-      });
-      const strictHits = strictResponse.body.hits.hits as any[];
-      const keywordTotal = strictResponse.body.aggregations?.keyword_pool?.matches?.doc_count;
-      if (typeof keywordTotal !== 'number') {
-        throw new Error('Missing keyword match count aggregation');
-      }
-      keywordMatchCount = Math.min(this.keywordResultPoolLimit, keywordTotal);
-      let keywordHits = strictHits;
-      // 후보가 덜 찬 경우에만 fallback을 보충한다. 전체 건수는 위 집계에서 이미 계산한다.
-      if (strictHits.length < candidateLimit && keywordMatchCount > strictHits.length) {
-        const fallbackResponse = await this.executeSearch({
-          index,
-          query: { bool: { must: [fallbackQuery], must_not: [strictQuery] } },
-          sort,
-          from: 0,
-          size: candidateLimit - strictHits.length,
-          fetchSource: false,
-          trackTotalHits: false,
-        });
-        keywordHits = this.mergeHitsWithPriority(strictHits, fallbackResponse.body.hits.hits, candidateLimit);
-      }
-      const useVector =
-        query.sort === 'relevance' &&
-        query.correct !== false &&
-        keywordMatchCount > 0 &&
-        keywordMatchCount < VECTOR_FILL_KEYWORD_LIMIT;
-      const vectorHits = useVector ? await this.searchByVector(index, query) : [];
-      const mergedHits =
-        vectorHits.length > 0
-          ? this.fuseWithRrf(keywordHits, vectorHits.slice(0, VECTOR_FILL_LIMIT), this.keywordResultPoolLimit)
-          : keywordHits;
-      total = vectorHits.length > 0 ? mergedHits.length : keywordMatchCount;
-      resultHits = mergedHits.slice(from, from + size);
-      if (keywordMatchCount === 0 && query.correct !== false) {
-        const corrected = await this.retryWithCorrection(query);
-        if (corrected) return corrected;
-      }
-      resultHits = await this.fetchPageSources(index, resultHits);
-    } else {
+    if (!keyword) {
       const response = await this.executeSearch({
         index,
-        query: this.buildQuery(query, 'strict'),
+        query: { bool: { filter: this.buildFilterClauses(query) } },
         sort,
         from,
         size,
       });
-      const hits = response.body.hits;
-      total = this.extractTotal(hits.total);
-      resultHits = hits.hits as any[];
-      keywordMatchCount = total;
+      const total = this.extractTotal(response.body.hits.total);
+      return {
+        items: (response.body.hits.hits as any[]).map((hit) => this.toItem(hit)),
+        pagination: pagination(total),
+        keywordMatchCount: total,
+      };
     }
 
-    const items: ProductSearchItemDto[] = resultHits.map((hit: any) => {
-      const source = hit._source as SearchProductDocument;
-      return {
-        productId: source.master_id,
-        versionId: source.version_id,
-        name: source.name,
-        thumbnail: source.thumbnail,
-        brand: source.brand,
-        minBasePrice: source.min_base_price,
-        maxBasePrice: source.max_base_price,
-        minMembershipPrice: source.min_membership_price,
-        maxMembershipPrice: source.max_membership_price,
-        categoryIds: source.category_ids || [],
-        score: hit._score ?? null,
-      };
-    });
+    // 기다리지 않는다 — 이번 검색은 지금 가진 사전으로 간다.
+    void this.spellCorrectionService.refreshIfStale().catch(() => undefined);
 
-    const correctedQuery = hasKeyword && query.correct !== false ? qwertyToHangul(query.q!.trim()) : '';
+    let found = await this.searchConfident(index, query, keyword, sort, from, size);
+    let usedKeyword = keyword;
+    let rescuedBy: QueryRescuer | null = null;
+
+    const originalTotal = found.total;
+    // 한 화면도 못 채웠으면 고쳐 찾아 본다. 0건이면 처음 결과가 나온 말을 쓰고, 몇 건이라도 있으면
+    // 고친 말이 그 결과를 다 품으면서 더 많이 찾을 때만 바꾼다.
+    if (found.total < RESCUE_BELOW && query.correct !== false) {
+      const rescued = await this.rescue(index, query, keyword, found, sort, from, size);
+      if (rescued) {
+        found = rescued.page;
+        usedKeyword = rescued.keyword;
+        rescuedBy = rescued.rescuer;
+      }
+    }
+
+    if (rescuedBy) {
+      this.logger.log(`검색어 교정(${rescuedBy.name}): "${keyword}" → "${usedKeyword}" (${found.total}건)`);
+    }
+
+    // 추측으로 고쳐 찾은 건수는 원래 검색어의 몫이 아니다 — 그래야 "바리깡" 이 소싱 후보에 남는다.
+    const guessed = rescuedBy !== null && !rescuedBy.countsAsFound;
 
     return {
-      items,
-      pagination: {
-        page,
-        size,
-        total,
-        totalPages: Math.ceil(total / size),
-      },
-      ...(correctedQuery ? { correctedQuery } : {}),
-      keywordMatchCount,
+      items: found.hits.map((hit) => this.toItem(hit)),
+      pagination: pagination(found.total),
+      resolution: rescuedBy?.name ?? 'original',
+      ...(rescuedBy ? { correctedQuery: usedKeyword } : {}),
+      // 추측으로 고쳤으면 원래 말이 찾은 건수(대개 0)를 남긴다.
+      keywordMatchCount: guessed ? originalTotal : found.total,
+      ...(guessed ? { correctedMatchCount: found.total } : {}),
     };
+  }
+
+  private toItem(hit: any): ProductSearchItemDto {
+    const source = hit._source as SearchProductDocument;
+    return {
+      productId: source.master_id,
+      versionId: source.version_id,
+      name: source.name,
+      thumbnail: source.thumbnail,
+      brand: source.brand,
+      minBasePrice: source.min_base_price,
+      maxBasePrice: source.max_base_price,
+      minMembershipPrice: source.min_membership_price,
+      maxMembershipPrice: source.max_membership_price,
+      categoryIds: source.category_ids || [],
+      score: hit._score ?? null,
+    };
+  }
+
+  /** 확실한 결과 한 페이지와 건수. 조회는 한 번이다. */
+  private async searchConfident(
+    index: string,
+    query: ProductSearchQueryDto,
+    keyword: string,
+    sort: any[],
+    from: number,
+    size: number,
+  ): Promise<ConfidentPage> {
+    const { alternatives, sameWordsCount } = this.alternativesOf(keyword);
+    const noriByAlternative = new Map<string, NoriTokens>();
+    await Promise.all(
+      alternatives.map(async (alternative) => {
+        noriByAlternative.set(alternative, await this.analyzeWords(alternative));
+      }),
+    );
+
+    const textQuery = buildConfidentQuery(alternatives, noriByAlternative, sameWordsCount);
+    const boolQuery = { bool: { must: [textQuery], filter: this.buildFilterClauses(query) } };
+    // 창 밖의 페이지는 문서를 가져오지 않고 건수만 센다 — 저장소가 거절(=500)하게 두지 않는다.
+    const outOfWindow = from + size > RESULT_WINDOW_LIMIT;
+
+    const response = await this.executeSearch({
+      index,
+      // 리뷰·판매량 가점은 관련도순에서만 섞는다. 다른 정렬은 정렬 필드가 순서를 정한다.
+      query: query.sort === 'relevance' ? this.wrapWithReviewBoost(boolQuery) : boolQuery,
+      sort,
+      from: outOfWindow ? 0 : from,
+      size: outOfWindow ? 0 : size,
+    });
+
+    return {
+      hits: outOfWindow ? [] : (response.body.hits.hits as any[]),
+      total: Math.min(RESULT_WINDOW_LIMIT, this.extractTotal(response.body.hits.total)),
+      textQuery,
+    };
+  }
+
+  /**
+   * 같은 뜻으로 찾을 말들. 첫 번째는 입력한 그대로다.
+   * 붙여 쓴 말을 띄어 읽은 것("노몬드글루" → "노몬드 글루")과 사전으로 푼 것을 더한다 —
+   * 어느 쪽도 글자를 고친 게 아니라서 「고쳐 찾기」가 아니라 확실한 결과로 친다.
+   */
+  private alternativesOf(keyword: string): { alternatives: string[]; sameWordsCount: number } {
+    const spaced = spacingVariant(keyword, (word) => this.spellCorrectionService.segment(word));
+    const forms = [...new Set(spaced ? [keyword, spaced] : [keyword])];
+    const fromDictionary = forms.flatMap((form) => this.searchDictionaryService.expand(form).slice(1));
+
+    // 입력한 말, 띄어 읽은 말, 그다음에 사전으로 푼 말 순서로 둔다.
+    const alternatives = [...new Set([...forms, ...fromDictionary])].slice(0, MAX_ALTERNATIVES);
+    return { alternatives, sameWordsCount: forms.length };
+  }
+
+  /**
+   * 순서대로 고쳐 찾는다. 쓸 만한 제안이 끝까지 없으면 null — "닮은 말" 을 찾았다는 것만으로
+   * 화면에 다른 검색어를 띄우면 안 된다.
+   *
+   * 원래 말이 0건이면 처음 결과가 나온 제안을 쓴다. 원래 말이 몇 건이라도 찾았으면 더 엄격하다:
+   * 제안이 더 많이 찾고, 원래 결과를 하나도 빠뜨리지 않아야 한다. 상품 몇 개의 SEO 키워드 칸에 오타·영타가
+   * 적혀 있으면 그 말이 그 상품들에만 걸리는데("shahsem" 1건, "헨나" 1건), 그 상품들은 고친 말로도 나온다.
+   * 반대로 일부러 적어 둔 다른 이름("마잘")은 닮은 말("마찰")의 결과에 들어 있지 않다 — 그러면 건드리지 않는다.
+   */
+  private async rescue(
+    index: string,
+    query: ProductSearchQueryDto,
+    keyword: string,
+    current: ConfidentPage,
+    sort: any[],
+    from: number,
+    size: number,
+  ): Promise<{ page: ConfidentPage; keyword: string; rescuer: QueryRescuer } | null> {
+    for (const rescuer of this.rescueOrder) {
+      for (const candidate of rescuer.propose(keyword)) {
+        const page = await this.searchConfident(index, query, candidate, sort, from, size);
+        if (page.total <= current.total) {
+          continue;
+        }
+        if (current.total === 0 || (await this.covers(index, query, page, current))) {
+          return { page, keyword: candidate, rescuer };
+        }
+      }
+    }
+    return null;
+  }
+
+  /** wider 의 결과가 narrower 의 결과를 하나도 빠뜨리지 않는가. */
+  private async covers(
+    index: string,
+    query: ProductSearchQueryDto,
+    wider: ConfidentPage,
+    narrower: ConfidentPage,
+  ): Promise<boolean> {
+    const response = await this.executeSearch({
+      index,
+      query: {
+        bool: {
+          must: [narrower.textQuery],
+          must_not: [wider.textQuery],
+          filter: this.buildFilterClauses(query),
+        },
+      },
+      sort: [],
+      from: 0,
+      size: 0,
+    });
+    return this.extractTotal(response.body.hits.total) === 0;
   }
 
   /**
@@ -437,7 +502,7 @@ export class ProductIndexService implements OnModuleInit {
           },
         });
         lines.push({ index });
-        // 자모 유사 — 검색 엔진의 buildJamoTypoClauses 와 같은 필드·fuzziness 규칙.
+        // 자모 유사 — 완성형 필드에 오타 허용을 풀면 후보가 폭증하므로 자모로 편 필드에서만 푼다.
         // 너무 짧은 키워드는 편집거리 1도 헐거워서 아예 안 돌린다 (match_none).
         lines.push({
           size: EVIDENCE_SAMPLE_SIZE,
@@ -569,14 +634,12 @@ export class ProductIndexService implements OnModuleInit {
     sort: any[];
     from: number;
     size: number;
-    fetchSource?: boolean;
     trackTotalHits?: boolean;
-    aggregations?: API.Search_RequestBody['aggs'];
   }): Promise<any> {
     const client = this.openSearchService.getClient();
     return client.search({
       index: params.index,
-      // 결과와 집계를 함께 캐시한다. 색인 refresh 시 OpenSearch가 자동 무효화한다.
+      // 색인 refresh 시 OpenSearch 가 자동 무효화한다.
       request_cache: true,
       body: {
         query: params.query,
@@ -584,36 +647,8 @@ export class ProductIndexService implements OnModuleInit {
         from: params.from,
         size: params.size,
         track_total_hits: params.trackTotalHits ?? true,
-        _source: params.fetchSource === false ? false : SEARCH_ITEM_SOURCE_FIELDS,
-        ...(params.aggregations ? { aggs: params.aggregations } : {}),
+        _source: SEARCH_ITEM_SOURCE_FIELDS,
       },
-    });
-  }
-
-  private async fetchPageSources(index: string, hits: any[]): Promise<any[]> {
-    if (hits.length === 0) return hits;
-
-    const response = await this.openSearchService.getClient().mget({
-      index,
-      realtime: false,
-      body: {
-        docs: hits.map((hit) => ({ _id: hit._id, _source: SEARCH_ITEM_SOURCE_FIELDS })),
-      },
-    });
-    const sources = new Map<string, SearchProductDocument>();
-    for (const doc of response.body.docs) {
-      if ('error' in doc) {
-        throw new Error(`Failed to fetch search result ${doc._id}`);
-      }
-      if (doc.found && doc._source) {
-        sources.set(doc._id, doc._source as SearchProductDocument);
-      }
-    }
-
-    // 조회 사이에 삭제된 상품은 제외한다. 점수와 순서는 후보 검색의 값을 보존한다.
-    return hits.flatMap((hit) => {
-      const source = sources.get(hit._id);
-      return source ? [{ ...hit, _source: source }] : [];
     });
   }
 
@@ -625,201 +660,47 @@ export class ProductIndexService implements OnModuleInit {
     return typeof totalField === 'number' ? totalField : 0;
   }
 
-  /**
-   * 0건일 때 교정어로 다시 찾는다. 교정어도 0건이면 null 을 돌려 원래의 빈 결과를 쓴다 —
-   * "닮은 말"을 찾았다는 것만으로 화면에 다른 검색어를 띄우면 안 된다.
-   */
-  private async retryWithCorrection(query: ProductSearchQueryDto): Promise<ProductSearchResponseDto | null> {
-    const corrected = this.spellCorrectionService.suggest(query.q!.trim());
-    if (!corrected) {
-      return null;
-    }
+  /** 검색어의 낱말마다 nori 토큰을 구한다. 분석을 못 한 낱말은 빠진다 — 절 빌더가 보수적으로 다룬다. */
+  private async analyzeWords(text: string): Promise<NoriTokens> {
+    const words = [...new Set(text.trim().split(/\s+/).filter(Boolean))];
+    const tokens = new Map<string, string[]>();
 
-    const retried = await this.searchProducts({ ...query, q: corrected, correct: false });
-    if (retried.pagination.total === 0) {
-      return null;
-    }
-
-    this.logger.log(`검색어 교정: "${query.q}" → "${corrected}" (${retried.pagination.total}건)`);
-    // 교정어가 찾은 건수는 원본 검색어가 찾은 게 아니다 — 0 으로 남겨야 "바리깡"이 소싱 후보에 남는다.
-    return { ...retried, correctedQuery: corrected, keywordMatchCount: 0 };
-  }
-
-  /** 상품명 임베딩으로 k-NN 검색. 실패하면 빈 배열 — 검색은 키워드만으로 계속 간다. */
-  private async searchByVector(index: string, query: ProductSearchQueryDto): Promise<any[]> {
-    if (!this.embeddingService.enabled) {
-      return [];
-    }
-
-    // 벡터 실패가 키워드 검색 전체의 실패로 전파되지 않게 한다.
-    try {
-      const vector = await this.embeddingService.embedQuery(query.q!.trim());
-      if (!vector) {
-        return [];
-      }
-
-      const response = await this.openSearchService.getClient().search({
-        index,
-        body: {
-          size: VECTOR_POOL_LIMIT,
-          _source: false,
-          query: {
-            bool: {
-              must: [{ knn: { name_vector: { vector, k: VECTOR_POOL_LIMIT } } }],
-              filter: this.buildFilterClauses(query),
-            },
-          },
-        },
-      });
-      return response.body.hits.hits as any[];
-    } catch (error) {
-      this.logger.warn(`벡터 검색 실패 — 키워드 결과만 쓴다: ${error instanceof Error ? error.message : error}`);
-      return [];
-    }
-  }
-
-  /**
-   * Reciprocal Rank Fusion. BM25 는 상한이 없고 코사인은 0~1 이라 점수를 그대로 더할 수 없어,
-   * 순위의 역수를 더한다. 양쪽에서 다 걸린 상품이 위로 올라온다.
-   */
-  private fuseWithRrf(keywordHits: any[], vectorHits: any[], limit: number): any[] {
-    const scores = new Map<string, { score: number; hit: any }>();
-
-    const accumulate = (hits: any[], weight: number): void => {
-      hits.forEach((hit, index) => {
-        const key = this.getHitKey(hit);
-        if (!key) {
-          return;
+    await Promise.all(
+      words.map(async (word) => {
+        const analyzed = await this.analyzeNori(word);
+        if (analyzed) {
+          tokens.set(word, analyzed);
         }
-        const entry = scores.get(key) ?? { score: 0, hit };
-        entry.score += weight / (RRF_K + index + 1);
-        scores.set(key, entry);
-      });
-    };
+      }),
+    );
 
-    accumulate(keywordHits, 1);
-    accumulate(vectorHits, RRF_VECTOR_WEIGHT);
-
-    return [...scores.values()]
-      .sort((a, b) => b.score - a.score)
-      .slice(0, limit)
-      .map((entry) => entry.hit);
+    return tokens;
   }
 
-  private mergeHitsWithPriority(primaryHits: any[], secondaryHits: any[], limit: number): any[] {
-    const merged: any[] = [];
-    const seen = new Set<string>();
-
-    const pushHit = (hit: any): void => {
-      const key = this.getHitKey(hit);
-      if (!key || seen.has(key)) {
-        return;
-      }
-      seen.add(key);
-      merged.push(hit);
-    };
-
-    for (const hit of primaryHits) {
-      pushHit(hit);
-      if (merged.length >= limit) {
-        return merged;
-      }
-    }
-
-    for (const hit of secondaryHits) {
-      pushHit(hit);
-      if (merged.length >= limit) {
-        return merged;
-      }
-    }
-
-    return merged;
-  }
-
-  private getHitKey(hit: any): string | null {
-    const source = hit?._source as Partial<SearchProductDocument> | undefined;
-    if (typeof hit?._id === 'string') {
-      return hit._id;
-    }
-    if (source?.master_id && source?.version_id) {
-      return `${source.master_id}:${source.version_id}`;
-    }
-    if (source?.master_id) {
-      return source.master_id;
-    }
-    return null;
-  }
-
-  // nori 가 검색어를 뭉갰는지 판정. 판정 실패(OpenSearch 오류 등)는 false —
-  // 뭉갬 방어는 랭킹 개선일 뿐이라 실패 시 기존 동작을 그대로 쓰는 편이 안전하다.
-  private async isNoriCollapsed(q: string): Promise<boolean> {
-    const compact = compactText(q);
-    if (compact.length < NORI_COLLAPSE_MIN_LENGTH) {
-      return false;
-    }
-
-    const cached = this.noriCollapseCache.get(compact);
-    if (cached !== undefined) {
+  // 실패는 null — 토큰 정보는 절을 다듬는 재료일 뿐이라 없어도 검색은 간다. 실패는 캐시하지 않는다.
+  private async analyzeNori(word: string): Promise<string[] | null> {
+    const cached = this.noriTokenCache.get(word);
+    if (cached) {
       return cached;
     }
 
-    let collapsed = false;
     try {
       const response = await this.openSearchService.getClient().indices.analyze({
         index: this.openSearchService.getProductsIndex(),
-        body: { analyzer: 'nori', text: q },
+        body: { analyzer: 'nori', text: word },
       });
-      const tokens = (response.body?.tokens ?? []) as { token: string }[];
-      const analyzedLength = tokens.reduce((sum, item) => sum + item.token.length, 0);
-      collapsed = analyzedLength / compact.length < NORI_COLLAPSE_RATIO_THRESHOLD;
+      const tokens = ((response.body?.tokens ?? []) as { token: string }[]).map((item) => item.token);
 
-      if (collapsed) {
-        this.logger.log(
-          `nori collapse detected for "${q}": ${analyzedLength}/${compact.length} — skipping nori clauses`,
-        );
+      if (this.noriTokenCache.size >= NORI_ANALYZE_CACHE_LIMIT) {
+        this.noriTokenCache.clear();
       }
+      this.noriTokenCache.set(word, tokens);
+      return tokens;
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      this.logger.warn(`nori collapse check failed for "${q}" (non-fatal): ${reason}`);
-      return false;
+      this.logger.warn(`nori analyze failed for "${word}" (non-fatal): ${reason}`);
+      return null;
     }
-
-    if (this.noriCollapseCache.size >= NORI_ANALYZE_CACHE_LIMIT) {
-      this.noriCollapseCache.clear();
-    }
-    this.noriCollapseCache.set(compact, collapsed);
-
-    return collapsed;
-  }
-
-  private buildQuery(query: ProductSearchQueryDto, stage: SearchStage, noriCollapsed = false): any {
-    const q = query.q?.trim();
-    const compactQ = compactText(q ?? '');
-    const mustClauses: any[] = [];
-    const filterClauses = this.buildFilterClauses(query);
-
-    if (q) {
-      if (stage === 'strict') {
-        mustClauses.push(this.buildStrictTextQuery(q, compactQ, noriCollapsed));
-      } else {
-        mustClauses.push(this.buildFallbackTextQuery(q, compactQ, query.correct !== false));
-      }
-    }
-
-    const boolQuery = {
-      bool: {
-        must: mustClauses.length > 0 ? mustClauses : undefined,
-        filter: filterClauses,
-      },
-    };
-
-    // Blend review quality into relevance ranking only when keyword is present.
-    // sort=review uses a pure sort field instead; other explicit sorts don't benefit from blending.
-    if (q && query.sort === 'relevance') {
-      return this.wrapWithReviewBoost(boolQuery);
-    }
-
-    return boolQuery;
   }
 
   // final_score = text_relevance_score
@@ -906,246 +787,6 @@ export class ProductIndexService implements OnModuleInit {
     return filters;
   }
 
-  private buildStrictTextQuery(q: string, compactQ: string, noriCollapsed = false): any {
-    // nori 를 타지 않는 절만 남긴다 — name.standard(standard) 와 name.ngram(edge_ngram).
-    // 이 둘은 미등록 외래어에도 원문 그대로 매칭돼서 뭉갬의 영향을 받지 않는다.
-    const noriFreeClauses = [
-      {
-        match_phrase: {
-          'name.standard': {
-            query: q,
-            boost: 25,
-          },
-        },
-      },
-      ...this.buildCompactClauses(compactQ),
-      {
-        match: {
-          'name.ngram': {
-            query: q,
-            // 기본값 OR 이면 토큰 하나만 걸려도 매칭된다 — "셀프 네일" 1883건 vs "셀프네일" 13건.
-            operator: 'and',
-            boost: 15,
-          },
-        },
-      },
-      {
-        match_phrase_prefix: {
-          'name.standard': {
-            query: q,
-            boost: 4,
-            max_expansions: 20,
-          },
-        },
-      },
-    ];
-
-    if (noriCollapsed) {
-      return {
-        bool: {
-          should: noriFreeClauses,
-          minimum_should_match: 1,
-        },
-      };
-    }
-
-    return {
-      bool: {
-        should: [
-          ...noriFreeClauses,
-          {
-            match_phrase: {
-              name: {
-                query: q,
-                boost: 10,
-              },
-            },
-          },
-          {
-            multi_match: {
-              query: q,
-              fields: ['name^8', 'brand^5', 'category_names^3', 'tags^3', 'seo_keywords^2', 'description'],
-              operator: 'or',
-              minimum_should_match: '100%',
-            },
-          },
-          {
-            // 토큰이 여러 필드에 흩어진 경우("퍼마"=name, "색소"=category_names).
-            // 위 multi_match 는 best_fields 라 필드 하나가 전체 토큰을 가져야 해서
-            // 이런 조합을 통째로 놓친다. cross_fields 는 필드를 합쳐서 판정.
-            multi_match: {
-              query: q,
-              type: 'cross_fields',
-              fields: ['name^8', 'brand^5', 'category_names^3', 'tags^3', 'seo_keywords^2'],
-              operator: 'and',
-              boost: 20,
-            },
-          },
-        ],
-        minimum_should_match: 1,
-      },
-    };
-  }
-
-  private buildFallbackTextQuery(q: string, compactQ: string, allowCorrection = true): any {
-    const compactLength = compactQ.length;
-    const minimumShouldMatch = this.resolveFallbackMinimumShouldMatch(q, compactQ);
-
-    const multiMatch: Record<string, unknown> = {
-      query: q,
-      fields: ['name^6', 'brand^4', 'category_names^2', 'tags^2', 'seo_keywords^2', 'description'],
-      analyzer: 'nori_search_synonym',
-      operator: 'or',
-      minimum_should_match: minimumShouldMatch,
-    };
-
-    if (compactLength >= 3) {
-      multiMatch.fuzziness = 1;
-      multiMatch.prefix_length = compactLength >= 8 ? 3 : 2;
-      multiMatch.max_expansions = 25;
-      multiMatch.fuzzy_transpositions = false;
-    }
-
-    // fallback 은 뭉갬 여부와 무관하게 nori 절을 유지한다 — strict 가 정답을 앞세우고,
-    // fallback 이 재현율(0건 방지)을 받친다. 둘 다 빼면 "엠보니들"처럼 복합어 부분매칭에
-    // 의존하는 검색어가 138건 → 0건이 된다(실측).
-    return {
-      bool: {
-        should: [
-          { multi_match: multiMatch },
-          {
-            match: {
-              'name.ngram': {
-                query: q,
-                operator: 'and',
-                boost: 10,
-              },
-            },
-          },
-          {
-            match_phrase_prefix: {
-              'name.standard': {
-                query: q,
-                boost: 2,
-                max_expansions: 20,
-              },
-            },
-          },
-          ...this.buildCompactClauses(compactQ),
-          ...this.buildJamoTypoClauses(q, compactQ),
-          ...(allowCorrection ? this.buildQwertyClauses(q) : []),
-        ],
-        minimum_should_match: 1,
-      },
-    };
-  }
-
-  // "드림롯드" 로 "드림 롯드" 를 찾는다. nori 가 붙임/띄움을 다르게 잘라서 안 맞으므로
-  // 양쪽 공백을 지우고 부분 문자열로 본다.
-  private buildCompactClauses(compactQ: string): any[] {
-    // max_gram 보다 길면 인덱스에 해당 ngram 이 없다.
-    if (compactQ.length < COMPACT_NGRAM_MIN || compactQ.length > COMPACT_NGRAM_MAX) {
-      return [];
-    }
-
-    return [{ match: { 'name_compact.ngram': { query: compactQ, boost: 18 } } }];
-  }
-
-  /**
-   * "룰러킹" 으로 "롤러킹" 을 찾는다. 위 multi_match 는 완성형 토큰 위에서 돌아
-   * prefix_length 를 못 푼다(풀면 정상 검색어 85.8% 가 5000건으로 폭증). 자모 필드에서만 푼다.
-   *
-   * 실측(오타 900쌍): 0건 68.0% → 1.2%, recall@20 12.9% → 64.5%.
-   *
-   * ponytail: 토큰 통째 비교라 "파인애플" 오타가 "파인애플스티커" 에 묻히면 못 잡는다.
-   * 자모 ngram 서브필드가 업그레이드 경로 — 인덱스가 커지니 잔여율이 문제될 때.
-   */
-  private buildJamoTypoClauses(q: string, compactQ: string): any[] {
-    // 1음절은 자모로 펴도 3자모 이하라 편집거리 1 이 인덱스를 통째로 긁는다.
-    if (compactQ.length < JAMO_TYPO_MIN_LENGTH) {
-      return [];
-    }
-
-    const jamoQuery = toJamo(q);
-    const jamoClause = (fuzziness: number, boost: number): any => ({
-      multi_match: {
-        query: jamoQuery,
-        fields: ['name_jamo^6', 'brand_jamo^4'],
-        fuzziness,
-        prefix_length: 0,
-        max_expansions: 25,
-        minimum_should_match: '100%',
-        boost,
-      },
-    });
-
-    // strict 절(정확 일치)보다 항상 뒤에 오도록 낮게 잡는다.
-    const clauses = [jamoClause(1, compactQ.length <= JAMO_SHORT_MAX_LENGTH ? JAMO_SHORT_BOOST : 1)];
-
-    // 오타 2글자 이상. 후보가 넓어지니 긴 검색어에서만 열고 boost 로 뒤에 둔다.
-    if (compactQ.length >= JAMO_FUZZY2_MIN_LENGTH) {
-      clauses.push(jamoClause(2, 0.3));
-    }
-
-    return clauses;
-  }
-
-  // "vjak" → "퍼마". 원문 절을 대체하지 않고 덧붙이기만 한다 — "Perma" 같은
-  // 진짜 영문 검색어를 망가뜨리면 안 된다.
-  private buildQwertyClauses(q: string): any[] {
-    const hangul = qwertyToHangul(q);
-    if (!hangul) {
-      return [];
-    }
-
-    return [
-      {
-        multi_match: {
-          query: hangul,
-          fields: ['name^8', 'brand^5', 'category_names^3', 'tags^3', 'seo_keywords^2'],
-          operator: 'and',
-          boost: 2,
-        },
-      },
-      {
-        match: {
-          'name_compact.ngram': {
-            query: compactText(hangul),
-            boost: 2,
-          },
-        },
-      },
-    ];
-  }
-
-  private resolveFallbackMinimumShouldMatch(q: string, compactQ: string): string {
-    const termCount = q
-      .trim()
-      .split(/\s+/)
-      .filter((term) => term.length > 0).length;
-
-    if (termCount >= 5) {
-      return '60%';
-    }
-    if (termCount === 4) {
-      return '75%';
-    }
-    if (termCount === 3) {
-      return '2';
-    }
-    if (termCount === 2) {
-      return '2';
-    }
-
-    if (compactQ.length >= 8) {
-      return '70%';
-    }
-    if (compactQ.length >= 5) {
-      return '80%';
-    }
-    return '100%';
-  }
-
   private buildSort(query: ProductSearchQueryDto): any[] {
     switch (query.sort) {
       case 'newest':
@@ -1166,7 +807,7 @@ export class ProductIndexService implements OnModuleInit {
       case 'relevance':
       default:
         if (query.q?.trim()) {
-          // function_score in buildQuery produces a blended _score; sort by that first.
+          // 관련도순은 리뷰·판매량 가점이 섞인 _score 로 정렬한다.
           return [{ _score: { order: 'desc' } }, { updated_at: { order: 'desc' } }];
         }
         return [{ updated_at: { order: 'desc' } }];

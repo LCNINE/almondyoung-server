@@ -71,6 +71,8 @@ export class ZeroHitKeywordRowDto {
   similarProductNames: string[];
   /** 영타 교정 결과 ("vjak"→"퍼마") — 교정 불가면 null */
   correctedQuery: string | null;
+  /** 가장 최근 검색이 오타를 고쳐서 찾은 것이면 그 말과 건수. 소싱 후보가 아니라 사전 후보다 */
+  foundByCorrection: { query: string; count: number } | null;
   issue: KeywordIssueDto | null;
 }
 

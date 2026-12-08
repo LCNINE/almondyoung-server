@@ -77,6 +77,8 @@ export interface ZeroHitKeywordRow {
   /** 자모 유사(오타 후보) 상품명 — 무관 상품이 섞일 수 있는 참고 정보 */
   similarProductNames: string[];
   correctedQuery: string | null;
+  /** 가장 최근 검색이 오타를 고쳐서 찾은 것이면 그 말과 건수 — 소싱 후보가 아니라 사전 후보 */
+  foundByCorrection?: { query: string; count: number } | null;
   issue: KeywordIssue | null;
 }
 

@@ -198,6 +198,11 @@ function ZeroHitRow({
         ) : (
           <span className="font-medium text-gray-900">{row.keyword}</span>
         )}
+        {row.foundByCorrection ? (
+          <span className="ml-1.5 text-xs text-gray-500">
+            → {row.foundByCorrection.query} {row.foundByCorrection.count.toLocaleString('ko-KR')}건
+          </span>
+        ) : null}
       </td>
       <td className="py-1.5">
         <NeglectBadge days={row.neglectDays} resolved={row.resolvedByIndex} />

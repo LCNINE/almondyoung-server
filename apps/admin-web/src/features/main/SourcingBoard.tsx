@@ -193,6 +193,7 @@ function neglectColor(days: number) {
 }
 
 function evidenceText(row: ZeroHitKeywordRow) {
+  if (row.foundByCorrection) return `고쳐서 찾음 → ${row.foundByCorrection.query}`;
   if (row.matchedProductsCount > 0) return `색인에 ${row.matchedProductsCount.toLocaleString('ko-KR')}개 있음`;
   if (row.similarProductNames.length > 0) return `비슷한 상품 ${row.similarProductNames[0]}`;
   if (row.correctedQuery) return `영타 → ${row.correctedQuery}`;
