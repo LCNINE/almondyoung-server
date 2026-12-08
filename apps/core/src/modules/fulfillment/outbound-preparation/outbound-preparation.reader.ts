@@ -22,6 +22,8 @@ import { loadShortPickReturns } from './short-pick-returns';
 import { batchExitReasonOf, loadNeedsNewWaybill, loadReturnedWorkItems } from './batch-returns';
 import { loadRecallReturns } from './recall-returns';
 import { OUR_HOLDER_KEY, preparationOwnerOf } from './preparation-owner';
+import { matchPreparationFilter } from './preparation-filter';
+import { kstDateOf } from '../../inventory/replenishment/demand/calendar';
 import { loadNeedsInfoLines, loadUntrustedLineSkus, needsInfoIssues, needsInfoReasonText } from './needs-info';
 import { loadWaitingQuantities, loadWarehouseStock, readPipelineScope, shortageStockOf } from './shortage-stock';
 import { InboundPipelineReader } from '../../inventory/stock-projection/services/inbound-pipeline.reader';
@@ -29,8 +31,8 @@ import { combinedTierOf } from '../allocation-tier/combined-tier';
 import { loadStockGiven } from '../allocation-tier/stock-given';
 import { loadHoldDetails } from '../stock-hold/held-shipments';
 import {
-  OutboundPreparationQueryDto,
   OutboundPreparationCountsDto,
+  OutboundPreparationPage,
   OutboundPreparationSummaryDto,
   PreparationBucketDto,
   PreparationHolderDto,
@@ -74,11 +76,7 @@ export class OutboundPreparationReader {
     private readonly inboundPipeline: InboundPipelineReader,
   ) {}
 
-  summarize(
-    warehouseId: string,
-    page?: Pick<OutboundPreparationQueryDto, 'bucket' | 'offset' | 'holders'>,
-    tx?: DbTx,
-  ): Promise<OutboundPreparationSummaryDto> {
+  summarize(warehouseId: string, page?: OutboundPreparationPage, tx?: DbTx): Promise<OutboundPreparationSummaryDto> {
     return this.collect(warehouseId, page, false, tx);
   }
 
@@ -94,7 +92,7 @@ export class OutboundPreparationReader {
 
   private async collect(
     warehouseId: string,
-    page: Pick<OutboundPreparationQueryDto, 'bucket' | 'offset' | 'holders'> | undefined,
+    page: OutboundPreparationPage | undefined,
     countsOnly: boolean,
     tx?: DbTx,
   ): Promise<OutboundPreparationSummaryDto> {
@@ -111,6 +109,7 @@ export class OutboundPreparationReader {
       }));
       const holders = new Map<string, PreparationHolderDto>();
       const holderFilter = page?.holders?.length ? new Set(page.holders) : null;
+      let beforeRangeCount = 0;
       const [backlog] = await trx
         .select({ count: count() })
         .from(wmsTables.fulfillmentOrderCreationBacklogs)
@@ -144,7 +143,7 @@ export class OutboundPreparationReader {
       const recalls = await loadRecallReturns(trx, ids);
       const newWaybills = await loadNeedsNewWaybill(trx, [...returned.keys(), ...recalls.keys()]);
       if (ids.length === 0) {
-        return { warehouseId, buckets, awaitingMatchingCount: backlog.count, holders: [] };
+        return { warehouseId, buckets, awaitingMatchingCount: backlog.count, holders: [], beforeRangeCount };
       }
 
       const lines = await loadShipmentLines(trx, ids);
@@ -228,6 +227,21 @@ export class OutboundPreparationReader {
           continue;
         }
 
+        const boxOrderedAt = orderedAt.get(shipment.id);
+        const match = matchPreparationFilter(page ?? {}, {
+          bucket: bucket.bucket,
+          orderedOn: boxOrderedAt ? kstDateOf(boxOrderedAt) : null,
+          channels: uniqueInOrder(shipmentLines.flatMap((line) => line.salesChannel ?? [])),
+        });
+
+        if (match === 'before_range') {
+          beforeRangeCount++;
+        }
+
+        if (match !== 'shown') {
+          continue;
+        }
+
         const single = isSingleItem(quantities);
         const shortPick = shortPicks.get(shipment.id) ?? null;
         const exit = returned.get(shipment.id);
@@ -267,7 +281,7 @@ export class OutboundPreparationReader {
           ...(holds.get(shipment.id) && { stockHold: holds.get(shipment.id) }),
           orderNos: uniqueInOrder(shipmentLines.flatMap((line) => line.displayOrderNo ?? line.channelOrderId ?? [])),
           orderCount: new Set(shipmentLines.map((line) => line.salesOrderId)).size,
-          orderedAt: orderedAt.get(shipment.id)?.toISOString() ?? null,
+          orderedAt: boxOrderedAt?.toISOString() ?? null,
           ...(recipientName && { recipient: { shipmentId: shipment.id, name: recipientName } }),
           itemSummary: names.length > 1 ? `${names[0]} 외 ${names.length - 1}건` : (names[0] ?? ''),
           totalQty: shipmentLines.reduce((total, line) => total + line.qty, 0),
@@ -305,7 +319,7 @@ export class OutboundPreparationReader {
       }
 
       if (countsOnly) {
-        return { warehouseId, buckets, awaitingMatchingCount: backlog.count, holders: [] };
+        return { warehouseId, buckets, awaitingMatchingCount: backlog.count, holders: [], beforeRangeCount };
       }
 
       await this.fillWaybillFailures(trx, buckets.find((entry) => entry.bucket === 'resume')?.shipments ?? []);
@@ -332,6 +346,7 @@ export class OutboundPreparationReader {
         holders: [...holders.values()].sort(
           (a, b) => Number(b.key === OUR_HOLDER_KEY) - Number(a.key === OUR_HOLDER_KEY) || a.name.localeCompare(b.name),
         ),
+        beforeRangeCount,
       };
     }, tx);
   }

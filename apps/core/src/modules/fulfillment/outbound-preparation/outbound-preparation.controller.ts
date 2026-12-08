@@ -40,6 +40,9 @@ export class OutboundPreparationController {
       bucket: query.bucket,
       offset: query.offset,
       holders: query.holders,
+      orderedFrom: query.orderedFrom,
+      orderedTo: query.orderedTo,
+      channels: query.channels,
     });
   }
 

@@ -313,6 +313,80 @@ describe('OutboundPreparationReader consolidation reservations', () => {
     expect(filtered.holders).toEqual(all.holders);
   });
 
+  it('거르는 주문일은 한국 날짜로 보고, 시작일보다 오래된 상자는 따로 세며, 판매처로 거른다', async () => {
+    const recipientSnapshot = {
+      recipientName: '테스트',
+      phone: '01000000000',
+      postalCode: '00000',
+      roadAddress: '테스트 주소',
+    };
+    const boxes = [
+      { id: 'old', channel: 'naver' as const, at: new Date('2026-08-01T15:00:00Z') },
+      // UTC 로는 12월 7일이지만 한국 날짜로는 12월 8일
+      { id: 'recent', channel: 'coupang' as const, at: new Date('2026-12-07T16:00:00Z') },
+      { id: 'undated', channel: null, at: null },
+    ];
+    const mockSelects = () =>
+      jest
+        .fn()
+        .mockReturnValueOnce(query([{ count: 0 }]))
+        .mockReturnValueOnce(query(boxes.map(({ id }) => ({ id, status: 'draft', recipientSnapshot }))))
+        .mockReturnValueOnce(query(boxes.map(({ id }) => ({ id: `${id}-line`, shipmentId: id, qty: 1, name: id }))))
+        .mockReturnValueOnce(query(boxes.map(({ id }) => ({ lineId: `${id}-line`, quantity: 1 }))))
+        .mockReturnValueOnce(query([]))
+        .mockReturnValueOnce(query([]));
+    const db = { select: mockSelects() };
+
+    jest.mocked(loadShipmentLines).mockResolvedValue(
+      boxes.map(({ id, channel, at }) => ({
+        shipmentId: id,
+        qty: 1,
+        skuProfileId: 'profile',
+        skuId: `sku-${id}`,
+        skuName: id,
+        fulfillmentMode: 'in_house',
+        skuStockType: 'stocked',
+        salesOrderId: at ? `order-${id}` : null,
+        customerId: null,
+        customerName: null,
+        customerPhone: null,
+        displayOrderNo: id,
+        channelOrderId: null,
+        salesChannel: channel,
+        salesOrderCreatedAt: at,
+      })),
+    );
+
+    const module = await Test.createTestingModule({
+      providers: [
+        OutboundPreparationReader,
+        { provide: InboundPipelineReader, useValue: { read: async () => [] } },
+        { provide: DbService, useValue: { run: (fn: (tx: typeof db) => unknown) => fn(db) } },
+        { provide: ConsolidationBoardReader, useValue: { findBoard: async () => ({ groups: [] }) } },
+      ],
+    }).compile();
+    const reader = module.get(OutboundPreparationReader);
+    const readyIds = (summary: Awaited<ReturnType<typeof reader.summarize>>) =>
+      summary.buckets.find((bucket) => bucket.bucket === 'ready')?.shipments.map((s) => s.shipmentId);
+
+    const inRange = await reader.summarize('warehouse', { orderedFrom: '2026-09-08', orderedTo: '2026-12-08' });
+
+    expect(readyIds(inRange)).toEqual(['recent', 'undated']);
+    expect(inRange.buckets.find((bucket) => bucket.bucket === 'ready')?.count).toBe(2);
+    expect(inRange.beforeRangeCount).toBe(1);
+
+    db.select = mockSelects();
+    const onlyDay = await reader.summarize('warehouse', { orderedFrom: '2026-12-08', orderedTo: '2026-12-08' });
+
+    expect(readyIds(onlyDay)).toEqual(['recent', 'undated']);
+
+    db.select = mockSelects();
+    const coupang = await reader.summarize('warehouse', { channels: ['coupang'] });
+
+    expect(readyIds(coupang)).toEqual(['recent']);
+    expect(coupang.beforeRangeCount).toBe(0);
+  });
+
   it('pages beyond 200 within a bucket while preserving totals and stable order', async () => {
     const ids = Array.from({ length: 401 }, (_, index) => `s${index}`);
     const select = jest.fn();

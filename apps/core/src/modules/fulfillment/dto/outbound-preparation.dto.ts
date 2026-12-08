@@ -1,10 +1,24 @@
 import { StockGivenDto } from './stock-given.dto';
 import type { CombinedAllocationTier } from '../allocation-tier/combined-tier';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsUUID, Matches, Min } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsOptional,
+  IsUUID,
+  Matches,
+  Min,
+} from 'class-validator';
 import { PREPARATION_BUCKETS, PreparationBucket } from '../outbound-preparation/outbound-preparation-classify';
 import { ShipmentSplitShareDto } from './consolidation.dto';
 import { StockHoldViewDto } from './stock-hold-view.dto';
+import { salesChannelEnum } from '../../inventory/schema/inventory.schema';
+
+type SalesChannel = (typeof salesChannelEnum.enumValues)[number];
 
 export class OutboundPreparationQueryDto {
   @IsUUID()
@@ -29,7 +43,33 @@ export class OutboundPreparationQueryDto {
   @ArrayMaxSize(50)
   @Matches(/^(own|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/, { each: true })
   holders?: string[];
+
+  // 주문일(한국 날짜) 범위, 양끝 포함. 완전출고·부분출고·출고불가 상자에만 걸린다
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsISO8601({ strict: true })
+  orderedFrom?: string;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsISO8601({ strict: true })
+  orderedTo?: string;
+
+  // 판매처로 거른다. 쉼표로 여럿. 합포장 상자는 든 주문 중 하나라도 맞으면 보인다
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.split(',').filter((part) => part.length > 0) : value,
+  )
+  @IsArray()
+  @ArrayMaxSize(salesChannelEnum.enumValues.length)
+  @IsIn(salesChannelEnum.enumValues, { each: true })
+  channels?: SalesChannel[];
 }
+
+export type OutboundPreparationPage = Pick<
+  OutboundPreparationQueryDto,
+  'bucket' | 'offset' | 'holders' | 'orderedFrom' | 'orderedTo' | 'channels'
+>;
 
 export class BulkShipmentIdsDto {
   @IsArray()
@@ -234,4 +274,6 @@ export class OutboundPreparationSummaryDto {
   awaitingMatchingCount: number;
   // 분류에 든 상자의 화주별 개수(필터와 무관하게 전부). 화주 필터의 선택지다
   holders: PreparationHolderDto[];
+  // 다른 조건은 맞는데 시작일보다 오래돼 빠진 송장 출력 대상 상자 수
+  beforeRangeCount: number;
 }

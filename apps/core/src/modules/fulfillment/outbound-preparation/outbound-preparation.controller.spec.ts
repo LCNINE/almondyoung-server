@@ -106,6 +106,39 @@ describe('OutboundPreparationController', () => {
     expect(Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, controller.summarize)).toEqual(['fulfillment.shipment.read']);
   });
 
+  it('passes the order date range and channels to the reader', async () => {
+    await controller.summarize({
+      warehouseId: 'w1',
+      orderedFrom: '2026-09-08',
+      orderedTo: '2026-12-08',
+      channels: ['naver', 'coupang'],
+    });
+
+    expect(summarize).toHaveBeenCalledWith(
+      'w1',
+      expect.objectContaining({ orderedFrom: '2026-09-08', orderedTo: '2026-12-08', channels: ['naver', 'coupang'] }),
+      undefined,
+    );
+  });
+
+  it.each([
+    [{ orderedFrom: '2026-09-08', orderedTo: '2026-12-08' }, true],
+    [{ orderedFrom: '2026-9-8' }, false],
+    [{ orderedTo: '20261208' }, false],
+    [{ orderedFrom: '2026-13-01' }, false],
+    [{ orderedTo: '2026-02-31' }, false],
+    [{ orderedFrom: '2028-02-29' }, true],
+    [{ channels: 'medusa,naver,coupang,3pl' }, true],
+    [{ channels: 'naver,unknown' }, false],
+  ])('validates search conditions %j', async (conditions, valid) => {
+    const query = plainToInstance(OutboundPreparationQueryDto, {
+      warehouseId: '11111111-1111-4111-8111-111111111111',
+      ...conditions,
+    });
+
+    expect((await validate(query)).length === 0).toBe(valid);
+  });
+
   it.each([
     [{ bucket: 'ready', offset: '200' }, true],
     [{ bucket: 'invalid', offset: '200' }, false],
