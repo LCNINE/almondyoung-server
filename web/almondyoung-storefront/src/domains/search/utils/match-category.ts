@@ -58,6 +58,8 @@ export function matchCategoriesForQuery<T extends ShortcutCategoryNode>(
           found.push({ category: node, handlePath, parentName })
         }
       }
+      // 자식도 같은 모양의 노드다. 인터페이스가 자식을 T 로 못 적어(재귀 제네릭) 여기서 한 번 좁힌다 —
+      // select-brand-tiles.ts 가 같은 트리를 같은 방식으로 돈다.
       visit((node.category_children ?? []) as T[], handlePath, node.name)
     }
   }
