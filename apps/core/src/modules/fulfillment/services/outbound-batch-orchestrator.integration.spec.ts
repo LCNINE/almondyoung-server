@@ -526,7 +526,12 @@ describeIfDb('OutboundBatchOrchestrator (DB integration)', () => {
     const rows = await db
       .select({ batchNumber: wmsTables.outboundBatches.batchNumber, name: wmsTables.outboundBatches.name })
       .from(wmsTables.outboundBatches)
-      .where(inArray(wmsTables.outboundBatches.id, created.map((entry) => entry.batchId)));
+      .where(
+        inArray(
+          wmsTables.outboundBatches.id,
+          created.map((entry) => entry.batchId),
+        ),
+      );
     const day = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10).replace(/-/g, '');
     const sequences = rows.map((row) => {
       const match = new RegExp(`^OB-${day}-(\\d{3,})$`).exec(row.batchNumber);
@@ -1058,10 +1063,7 @@ describeIfDb('OutboundBatchOrchestrator (DB integration)', () => {
     expect(await boxOf(fixtureA.shipment.id)).toMatchObject({ totalQty: 3, trackingNo: fixtureA.waybill.trackingNo });
     expect(await boxOf(fixtureB.shipment.id)).toMatchObject({ totalQty: 1, trackingNo: fixtureB.waybill.trackingNo });
 
-    await db
-      .update(wmsTables.waybills)
-      .set({ status: 'voided' })
-      .where(eq(wmsTables.waybills.id, fixtureA.waybill.id));
+    await db.update(wmsTables.waybills).set({ status: 'voided' }).where(eq(wmsTables.waybills.id, fixtureA.waybill.id));
     expect(await boxOf(fixtureA.shipment.id)).toMatchObject({ trackingNo: null });
     await db
       .update(wmsTables.waybills)
