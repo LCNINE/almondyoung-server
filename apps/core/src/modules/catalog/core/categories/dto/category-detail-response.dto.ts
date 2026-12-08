@@ -56,4 +56,7 @@ export class CategoryDetailResponseDto {
 
   @ApiProperty({ description: '썸네일 이미지 URL', required: false, nullable: true })
   thumbnail?: string | null;
+
+  @ApiProperty({ description: '카테고리 페이지 기본 정렬', required: false, nullable: true })
+  defaultSort?: string | null;
 }

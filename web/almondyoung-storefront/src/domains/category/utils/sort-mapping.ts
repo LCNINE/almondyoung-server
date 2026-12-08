@@ -1,9 +1,8 @@
 import type { ProductSortBy, ProductSortOrder } from "@/lib/types/common/filter"
 import type { SortOptions } from "@/domains/category/components/refinement-list/sort-products"
 
+/** 정렬 기본값 */
 export const DEFAULT_CATEGORY_SORT: SortOptions = "review_count_desc"
-
-const NEW_ARRIVALS_CATEGORY_HANDLE = "xfpg5f"
 
 /** 한 번에 불러올 상품 수 */
 export const PAGE_SIZE_OPTIONS = [12, 24, 60] as const
@@ -26,14 +25,14 @@ const CATEGORY_SORT_OPTIONS = new Set<SortOptions>([
 
 export function normalizeCategorySort(
   sortBy?: string,
-  categoryHandle?: string,
+  fallback?: unknown,
 ): SortOptions {
   if (sortBy && CATEGORY_SORT_OPTIONS.has(sortBy as SortOptions)) {
     return sortBy as SortOptions
   }
 
-  return categoryHandle === NEW_ARRIVALS_CATEGORY_HANDLE
-    ? "created_at"
+  return CATEGORY_SORT_OPTIONS.has(fallback as SortOptions)
+    ? (fallback as SortOptions)
     : DEFAULT_CATEGORY_SORT
 }
 

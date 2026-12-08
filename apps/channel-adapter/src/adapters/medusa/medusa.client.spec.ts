@@ -1243,6 +1243,27 @@ describe('MedusaClient.ensureCategoryFromSnapshot 멤버십 전용 플래그 보
 
     expect(update.mock.calls[0][1].metadata.isVisibleToMembersOnly).toBe(false);
   });
+
+  it('기본 정렬을 null로 보내면 기존 metadata 값을 지운다', async () => {
+    const { client, update } = makeClient({ defaultSort: 'created_at' });
+
+    await client.ensureCategoryFromSnapshot(
+      { ...productPathSnapshot, defaultSort: null },
+      { refreshFields: true },
+    );
+
+    const calls = update.mock.calls as Array<[string, { metadata: Record<string, unknown> }]>;
+    expect(calls[0][1].metadata.defaultSort).toBeNull();
+  });
+
+  it('상품 동기화 경로는 기존 기본 정렬을 보존한다', async () => {
+    const { client, update } = makeClient({ defaultSort: 'price_asc' });
+
+    await client.ensureCategoryFromSnapshot(productPathSnapshot, { refreshFields: true });
+
+    const calls = update.mock.calls as Array<[string, { metadata: Record<string, unknown> }]>;
+    expect(calls[0][1].metadata.defaultSort).toBe('price_asc');
+  });
 });
 
 describe('MedusaClient.ensureCategoryFromSnapshot 상품 경로는 필드를 건드리지 않는다', () => {

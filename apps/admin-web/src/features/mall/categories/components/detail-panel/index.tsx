@@ -16,6 +16,13 @@ import { usePermissionReadOnly } from '@/components/auth/permission-read-only-co
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -29,6 +36,7 @@ import {
 import { toast } from 'sonner';
 import { useCategoryDetail } from '../../hooks/use-category-detail';
 import type { SelectionMode } from '../../hooks/use-category-selection';
+import type { CategoryDefaultSort } from '@/lib/types/dto/products';
 
 interface Props {
   mode: SelectionMode;
@@ -51,6 +59,7 @@ interface FormState {
   isActive: boolean;
   isVisibleToMembersOnly: boolean;
   isBrand: boolean;
+  defaultSort: 'default' | CategoryDefaultSort;
   imageUrl: string; // file-service fileId (없으면 '')
 }
 
@@ -62,6 +71,7 @@ const EMPTY: FormState = {
   isActive: true,
   isVisibleToMembersOnly: false,
   isBrand: false,
+  defaultSort: 'default',
   imageUrl: '',
 };
 
@@ -199,6 +209,7 @@ function EditForm({
             sortOrder: detail.data.sortOrder ?? 0,
             isActive: detail.data.isActive,
             isVisibleToMembersOnly: detail.data.isVisibleToMembersOnly ?? false,
+            defaultSort: detail.data.defaultSort ?? 'default',
             // 플래그 미지정 카테고리는 스토어프론트 폴백 추정(로고 있거나 리프면 브랜드)과
             // 같은 값을 기본으로 보여준다 — 스위치가 실제 노출 동작과 일치하도록.
             isBrand:
@@ -221,6 +232,7 @@ function EditForm({
       form.isActive !== initial.isActive ||
       form.isVisibleToMembersOnly !== initial.isVisibleToMembersOnly ||
       form.isBrand !== initial.isBrand ||
+      form.defaultSort !== initial.defaultSort ||
       form.imageUrl !== initial.imageUrl,
     [form, initial]
   );
@@ -243,6 +255,9 @@ function EditForm({
           isActive: form.isActive,
           isVisibleToMembersOnly: form.isVisibleToMembersOnly,
           ...(isBrandCategory && { isBrand: form.isBrand }),
+          ...(form.defaultSort !== initial.defaultSort && {
+            defaultSort: form.defaultSort === 'default' ? null : form.defaultSort,
+          }),
           imageUrl: form.imageUrl, // 빈 문자열이면 이미지 제거
         },
       });
@@ -471,6 +486,27 @@ function FormFields({
             : '동일 부모 내 정렬은 좌측 트리에서 드래그로 변경할 수 있습니다.'}
         </p>
       </div>
+
+      {!disableActiveToggle && (
+        <div className="space-y-1.5">
+          <Label htmlFor="cat-default-sort">상품 기본 정렬</Label>
+          <Select
+            value={value.defaultSort}
+            onValueChange={(sort) => set('defaultSort', sort as FormState['defaultSort'])}>
+            <SelectTrigger id="cat-default-sort">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="default">기본값(리뷰 많은 순)</SelectItem>
+              <SelectItem value="review_count_desc">리뷰 많은 순</SelectItem>
+              <SelectItem value="sales_desc">판매 많은 순</SelectItem>
+              <SelectItem value="price_asc">낮은 가격 순</SelectItem>
+              <SelectItem value="price_desc">높은 가격 순</SelectItem>
+              <SelectItem value="created_at">최신 순</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      )}
 
       {!disableActiveToggle && (
         <div className="flex items-center justify-between p-3 border rounded-md">
