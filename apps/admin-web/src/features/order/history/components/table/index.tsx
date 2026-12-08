@@ -332,6 +332,9 @@ export default function OrderTable() {
                 ({delayDaysOf(r, new Date())}일지연)
               </span>
             )}
+            {isHeldRow(r) && (
+              <span className="block font-bold text-[#595f69]">할당제외</span>
+            )}
           </span>
         ),
       },
