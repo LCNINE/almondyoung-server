@@ -8,7 +8,6 @@ import { type ParsedServerError } from '@/lib/api/server-error';
 import { BatchBlockerPanel } from '../batch-blocker-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import {
@@ -38,10 +37,8 @@ import {
   useOutboundBatchV2,
   usePickingHandoff,
 } from '@/lib/services/orders';
-import type {
-  OutboundBatchV2,
-  PickingStrategyName,
-} from '@/lib/types/dto/fulfillment';
+import type { OutboundBatchV2 } from '@/lib/types/dto/fulfillment';
+import { cn } from '@/lib/utils';
 import { ExcludeShipmentDialog } from '../exclude-shipment-dialog';
 import { pendingCancellationItems } from '@/lib/api/domains/orders/pending-cancellation.shape';
 import type {
@@ -65,12 +62,6 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
-
-const STRATEGY_LABELS: Record<PickingStrategyName, string> = {
-  discrete: '개별 피킹',
-  aggregate_then_sort: '합산 후 분류',
-  pick_to_tote: 'Tote 피킹',
-};
 
 export function BatchDetailDrawer({ batchId, open, onOpenChange }: Props) {
   const { canRun } = usePermissionCheck();
@@ -122,15 +113,28 @@ export function BatchDetailDrawer({ batchId, open, onOpenChange }: Props) {
   const canShowBlockerPanel = useRef(false);
   const [adding, setAdding] = useState(false);
   const addingRef = useRef(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const heldTotes = (batch?.toteAssignments ?? []).filter(
+    (tote) => !tote.releasedAt
+  );
+  const [stageFilter, setStageFilter] = useState('전체');
+  const visibleItems = (batch?.workItems ?? []).filter(
+    (item) =>
+      WORK_ITEM_STAGES.find((stage) => stage.label === stageFilter)?.matches(
+        item.status
+      ) ?? true
+  );
 
   useEffect(() => {
-    canShowBlockerPanel.current = open && !!batch && !closed;
-  }, [open, batch, closed]);
+    canShowBlockerPanel.current = open && !!batch && !closed && addOpen;
+  }, [open, batch, closed, addOpen]);
 
   useEffect(() => {
     setBlockerError(null);
     setAdding(false);
     addingRef.current = false;
+    setAddOpen(false);
+    setStageFilter('전체');
 
     return () => {
       noticeRequest.current += 1;
@@ -356,59 +360,44 @@ export function BatchDetailDrawer({ batchId, open, onOpenChange }: Props) {
           onConfirm={(target, reason) => void handOff(target, reason)}
         />
       )}
-      <SheetContent className="w-full overflow-auto sm:max-w-[900px]">
-        <SheetHeader>
-          <SheetTitle>V2 배치 상세</SheetTitle>
+      <SheetContent className="w-full overflow-auto sm:max-w-[980px]">
+        <SheetHeader className="flex-row items-start justify-between gap-3 space-y-0 pr-10">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <SheetTitle className="text-lg">
+                {batch ? batch.name || batch.batchNumber : '배치 상세'}
+              </SheetTitle>
+              {batch && <BatchStatusBadge status={batch.status} />}
+            </div>
+            {batch && (
+              <p className="mt-1.5 text-[13px] text-gray-600">
+                {batchMetaText(batch)} ·{' '}
+                <span className="font-mono text-xs text-muted-foreground">
+                  {batch.batchNumber}
+                </span>
+              </p>
+            )}
+          </div>
+          {batch && !closed && (
+            <Button
+              size="sm"
+              variant="outline"
+              aria-expanded={addOpen}
+              onClick={() => setAddOpen((value) => !value)}
+            >
+              상자 추가
+            </Button>
+          )}
         </SheetHeader>
         {isLoading || !batch ? (
           <p className="px-4 text-sm text-muted-foreground">
-            서버 스냅샷을 불러오는 중…
+            배치를 불러오는 중…
           </p>
         ) : (
-          <div className="flex flex-col gap-6 px-4 pb-6">
-            <div className="grid grid-cols-2 gap-3 rounded-lg border p-4 text-sm md:grid-cols-4">
-              <div>
-                <p className="text-muted-foreground">배치</p>
-                <p className="font-medium">{batch.name || batch.batchNumber}</p>
-                <p className="font-mono text-xs text-muted-foreground">{batch.batchNumber}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">상태</p>
-                <BatchStatusBadge status={batch.status} />
-              </div>
-              <div>
-                <p className="text-muted-foreground">창고</p>
-                <p>{batch.warehouse?.name || batch.warehouseId}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">수량</p>
-                <p>
-                  {batch.totalItems} 라인 / {batch.totalQty}개
-                </p>
-              </div>
-            </div>
-
-            <section className="space-y-3">
-              <h3 className="font-medium">피킹</h3>
-              <p className="text-sm text-muted-foreground">
-                이 배치는 <b>{PICKING_METHOD_LABELS[batch.pickingMethod]}</b>{' '}
-                방식입니다.
-                {batch.cartCapacity !== null &&
-                  ` 바구니 ${batch.cartCapacity}개.`}{' '}
-                전략은 방식에서 자동으로 결정됩니다.
-              </p>
-              {batch.picking && (
-                <p>
-                  <b>{STRATEGY_LABELS[batch.picking.strategy]}</b> · 시작{' '}
-                  {new Date(batch.picking.startedAt).toLocaleString('ko-KR')}
-                </p>
-              )}
-            </section>
-
-            {!closed && (
+          <div className="flex flex-col gap-5 px-4 pb-6">
+            {!closed && addOpen && (
               <>
-                <Separator />
-                <section className="space-y-3">
+                <section className="space-y-3 rounded-md border p-3">
                   <h3 className="font-medium">추가할 수 있는 상자</h3>
                   {blockerError && (
                     <BatchBlockerPanel error={blockerError} title="넣지 못했어요" />
@@ -487,24 +476,38 @@ export function BatchDetailDrawer({ batchId, open, onOpenChange }: Props) {
               </>
             )}
 
-            <Separator />
             <section className="space-y-3">
-              <div className="flex items-center gap-1">
-                <h3 className="font-medium">상자별 작업 목록</h3>
-                <HelpTip label="상자별 작업 목록 안내">
-                  <p>배치에 넣은 상자별 작업 목록이에요.</p>
-                  <p>작업자가 앱에서 송장을 찍으면 그 상자를 맡아요(claim).</p>
-                  <p>결과는 서버가 갱신한 뒤에 보여요.</p>
-                </HelpTip>
+              <div className="grid grid-cols-4 overflow-hidden rounded-md border sm:grid-cols-7">
+                {WORK_ITEM_STAGES.map((stage) => (
+                  <button
+                    key={stage.label}
+                    type="button"
+                    aria-pressed={stageFilter === stage.label}
+                    onClick={() => setStageFilter(stage.label)}
+                    className={cn(
+                      'border-r bg-white px-3 py-2 text-left last:border-r-0',
+                      stageFilter === stage.label && 'shadow-[inset_0_-3px_0_#374151]'
+                    )}
+                  >
+                    <span className="block text-xs text-gray-500">{stage.label}</span>
+                    <span className="block text-lg font-bold text-gray-900">
+                      {' '}
+                      {batch.workItems.filter((item) => stage.matches(item.status)).length}
+                    </span>
+                  </button>
+                ))}
               </div>
               <div className="overflow-auto rounded border">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>주문 · 상품</TableHead>
+                      <TableHead>주문번호</TableHead>
+                      <TableHead>상품</TableHead>
+                      <TableHead className="text-right">수량</TableHead>
+                      <TableHead>송장번호</TableHead>
                       <TableHead>상태</TableHead>
-                      <TableHead>피킹 담당</TableHead>
-                      <TableHead>포장 담당</TableHead>
+                      <TableHead>피킹</TableHead>
+                      <TableHead>포장</TableHead>
                       {canWorkItemAction && (
                         <TableHead>
                           <span className="flex items-center gap-1">
@@ -522,19 +525,24 @@ export function BatchDetailDrawer({ batchId, open, onOpenChange }: Props) {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {batch.workItems.map((item) => (
+                    {visibleItems.map((item) => (
                       <TableRow key={item.id}>
                         <TableCell>
                           <Link
-                            className="font-medium hover:underline"
+                            className="font-semibold text-[#1c84c6] hover:underline"
                             href={`/order/fulfillments?shipmentId=${item.shipmentId}`}
-                            title={`상자 ${item.shipmentId} · 작업 ${item.id} · lease v${item.leaseVersion}`}
                           >
                             {item.displayOrderNo ? orderNoLabel(item.displayOrderNo) : '주문번호 없음'}
                           </Link>
-                          <p className="text-xs text-muted-foreground">
-                            {item.itemSummary}
-                          </p>
+                        </TableCell>
+                        <TableCell className="max-w-60 truncate" title={item.itemSummary}>
+                          {item.itemSummary}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {item.totalQty ?? '-'}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs">
+                          {item.trackingNo ?? '-'}
                         </TableCell>
                         <TableCell>
                           <Badge
@@ -614,11 +622,7 @@ export function BatchDetailDrawer({ batchId, open, onOpenChange }: Props) {
                             <div className="flex min-w-52 flex-wrap gap-1">
                               {!item.pendingCancellation &&
                                 !hasWorkItemAction(item.status) && (
-                                <span className="text-xs text-muted-foreground">
-                                  {item.status === 'completed'
-                                    ? '끝난 상자라 할 작업이 없어요'
-                                    : '지금은 할 수 있는 작업이 없어요'}
-                                </span>
+                                <span className="text-muted-foreground">-</span>
                               )}
                               {item.pendingCancellation &&
                                 !(canExclude && EXCLUDABLE.includes(item.status)) && (
@@ -744,49 +748,42 @@ export function BatchDetailDrawer({ batchId, open, onOpenChange }: Props) {
               </div>
             </section>
 
-            <Separator />
-            <section className="space-y-2">
-              <h3 className="font-medium">Custody / inventory session</h3>
-              {!batch.inventorySession ? (
-                <p className="text-sm text-muted-foreground">
-                  {closedSessionText(batch)}
-                </p>
-              ) : (
-                <div className="rounded border p-3 text-sm">
-                  <p>
-                    session{' '}
-                    <span className="font-mono">
-                      {batch.inventorySession.id}
-                    </span>{' '}
-                    · {batch.inventorySession.status} · v
-                    {batch.inventorySession.version}
-                  </p>
-                  <p>
-                    handed-in {batch.inventorySession.handedInQty} / settled{' '}
-                    {batch.inventorySession.settledQty} / returned{' '}
-                    {batch.inventorySession.returnedQty} / shortage{' '}
+            {(batch.inventorySession || heldTotes.length > 0) && (
+              <section className="space-y-2">
+                <div className="flex items-baseline gap-2.5">
+                  <h3 className="text-[15px] font-semibold">현장 바구니</h3>
+                  {batch.inventorySession && (
+                  <span className="text-xs text-gray-500">
+                    꺼낸 수량 {batch.inventorySession.handedInQty} · 포장 끝{' '}
+                    {batch.inventorySession.settledQty} · 되돌림{' '}
+                    {batch.inventorySession.returnedQty} · 부족{' '}
                     {batch.inventorySession.shortageQty}
-                  </p>
-                  {batch.inventorySession.balances.map((balance) => (
-                    <p
-                      key={balance.id}
-                      className="font-mono text-xs text-muted-foreground"
-                    >
-                      {balance.custodyType}:{balance.custodyRef || '—'} ←{' '}
-                      {balance.sourceLocationId || '—'} · {balance.skuId} ×{' '}
-                      {balance.quantity}
-                    </p>
-                  ))}
+                  </span>
+                  )}
                 </div>
-              )}
-              {batch.toteAssignments.map((tote) => (
-                <div key={tote.id} className="rounded border p-2 text-xs">
-                  <Badge variant="secondary">TOTE {tote.toteStatus}</Badge>{' '}
-                  <span className="font-mono">{tote.toteBarcode}</span> →
-                  shipment {tote.shipmentId}
+                <div className="flex flex-wrap gap-2">
+                  {heldTotes.map((tote) => {
+                      const item = batch.workItems.find(
+                        (entry) => entry.shipmentId === tote.shipmentId
+                      );
+
+                      return (
+                        <div
+                          key={tote.id}
+                          className="min-w-36 rounded-md border px-3 py-2 text-[13px]"
+                        >
+                          <p className="font-mono font-semibold">{tote.toteBarcode}</p>
+                          <p className="mt-0.5 text-xs text-gray-600">
+                            {item ? orderLabel(item) : '주문번호 없음'}
+                            {item &&
+                              ` · ${WORK_ITEM_STATUS_LABEL[item.status] ?? item.status}`}
+                          </p>
+                        </div>
+                      );
+                    })}
                 </div>
-              ))}
-            </section>
+              </section>
+            )}
           </div>
         )}
       </SheetContent>
@@ -817,6 +814,38 @@ function HelpTip({ label, children }: { label: string; children: ReactNode }) {
       </PopoverContent>
     </Popover>
   );
+}
+
+const WORK_ITEM_STAGES: { label: string; matches: (status: string) => boolean }[] = [
+  { label: '전체', matches: () => true },
+  { label: '대기', matches: (status) => status === 'queued' },
+  {
+    label: '피킹 중',
+    matches: (status) => status === 'picking' || status === 'short_pick_recovery',
+  },
+  { label: '포장 대기', matches: (status) => status === 'ready_to_pack' },
+  { label: '검수 중', matches: (status) => status === 'packing' },
+  { label: '완료', matches: (status) => status === 'completed' },
+  {
+    label: '빠짐',
+    matches: (status) => status === 'excluded' || status === 'withdrawing',
+  },
+];
+
+function batchMetaText(batch: OutboundBatchV2): string {
+  const parts = [
+    batch.warehouse?.name || batch.warehouseId,
+    PICKING_METHOD_LABELS[batch.pickingMethod],
+  ];
+  if (batch.cartCapacity !== null) parts.push(`바구니 ${batch.cartCapacity}개`);
+
+  parts.push(
+    batch.startedAt
+      ? `피킹 시작 ${new Date(batch.startedAt).toLocaleString('ko-KR')}`
+      : '피킹 시작 전'
+  );
+
+  return parts.join(' · ');
 }
 
 const WORK_ITEM_STATUS_LABEL: Record<string, string> = {
@@ -876,14 +905,6 @@ function joinBlockedReason(batch: OutboundBatchV2): string | null {
     }
   }
   return null;
-}
-
-/** 진행 중인 재고 작업이 없을 때 — 시작 전인지, 이미 끝났는지를 배치 상태로 가른다 */
-function closedSessionText(batch: OutboundBatchV2): string {
-  if (!batch.startedAt) return '피킹 시작 전입니다.';
-  if (batch.status === 'completed') return '출고를 마쳐 재고 작업이 끝났어요.';
-  if (batch.status === 'canceled') return '취소된 배치라 재고 작업이 끝났어요.';
-  return '진행 중인 재고 작업이 없어요.';
 }
 
 function orderLabel(item: WorkItem): string {

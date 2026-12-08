@@ -243,6 +243,10 @@ const renderDrawer = () =>
     <BatchDetailDrawer batchId="batch-1" open onOpenChange={() => undefined} />
   );
 
+const openAddPanel = async () => {
+  await userEvent.click(screen.getByRole('button', { name: '상자 추가' }));
+};
+
 const openHandoff = async (button: string) => {
   const user = userEvent.setup();
   renderDrawer();
@@ -565,7 +569,7 @@ describe('상자 추가와 재고 작업 안내는 배치 상태를 따른다', 
     mockEligible = [candidate];
   });
 
-  it('출고를 마친 배치에는 추가할 상자를 묻지도 보이지도 않는다', () => {
+  it('출고를 마친 배치에는 추가할 상자를 묻지도 보이지도 않고 현장 바구니도 없다', () => {
     mockBatch = {
       ...batchWith([done], null),
       status: 'completed',
@@ -574,14 +578,14 @@ describe('상자 추가와 재고 작업 안내는 배치 상태를 따른다', 
     renderDrawer();
 
     expect(mockEligibleEnabled).not.toContain(true);
-    expect(screen.queryByText('추가할 수 있는 상자')).toBeNull();
+    expect(screen.queryByRole('button', { name: '상자 추가' })).toBeNull();
     expect(screen.queryByRole('button', { name: '추가' })).toBeNull();
     expect(screen.queryByText('B-9')).toBeNull();
-    expect(screen.getByText('출고를 마쳐 재고 작업이 끝났어요.')).toBeTruthy();
-    expect(screen.queryByText('피킹 시작 전입니다.')).toBeNull();
+    expect(screen.queryByText('현장 바구니')).toBeNull();
+    expect(screen.queryByText(/피킹 시작 전/)).toBeNull();
   });
 
-  it('상자가 모두 빠져 취소된 배치도 추가를 막고 재고 작업이 끝났다고 한다', () => {
+  it('상자가 모두 빠져 취소된 배치도 추가 버튼과 현장 바구니가 없다', () => {
     mockBatch = {
       ...batchWith([workItem({ status: 'excluded' })], null),
       status: 'canceled',
@@ -590,14 +594,11 @@ describe('상자 추가와 재고 작업 안내는 배치 상태를 따른다', 
     renderDrawer();
 
     expect(mockEligibleEnabled).not.toContain(true);
-    expect(screen.queryByText('추가할 수 있는 상자')).toBeNull();
-    expect(screen.queryByRole('button', { name: '추가' })).toBeNull();
-    expect(
-      screen.getByText('취소된 배치라 재고 작업이 끝났어요.')
-    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '상자 추가' })).toBeNull();
+    expect(screen.queryByText('현장 바구니')).toBeNull();
   });
 
-  it('재고 작업 복구가 필요한 진행 중 배치는 복구 뒤에 넣으라고 한다', () => {
+  it('재고 작업 복구가 필요한 진행 중 배치는 복구 뒤에 넣으라고 한다', async () => {
     const base = batchWith([picking]);
     mockBatch = {
       ...base,
@@ -608,6 +609,7 @@ describe('상자 추가와 재고 작업 안내는 배치 상태를 따른다', 
       },
     };
     renderDrawer();
+    await openAddPanel();
 
     expect(screen.queryByRole('button', { name: '추가' })).toBeNull();
     expect(
@@ -615,7 +617,7 @@ describe('상자 추가와 재고 작업 안내는 배치 상태를 따른다', 
     ).toBeTruthy();
   });
 
-  it('바구니가 모두 찬 배치는 정원을 알려 주고, 상자가 끝나 바구니가 비면 다시 받는다', () => {
+  it('바구니가 모두 찬 배치는 정원을 알려 주고, 상자가 끝나 바구니가 비면 다시 받는다', async () => {
     const tote = (items: OutboundBatchWorkItemV2[]): OutboundBatchV2 => ({
       ...batchWith(items),
       pickingMethod: 'multi_order',
@@ -624,6 +626,7 @@ describe('상자 추가와 재고 작업 안내는 배치 상태를 따른다', 
     });
     mockBatch = tote([picking]);
     const { unmount } = renderDrawer();
+    await openAddPanel();
 
     expect(mockEligibleEnabled).not.toContain(true);
     expect(screen.queryByRole('button', { name: '추가' })).toBeNull();
@@ -634,16 +637,18 @@ describe('상자 추가와 재고 작업 안내는 배치 상태를 따른다', 
     unmount();
     mockBatch = tote([workItem({ status: 'completed' })]);
     renderDrawer();
+    await openAddPanel();
     expect(screen.getByRole('button', { name: '추가' })).toBeTruthy();
   });
 
-  it('후보를 받기 전에는 추가할 상자가 없다고 하지 않는다', () => {
+  it('후보를 받기 전에는 추가할 상자가 없다고 하지 않는다', async () => {
     mockBatch = {
       ...batchWith([picking]),
       startedAt: '2026-01-02T03:00:00.000Z',
     };
     mockEligiblePending = true;
     renderDrawer();
+    await openAddPanel();
 
     expect(screen.getByText('추가할 수 있는 상자를 확인하는 중…')).toBeTruthy();
     expect(screen.queryByText(/추가할 수 있는 상자가 없습니다/)).toBeNull();
@@ -668,38 +673,142 @@ describe('상자 추가와 재고 작업 안내는 배치 상태를 따른다', 
     expect(mockEligibleSnapshots.at(-1)).toBe(5);
   });
 
-  it('이미 이 배치에 들어간 상자는 후보로 보이지 않는다', () => {
+  it('이미 이 배치에 들어간 상자는 후보로 보이지 않는다', async () => {
     mockBatch = {
       ...batchWith([picking, workItem({ id: 'item-9', shipmentId: 'ship-9' })]),
       startedAt: '2026-01-02T03:00:00.000Z',
     };
     renderDrawer();
+    await openAddPanel();
 
     expect(screen.queryByRole('button', { name: '추가' })).toBeNull();
     expect(screen.getByText(/추가할 수 있는 상자가 없습니다/)).toBeTruthy();
   });
 
-  it('피킹 중인 배치는 후보와 추가 버튼을 그대로 보인다', () => {
+  it('피킹 중인 배치는 상자 추가를 누르면 후보와 추가 버튼을 보인다', async () => {
     mockBatch = {
       ...batchWith([picking]),
       startedAt: '2026-01-02T03:00:00.000Z',
     };
     renderDrawer();
+    expect(screen.queryByText('B-9')).toBeNull();
+    await openAddPanel();
 
     expect(mockEligibleEnabled).toContain(true);
     expect(screen.getByText('B-9')).toBeTruthy();
     expect(screen.getByRole('button', { name: '추가' })).toBeTruthy();
   });
 
-  it('시작 전 배치는 후보를 보이고 피킹 시작 전이라고 한다', () => {
+  it('시작 전 배치는 후보를 보이고 머리 줄에 피킹 시작 전이라고 한다', async () => {
     mockBatch = {
       ...batchWith([workItem({})], null),
       status: 'created',
     };
     renderDrawer();
+    await openAddPanel();
 
     expect(screen.getByRole('button', { name: '추가' })).toBeTruthy();
-    expect(screen.getByText('피킹 시작 전입니다.')).toBeTruthy();
+    expect(screen.getByText(/피킹 시작 전/)).toBeTruthy();
+    expect(screen.queryByText('현장 바구니')).toBeNull();
+  });
+});
+
+describe('배치 상세 머리·단계 칸·상자 표·현장 바구니', () => {
+  it('제목은 배치 이름이고 영어 구역과 피킹 설명 문장이 없다', () => {
+    mockBatch = {
+      ...batchWith([picking]),
+      name: '12/08 개별피킹 14:02:11',
+      warehouse: { id: 'wh-1', name: '부천 물류창고', supportedPickingStrategies: ['discrete'] },
+      startedAt: '2026-01-02T03:00:00.000Z',
+    };
+    renderDrawer();
+
+    expect(screen.getByRole('heading', { name: '12/08 개별피킹 14:02:11' })).toBeTruthy();
+    expect(screen.getByText(/부천 물류창고 · 개별 피킹/)).toBeTruthy();
+    expect(screen.queryByText(/V2 배치/)).toBeNull();
+    expect(screen.queryByText(/전략은 방식에서/)).toBeNull();
+    expect(screen.queryByText(/Custody|session|TOTE/)).toBeNull();
+  });
+
+  it('상자 표는 주문번호·상품·수량·송장번호를 칸으로 나누고 할 작업이 없으면 - 를 둔다', () => {
+    mockBatch = batchWith([
+      workItem({ status: 'completed', totalQty: 3, trackingNo: '5807-2214-3301' }),
+    ]);
+    renderDrawer();
+
+    expect(
+      screen.getAllByRole('columnheader').map((cell) => cell.textContent)
+    ).toEqual(['주문번호', '상품', '수량', '송장번호', '상태', '피킹', '포장', '작업']);
+    const row = screen.getAllByRole('row')[1];
+    expect(within(row).getByText('3')).toBeTruthy();
+    expect(within(row).getByText('5807-2214-3301')).toBeTruthy();
+    expect(within(row).getByText('-')).toBeTruthy();
+    expect(screen.queryByText('끝난 상자라 할 작업이 없어요')).toBeNull();
+  });
+
+  it('단계 칸을 누르면 그 상태 상자만 남는다', async () => {
+    mockBatch = batchWith([
+      picking,
+      workItem({ id: 'item-2', shipmentId: 'ship-2', displayOrderNo: 'A-2', status: 'excluded', exclusionReason: '잘못 넣은 상자' }),
+    ]);
+    renderDrawer();
+
+    expect(screen.getByRole('button', { name: '전체 2' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: '빠짐 1' }));
+    expect(screen.getAllByRole('row')).toHaveLength(2);
+    expect(within(screen.getAllByRole('row')[1]).getByText('A-2')).toBeTruthy();
+  });
+
+  it('배치가 바뀌면 단계 칸 선택과 상자 추가 펼침을 처음으로 돌린다', async () => {
+    mockBatch = batchWith([picking]);
+    const view = renderDrawer();
+    await userEvent.click(screen.getByRole('button', { name: '빠짐 0' }));
+    await openAddPanel();
+
+    view.rerender(
+      <BatchDetailDrawer batchId="batch-2" open onOpenChange={() => undefined} />
+    );
+    expect(screen.getByRole('button', { name: '전체 1' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: '상자 추가' }).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('재고 작업이 없어도 풀리지 않은 바구니가 있으면 현장 바구니에 보인다', () => {
+    mockBatch = {
+      ...batchWith([picking], null),
+      toteAssignments: [
+        { id: 't-1', toteId: 'tote-1', toteBarcode: 'T-0103', shipmentId: 'ship-1', toteStatus: 'assigned', assignedBy: 'worker-a', assignedAt: '2026-01-02T03:00:00.000Z', releasedAt: null },
+      ],
+    };
+    renderDrawer();
+
+    expect(screen.getByText('현장 바구니')).toBeTruthy();
+    expect(screen.getByText('T-0103')).toBeTruthy();
+    expect(screen.queryByText(/꺼낸 수량/)).toBeNull();
+  });
+
+  it('진행 중인 재고 작업이 있으면 현장 바구니에 수량과 풀리지 않은 바구니를 보인다', () => {
+    const base = batchWith([picking]);
+    mockBatch = {
+      ...base,
+      startedAt: '2026-01-02T03:00:00.000Z',
+      inventorySession: base.inventorySession && {
+        ...base.inventorySession,
+        handedInQty: 18,
+        settledQty: 7,
+        returnedQty: 1,
+        shortageQty: 0,
+      },
+      toteAssignments: [
+        { id: 't-1', toteId: 'tote-1', toteBarcode: 'T-0103', shipmentId: 'ship-1', toteStatus: 'assigned', assignedBy: 'worker-a', assignedAt: '2026-01-02T03:00:00.000Z', releasedAt: null },
+        { id: 't-2', toteId: 'tote-2', toteBarcode: 'T-0999', shipmentId: 'ship-1', toteStatus: 'released', assignedBy: 'worker-a', assignedAt: '2026-01-02T03:00:00.000Z', releasedAt: '2026-01-02T04:00:00.000Z' },
+      ],
+    };
+    renderDrawer();
+
+    expect(screen.getByText('현장 바구니')).toBeTruthy();
+    expect(screen.getByText('꺼낸 수량 18 · 포장 끝 7 · 되돌림 1 · 부족 0')).toBeTruthy();
+    expect(screen.getByText('T-0103')).toBeTruthy();
+    expect(screen.queryByText('T-0999')).toBeNull();
   });
 });
 

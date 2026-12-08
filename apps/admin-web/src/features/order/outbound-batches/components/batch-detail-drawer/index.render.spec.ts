@@ -215,6 +215,13 @@ describe('배치 상세에 남는 상자 추가 결과', () => {
         })
       );
     });
+
+    const toggle = Array.from(document.querySelectorAll('button')).find(
+      (button) =>
+        button.textContent === '상자 추가' &&
+        button.getAttribute('aria-expanded') === 'false'
+    );
+    if (toggle) await act(async () => toggle.click());
   }
 
   function addButton(shipmentId: string) {
