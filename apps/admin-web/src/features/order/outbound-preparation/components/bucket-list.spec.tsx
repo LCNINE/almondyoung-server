@@ -394,13 +394,25 @@ it('출고불가 내역은 고를 칸 없이 상품별 재고·모자람과 들�
 
   expect(screen.queryByRole('checkbox')).toBeNull();
   expect(screen.getByRole('heading').textContent).toBe('출고불가 내역');
-  expect(
-    screen.getByText('5개 모자람 · 주문 5 · 이 창고 재고 2 (다른 주문 몫 2)')
-  ).toBeTruthy();
-  expect(
-    screen.getByText('5개 모자람 · 주문 5 · 이 창고 재고 2 (다른 주문 몫 2)')
-      .className
-  ).toContain('text-red-600');
+  // 첫 줄은 상자 단위로 합친 주문정보·상태·기능 칸이 함께 있다. 상태 칸에도 상품 이름이 있어 이미지 옆 이름으로 찾는다
+  const cells = (name: string, from = 0) =>
+    [
+      ...(screen
+        .getAllByText(name)
+        .find((element) => element.previousElementSibling)
+        ?.closest('tr')
+        ?.querySelectorAll('td') ?? []),
+    ]
+      .map((cell) => cell.textContent)
+      .slice(from, from + 4);
+
+  expect(cells('상품 A', 1)).toEqual([
+    '상품 A',
+    '5개',
+    '0개창고 2 · 다른 주문 2',
+    '5개 부족',
+  ]);
+  expect(cells('상품 B')).toEqual(['상품 B', '1개', '0개', '1개 부족']);
   expect(
     screen.getByText('이 창고로 올 것: 이동 중 3개(1월 5일 도착 예정)')
   ).toBeTruthy();
@@ -580,7 +592,7 @@ it('다른 창고에 재고가 있는 상품만 보충 제안의 그 상품으�
   ).toEqual(['/inventory/replenishment?sku=sku%20a']);
 });
 
-it('부분출고는 모자란 상품이 언제 들어오는지 사유 칸에 상품 이름과 함께 보인다', () => {
+it('부분출고는 모자란 상품이 언제 들어오는지 상태 칸에 보이고, 상태가 하나면 상품 이름을 다시 붙이지 않는다', () => {
   render(
     list({
       bucket: 'partial',
@@ -607,7 +619,7 @@ it('부분출고는 모자란 상품이 언제 들어오는지 사유 칸에 상
   expect(
     screen.getByText(/다른 창고에 6개 — 옮겨 와야 해요/).parentElement
       ?.textContent
-  ).toMatch(/^상품 B/);
+  ).not.toMatch(/상품 B/);
   expect(
     screen
       .getByRole('link', { name: '보충 제안에서 보기' })
@@ -670,6 +682,8 @@ it('한국 날짜로 어제가 예정일이던 발주는 지났다고 보이고,
       screen.getByText(/발주 6개\(1월 9일 예정이 지났어요\)/).textContent
     ).toContain('모두 9개 기다려 3개 모자라요');
     expect(screen.getByText(/발주 6개\(1월 10일 입고 예정\)/)).toBeTruthy();
+    // 상태가 상품마다 갈리면 어느 상품의 상태인지 붙인다
+    expect(screen.getAllByText('상품 A')).toHaveLength(2);
   } finally {
     jest.useRealTimers();
   }
@@ -741,7 +755,7 @@ describe('주문일·경과·받는 분', () => {
     );
 
     expect(screen.queryByRole('columnheader', { name: '받는 분' })).toBeNull();
-    screen.getByRole('columnheader', { name: '주문일' });
+    screen.getByRole('columnheader', { name: '주문정보' });
     screen.getByText('1시간 지남');
     expect(screen.getAllByText('지남', { exact: false })).toHaveLength(1);
   });
@@ -922,7 +936,7 @@ it('권한이 없으면 순위 메뉴가 안 보인다', () => {
   ).toBeTruthy();
 });
 
-it('보류한 주문에 «보류» 배지가 보이고 보통인 주문에는 배지가 없다', () => {
+it('할당제외 주문에 할당제외 배지가 보이고 보통인 주문에는 배지가 없다', () => {
   render(
     list({
       bucket: 'unavailable',
@@ -937,7 +951,7 @@ it('보류한 주문에 «보류» 배지가 보이고 보통인 주문에는 �
   );
 
   const rows = screen.getAllByRole('row').slice(1);
-  expect(rows[0].querySelectorAll('td')[0].textContent).toBe('#S1보류');
+  expect(rows[0].querySelectorAll('td')[0].textContent).toBe('#S1할당제외');
   expect(rows[1].querySelectorAll('td')[0].textContent).toBe('#S2');
 });
 
@@ -962,7 +976,7 @@ it('재고를 내준 상자는 언제 어느 주문에 내줬는지 보인다', 
   ).toBeTruthy();
 });
 
-it('부분출고는 모자란 상품 줄만 빨갛게 수량과 함께, 다 있는 줄은 이름만 흐리게 보인다', () => {
+it('부분출고는 모자란 상품만 펼쳐 두고 다 있는 상품은 눌러서 본다', async () => {
   render(
     list({
       bucket: 'partial',
@@ -986,16 +1000,72 @@ it('부분출고는 모자란 상품 줄만 빨갛게 수량과 함께, 다 있�
     })
   );
 
-  const items = screen.getAllByRole('listitem');
+  expect(screen.getByText('2개 부족')).toBeTruthy();
+  expect(screen.queryByText('상품 A')).toBeNull();
 
-  expect(items[0].textContent).toBe('상품 B3개 중 1개 있음 · 2개 모자람');
-  expect(items[0].className).toContain('text-red-600');
-  expect(items[1].textContent).toBe('상품 A1개 있음');
-  expect(screen.getByText('1개 있음').className).toContain(
+  await userEvent.click(
+    screen.getByRole('button', { name: '다 있는 상품 1종 보기 ▾' })
+  );
+
+  expect(screen.getByText('상품 A').className).toContain(
     'text-muted-foreground'
   );
-  expect(screen.getByText('1종 모자람 · 2개')).toBeTruthy();
-  expect(screen.getByText('1종 다 있음')).toBeTruthy();
+  expect(
+    screen.getByRole('button', { name: '다 있는 상품 접기 ▴' })
+  ).toBeTruthy();
+});
+
+it('상품 이미지가 있으면 공개 파일 주소로, 없으면 빈 칸을 보인다', () => {
+  const { container } = render(
+    list({
+      bucket: 'unavailable',
+      count: 1,
+      singleCount: 0,
+      multiCount: 1,
+      shipments: [
+        {
+          ...shipment('s1', null),
+          lines: [
+            { name: '상품 A', qty: 1, reservedQty: 0, imageFileId: 'img-a' },
+            { name: '상품 B', qty: 1, reservedQty: 0, imageFileId: null },
+          ],
+        },
+      ],
+    })
+  );
+
+  const images = container.querySelectorAll('img');
+
+  expect(images).toHaveLength(1);
+  expect(images[0].getAttribute('src')).toMatch(/\/files\/public\/img-a$/);
+});
+
+it('할당제외 주문은 남는 재고가 있어도 곧 자동 확보 대신 해제를 안내한다', () => {
+  render(
+    list({
+      bucket: 'unavailable',
+      count: 1,
+      singleCount: 1,
+      multiCount: 0,
+      shipments: [
+        {
+          ...shipment('s1', null),
+          allocationTier: 'hold',
+          lines: [
+            {
+              name: '상품 A',
+              qty: 2,
+              reservedQty: 0,
+              stock: { ...awayStock('sku-a', 0), onHand: 5 },
+            },
+          ],
+        },
+      ],
+    })
+  );
+
+  expect(screen.getByText('할당제외라 자동으로 안 잡혀요')).toBeTruthy();
+  expect(screen.queryByText(/곧 자동 확보/)).toBeNull();
 });
 
 it('부분출고 수량 칸은 지금 보낼 수와 전체를 함께 보인다', () => {
@@ -1018,12 +1088,12 @@ it('부분출고 수량 칸은 지금 보낼 수와 전체를 함께 보인다',
     })
   );
 
-  expect(screen.getByText('전체 4').previousElementSibling?.textContent).toBe(
-    '2'
+  expect(screen.getByText(/지금 보낼 수/).textContent).toBe(
+    '지금 보낼 수 2 / 전체 4개'
   );
 });
 
-it('부분출고 사유 칸은 사유가 같은 상품을 옵션 이름으로 묶고 상태와 할 일을 나눈다', () => {
+it('부분출고 상태 칸은 상태가 같은 상품을 한 덩어리로 묶고 상태와 할 일을 나눈다', () => {
   const none = {
     onHand: 0,
     reservedByOthers: 0,
@@ -1056,7 +1126,7 @@ it('부분출고 사유 칸은 사유가 같은 상품을 옵션 이름으로 �
     })
   );
 
-  expect(screen.getByText('리뉴얼 2제 · 클리닉 패드')).toBeTruthy();
+  expect(screen.queryByText('리뉴얼 2제 · 클리닉 패드')).toBeNull();
   expect(screen.getAllByText('들어올 예정이 없어요')).toHaveLength(1);
   expect(
     screen.getByText('기다리는 1개만큼 발주하거나 다른 창고에서 옮겨 와야 해요')
@@ -1085,7 +1155,7 @@ it('부분출고에 모자란 줄이 없으면 이름만 흐리게 보인다', (
   expect(screen.queryByText(/모자람/)).toBeNull();
 });
 
-it('출고불가에서 stock 없는 모자란 줄은 이름만 빨갛게 보인다', () => {
+it('출고불가에서 stock 없는 모자란 줄은 쓸 수 있는 재고를 비워 둔다', () => {
   render(
     list({
       bucket: 'unavailable',
@@ -1109,7 +1179,9 @@ it('출고불가에서 stock 없는 모자란 줄은 이름만 빨갛게 보인�
     })
   );
 
-  expect(screen.getAllByText('상품 A')[0].className).toContain('text-red-600');
-  expect(screen.getByText('상품 B').className).toContain('text-red-600');
-  expect(screen.getAllByText(/개 모자람 ·/)).toHaveLength(1);
+  const cells = [
+    ...(screen.getByText('상품 B').closest('tr')?.querySelectorAll('td') ?? []),
+  ].map((cell) => cell.textContent);
+
+  expect(cells).toEqual(['상품 B', '1개', '–', '1개 부족']);
 });

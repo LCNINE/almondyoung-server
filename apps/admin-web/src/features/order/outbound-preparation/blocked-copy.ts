@@ -1,7 +1,6 @@
 import type {
   NeedsInfoIssue,
   PreparationIncoming,
-  PreparationLineDto,
   PreparationLineStock,
 } from '@/lib/types/dto/fulfillment';
 
@@ -39,23 +38,8 @@ function withEta(
     : `${text}(${day} ${suffix})`;
 }
 
-/** 출고불가 줄: 주문 수량, 이 창고 재고와 그중 다른 주문 몫, 모자란 수량 */
-export function shortageLineText(
-  line: Pick<PreparationLineDto, 'qty' | 'reservedQty'> & {
-    stock: PreparationLineStock;
-  }
-): string {
-  const short = Math.max(0, line.qty - line.reservedQty);
-  const { onHand, reservedByOthers } = line.stock;
-  const stock =
-    onHand > 0 && reservedByOthers > 0
-      ? `이 창고 재고 ${onHand} (다른 주문 몫 ${Math.min(onHand, reservedByOthers)})`
-      : `이 창고 재고 ${Math.max(0, onHand)}`;
-
-  return `${short}개 모자람 · 주문 ${line.qty} · ${stock}`;
-}
-
-function freeStock(stock: PreparationLineStock): number {
+/** 이 창고 재고 가운데 아무 주문에도 잡히지 않은 수량 */
+export function freeStock(stock: PreparationLineStock): number {
   return stock.available ?? Math.max(0, stock.onHand - stock.reservedByOthers);
 }
 
@@ -113,11 +97,20 @@ export function incomingText(
 /** incomingText 를 상태와 할 일로 나눈 것. 들어올 예정이 없을 때만 할 일이 따로 있다 */
 export function incomingCopy(
   stock: PreparationLineStock,
-  today: string
+  today: string,
+  held = false
 ): { state: string; action: string | null } {
   const { incoming, elsewhere } = stock;
   // 재고가 막 들어와 아직 확보 전이면 발주·이동을 권하지 않는다(확보는 주기적으로 오래 기다린 주문부터 한다)
   const free = freeStock(stock);
+
+  // 할당제외 주문은 남는 재고가 있어도 자동 확보에서 빠진다
+  if (held && free > 0) {
+    return {
+      state: '할당제외라 자동으로 안 잡혀요',
+      action: '할당제외해제를 하면 남는 재고로 바로 잡혀요',
+    };
+  }
   const coming = incoming
     ? [
         incoming.inTransit > 0 &&
@@ -178,7 +171,7 @@ export function incomingCopy(
       ? coming.length > 0
         ? `이 창고로 올 것: ${coming.join(', ')}`
         : '이 창고로 올 것 없음'
-      : '이 창고로 올 것은 입고 화면에서 확인 필요',
+      : '입고 예정 확인 필요',
     lackingText(stock),
     ...away,
   ]

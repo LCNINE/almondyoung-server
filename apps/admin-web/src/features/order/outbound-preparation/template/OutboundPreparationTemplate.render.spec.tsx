@@ -1039,9 +1039,7 @@ describe('OutboundPreparationTemplate', () => {
       row('부분출고').getByRole('button', { name: '내역보기' })
     );
 
-    expect(row('#AY-partial-1').getByRole('listitem').textContent).toBe(
-      '상품3개 중 2개 있음 · 1개 모자람'
-    );
+    expect(row('#AY-partial-1').getByText('1개 부족')).toBeTruthy();
 
     await userEvent.click(
       screen.getByRole('button', { name: '있는 것만 먼저 보내기' })

@@ -2,10 +2,10 @@ import type { PreparationIncoming } from '@/lib/types/dto/fulfillment';
 import {
   arrivalSortKey,
   etaText,
+  incomingCopy,
   incomingText,
   needsInfoClosing,
   needsInfoCopy,
-  shortageLineText,
 } from './blocked-copy';
 
 const TODAY = '2026-01-04';
@@ -25,23 +25,6 @@ describe('blocked-copy', () => {
   it('예정일은 달력일 그대로 읽는다', () => {
     expect(etaText('2026-01-31')).toBe('1월 31일');
     expect(etaText(null)).toBeNull();
-  });
-
-  it('다른 주문 몫은 재고를 넘지 않게 보인다', () => {
-    expect(
-      shortageLineText({
-        qty: 3,
-        reservedQty: 0,
-        stock: { onHand: 1, reservedByOthers: 4, ...none },
-      })
-    ).toBe('3개 모자람 · 주문 3 · 이 창고 재고 1 (다른 주문 몫 1)');
-    expect(
-      shortageLineText({
-        qty: 3,
-        reservedQty: 0,
-        stock: { onHand: 0, reservedByOthers: 0, ...none },
-      })
-    ).toBe('3개 모자람 · 주문 3 · 이 창고 재고 0');
   });
 
   it('이 창고로 올 것과 다른 창고에 있는 것을 나눠 쓰고, 모르면 입고 화면으로 보낸다', () => {
@@ -79,7 +62,7 @@ describe('blocked-copy', () => {
         },
         TODAY
       )
-    ).toBe('이 창고로 올 것은 입고 화면에서 확인 필요');
+    ).toBe('입고 예정 확인 필요');
     // 판매 창고가 여럿이면 이 창고로 올 것만 모르고, 남는 재고·다른 창고 보유는 그대로 보인다
     expect(
       incomingText(
@@ -92,8 +75,22 @@ describe('blocked-copy', () => {
         TODAY
       )
     ).toBe(
-      '이 창고에 남는 재고 1개 — 곧 자동 확보 · 이 창고로 올 것은 입고 화면에서 확인 필요 · 다른 창고에 4개 — 옮겨 와야 해요'
+      '이 창고에 남는 재고 1개 — 곧 자동 확보 · 입고 예정 확인 필요 · 다른 창고에 4개 — 옮겨 와야 해요'
     );
+  });
+
+  it('할당제외 주문은 남는 재고가 있어도 곧 자동 확보라고 하지 않고 해제를 안내한다', () => {
+    const stock = { onHand: 3, reservedByOthers: 1, ...none };
+
+    expect(incomingCopy(stock, TODAY, true)).toEqual({
+      state: '할당제외라 자동으로 안 잡혀요',
+      action: '할당제외해제를 하면 남는 재고로 바로 잡혀요',
+    });
+    expect(incomingCopy(stock, TODAY).state).toContain('곧 자동 확보');
+    expect(
+      incomingCopy({ onHand: 1, reservedByOthers: 1, ...none }, TODAY, true)
+        .state
+    ).toBe('들어올 예정이 없어요');
   });
 
   it('막 들어와 아직 확보 전인 재고가 있으면 발주·이동을 권하지 않는다', () => {
@@ -288,7 +285,7 @@ describe('blocked-copy', () => {
         },
         TODAY
       )
-    ).toBe('이 창고로 올 것은 입고 화면에서 확인 필요');
+    ).toBe('입고 예정 확인 필요');
   });
 
   it('바로 오는 발주의 예정일도 순서에 쓰고, 지난 예정일은 날짜를 모르는 것과 같이 둔다', () => {

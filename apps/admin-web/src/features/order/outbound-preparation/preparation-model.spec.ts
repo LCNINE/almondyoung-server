@@ -3,7 +3,6 @@ import {
   batchReturnNextStep,
   isShortLine,
   isSplittableUnreserved,
-  lineSplitText,
   splitOptionName,
   locatePreparationTarget,
   orderAgeOf,
@@ -379,13 +378,6 @@ describe('isShortLine', () => {
     expect(isShortLine({ qty: 3, reservedQty: 3 })).toBe(false);
     expect(isShortLine({ qty: 3, reservedQty: 5 })).toBe(false);
   });
-});
-
-it('lineSplitText 는 있는 수와 모자란 수를, 하나도 없으면 모자란 수만 보인다', () => {
-  expect(lineSplitText({ qty: 5, reservedQty: 2 })).toBe(
-    '5개 중 2개 있음 · 3개 모자람'
-  );
-  expect(lineSplitText({ qty: 1, reservedQty: 0 })).toBe('1개 모자람');
 });
 
 it('splitOptionName 은 끝의 옵션 [...] 만 떼어 낸다', () => {

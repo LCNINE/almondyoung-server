@@ -264,15 +264,6 @@ export function isShortLine(line: LineQuantity): boolean {
   return line.qty > line.reservedQty;
 }
 
-// 모자란 줄(isShortLine)에만 부른다
-export function lineSplitText(line: LineQuantity): string {
-  const { now, wait } = splitQuantities([line]);
-
-  return now > 0
-    ? `${line.qty}개 중 ${now}개 있음 · ${wait}개 모자람`
-    : `${wait}개 모자람`;
-}
-
 // 상품명 끝의 옵션 [...] 을 떼어 화면에서 통째로 줄을 넘기게 한다
 export function splitOptionName(name: string): {
   base: string;
