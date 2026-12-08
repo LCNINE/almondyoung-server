@@ -33,6 +33,8 @@ export type WorkRow = OrderLineRow & {
   repeated: boolean;
   isFirstOfBox: boolean;
   boxRowCount: number;
+  // 한 주문이 여러 묶음으로 나뉘었을 때 이 묶음의 번호(1부터). 안 나뉘었으면 null
+  boxSeq: number | null;
   zebra: boolean;
 };
 
@@ -174,6 +176,7 @@ export function buildWorkRows(
         warehouseCancelPendingQty: repeated ? 0 : row.warehouseCancelPendingQty,
         isFirstOfBox,
         boxRowCount: counts.get(boxKey) ?? 1,
+        boxSeq: boxOrder.length > 1 ? boxOrder.indexOf(boxKey) + 1 : null,
         zebra,
       });
     }

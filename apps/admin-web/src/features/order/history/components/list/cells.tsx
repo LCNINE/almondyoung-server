@@ -282,6 +282,15 @@ export function PeopleCell({
       <div>
         {row.customerName || '미입력'} <span className="text-[#aaa]">/</span>{' '}
         <span className="text-[#1d4f91]">{row.receiverName || '-'}</span>
+        {row.boxSeq !== null && (
+          <>
+            {' '}
+            <span className="text-[#aaa]">/</span>{' '}
+            <span className="text-[#c20000]" title="나누기 된 번호입니다.">
+              {row.boxSeq}
+            </span>
+          </>
+        )}
       </div>
       {row.memberId ? (
         <a

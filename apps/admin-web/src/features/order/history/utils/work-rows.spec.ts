@@ -135,8 +135,33 @@ describe('buildWorkRows', () => {
     ]);
     expect(out.map((r) => r.isFirstOfBox)).toEqual([true, false, true]);
     expect(out.map((r) => r.boxRowCount)).toEqual([2, 2, 1]);
+    // 묶음이 둘 이상이면 주문 안에서 몇 번째 묶음인지 매긴다
+    expect(out.map((r) => r.boxSeq)).toEqual([1, 1, 2]);
     expect(out.filter((r) => r.isFirstOfOrder)).toHaveLength(1);
     expect(new Set(out.map((r) => r.workKey)).size).toBe(3);
+  });
+
+  it('한 묶음뿐인 주문과 상자 밖 줄이 따로 묶인 주문', () => {
+    expect(
+      buildWorkRows(
+        rows,
+        work([
+          box('s1', [
+            ['a', 3],
+            ['b', 4],
+          ]),
+        ])
+      ).map((r) => r.boxSeq)
+    ).toEqual([null, null]);
+    expect(
+      buildWorkRows(rows, work([box('s1', [['a', 3]])])).map((r) => [
+        r.lineId,
+        r.boxSeq,
+      ])
+    ).toEqual([
+      ['a', 1],
+      ['b', 2],
+    ]);
   });
 
   it('세트가 쪼개지면 수량을 지어내지 않는다', () => {
@@ -230,9 +255,9 @@ describe('디지털 줄', () => {
     const digital = (over: Partial<OrderLineRow>) =>
       buildWorkRows([line('a', over)], work([]))[0];
 
-    expect(
-      rowStateOf(digital({ digitalPhase: 'download_ready' }))?.label
-    ).toBe('다운로드 가능');
+    expect(rowStateOf(digital({ digitalPhase: 'download_ready' }))?.label).toBe(
+      '다운로드 가능'
+    );
     expect(
       rowStateOf(
         digital({
