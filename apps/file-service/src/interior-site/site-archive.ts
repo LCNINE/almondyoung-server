@@ -40,6 +40,10 @@ const JS_URL_PATTERNS = [
 ];
 const JS_BLOCK_COMMENT = /\/\*[\s\S]*?\*\//g;
 const JS_LINE_COMMENT_START = /(?:^|[^:])\/\//;
+// 모바일에서 꾹 누르면 글자가 선택돼 화면을 돌릴 수 없게 된다
+const NO_SELECT_STYLE =
+  '<style>html,body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}</style>';
+const HEAD_CLOSE = /<\/head>/i;
 const CLOUDFLARE_SCRIPT =
   /<script\b[^>]*>(?:(?!<\/script>)[\s\S])*?\/cdn-cgi\/challenge-platform\/(?:(?!<\/script>)[\s\S])*?<\/script>/gi;
 
@@ -58,7 +62,7 @@ export async function readSiteArchive(
 
   rejectOutsideUrls(files);
 
-  return files.map((file) => (file.path === 'index.html' ? withoutCloudflareScript(file) : file));
+  return files.map((file) => (file.path === 'index.html' ? prepareIndex(file) : file));
 }
 
 async function loadZip(zip: Buffer): Promise<JSZip> {
@@ -229,8 +233,9 @@ function rejectOutsideUrls(files: SiteFile[]): void {
   }
 }
 
-function withoutCloudflareScript(file: SiteFile): SiteFile {
+function prepareIndex(file: SiteFile): SiteFile {
   const html = file.body.toString('utf8').replace(CLOUDFLARE_SCRIPT, '');
+  const styled = HEAD_CLOSE.test(html) ? html.replace(HEAD_CLOSE, `${NO_SELECT_STYLE}</head>`) : NO_SELECT_STYLE + html;
 
-  return { ...file, body: Buffer.from(html, 'utf8') };
+  return { ...file, body: Buffer.from(styled, 'utf8') };
 }

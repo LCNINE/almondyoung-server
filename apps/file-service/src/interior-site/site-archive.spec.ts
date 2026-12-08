@@ -119,6 +119,20 @@ describe('readSiteArchive', () => {
     expect(text).toContain('<script type="module" src="./tour.js"></script>');
   });
 
+  it('index.html 의 head 끝에 글자 선택 막는 스타일을 넣는다', async () => {
+    const [index] = await readSiteArchive(
+      await zipOf({ 'index.html': '<html><head><title>t</title></HEAD><body></body></html>' }),
+    );
+
+    expect(index.body.toString('utf8')).toMatch(/<title>t<\/title><style>[^<]*user-select:none[^<]*<\/style><\/head>/);
+  });
+
+  it('head 가 없으면 맨 앞에 스타일을 넣는다', async () => {
+    const [index] = await readSiteArchive(await zipOf({ 'index.html': '<canvas></canvas>' }));
+
+    expect(index.body.toString('utf8')).toMatch(/^<style>[^<]*user-select:none[^<]*<\/style><canvas>/);
+  });
+
   it('확장자로 Content-Type 을 정한다', async () => {
     const result = await readSiteArchive(
       await zipOf({ 'index.html': 'x', 'a.js': 'x', 's.glb.gz': 'x', 'x.unknown': 'x' }),
