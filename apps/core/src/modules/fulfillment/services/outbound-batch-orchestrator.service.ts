@@ -9,7 +9,7 @@ import {
 import { ModuleRef } from '@nestjs/core';
 import { ApplicationException, ConflictError } from '@app/shared';
 import { DbService, InjectTypedDb } from '@app/db';
-import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import {
   ClaimBatchWorkItemDto,
   CreateOutboundBatchV2Dto,
@@ -858,13 +858,16 @@ export class OutboundBatchOrchestrator {
         scheduledPickingAt: batch.scheduledPickingAt ?? undefined,
         startedAt: batch.startedAt ?? undefined,
         completedAt: batch.completedAt ?? undefined,
-        workItems: await withShipmentLabels(
+        workItems: await withBoxFacts(
           trx,
-          await withScanRejections(
+          await withShipmentLabels(
             trx,
-            await withPendingCancellations(
+            await withScanRejections(
               trx,
-              workItems.map((row) => this.workItemResponse(row)),
+              await withPendingCancellations(
+                trx,
+                workItems.map((row) => this.workItemResponse(row)),
+              ),
             ),
           ),
         ),
@@ -1719,6 +1722,47 @@ async function withScanRejections<T extends { id: string; shipmentId: string }>(
     const found = open.get(row.shipmentId);
     return { ...row, scanRejection: found && found.workItemId === row.id ? found : null };
   });
+}
+
+async function withBoxFacts<T extends { shipmentId: string }>(
+  trx: DbTx,
+  rows: T[],
+): Promise<(T & { totalQty: number; trackingNo: string | null })[]> {
+  if (rows.length === 0) return [];
+  const shipmentIds = rows.map((row) => row.shipmentId);
+  const lines = await trx
+    .select({ shipmentId: wmsTables.shipmentLines.shipmentId, qty: wmsTables.shipmentLines.qty })
+    .from(wmsTables.shipmentLines)
+    .where(inArray(wmsTables.shipmentLines.shipmentId, shipmentIds));
+  const waybills = await trx
+    .select({ shipmentId: wmsTables.waybills.shipmentId, trackingNo: wmsTables.waybills.trackingNo })
+    .from(wmsTables.waybills)
+    .where(
+      and(
+        inArray(wmsTables.waybills.shipmentId, shipmentIds),
+        notInArray(wmsTables.waybills.status, [...WAYBILL_TERMINAL_STATUSES]),
+        isNotNull(wmsTables.waybills.trackingNo),
+      ),
+    )
+    .orderBy(desc(wmsTables.waybills.createdAt), desc(wmsTables.waybills.id));
+
+  const qtyByShipment = new Map<string, number>();
+  for (const line of lines) {
+    qtyByShipment.set(line.shipmentId, (qtyByShipment.get(line.shipmentId) ?? 0) + line.qty);
+  }
+
+  const trackingByShipment = new Map<string, string>();
+  for (const waybill of waybills) {
+    if (waybill.trackingNo && !trackingByShipment.has(waybill.shipmentId)) {
+      trackingByShipment.set(waybill.shipmentId, waybill.trackingNo);
+    }
+  }
+
+  return rows.map((row) => ({
+    ...row,
+    totalQty: qtyByShipment.get(row.shipmentId) ?? 0,
+    trackingNo: trackingByShipment.get(row.shipmentId) ?? null,
+  }));
 }
 
 /** 화면이 상자 id 대신 주문번호와 상품 요약을 보이게 한다 */

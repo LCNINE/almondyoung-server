@@ -109,6 +109,14 @@ export class OutboundBatchWorkItemResponseDto {
   displayOrderNo?: string | null;
   @ApiPropertyOptional({ description: '첫 상품명 외 N건. 조회 응답에만 싣는다' })
   itemSummary?: string;
+  @ApiPropertyOptional({ description: '상자 줄 수량 합. 배치 상세 응답에만 싣는다' })
+  totalQty?: number;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: '활성 송장(무효·실패·포기 아님)의 송장번호. 배치 상세 응답에만 싣는다',
+  })
+  trackingNo?: string | null;
   @ApiPropertyOptional({
     type: PendingCancellationResponseDto,
     nullable: true,

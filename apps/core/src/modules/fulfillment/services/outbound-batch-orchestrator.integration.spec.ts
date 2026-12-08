@@ -1018,6 +1018,33 @@ describeIfDb('OutboundBatchOrchestrator (DB integration)', () => {
     expect(await listed(new Date(createdAt.getTime() + 1))).toBeDefined();
   });
 
+  it('shows each box line quantity total and its active tracking number in the batch detail', async () => {
+    const warehouse = await db.transaction((tx) => seedWarehouseWithZone(tx as unknown as DbTx));
+    const [fixtureA, fixtureB] = await Promise.all([
+      committedFixture({ warehouse, quantity: 3 }),
+      committedFixture({ warehouse, quantity: 1 }),
+    ]);
+    const batch = await createBatch(warehouse.warehouseId);
+    await services.batches.addShipment(batch.batchId, fixtureA.shipment.id, `facts-add-a-${randomUUID()}`, master);
+    await services.batches.addShipment(batch.batchId, fixtureB.shipment.id, `facts-add-b-${randomUUID()}`, master);
+
+    const boxOf = async (shipmentId: string) =>
+      (await services.batches.getBatch(batch.batchId)).workItems.find((item) => item.shipmentId === shipmentId);
+    expect(await boxOf(fixtureA.shipment.id)).toMatchObject({ totalQty: 3, trackingNo: fixtureA.waybill.trackingNo });
+    expect(await boxOf(fixtureB.shipment.id)).toMatchObject({ totalQty: 1, trackingNo: fixtureB.waybill.trackingNo });
+
+    await db
+      .update(wmsTables.waybills)
+      .set({ status: 'voided' })
+      .where(eq(wmsTables.waybills.id, fixtureA.waybill.id));
+    expect(await boxOf(fixtureA.shipment.id)).toMatchObject({ trackingNo: null });
+    await db
+      .update(wmsTables.waybills)
+      .set({ status: 'voided', voidedAt: new Date() })
+      .where(eq(wmsTables.waybills.id, fixtureB.waybill.id));
+    expect(await boxOf(fixtureB.shipment.id)).toMatchObject({ trackingNo: null });
+  });
+
   it('rejects new membership when the derived work-item state has completed the batch', async () => {
     const warehouse = await db.transaction((tx) => seedWarehouseWithZone(tx as unknown as DbTx));
     const fixtureA = await committedFixture({ warehouse });
