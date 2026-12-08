@@ -91,6 +91,8 @@ describe('permission catalog', () => {
       'inventory.master.read': ['admin', 'intern', 'logistics_manager'],
       'fulfillment.order.write': ['admin'],
       'marketing.display.read': ['admin', 'intern'],
+      'marketing.interior.read': ['admin', 'intern'],
+      'marketing.interior.write': ['admin'],
       'marketing.almond_template.read': ['admin', 'intern'],
       'marketing.almond_template.publish': [],
       'catalog.product.export': ['admin'],
@@ -102,12 +104,13 @@ describe('permission catalog', () => {
       'system.operations.read': ['admin'],
       'iam.staff_name.read': ['admin', 'logistics_worker', 'logistics_manager'],
       'order.delivery_message_phrase.write': ['admin', 'logistics_manager'],
+      'order.sellmate_waybill.write': ['admin'],
     };
     const actual = Object.fromEntries(
       Object.keys(expected).map((key) => [key, findPermission(key)?.grantOnFirstRegistration ?? null]),
     );
     expect(actual).toEqual(expected);
-    expect(PERMISSION_CATALOG).toHaveLength(129);
+    expect(PERMISSION_CATALOG).toHaveLength(132);
   });
 
   it('starts hold reason access with no role grant and requires order read', () => {

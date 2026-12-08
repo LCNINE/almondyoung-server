@@ -1,7 +1,10 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { labelSkipReasonText, type LabelSkipContext } from '@packages/domain-types/inventory-label';
+import {
+  labelSkipReasonText,
+  type LabelSkipContext,
+} from '@packages/domain-types/inventory-label';
 import { Button } from '@/components/ui/button';
 import type { LabelImageBatch } from '@/lib/api/domains/inventory/labels.client';
 import { createLatestRequest } from '../lib/latest-request';
@@ -9,10 +12,15 @@ import { AFTER_PRINT_HINTS } from '../lib/label-print-document';
 import { printLabelImages } from '../lib/print-labels';
 import { LabelPreview } from './label-preview';
 
-type Status = { kind: 'printed'; labels: number } | { kind: 'error'; text: string } | null;
+type Status =
+  | { kind: 'printed'; labels: number }
+  | { kind: 'error'; text: string }
+  | null;
 
 export function errorText(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : '라벨을 만들지 못했어요';
+  return error instanceof Error && error.message
+    ? error.message
+    : '라벨을 만들지 못했어요';
 }
 
 /** 미리보기(core 가 그린 그림)와 인쇄 상태. 입력이 바뀌면 `reset` 으로 미리보기를 버린다 — 옛 그림을 찍지 않게. */
@@ -80,7 +88,9 @@ export function LabelResultView({
           {preview.skipped.length ? (
             <ul className="text-sm text-amber-700">
               {preview.skipped.map((s) => (
-                <li key={s.ref}>{`${nameOf(s.ref, s.code)}: ${labelSkipReasonText(s.reason, context)}`}</li>
+                <li
+                  key={s.ref}
+                >{`${nameOf(s.ref, s.code)}: ${labelSkipReasonText(s.reason, context)}`}</li>
               ))}
             </ul>
           ) : null}
@@ -105,19 +115,24 @@ export function LabelResultView({
   );
 }
 
-/** 미리보기 → 인쇄 두 버튼. 인쇄는 미리보기를 본 뒤에만 열린다. */
+/**
+ * 미리보기 → 인쇄 두 버튼. 인쇄는 미리보기를 본 뒤에만 열린다.
+ * `printDisabled` 는 미리보기를 만든 뒤 입력의 근거(예: 랙 목록)가 흔들렸을 때 남은 미리보기를 찍지 않게 막는다.
+ */
 export function LabelActions({
   result,
   onClose,
   onPreview,
   previewDisabled,
   previewPending,
+  printDisabled = false,
 }: {
   result: LabelResultState;
   onClose: () => void;
   onPreview: () => void;
   previewDisabled: boolean;
   previewPending: boolean;
+  printDisabled?: boolean;
 }) {
   const { preview, printing, print } = result;
   return (
@@ -125,10 +140,17 @@ export function LabelActions({
       <Button variant="outline" onClick={onClose}>
         닫기
       </Button>
-      <Button variant="outline" onClick={onPreview} disabled={previewDisabled || previewPending}>
+      <Button
+        variant="outline"
+        onClick={onPreview}
+        disabled={previewDisabled || previewPending}
+      >
         {previewPending ? '만드는 중…' : '미리보기'}
       </Button>
-      <Button onClick={print} disabled={!preview || preview.labels === 0 || printing}>
+      <Button
+        onClick={print}
+        disabled={!preview || preview.labels === 0 || printing || printDisabled}
+      >
         {preview ? `${preview.labels}장 인쇄` : '인쇄'}
       </Button>
     </>

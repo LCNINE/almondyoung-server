@@ -49,6 +49,11 @@ export const GET = async (req: AuthenticatedMedusaRequest, res: MedusaResponse) 
     }
 
     if (success && authIdentity) {
+      // my-auth 는 토큰의 역할로 actor 를 정한다. 주소의 actor_type 이 그 판정과 다르면 발급하지 않는다.
+      if (auth_provider === 'my-auth' && authIdentity.app_metadata?.actor_type !== actor_type) {
+        throw new MedusaError(MedusaError.Types.UNAUTHORIZED, 'Authentication failed');
+      }
+
       const { http } = config.projectConfig;
 
       if (!http?.jwtSecret || (typeof http.jwtSecret === 'string' && http.jwtSecret.trim() === '')) {

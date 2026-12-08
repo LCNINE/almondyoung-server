@@ -16,11 +16,14 @@ describe('AuthService.changePassword', () => {
   const usersService = { findUserByLoginIdInTenant: jest.fn(), getUserRoleNames: jest.fn() };
   let service: AuthService;
 
-  const admin = { roles: ['admin'] };
-  const master = { roles: ['master'] };
+  const staffPasswords = { reissue: jest.fn() };
   const request = { loginId: 'target', newPassword: 'Passw0rd!' };
 
-  async function serviceWith(byRole?: Readonly<Record<string, readonly string[]>> | null): Promise<AuthService> {
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    usersService.findUserByLoginIdInTenant.mockImplementation(async (tenantId: string) =>
+      tenantId === 'T' ? { id: 'u-1', loginId: 'target' } : null,
+    );
     const module = await Test.createTestingModule({
       providers: [
         AuthService,
@@ -28,88 +31,48 @@ describe('AuthService.changePassword', () => {
         { provide: UsersService, useValue: usersService },
         { provide: RoleAssignmentManager, useValue: { assignOnCreate: jest.fn() } },
         { provide: PlatformOperatorManager, useValue: { assertOperator: jest.fn() } },
-        { provide: StaffPasswordManager, useValue: { reissue: jest.fn() } },
+        { provide: StaffPasswordManager, useValue: staffPasswords },
         { provide: SERVED_TENANT_ID, useValue: 'T' },
-        { provide: PermissionCheckpoints, useValue: createCheckpointsForTesting(byRole) },
       ],
     }).compile();
-    return module.get(AuthService);
-  }
-
-  beforeEach(async () => {
-    jest.clearAllMocks();
-    usersService.findUserByLoginIdInTenant.mockImplementation(async (tenantId: string) =>
-      tenantId === 'T' ? { id: 'u-1', loginId: 'target' } : null,
-    );
-    service = await serviceWith({ master: ['iam.admin_user.write'], admin: [] });
+    service = module.get(AuthService);
   });
 
   it('lets an account manager reset a customer password', async () => {
     usersService.getUserRoleNames.mockResolvedValue(['user', 'membership']);
-    await expect(service.changePassword(request, admin)).resolves.toEqual({ message: '비밀번호가 변경되었습니다.' });
+    await expect(service.changePassword(request)).resolves.toEqual({ message: '비밀번호가 변경되었습니다.' });
     expect(where).toHaveBeenCalledTimes(1);
   });
 
   it('treats an account without roles as a customer', async () => {
     usersService.getUserRoleNames.mockResolvedValue([]);
-    await expect(service.changePassword(request, admin)).resolves.toBeDefined();
+    await expect(service.changePassword(request)).resolves.toBeDefined();
     expect(where).toHaveBeenCalledTimes(1);
   });
 
+  // 직원 비밀번호는 초기화(StaffPasswordManager.reissue) 한 길뿐이다 — 요청자의 권한이 무엇이든 여기서는 바뀌지 않는다.
   it.each([['admin'], ['master'], ['logistics_manager'], ['intern']])(
-    'requires the account-creation authority to reset a staff account (%s)',
+    'never sets a staff account password (%s)',
     async (role) => {
       usersService.getUserRoleNames.mockResolvedValue(['user', role]);
-      await expect(service.changePassword(request, admin)).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(service.changePassword(request)).rejects.toBeInstanceOf(ForbiddenError);
       expect(where).not.toHaveBeenCalled();
+      expect(staffPasswords.reissue).not.toHaveBeenCalled();
     },
   );
 
-  it('lets the account-creation authority reset a staff account', async () => {
-    usersService.getUserRoleNames.mockResolvedValue(['admin']);
-    await expect(service.changePassword(request, master)).resolves.toBeDefined();
-    expect(where).toHaveBeenCalledTimes(1);
-  });
-
   it('reports an unknown login id as not found', async () => {
     usersService.findUserByLoginIdInTenant.mockResolvedValue(null);
-    await expect(service.changePassword(request, master)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(service.changePassword(request)).rejects.toBeInstanceOf(NotFoundError);
   });
 
-  it('looks for the account only in the served tenant — another tenant\'s account with the same login id is not found (ADR-0056)', async () => {
-    await service.changePassword(request, master);
+  it("looks for the account only in the served tenant — another tenant's account with the same login id is not found (ADR-0056)", async () => {
+    usersService.getUserRoleNames.mockResolvedValue(['user']);
+    await service.changePassword(request);
     expect(usersService.findUserByLoginIdInTenant).toHaveBeenCalledWith('T', 'target');
     usersService.findUserByLoginIdInTenant.mockResolvedValue(null);
-    await expect(service.changePassword(request, master)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(service.changePassword(request)).rejects.toBeInstanceOf(NotFoundError);
     expect(where).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not let an old role name alone reset a staff account', async () => {
-    usersService.getUserRoleNames.mockResolvedValue(['logistics_manager']);
-    service = await serviceWith({ master: [] });
-    await expect(service.changePassword(request, master)).rejects.toBeInstanceOf(ForbiddenError);
-    expect(where).not.toHaveBeenCalled();
-  });
-
-  it('lets any role holding the account management permission reset a staff account', async () => {
-    usersService.getUserRoleNames.mockResolvedValue(['logistics_manager']);
-    service = await serviceWith({ hr: ['iam.admin_user.write'] });
-    await expect(service.changePassword(request, { roles: ['hr'] })).resolves.toBeDefined();
-  });
-
-  it('follows the real first-grant map: master resets a staff account, admin does not', async () => {
-    usersService.getUserRoleNames.mockResolvedValue(['logistics_manager']);
-    service = await serviceWith();
-    await expect(service.changePassword(request, admin)).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(service.changePassword(request, master)).resolves.toBeDefined();
-  });
-
-  it('refuses staff resets before the permission copy arrives, but not customer resets', async () => {
-    service = await serviceWith(null);
-    usersService.getUserRoleNames.mockResolvedValue(['logistics_manager']);
-    await expect(service.changePassword(request, master)).rejects.toBeInstanceOf(ForbiddenError);
-    usersService.getUserRoleNames.mockResolvedValue(['user']);
-    await expect(service.changePassword(request, admin)).resolves.toBeDefined();
   });
 });
 
@@ -271,7 +234,9 @@ describe('AuthService.createAccount — 운영자가 대행해 만드는 직원 
         new ConflictError('이미 존재하는 로그인 ID 입니다.'),
       );
       usersService.findUserByEmailInTenant.mockResolvedValueOnce({ id: 'u-old' });
-      await expect(service.createAccount(dto, actor)).rejects.toThrow(new ConflictError('이미 존재하는 이메일 입니다.'));
+      await expect(service.createAccount(dto, actor)).rejects.toThrow(
+        new ConflictError('이미 존재하는 이메일 입니다.'),
+      );
       expect(inserted).toEqual([]);
     });
 
@@ -281,7 +246,9 @@ describe('AuthService.createAccount — 운영자가 대행해 만드는 직원 
         new ConflictError('이미 존재하는 로그인 ID 입니다.'),
       );
       insertFails = uniqueViolation('users_tenant_id_email_unique');
-      await expect(service.createAccount(dto, actor)).rejects.toThrow(new ConflictError('이미 존재하는 이메일 입니다.'));
+      await expect(service.createAccount(dto, actor)).rejects.toThrow(
+        new ConflictError('이미 존재하는 이메일 입니다.'),
+      );
       expect(roleAssignments.assignOnCreate).not.toHaveBeenCalled();
     });
 

@@ -15,6 +15,7 @@ import { UploadModule } from './upload/upload.module';
 import { InternalFilesModule } from './internal/internal-files.module';
 import { LifecycleModule } from './lifecycle/lifecycle.module';
 import { DownloadModule } from './download/download.module';
+import { InteriorSiteModule } from './interior-site/interior-site.module';
 import { TenancyModule } from '@app/tenancy';
 import { FileRequestTenantInterceptor } from './tenancy/file-request-tenant.interceptor';
 
@@ -42,6 +43,7 @@ import { FileRequestTenantInterceptor } from './tenancy/file-request-tenant.inte
     LifecycleModule,
     InternalFilesModule,
     DownloadModule,
+    InteriorSiteModule,
   ],
   controllers: [FileServiceController],
   providers: [

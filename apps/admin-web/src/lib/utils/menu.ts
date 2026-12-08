@@ -173,6 +173,12 @@ const allMenus: MainMenu[] = [
     icon: 'Package',
     defaultPath: '/order/history', // 첫 번째 페이지
     children: [
+      // 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드)
+      {
+        id: 'order-waybill-upload',
+        title: '송장번호 업로드',
+        path: '/order/waybill-upload',
+      },
       {
         id: 'order-history',
         title: '주문내역 목록',
@@ -800,6 +806,7 @@ const allMenus: MainMenu[] = [
           },
           { id: 'events', title: '이벤트', path: '/mall/marketing/events' },
           { id: 'shop-listings', title: '샵매매', path: '/mall/shop-listings' },
+          { id: 'interior-tours', title: '인테리어', path: '/mall/interior-tours' },
           {
             id: 'almond-templates',
             title: '아몬드템플릿',

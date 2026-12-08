@@ -15,6 +15,7 @@ import { matchingClient } from '../matching/matching.client';
 import { waybillsClient } from './waybills.client';
 import { salesOrderAmendmentsClient } from './sales-order-amendments.client';
 import { deliveryMessagesClient } from './delivery-messages.client';
+import { sellmateWaybillsClient } from './sellmate-waybills.client';
 import { orderProgressClient } from './order-progress.client';
 import { orderStepsClient } from './order-steps.client';
 
@@ -35,6 +36,7 @@ export const orders = {
   progress: orderProgressClient,
   steps: orderStepsClient,
   deliveryMessages: deliveryMessagesClient,
+  sellmateWaybills: sellmateWaybillsClient,
 };
 
 export { salesOrders } from './sales-orders.client';

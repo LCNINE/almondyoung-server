@@ -11,6 +11,8 @@ import {
   DirectUploadResult,
   HeadObjectRequest,
   HeadObjectResult,
+  SetPublicCacheControlRequest,
+  ReadRequest,
 } from './storage-provider.interface';
 import type { RequestTenantId } from '../tenancy/request-tenant';
 
@@ -35,6 +37,10 @@ export class StorageService {
     return this.registry.getActive().delete.delete(this.located(tenant, request));
   }
 
+  async read(tenant: RequestTenantId, request: Unlocated<ReadRequest>): Promise<Buffer> {
+    return this.registry.getActive().read.read(this.located(tenant, request));
+  }
+
   async getSignedUrl(tenant: RequestTenantId, request: Unlocated<SignedUrlRequest>): Promise<SignedUrlResult> {
     return this.registry.getActive().signedUrl.getSignedUrl(this.located(tenant, request));
   }
@@ -54,6 +60,13 @@ export class StorageService {
   /** 객체가 없으면 null */
   async headObject(tenant: RequestTenantId, request: Unlocated<HeadObjectRequest>): Promise<HeadObjectResult | null> {
     return this.directPort().headObject(this.located(tenant, request));
+  }
+
+  async setPublicCacheControl(
+    tenant: RequestTenantId,
+    request: Unlocated<SetPublicCacheControlRequest>,
+  ): Promise<void> {
+    return this.directPort().setPublicCacheControl(this.located(tenant, { ...request, isPublic: true }));
   }
 
   private directPort() {

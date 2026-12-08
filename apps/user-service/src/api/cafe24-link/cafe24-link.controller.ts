@@ -1,7 +1,8 @@
-import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { Public } from '../../commons/decorator/public.decorator';
 import { CurrentUser } from '@app/shared/decorators/current-user.decorator';
 import { JwtPayload, StoreRoute } from '@app/authorization';
+import { InternalApiKeyGuard } from '../../commons/guards/internal-api-key.guard';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Cafe24LinkService } from './cafe24-link.service';
 import { Cafe24MemberInfoRequestDto, Cafe24MemberInfoResponseDto } from './dto/member-info.dto';
@@ -177,9 +178,10 @@ export class Cafe24LinkController {
 
   @Get('internal/link-info')
   @Public()
+  @UseGuards(InternalApiKeyGuard)
   @ApiOperation({
     summary: '[Internal] Cafe24 회원 ID로 링크 정보 조회',
-    description: 'mallId와 cafe24MemberId로 userId와 email을 조회합니다.',
+    description: 'mallId와 cafe24MemberId로 userId와 email을 조회합니다. Authorization: Bearer ${USER_SERVICE_INTERNAL_KEY} 필요.',
   })
   async getLinkInfo(
     @Query('mallId') mallId: string,
@@ -197,9 +199,10 @@ export class Cafe24LinkController {
 
   @Get('internal/links')
   @Public()
+  @UseGuards(InternalApiKeyGuard)
   @ApiOperation({
     summary: '[Internal] mallId 기준 전체 연동 목록 조회',
-    description: '활성 연동 전체 목록을 반환합니다.',
+    description: '활성 연동 전체 목록을 반환합니다. Authorization: Bearer ${USER_SERVICE_INTERNAL_KEY} 필요.',
   })
   async getAllLinks(
     @Query('mallId') mallId: string,

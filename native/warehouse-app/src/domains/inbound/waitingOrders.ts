@@ -20,7 +20,7 @@ export function waitingOrdersLabel(waiting: WaitingOrders): string {
 
 /**
  * GET /waiting-orders — 입고·적치를 거들 뿐이라 실패해도 작업을 막지 않는다.
- * 이 경로를 모르는 옛 서버(404)에서는 아무것도 보이지 않는다.
+ * 이 경로를 모르는 옛 서버(404)는 정상 빈 결과와 구분한다.
  */
 export function useWaitingOrders(
   warehouseId: string | null,
@@ -35,7 +35,10 @@ export function useWaitingOrders(
     // 담은 상품이 늘 때마다 이미 본 숫자가 사라졌다 다시 나오지 않게 — 다른 창고 것은 쓰지 않는다
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[1] === warehouseId ? previous : undefined,
-    queryFn: async (): Promise<WaitingOrders[]> => {
+    queryFn: async (): Promise<{
+      items: WaitingOrders[];
+      unavailable: boolean;
+    }> => {
       const chunks: string[][] = [];
       for (let i = 0; i < ids.length; i += MAX_SKU_IDS)
         chunks.push(ids.slice(i, i + MAX_SKU_IDS));
@@ -50,22 +53,26 @@ export function useWaitingOrders(
             })
           )
         );
-        return pages.flatMap((page) => {
+        const items = pages.flatMap((page) => {
           if (!Array.isArray(page?.items))
             throw new Error('waiting orders response is malformed');
           return page.items;
         });
+        return { items, unavailable: false };
       } catch (error) {
-        if (error instanceof ApiError && error.status === 404) return [];
+        if (error instanceof ApiError && error.status === 404)
+          return { items: [], unavailable: true };
         throw error;
       }
     },
   });
   // 다시 읽지 못했으면 옛 숫자를 지금 숫자처럼 보이지 않는다
   const failed = loadFailed(query);
-  const items = failed ? [] : (query.data ?? []);
+  const items = failed ? [] : (query.data?.items ?? []);
   return {
     failed,
+    ready: query.isSuccess && !query.isFetching && !failed,
+    unavailable: query.data?.unavailable === true && !failed,
     of: (skuId: string) => items.find((item) => item.skuId === skuId) ?? null,
   };
 }

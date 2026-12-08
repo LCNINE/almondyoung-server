@@ -18,8 +18,9 @@ import {
   tossKeyOf,
 } from '../providers/toss/toss-widget-mode';
 import { CashReceiptsService } from '../cash-receipts/cash-receipts.service';
-import { StagedApproval, isDeferredApprovalIntent } from './deferred-approval';
+import { StagedApproval } from './deferred-approval';
 import { depositWindowHours } from './deposit-window';
+import { cashReceiptRequest, customerName, isDeferredApproval, notifyEmail } from './intent-metadata';
 
 /**
  * 적재된 승인이 확정되기를 기다리는 시간. Medusa 가 cart.complete 로 주문을 만들고 승인을
@@ -97,7 +98,7 @@ export class TossApproveService {
     // 가상계좌는 승인해도 돈이 빠지지 않고 계좌만 발급된다. 지연 승인으로 미루면 카트 완료 안에서
     // 승인돼 입금대기 marker 없는 주문이 생기므로, 바로 승인해 기존 무통장 입금대기 흐름에 태운다.
     // method 는 클라이언트 신호라 믿지 않는다 — 실제 분기는 아래 승인 응답의 status 로 한다.
-    if (isDeferredApprovalIntent(intent.metadata) && method !== 'VIRTUAL_ACCOUNT') {
+    if (isDeferredApproval(intent.metadata) && method !== 'VIRTUAL_ACCOUNT') {
       await this.stageApproval(charge, paymentKey, orderId, amount, paymentType, customerKey);
       this.logger.log(`approve staged (deferred approval): intentId=${intentId} chargeId=${charge.id}`);
       return;
@@ -130,7 +131,7 @@ export class TossApproveService {
     // 가상계좌 신호로 지연 승인을 건너뛰었는데 실제론 카드 등이 승인됐다 — 재고예약 전에 돈이 빠진 상태다.
     // 승인을 되돌려 고객이 정상 흐름으로 다시 결제하게 한다. 되돌리지 못하면 승인을 그대로 확정한다
     // (돈은 이미 빠졌으므로 실패로 두면 결제가 원장에서 사라진다).
-    if (method === 'VIRTUAL_ACCOUNT' && isDeferredApprovalIntent(intent.metadata)) {
+    if (method === 'VIRTUAL_ACCOUNT' && isDeferredApproval(intent.metadata)) {
       const revert = await this.revertApproval(charge, result.data.paymentKey, orderId);
       if (revert === 'REVERTED') {
         await this.finalizeFailure(charge, 'PAYMENT_METHOD_MISMATCH', correlationId);
@@ -279,8 +280,8 @@ export class TossApproveService {
     const payload = { ...(charge.responsePayload ?? {}) };
     delete payload.stagedApproval;
     const pointsAmount = intent.payableAmount - charge.amount;
-    const metadata = intent.metadata ?? {};
-    const email = metadata.email ?? metadata.customerEmail;
+    const email = notifyEmail(intent.metadata);
+    const name = customerName(intent.metadata);
 
     await this.dbService.db.transaction(async (tx) => {
       // intent 를 먼저 잠근다. AbandonService 가 intent → charge 순으로 잠그므로 거꾸로 잡으면 교착한다.
@@ -306,8 +307,8 @@ export class TossApproveService {
                 dueDate: nextAction.dueDate,
                 depositAmount: charge.amount,
                 ...(pointsAmount > 0 ? { pointsAmount, paidAmount: charge.amount } : {}),
-                ...(typeof email === 'string' && email.includes('@') ? { email } : {}),
-                ...(metadata.customerName ? { customerName: metadata.customerName } : {}),
+                ...(email ? { email } : {}),
+                ...(name ? { customerName: name } : {}),
               },
             }),
           },
@@ -563,7 +564,6 @@ export class TossApproveService {
               payableAmount: intent.payableAmount,
               currency: intent.currency,
               occurredAt: now,
-              extra: { medusa_session_id: intent.metadata?.medusa_session_id },
             }),
           },
         },
@@ -577,9 +577,7 @@ export class TossApproveService {
     // 무통장(토스 가상계좌) 입금이 웹훅으로 자동확인된 경우, confirm 단계에서 고객이 신청한
     // 현금영수증을 여기서 발급한다
     // 발급 실패가 결제확정을 되돌리지 않는다.
-    const cashReceipt = intent.metadata?.cashReceipt as
-      | { type: '소득공제' | '지출증빙'; customerIdentityNumber: string }
-      | undefined;
+    const cashReceipt = cashReceiptRequest(intent.metadata);
     if (cashReceipt && intent.userId) {
       try {
         await this.cashReceiptsService.issue({ intentId: intent.id, ...cashReceipt }, intent.userId);

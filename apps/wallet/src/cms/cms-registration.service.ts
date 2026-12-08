@@ -13,6 +13,7 @@ export interface RegisterCmsWithAgreementDto {
   payerNumber: string;
   paymentNumber: string;
   phone: string;
+  cashReceiptNumber?: string;
   /** 멤버십 가입 도중이면 그 플랜. 없으면 계좌만 등록한다 */
   planId?: string;
   termsAgreementId?: string;

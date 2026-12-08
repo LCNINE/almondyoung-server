@@ -1,0 +1,63 @@
+name: Storefront category visibility
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/storefront-category-visibility.yml'
+      - 'web/almondyoung-storefront/src/app/sitemap.ts'
+      - 'web/almondyoung-storefront/src/app/sitemap.test.ts'
+      - 'web/almondyoung-storefront/src/lib/api/medusa/categories.ts'
+      - 'web/almondyoung-storefront/src/lib/api/medusa/categories.test.ts'
+      - 'web/almondyoung-storefront/src/lib/utils/category-visibility.ts'
+  push:
+    branches: [develop]
+    paths:
+      - '.github/workflows/storefront-category-visibility.yml'
+      - 'web/almondyoung-storefront/src/app/sitemap.ts'
+      - 'web/almondyoung-storefront/src/app/sitemap.test.ts'
+      - 'web/almondyoung-storefront/src/lib/api/medusa/categories.ts'
+      - 'web/almondyoung-storefront/src/lib/api/medusa/categories.test.ts'
+      - 'web/almondyoung-storefront/src/lib/utils/category-visibility.ts'
+
+concurrency:
+  group: storefront-category-visibility-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  category-visibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web/almondyoung-storefront
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: yarn
+          cache-dependency-path: web/almondyoung-storefront/yarn.lock
+
+      - name: Install
+        run: yarn install --frozen-lockfile --ignore-scripts --ignore-engines --non-interactive
+
+      - name: Category visibility regression
+        run: yarn test src/lib/api/medusa/categories.test.ts src/app/sitemap.test.ts --maxWorkers=1 --no-file-parallelism
+
+      # 전체 storefront tsc에는 이 경로 밖의 기존 진단이 남아 있다. 수정 파일의
+      # 진단만 차단하고 전체 실패 상태는 명시적으로 기록한다.
+      - name: Changed category file type diagnostics
+        run: |
+          set +e
+          yarn tsc --noEmit --incremental false > /tmp/storefront-tsc.log 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ] && ! grep -q 'error TS[0-9]' /tmp/storefront-tsc.log; then
+            cat /tmp/storefront-tsc.log
+            exit 1
+          fi
+          if grep -E '^src/(app/sitemap(\.test)?\.ts|lib/api/medusa/categories(\.test)?\.ts|lib/utils/category-visibility\.ts)\(' /tmp/storefront-tsc.log; then
+            exit 1
+          fi
+          echo "Full storefront tsc exit: $status; no diagnostics in changed category files"

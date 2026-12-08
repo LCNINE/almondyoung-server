@@ -19,6 +19,7 @@ import { wireOrderEdit } from '../__support__/order-edit-wiring';
 import { OrderEditPreviewStaleError } from '../order-edit.errors';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
 import { SplitEditHandler } from './split.handler';
+import { resendOutcome } from '../__support__/resend-outcome';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -141,6 +142,36 @@ describeIfDb('SplitEditHandler', () => {
           relationName: 'applied_by',
         }),
       ]);
+
+      // 응답을 잃고 새 키로 같은 본문·같은 토큰을 다시 보내도 두 번 적용되지 않는다
+      expect(
+        await resendOutcome(() =>
+          manager.apply(
+            { salesOrderId: box.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+            `k-resend-${randomUUID()}`,
+            MASTER,
+            tx,
+          ),
+        ),
+      ).toBe('ORDER_EDIT_BLOCKED');
+    });
+  });
+
+  it('is stale when a move that still fits is sent again under a new key', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { wired, manager } = wire(tx);
+      const { box } = await seedBox(tx, wired, 3, 3);
+      const edit = editOf(box, 1);
+      const seen = await manager.preview(box.salesOrderId, edit, MASTER, tx);
+      const input = { salesOrderId: box.salesOrderId, edit, previewToken: seen.token as string, ...REASON };
+      await manager.apply(input, 'k-split-first', MASTER, tx);
+      expect(await qtyOf(tx, box.lineId)).toBe(2);
+
+      // 남은 2개에서 1개를 또 옮길 수는 있다 — 거절이 아니라 낡은 미리보기로 막힌다
+      expect(await resendOutcome(() => manager.apply(input, `k-resend-${randomUUID()}`, MASTER, tx))).toBe(
+        'ORDER_EDIT_PREVIEW_STALE',
+      );
+      expect(await qtyOf(tx, box.lineId)).toBe(2);
     });
   });
 

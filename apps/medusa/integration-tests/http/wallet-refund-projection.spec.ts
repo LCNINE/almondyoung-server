@@ -1,5 +1,6 @@
 import { medusaIntegrationTestRunner } from '@medusajs/test-utils';
 import { cancelOrderWorkflow } from '@medusajs/medusa/core-flows';
+import { Modules } from '@medusajs/framework/utils';
 import { readExternalRefund, readWalletRefundIds } from '../../src/modules/almond-payment/refund-data';
 import { handleRefundProjection } from '../../src/api/hooks/payment-events/route';
 import { FakeWallet, WALLET_BASE_URL, setupCommerce, placeOrder, loadOrder, Commerce } from './fixtures/partial-cancel-fixture';
@@ -17,8 +18,21 @@ medusaIntegrationTestRunner({
   disableAutoTeardown: true,
   testSuite: ({ api, getContainer }) => {
     let c: Commerce;
+    let hookAuthorization: string;
     const ctx = { api, getContainer };
-    beforeAll(async () => { await wallet.start(); c = await setupCommerce(ctx); });
+    beforeAll(async () => {
+      await wallet.start();
+      c = await setupCommerce(ctx);
+
+      const [hookUser] = await getContainer()
+        .resolve(Modules.USER)
+        .createUsers([{ email: 'wallet-refund-hook@test.local' }]);
+      const apiKeyModule = getContainer().resolve(Modules.API_KEY);
+      const [key] = await apiKeyModule.createApiKeys([
+        { title: 'wallet-refund-hook-test', type: 'secret', created_by: hookUser.id },
+      ]);
+      hookAuthorization = `Basic ${Buffer.from(`${key.token}:`).toString('base64')}`;
+    });
     afterAll(async () => wallet.stop());
     beforeEach(() => wallet.reset());
 
@@ -65,22 +79,26 @@ medusaIntegrationTestRunner({
     it('wallet 이 실제로 내보내는 gateway.refund.succeeded 가 HTTP 훅을 거쳐 환불 레코드가 된다', async () => {
       const { orderId, intentId } = await placeOrder(ctx, c, wallet, { lines: [{ variant: 'C', quantity: 1 }] });
       // buildRefundEventPayload 의 출력 모양: eventType·orderId·channelOrderId 가 없다
-      const res = await api.post('/hooks/payment-events', {
-        messageId: 'msg-http-1',
-        messageType: 'gateway.refund.succeeded',
-        source: 'wallet',
-        payload: {
-          refundId: 'wr-http-1',
-          chargeId: 'ch-1',
-          intentId,
-          userId: 'u1',
-          status: 'SUCCEEDED',
-          amount: 13000,
-          currency: 'KRW',
-          reasonCode: 'ADMIN_REFUND',
-          occurredAt: new Date().toISOString(),
+      const res = await api.post(
+        '/hooks/payment-events',
+        {
+          messageId: 'msg-http-1',
+          messageType: 'gateway.refund.succeeded',
+          source: 'wallet',
+          payload: {
+            refundId: 'wr-http-1',
+            chargeId: 'ch-1',
+            intentId,
+            userId: 'u1',
+            status: 'SUCCEEDED',
+            amount: 13000,
+            currency: 'KRW',
+            reasonCode: 'ADMIN_REFUND',
+            occurredAt: new Date().toISOString(),
+          },
         },
-      });
+        { headers: { Authorization: hookAuthorization } },
+      );
       expect(res.status).toBe(200);
       expect(await refundsOf(orderId)).toEqual([13000]);
       expect(wallet.callsTo('/refund')).toBe(0);

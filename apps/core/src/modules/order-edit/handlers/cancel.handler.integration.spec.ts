@@ -23,6 +23,7 @@ import { wireOrderEdit } from '../__support__/order-edit-wiring';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
 import type { ApplyContext, OrderEditInputOf } from '../order-edit.types';
 import { CancelEditHandler } from './cancel.handler';
+import { resendOutcome } from '../__support__/resend-outcome';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -269,6 +270,17 @@ describeIfDb('CancelEditHandler', () => {
       expect(request.createdBy).toBe(MASTER.id);
       expect(await gatewayRowsOf(tx, seed.salesOrderId)).toHaveLength(0);
       expect(result.effects).toEqual(seen.effects);
+
+      // 응답을 잃고 새 키로 같은 본문·같은 토큰을 다시 보내도 두 번 적용되지 않는다
+      expect(
+        await resendOutcome(() =>
+          manager.apply(
+            { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+            `k-resend-${randomUUID()}`,
+            MASTER,
+          ),
+        ),
+      ).toBe('ORDER_EDIT_ORDER_CLOSED');
     });
   });
 
@@ -300,6 +312,17 @@ describeIfDb('CancelEditHandler', () => {
         },
       ]);
       expect(await orderStatusOf(tx, seed.salesOrderId)).toBe('confirmed');
+
+      // 응답을 잃고 새 키로 같은 본문·같은 토큰을 다시 보내도 두 번 적용되지 않는다
+      expect(
+        await resendOutcome(() =>
+          manager.apply(
+            { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+            `k-resend-${randomUUID()}`,
+            MASTER,
+          ),
+        ),
+      ).toBe('ORDER_EDIT_PREVIEW_STALE');
     });
   });
 
@@ -394,6 +417,17 @@ describeIfDb('CancelEditHandler', () => {
       const refunds = await refundLinksOf(tx, seed.salesOrderId);
       expect(refunds).toHaveLength(1);
       expect(refunds[0].metadata).toMatchObject({ refundStatus: 'manual_pending' });
+
+      // 응답을 잃고 새 키로 같은 본문·같은 토큰을 다시 보내도 두 번 적용되지 않는다
+      expect(
+        await resendOutcome(() =>
+          manager.apply(
+            { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+            `k-resend-${randomUUID()}`,
+            MASTER,
+          ),
+        ),
+      ).toBe('ORDER_EDIT_PREVIEW_STALE');
     });
   });
 
@@ -773,6 +807,17 @@ describeIfDb('CancelEditHandler', () => {
       expect(await cancelRequestsOf(tx, seed.salesOrderId)).toHaveLength(0);
       expect(await refundLinksOf(tx, seed.salesOrderId)).toHaveLength(0);
       expect(await orderStatusOf(tx, seed.salesOrderId)).toBe('confirmed');
+
+      // 응답을 잃고 새 키로 같은 본문·같은 토큰을 다시 보내도 두 번 적용되지 않는다
+      expect(
+        await resendOutcome(() =>
+          manager.apply(
+            { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+            `k-resend-${randomUUID()}`,
+            MASTER,
+          ),
+        ),
+      ).toBe('ORDER_EDIT_BLOCKED');
     });
   });
 
