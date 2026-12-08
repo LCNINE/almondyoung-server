@@ -969,6 +969,8 @@ export type AllocationTierBlocked =
 
 export interface AllocationTierPreview {
   tier: AllocationTier;
+  /** 바뀌는 항목의 지금 순위. 갈리면 mixed, 바뀌는 항목이 없으면 null */
+  from: AllocationTier | 'mixed' | null;
   /** 순위를 바꾸는 주문 */
   orderNos: string[];
   /** 이 미리보기 그대로 적용할 때 보내는 값 */
@@ -1196,10 +1198,25 @@ export interface PreparationLineStock {
   elsewhere: PreparationElsewhere | null;
 }
 
+export interface PreparationMergeGroup {
+  shipmentId: string;
+  // 같은 값끼리 한 묶음
+  key: string;
+  recipientName: string | null;
+  phone: string | null;
+  roadAddress: string | null;
+  shipmentCount: number;
+  memoDiffers: boolean;
+  canMergeNow: boolean;
+  blockers: { orderNos: string[]; reason: 'waybill' | 'batch' | 'started' }[];
+}
+
 export interface PreparationLineDto {
   name: string;
   qty: number;
   reservedQty: number;
+  // 상품 대표 이미지. 없으면 null
+  imageFileId?: string | null;
   // 출고불가·부분출고 상자의 모자란 줄만. 서버가 주기 전 응답에는 없다
   stock?: PreparationLineStock;
 }
@@ -1218,8 +1235,18 @@ export interface NeedsInfoSku {
   code: string;
 }
 
+// 별도인쇄건이 된 까닭. 추가 발송(누락·파손 재발송, 샘플, 서비스)과 교환
+export type ApartReason =
+  | 'missing'
+  | 'damaged'
+  | 'sample'
+  | 'service'
+  | 'exchange';
+
 export interface PreparationShipmentDto {
   shipmentId: string;
+  // 고객 주문 상자는 빈 배열이다. 옛 core 응답엔 없다
+  apartReasons?: ApartReason[];
   stockHold?: StockHoldView;
   orderNos: string[];
   // 상자에 든 판매 주문 수. 옛 core 응답엔 없다
@@ -1228,6 +1255,8 @@ export interface PreparationShipmentDto {
   orderedAt?: string | null;
   // 완전출고 상자만. 받는 분 정보 권한이 없으면 가린 이름이 온다
   recipient?: { shipmentId: string; name: string };
+  // 합칠 주문 있음 상자만: 함께 합쳐질 묶음. 받는 분 정보 권한이 없으면 가린 값이 온다
+  mergeGroup?: PreparationMergeGroup;
   itemSummary: string;
   totalQty: number;
   single: boolean;
@@ -1308,6 +1337,35 @@ export interface OutboundPreparationSummary {
   awaitingMatchingCount: number;
   // 분류에 든 상자의 화주별 개수(필터와 무관). 서버가 주기 전 응답에는 없다
   holders?: PreparationHolder[];
+  // 아래는 서버가 주기 전 응답에는 없다. 완전출고·부분출고·출고불가 상자만 센다
+  // 다른 조건은 맞는데 시작일보다 오래돼 빠진 상자 수
+  beforeRangeCount?: number;
+  // 탭마다의 장수. 고른 탭과 상관없이 센다
+  kindCounts?: Record<PreparationKind, number>;
+  // 판매처별 장수. 고른 판매처와 상관없이 센다. 합포장 상자는 든 판매처마다 센다
+  channelCounts?: PreparationChannelCount[];
+  // 보이는 상자의 주문일별 장수, 날짜순
+  dateCounts?: { date: string; count: number }[];
+}
+
+// general: 고객 주문 상자, apart: 추가 발송·교환으로 생긴 상자(별도인쇄건)
+export type PreparationKind = 'general' | 'apart';
+
+export interface PreparationChannelCount {
+  channel: string;
+  ready: number;
+  partial: number;
+  unavailable: number;
+}
+
+// 송장 출력 내역의 검색 조건. 비운 칸은 거르지 않는다. 조건은 완전출고·부분출고·출고불가에만 걸린다
+export interface OutboundPreparationSearch {
+  holders?: string[];
+  // 한국 날짜 YYYY-MM-DD, 양끝 포함
+  orderedFrom?: string;
+  orderedTo?: string;
+  channels?: string[];
+  kind?: PreparationKind;
 }
 
 // 메뉴 배지용 — 분류는 내역과 같고 상자 목록은 없다

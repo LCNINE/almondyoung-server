@@ -13,6 +13,7 @@ import { ACTIVE_SHIPMENT_STATUSES } from '../fulfillment-order/fulfillment-order
 import { loadSellmateItemIds } from '../services/sellmate-handed-over-shipments';
 import type { AllocationTier } from '../stock-allocation/allocate';
 import { readAllocationInputs, readCurrentAllocation, StockKey } from '../stock-allocation/allocation-inputs.reader';
+import { combinedTierOf } from './combined-tier';
 import { previewTierChange, TierChangePreview, TierChangeRequest } from './tier-change.preview';
 import { tierChangeToken } from './tier-change.token';
 
@@ -67,6 +68,7 @@ export class AllocationTierReader {
       const nothingToChange = frame.requests.length === 0;
       return {
         tier: dto.tier,
+        from: combinedTierOf(frame.targets.filter((t) => t.tier !== dto.tier).map((t) => t.tier)),
         token: frame.token,
         nothingToChange,
         ...described,

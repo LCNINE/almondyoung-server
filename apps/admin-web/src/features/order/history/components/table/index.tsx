@@ -332,6 +332,9 @@ export default function OrderTable() {
                 ({delayDaysOf(r, new Date())}일지연)
               </span>
             )}
+            {isHeldRow(r) && (
+              <span className="block font-bold text-[#595f69]">할당제외</span>
+            )}
           </span>
         ),
       },
@@ -641,8 +644,16 @@ export default function OrderTable() {
               </DropdownMenuContent>
             </DropdownMenu>
             <select
-              aria-label="정렬방법"
-              className="h-8 border border-[#bbb] bg-white px-2"
+              aria-label={
+                filter.preparation
+                  ? '정렬방법 (송장 출력 순서로 보입니다)'
+                  : '정렬방법'
+              }
+              title={
+                filter.preparation ? '송장 출력 순서로 보입니다' : undefined
+              }
+              disabled={!!filter.preparation}
+              className="h-8 border border-[#bbb] bg-white px-2 disabled:cursor-not-allowed disabled:bg-[#f3f3f3] disabled:text-[#999]"
               value={filter.sort}
               onChange={(e) => {
                 setFilter({

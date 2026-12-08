@@ -115,12 +115,13 @@ describe('resolveOperationReason', () => {
     });
   });
 
-  it('재고 배정 순위 명령의 사유 여섯 — 급한 주문만 요청 경로를 요구한다', () => {
+  it('재고 배정 순위 명령의 사유 일곱 — 급한 주문만 요청 경로를 요구한다', () => {
     expect(SHIPMENT_OPERATION_REASONS.allocation_tier.map((r) => r.code)).toEqual([
       'customer_urgent',
       'promised_next_arrival',
       'can_wait',
       'exclude_from_allocation',
+      'resume_allocation',
       'undo',
       'other',
     ]);

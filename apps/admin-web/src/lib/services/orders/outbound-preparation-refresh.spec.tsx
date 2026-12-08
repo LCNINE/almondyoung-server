@@ -192,25 +192,32 @@ describe('출고 준비 요약 신선도', () => {
     expect(badge.result.current.data?.groupCount).toBe(2);
   });
 
-  it('화주로 걸러 읽은 내역은 배지 숫자를 바꾸지 않는다', async () => {
-    const { client, wrapper } = clientWrapper();
+  it.each([
+    { holders: ['own'] },
+    { orderedFrom: '2026-09-10', orderedTo: '2026-12-08' },
+    { kind: 'general' as const },
+  ])(
+    '조건 %j 을 걸어 읽은 내역은 배지 숫자를 바꾸지 않는다',
+    async (search) => {
+      const { client, wrapper } = clientWrapper();
 
-    await renderBadge(wrapper);
-    summaryApi.mockResolvedValueOnce(summaryWith(['own-1', 'own-2']));
-    const page = renderHook(
-      () => useOutboundPreparationSummary('w1', true, 'always', ['own']),
-      { wrapper }
-    );
+      await renderBadge(wrapper);
+      summaryApi.mockResolvedValueOnce(summaryWith(['own-1', 'own-2']));
+      const page = renderHook(
+        () => useOutboundPreparationSummary('w1', true, 'always', search),
+        { wrapper }
+      );
 
-    await waitFor(() =>
-      expect(idsOf(page.result.current.data)).toEqual(['own-1', 'own-2'])
-    );
-    expect(
-      client.getQueryData<OutboundPreparationCounts>(
-        orderQueryKeys.outboundPreparationCounts('w1')
-      )?.buckets[0].count
-    ).toBe(1);
-  });
+      await waitFor(() =>
+        expect(idsOf(page.result.current.data)).toEqual(['own-1', 'own-2'])
+      );
+      expect(
+        client.getQueryData<OutboundPreparationCounts>(
+          orderQueryKeys.outboundPreparationCounts('w1')
+        )?.buckets[0].count
+      ).toBe(1);
+    }
+  );
 
   it('합칠 수 있는 주문 배지는 묶음 수만 받고, 보드를 읽으면 그 묶음 수로 맞춘다', async () => {
     const { wrapper } = clientWrapper();

@@ -1,10 +1,29 @@
 import { StockGivenDto } from './stock-given.dto';
 import type { CombinedAllocationTier } from '../allocation-tier/combined-tier';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsUUID, Matches, Min } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsOptional,
+  IsUUID,
+  Matches,
+  Min,
+} from 'class-validator';
 import { PREPARATION_BUCKETS, PreparationBucket } from '../outbound-preparation/outbound-preparation-classify';
 import { ShipmentSplitShareDto } from './consolidation.dto';
 import { StockHoldViewDto } from './stock-hold-view.dto';
+import { salesChannelEnum } from '../../inventory/schema/inventory.schema';
+import { PREPARATION_KINDS, PreparationKind } from '../outbound-preparation/preparation-filter';
+import type { ApartReason } from '../outbound-preparation/apart-shipments';
+
+type SalesChannel = (typeof salesChannelEnum.enumValues)[number];
+
+// 화주 필터 값: own(자사) 또는 위탁 화주 id
+export const PREPARATION_HOLDER_PATTERN = /^(own|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
 export class OutboundPreparationQueryDto {
   @IsUUID()
@@ -27,9 +46,40 @@ export class OutboundPreparationQueryDto {
   )
   @IsArray()
   @ArrayMaxSize(50)
-  @Matches(/^(own|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/, { each: true })
+  @Matches(PREPARATION_HOLDER_PATTERN, { each: true })
   holders?: string[];
+
+  // 주문일(한국 날짜) 범위, 양끝 포함. 완전출고·부분출고·출고불가 상자에만 걸린다
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsISO8601({ strict: true })
+  orderedFrom?: string;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsISO8601({ strict: true })
+  orderedTo?: string;
+
+  // 판매처로 거른다. 쉼표로 여럿. 합포장 상자는 든 주문 중 하나라도 맞으면 보인다
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.split(',').filter((part) => part.length > 0) : value,
+  )
+  @IsArray()
+  @ArrayMaxSize(salesChannelEnum.enumValues.length)
+  @IsIn(salesChannelEnum.enumValues, { each: true })
+  channels?: SalesChannel[];
+
+  // 고객 주문 상자(general)와 추가 발송·교환 상자(apart, 별도인쇄건) 중 하나만. 비우면 둘 다
+  @IsOptional()
+  @IsIn(PREPARATION_KINDS)
+  kind?: PreparationKind;
 }
+
+export type OutboundPreparationPage = Pick<
+  OutboundPreparationQueryDto,
+  'bucket' | 'offset' | 'holders' | 'orderedFrom' | 'orderedTo' | 'channels' | 'kind'
+>;
 
 export class BulkShipmentIdsDto {
   @IsArray()
@@ -74,11 +124,36 @@ export class PreparationLineStockDto {
   elsewhere: PreparationElsewhereDto | null;
 }
 
+export class PreparationMergeBlockerDto {
+  orderNos: string[];
+  // waybill: 송장을 이미 뽑음, batch: 출고 배치 작업 중, started: 이미 출고 준비로 넘어감
+  reason: 'waybill' | 'batch' | 'started';
+}
+
+// 합칠 주문 있음 상자가 함께 합쳐질 묶음(묶음정리 보드의 묶음과 같다)
+export class PreparationMergeGroupDto {
+  // 개인정보 접속기록의 대상 상자
+  shipmentId: string;
+  // 묶음을 가리키는 불투명한 값. 같은 값끼리 한 묶음이다
+  key: string;
+  recipientName: string | null;
+  phone: string | null;
+  roadAddress: string | null;
+  // 묶음에 든 상자 수
+  shipmentCount: number;
+  memoDiffers: boolean;
+  canMergeNow: boolean;
+  // 지금 합치지 못하게 막는 상자
+  blockers: PreparationMergeBlockerDto[];
+}
+
 export class PreparationLineDto {
   name: string;
   qty: number;
   // 이 줄에 잡힌 예약 수량(주문 수량을 넘지 않는다). 주문 수량과의 차이가 «있는 것만 먼저 보내기»에서 기다릴 몫이다.
   reservedQty: number;
+  // 상품 대표 이미지 파일 id. 이미지가 없으면 null
+  imageFileId?: string | null;
   // 출고불가·부분출고 상자의 모자란 줄만: 재고가 어디에 얼마나 있고 언제 들어오는지
   stock?: PreparationLineStockDto;
 }
@@ -166,6 +241,8 @@ export class PreparationShipmentDto {
   single: boolean;
   reason: string | null;
   lines: PreparationLineDto[];
+  // 합칠 주문 있음 상자만: 함께 합쳐질 묶음
+  mergeGroup?: PreparationMergeGroupDto;
   split: ShipmentSplitShareDto | null;
   // 결품으로 배치에서 빠져 돌아온 상자면 모자랐던 상품·자리·수량. 분류 안에서 맨 앞에 온다.
   shortPick: PreparationShortPickLineDto[] | null;
@@ -175,6 +252,8 @@ export class PreparationShipmentDto {
   recallReturn: PreparationRecallReturnDto | null;
   // 위탁 업체(3pl) 상자면 그 화주. 자사 상자는 null
   owner: PreparationOwnerDto | null;
+  // 별도인쇄건이 된 까닭(추가 발송 사유·교환). 고객 주문 상자는 빈 배열이다
+  apartReasons: ApartReason[];
   // 순위 변경으로 재고를 잃은 마지막 기록. 출고불가·부분출고 상자 가운데 우선 상자가 아닌 것에만 싣는다
   stockGiven: StockGivenDto | null;
   // 상자 줄의 출고주문 항목 순위 — 모두 같으면 그 값, 갈리면 mixed
@@ -234,4 +313,30 @@ export class OutboundPreparationSummaryDto {
   awaitingMatchingCount: number;
   // 분류에 든 상자의 화주별 개수(필터와 무관하게 전부). 화주 필터의 선택지다
   holders: PreparationHolderDto[];
+  // 다른 조건은 맞는데 시작일보다 오래돼 빠진 송장 출력 대상 상자 수
+  beforeRangeCount: number;
+  // 아래 셋은 완전출고·부분출고·출고불가 상자만 센다
+  // 탭마다의 장수. 고른 탭과 상관없이 다른 조건으로 센다
+  kindCounts: PreparationKindCountsDto;
+  // 판매처별 장수. 고른 판매처와 상관없이 다른 조건으로 센다. 합포장 상자는 든 판매처마다 센다
+  channelCounts: PreparationChannelCountDto[];
+  // 보이는 상자의 주문일(한국 날짜)별 장수, 날짜순
+  dateCounts: PreparationDateCountDto[];
+}
+
+export class PreparationKindCountsDto {
+  general: number;
+  apart: number;
+}
+
+export class PreparationChannelCountDto {
+  channel: SalesChannel;
+  ready: number;
+  partial: number;
+  unavailable: number;
+}
+
+export class PreparationDateCountDto {
+  date: string;
+  count: number;
 }

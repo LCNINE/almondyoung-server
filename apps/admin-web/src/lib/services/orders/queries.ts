@@ -9,7 +9,7 @@ import {
   useQueryClient,
   keepPreviousData,
 } from '@tanstack/react-query';
-import { orderQueryKeys } from './query-keys';
+import { isUnfilteredPreparation, orderQueryKeys } from './query-keys';
 import { orders } from '@/lib/api/domains';
 import { normalizeDailyOrderStatus } from '@/lib/api/domains/orders/daily-status.shape';
 import type {
@@ -27,6 +27,7 @@ import type {
   SupplierQueueStage,
   OutboundPreparationSummary,
   OutboundPreparationCounts,
+  OutboundPreparationSearch,
   ConsolidationBoardCount,
   PreparationBucket,
   AllocationTierTarget,
@@ -73,25 +74,25 @@ export const useSalesOrderItems = (orderId: string) => {
 // ===== 출고 배치 관련 쿼리 (D2) =====
 
 // 출고 준비 화면은 숫자를 보고 일하므로 들어올 때마다 다시 읽는다.
-// 화주 필터 없이 읽은 내역은 메뉴 배지 숫자도 그 값으로 맞춘다
+// 조건 없이 읽은 내역은 메뉴 배지 숫자도 그 값으로 맞춘다
 export const useOutboundPreparationSummary = (
   warehouseId: string,
   enabled = true,
   refetchOnMount: boolean | 'always' = true,
-  holders: readonly string[] = []
+  search: OutboundPreparationSearch = {}
 ) => {
   const queryClient = useQueryClient();
 
   return useQuery({
-    queryKey: orderQueryKeys.outboundPreparationSummary(warehouseId, holders),
+    queryKey: orderQueryKeys.outboundPreparationSummary(warehouseId, search),
     queryFn: async () => {
       const summary = await orders.outboundPreparation.summary(
         warehouseId,
         undefined,
-        holders
+        search
       );
 
-      if (holders.length === 0) {
+      if (isUnfilteredPreparation(search)) {
         const countsKey = orderQueryKeys.outboundPreparationCounts(warehouseId);
 
         // 먼저 떠난 숫자 조회가 늦게 와서 이 값을 덮지 않게 한다
@@ -127,7 +128,7 @@ export const useOutboundPreparationCounts = (
 
 export const useLoadMoreOutboundPreparation = (
   warehouseId: string,
-  holders: readonly string[] = []
+  search: OutboundPreparationSearch = {}
 ) => {
   const queryClient = useQueryClient();
 
@@ -135,7 +136,7 @@ export const useLoadMoreOutboundPreparation = (
     mutationFn: async (bucket: PreparationBucket) => {
       const queryKey = orderQueryKeys.outboundPreparationSummary(
         warehouseId,
-        holders
+        search
       );
       const summary =
         queryClient.getQueryData<OutboundPreparationSummary>(queryKey);
@@ -148,7 +149,7 @@ export const useLoadMoreOutboundPreparation = (
       const page = await orders.outboundPreparation.summary(
         warehouseId,
         { bucket, offset: current.shipments.length },
-        holders
+        search
       );
       const next = page.buckets.find((entry) => entry.bucket === bucket);
 

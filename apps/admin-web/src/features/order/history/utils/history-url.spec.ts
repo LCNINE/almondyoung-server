@@ -58,6 +58,67 @@ describe('주문내역 주소', () => {
     expect(read('manualVendorId=abc').filter.manualVendorId).toBeUndefined();
   });
 
+  it('송장 출력 조건을 되살리고, 창고 id·줄이 틀리면 버린다', () => {
+    const warehouse = '33333333-3333-4333-8333-333333333333';
+    const query = `boxWarehouse=${warehouse}&boxRow=all&boxCount=12&boxFrom=2026-03-01&boxTo=2026-03-10&boxChannels=naver,coupang&boxHolders=own&boxKind=general`;
+    const { filter } = read(query);
+
+    expect(filter.preparation).toEqual({
+      warehouseId: warehouse,
+      row: 'all',
+      count: 12,
+      orderedFrom: '2026-03-01',
+      orderedTo: '2026-03-10',
+      channels: ['naver', 'coupang'],
+      holders: ['own'],
+      kind: 'general',
+    });
+    expect(
+      read(historyParams(filter, 0).toString()).filter.preparation
+    ).toEqual(filter.preparation);
+    expect(
+      read('boxWarehouse=abc&boxRow=ready').filter.preparation
+    ).toBeUndefined();
+    expect(
+      read(
+        `boxWarehouse=${warehouse}&boxRow=ready&boxFrom=2026-13-01&boxTo=2026-02-30`
+      ).filter.preparation
+    ).toMatchObject({ orderedFrom: undefined, orderedTo: undefined });
+    expect(
+      read(`boxWarehouse=${warehouse}&boxRow=shipped`).filter.preparation
+    ).toBeUndefined();
+    const box1 = '44444444-4444-4444-8444-444444444444';
+    const box2 = '55555555-5555-4555-8555-555555555555';
+    const chosen = read(
+      `boxWarehouse=${warehouse}&boxRow=partial&boxCount=2&boxShipments=${box1},nope,11111111-1111-0111-1111-111111111111,${box2}`
+    ).filter;
+
+    expect(chosen.preparation).toMatchObject({
+      row: 'partial',
+      count: 2,
+      shipmentIds: [box1, box2],
+    });
+    expect(historyParams(chosen, 0).get('boxShipments')).toBe(
+      `${box1},${box2}`
+    );
+    expect(
+      read(historyParams(chosen, 0).toString()).filter.preparation
+    ).toEqual(chosen.preparation);
+    expect(
+      read(`boxWarehouse=${warehouse}&boxRow=ready&boxShipments=nope`).filter
+        .preparation
+    ).not.toHaveProperty('shipmentIds');
+    expect(
+      read(`boxWarehouse=${warehouse}&boxRow=held&boxCount=x`).filter
+        .preparation
+    ).toMatchObject({
+      row: 'held',
+      count: undefined,
+      channels: [],
+      holders: [],
+    });
+  });
+
   it('쉼표 사이 공백과 빈 값은 버리고 새 파라미터를 우선한다', () => {
     expect(
       read('channels= naver, ,coupang, &channel=medusa').filter.channels

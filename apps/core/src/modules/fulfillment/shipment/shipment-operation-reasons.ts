@@ -107,6 +107,7 @@ export const SHIPMENT_OPERATION_REASONS: Record<ReasonedOperationType, ReadonlyA
     { code: 'promised_next_arrival', label: '다음 입고 때 먼저 보내기로 함', customerRequest: false },
     { code: 'can_wait', label: '늦어도 됨', customerRequest: false },
     { code: 'exclude_from_allocation', label: '배정에서 빼 둠', customerRequest: false },
+    { code: 'resume_allocation', label: '다시 보내도 됨', customerRequest: false },
     { code: 'undo', label: '되돌림', customerRequest: false },
     { code: 'other', label: '기타', customerRequest: false },
   ],

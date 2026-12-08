@@ -76,6 +76,7 @@ const row = (
   repeated: false,
   isFirstOfBox: true,
   boxRowCount: 1,
+  boxSeq: null,
   zebra: false,
 });
 

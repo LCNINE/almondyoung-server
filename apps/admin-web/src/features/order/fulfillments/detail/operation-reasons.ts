@@ -240,6 +240,11 @@ export const OPERATION_REASONS: Record<
       label: '배정에서 빼 둠',
       customerRequest: false,
     },
+    {
+      code: 'resume_allocation',
+      label: '다시 보내도 됨',
+      customerRequest: false,
+    },
     { code: 'undo', label: '되돌림', customerRequest: false },
     { code: 'other', label: '기타', customerRequest: false },
   ],
@@ -319,13 +324,26 @@ export function isCustomerRequestReason(
   );
 }
 
+/** codes 를 주면 그 코드만, 표의 순서대로 */
+export function operationReasonOptions(
+  type: ReasonedOperationType,
+  codes?: readonly string[]
+): ReadonlyArray<OperationReasonOption> {
+  const all = OPERATION_REASONS[type];
+
+  return codes ? all.filter((o) => codes.includes(o.code)) : all;
+}
+
 export function canSubmitOperationReason(
   type: ReasonedOperationType,
-  value: OperationReasonValue
+  value: OperationReasonValue,
+  codes?: readonly string[]
 ): boolean {
   const { reasonCode } = value;
   if (!reasonCode) return false;
-  if (!OPERATION_REASONS[type].some((o) => o.code === reasonCode)) return false;
+  if (!operationReasonOptions(type, codes).some((o) => o.code === reasonCode)) {
+    return false;
+  }
   if (isCustomerRequestReason(type, reasonCode) && !value.requestChannel) {
     return false;
   }

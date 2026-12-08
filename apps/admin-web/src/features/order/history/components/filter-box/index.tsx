@@ -7,6 +7,7 @@ import { NO_VENDOR } from '@/features/order/input/input-links';
 import { useManualOrderVendors } from '@/lib/services/orders/order-inputs';
 import { useOrderHistoryFilter } from '../../contexts/filter.context';
 import { LIST_SMALL } from '../list/list-dialog';
+import { preparationText } from '../../utils/preparation-condition';
 import type { QuickDateOption, KeywordType, OrderTypeFilter, OrderHistoryFilter } from '../../contexts/filter.context';
 
 const QUICK_DATE_OPTIONS: { key: QuickDateOption; label: string; fromDays: number; toDays: number }[] = [
@@ -62,7 +63,7 @@ export default function FilterBox() {
         triggerSearch();
     };
 
-    const clearInput = (key: 'manualVendorId' | 'manualInputBatchId') => {
+    const clearInput = (key: 'manualVendorId' | 'manualInputBatchId' | 'preparation') => {
         setLocal((prev) => ({ ...prev, [key]: undefined }));
         setFilter({ [key]: undefined });
         triggerSearch();
@@ -115,6 +116,11 @@ export default function FilterBox() {
 
             {local.manualVendorId && (
                 <VendorCondition vendorId={local.manualVendorId} onClear={() => clearInput('manualVendorId')} />
+            )}
+            {local.preparation && (
+                <InputCondition label="송장 출력" onClear={() => clearInput('preparation')}>
+                    <b>{preparationText(local.preparation)}의 주문만</b> (기간·구분과 상관없이 송장 출력과 같은 순서로 보입니다)
+                </InputCondition>
             )}
             {local.manualInputBatchId && (
                 <InputCondition label="입력 차수" onClear={() => clearInput('manualInputBatchId')}>

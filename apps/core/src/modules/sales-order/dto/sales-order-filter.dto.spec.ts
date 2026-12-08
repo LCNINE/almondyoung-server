@@ -55,3 +55,44 @@ describe('SalesOrderFilterDto.manualVendorId', () => {
     expect(validateSync(plainToInstance(SalesOrderFilterDto, { manualVendorId: 'abc' }))).toHaveLength(1);
   });
 });
+
+describe('SalesOrderFilterDto 송장 출력 조건', () => {
+  const warehouseId = '11111111-1111-4111-8111-111111111111';
+
+  it('창고·줄과 송장 출력 검색 조건을 받는다', () => {
+    const dto = plainToInstance(SalesOrderFilterDto, {
+      preparationWarehouseId: warehouseId,
+      preparationRow: 'all',
+      preparationOrderedFrom: '2026-12-01',
+      preparationOrderedTo: '2026-12-08',
+      preparationChannels: 'naver,coupang',
+      preparationHolders: 'own',
+      preparationKind: 'apart',
+      preparationShipmentIds: `${warehouseId},22222222-2222-4222-8222-222222222222`,
+    });
+
+    expect(dto.preparationShipmentIds).toEqual([warehouseId, '22222222-2222-4222-8222-222222222222']);
+    expect(dto.preparationChannels).toEqual(['naver', 'coupang']);
+    expect(dto.preparationHolders).toEqual(['own']);
+    expect(validateSync(dto)).toEqual([]);
+  });
+
+  it.each([
+    [{ preparationWarehouseId: warehouseId }, ['preparationRow']],
+    [{ preparationRow: 'ready' }, ['preparationWarehouseId']],
+    [{ preparationWarehouseId: warehouseId, preparationRow: 'shipped' }, ['preparationRow']],
+    [
+      { preparationWarehouseId: warehouseId, preparationRow: 'ready', preparationShipmentIds: 'abc' },
+      ['preparationShipmentIds'],
+    ],
+    [{ preparationWarehouseId: warehouseId, preparationRow: 'ready', preparationKind: 'other' }, ['preparationKind']],
+    [
+      { preparationWarehouseId: warehouseId, preparationRow: 'ready', preparationOrderedFrom: '2026-13-01' },
+      ['preparationOrderedFrom'],
+    ],
+  ])('%j 는 거절한다', (input, properties) => {
+    expect(validateSync(plainToInstance(SalesOrderFilterDto, input)).map((error) => error.property)).toEqual(
+      properties,
+    );
+  });
+});

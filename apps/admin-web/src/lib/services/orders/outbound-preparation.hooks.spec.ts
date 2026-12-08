@@ -75,7 +75,7 @@ describe('outbound preparation hooks', () => {
       expect(orders.outboundPreparation.summary).toHaveBeenCalledWith(
         warehouseId,
         undefined,
-        []
+        {}
       );
     }
   );
@@ -139,8 +139,8 @@ describe('outbound preparation hooks', () => {
     await options.mutationFn!('ready', context);
 
     expect(jest.mocked(orders.outboundPreparation.summary).mock.calls).toEqual([
-      ['w1', { bucket: 'ready', offset: 200 }, []],
-      ['w1', { bucket: 'ready', offset: 400 }, []],
+      ['w1', { bucket: 'ready', offset: 200 }, {}],
+      ['w1', { bucket: 'ready', offset: 400 }, {}],
     ]);
     const updated = queryClient.getQueryData<OutboundPreparationSummary>([
       'outbound-preparation',

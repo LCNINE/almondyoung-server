@@ -3,7 +3,11 @@
 
 import type { UUID } from './common';
 import type { OrderWork } from '@/lib/api/domains/orders/order-work-view.client';
-import type { FulfillmentOperationStatus } from './fulfillment';
+import type {
+  FulfillmentOperationStatus,
+  PreparationBucket,
+  PreparationKind,
+} from './fulfillment';
 import type { SalesChannelSite } from '@/lib/api/domains/sales-channel/vocabulary';
 
 // ===== 매칭 타입 re-export (lib/types/dto/matching.ts로 이전됨) =====
@@ -517,6 +521,15 @@ export interface SalesOrdersQuery {
   channels?: string[];
   manualVendorId?: string;
   manualInputBatchId?: string;
+  /** 송장 출력 표 한 줄(분류 또는 all)의 상자에 든 주문만. 나머지 넷은 송장 출력 화면의 검색 조건 */
+  preparationWarehouseId?: string;
+  preparationRow?: PreparationBucket | 'all';
+  preparationOrderedFrom?: string;
+  preparationOrderedTo?: string;
+  preparationChannels?: string[];
+  preparationHolders?: string[];
+  preparationKind?: PreparationKind;
+  preparationShipmentIds?: string[];
   startDate?: string;
   endDate?: string;
   /** 구분 (재고/매칭 상태) — 서버측 필터 */

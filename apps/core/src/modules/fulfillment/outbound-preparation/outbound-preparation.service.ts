@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DbTx } from '../../inventory/schema/inventory.schema';
 import {
   OutboundPreparationCountsDto,
-  OutboundPreparationQueryDto,
+  OutboundPreparationPage,
   OutboundPreparationSummaryDto,
 } from '../dto/outbound-preparation.dto';
 import { ShipmentPlanningActor } from '../dto/shipment-planning.dto';
@@ -17,11 +17,7 @@ export class OutboundPreparationService {
     private readonly manager: OutboundPreparationManager,
   ) {}
 
-  summarize(
-    warehouseId: string,
-    page?: Pick<OutboundPreparationQueryDto, 'bucket' | 'offset' | 'holders'>,
-    tx?: DbTx,
-  ): Promise<OutboundPreparationSummaryDto> {
+  summarize(warehouseId: string, page?: OutboundPreparationPage, tx?: DbTx): Promise<OutboundPreparationSummaryDto> {
     return this.reader.summarize(warehouseId, page, tx);
   }
 

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DbService, InjectTypedDb } from '@app/db';
 import { and, asc, count, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
-import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
+import { DbTx, salesChannelEnum, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { ConsolidationBoardReader } from '../services/consolidation-board.reader';
 import {
   loadShipmentLines,
@@ -22,23 +22,71 @@ import { loadShortPickReturns } from './short-pick-returns';
 import { batchExitReasonOf, loadNeedsNewWaybill, loadReturnedWorkItems } from './batch-returns';
 import { loadRecallReturns } from './recall-returns';
 import { OUR_HOLDER_KEY, preparationOwnerOf } from './preparation-owner';
+import {
+  emptyPreparationTally,
+  isRowBucket,
+  matchPreparationFilter,
+  PreparationBoxFacts,
+  PreparationRow,
+  PreparationTally,
+  tallyPreparationBox,
+} from './preparation-filter';
+import { loadApartShipments } from './apart-shipments';
+import { kstDateOf } from '../../inventory/replenishment/demand/calendar';
 import { loadNeedsInfoLines, loadUntrustedLineSkus, needsInfoIssues, needsInfoReasonText } from './needs-info';
 import { loadWaitingQuantities, loadWarehouseStock, readPipelineScope, shortageStockOf } from './shortage-stock';
 import { InboundPipelineReader } from '../../inventory/stock-projection/services/inbound-pipeline.reader';
 import { combinedTierOf } from '../allocation-tier/combined-tier';
 import { loadStockGiven } from '../allocation-tier/stock-given';
 import { loadHoldDetails } from '../stock-hold/held-shipments';
+import { readSkuImageFileIds } from '../../inventory/sku-catalog/services/sku-image-files';
 import {
-  OutboundPreparationQueryDto,
   OutboundPreparationCountsDto,
+  OutboundPreparationPage,
   OutboundPreparationSummaryDto,
   PreparationBucketDto,
   PreparationHolderDto,
+  PreparationMergeGroupDto,
 } from '../dto/outbound-preparation.dto';
+import type { ConsolidationBoardGroupDto } from '../dto/consolidation.dto';
 
 type PreparationLineQuantity = PreparationFacts['lines'][number] & { name: string; skuId: string };
 
 // 상자에 든 주문 중 가장 이른 주문일
+// 묶음정리 보드의 묶음을 출고 준비 상자에 싣는다. 송장·배치·출고 준비가 걸린 상자가 막는 까닭이다
+function mergeGroupOf(
+  shipmentId: string,
+  group: ConsolidationBoardGroupDto | undefined,
+): PreparationMergeGroupDto | undefined {
+  if (!group) {
+    return undefined;
+  }
+
+  const blockers = group.shipments.flatMap((peer) => {
+    const reason = peer.waybillTrackingNo
+      ? 'waybill'
+      : peer.batchId
+        ? 'batch'
+        : peer.status !== 'draft'
+          ? 'started'
+          : null;
+
+    return reason ? [{ orderNos: peer.salesOrderNos, reason } as const] : [];
+  });
+
+  return {
+    shipmentId,
+    key: group.key,
+    recipientName: group.recipientSnapshot.recipientName ?? null,
+    phone: group.recipientSnapshot.phone ?? null,
+    roadAddress: group.recipientSnapshot.roadAddress ?? null,
+    shipmentCount: group.shipments.length,
+    memoDiffers: group.memoDiffers,
+    canMergeNow: group.canMergeNow,
+    blockers,
+  };
+}
+
 function earliestOrderDates(lines: readonly OptionLine[]): Map<string, Date> {
   const earliest = new Map<string, Date>();
 
@@ -62,8 +110,36 @@ function compareOrderedAt(a: Date | undefined, b: Date | undefined): number {
   return 0;
 }
 
+type TallyFields = Pick<
+  OutboundPreparationSummaryDto,
+  'beforeRangeCount' | 'kindCounts' | 'channelCounts' | 'dateCounts'
+>;
+
+function tallyFields(tally: PreparationTally): TallyFields {
+  return {
+    beforeRangeCount: tally.beforeRange,
+    kindCounts: { ...tally.kinds },
+    // 판매처 정의 순서로
+    channelCounts: salesChannelEnum.enumValues.flatMap((channel) => {
+      const counts = tally.channels.get(channel);
+
+      return counts ? [{ channel, ...counts }] : [];
+    }),
+    dateCounts: [...tally.dates.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, count]) => ({ date, count })),
+  };
+}
+
 // 분류마다 한 번에 돌려주는 상자 수. 나머지는 화면이 `bucket`·`offset` 으로 더 부른다.
 const BUCKET_PAGE_SIZE = 200;
+
+interface OrderIdSink {
+  row: PreparationRow;
+  // 줄에서 고른 상자만. 없으면 줄 전체
+  shipmentIds?: ReadonlySet<string>;
+  ids: Set<string>;
+}
 
 @Injectable()
 export class OutboundPreparationReader {
@@ -74,11 +150,7 @@ export class OutboundPreparationReader {
     private readonly inboundPipeline: InboundPipelineReader,
   ) {}
 
-  summarize(
-    warehouseId: string,
-    page?: Pick<OutboundPreparationQueryDto, 'bucket' | 'offset' | 'holders'>,
-    tx?: DbTx,
-  ): Promise<OutboundPreparationSummaryDto> {
+  summarize(warehouseId: string, page?: OutboundPreparationPage, tx?: DbTx): Promise<OutboundPreparationSummaryDto> {
     return this.collect(warehouseId, page, false, tx);
   }
 
@@ -92,11 +164,32 @@ export class OutboundPreparationReader {
     };
   }
 
+  // 송장 출력 표 한 줄(또는 그 줄에서 고른 상자)에 든 판매 주문 id. 내역과 같은 판정이고 쪽 나누기 없이 전부,
+  // 내역에 나오는 순서대로다
+  async salesOrderIdsOf(
+    warehouseId: string,
+    row: PreparationRow,
+    search: Omit<OutboundPreparationPage, 'bucket' | 'offset'>,
+    tx?: DbTx,
+    shipmentIds?: readonly string[],
+  ): Promise<string[]> {
+    const sink: OrderIdSink = {
+      row,
+      shipmentIds: shipmentIds && new Set(shipmentIds.map((id) => id.toLowerCase())),
+      ids: new Set(),
+    };
+
+    await this.collect(warehouseId, search, true, tx, sink);
+
+    return [...sink.ids];
+  }
+
   private async collect(
     warehouseId: string,
-    page: Pick<OutboundPreparationQueryDto, 'bucket' | 'offset' | 'holders'> | undefined,
+    page: OutboundPreparationPage | undefined,
     countsOnly: boolean,
     tx?: DbTx,
+    orderIds?: OrderIdSink,
   ): Promise<OutboundPreparationSummaryDto> {
     return this.dbService.run(async (trx) => {
       const buckets: PreparationBucketDto[] = PREPARATION_BUCKETS.map((bucket) => ({
@@ -111,6 +204,7 @@ export class OutboundPreparationReader {
       }));
       const holders = new Map<string, PreparationHolderDto>();
       const holderFilter = page?.holders?.length ? new Set(page.holders) : null;
+      const tally = emptyPreparationTally();
       const [backlog] = await trx
         .select({ count: count() })
         .from(wmsTables.fulfillmentOrderCreationBacklogs)
@@ -144,11 +238,18 @@ export class OutboundPreparationReader {
       const recalls = await loadRecallReturns(trx, ids);
       const newWaybills = await loadNeedsNewWaybill(trx, [...returned.keys(), ...recalls.keys()]);
       if (ids.length === 0) {
-        return { warehouseId, buckets, awaitingMatchingCount: backlog.count, holders: [] };
+        return { warehouseId, buckets, awaitingMatchingCount: backlog.count, holders: [], ...tallyFields(tally) };
       }
 
       const lines = await loadShipmentLines(trx, ids);
       const orderedAt = earliestOrderDates(lines);
+      const apart = await loadApartShipments(trx, ids);
+
+      // 별도인쇄건은 원래 주문일이 아니라 보낼 것을 더한 날로 거르고 줄 세운다
+      for (const [shipmentId, { addedAt }] of apart) {
+        orderedAt.set(shipmentId, addedAt);
+      }
+
       // 분류마다 결품으로 돌아온 상자, 배치에서 빠져 돌아온 상자, 출고를 되돌린 상자 순으로 앞에 모으고, 그 안에서는 순위가 우선인 항목이 든 상자, 오래된 주문 순 —
       // 쪽 나누기 전에 정렬해야 다음 쪽에 묻히지 않는다. 주문일이 없거나 같으면 상자를 만든 순서 그대로다
       const rank = (id: string) => (shortPicks.has(id) ? 0 : returned.has(id) ? 1 : recalls.has(id) ? 2 : 3);
@@ -228,6 +329,22 @@ export class OutboundPreparationReader {
           continue;
         }
 
+        const boxOrderedAt = orderedAt.get(shipment.id);
+        const apartReasons = apart.get(shipment.id)?.reasons ?? [];
+        const facts: PreparationBoxFacts = {
+          bucket: bucket.bucket,
+          orderedOn: boxOrderedAt ? kstDateOf(boxOrderedAt) : null,
+          channels: uniqueInOrder(shipmentLines.flatMap((line) => line.salesChannel ?? [])),
+          kind: apartReasons.length > 0 ? 'apart' : 'general',
+        };
+        const match = matchPreparationFilter(page ?? {}, facts);
+
+        tallyPreparationBox(tally, page ?? {}, facts, match);
+
+        if (match !== 'shown') {
+          continue;
+        }
+
         const single = isSingleItem(quantities);
         const shortPick = shortPicks.get(shipment.id) ?? null;
         const exit = returned.get(shipment.id);
@@ -239,6 +356,18 @@ export class OutboundPreparationReader {
         bucket.shortPickCount += shortPick ? 1 : 0;
         bucket.batchReturnCount += exit && !shortPick ? 1 : 0;
         bucket.recallReturnCount += recall && !exit ? 1 : 0;
+
+        if (
+          orderIds &&
+          isRowBucket(orderIds.row, bucket.bucket) &&
+          (!orderIds.shipmentIds || orderIds.shipmentIds.has(shipment.id))
+        ) {
+          for (const line of shipmentLines) {
+            if (line.salesOrderId) {
+              orderIds.ids.add(line.salesOrderId);
+            }
+          }
+        }
 
         if (
           countsOnly ||
@@ -267,8 +396,12 @@ export class OutboundPreparationReader {
           ...(holds.get(shipment.id) && { stockHold: holds.get(shipment.id) }),
           orderNos: uniqueInOrder(shipmentLines.flatMap((line) => line.displayOrderNo ?? line.channelOrderId ?? [])),
           orderCount: new Set(shipmentLines.map((line) => line.salesOrderId)).size,
-          orderedAt: orderedAt.get(shipment.id)?.toISOString() ?? null,
+          orderedAt: boxOrderedAt?.toISOString() ?? null,
           ...(recipientName && { recipient: { shipmentId: shipment.id, name: recipientName } }),
+          ...(bucketName === 'mergeable' &&
+            groupByShipment.has(shipment.id) && {
+              mergeGroup: mergeGroupOf(shipment.id, groupByShipment.get(shipment.id)),
+            }),
           itemSummary: names.length > 1 ? `${names[0]} 외 ${names.length - 1}건` : (names[0] ?? ''),
           totalQty: shipmentLines.reduce((total, line) => total + line.qty, 0),
           single,
@@ -297,6 +430,7 @@ export class OutboundPreparationReader {
               }
             : null,
           owner: owner.key === OUR_HOLDER_KEY ? null : { id: owner.key, name: owner.name },
+          apartReasons,
           stockGiven: null,
           // 줄 없는 상자는 받을 재고도 없다 — 기본 순위로 보인다
           allocationTier: combinedTierOf(shipmentLines.flatMap((line) => line.allocationTier ?? [])) ?? 'normal',
@@ -305,7 +439,7 @@ export class OutboundPreparationReader {
       }
 
       if (countsOnly) {
-        return { warehouseId, buckets, awaitingMatchingCount: backlog.count, holders: [] };
+        return { warehouseId, buckets, awaitingMatchingCount: backlog.count, holders: [], ...tallyFields(tally) };
       }
 
       await this.fillWaybillFailures(trx, buckets.find((entry) => entry.bucket === 'resume')?.shipments ?? []);
@@ -313,6 +447,11 @@ export class OutboundPreparationReader {
         targets: needsInfoTargets,
         untrusted: untrustedIds,
       });
+      await this.fillLineImages(
+        trx,
+        buckets.flatMap(({ shipments }) => shipments),
+        quantitiesByShipment,
+      );
       await this.fillShortageStock(
         trx,
         warehouseId,
@@ -332,6 +471,7 @@ export class OutboundPreparationReader {
         holders: [...holders.values()].sort(
           (a, b) => Number(b.key === OUR_HOLDER_KEY) - Number(a.key === OUR_HOLDER_KEY) || a.name.localeCompare(b.name),
         ),
+        ...tallyFields(tally),
       };
     }, tx);
   }
@@ -395,6 +535,28 @@ export class OutboundPreparationReader {
   }
 
   // 출고불가·부분출고 상자의 모자란 줄마다 이 창고 재고·다른 상자 몫과 들어올 예정을 싣는다.
+  // 내역보기 표가 상품 줄마다 대표 이미지를 보인다
+  private async fillLineImages(
+    trx: DbTx,
+    shipments: PreparationBucketDto['shipments'],
+    quantitiesByShipment: Map<string, PreparationLineQuantity[]>,
+  ): Promise<void> {
+    const images = await readSkuImageFileIds(
+      trx,
+      shipments.flatMap((shipment) => (quantitiesByShipment.get(shipment.shipmentId) ?? []).map((line) => line.skuId)),
+    );
+
+    for (const shipment of shipments) {
+      const quantities = quantitiesByShipment.get(shipment.shipmentId) ?? [];
+
+      shipment.lines = shipment.lines.map((line, index) => {
+        const skuId = quantities[index]?.skuId;
+
+        return skuId ? { ...line, imageFileId: images.get(skuId)?.[0] ?? null } : line;
+      });
+    }
+  }
+
   private async fillShortageStock(
     trx: DbTx,
     warehouseId: string,

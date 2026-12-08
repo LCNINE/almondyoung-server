@@ -75,6 +75,7 @@ import { ManualOrderVendorsReader } from './manual-order-input/manual-order-vend
 import { ManualOrderVendorsService } from './manual-order-input/manual-order-vendors.service';
 import { OrderInputsController } from './manual-order-input/order-inputs.controller';
 import { OrderInputsReader } from './manual-order-input/order-inputs.reader';
+import { PreparationOrderIdsReader } from './services/preparation-order-ids.reader';
 import { OrderInputsService } from './manual-order-input/order-inputs.service';
 import { OrderCancellation } from './order-cancellation/order-cancellation';
 import { OrderCancellationReader } from './order-cancellation/order-cancellation.reader';
@@ -212,6 +213,8 @@ import { SalesOrderLookupService } from './internal/sales-order-lookup.service';
     OrderWorkViewService,
     SalesOrderExportReader,
     SalesOrderExportManager,
+    // 주문내역의 송장 출력 조건 — 분류는 FulfillmentModule 의 리더가 한다
+    PreparationOrderIdsReader,
     SalesOrderExportService,
     ManualOrderVendorsReader,
     ManualOrderVendorCategoriesReader,

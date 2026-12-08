@@ -33,6 +33,7 @@ import {
 } from '@/lib/services/orders';
 import type {
   PreparationBucket,
+  PreparationKind,
   PreparationShipmentDto,
 } from '@/lib/types/dto/fulfillment';
 import {
@@ -48,15 +49,57 @@ import {
   preparationAddress,
   preparationTargetNotice,
 } from '../preparation-model';
-import { BUCKET_LABELS, BucketTable } from '../components/bucket-table';
+import {
+  BUCKET_LABELS,
+  BucketTable,
+  type PreparationView,
+} from '../components/bucket-table';
+import { AllBoxesList } from '../components/all-boxes-list';
+import Link from 'next/link';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { BucketList } from '../components/bucket-list';
 import { PrepareDialog } from '../components/prepare-dialog';
 import { SplitConfirmDialog } from '../components/split-confirm-dialog';
 import { SplitResultDialog } from '../components/split-result-dialog';
 import {
+  beforeRangeText,
+  chosenSubset,
+  defaultSearchForm,
+  onlyDay,
+  openSearch,
+  orderHistoryHref,
+  PREPARATION_CHANNELS,
+  PREPARATION_PERIODS,
+  type PreparationSearchForm,
+  searchProblem,
+  toPreparationSearch,
+  withoutStart,
+  withPeriod,
+} from '../preparation-search';
+import {
+  ChannelCountsTable,
+  DateCountsTable,
+} from '../components/count-tables';
+import { cn } from '@/lib/utils/ui';
+import { isUnfilteredPreparation } from '@/lib/services/orders/query-keys';
+import {
   retryTransientBulk,
   type PreparationInput,
 } from '@/lib/services/orders/outbound-preparation-runner';
+
+const PRINT_VIEWS: ReadonlySet<PreparationBucket> = new Set([
+  'ready',
+  'partial',
+  'unavailable',
+]);
+
+const PREPARATION_TABS: { kind: PreparationKind; label: string }[] = [
+  { kind: 'general', label: '일반건' },
+  { kind: 'apart', label: '별도인쇄건' },
+];
+
+// 셀렉트는 빈 값을 못 가지므로 전체를 이 값으로 둔다
+const ALL = '__all__';
 
 const FIELD =
   'bg-white max-md:h-10 max-md:w-full max-md:data-[size=default]:h-10';
@@ -64,10 +107,13 @@ const FIELD =
 function ConditionRow({
   label,
   htmlFor,
+  wide = false,
   children,
 }: {
   label: string;
   htmlFor?: string;
+  // 한 줄을 혼자 쓴다
+  wide?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -75,7 +121,12 @@ function ConditionRow({
       <div className="flex min-h-11 items-center border-b border-[#dfe2e7] bg-[#f5f6f8] px-5 font-semibold max-md:px-2.5 max-md:text-[13px]">
         {htmlFor ? <label htmlFor={htmlFor}>{label}</label> : label}
       </div>
-      <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-2 border-b border-[#dfe2e7] px-4 py-1 max-md:px-2 max-md:py-1.5">
+      <div
+        className={cn(
+          'flex min-h-11 min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1.5 border-b border-[#dfe2e7] px-4 py-1 max-md:px-2 max-md:py-1.5',
+          wide && 'md:col-span-3'
+        )}
+      >
         {children}
       </div>
     </>
@@ -147,13 +198,22 @@ function PreparationWarehouse({
   const shipmentRead = useCan(['fulfillment.shipment.read']);
   const canRead = shipmentRead.status === 'ready' && shipmentRead.allowed;
 
-  // 화주(= 송장 보내는 분)로 거른다. 여럿 고르면 같은 업체의 여러 판매처 상자를 한 번에 본다
-  const [holderFilter, setHolderFilter] = useState<string[]>([]);
+  const [target, setTarget] = useState(initialTarget);
+  // 입력칸은 검색을 눌러야 내역에 걸린다
+  const [form, setForm] = useState(() => defaultSearchForm());
+  const [applied, setApplied] = useState(form);
+  const [kind, setKind] = useState<PreparationKind>('general');
+  const [showChannels, setShowChannels] = useState(false);
+  // 넘어온 상자를 찾는 동안에는 두 탭을 다 읽고, 찾으면 그 상자의 탭으로 옮긴다
+  const search = target
+    ? toPreparationSearch(applied)
+    : { ...toPreparationSearch(applied), kind };
+  const problem = searchProblem(form);
   const summary = useOutboundPreparationSummary(
     warehouseId,
     canRead,
     'always',
-    holderFilter
+    search
   );
   const split = useSplitUnreservedMany();
   const { canRun } = usePermissionCheck();
@@ -161,22 +221,23 @@ function PreparationWarehouse({
   const [pickedMethod, setPickingMethod] =
     useState<PickingMethod>('total_picking');
   const [cartCapacity, setCartCapacity] = useState('');
-  const [activeBucket, setActiveBucket] = useState<PreparationBucket | null>(
+  const [activeBucket, setActiveBucket] = useState<PreparationView | null>(
     null
   );
   const [selections, setSelections] = useState<
     Partial<Record<PreparationBucket, string[]>>
   >({});
   const [sheetShipmentId, setSheetShipmentId] = useState('');
-  const [target, setTarget] = useState(initialTarget);
   const [targetNotice, setTargetNotice] = useState<string | null>(null);
   const holderOptions = summary.data?.holders ?? [];
 
   // 가려진 상자가 선택된 채 출고 준비로 넘어가지 않게 고른 것을 비운다
-  const pickHolders = (next: string[]) => {
-    setHolderFilter(next);
+  const runSearch = (next: PreparationSearchForm) => {
+    setForm(next);
+    setApplied(next);
     setSelections({});
   };
+  const showHolders = holderOptions.length > 1 || form.holder !== '';
 
   useEffect(() => {
     if (initialTarget && !target) {
@@ -228,16 +289,27 @@ function PreparationWarehouse({
   ) {
     const found = locatePreparationTarget(summary.data, target);
 
-    setTarget('');
-    setTargetNotice(
-      preparationTargetNotice(
-        found,
-        found.kind === 'missing' ? '' : BUCKET_LABELS[found.bucket],
-        canPrepare
-      )
-    );
+    // 검색 조건에 가려 못 찾았으면 조건을 풀고 한 번 더 찾는다
+    if (found.kind === 'missing' && !isUnfilteredPreparation(search)) {
+      runSearch(openSearch(form));
+    } else {
+      setTarget('');
+      setTargetNotice(
+        preparationTargetNotice(
+          found,
+          found.kind === 'missing' ? '' : BUCKET_LABELS[found.bucket],
+          canPrepare
+        )
+      );
+    }
 
     if (found.kind !== 'missing') {
+      // 확인이 필요한 상자는 일반건 탭에만 줄이 있다
+      setKind(
+        found.shipment.apartReasons?.length && PRINT_VIEWS.has(found.bucket)
+          ? 'apart'
+          : 'general'
+      );
       setActiveBucket(found.bucket);
       setSelections((previous) => ({
         ...previous,
@@ -284,7 +356,7 @@ function PreparationWarehouse({
   };
 
   const toggle = (id: string, checked: boolean) => {
-    if (!activeBucket) {
+    if (!activeBucket || activeBucket === 'all') {
       return;
     }
 
@@ -305,7 +377,7 @@ function PreparationWarehouse({
   };
 
   const toggleAll = (checked: boolean) => {
-    if (!activeBucket) {
+    if (!activeBucket || activeBucket === 'all') {
       return;
     }
 
@@ -447,125 +519,228 @@ function PreparationWarehouse({
         <b>송장 출력</b>
       </div>
       <h1 className="text-lg font-semibold">3-1 송장 출력</h1>
-      <div className="grid grid-cols-[180px_1fr] border-t-2 border-primary max-md:grid-cols-[104px_1fr]">
-        <ConditionRow label="창고" htmlFor="preparation-warehouse">
-          <Select
-            value={warehouseId}
-            onValueChange={onWarehouseChange}
-            disabled={busy}
-          >
-            <SelectTrigger
-              id="preparation-warehouse"
-              className={`w-[220px] ${FIELD}`}
-              aria-label="창고"
-            >
-              <SelectValue placeholder="창고 선택" />
-            </SelectTrigger>
-            <SelectContent>
-              {warehouses.map((warehouse) => (
-                <SelectItem
-                  key={warehouse.id}
-                  value={warehouse.id}
-                  className="max-md:min-h-10"
-                >
-                  {warehouse.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </ConditionRow>
-        {(holderOptions.length > 1 || holderFilter.length > 0) && (
-          <ConditionRow label="화주">
-            <div
-              role="group"
-              aria-label="화주"
-              className="flex flex-wrap gap-1.5"
-            >
-              <Button
-                type="button"
-                size="sm"
-                variant={holderFilter.length === 0 ? 'default' : 'outline'}
-                className="max-md:h-10"
-                aria-pressed={holderFilter.length === 0}
-                disabled={busy}
-                onClick={() => pickHolders([])}
-              >
-                전체
-              </Button>
-              {holderOptions.map((holder) => {
-                const on = holderFilter.includes(holder.key);
+      <form
+        className="border-t-2 border-primary"
+        onSubmit={(event) => {
+          event.preventDefault();
 
-                return (
-                  <Button
-                    key={holder.key}
-                    type="button"
-                    size="sm"
-                    variant={on ? 'default' : 'outline'}
-                    className="max-md:h-10"
-                    aria-pressed={on}
-                    disabled={busy}
-                    onClick={() =>
-                      pickHolders(
-                        on
-                          ? holderFilter.filter((key) => key !== holder.key)
-                          : [...holderFilter, holder.key]
-                      )
-                    }
+          if (!problem && !busy) {
+            runSearch(form);
+          }
+        }}
+      >
+        <div className="grid grid-cols-[140px_minmax(0,1fr)_140px_minmax(0,1fr)] max-md:grid-cols-[104px_minmax(0,1fr)]">
+          <ConditionRow label="창고" htmlFor="preparation-warehouse">
+            <Select
+              value={warehouseId}
+              onValueChange={onWarehouseChange}
+              disabled={busy}
+            >
+              <SelectTrigger
+                id="preparation-warehouse"
+                className={`w-[220px] ${FIELD}`}
+                aria-label="창고"
+              >
+                <SelectValue placeholder="창고 선택" />
+              </SelectTrigger>
+              <SelectContent>
+                {warehouses.map((warehouse) => (
+                  <SelectItem
+                    key={warehouse.id}
+                    value={warehouse.id}
+                    className="max-md:min-h-10"
                   >
-                    {holder.name} {holder.count}
-                  </Button>
-                );
-              })}
+                    {warehouse.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </ConditionRow>
+          <ConditionRow label="피킹 방식" htmlFor="preparation-picking">
+            <Select
+              value={pickingMethod}
+              onValueChange={(value) => {
+                const method = methods.find((method) => method === value);
+
+                if (method) {
+                  setPickingMethod(method);
+                }
+              }}
+              disabled={busy || !warehouseId}
+            >
+              <SelectTrigger
+                id="preparation-picking"
+                className={`w-[240px] ${FIELD}`}
+                aria-label="피킹 방식"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {methods.map((method) => (
+                  <SelectItem
+                    key={method}
+                    value={method}
+                    className="max-md:min-h-10"
+                  >
+                    {PICKING_METHOD_LABELS[method]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </ConditionRow>
+          <ConditionRow label="주문일자" wide>
+            <div
+              role="radiogroup"
+              aria-label="주문일자"
+              className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5"
+            >
+              {PREPARATION_PERIODS.map((period) => (
+                <label
+                  key={period.key}
+                  className="flex cursor-pointer items-center gap-1 max-md:min-h-10"
+                >
+                  <input
+                    type="radio"
+                    name="preparation-period"
+                    className="accent-primary"
+                    checked={form.period === period.key}
+                    disabled={busy}
+                    onChange={() => setForm(withPeriod(form, period.key))}
+                  />
+                  {period.label}
+                </label>
+              ))}
+            </div>
+            <div className="flex items-center gap-1">
+              <Input
+                type="date"
+                aria-label="주문일자 시작"
+                className={`w-[150px] ${FIELD}`}
+                value={form.orderedFrom}
+                disabled={busy}
+                onChange={(event) =>
+                  setForm({
+                    ...form,
+                    period: 'custom',
+                    orderedFrom: event.target.value,
+                  })
+                }
+              />
+              <span className="text-muted-foreground">~</span>
+              <Input
+                type="date"
+                aria-label="주문일자 끝"
+                className={`w-[150px] ${FIELD}`}
+                value={form.orderedTo}
+                disabled={busy}
+                onChange={(event) =>
+                  setForm({
+                    ...form,
+                    period: 'custom',
+                    orderedTo: event.target.value,
+                  })
+                }
+              />
             </div>
           </ConditionRow>
-        )}
-        <ConditionRow label="피킹 방식" htmlFor="preparation-picking">
-          <Select
-            value={pickingMethod}
-            onValueChange={(value) => {
-              const method = methods.find((method) => method === value);
-
-              if (method) {
-                setPickingMethod(method);
-              }
-            }}
-            disabled={busy || !warehouseId}
+          <ConditionRow
+            label="판매처"
+            htmlFor="preparation-channel"
+            wide={!showHolders}
           >
-            <SelectTrigger
-              id="preparation-picking"
-              className={`w-[240px] ${FIELD}`}
-              aria-label="피킹 방식"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {methods.map((method) => (
-                <SelectItem
-                  key={method}
-                  value={method}
-                  className="max-md:min-h-10"
-                >
-                  {PICKING_METHOD_LABELS[method]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </ConditionRow>
-        {pickingMethod === 'multi_order' && (
-          <ConditionRow label="카트 용량" htmlFor="preparation-capacity">
-            <Input
-              id="preparation-capacity"
-              className={`w-[160px] ${FIELD}`}
-              type="number"
-              min={1}
-              step={1}
-              value={cartCapacity}
+            <Select
+              value={form.channel || ALL}
+              onValueChange={(value) =>
+                setForm({ ...form, channel: value === ALL ? '' : value })
+              }
               disabled={busy}
-              onChange={(event) => setCartCapacity(event.target.value)}
-            />
+            >
+              <SelectTrigger
+                id="preparation-channel"
+                className={`w-[220px] ${FIELD}`}
+                aria-label="판매처"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL} className="max-md:min-h-10">
+                  전체
+                </SelectItem>
+                {PREPARATION_CHANNELS.map((channel) => (
+                  <SelectItem
+                    key={channel.value}
+                    value={channel.value}
+                    className="max-md:min-h-10"
+                  >
+                    {channel.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </ConditionRow>
-        )}
-      </div>
+          {showHolders && (
+            <ConditionRow label="화주" htmlFor="preparation-holder">
+              <Select
+                value={form.holder || ALL}
+                onValueChange={(value) =>
+                  setForm({ ...form, holder: value === ALL ? '' : value })
+                }
+                disabled={busy}
+              >
+                <SelectTrigger
+                  id="preparation-holder"
+                  className={`w-[220px] ${FIELD}`}
+                  aria-label="화주"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL} className="max-md:min-h-10">
+                    전체
+                  </SelectItem>
+                  {holderOptions.map((holder) => (
+                    <SelectItem
+                      key={holder.key}
+                      value={holder.key}
+                      className="max-md:min-h-10"
+                    >
+                      {holder.name} {holder.count}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </ConditionRow>
+          )}
+          {pickingMethod === 'multi_order' && (
+            <ConditionRow label="카트 용량" htmlFor="preparation-capacity" wide>
+              <Input
+                id="preparation-capacity"
+                className={`w-[160px] ${FIELD}`}
+                type="number"
+                min={1}
+                step={1}
+                value={cartCapacity}
+                disabled={busy}
+                onChange={(event) => setCartCapacity(event.target.value)}
+              />
+            </ConditionRow>
+          )}
+        </div>
+        <div className="flex flex-col items-center gap-1.5 border-b border-[#dfe2e7] py-2.5">
+          <button
+            type="submit"
+            disabled={busy || problem !== null}
+            className="h-9 rounded-[3px] border border-[#245b88] bg-[#2f6ea5] px-12 text-sm font-bold text-white hover:bg-[#245b88] disabled:opacity-50 max-md:h-10"
+          >
+            검색
+          </button>
+          {problem && (
+            <p role="alert" className="text-sm font-semibold">
+              {problem}
+            </p>
+          )}
+        </div>
+      </form>
       {warehouseId && !methods.includes(pickingMethod) && (
         <p className="text-sm font-semibold text-foreground">
           이 창고에서 지원하는 피킹 방식을 선택하십시오.
@@ -609,32 +784,158 @@ function PreparationWarehouse({
               </p>
             ) : null}
             <DirectDeliveryAwaitingLine warehouseId={warehouseId} />
-            <BucketTable
-              summary={summary.data}
-              busy={busy}
-              canPrepare={canPrepare}
-              selectedCount={(key) => selectedIds(key).length}
-              onView={(key) => {
-                setTargetNotice(null);
-                setActiveBucket(key);
+            <Tabs
+              value={kind}
+              onValueChange={(value) => {
+                const tab = PREPARATION_TABS.find(
+                  (entry) => entry.kind === value
+                );
+
+                if (!tab) {
+                  return;
+                }
+
+                setKind(tab.kind);
+                setActiveBucket(null);
+                setSelections({});
               }}
-              onPrepare={prepare}
-              onSplit={() => setConfirmingSplit(selectedIds('partial'))}
-              holders={holderFilter}
-            />
-            {bucket && (
-              <BucketList
-                bucket={bucket}
-                warehouseId={warehouseId}
-                selectedIds={selectedIds(bucket.bucket)}
-                busy={busy}
-                onToggle={toggle}
-                onToggleAll={toggleAll}
-                onMerge={setSheetShipmentId}
-                canPrepare={canPrepare}
-                onPrepareSeparately={() => prepare('mergeable')}
-              />
-            )}
+              className="gap-3.5"
+            >
+              <div className="flex flex-wrap items-end border-b border-[#c9ced6]">
+                <TabsList
+                  aria-label="송장 출력 대상"
+                  className="h-auto rounded-none bg-transparent p-0"
+                >
+                  {PREPARATION_TABS.map((tab) => (
+                    <TabsTrigger
+                      key={tab.kind}
+                      value={tab.kind}
+                      disabled={busy}
+                      className="-mb-px h-10 flex-none rounded-none border border-transparent px-6 font-normal text-[#3f3f46] shadow-none data-[state=active]:border-primary data-[state=active]:border-b-white data-[state=active]:font-semibold data-[state=active]:text-primary data-[state=active]:shadow-none max-md:px-4"
+                    >
+                      {tab.label}
+                      {tab.kind === 'apart' &&
+                        (summary.data.kindCounts?.apart ?? 0) > 0 && (
+                          <b className="text-[#dc2626]">
+                            {summary.data.kindCounts?.apart}
+                          </b>
+                        )}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                <Link
+                  href="/order/outbound-batches"
+                  className="-mb-px inline-flex h-10 items-center border border-transparent px-6 text-sm text-[#3f3f46] hover:text-primary max-md:px-4"
+                >
+                  차수별 송장내역
+                </Link>
+              </div>
+              <TabsContent value={kind} className="space-y-3.5">
+                {(summary.data.beforeRangeCount ?? 0) > 0 && (
+                  <p
+                    role="status"
+                    className="flex flex-wrap items-center gap-2 border border-[#c9ced6] bg-[#f5f6f8] px-3 py-2 font-semibold"
+                  >
+                    {beforeRangeText(applied)} 인쇄대기 상자가{' '}
+                    {summary.data.beforeRangeCount}장 있어요.
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2.5 text-xs max-md:h-10"
+                      disabled={busy}
+                      onClick={() => runSearch(withoutStart(applied))}
+                    >
+                      보기
+                    </Button>
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-semibold">
+                    <span className="text-[#dc2626]">한진택배</span>{' '}
+                    {kind === 'apart' ? '별도인쇄건 송장 출력' : '송장 출력'}
+                    {kind === 'apart' && (
+                      <span className="ml-2 text-sm font-normal text-muted-foreground">
+                        추가 발송과 교환으로 생긴 상자예요.
+                      </span>
+                    )}
+                  </p>
+                  {summary.data.channelCounts && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2.5 text-xs max-md:h-10"
+                      aria-expanded={showChannels}
+                      onClick={() => setShowChannels(!showChannels)}
+                    >
+                      판매처별 자세히 보기
+                    </Button>
+                  )}
+                </div>
+                {showChannels && summary.data.channelCounts && (
+                  <ChannelCountsTable counts={summary.data.channelCounts} />
+                )}
+                <BucketTable
+                  key={JSON.stringify(search)}
+                  kind={kind}
+                  summary={summary.data}
+                  busy={busy}
+                  canPrepare={canPrepare}
+                  selectedCount={(key) => selectedIds(key).length}
+                  onView={(key) => {
+                    setTargetNotice(null);
+                    setActiveBucket(key);
+                  }}
+                  onPrepare={prepare}
+                  onSplit={() => setConfirmingSplit(selectedIds('partial'))}
+                  search={search}
+                />
+                {activeBucket === 'all' && (
+                  <AllBoxesList
+                    summary={summary.data}
+                    historyHref={orderHistoryHref(
+                      warehouseId,
+                      'all',
+                      summary.data.buckets
+                        .filter((entry) => PRINT_VIEWS.has(entry.bucket))
+                        .reduce((total, entry) => total + entry.count, 0),
+                      search
+                    )}
+                  />
+                )}
+                {bucket && (
+                  <BucketList
+                    bucket={bucket}
+                    warehouseId={warehouseId}
+                    selectedIds={selectedIds(bucket.bucket)}
+                    busy={busy}
+                    onToggle={toggle}
+                    onToggleAll={toggleAll}
+                    onMerge={setSheetShipmentId}
+                    canPrepare={canPrepare}
+                    onPrepareSeparately={() => prepare('mergeable')}
+                    historyHref={orderHistoryHref(
+                      warehouseId,
+                      bucket.bucket,
+                      bucket.count,
+                      search,
+                      // 처음 체크된 묶음은 사람이 고른 게 아니라 줄 전체로 본다
+                      selections[bucket.bucket] === undefined
+                        ? undefined
+                        : chosenSubset(selectedIds(bucket.bucket), bucket.count)
+                    )}
+                  />
+                )}
+                {summary.data.dateCounts && (
+                  <DateCountsTable
+                    counts={summary.data.dateCounts}
+                    disabled={busy}
+                    onPick={(date) => runSearch(onlyDay(applied, date))}
+                  />
+                )}
+              </TabsContent>
+            </Tabs>
           </>
         )
       )}

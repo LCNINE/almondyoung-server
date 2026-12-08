@@ -26,14 +26,33 @@ import { kstDayEndInclusive, kstDayStart } from '../utils/kst-date.util';
 
 export type SalesOrderListFilter = Omit<SalesOrderFilterDto, 'limit' | 'offset'>;
 
-// createdAt 동률(대량수입) 시 페이지 경계에서 행이 밀리지 않게 id 로 2차 정렬한다
-export function salesOrderListOrder(sort: SalesOrderFilterDto['sort']): SQL[] {
+// 주문 id 전부를 바인드 값 하나(배열 문자열)로 싣는다 — 하나씩 실으면 수만 건에서 파라미터 한도를 넘는다.
+// 값은 DB 에서 읽은 uuid 라 따옴표·쉼표가 없다
+function uuidArray(ids: readonly string[]): SQL {
+  return sql`${`{${ids.join(',')}}`}::uuid[]`;
+}
+
+// createdAt 동률(대량수입) 시 페이지 경계에서 행이 밀리지 않게 id 로 2차 정렬한다.
+// 송장 출력 조건이면 그 화면에 나오는 순서(주문 id 를 모은 순서) 그대로다
+export function salesOrderListOrder(sort: SalesOrderFilterDto['sort'], preparationOrderIds?: readonly string[]): SQL[] {
+  if (preparationOrderIds && preparationOrderIds.length > 0) {
+    return [
+      sql`array_position(${uuidArray(preparationOrderIds)}, ${wmsTables.salesOrders.id})`,
+      asc(wmsTables.salesOrders.id),
+    ];
+  }
+
   const direction = sort === 'oldest' ? asc : desc;
 
   return [direction(wmsTables.salesOrders.createdAt), direction(wmsTables.salesOrders.id)];
 }
 
-export function salesOrderListWhere(trx: DbTx, params: SalesOrderListFilter): SQL | undefined {
+// preparationOrderIds: 송장 출력 조건을 푼 주문 id(PreparationOrderIdsReader). 조건이 있으면 꼭 넘긴다
+export function salesOrderListWhere(
+  trx: DbTx,
+  params: SalesOrderListFilter,
+  preparationOrderIds?: readonly string[],
+): SQL | undefined {
   const S = wmsTables;
 
   // ── 상관 서브쿼리 헬퍼: 현재 주문에 조건을 만족하는 라인이 있다 ──
@@ -46,6 +65,14 @@ export function salesOrderListWhere(trx: DbTx, params: SalesOrderListFilter): SQ
     );
 
   const conditions: SQL[] = [];
+
+  if ((params.preparationWarehouseId || params.preparationRow) && !preparationOrderIds) {
+    throw new Error('preparation filter needs resolved sales order ids');
+  }
+
+  if (preparationOrderIds) {
+    conditions.push(sql`${S.salesOrders.id} = any(${uuidArray(preparationOrderIds)})`);
+  }
 
   if (params.startDate) {
     // KST 달력일 00:00 부터 (order_date 는 UTC 저장)
