@@ -1,0 +1,75 @@
+import { compactText, toJamo } from '../utils/text.utils';
+
+/**
+ * 「비슷한 상품」 구획의 재료. 본 목록(확실한 결과)에 섞지 않고 건수에도 넣지 않는다.
+ * 닮은 글자(자모 오타)와 뜻이 가까운 상품(벡터) 두 가지로 찾는다.
+ */
+
+type Dsl = Record<string, unknown>;
+
+// 확실한 결과가 한 화면(20건)을 못 채울 때만 구획을 연다.
+export const SIMILAR_THRESHOLD = 20;
+export const SIMILAR_LIMIT = 10;
+export const SIMILAR_VECTOR_POOL = 30;
+// lucene cosinesimil 점수 = (1 + cos) / 2. k-NN 은 하한이 없으면 항상 k 개를 채워 오므로
+// ("롤리킹" 뒤에 "천기석롤러") 점수로 끊는다. 0.72 ≈ cos 0.44.
+export const SIMILAR_VECTOR_MIN_SCORE = 0.72;
+
+// 자모 오타 절을 태울 최소 길이(공백 제외 음절 수). 1음절은 자모로 펴도 3자모 이하라
+// 편집거리 1 이 인덱스를 통째로 긁는다.
+export const JAMO_TYPO_MIN_LENGTH = 2;
+// 편집거리 2 를 허용할 최소 길이. 짧은 검색어에서 열면 후보가 폭증한다.
+export const JAMO_FUZZY2_MIN_LENGTH = 5;
+// 2음절은 편집거리 1 도 후보가 넓다("태그" → "택1"). 뒤로 민다.
+const JAMO_SHORT_MAX_LENGTH = 2;
+const JAMO_SHORT_BOOST = 0.3;
+
+/**
+ * "룰러킹" 으로 "롤러킹" 을 찾는다. 완성형 토큰은 2~4글자라 오타 허용을 풀면 정상 검색어의
+ * 85.8% 가 5000건으로 폭증한다(실측). 자모로 편 필드(6~12자)에서만 푼다.
+ */
+export function buildTypoSimilarQuery(q: string): Dsl | null {
+  const length = compactText(q).length;
+  if (length < JAMO_TYPO_MIN_LENGTH) {
+    return null;
+  }
+
+  const jamoQuery = toJamo(q.trim());
+  const clause = (fuzziness: number, boost: number): Dsl => ({
+    multi_match: {
+      query: jamoQuery,
+      fields: ['name_jamo^6', 'brand_jamo^4'],
+      fuzziness,
+      prefix_length: 0,
+      max_expansions: 25,
+      minimum_should_match: '100%',
+      boost,
+    },
+  });
+
+  const should = [clause(1, length <= JAMO_SHORT_MAX_LENGTH ? JAMO_SHORT_BOOST : 1)];
+  if (length >= JAMO_FUZZY2_MIN_LENGTH) {
+    should.push(clause(2, 0.3));
+  }
+
+  return { bool: { should, minimum_should_match: 1 } };
+}
+
+/** 자모 오타 → 벡터 순으로 잇고, 본 목록에 있는 상품과 중복을 빼고, 상한에서 자른다. */
+export function mergeSimilar<T extends { _id: string }>(
+  typoHits: T[],
+  vectorHits: T[],
+  excludeIds: ReadonlySet<string>,
+): T[] {
+  const seen = new Set<string>(excludeIds);
+  const merged: T[] = [];
+
+  for (const hit of [...typoHits, ...vectorHits]) {
+    if (merged.length >= SIMILAR_LIMIT) break;
+    if (seen.has(hit._id)) continue;
+    seen.add(hit._id);
+    merged.push(hit);
+  }
+
+  return merged;
+}
