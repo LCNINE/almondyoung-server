@@ -969,6 +969,8 @@ export type AllocationTierBlocked =
 
 export interface AllocationTierPreview {
   tier: AllocationTier;
+  /** 바뀌는 항목의 지금 순위. 갈리면 mixed, 바뀌는 항목이 없으면 null */
+  from: AllocationTier | 'mixed' | null;
   /** 순위를 바꾸는 주문 */
   orderNos: string[];
   /** 이 미리보기 그대로 적용할 때 보내는 값 */

@@ -29,6 +29,7 @@ const preview = (
   patch: Partial<AllocationTierPreview> = {}
 ): AllocationTierPreview => ({
   tier: 'priority',
+  from: 'normal',
   orderNos: ['A-1023'],
   token: 't',
   nothingToChange: false,

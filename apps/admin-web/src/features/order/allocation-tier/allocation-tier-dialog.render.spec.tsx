@@ -39,6 +39,7 @@ function preview(over: Partial<AllocationTierPreview> = {}) {
       tier: 'priority',
       orderNos: ['A-1023'],
       token: 'token-1',
+      from: 'normal',
       nothingToChange: false,
       gains: [
         {
@@ -83,16 +84,14 @@ function rejection(status: number, code?: string) {
 function open({
   tier = 'priority',
   orderText = 'A-1023',
-  from,
 }: {
   tier?: AllocationTier;
   orderText?: string | null;
-  from?: AllocationTier | 'mixed';
 } = {}) {
   const onClose = jest.fn();
   const dialog = () => (
     <AllocationTierDialog
-      target={{ fulfillmentOrderId: 'fo-1', orderText, tier, from }}
+      target={{ fulfillmentOrderId: 'fo-1', orderText, tier }}
       onClose={onClose}
     />
   );
@@ -378,15 +377,18 @@ it('움직이는 재고가 없으면 한 줄 안내와 사유·적용 버튼을 
 const reasonCodes = () =>
   screen.getAllByRole('radio').map((r) => r.getAttribute('value'));
 
-it('바꾸는 방향에 맞는 사유만 보인다', () => {
-  open({ tier: 'normal', from: 'hold' });
+it('미리보기의 지금 순위에 맞는 사유만 보인다', () => {
+  preview({ tier: 'normal', from: 'hold' });
+  open({ tier: 'normal' });
   expect(reasonCodes()).toEqual(['resume_allocation', 'undo', 'other']);
   cleanup();
 
-  open({ tier: 'normal', from: 'priority' });
+  preview({ tier: 'normal', from: 'priority' });
+  open({ tier: 'normal' });
   expect(reasonCodes()).toEqual(['can_wait', 'undo', 'other']);
   cleanup();
 
+  preview({ tier: 'hold' });
   open({ tier: 'hold' });
   // 표의 순서를 따른다
   expect(reasonCodes()).toEqual([
@@ -396,9 +398,20 @@ it('바꾸는 방향에 맞는 사유만 보인다', () => {
   ]);
 });
 
-it('지금 순위를 모르면 보통으로 되돌리는 사유를 전부 보인다', () => {
-  open({ tier: 'normal', from: 'mixed' });
+it('바뀌는 항목의 순위가 갈리면 보통으로 되돌리는 사유를 전부 보인다', () => {
+  preview({ tier: 'normal', from: 'mixed' });
+  open({ tier: 'normal' });
   expect(reasonCodes()).toHaveLength(7);
+});
+
+it('미리보기를 다시 읽어 지금 순위가 바뀌면 사유도 따라 바뀐다', () => {
+  preview({ tier: 'normal', from: 'priority' });
+  open({ tier: 'normal' });
+  expect(reasonCodes()).toEqual(['can_wait', 'undo', 'other']);
+
+  preview({ tier: 'normal', from: 'hold' });
+  reread();
+  expect(reasonCodes()).toEqual(['resume_allocation', 'undo', 'other']);
 });
 
 it('미리보기의 주문 번호가 오면 제목이 그것으로 바뀐다', () => {

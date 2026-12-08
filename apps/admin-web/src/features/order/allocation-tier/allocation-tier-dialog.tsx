@@ -47,8 +47,6 @@ export type AllocationTierDialogTarget = {
   /** 창 제목의 주문 번호. 모르면 null — 미리보기의 주문 번호가 오면 그것을 쓴다 */
   orderText: string | null;
   tier: AllocationTier;
-  /** 지금 순위. 알면 보통으로 되돌릴 때 사유를 그 방향에 맞춘다 */
-  from?: AllocationTier | 'mixed' | null;
 };
 
 type Request = {
@@ -82,7 +80,6 @@ function TierDialog({
   onClose: () => void;
 }) {
   const { fulfillmentOrderId, tier } = target;
-  const reasonCodes = tierReasonCodes(tier, target.from);
   const previewTarget = useMemo(
     () => ({ fulfillmentOrderId, tier }),
     [fulfillmentOrderId, tier]
@@ -98,6 +95,8 @@ function TierDialog({
   // 응답을 못 받은 요청 — 같은 키·같은 내용으로 다시 보내야 두 번 처리되지 않는다
   const [unanswered, setUnanswered] = useState<Request | null>(null);
   const data = preview.data;
+  // 지금 순위는 화면이 아니라 미리보기에서 — 주문의 모든 상자를 보고, 다시 읽으면 따라 바뀐다
+  const reasonCodes = tierReasonCodes(tier, data?.from);
   const busy = change.isPending;
   const previewGone =
     preview.isError && parseServerError(preview.error).status === 404;

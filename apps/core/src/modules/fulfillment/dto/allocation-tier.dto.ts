@@ -11,6 +11,7 @@ import {
   MaxLength,
 } from 'class-validator';
 import type { AllocationTier } from '../stock-allocation/allocate';
+import type { CombinedAllocationTier } from '../allocation-tier/combined-tier';
 import { ShipmentCommandReasonDto } from './shipment-planning.dto';
 
 export const ALLOCATION_TIERS: readonly AllocationTier[] = ['priority', 'normal', 'low', 'hold'];
@@ -69,6 +70,12 @@ export class AllocationTierUnaffectedDto {
 
 export class AllocationTierPreviewDto {
   @ApiProperty({ enum: ALLOCATION_TIERS }) tier: AllocationTier;
+  @ApiProperty({
+    enum: [...ALLOCATION_TIERS, 'mixed'],
+    nullable: true,
+    description: '바뀌는 항목의 지금 순위. 갈리면 mixed, 바뀌는 항목이 없으면 null',
+  })
+  from: CombinedAllocationTier | null;
   @ApiProperty({ type: [String], description: '순위를 바꾸는 주문' }) orderNos: string[];
   @ApiProperty({ description: '이 미리보기 그대로 적용할 때 보내는 값' }) token: string;
   @ApiProperty({
