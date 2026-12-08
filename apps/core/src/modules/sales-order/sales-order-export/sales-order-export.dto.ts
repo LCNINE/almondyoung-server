@@ -22,6 +22,12 @@ import {
   SalesOrderFilterDto,
 } from '../dto/sales-order-filter.dto';
 import { SALES_ORDER_EXPORT_PAGE_SIZE } from './sales-order-export.types';
+import {
+  PREPARATION_KINDS,
+  PREPARATION_ROWS,
+  type PreparationKind,
+  type PreparationRow,
+} from '../../fulfillment/outbound-preparation/preparation-filter';
 
 export class SalesOrderExportFilterDto extends OmitType(SalesOrderFilterDto, ['limit', 'offset'] as const) {}
 
@@ -69,6 +75,14 @@ export class SalesOrderExportStoredFilterDto {
   channels?: (typeof salesChannelEnum.enumValues)[number][];
   @ApiPropertyOptional() manualVendorId?: string;
   @ApiPropertyOptional() manualInputBatchId?: string;
+  @ApiPropertyOptional() preparationWarehouseId?: string;
+  @ApiPropertyOptional({ enum: PREPARATION_ROWS }) preparationRow?: PreparationRow;
+  @ApiPropertyOptional() preparationOrderedFrom?: string;
+  @ApiPropertyOptional() preparationOrderedTo?: string;
+  @ApiPropertyOptional({ enum: salesChannelEnum.enumValues, isArray: true })
+  preparationChannels?: (typeof salesChannelEnum.enumValues)[number][];
+  @ApiPropertyOptional({ type: [String] }) preparationHolders?: string[];
+  @ApiPropertyOptional({ enum: PREPARATION_KINDS }) preparationKind?: PreparationKind;
   @ApiPropertyOptional({ enum: orderStatusEnum.enumValues }) status?: (typeof orderStatusEnum.enumValues)[number];
   @ApiPropertyOptional({ enum: ORDER_TYPE_GROUPS }) typeGroup?: (typeof ORDER_TYPE_GROUPS)[number];
   @ApiPropertyOptional() excludeTerminal?: boolean;

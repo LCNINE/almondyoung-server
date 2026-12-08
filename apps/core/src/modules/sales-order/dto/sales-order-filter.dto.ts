@@ -11,9 +11,19 @@ import {
   IsArray,
   IsUUID,
   ValidateIf,
+  ArrayMaxSize,
+  Matches,
+  IsISO8601,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { orderStatusEnum, salesChannelEnum } from '../schema/sales-order.schema';
+import {
+  PREPARATION_KINDS,
+  PREPARATION_ROWS,
+  type PreparationKind,
+  type PreparationRow,
+} from '../../fulfillment/outbound-preparation/preparation-filter';
+import { PREPARATION_HOLDER_PATTERN } from '../../fulfillment/dto/outbound-preparation.dto';
 
 const orderStatusValues = orderStatusEnum.enumValues;
 type OrderStatusEnum = (typeof orderStatusValues)[number];
@@ -37,6 +47,27 @@ export const ORDER_LIST_SORTS = ['newest', 'oldest'] as const;
 export type OrderListSort = (typeof ORDER_LIST_SORTS)[number];
 
 const toBool = ({ value }: { value: unknown }) => value === true || value === 'true' || value === '1';
+
+// 쉼표 목록 또는 반복 파라미터·JSON 배열을 배열로
+const toList = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string' && !Array.isArray(value)) {
+    return value;
+  }
+
+  const values: unknown[] = Array.isArray(value) ? value : [value];
+
+  return values.flatMap((item) =>
+    typeof item === 'string'
+      ? item
+          .split(',')
+          .map((part) => part.trim())
+          .filter(Boolean)
+      : [item],
+  );
+};
+
+const hasPreparation = (dto: SalesOrderFilterDto) =>
+  dto.preparationWarehouseId !== undefined || dto.preparationRow !== undefined;
 
 export const NO_MANUAL_VENDOR = 'none';
 
@@ -92,6 +123,52 @@ export class SalesOrderFilterDto {
   @IsOptional()
   @IsUUID()
   manualInputBatchId?: string;
+
+  // 송장 출력 표 한 줄의 상자에 든 주문만. 창고와 줄은 같이 온다. 아래 넷은 송장 출력 화면의 검색 조건 그대로다
+  @ApiPropertyOptional({ description: '송장 출력: 창고' })
+  @ValidateIf(hasPreparation)
+  @IsUUID()
+  preparationWarehouseId?: string;
+
+  @ApiPropertyOptional({
+    description: '송장 출력: 분류 또는 all(완전출고·부분출고·출고불가 전체)',
+    enum: PREPARATION_ROWS,
+  })
+  @ValidateIf(hasPreparation)
+  @IsIn(PREPARATION_ROWS)
+  preparationRow?: PreparationRow;
+
+  @ApiPropertyOptional({ description: '송장 출력: 주문일 시작 (YYYY-MM-DD)' })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsISO8601({ strict: true })
+  preparationOrderedFrom?: string;
+
+  @ApiPropertyOptional({ description: '송장 출력: 주문일 끝 (YYYY-MM-DD)' })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsISO8601({ strict: true })
+  preparationOrderedTo?: string;
+
+  @ApiPropertyOptional({ description: '송장 출력: 판매처(쉼표 목록)', enum: salesChannelValues, isArray: true })
+  @Transform(toList)
+  @IsOptional()
+  @IsArray()
+  @IsEnum(salesChannelValues, { each: true })
+  preparationChannels?: SalesChannelEnum[];
+
+  @ApiPropertyOptional({ description: '송장 출력: 화주(쉼표 목록, own 또는 위탁 화주 id)', isArray: true })
+  @Transform(toList)
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @Matches(PREPARATION_HOLDER_PATTERN, { each: true })
+  preparationHolders?: string[];
+
+  @ApiPropertyOptional({ description: '송장 출력: 탭(general 일반건, apart 별도인쇄건)', enum: PREPARATION_KINDS })
+  @IsOptional()
+  @IsIn(PREPARATION_KINDS)
+  preparationKind?: PreparationKind;
 
   @ApiPropertyOptional({ description: '주문 상태(단일)', enum: orderStatusValues })
   @IsOptional()

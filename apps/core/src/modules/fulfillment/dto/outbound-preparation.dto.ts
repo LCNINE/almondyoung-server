@@ -22,6 +22,9 @@ import type { ApartReason } from '../outbound-preparation/apart-shipments';
 
 type SalesChannel = (typeof salesChannelEnum.enumValues)[number];
 
+// 화주 필터 값: own(자사) 또는 위탁 화주 id
+export const PREPARATION_HOLDER_PATTERN = /^(own|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
 export class OutboundPreparationQueryDto {
   @IsUUID()
   warehouseId: string;
@@ -43,7 +46,7 @@ export class OutboundPreparationQueryDto {
   )
   @IsArray()
   @ArrayMaxSize(50)
-  @Matches(/^(own|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/, { each: true })
+  @Matches(PREPARATION_HOLDER_PATTERN, { each: true })
   holders?: string[];
 
   // 주문일(한국 날짜) 범위, 양끝 포함. 완전출고·부분출고·출고불가 상자에만 걸린다

@@ -35,6 +35,9 @@ import { AllocationTierManager } from '../allocation-tier/allocation-tier.manage
 import { AllocationTierReader } from '../allocation-tier/allocation-tier.reader';
 import { changeTierOf, wireAllocationTier } from '../allocation-tier/__support__/allocation-tier-wiring';
 import { setDiscoveredAt } from '../stock-allocation/__support__/allocation-world';
+import { ModuleRef } from '@nestjs/core';
+import { PreparationOrderIdsReader } from '../../sales-order/services/preparation-order-ids.reader';
+import { salesOrderListWhere } from '../../sales-order/services/sales-order-list-filter';
 
 const idsIn = (summary: OutboundPreparationSummaryDto, bucket: string) =>
   summary.buckets.find((entry) => entry.bucket === bucket)?.shipments.map((shipment) => shipment.shipmentId) ?? [];
@@ -683,6 +686,91 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
 
       expect(idsIn(general, 'ready')).toEqual([]);
       expect(general.beforeRangeCount).toBe(1);
+    });
+  });
+
+  it('주문내역의 송장 출력 조건은 그 줄의 상자에 든 주문만 고른다 — 내역과 같은 판정이다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const base = await consolidationBase(tx);
+      const source = (quantity = 1, salesChannel: 'medusa' | 'naver' = 'medusa') =>
+        createConsolidationSource(tx, wired, base, {
+          quantity,
+          customerId: randomUUID(),
+          salesChannel,
+          orderDate: new Date('2026-01-02T03:00:00Z'),
+        });
+      const ready = [await source(), await source(1, 'naver')];
+      const partial = await source(3);
+      const unavailable = await source();
+      const extra = await source();
+      const needsInfo = await source();
+
+      await tx
+        .update(wmsTables.stockReservations)
+        .set({ quantity: 1 })
+        .where(eq(wmsTables.stockReservations.targetId, partial.line.id));
+      await tx
+        .update(wmsTables.stockReservations)
+        .set({ status: 'released' })
+        .where(eq(wmsTables.stockReservations.targetId, unavailable.line.id));
+      await tx
+        .update(wmsTables.salesOrderLines)
+        .set({ extraSendReason: 'sample', createdAt: new Date('2026-01-05T03:00:00Z') })
+        .where(eq(wmsTables.salesOrderLines.salesOrderId, extra.salesOrderId));
+      await tx
+        .update(wmsTables.shipments)
+        .set({ recipientSnapshot: {} })
+        .where(eq(wmsTables.shipments.id, needsInfo.shipment.id));
+
+      const moduleRef = { get: () => reader } as unknown as ModuleRef;
+      const orderIds = new PreparationOrderIdsReader(moduleRef);
+      const listed = async (filter: Parameters<typeof salesOrderListWhere>[1]) => {
+        const rows = await tx
+          .select({ id: wmsTables.salesOrders.id })
+          .from(wmsTables.salesOrders)
+          .where(salesOrderListWhere(tx, filter, await orderIds.resolve(filter, tx)));
+
+        return rows.map((row) => row.id).sort();
+      };
+      const sorted = (...ids: string[]) => [...ids].sort();
+      const boxOrders = async (bucket: string, page: Parameters<OutboundPreparationReader['summarize']>[1]) => {
+        const summary = await reader.summarize(base.warehouseId, page, tx);
+        const shipmentIds = idsIn(summary, bucket);
+        const owners = [ready[0], ready[1], partial, unavailable, extra, needsInfo];
+
+        return sorted(
+          ...owners.filter((owner) => shipmentIds.includes(owner.shipment.id)).map((owner) => owner.salesOrderId),
+        );
+      };
+      const preparation = { preparationWarehouseId: base.warehouseId };
+
+      expect(await listed({ ...preparation, preparationRow: 'ready' })).toEqual(await boxOrders('ready', {}));
+      expect(await listed({ ...preparation, preparationRow: 'ready' })).toEqual(
+        sorted(ready[0].salesOrderId, ready[1].salesOrderId, extra.salesOrderId),
+      );
+      expect(await listed({ ...preparation, preparationRow: 'all', preparationKind: 'general' })).toEqual(
+        sorted(ready[0].salesOrderId, ready[1].salesOrderId, partial.salesOrderId, unavailable.salesOrderId),
+      );
+      expect(await listed({ ...preparation, preparationRow: 'ready', preparationKind: 'apart' })).toEqual(
+        await boxOrders('ready', { kind: 'apart' }),
+      );
+      expect(
+        await listed({
+          ...preparation,
+          preparationRow: 'ready',
+          preparationKind: 'general',
+          preparationChannels: ['naver'],
+        }),
+      ).toEqual([ready[1].salesOrderId]);
+      expect(await listed({ ...preparation, preparationRow: 'partial', preparationOrderedFrom: '2026-01-03' })).toEqual(
+        [],
+      );
+      expect(await listed({ ...preparation, preparationRow: 'needs_info' })).toEqual(await boxOrders('needs_info', {}));
+      expect(await listed({ ...preparation, preparationRow: 'needs_info' })).toEqual([needsInfo.salesOrderId]);
+      // 다른 조건과는 함께 걸린다
+      expect(await listed({ ...preparation, preparationRow: 'all', channels: ['naver'] })).toEqual([
+        ready[1].salesOrderId,
+      ]);
     });
   });
 

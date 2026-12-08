@@ -69,6 +69,7 @@ import {
   manualOrderConflictError,
 } from '../manual-order-input/manual-order-conflict';
 import { salesOrderListOrder, salesOrderListWhere } from './sales-order-list-filter';
+import { hasPreparationFilter, PreparationOrderIdsReader } from './preparation-order-ids.reader';
 import { SalesOrderDetailExtrasReader } from './sales-order-detail-extras.reader';
 import { toCancelRequestView } from '../channel-cancel-request/channel-cancel-request.types';
 import { buildDailyOrderStatusSeries, DailyOrderStatusPoint } from '../utils/daily-order-status';
@@ -305,6 +306,7 @@ export class SalesOrdersService {
     @Optional() private readonly metrics?: MetricsService,
     @Optional() private readonly library?: LibraryService,
     @Optional() private readonly moduleRef?: ModuleRef,
+    @Optional() private readonly preparationOrderIds?: PreparationOrderIdsReader,
   ) {}
 
   // paymentConfirmed: 결제 확정을 모르는 주문의 인쇄는 발주하지 않되 빠뜨리지도 않는다.
@@ -866,7 +868,11 @@ export class SalesOrdersService {
     return this.db.run(async (trx) => {
       const S = wmsTables;
 
-      const where = salesOrderListWhere(trx, params);
+      const where = salesOrderListWhere(
+        trx,
+        params,
+        hasPreparationFilter(params) ? await this.preparationOrderIds?.resolve(params, trx) : undefined,
+      );
       const limit = params.limit ?? 20;
       const offset = params.offset ?? 0;
 

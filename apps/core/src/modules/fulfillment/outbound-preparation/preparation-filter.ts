@@ -1,4 +1,4 @@
-import type { PreparationBucket } from './outbound-preparation-classify';
+import { PREPARATION_BUCKETS, type PreparationBucket } from './outbound-preparation-classify';
 
 // 송장을 뽑을 상자. 검색 조건은 이 분류에만 걸린다 — 확인이 필요한 상자는 조건과 상관없이 전부 보인다
 export const PRINT_BUCKETS: ReadonlySet<PreparationBucket> = new Set(['ready', 'partial', 'unavailable']);
@@ -8,6 +8,14 @@ export const PREPARATION_KINDS = ['general', 'apart'] as const;
 export type PreparationKind = (typeof PREPARATION_KINDS)[number];
 
 type PrintBucket = 'ready' | 'partial' | 'unavailable';
+
+// 송장 출력 표의 한 줄: 분류 하나, 또는 all(완전출고·부분출고·출고불가를 합친 전체 줄)
+export const PREPARATION_ROWS = [...PREPARATION_BUCKETS, 'all'] as const;
+export type PreparationRow = (typeof PREPARATION_ROWS)[number];
+
+export function isRowBucket(row: PreparationRow, bucket: PreparationBucket): boolean {
+  return row === bucket || (row === 'all' && PRINT_BUCKETS.has(bucket));
+}
 
 function isPrintBucket(bucket: PreparationBucket): bucket is PrintBucket {
   return PRINT_BUCKETS.has(bucket);

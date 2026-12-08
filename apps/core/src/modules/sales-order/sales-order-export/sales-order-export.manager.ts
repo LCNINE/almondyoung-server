@@ -1,9 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { and, eq, inArray, lt } from 'drizzle-orm';
 import { DbService, InjectTypedDb } from '@app/db';
 import { BadRequestError, NotFoundError } from '@app/shared';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { salesOrderListOrder, salesOrderListWhere } from '../services/sales-order-list-filter';
+import { hasPreparationFilter, PreparationOrderIdsReader } from '../services/preparation-order-ids.reader';
 import { SalesOrderExportCreatedDto } from './sales-order-export.dto';
 import {
   SALES_ORDER_EXPORT_MAX_ORDERS,
@@ -17,7 +18,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class SalesOrderExportManager {
-  constructor(@InjectTypedDb<typeof wmsSchema>() private readonly dbService: DbService<typeof wmsSchema>) {}
+  constructor(
+    @InjectTypedDb<typeof wmsSchema>() private readonly dbService: DbService<typeof wmsSchema>,
+    @Optional() private readonly preparationOrderIds?: PreparationOrderIdsReader,
+  ) {}
 
   async create(request: SalesOrderExportRequest, requestedBy: string, tx?: DbTx): Promise<SalesOrderExportCreatedDto> {
     return this.dbService.run(async (trx) => {
@@ -70,7 +74,15 @@ export class SalesOrderExportManager {
   private async targetIds(tx: DbTx, request: SalesOrderExportRequest): Promise<string[]> {
     const SO = wmsTables.salesOrders;
     const where =
-      request.scope === 'selected' ? inArray(SO.id, request.salesOrderIds) : salesOrderListWhere(tx, request.filter);
+      request.scope === 'selected'
+        ? inArray(SO.id, request.salesOrderIds)
+        : salesOrderListWhere(
+            tx,
+            request.filter,
+            hasPreparationFilter(request.filter)
+              ? await this.preparationOrderIds?.resolve(request.filter, tx)
+              : undefined,
+          );
     const rows = await tx
       .select({ id: SO.id })
       .from(SO)

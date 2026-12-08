@@ -33,7 +33,12 @@ export function salesOrderListOrder(sort: SalesOrderFilterDto['sort']): SQL[] {
   return [direction(wmsTables.salesOrders.createdAt), direction(wmsTables.salesOrders.id)];
 }
 
-export function salesOrderListWhere(trx: DbTx, params: SalesOrderListFilter): SQL | undefined {
+// preparationOrderIds: 송장 출력 조건을 푼 주문 id(PreparationOrderIdsReader). 조건이 있으면 꼭 넘긴다
+export function salesOrderListWhere(
+  trx: DbTx,
+  params: SalesOrderListFilter,
+  preparationOrderIds?: readonly string[],
+): SQL | undefined {
   const S = wmsTables;
 
   // ── 상관 서브쿼리 헬퍼: 현재 주문에 조건을 만족하는 라인이 있다 ──
@@ -46,6 +51,15 @@ export function salesOrderListWhere(trx: DbTx, params: SalesOrderListFilter): SQ
     );
 
   const conditions: SQL[] = [];
+
+  if ((params.preparationWarehouseId || params.preparationRow) && !preparationOrderIds) {
+    throw new Error('preparation filter needs resolved sales order ids');
+  }
+
+  if (preparationOrderIds) {
+    // ponytail: 주문 id 를 바인드 값으로 싣는다. 상자 수만큼이라 수천 건이면 충분하고, 수만 건이면 임시 테이블로
+    conditions.push(preparationOrderIds.length > 0 ? inArray(S.salesOrders.id, [...preparationOrderIds]) : sql`false`);
+  }
 
   if (params.startDate) {
     // KST 달력일 00:00 부터 (order_date 는 UTC 저장)

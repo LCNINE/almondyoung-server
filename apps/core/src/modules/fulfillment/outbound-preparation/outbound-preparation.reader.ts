@@ -24,8 +24,10 @@ import { loadRecallReturns } from './recall-returns';
 import { OUR_HOLDER_KEY, preparationOwnerOf } from './preparation-owner';
 import {
   emptyPreparationTally,
+  isRowBucket,
   matchPreparationFilter,
   PreparationBoxFacts,
+  PreparationRow,
   PreparationTally,
   tallyPreparationBox,
 } from './preparation-filter';
@@ -95,6 +97,11 @@ function tallyFields(tally: PreparationTally): TallyFields {
 // 분류마다 한 번에 돌려주는 상자 수. 나머지는 화면이 `bucket`·`offset` 으로 더 부른다.
 const BUCKET_PAGE_SIZE = 200;
 
+interface OrderIdSink {
+  row: PreparationRow;
+  ids: Set<string>;
+}
+
 @Injectable()
 export class OutboundPreparationReader {
   constructor(
@@ -118,11 +125,26 @@ export class OutboundPreparationReader {
     };
   }
 
+  // 송장 출력 표 한 줄의 상자에 든 판매 주문 id. 내역과 같은 판정이고 쪽 나누기 없이 전부다
+  async salesOrderIdsOf(
+    warehouseId: string,
+    row: PreparationRow,
+    search: Omit<OutboundPreparationPage, 'bucket' | 'offset'>,
+    tx?: DbTx,
+  ): Promise<string[]> {
+    const sink: OrderIdSink = { row, ids: new Set() };
+
+    await this.collect(warehouseId, search, true, tx, sink);
+
+    return [...sink.ids];
+  }
+
   private async collect(
     warehouseId: string,
     page: OutboundPreparationPage | undefined,
     countsOnly: boolean,
     tx?: DbTx,
+    orderIds?: OrderIdSink,
   ): Promise<OutboundPreparationSummaryDto> {
     return this.dbService.run(async (trx) => {
       const buckets: PreparationBucketDto[] = PREPARATION_BUCKETS.map((bucket) => ({
@@ -289,6 +311,14 @@ export class OutboundPreparationReader {
         bucket.shortPickCount += shortPick ? 1 : 0;
         bucket.batchReturnCount += exit && !shortPick ? 1 : 0;
         bucket.recallReturnCount += recall && !exit ? 1 : 0;
+
+        if (orderIds && isRowBucket(orderIds.row, bucket.bucket)) {
+          for (const line of shipmentLines) {
+            if (line.salesOrderId) {
+              orderIds.ids.add(line.salesOrderId);
+            }
+          }
+        }
 
         if (
           countsOnly ||
