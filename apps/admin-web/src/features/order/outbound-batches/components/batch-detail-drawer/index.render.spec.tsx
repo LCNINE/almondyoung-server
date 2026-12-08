@@ -758,7 +758,7 @@ describe('취소를 기다리는 상자', () => {
       within(row).queryByRole('button', { name: '피킹 넘기기' })
     ).toBeNull();
     const exclude = within(row).getByRole('button', { name: '배치에서 빼기' });
-    expect(exclude.className).toContain('bg-primary');
+    expect(exclude.className).toContain('bg-[#1c84c6]');
   });
 
   it('검수 중이어도 포장 맡기·넘기기를 보이지 않는다', () => {

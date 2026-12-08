@@ -391,12 +391,7 @@ function MergeHead({
           </span>
         )}
         <Can run={useCreateShipmentConsolidation}>
-          <Button
-            size="sm"
-            className="bg-[#1c84c6] text-white hover:bg-[#1c84c6]/90"
-            disabled={busy}
-            onClick={onMerge}
-          >
+          <Button size="sm" disabled={busy} onClick={onMerge}>
             이 묶음 합치기
           </Button>
         </Can>

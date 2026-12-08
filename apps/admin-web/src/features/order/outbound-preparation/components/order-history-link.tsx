@@ -7,7 +7,7 @@ export function OrderHistoryLink({ href }: { href: string }) {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex h-7 items-center gap-1 rounded-md border border-primary bg-white px-2.5 text-xs font-medium text-primary hover:bg-primary/5 max-md:h-10 max-md:text-sm"
+      className="inline-flex h-7 items-center gap-1 rounded-md border border-[#1c84c6] bg-white px-2.5 text-xs font-medium text-[#1c84c6] hover:bg-[#1c84c6]/5 max-md:h-10 max-md:text-sm"
     >
       주문내역에서 보기
       <ExternalLink aria-hidden className="size-3.5" />
