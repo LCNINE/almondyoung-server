@@ -1,7 +1,10 @@
 import { subDays } from 'date-fns';
 import { toLocalDateString } from '@/lib/utils/date';
 import type { OutboundPreparationSearch } from '@/lib/types/dto/fulfillment';
-import { setPreparationParams } from '@/features/order/history/utils/preparation-condition';
+import {
+  PREPARATION_SHIPMENT_LIMIT,
+  setPreparationParams,
+} from '@/features/order/history/utils/preparation-condition';
 import type { PreparationView } from './preparation-model';
 
 export const PREPARATION_PERIODS = [
@@ -115,24 +118,40 @@ export function beforeRangeText(form: PreparationSearchForm): string {
     : `${form.orderedFrom}보다 앞선`;
 }
 
+// 줄의 상자 일부만 골랐을 때만 그 상자들을 넘긴다. 다 골랐거나 안 골랐으면 줄 전체다
+export function chosenSubset(
+  selected: string[],
+  total: number
+): string[] | undefined {
+  return selected.length > 0 &&
+    selected.length < total &&
+    selected.length <= PREPARATION_SHIPMENT_LIMIT
+    ? selected
+    : undefined;
+}
+
 // 표 한 줄의 상자에 든 주문만 보이는 주문내역. 분류는 서버가 이 화면과 같은 검색으로 다시 한다
 export function orderHistoryHref(
   warehouseId: string,
   row: PreparationView,
   count: number,
-  search: OutboundPreparationSearch
+  search: OutboundPreparationSearch,
+  shipmentIds?: string[]
 ): string {
   const params = new URLSearchParams();
+  const chosen =
+    shipmentIds && shipmentIds.length > 0 ? shipmentIds : undefined;
 
   setPreparationParams(params, {
     warehouseId,
     row,
-    count,
+    count: chosen ? chosen.length : count,
     orderedFrom: search.orderedFrom,
     orderedTo: search.orderedTo,
     channels: search.channels ?? [],
     holders: search.holders ?? [],
     kind: search.kind,
+    shipmentIds: chosen,
   });
 
   return `/order/history?${params.toString()}`;

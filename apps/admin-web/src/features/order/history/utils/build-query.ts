@@ -53,7 +53,8 @@ export function buildQuery(
     keywordType: keyword
       ? (KEYWORD_TYPE_MAP[filter.keywordType] ?? 'all')
       : undefined,
-    sort: filter.sort === 'oldest' ? 'oldest' : undefined,
+    // 송장 출력 조건이면 서버가 그 화면의 상자 순서로 준다
+    sort: !preparation && filter.sort === 'oldest' ? 'oldest' : undefined,
     limit: pageSize,
     offset: page * pageSize,
   };

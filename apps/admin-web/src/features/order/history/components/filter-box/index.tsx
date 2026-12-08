@@ -119,7 +119,7 @@ export default function FilterBox() {
             )}
             {local.preparation && (
                 <InputCondition label="송장 출력" onClear={() => clearInput('preparation')}>
-                    <b>{preparationText(local.preparation)}의 주문만</b> (기간·구분과 상관없이 보입니다)
+                    <b>{preparationText(local.preparation)}의 주문만</b> (기간·구분과 상관없이 송장 출력과 같은 순서로 보입니다)
                 </InputCondition>
             )}
             {local.manualInputBatchId && (

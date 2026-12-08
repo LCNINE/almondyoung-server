@@ -72,6 +72,21 @@ describe('buildQuery — 주문내역 조회 조건', () => {
     expect(q.excludeTerminal).toBeUndefined();
   });
 
+  it('송장 출력 조건은 고른 상자를 보내고 정렬은 보내지 않는다', () => {
+    const preparation = {
+      warehouseId: 'w',
+      row: 'partial' as const,
+      channels: [],
+      holders: [],
+      shipmentIds: ['s1', 's2'],
+    };
+    const q = buildQuery({ ...base, sort: 'oldest', preparation }, 0);
+
+    expect(q.preparationShipmentIds).toEqual(['s1', 's2']);
+    expect(q.sort).toBeUndefined();
+    expect(buildQuery({ ...base, sort: 'oldest' }, 0).sort).toBe('oldest');
+  });
+
   it('주문번호 검색은 기간·구분·취소제외를 걸지 않는다', () => {
     const q = buildQuery(
       { ...base, keywordType: '주문번호', keyword: '20260910-3900' },

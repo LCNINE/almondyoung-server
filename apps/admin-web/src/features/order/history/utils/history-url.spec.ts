@@ -87,6 +87,27 @@ describe('주문내역 주소', () => {
     expect(
       read(`boxWarehouse=${warehouse}&boxRow=shipped`).filter.preparation
     ).toBeUndefined();
+    const box1 = '44444444-4444-4444-8444-444444444444';
+    const box2 = '55555555-5555-4555-8555-555555555555';
+    const chosen = read(
+      `boxWarehouse=${warehouse}&boxRow=partial&boxCount=2&boxShipments=${box1},nope,11111111-1111-0111-1111-111111111111,${box2}`
+    ).filter;
+
+    expect(chosen.preparation).toMatchObject({
+      row: 'partial',
+      count: 2,
+      shipmentIds: [box1, box2],
+    });
+    expect(historyParams(chosen, 0).get('boxShipments')).toBe(
+      `${box1},${box2}`
+    );
+    expect(
+      read(historyParams(chosen, 0).toString()).filter.preparation
+    ).toEqual(chosen.preparation);
+    expect(
+      read(`boxWarehouse=${warehouse}&boxRow=ready&boxShipments=nope`).filter
+        .preparation
+    ).not.toHaveProperty('shipmentIds');
     expect(
       read(`boxWarehouse=${warehouse}&boxRow=held&boxCount=x`).filter
         .preparation

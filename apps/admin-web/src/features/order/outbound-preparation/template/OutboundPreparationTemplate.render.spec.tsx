@@ -587,6 +587,38 @@ describe('OutboundPreparationTemplate', () => {
     });
   });
 
+  it('고른 상자가 줄의 일부일 때만 주문내역 링크가 그 상자들만 싣는다', async () => {
+    render(<OutboundPreparationTemplate />);
+    await userEvent.click(
+      row('완전출고').getByRole('button', { name: '내역보기' })
+    );
+
+    const history = () =>
+      new URLSearchParams(
+        (
+          within(screen.getByRole('region', { name: '완전출고 내역' }))
+            .getByRole('link', { name: /주문내역에서 보기/ })
+            .getAttribute('href') ?? ''
+        ).split('?')[1]
+      );
+    const all = screen.getByLabelText('전체 선택');
+
+    expect(history().get('boxShipments')).toBeNull();
+    expect(history().get('boxCount')).toBe('35');
+
+    await userEvent.click(all);
+    expect(history().get('boxShipments')).toBeNull();
+
+    await userEvent.click(screen.getByLabelText('#AY-ready-2 선택'));
+    await userEvent.click(screen.getByLabelText('#AY-ready-5 선택'));
+    expect(history().get('boxShipments')).toBe('ready-2,ready-5');
+    expect(history().get('boxCount')).toBe('2');
+
+    await userEvent.click(all);
+    expect(history().get('boxShipments')).toBeNull();
+    expect(history().get('boxCount')).toBe('35');
+  });
+
   it('상자 조회 권한이 없으면 안내를 보여 주고 summary 조회를 끈다', () => {
     mockShipmentReadAllowed = false;
 

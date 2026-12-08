@@ -63,6 +63,7 @@ import { SplitConfirmDialog } from '../components/split-confirm-dialog';
 import { SplitResultDialog } from '../components/split-result-dialog';
 import {
   beforeRangeText,
+  chosenSubset,
   defaultSearchForm,
   onlyDay,
   openSearch,
@@ -918,7 +919,11 @@ function PreparationWarehouse({
                       warehouseId,
                       bucket.bucket,
                       bucket.count,
-                      search
+                      search,
+                      // 처음 체크된 묶음은 사람이 고른 게 아니라 줄 전체로 본다
+                      selections[bucket.bucket] === undefined
+                        ? undefined
+                        : chosenSubset(selectedIds(bucket.bucket), bucket.count)
                     )}
                   />
                 )}

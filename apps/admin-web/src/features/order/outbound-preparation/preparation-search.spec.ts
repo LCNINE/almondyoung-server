@@ -2,6 +2,7 @@ import {
   beforeRangeText,
   defaultSearchForm,
   onlyDay,
+  chosenSubset,
   orderHistoryHref,
   searchProblem,
   toPreparationSearch,
@@ -105,5 +106,26 @@ describe('preparation search form', () => {
     expect(orderHistoryHref('w1', 'all', 0, {})).toBe(
       '/order/history?boxWarehouse=w1&boxRow=all&boxCount=0'
     );
+  });
+
+  it('carries the chosen boxes and counts only them', () => {
+    expect(orderHistoryHref('w1', 'partial', 20, {}, ['s1', 's2'])).toBe(
+      '/order/history?boxWarehouse=w1&boxRow=partial&boxCount=2&boxShipments=s1%2Cs2'
+    );
+    expect(orderHistoryHref('w1', 'partial', 20, {}, [])).toBe(
+      '/order/history?boxWarehouse=w1&boxRow=partial&boxCount=20'
+    );
+  });
+
+  it('passes boxes only when some but not all of the row are chosen', () => {
+    expect(chosenSubset(['a'], 3)).toEqual(['a']);
+    expect(chosenSubset([], 3)).toBeUndefined();
+    expect(chosenSubset(['a', 'b', 'c'], 3)).toBeUndefined();
+    expect(
+      chosenSubset(
+        Array.from({ length: 201 }, (_, i) => String(i)),
+        500
+      )
+    ).toBeUndefined();
   });
 });

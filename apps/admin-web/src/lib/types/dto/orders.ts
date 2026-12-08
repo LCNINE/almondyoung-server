@@ -529,6 +529,7 @@ export interface SalesOrdersQuery {
   preparationChannels?: string[];
   preparationHolders?: string[];
   preparationKind?: PreparationKind;
+  preparationShipmentIds?: string[];
   startDate?: string;
   endDate?: string;
   /** 구분 (재고/매칭 상태) — 서버측 필터 */
