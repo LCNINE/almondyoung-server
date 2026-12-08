@@ -3,7 +3,10 @@ import { sdk } from "@/lib/config/medusa"
 import { siteConfig } from "@/lib/config/site"
 import { MetadataRoute } from "next"
 import { listOpeningAreas, openingPath } from "@/lib/beautytop/opening-areas"
-import { isMembersOnlyBranch } from "@/lib/utils/category-visibility"
+import {
+  indexCategoryVisibility,
+  isPublicCategoryBranch,
+} from "@/lib/utils/category-visibility"
 import type { HttpTypes } from "@medusajs/types"
 
 // 검색엔진용 전체 URL 목록. countryCode 기본 region(kr) 기준.
@@ -62,13 +65,14 @@ async function getCategoryItems(): Promise<SitemapItem[]> {
   }>("/store/product-categories", {
     query: {
       limit: 1000,
-      fields:
-        "handle,updated_at,metadata,*parent_category,*parent_category.parent_category",
+      fields: "id,handle,updated_at,metadata,parent_category_id",
     },
   })
 
+  const byId = indexCategoryVisibility(product_categories)
+
   return product_categories
-    .filter((c) => !isMembersOnlyBranch(c))
+    .filter((c) => Boolean(c.id) && isPublicCategoryBranch(c.id, byId))
     .filter((c): c is HttpTypes.StoreProductCategory & { handle: string } =>
       Boolean(c.handle)
     )
