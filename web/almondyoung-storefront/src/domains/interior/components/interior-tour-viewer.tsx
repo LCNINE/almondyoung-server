@@ -163,11 +163,33 @@ export function InteriorTourViewer({ tour }: { tour: InteriorTour }) {
         </div>
       )}
 
-      <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+72px)] flex items-center justify-center gap-2 px-3 md:top-20 md:px-5">
-        <div className="pointer-events-auto flex h-11 max-w-full min-w-0 items-center rounded-full bg-black/70">
+      {hasSite && (
+        <div className="absolute top-[calc(max(22px,env(safe-area-inset-top))+56px)] left-6 flex flex-col gap-2">
           <LocalizedClientLink
             href="/interior"
-            className="flex h-11 min-w-0 items-center gap-2 pr-4 pl-3 text-[14px] font-bold"
+            aria-label={t("back")}
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white"
+          >
+            <ArrowLeft aria-hidden className="h-5 w-5" />
+          </LocalizedClientLink>
+
+          {contact && (
+            <a
+              href={`tel:${phoneDigits}`}
+              aria-label={callLabel}
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white"
+            >
+              <Phone aria-hidden className="h-[18px] w-[18px]" />
+            </a>
+          )}
+        </div>
+      )}
+
+      {!hasSite && (
+        <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+72px)] flex items-center justify-center gap-2 px-3 md:top-20 md:px-5">
+          <LocalizedClientLink
+            href="/interior"
+            className="pointer-events-auto flex h-11 max-w-full min-w-0 items-center gap-2 rounded-full bg-black/70 pr-4 pl-3 text-[14px] font-bold"
           >
             <ArrowLeft aria-hidden className="h-5 w-5 shrink-0" />
             <span className="sr-only">{t("back")}</span>
@@ -176,19 +198,8 @@ export function InteriorTourViewer({ tour }: { tour: InteriorTour }) {
               · {tour.categoryName}
             </span>
           </LocalizedClientLink>
-
-          {hasSite && contact && (
-            <a
-              href={`tel:${phoneDigits}`}
-              aria-label={callLabel}
-              className="flex h-11 shrink-0 items-center gap-1.5 border-l border-white/25 pr-4 pl-3 text-[13px] font-bold"
-            >
-              <Phone aria-hidden className="h-4 w-4" />
-              <span className="hidden sm:inline">{callLabel}</span>
-            </a>
-          )}
         </div>
-      </div>
+      )}
 
       {!hasSite && photoCount > 0 && (
         <>
