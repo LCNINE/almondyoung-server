@@ -689,7 +689,7 @@ function shortLineName(line: { name: string }): string {
 }
 
 // 경과 시간이 화면을 열어 둔 동안에도 흐르게 한다
-function useNow() {
+export function useNow() {
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -701,7 +701,7 @@ function useNow() {
   return now;
 }
 
-function OrderAgeCell({
+export function OrderAgeCell({
   orderedAt,
   now,
 }: {

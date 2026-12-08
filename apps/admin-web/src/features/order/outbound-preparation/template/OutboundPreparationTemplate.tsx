@@ -48,7 +48,12 @@ import {
   preparationAddress,
   preparationTargetNotice,
 } from '../preparation-model';
-import { BUCKET_LABELS, BucketTable } from '../components/bucket-table';
+import {
+  BUCKET_LABELS,
+  BucketTable,
+  type PreparationView,
+} from '../components/bucket-table';
+import { AllBoxesList } from '../components/all-boxes-list';
 import { BucketList } from '../components/bucket-list';
 import { PrepareDialog } from '../components/prepare-dialog';
 import { SplitConfirmDialog } from '../components/split-confirm-dialog';
@@ -187,7 +192,7 @@ function PreparationWarehouse({
   const [pickedMethod, setPickingMethod] =
     useState<PickingMethod>('total_picking');
   const [cartCapacity, setCartCapacity] = useState('');
-  const [activeBucket, setActiveBucket] = useState<PreparationBucket | null>(
+  const [activeBucket, setActiveBucket] = useState<PreparationView | null>(
     null
   );
   const [selections, setSelections] = useState<
@@ -317,7 +322,7 @@ function PreparationWarehouse({
   };
 
   const toggle = (id: string, checked: boolean) => {
-    if (!activeBucket) {
+    if (!activeBucket || activeBucket === 'all') {
       return;
     }
 
@@ -338,7 +343,7 @@ function PreparationWarehouse({
   };
 
   const toggleAll = (checked: boolean) => {
-    if (!activeBucket) {
+    if (!activeBucket || activeBucket === 'all') {
       return;
     }
 
@@ -758,6 +763,7 @@ function PreparationWarehouse({
               onSplit={() => setConfirmingSplit(selectedIds('partial'))}
               search={search}
             />
+            {activeBucket === 'all' && <AllBoxesList summary={summary.data} />}
             {bucket && (
               <BucketList
                 bucket={bucket}

@@ -204,6 +204,17 @@ function result(
   };
 }
 
+// 판매처·화주 칸의 «전체»와 겹치지 않게 머리 칸으로 찾는다
+function totalRow() {
+  const element = screen.getByRole('rowheader', { name: '전체' }).closest('tr');
+
+  if (!element) {
+    throw new Error('Missing row: 전체');
+  }
+
+  return within(element);
+}
+
 function row(label: string) {
   const element = screen.getByText(label).closest('tr');
 
@@ -375,6 +386,20 @@ describe('OutboundPreparationTemplate', () => {
     ).toBe(true);
   });
 
+  it('전체 내역은 세 분류의 상자를 구분과 함께 보여 주고, 고르거나 발급하지 않는다', async () => {
+    render(<OutboundPreparationTemplate />);
+
+    await userEvent.click(totalRow().getByRole('button', { name: '내역보기' }));
+
+    const list = within(screen.getByRole('region', { name: '전체 내역' }));
+
+    expect(list.getAllByRole('row')).toHaveLength(1 + 35 + 33);
+    expect(list.getAllByText('완전출고')).toHaveLength(35);
+    expect(list.getAllByText('부분출고')).toHaveLength(33);
+    expect(list.queryByRole('checkbox')).toBeNull();
+    expect(list.queryByRole('button')).toBeNull();
+  });
+
   it('상자 조회 권한이 없으면 안내를 보여 주고 summary 조회를 끈다', () => {
     mockShipmentReadAllowed = false;
 
@@ -398,14 +423,19 @@ describe('OutboundPreparationTemplate', () => {
   it('분류 순서와 35장, 단일 7 / 합포 28을 보여 주고 출고불가 내역은 끈다', () => {
     render(<OutboundPreparationTemplate />);
 
-    expect(screen.getByText('35장')).toBeTruthy();
-    expect(screen.getByText('단일 : 7장 / 합포 : 28장')).toBeTruthy();
+    expect(row('완전출고').getByText('35장')).toBeTruthy();
+    expect(row('완전출고').getByText('단일 : 7장 / 합포 : 28장')).toBeTruthy();
+    // 전체 줄은 송장 출력 대상 세 분류를 더한다
+    expect(totalRow().getByText('68장')).toBeTruthy();
+    expect(totalRow().queryByRole('button', { name: '송장 발급' })).toBeNull();
     expect(
       screen
         .getAllByRole('row')
         .slice(1)
         .map((element) => element.querySelector('th, td')?.textContent)
     ).toEqual([
+      '● 전체',
+      '전체',
       '● 출고가능여부별',
       '완전출고',
       '부분출고',
