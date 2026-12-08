@@ -44,6 +44,9 @@ jest.mock('./shortage-stock', () => ({
   loadWaitingQuantities: jest.fn(async () => new Map()),
   readPipelineScope: jest.fn(async () => ({ incoming: false, elsewhere: false })),
 }));
+jest.mock('../../inventory/sku-catalog/services/sku-image-files', () => ({
+  readSkuImageFileIds: jest.fn(async () => new Map([['sku-0', ['img-0', 'img-0b']]])),
+}));
 // 순위 변경으로 재고를 내준 기록은 통합 스펙이 본다
 jest.mock('../allocation-tier/stock-given', () => ({
   loadStockGiven: jest.fn(async () => new Map()),
@@ -232,6 +235,7 @@ describe('OutboundPreparationReader consolidation reservations', () => {
         name: '상품 A',
         qty: 5,
         reservedQty: 2,
+        imageFileId: 'img-0',
         // 재고 4개 중 이 상자가 2개, 다른 상자가 1개를 잡았다
         stock: {
           skuId: 'sku-0',
@@ -243,7 +247,7 @@ describe('OutboundPreparationReader consolidation reservations', () => {
           elsewhere: null,
         },
       },
-      { name: '상품 B', qty: 1, reservedQty: 1 },
+      { name: '상품 B', qty: 1, reservedQty: 1, imageFileId: null },
     ]);
   });
   it('위탁 업체 상자에 화주를 달고, 화주 필터로 거르며, 화주별 개수는 거르기 전 전부를 센다', async () => {

@@ -129,6 +129,8 @@ export class PreparationLineDto {
   qty: number;
   // 이 줄에 잡힌 예약 수량(주문 수량을 넘지 않는다). 주문 수량과의 차이가 «있는 것만 먼저 보내기»에서 기다릴 몫이다.
   reservedQty: number;
+  // 출고불가·부분출고 상자만: 상품 대표 이미지 파일 id. 이미지가 없으면 null
+  imageFileId?: string | null;
   // 출고불가·부분출고 상자의 모자란 줄만: 재고가 어디에 얼마나 있고 언제 들어오는지
   stock?: PreparationLineStockDto;
 }

@@ -1202,6 +1202,8 @@ export interface PreparationLineDto {
   name: string;
   qty: number;
   reservedQty: number;
+  // 출고불가·부분출고 상자만. 이미지가 없으면 null
+  imageFileId?: string | null;
   // 출고불가·부분출고 상자의 모자란 줄만. 서버가 주기 전 응답에는 없다
   stock?: PreparationLineStock;
 }

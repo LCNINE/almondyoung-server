@@ -39,6 +39,7 @@ import { InboundPipelineReader } from '../../inventory/stock-projection/services
 import { combinedTierOf } from '../allocation-tier/combined-tier';
 import { loadStockGiven } from '../allocation-tier/stock-given';
 import { loadHoldDetails } from '../stock-hold/held-shipments';
+import { readSkuImageFileIds } from '../../inventory/sku-catalog/services/sku-image-files';
 import {
   OutboundPreparationCountsDto,
   OutboundPreparationPage,
@@ -505,6 +506,10 @@ export class OutboundPreparationReader {
         (quantitiesByShipment.get(shipment.shipmentId) ?? []).filter(isShort).map((line) => line.skuId),
       ),
     );
+    const images = await readSkuImageFileIds(
+      trx,
+      shipments.flatMap((shipment) => (quantitiesByShipment.get(shipment.shipmentId) ?? []).map((line) => line.skuId)),
+    );
     const stock = await loadWarehouseStock(trx, warehouseId, skuIds);
     const waiting = await loadWaitingQuantities(trx, warehouseId, skuIds);
     const scope = await readPipelineScope(trx, warehouseId);
@@ -517,8 +522,9 @@ export class OutboundPreparationReader {
     for (const shipment of shipments) {
       const quantities = quantitiesByShipment.get(shipment.shipmentId) ?? [];
 
-      shipment.lines = shipment.lines.map((line, index) => {
+      shipment.lines = shipment.lines.map((entry, index) => {
         const quantity = quantities[index];
+        const line = quantity ? { ...entry, imageFileId: images.get(quantity.skuId)?.[0] ?? null } : entry;
 
         if (!quantity || !isShort(quantity)) {
           return line;
