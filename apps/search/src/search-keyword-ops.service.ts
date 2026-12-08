@@ -204,6 +204,8 @@ export class SearchKeywordOpsService {
         matchedProductNames: ev?.matchedProductNames ?? [],
         similarProductNames: ev?.similarProductNames ?? [],
         correctedQuery: ev?.correctedQuery ?? null,
+        foundByCorrection:
+          row.correctedQuery !== undefined ? { query: row.correctedQuery, count: row.correctedCount ?? 0 } : null,
         issue: issue ? toIssueDto(issue) : null,
       };
     });

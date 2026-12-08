@@ -41,14 +41,15 @@ def zero_hit_keywords(since, until):
     return post(EVENTS, body)["aggregations"]["kw"]["buckets"]
 
 
-def current_total(kw):
+def current_result(kw):
+    """(지금 건수, 고쳐 찾은 말). 검색이 오타·영타를 고쳐서 찾았으면 그 말이 온다."""
     for _ in range(3):
         try:
             d = json.load(urllib.request.urlopen(SEARCH_API % urllib.parse.quote(kw), timeout=25))
-            return d["pagination"]["total"]
+            return d["pagination"]["total"], d.get("correctedQuery")
         except Exception:
             time.sleep(1.0)
-    return -1
+    return -1, None
 
 
 def index_match(keywords):
@@ -93,9 +94,10 @@ def main():
     rows = []
     for i, b in enumerate(buckets):
         kw = b["key"]
+        now, corrected = current_result(kw)
         rows.append({"kw": kw, "cnt": b["doc_count"],
                      "first": b["first"]["value_as_string"], "last": b["last"]["value_as_string"],
-                     "now": current_total(kw)})
+                     "now": now, "corrected": corrected})
         if (i + 1) % 100 == 0:
             print(f"  실측 {i+1}/{len(buckets)}", flush=True)
         time.sleep(0.12)
@@ -117,7 +119,9 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     json.dump({"since": a.since, "until": a.until, "all": rows,
                "defect": defect, "missing": missing,
-               "solved": [r for r in rows if r["now"] > 0]},
+               # 고쳐서 찾은 것은 입고로 해결된 게 아니다 — 손님 말을 사전에 올릴 후보다.
+               "corrected": [r for r in rows if r["now"] > 0 and r["corrected"]],
+               "solved": [r for r in rows if r["now"] > 0 and not r["corrected"]]},
               open(f"{OUT}/collected.json", "w"), ensure_ascii=False)
     json.dump([r["kw"] for r in missing], open(f"{OUT}/queue.json", "w"), ensure_ascii=False)
     print(f"→ {OUT}/collected.json")

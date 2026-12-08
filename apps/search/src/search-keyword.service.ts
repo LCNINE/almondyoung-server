@@ -18,8 +18,7 @@ export function addDays(dateOnly: string, days: number): string {
 
 /** 직전 동일 길이 기간 — [from-len, from-1] */
 export function previousRange(from: string, to: string): { from: string; to: string } {
-  const lengthDays =
-    Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+  const lengthDays = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
   return { from: addDays(from, -lengthDays), to: addDays(from, -1) };
 }
 
@@ -47,7 +46,15 @@ export class SearchKeywordService {
     private readonly repository: SearchKeywordRepository,
   ) {}
 
-  async recordSearchKeyword(rawKeyword: string, resultCount: number): Promise<void> {
+  /**
+   * @param resultCount 입력한 말(영타 변환·사전 포함)로 찾은 건수. 오타를 고쳐서 찾았으면 0
+   * @param corrected 오타를 고쳐서 찾았을 때의 그 말과 건수 — 0건 목록에서 소싱 후보와 가르는 재료
+   */
+  async recordSearchKeyword(
+    rawKeyword: string,
+    resultCount: number,
+    corrected?: { query: string; count: number },
+  ): Promise<void> {
     const keyword = this.normalizeDisplayKeyword(rawKeyword);
 
     if (!keyword) {
@@ -63,6 +70,7 @@ export class SearchKeywordService {
       keywordCompact,
       searchedAt: new Date().toISOString(),
       resultCount,
+      ...(corrected ? { correctedQuery: corrected.query, correctedCount: corrected.count } : {}),
     });
   }
 

@@ -110,8 +110,15 @@ def main():
            for r in sorted(col["defect"], key=lambda x: -x["cnt"])],
           [22, 11, 12, 60, 16])
 
+    sheet(wb, "고쳐서 찾음",
+          "검색이 오타·영타를 고쳐서 상품을 찾아 준 키워드입니다. 소싱 대상이 아닙니다 — 자주 나오는 말이면 검색 사전에 올릴 후보입니다.",
+          ["키워드", "0건 검색수", "고쳐 찾은 말", "찾은 상품 수", "마지막 검색"],
+          [[r["kw"], r["cnt"], r["corrected"], r["now"], r["last"]]
+           for r in sorted(col.get("corrected", []), key=lambda x: -x["cnt"])],
+          [22, 11, 22, 13, 14])
+
     sheet(wb, "이미 해결됨",
-          "과거엔 0건이었지만 지금은 상품이 검색되는 키워드입니다(입고 또는 오타 교정 개선). 조치 불필요 — 참고용.",
+          "과거엔 0건이었지만 지금은 상품이 검색되는 키워드입니다(입고 등). 조치 불필요 — 참고용.",
           ["키워드", "과거 0건 검색수", "현재 검색 결과", "마지막 0건 검색"],
           [[r["kw"], r["cnt"], r["now"], r["last"]] for r in sorted(col["solved"], key=lambda x: -x["cnt"])],
           [22, 14, 13, 14])
@@ -120,7 +127,7 @@ def main():
     print("저장:", a.out)
     for k, v in sorted(buckets.items(), key=lambda x: -len(x[1])):
         print(f"  {k} {len(v)}")
-    print(f"  노출 결함 {len(col['defect'])} | 이미 해결됨 {len(col['solved'])}")
+    print(f"  노출 결함 {len(col['defect'])} | 고쳐서 찾음 {len(col.get('corrected', []))} | 이미 해결됨 {len(col['solved'])}")
 
 
 if __name__ == "__main__":

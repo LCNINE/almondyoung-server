@@ -13,6 +13,7 @@ import {
   ZeroHitKeywordAggRow,
 } from './search-keyword.repository';
 import {
+  CORRECTION_FIELDS_MAPPINGS,
   QUERY_EVENTS_INDEX_MAPPINGS,
   QUERY_EVENTS_INDEX_SETTINGS,
   SearchQueryEventDocument,
@@ -47,6 +48,9 @@ export class OpenSearchKeywordRepository implements SearchKeywordRepository, OnM
       keyword_compact: record.keywordCompact,
       searched_at: record.searchedAt,
       result_count: record.resultCount,
+      ...(record.correctedQuery !== undefined
+        ? { corrected_query: record.correctedQuery, corrected_count: record.correctedCount ?? 0 }
+        : {}),
     };
 
     await client.index({
@@ -420,7 +424,7 @@ export class OpenSearchKeywordRepository implements SearchKeywordRepository, OnM
                 top_hits: {
                   size: 1,
                   sort: [{ searched_at: { order: 'desc' as const } }],
-                  _source: { includes: ['keyword', 'searched_at'] },
+                  _source: { includes: ['keyword', 'searched_at', 'corrected_query', 'corrected_count'] },
                 },
               },
             },
@@ -434,11 +438,18 @@ export class OpenSearchKeywordRepository implements SearchKeywordRepository, OnM
         const hit = bucket?.latest?.hits?.hits?.[0]?._source;
         const key = typeof bucket?.key === 'string' ? bucket.key : '';
         if (!key) return null;
+        const corrected = typeof hit?.corrected_query === 'string' && hit.corrected_query.length > 0;
         return {
           keyword: typeof hit?.keyword === 'string' && hit.keyword.length > 0 ? hit.keyword : key,
           keywordNorm: key,
           zeroCount: typeof bucket?.doc_count === 'number' ? bucket.doc_count : 0,
           lastSearchedAt: typeof hit?.searched_at === 'string' ? hit.searched_at : '',
+          ...(corrected
+            ? {
+                correctedQuery: hit.corrected_query as string,
+                correctedCount: typeof hit?.corrected_count === 'number' ? hit.corrected_count : 0,
+              }
+            : {}),
         };
       })
       .filter((row): row is ZeroHitKeywordAggRow => row !== null);
@@ -609,6 +620,13 @@ export class OpenSearchKeywordRepository implements SearchKeywordRepository, OnM
           throw error;
         }
       }
+    }
+
+    // 기존 인덱스에는 additive PUT 으로 붙인다. 실패해도 기록은 간다 — 동적 매핑이 받는다.
+    try {
+      await client.indices.putMapping({ index, body: CORRECTION_FIELDS_MAPPINGS });
+    } catch (error) {
+      this.logger.warn(`putMapping for correction fields failed (non-fatal): ${error.message}`);
     }
   }
 
