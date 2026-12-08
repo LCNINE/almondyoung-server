@@ -1,9 +1,16 @@
-import { matchPreparationFilter } from './preparation-filter';
+import {
+  emptyPreparationTally,
+  matchPreparationFilter,
+  PreparationBoxFacts,
+  PreparationFilter,
+  tallyPreparationBox,
+} from './preparation-filter';
 
-const box = {
-  bucket: 'ready' as const,
+const box: PreparationBoxFacts = {
+  bucket: 'ready',
   orderedOn: '2026-11-10',
   channels: ['naver'],
+  kind: 'general',
 };
 
 describe('matchPreparationFilter', () => {
@@ -46,4 +53,64 @@ describe('matchPreparationFilter', () => {
       ).toBe('shown');
     },
   );
+
+  it('shows only the boxes of the chosen tab', () => {
+    expect(matchPreparationFilter({ kind: 'general' }, box)).toBe('shown');
+    expect(matchPreparationFilter({ kind: 'apart' }, box)).toBe('hidden');
+    expect(matchPreparationFilter({ kind: 'apart' }, { ...box, kind: 'apart' })).toBe('shown');
+    expect(matchPreparationFilter({ kind: 'apart' }, { ...box, bucket: 'needs_info' })).toBe('shown');
+  });
+});
+
+describe('tallyPreparationBox', () => {
+  const tallyOf = (filter: PreparationFilter, boxes: PreparationBoxFacts[]) => {
+    const tally = emptyPreparationTally();
+
+    for (const entry of boxes) {
+      tallyPreparationBox(tally, filter, entry, matchPreparationFilter(filter, entry));
+    }
+
+    return tally;
+  };
+
+  it('counts each tab whichever tab is open, under the other conditions', () => {
+    const tally = tallyOf({ kind: 'general', orderedFrom: '2026-11-01' }, [
+      box,
+      { ...box, kind: 'apart' },
+      { ...box, kind: 'apart', bucket: 'partial' },
+      { ...box, kind: 'apart', orderedOn: '2026-10-01' },
+      { ...box, kind: 'apart', bucket: 'held' },
+    ]);
+
+    expect(tally.kinds).toEqual({ general: 1, apart: 2 });
+    expect(tally.beforeRange).toBe(0);
+  });
+
+  it('counts each channel whichever channel is chosen, once per channel of a consolidated box', () => {
+    const tally = tallyOf({ channels: ['coupang'] }, [
+      box,
+      { ...box, bucket: 'unavailable', channels: ['naver', 'coupang', 'naver'] },
+      { ...box, kind: 'apart' },
+    ]);
+
+    expect(Object.fromEntries(tally.channels)).toEqual({
+      naver: { ready: 2, partial: 0, unavailable: 1 },
+      coupang: { ready: 0, partial: 0, unavailable: 1 },
+    });
+  });
+
+  it('counts the shown boxes by order date and the old ones apart', () => {
+    const tally = tallyOf({ kind: 'general', orderedFrom: '2026-11-10' }, [
+      box,
+      { ...box, bucket: 'partial' },
+      { ...box, orderedOn: '2026-11-12' },
+      { ...box, orderedOn: '2026-11-01' },
+      { ...box, orderedOn: null },
+      { ...box, kind: 'apart', orderedOn: '2026-11-12' },
+      { ...box, bucket: 'resume', orderedOn: '2026-11-12' },
+    ]);
+
+    expect(Object.fromEntries(tally.dates)).toEqual({ '2026-11-10': 2, '2026-11-12': 1 });
+    expect(tally.beforeRange).toBe(1);
+  });
 });

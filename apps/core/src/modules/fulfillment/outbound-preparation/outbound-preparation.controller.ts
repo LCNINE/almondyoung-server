@@ -43,6 +43,7 @@ export class OutboundPreparationController {
       orderedFrom: query.orderedFrom,
       orderedTo: query.orderedTo,
       channels: query.channels,
+      kind: query.kind,
     });
   }
 

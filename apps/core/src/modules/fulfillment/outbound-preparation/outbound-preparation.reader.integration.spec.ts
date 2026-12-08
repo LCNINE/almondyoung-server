@@ -638,6 +638,54 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
     });
   });
 
+  it('추가 발송 줄이 든 상자는 별도인쇄건으로 사유를 싣고, 줄을 더한 날로 거르며 탭·판매처·주문일별로 센다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const base = await consolidationBase(tx);
+      const normal = await createConsolidationSource(tx, wired, base, {
+        quantity: 1,
+        customerId: randomUUID(),
+        salesChannel: 'naver',
+        orderDate: new Date('2026-01-02T03:00:00Z'),
+      });
+      const extra = await createConsolidationSource(tx, wired, base, {
+        quantity: 1,
+        customerId: randomUUID(),
+        orderDate: new Date('2025-06-01T03:00:00Z'),
+      });
+
+      await tx
+        .update(wmsTables.salesOrderLines)
+        .set({ extraSendReason: 'sample', createdAt: new Date('2026-01-05T03:00:00Z') })
+        .where(eq(wmsTables.salesOrderLines.salesOrderId, extra.salesOrderId));
+
+      const all = await reader.summarize(base.warehouseId, undefined, tx);
+      const ready = all.buckets.find(({ bucket }) => bucket === 'ready')?.shipments ?? [];
+
+      expect(ready.map((shipment) => [shipment.shipmentId, shipment.apartReasons, shipment.orderedAt])).toEqual([
+        [normal.shipment.id, [], '2026-01-02T03:00:00.000Z'],
+        [extra.shipment.id, ['sample'], '2026-01-05T03:00:00.000Z'],
+      ]);
+      expect(all.kindCounts).toEqual({ general: 1, apart: 1 });
+
+      const apart = await reader.summarize(
+        base.warehouseId,
+        { kind: 'apart', orderedFrom: '2026-01-03', orderedTo: '2026-01-31' },
+        tx,
+      );
+
+      expect(idsIn(apart, 'ready')).toEqual([extra.shipment.id]);
+      expect(apart.kindCounts).toEqual({ general: 0, apart: 1 });
+      expect(apart.beforeRangeCount).toBe(0);
+      expect(apart.channelCounts).toEqual([{ channel: 'medusa', ready: 1, partial: 0, unavailable: 0 }]);
+      expect(apart.dateCounts).toEqual([{ date: '2026-01-05', count: 1 }]);
+
+      const general = await reader.summarize(base.warehouseId, { kind: 'general', orderedFrom: '2026-01-03' }, tx);
+
+      expect(idsIn(general, 'ready')).toEqual([]);
+      expect(general.beforeRangeCount).toBe(1);
+    });
+  });
+
   it('분류 안에서 오래된 주문부터 놓고 주문일을 싣고, 받는 분은 완전출고 상자에만 싣는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const base = await consolidationBase(tx);

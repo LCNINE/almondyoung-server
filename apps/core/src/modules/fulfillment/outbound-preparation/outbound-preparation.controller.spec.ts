@@ -130,6 +130,9 @@ describe('OutboundPreparationController', () => {
     [{ orderedFrom: '2028-02-29' }, true],
     [{ channels: 'medusa,naver,coupang,3pl' }, true],
     [{ channels: 'naver,unknown' }, false],
+    [{ kind: 'general' }, true],
+    [{ kind: 'apart' }, true],
+    [{ kind: 'other' }, false],
   ])('validates search conditions %j', async (conditions, valid) => {
     const query = plainToInstance(OutboundPreparationQueryDto, {
       warehouseId: '11111111-1111-4111-8111-111111111111',

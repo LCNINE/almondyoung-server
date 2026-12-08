@@ -54,6 +54,11 @@ jest.mock('./batch-returns', () => ({
   loadNeedsNewWaybill: jest.fn(async () => new Set<string>()),
 }));
 
+// 추가 발송·교환 줄 판정은 통합 스펙이 본다
+jest.mock('./apart-shipments', () => ({
+  loadApartShipments: jest.fn(async () => new Map()),
+}));
+
 jest.mock('./recall-returns', () => ({
   loadRecallReturns: jest.fn(async () => new Map()),
 }));

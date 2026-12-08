@@ -17,6 +17,8 @@ import { PREPARATION_BUCKETS, PreparationBucket } from '../outbound-preparation/
 import { ShipmentSplitShareDto } from './consolidation.dto';
 import { StockHoldViewDto } from './stock-hold-view.dto';
 import { salesChannelEnum } from '../../inventory/schema/inventory.schema';
+import { PREPARATION_KINDS, PreparationKind } from '../outbound-preparation/preparation-filter';
+import type { ApartReason } from '../outbound-preparation/apart-shipments';
 
 type SalesChannel = (typeof salesChannelEnum.enumValues)[number];
 
@@ -64,11 +66,16 @@ export class OutboundPreparationQueryDto {
   @ArrayMaxSize(salesChannelEnum.enumValues.length)
   @IsIn(salesChannelEnum.enumValues, { each: true })
   channels?: SalesChannel[];
+
+  // 고객 주문 상자(general)와 추가 발송·교환 상자(apart, 별도인쇄건) 중 하나만. 비우면 둘 다
+  @IsOptional()
+  @IsIn(PREPARATION_KINDS)
+  kind?: PreparationKind;
 }
 
 export type OutboundPreparationPage = Pick<
   OutboundPreparationQueryDto,
-  'bucket' | 'offset' | 'holders' | 'orderedFrom' | 'orderedTo' | 'channels'
+  'bucket' | 'offset' | 'holders' | 'orderedFrom' | 'orderedTo' | 'channels' | 'kind'
 >;
 
 export class BulkShipmentIdsDto {
@@ -215,6 +222,8 @@ export class PreparationShipmentDto {
   recallReturn: PreparationRecallReturnDto | null;
   // 위탁 업체(3pl) 상자면 그 화주. 자사 상자는 null
   owner: PreparationOwnerDto | null;
+  // 별도인쇄건이 된 까닭(추가 발송 사유·교환). 고객 주문 상자는 빈 배열이다
+  apartReasons: ApartReason[];
   // 순위 변경으로 재고를 잃은 마지막 기록. 출고불가·부분출고 상자 가운데 우선 상자가 아닌 것에만 싣는다
   stockGiven: StockGivenDto | null;
   // 상자 줄의 출고주문 항목 순위 — 모두 같으면 그 값, 갈리면 mixed
@@ -276,4 +285,28 @@ export class OutboundPreparationSummaryDto {
   holders: PreparationHolderDto[];
   // 다른 조건은 맞는데 시작일보다 오래돼 빠진 송장 출력 대상 상자 수
   beforeRangeCount: number;
+  // 아래 셋은 완전출고·부분출고·출고불가 상자만 센다
+  // 탭마다의 장수. 고른 탭과 상관없이 다른 조건으로 센다
+  kindCounts: PreparationKindCountsDto;
+  // 판매처별 장수. 고른 판매처와 상관없이 다른 조건으로 센다. 합포장 상자는 든 판매처마다 센다
+  channelCounts: PreparationChannelCountDto[];
+  // 보이는 상자의 주문일(한국 날짜)별 장수, 날짜순
+  dateCounts: PreparationDateCountDto[];
+}
+
+export class PreparationKindCountsDto {
+  general: number;
+  apart: number;
+}
+
+export class PreparationChannelCountDto {
+  channel: SalesChannel;
+  ready: number;
+  partial: number;
+  unavailable: number;
+}
+
+export class PreparationDateCountDto {
+  date: string;
+  count: number;
 }

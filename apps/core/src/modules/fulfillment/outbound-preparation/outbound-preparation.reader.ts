@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DbService, InjectTypedDb } from '@app/db';
 import { and, asc, count, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
-import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
+import { DbTx, salesChannelEnum, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { ConsolidationBoardReader } from '../services/consolidation-board.reader';
 import {
   loadShipmentLines,
@@ -22,7 +22,14 @@ import { loadShortPickReturns } from './short-pick-returns';
 import { batchExitReasonOf, loadNeedsNewWaybill, loadReturnedWorkItems } from './batch-returns';
 import { loadRecallReturns } from './recall-returns';
 import { OUR_HOLDER_KEY, preparationOwnerOf } from './preparation-owner';
-import { matchPreparationFilter } from './preparation-filter';
+import {
+  emptyPreparationTally,
+  matchPreparationFilter,
+  PreparationBoxFacts,
+  PreparationTally,
+  tallyPreparationBox,
+} from './preparation-filter';
+import { loadApartShipments } from './apart-shipments';
 import { kstDateOf } from '../../inventory/replenishment/demand/calendar';
 import { loadNeedsInfoLines, loadUntrustedLineSkus, needsInfoIssues, needsInfoReasonText } from './needs-info';
 import { loadWaitingQuantities, loadWarehouseStock, readPipelineScope, shortageStockOf } from './shortage-stock';
@@ -62,6 +69,27 @@ function compareOrderedAt(a: Date | undefined, b: Date | undefined): number {
   if (a) return -1;
   if (b) return 1;
   return 0;
+}
+
+type TallyFields = Pick<
+  OutboundPreparationSummaryDto,
+  'beforeRangeCount' | 'kindCounts' | 'channelCounts' | 'dateCounts'
+>;
+
+function tallyFields(tally: PreparationTally): TallyFields {
+  return {
+    beforeRangeCount: tally.beforeRange,
+    kindCounts: { ...tally.kinds },
+    // 판매처 정의 순서로
+    channelCounts: salesChannelEnum.enumValues.flatMap((channel) => {
+      const counts = tally.channels.get(channel);
+
+      return counts ? [{ channel, ...counts }] : [];
+    }),
+    dateCounts: [...tally.dates.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, count]) => ({ date, count })),
+  };
 }
 
 // 분류마다 한 번에 돌려주는 상자 수. 나머지는 화면이 `bucket`·`offset` 으로 더 부른다.
@@ -109,7 +137,7 @@ export class OutboundPreparationReader {
       }));
       const holders = new Map<string, PreparationHolderDto>();
       const holderFilter = page?.holders?.length ? new Set(page.holders) : null;
-      let beforeRangeCount = 0;
+      const tally = emptyPreparationTally();
       const [backlog] = await trx
         .select({ count: count() })
         .from(wmsTables.fulfillmentOrderCreationBacklogs)
@@ -143,11 +171,18 @@ export class OutboundPreparationReader {
       const recalls = await loadRecallReturns(trx, ids);
       const newWaybills = await loadNeedsNewWaybill(trx, [...returned.keys(), ...recalls.keys()]);
       if (ids.length === 0) {
-        return { warehouseId, buckets, awaitingMatchingCount: backlog.count, holders: [], beforeRangeCount };
+        return { warehouseId, buckets, awaitingMatchingCount: backlog.count, holders: [], ...tallyFields(tally) };
       }
 
       const lines = await loadShipmentLines(trx, ids);
       const orderedAt = earliestOrderDates(lines);
+      const apart = await loadApartShipments(trx, ids);
+
+      // 별도인쇄건은 원래 주문일이 아니라 보낼 것을 더한 날로 거르고 줄 세운다
+      for (const [shipmentId, { addedAt }] of apart) {
+        orderedAt.set(shipmentId, addedAt);
+      }
+
       // 분류마다 결품으로 돌아온 상자, 배치에서 빠져 돌아온 상자, 출고를 되돌린 상자 순으로 앞에 모으고, 그 안에서는 순위가 우선인 항목이 든 상자, 오래된 주문 순 —
       // 쪽 나누기 전에 정렬해야 다음 쪽에 묻히지 않는다. 주문일이 없거나 같으면 상자를 만든 순서 그대로다
       const rank = (id: string) => (shortPicks.has(id) ? 0 : returned.has(id) ? 1 : recalls.has(id) ? 2 : 3);
@@ -228,15 +263,16 @@ export class OutboundPreparationReader {
         }
 
         const boxOrderedAt = orderedAt.get(shipment.id);
-        const match = matchPreparationFilter(page ?? {}, {
+        const apartReasons = apart.get(shipment.id)?.reasons ?? [];
+        const facts: PreparationBoxFacts = {
           bucket: bucket.bucket,
           orderedOn: boxOrderedAt ? kstDateOf(boxOrderedAt) : null,
           channels: uniqueInOrder(shipmentLines.flatMap((line) => line.salesChannel ?? [])),
-        });
+          kind: apartReasons.length > 0 ? 'apart' : 'general',
+        };
+        const match = matchPreparationFilter(page ?? {}, facts);
 
-        if (match === 'before_range') {
-          beforeRangeCount++;
-        }
+        tallyPreparationBox(tally, page ?? {}, facts, match);
 
         if (match !== 'shown') {
           continue;
@@ -311,6 +347,7 @@ export class OutboundPreparationReader {
               }
             : null,
           owner: owner.key === OUR_HOLDER_KEY ? null : { id: owner.key, name: owner.name },
+          apartReasons,
           stockGiven: null,
           // 줄 없는 상자는 받을 재고도 없다 — 기본 순위로 보인다
           allocationTier: combinedTierOf(shipmentLines.flatMap((line) => line.allocationTier ?? [])) ?? 'normal',
@@ -319,7 +356,7 @@ export class OutboundPreparationReader {
       }
 
       if (countsOnly) {
-        return { warehouseId, buckets, awaitingMatchingCount: backlog.count, holders: [], beforeRangeCount };
+        return { warehouseId, buckets, awaitingMatchingCount: backlog.count, holders: [], ...tallyFields(tally) };
       }
 
       await this.fillWaybillFailures(trx, buckets.find((entry) => entry.bucket === 'resume')?.shipments ?? []);
@@ -346,7 +383,7 @@ export class OutboundPreparationReader {
         holders: [...holders.values()].sort(
           (a, b) => Number(b.key === OUR_HOLDER_KEY) - Number(a.key === OUR_HOLDER_KEY) || a.name.localeCompare(b.name),
         ),
-        beforeRangeCount,
+        ...tallyFields(tally),
       };
     }, tx);
   }
