@@ -1517,6 +1517,8 @@ export type ForceShipmentDispatchRequest = ShipmentCommandReason;
 export interface OutboundBatchV2ListQuery {
   warehouseId?: string;
   status?: OutboundBatchStatus;
+  createdFrom?: string;
+  createdTo?: string;
 }
 
 export interface CreateOutboundBatchV2Request {
@@ -1562,6 +1564,10 @@ export interface OutboundBatchWorkItemV2 {
   pendingCancellation?: PendingCancellation | null;
   /** 물류앱에서 막힌 출고 저장 — 이 작업 항목 것만. 옛 core 응답엔 없다 */
   scanRejection?: ScanRejection | null;
+  /** 상자 줄 수량 합. 배치 상세에만 있고 옛 core 응답엔 없다 */
+  totalQty?: number;
+  /** 활성 송장의 송장번호. 배치 상세에만 있고 옛 core 응답엔 없다 */
+  trackingNo?: string | null;
 }
 
 export interface EligibleShipmentV2 {
@@ -1673,6 +1679,10 @@ export interface OutboundBatchV2ListItem {
   cartCapacity: number | null;
   totalItems: number;
   totalQty: number;
+  /** 빠진 상자를 뺀 상자 수. 옛 core 응답엔 없다 */
+  totalBoxes?: number;
+  /** 작업 항목 상태별 상자 수. 옛 core 응답엔 없다 */
+  statusCounts?: Partial<Record<string, number>>;
   scheduledPickingAt: string | null;
   createdAt: string;
 }
