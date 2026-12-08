@@ -1,13 +1,14 @@
-import { Injectable } from '@nestjs/common';
-import { PRODUCT_SEARCH_SYNONYMS } from '../types/product-document.type';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import {
+  DictionaryEntry,
+  MAX_ALTERNATIVES,
+  normalizeTerm,
+  toDictionaryEntries,
+} from '../dictionary/dictionary-entry.rules';
+import { SearchDictionaryRepository } from '../dictionary/search-dictionary.repository';
 
-/** 「손님이 하는 말 → 찾을 말」 한 줄. */
-export type DictionaryEntry = { from: string; to: string[] };
-
-// 대안마다 확실한 절이 하나씩 늘어난다. 묶음이 큰 말(롯드 6종)이 검색 한 번을 여섯 배로 만들지 않게 막는다.
-export const MAX_ALTERNATIVES = 6;
-
-const normalize = (value: string): string => value.replace(/\s+/g, '').toLowerCase();
+export type { DictionaryEntry };
+export { MAX_ALTERNATIVES };
 
 /**
  * 검색어를 사전으로 푼다. 돌려주는 목록의 첫 번째는 항상 원래 검색어다.
@@ -23,7 +24,7 @@ export function expandWithEntries(q: string, entries: DictionaryEntry[]): string
 
   const byKey = new Map<string, string[]>();
   for (const entry of entries) {
-    const key = normalize(entry.from);
+    const key = normalizeTerm(entry.from);
     byKey.set(key, [...(byKey.get(key) ?? []), ...entry.to]);
   }
 
@@ -34,14 +35,14 @@ export function expandWithEntries(q: string, entries: DictionaryEntry[]): string
     }
   };
 
-  for (const replacement of byKey.get(normalize(trimmed)) ?? []) {
+  for (const replacement of byKey.get(normalizeTerm(trimmed)) ?? []) {
     push(replacement);
   }
 
   const words = trimmed.split(/\s+/);
   if (words.length > 1) {
     words.forEach((word, index) => {
-      for (const replacement of byKey.get(normalize(word)) ?? []) {
+      for (const replacement of byKey.get(normalizeTerm(word)) ?? []) {
         push([...words.slice(0, index), replacement, ...words.slice(index + 1)].join(' '));
       }
     });
@@ -50,26 +51,61 @@ export function expandWithEntries(q: string, entries: DictionaryEntry[]): string
   return alternatives;
 }
 
-// "a,b,c" 한 줄을 a→[b,c], b→[a,c], c→[a,b] 로 편다.
-function entriesFromSynonymGroups(groups: readonly string[]): DictionaryEntry[] {
-  return groups.flatMap((line) => {
-    const members = line
-      .split(',')
-      .map((member) => member.trim())
-      .filter(Boolean);
-    return members.map((from) => ({ from, to: members.filter((member) => member !== from) }));
-  });
-}
+/** 사전을 다시 읽는 간격. 성공·실패 모두 마지막 시도부터 센다. */
+const REFRESH_INTERVAL_MS = 60_000;
 
 /**
- * 검색어를 사전으로 푸는 자리. 지금 출처는 코드의 동의어 묶음이고, 사전이 DB 로 옮겨 가면
- * 이 클래스의 출처만 바뀐다 — 부르는 쪽은 expand 만 안다.
+ * 검색어를 사전으로 푸는 자리. 사전은 DB 에서 읽어 메모리에 들고, 검색 요청은 메모리만 본다.
+ * DB 를 못 읽으면 마지막으로 읽은 사전으로 간다.
  */
 @Injectable()
-export class SearchDictionaryService {
-  private readonly entries = entriesFromSynonymGroups(PRODUCT_SEARCH_SYNONYMS);
+export class SearchDictionaryService implements OnModuleInit {
+  private readonly logger = new Logger(SearchDictionaryService.name);
+  private entries: DictionaryEntry[] = [];
+  private lastAttemptAt = 0;
+  private loading: Promise<void> | null = null;
+
+  constructor(private readonly repository: SearchDictionaryRepository) {}
+
+  onModuleInit(): void {
+    // 부팅이 DB 를 기다리지 않는다. 읽기 전 검색은 원래 검색어만 쓴다.
+    void this.load();
+  }
+
+  /** 읽어서 통째로 갈아 끼운다. 던지지 않는다. 읽는 중이면 그 읽기를 돌려준다. */
+  load(): Promise<void> {
+    if (this.loading) {
+      return this.loading;
+    }
+    this.loading = this.read().finally(() => {
+      this.loading = null;
+    });
+    return this.loading;
+  }
+
+  /** 마지막 시도에서 한 주기가 지났으면 다시 읽는다. */
+  refreshIfStale(): Promise<void> {
+    if (this.loading) {
+      return this.loading;
+    }
+    if (Date.now() - this.lastAttemptAt < REFRESH_INTERVAL_MS) {
+      return Promise.resolve();
+    }
+    return this.load();
+  }
 
   expand(q: string): string[] {
     return expandWithEntries(q, this.entries);
+  }
+
+  private async read(): Promise<void> {
+    this.lastAttemptAt = Date.now();
+    try {
+      this.entries = toDictionaryEntries(await this.repository.findActive());
+    } catch (error) {
+      this.logger.warn(
+        `검색 사전을 읽지 못해 가진 사전을 그대로 쓴다: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 }

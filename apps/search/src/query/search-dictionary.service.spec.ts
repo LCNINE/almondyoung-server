@@ -1,3 +1,6 @@
+import { Logger } from '@nestjs/common';
+import { SearchDictionaryEntry } from '../db/schema';
+import { SearchDictionaryRepository } from '../dictionary/search-dictionary.repository';
 import {
   DictionaryEntry,
   expandWithEntries,
@@ -55,14 +58,82 @@ describe('expandWithEntries', () => {
   });
 });
 
+// 서비스가 읽는 세 칸(kind·sourceTerm·terms)만 채운다.
+const row = (over: Partial<SearchDictionaryEntry>) =>
+  ({ kind: 'group', sourceTerm: null, terms: [], ...over }) as SearchDictionaryEntry;
+const repo = { findActive: jest.fn<Promise<SearchDictionaryEntry[]>, []>() };
+const make = () => new SearchDictionaryService(repo as unknown as SearchDictionaryRepository);
+
 describe('SearchDictionaryService', () => {
-  it('코드의 동의어 묶음을 서로 푼다', () => {
-    const expanded = new SearchDictionaryService().expand('알콜');
-    expect(expanded[0]).toBe('알콜');
-    expect(expanded).toEqual(expect.arrayContaining(['에탄올', '알코올']));
+  beforeEach(() => {
+    jest.useFakeTimers();
+    repo.findActive.mockReset();
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
   });
 
-  it('묶음의 다른 쪽에서도 풀린다', () => {
-    expect(new SearchDictionaryService().expand('접착제')).toEqual(['접착제', '글루']);
+  it('읽기 전에는 원래 검색어만 돌려준다', () => {
+    expect(make().expand('알콜')).toEqual(['알콜']);
+  });
+
+  it('읽은 뒤에는 사용 중인 항목으로 푼다', async () => {
+    repo.findActive.mockResolvedValue([
+      row({ terms: ['알콜', '에탄올'] }),
+      row({ kind: 'one_way', sourceTerm: '쌍테', terms: ['쌍꺼풀 테이프'] }),
+    ]);
+    const service = make();
+    await service.load();
+    expect(service.expand('알콜')).toEqual(['알콜', '에탄올']);
+    expect(service.expand('쌍테')).toEqual(['쌍테', '쌍꺼풀 테이프']);
+  });
+
+  it('읽기에 실패해도 던지지 않고 가진 사전을 그대로 쓴다', async () => {
+    repo.findActive
+      .mockResolvedValueOnce([row({ terms: ['알콜', '에탄올'] })])
+      .mockRejectedValueOnce(new Error('db down'));
+    const service = make();
+    await service.load();
+    await expect(service.load()).resolves.toBeUndefined();
+    expect(service.expand('알콜')).toEqual(['알콜', '에탄올']);
+  });
+
+  it('첫 읽기가 실패하면 60초 뒤 다시 읽어 회복한다', async () => {
+    repo.findActive
+      .mockRejectedValueOnce(new Error('db down'))
+      .mockResolvedValueOnce([row({ terms: ['알콜', '에탄올'] })]);
+    const service = make();
+    await service.load();
+    await service.refreshIfStale();
+    expect(repo.findActive).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(60_000);
+    await service.refreshIfStale();
+    expect(service.expand('알콜')).toEqual(['알콜', '에탄올']);
+  });
+
+  it('60초 안에는 다시 읽지 않는다', async () => {
+    repo.findActive.mockResolvedValue([]);
+    const service = make();
+    await service.load();
+    jest.advanceTimersByTime(59_000);
+    await service.refreshIfStale();
+    expect(repo.findActive).toHaveBeenCalledTimes(1);
+  });
+
+  it('지운 항목은 다음 읽기에서 사라진다', async () => {
+    repo.findActive.mockResolvedValueOnce([row({ terms: ['알콜', '에탄올'] })]).mockResolvedValueOnce([]);
+    const service = make();
+    await service.load();
+    await service.load();
+    expect(service.expand('알콜')).toEqual(['알콜']);
+  });
+
+  it('읽는 중에 또 부르면 그 읽기를 함께 기다린다', async () => {
+    repo.findActive.mockResolvedValue([]);
+    const service = make();
+    await Promise.all([service.load(), service.load(), service.refreshIfStale()]);
+    expect(repo.findActive).toHaveBeenCalledTimes(1);
   });
 });

@@ -3,9 +3,20 @@ import { ConfigService } from '@nestjs/config';
 import { ProductIndexService } from './product-index.service';
 import { CategoryNameIndexService } from './query/category-name-index.service';
 import { SearchDictionaryService } from './query/search-dictionary.service';
+import { SearchDictionaryRepository } from './dictionary/search-dictionary.repository';
 import { OpenSearchService } from './opensearch.service';
 import { EmbeddingService } from './embedding.service';
 import { SpellCorrectionService } from './spell-correction.service';
+
+// 사전은 읽기 전엔 비어 있다 — 풀이가 필요한 스펙만 load() 로 채운다.
+const dictionaryRows = [
+  { kind: 'group', sourceTerm: null, terms: ['알콜', '알코올', '에탄올'] },
+  { kind: 'group', sourceTerm: null, terms: ['글루', '접착제'] },
+];
+const dictionaryRepository = {
+  provide: SearchDictionaryRepository,
+  useValue: { findActive: jest.fn().mockResolvedValue(dictionaryRows) },
+};
 
 // 교정 없음이 기본 — 0건 재검색 경로가 다른 스펙에 끼어들지 않게 한다.
 function makeCategoryNameIndexService(resolve: (keyword: string) => string[] = () => []) {
@@ -116,6 +127,7 @@ describe('ProductIndexService.updateProductReviewStats', () => {
         { provide: ConfigService, useValue: makeConfigService() },
         { provide: EmbeddingService, useValue: makeEmbeddingService() },
         { provide: SpellCorrectionService, useValue: makeSpellCorrectionService() },
+        dictionaryRepository,
         SearchDictionaryService,
         { provide: CategoryNameIndexService, useValue: makeCategoryNameIndexService() },
       ],
@@ -173,6 +185,7 @@ describe('ProductIndexService.upsertProduct', () => {
         { provide: ConfigService, useValue: makeConfigService() },
         { provide: EmbeddingService, useValue: makeEmbeddingService() },
         { provide: SpellCorrectionService, useValue: makeSpellCorrectionService() },
+        dictionaryRepository,
         SearchDictionaryService,
         { provide: CategoryNameIndexService, useValue: makeCategoryNameIndexService() },
       ],
@@ -236,6 +249,7 @@ describe('ProductIndexService.searchProducts - sort=review', () => {
         { provide: ConfigService, useValue: makeConfigService() },
         { provide: EmbeddingService, useValue: makeEmbeddingService() },
         { provide: SpellCorrectionService, useValue: makeSpellCorrectionService() },
+        dictionaryRepository,
         SearchDictionaryService,
         { provide: CategoryNameIndexService, useValue: makeCategoryNameIndexService() },
       ],
@@ -280,6 +294,7 @@ describe('ProductIndexService.searchProducts - sort=review', () => {
         { provide: ConfigService, useValue: makeConfigService({ REVIEW_SORT_VOLUME_WEIGHT: '0.9' }) },
         { provide: EmbeddingService, useValue: makeEmbeddingService() },
         { provide: SpellCorrectionService, useValue: makeSpellCorrectionService() },
+        dictionaryRepository,
         SearchDictionaryService,
         { provide: CategoryNameIndexService, useValue: makeCategoryNameIndexService() },
       ],
@@ -345,6 +360,7 @@ describe('ProductIndexService.searchProducts - relevance with keyword (function_
         { provide: ConfigService, useValue: makeConfigService() },
         { provide: EmbeddingService, useValue: makeEmbeddingService() },
         { provide: SpellCorrectionService, useValue: makeSpellCorrectionService() },
+        dictionaryRepository,
         SearchDictionaryService,
         { provide: CategoryNameIndexService, useValue: makeCategoryNameIndexService() },
       ],
@@ -411,6 +427,7 @@ describe('ProductIndexService.searchProducts - relevance with keyword (function_
         { provide: ConfigService, useValue: makeConfigService('0.25') },
         { provide: EmbeddingService, useValue: makeEmbeddingService() },
         { provide: SpellCorrectionService, useValue: makeSpellCorrectionService() },
+        dictionaryRepository,
         SearchDictionaryService,
         { provide: CategoryNameIndexService, useValue: makeCategoryNameIndexService() },
       ],
@@ -437,6 +454,7 @@ describe('ProductIndexService.searchProducts - relevance without keyword', () =>
         { provide: ConfigService, useValue: makeConfigService() },
         { provide: EmbeddingService, useValue: makeEmbeddingService() },
         { provide: SpellCorrectionService, useValue: makeSpellCorrectionService() },
+        dictionaryRepository,
         SearchDictionaryService,
         { provide: CategoryNameIndexService, useValue: makeCategoryNameIndexService() },
       ],
@@ -543,11 +561,14 @@ async function makeService(options: {
       { provide: ConfigService, useValue: makeConfigService() },
       { provide: EmbeddingService, useValue: embedding },
       { provide: SpellCorrectionService, useValue: spell },
+      dictionaryRepository,
       SearchDictionaryService,
       { provide: CategoryNameIndexService, useValue: categoryNameIndex },
     ],
   }).compile();
-  return { service: module.get(ProductIndexService), client, embedding, spell, categoryNameIndex };
+  const dictionary = module.get(SearchDictionaryService);
+  await dictionary.load();
+  return { service: module.get(ProductIndexService), client, embedding, spell, categoryNameIndex, dictionary };
 }
 
 const kindsCalled = (client: { search: jest.Mock }): SearchKind[] =>
@@ -611,6 +632,16 @@ describe('ProductIndexService.searchProducts - 확실한 결과', () => {
     await service.searchProducts({ q: '테이프', sort: 'relevance', page: 1, size: 20 } as any);
 
     expect(JSON.stringify(client.search.mock.calls[0][0].body.query)).not.toContain('category_names.keyword');
+  });
+
+  it('검색어가 있으면 사전을 다시 읽을 때가 됐는지 보고, 그 읽기가 거절돼도 검색은 나간다', async () => {
+    const { service, dictionary } = await makeService({ search: routedSearch({ confident: () => hits(20) }) });
+    const refresh = jest.spyOn(dictionary, 'refreshIfStale').mockRejectedValue(new Error('db down'));
+
+    const result = await service.searchProducts({ q: '테이프', sort: 'relevance', page: 1, size: 20 } as any);
+
+    expect(refresh).toHaveBeenCalled();
+    expect(result.items).toHaveLength(20);
   });
 
   it('사전으로 푼 대안이 같은 요청에 들어간다', async () => {
@@ -953,5 +984,69 @@ describe('ProductIndexService.searchProducts - 덤으로 붙이는 결과는 없
     expect(result).not.toHaveProperty('similarItems');
     expect(kindsCalled(client)).toEqual(['confident']);
     expect(embedding.embedQuery).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProductIndexService.previewTerms', () => {
+  const twelveHits = () => ({
+    hits: Array.from({ length: 6 }, (_, i) => hit(`n${i}`, `이름${i + 1}`)),
+    total: 12,
+  });
+  const byTerm = (q: string) => (q === '쌍꺼풀 테이프' ? twelveHits() : []);
+
+  it('낱말마다 건수와 상품명 다섯 개까지를 돌려준다', async () => {
+    const { service } = await makeService({ search: routedSearch({ confident: byTerm }) });
+
+    expect(await service.previewTerms(['쌍테', '쌍꺼풀 테이프'])).toEqual([
+      { term: '쌍테', count: 0, names: [] },
+      { term: '쌍꺼풀 테이프', count: 12, names: ['이름1', '이름2', '이름3', '이름4', '이름5'] },
+    ]);
+  });
+
+  it('사전으로 풀지 않고 띄어 읽지도 않는다', async () => {
+    const { service, dictionary, spell, client } = await makeService({ search: routedSearch({ confident: byTerm }) });
+    const expand = jest.spyOn(dictionary, 'expand');
+
+    await service.previewTerms(['알콜']);
+
+    expect(expand).not.toHaveBeenCalled();
+    expect(spell.segment).not.toHaveBeenCalled();
+    expect(client.search).toHaveBeenCalledTimes(1);
+  });
+
+  it('낱말을 다듬어 받은 순서대로 돌려준다', async () => {
+    const { service } = await makeService({ search: routedSearch({ confident: byTerm }) });
+
+    const rows = await service.previewTerms(['  쌍꺼풀 테이프 ', '쌍테']);
+
+    expect(rows.map((row) => row.term)).toEqual(['쌍꺼풀 테이프', '쌍테']);
+  });
+
+  it('낱말이 카테고리 이름과 같으면 실제 검색처럼 그 이름의 정확 일치가 들어간다', async () => {
+    const { service, client } = await makeService({
+      search: routedSearch({ confident: () => hits(2) }),
+      categoryNames: (keyword) => (keyword === '펌제' ? ['펌제'] : []),
+    });
+
+    await service.previewTerms(['펌제']);
+
+    expect(JSON.stringify(client.search.mock.calls[0][0].body.query)).toContain('"category_names.keyword":["펌제"]');
+  });
+
+  it('검색 기록을 남기지 않는다 — 상품 색인 읽기 말고는 나가지 않는다', async () => {
+    const { service, client } = await makeService({ search: routedSearch({ confident: byTerm }) });
+    const msearch = jest.fn().mockResolvedValue({ body: { responses: [] } });
+    const writes = { index: jest.fn(), bulk: jest.fn() };
+    Object.assign(client, { msearch, ...writes });
+
+    await service.previewTerms(['알콜', '쌍꺼풀 테이프']);
+
+    expect(client.search.mock.calls.length).toBeGreaterThan(0);
+    for (const [arg] of client.search.mock.calls) expect(arg.index).toBe('search_products');
+    expect(msearch).not.toHaveBeenCalled();
+    expect(writes.index).not.toHaveBeenCalled();
+    expect(writes.bulk).not.toHaveBeenCalled();
+    expect(client.update).not.toHaveBeenCalled();
+    expect(client.delete).not.toHaveBeenCalled();
   });
 });

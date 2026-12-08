@@ -1,22 +1,5 @@
 export const DEFAULT_PRODUCTS_INDEX = 'search_products';
 
-// 검색 시점에만 쓰인다. 바꾸면 인덱스 settings 갱신이 필요하고 재색인은 필요 없다.
-// nori 가 검색어와 상품명을 같은 토큰으로 잘라줘야 먹는다 — "점도제"(→ 점/도조/절제)처럼
-// 조각이 어긋나면 넣어도 0건이다. 새 줄은 _analyze 로 먼저 확인할 것.
-export const PRODUCT_SEARCH_SYNONYMS: string[] = [
-  '전처리,프라이머',
-  '글루,접착제',
-  '리무버,제거제',
-  '브러시,브러쉬',
-  '롯드,로드,롯뜨,로뜨,롣드,롣뜨',
-  '1회용,일회용',
-  '가모,래쉬',
-  '알콜,알코올,에탄올,ethanol,alcohol',
-  '젬소,잼소,젬스톤',
-  '색소통,잉크통',
-  '생장제,영양제',
-];
-
 // 3072 차원을 그대로 쓰면 1만 건에 123MB 라 dimensions 로 줄여 받는다. 바꾸면 전체 재색인.
 export const NAME_VECTOR_DIMENSION = 1024;
 export const EMBEDDING_MODEL = 'text-embedding-3-large';
@@ -51,11 +34,6 @@ export const PRODUCTS_INDEX_SETTINGS: Record<string, any> = {
         min_gram: 1,
         max_gram: 15,
       },
-      search_synonym_graph: {
-        type: 'synonym_graph' as const,
-        synonyms: PRODUCT_SEARCH_SYNONYMS,
-        lenient: true,
-      },
       compact_ngram: {
         type: 'ngram' as const,
         min_gram: COMPACT_NGRAM_MIN,
@@ -67,11 +45,6 @@ export const PRODUCTS_INDEX_SETTINGS: Record<string, any> = {
         type: 'custom' as const,
         tokenizer: 'nori_tokenizer' as const,
         filter: ['nori_posfilter', 'lowercase'],
-      },
-      nori_search_synonym: {
-        type: 'custom' as const,
-        tokenizer: 'nori_tokenizer' as const,
-        filter: ['lowercase', 'search_synonym_graph', 'nori_posfilter'],
       },
       standard_lowercase: {
         type: 'custom' as const,
