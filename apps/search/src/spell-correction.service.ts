@@ -19,6 +19,10 @@ const MAX_CANDIDATE_LENGTH = 12;
 // 사전 구축 시 훑을 상품 수 상한. 부팅이 색인 크기에 끌려가지 않게 막는다.
 const SCAN_LIMIT = 20000;
 const SUGGEST_CACHE_LIMIT = 2000;
+// 사전은 상품명에서 만든다. 상품이 바뀌므로 이만큼 지나면 다시 만든다.
+const REFRESH_INTERVAL_MS = 30 * 60 * 1000;
+// 만들기에 실패했을 때(검색 저장소 장애) 다시 두드리는 간격.
+const RETRY_INTERVAL_MS = 60 * 1000;
 // 붙여 쓴 말을 가를 때 조각 하나의 최소 길이. 한 글자 조각을 허용하면 아무 말이나 쪼개진다.
 const MIN_SEGMENT_PIECE_LENGTH = 2;
 // 이보다 짧은 말은 두 조각으로 가를 수 없다.
@@ -49,6 +53,9 @@ export class SpellCorrectionService {
   // 상품명에 낱말로 나온 말. 붙여 쓴 검색어를 어디서 띄울지 정하는 근거다.
   private vocabulary = new Set<string>();
   private ready = false;
+  private lastBuiltAt = 0;
+  private lastAttemptAt = 0;
+  private building: Promise<void> | null = null;
 
   constructor(private readonly openSearchService: OpenSearchService) {}
 
@@ -61,6 +68,7 @@ export class SpellCorrectionService {
    * (교정만 꺼진다).
    */
   async buildDictionary(): Promise<void> {
+    this.lastAttemptAt = Date.now();
     const index = this.openSearchService.getProductsIndex();
     const freq = new Map<string, number>();
     const vocabulary = new Set<string>();
@@ -119,8 +127,36 @@ export class SpellCorrectionService {
     }
 
     this.vocabulary = vocabulary;
+    // 옛 사전으로 낸 답(특히 「닮은 말 없음」)을 들고 있지 않는다.
+    this.suggestCache.clear();
     this.ready = true;
+    this.lastBuiltAt = Date.now();
     this.logger.log(`교정 사전 구축 완료 — 후보 ${this.candidateCount}개`);
+  }
+
+  /**
+   * 사전이 없거나 낡았으면 다시 만든다. 검색할 때마다 불러도 된다 — 대개 아무 일도 하지 않는다.
+   *
+   * 부팅 때 한 번만 만들면, 그때 검색 저장소가 죽어 있던 프로세스는 사는 동안 붙여 쓴 검색어를
+   * 못 읽고("노몬드글루" 0건) 오타도 못 고친다. 그 뒤 등록된 상품의 낱말도 영영 모른다.
+   */
+  refreshIfStale(): Promise<void> {
+    if (this.building) {
+      return this.building;
+    }
+
+    const now = Date.now();
+    const stale = this.ready
+      ? now - this.lastBuiltAt >= REFRESH_INTERVAL_MS
+      : now - this.lastAttemptAt >= RETRY_INTERVAL_MS;
+    if (!stale) {
+      return Promise.resolve();
+    }
+
+    this.building = this.buildDictionary().finally(() => {
+      this.building = null;
+    });
+    return this.building;
   }
 
   /**

@@ -143,7 +143,7 @@ async function makeProductIndexService(exists: () => Promise<unknown>) {
       { provide: EmbeddingService, useValue: { enabled: false, embedQuery: jest.fn() } },
       {
         provide: SpellCorrectionService,
-        useValue: { buildDictionary: jest.fn().mockResolvedValue(undefined), suggest: () => null, segment: () => null },
+        useValue: { buildDictionary: jest.fn().mockResolvedValue(undefined), suggest: () => null, segment: () => null, refreshIfStale: () => Promise.resolve() },
       },
       SearchDictionaryService,
     ],

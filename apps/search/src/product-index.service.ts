@@ -26,6 +26,7 @@ import {
   JAMO_FUZZY2_MIN_LENGTH,
   JAMO_TYPO_MIN_LENGTH,
   mergeSimilar,
+  SIMILAR_DEADLINE_MS,
   SIMILAR_LIMIT,
   SIMILAR_THRESHOLD,
   SIMILAR_VECTOR_MIN_SCORE,
@@ -54,6 +55,20 @@ function extractHitNames(response: any): string[] {
 const NORI_ANALYZE_CACHE_LIMIT = 2000;
 // 깊은 페이지를 무한정 열어 주지 않는다. 건수도 여기서 막는다.
 const RESULT_WINDOW_LIMIT = 5000;
+// 검색어의 낱말마다 분석 요청과 절이 늘어난다. 공개 엔드포인트라 긴 글을 붙여 넣는 요청 하나가
+// 노드 한 대에 수백 번을 보내지 않게 막는다. 사람이 치는 검색어는 이 안에 든다.
+const MAX_QUERY_WORDS = 10;
+const MAX_QUERY_WORD_LENGTH = 100;
+
+function boundKeyword(raw: string | undefined): string {
+  return (raw ?? '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, MAX_QUERY_WORDS)
+    .map((word) => word.slice(0, MAX_QUERY_WORD_LENGTH))
+    .join(' ');
+}
 
 /** 확실한 조회 한 번의 결과. textQuery 는 비슷한 상품을 찾을 때 «이건 빼고» 로 다시 쓴다. */
 interface ConfidentPage {
@@ -268,7 +283,7 @@ export class ProductIndexService implements OnModuleInit {
     const size = query.size || 20;
     const from = (page - 1) * size;
     const sort = this.buildSort(query);
-    const keyword = query.q?.trim() ?? '';
+    const keyword = boundKeyword(query.q);
     const pagination = (total: number) => ({ page, size, total, totalPages: Math.ceil(total / size) });
 
     if (!keyword) {
@@ -287,12 +302,18 @@ export class ProductIndexService implements OnModuleInit {
       };
     }
 
+    // 기다리지 않는다 — 이번 검색은 지금 가진 사전으로 간다.
+    void this.spellCorrectionService.refreshIfStale().catch(() => undefined);
+
     let found = await this.searchConfident(index, query, keyword, sort, from, size);
     let usedKeyword = keyword;
     let rescuedBy: QueryRescuer | null = null;
 
-    if (found.total === 0 && query.correct !== false) {
-      const rescued = await this.rescue(index, query, keyword, sort, from, size);
+    const originalTotal = found.total;
+    // 한 화면도 못 채웠으면 고쳐 찾아 본다. 0건이면 처음 결과가 나온 말을 쓰고, 몇 건이라도 있으면
+    // 고친 말이 그 결과를 다 품으면서 더 많이 찾을 때만 바꾼다.
+    if (found.total < SIMILAR_THRESHOLD && query.correct !== false) {
+      const rescued = await this.rescue(index, query, keyword, found, sort, from, size);
       if (rescued) {
         found = rescued.page;
         usedKeyword = rescued.keyword;
@@ -305,7 +326,7 @@ export class ProductIndexService implements OnModuleInit {
       this.logger.log(`검색어 교정(${rescuedBy.name}): "${keyword}" → "${usedKeyword}" (${found.total}건)`);
     }
 
-    // 추측으로 고쳐 찾은 건수는 원래 검색어의 몫이 아니다 — 0 으로 남겨야 "바리깡" 이 소싱 후보에 남는다.
+    // 추측으로 고쳐 찾은 건수는 원래 검색어의 몫이 아니다 — 그래야 "바리깡" 이 소싱 후보에 남는다.
     const guessed = rescuedBy !== null && !rescuedBy.countsAsFound;
 
     return {
@@ -313,7 +334,8 @@ export class ProductIndexService implements OnModuleInit {
       pagination: pagination(found.total),
       resolution: rescuedBy?.name ?? 'original',
       ...(rescuedBy ? { correctedQuery: usedKeyword } : {}),
-      keywordMatchCount: guessed ? 0 : found.total,
+      // 추측으로 고쳤으면 원래 말이 찾은 건수(대개 0)를 남긴다.
+      keywordMatchCount: guessed ? originalTotal : found.total,
       ...(guessed ? { correctedMatchCount: found.total } : {}),
       ...(similarHits.length > 0 ? { similarItems: similarHits.map((hit) => this.toItem(hit)) } : {}),
     };
@@ -390,13 +412,19 @@ export class ProductIndexService implements OnModuleInit {
   }
 
   /**
-   * 확실한 결과가 0건일 때 순서대로 고쳐 찾는다. 처음 결과가 나온 제안을 쓰고, 끝까지 없으면 null —
-   * "닮은 말" 을 찾았다는 것만으로 화면에 다른 검색어를 띄우면 안 된다.
+   * 순서대로 고쳐 찾는다. 쓸 만한 제안이 끝까지 없으면 null — "닮은 말" 을 찾았다는 것만으로
+   * 화면에 다른 검색어를 띄우면 안 된다.
+   *
+   * 원래 말이 0건이면 처음 결과가 나온 제안을 쓴다. 원래 말이 몇 건이라도 찾았으면 더 엄격하다:
+   * 제안이 더 많이 찾고, 원래 결과를 하나도 빠뜨리지 않아야 한다. 상품 몇 개의 SEO 키워드 칸에 오타·영타가
+   * 적혀 있으면 그 말이 그 상품들에만 걸리는데("shahsem" 1건, "헨나" 1건), 그 상품들은 고친 말로도 나온다.
+   * 반대로 일부러 적어 둔 다른 이름("마잘")은 닮은 말("마찰")의 결과에 들어 있지 않다 — 그러면 건드리지 않는다.
    */
   private async rescue(
     index: string,
     query: ProductSearchQueryDto,
     keyword: string,
+    current: ConfidentPage,
     sort: any[],
     from: number,
     size: number,
@@ -404,12 +432,38 @@ export class ProductIndexService implements OnModuleInit {
     for (const rescuer of this.rescueOrder) {
       for (const candidate of rescuer.propose(keyword)) {
         const page = await this.searchConfident(index, query, candidate, sort, from, size);
-        if (page.total > 0) {
+        if (page.total <= current.total) {
+          continue;
+        }
+        if (current.total === 0 || (await this.covers(index, query, page, current))) {
           return { page, keyword: candidate, rescuer };
         }
       }
     }
     return null;
+  }
+
+  /** wider 의 결과가 narrower 의 결과를 하나도 빠뜨리지 않는가. */
+  private async covers(
+    index: string,
+    query: ProductSearchQueryDto,
+    wider: ConfidentPage,
+    narrower: ConfidentPage,
+  ): Promise<boolean> {
+    const response = await this.executeSearch({
+      index,
+      query: {
+        bool: {
+          must: [narrower.textQuery],
+          must_not: [wider.textQuery],
+          filter: this.buildFilterClauses(query),
+        },
+      },
+      sort: [],
+      from: 0,
+      size: 0,
+    });
+    return this.extractTotal(response.body.hits.total) === 0;
   }
 
   /**
@@ -428,11 +482,25 @@ export class ProductIndexService implements OnModuleInit {
     }
 
     const filter = this.buildFilterClauses(query);
-    const [typoHits, vectorHits] = await Promise.all([
+    const lookups = Promise.all([
       this.searchSimilarByTypo(index, keyword, filter, found.textQuery),
       this.searchSimilarByVector(index, keyword, filter, found.textQuery),
     ]);
 
+    // 임베딩 API 는 바깥 서비스다. 느려진 날 본 목록이 같이 느려지면 안 된다.
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), SIMILAR_DEADLINE_MS);
+    });
+    const settled = await Promise.race([lookups, deadline]);
+    clearTimeout(timer);
+
+    if (!settled) {
+      this.logger.warn(`비슷한 상품 조회가 ${SIMILAR_DEADLINE_MS}ms 를 넘겼다 — 본 목록만 쓴다: "${keyword}"`);
+      return [];
+    }
+
+    const [typoHits, vectorHits] = settled;
     return mergeSimilar(typoHits, vectorHits, new Set(found.hits.map((hit) => hit._id as string)));
   }
 

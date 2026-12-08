@@ -12,7 +12,12 @@ describe('buildTypoSimilarQuery', () => {
     expect(buildTypoSimilarQuery('  ')).toBeNull();
   });
 
-  it('2~4음절은 편집거리 1 만', () => {
+  it('2음절 검색어도 만들지 않는다 — "태그" 가 "택1" 상품으로 구획을 채운다', () => {
+    expect(buildTypoSimilarQuery('태그')).toBeNull();
+    expect(buildTypoSimilarQuery('젤 루')).toBeNull();
+  });
+
+  it('3~4음절은 편집거리 1 만', () => {
     const query = dsl(buildTypoSimilarQuery('테이프'));
     expect(query).toContain('"fuzziness":1');
     expect(query).not.toContain('"fuzziness":2');
@@ -31,7 +36,7 @@ describe('buildTypoSimilarQuery', () => {
   });
 
   it('검색어를 자모로 펴서 보낸다', () => {
-    expect(dsl(buildTypoSimilarQuery('테잎'))).toContain('ㅌㅔㅇㅣㅍ');
+    expect(dsl(buildTypoSimilarQuery('테이푸'))).toContain('ㅌㅔㅇㅣㅍㅜ');
   });
 });
 
