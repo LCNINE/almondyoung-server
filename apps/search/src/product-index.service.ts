@@ -303,6 +303,7 @@ export class ProductIndexService implements OnModuleInit {
     // 기다리지 않는다 — 이번 검색은 지금 가진 사전으로 간다.
     void this.spellCorrectionService.refreshIfStale().catch(() => undefined);
     void this.categoryNameIndexService.refreshIfStale().catch(() => undefined);
+    void this.searchDictionaryService.refreshIfStale().catch(() => undefined);
 
     let found = await this.searchConfident(index, query, keyword, sort, from, size);
     let usedKeyword = keyword;

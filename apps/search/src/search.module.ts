@@ -16,6 +16,7 @@ import { OpenSearchService } from './opensearch.service';
 import { EmbeddingService } from './embedding.service';
 import { ProductIndexService } from './product-index.service';
 import { SpellCorrectionService } from './spell-correction.service';
+import { SearchDictionaryRepository } from './dictionary/search-dictionary.repository';
 import { SearchDictionaryService } from './query/search-dictionary.service';
 import { CategoryNameIndexService } from './query/category-name-index.service';
 import { SearchService } from './search.service';
@@ -89,6 +90,7 @@ import { TenancyModule } from '@app/tenancy';
     EmbeddingService,
     ProductIndexService,
     SpellCorrectionService,
+    SearchDictionaryRepository,
     SearchDictionaryService,
     CategoryNameIndexService,
     SearchKeywordService,
