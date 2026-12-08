@@ -445,6 +445,81 @@ describe('OutboundPreparationTemplate', () => {
     expect(screen.getByText('누락 재발송 · 교환')).toBeTruthy();
   });
 
+  it('시작일보다 오래돼 빠진 상자를 알리고, 보기를 누르면 시작일을 풀어 검색한다', async () => {
+    mockSummary.beforeRangeCount = 2;
+
+    render(<OutboundPreparationTemplate />);
+
+    const notice = screen.getByText(/3개월보다 오래된 인쇄대기 상자가/);
+
+    expect(notice.textContent).toContain('2장 있어요.');
+
+    await userEvent.click(within(notice).getByRole('button', { name: '보기' }));
+
+    expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenLastCalledWith(
+      'w1',
+      true,
+      'always',
+      { orderedTo: DEFAULT_SEARCH.orderedTo, kind: 'general' }
+    );
+    expect(
+      screen.getByRole<HTMLInputElement>('radio', { name: '임의기간' }).checked
+    ).toBe(true);
+  });
+
+  it('판매처별 자세히 보기는 판매처마다 세 분류 장수와 합계를 펼친다', async () => {
+    mockSummary.channelCounts = [
+      { channel: 'medusa', ready: 5, partial: 2, unavailable: 1 },
+      { channel: 'coupang', ready: 1, partial: 0, unavailable: 0 },
+    ];
+
+    render(<OutboundPreparationTemplate />);
+
+    const toggle = screen.getByRole('button', { name: '판매처별 자세히 보기' });
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+    await userEvent.click(toggle);
+
+    const table = within(
+      screen.getByRole('table', { name: '판매처별 인쇄대기 송장 수' })
+    );
+
+    expect(
+      table
+        .getAllByRole('row')
+        .slice(1)
+        .map((element) => element.textContent)
+    ).toEqual(['자사몰5장2장1장8장', '쿠팡1장0장0장1장']);
+  });
+
+  it('일자별 현황의 장수를 누르면 그 하루 주문으로 검색한다', async () => {
+    mockSummary.dateCounts = [
+      { date: '2026-12-03', count: 1 },
+      { date: '2026-12-04', count: 2 },
+      { date: '2026-12-08', count: 6 },
+    ];
+
+    render(<OutboundPreparationTemplate />);
+
+    const section = within(
+      screen.getByRole('region', { name: '일자별 인쇄대기 송장 현황' })
+    );
+
+    expect(section.getAllByRole('row')).toHaveLength(3);
+
+    await userEvent.click(
+      section.getByRole('button', { name: '2026-12-04 주문 2장만 보기' })
+    );
+
+    expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenLastCalledWith(
+      'w1',
+      true,
+      'always',
+      { orderedFrom: '2026-12-04', orderedTo: '2026-12-04', kind: 'general' }
+    );
+  });
+
   it('상자 조회 권한이 없으면 안내를 보여 주고 summary 조회를 끈다', () => {
     mockShipmentReadAllowed = false;
 

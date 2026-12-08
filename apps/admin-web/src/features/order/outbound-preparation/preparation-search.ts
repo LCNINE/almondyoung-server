@@ -104,6 +104,15 @@ export function openSearch(form: PreparationSearchForm): PreparationSearchForm {
   };
 }
 
+// 시작일보다 오래돼 빠진 상자를 알릴 때의 앞말
+export function beforeRangeText(form: PreparationSearchForm): string {
+  const period = PREPARATION_PERIODS.find((entry) => entry.key === form.period);
+
+  return period && period.days !== null
+    ? `${period.label}보다 오래된`
+    : `${form.orderedFrom}보다 앞선`;
+}
+
 // 기간을 풀어 오래된 상자까지 본다
 export function withoutStart(
   form: PreparationSearchForm

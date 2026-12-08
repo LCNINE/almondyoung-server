@@ -1,4 +1,5 @@
 import {
+  beforeRangeText,
   defaultSearchForm,
   onlyDay,
   searchProblem,
@@ -79,5 +80,12 @@ describe('preparation search form', () => {
       period: 'custom',
       orderedFrom: '',
     });
+  });
+
+  it('names the hidden old boxes by the period, or by the start date for a custom range', () => {
+    expect(beforeRangeText(defaultSearchForm(now))).toBe('3개월보다 오래된');
+    expect(
+      beforeRangeText({ ...defaultSearchForm(now), period: 'custom' })
+    ).toBe('2026-09-10보다 앞선');
   });
 });

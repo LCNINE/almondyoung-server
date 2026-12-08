@@ -62,15 +62,22 @@ import { PrepareDialog } from '../components/prepare-dialog';
 import { SplitConfirmDialog } from '../components/split-confirm-dialog';
 import { SplitResultDialog } from '../components/split-result-dialog';
 import {
+  beforeRangeText,
   defaultSearchForm,
+  onlyDay,
   openSearch,
   PREPARATION_CHANNELS,
   PREPARATION_PERIODS,
   type PreparationSearchForm,
   searchProblem,
   toPreparationSearch,
+  withoutStart,
   withPeriod,
 } from '../preparation-search';
+import {
+  ChannelCountsTable,
+  DateCountsTable,
+} from '../components/count-tables';
 import { cn } from '@/lib/utils/ui';
 import { isUnfilteredPreparation } from '@/lib/services/orders/query-keys';
 import {
@@ -194,6 +201,7 @@ function PreparationWarehouse({
   const [form, setForm] = useState(() => defaultSearchForm());
   const [applied, setApplied] = useState(form);
   const [kind, setKind] = useState<PreparationKind>('general');
+  const [showChannels, setShowChannels] = useState(false);
   // 넘어온 상자를 찾는 동안에는 두 탭을 다 읽고, 찾으면 그 상자의 탭으로 옮긴다
   const search = target
     ? toPreparationSearch(applied)
@@ -821,15 +829,51 @@ function PreparationWarehouse({
                 </Link>
               </div>
               <TabsContent value={kind} className="space-y-3.5">
-                <p className="font-semibold">
-                  <span className="text-[#dc2626]">한진택배</span>{' '}
-                  {kind === 'apart' ? '별도인쇄건 송장 출력' : '송장 출력'}
-                  {kind === 'apart' && (
-                    <span className="ml-2 text-sm font-normal text-muted-foreground">
-                      추가 발송과 교환으로 생긴 상자예요.
-                    </span>
+                {(summary.data.beforeRangeCount ?? 0) > 0 && (
+                  <p
+                    role="status"
+                    className="flex flex-wrap items-center gap-2 border border-[#c9ced6] bg-[#f5f6f8] px-3 py-2 font-semibold"
+                  >
+                    {beforeRangeText(applied)} 인쇄대기 상자가{' '}
+                    {summary.data.beforeRangeCount}장 있어요.
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2.5 text-xs max-md:h-10"
+                      disabled={busy}
+                      onClick={() => runSearch(withoutStart(applied))}
+                    >
+                      보기
+                    </Button>
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-semibold">
+                    <span className="text-[#dc2626]">한진택배</span>{' '}
+                    {kind === 'apart' ? '별도인쇄건 송장 출력' : '송장 출력'}
+                    {kind === 'apart' && (
+                      <span className="ml-2 text-sm font-normal text-muted-foreground">
+                        추가 발송과 교환으로 생긴 상자예요.
+                      </span>
+                    )}
+                  </p>
+                  {summary.data.channelCounts && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2.5 text-xs max-md:h-10"
+                      aria-expanded={showChannels}
+                      onClick={() => setShowChannels(!showChannels)}
+                    >
+                      판매처별 자세히 보기
+                    </Button>
                   )}
-                </p>
+                </div>
+                {showChannels && summary.data.channelCounts && (
+                  <ChannelCountsTable counts={summary.data.channelCounts} />
+                )}
                 <BucketTable
                   key={JSON.stringify(search)}
                   kind={kind}
@@ -859,6 +903,13 @@ function PreparationWarehouse({
                     onMerge={setSheetShipmentId}
                     canPrepare={canPrepare}
                     onPrepareSeparately={() => prepare('mergeable')}
+                  />
+                )}
+                {summary.data.dateCounts && (
+                  <DateCountsTable
+                    counts={summary.data.dateCounts}
+                    disabled={busy}
+                    onPick={(date) => runSearch(onlyDay(applied, date))}
                   />
                 )}
               </TabsContent>
