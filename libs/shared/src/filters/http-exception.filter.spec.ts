@@ -335,3 +335,32 @@ describe('domain exception details', () => {
     expect(renderDomain(new NotFoundError('없습니다')).body).not.toHaveProperty('details');
   });
 });
+
+describe('멱등 키는 오류 응답에 싣지 않는다', () => {
+  it.each(['FULFILLMENT_IDEMPOTENCY_MISMATCH', 'FULFILLMENT_COMMAND_IN_PROGRESS'])('%s', (code) => {
+    let body: unknown;
+    const reply = {
+      status: () => reply,
+      send: (value: unknown) => {
+        body = value;
+      },
+    };
+    const host = {
+      switchToHttp: () => ({ getResponse: () => reply, getRequest: () => ({ method: 'POST', url: '/' }) }),
+    } as ArgumentsHost;
+
+    new GlobalExceptionFilter().catch(
+      new ConflictException({
+        code,
+        commandType: 'shipment.waybill.issue',
+        idempotencyKey: 'key-must-not-leak',
+        operationId: null,
+      }),
+      host,
+    );
+
+    expect(body).toMatchObject({ code, error: code });
+    expect(body).not.toHaveProperty('idempotencyKey');
+    expect(JSON.stringify(body)).not.toContain('key-must-not-leak');
+  });
+});
