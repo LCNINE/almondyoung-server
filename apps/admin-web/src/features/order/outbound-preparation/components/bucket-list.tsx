@@ -33,6 +33,7 @@ import {
 } from '@/lib/services/orders';
 import type { PreparationBucketDto } from '@/lib/types/dto/fulfillment';
 import {
+  APART_REASON_LABELS,
   batchReturnNextStep,
   batchReturnText,
   bulkSelectableShipments,
@@ -246,6 +247,13 @@ export function BucketList({
                         3PL · {shipment.owner.name}
                       </span>
                     )}
+                    {shipment.apartReasons?.length ? (
+                      <span className="mt-1 block w-fit rounded bg-muted px-1.5 py-0.5 text-xs font-semibold text-foreground">
+                        {shipment.apartReasons
+                          .map((reason) => APART_REASON_LABELS[reason])
+                          .join(' · ')}
+                      </span>
+                    ) : null}
                     {shipment.split && (
                       <span className="block text-xs font-medium text-foreground">
                         {splitShareText(shipment.split)}

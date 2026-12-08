@@ -1218,8 +1218,18 @@ export interface NeedsInfoSku {
   code: string;
 }
 
+// 별도인쇄건이 된 까닭. 추가 발송(누락·파손 재발송, 샘플, 서비스)과 교환
+export type ApartReason =
+  | 'missing'
+  | 'damaged'
+  | 'sample'
+  | 'service'
+  | 'exchange';
+
 export interface PreparationShipmentDto {
   shipmentId: string;
+  // 고객 주문 상자는 빈 배열이다. 옛 core 응답엔 없다
+  apartReasons?: ApartReason[];
   stockHold?: StockHoldView;
   orderNos: string[];
   // 상자에 든 판매 주문 수. 옛 core 응답엔 없다

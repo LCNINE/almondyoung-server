@@ -1,4 +1,5 @@
 import type {
+  ApartReason,
   OutboundPreparationSummary,
   PlannedShipment,
   PreparationBatchReturn,
@@ -210,6 +211,14 @@ export function recallNextStep(
     ? `상자 상세에서 받는 분 주소를 고쳤는지 확인한 뒤 — ${step}`
     : step;
 }
+
+export const APART_REASON_LABELS: Record<ApartReason, string> = {
+  missing: '누락 재발송',
+  damaged: '파손 재발송',
+  sample: '샘플',
+  service: '서비스',
+  exchange: '교환',
+};
 
 export function plannedOrderText(
   shipment: Pick<PlannedShipment, 'shipmentId' | 'orderNos'>

@@ -9,7 +9,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import type { OutboundPreparationSummary } from '@/lib/types/dto/fulfillment';
-import { plannedOrderText } from '../preparation-model';
+import { APART_REASON_LABELS, plannedOrderText } from '../preparation-model';
 import { BUCKET_LABELS } from './bucket-table';
 import { OrderAgeCell, useNow } from './bucket-list';
 
@@ -60,6 +60,13 @@ export function AllBoxesList({
                 </TableCell>
                 <TableCell className="tabular-nums">
                   {plannedOrderText(shipment)}
+                  {shipment.apartReasons?.length ? (
+                    <span className="mt-1 block w-fit rounded bg-muted px-1.5 py-0.5 text-xs font-semibold text-foreground">
+                      {shipment.apartReasons
+                        .map((reason) => APART_REASON_LABELS[reason])
+                        .join(' · ')}
+                    </span>
+                  ) : null}
                 </TableCell>
                 <TableCell className="whitespace-nowrap tabular-nums">
                   <OrderAgeCell orderedAt={shipment.orderedAt} now={now} />

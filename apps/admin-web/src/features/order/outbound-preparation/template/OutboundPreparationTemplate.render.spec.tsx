@@ -26,7 +26,10 @@ import { subDays } from 'date-fns';
 import { toLocalDateString } from '@/lib/utils/date';
 import { defaultSearchForm, toPreparationSearch } from '../preparation-search';
 
-const DEFAULT_SEARCH = toPreparationSearch(defaultSearchForm());
+const DEFAULT_SEARCH = {
+  ...toPreparationSearch(defaultSearchForm()),
+  kind: 'general',
+};
 
 const mockRun = jest.fn<
   Promise<PreparationProgress>,
@@ -356,6 +359,7 @@ describe('OutboundPreparationTemplate', () => {
         orderedTo: toLocalDateString(new Date()),
         channels: ['coupang'],
         holders: ['h1'],
+        kind: 'general',
       }
     );
   });
@@ -398,6 +402,47 @@ describe('OutboundPreparationTemplate', () => {
     expect(list.getAllByText('부분출고')).toHaveLength(33);
     expect(list.queryByRole('checkbox')).toBeNull();
     expect(list.queryByRole('button')).toBeNull();
+  });
+
+  it('별도인쇄건 탭은 장수를 달고, 누르면 그 상자만 읽어 송장 출력 대상 줄만 보인다', async () => {
+    mockSummary.kindCounts = { general: 68, apart: 3 };
+
+    render(<OutboundPreparationTemplate />);
+
+    const apartTab = screen.getByRole('tab', { name: '별도인쇄건 3' });
+
+    expect(apartTab.getAttribute('aria-selected')).toBe('false');
+    expect(screen.getByText('합칠 주문 있음')).toBeTruthy();
+
+    await userEvent.click(apartTab);
+
+    expect(apartTab.getAttribute('aria-selected')).toBe('true');
+    expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenLastCalledWith(
+      'w1',
+      true,
+      'always',
+      { ...DEFAULT_SEARCH, kind: 'apart' }
+    );
+    expect(screen.queryByText('합칠 주문 있음')).toBeNull();
+    expect(screen.queryByText('미할당(미매칭)')).toBeNull();
+    expect(
+      row('완전출고').getByRole('button', { name: '송장 발급' })
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: '차수별 송장내역' }).getAttribute('href')
+    ).toBe('/order/outbound-batches');
+  });
+
+  it('별도인쇄건 상자는 목록에서 사유를 보인다', async () => {
+    mockSummary.buckets[0].shipments[0].apartReasons = ['missing', 'exchange'];
+
+    render(<OutboundPreparationTemplate />);
+
+    await userEvent.click(
+      row('완전출고').getByRole('button', { name: '내역보기' })
+    );
+
+    expect(screen.getByText('누락 재발송 · 교환')).toBeTruthy();
   });
 
   it('상자 조회 권한이 없으면 안내를 보여 주고 summary 조회를 끈다', () => {
@@ -1640,6 +1685,53 @@ describe('합포장 결과에서 넘어온 상자', () => {
     expect(checkedRows()).toHaveLength(1);
   });
 
+  it('넘어온 상자가 별도인쇄건이면 별도인쇄건 탭으로 옮겨 연다', async () => {
+    mockSummary.buckets[0].shipments[0].apartReasons = ['sample'];
+    mockParams = new URLSearchParams({
+      prepare: mockSummary.buckets[0].shipments[0].shipmentId,
+    });
+
+    render(<OutboundPreparationTemplate />);
+
+    expect(await screen.findByText(/송장을 발급할까요/)).toBeTruthy();
+    expect(
+      // 확인 창이 열려 뒤 화면은 접근성 트리에서 숨는다
+      screen
+        .getByRole('tab', { name: '별도인쇄건', hidden: true })
+        .getAttribute('aria-selected')
+    ).toBe('true');
+    expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenLastCalledWith(
+      'w1',
+      true,
+      'always',
+      { ...DEFAULT_SEARCH, kind: 'apart' }
+    );
+  });
+
+  it('넘어온 별도인쇄건 상자가 확인이 필요한 상자면 그 줄이 있는 일반건 탭에 둔다', async () => {
+    const resume = mockSummary.buckets.find(
+      ({ bucket }) => bucket === 'resume'
+    );
+
+    if (!resume) {
+      throw new Error('Missing resume bucket');
+    }
+
+    resume.shipments[0].apartReasons = ['damaged'];
+    mockParams = new URLSearchParams({
+      prepare: resume.shipments[0].shipmentId,
+    });
+
+    render(<OutboundPreparationTemplate />);
+
+    expect(await screen.findByText(/송장을 발급할까요/)).toBeTruthy();
+    expect(
+      screen
+        .getByRole('tab', { name: '일반건', hidden: true })
+        .getAttribute('aria-selected')
+    ).toBe('true');
+  });
+
   it('목록에 없는 상자면 검색 조건을 풀어 다시 찾고, 그래도 없으면 찾지 못했다고 알리고 아무것도 열지 않는다', async () => {
     mockParams = new URLSearchParams({ prepare: 'gone' });
     render(<OutboundPreparationTemplate />);
@@ -1647,7 +1739,8 @@ describe('합포장 결과에서 넘어온 상자', () => {
     expect(
       await screen.findByText(/송장 출력 목록에서 이 상자를 찾지 못했습니다/)
     ).toBeTruthy();
-    expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenLastCalledWith(
+    // 넘어온 상자를 찾는 동안은 탭 조건도 풀고 두 탭을 다 읽는다
+    expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenCalledWith(
       'w1',
       true,
       'always',
@@ -1698,11 +1791,12 @@ describe('합포장 결과에서 넘어온 상자', () => {
 
       const { rerender } = render(<OutboundPreparationTemplate />);
 
+      // 넘어온 상자를 찾는 동안은 두 탭을 다 읽는다
       expect(useOutboundPreparationSummary).toHaveBeenCalledWith(
         'w1',
         true,
         'always',
-        DEFAULT_SEARCH
+        toPreparationSearch(defaultSearchForm())
       );
       expect(screen.queryByText(/찾지 못했어요/)).toBeNull();
 

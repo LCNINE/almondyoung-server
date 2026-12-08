@@ -11,6 +11,7 @@ import {
 import type {
   OutboundPreparationSearch,
   OutboundPreparationSummary,
+  PreparationKind,
   PreparationBucket,
 } from '@/lib/types/dto/fulfillment';
 import { cn } from '@/lib/utils/ui';
@@ -52,6 +53,17 @@ const ROW_LABELS: Record<RowKey, string> = {
   matching: '미할당(미매칭)',
 };
 
+function sectionsOf(kind: PreparationKind) {
+  if (kind === 'general') {
+    return SECTIONS;
+  }
+
+  return SECTIONS.slice(0, 2).map((section) => ({
+    ...section,
+    rows: section.rows.filter((key) => key !== 'matching'),
+  }));
+}
+
 const CELL =
   'border-r border-[#e6e8ec] px-2.5 py-1.5 align-middle last:border-r-0 max-md:border-r-0 max-md:p-0';
 
@@ -66,6 +78,7 @@ export function BucketTable({
   onPrepare,
   onSplit,
   search = {},
+  kind = 'general',
 }: {
   summary: OutboundPreparationSummary;
   busy: boolean;
@@ -75,6 +88,8 @@ export function BucketTable({
   onPrepare: (bucket: 'ready' | 'resume') => void;
   onSplit: () => void;
   search?: OutboundPreparationSearch;
+  // 별도인쇄건은 송장 출력 대상만 보인다. 확인이 필요한 상자는 일반건 탭에서 한꺼번에 본다
+  kind?: PreparationKind;
 }) {
   const loadMore = useLoadMoreOutboundPreparation(summary.warehouseId, search);
   const printBuckets = summary.buckets.filter((entry) =>
@@ -101,7 +116,7 @@ export function BucketTable({
             ))}
           </tr>
         </thead>
-        {SECTIONS.map((section) => (
+        {sectionsOf(kind).map((section) => (
           <tbody key={section.title} className="not-last:border-b max-md:block">
             <tr className="border-b border-[#c9ced6] max-md:block">
               <td

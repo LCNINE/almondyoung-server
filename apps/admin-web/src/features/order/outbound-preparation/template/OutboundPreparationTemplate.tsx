@@ -33,6 +33,7 @@ import {
 } from '@/lib/services/orders';
 import type {
   PreparationBucket,
+  PreparationKind,
   PreparationShipmentDto,
 } from '@/lib/types/dto/fulfillment';
 import {
@@ -54,6 +55,8 @@ import {
   type PreparationView,
 } from '../components/bucket-table';
 import { AllBoxesList } from '../components/all-boxes-list';
+import Link from 'next/link';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { BucketList } from '../components/bucket-list';
 import { PrepareDialog } from '../components/prepare-dialog';
 import { SplitConfirmDialog } from '../components/split-confirm-dialog';
@@ -74,6 +77,17 @@ import {
   retryTransientBulk,
   type PreparationInput,
 } from '@/lib/services/orders/outbound-preparation-runner';
+
+const PRINT_VIEWS: ReadonlySet<PreparationBucket> = new Set([
+  'ready',
+  'partial',
+  'unavailable',
+]);
+
+const PREPARATION_TABS: { kind: PreparationKind; label: string }[] = [
+  { kind: 'general', label: '일반건' },
+  { kind: 'apart', label: '별도인쇄건' },
+];
 
 // 셀렉트는 빈 값을 못 가지므로 전체를 이 값으로 둔다
 const ALL = '__all__';
@@ -175,10 +189,15 @@ function PreparationWarehouse({
   const shipmentRead = useCan(['fulfillment.shipment.read']);
   const canRead = shipmentRead.status === 'ready' && shipmentRead.allowed;
 
+  const [target, setTarget] = useState(initialTarget);
   // 입력칸은 검색을 눌러야 내역에 걸린다
   const [form, setForm] = useState(() => defaultSearchForm());
   const [applied, setApplied] = useState(form);
-  const search = toPreparationSearch(applied);
+  const [kind, setKind] = useState<PreparationKind>('general');
+  // 넘어온 상자를 찾는 동안에는 두 탭을 다 읽고, 찾으면 그 상자의 탭으로 옮긴다
+  const search = target
+    ? toPreparationSearch(applied)
+    : { ...toPreparationSearch(applied), kind };
   const problem = searchProblem(form);
   const summary = useOutboundPreparationSummary(
     warehouseId,
@@ -199,7 +218,6 @@ function PreparationWarehouse({
     Partial<Record<PreparationBucket, string[]>>
   >({});
   const [sheetShipmentId, setSheetShipmentId] = useState('');
-  const [target, setTarget] = useState(initialTarget);
   const [targetNotice, setTargetNotice] = useState<string | null>(null);
   const holderOptions = summary.data?.holders ?? [];
 
@@ -276,6 +294,12 @@ function PreparationWarehouse({
     }
 
     if (found.kind !== 'missing') {
+      // 확인이 필요한 상자는 일반건 탭에만 줄이 있다
+      setKind(
+        found.shipment.apartReasons?.length && PRINT_VIEWS.has(found.bucket)
+          ? 'apart'
+          : 'general'
+      );
       setActiveBucket(found.bucket);
       setSelections((previous) => ({
         ...previous,
@@ -750,33 +774,95 @@ function PreparationWarehouse({
               </p>
             ) : null}
             <DirectDeliveryAwaitingLine warehouseId={warehouseId} />
-            <BucketTable
-              summary={summary.data}
-              busy={busy}
-              canPrepare={canPrepare}
-              selectedCount={(key) => selectedIds(key).length}
-              onView={(key) => {
-                setTargetNotice(null);
-                setActiveBucket(key);
+            <Tabs
+              value={kind}
+              onValueChange={(value) => {
+                const tab = PREPARATION_TABS.find(
+                  (entry) => entry.kind === value
+                );
+
+                if (!tab) {
+                  return;
+                }
+
+                setKind(tab.kind);
+                setActiveBucket(null);
+                setSelections({});
               }}
-              onPrepare={prepare}
-              onSplit={() => setConfirmingSplit(selectedIds('partial'))}
-              search={search}
-            />
-            {activeBucket === 'all' && <AllBoxesList summary={summary.data} />}
-            {bucket && (
-              <BucketList
-                bucket={bucket}
-                warehouseId={warehouseId}
-                selectedIds={selectedIds(bucket.bucket)}
-                busy={busy}
-                onToggle={toggle}
-                onToggleAll={toggleAll}
-                onMerge={setSheetShipmentId}
-                canPrepare={canPrepare}
-                onPrepareSeparately={() => prepare('mergeable')}
-              />
-            )}
+              className="gap-3.5"
+            >
+              <div className="flex flex-wrap items-end border-b border-[#c9ced6]">
+                <TabsList
+                  aria-label="송장 출력 대상"
+                  className="h-auto rounded-none bg-transparent p-0"
+                >
+                  {PREPARATION_TABS.map((tab) => (
+                    <TabsTrigger
+                      key={tab.kind}
+                      value={tab.kind}
+                      disabled={busy}
+                      className="-mb-px h-10 flex-none rounded-none border border-transparent px-6 font-normal text-[#3f3f46] shadow-none data-[state=active]:border-primary data-[state=active]:border-b-white data-[state=active]:font-semibold data-[state=active]:text-primary data-[state=active]:shadow-none max-md:px-4"
+                    >
+                      {tab.label}
+                      {tab.kind === 'apart' &&
+                        (summary.data.kindCounts?.apart ?? 0) > 0 && (
+                          <b className="text-[#dc2626]">
+                            {summary.data.kindCounts?.apart}
+                          </b>
+                        )}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                <Link
+                  href="/order/outbound-batches"
+                  className="-mb-px inline-flex h-10 items-center border border-transparent px-6 text-sm text-[#3f3f46] hover:text-primary max-md:px-4"
+                >
+                  차수별 송장내역
+                </Link>
+              </div>
+              <TabsContent value={kind} className="space-y-3.5">
+                <p className="font-semibold">
+                  <span className="text-[#dc2626]">한진택배</span>{' '}
+                  {kind === 'apart' ? '별도인쇄건 송장 출력' : '송장 출력'}
+                  {kind === 'apart' && (
+                    <span className="ml-2 text-sm font-normal text-muted-foreground">
+                      추가 발송과 교환으로 생긴 상자예요.
+                    </span>
+                  )}
+                </p>
+                <BucketTable
+                  key={JSON.stringify(search)}
+                  kind={kind}
+                  summary={summary.data}
+                  busy={busy}
+                  canPrepare={canPrepare}
+                  selectedCount={(key) => selectedIds(key).length}
+                  onView={(key) => {
+                    setTargetNotice(null);
+                    setActiveBucket(key);
+                  }}
+                  onPrepare={prepare}
+                  onSplit={() => setConfirmingSplit(selectedIds('partial'))}
+                  search={search}
+                />
+                {activeBucket === 'all' && (
+                  <AllBoxesList summary={summary.data} />
+                )}
+                {bucket && (
+                  <BucketList
+                    bucket={bucket}
+                    warehouseId={warehouseId}
+                    selectedIds={selectedIds(bucket.bucket)}
+                    busy={busy}
+                    onToggle={toggle}
+                    onToggleAll={toggleAll}
+                    onMerge={setSheetShipmentId}
+                    canPrepare={canPrepare}
+                    onPrepareSeparately={() => prepare('mergeable')}
+                  />
+                )}
+              </TabsContent>
+            </Tabs>
           </>
         )
       )}
