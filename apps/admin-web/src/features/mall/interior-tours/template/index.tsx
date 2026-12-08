@@ -9,7 +9,7 @@ export default function InteriorToursTemplate() {
     <Container>
       <Header
         title="인테리어"
-        subtitle="스토어프론트 인테리어 메뉴에 보이는 매장 사진과 3D 모델을 관리합니다."
+        subtitle="스토어프론트 인테리어 메뉴에 보이는 매장 사진과 투어 사이트를 관리합니다."
       />
       <ToursTable />
     </Container>

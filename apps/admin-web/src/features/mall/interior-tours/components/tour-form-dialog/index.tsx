@@ -418,7 +418,7 @@ function TourForm({
             </div>
             <div className="flex flex-1 items-center justify-center text-xs text-zinc-400">
               {has3d
-                ? '상세 화면 3D 뷰어'
+                ? '상세 화면 투어 사이트'
                 : photoFileIds.length > 0
                   ? '상세 화면 사진 넘겨 보기'
                   : '사진을 올리면 여기 보입니다'}
