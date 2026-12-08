@@ -16,6 +16,7 @@ import { TossApiClient } from '../toss/toss-api.client';
 import { isTossRefundRetryable } from '../toss/toss-refund-errors';
 import { TossKey, tossKeyOf } from '../toss/toss-widget-mode';
 import { depositWindowHours } from '../../payment-intents/deposit-window';
+import { buyerEmail, buyerPhone, customerName, orderName } from '../../payment-intents/intent-metadata';
 
 @Injectable()
 export class BankTransferPaymentProvider implements PaymentProvider {
@@ -90,18 +91,17 @@ export class BankTransferPaymentProvider implements PaymentProvider {
     // 새 상점의 API 개별 연동 키가 있으면 위젯 결제와 같은 상점으로 발급한다. 위젯 키로는 이 API 가 NOT_FOUND_MERCHANT 다.
     // 취소·환불·웹훅은 nextAction.checkoutMode 로 같은 키를 고른다.
     const tossKey: TossKey = process.env.TOSS_DIRECT_SECRET_KEY ? 'DIRECT' : 'LEGACY';
-    const meta = params.metadata ?? {};
     const orderId = params.chargeId.replace(/-/g, '');
     const result = await this.tossApi.issueVirtualAccount(
       {
         amount: params.amount,
         orderId,
-        orderName: (meta.orderName as string) ?? '무통장입금',
-        customerName: (meta.customerName as string) ?? '주문자',
+        orderName: orderName(params.metadata) ?? '무통장입금',
+        customerName: customerName(params.metadata) ?? '주문자',
         bank,
         validHours: depositWindowHours(),
-        ...(meta.customerEmail ? { customerEmail: meta.customerEmail as string } : {}),
-        ...(meta.customerMobilePhone ? { customerMobilePhone: meta.customerMobilePhone as string } : {}),
+        ...(buyerEmail(params.metadata) ? { customerEmail: buyerEmail(params.metadata) } : {}),
+        ...(buyerPhone(params.metadata) ? { customerMobilePhone: buyerPhone(params.metadata) } : {}),
       },
       tossKey,
     );

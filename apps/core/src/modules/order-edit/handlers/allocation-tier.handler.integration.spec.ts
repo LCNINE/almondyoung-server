@@ -16,6 +16,7 @@ import { wireOrderEdit } from '../__support__/order-edit-wiring';
 import { OrderEditPreviewStaleError, OrderEditRefusedError } from '../order-edit.errors';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
 import { AllocationTierEditHandler } from './allocation-tier.handler';
+import { resendOutcome } from '../__support__/resend-outcome';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -162,6 +163,18 @@ describeIfDb('AllocationTierEditHandler', () => {
           relationName: 'applied_by',
         }),
       ]);
+
+      // 응답을 잃고 새 키로 같은 본문·같은 토큰을 다시 보내도 두 번 적용되지 않는다
+      expect(
+        await resendOutcome(() =>
+          manager.apply(
+            { salesOrderId: b.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+            `k-resend-${randomUUID()}`,
+            MASTER,
+            tx,
+          ),
+        ),
+      ).toBe('ORDER_EDIT_NOTHING_TO_CHANGE');
     });
   });
 

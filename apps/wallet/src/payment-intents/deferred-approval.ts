@@ -17,9 +17,6 @@ import { Charge } from '../types';
  * 채로 actionExpiresAt 이 지나면 TossActionExpirationJob 이 charge 를 CANCELED 로 회수하고,
  * PG 쪽 미승인 결제는 자동 만료된다 — 역시 돈이 빠지지 않는 안전한 방향이다.
  */
-export const DEFERRED_APPROVAL_METADATA_KEY = 'approvalMode';
-export const DEFERRED_APPROVAL_METADATA_VALUE = 'DEFERRED';
-
 export interface StagedApproval {
   provider: 'TOSS';
   paymentType?: 'NORMAL' | 'BRANDPAY';
@@ -30,11 +27,6 @@ export interface StagedApproval {
   orderId: string;
   amount: number;
   stagedAt: string;
-}
-
-/** intent.metadata 가 지연 승인 모드를 요구하는지 판정한다. */
-export function isDeferredApprovalIntent(metadata: Record<string, unknown> | null | undefined): boolean {
-  return metadata?.[DEFERRED_APPROVAL_METADATA_KEY] === DEFERRED_APPROVAL_METADATA_VALUE;
 }
 
 /** charge.responsePayload 에 적재된 승인 파라미터를 읽는다. 없거나 형식이 깨졌으면 null. */

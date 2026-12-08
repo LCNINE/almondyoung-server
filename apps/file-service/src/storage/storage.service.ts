@@ -12,6 +12,7 @@ import {
   HeadObjectRequest,
   HeadObjectResult,
   SetPublicCacheControlRequest,
+  ReadRequest,
 } from './storage-provider.interface';
 import type { RequestTenantId } from '../tenancy/request-tenant';
 
@@ -34,6 +35,10 @@ export class StorageService {
 
   async delete(tenant: RequestTenantId, request: Unlocated<DeleteRequest>): Promise<void> {
     return this.registry.getActive().delete.delete(this.located(tenant, request));
+  }
+
+  async read(tenant: RequestTenantId, request: Unlocated<ReadRequest>): Promise<Buffer> {
+    return this.registry.getActive().read.read(this.located(tenant, request));
   }
 
   async getSignedUrl(tenant: RequestTenantId, request: Unlocated<SignedUrlRequest>): Promise<SignedUrlResult> {

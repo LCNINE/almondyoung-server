@@ -137,7 +137,7 @@ describe('WithdrawBoxScreen', () => {
     expect(await screen.findByText('되돌림 적치 화면')).toBeInTheDocument();
   });
 
-  it('주문이 취소돼 빠진 상자는 다시 준비한다고 하지 않는다', async () => {
+  it('취소되어 빠진 상자는 주문 전체 취소로 단정하지 않는다', async () => {
     const { user } = mount({
       prefs: warehousePrefs(),
       request: async () => ({ removedQty: 1, exited: true, exitTo: 'canceled', removals: [] }),
@@ -145,7 +145,8 @@ describe('WithdrawBoxScreen', () => {
 
     await screen.findByText('[A-01] 볼펜');
     await user.click(screen.getByRole('button', { name: '스캔:880' }));
-    expect(await screen.findByText(/이 상자의 주문은 취소됐어요/)).toBeInTheDocument();
+    expect(await screen.findByText(/이 상자는 취소되어 다시 보내지 않아요/)).toBeInTheDocument();
+    expect(screen.getByText(/주문 전체 취소·환불과 다른 상자의 출고 상태는/)).toBeInTheDocument();
     expect(screen.queryByText(/다시 준비해요/)).toBeNull();
   });
 

@@ -7,9 +7,9 @@ export class InteriorTourResponseDto {
   @ApiProperty() categoryId: string;
   @ApiProperty() categoryName: string;
   @ApiProperty({ type: [String] }) photoFileIds: string[];
-  @ApiProperty({ nullable: true, type: String }) modelFileId: string | null;
-  @ApiProperty({ nullable: true, type: String }) modelFileName: string | null;
-  @ApiProperty({ nullable: true, type: Number }) modelSizeBytes: number | null;
+  @ApiProperty({ nullable: true, type: String }) siteUrl: string | null;
+  @ApiProperty({ nullable: true, type: String }) siteFileName: string | null;
+  @ApiProperty({ nullable: true, type: Number }) siteSizeBytes: number | null;
   @ApiProperty({ nullable: true, type: String }) contactId: string | null;
   @ApiProperty({ nullable: true, type: String }) contactName: string | null;
   @ApiProperty({ nullable: true, type: String }) contactPhone: string | null;

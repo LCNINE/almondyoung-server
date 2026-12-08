@@ -25,6 +25,7 @@ import { GatewayEventType, buildRefundEventPayload } from '../messaging/gateway-
 import { CreateRefundDto } from './dto';
 import { splitRefundOverRemaining } from './refund-plan';
 import { ledgerLegChargeId } from '../charges/ledger-leg';
+import { customerName, intentType, isMembershipFee, notifyEmail, orderName } from '../payment-intents/intent-metadata';
 
 /**
  * 이 결제수단을 wallet 이 자동으로 환불할 수 있는가 — provider 기술자에 'refund' capability 가 있는가.
@@ -989,13 +990,16 @@ export class RefundsService {
       .from(paymentIntents)
       .where(eq(paymentIntents.id, intentId))
       .limit(1);
-    const m = rows[0]?.metadata ?? {};
-    const email = m.email ?? m.customerEmail;
+    const metadata = rows[0]?.metadata;
+    const email = notifyEmail(metadata);
+    const name = customerName(metadata);
+    const order = orderName(metadata);
+    const type = intentType(metadata);
     return {
-      ...(typeof email === 'string' && email.includes('@') ? { email } : {}),
-      ...(typeof m.customerName === 'string' ? { customerName: m.customerName } : {}),
-      ...(typeof m.orderName === 'string' ? { orderName: m.orderName } : {}),
-      ...(typeof m.type === 'string' ? { intentType: m.type } : {}),
+      ...(email !== undefined ? { email } : {}),
+      ...(name !== undefined ? { customerName: name } : {}),
+      ...(order !== undefined ? { orderName: order } : {}),
+      ...(type !== undefined ? { intentType: type } : {}),
       ...(rows[0]?.purpose ? { purpose: rows[0].purpose } : {}),
     };
   }
@@ -1021,7 +1025,7 @@ export class RefundsService {
       .from(paymentIntents)
       .where(eq(paymentIntents.id, intentId))
       .limit(1);
-    if (rows[0]?.metadata?.type === 'MEMBERSHIP_FEE') {
+    if (isMembershipFee(rows[0]?.metadata)) {
       throw new BadRequestException(
         refundRefusal('MEMBERSHIP_REFUND_NOT_ALLOWED', '멤버십 결제는 환불할 수 없습니다.'),
       );

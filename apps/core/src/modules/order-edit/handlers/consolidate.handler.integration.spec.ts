@@ -22,6 +22,7 @@ import { wireOrderEdit } from '../__support__/order-edit-wiring';
 import { OrderEditPreviewStaleError } from '../order-edit.errors';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
 import { ConsolidateEditHandler } from './consolidate.handler';
+import { resendOutcome } from '../__support__/resend-outcome';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -116,6 +117,18 @@ describeIfDb('ConsolidateEditHandler', () => {
       expect(deltaA.operationStatus).toBe('completed');
       expect(deltaA.targetShipmentId).toEqual(expect.any(String));
       expect((rowsB[0].deltas as unknown[])[0]).toEqual((rowsA[0].deltas as unknown[])[0]);
+
+      // 응답을 잃고 새 키로 같은 본문·같은 토큰을 다시 보내도 두 번 적용되지 않는다
+      expect(
+        await resendOutcome(() =>
+          manager.apply(
+            { salesOrderId: a.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+            `k-resend-${randomUUID()}`,
+            ACTOR,
+            tx,
+          ),
+        ),
+      ).toBe('ORDER_EDIT_BOX_NOT_DRAFT');
     });
   });
 

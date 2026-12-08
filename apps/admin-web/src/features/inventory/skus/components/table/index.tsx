@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { DataTable } from '@/components/data-table';
 import { useDataTable } from '@/hooks/use-data-table';
 import { useSkusTableColumns } from '@/hooks/table/columns/use-skus-table-columns';
@@ -27,6 +27,7 @@ import {
   offPageSelectionText,
   selectionScope,
 } from '../../../labels/lib/selection-scope';
+import { focusSearchOnClose } from '../../../labels/lib/search-focus';
 import { Button } from '@/components/ui/button';
 import {
   SKU_SEARCH_IGNORED_MESSAGE,
@@ -49,6 +50,7 @@ export function SkusTable() {
   const [deleteRow, setDeleteRow] = useState<SkuResponseDto | null>(null);
   const [bulkGroupOpen, setBulkGroupOpen] = useState(false);
   const [labelOpen, setLabelOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const handleEdit = useCallback((row: SkuResponseDto) => setEditRow(row), []);
   const handleChangeGroup = useCallback(
@@ -153,6 +155,7 @@ export function SkusTable() {
         search
         searchPlaceholder="SKU명·SKU 코드·바코드 검색"
         searchSubmitOnEnter
+        searchInputRef={searchInputRef}
         noRecords={{
           message: searchIgnored
             ? SKU_SEARCH_IGNORED_MESSAGE
@@ -198,6 +201,7 @@ export function SkusTable() {
         }))}
         open={labelOpen}
         onOpenChange={setLabelOpen}
+        onCloseAutoFocus={focusSearchOnClose(searchInputRef)}
       />
 
       <BulkAddToGroupDialog

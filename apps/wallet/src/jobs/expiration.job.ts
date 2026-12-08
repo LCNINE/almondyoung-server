@@ -5,11 +5,8 @@ import { and, eq, inArray, lte, sql } from 'drizzle-orm';
 import { WalletSchema, paymentIntents } from '../schema';
 import { StateTransitionService } from '../domain/state-transition/state-transition.service';
 import { ChargeReleaseService } from '../payment-intents/charge-release.service';
-import {
-  GatewayEventType,
-  buildPaymentIntentEventPayload,
-  subscriberExtraFromMetadata,
-} from '../messaging/gateway-event.builder';
+import { GatewayEventType, buildPaymentIntentEventPayload } from '../messaging/gateway-event.builder';
+import { subscriberRouting } from '../payment-intents/intent-metadata';
 
 const DEFAULT_EXPIRATION_CRON = '*/10 * * * *';
 const DEFAULT_EXPIRATION_BATCH_SIZE = 100;
@@ -100,7 +97,7 @@ export class ExpirationJob {
               payableAmount: intent.payableAmount,
               currency: intent.currency,
               // 정산대기 intent 가 만료로 취소돼도 membership 이 선점을 해제하도록 subscriber 정보를 실어준다(Finding 2).
-              extra: subscriberExtraFromMetadata(intent.metadata),
+              extra: subscriberRouting(intent.metadata),
             }),
           },
         });

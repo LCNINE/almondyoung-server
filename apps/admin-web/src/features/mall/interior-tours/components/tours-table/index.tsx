@@ -58,7 +58,7 @@ type ModelFilter = 'all' | 'yes' | 'no';
 
 const FILTERED_HINT = '필터를 켜면 순서를 바꿀 수 없습니다. 초기화한 뒤 순서 칸을 끌어 주세요.';
 const SORT_HINT =
-  '줄을 끌어 스토어프론트 목록 순서를 바꿉니다. 3D 모델이 없는 매장은 스토어프론트에서 사진 탭만 보입니다.';
+  '줄을 끌어 스토어프론트 목록 순서를 바꿉니다. 투어 사이트가 없는 매장은 스토어프론트에서 사진 탭만 보입니다.';
 
 function toModelFilter(value: string): ModelFilter {
   if (value === 'yes' || value === 'no') {
@@ -139,10 +139,10 @@ function TourRow({
         {tour.areaBand ? areaBandLabel(tour.areaBand) : <span className="text-muted-foreground">미입력</span>}
       </TableCell>
       <TableCell>
-        {tour.modelFileId ? (
+        {tour.siteUrl ? (
           <span className="inline-flex items-center gap-1.5">
             <span className="size-1.5 rounded-full bg-green-600" />
-            {tour.modelFileName} · {megabytes(tour.modelSizeBytes)}
+            {tour.siteFileName} · {megabytes(tour.siteSizeBytes)}
           </span>
         ) : (
           <span className="text-muted-foreground">없음 · 사진만</span>
@@ -211,7 +211,7 @@ export function ToursTable() {
     (t) =>
       (categoryFilter === 'all' || t.categoryId === categoryFilter) &&
       (areaFilter === 'all' || (t.areaBand ?? 'none') === areaFilter) &&
-      (modelFilter === 'all' || (modelFilter === 'yes') === !!t.modelFileId) &&
+      (modelFilter === 'all' || (modelFilter === 'yes') === !!t.siteUrl) &&
       (!keyword || t.name.includes(keyword))
   );
 
@@ -334,7 +334,7 @@ export function ToursTable() {
           </Select>
         </label>
         <label className="text-muted-foreground flex items-center gap-1.5 text-sm">
-          3D
+          투어 사이트
           <Select value={modelFilter} onValueChange={(v) => setModelFilter(toModelFilter(v))}>
             <SelectTrigger size="sm" className="w-24">
               <SelectValue />
@@ -371,7 +371,7 @@ export function ToursTable() {
                 <TableHead>매장 이름</TableHead>
                 <TableHead>업종</TableHead>
                 <TableHead>평수</TableHead>
-                <TableHead>3D 모델</TableHead>
+                <TableHead>투어 사이트</TableHead>
                 <TableHead>사진 수</TableHead>
                 <TableHead>공개</TableHead>
                 <TableHead>수정일</TableHead>

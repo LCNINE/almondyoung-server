@@ -1405,9 +1405,9 @@ export interface InteriorTourDto {
   categoryId: string;
   categoryName: string;
   photoFileIds: string[];
-  modelFileId: string | null;
-  modelFileName: string | null;
-  modelSizeBytes: number | null;
+  siteUrl: string | null;
+  siteFileName: string | null;
+  siteSizeBytes: number | null;
   contactId: string | null;
   contactName: string | null;
   contactPhone: string | null;
@@ -1442,9 +1442,9 @@ export interface CreateInteriorTourDto {
   name: string;
   categoryId: string;
   photoFileIds: string[];
-  modelFileId?: string | null;
-  modelFileName?: string | null;
-  modelSizeBytes?: number | null;
+  siteUrl?: string | null;
+  siteFileName?: string | null;
+  siteSizeBytes?: number | null;
   contactId?: string | null;
   areaBand?: InteriorTourAreaBand | null;
   isPublished?: boolean;
@@ -1454,9 +1454,9 @@ export interface UpdateInteriorTourDto {
   name?: string;
   categoryId?: string;
   photoFileIds?: string[];
-  modelFileId?: string | null;
-  modelFileName?: string | null;
-  modelSizeBytes?: number | null;
+  siteUrl?: string | null;
+  siteFileName?: string | null;
+  siteSizeBytes?: number | null;
   contactId?: string | null;
   areaBand?: InteriorTourAreaBand | null;
   isPublished?: boolean;

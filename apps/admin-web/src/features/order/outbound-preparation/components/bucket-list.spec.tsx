@@ -50,6 +50,7 @@ jest.mock('@/components/auth/can', () => ({
 }));
 const mockOpen = { replenishment: true };
 jest.mock('@/hooks/use-permission', () => ({
+  useCan: () => ({ status: 'ready', allowed: false }),
   useCanOpen: (screen: string) => ({
     status: 'ready',
     allowed: screen === '/inventory/replenishment' && mockOpen.replenishment,
@@ -101,6 +102,7 @@ it('held 응답은 쓰기 권한 없이도 상태만 보이고 사유·시간·�
       shipments: [
         {
           ...shipment('held-box', null),
+          fulfillmentOrderIds: ['held-order'],
           stockHold: {
             excluded: { reason: '내부 사유', at: null },
             shipHold: {
@@ -119,6 +121,7 @@ it('held 응답은 쓰기 권한 없이도 상태만 보이고 사유·시간·�
   expect(screen.queryByText('내부 사유')).toBeNull();
   expect(screen.queryByText('고객 요청')).toBeNull();
   expect(screen.queryByText(/2099/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /사유 보기/ })).toBeNull();
   expect(screen.queryByRole('button', { name: /해제|순위 바꾸기/ })).toBeNull();
 });
 
