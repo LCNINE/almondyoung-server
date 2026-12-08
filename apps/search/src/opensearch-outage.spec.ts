@@ -145,6 +145,7 @@ async function makeProductIndexService(exists: () => Promise<unknown>) {
         provide: SpellCorrectionService,
         useValue: { buildDictionary: jest.fn().mockResolvedValue(undefined), suggest: () => null },
       },
+      SearchDictionaryService,
     ],
   }).compile();
 
