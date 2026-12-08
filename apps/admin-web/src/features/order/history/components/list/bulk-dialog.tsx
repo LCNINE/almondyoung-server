@@ -425,9 +425,14 @@ export function BulkDialog({
               </select>
             </label>
           )}
-          {showErrors && !valid && (
+          {showErrors && needsChannel && channel === '' && (
             <p role="alert" className="text-[#bf2a1e]">
-              위 항목을 모두 확인해 주세요.
+              요청 경로를 골라 주세요.
+            </p>
+          )}
+          {showErrors && action === 'recall' && !recovered && (
+            <p role="alert" className="text-[#bf2a1e]">
+              위 확인란에 체크해 주세요.
             </p>
           )}
         </div>
