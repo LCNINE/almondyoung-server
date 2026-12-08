@@ -27,6 +27,7 @@ export function storedExportFilter(filter: SalesOrderListFilter): SalesOrderExpo
     preparationChannels: filter.preparationChannels,
     preparationHolders: filter.preparationHolders,
     preparationKind: filter.preparationKind,
+    preparationShipmentIds: filter.preparationShipmentIds,
     status: filter.status,
     typeGroup: filter.typeGroup,
     excludeTerminal: filter.excludeTerminal,

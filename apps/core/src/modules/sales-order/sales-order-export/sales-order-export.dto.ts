@@ -83,6 +83,7 @@ export class SalesOrderExportStoredFilterDto {
   preparationChannels?: (typeof salesChannelEnum.enumValues)[number][];
   @ApiPropertyOptional({ type: [String] }) preparationHolders?: string[];
   @ApiPropertyOptional({ enum: PREPARATION_KINDS }) preparationKind?: PreparationKind;
+  @ApiPropertyOptional({ type: [String] }) preparationShipmentIds?: string[];
   @ApiPropertyOptional({ enum: orderStatusEnum.enumValues }) status?: (typeof orderStatusEnum.enumValues)[number];
   @ApiPropertyOptional({ enum: ORDER_TYPE_GROUPS }) typeGroup?: (typeof ORDER_TYPE_GROUPS)[number];
   @ApiPropertyOptional() excludeTerminal?: boolean;

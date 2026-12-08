@@ -170,6 +170,15 @@ export class SalesOrderFilterDto {
   @IsIn(PREPARATION_KINDS)
   preparationKind?: PreparationKind;
 
+  @ApiPropertyOptional({ description: '송장 출력: 그 줄에서 고른 상자(쉼표 목록). 없으면 줄 전체', isArray: true })
+  @Transform(toList)
+  @IsOptional()
+  @IsArray()
+  // ponytail: 주소에 실려 오므로 200개까지. 더 고르면 화면이 줄 전체로 연다
+  @ArrayMaxSize(200)
+  @IsUUID('all', { each: true })
+  preparationShipmentIds?: string[];
+
   @ApiPropertyOptional({ description: '주문 상태(단일)', enum: orderStatusValues })
   @IsOptional()
   @IsEnum(orderStatusValues)

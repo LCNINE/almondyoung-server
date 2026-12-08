@@ -68,8 +68,10 @@ describe('SalesOrderFilterDto 송장 출력 조건', () => {
       preparationChannels: 'naver,coupang',
       preparationHolders: 'own',
       preparationKind: 'apart',
+      preparationShipmentIds: `${warehouseId},22222222-2222-4222-8222-222222222222`,
     });
 
+    expect(dto.preparationShipmentIds).toEqual([warehouseId, '22222222-2222-4222-8222-222222222222']);
     expect(dto.preparationChannels).toEqual(['naver', 'coupang']);
     expect(dto.preparationHolders).toEqual(['own']);
     expect(validateSync(dto)).toEqual([]);
@@ -79,6 +81,10 @@ describe('SalesOrderFilterDto 송장 출력 조건', () => {
     [{ preparationWarehouseId: warehouseId }, ['preparationRow']],
     [{ preparationRow: 'ready' }, ['preparationWarehouseId']],
     [{ preparationWarehouseId: warehouseId, preparationRow: 'shipped' }, ['preparationRow']],
+    [
+      { preparationWarehouseId: warehouseId, preparationRow: 'ready', preparationShipmentIds: 'abc' },
+      ['preparationShipmentIds'],
+    ],
     [{ preparationWarehouseId: warehouseId, preparationRow: 'ready', preparationKind: 'other' }, ['preparationKind']],
     [
       { preparationWarehouseId: warehouseId, preparationRow: 'ready', preparationOrderedFrom: '2026-13-01' },

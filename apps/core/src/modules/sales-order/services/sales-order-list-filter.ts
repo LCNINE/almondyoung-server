@@ -26,8 +26,22 @@ import { kstDayEndInclusive, kstDayStart } from '../utils/kst-date.util';
 
 export type SalesOrderListFilter = Omit<SalesOrderFilterDto, 'limit' | 'offset'>;
 
-// createdAt 동률(대량수입) 시 페이지 경계에서 행이 밀리지 않게 id 로 2차 정렬한다
-export function salesOrderListOrder(sort: SalesOrderFilterDto['sort']): SQL[] {
+// 주문 id 전부를 바인드 값 하나(배열 문자열)로 싣는다 — 하나씩 실으면 수만 건에서 파라미터 한도를 넘는다.
+// 값은 DB 에서 읽은 uuid 라 따옴표·쉼표가 없다
+function uuidArray(ids: readonly string[]): SQL {
+  return sql`${`{${ids.join(',')}}`}::uuid[]`;
+}
+
+// createdAt 동률(대량수입) 시 페이지 경계에서 행이 밀리지 않게 id 로 2차 정렬한다.
+// 송장 출력 조건이면 그 화면에 나오는 순서(주문 id 를 모은 순서) 그대로다
+export function salesOrderListOrder(sort: SalesOrderFilterDto['sort'], preparationOrderIds?: readonly string[]): SQL[] {
+  if (preparationOrderIds && preparationOrderIds.length > 0) {
+    return [
+      sql`array_position(${uuidArray(preparationOrderIds)}, ${wmsTables.salesOrders.id})`,
+      asc(wmsTables.salesOrders.id),
+    ];
+  }
+
   const direction = sort === 'oldest' ? asc : desc;
 
   return [direction(wmsTables.salesOrders.createdAt), direction(wmsTables.salesOrders.id)];
@@ -57,8 +71,7 @@ export function salesOrderListWhere(
   }
 
   if (preparationOrderIds) {
-    // ponytail: 주문 id 를 바인드 값으로 싣는다. 상자 수만큼이라 수천 건이면 충분하고, 수만 건이면 임시 테이블로
-    conditions.push(preparationOrderIds.length > 0 ? inArray(S.salesOrders.id, [...preparationOrderIds]) : sql`false`);
+    conditions.push(sql`${S.salesOrders.id} = any(${uuidArray(preparationOrderIds)})`);
   }
 
   if (params.startDate) {

@@ -35,6 +35,7 @@ export class PreparationOrderIdsReader {
         kind: params.preparationKind,
       },
       tx,
+      params.preparationShipmentIds,
     );
   }
 }

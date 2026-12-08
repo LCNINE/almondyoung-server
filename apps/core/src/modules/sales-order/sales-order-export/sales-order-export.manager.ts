@@ -73,21 +73,21 @@ export class SalesOrderExportManager {
 
   private async targetIds(tx: DbTx, request: SalesOrderExportRequest): Promise<string[]> {
     const SO = wmsTables.salesOrders;
+    const preparationOrderIds =
+      request.scope === 'filter' && hasPreparationFilter(request.filter)
+        ? await this.preparationOrderIds?.resolve(request.filter, tx)
+        : undefined;
     const where =
       request.scope === 'selected'
         ? inArray(SO.id, request.salesOrderIds)
-        : salesOrderListWhere(
-            tx,
-            request.filter,
-            hasPreparationFilter(request.filter)
-              ? await this.preparationOrderIds?.resolve(request.filter, tx)
-              : undefined,
-          );
+        : salesOrderListWhere(tx, request.filter, preparationOrderIds);
     const rows = await tx
       .select({ id: SO.id })
       .from(SO)
       .where(where)
-      .orderBy(...salesOrderListOrder(request.scope === 'filter' ? request.filter.sort : undefined))
+      .orderBy(
+        ...salesOrderListOrder(request.scope === 'filter' ? request.filter.sort : undefined, preparationOrderIds),
+      )
       .limit(SALES_ORDER_EXPORT_MAX_ORDERS + 1);
 
     return rows.map((row) => row.id);

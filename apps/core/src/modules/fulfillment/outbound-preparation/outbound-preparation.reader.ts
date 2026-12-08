@@ -99,6 +99,8 @@ const BUCKET_PAGE_SIZE = 200;
 
 interface OrderIdSink {
   row: PreparationRow;
+  // 줄에서 고른 상자만. 없으면 줄 전체
+  shipmentIds?: ReadonlySet<string>;
   ids: Set<string>;
 }
 
@@ -125,14 +127,20 @@ export class OutboundPreparationReader {
     };
   }
 
-  // 송장 출력 표 한 줄의 상자에 든 판매 주문 id. 내역과 같은 판정이고 쪽 나누기 없이 전부다
+  // 송장 출력 표 한 줄(또는 그 줄에서 고른 상자)에 든 판매 주문 id. 내역과 같은 판정이고 쪽 나누기 없이 전부,
+  // 내역에 나오는 순서대로다
   async salesOrderIdsOf(
     warehouseId: string,
     row: PreparationRow,
     search: Omit<OutboundPreparationPage, 'bucket' | 'offset'>,
     tx?: DbTx,
+    shipmentIds?: readonly string[],
   ): Promise<string[]> {
-    const sink: OrderIdSink = { row, ids: new Set() };
+    const sink: OrderIdSink = {
+      row,
+      shipmentIds: shipmentIds && new Set(shipmentIds.map((id) => id.toLowerCase())),
+      ids: new Set(),
+    };
 
     await this.collect(warehouseId, search, true, tx, sink);
 
@@ -312,7 +320,11 @@ export class OutboundPreparationReader {
         bucket.batchReturnCount += exit && !shortPick ? 1 : 0;
         bucket.recallReturnCount += recall && !exit ? 1 : 0;
 
-        if (orderIds && isRowBucket(orderIds.row, bucket.bucket)) {
+        if (
+          orderIds &&
+          isRowBucket(orderIds.row, bucket.bucket) &&
+          (!orderIds.shipmentIds || orderIds.shipmentIds.has(shipment.id))
+        ) {
           for (const line of shipmentLines) {
             if (line.salesOrderId) {
               orderIds.ids.add(line.salesOrderId);

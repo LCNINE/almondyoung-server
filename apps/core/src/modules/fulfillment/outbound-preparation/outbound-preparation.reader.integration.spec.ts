@@ -37,7 +37,7 @@ import { changeTierOf, wireAllocationTier } from '../allocation-tier/__support__
 import { setDiscoveredAt } from '../stock-allocation/__support__/allocation-world';
 import { ModuleRef } from '@nestjs/core';
 import { PreparationOrderIdsReader } from '../../sales-order/services/preparation-order-ids.reader';
-import { salesOrderListWhere } from '../../sales-order/services/sales-order-list-filter';
+import { salesOrderListOrder, salesOrderListWhere } from '../../sales-order/services/sales-order-list-filter';
 
 const idsIn = (summary: OutboundPreparationSummaryDto, bucket: string) =>
   summary.buckets.find((entry) => entry.bucket === bucket)?.shipments.map((shipment) => shipment.shipmentId) ?? [];
@@ -771,6 +771,40 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
       expect(await listed({ ...preparation, preparationRow: 'all', channels: ['naver'] })).toEqual([
         ready[1].salesOrderId,
       ]);
+
+      // 줄에서 고른 상자만, 송장 출력 내역과 같은 순서로
+      const inOrder = async (filter: Parameters<typeof salesOrderListWhere>[1]) => {
+        const ids = await orderIds.resolve(filter, tx);
+        const rows = await tx
+          .select({ id: wmsTables.salesOrders.id })
+          .from(wmsTables.salesOrders)
+          .where(salesOrderListWhere(tx, filter, ids))
+          .orderBy(...salesOrderListOrder(filter.sort, ids));
+
+        return rows.map((row) => row.id);
+      };
+      const summary = await reader.summarize(base.warehouseId, {}, tx);
+      const owners = [ready[0], ready[1], partial, unavailable, extra, needsInfo];
+      const orderOf = (shipmentId: string) => owners.find((owner) => owner.shipment.id === shipmentId)?.salesOrderId;
+
+      expect(await inOrder({ ...preparation, preparationRow: 'ready', sort: 'newest' })).toEqual(
+        idsIn(summary, 'ready').map(orderOf),
+      );
+      expect(
+        await inOrder({
+          ...preparation,
+          preparationRow: 'ready',
+          preparationShipmentIds: [extra.shipment.id.toUpperCase(), ready[0].shipment.id],
+        }),
+      ).toEqual(
+        idsIn(summary, 'ready')
+          .filter((id) => id !== ready[1].shipment.id)
+          .map(orderOf),
+      );
+      // 고른 상자가 그 줄에 없으면 아무것도 고르지 않는다
+      expect(
+        await inOrder({ ...preparation, preparationRow: 'partial', preparationShipmentIds: [ready[0].shipment.id] }),
+      ).toEqual([]);
     });
   });
 
