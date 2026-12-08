@@ -1,0 +1,111 @@
+/** @jest-environment jsdom */
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { LinkedCsCasePanel } from './linked-cs-case-panel';
+
+const mockGetCsCaseBrief = jest.fn();
+jest.mock('./cs-case.client', () => ({
+  getCsCaseBrief: (...args: unknown[]) => mockGetCsCaseBrief(...args),
+}));
+
+beforeEach(() => mockGetCsCaseBrief.mockReset());
+
+const timeline = (orderId: string, caseId: string) => [
+  {
+    id: 'link-1',
+    relationName: 'related_to',
+    direction: 'outbound' as const,
+    source: { type: 'sales_order', id: orderId, externalRef: null },
+    target: { type: 'cs_case', id: caseId, externalRef: null },
+    linkedEntity: { type: 'cs_case', id: caseId, externalRef: null },
+    metadata: {},
+    occurredAt: '',
+    createdAt: '',
+  },
+];
+
+it('주문에서 확인된 CS 건을 고를 때만 상세를 읽고 주문을 바꾸면 이전 건을 숨긴다', async () => {
+  mockGetCsCaseBrief.mockResolvedValue({
+    id: 'case-a',
+    status: 'pending',
+    subject: '배송지 확인',
+    description: null,
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <LinkedCsCasePanel
+        orderId="order-a"
+        timeline={timeline('order-a', 'case-a')}
+      />
+    </QueryClientProvider>
+  );
+
+  expect(mockGetCsCaseBrief).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'CS 건 1' }));
+  expect(await screen.findByText('배송지 확인')).toBeTruthy();
+  expect(screen.getByText('상태: 대기')).toBeTruthy();
+  expect(mockGetCsCaseBrief).toHaveBeenCalledWith('case-a');
+  expect(view.container.textContent).not.toContain('case-a');
+
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <LinkedCsCasePanel
+        orderId="order-b"
+        timeline={timeline('order-b', 'case-b')}
+      />
+    </QueryClientProvider>
+  );
+
+  await waitFor(() => expect(screen.queryByText('배송지 확인')).toBeNull());
+  expect(mockGetCsCaseBrief).toHaveBeenCalledTimes(1);
+});
+
+it('연결된 CS 건 조회 실패 뒤 같은 건을 다시 읽을 수 있다', async () => {
+  mockGetCsCaseBrief
+    .mockRejectedValueOnce(new Error('일시적인 조회 실패'))
+    .mockResolvedValueOnce({
+      id: 'case-retry',
+      status: 'open',
+      subject: '처리 확인',
+      description: null,
+    });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <LinkedCsCasePanel
+        orderId="order-retry"
+        timeline={timeline('order-retry', 'case-retry')}
+      />
+    </QueryClientProvider>
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'CS 건 1' }));
+  fireEvent.click(await screen.findByRole('button', { name: '다시 시도' }));
+
+  expect(await screen.findByText('처리 확인')).toBeTruthy();
+  expect(mockGetCsCaseBrief).toHaveBeenCalledTimes(2);
+});
+
+it('연결 정보가 빠진 응답을 연결 건 없음으로 단정하지 않는다', () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <LinkedCsCasePanel orderId="order-old" timeline={undefined} />
+    </QueryClientProvider>
+  );
+
+  expect(
+    screen.getByText('연결된 CS 건 정보를 확인할 수 없습니다.')
+  ).toBeTruthy();
+  expect(screen.queryByText('연결된 CS 건이 없습니다.')).toBeNull();
+  expect(mockGetCsCaseBrief).not.toHaveBeenCalled();
+});
