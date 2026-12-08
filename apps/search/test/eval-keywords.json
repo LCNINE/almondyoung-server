@@ -1,5 +1,5 @@
 {
-  "note": "검색 회귀·개선 평가셋. regression 은 봇 유입(2026-08-25 16시) 이전 로그에서 뽑은 실사용 인기 검색어로, 변경 후에도 결과가 유지돼야 한다. target 은 현재 0건이지만 카탈로그에 실물이 있는 검색어로, expect 문자열을 상품명에 포함한 상품이 상위에 나와야 한다.",
+  "note": "검색 회귀·개선 평가셋. regression 은 봇 유입(2026-08-25 16시) 이전 로그에서 뽑은 실사용 인기 검색어로, 변경 후에도 결과가 유지돼야 한다. target 은 현재 0건이지만 카탈로그에 실물이 있는 검색어로, expect 문자열을 상품명에 포함한 상품이 상위에 나와야 한다. cases 는 바꾼 뒤 지켜야 할 판정 사례다: must(본 목록 topN 안에 있어야 할 상품 id), mustNotName(본 목록 이름에 있으면 안 되는 글자), maxTotal, expectCorrected. 건수 상한은 2026-12-08 라이브 기준.",
   "regression": [
     "아이패치",
     "롤리킹",
@@ -207,6 +207,103 @@
       "q": "생장제",
       "expect": "영양제",
       "group": "synonym"
+    }
+  ],
+  "cases": [
+    {
+      "q": "테이프",
+      "must": [
+        "3bface05-5d77-4a39-92c1-8efdb0cae9a0"
+      ],
+      "maxTotal": 60,
+      "mustNotName": [
+        "테이크",
+        "세이프",
+        "케이프",
+        "테이블",
+        "트레이"
+      ]
+    },
+    {
+      "q": "테잎",
+      "expectCorrected": "테이프",
+      "must": [
+        "3bface05-5d77-4a39-92c1-8efdb0cae9a0"
+      ]
+    },
+    {
+      "q": "노몬드 굴루",
+      "must": [
+        "1be50513-f4f9-4dff-8125-490b020f22c7",
+        "ffee9560-03b6-4368-a4ae-7bbe10fd31f9",
+        "2b3b0b56-4501-42e1-b8fa-22d938fbbfdd"
+      ],
+      "topN": 5
+    },
+    {
+      "q": "박스테이프",
+      "mustNotName": [
+        "정리박스",
+        "악어 박스"
+      ]
+    },
+    {
+      "q": "살롱지은",
+      "maxTotal": 40
+    },
+    {
+      "q": "얼리밤",
+      "maxTotal": 3
+    },
+    {
+      "q": "롤리킹",
+      "maxTotal": 10
+    },
+    {
+      "q": "xpdlvm",
+      "expectCorrected": "테이프",
+      "must": [
+        "3bface05-5d77-4a39-92c1-8efdb0cae9a0"
+      ]
+    },
+    {
+      "q": "노몬드 글루",
+      "must": [
+        "1be50513-f4f9-4dff-8125-490b020f22c7",
+        "ffee9560-03b6-4368-a4ae-7bbe10fd31f9",
+        "2b3b0b56-4501-42e1-b8fa-22d938fbbfdd"
+      ],
+      "topN": 5
+    },
+    {
+      "q": "노몬드글루",
+      "must": [
+        "1be50513-f4f9-4dff-8125-490b020f22c7",
+        "ffee9560-03b6-4368-a4ae-7bbe10fd31f9",
+        "2b3b0b56-4501-42e1-b8fa-22d938fbbfdd"
+      ],
+      "topN": 5
+    },
+    {
+      "q": "노몬드"
+    },
+    {
+      "q": "shahsem",
+      "expectCorrected": "노몬드"
+    },
+    {
+      "q": "rmffn",
+      "expectCorrected": "글루"
+    },
+    {
+      "q": "shahsemrmffn",
+      "expectCorrected": "노몬드글루",
+      "must": [
+        "1be50513-f4f9-4dff-8125-490b020f22c7",
+        "ffee9560-03b6-4368-a4ae-7bbe10fd31f9",
+        "2b3b0b56-4501-42e1-b8fa-22d938fbbfdd"
+      ],
+      "topN": 5
     }
   ]
 }

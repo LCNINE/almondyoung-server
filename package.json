@@ -114,6 +114,7 @@
     "search:backfill:dry": "./scripts/with-ipv4.sh dotenv -e .env -e apps/search/.env -- ts-node -r tsconfig-paths/register apps/search/scripts/backfill-from-core.ts --dry-run",
     "search:backfill:reviews": "./scripts/with-ipv4.sh dotenv -e .env -e apps/search/.env -- ts-node -r tsconfig-paths/register apps/search/scripts/backfill-review-stats.ts",
     "search:backfill:reviews:dry": "./scripts/with-ipv4.sh dotenv -e .env -e apps/search/.env -- ts-node -r tsconfig-paths/register apps/search/scripts/backfill-review-stats.ts --dry-run",
+    "search:eval": "ts-node -r tsconfig-paths/register apps/search/scripts/eval-search.ts",
     "search:benchmark": "./scripts/with-ipv4.sh dotenv -e .env -e apps/search/.env -- ts-node -r tsconfig-paths/register apps/search/scripts/benchmark-keywords.ts",
     "search:synonym-candidates": "ts-node -r tsconfig-paths/register apps/search/scripts/extract-synonym-candidates.ts",
     "seed:user-service": "cd scripts/seed-data && ts-node run-user-service.ts",
