@@ -1,12 +1,15 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { DbService, InjectDb } from '@app/db';
+import { OutboundTenant, TenancyConfig } from '@app/tenancy';
 import { eq, inArray } from 'drizzle-orm';
+import { TenantContextMissingError } from '../../../../platform/tenancy/core-tenant-db-router';
 import { type PimSchema, pimSchema } from '../../schema/catalog.schema';
 import { DbTransaction } from '../../catalog.types';
 import { InteriorTourEntity, InteriorTourInsert } from '../../schema/catalog.schema.types';
 import { CategoryInput, planCategorySync } from './category-sync';
 import { CreateInteriorTourDto, UpdateInteriorTourDto } from './dto';
+import { isInteriorSiteUrl } from './interior-site-url';
 import { InteriorTourReader } from './interior-tour.reader';
 import { PG_FOREIGN_KEY_VIOLATION, PG_UNIQUE_VIOLATION, pgErrorCode } from './pg-error-code';
 
@@ -19,11 +22,14 @@ export class InteriorTourManager {
   constructor(
     @InjectDb() private readonly db: DbService<PimSchema>,
     private readonly reader: InteriorTourReader,
+    @Inject(OutboundTenant) private readonly tenant: Pick<OutboundTenant, 'tenantId'>,
+    private readonly tenancy: TenancyConfig,
   ) {}
 
   async create(dto: CreateInteriorTourDto, actorId?: string, tx?: DbTransaction): Promise<InteriorTourEntity> {
     return this.db.run(async (trx) => {
       await this.assertCategoryExists(dto.categoryId, trx);
+      this.assertSiteUrl(dto.siteUrl);
 
       const contact = await this.resolveContact(dto.contactId ?? null, trx);
       const minSortOrder = await this.reader.findMinSortOrder(trx);
@@ -32,9 +38,9 @@ export class InteriorTourManager {
         name: dto.name,
         categoryId: dto.categoryId,
         photoFileIds: dto.photoFileIds,
-        modelFileId: dto.modelFileId ?? null,
-        modelFileName: dto.modelFileId ? (dto.modelFileName ?? null) : null,
-        modelSizeBytes: dto.modelFileId ? (dto.modelSizeBytes ?? null) : null,
+        siteUrl: dto.siteUrl ?? null,
+        siteFileName: dto.siteUrl ? (dto.siteFileName ?? null) : null,
+        siteSizeBytes: dto.siteUrl ? (dto.siteSizeBytes ?? null) : null,
         ...contact,
         areaBand: dto.areaBand ?? null,
         isPublished: dto.isPublished ?? true,
@@ -64,6 +70,8 @@ export class InteriorTourManager {
         await this.assertCategoryExists(dto.categoryId, trx);
       }
 
+      this.assertSiteUrl(dto.siteUrl);
+
       const contactPatch = dto.contactId === undefined ? {} : await this.resolveContact(dto.contactId, trx);
 
       const [updated] = await trx
@@ -72,7 +80,7 @@ export class InteriorTourManager {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
           ...(dto.photoFileIds !== undefined ? { photoFileIds: dto.photoFileIds } : {}),
-          ...modelPatch(dto),
+          ...sitePatch(dto),
           ...contactPatch,
           ...(dto.areaBand !== undefined ? { areaBand: dto.areaBand } : {}),
           ...(dto.isPublished !== undefined ? { isPublished: dto.isPublished } : {}),
@@ -227,6 +235,23 @@ export class InteriorTourManager {
     return { contactId: contact.id, contactName: contact.name, contactPhone: contact.phone };
   }
 
+  private assertSiteUrl(siteUrl: string | null | undefined): void {
+    if (siteUrl === null || siteUrl === undefined) {
+      return;
+    }
+
+    const tenantId = this.tenant.tenantId();
+    const publicBucket = tenantId ? this.tenancy.tenants.find(tenantId)?.publicBucket : undefined;
+
+    if (!publicBucket) {
+      throw new TenantContextMissingError();
+    }
+
+    if (!isInteriorSiteUrl(siteUrl, publicBucket)) {
+      throw new BadRequestError('투어 사이트 주소가 올바르지 않습니다.');
+    }
+  }
+
   private async assertCategoryExists(categoryId: string, tx: DbTransaction): Promise<void> {
     if (!(await this.reader.categoryExists(categoryId, tx))) {
       throw new BadRequestError('업종을 찾을 수 없습니다.');
@@ -257,16 +282,16 @@ function assertSameIds(current: string[], expected: string[], message: string): 
   }
 }
 
-function modelPatch(dto: UpdateInteriorTourDto): Partial<InteriorTourInsert> {
-  if (dto.modelFileId === null) {
-    return { modelFileId: null, modelFileName: null, modelSizeBytes: null };
+function sitePatch(dto: UpdateInteriorTourDto): Partial<InteriorTourInsert> {
+  if (dto.siteUrl === undefined) {
+    return {};
   }
 
-  return {
-    ...(dto.modelFileId !== undefined ? { modelFileId: dto.modelFileId } : {}),
-    ...(dto.modelFileName !== undefined ? { modelFileName: dto.modelFileName } : {}),
-    ...(dto.modelSizeBytes !== undefined ? { modelSizeBytes: dto.modelSizeBytes } : {}),
-  };
+  if (dto.siteUrl === null) {
+    return { siteUrl: null, siteFileName: null, siteSizeBytes: null };
+  }
+
+  return { siteUrl: dto.siteUrl, siteFileName: dto.siteFileName ?? null, siteSizeBytes: dto.siteSizeBytes ?? null };
 }
 
 type ContactInput = { name: string; phone: string };

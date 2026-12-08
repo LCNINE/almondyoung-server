@@ -61,11 +61,18 @@ describe('CreateInteriorTourDto', () => {
     await expect(transform({ ...valid, photoFileIds: uuids(30) }, CreateInteriorTourDto)).resolves.toBeDefined();
   });
 
-  it('3D 모델 용량 104857601 바이트를 거부하고 104857600 은 받는다', async () => {
-    await expect(transform({ ...valid, modelSizeBytes: 104857601 }, CreateInteriorTourDto)).rejects.toBeInstanceOf(
+  it('투어 사이트 용량 104857601 바이트를 거부하고 104857600 은 받는다', async () => {
+    await expect(transform({ ...valid, siteSizeBytes: 104857601 }, CreateInteriorTourDto)).rejects.toBeInstanceOf(
       BadRequestException,
     );
-    await expect(transform({ ...valid, modelSizeBytes: 104857600 }, CreateInteriorTourDto)).resolves.toBeDefined();
+    await expect(transform({ ...valid, siteSizeBytes: 104857600 }, CreateInteriorTourDto)).resolves.toBeDefined();
+  });
+
+  it('투어 사이트 주소 2049자를 거부하고 2048자는 받는다', async () => {
+    await expect(
+      transform({ ...valid, siteUrl: 'a'.repeat(2049) }, CreateInteriorTourDto),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(transform({ ...valid, siteUrl: 'a'.repeat(2048) }, CreateInteriorTourDto)).resolves.toBeDefined();
   });
 
   it('연락처는 ID 로 받고 null 도 받는다', async () => {
@@ -112,7 +119,7 @@ describe('UpdateInteriorTourDto', () => {
   it('비울 수 있는 필드는 null 을 받는다', async () => {
     await expect(
       transform(
-        { modelFileId: null, modelFileName: null, modelSizeBytes: null, contactId: null },
+        { siteUrl: null, siteFileName: null, siteSizeBytes: null, contactId: null },
         UpdateInteriorTourDto,
       ),
     ).resolves.toBeDefined();
