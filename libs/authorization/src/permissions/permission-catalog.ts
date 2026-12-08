@@ -654,6 +654,11 @@ export const PERMISSION_CATALOG = [
     grant: ADMIN,
     requires: ['analytics.report.read'],
   }),
+  permission('analytics.dictionary.write', '검색 사전 관리', '검색어를 다른 말로 풀어 찾는 사전을 고친다', {
+    owners: ['search'],
+    grant: ADMIN,
+    requires: ['analytics.report.read'],
+  }),
 
   // 채널
   permission('channel.account.read', '판매처 조회', '판매처(채널) 연동 정보와 발송 현황을 본다', {
