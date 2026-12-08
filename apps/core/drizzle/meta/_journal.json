@@ -1324,6 +1324,41 @@
       "when": 1796259923507,
       "tag": "20261203010523_add-extra-send-line-columns",
       "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1796349173794,
+      "tag": "20261204015253_add-sellmate-waybills",
+      "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1796362927900,
+      "tag": "20261204054207_add-interior-tours",
+      "breakpoints": true
+    },
+    {
+      "idx": 191,
+      "version": "7",
+      "when": 1796366558233,
+      "tag": "20261204064238_add-interior-tour-contacts",
+      "breakpoints": true
+    },
+    {
+      "idx": 192,
+      "version": "7",
+      "when": 1796373573878,
+      "tag": "20261204083933_add-interior-tour-area-band",
+      "breakpoints": true
+    },
+    {
+      "idx": 193,
+      "version": "7",
+      "when": 1796698179845,
+      "tag": "20261208024939_add-interior-tour-site",
+      "breakpoints": true
     }
   ]
 }

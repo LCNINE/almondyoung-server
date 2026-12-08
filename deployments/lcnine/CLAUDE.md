@@ -105,6 +105,7 @@ cross-stack: `/lcnine-auth/<stage>/user-service-url`, `/auth-web-url`, (TEMP) `a
 
 1. **3-앱 분리 + 단일 공유 VPC** — platform 이 VPC/Kafka 를 만들고 auth/services 는 `Vpc.get` 으로 공유. SSM Parameter Store 가 cross-stack 글루.
 2. **ALB 분리 전략** — auth 는 specific hostname ALB(`id.`), services 는 wildcard ALB(`*.`). Route53 specific A record 우선순위로 충돌 회피.
+   두 ALB 모두 live 에서 접근 로그를 스택 소유 S3 버킷에 남긴다(`alb-access-logs.ts`, 보존 일수는 그 파일의 상수). 조회는 `aws s3 cp` 로 받아 `zcat | grep`, 또는 Athena.
 3. **Kafka = 1-노드 Redpanda on EC2** — 비용 최적. 다운타임은 outbox 로 흡수.
 4. **Stage 정책** — `live` 만 운영, 나머지는 `.dev.` 접두 비운영. bastion 은 dev/live 모두 ON.
 5. **Secret 은 `sst secret set`** — 각 앱·stage 별로 따로 세팅 필요.

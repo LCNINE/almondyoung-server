@@ -4,7 +4,8 @@ import { eq } from 'drizzle-orm';
 import { WalletSchema, paymentIntents } from '../schema';
 import { ChargesService } from '../charges/charges.service';
 import { TossApproveService } from './toss-approve.service';
-import { isDeferredApprovalIntent, readStagedApproval } from './deferred-approval';
+import { readStagedApproval } from './deferred-approval';
+import { isDeferredApproval } from './intent-metadata';
 
 /** 이미 승인(또는 그 이후 단계)이 끝난 상태 — finalize 는 멱등 no-op 이 된다. */
 const ALREADY_APPROVED_STATUSES = ['AUTHORIZED', 'CAPTURED', 'PARTIALLY_CAPTURED', 'SUCCEEDED'];
@@ -34,7 +35,7 @@ export class DeferredApprovalService {
       return { status: intent.status };
     }
 
-    if (!isDeferredApprovalIntent(intent.metadata)) {
+    if (!isDeferredApproval(intent.metadata)) {
       throw new ConflictException({
         error: 'NOT_DEFERRED_APPROVAL_INTENT',
         message: `Intent is not in deferred approval mode: ${intentId}`,

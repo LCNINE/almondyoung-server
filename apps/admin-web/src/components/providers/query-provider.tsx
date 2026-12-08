@@ -3,12 +3,21 @@
 // Since QueryClientProvider relies on useContext under the hood, we have to put 'use client' on top
 import {
   isServer,
+  MutationCache,
   QueryClient,
   QueryClientProvider,
 } from '@tanstack/react-query';
 
-function makeQueryClient() {
-  return new QueryClient({
+export function makeQueryClient() {
+  // 무엇을 저장하든 사이드바 단계 숫자를 다시 센다. 진행 중인 조회는 이어 받아 연속 저장이 요청을 쌓지 않는다
+  const client: QueryClient = new QueryClient({
+    mutationCache: new MutationCache({
+      onSuccess: () =>
+        client.invalidateQueries(
+          { predicate: (query) => query.meta?.menuCount === true },
+          { cancelRefetch: false }
+        ),
+    }),
     defaultOptions: {
       queries: {
         staleTime: 5 * 60 * 1000, // 5분
@@ -27,6 +36,8 @@ function makeQueryClient() {
       },
     },
   });
+
+  return client;
 }
 
 let browserQueryClient: QueryClient | undefined = undefined;

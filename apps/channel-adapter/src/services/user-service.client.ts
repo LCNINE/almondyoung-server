@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { OutboundTenant } from '@app/tenancy';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
@@ -21,10 +22,17 @@ export class UserServiceClient {
   constructor(
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
+    @Inject(OutboundTenant) private readonly outboundTenant: Pick<OutboundTenant, 'headers'>,
   ) {}
 
   private getBaseUrl(): string {
     return this.configService.get<string>('USER_SERVICE_URL') || '';
+  }
+
+  /** user-service 내부 라우트는 서비스 키로 부른다. */
+  private internalHeaders(): Record<string, string> {
+    const key = this.configService.get<string>('USER_SERVICE_INTERNAL_KEY');
+    return key ? { Authorization: `Bearer ${key}`, ...this.outboundTenant.headers() } : {};
   }
 
   private getMallId(): string {
@@ -39,7 +47,7 @@ export class UserServiceClient {
     const mallId = this.getMallId();
     const url = `${this.getBaseUrl()}/cafe24/internal/link-info?mallId=${encodeURIComponent(mallId)}&cafe24MemberId=${encodeURIComponent(cafe24MemberId)}`;
     try {
-      const response = await firstValueFrom(this.httpService.get<{ success: boolean; data: Cafe24LinkInfo }>(url));
+      const response = await firstValueFrom(this.httpService.get<{ success: boolean; data: Cafe24LinkInfo }>(url, { headers: this.internalHeaders() }));
       // user-service ResponseInterceptor wraps responses in { success, data }
       return response.data?.data ?? null;
     } catch (error) {
@@ -60,7 +68,7 @@ export class UserServiceClient {
     const mallId = this.getMallId();
     const url = `${this.getBaseUrl()}/cafe24/internal/links?mallId=${encodeURIComponent(mallId)}`;
     try {
-      const response = await firstValueFrom(this.httpService.get<{ success: boolean; data: Cafe24LinkEntry[] }>(url));
+      const response = await firstValueFrom(this.httpService.get<{ success: boolean; data: Cafe24LinkEntry[] }>(url, { headers: this.internalHeaders() }));
       // user-service ResponseInterceptor wraps responses in { success, data }
       return response.data?.data ?? [];
     } catch (error) {

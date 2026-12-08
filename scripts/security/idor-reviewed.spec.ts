@@ -267,27 +267,33 @@ const IDOR_REVIEWED: Record<string, { verdict: Verdict; evidence: string; predic
   },
   'file-service DELETE /files/:fileId': {
     verdict: 'SAFE',
-    evidence: 'apps/file-service/src/access/file-access.ts:102',
+    evidence: 'apps/file-service/src/access/file-access.ts:139',
     predicate: 'if (file.uploadedBy === user.userId) return true;',
     note: 'LifecycleController.deleteFile -> FileAccess.delete(fileId, user) (file-access.ts:80) -> isOwnerOrFileManager(file, user) (file-access.ts:85) gates the softDelete call on file.uploadedBy === user.userId, else the checkpoint file.owner_exception (system.file.manage; core delegation token = system principal). repo.softDelete(id) itself (file.repository.ts:44) only filters by eq(uploads.id, id), so all ownership enforcement lives in this application-layer check. Delete is NOT widened by the staff-context path — that path lives in loadReadable only.',
   },
   'file-service GET /files/:fileId/download': {
     verdict: 'SAFE',
-    evidence: 'apps/file-service/src/access/file-access.ts:102',
+    evidence: 'apps/file-service/src/access/file-access.ts:139',
     predicate: 'if (file.uploadedBy === user.userId) return true;',
     note: "DownloadController.getSignedUrl -> DownloadService.getSignedUrl (apps/file-service/src/download/download.service.ts:16) -> FileAccess.loadReadable(fileId, user) (file-access.ts:50) -> isOwnerOrFileManager (file-access.ts:101) compares file.uploadedBy against caller's own userId, else requires system.file.manage. A further allow path (file-access.ts:61-68): a caller holding the screen permission of the file's context (STAFF_CONTEXT_PERMISSIONS: digital-asset-file -> catalog.product.read, archive-page-attachment -> archive.page.read, inbound-shipment-list -> inventory.stock.read) may read files of that context. That is an intentional permission grant for admin review, not an IDOR: it is scoped by context, not by object id, and file-access.spec.ts asserts admin still cannot read a business-license file. Everything else throws ForbiddenError.",
   },
   'file-service GET /files/:fileId/open': {
     verdict: 'SAFE',
-    evidence: 'apps/file-service/src/access/file-access.ts:102',
+    evidence: 'apps/file-service/src/access/file-access.ts:139',
     predicate: 'if (file.uploadedBy === user.userId) return true;',
     note: "DownloadController.openFile -> DownloadService.getSignedUrl (apps/file-service/src/download/download.service.ts:16) -> FileAccess.loadReadable(fileId, user) (file-access.ts:50) -> isOwnerOrFileManager (file-access.ts:101) compares file.uploadedBy against the caller's own userId before the row is returned; the route then 302s to a 5-minute signed URL for that same row. Same gate as GET /files/:fileId/download — this route only changes the response shape (redirect instead of JSON) so a plain anchor in archive body text can open a private attachment. The staff-context allow path (file-access.ts:61-68) covers archive-page-attachment via archive.page.read: an intentional permission grant scoped by context, not by object id, and file-access.spec.ts asserts a non-staff caller is still refused.",
   },
   'file-service GET /files/:fileId/metadata': {
     verdict: 'SAFE',
-    evidence: 'apps/file-service/src/access/file-access.ts:102',
+    evidence: 'apps/file-service/src/access/file-access.ts:139',
     predicate: 'if (file.uploadedBy === user.userId) return true;',
     note: 'DownloadController.getMetadata -> DownloadService.getMetadata (download.service.ts:52) -> FileAccess.loadReadable(fileId, user) -> same isOwnerOrFileManager ownership check as the download route, and the same staff-context permission path at file-access.ts:61-68.',
+  },
+  'file-service POST /files/interior-sites/:fileId/extract': {
+    verdict: 'SAFE',
+    evidence: 'apps/file-service/src/interior-site/interior-site.service.ts:46',
+    predicate: 'file.contextId !== INTERIOR_TOUR_SITE_CONTEXT_ID ||',
+    note: 'InteriorSiteController.extract (@RequirePermission marketing.interior.write) -> InteriorSiteService.extract -> unpackAndUpload loads the row by id and 404s unless it is active, of the interior-tour-site context, and fileBelongsTo(file, tenant). Not scoped to the uploader on purpose: any staff member who may edit interior stores may unpack any tour-site zip of their own tenant (a permission grant scoped by context and tenant, not by object id). The output keys are derived from the same fileId, so the call can only (re)publish that archive.',
   },
   'file-service POST /files/batch-upload': {
     verdict: 'N/A',
@@ -303,7 +309,7 @@ const IDOR_REVIEWED: Record<string, { verdict: Verdict; evidence: string; predic
   },
   'file-service POST /files/upload/confirm': {
     verdict: 'SAFE',
-    evidence: 'apps/file-service/src/upload/upload.service.ts:185',
+    evidence: 'apps/file-service/src/upload/upload.service.ts:192',
     predicate: 'if (file.uploadedBy !== userId) {',
     note: 'UploadController.confirmUpload -> UploadService.confirmUpload(dto.fileId, user.userId). 바디의 fileId 가 기존 pending 행을 가리키는 client-supplied id 지만, 행을 읽자마자 file.uploadedBy 를 호출자 userId 와 대조해 다르면 ForbiddenError — 타인의 pending 업로드를 대신 activate 하거나 존재 여부를 활성화로 확인할 수 없다. upload.service.spec.ts 가 발급자 불일치 거부를 고정한다.',
   },
@@ -969,13 +975,13 @@ const IDOR_REVIEWED: Record<string, { verdict: Verdict; evidence: string; predic
   },
   'user-service POST /auth/change-password': {
     verdict: 'SAFE',
-    evidence: 'apps/user-service/src/api/auth/auth.service.ts:947',
+    evidence: 'apps/user-service/src/api/auth/auth.service.ts:983',
     predicate: '.where(eq(userServiceSchema.users.id, userId))',
     note: 'changePassword(current, next, userId) 의 userId 는 CurrentUser(JWT)에서만 온다. 조회(960행)와 갱신(988행) 모두 같은 predicate 로 본인 행만 건드리고, 현재 비밀번호를 bcrypt 로 확인한다.',
   },
   'user-service POST /auth/verify-password-for-pin-reset': {
     verdict: 'SAFE',
-    evidence: 'apps/user-service/src/api/auth/auth.service.ts:1002',
+    evidence: 'apps/user-service/src/api/auth/auth.service.ts:1038',
     predicate: '.where(eq(userServiceSchema.users.id, userId))',
     note: 'verifyPasswordAndIssuePinResetToken(password, userId) 는 checkPassword(1009행)로 본인 행의 비밀번호만 확인하고 sub=userId 토큰을 서명한다. userId 는 CurrentUser(JWT)에서만 온다.',
   },
@@ -1798,15 +1804,15 @@ const keyOf = (r: AuditRow): string => `${r.app} ${r.verb} ${r.route}`;
 describe('IDOR 검사 대상 집합', () => {
   it('감사 스크립트가 idorTarget 을 내보낸다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(targets).toHaveLength(292);
+    expect(targets).toHaveLength(293);
   });
 
   // search 와 analytics 가 둘 다 `GET /health` 이고, user-service 와 file-service 가 둘 다
   // `POST /files/upload` 다. `<VERB> <route>` 로 키를 만들면 그만큼 뭉개지고 스냅샷이 조용히 잃는다.
   it('키에 app 이 들어가야 충돌하지 않는다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(new Set(targets.map(keyOf)).size).toBe(292);
-    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(290);
+    expect(new Set(targets.map(keyOf)).size).toBe(293);
+    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(291);
   });
 
   it('감사 스크립트의 대상 집합과 명단이 정확히 일치한다', () => {

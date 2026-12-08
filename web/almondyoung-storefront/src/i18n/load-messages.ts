@@ -40,6 +40,7 @@ export const MESSAGE_NAMESPACES = [
   "beautytop",
   "membershipHall",
   "almondEditor",
+  "interior",
 ] as const
 
 export type MessageNamespace = (typeof MESSAGE_NAMESPACES)[number]

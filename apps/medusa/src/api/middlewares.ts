@@ -8,6 +8,7 @@ import { defaultReturnWriteMiddlewares } from './reject-default-return-writes';
 import { listTransformQueryConfig as ordersListQueryConfig } from './store/orders-list/query-config';
 import { StoreGetOrdersListParams } from './store/orders-list/validators';
 import { perCustomerLimitMiddleware } from './store/carts/middlewares/per-customer-limit';
+import { cartMembershipPriceVisibilityMiddleware } from './store/carts/middlewares/membership-price-visibility';
 import { customerCreationIdentityMiddleware } from './store/customers/identity-metadata';
 import { rejectAwaitingDepositCompleteMiddleware } from './store/carts/middlewares/reject-awaiting-deposit-complete';
 import { membershipPriceVisibilityMiddleware } from './store/products/middlewares/membership-price-visibility';
@@ -49,6 +50,11 @@ export default defineMiddlewares({
       matcher: '/*',
       middlewares: [timingMiddleware],
     },
+    // 서버 간 호출(channel-adapter). 다른 Medusa 호출과 같은 시크릿 API 키로 들어온다.
+    {
+      matcher: '/hooks/payment-events',
+      middlewares: [authenticate('user', ['api-key'])],
+    },
     ...adminRouteMiddlewares,
     // 기본 반품·교환·클레임·사유 쓰기 라우트 차단(K8). 우리 반품 라우트는 다른 경로에 둔다.
     ...defaultReturnWriteMiddlewares,
@@ -81,6 +87,22 @@ export default defineMiddlewares({
       matcher: '/store/products-sorted',
       method: 'GET',
       middlewares: membershipPriceVisibilityMiddlewares,
+    },
+    // Global matcher covers create, retrieve, edits and nested cart routes before their handlers.
+    // The customer's saved cart has a separate route and returns the same cart payload.
+    {
+      matcher: '/store/carts',
+      middlewares: [
+        authenticate('customer', ['session', 'bearer'], { allowUnauthenticated: true }),
+        cartMembershipPriceVisibilityMiddleware,
+      ],
+    },
+    {
+      matcher: '/store/customers/me/cart',
+      middlewares: [
+        authenticate('customer', ['session', 'bearer'], { allowUnauthenticated: true }),
+        cartMembershipPriceVisibilityMiddleware,
+      ],
     },
     {
       // 회원 여부로 회원 전용 노출 상품을 목록·개수에서 뺀다. 응답에 상품 본문이 없어 가격 은닉 미들웨어는 필요 없다.
@@ -140,16 +162,12 @@ export default defineMiddlewares({
     {
       matcher: '/store/coupons/preview',
       method: 'GET',
-      middlewares: [
-        authenticate('customer', ['session', 'bearer'], { allowUnauthenticated: true }),
-      ],
+      middlewares: [authenticate('customer', ['session', 'bearer'], { allowUnauthenticated: true })],
     },
     {
       matcher: '/store/events/:slug',
       method: 'GET',
-      middlewares: [
-        authenticate('customer', ['session', 'bearer'], { allowUnauthenticated: true }),
-      ],
+      middlewares: [authenticate('customer', ['session', 'bearer'], { allowUnauthenticated: true })],
     },
     {
       matcher: '/store/customers/me/promotions',

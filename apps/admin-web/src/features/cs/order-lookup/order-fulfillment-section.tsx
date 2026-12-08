@@ -106,7 +106,16 @@ function FulfillmentShipments({
                 </Can>
               </>
             )}
-            <StockHoldStatus hold={s.stockHold} />
+            <StockHoldStatus
+              hold={s.stockHold}
+              shipmentId={s.id}
+              fulfillmentOrderId={
+                s.fulfillmentOrderIds?.length === 1 &&
+                s.fulfillmentOrderIds[0] === fo.id
+                  ? fo.id
+                  : undefined
+              }
+            />
           </li>
         ))}
       </ul>

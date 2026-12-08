@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const cookieJar = vi.hoisted(() => ({ values: new Map<string, string>() }))
 
+vi.mock("server-only", () => ({}))
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (name: string) => (cookieJar.values.has(name) ? { value: cookieJar.values.get(name) } : undefined) }),
 }))
@@ -74,5 +75,29 @@ describe("restore-token 이 추적 링크 연결을 잡는다", () => {
     await GET(requestWith("GET", { refreshToken: "R1", sms_ref: "AbCd_123" }))
 
     expect(settleMock).not.toHaveBeenCalled()
+  })
+})
+
+describe("restore-token 이 다시 쓰는 refreshToken 쿠키", () => {
+  const refreshCookieOf = (response: Response) =>
+    response.headers
+      .getSetCookie()
+      .filter((c) => c.startsWith("refreshToken=R2"))
+
+  it("로그인 때와 같은 속성으로 쓴다 — 스크립트에서 읽히지 않는다", async () => {
+    rotated()
+    const response = await GET(requestWith("GET", { refreshToken: "R1" }))
+
+    const [cookie] = refreshCookieOf(response)
+    expect(cookie).toMatch(/;\s*HttpOnly/i)
+    expect(cookie).toMatch(/;\s*Secure/i)
+    expect(cookie).toMatch(/;\s*SameSite=lax/i)
+  })
+
+  it("POST 도 같다", async () => {
+    rotated()
+    const response = await POST(requestWith("POST", { refreshToken: "R1" }))
+
+    expect(refreshCookieOf(response)[0]).toMatch(/;\s*HttpOnly/i)
   })
 })

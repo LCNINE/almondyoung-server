@@ -1,31 +1,55 @@
 import type { MigrationMeta } from 'drizzle-orm/migrator';
 import type { MigrationContext } from './migration-policy';
 
-const STOCK_HOLD_MILLIS = 1796179621441;
-const STOCK_HOLD_HASH = '857142221986a49329bc030a677de1ac458627dcdbb198a6e1429160a5b84c72';
+/**
+ * Reviewed migrations that scan an existing table. Each entry reports catalog size estimates for its table
+ * only while that exact SQL (time + hash) is pending in a live services Core check-only run.
+ * The relation is a constant here, never input.
+ */
+const REVIEWED_SIZE_TARGETS = [
+  {
+    step: 'idx185-size',
+    folderMillis: 1796179621441,
+    hash: '857142221986a49329bc030a677de1ac458627dcdbb198a6e1429160a5b84c72',
+    relation: 'public.fulfillment_order_items',
+  },
+  // FK validation, a non-concurrent index, and a CHECK each scan sales_order_lines in one transaction.
+  {
+    step: 'idx188-size',
+    folderMillis: 1796259923507,
+    hash: '486d5ccd646df2b60fec7d45b60aa2131c8c9b8bbd677130fc5130754300f9c7',
+    relation: 'public.sales_order_lines',
+  },
+] as const;
 
-const SIZE_SQL = `
+type SizeTarget = (typeof REVIEWED_SIZE_TARGETS)[number];
+
+const sizeSql = (relation: SizeTarget['relation']) => `
   SELECT round(c.reltuples)::bigint AS estimated_rows,
          pg_total_relation_size(c.oid) AS total_bytes,
          pg_indexes_size(c.oid) AS index_bytes
   FROM pg_class AS c
-  WHERE c.oid = to_regclass('public.fulfillment_order_items')
+  WHERE c.oid = to_regclass('${relation}')
 `;
 
 type Query = (sql: string) => Promise<{ rows: Record<string, unknown>[] }>;
 type Write = (line: string) => void;
 
-export function shouldReportStockHoldSize(
+export function sizeTargetsToReport(
   checkOnly: boolean,
   context: MigrationContext,
   pending: Pick<MigrationMeta, 'folderMillis' | 'hash'>[],
-): boolean {
-  return (
-    checkOnly &&
-    context.stage === 'live' &&
-    context.deployment === 'lcnine-services' &&
-    context.service === 'core' &&
-    pending.some((migration) => migration.folderMillis === STOCK_HOLD_MILLIS && migration.hash === STOCK_HOLD_HASH)
+): SizeTarget[] {
+  if (
+    !checkOnly ||
+    context.stage !== 'live' ||
+    context.deployment !== 'lcnine-services' ||
+    context.service !== 'core'
+  ) {
+    return [];
+  }
+  return REVIEWED_SIZE_TARGETS.filter((target) =>
+    pending.some((migration) => migration.folderMillis === target.folderMillis && migration.hash === target.hash),
   );
 }
 
@@ -35,8 +59,27 @@ function nonnegativeInteger(value: unknown): number | null {
   return Number.isSafeInteger(number) && number >= 0 ? number : null;
 }
 
+async function reportSize(target: SizeTarget, coreSlot: number, query: Query, write: Write): Promise<void> {
+  try {
+    const result = await query(sizeSql(target.relation));
+    const row = result.rows[0];
+    const estimatedRows = nonnegativeInteger(row?.estimated_rows);
+    const totalBytes = nonnegativeInteger(row?.total_bytes);
+    const indexBytes = nonnegativeInteger(row?.index_bytes);
+
+    if (totalBytes === null || indexBytes === null) {
+      write(JSON.stringify({ step: target.step, coreSlot, available: 0 }));
+      return;
+    }
+
+    write(JSON.stringify({ step: target.step, coreSlot, available: 1, estimatedRows, totalBytes, indexBytes }));
+  } catch {
+    write(JSON.stringify({ step: target.step, coreSlot, available: 0 }));
+  }
+}
+
 /** Read catalog estimates only. Never log DB names, row data, SQL, or driver errors. */
-export async function maybeReportStockHoldSize(
+export async function maybeReportMigrationSizes(
   checkOnly: boolean,
   context: MigrationContext,
   pending: Pick<MigrationMeta, 'folderMillis' | 'hash'>[],
@@ -44,22 +87,7 @@ export async function maybeReportStockHoldSize(
   query: Query,
   write: Write,
 ): Promise<void> {
-  if (!shouldReportStockHoldSize(checkOnly, context, pending)) return;
-
-  try {
-    const result = await query(SIZE_SQL);
-    const row = result.rows[0];
-    const estimatedRows = nonnegativeInteger(row?.estimated_rows);
-    const totalBytes = nonnegativeInteger(row?.total_bytes);
-    const indexBytes = nonnegativeInteger(row?.index_bytes);
-
-    if (totalBytes === null || indexBytes === null) {
-      write(JSON.stringify({ step: 'idx185-size', coreSlot, available: 0 }));
-      return;
-    }
-
-    write(JSON.stringify({ step: 'idx185-size', coreSlot, available: 1, estimatedRows, totalBytes, indexBytes }));
-  } catch {
-    write(JSON.stringify({ step: 'idx185-size', coreSlot, available: 0 }));
+  for (const target of sizeTargetsToReport(checkOnly, context, pending)) {
+    await reportSize(target, coreSlot, query, write);
   }
 }

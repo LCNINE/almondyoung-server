@@ -26,6 +26,7 @@ import { wireOrderEdit } from '../__support__/order-edit-wiring';
 import { seedSupplier } from '../__support__/supplier-fixture';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
 import { DirectDeliveryEditHandler } from './direct-delivery.handler';
+import { resendOutcome } from '../__support__/resend-outcome';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -203,6 +204,18 @@ describeIfDb('DirectDeliveryEditHandler', () => {
           dispatched: false,
         }),
       ]);
+
+      // 응답을 잃고 새 키로 같은 본문·같은 토큰을 다시 보내도 두 번 적용되지 않는다
+      expect(
+        await resendOutcome(() =>
+          manager.apply(
+            { salesOrderId: box.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+            `k-resend-${randomUUID()}`,
+            MASTER,
+            tx,
+          ),
+        ),
+      ).toBe('ORDER_EDIT_BOX_NOT_DRAFT');
     });
   });
 

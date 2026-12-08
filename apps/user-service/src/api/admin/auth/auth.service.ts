@@ -1,4 +1,3 @@
-import { PermissionCheckpoints, type JwtPayload } from '@app/authorization';
 import { ConflictError, ForbiddenError, NotFoundError } from '@app/shared';
 import { DbService, InjectDb } from '@app/db';
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -29,7 +28,6 @@ export class AuthService {
   constructor(
     @InjectDb() private readonly dbService: DbService<UserServiceSchema>,
     private readonly usersService: UsersService,
-    private readonly checkpoints: PermissionCheckpoints,
     private readonly roleAssignments: RoleAssignmentManager,
     private readonly operators: PlatformOperatorManager,
     private readonly staffPasswords: StaffPasswordManager,
@@ -99,12 +97,13 @@ export class AuthService {
   }
 
   /**
-   * 관리자가 다른 계정의 비밀번호를 정한다.
+   * 관리자가 고객 계정의 비밀번호를 정한다.
    *
-   * 직원 계정(고객 역할 밖의 역할을 가진 계정)은 계정 생성과 같은 권한(`iam.admin_user.write`)이 있어야 바꿀 수 있다 —
-   * 회원 정보 수정 권한만으로는 고객 계정까지다.
+   * 직원 계정(고객 역할 밖의 역할을 가진 계정)은 여기서 바꾸지 않는다 — 직원의 비밀번호는 초기화(`reissueStaffPassword`)
+   * 한 길뿐이다. 자기 자신 금지·권한 상승 방지·운영자 계정·세션 끊기·변경 이력이 그 길에 묶여 있어, 길이 둘이면
+   * 한쪽이 그 규칙을 비켜 간다.
    */
-  async changePassword(changePasswordDto: ChangePasswordDto, actor: Pick<JwtPayload, 'roles'>) {
+  async changePassword(changePasswordDto: ChangePasswordDto) {
     const { loginId, newPassword } = changePasswordDto;
 
     // 이 라우트는 T 의 토큰만 받는다(`@ServedTenantData`) — 계정도 T 의 것만 찾는다(ADR-0056). 다른 테넌트의 같은 아이디는 없는 계정이다.
@@ -116,9 +115,7 @@ export class AuthService {
     const targetRoles = await this.usersService.getUserRoleNames(user.id);
     const isStaffAccount = targetRoles.some((role) => !CUSTOMER_ROLE_NAMES.includes(role));
     if (isStaffAccount) {
-      if (!this.checkpoints.check('iam.staff_password_reset', { roles: actor.roles ?? [] }, ['iam.admin_user.write'])) {
-        throw new ForbiddenError('직원 계정의 비밀번호는 계정 생성 권한이 있어야 바꿀 수 있습니다.');
-      }
+      throw new ForbiddenError('직원 계정의 비밀번호는 비밀번호 초기화로만 바꿀 수 있습니다.');
     }
 
     const saltOrRounds = 10;

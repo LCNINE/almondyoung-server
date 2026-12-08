@@ -9,18 +9,24 @@ function paramsOf(condition: SQL): unknown[] {
   return dialect.sqlToQuery(condition).params;
 }
 
-function makeService(recentSendCount: number) {
-  const captured: { countParams: unknown[]; inserted: Record<string, unknown> } = {
+function makeService(recentSendCount: number, dailySendCount = 0) {
+  const captured: { countParams: unknown[]; dailyParams: unknown[]; inserted: Record<string, unknown> } = {
     countParams: [],
+    dailyParams: [],
     inserted: {},
   };
+  let selects = 0;
 
   const trx = {
     select: () => ({
       from: () => ({
         where: (condition: SQL) => {
-          captured.countParams = paramsOf(condition);
-          return { limit: () => Promise.resolve(Array.from({ length: recentSendCount }, (_, i) => ({ id: i }))) };
+          // 첫 조회는 분당 한도(채널별), 둘째는 하루 한도(채널 합산).
+          selects += 1;
+          const count = selects === 1 ? recentSendCount : dailySendCount;
+          if (selects === 1) captured.countParams = paramsOf(condition);
+          else captured.dailyParams = paramsOf(condition);
+          return { limit: () => Promise.resolve(Array.from({ length: count }, (_, i) => ({ id: i }))) };
         },
       }),
     }),
@@ -84,5 +90,35 @@ describe('인증번호 발송 한도는 채널별로 센다', () => {
     const error = (await service.sendVerificationCode(dto).catch((e: unknown) => e)) as Error;
 
     expect(error.message).not.toMatch(/\d/);
+  });
+});
+
+describe('번호 하나의 하루 발급 수', () => {
+  it('하루 한도를 채우면 발송하지 않는다', async () => {
+    const { service, smsSender } = makeService(0, 10);
+
+    const error = (await service.sendVerificationCode(dto).catch((e: unknown) => e)) as PhoneVerificationException;
+
+    expect(error).toBeInstanceOf(PhoneVerificationException);
+    expect(error.getHttpStatus()).toBe(429);
+    expect(smsSender.send).not.toHaveBeenCalled();
+  });
+
+  it('채널을 가리지 않고 센다', async () => {
+    const { service, captured } = makeService(0, 0);
+
+    await service.sendVerificationCode({ ...dto, channel: 'KAKAO' });
+
+    expect(captured.dailyParams).toContain(dto.phoneNumber);
+    expect(captured.dailyParams).not.toContain('KAKAO');
+    expect(captured.dailyParams).not.toContain('SMS');
+  });
+
+  it('인증번호는 여섯 자리 숫자다', async () => {
+    const { service, captured } = makeService(0);
+
+    await service.sendVerificationCode(dto);
+
+    expect(captured.inserted.code).toMatch(/^[1-9]\d{5}$/);
   });
 });

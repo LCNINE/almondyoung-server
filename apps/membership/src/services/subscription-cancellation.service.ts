@@ -559,9 +559,9 @@ export class SubscriptionCancellationService {
       }
     }
 
-    // 회사 계좌 이체는 셀메이트 지출결의서가 먼저다. PG 로 이미 나간 건(위)은 이체가 없어 결의서도 없다.
+    // 회사 계좌 이체는 경리나라 지출결의서가 먼저다. PG 로 이미 나간 건(위)은 이체가 없어 결의서도 없다.
     if (!contract.refundResolutionSubmittedAt) {
-      throw new ConflictError('셀메이트에 결의서를 먼저 올려 주세요.');
+      throw new ConflictError('경리나라에 결의서를 먼저 올려 주세요.');
     }
 
     const refundedAmount = params.amount ?? requested;

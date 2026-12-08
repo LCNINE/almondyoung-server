@@ -2,7 +2,8 @@ import { DbService, InjectDb } from '@app/db';
 import { BadRequestError, NotFoundError } from '@app/shared';
 import { Injectable } from '@nestjs/common';
 import { userServiceSchema, UserServiceSchema } from 'apps/user-service/database/drizzle/schema';
-import { and, desc, eq, gt } from 'drizzle-orm';
+import { and, desc, eq, gt, lt, sql } from 'drizzle-orm';
+import { isSameCode } from '../../phone-verification/phone-proof';
 import { VerifyEmailCodeDto } from '../dto/email-verification.dto';
 
 @Injectable()
@@ -41,18 +42,18 @@ export class VerifyEmailCodeService {
     if (!verification) {
       throw new BadRequestError('인증 요청이 만료되었거나 존재하지 않습니다. 코드를 다시 요청해주세요');
     }
-    if (verification.attempts >= verification.maxAttempts) {
+    // 비교보다 먼저 시도 한 번을 쓴다 — 읽고 → 비교하고 → 쓰면 동시에 들어온 요청이 전부 같은 횟수를 읽는다.
+    const [claimed] = await this.dbService.db
+      .update(table)
+      .set({ attempts: sql`${table.attempts} + 1` })
+      .where(and(eq(table.id, verification.id), lt(table.attempts, table.maxAttempts)))
+      .returning({ attempts: table.attempts, maxAttempts: table.maxAttempts });
+    if (!claimed) {
       throw new BadRequestError('인증 시도 횟수를 초과했습니다. 코드를 다시 요청해주세요');
     }
 
-    // 코드 불일치 → 시도 횟수 증가 후 실패
-    if (verification.code !== code) {
-      await this.dbService.db
-        .update(table)
-        .set({ attempts: verification.attempts + 1 })
-        .where(eq(table.id, verification.id));
-      const remaining = verification.maxAttempts - verification.attempts - 1;
-      throw new BadRequestError(`인증 코드가 일치하지 않습니다 (${remaining}회 남음)`);
+    if (!isSameCode(verification.code, code)) {
+      throw new BadRequestError(`인증 코드가 일치하지 않습니다 (${claimed.maxAttempts - claimed.attempts}회 남음)`);
     }
 
     // 인증 성공

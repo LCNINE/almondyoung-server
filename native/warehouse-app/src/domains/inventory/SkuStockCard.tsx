@@ -4,10 +4,18 @@ import { Printer } from 'lucide-react';
 import { useWarehouse } from '../../app/warehouse-context';
 import { isStationDevice } from '../../app/station';
 import { useWorkPermissions } from '../../core/operations/useWorkCapabilities';
-import { errorMessage, STOCK_ADJUST_PERMISSION_MESSAGE } from '../../core/data/errorMessage';
+import {
+  errorMessage,
+  STOCK_ADJUST_PERMISSION_MESSAGE,
+} from '../../core/data/errorMessage';
 import { Button } from '../../core/design/Button';
 import { LoadFailure } from '../../core/design/LoadFailure';
 import { SkuLabelPrintPanel } from '../labels/SkuLabelPrintPanel';
+import {
+  WaitingOrdersFailed,
+  WaitingOrdersNote,
+} from '../inbound/WaitingOrdersNote';
+import { useWaitingOrders } from '../inbound/waitingOrders';
 import { WarehousePicker } from '../warehouse/WarehousePicker';
 import { SkuThumbnail } from './SkuInfoSheet';
 import { StockHistoryPanel, stockStateLabel } from './StockHistoryPanel';
@@ -28,7 +36,11 @@ const SMALL_BUTTON =
   'inline-flex items-center justify-center whitespace-nowrap rounded-lg border border-[#e4e4e7] bg-white px-2.5 py-[7px] text-xs font-semibold text-[#27272a] hover:bg-[#eff6ff] disabled:pointer-events-none disabled:opacity-40';
 
 function hasStock(w: WarehouseStock) {
-  return w.realQuantity !== 0 || w.reservedQuantity !== 0 || w.availableQuantity !== 0;
+  return (
+    w.realQuantity !== 0 ||
+    w.reservedQuantity !== 0 ||
+    w.availableQuantity !== 0
+  );
 }
 
 function Stat({
@@ -70,12 +82,14 @@ export function SkuStockCard({
   const detail = useSkuDetail(skuId);
   const summary = useSkuStockSummary(skuId);
   const warehouseStock = useSkuWarehouseStock(skuId, warehouseId);
+  const waiting = useWaitingOrders(warehouseId, [skuId]);
   const permissions = useWorkPermissions();
   const systemLocations = useSystemLocations(warehouseId);
   const station = isStationDevice();
   const [historyOpen, setHistoryOpen] = useState(false);
 
-  const permissionDenied = !permissions.isError && permissions.data?.stockAdjust === false;
+  const permissionDenied =
+    !permissions.isError && permissions.data?.stockAdjust === false;
 
   const sku = detail.data;
   const name = sku?.name ?? item?.name;
@@ -84,15 +98,37 @@ export function SkuStockCard({
   const imageFileIds = sku?.imageFileIds ?? item?.imageFileIds;
 
   // quantity 0 행은 현장에 의미가 없다 — 백엔드는 행 집합을 줄이지 않으므로 여기서 거른다.
-  const rows: StockDetailRow[] = (warehouseStock.data?.details ?? []).filter((d) => d.quantity !== 0);
+  const rows: StockDetailRow[] = (warehouseStock.data?.details ?? []).filter(
+    (d) => d.quantity !== 0
+  );
   const inboundZoneIds = new Set(
     (systemLocations.data?.items ?? [])
       .filter((location) => location.systemRole === 'inbound_default')
       .map((location) => location.id)
   );
+  const waitingForSku = waiting.ready ? waiting.of(skuId) : null;
+  const stockReady =
+    isSet && warehouseStock.isSuccess && !warehouseStock.isFetching;
+  const locationsReady =
+    systemLocations.isSuccess && !systemLocations.isFetching;
+  const hasPendingPutaway =
+    stockReady &&
+    locationsReady &&
+    rows.some(
+      (row) =>
+        row.stockState === 'ON_HAND' &&
+        row.quantity > 0 &&
+        inboundZoneIds.has(row.locationId)
+    );
   const locationNames = new Map<string, string>([
-    ...(systemLocations.data?.items ?? []).map((l): [string, string] => [l.id, l.displayName || l.code]),
-    ...(warehouseStock.data?.details ?? []).map((d): [string, string] => [d.locationId, d.locationName || d.locationCode]),
+    ...(systemLocations.data?.items ?? []).map((l): [string, string] => [
+      l.id,
+      l.displayName || l.code,
+    ]),
+    ...(warehouseStock.data?.details ?? []).map((d): [string, string] => [
+      d.locationId,
+      d.locationName || d.locationCode,
+    ]),
   ]);
   const locationKind = (row: StockDetailRow) => {
     const place = systemLocations.isSuccess
@@ -100,7 +136,8 @@ export function SkuStockCard({
         ? '적치 대기'
         : '보관 위치'
       : null;
-    const state = row.stockState === 'ON_HAND' ? null : stockStateLabel(row.stockState);
+    const state =
+      row.stockState === 'ON_HAND' ? null : stockStateLabel(row.stockState);
 
     return [place, state].filter((part) => part !== null).join(' · ');
   };
@@ -108,7 +145,9 @@ export function SkuStockCard({
   // 상단 숫자는 고른 창고 기준이다. 창고별 값과 합계를 한 응답에서 읽어 서로 어긋나지 않게 한다.
   const stocks = summary.data?.warehouseStocks ?? [];
   const here = stocks.find((w) => w.warehouseId === warehouseId);
-  const others = stocks.filter((w) => w.warehouseId !== warehouseId && hasStock(w));
+  const others = stocks.filter(
+    (w) => w.warehouseId !== warehouseId && hasStock(w)
+  );
   const headline = summary.data
     ? isSet
       ? {
@@ -131,7 +170,10 @@ export function SkuStockCard({
       className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-[#e4e4e7] bg-white"
     >
       {detail.isError ? (
-        <p role="alert" className="border-b border-[#e4e4e7] px-[22px] py-4 text-sm text-[#aa4037]">
+        <p
+          role="alert"
+          className="border-b border-[#e4e4e7] px-[22px] py-4 text-sm text-[#aa4037]"
+        >
           {errorMessage(detail.error)}
         </p>
       ) : null}
@@ -142,32 +184,62 @@ export function SkuStockCard({
           className="mx-auto mb-[18px] h-[124px] w-[108px] rounded-xl"
         />
         {name ? (
-          <h2 className="text-xl leading-normal font-bold tracking-[-0.6px] text-[#27272a]">{name}</h2>
+          <h2 className="text-xl leading-normal font-bold tracking-[-0.6px] text-[#27272a]">
+            {name}
+          </h2>
         ) : null}
-        {optionKey ? <p className="mt-1.5 text-xs text-[#71717a]">{optionKey}</p> : null}
-        {code ? <p className="mt-1.5 font-mono text-xs text-[#71717a]">{code}</p> : null}
+        {optionKey ? (
+          <p className="mt-1.5 text-xs text-[#71717a]">{optionKey}</p>
+        ) : null}
+        {code ? (
+          <p className="mt-1.5 font-mono text-xs text-[#71717a]">{code}</p>
+        ) : null}
 
         {headline && summary.data ? (
           <section className="mt-[22px]">
-            <h3 className="text-xs font-semibold text-[#71717a]">{headline.title}</h3>
+            <h3 className="text-xs font-semibold text-[#71717a]">
+              {headline.title}
+            </h3>
             <div className="mt-2.5 grid grid-cols-3 gap-[5px]">
-              <Stat label="전체 재고" value={headline.real} testId="stock-real" />
-              <Stat label="가용 수량" value={headline.available} testId="stock-available" accent />
-              <Stat label="예약 수량" value={headline.reserved} testId="stock-reserved" />
+              <Stat
+                label="전체 재고"
+                value={headline.real}
+                testId="stock-real"
+              />
+              <Stat
+                label="가용 수량"
+                value={headline.available}
+                testId="stock-available"
+                accent
+              />
+              <Stat
+                label="예약 수량"
+                value={headline.reserved}
+                testId="stock-reserved"
+              />
             </div>
             {isSet ? (
               others.length === 0 ? (
-                <p className="mt-3 text-xs text-[#71717a]">다른 창고에는 재고가 없어요.</p>
+                <p className="mt-3 text-xs text-[#71717a]">
+                  다른 창고에는 재고가 없어요.
+                </p>
               ) : (
                 <section
                   aria-label="다른 창고"
                   className="mt-3 space-y-1 rounded-lg border border-[#e4e4e7] bg-[#fafafa] p-3 text-left text-sm"
                 >
-                  <h4 className="text-xs font-semibold text-[#71717a]">다른 창고</h4>
+                  <h4 className="text-xs font-semibold text-[#71717a]">
+                    다른 창고
+                  </h4>
                   <ul className="space-y-1">
                     {others.map((w) => (
-                      <li key={w.warehouseId} className="flex flex-wrap items-center justify-between gap-x-2">
-                        <span className="text-[#27272a]">{w.warehouseName}</span>
+                      <li
+                        key={w.warehouseId}
+                        className="flex flex-wrap items-center justify-between gap-x-2"
+                      >
+                        <span className="text-[#27272a]">
+                          {w.warehouseName}
+                        </span>
                         <span className="text-[#52525b] tabular-nums">
                           {`실재고 ${w.realQuantity} · 예약 ${w.reservedQuantity} · 가용 ${w.availableQuantity}`}
                         </span>
@@ -185,13 +257,60 @@ export function SkuStockCard({
       </div>
 
       {permissionDenied && (
-        <p role="alert" className="border-b border-[#e4e4e7] px-[22px] py-3 text-sm text-[#aa4037]">
+        <p
+          role="alert"
+          className="border-b border-[#e4e4e7] px-[22px] py-3 text-sm text-[#aa4037]"
+        >
           {STOCK_ADJUST_PERMISSION_MESSAGE}
         </p>
       )}
 
+      {isSet ? (
+        <section
+          aria-label="이 상품의 다음 작업"
+          className="border-b border-[#e4e4e7] px-[22px] py-4 max-[900px]:px-5"
+        >
+          <WaitingOrdersFailed failed={waiting.failed} />
+          {waiting.ready && waiting.unavailable ? (
+            <p className="text-xs text-[#71717a]">
+              기다리는 주문 조회를 사용할 수 없어요.
+            </p>
+          ) : null}
+          {waitingForSku ? <WaitingOrdersNote waiting={waitingForSku} /> : null}
+          {waiting.ready && !waiting.unavailable && !waitingForSku ? (
+            <p className="text-xs text-[#71717a]">기다리는 주문이 없어요.</p>
+          ) : null}
+          {waiting.failed || (waiting.ready && waiting.unavailable) ? (
+            <p className="mt-2 text-xs text-[#71717a]">
+              아래 수불 이력 버튼을 열어 입고·이동 기록을 확인해 주세요.
+            </p>
+          ) : null}
+
+          {hasPendingPutaway ? (
+            <Link
+              to="/putaway"
+              search={{ skuId }}
+              className="mt-2 inline-block text-sm font-semibold text-[#2563eb] underline"
+            >
+              입고 기본존 재고를 적치 대기에서 확인
+            </Link>
+          ) : null}
+          {waitingForSku &&
+          stockReady &&
+          locationsReady &&
+          !hasPendingPutaway ? (
+            <p className="mt-2 text-xs text-[#71717a]">
+              이 창고의 적치 대기 재고를 확인할 수 없어요. 입고·재고 기록을
+              확인해 주세요.
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
       <section className="px-[22px] py-5 max-[900px]:px-5 max-[900px]:py-3.5">
-        <h3 className="mb-[9px] text-[13px] font-bold text-[#27272a]">위치별 재고</h3>
+        <h3 className="mb-[9px] text-[13px] font-bold text-[#27272a]">
+          위치별 재고
+        </h3>
 
         {isSet && systemLocations.isError ? (
           <LoadFailure
@@ -205,7 +324,9 @@ export function SkuStockCard({
 
         {!isSet ? (
           <div className="space-y-3 rounded-xl border border-dashed border-[#e4e4e7] bg-[#fafafa] p-4">
-            <p className="text-sm text-[#52525b]">창고를 먼저 선택하면 위치별 재고를 볼 수 있어요.</p>
+            <p className="text-sm text-[#52525b]">
+              창고를 먼저 선택하면 위치별 재고를 볼 수 있어요.
+            </p>
             <WarehousePicker />
           </div>
         ) : warehouseStock.isError ? (
@@ -228,7 +349,9 @@ export function SkuStockCard({
                     {row.locationName || row.locationCode}
                   </strong>
                   {locationKind(row) ? (
-                    <small className="mt-1 block text-xs text-[#71717a]">{locationKind(row)}</small>
+                    <small className="mt-1 block text-xs text-[#71717a]">
+                      {locationKind(row)}
+                    </small>
                   ) : null}
                 </span>
                 <strong className="font-semibold text-[#27272a] tabular-nums">{`${row.quantity}개`}</strong>
@@ -256,7 +379,11 @@ export function SkuStockCard({
 
       {historyOpen && isSet && warehouseId ? (
         <div className="border-t border-[#e4e4e7] px-[22px] py-4">
-          <StockHistoryPanel skuId={skuId} warehouseId={warehouseId} locationNames={locationNames} />
+          <StockHistoryPanel
+            skuId={skuId}
+            warehouseId={warehouseId}
+            locationNames={locationNames}
+          />
         </div>
       ) : null}
 

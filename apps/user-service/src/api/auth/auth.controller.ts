@@ -183,8 +183,8 @@ export class AuthController {
   @ApiResponse({ status: 200, description: '아이디 찾기 SMS 전송 성공' })
   @Post('forget-userid')
   @Public()
-  async forgetUserId(@Body(ValidationPipe) { phoneNumber }: FindUserIdDto) {
-    return this.authService.forgetUserId(phoneNumber);
+  async forgetUserId(@Body(ValidationPipe) { phoneNumber, verificationToken }: FindUserIdDto) {
+    return this.authService.forgetUserId(phoneNumber, verificationToken);
   }
 
   @ApiOperation({ summary: '비밀번호 찾기' })
@@ -202,9 +202,9 @@ export class AuthController {
   @Public()
   async forgotPassword(
     @Body(ValidationPipe)
-    { phoneNumber, loginId }: ForgotPasswordDto,
+    { phoneNumber, loginId, verificationToken }: ForgotPasswordDto,
   ) {
-    return this.authService.forgotPassword(phoneNumber, loginId);
+    return this.authService.forgotPassword(phoneNumber, loginId, verificationToken);
   }
 
   @ApiOperation({ summary: '비밀번호 재설정' })
@@ -348,18 +348,6 @@ export class AuthController {
 
       return res.status(302).redirect(`${frontendUrl}/login?errorMessage=${encodeURIComponent(errorMessage)}`);
     }
-  }
-
-  /**
-   * @deprecated 인증 없는 userId 기반 세션 발급 결함. 신규 `/auth/callback/social` 로 대체.
-   * storefront 가 새 흐름으로 이전한 뒤 후속 PR 에서 제거.
-   */
-  @ApiOperation({ summary: '[DEPRECATED] 소셜로그인 쿠키 설정 — /auth/callback/social 로 대체됨' })
-  @ApiResponse({ status: 200, description: '소셜로그인 쿠키 설정 성공' })
-  @Post('social/set-cookie')
-  @Public()
-  async setSocialCookie(@Body() { userId }: { userId: string }, @Res({ passthrough: true }) res: FastifyReply) {
-    return await this.authService.setSocialCookie(userId, res);
   }
 
   @ApiOperation({

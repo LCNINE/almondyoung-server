@@ -7,6 +7,7 @@ import { WAYBILL_TERMINAL_STATUSES } from '../../fulfillment/waybill/waybill.con
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { selectCompositionItemViews } from '../../product-matching/line-composition/line-composition-views';
 import { lineCanceledQuantitySql } from '../line-quantities/line-quantities.sql';
+import { buildTrackingUrl } from '../services/store-sales-orders.service';
 import { selectOrderCsRecords } from './order-cs-records';
 import { OrderWorkViewBoxDto, OrderWorkViewOrderDto } from './order-work-view.dto';
 
@@ -35,12 +36,13 @@ export class OrderWorkViewReader {
     }
 
     return this.dbService.run(async (trx) => {
-      const [orders, lines, tierRows, boxLines, csRecords] = await Promise.all([
+      const [orders, lines, tierRows, boxLines, csRecords, uploadedWaybills] = await Promise.all([
         this.orders(trx, ids),
         this.lines(trx, ids),
         this.liveTiers(trx, ids),
         this.boxLines(trx, ids),
         selectOrderCsRecords(trx, ids),
+        this.uploadedWaybills(trx, ids),
       ]);
       const [linksByMatching, compositionByLine, boxes] = await Promise.all([
         this.links(
@@ -58,6 +60,7 @@ export class OrderWorkViewReader {
       const csByOrder = groupBy(csRecords, (record) => record.salesOrderId);
       const tiersByLine = groupBy(tierRows, (row) => row.salesOrderLineId);
       const boxLinesByOrder = groupBy(boxLines, (line) => line.salesOrderId);
+      const uploadedByOrder = groupBy(uploadedWaybills, (waybill) => waybill.salesOrderId);
       const matchedSkusOf = (matchingId: string | null) => (matchingId ? (linksByMatching.get(matchingId) ?? []) : []);
       const itemsOf = (line: (typeof lines)[number]) =>
         line.compositionSource !== null
@@ -129,6 +132,12 @@ export class OrderWorkViewReader {
               shipmentIds: record.shipmentIds,
               at: record.at,
               actorId: record.actorId,
+              note: record.note ?? null,
+            })),
+            uploadedWaybills: (uploadedByOrder.get(id) ?? []).map(({ carrier, trackingNo }) => ({
+              carrier,
+              trackingNo,
+              trackingUrl: buildTrackingUrl(carrier, trackingNo),
             })),
           },
         ];
@@ -167,6 +176,16 @@ export class OrderWorkViewReader {
       .leftJoin(M, eq(M.variantId, L.variantId))
       .where(inArray(L.salesOrderId, ids))
       .orderBy(asc(L.createdAt), asc(L.id));
+  }
+
+  private uploadedWaybills(tx: DbTx, ids: string[]) {
+    const U = wmsTables.sellmateWaybills;
+
+    return tx
+      .select({ salesOrderId: U.salesOrderId, carrier: U.carrier, trackingNo: U.trackingNo })
+      .from(U)
+      .where(inArray(U.salesOrderId, ids))
+      .orderBy(asc(U.createdAt));
   }
 
   private liveTiers(tx: DbTx, ids: string[]) {

@@ -14,6 +14,7 @@ import { AccountLinkingController } from './account-linking.controller';
 import { AccountLinkingService } from './account-linking.service';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { LoginAttemptLimiter } from './login-attempt.limiter';
 import { JwtAccessStrategy } from './strategies/jwt-access.strategy';
 import { JwtRefreshStrategy } from './strategies/jwt-refresh.strategy';
 import { JwtKakaoStrategy } from './strategies/jwt-social-kakao.strategy';
@@ -67,7 +68,13 @@ export class AuthModule {
       console.warn('⚠️  NAVER_LINK_CALLBACK_URL이 설정되지 않아 Naver 계정 연결이 비활성화됩니다.');
     }
 
-    const providers: Provider[] = [AuthService, AccountLinkingService, JwtAccessStrategy, JwtRefreshStrategy];
+    const providers: Provider[] = [
+      AuthService,
+      LoginAttemptLimiter,
+      AccountLinkingService,
+      JwtAccessStrategy,
+      JwtRefreshStrategy,
+    ];
     const controllers: Type[] = [AuthController];
 
     // Kakao 설정이 있을 때만 Strategy 추가

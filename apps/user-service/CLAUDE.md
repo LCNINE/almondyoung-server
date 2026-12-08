@@ -119,7 +119,7 @@ master 가 있으면 409 `TENANT_HAS_MASTER`, 그 아이디의 계정이 그 테
 돌려주고 변경 강제·세션 끊기·이력). iam Manager 가 «계정의 테넌트 ≠ 일하는 테넌트»면 주기·늘리기·비번 초기화를
 `IAM_NOT_ACCOUNT_TENANT`(409)로 거절한다 — 고객 역할도 같다. 회수는 거절하지 않는다(그 테넌트에 남은 어긋난 부여를 거두는 길).
 비번 초기화는 지금 유효한 직원 역할이 있는 계정만 되고(고객은 404), 권한 상승 방지(`GrantAuthority`)를 그 계정의 역할에 대고 지나며, 운영자 계정은 운영자만 초기화한다.
-관리자의 고객 비밀번호 변경(`PATCH /admin/auth/change-password`, T 전용)도 T 의 계정만 찾는다.
+관리자의 고객 비밀번호 변경(`PATCH /admin/auth/change-password`, T 전용)도 T 의 계정만 찾는다. 이 라우트는 고객 계정만 바꾼다 — 직원 계정이면 403 이고, 직원 비밀번호는 위의 초기화 한 길뿐이다.
 부여 읽기(`GET /admin/users/:id/roles`·`/admin/roles/:id/members`)는 요청자 테넌트의 계정·그 테넌트 부여만 답한다 — 다른 테넌트의 계정은 404,
 공용 역할의 구성원 목록에 다른 테넌트 직원이 나오지 않는다.
 소속(옛 `tenant_memberships`)은 없다 — 표째 걷었다. 테넌트 셸에는 아직 이 화면이 없다(API 만).
@@ -139,6 +139,18 @@ master 가 있으면 409 `TENANT_HAS_MASTER`, 그 아이디의 계정이 그 테
 전역 등록을 검토했으나 보류했다. user-service 는 공개 ALB(`user.<base>`) 뒤에 있고 `main.ts` 가 `trustProxy: true` 라 ThrottlerGuard 가 `req.ip` 로 카운트하는데, auth-web 등 호출자가 **서버사이드에서** 이 ALB 를 호출하므로 모든 최종 사용자의 요청이 호출 서비스의 IP 하나로 뭉친다. 전역 10회/분을 걸면 동시 가입 2건 수준에서 정상 사용자가 429 를 맞는다. 즉 IP 기준 스로틀은 여기서 정상 트래픽만 막고 공격자는 거의 못 막는다.
 
 **대안은 자원 기준 카운터다** — `phone_verifications.attempts` 처럼 IP 가 아니라 대상 레코드에 시도 횟수를 누적하면 프록시 뒤에서도 정확히 동작한다.
+
+### 로그인 시도 한도
+로그인(`POST /auth/signin`)은 계정마다 연속 5회 틀리면 5분 잠근다(`login-attempt.limiter.ts`, 표 `login_attempts`). 비교보다 먼저
+조건부 쓰기로 시도 한 번을 쓰므로 동시에 여러 번 보내도 한도를 넘겨 비교하지 못한다. 잠긴 동안에는 맞는 비밀번호도 429 다.
+맞히거나 비밀번호를 재설정하면 지운다. 없는 아이디는 세지 않는다. 비밀번호 재설정은 그 계정의 로그인 상태도 전부 끝낸다.
+
+### 휴대폰 인증의 한도와 증표
+인증번호 확인(`/twilio/verify-code`)은 비교보다 먼저 `attempts` 를 조건부 UPDATE 로 한 번 쓴다 — 읽은 값으로 쓰지 않는다. 맞힌 시도는
+되돌려 주므로 같은 코드를 다시 내는 화면(확인 → 제출)은 한도에 걸리지 않는다. 발송은 번호당 분당 3회(채널별)·하루 10회(채널 합산)다.
+확인에 성공하면 증표(`verificationToken`, `phone-proof.ts`)를 돌려주고, 아이디·비밀번호 찾기는 그 증표를 요구한다 — «그 번호가
+인증됨» 만으로는 열리지 않는다. 증표는 재설정 토큰 한 장으로 바꾸면 끝난다(인증 기록 행을 만료시킨다). 재설정 토큰은
+`purpose: 'password_reset'` 을 든 것만 받는다.
 
 ### 스케줄 작업
 `@nestjs/schedule`로 만료된 휴대폰 인증 코드를 자동 처리한다(ExpireExistingCodesService).
@@ -167,7 +179,7 @@ master 가 있으면 409 `TENANT_HAS_MASTER`, 그 아이디의 계정이 그 테
 | `UserPermanentDeleted` | 영구 삭제 |
 
 ### 서비스 간 내부 API
-- **channel-adapter → user-service**: `/cafe24/internal/link-info`, `/cafe24/internal/links` (Public 엔드포인트, 인증 없이 호출)
+- **channel-adapter → user-service**: `/cafe24/internal/link-info`, `/cafe24/internal/links` (`Authorization: Bearer ${USER_SERVICE_INTERNAL_KEY}`)
 
 ## 5. 스키마 구조 요약
 

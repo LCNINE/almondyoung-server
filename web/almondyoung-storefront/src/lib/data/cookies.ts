@@ -1,4 +1,5 @@
 import { cookies as nextCookies, headers as nextHeaders } from "next/headers"
+import { refreshTokenCookieAttributes } from "@/lib/auth/refresh-token-cookie"
 import "server-only"
 
 const getHostnameFromHeader = (hostHeader: string | null): string | null => {
@@ -169,6 +170,7 @@ export const setTokenCookies = async (
     }
 
     cookies.set("refreshToken", refreshToken, {
+      ...refreshTokenCookieAttributes(),
       path: "/",
       maxAge: 60 * 60 * 24 * 30, // 30일
       ...(domain ? { domain } : {}),

@@ -15,7 +15,7 @@ import {
   AppliedMigration,
   MigrationReviewRequiredError,
 } from './migration-policy';
-import { maybeReportStockHoldSize } from './migration-size-diagnostic';
+import { maybeReportMigrationSizes } from './migration-size-diagnostic';
 
 async function main() {
   const args = parseCommonArgs(process.argv);
@@ -81,7 +81,7 @@ async function main() {
 
       const pending = pendingMigrations(files, applied);
       phase = 'sql-review';
-      await maybeReportStockHoldSize(
+      await maybeReportMigrationSizes(
         checkOnly,
         { stage: args.stage, deployment: args.deployment, service: service.name },
         pending,

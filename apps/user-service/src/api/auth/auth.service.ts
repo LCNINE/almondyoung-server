@@ -4,8 +4,10 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  Injectable,
+  HttpException,
+  HttpStatus,
   Inject,
+  Injectable,
   InternalServerErrorException,
   Logger,
   NotFoundException,
@@ -28,7 +30,8 @@ import {
   type UserServiceTx,
 } from 'apps/user-service/database/drizzle/schema';
 import * as bcrypt from 'bcrypt';
-import { and, desc, eq, gt, isNull, or } from 'drizzle-orm';
+import { LOGIN_LOCK_MINUTES, LoginAttemptLimiter } from './login-attempt.limiter';
+import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { DbTransaction, IUser, ProviderType } from '../../commons/types';
 import {
@@ -54,12 +57,17 @@ import { getCookieOptions, getDomain, logCookieDebugInfo } from './utils/cookies
 import { generateSocialNickname } from './utils/generate-social-nickname';
 import { isSamePhoneNumber } from '../../commons/utils/phone-number';
 import { SERVED_TENANT_ID } from '../../tenancy/served-tenant';
+import { readPhoneProof } from '../phone-verification/phone-proof';
 import { NotFoundError } from '@app/shared';
 import { inAccountTenant } from '../../tenancy/account-event-tenant';
 import { accountUniqueFieldOf } from '../users/account-unique-field';
 
 const INVALID_CREDENTIALS_MESSAGE = '아이디 또는 비밀번호가 올바르지 않습니다';
+const LOGIN_LOCKED_MESSAGE = `비밀번호를 여러 번 틀려 로그인을 잠시 막았어요. ${LOGIN_LOCK_MINUTES}분 뒤에 다시 시도해 주세요.`;
 const NO_MATCHING_ACCOUNT_MESSAGE = '입력하신 정보와 일치하는 계정이 없습니다';
+const PHONE_PROOF_REQUIRED_MESSAGE = '휴대폰 인증이 필요합니다';
+/** 재설정 토큰의 용도 표지. 같은 비밀로 서명한 다른 토큰(세션·PIN 재설정 등)이 재설정 토큰으로 쓰이지 않게 한다. */
+const PASSWORD_RESET_TOKEN_PURPOSE = 'password_reset';
 
 const SIGN_UP_DUPLICATE_MESSAGE = {
   email: '이미 가입된 이메일입니다.',
@@ -88,6 +96,7 @@ export class AuthService {
     private readonly operators: Pick<PlatformOperatorManager, 'assertCanLeave'>,
     // 내부 토큰(쇼핑몰·auth-web 세션)과 고객 가입이 섬기는 테넌트.
     @Inject(SERVED_TENANT_ID) private readonly servedTenantId: string,
+    private readonly loginAttempts: LoginAttemptLimiter,
     @Optional() private readonly cafe24LinkService?: Cafe24LinkService,
   ) {}
 
@@ -100,7 +109,7 @@ export class AuthService {
 
     return isProd
       ? this.configService.getOrThrow('FRONTEND_URL')
-      : this.configService.get<string>('FRONTEND_URL') ?? 'http://localhost:8001';
+      : (this.configService.get<string>('FRONTEND_URL') ?? 'http://localhost:8001');
   }
 
   private async inTx<T>(fn: (tx: DbTransaction) => Promise<T>, tx?: DbTransaction) {
@@ -433,7 +442,10 @@ export class AuthService {
     reply: FastifyReply,
     siteTenantId?: string,
   ): Promise<void | { accessToken: string; refreshToken: string }> {
-    const user = await this.usersService.findUserByLoginIdInTenant(siteTenantId ?? this.servedTenantId, signInDto.loginId);
+    const user = await this.usersService.findUserByLoginIdInTenant(
+      siteTenantId ?? this.servedTenantId,
+      signInDto.loginId,
+    );
 
     // 아이디 없음과 비밀번호 틀림을 구분해 알려주면 계정 존재 여부가 새고, 사용자는
     // "존재하지 않는 사용자" 를 "내 정보가 사라졌다" 로 읽는다. 두 경우를 한 문구로 묶는다(다른 테넌트의 계정도 같다).
@@ -447,8 +459,17 @@ export class AuthService {
       throw new ForbiddenException('휴면 처리된 사용자입니다. 관리자에게 문의해주세요.');
     }
 
+    // 비교보다 먼저 시도 한 번을 쓴다 — 잠긴 동안에는 맞는 비밀번호도 비교하지 않는다.
+    if (!(await this.loginAttempts.begin(user.id))) {
+      throw new HttpException(LOGIN_LOCKED_MESSAGE, HttpStatus.TOO_MANY_REQUESTS);
+    }
+
     const isAuth = await bcrypt.compare(signInDto.password, user.password ?? '');
-    if (!isAuth) throw new BadRequestException(INVALID_CREDENTIALS_MESSAGE);
+    if (!isAuth) {
+      await this.loginAttempts.failed(user.id);
+      throw new BadRequestException(INVALID_CREDENTIALS_MESSAGE);
+    }
+    await this.loginAttempts.clear(user.id);
 
     const { refreshToken } = await this.setRefreshToken(user.id, reply, signInDto.rememberMe);
     const { accessToken } = await this.setAccessToken(user, reply);
@@ -538,24 +559,6 @@ export class AuthService {
 
       return { accessToken, refreshToken };
     }, tx);
-  }
-
-  /**
-   * @deprecated body 의 userId 만으로 세션을 시작하는 인증 우회 결함. 새 `callbackSocial` 로 대체.
-   * storefront 가 새 흐름(`?social_token=…` → `/auth/callback/social`) 으로 이전한 뒤 후속 PR 에서 제거.
-   */
-  async setSocialCookie(userId: string, reply: FastifyReply, tx?: DbTransaction) {
-    const client = this.getClient(tx);
-
-    const user = await this.usersService.findUserById(userId, client);
-
-    if (!user) throw new NotFoundException('존재하지 않는 사용자입니다');
-
-    const { refreshToken } = await this.setRefreshToken(user.id, reply, false, tx);
-    const { accessToken } = await this.setAccessToken(user, reply, tx);
-    await this.lastActivityAtUpdate(user as User, tx); // 마지막 활동일 업데이트
-
-    return { accessToken, refreshToken };
   }
 
   // 소셜 로그인
@@ -664,20 +667,17 @@ export class AuthService {
         // 토큰 만료/무효라도 cookie clearing은 진행 (idempotent logout).
         let userId: string | null = null;
         try {
-          const payload = await this.jwtService.verifyAsync<{ sub?: string }>(accessToken);
-          if (payload.sub) userId = payload.sub;
+          // access token 은 RS256 이다(`setAccessToken`) — 모듈의 JwtService(HS256 secret)로는 검증되지 않는다.
+          const payload = jwt.verify(accessToken, this.configService.getOrThrow<string>('OAUTH_JWT_PUBLIC_KEY'), {
+            algorithms: ['RS256'],
+          });
+          if (typeof payload === 'object' && typeof payload.sub === 'string') userId = payload.sub;
         } catch {
           // ignore — proceed with cookie clear
         }
 
         if (userId) {
-          await this.tokensService.deleteAllTokens(userId, trx);
-          await trx
-            .update(userServiceSchema.oauthTokens)
-            .set({ isRevoked: true, updatedAt: new Date() })
-            .where(
-              and(eq(userServiceSchema.oauthTokens.userId, userId), eq(userServiceSchema.oauthTokens.isRevoked, false)),
-            );
+          await this.endAllSessions(userId, trx);
           this.logger.log(`SLO: revoked tokens for userId=${userId}`);
         }
 
@@ -848,8 +848,8 @@ export class AuthService {
 
   // 찾기·재설정 셋은 앱 설정 T 의 계정만 찾는다(ADR-0056) — 찾기 화면은 쇼핑몰에만 있고, 가입이 계정을 만드는 테넌트도 T 다.
   // 같은 번호·아이디·이메일의 다른 테넌트 계정은 «없는 계정»과 같은 응답이다.
-  async forgetUserId(phoneNumber: string) {
-    await this.assertPhoneVerified(phoneNumber);
+  async forgetUserId(phoneNumber: string, verificationToken: string) {
+    await this.assertPhoneVerified(phoneNumber, verificationToken);
 
     const users = await this.usersService.findUsersByPhoneNumber(this.servedTenantId, phoneNumber);
     if (users.length === 0) throw new NotFoundException('존재하지 않는 휴대폰 번호입니다');
@@ -857,8 +857,8 @@ export class AuthService {
     return { loginIds: users.map((user) => user.loginId) };
   }
 
-  async forgotPassword(phoneNumber: string, loginId: string) {
-    await this.assertPhoneVerified(phoneNumber);
+  async forgotPassword(phoneNumber: string, loginId: string, verificationToken: string) {
+    const verificationId = await this.assertPhoneVerified(phoneNumber, verificationToken);
 
     const user = await this.usersService.findUserByLoginIdInTenant(this.servedTenantId, loginId);
     if (!user) throw new NotFoundException(NO_MATCHING_ACCOUNT_MESSAGE);
@@ -876,15 +876,28 @@ export class AuthService {
       throw new NotFoundException(NO_MATCHING_ACCOUNT_MESSAGE);
     }
 
-    const verificationToken = await this.jwtService.signAsync(
-      { sub: user.id },
+    // 증표는 재설정 토큰 한 장으로 바꾸면 끝난다 — 같은 인증으로 두 번 발급받지 못한다.
+    const [consumed] = await this.dbService.db
+      .update(userServiceSchema.phoneVerifications)
+      .set({ isExpired: true })
+      .where(
+        and(
+          eq(userServiceSchema.phoneVerifications.id, verificationId),
+          eq(userServiceSchema.phoneVerifications.isExpired, false),
+        ),
+      )
+      .returning({ id: userServiceSchema.phoneVerifications.id });
+    if (!consumed) throw new BadRequestException(PHONE_PROOF_REQUIRED_MESSAGE);
+
+    const resetToken = await this.jwtService.signAsync(
+      { sub: user.id, purpose: PASSWORD_RESET_TOKEN_PURPOSE },
       {
         secret: this.configService.getOrThrow('AUTH_SECRET'),
         expiresIn: JWT_RESET_PASSWORD_ACCESS_TOKEN_EXPIRATION,
       },
     );
 
-    return { verificationToken };
+    return { verificationToken: resetToken };
   }
 
   async resetPassword(token: string, password: string): Promise<void> {
@@ -892,13 +905,13 @@ export class AuthService {
       secret: this.configService.getOrThrow('AUTH_SECRET'),
     });
 
-    let user: UserWithoutPassword | null = null;
-
-    if (typeof payload === 'string') {
-      user = await this.usersService.findUserByEmailInTenant(this.servedTenantId, payload);
-    } else if (payload?.sub) {
-      user = await this.usersService.findUserByIdInTenant(this.servedTenantId, payload.sub);
+    if (typeof payload !== 'object' || payload === null || payload.purpose !== PASSWORD_RESET_TOKEN_PURPOSE) {
+      throw new BadRequestException('비밀번호 재설정 인증이 만료되었습니다. 다시 인증해주세요');
     }
+
+    const user: UserWithoutPassword | null = payload.sub
+      ? await this.usersService.findUserByIdInTenant(this.servedTenantId, payload.sub)
+      : null;
 
     if (!user) {
       throw new NotFoundException('존재하지 않는 사용자입니다');
@@ -907,35 +920,58 @@ export class AuthService {
     const saltOrRounds = 10;
     const hash = await bcrypt.hash(password, saltOrRounds);
 
-    const result = await this.dbService.db
-      .update(userServiceSchema.users)
-      .set({ password: hash })
-      .where(eq(userServiceSchema.users.id, user.id));
+    // 재설정은 «계정을 되찾는» 길이다 — 옛 비밀번호로 열려 있던 세션을 남기면 되찾은 계정에 남이 그대로 남는다.
+    await this.inTx(async (trx) => {
+      await trx.update(userServiceSchema.users).set({ password: hash }).where(eq(userServiceSchema.users.id, user.id));
+      await this.endAllSessions(user.id, trx);
+      await this.loginAttempts.clear(user.id, trx);
+    });
 
     return;
   }
 
-  private async assertPhoneVerified(phoneNumber: string) {
+  /** 이 계정의 로그인 상태를 전부 끝낸다 — 내부 refresh token 과 OAuth refresh token. 이미 나간 access token 은 만료(15분)까지 남는다. */
+  private async endAllSessions(userId: string, tx: DbTransaction): Promise<void> {
+    await tx
+      .update(userServiceSchema.oauthTokens)
+      .set({ isRevoked: true, updatedAt: new Date() })
+      .where(and(eq(userServiceSchema.oauthTokens.userId, userId), eq(userServiceSchema.oauthTokens.isRevoked, false)));
+    await this.tokensService.deleteAllTokens(userId, tx);
+  }
+
+  /**
+   * 요청이 든 증표가 «이 번호의 인증번호를 맞힌 요청» 의 것인지 본다. 통과하면 그 인증 기록의 id.
+   * 번호가 인증됐다는 사실만으로는 통과하지 못한다 — 인증 기록은 번호만 알면 누구나 가리킬 수 있다.
+   */
+  private async assertPhoneVerified(phoneNumber: string, verificationToken: string): Promise<number> {
+    const proof = readPhoneProof(
+      this.configService.getOrThrow<string>('JWT_VERIFICATION_TOKEN_SECRET'),
+      verificationToken,
+    );
+    if (!proof || proof.phone !== phoneNumber || proof.tenant !== this.servedTenantId) {
+      throw new BadRequestException(PHONE_PROOF_REQUIRED_MESSAGE);
+    }
+
     const [verification] = await this.dbService.db
-      .select()
+      .select({ id: userServiceSchema.phoneVerifications.id })
       .from(userServiceSchema.phoneVerifications)
       .where(
         and(
+          eq(userServiceSchema.phoneVerifications.id, proof.vid),
           // 인증번호 발송이 기록하는 테넌트(앱 설정 T)와 같은 테넌트의 인증만 찾기를 연다(ADR-0056).
           eq(userServiceSchema.phoneVerifications.tenantId, this.servedTenantId),
           eq(userServiceSchema.phoneVerifications.phoneNumber, phoneNumber),
           eq(userServiceSchema.phoneVerifications.purpose, userServiceEnums.phoneVerificationPurposeEnum.enumValues[0]),
           eq(userServiceSchema.phoneVerifications.isVerified, true),
           eq(userServiceSchema.phoneVerifications.isExpired, false),
-          gt(userServiceSchema.phoneVerifications.expiresAt, new Date()),
         ),
       )
-      .orderBy(desc(userServiceSchema.phoneVerifications.verifiedAt))
       .limit(1);
 
     if (!verification) {
-      throw new BadRequestException('휴대폰 인증이 필요합니다');
+      throw new BadRequestException(PHONE_PROOF_REQUIRED_MESSAGE);
     }
+    return verification.id;
   }
 
   async changePassword(currentPassword: string, newPassword: string, userId: string, tx?: DbTransaction) {

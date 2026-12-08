@@ -4,10 +4,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { USER_STREAM } from '@packages/event-contracts/streams';
-import {
-  userServiceSchema,
-  type UserServiceSchema,
-} from 'apps/user-service/database/drizzle/schema';
+import { userServiceSchema, type UserServiceSchema } from 'apps/user-service/database/drizzle/schema';
 import { and, eq } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
 import { DbTransaction, ProviderType } from '../../commons/types';
