@@ -1843,7 +1843,7 @@ describeE2E('멤버십 해지·환불 E2E', () => {
       });
       expect((await loadContract(contract.id)).refundCompleted).toBe(false);
       await expect(service.markManualRefundCompleted(contract.id, 'admin_1', {})).rejects.toThrow(
-        '셀메이트에 결의서를 먼저 올려 주세요.',
+        '경리나라에 결의서를 먼저 올려 주세요.',
       );
       await service.setRefundResolutionSubmitted(contract.id, 'admin_1', true);
 

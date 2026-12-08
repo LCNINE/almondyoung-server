@@ -23,6 +23,7 @@ export const CARRIER_NAME_BY_CODE: Record<CarrierCode, string> = {
 export const CARRIER_CODE_ALIASES: Readonly<Record<string, CarrierCode>> = {
   CJ대한통운: 'CJ',
   'CJ 대한통운': 'CJ',
+  대한통운: 'CJ',
   cj: 'CJ',
   한진택배: 'HANJIN',
   한진: 'HANJIN',

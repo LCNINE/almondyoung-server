@@ -13,6 +13,7 @@ import {
 } from '../payment-provider.interface';
 import { WalletSchema, charges, paymentMethods } from '../../schema';
 import { NicepayAuthService } from './nicepay-auth.service';
+import { buyerEmail, customerName, orderName } from '../../payment-intents/intent-metadata';
 
 @Injectable()
 export class NicepayPaymentProvider implements PaymentProvider {
@@ -70,18 +71,17 @@ export class NicepayPaymentProvider implements PaymentProvider {
     }
 
     const orderId = params.chargeId.replace(/-/g, '');
-    const meta = params.metadata ?? {};
     return {
       status: 'REQUIRES_ACTION',
       nextAction: {
         type: 'NICEPAY_CHECKOUT',
         orderId,
-        goodsName: (meta.orderName as string) ?? '결제',
+        goodsName: orderName(params.metadata) ?? '결제',
         clientKey: process.env.NICEPAY_CLIENT_KEY ?? '',
         amount: params.amount,
         currency: params.currency,
-        ...(meta.customerName ? { buyerName: meta.customerName } : {}),
-        ...(meta.customerEmail ? { buyerEmail: meta.customerEmail } : {}),
+        ...(customerName(params.metadata) ? { buyerName: customerName(params.metadata) } : {}),
+        ...(buyerEmail(params.metadata) ? { buyerEmail: buyerEmail(params.metadata) } : {}),
       },
     };
   }

@@ -5,10 +5,22 @@ import { sdk } from "@/lib/config/medusa"
 import { CATEGORY_TREE_TAG } from "@lib/data/cache-tags"
 import {
   filterInactiveCategories,
-  filterMembersOnlyCategories,
-  isMembersOnlyBranch,
+  filterPublicCategoryTree,
+  indexCategoryVisibility,
+  isPublicCategoryBranch,
 } from "@/lib/utils/category-visibility"
 import { HttpTypes } from "@medusajs/types"
+
+const listCategoryVisibility = async () => {
+  const { product_categories } = await sdk.client.fetch<{
+    product_categories: HttpTypes.StoreProductCategory[]
+  }>("/store/product-categories", {
+    query: { limit: 1000, fields: "id,parent_category_id,metadata" },
+    next: { tags: [CATEGORY_TREE_TAG], revalidate: 3600 },
+  })
+
+  return indexCategoryVisibility(product_categories)
+}
 
 const sortCategoriesByRank = (
   categories: HttpTypes.StoreProductCategory[]
@@ -52,7 +64,7 @@ export const listCategories = async (query?: Record<string, any>) => {
       // 회원전용 카테고리는 멤버십 미가입자에게 목록에서 아예 감춘다.
       return (await getIsMembershipCustomer())
         ? sorted
-        : filterMembersOnlyCategories(sorted)
+        : filterPublicCategoryTree(sorted, await listCategoryVisibility())
     })
 }
 
@@ -78,9 +90,13 @@ export const getCategoryByHandle = async (categoryHandle: string[]) => {
       if (!category) return undefined
 
       const isMember = await getIsMembershipCustomer()
-      // 회원전용 카테고리는 URL 직접 접근도 막는다(호출부에서 notFound 처리).
-      if (isMembersOnlyBranch(category) && !isMember) {
-        return undefined
+      // 중첩 relation은 깊이에 제한이 있으므로 flat 목록의 부모 ID를 루트까지
+      // 따라간다. 빠진 조상이나 필드는 공개로 추정하지 않는다.
+      const byId = isMember ? null : await listCategoryVisibility()
+      if (byId) {
+        if (!category.id || !isPublicCategoryBranch(category.id, byId)) {
+          return undefined
+        }
       }
 
       // 자식 트리도 목록과 같은 기준으로 거른다 — 안 거르면 하위 카테고리 내비와
@@ -89,9 +105,9 @@ export const getCategoryByHandle = async (categoryHandle: string[]) => {
         const children = filterInactiveCategories(category.category_children)
         return {
           ...category,
-          category_children: isMember
-            ? children
-            : filterMembersOnlyCategories(children),
+          category_children: byId
+            ? filterPublicCategoryTree(children, byId)
+            : children,
         }
       }
       return category

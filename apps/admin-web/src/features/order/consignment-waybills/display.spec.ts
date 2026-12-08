@@ -177,8 +177,9 @@ describe('업체 전달 목록', () => {
     expect(attentionText('number_changed')).not.toContain('취소');
     expect(attentionText('multiple_current_numbers')).toContain('둘 이상');
     expect(attentionText('no_current_number')).toBe(
-      '업체에 알릴 현재 번호가 없어요'
+      '업체에 알릴 현재 번호가 없어요 — 옛 번호를 이미 알렸다면 그 번호는 지금 쓰지 않는 번호예요'
     );
+    expect(attentionText('no_current_number')).not.toContain('취소');
     expect(attentionText(null)).toBeNull();
   });
 });

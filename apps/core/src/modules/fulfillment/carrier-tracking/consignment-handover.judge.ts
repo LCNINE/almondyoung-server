@@ -14,12 +14,15 @@ export type ConsignmentHandoverFact = {
 
 /**
  * undetermined = 알릴 번호가 하나로 정해지지 않아 전달 여부를 따지지 않는다.
+ * handed_number_invalid = 되돌리거나 송장이 무효라 지금 알릴 번호가 없는데, 이 상자 번호를 알린 기록이 있다 — 업체가 쥔 번호가
+ *   지금은 무효다. 정정을 어떻게 끝낼지는 정하지 않고, 옛 번호의 택배사 접수가 취소됐는지도 말하지 않는다.
  * not_handed = 이 상자 번호를 알린 기록이 없다.
  * handed = 지금 알릴 번호를 알린 기록이 있다.
  * correction_needed = 이 상자의 옛 번호만 알렸다 — 지금 번호로 정정해야 한다. 옛 번호의 택배사 접수가 취소됐는지는 말하지 않는다.
  */
 export type ConsignmentHandoverState<T = ConsignmentHandoverFact> =
   | { state: 'undetermined' }
+  | { state: 'handed_number_invalid'; lastOld: T }
   | { state: 'not_handed' }
   | { state: 'handed'; last: T }
   | { state: 'correction_needed'; lastOld: T };
@@ -49,12 +52,16 @@ function latest<T extends ConsignmentHandoverRecord>(facts: T[]): T | null {
  * 기록은 전부여도, (상자, 출고)마다 가장 늦은 것만이어도 결과가 같다 — 입력은 알린 시각, 기록 순이어야 한다.
  */
 export function handoverStateOf<T extends ConsignmentHandoverRecord>(
-  summary: Pick<ConsignmentShipmentSummary, 'shipmentId' | 'handoverDispatchAttemptId'>,
+  summary: Pick<ConsignmentShipmentSummary, 'shipmentId' | 'handoverDispatchAttemptId' | 'attention'>,
   handovers: T[],
 ): ConsignmentHandoverState<T> {
   const target = summary.handoverDispatchAttemptId;
-  if (target === null) return { state: 'undetermined' };
   const own = handovers.filter((h) => h.shipmentId === summary.shipmentId);
+  if (target === null) {
+    // 지금 번호가 하나도 없으면 이 상자의 기록은 전부 무효가 된 번호다. 지금 번호가 둘 이상이면 어느 쪽인지 정하지 않는다
+    const lastOld = summary.attention === 'no_current_number' ? latest(own) : null;
+    return lastOld ? { state: 'handed_number_invalid', lastOld } : { state: 'undetermined' };
+  }
   const toTarget = latest(own.filter((h) => h.dispatchAttemptId === target));
   if (toTarget) return { state: 'handed', last: toTarget };
   const toOld = latest(own.filter((h) => h.dispatchAttemptId !== target));
@@ -100,6 +107,7 @@ export type ConsignmentHandoverRecordView = Pick<
 
 export type ConsignmentHandoverStateView =
   | { state: 'undetermined' }
+  | { state: 'handed_number_invalid'; lastOld: ConsignmentHandoverRecordView }
   | { state: 'not_handed' }
   | { state: 'handed'; last: ConsignmentHandoverRecordView }
   | { state: 'correction_needed'; lastOld: ConsignmentHandoverRecordView };
@@ -124,6 +132,7 @@ function recordView(f: ConsignmentHandoverRecord): ConsignmentHandoverRecordView
 function stateView(s: ConsignmentHandoverState<ConsignmentHandoverRecord>): ConsignmentHandoverStateView {
   if (s.state === 'handed') return { state: 'handed', last: recordView(s.last) };
   if (s.state === 'correction_needed') return { state: 'correction_needed', lastOld: recordView(s.lastOld) };
+  if (s.state === 'handed_number_invalid') return { state: 'handed_number_invalid', lastOld: recordView(s.lastOld) };
   return s;
 }
 

@@ -78,6 +78,7 @@ describe('public file browser access', () => {
 
     expect(response.headers.location).toBe('https://public-bucket.example.com/model.glb');
     expect(response.headers['access-control-allow-origin']).toBe('*');
+    expect(response.headers['cache-control']).toBe('public, max-age=86400');
     expect(response.headers['access-control-allow-credentials']).toBeUndefined();
   });
 

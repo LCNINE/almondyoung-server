@@ -56,6 +56,7 @@ export default function ConsignmentWaybillsTemplate() {
   const [holderId, setHolderId] = useState('');
   const [fromDate, setFromDate] = useState(initial.fromDate);
   const [toDate, setToDate] = useState(initial.toDate);
+  const [needsCheck, setNeedsCheck] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<Submitted | null>(null);
 
@@ -67,6 +68,7 @@ export default function ConsignmentWaybillsTemplate() {
         to: submitted.to,
         limit: submitted.limit,
         offset: submitted.offset,
+        needsCheck: submitted.needsCheck,
       },
     [submitted]
   );
@@ -95,6 +97,7 @@ export default function ConsignmentWaybillsTemplate() {
       submitted.holderId === holderId &&
       submitted.from === period.from &&
       submitted.to === period.to &&
+      submitted.needsCheck === needsCheck &&
       submitted.offset === 0
     ) {
       void waybills.refetch();
@@ -110,6 +113,7 @@ export default function ConsignmentWaybillsTemplate() {
       toDate,
       limit: PAGE_SIZE,
       offset: 0,
+      needsCheck,
     });
   };
 
@@ -164,6 +168,18 @@ export default function ConsignmentWaybillsTemplate() {
           />
         </div>
 
+        <label className="flex items-center gap-2 pb-2 text-sm">
+          <input
+            type="checkbox"
+            checked={needsCheck}
+            onChange={(e) => setNeedsCheck(e.target.checked)}
+          />
+          다시 확인할 상자만
+          <span className="text-xs text-muted-foreground">
+            (번호가 바뀌었거나 현재 번호가 없는 상자)
+          </span>
+        </label>
+
         <Button
           onClick={onSearch}
           disabled={!canReadHolders || waybills.isFetching}
@@ -187,6 +203,7 @@ export default function ConsignmentWaybillsTemplate() {
           <p className="text-sm text-muted-foreground">
             {submitted.holderName || '고른 화주'} · {submitted.fromDate} ~{' '}
             {submitted.toDate} 출고
+            {submitted.needsCheck && ' · 다시 확인할 상자만'}
           </p>
 
           {waybills.isError ? (
@@ -198,6 +215,7 @@ export default function ConsignmentWaybillsTemplate() {
           ) : (
             <WaybillResult
               page={waybills.data}
+              needsCheck={submitted.needsCheck}
               refreshing={waybills.isFetching}
               onFirst={() => goTo(0)}
               onPrev={() =>
@@ -293,12 +311,15 @@ function HolderPicker({
 
 function WaybillResult({
   page,
+  needsCheck,
   refreshing,
   onFirst,
   onPrev,
   onNext,
 }: {
   page: ConsignmentWaybillPage;
+  /** 서버가 기간 전체에서 다시 확인할 상자만 골라 준 쪽이다 */
+  needsCheck: boolean;
   /** 다시 불러오는 동안 보이는 목록은 이전 값이다 — 그 번호를 업체 목록으로 복사하지 않는다 */
   refreshing: boolean;
   onFirst: () => void;
@@ -324,7 +345,9 @@ function WaybillResult({
   if (page.total === 0) {
     return (
       <p className="rounded-md border p-6 text-center text-sm text-muted-foreground">
-        이 기간에 출고한 상자가 없어요.
+        {needsCheck
+          ? '이 기간에 다시 확인할 상자가 없어요.'
+          : '이 기간에 출고한 상자가 없어요.'}
       </p>
     );
   }
@@ -377,6 +400,8 @@ function WaybillResult({
         <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           이 쪽에 번호가 바뀐 상자가 {changed}개 있어요. 옛 번호를 이미 업체에
           알렸다면 현재 번호로 정정해 주세요.
+          {!needsCheck &&
+            ' 다른 쪽까지 찾으려면 «다시 확인할 상자만»을 켜고 조회해 주세요.'}
         </p>
       )}
 
@@ -387,8 +412,10 @@ function WaybillResult({
         >
           <p className="font-medium">
             이 쪽의 상자 {page.mixed.length}개는 목록에서 뺐어요 — 다른 상품이
-            함께 들어 있어 이 화주 송장으로만 볼 수 없어요. 상자 번호로 찾아
-            확인해 주세요.
+            함께 들어 있어 이 화주 송장으로만 볼 수 없어요.
+            {needsCheck &&
+              ' 이 상자들도 번호가 바뀌었거나 현재 번호가 없어요 — 복사 목록에 들지 않으니 업체에 따로 알렸는지 확인해 주세요.'}{' '}
+            상자 번호로 찾아 확인해 주세요.
           </p>
           <ul className="mt-1 list-disc pl-5">
             {page.mixed.map((item) => (

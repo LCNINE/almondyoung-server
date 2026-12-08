@@ -18,14 +18,20 @@ export const MAX_PAGE_LIMIT = 100;
 export const MAX_PAGE_OFFSET = 10_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** 상자의 가장 늦은 출고 시각이 [from, to) 안인 상자를 limit 개씩 고른다 */
-export type ConsignmentWaybillPageQuery = { from: Date; to: Date; limit: number; offset: number };
+/**
+ * 상자의 가장 늦은 출고 시각이 [from, to) 안인 상자를 limit 개씩 고른다.
+ * needsCheck 면 그중 출고 번호가 «옛 번호가 있거나 지금 번호가 하나가 아님»인 상자만 — 쪽을 넘기지 않고 기간 전체에서 찾는다.
+ * 판정하는 상자에서는 이 조건이 곧 판정기의 알림(attention)이고, 섞인 상자는 판정하지 않아 같은 번호 조건으로 mixed 에 든다.
+ * 섞인 상자를 빼지 않는다 — 번호가 바뀐 섞인 상자도 정정할 상자이고, 섞임 규칙을 SQL 로 한 벌 더 두지 않는다.
+ */
+export type ConsignmentWaybillPageQuery = { from: Date; to: Date; limit: number; offset: number; needsCheck?: boolean };
+type ConsignmentWaybillPageCondition = Required<ConsignmentWaybillPageQuery>;
 
-/** 한 페이지 = 고른 상자들의 모든 출고 시도와 상자별 전달 상태. total 은 기간 안 상자 수(섞인 상자 포함) */
+/** 한 페이지 = 고른 상자들의 모든 출고 시도와 상자별 전달 상태. total 은 조건에 맞는 상자 수(섞인 상자 포함) */
 export type ConsignmentWaybillPage = Omit<ConsignmentWaybillJudgement, 'shipments'> &
-  ConsignmentWaybillPageQuery & { shipments: ConsignmentShipmentHandoverView[]; total: number };
+  ConsignmentWaybillPageCondition & { shipments: ConsignmentShipmentHandoverView[]; total: number };
 
-export function consignmentWaybillPageOf(query: ConsignmentWaybillPageQuery): ConsignmentWaybillPageQuery {
+export function consignmentWaybillPageOf(query: ConsignmentWaybillPageQuery): ConsignmentWaybillPageCondition {
   const { from, to, limit, offset } = query;
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
     throw new BadRequestError('조회 기간이 올바른 날짜가 아닙니다.');
@@ -40,7 +46,7 @@ export function consignmentWaybillPageOf(query: ConsignmentWaybillPageQuery): Co
   if (!Number.isInteger(offset) || offset < 0 || offset > MAX_PAGE_OFFSET) {
     throw new BadRequestError(`건너뛸 상자 수는 0~${MAX_PAGE_OFFSET}입니다.`);
   }
-  return { from, to, limit, offset };
+  return { from, to, limit, offset, needsCheck: query.needsCheck === true };
 }
 
 /** 위탁 화주의 출고 상자마다 출고 송장이 지금 번호인지, 택배사가 받았는지 읽는다. 쓰지 않는다. */
@@ -147,7 +153,7 @@ export class ConsignmentWaybillReader {
   private async pageOf(
     trx: DbTx,
     holderId: string,
-    page: ConsignmentWaybillPageQuery,
+    page: ConsignmentWaybillPageCondition,
   ): Promise<{ shipmentIds: string[]; total: number }> {
     const a = wmsTables.dispatchAttempts;
     const w = wmsTables.waybills;
@@ -163,6 +169,7 @@ export class ConsignmentWaybillReader {
         and(
           gte(latest, sql`${page.from.toISOString()}::timestamptz`),
           lt(latest, sql`${page.to.toISOString()}::timestamptz`),
+          page.needsCheck ? this.needsCheck() : undefined,
         ),
       )
       .as('in_period');
@@ -177,6 +184,16 @@ export class ConsignmentWaybillReader {
     // 마지막 페이지 뒤 — 고른 상자가 없어도 total 은 준다
     const [{ total }] = await trx.select({ total: count() }).from(inPeriod);
     return { shipmentIds: [], total };
+  }
+
+  /**
+   * 상자 집계 안에서 출고 번호만 본다 — 지금 번호 = 살아 있는 출고 + used 송장(판정기 numberOf 와 같은 사실).
+   * 지금 번호가 아닌 시도가 하나라도 있으면(번호 바뀜·지금 번호 없음), 지금 번호가 하나가 아니면(둘 이상) 고른다.
+   * 상자에 든 주문(섞임)은 보지 않는다.
+   */
+  private needsCheck() {
+    const current = sql`(${wmsTables.dispatchAttempts.status} = 'dispatched' AND ${wmsTables.waybills.status} = 'used')`;
+    return sql`(bool_or(NOT ${current}) OR count(*) FILTER (WHERE ${current}) <> 1)`;
   }
 
   /** 페이지 고르기와 시도 읽기가 같은 출고만 본다 */

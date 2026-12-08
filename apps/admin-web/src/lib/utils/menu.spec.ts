@@ -131,6 +131,7 @@ describe('admin menu navigation', () => {
       );
 
     expect(tree(getMenuById('order-shipment')?.children ?? [])).toEqual([
+      ['송장번호 업로드', '/order/waybill-upload'],
       ['주문내역 목록', '/order/history'],
       [
         'STEP 1. 주문접수 단계',

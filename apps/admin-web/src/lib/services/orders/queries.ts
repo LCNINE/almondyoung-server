@@ -119,6 +119,7 @@ export const useOutboundPreparationCounts = (
 ) =>
   useQuery({
     queryKey: orderQueryKeys.outboundPreparationCounts(warehouseId),
+    meta: { menuCount: true },
     queryFn: () => orders.outboundPreparation.counts(warehouseId),
     enabled: !!warehouseId,
     refetchInterval: options.refetchInterval,
@@ -327,6 +328,7 @@ export const useSupplierQueue = (
 ) => {
   return useQuery({
     queryKey: orderQueryKeys.directShipSupplierQueue,
+    meta: { menuCount: true },
     queryFn: () => orders.directShip.getSupplierQueue(),
     enabled: options.enabled,
     refetchInterval: options.refetchInterval,
@@ -414,6 +416,7 @@ export const useConsolidationBoardCount = (
 ) =>
   useQuery({
     queryKey: orderQueryKeys.consolidationBoardCount(warehouseId),
+    meta: { menuCount: true },
     queryFn: () => orders.consolidation.getBoardCount(warehouseId),
     enabled: !!warehouseId,
     refetchInterval: options.refetchInterval,
@@ -429,6 +432,12 @@ export const useHighlightPhrases = () =>
   useQuery({
     queryKey: orderQueryKeys.highlightPhrases,
     queryFn: () => orders.deliveryMessages.listPhrases(),
+  });
+
+export const useSellmateWaybillUploads = () =>
+  useQuery({
+    queryKey: orderQueryKeys.sellmateWaybillUploads,
+    queryFn: () => orders.sellmateWaybills.uploads(),
   });
 
 export const usePlannedShipments = (warehouseId: string) =>
@@ -937,6 +946,7 @@ export const useSalesOrderAmendments = (salesOrderId: string) => {
 export function useOrderProgressSummary(options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: orderQueryKeys.progressSummary,
+    meta: { menuCount: true },
     queryFn: () => orders.progress.summary(),
     refetchInterval: 60_000,
     enabled: options.enabled,
@@ -949,6 +959,7 @@ export const useOrderStepRemaining = (
 ) =>
   useQuery({
     queryKey: orderQueryKeys.stepRemaining(step),
+    meta: { menuCount: true },
     queryFn: () => orders.steps.remaining(step),
     refetchInterval: 60_000,
     enabled: options.enabled,

@@ -12,6 +12,7 @@ import { OrderEditPreviewStaleError, OrderEditRefusedError } from '../order-edit
 import { OrderEditTargetReader } from '../order-edit-target.reader';
 import { DirectDeliveryEditHandler } from './direct-delivery.handler';
 import { DirectDeliveryDispatchEditHandler, DirectDeliveryReturnEditHandler } from './direct-delivery-followup.handler';
+import { resendOutcome } from '../__support__/resend-outcome';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -168,6 +169,18 @@ describeIfDb('DirectDeliveryDispatchEditHandler · DirectDeliveryReturnEditHandl
         .from(wmsTables.businessLinks)
         .where(eq(wmsTables.businessLinks.sourceId, (row as { id: string }).id));
       expect(links).toEqual([expect.objectContaining({ targetType: 'waybill', targetId: waybills[0].id })]);
+
+      // 응답을 잃고 새 키로 같은 본문·같은 토큰을 다시 보내도 두 번 적용되지 않는다
+      expect(
+        await resendOutcome(() =>
+          manager.apply(
+            { salesOrderId: box.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+            `k-resend-${randomUUID()}`,
+            MASTER,
+            tx,
+          ),
+        ),
+      ).toBe('ORDER_EDIT_BOX_NOT_DRAFT');
     });
   });
 
@@ -227,6 +240,18 @@ describeIfDb('DirectDeliveryDispatchEditHandler · DirectDeliveryReturnEditHandl
         .from(wmsTables.businessLinks)
         .where(eq(wmsTables.businessLinks.sourceId, (row as { id: string }).id));
       expect(links.map((l) => l.targetType)).toEqual(['shipment_operation']);
+
+      // 응답을 잃고 새 키로 같은 본문·같은 토큰을 다시 보내도 두 번 적용되지 않는다
+      expect(
+        await resendOutcome(() =>
+          manager.apply(
+            { salesOrderId: box.salesOrderId, edit, previewToken: seen.token as string, ...RETURN_REASON },
+            `k-resend-${randomUUID()}`,
+            MASTER,
+            tx,
+          ),
+        ),
+      ).toBe('ORDER_EDIT_BOX_NOT_DRAFT');
     });
   });
 

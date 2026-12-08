@@ -19,7 +19,7 @@ export type ConsignmentHandoverInput = { holderId: string; dispatchAttemptIds: s
 export type ConsignmentHandoverResult = {
   recorded: number;
   handedOverAt: string;
-  /** 같은 번호를 앞서 기록한 사람 — 두 담당자가 같은 번호를 알렸을 때 화면이 보인다 */
+  /** 같은 번호를 앞서 기록한 사람마다 가장 늦은 기록 — 두 담당자가 같은 번호를 알렸을 때 화면이 보인다 */
   previouslyRecorded: { dispatchAttemptId: string; recordedBy: string; handedOverAt: string }[];
 };
 
@@ -69,18 +69,19 @@ export class ConsignmentHandoverManager {
               ]
             : [],
         );
-        const before = await this.store.listFor(trx, { shipmentIds: rows.map((r) => r.shipmentId), salesOrderIds: [] });
+        const before = await this.store.previousFor(
+          trx,
+          rows.map((r) => r.dispatchAttemptId),
+        );
         const inserted = await this.store.insert(trx, commandRequestId, rows);
         const response: ConsignmentHandoverResult = {
           recorded: rows.length,
           handedOverAt: now.toISOString(),
-          previouslyRecorded: before
-            .filter((h) => ids.includes(h.dispatchAttemptId))
-            .map((h) => ({
-              dispatchAttemptId: h.dispatchAttemptId,
-              recordedBy: h.recordedBy,
-              handedOverAt: h.handedOverAt.toISOString(),
-            })),
+          previouslyRecorded: before.map((h) => ({
+            dispatchAttemptId: h.dispatchAttemptId,
+            recordedBy: h.recordedBy,
+            handedOverAt: h.handedOverAt.toISOString(),
+          })),
         };
         return { response, resourceType: 'consignment_waybill_handover', resourceId: inserted[0].id };
       },

@@ -816,6 +816,9 @@ export function setup(infra: SharedInfra) {
     architecture: 'arm64',
     dockerfile: 'apps/file-service/Dockerfile',
     domainSlug: 'file',
+    // 투어 사이트 zip 을 메모리에 올려 푼다.
+    cpu: '0.25 vCPU',
+    memory: '1 GB',
     port: 3000,
     priority: 190,
     link: [db],

@@ -1,7 +1,11 @@
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { devToolsEnabled } from '@/lib/dev-tools';
 import { Toaster } from '@/components/ui/sonner';
 
 export default function DevLayout({ children }: { children: React.ReactNode }) {
+  if (!devToolsEnabled()) notFound();
+
   return (
     <>
       <div className="min-h-screen bg-background">

@@ -1400,3 +1400,78 @@ export interface AdminAlmondDesignDto {
   design: Record<string, unknown> | null;
   createdAt: string;
 }
+
+// ===== 인테리어 투어 =====
+
+export interface InteriorTourDto {
+  id: string;
+  name: string;
+  categoryId: string;
+  categoryName: string;
+  photoFileIds: string[];
+  siteUrl: string | null;
+  siteFileName: string | null;
+  siteSizeBytes: number | null;
+  contactId: string | null;
+  contactName: string | null;
+  contactPhone: string | null;
+  areaBand: InteriorTourAreaBand | null;
+  isPublished: boolean;
+  sortOrder: number;
+  updatedAt: string;
+}
+
+export type InteriorTourAreaBand = 'UP_TO_10' | '11_15' | '16_20' | '21_25' | '26_30' | 'OVER_30';
+
+export interface InteriorTourContactDto {
+  id: string;
+  name: string;
+  phone: string;
+  tourCount: number;
+}
+
+export interface SaveInteriorTourContactDto {
+  name: string;
+  phone: string;
+}
+
+export interface InteriorTourCategoryDto {
+  id: string;
+  name: string;
+  sortOrder: number;
+  tourCount: number;
+}
+
+export interface CreateInteriorTourDto {
+  name: string;
+  categoryId: string;
+  photoFileIds: string[];
+  siteUrl?: string | null;
+  siteFileName?: string | null;
+  siteSizeBytes?: number | null;
+  contactId?: string | null;
+  areaBand?: InteriorTourAreaBand | null;
+  isPublished?: boolean;
+}
+
+export interface UpdateInteriorTourDto {
+  name?: string;
+  categoryId?: string;
+  photoFileIds?: string[];
+  siteUrl?: string | null;
+  siteFileName?: string | null;
+  siteSizeBytes?: number | null;
+  contactId?: string | null;
+  areaBand?: InteriorTourAreaBand | null;
+  isPublished?: boolean;
+}
+
+export interface InteriorTourCategoryItemDto {
+  id?: string;
+  name: string;
+}
+
+export interface SaveInteriorTourCategoriesDto {
+  items: InteriorTourCategoryItemDto[];
+  knownIds: string[];
+}

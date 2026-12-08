@@ -22,7 +22,7 @@ describe('DataTableSearch', () => {
     const user = userEvent.setup();
     render(<DataTableSearch placeholder="검색" submitOnEnter />);
 
-    const input = screen.getByLabelText('검색') as HTMLInputElement;
+    const input = screen.getByLabelText<HTMLInputElement>('검색');
     await user.type(input, '880900000027{Enter}');
 
     expect(replace).toHaveBeenCalledTimes(1);
@@ -51,7 +51,7 @@ describe('DataTableSearch', () => {
     const { rerender } = render(
       <DataTableSearch placeholder="검색" submitOnEnter />
     );
-    const input = screen.getByLabelText('검색') as HTMLInputElement;
+    const input = screen.getByLabelText<HTMLInputElement>('검색');
 
     await user.type(input, '1111{Enter}');
     await user.keyboard('22');
@@ -67,18 +67,35 @@ describe('DataTableSearch', () => {
     const { rerender } = render(
       <DataTableSearch placeholder="검색" submitOnEnter />
     );
-    const input = screen.getByLabelText('검색') as HTMLInputElement;
+    const input = screen.getByLabelText<HTMLInputElement>('검색');
 
     await user.type(input, '1111{Enter}2222{Enter}');
     search = 'q=1111';
     rerender(<DataTableSearch placeholder="검색" submitOnEnter />);
     expect(input.selectionStart).toBe(0);
-    expect(input.selectionEnd).toBe(input.value.length);
+    expect(input.selectionEnd).toBe(4);
 
     search = 'q=2222';
     rerender(<DataTableSearch placeholder="검색" submitOnEnter />);
     expect(input.value).toBe('2222');
     expect(input.selectionEnd).toBe(4);
+  });
+
+  it('주소 갱신 뒤 바로 이어 찍는 스캔의 첫 글자를 지킨다', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <DataTableSearch placeholder="검색" submitOnEnter />
+    );
+    const input = screen.getByLabelText<HTMLInputElement>('검색');
+
+    await user.type(input, '1111{Enter}');
+    search = 'q=1111';
+    rerender(<DataTableSearch placeholder="검색" submitOnEnter />);
+
+    await user.keyboard('T-01-05{Enter}');
+
+    expect(input.value).toBe('T-01-05');
+    expect(replace).toHaveBeenLastCalledWith('/inventory/skus?q=T-01-05');
   });
 
   it('다른 곳에서 바뀐 주소 검색어는 입력칸에 따른다', () => {
@@ -89,7 +106,7 @@ describe('DataTableSearch', () => {
     search = 'q=outside';
     rerender(<DataTableSearch placeholder="검색" submitOnEnter />);
 
-    expect((screen.getByLabelText('검색') as HTMLInputElement).value).toBe(
+    expect(screen.getByLabelText<HTMLInputElement>('검색').value).toBe(
       'outside'
     );
   });

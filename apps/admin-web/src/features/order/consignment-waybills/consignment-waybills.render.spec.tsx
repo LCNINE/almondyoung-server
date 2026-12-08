@@ -148,11 +148,15 @@ it('고른 화주·한국 시간 기간·첫 쪽으로 부르고, 현재/옛 번
     to: '2026-01-08T00:00:00+09:00',
     limit: 50,
     offset: 0,
+    needsCheck: false,
   });
   expect(await screen.findByText('현재 번호')).toBeTruthy();
   expect(screen.getByText('옛 번호 · 출고를 되돌림')).toBeTruthy();
   expect(screen.getByText('접수 미확인')).toBeTruthy();
   expect(screen.getByRole('note').textContent).toContain('상자 bbbbbbbb');
+  expect(screen.getByRole('note').textContent).not.toContain(
+    '번호가 바뀌었거나'
+  );
   expect(
     screen.getByText(/위탁 업체 가 · 2026-01-01 ~ 2026-01-07/)
   ).toBeTruthy();
@@ -175,7 +179,9 @@ it('상자를 라벨 주문번호로 보이고, 번호가 바뀐 상자를 알�
       '번호가 바뀐 상자 — 옛 번호를 이미 알렸다면 현재 번호로 정정해 주세요'
     )
   ).toBeTruthy();
-  expect(screen.getByText(/번호가 바뀐 상자가 1개 있어요/)).toBeTruthy();
+  expect(
+    screen.getByText(/번호가 바뀐 상자가 1개 있어요/).textContent
+  ).toContain('다른 쪽까지 찾으려면 «다시 확인할 상자만»을 켜고 조회해 주세요');
 
   await user.click(
     screen.getByRole('button', { name: '이 쪽 현재 번호 1건 복사' })
@@ -206,7 +212,9 @@ it('현재 번호가 없는 쪽은 복사할 수 없다', async () => {
   await search(user);
 
   expect(
-    await screen.findByText('업체에 알릴 현재 번호가 없어요')
+    await screen.findByText(
+      '업체에 알릴 현재 번호가 없어요 — 옛 번호를 이미 알렸다면 그 번호는 지금 쓰지 않는 번호예요'
+    )
   ).toBeTruthy();
   expect(
     (
@@ -365,4 +373,77 @@ it('다시 불러오는 동안에는 앞서 받은 번호를 복사하지 못한
 
   release(page());
   await waitFor(() => expect(copy.disabled).toBe(false));
+});
+
+it('다시 확인할 상자만 켜고 조회하면 기간 전체에서 그 상자만 첫 쪽부터 부르고, 끄고 조회하면 전부 부른다', async () => {
+  const user = userEvent.setup();
+  const writeText = jest.fn<Promise<void>, [string]>().mockResolvedValue();
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText },
+  });
+  mockWaybills.mockResolvedValue(page({ mixed: [], total: 1 }));
+  renderScreen();
+
+  await user.click(screen.getByLabelText(/다시 확인할 상자만/));
+  await search(user);
+
+  expect(mockWaybills).toHaveBeenLastCalledWith(
+    expect.objectContaining({ needsCheck: true, offset: 0 })
+  );
+  expect(await screen.findByText(/출고 · 다시 확인할 상자만/)).toBeTruthy();
+  // 정정 목록 — 고른 상자의 주문번호와 현재 번호만
+  expect(screen.queryByText(/다른 쪽까지 찾으려면/)).toBeNull();
+  await user.click(
+    screen.getByRole('button', { name: '이 쪽 현재 번호 1건 복사' })
+  );
+  expect(writeText.mock.calls[0][0]).toContain('ORD-1\t한진택배\t100000000002');
+
+  await user.click(screen.getByLabelText(/다시 확인할 상자만/));
+  await user.click(screen.getByRole('button', { name: '조회' }));
+
+  await waitFor(() =>
+    expect(mockWaybills).toHaveBeenLastCalledWith(
+      expect.objectContaining({ needsCheck: false, offset: 0 })
+    )
+  );
+});
+
+it('다시 확인할 상자가 기간에 없으면 그렇다고 말한다', async () => {
+  const user = userEvent.setup();
+  mockWaybills.mockResolvedValue(
+    page({ rows: [], shipments: [], mixed: [], total: 0 })
+  );
+  renderScreen();
+
+  await user.click(screen.getByLabelText(/다시 확인할 상자만/));
+  await search(user);
+
+  expect(
+    await screen.findByText('이 기간에 다시 확인할 상자가 없어요.')
+  ).toBeTruthy();
+});
+
+it('다시 확인할 상자만 볼 때 섞인 상자는 번호 조건으로 고른 것이라고 말하고, 복사에 넣지 않는다', async () => {
+  const user = userEvent.setup();
+  const writeText = jest.fn<Promise<void>, [string]>().mockResolvedValue();
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText },
+  });
+  mockWaybills.mockResolvedValue(page());
+  renderScreen();
+
+  await user.click(screen.getByLabelText(/다시 확인할 상자만/));
+  await search(user);
+
+  const note = await screen.findByRole('note');
+  expect(note.textContent).toContain('상자 bbbbbbbb');
+  expect(note.textContent).toContain(
+    '이 상자들도 번호가 바뀌었거나 현재 번호가 없어요'
+  );
+  await user.click(
+    screen.getByRole('button', { name: '이 쪽 현재 번호 1건 복사' })
+  );
+  expect(writeText.mock.calls[0][0]).not.toContain('bbbbbbbb');
 });

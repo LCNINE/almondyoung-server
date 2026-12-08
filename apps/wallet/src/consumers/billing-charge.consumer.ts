@@ -6,7 +6,7 @@ import { EventTypeGuard } from '@app/events/guards/event-type.guard';
 import { BillingChargePayload, WALLET_COMMAND_STREAM } from '@packages/event-contracts/streams/wallet-command.stream';
 import { DbService } from '@app/db';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { WalletSchema, paymentIntents, IntentPurpose } from '../schema';
 import { BillingAgreementService } from '../billing/billing-agreement.service';
 import { BillingMethodService } from '../billing/billing-method.service';
@@ -17,6 +17,7 @@ import { StateTransitionService } from '../domain/state-transition/state-transit
 import { GatewayEventType, buildPaymentIntentEventPayload } from '../messaging/gateway-event.builder';
 import { PaymentProvider, ChargeResult } from '../providers/payment-provider.interface';
 import { EventPayloadOf, EnvelopeOf } from '@packages/event-contracts/types';
+import { stampBillingKeys, whereIdempotencyKey } from '../payment-intents/intent-metadata';
 
 const DEFAULT_INTENT_EXPIRY_MINUTES = 60 * 24; // 24 hours
 
@@ -107,7 +108,7 @@ export class BillingChargeConsumer {
         userId: paymentIntents.userId,
       })
       .from(paymentIntents)
-      .where(sql`${paymentIntents.metadata}->>'idempotencyKey' = ${payload.idempotencyKey}`)
+      .where(whereIdempotencyKey(payload.idempotencyKey))
       .limit(1);
 
     if (existingIntent) {
@@ -234,13 +235,15 @@ export class BillingChargeConsumer {
             paymentMethodId: paymentMethod.id,
             clientSecret,
             returnUrl: null,
-            metadata: {
-              billingAgreementId: agreement.id,
-              subscriberRef: payload.subscriberRef,
-              subscriberType: payload.subscriberType,
-              idempotencyKey: payload.idempotencyKey,
-              ...(payload.metadata ?? {}),
-            },
+            metadata: stampBillingKeys(
+              {
+                billingAgreementId: agreement.id,
+                subscriberRef: payload.subscriberRef,
+                subscriberType: payload.subscriberType,
+                idempotencyKey: payload.idempotencyKey,
+              },
+              payload.metadata,
+            ),
             expiresAt,
             version: 0,
           })

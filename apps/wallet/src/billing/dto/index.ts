@@ -9,9 +9,10 @@ import {
   Matches,
   MaxLength,
   Validate,
+  ValidateIf,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsValidPayerNumberConstraint } from '../../cms/payer-number';
+import { IsValidCashReceiptNumberConstraint, IsValidPayerNumberConstraint } from '../../cms/payer-number';
 import { IsValidCmsBankCodeConstraint, IsValidCmsAccountLengthConstraint } from '../../cms/cms-banks';
 
 // ─── Billing Method DTOs ────────────────────────────────────────────────────
@@ -124,6 +125,14 @@ export class CmsBankAccountDto {
   @Matches(/^\d{8,20}$/, { message: 'phone must contain 8 to 20 digits' })
   @MaxLength(20)
   phone: string;
+
+  @ApiPropertyOptional({
+    description: '현금영수증 받을 번호(휴대폰 또는 사업자등록번호, 숫자만). 빈 값은 안 받기, 없으면 등록은 안 받기·변경은 기존 설정 유지',
+    maxLength: 11,
+  })
+  @ValidateIf((o: CmsBankAccountDto) => o.cashReceiptNumber !== undefined)
+  @Validate(IsValidCashReceiptNumberConstraint)
+  cashReceiptNumber?: string;
 }
 
 /** 계좌 등록 + 동의자료. 멤버십 가입 도중이면 가입 의도를 함께 받아 서버가 가입까지 만든다. */

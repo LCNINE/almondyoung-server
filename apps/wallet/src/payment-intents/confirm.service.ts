@@ -13,6 +13,7 @@ import { ChargePlan, ChargeSlot } from './charge-plan';
 import { depositWindowHours } from './deposit-window';
 import { hasConfirmAttempt } from '../providers/toss/toss-widget-mode';
 import { ChargeResult } from '../providers/payment-provider.interface';
+import { customerName, intentType, isMembershipFee, notifyEmail, withCashReceiptRequest } from './intent-metadata';
 
 type CashReceiptRequest = { type: '소득공제' | '지출증빙'; customerIdentityNumber: string };
 type ConfirmRequest = {
@@ -83,7 +84,7 @@ export class ConfirmService {
 
     // 멤버십 결제(type: MEMBERSHIP_FEE)에는 포인트 사용 불가. 프론트에서 포인트 UI 를 숨기지만
     // API 직접 호출로 pointsToApply 를 실어 보내는 우회를 서버에서 차단한다.
-    if (pointsToApply > 0 && intent.metadata?.type === 'MEMBERSHIP_FEE') {
+    if (pointsToApply > 0 && isMembershipFee(intent.metadata)) {
       throw new BadRequestException({
         error: 'POINTS_NOT_APPLICABLE_TO_MEMBERSHIP',
         message: 'Points cannot be applied to a membership payment',
@@ -136,6 +137,15 @@ export class ConfirmService {
       await this.cancelStaleCharge(existingActive.id, correlationId, tx);
     }
 
+    // 3.5. userId check — 아래 결제수단 조회가 이 주인으로 좁혀진다
+    if (!intent.userId) {
+      throw new BadRequestException({
+        error: 'INTENT_NOT_CLAIMED',
+        message: 'Intent must have an owner before confirmation',
+      });
+    }
+    const intentUserId: string = intent.userId;
+
     // 4. Calculate amounts
     const pointsAmount = Math.min(pointsToApply, intent.payableAmount);
     const externalAmount = intent.payableAmount - pointsAmount;
@@ -151,8 +161,8 @@ export class ConfirmService {
     // 멤버십 결제(type: MEMBERSHIP_FEE)는 무통장(BANK_TRANSFER)만 허용한다. 프론트에서 카드/간편결제
     // UI 를 숨기지만, API 직접 호출로 다른 결제수단을 실어 보내는 우회를 서버에서 차단한다.
     // 무통장은 자동갱신이 불가해 멤버십은 1회결제로만 굴러가며, 정기결제(CMS 등)는 추후 별도 경로.
-    if (externalAmount > 0 && dto.paymentMethodId && intent.metadata?.type === 'MEMBERSHIP_FEE') {
-      const extMethod = await this.resolveExternalMethod(dto.paymentMethodId);
+    if (externalAmount > 0 && dto.paymentMethodId && isMembershipFee(intent.metadata)) {
+      const extMethod = await this.resolveExternalMethod(dto.paymentMethodId, intentUserId);
       if (extMethod.type !== 'BANK_TRANSFER') {
         throw new BadRequestException({
           error: 'MEMBERSHIP_REQUIRES_BANK_TRANSFER',
@@ -160,15 +170,6 @@ export class ConfirmService {
         });
       }
     }
-
-    // 6. userId check
-    if (!intent.userId) {
-      throw new BadRequestException({
-        error: 'INTENT_NOT_CLAIMED',
-        message: 'Intent must have an owner before confirmation',
-      });
-    }
-    const intentUserId: string = intent.userId;
 
     if (intent.payableAmount === 0) {
       await this.completeZeroAmountIntent(intentId, intent.status, intentUserId, intent.currency, correlationId, tx);
@@ -232,7 +233,7 @@ export class ConfirmService {
     // 9. Set intent.paymentMethodId and transition to PROCESSING
     // 현금영수증 신청이 있으면 metadata 에 저장 — 무통장 입금확인(confirmDeposit) 완료 시 자동 발급에 사용.
     const intentPaymentMethodId = plan.primary.paymentMethodId;
-    const nextMetadata = dto.cashReceipt ? { ...(intent.metadata ?? {}), cashReceipt: dto.cashReceipt } : undefined;
+    const nextMetadata = dto.cashReceipt ? withCashReceiptRequest(intent.metadata, dto.cashReceipt) : undefined;
     await tx
       .update(paymentIntents)
       .set({
@@ -349,7 +350,7 @@ export class ConfirmService {
 
     // External-only → primary = external, no discount
     if (pointsAmount === 0 && externalAmount > 0) {
-      const extMethod = await this.resolveExternalMethod(externalMethodId!);
+      const extMethod = await this.resolveExternalMethod(externalMethodId!, userId);
       const extProvider = this.providerRegistry.getProviderOrThrow(extMethod.type);
       return {
         primary: { provider: extProvider, paymentMethodId: extMethod.id, amount: externalAmount },
@@ -359,7 +360,7 @@ export class ConfirmService {
     // Composite → discount = Points, primary = external
     const pointsMethod = await this.paymentMethodsService.findOrCreatePointsMethod(userId, tx);
     const pointsProvider = this.providerRegistry.getProviderOrThrow('POINTS');
-    const extMethod = await this.resolveExternalMethod(externalMethodId!);
+    const extMethod = await this.resolveExternalMethod(externalMethodId!, userId);
     const extProvider = this.providerRegistry.getProviderOrThrow(extMethod.type);
 
     return {
@@ -368,9 +369,10 @@ export class ConfirmService {
     };
   }
 
-  private async resolveExternalMethod(methodId: string) {
+  // 결제수단은 결제 건의 주인 것만 쓴다. 남의 것은 없는 것과 같은 응답을 준다.
+  private async resolveExternalMethod(methodId: string, ownerUserId: string) {
     const method = await this.paymentMethodsService.findById(methodId);
-    if (!method) {
+    if (!method || method.userId !== ownerUserId) {
       throw new NotFoundException({
         error: 'PAYMENT_METHOD_NOT_FOUND',
         message: `Payment method not found: ${methodId}`,
@@ -577,12 +579,10 @@ export class ConfirmService {
                         paidAmount: phase1.plan.primary.amount,
                       }
                     : {}),
-                  ...(this.resolveNotifyEmail(phase1.metadata)
-                    ? { email: this.resolveNotifyEmail(phase1.metadata) }
-                    : {}),
+                  ...(notifyEmail(phase1.metadata) ? { email: notifyEmail(phase1.metadata) } : {}),
                   // notification 이 멤버십 요금이면 주문 문구가 아닌 회비 입금 안내를 고른다.
-                  ...(phase1.metadata?.type ? { metadata: { type: phase1.metadata.type } } : {}),
-                  ...(phase1.metadata?.customerName ? { customerName: phase1.metadata.customerName } : {}),
+                  ...(intentType(phase1.metadata) ? { metadata: { type: intentType(phase1.metadata) } } : {}),
+                  ...(customerName(phase1.metadata) ? { customerName: customerName(phase1.metadata) } : {}),
                 },
               }),
             },
@@ -736,16 +736,6 @@ export class ConfirmService {
       .update(paymentIntents)
       .set({ actionExpiresAt: new Date(Date.now() + this.actionTtlMs()) })
       .where(eq(paymentIntents.id, intentId));
-  }
-
-  /**
-   * 알림 수신자 이메일. 결제 생성 경로마다 metadata 키가 달라 둘 다 본다
-   * (멤버십=email, 상품주문=customerEmail). 새 경로가 세 번째 이름을 쓰기 시작하면
-   * 여기만 늘리면 되지만, 근본적으로는 생성 시점에 하나로 정규화하는 편이 낫다.
-   */
-  private resolveNotifyEmail(metadata?: Record<string, unknown>): string | undefined {
-    const email = metadata?.email ?? metadata?.customerEmail;
-    return typeof email === 'string' && email.includes('@') ? email : undefined;
   }
 
   private async stampDepositExpiry(intentId: string): Promise<void> {

@@ -31,6 +31,7 @@ import { wireOrderEdit } from '../__support__/order-edit-wiring';
 import { OrderEditTargetReader } from '../order-edit-target.reader';
 import type { OrderEditInputOf } from '../order-edit.types';
 import { SendExtraEditHandler } from './send-extra.handler';
+import { resendOutcome } from '../__support__/resend-outcome';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -302,6 +303,18 @@ describeIfDb('SendExtraEditHandler', () => {
       expect(links.map((link) => [link.targetType, link.targetId, link.relationName])).toEqual([
         ['shipment', boxes[0].shipmentId, 'applied_by'],
       ]);
+
+      // 응답을 잃고 새 키로 같은 본문·같은 토큰을 다시 보내도 두 번 적용되지 않는다
+      expect(
+        await resendOutcome(() =>
+          w.manager.apply(
+            { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+            `k-resend-${randomUUID()}`,
+            MASTER,
+            tx,
+          ),
+        ),
+      ).toBe('ORDER_EDIT_PREVIEW_STALE');
     });
   });
 
@@ -333,6 +346,18 @@ describeIfDb('SendExtraEditHandler', () => {
         .from(wmsTables.fulfillmentOrderItems)
         .where(eq(wmsTables.fulfillmentOrderItems.salesOrderLineId, extra[0].id));
       expect(items).toEqual([{ skuId, qty: 2 }]);
+
+      // 응답을 잃고 새 키로 같은 본문·같은 토큰을 다시 보내도 두 번 적용되지 않는다
+      expect(
+        await resendOutcome(() =>
+          w.manager.apply(
+            { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+            `k-resend-${randomUUID()}`,
+            MASTER,
+            tx,
+          ),
+        ),
+      ).toBe('ORDER_EDIT_PREVIEW_STALE');
     });
   });
 
@@ -390,6 +415,18 @@ describeIfDb('SendExtraEditHandler', () => {
       expect(opened.status).toBe('draft');
       expect(opened.recipientSnapshot).toEqual(ADDRESS);
       expect(opened.entrancePassword).toBe('#12');
+
+      // 응답을 잃고 새 키로 같은 본문·같은 토큰을 다시 보내도 두 번 적용되지 않는다
+      expect(
+        await resendOutcome(() =>
+          w.manager.apply(
+            { salesOrderId: seed.salesOrderId, edit, previewToken: seen.token as string, ...REASON },
+            `k-resend-${randomUUID()}`,
+            MASTER,
+            tx,
+          ),
+        ),
+      ).toBe('ORDER_EDIT_PREVIEW_STALE');
     });
   });
 

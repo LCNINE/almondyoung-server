@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { DbService, InjectDb } from '@app/db';
 import { InjectPublisher, PublisherFor } from '@app/events';
 import { NotFoundError } from '@app/shared';
@@ -58,6 +59,6 @@ export class SendEmailCodeService {
   }
 
   private generateCode() {
-    return Math.floor(100000 + Math.random() * 900000);
+    return randomInt(100000, 1000000);
   }
 }

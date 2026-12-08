@@ -647,6 +647,32 @@ export const useSitePopup = (id: string) => {
   });
 };
 
+// ===== 인테리어 투어 관련 쿼리 =====
+
+export const useInteriorTours = () => {
+  return useQuery({
+    queryKey: productQueryKeys.interiorTours,
+    queryFn: () => products.interiorTours.list(),
+    staleTime: 2 * 60 * 1000,
+  });
+};
+
+export const useInteriorTourCategories = () => {
+  return useQuery({
+    queryKey: productQueryKeys.interiorTourCategories,
+    queryFn: () => products.interiorTours.listCategories(),
+    staleTime: 2 * 60 * 1000,
+  });
+};
+
+export const useInteriorTourContacts = () => {
+  return useQuery({
+    queryKey: productQueryKeys.interiorTourContacts,
+    queryFn: () => products.interiorTours.listContacts(),
+    staleTime: 2 * 60 * 1000,
+  });
+};
+
 // ===== 상단 공지 띠 관련 쿼리 =====
 
 export const useTopNotices = (query?: TopNoticeListQuery) => {

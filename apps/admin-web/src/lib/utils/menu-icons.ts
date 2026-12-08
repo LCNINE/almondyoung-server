@@ -133,6 +133,7 @@ import {
   UserX,
   Users,
   Warehouse,
+  Sofa,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -273,6 +274,7 @@ const MENU_ICONS: Readonly<Record<string, LucideIcon>> = {
   'time-sale': AlarmClock,
   events: PartyPopper,
   'shop-listings': Building,
+  'interior-tours': Sofa,
   'almond-templates': Palette,
   'almond-template-categories': FolderTree,
   deposit: PiggyBank,

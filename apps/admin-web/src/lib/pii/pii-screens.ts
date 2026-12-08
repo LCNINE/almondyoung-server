@@ -130,6 +130,7 @@ const SIBLING_USER =
   '직원 상세 [id] 와 다른 페이지이고 개인정보 API 를 부르지 않는다';
 
 export const PII_SCREEN_NOT_SHOWN: Readonly<Record<string, string>> = {
+  '/order/waybill-upload': '주문번호·택배사·송장번호와 올린 직원 이름만 보인다',
   '/cs/management': '메뉴 배지에 건수만 센다',
   '/cs/purchase-satisfaction': '만족도 응답 API 는 개인정보를 응답하지 않는다',
   '/cs/reviews/new': '새로 입력하는 만들기 폼이다',

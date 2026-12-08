@@ -1,0 +1,36 @@
+{
+  "title": "Shop Interiors",
+  "subtitle": "Tap a space to look around inside.",
+  "filterLabel": "Business type",
+  "cta": "3D tour",
+  "empty": "No spaces match yet.",
+  "viewer": {
+    "back": "Back to list",
+    "loading": "Loading the space",
+    "slow": "Your connection is slow, this may take a little longer",
+    "lightNotice": "The 3D tour uses a lot of data. Tap when you're ready.",
+    "start": "Start 3D tour",
+    "prev": "Previous photo",
+    "next": "Next photo",
+    "position": "{current} / {total}",
+    "callNamed": "Call {name}",
+    "call": "Call for a consultation",
+    "callHint": "If no one answers, leave a text message",
+    "contactTitle": "Contact",
+    "copyNumber": "Copy number",
+    "sendText": "Send text",
+    "copied": "Number copied"
+  },
+  "emptyAll": "Interior spaces are coming soon.",
+  "areaLabel": "Size",
+  "allStores": "All spaces",
+  "clear": "Clear filters",
+  "areaBands": {
+    "UP_TO_10": "Up to 10 pyeong",
+    "11_15": "11–15 pyeong",
+    "16_20": "16–20 pyeong",
+    "21_25": "21–25 pyeong",
+    "26_30": "26–30 pyeong",
+    "OVER_30": "Over 30 pyeong"
+  }
+}
