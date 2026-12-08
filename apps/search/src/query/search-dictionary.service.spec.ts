@@ -1,4 +1,9 @@
-import { DictionaryEntry, expandWithEntries, MAX_ALTERNATIVES, SearchDictionaryService } from './search-dictionary.service';
+import {
+  DictionaryEntry,
+  expandWithEntries,
+  MAX_ALTERNATIVES,
+  SearchDictionaryService,
+} from './search-dictionary.service';
 
 const entries: DictionaryEntry[] = [
   { from: '글루', to: ['접착제'] },
@@ -37,9 +42,7 @@ describe('expandWithEntries', () => {
   });
 
   it('같은 대안을 두 번 싣지 않는다', () => {
-    const dup = [
-      { from: '글루', to: ['접착제', '접착제'] },
-    ];
+    const dup = [{ from: '글루', to: ['접착제', '접착제'] }];
     expect(expandWithEntries('글루', dup)).toEqual(['글루', '접착제']);
   });
 

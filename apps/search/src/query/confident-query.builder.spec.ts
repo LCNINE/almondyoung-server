@@ -10,7 +10,7 @@ function fieldsOf(value: unknown, kind: string, out: string[] = []): string[] {
     value.forEach((item) => fieldsOf(item, kind, out));
   } else if (value && typeof value === 'object') {
     for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-      if (key === kind && child && typeof child === 'object') out.push(...Object.keys(child as object));
+      if (key === kind && child && typeof child === 'object') out.push(...Object.keys(child));
       fieldsOf(child, kind, out);
     }
   }
@@ -32,7 +32,9 @@ describe('buildConfidentTextQuery', () => {
   });
 
   it('낱말마다 하나만 맞으면 된다', () => {
-    const query = buildConfidentTextQuery('테이프', noNori) as { bool: { must: { bool: { minimum_should_match: number } }[] } };
+    const query = buildConfidentTextQuery('테이프', noNori) as {
+      bool: { must: { bool: { minimum_should_match: number } }[] };
+    };
     expect(query.bool.must[0].bool.minimum_should_match).toBe(1);
   });
 
@@ -76,7 +78,9 @@ describe('buildConfidentTextQuery', () => {
   });
 
   it('검색어 전체 가점은 should 에 있어 일치 여부를 바꾸지 않는다', () => {
-    const query = buildConfidentTextQuery('노몬드 글루', noNori) as { bool: { should: unknown[]; minimum_should_match?: unknown } };
+    const query = buildConfidentTextQuery('노몬드 글루', noNori) as {
+      bool: { should: unknown[]; minimum_should_match?: unknown };
+    };
     expect(query.bool.should.length).toBeGreaterThan(0);
     expect(query.bool.minimum_should_match).toBeUndefined();
   });

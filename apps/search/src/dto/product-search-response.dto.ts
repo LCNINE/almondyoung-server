@@ -19,13 +19,22 @@ export class ProductSearchPaginationDto {
   totalPages: number;
 }
 
+/** 결과를 어떤 말로 찾았나. original 은 입력한 그대로(사전으로 푼 것 포함). */
+export type SearchResolution = 'original' | 'qwerty' | 'spell';
+
 export class ProductSearchResponseDto {
+  /** 확실한 결과만. 건수(pagination.total)와 모든 정렬이 이 목록 기준이다. */
   items: ProductSearchItemDto[];
   pagination: ProductSearchPaginationDto;
-  // "tpwp" 를 두벌식으로 편 "세제". 있으면 프론트가 교정 안내 줄을 그린다.
+  // 고쳐서 찾았을 때의 그 말 ("tpwp" → "세제", "테잎" → "테이프"). 있으면 프론트가 교정 안내 줄을 그린다.
   correctedQuery?: string;
+  resolution?: SearchResolution;
   relatedKeywords?: string[];
-  // 원본 검색어가 키워드 절로 실제 찾은 건수. 벡터가 채운 몫도, 교정어로 찾은 몫도 빼고 센다 —
-  // 0 건 키워드 리포트(소싱 후보)가 "우리가 이 말로 못 찾는 검색어"를 놓치지 않게 하는 값이다.
+  // 0건 통계에 남길 값. 입력한 말·영타 변환·사전으로 찾았으면 그 건수, 오타 교정(추측)으로 찾았으면 0 —
+  // 0건 리포트(소싱 후보)가 "우리가 이 말로 못 찾는 검색어" 를 놓치지 않게 하는 값이다.
   keywordMatchCount?: number;
+  // 오타 교정으로 찾았을 때 고친 말의 건수.
+  correctedMatchCount?: number;
+  // 닮은 글자·뜻이 가까운 상품. 건수에 넣지 않는다. 없으면 필드 자체가 없다.
+  similarItems?: ProductSearchItemDto[];
 }

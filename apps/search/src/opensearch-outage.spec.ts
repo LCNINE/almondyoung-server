@@ -6,6 +6,7 @@ import { ProductIndexService } from './product-index.service';
 import { OpenSearchKeywordRepository } from './opensearch-keyword.repository';
 import { EmbeddingService } from './embedding.service';
 import { SpellCorrectionService } from './spell-correction.service';
+import { SearchDictionaryService } from './query/search-dictionary.service';
 
 /**
  * OpenSearch 가 죽어 있어도 search 앱은 «부팅에 성공하고», 돌아오면 «스스로 붙어야» 한다.

@@ -116,7 +116,9 @@ function runCompare(beforeFile: string, afterFile: string): number {
     }
     const verdict = checkCase(c, row);
     if (!verdict.ok) failedCases += 1;
-    console.log(`  ${verdict.ok ? '✓' : '✗'} ${c.q} (${row.total}건)${verdict.ok ? '' : ` — ${verdict.reasons.join('; ')}`}`);
+    console.log(
+      `  ${verdict.ok ? '✓' : '✗'} ${c.q} (${row.total}건)${verdict.ok ? '' : ` — ${verdict.reasons.join('; ')}`}`,
+    );
   }
 
   return result.lostExact.length > 0 || failedCases > 0 ? 1 : 0;
