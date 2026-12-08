@@ -261,7 +261,7 @@ export function rowStateOf(row: WorkRow): RowState | null {
   const mine = box.lines.filter((l) => l.salesOrderLineId === row.lineId);
 
   if (mine.length > 0 && mine.every((l) => l.allocationTier === 'hold')) {
-    return { label: '보류', tone: 'hold' };
+    return { label: '할당제외', tone: 'hold' };
   }
 
   if (mine.every((l) => l.reservedQty >= l.qty)) {
