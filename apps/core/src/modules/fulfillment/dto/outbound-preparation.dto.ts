@@ -124,12 +124,35 @@ export class PreparationLineStockDto {
   elsewhere: PreparationElsewhereDto | null;
 }
 
+export class PreparationMergeBlockerDto {
+  orderNos: string[];
+  // waybill: 송장을 이미 뽑음, batch: 출고 배치 작업 중, started: 이미 출고 준비로 넘어감
+  reason: 'waybill' | 'batch' | 'started';
+}
+
+// 합칠 주문 있음 상자가 함께 합쳐질 묶음(묶음정리 보드의 묶음과 같다)
+export class PreparationMergeGroupDto {
+  // 개인정보 접속기록의 대상 상자
+  shipmentId: string;
+  // 묶음을 가리키는 불투명한 값. 같은 값끼리 한 묶음이다
+  key: string;
+  recipientName: string | null;
+  phone: string | null;
+  roadAddress: string | null;
+  // 묶음에 든 상자 수
+  shipmentCount: number;
+  memoDiffers: boolean;
+  canMergeNow: boolean;
+  // 지금 합치지 못하게 막는 상자
+  blockers: PreparationMergeBlockerDto[];
+}
+
 export class PreparationLineDto {
   name: string;
   qty: number;
   // 이 줄에 잡힌 예약 수량(주문 수량을 넘지 않는다). 주문 수량과의 차이가 «있는 것만 먼저 보내기»에서 기다릴 몫이다.
   reservedQty: number;
-  // 출고불가·부분출고 상자만: 상품 대표 이미지 파일 id. 이미지가 없으면 null
+  // 상품 대표 이미지 파일 id. 이미지가 없으면 null
   imageFileId?: string | null;
   // 출고불가·부분출고 상자의 모자란 줄만: 재고가 어디에 얼마나 있고 언제 들어오는지
   stock?: PreparationLineStockDto;
@@ -218,6 +241,8 @@ export class PreparationShipmentDto {
   single: boolean;
   reason: string | null;
   lines: PreparationLineDto[];
+  // 합칠 주문 있음 상자만: 함께 합쳐질 묶음
+  mergeGroup?: PreparationMergeGroupDto;
   split: ShipmentSplitShareDto | null;
   // 결품으로 배치에서 빠져 돌아온 상자면 모자랐던 상품·자리·수량. 분류 안에서 맨 앞에 온다.
   shortPick: PreparationShortPickLineDto[] | null;

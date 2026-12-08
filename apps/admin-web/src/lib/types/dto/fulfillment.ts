@@ -1198,11 +1198,24 @@ export interface PreparationLineStock {
   elsewhere: PreparationElsewhere | null;
 }
 
+export interface PreparationMergeGroup {
+  shipmentId: string;
+  // 같은 값끼리 한 묶음
+  key: string;
+  recipientName: string | null;
+  phone: string | null;
+  roadAddress: string | null;
+  shipmentCount: number;
+  memoDiffers: boolean;
+  canMergeNow: boolean;
+  blockers: { orderNos: string[]; reason: 'waybill' | 'batch' | 'started' }[];
+}
+
 export interface PreparationLineDto {
   name: string;
   qty: number;
   reservedQty: number;
-  // 출고불가·부분출고 상자만. 이미지가 없으면 null
+  // 상품 대표 이미지. 없으면 null
   imageFileId?: string | null;
   // 출고불가·부분출고 상자의 모자란 줄만. 서버가 주기 전 응답에는 없다
   stock?: PreparationLineStock;
@@ -1242,6 +1255,8 @@ export interface PreparationShipmentDto {
   orderedAt?: string | null;
   // 완전출고 상자만. 받는 분 정보 권한이 없으면 가린 이름이 온다
   recipient?: { shipmentId: string; name: string };
+  // 합칠 주문 있음 상자만: 함께 합쳐질 묶음. 받는 분 정보 권한이 없으면 가린 값이 온다
+  mergeGroup?: PreparationMergeGroup;
   itemSummary: string;
   totalQty: number;
   single: boolean;

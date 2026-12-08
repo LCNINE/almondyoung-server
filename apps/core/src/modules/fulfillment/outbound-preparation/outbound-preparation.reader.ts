@@ -46,11 +46,47 @@ import {
   OutboundPreparationSummaryDto,
   PreparationBucketDto,
   PreparationHolderDto,
+  PreparationMergeGroupDto,
 } from '../dto/outbound-preparation.dto';
+import type { ConsolidationBoardGroupDto } from '../dto/consolidation.dto';
 
 type PreparationLineQuantity = PreparationFacts['lines'][number] & { name: string; skuId: string };
 
 // 상자에 든 주문 중 가장 이른 주문일
+// 묶음정리 보드의 묶음을 출고 준비 상자에 싣는다. 송장·배치·출고 준비가 걸린 상자가 막는 까닭이다
+function mergeGroupOf(
+  shipmentId: string,
+  group: ConsolidationBoardGroupDto | undefined,
+): PreparationMergeGroupDto | undefined {
+  if (!group) {
+    return undefined;
+  }
+
+  const blockers = group.shipments.flatMap((peer) => {
+    const reason = peer.waybillTrackingNo
+      ? 'waybill'
+      : peer.batchId
+        ? 'batch'
+        : peer.status !== 'draft'
+          ? 'started'
+          : null;
+
+    return reason ? [{ orderNos: peer.salesOrderNos, reason } as const] : [];
+  });
+
+  return {
+    shipmentId,
+    key: group.key,
+    recipientName: group.recipientSnapshot.recipientName ?? null,
+    phone: group.recipientSnapshot.phone ?? null,
+    roadAddress: group.recipientSnapshot.roadAddress ?? null,
+    shipmentCount: group.shipments.length,
+    memoDiffers: group.memoDiffers,
+    canMergeNow: group.canMergeNow,
+    blockers,
+  };
+}
+
 function earliestOrderDates(lines: readonly OptionLine[]): Map<string, Date> {
   const earliest = new Map<string, Date>();
 
@@ -362,6 +398,10 @@ export class OutboundPreparationReader {
           orderCount: new Set(shipmentLines.map((line) => line.salesOrderId)).size,
           orderedAt: boxOrderedAt?.toISOString() ?? null,
           ...(recipientName && { recipient: { shipmentId: shipment.id, name: recipientName } }),
+          ...(bucketName === 'mergeable' &&
+            groupByShipment.has(shipment.id) && {
+              mergeGroup: mergeGroupOf(shipment.id, groupByShipment.get(shipment.id)),
+            }),
           itemSummary: names.length > 1 ? `${names[0]} 외 ${names.length - 1}건` : (names[0] ?? ''),
           totalQty: shipmentLines.reduce((total, line) => total + line.qty, 0),
           single,
@@ -407,6 +447,11 @@ export class OutboundPreparationReader {
         targets: needsInfoTargets,
         untrusted: untrustedIds,
       });
+      await this.fillLineImages(
+        trx,
+        buckets.flatMap(({ shipments }) => shipments),
+        quantitiesByShipment,
+      );
       await this.fillShortageStock(
         trx,
         warehouseId,
@@ -490,6 +535,28 @@ export class OutboundPreparationReader {
   }
 
   // 출고불가·부분출고 상자의 모자란 줄마다 이 창고 재고·다른 상자 몫과 들어올 예정을 싣는다.
+  // 내역보기 표가 상품 줄마다 대표 이미지를 보인다
+  private async fillLineImages(
+    trx: DbTx,
+    shipments: PreparationBucketDto['shipments'],
+    quantitiesByShipment: Map<string, PreparationLineQuantity[]>,
+  ): Promise<void> {
+    const images = await readSkuImageFileIds(
+      trx,
+      shipments.flatMap((shipment) => (quantitiesByShipment.get(shipment.shipmentId) ?? []).map((line) => line.skuId)),
+    );
+
+    for (const shipment of shipments) {
+      const quantities = quantitiesByShipment.get(shipment.shipmentId) ?? [];
+
+      shipment.lines = shipment.lines.map((line, index) => {
+        const skuId = quantities[index]?.skuId;
+
+        return skuId ? { ...line, imageFileId: images.get(skuId)?.[0] ?? null } : line;
+      });
+    }
+  }
+
   private async fillShortageStock(
     trx: DbTx,
     warehouseId: string,
@@ -506,10 +573,6 @@ export class OutboundPreparationReader {
         (quantitiesByShipment.get(shipment.shipmentId) ?? []).filter(isShort).map((line) => line.skuId),
       ),
     );
-    const images = await readSkuImageFileIds(
-      trx,
-      shipments.flatMap((shipment) => (quantitiesByShipment.get(shipment.shipmentId) ?? []).map((line) => line.skuId)),
-    );
     const stock = await loadWarehouseStock(trx, warehouseId, skuIds);
     const waiting = await loadWaitingQuantities(trx, warehouseId, skuIds);
     const scope = await readPipelineScope(trx, warehouseId);
@@ -522,9 +585,8 @@ export class OutboundPreparationReader {
     for (const shipment of shipments) {
       const quantities = quantitiesByShipment.get(shipment.shipmentId) ?? [];
 
-      shipment.lines = shipment.lines.map((entry, index) => {
+      shipment.lines = shipment.lines.map((line, index) => {
         const quantity = quantities[index];
-        const line = quantity ? { ...entry, imageFileId: images.get(quantity.skuId)?.[0] ?? null } : entry;
 
         if (!quantity || !isShort(quantity)) {
           return line;

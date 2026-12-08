@@ -1,17 +1,8 @@
 'use client';
 
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import type { OutboundPreparationSummary } from '@/lib/types/dto/fulfillment';
-import { APART_REASON_LABELS, plannedOrderText } from '../preparation-model';
-import { BUCKET_LABELS } from './bucket-table';
-import { OrderAgeCell, useNow } from './bucket-list';
+import { BoxTable } from './box-table';
+import { useNow } from './bucket-list';
 import { OrderHistoryLink } from './order-history-link';
 
 export const ALL_PRINT_BUCKETS = ['ready', 'partial', 'unavailable'] as const;
@@ -47,45 +38,11 @@ export function AllBoxesList({
         {hidden > 0 &&
           ` 아직 안 불러온 ${hidden}건은 각 줄의 더 보기로 불러와요.`}
       </p>
-      <div className="rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>구분</TableHead>
-              <TableHead>주문번호</TableHead>
-              <TableHead>주문일</TableHead>
-              <TableHead>상품</TableHead>
-              <TableHead>수량</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map(({ key, shipment }) => (
-              <TableRow key={shipment.shipmentId}>
-                <TableCell className="whitespace-nowrap font-semibold">
-                  {BUCKET_LABELS[key]}
-                </TableCell>
-                <TableCell className="tabular-nums">
-                  {plannedOrderText(shipment)}
-                  {shipment.apartReasons?.length ? (
-                    <span className="mt-1 block w-fit rounded bg-muted px-1.5 py-0.5 text-xs font-semibold text-foreground">
-                      {shipment.apartReasons
-                        .map((reason) => APART_REASON_LABELS[reason])
-                        .join(' · ')}
-                    </span>
-                  ) : null}
-                </TableCell>
-                <TableCell className="whitespace-nowrap tabular-nums">
-                  <OrderAgeCell orderedAt={shipment.orderedAt} now={now} />
-                </TableCell>
-                <TableCell>{shipment.itemSummary}</TableCell>
-                <TableCell className="tabular-nums">
-                  {shipment.totalQty}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+      <BoxTable
+        rows={rows.map(({ key, shipment }) => ({ bucket: key, shipment }))}
+        now={now}
+        showsBucket
+      />
     </section>
   );
 }

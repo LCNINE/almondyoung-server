@@ -1,23 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { Fragment, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Can } from '@/components/auth/can';
 import { replenishmentSkuHref } from '@/features/inventory/replenishment/suggestion-model';
 import { useCanOpen } from '@/hooks/use-permission';
-import { splitShareText } from '@/features/order/fulfillments/detail/consolidation-sheet-model';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { DirectDeliveryButton } from '@/features/order/one-order-direct/direct-delivery-button';
-import { AllocationTierBadge } from '@/features/order/allocation-tier/allocation-tier-badge';
 import { stockGivenText } from '@/features/order/allocation-tier/allocation-tier-copy';
 import {
   AllocationTierDialog,
@@ -33,31 +22,31 @@ import {
 } from '@/lib/services/orders';
 import type {
   PreparationBucketDto,
-  PreparationLineDto,
+  PreparationMergeGroup,
 } from '@/lib/types/dto/fulfillment';
 import {
-  APART_REASON_LABELS,
   batchReturnNextStep,
   batchReturnText,
   bulkSelectableShipments,
-  isShortLine,
-  orderAgeOf,
   PREPARATION_BATCH_LIMIT,
   plannedOrderText,
   recallNextStep,
   recallReturnText,
   SELECTABLE_BUCKETS,
   type ShipmentGroup,
+  mergeBlockedText,
+  mergeGroupedShipments,
   shipmentGroupOf,
+  shipmentMergeBlockText,
   shortPickText,
   showsShipmentDetailLink,
   splitOptionName,
-  splitQuantities,
 } from '../preparation-model';
 import { kstToday } from '@/features/order/matching/lib/date-key';
-import { freeStock, incomingCopy } from '../blocked-copy';
+import { incomingCopy } from '../blocked-copy';
 import { BUCKET_LABELS } from './bucket-table';
 import { StockHoldStatus } from '@/features/order/stock-hold/stock-hold-status';
+import { BoxTable } from './box-table';
 import { NeedsInfoList } from './needs-info-list';
 import { OrderHistoryLink } from './order-history-link';
 import { ProfileSplitDialog } from './profile-split-dialog';
@@ -95,8 +84,6 @@ export function BucketList({
   );
   const selected = new Set(selectedIds);
   const choosable = SELECTABLE_BUCKETS.has(bucket.bucket);
-  const showsRecipient = bucket.bucket === 'ready';
-  const columns = 6 + (choosable ? 1 : 0) + (showsRecipient ? 1 : 0);
   const now = useNow();
   const today = kstToday(now);
   const shortPicks = bucket.shipments.filter((shipment) => shipment.shortPick);
@@ -120,6 +107,13 @@ export function BucketList({
       (shipment) => shipmentGroupOf(shipment) === 'recall_return'
     ).length;
   // 앞 쪽에서 돌아온 상자가 끝나도, 묶음이 있는 분류면 첫 줄에 묶음 이름을 단다
+  const shipments =
+    bucket.bucket === 'mergeable'
+      ? mergeGroupedShipments(bucket.shipments)
+      : bucket.shipments;
+  const mergeKeys = [
+    ...new Set(shipments.flatMap((shipment) => shipment.mergeGroup?.key ?? [])),
+  ];
   const hasReturns =
     (bucket.shortPickCount ?? shortPicks.length) +
       returnedCount +
@@ -154,6 +148,8 @@ export function BucketList({
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-semibold">
           {BUCKET_LABELS[bucket.bucket]} 내역
+          {mergeKeys.length > 0 &&
+            ` · ${shipments.length}장 → ${mergeKeys.length}묶음`}
           {choosable && ` · ${selectedIds.length}건 선택`}
         </h2>
         <OrderHistoryLink href={historyHref} />
@@ -201,194 +197,153 @@ export function BucketList({
           한 번에 100건까지 처리해요
         </p>
       )}
-      {bucket.bucket === 'partial' || bucket.bucket === 'unavailable' ? (
-        <ShortageTable
-          bucket={bucket.bucket}
-          shipments={bucket.shipments}
-          choosable={choosable}
-          selected={selected}
-          busy={busy}
-          now={now}
-          today={today}
-          hasReturns={hasReturns}
-          groupTitle={groupTitle}
-          allChecked={allChecked}
-          selectAllLabel={selectAllLabel}
-          selectableCount={selectable.length}
-          onToggle={onToggle}
-          onToggleAll={onToggleAll}
-          onTier={setTiering}
-        />
-      ) : (
-        <div className="rounded-md border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {choosable && (
-                  <TableHead className="w-10">
-                    <Checkbox
-                      aria-label={selectAllLabel}
-                      checked={allChecked}
-                      disabled={busy || selectable.length === 0}
-                      onCheckedChange={(checked) =>
-                        onToggleAll(checked === true)
-                      }
-                    />
-                  </TableHead>
-                )}
-                <TableHead>주문번호</TableHead>
-                <TableHead>주문일</TableHead>
-                {showsRecipient && <TableHead>받는 분</TableHead>}
-                <TableHead>상품</TableHead>
-                <TableHead>수량</TableHead>
-                <TableHead>사유</TableHead>
-                <TableHead>기능</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {bucket.shipments.map((shipment, index) => (
-                <Fragment key={shipment.shipmentId}>
-                  {(index === 0
-                    ? hasReturns
-                    : shipmentGroupOf(shipment) !==
-                      shipmentGroupOf(bucket.shipments[index - 1])) && (
-                    <TableRow className="bg-muted/50 hover:bg-muted/50">
-                      <TableCell
-                        colSpan={columns}
-                        className="text-sm font-semibold"
-                      >
-                        {groupTitle[shipmentGroupOf(shipment)]}
-                      </TableCell>
-                    </TableRow>
-                  )}
-                  <TableRow>
-                    {choosable && (
-                      <TableCell>
-                        <Checkbox
-                          aria-label={`${plannedOrderText(shipment)} 선택`}
-                          checked={selected.has(shipment.shipmentId)}
-                          disabled={busy}
-                          onCheckedChange={(checked) =>
-                            onToggle(shipment.shipmentId, checked === true)
-                          }
-                        />
-                      </TableCell>
-                    )}
-                    <TableCell className="tabular-nums">
-                      {plannedOrderText(shipment)}
-                      <AllocationTierBadge tier={shipment.allocationTier} />
-                      {shipment.owner && (
-                        <span className="mt-1 block w-fit rounded bg-muted px-1.5 py-0.5 text-xs font-semibold text-foreground">
-                          3PL · {shipment.owner.name}
-                        </span>
-                      )}
-                      {shipment.apartReasons?.length ? (
-                        <span className="mt-1 block w-fit rounded bg-muted px-1.5 py-0.5 text-xs font-semibold text-foreground">
-                          {shipment.apartReasons
-                            .map((reason) => APART_REASON_LABELS[reason])
-                            .join(' · ')}
-                        </span>
-                      ) : null}
-                      {shipment.split && (
-                        <span className="block text-xs font-medium text-foreground">
-                          {splitShareText(shipment.split)}
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap tabular-nums">
-                      <OrderAgeCell orderedAt={shipment.orderedAt} now={now} />
-                    </TableCell>
-                    {showsRecipient && (
-                      <TableCell className="whitespace-nowrap">
-                        {shipment.recipient?.name ?? '-'}
-                      </TableCell>
-                    )}
-                    <TableCell>{shipment.itemSummary}</TableCell>
-                    <TableCell className="tabular-nums">
-                      {shipment.totalQty}
-                    </TableCell>
-                    <TableCell className="min-w-72 whitespace-normal text-sm text-muted-foreground">
-                      <ReasonCell
-                        bucket={bucket.bucket}
-                        shipment={shipment}
-                        today={today}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1">
-                        {bucket.bucket === 'mergeable' && (
-                          <Can run={useCreateShipmentConsolidation}>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={busy}
-                              onClick={() => onMerge(shipment.shipmentId)}
-                            >
-                              합치기
-                            </Button>
-                          </Can>
-                        )}
-                        {bucket.bucket === 'needs_info' &&
-                          shipment.profileSplit && (
-                            <Can run={useSplitShipment}>
-                              <Button
-                                size="sm"
-                                disabled={busy}
-                                onClick={() =>
-                                  setSplitting({
-                                    shipmentId: shipment.shipmentId,
-                                    orderText: plannedOrderText(shipment),
-                                  })
-                                }
-                              >
-                                배송 프로필별로 나누기
-                              </Button>
-                            </Can>
-                          )}
-                        {bucket.bucket !== 'held' && (
-                          <TierMenuCell
-                            bucket={bucket.bucket}
-                            shipment={shipment}
-                            disabled={busy}
-                            onPick={setTiering}
-                          />
-                        )}
-                        {bucket.bucket === 'held' && (
-                          <StockHoldStatus
-                            hold={shipment.stockHold}
-                            shipmentId={shipment.shipmentId}
-                            fulfillmentOrderId={
-                              shipment.fulfillmentOrderIds.length === 1
-                                ? shipment.fulfillmentOrderIds[0]
-                                : undefined
-                            }
-                          />
-                        )}
-                        {showsShipmentDetailLink(bucket.bucket, shipment) && (
-                          <Button size="sm" variant="outline" asChild>
-                            <Link
-                              href={`/order/fulfillments?shipmentId=${encodeURIComponent(shipment.shipmentId)}`}
-                            >
-                              상자 상세
-                            </Link>
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                </Fragment>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      )}
+      <BoxTable
+        rows={shipments.map((shipment) => ({
+          bucket: bucket.bucket,
+          shipment,
+        }))}
+        now={now}
+        selection={
+          choosable
+            ? {
+                selected,
+                busy,
+                allChecked,
+                allLabel: selectAllLabel,
+                allDisabled: selectable.length === 0,
+                onToggle,
+                onToggleAll,
+              }
+            : undefined
+        }
+        groupTitleAt={(index) => {
+          const group = shipments[index].mergeGroup;
+
+          if (group) {
+            return group.key !== shipments[index - 1]?.mergeGroup?.key ? (
+              <MergeHead
+                no={mergeKeys.indexOf(group.key) + 1}
+                group={group}
+                busy={busy}
+                onMerge={() =>
+                  onMerge(
+                    (
+                      shipments.find(
+                        (entry) =>
+                          entry.mergeGroup?.key === group.key &&
+                          !shipmentMergeBlockText(entry, group)
+                      ) ?? shipments[index]
+                    ).shipmentId
+                  )
+                }
+              />
+            ) : null;
+          }
+
+          return (
+            index === 0
+              ? hasReturns
+              : shipmentGroupOf(shipments[index]) !==
+                shipmentGroupOf(shipments[index - 1])
+          )
+            ? groupTitle[shipmentGroupOf(shipments[index])]
+            : null;
+        }}
+        status={({ shipment }) => {
+          const blocked =
+            shipment.mergeGroup &&
+            shipmentMergeBlockText(shipment, shipment.mergeGroup);
+
+          return (
+            <>
+              {blocked && (
+                <span className="block font-semibold text-foreground">
+                  {blocked}
+                </span>
+              )}
+              <ReasonCell
+                bucket={bucket.bucket}
+                shipment={shipment}
+                today={today}
+              />
+            </>
+          );
+        }}
+        actions={({ shipment }) => (
+          <>
+            {bucket.bucket === 'mergeable' && !shipment.mergeGroup && (
+              <Can run={useCreateShipmentConsolidation}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => onMerge(shipment.shipmentId)}
+                >
+                  합치기
+                </Button>
+              </Can>
+            )}
+            {bucket.bucket === 'needs_info' && shipment.profileSplit && (
+              <Can run={useSplitShipment}>
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    setSplitting({
+                      shipmentId: shipment.shipmentId,
+                      orderText: plannedOrderText(shipment),
+                    })
+                  }
+                >
+                  배송 프로필별로 나누기
+                </Button>
+              </Can>
+            )}
+            {bucket.bucket === 'held' ? (
+              <StockHoldStatus
+                hold={shipment.stockHold}
+                shipmentId={shipment.shipmentId}
+                fulfillmentOrderId={
+                  shipment.fulfillmentOrderIds.length === 1
+                    ? shipment.fulfillmentOrderIds[0]
+                    : undefined
+                }
+              />
+            ) : (
+              <TierMenuCell
+                bucket={bucket.bucket}
+                shipment={shipment}
+                disabled={busy}
+                onPick={setTiering}
+              />
+            )}
+            {(bucket.bucket === 'unavailable' ||
+              bucket.bucket === 'partial') && (
+              <DirectDeliveryButton
+                shipmentId={shipment.shipmentId}
+                orderText={plannedOrderText(shipment)}
+                disabled={busy}
+              />
+            )}
+            {showsShipmentDetailLink(bucket.bucket, shipment) && (
+              <Button size="sm" variant="outline" asChild>
+                <Link
+                  href={`/order/fulfillments?shipmentId=${encodeURIComponent(shipment.shipmentId)}`}
+                >
+                  상자 상세
+                </Link>
+              </Button>
+            )}
+          </>
+        )}
+      />
       {splitting && (
         <ProfileSplitDialog
           key={splitting.shipmentId}
           shipmentId={splitting.shipmentId}
           orderText={splitting.orderText}
           split={
-            bucket.shipments.find(
+            shipments.find(
               (shipment) => shipment.shipmentId === splitting.shipmentId
             )?.profileSplit ?? null
           }
@@ -397,6 +352,56 @@ export function BucketList({
       )}
       <AllocationTierDialog target={tiering} onClose={() => setTiering(null)} />
     </section>
+  );
+}
+
+// 합칠 주문 있음: 묶음 머리 줄. 합치기는 묶음 단위로 한 번 누른다
+function MergeHead({
+  no,
+  group,
+  busy,
+  onMerge,
+}: {
+  no: number;
+  group: PreparationMergeGroup;
+  busy: boolean;
+  onMerge: () => void;
+}) {
+  const blocked = mergeBlockedText(group);
+  const who = [group.recipientName, group.phone, group.roadAddress]
+    .filter(Boolean)
+    .join(' · ');
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span>묶음 {no}</span>
+      {who && <span className="font-normal">받는 분 {who}</span>}
+      <span className="text-xs font-normal text-muted-foreground">
+        상자 {group.shipmentCount}개를 1개로
+      </span>
+      {group.memoDiffers && (
+        <span className="rounded-sm border bg-background px-1.5 py-0.5 text-xs">
+          배송 메모가 달라요
+        </span>
+      )}
+      <span className="ml-auto flex items-center gap-2">
+        {blocked && (
+          <span className="text-xs font-normal text-muted-foreground">
+            {blocked}
+          </span>
+        )}
+        <Can run={useCreateShipmentConsolidation}>
+          <Button
+            size="sm"
+            className="bg-[#1c84c6] text-white hover:bg-[#1c84c6]/90"
+            disabled={busy}
+            onClick={onMerge}
+          >
+            이 묶음 합치기
+          </Button>
+        </Can>
+      </span>
+    </div>
   );
 }
 
@@ -441,352 +446,6 @@ function TierMenuCell({
         />
       )}
     </Can>
-  );
-}
-
-// 상품 대표 이미지는 공개 파일이라 프록시 없이 file-service 공개 주소로 바로 받는다(재고 현황과 같은 방식)
-const PUBLIC_FILE_BASE = (
-  process.env.NEXT_PUBLIC_FILE_PUBLIC_URL ?? 'https://file.almondyoung.com'
-).replace(/\/$/, '');
-
-type Shipment = PreparationBucketDto['shipments'][number];
-type Line = PreparationLineDto;
-
-// 부분출고·출고불가: 상자 한 칸에 상품 한 줄씩. 주문정보·상태·기능은 상자 단위로 합친다
-function ShortageTable({
-  bucket,
-  shipments,
-  choosable,
-  selected,
-  busy,
-  now,
-  today,
-  hasReturns,
-  groupTitle,
-  allChecked,
-  selectAllLabel,
-  selectableCount,
-  onToggle,
-  onToggleAll,
-  onTier,
-}: {
-  bucket: 'partial' | 'unavailable';
-  shipments: Shipment[];
-  choosable: boolean;
-  selected: Set<string>;
-  busy: boolean;
-  now: Date;
-  today: string;
-  hasReturns: boolean;
-  groupTitle: Record<ShipmentGroup, string>;
-  allChecked: boolean | 'indeterminate';
-  selectAllLabel: string;
-  selectableCount: number;
-  onToggle: (id: string, checked: boolean) => void;
-  onToggleAll: (checked: boolean) => void;
-  onTier: (target: AllocationTierDialogTarget) => void;
-}) {
-  const [opened, setOpened] = useState<Set<string>>(() => new Set());
-  const columns = 7 + (choosable ? 1 : 0);
-
-  const toggleFull = (id: string) =>
-    setOpened((current) => {
-      const next = new Set(current);
-
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-
-      return next;
-    });
-
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-sm [&_td]:border [&_td]:px-3 [&_td]:py-2.5">
-        <thead>
-          <tr className="bg-muted/40 text-left text-[13px] text-foreground/80 [&>th]:border [&>th]:px-3 [&>th]:py-2.5 [&>th]:font-semibold [&>th]:whitespace-nowrap">
-            {choosable && (
-              <th className="w-10">
-                <Checkbox
-                  aria-label={selectAllLabel}
-                  checked={allChecked}
-                  disabled={busy || selectableCount === 0}
-                  onCheckedChange={(checked) => onToggleAll(checked === true)}
-                />
-              </th>
-            )}
-            <th className="w-52">주문정보</th>
-            <th>상품</th>
-            <th className="w-16 text-right">주문</th>
-            <th className="w-32 text-right">쓸 수 있는 재고</th>
-            <th className="w-24">부족</th>
-            <th className="w-56">상태</th>
-            <th className="w-32 text-center">기능</th>
-          </tr>
-        </thead>
-        <tbody>
-          {shipments.map((shipment, index) => {
-            const lines = shipment.lines ?? [];
-            const short = lines.filter(isShortLine);
-            const full = lines.filter((line) => !isShortLine(line));
-            // 부분출고는 모자란 상품만 펼쳐 두고 다 있는 상품은 눌러서 본다
-            const foldsFull = bucket === 'partial' && short.length > 0;
-            const open = opened.has(shipment.shipmentId);
-            const shown: (Line | null)[] = foldsFull
-              ? [...short, ...(open ? full : [])]
-              : lines.length > 0
-                ? lines
-                : [null];
-            const span = shown.length + (foldsFull && full.length > 0 ? 1 : 0);
-
-            return (
-              <Fragment key={shipment.shipmentId}>
-                {(index === 0
-                  ? hasReturns
-                  : shipmentGroupOf(shipment) !==
-                    shipmentGroupOf(shipments[index - 1])) && (
-                  <tr className="bg-muted/50">
-                    <td colSpan={columns} className="font-semibold">
-                      {groupTitle[shipmentGroupOf(shipment)]}
-                    </td>
-                  </tr>
-                )}
-                {shown.map((line, lineIndex) => (
-                  <tr key={lineIndex}>
-                    {lineIndex === 0 && (
-                      <>
-                        {choosable && (
-                          <td rowSpan={span} className="align-top">
-                            <Checkbox
-                              aria-label={`${plannedOrderText(shipment)} 선택`}
-                              checked={selected.has(shipment.shipmentId)}
-                              disabled={busy}
-                              onCheckedChange={(checked) =>
-                                onToggle(shipment.shipmentId, checked === true)
-                              }
-                            />
-                          </td>
-                        )}
-                        <td rowSpan={span} className="align-top">
-                          <OrderInfo
-                            bucket={bucket}
-                            shipment={shipment}
-                            now={now}
-                          />
-                        </td>
-                      </>
-                    )}
-                    <LineCells line={line} fallback={shipment.itemSummary} />
-                    {lineIndex === 0 && (
-                      <>
-                        <td
-                          rowSpan={span}
-                          className="whitespace-normal text-[13px] text-muted-foreground"
-                        >
-                          <ReasonCell
-                            bucket={bucket}
-                            shipment={shipment}
-                            today={today}
-                          />
-                        </td>
-                        <td rowSpan={span} className="text-center">
-                          <div className="inline-flex flex-col items-stretch gap-1.5">
-                            <TierMenuCell
-                              bucket={bucket}
-                              shipment={shipment}
-                              disabled={busy}
-                              onPick={onTier}
-                            />
-                            <DirectDeliveryButton
-                              shipmentId={shipment.shipmentId}
-                              orderText={plannedOrderText(shipment)}
-                              disabled={busy}
-                            />
-                            {showsShipmentDetailLink(bucket, shipment) && (
-                              <Button size="sm" variant="outline" asChild>
-                                <Link
-                                  href={`/order/fulfillments?shipmentId=${encodeURIComponent(shipment.shipmentId)}`}
-                                >
-                                  상자 상세
-                                </Link>
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      </>
-                    )}
-                  </tr>
-                ))}
-                {foldsFull && full.length > 0 && (
-                  <tr>
-                    <td colSpan={4} className="py-1.5">
-                      <button
-                        type="button"
-                        className="text-[13px] text-muted-foreground hover:text-foreground"
-                        aria-expanded={open}
-                        onClick={() => toggleFull(shipment.shipmentId)}
-                      >
-                        {open
-                          ? '다 있는 상품 접기 ▴'
-                          : `다 있는 상품 ${full.length}종 보기 ▾`}
-                      </button>
-                    </td>
-                  </tr>
-                )}
-              </Fragment>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function OrderInfo({
-  bucket,
-  shipment,
-  now,
-}: {
-  bucket: 'partial' | 'unavailable';
-  shipment: Shipment;
-  now: Date;
-}) {
-  const age = orderAgeOf(shipment.orderedAt, now);
-  const lines = shipment.lines ?? [];
-
-  return (
-    <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
-      <span className="break-all text-sm font-bold tabular-nums text-foreground">
-        {plannedOrderText(shipment)}
-      </span>
-      {age && (
-        <span className="tabular-nums">
-          {age.dateText} ·{' '}
-          <span className={age.long ? 'font-semibold text-foreground' : ''}>
-            {age.waitText}
-          </span>
-        </span>
-      )}
-      {shipment.allocationTier === 'hold' ? (
-        <span className="mt-1 w-fit rounded-sm bg-[#595f69] px-1.5 py-0.5 font-bold text-white">
-          할당제외
-        </span>
-      ) : (
-        <AllocationTierBadge tier={shipment.allocationTier} />
-      )}
-      {shipment.owner && (
-        <span className="mt-1 w-fit rounded bg-muted px-1.5 py-0.5 font-semibold text-foreground">
-          3PL · {shipment.owner.name}
-        </span>
-      )}
-      {shipment.apartReasons?.length ? (
-        <span className="mt-1 w-fit rounded bg-muted px-1.5 py-0.5 font-semibold text-foreground">
-          {shipment.apartReasons
-            .map((reason) => APART_REASON_LABELS[reason])
-            .join(' · ')}
-        </span>
-      ) : null}
-      {shipment.split && <span>{splitShareText(shipment.split)}</span>}
-      {bucket === 'partial' && lines.length > 0 && (
-        <span className="tabular-nums">
-          지금 보낼 수{' '}
-          <b className="text-foreground">{splitQuantities(lines).now}</b> / 전체{' '}
-          {shipment.totalQty}개
-        </span>
-      )}
-    </div>
-  );
-}
-
-function Qty({ value }: { value: number }) {
-  return (
-    <>
-      <b className="font-bold text-foreground">{value}</b>
-      <span className="ml-0.5 text-xs text-muted-foreground">개</span>
-    </>
-  );
-}
-
-const Dash = () => <span className="text-muted-foreground/40">–</span>;
-
-// 상품·주문·쓸 수 있는 재고·부족 네 칸. 줄이 없는 옛 응답은 상품 요약만
-function LineCells({
-  line,
-  fallback,
-}: {
-  line: Line | null;
-  fallback: string;
-}) {
-  if (!line) {
-    return (
-      <>
-        <td>{fallback}</td>
-        <td className="text-right">
-          <Dash />
-        </td>
-        <td className="text-right">
-          <Dash />
-        </td>
-        <td>
-          <Dash />
-        </td>
-      </>
-    );
-  }
-
-  const short = Math.max(0, line.qty - line.reservedQty);
-  const others = line.stock
-    ? Math.min(Math.max(0, line.stock.onHand), line.stock.reservedByOthers)
-    : 0;
-
-  return (
-    <>
-      <td>
-        <div className="flex items-center gap-2.5">
-          {line.imageFileId ? (
-            <img
-              src={`${PUBLIC_FILE_BASE}/files/public/${line.imageFileId}`}
-              alt=""
-              className="size-10 flex-none rounded-md border object-cover"
-            />
-          ) : (
-            <div className="size-10 flex-none rounded-md bg-muted" />
-          )}
-          <span
-            className={
-              short > 0 ? 'break-keep' : 'break-keep text-muted-foreground'
-            }
-          >
-            {line.name}
-          </span>
-        </div>
-      </td>
-      <td className="whitespace-nowrap text-right tabular-nums">
-        <Qty value={line.qty} />
-      </td>
-      <td className="whitespace-nowrap text-right tabular-nums">
-        {line.stock ? (
-          <>
-            <Qty value={freeStock(line.stock)} />
-            {others > 0 && (
-              <span className="block text-xs text-muted-foreground">
-                창고 {Math.max(0, line.stock.onHand)} · 다른 주문 {others}
-              </span>
-            )}
-          </>
-        ) : (
-          <Dash />
-        )}
-      </td>
-      {short > 0 ? (
-        <td className="whitespace-nowrap bg-muted text-[15px] font-extrabold">
-          {short}개 부족
-        </td>
-      ) : (
-        <td>
-          <Dash />
-        </td>
-      )}
-    </>
   );
 }
 
@@ -967,31 +626,4 @@ export function useNow() {
   }, []);
 
   return now;
-}
-
-export function OrderAgeCell({
-  orderedAt,
-  now,
-}: {
-  orderedAt: string | null | undefined;
-  now: Date;
-}) {
-  const age = orderAgeOf(orderedAt, now);
-
-  if (!age) return <>-</>;
-
-  return (
-    <>
-      <span className="block">{age.dateText}</span>
-      <span
-        className={
-          age.long
-            ? 'block text-xs font-semibold text-amber-700'
-            : 'block text-xs text-muted-foreground'
-        }
-      >
-        {age.waitText}
-      </span>
-    </>
-  );
 }

@@ -69,7 +69,8 @@ export const SELECTABLE_BUCKETS: ReadonlySet<PreparationBucket> = new Set([
 export function bulkSelectableShipments(
   shipments: PreparationShipmentDto[]
 ): PreparationShipmentDto[] {
-  return shipments
+  // 합칠 주문은 묶음끼리 붙여 보이므로 전체 선택도 보이는 순서로 앞에서부터 담는다
+  return mergeGroupedShipments(shipments)
     .filter((shipment) => !shipment.shortPick)
     .slice(0, PREPARATION_BATCH_LIMIT);
 }
@@ -417,4 +418,64 @@ export function preparationAddress(
   }
 
   return after ? `${pathname}?${after}` : pathname;
+}
+
+/** 합칠 주문 있음: 같은 묶음의 상자를 처음 나온 자리에 붙여 놓는다. 묶음이 없는 상자는 제자리 */
+export function mergeGroupedShipments<
+  T extends { mergeGroup?: { key: string } },
+>(shipments: T[]): T[] {
+  const order: string[] = [];
+  const byKey = new Map<string, T[]>();
+
+  shipments.forEach((shipment, index) => {
+    const key = shipment.mergeGroup?.key ?? `\u0000${index}`;
+    const group = byKey.get(key);
+
+    if (group) {
+      group.push(shipment);
+    } else {
+      order.push(key);
+      byKey.set(key, [shipment]);
+    }
+  });
+
+  return order.flatMap((key) => byKey.get(key) ?? []);
+}
+
+const MERGE_BLOCK_TEXT = {
+  waybill: '송장을 이미 뽑았어요',
+  batch: '출고 배치 작업 중이에요',
+  started: '이미 출고 준비로 넘어갔어요',
+} as const;
+
+/** 묶음에 지금 못 합치는 상자가 있으면 그 까닭 한 줄. 합치기 창에서 나머지 상자만 고를 수 있다 */
+export function mergeBlockedText(group: {
+  canMergeNow: boolean;
+  blockers: { orderNos: string[]; reason: keyof typeof MERGE_BLOCK_TEXT }[];
+}): string | null {
+  if (group.canMergeNow) return null;
+
+  const [first] = group.blockers;
+
+  if (!first) return '일부 상자는 지금 합칠 수 없어요';
+
+  const who = first.orderNos.map((no) => `#${no}`).join(', ');
+  const more =
+    group.blockers.length > 1 ? ` 외 ${group.blockers.length - 1}상자` : '';
+
+  return `${who}${more} ${MERGE_BLOCK_TEXT[first.reason]} — 나머지 상자만 합칠 수 있어요`;
+}
+
+/** 이 상자가 묶음을 막고 있으면 그 까닭 */
+export function shipmentMergeBlockText(
+  shipment: { orderNos: string[] },
+  group: {
+    blockers: { orderNos: string[]; reason: keyof typeof MERGE_BLOCK_TEXT }[];
+  }
+): string | null {
+  const blocker = group.blockers.find((entry) =>
+    entry.orderNos.some((no) => shipment.orderNos.includes(no))
+  );
+
+  return blocker ? MERGE_BLOCK_TEXT[blocker.reason] : null;
 }

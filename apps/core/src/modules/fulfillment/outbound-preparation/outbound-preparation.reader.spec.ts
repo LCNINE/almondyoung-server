@@ -137,7 +137,26 @@ describe('OutboundPreparationReader consolidation reservations', () => {
             findBoard: async () => ({
               groups: [
                 {
-                  shipments: ['original', 'split'].map((shipmentId) => ({ shipmentId, status: 'draft' })),
+                  key: 'group-1',
+                  recipientSnapshot: { recipientName: '테스트', phone: '01000000000', roadAddress: '테스트 주소' },
+                  memoDiffers: false,
+                  canMergeNow: false,
+                  shipments: [
+                    {
+                      shipmentId: 'original',
+                      status: 'draft',
+                      salesOrderNos: ['A-1'],
+                      batchId: null,
+                      waybillTrackingNo: null,
+                    },
+                    {
+                      shipmentId: 'split',
+                      status: 'draft',
+                      salesOrderNos: ['A-2'],
+                      batchId: null,
+                      waybillTrackingNo: '123',
+                    },
+                  ],
                 },
               ],
             }),
@@ -152,6 +171,24 @@ describe('OutboundPreparationReader consolidation reservations', () => {
       summary.buckets.find((bucket) => bucket.bucket === expected)?.shipments.map((shipment) => shipment.shipmentId),
     ).toContain('original');
     expect(JSON.stringify(summary)).not.toContain('recipientSnapshot');
+
+    if (expected === 'mergeable') {
+      expect(
+        summary.buckets
+          .find((bucket) => bucket.bucket === 'mergeable')
+          ?.shipments.find((shipment) => shipment.shipmentId === 'original')?.mergeGroup,
+      ).toEqual({
+        shipmentId: 'original',
+        key: 'group-1',
+        recipientName: '테스트',
+        phone: '01000000000',
+        roadAddress: '테스트 주소',
+        shipmentCount: 2,
+        memoDiffers: false,
+        canMergeNow: false,
+        blockers: [{ orderNos: ['A-2'], reason: 'waybill' }],
+      });
+    }
   });
 
   it('returns ordered and reserved quantities per item so a partial box shows what ships now', async () => {

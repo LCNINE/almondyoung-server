@@ -717,7 +717,7 @@ describe('주문일·경과·받는 분', () => {
     shipments,
   });
 
-  it('완전출고는 주문일·지난 시간·받는 분을 보이고, 하루 넘게 기다린 주문을 강조한다', () => {
+  it('완전출고는 주문정보에 주문일·지난 시간·받는 분을 보이고, 하루 넘게 기다린 주문을 굵게 강조한다', () => {
     render(
       list(
         bucketOf('ready', [
@@ -735,12 +735,11 @@ describe('주문일·경과·받는 분', () => {
       )
     );
 
-    screen.getByRole('columnheader', { name: '받는 분' });
-    screen.getByText('김*수');
-    screen.getByText('이*희');
-    expect(screen.getByText('2일 지남').className).toContain('text-amber-700');
+    screen.getByText('받는 분 김*수');
+    screen.getByText('받는 분 이*희');
+    expect(screen.getByText('2일 지남').className).toContain('font-semibold');
     expect(screen.getByText('2시간 30분 지남').className).not.toContain(
-      'text-amber-700'
+      'font-semibold'
     );
   });
 
@@ -774,18 +773,18 @@ describe('주문일·경과·받는 분', () => {
     );
 
     expect(screen.getByText('23시간 30분 지남').className).not.toContain(
-      'text-amber-700'
+      'font-semibold'
     );
 
     React.act(() => {
       jest.advanceTimersByTime(31 * 60_000);
     });
 
-    expect(screen.getByText('1일 지남').className).toContain('text-amber-700');
+    expect(screen.getByText('1일 지남').className).toContain('font-semibold');
   });
 });
 
-it('나눈 상자는 사유 칸에 나눈 이유를 보이고, 다른 사유가 있으면 그 아래에 붙인다', () => {
+it('나눈 상자는 상태 칸에 나눈 이유를 보이고, 다른 사유가 있으면 그 아래에 붙인다', () => {
   const split = (reason: string | null) => ({
     boxQty: 1,
     orderQty: 2,
@@ -813,7 +812,7 @@ it('나눈 상자는 사유 칸에 나눈 이유를 보이고, 다른 사유가 
   );
 
   const headers = screen.getAllByRole('columnheader');
-  const reasonColumn = headers.findIndex((cell) => cell.textContent === '사유');
+  const reasonColumn = headers.findIndex((cell) => cell.textContent === '상태');
   const rows = screen.getAllByRole('row').slice(1);
   const reasonOf = (index: number) =>
     rows[index].querySelectorAll('td')[reasonColumn]?.textContent;
@@ -1184,4 +1183,72 @@ it('출고불가에서 stock 없는 모자란 줄은 쓸 수 있는 재고를 �
   ].map((cell) => cell.textContent);
 
   expect(cells).toEqual(['상품 B', '1개', '–', '1개 부족']);
+});
+
+it('합칠 주문은 묶음끼리 붙여 머리 줄에 받는 분과 합치기를 두고, 막힌 상자가 있는 묶음은 까닭을 보이되 남은 상자를 합치러 창을 연다', async () => {
+  const onMerge = jest.fn();
+  const group = (key: string, canMergeNow = true) => ({
+    shipmentId: 'x',
+    key,
+    recipientName: '김*수',
+    phone: '010-****-1234',
+    roadAddress: '경기 부천시',
+    shipmentCount: 2,
+    memoDiffers: key === 'k1',
+    canMergeNow,
+    blockers: canMergeNow
+      ? []
+      : [{ orderNos: ['S3'], reason: 'waybill' as const }],
+  });
+
+  render(
+    <BucketList
+      bucket={{
+        bucket: 'mergeable',
+        count: 4,
+        singleCount: 4,
+        multiCount: 0,
+        shipments: [
+          { ...shipment('s1', null), mergeGroup: group('k1') },
+          { ...shipment('s3', null), mergeGroup: group('k2', false) },
+          { ...shipment('s2', null), mergeGroup: group('k1') },
+          { ...shipment('s4', null), mergeGroup: group('k2', false) },
+        ],
+      }}
+      warehouseId="w1"
+      selectedIds={[]}
+      busy={false}
+      onToggle={jest.fn()}
+      onToggleAll={jest.fn()}
+      onMerge={onMerge}
+      canPrepare
+      onPrepareSeparately={jest.fn()}
+      historyHref="/order/history"
+    />
+  );
+
+  expect(screen.getByRole('heading').textContent).toContain('4장 → 2묶음');
+  expect(
+    screen
+      .getAllByRole('row')
+      .map((row) => row.textContent ?? '')
+      .filter((text) => /^묶음|#S/.test(text))
+      .map((text) => text.match(/^(묶음 \d|#S\d)/)?.[0])
+  ).toEqual(['묶음 1', '#S1', '#S2', '묶음 2', '#S3', '#S4']);
+  expect(screen.getByText('배송 메모가 달라요')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '합치기' })).toBeNull();
+
+  const [first, second] = screen.getAllByRole('button', {
+    name: '이 묶음 합치기',
+  });
+
+  await userEvent.click(first);
+  expect(onMerge).toHaveBeenCalledWith('s1');
+  await userEvent.click(second);
+  // 송장을 뽑은 #S3 대신 합칠 수 있는 #S4 로 창을 연다
+  expect(onMerge).toHaveBeenLastCalledWith('s4');
+  expect(
+    screen.getByText('#S3 송장을 이미 뽑았어요 — 나머지 상자만 합칠 수 있어요')
+  ).toBeTruthy();
+  expect(screen.getByText('송장을 이미 뽑았어요')).toBeTruthy();
 });
