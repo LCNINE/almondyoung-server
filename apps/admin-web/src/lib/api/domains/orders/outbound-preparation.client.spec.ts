@@ -68,6 +68,36 @@ describe('outboundPreparationClient', () => {
     });
   });
 
+  it('sends only the search conditions that are set, lists joined by commas', async () => {
+    mocked.get.mockResolvedValue({ data: { buckets: [] } });
+
+    await outboundPreparationClient.summary('warehouse-1', undefined, {
+      holders: ['own', 'h1'],
+      channels: ['naver'],
+      orderedFrom: '2026-09-10',
+      orderedTo: '2026-12-08',
+      kind: 'apart',
+    });
+    await outboundPreparationClient.summary('warehouse-1', undefined, {
+      holders: [],
+      channels: [],
+    });
+
+    expect(mocked.get.mock.calls.map(([, config]) => config)).toEqual([
+      {
+        params: {
+          warehouseId: 'warehouse-1',
+          holders: 'own,h1',
+          channels: 'naver',
+          orderedFrom: '2026-09-10',
+          orderedTo: '2026-12-08',
+          kind: 'apart',
+        },
+      },
+      { params: { warehouseId: 'warehouse-1' } },
+    ]);
+  });
+
   it('passes bucket and offset through the existing summary route', async () => {
     mocked.get.mockResolvedValue({ data: { buckets: [] } });
 

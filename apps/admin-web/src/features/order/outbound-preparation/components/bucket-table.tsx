@@ -9,6 +9,7 @@ import {
   useSplitUnreservedMany,
 } from '@/lib/services/orders';
 import type {
+  OutboundPreparationSearch,
   OutboundPreparationSummary,
   PreparationBucket,
 } from '@/lib/types/dto/fulfillment';
@@ -48,7 +49,7 @@ export function BucketTable({
   onView,
   onPrepare,
   onSplit,
-  holders = [],
+  search = {},
 }: {
   summary: OutboundPreparationSummary;
   busy: boolean;
@@ -57,9 +58,9 @@ export function BucketTable({
   onView: (bucket: PreparationBucket) => void;
   onPrepare: (bucket: 'ready' | 'resume') => void;
   onSplit: () => void;
-  holders?: readonly string[];
+  search?: OutboundPreparationSearch;
 }) {
-  const loadMore = useLoadMoreOutboundPreparation(summary.warehouseId, holders);
+  const loadMore = useLoadMoreOutboundPreparation(summary.warehouseId, search);
 
   return (
     <div className="overflow-x-auto border-t-2 border-b border-t-primary border-b-[#c9ced6]">

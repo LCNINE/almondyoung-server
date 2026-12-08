@@ -22,6 +22,11 @@ import type {
   PreparationProgress,
 } from '@/lib/services/orders/outbound-preparation-runner';
 import OutboundPreparationTemplate from './OutboundPreparationTemplate';
+import { subDays } from 'date-fns';
+import { toLocalDateString } from '@/lib/utils/date';
+import { defaultSearchForm, toPreparationSearch } from '../preparation-search';
+
+const DEFAULT_SEARCH = toPreparationSearch(defaultSearchForm());
 
 const mockRun = jest.fn<
   Promise<PreparationProgress>,
@@ -301,38 +306,73 @@ beforeEach(() => {
 });
 
 describe('OutboundPreparationTemplate', () => {
-  it('화주를 여럿 골라 거르고, 전체를 누르면 거름을 푼다', async () => {
+  it('고른 조건은 검색을 눌러야 내역에 건다', async () => {
     mockSummary.holders = [
       { key: 'own', name: '자사', count: 30 },
       { key: 'h1', name: '업체가', count: 2 },
-      { key: 'h2', name: '업체나', count: 1 },
     ];
 
     render(<OutboundPreparationTemplate />);
 
-    await userEvent.click(screen.getByRole('button', { name: '업체가 2' }));
-    await userEvent.click(screen.getByRole('button', { name: '업체나 1' }));
+    expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenLastCalledWith(
+      'w1',
+      true,
+      'always',
+      DEFAULT_SEARCH
+    );
+
+    await userEvent.click(screen.getByRole('radio', { name: '일주일' }));
+    await userEvent.click(screen.getByRole('combobox', { name: '판매처' }));
+    await userEvent.click(screen.getByRole('option', { name: '쿠팡' }));
+    await userEvent.click(screen.getByRole('combobox', { name: '화주' }));
+    await userEvent.click(screen.getByRole('option', { name: '업체가 2' }));
 
     expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenLastCalledWith(
       'w1',
       true,
       'always',
-      ['h1', 'h2']
+      DEFAULT_SEARCH
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '검색' }));
+
+    expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenLastCalledWith(
+      'w1',
+      true,
+      'always',
+      {
+        orderedFrom: toLocalDateString(subDays(new Date(), 6)),
+        orderedTo: toLocalDateString(new Date()),
+        channels: ['coupang'],
+        holders: ['h1'],
+      }
+    );
+  });
+
+  it('화주가 하나뿐이면 화주 조건을 두지 않는다', () => {
+    mockSummary.holders = [{ key: 'own', name: '자사', count: 30 }];
+
+    render(<OutboundPreparationTemplate />);
+
+    expect(screen.queryByRole('combobox', { name: '화주' })).toBeNull();
+  });
+
+  it('시작일이 종료일보다 늦으면 알리고 검색을 막는다', () => {
+    render(<OutboundPreparationTemplate />);
+
+    fireEvent.change(screen.getByLabelText('주문일자 시작'), {
+      target: { value: '2999-01-01' },
+    });
+
+    expect(screen.getByRole('alert').textContent).toBe(
+      '시작일이 종료일보다 늦습니다.'
     );
     expect(
-      screen
-        .getByRole('button', { name: '업체가 2' })
-        .getAttribute('aria-pressed')
-    ).toBe('true');
-
-    await userEvent.click(screen.getByRole('button', { name: '전체' }));
-
-    expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenLastCalledWith(
-      'w1',
-      true,
-      'always',
-      []
-    );
+      screen.getByRole('button', { name: '검색' }).hasAttribute('disabled')
+    ).toBe(true);
+    expect(
+      screen.getByRole<HTMLInputElement>('radio', { name: '임의기간' }).checked
+    ).toBe(true);
   });
 
   it('상자 조회 권한이 없으면 안내를 보여 주고 summary 조회를 끈다', () => {
@@ -349,7 +389,7 @@ describe('OutboundPreparationTemplate', () => {
       'w1',
       false,
       'always',
-      []
+      DEFAULT_SEARCH
     );
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByRole('button', { name: '다시 불러오기' })).toBeNull();
@@ -1570,13 +1610,22 @@ describe('합포장 결과에서 넘어온 상자', () => {
     expect(checkedRows()).toHaveLength(1);
   });
 
-  it('목록에 없는 상자면 찾지 못했다고 알리고 아무것도 열지 않는다', async () => {
+  it('목록에 없는 상자면 검색 조건을 풀어 다시 찾고, 그래도 없으면 찾지 못했다고 알리고 아무것도 열지 않는다', async () => {
     mockParams = new URLSearchParams({ prepare: 'gone' });
     render(<OutboundPreparationTemplate />);
 
     expect(
       await screen.findByText(/송장 출력 목록에서 이 상자를 찾지 못했습니다/)
     ).toBeTruthy();
+    expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenLastCalledWith(
+      'w1',
+      true,
+      'always',
+      {}
+    );
+    expect(
+      screen.getByRole<HTMLInputElement>('radio', { name: '임의기간' }).checked
+    ).toBe(true);
     expect(screen.queryByText(/송장을 발급할까요/)).toBeNull();
   });
 
@@ -1623,7 +1672,7 @@ describe('합포장 결과에서 넘어온 상자', () => {
         'w1',
         true,
         'always',
-        []
+        DEFAULT_SEARCH
       );
       expect(screen.queryByText(/찾지 못했어요/)).toBeNull();
 

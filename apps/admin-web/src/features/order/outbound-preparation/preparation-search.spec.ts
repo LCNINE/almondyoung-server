@@ -1,0 +1,83 @@
+import {
+  defaultSearchForm,
+  onlyDay,
+  searchProblem,
+  toPreparationSearch,
+  withoutStart,
+  withPeriod,
+} from './preparation-search';
+
+const now = new Date(2026, 11, 8, 10);
+
+describe('preparation search form', () => {
+  it('opens on the last three months, today included', () => {
+    expect(defaultSearchForm(now)).toEqual({
+      period: '3m',
+      orderedFrom: '2026-09-10',
+      orderedTo: '2026-12-08',
+      channel: '',
+      holder: '',
+    });
+  });
+
+  it('sets the range from a period and keeps the dates for a custom one', () => {
+    const form = defaultSearchForm(now);
+
+    expect(withPeriod(form, 'today', now)).toMatchObject({
+      orderedFrom: '2026-12-08',
+      orderedTo: '2026-12-08',
+    });
+    expect(withPeriod(form, 'week', now)).toMatchObject({
+      orderedFrom: '2026-12-02',
+    });
+    expect(withPeriod(form, 'custom', now)).toEqual({
+      ...form,
+      period: 'custom',
+    });
+  });
+
+  it('sends only the conditions that are set', () => {
+    expect(
+      toPreparationSearch({
+        period: 'custom',
+        orderedFrom: '',
+        orderedTo: '2026-12-08',
+        channel: 'coupang',
+        holder: '',
+      })
+    ).toEqual({ orderedTo: '2026-12-08', channels: ['coupang'] });
+    expect(
+      toPreparationSearch({ ...defaultSearchForm(now), holder: 'own' })
+    ).toEqual({
+      orderedFrom: '2026-09-10',
+      orderedTo: '2026-12-08',
+      holders: ['own'],
+    });
+  });
+
+  it('refuses a start date after the end date', () => {
+    expect(
+      searchProblem({
+        ...defaultSearchForm(now),
+        orderedFrom: '2026-12-09',
+      })
+    ).toBe('시작일이 종료일보다 늦습니다.');
+    expect(searchProblem(defaultSearchForm(now))).toBeNull();
+  });
+
+  it('narrows to one day or opens the start, keeping the other conditions', () => {
+    const form = { ...defaultSearchForm(now), channel: 'naver' };
+
+    expect(onlyDay(form, '2026-12-03')).toEqual({
+      ...form,
+      period: 'custom',
+      orderedFrom: '2026-12-03',
+      orderedTo: '2026-12-03',
+    });
+    expect(withoutStart(form)).toEqual({
+      ...form,
+      period: 'custom',
+      orderedFrom: '',
+    });
+  });
+});

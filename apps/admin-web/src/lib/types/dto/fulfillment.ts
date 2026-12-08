@@ -1308,6 +1308,35 @@ export interface OutboundPreparationSummary {
   awaitingMatchingCount: number;
   // 분류에 든 상자의 화주별 개수(필터와 무관). 서버가 주기 전 응답에는 없다
   holders?: PreparationHolder[];
+  // 아래는 서버가 주기 전 응답에는 없다. 완전출고·부분출고·출고불가 상자만 센다
+  // 다른 조건은 맞는데 시작일보다 오래돼 빠진 상자 수
+  beforeRangeCount?: number;
+  // 탭마다의 장수. 고른 탭과 상관없이 센다
+  kindCounts?: Record<PreparationKind, number>;
+  // 판매처별 장수. 고른 판매처와 상관없이 센다. 합포장 상자는 든 판매처마다 센다
+  channelCounts?: PreparationChannelCount[];
+  // 보이는 상자의 주문일별 장수, 날짜순
+  dateCounts?: { date: string; count: number }[];
+}
+
+// general: 고객 주문 상자, apart: 추가 발송·교환으로 생긴 상자(별도인쇄건)
+export type PreparationKind = 'general' | 'apart';
+
+export interface PreparationChannelCount {
+  channel: string;
+  ready: number;
+  partial: number;
+  unavailable: number;
+}
+
+// 송장 출력 내역의 검색 조건. 비운 칸은 거르지 않는다. 조건은 완전출고·부분출고·출고불가에만 걸린다
+export interface OutboundPreparationSearch {
+  holders?: string[];
+  // 한국 날짜 YYYY-MM-DD, 양끝 포함
+  orderedFrom?: string;
+  orderedTo?: string;
+  channels?: string[];
+  kind?: PreparationKind;
 }
 
 // 메뉴 배지용 — 분류는 내역과 같고 상자 목록은 없다
