@@ -173,6 +173,38 @@ export interface UpsertKeywordIssueInput {
   memo?: string | null;
 }
 
+// ─── 검색 사전 (손님 말 → 찾을 말) ───
+
+export type DictionaryEntryKind = 'one_way' | 'group';
+export type DictionaryEntryStatus = 'candidate' | 'active' | 'rejected';
+export type DictionaryEntryOrigin = 'human' | 'log' | 'ai';
+
+export interface DictionaryEntry {
+  id: string;
+  kind: DictionaryEntryKind;
+  /** 묶음이면 null */
+  sourceTerm: string | null;
+  terms: string[];
+  status: DictionaryEntryStatus;
+  origin: DictionaryEntryOrigin;
+  evidenceCount: number | null;
+  memo: string | null;
+  updatedAt: string;
+}
+
+export interface DictionaryEntryInput {
+  kind: DictionaryEntryKind;
+  sourceTerm?: string | null;
+  terms: string[];
+  memo?: string | null;
+}
+
+export interface DictionaryPreviewRow {
+  term: string;
+  count: number;
+  names: string[];
+}
+
 export const searchAdminApi = {
   getKeywordStatistics: async (query: KeywordStatisticsQuery): Promise<KeywordStatistics> => {
     const params = new URLSearchParams({ from: query.from, to: query.to });
@@ -208,5 +240,38 @@ export const searchAdminApi = {
       body
     );
     return res.data;
+  },
+
+  listDictionary: async (status?: DictionaryEntryStatus): Promise<DictionaryEntry[]> => {
+    const res = await client.get(`${SEARCH_SERVICE_BASE_URL}/search/admin/dictionary`, {
+      params: status ? { status } : undefined,
+    });
+    return res.data;
+  },
+
+  previewDictionary: async (terms: string[]): Promise<DictionaryPreviewRow[]> => {
+    const params = new URLSearchParams();
+    terms.forEach((term) => params.append('terms', term));
+    const res = await client.get(
+      `${SEARCH_SERVICE_BASE_URL}/search/admin/dictionary/preview?${params.toString()}`
+    );
+    return res.data;
+  },
+
+  createDictionaryEntry: async (input: DictionaryEntryInput): Promise<DictionaryEntry> => {
+    const res = await client.post(`${SEARCH_SERVICE_BASE_URL}/search/admin/dictionary`, input);
+    return res.data;
+  },
+
+  updateDictionaryEntry: async (id: string, input: DictionaryEntryInput): Promise<DictionaryEntry> => {
+    const res = await client.patch(
+      `${SEARCH_SERVICE_BASE_URL}/search/admin/dictionary/${encodeURIComponent(id)}`,
+      input
+    );
+    return res.data;
+  },
+
+  deleteDictionaryEntry: async (id: string): Promise<void> => {
+    await client.delete(`${SEARCH_SERVICE_BASE_URL}/search/admin/dictionary/${encodeURIComponent(id)}`);
   },
 };

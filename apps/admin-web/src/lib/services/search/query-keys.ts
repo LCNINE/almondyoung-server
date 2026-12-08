@@ -9,4 +9,7 @@ export const searchQueryKeys = {
   zeroHitKeywordsAll: () => [...searchQueryKeys.all, 'zero-hit-keywords'] as const,
   keywordDetail: (query: KeywordDetailQuery) => [...searchQueryKeys.all, 'keyword-detail', query] as const,
   keywordDetailAll: () => [...searchQueryKeys.all, 'keyword-detail'] as const,
+  dictionary: () => [...searchQueryKeys.all, 'dictionary'] as const,
+  // 사전 키와 접두를 겹치지 않는다 — 사전 쓰기가 미리보기까지 다시 부르지 않게
+  dictionaryPreview: (terms: string[]) => [...searchQueryKeys.all, 'dictionary-preview', terms] as const,
 };
