@@ -6,6 +6,10 @@ const MAX_TERM_LENGTH = 50;
 const MAX_ONE_WAY_TERMS = 5;
 const MIN_GROUP_TERMS = 2;
 const MAX_GROUP_TERMS = 6;
+// 서버 DTO(apps/search/src/dto/admin-dictionary.dto.ts)의 memo 상한.
+const MAX_MEMO_LENGTH = 500;
+// 미리보기 경로가 받는 낱말 한 개의 «공백 포함» 상한. 저장 경로의 raw 상한(200)도 이 안에 든다.
+const MAX_RAW_TERM_LENGTH = 50;
 
 export type EntryFormValue = {
   kind: DictionaryEntryKind;
@@ -48,7 +52,8 @@ function distinctTerms(terms: string[]): string[] {
 }
 
 export function toEntryInput(form: EntryFormValue): DictionaryEntryInput {
-  const terms = parseTerms(form.termsText);
+  // 서버가 어차피 합치지만 raw 개수 상한(10)에 걸리지 않게 먼저 합쳐 보낸다.
+  const terms = distinctTerms(parseTerms(form.termsText));
   const memo = form.memo.trim() || null;
   if (form.kind === 'group') {
     return { kind: 'group', terms, memo };
@@ -57,6 +62,9 @@ export function toEntryInput(form: EntryFormValue): DictionaryEntryInput {
 }
 
 function lengthError(term: string): string | null {
+  if (term.trim().length > MAX_RAW_TERM_LENGTH) {
+    return `낱말은 ${MAX_RAW_TERM_LENGTH}자를 넘을 수 없습니다: ${term}`;
+  }
   const length = normalize(term).length;
   if (length < MIN_TERM_LENGTH || length > MAX_TERM_LENGTH) {
     return `낱말은 공백을 빼고 ${MIN_TERM_LENGTH}~${MAX_TERM_LENGTH}자여야 합니다: ${term}`;
@@ -65,6 +73,7 @@ function lengthError(term: string): string | null {
 }
 
 export function entryFormError(form: EntryFormValue): string | null {
+  if (form.memo.trim().length > MAX_MEMO_LENGTH) return `메모는 ${MAX_MEMO_LENGTH}자까지 적을 수 있습니다.`;
   const terms = distinctTerms(parseTerms(form.termsText));
   const termError = terms.map(lengthError).find((message) => message !== null);
   if (termError) return termError;
@@ -89,6 +98,6 @@ export function entryFormError(form: EntryFormValue): string | null {
 
 export function previewTermsOf(form: EntryFormValue): string[] {
   if (entryFormError(form) !== null) return [];
-  const terms = parseTerms(form.termsText);
+  const terms = distinctTerms(parseTerms(form.termsText));
   return form.kind === 'group' ? terms : [form.sourceTerm.trim(), ...terms];
 }

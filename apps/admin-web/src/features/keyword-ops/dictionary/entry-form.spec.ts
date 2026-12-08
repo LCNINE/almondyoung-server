@@ -86,4 +86,32 @@ describe('검색 사전 등록 폼 규칙', () => {
       }),
     ).toEqual({ kind: 'group', sourceTerm: '', termsText: '브러시, 브러쉬', memo: '' });
   });
+
+  it('메모는 500자까지', () => {
+    const form = { kind: 'group', sourceTerm: '', termsText: '브러시, 브러쉬', memo: 'a'.repeat(500) } as const;
+    expect(entryFormError(form)).toBeNull();
+    expect(entryFormError({ ...form, memo: 'a'.repeat(501) })).toEqual(expect.any(String));
+  });
+
+  it('같은 낱말을 되풀이해 적어도 합쳐서 미리보고 저장한다', () => {
+    const group = { kind: 'group', sourceTerm: '', termsText: 'a1,a1,a1,a1,a1,a1,a1,b1', memo: '' } as const;
+    expect(entryFormError(group)).toBeNull();
+    expect(previewTermsOf(group)).toEqual(['a1', 'b1']);
+    expect(toEntryInput(group).terms).toEqual(['a1', 'b1']);
+  });
+
+  it('열한 줄을 적어도 합쳐 둘이면 둘만 보낸다', () => {
+    const termsText = Array.from({ length: 11 }, (_, i) => (i % 2 ? '브러쉬' : '브러시')).join(',');
+    expect(toEntryInput({ kind: 'group', sourceTerm: '', termsText, memo: '' }).terms).toEqual(['브러시', '브러쉬']);
+  });
+
+  it('공백을 빼면 50자 안이어도 공백 포함 50자를 넘으면 오류', () => {
+    const term = `${'a'.repeat(25)}${' '.repeat(26)}${'b'.repeat(10)}`;
+    expect(entryFormError({ kind: 'group', sourceTerm: '', termsText: `${term}, 브러시`, memo: '' })).toEqual(
+      expect.any(String),
+    );
+    expect(entryFormError({ kind: 'one_way', sourceTerm: term, termsText: '브러시', memo: '' })).toEqual(
+      expect.any(String),
+    );
+  });
 });
