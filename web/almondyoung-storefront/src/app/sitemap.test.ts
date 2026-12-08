@@ -81,13 +81,66 @@ describe("sitemap 카테고리 공개 범위", () => {
     expect(categoryUrls).toEqual(["https://example.test/kr/category/public"])
   })
 
-  it("공개 카테고리의 부모 ID가 생략돼도 URL을 유지한다", async () => {
+  it("부모 ID가 생략되면 공개 여부를 확정할 수 없어 URL을 숨긴다", async () => {
     fetchItems.mockImplementation(async (path) =>
       path === "/store/products"
         ? { products: [], count: 0 }
         : {
             product_categories: [
               { id: "public", handle: "public", metadata: null },
+            ],
+          }
+    )
+
+    const categoryUrls = (await sitemap())
+      .map((item) => item.url)
+      .filter((url) => url.includes("/category/"))
+
+    expect(categoryUrls).toEqual([])
+  })
+
+  it("세 단계 위의 회원전용 조상과 누락된 조상의 URL을 숨긴다", async () => {
+    fetchItems.mockImplementation(async (path) =>
+      path === "/store/products"
+        ? { products: [], count: 0 }
+        : {
+            product_categories: [
+              {
+                id: "public",
+                handle: "public",
+                metadata: null,
+                parent_category_id: null,
+              },
+              {
+                id: "private",
+                handle: "private",
+                metadata: { isVisibleToMembersOnly: true },
+                parent_category_id: null,
+              },
+              {
+                id: "middle",
+                handle: "middle",
+                metadata: null,
+                parent_category_id: "private",
+              },
+              {
+                id: "third",
+                handle: "third",
+                metadata: null,
+                parent_category_id: "middle",
+              },
+              {
+                id: "deep",
+                handle: "deep",
+                metadata: null,
+                parent_category_id: "third",
+              },
+              {
+                id: "orphan",
+                handle: "orphan",
+                metadata: null,
+                parent_category_id: "missing",
+              },
             ],
           }
     )
