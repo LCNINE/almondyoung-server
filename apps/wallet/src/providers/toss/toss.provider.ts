@@ -16,6 +16,7 @@ import { TossApiClient } from './toss-api.client';
 import { TossKey, hasConfirmAttempt, knownTossPaymentKey, tossKeyOf } from './toss-widget-mode';
 import { and } from 'drizzle-orm';
 import { isTossRefundRetryable } from './toss-refund-errors';
+import { buyerEmail, buyerPhone, customerName, orderName } from '../../payment-intents/intent-metadata';
 
 @Injectable()
 export class TossPaymentProvider implements PaymentProvider {
@@ -88,14 +89,14 @@ export class TossPaymentProvider implements PaymentProvider {
       nextAction: {
         type: 'TOSS_CHECKOUT',
         orderId,
-        orderName: (meta.orderName as string) ?? '결제',
+        orderName: orderName(params.metadata) ?? '결제',
         clientKey: process.env.TOSS_CLIENT_KEY ?? '',
         ...(widgetEnabled ? { checkoutMode: 'WIDGET' } : {}),
         amount: params.amount,
         currency: params.currency,
-        ...(meta.customerName ? { customerName: meta.customerName } : {}),
-        ...(meta.customerEmail ? { customerEmail: meta.customerEmail } : {}),
-        ...(meta.customerMobilePhone ? { customerMobilePhone: meta.customerMobilePhone } : {}),
+        ...(customerName(params.metadata) ? { customerName: customerName(params.metadata) } : {}),
+        ...(buyerEmail(params.metadata) ? { customerEmail: buyerEmail(params.metadata) } : {}),
+        ...(buyerPhone(params.metadata) ? { customerMobilePhone: buyerPhone(params.metadata) } : {}),
       },
     };
   }
