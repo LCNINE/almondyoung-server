@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import type { SearchDictionaryEntry } from '../db/schema';
 import { SearchDictionaryService } from '../query/search-dictionary.service';
-import { CleanDictionaryEntry, DictionaryEntryInput, cleanEntryInput, groupKey } from './dictionary-entry.rules';
+import { CleanDictionaryEntry, DictionaryEntryInput, cleanEntryInput, findKeyClash } from './dictionary-entry.rules';
 import { SearchDictionaryRepository } from './search-dictionary.repository';
 
 export type DictionaryEntryWriteInput = DictionaryEntryInput & { memo?: string | null };
@@ -62,18 +62,13 @@ export class SearchDictionaryManager {
 
   // 표가 작아 전부 읽어 견준다. 동시 등록은 DB 의 부분 유니크 인덱스가 한 번 더 막는다.
   private async assertNoOverlap(clean: CleanDictionaryEntry, exceptId?: string): Promise<void> {
-    const rows = (await this.repository.list()).filter((row) => row.id !== exceptId && row.kind === clean.kind);
-    if (clean.kind === 'one_way') {
-      const same = rows.find((row) => row.sourceNorm === clean.sourceNorm);
-      if (same) {
-        throw new ConflictError(`이미 같은 손님 말이 있습니다: ${same.sourceTerm ?? ''}`);
-      }
-      return;
-    }
-    const key = groupKey(clean.terms);
-    const same = rows.find((row) => groupKey(row.terms) === key);
-    if (same) {
-      throw new ConflictError(`이미 같은 묶음이 있습니다: ${same.terms.join(', ')}`);
+    const clash = findKeyClash(clean, await this.repository.list(), exceptId);
+    if (clash) {
+      const shown =
+        clash.row.kind === 'group'
+          ? clash.row.terms.join(' = ')
+          : `${clash.row.sourceTerm ?? ''} → ${clash.row.terms.join(', ')}`;
+      throw new ConflictError(`'${clash.key}' 는 이미 다른 항목에 있습니다: ${shown}`);
     }
   }
 }

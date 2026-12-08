@@ -33,7 +33,6 @@ export class AdminDictionaryController {
     return this.service.list(query.status);
   }
 
-  // :id 라우트보다 위에 둔다.
   @RequirePermission('analytics.report.read')
   @Get('preview')
   preview(@Query() query: PreviewDictionaryQueryDto): Promise<DictionaryPreviewRowDto[]> {

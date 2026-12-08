@@ -18,13 +18,13 @@ export class UpsertDictionaryEntryDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(200)
+  @MaxLength(50)
   sourceTerm?: string;
 
   @IsArray()
   @ArrayMaxSize(10)
   @IsString({ each: true })
-  @MaxLength(200, { each: true })
+  @MaxLength(50, { each: true })
   terms: string[];
 
   @IsOptional()

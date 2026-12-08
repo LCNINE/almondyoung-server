@@ -27,6 +27,13 @@ export type CleanDictionaryEntry = {
 };
 
 function assertLength(term: string): void {
+  if (/[,\r\n]/.test(term)) {
+    throw new BadRequestError(`낱말에는 쉼표와 줄바꿈을 쓸 수 없습니다: ${term}`);
+  }
+  // 정규화 길이만 보면 공백을 길게 늘인 낱말이 통과한다. 관리 화면 폼과 같은 기준.
+  if (term.trim().length > MAX_TERM_LENGTH) {
+    throw new BadRequestError(`낱말은 공백을 포함해 ${MAX_TERM_LENGTH}자까지입니다: ${term}`);
+  }
   const length = normalizeTerm(term).length;
   if (length < MIN_TERM_LENGTH || length > MAX_TERM_LENGTH) {
     throw new BadRequestError(`낱말은 공백을 빼고 ${MIN_TERM_LENGTH}~${MAX_TERM_LENGTH}자여야 합니다: ${term}`);
@@ -86,6 +93,32 @@ export function cleanEntryInput(input: DictionaryEntryInput): CleanDictionaryEnt
 /** 같은 묶음인지 견주는 값 — 순서·공백·대소문자를 지운다. */
 export function groupKey(terms: string[]): string {
   return terms.map(normalizeTerm).sort().join('\u0000');
+}
+
+/** 한 낱말은 항목 하나에만 «키» 로 있을 수 있다. 키 = 한쪽 방향의 손님 말, 묶음의 모든 낱말(정규화). */
+export function entryKeys(entry: Pick<CleanDictionaryEntry, 'kind' | 'sourceNorm' | 'terms'>): string[] {
+  if (entry.kind === 'group') {
+    return entry.terms.map(normalizeTerm);
+  }
+  return entry.sourceNorm ? [entry.sourceNorm] : [];
+}
+
+type KeyedRow = Pick<SearchDictionaryEntry, 'id' | 'kind' | 'sourceNorm' | 'terms'>;
+
+/** 새 항목의 키 중 다른 행의 키와 겹치는 첫 번째. 없으면 undefined. */
+export function findKeyClash<R extends KeyedRow>(
+  entry: Pick<CleanDictionaryEntry, 'kind' | 'sourceNorm' | 'terms'>,
+  rows: R[],
+  exceptId?: string,
+): { key: string; row: R } | undefined {
+  const others = rows.filter((row) => row.id !== exceptId);
+  for (const key of entryKeys(entry)) {
+    const row = others.find((other) => entryKeys(other).includes(key));
+    if (row) {
+      return { key, row };
+    }
+  }
+  return undefined;
 }
 
 /** 저장된 행을 검색이 쓰는 「손님 말 → 찾을 말」 줄로 편다. 묶음은 낱말마다 나머지로 푼다. */

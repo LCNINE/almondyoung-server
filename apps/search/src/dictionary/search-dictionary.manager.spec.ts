@@ -67,6 +67,41 @@ describe('SearchDictionaryManager', () => {
     await expect(manager.create({ kind: 'group', terms: ['alcohol', '알 콜'] }, 'a')).rejects.toThrow(ConflictError);
   });
 
+  it('한쪽 방향의 손님 말이 기존 묶음의 낱말이면 ConflictError', async () => {
+    repo.list.mockResolvedValue([entry({ id: 'g', kind: 'group', terms: ['롯드', '로드', '롯트'] })]);
+    await expect(manager.create({ kind: 'one_way', sourceTerm: '롯 드', terms: ['x1'] }, 'a')).rejects.toThrow(
+      ConflictError,
+    );
+  });
+
+  it('낱말 하나를 기존 묶음과 나누는 묶음이면 ConflictError', async () => {
+    repo.list.mockResolvedValue([entry({ id: 'g', kind: 'group', terms: ['롯드', '로드'] })]);
+    await expect(manager.create({ kind: 'group', terms: ['로드', '막대'] }, 'a')).rejects.toThrow(ConflictError);
+  });
+
+  it('낱말이 기존 한쪽 방향의 손님 말이면 ConflictError, 메시지에 겹친 말이 든다', async () => {
+    repo.list.mockResolvedValue([
+      entry({ id: 'o', kind: 'one_way', sourceTerm: '쌍테', sourceNorm: '쌍테', terms: ['테이프'] }),
+    ]);
+    await expect(manager.create({ kind: 'group', terms: ['쌍 테', '쌍꺼풀'] }, 'a')).rejects.toThrow(/쌍테/);
+  });
+
+  it('한쪽 방향의 찾을 말이 기존 묶음의 낱말이어도 된다', async () => {
+    repo.list.mockResolvedValue([entry({ id: 'g', kind: 'group', terms: ['롯드', '로드'] })]);
+    repo.insert.mockImplementation(async (v) => entry({ ...v, id: 'e1' }));
+    await manager.create({ kind: 'one_way', sourceTerm: '펌봉', terms: ['롯드'] }, 'a');
+    expect(repo.insert).toHaveBeenCalled();
+  });
+
+  it('수정: 묶음이 자기 낱말을 그대로 두면 겹침이 아니다', async () => {
+    const existing = entry({ id: 'g', kind: 'group', terms: ['롯드', '로드'] });
+    repo.findById.mockResolvedValue(existing);
+    repo.list.mockResolvedValue([existing]);
+    repo.update.mockResolvedValue(existing);
+    await manager.update('g', { kind: 'group', terms: ['롯드', '로드', '롯트'] }, 'a');
+    expect(repo.update).toHaveBeenCalled();
+  });
+
   it('수정: 자기 자신과는 겹침으로 치지 않는다', async () => {
     const existing = entry({ id: 'e0', kind: 'one_way', sourceTerm: '쌍테', sourceNorm: '쌍테', terms: ['테이프'] });
     repo.findById.mockResolvedValue(existing);

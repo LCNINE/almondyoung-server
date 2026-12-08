@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { desc, eq } from 'drizzle-orm';
+import { asc, desc, eq } from 'drizzle-orm';
 import { DbService } from '@app/db';
 import { InjectTypedDb } from '@app/db/decorators';
 import { NewSearchDictionaryEntry, SearchDbSchema, SearchDictionaryEntry, searchDictionaryEntries } from '../db/schema';
@@ -18,14 +18,18 @@ export class SearchDictionaryRepository {
 
   /** 검색에 쓰이는(사용 중) 항목만. */
   async findActive(): Promise<SearchDictionaryEntry[]> {
-    return this.db.select().from(searchDictionaryEntries).where(eq(searchDictionaryEntries.status, 'active'));
+    return this.db
+      .select()
+      .from(searchDictionaryEntries)
+      .where(eq(searchDictionaryEntries.status, 'active'))
+      .orderBy(asc(searchDictionaryEntries.createdAt), asc(searchDictionaryEntries.id));
   }
 
   /** 최근 수정순. status 를 주면 그 상태만. */
   async list(status?: SearchDictionaryEntry['status']): Promise<SearchDictionaryEntry[]> {
     const query = this.db.select().from(searchDictionaryEntries);
     const filtered = status ? query.where(eq(searchDictionaryEntries.status, status)) : query;
-    return filtered.orderBy(desc(searchDictionaryEntries.updatedAt));
+    return filtered.orderBy(desc(searchDictionaryEntries.updatedAt), asc(searchDictionaryEntries.id));
   }
 
   async findById(id: string): Promise<SearchDictionaryEntry | undefined> {
