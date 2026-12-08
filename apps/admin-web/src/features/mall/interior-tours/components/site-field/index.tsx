@@ -37,7 +37,9 @@ function problemOf(file: File): string | null {
 }
 
 export function SiteField({ value, onChange, onBusyChange }: Props) {
-  const [phase, setPhase] = useState<'idle' | 'uploading' | 'extracting'>('idle');
+  const [phase, setPhase] = useState<'idle' | 'uploading' | 'extracting'>(
+    'idle'
+  );
   const [problem, setProblem] = useState('');
 
   const busy = phase !== 'idle';
@@ -64,7 +66,9 @@ export function SiteField({ value, onChange, onBusyChange }: Props) {
     onBusyChange(true);
 
     try {
-      const sendable = file.type ? file : new File([file], file.name, { type: ZIP_MIME });
+      const sendable = file.type
+        ? file
+        : new File([file], file.name, { type: ZIP_MIME });
       const uploaded = await uploadFileToFileService(sendable, {
         contextId: INTERIOR_TOUR_SITE_CONTEXT_ID,
         isPublic: true,
@@ -75,9 +79,17 @@ export function SiteField({ value, onChange, onBusyChange }: Props) {
 
       const site = await extractInteriorSite(uploaded.id);
 
-      onChange({ url: site.siteUrl, fileName: site.fileName, sizeBytes: site.sizeBytes });
+      onChange({
+        url: site.siteUrl,
+        fileName: site.fileName,
+        sizeBytes: site.sizeBytes,
+      });
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : '투어 사이트를 올리지 못했습니다.');
+      setProblem(
+        error instanceof Error
+          ? error.message
+          : '투어 사이트를 올리지 못했습니다.'
+      );
     } finally {
       setPhase('idle');
       onBusyChange(false);
@@ -87,8 +99,12 @@ export function SiteField({ value, onChange, onBusyChange }: Props) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="text-sm font-medium">투어 사이트 (zip, 최대 100MB)</span>
-        <span className="text-muted-foreground text-xs">선택 · 없으면 사진 탭만 보입니다</span>
+        <span className="text-sm font-medium">
+          투어 사이트 (zip, 최대 100MB)
+        </span>
+        <span className="text-muted-foreground text-xs">
+          선택 · 없으면 사진 탭만 보입니다
+        </span>
       </div>
 
       {!value ? (
@@ -101,7 +117,9 @@ export function SiteField({ value, onChange, onBusyChange }: Props) {
             onChange={handleFile}
           />
           <Globe className="text-muted-foreground size-6" />
-          <span className="text-sm font-medium">{busy ? statusText : 'zip 파일을 눌러서 고르세요'}</span>
+          <span className="text-sm font-medium">
+            {busy ? statusText : 'zip 파일을 눌러서 고르세요'}
+          </span>
         </label>
       ) : (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3.5">

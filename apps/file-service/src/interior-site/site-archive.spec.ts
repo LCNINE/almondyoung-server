@@ -17,21 +17,29 @@ async function pathsOf(files: Record<string, string>): Promise<string[]> {
 
 describe('readSiteArchive', () => {
   it('벗길 폴더가 하나면 벗긴다', async () => {
-    expect(await pathsOf({ 'site/index.html': '<html></html>', 'site/a.js': 'var a=1;' })).toEqual(['a.js', 'index.html']);
+    expect(await pathsOf({ 'site/index.html': '<html></html>', 'site/a.js': 'var a=1;' })).toEqual([
+      'a.js',
+      'index.html',
+    ]);
   });
 
   it('__MACOSX 와 .DS_Store 는 버리고 폴더를 벗긴다', async () => {
-    expect(
-      await pathsOf({ 'site/index.html': 'x', '__MACOSX/site/._index.html': 'x', 'site/.DS_Store': 'x' }),
-    ).toEqual(['index.html']);
+    expect(await pathsOf({ 'site/index.html': 'x', '__MACOSX/site/._index.html': 'x', 'site/.DS_Store': 'x' })).toEqual(
+      ['index.html'],
+    );
   });
 
   it('윈도우 구분자를 읽는다', async () => {
-    expect(await pathsOf({ 'site\\index.html': 'x', 'site\\assets\\x.png': 'x' })).toEqual(['assets/x.png', 'index.html']);
+    expect(await pathsOf({ 'site\\index.html': 'x', 'site\\assets\\x.png': 'x' })).toEqual([
+      'assets/x.png',
+      'index.html',
+    ]);
   });
 
   it('루트에 index.html 이 없으면 400', async () => {
-    await expect(readSiteArchive(await zipOf({ 'a/index.html': 'x', 'b/x.js': 'x' }))).rejects.toBeInstanceOf(BadRequestError);
+    await expect(readSiteArchive(await zipOf({ 'a/index.html': 'x', 'b/x.js': 'x' }))).rejects.toBeInstanceOf(
+      BadRequestError,
+    );
   });
 
   it('Index.html 은 index 로 치지 않는다', async () => {
@@ -39,11 +47,15 @@ describe('readSiteArchive', () => {
   });
 
   it('.. 경로를 거절한다', async () => {
-    await expect(readSiteArchive(await zipOf({ 'index.html': 'x', '../evil.js': 'x' }))).rejects.toBeInstanceOf(BadRequestError);
+    await expect(readSiteArchive(await zipOf({ 'index.html': 'x', '../evil.js': 'x' }))).rejects.toBeInstanceOf(
+      BadRequestError,
+    );
   });
 
   it.each(['/etc/x', 'C:/x'])('절대 경로를 거절한다: %s', async (name) => {
-    await expect(readSiteArchive(await zipOf({ 'index.html': 'x', [name]: 'x' }))).rejects.toBeInstanceOf(BadRequestError);
+    await expect(readSiteArchive(await zipOf({ 'index.html': 'x', [name]: 'x' }))).rejects.toBeInstanceOf(
+      BadRequestError,
+    );
   });
 
   it('파일 수 상한을 넘으면 거절한다', async () => {
@@ -81,13 +93,16 @@ describe('readSiteArchive', () => {
     ['import()', 'const m = await import("https://cdn.x/t.js");'],
     ['fetch', 'fetch("https://cdn.x/data.json");'],
   ])('js 의 %s 바깥 주소를 거절한다', async (_label, code) => {
-    await expect(readSiteArchive(await zipOf({ 'index.html': 'x', 'a.js': code }))).rejects.toBeInstanceOf(BadRequestError);
+    await expect(readSiteArchive(await zipOf({ 'index.html': 'x', 'a.js': code }))).rejects.toBeInstanceOf(
+      BadRequestError,
+    );
   });
 
   it('주석의 맨 주소와 a href 는 통과한다', async () => {
     const zip = await zipOf({
       'index.html': '<a href="https://x.com">x</a>',
-      'a.js': "// see https://github.com/x\n/* https://my-cnd-server.com/ */\n// loaded from 'https://my-cnd-server.com/m.bin'\n/* x\n from 'https://c.x/y' */",
+      'a.js':
+        "// see https://github.com/x\n/* https://my-cnd-server.com/ */\n// loaded from 'https://my-cnd-server.com/m.bin'\n/* x\n from 'https://c.x/y' */",
     });
 
     await expect(readSiteArchive(zip)).resolves.toHaveLength(2);
@@ -105,7 +120,9 @@ describe('readSiteArchive', () => {
   });
 
   it('확장자로 Content-Type 을 정한다', async () => {
-    const result = await readSiteArchive(await zipOf({ 'index.html': 'x', 'a.js': 'x', 's.glb.gz': 'x', 'x.unknown': 'x' }));
+    const result = await readSiteArchive(
+      await zipOf({ 'index.html': 'x', 'a.js': 'x', 's.glb.gz': 'x', 'x.unknown': 'x' }),
+    );
     const typeOf = (path: string) => result.find((file) => file.path === path)?.contentType;
 
     expect(typeOf('index.html')).toBe('text/html; charset=utf-8');
@@ -127,7 +144,9 @@ describe('readSiteArchive', () => {
   });
 
   it.each(['site//evil.js', 'site/C:/evil.js'])('벗긴 뒤의 경로가 위험하면 거절한다: %s', async (name) => {
-    await expect(readSiteArchive(await zipOf({ 'site/index.html': 'x', [name]: 'x' }))).rejects.toBeInstanceOf(BadRequestError);
+    await expect(readSiteArchive(await zipOf({ 'site/index.html': 'x', [name]: 'x' }))).rejects.toBeInstanceOf(
+      BadRequestError,
+    );
   });
 
   it('importmap 의 이스케이프된 바깥 주소를 거절한다', async () => {

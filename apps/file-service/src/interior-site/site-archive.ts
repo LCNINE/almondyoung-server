@@ -28,7 +28,8 @@ interface InternalStreamSource {
 export const SITE_MAX_TOTAL_BYTES = 314572800;
 export const SITE_MAX_FILES = 2000;
 
-const HTML_TAG_URL = /<(?:script|link|img|iframe|source|video|audio)\b[^>]*\b(?:src|href)\s*=\s*["']?((?:https?:)?\/\/[^"'\s>]*)/gi;
+const HTML_TAG_URL =
+  /<(?:script|link|img|iframe|source|video|audio)\b[^>]*\b(?:src|href)\s*=\s*["']?((?:https?:)?\/\/[^"'\s>]*)/gi;
 const IMPORT_MAP_BLOCK = /<script\b[^>]*type\s*=\s*["']?importmap["']?[^>]*>([\s\S]*?)<\/script>/gi;
 const OUTSIDE_URL = /^(?:https?:)?\/\//;
 const JS_URL_PATTERNS = [
@@ -39,7 +40,8 @@ const JS_URL_PATTERNS = [
 ];
 const JS_BLOCK_COMMENT = /\/\*[\s\S]*?\*\//g;
 const JS_LINE_COMMENT_START = /(?:^|[^:])\/\//;
-const CLOUDFLARE_SCRIPT = /<script\b[^>]*>(?:(?!<\/script>)[\s\S])*?\/cdn-cgi\/challenge-platform\/(?:(?!<\/script>)[\s\S])*?<\/script>/gi;
+const CLOUDFLARE_SCRIPT =
+  /<script\b[^>]*>(?:(?!<\/script>)[\s\S])*?\/cdn-cgi\/challenge-platform\/(?:(?!<\/script>)[\s\S])*?<\/script>/gi;
 
 export async function readSiteArchive(
   zip: Buffer,
@@ -113,7 +115,10 @@ function stripCommonFolder(entries: Array<{ path: string; entry: JSZip.JSZipObje
   });
 }
 
-async function unpack(entries: Array<{ path: string; entry: JSZip.JSZipObject }>, maxTotalBytes: number): Promise<SiteFile[]> {
+async function unpack(
+  entries: Array<{ path: string; entry: JSZip.JSZipObject }>,
+  maxTotalBytes: number,
+): Promise<SiteFile[]> {
   const files: SiteFile[] = [];
   const budget = { used: 0 };
 

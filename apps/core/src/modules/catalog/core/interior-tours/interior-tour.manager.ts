@@ -241,10 +241,15 @@ export class InteriorTourManager {
     }
 
     const tenantId = this.tenant.tenantId();
-    const publicBucket = tenantId ? this.tenancy.tenants.find(tenantId)?.publicBucket : undefined;
+
+    if (!tenantId) {
+      throw new TenantContextMissingError();
+    }
+
+    const publicBucket = this.tenancy.tenants.find(tenantId)?.publicBucket;
 
     if (!publicBucket) {
-      throw new TenantContextMissingError();
+      throw new Error(`Tenant ${tenantId} has no public bucket`);
     }
 
     if (!isInteriorSiteUrl(siteUrl, publicBucket)) {

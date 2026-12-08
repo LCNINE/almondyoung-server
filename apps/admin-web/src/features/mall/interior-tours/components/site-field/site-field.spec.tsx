@@ -1,6 +1,12 @@
 /** @jest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { uploadFileToFileService } from '@/lib/api/domains/files/upload.client';
 import { extractInteriorSite } from '@/lib/api/domains/products/interior-tours.client';
 import { SiteField } from './index';
@@ -17,7 +23,9 @@ const upload = uploadFileToFileService as jest.Mock;
 const extract = extractInteriorSite as jest.Mock;
 
 function pick(file: File) {
-  const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+  const input = document.querySelector(
+    'input[type="file"]'
+  ) as HTMLInputElement;
   fireEvent.change(input, { target: { files: [file] } });
 }
 
@@ -32,14 +40,18 @@ afterEach(() => {
 
 describe('SiteField', () => {
   it('빈 칸이면 고르라는 문구를 보여 준다', () => {
-    render(<SiteField value={null} onChange={jest.fn()} onBusyChange={jest.fn()} />);
+    render(
+      <SiteField value={null} onChange={jest.fn()} onBusyChange={jest.fn()} />
+    );
 
     expect(screen.getByText('투어 사이트 (zip, 최대 100MB)')).toBeTruthy();
     expect(screen.getByText('zip 파일을 눌러서 고르세요')).toBeTruthy();
   });
 
   it('zip 이 아니면 올리지 않고 안내한다', () => {
-    render(<SiteField value={null} onChange={jest.fn()} onBusyChange={jest.fn()} />);
+    render(
+      <SiteField value={null} onChange={jest.fn()} onBusyChange={jest.fn()} />
+    );
 
     pick(new File(['x'], 'model.glb'));
 
@@ -48,7 +60,9 @@ describe('SiteField', () => {
   });
 
   it('100MB 넘으면 올리지 않고 안내한다', () => {
-    render(<SiteField value={null} onChange={jest.fn()} onBusyChange={jest.fn()} />);
+    render(
+      <SiteField value={null} onChange={jest.fn()} onBusyChange={jest.fn()} />
+    );
     const file = zip();
     Object.defineProperty(file, 'size', { value: 104857601 });
 
@@ -63,17 +77,27 @@ describe('SiteField', () => {
     let finish: (v: unknown) => void = () => undefined;
     upload.mockResolvedValue({ id: 'file-1' });
     extract.mockReturnValue(new Promise((resolve) => (finish = resolve)));
-    render(<SiteField value={null} onChange={onChange} onBusyChange={jest.fn()} />);
+    render(
+      <SiteField value={null} onChange={onChange} onBusyChange={jest.fn()} />
+    );
 
     pick(zip());
 
     await screen.findByText('푸는 중…');
     expect(upload).toHaveBeenCalledWith(
       expect.any(File),
-      expect.objectContaining({ contextId: 'interior-tour-site', isPublic: true, compress: false })
+      expect.objectContaining({
+        contextId: 'interior-tour-site',
+        isPublic: true,
+        compress: false,
+      })
     );
 
-    finish({ siteUrl: 'https://cdn.example/s/index.html', fileName: 'site.zip', sizeBytes: 1 });
+    finish({
+      siteUrl: 'https://cdn.example/s/index.html',
+      fileName: 'site.zip',
+      sizeBytes: 1,
+    });
 
     await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
     expect(extract).toHaveBeenCalledWith('file-1');
@@ -87,8 +111,12 @@ describe('SiteField', () => {
   it('풀기가 거절되면 서버 메시지를 보여 준다', async () => {
     const onChange = jest.fn();
     upload.mockResolvedValue({ id: 'file-1' });
-    extract.mockRejectedValue(new Error('바깥 주소를 불러오는 코드가 있습니다: a.js'));
-    render(<SiteField value={null} onChange={onChange} onBusyChange={jest.fn()} />);
+    extract.mockRejectedValue(
+      new Error('바깥 주소를 불러오는 코드가 있습니다: a.js')
+    );
+    render(
+      <SiteField value={null} onChange={onChange} onBusyChange={jest.fn()} />
+    );
 
     pick(zip());
 
@@ -100,7 +128,11 @@ describe('SiteField', () => {
     const onChange = jest.fn();
     render(
       <SiteField
-        value={{ url: 'https://cdn.example/s/index.html', fileName: 'site.zip', sizeBytes: 1048576 }}
+        value={{
+          url: 'https://cdn.example/s/index.html',
+          fileName: 'site.zip',
+          sizeBytes: 1048576,
+        }}
         onChange={onChange}
         onBusyChange={jest.fn()}
       />

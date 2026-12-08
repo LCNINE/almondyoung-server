@@ -10,7 +10,13 @@ export function isInteriorSiteUrl(value: string, publicBucket: string): boolean 
     return false;
   }
 
-  if (value.includes('?') || value.includes('#') || url.search !== '' || url.hash !== '' || !SITE_PATH.test(url.pathname)) {
+  if (
+    value.includes('?') ||
+    value.includes('#') ||
+    url.search !== '' ||
+    url.hash !== '' ||
+    !SITE_PATH.test(url.pathname)
+  ) {
     return false;
   }
 

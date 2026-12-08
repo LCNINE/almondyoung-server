@@ -1,5 +1,5 @@
 import * as JSZip from 'jszip';
-import { BadRequestError, NotFoundError } from '@app/shared';
+import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { InteriorSiteService } from './interior-site.service';
 import { FileRepository } from '../shared/repositories/file.repository';
 import { StorageService } from '../storage/storage.service';
@@ -37,7 +37,9 @@ describe('InteriorSiteService', () => {
     repo = { findById: jest.fn() };
     storage = {
       read: jest.fn(),
-      upload: jest.fn(async (_tenant: string, request: { key: string }) => ({ url: `https://cdn.test/${request.key}` })),
+      upload: jest.fn(async (_tenant: string, request: { key: string }) => ({
+        url: `https://cdn.test/${request.key}`,
+      })),
     };
     service = new InteriorSiteService(repo as unknown as FileRepository, storage as unknown as StorageService);
   });
@@ -93,5 +95,32 @@ describe('InteriorSiteService', () => {
 
     await expect(service.extract(FILE_ID, TENANT)).rejects.toBeInstanceOf(BadRequestError);
     expect(storage.upload).not.toHaveBeenCalled();
+  });
+
+  it('푸는 중에 또 부르면 409 이고, 끝나면 다시 받는다', async () => {
+    repo.findById.mockResolvedValue(activeFile());
+    let release: (zip: Buffer) => void = () => undefined;
+    storage.read.mockReturnValueOnce(new Promise<Buffer>((resolve) => (release = resolve)));
+
+    const first = service.extract(FILE_ID, TENANT);
+
+    await expect(service.extract(FILE_ID, TENANT)).rejects.toBeInstanceOf(ConflictError);
+
+    release(await zipOf(['site/index.html']));
+    await first;
+    storage.read.mockResolvedValue(await zipOf(['site/index.html']));
+
+    await expect(service.extract(FILE_ID, TENANT)).resolves.toMatchObject({ fileName: expect.any(String) });
+  });
+
+  it('실패해도 다음 요청을 막지 않는다', async () => {
+    repo.findById.mockResolvedValue(activeFile());
+    storage.read.mockResolvedValueOnce(await zipOf(['site/about.html']));
+
+    await expect(service.extract(FILE_ID, TENANT)).rejects.toBeInstanceOf(BadRequestError);
+
+    storage.read.mockResolvedValue(await zipOf(['site/index.html']));
+
+    await expect(service.extract(FILE_ID, TENANT)).resolves.toMatchObject({ fileName: expect.any(String) });
   });
 });

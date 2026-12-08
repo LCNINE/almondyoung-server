@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server';
 import { forwardRequest } from '../../_lib/forward';
 
-const FILE_SERVICE_URL = process.env.FILE_SERVICE_URL ?? 'http://localhost:3080';
+const FILE_SERVICE_URL =
+  process.env.FILE_SERVICE_URL ?? 'http://localhost:3080';
 
 type Params = { params: Promise<{ path: string[] }> };
 
@@ -14,9 +15,18 @@ export async function GET(request: NextRequest, { params }: Params) {
   });
 }
 
+const SITE_EXTRACT_TIMEOUT_MS = 55_000;
+
 export async function POST(request: NextRequest, { params }: Params) {
   const { path } = await params;
-  return forwardRequest(request, FILE_SERVICE_URL, path);
+  const isSiteExtract =
+    path[0] === 'files' &&
+    path[1] === 'interior-sites' &&
+    path[3] === 'extract';
+
+  return forwardRequest(request, FILE_SERVICE_URL, path, {
+    timeoutMs: isSiteExtract ? SITE_EXTRACT_TIMEOUT_MS : undefined,
+  });
 }
 
 export async function PUT(request: NextRequest, { params }: Params) {
