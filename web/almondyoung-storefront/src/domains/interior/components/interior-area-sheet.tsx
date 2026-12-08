@@ -61,7 +61,7 @@ export function InteriorAreaSheet({
       </SheetTrigger>
       <SheetContent
         side="bottom"
-        className="gap-0 rounded-t-2xl px-5 pt-2 pb-[calc(env(safe-area-inset-bottom)+24px)] [&>button:last-child]:hidden"
+        className="gap-0 rounded-t-2xl px-5 pt-2 pb-[calc(env(safe-area-inset-bottom)+24px)] [&>button:first-child]:hidden"
       >
         <div
           aria-hidden="true"
