@@ -19,6 +19,7 @@ import { SpellCorrectionService } from './spell-correction.service';
 import { compactText, toJamo } from './utils/text.utils';
 import { buildConfidentQuery, NoriTokens } from './query/confident-query.builder';
 import { buildRescueOrder, QueryRescuer } from './query/query-rescue';
+import { CategoryNameIndexService } from './query/category-name-index.service';
 import { MAX_ALTERNATIVES, SearchDictionaryService } from './query/search-dictionary.service';
 import { spacingVariant } from './query/spacing';
 
@@ -103,6 +104,7 @@ export class ProductIndexService implements OnModuleInit {
     private readonly embeddingService: EmbeddingService,
     private readonly spellCorrectionService: SpellCorrectionService,
     private readonly searchDictionaryService: SearchDictionaryService,
+    private readonly categoryNameIndexService: CategoryNameIndexService,
   ) {
     this.rescueOrder = buildRescueOrder(spellCorrectionService);
     this.reviewScoreWeight = this.parsePositiveNumber(configService.get<string>('REVIEW_SCORE_WEIGHT'), 0.1);
@@ -129,6 +131,7 @@ export class ProductIndexService implements OnModuleInit {
     }
     // 사전 구축은 색인을 훑느라 몇 초 걸린다. 검색은 사전 없이도 동작하므로 기다리지 않는다.
     void this.spellCorrectionService.buildDictionary();
+    void this.categoryNameIndexService.build();
   }
 
   private parsePositiveNumber(raw: string | undefined, fallback: number): number {
@@ -299,6 +302,7 @@ export class ProductIndexService implements OnModuleInit {
 
     // 기다리지 않는다 — 이번 검색은 지금 가진 사전으로 간다.
     void this.spellCorrectionService.refreshIfStale().catch(() => undefined);
+    void this.categoryNameIndexService.refreshIfStale().catch(() => undefined);
 
     let found = await this.searchConfident(index, query, keyword, sort, from, size);
     let usedKeyword = keyword;
@@ -368,7 +372,14 @@ export class ProductIndexService implements OnModuleInit {
       }),
     );
 
-    const textQuery = buildConfidentQuery(alternatives, noriByAlternative, sameWordsCount);
+    // 대안이 카테고리 이름과 통째로 같으면 그 카테고리의 상품을 분석기를 거치지 않고 찾는다.
+    const categoryNamesByAlternative = new Map<string, string[]>();
+    for (const alternative of alternatives) {
+      const names = this.categoryNameIndexService.resolve(alternative);
+      if (names.length > 0) categoryNamesByAlternative.set(alternative, names);
+    }
+
+    const textQuery = buildConfidentQuery(alternatives, noriByAlternative, sameWordsCount, categoryNamesByAlternative);
     const boolQuery = { bool: { must: [textQuery], filter: this.buildFilterClauses(query) } };
     // 창 밖의 페이지는 문서를 가져오지 않고 건수만 센다 — 저장소가 거절(=500)하게 두지 않는다.
     const outOfWindow = from + size > RESULT_WINDOW_LIMIT;

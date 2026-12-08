@@ -15,6 +15,10 @@ export function normalizeCategoryName(value: string): string {
   return value.toLowerCase().replace(/\s+/g, '');
 }
 
+function isTermsAggregate(value: unknown): value is { buckets: Array<{ key: unknown }> } {
+  return typeof value === 'object' && value !== null && Array.isArray((value as { buckets?: unknown }).buckets);
+}
+
 /**
  * 색인에 있는 카테고리 이름 목록.
  *
@@ -47,7 +51,9 @@ export class CategoryNameIndexService {
         },
       });
 
-      const buckets: Array<{ key: unknown }> = response.body.aggregations?.names?.buckets ?? [];
+      // 클라이언트 타입은 집계 종류를 모른다(합집합). terms 집계의 모양만 확인하고 읽는다.
+      const names: unknown = response.body.aggregations?.names;
+      const buckets = isTermsAggregate(names) ? names.buckets : [];
       const next = new Map<string, string[]>();
       for (const bucket of buckets) {
         if (typeof bucket.key !== 'string') continue;

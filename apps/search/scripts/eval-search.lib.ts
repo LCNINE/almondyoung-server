@@ -21,6 +21,8 @@ export type EvalCase = {
   /** 본 목록의 어느 상품 이름에도 들어 있으면 안 되는 글자 */
   mustNotName?: string[];
   maxTotal?: number;
+  /** 건수 하한. 상위 topN 밖에 오는 상품(카테고리로만 들어온 것)이 빠지지 않았는지 본다 */
+  minTotal?: number;
   expectCorrected?: string;
   topN?: number;
 };
@@ -44,6 +46,9 @@ export function checkCase(c: EvalCase, r: EvalRow): { ok: boolean; reasons: stri
   }
   if (c.maxTotal !== undefined && r.total > c.maxTotal) {
     reasons.push(`건수 ${r.total} > 상한 ${c.maxTotal}`);
+  }
+  if (c.minTotal !== undefined && r.total < c.minTotal) {
+    reasons.push(`건수 ${r.total} < 하한 ${c.minTotal}`);
   }
   if (c.expectCorrected !== undefined && r.correctedQuery !== c.expectCorrected) {
     reasons.push(`고쳐 찾은 말 "${r.correctedQuery ?? ''}" ≠ "${c.expectCorrected}"`);

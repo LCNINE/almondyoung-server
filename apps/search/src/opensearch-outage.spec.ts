@@ -6,6 +6,7 @@ import { ProductIndexService } from './product-index.service';
 import { OpenSearchKeywordRepository } from './opensearch-keyword.repository';
 import { EmbeddingService } from './embedding.service';
 import { SpellCorrectionService } from './spell-correction.service';
+import { CategoryNameIndexService } from './query/category-name-index.service';
 import { SearchDictionaryService } from './query/search-dictionary.service';
 
 /**
@@ -143,9 +144,22 @@ async function makeProductIndexService(exists: () => Promise<unknown>) {
       { provide: EmbeddingService, useValue: { enabled: false, embedQuery: jest.fn() } },
       {
         provide: SpellCorrectionService,
-        useValue: { buildDictionary: jest.fn().mockResolvedValue(undefined), suggest: () => null, segment: () => null, refreshIfStale: () => Promise.resolve() },
+        useValue: {
+          buildDictionary: jest.fn().mockResolvedValue(undefined),
+          suggest: () => null,
+          segment: () => null,
+          refreshIfStale: () => Promise.resolve(),
+        },
       },
       SearchDictionaryService,
+      {
+        provide: CategoryNameIndexService,
+        useValue: {
+          build: jest.fn().mockResolvedValue(undefined),
+          refreshIfStale: () => Promise.resolve(),
+          resolve: () => [],
+        },
+      },
     ],
   }).compile();
 

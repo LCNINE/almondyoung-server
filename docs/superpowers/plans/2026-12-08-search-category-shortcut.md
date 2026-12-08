@@ -86,7 +86,7 @@ it('집계 요청은 status=active 인 문서의 category_names.keyword terms �
 **Interfaces:**
 - Consumes: Task 1 의 `CategoryNameIndexService.resolve / refreshIfStale / build`
 - Produces:
-  - `export const CATEGORY_EXACT_BOOST = 1`
+  - `export const CATEGORY_EXACT_BOOST = 0` (실측 뒤 0 — 1 은 상위 순서를 바꿨다)
   - `buildConfidentTextQuery(q: string, nori: NoriTokens, categoryNames: readonly string[] = []): Dsl`
   - `buildConfidentQuery(alternatives: string[], noriByAlt: ReadonlyMap<string, NoriTokens>, sameWordsCount = 1, categoryNamesByAlt: ReadonlyMap<string, readonly string[]> = new Map()): Dsl`
   - `ProductIndexService` 생성자 6번째 인자 `categoryNameIndexService: CategoryNameIndexService`
