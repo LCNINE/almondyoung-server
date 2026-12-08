@@ -1,12 +1,21 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { ProductIndexService } from './product-index.service';
+import { CategoryNameIndexService } from './query/category-name-index.service';
 import { SearchDictionaryService } from './query/search-dictionary.service';
 import { OpenSearchService } from './opensearch.service';
 import { EmbeddingService } from './embedding.service';
 import { SpellCorrectionService } from './spell-correction.service';
 
 // 교정 없음이 기본 — 0건 재검색 경로가 다른 스펙에 끼어들지 않게 한다.
+function makeCategoryNameIndexService(resolve: (keyword: string) => string[] = () => []) {
+  return {
+    build: jest.fn().mockResolvedValue(undefined),
+    refreshIfStale: jest.fn().mockResolvedValue(undefined),
+    resolve: jest.fn(resolve),
+  };
+}
+
 function makeSpellCorrectionService(suggestion: string | null = null) {
   return {
     buildDictionary: jest.fn().mockResolvedValue(undefined),
@@ -108,6 +117,7 @@ describe('ProductIndexService.updateProductReviewStats', () => {
         { provide: EmbeddingService, useValue: makeEmbeddingService() },
         { provide: SpellCorrectionService, useValue: makeSpellCorrectionService() },
         SearchDictionaryService,
+        { provide: CategoryNameIndexService, useValue: makeCategoryNameIndexService() },
       ],
     }).compile();
     service = module.get(ProductIndexService);
@@ -164,6 +174,7 @@ describe('ProductIndexService.upsertProduct', () => {
         { provide: EmbeddingService, useValue: makeEmbeddingService() },
         { provide: SpellCorrectionService, useValue: makeSpellCorrectionService() },
         SearchDictionaryService,
+        { provide: CategoryNameIndexService, useValue: makeCategoryNameIndexService() },
       ],
     }).compile();
     service = module.get(ProductIndexService);
@@ -226,6 +237,7 @@ describe('ProductIndexService.searchProducts - sort=review', () => {
         { provide: EmbeddingService, useValue: makeEmbeddingService() },
         { provide: SpellCorrectionService, useValue: makeSpellCorrectionService() },
         SearchDictionaryService,
+        { provide: CategoryNameIndexService, useValue: makeCategoryNameIndexService() },
       ],
     }).compile();
     service = module.get(ProductIndexService);
@@ -269,6 +281,7 @@ describe('ProductIndexService.searchProducts - sort=review', () => {
         { provide: EmbeddingService, useValue: makeEmbeddingService() },
         { provide: SpellCorrectionService, useValue: makeSpellCorrectionService() },
         SearchDictionaryService,
+        { provide: CategoryNameIndexService, useValue: makeCategoryNameIndexService() },
       ],
     }).compile();
     service = module.get(ProductIndexService);
@@ -333,6 +346,7 @@ describe('ProductIndexService.searchProducts - relevance with keyword (function_
         { provide: EmbeddingService, useValue: makeEmbeddingService() },
         { provide: SpellCorrectionService, useValue: makeSpellCorrectionService() },
         SearchDictionaryService,
+        { provide: CategoryNameIndexService, useValue: makeCategoryNameIndexService() },
       ],
     }).compile();
     service = module.get(ProductIndexService);
@@ -398,6 +412,7 @@ describe('ProductIndexService.searchProducts - relevance with keyword (function_
         { provide: EmbeddingService, useValue: makeEmbeddingService() },
         { provide: SpellCorrectionService, useValue: makeSpellCorrectionService() },
         SearchDictionaryService,
+        { provide: CategoryNameIndexService, useValue: makeCategoryNameIndexService() },
       ],
     }).compile();
     const customService = customModule.get(ProductIndexService);
@@ -423,6 +438,7 @@ describe('ProductIndexService.searchProducts - relevance without keyword', () =>
         { provide: EmbeddingService, useValue: makeEmbeddingService() },
         { provide: SpellCorrectionService, useValue: makeSpellCorrectionService() },
         SearchDictionaryService,
+        { provide: CategoryNameIndexService, useValue: makeCategoryNameIndexService() },
       ],
     }).compile();
     service = module.get(ProductIndexService);
@@ -506,6 +522,7 @@ async function makeService(options: {
   segment?: (word: string) => string[] | null;
   vector?: number[] | null;
   embedQuery?: jest.Mock;
+  categoryNames?: (keyword: string) => string[];
 }) {
   const client = makeOpenSearchClient({ search: options.search });
   const embedding = {
@@ -518,6 +535,7 @@ async function makeService(options: {
     segment: jest.fn((word: string) => options.segment?.(word) ?? null),
     refreshIfStale: jest.fn().mockResolvedValue(undefined),
   };
+  const categoryNameIndex = makeCategoryNameIndexService(options.categoryNames);
   const module: TestingModule = await Test.createTestingModule({
     providers: [
       ProductIndexService,
@@ -526,9 +544,10 @@ async function makeService(options: {
       { provide: EmbeddingService, useValue: embedding },
       { provide: SpellCorrectionService, useValue: spell },
       SearchDictionaryService,
+      { provide: CategoryNameIndexService, useValue: categoryNameIndex },
     ],
   }).compile();
-  return { service: module.get(ProductIndexService), client, embedding, spell };
+  return { service: module.get(ProductIndexService), client, embedding, spell, categoryNameIndex };
 }
 
 const kindsCalled = (client: { search: jest.Mock }): SearchKind[] =>
@@ -569,6 +588,29 @@ describe('ProductIndexService.searchProducts - 확실한 결과', () => {
     const text = JSON.stringify(client.search.mock.calls[0][0].body.query);
     expect(text).not.toContain('fuzz');
     expect(text).not.toContain('description');
+  });
+
+  it('검색어가 카테고리 이름과 같으면 그 이름의 정확 일치가 같은 요청에 들어간다', async () => {
+    const { service, client, categoryNameIndex } = await makeService({
+      search: routedSearch({ confident: () => hits(20) }),
+      categoryNames: (keyword) => (keyword === '펌제' ? ['펌제'] : []),
+    });
+
+    await service.searchProducts({ q: '펌제', sort: 'relevance', page: 1, size: 20 } as any);
+
+    expect(JSON.stringify(client.search.mock.calls[0][0].body.query)).toContain('"category_names.keyword":["펌제"]');
+    expect(categoryNameIndex.refreshIfStale).toHaveBeenCalled();
+  });
+
+  it('카테고리 이름과 안 맞는 검색어의 요청에는 카테고리 정확 일치가 없다', async () => {
+    const { service, client } = await makeService({
+      search: routedSearch({ confident: () => hits(20) }),
+      categoryNames: (keyword) => (keyword === '펌제' ? ['펌제'] : []),
+    });
+
+    await service.searchProducts({ q: '테이프', sort: 'relevance', page: 1, size: 20 } as any);
+
+    expect(JSON.stringify(client.search.mock.calls[0][0].body.query)).not.toContain('category_names.keyword');
   });
 
   it('사전으로 푼 대안이 같은 요청에 들어간다', async () => {

@@ -1,4 +1,9 @@
-import { buildConfidentQuery, buildConfidentTextQuery, NoriTokens } from './confident-query.builder';
+import {
+  buildConfidentQuery,
+  buildConfidentTextQuery,
+  CATEGORY_EXACT_BOOST,
+  NoriTokens,
+} from './confident-query.builder';
 
 const noNori: NoriTokens = new Map();
 const nori = (pairs: Record<string, string[]>): NoriTokens => new Map(Object.entries(pairs));
@@ -158,5 +163,44 @@ describe('buildConfidentQuery', () => {
 
   it('빈 대안 목록은 match_none', () => {
     expect(buildConfidentQuery([], new Map())).toEqual({ match_none: {} });
+  });
+});
+
+describe('카테고리 이름 정확 일치', () => {
+  const tokens = nori({ 펌제: ['펌'] });
+
+  it('이름 목록이 비면 쿼리가 지금과 같다', () => {
+    expect(buildConfidentTextQuery('펌제', tokens, [])).toEqual(buildConfidentTextQuery('펌제', tokens));
+  });
+
+  it('이름이 있으면 낱말 절과 카테고리 정확 일치 중 하나로 찾는다', () => {
+    const base = buildConfidentTextQuery('펌제', tokens);
+    expect(buildConfidentTextQuery('펌제', tokens, ['펌제'])).toEqual({
+      bool: {
+        should: [base, { terms: { 'category_names.keyword': ['펌제'], boost: CATEGORY_EXACT_BOOST } }],
+        minimum_should_match: 1,
+      },
+    });
+  });
+
+  it('낱말이 없으면 이름이 있어도 아무것도 찾지 않는다', () => {
+    expect(buildConfidentTextQuery('  ', noNori, ['펌제'])).toEqual({ match_none: {} });
+  });
+
+  it('대안마다 제 이름만 붙는다', () => {
+    const query = buildConfidentQuery(
+      ['립브러쉬', '립 브러쉬'],
+      new Map(),
+      2,
+      new Map([['립브러쉬', ['립 브러쉬']]]),
+    ) as { dis_max: { queries: unknown[] } };
+    expect(dsl(query.dis_max.queries[0])).toContain('category_names.keyword');
+    expect(dsl(query.dis_max.queries[1])).not.toContain('category_names.keyword');
+  });
+
+  it('대안이 하나여도 이름이 붙는다', () => {
+    expect(dsl(buildConfidentQuery(['펌제'], new Map(), 1, new Map([['펌제', ['펌제']]])))).toContain(
+      '"category_names.keyword":["펌제"]',
+    );
   });
 });

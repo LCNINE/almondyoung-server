@@ -20,6 +20,12 @@ export const CONFIDENT_FIELDS = ['name^8', 'brand^5', 'category_names^3', 'tags^
 // 0.8 로는 부족했다 — 이름이 짧은 「수염 접착제」가 글루 상품들 위로 올라왔다(필드 길이 보정이 그 차이를 넘는다).
 const DICTIONARY_ALTERNATIVE_BOOST = 0.3;
 
+// 검색어가 카테고리 이름과 통째로 같을 때 그 카테고리 상품에 주는 글자 점수. 0 이다 — 상품을 본 목록에 넣기만 하고
+// 글자 점수는 보태지 않는다. 1 만 줘도 이름으로 맞은 상품끼리의 순서가 바뀌었다(「테이프」·「핀셋」 등 11개
+// 검색어의 상위 20건, 2026-12-08 로컬 실측). 카테고리로만 들어온 상품은 관련도순에서 리뷰·판매량 가점만
+// 받아(1점 안팎) 이름으로 맞은 상품(수백 점) 뒤에, 저희끼리는 잘 팔리는 순으로 선다.
+export const CATEGORY_EXACT_BOOST = 0;
+
 // nori 는 이 업계의 낱말을 모른다. 모르는 말을 동사 활용형으로 읽어 글자를 버리거나 바꾼다 —
 // "오샤레" → [오], "젤루" → [젤], "펌제" → [펌], "퍼마" → [푸, 말] (2026-12-08 로컬 실측).
 // 남은 조각은 무관한 상품에 걸린다("젤루" 가 「젤」이 든 모든 상품에). 토큰을 이어 붙여 원래 낱말이
@@ -96,8 +102,26 @@ function wordClause(word: string, tokens: readonly string[] | undefined): Dsl {
   };
 }
 
-/** 대안 검색어 하나에 대한 확실한 절. */
-export function buildConfidentTextQuery(q: string, nori: NoriTokens): Dsl {
+/**
+ * 대안 검색어 하나에 대한 확실한 절.
+ *
+ * @param categoryNames 이 말과 통째로 같은 카테고리 이름들(색인에 적힌 그대로). nori 가 이름을 못 읽으면
+ *   ("펌제" → 펌) 낱말 절로는 그 카테고리의 상품이 다 나오지 않는다. 분석기를 거치지 않는 칸으로 메운다.
+ */
+export function buildConfidentTextQuery(q: string, nori: NoriTokens, categoryNames: readonly string[] = []): Dsl {
+  const byWords = buildWordsQuery(q, nori);
+  if (categoryNames.length === 0 || 'match_none' in byWords) {
+    return byWords;
+  }
+  return {
+    bool: {
+      should: [byWords, { terms: { 'category_names.keyword': [...categoryNames], boost: CATEGORY_EXACT_BOOST } }],
+      minimum_should_match: 1,
+    },
+  };
+}
+
+function buildWordsQuery(q: string, nori: NoriTokens): Dsl {
   const words = q.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) {
     return { match_none: {} };
@@ -132,10 +156,13 @@ export function buildConfidentQuery(
   alternatives: string[],
   noriByAlt: ReadonlyMap<string, NoriTokens>,
   sameWordsCount = 1,
+  categoryNamesByAlt: ReadonlyMap<string, readonly string[]> = new Map(),
 ): Dsl {
   const empty: NoriTokens = new Map();
   const queries = alternatives
-    .map((alternative) => buildConfidentTextQuery(alternative, noriByAlt.get(alternative) ?? empty))
+    .map((alternative) =>
+      buildConfidentTextQuery(alternative, noriByAlt.get(alternative) ?? empty, categoryNamesByAlt.get(alternative)),
+    )
     .filter((query) => !('match_none' in query));
 
   if (queries.length === 0) {

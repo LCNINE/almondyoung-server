@@ -72,5 +72,8 @@
     "title": "{name} Brand Hall",
     "hint": "Browse all {name} products in the official brand hall",
     "cta": "Explore brand products"
+  },
+  "categoryShortcut": {
+    "cta": "View all"
   }
 }

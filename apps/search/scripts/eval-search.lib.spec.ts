@@ -78,6 +78,16 @@ describe('checkCase', () => {
     expect(checkCase({ q: 'q', mustNotName: ['테이블'] }, row({ similarNames: ['네일 테이블'] })).ok).toBe(true);
   });
 
+  it('minTotal 미만이면 실패', () => {
+    const result = checkCase({ q: 'q', minTotal: 92 }, row({ total: 83 }));
+    expect(result.ok).toBe(false);
+    expect(result.reasons).toEqual(['건수 83 < 하한 92']);
+  });
+
+  it('minTotal 이상이면 통과', () => {
+    expect(checkCase({ q: 'q', minTotal: 92 }, row({ total: 92 })).ok).toBe(true);
+  });
+
   it('maxTotal 초과면 실패', () => {
     expect(checkCase({ q: 'q', maxTotal: 60 }, row({ total: 131 })).ok).toBe(false);
   });
