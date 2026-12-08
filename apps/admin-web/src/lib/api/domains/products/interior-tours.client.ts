@@ -2,6 +2,7 @@
 
 import { ALMONDYOUNG_API_BASE_URL } from '@/const';
 import { client } from '../../client';
+import { fetchWithRefresh } from '../../fetch-with-refresh';
 import type {
   CreateInteriorTourDto,
   InteriorTourCategoryDto,
@@ -15,6 +16,31 @@ import type {
 const TOURS = `${ALMONDYOUNG_API_BASE_URL}/interior-tours`;
 const CATEGORIES = `${ALMONDYOUNG_API_BASE_URL}/interior-tour-categories`;
 const CONTACTS = `${ALMONDYOUNG_API_BASE_URL}/interior-tour-contacts`;
+
+export type ExtractedInteriorSite = { siteUrl: string; fileName: string; sizeBytes: number };
+
+function messageOf(body: unknown): string {
+  const message = (body as { message?: string | string[] } | null)?.message;
+
+  if (Array.isArray(message)) {
+    return message.join(', ');
+  }
+
+  return message || '투어 사이트를 풀지 못했습니다.';
+}
+
+export async function extractInteriorSite(fileId: string): Promise<ExtractedInteriorSite> {
+  const response = await fetchWithRefresh(`/api/proxy/file/files/interior-sites/${fileId}/extract`, {
+    method: 'POST',
+  });
+  const body: unknown = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw new Error(messageOf(body));
+  }
+
+  return body as ExtractedInteriorSite;
+}
 
 export const interiorToursClient = {
   list: async (): Promise<InteriorTourDto[]> => {
