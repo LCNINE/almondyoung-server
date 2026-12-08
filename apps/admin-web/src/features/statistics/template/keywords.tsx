@@ -21,6 +21,7 @@ import {
 import { KEYWORD_ISSUE_STATUSES } from '@/lib/api/domains/search';
 import {
   useKeywordDetail,
+  useCreateDictionaryEntry,
   useKeywordStatistics,
   useUpsertKeywordIssue,
   useZeroHitKeywords,
@@ -29,6 +30,7 @@ import { Can } from '@/components/auth/can';
 import { PermissionReadOnly } from '@/components/auth/permission-read-only';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { toLocalDateString } from '@/lib/utils/date';
+import { DictionaryPanel } from '@/features/keyword-ops/components/DictionaryPanel';
 import { IndexEvidence, NeglectBadge } from '@/features/keyword-ops/components/badges';
 import {
   AssigneeLoad,
@@ -63,7 +65,11 @@ function rangeDaysOf(from: string, to: string): number {
   return Math.max(1, days);
 }
 
+type DictionaryPrefill = { sourceTerm: string; term?: string };
+
 export default function KeywordStatisticsTemplate() {
+  const [tab, setTab] = useState<'keywords' | 'dictionary'>('keywords');
+  const [dictionaryPrefill, setDictionaryPrefill] = useState<DictionaryPrefill | null>(null);
   const range = useStatisticsRange();
   const [topPage, setTopPage] = useState(1);
   const [zeroPage, setZeroPage] = useState(1);
@@ -135,7 +141,27 @@ export default function KeywordStatisticsTemplate() {
 
   return (
     <StatisticsShell filterOptions={{ channel: false, granularity: false }}>
-      {isError ? (
+      <div className="mb-3 flex gap-1.5">
+        {(['keywords', 'dictionary'] as const).map((value) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={tab === value}
+            onClick={() => setTab(value)}
+            className={
+              'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ' +
+              (tab === value
+                ? 'border-gray-800 bg-gray-800 text-white'
+                : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300')
+            }
+          >
+            {value === 'keywords' ? '검색어' : '사전'}
+          </button>
+        ))}
+      </div>
+      {tab === 'dictionary' ? (
+        <DictionaryPanel prefill={dictionaryPrefill} onPrefillUsed={() => setDictionaryPrefill(null)} />
+      ) : isError ? (
         <p className="py-10 text-center text-sm text-red-500">
           통계를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.
         </p>
@@ -241,7 +267,13 @@ export default function KeywordStatisticsTemplate() {
               ) : detail.isError ? (
                 <p className="py-6 text-center text-xs text-red-500">키워드 조회에 실패했습니다.</p>
               ) : detail.data ? (
-                <KeywordDetailPanel detail={detail.data} />
+                <KeywordDetailPanel
+                  detail={detail.data}
+                  onRegister={(prefill) => {
+                    setDictionaryPrefill(prefill);
+                    setTab('dictionary');
+                  }}
+                />
               ) : null
             ) : null}
           </ChartCard>
@@ -417,13 +449,28 @@ export default function KeywordStatisticsTemplate() {
 }
 
 /** 단건 드릴다운 — 지표 + 미니 추이 + 담당·메모 편집 */
-function KeywordDetailPanel({ detail }: { detail: KeywordDetail }) {
+function KeywordDetailPanel({
+  detail,
+  onRegister,
+}: {
+  detail: KeywordDetail;
+  onRegister: (prefill: DictionaryPrefill) => void;
+}) {
   const rate = changeRate(detail.count, detail.previousCount);
   return (
     <div className="mt-4 space-y-4 rounded-md border border-gray-200 bg-gray-50 p-3">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="text-sm font-semibold text-gray-900">{detail.keyword}</span>
         {detail.neglectDays != null ? <NeglectBadge days={detail.neglectDays} resolved={false} /> : null}
+        <Can run={useCreateDictionaryEntry}>
+          <button
+            type="button"
+            onClick={() => onRegister({ sourceTerm: detail.keyword, term: detail.correctedQuery ?? undefined })}
+            className="rounded border border-gray-200 bg-white px-2.5 py-1 text-[11px] text-gray-700"
+          >
+            사전에 등록
+          </button>
+        </Can>
       </div>
       <div className="text-xs">
         <IndexEvidence
