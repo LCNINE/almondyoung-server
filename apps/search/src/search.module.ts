@@ -17,6 +17,7 @@ import { EmbeddingService } from './embedding.service';
 import { ProductIndexService } from './product-index.service';
 import { SpellCorrectionService } from './spell-correction.service';
 import { SearchDictionaryService } from './query/search-dictionary.service';
+import { CategoryNameIndexService } from './query/category-name-index.service';
 import { SearchService } from './search.service';
 import { InternalSalesController } from './internal-sales.controller';
 import { HealthController } from './health.controller';
@@ -89,6 +90,7 @@ import { TenancyModule } from '@app/tenancy';
     ProductIndexService,
     SpellCorrectionService,
     SearchDictionaryService,
+    CategoryNameIndexService,
     SearchKeywordService,
     SearchKeywordOpsService,
     KeywordIssueRepository,
