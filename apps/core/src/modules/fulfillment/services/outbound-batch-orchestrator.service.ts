@@ -9,7 +9,7 @@ import {
 import { ModuleRef } from '@nestjs/core';
 import { ApplicationException, ConflictError } from '@app/shared';
 import { DbService, InjectTypedDb } from '@app/db';
-import { and, asc, desc, eq, gte, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import {
   ClaimBatchWorkItemDto,
   CreateOutboundBatchV2Dto,
@@ -20,6 +20,7 @@ import {
   OutboundBatchActor,
   OutboundBatchCommandResponseDto,
   OutboundBatchV2DetailDto,
+  OutboundBatchStatusCountsDto,
   OutboundBatchV2ListItemDto,
   OutboundBatchWorkItemResponseDto,
 } from '../dto/outbound-batch-v2.dto';
@@ -899,7 +900,7 @@ export class OutboundBatchOrchestrator {
   }
 
   async listBatches(
-    filters: { warehouseId?: string; status?: string; createdFrom?: Date },
+    filters: { warehouseId?: string; status?: string; createdFrom?: Date; createdTo?: Date },
     tx?: DbTx,
   ): Promise<OutboundBatchV2ListItemDto[]> {
     return this.dbService.run(async (trx) => {
@@ -910,6 +911,7 @@ export class OutboundBatchOrchestrator {
           and(
             filters.warehouseId ? eq(wmsTables.outboundBatches.warehouseId, filters.warehouseId) : undefined,
             filters.createdFrom ? gte(wmsTables.outboundBatches.createdAt, filters.createdFrom) : undefined,
+            filters.createdTo ? lt(wmsTables.outboundBatches.createdAt, filters.createdTo) : undefined,
           ),
         )
         .orderBy(desc(wmsTables.outboundBatches.createdAt), desc(wmsTables.outboundBatches.id));
@@ -958,6 +960,11 @@ export class OutboundBatchOrchestrator {
         .map((batch) => {
           const workload = workloadByBatch.get(batch.id);
           const workItems = [...(workload?.workItems.values() ?? [])];
+          const statusCounts: OutboundBatchStatusCountsDto = {};
+          for (const item of workItems) {
+            statusCounts[item.status] = (statusCounts[item.status] ?? 0) + 1;
+          }
+
           return {
             id: batch.id,
             batchNumber: batch.batchNumber,
@@ -970,6 +977,7 @@ export class OutboundBatchOrchestrator {
             totalBoxes: workItems.filter((item) => item.status !== 'excluded').length,
             totalQty: workload?.totalQty ?? 0,
             withdrawingItems: workload?.withdrawing.size ?? 0,
+            statusCounts,
             scheduledPickingAt: batch.scheduledPickingAt,
             startedAt: batch.startedAt,
             createdAt: batch.createdAt,

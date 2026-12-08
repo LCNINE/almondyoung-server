@@ -990,6 +990,34 @@ describeIfDb('OutboundBatchOrchestrator (DB integration)', () => {
     expect(await listedBoxes()).toBe(0);
   });
 
+  it('lists box counts per work-item status and honours createdTo', async () => {
+    const warehouse = await db.transaction((tx) => seedWarehouseWithZone(tx as unknown as DbTx));
+    const [fixtureA, fixtureB] = await Promise.all([committedFixture({ warehouse }), committedFixture({ warehouse })]);
+    const batch = await createBatch(warehouse.warehouseId);
+    const [addedA] = await Promise.all([
+      services.batches.addShipment(batch.batchId, fixtureA.shipment.id, `counts-add-a-${randomUUID()}`, master),
+      services.batches.addShipment(batch.batchId, fixtureB.shipment.id, `counts-add-b-${randomUUID()}`, master),
+    ]);
+    await db
+      .update(wmsTables.outboundBatchWorkItems)
+      .set({ status: 'excluded', exclusionReason: 'counted as out' })
+      .where(eq(wmsTables.outboundBatchWorkItems.id, addedA.workItem.id));
+
+    const listed = async (createdTo?: Date) =>
+      (await services.batches.listBatches({ warehouseId: warehouse.warehouseId, createdTo })).find(
+        (row) => row.id === batch.batchId,
+      );
+    expect((await listed())?.statusCounts).toEqual({ queued: 1, excluded: 1 });
+
+    const createdAt = new Date('2026-12-08T03:00:00.000Z');
+    await db
+      .update(wmsTables.outboundBatches)
+      .set({ createdAt })
+      .where(eq(wmsTables.outboundBatches.id, batch.batchId));
+    expect(await listed(createdAt)).toBeUndefined();
+    expect(await listed(new Date(createdAt.getTime() + 1))).toBeDefined();
+  });
+
   it('rejects new membership when the derived work-item state has completed the batch', async () => {
     const warehouse = await db.transaction((tx) => seedWarehouseWithZone(tx as unknown as DbTx));
     const fixtureA = await committedFixture({ warehouse });

@@ -53,14 +53,17 @@ export class OutboundBatchV2Controller {
     @Query('warehouseId') warehouseId?: string,
     @Query('status') status?: string,
     @Query('createdFrom') createdFrom?: string,
+    @Query('createdTo') createdTo?: string,
   ) {
     if (status && !['created', 'picking', 'completed', 'canceled'].includes(status)) {
       throw new BadRequestException(`Unsupported outbound batch status: ${status}`);
     }
     const from = createdFrom ? new Date(createdFrom) : undefined;
     if (from && Number.isNaN(from.getTime())) throw new BadRequestException(`Invalid createdFrom: ${createdFrom}`);
+    const to = createdTo ? new Date(createdTo) : undefined;
+    if (to && Number.isNaN(to.getTime())) throw new BadRequestException(`Invalid createdTo: ${createdTo}`);
 
-    return this.batches.listBatches({ warehouseId, status, createdFrom: from });
+    return this.batches.listBatches({ warehouseId, status, createdFrom: from, createdTo: to });
   }
 
   @RequirePermission('fulfillment.warehouse.operate')

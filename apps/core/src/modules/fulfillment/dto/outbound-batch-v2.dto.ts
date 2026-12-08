@@ -230,6 +230,25 @@ export class OutboundBatchV2DetailDto {
   }>;
 }
 
+export class OutboundBatchStatusCountsDto {
+  @ApiPropertyOptional()
+  queued?: number;
+  @ApiPropertyOptional()
+  picking?: number;
+  @ApiPropertyOptional()
+  ready_to_pack?: number;
+  @ApiPropertyOptional()
+  packing?: number;
+  @ApiPropertyOptional()
+  completed?: number;
+  @ApiPropertyOptional()
+  short_pick_recovery?: number;
+  @ApiPropertyOptional()
+  excluded?: number;
+  @ApiPropertyOptional()
+  withdrawing?: number;
+}
+
 export class OutboundBatchV2ListItemDto {
   id: string;
   batchNumber: string;
@@ -247,6 +266,11 @@ export class OutboundBatchV2ListItemDto {
   totalQty: number;
   @ApiProperty({ description: '빼는 중인 박스 수 — 배치 카드의 «빠지는 중 N»' })
   withdrawingItems: number;
+  @ApiProperty({
+    type: () => OutboundBatchStatusCountsDto,
+    description: '작업 항목 상태별 상자 수. 0 인 상태는 키가 없다',
+  })
+  statusCounts: OutboundBatchStatusCountsDto;
   scheduledPickingAt: Date | null;
   @ApiPropertyOptional({
     type: Date,
