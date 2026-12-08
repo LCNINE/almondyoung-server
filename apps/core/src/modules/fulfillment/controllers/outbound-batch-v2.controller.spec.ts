@@ -50,6 +50,22 @@ describe('OutboundBatchV2Controller read snapshot contract', () => {
     expect(batches.listBatches).toHaveBeenCalledTimes(1);
   });
 
+  it('passes createdTo as a date and rejects an unreadable one before the query', async () => {
+    const batches = { listBatches: jest.fn().mockResolvedValue([]) };
+    const controller = new OutboundBatchV2Controller(batches as never);
+    await controller.list(undefined, undefined, undefined, '2026-12-08T15:00:00.000Z');
+    expect(batches.listBatches).toHaveBeenCalledWith({
+      warehouseId: undefined,
+      status: undefined,
+      createdFrom: undefined,
+      createdTo: new Date('2026-12-08T15:00:00.000Z'),
+    });
+    expect(() => controller.list(undefined, undefined, undefined, 'not-a-date')).toThrow(
+      'Invalid createdTo: not-a-date',
+    );
+    expect(batches.listBatches).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects an empty join-candidates code with 400', () => {
     const batches = { findJoinCandidates: jest.fn() };
     const controller = new OutboundBatchV2Controller(batches as never);

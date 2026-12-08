@@ -1,4 +1,3 @@
-import { randomUUID } from 'crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -9,7 +8,7 @@ import {
 import { ModuleRef } from '@nestjs/core';
 import { ApplicationException, ConflictError } from '@app/shared';
 import { DbService, InjectTypedDb } from '@app/db';
-import { and, asc, desc, eq, gte, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, like, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import {
   ClaimBatchWorkItemDto,
   CreateOutboundBatchV2Dto,
@@ -20,6 +19,7 @@ import {
   OutboundBatchActor,
   OutboundBatchCommandResponseDto,
   OutboundBatchV2DetailDto,
+  OutboundBatchStatusCountsDto,
   OutboundBatchV2ListItemDto,
   OutboundBatchWorkItemResponseDto,
 } from '../dto/outbound-batch-v2.dto';
@@ -43,6 +43,7 @@ import { ACTIVE_WORK_ITEM_STATUSES } from './work-item-status';
 import { findShipmentIdsByCode } from './join-candidate.queries';
 import { isAppPrintable } from '../waybill/waybill-label-content.assembler';
 import { WAYBILL_TERMINAL_STATUSES } from '../waybill/waybill.constants';
+import { kstDateKey } from '../order-steps/order-steps.reader';
 import { maskName, readRecipientName } from '../reader/shipment-waybill.reader';
 import { loadPendingCancellations, PendingCancellation } from '../reader/pending-cancellations';
 import { loadOpenScanRejections, OpenScanRejection } from '../reader/scan-rejections';
@@ -135,15 +136,15 @@ export class OutboundBatchOrchestrator {
           );
         }
 
-        const suffix = randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase();
+        const batchNumber = await this.nextBatchNumber(trx);
         const [batch] = await trx
           .insert(wmsTables.outboundBatches)
           .values({
-            batchNumber: `OB-${suffix}`,
+            batchNumber,
             warehouseId: dto.warehouseId,
             pickingMethod: dto.pickingMethod,
             cartCapacity: dto.cartCapacity ?? null,
-            name: dto.name?.trim() || `Batch ${suffix}`,
+            name: dto.name?.trim() || batchNumber,
             scheduledPickingAt: dto.scheduledPickingAt,
             status: 'created',
           })
@@ -159,6 +160,21 @@ export class OutboundBatchOrchestrator {
       },
       tx,
     );
+  }
+
+  /** 같은 날 동시에 만들어도 번호가 겹치지 않게 트랜잭션 잠금 안에서 그날의 마지막 순번 다음을 준다 */
+  private async nextBatchNumber(trx: DbTx): Promise<string> {
+    const prefix = `OB-${kstDateKey(new Date()).replace(/-/g, '')}-`;
+    await trx.execute(sql`select pg_advisory_xact_lock(hashtext('outbound_batch_number'))`);
+    const [last] = await trx
+      .select({ batchNumber: wmsTables.outboundBatches.batchNumber })
+      .from(wmsTables.outboundBatches)
+      .where(like(wmsTables.outboundBatches.batchNumber, `${prefix}%`))
+      .orderBy(desc(sql`length(${wmsTables.outboundBatches.batchNumber})`), desc(wmsTables.outboundBatches.batchNumber))
+      .limit(1);
+    const next = last ? Number(last.batchNumber.slice(prefix.length)) + 1 : 1;
+
+    return `${prefix}${String(next).padStart(3, '0')}`;
   }
 
   async addShipment(
@@ -857,13 +873,16 @@ export class OutboundBatchOrchestrator {
         scheduledPickingAt: batch.scheduledPickingAt ?? undefined,
         startedAt: batch.startedAt ?? undefined,
         completedAt: batch.completedAt ?? undefined,
-        workItems: await withShipmentLabels(
+        workItems: await withBoxFacts(
           trx,
-          await withScanRejections(
+          await withShipmentLabels(
             trx,
-            await withPendingCancellations(
+            await withScanRejections(
               trx,
-              workItems.map((row) => this.workItemResponse(row)),
+              await withPendingCancellations(
+                trx,
+                workItems.map((row) => this.workItemResponse(row)),
+              ),
             ),
           ),
         ),
@@ -899,7 +918,7 @@ export class OutboundBatchOrchestrator {
   }
 
   async listBatches(
-    filters: { warehouseId?: string; status?: string; createdFrom?: Date },
+    filters: { warehouseId?: string; status?: string; createdFrom?: Date; createdTo?: Date },
     tx?: DbTx,
   ): Promise<OutboundBatchV2ListItemDto[]> {
     return this.dbService.run(async (trx) => {
@@ -910,6 +929,7 @@ export class OutboundBatchOrchestrator {
           and(
             filters.warehouseId ? eq(wmsTables.outboundBatches.warehouseId, filters.warehouseId) : undefined,
             filters.createdFrom ? gte(wmsTables.outboundBatches.createdAt, filters.createdFrom) : undefined,
+            filters.createdTo ? lt(wmsTables.outboundBatches.createdAt, filters.createdTo) : undefined,
           ),
         )
         .orderBy(desc(wmsTables.outboundBatches.createdAt), desc(wmsTables.outboundBatches.id));
@@ -958,6 +978,11 @@ export class OutboundBatchOrchestrator {
         .map((batch) => {
           const workload = workloadByBatch.get(batch.id);
           const workItems = [...(workload?.workItems.values() ?? [])];
+          const statusCounts: OutboundBatchStatusCountsDto = {};
+          for (const item of workItems) {
+            statusCounts[item.status] = (statusCounts[item.status] ?? 0) + 1;
+          }
+
           return {
             id: batch.id,
             batchNumber: batch.batchNumber,
@@ -970,6 +995,7 @@ export class OutboundBatchOrchestrator {
             totalBoxes: workItems.filter((item) => item.status !== 'excluded').length,
             totalQty: workload?.totalQty ?? 0,
             withdrawingItems: workload?.withdrawing.size ?? 0,
+            statusCounts,
             scheduledPickingAt: batch.scheduledPickingAt,
             startedAt: batch.startedAt,
             createdAt: batch.createdAt,
@@ -1711,6 +1737,47 @@ async function withScanRejections<T extends { id: string; shipmentId: string }>(
     const found = open.get(row.shipmentId);
     return { ...row, scanRejection: found && found.workItemId === row.id ? found : null };
   });
+}
+
+async function withBoxFacts<T extends { shipmentId: string }>(
+  trx: DbTx,
+  rows: T[],
+): Promise<(T & { totalQty: number; trackingNo: string | null })[]> {
+  if (rows.length === 0) return [];
+  const shipmentIds = rows.map((row) => row.shipmentId);
+  const lines = await trx
+    .select({ shipmentId: wmsTables.shipmentLines.shipmentId, qty: wmsTables.shipmentLines.qty })
+    .from(wmsTables.shipmentLines)
+    .where(inArray(wmsTables.shipmentLines.shipmentId, shipmentIds));
+  const waybills = await trx
+    .select({ shipmentId: wmsTables.waybills.shipmentId, trackingNo: wmsTables.waybills.trackingNo })
+    .from(wmsTables.waybills)
+    .where(
+      and(
+        inArray(wmsTables.waybills.shipmentId, shipmentIds),
+        notInArray(wmsTables.waybills.status, [...WAYBILL_TERMINAL_STATUSES]),
+        isNotNull(wmsTables.waybills.trackingNo),
+      ),
+    )
+    .orderBy(desc(wmsTables.waybills.createdAt), desc(wmsTables.waybills.id));
+
+  const qtyByShipment = new Map<string, number>();
+  for (const line of lines) {
+    qtyByShipment.set(line.shipmentId, (qtyByShipment.get(line.shipmentId) ?? 0) + line.qty);
+  }
+
+  const trackingByShipment = new Map<string, string>();
+  for (const waybill of waybills) {
+    if (waybill.trackingNo && !trackingByShipment.has(waybill.shipmentId)) {
+      trackingByShipment.set(waybill.shipmentId, waybill.trackingNo);
+    }
+  }
+
+  return rows.map((row) => ({
+    ...row,
+    totalQty: qtyByShipment.get(row.shipmentId) ?? 0,
+    trackingNo: trackingByShipment.get(row.shipmentId) ?? null,
+  }));
 }
 
 /** 화면이 상자 id 대신 주문번호와 상품 요약을 보이게 한다 */

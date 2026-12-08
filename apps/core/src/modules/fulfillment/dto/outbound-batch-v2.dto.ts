@@ -109,6 +109,14 @@ export class OutboundBatchWorkItemResponseDto {
   displayOrderNo?: string | null;
   @ApiPropertyOptional({ description: '첫 상품명 외 N건. 조회 응답에만 싣는다' })
   itemSummary?: string;
+  @ApiPropertyOptional({ description: '상자 줄 수량 합. 배치 상세 응답에만 싣는다' })
+  totalQty?: number;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: '활성 송장(무효·실패·포기 아님)의 송장번호. 배치 상세 응답에만 싣는다',
+  })
+  trackingNo?: string | null;
   @ApiPropertyOptional({
     type: PendingCancellationResponseDto,
     nullable: true,
@@ -230,6 +238,25 @@ export class OutboundBatchV2DetailDto {
   }>;
 }
 
+export class OutboundBatchStatusCountsDto {
+  @ApiPropertyOptional()
+  queued?: number;
+  @ApiPropertyOptional()
+  picking?: number;
+  @ApiPropertyOptional()
+  ready_to_pack?: number;
+  @ApiPropertyOptional()
+  packing?: number;
+  @ApiPropertyOptional()
+  completed?: number;
+  @ApiPropertyOptional()
+  short_pick_recovery?: number;
+  @ApiPropertyOptional()
+  excluded?: number;
+  @ApiPropertyOptional()
+  withdrawing?: number;
+}
+
 export class OutboundBatchV2ListItemDto {
   id: string;
   batchNumber: string;
@@ -247,6 +274,11 @@ export class OutboundBatchV2ListItemDto {
   totalQty: number;
   @ApiProperty({ description: '빼는 중인 박스 수 — 배치 카드의 «빠지는 중 N»' })
   withdrawingItems: number;
+  @ApiProperty({
+    type: () => OutboundBatchStatusCountsDto,
+    description: '작업 항목 상태별 상자 수. 0 인 상태는 키가 없다',
+  })
+  statusCounts: OutboundBatchStatusCountsDto;
   scheduledPickingAt: Date | null;
   @ApiPropertyOptional({
     type: Date,
