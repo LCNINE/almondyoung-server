@@ -427,10 +427,10 @@ describe('bulkItemsOf', () => {
     expect(bulkItemsOf('waybill', out)).toHaveLength(1);
   });
 
-  it('보류가 아닌 주문은 보류해제 대상이 아니다', () => {
+  it('할당제외가 아닌 주문은 할당제외해제 대상이 아니다', () => {
     const out = buildWorkRows(rows, work([box('s1', [['a', 4]])]));
 
-    expect(bulkItemsOf('unhold', out)[0].blocked).toBe('보류 아님');
+    expect(bulkItemsOf('unhold', out)[0].blocked).toBe('할당제외 아님');
     expect(bulkItemsOf('hold', out)[0].target).toEqual({
       kind: 'tier',
       fulfillmentOrderId: 'fo1',

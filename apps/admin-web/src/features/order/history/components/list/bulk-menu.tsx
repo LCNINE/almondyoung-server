@@ -51,8 +51,18 @@ const GROUPS: Entry[][] = [
     { id: 'recall', label: '발송취소', icon: Truck, action: 'recall' },
   ],
   [
-    { id: 'hold', label: '보류하기', icon: TriangleAlert, action: 'hold' },
-    { id: 'unhold', label: '보류해제', icon: TriangleAlert, action: 'unhold' },
+    {
+      id: 'hold',
+      label: '보류하기',
+      icon: TriangleAlert,
+      unavailable: '재고할당제외와 같은 동작',
+    },
+    {
+      id: 'unhold',
+      label: '보류해제',
+      icon: TriangleAlert,
+      unavailable: '할당제외해제와 같은 동작',
+    },
   ],
   [
     { id: 'cancel', label: '취소하기', icon: Ban, action: 'cancel' },
@@ -76,13 +86,13 @@ const GROUPS: Entry[][] = [
       id: 'exclude',
       label: '재고할당제외',
       icon: Package,
-      unavailable: '보류하기와 같은 동작',
+      action: 'hold',
     },
     {
       id: 'include',
       label: '할당제외해제',
       icon: Package,
-      unavailable: '보류해제와 같은 동작',
+      action: 'unhold',
     },
   ],
   [{ id: 'sms', label: '문자전송', icon: Mail, action: 'sms' }],

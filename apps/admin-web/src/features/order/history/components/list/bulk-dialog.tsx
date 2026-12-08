@@ -46,8 +46,8 @@ import {
 const TITLE: Record<BulkAction, string> = {
   waybill: '송장삭제',
   recall: '발송취소',
-  hold: '보류하기',
-  unhold: '보류해제',
+  hold: '재고할당제외',
+  unhold: '할당제외해제',
   priority: '우선할당',
   unpriority: '할당취소',
   cancel: '취소하기',

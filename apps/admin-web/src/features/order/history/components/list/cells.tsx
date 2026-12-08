@@ -409,8 +409,8 @@ export function ProgressCell({
       title: isSentRow(row)
         ? '발송처리됨'
         : isHeldRow(row)
-          ? '보류 중. 누르면 보류해제'
-          : '미발송. 누르면 보류하기',
+          ? '할당제외 중. 누르면 할당제외해제'
+          : '미발송. 누르면 재고할당제외',
       onClick: onHold,
     },
   ];

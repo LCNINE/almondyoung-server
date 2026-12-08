@@ -358,7 +358,7 @@ export function recipientEditBlockOf(row: WorkRow): string | null {
   return isShippedBox(box) ? '이미 발송된 상자' : null;
 }
 
-/** 이 줄이 보류 중인가 */
+/** 이 줄이 재고 할당에서 빠져 있는가 */
 export const isHeldRow = (row: WorkRow) => rowStateOf(row)?.tone === 'hold';
 
 /** 상품발송이 끝난 줄인가 */
@@ -475,7 +475,7 @@ function tierBlock(
     action === 'unhold' &&
     !tiers.some((t) => t === 'hold' || t === 'mixed')
   ) {
-    return '보류 아님';
+    return '할당제외 아님';
   }
 
   if (
