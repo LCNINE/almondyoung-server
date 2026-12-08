@@ -39,7 +39,12 @@ describeIfDb('InteriorTour 저장/조회 (PostgreSQL 통합)', () => {
     db = drizzle(client, { schema: pimSchema });
     const dbService = dbServiceFor(db);
     reader = new InteriorTourReader(dbService);
-    manager = new InteriorTourManager(dbService, reader);
+    manager = new InteriorTourManager(
+      dbService,
+      reader,
+      { tenantId: () => 'tenant-a' },
+      { tenants: { find: () => ({ publicBucket: 'acme-public' }) } } as never,
+    );
   });
 
   afterAll(async () => {

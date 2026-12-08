@@ -12,7 +12,7 @@ import {
   Phone,
 } from "lucide-react"
 import { useTranslations } from "next-intl"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import LocalizedClientLink from "@/components/shared/localized-client-link"
 import {
@@ -23,7 +23,6 @@ import type { InteriorTour } from "@/domains/interior/tours"
 import { cn } from "@/lib/utils"
 
 type Phase = "waiting" | "loading" | "ready"
-type View = "tour" | "photo"
 
 const SLOW_NOTICE_MS = 8000
 const POSTER_WAIT_MS = 1500
@@ -31,16 +30,11 @@ const POSTER_WAIT_MS = 1500
 export function InteriorTourViewer({ tour }: { tour: InteriorTour }) {
   const t = useTranslations("interior.viewer")
   const [phase, setPhase] = useState<Phase>("waiting")
-  const hasModel = Boolean(tour.modelUrl)
-  const [view, setView] = useState<View>(hasModel ? "tour" : "photo")
+  const hasSite = Boolean(tour.siteUrl)
   const [photoIndex, setPhotoIndex] = useState(0)
   const [slow, setSlow] = useState(false)
   const [posterShown, setPosterShown] = useState(false)
   const [askToStart, setAskToStart] = useState(false)
-  const [progress, setProgress] = useState(0)
-  const [failed, setFailed] = useState(false)
-  const modelBox = useRef<HTMLDivElement>(null)
-  const active = hasModel && view === "tour" && phase !== "waiting"
   const contact = tour.contact
   const phoneDigits = contact?.phone.replace(/\D/g, "") ?? ""
 
@@ -57,10 +51,9 @@ export function InteriorTourViewer({ tour }: { tour: InteriorTour }) {
     setAskToStart(!canAutoLoad3d(navigator as Navigator & DeviceHints))
   }, [])
 
-  // 사진이 화면에 그려진 다음 프레임에 3D 를 붙여야 누른 직후 화면이 멈추지 않는다
+  // 사진이 화면에 그려진 다음 프레임에 사이트를 붙여야 누른 직후 화면이 멈추지 않는다
   useEffect(() => {
-    if (!hasModel || askToStart || phase !== "waiting" || view !== "tour")
-      return
+    if (!hasSite || askToStart || phase !== "waiting") return
 
     let second = 0
     const start = () => {
@@ -74,7 +67,7 @@ export function InteriorTourViewer({ tour }: { tour: InteriorTour }) {
       cancelAnimationFrame(second)
       window.clearTimeout(fallback)
     }
-  }, [hasModel, askToStart, phase, view, posterShown])
+  }, [hasSite, askToStart, phase, posterShown])
 
   useEffect(() => {
     if (phase !== "loading") return
@@ -84,55 +77,6 @@ export function InteriorTourViewer({ tour }: { tour: InteriorTour }) {
 
     return () => window.clearTimeout(timer)
   }, [phase])
-
-  // 3D 코드와 GLB 는 3D 를 보기 시작할 때만 받고, 사진으로 넘기면 GPU 메모리째 내려놓는다
-  useEffect(() => {
-    if (!active || !tour.modelUrl) return
-
-    const src = tour.modelUrl
-    let dispose: (() => void) | undefined
-    let cancelled = false
-    // 준비된 뒤 GPU 를 빼앗겨도 사진과 안내가 다시 보이게 로딩 단계로 돌린다
-    const fail = () => {
-      if (cancelled) return
-
-      setFailed(true)
-      setPhase("loading")
-    }
-
-    setFailed(false)
-    setProgress(0)
-    import("./mount-interior-viewer")
-      .then(({ mountInteriorViewer }) => {
-        if (cancelled || !modelBox.current) return
-
-        dispose = mountInteriorViewer(modelBox.current, {
-          src,
-          onProgress: (ratio) => {
-            if (!cancelled) setProgress(ratio)
-          },
-          onReady: () => {
-            if (!cancelled) setPhase("ready")
-          },
-          onError: fail,
-        })
-      })
-      .catch(fail)
-
-    return () => {
-      cancelled = true
-      dispose?.()
-    }
-  }, [active, tour.modelUrl])
-
-  // 사진을 보는 동안은 3D 를 내려서 배터리와 데이터를 아낀다
-  const selectView = (next: View) => {
-    setView(next)
-
-    if (next === "photo") {
-      setPhase("waiting")
-    }
-  }
 
   const copyPhone = () => {
     if (!contact) return
@@ -149,9 +93,11 @@ export function InteriorTourViewer({ tour }: { tour: InteriorTour }) {
     setPhotoIndex((current) => (current + step + total) % total)
   }
 
-  const showTour = hasModel && view === "tour"
-  const photoSrc = showTour ? tour.photoUrls[0] : tour.photoUrls[photoIndex]
+  const photoSrc = hasSite ? tour.photoUrls[0] : tour.photoUrls[photoIndex]
   const photoCount = tour.photoUrls.length
+  const callLabel = contact?.name
+    ? t("callNamed", { name: contact.name })
+    : t("call")
 
   return (
     <div className="fixed inset-0 bg-black text-white">
@@ -167,23 +113,27 @@ export function InteriorTourViewer({ tour }: { tour: InteriorTour }) {
           onError={() => setPosterShown(true)}
           className={cn(
             "transition-opacity duration-300 motion-reduce:transition-none",
-            showTour ? "object-cover" : "object-contain",
-            showTour && phase === "ready" && "opacity-0"
+            hasSite ? "object-cover" : "object-contain",
+            hasSite && phase === "ready" && "opacity-0"
           )}
         />
       )}
 
-      {active && (
-        <div
-          ref={modelBox}
+      {hasSite && phase !== "waiting" && (
+        <iframe
+          src={tour.siteUrl}
+          title={tour.name}
+          sandbox="allow-scripts allow-same-origin"
+          allow="fullscreen"
+          onLoad={() => setPhase("ready")}
           className={cn(
-            "absolute inset-0 transition-opacity duration-300 motion-reduce:transition-none",
+            "absolute inset-0 h-full w-full border-0 transition-opacity duration-300 motion-reduce:transition-none",
             phase === "ready" ? "opacity-100" : "pointer-events-none opacity-0"
           )}
         />
       )}
 
-      {showTour && phase !== "ready" && (
+      {hasSite && phase !== "ready" && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/35 px-6 text-center">
           {askToStart && phase === "waiting" ? (
             <>
@@ -199,10 +149,6 @@ export function InteriorTourViewer({ tour }: { tour: InteriorTour }) {
                 {t("start")}
               </button>
             </>
-          ) : failed ? (
-            <p role="alert" className="text-[14px] break-keep">
-              {t("failed")}
-            </p>
           ) : (
             <>
               <Loader2
@@ -211,53 +157,40 @@ export function InteriorTourViewer({ tour }: { tour: InteriorTour }) {
               />
               <p role="status" className="text-[14px] break-keep">
                 {slow ? t("slow") : t("loading")}
-                {progress > 0 && ` ${Math.round(progress * 100)}%`}
               </p>
             </>
           )}
         </div>
       )}
 
-      <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+72px)] flex items-center justify-between gap-2 px-3 md:top-20 md:px-5">
-        <LocalizedClientLink
-          href="/interior"
-          className="pointer-events-auto flex h-11 min-w-0 items-center gap-2 rounded-full bg-black/70 pr-4 pl-3 text-[14px] font-bold"
-        >
-          <ArrowLeft aria-hidden className="h-5 w-5 shrink-0" />
-          <span className="sr-only">{t("back")}</span>
-          <span className="truncate">{tour.name}</span>
-          <span className="hidden shrink-0 text-[12px] font-normal text-white/70 sm:inline">
-            · {tour.categoryName}
-          </span>
-        </LocalizedClientLink>
-
-        {hasModel && (
-          <div
-            role="group"
-            aria-label={t("viewLabel")}
-            className="pointer-events-auto flex shrink-0 rounded-full bg-black/70 p-1"
+      <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+72px)] flex items-center justify-center gap-2 px-3 md:top-20 md:px-5">
+        <div className="pointer-events-auto flex h-11 max-w-full min-w-0 items-center rounded-full bg-black/70">
+          <LocalizedClientLink
+            href="/interior"
+            className="flex h-11 min-w-0 items-center gap-2 pr-4 pl-3 text-[14px] font-bold"
           >
-            {(["tour", "photo"] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                aria-pressed={view === item}
-                onClick={() => selectView(item)}
-                className={cn(
-                  "h-9 rounded-full px-4 text-[13px]",
-                  view === item ? "bg-white font-bold text-black" : "text-white"
-                )}
-              >
-                {item === "tour"
-                  ? t("tabs.tour")
-                  : t("photoTab", { count: photoCount })}
-              </button>
-            ))}
-          </div>
-        )}
+            <ArrowLeft aria-hidden className="h-5 w-5 shrink-0" />
+            <span className="sr-only">{t("back")}</span>
+            <span className="truncate">{tour.name}</span>
+            <span className="hidden shrink-0 text-[12px] font-normal text-white/70 sm:inline">
+              · {tour.categoryName}
+            </span>
+          </LocalizedClientLink>
+
+          {hasSite && contact && (
+            <a
+              href={`tel:${phoneDigits}`}
+              aria-label={callLabel}
+              className="flex h-11 shrink-0 items-center gap-1.5 border-l border-white/25 pr-4 pl-3 text-[13px] font-bold"
+            >
+              <Phone aria-hidden className="h-4 w-4" />
+              <span className="hidden sm:inline">{callLabel}</span>
+            </a>
+          )}
+        </div>
       </div>
 
-      {!showTour && photoCount > 0 && (
+      {!hasSite && photoCount > 0 && (
         <>
           {photoCount > 1 && (
             <>
@@ -293,7 +226,7 @@ export function InteriorTourViewer({ tour }: { tour: InteriorTour }) {
         </>
       )}
 
-      {contact && (
+      {!hasSite && contact && (
         <>
           <div className="absolute inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+24px)] flex flex-col items-center gap-2.5 md:hidden">
             <a
@@ -301,11 +234,7 @@ export function InteriorTourViewer({ tour }: { tour: InteriorTour }) {
               className="flex h-[52px] w-full items-center justify-center gap-2.5 rounded-[14px] bg-white px-4 text-black"
             >
               <Phone aria-hidden className="h-5 w-5 shrink-0" />
-              <span className="text-[15px] font-bold">
-                {contact.name
-                  ? t("callNamed", { name: contact.name })
-                  : t("call")}
-              </span>
+              <span className="text-[15px] font-bold">{callLabel}</span>
               <span className="text-[12px] text-zinc-600">{contact.phone}</span>
             </a>
             <p className="text-[11px] text-zinc-400">{t("callHint")}</p>

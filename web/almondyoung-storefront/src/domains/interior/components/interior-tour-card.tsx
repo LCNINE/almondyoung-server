@@ -19,12 +19,11 @@ export function InteriorTourCard({
   ctaLabel,
   priority,
 }: InteriorTourCardProps) {
-  // 누르기 직전에 3D 코드를 받아 두고 서버와 연결을 열어 두면 상세 진입이 그만큼 빨라진다
+  // 누르기 직전에 사이트 서버와 연결을 열어 두면 상세 진입이 그만큼 빨라진다
   const warmUp = () => {
-    if (!tour.modelUrl) return
+    if (!tour.siteUrl) return
 
-    import("./mount-interior-viewer").catch(() => undefined)
-    preconnect(new URL(tour.modelUrl, location.href).origin)
+    preconnect(new URL(tour.siteUrl).origin)
   }
 
   return (
@@ -49,7 +48,7 @@ export function InteriorTourCard({
         <span className="absolute top-2 left-2 rounded bg-black/70 px-2 py-0.5 text-[11px] font-bold text-white md:top-3 md:left-3 md:text-[12px]">
           {tour.categoryName}
         </span>
-        {tour.modelUrl && (
+        {tour.siteUrl && (
           <span className="absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 rounded-lg bg-black/45 px-3 py-2 text-[11px] font-bold text-white md:text-[12px]">
             <Box aria-hidden className="h-5 w-5 md:h-6 md:w-6" />
             {ctaLabel}
@@ -61,7 +60,9 @@ export function InteriorTourCard({
           {tour.name}
         </p>
         <p className="text-muted-foreground mt-0.5 text-[12px] md:text-[13px]">
-          {areaLabel ? `${tour.categoryName} · ${areaLabel}` : tour.categoryName}
+          {areaLabel
+            ? `${tour.categoryName} · ${areaLabel}`
+            : tour.categoryName}
         </p>
       </div>
     </LocalizedClientLink>

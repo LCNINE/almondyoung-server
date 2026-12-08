@@ -4,25 +4,8 @@ import { ConfigService } from '@nestjs/config';
 import { Public } from '@app/authorization';
 import { Response } from 'express';
 import { promises as fs } from 'fs';
+import { contentTypeOf } from '../storage/content-types';
 import { localUploadsDir, resolveWithinUploadsDir } from '../storage/local-storage.path';
-
-/**
- * 확장자 → Content-Type. 이 서비스가 다루는 것(상품 이미지·일괄등록 워크북)만 담는다 —
- * 전체 mime DB 를 끌어올 가치가 없고, 모르는 것은 octet-stream 이 정답이다.
- */
-const CONTENT_TYPES: Record<string, string> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.svg': 'image/svg+xml',
-  '.avif': 'image/avif',
-  '.pdf': 'application/pdf',
-  '.glb': 'model/gltf-binary',
-  '.csv': 'text/csv',
-  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-};
 
 /**
  * **로컬 개발 전용** 파일 서빙. `STORAGE_PROVIDER=LOCAL` 이 아니면 전부 404 다.
@@ -80,8 +63,7 @@ export class LocalFileController {
       throw new NotFoundException();
     }
 
-    const extension = rawKey.slice(rawKey.lastIndexOf('.')).toLowerCase();
-    res.setHeader('Content-Type', CONTENT_TYPES[extension] ?? 'application/octet-stream');
+    res.setHeader('Content-Type', contentTypeOf(rawKey));
     if (disposition) res.setHeader('Content-Disposition', disposition);
     res.send(buffer);
   }

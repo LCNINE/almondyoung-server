@@ -20,7 +20,9 @@ const dto = (patch: Partial<InteriorTourDto> = {}): InteriorTourDto => ({
   categoryId: "c1",
   categoryName: "네일",
   photoFileIds: ["file-b", "file-a", "file-c"],
-  modelFileId: null,
+  siteUrl: null,
+  siteFileName: null,
+  siteSizeBytes: null,
   contactName: null,
   contactPhone: null,
   areaBand: null,
@@ -37,14 +39,14 @@ describe("toInteriorTour", () => {
     expect(tour.photoUrls[2]).toContain("file-c")
   })
 
-  it("leaves modelUrl undefined when modelFileId is null", () => {
-    expect(toInteriorTour(dto()).modelUrl).toBeUndefined()
+  it("siteUrl 이 null 이면 undefined 로 둔다", () => {
+    expect(toInteriorTour(dto()).siteUrl).toBeUndefined()
   })
 
-  it("makes modelUrl when modelFileId exists", () => {
-    expect(toInteriorTour(dto({ modelFileId: "glb-1" })).modelUrl).toContain(
-      "glb-1"
-    )
+  it("siteUrl 이 있으면 그대로 옮긴다", () => {
+    const siteUrl = "https://sites.example/interior/a/index.html"
+
+    expect(toInteriorTour(dto({ siteUrl })).siteUrl).toBe(siteUrl)
   })
 
   it("leaves contact undefined without a phone", () => {
@@ -82,9 +84,9 @@ describe("buildInteriorListView", () => {
 
   it("shows the all-empty state when the tours call failed or is empty", () => {
     expect(buildInteriorListView(null, categories, {}).empty).toBe("all")
-    expect(buildInteriorListView([], categories, { categoryId: "c1" }).empty).toBe(
-      "all"
-    )
+    expect(
+      buildInteriorListView([], categories, { categoryId: "c1" }).empty
+    ).toBe("all")
   })
 
   it("shows every tour, including ones without an area band, when nothing is picked", () => {
@@ -107,8 +109,12 @@ describe("buildInteriorListView", () => {
   })
 
   it("counts categories within the picked area band and bands within the picked category", () => {
-    const byArea = buildInteriorListView(tours, categories, { areaBand: "OVER_30" })
-    const byCategory = buildInteriorListView(tours, categories, { categoryId: "c1" })
+    const byArea = buildInteriorListView(tours, categories, {
+      areaBand: "OVER_30",
+    })
+    const byCategory = buildInteriorListView(tours, categories, {
+      categoryId: "c1",
+    })
 
     expect(count(byArea.categories, "c1")).toBe(0)
     expect(count(byArea.categories, "c2")).toBe(1)

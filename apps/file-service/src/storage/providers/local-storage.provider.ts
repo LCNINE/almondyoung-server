@@ -6,6 +6,8 @@ import {
   StorageUploadPort,
   StorageDeletePort,
   StorageSignedUrlPort,
+  StorageReadPort,
+  ReadRequest,
   UploadRequest,
   UploadResult,
   DeleteRequest,
@@ -18,7 +20,7 @@ import { TenancyConfig } from '@app/tenancy';
 import { localBucketDir, localUploadsDir, sharedBucketsOf } from '../local-storage.path';
 
 @Injectable()
-export class LocalStorageProvider implements StorageUploadPort, StorageDeletePort, StorageSignedUrlPort {
+export class LocalStorageProvider implements StorageUploadPort, StorageDeletePort, StorageSignedUrlPort, StorageReadPort {
   private readonly logger = new Logger(LocalStorageProvider.name);
   private readonly baseDir: string;
   private readonly port: string;
@@ -74,6 +76,15 @@ export class LocalStorageProvider implements StorageUploadPort, StorageDeletePor
     } catch (error) {
       this.logger.error(`Local upload failed: ${error.message}`);
       throw new StorageError('LOCAL_UPLOAD_FAILED', error.message);
+    }
+  }
+
+  async read(request: ReadRequest): Promise<Buffer> {
+    try {
+      return await fs.readFile(path.join(this.baseDir, this.relativePath(request.bucket, request.key)));
+    } catch (error) {
+      this.logger.error(`Local read failed: ${error.message}`);
+      throw new StorageError('LOCAL_READ_FAILED', error.message);
     }
   }
 

@@ -92,6 +92,13 @@
       "when": 1796380040939,
       "tag": "20261204102720_raise-interior-tour-model-limit",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796697924172,
+      "tag": "20261208024524_add-interior-tour-site-context",
+      "breakpoints": true
     }
   ]
 }

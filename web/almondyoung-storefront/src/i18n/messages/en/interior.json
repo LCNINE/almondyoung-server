@@ -6,16 +6,10 @@
   "empty": "No spaces match yet.",
   "viewer": {
     "back": "Back to list",
-    "viewLabel": "View",
-    "tabs": {
-      "tour": "3D"
-    },
     "loading": "Loading the space",
     "slow": "Your connection is slow, this may take a little longer",
     "lightNotice": "The 3D tour uses a lot of data. Tap when you're ready.",
-    "failed": "We couldn't load the 3D tour. Please browse the photo instead.",
     "start": "Start 3D tour",
-    "photoTab": "Photo {count}",
     "prev": "Previous photo",
     "next": "Next photo",
     "position": "{current} / {total}",

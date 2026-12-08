@@ -18,6 +18,19 @@ const MODEL = {
   prefix: 'interior/models',
 };
 
+const SITE = {
+  id: 'interior-tour-site',
+  bytes: 100 * 1024 * 1024,
+  prefix: 'interior/site-archives',
+};
+
+function siteMigrationSql(): string {
+  const dir = join(__dirname, '..', '..', '..', 'drizzle');
+  const file = readdirSync(dir).find((name) => name.endsWith('_add-interior-tour-site-context.sql'));
+
+  return file ? readFileSync(join(dir, file), 'utf8') : '';
+}
+
 function migrationSql(): string {
   const dir = join(__dirname, '..', '..', '..', 'drizzle');
   const file = readdirSync(dir).find((name) => name.endsWith('_add-interior-tour-contexts.sql'));
@@ -73,5 +86,28 @@ describe('interior tour file contexts', () => {
   it('raises the model limit to the seeded value in a later migration', () => {
     expect(raiseSql()).toContain(`"max_file_size" = ${MODEL.bytes}`);
     expect(raiseSql()).toContain(`"id" = '${MODEL.id}'`);
+  });
+
+  it('interior-tour-site 를 zip 만 받는 공개 전용 컨텍스트로 시드한다', () => {
+    expect(FILE_CONTEXTS.find((context) => context.id === SITE.id)).toMatchObject({
+      allowPublic: true,
+      allowPrivate: false,
+      allowedMimeTypes: ['application/zip', 'application/x-zip-compressed'],
+      maxFileSize: SITE.bytes,
+      pathPrefix: SITE.prefix,
+      isActive: true,
+    });
+  });
+
+  it('interior-tour-site 마이그가 같은 값을 한 행으로 담고 id 로 upsert 한다', () => {
+    const rows = valueRows(siteMigrationSql()).filter((row) => row.startsWith(`'${SITE.id}',`));
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatch(
+      new RegExp(
+        `^'${SITE.id}', '[^']*', '[^']*', true, false, '\\["application/zip", ?"application/x-zip-compressed"\\]'::jsonb, ${SITE.bytes}, '${SITE.prefix}', true$`,
+      ),
+    );
+    expect(siteMigrationSql()).toContain('ON CONFLICT ("id") DO UPDATE');
   });
 });

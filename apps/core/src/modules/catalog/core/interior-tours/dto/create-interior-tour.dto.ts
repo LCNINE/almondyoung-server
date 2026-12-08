@@ -17,10 +17,11 @@ import {
 } from 'class-validator';
 import {
   INTERIOR_TOUR_AREA_BANDS,
-  INTERIOR_TOUR_MODEL_MAX_BYTES,
   INTERIOR_TOUR_NAME_MAX,
   INTERIOR_TOUR_PHOTO_MAX,
   INTERIOR_TOUR_PHOTO_MIN,
+  INTERIOR_TOUR_SITE_MAX_BYTES,
+  INTERIOR_TOUR_SITE_URL_MAX,
   type InteriorTourAreaBand,
 } from '../interior-tour.constants';
 
@@ -50,29 +51,36 @@ export class CreateInteriorTourDto {
   @IsUUID('all', { each: true })
   photoFileIds: string[];
 
-  @ApiProperty({ description: '3D 모델(GLB) 파일 ID', required: false, nullable: true, type: String })
+  @ApiProperty({
+    description: '투어 사이트 index.html 주소. 우리 저장소 주소만 받는다.',
+    required: false,
+    nullable: true,
+    type: String,
+    maxLength: INTERIOR_TOUR_SITE_URL_MAX,
+  })
   @IsOptional()
-  @IsUUID()
-  modelFileId?: string | null;
+  @IsString()
+  @MaxLength(INTERIOR_TOUR_SITE_URL_MAX)
+  siteUrl?: string | null;
 
-  @ApiProperty({ description: '3D 모델 파일 이름', required: false, nullable: true, type: String })
+  @ApiProperty({ description: '투어 사이트 zip 파일 이름', required: false, nullable: true, type: String })
   @IsOptional()
   @IsString()
   @MaxLength(255)
-  modelFileName?: string | null;
+  siteFileName?: string | null;
 
   @ApiProperty({
-    description: '3D 모델 용량(바이트)',
+    description: '투어 사이트 용량(바이트)',
     required: false,
     nullable: true,
     type: Number,
-    maximum: INTERIOR_TOUR_MODEL_MAX_BYTES,
+    maximum: INTERIOR_TOUR_SITE_MAX_BYTES,
   })
   @IsOptional()
   @IsInt()
   @Min(1)
-  @Max(INTERIOR_TOUR_MODEL_MAX_BYTES)
-  modelSizeBytes?: number | null;
+  @Max(INTERIOR_TOUR_SITE_MAX_BYTES)
+  siteSizeBytes?: number | null;
 
   @ApiProperty({
     description: '상담 연락처 ID. null 이면 전화 상담 버튼이 없다.',

@@ -289,6 +289,12 @@ const IDOR_REVIEWED: Record<string, { verdict: Verdict; evidence: string; predic
     predicate: 'if (file.uploadedBy === user.userId) return true;',
     note: 'DownloadController.getMetadata -> DownloadService.getMetadata (download.service.ts:52) -> FileAccess.loadReadable(fileId, user) -> same isOwnerOrFileManager ownership check as the download route, and the same staff-context permission path at file-access.ts:61-68.',
   },
+  'file-service POST /files/interior-sites/:fileId/extract': {
+    verdict: 'SAFE',
+    evidence: 'apps/file-service/src/interior-site/interior-site.service.ts:46',
+    predicate: 'file.contextId !== INTERIOR_TOUR_SITE_CONTEXT_ID ||',
+    note: 'InteriorSiteController.extract (@RequirePermission marketing.interior.write) -> InteriorSiteService.extract -> unpackAndUpload loads the row by id and 404s unless it is active, of the interior-tour-site context, and fileBelongsTo(file, tenant). Not scoped to the uploader on purpose: any staff member who may edit interior stores may unpack any tour-site zip of their own tenant (a permission grant scoped by context and tenant, not by object id). The output keys are derived from the same fileId, so the call can only (re)publish that archive.',
+  },
   'file-service POST /files/batch-upload': {
     verdict: 'N/A',
     evidence: 'apps/file-service/src/upload/upload.service.ts:118-135',
@@ -1798,15 +1804,15 @@ const keyOf = (r: AuditRow): string => `${r.app} ${r.verb} ${r.route}`;
 describe('IDOR 검사 대상 집합', () => {
   it('감사 스크립트가 idorTarget 을 내보낸다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(targets).toHaveLength(292);
+    expect(targets).toHaveLength(293);
   });
 
   // search 와 analytics 가 둘 다 `GET /health` 이고, user-service 와 file-service 가 둘 다
   // `POST /files/upload` 다. `<VERB> <route>` 로 키를 만들면 그만큼 뭉개지고 스냅샷이 조용히 잃는다.
   it('키에 app 이 들어가야 충돌하지 않는다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(new Set(targets.map(keyOf)).size).toBe(292);
-    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(290);
+    expect(new Set(targets.map(keyOf)).size).toBe(293);
+    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(291);
   });
 
   it('감사 스크립트의 대상 집합과 명단이 정확히 일치한다', () => {

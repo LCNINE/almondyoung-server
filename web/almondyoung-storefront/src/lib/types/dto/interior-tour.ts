@@ -4,7 +4,9 @@ export interface InteriorTourDto {
   categoryId: string
   categoryName: string
   photoFileIds: string[]
-  modelFileId: string | null
+  siteUrl: string | null
+  siteFileName: string | null
+  siteSizeBytes: number | null
   contactName: string | null
   contactPhone: string | null
   areaBand: InteriorTourAreaBand | null
