@@ -5,6 +5,7 @@ import { getWishlist } from "@lib/api/users/wishlist"
 import { SearchCorrectionNotice } from "../components/search-correction-notice"
 import { SearchResults } from "./results"
 import { resolveBrandBanner } from "../data/brand-banner"
+import { resolveCategoryShortcuts } from "../data/category-shortcuts"
 import { fetchSearchResults, type SearchSort } from "../data/search-results"
 
 interface SearchTemplateProps {
@@ -66,10 +67,19 @@ export async function SearchTemplate({
     resolveBrandBanner(keyword),
   ])
 
+  // 브랜드 카드가 있으면 그것만 둔다. 없을 때만 카테고리 이름과 견준다 — 고쳐 찾았으면 고친 말로도.
+  // 트리는 요청 범위로 캐시돼 있어 왕복이 늘지 않는다.
+  const topCard =
+    brandBanner ??
+    (await resolveCategoryShortcuts([
+      keyword,
+      searchResult.correctedQuery ?? "",
+    ]))
+
   return (
     <SearchResults
       keyword={keyword}
-      brandBanner={brandBanner}
+      brandBanner={topCard}
       correctionNotice={
         <SearchCorrectionNotice
           keyword={keyword}
