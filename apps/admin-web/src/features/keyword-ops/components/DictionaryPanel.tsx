@@ -171,7 +171,10 @@ export function DictionaryPanel({
             </div>
             {formError ? <p className="text-xs text-red-500">{formError}</p> : null}
             {mutation.isError ? <p className="text-xs text-red-500">{errorText(mutation.error)}</p> : null}
-            {previewTerms.length > 0 && preview.data ? (
+            {previewTerms.length > 0 && preview.isError ? (
+              <p className="text-xs text-red-500">미리보기를 불러오지 못했습니다</p>
+            ) : null}
+            {previewTerms.length > 0 && !preview.isError && preview.data ? (
               <ul className="space-y-0.5 text-xs text-gray-700">
                 {preview.data.map((row) => (
                   <li key={row.term}>
@@ -232,7 +235,13 @@ export function DictionaryPanel({
                               </AlertDialogHeader>
                               <AlertDialogFooter>
                                 <AlertDialogCancel>취소</AlertDialogCancel>
-                                <AlertDialogAction onClick={() => remove.mutate(entry.id)}>삭제</AlertDialogAction>
+                                <AlertDialogAction onClick={() =>
+                                  remove.mutate(entry.id, {
+                                    onSuccess: () => {
+                                      if (entry.id === editingId) reset();
+                                    },
+                                  })
+                                }>삭제</AlertDialogAction>
                               </AlertDialogFooter>
                             </AlertDialogContent>
                           </AlertDialog>

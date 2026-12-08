@@ -30,7 +30,7 @@ import { Can } from '@/components/auth/can';
 import { PermissionReadOnly } from '@/components/auth/permission-read-only';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { toLocalDateString } from '@/lib/utils/date';
-import { DictionaryPanel } from '@/features/keyword-ops/components/DictionaryPanel';
+import { DictionaryPanel, type DictionaryPrefill } from '@/features/keyword-ops/components/DictionaryPanel';
 import { IndexEvidence, NeglectBadge } from '@/features/keyword-ops/components/badges';
 import {
   AssigneeLoad,
@@ -64,8 +64,6 @@ function rangeDaysOf(from: string, to: string): number {
   const days = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
   return Math.max(1, days);
 }
-
-type DictionaryPrefill = { sourceTerm: string; term?: string };
 
 export default function KeywordStatisticsTemplate() {
   const [tab, setTab] = useState<'keywords' | 'dictionary'>('keywords');
