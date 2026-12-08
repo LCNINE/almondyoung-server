@@ -1,4 +1,3 @@
-import { randomUUID } from 'crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -9,7 +8,7 @@ import {
 import { ModuleRef } from '@nestjs/core';
 import { ApplicationException, ConflictError } from '@app/shared';
 import { DbService, InjectTypedDb } from '@app/db';
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, like, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import {
   ClaimBatchWorkItemDto,
   CreateOutboundBatchV2Dto,
@@ -44,6 +43,7 @@ import { ACTIVE_WORK_ITEM_STATUSES } from './work-item-status';
 import { findShipmentIdsByCode } from './join-candidate.queries';
 import { isAppPrintable } from '../waybill/waybill-label-content.assembler';
 import { WAYBILL_TERMINAL_STATUSES } from '../waybill/waybill.constants';
+import { kstDateKey } from '../order-steps/order-steps.reader';
 import { maskName, readRecipientName } from '../reader/shipment-waybill.reader';
 import { loadPendingCancellations, PendingCancellation } from '../reader/pending-cancellations';
 import { loadOpenScanRejections, OpenScanRejection } from '../reader/scan-rejections';
@@ -136,15 +136,15 @@ export class OutboundBatchOrchestrator {
           );
         }
 
-        const suffix = randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase();
+        const batchNumber = await this.nextBatchNumber(trx);
         const [batch] = await trx
           .insert(wmsTables.outboundBatches)
           .values({
-            batchNumber: `OB-${suffix}`,
+            batchNumber,
             warehouseId: dto.warehouseId,
             pickingMethod: dto.pickingMethod,
             cartCapacity: dto.cartCapacity ?? null,
-            name: dto.name?.trim() || `Batch ${suffix}`,
+            name: dto.name?.trim() || batchNumber,
             scheduledPickingAt: dto.scheduledPickingAt,
             status: 'created',
           })
@@ -160,6 +160,21 @@ export class OutboundBatchOrchestrator {
       },
       tx,
     );
+  }
+
+  /** 같은 날 동시에 만들어도 번호가 겹치지 않게 트랜잭션 잠금 안에서 그날의 마지막 순번 다음을 준다 */
+  private async nextBatchNumber(trx: DbTx): Promise<string> {
+    const prefix = `OB-${kstDateKey(new Date()).replace(/-/g, '')}-`;
+    await trx.execute(sql`select pg_advisory_xact_lock(hashtext('outbound_batch_number'))`);
+    const [last] = await trx
+      .select({ batchNumber: wmsTables.outboundBatches.batchNumber })
+      .from(wmsTables.outboundBatches)
+      .where(like(wmsTables.outboundBatches.batchNumber, `${prefix}%`))
+      .orderBy(desc(sql`length(${wmsTables.outboundBatches.batchNumber})`), desc(wmsTables.outboundBatches.batchNumber))
+      .limit(1);
+    const next = last ? Number(last.batchNumber.slice(prefix.length)) + 1 : 1;
+
+    return `${prefix}${String(next).padStart(3, '0')}`;
   }
 
   async addShipment(

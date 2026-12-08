@@ -2,7 +2,7 @@ import { createCheckpointsForTesting } from '@app/authorization';
 import { randomUUID } from 'crypto';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import * as postgres from 'postgres';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
@@ -512,6 +512,31 @@ describeIfDb('OutboundBatchOrchestrator (DB integration)', () => {
     ).rejects.toMatchObject({
       response: expect.objectContaining({ error: 'OUTBOUND_BATCH_METHOD_NOT_SUPPORTED' }),
     });
+  });
+
+  it('numbers batches by the KST creation day and a running number, even when created together', async () => {
+    const warehouse = await db.transaction((tx) => seedWarehouseWithZone(tx as unknown as DbTx));
+    const create = () =>
+      services.batches.createBatch(
+        { warehouseId: warehouse.warehouseId, pickingMethod: 'individual' },
+        `batch-create-${randomUUID()}`,
+        master,
+      );
+    const created = await Promise.all([create(), create()]);
+    const rows = await db
+      .select({ batchNumber: wmsTables.outboundBatches.batchNumber, name: wmsTables.outboundBatches.name })
+      .from(wmsTables.outboundBatches)
+      .where(inArray(wmsTables.outboundBatches.id, created.map((entry) => entry.batchId)));
+    const day = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10).replace(/-/g, '');
+    const sequences = rows.map((row) => {
+      const match = new RegExp(`^OB-${day}-(\\d{3,})$`).exec(row.batchNumber);
+      expect(match).not.toBeNull();
+      expect(row.name).toBe(row.batchNumber);
+
+      return Number(match?.[1]);
+    });
+
+    expect(Math.abs(sequences[0] - sequences[1])).toBe(1);
   });
 
   it('creates a multi_order batch once the warehouse supports pick_to_tote', async () => {
