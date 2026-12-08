@@ -14,6 +14,8 @@ import {
   StorageDeletePort,
   StorageSignedUrlPort,
   StorageDirectUploadPort,
+  StorageReadPort,
+  ReadRequest,
   UploadRequest,
   UploadResult,
   DeleteRequest,
@@ -32,7 +34,7 @@ export const PUBLIC_FILE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
 @Injectable()
 export class S3StorageProvider
-  implements StorageUploadPort, StorageDeletePort, StorageSignedUrlPort, StorageDirectUploadPort
+  implements StorageUploadPort, StorageDeletePort, StorageSignedUrlPort, StorageDirectUploadPort, StorageReadPort
 {
   private readonly logger = new Logger(S3StorageProvider.name);
   private s3Client: S3Client;
@@ -120,6 +122,19 @@ export class S3StorageProvider
     } catch (error) {
       this.logger.error(`S3 upload failed: ${error.message}`);
       throw new StorageError('S3_UPLOAD_FAILED', error.message);
+    }
+  }
+
+  async read(request: ReadRequest): Promise<Buffer> {
+    try {
+      const bucket = this.requireBucket(request.bucket);
+      const response = await this.s3Client.send(new GetObjectCommand({ Bucket: bucket, Key: request.key }));
+      if (!response.Body) throw new Error('S3 응답에 본문이 없다');
+
+      return Buffer.from(await response.Body.transformToByteArray());
+    } catch (error) {
+      this.logger.error(`S3 read failed: ${error.message}`);
+      throw new StorageError('S3_READ_FAILED', error.message);
     }
   }
 

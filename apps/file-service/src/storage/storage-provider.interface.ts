@@ -90,6 +90,12 @@ export interface HeadObjectResult {
   metadata?: Record<string, string>;
 }
 
+export interface ReadRequest {
+  bucket: string | undefined;
+  key: string;
+  isPublic?: boolean;
+}
+
 export interface SetPublicCacheControlRequest {
   bucket: string | undefined;
   key: string;
@@ -105,6 +111,10 @@ export interface StorageUploadPort {
 
 export interface StorageDeletePort {
   delete(request: DeleteRequest): Promise<void>;
+}
+
+export interface StorageReadPort {
+  read(request: ReadRequest): Promise<Buffer>;
 }
 
 export interface StorageSignedUrlPort {
@@ -138,6 +148,7 @@ export type StorageProviderHandle = {
   upload: StorageUploadPort;
   delete: StorageDeletePort;
   signedUrl: StorageSignedUrlPort;
+  read: StorageReadPort;
   directUpload?: StorageDirectUploadPort | null;
   list?: StorageListPort | null;
   copy?: StorageCopyPort | null;
