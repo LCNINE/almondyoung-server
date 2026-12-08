@@ -34,6 +34,7 @@ import {
   tierDialogTitle,
   tierErrorText,
 } from './allocation-tier-copy';
+import { tierReasonCodes } from './allocation-tier-reasons';
 
 const NO_ANSWER =
   '응답을 받지 못했습니다. «같은 요청 다시 보내기»를 누르면 한 번만 처리됩니다.';
@@ -46,6 +47,8 @@ export type AllocationTierDialogTarget = {
   /** 창 제목의 주문 번호. 모르면 null — 미리보기의 주문 번호가 오면 그것을 쓴다 */
   orderText: string | null;
   tier: AllocationTier;
+  /** 지금 순위. 알면 보통으로 되돌릴 때 사유를 그 방향에 맞춘다 */
+  from?: AllocationTier | 'mixed' | null;
 };
 
 type Request = {
@@ -79,6 +82,7 @@ function TierDialog({
   onClose: () => void;
 }) {
   const { fulfillmentOrderId, tier } = target;
+  const reasonCodes = tierReasonCodes(tier, target.from);
   const previewTarget = useMemo(
     () => ({ fulfillmentOrderId, tier }),
     [fulfillmentOrderId, tier]
@@ -130,7 +134,7 @@ function TierDialog({
 
   const submit = () => {
     if (!data) return;
-    if (!canSubmitOperationReason('allocation_tier', reason)) {
+    if (!canSubmitOperationReason('allocation_tier', reason, reasonCodes)) {
       setShowErrors(true);
       return;
     }
@@ -188,6 +192,7 @@ function TierDialog({
                   type="allocation_tier"
                   value={reason}
                   onChange={setReason}
+                  codes={reasonCodes}
                   showErrors={showErrors}
                 />
               )}

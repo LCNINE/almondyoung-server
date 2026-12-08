@@ -379,6 +379,7 @@ function TierMenu(props: {
             fulfillmentOrderId: placement.fulfillmentOrderId,
             orderText: props.item.orderNo,
             tier,
+            from: props.item.allocationTier,
           })
         }
       />

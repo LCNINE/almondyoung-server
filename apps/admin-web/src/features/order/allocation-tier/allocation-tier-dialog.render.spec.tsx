@@ -1,7 +1,13 @@
 /**
  * @jest-environment jsdom
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import type {
   AllocationTier,
   AllocationTierPreview,
@@ -77,11 +83,16 @@ function rejection(status: number, code?: string) {
 function open({
   tier = 'priority',
   orderText = 'A-1023',
-}: { tier?: AllocationTier; orderText?: string | null } = {}) {
+  from,
+}: {
+  tier?: AllocationTier;
+  orderText?: string | null;
+  from?: AllocationTier | 'mixed';
+} = {}) {
   const onClose = jest.fn();
   const dialog = () => (
     <AllocationTierDialog
-      target={{ fulfillmentOrderId: 'fo-1', orderText, tier }}
+      target={{ fulfillmentOrderId: 'fo-1', orderText, tier, from }}
       onClose={onClose}
     />
   );
@@ -95,7 +106,7 @@ let reread = () => {};
 const apply = () =>
   fireEvent.click(screen.getByRole('button', { name: '우선으로 바꾸기' }));
 const chooseReason = () =>
-  fireEvent.click(screen.getByRole('radio', { name: '늦어도 됨' }));
+  fireEvent.click(screen.getByRole('radio', { name: '다음 입고 때 먼저 보내기로 함' }));
 
 let keys = 0;
 Object.defineProperty(globalThis.crypto, 'randomUUID', {
@@ -158,8 +169,8 @@ it('적용하면 미리보기의 토큰과 Idempotency-Key 를 싣는다', async
       fulfillmentOrderId: 'fo-1',
       tier: 'priority',
       previewToken: 'token-1',
-      reason: '늦어도 됨',
-      reasonCode: 'can_wait',
+      reason: '다음 입고 때 먼저 보내기로 함',
+      reasonCode: 'promised_next_arrival',
     },
     idempotencyKey: expect.stringMatching(/^key-/),
   });
@@ -360,8 +371,34 @@ it('움직이는 재고가 없으면 한 줄 안내와 사유·적용 버튼을 
     screen.getByText('다른 주문의 재고는 움직이지 않습니다')
   ).toBeTruthy();
   expect(screen.queryByRole('list', { name: '재고를 받습니다' })).toBeNull();
-  expect(screen.getByRole('radio', { name: '늦어도 됨' })).toBeTruthy();
+  expect(screen.getByRole('radio', { name: '다음 입고 때 먼저 보내기로 함' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '우선으로 바꾸기' })).toBeTruthy();
+});
+
+const reasonCodes = () =>
+  screen.getAllByRole('radio').map((r) => r.getAttribute('value'));
+
+it('바꾸는 방향에 맞는 사유만 보인다', () => {
+  open({ tier: 'normal', from: 'hold' });
+  expect(reasonCodes()).toEqual(['resume_allocation', 'undo', 'other']);
+  cleanup();
+
+  open({ tier: 'normal', from: 'priority' });
+  expect(reasonCodes()).toEqual(['can_wait', 'undo', 'other']);
+  cleanup();
+
+  open({ tier: 'hold' });
+  // 표의 순서를 따른다
+  expect(reasonCodes()).toEqual([
+    'can_wait',
+    'exclude_from_allocation',
+    'other',
+  ]);
+});
+
+it('지금 순위를 모르면 보통으로 되돌리는 사유를 전부 보인다', () => {
+  open({ tier: 'normal', from: 'mixed' });
+  expect(reasonCodes()).toHaveLength(7);
 });
 
 it('미리보기의 주문 번호가 오면 제목이 그것으로 바뀐다', () => {
@@ -436,7 +473,7 @@ it('움직이는 재고가 없어도 왜 영향이 없는지 «영향 없음» �
   ).toContain('주문 C-1002 — 영향 없음 (작업 중)');
 });
 
-const radio = () => screen.getByRole('radio', { name: '늦어도 됨' });
+const radio = () => screen.getByRole('radio', { name: '다음 입고 때 먼저 보내기로 함' });
 
 it('창을 닫았다 같은 대상으로 다시 열면 사유·오류가 비어 있다', async () => {
   mockChange.mockRejectedValue(rejection(409, 'STOCK_ALLOCATION_BUSY'));

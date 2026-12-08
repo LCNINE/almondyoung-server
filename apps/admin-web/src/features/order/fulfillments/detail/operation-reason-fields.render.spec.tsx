@@ -21,17 +21,22 @@ let latest: OperationReasonValue = EMPTY;
 function Harness({
   type,
   showErrors,
+  codes,
+  initial = EMPTY,
 }: {
   type: ReasonedOperationType;
   showErrors?: boolean;
+  codes?: readonly string[];
+  initial?: OperationReasonValue;
 }) {
-  const [value, setValue] = useState<OperationReasonValue>(EMPTY);
+  const [value, setValue] = useState<OperationReasonValue>(initial);
   latest = value;
   return (
     <OperationReasonFields
       type={type}
       value={value}
       onChange={setValue}
+      codes={codes}
       showErrors={showErrors}
     />
   );
@@ -65,6 +70,49 @@ describe('canSubmitOperationReason', () => {
     expect(
       canSubmitOperationReason('recall', { ...EMPTY, reasonCode: 'other' })
     ).toBe(false);
+  });
+});
+
+describe('보일 사유를 좁힌 칸', () => {
+  const codes = ['resume_allocation', 'undo', 'other'];
+
+  it('고른 코드만 표의 순서대로 보인다', () => {
+    render(<Harness type="allocation_tier" codes={['other', ...codes]} />);
+    expect(
+      screen.getAllByRole('radio').map((r) => r.getAttribute('value'))
+    ).toEqual(['resume_allocation', 'undo', 'other']);
+    expect(screen.queryByLabelText('배정에서 빼 둠')).toBeNull();
+  });
+
+  it('보이지 않는 사유가 골라져 있으면 고르지 않은 것으로 본다', () => {
+    const hidden = {
+      ...EMPTY,
+      reasonCode: 'customer_urgent',
+      requestChannel: 'phone',
+    };
+    render(
+      <Harness
+        type="allocation_tier"
+        codes={codes}
+        initial={hidden}
+        showErrors
+      />
+    );
+    expect(screen.getByRole('alert').textContent).toBe(
+      '작업 사유를 골라 주세요.'
+    );
+    expect(screen.queryByText('고객이 요청한 경로 (필수)')).toBeNull();
+    expect(canSubmitOperationReason('allocation_tier', hidden)).toBe(true);
+    expect(canSubmitOperationReason('allocation_tier', hidden, codes)).toBe(
+      false
+    );
+    expect(
+      canSubmitOperationReason(
+        'allocation_tier',
+        { ...EMPTY, reasonCode: 'resume_allocation' },
+        codes
+      )
+    ).toBe(true);
   });
 });
 

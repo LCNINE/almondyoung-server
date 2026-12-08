@@ -17,6 +17,7 @@ import {
   tierBlockedText,
   tierErrorText,
 } from '@/features/order/allocation-tier/allocation-tier-copy';
+import { TIER_REASON_CODES } from '@/features/order/allocation-tier/allocation-tier-reasons';
 import { orders } from '@/lib/api/domains';
 import { getServerDenyMessage, parseServerError } from '@/lib/api/server-error';
 import {
@@ -62,6 +63,9 @@ const REASON_TYPE: Partial<Record<BulkAction, ReasonedOperationType>> = {
   priority: 'allocation_tier',
   unpriority: 'allocation_tier',
 };
+
+const REASON_CODES: Partial<Record<BulkAction, readonly string[]>> =
+  TIER_REASON_CODES;
 
 const RECALL_REASONS: readonly string[] = [
   'carrier_handoff_failed',
@@ -121,6 +125,7 @@ export function BulkDialog({
   const cancel = useAdminCancelSalesOrder();
 
   const reasonType = REASON_TYPE[action];
+  const reasonCodes = REASON_CODES[action];
   const isCancel = action === 'cancel' || action === 'soldout';
   const targets = items.filter((item) => item.target !== null);
   const unanswered = targets.filter(
@@ -129,7 +134,8 @@ export function BulkDialog({
   const needsChannel = isCancel && cancelReason === 'CUSTOMER_REQUEST';
 
   const valid =
-    (!reasonType || canSubmitOperationReason(reasonType, reason)) &&
+    (!reasonType ||
+      canSubmitOperationReason(reasonType, reason, reasonCodes)) &&
     (!needsChannel || channel !== '') &&
     (action !== 'recall' || recovered);
 
@@ -371,6 +377,7 @@ export function BulkDialog({
               type={reasonType}
               value={reason}
               onChange={setReason}
+              codes={reasonCodes}
               showErrors={showErrors}
             />
           )}

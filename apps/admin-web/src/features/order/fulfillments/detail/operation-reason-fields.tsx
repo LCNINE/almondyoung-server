@@ -6,9 +6,9 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
-  OPERATION_REASONS,
   REQUEST_CHANNEL_OPTIONS,
   isCustomerRequestReason,
+  operationReasonOptions,
   type OperationReasonValue,
   type ReasonedOperationType,
 } from './operation-reasons';
@@ -17,6 +17,8 @@ type Props = {
   type: ReasonedOperationType;
   value: OperationReasonValue;
   onChange: (next: OperationReasonValue) => void;
+  /** 보일 사유 코드. 없으면 전부 */
+  codes?: readonly string[];
   /** 제출을 눌렀는데 비어 있는 칸에 안내를 보인다 */
   showErrors?: boolean;
 };
@@ -25,6 +27,7 @@ export function OperationReasonFields({
   type,
   value,
   onChange,
+  codes,
   showErrors = false,
 }: Props) {
   const uid = useId();
@@ -36,9 +39,14 @@ export function OperationReasonFields({
   const channelErrorId = `${uid}-channel-error`;
   const otherErrorId = `${uid}-other-error`;
 
-  const needsChannel = isCustomerRequestReason(type, value.reasonCode);
-  const isOther = value.reasonCode === 'other';
-  const reasonMissing = showErrors && !value.reasonCode;
+  const options = operationReasonOptions(type, codes);
+  // 보이지 않는 사유가 골라져 있으면 고르지 않은 것으로 본다
+  const reasonCode = options.some((o) => o.code === value.reasonCode)
+    ? value.reasonCode
+    : undefined;
+  const needsChannel = isCustomerRequestReason(type, reasonCode);
+  const isOther = reasonCode === 'other';
+  const reasonMissing = showErrors && !reasonCode;
   const channelMissing = showErrors && needsChannel && !value.requestChannel;
   const otherMissing = showErrors && isOther && !value.otherText.trim();
 
@@ -64,11 +72,11 @@ export function OperationReasonFields({
             aria-labelledby={reasonLabelId}
             aria-invalid={reasonMissing || undefined}
             aria-required
-            value={value.reasonCode ?? ''}
+            value={reasonCode ?? ''}
             onValueChange={selectReason}
             className="gap-2"
           >
-            {OPERATION_REASONS[type].map((option) => {
+            {options.map((option) => {
               const id = `${uid}-reason-${option.code}`;
               return (
                 <div key={option.code} className="flex items-center gap-2">
