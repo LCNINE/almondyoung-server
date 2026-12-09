@@ -29,6 +29,9 @@ import { HealthController } from './health.controller';
 import { OpenSearchKeywordRepository } from './opensearch-keyword.repository';
 import { SEARCH_KEYWORD_REPOSITORY } from './search-keyword.repository';
 import { SearchKeywordService } from './search-keyword.service';
+import { SearchClickController } from './behavior/search-click.controller';
+import { SearchClickService } from './behavior/search-click.service';
+import { SearchClickRepository } from './behavior/search-click.repository';
 import { TenancyModule } from '@app/tenancy';
 
 @Module({
@@ -82,6 +85,7 @@ import { TenancyModule } from '@app/tenancy';
   ],
   controllers: [
     SearchController,
+    SearchClickController,
     AdminKeywordController,
     AdminDictionaryController,
     InternalSalesController,
@@ -105,6 +109,8 @@ import { TenancyModule } from '@app/tenancy';
     SearchKeywordOpsService,
     KeywordIssueRepository,
     OpenSearchKeywordRepository,
+    SearchClickService,
+    SearchClickRepository,
     {
       provide: SEARCH_KEYWORD_REPOSITORY,
       useExisting: OpenSearchKeywordRepository,

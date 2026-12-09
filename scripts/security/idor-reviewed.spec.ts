@@ -594,6 +594,12 @@ const IDOR_REVIEWED: Record<string, { verdict: Verdict; evidence: string; predic
     predicate: '',
     note: '무인증 — 공개 상품 카탈로그 검색(키워드/카테고리/브랜드/가격/정렬). ProductSearchQueryDto 에 사용자 식별자 없음, 응답도 상품 메타(이름/가격/썸네일 등)뿐. 근거: 공개 카탈로그로 판단 — status:active 상품만 노출(product-index.service.ts:440)하고 개인 데이터 필드 없음. 단, includeMembersOnly 플래그(product-search-query.dto.ts:69, product-index.service.ts:470)는 클라이언트가 임의로 true 를 보내면 멤버십 인증 없이 멤버십 전용 상품까지 결과에 포함되는 별개의 접근제어 이슈로 observations 에 기록.',
   },
+  'search POST /search/products/clicks': {
+    verdict: 'N/A',
+    evidence: 'apps/search/src/behavior/search-click.controller.ts:10',
+    predicate: '',
+    note: '무인증 — 검색 결과에서 누른 상품을 남기는 쓰기 전용 라우트(204, 응답 본문 없음). 본문은 검색 식별값·상품 id·순번·구역·종류뿐이고 계정·연락처·IP 를 받지도 싣지도 않는다. 읽어 가는 데이터가 없고 소유 자원이 아니라 IDOR 대상 아님. 검색 식별값의 실재는 확인하지 않는다(요청마다 조회하지 않음).',
+  },
   'search POST /search/products/internal/sales-counts': {
     verdict: 'N/A',
     evidence: 'apps/search/src/internal-sales.controller.ts:44',
@@ -1834,15 +1840,15 @@ const keyOf = (r: AuditRow): string => `${r.app} ${r.verb} ${r.route}`;
 describe('IDOR 검사 대상 집합', () => {
   it('감사 스크립트가 idorTarget 을 내보낸다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(targets).toHaveLength(298);
+    expect(targets).toHaveLength(299);
   });
 
   // search 와 analytics 가 둘 다 `GET /health` 이고, user-service 와 file-service 가 둘 다
   // `POST /files/upload` 다. `<VERB> <route>` 로 키를 만들면 그만큼 뭉개지고 스냅샷이 조용히 잃는다.
   it('키에 app 이 들어가야 충돌하지 않는다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(new Set(targets.map(keyOf)).size).toBe(298);
-    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(296);
+    expect(new Set(targets.map(keyOf)).size).toBe(299);
+    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(297);
   });
 
   it('감사 스크립트의 대상 집합과 명단이 정확히 일치한다', () => {

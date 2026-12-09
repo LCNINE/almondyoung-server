@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Client } from '@opensearch-project/opensearch';
 import { DEFAULT_PRODUCTS_INDEX } from './types/product-document.type';
+import { DEFAULT_CLICK_EVENTS_INDEX } from './types/click-event-document.type';
 import { DEFAULT_QUERY_EVENTS_INDEX } from './types/query-keyword-document.type';
 
 // ALB 헬스체크 타임아웃이 5초다. 그 안에 여유를 두고 끝나야 판정이 «앱이 살아있나»로 남는다.
@@ -57,6 +58,10 @@ export class OpenSearchService implements OnModuleInit {
 
   getQueryEventsIndex(): string {
     return this.configService.get<string>('SEARCH_QUERY_EVENTS_INDEX') || DEFAULT_QUERY_EVENTS_INDEX;
+  }
+
+  getClickEventsIndex(): string {
+    return this.configService.get<string>('SEARCH_CLICK_EVENTS_INDEX') || DEFAULT_CLICK_EVENTS_INDEX;
   }
 
   // /health 가 쓰는 확인이라 «빨리» 답해야 한다. 클라이언트 기본값은 요청 30초 + 재시도 3회라,
