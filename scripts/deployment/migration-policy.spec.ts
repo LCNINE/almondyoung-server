@@ -282,3 +282,63 @@ describe('extra send line columns migration review', () => {
     );
   });
 });
+
+describe('sellmate waybill corrections migration review', () => {
+  const timestamp = 1796779765559;
+  const hash = 'c6e81a154c35d1f235ae64f4866460b2b83e9dc340b656f241e508e621a54b47';
+  const migration = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === timestamp,
+  )!;
+
+  it('allows only the corrections table, a relaxed upload_id, two nullable columns, and a CHECK in live Core', () => {
+    expect(migration).toBeDefined();
+    expect(migration.hash).toBe(hash);
+    expect(migration.sql).toHaveLength(12);
+
+    const statements = migration.sql.map((statement) => statement.trim());
+    expect(statements[0]).toMatch(/^CREATE TYPE "public"\."sellmate_waybill_correction_kind" AS ENUM/);
+    expect(statements[1]).toMatch(/^CREATE TABLE "sellmate_waybill_corrections"/);
+    expect(statements[2]).toBe('ALTER TABLE "sellmate_waybills" ALTER COLUMN "upload_id" DROP NOT NULL;');
+    expect(
+      statements.slice(3, 5).every((statement) => /^ALTER TABLE "sellmate_waybills" ADD COLUMN/.test(statement)),
+    ).toBe(true);
+    expect(statements.slice(3, 5).every((statement) => !/DEFAULT|NOT NULL/i.test(statement))).toBe(true);
+    expect(statements.slice(5, 9).every((statement) => statement.includes('FOREIGN KEY'))).toBe(true);
+    expect(
+      statements.slice(9, 11).every((statement) => /^CREATE INDEX "idx_sellmate_waybill_corrections_/.test(statement)),
+    ).toBe(true);
+    expect(statements[11]).toContain('ADD CONSTRAINT "ck_sellmate_waybills_voided" CHECK');
+    // 이 마이그가 지우는 것은 NOT NULL 제약 하나뿐이다 — 테이블·컬럼·행을 지우지 않는다
+    expect(statements.filter((statement) => /\bDROP\b/i.test(statement))).toEqual([statements[2]]);
+    expect(statements.join(' ')).not.toMatch(/\b(TRUNCATE|DELETE FROM|UPDATE [^;]+ SET|RENAME)\b/i);
+    expect(statements.join(' ')).not.toContain('uq_sellmate_waybills_tracking');
+    expect(() => assertAdditiveMigrations([migration], liveCore)).not.toThrow();
+  });
+
+  it.each([
+    undefined,
+    { ...liveCore, stage: 'demo' },
+    { ...liveCore, deployment: 'lcnine-auth' },
+    { ...liveCore, service: 'analytics' },
+  ])('keeps other contexts behind maintenance review: %j', (context) => {
+    expect(() => assertAdditiveMigrations([migration], context)).toThrow('maintenance review');
+  });
+
+  it('keeps changed SQL, hash, timestamp, and later unsafe migrations blocked', () => {
+    const changedSql = `${migration.sql.join('--> statement-breakpoint')}\nDROP TABLE sellmate_waybills;`;
+    const changed = {
+      ...migration,
+      sql: changedSql.split('--> statement-breakpoint'),
+      hash: createHash('sha256').update(changedSql).digest('hex'),
+    };
+
+    expect(() => assertAdditiveMigrations([changed], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, hash: 'changed' }], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, folderMillis: timestamp + 1 }], liveCore)).toThrow(
+      'maintenance review',
+    );
+    expect(() => assertAdditiveMigrations([migration, file(timestamp + 1, 'DELETE FROM orders;')], liveCore)).toThrow(
+      String(timestamp + 1),
+    );
+  });
+});

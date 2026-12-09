@@ -77,6 +77,20 @@ const reviewedDataMigrations = [
     folderMillis: 1796259923507,
     hash: '486d5ccd646df2b60fec7d45b60aa2131c8c9b8bbd677130fc5130754300f9c7',
   },
+  // A new enum, an empty corrections table with four FKs and two indexes, two nullable columns on
+  // sellmate_waybills, and a CHECK that existing rows satisfy (voided_at/voided_by both NULL).
+  // DROP NOT NULL on upload_id only relaxes a constraint — old Core keeps inserting with an upload_id and
+  // its ON CONFLICT (tracking_no) still hits the unchanged unique index. ON DELETE/ON UPDATE in the FKs trip
+  // the conservative pattern. The CHECK scans sellmate_waybills under ACCESS EXCLUSIVE; the FKs take
+  // SHARE ROW EXCLUSIVE on sellmate_waybills and sales_orders. lock_timeout and statement_timeout remain active.
+  // Only this unchanged idx194 SQL in live Core has been reviewed.
+  {
+    stage: 'live',
+    deployment: 'lcnine-services',
+    service: 'core',
+    folderMillis: 1796779765559,
+    hash: 'c6e81a154c35d1f235ae64f4866460b2b83e9dc340b656f241e508e621a54b47',
+  },
 ];
 
 export class MigrationReviewRequiredError extends Error {
