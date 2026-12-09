@@ -1078,4 +1078,62 @@ describe('HyosungCashReceiptManager', () => {
       expect(receipts[1]).toMatchObject({ status: 'ISSUED', amount: 898 });
     });
   });
+
+  describe('reconcileFlagged', () => {
+    function makeFlagged(pages: Array<Array<{ chargeId: string }>>) {
+      const dialect = new PgDialect();
+      const queries: Array<{ sql: string; params: unknown[] }> = [];
+      const remaining = [...pages];
+      const builder = {
+        from: () => builder,
+        where: (cond: SQL | undefined) => {
+          if (cond) queries.push(dialect.sqlToQuery(cond));
+
+          return builder;
+        },
+        orderBy: () => builder,
+        limit: () => Promise.resolve(remaining.shift() ?? []),
+      };
+      const dbService = { db: { selectDistinct: jest.fn().mockReturnValue(builder) } };
+      const manager = new HyosungCashReceiptManager(
+        dbService as unknown as ConstructorParameters<typeof HyosungCashReceiptManager>[0],
+        {} as unknown as ConstructorParameters<typeof HyosungCashReceiptManager>[1],
+      );
+
+      return { manager, queries };
+    }
+
+    it('reconciles every flagged charge across pages and keeps going after a failure', async () => {
+      const { manager, queries } = makeFlagged([[{ chargeId: 'c-1' }, { chargeId: 'c-2' }], [{ chargeId: 'c-3' }]]);
+      const reconcile = jest
+        .spyOn(manager, 'reconcileCharge')
+        .mockImplementation((id) => (id === 'c-1' ? Promise.reject(new Error('boom')) : Promise.resolve()));
+
+      await expect(manager.reconcileFlagged(2)).resolves.toEqual({ scanned: 3 });
+
+      expect(reconcile.mock.calls.map(([id]) => id)).toEqual(['c-1', 'c-2', 'c-3']);
+      expect(queries[1].params).toContain('c-2');
+    });
+
+    it('picks cancel markers and deferred reissues while the switch is on', async () => {
+      const { manager, queries } = makeFlagged([[]]);
+
+      await manager.reconcileFlagged();
+
+      expect(queries[0].sql).toContain('-> $');
+      expect(queries[0].params).toEqual(
+        expect.arrayContaining(['hyosungCancel', 'ISSUED', 'CANCELED', 'REISSUE_PENDING']),
+      );
+    });
+
+    it('picks only cancel markers while the switch is off', async () => {
+      process.env.HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED = 'false';
+      const { manager, queries } = makeFlagged([[]]);
+
+      await manager.reconcileFlagged();
+
+      expect(queries[0].params).toContain('hyosungCancel');
+      expect(queries[0].params).not.toContain('REISSUE_PENDING');
+    });
+  });
 });
