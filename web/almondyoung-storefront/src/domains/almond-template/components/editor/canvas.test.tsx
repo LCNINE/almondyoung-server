@@ -409,6 +409,26 @@ it("핀치가 시작되면 손가락이 모두 떨어질 때까지 요소도 연
   await cleanup()
 })
 
+it("핀치 뒤 마지막 손가락을 캔버스 밖에서 떼도 다음 터치로 요소를 끌 수 있다", async () => {
+  const { host, editor, cleanup } = await mountTouch(true)
+  const area = host.querySelector("div.flex-1")!
+  const svg = host.querySelector("svg[role='img']")!
+  const layerG = host.querySelector(
+    'g[clip-path="url(#almond-print-area)"] > g[class]'
+  )!
+
+  touch(layerG, "pointerdown", 1, 50, 50)
+  touch(area, "pointerdown", 2, 200, 100)
+  touch(area, "pointerup", 2, 200, 100)
+  touch(document.body, "pointerup", 1, 100, 400)
+  touch(layerG, "pointerdown", 3, 50, 50)
+  touch(svg, "pointermove", 3, 150, 50)
+
+  expect(editor().design.front[0].x).not.toBe(10)
+
+  await cleanup()
+})
+
 it("핀치가 끝나기 전에 닿은 손가락으로는 연필 선이 시작되지 않는다", async () => {
   const { host, editor, cleanup } = await mountTouch(true)
   act(() => editor().togglePencil())

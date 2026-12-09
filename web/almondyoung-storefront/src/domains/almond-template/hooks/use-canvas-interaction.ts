@@ -285,11 +285,17 @@ export function useCanvasInteraction({
     area.addEventListener("pointermove", move)
     area.addEventListener("pointerup", release)
     area.addEventListener("pointercancel", release)
+    // 잡기가 풀린 손가락은 캔버스 밖에서 떨어질 수 있어 창에서도 받는다
+    window.addEventListener("pointerup", release)
+    window.addEventListener("pointercancel", release)
+
     return () => {
       area.removeEventListener("pointerdown", press, { capture: true })
       area.removeEventListener("pointermove", move)
       area.removeEventListener("pointerup", release)
       area.removeEventListener("pointercancel", release)
+      window.removeEventListener("pointerup", release)
+      window.removeEventListener("pointercancel", release)
     }
   }, [compact, design.widthMm, design.heightMm])
 
