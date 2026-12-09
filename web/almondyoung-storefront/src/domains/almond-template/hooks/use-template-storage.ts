@@ -357,8 +357,10 @@ export function useTemplateStorage({
   }, [design, dirty, drafting, key])
   const flushDraft = async ({ force = false }: { force?: boolean } = {}) => {
     const current = draftState.current
+    // 강제로 쓰라고 했는데 아직 불러오는 중이면 아무것도 쓰지 못한 것이다
+    if (!current.drafting && force) return false
     // 쓸 것이 없으면 이미 남은 임시본이 최신이므로 성공으로 본다
-    if (!current.drafting || (!current.dirty && !force)) return true
+    if (!current.drafting || !(current.dirty || force)) return true
 
     return writeDraft(current.key, latest.current)
   }

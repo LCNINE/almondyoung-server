@@ -517,6 +517,19 @@ describe("useTemplateStorage 임시본", () => {
     expect(writeDraft).toHaveBeenCalledTimes(1)
   })
 
+  it("불러오는 중에 force 로 쓰면 아무것도 쓰지 못했으니 false 를 돌려준다", async () => {
+    await mount({ mode: "customer", templateId: "t1" })
+    await flush()
+
+    let result: boolean | undefined
+    await act(async () => {
+      result = await storage.flushDraft({ force: true })
+    })
+
+    expect(result).toBe(false)
+    expect(writeDraft).not.toHaveBeenCalled()
+  })
+
   describe("처음 불러오기 실패", () => {
     it("시안 본문을 못 불러오면 loadFailed 가 되고 안내는 띄우지 않는다", async () => {
       vi.mocked(getAlmondTemplate).mockRejectedValueOnce(new Error("network"))
