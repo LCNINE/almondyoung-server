@@ -3,7 +3,8 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { HyosungCashReceiptManager } from './hyosung-cash-receipt.manager';
 import { cashReceipts, charges, cmsMembers, cmsWithdrawals, paymentIntents, refunds } from '../../schema';
 import { CmsApiResult, HyosungCashReceipt } from '../../cms/cms-api.client';
-import { ConflictError, UpstreamUnavailableError } from '@app/shared';
+import { BadGatewayException, ConflictException, HttpException } from '@nestjs/common';
+import { CashReceiptsAdminController } from '../../admin/cash-receipts-admin.controller';
 
 const WITHDRAWAL_ID = '44444444-4444-4444-8444-444444444444';
 const CHARGE_ID = '22222222-2222-4222-8222-222222222222';
@@ -189,12 +190,25 @@ function makeContext(
     })),
     update: jest.fn().mockImplementation(() => ({
       set: (vals: Record<string, unknown>) => ({
-        where: () => {
-          updates.push(vals);
-          if (locked) Object.assign(locked, vals);
+        where: (cond: SQL | undefined) => ({
+          then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => {
+            updates.push(vals);
+            if (locked) Object.assign(locked, vals);
 
-          return Promise.resolve();
-        },
+            return Promise.resolve(undefined).then(resolve, reject);
+          },
+          // 보내기 전 차지: 그 id 의 PENDING 행이고 그 행을 대신하는 행이 없을 때만 돌려준다
+          returning: () => {
+            const params = cond ? dialect.sqlToQuery(cond).params : [];
+            const row = receipts.find((r) => params.includes(r.id));
+            const replaced = receipts.some((r) => row && r.replacesReceiptId === row.id);
+            if (!row || row.status !== 'PENDING' || replaced) return Promise.resolve([]);
+
+            Object.assign(row, vals);
+
+            return Promise.resolve([{ id: row.id }]);
+          },
+        }),
       }),
     })),
   };
@@ -1240,7 +1254,7 @@ describe('HyosungCashReceiptManager', () => {
         receipts: [pendingRow({ attentionReason: 'OUTCOME_UNKNOWN', attentionAt: flagged })],
       });
 
-      await expect(manager.retry('33333333-3333-4333-8333-333333333333')).rejects.toBeInstanceOf(ConflictError);
+      await expect(manager.retry('33333333-3333-4333-8333-333333333333')).rejects.toBeInstanceOf(ConflictException);
 
       expect(cms.getCashReceipt).not.toHaveBeenCalled();
       expect(updates).toEqual([]);
@@ -1251,7 +1265,7 @@ describe('HyosungCashReceiptManager', () => {
         receipts: [issuedRow({ status: 'CANCELED', attentionReason: 'REISSUE_PENDING', attentionAt: flagged })],
       });
 
-      await expect(manager.retry('33333333-3333-4333-8333-333333333333')).rejects.toBeInstanceOf(ConflictError);
+      await expect(manager.retry('33333333-3333-4333-8333-333333333333')).rejects.toBeInstanceOf(ConflictException);
       expect(cms.getCashReceipt).not.toHaveBeenCalled();
     });
 
@@ -1261,18 +1275,52 @@ describe('HyosungCashReceiptManager', () => {
       });
       cms.getCashReceipt.mockResolvedValue(unavailable);
 
-      await expect(manager.retry('33333333-3333-4333-8333-333333333333')).rejects.toBeInstanceOf(
-        UpstreamUnavailableError,
-      );
+      await expect(manager.retry('33333333-3333-4333-8333-333333333333')).rejects.toBeInstanceOf(BadGatewayException);
 
       expect(updates).toEqual([]);
       expect(receipts[0].attentionReason).toBe('CANCEL_REJECTED');
     });
 
+    it('the admin route answers 409, 502 and 404 rather than 500', async () => {
+      const statusOf = async (receipt: ReceiptRow, lookup: CmsResult, id = receipt.id) => {
+        const { manager, cms } = makeContext({ receipts: [receipt] });
+        cms.getCashReceipt.mockResolvedValue(lookup);
+        const controller = new CashReceiptsAdminController({
+          retryHyosungReceipt: (receiptId: string) => manager.retry(receiptId),
+        } as never);
+        const error: unknown = await controller.retry(id).catch((e: unknown) => e);
+
+        return error instanceof HttpException ? error.getStatus() : error;
+      };
+
+      expect(await statusOf(pendingRow({ attentionReason: 'OUTCOME_UNKNOWN', attentionAt: flagged }), notFound)).toBe(
+        409,
+      );
+      expect(await statusOf(issuedRow({ attentionReason: 'CANCEL_REJECTED', attentionAt: flagged }), unavailable)).toBe(
+        502,
+      );
+      expect(await statusOf(issuedRow({ attentionAt: flagged }), notFound, 'missing')).toBe(404);
+    });
+
+    it('a stale resend is not sent once the row has been replaced', async () => {
+      const failed = pendingRow({ status: 'FAILED', attentionReason: null });
+      const stale = pendingRow();
+      const { manager, cms } = makeContext({
+        receipts: [
+          failed,
+          { ...pendingRow({ id: 'replacement', providerReceiptId: 'B' }), replacesReceiptId: failed.id },
+        ],
+      });
+
+      await (manager as unknown as { resolveOne(row: unknown): Promise<unknown> }).resolveOne(stale);
+
+      expect(cms.issueCashReceipt).not.toHaveBeenCalled();
+    });
+
     it('retry on a row without a flag is 409', async () => {
       const { manager } = makeContext({ receipts: [issuedRow({ attentionAt: null })] });
 
-      await expect(manager.retry('33333333-3333-4333-8333-333333333333')).rejects.toBeInstanceOf(ConflictError);
+      await expect(manager.retry('33333333-3333-4333-8333-333333333333')).rejects.toBeInstanceOf(ConflictException);
     });
   });
 

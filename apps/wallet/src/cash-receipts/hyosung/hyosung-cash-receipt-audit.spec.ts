@@ -36,6 +36,10 @@ describe('auditReceipts', () => {
     ]);
   });
 
+  it('does not flag a receipt only Hyosung has once Hyosung shows it canceled', () => {
+    expect(auditReceipts([], [hy('R9', '취소 완료', 4990)], t)).toEqual([]);
+  });
+
   it('flags a live receipt whose amount is not the target', () => {
     expect(auditReceipts([issuedRow('R1', 4990)], [hy('R1', '발급 완료', 4990)], new Map([['charge1', 898]]))).toEqual([
       { receiptId: 'row1', providerReceiptId: 'R1', reason: 'AMOUNT_MISMATCH' },

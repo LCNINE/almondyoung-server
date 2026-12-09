@@ -65,7 +65,8 @@ export function auditReceipts(
     const providerReceiptId = hyosung.cashReceiptId;
     const row = byProviderId.get(providerReceiptId);
     if (!row) {
-      add({ receiptId: null, providerReceiptId, reason: 'ONLY_AT_HYOSUNG' });
+      // 효성에서 취소된 영수증은 살아 있는 것이 아니라 맞출 것이 없다
+      if (hyosung.status !== HYOSUNG_CANCELED) add({ receiptId: null, providerReceiptId, reason: 'ONLY_AT_HYOSUNG' });
       continue;
     }
 
