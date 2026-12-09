@@ -760,10 +760,19 @@ export class HyosungCashReceiptManager {
       return;
     }
 
-    if (row.status === 'CANCELED') return;
-
     // 효성에서 취소됐어도 받은 돈이 남아 있으면 남은 금액으로 다시 발급해야 한다 — 맞추기·크론이 이 표시로 집는다
     const reissue = await this.reissueNeededAfterCancel(tx, row);
+    if (row.status === 'CANCELED') {
+      if (reissue) {
+        await tx
+          .update(cashReceipts)
+          .set({ attentionReason: REISSUE_PENDING, attentionAt: now, updatedAt: now })
+          .where(eq(cashReceipts.id, row.id));
+      }
+
+      return;
+    }
+
     await tx
       .update(cashReceipts)
       .set({
@@ -781,6 +790,13 @@ export class HyosungCashReceiptManager {
   private async reissueNeededAfterCancel(tx: TxFor<WalletSchema>, row: ReceiptRow): Promise<boolean> {
     const [charge] = await tx.select().from(charges).where(eq(charges.id, row.chargeId)).limit(1);
     if (!charge) return false;
+
+    const [replacement] = await tx
+      .select({ id: cashReceipts.id })
+      .from(cashReceipts)
+      .where(eq(cashReceipts.replacesReceiptId, row.id))
+      .limit(1);
+    if (replacement) return false;
 
     const legIds = await legChargeIds(tx, charge);
     const [otherLive] = await tx

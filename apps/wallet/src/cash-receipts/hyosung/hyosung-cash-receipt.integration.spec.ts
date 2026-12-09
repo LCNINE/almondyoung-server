@@ -621,6 +621,55 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
       expect(await auditResolvedAt(live.providerReceiptId)).not.toBeNull();
     });
 
+    async function pendingFoundCanceled(): Promise<{ intentId: string; id: string }> {
+      const w = await withdrawal();
+      await refund(w.intentId, w.chargeId, 3000);
+      const a = await flagged(w.intentId, w.chargeId, { status: 'PENDING', reason: null });
+      hyosung.set(a.providerReceiptId, { cashReceiptId: a.providerReceiptId, status: '취소 완료', totalAmount: 10000 });
+
+      await admin.resolvePending();
+      expect(await rowsOf(w.intentId)).toEqual([
+        expect.objectContaining({ id: a.id, status: 'CANCELED', attention_reason: 'STATUS_MISMATCH' }),
+      ]);
+
+      return { intentId: w.intentId, id: a.id };
+    }
+
+    it('retry on a pending receipt found canceled reissues the amount still owed', async () => {
+      const { intentId, id } = await pendingFoundCanceled();
+
+      await admin.retry(id);
+
+      const rows = await rowsOf(intentId);
+      expect(rows.map((r) => [r.status, r.amount, r.attention_reason])).toEqual([
+        ['CANCELED', 10000, null],
+        ['ISSUED', 7000, null],
+      ]);
+      expect(rows[1].replaces_receipt_id).toBe(id);
+    });
+
+    it('retry on a pending receipt found canceled leaves REISSUE_PENDING while the switch is off', async () => {
+      const { intentId, id } = await pendingFoundCanceled();
+      process.env.HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED = 'false';
+      try {
+        await admin.retry(id);
+      } finally {
+        process.env.HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED = 'true';
+      }
+
+      expect(await rowsOf(intentId)).toEqual([
+        expect.objectContaining({ id, status: 'CANCELED', attention_reason: 'REISSUE_PENDING' }),
+      ]);
+
+      await admin.reconcileFlagged();
+
+      const rows = await rowsOf(intentId);
+      expect(rows.map((r) => [r.status, r.amount, r.attention_reason])).toEqual([
+        ['CANCELED', 10000, null],
+        ['ISSUED', 7000, null],
+      ]);
+    });
+
     it('a stale resolver does not resend an id the admin already replaced', async () => {
       const w = await withdrawal();
       const a = await flagged(w.intentId, w.chargeId, { status: 'PENDING', reason: null });
