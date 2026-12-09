@@ -129,7 +129,7 @@ export const SCREEN_ACCESS: Readonly<Record<string, ScreenAccess>> = {
 
   // CS
   '/cs': any('order.order.read'),
-  '/cs/management': any('cs.inquiry.read'),
+  '/cs/management': any('order.order.read'),
   '/cs/return-exchange': any('order.claim.read'),
   '/cs/reviews': any('cs.review.read'),
   '/cs/purchase-satisfaction': any('cs.satisfaction.read'),

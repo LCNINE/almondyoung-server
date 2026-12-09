@@ -9,10 +9,15 @@ import {
   within,
 } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import userEvent from '@testing-library/user-event';
 import CsOrderLookup, { CsOrderSearch } from './index';
+import { CsSearchStateProvider } from './search-state';
+import { guardedNavigate } from '@/lib/navigation-guard';
 
 const mockGetSalesOrders = jest.fn<Promise<unknown>, unknown[]>();
 const mockGetSalesOrder = jest.fn<Promise<unknown>, unknown[]>();
+const mockPush = jest.fn();
+const mockReplace = jest.fn();
 let mockSearchParams = '';
 
 jest.mock('@/lib/api/domains', () => ({
@@ -25,6 +30,7 @@ jest.mock('@/lib/api/domains', () => ({
 }));
 jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(mockSearchParams),
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
 }));
 jest.mock('@/components/auth/can', () => ({
   CanOpen: ({ children }: { children: React.ReactNode }) => children,
@@ -33,6 +39,36 @@ jest.mock('@/components/auth/can', () => ({
 jest.mock('./read-only-contact-log', () => ({
   ReadOnlyContactLog: ({ salesOrderId }: { salesOrderId: string }) => (
     <div aria-label="읽기 전용 연락 기록" data-order-id={salesOrderId} />
+  ),
+}));
+jest.mock('@/features/order/stall-board/cs/contact-log', () => ({
+  ContactLog: ({
+    draft,
+    onDraft,
+  }: {
+    draft: { body: string };
+    onDraft: (draft: unknown) => void;
+  }) => (
+    <input
+      aria-label="테스트 연락 초안"
+      value={draft.body}
+      onChange={(event) => onDraft({ ...draft, body: event.target.value })}
+    />
+  ),
+}));
+jest.mock('@/features/order/stall-board/cs/memo-editor', () => ({
+  MemoEditor: ({
+    draft,
+    onDraft,
+  }: {
+    draft: { text: string; base: string } | null;
+    onDraft: (draft: unknown) => void;
+  }) => (
+    <input
+      aria-label="테스트 메모 초안"
+      value={draft?.text ?? ''}
+      onChange={(event) => onDraft({ text: event.target.value, base: '' })}
+    />
   ),
 }));
 jest.mock('@/lib/services/products', () => ({
@@ -45,34 +81,46 @@ jest.mock('./order-fulfillment-section', () => ({
   OrderFulfillmentSection: () => null,
 }));
 
-function showSearch() {
+function showSearch(management = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
     <QueryClientProvider client={client}>
-      <CsOrderSearch />
+      <CsOrderSearch management={management} />
     </QueryClientProvider>
   );
 }
 
+beforeAll(() => {
+  Object.defineProperty(globalThis.crypto, 'randomUUID', {
+    configurable: true,
+    value: () => '33333333-3333-4333-8333-333333333333',
+  });
+});
+
 beforeEach(() => {
   mockSearchParams = '';
+  mockPush.mockReset();
+  mockReplace.mockReset();
   mockGetSalesOrders.mockReset();
   mockGetSalesOrder.mockReset();
   mockGetSalesOrders.mockResolvedValue({
     data: [
       {
         id: 'so-1',
-        displayOrderNo: '20261127-1001',
+        displayOrderNo: '1001',
         channelOrderId: 'order_123',
         salesChannel: 'medusa',
         customerName: '주문자',
         customerPhone: '010-0000-1234',
-        shippingAddress: JSON.stringify({
+        orderDate: '2026-11-27T03:00:00.000Z',
+        status: 'confirmed',
+        lines: [{ id: 'line-1', productName: '대표 상품', quantity: 2 }],
+        shippingAddress: {
           recipientName: '받는분',
           phone: '010-1111-2222',
-        }),
+        },
       },
     ],
     total: 1,
@@ -113,13 +161,206 @@ it.each([
   expect(link.textContent).toContain('아몬드영 (자사몰)');
 });
 
+it('CS 관리에서는 과거 주문번호를 기간 제한 없이 찾는다', async () => {
+  showSearch(true);
+
+  expect(
+    (screen.getByLabelText('주문일 시작 (선택)') as HTMLInputElement).value
+  ).toBe('');
+  expect(
+    (screen.getByLabelText('주문일 끝 (선택)') as HTMLInputElement).value
+  ).toBe('');
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '20261127-1001' },
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() => {
+    expect(mockGetSalesOrders).toHaveBeenCalledWith({
+      keyword: '20261127-1001',
+      keywordType: 'all',
+      limit: 20,
+      offset: 0,
+    });
+  });
+
+  const link = await screen.findByRole('link', { name: /20261127-1001/ });
+  expect(link.getAttribute('href')).toBe(
+    '/cs/management?orderId=so-1&orderNo=20261127-1001'
+  );
+  expect(link.textContent).toContain('확정');
+  expect(link.textContent).toContain('대표 상품 · 1종 / 2개');
+});
+
+it('선택 주문의 상품 힌트를 결과 목록에서도 유지하고 강조한다', async () => {
+  mockSearchParams = 'orderId=so-1&lineId=line-1';
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '20261127-1001' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  const link = await screen.findByRole('link', { name: /20261127-1001/ });
+  expect(link.getAttribute('aria-current')).toBe('true');
+  expect(link.getAttribute('href')).toContain('&lineId=line-1');
+});
+
+it('CS 관리의 짧은 광범위 검색은 날짜 범위 없이 실행하지 않는다', async () => {
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '상' },
+  });
+  expect(screen.getByText(/1글자 검색은 지원하지 않습니다/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+  expect(screen.getByRole('alert').textContent).toContain(
+    '1글자는 검색할 수 없습니다'
+  );
+  expect(document.activeElement).toBe(screen.getByLabelText('검색어'));
+  expect(mockGetSalesOrders).not.toHaveBeenCalled();
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '상품' },
+  });
+  fireEvent.change(screen.getByLabelText('주문일 시작 (선택)'), {
+    target: { value: '2026-12-01' },
+  });
+  fireEvent.change(screen.getByLabelText('주문일 끝 (선택)'), {
+    target: { value: '2026-12-09' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() =>
+    expect(mockGetSalesOrders).toHaveBeenCalledWith(
+      expect.objectContaining({
+        keyword: '상품',
+        startDate: '2026-12-01',
+        endDate: '2026-12-09',
+      })
+    )
+  );
+});
+
+it('CS 내부 주문 이동 뒤에도 검색 결과와 입력을 메모리에 유지한다', async () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = (show: boolean) => (
+    <QueryClientProvider client={queryClient}>
+      <CsSearchStateProvider>
+        {show ? <CsOrderSearch management /> : <div>선택 주문</div>}
+      </CsSearchStateProvider>
+    </QueryClientProvider>
+  );
+  const rendered = render(view(true));
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '20261127-1001' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+  await screen.findByRole('link', { name: /20261127-1001/ });
+
+  rendered.rerender(view(false));
+  rendered.rerender(view(true));
+
+  expect((screen.getByLabelText('검색어') as HTMLInputElement).value).toBe(
+    '20261127-1001'
+  );
+  expect(screen.getByRole('link', { name: /20261127-1001/ })).toBeTruthy();
+});
+
+it('CS 관리에서 오늘 범위를 직접 선택하면 날짜 검색을 적용한다', async () => {
+  showSearch(true);
+
+  fireEvent.click(screen.getByRole('button', { name: '오늘' }));
+  const start = screen.getByLabelText('주문일 시작 (선택)') as HTMLInputElement;
+  const end = screen.getByLabelText('주문일 끝 (선택)') as HTMLInputElement;
+  expect(start.value).toBeTruthy();
+  expect(end.value).toBe(start.value);
+
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() => {
+    expect(mockGetSalesOrders).toHaveBeenCalledWith({
+      keyword: undefined,
+      keywordType: undefined,
+      startDate: start.value,
+      endDate: end.value,
+      limit: 20,
+      offset: 0,
+    });
+  });
+});
+
+it('날짜만 넓게 검색하거나 역순 날짜를 넣으면 끝 날짜의 수정 경로를 알린다', () => {
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('주문일 시작 (선택)'), {
+    target: { value: '2020-01-01' },
+  });
+  fireEvent.change(screen.getByLabelText('주문일 끝 (선택)'), {
+    target: { value: '2026-12-09' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  expect(screen.getByRole('alert').textContent).toContain('31일 이내');
+  expect(document.activeElement).toBe(
+    screen.getByLabelText('주문일 끝 (선택)')
+  );
+  expect(mockGetSalesOrders).not.toHaveBeenCalled();
+
+  fireEvent.change(screen.getByLabelText('주문일 시작 (선택)'), {
+    target: { value: '2026-12-09' },
+  });
+  fireEvent.change(screen.getByLabelText('주문일 끝 (선택)'), {
+    target: { value: '2026-12-01' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  expect(screen.getByRole('alert').textContent).toContain(
+    '시작보다 빠를 수 없습니다'
+  );
+  expect(document.activeElement).toBe(
+    screen.getByLabelText('주문일 끝 (선택)')
+  );
+  expect(mockGetSalesOrders).not.toHaveBeenCalled();
+});
+
+it('CS 관리의 판매처 조건을 실제 주문 조회에 전달한다', async () => {
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('판매처'), {
+    target: { value: 'naver' },
+  });
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '20261127-1001' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() => {
+    expect(mockGetSalesOrders).toHaveBeenCalledWith({
+      keyword: '20261127-1001',
+      keywordType: 'all',
+      channels: ['naver'],
+      limit: 20,
+      offset: 0,
+    });
+  });
+});
+
 it('빈 검색어는 보내지 않고 조회 실패를 다시 시도할 수 있다', async () => {
   mockGetSalesOrders.mockRejectedValueOnce(new Error('offline'));
   showSearch();
 
-  expect(
-    screen.getByRole('button', { name: '찾기' }).hasAttribute('disabled')
-  ).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+  expect(screen.getByRole('alert').textContent).toContain(
+    '검색어를 입력해 주세요'
+  );
+  expect(document.activeElement).toBe(screen.getByLabelText('검색어'));
+  expect(mockGetSalesOrders).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText('검색어'), {
     target: { value: 'A-1' },
   });
@@ -198,9 +439,7 @@ it('CS 상세에서 주문내역의 조건부 조치와 반품 진행 내역으�
       .getAttribute('href')
   ).toBe('/cs/return-exchange?q=order_123');
   expect(
-    screen.getByText(
-      '취소·메모·반품 접수는 주문 상태와 권한에 따라 표시됩니다.'
-    )
+    screen.getByText(/취소·메모·반품 접수는 주문 상태와 권한에 따라 표시됩니다/)
   ).toBeTruthy();
   expect(screen.queryByText('내부 주문 ID')).toBeNull();
 
@@ -216,6 +455,82 @@ it('CS 상세에서 주문내역의 조건부 조치와 반품 진행 내역으�
     await search.findByRole('link', { name: /20261127-1001/ })
   ).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'CS 주문조회' })).toBeTruthy();
+});
+
+it.each([
+  [
+    'JSON 문자열',
+    '{"recipientName":"RAW_RECIPIENT_SENTINEL","roadAddress":"RAW_ADDRESS_SENTINEL"}',
+  ],
+  ['그냥 문자열', 'RAW_ADDRESS_SENTINEL'],
+])(
+  '배송지가 %s이면 내부 원문을 화면에 표시하지 않는다',
+  async (_label, shippingAddress) => {
+    mockSearchParams = 'orderId=so-1';
+    mockGetSalesOrder.mockResolvedValue({
+      id: 'so-1',
+      displayOrderNo: '1001',
+      channelOrderId: 'order_123',
+      salesChannel: 'medusa',
+      status: 'confirmed',
+      customerName: 'MASKED_CUSTOMER',
+      shippingAddress,
+      lines: [],
+      fulfillmentOrder: null,
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <CsOrderLookup management />
+      </QueryClientProvider>
+    );
+
+    await screen.findByRole('heading', { name: '선택 주문' });
+    expect(
+      (await screen.findAllByText('MASKED_CUSTOMER')).length
+    ).toBeGreaterThan(0);
+    expect(screen.getByText('배송지 형식 확인 필요')).toBeTruthy();
+    expect(view.container.textContent).not.toContain('RAW_RECIPIENT_SENTINEL');
+    expect(view.container.textContent).not.toContain('RAW_ADDRESS_SENTINEL');
+  }
+);
+
+it('마스킹된 객체 배송지는 정상적으로 표시한다', async () => {
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockResolvedValue({
+    id: 'so-1',
+    displayOrderNo: '1001',
+    channelOrderId: 'order_123',
+    salesChannel: 'medusa',
+    status: 'confirmed',
+    shippingAddress: {
+      recipientName: 'MASKED_RECIPIENT',
+      roadAddress: 'MASKED_ADDRESS',
+      recipient: 'RAW_RECIPIENT_SENTINEL',
+      address: 'RAW_ADDRESS_SENTINEL',
+      customsCode: 'RAW_CODE_SENTINEL',
+    },
+    lines: [],
+    fulfillmentOrder: null,
+  });
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup management />
+    </QueryClientProvider>
+  );
+
+  expect(await screen.findByText('MASKED_RECIPIENT')).toBeTruthy();
+  expect(screen.getByText('MASKED_ADDRESS')).toBeTruthy();
+  expect(screen.queryByText('RAW_RECIPIENT_SENTINEL')).toBeNull();
+  expect(screen.queryByText('RAW_ADDRESS_SENTINEL')).toBeNull();
+  expect(screen.queryByText('RAW_CODE_SENTINEL')).toBeNull();
 });
 
 it('다른 주문을 열면 읽기 전용 연락 기록과 메모가 그 주문 것으로 바뀐다', async () => {
@@ -278,6 +593,143 @@ it('다른 주문을 열면 읽기 전용 연락 기록과 메모가 그 주문 
   expect(screen.queryByText('so-2 메모')).toBeNull();
 });
 
+it('관리 초안은 주문 A→B→A와 같은 주문의 상품 전환에 남고 화면 이탈을 확인한다', async () => {
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockImplementation(async (id) => ({
+    id,
+    displayOrderNo: String(id),
+    channelOrderId: String(id),
+    salesChannel: 'medusa',
+    status: 'confirmed',
+    shippingAddress: '{}',
+    lines: [{ id: 'line-a', productName: '상품', quantity: 1 }],
+    fulfillmentOrder: null,
+  }));
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const show = () => (
+    <QueryClientProvider client={client}>
+      <CsOrderLookup management />
+    </QueryClientProvider>
+  );
+  const view = render(show());
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+
+  await screen.findByLabelText('테스트 연락 초안');
+  fireEvent.change(screen.getByLabelText('테스트 연락 초안'), {
+    target: { value: '저장 전 연락' },
+  });
+  fireEvent.change(screen.getByLabelText('테스트 메모 초안'), {
+    target: { value: '저장 전 메모' },
+  });
+
+  mockSearchParams = 'orderId=so-1&lineId=line-a';
+  view.rerender(show());
+  expect(
+    (screen.getByLabelText('테스트 연락 초안') as HTMLInputElement).value
+  ).toBe('저장 전 연락');
+  expect(confirm).not.toHaveBeenCalled();
+
+  mockSearchParams = 'orderId=so-2';
+  view.rerender(show());
+  await waitFor(() => {
+    expect(
+      (screen.getByLabelText('테스트 연락 초안') as HTMLInputElement).value
+    ).toBe('');
+  });
+  expect(confirm).not.toHaveBeenCalled();
+
+  mockSearchParams = 'orderId=so-1';
+  view.rerender(show());
+  await waitFor(() => {
+    expect(
+      (screen.getByLabelText('테스트 연락 초안') as HTMLInputElement).value
+    ).toBe('저장 전 연락');
+  });
+  expect(
+    (screen.getByLabelText('테스트 메모 초안') as HTMLInputElement).value
+  ).toBe('저장 전 메모');
+
+  const unload = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(unload);
+  expect(unload.defaultPrevented).toBe(true);
+
+  const go = jest.fn();
+  guardedNavigate(go);
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(go).not.toHaveBeenCalled();
+
+  confirm.mockRestore();
+  view.unmount();
+});
+
+it('관리 주문 B에서 뒤로 A로 가면 초안을 보존하고 작업대 밖으로 나갈 때만 묻는다', async () => {
+  window.history.replaceState({}, '', '/order/history');
+  window.history.pushState({}, '', '/cs/management?orderId=so-1');
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockImplementation(async (id) => ({
+    id,
+    displayOrderNo: String(id),
+    channelOrderId: String(id),
+    salesChannel: 'medusa',
+    status: 'confirmed',
+    shippingAddress: '{}',
+    lines: [],
+    fulfillmentOrder: null,
+  }));
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const show = () => (
+    <QueryClientProvider client={client}>
+      <CsOrderLookup management />
+    </QueryClientProvider>
+  );
+  const view = render(show());
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+
+  await screen.findByLabelText('테스트 연락 초안');
+  fireEvent.change(screen.getByLabelText('테스트 연락 초안'), {
+    target: { value: 'A의 미저장 연락' },
+  });
+  expect(window.history.state?.timeSaleGuard).toBe(true);
+
+  window.history.pushState({}, '', '/cs/management?orderId=so-2');
+  mockSearchParams = 'orderId=so-2';
+  view.rerender(show());
+  await waitFor(() => {
+    expect(
+      (screen.getByLabelText('테스트 연락 초안') as HTMLInputElement).value
+    ).toBe('');
+  });
+
+  window.history.back();
+  await waitFor(() => {
+    expect(window.location.search).toBe('?orderId=so-1');
+  });
+  expect(window.history.state?.timeSaleGuard).toBe(true);
+  mockSearchParams = 'orderId=so-1';
+  view.rerender(show());
+  expect(
+    (screen.getByLabelText('테스트 연락 초안') as HTMLInputElement).value
+  ).toBe('A의 미저장 연락');
+  expect(confirm).not.toHaveBeenCalled();
+
+  window.history.back();
+  await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+  expect(window.history.state?.timeSaleGuard).toBe(true);
+  expect(
+    (screen.getByLabelText('테스트 연락 초안') as HTMLInputElement).value
+  ).toBe('A의 미저장 연락');
+
+  confirm.mockRestore();
+  view.unmount();
+  window.history.replaceState({}, '', '/');
+});
+
 it('같은 상품의 두 줄 중 URL의 실제 라인 ID 한 줄만 강조한다', async () => {
   mockSearchParams = 'orderId=so-1&lineId=line-b';
   mockGetSalesOrder.mockResolvedValue({
@@ -321,6 +773,19 @@ it('같은 상품의 두 줄 중 URL의 실제 라인 ID 한 줄만 강조한다
 
   expect(selected).toHaveLength(1);
   expect(selected[0].textContent).toContain('2');
+
+  const scroll = jest.fn();
+  Object.defineProperty(selected[0], 'scrollIntoView', { value: scroll });
+  const jump = screen.getByRole('button', { name: '선택 상품으로 이동' });
+
+  fireEvent.click(jump);
+  expect(scroll).toHaveBeenCalledWith({ block: 'center' });
+  expect(document.activeElement).toBe(selected[0]);
+
+  jump.focus();
+  await userEvent.keyboard('{Enter}');
+  expect(scroll).toHaveBeenCalledTimes(2);
+  expect(document.activeElement).toBe(selected[0]);
 });
 
 it('다른 주문의 라인 ID는 고르지 않고 내부 ID도 오류 화면에 보이지 않는다', async () => {

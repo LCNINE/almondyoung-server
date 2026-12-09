@@ -1,0 +1,59 @@
+name: Admin CS synthetic visual
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/admin-cs-visual.yml'
+      - 'apps/admin-web/e2e/cs-workbench/**'
+      - 'apps/admin-web/src/app/(admin)/cs/**'
+      - 'apps/admin-web/src/features/cs/**'
+      - 'apps/admin-web/src/features/order/stall-board/cs/**'
+      - 'apps/admin-web/src/features/order/history/**'
+      - 'apps/admin-web/src/components/layout/header.tsx'
+      - 'apps/admin-web/src/components/layout/header-search.tsx'
+      - 'apps/admin-web/src/lib/auth/screen-access.ts'
+      - 'apps/admin-web/src/lib/pii/pii-screens.ts'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: admin-cs-visual-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  synthetic-visual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install root dependencies from lockfile
+        run: npm ci
+
+      - name: Install AdminWeb dependencies from lockfile
+        run: npm ci --prefix apps/admin-web
+
+      - name: Install Chromium and Linux dependencies
+        run: npx --no-install playwright-core install --with-deps chromium
+
+      - name: Render synthetic CS workbench
+        timeout-minutes: 8
+        run: node apps/admin-web/e2e/cs-workbench/run.mjs
+
+      - name: Upload synthetic screenshots and measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-cs-synthetic-visual
+          path: |
+            ${{ runner.temp }}/admin-cs-visual/cs-*.png
+            ${{ runner.temp }}/admin-cs-visual/cs-*.json
+          if-no-files-found: ignore
+          retention-days: 1

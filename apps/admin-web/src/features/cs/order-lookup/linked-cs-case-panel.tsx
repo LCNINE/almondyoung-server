@@ -48,7 +48,7 @@ export function LinkedCsCasePanel({
               key={id}
               type="button"
               aria-pressed={activeId === id}
-              className="rounded-md border border-gray-300 px-3 py-1 text-sm aria-pressed:border-primary"
+              className="rounded-md border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 aria-pressed:border-primary"
               onClick={() => setSelectedId(id)}
             >
               CS 건 {index + 1}
@@ -65,7 +65,7 @@ export function LinkedCsCasePanel({
           CS 건을 읽지 못했습니다.
           <button
             type="button"
-            className="ml-2 underline"
+            className="ml-2 underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             onClick={() => void detail.refetch()}
           >
             다시 시도
@@ -74,7 +74,7 @@ export function LinkedCsCasePanel({
       )}
       {activeId && detail.data && detail.data.id === activeId && (
         <div className="mt-3 rounded-md bg-gray-50 p-3 text-sm">
-          <p className="font-medium">{detail.data.subject}</p>
+          <p className="break-words font-medium">{detail.data.subject}</p>
           <p className="mt-1 text-gray-600">
             상태: {statusLabel[detail.data.status]}
           </p>

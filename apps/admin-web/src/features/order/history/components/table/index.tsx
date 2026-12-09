@@ -7,6 +7,7 @@ import {
 } from '../../hooks/use-order-bank-refunds';
 import { isPendingBankRefund } from '@/features/payments/components/refund-table/bank-refund';
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
 import { Settings } from 'lucide-react';
 import {
@@ -28,6 +29,7 @@ import { toast } from 'sonner';
 import { useOrderHistoryFilter } from '../../contexts/filter.context';
 import { buildQuery, PAGE_SIZE } from '../../utils/build-query';
 import { optionTextOf } from '../../utils/option-text';
+import { csManagementLink } from '../../utils/cs-management-link';
 import { csLinesOf } from '../../utils/cs-lines';
 import { useSalesOrderRows } from '../../hooks/use-order-rows';
 import type { OrderLineRow } from '../../hooks/use-order-rows';
@@ -359,36 +361,42 @@ export default function OrderTable() {
         key: 'orderNo',
         label: '주문번호\n연락처',
         width: '114px',
-        render: (_, r) => (
-          <>
-            {/* TODO: CS관리 페이지가 완성되면 셀메이트처럼 같은 탭에서 CS관리로 이동해 이 주문번호로 검색된 화면을 연다 */}
-            <button
-              type="button"
-              className={LIST_LINK}
-              onClick={() =>
-                window.open(
-                  `/cs?orderId=${encodeURIComponent(r.orderId)}&orderNo=${encodeURIComponent(r.orderNo)}`,
-                  '_blank'
-                )
-              }
-            >
-              {r.orderNo}
-            </button>
-            {r.phone &&
-              (canSms ? (
-                <button
-                  type="button"
-                  className={cn(LIST_LINK, 'mt-5')}
-                  title="문자전송"
-                  onClick={() => setBulk({ pick: 'sms', rows: [r] })}
-                >
-                  {r.phone}
-                </button>
-              ) : (
-                <div className="mt-5 text-[#1d4f91]">{r.phone}</div>
-              ))}
-          </>
-        ),
+        render: (_, r) => {
+          const csLink = csManagementLink(r.orderId, r.orderNo, r.lineId);
+
+          return (
+            <>
+              <Link
+                href={csLink.href}
+                title={
+                  csLink.hasLineTarget
+                    ? 'CS 작업대에서 해당 상품 보기'
+                    : 'CS 작업대에서 상품 선택'
+                }
+                aria-label={`${r.orderNo} CS 작업대 ${csLink.hasLineTarget ? '해당 상품 보기' : '상품 선택'}`}
+                className={cn(
+                  LIST_LINK,
+                  'focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2'
+                )}
+              >
+                {r.orderNo}
+              </Link>
+              {r.phone &&
+                (canSms ? (
+                  <button
+                    type="button"
+                    className={cn(LIST_LINK, 'mt-5')}
+                    title="문자전송"
+                    onClick={() => setBulk({ pick: 'sms', rows: [r] })}
+                  >
+                    {r.phone}
+                  </button>
+                ) : (
+                  <div className="mt-5 text-[#1d4f91]">{r.phone}</div>
+                ))}
+            </>
+          );
+        },
       },
       {
         key: 'productName',

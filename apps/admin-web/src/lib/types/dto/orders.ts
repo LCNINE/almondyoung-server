@@ -116,7 +116,8 @@ export interface SalesOrderDto {
   customerName: string | null;
   customerEmail: string | null;
   customerPhone: string | null;
-  shippingAddress: string; // json 값임
+  /** Core json 칼럼: 정상 객체 외에 레거시 JSON 스칼라 문자열도 응답 가능하다. */
+  shippingAddress: Record<string, unknown> | string | null;
   shippingAddressHash: string | null;
   totalAmount: number | null;
   shippingFee: number;

@@ -1,19 +1,17 @@
 import { Suspense } from 'react';
 import RouteGuard from '@/components/layout/route-guard';
-import CsOrderLookup from '@/features/cs/order-lookup';
+import CSManagementClient from './management/cs-management.client';
 
 // /cs?orderId=<판매주문 내부 ID>&orderNo=<채널 주문번호>
-// 주문 이력 목록의 주문번호 링크로 진입하는 CS 주문조회 페이지.
+// 기존 주문 이력 링크와 북마크도 같은 CS 작업대를 연다.
 export default function CsPage() {
   return (
     <RouteGuard screen="/cs">
-      <div className="flex w-full max-w-[1100px] flex-col gap-y-2 p-3">
-        <Suspense
-          fallback={<div className="p-4 text-sm text-gray-500">불러오는 중…</div>}
-        >
-          <CsOrderLookup />
-        </Suspense>
-      </div>
+      <Suspense
+        fallback={<div className="p-4 text-sm text-gray-500">불러오는 중…</div>}
+      >
+        <CSManagementClient />
+      </Suspense>
     </RouteGuard>
   );
 }

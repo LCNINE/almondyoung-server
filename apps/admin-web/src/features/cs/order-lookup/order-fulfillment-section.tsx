@@ -75,7 +75,7 @@ function FulfillmentShipments({
           <li key={s.id} className="flex flex-wrap items-center gap-2 text-xs">
             <Link
               href={fulfillmentDetailHref(fo.id, s.id)}
-              className="text-primary underline"
+              className="rounded text-primary underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               상자 <span className="font-mono">{s.id.slice(0, 8)}</span> ·{' '}
               {shipmentStatusLabel(s.status)} — 배송·송장 보기
@@ -171,7 +171,7 @@ export function OrderFulfillmentSection({
   return (
     <section className="rounded-md border border-gray-200 bg-white p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-gray-700">출고</h2>
+        <h3 className="text-sm font-semibold text-gray-700">출고</h3>
         <Button
           type="button"
           variant="outline"
@@ -202,7 +202,7 @@ export function OrderFulfillmentSection({
             <FoStatusBadge status={fulfillmentOrder.status} />
             <Link
               href={fulfillmentDetailHref(fulfillmentOrder.id)}
-              className="text-sm text-primary underline"
+              className="rounded text-sm text-primary underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               출고주문 상세
             </Link>

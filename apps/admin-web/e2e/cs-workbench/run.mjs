@@ -1,0 +1,437 @@
+/** Synthetic CS visual check. No live service, credential, or mutation is used. */
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const admin = path.resolve(here, '../..');
+const output = path.join(
+  process.env.RUNNER_TEMP || os.tmpdir(),
+  'admin-cs-visual'
+);
+const serverLog = path.join(output, 'next.log');
+const port = 4800;
+const base = `http://127.0.0.1:${port}`;
+const lineId = '11111111-1111-4111-8111-111111111111';
+const hiddenAddress = 'SYNTHETIC_ADDRESS_STRING_DO_NOT_SHOW';
+const widths = [1024, 1366, 1440];
+
+function knownShellIdWarning(message) {
+  return (
+    message.startsWith('A tree hydrated but some attributes') &&
+    message.includes('radix-_R_') &&
+    (message.includes('<HeaderSearch>') ||
+      message.includes('<DropdownMenuTrigger'))
+  );
+}
+
+const order = {
+  id: 'so-mock-1',
+  displayOrderNo: `1001${'X'.repeat(100)}`,
+  channelOrderId: 'MOCK-1001',
+  orderDate: '2026-12-09T00:00:00.000Z',
+  salesChannel: { id: 'mock-channel', type: 'medusa', name: 'medusa' },
+  status: 'confirmed',
+  customerName: `모의고객${'긴이름'.repeat(30)}`,
+  customerEmail: null,
+  customerPhone: `010${'9'.repeat(90)}`,
+  totalAmount: 1000,
+  shippingFee: 0,
+  shippingAddress: hiddenAddress,
+  lines: [
+    {
+      id: lineId,
+      productName: `모의 상품 ${'긴상품명'.repeat(30)}`,
+      quantity: 1,
+      variantId: null,
+    },
+  ],
+  fulfillmentOrder: null,
+  businessTimeline: [],
+};
+
+const permissions = {
+  roles: [{ name: 'mock', displayName: '모의 역할' }],
+  permissions: [
+    'order.order.read',
+    'order.order.edit',
+    'cs.inquiry.read',
+    'cs.inquiry.write',
+  ],
+  version: 'synthetic-1',
+  landingPath: null,
+};
+
+function assertNoLocalEnv() {
+  for (const name of [
+    '.env',
+    '.env.local',
+    '.env.development',
+    '.env.development.local',
+  ]) {
+    if (fs.existsSync(path.join(admin, name)))
+      throw new Error(`local env file present: ${name}`);
+  }
+}
+
+function serverEnvironment() {
+  return {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    NODE_ENV: 'development',
+    CI: 'true',
+    NEXT_TELEMETRY_DISABLED: '1',
+    NEXT_IGNORE_INCORRECT_LOCKFILE: '1',
+    NEXT_FONT_GOOGLE_MOCKED_RESPONSES: path.join(here, 'font-mock.cjs'),
+    NEXT_DIST_DIR: '.next-cs-visual',
+    BYPASS_AUTH: 'true',
+    ALMONDYOUNG_API_URL: 'http://core.invalid',
+    USER_SERVICE_URL: 'http://user.invalid',
+    WALLET_SERVICE_URL: 'http://wallet.invalid',
+    MEMBERSHIP_SERVICE_URL: 'http://membership.invalid',
+    OIDC_ISSUER_URL: 'http://user.invalid',
+    OAUTH_ISSUER_URL: 'http://user.invalid',
+    OIDC_AUTHORIZATION_URL: 'http://auth.invalid/oauth/authorize',
+    OIDC_CLIENT_ID: 'synthetic-client',
+    OIDC_CLIENT_SECRET: 'synthetic-not-a-secret',
+    OIDC_REDIRECT_URI: `${base}/auth/callback`,
+    OIDC_POST_LOGOUT_REDIRECT_URI: `${base}/`,
+    OAUTH_JWKS_URL: 'http://user.invalid/.well-known/jwks.json',
+  };
+}
+
+async function ready(server, errorState) {
+  const deadline = Date.now() + 120_000;
+  while (Date.now() < deadline) {
+    if (errorState.current) throw errorState.current;
+    if (server.exitCode !== null || server.signalCode !== null)
+      throw new Error(
+        `Next exited before ready: ${server.exitCode ?? server.signalCode}`
+      );
+    try {
+      const response = await fetch(`${base}/favicon.ico`, {
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (response.status === 200) return;
+    } catch {
+      // The port is not open yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+  throw new Error('Next did not serve the static favicon within 120 seconds');
+}
+
+async function stop(server) {
+  if (!server?.pid) return;
+  try {
+    process.kill(-server.pid, 'SIGTERM');
+  } catch {
+    return;
+  }
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
+  try {
+    process.kill(-server.pid, 'SIGKILL');
+  } catch {
+    // Process group already exited.
+  }
+}
+
+async function capture(browser, width) {
+  const granted = width !== 1440;
+  const context = await browser.newContext({
+    viewport: { width, height: 900 },
+  });
+  const page = await context.newPage();
+  const unexpected = [];
+  const consoleErrors = [];
+  let forbiddenWrites = 0;
+  const forbiddenWritePaths = [];
+
+  try {
+    page.on('pageerror', (error) =>
+      consoleErrors.push(String(error).slice(0, 4000))
+    );
+    page.on('console', (message) => {
+      if (message.type() === 'error')
+        consoleErrors.push(message.text().slice(0, 4000));
+    });
+    page.on('requestfailed', (request) => {
+      unexpected.push(`failed ${new URL(request.url()).pathname}`);
+    });
+    page.on('websocket', (socket) => {
+      const url = new URL(socket.url());
+      if (url.hostname !== '127.0.0.1' || url.port !== String(port))
+        unexpected.push('external websocket');
+    });
+
+    await page.route('**/*', async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (
+        url.origin === 'https://cdn.jsdelivr.net' &&
+        url.pathname ===
+          '/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css'
+      ) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'text/css',
+          body: '/* Synthetic local font fallback. */',
+        });
+      }
+      if (url.origin !== base) {
+        unexpected.push(`external ${url.origin}`);
+        return route.abort();
+      }
+      if (
+        url.pathname === '/__nextjs_original-stack-frames' &&
+        request.method() === 'POST'
+      ) {
+        // Next dev overlay asks for local source frames after a hydration warning.
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: '{}',
+        });
+      }
+      if (request.method() !== 'GET') {
+        forbiddenWrites += 1;
+        forbiddenWritePaths.push(
+          `${request.method()} ${url.pathname.slice(0, 160)}`
+        );
+        return route.abort();
+      }
+      if (!url.pathname.startsWith('/api/proxy/')) return route.continue();
+
+      const json = (body) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(body),
+        });
+      switch (url.pathname) {
+        case '/api/proxy/users/me/permissions':
+          return json({
+            success: true,
+            data: {
+              ...permissions,
+              permissions: granted
+                ? permissions.permissions
+                : ['order.order.read'],
+            },
+          });
+        case '/api/proxy/users/users/me':
+          return json({
+            success: true,
+            data: { id: 'mock-user', username: '모의 담당자' },
+          });
+        case '/api/proxy/api/sales-orders/so-mock-1':
+          return json(order);
+        case '/api/proxy/api/sales-orders':
+          return json({
+            data: [order],
+            total: 1,
+            page: 1,
+            limit: 20,
+            totalPages: 1,
+          });
+        case '/api/proxy/api/sales-orders/stats':
+          return json({
+            todayCount: 0,
+            outboundRequested: 0,
+            directShip: 0,
+            cannotShip: 0,
+            partialOutbound: 0,
+            waitingMatching: 0,
+            outboundComplete: 0,
+          });
+        case '/api/proxy/api/cs-cases':
+        case '/api/proxy/api/order-contacts/orders/so-mock-1':
+          return json([]);
+        default:
+          unexpected.push(`unmocked ${url.pathname}`);
+          return route.fulfill({
+            status: 404,
+            contentType: 'application/json',
+            body: '{}',
+          });
+      }
+    });
+
+    const permissionLoaded = page
+      .waitForResponse(
+        (response) => response.url().endsWith('/me/permissions'),
+        { timeout: 60_000 }
+      )
+      .then(
+        () => true,
+        () => false
+      );
+    const response = await page.goto(
+      `${base}/cs/management?orderId=so-mock-1&lineId=${lineId}`,
+      {
+        waitUntil: 'domcontentloaded',
+        timeout: 120_000,
+      }
+    );
+    if (response?.status() !== 200)
+      throw new Error(`CS route returned ${response?.status()} at ${width}px`);
+    if (!(await permissionLoaded))
+      throw new Error(`permissions were not loaded at ${width}px`);
+
+    const jump = page.getByRole('button', { name: '선택 상품으로 이동' });
+    await jump.waitFor({ timeout: 60_000 });
+    await jump.focus();
+    await page.keyboard.press('Enter');
+    const focusedRow = await page.evaluate(
+      () =>
+        document.activeElement ===
+        document.getElementById('cs-selected-order-line')
+    );
+    let contactJumpFocused = true;
+    if (width < 1280) {
+      await page.getByRole('button', { name: '상담 기록으로 이동' }).click();
+      contactJumpFocused = await page.evaluate(
+        () => document.activeElement?.id === 'cs-contact'
+      );
+    }
+
+    await page.getByRole('textbox', { name: '검색어' }).fill('MOCK-1001');
+    await page.getByRole('button', { name: '찾기' }).click();
+    await page.getByText('검색 결과 1건').waitFor({ timeout: 30_000 });
+
+    const metrics = await page.evaluate((sentinel) => {
+      const search = document.querySelector('[aria-label="주문 검색과 결과"]');
+      const row = document.getElementById('cs-selected-order-line');
+      const text = document.body.innerText;
+      const overflowElements = Array.from(document.body.querySelectorAll('*'))
+        .filter((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.right > innerWidth + 1 && rect.width > 0;
+        })
+        .slice(0, 20)
+        .map((element) => ({
+          tag: element.tagName.toLowerCase(),
+          id: element.id || null,
+          right: Math.round(element.getBoundingClientRect().right),
+          width: Math.round(element.getBoundingClientRect().width),
+        }));
+      return {
+        overflow: document.documentElement.scrollWidth > innerWidth + 1,
+        overflowElements,
+        searchWidth: search?.getBoundingClientRect().width ?? null,
+        selectedRowPresent: row !== null,
+        addressHidden: !text.includes(sentinel),
+        formatWarning: text.includes('배송지 형식 확인 필요'),
+        recentVisible:
+          document.querySelector('[aria-label="최근 CS 사례"]') !== null,
+        contactInputVisible:
+          document.querySelector('input[aria-label="연락 내용"]') !== null,
+        cancelPreviewVisible:
+          document.querySelector('[aria-label="상품 취소 미리보기"]') !== null,
+      };
+    }, hiddenAddress);
+
+    const shellWarnings = consoleErrors.filter(knownShellIdWarning);
+    const blockingConsoleErrors = consoleErrors.filter(
+      (message) => !knownShellIdWarning(message)
+    );
+    const result = {
+      width,
+      granted,
+      focusedRow,
+      contactJumpFocused,
+      ...metrics,
+      unexpected,
+      knownShellWarnings: shellWarnings.length,
+      consoleErrors: blockingConsoleErrors,
+      forbiddenWrites,
+      forbiddenWritePaths,
+    };
+    fs.writeFileSync(
+      path.join(output, `cs-${width}.json`),
+      JSON.stringify(result, null, 2)
+    );
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({
+      path: path.join(output, `cs-${width}.png`),
+      fullPage: true,
+    });
+    console.log(JSON.stringify(result));
+
+    if (
+      !focusedRow ||
+      !contactJumpFocused ||
+      metrics.overflow ||
+      metrics.searchWidth === null ||
+      !metrics.selectedRowPresent ||
+      !metrics.addressHidden ||
+      !metrics.formatWarning ||
+      metrics.recentVisible !== granted ||
+      metrics.contactInputVisible !== granted ||
+      metrics.cancelPreviewVisible !== granted ||
+      unexpected.length > 0 ||
+      blockingConsoleErrors.length > 0 ||
+      forbiddenWrites > 0
+    ) {
+      throw new Error(`synthetic CS visual check failed at ${width}px`);
+    }
+  } finally {
+    await context.close();
+  }
+}
+
+async function main() {
+  assertNoLocalEnv();
+  fs.mkdirSync(output, { recursive: true });
+  const log = fs.createWriteStream(serverLog, { flags: 'w' });
+  const server = spawn(
+    process.execPath,
+    [
+      path.join(admin, 'node_modules/next/dist/bin/next'),
+      'dev',
+      '-p',
+      String(port),
+      '-H',
+      '127.0.0.1',
+    ],
+    {
+      cwd: admin,
+      env: serverEnvironment(),
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }
+  );
+  server.stdout.pipe(log);
+  server.stderr.pipe(log);
+  const spawnError = { current: null };
+  server.on('error', (error) => {
+    spawnError.current = error;
+  });
+
+  let browser;
+  try {
+    await ready(server, spawnError);
+    browser = await chromium.launch({ headless: true });
+    for (const width of widths) await capture(browser, width);
+  } finally {
+    await browser?.close();
+    await stop(server);
+    log.end();
+  }
+}
+
+main().catch((error) => {
+  console.error(String(error));
+  if (fs.existsSync(serverLog)) {
+    const tail = fs
+      .readFileSync(serverLog, 'utf8')
+      .split('\n')
+      .slice(-30)
+      .join('\n');
+    console.error(`Next diagnostics (synthetic run):\n${tail}`);
+  }
+  process.exitCode = 1;
+});

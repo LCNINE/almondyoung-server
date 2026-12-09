@@ -585,7 +585,6 @@ const allMenus: MainMenu[] = [
         id: 'cs-management',
         title: 'CS 관리',
         path: '/cs/management',
-        isComingSoon: true,
       },
       {
         id: 'return-exchange',

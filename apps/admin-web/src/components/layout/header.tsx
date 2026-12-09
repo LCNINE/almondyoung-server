@@ -1,7 +1,7 @@
 // src/components/layout/header.tsx
 'use client';
 
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -11,8 +11,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { AssistantButton } from '@/features/assistant/components/assistant-button';
-import { HeaderSearch } from './header-search';
 import { MobileNav } from './mobile-nav';
 import { TopMenu } from './top-menu';
 import { useSignout } from '@/lib/services/auth';
@@ -20,6 +20,18 @@ import { usePermissions } from '@/hooks/use-permission';
 import { useMe } from '@/lib/services/users';
 import { Loader2, LogOut, User } from 'lucide-react';
 import { toast } from 'sonner';
+
+// cmdk's generated ids differ across the streamed server/client shell. Keep
+// the search slot stable, then mount the existing control after hydration.
+const HeaderSearch = dynamic(
+  () => import('./header-search').then((module) => module.HeaderSearch),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-9 w-[140px] xl:w-[200px]" aria-hidden="true" />
+    ),
+  }
+);
 
 interface HeaderProps {
   activeMenu: string;
@@ -67,7 +79,8 @@ export function Header({
   };
 
   // 사용자 역할 표시
-  const getUserRole = () => roles.map((role) => role.displayName).join(', ') || '사용자';
+  const getUserRole = () =>
+    roles.map((role) => role.displayName).join(', ') || '사용자';
 
   return (
     <header className="sticky top-0 z-30 border-b border-gray-200 bg-white shadow-sm lg:border-b-2 lg:border-[#a5a5a5] lg:shadow-none">
@@ -109,7 +122,6 @@ export function Header({
                   <Loader2 className="w-5 h-5 animate-spin" />
                 ) : (
                   <Avatar className="w-8 h-8">
-                    <AvatarImage src="/placeholder-avatar.jpg" />
                     <AvatarFallback className="text-sm text-blue-600 bg-blue-100">
                       {getUserDisplayName().charAt(0).toUpperCase()}
                     </AvatarFallback>
