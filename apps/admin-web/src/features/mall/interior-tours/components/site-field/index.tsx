@@ -18,6 +18,7 @@ type Props = {
 };
 
 const MAX_BYTES = 104857600;
+const SITE_FILE_ID = /\/interior\/sites\/([0-9a-f-]{36})\/index\.html$/i;
 const ZIP_MIME = 'application/zip';
 
 function megabytes(bytes: number): string {
@@ -36,6 +37,12 @@ function problemOf(file: File): string | null {
   return null;
 }
 
+function downloadHrefOf(siteUrl: string): string | null {
+  const fileId = siteUrl.match(SITE_FILE_ID)?.[1];
+
+  return fileId ? `/api/proxy/file/files/${fileId}/open?download=true` : null;
+}
+
 export function SiteField({ value, onChange, onBusyChange }: Props) {
   const [phase, setPhase] = useState<'idle' | 'uploading' | 'extracting'>(
     'idle'
@@ -44,6 +51,7 @@ export function SiteField({ value, onChange, onBusyChange }: Props) {
 
   const busy = phase !== 'idle';
   const statusText = phase === 'uploading' ? '올리는 중…' : '푸는 중…';
+  const downloadHref = value ? downloadHrefOf(value.url) : null;
 
   const handleFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -132,6 +140,15 @@ export function SiteField({ value, onChange, onBusyChange }: Props) {
               {megabytes(value.sizeBytes)} · {busy ? statusText : '업로드 완료'}
             </div>
           </div>
+          {downloadHref && (
+            <a
+              href={downloadHref}
+              download={value.fileName}
+              className="hover:bg-accent flex h-8 items-center rounded-md border px-3 text-xs"
+            >
+              내려받기
+            </a>
+          )}
           <label className="hover:bg-accent flex h-8 cursor-pointer items-center rounded-md border px-3 text-xs">
             <input
               type="file"
