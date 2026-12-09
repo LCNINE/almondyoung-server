@@ -13,7 +13,7 @@ type Params = {
   productId: string
   variantId: string
   templateId: string
-  flushDraft: (options?: { force?: boolean }) => Promise<void>
+  flushDraft: (options?: { force?: boolean }) => Promise<boolean>
   runAuthed: (task: () => Promise<void>, failure: string) => Promise<void>
 }
 

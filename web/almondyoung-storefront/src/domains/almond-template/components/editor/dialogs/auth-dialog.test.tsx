@@ -19,9 +19,14 @@ const SAVE = "저장하지 못했습니다. 잠시 후 다시 시도해 주세�
 
 let root: Root
 let host: HTMLDivElement
-const flushDraft = vi.fn(async () => undefined)
+const flushDraft = vi.fn(async (_options?: { force?: boolean }) => true)
+const setMessage = vi.fn()
 
-const render = async (compact: boolean, pendingFailure: string | null = SAVE) =>
+const render = async (
+  compact: boolean,
+  pendingFailure: string | null = SAVE,
+  mode: "customer" | "designer" = "customer"
+) =>
   act(async () =>
     root.render(
       createElement(AuthDialog, {
@@ -32,6 +37,8 @@ const render = async (compact: boolean, pendingFailure: string | null = SAVE) =>
           pendingFailure,
           compact,
           flushDraft,
+          setMessage,
+          mode,
         } as unknown as AlmondEditor,
       })
     )
@@ -65,6 +72,7 @@ afterEach(async () => {
   vi.clearAllMocks()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  flushDraft.mockImplementation(async () => true)
 })
 
 it("폰 배치에서 로그인을 누르면 임시본을 쓰고 같은 탭으로 로그인 페이지에 간다", async () => {
@@ -111,4 +119,60 @@ it("저장도 주문도 아닌 일이면 after 없이 돌아온다", async () =>
   expect(navigateTo).toHaveBeenCalledWith(
     returnTo("/kr/almond-template/edit?product=p&size=90x50&resume=1")
   )
+})
+
+it("임시본이 다 써지기 전에는 로그인 페이지로 가지 않는다", async () => {
+  let finish: (ok: boolean) => void = () => undefined
+  flushDraft.mockImplementation(
+    () => new Promise((resolve) => (finish = resolve))
+  )
+  await render(true)
+  await clickLogin()
+
+  expect(navigateTo).not.toHaveBeenCalled()
+
+  await act(async () => finish(true))
+
+  expect(navigateTo).toHaveBeenCalledOnce()
+})
+
+it("폰에서 임시본을 못 쓰면 가지 않고 팝업을 시도한다", async () => {
+  flushDraft.mockImplementation(async () => false)
+  const open = vi.spyOn(window, "open").mockReturnValue({} as Window)
+  await render(true)
+  await clickLogin()
+
+  expect(navigateTo).not.toHaveBeenCalled()
+  expect(open).toHaveBeenCalledOnce()
+  expect(setMessage).not.toHaveBeenCalled()
+})
+
+it("임시본도 못 쓰고 팝업도 막히면 가지 않고 안내를 남긴다", async () => {
+  flushDraft.mockImplementation(async () => false)
+  vi.spyOn(window, "open").mockReturnValue(null)
+  await render(true)
+  await clickLogin()
+
+  expect(navigateTo).not.toHaveBeenCalled()
+  expect(setMessage).toHaveBeenCalledWith("draftFailed", { sticky: true })
+})
+
+it("PC 에서 팝업이 막혔는데 임시본도 못 쓰면 가지 않고 안내를 남긴다", async () => {
+  flushDraft.mockImplementation(async () => false)
+  vi.spyOn(window, "open").mockReturnValue(null)
+  await render(false)
+  await clickLogin()
+
+  expect(navigateTo).not.toHaveBeenCalled()
+  expect(setMessage).toHaveBeenCalledWith("draftFailed", { sticky: true })
+})
+
+it("디자이너는 팝업이 막혀도 페이지를 떠나지 않고 팝업 허용을 안내한다", async () => {
+  vi.spyOn(window, "open").mockReturnValue(null)
+  await render(false, SAVE, "designer")
+  await clickLogin()
+
+  expect(flushDraft).not.toHaveBeenCalled()
+  expect(navigateTo).not.toHaveBeenCalled()
+  expect(setMessage).toHaveBeenCalledWith("popupBlocked", { sticky: true })
 })

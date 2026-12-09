@@ -37,6 +37,11 @@ describe("loginReturnUrl", () => {
         "주문용 시안을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
       )
     ).toBe("order")
+    expect(
+      afterOfFailure(
+        "내 디자인에 저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
+      )
+    ).toBe("saveAs")
     expect(afterOfFailure("저장된 시안 목록을 불러오지 못했습니다.")).toBeNull()
     expect(afterOfFailure(null)).toBeNull()
   })

@@ -28,7 +28,7 @@ describe("indexedDB 가 없을 때", () => {
     vi.stubGlobal("indexedDB", undefined)
 
     await expect(readDraft("k")).resolves.toBeNull()
-    await expect(writeDraft("k", design)).resolves.toBeUndefined()
+    await expect(writeDraft("k", design)).resolves.toBe(false)
     await expect(clearDraft("k")).resolves.toBeUndefined()
   })
 })

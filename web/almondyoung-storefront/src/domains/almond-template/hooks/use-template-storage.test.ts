@@ -43,7 +43,7 @@ vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
 }))
 
-const PRODUCT = "p1"
+const PRODUCT = "00000000-0000-4000-8000-000000000001"
 const base = newDesign("card", PRODUCT)
 const SIZE = `${base.widthMm}x${base.heightMm}`
 const template: Design = { ...base, background: "#000000" }
@@ -240,16 +240,27 @@ describe("useTemplateStorage 임시본", () => {
       ],
     }
 
-    const returned = async (after: string, withDraft = true) => {
+    const returned = async (
+      after: string,
+      { withDraft = true, savedId = "" } = {}
+    ) => {
       vi.mocked(readDraft).mockResolvedValue(
         withDraft ? { design: layered, savedAt: 1 } : null
       )
       window.history.replaceState(null, "", `/p?a=1&resume=1&after=${after}`)
       vi.mocked(listMyAlmondSavedDesigns).mockResolvedValue([])
+      vi.mocked(getMyAlmondSavedDesign).mockResolvedValue({
+        design: template,
+      } as unknown as Awaited<ReturnType<typeof getMyAlmondSavedDesign>>)
       vi.mocked(upsertMyAlmondSavedDesign).mockResolvedValue({
-        id: "s1",
+        id: savedId || "s1",
       } as Awaited<ReturnType<typeof upsertMyAlmondSavedDesign>>)
-      await mount({ mode: "customer", templateId: "t1", resume: true })
+      await mount({
+        mode: "customer",
+        templateId: "t1",
+        savedDesignId: savedId,
+        resume: true,
+      })
       await flush()
       await act(async () => resolveTemplate({ design: template }))
       for (let i = 0; i < 20; i++) await flush()
@@ -257,12 +268,32 @@ describe("useTemplateStorage 임시본", () => {
 
     afterEach(() => window.history.replaceState(null, "", "/"))
 
-    it("after=save 면 복원 뒤 저장을 한 번 다시 하고 주소에서 after 를 뗀다", async () => {
-      await returned("save")
+    it("저장한 디자인에서 after=save 면 복원한 내용을 같은 id 로 한 번 덮어쓰고 주소에서 after 를 뗀다", async () => {
+      await returned("save", { savedId: "s0" })
 
       expect(change).toHaveBeenCalledWith(layered)
       expect(upsertMyAlmondSavedDesign).toHaveBeenCalledTimes(1)
+      expect(upsertMyAlmondSavedDesign).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: "s0",
+          design: expect.objectContaining({ front: layered.front }),
+        })
+      )
       expect(window.location.search).toBe("?a=1")
+    })
+
+    it("저장한 적 없는 디자인에서 after=save 면 저장하지 않고 저장 창을 연다", async () => {
+      await returned("save")
+
+      expect(upsertMyAlmondSavedDesign).not.toHaveBeenCalled()
+      expect(storage.saveDialog).toBe(true)
+    })
+
+    it("after=saveAs 면 저장한 디자인이어도 덮어쓰지 않고 저장 창을 연다", async () => {
+      await returned("saveAs", { savedId: "s0" })
+
+      expect(upsertMyAlmondSavedDesign).not.toHaveBeenCalled()
+      expect(storage.saveDialog).toBe(true)
     })
 
     it("복원이 끝나기 전에는 저장하지 않는다", async () => {
@@ -290,13 +321,13 @@ describe("useTemplateStorage 임시본", () => {
 
     it("자동 저장이 로그인 때문에 또 막혀도 한 번만 시도한다", async () => {
       runAuthed = vi.fn(async () => undefined)
-      await returned("save")
+      await returned("save", { savedId: "s0" })
 
       expect(runAuthed).toHaveBeenCalledTimes(1)
     })
 
     it("임시본이 없으면 저장하지 않고 after 만 뗀다", async () => {
-      await returned("save", false)
+      await returned("save", { withDraft: false })
 
       expect(upsertMyAlmondSavedDesign).not.toHaveBeenCalled()
       expect(window.location.search).toBe("?a=1&resume=1")

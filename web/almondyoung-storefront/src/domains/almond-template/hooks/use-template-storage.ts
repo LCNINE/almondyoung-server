@@ -45,7 +45,10 @@ import {
 import { printSvg } from "../components/print-svg"
 import { fitTextBoxes } from "../components/graphic"
 import { PRINT_PRODUCTS } from "../lib/catalog"
-import { CUSTOMER_SAVE_FAILURE } from "../lib/edit-link"
+import {
+  CUSTOMER_SAVE_AS_FAILURE,
+  CUSTOMER_SAVE_FAILURE,
+} from "../lib/edit-link"
 import { useLeaveWarning } from "./use-leave-warning"
 import type { ToastOptions } from "./use-toast-state"
 import {
@@ -123,7 +126,7 @@ export function useTemplateStorage({
   const t = useTranslations("almondEditor")
   const [resumeOffer, setResumeOffer] = useState<Draft | null>(null)
   const [draftReady, setDraftReady] = useState(false)
-  const [autoSave, setAutoSave] = useState(false)
+  const [autoSave, setAutoSave] = useState<"save" | "saveAs" | null>(null)
   // 처음 불러오기가 끝나고 이어서 하기를 묻는 중이 아닐 때만 임시본을 쓴다. 묻는 동안 쓰면 남은 임시본을 덮는다
   const drafting = mode === "customer" && draftReady && !resumeOffer
   const draftState = useRef({ drafting, dirty, key })
@@ -315,7 +318,7 @@ export function useTemplateStorage({
               draftApplied.current = true
               latestChange.current(restored)
               setMessage(t("resume.restored"))
-              if (after === "save") setAutoSave(true)
+              if (after === "save" || after === "saveAs") setAutoSave(after)
               else if (after) setMessage(t("auth.returned"))
               // 새로고침하면 다시 묻도록 주소의 resume 을 뗀다
               const url = new URL(window.location.href)
@@ -354,9 +357,10 @@ export function useTemplateStorage({
   }, [design, dirty, drafting, key])
   const flushDraft = async ({ force = false }: { force?: boolean } = {}) => {
     const current = draftState.current
-    if (!current.drafting || (!current.dirty && !force)) return
+    // 쓸 것이 없으면 이미 남은 임시본이 최신이므로 성공으로 본다
+    if (!current.drafting || (!current.dirty && !force)) return true
 
-    await writeDraft(current.key, latest.current)
+    return writeDraft(current.key, latest.current)
   }
   useEffect(() => {
     const onPageHide = () => void flushDraft()
@@ -531,7 +535,7 @@ export function useTemplateStorage({
   }
   const defaultName = () =>
     design.title || PRINT_PRODUCTS[design.productId]?.title || "내 시안"
-  const saveOnce = (task: () => Promise<void>) =>
+  const saveOnce = (task: () => Promise<void>, failure = SAVE_FAILURE) =>
     serverTask(async () => {
       if (saving.current) return
       saving.current = true
@@ -540,7 +544,7 @@ export function useTemplateStorage({
       } finally {
         saving.current = false
       }
-    }, SAVE_FAILURE)
+    }, failure)
   const save = () => {
     if (!savedId) return openSaveDialog(defaultName())
     const before = design
@@ -568,14 +572,16 @@ export function useTemplateStorage({
   }
   const saveAs = () => openSaveDialog(`${defaultName()} (사본)`)
   const saveNamed = () => saveWithName(saveName)
-  // 로그인하고 돌아오면 저장 창이 닫혀 이름이 사라졌으므로, 저장한 적 없는 시안은 기본 이름으로 저장한다
+
+  // 로그인하고 돌아오면 덮어쓰기 저장만 다시 한다. 새 시안·새 이름 저장은 저장 창을 다시 열어 고객이 이름을 정한다
   useEffect(() => {
     if (!autoSave) return
 
-    setAutoSave(false)
-    if (savedId) save()
-    else saveWithName(defaultName())
+    setAutoSave(null)
+    if (autoSave === "saveAs") saveAs()
+    else save()
   }, [autoSave])
+
   function saveWithName(rawName: string) {
     const name = rawName.trim().slice(0, 50)
     if (!name) return setMessage("시안 이름을 입력하세요.")
@@ -583,28 +589,31 @@ export function useTemplateStorage({
     const named = { ...before, title: name }
     if (!checked(named)) return
     const fileSize = `${named.widthMm}x${named.heightMm}`
-    saveOnce(async () => {
-      // 같은 이름 확인은 덮어쓰기 안내용이다. 목록을 못 받아도 저장은 하고, 이름이 겹치면 서버가 알려 준다
-      const same = (await remote.list().catch(() => [])).find(
-        (item) =>
-          item.productId === named.productId &&
-          item.size === fileSize &&
-          item.title === name
-      )
-      if (same) {
-        const notice =
-          same.status === "published"
-            ? " 게시 중인 시안이라 고객 화면에 바로 반영됩니다."
-            : ""
-        if (
-          !window.confirm(
-            `「${name}」 ${designer ? "시안" : "디자인"}이 이미 있습니다. 덮어쓸까요?${notice}`
-          )
+    saveOnce(
+      async () => {
+        // 같은 이름 확인은 덮어쓰기 안내용이다. 목록을 못 받아도 저장은 하고, 이름이 겹치면 서버가 알려 준다
+        const same = (await remote.list().catch(() => [])).find(
+          (item) =>
+            item.productId === named.productId &&
+            item.size === fileSize &&
+            item.title === name
         )
-          return
-      }
-      await persist(named, before, same?.id)
-    })
+        if (same) {
+          const notice =
+            same.status === "published"
+              ? " 게시 중인 시안이라 고객 화면에 바로 반영됩니다."
+              : ""
+          if (
+            !window.confirm(
+              `「${name}」 ${designer ? "시안" : "디자인"}이 이미 있습니다. 덮어쓸까요?${notice}`
+            )
+          )
+            return
+        }
+        await persist(named, before, same?.id)
+      },
+      designer ? SAVE_FAILURE : CUSTOMER_SAVE_AS_FAILURE
+    )
   }
   const refreshSaved = () =>
     serverTask(async () => {

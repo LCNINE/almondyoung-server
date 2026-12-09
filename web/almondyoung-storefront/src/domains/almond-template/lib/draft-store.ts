@@ -43,8 +43,10 @@ async function commit(run: (objectStore: IDBObjectStore) => void) {
   const objectStore = await store("readwrite")
   const done = new Promise<void>((resolve, reject) => {
     objectStore.transaction.oncomplete = () => resolve()
-    objectStore.transaction.onerror = () => reject(objectStore.transaction.error)
-    objectStore.transaction.onabort = () => reject(objectStore.transaction.error)
+    objectStore.transaction.onerror = () =>
+      reject(objectStore.transaction.error)
+    objectStore.transaction.onabort = () =>
+      reject(objectStore.transaction.error)
   })
 
   run(objectStore)
@@ -64,15 +66,22 @@ export async function readDraft(key: string): Promise<Draft | null> {
   }
 }
 
-export async function writeDraft(key: string, design: Design): Promise<void> {
-  if (typeof indexedDB === "undefined") return
+// 실제로 기록됐는지를 돌려준다. 같은 탭 로그인처럼 이 기록에 기대 떠나는 쪽이 확인한다
+export async function writeDraft(
+  key: string,
+  design: Design
+): Promise<boolean> {
+  if (typeof indexedDB === "undefined") return false
 
   try {
     const draft: Draft = { design, savedAt: Date.now() }
 
     await commit((objectStore) => objectStore.put(draft, key))
+
+    return true
   } catch {
     // 임시본은 있으면 좋은 것이라 실패해도 편집을 막지 않는다
+    return false
   }
 }
 

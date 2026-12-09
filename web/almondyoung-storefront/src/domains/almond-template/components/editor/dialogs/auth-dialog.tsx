@@ -15,31 +15,47 @@ export function AuthDialog({ editor }: { editor: AlmondEditor }) {
     pendingFailure,
     compact,
     flushDraft,
+    setMessage,
+    mode,
   } = editor
   const t = useTranslations("almondEditor.auth")
   const pathname = usePathname()
+
   if (!authRequired) return null
+
   const countryCode = pathname.split("/")[1] || "kr"
-  // 폰·팝업 막힘은 같은 탭으로 로그인한다. 임시본을 먼저 써 두면 돌아와서 작업이 그대로 되살아난다
+  const openPopup = () =>
+    window.open(
+      `/${countryCode}/login?redirect_to=${encodeURIComponent(`/${countryCode}/login-done`)}`,
+      "almond-template-login",
+      "popup,width=480,height=720"
+    )
+  // 임시본이 실제로 기록됐을 때만 떠난다. 돌아와서 작업이 되살아나는 건 그 기록 덕이다
   const loginInSameTab = async () => {
-    await flushDraft({ force: true })
+    if (!(await flushDraft({ force: true }))) return false
+
     const back = loginReturnUrl(
       window.location.href,
       afterOfFailure(pendingFailure)
     )
 
     navigateTo(`/${countryCode}/login?redirect_to=${encodeURIComponent(back)}`)
+
+    return true
   }
-  const openLogin = () => {
-    if (compact) return void loginInSameTab()
+  const openLogin = async () => {
+    // 디자이너는 임시본이 없어 떠나면 작업을 잃으므로 팝업만 쓴다
+    if (mode !== "customer") {
+      if (openPopup() === null) setMessage(t("popupBlocked"), { sticky: true })
 
-    const popup = window.open(
-      `/${countryCode}/login?redirect_to=${encodeURIComponent(`/${countryCode}/login-done`)}`,
-      "almond-template-login",
-      "popup,width=480,height=720"
-    )
+      return
+    }
 
-    if (popup === null) void loginInSameTab()
+    if (compact && (await loginInSameTab())) return
+    if (openPopup() !== null) return
+    if (!compact && (await loginInSameTab())) return
+
+    setMessage(t("draftFailed"), { sticky: true })
   }
   const touch = compact ? " min-h-11" : ""
 
@@ -68,7 +84,7 @@ export function AuthDialog({ editor }: { editor: AlmondEditor }) {
           </button>
           <button
             className={`bg-slate-900 px-4 py-2 text-sm font-semibold text-white${touch}`}
-            onClick={openLogin}
+            onClick={() => void openLogin()}
           >
             {t("login")}
           </button>

@@ -30,14 +30,18 @@ export function resumeHref(almondEdit: string | null): string | undefined {
 
 export const CUSTOMER_SAVE_FAILURE =
   "저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
+// 새 이름으로 저장하는 쪽은 돌아와서 자동으로 덮어쓰면 안 되므로 실패 이름을 따로 둔다
+export const CUSTOMER_SAVE_AS_FAILURE =
+  "내 디자인에 저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
 export const ORDER_FAILURE =
   "주문용 시안을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
 
-export type AfterLogin = "save" | "order"
+export type AfterLogin = "save" | "saveAs" | "order"
 
-// 로그인 뒤에 이어서 해야 하는 일은 저장과 주문뿐이다
+// 로그인 뒤에 이어서 해야 하는 일은 저장(덮어쓰기)·새 이름 저장·주문뿐이다
 export function afterOfFailure(failure: string | null): AfterLogin | null {
   if (failure === CUSTOMER_SAVE_FAILURE) return "save"
+  if (failure === CUSTOMER_SAVE_AS_FAILURE) return "saveAs"
   if (failure === ORDER_FAILURE) return "order"
 
   return null
