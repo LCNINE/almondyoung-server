@@ -47,6 +47,40 @@ export interface MalformedPiiBranchResult {
   readonly redactedValueCount: number;
 }
 
+/** 지정한 개인정보 객체에서 선언되지 않은 키를 원문 권한과 관계없이 제거한다. */
+export function redactUndeclaredPiiKeys(
+  body: unknown,
+  fields: Readonly<Record<PiiPath, PiiKind>>,
+  objectPaths: readonly PiiPath[],
+): MalformedPiiBranchResult {
+  const redactedPaths: PiiPath[] = [];
+  let redactedValueCount = 0;
+  let current = body;
+
+  for (const path of objectPaths) {
+    const prefix = `${path}.`;
+    const allowed = new Set(
+      Object.keys(fields)
+        .filter((field) => field.startsWith(prefix))
+        .map((field) => field.slice(prefix.length).split('.')[0]),
+    );
+
+    current = rewrite(current, parsePiiPath(path), 0, (value) => {
+      if (!isRecord(value)) return value;
+
+      const entries = Object.entries(value).filter(([key]) => allowed.has(key));
+      const removed = Object.keys(value).length - entries.length;
+      if (removed === 0) return value;
+
+      redactedValueCount += removed;
+      if (!redactedPaths.includes(`${path}.*`)) redactedPaths.push(`${path}.*`);
+      return Object.fromEntries(entries);
+    });
+  }
+
+  return { body: current, redactedPaths, redactedValueCount };
+}
+
 /** 선언된 중첩 경로가 객체/배열 대신 스칼라를 만났을 때 그 가지 전체를 가린다. 권한 판정보다 먼저 적용한다. */
 export function redactMalformedPiiBranches(
   body: unknown,

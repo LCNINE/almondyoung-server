@@ -1,4 +1,11 @@
-import { countRawValues, maskPaths, parsePiiPath, readPathValues, redactMalformedPiiBranches } from './response-paths';
+import {
+  countRawValues,
+  maskPaths,
+  parsePiiPath,
+  readPathValues,
+  redactMalformedPiiBranches,
+  redactUndeclaredPiiKeys,
+} from './response-paths';
 
 describe('parsePiiPath', () => {
   it('parses keys, nested arrays and a root array', () => {
@@ -162,5 +169,26 @@ describe('redactMalformedPiiBranches', () => {
     expect(redacted.body).toBeNull();
     expect(redacted.redactedPaths).toEqual(['$']);
     expect(redacted.redactedValueCount).toBe(1);
+  });
+});
+
+describe('redactUndeclaredPiiKeys', () => {
+  it('removes unknown keys from detail and list without changing declared values or inputs', () => {
+    const body = {
+      data: [
+        { shippingAddress: { phone: '010-1111-2222', extra: { phone: '010-3333-4444' } } },
+        { shippingAddress: null },
+      ],
+    };
+    const result = redactUndeclaredPiiKeys(body, { 'data[].shippingAddress.phone': 'phone' }, [
+      'data[].shippingAddress',
+    ]);
+
+    expect(result.body).toEqual({
+      data: [{ shippingAddress: { phone: '010-1111-2222' } }, { shippingAddress: null }],
+    });
+    expect(result.redactedPaths).toEqual(['data[].shippingAddress.*']);
+    expect(result.redactedValueCount).toBe(1);
+    expect(body.data[0].shippingAddress).toHaveProperty('extra');
   });
 });
