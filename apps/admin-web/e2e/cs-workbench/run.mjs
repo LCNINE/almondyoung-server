@@ -143,11 +143,11 @@ async function capture(browser, width) {
 
   try {
     page.on('pageerror', (error) =>
-      consoleErrors.push(String(error).slice(0, 1500))
+      consoleErrors.push(String(error).slice(0, 4000))
     );
     page.on('console', (message) => {
       if (message.type() === 'error')
-        consoleErrors.push(message.text().slice(0, 1500));
+        consoleErrors.push(message.text().slice(0, 4000));
     });
     page.on('requestfailed', (request) => {
       unexpected.push(`failed ${new URL(request.url()).pathname}`);
@@ -175,6 +175,17 @@ async function capture(browser, width) {
       if (url.origin !== base) {
         unexpected.push(`external ${url.origin}`);
         return route.abort();
+      }
+      if (
+        url.pathname === '/__nextjs_original-stack-frames' &&
+        request.method() === 'POST'
+      ) {
+        // Next dev overlay asks for local source frames after a hydration warning.
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: '{}',
+        });
       }
       if (request.method() !== 'GET') {
         forbiddenWrites += 1;
@@ -279,8 +290,21 @@ async function capture(browser, width) {
       const search = document.querySelector('[aria-label="주문 검색과 결과"]');
       const row = document.getElementById('cs-selected-order-line');
       const text = document.body.innerText;
+      const overflowElements = Array.from(document.body.querySelectorAll('*'))
+        .filter((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.right > innerWidth + 1 && rect.width > 0;
+        })
+        .slice(0, 20)
+        .map((element) => ({
+          tag: element.tagName.toLowerCase(),
+          id: element.id || null,
+          right: Math.round(element.getBoundingClientRect().right),
+          width: Math.round(element.getBoundingClientRect().width),
+        }));
       return {
         overflow: document.documentElement.scrollWidth > innerWidth + 1,
+        overflowElements,
         searchWidth: search?.getBoundingClientRect().width ?? null,
         selectedRowPresent: row !== null,
         addressHidden: !text.includes(sentinel),

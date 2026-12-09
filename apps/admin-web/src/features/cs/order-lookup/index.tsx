@@ -890,10 +890,10 @@ export default function CsOrderLookup({
               : 'flex items-center gap-2'
           }
         >
-          <h2 className="text-lg font-semibold text-gray-900">
+          <h2 className="shrink-0 text-lg font-semibold text-gray-900">
             {management ? '선택 주문' : 'CS 주문조회'}
           </h2>
-          <span className="min-w-0 break-words text-sm text-gray-500">
+          <span className="min-w-0 flex-1 break-all text-sm text-gray-500">
             {customerOrderNo}
           </span>
         </div>
