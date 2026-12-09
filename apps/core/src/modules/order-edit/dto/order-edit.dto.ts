@@ -481,3 +481,22 @@ export class OrderEditApplyResponseDto {
   @ApiProperty({ example: 'applied', description: '기록 상태 — 자사몰 취소는 settling(정산 중)' }) status: string;
   @ApiProperty({ type: [OrderEditEffectDto] }) effects: OrderEditEffectDto[];
 }
+
+/** 응답 유실 뒤 같은 키로 조회한다. 키는 Idempotency-Key 헤더에만 둔다. */
+export class OrderEditOutcomeRequestDto {
+  @ApiProperty()
+  @IsUUID()
+  salesOrderId: string;
+
+  @ApiProperty({ enum: ORDER_EDIT_KINDS })
+  @IsIn(ORDER_EDIT_KINDS)
+  kind: (typeof ORDER_EDIT_KINDS)[number];
+}
+
+export class OrderEditOutcomeResponseDto {
+  @ApiProperty({ enum: ['unknown', 'applied', 'pending'] })
+  state: 'unknown' | 'applied' | 'pending';
+
+  @ApiProperty({ type: String, nullable: true })
+  amendmentId: string | null;
+}
