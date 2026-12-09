@@ -4,9 +4,16 @@
 // CS 주문조회 화면. 주문 이력 목록의 주문번호 링크(/cs?orderId=...)로 진입한다.
 // 주문 라인에는 옵션 정보가 없고 PIM Variant 에만 있으므로, variantId 로 batch 조회해 옵션을 표시한다.
 
-import { Fragment, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { orders } from '@/lib/api/domains';
 import { Can, CanOpen } from '@/components/auth/can';
@@ -32,8 +39,20 @@ import { shownChannelOrderNo } from '@/lib/utils/order-no';
 import { kstToday } from '@/features/order/matching/lib/date-key';
 import { ContactLog } from '@/features/order/stall-board/cs/contact-log';
 import { MemoEditor } from '@/features/order/stall-board/cs/memo-editor';
-import { emptyContactDraft } from '@/features/order/stall-board/cs/cs-drafts';
-import type { MemoDraft } from '@/features/order/stall-board/cs/cs-drafts';
+import {
+  emptyCsDraft,
+  type CsDraft,
+  type CsDrafts,
+  type SetCsDraft,
+} from '@/features/order/stall-board/cs/cs-drafts';
+import {
+  createBackGuard,
+  LEAVE_MESSAGE,
+  navigateTo,
+  registerNavigationGuard,
+  routeLinkClick,
+  SENTINEL_KEY,
+} from '@/lib/navigation-guard';
 import { LinkedCsCasePanel } from './linked-cs-case-panel';
 import { ReadOnlyContactLog } from './read-only-contact-log';
 import { CancelPreview } from './cancel-preview';
@@ -557,9 +576,11 @@ export function CsOrderSearch({
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-0.5">
+    <div className="flex min-w-0 flex-col gap-0.5">
       <span className="text-xs text-gray-500">{label}</span>
-      <span className="text-sm font-medium text-gray-900">{value ?? '-'}</span>
+      <span className="min-w-0 break-words text-sm font-medium text-gray-900">
+        {value ?? '-'}
+      </span>
     </div>
   );
 }
@@ -567,12 +588,19 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
 function CsContactSection({
   order,
   management,
+  initialDraft,
+  setDraft,
 }: {
   order: SalesOrderDto;
   management: boolean;
+  initialDraft: CsDraft;
+  setDraft: SetCsDraft;
 }) {
-  const [contactDraft, setContactDraft] = useState(emptyContactDraft);
-  const [memoDraft, setMemoDraft] = useState<MemoDraft | null>(null);
+  const [draft, setLocalDraft] = useState(initialDraft);
+  const onDraft = (next: CsDraft) => {
+    setLocalDraft(next);
+    setDraft(order.id, () => next);
+  };
 
   return (
     <section
@@ -588,8 +616,8 @@ function CsContactSection({
         {management ? (
           <ContactLog
             salesOrderId={order.id}
-            draft={contactDraft}
-            onDraft={setContactDraft}
+            draft={draft.contact}
+            onDraft={(contact) => onDraft({ ...draft, contact })}
           />
         ) : (
           <ReadOnlyContactLog salesOrderId={order.id} />
@@ -601,8 +629,8 @@ function CsContactSection({
           <MemoEditor
             salesOrderId={order.id}
             memo={order.memo ?? ''}
-            draft={memoDraft}
-            onDraft={setMemoDraft}
+            draft={draft.memo}
+            onDraft={(memo) => onDraft({ ...draft, memo })}
           />
         ) : (
           <>
@@ -634,10 +662,141 @@ export default function CsOrderLookup({
 }: {
   management?: boolean;
 }) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const orderId = searchParams.get('orderId') ?? '';
   const orderNoParam = searchParams.get('orderNo') ?? '';
   const requestedLineId = searchParams.get('lineId');
+  const drafts = useRef<CsDrafts>({});
+  const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const firstDirtyHref = useRef<string | null>(null);
+  const backGuard = useRef<ReturnType<typeof createBackGuard> | null>(null);
+  const routerRef = useRef(router);
+  routerRef.current = router;
+
+  const setDraft = useCallback<SetCsDraft>((id, change) => {
+    drafts.current[id] = change(drafts.current[id] ?? emptyCsDraft());
+    setDirty(
+      Object.values(drafts.current).some(
+        ({ contact, memo }) =>
+          Boolean(contact.outcome || contact.body || contact.followUpOn) ||
+          (memo !== null && memo.text !== memo.base)
+      )
+    );
+  }, []);
+
+  const discardDrafts = useCallback(() => {
+    drafts.current = {};
+    setDirty(false);
+  }, []);
+  const leave = useCallback(
+    (go: () => void) => {
+      if (!window.confirm(LEAVE_MESSAGE)) return;
+      backGuard.current?.release();
+      discardDrafts();
+      go();
+    },
+    [discardDrafts]
+  );
+
+  useEffect(() => {
+    if (!dirty) return;
+
+    const onClick = (event: MouseEvent) => {
+      const anchor = (event.target as Element | null)?.closest?.('a[href]');
+      if (!(anchor instanceof HTMLAnchorElement)) return;
+      if (event.defaultPrevented || event.button !== 0) return;
+
+      const url = new URL(anchor.href, window.location.href);
+      const action = routeLinkClick({
+        insidePreview: false,
+        dirty: true,
+        sameOrigin: url.origin === window.location.origin,
+        // 주문별 초안은 이 화면에 남으므로 주문·상품 전환은 안전하다.
+        samePage: url.pathname === window.location.pathname,
+        modified:
+          event.metaKey || event.ctrlKey || event.shiftKey || event.altKey,
+        newTab: !!anchor.target && anchor.target !== '_self',
+      });
+      if (action !== 'confirm') return;
+
+      event.preventDefault();
+      event.stopPropagation();
+      leave(() => navigateTo(router, url.pathname + url.search + url.hash));
+    };
+
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [dirty, leave, router]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    return registerNavigationGuard((go) => leave(go));
+  }, [dirty, leave]);
+
+  useEffect(() => {
+    const guard = createBackGuard({
+      history: window.history,
+      href: () => window.location.href,
+      confirm: (message) => window.confirm(message),
+      discard: discardDrafts,
+      fallback: () => routerRef.current.replace('/cs/management'),
+      setTimer: (run, ms) => {
+        const id = window.setTimeout(run, ms);
+        return () => window.clearTimeout(id);
+      },
+    });
+    backGuard.current = guard;
+
+    const onPopState = () => {
+      const baseline = firstDirtyHref.current;
+      const sameCsPage =
+        baseline !== null &&
+        window.location.pathname === new URL(baseline).pathname;
+      const state = window.history.state;
+      const atSentinel =
+        !!state && typeof state === 'object' && SENTINEL_KEY in state;
+
+      // 같은 작업대의 주문·상품 이력은 초안이 메모리에 남는다. 최초 진입 항목으로
+      // 돌아왔을 때만 범용 back guard가 다음 화면 이탈을 확인한다.
+      if (
+        dirtyRef.current &&
+        sameCsPage &&
+        (window.location.href !== baseline || atSentinel)
+      ) {
+        return;
+      }
+      guard.onPopState();
+    };
+    const onLeave = () => guard.left();
+    window.addEventListener('popstate', onPopState);
+    window.addEventListener('pagehide', onLeave);
+    window.addEventListener('beforeunload', onLeave);
+
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('pagehide', onLeave);
+      window.removeEventListener('beforeunload', onLeave);
+      guard.dispose();
+      backGuard.current = null;
+    };
+  }, [discardDrafts]);
+
+  useEffect(() => {
+    if (dirty && !firstDirtyHref.current)
+      firstDirtyHref.current = window.location.href;
+    if (!dirty) firstDirtyHref.current = null;
+    backGuard.current?.sync(dirty);
+  }, [dirty]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty]);
 
   const {
     data: order,
@@ -741,7 +900,9 @@ export default function CsOrderLookup({
           <h2 className="text-lg font-semibold text-gray-900">
             {management ? '선택 주문' : 'CS 주문조회'}
           </h2>
-          <span className="text-sm text-gray-500">{customerOrderNo}</span>
+          <span className="min-w-0 break-words text-sm text-gray-500">
+            {customerOrderNo}
+          </span>
         </div>
 
         {/* 주문 헤더 */}
@@ -1035,6 +1196,8 @@ export default function CsOrderLookup({
           key={order.id}
           order={order}
           management={management}
+          initialDraft={drafts.current[order.id] ?? emptyCsDraft()}
+          setDraft={setDraft}
         />
       </div>
     </div>

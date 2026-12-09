@@ -11,9 +11,12 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CsOrderLookup, { CsOrderSearch } from './index';
 import { CsSearchStateProvider } from './search-state';
+import { guardedNavigate } from '@/lib/navigation-guard';
 
 const mockGetSalesOrders = jest.fn<Promise<unknown>, unknown[]>();
 const mockGetSalesOrder = jest.fn<Promise<unknown>, unknown[]>();
+const mockPush = jest.fn();
+const mockReplace = jest.fn();
 let mockSearchParams = '';
 
 jest.mock('@/lib/api/domains', () => ({
@@ -26,6 +29,7 @@ jest.mock('@/lib/api/domains', () => ({
 }));
 jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(mockSearchParams),
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
 }));
 jest.mock('@/components/auth/can', () => ({
   CanOpen: ({ children }: { children: React.ReactNode }) => children,
@@ -37,10 +41,34 @@ jest.mock('./read-only-contact-log', () => ({
   ),
 }));
 jest.mock('@/features/order/stall-board/cs/contact-log', () => ({
-  ContactLog: () => <div aria-label="연락 기록" />,
+  ContactLog: ({
+    draft,
+    onDraft,
+  }: {
+    draft: { body: string };
+    onDraft: (draft: unknown) => void;
+  }) => (
+    <input
+      aria-label="테스트 연락 초안"
+      value={draft.body}
+      onChange={(event) => onDraft({ ...draft, body: event.target.value })}
+    />
+  ),
 }));
 jest.mock('@/features/order/stall-board/cs/memo-editor', () => ({
-  MemoEditor: () => <div aria-label="주문 메모 편집" />,
+  MemoEditor: ({
+    draft,
+    onDraft,
+  }: {
+    draft: { text: string; base: string } | null;
+    onDraft: (draft: unknown) => void;
+  }) => (
+    <input
+      aria-label="테스트 메모 초안"
+      value={draft?.text ?? ''}
+      onChange={(event) => onDraft({ text: event.target.value, base: '' })}
+    />
+  ),
 }));
 jest.mock('@/lib/services/products', () => ({
   useVariantsBatch: () => ({ data: new Map() }),
@@ -72,6 +100,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   mockSearchParams = '';
+  mockPush.mockReset();
+  mockReplace.mockReset();
   mockGetSalesOrders.mockReset();
   mockGetSalesOrder.mockReset();
   mockGetSalesOrders.mockResolvedValue({
@@ -484,6 +514,143 @@ it('다른 주문을 열면 읽기 전용 연락 기록과 메모가 그 주문 
   });
   expect(await screen.findByText('so-1 메모')).toBeTruthy();
   expect(screen.queryByText('so-2 메모')).toBeNull();
+});
+
+it('관리 초안은 주문 A→B→A와 같은 주문의 상품 전환에 남고 화면 이탈을 확인한다', async () => {
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockImplementation(async (id) => ({
+    id,
+    displayOrderNo: String(id),
+    channelOrderId: String(id),
+    salesChannel: 'medusa',
+    status: 'confirmed',
+    shippingAddress: '{}',
+    lines: [{ id: 'line-a', productName: '상품', quantity: 1 }],
+    fulfillmentOrder: null,
+  }));
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const show = () => (
+    <QueryClientProvider client={client}>
+      <CsOrderLookup management />
+    </QueryClientProvider>
+  );
+  const view = render(show());
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+
+  await screen.findByLabelText('테스트 연락 초안');
+  fireEvent.change(screen.getByLabelText('테스트 연락 초안'), {
+    target: { value: '저장 전 연락' },
+  });
+  fireEvent.change(screen.getByLabelText('테스트 메모 초안'), {
+    target: { value: '저장 전 메모' },
+  });
+
+  mockSearchParams = 'orderId=so-1&lineId=line-a';
+  view.rerender(show());
+  expect(
+    (screen.getByLabelText('테스트 연락 초안') as HTMLInputElement).value
+  ).toBe('저장 전 연락');
+  expect(confirm).not.toHaveBeenCalled();
+
+  mockSearchParams = 'orderId=so-2';
+  view.rerender(show());
+  await waitFor(() => {
+    expect(
+      (screen.getByLabelText('테스트 연락 초안') as HTMLInputElement).value
+    ).toBe('');
+  });
+  expect(confirm).not.toHaveBeenCalled();
+
+  mockSearchParams = 'orderId=so-1';
+  view.rerender(show());
+  await waitFor(() => {
+    expect(
+      (screen.getByLabelText('테스트 연락 초안') as HTMLInputElement).value
+    ).toBe('저장 전 연락');
+  });
+  expect(
+    (screen.getByLabelText('테스트 메모 초안') as HTMLInputElement).value
+  ).toBe('저장 전 메모');
+
+  const unload = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(unload);
+  expect(unload.defaultPrevented).toBe(true);
+
+  const go = jest.fn();
+  guardedNavigate(go);
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(go).not.toHaveBeenCalled();
+
+  confirm.mockRestore();
+  view.unmount();
+});
+
+it('관리 주문 B에서 뒤로 A로 가면 초안을 보존하고 작업대 밖으로 나갈 때만 묻는다', async () => {
+  window.history.replaceState({}, '', '/order/history');
+  window.history.pushState({}, '', '/cs/management?orderId=so-1');
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockImplementation(async (id) => ({
+    id,
+    displayOrderNo: String(id),
+    channelOrderId: String(id),
+    salesChannel: 'medusa',
+    status: 'confirmed',
+    shippingAddress: '{}',
+    lines: [],
+    fulfillmentOrder: null,
+  }));
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const show = () => (
+    <QueryClientProvider client={client}>
+      <CsOrderLookup management />
+    </QueryClientProvider>
+  );
+  const view = render(show());
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+
+  await screen.findByLabelText('테스트 연락 초안');
+  fireEvent.change(screen.getByLabelText('테스트 연락 초안'), {
+    target: { value: 'A의 미저장 연락' },
+  });
+  expect(window.history.state?.timeSaleGuard).toBe(true);
+
+  window.history.pushState({}, '', '/cs/management?orderId=so-2');
+  mockSearchParams = 'orderId=so-2';
+  view.rerender(show());
+  await waitFor(() => {
+    expect(
+      (screen.getByLabelText('테스트 연락 초안') as HTMLInputElement).value
+    ).toBe('');
+  });
+
+  window.history.back();
+  await waitFor(() => {
+    expect(window.location.search).toBe('?orderId=so-1');
+  });
+  expect(window.history.state?.timeSaleGuard).toBe(true);
+  mockSearchParams = 'orderId=so-1';
+  view.rerender(show());
+  expect(
+    (screen.getByLabelText('테스트 연락 초안') as HTMLInputElement).value
+  ).toBe('A의 미저장 연락');
+  expect(confirm).not.toHaveBeenCalled();
+
+  window.history.back();
+  await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+  expect(window.history.state?.timeSaleGuard).toBe(true);
+  expect(
+    (screen.getByLabelText('테스트 연락 초안') as HTMLInputElement).value
+  ).toBe('A의 미저장 연락');
+
+  confirm.mockRestore();
+  view.unmount();
+  window.history.replaceState({}, '', '/');
 });
 
 it('같은 상품의 두 줄 중 URL의 실제 라인 ID 한 줄만 강조한다', async () => {

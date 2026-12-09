@@ -113,7 +113,7 @@ export function MemoEditor(props: {
                 disabled={update.isPending || editing.text === editing.base}
                 onClick={save}
               >
-                {update.isPending ? '저장 중...' : '저장'}
+                {update.isPending ? '저장 중…' : '저장'}
               </Button>
             )}
             <Button
