@@ -58,4 +58,21 @@ describe("시안 안내", () => {
 
     expect(host.textContent).not.toContain("흐린 사진")
   })
+
+  it("시안을 불러오지 못하면 보이지 않는다", async () => {
+    load.mockRejectedValue(new Error("fail"))
+    await act(async () =>
+      root.render(
+        <NextIntlClientProvider
+          locale="ko"
+          messages={{ productDetail }}
+          timeZone="Asia/Seoul"
+        >
+          <AlmondDesignNotice designId="d2" attached />
+        </NextIntlClientProvider>
+      )
+    )
+
+    expect(host.textContent).not.toContain("흐린 사진")
+  })
 })

@@ -5,7 +5,7 @@ import { createAlmondDesign } from "@/lib/api/ugc/almond-designs"
 import { printSvg } from "../components/print-svg"
 import { PRINT_SPECS } from "../lib/catalog"
 import { uploadDesignImages } from "../lib/design-images"
-import { printsBack, type Design } from "../lib/document"
+import { printsBack, withLowResAccepted, type Design } from "../lib/document"
 import { editQuery, ORDER_FAILURE } from "../lib/edit-link"
 
 type Params = {
@@ -42,7 +42,7 @@ export function useDesignOrder({
             : Promise.resolve(undefined),
         ])
         const { id } = await createAlmondDesign({
-          design: lowResAccepted ? { ...stored, lowResAccepted: true } : stored,
+          design: withLowResAccepted(stored, lowResAccepted === true),
           frontSvg,
           backSvg,
           templateId: templateId || undefined,

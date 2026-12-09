@@ -21,9 +21,10 @@ export function AlmondDesignNotice({
   const [lowRes, setLowRes] = useState(false)
   useEffect(() => {
     let cancelled = false
+    setLowRes(false)
     loadDesign(designId)
       .then((design) => !cancelled && setLowRes(design.lowResAccepted === true))
-      .catch(() => undefined)
+      .catch(() => !cancelled && setLowRes(false))
 
     return () => {
       cancelled = true

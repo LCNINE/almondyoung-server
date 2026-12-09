@@ -32,6 +32,7 @@ import {
   parseDesign,
   printIssues,
   printWarnings,
+  withLowResAccepted,
   type Design,
 } from "../lib/document"
 import type { PublishedTemplate } from "../lib/gallery-filter"
@@ -446,7 +447,12 @@ export function useTemplateStorage({
       )
     )
     const thumbnailSvg = await thumbnailOf(named, stored)
-    const upsert = () => remote.upsert({ id, design: stored, thumbnailSvg })
+    const upsert = () =>
+      remote.upsert({
+        id,
+        design: withLowResAccepted(stored, false),
+        thumbnailSvg,
+      })
     // 응답만 잃고 서버엔 만들어졌을 수 있으니, 다시 보내기 전에 방금 저장된 것이 있는지 본다
     const justSaved = async () =>
       id
@@ -670,7 +676,7 @@ export function useTemplateStorage({
           "불러오는 동안 디자인이 바뀌어 불러오기를 멈췄습니다."
         )
 
-      change(loaded)
+      change(withLowResAccepted(loaded, false))
       setSelectedId(null)
       setLoadDialog(false)
       setMessage("디자인을 불러왔습니다.")

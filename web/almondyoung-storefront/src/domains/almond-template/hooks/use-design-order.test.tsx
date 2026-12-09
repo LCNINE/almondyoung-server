@@ -39,10 +39,12 @@ afterEach(async () => {
   create.mockReset()
 })
 
-async function order(lowResAccepted?: boolean) {
+async function order(lowResAccepted?: boolean, flagged = false) {
   function Harness() {
     orderDesign = useDesignOrder({
-      design: newDesign("card"),
+      design: flagged
+        ? { ...newDesign("card"), lowResAccepted: true }
+        : newDesign("card"),
       productId: "p",
       variantId: "",
       templateId: "",
@@ -67,6 +69,12 @@ describe("주문용 시안 저장", () => {
 
   it("아니면 표시 키가 없다", async () => {
     await order(false)
+
+    expect("lowResAccepted" in create.mock.calls[0][0].design).toBe(false)
+  })
+
+  it("이미 표시가 있던 시안도 경고가 사라졌으면 보내는 시안에서 지운다", async () => {
+    await order(false, true)
 
     expect("lowResAccepted" in create.mock.calls[0][0].design).toBe(false)
   })

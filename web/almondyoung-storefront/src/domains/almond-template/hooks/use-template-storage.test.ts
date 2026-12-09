@@ -226,6 +226,7 @@ describe("useTemplateStorage 임시본", () => {
   describe("로그인하고 돌아온 뒤", () => {
     const layered: Design = {
       ...drafted,
+      lowResAccepted: true,
       front: [
         {
           id: "l1",
@@ -280,6 +281,14 @@ describe("useTemplateStorage 임시본", () => {
         })
       )
       expect(window.location.search).toBe("?a=1")
+    })
+
+    it("흐린 사진 표시가 있던 시안도 저장할 때는 표시를 싣지 않는다", async () => {
+      await returned("save", { savedId: "s0" })
+
+      const sent = vi.mocked(upsertMyAlmondSavedDesign).mock.calls[0][0]
+
+      expect("lowResAccepted" in sent.design).toBe(false)
     })
 
     it("저장한 적 없는 디자인에서 after=save 면 저장하지 않고 저장 창을 연다", async () => {

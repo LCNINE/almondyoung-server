@@ -264,6 +264,13 @@ export function withBackgroundImage(
   })
 }
 
+// 흐린 사진 표시는 주문하는 순간의 판단이라 저장본에는 남기지 않고, 주문에만 조건이 맞을 때 싣는다
+export function withLowResAccepted(design: Design, accepted: boolean): Design {
+  const { lowResAccepted: _previous, ...rest } = design
+
+  return accepted ? { ...rest, lowResAccepted: true } : rest
+}
+
 export function newDesign(kind: PrintKind, productId = ""): Design {
   const [widthMm, heightMm] = PRINT_SPECS[kind].sizes[0]
   return {
