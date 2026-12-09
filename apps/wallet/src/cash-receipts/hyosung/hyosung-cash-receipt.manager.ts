@@ -23,12 +23,17 @@ export type HyosungOutcome =
   | { kind: 'not_found' };
 
 type HyosungReceiptResult = CmsApiResult<{ cashReceipt: HyosungCashReceipt }>;
+type ReceiptRow = typeof cashReceipts.$inferSelect;
+type IssueStep = { kind: 'issue'; receiptId: string; dto: IssueCashReceiptDto };
+type CancelStep = { kind: 'cancel'; receiptId: string; providerReceiptId: string; resumed: boolean };
 
 const OUTCOME_UNKNOWN_AFTER_MS = 3 * 24 * 60 * 60 * 1000;
 const SWEEP_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 // 첫 전송이 아직 날아가는 중인 행을 조회 404 로 오판해 다시 보내지 않게
 const RESOLVE_GRACE_MS = 2 * 60 * 1000;
 const INACTIVE_INTENT_STATUSES: Array<'CANCELED' | 'FAILED'> = ['CANCELED', 'FAILED'];
+const CANCEL_MARKER = 'hyosungCancel';
+const REISSUE_PENDING = 'REISSUE_PENDING';
 
 /**
  * 효성 응답 하나를 판정한다. 인증 오류·5xx·네트워크는 효성이 받았는지 말해 주지 않으므로 모름.
@@ -76,6 +81,30 @@ function issueEnabled(): boolean {
   return process.env.HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED === 'true';
 }
 
+function cancelMarkerOf(payload: Record<string, unknown> | null): { requestedAt: string } | null {
+  const marker = payload?.[CANCEL_MARKER];
+  if (typeof marker !== 'object' || marker === null || !('requestedAt' in marker)) return null;
+
+  return typeof marker.requestedAt === 'string' ? { requestedAt: marker.requestedAt } : null;
+}
+
+function withoutCancelMarker(payload: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (!payload) return payload;
+
+  const rest = { ...payload };
+  delete rest[CANCEL_MARKER];
+
+  return rest;
+}
+
+/** 표식을 남긴 호출이 아직 취소를 보내는 중이다 — 표식 뒤로 시도 기록이 없고 표식이 막 찍혔다 */
+function cancelInFlight(row: ReceiptRow, marker: { requestedAt: string }, now: Date): boolean {
+  const requestedAt = Date.parse(marker.requestedAt);
+  const attemptedSince = row.lastAttemptAt !== null && row.lastAttemptAt.getTime() >= requestedAt;
+
+  return !attemptedSince && now.getTime() - requestedAt < RESOLVE_GRACE_MS;
+}
+
 /**
  * 효성 CMS 현금영수증 발급. 기록(PENDING) → 트랜잭션 밖 전송 → 잠그고 확정 세 걸음이다.
  * 효성에는 멱등 키가 없어 행마다 고정한 영수증 ID 를 끝까지 같은 요청의 키로 쓴다 — 결과를 모르면 그 ID 로 조회하고,
@@ -98,6 +127,54 @@ export class HyosungCashReceiptManager {
 
     const outcome = await this.sendAndConfirm(prepared.dto);
     await this.settle(prepared.receiptId, outcome);
+
+    // 금액을 읽은 뒤 확정 전에 성공한 환불은 그 환불의 맞추기가 결과 모르는 발급 앞에서 물러났다 — 확정 직후 한 번 더 맞춘다
+    if (outcome.kind === 'issued') await this.reconcileCharge(prepared.chargeId);
+  }
+
+  /**
+   * 이 결제분의 효성 영수증을 목표 금액(출금액 − 성공한 환불)에 맞춘다. 받은 환불을 빼지 않고 목표에 맞추므로 몇 번 불려도 같다.
+   * 금액이 다르면 취소(표식 → 트랜잭션 밖 전송 → 표식이 그대로일 때만 확정)하고, CANCELED 로 확정된 뒤에만 남은 금액으로 새로 발급한다.
+   */
+  async reconcileCharge(chargeId: string): Promise<void> {
+    const [charge] = await this.dbService.db.select().from(charges).where(eq(charges.id, chargeId)).limit(1);
+    if (!charge) return;
+
+    const legIds = await legChargeIds(this.dbService.db, charge);
+
+    // 결과를 모르는 발급을 둔 채 목표에 맞추면 두 장이 살아날 수 있다 — 그 발급부터 확정한다
+    const [pending] = await this.dbService.db
+      .select()
+      .from(cashReceipts)
+      .where(
+        and(
+          eq(cashReceipts.provider, 'HYOSUNG_CMS'),
+          eq(cashReceipts.status, 'PENDING'),
+          inArray(cashReceipts.chargeId, legIds),
+        ),
+      )
+      .limit(1);
+    if (pending) {
+      await this.resolveOne(pending);
+
+      const [after] = await this.dbService.db
+        .select({ status: cashReceipts.status })
+        .from(cashReceipts)
+        .where(eq(cashReceipts.id, pending.id))
+        .limit(1);
+      if (after?.status === 'PENDING') return;
+    }
+
+    // ponytail: 라운드 상한 3 — 취소·재발급 뒤 그 사이 성공한 환불까지 맞춘다. 남은 몫은 다음 환불·크론이 맞춘다
+    for (let round = 0; round < 3; round++) {
+      const step = await this.dbService.run((tx) => this.prepareReconcile(tx, charge.amount, legIds));
+      if (!step) return;
+
+      const issue = step.kind === 'issue' ? step : await this.cancel(step, charge.amount, legIds);
+      if (!issue) return;
+
+      await this.settle(issue.receiptId, await this.sendAndConfirm(issue.dto));
+    }
   }
 
   async resolvePending(limit = 50): Promise<{ scanned: number }> {
@@ -194,7 +271,9 @@ export class HyosungCashReceiptManager {
     await this.settle(row.id, outcome);
   }
 
-  private async record(withdrawalId: string): Promise<{ receiptId: string; dto: IssueCashReceiptDto } | null> {
+  private async record(
+    withdrawalId: string,
+  ): Promise<{ receiptId: string; chargeId: string; dto: IssueCashReceiptDto } | null> {
     try {
       return await this.dbService.run((tx) => this.recordInTx(tx, withdrawalId));
     } catch (error: unknown) {
@@ -207,7 +286,7 @@ export class HyosungCashReceiptManager {
   private async recordInTx(
     tx: TxFor<WalletSchema>,
     withdrawalId: string,
-  ): Promise<{ receiptId: string; dto: IssueCashReceiptDto } | null> {
+  ): Promise<{ receiptId: string; chargeId: string; dto: IssueCashReceiptDto } | null> {
     const [withdrawal] = await tx
       .select()
       .from(cmsWithdrawals)
@@ -269,6 +348,7 @@ export class HyosungCashReceiptManager {
 
     return {
       receiptId: id,
+      chargeId: charge.id,
       dto: {
         cashReceiptId: providerReceiptId,
         receiptNumber,
@@ -278,6 +358,237 @@ export class HyosungCashReceiptManager {
         totalAmount: amount,
       },
     };
+  }
+
+  private async targetAmount(tx: TxFor<WalletSchema>, chargeAmount: number, legIds: string[]): Promise<number> {
+    const refunded = await tx
+      .select({ amount: refunds.amount })
+      .from(refunds)
+      .where(and(inArray(refunds.chargeId, legIds), eq(refunds.status, 'SUCCEEDED')));
+
+    return Math.max(0, chargeAmount - refunded.reduce((total, r) => total + r.amount, 0));
+  }
+
+  /** 다음 걸음을 정해 커밋한다 — 살아 있는 영수증의 취소, 또는 스위치가 꺼져 미뤘던 재발급. 할 게 없으면 null. */
+  private async prepareReconcile(
+    tx: TxFor<WalletSchema>,
+    chargeAmount: number,
+    legIds: string[],
+  ): Promise<CancelStep | IssueStep | null> {
+    const [live] = await tx
+      .select()
+      .from(cashReceipts)
+      .where(
+        and(
+          eq(cashReceipts.provider, 'HYOSUNG_CMS'),
+          eq(cashReceipts.status, 'ISSUED'),
+          inArray(cashReceipts.chargeId, legIds),
+        ),
+      )
+      .limit(1)
+      .for('update');
+    if (live) return this.markCancel(tx, live, chargeAmount, legIds);
+
+    if (!issueEnabled()) return null;
+
+    const [waiting] = await tx
+      .select()
+      .from(cashReceipts)
+      .where(
+        and(
+          eq(cashReceipts.provider, 'HYOSUNG_CMS'),
+          eq(cashReceipts.status, 'CANCELED'),
+          eq(cashReceipts.attentionReason, REISSUE_PENDING),
+          inArray(cashReceipts.chargeId, legIds),
+        ),
+      )
+      .limit(1)
+      .for('update');
+    if (!waiting) return null;
+
+    const now = new Date();
+    await tx
+      .update(cashReceipts)
+      .set({ attentionReason: null, attentionAt: null, updatedAt: now })
+      .where(eq(cashReceipts.id, waiting.id));
+
+    const target = await this.targetAmount(tx, chargeAmount, legIds);
+    if (target <= 0) return null;
+
+    return this.recordReissue(tx, waiting, target, now);
+  }
+
+  private async markCancel(
+    tx: TxFor<WalletSchema>,
+    row: ReceiptRow,
+    chargeAmount: number,
+    legIds: string[],
+  ): Promise<CancelStep | null> {
+    if (!row.providerReceiptId) return null;
+
+    const now = new Date();
+    const marker = cancelMarkerOf(row.requestPayload);
+    if (marker && cancelInFlight(row, marker, now)) return null;
+    if (!marker && row.amount === (await this.targetAmount(tx, chargeAmount, legIds))) return null;
+
+    // 이어받을 때도 표식 시각을 새로 찍는다 — 겹친 호출이 보내는 중으로 보고 물러나게
+    await tx
+      .update(cashReceipts)
+      .set({
+        requestPayload: { ...row.requestPayload, [CANCEL_MARKER]: { requestedAt: now.toISOString() } },
+        updatedAt: now,
+      })
+      .where(eq(cashReceipts.id, row.id));
+
+    return { kind: 'cancel', receiptId: row.id, providerReceiptId: row.providerReceiptId, resumed: marker !== null };
+  }
+
+  /** 앞 영수증의 번호·용도로 새 ID 의 PENDING 행을 남긴다. 회원 번호가 그새 지워졌어도 같은 사람 앞으로 다시 발급된다. */
+  private async recordReissue(
+    tx: TxFor<WalletSchema>,
+    from: ReceiptRow,
+    amount: number,
+    now: Date,
+  ): Promise<IssueStep> {
+    const id = randomUUID();
+    const providerReceiptId = newHyosungReceiptId(id, now);
+    const { supplyAmount, vatAmount } = splitVat(amount);
+
+    await tx.insert(cashReceipts).values({
+      id,
+      chargeId: from.chargeId,
+      intentId: from.intentId,
+      userId: from.userId,
+      type: from.type,
+      customerIdentityNumber: from.customerIdentityNumber,
+      amount,
+      currency: from.currency,
+      status: 'PENDING',
+      provider: 'HYOSUNG_CMS',
+      providerReceiptId,
+      supplyAmount,
+      vatAmount,
+      replacesReceiptId: from.id,
+    });
+
+    return {
+      kind: 'issue',
+      receiptId: id,
+      dto: {
+        cashReceiptId: providerReceiptId,
+        receiptNumber: from.customerIdentityNumber,
+        supplyAmount,
+        vatAmount,
+        serviceAmount: 0,
+        totalAmount: amount,
+      },
+    };
+  }
+
+  private async cancel(step: CancelStep, chargeAmount: number, legIds: string[]): Promise<IssueStep | null> {
+    const outcome = step.resumed
+      ? await this.resumeCancel(step.providerReceiptId)
+      : await this.sendCancel(step.providerReceiptId);
+
+    return this.settleCancel(step.receiptId, outcome, chargeAmount, legIds);
+  }
+
+  /** 결과를 모르는 취소를 이어받는다. 취소 완료면 확정, 아직 발급 완료면 같은 ID 로 다시 보낸다. 그 밖은 모름. */
+  private async resumeCancel(cashReceiptId: string): Promise<HyosungOutcome> {
+    const found = await this.lookup(cashReceiptId);
+    if (found.kind === 'canceled') return found;
+    if (found.kind === 'issued') return this.sendCancel(cashReceiptId);
+
+    return { kind: 'unknown' };
+  }
+
+  /** 취소 거절도 같은 ID 로 조회해 확인한다 — 아직 발급 완료일 때만 거절로 확정하고, 취소 완료면 앞선 요청이 이미 취소한 것이다. */
+  private async sendCancel(cashReceiptId: string): Promise<HyosungOutcome> {
+    let outcome: HyosungOutcome;
+    try {
+      outcome = classifyHyosung(await this.cmsApiClient.cancelCashReceipt(cashReceiptId, '현금결제취소'), false);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Hyosung cash receipt cancel outcome unknown: id=${cashReceiptId}, error=${message}`);
+
+      return { kind: 'unknown' };
+    }
+
+    if (outcome.kind === 'canceled') return outcome;
+    if (outcome.kind !== 'rejected') return { kind: 'unknown' };
+
+    const found = await this.lookup(cashReceiptId);
+    if (found.kind === 'canceled') return found;
+    if (found.kind === 'issued') return outcome;
+
+    this.logger.error(
+      `Hyosung cash receipt cancel rejected but lookup inconclusive, kept marker: id=${cashReceiptId}, code=${outcome.code}`,
+    );
+
+    return { kind: 'unknown' };
+  }
+
+  /**
+   * 행을 잠가 표식이 그대로일 때만 취소 결과를 반영한다. CANCELED 로 확정하면 같은 트랜잭션에서 남은 금액의 새 행을 남긴다 —
+   * 확정과 재발급 기록 사이에 죽어 재발급이 빠지지 않게. 스위치가 꺼져 있으면 REISSUE_PENDING 으로 남겨 둔다.
+   */
+  private async settleCancel(
+    receiptId: string,
+    outcome: HyosungOutcome,
+    chargeAmount: number,
+    legIds: string[],
+  ): Promise<IssueStep | null> {
+    return this.dbService.run(async (tx) => {
+      const [row] = await tx.select().from(cashReceipts).where(eq(cashReceipts.id, receiptId)).limit(1).for('update');
+      if (!row || row.status !== 'ISSUED' || !cancelMarkerOf(row.requestPayload)) return null;
+
+      const now = new Date();
+      const attempt = { attemptCount: row.attemptCount + 1, lastAttemptAt: now, updatedAt: now };
+
+      if (outcome.kind === 'canceled') {
+        const target = await this.targetAmount(tx, chargeAmount, legIds);
+        const deferred = target > 0 && !issueEnabled();
+        await tx
+          .update(cashReceipts)
+          .set({
+            ...attempt,
+            status: 'CANCELED',
+            canceledAmount: row.amount,
+            canceledAt: now,
+            requestPayload: withoutCancelMarker(row.requestPayload),
+            responsePayload: { ...row.responsePayload, cancelReceipt: outcome.data },
+            attentionReason: deferred ? REISSUE_PENDING : null,
+            attentionAt: deferred ? now : null,
+          })
+          .where(eq(cashReceipts.id, row.id));
+        if (target <= 0 || deferred) return null;
+
+        return this.recordReissue(tx, row, target, now);
+      }
+
+      if (outcome.kind === 'rejected') {
+        this.logger.error(
+          `Hyosung cash receipt cancel rejected: receipt=${row.id}, code=${outcome.code}, message=${outcome.message}`,
+        );
+        await tx
+          .update(cashReceipts)
+          .set({
+            ...attempt,
+            requestPayload: withoutCancelMarker(row.requestPayload),
+            errorCode: outcome.code.slice(0, 128),
+            errorMessage: outcome.message.slice(0, 500),
+            attentionReason: 'CANCEL_REJECTED',
+            attentionAt: now,
+          })
+          .where(eq(cashReceipts.id, row.id));
+
+        return null;
+      }
+
+      await tx.update(cashReceipts).set(attempt).where(eq(cashReceipts.id, row.id));
+
+      return null;
+    });
   }
 
   /**
