@@ -12,6 +12,7 @@ type Props = {
     size?: string
     template?: string
     saved?: string
+    resume?: string
   }>
 }
 
@@ -28,6 +29,7 @@ export default async function EditAlmondTemplatePage({ searchParams }: Props) {
     size = "",
     template = "",
     saved = "",
+    resume = "",
   } = await searchParams
   if (!product) notFound()
   const templates = await listAlmondTemplates().catch(() => [])
@@ -46,6 +48,7 @@ export default async function EditAlmondTemplatePage({ searchParams }: Props) {
         templateId={template}
         savedId={saved}
         mode="customer"
+        resume={resume === "1"}
       />
     </>
   )

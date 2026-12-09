@@ -1,0 +1,29 @@
+export const EDIT_KEYS = [
+  "product",
+  "variant",
+  "size",
+  "template",
+  "saved",
+] as const
+
+// 편집 화면 주소에서 임시 저장 키를 이루는 값만 다시 조립한다
+export function editQuery(search: string): string {
+  const source = new URLSearchParams(search)
+  const next = new URLSearchParams()
+
+  for (const key of EDIT_KEYS) {
+    const value = source.get(key)
+    if (value) next.set(key, value)
+  }
+
+  return next.toString()
+}
+
+export function resumeHref(almondEdit: string | null): string | undefined {
+  if (!almondEdit) return undefined
+
+  const query = editQuery(almondEdit)
+  if (!new URLSearchParams(query).get("product")) return undefined
+
+  return `/almond-template/edit?${query}&resume=1`
+}

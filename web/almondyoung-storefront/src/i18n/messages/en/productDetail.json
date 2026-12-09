@@ -432,6 +432,7 @@
     }
   },
   "printFile": {
+    "editDesignButton": "Edit your design again",
     "templateButton": "Design with a template",
     "fileButton": "Order with my file",
     "sourceRequired": "Design with a template or upload your file to order",

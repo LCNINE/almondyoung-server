@@ -432,6 +432,7 @@
     }
   },
   "printFile": {
+    "editDesignButton": "デザインをもう一度編集",
     "templateButton": "テンプレートでデザイン",
     "fileButton": "自分のファイルで注文",
     "sourceRequired": "テンプレートでデザインするか、ファイルをアップロードすると注文できます",

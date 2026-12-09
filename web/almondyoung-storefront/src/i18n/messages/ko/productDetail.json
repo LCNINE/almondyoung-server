@@ -432,6 +432,7 @@
     }
   },
   "printFile": {
+    "editDesignButton": "시안 다시 고치기",
     "templateButton": "템플릿으로 디자인",
     "fileButton": "내 파일로 주문",
     "sourceRequired": "템플릿으로 디자인하거나 내 파일을 올려야 주문할 수 있어요",

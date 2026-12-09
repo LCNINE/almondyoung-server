@@ -46,6 +46,7 @@ import {
   isMadeToOrder,
   printFileSpec,
 } from "@/domains/almond-template/lib/customer-print-file"
+import { resumeHref } from "@/domains/almond-template/lib/edit-link"
 import { PrintFileNotice, PrintSourceButtons } from "./print-source"
 import { useTranslations } from "next-intl"
 import ProductPreviewPrice from "../product-preview-price"
@@ -453,10 +454,15 @@ export default function ProductActions({
 
     setFileOrderOpen(true)
   }
+  const editHref = almondDesignShown
+    ? resumeHref(searchParams.get("almond_edit"))
+    : undefined
   const templateHref =
-    hasAlmondTemplate && templateVariant
+    editHref ??
+    (hasAlmondTemplate && templateVariant
       ? `/almond-template?product=${printProductId}&variant=${templateVariant.id}${printSize ? `&size=${printSize.join("x")}` : ""}`
-      : undefined
+      : undefined)
+  const templateLabel = editHref ? tPrint("editDesignButton") : undefined
 
   // URL에 첫 번째 선택 variant ID 동기화
   useEffect(() => {
@@ -763,6 +769,7 @@ export default function ProductActions({
         >
           <PrintSourceButtons
             templateHref={templateHref}
+            templateLabel={templateLabel}
             onFileOrder={canOrderWithFile ? openFileOrder : undefined}
           />
           {needsPrintSource ? (
@@ -869,6 +876,7 @@ export default function ProductActions({
         isPending={isPending}
         show={!inView && !fileOrderOpen}
         templateHref={templateHref}
+        templateLabel={templateLabel}
         onFileOrder={canOrderWithFile ? openFileOrder : undefined}
         printFile={printFileMetadata ? printFile : null}
         purchaseHidden={needsPrintSource}

@@ -457,6 +457,7 @@ export function useAlmondEditor({
     productId,
     variantId,
     templateId,
+    flushDraft: storage.flushDraft,
     runAuthed: auth.runAuthed,
   })
   // 막는 문제(빈 문구·안전영역 등)는 고쳐야 넘어가고, 해상도만 낮으면 확인 후 그대로 진행할 수 있다

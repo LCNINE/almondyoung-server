@@ -51,6 +51,7 @@ type MobileActionsProps = {
   isPending: boolean
   show: boolean
   templateHref?: string
+  templateLabel?: string
   onFileOrder?: () => void
   printFile?: AttachedPrintFile | null
   // 주문제작 상품인데 시안도 고객 파일도 없으면 담기·구매를 감춘다
@@ -86,6 +87,7 @@ const MobileActions: React.FC<MobileActionsProps> = ({
   isPending,
   show,
   templateHref,
+  templateLabel,
   onFileOrder,
   printFile,
   purchaseHidden = false,
@@ -168,6 +170,7 @@ const MobileActions: React.FC<MobileActionsProps> = ({
           )}
           <PrintSourceButtons
             templateHref={templateHref}
+            templateLabel={templateLabel}
             onFileOrder={printFile ? undefined : onFileOrder}
           />
           {printFile && onFileOrder && (
@@ -353,6 +356,7 @@ const MobileActions: React.FC<MobileActionsProps> = ({
             </div>
             <PrintSourceButtons
               templateHref={templateHref}
+              templateLabel={templateLabel}
               onFileOrder={printFile ? undefined : fileOrderFromSheet}
               className="mb-2"
             />
