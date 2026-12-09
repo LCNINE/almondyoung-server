@@ -498,9 +498,11 @@ export function CsOrderSearch({
                   <Link
                     href={`${resultPath ?? (management ? '/cs/management' : '/cs')}?orderId=${encodeURIComponent(order.id)}&orderNo=${encodeURIComponent(orderNo)}${order.id === selectedOrderId && selectedLineId ? `&lineId=${encodeURIComponent(selectedLineId)}` : ''}`}
                     aria-current={selected ? 'true' : undefined}
-                    className={`flex flex-wrap items-center gap-x-3 gap-y-1 border-l-4 p-3 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${selected ? 'border-primary bg-blue-50' : 'border-transparent'}`}
+                    className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-l-4 p-3 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${selected ? 'border-primary bg-blue-50' : 'border-transparent'}`}
                   >
-                    <span className="font-medium text-primary">{orderNo}</span>
+                    <span className="min-w-0 break-all font-medium text-primary">
+                      {orderNo}
+                    </span>
                     {orderDate && !Number.isNaN(orderDate.getTime()) && (
                       <time
                         dateTime={orderDate.toISOString()}
@@ -512,12 +514,12 @@ export function CsOrderSearch({
                     <span className="text-gray-600">
                       {salesOrderStatusLabel(order.status)}
                     </span>
-                    <span>
+                    <span className="min-w-0 break-all">
                       {address.recipient ??
                         order.customerName ??
                         '받는 분 없음'}
                     </span>
-                    <span className="text-gray-600">
+                    <span className="min-w-0 break-all text-gray-600">
                       {address.phone ?? order.customerPhone ?? ''}
                     </span>
                     <span className="ml-auto text-gray-500">

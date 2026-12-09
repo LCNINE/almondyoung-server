@@ -139,14 +139,15 @@ async function capture(browser, width) {
   const unexpected = [];
   const consoleErrors = [];
   let forbiddenWrites = 0;
+  const forbiddenWritePaths = [];
 
   try {
     page.on('pageerror', (error) =>
-      consoleErrors.push(String(error).slice(0, 200))
+      consoleErrors.push(String(error).slice(0, 1500))
     );
     page.on('console', (message) => {
       if (message.type() === 'error')
-        consoleErrors.push(message.text().slice(0, 200));
+        consoleErrors.push(message.text().slice(0, 1500));
     });
     page.on('requestfailed', (request) => {
       unexpected.push(`failed ${new URL(request.url()).pathname}`);
@@ -160,12 +161,26 @@ async function capture(browser, width) {
     await page.route('**/*', async (route) => {
       const request = route.request();
       const url = new URL(request.url());
+      if (
+        url.origin === 'https://cdn.jsdelivr.net' &&
+        url.pathname ===
+          '/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css'
+      ) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'text/css',
+          body: '/* Synthetic local font fallback. */',
+        });
+      }
       if (url.origin !== base) {
         unexpected.push(`external ${url.origin}`);
         return route.abort();
       }
       if (request.method() !== 'GET') {
         forbiddenWrites += 1;
+        forbiddenWritePaths.push(
+          `${request.method()} ${url.pathname.slice(0, 160)}`
+        );
         return route.abort();
       }
       if (!url.pathname.startsWith('/api/proxy/')) return route.continue();
@@ -201,6 +216,16 @@ async function capture(browser, width) {
             page: 1,
             limit: 20,
             totalPages: 1,
+          });
+        case '/api/proxy/api/sales-orders/stats':
+          return json({
+            todayCount: 0,
+            outboundRequested: 0,
+            directShip: 0,
+            cannotShip: 0,
+            partialOutbound: 0,
+            waitingMatching: 0,
+            outboundComplete: 0,
           });
         case '/api/proxy/api/cs-cases':
         case '/api/proxy/api/order-contacts/orders/so-mock-1':
@@ -277,6 +302,7 @@ async function capture(browser, width) {
       unexpected,
       consoleErrors,
       forbiddenWrites,
+      forbiddenWritePaths,
     };
     fs.writeFileSync(
       path.join(output, `cs-${width}.json`),

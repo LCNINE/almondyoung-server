@@ -147,12 +147,12 @@ export function CancelPreview({
         onSubmit={(event) => void loadPreview(event)}
         className="mt-3 flex flex-wrap items-end gap-3"
       >
-        <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm">
+        <label className="flex min-w-0 flex-1 basis-48 flex-col gap-1 text-sm">
           상품
           <select
             name="cancelLineId"
             autoComplete="off"
-            className="rounded-md border border-gray-300 bg-white p-2 text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+            className="w-full min-w-0 rounded-md border border-gray-300 bg-white p-2 text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             value={lineId}
             onChange={(event) => {
               invalidate();
