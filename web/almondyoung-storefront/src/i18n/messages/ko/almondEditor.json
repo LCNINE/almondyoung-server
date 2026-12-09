@@ -50,5 +50,15 @@
   },
   "edgeWarning": {
     "title": "가장자리에 흰 띠가 보일 수 있어요"
+  },
+  "mobile": {
+    "exit": "나가기",
+    "undo": "이전",
+    "redo": "이후",
+    "preview": "미리보기",
+    "more": "더보기",
+    "order": "주문하기",
+    "tools": "편집 도구",
+    "sheetClose": "닫기"
   }
 }

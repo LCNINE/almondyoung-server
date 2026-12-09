@@ -17,17 +17,7 @@ import { TemplatePanel } from "./panels/template-panel"
 import { TextPanel } from "./panels/text-panel"
 
 export function ToolPanel({ editor }: { editor: AlmondEditor }) {
-  const {
-    tool,
-    panelOpen,
-    setPanelOpen,
-    add,
-    patch,
-    selected,
-    group,
-    editable,
-    setMessage,
-  } = editor
+  const { tool, panelOpen, setPanelOpen, selected, group } = editor
   // 레이어 패널은 고르면서 쓰는 곳이라 편집 버튼을 누를 때만 속성으로 바꾼다
   const fromLayers = tool === "layers" && editor.layerInspect && !!selected
   const inspecting =
@@ -36,13 +26,6 @@ export function ToolPanel({ editor }: { editor: AlmondEditor }) {
   useEffect(() => {
     if (inspecting) setPanelOpen(true)
   }, [inspecting])
-  const [templateSearch, setTemplateSearch] = useState("")
-  const [shapeCategory, setShapeCategory] =
-    useState<keyof typeof SHAPES>("기본도형")
-  const [shapeColumns, setShapeColumns] = useState<1 | 2>(2)
-  const [clipartCategory, setClipartCategory] =
-    useState<keyof typeof CLIPART>("크리스마스")
-  const [clipartColumns, setClipartColumns] = useState<1 | 2>(2)
   const [wide, setWide] = useState(false)
   const width = panelOpen ? (wide ? 696 : 360) : 0
   // 폭이 움직이는 동안과 접힌 동안만 잘라 낸다. 펼친 채로는 패널 안 팝오버가 캔버스 쪽으로 나와야 한다
@@ -52,13 +35,6 @@ export function ToolPanel({ editor }: { editor: AlmondEditor }) {
     if (lastWidth.current !== width) setMoving(true)
     lastWidth.current = width
   }, [width])
-  const qr = useQrBuilder({
-    add,
-    patch,
-    selected,
-    editable: !!editable,
-    setMessage,
-  })
   return (
     <div className="relative z-10 flex shrink-0">
       <div
@@ -85,42 +61,7 @@ export function ToolPanel({ editor }: { editor: AlmondEditor }) {
             </button>
           )}
           {inspecting && <PropertyPanel editor={editor} />}
-          {/* 선택을 풀면 메뉴가 스크롤·탭 그대로 돌아오도록 숨기기만 한다 */}
-          <div hidden={inspecting}>
-            {tool === "spec" && <SpecPanel editor={editor} />}
-            {tool === "text" && <TextPanel editor={editor} />}
-            {tool === "image" && <ImagePanel editor={editor} />}
-            {tool === "background" && <BackgroundPanel editor={editor} />}
-            {tool === "template" && (
-              <TemplatePanel
-                editor={editor}
-                templateSearch={templateSearch}
-                setTemplateSearch={setTemplateSearch}
-              />
-            )}
-            {tool === "shape" && (
-              <ShapePanel
-                editor={editor}
-                shapeCategory={shapeCategory}
-                setShapeCategory={setShapeCategory}
-                shapeColumns={shapeColumns}
-                setShapeColumns={setShapeColumns}
-              />
-            )}
-            {tool === "clipart" && (
-              <ClipartPanel
-                editor={editor}
-                clipartCategory={clipartCategory}
-                setClipartCategory={setClipartCategory}
-                clipartColumns={clipartColumns}
-                setClipartColumns={setClipartColumns}
-              />
-            )}
-            {tool === "qr" && <QrPanel qr={qr} />}
-            {tool === "layers" && <LayersPanel editor={editor} />}
-            {tool === "mywork" && <MyWorkPanel editor={editor} />}
-            {tool === "draw" && <DrawPanel editor={editor} />}
-          </div>
+          <ToolMenu editor={editor} hidden={inspecting} />
         </aside>
       </div>
       <div
@@ -144,6 +85,69 @@ export function ToolPanel({ editor }: { editor: AlmondEditor }) {
           />
         )}
       </div>
+    </div>
+  )
+}
+
+export function ToolMenu({
+  editor,
+  hidden,
+}: {
+  editor: AlmondEditor
+  hidden: boolean
+}) {
+  const { tool, add, patch, selected, editable, setMessage } = editor
+  const [templateSearch, setTemplateSearch] = useState("")
+  const [shapeCategory, setShapeCategory] =
+    useState<keyof typeof SHAPES>("기본도형")
+  const [shapeColumns, setShapeColumns] = useState<1 | 2>(2)
+  const [clipartCategory, setClipartCategory] =
+    useState<keyof typeof CLIPART>("크리스마스")
+  const [clipartColumns, setClipartColumns] = useState<1 | 2>(2)
+  const qr = useQrBuilder({
+    add,
+    patch,
+    selected,
+    editable: !!editable,
+    setMessage,
+  })
+
+  // 선택을 풀면 메뉴가 스크롤·탭 그대로 돌아오도록 숨기기만 한다
+  return (
+    <div hidden={hidden}>
+      {tool === "spec" && <SpecPanel editor={editor} />}
+      {tool === "text" && <TextPanel editor={editor} />}
+      {tool === "image" && <ImagePanel editor={editor} />}
+      {tool === "background" && <BackgroundPanel editor={editor} />}
+      {tool === "template" && (
+        <TemplatePanel
+          editor={editor}
+          templateSearch={templateSearch}
+          setTemplateSearch={setTemplateSearch}
+        />
+      )}
+      {tool === "shape" && (
+        <ShapePanel
+          editor={editor}
+          shapeCategory={shapeCategory}
+          setShapeCategory={setShapeCategory}
+          shapeColumns={shapeColumns}
+          setShapeColumns={setShapeColumns}
+        />
+      )}
+      {tool === "clipart" && (
+        <ClipartPanel
+          editor={editor}
+          clipartCategory={clipartCategory}
+          setClipartCategory={setClipartCategory}
+          clipartColumns={clipartColumns}
+          setClipartColumns={setClipartColumns}
+        />
+      )}
+      {tool === "qr" && <QrPanel qr={qr} />}
+      {tool === "layers" && <LayersPanel editor={editor} />}
+      {tool === "mywork" && <MyWorkPanel editor={editor} />}
+      {tool === "draw" && <DrawPanel editor={editor} />}
     </div>
   )
 }

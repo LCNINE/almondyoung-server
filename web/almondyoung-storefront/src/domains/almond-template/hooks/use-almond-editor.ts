@@ -17,6 +17,7 @@ import {
 } from "../lib/document"
 import { mm, nextGroupName } from "../lib/layer"
 import { useCanvasInteraction } from "./use-canvas-interaction"
+import { useCompactLayout } from "./use-compact-layout"
 import { useDesignHistory } from "./use-design-history"
 import { useEditorShortcuts } from "./use-editor-shortcuts"
 import { useImageTools } from "./use-image-tools"
@@ -108,6 +109,10 @@ export function useAlmondEditor({
     mode === "customer" ? "image" : "template"
   )
   const [panelOpen, setPanelOpen] = useState(true)
+  const compact = useCompactLayout(mode)
+  useEffect(() => {
+    if (compact) setPanelOpen(false)
+  }, [compact])
   const [textDialog, setTextDialog] = useState<string | null>(null)
   const [issues, setIssues] = useState<string[]>([])
   // 고객은 처음부터, 디자이너는 인쇄 전 확인에 한 번 걸린 뒤부터 캔버스에 안전영역 밖 상자를 빨갛게 보여준다
@@ -488,6 +493,8 @@ export function useAlmondEditor({
     openPreview()
   }
   useEffect(() => {
+    if (compact) return
+
     const kind = selected?.type
     if (kind !== "qr" && kind !== "text") return
     // 레이어 패널에서 고를 때는 패널을 그대로 둔다. 바꾸면 이름 바꾸기·순서 끌기를 못 한다
@@ -563,6 +570,7 @@ export function useAlmondEditor({
   })
 
   return {
+    compact,
     pinnedId,
     setPinnedId,
     layerInspect,

@@ -19,6 +19,8 @@ import { ResumeDialog } from "./dialogs/resume-dialog"
 import { SaveDialog } from "./dialogs/save-dialog"
 import { TextDialog } from "./dialogs/text-dialog"
 import { EditorHeader } from "./editor-header"
+import { LoadFailed } from "./load-failed"
+import { MobileEditor } from "./mobile/mobile-editor"
 import { StatusBar } from "./status-bar"
 import { ToolNav } from "./tool-nav"
 import { ToolPanel } from "./tool-panel"
@@ -55,35 +57,25 @@ export function AlmondTemplateEditor(props: AlmondEditorProps) {
       <ImagePreviews.Provider value={design.imagePreviews ?? {}}>
         <div
           data-no-drag-scroll
-          className="fixed inset-0 z-[10000] flex h-screen flex-col overflow-hidden bg-[#f5f5f4] text-slate-900"
+          className={`fixed inset-0 z-[10000] flex ${editor.compact ? "h-dvh" : "h-screen"} flex-col overflow-hidden bg-[#f5f5f4] text-slate-900`}
         >
           <link rel="stylesheet" href={FONT_STYLESHEET} precedence="default" />
-          <EditorHeader editor={editor} />
-          <div className="relative flex min-h-0 flex-1">
-            <ToolNav editor={editor} />
-            <ToolPanel editor={editor} />
-            <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-              <Canvas editor={editor} />
-              <StatusBar editor={editor} />
-            </main>
-            {editor.mode === "customer" && editor.loadFailed && (
-              <div
-                role="alert"
-                className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-white/85"
-              >
-                <p className="text-[16px] font-semibold text-[#1a1c20]">
-                  {t("loadFailed.title")}
-                </p>
-                <button
-                  type="button"
-                  onClick={editor.retryLoad}
-                  className="bg-ink rounded-lg px-4 py-2.5 text-[15px] font-semibold text-white"
-                >
-                  {t("loadFailed.retry")}
-                </button>
+          {editor.compact ? (
+            <MobileEditor editor={editor} />
+          ) : (
+            <>
+              <EditorHeader editor={editor} />
+              <div className="relative flex min-h-0 flex-1">
+                <ToolNav editor={editor} />
+                <ToolPanel editor={editor} />
+                <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+                  <Canvas editor={editor} />
+                  <StatusBar editor={editor} />
+                </main>
+                <LoadFailed editor={editor} />
               </div>
-            )}
-          </div>
+            </>
+          )}
           {message && (
             <div
               key={toastId}
@@ -120,13 +112,15 @@ export function AlmondTemplateEditor(props: AlmondEditorProps) {
           {saveDialog && <SaveDialog editor={editor} />}
           <AuthDialog editor={editor} />
           {loadDialog && <LoadDialog editor={editor} />}
-          <button
-            aria-label="편집 도움말"
-            onClick={() => setHelpOpen(!helpOpen)}
-            className="absolute right-3 bottom-16 z-20 flex h-10 w-10 items-center justify-center rounded bg-[#303030] text-xl font-bold text-white shadow"
-          >
-            ?
-          </button>
+          {!editor.compact && (
+            <button
+              aria-label="편집 도움말"
+              onClick={() => setHelpOpen(!helpOpen)}
+              className="absolute right-3 bottom-16 z-20 flex h-10 w-10 items-center justify-center rounded bg-[#303030] text-xl font-bold text-white shadow"
+            >
+              ?
+            </button>
+          )}
           {helpOpen && <HelpDialog editor={editor} />}
           {textDialog !== null && (
             <TextDialog editor={editor} textDialog={textDialog} />

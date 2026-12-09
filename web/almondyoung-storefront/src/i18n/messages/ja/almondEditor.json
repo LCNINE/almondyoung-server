@@ -50,5 +50,15 @@
   },
   "edgeWarning": {
     "title": "端に白い帯が見えることがあります"
+  },
+  "mobile": {
+    "exit": "終了",
+    "undo": "元に戻す",
+    "redo": "やり直す",
+    "preview": "プレビュー",
+    "more": "その他",
+    "order": "注文する",
+    "tools": "編集ツール",
+    "sheetClose": "閉じる"
   }
 }

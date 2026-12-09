@@ -50,5 +50,15 @@
   },
   "edgeWarning": {
     "title": "A white edge may show along the border"
+  },
+  "mobile": {
+    "exit": "Exit",
+    "undo": "Undo",
+    "redo": "Redo",
+    "preview": "Preview",
+    "more": "More",
+    "order": "Order",
+    "tools": "Editing tools",
+    "sheetClose": "Close"
   }
 }

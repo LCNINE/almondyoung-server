@@ -1,0 +1,43 @@
+import { X } from "lucide-react"
+import type { ReactNode } from "react"
+
+export function BottomSheet({
+  open,
+  label,
+  closeLabel,
+  onClose,
+  className = "",
+  children,
+}: {
+  open: boolean
+  label: string
+  closeLabel: string
+  onClose: () => void
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <section
+      data-testid="mobile-sheet"
+      aria-label={label}
+      hidden={!open}
+      inert={!open}
+      className={`max-h-[35dvh] shrink-0 overflow-y-auto rounded-t-[16px] border-t border-[#e0e1e5] bg-white ${className}`}
+    >
+      <div className="sticky top-0 z-10 flex items-center justify-between bg-white pl-4">
+        <span className="text-[14px] font-semibold text-[#1a1c20]">
+          {label}
+        </span>
+        <button
+          type="button"
+          aria-label={closeLabel}
+          onClick={onClose}
+          className="flex size-11 items-center justify-center text-[#555d6d]"
+        >
+          <X size={20} />
+        </button>
+      </div>
+      <div className="px-4 pb-4">{children}</div>
+    </section>
+  )
+}

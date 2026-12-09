@@ -19,7 +19,7 @@ import { OrderSteps } from "./order-steps"
 const ORDER_HINT_KEY = "almond-editor-order-hint-seen"
 
 // 처음 연 손님에게 주문은 오른쪽 위 버튼에서 시작한다는 걸 한 번만 알린다
-function useOrderHint(enabled: boolean) {
+export function useOrderHint(enabled: boolean) {
   const [open, setOpen] = useState(false)
   useEffect(() => {
     if (!enabled) return
@@ -37,6 +37,13 @@ function useOrderHint(enabled: boolean) {
   }
 
   return { open, dismiss }
+}
+
+export function leaveEditor(dirty: boolean) {
+  if (dirty && !window.confirm("저장하지 않은 변경사항이 있습니다. 나갈까요?"))
+    return
+
+  window.history.back()
 }
 
 export function EditorHeader({ editor }: { editor: AlmondEditor }) {
@@ -76,14 +83,7 @@ export function EditorHeader({ editor }: { editor: AlmondEditor }) {
   return (
     <header className="relative flex h-[72px] shrink-0 items-stretch border-b bg-white text-xs shadow-sm">
       <button
-        onClick={() => {
-          if (
-            dirty &&
-            !window.confirm("저장하지 않은 변경사항이 있습니다. 나갈까요?")
-          )
-            return
-          window.history.back()
-        }}
+        onClick={() => leaveEditor(dirty)}
         className="w-[160px] border-r px-5 text-left text-lg font-black tracking-tight"
       >
         ALMOND<span className="text-amber-500">YOUNG</span>
