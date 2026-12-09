@@ -20,7 +20,7 @@ import {
 } from 'drizzle-orm';
 import { wmsSchema, wmsTables, type DbTx } from '../../inventory/schema/inventory.schema';
 import { CUSTOMER_FILE_UNDELIVERED_ERROR } from '../print-source';
-import { type PrintOrderRow } from '../schema/print-order.schema';
+import { type PrintOrderRow, type PrintOrderStatus } from '../schema/print-order.schema';
 import { VENDOR_CANCELLED, VENDOR_JOB_ERROR_PREFIX } from './print-order-tracking.manager';
 import { lineCanceledQuantitySql, lineRemainingSql } from '../../sales-order/line-quantities/line-quantities.sql';
 import { channelOrderNoLike } from '../../sales-order/manual-order-input/channel-order-no-like';
@@ -45,6 +45,14 @@ export interface CustomerFileRejection {
   rejectedAt: Date;
   // 와우프레스 작업상태 코드. 에러 문구는 화면이 이 값으로 고른다
   jobstat: number | null;
+}
+
+export interface CustomerLineProgressRow {
+  salesOrderLineId: string;
+  channelOrderItemId: string | null;
+  status: PrintOrderStatus;
+  vendorInProduction: boolean;
+  trackingNumber: string | null;
 }
 
 export const PRINT_ORDER_PAGE_SIZE = 50;
@@ -142,6 +150,38 @@ export class PrintOrderReader {
     );
 
     return rows.flatMap(({ rejectedAt, ...row }) => (rejectedAt ? [{ ...row, rejectedAt }] : []));
+  }
+
+  // 주문 상세가 보여 줄 자기 인쇄 줄의 진행 상태. 남의 주문 줄 id 는 고객 조건에 걸려 빠진다
+  customerLineProgress(customerId: string, channelOrderItemIds: string[], tx?: DbTx): Promise<CustomerLineProgressRow[]> {
+    if (channelOrderItemIds.length === 0) return Promise.resolve([]);
+
+    const t = wmsTables.printOrders;
+    const lines = wmsTables.salesOrderLines;
+    const orders = wmsTables.salesOrders;
+
+    return this.dbService.run(
+      (trx) =>
+        trx
+          .select({
+            salesOrderLineId: t.salesOrderLineId,
+            channelOrderItemId: lines.channelOrderItemId,
+            status: t.status,
+            vendorInProduction: t.vendorInProduction,
+            trackingNumber: t.trackingNumber,
+          })
+          .from(t)
+          .innerJoin(lines, eq(lines.id, t.salesOrderLineId))
+          .innerJoin(orders, eq(orders.id, t.salesOrderId))
+          .where(
+            and(
+              eq(orders.customerId, customerId),
+              inArray(lines.channelOrderItemId, channelOrderItemIds),
+              inArray(t.status, ['submitted', 'shipped', 'delivered']),
+            ),
+          ),
+      tx,
+    );
   }
 
   forSalesOrder(salesOrderId: string, tx?: DbTx): Promise<PrintOrderRow[]> {
