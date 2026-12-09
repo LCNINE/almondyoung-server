@@ -25,6 +25,7 @@ import { LayerStack, StackedLayer } from "../layer-stack"
 import {
   currentCrop,
   gaps,
+  handleHitRadius,
   layerBounds as boxOf,
   unionBounds,
 } from "../../lib/canvas-math"
@@ -73,12 +74,14 @@ function SelectionHandle({
   label,
   onPointerDown,
   hidden = false,
+  hitRadius = 12,
 }: {
   handle: string
   x: number
   y: number
   scale: number
   label: string
+  hitRadius?: number
   onPointerDown: (event: React.PointerEvent<SVGElement>) => void
   hidden?: boolean
 }) {
@@ -91,7 +94,7 @@ function SelectionHandle({
       style={{ cursor: `${handle}-resize` }}
       onPointerDown={onPointerDown}
     >
-      <circle cx={x} cy={y} r={12 / scale} fill="transparent" />
+      <circle cx={x} cy={y} r={hitRadius / scale} fill="transparent" />
       {hidden ? null : corner ? (
         <circle
           cx={x}
@@ -125,9 +128,11 @@ function LineHandles({
   layer,
   scale,
   onPointerDown,
+  hitRadius = 12,
 }: {
   layer: Layer
   scale: number
+  hitRadius?: number
   onPointerDown: (event: React.PointerEvent<SVGElement>, index: number) => void
 }) {
   const points = lineLocalPoints(layer)
@@ -158,7 +163,7 @@ function LineHandles({
           className="cursor-move"
           onPointerDown={(event) => onPointerDown(event, i ? 2 : 0)}
         >
-          <circle cx={p.x} cy={p.y} r={12 / scale} fill="transparent" />
+          <circle cx={p.x} cy={p.y} r={hitRadius / scale} fill="transparent" />
           <rect
             x={p.x - size / 2}
             y={p.y - size / 2}
@@ -177,7 +182,12 @@ function LineHandles({
         className="cursor-move"
         onPointerDown={(event) => onPointerDown(event, 1)}
       >
-        <circle cx={middle.x} cy={middle.y} r={12 / scale} fill="transparent" />
+        <circle
+          cx={middle.x}
+          cy={middle.y}
+          r={hitRadius / scale}
+          fill="transparent"
+        />
         <circle
           cx={middle.x}
           cy={middle.y}
@@ -196,10 +206,12 @@ function RotateHandle({
   y,
   scale,
   onPointerDown,
+  hitRadius,
 }: {
   x: number
   y: number
   scale: number
+  hitRadius?: number
   onPointerDown: (event: React.PointerEvent<SVGElement>) => void
 }) {
   const cy = y - 27.5 / scale
@@ -222,6 +234,9 @@ function RotateHandle({
         className="cursor-grab"
         onPointerDown={onPointerDown}
       >
+        {hitRadius !== undefined && (
+          <circle cx={x} cy={cy} r={hitRadius / scale} fill="transparent" />
+        )}
         <circle
           cx={x}
           cy={cy}
@@ -439,6 +454,7 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
     startPointEdit,
     duplicateSelected,
     imageFile,
+    compact,
   } = editor
   const replaceImageRef = useRef<HTMLInputElement>(null)
   const cropping = !!selected && cropId === selected.id
@@ -461,6 +477,11 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
   )
   const cancelEdit = useRef(false)
   const scale = canvasFit * zoom
+  const hitFor = (box: { width: number; height: number }) =>
+    handleHitRadius(compact, {
+      width: box.width * scale,
+      height: box.height * scale,
+    })
   const [alt, setAlt] = useState(false)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   useEffect(() => {
@@ -519,7 +540,7 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
   return (
     <div
       ref={canvasAreaRef}
-      className="flex-1 overflow-auto"
+      className={`flex-1 overflow-auto${compact ? "touch-none" : ""}`}
       onPointerDown={(event) => {
         if (
           event.target === event.currentTarget ||
@@ -756,6 +777,7 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
                   <LineHandles
                     layer={selected}
                     scale={scale}
+                    hitRadius={hitFor(selected)}
                     onPointerDown={(event, index) =>
                       startResize(event, selected, `line-${index}`)
                     }
@@ -781,6 +803,7 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
                       y={selected.y + selected.height * ry}
                       scale={scale}
                       label={`${handle} 크기 조절`}
+                      hitRadius={hitFor(selected)}
                       hidden={cropping}
                       onPointerDown={(event) =>
                         startResize(event, selected, handle)
@@ -793,6 +816,7 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
                     x={selected.x + selected.width / 2}
                     y={selected.y}
                     scale={scale}
+                    hitRadius={compact ? hitFor(selected) : undefined}
                     onPointerDown={(event) =>
                       startResize(event, selected, "rotate")
                     }
@@ -876,6 +900,10 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
                     y={groupBox.y0 + (groupBox.y1 - groupBox.y0) * ry}
                     scale={scale}
                     label={`묶음 ${handle} 크기 조절`}
+                    hitRadius={hitFor({
+                      width: groupBox.x1 - groupBox.x0,
+                      height: groupBox.y1 - groupBox.y0,
+                    })}
                     onPointerDown={(event) => startGroupResize(event, handle)}
                   />
                 ))}
@@ -887,6 +915,14 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
                     x={(groupBox.x0 + groupBox.x1) / 2}
                     y={groupBox.y1}
                     scale={scale}
+                    hitRadius={
+                      compact
+                        ? hitFor({
+                            width: groupBox.x1 - groupBox.x0,
+                            height: groupBox.y1 - groupBox.y0,
+                          })
+                        : undefined
+                    }
                     onPointerDown={(event) => startGroupResize(event, "rotate")}
                   />
                 </g>
@@ -1017,7 +1053,8 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
             !editing &&
             !pointEditLayer &&
             !cropping &&
-            !photoEditing && (
+            !photoEditing &&
+            !(compact && !selected.locked) && (
               <div
                 role="toolbar"
                 aria-label="선택 요소 빠른 작업"

@@ -67,6 +67,7 @@
     "notice": "Before you order",
     "front": "Front",
     "back": "Back",
-    "size": "{width} × {height} mm"
+    "size": "{width} × {height} mm",
+    "fit": "Fit to screen"
   }
 }

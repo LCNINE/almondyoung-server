@@ -335,3 +335,49 @@ export function fitScale(
     )
   )
 }
+
+export const MIN_ZOOM = 0.1
+export const MAX_ZOOM = 8
+
+type Point = { x: number; y: number }
+
+export function touchDistance(a: Point, b: Point) {
+  return Math.hypot(a.x - b.x, a.y - b.y)
+}
+
+export function touchMidpoint(a: Point, b: Point): Point {
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+}
+
+export function pinchZoom(
+  start: { zoom: number; distance: number },
+  distance: number
+) {
+  return Math.max(
+    MIN_ZOOM,
+    Math.min(MAX_ZOOM, (start.zoom * distance) / start.distance)
+  )
+}
+
+// 디자인의 (u, v) 비율 지점이 화면의 at 에 오도록 하는 스크롤 위치
+export function anchoredScroll(
+  anchor: { u: number; v: number },
+  at: Point,
+  size: { width: number; height: number },
+  pad: Point
+) {
+  return {
+    left: pad.x + anchor.u * size.width - at.x,
+    top: pad.y + anchor.v * size.height - at.y,
+  }
+}
+
+// 손잡이 투명 원 반경(화면 px). 폰에서는 손가락이 닿게 키우되 작은 요소에서는 서로 겹치지 않게 줄인다
+export function handleHitRadius(
+  compact: boolean,
+  boxPx: { width: number; height: number }
+) {
+  if (!compact) return 12
+
+  return Math.max(12, Math.min(22, Math.min(boxPx.width, boxPx.height) / 3))
+}

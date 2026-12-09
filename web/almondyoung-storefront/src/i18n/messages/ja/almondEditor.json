@@ -67,6 +67,7 @@
     "notice": "作業時の注意",
     "front": "表面",
     "back": "裏面",
-    "size": "{width} × {height} mm"
+    "size": "{width} × {height} mm",
+    "fit": "画面に合わせる"
   }
 }

@@ -11,6 +11,11 @@ vi.mock("../../hooks/use-template-storage", () => ({
   useTemplateStorage: () => ({}),
 }))
 vi.mock("../../hooks/use-design-order", () => ({ useDesignOrder: () => ({}) }))
+const compactMock = vi.hoisted(() => ({ value: false }))
+vi.mock("../../hooks/use-compact-layout", async (original) => ({
+  ...(await original<typeof import("../../hooks/use-compact-layout")>()),
+  useCompactLayout: (mode: string) => compactMock.value && mode === "customer",
+}))
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }))
 
 const rect = (id: string, rest: Partial<Layer> = {}): Layer => ({
@@ -177,4 +182,143 @@ it("이유 글자는 위에 자리가 있으면 상자 위에, 디자인 맨 위
     Number(topBox?.getAttribute("y")) + Number(topBox?.getAttribute("height"))
   )
   await top.cleanup()
+})
+
+const touch = (
+  target: Element,
+  type: string,
+  pointerId: number,
+  clientX: number,
+  clientY: number
+) => {
+  const event = new MouseEvent(type, { bubbles: true, clientX, clientY })
+  Object.defineProperty(event, "pointerId", { value: pointerId })
+  Object.defineProperty(event, "pointerType", { value: "touch" })
+  act(() => {
+    target.dispatchEvent(event)
+  })
+}
+
+const mountTouch = async (compact: boolean) => {
+  compactMock.value = compact
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    }
+  )
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
+  Element.prototype.setPointerCapture = vi.fn()
+  vi.spyOn(SVGSVGElement.prototype, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 360,
+    height: 200,
+    right: 360,
+    bottom: 200,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  })
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  const design = newDesign("mini")
+  design.front = [rect("big", { x: 10, y: 10, width: 60, height: 40 })]
+  let current!: ReturnType<typeof useAlmondEditor>
+  const Harness = () => {
+    const editor = useAlmondEditor({ initialDesign: design, mode: "customer" })
+    current = editor
+
+    return <Canvas editor={editor} />
+  }
+  await act(async () => root.render(<Harness />))
+
+  return {
+    host,
+    editor: () => current,
+    cleanup: async () => {
+      compactMock.value = false
+      await act(async () => root.unmount())
+      host.remove()
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    },
+  }
+}
+
+it("모바일 캔버스 영역은 브라우저 터치 스크롤을 끈다", async () => {
+  const mobile = await mountTouch(true)
+  expect(mobile.host.querySelector("div.flex-1")?.className).toContain(
+    "touch-none"
+  )
+  await mobile.cleanup()
+
+  const desktop = await mountTouch(false)
+  expect(desktop.host.querySelector("div.flex-1")?.className).not.toContain(
+    "touch-none"
+  )
+  await desktop.cleanup()
+})
+
+it("두 손가락을 벌리면 캔버스가 커진다", async () => {
+  const { host, cleanup } = await mountTouch(true)
+  const area = host.querySelector("div.flex-1")!
+  const svg = host.querySelector("svg[role='img']") as SVGSVGElement
+  const before = parseFloat(svg.style.width)
+
+  touch(area, "pointerdown", 1, 100, 100)
+  touch(area, "pointerdown", 2, 200, 100)
+  touch(area, "pointermove", 2, 300, 100)
+
+  expect(parseFloat(svg.style.width)).toBeCloseTo(before * 2)
+
+  await cleanup()
+})
+
+it("요소를 끄는 중에 두 번째 손가락이 닿으면 요소가 제자리로 돌아간다", async () => {
+  const { host, editor, cleanup } = await mountTouch(true)
+  const area = host.querySelector("div.flex-1")!
+  const svg = host.querySelector("svg[role='img']")!
+  const layerG = host.querySelector(
+    'g[clip-path="url(#almond-print-area)"] > g[class]'
+  )!
+  const historyBefore = editor().history.length
+
+  touch(layerG, "pointerdown", 1, 50, 50)
+  touch(svg, "pointermove", 1, 150, 50)
+  expect(editor().design.front[0].x).not.toBe(10)
+
+  touch(area, "pointerdown", 2, 200, 100)
+
+  expect(editor().design.front[0].x).toBe(10)
+  expect(editor().history.length).toBe(historyBefore)
+
+  await cleanup()
+})
+
+it("모바일 손잡이의 투명 원 반경이 PC 보다 크다", async () => {
+  const radius = async (compact: boolean) => {
+    const { host, editor, cleanup } = await mountTouch(compact)
+    act(() => editor().setSelectedId("big"))
+    const svg = host.querySelector("svg[role='img']") as SVGSVGElement
+    const scale = parseFloat(svg.style.width) / editor().design.widthMm
+    const r =
+      Number(
+        host
+          .querySelector(
+            '[aria-label="se 크기 조절"] circle[fill="transparent"]'
+          )
+          ?.getAttribute("r")
+      ) * scale
+    await cleanup()
+
+    return r
+  }
+  const pc = await radius(false)
+  const phone = await radius(true)
+
+  expect(phone / pc).toBeCloseTo(22 / 12)
 })

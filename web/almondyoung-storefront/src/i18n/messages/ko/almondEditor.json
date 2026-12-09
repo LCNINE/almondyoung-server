@@ -67,6 +67,7 @@
     "notice": "작업 시 유의사항",
     "front": "앞면",
     "back": "뒷면",
-    "size": "{width} × {height} mm"
+    "size": "{width} × {height} mm",
+    "fit": "화면에 맞추기"
   }
 }

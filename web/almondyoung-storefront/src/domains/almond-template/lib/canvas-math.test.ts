@@ -5,7 +5,12 @@ import {
   COMPACT_FIT_MARGIN,
   FIT_MARGIN,
   cropToBox,
+  anchoredScroll,
   fitScale,
+  handleHitRadius,
+  pinchZoom,
+  touchDistance,
+  touchMidpoint,
   gaps,
   currentCrop,
   panCrop,
@@ -361,25 +366,74 @@ it.each(["frame", "rect"] as const)(
 describe("fitScale", () => {
   it("PC 여백은 지금 계산과 같다", () => {
     expect(
-      fitScale({ width: 800, height: 600 }, { widthMm: 90, heightMm: 50 }, FIT_MARGIN)
+      fitScale(
+        { width: 800, height: 600 },
+        { widthMm: 90, heightMm: 50 },
+        FIT_MARGIN
+      )
     ).toBeCloseTo(620 / 90)
   })
 
   it("좁은 화면은 좌우 여백 없이 폭을 채운다", () => {
     expect(
-      fitScale({ width: 326, height: 500 }, { widthMm: 90, heightMm: 50 }, COMPACT_FIT_MARGIN)
+      fitScale(
+        { width: 326, height: 500 },
+        { widthMm: 90, heightMm: 50 },
+        COMPACT_FIT_MARGIN
+      )
     ).toBeCloseTo(326 / 90)
   })
 
   it("세로가 더 좁으면 세로에 맞춘다", () => {
     expect(
-      fitScale({ width: 326, height: 200 }, { widthMm: 50, heightMm: 90 }, COMPACT_FIT_MARGIN)
+      fitScale(
+        { width: 326, height: 200 },
+        { widthMm: 50, heightMm: 90 },
+        COMPACT_FIT_MARGIN
+      )
     ).toBeCloseTo(184 / 90)
   })
 
   it("영역이 없어도 0.01 아래로 가지 않는다", () => {
     expect(
-      fitScale({ width: 0, height: 0 }, { widthMm: 90, heightMm: 50 }, FIT_MARGIN)
+      fitScale(
+        { width: 0, height: 0 },
+        { widthMm: 90, heightMm: 50 },
+        FIT_MARGIN
+      )
     ).toBe(0.01)
+  })
+})
+
+describe("두 손가락 확대", () => {
+  it("두 손가락 사이가 두 배가 되면 배율도 두 배다", () => {
+    expect(pinchZoom({ zoom: 1, distance: 100 }, 200)).toBe(2)
+  })
+  it("배율은 10%~800% 를 넘지 않는다", () => {
+    expect(pinchZoom({ zoom: 4, distance: 100 }, 1000)).toBe(8)
+    expect(pinchZoom({ zoom: 0.2, distance: 100 }, 10)).toBe(0.1)
+  })
+  it("두 손가락 사이 거리와 가운데를 잰다", () => {
+    expect(touchDistance({ x: 0, y: 0 }, { x: 3, y: 4 })).toBe(5)
+    expect(touchMidpoint({ x: 0, y: 10 }, { x: 4, y: 20 })).toEqual({
+      x: 2,
+      y: 15,
+    })
+  })
+  it("가운데 아래 지점이 손가락 가운데에 남도록 스크롤한다", () => {
+    expect(
+      anchoredScroll(
+        { u: 0.5, v: 0.5 },
+        { x: 100, y: 50 },
+        { width: 400, height: 200 },
+        { x: 300, y: 300 }
+      )
+    ).toEqual({ left: 400, top: 350 })
+  })
+  it("모바일 손잡이 터치 반경은 22px, 작은 요소는 1/3 로 줄고 12px 아래로는 안 간다", () => {
+    expect(handleHitRadius(false, { width: 300, height: 300 })).toBe(12)
+    expect(handleHitRadius(true, { width: 300, height: 300 })).toBe(22)
+    expect(handleHitRadius(true, { width: 45, height: 300 })).toBe(15)
+    expect(handleHitRadius(true, { width: 20, height: 20 })).toBe(12)
   })
 })

@@ -13,6 +13,8 @@ export function StatusPill({ editor }: { editor: AlmondEditor }) {
     removedBack,
     restoreBack,
     setSelectedId,
+    zoom,
+    zoomReset,
   } = editor
   const sides = hasBack ? (["front", "back"] as const) : (["front"] as const)
 
@@ -44,6 +46,15 @@ export function StatusPill({ editor }: { editor: AlmondEditor }) {
       <span className="px-3 text-[13px] text-[#555d6d]">
         {t("size", { width: design.widthMm, height: design.heightMm })}
       </span>
+      {zoom !== 1 && (
+        <button
+          type="button"
+          onClick={zoomReset}
+          className="h-9 rounded-full bg-[#f1f2f4] px-4 text-[14px] font-semibold text-[#20232A]"
+        >
+          {t("fit")}
+        </button>
+      )}
     </div>
   )
 }

@@ -27,7 +27,13 @@ import {
   unionBounds,
   COMPACT_FIT_MARGIN,
   FIT_MARGIN,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  anchoredScroll,
   fitScale,
+  pinchZoom,
+  touchDistance,
+  touchMidpoint,
   type Box,
   type Guides,
 } from "../lib/canvas-math"
@@ -51,8 +57,7 @@ type Params = {
   onPaperClick?: (onPaper: boolean) => void
 }
 
-export const MIN_ZOOM = 0.1
-export const MAX_ZOOM = 8
+export { MIN_ZOOM, MAX_ZOOM }
 const DRAG_DEAD_ZONE_PX = 4
 
 export function useCanvasInteraction({
@@ -197,6 +202,88 @@ export function useCanvasInteraction({
       area.removeEventListener("pointercancel", release)
     }
   }, [])
+
+  useEffect(() => {
+    const area = canvasAreaRef.current
+    if (!area || !compact) return
+    const fingers = new Map<number, { x: number; y: number }>()
+    // 한 손가락이라도 떼면 남은 손가락이 모두 떨어질 때까지 아무것도 하지 않는다
+    let settled = false
+    let pinch: {
+      zoom: number
+      distance: number
+      u: number
+      v: number
+    } | null = null
+    const pair = () => {
+      const [a, b] = Array.from(fingers.values())
+
+      return { a, b }
+    }
+    const press = (event: PointerEvent) => {
+      if (event.pointerType !== "touch") return
+      fingers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      if (fingers.size < 2) return
+      event.preventDefault()
+      event.stopPropagation()
+      cancelDragRef.current()
+      if (fingers.size > 2 || pinch || settled) return
+      const svg = svgRef.current
+      if (!svg) return
+      const { a, b } = pair()
+      const mid = touchMidpoint(a, b)
+      const rect = svg.getBoundingClientRect()
+      pinch = {
+        zoom: zoomRef.current,
+        distance: Math.max(touchDistance(a, b), 1),
+        u: (mid.x - rect.left) / rect.width,
+        v: (mid.y - rect.top) / rect.height,
+      }
+    }
+    const move = (event: PointerEvent) => {
+      if (!fingers.has(event.pointerId)) return
+      fingers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      if (!pinch || fingers.size !== 2) return
+      const { a, b } = pair()
+      const mid = touchMidpoint(a, b)
+      const areaRect = area.getBoundingClientRect()
+      const at = { x: mid.x - areaRect.left, y: mid.y - areaRect.top }
+      const next = pinchZoom(pinch, touchDistance(a, b))
+      if (next !== zoomRef.current) {
+        zoomAnchor.current = { ...at, u: pinch.u, v: pinch.v }
+        setZoom(next)
+
+        return
+      }
+      const scroll = anchoredScroll(
+        pinch,
+        at,
+        {
+          width: design.widthMm * canvasFitRef.current * next,
+          height: design.heightMm * canvasFitRef.current * next,
+        },
+        padRef.current
+      )
+      area.scrollLeft = scroll.left
+      area.scrollTop = scroll.top
+    }
+    const release = (event: PointerEvent) => {
+      fingers.delete(event.pointerId)
+      if (pinch) settled = true
+      pinch = null
+      if (!fingers.size) settled = false
+    }
+    area.addEventListener("pointerdown", press, { capture: true })
+    area.addEventListener("pointermove", move)
+    area.addEventListener("pointerup", release)
+    area.addEventListener("pointercancel", release)
+    return () => {
+      area.removeEventListener("pointerdown", press, { capture: true })
+      area.removeEventListener("pointermove", move)
+      area.removeEventListener("pointerup", release)
+      area.removeEventListener("pointercancel", release)
+    }
+  }, [compact, design.widthMm, design.heightMm])
 
   const point = (event: React.PointerEvent) => {
     const rect = svgRef.current!.getBoundingClientRect()
@@ -607,6 +694,40 @@ export function useCanvasInteraction({
       })
     )
   }
+  // 두 번째 손가락이 닿으면 끌던 것을 시작 값으로 되돌린다. 기록은 남기지 않는다
+  const cancelDrag = () => {
+    setGuides(null)
+    if (marqueeStart.current) {
+      marqueeStart.current = null
+      setMarquee(null)
+    }
+    const drag = dragRef.current
+    dragRef.current = null
+    if (!drag) return
+    const group = drag.group
+    if (group) {
+      setDesign((old) => ({
+        ...old,
+        [side]: old[side].map(
+          (layer) => group.find((item) => item.id === layer.id) ?? layer
+        ),
+      }))
+    } else if (drag.added) {
+      setDesign((old) => ({
+        ...old,
+        [side]: old[side].filter((layer) => layer.id !== drag.layer.id),
+      }))
+    } else {
+      setDesign((old) => ({
+        ...old,
+        [side]: old[side].map((layer) =>
+          layer.id === drag.layer.id ? drag.layer : layer
+        ),
+      }))
+    }
+  }
+  const cancelDragRef = useRef(cancelDrag)
+  cancelDragRef.current = cancelDrag
   const endDrag = () => {
     setGuides(null)
     if (marqueeStart.current) {
@@ -682,11 +803,18 @@ export function useCanvasInteraction({
     compact ? COMPACT_FIT_MARGIN : FIT_MARGIN
   )
   const handleSize = 9 / (canvasFit * zoom)
+  const zoomRef = useRef(zoom)
+  zoomRef.current = zoom
+  const canvasFitRef = useRef(canvasFit)
+  canvasFitRef.current = canvasFit
   // 캔버스 둘레에 화면 한 장만큼 여백을 둬서 어느 방향으로든 끌어 옮길 수 있게 한다
   const pad = {
     x: Math.max(canvasSize.width, 0),
     y: Math.max(canvasSize.height, 0),
   }
+
+  const padRef = useRef(pad)
+  padRef.current = pad
 
   // (x, y) 화면 지점 아래의 디자인 좌표가 확대 후에도 그 자리에 남게 스크롤을 맞춘다
   function zoomAt(x: number, y: number, next: (value: number) => number) {
@@ -730,8 +858,9 @@ export function useCanvasInteraction({
     const width = design.widthMm * canvasFit * zoom
     const height = design.heightMm * canvasFit * zoom
     if (anchor && !centerRef.current) {
-      area.scrollLeft = pad.x + anchor.u * width - anchor.x
-      area.scrollTop = pad.y + anchor.v * height - anchor.y
+      const scroll = anchoredScroll(anchor, anchor, { width, height }, pad)
+      area.scrollLeft = scroll.left
+      area.scrollTop = scroll.top
       return
     }
     if (!centerRef.current) return
@@ -752,6 +881,7 @@ export function useCanvasInteraction({
     startResize,
     moveDrag,
     endDrag,
+    cancelDrag,
     canvasFit,
     handleSize,
     panning,
