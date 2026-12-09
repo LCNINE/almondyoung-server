@@ -108,6 +108,7 @@ export default function ProductCard({
   countryCode = "kr",
   isWishlisted = false,
   onClick,
+  onQuickAction,
   enablePhotoSwipe = true,
   priority,
 }: {
@@ -118,6 +119,8 @@ export default function ProductCard({
   countryCode?: string
   isWishlisted?: boolean
   onClick?: () => void
+  /** 찜을 켤 때·장바구니에 담았을 때 */
+  onQuickAction?: (kind: "wish" | "cart") => void
   /** 가로로 넘기는 줄 안에서는 사진 넘기기가 줄 넘기기와 겹쳐 끈다 */
   enablePhotoSwipe?: boolean
   /** 첫 화면에 보이는 카드. 썸네일을 lazy 없이 먼저 받는다 */
@@ -261,6 +264,12 @@ export default function ProductCard({
             countryCode={countryCode}
             isWishlisted={isWishlisted}
             membersOnlyPurchase={membersOnlyPurchase}
+            onWishlistChange={
+              onQuickAction ? (on) => on && onQuickAction("wish") : undefined
+            }
+            onAddedToCart={
+              onQuickAction ? () => onQuickAction("cart") : undefined
+            }
             printMasterId={
               typeof product.metadata?.pimMasterId === "string"
                 ? product.metadata.pimMasterId
