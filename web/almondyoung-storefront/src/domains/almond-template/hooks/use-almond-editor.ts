@@ -22,6 +22,7 @@ import { useImageTools } from "./use-image-tools"
 import { useLayerActions } from "./use-layer-actions"
 import { usePenTool } from "./use-pen-tool"
 import { useAuthRetry } from "./use-auth-retry"
+import { useToastState } from "./use-toast-state"
 import { useDesignOrder } from "./use-design-order"
 import { useTemplateExport } from "./use-template-export"
 import { useTemplateStorage, type EditorMode } from "./use-template-storage"
@@ -100,32 +101,8 @@ export function useAlmondEditor({
   const [showRuler, setShowRuler] = useState(false)
   const [showCutline, setShowCutline] = useState(true)
   const [showSafety, setShowSafety] = useState(true)
-  const [toast, setToast] = useState<{
-    text: string
-    id: number
-    retry?: () => void
-    sticky: boolean
-  }>({ text: "", id: 0, sticky: false })
+  const { toast, setMessage, dismissMessage } = useToastState()
   const message = toast.text
-  const setMessage = useCallback(
-    (text: string, options?: { retry?: () => void; sticky?: boolean }) =>
-      setToast((current) => ({
-        text,
-        id: current.id + 1,
-        retry: options?.retry,
-        sticky: Boolean(options?.sticky || options?.retry),
-      })),
-    []
-  )
-  const dismissMessage = useCallback(
-    () => setToast((current) => ({ ...current, text: "", retry: undefined })),
-    []
-  )
-  useEffect(() => {
-    if (!toast.text || toast.sticky) return
-    const timer = setTimeout(dismissMessage, 3000)
-    return () => clearTimeout(timer)
-  }, [toast.id])
   const [tool, setTool] = useState<EditorTool>(
     mode === "customer" ? "image" : "template"
   )

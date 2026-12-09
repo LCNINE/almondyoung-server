@@ -155,6 +155,7 @@ export function useAuthRetry(
   // 배포 뒤 탭은 다시 해도 같으므로 다시 시도 없이 남기기만 한다
   const notifyFailure = (error: unknown, task: Task, failure: string) => {
     const message = failureMessage(error, failure, mode, t("updatedReload"))
+
     if (unstable_isUnrecognizedActionError(error))
       return setMessage(message, { sticky: true })
 
