@@ -139,6 +139,24 @@ it("도구를 누르면 시트가 열리고 같은 도구를 다시 누르면 �
   expect(q('[data-testid="mobile-sheet"]')?.hidden).toBe(true)
 })
 
+it("시트가 열리면 시트 제목으로 초점이 가고 닫으면 누른 버튼으로 돌아온다", async () => {
+  await mount(true)
+  const upload = q(
+    '[data-testid="mobile-tool-bar"] button[aria-label="업로드"]'
+  )!
+  upload.focus()
+
+  await act(async () => upload.click())
+  const sheet = q('[data-testid="mobile-sheet"]')!
+  expect(sheet.contains(document.activeElement)).toBe(true)
+  expect(document.activeElement?.tagName).toBe("H2")
+
+  await act(async () =>
+    sheet.querySelector<HTMLElement>('button[aria-label="sheetClose"]')?.click()
+  )
+  expect(document.activeElement).toBe(upload)
+})
+
 it("닫았다 다시 열어도 시트 안 입력이 남고 닫힌 시트는 inert 다", async () => {
   await mount(true)
   const upload = q(
