@@ -13,6 +13,7 @@ import {
 } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useTranslations } from "next-intl"
+import { leaveDestination, navigateTo } from "../../lib/edit-link"
 import type { AlmondEditor } from "../../hooks/use-almond-editor"
 import { OrderChoiceLine } from "./order-choice-line"
 import { OrderSteps } from "./order-steps"
@@ -44,7 +45,16 @@ export function leaveEditor(dirty: boolean) {
   if (dirty && !window.confirm("저장하지 않은 변경사항이 있습니다. 나갈까요?"))
     return
 
-  window.history.back()
+  const countryCode = window.location.pathname.split("/")[1] || "kr"
+  const destination = leaveDestination({
+    referrer: document.referrer,
+    origin: window.location.origin,
+    historyLength: window.history.length,
+    countryCode,
+  })
+
+  if (destination === "back") window.history.back()
+  else navigateTo(destination)
 }
 
 export function EditorHeader({ editor }: { editor: AlmondEditor }) {

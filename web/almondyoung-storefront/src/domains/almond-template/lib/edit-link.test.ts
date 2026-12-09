@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   afterOfFailure,
   editQuery,
+  leaveDestination,
   loginReturnUrl,
   resumeHref,
 } from "./edit-link"
@@ -68,5 +69,45 @@ describe("edit-link", () => {
   it("product 가 없으면 주소를 만들지 않는다", () => {
     expect(resumeHref("redirect=https://evil.example")).toBeUndefined()
     expect(resumeHref(null)).toBeUndefined()
+  })
+})
+
+describe("leaveDestination", () => {
+  const same = {
+    referrer: "https://almondyoung.com/kr/products/p",
+    origin: "https://almondyoung.com",
+    historyLength: 3,
+    countryCode: "kr",
+  }
+
+  it("같은 사이트에서 왔고 기록이 있으면 뒤로 간다", () => {
+    expect(leaveDestination(same)).toBe("back")
+  })
+
+  it("다른 사이트에서 바로 왔으면 템플릿 목록으로 간다", () => {
+    expect(
+      leaveDestination({ ...same, referrer: "https://search.example/q" })
+    ).toBe("/kr/almond-template")
+  })
+
+  it("이전 주소가 비었으면 템플릿 목록으로 간다", () => {
+    expect(leaveDestination({ ...same, referrer: "" })).toBe(
+      "/kr/almond-template"
+    )
+  })
+
+  it("기록이 하나뿐이면 템플릿 목록으로 간다", () => {
+    expect(leaveDestination({ ...same, historyLength: 1 })).toBe(
+      "/kr/almond-template"
+    )
+  })
+
+  it("출처 앞부분만 같은 다른 사이트는 같은 사이트가 아니다", () => {
+    expect(
+      leaveDestination({
+        ...same,
+        referrer: "https://almondyoung.com.evil.example/x",
+      })
+    ).toBe("/kr/almond-template")
   })
 })

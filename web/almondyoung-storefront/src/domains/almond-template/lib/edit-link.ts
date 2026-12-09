@@ -64,3 +64,22 @@ export function loginReturnUrl(href: string, after: AfterLogin | null) {
 }
 
 export const navigateTo = (url: string) => window.location.assign(url)
+
+// 이전 기록이 같은 사이트의 화면이 아니면 뒤로 가기가 사이트 밖으로 나가므로 템플릿 목록으로 보낸다
+export function leaveDestination({
+  referrer,
+  origin,
+  historyLength,
+  countryCode,
+}: {
+  referrer: string
+  origin: string
+  historyLength: number
+  countryCode: string
+}): "back" | string {
+  const sameSite = referrer !== "" && referrer.startsWith(`${origin}/`)
+
+  if (sameSite && historyLength > 1) return "back"
+
+  return `/${countryCode}/almond-template`
+}
