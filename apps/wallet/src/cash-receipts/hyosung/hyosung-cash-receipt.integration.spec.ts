@@ -163,6 +163,12 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
       expect(await swept()).not.toContain(w.id);
     });
 
+    it('skips a member whose cash receipt number is an empty string', async () => {
+      const w = await withdrawal({ receiptNumber: '' });
+
+      expect(await swept()).not.toContain(w.id);
+    });
+
     it('skips a canceled or failed intent', async () => {
       const canceled = await withdrawal({ intentStatus: 'CANCELED' });
       const failed = await withdrawal({ intentStatus: 'FAILED' });

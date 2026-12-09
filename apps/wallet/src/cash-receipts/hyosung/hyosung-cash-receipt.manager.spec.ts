@@ -755,11 +755,12 @@ describe('HyosungCashReceiptManager', () => {
     it('leaves out withdrawals the issue path would return from without a row', async () => {
       const dialect = new PgDialect();
       let where = '';
+      let params: unknown[] = [];
       const builder = {
         from: () => builder,
         innerJoin: () => builder,
         where: (cond: SQL) => {
-          where = dialect.sqlToQuery(cond).sql;
+          ({ sql: where, params } = dialect.sqlToQuery(cond));
 
           return builder;
         },
@@ -776,6 +777,10 @@ describe('HyosungCashReceiptManager', () => {
       expect(where).toContain("r.status in ('PENDING', 'ISSUED')");
       expect(where).toContain("coalesce((select sum(f.amount) from refunds f where f.status = 'SUCCEEDED'");
       expect(where).toContain("request_payload ->> 'authorizeChargeId'");
+      expect(where).toContain('"cms_members"."cash_receipt_number" is not null');
+      expect(where).toMatch(/"cms_members"\."cash_receipt_number" <> \$(\d+)/);
+      const placeholder = Number(/"cms_members"\."cash_receipt_number" <> \$(\d+)/.exec(where)?.[1]);
+      expect(params[placeholder - 1]).toBe('');
     });
   });
 
