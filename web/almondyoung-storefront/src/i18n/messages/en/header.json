@@ -51,16 +51,16 @@
     "itemBody": "The printer sent the file back. Reason: {reason}",
     "itemAction": "Upload again in order details",
     "reasons": {
-      "121": "Objects are not grouped",
-      "122": "Border or guide lines remain",
-      "123": "Text is not outlined",
-      "124": "Unsupported program version",
-      "125": "Die-cut line is missing",
-      "126": "Some file content is missing",
-      "127": "The size does not match",
-      "129": "Front and back pages do not match",
-      "130": "Images are missing",
-      "other": "The file could not be opened"
+      "121": "Upload a file with objects grouped. In your design program, select all elements and group them.",
+      "122": "Upload a file without border lines. Remove lines outside the work area and guide lines too.",
+      "123": "Upload a file with text converted to outlines. In your design program, select the text and choose Create Outlines.",
+      "124": "Upload a file saved in an older version. Choose an earlier version when you Save As.",
+      "125": "Upload a file that includes the die-cut line. Check that the die-cut layer is there.",
+      "126": "Upload a file with the missing content filled in. Check that the file finished saving.",
+      "127": "Upload a file that matches the ordered size. Check the size including the bleed.",
+      "129": "Upload a file with front and back set as ordered. Check the number and order of pages.",
+      "130": "Upload a file with the images included. Embed linked images or package them with the file.",
+      "other": "Save the file again and upload it. The file may not open."
     },
     "labelWithCount": "{count} alerts"
   }
