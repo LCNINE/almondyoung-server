@@ -155,10 +155,16 @@ function CorrectionDialog({
     (chosen !== 'reassign' || orderNo.trim().length > 0);
 
   const submit = () => {
-    if (!ready || correct.isPending || history.isLoading || sending.current)
+    // 닫기 확인 중에는 저장하지 않는다 — 확인 버튼을 고르는 동안 Enter·저장 버튼이 우발로 보내지 않게
+    if (
+      !ready ||
+      correct.isPending ||
+      history.isLoading ||
+      sending.current ||
+      confirmClose
+    )
       return;
     sending.current = true;
-    setConfirmClose(false);
     setError(null);
     correct.mutate(
       {
@@ -203,7 +209,9 @@ function CorrectionDialog({
             type="submit"
             form={formId}
             className={LIST_BUTTON_PRIMARY}
-            disabled={!ready || correct.isPending || history.isLoading}
+            disabled={
+              !ready || correct.isPending || history.isLoading || confirmClose
+            }
           >
             {correct.isPending ? '정정하는 중' : `${KIND_LABEL[chosen]} 저장`}
           </button>
@@ -226,7 +234,7 @@ function CorrectionDialog({
         }}
       >
         {confirmClose && (
-          <div role="alertdialog" aria-label="결과를 모르는 채 닫기">
+          <div role="alert">
             <Notice tone="danger" title="닫기 전에 확인해 주세요">
               <NoticeLine>
                 정정이 적용됐는지 아직 몰라요. 창을 닫으면 같은 요청으로 다시
