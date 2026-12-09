@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense } from 'react';
+import { Suspense, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { usePathname } from 'next/navigation';
 import { Can } from '@/components/auth/can';
@@ -35,9 +35,14 @@ function isRecentCsCase(item: unknown): item is RecentCsCase {
   );
 }
 
-async function recentCsCases(): Promise<RecentCsCase[]> {
+type RecentCsState = 'all' | 'unresolved' | 'closed';
+
+async function recentCsCases(state: RecentCsState): Promise<RecentCsCase[]> {
+  const query = new URLSearchParams({ limit: '20' });
+  if (state !== 'all') query.set('state', state);
+
   const response = await client.get(
-    `${ALMONDYOUNG_API_BASE_URL}/cs-cases?limit=20`
+    `${ALMONDYOUNG_API_BASE_URL}/cs-cases?${query}`
   );
   if (!Array.isArray(response.data) || !response.data.every(isRecentCsCase)) {
     throw new Error('Invalid CS case list');
@@ -47,9 +52,10 @@ async function recentCsCases(): Promise<RecentCsCase[]> {
 }
 
 function RecentCsFeed() {
+  const [state, setState] = useState<RecentCsState>('all');
   const cases = useQuery({
-    queryKey: ['cs', 'recent-cases', 20],
-    queryFn: recentCsCases,
+    queryKey: ['cs', 'recent-cases', 20, state],
+    queryFn: () => recentCsCases(state),
     staleTime: 60_000,
   });
 
@@ -73,6 +79,19 @@ function RecentCsFeed() {
         최근 20건 이내입니다. 오늘 전체 작업이나 선택 주문의 기록과 다를 수
         있습니다.
       </p>
+      <label className="mt-3 flex items-center gap-2 text-sm text-gray-700">
+        처리상태
+        <select
+          aria-label="CS 처리상태"
+          className="h-9 rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+          value={state}
+          onChange={(event) => setState(event.target.value as RecentCsState)}
+        >
+          <option value="all">전체</option>
+          <option value="unresolved">미처리</option>
+          <option value="closed">완료</option>
+        </select>
+      </label>
 
       {cases.isPending && (
         <p className="mt-4 text-sm text-gray-500">CS 사례를 불러오는 중…</p>

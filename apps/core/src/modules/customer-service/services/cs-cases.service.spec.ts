@@ -260,6 +260,36 @@ describe('CsCasesService.getOne timeline', () => {
 });
 
 describe('CsCasesService.list', () => {
+  it('완료 필터에서 진행 중 사례를 제외한다', async () => {
+    const seed = new Map<unknown, any[]>();
+    seed.set(csCases, [
+      {
+        id: 'aaaaaaaa-0000-4000-8000-000000000001',
+        status: 'open',
+        priority: 'normal',
+        subject: '진행 중',
+        metadata: {},
+        createdAt: new Date('2026-12-09T00:00:00Z'),
+        updatedAt: new Date('2026-12-09T00:00:00Z'),
+      },
+      {
+        id: 'aaaaaaaa-0000-4000-8000-000000000002',
+        status: 'closed',
+        priority: 'normal',
+        subject: '완료',
+        metadata: {},
+        createdAt: new Date('2026-12-09T00:01:00Z'),
+        updatedAt: new Date('2026-12-09T00:01:00Z'),
+      },
+    ]);
+    const { db } = makeFakeDb(seed);
+    const service = new CsCasesService(db as any);
+
+    const result = await service.list({ state: 'closed' });
+
+    expect(result.map((item) => item.subject)).toEqual(['완료']);
+  });
+
   it('includes applied labelIds for each listed ticket', async () => {
     const caseA = 'aaaaaaaa-0000-4000-8000-000000000001';
     const caseB = 'aaaaaaaa-0000-4000-8000-000000000002';

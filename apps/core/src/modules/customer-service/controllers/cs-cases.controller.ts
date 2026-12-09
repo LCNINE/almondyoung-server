@@ -1,4 +1,15 @@
-import { Body, Controller, DefaultValuePipe, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  DefaultValuePipe,
+  Get,
+  Param,
+  ParseEnumPipe,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { User, RequirePermission, PiiResponse } from '@app/authorization';
 import { CreateBusinessLinkDto } from '../../sales-order/dto/create-business-link.dto';
@@ -9,9 +20,10 @@ import {
   CsCaseSummaryResponseDto,
   UpdateCsCaseStatusDto,
 } from '../dto';
-import { CsCasesService } from '../services/cs-cases.service';
+import { CsCasesService, type CsCaseListState } from '../services/cs-cases.service';
 
 type AuthenticatedUser = { id?: string; userId?: string; sub?: string } | undefined;
+const CS_CASE_LIST_STATES = { unresolved: 'unresolved', closed: 'closed' } as const;
 
 @ApiTags('CS Cases')
 @ApiBearerAuth()
@@ -21,10 +33,10 @@ export class CsCasesController {
 
   @PiiResponse({
     fields: {
-      'customerName': 'name',
-      'subject': 'text',
-      'description': 'text',
-      'metadata': 'redact',
+      customerName: 'name',
+      subject: 'text',
+      description: 'text',
+      metadata: 'redact',
     },
     subjects: [
       { path: 'id', type: 'cs_case' },
@@ -55,17 +67,21 @@ export class CsCasesController {
   @Get()
   @ApiOperation({ summary: 'CS Case 목록 조회' })
   @ApiQuery({ name: 'limit', required: false, type: Number })
+  @ApiQuery({ name: 'state', required: false, enum: Object.values(CS_CASE_LIST_STATES) })
   @ApiResponse({ status: 200, type: [CsCaseSummaryResponseDto] })
-  list(@Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number) {
-    return this.service.list(limit);
+  list(
+    @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number,
+    @Query('state', new ParseEnumPipe(CS_CASE_LIST_STATES, { optional: true })) state?: CsCaseListState,
+  ) {
+    return this.service.list({ limit, state });
   }
 
   @PiiResponse({
     fields: {
-      'customerName': 'name',
-      'subject': 'text',
-      'description': 'text',
-      'metadata': 'redact',
+      customerName: 'name',
+      subject: 'text',
+      description: 'text',
+      metadata: 'redact',
       'timeline[].body': 'text',
     },
     subjects: [
@@ -85,10 +101,10 @@ export class CsCasesController {
 
   @PiiResponse({
     fields: {
-      'customerName': 'name',
-      'subject': 'text',
-      'description': 'text',
-      'metadata': 'redact',
+      customerName: 'name',
+      subject: 'text',
+      description: 'text',
+      metadata: 'redact',
     },
     subjects: [
       { path: 'id', type: 'cs_case' },
@@ -106,10 +122,10 @@ export class CsCasesController {
 
   @PiiResponse({
     fields: {
-      'customerName': 'name',
-      'subject': 'text',
-      'description': 'text',
-      'metadata': 'redact',
+      customerName: 'name',
+      subject: 'text',
+      description: 'text',
+      metadata: 'redact',
     },
     subjects: [
       { path: 'id', type: 'cs_case' },
