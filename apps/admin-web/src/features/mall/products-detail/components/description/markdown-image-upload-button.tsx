@@ -30,23 +30,36 @@ export function MarkdownImageUploadButton({ disabled, onInsert }: Props) {
   const [uploading, setUploading] = useState(false);
 
   const onFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
+    const files = Array.from(event.target.files ?? []);
     event.target.value = '';
-    if (!file) return;
+    if (files.length === 0) return;
 
     setUploading(true);
-    try {
-      const upload = await uploadFileToFileService(file, {
-        contextId: PRODUCT_DESCRIPTION_IMAGE_CONTEXT_ID,
-        isPublic: true,
-        compress: DESCRIPTION_IMAGE_COMPRESS,
-      });
-      onInsert(createProductImageDirective({ fileId: upload.id, alt: file.name }));
-      toast.success('상세설명 이미지가 업로드되었습니다.', { description: upload.id });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '이미지 업로드에 실패했습니다.');
-    } finally {
-      setUploading(false);
+    const results = await Promise.allSettled(
+      files.map((file) =>
+        uploadFileToFileService(file, {
+          contextId: PRODUCT_DESCRIPTION_IMAGE_CONTEXT_ID,
+          isPublic: true,
+          compress: DESCRIPTION_IMAGE_COMPRESS,
+        })
+      )
+    );
+    setUploading(false);
+
+    const directives = results.flatMap((result, index) =>
+      result.status === 'fulfilled'
+        ? [createProductImageDirective({ fileId: result.value.id, alt: files[index].name })]
+        : []
+    );
+    const failed = results.length - directives.length;
+
+    if (directives.length > 0) {
+      onInsert(directives.join('\n'));
+      toast.success(`상세설명 이미지 ${directives.length}장이 업로드되었습니다.`);
+    }
+
+    if (failed > 0) {
+      toast.error(`이미지 ${failed}장 업로드에 실패했습니다.`);
     }
   };
 
@@ -62,7 +75,7 @@ export function MarkdownImageUploadButton({ disabled, onInsert }: Props) {
         <ImagePlus data-icon="inline-start" />
         {uploading ? '업로드 중...' : '이미지'}
       </Button>
-      <input ref={inputRef} type="file" accept="image/*" hidden onChange={onFileChange} />
+      <input ref={inputRef} type="file" accept="image/*" multiple hidden onChange={onFileChange} />
     </>
   );
 }
