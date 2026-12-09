@@ -554,6 +554,34 @@ export class PaymentClientService {
   }
 
   /**
+   * 관리자가 이미 송금한 환불을 wallet 에도 남긴다. wallet 은 효성 CMS 결제만 기록하고 그 밖은 recorded=false 로 답한다.
+   * 같은 계약은 몇 번 불러도 wallet 에 한 번만 남는다(reference·멱등 키 모두 계약 id).
+   */
+  async recordSettledManualRefund(
+    intentId: string,
+    amount: number,
+    contractId: string,
+  ): Promise<{ recorded: boolean }> {
+    const { url: walletApiUrl, key: walletApiKey } = this.getWalletConfig();
+
+    const response = await firstValueFrom(
+      this.httpService.post<{ recorded: boolean }>(
+        `${walletApiUrl}/v1/payment-intents/${intentId}/refund/manual-settled`,
+        { amount, reference: contractId },
+        {
+          headers: {
+            Authorization: `Bearer ${walletApiKey}`,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': `membership:manual-refund:${contractId}`,
+          },
+        },
+      ),
+    );
+
+    return { recorded: response.data?.recorded === true };
+  }
+
+  /**
    * wallet 응답을 하나의 결과로 접는다. 복합결제(포인트+PG)는 refund 가 여러 건으로 쪼개지므로
    * 하나라도 실패면 FAILED, 실패 없이 대기 건이 있으면 PENDING(수동 완료 대기)로 본다.
    */

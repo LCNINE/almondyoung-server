@@ -18,6 +18,8 @@ import {
   ConfirmPaymentIntentDto,
   CreatePaymentIntentDto,
   PaymentIntentResponseDto,
+  RecordSettledManualRefundDto,
+  RecordSettledManualRefundResponseDto,
   RefundByIntentDto,
   RefundByIntentResponseDto,
   TossApproveDto,
@@ -222,6 +224,20 @@ export class PaymentIntentsController {
     await this.service.findByIdOrThrow(id);
     const refunds = await this.refundsService.createByIntent(id, dto);
     return { intentId: id, refunds: refunds.map((r) => toRefundResponse(r)) };
+  }
+
+  @KeyAuthRoute()
+  @Post(':id/refund/manual-settled')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Record and confirm a refund the operator already transferred (CMS only, API-key)' })
+  async recordSettledManualRefund(
+    @Param('id') id: string,
+    @Body() dto: RecordSettledManualRefundDto,
+  ): Promise<RecordSettledManualRefundResponseDto> {
+    await this.service.findByIdOrThrow(id);
+    const result = await this.refundsService.recordSettledManualRefund(id, dto);
+
+    return { recorded: result.recorded, refunds: result.refunds.map((r) => toRefundResponse(r)) };
   }
 
   @KeyAuthRoute()

@@ -29,3 +29,44 @@ describe('PaymentClientService.refundByIntent', () => {
     );
   });
 });
+
+describe('PaymentClientService.recordSettledManualRefund', () => {
+  function createService(
+    data: unknown = { recorded: true, refunds: [{ id: 'r1', amount: 9900, status: 'SUCCEEDED' }] },
+  ) {
+    const httpService = { post: jest.fn().mockReturnValue(of({ data })) };
+    const configService = {
+      get: jest.fn((key: string, fallback?: string) =>
+        key === 'WALLET_API_URL' ? 'http://wallet' : key === 'WALLET_API_KEY' ? 'test-key' : fallback,
+      ),
+    };
+    const service = new PaymentClientService(httpService as never, configService as never);
+
+    return { service, httpService };
+  }
+
+  it('sends Idempotency-Key membership:manual-refund:<contractId>', async () => {
+    const { service, httpService } = createService();
+
+    const result = await service.recordSettledManualRefund('i1', 9900, 'contract-1');
+
+    expect(httpService.post).toHaveBeenCalledWith(
+      'http://wallet/v1/payment-intents/i1/refund/manual-settled',
+      { amount: 9900, reference: 'contract-1' },
+      {
+        headers: {
+          Authorization: 'Bearer test-key',
+          'Content-Type': 'application/json',
+          'Idempotency-Key': 'membership:manual-refund:contract-1',
+        },
+      },
+    );
+    expect(result).toEqual({ recorded: true });
+  });
+
+  it('wallet 이 기록하지 않았다고 답하면 recorded false', async () => {
+    const { service } = createService({ recorded: false, refunds: [] });
+
+    await expect(service.recordSettledManualRefund('i1', 9900, 'contract-1')).resolves.toEqual({ recorded: false });
+  });
+});
