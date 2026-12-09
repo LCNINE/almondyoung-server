@@ -14,6 +14,7 @@ import {
 import { useEffect, useState } from "react"
 import { useTranslations } from "next-intl"
 import type { AlmondEditor } from "../../hooks/use-almond-editor"
+import { OrderChoiceLine } from "./order-choice-line"
 import { OrderSteps } from "./order-steps"
 
 const ORDER_HINT_KEY = "almond-editor-order-hint-seen"
@@ -194,6 +195,9 @@ export function EditorHeader({ editor }: { editor: AlmondEditor }) {
             {label}
           </button>
         ))}
+        {customer && (
+          <OrderChoiceLine editor={editor} className="flex items-center px-3" />
+        )}
         {customer ? (
           <button
             onClick={() => {

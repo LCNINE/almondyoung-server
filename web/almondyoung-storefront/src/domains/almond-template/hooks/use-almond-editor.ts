@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import type { OrderChoice } from "../lib/order-choice"
 import { PRINT_PRODUCTS, PRINT_SPECS, type PrintKind } from "../lib/catalog"
 import type { TemplateProduct } from "../lib/template-product"
 import {
@@ -57,6 +58,7 @@ export type AlmondEditorProps = {
   initialDesign?: Design
   resume?: boolean
   signedIn?: boolean
+  choice?: OrderChoice
 }
 
 export function useAlmondEditor({
@@ -71,6 +73,7 @@ export function useAlmondEditor({
   initialDesign,
   resume = false,
   signedIn: initialSignedIn = true,
+  choice,
 }: AlmondEditorProps) {
   // 게시한 상품은 PRINT_PRODUCTS 에 없어 상품 페이지가 찾아 준 인쇄 유형과 시안 크기로 시작한다
   const kind =
@@ -614,6 +617,7 @@ export function useAlmondEditor({
     productId,
     mode,
     variantId,
+    choice,
     size,
     design,
     change,

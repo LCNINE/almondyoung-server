@@ -1,5 +1,6 @@
 import { useTranslations } from "next-intl"
 import type { AlmondEditor } from "../../../hooks/use-almond-editor"
+import { OrderChoiceLine } from "../order-choice-line"
 
 const SEGMENT = "h-11 rounded-full px-4 text-[14px] font-semibold"
 
@@ -46,6 +47,7 @@ export function StatusPill({ editor }: { editor: AlmondEditor }) {
       <span className="px-3 text-[13px] text-[#555d6d]">
         {t("size", { width: design.widthMm, height: design.heightMm })}
       </span>
+      <OrderChoiceLine editor={editor} className="max-w-[40vw] px-2" />
       {zoom !== 1 && (
         <button
           type="button"
