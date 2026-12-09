@@ -74,6 +74,42 @@ describe("useAuthRetry 실패 안내", () => {
     expect(task).toHaveBeenCalledTimes(2)
   })
 
+  it("로그인 창을 닫으면 아직 저장되지 않았다고 알린다", async () => {
+    const setMessage = vi.fn<SetMessage>()
+    const task = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValue(Object.assign(new Error("UNAUTHORIZED")))
+    mount(setMessage)
+
+    await act(() =>
+      api.runAuthed(task, "저장하지 못했습니다. 잠시 후 다시 시도해 주세요.")
+    )
+
+    expect(api.pendingFailure).toBe(
+      "저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
+    )
+
+    act(() => api.dismissAuth())
+
+    expect(api.pendingFailure).toBeNull()
+    expect(setMessage).toHaveBeenCalledWith(almondEditor.auth.dismissed, {
+      sticky: true,
+    })
+  })
+
+  it("저장이나 주문이 아닌 일은 닫아도 저장 안내를 하지 않는다", async () => {
+    const setMessage = vi.fn<SetMessage>()
+    const task = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValue(new Error("UNAUTHORIZED"))
+    mount(setMessage)
+
+    await act(() => api.runAuthed(task, "글꼴을 올리지 못했습니다."))
+    act(() => api.dismissAuth())
+
+    expect(setMessage).not.toHaveBeenCalled()
+  })
+
   it("배포 뒤 탭의 실패는 다시 시도 없이 남기기만 한다", async () => {
     const setMessage = vi.fn<SetMessage>()
     const task = vi

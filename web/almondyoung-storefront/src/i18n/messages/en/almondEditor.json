@@ -58,7 +58,15 @@
     "title": "A white edge may show along the border"
   },
   "auth": {
-    "hint": "Log in to save or order your design."
+    "hint": "Log in to save or order your design.",
+    "title": "Log in required",
+    "description": "Your work is still here. After you log in, we will pick up where you left off.",
+    "close": "Close",
+    "retry": "Try again",
+    "login": "Log in",
+    "ariaLabel": "Log in required",
+    "returned": "You are logged in. Please tap what you were doing again.",
+    "dismissed": "Not saved yet. Log in to save."
   },
   "mobile": {
     "exit": "Exit",

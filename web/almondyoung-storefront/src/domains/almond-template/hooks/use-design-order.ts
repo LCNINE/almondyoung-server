@@ -6,7 +6,7 @@ import { printSvg } from "../components/print-svg"
 import { PRINT_SPECS } from "../lib/catalog"
 import { uploadDesignImages } from "../lib/design-images"
 import { printsBack, type Design } from "../lib/document"
-import { editQuery } from "../lib/edit-link"
+import { editQuery, ORDER_FAILURE } from "../lib/edit-link"
 
 type Params = {
   design: Design
@@ -60,7 +60,7 @@ export function useDesignOrder({
         router.push(
           `/${countryCode}/products/${productId}?${variantId ? `v_id=${variantId}&` : ""}almond_design=${id}&almond_size=${stored.widthMm}x${stored.heightMm}&almond_edit=${encodeURIComponent(edit)}`
         )
-      }, "주문용 시안을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.")
+      }, ORDER_FAILURE)
     )
 
   return { ordering, orderDesign }

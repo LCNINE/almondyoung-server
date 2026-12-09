@@ -2,6 +2,7 @@ import { unstable_isUnrecognizedActionError } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
 import { useTranslations } from "next-intl"
 import { createBrowserLogger } from "@packages/web-observability/browser"
+import { afterOfFailure } from "../lib/edit-link"
 import type { EditorMode } from "./use-template-storage"
 
 export const AUTH_CHANNEL = "almond-template-auth"
@@ -133,6 +134,7 @@ export function useAuthRetry(
   const t = useTranslations("almondEditor")
   const [authRequired, setAuthRequired] = useState(false)
   const pending = useRef<{ task: Task; failure: string } | null>(null)
+  const [pendingFailure, setPendingFailure] = useState<string | null>(null)
 
   const attempt = async (task: Task) => {
     try {
@@ -166,6 +168,7 @@ export function useAuthRetry(
     try {
       if (await attempt(task)) return
       pending.current = { task, failure }
+      setPendingFailure(failure)
       setAuthRequired(true)
     } catch (error) {
       reportFailure(error, failure)
@@ -179,10 +182,12 @@ export function useAuthRetry(
     try {
       if (await attempt(current.task)) {
         pending.current = null
+        setPendingFailure(null)
         setAuthRequired(false)
       }
     } catch (error) {
       pending.current = null
+      setPendingFailure(null)
       setAuthRequired(false)
       reportFailure(error, current.failure)
       notifyFailure(error, current.task, current.failure)
@@ -215,9 +220,21 @@ export function useAuthRetry(
   }, [])
 
   const dismissAuth = () => {
+    const failure = pending.current?.failure ?? null
+
     pending.current = null
+    setPendingFailure(null)
     setAuthRequired(false)
+    // 닫으면 하려던 저장·주문이 안 된 채라는 걸 남겨 둔다
+    if (afterOfFailure(failure))
+      setMessage(t("auth.dismissed"), { sticky: true })
   }
 
-  return { authRequired, runAuthed, retryPending, dismissAuth }
+  return {
+    authRequired,
+    pendingFailure,
+    runAuthed,
+    retryPending,
+    dismissAuth,
+  }
 }

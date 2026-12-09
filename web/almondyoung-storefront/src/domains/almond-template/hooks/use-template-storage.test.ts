@@ -223,6 +223,86 @@ describe("useTemplateStorage 임시본", () => {
     }
   })
 
+  describe("로그인하고 돌아온 뒤", () => {
+    const layered: Design = {
+      ...drafted,
+      front: [
+        {
+          id: "l1",
+          type: "rect",
+          name: "상자",
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          fill: "#000000",
+        },
+      ],
+    }
+
+    const returned = async (after: string, withDraft = true) => {
+      vi.mocked(readDraft).mockResolvedValue(
+        withDraft ? { design: layered, savedAt: 1 } : null
+      )
+      window.history.replaceState(null, "", `/p?a=1&resume=1&after=${after}`)
+      vi.mocked(listMyAlmondSavedDesigns).mockResolvedValue([])
+      vi.mocked(upsertMyAlmondSavedDesign).mockResolvedValue({
+        id: "s1",
+      } as Awaited<ReturnType<typeof upsertMyAlmondSavedDesign>>)
+      await mount({ mode: "customer", templateId: "t1", resume: true })
+      await flush()
+      await act(async () => resolveTemplate({ design: template }))
+      for (let i = 0; i < 20; i++) await flush()
+    }
+
+    afterEach(() => window.history.replaceState(null, "", "/"))
+
+    it("after=save 면 복원 뒤 저장을 한 번 다시 하고 주소에서 after 를 뗀다", async () => {
+      await returned("save")
+
+      expect(change).toHaveBeenCalledWith(layered)
+      expect(upsertMyAlmondSavedDesign).toHaveBeenCalledTimes(1)
+      expect(window.location.search).toBe("?a=1")
+    })
+
+    it("복원이 끝나기 전에는 저장하지 않는다", async () => {
+      window.history.replaceState(null, "", "/p?a=1&resume=1&after=save")
+      await mount({ mode: "customer", templateId: "t1", resume: true })
+      await flush()
+
+      expect(upsertMyAlmondSavedDesign).not.toHaveBeenCalled()
+    })
+
+    it("after=order 면 자동으로 하지 않고 다시 눌러 달라고 안내한다", async () => {
+      await returned("order")
+
+      expect(upsertMyAlmondSavedDesign).not.toHaveBeenCalled()
+      expect(setMessage).toHaveBeenCalledWith("auth.returned")
+      expect(window.location.search).toBe("?a=1")
+    })
+
+    it("after=font 도 자동으로 하지 않고 안내한다", async () => {
+      await returned("font")
+
+      expect(upsertMyAlmondSavedDesign).not.toHaveBeenCalled()
+      expect(setMessage).toHaveBeenCalledWith("auth.returned")
+    })
+
+    it("자동 저장이 로그인 때문에 또 막혀도 한 번만 시도한다", async () => {
+      runAuthed = vi.fn(async () => undefined)
+      await returned("save")
+
+      expect(runAuthed).toHaveBeenCalledTimes(1)
+    })
+
+    it("임시본이 없으면 저장하지 않고 after 만 뗀다", async () => {
+      await returned("save", false)
+
+      expect(upsertMyAlmondSavedDesign).not.toHaveBeenCalled()
+      expect(window.location.search).toBe("?a=1&resume=1")
+    })
+  })
+
   describe("저장 뒤 임시본", () => {
     const withLayer: Design = {
       ...base,

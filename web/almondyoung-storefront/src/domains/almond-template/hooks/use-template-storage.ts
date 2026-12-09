@@ -45,6 +45,7 @@ import {
 import { printSvg } from "../components/print-svg"
 import { fitTextBoxes } from "../components/graphic"
 import { PRINT_PRODUCTS } from "../lib/catalog"
+import { CUSTOMER_SAVE_FAILURE } from "../lib/edit-link"
 import { useLeaveWarning } from "./use-leave-warning"
 import type { ToastOptions } from "./use-toast-state"
 import {
@@ -122,6 +123,7 @@ export function useTemplateStorage({
   const t = useTranslations("almondEditor")
   const [resumeOffer, setResumeOffer] = useState<Draft | null>(null)
   const [draftReady, setDraftReady] = useState(false)
+  const [autoSave, setAutoSave] = useState(false)
   // 처음 불러오기가 끝나고 이어서 하기를 묻는 중이 아닐 때만 임시본을 쓴다. 묻는 동안 쓰면 남은 임시본을 덮는다
   const drafting = mode === "customer" && draftReady && !resumeOffer
   const draftState = useRef({ drafting, dirty, key })
@@ -293,6 +295,18 @@ export function useTemplateStorage({
           resume ||
           new URLSearchParams(window.location.search).get("resume") === "1"
         const action = draftAction(draft, resuming)
+        // 로그인하고 돌아온 주소의 after 는 한 번만 쓰도록 읽자마자 뗀다
+        const after = new URLSearchParams(window.location.search).get("after")
+
+        if (after) {
+          const cleaned = new URL(window.location.href)
+          cleaned.searchParams.delete("after")
+          window.history.replaceState(
+            window.history.state,
+            "",
+            cleaned.pathname + cleaned.search + cleaned.hash
+          )
+        }
 
         if (draft && action !== "none") {
           try {
@@ -301,6 +315,8 @@ export function useTemplateStorage({
               draftApplied.current = true
               latestChange.current(restored)
               setMessage(t("resume.restored"))
+              if (after === "save") setAutoSave(true)
+              else if (after) setMessage(t("auth.returned"))
               // 새로고침하면 다시 묻도록 주소의 resume 을 뗀다
               const url = new URL(window.location.href)
               url.searchParams.delete("resume")
@@ -376,7 +392,7 @@ export function useTemplateStorage({
   const SAVE_FAILURE =
     mode === "designer"
       ? "저장하지 못했습니다. 잠시 후 다시 시도해 주세요. 계속 안 되면 저장 창의 JSON 받기로 작업을 내려받아 두세요."
-      : "저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
+      : CUSTOMER_SAVE_FAILURE
   // 썸네일은 목록 카드용이다. 어떤 이유로 못 그려도(글꼴·사진·배포 직후 모듈 로딩) 바탕 카드로 대신하고 저장은 계속한다
   const thumbnailOf = async (named: Design, stored: Design) => {
     try {
@@ -551,8 +567,17 @@ export function useTemplateStorage({
     })
   }
   const saveAs = () => openSaveDialog(`${defaultName()} (사본)`)
-  const saveNamed = () => {
-    const name = saveName.trim().slice(0, 50)
+  const saveNamed = () => saveWithName(saveName)
+  // 로그인하고 돌아오면 저장 창이 닫혀 이름이 사라졌으므로, 저장한 적 없는 시안은 기본 이름으로 저장한다
+  useEffect(() => {
+    if (!autoSave) return
+
+    setAutoSave(false)
+    if (savedId) save()
+    else saveWithName(defaultName())
+  }, [autoSave])
+  function saveWithName(rawName: string) {
+    const name = rawName.trim().slice(0, 50)
     if (!name) return setMessage("시안 이름을 입력하세요.")
     const before = design
     const named = { ...before, title: name }

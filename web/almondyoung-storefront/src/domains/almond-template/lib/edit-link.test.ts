@@ -1,5 +1,46 @@
 import { describe, expect, it } from "vitest"
-import { editQuery, resumeHref } from "./edit-link"
+import {
+  afterOfFailure,
+  editQuery,
+  loginReturnUrl,
+  resumeHref,
+} from "./edit-link"
+
+describe("loginReturnUrl", () => {
+  it("현재 주소에 resume=1 과 after 를 붙인다", () => {
+    expect(
+      loginReturnUrl(
+        "https://x/kr/almond-template/edit?product=p&size=90x50",
+        "save"
+      )
+    ).toBe("/kr/almond-template/edit?product=p&size=90x50&resume=1&after=save")
+  })
+
+  it("after 가 null 이면 after 를 붙이지 않는다", () => {
+    expect(loginReturnUrl("https://x/kr/e?product=p", null)).toBe(
+      "/kr/e?product=p&resume=1"
+    )
+  })
+
+  it("이미 있는 resume 과 after 는 하나씩만 남긴다", () => {
+    expect(
+      loginReturnUrl("https://x/kr/e?product=p&resume=1&after=order", "save")
+    ).toBe("/kr/e?product=p&resume=1&after=save")
+  })
+
+  it("실패 문구를 하려던 일로 옮기고 그 밖은 null 이다", () => {
+    expect(
+      afterOfFailure("저장하지 못했습니다. 잠시 후 다시 시도해 주세요.")
+    ).toBe("save")
+    expect(
+      afterOfFailure(
+        "주문용 시안을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
+      )
+    ).toBe("order")
+    expect(afterOfFailure("저장된 시안 목록을 불러오지 못했습니다.")).toBeNull()
+    expect(afterOfFailure(null)).toBeNull()
+  })
+})
 
 describe("edit-link", () => {
   it("편집 화면이 쓰는 키만 순서대로 남긴다", () => {

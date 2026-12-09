@@ -27,3 +27,32 @@ export function resumeHref(almondEdit: string | null): string | undefined {
 
   return `/almond-template/edit?${query}&resume=1`
 }
+
+export const CUSTOMER_SAVE_FAILURE =
+  "저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
+export const ORDER_FAILURE =
+  "주문용 시안을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
+
+export type AfterLogin = "save" | "order"
+
+// 로그인 뒤에 이어서 해야 하는 일은 저장과 주문뿐이다
+export function afterOfFailure(failure: string | null): AfterLogin | null {
+  if (failure === CUSTOMER_SAVE_FAILURE) return "save"
+  if (failure === ORDER_FAILURE) return "order"
+
+  return null
+}
+
+// 로그인을 마치고 돌아올 경로. 임시본을 이어 열도록 resume=1 을 붙이고 하려던 일을 after 로 남긴다
+export function loginReturnUrl(href: string, after: AfterLogin | null) {
+  const url = new URL(href)
+
+  url.searchParams.delete("resume")
+  url.searchParams.delete("after")
+  url.searchParams.set("resume", "1")
+  if (after) url.searchParams.set("after", after)
+
+  return url.pathname + url.search
+}
+
+export const navigateTo = (url: string) => window.location.assign(url)
