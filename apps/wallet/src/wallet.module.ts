@@ -69,6 +69,7 @@ import { RefundRequestsAdminController } from './admin/refund-requests-admin.con
 
 // Cash receipts (현금영수증)
 import { CashReceiptsService } from './cash-receipts/cash-receipts.service';
+import { HyosungCashReceiptManager } from './cash-receipts/hyosung/hyosung-cash-receipt.manager';
 import { CashReceiptsController } from './cash-receipts/cash-receipts.controller';
 import { CashReceiptsAdminController } from './admin/cash-receipts-admin.controller';
 
@@ -302,6 +303,7 @@ export { AuthenticatedRequest, WalletAuthGuard } from './wallet-auth.guard';
 
     // Cash receipts (현금영수증)
     CashReceiptsService,
+    HyosungCashReceiptManager,
 
     // Admin
     PointsAdminService,
