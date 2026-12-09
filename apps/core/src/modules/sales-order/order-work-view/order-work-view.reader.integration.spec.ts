@@ -250,6 +250,34 @@ describeIfDb('OrderWorkViewReader (DB integration, rollback-only)', () => {
     });
   });
 
+  it('입점사 상자는 입점사 이름을 싣고, 줄이 여럿이어도 수량을 한 번씩만 센다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const reader = new OrderWorkViewReader(ambientDbService(tx));
+      const { warehouseId } = await seedWarehouseWithZone(tx);
+      const { holderId } = await seedHolder(tx);
+      const sku = await seedSku(tx, holderId);
+      const orderId = await seedOrder(tx);
+      const first = await seedLine(tx, orderId, 1);
+      const second = await seedLine(tx, orderId, 2);
+      const foId = await seedFulfillment(tx, orderId, warehouseId);
+      const firstItem = await seedItem(tx, { foId, salesOrderId: orderId, lineId: first.id, skuId: sku.skuId });
+      const secondItem = await seedItem(tx, { foId, salesOrderId: orderId, lineId: second.id, skuId: sku.skuId });
+      const [supplier] = await tx.insert(wmsTables.suppliers).values({ name: 'WV 입점사' }).returning();
+      const [box] = await tx
+        .insert(wmsTables.shipments)
+        .values({ status: 'draft', supplierId: supplier.id })
+        .returning();
+      await seedBoxLine(tx, box.id, firstItem, sku.skuId, 1);
+      await seedBoxLine(tx, box.id, secondItem, sku.skuId, 3);
+
+      const [order] = await reader.forOrders([orderId], tx);
+
+      expect(order.boxes).toEqual([
+        expect.objectContaining({ supplierBox: true, supplierName: 'WV 입점사', totalQty: 4 }),
+      ]);
+    });
+  });
+
   it('출고주문의 창고가 없으면 재고는 null 이다', async () => {
     await inRollbackTx(db, async (tx) => {
       const reader = new OrderWorkViewReader(ambientDbService(tx));

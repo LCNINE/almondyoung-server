@@ -42,10 +42,14 @@ describe('직배송 구분', () => {
   };
 
   it('송장 미입력만이면 발송 전 입점사 상자만 본다', () => {
-    expect(whereSql(true).params).toEqual(['draft', 'planned']);
+    const query = whereSql(true);
+    expect(query.params).toEqual(['draft', 'planned']);
+    expect(query.sql).toMatch(/"status" in \(\$1, \$2\)/);
   });
 
   it('아니면 취소·대체된 상자만 뺀다', () => {
-    expect(whereSql().params).toEqual(['canceled', 'superseded']);
+    const query = whereSql();
+    expect(query.params).toEqual(['canceled', 'superseded']);
+    expect(query.sql).toMatch(/"status" not in \(\$1, \$2\)/);
   });
 });
