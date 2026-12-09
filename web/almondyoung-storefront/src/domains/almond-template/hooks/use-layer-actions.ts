@@ -298,8 +298,10 @@ export function useLayerActions({
     setSelectedId(null)
   }
   // 여러 개를 골랐으면 그 묶음을 통째로 복사한다. 합친 묶음은 붙여넣은 쪽도 새 묶음으로 합쳐 둔다
+  // 고객은 잠기거나 못 바꾸는 요소를 묶음째 복제·삭제해도 그것만 빠진다
+  const unprotected = (layer: Layer) => mode === "designer" || canEdit(layer)
   const copySelected = () => {
-    if (group.length > 1) setCopied(group)
+    if (group.length > 1) setCopied(group.filter(unprotected))
     else if (selected) setCopied([selected])
   }
   const pasteLayers = (items: Layer[], followCopy: boolean) => {
@@ -327,8 +329,6 @@ export function useLayerActions({
     }
   }
   const pasteCopied = () => pasteLayers(copied, true)
-  // 고객은 잠기거나 못 바꾸는 요소를 묶음째 복제·삭제해도 그것만 빠진다
-  const unprotected = (layer: Layer) => mode === "designer" || canEdit(layer)
   const duplicateSelected = () =>
     pasteLayers(
       group.length > 1 ? group.filter(unprotected) : selected ? [selected] : [],

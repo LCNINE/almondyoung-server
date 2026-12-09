@@ -347,3 +347,11 @@ it("속성 시트가 열리면 도구 시트는 숨는다", async () => {
   expect(open).toHaveLength(1)
   expect(open[0].querySelector("textarea")).not.toBeNull()
 })
+
+it("고객이 묶음을 잘라 내도 잠긴 요소는 남고 클립보드에는 나머지만 든다", async () => {
+  await twoLayers("customer")
+  await act(async () => state.editor?.cutSelected())
+
+  expect(state.editor?.design.front.map((l) => l.id)).toEqual(["b"])
+  expect(state.editor?.copied.map((l) => l.id)).toEqual(["a"])
+})
