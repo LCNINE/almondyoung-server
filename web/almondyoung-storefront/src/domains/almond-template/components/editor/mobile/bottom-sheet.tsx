@@ -25,7 +25,7 @@ export function BottomSheet({
       style={style}
       hidden={!open}
       inert={!open}
-      className={`max-h-[35dvh] shrink-0 overflow-y-auto rounded-t-[16px] border-t border-[#e0e1e5] bg-white ${className}`}
+      className={`max-h-[35dvh] shrink-0 overflow-y-auto rounded-t-[16px] border-t border-[#e0e1e5] bg-white [&_input]:text-base [&_textarea]:text-base ${className}`}
     >
       <div className="sticky top-0 z-10 flex items-center justify-between bg-white pl-4">
         <span className="text-[14px] font-semibold text-[#1a1c20]">

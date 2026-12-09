@@ -113,6 +113,19 @@ it("고객 모바일 폭에서는 52px 헤더, 64px 도구 줄, 닫힌 시트로
   expect(q('button[aria-label="편집 도움말"]')).toBeNull()
 })
 
+it("시트 안 입력칸은 아이폰이 확대하지 않게 16px 글자다", async () => {
+  await mount(true)
+  const sheets = host.querySelectorAll<HTMLElement>(
+    '[data-testid="mobile-sheet"]'
+  )
+
+  expect(sheets.length).toBeGreaterThan(0)
+  sheets.forEach((sheet) => {
+    expect(sheet.className).toContain("[&_input]:text-base")
+    expect(sheet.className).toContain("[&_textarea]:text-base")
+  })
+})
+
 it("도구를 누르면 시트가 열리고 같은 도구를 다시 누르면 닫힌다", async () => {
   await mount(true)
   const upload = q(
