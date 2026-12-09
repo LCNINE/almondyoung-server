@@ -10,8 +10,12 @@ import type { DigitalAssetOwnership } from "@/lib/types/ui/library.ui"
 import OrderActions from "@/components/orders/order-card/order-actions"
 import OrderStatusCards from "@/components/orders/order-card/order-status-cards"
 import { mapOrderSummaryItems } from "@/components/orders/order-card/order-summary-items"
-import type { PrintFileRejection } from "@/lib/types/ui/print-orders"
+import type {
+  PrintFileRejection,
+  PrintProgress,
+} from "@/lib/types/ui/print-orders"
 import { PrintFileReupload } from "./print-file-reupload"
+import { PrintProgressLine } from "./print-progress-line"
 
 export default function OrderDetailsStatusCards({
   order,
@@ -25,6 +29,7 @@ export default function OrderDetailsStatusCards({
   digitalOwnerships,
   reviewHrefs,
   printFileRejections = [],
+  printProgress = [],
 }: {
   order: HttpTypes.StoreOrder
   status: string
@@ -38,6 +43,7 @@ export default function OrderDetailsStatusCards({
   reviewHrefs?: Record<string, string>
   digitalOwnerships: DigitalAssetOwnership[]
   printFileRejections?: PrintFileRejection[]
+  printProgress?: PrintProgress[]
 }) {
   const tList = useTranslations("mypage.order.list")
   const items = mapOrderSummaryItems(order, returns ?? [], tList, reviewHrefs)
@@ -46,6 +52,9 @@ export default function OrderDetailsStatusCards({
       rejection.channelOrderItemId,
       rejection,
     ])
+  )
+  const progressByItem = new Map(
+    printProgress.map((progress) => [progress.channelOrderItemId, progress])
   )
   const bankTransferStatus = order.metadata?.bank_transfer_status as
     | string
@@ -90,10 +99,11 @@ export default function OrderDetailsStatusCards({
           showDesigns
           renderItemExtra={(itemId) => {
             const rejection = rejectionByItem.get(itemId)
+            if (rejection) return <PrintFileReupload rejection={rejection} />
 
-            return rejection ? (
-              <PrintFileReupload rejection={rejection} />
-            ) : null
+            const progress = progressByItem.get(itemId)
+
+            return progress ? <PrintProgressLine progress={progress} /> : null
           }}
           paymentStatusLabel={awaitingDeposit ? "입금 대기" : undefined}
         >

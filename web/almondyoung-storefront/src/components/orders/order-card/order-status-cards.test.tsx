@@ -307,6 +307,33 @@ describe("status cards and order actions", () => {
     }
   )
 
+  it("인쇄 줄에 진행 단계와 송장을 보여 주고 값이 없는 줄엔 아무것도 없다", async () => {
+    await render(
+      details({
+        printProgress: [
+          {
+            salesOrderLineId: "line-b",
+            channelOrderItemId: "b",
+            status: "shipped",
+            trackingNumber: "123456789012",
+          },
+          {
+            salesOrderLineId: "line-c",
+            channelOrderItemId: "c",
+            status: "in_production",
+          },
+        ],
+      })
+    )
+    const text = container.textContent ?? ""
+
+    expect(text).toContain(mypage.order.printProgress.shipped)
+    expect(text).toContain("송장번호 123456789012")
+    expect(text).toContain(mypage.order.printProgress.inProduction)
+    expect(text).not.toContain(mypage.order.printProgress.received)
+    expect(text).not.toContain(mypage.order.printProgress.delivered)
+  })
+
   it("groups returned items apart and never offers cancel on an order with returns", async () => {
     await render(details({ returns: [ret] }))
     const cards = container.querySelectorAll("ul > li")

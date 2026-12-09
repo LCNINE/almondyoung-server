@@ -1011,6 +1011,13 @@
         "total": "Total refund amount"
       }
     },
+    "printProgress": {
+      "received": "Received",
+      "inProduction": "In production",
+      "shipped": "Shipped",
+      "delivered": "Delivered",
+      "tracking": "Tracking no. {number}"
+    },
     "printFileReupload": {
       "stopped": "Printing on hold · the printer sent the file back",
       "reason": "What to do: {reason}",

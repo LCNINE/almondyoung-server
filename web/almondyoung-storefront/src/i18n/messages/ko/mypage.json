@@ -1011,6 +1011,13 @@
         "total": "총 환불 금액"
       }
     },
+    "printProgress": {
+      "received": "접수됨",
+      "inProduction": "제작 중",
+      "shipped": "출고됨",
+      "delivered": "배송 완료",
+      "tracking": "송장번호 {number}"
+    },
     "printFileReupload": {
       "stopped": "인쇄 보류 · 인쇄소에서 파일 문제로 돌려보냈어요",
       "reason": "이렇게 해 주세요: {reason}",

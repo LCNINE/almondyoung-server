@@ -1011,6 +1011,13 @@
         "total": "返金合計額"
       }
     },
+    "printProgress": {
+      "received": "受付済み",
+      "inProduction": "制作中",
+      "shipped": "出荷済み",
+      "delivered": "配達完了",
+      "tracking": "送り状番号 {number}"
+    },
     "printFileReupload": {
       "stopped": "印刷保留 · 印刷所がファイルの問題で差し戻しました",
       "reason": "対応方法: {reason}",

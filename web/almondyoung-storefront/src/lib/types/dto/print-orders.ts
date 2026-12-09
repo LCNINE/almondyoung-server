@@ -8,3 +8,11 @@ export interface PrintFileRejectionDto {
   jobstat: number | null
   acceptedExtensions: string[]
 }
+
+// core GET /store/print-orders/progress
+export interface PrintProgressDto {
+  salesOrderLineId: string
+  channelOrderItemId: string | null
+  status: "received" | "in_production" | "shipped" | "delivered"
+  trackingNumber?: string
+}

@@ -29,7 +29,10 @@ import { CashReceiptInfo } from "./cash-receipt-info"
 import { HttpTypes } from "@medusajs/types"
 import { useTranslations } from "next-intl"
 import OrderDetailsStatusCards from "./order-details-status-cards"
-import type { PrintFileRejection } from "@/lib/types/ui/print-orders"
+import type {
+  PrintFileRejection,
+  PrintProgress,
+} from "@/lib/types/ui/print-orders"
 import { DepositAccountInfo } from "./deposit-account-info"
 import type { BankTransferDepositAccount } from "@/lib/api/wallet"
 import type { DigitalAssetOwnership } from "@lib/types/ui/library.ui"
@@ -53,6 +56,7 @@ export const OrderDetailsMobile = ({
   autoOpenRefund = false,
   reviewHrefs = {},
   printFileRejections = [],
+  printProgress = [],
 }: {
   order: HttpTypes.StoreOrder | null
   countryCode: string
@@ -66,6 +70,7 @@ export const OrderDetailsMobile = ({
   autoOpenRefund?: boolean
   reviewHrefs?: Record<string, string>
   printFileRejections?: PrintFileRejection[]
+  printProgress?: PrintProgress[]
 }) => {
   const tLabels = useTranslations("mypage.order.labels")
   const tStatus = useTranslations("mypage.order.status")
@@ -184,6 +189,7 @@ export const OrderDetailsMobile = ({
             autoOpenRefundMedia="(max-width: 1023px)"
             reviewHrefs={reviewHrefs}
             printFileRejections={printFileRejections}
+            printProgress={printProgress}
             digitalOwnerships={digitalOwnerships}
           />
           {depositAccount?.accountNumber && (
