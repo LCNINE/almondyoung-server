@@ -53,7 +53,11 @@ const GROUPS = [
     label: "카드·인쇄물",
     kinds: ["card", "bizcard", "nail", "invitation"],
   },
-  { id: "board", label: "메뉴판·수료증", kinds: ["menu", "leaflet", "diploma"] },
+  {
+    id: "board",
+    label: "메뉴판·수료증",
+    kinds: ["menu", "leaflet", "diploma"],
+  },
 ] as const
 
 const PAGE_SIZE = 18
@@ -745,10 +749,7 @@ export function AlmondTemplateGallery({
           <Info className="h-4 w-4" strokeWidth={2.5} />
           작업 시 유의사항
         </h2>
-        <p>
-          · 글꼴과 이미지는 사용 권한을 확인하고, 인쇄용 파일 제작 전 글꼴을
-          아웃라인 처리해 주세요.
-        </p>
+        <p>· 직접 올리는 사진은 사용 권한을 확인해 주세요.</p>
         <p>· 저장한 시안은 같은 상품과 크기에서 불러올 수 있습니다.</p>
         <p>· 이미지 해상도와 안전영역을 확인한 뒤 주문해 주세요.</p>
       </section>

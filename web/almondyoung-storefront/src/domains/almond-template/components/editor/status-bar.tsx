@@ -6,6 +6,7 @@ import { LayerStack } from "../layer-stack"
 
 export function StatusBar({ editor }: { editor: AlmondEditor }) {
   const {
+    mode,
     variantId,
     design,
     side,
@@ -38,14 +39,29 @@ export function StatusBar({ editor }: { editor: AlmondEditor }) {
           <h2 className="mb-1 text-sm font-semibold text-slate-900">
             ⓘ 작업 시 유의사항
           </h2>
-          <p>· 시안은 상품과 규격을 맞춰 게시해야 고객 화면에 나타납니다.</p>
-          <p>
-            · 다른 기기에서 이어 작업하려면 편집 JSON을 내려받아 보관하세요.
-          </p>
-          <p>
-            · 이미지 해상도, 안전선, 재단선과 상품별 칼선을 확인하세요. EPS 시험
-            출력만으로 와우프레스 접수가 보장되지는 않습니다.
-          </p>
+          {mode === "designer" ? (
+            <>
+              <p>
+                · 시안은 상품과 규격을 맞춰 게시해야 고객 화면에 나타납니다.
+              </p>
+              <p>
+                · 다른 기기에서 이어 작업하려면 편집 JSON을 내려받아 보관하세요.
+              </p>
+              <p>
+                · 이미지 해상도, 안전선, 재단선과 상품별 칼선을 확인하세요. EPS
+                시험 출력만으로 와우프레스 접수가 보장되지는 않습니다.
+              </p>
+            </>
+          ) : (
+            <>
+              <p>· 저장을 눌러야 작업이 남습니다.</p>
+              <p>
+                · 글자는 안전선 안쪽에 두세요. 밖에 있으면 잘릴 수 있습니다.
+              </p>
+              <p>· 흐린 사진은 인쇄도 흐리게 나옵니다. 원본 사진을 쓰세요.</p>
+              <p>· 결제하면 바로 인쇄를 시작해 취소·수정이 어렵습니다.</p>
+            </>
+          )}
         </section>
       )}
       <div className="flex h-12 shrink-0 items-center gap-3 border-t bg-white px-4 text-sm">

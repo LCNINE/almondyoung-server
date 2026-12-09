@@ -20,9 +20,9 @@ export function AuthDialog({ editor }: { editor: AlmondEditor }) {
       className="absolute inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
     >
       <div className="w-[420px] max-w-[95vw] bg-white p-5 shadow-xl">
-        <h2 className="mb-2 text-lg font-bold">로그인이 만료되었어요</h2>
+        <h2 className="mb-2 text-lg font-bold">로그인이 필요해요</h2>
         <p className="text-sm text-slate-600">
-          작업 내용은 그대로 있어요. 다시 로그인하면 저장을 이어서 할게요.
+          작업 내용은 그대로 있어요. 로그인하면 하던 일을 이어서 할게요.
         </p>
         <div className="mt-5 flex justify-end gap-2">
           <button className="border px-3 py-2 text-sm" onClick={dismissAuth}>

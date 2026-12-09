@@ -220,7 +220,9 @@ export function useTemplateStorage({
     (!productId || item.productId === productId) &&
     (!size || item.size === size)
   const SAVE_FAILURE =
-    "저장하지 못했습니다. 잠시 후 다시 시도해 주세요. 계속 안 되면 저장 창의 「JSON 받기」로 작업을 내려받아 두세요."
+    mode === "designer"
+      ? "저장하지 못했습니다. 잠시 후 다시 시도해 주세요. 계속 안 되면 저장 창의 JSON 받기로 작업을 내려받아 두세요."
+      : "저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
   // 썸네일은 목록 카드용이다. 어떤 이유로 못 그려도(글꼴·사진·배포 직후 모듈 로딩) 바탕 카드로 대신하고 저장은 계속한다
   const thumbnailOf = async (named: Design, stored: Design) => {
     try {
