@@ -63,34 +63,24 @@ function formatWon(v?: number | null): string {
   return `${v.toLocaleString()}원`;
 }
 
-/** shippingAddress 는 타입상 string 이지만 런타임은 JSON(string|object) 일 수 있어 방어적으로 파싱한다. */
+/** 중첩 PII 마스킹은 객체 경로에만 적용된다. 문자열 JSON은 해석하거나 표시하지 않는다. */
 function parseAddress(sa: unknown): {
   recipient?: string;
   phone?: string;
   address?: string;
   personalCustomsCode?: string;
 } {
-  if (!sa) return {};
-  let source: unknown = sa;
-  if (typeof sa === 'string') {
-    try {
-      source = JSON.parse(sa) as unknown;
-    } catch {
-      return { address: sa };
-    }
-  }
-  if (typeof source !== 'object' || source === null || Array.isArray(source))
-    return {};
-  const obj = source as Record<string, unknown>;
+  if (typeof sa !== 'object' || sa === null || Array.isArray(sa)) return {};
+  const obj = sa as Record<string, unknown>;
   const string = (key: string) =>
     typeof obj[key] === 'string' ? obj[key] : undefined;
   const address =
-    `${string('roadAddress') ?? string('address') ?? ''} ${string('detailAddress') ?? ''}`.trim();
+    `${string('roadAddress') ?? ''} ${string('detailAddress') ?? ''}`.trim();
   return {
-    recipient: string('recipientName') ?? string('recipient'),
+    recipient: string('recipientName'),
     phone: string('phone'),
     address: address || undefined,
-    personalCustomsCode: string('personalCustomsCode') ?? string('customsCode'),
+    personalCustomsCode: string('personalCustomsCode'),
   };
 }
 
@@ -667,6 +657,7 @@ export default function CsOrderLookup({
   const orderId = searchParams.get('orderId') ?? '';
   const orderNoParam = searchParams.get('orderNo') ?? '';
   const requestedLineId = searchParams.get('lineId');
+  const targetLineRow = useRef<HTMLTableRowElement | null>(null);
   const drafts = useRef<CsDrafts>({});
   const [dirty, setDirty] = useState(false);
   const dirtyRef = useRef(dirty);
@@ -978,7 +969,7 @@ export default function CsOrderLookup({
         )}
 
         {target.kind === 'line' && (
-          <p
+          <div
             role="status"
             className={
               management
@@ -988,7 +979,18 @@ export default function CsOrderLookup({
           >
             연결된 상품 줄을 아래 목록에서 강조했습니다. 편집하기 전에 상품과
             옵션을 다시 확인해 주세요.
-          </p>
+            <button
+              type="button"
+              aria-controls="cs-selected-order-line"
+              className="ml-2 rounded text-primary underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              onClick={() => {
+                targetLineRow.current?.scrollIntoView({ block: 'center' });
+                targetLineRow.current?.focus({ preventScroll: true });
+              }}
+            >
+              선택 상품으로 이동
+            </button>
+          </div>
         )}
 
         {management && target.kind === 'order' && lines.length > 0 && (
@@ -1065,7 +1067,14 @@ export default function CsOrderLookup({
               label="수령인"
               value={addr.recipient ?? order.customerName}
             />
-            <Field label="배송지" value={addr.address} />
+            <Field
+              label="배송지"
+              value={
+                typeof order.shippingAddress === 'string'
+                  ? '배송지 형식 확인 필요'
+                  : addr.address
+              }
+            />
             {addr.personalCustomsCode && (
               <Field label="통관부호" value={addr.personalCustomsCode} />
             )}
@@ -1126,9 +1135,24 @@ export default function CsOrderLookup({
                 return (
                   <Fragment key={lineId ?? idx}>
                     <tr
+                      ref={
+                        target.kind === 'line' && lineId === target.lineId
+                          ? targetLineRow
+                          : undefined
+                      }
+                      id={
+                        target.kind === 'line' && lineId === target.lineId
+                          ? 'cs-selected-order-line'
+                          : undefined
+                      }
+                      tabIndex={
+                        target.kind === 'line' && lineId === target.lineId
+                          ? -1
+                          : undefined
+                      }
                       className={
                         target.kind === 'line' && lineId === target.lineId
-                          ? 'border-b border-primary bg-amber-50 last:border-0'
+                          ? 'scroll-mt-[4.5rem] border-b border-primary bg-amber-50 last:border-0'
                           : 'border-b border-gray-100 last:border-0'
                       }
                       data-cs-target-line={

@@ -9,6 +9,7 @@ import {
   within,
 } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import userEvent from '@testing-library/user-event';
 import CsOrderLookup, { CsOrderSearch } from './index';
 import { CsSearchStateProvider } from './search-state';
 import { guardedNavigate } from '@/lib/navigation-guard';
@@ -116,10 +117,10 @@ beforeEach(() => {
         orderDate: '2026-11-27T03:00:00.000Z',
         status: 'confirmed',
         lines: [{ id: 'line-1', productName: '대표 상품', quantity: 2 }],
-        shippingAddress: JSON.stringify({
+        shippingAddress: {
           recipientName: '받는분',
           phone: '010-1111-2222',
-        }),
+        },
       },
     ],
     total: 1,
@@ -456,6 +457,82 @@ it('CS 상세에서 주문내역의 조건부 조치와 반품 진행 내역으�
   expect(screen.getByRole('heading', { name: 'CS 주문조회' })).toBeTruthy();
 });
 
+it.each([
+  [
+    'JSON 문자열',
+    '{"recipientName":"RAW_RECIPIENT_SENTINEL","roadAddress":"RAW_ADDRESS_SENTINEL"}',
+  ],
+  ['그냥 문자열', 'RAW_ADDRESS_SENTINEL'],
+])(
+  '배송지가 %s이면 내부 원문을 화면에 표시하지 않는다',
+  async (_label, shippingAddress) => {
+    mockSearchParams = 'orderId=so-1';
+    mockGetSalesOrder.mockResolvedValue({
+      id: 'so-1',
+      displayOrderNo: '1001',
+      channelOrderId: 'order_123',
+      salesChannel: 'medusa',
+      status: 'confirmed',
+      customerName: 'MASKED_CUSTOMER',
+      shippingAddress,
+      lines: [],
+      fulfillmentOrder: null,
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <CsOrderLookup management />
+      </QueryClientProvider>
+    );
+
+    await screen.findByRole('heading', { name: '선택 주문' });
+    expect(
+      (await screen.findAllByText('MASKED_CUSTOMER')).length
+    ).toBeGreaterThan(0);
+    expect(screen.getByText('배송지 형식 확인 필요')).toBeTruthy();
+    expect(view.container.textContent).not.toContain('RAW_RECIPIENT_SENTINEL');
+    expect(view.container.textContent).not.toContain('RAW_ADDRESS_SENTINEL');
+  }
+);
+
+it('마스킹된 객체 배송지는 정상적으로 표시한다', async () => {
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockResolvedValue({
+    id: 'so-1',
+    displayOrderNo: '1001',
+    channelOrderId: 'order_123',
+    salesChannel: 'medusa',
+    status: 'confirmed',
+    shippingAddress: {
+      recipientName: 'MASKED_RECIPIENT',
+      roadAddress: 'MASKED_ADDRESS',
+      recipient: 'RAW_RECIPIENT_SENTINEL',
+      address: 'RAW_ADDRESS_SENTINEL',
+      customsCode: 'RAW_CODE_SENTINEL',
+    },
+    lines: [],
+    fulfillmentOrder: null,
+  });
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup management />
+    </QueryClientProvider>
+  );
+
+  expect(await screen.findByText('MASKED_RECIPIENT')).toBeTruthy();
+  expect(screen.getByText('MASKED_ADDRESS')).toBeTruthy();
+  expect(screen.queryByText('RAW_RECIPIENT_SENTINEL')).toBeNull();
+  expect(screen.queryByText('RAW_ADDRESS_SENTINEL')).toBeNull();
+  expect(screen.queryByText('RAW_CODE_SENTINEL')).toBeNull();
+});
+
 it('다른 주문을 열면 읽기 전용 연락 기록과 메모가 그 주문 것으로 바뀐다', async () => {
   mockSearchParams = 'orderId=so-1';
   mockGetSalesOrder.mockImplementation(async (id) => ({
@@ -696,6 +773,19 @@ it('같은 상품의 두 줄 중 URL의 실제 라인 ID 한 줄만 강조한다
 
   expect(selected).toHaveLength(1);
   expect(selected[0].textContent).toContain('2');
+
+  const scroll = jest.fn();
+  Object.defineProperty(selected[0], 'scrollIntoView', { value: scroll });
+  const jump = screen.getByRole('button', { name: '선택 상품으로 이동' });
+
+  fireEvent.click(jump);
+  expect(scroll).toHaveBeenCalledWith({ block: 'center' });
+  expect(document.activeElement).toBe(selected[0]);
+
+  jump.focus();
+  await userEvent.keyboard('{Enter}');
+  expect(scroll).toHaveBeenCalledTimes(2);
+  expect(document.activeElement).toBe(selected[0]);
 });
 
 it('다른 주문의 라인 ID는 고르지 않고 내부 ID도 오류 화면에 보이지 않는다', async () => {
