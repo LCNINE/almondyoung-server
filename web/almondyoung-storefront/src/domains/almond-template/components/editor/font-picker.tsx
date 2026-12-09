@@ -95,6 +95,9 @@ export function FontPicker({
 
   if (!open || !host) return null
 
+  // 폰 시트는 낮아 고정 머리가 목록 자리를 다 먹으므로 화면 하나를 통째로 스크롤한다
+  const inSheet = !!host.closest('[data-testid="mobile-sheet"]')
+
   const uploaded = fonts.filter((font) => font.category === "추가 글꼴")
   const builtIn = fonts.filter((font) => font.category !== "추가 글꼴")
   const recentFonts = recent
@@ -149,7 +152,7 @@ export function FontPicker({
           event.stopPropagation()
           if (event.key === "Escape") onClose()
         }}
-        className="pointer-events-auto absolute inset-0 flex flex-col bg-white pr-[23px] pl-[14px] transition-transform duration-500 ease-[ease]"
+        className={`pointer-events-auto absolute inset-0 flex flex-col bg-white pr-[23px] pl-[14px] transition-transform duration-500 ease-[ease] ${inSheet ? "overflow-y-auto overscroll-contain" : ""}`}
         style={{ transform: shown ? "translateX(0)" : "translateX(-100%)" }}
       >
         <div className="mb-[15px] flex h-[60px] shrink-0 items-center border-b border-[#e6e7ea]">
@@ -255,7 +258,7 @@ export function FontPicker({
         <ul
           role="listbox"
           aria-label="폰트 목록"
-          className="mt-[6px] min-h-0 flex-1 overflow-y-auto"
+          className={`mt-[6px] ${inSheet ? "shrink-0" : "min-h-0 flex-1 overflow-y-auto"}`}
         >
           {list.map((font) => {
             const selected = font.value === value

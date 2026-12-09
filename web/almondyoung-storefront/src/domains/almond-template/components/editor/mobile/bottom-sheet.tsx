@@ -36,6 +36,7 @@ export function BottomSheet({
   closeLabel,
   onClose,
   className = "",
+  tall = false,
   style,
   children,
 }: {
@@ -44,6 +45,7 @@ export function BottomSheet({
   closeLabel: string
   onClose: () => void
   className?: string
+  tall?: boolean
   style?: CSSProperties
   children: ReactNode
 }) {
@@ -57,7 +59,7 @@ export function BottomSheet({
       style={style}
       hidden={!open}
       inert={!open}
-      className={`max-h-[35dvh] shrink-0 overflow-y-auto rounded-t-[16px] border-t border-[#e0e1e5] bg-white [&_input]:text-base [&_textarea]:text-base ${className}`}
+      className={`${tall ? "" : "max-h-[35dvh]"} shrink-0 overflow-y-auto rounded-t-[16px] border-t border-[#e0e1e5] bg-white [&_input]:text-base [&_textarea]:text-base ${className}`}
     >
       <div className="sticky top-0 z-10 flex items-center justify-between bg-white pl-4">
         <h2

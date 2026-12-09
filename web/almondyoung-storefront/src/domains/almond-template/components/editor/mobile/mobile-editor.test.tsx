@@ -451,7 +451,7 @@ it("두 손가락으로 키운 뒤 요소를 고르고 시트를 여닫아도 �
   expect(state.editor?.zoom).toBe(zoomed)
 })
 
-it("글꼴 시트 안 목록 틀은 시트 높이에서 제목 줄을 뺀 만큼이라 스크롤이 한 겹이다", async () => {
+it("글꼴 시트는 다른 시트보다 높고 헤더·아래 줄 자리를 남긴다", async () => {
   await withText()
   await act(async () => button("selection.font")?.click())
   const sheet = Array.from(
@@ -460,8 +460,33 @@ it("글꼴 시트 안 목록 틀은 시트 높이에서 제목 줄을 뺀 만큼
   const box =
     sheet.querySelector<HTMLElement>("[data-tool-panel]")!.parentElement!
 
-  expect(box.className).not.toContain("h-[35dvh]")
-  expect(box.className).toContain("h-[calc(35dvh-60px)]")
+  expect(box.className).not.toContain("35dvh")
+  expect(box.className).toContain(
+    "h-[min(calc(70dvh-60px),calc(100dvh-184px))]"
+  )
+  expect(sheet.className).not.toContain("max-h-[35dvh]")
+})
+
+it("글꼴 시트에서 연 폰트 고르기는 화면 하나가 통째로 스크롤되고 목록은 자기 높이를 갖는다", async () => {
+  await withText()
+  await act(async () => button("selection.font")?.click())
+  await act(async () => q('button[aria-label="폰트"]')?.click())
+  const dialog = q('[role="dialog"][aria-label="폰트 선택"]')!
+  const list = q('[role="listbox"][aria-label="폰트 목록"]')!
+
+  expect(dialog.className).toContain("overflow-y-auto")
+  expect(list.className).not.toContain("overflow-y-auto")
+  expect(list.className).not.toContain("flex-1")
+})
+
+it("다른 시트는 높이 35dvh 그대로다", async () => {
+  await withText()
+  await act(async () => button("selection.color")?.click())
+  const sheet = Array.from(
+    host.querySelectorAll<HTMLElement>('[data-testid="mobile-sheet"]')
+  ).find((s) => !s.hidden)!
+
+  expect(sheet.className).toContain("max-h-[35dvh]")
 })
 
 it("완료를 누르면 선택이 풀리고 도구 줄로 돌아간다", async () => {
