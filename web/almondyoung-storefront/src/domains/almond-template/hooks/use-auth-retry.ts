@@ -1,6 +1,7 @@
 import { unstable_isUnrecognizedActionError } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
 import { createBrowserLogger } from "@packages/web-observability/browser"
+import type { EditorMode } from "./use-template-storage"
 
 export const AUTH_CHANNEL = "almond-template-auth"
 
@@ -47,9 +48,16 @@ export function isUnauthorized(error: unknown) {
 }
 
 // 배포 전에 연 탭은 서버 액션 id 가 달라 저장·업로드가 전부 실패한다
-export function failureMessage(error: unknown, failure: string) {
+// 고객 편집기는 임시본이 남아 새로고침해도 이어서 할 수 있고, 디자이너 편집기는 임시본이 없다
+export function failureMessage(
+  error: unknown,
+  failure: string,
+  mode: EditorMode
+) {
   if (unstable_isUnrecognizedActionError(error))
-    return "사이트가 업데이트되어 이 화면에서는 처리할 수 없습니다. 새로고침 후 다시 시도해 주세요. 저장하지 않은 작업은 사라집니다."
+    return mode === "designer"
+      ? "사이트가 업데이트되어 이 화면에서는 처리할 수 없습니다. 새로고침 후 다시 시도해 주세요. 저장하지 않은 작업은 사라집니다."
+      : "사이트가 업데이트되어 이 화면에서는 처리할 수 없습니다. 새로고침하면 하던 작업을 이어서 할 수 있어요."
 
   return failure
 }
@@ -113,7 +121,10 @@ export function reportFailure(error: unknown, failure: string) {
   })
 }
 
-export function useAuthRetry(setMessage: (message: string) => void) {
+export function useAuthRetry(
+  setMessage: (message: string) => void,
+  mode: EditorMode
+) {
   const [authRequired, setAuthRequired] = useState(false)
   const pending = useRef<{ task: Task; failure: string } | null>(null)
 
@@ -142,7 +153,7 @@ export function useAuthRetry(setMessage: (message: string) => void) {
       setAuthRequired(true)
     } catch (error) {
       reportFailure(error, failure)
-      setMessage(failureMessage(error, failure))
+      setMessage(failureMessage(error, failure, mode))
     }
   }
 
@@ -158,7 +169,7 @@ export function useAuthRetry(setMessage: (message: string) => void) {
       pending.current = null
       setAuthRequired(false)
       reportFailure(error, current.failure)
-      setMessage(failureMessage(error, current.failure))
+      setMessage(failureMessage(error, current.failure, mode))
     }
   }
 

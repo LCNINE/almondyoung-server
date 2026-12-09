@@ -12,5 +12,12 @@
     "body": "글자가 잘리거나 사진이 흐린 곳이 없는지 확인한 뒤 바로 주문할 수 있어요.",
     "dismiss": "알겠어요"
   },
-  "textEditHint": "Enter 적용 · Shift+Enter 줄바꿈 · Esc 취소"
+  "textEditHint": "Enter 적용 · Shift+Enter 줄바꿈 · Esc 취소",
+  "resume": {
+    "title": "이어서 작업할까요?",
+    "body": "저장하지 않은 작업이 이 브라우저에 남아 있어요.",
+    "continue": "이어서 하기",
+    "restart": "처음부터 하기",
+    "restored": "하던 작업을 불러왔어요."
+  }
 }

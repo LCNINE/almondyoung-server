@@ -13,6 +13,7 @@ import { HelpDialog } from "./dialogs/help-dialog"
 import { IssuesDialog } from "./dialogs/issues-dialog"
 import { LoadDialog } from "./dialogs/load-dialog"
 import { PreviewDialog } from "./dialogs/preview-dialog"
+import { ResumeDialog } from "./dialogs/resume-dialog"
 import { SaveDialog } from "./dialogs/save-dialog"
 import { TextDialog } from "./dialogs/text-dialog"
 import { EditorHeader } from "./editor-header"
@@ -40,6 +41,7 @@ export function AlmondTemplateEditor(props: AlmondEditorProps) {
     issues,
     preview,
     design,
+    resumeOffer,
   } = editor
 
   return (
@@ -87,6 +89,7 @@ export function AlmondTemplateEditor(props: AlmondEditorProps) {
         )}
         {issues.length > 0 && <IssuesDialog editor={editor} />}
         {preview && <PreviewDialog editor={editor} />}
+        {resumeOffer && <ResumeDialog editor={editor} />}
       </div>
     </ImagePreviews.Provider>
   )

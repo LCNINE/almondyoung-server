@@ -1,0 +1,263 @@
+// @vitest-environment jsdom
+import { act, createElement } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  getAlmondTemplate,
+  listAlmondTemplates,
+} from "@/lib/api/ugc/almond-templates"
+import { clearDraft, readDraft, writeDraft } from "../lib/draft-store"
+import { newDesign, type Design } from "../lib/document"
+import { useDesignHistory } from "./use-design-history"
+import { useTemplateStorage, type EditorMode } from "./use-template-storage"
+
+vi.mock("@/lib/api/ugc/almond-templates", () => ({
+  deleteAlmondTemplate: vi.fn(),
+  getAdminAlmondTemplate: vi.fn(),
+  getAlmondTemplate: vi.fn(),
+  getMyUserId: vi.fn(),
+  listAdminAlmondTemplates: vi.fn(),
+  listAlmondTemplates: vi.fn(),
+  updateAlmondTemplateStatus: vi.fn(),
+  upsertAlmondTemplate: vi.fn(),
+}))
+vi.mock("@/lib/api/ugc/almond-saved-designs", () => ({
+  deleteMyAlmondSavedDesign: vi.fn(),
+  getMyAlmondSavedDesign: vi.fn(),
+  listMyAlmondSavedDesigns: vi.fn(),
+  upsertMyAlmondSavedDesign: vi.fn(),
+}))
+vi.mock("@/lib/api/file/upload", () => ({ uploadFile: vi.fn() }))
+vi.mock("../lib/draft-store", async (original) => ({
+  ...(await original<typeof import("../lib/draft-store")>()),
+  readDraft: vi.fn(),
+  writeDraft: vi.fn(async () => undefined),
+  clearDraft: vi.fn(async () => undefined),
+}))
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string) => key,
+}))
+
+const PRODUCT = "p1"
+const base = newDesign("card", PRODUCT)
+const SIZE = `${base.widthMm}x${base.heightMm}`
+const template: Design = { ...base, background: "#000000" }
+const drafted: Design = { ...base, background: "#ff0000" }
+
+let root: Root
+let host: HTMLDivElement
+let storage: ReturnType<typeof useTemplateStorage>
+let history: ReturnType<typeof useDesignHistory>
+const change = vi.fn()
+const setMessage = vi.fn()
+
+function Harness({
+  mode,
+  templateId,
+  resume,
+}: {
+  mode: EditorMode
+  templateId: string
+  resume?: boolean
+}) {
+  history = useDesignHistory(() => base)
+  storage = useTemplateStorage({
+    mode,
+    productId: PRODUCT,
+    size: SIZE,
+    templateId,
+    resume,
+    design: history.design,
+    setDesign: history.setDesign,
+    change: (design) => {
+      change(design)
+      history.change(design)
+    },
+    setSelectedId: vi.fn(),
+    setMessage,
+    runAuthed: async (task) => task(),
+  })
+
+  return null
+}
+
+const mount = async (props: Parameters<typeof Harness>[0]) => {
+  await act(async () => root.render(createElement(Harness, props)))
+}
+
+const flush = async () => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0)
+  })
+}
+
+let resolveTemplate: (value: { design: unknown }) => void
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.mocked(listAlmondTemplates).mockResolvedValue([
+    { id: "t1", productId: PRODUCT, size: SIZE, title: "시안" },
+  ] as Awaited<ReturnType<typeof listAlmondTemplates>>)
+  vi.mocked(getAlmondTemplate).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resolveTemplate = resolve as typeof resolveTemplate
+      }) as ReturnType<typeof getAlmondTemplate>
+  )
+  vi.mocked(readDraft).mockResolvedValue({ design: drafted, savedAt: 1 })
+  host = document.createElement("div")
+  document.body.append(host)
+  root = createRoot(host)
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  host.remove()
+  vi.clearAllMocks()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+describe("useTemplateStorage 임시본", () => {
+  it("시안을 다 불러오기 전에는 임시본을 쓰지도 읽지도 않는다", async () => {
+    await mount({ mode: "customer", templateId: "t1" })
+    await flush()
+
+    await act(async () => history.change({ ...base, background: "#00ff00" }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+
+    expect(readDraft).not.toHaveBeenCalled()
+    expect(writeDraft).not.toHaveBeenCalled()
+  })
+
+  it("시안을 불러온 뒤 임시본이 있으면 이어서 할지 묻는다", async () => {
+    await mount({ mode: "customer", templateId: "t1" })
+    await flush()
+    await act(async () => resolveTemplate({ design: template }))
+    await flush()
+
+    expect(readDraft).toHaveBeenCalledTimes(1)
+    expect(storage.resumeOffer?.design).toEqual(drafted)
+    expect(change).not.toHaveBeenCalled()
+    expect(history.design).toEqual(template)
+  })
+
+  it("이어서 하기를 고르면 임시본을 편집 중인 상태로 펼친다", async () => {
+    await mount({ mode: "customer", templateId: "t1" })
+    await flush()
+    await act(async () => resolveTemplate({ design: template }))
+    await flush()
+
+    await act(async () => storage.acceptResume())
+
+    expect(change).toHaveBeenCalledWith(drafted)
+    expect(storage.resumeOffer).toBeNull()
+    expect(storage.dirty).toBe(true)
+  })
+
+  it("처음부터 하기를 고르면 임시본을 지운다", async () => {
+    await mount({ mode: "customer", templateId: "t1" })
+    await flush()
+    await act(async () => resolveTemplate({ design: template }))
+    await flush()
+
+    await act(async () => storage.declineResume())
+
+    expect(clearDraft).toHaveBeenCalledTimes(1)
+    expect(storage.resumeOffer).toBeNull()
+    expect(history.design).toEqual(template)
+  })
+
+  it("resume 이면 묻지 않고 임시본으로 바꾼다", async () => {
+    await mount({ mode: "customer", templateId: "t1", resume: true })
+    await flush()
+    await act(async () => resolveTemplate({ design: template }))
+    await flush()
+
+    expect(change).toHaveBeenCalledWith(drafted)
+    expect(storage.resumeOffer).toBeNull()
+    expect(setMessage).toHaveBeenCalledWith("resume.restored")
+    expect(history.history.at(-1)).toEqual(template)
+  })
+
+  it("다른 상품의 임시본은 지우고 묻지 않는다", async () => {
+    vi.mocked(readDraft).mockResolvedValue({
+      design: { ...drafted, productId: "other" },
+      savedAt: 1,
+    })
+    await mount({ mode: "customer", templateId: "t1", resume: true })
+    await flush()
+    await act(async () => resolveTemplate({ design: template }))
+    await flush()
+
+    expect(clearDraft).toHaveBeenCalledTimes(1)
+    expect(change).not.toHaveBeenCalled()
+    expect(storage.resumeOffer).toBeNull()
+  })
+
+  it("불러오기가 끝난 뒤 고치면 2초 뒤에 임시본을 쓰고, 새로 고치면 다시 기다린다", async () => {
+    vi.mocked(readDraft).mockResolvedValue(null)
+    await mount({ mode: "customer", templateId: "t1" })
+    await flush()
+    await act(async () => resolveTemplate({ design: template }))
+    await flush()
+
+    const first = { ...template, background: "#111111" }
+    const second = { ...template, background: "#222222" }
+    await act(async () => history.change(first))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500)
+    })
+    await act(async () => history.change(second))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500)
+    })
+
+    expect(writeDraft).not.toHaveBeenCalled()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600)
+    })
+
+    expect(writeDraft).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(writeDraft).mock.calls[0][1]).toEqual(second)
+  })
+
+  it("flushDraft 와 pagehide 는 기다리지 않고 바로 쓴다", async () => {
+    vi.mocked(readDraft).mockResolvedValue(null)
+    await mount({ mode: "customer", templateId: "" })
+    await flush()
+
+    const edited = { ...base, background: "#333333" }
+    await act(async () => history.change(edited))
+    await act(async () => storage.flushDraft())
+
+    expect(writeDraft).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      window.dispatchEvent(new Event("pagehide"))
+    })
+
+    expect(writeDraft).toHaveBeenCalledTimes(2)
+  })
+
+  it("디자이너 모드에서는 임시본을 읽지도 쓰지도 않는다", async () => {
+    vi.mocked(listAlmondTemplates).mockClear()
+    await mount({ mode: "designer", templateId: "" })
+    await flush()
+
+    await act(async () => history.change({ ...base, background: "#444444" }))
+    await act(async () => storage.flushDraft())
+    await act(async () => {
+      window.dispatchEvent(new Event("pagehide"))
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+
+    expect(readDraft).not.toHaveBeenCalled()
+    expect(writeDraft).not.toHaveBeenCalled()
+    expect(clearDraft).not.toHaveBeenCalled()
+  })
+})

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useTransition } from "react"
+import { useTranslations } from "next-intl"
 import {
   deleteAlmondTemplate,
   getAdminAlmondTemplate,
@@ -34,6 +35,13 @@ import {
   type Design,
 } from "../lib/document"
 import type { PublishedTemplate } from "../lib/gallery-filter"
+import {
+  clearDraft,
+  draftAction,
+  readDraft,
+  writeDraft,
+  type Draft,
+} from "../lib/draft-store"
 import { printSvg } from "../components/print-svg"
 import { fitTextBoxes } from "../components/graphic"
 import { PRINT_PRODUCTS } from "../lib/catalog"
@@ -55,6 +63,7 @@ type Params = {
   size: string
   templateId: string
   savedDesignId?: string
+  resume?: boolean
   design: Design
   setDesign: (design: Design) => void
   change: (design: Design) => void
@@ -74,6 +83,7 @@ export function useTemplateStorage({
   size,
   templateId,
   savedDesignId = "",
+  resume = false,
   design,
   setDesign,
   change,
@@ -103,6 +113,16 @@ export function useTemplateStorage({
   const [storagePending, startTransition] = useTransition()
   const inputRef = useRef<HTMLInputElement>(null)
   const key = `${mode}:${productId}:${size}:${templateId}:${savedDesignId}`
+  const t = useTranslations("almondEditor")
+  const [resumeOffer, setResumeOffer] = useState<Draft | null>(null)
+  const [draftReady, setDraftReady] = useState(false)
+  // 처음 불러오기가 끝나고 이어서 하기를 묻는 중이 아닐 때만 임시본을 쓴다. 묻는 동안 쓰면 남은 임시본을 덮는다
+  const drafting = mode === "customer" && draftReady && !resumeOffer
+  const draftState = useRef({ drafting, dirty, key })
+  draftState.current = { drafting, dirty, key }
+  // 임시본은 불러오기가 끝난 뒤에 펼치므로, 그때의 디자인을 되돌리기 기록에 남기려고 최신 change 를 쓴다
+  const latestChange = useRef(change)
+  latestChange.current = change
   const forRoute = (value: unknown) => {
     const loaded = parseDesign(value)
     if (productId && loaded.productId !== productId)
@@ -153,6 +173,9 @@ export function useTemplateStorage({
 
   useEffect(() => {
     let cancelled = false
+    const loads: Promise<unknown>[] = []
+    setDraftReady(false)
+    setResumeOffer(null)
     setSaved(
       mode === "designer" && templateId
         ? { id: templateId, target: saveTarget(design) }
@@ -160,18 +183,26 @@ export function useTemplateStorage({
     )
     setPublishedTemplates([])
     if (mode === "customer" && savedDesignId)
-      serverTask(async () => {
-        const loaded = forRoute(
-          (await getMyAlmondSavedDesign(savedDesignId)).design
+      loads.push(
+        new Promise<void>((resolve) =>
+          serverTask(async () => {
+            try {
+              const loaded = forRoute(
+                (await getMyAlmondSavedDesign(savedDesignId)).design
+              )
+              if (cancelled) return
+              setDesign(loaded)
+              setClean(loaded)
+              setSaved({ id: savedDesignId, target: saveTarget(loaded) })
+            } finally {
+              resolve()
+            }
+          }, "저장한 디자인을 불러오지 못했습니다.")
         )
-        if (cancelled) return
-        setDesign(loaded)
-        setClean(loaded)
-        setSaved({ id: savedDesignId, target: saveTarget(loaded) })
-      }, "저장한 디자인을 불러오지 못했습니다.")
+      )
     if (mode === "customer" && productId) {
       const fileSize = size || `${design.widthMm}x${design.heightMm}`
-      listAlmondTemplates()
+      const published = listAlmondTemplates()
         .then(async (data) => {
           if (cancelled) return
           const items = data.filter(
@@ -199,12 +230,68 @@ export function useTemplateStorage({
         .catch(() => {
           if (!cancelled) setMessage("공개 시안을 불러오지 못했습니다.")
         })
+      loads.push(published)
     }
+    // 서버에서 불러온 디자인이 임시본을 덮지 않게, 불러오기가 끝난 뒤에 임시본을 본다
+    if (mode === "customer")
+      void Promise.all(loads).then(async () => {
+        if (cancelled) return
+
+        const draft = await readDraft(key)
+        if (cancelled) return
+
+        const action = draftAction(draft, resume)
+        if (draft && action !== "none") {
+          try {
+            const restored = forRoute(draft.design)
+            if (action === "restore") {
+              latestChange.current(restored)
+              setMessage(t("resume.restored"))
+            } else {
+              setResumeOffer({ ...draft, design: restored })
+            }
+          } catch {
+            void clearDraft(key)
+          }
+        }
+
+        setDraftReady(true)
+      })
+
     return () => {
       cancelled = true
     }
   }, [key])
   useLeaveWarning(dirty)
+  useEffect(() => {
+    if (!drafting || !dirty) return
+
+    const timer = setTimeout(() => void writeDraft(key, design), 2000)
+
+    return () => clearTimeout(timer)
+  }, [design, dirty, drafting, key])
+  const flushDraft = async () => {
+    const current = draftState.current
+    if (!current.drafting || !current.dirty) return
+
+    await writeDraft(current.key, latest.current)
+  }
+  useEffect(() => {
+    const onPageHide = () => void flushDraft()
+    window.addEventListener("pagehide", onPageHide)
+
+    return () => window.removeEventListener("pagehide", onPageHide)
+  }, [])
+  const acceptResume = () => {
+    if (!resumeOffer) return
+
+    change(resumeOffer.design)
+    setResumeOffer(null)
+  }
+  const declineResume = () => {
+    void clearDraft(key)
+    setResumeOffer(null)
+  }
   const loadPublished = async (item: PublishedTemplate) => {
     try {
       const loaded = forRoute((await getAlmondTemplate(item.id)).design)
@@ -323,6 +410,7 @@ export function useTemplateStorage({
     )
     setSaved({ id: result.id, target: saveTarget(stored) })
     ownerChecked.current = result.id
+    if (!designer) void clearDraft(key)
     setSaveDialog(false)
     onSaved?.(stored)
     setMessage(
@@ -507,5 +595,9 @@ export function useTemplateStorage({
     togglePublished,
     storagePending,
     importJson,
+    resumeOffer,
+    acceptResume,
+    declineResume,
+    flushDraft,
   }
 }

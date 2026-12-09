@@ -12,5 +12,12 @@
     "body": "文字の切れや写真のぼやけがないか確認したら、そのまま注文できます。",
     "dismiss": "わかりました"
   },
-  "textEditHint": "Enter で確定 · Shift+Enter で改行 · Esc で取消"
+  "textEditHint": "Enter で確定 · Shift+Enter で改行 · Esc で取消",
+  "resume": {
+    "title": "作業を続けますか？",
+    "body": "保存していない作業がこのブラウザに残っています。",
+    "continue": "続きから",
+    "restart": "最初から",
+    "restored": "作業中のデザインを読み込みました。"
+  }
 }

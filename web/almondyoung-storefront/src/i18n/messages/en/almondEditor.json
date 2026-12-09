@@ -12,5 +12,12 @@
     "body": "We check for cut-off text and blurry photos, then you can order right away.",
     "dismiss": "Got it"
   },
-  "textEditHint": "Enter to apply · Shift+Enter for new line · Esc to cancel"
+  "textEditHint": "Enter to apply · Shift+Enter for new line · Esc to cancel",
+  "resume": {
+    "title": "Continue where you left off?",
+    "body": "Your unsaved work is still in this browser.",
+    "continue": "Continue",
+    "restart": "Start over",
+    "restored": "Your previous work has been restored."
+  }
 }
