@@ -1,18 +1,27 @@
+import { useEffect, useState } from "react"
 import { useTranslations } from "next-intl"
 import type { AlmondEditor } from "../../../hooks/use-almond-editor"
 import { Canvas } from "../canvas"
 import { LoadFailed } from "../load-failed"
-import { StatusBar } from "../status-bar"
+import { GuideToggles } from "../status-bar"
 import { TOOL_GROUPS } from "../tool-nav"
 import { ToolMenu } from "../tool-panel"
 import { BottomSheet } from "./bottom-sheet"
 import { MobileHeader } from "./mobile-header"
 import { mobileLayout } from "./mobile-layout"
 import { MobileToolBar } from "./mobile-tool-bar"
+import { MoreSheet } from "./more-sheet"
+import { StatusPill } from "./status-pill"
 
 export function MobileEditor({ editor }: { editor: AlmondEditor }) {
   const t = useTranslations("almondEditor.mobile")
   const { tool, panelOpen, setPanelOpen, selected, group } = editor
+  const [moreOpen, setMoreOpen] = useState(false)
+
+  useEffect(() => {
+    if (panelOpen) setMoreOpen(false)
+  }, [panelOpen])
+
   const layout = mobileLayout({
     panelOpen,
     tool,
@@ -23,21 +32,35 @@ export function MobileEditor({ editor }: { editor: AlmondEditor }) {
 
   return (
     <>
-      <MobileHeader editor={editor} />
+      <MobileHeader
+        editor={editor}
+        onMore={() => {
+          setMoreOpen(true)
+          setPanelOpen(false)
+        }}
+      />
       <div className="relative flex min-h-0 flex-1 flex-col">
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <Canvas editor={editor} />
-          <StatusBar editor={editor} />
+          <StatusPill editor={editor} />
         </main>
         <BottomSheet
-          open={layout.sheet}
+          open={layout.sheet && !moreOpen}
           label={toolLabel ?? t("tools")}
           closeLabel={t("sheetClose")}
           onClose={() => setPanelOpen(false)}
         >
           <ToolMenu editor={editor} hidden={false} />
+          {tool === "spec" && (
+            <GuideToggles editor={editor} className="mt-3 text-sm" />
+          )}
         </BottomSheet>
-        <MobileToolBar editor={editor} sheetOpen={layout.sheet} />
+        <MoreSheet
+          editor={editor}
+          open={moreOpen}
+          onClose={() => setMoreOpen(false)}
+        />
+        <MobileToolBar editor={editor} sheetOpen={layout.sheet && !moreOpen} />
         <LoadFailed editor={editor} />
       </div>
     </>

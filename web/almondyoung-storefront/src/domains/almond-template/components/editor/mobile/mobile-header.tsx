@@ -6,7 +6,13 @@ import { leaveEditor, useOrderHint } from "../editor-header"
 const ICON_BUTTON =
   "flex size-11 shrink-0 items-center justify-center rounded text-[#20232A] disabled:opacity-30"
 
-export function MobileHeader({ editor }: { editor: AlmondEditor }) {
+export function MobileHeader({
+  editor,
+  onMore,
+}: {
+  editor: AlmondEditor
+  onMore: () => void
+}) {
   const t = useTranslations("almondEditor")
   const m = useTranslations("almondEditor.mobile")
   const { history, future, undo, redo, side, setPreviewSide, setPreview } =
@@ -59,7 +65,7 @@ export function MobileHeader({ editor }: { editor: AlmondEditor }) {
       <button
         type="button"
         aria-label={m("more")}
-        disabled
+        onClick={onMore}
         className={ICON_BUTTON}
       >
         <MoreHorizontal size={20} />

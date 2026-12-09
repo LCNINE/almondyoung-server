@@ -59,6 +59,14 @@
     "more": "More",
     "order": "Order",
     "tools": "Editing tools",
-    "sheetClose": "Close"
+    "sheetClose": "Close",
+    "load": "Open",
+    "save": "Save",
+    "saveAs": "Save as",
+    "help": "Editing help",
+    "notice": "Before you order",
+    "front": "Front",
+    "back": "Back",
+    "size": "{width} × {height} mm"
   }
 }

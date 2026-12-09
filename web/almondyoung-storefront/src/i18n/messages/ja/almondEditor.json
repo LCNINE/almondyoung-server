@@ -59,6 +59,14 @@
     "more": "その他",
     "order": "注文する",
     "tools": "編集ツール",
-    "sheetClose": "閉じる"
+    "sheetClose": "閉じる",
+    "load": "開く",
+    "save": "保存",
+    "saveAs": "名前を付けて保存",
+    "help": "編集ヘルプ",
+    "notice": "作業時の注意",
+    "front": "表面",
+    "back": "裏面",
+    "size": "{width} × {height} mm"
   }
 }

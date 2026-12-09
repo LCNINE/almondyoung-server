@@ -59,6 +59,14 @@
     "more": "더보기",
     "order": "주문하기",
     "tools": "편집 도구",
-    "sheetClose": "닫기"
+    "sheetClose": "닫기",
+    "load": "불러오기",
+    "save": "저장",
+    "saveAs": "다른 이름으로 저장",
+    "help": "편집 도움말",
+    "notice": "작업 시 유의사항",
+    "front": "앞면",
+    "back": "뒷면",
+    "size": "{width} × {height} mm"
   }
 }

@@ -202,11 +202,14 @@ export function HelpDialog({ editor }: { editor: AlmondEditor }) {
   const { setHelpOpen, helpTab, setHelpTab, spec, mode } = editor
   const t = useTranslations("almondEditor")
   const customer = mode === "customer"
+  const placement = editor.compact
+    ? "absolute inset-x-0 top-[52px] bottom-0 w-full max-w-none"
+    : "absolute top-[72px] right-0 bottom-12 w-[400px] max-w-[90vw]"
 
   return (
     <aside
       aria-label="편집 도움말"
-      className="absolute top-[72px] right-0 bottom-12 z-30 flex w-[400px] max-w-[90vw] flex-col border border-[#1a1c20] bg-white shadow-[0_8px_24px_rgba(0,0,0,0.18)]"
+      className={`${placement} z-30 flex flex-col border border-[#1a1c20] bg-white shadow-[0_8px_24px_rgba(0,0,0,0.18)]`}
     >
       <div className="relative flex h-11 shrink-0 items-center justify-center border-b">
         <h2 className="text-sm font-semibold">도움말</h2>

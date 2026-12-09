@@ -156,3 +156,31 @@ it("불러오기에 실패하면 안내가 헤더 아래 도구 줄까지 덮는
     cover?.parentElement?.contains(q('[data-testid="mobile-header"]'))
   ).toBe(false)
 })
+
+it("더보기를 누르면 저장과 편집 도움말이 있는 시트가 열린다", async () => {
+  await mount(true)
+  await act(async () => q('button[aria-label="more"]')?.click())
+  const sheet = q('[data-testid="more-sheet"]')
+
+  expect(sheet?.textContent).toContain("save")
+  expect(sheet?.textContent).toContain("help")
+})
+
+it("뒷면이 있는 상품은 알약에서 면을 바꾼다", async () => {
+  state.compact = true
+  await act(async () =>
+    root.render(<AlmondTemplateEditor initialDesign={newDesign("card")} />)
+  )
+  const back = Array.from(
+    host.querySelectorAll<HTMLElement>('[data-testid="status-pill"] button')
+  ).find((b) => b.textContent === "back")
+  await act(async () => back?.click())
+
+  expect(back?.getAttribute("aria-pressed")).toBe("true")
+})
+
+it("PC 폭에는 알약이 없다", async () => {
+  await mount(false)
+
+  expect(q('[data-testid="status-pill"]')).toBeNull()
+})

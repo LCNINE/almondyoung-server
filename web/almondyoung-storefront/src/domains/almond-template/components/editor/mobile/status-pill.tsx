@@ -1,0 +1,49 @@
+import { useTranslations } from "next-intl"
+import type { AlmondEditor } from "../../../hooks/use-almond-editor"
+
+const SEGMENT = "h-9 rounded-full px-4 text-[14px] font-semibold"
+
+export function StatusPill({ editor }: { editor: AlmondEditor }) {
+  const t = useTranslations("almondEditor.mobile")
+  const {
+    design,
+    side,
+    setSide,
+    hasBack,
+    removedBack,
+    restoreBack,
+    setSelectedId,
+  } = editor
+  const sides = hasBack ? (["front", "back"] as const) : (["front"] as const)
+
+  return (
+    <div
+      data-testid="status-pill"
+      className="absolute bottom-3 left-1/2 z-10 flex h-11 -translate-x-1/2 items-center gap-1 rounded-full bg-white px-1.5 whitespace-nowrap shadow"
+    >
+      {sides.map((item) => {
+        const removed = item === "back" && !!removedBack
+        const active = side === item && !removed
+
+        return (
+          <button
+            key={item}
+            type="button"
+            aria-pressed={active}
+            onClick={() => {
+              if (removed) return restoreBack()
+              setSide(item)
+              setSelectedId(null)
+            }}
+            className={`${SEGMENT} ${active ? "bg-[#20232A] text-white" : "text-[#555d6d]"} ${removed ? "opacity-50" : ""}`}
+          >
+            {t(item)}
+          </button>
+        )
+      })}
+      <span className="px-3 text-[13px] text-[#555d6d]">
+        {t("size", { width: design.widthMm, height: design.heightMm })}
+      </span>
+    </div>
+  )
+}
