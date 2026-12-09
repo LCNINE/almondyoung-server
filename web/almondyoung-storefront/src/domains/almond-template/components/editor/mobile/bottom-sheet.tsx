@@ -1,10 +1,5 @@
 import { X } from "lucide-react"
-import {
-  useEffect,
-  useRef,
-  type CSSProperties,
-  type ReactNode,
-} from "react"
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react"
 
 function useSheetFocus(open: boolean) {
   const sheetRef = useRef<HTMLElement>(null)

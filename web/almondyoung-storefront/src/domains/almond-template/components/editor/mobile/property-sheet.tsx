@@ -91,7 +91,8 @@ export function PropertySheet({ editor }: { editor: AlmondEditor }) {
         <TextForm key={selected.id} editor={editor} />
       )}
       {selected && propSheet === "font" && (
-        <div className="relative h-[35dvh]">
+        // 시트 제목 줄 44px 와 아래 여백 16px 를 빼 시트 자체는 스크롤되지 않게 한다
+        <div className="relative h-[calc(35dvh-60px)]">
           <div data-tool-panel className="h-full overflow-y-auto p-4">
             <FontSelect
               bare
