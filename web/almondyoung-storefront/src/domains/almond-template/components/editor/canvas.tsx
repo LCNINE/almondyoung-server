@@ -800,23 +800,44 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
                 )}
               </g>
             )}
-            {editor.safetyChecked &&
+            {editor.showUnsafe &&
               layers
                 .filter((layer) => outsideSafeArea(design, layer))
                 .map((layer) => ({ layer, box: printedBox(layer) }))
-                .map(({ layer, box }) => (
-                  <rect
-                    key={`unsafe-${layer.id}`}
-                    x={box.x0}
-                    y={box.y0}
-                    width={box.x1 - box.x0}
-                    height={box.y1 - box.y0}
-                    fill="rgba(239, 68, 68, 0.08)"
-                    stroke="#ef4444"
-                    strokeWidth={2 / scale}
-                    pointerEvents="none"
-                  />
-                ))}
+                .map(({ layer, box }) => {
+                  const labelSize = 12 / scale
+                  const above = box.y0 - labelSize * 0.4 >= labelSize
+
+                  return (
+                    <g key={`unsafe-${layer.id}`} pointerEvents="none">
+                      <rect
+                        x={box.x0}
+                        y={box.y0}
+                        width={box.x1 - box.x0}
+                        height={box.y1 - box.y0}
+                        fill="rgba(239, 68, 68, 0.08)"
+                        stroke="#ef4444"
+                        strokeWidth={2 / scale}
+                      />
+                      <text
+                        data-testid={`unsafe-label-${layer.id}`}
+                        x={box.x0}
+                        y={
+                          above
+                            ? box.y0 - labelSize * 0.4
+                            : box.y1 + labelSize * 1.1
+                        }
+                        fontSize={labelSize}
+                        fill="#20232A"
+                        stroke="#ffffff"
+                        strokeWidth={3 / scale}
+                        paintOrder="stroke"
+                      >
+                        {t("unsafeLabel")}
+                      </text>
+                    </g>
+                  )
+                })}
             {editor.backgroundSelected && (
               <rect
                 id="background-outline"

@@ -1,4 +1,5 @@
 {
+  "unsafeLabel": "This may get cut off. Move it inside the dotted line.",
   "steps": {
     "label": "Order steps",
     "design": "Design",

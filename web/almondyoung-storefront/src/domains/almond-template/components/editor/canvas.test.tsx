@@ -59,3 +59,69 @@ it("종이를 덮은 잠긴 레이어는 클릭을 받지 않아 아래 요소�
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
+
+const mountUnsafe = async (mode: "customer" | "designer") => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    }
+  )
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  const design = newDesign("mini")
+  design.front = [
+    {
+      id: "edge",
+      name: "edge",
+      type: "text",
+      text: "가장자리",
+      x: 0,
+      y: 0,
+      width: 30,
+      height: 5,
+      fill: "#000000",
+      fontSize: 5,
+    },
+  ]
+  const Harness = () => {
+    const editor = useAlmondEditor({ initialDesign: design, mode })
+
+    return <Canvas editor={editor} />
+  }
+  await act(async () => root.render(<Harness />))
+
+  return {
+    host,
+    cleanup: async () => {
+      await act(async () => root.unmount())
+      host.remove()
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    },
+  }
+}
+
+it("고객 모드는 검사 전에도 안전선 밖 글자에 빨간 상자와 이유를 붙인다", async () => {
+  const { host, cleanup } = await mountUnsafe("customer")
+
+  expect(host.querySelector("rect[stroke='#ef4444']")).not.toBeNull()
+  expect(host.querySelector("[data-testid='unsafe-label-edge']")?.textContent).toBe(
+    "unsafeLabel"
+  )
+
+  await cleanup()
+})
+
+it("디자이너 모드는 검사 전에 안전선 표시를 그리지 않는다", async () => {
+  const { host, cleanup } = await mountUnsafe("designer")
+
+  expect(host.querySelector("rect[stroke='#ef4444']")).toBeNull()
+  expect(host.querySelector("[data-testid='unsafe-label-edge']")).toBeNull()
+
+  await cleanup()
+})

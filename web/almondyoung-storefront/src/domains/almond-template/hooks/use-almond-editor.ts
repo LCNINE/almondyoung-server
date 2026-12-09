@@ -601,6 +601,7 @@ export function useAlmondEditor({
     issues,
     setIssues,
     safetyChecked,
+    showUnsafe: mode === "customer" || safetyChecked,
     helpOpen,
     setHelpOpen,
     helpTab,
