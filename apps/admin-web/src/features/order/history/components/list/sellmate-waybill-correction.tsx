@@ -1,7 +1,7 @@
 'use client';
 
 // 임시: WMS 출고가 시작되면 지운다(셀메이트 업로드 송장 정정)
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { parseServerError } from '@/lib/api/server-error';
 import { Can } from '@/components/auth/can';
 import type { SellmateWaybillCorrectionKind } from '@/lib/api/domains/orders/sellmate-waybills.client';
@@ -119,6 +119,12 @@ function CorrectionDialog({
   const [error, setError] = useState<string | null>(null);
   // 적용됐는지 모르는 동안은 입력을 잠가 같은 키·같은 본문으로만 다시 보낸다
   const [unsure, setUnsure] = useState(false);
+  // 결과를 모르는 채 닫으면 키가 사라진다 — 닫기·Esc·바깥 클릭 모두 이 확인을 거친다(그래도 닫기는 언제나 된다)
+  const [confirmClose, setConfirmClose] = useState(false);
+  const formId = useId();
+  // Enter 연타·버튼 연타가 같은 렌더 안에서 두 번 보내지 않게 한다
+  const sending = useRef(false);
+  const requestClose = () => (unsure ? setConfirmClose(true) : onClose());
   // 창 하나에 키 하나 — 응답을 못 받고 다시 누르면 같은 키라 한 번만 적용되고 그 결과가 돌아온다
   const idempotencyKey = useRef(crypto.randomUUID());
   const correct = useCorrectSellmateWaybill();
@@ -149,6 +155,10 @@ function CorrectionDialog({
     (chosen !== 'reassign' || orderNo.trim().length > 0);
 
   const submit = () => {
+    if (!ready || correct.isPending || history.isLoading || sending.current)
+      return;
+    sending.current = true;
+    setConfirmClose(false);
     setError(null);
     correct.mutate(
       {
@@ -164,6 +174,9 @@ function CorrectionDialog({
         idempotencyKey: idempotencyKey.current,
       },
       {
+        onSettled: () => {
+          sending.current = false;
+        },
         onSuccess: () => onClose(),
         onError: (e) => {
           const read = readError(e);
@@ -183,14 +196,14 @@ function CorrectionDialog({
       title="셀메이트 송장 정정"
       className="sm:max-w-[640px]"
       locked={correct.isPending}
-      onClose={onClose}
+      onClose={requestClose}
       footer={
         <>
           <button
-            type="button"
+            type="submit"
+            form={formId}
             className={LIST_BUTTON_PRIMARY}
             disabled={!ready || correct.isPending || history.isLoading}
-            onClick={submit}
           >
             {correct.isPending ? '정정하는 중' : `${KIND_LABEL[chosen]} 저장`}
           </button>
@@ -198,167 +211,199 @@ function CorrectionDialog({
             type="button"
             className={LIST_BUTTON}
             disabled={correct.isPending}
-            onClick={onClose}
+            onClick={requestClose}
           >
             닫기
           </button>
         </>
       }
     >
-      <Notice
-        tone="info"
-        title={`주문 ${target.orderNo} · ${target.trackingNo}${voided ? ' (무효)' : ''}`}
+      <form
+        id={formId}
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
       >
-        <NoticeLine>
-          셀메이트 발송파일로 붙은 송장이에요. 고객 배송조회는 택배사 사건이
-          오기 전까지 «배송 상태 확인 중»으로 보여요.
-        </NoticeLine>
-        <NoticeLine>
-          무효·교체는 원 번호를 무효로 남기고, 옮기기는 원 주문과 받은 주문을
-          남겨요. 사유·담당자도 이력에 남아요.
-        </NoticeLine>
-      </Notice>
-      {/* 저장 뒤에 나타나는 결과라 이 자리만 읽어 준다 */}
-      <div role="alert" aria-live="assertive">
-        {error && (
-          <Notice
-            tone="danger"
-            title={unsure ? '적용됐는지 확인해야 해요' : '정정하지 못했어요'}
-          >
-            <NoticeLine>{error}</NoticeLine>
-          </Notice>
+        {confirmClose && (
+          <div role="alertdialog" aria-label="결과를 모르는 채 닫기">
+            <Notice tone="danger" title="닫기 전에 확인해 주세요">
+              <NoticeLine>
+                정정이 적용됐는지 아직 몰라요. 창을 닫으면 같은 요청으로 다시
+                저장할 수 없어서, 다시 열어 정정하기 전에 이 주문의 정정
+                이력에서 이 송장이 이미 바뀌었는지 먼저 확인해야 해요.
+              </NoticeLine>
+              <div className="mt-1.5 flex gap-1">
+                <button type="button" className={LIST_BUTTON} onClick={onClose}>
+                  그래도 닫기
+                </button>
+                <button
+                  type="button"
+                  className={LIST_BUTTON_PRIMARY}
+                  autoFocus
+                  onClick={() => setConfirmClose(false)}
+                >
+                  창 유지
+                </button>
+              </div>
+            </Notice>
+          </div>
         )}
-      </div>
-      <table className={LIST_FORM_TABLE}>
-        <tbody>
-          <tr>
-            <th>할 일</th>
-            <td>
-              {kinds.map((value) => (
-                <label
-                  key={value}
-                  className="mr-3 inline-flex items-center gap-1"
-                >
-                  <input
-                    type="radio"
-                    name="sellmate-correction-kind"
-                    checked={chosen === value}
-                    disabled={correct.isPending || unsure}
-                    onChange={() => setKind(value)}
-                  />
-                  {KIND_LABEL[value]}
-                </label>
-              ))}
-            </td>
-          </tr>
-          {chosen === 'replace' && (
-            <>
-              <tr>
-                <th>새 송장번호</th>
-                <td>
-                  <input
-                    className={FIELD}
-                    name="sellmate-correction-tracking-no"
-                    disabled={correct.isPending || unsure}
-                    aria-label="새 송장번호"
-                    autoComplete="off"
-                    value={trackingNo}
-                    onChange={(e) => setTrackingNo(e.target.value)}
-                  />
-                </td>
-              </tr>
-              <tr>
-                <th>택배사</th>
-                <td>
-                  <input
-                    className={FIELD}
-                    name="sellmate-correction-carrier"
-                    disabled={correct.isPending || unsure}
-                    aria-label="택배사"
-                    autoComplete="off"
-                    placeholder="비우면 그대로"
-                    value={carrier}
-                    onChange={(e) => setCarrier(e.target.value)}
-                  />
-                </td>
-              </tr>
-            </>
+        <Notice
+          tone="info"
+          title={`주문 ${target.orderNo} · ${target.trackingNo}${voided ? ' (무효)' : ''}`}
+        >
+          <NoticeLine>
+            셀메이트 발송파일로 붙은 송장이에요. 고객 배송조회는 택배사 사건이
+            오기 전까지 «배송 상태 확인 중»으로 보여요.
+          </NoticeLine>
+          <NoticeLine>
+            무효·교체는 원 번호를 무효로 남기고, 옮기기는 원 주문과 받은 주문을
+            남겨요. 사유·담당자도 이력에 남아요.
+          </NoticeLine>
+        </Notice>
+        {/* 저장 뒤에 나타나는 결과라 이 자리만 읽어 준다 */}
+        <div role="alert" aria-live="assertive">
+          {error && (
+            <Notice
+              tone="danger"
+              title={unsure ? '적용됐는지 확인해야 해요' : '정정하지 못했어요'}
+            >
+              <NoticeLine>{error}</NoticeLine>
+            </Notice>
           )}
-          {chosen === 'restore' && !voided && (
+        </div>
+        <table className={LIST_FORM_TABLE}>
+          <tbody>
             <tr>
-              <th>복구할 송장</th>
+              <th>할 일</th>
               <td>
-                <select
-                  className={FIELD}
-                  name="sellmate-correction-restore-target"
-                  disabled={correct.isPending || unsure}
-                  aria-label="복구할 송장"
-                  value={restoreTarget}
-                  onChange={(e) => setRestoreId(e.target.value)}
-                >
-                  {voidedRows.map((waybill) => (
-                    <option key={waybill.id} value={waybill.id}>
-                      {waybill.trackingNo} (무효)
-                    </option>
-                  ))}
-                </select>
+                {kinds.map((value) => (
+                  <label
+                    key={value}
+                    className="mr-3 inline-flex items-center gap-1"
+                  >
+                    <input
+                      type="radio"
+                      name="sellmate-correction-kind"
+                      checked={chosen === value}
+                      disabled={correct.isPending || unsure}
+                      onChange={() => setKind(value)}
+                    />
+                    {KIND_LABEL[value]}
+                  </label>
+                ))}
               </td>
             </tr>
-          )}
-          {chosen === 'reassign' && (
+            {chosen === 'replace' && (
+              <>
+                <tr>
+                  <th>새 송장번호</th>
+                  <td>
+                    <input
+                      className={FIELD}
+                      name="sellmate-correction-tracking-no"
+                      disabled={correct.isPending || unsure}
+                      aria-label="새 송장번호"
+                      autoComplete="off"
+                      value={trackingNo}
+                      onChange={(e) => setTrackingNo(e.target.value)}
+                    />
+                  </td>
+                </tr>
+                <tr>
+                  <th>택배사</th>
+                  <td>
+                    <input
+                      className={FIELD}
+                      name="sellmate-correction-carrier"
+                      disabled={correct.isPending || unsure}
+                      aria-label="택배사"
+                      autoComplete="off"
+                      placeholder="비우면 그대로"
+                      value={carrier}
+                      onChange={(e) => setCarrier(e.target.value)}
+                    />
+                  </td>
+                </tr>
+              </>
+            )}
+            {chosen === 'restore' && !voided && (
+              <tr>
+                <th>복구할 송장</th>
+                <td>
+                  <select
+                    className={FIELD}
+                    name="sellmate-correction-restore-target"
+                    disabled={correct.isPending || unsure}
+                    aria-label="복구할 송장"
+                    value={restoreTarget}
+                    onChange={(e) => setRestoreId(e.target.value)}
+                  >
+                    {voidedRows.map((waybill) => (
+                      <option key={waybill.id} value={waybill.id}>
+                        {waybill.trackingNo} (무효)
+                      </option>
+                    ))}
+                  </select>
+                </td>
+              </tr>
+            )}
+            {chosen === 'reassign' && (
+              <tr>
+                <th>받을 주문번호</th>
+                <td>
+                  <input
+                    className={FIELD}
+                    name="sellmate-correction-order-no"
+                    disabled={correct.isPending || unsure}
+                    aria-label="받을 주문번호"
+                    autoComplete="off"
+                    value={orderNo}
+                    onChange={(e) => setOrderNo(e.target.value)}
+                  />
+                </td>
+              </tr>
+            )}
             <tr>
-              <th>받을 주문번호</th>
+              <th>사유</th>
               <td>
                 <input
                   className={FIELD}
-                  name="sellmate-correction-order-no"
+                  name="sellmate-correction-reason"
                   disabled={correct.isPending || unsure}
-                  aria-label="받을 주문번호"
+                  aria-label="사유"
                   autoComplete="off"
-                  value={orderNo}
-                  onChange={(e) => setOrderNo(e.target.value)}
+                  maxLength={500}
+                  placeholder="예: 다른 주문의 번호를 붙였다"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
                 />
               </td>
             </tr>
-          )}
-          <tr>
-            <th>사유</th>
-            <td>
-              <input
-                className={FIELD}
-                name="sellmate-correction-reason"
-                disabled={correct.isPending || unsure}
-                aria-label="사유"
-                autoComplete="off"
-                maxLength={500}
-                placeholder="예: 다른 주문의 번호를 붙였다"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              />
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <div className="mt-3 font-bold">정정 이력</div>
-      {history.isLoading ? (
-        <div className="text-[#777]">불러오는 중</div>
-      ) : (history.data?.corrections.length ?? 0) === 0 ? (
-        <div className="text-[#777]">아직 없어요</div>
-      ) : (
-        <ul className="mt-1 space-y-1">
-          {history.data?.corrections.map((log) => (
-            <li key={log.id}>
-              {new Date(log.createdAt).toLocaleString('ko-KR')} ·{' '}
-              {KIND_LABEL[log.kind]} · {log.fromTrackingNo}
-              {log.toTrackingNo ? ` → ${log.toTrackingNo}` : ''}
-              {log.kind === 'reassign' && log.fromOrderNo && log.toOrderNo
-                ? ` (주문 #${log.fromOrderNo} → #${log.toOrderNo})`
-                : ''}{' '}
-              · {log.reason} · {log.actorName ?? '담당자 미상'}
-            </li>
-          ))}
-        </ul>
-      )}
+          </tbody>
+        </table>
+        <div className="mt-3 font-bold">정정 이력</div>
+        {history.isLoading ? (
+          <div className="text-[#777]">불러오는 중</div>
+        ) : (history.data?.corrections.length ?? 0) === 0 ? (
+          <div className="text-[#777]">아직 없어요</div>
+        ) : (
+          <ul className="mt-1 space-y-1">
+            {history.data?.corrections.map((log) => (
+              <li key={log.id}>
+                {new Date(log.createdAt).toLocaleString('ko-KR')} ·{' '}
+                {KIND_LABEL[log.kind]} · {log.fromTrackingNo}
+                {log.toTrackingNo ? ` → ${log.toTrackingNo}` : ''}
+                {log.kind === 'reassign' && log.fromOrderNo && log.toOrderNo
+                  ? ` (주문 #${log.fromOrderNo} → #${log.toOrderNo})`
+                  : ''}{' '}
+                · {log.reason} · {log.actorName ?? '담당자 미상'}
+              </li>
+            ))}
+          </ul>
+        )}
+      </form>
     </ListDialog>
   );
 }
