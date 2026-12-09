@@ -84,6 +84,26 @@ export const useRefundRequests = (page?: number, limit?: number, options: { enab
   });
 };
 
+// ── 효성 현금영수증 확인 필요 ────────────────────────────────────────────────
+
+export const useCashReceiptAttention = (options: { enabled?: boolean } = {}) => {
+  return useQuery({
+    enabled: options.enabled ?? true,
+    queryKey: walletQueryKeys.cashReceiptAttentionList(),
+    queryFn: () => walletApi.listCashReceiptAttention(),
+    staleTime: 30 * 1000,
+  });
+};
+
+export const useCashReceiptAttentionCount = (options: { enabled?: boolean } = {}) => {
+  return useQuery({
+    enabled: options.enabled ?? true,
+    queryKey: walletQueryKeys.cashReceiptAttentionCount(),
+    queryFn: () => walletApi.countCashReceiptAttention(),
+    staleTime: 30 * 1000,
+  });
+};
+
 // ── Bank Transfers ─────────────────────────────────────────────────────────
 
 export const usePendingBankTransfers = (page?: number, limit?: number, options: { enabled?: boolean } = {}) => {
