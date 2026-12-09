@@ -1,4 +1,8 @@
 {
+  "designLine": {
+    "zoom": "View design larger",
+    "title": "Design to order"
+  },
   "unsafeLabel": "This may get cut off. Move it inside the dotted line.",
   "steps": {
     "label": "Order steps",

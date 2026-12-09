@@ -1,0 +1,61 @@
+"use client"
+
+import { useState } from "react"
+import { useTranslations } from "next-intl"
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import { cn } from "@/lib/utils"
+import { DesignThumbnail } from "./design-thumbnail"
+
+const UUID_LENGTH = 36
+
+// 줄 메타데이터에 실린 주문용 시안 id 를 꺼낸다
+export function almondDesignIdOf(metadata: unknown): string | undefined {
+  if (!metadata || typeof metadata !== "object") return undefined
+
+  const id = (metadata as Record<string, unknown>).almond_design_id
+
+  return typeof id === "string" && id.length === UUID_LENGTH ? id : undefined
+}
+
+// 줄 썸네일 자리에 시안을 그리고 누르면 크게 보여 준다
+export function DesignLineThumbnail({
+  id,
+  fallback,
+  className,
+}: {
+  id: string
+  fallback: React.ReactNode
+  className?: string
+}) {
+  const t = useTranslations("almondEditor.designLine")
+  const [failed, setFailed] = useState(false)
+
+  if (failed) return <>{fallback}</>
+
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <button
+          type="button"
+          aria-label={t("zoom")}
+          className="block shrink-0 cursor-zoom-in"
+        >
+          <DesignThumbnail
+            id={id}
+            className={cn("rounded-md", className)}
+            onError={() => setFailed(true)}
+          />
+        </button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogTitle className="sr-only">{t("title")}</DialogTitle>
+        <DesignThumbnail id={id} className="h-[60vh] w-full" />
+      </DialogContent>
+    </Dialog>
+  )
+}

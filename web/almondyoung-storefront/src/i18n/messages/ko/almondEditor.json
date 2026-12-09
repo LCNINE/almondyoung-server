@@ -1,4 +1,8 @@
 {
+  "designLine": {
+    "zoom": "시안 크게 보기",
+    "title": "주문할 시안"
+  },
   "unsafeLabel": "잘릴 수 있어요. 점선 안으로 옮겨 주세요.",
   "steps": {
     "label": "주문 단계",

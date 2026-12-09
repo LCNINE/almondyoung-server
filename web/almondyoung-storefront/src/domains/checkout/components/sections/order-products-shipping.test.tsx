@@ -1,8 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server"
 import { NextIntlClientProvider } from "next-intl"
 import type { StoreCartLineItem } from "@medusajs/types"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import checkout from "@/i18n/messages/ko/checkout.json"
+
+vi.mock("@/lib/api/ugc/almond-designs", () => ({ getAlmondDesign: vi.fn() }))
 
 import { OrderProductsSection } from "./order-products-shipping"
 

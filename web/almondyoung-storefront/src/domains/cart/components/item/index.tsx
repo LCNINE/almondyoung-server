@@ -30,6 +30,10 @@ import { cloneElement, ReactElement, useState, useTransition } from "react"
 import { toast } from "sonner"
 
 import { useTimeSaleForLine } from "@/components/providers/time-sale-provider"
+import {
+  DesignLineThumbnail,
+  almondDesignIdOf,
+} from "@/domains/almond-template/components/design-line-thumbnail"
 import { ShippingGroupNotice } from "../shipping-group-notice"
 import { QuantityDiscountNote } from "./quantity-discount-note"
 
@@ -286,29 +290,47 @@ function DesktopItem({
       )}
       {/* 썸네일 */}
       <TableCell className="w-24 p-4 pl-0">
-        <LocalizedClientLink
-          href={`/products/${item.product_handle}`}
-          className={cn("flex", {
-            "w-16": type === "preview",
-            "w-12 sm:w-24": type === "full",
-          })}
-        >
-          {item.thumbnail ? (
-            <Image
-              src={getThumbnailUrl(item.thumbnail)}
-              alt={item.product_title ?? ""}
-              width={96}
-              height={96}
-              className="aspect-square rounded-md object-cover"
+        {(() => {
+          const productLink = (
+            <LocalizedClientLink
+              href={`/products/${item.product_handle}`}
+              className={cn("flex", {
+                "w-16": type === "preview",
+                "w-12 sm:w-24": type === "full",
+              })}
+            >
+              {item.thumbnail ? (
+                <Image
+                  src={getThumbnailUrl(item.thumbnail)}
+                  alt={item.product_title ?? ""}
+                  width={96}
+                  height={96}
+                  className="aspect-square rounded-md object-cover"
+                />
+              ) : (
+                <div className="bg-muted flex aspect-square w-full items-center justify-center rounded-md">
+                  <span className="text-muted-foreground text-xs">
+                    {t("noImage")}
+                  </span>
+                </div>
+              )}
+            </LocalizedClientLink>
+          )
+          const designId = almondDesignIdOf(item.metadata)
+
+          if (!designId) return productLink
+
+          return (
+            <DesignLineThumbnail
+              id={designId}
+              fallback={productLink}
+              className={cn("aspect-square h-auto", {
+                "w-16": type === "preview",
+                "w-12 sm:w-24": type === "full",
+              })}
             />
-          ) : (
-            <div className="bg-muted flex aspect-square w-full items-center justify-center rounded-md">
-              <span className="text-muted-foreground text-xs">
-                {t("noImage")}
-              </span>
-            </div>
-          )}
-        </LocalizedClientLink>
+          )
+        })()}
       </TableCell>
 
       {/* 상품명 & 옵션 */}
@@ -574,26 +596,41 @@ function MobileItem({
   return (
     <div className="flex gap-3 border-b py-4">
       {/* 썸네일 */}
-      <LocalizedClientLink
-        href={`/products/${item.product_handle}`}
-        className="shrink-0"
-      >
-        {item.thumbnail ? (
-          <Image
-            src={getThumbnailUrl(item.thumbnail)}
-            alt={item.product_title ?? ""}
-            width={72}
-            height={72}
-            className="aspect-square rounded-md object-cover"
+      {(() => {
+        const productLink = (
+          <LocalizedClientLink
+            href={`/products/${item.product_handle}`}
+            className="shrink-0"
+          >
+            {item.thumbnail ? (
+              <Image
+                src={getThumbnailUrl(item.thumbnail)}
+                alt={item.product_title ?? ""}
+                width={72}
+                height={72}
+                className="aspect-square rounded-md object-cover"
+              />
+            ) : (
+              <div className="bg-muted flex h-[72px] w-[72px] items-center justify-center rounded-md">
+                <span className="text-muted-foreground text-xs">
+                  {t("noImage")}
+                </span>
+              </div>
+            )}
+          </LocalizedClientLink>
+        )
+        const designId = almondDesignIdOf(item.metadata)
+
+        if (!designId) return productLink
+
+        return (
+          <DesignLineThumbnail
+            id={designId}
+            fallback={productLink}
+            className="h-[72px] w-[72px]"
           />
-        ) : (
-          <div className="bg-muted flex h-[72px] w-[72px] items-center justify-center rounded-md">
-            <span className="text-muted-foreground text-xs">
-              {t("noImage")}
-            </span>
-          </div>
-        )}
-      </LocalizedClientLink>
+        )
+      })()}
 
       {/* 상품 정보 & 컨트롤 */}
       <div className="flex flex-1 flex-col">
