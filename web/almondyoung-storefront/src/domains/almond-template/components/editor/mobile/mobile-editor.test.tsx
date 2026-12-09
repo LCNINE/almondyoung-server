@@ -355,3 +355,24 @@ it("고객이 묶음을 잘라 내도 잠긴 요소는 남고 클립보드에는
   expect(state.editor?.design.front.map((l) => l.id)).toEqual(["b"])
   expect(state.editor?.copied.map((l) => l.id)).toEqual(["a"])
 })
+
+it("더보기와 속성 시트는 같이 열려 있지 않다", async () => {
+  await withText()
+  const visible = () =>
+    Array.from(host.querySelectorAll<HTMLElement>("section")).filter(
+      (s) => !s.hidden
+    )
+
+  await act(async () => button("selection.color")?.click())
+  expect(visible()).toHaveLength(1)
+
+  await act(async () => q('button[aria-label="more"]')?.click())
+  expect(visible()).toHaveLength(1)
+  expect(
+    visible()[0].querySelector('[data-testid="more-sheet"]')
+  ).not.toBeNull()
+
+  await act(async () => button("selection.size")?.click())
+  expect(visible()).toHaveLength(1)
+  expect(visible()[0].querySelector('[data-testid="more-sheet"]')).toBeNull()
+})

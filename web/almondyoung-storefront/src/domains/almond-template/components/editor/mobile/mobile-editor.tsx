@@ -24,6 +24,13 @@ export function MobileEditor({ editor }: { editor: AlmondEditor }) {
     if (panelOpen) setMoreOpen(false)
   }, [panelOpen])
 
+  useEffect(() => {
+    if (!editor.propSheet) return
+
+    setMoreOpen(false)
+    setPanelOpen(false)
+  }, [editor.propSheet])
+
   const layout = mobileLayout({
     panelOpen,
     tool,
@@ -51,6 +58,7 @@ export function MobileEditor({ editor }: { editor: AlmondEditor }) {
         onMore={() => {
           setMoreOpen(true)
           setPanelOpen(false)
+          editor.setPropSheet(null)
         }}
       />
       <div className="relative flex min-h-0 flex-1 flex-col">
