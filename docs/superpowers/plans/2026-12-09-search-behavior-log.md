@@ -574,4 +574,13 @@ curl -s localhost:9200/search_query_events/_mapping | grep -o '"shown_count"\|"d
 
 ## 실행하며 달라진 것
 
-(실행하면서 채운다. 스토어프론트 `tsc` 기준선 숫자를 여기 적는다.)
+- **스토어프론트 기준선(develop fddb083e9):** `tsc` 에러 48줄, vitest 는 **이미 빨강**(6 파일·20 테스트 — pending-downloads·admin-grant·mobile-actions 등 검색과 무관). 판정을 「실패 0」에서 「기준선에서 늘지 않는다」로 바꿨다. 끝난 뒤에도 48 / 6·20 그대로다. `tsc` 의 2줄은 `lib/api/pim/search.ts` 의 `getPopularKeywords`(손대지 않은 코드)다.
+- **새 공개 라우트를 IDOR 점검 목록에 선언했다.** `scripts/security/idor-reviewed.spec.ts` 에 `search POST /search/products/clicks` 한 줄(N/A — 공개·쓰기 전용·204, 계정 자료 없음)과 대상 수 +1. 계획에 없던 파일이다.
+- **미들웨어는 `() => crypto.randomUUID()` 로 감싸 부르고, 방문 값 경로 전체가 실패를 삼킨다.** 묶지 않은 `crypto.randomUUID` 는 edge 런타임에서 던질 수 있다는 리뷰 지적.
+- **옵션을 고르는 담기(QuickAddDrawer)도 `cart` 로 남긴다.** 계획은 단일 옵션 담기만 적었다. 드로어에 선택 prop `onAdded` 를 더했다.
+- **누름 저장은 요청 2초·재시도 없음**(검색 앱 저장소), 스토어프론트 라우트 핸들러의 전달도 2초 상한이다. `content-length` 가 2KB 를 넘으면 본문을 읽기 전에 버린다. 라우트 핸들러 테스트 8개를 더했다.
+- **`deriveSearchId` 는 방문 값 길이를 앞에 붙여 해시한다**(Task 1 Step 3 대로). 머리말 Interfaces 의 식보다 이쪽이 맞다.
+- **`position` 은 화면 순번이다.** 끼워 넣은 자사 상품·멤버십 가림이 있으면 검색 순위와 어긋나고, 1페이지 카드가 20개를 넘으면 2페이지 첫 카드와 번호가 겹친다. 뒤 PR 은 순번을 순위로 읽지 않는다.
+- **Task 7:** 옛 매핑 인덱스에 새 칸이 `putMapping` 으로 붙는 것을 로컬에서 확인했다. `search:eval` 전후 비교는 돌리지 않았다 — 검색 쿼리 쪽 변경이 응답 칸 한 줄뿐이고 `query/` 는 그대로다. `type-check` 0, 전체 jest 의 빨강은 알려진 ICU 4개뿐.
+- **하지 않은 것(사람 확인):** Task 7 Step 4 의 브라우저 한 바퀴. 배포 뒤에는 「배포 뒤 볼 것」에 더해 ① 사람 응답이 CDN 에 캐시되지 않는지(이제 매 응답에 `Set-Cookie: _ay_sv` 가 실린다 — 캐시되면 한 사람의 방문 값이 퍼진다) ② 라이브 `search_query_events` 의 `visit_id`·`search_id` 가 `keyword` 로 붙었는지 ③ 앱 웹뷰에서 누름이 나가는지를 본다.
+- **미룬 것:** 누름 인덱스의 보존 기한·공개 라우트의 속도 제한, 가운데 버튼(새 탭) 클릭은 `detail` 로 안 잡힘, 미들웨어 배선 자체의 테스트.
