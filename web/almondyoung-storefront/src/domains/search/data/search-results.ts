@@ -11,6 +11,7 @@ import {
   PIN_SCORE_RATIO,
   pinOwnBrand,
 } from "../utils/pin-own-brand"
+import { isCrawlerUserAgent } from "@/lib/search-visit"
 import { findOwnBrandAlias } from "./own-brand-aliases"
 import type { HttpTypes } from "@medusajs/types"
 import type {
@@ -60,14 +61,12 @@ const emptyResult = (size: number): SearchProductResult => ({
 // bingbot 이 자기 검색 쿼리를 우리 /search?q= 에 던진다. 2026-08-26 액세스 로그 기준
 // /search 요청의 44% 가 bingbot 이었고, 이게 추천검색어와 0건 리포트로 새어 0건 비율을
 // 8% → 40% 로 밀어올렸다. 페이지는 정상 응답하되 통계에만 안 남긴다.
-const CRAWLER_UA = /bot|crawl|spider|slurp|bingpreview/i
-
 async function isCrawlerRequest(): Promise<boolean> {
   try {
     const requestHeaders = await headers()
     // x-crawler 는 캐시 계층이 붙여줄 때만 있다.
     if (requestHeaders.get("x-crawler") === "1") return true
-    return CRAWLER_UA.test(requestHeaders.get("user-agent") ?? "")
+    return isCrawlerUserAgent(requestHeaders.get("user-agent"))
   } catch {
     return false
   }
