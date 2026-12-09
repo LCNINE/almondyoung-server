@@ -1,0 +1,60 @@
+name: Order edit outcome integration
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/order-edit-outcome-integration.yml'
+      - 'apps/core/src/modules/order-edit/**'
+      - 'apps/core/src/modules/sales-order/channel-cancel-request/__support__/cancel-request.fixtures.ts'
+      - 'apps/admin-web/src/lib/api/domains/orders/order-edit-outcome.client*'
+      - 'apps/admin-web/src/app/api/proxy/_lib/forward*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: order-edit-outcome-integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  committed-kernel-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: order_edit_failure_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d order_edit_failure_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/order_edit_failure_test
+      ORDER_EDIT_FAILURE_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/order_edit_failure_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Migrate isolated Core database
+        run: npx drizzle-kit migrate --config apps/core/drizzle.config.ts
+
+      - name: Committed kernel, outcome, and cancellation regression
+        run: >-
+          npx jest --ci --runInBand --runTestsByPath
+          apps/core/src/modules/order-edit/handlers/cancel-independent-commit.integration.spec.ts
+          apps/core/src/modules/order-edit/order-edit-outcome.reader.integration.spec.ts
+          apps/core/src/modules/order-edit/handlers/cancel.handler.integration.spec.ts
