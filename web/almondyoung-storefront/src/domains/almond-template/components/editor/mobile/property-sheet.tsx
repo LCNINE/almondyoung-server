@@ -71,6 +71,8 @@ export function PropertySheet({ editor }: { editor: AlmondEditor }) {
   const t = useTranslations("almondEditor.mobile")
   const { selected, propSheet, setPropSheet, patch, editable } = editor
   const inset = useKeyboardInset(propSheet === "text")
+  const [fontOpen, setFontOpen] = useState(false)
+  const fontTall = propSheet === "font" && fontOpen
   const label =
     propSheet === "text"
       ? t("textSheet.label")
@@ -85,18 +87,21 @@ export function PropertySheet({ editor }: { editor: AlmondEditor }) {
       closeLabel={t("sheetClose")}
       onClose={() => setPropSheet(null)}
       className="relative"
-      tall={propSheet === "font"}
+      tall={fontTall}
       style={{ bottom: inset }}
     >
       {selected && propSheet === "text" && (
         <TextForm key={selected.id} editor={editor} />
       )}
       {selected && propSheet === "font" && (
-        // 화면의 70% 까지 쓰되 위 헤더·아래 줄과 시트 제목 줄(합 184px)은 남겨 시트 자체는 스크롤되지 않게 한다
-        <div className="relative h-[min(calc(70dvh-60px),calc(100dvh-184px))]">
+        // 폰트 고르기를 펼친 동안만 화면의 70% 까지 쓰고 위 헤더·아래 줄·시트 제목 줄(합 184px)은 남긴다
+        <div
+          className={`relative ${fontTall ? "h-[min(calc(70dvh-60px),calc(100dvh-184px))]" : ""}`}
+        >
           <div data-tool-panel className="h-full overflow-y-auto p-4">
             <FontSelect
               bare
+              onOpenChange={setFontOpen}
               target={{
                 layers: [selected],
                 apply: (value) => patch(selected.id, value),

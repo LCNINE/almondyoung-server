@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { ChevronDown, FlipHorizontal, FlipVertical } from "lucide-react"
 import {
   TEXTURE_SCALE_MAX,
@@ -117,9 +117,11 @@ function Field({
 export function FontSelect({
   target,
   bare = false,
+  onOpenChange,
 }: {
   target: StyleTarget
   bare?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
   const { layers, apply, everywhere, disabled } = target
   const value = common(layers, (layer) => fontStack(layer.fontFamily))
@@ -132,6 +134,13 @@ export function FontSelect({
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const current = options.find((font) => font.value === value)
+
+  useEffect(() => {
+    onOpenChange?.(open)
+
+    return () => onOpenChange?.(false)
+  }, [open])
+
   const choose = (family: string) => {
     // 아직 안 받은 웹폰트로 재면 대체 글꼴 폭으로 상자가 맞춰진다
     ;(loadUploadedFont(family) ?? document.fonts.load(`16px ${family}`))

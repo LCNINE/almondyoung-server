@@ -451,20 +451,29 @@ it("두 손가락으로 키운 뒤 요소를 고르고 시트를 여닫아도 �
   expect(state.editor?.zoom).toBe(zoomed)
 })
 
-it("글꼴 시트는 다른 시트보다 높고 헤더·아래 줄 자리를 남긴다", async () => {
+it("글꼴 시트는 폰트 고르기를 펼친 동안만 높아지고 접으면 다른 시트 높이로 돌아온다", async () => {
   await withText()
   await act(async () => button("selection.font")?.click())
   const sheet = Array.from(
     host.querySelectorAll<HTMLElement>('[data-testid="mobile-sheet"]')
   ).find((s) => !s.hidden)!
-  const box =
+  const box = () =>
     sheet.querySelector<HTMLElement>("[data-tool-panel]")!.parentElement!
+  const tall = "h-[min(calc(70dvh-60px),calc(100dvh-184px))]"
 
-  expect(box.className).not.toContain("35dvh")
-  expect(box.className).toContain(
-    "h-[min(calc(70dvh-60px),calc(100dvh-184px))]"
-  )
+  expect(sheet.className).toContain("max-h-[35dvh]")
+  expect(box().className).not.toContain(tall)
+
+  await act(async () => q('button[aria-label="폰트"]')?.click())
   expect(sheet.className).not.toContain("max-h-[35dvh]")
+  expect(box().className).toContain(tall)
+
+  const back = Array.from(
+    host.querySelectorAll<HTMLElement>('[aria-label="폰트 선택"] button')
+  ).find((b) => b.textContent?.includes("전체 폰트"))
+  await act(async () => back?.click())
+  expect(sheet.className).toContain("max-h-[35dvh]")
+  expect(box().className).not.toContain(tall)
 })
 
 it("글꼴 시트에서 연 폰트 고르기는 화면 하나가 통째로 스크롤되고 목록은 자기 높이를 갖는다", async () => {
