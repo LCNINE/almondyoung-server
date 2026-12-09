@@ -38,6 +38,20 @@ async function store(mode: IDBTransactionMode) {
   return db.transaction(STORE_NAME, mode).objectStore(STORE_NAME)
 }
 
+// 요청 성공이 아니라 트랜잭션이 커밋돼야 쓰기가 끝난 것이다
+async function commit(run: (objectStore: IDBObjectStore) => void) {
+  const objectStore = await store("readwrite")
+  const done = new Promise<void>((resolve, reject) => {
+    objectStore.transaction.oncomplete = () => resolve()
+    objectStore.transaction.onerror = () => reject(objectStore.transaction.error)
+    objectStore.transaction.onabort = () => reject(objectStore.transaction.error)
+  })
+
+  run(objectStore)
+
+  await done
+}
+
 export async function readDraft(key: string): Promise<Draft | null> {
   if (typeof indexedDB === "undefined") return null
 
@@ -56,7 +70,7 @@ export async function writeDraft(key: string, design: Design): Promise<void> {
   try {
     const draft: Draft = { design, savedAt: Date.now() }
 
-    await wrap((await store("readwrite")).put(draft, key))
+    await commit((objectStore) => objectStore.put(draft, key))
   } catch {
     // 임시본은 있으면 좋은 것이라 실패해도 편집을 막지 않는다
   }
@@ -66,7 +80,7 @@ export async function clearDraft(key: string): Promise<void> {
   if (typeof indexedDB === "undefined") return
 
   try {
-    await wrap((await store("readwrite")).delete(key))
+    await commit((objectStore) => objectStore.delete(key))
   } catch {
     // 지우기 실패도 조용히 넘긴다
   }
