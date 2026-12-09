@@ -33,9 +33,15 @@ export function buildQuery(
   // 한 번에 올린 주문의 주문일자가 서로 다를 수 있어 차수로 볼 때는 기간을 걸지 않는다.
   // 송장 출력 조건도 그 화면의 주문일 기준으로 이미 골랐으니 이 화면의 기간·구분을 걸지 않는다
   const preparation = filter.preparation;
-  const anyDate =
-    isOrderNoLookup || !!filter.manualInputBatchId || !!preparation;
   const anyType = refundIssueOnly || isOrderNoLookup || !!preparation;
+  // 송장을 기다리는 직배 주문은 언제 들어온 것이든 처리해야 할 일이라 기간을 걸지 않는다
+  const directAwaitingInvoice =
+    !anyType && filter.type === 'direct' && filter.directAwaitingInvoice;
+  const anyDate =
+    isOrderNoLookup ||
+    !!filter.manualInputBatchId ||
+    !!preparation ||
+    directAwaitingInvoice;
 
   return {
     channels: filter.channels.length > 0 ? filter.channels : undefined,
@@ -49,6 +55,7 @@ export function buildQuery(
     excludeTerminal:
       !anyType && filter.type === 'all' ? filter.excludeTerminal : undefined,
     refundIssueOnly,
+    directAwaitingInvoice: directAwaitingInvoice || undefined,
     keyword,
     keywordType: keyword
       ? (KEYWORD_TYPE_MAP[filter.keywordType] ?? 'all')

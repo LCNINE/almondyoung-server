@@ -160,6 +160,11 @@ export function ProductCell({
         {row.isMatched && row.optionName && '● '}
         {optionTextOf(row)}
       </div>
+      {row.box?.supplierBox && (
+        <div className="mt-0.5 text-[#555]">
+          직배 · <b>{row.box.supplierName ?? '입점사'}</b>
+        </div>
+      )}
       {row.workLine && (
         <div className="mt-3 border-t border-[#e7dfe6] pt-[7px]">
           {canCompose && (

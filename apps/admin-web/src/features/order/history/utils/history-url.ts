@@ -80,6 +80,7 @@ export function defaultHistoryFilter(today: string): OrderHistoryFilter {
     type: 'pending',
     excludeTerminal: true,
     refundIssueOnly: false,
+    directAwaitingInvoice: true,
     channels: [],
     quickDate: 'today',
     dateFrom: today,
@@ -138,6 +139,7 @@ export function historyStateFromParams(
       type: oneOf(TYPES, params.get('type')) ?? base.type,
       excludeTerminal: params.get('terminal') !== 'include',
       refundIssueOnly: params.get('refund') === '1',
+      directAwaitingInvoice: params.get('direct') !== 'all',
       channels: (params.get('channels') ?? params.get('channel') ?? '')
         .split(',')
         .map((channel) => channel.trim())
@@ -171,6 +173,8 @@ export function historyParams(
   if (filter.type !== 'pending') params.set('type', filter.type);
   if (!filter.excludeTerminal) params.set('terminal', 'include');
   if (filter.refundIssueOnly) params.set('refund', '1');
+  if (filter.type === 'direct' && !filter.directAwaitingInvoice)
+    params.set('direct', 'all');
   if (filter.channels.length > 0)
     params.set('channels', filter.channels.join(','));
   if (filter.manualVendorId) {

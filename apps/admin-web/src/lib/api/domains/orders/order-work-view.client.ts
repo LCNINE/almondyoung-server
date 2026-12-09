@@ -43,6 +43,8 @@ export interface WorkBox {
   shipmentId: string;
   status: string;
   supplierBox: boolean;
+  /** 입점사 상자면 그 입점사 이름 */
+  supplierName: string | null;
   manifestVersion: number;
   otherOrders: boolean;
   /** 상자에 줄이 든 주문 전부. 이 주문 포함 */

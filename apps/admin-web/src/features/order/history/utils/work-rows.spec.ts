@@ -57,6 +57,7 @@ const box = (
   shipmentId,
   status: 'draft',
   supplierBox: false,
+  supplierName: null,
   manifestVersion: 1,
   otherOrders: false,
   orderIds: [],

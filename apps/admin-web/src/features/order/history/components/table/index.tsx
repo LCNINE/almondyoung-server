@@ -56,6 +56,8 @@ import { CsCell } from '../list/cs-cell';
 import { CsDialog } from '../list/cs-dialog';
 import { LIST_BUTTON, LIST_LINK } from '../list/list-dialog';
 import { InvoiceDialog } from '../list/invoice-dialog';
+import { DirectDeliveryDialog } from '@/features/order/one-order-direct/direct-delivery-dialog';
+import { useDirectDeliveryTakeover } from '@/lib/services/orders/direct-delivery';
 import {
   MatchingKeywordDialog,
   StockMatchingDialog,
@@ -206,6 +208,7 @@ export default function OrderTable() {
   const canSms = canRun(useSendSmsGateMessage);
   const canHold = canRun(useChangeAllocationTier);
   const canInvoice = canRun(useRegisterManualWaybill);
+  const canDirect = canRun(useDirectDeliveryTakeover);
   const canReturn = canRun(useRequestCustomerReturn);
 
   const orderIds = useMemo(
@@ -253,7 +256,7 @@ export default function OrderTable() {
     row: WorkRow;
   } | null>(null);
   const [info, setInfo] = useState<{
-    kind: 'composition' | 'tracking' | 'input' | 'log' | 'invoice';
+    kind: 'composition' | 'tracking' | 'input' | 'log' | 'invoice' | 'direct';
     row: WorkRow;
   } | null>(null);
   const [matchingLine, setMatchingLine] = useState<OrderLineDto | null>(null);
@@ -529,9 +532,15 @@ export default function OrderTable() {
           <ProgressCell
             row={r}
             onInvoice={
-              workReady && canInvoice && r.box && !isShippedBox(r.box)
-                ? () => setInfo({ kind: 'invoice', row: r })
-                : null
+              !workReady || !r.box || isShippedBox(r.box)
+                ? null
+                : r.box.supplierBox
+                  ? canDirect
+                    ? () => setInfo({ kind: 'direct', row: r })
+                    : null
+                  : canInvoice
+                    ? () => setInfo({ kind: 'invoice', row: r })
+                    : null
             }
             onHold={
               workReady && canHold && r.box && !isSentRow(r)
@@ -568,6 +577,7 @@ export default function OrderTable() {
       bankRefunds.data,
       canAddOrder,
       canCompose,
+      canDirect,
       canHold,
       canInvoice,
       canMatch,
@@ -843,6 +853,13 @@ export default function OrderTable() {
       )}
       {info?.kind === 'invoice' && (
         <InvoiceDialog row={info.row} onClose={() => setInfo(null)} />
+      )}
+      {info?.kind === 'direct' && info.row.box && (
+        <DirectDeliveryDialog
+          shipmentId={info.row.box.shipmentId}
+          orderText={`#${info.row.orderNo}`}
+          onClose={() => setInfo(null)}
+        />
       )}
       {info?.kind === 'composition' && (
         <CompositionDialog row={info.row} onClose={() => setInfo(null)} />

@@ -538,6 +538,8 @@ export interface SalesOrdersQuery {
   excludeTerminal?: boolean;
   /** 환불 실패/수동처리 주문만 */
   refundIssueOnly?: boolean;
+  /** 직배 주문 중 아직 송장이 안 들어온 것만 (typeGroup='direct'일 때) */
+  directAwaitingInvoice?: boolean;
   keyword?: string;
   keywordType?: OrderKeywordType;
   limit?: number;
