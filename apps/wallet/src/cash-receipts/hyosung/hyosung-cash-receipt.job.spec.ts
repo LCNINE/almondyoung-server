@@ -55,4 +55,13 @@ describe('HyosungCashReceiptJob', () => {
     expect(manager.reconcileFlagged).not.toHaveBeenCalled();
     expect(manager.sweepMissedIssues).not.toHaveBeenCalled();
   });
+
+  it('runs the daily audit with its own budget and swallows its failure', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(1000);
+    const manager = { auditAgainstHyosung: jest.fn().mockRejectedValue(new Error('hyosung down')) };
+
+    await expect(new HyosungCashReceiptJob(manager as never).audit()).resolves.toBeUndefined();
+
+    expect(manager.auditAgainstHyosung).toHaveBeenCalledWith(1000 + 30 * 60 * 1000);
+  });
 });

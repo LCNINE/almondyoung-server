@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import * as postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { walletSchema } from '../../schema';
+import { HyosungCashReceipt } from '../../cms/cms-api.client';
 import { HyosungCashReceiptManager } from './hyosung-cash-receipt.manager';
 
 /**
@@ -285,6 +286,130 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
       process.env.HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED = 'true';
 
       expect(reconcile.mock.calls.map(([id]) => id)).not.toContain(chargeId);
+    });
+  });
+
+  describe('auditAgainstHyosung', () => {
+    const auditIds: string[] = [];
+    let listed: HyosungCashReceipt[];
+    let auditor: HyosungCashReceiptManager;
+
+    beforeEach(() => {
+      listed = [];
+      const client = {
+        listCashReceipts: jest.fn(() => Promise.resolve({ ok: true, data: listed })),
+        getCashReceipt: jest.fn((id: string) => {
+          const found = listed.find((r) => r.cashReceiptId === id);
+
+          return Promise.resolve(
+            found
+              ? { ok: true, data: { cashReceipt: found } }
+              : { ok: false, statusCode: 404, error: { code: 'NOT_FOUND', message: '' } },
+          );
+        }),
+      };
+      const db = drizzle(sql, { schema: walletSchema });
+      auditor = new HyosungCashReceiptManager(
+        { db, run: (fn: (tx: unknown) => Promise<unknown>) => db.transaction(fn) } as unknown as ConstructorParameters<
+          typeof HyosungCashReceiptManager
+        >[0],
+        client as unknown as ConstructorParameters<typeof HyosungCashReceiptManager>[1],
+      );
+    });
+
+    afterEach(async () => {
+      if (auditIds.length > 0)
+        await sql`delete from hyosung_cash_receipt_audits where provider_receipt_id in ${sql(auditIds)}`;
+      auditIds.length = 0;
+    });
+
+    function providerId(): string {
+      const id = randomUUID().replace(/-/g, '').slice(0, 20);
+      auditIds.push(id);
+
+      return id;
+    }
+
+    async function hyosungRow(intentId: string, chargeId: string, providerReceiptId: string, amount: number) {
+      await sql`
+        insert into cash_receipts (id, charge_id, intent_id, user_id, type, customer_identity_number, amount, currency, status, provider, provider_receipt_id)
+        values (${randomUUID()}, ${chargeId}, ${intentId}, 'itest-user', '소득공제', '01012345678', ${amount}, 'KRW', 'ISSUED', 'HYOSUNG_CMS', ${providerReceiptId})`;
+    }
+
+    async function audits() {
+      return sql<Array<{ provider_receipt_id: string; reason: string; found_at: string; resolved_at: string | null }>>`
+        select provider_receipt_id, reason, found_at, resolved_at from hyosung_cash_receipt_audits
+        where provider_receipt_id in ${sql(auditIds)} order by provider_receipt_id`;
+    }
+
+    it('records findings, keeps found_at on a repeat, and resolves one that disappears next run', async () => {
+      const intentId = await intent();
+      const chargeId = await charge(intentId);
+      const live = providerId();
+      const stranger = providerId();
+      await hyosungRow(intentId, chargeId, live, 10000);
+      await refund(intentId, chargeId, 3000);
+      listed = [
+        { cashReceiptId: live, status: '발급 완료', totalAmount: 10000 },
+        { cashReceiptId: stranger, status: '발급 완료', totalAmount: 4990 },
+      ];
+
+      await auditor.auditAgainstHyosung();
+      const first = new Map((await audits()).map((a) => [a.provider_receipt_id, a]));
+      expect(first.get(live)).toMatchObject({ reason: 'AMOUNT_MISMATCH', resolved_at: null });
+      expect(first.get(stranger)).toMatchObject({ reason: 'ONLY_AT_HYOSUNG', resolved_at: null });
+
+      await sql`update cash_receipts set amount = 7000 where provider_receipt_id = ${live}`;
+      listed = [
+        { cashReceiptId: live, status: '발급 완료', totalAmount: 7000 },
+        { cashReceiptId: stranger, status: '발급 완료', totalAmount: 4990 },
+      ];
+
+      await auditor.auditAgainstHyosung();
+      const second = new Map((await audits()).map((a) => [a.provider_receipt_id, a]));
+      expect(second.get(live)?.resolved_at).not.toBeNull();
+      expect(second.get(stranger)?.resolved_at).toBeNull();
+      expect(second.get(stranger)?.found_at).toEqual(first.get(stranger)?.found_at);
+
+      listed = [{ cashReceiptId: live, status: '발급 완료', totalAmount: 6000 }];
+      await auditor.auditAgainstHyosung();
+      const third = new Map((await audits()).map((a) => [a.provider_receipt_id, a]));
+      expect(third.get(live)).toMatchObject({ reason: 'AMOUNT_MISMATCH', resolved_at: null });
+      expect(third.get(live)?.found_at).not.toEqual(first.get(live)?.found_at);
+    });
+
+    async function statusMismatchOutsideWindow(): Promise<void> {
+      const intentId = await intent();
+      const chargeId = await charge(intentId);
+      const id = providerId();
+      await hyosungRow(intentId, chargeId, id, 10000);
+      listed = [{ cashReceiptId: id, status: '취소 완료', totalAmount: 10000 }];
+      await auditor.auditAgainstHyosung();
+      expect((await audits()).map((a) => a.reason)).toEqual(['STATUS_MISMATCH']);
+
+      await sql`update cash_receipts set status = 'CANCELED' where provider_receipt_id = ${id}`;
+      Object.assign(Reflect.get(auditor, 'cmsApiClient'), {
+        listCashReceipts: jest.fn(() => Promise.resolve({ ok: true, data: [] })),
+      });
+    }
+
+    it('re-checks an open finding that left the listing window by single lookup', async () => {
+      await statusMismatchOutsideWindow();
+
+      await auditor.auditAgainstHyosung();
+
+      const [row] = await audits();
+      expect(row.resolved_at).not.toBeNull();
+    });
+
+    it('leaves an open finding open when its receipt cannot be looked up', async () => {
+      await statusMismatchOutsideWindow();
+      listed = [];
+
+      await auditor.auditAgainstHyosung();
+
+      const [row] = await audits();
+      expect(row.resolved_at).toBeNull();
     });
   });
 });
