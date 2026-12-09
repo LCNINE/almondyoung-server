@@ -751,6 +751,34 @@ describe('HyosungCashReceiptManager', () => {
     });
   });
 
+  describe('sweepMissedIssues candidate SQL', () => {
+    it('leaves out withdrawals the issue path would return from without a row', async () => {
+      const dialect = new PgDialect();
+      let where = '';
+      const builder = {
+        from: () => builder,
+        innerJoin: () => builder,
+        where: (cond: SQL) => {
+          where = dialect.sqlToQuery(cond).sql;
+
+          return builder;
+        },
+        orderBy: () => builder,
+        limit: () => Promise.resolve([]),
+      };
+      const manager = new HyosungCashReceiptManager(
+        { db: { select: () => builder } } as unknown as ConstructorParameters<typeof HyosungCashReceiptManager>[0],
+        {} as unknown as ConstructorParameters<typeof HyosungCashReceiptManager>[1],
+      );
+
+      await manager.sweepMissedIssues();
+
+      expect(where).toContain("r.status in ('PENDING', 'ISSUED')");
+      expect(where).toContain("coalesce((select sum(f.amount) from refunds f where f.status = 'SUCCEEDED'");
+      expect(where).toContain("request_payload ->> 'authorizeChargeId'");
+    });
+  });
+
   describe('reconcileCharge', () => {
     it('full refund cancels, no reissue', async () => {
       const { manager, cms, receipts } = makeContext({ receipts: [issuedRow()], succeededRefunds: [4990] });
