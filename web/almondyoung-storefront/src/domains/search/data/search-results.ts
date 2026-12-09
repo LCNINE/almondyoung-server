@@ -11,7 +11,8 @@ import {
   PIN_SCORE_RATIO,
   pinOwnBrand,
 } from "../utils/pin-own-brand"
-import { isCrawlerUserAgent } from "@/lib/search-visit"
+import { SEARCH_VISIT_HEADER, isCrawlerUserAgent } from "@/lib/search-visit"
+import { visitIdForSearch } from "../utils/search-visit-param"
 import { findOwnBrandAlias } from "./own-brand-aliases"
 import type { HttpTypes } from "@medusajs/types"
 import type {
@@ -37,6 +38,10 @@ export interface SearchProductResult {
   // 영타로 친 검색어를 되돌린 결과 ("tpwp" → "세제")
   correctedQuery?: string
   relatedKeywords?: string[]
+  // 이 검색을 가리키는 식별값. 결과에서 누른 상품을 남길 때 같이 보낸다
+  searchId?: string
+  // 자사 상품으로 끼워 넣은 상품의 handle
+  pinnedHandles: string[]
 }
 
 export interface SearchQuery {
@@ -56,19 +61,29 @@ export interface SearchQuery {
 const emptyResult = (size: number): SearchProductResult => ({
   items: [],
   pagination: { page: 1, size, total: 0, totalPages: 0 },
+  pinnedHandles: [],
 })
 
 // bingbot 이 자기 검색 쿼리를 우리 /search?q= 에 던진다. 2026-08-26 액세스 로그 기준
 // /search 요청의 44% 가 bingbot 이었고, 이게 추천검색어와 0건 리포트로 새어 0건 비율을
 // 8% → 40% 로 밀어올렸다. 페이지는 정상 응답하되 통계에만 안 남긴다.
-async function isCrawlerRequest(): Promise<boolean> {
+async function readRequestContext(): Promise<{
+  isCrawler: boolean
+  visitHeader: string | null
+}> {
   try {
     const requestHeaders = await headers()
     // x-crawler 는 캐시 계층이 붙여줄 때만 있다.
-    if (requestHeaders.get("x-crawler") === "1") return true
-    return isCrawlerUserAgent(requestHeaders.get("user-agent"))
+    const isCrawler =
+      requestHeaders.get("x-crawler") === "1" ||
+      isCrawlerUserAgent(requestHeaders.get("user-agent"))
+    return {
+      isCrawler,
+      visitHeader: requestHeaders.get(SEARCH_VISIT_HEADER),
+    }
   } catch {
-    return false
+    // 헤더를 못 읽으면 방문 값 없이 검색한다. 기록 경로가 검색을 막지 않는다.
+    return { isCrawler: false, visitHeader: null }
   }
 }
 
@@ -84,7 +99,7 @@ export async function fetchSearchResults(
   const { keyword, size, isMembership, regionId } = query
   if (!keyword) return emptyResult(size)
 
-  const isCrawler = await isCrawlerRequest()
+  const { isCrawler, visitHeader } = await readRequestContext()
 
   // isMembership 을 전달해 비회원에겐 멤버십 전용 노출 상품을 소스에서 제외 →
   // pagination.total/totalPages 가 실제 노출 개수와 일치.
@@ -100,6 +115,7 @@ export async function fetchSearchResults(
     includeMembersOnly: isMembership,
     correct: query.correct,
     track: !isCrawler,
+    visitId: visitIdForSearch({ isCrawler, headerValue: visitHeader }),
   }).catch((error) => {
     console.error("[search] OpenSearch 조회 실패:", error)
     return null
@@ -153,6 +169,8 @@ export async function fetchSearchResults(
     },
     correctedQuery: searchData.correctedQuery,
     relatedKeywords: searchData.relatedKeywords,
+    searchId: searchData.searchId,
+    pinnedHandles: pinnedIds,
   }
 }
 

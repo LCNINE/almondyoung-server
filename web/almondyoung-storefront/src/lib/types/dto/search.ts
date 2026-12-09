@@ -28,6 +28,10 @@ export interface SearchServiceProductsResponse {
   // 영타로 친 검색어를 되돌린 결과 ("tpwp" → "세제")
   correctedQuery?: string
   relatedKeywords?: string[]
+  // 이 검색을 가리키는 식별값(32 hex). 기록하지 않은 검색엔 없다
+  searchId?: string
+  // 사전으로 풀린 검색인지
+  dictionaryApplied?: boolean
 }
 
 // 급상승 검색어 아이템

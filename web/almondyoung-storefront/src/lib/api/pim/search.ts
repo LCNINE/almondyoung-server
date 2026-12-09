@@ -39,6 +39,8 @@ export const searchProducts = async (params?: {
   correct?: boolean
   // false 면 이 검색을 추천검색어·0건 리포트 통계에 남기지 않는다
   track?: boolean
+  // 검색 후 행동 기록용 익명 방문 값. 본 검색 호출만 싣는다
+  visitId?: string
 }): Promise<ApiResponse<SearchServiceProductsResponse>> => {
   try {
     const searchParams = new URLSearchParams()
@@ -63,6 +65,7 @@ export const searchProducts = async (params?: {
       searchParams.set("includeMembersOnly", "true")
     if (params?.correct === false) searchParams.set("correct", "false")
     if (params?.track === false) searchParams.set("track", "false")
+    if (params?.visitId) searchParams.set("visitId", params.visitId)
 
     const queryString = searchParams.toString()
     const path = queryString ? `/search/products?${queryString}` : "/search/products"
