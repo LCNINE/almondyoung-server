@@ -184,6 +184,22 @@ describe('joinBoxIntoBatch', () => {
     expect(calls).toEqual([]);
   });
 
+  it('셀메이트가 내보내는 주문의 박스는 후보 단계에서 요청 없이 두고 넘어가라고 안내한다', async () => {
+    const { api, calls } = fakeApi(() => ({}));
+
+    const outcome = await joinBoxIntoBatch(
+      { api, print: async () => {}, printer: 'ZD', newKey: () => 'k' },
+      'b-1',
+      candidate({ issue: 'SHIPMENT_HANDED_OVER_TO_SELLMATE' }),
+    );
+
+    expect(outcome).toEqual({
+      kind: 'blocked',
+      message: '셀메이트가 내보내는 주문의 박스예요. 이 박스는 두고 다음으로 넘어가 주세요.',
+    });
+    expect(calls).toEqual([]);
+  });
+
   it('후보를 받은 뒤 보류가 걸려 합류가 거절되면 같은 보류 안내를 한다', async () => {
     const { api } = fakeApi((o) => {
       if (o.path.startsWith('/outbound-batches/')) {
