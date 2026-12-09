@@ -250,6 +250,49 @@ export class HyosungCashReceiptManager {
     return { scanned };
   }
 
+  /** 취소 표식이 남은 영수증과(스위치가 켜져 있으면) 재발급을 미룬 영수증의 결제분을 다시 맞춘다 */
+  async reconcileFlagged(limit = 50): Promise<{ scanned: number }> {
+    let scanned = 0;
+    let after: string | null = null;
+    for (;;) {
+      const rows = await this.flaggedPage(limit, after);
+      scanned += rows.length;
+
+      for (const row of rows) {
+        await this.reconcileCharge(row.chargeId).catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error);
+          this.logger.error(`Hyosung cash receipt reconcile failed: charge=${row.chargeId}, error=${message}`);
+        });
+      }
+
+      if (rows.length < limit) break;
+      after = rows[rows.length - 1].chargeId;
+    }
+
+    return { scanned };
+  }
+
+  private async flaggedPage(limit: number, after: string | null): Promise<Array<{ chargeId: string }>> {
+    const marked = and(
+      eq(cashReceipts.status, 'ISSUED'),
+      sql`${cashReceipts.requestPayload} -> ${CANCEL_MARKER}::text is not null`,
+    );
+    const deferred = and(eq(cashReceipts.status, 'CANCELED'), eq(cashReceipts.attentionReason, REISSUE_PENDING));
+
+    return this.dbService.db
+      .selectDistinct({ chargeId: cashReceipts.chargeId })
+      .from(cashReceipts)
+      .where(
+        and(
+          eq(cashReceipts.provider, 'HYOSUNG_CMS'),
+          issueEnabled() ? or(marked, deferred) : marked,
+          after ? gt(cashReceipts.chargeId, after) : undefined,
+        ),
+      )
+      .orderBy(asc(cashReceipts.chargeId))
+      .limit(limit);
+  }
+
   private async sweepPage(limit: number, after: string | null): Promise<Array<{ id: string }>> {
     return this.dbService.db
       .select({ id: cmsWithdrawals.id })

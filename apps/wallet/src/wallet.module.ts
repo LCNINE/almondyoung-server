@@ -101,6 +101,7 @@ import { OpenVirtualAccountCloseJob } from './jobs/open-virtual-account-close.jo
 import { PointsExpirationJob } from './jobs/points-expiration.job';
 import { RefundResendJob } from './refunds/refund-resend.job';
 import { CashReceiptPendingCancelJob } from './cash-receipts/cash-receipt-pending-cancel.job';
+import { HyosungCashReceiptJob } from './cash-receipts/hyosung/hyosung-cash-receipt.job';
 
 // Webhooks
 import { TossWebhookController } from './webhooks/toss-webhook.controller';
@@ -352,6 +353,7 @@ export { AuthenticatedRequest, WalletAuthGuard } from './wallet-auth.guard';
     PointsExpirationJob,
     RefundResendJob,
     CashReceiptPendingCancelJob,
+    HyosungCashReceiptJob,
   ],
 })
 export class WalletModule {}
