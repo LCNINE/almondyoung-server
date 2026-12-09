@@ -121,7 +121,7 @@ export function useCanvasInteraction({
     )
     observer.observe(canvasAreaRef.current)
     return () => observer.disconnect()
-  }, [])
+  }, [compact])
   useEffect(() => {
     const area = canvasAreaRef.current
     if (!area) return
@@ -139,7 +139,7 @@ export function useCanvasInteraction({
     }
     area.addEventListener("wheel", zoomWheel, { passive: false })
     return () => area.removeEventListener("wheel", zoomWheel)
-  }, [])
+  }, [compact])
 
   useEffect(() => {
     const typing = (target: EventTarget | null) =>
@@ -169,7 +169,7 @@ export function useCanvasInteraction({
     const area = canvasAreaRef.current
     if (!area) return
     area.style.cursor = panning ? "grab" : ""
-  }, [panning])
+  }, [panning, compact])
   useEffect(() => {
     const area = canvasAreaRef.current
     if (!area) return
@@ -204,7 +204,7 @@ export function useCanvasInteraction({
       area.removeEventListener("pointerup", release, { capture: true })
       area.removeEventListener("pointercancel", release, { capture: true })
     }
-  }, [])
+  }, [compact])
 
   useEffect(() => {
     const area = canvasAreaRef.current
