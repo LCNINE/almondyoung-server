@@ -17,13 +17,6 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
   useQuestion,
   useCreateAnswer,
   useUpdateAnswer,
@@ -32,11 +25,7 @@ import {
 import { useOptionalAdminUser } from '@/lib/services/users';
 import { useNotificationEvents } from '@/lib/services/notification';
 import { toast } from 'sonner';
-import {
-  ANSWER_TEMPLATES,
-  defaultTemplateId,
-  renderAnswerTemplate,
-} from '../../answer-templates';
+import { renderAnswerTemplate } from '../../answer-templates';
 import { Can } from '@/components/auth/can';
 import { PermissionReadOnly } from '@/components/auth/permission-read-only';
 
@@ -74,15 +63,8 @@ function AnswerEditor({
   const updateAnswer = useUpdateAnswer(questionId);
   const deleteAnswer = useDeleteAnswer(questionId);
 
-  const initialTemplateId = defaultTemplateId(question.category);
-  const [templateId, setTemplateId] = useState(initialTemplateId);
   const [content, setContent] = useState(
-    question.answer?.content ??
-      renderAnswerTemplate(initialTemplateId, customerName)
-  );
-  // 양식을 바꾸면 쓰던 답변이 지워지므로, 손댄 내용이 있을 때만 한 번 묻는다
-  const [pendingTemplateId, setPendingTemplateId] = useState<string | null>(
-    null
+    question.answer?.content ?? renderAnswerTemplate(customerName)
   );
   const hasAnswer = question.answer !== null;
   const [confirmMailOpen, setConfirmMailOpen] = useState(false);
@@ -95,19 +77,6 @@ function AnswerEditor({
   const { data: adminUser } = useOptionalAdminUser(
     question.answer?.adminUserId
   );
-
-  const applyTemplate = (id: string) => {
-    setTemplateId(id);
-    setContent(renderAnswerTemplate(id, customerName));
-  };
-
-  const handleTemplateChange = (id: string) => {
-    const untouched =
-      !content.trim() ||
-      content === renderAnswerTemplate(templateId, customerName);
-    if (untouched) applyTemplate(id);
-    else setPendingTemplateId(id);
-  };
 
   const handleSubmit = () => {
     if (!content.trim()) {
@@ -160,7 +129,7 @@ function AnswerEditor({
   const handleDelete = async () => {
     try {
       await deleteAnswer.mutateAsync();
-      setContent(renderAnswerTemplate(templateId, customerName));
+      setContent(renderAnswerTemplate(customerName));
       toast.success('답변을 삭제했어요');
     } catch {
       toast.error('답변을 삭제하지 못했어요. 다시 시도해 주세요.');
@@ -185,23 +154,6 @@ function AnswerEditor({
               </p>
             )}
           </div>
-          <Select
-            value={templateId}
-            onValueChange={handleTemplateChange}
-            disabled={isLoading}
-          >
-            <SelectTrigger size="sm" className="w-36">
-              <span className="text-muted-foreground">양식</span>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {ANSWER_TEMPLATES.map((t) => (
-                <SelectItem key={t.id} value={t.id}>
-                  {t.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
         </div>
 
         <Textarea
@@ -275,30 +227,6 @@ function AnswerEditor({
         </AlertDialogContent>
       </AlertDialog>
 
-      <AlertDialog
-        open={pendingTemplateId !== null}
-        onOpenChange={(open) => !open && setPendingTemplateId(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>양식을 바꿀까요?</AlertDialogTitle>
-            <AlertDialogDescription>
-              지금 쓰고 있는 답변이 지워져요.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>그대로 두기</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (pendingTemplateId) applyTemplate(pendingTemplateId);
-                setPendingTemplateId(null);
-              }}
-            >
-              바꾸기
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }
