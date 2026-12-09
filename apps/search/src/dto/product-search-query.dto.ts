@@ -1,4 +1,5 @@
 import { Transform, Type } from 'class-transformer';
+import { parseVisitId } from '../behavior/search-identity';
 import { IsArray, IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
 
 export const SEARCH_SORT_VALUES = ['relevance', 'newest', 'price_asc', 'price_desc', 'review'] as const;
@@ -79,4 +80,11 @@ export class ProductSearchQueryDto {
   @Transform(({ value }) => value !== false && value !== 'false')
   @IsBoolean()
   track?: boolean;
+
+  // 검색 뒤 행동을 한 방문으로 묶는 익명 값(UUID). 형식이 틀리면 400 이 아니라 없는 것으로 친다 —
+  // 옛 스토어프론트는 보내지 않고, 검색은 이 값 없이도 그대로 돼야 한다.
+  @IsOptional()
+  @Transform(({ value }) => parseVisitId(value))
+  @IsString()
+  visitId?: string;
 }

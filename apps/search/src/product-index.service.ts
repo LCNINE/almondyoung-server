@@ -334,6 +334,7 @@ export class ProductIndexService implements OnModuleInit {
       items: found.hits.map((hit) => this.toItem(hit)),
       pagination: pagination(found.total),
       resolution: rescuedBy?.name ?? 'original',
+      dictionaryApplied: this.searchDictionaryService.expand(usedKeyword).length > 1,
       ...(rescuedBy ? { correctedQuery: usedKeyword } : {}),
       // 추측으로 고쳤으면 원래 말이 찾은 건수(대개 0)를 남긴다.
       keywordMatchCount: guessed ? originalTotal : found.total,

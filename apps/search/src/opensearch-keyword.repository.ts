@@ -13,7 +13,7 @@ import {
   ZeroHitKeywordAggRow,
 } from './search-keyword.repository';
 import {
-  CORRECTION_FIELDS_MAPPINGS,
+  QUERY_EVENTS_ADDED_MAPPINGS,
   QUERY_EVENTS_INDEX_MAPPINGS,
   QUERY_EVENTS_INDEX_SETTINGS,
   SearchQueryEventDocument,
@@ -51,6 +51,10 @@ export class OpenSearchKeywordRepository implements SearchKeywordRepository, OnM
       ...(record.correctedQuery !== undefined
         ? { corrected_query: record.correctedQuery, corrected_count: record.correctedCount ?? 0 }
         : {}),
+      ...(record.shownCount !== undefined ? { shown_count: record.shownCount } : {}),
+      ...(record.dictionaryApplied !== undefined ? { dictionary_applied: record.dictionaryApplied } : {}),
+      ...(record.visitId !== undefined ? { visit_id: record.visitId } : {}),
+      ...(record.searchId !== undefined ? { search_id: record.searchId } : {}),
     };
 
     await client.index({
@@ -624,9 +628,9 @@ export class OpenSearchKeywordRepository implements SearchKeywordRepository, OnM
 
     // 기존 인덱스에는 additive PUT 으로 붙인다. 실패해도 기록은 간다 — 동적 매핑이 받는다.
     try {
-      await client.indices.putMapping({ index, body: CORRECTION_FIELDS_MAPPINGS });
+      await client.indices.putMapping({ index, body: QUERY_EVENTS_ADDED_MAPPINGS });
     } catch (error) {
-      this.logger.warn(`putMapping for correction fields failed (non-fatal): ${error.message}`);
+      this.logger.warn(`putMapping for added fields failed (non-fatal): ${error.message}`);
     }
   }
 

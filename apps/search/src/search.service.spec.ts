@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ProductIndexService } from './product-index.service';
 import { SearchKeywordService } from './search-keyword.service';
+import { deriveSearchId } from './behavior/search-identity';
 import { SearchService } from './search.service';
 
 describe('SearchService', () => {
@@ -51,7 +52,10 @@ describe('SearchService', () => {
     );
 
     expect(productIndexService.searchProducts).toHaveBeenCalled();
-    expect(searchKeywordService.recordSearchKeyword).toHaveBeenCalledWith('선크림', 3);
+    expect(searchKeywordService.recordSearchKeyword).toHaveBeenCalledWith('선크림', 3, undefined, {
+      shownCount: 3,
+      dictionaryApplied: false,
+    });
   });
 
   it('does not record keyword when q is empty', async () => {
@@ -70,7 +74,12 @@ describe('SearchService', () => {
 
     await service.searchProducts({ q: '테잎', page: 1, size: 20 } as any);
 
-    expect(searchKeywordService.recordSearchKeyword).toHaveBeenCalledWith('테잎', 0, { query: '테이프', count: 46 });
+    expect(searchKeywordService.recordSearchKeyword).toHaveBeenCalledWith(
+      '테잎',
+      0,
+      { query: '테이프', count: 46 },
+      { shownCount: 3, dictionaryApplied: false },
+    );
   });
 
   it('영타로 찾은 검색은 찾은 건수만 남긴다 — 찾을 줄 아는 말이다', async () => {
@@ -83,7 +92,10 @@ describe('SearchService', () => {
 
     await service.searchProducts({ q: 'xpdlvm', page: 1, size: 20 } as any);
 
-    expect(searchKeywordService.recordSearchKeyword).toHaveBeenCalledWith('xpdlvm', 46);
+    expect(searchKeywordService.recordSearchKeyword).toHaveBeenCalledWith('xpdlvm', 46, undefined, {
+      shownCount: 3,
+      dictionaryApplied: false,
+    });
   });
 
   it('track=false 면 남기지 않는다', async () => {
@@ -138,5 +150,61 @@ describe('SearchService', () => {
   it('키워드가 없으면 연관검색어를 조회하지 않는다', async () => {
     await service.searchProducts({ q: '   ', page: 1, size: 20 } as any);
     expect(searchKeywordService.getRelatedKeywords).not.toHaveBeenCalled();
+  });
+
+  describe('검색 식별값', () => {
+    const VISIT = '3f2b6c1e-8a4d-4e0b-9c57-2d1a0f6b7e90';
+
+    it('방문 값이 있으면 검색 식별값을 돌려주고 기록에 함께 남긴다', async () => {
+      productIndexService.searchProducts.mockResolvedValue({
+        items: [],
+        pagination: { page: 1, size: 20, total: 7, totalPages: 1 },
+        resolution: 'original',
+        keywordMatchCount: 7,
+        dictionaryApplied: true,
+      });
+      const res = await service.searchProducts({ q: ' 테이프 ', page: 1, size: 20, sort: 'relevance', visitId: VISIT });
+      expect(res.searchId).toBe(deriveSearchId(VISIT, '테이프'));
+      expect(searchKeywordService.recordSearchKeyword).toHaveBeenCalledWith(' 테이프 ', 7, undefined, {
+        shownCount: 7,
+        dictionaryApplied: true,
+        visitId: VISIT,
+        searchId: res.searchId,
+      });
+    });
+
+    it('오타를 고쳐 찾으면 result 는 0 이어도 shownCount 는 손님이 본 건수다', async () => {
+      productIndexService.searchProducts.mockResolvedValue({
+        items: [],
+        pagination: { page: 1, size: 20, total: 46, totalPages: 3 },
+        resolution: 'spell',
+        correctedQuery: '테이프',
+        keywordMatchCount: 0,
+        correctedMatchCount: 46,
+      });
+      await service.searchProducts({ q: '테잎', page: 1, size: 20, sort: 'relevance' });
+      expect(searchKeywordService.recordSearchKeyword).toHaveBeenCalledWith(
+        '테잎',
+        0,
+        { query: '테이프', count: 46 },
+        { shownCount: 46, dictionaryApplied: false },
+      );
+    });
+
+    it('방문 값이 없으면 searchId 가 없고 검색은 그대로다', async () => {
+      const res = await service.searchProducts({ q: '테이프', page: 1, size: 20, sort: 'relevance' });
+      expect(res.searchId).toBeUndefined();
+    });
+
+    it('2페이지도 같은 searchId 를 돌려주지만 기록은 남기지 않는다', async () => {
+      const res = await service.searchProducts({ q: '테이프', page: 2, size: 20, sort: 'relevance', visitId: VISIT });
+      expect(res.searchId).toBe(deriveSearchId(VISIT, '테이프'));
+      expect(searchKeywordService.recordSearchKeyword).not.toHaveBeenCalled();
+    });
+
+    it('검색어가 없으면 방문 값이 있어도 searchId 가 없다', async () => {
+      const res = await service.searchProducts({ page: 1, size: 20, sort: 'relevance', visitId: VISIT });
+      expect(res.searchId).toBeUndefined();
+    });
   });
 });

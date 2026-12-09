@@ -652,6 +652,31 @@ describe('ProductIndexService.searchProducts - 확실한 결과', () => {
     expect(JSON.stringify(client.search.mock.calls[0][0].body.query)).toContain('에탄올');
   });
 
+  it('사전에 든 말로 찾으면 dictionaryApplied 가 true 다', async () => {
+    const { service } = await makeService({ search: routedSearch({ confident: () => hits(20) }) });
+
+    const result = await service.searchProducts({ q: '알콜', sort: 'relevance', page: 1, size: 20 } as any);
+
+    expect(result.dictionaryApplied).toBe(true);
+    expect(result.resolution).toBe('original');
+  });
+
+  it('사전에 없는 말이면 dictionaryApplied 가 false 다', async () => {
+    const { service } = await makeService({ search: routedSearch({ confident: () => hits(20) }) });
+
+    const result = await service.searchProducts({ q: '테이프', sort: 'relevance', page: 1, size: 20 } as any);
+
+    expect(result.dictionaryApplied).toBe(false);
+  });
+
+  it('검색어가 없으면 dictionaryApplied 를 넣지 않는다', async () => {
+    const { service } = await makeService({ search: routedSearch({ confident: () => hits(20) }) });
+
+    const result = await service.searchProducts({ sort: 'relevance', page: 1, size: 20 } as any);
+
+    expect(result).not.toHaveProperty('dictionaryApplied');
+  });
+
   it('붙여 쓴 검색어는 띄어 쓴 대안과 함께 찾는다', async () => {
     const { service, client } = await makeService({
       search: routedSearch({ confident: () => hits(20) }),
