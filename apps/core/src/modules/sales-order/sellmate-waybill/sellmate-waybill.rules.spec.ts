@@ -10,6 +10,7 @@ const facts = (): SellmateWaybillFacts => ({
     ['537995363953', 'so-8038'],
     ['537995364999', 'so-other'],
   ]),
+  wmsTrackingNos: new Set(['537995369001']),
 });
 
 describe('judgeSellmateWaybillRows', () => {
@@ -51,6 +52,22 @@ describe('judgeSellmateWaybillRows', () => {
     );
 
     expect(rows.map((r) => r.error)).toEqual([null, 'TRACKING_TAKEN']);
+  });
+
+  it('WMS 운송장에 잡힌 번호는 붙이지 않고 TRACKING_IN_WMS', () => {
+    const { rows, counts } = judgeSellmateWaybillRows(
+      [
+        { line: 2, orderNo: '20261203-8036', carrier: '한진택배', trackingNo: '537995369001' },
+        { line: 3, orderNo: '20261203-8038', carrier: '한진택배', trackingNo: '5379-9536-9001' },
+      ],
+      facts(),
+    );
+
+    expect(rows.map((r) => [r.line, r.verdict, r.error, r.salesOrderId])).toEqual([
+      [2, 'error', 'TRACKING_IN_WMS', 'so-8036'],
+      [3, 'error', 'TRACKING_IN_WMS', 'so-8038'],
+    ]);
+    expect(counts).toMatchObject({ attach: 0, error: 2 });
   });
 
   it('대한통운은 CJ 로 읽는다', () => {

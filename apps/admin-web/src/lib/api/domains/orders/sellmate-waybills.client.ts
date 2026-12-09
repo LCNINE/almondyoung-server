@@ -19,7 +19,8 @@ export type SellmateWaybillErrorCode =
   | 'ORDER_CANCELLED'
   | 'TRACKING_MISSING'
   | 'CARRIER_UNKNOWN'
-  | 'TRACKING_TAKEN';
+  | 'TRACKING_TAKEN'
+  | 'TRACKING_IN_WMS';
 
 export interface SellmateWaybillCounts {
   orders: number;

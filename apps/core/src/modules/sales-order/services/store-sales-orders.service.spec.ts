@@ -2028,6 +2028,7 @@ describe('StoreSalesOrdersService', () => {
         expect.objectContaining({
           shipmentId: null,
           fulfillmentOrderId: 'po-1',
+          source: 'print',
           carrier: 'LOTTE',
           carrierName: '롯데택배',
           trackingNumber: '1234567890',
@@ -2064,6 +2065,10 @@ describe('StoreSalesOrdersService', () => {
           'https://www.hanjin.co.kr/kor/CMS/DeliveryMgr/WaybillResult.do?mCode=MN038&wblnumText2=537995363920',
         ],
         ['로젠택배', '45731120061', 'https://www.ilogen.com/m/personal/trace/45731120061'],
+      ]);
+      expect(result.shipments.map((s) => [s.source, s.shipmentId, s.fulfillmentOrderId])).toEqual([
+        ['sellmate', null, 'smw-1'],
+        ['sellmate', null, 'smw-2'],
       ]);
     });
 
@@ -2232,6 +2237,7 @@ describe('StoreSalesOrdersService', () => {
       expect(result.shipments).toHaveLength(1);
       expect(result.shipments[0]).toMatchObject({
         shipmentId: shipment.id,
+        source: 'wms',
         fulfillmentOrderIds: ['fo-1'],
         trackingNumber: 'NEW-TRACKING',
         status: 'in_transit',
@@ -2419,6 +2425,7 @@ describe('StoreSalesOrdersService', () => {
       expect(result.status).toBe('delivered');
       expect(result.shipments[0]).toMatchObject({
         shipmentId: 'legacy-shipment',
+        source: 'wms',
         fulfillmentOrderId: 'legacy-fo',
         trackingNumber: 'LEGACY-TRACKING',
         lines: [],
