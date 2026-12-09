@@ -114,8 +114,21 @@ export function useAlmondEditor({
   const compact = useCompactLayout(mode)
   const [propSheet, setPropSheet] = useState<PropSheet | null>(null)
   useEffect(() => setPropSheet(null), [selectedId, groupIds.length])
+  // 폰 배치에서 닫은 패널이 PC 배치로 넘어오지 않게 들어가기 전 상태를 기억한다
+  const widePanelOpen = useRef(panelOpen)
+  const wasCompact = useRef(false)
   useEffect(() => {
-    if (compact) setPanelOpen(false)
+    if (compact === wasCompact.current) return
+
+    wasCompact.current = compact
+    if (compact) {
+      widePanelOpen.current = panelOpen
+      setPanelOpen(false)
+
+      return
+    }
+
+    setPanelOpen(widePanelOpen.current)
   }, [compact])
   const [textDialog, setTextDialog] = useState<string | null>(null)
   const [issues, setIssues] = useState<string[]>([])

@@ -539,6 +539,17 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
       patch(editingLayer.id, { text: editing.text })
     setEditing(null)
   }
+  const keepEditRef = useRef(() => {})
+  keepEditRef.current = () => {
+    if (cancelEdit.current || !editingLayer || !editing) return
+
+    if (editing.text !== (editingLayer.text ?? ""))
+      patch(editingLayer.id, { text: editing.text })
+  }
+
+  // 화면 폭이 바뀌어 캔버스가 다시 그려져도 고치던 글자를 버리지 않는다
+  useEffect(() => () => keepEditRef.current(), [])
+
   return (
     <div
       ref={canvasAreaRef}

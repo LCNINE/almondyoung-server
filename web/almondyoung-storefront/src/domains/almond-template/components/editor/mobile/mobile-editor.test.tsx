@@ -102,6 +102,17 @@ it("PC 폭에서는 지금 배치 그대로다", async () => {
   expect(q('button[aria-label="편집 도움말"]')).not.toBeNull()
 })
 
+it("폰 배치였다가 넓어지면 PC 도구 패널이 폰 배치 전 상태로 돌아온다", async () => {
+  await mount(false)
+  expect(state.editor?.panelOpen).toBe(true)
+
+  await mount(true)
+  expect(state.editor?.panelOpen).toBe(false)
+
+  await mount(false)
+  expect(state.editor?.panelOpen).toBe(true)
+})
+
 it("고객 모바일 폭에서는 52px 헤더, 64px 도구 줄, 닫힌 시트로 시작한다", async () => {
   await mount(true)
 

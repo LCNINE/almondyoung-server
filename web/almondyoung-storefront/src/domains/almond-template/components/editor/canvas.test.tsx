@@ -470,3 +470,53 @@ it("핀치가 끝나기 전에 닿은 손가락으로는 연필 선이 시작되
 
   await cleanup()
 })
+
+it("PC 에서 글자를 고치는 중에 캔버스가 바뀌어 사라져도 고친 글자가 남는다", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    }
+  )
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  const design = newDesign("mini")
+  design.front = [rect("t", { type: "text", text: "before", fontSize: 5 })]
+  let current!: ReturnType<typeof useAlmondEditor>
+  const Harness = ({ show }: { show: boolean }) => {
+    const editor = useAlmondEditor({ initialDesign: design, mode: "customer" })
+    current = editor
+
+    return show ? <Canvas editor={editor} /> : null
+  }
+  await act(async () => root.render(<Harness show />))
+  await act(async () => current.setSelectedId("t"))
+  const svg = host.querySelector("svg[role='img']")!
+  await act(async () => {
+    svg.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))
+  })
+  const area = host.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="문구 수정"]'
+  )!
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    "value"
+  )?.set
+  await act(async () => {
+    setter?.call(area, "after")
+    area.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+
+  await act(async () => root.render(<Harness show={false} />))
+
+  expect(current.design.front[0].text).toBe("after")
+
+  await act(async () => root.unmount())
+  host.remove()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
