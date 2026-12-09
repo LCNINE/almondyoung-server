@@ -1,7 +1,20 @@
 import { SubscriptionCancellationService } from './subscription-cancellation.service';
 
 describe('SubscriptionCancellationService.markManualRefundCompleted', () => {
-  function createService(options: { lastPaymentIntentId?: string | null; alreadyRefundedAmount?: number } = {}) {
+  function createService(
+    options: {
+      lastPaymentIntentId?: string | null;
+      alreadyRefundedAmount?: number;
+      pendingRefundAmount?: number;
+      walletRefunds?: Array<{
+        id: string;
+        status: string;
+        amount: number;
+        reasonCode: string | null;
+        execution: string;
+      }>;
+    } = {},
+  ) {
     const contract = {
       id: 'contract-1',
       userId: 'user-1',
@@ -18,10 +31,11 @@ describe('SubscriptionCancellationService.markManualRefundCompleted', () => {
     const cancellationManager = { recordRefundOutcome: jest.fn().mockResolvedValue(undefined) };
     const paymentClientService = {
       getRefundability: jest.fn().mockResolvedValue({
-        pendingRefundAmount: 0,
+        pendingRefundAmount: options.pendingRefundAmount ?? 0,
         alreadyRefundedAmount: options.alreadyRefundedAmount ?? 0,
       }),
       recordSettledManualRefund: jest.fn().mockResolvedValue({ recorded: true }),
+      listWalletRefunds: jest.fn().mockResolvedValue(options.walletRefunds ?? []),
     };
     const service = new SubscriptionCancellationService(
       contractReader as never,
@@ -87,5 +101,50 @@ describe('SubscriptionCancellationService.markManualRefundCompleted', () => {
       expect.objectContaining({ errorCode: 'PG_REFUND_ALREADY_SETTLED' }),
       expect.anything(),
     );
+  });
+
+  it('resumes pending manual refund: 지난번 호출이 wallet 에 남긴 수동 송금 대기 행은 막지 않고 이어서 완료한다', async () => {
+    const { service, cancellationManager, paymentClientService } = createService({
+      pendingRefundAmount: 9900,
+      walletRefunds: [
+        {
+          id: 'r1',
+          status: 'PENDING',
+          amount: 9900,
+          reasonCode: 'MEMBERSHIP_MANUAL_TRANSFER:contract-1',
+          execution: 'MANUAL',
+        },
+      ],
+    });
+
+    await service.markManualRefundCompleted('contract-1', 'admin-1', {});
+
+    expect(paymentClientService.recordSettledManualRefund).toHaveBeenCalledWith('intent-1', 9900, 'contract-1');
+    expect(cancellationManager.recordRefundOutcome).toHaveBeenCalledWith(
+      'contract-1',
+      'user-1',
+      9900,
+      expect.objectContaining({ errorCode: 'MANUAL_TRANSFER_CONFIRMED' }),
+      expect.anything(),
+    );
+  });
+
+  it('다른 확정 대기 환불은 그대로 막는다', async () => {
+    const { service, cancellationManager, paymentClientService } = createService({
+      pendingRefundAmount: 9900,
+      walletRefunds: [
+        {
+          id: 'r1',
+          status: 'PENDING',
+          amount: 9900,
+          reasonCode: 'MEMBERSHIP_MANUAL_TRANSFER:contract-9',
+          execution: 'MANUAL',
+        },
+      ],
+    });
+
+    await expect(service.markManualRefundCompleted('contract-1', 'admin-1', {})).rejects.toThrow('확정 대기');
+    expect(paymentClientService.recordSettledManualRefund).not.toHaveBeenCalled();
+    expect(cancellationManager.recordRefundOutcome).not.toHaveBeenCalled();
   });
 });

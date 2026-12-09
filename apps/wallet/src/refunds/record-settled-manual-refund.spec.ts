@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { RefundsService } from './refunds.service';
 import type { Refund } from '../types';
 
@@ -24,52 +24,52 @@ function makeRefund(overrides: Partial<Refund> = {}): Refund {
     createdAt: new Date('2026-12-09T00:00:00Z'),
     updatedAt: new Date('2026-12-09T00:00:00Z'),
     ...overrides,
-  } as Refund;
+  };
 }
 
-/**
- * 잠금 트랜잭션 안의 두 읽기(결제수단 종류, 같은 표지의 환불)를 흉내 낸다.
- * transaction 은 advisory lock 처럼 한 번에 하나만 들어가게 직렬화한다.
- */
-function makeContext(options: { methodTypes: string[]; stored?: Refund[] }) {
+function uniqueViolation(): Error {
+  return Object.assign(new Error('duplicate key'), { cause: { code: '23505' } });
+}
+
+// stored 는 refunds 테이블, legs 는 환불 가능한 결제분의 결제수단 종류다
+function makeContext(options: { legs: string[]; stored?: Refund[] }) {
   const stored: Refund[] = [...(options.stored ?? [])];
-  const executed: unknown[] = [];
+  const legs = options.legs.map((type, i) => ({ id: `charge-${i + 1}`, paymentMethodId: `pm-${i + 1}`, type }));
 
-  const tx = {
-    execute: jest.fn(async (query: unknown) => {
-      executed.push(query);
-
-      return [];
-    }),
-    select: jest.fn(() => ({
-      from: () => ({
-        innerJoin: () => ({
-          where: () => Promise.resolve(options.methodTypes.map((type) => ({ type }))),
-        }),
-        where: () => ({
-          orderBy: () => Promise.resolve(stored.filter((r) => r.reasonCode === REASON_CODE).map((r) => ({ ...r }))),
-        }),
-      }),
-    })),
-  };
-
-  let queue: Promise<unknown> = Promise.resolve();
   const db = {
     db: {
-      transaction: jest.fn(<T>(fn: (t: typeof tx) => Promise<T>): Promise<T> => {
-        const run = queue.then(() => fn(tx));
-        queue = run.catch(() => undefined);
-
-        return run;
-      }),
+      select: jest.fn(() => ({
+        from: () => ({
+          where: () => ({
+            orderBy: () => Promise.resolve(stored.filter((r) => r.reasonCode === REASON_CODE).map((r) => ({ ...r }))),
+          }),
+        }),
+      })),
     },
   };
+  const chargesService = { findRefundableByIntent: jest.fn().mockResolvedValue(legs) };
+  const paymentMethodsService = {
+    findById: jest.fn(async (id: string) => {
+      const leg = legs.find((l) => l.paymentMethodId === id);
 
-  const service = new RefundsService(db as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+      return leg ? { id, type: leg.type } : null;
+    }),
+  };
+
+  const service = new RefundsService(
+    db as never,
+    chargesService as never,
+    {} as never,
+    paymentMethodsService as never,
+    {} as never,
+    {} as never,
+  );
 
   let seq = 0;
   const createByIntent = jest.spyOn(service, 'createByIntent').mockImplementation(async (intentId, dto) => {
     await new Promise((resolve) => setTimeout(resolve, 5));
+    if (stored.some((r) => r.reasonCode === dto.reasonCode)) throw uniqueViolation();
+
     seq += 1;
     const row = makeRefund({
       id: `refund-new-${seq}`,
@@ -87,17 +87,24 @@ function makeContext(options: { methodTypes: string[]; stored?: Refund[] }) {
   const confirmManual = jest.spyOn(service, 'confirmManual').mockImplementation(async (refundId) => {
     const row = stored.find((r) => r.id === refundId);
     if (!row) throw new Error(`no refund ${refundId}`);
+    if (row.status !== 'PENDING') throw new ConflictException('환불 상태가 변경되었습니다.');
     row.status = 'SUCCEEDED';
 
     return { ...row };
   });
+  jest.spyOn(service, 'findByIdOrThrow').mockImplementation(async (refundId) => {
+    const row = stored.find((r) => r.id === refundId);
+    if (!row) throw new Error(`no refund ${refundId}`);
 
-  return { service, stored, createByIntent, confirmManual, tx, executed };
+    return { ...row };
+  });
+
+  return { service, stored, createByIntent, confirmManual };
 }
 
 describe('RefundsService.recordSettledManualRefund', () => {
   it('CMS intent: creates MANUAL refund and confirms it SUCCEEDED', async () => {
-    const ctx = makeContext({ methodTypes: ['CMS_BATCH'] });
+    const ctx = makeContext({ legs: ['CMS_BATCH'] });
 
     const result = await ctx.service.recordSettledManualRefund(INTENT_ID, {
       amount: 9900,
@@ -117,11 +124,10 @@ describe('RefundsService.recordSettledManualRefund', () => {
     expect(result.recorded).toBe(true);
     expect(result.refunds).toHaveLength(1);
     expect(result.refunds[0].status).toBe('SUCCEEDED');
-    expect(ctx.executed).toHaveLength(1);
   });
 
   it('non-CMS intent: recorded false, no refund row', async () => {
-    const ctx = makeContext({ methodTypes: ['TOSS'] });
+    const ctx = makeContext({ legs: ['TOSS'] });
 
     const result = await ctx.service.recordSettledManualRefund(INTENT_ID, { amount: 9900, reference: CONTRACT_ID });
 
@@ -131,9 +137,20 @@ describe('RefundsService.recordSettledManualRefund', () => {
     expect(ctx.stored).toHaveLength(0);
   });
 
+  it('composite CMS + points intent: refuses and creates nothing', async () => {
+    const ctx = makeContext({ legs: ['CMS_BATCH', 'POINTS'] });
+
+    const call = ctx.service.recordSettledManualRefund(INTENT_ID, { amount: 9900, reference: CONTRACT_ID });
+
+    await expect(call).rejects.toBeInstanceOf(BadRequestException);
+    await expect(call).rejects.toMatchObject({ response: { error: 'MANUAL_TRANSFER_COMPOSITE_NOT_SUPPORTED' } });
+    expect(ctx.createByIntent).not.toHaveBeenCalled();
+    expect(ctx.stored).toHaveLength(0);
+  });
+
   it('resumes pending manual refund', async () => {
     const pending = makeRefund({ id: 'refund-pending', status: 'PENDING', execution: 'MANUAL' });
-    const ctx = makeContext({ methodTypes: ['CMS_BATCH'], stored: [pending] });
+    const ctx = makeContext({ legs: ['CMS_BATCH'], stored: [pending] });
 
     const result = await ctx.service.recordSettledManualRefund(INTENT_ID, { amount: 9900, reference: CONTRACT_ID });
 
@@ -145,7 +162,7 @@ describe('RefundsService.recordSettledManualRefund', () => {
   });
 
   it('second call returns same SUCCEEDED rows, no new row', async () => {
-    const ctx = makeContext({ methodTypes: ['CMS_BATCH'] });
+    const ctx = makeContext({ legs: ['CMS_BATCH'] });
 
     const first = await ctx.service.recordSettledManualRefund(INTENT_ID, { amount: 9900, reference: CONTRACT_ID });
     const second = await ctx.service.recordSettledManualRefund(INTENT_ID, { amount: 9900, reference: CONTRACT_ID });
@@ -156,39 +173,22 @@ describe('RefundsService.recordSettledManualRefund', () => {
     expect(second).toEqual(first);
   });
 
-  it('two concurrent calls create one refund row', async () => {
-    const ctx = makeContext({ methodTypes: ['CMS_BATCH'] });
+  it('two concurrent calls: the second create hits 23505, one refund, both return it', async () => {
+    const ctx = makeContext({ legs: ['CMS_BATCH'] });
 
     const [a, b] = await Promise.all([
       ctx.service.recordSettledManualRefund(INTENT_ID, { amount: 9900, reference: CONTRACT_ID }),
       ctx.service.recordSettledManualRefund(INTENT_ID, { amount: 9900, reference: CONTRACT_ID }),
     ]);
 
-    expect(ctx.createByIntent).toHaveBeenCalledTimes(1);
+    expect(ctx.createByIntent).toHaveBeenCalledTimes(2);
     expect(ctx.stored).toHaveLength(1);
-    expect(a.refunds[0].id).toBe(b.refunds[0].id);
-    expect(b.refunds[0].status).toBe('SUCCEEDED');
+    expect(a.refunds.map((r) => [r.id, r.status])).toEqual([['refund-new-1', 'SUCCEEDED']]);
+    expect(b.refunds.map((r) => [r.id, r.status])).toEqual([['refund-new-1', 'SUCCEEDED']]);
   });
 
-  it('does not confirm AUTO legs returned by createByIntent', async () => {
-    const ctx = makeContext({ methodTypes: ['CMS_BATCH', 'POINTS'] });
-    ctx.createByIntent.mockImplementationOnce(async () => {
-      const cms = makeRefund({ id: 'refund-cms', amount: 9000 });
-      const points = makeRefund({ id: 'refund-points', amount: 900, execution: 'AUTO', status: 'SUCCEEDED' });
-      ctx.stored.push(cms, points);
-
-      return [{ ...cms }, { ...points }];
-    });
-
-    const result = await ctx.service.recordSettledManualRefund(INTENT_ID, { amount: 9900, reference: CONTRACT_ID });
-
-    expect(ctx.confirmManual).toHaveBeenCalledTimes(1);
-    expect(ctx.confirmManual).toHaveBeenCalledWith('refund-cms');
-    expect(result.refunds.map((r) => r.status)).toEqual(['SUCCEEDED', 'SUCCEEDED']);
-  });
-
-  it('propagates createByIntent refusals', async () => {
-    const ctx = makeContext({ methodTypes: ['CMS_BATCH'] });
+  it('propagates createByIntent refusals when no row was created', async () => {
+    const ctx = makeContext({ legs: ['CMS_BATCH'] });
     ctx.createByIntent.mockRejectedValueOnce(new BadRequestException({ error: 'AMBIGUOUS_REFUND_UNRESOLVED' }));
 
     await expect(

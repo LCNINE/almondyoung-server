@@ -162,6 +162,13 @@
       "when": 1796801833941,
       "tag": "20261209073713_hyosung-cash-receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796803758391,
+      "tag": "20261209080918_unique-membership-manual-refund",
+      "breakpoints": true
     }
   ]
 }

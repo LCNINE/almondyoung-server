@@ -12,7 +12,7 @@ import {
 } from './subscription/subscription-cancellation.manager';
 import { CancellationReasonReader } from './subscription/cancellation-reason.reader';
 import { MembershipEventPublisher } from './membership-event.publisher';
-import { PaymentClientService, RefundOutcome } from './billing/payment-client.service';
+import { MANUAL_TRANSFER_REASON_PREFIX, PaymentClientService, RefundOutcome } from './billing/payment-client.service';
 import { InvoiceBillingManager } from './billing/invoice-billing.manager';
 import { PauseReader } from './pause/pause.reader';
 import { PauseManager } from './pause/pause.manager';
@@ -532,9 +532,15 @@ export class SubscriptionCancellationService {
     //    정리한다(409 로 막으면 '미완료' 가 영구히 남는다).
     if (contract.lastPaymentIntentId) {
       const settlement = await this.findWalletRefundSettlement(contract.lastPaymentIntentId);
-      if (settlement.pendingRefundAmount > 0) {
+      // 지난번 이체했어요가 wallet 에 남기고 확정하지 못한 행은 이번 호출이 이어서 확정하므로 막지 않는다
+      const ownPending =
+        settlement.pendingRefundAmount > 0
+          ? await this.findOwnManualTransferPendingAmount(contract.lastPaymentIntentId, contractId)
+          : 0;
+      const blockingPending = settlement.pendingRefundAmount - ownPending;
+      if (blockingPending > 0) {
         throw new ConflictError(
-          `결제관리에 확정 대기 중인 환불(${settlement.pendingRefundAmount.toLocaleString()}원)이 있습니다. ` +
+          `결제관리에 확정 대기 중인 환불(${blockingPending.toLocaleString()}원)이 있습니다. ` +
             `이중 송금을 막기 위해 그 건은 결제관리에서 완료 처리해야 합니다.`,
         );
       }
@@ -599,6 +605,27 @@ export class SubscriptionCancellationService {
 
   async setRefundResolutionSubmitted(contractId: string, adminId: string, submitted: boolean) {
     return this.cancellationManager.setRefundResolutionSubmitted(contractId, adminId, submitted);
+  }
+
+  /** 이 계약의 이체했어요가 wallet 에 남긴 수동 송금 대기 금액. 못 읽으면 0 이라 대기 건이 그대로 막는다 */
+  private async findOwnManualTransferPendingAmount(intentId: string, contractId: string): Promise<number> {
+    const marker = `${MANUAL_TRANSFER_REASON_PREFIX}${contractId}`;
+
+    try {
+      const refunds = await this.paymentClientService.listWalletRefunds(intentId);
+
+      return refunds
+        .filter((r) => r.status === 'PENDING' && r.execution === 'MANUAL' && r.reasonCode === marker)
+        .reduce((sum, r) => sum + r.amount, 0);
+    } catch (err) {
+      this.logger.warn(
+        `환불 목록 조회 실패 — 확정 대기 건을 그대로 막는다 (intentId=${intentId}): ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+
+      return 0;
+    }
   }
 
   /**
