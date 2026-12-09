@@ -35,7 +35,7 @@ describeIfDb('OrderEditOutcomeReader committed result', () => {
     let salesOrderId: string | null = null;
 
     try {
-      await db.transaction(async (tx) => {
+      const createdSalesOrderId = await db.transaction(async (tx) => {
         const trx = tx as unknown as DbTx;
         const seed = await seedSalesOrder(trx, { lines: [] });
         salesOrderId = seed.salesOrderId;
@@ -61,9 +61,10 @@ describeIfDb('OrderEditOutcomeReader committed result', () => {
           responseSnapshot: { kind: 'recipient', amendmentId: amendment.id },
           completedAt: new Date(),
         });
+        return seed.salesOrderId;
       });
 
-      const input = { salesOrderId: salesOrderId as string, kind: 'recipient' as const, idempotencyKey: key };
+      const input = { salesOrderId: createdSalesOrderId, kind: 'recipient' as const, idempotencyKey: key };
       expect(await reader.read(input, { id: actorId, roles: ['master'] })).toEqual({
         state: 'applied',
         amendmentId: expect.any(String),
