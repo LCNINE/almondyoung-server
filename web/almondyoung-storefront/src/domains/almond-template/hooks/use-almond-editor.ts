@@ -444,6 +444,7 @@ export function useAlmondEditor({
       axis
     )
   const images = useImageTools({
+    mode,
     design,
     side,
     layers,

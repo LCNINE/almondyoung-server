@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { useTranslations } from "next-intl"
 import {
   MAX_IMAGE_FILE_BYTES,
   withBackgroundImage,
@@ -9,8 +10,11 @@ import { makeLayer } from "../lib/layer"
 import { removeEdgeBackground } from "../lib/background-removal"
 import { imageBlob } from "../lib/image-ref"
 import { rememberPreview } from "../lib/image-previews"
+import { prepareUpload } from "../lib/image-upload"
+import type { EditorMode } from "./use-template-storage"
 
 type Params = {
+  mode?: EditorMode
   design: Design
   side: "front" | "back"
   layers: Layer[]
@@ -22,6 +26,7 @@ type Params = {
 }
 
 export function useImageTools({
+  mode = "customer",
   design,
   side,
   layers,
@@ -31,6 +36,7 @@ export function useImageTools({
   setSelectedId,
   setMessage,
 }: Params) {
+  const t = useTranslations("almondEditor")
   const [uploadedImages, setUploadedImages] = useState<
     Array<{ image: string; pixelWidth: number; pixelHeight: number }>
   >([])
@@ -64,22 +70,50 @@ export function useImageTools({
     file: File,
     target: "layer" | "background" | "frame" = "layer"
   ) => {
-    if (
-      !file.type.match(/^image\/(png|jpeg|webp)$/) ||
-      file.size > MAX_IMAGE_FILE_BYTES
-    ) {
-      setMessage("PNG/JPG/WebP 4MB 이하 이미지만 사용할 수 있습니다.")
-      return
+    const unreadable = () =>
+      setMessage(
+        "이미지를 읽지 못했습니다. 다른 PNG 또는 JPG 파일을 사용하세요.",
+        { sticky: true }
+      )
+    let bitmap: ImageBitmap
+    let blob: Blob = file
+    let pixelWidth: number
+    let pixelHeight: number
+    if (mode === "customer") {
+      const prepared = await prepareUpload(file)
+      if (!prepared.ok) {
+        if (prepared.reason === "unreadable") unreadable()
+        else setMessage(t(`upload.${prepared.reason}`), { sticky: true })
+
+        return
+      }
+      bitmap = prepared.bitmap
+      blob = prepared.blob
+      pixelWidth = prepared.pixelWidth
+      pixelHeight = prepared.pixelHeight
+    } else {
+      if (
+        !file.type.match(/^image\/(png|jpeg|webp)$/) ||
+        file.size > MAX_IMAGE_FILE_BYTES
+      ) {
+        setMessage("PNG/JPG/WebP 4MB 이하 이미지만 사용할 수 있습니다.")
+        return
+      }
+      try {
+        bitmap = await createImageBitmap(file)
+      } catch {
+        unreadable()
+        return
+      }
+      pixelWidth = bitmap.width
+      pixelHeight = bitmap.height
     }
     try {
-      const bitmap = await createImageBitmap(file)
-      const pixelWidth = bitmap.width,
-        pixelHeight = bitmap.height
       const image = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(String(reader.result))
         reader.onerror = reject
-        reader.readAsDataURL(file)
+        reader.readAsDataURL(blob)
       })
       await rememberPreview(image, bitmap).finally(() => bitmap.close())
       if (target !== "background")
@@ -112,10 +146,8 @@ export function useImageTools({
           "내 라이브러리에 사진을 추가했습니다. 사진을 누르거나 자동담기를 사용하세요."
         )
     } catch {
-      setMessage(
-        "이미지를 읽지 못했습니다. 다른 PNG 또는 JPG 파일을 사용하세요.",
-        { sticky: true }
-      )
+      bitmap.close()
+      unreadable()
     }
   }
   const fillFrames = () => {

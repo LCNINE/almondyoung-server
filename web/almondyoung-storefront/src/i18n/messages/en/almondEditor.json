@@ -30,6 +30,12 @@
     "retry": "Load again"
   },
   "updatedReload": "The site was updated. Please refresh the page and try again.",
+  "upload": {
+    "heic": "This browser can't open HEIC photos. Please convert it to JPG and upload again.",
+    "unsupported": "Only PNG, JPG and WebP photos can be uploaded.",
+    "tooLarge": "The photo is too large to shrink. Please upload a smaller one.",
+    "helpImage": "You can upload PNG, JPG and WebP photos. Large photos are resized automatically."
+  },
   "customer": {
     "noTemplates": "There are no designs for this product yet.",
     "blankStart": "You can start right away on a blank canvas.",

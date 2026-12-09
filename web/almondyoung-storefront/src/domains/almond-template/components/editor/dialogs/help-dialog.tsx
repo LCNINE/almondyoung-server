@@ -259,6 +259,7 @@ export function HelpDialog({ editor }: { editor: AlmondEditor }) {
         ) : tab === "image" ? (
           <>
             <Section title="이미지 해상도">
+              {customer && <p>- {t("upload.helpImage")}</p>}
               <p>
                 - 이 상품({spec.label})은 {spec.minImageDpi}dpi 이상의 고해상도
                 이미지를 권장합니다.

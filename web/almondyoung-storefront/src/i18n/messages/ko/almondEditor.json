@@ -30,6 +30,12 @@
     "retry": "다시 불러오기"
   },
   "updatedReload": "사이트가 업데이트됐어요. 새로고침한 뒤 다시 해 주세요.",
+  "upload": {
+    "heic": "이 브라우저는 HEIC 사진을 열 수 없어요. JPG로 바꿔서 올려 주세요.",
+    "unsupported": "PNG, JPG, WebP 사진만 올릴 수 있어요.",
+    "tooLarge": "사진이 너무 커서 줄이지 못했어요. 더 작은 사진을 올려 주세요.",
+    "helpImage": "PNG, JPG, WebP 사진을 올릴 수 있어요. 큰 사진은 줄여서 올라가요."
+  },
   "customer": {
     "noTemplates": "이 상품에 맞는 시안이 아직 없어요.",
     "blankStart": "빈 캔버스에서 바로 만들 수 있어요.",
