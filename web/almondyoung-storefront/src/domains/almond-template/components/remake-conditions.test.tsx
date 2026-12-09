@@ -44,6 +44,11 @@ const KO_LINES = [
   "- 환불은 재제작이 어렵거나 배송 사고, 출고 지연(5영업일 이상)일 때만 가능합니다.",
 ]
 
+const paragraphs = (html: string) =>
+  Array.from(html.matchAll(/<p[^>]*>(.*?)<\/p>/g), (m) =>
+    m[1].replace(/<[^>]+>/g, "")
+  )
+
 let root: ReturnType<typeof createRoot> | null = null
 let host: HTMLElement | null = null
 
@@ -58,9 +63,8 @@ afterEach(() => {
 describe("remake conditions", () => {
   it("renders all eight condition lines with the original Korean wording", () => {
     const html = renderToStaticMarkup(createElement(RemakeConditions))
-    const text = html.replace(/<[^>]+>/g, "")
 
-    for (const line of KO_LINES) expect(text).toContain(line)
+    expect(paragraphs(html)).toEqual(KO_LINES)
   })
 
   it("keeps the help dialog wording unchanged", () => {
@@ -76,21 +80,24 @@ describe("remake conditions", () => {
         } as unknown as AlmondEditor,
       })
     )
-    const text = html.replace(/<[^>]+>/g, "")
+    const lines = paragraphs(html)
+    const start = lines.indexOf(KO_LINES[0])
 
-    for (const line of KO_LINES) expect(text).toContain(line)
+    expect(start).toBeGreaterThanOrEqual(0)
+    expect(lines.slice(start, start + KO_LINES.length)).toEqual(KO_LINES)
   })
 
   it("shows the conditions after pressing the button next to the agreement", () => {
     host = document.createElement("div")
     document.body.appendChild(host)
     root = createRoot(host)
+    const onAgreeChange = vi.fn()
     act(() =>
       root!.render(
         createElement(CustomOrderNotice, {
           withAgreement: true,
           agreed: false,
-          onAgreeChange: () => {},
+          onAgreeChange,
         })
       )
     )
@@ -103,7 +110,14 @@ describe("remake conditions", () => {
     expect(button).toBeTruthy()
     act(() => button!.click())
 
-    for (const line of KO_LINES) expect(document.body.textContent).toContain(line)
+    const shown = Array.from(document.querySelectorAll("p")).map(
+      (p) => p.textContent
+    )
+    const start = shown.indexOf(KO_LINES[0])
+
+    expect(start).toBeGreaterThanOrEqual(0)
+    expect(shown.slice(start, start + KO_LINES.length)).toEqual(KO_LINES)
+    expect(onAgreeChange).not.toHaveBeenCalled()
   })
 
   it("has no conditions button without the agreement", () => {
