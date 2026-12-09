@@ -25,6 +25,10 @@ export function MoreSheet({
     noticeOpen,
     setNoticeOpen,
   } = editor
+  const run = (action: () => void) => {
+    action()
+    onClose()
+  }
 
   return (
     <BottomSheet
@@ -34,14 +38,14 @@ export function MoreSheet({
       onClose={onClose}
     >
       <div data-testid="more-sheet">
-        <button type="button" onClick={openLoad} className={ROW}>
+        <button type="button" onClick={() => run(openLoad)} className={ROW}>
           {t("load")}
         </button>
-        <button type="button" onClick={save} className={ROW}>
+        <button type="button" onClick={() => run(save)} className={ROW}>
           {t("save")}
         </button>
         {savedId && (
-          <button type="button" onClick={saveAs} className={ROW}>
+          <button type="button" onClick={() => run(saveAs)} className={ROW}>
             {t("saveAs")}
           </button>
         )}
