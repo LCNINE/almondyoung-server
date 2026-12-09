@@ -401,6 +401,84 @@ describe("useTemplateStorage 임시본", () => {
     expect(writeDraft).toHaveBeenCalledTimes(1)
   })
 
+  describe("처음 불러오기 실패", () => {
+    it("시안 본문을 못 불러오면 loadFailed 가 되고 안내는 띄우지 않는다", async () => {
+      vi.mocked(getAlmondTemplate).mockRejectedValueOnce(new Error("network"))
+      await mount({ mode: "customer", templateId: "t1" })
+      await flush()
+
+      expect(storage.loadFailed).toBe(true)
+      expect(setMessage).not.toHaveBeenCalled()
+      expect(readDraft).not.toHaveBeenCalled()
+    })
+
+    it("다시 불러오기가 성공하면 loadFailed 를 내리고 디자인과 임시본 확인이 들어온다", async () => {
+      vi.mocked(getAlmondTemplate).mockRejectedValueOnce(new Error("network"))
+      await mount({ mode: "customer", templateId: "t1" })
+      await flush()
+
+      await act(async () => storage.retryLoad())
+      await flush()
+
+      expect(storage.loadFailed).toBe(false)
+
+      await act(async () => resolveTemplate({ design: template }))
+      await flush()
+
+      expect(history.design).toEqual(template)
+      expect(readDraft).toHaveBeenCalledTimes(1)
+      expect(storage.resumeOffer?.design).toEqual(drafted)
+    })
+
+    it("저장한 디자인이 인증 외 이유로 실패하면 loadFailed 가 된다", async () => {
+      vi.mocked(getMyAlmondSavedDesign).mockRejectedValueOnce(
+        new Error("network")
+      )
+      await mount({ mode: "customer", templateId: "", savedDesignId: "s1" })
+      await flush()
+
+      expect(storage.loadFailed).toBe(true)
+    })
+
+    it("저장한 디자인이 UNAUTHORIZED 면 로그인 흐름으로 넘기고 loadFailed 는 그대로다", async () => {
+      let thrown: unknown = null
+      runAuthed = async (task) => {
+        try {
+          await task()
+        } catch (error) {
+          thrown = error
+        }
+      }
+      vi.mocked(getMyAlmondSavedDesign).mockRejectedValueOnce(
+        new Error("UNAUTHORIZED")
+      )
+      await mount({ mode: "customer", templateId: "", savedDesignId: "s1" })
+      await flush()
+
+      expect((thrown as Error | null)?.message).toBe("UNAUTHORIZED")
+      expect(storage.loadFailed).toBe(false)
+    })
+
+    it("시안 패널에서 고르다 실패하면 지금처럼 안내만 한다", async () => {
+      vi.mocked(readDraft).mockResolvedValue(null)
+      await mount({ mode: "customer", templateId: "" })
+      await flush()
+      vi.mocked(getAlmondTemplate).mockRejectedValueOnce(new Error("network"))
+
+      await act(async () =>
+        storage.loadPublished({
+          id: "t1",
+          productId: PRODUCT,
+          size: SIZE,
+          title: "시안",
+        } as Parameters<typeof storage.loadPublished>[0])
+      )
+
+      expect(setMessage).toHaveBeenCalledWith("공개 시안을 불러오지 못했습니다.")
+      expect(storage.loadFailed).toBe(false)
+    })
+  })
+
   it("디자이너 모드에서는 임시본을 읽지도 쓰지도 않는다", async () => {
     vi.mocked(listAlmondTemplates).mockClear()
     await mount({ mode: "designer", templateId: "" })

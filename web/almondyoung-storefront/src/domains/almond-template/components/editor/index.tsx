@@ -64,6 +64,23 @@ export function AlmondTemplateEditor(props: AlmondEditorProps) {
             <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
               <Canvas editor={editor} />
               <StatusBar editor={editor} />
+              {editor.mode === "customer" && editor.loadFailed && (
+                <div
+                  role="alert"
+                  className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-4 bg-white/85"
+                >
+                  <p className="text-[16px] font-semibold text-[#1a1c20]">
+                    {t("loadFailed.title")}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={editor.retryLoad}
+                    className="rounded-lg bg-[#20232A] px-4 py-2.5 text-[15px] font-semibold text-white"
+                  >
+                    {t("loadFailed.retry")}
+                  </button>
+                </div>
+              )}
             </main>
           </div>
           {message && (

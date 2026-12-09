@@ -24,6 +24,10 @@
     "retry": "다시 시도",
     "close": "닫기"
   },
+  "loadFailed": {
+    "title": "시안을 불러오지 못했어요.",
+    "retry": "다시 불러오기"
+  },
   "updatedReload": "사이트가 업데이트됐어요. 새로고침한 뒤 다시 해 주세요.",
   "customer": {
     "noTemplates": "이 상품에 맞는 시안이 아직 없어요.",

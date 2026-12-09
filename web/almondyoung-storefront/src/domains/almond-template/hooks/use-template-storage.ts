@@ -47,6 +47,7 @@ import { fitTextBoxes } from "../components/graphic"
 import { PRINT_PRODUCTS } from "../lib/catalog"
 import { useLeaveWarning } from "./use-leave-warning"
 import {
+  isUnauthorized,
   reportThumbnailFallback,
   retryTransient,
   withFailureContext,
@@ -125,6 +126,8 @@ export function useTemplateStorage({
   latestChange.current = change
   // 로그인 뒤 저장한 디자인 불러오기가 다시 돌아도, 이미 펼친 임시본을 덮지 않는다
   const draftApplied = useRef(false)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const forRoute = (value: unknown) => {
     const loaded = parseDesign(value)
     if (productId && loaded.productId !== productId)
@@ -175,8 +178,16 @@ export function useTemplateStorage({
 
   useEffect(() => {
     let cancelled = false
+    let failed = false
     const loads: Promise<unknown>[] = []
+    const fail = () => {
+      if (cancelled) return
+
+      failed = true
+      setLoadFailed(true)
+    }
     draftApplied.current = false
+    setLoadFailed(false)
     setDraftReady(false)
     setResumeOffer(null)
     setSaved(
@@ -200,6 +211,11 @@ export function useTemplateStorage({
 
               setDesign(loaded)
               setClean(loaded)
+            } catch (error) {
+              // 인증 실패는 로그인 흐름이 다시 불러오므로 그대로 던진다
+              if (isUnauthorized(error)) throw error
+
+              fail()
             } finally {
               resolve()
             }
@@ -231,16 +247,15 @@ export function useTemplateStorage({
           setDesign(loaded)
           setClean(loaded)
         })
-        .catch(() => {
-          if (!cancelled) setMessage("공개 시안을 불러오지 못했습니다.")
-        })
+        .catch(fail)
       // 시안을 고르지 않았으면 목록만 채우고 디자인은 바꾸지 않으므로 기다리지 않는다
       if (templateId) loads.push(published)
     }
     // 서버에서 불러온 디자인이 임시본을 덮지 않게, 불러오기가 끝난 뒤에 임시본을 본다
     if (mode === "customer")
       void Promise.all(loads).then(async () => {
-        if (cancelled) return
+        // 못 불러왔으면 임시본은 다시 불러오기 뒤에 본다
+        if (cancelled || failed) return
 
         const draft = await readDraft(key)
         if (cancelled) return
@@ -280,7 +295,11 @@ export function useTemplateStorage({
     return () => {
       cancelled = true
     }
-  }, [key])
+  }, [key, loadAttempt])
+  const retryLoad = () => {
+    setLoadFailed(false)
+    setLoadAttempt((attempt) => attempt + 1)
+  }
   useLeaveWarning(dirty)
   useEffect(() => {
     if (!drafting || !dirty) return
@@ -620,5 +639,7 @@ export function useTemplateStorage({
     acceptResume,
     declineResume,
     flushDraft,
+    loadFailed,
+    retryLoad,
   }
 }

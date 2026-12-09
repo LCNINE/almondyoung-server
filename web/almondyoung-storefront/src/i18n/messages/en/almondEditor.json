@@ -24,6 +24,10 @@
     "retry": "Try again",
     "close": "Close"
   },
+  "loadFailed": {
+    "title": "We couldn't load the design.",
+    "retry": "Load again"
+  },
   "updatedReload": "The site was updated. Please refresh the page and try again.",
   "customer": {
     "noTemplates": "There are no designs for this product yet.",
