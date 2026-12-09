@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useTranslations } from "next-intl"
 import type { AlmondEditor } from "../../../hooks/use-almond-editor"
 import { Canvas } from "../canvas"
@@ -28,6 +28,18 @@ export function MobileEditor({ editor }: { editor: AlmondEditor }) {
     hasSelection:
       (!!selected && selected.visible !== false) || group.length > 1,
   })
+  const first = useRef(true)
+
+  useEffect(() => {
+    if (first.current) {
+      first.current = false
+
+      return
+    }
+
+    editor.zoomReset()
+  }, [layout.sheet, moreOpen])
+
   const toolLabel = TOOL_GROUPS.flat().find(([id]) => id === tool)?.[2]
 
   return (

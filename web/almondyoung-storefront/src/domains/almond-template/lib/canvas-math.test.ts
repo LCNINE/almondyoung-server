@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest"
 import type { Layer } from "./document"
 import { mm } from "./layer"
 import {
+  COMPACT_FIT_MARGIN,
+  FIT_MARGIN,
   cropToBox,
+  fitScale,
   gaps,
   currentCrop,
   panCrop,
@@ -354,3 +357,29 @@ it.each(["frame", "rect"] as const)(
     expect(result.imageOffsetY).toBe(0)
   }
 )
+
+describe("fitScale", () => {
+  it("PC 여백은 지금 계산과 같다", () => {
+    expect(
+      fitScale({ width: 800, height: 600 }, { widthMm: 90, heightMm: 50 }, FIT_MARGIN)
+    ).toBeCloseTo(620 / 90)
+  })
+
+  it("좁은 화면은 좌우 여백 없이 폭을 채운다", () => {
+    expect(
+      fitScale({ width: 326, height: 500 }, { widthMm: 90, heightMm: 50 }, COMPACT_FIT_MARGIN)
+    ).toBeCloseTo(326 / 90)
+  })
+
+  it("세로가 더 좁으면 세로에 맞춘다", () => {
+    expect(
+      fitScale({ width: 326, height: 200 }, { widthMm: 50, heightMm: 90 }, COMPACT_FIT_MARGIN)
+    ).toBeCloseTo(184 / 90)
+  })
+
+  it("영역이 없어도 0.01 아래로 가지 않는다", () => {
+    expect(
+      fitScale({ width: 0, height: 0 }, { widthMm: 90, heightMm: 50 }, FIT_MARGIN)
+    ).toBe(0.01)
+  })
+})

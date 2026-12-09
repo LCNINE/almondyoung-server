@@ -318,3 +318,20 @@ export function gaps(a: Box, b: Box): Gap[] {
     })),
   ].filter((gap) => gap.mm > 0)
 }
+
+export const FIT_MARGIN = { x: 180, y: 64 }
+export const COMPACT_FIT_MARGIN = { x: 0, y: 16 }
+
+export function fitScale(
+  area: { width: number; height: number },
+  paper: { widthMm: number; heightMm: number },
+  margin: { x: number; y: number }
+) {
+  return Math.max(
+    0.01,
+    Math.min(
+      (area.width - margin.x) / paper.widthMm,
+      (area.height - margin.y) / paper.heightMm
+    )
+  )
+}

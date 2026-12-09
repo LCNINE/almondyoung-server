@@ -310,6 +310,7 @@ export function useAlmondEditor({
     cropId,
     photoEditId,
     selectedId,
+    compact,
     onPaperClick: (onPaper) => {
       const picked = onPaper && !!sideBackground(design, side).backgroundImage
       setBackgroundSelected(picked)

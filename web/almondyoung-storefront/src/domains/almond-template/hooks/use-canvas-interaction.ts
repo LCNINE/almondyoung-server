@@ -25,6 +25,9 @@ import {
   scaleIntoBox,
   snapBox,
   unionBounds,
+  COMPACT_FIT_MARGIN,
+  FIT_MARGIN,
+  fitScale,
   type Box,
   type Guides,
 } from "../lib/canvas-math"
@@ -43,6 +46,7 @@ type Params = {
   photoEditId: string | null
   cropId: string | null
   selectedId: string | null
+  compact?: boolean
   // 빈 곳을 눌렀다 뗐을 때(끌지 않고). 종이 안이면 true
   onPaperClick?: (onPaper: boolean) => void
 }
@@ -64,6 +68,7 @@ export function useCanvasInteraction({
   cropId,
   photoEditId,
   selectedId,
+  compact,
   onPaperClick,
 }: Params) {
   const [guides, setGuides] = useState<Guides | null>(null)
@@ -671,12 +676,10 @@ export function useCanvasInteraction({
     }
   }, [photoEditId])
 
-  const canvasFit = Math.max(
-    0.01,
-    Math.min(
-      (canvasSize.width - 180) / design.widthMm,
-      (canvasSize.height - 64) / design.heightMm
-    )
+  const canvasFit = fitScale(
+    canvasSize,
+    design,
+    compact ? COMPACT_FIT_MARGIN : FIT_MARGIN
   )
   const handleSize = 9 / (canvasFit * zoom)
   // 캔버스 둘레에 화면 한 장만큼 여백을 둬서 어느 방향으로든 끌어 옮길 수 있게 한다
