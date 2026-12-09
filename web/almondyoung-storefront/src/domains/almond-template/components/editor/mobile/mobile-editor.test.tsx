@@ -316,6 +316,37 @@ it("수정을 누르면 문구 시트가 뜨고 적용하면 글자가 바뀐다
   expect(state.editor?.selected?.text).toBe("bye")
 })
 
+it("되돌리기로 고른 요소가 사라지면 속성 시트도 닫히고 알약이 돌아온다", async () => {
+  await withText()
+  await act(async () => button("selection.color")?.click())
+  const design = state.editor!.design
+  await act(async () => state.editor?.change({ ...design, front: [] }))
+
+  expect(state.editor?.propSheet).toBeNull()
+  expect(q('[data-testid="status-pill"]')).not.toBeNull()
+  await act(async () =>
+    q('[data-testid="mobile-tool-bar"] button[aria-label="업로드"]')?.click()
+  )
+  expect(
+    Array.from(
+      host.querySelectorAll<HTMLElement>('[data-testid="mobile-sheet"]')
+    ).filter((s) => !s.hidden)
+  ).toHaveLength(1)
+})
+
+it("문구 시트가 열린 채 되돌리기로 글자가 바뀌면 입력칸도 따라 바뀐다", async () => {
+  await withText()
+  await act(async () => state.editor?.patch("t1", { text: "first" }))
+  await act(async () => button("selection.edit")?.click())
+  const area = () =>
+    q('textarea[aria-label="textSheet.label"]') as HTMLTextAreaElement
+  expect(area().value).toBe("first")
+
+  await act(async () => state.editor?.undo())
+
+  expect(area().value).toBe("hello")
+})
+
 it("완료를 누르면 선택이 풀리고 도구 줄로 돌아간다", async () => {
   await withText()
   await act(async () => button("selection.done")?.click())

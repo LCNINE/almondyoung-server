@@ -33,6 +33,13 @@ function TextForm({ editor }: { editor: AlmondEditor }) {
   const t = useTranslations("almondEditor.mobile")
   const { selected, patch, setPropSheet } = editor
   const [draft, setDraft] = useState(selected?.text ?? "")
+  const [source, setSource] = useState(selected?.text)
+
+  // 되돌리기·다시하기로 글자가 바뀌면 입력칸도 그 글자로 맞춘다
+  if (selected?.text !== source) {
+    setSource(selected?.text)
+    setDraft(selected?.text ?? "")
+  }
 
   if (!selected) return null
 

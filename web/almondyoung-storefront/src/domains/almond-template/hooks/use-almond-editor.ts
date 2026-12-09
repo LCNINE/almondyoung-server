@@ -165,6 +165,9 @@ export function useAlmondEditor({
   const layers = design[side]
   const selected = layers.find((layer) => layer.id === selectedId)
   const group = layers.filter((layer) => groupIds.includes(layer.id))
+  useEffect(() => {
+    if (!selected) setPropSheet(null)
+  }, [!!selected])
   const moveGroup = (dx: number, dy: number) =>
     change({
       ...design,
@@ -584,7 +587,8 @@ export function useAlmondEditor({
 
   return {
     compact,
-    propSheet,
+    // 되돌리기로 고른 요소가 사라지면 시트만 남지 않게 한다
+    propSheet: selected ? propSheet : null,
     setPropSheet,
     pinnedId,
     setPinnedId,
