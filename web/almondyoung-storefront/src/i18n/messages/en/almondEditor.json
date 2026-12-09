@@ -47,5 +47,8 @@
     "body": "Please try again in a moment.",
     "retry": "Try again",
     "gallery": "Back to designs"
+  },
+  "edgeWarning": {
+    "title": "A white edge may show along the border"
   }
 }

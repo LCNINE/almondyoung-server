@@ -1,11 +1,24 @@
+import { useTranslations } from "next-intl"
 import type { AlmondEditor } from "../../../hooks/use-almond-editor"
+import { issuesDecision } from "./issues-decision"
 
 export function IssuesDialog({ editor }: { editor: AlmondEditor }) {
-  const { issues, setIssues, warnings, openPreview } = editor
-  // 해상도 경고만 남았으면 막지 않고 고객이 고르게 한다 (와우프레스도 막지 않고 책임을 고객에게 둔다)
-  const onlyWarnings =
-    issues.length > 0 && issues.every((issue) => warnings.includes(issue))
-  const blocking = issues.filter((issue) => !warnings.includes(issue))
+  const t = useTranslations("almondEditor")
+  const {
+    issues,
+    setIssues,
+    warnings,
+    edgeWarnings,
+    setEdgeWarnings,
+    openPreview,
+  } = editor
+  // 해상도·흰 띠 경고만 남았으면 막지 않고 고객이 고르게 한다 (와우프레스도 막지 않고 책임을 고객에게 둔다)
+  const { blocking, canProceed } = issuesDecision(
+    issues,
+    warnings,
+    edgeWarnings
+  )
+
   return (
     <div
       role="dialog"
@@ -38,14 +51,33 @@ export function IssuesDialog({ editor }: { editor: AlmondEditor }) {
             </p>
           </div>
         )}
+        {edgeWarnings.length > 0 && (
+          <div
+            className={
+              blocking.length || warnings.length ? "mt-4 border-t pt-4" : ""
+            }
+          >
+            <p className="mb-2 text-sm font-bold text-slate-800">
+              {t("edgeWarning.title")}
+            </p>
+            <ul className="list-disc space-y-2 pl-5 text-sm">
+              {edgeWarnings.map((warning, i) => (
+                <li key={i}>{warning}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="mt-5 flex gap-2">
           <button
             className="flex-1 bg-slate-900 py-2 text-white"
-            onClick={() => setIssues([])}
+            onClick={() => {
+              setIssues([])
+              setEdgeWarnings([])
+            }}
           >
             편집 화면으로 돌아가기
           </button>
-          {onlyWarnings && (
+          {canProceed && (
             <button
               className="flex-1 border border-slate-300 py-2"
               onClick={openPreview}

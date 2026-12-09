@@ -920,6 +920,20 @@ describe("재단 여유 가장자리 검사", () => {
     expect(bleedGaps(design)).toEqual([expect.stringContaining("앞면의 바탕")])
   })
 
+  it("고객용은 레이어 이름 대신 종류 이름과 고객 문장을 쓴다", () => {
+    const design = newDesign("bizcard")
+    design.front = [
+      { ...makeLayer("rect", design), name: "디자이너 이름", x: 0, y: 10 },
+    ]
+
+    expect(bleedGaps(design, { customer: true })).toEqual([
+      "앞면의 도형: 가장자리 끝까지 늘려 주세요. 재단이 밀리면 흰 띠가 보일 수 있어요.",
+    ])
+    expect(bleedGaps(design)).toEqual([
+      expect.stringContaining("앞면의 디자이너 이름"),
+    ])
+  })
+
   it("재단 여유가 없는 종류와 회전한 레이어는 보지 않는다", () => {
     const pet = newDesign("pet")
     pet.front = [{ ...makeLayer("rect", pet), x: 0, y: 0 }]

@@ -6,6 +6,7 @@ import {
   SHAPE_TEXT_TYPES,
   updateLayer,
   newDesign,
+  bleedGaps,
   printIssues,
   printWarnings,
   printsBack,
@@ -455,9 +456,11 @@ export function useAlmondEditor({
   })
   // 막는 문제(빈 문구·안전영역 등)는 고쳐야 넘어가고, 해상도만 낮으면 확인 후 그대로 진행할 수 있다
   const [warnings, setWarnings] = useState<string[]>([])
+  const [edgeWarnings, setEdgeWarnings] = useState<string[]>([])
   const openPreview = () => {
     setIssues([])
     setWarnings([])
+    setEdgeWarnings([])
     setPreviewSide(side)
     setPreview(true)
   }
@@ -465,7 +468,10 @@ export function useAlmondEditor({
     const customer = mode === "customer"
     const found = printIssues(design, { customer })
     const warned = printWarnings(design, { customer })
+    // 흰 띠는 막지 않고 알리기만 한다
+    const edge = bleedGaps(design, { customer })
     setWarnings(warned)
+    setEdgeWarnings(edge)
     if (found.length) {
       setSafetyChecked(true)
 
@@ -473,6 +479,8 @@ export function useAlmondEditor({
     }
 
     if (warned.length) return setIssues(warned)
+
+    if (edge.length) return
     openPreview()
   }
   useEffect(() => {
@@ -619,6 +627,8 @@ export function useAlmondEditor({
     selectedPrintWarning,
     complete,
     warnings,
+    edgeWarnings,
+    setEdgeWarnings,
     openPreview,
     photoEditId,
     setPhotoEditId,

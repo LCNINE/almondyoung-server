@@ -1019,7 +1019,10 @@ export function outsideSafeArea(design: Design, layer: Layer) {
 // 디자이너 게시 검사에서만 쓴다. 글자·QR 은 안전선 검사가 따로 본다. 회전한 레이어는 경계를 어림할 수 없어 보지 않는다
 const EDGE_TOLERANCE_MM = 1
 
-export function bleedGaps(design: Design): string[] {
+export function bleedGaps(
+  design: Design,
+  options?: { customer?: boolean }
+): string[] {
   const bleed = PRINT_SPECS[design.kind].bleedMm
   if (!bleed) return []
 
@@ -1045,10 +1048,13 @@ export function bleedGaps(design: Design): string[] {
         bottom >= design.heightMm - EDGE_TOLERANCE_MM &&
           bottom < design.heightMm + bleed,
       ]
-      if (touches.some(Boolean))
-        gaps.push(
-          `${side}의 ${layer.name}: 가장자리에 닿았는데 재단 여유 ${bleed}mm까지 덮지 않아요. 재단이 밀리면 흰 테두리가 보일 수 있어요.`
-        )
+      if (!touches.some(Boolean)) continue
+
+      gaps.push(
+        options?.customer
+          ? `${side}의 ${issueLabel(layer, options)}: 가장자리 끝까지 늘려 주세요. 재단이 밀리면 흰 띠가 보일 수 있어요.`
+          : `${side}의 ${layer.name}: 가장자리에 닿았는데 재단 여유 ${bleed}mm까지 덮지 않아요. 재단이 밀리면 흰 테두리가 보일 수 있어요.`
+      )
     }
   }
   return gaps
