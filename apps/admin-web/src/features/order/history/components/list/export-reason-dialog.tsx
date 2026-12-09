@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { exportReasonError } from '../../lib/export-reason';
+import { exportReasonError } from '../../utils/export-reason';
 
 interface Props {
   open: boolean;

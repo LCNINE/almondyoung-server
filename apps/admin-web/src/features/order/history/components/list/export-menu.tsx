@@ -4,7 +4,7 @@ import { useState } from 'react';
 import dayjs from 'dayjs';
 import { FileSpreadsheet } from 'lucide-react';
 import { toast } from 'sonner';
-import { ExportReasonDialog } from '@/features/order/direct-ship/components/export-reason-dialog';
+import { ExportReasonDialog } from './export-reason-dialog';
 import type { CreateSalesOrderExport } from '@/lib/api/domains/orders/sales-order-exports.client';
 import { getServerDenyMessage } from '@/lib/api/server-error';
 import {

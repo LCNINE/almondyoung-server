@@ -9,7 +9,6 @@ import {
   useConsolidationBoardCount,
   useOrderStepRemaining,
   useOutboundPreparationCounts,
-  useSupplierQueue,
 } from '@/lib/services/orders';
 import { useCarrierTrackingSummary } from '@/lib/services/orders/carrier-tracking';
 import { useOrderProgressSummary } from '@/lib/services/orders/queries';
@@ -76,23 +75,6 @@ function useOutboundBatchesRemaining(): StepRemainingCount {
   return data ? { count: data.count, unit: '차수' } : null;
 }
 
-// 넘긴 상자는 입점사 차례라 아직 안 넘긴 상자만 센다
-function useDirectShipRemaining(): StepRemainingCount {
-  const { data } = useSupplierQueue({
-    enabled: useAllowed('fulfillment.order.read'),
-    refetchInterval: POLL_MS,
-  });
-
-  if (!data) {
-    return null;
-  }
-
-  return {
-    count: data.reduce((sum, row) => sum + row.pendingShipments, 0),
-    unit: '건',
-  };
-}
-
 // 화면의 두 탭(택배사 확인·주문)에 뜨는 수를 더한다
 function useCarrierCheckRemaining(): StepRemainingCount {
   const allowed = useAllowed('fulfillment.order.read');
@@ -113,7 +95,6 @@ const COUNTERS: Record<OrderStepKey, () => StepRemainingCount> = {
   consolidation: useConsolidationRemaining,
   waybill: useWaybillRemaining,
   outboundBatches: useOutboundBatchesRemaining,
-  directShip: useDirectShipRemaining,
   carrierCheck: useCarrierCheckRemaining,
 };
 

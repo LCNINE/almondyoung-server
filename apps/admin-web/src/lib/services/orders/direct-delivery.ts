@@ -43,7 +43,6 @@ const invalidateFulfillments = (
     [
       orderQueryKeys.fulfillments,
       orderQueryKeys.outboundPreparation,
-      ['direct-ship'] as const,
       ['sales-orders'] as const,
     ].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
   );

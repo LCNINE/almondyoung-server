@@ -29,7 +29,6 @@ export type OrderStepKey =
   | 'consolidation'
   | 'waybill'
   | 'outboundBatches'
-  | 'directShip'
   | 'carrierCheck';
 
 /** 단계 묶음은 `STEP 1. 제목`, 번호 항목은 `1-1. 제목`으로 그린다. */
@@ -249,13 +248,6 @@ const allMenus: MainMenu[] = [
             no: '4-1',
             path: '/order/outbound-batches',
             stepRemaining: 'outboundBatches',
-          },
-          {
-            id: 'direct-ship',
-            title: '직배 발송',
-            no: '4-2',
-            path: '/order/direct-ship',
-            stepRemaining: 'directShip',
           },
           {
             id: 'delivery-check',
