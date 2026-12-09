@@ -11,20 +11,30 @@ import {
 } from "@/lib/api/ugc/almond-saved-designs"
 import type { AlmondSavedDesignSummary } from "@/lib/types/ui/almond-template"
 import { DATE_FORMATS, formatDate } from "@/lib/utils/format-date"
+import { listAlmondTemplates } from "@/lib/api/ugc/almond-templates"
 import { isUnauthorized } from "../hooks/use-auth-retry"
-import { PRINT_PRODUCTS, PRINT_SPECS } from "../lib/catalog"
+import { PRINT_SPECS } from "../lib/catalog"
+import { templateProductOf } from "../lib/template-product"
 import { SavedThumbnail } from "./saved-thumbnail"
 
 export function MyAlmondDesigns() {
   const t = useTranslations("mypage.almondTemplates")
   const [items, setItems] = useState<AlmondSavedDesignSummary[] | null>(null)
+  const [templates, setTemplates] = useState<
+    Awaited<ReturnType<typeof listAlmondTemplates>>
+  >([])
   const [failed, setFailed] = useState(false)
   const [pending, startTransition] = useTransition()
 
   useEffect(() => {
     startTransition(async () => {
       try {
-        setItems(await listMyAlmondSavedDesigns("", ""))
+        const [saved, published] = await Promise.all([
+          listMyAlmondSavedDesigns("", ""),
+          listAlmondTemplates().catch(() => null),
+        ])
+        setTemplates(published ?? [])
+        setItems(saved)
       } catch (error) {
         if (isUnauthorized(error)) throw error
         setFailed(true)
@@ -73,7 +83,7 @@ export function MyAlmondDesigns() {
   return (
     <ul className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2">
       {items.map((item) => {
-        const product = PRINT_PRODUCTS[item.productId]
+        const product = templateProductOf(item.productId, templates)
         return (
           <li
             key={item.id}
