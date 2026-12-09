@@ -819,22 +819,24 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
                         stroke="#ef4444"
                         strokeWidth={2 / scale}
                       />
-                      <text
-                        data-testid={`unsafe-label-${layer.id}`}
-                        x={box.x0}
-                        y={
-                          above
-                            ? box.y0 - labelSize * 0.4
-                            : box.y1 + labelSize * 1.1
-                        }
-                        fontSize={labelSize}
-                        fill="#20232A"
-                        stroke="#ffffff"
-                        strokeWidth={3 / scale}
-                        paintOrder="stroke"
-                      >
-                        {t("unsafeLabel")}
-                      </text>
+                      {editor.mode === "customer" && (
+                        <text
+                          data-testid={`unsafe-label-${layer.id}`}
+                          x={box.x0}
+                          y={
+                            above
+                              ? box.y0 - labelSize * 0.4
+                              : box.y1 + labelSize * 1.1
+                          }
+                          fontSize={labelSize}
+                          fill="#20232A"
+                          stroke="#ffffff"
+                          strokeWidth={3 / scale}
+                          paintOrder="stroke"
+                        >
+                          {t("unsafeLabel")}
+                        </text>
+                      )}
                     </g>
                   )
                 })}
