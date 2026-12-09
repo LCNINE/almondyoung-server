@@ -7,6 +7,11 @@ export interface SearchKeywordRecord {
   /** 오타를 고쳐서 찾았을 때의 그 말과 건수 */
   correctedQuery?: string;
   correctedCount?: number;
+  /** 손님이 본 건수 */
+  shownCount?: number;
+  dictionaryApplied?: boolean;
+  visitId?: string;
+  searchId?: string;
 }
 
 export interface TrendingKeyword {

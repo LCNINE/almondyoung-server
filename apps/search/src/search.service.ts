@@ -5,7 +5,8 @@ import { SuggestKeywordsQueryDto } from './dto/suggest-keywords-query.dto';
 import { SearchSuggestionsResponseDto, TrendingKeywordsResponseDto } from './dto/search-keyword-response.dto';
 import { TrendingKeywordsQueryDto } from './dto/trending-keywords-query.dto';
 import { ProductIndexService } from './product-index.service';
-import { SearchKeywordService } from './search-keyword.service';
+import { deriveSearchId } from './behavior/search-identity';
+import { SearchKeywordService, normalizeKeyword } from './search-keyword.service';
 
 const RELATED_KEYWORDS_SIZE = 10;
 
@@ -19,8 +20,13 @@ export class SearchService {
   ) {}
 
   async searchProducts(query: ProductSearchQueryDto): Promise<ProductSearchResponseDto> {
-    const response = await this.productIndexService.searchProducts(query);
+    const found = await this.productIndexService.searchProducts(query);
     const hasKeyword = Boolean(query.q?.trim());
+    // 페이지·track 과 무관하게 준다 — 2페이지의 누름도 같은 값을 써야 한다.
+    const response =
+      hasKeyword && query.visitId
+        ? { ...found, searchId: deriveSearchId(query.visitId, normalizeKeyword(query.q ?? '')) }
+        : found;
     const isFirstPage = (query.page || 1) === 1;
 
     if (hasKeyword && isFirstPage && query.track !== false) {
@@ -31,9 +37,11 @@ export class SearchService {
         response.resolution === 'spell' && response.correctedQuery
           ? { query: response.correctedQuery, count: response.correctedMatchCount ?? 0 }
           : undefined;
-      const recording = corrected
-        ? this.searchKeywordService.recordSearchKeyword(query.q || '', resultCount, corrected)
-        : this.searchKeywordService.recordSearchKeyword(query.q || '', resultCount);
+      const recording = this.searchKeywordService.recordSearchKeyword(query.q || '', resultCount, corrected, {
+        shownCount: response.pagination.total,
+        dictionaryApplied: response.dictionaryApplied ?? false,
+        ...(query.visitId && response.searchId ? { visitId: query.visitId, searchId: response.searchId } : {}),
+      });
       void recording.catch((error) => {
         this.logger.warn(`Failed to record search keyword: ${error instanceof Error ? error.message : String(error)}`);
       });

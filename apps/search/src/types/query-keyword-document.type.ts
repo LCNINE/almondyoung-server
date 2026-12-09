@@ -15,14 +15,23 @@ export const QUERY_EVENTS_INDEX_MAPPINGS = {
     result_count: { type: 'integer' as const },
     corrected_query: { type: 'keyword' as const },
     corrected_count: { type: 'integer' as const },
+    shown_count: { type: 'integer' as const },
+    dictionary_applied: { type: 'boolean' as const },
+    visit_id: { type: 'keyword' as const },
+    search_id: { type: 'keyword' as const },
   },
 } as const;
 
-// 기존 인덱스에 additive 로 putMapping 하기 위한 필드. 오타를 고쳐서 찾은 검색에만 값이 있다.
-export const CORRECTION_FIELDS_MAPPINGS = {
+// 기존 인덱스에 additive 로 putMapping 하기 위한 필드. 교정 두 칸은 오타를 고쳐서 찾은 검색에만 값이 있고,
+// 나머지 넷은 검색 뒤 행동 분석용이다.
+export const QUERY_EVENTS_ADDED_MAPPINGS = {
   properties: {
     corrected_query: { type: 'keyword' as const },
     corrected_count: { type: 'integer' as const },
+    shown_count: { type: 'integer' as const },
+    dictionary_applied: { type: 'boolean' as const },
+    visit_id: { type: 'keyword' as const },
+    search_id: { type: 'keyword' as const },
   },
 } as const;
 
@@ -36,4 +45,8 @@ export interface SearchQueryEventDocument {
   /** 오타를 고쳐서 찾았을 때의 그 말과 건수 */
   corrected_query?: string;
   corrected_count?: number;
+  shown_count?: number;
+  dictionary_applied?: boolean;
+  visit_id?: string;
+  search_id?: string;
 }

@@ -35,4 +35,8 @@ export class ProductSearchResponseDto {
   keywordMatchCount?: number;
   // 오타 교정으로 찾았을 때 고친 말의 건수.
   correctedMatchCount?: number;
+  // 이 검색을 가리키는 값 — 방문 값과 검색어로 계산한다. 방문 값이 없거나 검색어가 없으면 없다.
+  searchId?: string;
+  // 결과를 찾은 말이 사전으로 풀리는 말이었나. 검색어가 없으면 없다.
+  dictionaryApplied?: boolean;
 }

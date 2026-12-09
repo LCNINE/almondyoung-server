@@ -9,6 +9,13 @@ import {
 import { getBackendBaseUrl } from "@/lib/config/backend"
 import { parseCafe24LegacyUrl } from "@/lib/seo/cafe24-legacy-url"
 import { isJwtExpired } from "@/lib/auth/jwt-expiry"
+import {
+  SEARCH_VISIT_COOKIE,
+  SEARCH_VISIT_HEADER,
+  SEARCH_VISIT_MAX_AGE,
+  isCrawlerUserAgent,
+  resolveSearchVisit,
+} from "@/lib/search-visit"
 
 const MEDUSA_BASE_URL = getBackendBaseUrl("medusa")
 const PUBLISHABLE_API_KEY = process.env.NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY
@@ -43,6 +50,44 @@ function isProtectedPath(pathname: string): boolean {
   if (segments.length < 2) return false
   const afterCountry = "/" + segments.slice(1).join("/")
   return PROTECTED_PATH_PREFIXES.some((p) => afterCountry.startsWith(p))
+}
+
+// 방문 값은 서버만 안다 — 브라우저가 실어 보낸 헤더는 믿지 않고 지운다.
+// 크롤러에겐 값도 쿠키도 주지 않는다(CDN 캐시를 깨지 않는다). 값을 실었으면 돌려준다.
+function carrySearchVisit(
+  request: NextRequest,
+  requestHeaders: Headers,
+  isCrawler: boolean
+): string | null {
+  requestHeaders.delete(SEARCH_VISIT_HEADER)
+  try {
+    if (isCrawler || isCrawlerUserAgent(request.headers.get("user-agent"))) {
+      return null
+    }
+    const visit = resolveSearchVisit(
+      request.cookies.get(SEARCH_VISIT_COOKIE)?.value,
+      () => crypto.randomUUID()
+    )
+    requestHeaders.set(SEARCH_VISIT_HEADER, visit)
+    return visit
+  } catch {
+    // 통계 값 때문에 페이지가 막혀선 안 된다 — 값도 쿠키도 없이 넘긴다.
+    return null
+  }
+}
+
+function rollSearchVisitCookie(response: NextResponse, visit: string) {
+  try {
+    response.cookies.set(SEARCH_VISIT_COOKIE, visit, {
+      maxAge: SEARCH_VISIT_MAX_AGE,
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+    })
+  } catch {
+    // 방문 값 쿠키 실패가 요청을 막지 않는다
+  }
 }
 
 function buildLoginRedirect(request: NextRequest): NextResponse {
@@ -355,11 +400,14 @@ export async function middleware(request: NextRequest) {
       requestHeaders.set("traceparent", `00-${traceId}-${spanId}-00`)
     }
 
+    const searchVisit = carrySearchVisit(request, requestHeaders, isCrawler)
+
     const passthrough = NextResponse.next({
       request: {
         headers: requestHeaders,
       },
     })
+    if (searchVisit) rollSearchVisitCookie(passthrough, searchVisit)
 
     // 크롤러 응답만 CDN 에 맡긴다. 사람 응답은 Set-Cookie 가 실려 있어 캐시하면
     // 한 사람의 _medusa_cache_id 가 전원에게 배포된다 — 건드리지 않는다.
@@ -395,11 +443,14 @@ export async function middleware(request: NextRequest) {
       requestHeaders.set("traceparent", `00-${traceId}-${spanId}-00`)
     }
 
+    const searchVisit = carrySearchVisit(request, requestHeaders, isCrawler)
+
     const nextResponse = NextResponse.next({
       request: {
         headers: requestHeaders,
       },
     })
+    if (searchVisit) rollSearchVisitCookie(nextResponse, searchVisit)
 
     nextResponse.cookies.set("_medusa_cache_id", cacheId, {
       maxAge: 60 * 60 * 24,

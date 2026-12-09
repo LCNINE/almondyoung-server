@@ -36,6 +36,15 @@ export function normalizeKeyword(value: string): string {
 /** 급상승 후보 최소 검색 횟수 — 1~2건짜리 노이즈가 무한 성장률로 상위를 덮는 것을 막는다 */
 const RISING_MIN_COUNT = 3;
 
+/** 검색 뒤 행동 분석용으로 검색 기록에 함께 남기는 값. 계정·연락처는 없다. */
+export type SearchBehaviorFields = {
+  /** 손님이 본 건수 — 오타를 고쳐 찾았으면 고친 말의 건수다 */
+  shownCount: number;
+  dictionaryApplied: boolean;
+  visitId?: string;
+  searchId?: string;
+};
+
 @Injectable()
 export class SearchKeywordService {
   private readonly defaultWindowHours = 24;
@@ -54,6 +63,7 @@ export class SearchKeywordService {
     rawKeyword: string,
     resultCount: number,
     corrected?: { query: string; count: number },
+    behavior?: SearchBehaviorFields,
   ): Promise<void> {
     const keyword = this.normalizeDisplayKeyword(rawKeyword);
 
@@ -71,6 +81,14 @@ export class SearchKeywordService {
       searchedAt: new Date().toISOString(),
       resultCount,
       ...(corrected ? { correctedQuery: corrected.query, correctedCount: corrected.count } : {}),
+      ...(behavior
+        ? {
+            shownCount: behavior.shownCount,
+            dictionaryApplied: behavior.dictionaryApplied,
+            ...(behavior.visitId ? { visitId: behavior.visitId } : {}),
+            ...(behavior.searchId ? { searchId: behavior.searchId } : {}),
+          }
+        : {}),
     });
   }
 

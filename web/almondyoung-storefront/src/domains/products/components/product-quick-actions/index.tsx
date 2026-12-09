@@ -30,6 +30,8 @@ interface ProductQuickActionsProps {
   isWishlisted?: boolean
   countryCode?: string
   onWishlistChange?: (isWishlisted: boolean) => void
+  /** 장바구니 담기가 성공했을 때 */
+  onAddedToCart?: () => void
   isWelcomeMembership?: boolean
   /** 멤버십 전용 구매 상품을 비회원이 보는 중인지 */
   membersOnlyPurchase?: boolean
@@ -55,6 +57,7 @@ export function ProductQuickActions({
   isWishlisted: initialWishlisted = false,
   countryCode = "kr",
   onWishlistChange,
+  onAddedToCart,
   isWelcomeMembership = false,
   membersOnlyPurchase = false,
 }: ProductQuickActionsProps) {
@@ -192,6 +195,7 @@ export function ProductQuickActions({
           },
         ],
       })
+      onAddedToCart?.()
       setIsAddedToCart(true)
       showCartAddedToast({ title: productTitle, thumbnail: productImage })
       // 2초 후 초기화
@@ -221,6 +225,7 @@ export function ProductQuickActions({
         productImage={productImage}
         countryCode={countryCode}
         isWelcomeMembership={isWelcomeMembership}
+        onAdded={onAddedToCart}
       />
       <div className="pointer-events-auto absolute right-2 bottom-2 z-10 flex flex-col items-end gap-1.5">
         {/* 찜하기 버튼 - 모바일에서는 항상 표시, 데스크탑에서는 호버 시 표시 */}

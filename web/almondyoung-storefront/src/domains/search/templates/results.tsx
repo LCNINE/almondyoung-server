@@ -2,6 +2,11 @@
 
 import ProductCard from "@/domains/products/components/product-card"
 import {
+  buildSearchClick,
+  sendSearchClick,
+  type SearchClickKind,
+} from "@/domains/search/utils/search-click"
+import {
   ProductSortTabs,
   type ProductSortTabOption,
 } from "@/components/products/product-sort-tabs"
@@ -67,10 +72,28 @@ export function SearchResults({
     })
   }, [keyword, hasKeyword, pagination.total])
 
+  const sendClick = (
+    product: HttpTypes.StoreProduct,
+    index: number,
+    kind: SearchClickKind
+  ) =>
+    sendSearchClick(
+      buildSearchClick({
+        searchId: searchResult.searchId,
+        handle: product.handle,
+        index,
+        page: currentPage,
+        size: pagination.size,
+        pinnedHandles: searchResult.pinnedHandles,
+        kind,
+      })
+    )
+
   const handleProductSelect = (
     product: HttpTypes.StoreProduct,
     index: number
   ) => {
+    sendClick(product, index, "detail")
     const { cheapestPrice } = getProductPrice({ product })
 
     trackEvent("select_item", {
@@ -211,6 +234,7 @@ export function SearchResults({
               countryCode={countryCode}
               isWishlisted={wishlistIds.includes(product.id ?? "")}
               onClick={() => handleProductSelect(product, index)}
+              onQuickAction={(kind) => sendClick(product, index, kind)}
             />
           ))}
         </div>
