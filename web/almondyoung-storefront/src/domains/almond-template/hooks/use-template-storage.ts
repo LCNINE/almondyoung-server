@@ -247,7 +247,11 @@ export function useTemplateStorage({
         const draft = await readDraft(key)
         if (cancelled) return
 
-        const action = draftAction(draft, resume)
+        // 뒤로 가기로 옛 화면이 복원되면 prop 은 낡을 수 있어 주소의 resume 도 함께 본다
+        const resuming =
+          resume ||
+          new URLSearchParams(window.location.search).get("resume") === "1"
+        const action = draftAction(draft, resuming)
         if (draft && action !== "none") {
           try {
             const restored = forRoute(draft.design)
@@ -278,9 +282,9 @@ export function useTemplateStorage({
 
     return () => clearTimeout(timer)
   }, [design, dirty, drafting, key])
-  const flushDraft = async () => {
+  const flushDraft = async ({ force = false }: { force?: boolean } = {}) => {
     const current = draftState.current
-    if (!current.drafting || !current.dirty) return
+    if (!current.drafting || (!current.dirty && !force)) return
 
     await writeDraft(current.key, latest.current)
   }

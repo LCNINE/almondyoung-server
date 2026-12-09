@@ -13,7 +13,7 @@ type Params = {
   productId: string
   variantId: string
   templateId: string
-  flushDraft: () => Promise<void>
+  flushDraft: (options?: { force?: boolean }) => Promise<void>
   runAuthed: (task: () => Promise<void>, failure: string) => Promise<void>
 }
 
@@ -46,13 +46,16 @@ export function useDesignOrder({
           templateId: templateId || undefined,
         })
         // 돌아왔을 때 같은 임시본을 이어 열도록 지금 기록을 이어 하기 주소로 바꾼다
-        await flushDraft()
+        await flushDraft({ force: true })
+
         const edit = editQuery(window.location.search)
+
         window.history.replaceState(
           window.history.state,
           "",
           `${window.location.pathname}?${edit}&resume=1`
         )
+
         router.push(
           `/${countryCode}/products/${productId}?${variantId ? `v_id=${variantId}&` : ""}almond_design=${id}&almond_size=${stored.widthMm}x${stored.heightMm}&almond_edit=${encodeURIComponent(edit)}`
         )

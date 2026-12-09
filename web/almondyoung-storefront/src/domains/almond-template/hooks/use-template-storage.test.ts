@@ -189,6 +189,21 @@ describe("useTemplateStorage 임시본", () => {
     expect(history.history.at(-1)).toEqual(template)
   })
 
+  it("prop 이 낡아 false 여도 주소에 resume=1 이 있으면 묻지 않고 바꾼다", async () => {
+    window.history.replaceState(null, "", "/?resume=1")
+    try {
+      await mount({ mode: "customer", templateId: "t1", resume: false })
+      await flush()
+      await act(async () => resolveTemplate({ design: template }))
+      await flush()
+
+      expect(change).toHaveBeenCalledWith(drafted)
+      expect(storage.resumeOffer).toBeNull()
+    } finally {
+      window.history.replaceState(null, "", "/")
+    }
+  })
+
   it("다른 상품의 임시본은 지우고 묻지 않는다", async () => {
     vi.mocked(readDraft).mockResolvedValue({
       design: { ...drafted, productId: "other" },
@@ -298,6 +313,20 @@ describe("useTemplateStorage 임시본", () => {
     expect(listAlmondTemplates).toHaveBeenCalledTimes(1)
     expect(readDraft).toHaveBeenCalledTimes(1)
     expect(storage.resumeOffer?.design).toEqual(drafted)
+  })
+
+  it("고친 게 없어도 force 면 바로 쓰고, 아니면 쓰지 않는다", async () => {
+    vi.mocked(readDraft).mockResolvedValue(null)
+    await mount({ mode: "customer", templateId: "" })
+    await flush()
+
+    await act(async () => storage.flushDraft())
+
+    expect(writeDraft).not.toHaveBeenCalled()
+
+    await act(async () => storage.flushDraft({ force: true }))
+
+    expect(writeDraft).toHaveBeenCalledTimes(1)
   })
 
   it("디자이너 모드에서는 임시본을 읽지도 쓰지도 않는다", async () => {
