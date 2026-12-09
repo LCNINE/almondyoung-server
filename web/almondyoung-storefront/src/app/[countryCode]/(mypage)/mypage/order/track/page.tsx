@@ -29,6 +29,9 @@ function toStep(tracking: StoreOrderTrackingResponse | null): number {
       return 2
     case "shipping":
       return tracking.shipments.some((s) => s.trackingEvents.length > 0) ? 4 : 3
+    // 송장은 있으나 배송 상태를 모른다 — 세 번째 칸을 «송장 등록»으로 바꿔 그린다(배송 시작으로 단정하지 않는다)
+    case "unknown":
+      return 3
     case "delivered":
       return 5
     default:
@@ -59,12 +62,14 @@ export default async function OrderTrackPage({ searchParams }: OrderTrackPagePro
   const address = order?.shipping_address
   const shipments = tracking?.shipments ?? []
   const step = toStep(tracking)
+  const unknown = tracking?.status === "unknown"
   const eta = shipments.find((s) => s.eta)?.eta
   const deliveredAt = shipments.find((s) => s.deliveredAt)?.deliveredAt
   const heroDate = (value: string) => formatDate(value, DATE_FORMATS.KO_MONTH_DAY_WEEKDAY)
 
-  const hero =
-    step === 5
+  const hero = unknown
+    ? { title: t("unknownTitle"), description: t("unknownDescription") }
+    : step === 5
       ? { title: deliveredAt ? t("deliveredTitle", { date: heroDate(deliveredAt) }) : t("deliveredTitleNoDate") }
       : step >= 3
         ? {
@@ -117,7 +122,7 @@ export default async function OrderTrackPage({ searchParams }: OrderTrackPagePro
                           current ? "font-bold" : done ? "text-foreground" : "text-muted-foreground"
                         )}
                       >
-                        {t(key)}
+                        {t(unknown && key === "shippingStarted" ? "waybillRegistered" : key)}
                       </span>
                     </div>
                   </li>
@@ -130,7 +135,7 @@ export default async function OrderTrackPage({ searchParams }: OrderTrackPagePro
             <h3 className="mt-2 text-base font-bold">{t("trackingInfo")}</h3>
             {shipments.length > 0 ? (
               shipments.map((shipment) => (
-                <div key={shipment.fulfillmentOrderId} className="border-border rounded-lg border bg-white p-4 text-sm">
+                <div key={shipment.legId ?? shipment.fulfillmentOrderId} className="border-border rounded-lg border bg-white p-4 text-sm">
                   <dl className="space-y-2">
                     <div className="flex justify-between gap-3">
                       <dt className="text-muted-foreground">{t("carrierLabel")}</dt>
@@ -147,6 +152,12 @@ export default async function OrderTrackPage({ searchParams }: OrderTrackPagePro
                           {shipment.trackingNumber}
                           <CopyButton value={shipment.trackingNumber} />
                         </dd>
+                      </div>
+                    )}
+                    {shipment.status === "unknown" && (
+                      <div className="flex justify-between gap-3">
+                        <dt className="text-muted-foreground">{t("statusLabel")}</dt>
+                        <dd>{t("statusUnknown")}</dd>
                       </div>
                     )}
                     {shipment.shippedAt && (

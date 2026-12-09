@@ -14,6 +14,11 @@ export interface StoreTrackingEvent {
 }
 
 export interface StoreShipment {
+  /** 배송 묶음의 유일 키 — 목록 key 로 쓴다. 스토어프론트가 Core 보다 먼저 배포되므로 옛 응답엔 없다 */
+  legId?: string
+  /** sellmate_upload 는 택배사 사건 전까지 status 가 unknown 이다. 옛 응답엔 없다 */
+  source?: "wms" | "legacy" | "print" | "sellmate_upload"
+  /** @deprecated 출고주문이 아닌 묶음(print·sellmate_upload)도 값이 채워진다 — legId 를 쓴다 */
   fulfillmentOrderId: string
   carrier: string
   carrierName: string
@@ -29,7 +34,8 @@ export interface StoreShipment {
 export interface StoreOrderTrackingResponse {
   orderId: string
   channelOrderId: string
-  status: "not_shipped" | "preparing" | "shipping" | "delivered"
+  /** unknown = 송장은 등록됐지만 배송 상태를 확인 중 */
+  status: "not_shipped" | "preparing" | "shipping" | "unknown" | "delivered"
   shipments: StoreShipment[]
 }
 
@@ -47,6 +53,8 @@ export type StoreFulfillmentStatus =
   | "shipping"
   | "delivered"
   | "canceled"
+  // 송장은 등록됐지만 배송 상태 확인 중 — 셀메이트 업로드 송장만 있고 택배사 사건이 없는 주문(배송조회 전체 unknown 과 같은 판정)
+  | "unknown"
 
 export type StoreRefundStatus =
   | "none"

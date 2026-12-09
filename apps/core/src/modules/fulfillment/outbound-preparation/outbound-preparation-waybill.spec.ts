@@ -122,6 +122,7 @@ describe('outbound preparation with WaybillManager', () => {
           useValue: {
             getActiveWaybill: async () => active,
             recipientHashOf: () => 'hash',
+            isSellmateShippedBox: async () => false,
             loadIssueContext: async () => ({ ...shipment, shipmentId, lines: [], entrancePassword: null, orderNos: [] }),
           },
         },

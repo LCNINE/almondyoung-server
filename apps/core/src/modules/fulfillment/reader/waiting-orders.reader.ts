@@ -4,7 +4,7 @@ import { and, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { receivesStock } from '../stock-allocation/allocate';
 import { allocationOrderSql } from '../stock-allocation/allocation-order.sql';
-import { loadSellmateShipmentIds } from '../services/sellmate-handed-over-shipments';
+import { loadNotOursShipmentIds } from '../services/sellmate-handed-over-shipments';
 import { loadSkuStockBudgets } from './sku-stock-budget';
 import { DemandLine, StockBudget, waitingTotal } from './waiting-orders.calc';
 
@@ -36,7 +36,7 @@ export class WaitingOrdersReader {
         trx,
         demand.map((row) => row.lineId),
       );
-      const notOurs = await loadSellmateShipmentIds(trx, [...new Set(demand.map((row) => row.shipmentId))]);
+      const notOurs = await loadNotOursShipmentIds(trx, [...new Set(demand.map((row) => row.shipmentId))]);
       // 확정 예약은 아직 빼지 않은 값이다 — 아래에서 뺀다
       const stock = new Map<string, StockBudget>();
       for (const [skuId, budget] of await loadSkuStockBudgets(trx, warehouseId, skuIds)) {

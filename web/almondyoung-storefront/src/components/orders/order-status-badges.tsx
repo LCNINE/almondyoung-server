@@ -52,6 +52,7 @@ const FULFILLMENT_STATUS_MAP: Record<
   shipping: { label: "배송 중", color: "bg-green-100 text-green-600" },
   delivered: { label: "배송 완료", color: "bg-green-100 text-green-700" },
   canceled: { label: "출고 취소", color: "bg-gray-100 text-gray-400" },
+  unknown: { label: "배송 상태 확인 중", color: "bg-amber-100 text-amber-700" },
 }
 
 // ── Medusa payment_status → i18n 키 매핑 ───────────────────────────────

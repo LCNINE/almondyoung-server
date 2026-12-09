@@ -16,7 +16,7 @@ import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.sch
 import { AuditService } from '../../inventory/shared/services/audit.service';
 import { ConsolidationActor, ConsolidationSourceDto, CreateConsolidationDto } from '../dto/consolidation.dto';
 import { WAYBILL_TERMINAL_STATUSES } from '../waybill/waybill.constants';
-import { loadSellmateShipmentIds } from './sellmate-handed-over-shipments';
+import { loadNotOursShipmentIds } from './sellmate-handed-over-shipments';
 import { linesAreInHouse, supportsInHouse } from './consolidation-eligibility';
 import { canonicalConsolidationRecipient, consolidationCustomerKey } from './consolidation-options';
 import { CONSOLIDATION_RECOVERY_CODE } from './consolidation-recovery';
@@ -294,7 +294,7 @@ export class ConsolidationService {
         const aggregates = await Promise.all(locked.map((aggregate) => this.loadAggregate(aggregate.shipment.id, trx)));
         this.assertExpectedVersions(aggregates, sources);
         // 드레인 중 셀메이트가 내보내는 주문의 상자와 합치면 T 뒤 주문까지 확정이 막힌다(#1412)
-        const sellmate = await loadSellmateShipmentIds(
+        const sellmate = await loadNotOursShipmentIds(
           trx,
           aggregates.map((aggregate) => aggregate.shipment.id),
         );

@@ -659,7 +659,12 @@
         "copy": "복사",
         "copied": "복사됨",
         "openCarrier": "{carrier}에서 배송 조회"
-      }
+      },
+      "waybillRegistered": "송장 등록",
+      "unknownTitle": "송장이 등록됐어요",
+      "unknownDescription": "배송 상태는 확인 중이에요. 택배사에서 배송을 추적해 보세요",
+      "statusUnknown": "배송 상태 확인 중",
+      "statusLabel": "배송 상태"
     },
     "returnRequest": {
       "title": "반품 신청",

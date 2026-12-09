@@ -15,7 +15,7 @@ jest.mock('../services/consolidation-shipment-reads', () => ({
 }));
 // 셀메이트 상자 판정(#1412)은 통합 스펙이 본다 — 여기 select 순서 목에 쿼리를 끼우지 않는다
 jest.mock('../services/sellmate-handed-over-shipments', () => ({
-  loadSellmateShipmentIds: jest.fn(async () => new Set<string>()),
+  loadNotOursShipmentIds: jest.fn(async () => new Set<string>()),
 }));
 // 새 보류 표시는 격리 DB 통합 스펙에서 확인한다
 jest.mock('../stock-hold/held-shipments', () => ({

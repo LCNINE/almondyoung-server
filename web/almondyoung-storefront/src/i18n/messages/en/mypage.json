@@ -659,7 +659,12 @@
         "copy": "Copy",
         "copied": "Copied",
         "openCarrier": "Track on {carrier}"
-      }
+      },
+      "waybillRegistered": "Tracking added",
+      "unknownTitle": "Tracking number added",
+      "unknownDescription": "We're still confirming the delivery status. Please check with the carrier",
+      "statusUnknown": "Checking delivery status",
+      "statusLabel": "Status"
     },
     "returnRequest": {
       "title": "Request a return",

@@ -14,6 +14,7 @@ import {
   StoreOrderAction,
   StoreOrderActionsResponseDto,
   StoreRefundStatus,
+  type StoreFulfillmentStatus,
 } from '../dto/store-order-actions.dto';
 import { PrintOrderReader } from '../../print-order/services/print-order.reader';
 import { isLivePrint } from '../../print-order/services/print-order-board.rules';
@@ -23,6 +24,7 @@ import {
   StoreOrderTrackingResponseDto,
   StoreReturnProgressResponseDto,
   StoreShipmentDto,
+  type StoreOrderTrackingStatus,
 } from '../dto/store-order-tracking.dto';
 import { channelRefundStatus, manualTransferOf, needsTransferCheck } from './channel-refund-status';
 import { WalletRefundClient } from './wallet-refund.client';
@@ -336,11 +338,12 @@ export class StoreSalesOrdersService {
       this.db.db,
       sos.map((so) => so.id),
     );
+    const withLiveUpload = await this.loadLiveSellmateUploadOrderIds(sos.map((so) => so.id));
     return Promise.all(
       sos.map((so) => {
         const phase = phases.get(so.id);
         if (!phase) throw new Error(`Fulfillment phase missing for sales order ${so.id}`);
-        return this.buildActionsView(so, undefined, phase);
+        return this.buildActionsView(so, undefined, phase, withLiveUpload.has(so.id));
       }),
     );
   }
@@ -425,6 +428,8 @@ export class StoreSalesOrdersService {
     overrideRefundStatus?: StoreRefundStatus,
     /** 일괄 조회가 미리 읽어 온 단계. 없으면(단건 경로) 여기서 읽는다 */
     preloadedPhase?: OrderFulfillmentPhase,
+    /** 일괄 조회가 미리 읽어 온 «살아 있는 셀메이트 업로드 송장이 있는가». 없으면 여기서 읽는다 */
+    preloadedHasLiveUpload?: boolean,
   ): Promise<StoreOrderActionsResponseDto> {
     const foRows = await this.loadFoRows(so.id);
     const phaseInput = await this.loadFulfillmentPhaseInput(so.id, foRows);
@@ -600,7 +605,11 @@ export class StoreSalesOrdersService {
       orderId: so.id,
       channelOrderId: so.channelOrderId,
       orderStatus: so.status,
-      fulfillmentStatus,
+      fulfillmentStatus: await this.customerFulfillmentStatus(
+        so,
+        fulfillmentStatus,
+        preloadedHasLiveUpload ?? (await this.loadLiveSellmateUploadOrderIds([so.id])).has(so.id),
+      ),
       printInProduction,
       shipmentProgress,
       refundStatus,
@@ -735,6 +744,35 @@ export class StoreSalesOrdersService {
       printStatuses: prints.map((p) => p.status),
       printInProduction: prints.some((p) => p.vendorInProduction),
     };
+  }
+
+  /**
+   * 고객에게 내는 진행 단계 — 사다리 단계에 «배송 상태 확인 중» 하나만 덧씌운다. 살아 있는 셀메이트 업로드 송장이 있고
+   * 배송조회 전체가 unknown 인 주문만 unknown 이다(배송조회와 같은 판정을 써서 두 화면이 갈리지 않게). 취소가 우선이고,
+   * 업로드 송장이 없는 주문·관리자·통계의 단계는 바꾸지 않는다.
+   */
+  private async customerFulfillmentStatus(
+    so: SalesOrderRow,
+    storePhase: StoreFulfillmentStatus,
+    hasLiveUpload: boolean,
+  ): Promise<StoreFulfillmentStatus> {
+    if (!hasLiveUpload || storePhase === 'canceled' || so.status === 'cancelled') return storePhase;
+    return (await this.buildTrackingView(so)).status === 'unknown' ? 'unknown' : storePhase;
+  }
+
+  // 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드)
+  private async loadLiveSellmateUploadOrderIds(salesOrderIds: string[]): Promise<Set<string>> {
+    if (salesOrderIds.length === 0) return new Set();
+    const rows = await this.db.db
+      .select({ salesOrderId: inventoryTables.sellmateWaybills.salesOrderId })
+      .from(inventoryTables.sellmateWaybills)
+      .where(
+        and(
+          inArray(inventoryTables.sellmateWaybills.salesOrderId, salesOrderIds),
+          isNull(inventoryTables.sellmateWaybills.voidedAt),
+        ),
+      );
+    return new Set(rows.map((row) => row.salesOrderId));
   }
 
   /** 사다리 한 벌이 낸 이 주문의 단계. 방금 읽은 주문이라 맵에 없으면 프로그램 결함이다 — 기본값으로 덮지 않는다 */
@@ -907,10 +945,15 @@ export class StoreSalesOrdersService {
         id: inventoryTables.sellmateWaybills.id,
         carrier: inventoryTables.sellmateWaybills.carrier,
         trackingNo: inventoryTables.sellmateWaybills.trackingNo,
-        createdAt: inventoryTables.sellmateWaybills.createdAt,
       })
       .from(inventoryTables.sellmateWaybills)
-      .where(eq(inventoryTables.sellmateWaybills.salesOrderId, salesOrderId))
+      // 무효가 된 번호는 현재 배송이 아니다 — 정정 이력에만 남는다
+      .where(
+        and(
+          eq(inventoryTables.sellmateWaybills.salesOrderId, salesOrderId),
+          isNull(inventoryTables.sellmateWaybills.voidedAt),
+        ),
+      )
       .orderBy(inventoryTables.sellmateWaybills.createdAt);
     const digits = (no: string) => no.replace(/[\s-]/g, '');
     const knownNos = new Set(known.map((shipment) => digits(shipment.trackingNumber)));
@@ -1066,6 +1109,8 @@ export class StoreSalesOrdersService {
             : [];
 
         return {
+          legId: shipment.id,
+          source: 'wms' as const,
           shipmentId: shipment.id,
           fulfillmentOrderId: fulfillmentOrderIds[0],
           fulfillmentOrderIds,
@@ -1143,6 +1188,8 @@ export class StoreSalesOrdersService {
         .map((event) => ({ status: event.status, location: event.location ?? null, timestamp: event.timestamp }));
       return [
         {
+          legId: shipment.id,
+          source: 'legacy' as const,
           shipmentId: shipment.id,
           fulfillmentOrderId: shipment.openedForFulfillmentOrderId,
           fulfillmentOrderIds: [shipment.openedForFulfillmentOrderId],
@@ -1250,13 +1297,17 @@ function deriveAttemptTrackingStatus(attemptStatus: string, events: Array<{ stat
   return 'pending';
 }
 
-function deriveOverallTrackingStatus(
+export function deriveOverallTrackingStatus(
   shipments: StoreShipmentDto[],
   untrackedPrints = 0,
-): 'not_shipped' | 'preparing' | 'shipping' | 'delivered' {
+): StoreOrderTrackingStatus {
   if (shipments.length === 0) return 'preparing';
-  if (untrackedPrints === 0 && shipments.every((s) => s.status === 'delivered')) return 'delivered';
-  if (shipments.some((s) => ['shipped', 'in_transit', 'shipping', 'delivered'].includes(s.status))) return 'shipping';
+  // 상태를 모르는 송장(택배사 사건 없는 셀메이트 업로드)이 남아 있으면 배송 완료로 단정하지 않는다
+  const unknown = shipments.some((s) => s.status === 'unknown');
+  if (!unknown && untrackedPrints === 0 && shipments.every((s) => s.status === 'delivered')) return 'delivered';
+  if (shipments.some((s) => ['shipped', 'in_transit', 'shipping'].includes(s.status))) return 'shipping';
+  if (unknown) return 'unknown';
+  if (shipments.some((s) => s.status === 'delivered')) return 'shipping';
   return 'preparing';
 }
 
@@ -1277,6 +1328,8 @@ function buildPrintShipments(rows: PrintOrderRow[]): StoreShipmentDto[] {
     const deliveredTimes = group.flatMap((row) => (row.deliveredAt ? [row.deliveredAt.getTime()] : []));
 
     return {
+      legId: `print:${first.id}`,
+      source: 'print' as const,
       shipmentId: null,
       fulfillmentOrderId: first.id,
       fulfillmentOrderIds: group.map((row) => row.id),
@@ -1296,10 +1349,12 @@ function buildPrintShipments(rows: PrintOrderRow[]): StoreShipmentDto[] {
 }
 
 // 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드)
-export function buildSellmateShipments(
-  rows: Array<{ id: string; carrier: string; trackingNo: string; createdAt: Date }>,
-): StoreShipmentDto[] {
+// 셀메이트가 보낸 송장은 택배사 사건이 들어오기 전까지 배송 상태를 모른다 — 올린 시각을 출고 시각으로, 판매주문 상태를
+// 이 송장의 배송 상태로 옮기지 않는다. 출고주문이 아니므로 fulfillmentOrderId 는 옛 소비자의 목록 key 로만 남긴다
+export function buildSellmateShipments(rows: Array<{ id: string; carrier: string; trackingNo: string }>): StoreShipmentDto[] {
   return rows.map((row) => ({
+    legId: row.id,
+    source: 'sellmate_upload' as const,
     shipmentId: null,
     fulfillmentOrderId: row.id,
     fulfillmentOrderIds: [row.id],
@@ -1307,8 +1362,8 @@ export function buildSellmateShipments(
     carrierName: CARRIER_NAMES[row.carrier] ?? row.carrier,
     trackingNumber: row.trackingNo,
     trackingUrl: buildTrackingUrl(row.carrier, row.trackingNo),
-    status: 'shipping',
-    shippedAt: row.createdAt,
+    status: 'unknown',
+    shippedAt: null,
     deliveredAt: null,
     eta: null,
     trackingEvents: [],

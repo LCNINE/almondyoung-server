@@ -888,6 +888,52 @@ describe('StoreSalesOrdersService', () => {
       );
     });
 
+    describe('배송 상태 확인 중(업로드 송장만 있는 주문)', () => {
+      const setup = (sos: ReturnType<typeof makeSo>[], live: string[], trackingStatus: string) => {
+        const ctx = makeBatchContext(sos);
+        const loadLive = jest
+          .spyOn(ctx.service as any, 'loadLiveSellmateUploadOrderIds')
+          .mockResolvedValue(new Set(live));
+        const tracking = jest
+          .spyOn(ctx.service as any, 'buildTrackingView')
+          .mockResolvedValue({ status: trackingStatus, shipments: [] });
+        return { ...ctx, loadLive, tracking };
+      };
+
+      it('살아 있는 업로드 송장이 있고 배송조회 전체가 unknown 인 주문만 unknown, 업로드 여부는 한 번에 읽는다', async () => {
+        const { service, loadLive } = setup(
+          [makeSo({ walletIntentId: null }), makeSo({ id: 'so-002', channelOrderId: 'medusa-order-002', walletIntentId: null })],
+          [SO_ID],
+          'unknown',
+        );
+        const result = await service.getActionsByChannelOrderBatch([CHANNEL_ORDER_ID, 'medusa-order-002'], CUSTOMER_ID);
+        expect(result.map((r) => r.fulfillmentStatus)).toEqual(['unknown', 'preparing']);
+        expect(loadLive).toHaveBeenCalledTimes(1);
+        expect(loadLive).toHaveBeenCalledWith([SO_ID, 'so-002']);
+      });
+
+      it('다른 다리가 실제로 움직이면(배송조회 shipping) 사다리 단계를 그대로 낸다', async () => {
+        const { service } = setup([makeSo({ walletIntentId: null })], [SO_ID], 'shipping');
+        const [result] = await service.getActionsByChannelOrderBatch([CHANNEL_ORDER_ID], CUSTOMER_ID);
+        expect(result.fulfillmentStatus).toBe('preparing');
+      });
+
+      it('출고 취소된 주문은 업로드 송장이 있어도 배송조회를 보지 않는다(취소가 우선)', async () => {
+        const { service, tracking } = setup([makeSo({ walletIntentId: null })], [SO_ID], 'unknown');
+        mockPhase({ storePhase: 'canceled' });
+        const [result] = await service.getActionsByChannelOrderBatch([CHANNEL_ORDER_ID], CUSTOMER_ID);
+        expect(result.fulfillmentStatus).toBe('canceled');
+        expect(tracking).not.toHaveBeenCalled();
+      });
+
+      it('업로드 송장이 없으면 배송조회를 읽지 않는다', async () => {
+        const { service, tracking } = setup([makeSo({ walletIntentId: null })], [], 'unknown');
+        const [result] = await service.getActionsByChannelOrderBatch([CHANNEL_ORDER_ID], CUSTOMER_ID);
+        expect(result.fulfillmentStatus).toBe('preparing');
+        expect(tracking).not.toHaveBeenCalled();
+      });
+    });
+
     it('빈 id 목록이면 DB 조회 없이 빈 배열을 반환한다', async () => {
       const { service, dbMock } = makeBatchContext([]);
       await expect(service.getActionsByChannelOrderBatch([], CUSTOMER_ID)).resolves.toEqual([]);
@@ -2056,7 +2102,12 @@ describe('StoreSalesOrdersService', () => {
 
       const result = await service.getTracking(SO_ID, CUSTOMER_ID);
 
-      expect(result.status).toBe('shipping');
+      // 택배사 사건이 없는 업로드 송장 — 송장은 보이되 배송 상태는 모른다
+      expect(result.status).toBe('unknown');
+      expect(result.shipments.map((s) => [s.legId, s.source, s.status, s.shippedAt])).toEqual([
+        ['smw-1', 'sellmate_upload', 'unknown', null],
+        ['smw-2', 'sellmate_upload', 'unknown', null],
+      ]);
       expect(result.shipments.map((s) => [s.carrierName, s.trackingNumber, s.trackingUrl])).toEqual([
         [
           '한진택배',
@@ -2076,6 +2127,27 @@ describe('StoreSalesOrdersService', () => {
       const result = await service.getTracking(SO_ID, CUSTOMER_ID);
 
       expect(result.shipments.map((s) => s.trackingNumber)).toEqual(['1234567890']);
+    });
+
+    it('배송 완료된 송장이 있어도 상태를 모르는 업로드 송장이 남으면 배송 완료가 아니다', async () => {
+      const service = makeTrackingService(
+        [[makeSo()], [], [sellmateRow()]],
+        [printRow({ status: 'delivered', deliveredAt: new Date('2026-10-15T00:00:00Z') })],
+      );
+
+      expect((await service.getTracking(SO_ID, CUSTOMER_ID)).status).toBe('unknown');
+    });
+
+    it('움직이는 다른 송장이 있으면 업로드 송장이 있어도 배송 중', async () => {
+      const service = makeTrackingService([[makeSo()], [], [sellmateRow()]], [printRow()]);
+
+      const result = await service.getTracking(SO_ID, CUSTOMER_ID);
+
+      expect(result.status).toBe('shipping');
+      expect(result.shipments.map((s) => [s.source, s.legId])).toEqual([
+        ['print', 'print:po-1'],
+        ['sellmate_upload', 'smw-1'],
+      ]);
     });
 
     it('merges print rows sharing a tracking number into one shipment', async () => {

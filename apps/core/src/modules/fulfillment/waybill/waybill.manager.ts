@@ -89,6 +89,7 @@ export class WaybillManager {
               `${WAYBILL.ERROR.STALE_MANIFEST_VERSION}: ${ctx.manifestVersion} != ${opts.expectedManifestVersion}`,
             );
           }
+          await this.assertNotSellmateShipped(trx, shipmentId);
           const active = await this.reader.getActiveWaybill(trx, shipmentId);
           if (active) {
             // 일시적 거절(ERROR-05/06)로 멈춰 선 pending 행은 «새로 만들지 않고 그 행을 재구동»한다(#914).
@@ -167,10 +168,14 @@ export class WaybillManager {
       throw new ConflictError(`${WAYBILL.ERROR.CARRIER_NOT_CONFIGURED}: ${opts.carrier}`);
     }
 
-    const { ctx, active } = await this.dbService.run(async (trx) => ({
-      ctx: await this.reader.loadIssueContext(trx, shipmentId),
-      active: await this.reader.getActiveWaybill(trx, shipmentId),
-    }));
+    const { ctx, active } = await this.dbService.run(async (trx) => {
+      // 셀메이트가 이미 보낸 주문이면 멈춘 행도 다시 한진으로 보내지 않는다. 행은 그대로 두고 운영자가 정리한다
+      await this.assertNotSellmateShipped(trx, shipmentId);
+      return {
+        ctx: await this.reader.loadIssueContext(trx, shipmentId),
+        active: await this.reader.getActiveWaybill(trx, shipmentId),
+      };
+    });
     if (ctx.status !== 'planned') {
       throw new ConflictError(`${WAYBILL.ERROR.NOT_DISPATCHABLE}: shipment ${ctx.status}`);
     }
@@ -367,6 +372,10 @@ export class WaybillManager {
           );
         }
         parseRecipient(ctx.recipientSnapshot); // WAYBILL_RECIPIENT_INCOMPLETE 던짐(반환값은 사용하지 않음)
+        await this.assertNotSellmateShipped(trx, shipmentId);
+        if (await this.reader.isSellmateTrackingNo(trx, trackingNo)) {
+          throw new ConflictError(`${WAYBILL.ERROR.TRACKING_EXISTS}: ${trackingNo}`);
+        }
         if (await this.reader.getActiveWaybill(trx, shipmentId)) {
           throw new ConflictError(`${WAYBILL.ERROR.ACTIVE_EXISTS}: ${shipmentId}`);
         }
@@ -576,6 +585,13 @@ export class WaybillManager {
   // 플랜 3(dispatch) 진입점: 활성 waybill 이 있고 registered/used 이며 carrier+trackingNo 가 채워져 있고
   // 현재 shipment 의 manifestVersion/recipientHash 와 일치해야 통과. externalServiceId 요구는 의도적으로 없음
   // (한진에는 그런 provider service id 개념이 없다 — carrier/manual 두 source 모두 동일 기준으로 통일, §9.1).
+  // 공유 잠금을 쥔 채 판정한다 — 셀메이트 송장 적용(배타)이 이 판정과 그 뒤 insert 사이에 끼어들지 못한다
+  private async assertNotSellmateShipped(trx: DbTx, shipmentId: string): Promise<void> {
+    if (await this.reader.isSellmateShippedBox(trx, shipmentId)) {
+      throw new ConflictError(`${WAYBILL.ERROR.EXTERNAL_SHIPPED}: ${shipmentId}`);
+    }
+  }
+
   async assertDispatchable(shipmentId: string, tx?: DbTx): Promise<WaybillRow> {
     return this.dbService.run(async (trx) => {
       const [shipment] = await trx
