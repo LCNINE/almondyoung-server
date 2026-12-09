@@ -149,6 +149,7 @@ async function capture(browser, width) {
   const consoleErrors = [];
   let forbiddenWrites = 0;
   const forbiddenWritePaths = [];
+  const readOnlySearches = [];
 
   try {
     page.on('pageerror', (error) =>
@@ -196,7 +197,10 @@ async function capture(browser, width) {
           body: '{}',
         });
       }
-      if (request.method() !== 'GET') {
+      const readOnlySearch =
+        request.method() === 'POST' &&
+        url.pathname === '/api/proxy/api/sales-orders/search';
+      if (request.method() !== 'GET' && !readOnlySearch) {
         forbiddenWrites += 1;
         forbiddenWritePaths.push(
           `${request.method()} ${url.pathname.slice(0, 160)}`
@@ -237,6 +241,24 @@ async function capture(browser, width) {
             limit: 20,
             totalPages: 1,
           });
+        case '/api/proxy/api/sales-orders/search': {
+          const body = request.postDataJSON();
+          const expected =
+            (body.keyword === 'MOCK-1001' && body.keywordType === 'all') ||
+            (body.keyword === 'SIMPLE-TRACK-1' &&
+              body.keywordType === 'trackingNo');
+          if (!readOnlySearch || !expected) {
+            unexpected.push('invalid read-only order search');
+          }
+          readOnlySearches.push(body.keywordType);
+          return json({
+            data: [order],
+            total: 1,
+            page: 1,
+            limit: 20,
+            totalPages: 1,
+          });
+        }
         case '/api/proxy/api/sales-orders/stats':
           return json({
             todayCount: 0,
@@ -301,6 +323,18 @@ async function capture(browser, width) {
     await page.getByRole('textbox', { name: '검색어' }).fill('MOCK-1001');
     await page.getByRole('button', { name: '찾기' }).click();
     await page.getByText('검색 결과 1건').waitFor({ timeout: 30_000 });
+    await page
+      .getByRole('combobox', { name: '찾을 기준' })
+      .selectOption('trackingNo');
+    await page.getByRole('textbox', { name: '검색어' }).fill('SIMPLE-TRACK-1');
+    await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url().endsWith('/sales-orders/search') &&
+          response.request().postDataJSON()?.keyword === 'SIMPLE-TRACK-1'
+      ),
+      page.getByRole('button', { name: '찾기' }).click(),
+    ]);
 
     const metrics = await page.evaluate((sentinel) => {
       const search = document.querySelector('[aria-label="주문 검색과 결과"]');
@@ -349,6 +383,7 @@ async function capture(browser, width) {
       consoleErrors: blockingConsoleErrors,
       forbiddenWrites,
       forbiddenWritePaths,
+      readOnlySearches,
     };
     fs.writeFileSync(
       path.join(output, `cs-${width}.json`),
@@ -374,7 +409,9 @@ async function capture(browser, width) {
       metrics.cancelPreviewVisible !== granted ||
       unexpected.length > 0 ||
       blockingConsoleErrors.length > 0 ||
-      forbiddenWrites > 0
+      forbiddenWrites > 0 ||
+      readOnlySearches.join(',') !== 'all,trackingNo' ||
+      page.url().includes('SIMPLE-TRACK-1')
     ) {
       throw new Error(`synthetic CS visual check failed at ${width}px`);
     }
