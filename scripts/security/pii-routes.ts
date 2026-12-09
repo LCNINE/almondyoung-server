@@ -15,6 +15,7 @@ export const PII_ROUTES: readonly string[] = [
   'core GET /admin/print-orders/by-design/:almondDesignId',
   'core GET /admin/print-orders/by-line/:lineId',
   'core GET /admin/print-orders/:id/customer-file',
+  'core GET /carrier-tracking/attention',
   'core GET /cs-cases',
   'core GET /cs-cases/:id',
   'core GET /delivery-messages',
@@ -141,6 +142,7 @@ export const PII_REVEAL_ROUTES: readonly string[] = [
  * 전부 원문이 간다. admin-web 화면표의 `recipientCoversAll` 이 이것으로 검사된다. 선언과 양쪽으로 맞아야 한다.
  */
 export const PII_RECIPIENT_ROUTES: readonly string[] = [
+  'core GET /carrier-tracking/attention',
   'core GET /delivery-messages',
   'core GET /direct-delivery/shipments/:id',
   'core GET /direct-ship/handoffs/:handoffId/sheet',

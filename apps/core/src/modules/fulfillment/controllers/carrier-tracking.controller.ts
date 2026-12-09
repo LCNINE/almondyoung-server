@@ -12,7 +12,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ApiHeader, ApiOkResponse, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { RequirePermission, User } from '@app/authorization';
+import { OPEN_WITH_RECIPIENT, PiiResponse, RequirePermission, User } from '@app/authorization';
 import { CarrierTrackingService } from '../carrier-tracking/carrier-tracking.service';
 import {
   CarrierTrackingAttentionDto,
@@ -39,6 +39,17 @@ export class CarrierTrackingController {
     return this.service.summary();
   }
 
+  @PiiResponse({
+    fields: {
+      'items[].box.ordererName': 'name',
+      'items[].box.recipientName': 'name',
+    },
+    subjects: [{ path: 'items[].shipmentId', type: 'shipment' }],
+    rawWithByField: {
+      'items[].box.ordererName': OPEN_WITH_RECIPIENT,
+      'items[].box.recipientName': OPEN_WITH_RECIPIENT,
+    },
+  })
   @RequirePermission('fulfillment.order.read')
   @Get('attention')
   @ApiOperation({ summary: '택배사 확인이 필요한 송장 목록' })

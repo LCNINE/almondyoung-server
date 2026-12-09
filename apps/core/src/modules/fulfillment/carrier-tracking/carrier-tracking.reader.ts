@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DbService, InjectTypedDb } from '@app/db';
-import { and, asc, desc, eq, inArray, isNotNull, SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, sql, SQL } from 'drizzle-orm';
 import { wmsSchema, wmsTables, type DbTx } from '../../inventory/schema/inventory.schema';
 import type { CarrierCode } from '../waybill/carrier/carrier-gateway.interface';
 import { CarrierTrackingChecker } from './carrier-tracking.checker';
@@ -26,6 +26,14 @@ export type TrackedAttempt = {
   check: TrackingCheckFacts | null;
   confirmation: TrackingConfirmationFacts | null;
   judgement: TrackingJudgement;
+};
+
+export type TrackedBox = {
+  orderDate: Date;
+  salesChannel: string;
+  ordererName: string | null;
+  recipientName: string | null;
+  products: { name: string; option: string; quantity: number }[];
 };
 
 export type TrackingPolling = {
@@ -140,6 +148,70 @@ export class CarrierTrackingReader {
           },
         ]);
       }
+      return out;
+    }, tx);
+  }
+
+  /** 상자마다 주문일자·판매처·주문자/수령자와 든 상품. 합포장이면 가장 이른 주문일자와 첫 주문의 이름을 쓴다. */
+  async boxesOf(shipmentIds: string[], tx?: DbTx): Promise<Map<string, TrackedBox>> {
+    if (shipmentIds.length === 0) {
+      return new Map();
+    }
+
+    const so = wmsTables.salesOrders;
+    const line = wmsTables.shipmentLines;
+    const shipment = wmsTables.shipments;
+
+    return this.dbService.run(async (trx) => {
+      const rows = await trx
+        .select({
+          shipmentId: line.shipmentId,
+          orderDate: so.orderDate,
+          salesChannel: so.salesChannel,
+          ordererName: so.customerName,
+          recipientName: sql<
+            string | null
+          >`COALESCE(NULLIF(${shipment.recipientSnapshot}->>'recipientName', ''), ${so.shippingAddress}->>'recipientName')`,
+          productName: wmsTables.salesOrderLines.productName,
+          skuName: wmsTables.skus.name,
+          quantity: line.qty,
+        })
+        .from(line)
+        .innerJoin(shipment, eq(shipment.id, line.shipmentId))
+        .innerJoin(wmsTables.fulfillmentOrderItems, eq(wmsTables.fulfillmentOrderItems.id, line.fulfillmentOrderItemId))
+        .innerJoin(
+          wmsTables.fulfillmentOrders,
+          eq(wmsTables.fulfillmentOrders.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId),
+        )
+        .innerJoin(so, eq(so.id, wmsTables.fulfillmentOrders.salesOrderId))
+        .innerJoin(wmsTables.skus, eq(wmsTables.skus.id, line.skuId))
+        .leftJoin(
+          wmsTables.salesOrderLines,
+          sql`${wmsTables.salesOrderLines.id}::text = ${wmsTables.fulfillmentOrderItems.salesOrderLineId}`,
+        )
+        .where(inArray(line.shipmentId, shipmentIds))
+        .orderBy(asc(so.orderDate), asc(so.id), asc(line.id));
+
+      const out = new Map<string, TrackedBox>();
+
+      for (const row of rows) {
+        const box = out.get(row.shipmentId) ?? {
+          orderDate: row.orderDate,
+          salesChannel: row.salesChannel,
+          ordererName: row.ordererName,
+          recipientName: row.recipientName,
+          products: [],
+        };
+
+        box.products.push({
+          name: row.productName ?? row.skuName,
+          option: row.skuName,
+          quantity: row.quantity,
+        });
+
+        out.set(row.shipmentId, box);
+      }
+
       return out;
     }, tx);
   }

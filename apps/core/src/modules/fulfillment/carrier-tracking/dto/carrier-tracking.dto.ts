@@ -50,6 +50,25 @@ export class CarrierTrackingItemDto {
   confirmations!: CarrierTrackingConfirmationDto[];
 }
 
+export class CarrierTrackingProductDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({ description: 'SKU 이름' }) option!: string;
+  @ApiProperty() quantity!: number;
+}
+
+export class CarrierTrackingBoxDto {
+  @ApiProperty({ description: '상자에 든 주문 중 가장 이른 주문일자' }) orderDate!: string;
+  @ApiProperty() salesChannel!: string;
+  @ApiProperty({ nullable: true, type: String }) ordererName!: string | null;
+  @ApiProperty({ nullable: true, type: String }) recipientName!: string | null;
+  @ApiProperty({ type: [CarrierTrackingProductDto] }) products!: CarrierTrackingProductDto[];
+}
+
+export class CarrierTrackingAttentionItemDto extends CarrierTrackingItemDto {
+  @ApiProperty({ nullable: true, type: CarrierTrackingBoxDto, description: '상자 줄이 없으면 null' })
+  box!: CarrierTrackingBoxDto | null;
+}
+
 export class CarrierTrackingPollingDto {
   @ApiProperty({ nullable: true, type: String }) lastAnsweredAt!: string | null;
   @ApiProperty({ description: '물어야 할 송장이 있는데 택배사가 답하지 않고 있다' }) failing!: boolean;
@@ -62,8 +81,11 @@ export class CarrierTrackingSummaryDto {
 
 export class CarrierTrackingAttentionDto extends CarrierTrackingSummaryDto {
   @ApiProperty({ description: '확인 기록으로 내려 둔 송장 수' }) waiting!: number;
-  @ApiProperty({ type: [CarrierTrackingItemDto], description: '확인할 것부터, 내려 둔 것이 뒤. 끝남은 싣지 않는다' })
-  items!: CarrierTrackingItemDto[];
+  @ApiProperty({
+    type: [CarrierTrackingAttentionItemDto],
+    description: '확인할 것부터, 내려 둔 것이 뒤. 끝남은 싣지 않는다',
+  })
+  items!: CarrierTrackingAttentionItemDto[];
 }
 
 export class CarrierTrackingShipmentDto {
