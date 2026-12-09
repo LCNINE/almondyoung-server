@@ -16,7 +16,7 @@ export function LoadFailed({ editor }: { editor: AlmondEditor }) {
       <button
         type="button"
         onClick={editor.retryLoad}
-        className="bg-ink rounded-lg px-4 py-2.5 text-[15px] font-semibold text-white"
+        className={`bg-ink rounded-lg px-4 py-2.5 text-[15px] font-semibold text-white ${editor.compact ? "min-h-11" : ""}`}
       >
         {t("loadFailed.retry")}
       </button>

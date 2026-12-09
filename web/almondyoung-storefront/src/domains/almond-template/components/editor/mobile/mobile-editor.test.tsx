@@ -189,6 +189,30 @@ it("불러오기에 실패하면 안내가 헤더 아래 도구 줄까지 덮는
   ).toBe(false)
 })
 
+it("폰의 알약 버튼과 다시 불러오기 버튼은 손가락 크기 44px 이상이다", async () => {
+  state.loadFailed = true
+  state.compact = true
+  await act(async () =>
+    root.render(<AlmondTemplateEditor initialDesign={newDesign("card")} />)
+  )
+  await act(async () => state.editor?.setZoom(2))
+
+  host
+    .querySelectorAll<HTMLElement>('[data-testid="status-pill"] button')
+    .forEach((b) => expect(b.className).toContain("h-11"))
+  expect(q('[role="alert"] button')?.className).toContain("min-h-11")
+})
+
+it("PC 다시 불러오기 버튼은 그대로다", async () => {
+  state.loadFailed = true
+  state.compact = false
+  await act(async () =>
+    root.render(<AlmondTemplateEditor initialDesign={newDesign("mini")} />)
+  )
+
+  expect(q('[role="alert"] button')?.className).not.toContain("min-h-11")
+})
+
 it("더보기를 누르면 시트가 열리고 도구를 고르면 닫힌다", async () => {
   await mount(true)
   const sheet = () => q('[data-testid="more-sheet"]')?.closest("section")

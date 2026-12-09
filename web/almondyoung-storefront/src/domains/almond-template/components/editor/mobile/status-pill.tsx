@@ -1,7 +1,7 @@
 import { useTranslations } from "next-intl"
 import type { AlmondEditor } from "../../../hooks/use-almond-editor"
 
-const SEGMENT = "h-9 rounded-full px-4 text-[14px] font-semibold"
+const SEGMENT = "h-11 rounded-full px-4 text-[14px] font-semibold"
 
 export function StatusPill({ editor }: { editor: AlmondEditor }) {
   const t = useTranslations("almondEditor.mobile")
@@ -21,7 +21,7 @@ export function StatusPill({ editor }: { editor: AlmondEditor }) {
   return (
     <div
       data-testid="status-pill"
-      className="absolute bottom-3 left-1/2 z-10 flex h-11 -translate-x-1/2 items-center gap-1 rounded-full bg-white px-1.5 whitespace-nowrap shadow"
+      className="absolute bottom-3 left-1/2 z-10 flex h-12 -translate-x-1/2 items-center gap-1 rounded-full bg-white px-0.5 whitespace-nowrap shadow"
     >
       {sides.map((item) => {
         const removed = item === "back" && !!removedBack
@@ -50,7 +50,7 @@ export function StatusPill({ editor }: { editor: AlmondEditor }) {
         <button
           type="button"
           onClick={zoomReset}
-          className="h-9 rounded-full bg-[#f1f2f4] px-4 text-[14px] font-semibold text-[#20232A]"
+          className="h-11 rounded-full bg-[#f1f2f4] px-4 text-[14px] font-semibold text-[#20232A]"
         >
           {t("fit")}
         </button>

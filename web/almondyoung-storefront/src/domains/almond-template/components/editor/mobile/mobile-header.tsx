@@ -92,7 +92,7 @@ export function MobileHeader({
           <button
             type="button"
             onClick={hint.dismiss}
-            className="self-end py-1 text-xs underline"
+            className="-mr-2 -mb-2 min-h-11 self-end px-2 text-xs underline"
           >
             {t("orderHint.dismiss")}
           </button>
