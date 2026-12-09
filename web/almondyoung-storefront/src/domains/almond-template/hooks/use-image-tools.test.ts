@@ -145,8 +145,8 @@ function stubCanvas(blobSizes: number[], fail = false) {
 }
 
 it("고객이 올린 사진이 원래 크기 그대로 4MB 안에 들어가면 해상도를 줄이지 않는다", async () => {
-  const original = { width: 6000, height: 4000, close: vi.fn() }
-  const result = { width: 6000, height: 4000, close: vi.fn() }
+  const original = { width: 4800, height: 3200, close: vi.fn() }
+  const result = { width: 4800, height: 3200, close: vi.fn() }
   vi.stubGlobal(
     "createImageBitmap",
     vi.fn().mockResolvedValueOnce(original).mockResolvedValueOnce(result)
@@ -155,18 +155,18 @@ it("고객이 올린 사진이 원래 크기 그대로 4MB 안에 들어가면 �
   const { draws, types } = stubCanvas([2_000_000])
   const { tools, patch } = mountTools("customer")
   await tools.imageFile(bigPhoto(), "frame")
-  expect(draws).toEqual([[6000, 4000]])
+  expect(draws).toEqual([[4800, 3200]])
   expect(types).toEqual(["image/jpeg"])
   expect(patch).toHaveBeenCalledWith(
     expect.any(String),
-    expect.objectContaining({ pixelWidth: 6000, pixelHeight: 4000 })
+    expect.objectContaining({ pixelWidth: 4800, pixelHeight: 3200 })
   )
   expect(original.close).toHaveBeenCalledOnce()
   expect(result.close).toHaveBeenCalledOnce()
 })
 
 it("원래 크기가 4MB 를 넘으면 긴 변을 4000 으로 줄여 넣는다", async () => {
-  const original = { width: 6000, height: 4000, close: vi.fn() }
+  const original = { width: 4800, height: 3200, close: vi.fn() }
   const result = { width: 4000, height: 2667, close: vi.fn() }
   vi.stubGlobal(
     "createImageBitmap",
@@ -177,7 +177,7 @@ it("원래 크기가 4MB 를 넘으면 긴 변을 4000 으로 줄여 넣는다",
   const { tools, patch } = mountTools("customer")
   await tools.imageFile(bigPhoto(), "frame")
   expect(draws).toEqual([
-    [6000, 4000],
+    [4800, 3200],
     [4000, 2667],
   ])
   expect(patch).toHaveBeenCalledWith(

@@ -2,6 +2,9 @@ import { MAX_IMAGE_FILE_BYTES } from "./document"
 
 export const UPLOAD_EDGES = [4000, 3200, 2400, 1600, 1200]
 
+// iOS 사파리가 그리기 문맥을 내주는 캔버스 넓이 상한
+const MAX_CANVAS_AREA = 16_777_216
+
 type UploadPlan = "as-is" | "downscale" | "heic" | "unsupported"
 
 type PrepareResult =
@@ -69,18 +72,27 @@ async function reencode(bitmap: ImageBitmap, type: string) {
     downscaleSize(original.width, original.height, edge)
   )
 
-  for (const size of [original, ...smaller]) {
+  const fits = (size: { width: number; height: number }) =>
+    size.width * size.height <= MAX_CANVAS_AREA
+
+  for (const size of [original, ...smaller].filter(fits)) {
     const canvas = document.createElement("canvas")
     canvas.width = size.width
     canvas.height = size.height
 
-    const context = canvas.getContext("2d")
-    if (!context) return null
+    try {
+      const context = canvas.getContext("2d")
+      if (!context) continue
 
-    context.drawImage(bitmap, 0, 0, size.width, size.height)
+      context.drawImage(bitmap, 0, 0, size.width, size.height)
 
-    const blob = await toBlob(canvas, type)
-    if (blob && blob.size <= MAX_IMAGE_FILE_BYTES) return { blob, size }
+      const blob = await toBlob(canvas, type)
+      if (blob && blob.size <= MAX_IMAGE_FILE_BYTES) return { blob, size }
+    } finally {
+      // 사파리는 캔버스 메모리를 늦게 돌려줘 크기를 0 으로 비운다
+      canvas.width = 0
+      canvas.height = 0
+    }
   }
 
   return null
