@@ -443,6 +443,7 @@ export function useAlmondEditor({
     previewSide,
     svgRef: canvas.svgRef,
     setMessage,
+    mode,
   })
   const order = useDesignOrder({
     design,
@@ -589,7 +590,6 @@ export function useAlmondEditor({
     message,
     toastId: toast.id,
     toastRetry: toast.retry,
-    toastSticky: toast.sticky,
     dismissMessage,
     setMessage,
     tool,

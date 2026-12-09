@@ -37,7 +37,7 @@ export default function EditError({
         <button
           type="button"
           onClick={retry}
-          className="h-12 rounded-lg bg-[#20232A] px-4 text-base font-semibold text-white"
+          className="h-12 rounded-lg bg-ink px-4 text-base font-semibold text-white"
         >
           {t("retry")}
         </button>

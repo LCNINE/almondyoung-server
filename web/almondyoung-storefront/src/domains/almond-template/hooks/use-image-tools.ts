@@ -18,7 +18,7 @@ type Params = {
   change: (design: Design) => void
   patch: (id: string, value: Partial<Layer>) => void
   setSelectedId: (id: string | null) => void
-  setMessage: (message: string) => void
+  setMessage: (message: string, options?: { sticky?: boolean }) => void
 }
 
 export function useImageTools({
@@ -113,7 +113,8 @@ export function useImageTools({
         )
     } catch {
       setMessage(
-        "이미지를 읽지 못했습니다. 다른 PNG 또는 JPG 파일을 사용하세요."
+        "이미지를 읽지 못했습니다. 다른 PNG 또는 JPG 파일을 사용하세요.",
+        { sticky: true }
       )
     }
   }
@@ -205,7 +206,9 @@ export function useImageTools({
       })
       setMessage("배경을 투명하게 바꿨습니다. 가장자리를 확인하세요.")
     } catch {
-      setMessage("배경을 제거하지 못했습니다. 투명 PNG를 사용하세요.")
+      setMessage("배경을 제거하지 못했습니다. 투명 PNG를 사용하세요.", {
+        sticky: true,
+      })
     }
   }
   const applyImageFilter = async (
@@ -267,7 +270,7 @@ export function useImageTools({
         "이미지 필터를 적용했습니다. 'No filter'로 원본을 복원할 수 있습니다."
       )
     } catch {
-      setMessage("필터를 적용하지 못했습니다.")
+      setMessage("필터를 적용하지 못했습니다.", { sticky: true })
     }
   }
 

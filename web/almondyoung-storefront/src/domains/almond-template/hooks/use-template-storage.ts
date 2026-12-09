@@ -49,6 +49,7 @@ import { useLeaveWarning } from "./use-leave-warning"
 import type { ToastOptions } from "./use-toast-state"
 import {
   isUnauthorized,
+  reportFailure,
   reportThumbnailFallback,
   retryTransient,
   withFailureContext,
@@ -229,6 +230,7 @@ export function useTemplateStorage({
               // 인증 실패는 로그인 흐름이 다시 불러오므로 그대로 던진다
               if (isUnauthorized(error)) throw error
 
+              reportFailure(error, "saved_design_load")
               fail(error)
             } finally {
               resolve()
@@ -365,7 +367,7 @@ export function useTemplateStorage({
       setSelectedId(null)
       setMessage(`「${item.title}」 시안을 불러왔습니다.`)
     } catch {
-      setMessage("공개 시안을 불러오지 못했습니다.")
+      setMessage("공개 시안을 불러오지 못했습니다.", { sticky: true })
     }
   }
   const matchesRoute = (item: SavedItem) =>

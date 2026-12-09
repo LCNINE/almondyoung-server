@@ -11,7 +11,7 @@ type Toast = {
 
 const TOAST_MS = 3000
 
-// 다시 시도가 달린 안내는 사용자가 닫을 때까지 남기고, 그 밖의 안내는 3초 뒤에 거둔다
+// 실패로 표시했거나 다시 시도가 달린 안내는 닫을 때까지 남기고, 나머지는 3초 뒤에 거둔다
 export function useToastState() {
   const [toast, setToast] = useState<Toast>({ text: "", id: 0, sticky: false })
 
@@ -33,12 +33,15 @@ export function useToastState() {
 
   useEffect(() => {
     if (!toast.text || toast.sticky) return
+
     const id = toast.id
     // 그사이 새 안내로 바뀌었으면 옛 타이머는 새 안내를 건드리지 않는다
     const timer = setTimeout(
       () =>
         setToast((current) =>
-          current.id === id ? { ...current, text: "", retry: undefined } : current
+          current.id === id
+            ? { ...current, text: "", retry: undefined }
+            : current
         ),
       TOAST_MS
     )

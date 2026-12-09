@@ -555,7 +555,8 @@ describe("useTemplateStorage 임시본", () => {
       )
 
       expect(setMessage).toHaveBeenCalledWith(
-        "공개 시안을 불러오지 못했습니다."
+        "공개 시안을 불러오지 못했습니다.",
+        { sticky: true }
       )
       expect(storage.loadFailed).toBe(false)
     })
