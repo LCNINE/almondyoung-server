@@ -45,7 +45,7 @@ describe('PaymentClientService.recordSettledManualRefund', () => {
     return { service, httpService };
   }
 
-  it('sends Idempotency-Key membership:manual-refund:<contractId>', async () => {
+  it('계약 id 를 reference 로 보내고 Idempotency-Key 는 보내지 않는다', async () => {
     const { service, httpService } = createService();
 
     const result = await service.recordSettledManualRefund('i1', 9900, 'contract-1');
@@ -53,13 +53,7 @@ describe('PaymentClientService.recordSettledManualRefund', () => {
     expect(httpService.post).toHaveBeenCalledWith(
       'http://wallet/v1/payment-intents/i1/refund/manual-settled',
       { amount: 9900, reference: 'contract-1' },
-      {
-        headers: {
-          Authorization: 'Bearer test-key',
-          'Content-Type': 'application/json',
-          'Idempotency-Key': 'membership:manual-refund:contract-1',
-        },
-      },
+      { headers: { Authorization: 'Bearer test-key', 'Content-Type': 'application/json' } },
     );
     expect(result).toEqual({ recorded: true });
   });
@@ -68,5 +62,23 @@ describe('PaymentClientService.recordSettledManualRefund', () => {
     const { service } = createService({ recorded: false, refunds: [] });
 
     await expect(service.recordSettledManualRefund('i1', 9900, 'contract-1')).resolves.toEqual({ recorded: false });
+  });
+});
+
+describe('PaymentClientService.listWalletRefunds', () => {
+  it('wallet 환불 목록을 그대로 돌려준다', async () => {
+    const rows = [{ id: 'r1', status: 'PENDING', amount: 9900, reasonCode: 'X', execution: 'MANUAL' }];
+    const httpService = { get: jest.fn().mockReturnValue(of({ data: rows })) };
+    const configService = {
+      get: jest.fn((key: string, fallback?: string) =>
+        key === 'WALLET_API_URL' ? 'http://wallet' : key === 'WALLET_API_KEY' ? 'test-key' : fallback,
+      ),
+    };
+    const service = new PaymentClientService(httpService as never, configService as never);
+
+    await expect(service.listWalletRefunds('i1')).resolves.toEqual(rows);
+    expect(httpService.get).toHaveBeenCalledWith('http://wallet/v1/payment-intents/i1/refunds', {
+      headers: { Authorization: 'Bearer test-key' },
+    });
   });
 });

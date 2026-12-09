@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "uq_refunds_membership_manual_transfer" ON "refunds" USING btree ("reason_code") WHERE "refunds"."reason_code" LIKE 'MEMBERSHIP_MANUAL_TRANSFER:%';

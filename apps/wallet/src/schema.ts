@@ -444,6 +444,10 @@ export const refunds = pgTable(
     index('idx_refunds_charge_id').on(table.chargeId),
     index('idx_refunds_intent_id').on(table.intentId),
     index('idx_refunds_status_created_at').on(table.status, table.createdAt),
+    // 멤버십 관리자 송금 환불은 계약마다 한 행 — 동시 요청이 두 번 기록하지 못하게 막는다
+    uniqueIndex('uq_refunds_membership_manual_transfer')
+      .on(table.reasonCode)
+      .where(sql`${table.reasonCode} LIKE 'MEMBERSHIP_MANUAL_TRANSFER:%'`),
   ],
 );
 
