@@ -346,6 +346,7 @@ async function capture(browser, width) {
       path.join(output, `cs-${width}.json`),
       JSON.stringify(result, null, 2)
     );
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
       path: path.join(output, `cs-${width}.png`),
       fullPage: true,
