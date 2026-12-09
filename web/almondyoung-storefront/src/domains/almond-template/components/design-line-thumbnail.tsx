@@ -34,20 +34,24 @@ export function DesignLineThumbnail({
 }) {
   const t = useTranslations("almondEditor.designLine")
   const [failed, setFailed] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+  const [open, setOpen] = useState(false)
 
   if (failed) return <>{fallback}</>
 
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <button
           type="button"
           aria-label={t("zoom")}
-          className="block shrink-0 cursor-zoom-in"
+          disabled={!loaded}
+          className="block shrink-0 cursor-zoom-in disabled:cursor-default"
         >
           <DesignThumbnail
             id={id}
             className={cn("rounded-md", className)}
+            onLoad={() => setLoaded(true)}
             onError={() => setFailed(true)}
           />
         </button>
@@ -57,7 +61,11 @@ export function DesignLineThumbnail({
         aria-describedby={undefined}
       >
         <DialogTitle className="sr-only">{t("title")}</DialogTitle>
-        <DesignThumbnail id={id} className="h-[60vh] w-full" />
+        <DesignThumbnail
+          id={id}
+          className="h-[60vh] w-full"
+          onError={() => setOpen(false)}
+        />
       </DialogContent>
     </Dialog>
   )

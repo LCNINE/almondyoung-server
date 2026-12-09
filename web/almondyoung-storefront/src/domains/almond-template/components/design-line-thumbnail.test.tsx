@@ -88,6 +88,62 @@ it("시안을 못 불러오면 상품 이미지를 보여 준다", async () => {
   expect(host.querySelector("button")).toBeNull()
 })
 
+it("같은 시안을 두 번 그려도 id 가 겹치지 않고 참조는 같은 svg 안을 가리킨다", async () => {
+  const tinted = {
+    design: {
+      ...design.design,
+      front: [
+        {
+          id: "L1",
+          type: "image",
+          name: "로고",
+          fill: "#000000",
+          x: 0,
+          y: 0,
+          width: 20,
+          height: 20,
+          image: "data:image/png;base64,AAAA",
+          imageTint: "#ff0000",
+        },
+      ],
+    },
+  }
+
+  vi.mocked(getAlmondDesign).mockResolvedValue(tinted as never)
+  const host = await render(
+    <>
+      <DesignLineThumbnail id="design-ids" fallback={null} />
+      <DesignLineThumbnail id="design-ids" fallback={null} />
+    </>
+  )
+  const ids = Array.from(host.querySelectorAll("[id]")).map((el) => el.id)
+
+  expect(ids.length).toBeGreaterThan(0)
+  expect(new Set(ids).size).toBe(ids.length)
+
+  const svgs = host.querySelectorAll("svg")
+
+  expect(svgs).toHaveLength(2)
+  for (const svg of Array.from(svgs)) {
+    const own = new Set(Array.from(svg.querySelectorAll("[id]")).map((e) => e.id))
+    const refs = Array.from(svg.outerHTML.matchAll(/url\(#([^)]+)\)/g)).map(
+      (m) => m[1]
+    )
+
+    expect(refs.length).toBeGreaterThan(0)
+    for (const ref of refs) expect(own.has(ref)).toBe(true)
+  }
+})
+
+it("시안을 다 불러오기 전에는 크게 보기 버튼이 눌리지 않는다", async () => {
+  vi.mocked(getAlmondDesign).mockReturnValue(new Promise(() => {}))
+  const host = await render(
+    <DesignLineThumbnail id="design-pending" fallback={null} />
+  )
+
+  expect(host.querySelector("button")!.disabled).toBe(true)
+})
+
 it("같은 시안을 두 번 그려도 한 번만 불러온다", async () => {
   vi.mocked(getAlmondDesign).mockResolvedValue(design as never)
   await render(

@@ -35,6 +35,33 @@ afterEach(async () => {
   host.remove()
 })
 
+async function renderCards(showDesigns?: boolean) {
+  await act(async () =>
+    root.render(
+      <NextIntlClientProvider
+        locale="ko"
+        messages={{ mypage, almondEditor: { designLine: { zoom: "z", title: "t" } } }}
+      >
+        <OrderStatusCards
+          status="결제 완료"
+          showDesigns={showDesigns}
+          items={[
+            { id: "a", title: "시안 줄", thumbnail: "t.png", href: "/products/p", price: "1원", almondDesignId: ID },
+            { id: "b", title: "일반 줄", thumbnail: "t.png", href: "/products/q", price: "1원" },
+          ]}
+        />
+      </NextIntlClientProvider>
+    )
+  )
+}
+
+it("주문 목록처럼 showDesigns 가 없으면 시안 줄도 상품 이미지 그대로다", async () => {
+  await renderCards()
+
+  expect(host.querySelectorAll("[data-design]")).toHaveLength(0)
+  expect(host.querySelectorAll("img")).toHaveLength(2)
+})
+
 it("시안이 있는 줄만 시안 썸네일 버튼을 그리고 링크 안에 넣지 않는다", async () => {
   await act(async () =>
     root.render(
@@ -47,6 +74,7 @@ it("시안이 있는 줄만 시안 썸네일 버튼을 그리고 링크 안에 �
       >
         <OrderStatusCards
           status="결제 완료"
+          showDesigns
           items={[
             {
               id: "a",

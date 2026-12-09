@@ -87,6 +87,7 @@ export default function OrderDetailsStatusCards({
           status={status}
           items={items}
           hideDigitalDownload={digitalOwnerships.length > 0}
+          showDesigns
           renderItemExtra={(itemId) => {
             const rejection = rejectionByItem.get(itemId)
 
