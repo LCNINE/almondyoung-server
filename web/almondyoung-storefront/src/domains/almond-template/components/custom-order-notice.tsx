@@ -3,6 +3,14 @@
 import { Check } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { cn } from "@/lib/utils"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import { RemakeConditions } from "./remake-conditions"
 import { isMadeToOrder } from "../lib/customer-print-file"
 
 interface CustomOrderNoticeProps {
@@ -119,12 +127,8 @@ export function CustomOrderNotice({
       </div>
 
       {withAgreement && (
-        <label
-          className={cn(
-            "flex cursor-pointer items-start gap-2.5 border-t border-border px-5 py-4 text-sm leading-5 font-bold text-foreground",
-            agreed && "bg-muted"
-          )}
-        >
+        <div className={cn("border-t border-border", agreed && "bg-muted")}>
+        <label className="flex cursor-pointer items-start gap-2.5 px-5 py-4 text-sm leading-5 font-bold text-foreground">
           <input
             type="checkbox"
             className="peer sr-only"
@@ -141,7 +145,36 @@ export function CustomOrderNotice({
           </span>
           <span className="pt-0.5">{t(withCustomerFile ? "agreeWithFile" : "agree")}</span>
         </label>
+        <RemakeConditionsButton />
+        </div>
       )}
+    </div>
+  )
+}
+
+function RemakeConditionsButton() {
+  const t = useTranslations("almondEditor.remakeConditions")
+
+  return (
+    <div className="px-5 pb-4 pl-[3.5rem]">
+      <Dialog>
+        <DialogTrigger asChild>
+          <button
+            type="button"
+            className="text-[13px] text-muted-foreground underline underline-offset-2"
+          >
+            {t("view")}
+          </button>
+        </DialogTrigger>
+        <DialogContent aria-describedby={undefined}>
+          <DialogHeader>
+            <DialogTitle>{t("title")}</DialogTitle>
+          </DialogHeader>
+          <div className="max-h-[60vh] space-y-2 overflow-y-auto text-[13px] leading-5 text-muted-foreground">
+            <RemakeConditions />
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

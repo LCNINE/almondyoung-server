@@ -119,5 +119,18 @@
       "edit": "After selecting, tap Edit below to change the text.",
       "done": "Tap Done when you finish."
     }
+  },
+  "remakeConditions": {
+    "title": "Remake and refund conditions",
+    "view": "View conditions",
+    "close": "Close",
+    "lowRes": "- Low-resolution images reduce print quality.",
+    "colorDiff": "- Colors may vary slightly each time the same file is printed.",
+    "preview": "- The editing screen and the actual print can differ, so please check the preview carefully. If you order without checking, a remake or refund is difficult.",
+    "noRefund": "- Because this is a made-to-order product, exchanges and refunds for a change of mind are not available.",
+    "noCancel": "- Once printing starts, the order cannot be canceled. Other items in the same order can be canceled separately.",
+    "defect": "- Please contact customer service with photos within 5 days of receiving a print defect. If confirmed, we will remake it, and you must send back all the prints you received.",
+    "fileIssue": "- Problems caused by the file, such as a color difference under 10%, RGB colors, or low-resolution images, are not treated as defects. If you fix the file and have it remade, 50% of the production cost is added.",
+    "refund": "- Refunds are available only when a remake is not possible, or for a shipping accident or a shipping delay (5 business days or more)."
   }
 }
