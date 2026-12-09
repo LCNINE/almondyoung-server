@@ -234,6 +234,7 @@ describeIfDb('OrderWorkViewReader (DB integration, rollback-only)', () => {
         totalQty: 5,
         inBatch: false,
         supplierBox: false,
+        supplierName: null,
         waybill: null,
         dispatchAttemptId: null,
         lines: [{ salesOrderLineId: frozenLine.id, qty: 1, allocationTier: 'priority' }],

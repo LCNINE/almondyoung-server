@@ -29,3 +29,23 @@ describe('송장 출력 조건의 주문 id', () => {
     ).toThrow('preparation filter needs resolved sales order ids');
   });
 });
+
+describe('직배송 구분', () => {
+  const whereSql = (directAwaitingInvoice?: boolean) => {
+    const db = drizzle(async () => ({ rows: [] }), { schema: wmsSchema });
+
+    return db
+      .select({ id: wmsTables.salesOrders.id })
+      .from(wmsTables.salesOrders)
+      .where(salesOrderListWhere(db as unknown as DbTx, { typeGroup: 'direct', directAwaitingInvoice }))
+      .toSQL();
+  };
+
+  it('송장 미입력만이면 발송 전 입점사 상자만 본다', () => {
+    expect(whereSql(true).params).toEqual(['draft', 'planned']);
+  });
+
+  it('아니면 취소·대체된 상자만 뺀다', () => {
+    expect(whereSql().params).toEqual(['canceled', 'superseded']);
+  });
+});

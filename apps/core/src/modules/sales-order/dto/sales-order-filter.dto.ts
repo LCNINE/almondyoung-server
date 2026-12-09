@@ -195,6 +195,12 @@ export class SalesOrderFilterDto {
   @IsBoolean()
   excludeTerminal?: boolean;
 
+  @ApiPropertyOptional({ description: "직배 주문 중 아직 발송 전(송장 미입력)인 것만 (typeGroup='direct'일 때)" })
+  @IsOptional()
+  @Transform(toBool)
+  @IsBoolean()
+  directAwaitingInvoice?: boolean;
+
   @ApiPropertyOptional({ description: '환불 실패/수동처리 주문만' })
   @IsOptional()
   @Transform(toBool)

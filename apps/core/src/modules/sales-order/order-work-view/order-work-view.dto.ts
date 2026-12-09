@@ -77,6 +77,7 @@ export class OrderWorkViewBoxDto {
   @ApiProperty() shipmentId: string;
   @ApiProperty({ enum: shipmentStatusEnum.enumValues }) status: (typeof shipmentStatusEnum.enumValues)[number];
   @ApiProperty() supplierBox: boolean;
+  @ApiProperty({ type: String, nullable: true, description: '입점사 상자면 그 입점사 이름' }) supplierName: string | null;
   @ApiProperty() manifestVersion: number;
   @ApiProperty({ description: '다른 주문의 라인도 든 상자(합포장)' }) otherOrders: boolean;
   @ApiProperty({ type: [String], description: '상자에 라인이 든 판매주문 전부. 이 주문 포함' }) orderIds: string[];
