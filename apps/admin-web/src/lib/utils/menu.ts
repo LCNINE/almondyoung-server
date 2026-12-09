@@ -252,7 +252,7 @@ const allMenus: MainMenu[] = [
           {
             id: 'delivery-check',
             title: '발송 확인',
-            no: '4-3',
+            no: '4-2',
             path: '/order/stall-board?stage=track',
             stepRemaining: 'carrierCheck',
             must: true,
