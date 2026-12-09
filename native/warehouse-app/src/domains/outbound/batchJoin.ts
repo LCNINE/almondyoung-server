@@ -1,5 +1,10 @@
 import { ConflictError, type ApiClient } from '../../core/data/httpClient';
-import { errorMessage, WAYBILL_NOT_DISPATCHABLE_MESSAGE, WAYBILL_STALE_MESSAGE } from '../../core/data/errorMessage';
+import {
+  errorMessage,
+  SHIPMENT_HANDED_OVER_TO_SELLMATE_MESSAGE,
+  WAYBILL_NOT_DISPATCHABLE_MESSAGE,
+  WAYBILL_STALE_MESSAGE,
+} from '../../core/data/errorMessage';
 import type { PrintRaw } from '../../core/hardware/print/labelPrinter';
 import { blockersOf, groupBlockers, type BlockerGroup, type BlockerText } from './batchStart';
 import { confirmLabelPrinted, fetchWaybillLabel, labelErrorMessage, printOneLabel, waybillConflictCode } from './waybillLabel';
@@ -41,6 +46,7 @@ const WAYBILL_TAKEN_TEXT = '다른 곳에서 이 박스의 송장을 먼저 만�
 
 const ISSUE_TEXT: Record<string, string> = {
   SHIPMENT_STOCK_HOLD: STOCK_HOLD_TEXT,
+  SHIPMENT_HANDED_OVER_TO_SELLMATE: SHIPMENT_HANDED_OVER_TO_SELLMATE_MESSAGE,
   SHIPMENT_ACTIVE_WORK_ITEM: '이미 다른 배치에 들어 있는 박스예요.',
   SHIPMENT_NOT_PLANNED: '출고 계획이 끝나지 않았거나 이미 출고된 박스예요.',
   SHIPMENT_NOT_FULLY_RESERVED: '재고 예약이 끝나지 않은 박스예요. 관리자에게 문의해 주세요.',
