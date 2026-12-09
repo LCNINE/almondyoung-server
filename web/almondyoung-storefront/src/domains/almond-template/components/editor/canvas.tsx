@@ -552,7 +552,9 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
       }}
     >
       {(pencilActive || eraserActive || shapeActive) && (
-        <div className="pointer-events-none absolute top-3 left-1/2 z-30 max-w-[95vw] -translate-x-1/2 rounded-[6px] bg-[rgba(28,29,31,0.95)] p-2 px-4 text-center text-[14px] leading-[28px] text-white md:min-w-[405px] md:whitespace-nowrap">
+        <div
+          className={`pointer-events-none absolute top-3 left-1/2 z-30 -translate-x-1/2 rounded-[6px] bg-[rgba(28,29,31,0.95)] p-2 px-4 text-center text-[14px] leading-[28px] text-white ${compact ? "max-w-[95vw]" : "min-w-[405px] whitespace-nowrap"}`}
+        >
           <p>
             <span className="rounded-[5px] bg-[#FEE869] pt-[2px] pr-[5px] pb-[3px] pl-[7px] text-[#20232A]">
               ESC

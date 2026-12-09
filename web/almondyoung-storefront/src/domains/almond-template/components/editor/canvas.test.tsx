@@ -287,6 +287,28 @@ it("모바일 캔버스 영역은 브라우저 터치 스크롤을 끈다", asyn
   await desktop.cleanup()
 })
 
+it("연필 안내 말풍선은 폰 배치에서만 화면 폭에 맞춰 줄바꿈된다", async () => {
+  const bubble = async (compact: boolean) => {
+    const { host, editor, cleanup } = await mountTouch(compact)
+    act(() => editor().togglePencil())
+    const className =
+      Array.from(host.querySelectorAll<HTMLElement>("p")).find((p) =>
+        p.textContent?.startsWith("ESC")
+      )?.parentElement?.className ?? ""
+    await cleanup()
+
+    return className
+  }
+  const pc = await bubble(false)
+  const phone = await bubble(true)
+
+  expect(pc).toContain("min-w-[405px]")
+  expect(pc).toContain("whitespace-nowrap")
+  expect(pc).not.toContain("max-w-[95vw]")
+  expect(phone).toContain("max-w-[95vw]")
+  expect(phone).not.toContain("min-w-[405px]")
+})
+
 it("두 손가락을 벌리면 캔버스가 커진다", async () => {
   const { host, cleanup } = await mountTouch(true)
   const area = host.querySelector("div.flex-1")!
