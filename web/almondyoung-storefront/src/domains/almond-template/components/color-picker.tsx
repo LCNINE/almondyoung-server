@@ -269,7 +269,12 @@ export function PrintColorPicker({
   const [hex, setHex] = useState(value)
   const [everywhere, setEverywhere] = useState(false)
   const [palette, setPalette] = useState<string[]>([])
-  const [at, setAt] = useState({ left: 0, top: 0 })
+  const [at, setAt] = useState<{
+    left: number
+    top: number
+    maxHeight?: number
+  }>({ left: 0, top: 0 })
+  const [inSheet, setInSheet] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => setHex(value === "none" ? "transparent" : value), [value])
@@ -289,6 +294,21 @@ export function PrintColorPicker({
   // 망고보드처럼 속성 패널 오른쪽 바깥에 붙인다. 패널이 없는 곳(펜 막대)은 버튼 아래
   const place = () => {
     const rect = trigger.current!.getBoundingClientRect()
+    const sheet = !!trigger.current!.closest('[data-testid="mobile-sheet"]')
+    setInSheet(sheet)
+
+    // 폰 시트에서는 화면 높이에 맞춰 줄이고 안에서 스크롤한다
+    if (sheet) {
+      const maxHeight = Math.min(490, window.innerHeight - 16)
+      const fitted = clampToViewport(
+        { left: rect.left, top: rect.bottom + 8 },
+        { width: 352, height: maxHeight },
+        { width: window.innerWidth, height: window.innerHeight }
+      )
+
+      return setAt({ ...fitted, maxHeight })
+    }
+
     const side = trigger.current!.closest("aside")?.getBoundingClientRect()
     const top = side ? rect.top - 290 : rect.bottom + 8
     const placed = {
@@ -360,7 +380,7 @@ export function PrintColorPicker({
             ref={panel}
             role="dialog"
             aria-label={`${label} 색상 설정`}
-            className="fixed z-[10003] w-[352px] max-w-[95vw] rounded-[14px] border border-[#e0e1e5] bg-white text-[#20232A]"
+            className={`fixed z-[10003] w-[352px] max-w-[95vw] rounded-[14px] border border-[#e0e1e5] bg-white text-[#20232A] ${inSheet ? "overflow-y-auto overscroll-contain [&_input]:text-base" : ""}`}
             style={at}
           >
             <div className="flex h-[61px] items-center gap-2 border-b border-[#e6e7ea] px-[19px] py-[13px]">
