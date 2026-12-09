@@ -150,6 +150,61 @@ describe('joinBoxIntoBatch', () => {
     expect(outcome).toMatchObject({ kind: 'join_blocked', groups: [{ reason: 'STOCK_SHORT' }] });
   });
 
+  it('다른 곳에서 먼저 송장을 만들었으면(WAYBILL_ACTIVE_EXISTS) 합류하지 않고 다시 찍기를 안내한다', async () => {
+    const { api, calls } = fakeApi((o) => {
+      if (o.path === '/shipments/s-1/waybills') {
+        throw new ConflictError('WAYBILL_ACTIVE_EXISTS: s-1', 'CONFLICT');
+      }
+
+      return {};
+    });
+
+    const outcome = await joinBoxIntoBatch({ api, print: async () => {}, printer: 'ZD', newKey: () => 'k' }, 'b-1', candidate());
+
+    expect(outcome).toEqual({
+      kind: 'blocked',
+      message: '다른 곳에서 이 박스의 송장을 먼저 만들었어요. 주문번호나 송장을 다시 찍으면 그 송장으로 넣어요.',
+    });
+    expect(calls.map((c) => c.path)).toEqual(['/shipments/s-1/waybills']);
+  });
+
+  it('보류된 박스는 후보 단계에서 요청 없이 보류 확인을 안내한다', async () => {
+    const { api, calls } = fakeApi(() => ({}));
+
+    const outcome = await joinBoxIntoBatch(
+      { api, print: async () => {}, printer: 'ZD', newKey: () => 'k' },
+      'b-1',
+      candidate({ issue: 'SHIPMENT_STOCK_HOLD' }),
+    );
+
+    expect(outcome).toEqual({
+      kind: 'blocked',
+      message: '출고 보류나 배정 제외가 걸린 박스예요. 관리자 화면에서 보류를 풀어야 넣을 수 있어요.',
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it('후보를 받은 뒤 보류가 걸려 합류가 거절되면 같은 보류 안내를 한다', async () => {
+    const { api } = fakeApi((o) => {
+      if (o.path.startsWith('/outbound-batches/')) {
+        throw new ConflictError('Shipment s-1 is on shipping hold', 'SHIPMENT_STOCK_HOLD');
+      }
+
+      return {};
+    });
+
+    const outcome = await joinBoxIntoBatch(
+      { api, print: async () => {}, printer: 'ZD', newKey: () => 'k' },
+      'b-1',
+      candidate({ waybill: { id: 'w', trackingNo: '1', status: 'registered', source: 'carrier', carrier: 'HANJIN', printable: true } }),
+    );
+
+    expect(outcome).toEqual({
+      kind: 'blocked',
+      message: '출고 보류나 배정 제외가 걸린 박스예요. 관리자 화면에서 보류를 풀어야 넣을 수 있어요.',
+    });
+  });
+
   it('수기 송장이면 합류하고 출력하지 않는다', async () => {
     const { api, calls } = fakeApi(() => ({}));
     const outcome = await joinBoxIntoBatch(
