@@ -24,3 +24,13 @@ export function isCrawlerUserAgent(
 ): boolean {
   return CRAWLER_UA.test(userAgent ?? "")
 }
+
+// 쿠키는 페이지를 받는 GET 에서만 굴린다. 서버 액션(POST) 응답에 쿠키를 실으면 Next 가
+// «쿠키가 바뀌었다» 고 보고 그 페이지를 통째로 다시 그린다 — 카드마다 액션이 있는 화면은
+// 한 번 열 때 수십 번 다시 그려진다(2026-12-09 라이브 실측: 검색 한 번에 기록 60건).
+export function shouldRollSearchVisit(
+  method: string,
+  nextActionHeader: string | null | undefined
+): boolean {
+  return method.toUpperCase() === "GET" && !nextActionHeader
+}
