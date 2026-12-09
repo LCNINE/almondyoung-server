@@ -96,6 +96,12 @@ describeIfDb('날짜 발송 보류 명령 (격리 DB)', () => {
     expect(await manager.cancel(box.shipmentId, { reason: '격리 해제' }, cancelKey, actor)).toEqual(canceled);
   });
 
+  it('날짜 없이 걸면 무기한(9999-12-31)으로 보류한다', async () => {
+    const { box } = await oneBox();
+    const result = await manager.hold(box.shipmentId, { reason: '무기한' }, `forever-${randomUUID()}`, actor);
+    expect(result.holdUntil).toBe(new Date('9999-12-31T00:00:00+09:00').toISOString());
+  });
+
   it('만료된 표시를 재설정하고, 여러 출고주문은 실패 시 함께 롤백한 뒤 같은 키로 재시도한다', async () => {
     const { first, second } = await db.transaction(async (tx) => {
       const world = await seedWorld(tx as DbTx, 2);

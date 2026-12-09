@@ -16,6 +16,7 @@ describe('배정 제외·해제 명령 경로', () => {
   it.each([
     ['exclude', ':id/allocation-exclude'],
     ['cancelExclude', ':id/allocation-exclude/cancel'],
+    ['hold', ':id/ship-hold'],
     ['cancelHold', ':id/ship-hold/cancel'],
   ])('%s는 쓰기 권한이 필요하다', (method, path) => {
     const handler = Reflect.get(StockHoldCommandController.prototype, method) as object;

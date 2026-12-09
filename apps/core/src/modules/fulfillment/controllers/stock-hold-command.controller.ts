@@ -1,7 +1,7 @@
 import { Body, Controller, Headers, Param, ParseUUIDPipe, Post, UnauthorizedException } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { RequirePermission, User } from '@app/authorization';
-import { AllocationExclusionResultDto, ShipHoldResultDto } from '../dto/stock-hold-command.dto';
+import { AllocationExclusionResultDto, ShipHoldDateDto, ShipHoldResultDto } from '../dto/stock-hold-command.dto';
 import { ShipmentCommandReasonDto, ShipmentPlanningActor } from '../dto/shipment-planning.dto';
 import { AllocationExclusionManager } from '../stock-hold/allocation-exclusion.manager';
 import { ShipHoldManager } from '../stock-hold/ship-hold.manager';
@@ -38,6 +38,18 @@ export class StockHoldCommandController {
     @User() user: AuthenticatedUser,
   ): Promise<AllocationExclusionResultDto> {
     return this.exclusion.cancel(shipmentId, dto, idempotencyKey ?? '', this.actor(user));
+  }
+
+  @RequirePermission('fulfillment.order.hold')
+  @Post(':id/ship-hold')
+  @ApiOkResponse({ type: ShipHoldResultDto })
+  hold(
+    @Param('id', ParseUUIDPipe) shipmentId: string,
+    @Body() dto: ShipHoldDateDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @User() user: AuthenticatedUser,
+  ): Promise<ShipHoldResultDto> {
+    return this.shipHold.hold(shipmentId, dto, idempotencyKey ?? '', this.actor(user));
   }
 
   @RequirePermission('fulfillment.order.hold')
