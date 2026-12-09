@@ -41,6 +41,94 @@ export function readPathValues(body: unknown, path: PiiPath): unknown[] {
   return out;
 }
 
+export interface MalformedPiiBranchResult {
+  readonly body: unknown;
+  readonly redactedPaths: PiiPath[];
+  readonly redactedValueCount: number;
+}
+
+/** 선언된 중첩 경로가 객체/배열 대신 스칼라를 만났을 때 그 가지 전체를 가린다. 권한 판정보다 먼저 적용한다. */
+export function redactMalformedPiiBranches(
+  body: unknown,
+  fields: Readonly<Record<PiiPath, PiiKind>>,
+): MalformedPiiBranchResult {
+  const redactedPaths = new Set<PiiPath>();
+  let redactedValueCount = 0;
+  let current = body;
+
+  for (const path of Object.keys(fields)) {
+    current = redactMalformed(current, parsePiiPath(path), 0, '', (blockedPath) => {
+      redactedPaths.add(blockedPath);
+      redactedValueCount += 1;
+    });
+  }
+
+  return { body: current, redactedPaths: [...redactedPaths], redactedValueCount };
+}
+
+function redactMalformed(
+  node: unknown,
+  segments: readonly PathSegment[],
+  index: number,
+  parentPath: string,
+  onRedact: (path: PiiPath) => void,
+): unknown {
+  const segment = segments[index];
+  const label = segment.key === null ? '[]' : `${segment.key}${segment.each ? '[]' : ''}`;
+  const currentPath = parentPath ? `${parentPath}.${label}` : label;
+  const last = index === segments.length - 1;
+
+  const next = (value: unknown): unknown => {
+    if (last || value === null || value === undefined) return value;
+    if (!isRecord(value)) {
+      onRedact(currentPath);
+      return null;
+    }
+
+    return redactMalformed(value, segments, index + 1, currentPath, onRedact);
+  };
+
+  const descend = (value: unknown): unknown => {
+    if (!segment.each) return next(value);
+    if (value === null || value === undefined) return value;
+    if (!Array.isArray(value)) {
+      onRedact(currentPath);
+      return null;
+    }
+
+    let changed = false;
+    const items = value.map((item) => {
+      const redacted = next(item);
+      if (redacted !== item) changed = true;
+      return redacted;
+    });
+
+    return changed ? items : value;
+  };
+
+  if (segment.key === null) return descend(node);
+  if (!isRecord(node)) {
+    if (node === null || node === undefined) return node;
+    onRedact(parentPath || '$');
+    return null;
+  }
+  if (segment.key === '*') {
+    let changed = false;
+    const entries = Object.entries(node).map(([key, value]) => {
+      const redacted = descend(value);
+      if (redacted !== value) changed = true;
+      return [key, redacted] as const;
+    });
+
+    return changed ? Object.fromEntries(entries) : node;
+  }
+  if (!(segment.key in node)) return node;
+
+  const value = node[segment.key];
+  const redacted = descend(value);
+  return redacted === value ? node : { ...node, [segment.key]: redacted };
+}
+
 function walk(node: unknown, segments: readonly PathSegment[], index: number, visit: (value: unknown) => void): void {
   const segment = segments[index];
   const handle = (value: unknown): void => {

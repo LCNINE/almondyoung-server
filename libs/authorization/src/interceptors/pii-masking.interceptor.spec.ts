@@ -76,9 +76,10 @@ const detailBody = () => ({
 class FakeRecorder extends PiiAccessRecorder {
   readonly records: PiiAccessRecord[] = [];
   fail = false;
-  async record(entry: PiiAccessRecord): Promise<void> {
-    if (this.fail) throw new Error('down');
+  record(entry: PiiAccessRecord): Promise<void> {
+    if (this.fail) return Promise.reject(new Error('down'));
     this.records.push(entry);
+    return Promise.resolve();
   }
 }
 
@@ -105,9 +106,13 @@ interface Call {
   params?: Record<string, string>;
 }
 
-async function call(interceptor: PiiMaskingInterceptor, c: Call, response = new ServerResponse(new IncomingMessage(new Socket()))) {
+async function call(
+  interceptor: PiiMaskingInterceptor,
+  c: Call,
+  response = new ServerResponse(new IncomingMessage(new Socket())),
+) {
   const request = {
-    user: c.user === undefined ? { id: 'staff-1', login_id: 'kim', roles: ['admin'] } : c.user ?? undefined,
+    user: c.user === undefined ? { id: 'staff-1', login_id: 'kim', roles: ['admin'] } : (c.user ?? undefined),
     headers: { 'user-agent': 'jest', 'x-request-id': 'req-1', ...(c.headers ?? {}) },
     query: c.query ?? {},
     params: c.params ?? {},
@@ -155,6 +160,36 @@ describe('PiiMaskingInterceptor', () => {
     expect([...recorder.records[0].kinds].sort()).toEqual(['name', 'phone', 'redact']);
   });
 
+  it('redacts a serialized nested PII object even for a viewer with raw permission', async () => {
+    const { interceptor, recorder } = setup();
+    const body = {
+      id: 'so-1',
+      customerName: '홍길동',
+      shippingAddress: JSON.stringify({ phone: '010-1234-5678' }),
+      deltas: null,
+    };
+
+    const out = await call(interceptor, { handler: 'detail', body });
+
+    expect(out.body).toEqual({ ...body, shippingAddress: null });
+    expect(body.shippingAddress).toContain('010-1234-5678');
+    expect(out.headers['x-pii-masked']).toBe('redact');
+    expect(out.headers['x-pii-redacted']).toBe('shippingAddress');
+    expect(out.headers['x-pii-mask-reason']).toBe('malformed-response');
+    expect(recorder.records).toHaveLength(1);
+  });
+
+  it('redacts a serialized nested PII object without recording raw access', async () => {
+    const { interceptor, recorder } = setup({ permissions: [] });
+    const body = { id: 'so-1', shippingAddress: JSON.stringify({ phone: '010-1234-5678' }) };
+
+    const out = await call(interceptor, { handler: 'detail', body });
+
+    expect(out.body).toEqual({ id: 'so-1', shippingAddress: null });
+    expect(out.headers['x-pii-redacted']).toBe('shippingAddress');
+    expect(recorder.records).toHaveLength(0);
+  });
+
   it('masks declared fields for a viewer without permission and sets headers', async () => {
     const { interceptor, recorder } = setup({ permissions: ['order.order.read'] });
     const input = detailBody();
@@ -177,7 +212,11 @@ describe('PiiMaskingInterceptor', () => {
   it('reads the user id the shared token strategy sets (userId and sub, no id)', async () => {
     const { interceptor, recorder } = setup();
     const input = detailBody();
-    const out = await call(interceptor, { handler: 'detail', body: input, user: { userId: 'staff-9', sub: 'staff-9', roles: ['admin'] } });
+    const out = await call(interceptor, {
+      handler: 'detail',
+      body: input,
+      user: { userId: 'staff-9', sub: 'staff-9', roles: ['admin'] },
+    });
     expect(out.body).toBe(input);
     expect(recorder.records[0].actorUserId).toBe('staff-9');
   });
@@ -204,7 +243,11 @@ describe('PiiMaskingInterceptor', () => {
       handler: 'shipment',
       body: { id: 'sh-1', recipient: { name: '홍길동', phone: '010-1234-5678' }, ordererEmail: 'abcd@x.com' },
     });
-    expect(out.body).toEqual({ id: 'sh-1', recipient: { name: '홍길동', phone: '010-1234-5678' }, ordererEmail: 'ab***@x.com' });
+    expect(out.body).toEqual({
+      id: 'sh-1',
+      recipient: { name: '홍길동', phone: '010-1234-5678' },
+      ordererEmail: 'ab***@x.com',
+    });
     expect(out.headers['x-pii-masked']).toBe('email');
     expect(recorder.records).toHaveLength(1);
     expect([...recorder.records[0].kinds].sort()).toEqual(['name', 'phone']);
@@ -305,9 +348,9 @@ describe('PiiMaskingInterceptor', () => {
 
   it('requires an export reason only when raw data leaves', async () => {
     const { interceptor } = setup();
-    await expect(call(interceptor, { handler: 'exportUsers', body: [{ id: 'u1', email: 'abcd@x.com' }] })).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
+    await expect(
+      call(interceptor, { handler: 'exportUsers', body: [{ id: 'u1', email: 'abcd@x.com' }] }),
+    ).rejects.toBeInstanceOf(BadRequestException);
     const masked = setup({ permissions: [] });
     const out = await call(masked.interceptor, { handler: 'exportUsers', body: [{ id: 'u1', email: 'abcd@x.com' }] });
     expect(out.body).toEqual([{ id: 'u1', email: 'ab***@x.com' }]);

@@ -1,4 +1,4 @@
-import { countRawValues, maskPaths, parsePiiPath, readPathValues } from './response-paths';
+import { countRawValues, maskPaths, parsePiiPath, readPathValues, redactMalformedPiiBranches } from './response-paths';
 
 describe('parsePiiPath', () => {
   it('parses keys, nested arrays and a root array', () => {
@@ -109,5 +109,58 @@ describe('countRawValues', () => {
 
   it('counts a non-empty object under redact', () => {
     expect(countRawValues({ m: { a: 1 }, e: {} }, { m: 'redact', e: 'redact' })).toBe(2);
+  });
+});
+
+describe('redactMalformedPiiBranches', () => {
+  it('removes a scalar parent before nested fields can skip it', () => {
+    const address = JSON.stringify({ recipientName: '홍길동', phone: '010-1234-5678' });
+    const body = {
+      data: [
+        { id: 'one', shippingAddress: address },
+        { id: 'two', shippingAddress: { phone: '010-1111-2222' } },
+      ],
+    };
+    const fields = {
+      'data[].shippingAddress.recipientName': 'name',
+      'data[].shippingAddress.phone': 'phone',
+    } as const;
+
+    const redacted = redactMalformedPiiBranches(body, fields);
+    expect(redacted.body).toEqual({
+      data: [
+        { id: 'one', shippingAddress: null },
+        { id: 'two', shippingAddress: { phone: '010-1111-2222' } },
+      ],
+    });
+    expect(redacted.redactedPaths).toEqual(['data[].shippingAddress']);
+    expect(redacted.redactedValueCount).toBe(1);
+    expect(body.data[0].shippingAddress).toBe(address);
+
+    const masked = maskPaths(redacted.body, fields);
+    expect(masked.body).toEqual({
+      data: [
+        { id: 'one', shippingAddress: null },
+        { id: 'two', shippingAddress: { phone: '010-****-2222' } },
+      ],
+    });
+  });
+
+  it('removes a non-array value where the path expects an array', () => {
+    const redacted = redactMalformedPiiBranches(
+      { data: 'serialized orders' },
+      { 'data[].shippingAddress.phone': 'phone' },
+    );
+
+    expect(redacted.body).toEqual({ data: null });
+    expect(redacted.redactedPaths).toEqual(['data[]']);
+  });
+
+  it('removes a scalar response where the declared path expects an object', () => {
+    const redacted = redactMalformedPiiBranches('serialized response', { 'data[].phone': 'phone' });
+
+    expect(redacted.body).toBeNull();
+    expect(redacted.redactedPaths).toEqual(['$']);
+    expect(redacted.redactedValueCount).toBe(1);
   });
 });
