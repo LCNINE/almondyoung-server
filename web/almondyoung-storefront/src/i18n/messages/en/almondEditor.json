@@ -57,6 +57,9 @@
   "edgeWarning": {
     "title": "A white edge may show along the border"
   },
+  "auth": {
+    "hint": "Log in to save or order your design."
+  },
   "mobile": {
     "exit": "Exit",
     "undo": "Undo",

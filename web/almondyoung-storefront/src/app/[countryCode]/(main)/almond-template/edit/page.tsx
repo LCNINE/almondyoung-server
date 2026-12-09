@@ -5,6 +5,7 @@ import {
 import { listAlmondTemplates } from "@/lib/api/ugc/almond-templates"
 import { AlmondTemplateEditor } from "@/domains/almond-template/components/editor"
 import { getTranslations } from "next-intl/server"
+import { cookies } from "next/headers"
 import { notFound } from "next/navigation"
 import { TemplateViewTracker } from "@/components/analytics/template-view-tracker"
 
@@ -39,6 +40,10 @@ export default async function EditAlmondTemplatePage({ searchParams }: Props) {
   const templates = templatesOrThrow(product, listed)
   const templateProduct = templateProductOf(product, templates)
   if (!templateProduct) notFound()
+  const jar = await cookies()
+  const signedIn = Boolean(
+    jar.get("accessToken")?.value || jar.get("refreshToken")?.value
+  )
   const viewed = templates.find((item) => item.id === template)
 
   return (
@@ -53,6 +58,7 @@ export default async function EditAlmondTemplatePage({ searchParams }: Props) {
         savedId={saved}
         mode="customer"
         resume={resume === "1"}
+        signedIn={signedIn}
       />
     </>
   )

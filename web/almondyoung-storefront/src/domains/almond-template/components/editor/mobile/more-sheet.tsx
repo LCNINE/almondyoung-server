@@ -15,12 +15,14 @@ export function MoreSheet({
   onClose: () => void
 }) {
   const t = useTranslations("almondEditor.mobile")
+  const tAuth = useTranslations("almondEditor")
   const {
     mode,
     openLoad,
     save,
     saveAs,
     savedId,
+    signedIn,
     setHelpOpen,
     noticeOpen,
     setNoticeOpen,
@@ -44,6 +46,9 @@ export function MoreSheet({
         <button type="button" onClick={() => run(save)} className={ROW}>
           {t("save")}
         </button>
+        {mode !== "designer" && !signedIn && (
+          <p className="pb-2 text-xs text-slate-500">{tAuth("auth.hint")}</p>
+        )}
         {savedId && (
           <button type="button" onClick={() => run(saveAs)} className={ROW}>
             {t("saveAs")}

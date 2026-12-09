@@ -24,6 +24,7 @@ import { useImageTools } from "./use-image-tools"
 import { useLayerActions } from "./use-layer-actions"
 import { usePenTool } from "./use-pen-tool"
 import { useAuthRetry } from "./use-auth-retry"
+import { useSignedIn } from "./use-signed-in"
 import { useToastState } from "./use-toast-state"
 import { useDesignOrder } from "./use-design-order"
 import { useTemplateExport } from "./use-template-export"
@@ -55,6 +56,7 @@ export type AlmondEditorProps = {
   savedId?: string
   initialDesign?: Design
   resume?: boolean
+  signedIn?: boolean
 }
 
 export function useAlmondEditor({
@@ -68,6 +70,7 @@ export function useAlmondEditor({
   savedId = "",
   initialDesign,
   resume = false,
+  signedIn: initialSignedIn = true,
 }: AlmondEditorProps) {
   // 게시한 상품은 PRINT_PRODUCTS 에 없어 상품 페이지가 찾아 준 인쇄 유형과 시안 크기로 시작한다
   const kind =
@@ -354,6 +357,7 @@ export function useAlmondEditor({
     setMessage("배경 이미지를 지웠습니다. 되돌리려면 Ctrl+Z")
   }
   const auth = useAuthRetry(setMessage, mode)
+  const signedIn = useSignedIn(initialSignedIn)
   const storage = useTemplateStorage({
     mode,
     productId,
@@ -699,6 +703,7 @@ export function useAlmondEditor({
     ...exporter,
     ...order,
     ...auth,
+    signedIn,
   }
 }
 

@@ -64,6 +64,7 @@ export function EditorHeader({ editor }: { editor: AlmondEditor }) {
     save,
     saveAs,
     savedId,
+    signedIn,
     dirty,
     openLoad,
     importJson,
@@ -154,6 +155,11 @@ export function EditorHeader({ editor }: { editor: AlmondEditor }) {
         </div>
       )}
       <div className={`flex items-stretch ${customer ? "" : "ml-auto"}`}>
+        {customer && !signedIn && (
+          <span className="hidden items-center px-3 text-xs text-slate-500 lg:flex">
+            {t("auth.hint")}
+          </span>
+        )}
         {[
           {
             label: "미리보기",

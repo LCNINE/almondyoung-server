@@ -16,7 +16,10 @@ const state = vi.hoisted(() => ({
   editor: null as null | AlmondEditor,
 }))
 
-vi.mock("../../../hooks/use-auth-retry", () => ({ useAuthRetry: () => ({}) }))
+vi.mock("../../../hooks/use-auth-retry", () => ({
+  AUTH_CHANNEL: "almond-template-auth",
+  useAuthRetry: () => ({}),
+}))
 vi.mock("../../../hooks/use-template-storage", () => ({
   useTemplateStorage: () => ({
     loadFailed: state.loadFailed,
@@ -680,4 +683,54 @@ it("고객 미리보기 아래 줄은 좁은 폭에서 세로로 쌓인다", asy
   )
 
   expect(footer?.className).toContain("flex-col")
+})
+
+const mountHint = async (
+  compact: boolean,
+  props: { signedIn?: boolean; mode?: "designer" }
+) => {
+  state.compact = compact
+  state.loadFailed = false
+  await act(async () =>
+    root.render(
+      <AlmondTemplateEditor initialDesign={newDesign("mini")} {...props} />
+    )
+  )
+}
+
+it("로그인하지 않은 고객에게 저장 근처에 로그인 안내를 보여 준다", async () => {
+  await mountHint(false, { signedIn: false })
+  expect(q("header")?.textContent).toContain("auth.hint")
+
+  await mountHint(true, { signedIn: false })
+  expect(q('[data-testid="more-sheet"]')?.textContent).toContain("auth.hint")
+})
+
+it("로그인한 고객과 디자이너에게는 안내가 없다", async () => {
+  await mountHint(false, {})
+  expect(host.textContent).not.toContain("auth.hint")
+
+  await mountHint(true, {})
+  expect(host.textContent).not.toContain("auth.hint")
+
+  await mountHint(false, { mode: "designer", signedIn: false })
+  expect(host.textContent).not.toContain("auth.hint")
+})
+
+it("팝업 로그인 신호를 받으면 안내가 사라진다", async () => {
+  const listeners: Array<() => void> = []
+  vi.stubGlobal(
+    "BroadcastChannel",
+    class {
+      set onmessage(handler: () => void) {
+        listeners.push(handler)
+      }
+      close() {}
+    }
+  )
+  await mountHint(false, { signedIn: false })
+  expect(host.textContent).toContain("auth.hint")
+
+  await act(async () => listeners.forEach((fn) => fn()))
+  expect(host.textContent).not.toContain("auth.hint")
 })
