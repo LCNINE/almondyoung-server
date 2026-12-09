@@ -11,7 +11,14 @@ import {
 import { Reflector } from '@nestjs/core';
 import { createHash, randomUUID } from 'node:crypto';
 import { from, Observable, mergeMap } from 'rxjs';
-import { countRawValues, maskPaths, readPathValues, type PiiKind, type PiiPath } from '@app/shared/pii';
+import {
+  countRawValues,
+  maskPaths,
+  readPathValues,
+  redactMalformedPiiBranches,
+  type PiiKind,
+  type PiiPath,
+} from '@app/shared/pii';
 import {
   DEFAULT_PII_RAW_WITH,
   isPiiExport,
@@ -38,9 +45,15 @@ export interface PiiMaskingOptions {
   readonly envelope: 'none' | 'success-data';
 }
 
-type MaskReason = 'no-permission' | 'reveal-required' | 'unavailable' | 'record-failed';
+type MaskReason = 'no-permission' | 'reveal-required' | 'unavailable' | 'record-failed' | 'malformed-response';
 
-const REASON_PRIORITY: readonly MaskReason[] = ['unavailable', 'record-failed', 'reveal-required', 'no-permission'];
+const REASON_PRIORITY: readonly MaskReason[] = [
+  'unavailable',
+  'record-failed',
+  'malformed-response',
+  'reveal-required',
+  'no-permission',
+];
 const PII_READ = 'customer.pii.read';
 
 interface RequestFacts {
@@ -78,7 +91,11 @@ function factsOf(request: unknown): RequestFacts {
   const expressRoute = isRecord(record.route) ? record.route : {};
   const rawUrl = typeof record.url === 'string' ? record.url.split('?')[0] : '?';
   const route =
-    typeof routeOptions.url === 'string' ? routeOptions.url : typeof expressRoute.path === 'string' ? expressRoute.path : rawUrl;
+    typeof routeOptions.url === 'string'
+      ? routeOptions.url
+      : typeof expressRoute.path === 'string'
+        ? expressRoute.path
+        : rawUrl;
   return {
     // user-service 자체 전략은 `id`, 공용 전략(`validatePayload`)은 `userId`·`sub` 를 싣는다.
     userId: [user.id, user.userId, user.sub].find((v): v is string => typeof v === 'string' && v !== '') ?? null,
@@ -125,7 +142,9 @@ export class PiiMaskingInterceptor implements NestInterceptor {
     const response = http.getResponse<unknown>();
     if (spec.binary === true) {
       const opening = this.assertCanReceiveFile(spec, request);
-      return next.handle().pipe(mergeMap((body) => from(this.recordFile(spec, exporting, opening, request, response, body))));
+      return next
+        .handle()
+        .pipe(mergeMap((body) => from(this.recordFile(spec, exporting, opening, request, response, body))));
     }
     return next.handle().pipe(mergeMap((body) => from(this.apply(spec, exporting, request, response, body))));
   }
@@ -155,7 +174,8 @@ export class PiiMaskingInterceptor implements NestInterceptor {
   private assertCanReceiveFile(spec: PiiResponseSpec, request: unknown): FileFacts {
     const facts = factsOf(request);
     const rawWith = spec.rawWith ?? DEFAULT_PII_RAW_WITH;
-    const permissions = facts.userId === null || facts.roles === undefined ? undefined : this.cache.permissionsFor(facts.roles);
+    const permissions =
+      facts.userId === null || facts.roles === undefined ? undefined : this.cache.permissionsFor(facts.roles);
     if (permissions === null) throw new ServiceUnavailableException('Permission data is not loaded yet');
     const opening = rawWith.filter((key) => permissions?.has(key) === true);
     const revealAsked = facts.header('x-pii-reveal') === '1';
@@ -200,13 +220,17 @@ export class PiiMaskingInterceptor implements NestInterceptor {
     body: unknown,
   ): Promise<unknown> {
     const facts = factsOf(request);
-    const inner = this.unwrap(body);
+    const malformed = redactMalformedPiiBranches(this.unwrap(body), spec.fields);
+    const inner = malformed.body;
     const raw: Record<PiiPath, PiiKind> = {};
     const masked: Record<PiiPath, PiiKind> = {};
     const reasons = new Set<MaskReason>();
     let revealable = false;
 
-    const permissions = facts.userId === null || facts.roles === undefined ? undefined : this.cache.permissionsFor(facts.roles);
+    if (malformed.redactedValueCount > 0) reasons.add('malformed-response');
+
+    const permissions =
+      facts.userId === null || facts.roles === undefined ? undefined : this.cache.permissionsFor(facts.roles);
     const revealAsked = spec.reveal === true && facts.header('x-pii-reveal') === '1';
 
     for (const [path, kind] of Object.entries(spec.fields)) {
@@ -240,19 +264,28 @@ export class PiiMaskingInterceptor implements NestInterceptor {
 
     if (Object.keys(raw).length > 0 && countRawValues(inner, raw) > 0) {
       const reason = exporting ? this.exportReason(facts) : null;
-      const action: PiiAccessAction = exporting ? 'export' : revealAsked && this.options.revealRequired ? 'reveal' : 'view';
+      const action: PiiAccessAction = exporting
+        ? 'export'
+        : revealAsked && this.options.revealRequired
+          ? 'reveal'
+          : 'view';
       try {
         await this.recorder.record(this.recordOf(spec, facts, request, inner, raw, action, reason));
       } catch (error) {
-        this.logger.warn(`pii_access_record_failed route=${facts.route} ${error instanceof Error ? error.message : ''}`);
+        this.logger.warn(
+          `pii_access_record_failed route=${facts.route} ${error instanceof Error ? error.message : ''}`,
+        );
         for (const [path, kind] of Object.entries(raw)) masked[path] = kind;
         reasons.add('record-failed');
       }
     }
 
     const result = maskPaths(inner, masked);
-    this.setHeaders(response, result.maskedKinds, result.redactedPaths, reasons, revealable && result.maskedValueCount > 0);
-    if (result.maskedValueCount === 0) return body;
+    const maskedKinds =
+      malformed.redactedValueCount > 0 ? [...new Set<PiiKind>(['redact', ...result.maskedKinds])] : result.maskedKinds;
+    const redactedPaths = [...new Set([...malformed.redactedPaths, ...result.redactedPaths])];
+    this.setHeaders(response, maskedKinds, redactedPaths, reasons, revealable && result.maskedValueCount > 0);
+    if (malformed.redactedValueCount === 0 && result.maskedValueCount === 0) return body;
     return this.rewrap(body, result.body);
   }
 
@@ -272,10 +305,14 @@ export class PiiMaskingInterceptor implements NestInterceptor {
     const seen = new Set<string>();
     const buckets = spec.subjects.map((subject) => {
       const bucket: { type: PiiSubjectType; id: string }[] = [];
-      const values = subject.path !== undefined ? readPathValues(inner, subject.path) : [facts.param(subject.param ?? '')];
+      const values =
+        subject.path !== undefined ? readPathValues(inner, subject.path) : [facts.param(subject.param ?? '')];
       for (const value of values) {
         if (typeof value !== 'string' && typeof value !== 'number') continue;
-        const id = subject.hash === true ? `h:${createHash('sha256').update(String(value)).digest('hex').slice(0, 16)}` : String(value);
+        const id =
+          subject.hash === true
+            ? `h:${createHash('sha256').update(String(value)).digest('hex').slice(0, 16)}`
+            : String(value);
         const key = `${subject.type}\u0000${id}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -309,7 +346,8 @@ export class PiiMaskingInterceptor implements NestInterceptor {
   }
 
   private unwrap(body: unknown): unknown {
-    if (this.options.envelope === 'success-data' && isRecord(body) && 'success' in body && 'data' in body) return body.data;
+    if (this.options.envelope === 'success-data' && isRecord(body) && 'success' in body && 'data' in body)
+      return body.data;
     return body;
   }
 
