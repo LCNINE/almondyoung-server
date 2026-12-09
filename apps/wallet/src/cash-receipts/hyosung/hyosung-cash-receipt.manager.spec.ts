@@ -1080,31 +1080,57 @@ describe('HyosungCashReceiptManager', () => {
   });
 
   describe('reconcileFlagged', () => {
-    function makeFlagged(pages: Array<Array<{ chargeId: string }>>) {
+    afterEach(() => jest.restoreAllMocks());
+
+    type Flagged = { chargeId: string; touchedAt: string };
+    type Rendered = { sql: string; params: unknown[] };
+
+    function makeFlagged(pages: Flagged[][]) {
       const dialect = new PgDialect();
-      const queries: Array<{ sql: string; params: unknown[] }> = [];
+      const render = (cond: SQL | undefined): Rendered => (cond ? dialect.sqlToQuery(cond) : { sql: '', params: [] });
+      const wheres: Rendered[] = [];
+      const havings: Rendered[] = [];
+      const orders: string[][] = [];
       const remaining = [...pages];
       const builder = {
         from: () => builder,
         where: (cond: SQL | undefined) => {
-          if (cond) queries.push(dialect.sqlToQuery(cond));
+          wheres.push(render(cond));
 
           return builder;
         },
-        orderBy: () => builder,
+        groupBy: () => builder,
+        having: (cond: SQL | undefined) => {
+          havings.push(render(cond));
+
+          return builder;
+        },
+        orderBy: (...cols: SQL[]) => {
+          orders.push(cols.map((c) => render(c).sql));
+
+          return builder;
+        },
         limit: () => Promise.resolve(remaining.shift() ?? []),
       };
-      const dbService = { db: { selectDistinct: jest.fn().mockReturnValue(builder) } };
+      const dbService = { db: { select: jest.fn().mockReturnValue(builder) } };
       const manager = new HyosungCashReceiptManager(
         dbService as unknown as ConstructorParameters<typeof HyosungCashReceiptManager>[0],
         {} as unknown as ConstructorParameters<typeof HyosungCashReceiptManager>[1],
       );
 
-      return { manager, queries };
+      return { manager, wheres, havings, orders };
     }
 
+    const flagged = (chargeId: string, touchedAt = '2026-12-01 00:00:00.123456+00'): Flagged => ({
+      chargeId,
+      touchedAt,
+    });
+
     it('reconciles every flagged charge across pages and keeps going after a failure', async () => {
-      const { manager, queries } = makeFlagged([[{ chargeId: 'c-1' }, { chargeId: 'c-2' }], [{ chargeId: 'c-3' }]]);
+      const { manager, havings } = makeFlagged([
+        [flagged('c-1'), flagged('c-2', '2026-12-02 00:00:00+00')],
+        [flagged('c-3')],
+      ]);
       const reconcile = jest
         .spyOn(manager, 'reconcileCharge')
         .mockImplementation((id) => (id === 'c-1' ? Promise.reject(new Error('boom')) : Promise.resolve()));
@@ -1112,28 +1138,89 @@ describe('HyosungCashReceiptManager', () => {
       await expect(manager.reconcileFlagged(2)).resolves.toEqual({ scanned: 3 });
 
       expect(reconcile.mock.calls.map(([id]) => id)).toEqual(['c-1', 'c-2', 'c-3']);
-      expect(queries[1].params).toContain('c-2');
+      expect(havings[1].params).toEqual(expect.arrayContaining(['2026-12-02 00:00:00+00', 'c-2']));
     });
 
-    it('picks cancel markers and deferred reissues while the switch is on', async () => {
-      const { manager, queries } = makeFlagged([[]]);
+    it('picks the least recently touched charges first and skips ones this run already touched', async () => {
+      const { manager, havings, orders } = makeFlagged([[]]);
 
       await manager.reconcileFlagged();
 
-      expect(queries[0].sql).toContain('-> $');
-      expect(queries[0].params).toEqual(
+      expect(orders[0][0]).toBe('min("cash_receipts"."updated_at") asc');
+      expect(havings[0].sql).toContain('min("cash_receipts"."updated_at") <');
+    });
+
+    it('stops before the next charge once the deadline passes', async () => {
+      const { manager } = makeFlagged([[flagged('c-1'), flagged('c-2')]]);
+      let now = 1_000;
+      jest.spyOn(Date, 'now').mockImplementation(() => now);
+      const reconcile = jest.spyOn(manager, 'reconcileCharge').mockImplementation(() => {
+        now = 5_000;
+
+        return Promise.resolve();
+      });
+
+      await expect(manager.reconcileFlagged(50, 2_000)).resolves.toEqual({ scanned: 1 });
+
+      expect(reconcile.mock.calls.map(([id]) => id)).toEqual(['c-1']);
+    });
+
+    it('picks cancel markers and deferred reissues while the switch is on', async () => {
+      const { manager, wheres } = makeFlagged([[]]);
+
+      await manager.reconcileFlagged();
+
+      expect(wheres[0].sql).toContain('-> $');
+      expect(wheres[0].params).toEqual(
         expect.arrayContaining(['hyosungCancel', 'ISSUED', 'CANCELED', 'REISSUE_PENDING']),
       );
     });
 
     it('picks only cancel markers while the switch is off', async () => {
       process.env.HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED = 'false';
-      const { manager, queries } = makeFlagged([[]]);
+      const { manager, wheres } = makeFlagged([[]]);
 
       await manager.reconcileFlagged();
 
-      expect(queries[0].params).toContain('hyosungCancel');
-      expect(queries[0].params).not.toContain('REISSUE_PENDING');
+      expect(wheres[0].params).toContain('hyosungCancel');
+      expect(wheres[0].params).not.toContain('REISSUE_PENDING');
+    });
+  });
+
+  describe('run deadline', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it('resolvePending stops before the next row once the deadline passes', async () => {
+      const { manager, cms } = makeContext({
+        receipts: [pendingRow(), pendingRow({ id: 'second', providerReceiptId: '20261209444444444444' })],
+      });
+      let now = Date.now();
+      const deadline = now + 1_000;
+      jest.spyOn(Date, 'now').mockImplementation(() => now);
+      cms.getCashReceipt.mockImplementation(() => {
+        now = deadline + 1;
+
+        return Promise.resolve(unavailable);
+      });
+
+      await expect(manager.resolvePending(50, deadline)).resolves.toEqual({ scanned: 1 });
+
+      expect(cms.getCashReceipt).toHaveBeenCalledTimes(1);
+    });
+
+    it('sweepMissedIssues stops before the next withdrawal once the deadline passes', async () => {
+      const { manager } = makeContext({ sweepPages: [[{ id: 'w-1' }, { id: 'w-2' }]] });
+      let now = 1_000;
+      jest.spyOn(Date, 'now').mockImplementation(() => now);
+      const issue = jest.spyOn(manager, 'issueForWithdrawal').mockImplementation(() => {
+        now = 5_000;
+
+        return Promise.resolve();
+      });
+
+      await expect(manager.sweepMissedIssues(50, 2_000)).resolves.toEqual({ scanned: 1 });
+
+      expect(issue.mock.calls.map(([id]) => id)).toEqual(['w-1']);
     });
   });
 });

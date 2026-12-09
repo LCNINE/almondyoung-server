@@ -41,6 +41,8 @@ const INACTIVE_INTENT_STATUSES: Array<'CANCELED' | 'FAILED'> = ['CANCELED', 'FAI
 const CANCEL_MARKER = 'hyosungCancel';
 const REISSUE_PENDING = 'REISSUE_PENDING';
 
+type FlaggedCharge = { chargeId: string; touchedAt: string };
+
 /**
  * 효성 응답 하나를 판정한다. 인증 오류·5xx·네트워크는 효성이 받았는지 말해 주지 않으므로 모름.
  * 조회(lookup)는 거절을 돌려주지 않는다 — 발급 완료·취소 완료·404 만 확정이고 나머지(flag N, 모르는 상태, 그 밖의 4xx)는 모름이다.
@@ -193,7 +195,7 @@ export class HyosungCashReceiptManager {
     }
   }
 
-  async resolvePending(limit = 50): Promise<{ scanned: number }> {
+  async resolvePending(limit = 50, deadline = Number.POSITIVE_INFINITY): Promise<{ scanned: number }> {
     const cutoff = new Date(Date.now() - RESOLVE_GRACE_MS);
     const rows = await this.dbService.db
       .select()
@@ -212,7 +214,11 @@ export class HyosungCashReceiptManager {
       .orderBy(sql`${cashReceipts.lastAttemptAt} asc nulls first`)
       .limit(limit);
 
+    let scanned = 0;
     for (const row of rows) {
+      if (Date.now() >= deadline) break;
+
+      scanned++;
       try {
         // 결과를 모르는 사이 성공한 환불은 맞추기가 이 행 앞에서 멈췄다 — 발급으로 확정되면 그 자리에서 다시 맞춘다
         if ((await this.resolveOne(row)) === 'issued') await this.reconcileCharge(row.chargeId);
@@ -222,21 +228,23 @@ export class HyosungCashReceiptManager {
       }
     }
 
-    return { scanned: rows.length };
+    return { scanned };
   }
 
-  async sweepMissedIssues(limit = 50): Promise<{ scanned: number }> {
+  async sweepMissedIssues(limit = 50, deadline = Number.POSITIVE_INFINITY): Promise<{ scanned: number }> {
     if (!issueEnabled()) return { scanned: 0 };
 
     // 발급 못 하는 후보(전액 환불 등)가 앞을 막지 않게 id 순으로 쪽을 넘겨 기간 끝까지 본다
-    // ponytail: 한 번 돌 때 최근 14일 CMS 출금 후보를 전부 훑는다 — 출금이 크게 늘면 커서를 저장해 나눠 본다
+    // 시간 예산에 걸리면 다음 회차가 처음부터 다시 본다 — 효성에 보낸 후보는 행이 생겨 빠지므로 앞이 줄어든다
     let scanned = 0;
     let after: string | null = null;
-    for (;;) {
+    while (Date.now() < deadline) {
       const rows = await this.sweepPage(limit, after);
-      scanned += rows.length;
 
       for (const row of rows) {
+        if (Date.now() >= deadline) return { scanned };
+
+        scanned++;
         await this.issueForWithdrawal(row.id).catch((error: unknown) => {
           const message = error instanceof Error ? error.message : String(error);
           this.logger.error(`Hyosung cash receipt sweep issue failed: withdrawal=${row.id}, error=${message}`);
@@ -250,15 +258,21 @@ export class HyosungCashReceiptManager {
     return { scanned };
   }
 
-  /** 취소 표식이 남은 영수증과(스위치가 켜져 있으면) 재발급을 미룬 영수증의 결제분을 다시 맞춘다 */
-  async reconcileFlagged(limit = 50): Promise<{ scanned: number }> {
+  /**
+   * 취소 표식이 남은 영수증과(스위치가 켜져 있으면) 재발급을 미룬 영수증의 결제분을 오래 안 본 것부터 다시 맞춘다.
+   * 맞추기는 그 행의 updated_at 을 올리므로 이번 회차가 손댄 결제분은 회차 시작 시각 뒤로 밀려 다시 고르지 않는다.
+   */
+  async reconcileFlagged(limit = 50, deadline = Number.POSITIVE_INFINITY): Promise<{ scanned: number }> {
+    const runStartedAt = new Date().toISOString();
     let scanned = 0;
-    let after: string | null = null;
-    for (;;) {
-      const rows = await this.flaggedPage(limit, after);
-      scanned += rows.length;
+    let after: FlaggedCharge | null = null;
+    while (Date.now() < deadline) {
+      const rows = await this.flaggedPage(limit, runStartedAt, after);
 
       for (const row of rows) {
+        if (Date.now() >= deadline) return { scanned };
+
+        scanned++;
         await this.reconcileCharge(row.chargeId).catch((error: unknown) => {
           const message = error instanceof Error ? error.message : String(error);
           this.logger.error(`Hyosung cash receipt reconcile failed: charge=${row.chargeId}, error=${message}`);
@@ -266,30 +280,39 @@ export class HyosungCashReceiptManager {
       }
 
       if (rows.length < limit) break;
-      after = rows[rows.length - 1].chargeId;
+      after = rows[rows.length - 1];
     }
 
     return { scanned };
   }
 
-  private async flaggedPage(limit: number, after: string | null): Promise<Array<{ chargeId: string }>> {
+  private async flaggedPage(
+    limit: number,
+    runStartedAt: string,
+    after: FlaggedCharge | null,
+  ): Promise<FlaggedCharge[]> {
     const marked = and(
       eq(cashReceipts.status, 'ISSUED'),
       sql`${cashReceipts.requestPayload} -> ${CANCEL_MARKER}::text is not null`,
     );
     const deferred = and(eq(cashReceipts.status, 'CANCELED'), eq(cashReceipts.attentionReason, REISSUE_PENDING));
+    // 마이크로초까지 그대로 되짚도록 문자열로 받는다
+    const touchedAt = sql<string>`min(${cashReceipts.updatedAt})::text`;
 
     return this.dbService.db
-      .selectDistinct({ chargeId: cashReceipts.chargeId })
+      .select({ chargeId: cashReceipts.chargeId, touchedAt })
       .from(cashReceipts)
-      .where(
+      .where(and(eq(cashReceipts.provider, 'HYOSUNG_CMS'), issueEnabled() ? or(marked, deferred) : marked))
+      .groupBy(cashReceipts.chargeId)
+      .having(
         and(
-          eq(cashReceipts.provider, 'HYOSUNG_CMS'),
-          issueEnabled() ? or(marked, deferred) : marked,
-          after ? gt(cashReceipts.chargeId, after) : undefined,
+          sql`min(${cashReceipts.updatedAt}) < ${runStartedAt}::timestamptz`,
+          after
+            ? sql`(min(${cashReceipts.updatedAt}), ${cashReceipts.chargeId}) > (${after.touchedAt}::timestamptz, ${after.chargeId}::uuid)`
+            : undefined,
         ),
       )
-      .orderBy(asc(cashReceipts.chargeId))
+      .orderBy(sql`min(${cashReceipts.updatedAt}) asc`, asc(cashReceipts.chargeId))
       .limit(limit);
   }
 
