@@ -199,6 +199,13 @@ const touch = (
   })
 }
 
+let captureOriginals: {
+  set: typeof Element.prototype.setPointerCapture
+  has: typeof Element.prototype.hasPointerCapture
+  release: typeof Element.prototype.releasePointerCapture
+}
+const captureHeld = new Set<number>()
+
 const mountTouch = async (compact: boolean) => {
   compactMock.value = compact
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
@@ -210,7 +217,21 @@ const mountTouch = async (compact: boolean) => {
     }
   )
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
-  Element.prototype.setPointerCapture = vi.fn()
+  captureOriginals = {
+    set: Element.prototype.setPointerCapture,
+    has: Element.prototype.hasPointerCapture,
+    release: Element.prototype.releasePointerCapture,
+  }
+  captureHeld.clear()
+  Element.prototype.setPointerCapture = vi.fn((id: number) => {
+    captureHeld.add(id)
+  })
+  Element.prototype.hasPointerCapture = vi.fn((id: number) =>
+    captureHeld.has(id)
+  )
+  Element.prototype.releasePointerCapture = vi.fn((id: number) => {
+    captureHeld.delete(id)
+  })
   vi.spyOn(SVGSVGElement.prototype, "getBoundingClientRect").mockReturnValue({
     left: 0,
     top: 0,
@@ -241,6 +262,9 @@ const mountTouch = async (compact: boolean) => {
     editor: () => current,
     cleanup: async () => {
       compactMock.value = false
+      Element.prototype.setPointerCapture = captureOriginals.set
+      Element.prototype.hasPointerCapture = captureOriginals.has
+      Element.prototype.releasePointerCapture = captureOriginals.release
       await act(async () => root.unmount())
       host.remove()
       vi.restoreAllMocks()
@@ -251,9 +275,9 @@ const mountTouch = async (compact: boolean) => {
 
 it("모바일 캔버스 영역은 브라우저 터치 스크롤을 끈다", async () => {
   const mobile = await mountTouch(true)
-  expect(mobile.host.querySelector("div.flex-1")?.className).toContain(
-    "touch-none"
-  )
+  const mobileArea = mobile.host.querySelector("div.flex-1")!
+  expect(mobileArea.classList.contains("overflow-auto")).toBe(true)
+  expect(mobileArea.classList.contains("touch-none")).toBe(true)
   await mobile.cleanup()
 
   const desktop = await mountTouch(false)
@@ -321,4 +345,40 @@ it("모바일 손잡이의 투명 원 반경이 PC 보다 크다", async () => {
   const phone = await radius(true)
 
   expect(phone / pc).toBeCloseTo(22 / 12)
+})
+
+it("연필로 긋는 중에 두 번째 손가락이 닿으면 그은 선은 버려진다", async () => {
+  const { host, editor, cleanup } = await mountTouch(true)
+  act(() => editor().togglePencil())
+  const area = host.querySelector("div.flex-1")!
+  const pad = host.querySelector("#pencil-draft rect")!
+  const before = editor().design.front.length
+
+  touch(pad, "pointerdown", 1, 50, 50)
+  touch(pad, "pointermove", 1, 150, 80)
+  touch(pad, "pointermove", 1, 250, 120)
+  touch(area, "pointerdown", 2, 200, 100)
+  touch(pad, "pointermove", 1, 300, 150)
+  touch(pad, "pointerup", 1, 300, 150)
+
+  expect(editor().design.front.length).toBe(before)
+
+  await cleanup()
+})
+
+it("두 번째 손가락이 닿으면 끌던 요소의 포인터 잡기를 놓는다", async () => {
+  const { host, cleanup } = await mountTouch(true)
+  const area = host.querySelector("div.flex-1")!
+  const layerG = host.querySelector(
+    'g[clip-path="url(#almond-print-area)"] > g[class]'
+  )!
+
+  touch(layerG, "pointerdown", 1, 50, 50)
+  expect(captureHeld.has(1)).toBe(true)
+
+  touch(area, "pointerdown", 2, 200, 100)
+
+  expect(captureHeld.has(1)).toBe(false)
+
+  await cleanup()
 })

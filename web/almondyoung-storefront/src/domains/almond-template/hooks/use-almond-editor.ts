@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { PRINT_PRODUCTS, PRINT_SPECS, type PrintKind } from "../lib/catalog"
 import type { TemplateProduct } from "../lib/template-product"
 import {
@@ -297,6 +297,7 @@ export function useAlmondEditor({
     setSelectedId(null)
     setGroupIds(ids)
   }
+  const cancelStrokeRef = useRef<() => void>(() => {})
   const canvas = useCanvasInteraction({
     design,
     setDesign,
@@ -311,6 +312,7 @@ export function useAlmondEditor({
     photoEditId,
     selectedId,
     compact,
+    onPinchStart: () => cancelStrokeRef.current(),
     onPaperClick: (onPaper) => {
       const picked = onPaper && !!sideBackground(design, side).backgroundImage
       setBackgroundSelected(picked)
@@ -381,6 +383,7 @@ export function useAlmondEditor({
     svgRef: canvas.svgRef,
     handleSize: canvas.handleSize,
   })
+  cancelStrokeRef.current = pen.cancelStroke
 
   useEffect(() => {
     if (

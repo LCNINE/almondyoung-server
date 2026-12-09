@@ -540,7 +540,7 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
   return (
     <div
       ref={canvasAreaRef}
-      className={`flex-1 overflow-auto${compact ? "touch-none" : ""}`}
+      className={`flex-1 overflow-auto${compact ? " touch-none" : ""}`}
       onPointerDown={(event) => {
         if (
           event.target === event.currentTarget ||

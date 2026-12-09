@@ -53,6 +53,7 @@ type Params = {
   cropId: string | null
   selectedId: string | null
   compact?: boolean
+  onPinchStart?: () => void
   // 빈 곳을 눌렀다 뗐을 때(끌지 않고). 종이 안이면 true
   onPaperClick?: (onPaper: boolean) => void
 }
@@ -74,6 +75,7 @@ export function useCanvasInteraction({
   photoEditId,
   selectedId,
   compact,
+  onPinchStart,
   onPaperClick,
 }: Params) {
   const [guides, setGuides] = useState<Guides | null>(null)
@@ -93,6 +95,7 @@ export function useCanvasInteraction({
     group?: Layer[]
     groupBox?: Box
   } | null>(null)
+  const capturedPointer = useRef<number | null>(null)
   const marqueeStart = useRef<{ x: number; y: number } | null>(null)
   const lastPress = useRef<{ id: string; at: number } | null>(null)
   const [marquee, setMarquee] = useState<Box | null>(null)
@@ -227,6 +230,7 @@ export function useCanvasInteraction({
       event.preventDefault()
       event.stopPropagation()
       cancelDragRef.current()
+      onPinchStartRef.current?.()
       if (fingers.size > 2 || pinch || settled) return
       const svg = svgRef.current
       if (!svg) return
@@ -285,6 +289,10 @@ export function useCanvasInteraction({
     }
   }, [compact, design.widthMm, design.heightMm])
 
+  const capture = (pointerId: number) => {
+    capturedPointer.current = pointerId
+    svgRef.current?.setPointerCapture(pointerId)
+  }
   const point = (event: React.PointerEvent) => {
     const rect = svgRef.current!.getBoundingClientRect()
     return {
@@ -298,13 +306,13 @@ export function useCanvasInteraction({
     setSelectedId(null)
     if (moveMode) return
     marqueeStart.current = point(event)
-    svgRef.current?.setPointerCapture(event.pointerId)
+    capture(event.pointerId)
   }
   const startDrag = (event: React.PointerEvent<SVGGElement>, layer: Layer) => {
     event.stopPropagation()
     if (photoEditId === layer.id && movable(layer)) {
       dragRef.current = { ...point(event), layer, photo: true }
-      svgRef.current?.setPointerCapture(event.pointerId)
+      capture(event.pointerId)
 
       return
     }
@@ -347,7 +355,7 @@ export function useCanvasInteraction({
       }
       if (moveMode) return
       dragRef.current = { ...point(event), layer, group }
-      svgRef.current?.setPointerCapture(event.pointerId)
+      capture(event.pointerId)
       return
     }
     // 잠긴 요소(대개 종이를 덮는 배경) 위에서 끌면 여러 개 고르기를 시작한다. 안 그러면 배경 때문에 끌어서 고를 자리가 없다
@@ -376,7 +384,7 @@ export function useCanvasInteraction({
       setSelectedId(copy.id)
       dragRef.current = { ...p, layer: copy, added: true }
     } else dragRef.current = { ...p, layer }
-    svgRef.current?.setPointerCapture(event.pointerId)
+    capture(event.pointerId)
   }
   const startResize = (
     event: React.PointerEvent<SVGElement>,
@@ -399,7 +407,7 @@ export function useCanvasInteraction({
             )
           : undefined,
     }
-    svgRef.current?.setPointerCapture(event.pointerId)
+    capture(event.pointerId)
   }
   const startGroupResize = (
     event: React.PointerEvent<SVGElement>,
@@ -416,7 +424,7 @@ export function useCanvasInteraction({
       group,
       groupBox: box,
     }
-    svgRef.current?.setPointerCapture(event.pointerId)
+    capture(event.pointerId)
   }
   // 끌고 있는 것 말고 다른 요소들 — 붙일 기준선이 된다
   const snapTargets = (except: string[]) =>
@@ -695,12 +703,20 @@ export function useCanvasInteraction({
     )
   }
   // 두 번째 손가락이 닿으면 끌던 것을 시작 값으로 되돌린다. 기록은 남기지 않는다
+  const releaseCapture = () => {
+    const svg = svgRef.current
+    const id = capturedPointer.current
+    capturedPointer.current = null
+    if (svg && id !== null && svg.hasPointerCapture?.(id))
+      svg.releasePointerCapture(id)
+  }
   const cancelDrag = () => {
     setGuides(null)
     if (marqueeStart.current) {
       marqueeStart.current = null
       setMarquee(null)
     }
+    releaseCapture()
     const drag = dragRef.current
     dragRef.current = null
     if (!drag) return
@@ -727,6 +743,8 @@ export function useCanvasInteraction({
     }
   }
   const cancelDragRef = useRef(cancelDrag)
+  const onPinchStartRef = useRef(onPinchStart)
+  onPinchStartRef.current = onPinchStart
   cancelDragRef.current = cancelDrag
   const endDrag = () => {
     setGuides(null)
