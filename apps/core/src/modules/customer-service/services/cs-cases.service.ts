@@ -32,6 +32,19 @@ type BusinessLinkReference = {
 
 const CS_CASE_REF_TYPE = 'cs_case';
 
+export type CsCaseListState = 'unresolved' | 'closed';
+
+export interface CsCaseListFilter {
+  limit?: number;
+  state?: CsCaseListState;
+}
+
+export function csCaseStateWhere(state?: CsCaseListState) {
+  if (state === 'unresolved') return inArray(csCases.status, ['open', 'pending']);
+  if (state === 'closed') return eq(csCases.status, 'closed');
+  return undefined;
+}
+
 @Injectable()
 export class CsCasesService {
   constructor(@InjectDb() private readonly dbService: DbService<MergedSchema>) {}
@@ -208,13 +221,14 @@ export class CsCasesService {
     }, tx);
   }
 
-  async list(limit = 20, tx?: CsTx) {
+  async list(filter: CsCaseListFilter = {}, tx?: CsTx) {
     return this.dbService.run(async (trx) => {
       const rows = await trx
         .select()
         .from(csCases)
+        .where(csCaseStateWhere(filter.state))
         .orderBy(desc(csCases.createdAt))
-        .limit(Math.min(100, Math.max(1, limit)));
+        .limit(Math.min(100, Math.max(1, filter.limit ?? 20)));
       const caseIds = rows.map((row) => row.id);
       const caseLabels = caseIds.length
         ? await trx.select().from(csCaseLabels).where(inArray(csCaseLabels.csCaseId, caseIds))
