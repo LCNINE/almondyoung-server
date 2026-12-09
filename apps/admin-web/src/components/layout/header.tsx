@@ -1,7 +1,7 @@
 // src/components/layout/header.tsx
 'use client';
 
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -122,7 +122,6 @@ export function Header({
                   <Loader2 className="w-5 h-5 animate-spin" />
                 ) : (
                   <Avatar className="w-8 h-8">
-                    <AvatarImage src="/placeholder-avatar.jpg" />
                     <AvatarFallback className="text-sm text-blue-600 bg-blue-100">
                       {getUserDisplayName().charAt(0).toUpperCase()}
                     </AvatarFallback>
