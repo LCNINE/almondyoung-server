@@ -6,6 +6,7 @@ import { salesOrders } from '@/lib/api/domains/orders';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { walletQueryKeys } from './query-keys';
 import type {
+  CashReceiptAttentionItem,
   CreateFeeRatePayload,
   CreateRegionPayload,
   PutRegionMethodItem,
@@ -105,6 +106,28 @@ export const useRejectRefundRequest = () => {
   });
 };
 useRejectRefundRequest.permission = ['payment.refund.execute'] as const satisfies PermissionRequirement;
+
+export const useRetryCashReceipt = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (item: Pick<CashReceiptAttentionItem, 'source' | 'receiptId' | 'providerReceiptId'>) => {
+      if (item.source === 'AUDIT' || !item.receiptId) {
+        const result = await walletApi.retryCashReceiptAudit(item.providerReceiptId);
+
+        return { resolved: result.resolved };
+      }
+
+      const result = await walletApi.retryCashReceipt(item.receiptId);
+
+      return { resolved: result.attentionReason === null };
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: walletQueryKeys.cashReceiptAttention() });
+    },
+  });
+};
+useRetryCashReceipt.permission = ['payment.payment.write'] as const satisfies PermissionRequirement;
 
 export const useConfirmBankTransfer = () => {
   const queryClient = useQueryClient();
