@@ -9,7 +9,13 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 import { TossApiClient, TossPaymentQueryResponse } from '../providers/toss/toss-api.client';
 import { tossKeyOf } from '../providers/toss/toss-widget-mode';
 import { ledgerLegChargeId, legChargeIds } from '../charges/ledger-leg';
-import { HyosungCashReceiptManager } from './hyosung/hyosung-cash-receipt.manager';
+import {
+  CashReceiptAttentionItem,
+  CashReceiptAttentionReason,
+  CashReceiptAuditRetryResult,
+  CashReceiptRetryResult,
+  HyosungCashReceiptManager,
+} from './hyosung/hyosung-cash-receipt.manager';
 
 // 발급 가능한 인텐트 상태 (결제 완료된 건만)
 const PAYABLE_STATUSES = ['CAPTURED', 'SUCCEEDED'] as const;
@@ -485,6 +491,24 @@ export class CashReceiptsService {
       });
     }
     return this.issue(dto, intent.userId);
+  }
+
+  async listHyosungAttention(
+    reason?: CashReceiptAttentionReason,
+  ): Promise<{ data: CashReceiptAttentionItem[]; lastAuditAt: string | null }> {
+    return this.hyosungManager.listAttention(reason);
+  }
+
+  async countHyosungAttention(): Promise<{ count: number }> {
+    return this.hyosungManager.countAttention();
+  }
+
+  async retryHyosungReceipt(receiptId: string): Promise<CashReceiptRetryResult> {
+    return this.hyosungManager.retry(receiptId);
+  }
+
+  async retryHyosungAudit(providerReceiptId: string): Promise<CashReceiptAuditRetryResult> {
+    return this.hyosungManager.retryAudit(providerReceiptId);
   }
 
   /** 관리자 조회: 소유자 스코프 없이 인텐트의 전체 현금영수증. */

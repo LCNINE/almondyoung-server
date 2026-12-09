@@ -1,7 +1,9 @@
 import { randomUUID } from 'crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { DbService, TxFor } from '@app/db';
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
+import { cronRuns } from '@app/cron-once';
+import { ConflictError, NotFoundError, UpstreamUnavailableError } from '@app/shared';
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import {
   CashReceiptType,
@@ -52,6 +54,47 @@ const INACTIVE_INTENT_STATUSES: Array<'CANCELED' | 'FAILED'> = ['CANCELED', 'FAI
 const REISSUE_PENDING = 'REISSUE_PENDING';
 
 type FlaggedCharge = { chargeId: string; touchedAt: string };
+type PaymentSummary = { paymentDate: string | null; chargeAmount: number; refundedAmount: number };
+
+export const CASH_RECEIPT_ATTENTION_REASONS = [
+  'ISSUE_REJECTED',
+  'CANCEL_REJECTED',
+  'OUTCOME_UNKNOWN',
+  'STATUS_MISMATCH',
+  'REISSUE_PENDING',
+  'ONLY_AT_HYOSUNG',
+  'AMOUNT_MISMATCH',
+] as const;
+
+export type CashReceiptAttentionReason = (typeof CASH_RECEIPT_ATTENTION_REASONS)[number];
+
+export function isCashReceiptAttentionReason(value: string): value is CashReceiptAttentionReason {
+  return CASH_RECEIPT_ATTENTION_REASONS.some((reason) => reason === value);
+}
+
+export type CashReceiptAttentionItem = {
+  source: 'RECEIPT' | 'AUDIT';
+  receiptId: string | null;
+  providerReceiptId: string;
+  userId: string | null;
+  paymentDate: string | null;
+  chargeAmount: number | null;
+  refundedAmount: number | null;
+  ours: { status: string; amount: number } | null;
+  theirs: { status: string; amount: number | null } | null;
+  reason: string;
+  reasonMessage: string | null;
+  attentionAt: string;
+  lastAttemptAt: string | null;
+  attemptCount: number;
+  autoRetrying: boolean;
+};
+
+export type CashReceiptRetryResult = { receiptId: string; status: string; attentionReason: string | null };
+
+export type CashReceiptAuditRetryResult = { providerReceiptId: string; resolved: true };
+
+const AUDIT_CRON_NAME = 'hyosung-cash-receipt-audit';
 
 function chunks<T>(items: T[]): T[][] {
   const out: T[][] = [];
@@ -144,6 +187,11 @@ function cancelInFlight(row: ReceiptRow, marker: { requestedAt: string }, now: D
   const attemptedSince = row.lastAttemptAt !== null && row.lastAttemptAt.getTime() >= requestedAt;
 
   return !attemptedSince && now.getTime() - requestedAt < RESOLVE_GRACE_MS;
+}
+
+/** 크론이 스스로 다시 보는 행 — 결과 모르는 발급, 보내는 중인 취소, 스위치를 기다리는 재발급 */
+function autoRetrying(row: ReceiptRow): boolean {
+  return settlingElsewhere(row) || row.attentionReason === REISSUE_PENDING;
 }
 
 /**
@@ -402,6 +450,372 @@ export class HyosungCashReceiptManager {
     return { scanned: theirs.length };
   }
 
+  /** 확인 필요 표시가 남은 영수증과 닫히지 않은 대사 발견을 합쳐 표시가 붙은 시각의 최신순으로 돌려준다 */
+  async listAttention(
+    reason?: CashReceiptAttentionReason,
+  ): Promise<{ data: CashReceiptAttentionItem[]; lastAuditAt: string | null }> {
+    const receiptRows = await this.dbService.db
+      .select()
+      .from(cashReceipts)
+      .where(
+        and(
+          eq(cashReceipts.provider, 'HYOSUNG_CMS'),
+          isNotNull(cashReceipts.attentionAt),
+          reason ? eq(cashReceipts.attentionReason, reason) : undefined,
+        ),
+      );
+    const auditRows = await this.dbService.db
+      .select({ audit: hyosungCashReceiptAudits, receipt: cashReceipts })
+      .from(hyosungCashReceiptAudits)
+      .leftJoin(cashReceipts, eq(cashReceipts.providerReceiptId, hyosungCashReceiptAudits.providerReceiptId))
+      .where(
+        and(
+          isNull(hyosungCashReceiptAudits.resolvedAt),
+          reason ? eq(hyosungCashReceiptAudits.reason, reason) : undefined,
+        ),
+      );
+
+    const payments = new Map<string, PaymentSummary | null>();
+    const paymentOf = async (row: ReceiptRow) => {
+      if (!payments.has(row.chargeId)) payments.set(row.chargeId, await this.paymentSummary(row));
+
+      return payments.get(row.chargeId) ?? null;
+    };
+
+    const data: CashReceiptAttentionItem[] = [];
+    for (const row of receiptRows) {
+      data.push(
+        this.attentionItem('RECEIPT', row, await paymentOf(row), {
+          providerReceiptId: row.providerReceiptId ?? '',
+          theirs: this.theirsFromResponse(row),
+          reason: row.attentionReason ?? '',
+          reasonMessage: row.errorMessage,
+          attentionAt: row.attentionAt ?? row.updatedAt,
+        }),
+      );
+    }
+
+    for (const { audit, receipt } of auditRows) {
+      data.push(
+        this.attentionItem('AUDIT', receipt, receipt ? await paymentOf(receipt) : null, {
+          providerReceiptId: audit.providerReceiptId,
+          theirs: audit.hyosungStatus ? { status: audit.hyosungStatus, amount: audit.hyosungAmount } : null,
+          reason: audit.reason,
+          reasonMessage: null,
+          attentionAt: audit.foundAt,
+        }),
+      );
+    }
+
+    data.sort((a, b) => b.attentionAt.localeCompare(a.attentionAt));
+
+    return { data, lastAuditAt: await this.lastAuditAt() };
+  }
+
+  async countAttention(): Promise<{ count: number }> {
+    const [receiptCount] = await this.dbService.db
+      .select({ value: count() })
+      .from(cashReceipts)
+      .where(and(eq(cashReceipts.provider, 'HYOSUNG_CMS'), isNotNull(cashReceipts.attentionAt)));
+    const [auditCount] = await this.dbService.db
+      .select({ value: count() })
+      .from(hyosungCashReceiptAudits)
+      .where(isNull(hyosungCashReceiptAudits.resolvedAt));
+
+    return { count: (receiptCount?.value ?? 0) + (auditCount?.value ?? 0) };
+  }
+
+  /**
+   * 확인 필요 표시가 붙은 영수증을 관리자가 다시 맞춘다. 효성에서 같은 ID 를 조회해 우리 행을 그 상태로 확정하고 표시를 지운 뒤 목표 금액에 맞춘다.
+   * 효성에 없는 거절 발급은 회원의 지금 번호로 새 ID 의 행을 만들어 발급한다. 효성 호출 중에는 행을 잠그지 않는다.
+   */
+  async retry(receiptId: string): Promise<CashReceiptRetryResult> {
+    const [row] = await this.dbService.db
+      .select()
+      .from(cashReceipts)
+      .where(and(eq(cashReceipts.id, receiptId), eq(cashReceipts.provider, 'HYOSUNG_CMS')))
+      .limit(1);
+    if (!row) throw new NotFoundError(`Hyosung cash receipt not found: ${receiptId}`);
+    if (!row.attentionAt) throw new ConflictError('확인 필요 표시가 없는 영수증입니다');
+    if (autoRetrying(row)) throw new ConflictError('자동 재시도 중인 영수증입니다');
+    if (!row.providerReceiptId) throw new ConflictError('효성 영수증 ID 가 없는 영수증입니다');
+
+    const found = await this.lookup(row.providerReceiptId);
+    if (found.kind === 'unknown' || found.kind === 'rejected') {
+      throw new UpstreamUnavailableError('효성 조회 결과를 알 수 없습니다. 잠시 뒤 다시 시도해 주세요');
+    }
+    if (found.kind === 'not_found' && row.status !== 'FAILED') {
+      throw new ConflictError('효성에 이 영수증이 없습니다. 효성 창구에서 확인해 주세요');
+    }
+    if (found.kind === 'not_found' && !issueEnabled()) {
+      throw new ConflictError('발급 스위치가 꺼져 있어 다시 발급하지 않습니다');
+    }
+
+    const reissue = await this.runConfirm(async (tx) => {
+      const locked = await this.lockUnchanged(tx, row);
+      await tx
+        .update(cashReceipts)
+        .set({ attentionReason: null, attentionAt: null, updatedAt: new Date() })
+        .where(eq(cashReceipts.id, locked.id));
+      if (found.kind === 'not_found') return this.recordReplacement(tx, locked);
+
+      await this.adoptHyosungState(tx, locked, found);
+
+      return null;
+    });
+
+    if (reissue) {
+      const outcome = await this.sendAndConfirm(reissue.dto);
+      await this.settle(reissue.receiptId, outcome);
+      if (outcome.kind === 'issued') await this.reconcileCharge(reissue.chargeId);
+
+      return this.retryResult(reissue.receiptId);
+    }
+
+    await this.reconcileCharge(row.chargeId);
+
+    return this.retryResult(row.id);
+  }
+
+  /**
+   * 열린 대사 발견을 관리자가 다시 맞춘다. 효성 단건 조회로 우리 행을 그 상태로 확정하고 발견을 닫은 뒤 목표 금액에 맞춘다.
+   * 우리 행이 없는 발견(효성에만 있음)은 효성에서 취소된 것이 확인될 때만 닫는다.
+   */
+  async retryAudit(providerReceiptId: string): Promise<CashReceiptAuditRetryResult> {
+    const [audit] = await this.dbService.db
+      .select()
+      .from(hyosungCashReceiptAudits)
+      .where(
+        and(
+          eq(hyosungCashReceiptAudits.providerReceiptId, providerReceiptId),
+          isNull(hyosungCashReceiptAudits.resolvedAt),
+        ),
+      )
+      .limit(1);
+    if (!audit) throw new NotFoundError(`Open Hyosung cash receipt audit not found: ${providerReceiptId}`);
+
+    const [row] = await this.dbService.db
+      .select()
+      .from(cashReceipts)
+      .where(and(eq(cashReceipts.provider, 'HYOSUNG_CMS'), eq(cashReceipts.providerReceiptId, providerReceiptId)))
+      .limit(1);
+    if (row && autoRetrying(row)) throw new ConflictError('자동 재시도 중인 영수증입니다');
+
+    const found = await this.lookup(providerReceiptId);
+    if (found.kind === 'unknown' || found.kind === 'rejected') {
+      throw new UpstreamUnavailableError('효성 조회 결과를 알 수 없습니다. 잠시 뒤 다시 시도해 주세요');
+    }
+    if (found.kind === 'not_found') {
+      throw new ConflictError('효성에 이 영수증이 없습니다. 효성 창구에서 확인해 주세요');
+    }
+
+    if (!row) {
+      if (found.kind !== 'canceled') {
+        throw new ConflictError('효성에만 발급된 영수증입니다. 효성 창구에서 취소한 뒤 다시 맞춰 주세요');
+      }
+
+      await this.resolveAudit(this.dbService.db, providerReceiptId);
+
+      return { providerReceiptId, resolved: true };
+    }
+
+    await this.runConfirm(async (tx) => {
+      const locked = await this.lockUnchanged(tx, row);
+      const theirAmount = found.data.totalAmount;
+      if (found.kind === 'issued' && theirAmount !== undefined && theirAmount !== locked.amount) {
+        throw new ConflictError(
+          `효성 발급 금액(${theirAmount})이 우리 기록(${locked.amount})과 다릅니다. 효성 창구에서 확인해 주세요`,
+        );
+      }
+
+      await this.adoptHyosungState(tx, locked, found);
+      await this.resolveAudit(tx, providerReceiptId);
+    });
+
+    await this.reconcileCharge(row.chargeId);
+
+    return { providerReceiptId, resolved: true };
+  }
+
+  private async runConfirm<T>(fn: (tx: TxFor<WalletSchema>) => Promise<T>): Promise<T> {
+    try {
+      return await this.dbService.run(fn);
+    } catch (error: unknown) {
+      // 효성 상태로 확정하려던 행 말고 살아 있는 영수증이 이미 있다
+      if (isUniqueViolation(error)) {
+        throw new ConflictError('이 결제분에 살아 있는 다른 영수증이 있습니다. 효성 창구에서 확인해 주세요');
+      }
+      throw error;
+    }
+  }
+
+  private async lockUnchanged(tx: TxFor<WalletSchema>, row: ReceiptRow): Promise<ReceiptRow> {
+    const [locked] = await tx.select().from(cashReceipts).where(eq(cashReceipts.id, row.id)).limit(1).for('update');
+    const sameAttention = locked?.attentionAt?.getTime() === row.attentionAt?.getTime();
+    if (!locked || locked.status !== row.status || !sameAttention || autoRetrying(locked)) {
+      throw new ConflictError('그 사이 영수증이 바뀌었습니다. 목록을 새로 고친 뒤 다시 시도해 주세요');
+    }
+
+    return locked;
+  }
+
+  /** 효성이 말하는 상태로 우리 행을 확정한다. 우리는 취소했는데 효성이 발급 완료면 두 장이 살아 있을 수 있어 사람에게 넘긴다. */
+  private async adoptHyosungState(
+    tx: TxFor<WalletSchema>,
+    row: ReceiptRow,
+    found: { kind: 'issued' | 'canceled'; data: HyosungCashReceipt },
+  ): Promise<void> {
+    const now = new Date();
+
+    if (found.kind === 'issued') {
+      if (row.status === 'ISSUED') return;
+      if (row.status !== 'FAILED') {
+        throw new ConflictError('우리 기록은 취소인데 효성은 발급 완료입니다. 효성 창구에서 확인해 주세요');
+      }
+
+      await tx
+        .update(cashReceipts)
+        .set({
+          status: 'ISSUED',
+          receiptKey: found.data.receiptApprovalNumber ?? null,
+          type: typeFromPurpose(found.data.receiptPurpose, row.type),
+          responsePayload: { cashReceipt: found.data },
+          issuedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(cashReceipts.id, row.id));
+
+      return;
+    }
+
+    if (row.status === 'CANCELED') return;
+
+    await tx
+      .update(cashReceipts)
+      .set({
+        status: 'CANCELED',
+        canceledAmount: row.amount,
+        canceledAt: now,
+        responsePayload: { ...row.responsePayload, cancelReceipt: found.data },
+        updatedAt: now,
+      })
+      .where(eq(cashReceipts.id, row.id));
+  }
+
+  /** 거절된 발급 대신 회원의 지금 번호로 새 ID 의 행을 남긴다. 번호가 없거나 목표 금액이 0 이면 남기지 않는다. */
+  private async recordReplacement(
+    tx: TxFor<WalletSchema>,
+    failed: ReceiptRow,
+  ): Promise<{ receiptId: string; chargeId: string; dto: IssueCashReceiptDto } | null> {
+    const [withdrawal] = await tx
+      .select({ id: cmsWithdrawals.id })
+      .from(cmsWithdrawals)
+      .where(and(eq(cmsWithdrawals.intentId, failed.intentId), eq(cmsWithdrawals.status, 'SUCCEEDED')))
+      .orderBy(desc(cmsWithdrawals.updatedAt))
+      .limit(1);
+    if (!withdrawal) return null;
+
+    return this.recordInTx(tx, withdrawal.id, failed.id);
+  }
+
+  private async resolveAudit(db: Pick<TxFor<WalletSchema>, 'update'>, providerReceiptId: string): Promise<void> {
+    await db
+      .update(hyosungCashReceiptAudits)
+      .set({ resolvedAt: new Date() })
+      .where(
+        and(
+          eq(hyosungCashReceiptAudits.providerReceiptId, providerReceiptId),
+          isNull(hyosungCashReceiptAudits.resolvedAt),
+        ),
+      );
+  }
+
+  private async retryResult(receiptId: string): Promise<CashReceiptRetryResult> {
+    const [row] = await this.dbService.db
+      .select({ status: cashReceipts.status, attentionReason: cashReceipts.attentionReason })
+      .from(cashReceipts)
+      .where(eq(cashReceipts.id, receiptId))
+      .limit(1);
+
+    return { receiptId, status: row?.status ?? '', attentionReason: row?.attentionReason ?? null };
+  }
+
+  private attentionItem(
+    source: CashReceiptAttentionItem['source'],
+    row: ReceiptRow | null,
+    payment: PaymentSummary | null,
+    fields: {
+      providerReceiptId: string;
+      theirs: CashReceiptAttentionItem['theirs'];
+      reason: string;
+      reasonMessage: string | null;
+      attentionAt: Date;
+    },
+  ): CashReceiptAttentionItem {
+    return {
+      source,
+      receiptId: row?.id ?? null,
+      providerReceiptId: fields.providerReceiptId,
+      userId: row?.userId ?? null,
+      paymentDate: payment?.paymentDate ?? null,
+      chargeAmount: payment?.chargeAmount ?? null,
+      refundedAmount: payment?.refundedAmount ?? null,
+      ours: row ? { status: row.status, amount: row.amount } : null,
+      theirs: fields.theirs,
+      reason: fields.reason,
+      reasonMessage: fields.reasonMessage,
+      attentionAt: fields.attentionAt.toISOString(),
+      lastAttemptAt: row?.lastAttemptAt?.toISOString() ?? null,
+      attemptCount: row?.attemptCount ?? 0,
+      autoRetrying: row ? autoRetrying(row) : false,
+    };
+  }
+
+  /** 발급·취소 응답에 남은 효성 기록. 거절된 발급처럼 효성에 영수증이 없으면 null. */
+  private theirsFromResponse(row: ReceiptRow): CashReceiptAttentionItem['theirs'] {
+    const payload = row.responsePayload;
+    const latest = payload?.cancelReceipt ?? payload?.cashReceipt;
+    if (typeof latest !== 'object' || latest === null) return null;
+
+    const status = 'status' in latest && typeof latest.status === 'string' ? latest.status : null;
+    if (!status) return null;
+
+    const amount = 'totalAmount' in latest && typeof latest.totalAmount === 'number' ? latest.totalAmount : null;
+
+    return { status, amount };
+  }
+
+  private async paymentSummary(row: ReceiptRow): Promise<PaymentSummary | null> {
+    const [charge] = await this.dbService.db.select().from(charges).where(eq(charges.id, row.chargeId)).limit(1);
+    if (!charge) return null;
+
+    const legIds = await legChargeIds(this.dbService.db, charge);
+    const [withdrawal] = await this.dbService.db
+      .select({ paymentDate: cmsWithdrawals.paymentDate })
+      .from(cmsWithdrawals)
+      .where(and(eq(cmsWithdrawals.intentId, row.intentId), eq(cmsWithdrawals.status, 'SUCCEEDED')))
+      .orderBy(desc(cmsWithdrawals.updatedAt))
+      .limit(1);
+    const target = await this.targetAmount(this.dbService.db, charge.amount, legIds);
+
+    return {
+      paymentDate: withdrawal?.paymentDate ?? null,
+      chargeAmount: charge.amount,
+      refundedAmount: charge.amount - target,
+    };
+  }
+
+  private async lastAuditAt(): Promise<string | null> {
+    const [run] = await this.dbService.db
+      .select({ finishedAt: cronRuns.finishedAt })
+      .from(cronRuns)
+      .where(and(eq(cronRuns.name, AUDIT_CRON_NAME), eq(cronRuns.outcome, 'ok'), isNotNull(cronRuns.finishedAt)))
+      .orderBy(desc(cronRuns.periodAt))
+      .limit(1);
+
+    return run?.finishedAt?.toISOString() ?? null;
+  }
+
   /** 묶음으로 넣다 실패하면 그 묶음만 한 건씩 다시 넣는다. 실패한 효성 ID 를 돌려준다. */
   private async recordFindings(findings: HyosungAuditFinding[], theirs: HyosungCashReceipt[]): Promise<string[]> {
     const hyosungById = new Map(theirs.map((r) => [r.cashReceiptId, r]));
@@ -561,6 +975,7 @@ export class HyosungCashReceiptManager {
   private async recordInTx(
     tx: TxFor<WalletSchema>,
     withdrawalId: string,
+    replacesReceiptId: string | null = null,
   ): Promise<{ receiptId: string; chargeId: string; dto: IssueCashReceiptDto } | null> {
     const [withdrawal] = await tx
       .select()
@@ -619,6 +1034,7 @@ export class HyosungCashReceiptManager {
       providerReceiptId,
       supplyAmount,
       vatAmount,
+      replacesReceiptId,
     });
 
     return {
@@ -939,6 +1355,8 @@ export class HyosungCashReceiptManager {
             type: typeFromPurpose(outcome.data.receiptPurpose, row.type),
             responsePayload: { cashReceipt: outcome.data },
             issuedAt: now,
+            attentionReason: null,
+            attentionAt: null,
           })
           .where(eq(cashReceipts.id, row.id));
 

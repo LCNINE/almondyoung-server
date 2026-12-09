@@ -3,6 +3,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { HyosungCashReceiptManager } from './hyosung-cash-receipt.manager';
 import { cashReceipts, charges, cmsMembers, cmsWithdrawals, paymentIntents, refunds } from '../../schema';
 import { CmsApiResult, HyosungCashReceipt } from '../../cms/cms-api.client';
+import { ConflictError, UpstreamUnavailableError } from '@app/shared';
 
 const WITHDRAWAL_ID = '44444444-4444-4444-8444-444444444444';
 const CHARGE_ID = '22222222-2222-4222-8222-222222222222';
@@ -1217,6 +1218,61 @@ describe('HyosungCashReceiptManager', () => {
 
       expect(wheres[0].params).toContain('hyosungCancel');
       expect(wheres[0].params).not.toContain('REISSUE_PENDING');
+    });
+  });
+
+  describe('retry guards', () => {
+    const flagged = new Date(Date.now() - DAY_MS);
+
+    it('resolvePending: an issued outcome clears an OUTCOME_UNKNOWN flag', async () => {
+      const { manager, cms, receipts } = makeContext({
+        receipts: [pendingRow({ attentionReason: 'OUTCOME_UNKNOWN', attentionAt: flagged })],
+      });
+      cms.getCashReceipt.mockResolvedValue(issued('20261209333333333333'));
+
+      await manager.resolvePending();
+
+      expect(receipts[0]).toMatchObject({ status: 'ISSUED', attentionReason: null, attentionAt: null });
+    });
+
+    it('retry on OUTCOME_UNKNOWN is 409 without calling Hyosung', async () => {
+      const { manager, cms, updates } = makeContext({
+        receipts: [pendingRow({ attentionReason: 'OUTCOME_UNKNOWN', attentionAt: flagged })],
+      });
+
+      await expect(manager.retry('33333333-3333-4333-8333-333333333333')).rejects.toBeInstanceOf(ConflictError);
+
+      expect(cms.getCashReceipt).not.toHaveBeenCalled();
+      expect(updates).toEqual([]);
+    });
+
+    it('retry on a reissue waiting for the switch is 409', async () => {
+      const { manager, cms } = makeContext({
+        receipts: [issuedRow({ status: 'CANCELED', attentionReason: 'REISSUE_PENDING', attentionAt: flagged })],
+      });
+
+      await expect(manager.retry('33333333-3333-4333-8333-333333333333')).rejects.toBeInstanceOf(ConflictError);
+      expect(cms.getCashReceipt).not.toHaveBeenCalled();
+    });
+
+    it('retry keeps the flag when the Hyosung lookup is inconclusive', async () => {
+      const { manager, cms, receipts, updates } = makeContext({
+        receipts: [issuedRow({ attentionReason: 'CANCEL_REJECTED', attentionAt: flagged })],
+      });
+      cms.getCashReceipt.mockResolvedValue(unavailable);
+
+      await expect(manager.retry('33333333-3333-4333-8333-333333333333')).rejects.toBeInstanceOf(
+        UpstreamUnavailableError,
+      );
+
+      expect(updates).toEqual([]);
+      expect(receipts[0].attentionReason).toBe('CANCEL_REJECTED');
+    });
+
+    it('retry on a row without a flag is 409', async () => {
+      const { manager } = makeContext({ receipts: [issuedRow({ attentionAt: null })] });
+
+      await expect(manager.retry('33333333-3333-4333-8333-333333333333')).rejects.toBeInstanceOf(ConflictError);
     });
   });
 
