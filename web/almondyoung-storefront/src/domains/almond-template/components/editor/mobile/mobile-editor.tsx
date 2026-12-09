@@ -11,6 +11,8 @@ import { MobileHeader } from "./mobile-header"
 import { mobileLayout } from "./mobile-layout"
 import { MobileToolBar } from "./mobile-tool-bar"
 import { MoreSheet } from "./more-sheet"
+import { PropertySheet } from "./property-sheet"
+import { SelectionBar } from "./selection-bar"
 import { StatusPill } from "./status-pill"
 
 export function MobileEditor({ editor }: { editor: AlmondEditor }) {
@@ -54,7 +56,7 @@ export function MobileEditor({ editor }: { editor: AlmondEditor }) {
       <div className="relative flex min-h-0 flex-1 flex-col">
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <Canvas editor={editor} />
-          <StatusPill editor={editor} />
+          {!editor.propSheet && <StatusPill editor={editor} />}
         </main>
         <BottomSheet
           open={layout.sheet && !moreOpen}
@@ -72,7 +74,15 @@ export function MobileEditor({ editor }: { editor: AlmondEditor }) {
           open={moreOpen}
           onClose={() => setMoreOpen(false)}
         />
-        <MobileToolBar editor={editor} sheetOpen={layout.sheet && !moreOpen} />
+        <PropertySheet editor={editor} />
+        {layout.bar === "selection" ? (
+          <SelectionBar editor={editor} />
+        ) : (
+          <MobileToolBar
+            editor={editor}
+            sheetOpen={layout.sheet && !moreOpen}
+          />
+        )}
         <LoadFailed editor={editor} />
       </div>
     </>

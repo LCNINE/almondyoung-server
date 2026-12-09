@@ -1,6 +1,12 @@
 import { expect, it } from "vitest"
 import { isCompactLayout } from "../../../hooks/use-compact-layout"
-import { mobileLayout } from "./mobile-layout"
+import type { Layer } from "../../../lib/document"
+import {
+  editActionFor,
+  keyboardInset,
+  mobileLayout,
+  selectionActions,
+} from "./mobile-layout"
 
 it("고객 모드에서 좁을 때만 모바일 배치다", () => {
   expect(isCompactLayout(true, "customer")).toBe(true)
@@ -27,4 +33,70 @@ it("고른 것이 없으면 패널이 열린 만큼 시트를 연다", () => {
   expect(
     mobileLayout({ panelOpen: true, tool: "image", hasSelection: false })
   ).toEqual({ sheet: true, bar: "tools" })
+})
+
+const base = {
+  id: "a",
+  name: "a",
+  x: 0,
+  y: 0,
+  width: 10,
+  height: 10,
+  fill: "#000",
+}
+const text = { ...base, type: "text" } as Layer
+const image = { ...base, type: "image" } as Layer
+
+it("글자를 고르면 8개 동작이 다 나온다", () => {
+  expect(selectionActions(text, 1, "customer")).toEqual([
+    "done",
+    "edit",
+    "font",
+    "size",
+    "color",
+    "copy",
+    "forward",
+    "delete",
+  ])
+})
+
+it("사진은 글꼴과 색이 없고 수정은 자르기다", () => {
+  expect(selectionActions(image, 1, "customer")).toEqual([
+    "done",
+    "edit",
+    "size",
+    "copy",
+    "forward",
+    "delete",
+  ])
+  expect(editActionFor(image)).toBe("crop")
+})
+
+it("고객이 못 바꾸는 요소는 완료만 있다", () => {
+  expect(selectionActions({ ...text, editable: false }, 1, "customer")).toEqual(
+    ["done"]
+  )
+  expect(selectionActions({ ...text, locked: true }, 1, "customer")).toEqual([
+    "done",
+  ])
+})
+
+it("여러 개를 고르면 완료, 복사, 앞으로, 삭제만 있다", () => {
+  expect(selectionActions(undefined, 3, "customer")).toEqual([
+    "done",
+    "copy",
+    "forward",
+    "delete",
+  ])
+})
+
+it("틀은 사진 고르기, 도형은 문구 수정이다", () => {
+  expect(editActionFor({ ...base, type: "frame" } as Layer)).toBe("photo")
+  expect(editActionFor({ ...base, type: "rect" } as Layer)).toBe("text")
+  expect(editActionFor({ ...base, type: "line" } as Layer)).toBeNull()
+})
+
+it("키보드가 올라온 만큼 시트를 올린다", () => {
+  expect(keyboardInset(844, { height: 500, offsetTop: 0 })).toBe(344)
+  expect(keyboardInset(844, { height: 844, offsetTop: 0 })).toBe(0)
 })

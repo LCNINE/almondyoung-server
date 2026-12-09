@@ -3,6 +3,7 @@ import { act, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { newDesign } from "../../../lib/document"
+import type { AlmondEditor } from "../../../hooks/use-almond-editor"
 import { AlmondTemplateEditor } from "../index"
 
 const state = vi.hoisted(() => ({
@@ -10,6 +11,7 @@ const state = vi.hoisted(() => ({
   loadFailed: false,
   save: vi.fn(),
   openLoad: vi.fn(),
+  editor: null as null | AlmondEditor,
 }))
 
 vi.mock("../../../hooks/use-auth-retry", () => ({ useAuthRetry: () => ({}) }))
@@ -31,7 +33,13 @@ vi.mock("../../../hooks/use-compact-layout", () => ({
 vi.mock("@/lib/api/ugc/almond-fonts", () => ({
   listAlmondFonts: () => Promise.resolve([]),
 }))
-vi.mock("../canvas", () => ({ Canvas: () => <div data-testid="canvas" /> }))
+vi.mock("../canvas", () => ({
+  Canvas: ({ editor }: { editor: AlmondEditor }) => {
+    state.editor = editor
+
+    return <div data-testid="canvas" />
+  },
+}))
 vi.mock("../tool-panel", () => ({
   ToolPanel: () => <div data-testid="tool-panel" />,
   ToolMenu: () => {
@@ -220,4 +228,68 @@ it("PC 폭에는 알약이 없다", async () => {
   await mount(false)
 
   expect(q('[data-testid="status-pill"]')).toBeNull()
+})
+
+const withText = async () => {
+  state.compact = true
+  const design = newDesign("mini")
+  design.front = [
+    {
+      id: "t1",
+      type: "text",
+      name: "t",
+      x: 1,
+      y: 1,
+      width: 20,
+      height: 8,
+      fill: "#000000",
+      text: "hello",
+      fontSize: 4,
+    },
+  ]
+  await act(async () =>
+    root.render(<AlmondTemplateEditor initialDesign={design} />)
+  )
+  await act(async () => state.editor?.setSelectedId("t1"))
+}
+const button = (label: string) =>
+  q(`[data-testid="selection-bar"] button[aria-label="${label}"]`)
+
+it("요소를 고르면 도구 줄 대신 고른 요소 줄이 나온다", async () => {
+  await withText()
+
+  expect(q('[data-testid="selection-bar"]')).not.toBeNull()
+  expect(q('[data-testid="mobile-tool-bar"]')).toBeNull()
+})
+
+it("수정을 누르면 문구 시트가 뜨고 적용하면 글자가 바뀐다", async () => {
+  await withText()
+  await act(async () => button("selection.edit")?.click())
+  const area = q(
+    'textarea[aria-label="textSheet.label"]'
+  ) as HTMLTextAreaElement
+  expect(area.value).toBe("hello")
+
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    "value"
+  )?.set
+  await act(async () => {
+    setter?.call(area, "bye")
+    area.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  const apply = Array.from(host.querySelectorAll<HTMLElement>("button")).find(
+    (b) => b.textContent === "textSheet.apply"
+  )
+  await act(async () => apply?.click())
+
+  expect(state.editor?.selected?.text).toBe("bye")
+})
+
+it("완료를 누르면 선택이 풀리고 도구 줄로 돌아간다", async () => {
+  await withText()
+  await act(async () => button("selection.done")?.click())
+
+  expect(q('[data-testid="selection-bar"]')).toBeNull()
+  expect(q('[data-testid="mobile-tool-bar"]')).not.toBeNull()
 })

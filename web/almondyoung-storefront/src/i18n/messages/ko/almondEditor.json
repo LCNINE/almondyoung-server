@@ -68,6 +68,21 @@
     "front": "앞면",
     "back": "뒷면",
     "size": "{width} × {height} mm",
-    "fit": "화면에 맞추기"
+    "fit": "화면에 맞추기",
+    "selection": {
+      "label": "고른 요소 편집",
+      "done": "완료",
+      "edit": "수정",
+      "font": "글꼴",
+      "size": "크기",
+      "color": "색",
+      "copy": "복사",
+      "forward": "앞으로",
+      "delete": "삭제"
+    },
+    "textSheet": {
+      "label": "문구 수정",
+      "apply": "적용"
+    }
   }
 }

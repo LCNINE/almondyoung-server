@@ -68,6 +68,21 @@
     "front": "表面",
     "back": "裏面",
     "size": "{width} × {height} mm",
-    "fit": "画面に合わせる"
+    "fit": "画面に合わせる",
+    "selection": {
+      "label": "選択した要素の編集",
+      "done": "完了",
+      "edit": "編集",
+      "font": "フォント",
+      "size": "サイズ",
+      "color": "色",
+      "copy": "コピー",
+      "forward": "前面へ",
+      "delete": "削除"
+    },
+    "textSheet": {
+      "label": "文言を編集",
+      "apply": "適用"
+    }
   }
 }

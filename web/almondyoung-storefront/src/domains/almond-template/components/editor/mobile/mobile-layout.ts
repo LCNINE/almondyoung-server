@@ -1,4 +1,6 @@
 import type { EditorTool } from "../../../hooks/use-almond-editor"
+import type { EditorMode } from "../../../hooks/use-template-storage"
+import { SHAPE_TEXT_TYPES, type Layer } from "../../../lib/document"
 
 export function mobileLayout({
   panelOpen,
@@ -13,4 +15,49 @@ export function mobileLayout({
   if (tool !== "layers") return { sheet: false, bar: "selection" }
 
   return { sheet: panelOpen, bar: "selection" }
+}
+
+export type SelectionAction =
+  | "done"
+  | "edit"
+  | "font"
+  | "size"
+  | "color"
+  | "copy"
+  | "forward"
+  | "delete"
+
+export function editActionFor(layer: Layer): "text" | "crop" | "photo" | null {
+  if (layer.type === "text" || SHAPE_TEXT_TYPES.has(layer.type)) return "text"
+  if (layer.type === "image") return "crop"
+  if (layer.type === "frame") return "photo"
+
+  return null
+}
+
+export function selectionActions(
+  layer: Layer | undefined,
+  groupCount: number,
+  mode: EditorMode
+): SelectionAction[] {
+  if (groupCount > 1) return ["done", "copy", "forward", "delete"]
+  if (!layer) return ["done"]
+  if (layer.locked || (mode === "customer" && layer.editable === false))
+    return ["done"]
+
+  const actions: SelectionAction[] = ["done"]
+  if (editActionFor(layer)) actions.push("edit")
+  if (layer.type === "text") actions.push("font")
+  actions.push("size")
+  if (layer.type !== "image" && layer.type !== "frame") actions.push("color")
+  actions.push("copy", "forward", "delete")
+
+  return actions
+}
+
+export function keyboardInset(
+  innerHeight: number,
+  viewport: { height: number; offsetTop: number }
+): number {
+  return Math.max(0, innerHeight - viewport.height - viewport.offsetTop)
 }

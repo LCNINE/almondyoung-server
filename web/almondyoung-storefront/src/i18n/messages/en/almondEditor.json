@@ -68,6 +68,21 @@
     "front": "Front",
     "back": "Back",
     "size": "{width} × {height} mm",
-    "fit": "Fit to screen"
+    "fit": "Fit to screen",
+    "selection": {
+      "label": "Edit selection",
+      "done": "Done",
+      "edit": "Edit",
+      "font": "Font",
+      "size": "Size",
+      "color": "Color",
+      "copy": "Copy",
+      "forward": "Forward",
+      "delete": "Delete"
+    },
+    "textSheet": {
+      "label": "Edit text",
+      "apply": "Apply"
+    }
   }
 }

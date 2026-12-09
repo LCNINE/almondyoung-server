@@ -30,6 +30,8 @@ import { useTemplateExport } from "./use-template-export"
 import { useTemplateStorage, type EditorMode } from "./use-template-storage"
 
 export type Side = "front" | "back"
+export type PropSheet = "text" | "font" | "size" | "color"
+
 export type EditorTool =
   | "spec"
   | "text"
@@ -110,6 +112,8 @@ export function useAlmondEditor({
   )
   const [panelOpen, setPanelOpen] = useState(true)
   const compact = useCompactLayout(mode)
+  const [propSheet, setPropSheet] = useState<PropSheet | null>(null)
+  useEffect(() => setPropSheet(null), [selectedId, groupIds.length])
   useEffect(() => {
     if (compact) setPanelOpen(false)
   }, [compact])
@@ -575,6 +579,8 @@ export function useAlmondEditor({
 
   return {
     compact,
+    propSheet,
+    setPropSheet,
     pinnedId,
     setPinnedId,
     layerInspect,

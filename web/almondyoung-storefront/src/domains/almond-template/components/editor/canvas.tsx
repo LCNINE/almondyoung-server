@@ -522,7 +522,9 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
     !!selected &&
     (selected.type === "text" || SHAPE_TEXT_TYPES.has(selected.type))
   const startTextEdit = () => {
-    if (selected && textEditable && editable)
+    if (selected && textEditable && editable && compact)
+      editor.setPropSheet("text")
+    else if (selected && textEditable && editable)
       setEditing({ id: selected.id, text: selected.text ?? "" })
   }
   const finishTextEdit = () => {

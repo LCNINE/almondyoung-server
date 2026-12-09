@@ -1,5 +1,5 @@
 import { X } from "lucide-react"
-import type { ReactNode } from "react"
+import type { CSSProperties, ReactNode } from "react"
 
 export function BottomSheet({
   open,
@@ -7,6 +7,7 @@ export function BottomSheet({
   closeLabel,
   onClose,
   className = "",
+  style,
   children,
 }: {
   open: boolean
@@ -14,12 +15,14 @@ export function BottomSheet({
   closeLabel: string
   onClose: () => void
   className?: string
+  style?: CSSProperties
   children: ReactNode
 }) {
   return (
     <section
       data-testid="mobile-sheet"
       aria-label={label}
+      style={style}
       hidden={!open}
       inert={!open}
       className={`max-h-[35dvh] shrink-0 overflow-y-auto rounded-t-[16px] border-t border-[#e0e1e5] bg-white ${className}`}
