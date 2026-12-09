@@ -144,7 +144,8 @@
     "almondDesignSizeMismatch": "Size doesn't match",
     "almondDesignTitle": "Your design",
     "almondDesignChooseOption": "Choose an option and this design will be added with it.",
-    "almondDesignSizeHint": "Choose the option that matches your design size ({size}mm)."
+    "almondDesignSizeHint": "Choose the option that matches your design size ({size}mm).",
+    "almondDesignPickSize": "Pick the option for your design size ({size}mm)"
   },
   "cartModal": {
     "addingTitle": "Adding to cart",

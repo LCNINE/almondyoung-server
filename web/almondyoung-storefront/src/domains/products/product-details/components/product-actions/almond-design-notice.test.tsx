@@ -75,4 +75,37 @@ describe("시안 안내", () => {
 
     expect(host.textContent).not.toContain("흐린 사진")
   })
+
+  it("옵션을 고르는 버튼은 알려 줄 때만 보이고 누르면 고른다", async () => {
+    load.mockResolvedValue(newDesign("card"))
+    const onPick = vi.fn()
+    await act(async () =>
+      root.render(
+        <NextIntlClientProvider
+          locale="ko"
+          messages={{ productDetail }}
+          timeZone="Asia/Seoul"
+        >
+          <AlmondDesignNotice
+            designId="d3"
+            attached={false}
+            pickSize={{ label: "시안 크기(90×50mm) 옵션 고르기", onPick }}
+          />
+        </NextIntlClientProvider>
+      )
+    )
+    const button = host.querySelector("button")
+
+    expect(button?.textContent).toBe("시안 크기(90×50mm) 옵션 고르기")
+
+    await act(async () => button?.click())
+
+    expect(onPick).toHaveBeenCalledTimes(1)
+  })
+
+  it("옵션을 고르는 버튼은 알려 주지 않으면 없다", async () => {
+    await render()
+
+    expect(host.querySelector("button")).toBeNull()
+  })
 })

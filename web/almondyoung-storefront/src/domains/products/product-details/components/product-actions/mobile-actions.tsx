@@ -59,6 +59,7 @@ type MobileActionsProps = {
   designAttached?: boolean
   almondDesignId?: string
   almondDesignHint?: string
+  almondPickSize?: { label: string; onPick: () => void }
   blockedLabel?: string
   showCustomOrderNotice?: boolean
 }
@@ -94,6 +95,7 @@ const MobileActions: React.FC<MobileActionsProps> = ({
   designAttached,
   almondDesignId,
   almondDesignHint,
+  almondPickSize,
   blockedLabel,
   showCustomOrderNotice = false,
 }) => {
@@ -181,6 +183,7 @@ const MobileActions: React.FC<MobileActionsProps> = ({
               designId={almondDesignId}
               attached={!!designAttached}
               hint={almondDesignHint}
+              pickSize={almondPickSize}
             />
           )}
           {showCustomOrderNotice && (

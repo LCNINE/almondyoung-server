@@ -144,7 +144,8 @@
     "almondDesignSizeMismatch": "시안과 크기가 달라요",
     "almondDesignTitle": "편집한 시안",
     "almondDesignChooseOption": "옵션을 고르면 이 시안이 함께 담깁니다.",
-    "almondDesignSizeHint": "시안 크기({size}mm)와 같은 옵션을 골라 주세요."
+    "almondDesignSizeHint": "시안 크기({size}mm)와 같은 옵션을 골라 주세요.",
+    "almondDesignPickSize": "시안 크기({size}mm) 옵션 고르기"
   },
   "cartModal": {
     "addingTitle": "장바구니에 담는 중",

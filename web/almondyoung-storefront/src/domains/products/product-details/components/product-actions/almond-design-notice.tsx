@@ -12,10 +12,12 @@ export function AlmondDesignNotice({
   designId,
   attached,
   hint,
+  pickSize,
 }: {
   designId: string
   attached: boolean
   hint?: string
+  pickSize?: { label: string; onPick: () => void }
 }) {
   const t = useTranslations("productDetail.options")
   const [lowRes, setLowRes] = useState(false)
@@ -47,6 +49,15 @@ export function AlmondDesignNotice({
               ? t("almondDesignAttached")
               : t("almondDesignChooseOption"))}
         </p>
+        {pickSize && (
+          <button
+            type="button"
+            onClick={pickSize.onPick}
+            className="border-border text-foreground mt-2 min-h-11 rounded-md border bg-white px-3 text-xs font-semibold"
+          >
+            {pickSize.label}
+          </button>
+        )}
         {lowRes && (
           <p className="text-foreground mt-1 text-xs font-semibold">
             {t("almondDesignLowRes")}

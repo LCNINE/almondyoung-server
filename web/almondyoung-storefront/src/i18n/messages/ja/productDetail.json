@@ -144,7 +144,8 @@
     "almondDesignSizeMismatch": "サイズが合いません",
     "almondDesignTitle": "編集したデザイン",
     "almondDesignChooseOption": "オプションを選ぶとこのデザインも一緒に追加されます。",
-    "almondDesignSizeHint": "デザインのサイズ({size}mm)と同じオプションを選んでください。"
+    "almondDesignSizeHint": "デザインのサイズ({size}mm)と同じオプションを選んでください。",
+    "almondDesignPickSize": "デザインのサイズ({size}mm)のオプションを選ぶ"
   },
   "cartModal": {
     "addingTitle": "カートに追加中",

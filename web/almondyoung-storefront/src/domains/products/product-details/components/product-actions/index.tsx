@@ -59,6 +59,7 @@ import OptionSelect from "./option-select"
 import { paperTemplateOf, paperVariantOf } from "../paper-preview/paper"
 import { pickPaper } from "../paper-preview/paper-store"
 import { AlmondDesignNotice } from "./almond-design-notice"
+import { variantForAlmondSize } from "./almond-size-variant"
 import SelectedItemRow from "./selected-item-row"
 import { SelectedItem } from "./types"
 import { RestockNotice, hasStockNotice } from "./restock-notice"
@@ -418,6 +419,32 @@ export default function ProductActions({
         size: (almondDesignSize ?? "").replace("x", "×"),
       })
     : undefined
+  const almondSizeVariant =
+    almondSizeMismatch && printKind && almondDesignSize
+      ? variantForAlmondSize(product.variants, printKind, almondDesignSize)
+      : undefined
+  const pickAlmondSize = () => {
+    const price = almondSizeVariant && getPricesForVariant(almondSizeVariant)
+    if (!almondSizeVariant || !price) return
+
+    setSelectedItems([
+      {
+        variantId: almondSizeVariant.id,
+        quantity: 1,
+        variant: almondSizeVariant,
+        price,
+        label: getVariantLabel(almondSizeVariant, t("defaultLabel")),
+      },
+    ])
+  }
+  const almondPickSize = almondSizeVariant
+    ? {
+        label: t("almondDesignPickSize", {
+          size: (almondDesignSize ?? "").replace("x", "×"),
+        }),
+        onPick: pickAlmondSize,
+      }
+    : undefined
   const almondDesignMetadata =
     !almondSizeMismatch &&
     (hasAlmondTemplate || templates === null) &&
@@ -678,6 +705,7 @@ export default function ProductActions({
               designId={almondDesignId}
               attached={!!almondDesignMetadata}
               hint={almondSizeHint}
+              pickSize={almondPickSize}
             />
           )}
 
@@ -885,6 +913,7 @@ export default function ProductActions({
         showCustomOrderNotice={isCustomOrder}
         almondDesignId={almondDesignShown ? almondDesignId : undefined}
         almondDesignHint={almondSizeHint}
+        almondPickSize={almondPickSize}
         blockedLabel={
           almondSizeMismatch ? t("almondDesignSizeMismatch") : undefined
         }
