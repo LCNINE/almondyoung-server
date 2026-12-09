@@ -40,6 +40,7 @@ export function DesignThumbnail({
   onLoad?: () => void
 }) {
   const [design, setDesign] = useState<Design | null>(null)
+  const [version, setVersion] = useState(0)
   const scope = useId().replace(/[^a-zA-Z0-9_-]/g, "")
   const svgRef = useRef<SVGSVGElement>(null)
   useEffect(() => {
@@ -49,6 +50,7 @@ export function DesignThumbnail({
         if (cancelled) return
 
         setDesign(value)
+        setVersion((current) => current + 1)
         onLoad?.()
       })
       .catch(() => !cancelled && onError?.())
@@ -73,6 +75,7 @@ export function DesignThumbnail({
       {design && (
         <ImagePreviews.Provider value={design.imagePreviews ?? {}}>
           <svg
+            key={version}
             ref={svgRef}
             viewBox={`0 0 ${design.widthMm} ${design.heightMm}`}
             className="h-full w-full"
@@ -117,7 +120,9 @@ const REFERENCE_ATTRIBUTES = [
 ]
 
 function scopeSvgIds(svg: SVGSVGElement, scope: string) {
-  const owned = Array.from(svg.querySelectorAll("[id]"))
+  const owned = Array.from(svg.querySelectorAll("[id]")).filter(
+    (element) => !element.id.startsWith(`${scope}-`)
+  )
   const ids = new Set(owned.map((element) => element.id))
 
   if (!ids.size) return

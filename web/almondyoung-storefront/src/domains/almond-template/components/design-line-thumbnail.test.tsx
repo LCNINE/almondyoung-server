@@ -135,6 +135,58 @@ it("같은 시안을 두 번 그려도 id 가 겹치지 않고 참조는 같은 
   }
 })
 
+it("id 가 다른 시안으로 바뀌어도 접두사는 한 번만 붙고 참조가 끊기지 않는다", async () => {
+  const withImage = (fill: string) => ({
+    design: {
+      ...design.design,
+      front: [
+        {
+          id: "L1",
+          type: "image",
+          name: "로고",
+          fill,
+          x: 0,
+          y: 0,
+          width: 20,
+          height: 20,
+          image: "data:image/png;base64,AAAA",
+          imageTint: fill,
+        },
+      ],
+    },
+  })
+
+  vi.mocked(getAlmondDesign).mockImplementation((async (key: string) =>
+    key === "design-a" ? withImage("#ff0000") : withImage("#0000ff")) as never)
+
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+
+  cleanups.push(async () => {
+    await act(async () => root.unmount())
+    host.remove()
+  })
+
+  await act(async () =>
+    root.render(<DesignLineThumbnail id="design-a" fallback={null} />)
+  )
+  await act(async () =>
+    root.render(<DesignLineThumbnail id="design-b" fallback={null} />)
+  )
+
+  const svg = host.querySelector("svg")!
+  const ids = Array.from(svg.querySelectorAll("[id]")).map((el) => el.id)
+  const refs = Array.from(svg.outerHTML.matchAll(/url\(#([^)]+)\)/g)).map(
+    (m) => m[1]
+  )
+
+  expect(ids.length).toBeGreaterThan(0)
+  for (const id of ids) expect(id.match(/^([^-]+-)\1/)).toBeNull()
+  expect(refs.length).toBeGreaterThan(0)
+  for (const ref of refs) expect(ids).toContain(ref)
+})
+
 it("시안을 다 불러오기 전에는 크게 보기 버튼이 눌리지 않는다", async () => {
   vi.mocked(getAlmondDesign).mockReturnValue(new Promise(() => {}))
   const host = await render(
