@@ -46,6 +46,9 @@ export function MobileEditor({ editor }: { editor: AlmondEditor }) {
       return
     }
 
+    // 손가락으로 키워 둔 배율은 시트를 여닫아도 그대로 둔다
+    if (editor.zoom !== 1) return
+
     editor.zoomReset()
   }, [layout.sheet, moreOpen])
 

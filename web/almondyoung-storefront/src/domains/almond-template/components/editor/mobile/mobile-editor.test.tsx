@@ -347,6 +347,20 @@ it("문구 시트가 열린 채 되돌리기로 글자가 바뀌면 입력칸도
   expect(area().value).toBe("hello")
 })
 
+it("두 손가락으로 키운 뒤 요소를 고르고 시트를 여닫아도 배율이 그대로다", async () => {
+  await withText()
+  await act(async () => button("selection.done")?.click())
+  await act(async () => state.editor?.setZoom(2))
+  const zoomed = state.editor!.zoom
+
+  await act(async () => state.editor?.setSelectedId("t1"))
+  await act(async () => button("selection.color")?.click())
+  await act(async () => button("selection.done")?.click())
+  await act(async () => q('button[aria-label="more"]')?.click())
+
+  expect(state.editor?.zoom).toBe(zoomed)
+})
+
 it("완료를 누르면 선택이 풀리고 도구 줄로 돌아간다", async () => {
   await withText()
   await act(async () => button("selection.done")?.click())
