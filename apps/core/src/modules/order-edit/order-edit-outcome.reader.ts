@@ -36,7 +36,10 @@ export class OrderEditOutcomeReader {
     actor: ShipmentPlanningActor,
     tx?: DbTx,
   ): Promise<OrderEditOutcomeResponseDto> {
-    if (!this.tenant.tenantId()) throw new ForbiddenException('Tenant is required');
+    const tenantId = this.tenant.tenantId();
+    if (!tenantId || this.dbService.currentDatabaseKey() !== tenantId) {
+      throw new ForbiddenException('Tenant database is required');
+    }
 
     const handler = this.handlers.get(input.kind);
     if (!handler) throw new ForbiddenException('Order edit kind is not available');

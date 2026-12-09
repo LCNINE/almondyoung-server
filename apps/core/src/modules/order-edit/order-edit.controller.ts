@@ -1,4 +1,14 @@
-import { Body, Controller, Header, Headers, HttpCode, HttpStatus, Post, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Header,
+  Headers,
+  HttpCode,
+  HttpStatus,
+  Post,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ApiConflictResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { OPEN_WITH_RECIPIENT, PiiWrite, RequirePermission, User } from '@app/authorization';
 import { ShipmentPlanningActor } from '../fulfillment/dto/shipment-planning.dto';
@@ -32,9 +42,13 @@ export class OrderEditController {
   @ApiOkResponse({ type: OrderEditOutcomeResponseDto })
   outcome(
     @Body() dto: OrderEditOutcomeRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @User() user: AuthenticatedUser,
   ): Promise<OrderEditOutcomeResponseDto> {
-    return this.outcomes.read(dto, this.actor(user));
+    const key = idempotencyKey?.trim();
+    if (!key || key.length > 255) throw new BadRequestException('Idempotency-Key header is required');
+
+    return this.outcomes.read({ ...dto, idempotencyKey: key }, this.actor(user));
   }
 
   @RequirePermission('order.order.edit')

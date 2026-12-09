@@ -16,7 +16,10 @@ import {
   seedMatching,
   receiveStock,
 } from '../../../fulfillment/services/__support__';
-import { ambientDbService, assembleOutbound } from '../../../fulfillment/services/__support__/simple-outbound-wiring';
+import {
+  ambientDbService,
+  assembleOutboundWithDb,
+} from '../../../fulfillment/services/__support__/simple-outbound-wiring';
 import { outboxPublisherFor } from '../../../fulfillment/outbox/__support__/outbox-publisher.factory';
 import { SalesOrdersService } from '../../services/sales-orders.service';
 import { SalesOrderAmendmentsService } from '../../services/sales-order-amendments.service';
@@ -210,9 +213,17 @@ function savepointDbService(tx: DbTx): DbService<typeof wmsSchema> {
  * `walletRefundClient` — core 정산 주문의 즉시 환불이 부르는 Wallet(목). 채널 경로는 부르지 않으므로 기본은 비워 둔다
  */
 export function wireCancelRequest(tx: DbTx, opts: { walletRefundClient?: WalletRefundClient } = {}) {
-  const dbService = ambientDbService(tx);
+  return wireCancelRequestWithDb(ambientDbService(tx), savepointDbService(tx), opts);
+}
+
+/** 커밋 시드 스펙: 관문과 커널이 별도 연결에서 각각 트랜잭션을 열게 한다. */
+export function wireCancelRequestWithDb(
+  dbService: DbService<typeof wmsSchema>,
+  cancellationDbService: DbService<typeof wmsSchema> = dbService,
+  opts: { walletRefundClient?: WalletRefundClient } = {},
+) {
   const logistics = wireLogistics(dbService);
-  const outbound = assembleOutbound(tx);
+  const outbound = assembleOutboundWithDb(dbService);
   const salesOrders = new SalesOrdersService(
     dbService,
     outboxPublisherFor(FULFILLMENT_STREAM, dbService),
@@ -240,7 +251,7 @@ export function wireCancelRequest(tx: DbTx, opts: { walletRefundClient?: WalletR
   // 실제 결제 쪽 매니저 — 환불 링크는 취소와 같은 트랜잭션에 쓰이고, 커밋 뒤 실행만 Wallet(목)을 부른다
   const refunds = new CancellationRefundManager(dbService, salesOrders, opts.walletRefundClient ?? ({} as never));
   const cancellation = new OrderCancellation(
-    savepointDbService(tx),
+    cancellationDbService,
     salesOrders,
     new ChannelCancelRequestService(dbService, manager, reader),
     printOrders,

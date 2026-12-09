@@ -482,7 +482,7 @@ export class OrderEditApplyResponseDto {
   @ApiProperty({ type: [OrderEditEffectDto] }) effects: OrderEditEffectDto[];
 }
 
-/** 응답 유실 뒤 같은 키로 조회한다. 키와 편집 원문은 URL에 넣지 않는다. */
+/** 응답 유실 뒤 같은 키로 조회한다. 키는 Idempotency-Key 헤더에만 둔다. */
 export class OrderEditOutcomeRequestDto {
   @ApiProperty()
   @IsUUID()
@@ -491,12 +491,6 @@ export class OrderEditOutcomeRequestDto {
   @ApiProperty({ enum: ORDER_EDIT_KINDS })
   @IsIn(ORDER_EDIT_KINDS)
   kind: (typeof ORDER_EDIT_KINDS)[number];
-
-  @ApiProperty()
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(255)
-  idempotencyKey: string;
 }
 
 export class OrderEditOutcomeResponseDto {

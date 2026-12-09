@@ -13,7 +13,10 @@ function setup(command: unknown, amendment?: unknown) {
   const tx = {
     select: jest.fn(() => ({ from: () => ({ where: () => ({ limit }) }) })),
   };
-  const dbService = { run: (callback: (transaction: typeof tx) => unknown) => callback(tx) };
+  const dbService = {
+    currentDatabaseKey: jest.fn(() => 'tenant-test'),
+    run: (callback: (transaction: typeof tx) => unknown) => callback(tx),
+  };
   const tenant = { tenantId: jest.fn(() => 'tenant-test') };
   const checkpoints = { check: jest.fn(() => true) };
   const audit = { logUserActionRequired: jest.fn(async () => undefined) };
@@ -25,7 +28,7 @@ function setup(command: unknown, amendment?: unknown) {
     [handler] as never,
   );
 
-  return { reader, tenant, checkpoints, audit, tx };
+  return { reader, dbService, tenant, checkpoints, audit, tx };
 }
 
 describe('OrderEditOutcomeReader', () => {
@@ -85,6 +88,11 @@ describe('OrderEditOutcomeReader', () => {
     noTenant.tenant.tenantId.mockReturnValue('');
     await expect(noTenant.reader.read(input, actor)).rejects.toBeInstanceOf(ForbiddenException);
     expect(noTenant.tx.select).not.toHaveBeenCalled();
+
+    const wrongDatabase = setup(null);
+    wrongDatabase.dbService.currentDatabaseKey.mockReturnValue('another-tenant');
+    await expect(wrongDatabase.reader.read(input, actor)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(wrongDatabase.tx.select).not.toHaveBeenCalled();
 
     const noPermission = setup(null);
     noPermission.checkpoints.check.mockReturnValue(false);
