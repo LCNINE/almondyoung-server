@@ -39,6 +39,7 @@ type Params = {
   canSave: boolean
   save: () => void
   saveNamed: () => void
+  confirming?: boolean
 }
 
 // 글자를 치는 칸에서는 방향키·Delete 가 그 칸의 몫이다
@@ -110,11 +111,15 @@ export function useEditorShortcuts({
   canSave,
   save,
   saveNamed,
+  confirming = false,
 }: Params) {
   const latestSave = useRef(save)
   latestSave.current = save
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
+      // 확인창이 떠 있는 동안은 브라우저 확인창처럼 편집기 단축키를 모두 멈춘다
+      if (confirming) return
+
       if ((event.metaKey || event.ctrlKey) && letter(event) === "s") {
         event.preventDefault()
         if (!canSave || event.repeat) return

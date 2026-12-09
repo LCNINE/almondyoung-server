@@ -8,12 +8,13 @@ import {
 export function variantForAlmondSize(
   variants: HttpTypes.StoreProductVariant[] | null | undefined,
   kind: PrintKind,
-  size: string
+  size: string,
+  selectable: (variant: HttpTypes.StoreProductVariant) => boolean = () => true
 ) {
   return variants?.find((variant) => {
     const label = variant.options?.map((option) => option.value).join(" ")
     const found = sizeFromOption(kind, label ?? "")
 
-    return found?.join("x") === size
+    return found?.join("x") === size && selectable(variant)
   })
 }

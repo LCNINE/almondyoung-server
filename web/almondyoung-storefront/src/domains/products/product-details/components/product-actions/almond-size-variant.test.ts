@@ -19,4 +19,15 @@ describe("variantForAlmondSize", () => {
   it("옵션 목록이 없으면 찾지 않는다", () => {
     expect(variantForAlmondSize(undefined, "mini", "150x300")).toBeUndefined()
   })
+
+  it("고를 수 없는 옵션은 건너뛰고 고를 수 있는 같은 크기를 찾는다", () => {
+    const list = [variant("a", "150x300mm"), variant("b", "150x300mm")]
+
+    expect(
+      variantForAlmondSize(list, "mini", "150x300", (v) => v.id === "b")?.id
+    ).toBe("b")
+    expect(
+      variantForAlmondSize(list, "mini", "150x300", () => false)
+    ).toBeUndefined()
+  })
 })

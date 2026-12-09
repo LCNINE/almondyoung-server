@@ -559,6 +559,7 @@ export function useAlmondEditor({
     setPanelOpen(true)
   }, [selectedId, selected?.type])
   useEditorShortcuts({
+    confirming: confirmState.message !== null,
     preview,
     textDialog,
     issues,

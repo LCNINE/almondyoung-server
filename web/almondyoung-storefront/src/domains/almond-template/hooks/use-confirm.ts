@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 export type Confirm = (message: string) => Promise<boolean>
 
@@ -12,6 +12,8 @@ export type ConfirmState = {
 export function useConfirmState(): ConfirmState {
   const [message, setMessage] = useState<string | null>(null)
   const settle = useRef<((accepted: boolean) => void) | null>(null)
+  // 확인창을 연 채 사라져도 기다리는 쪽이 멈추지 않게 취소로 끝낸다
+  useEffect(() => () => settle.current?.(false), [])
   const answer = useCallback((accepted: boolean) => {
     settle.current?.(accepted)
     settle.current = null

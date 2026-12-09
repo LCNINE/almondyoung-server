@@ -421,7 +421,12 @@ export default function ProductActions({
     : undefined
   const almondSizeVariant =
     almondSizeMismatch && printKind && almondDesignSize
-      ? variantForAlmondSize(product.variants, printKind, almondDesignSize)
+      ? variantForAlmondSize(
+          product.variants,
+          printKind,
+          almondDesignSize,
+          (variant) => !!getPricesForVariant(variant)
+        )
       : undefined
   const pickAlmondSize = () => {
     const price = almondSizeVariant && getPricesForVariant(almondSizeVariant)

@@ -3,8 +3,12 @@ import { act, createElement } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  getAdminAlmondTemplate,
   getAlmondTemplate,
+  getMyUserId,
+  listAdminAlmondTemplates,
   listAlmondTemplates,
+  upsertAlmondTemplate,
 } from "@/lib/api/ugc/almond-templates"
 import {
   getMyAlmondSavedDesign,
@@ -467,6 +471,59 @@ describe("useTemplateStorage 임시본", () => {
 
       expect(confirm).toHaveBeenCalledTimes(1)
       expect(upsertMyAlmondSavedDesign).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("다른 사람이 만든 시안 저장", () => {
+    const layer = {
+      id: "l1",
+      type: "rect" as const,
+      name: "상자",
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+      fill: "#000000",
+    }
+    const secondSave = async (accepted: boolean) => {
+      confirm.mockResolvedValue(accepted)
+      vi.mocked(listAdminAlmondTemplates).mockResolvedValue([])
+      vi.mocked(upsertAlmondTemplate).mockResolvedValue({
+        id: "a1",
+      } as Awaited<ReturnType<typeof upsertAlmondTemplate>>)
+      vi.mocked(getAdminAlmondTemplate).mockResolvedValue({
+        design: { ...base, front: [layer] },
+        createdBy: "other",
+        status: "draft",
+      } as unknown as Awaited<ReturnType<typeof getAdminAlmondTemplate>>)
+      vi.mocked(getMyUserId).mockResolvedValue("me")
+      vi.mocked(readDraft).mockResolvedValue(null)
+      await mount({ mode: "designer", templateId: "" })
+      await flush()
+      await act(async () =>
+        storage.loadNamed({ id: "a1", title: "시안" } as Parameters<
+          typeof storage.loadNamed
+        >[0])
+      )
+      for (let i = 0; i < 20; i++) await flush()
+      await act(async () => storage.save())
+      for (let i = 0; i < 20; i++) await flush()
+    }
+
+    it("확인하면 원본을 고친다", async () => {
+      await secondSave(true)
+
+      expect(confirm).toHaveBeenCalledTimes(1)
+      expect(upsertAlmondTemplate).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "a1" })
+      )
+    })
+
+    it("취소하면 원본은 두고 다른 이름으로 저장하는 창을 연다", async () => {
+      await secondSave(false)
+
+      expect(upsertAlmondTemplate).not.toHaveBeenCalled()
+      expect(storage.saveDialog).toBe(true)
     })
   })
 

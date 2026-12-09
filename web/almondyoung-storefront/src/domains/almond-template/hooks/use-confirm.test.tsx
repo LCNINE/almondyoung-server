@@ -83,4 +83,48 @@ describe("확인창", () => {
 
     expect(result).toBe(false)
   })
+
+  it("바깥 어두운 곳을 눌러 닫으면 취소와 같다", async () => {
+    let result: boolean | undefined
+    await act(async () => {
+      void state.confirm("나갈까요?").then((value) => (result = value))
+    })
+    const overlay = document.body.querySelector('[data-slot="dialog-overlay"]')
+    await act(async () => {
+      overlay?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }))
+      overlay?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    })
+
+    expect(result).toBe(false)
+  })
+
+  it("물음이 떠 있는데 새로 물으면 앞의 물음은 취소로 끝난다", async () => {
+    const results: string[] = []
+    await act(async () => {
+      void state.confirm("첫째").then((v) => results.push(`첫째 ${v}`))
+    })
+    await act(async () => {
+      void state.confirm("둘째").then((v) => results.push(`둘째 ${v}`))
+    })
+
+    expect(results).toEqual(["첫째 false"])
+    expect(document.body.textContent).toContain("둘째")
+
+    await press("ok")
+
+    expect(results).toEqual(["첫째 false", "둘째 true"])
+  })
+
+  it("물음이 떠 있는 채로 사라지면 취소로 끝난다", async () => {
+    let result: boolean | undefined
+    await act(async () => {
+      void state.confirm("나갈까요?").then((value) => (result = value))
+    })
+    await act(async () => root.unmount())
+    await act(async () => {})
+
+    expect(result).toBe(false)
+
+    root = createRoot(host)
+  })
 })

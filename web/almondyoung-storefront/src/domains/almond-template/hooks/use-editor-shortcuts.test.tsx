@@ -19,14 +19,11 @@ afterEach(() => {
   container.remove()
 })
 
-function Harness(props: {
-  issues: string[]
-  edgeWarnings: string[]
-  closeIssues: () => void
-  editable?: boolean
-  removeSelected?: () => void
-}) {
+function Harness(props: Partial<Parameters<typeof useEditorShortcuts>[0]>) {
   useEditorShortcuts({
+    issues: [],
+    edgeWarnings: [],
+    closeIssues: vi.fn(),
     preview: false,
     textDialog: null,
     saveDialog: false,
@@ -106,5 +103,52 @@ describe("useEditorShortcuts 확인창", () => {
     })
 
     expect(removeSelected).not.toHaveBeenCalled()
+  })
+
+  it("확인창이 떠 있으면 Esc 로 선택이나 창을 건드리지 않는다", () => {
+    const setSelectedId = vi.fn()
+    const setSaveDialog = vi.fn()
+    act(() =>
+      root.render(
+        <Harness
+          confirming
+          setSelectedId={setSelectedId}
+          setSaveDialog={setSaveDialog}
+        />
+      )
+    )
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
+    })
+
+    expect(setSelectedId).not.toHaveBeenCalled()
+    expect(setSaveDialog).not.toHaveBeenCalled()
+  })
+
+  it("확인창이 떠 있으면 Delete 와 저장 단축키도 멈춘다", () => {
+    const removeSelected = vi.fn()
+    const save = vi.fn()
+    act(() =>
+      root.render(
+        <Harness
+          confirming
+          canSave
+          editable
+          removeSelected={removeSelected}
+          save={save}
+        />
+      )
+    )
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete" }))
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "s", ctrlKey: true })
+      )
+    })
+
+    expect(removeSelected).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
   })
 })
