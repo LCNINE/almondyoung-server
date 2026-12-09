@@ -8,7 +8,7 @@ import { BillingMethod, CmsMember } from '../types';
 import { CmsApiClient } from './cms-api.client';
 import { BillingMethodService } from '../billing/billing-method.service';
 import { CmsOperationError, CMS_CUSTOMER_MESSAGES } from './cms-errors';
-import { cmsReceiptFields } from './cms-receipt-fields';
+import { cashReceiptNumberUpdate } from './cms-receipt-fields';
 
 type CmsBankAccountInput = {
   paymentCompany: string;
@@ -16,7 +16,7 @@ type CmsBankAccountInput = {
   payerNumber: string;
   paymentNumber: string;
   phone: string;
-  /** 현금영수증 받을 번호. 빈 값은 안 받기, 없으면 등록은 안 받기·수정은 그대로 */
+  /** 현금영수증 받을 번호. 우리 DB 에만 둔다. 빈 값은 지우기, 없으면 등록은 비움·수정은 그대로 */
   cashReceiptNumber?: string;
 };
 
@@ -50,7 +50,7 @@ export class CmsMemberService {
       paymentNumber: dto.paymentNumber,
       payerName: dto.payerName,
       payerNumber: dto.payerNumber,
-      ...cmsReceiptFields(dto.cashReceiptNumber, 'off'),
+      receiptFlag: 'N',
     });
 
     if (!result.ok) {
@@ -96,6 +96,7 @@ export class CmsMemberService {
         payerName: dto.payerName,
         payerNumber: dto.payerNumber,
         status: 'PENDING',
+        cashReceiptNumber: dto.cashReceiptNumber || null,
       })
       .returning();
 
@@ -169,7 +170,7 @@ export class CmsMemberService {
       payerName: dto.payerName,
       payerNumber: dto.payerNumber,
       phone: dto.phone,
-      ...cmsReceiptFields(dto.cashReceiptNumber, 'keep'),
+      receiptFlag: 'N',
     });
 
     if (!result.ok) {
@@ -208,6 +209,7 @@ export class CmsMemberService {
           paymentCompany: dto.paymentCompany,
           payerName: dto.payerName,
           payerNumber: dto.payerNumber,
+          ...cashReceiptNumberUpdate(dto.cashReceiptNumber),
           status: 'PENDING',
           resultCode: null,
           resultMessage: null,
