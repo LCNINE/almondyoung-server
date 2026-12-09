@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { DbService, TxFor } from '@app/db';
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import {
   CashReceiptType,
@@ -344,6 +344,7 @@ export class HyosungCashReceiptManager {
         and(
           eq(cmsWithdrawals.status, 'SUCCEEDED'),
           isNotNull(cmsMembers.cashReceiptNumber),
+          ne(cmsMembers.cashReceiptNumber, ''),
           notInArray(paymentIntents.status, INACTIVE_INTENT_STATUSES),
           gt(cmsWithdrawals.updatedAt, new Date(Date.now() - SWEEP_WINDOW_MS)),
           // 상태와 상관없이 이 결제에 효성 행이 하나라도 있으면 줍지 않는다(어느 charge 에 달렸든)
