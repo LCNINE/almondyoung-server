@@ -32,6 +32,7 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import type { ReactNode } from "react"
+import { useTranslations } from "next-intl"
 import type { AlmondEditor } from "../../../hooks/use-almond-editor"
 
 type Item = [LucideIcon, string, ReactNode]
@@ -198,7 +199,9 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export function HelpDialog({ editor }: { editor: AlmondEditor }) {
-  const { setHelpOpen, helpTab, setHelpTab, spec } = editor
+  const { setHelpOpen, helpTab, setHelpTab, spec, mode } = editor
+  const t = useTranslations("almondEditor")
+  const customer = mode === "customer"
   return (
     <aside
       aria-label="편집 도움말"
@@ -254,16 +257,23 @@ export function HelpDialog({ editor }: { editor: AlmondEditor }) {
                 사진을 쓰세요.
               </p>
             </Section>
-            <Section title="RGB / CMYK 색상의 차이">
-              <p>
-                - RGB 는 모니터·휴대폰 화면의 빛의 색, CMYK 는
-                청록·자홍·노랑·검정 잉크를 섞는 인쇄 색입니다.
-              </p>
-              <p>
-                - 인쇄 파일은 CMYK 로 변환되어, 화면보다 조금 어둡고 진하게
-                인쇄될 수 있습니다. 형광색·아주 밝은 색은 특히 차이가 큽니다.
-              </p>
-            </Section>
+            {customer ? (
+              <Section title={t("customer.helpColorTitle")}>
+                <p>{t("customer.helpColorScreen")}</p>
+                <p>{t("customer.helpColorBright")}</p>
+              </Section>
+            ) : (
+              <Section title="RGB / CMYK 색상의 차이">
+                <p>
+                  - RGB 는 모니터·휴대폰 화면의 빛의 색, CMYK 는
+                  청록·자홍·노랑·검정 잉크를 섞는 인쇄 색입니다.
+                </p>
+                <p>
+                  - 인쇄 파일은 CMYK 로 변환되어, 화면보다 조금 어둡고 진하게
+                  인쇄될 수 있습니다. 형광색·아주 밝은 색은 특히 차이가 큽니다.
+                </p>
+              </Section>
+            )}
           </>
         ) : (
           <>
@@ -282,7 +292,9 @@ export function HelpDialog({ editor }: { editor: AlmondEditor }) {
             </Section>
             <Section title="작업 / 주문 시 유의사항">
               <p>
-                - 글자는 인쇄 파일에서 외곽선(아웃라인)으로 바뀌어 접수됩니다.
+                {customer
+                  ? t("customer.helpTextOutline")
+                  : "- 글자는 인쇄 파일에서 외곽선(아웃라인)으로 바뀌어 접수됩니다."}
               </p>
               <p>- 저해상도 이미지는 인쇄 품질이 떨어집니다.</p>
               <p>

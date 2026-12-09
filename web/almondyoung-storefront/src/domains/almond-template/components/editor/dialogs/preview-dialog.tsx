@@ -1,4 +1,5 @@
 import { X } from "lucide-react"
+import { useTranslations } from "next-intl"
 import { Backdrop } from "../../graphic"
 import { LayerStack } from "../../layer-stack"
 import type { AlmondEditor } from "../../../hooks/use-almond-editor"
@@ -6,6 +7,7 @@ import { OrderSteps } from "../order-steps"
 import { sideBackground, unfiltered } from "../../../lib/document"
 
 export function PreviewDialog({ editor }: { editor: AlmondEditor }) {
+  const t = useTranslations("almondEditor")
   const {
     mode,
     design,
@@ -107,7 +109,7 @@ export function PreviewDialog({ editor }: { editor: AlmondEditor }) {
           </button>
         )}
         <button className="rounded border px-4 py-2" onClick={printProof}>
-          시안출력
+          {mode === "designer" ? "시안출력" : t("customer.printProof")}
         </button>
         {mode === "designer" ? (
           <button

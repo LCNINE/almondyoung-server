@@ -20,5 +20,15 @@
     "restart": "처음부터 하기",
     "restored": "하던 작업을 불러왔어요."
   },
-  "updatedReload": "사이트가 업데이트됐어요. 새로고침한 뒤 다시 해 주세요."
+  "updatedReload": "사이트가 업데이트됐어요. 새로고침한 뒤 다시 해 주세요.",
+  "customer": {
+    "noTemplates": "이 상품에 맞는 시안이 아직 없어요.",
+    "blankStart": "빈 캔버스에서 바로 만들 수 있어요.",
+    "colorNote": "화면 색과 인쇄 색은 조금 다를 수 있어요.",
+    "printProof": "프린터로 인쇄해 보기",
+    "helpColorTitle": "화면 색과 인쇄 색의 차이",
+    "helpColorScreen": "- 화면은 빛으로, 인쇄는 잉크로 색을 내서 인쇄물이 화면보다 조금 어둡고 진할 수 있어요.",
+    "helpColorBright": "- 형광색이나 아주 밝은 색은 차이가 더 커요.",
+    "helpTextOutline": "- 글자는 인쇄할 때 모양 그대로 변환되어 접수돼요."
+  }
 }

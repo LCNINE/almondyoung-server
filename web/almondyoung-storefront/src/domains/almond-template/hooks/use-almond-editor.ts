@@ -469,8 +469,9 @@ export function useAlmondEditor({
     setPreview(true)
   }
   const complete = () => {
-    const found = printIssues(design)
-    const warned = printWarnings(design)
+    const customer = mode === "customer"
+    const found = printIssues(design, { customer })
+    const warned = printWarnings(design, { customer })
     setWarnings(warned)
     if (found.length) {
       setSafetyChecked(true)

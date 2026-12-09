@@ -278,6 +278,53 @@ describe("아몬드템플릿", () => {
     )
   })
 
+  it("고객 검사는 레이어 이름 대신 종류 이름을 쓴다", () => {
+    const design = newDesign("mini")
+    design.front = [
+      {
+        id: "f",
+        type: "frame",
+        name: "bg_photo_v2",
+        x: 20,
+        y: 20,
+        width: 50,
+        height: 50,
+        fill: "#ffffff",
+      },
+    ]
+    expect(printIssues(design, { customer: true }).join()).toContain("사진")
+    expect(printIssues(design, { customer: true }).join()).not.toContain(
+      "bg_photo_v2"
+    )
+    expect(printIssues(design).join()).toContain("bg_photo_v2")
+  })
+
+  it("고객 해상도 경고도 레이어 이름 대신 종류 이름을 쓴다", () => {
+    const design = newDesign("mini")
+    design.front = [
+      {
+        id: "f",
+        type: "frame",
+        name: "bg_photo_v2",
+        x: 20,
+        y: 20,
+        width: 50,
+        height: 50,
+        fill: "#ffffff",
+        image: "data:image/png;base64,AA==",
+        pixelWidth: 500,
+        pixelHeight: 500,
+      },
+    ]
+    expect(printWarnings(design, { customer: true }).join()).toContain(
+      "앞면의 사진:"
+    )
+    expect(printWarnings(design, { customer: true }).join()).not.toContain(
+      "bg_photo_v2"
+    )
+    expect(printWarnings(design).join()).toContain("bg_photo_v2")
+  })
+
   it("글자 상자가 안전선을 넘어도 실제 글자가 안쪽이면 통과한다", () => {
     const design = newDesign("mini")
     const wide = {

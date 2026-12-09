@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { Pipette } from "lucide-react"
+import { useTranslations } from "next-intl"
+import { useEditorMode } from "./editor/editor-mode"
 import { cmykFromHex, hexFromCmyk, validHex } from "../lib/color"
 
 // 망고보드 컬러피커 「기본」 탭 40색(8열×5행)
@@ -123,6 +125,8 @@ function CustomTab({
   value: string
   onPick: (color: string) => void
 }) {
+  const t = useTranslations("almondEditor")
+  const mode = useEditorMode()
   const [before] = useState(value)
   const safe = validHex(value) ? value : "#000000"
   const [h, s, v] = hsvFromHex(safe)
@@ -222,7 +226,9 @@ function CustomTab({
               </label>
             ))}
           </div>
-          <p className="mt-1 text-[10px] text-[#AAACB0]">CMYK 는 근사값</p>
+          <p className="mt-1 text-[10px] text-[#AAACB0]">
+            {mode === "customer" ? t("customer.colorNote") : "CMYK 는 근사값"}
+          </p>
         </div>
       </div>
     </div>

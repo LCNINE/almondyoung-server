@@ -895,7 +895,10 @@ export function resizeLayerFromHandle(
 const MIN_PRINT_TEXT_MM = 1.76
 
 // 주문을 막지는 않고 "흐리게 인쇄될 수 있다"고 한 번 더 묻는 항목. 그대로 진행하면 고객 책임이다
-export function printWarnings(design: Design): string[] {
+export function printWarnings(
+  design: Design,
+  options?: { customer?: boolean }
+): string[] {
   const warnings: string[] = []
   const minDpi = PRINT_SPECS[design.kind].minImageDpi
   const low = (dpi: number) =>
@@ -926,15 +929,37 @@ export function printWarnings(design: Design): string[] {
     for (const layer of layers) {
       if (layer.visible === false || !layer.image) continue
       const dpi = layerImageDpi(design.kind, layer)
-      if (dpi < minDpi) warnings.push(`${side}의 ${layer.name}: ${low(dpi)}`)
+      if (dpi < minDpi)
+        warnings.push(`${side}의 ${layerLabel(layer, options)}: ${low(dpi)}`)
     }
   return warnings
 }
 
+const CUSTOMER_KIND_LABEL: Record<Layer["type"], string> = {
+  text: "글자",
+  image: "사진",
+  frame: "사진",
+  qr: "QR 코드",
+  clipart: "그림",
+  line: "선",
+  effect: "효과",
+  path: "그린 선",
+  rect: "도형",
+  ellipse: "도형",
+  triangle: "도형",
+  star: "도형",
+  heart: "도형",
+}
+
+// 고객에게는 디자이너가 붙인 레이어 이름 대신 종류 이름을 보여 준다
+function layerLabel(layer: Layer, options?: { customer?: boolean }) {
+  return options?.customer ? CUSTOMER_KIND_LABEL[layer.type] : layer.name
+}
+
 // 글자 레이어는 템플릿 때 붙은 이름보다 지금 쓰인 글자가 고객에게 알아보기 쉽다
-function issueLabel(layer: Layer) {
+function issueLabel(layer: Layer, options?: { customer?: boolean }) {
   const text = (layer.text ?? "").trim().replace(/\s+/g, " ")
-  if (layer.type !== "text" || !text) return layer.name
+  if (layer.type !== "text" || !text) return layerLabel(layer, options)
 
   return `'${text.length > 12 ? `${text.slice(0, 12)}…` : text}' 글자`
 }
@@ -1029,7 +1054,10 @@ export function bleedGaps(design: Design): string[] {
   return gaps
 }
 
-export function printIssues(design: Design): string[] {
+export function printIssues(
+  design: Design,
+  options?: { customer?: boolean }
+): string[] {
   const issues: string[] = []
   if (!design.front.length) issues.push("앞면에 인쇄할 내용이 없습니다.")
   for (const [side, layers] of [
@@ -1039,9 +1067,13 @@ export function printIssues(design: Design): string[] {
     for (const layer of layers) {
       if (layer.visible === false) continue
       if (layer.type === "frame" && !layer.image)
-        issues.push(`${side}의 ${layer.name}: 사진을 넣어 주세요.`)
+        issues.push(
+          `${side}의 ${layerLabel(layer, options)}: 사진을 넣어 주세요.`
+        )
       if (layer.type === "text" && !(layer.text ?? "").trim())
-        issues.push(`${side}의 ${layer.name}: 문구가 비어 있습니다.`)
+        issues.push(
+          `${side}의 ${layerLabel(layer, options)}: 문구가 비어 있습니다.`
+        )
       if (
         layer.type === "text" &&
         (layer.text ?? "").trim() &&
@@ -1049,11 +1081,11 @@ export function printIssues(design: Design): string[] {
           MIN_PRINT_TEXT_MM
       )
         issues.push(
-          `${side}의 ${issueLabel(layer)}: 글자가 너무 작아 인쇄 시 뭉개질 수 있습니다. 더 크게 키워 주세요.`
+          `${side}의 ${issueLabel(layer, options)}: 글자가 너무 작아 인쇄 시 뭉개질 수 있습니다. 더 크게 키워 주세요.`
         )
       if (outsideSafeArea(design, layer))
         issues.push(
-          `${side}의 ${issueLabel(layer)}: 빨간 테두리가 초록 점선 안에 들어오게 옮겨 주세요.`
+          `${side}의 ${issueLabel(layer, options)}: 빨간 테두리가 초록 점선 안에 들어오게 옮겨 주세요.`
         )
     }
   }
