@@ -86,8 +86,10 @@ export function useImageTools({
       let blob: Blob = file
       let pixelWidth: number
       let pixelHeight: number
+
       if (mode === "customer") {
         const prepared = await prepareUpload(file)
+
         if (!prepared.ok) {
           setMessage(
             prepared.reason === "unreadable"
@@ -98,6 +100,7 @@ export function useImageTools({
 
           return
         }
+
         bitmap = prepared.bitmap
         blob = prepared.blob
         pixelWidth = prepared.pixelWidth
@@ -107,6 +110,7 @@ export function useImageTools({
         pixelWidth = bitmap.width
         pixelHeight = bitmap.height
       }
+
       const image = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(String(reader.result))

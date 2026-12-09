@@ -73,10 +73,12 @@ async function reencode(bitmap: ImageBitmap, type: string) {
     const canvas = document.createElement("canvas")
     canvas.width = size.width
     canvas.height = size.height
+
     const context = canvas.getContext("2d")
     if (!context) return null
 
     context.drawImage(bitmap, 0, 0, size.width, size.height)
+
     const blob = await toBlob(canvas, type)
     if (blob && blob.size <= MAX_IMAGE_FILE_BYTES) return { blob, size }
   }

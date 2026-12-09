@@ -173,7 +173,7 @@ it("원래 크기가 4MB 를 넘으면 긴 변을 4000 으로 줄여 넣는다",
     vi.fn().mockResolvedValueOnce(original).mockResolvedValueOnce(result)
   )
   stubReader()
-  const { draws } = stubCanvas([5_000_000, 2_000_000])
+  const { draws, types } = stubCanvas([5_000_000, 2_000_000])
   const { tools, patch } = mountTools("customer")
   await tools.imageFile(bigPhoto(), "frame")
   expect(draws).toEqual([
@@ -184,7 +184,9 @@ it("원래 크기가 4MB 를 넘으면 긴 변을 4000 으로 줄여 넣는다",
     expect.any(String),
     expect.objectContaining({ pixelWidth: 4000, pixelHeight: 2667 })
   )
+  expect(types).toEqual(["image/jpeg", "image/jpeg"])
   expect(original.close).toHaveBeenCalledOnce()
+  expect(result.close).toHaveBeenCalledOnce()
 })
 
 it("줄이는 도중 예외가 나면 읽지 못했다고 알리고 원본 비트맵을 닫는다", async () => {
