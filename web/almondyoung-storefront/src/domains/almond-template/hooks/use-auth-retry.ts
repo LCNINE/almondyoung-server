@@ -1,5 +1,6 @@
 import { unstable_isUnrecognizedActionError } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
+import { useTranslations } from "next-intl"
 import { createBrowserLogger } from "@packages/web-observability/browser"
 import type { EditorMode } from "./use-template-storage"
 
@@ -52,12 +53,13 @@ export function isUnauthorized(error: unknown) {
 export function failureMessage(
   error: unknown,
   failure: string,
-  mode: EditorMode
+  mode: EditorMode,
+  updatedReload: string
 ) {
   if (unstable_isUnrecognizedActionError(error))
     return mode === "designer"
       ? "사이트가 업데이트되어 이 화면에서는 처리할 수 없습니다. 새로고침 후 다시 시도해 주세요. 저장하지 않은 작업은 사라집니다."
-      : "사이트가 업데이트되어 이 화면에서는 처리할 수 없습니다. 새로고침하면 하던 작업을 이어서 할 수 있어요."
+      : updatedReload
 
   return failure
 }
@@ -125,6 +127,7 @@ export function useAuthRetry(
   setMessage: (message: string) => void,
   mode: EditorMode
 ) {
+  const t = useTranslations("almondEditor")
   const [authRequired, setAuthRequired] = useState(false)
   const pending = useRef<{ task: Task; failure: string } | null>(null)
 
@@ -153,7 +156,7 @@ export function useAuthRetry(
       setAuthRequired(true)
     } catch (error) {
       reportFailure(error, failure)
-      setMessage(failureMessage(error, failure, mode))
+      setMessage(failureMessage(error, failure, mode, t("updatedReload")))
     }
   }
 
@@ -169,7 +172,9 @@ export function useAuthRetry(
       pending.current = null
       setAuthRequired(false)
       reportFailure(error, current.failure)
-      setMessage(failureMessage(error, current.failure, mode))
+      setMessage(
+        failureMessage(error, current.failure, mode, t("updatedReload"))
+      )
     }
   }
 

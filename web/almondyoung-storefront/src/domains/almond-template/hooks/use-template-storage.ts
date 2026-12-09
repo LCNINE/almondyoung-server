@@ -123,6 +123,8 @@ export function useTemplateStorage({
   // 임시본은 불러오기가 끝난 뒤에 펼치므로, 그때의 디자인을 되돌리기 기록에 남기려고 최신 change 를 쓴다
   const latestChange = useRef(change)
   latestChange.current = change
+  // 로그인 뒤 저장한 디자인 불러오기가 다시 돌아도, 이미 펼친 임시본을 덮지 않는다
+  const draftApplied = useRef(false)
   const forRoute = (value: unknown) => {
     const loaded = parseDesign(value)
     if (productId && loaded.productId !== productId)
@@ -174,6 +176,7 @@ export function useTemplateStorage({
   useEffect(() => {
     let cancelled = false
     const loads: Promise<unknown>[] = []
+    draftApplied.current = false
     setDraftReady(false)
     setResumeOffer(null)
     setSaved(
@@ -191,9 +194,12 @@ export function useTemplateStorage({
                 (await getMyAlmondSavedDesign(savedDesignId)).design
               )
               if (cancelled) return
+
+              setSaved({ id: savedDesignId, target: saveTarget(loaded) })
+              if (draftApplied.current) return
+
               setDesign(loaded)
               setClean(loaded)
-              setSaved({ id: savedDesignId, target: saveTarget(loaded) })
             } finally {
               resolve()
             }
@@ -230,7 +236,8 @@ export function useTemplateStorage({
         .catch(() => {
           if (!cancelled) setMessage("공개 시안을 불러오지 못했습니다.")
         })
-      loads.push(published)
+      // 시안을 고르지 않았으면 목록만 채우고 디자인은 바꾸지 않으므로 기다리지 않는다
+      if (templateId) loads.push(published)
     }
     // 서버에서 불러온 디자인이 임시본을 덮지 않게, 불러오기가 끝난 뒤에 임시본을 본다
     if (mode === "customer")
@@ -245,6 +252,7 @@ export function useTemplateStorage({
           try {
             const restored = forRoute(draft.design)
             if (action === "restore") {
+              draftApplied.current = true
               latestChange.current(restored)
               setMessage(t("resume.restored"))
             } else {
@@ -285,6 +293,7 @@ export function useTemplateStorage({
   const acceptResume = () => {
     if (!resumeOffer) return
 
+    draftApplied.current = true
     change(resumeOffer.design)
     setResumeOffer(null)
   }

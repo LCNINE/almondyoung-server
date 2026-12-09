@@ -6,6 +6,7 @@ import {
   getAlmondTemplate,
   listAlmondTemplates,
 } from "@/lib/api/ugc/almond-templates"
+import { getMyAlmondSavedDesign } from "@/lib/api/ugc/almond-saved-designs"
 import { clearDraft, readDraft, writeDraft } from "../lib/draft-store"
 import { newDesign, type Design } from "../lib/document"
 import { useDesignHistory } from "./use-design-history"
@@ -50,14 +51,17 @@ let storage: ReturnType<typeof useTemplateStorage>
 let history: ReturnType<typeof useDesignHistory>
 const change = vi.fn()
 const setMessage = vi.fn()
+let runAuthed: (task: () => Promise<void>, failure: string) => Promise<void>
 
 function Harness({
   mode,
   templateId,
+  savedDesignId,
   resume,
 }: {
   mode: EditorMode
   templateId: string
+  savedDesignId?: string
   resume?: boolean
 }) {
   history = useDesignHistory(() => base)
@@ -66,6 +70,7 @@ function Harness({
     productId: PRODUCT,
     size: SIZE,
     templateId,
+    savedDesignId,
     resume,
     design: history.design,
     setDesign: history.setDesign,
@@ -75,7 +80,7 @@ function Harness({
     },
     setSelectedId: vi.fn(),
     setMessage,
-    runAuthed: async (task) => task(),
+    runAuthed: (task, failure) => runAuthed(task, failure),
   })
 
   return null
@@ -96,6 +101,7 @@ let resolveTemplate: (value: { design: unknown }) => void
 beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  runAuthed = async (task) => task()
   vi.mocked(listAlmondTemplates).mockResolvedValue([
     { id: "t1", productId: PRODUCT, size: SIZE, title: "시안" },
   ] as Awaited<ReturnType<typeof listAlmondTemplates>>)
@@ -242,6 +248,56 @@ describe("useTemplateStorage 임시본", () => {
     })
 
     expect(writeDraft).toHaveBeenCalledTimes(2)
+  })
+
+  it("로그인 뒤 저장한 디자인 불러오기가 다시 돌아도 펼친 임시본을 덮지 않는다", async () => {
+    const saved = { ...base, background: "#555555" }
+    let pending: (() => Promise<void>) | null = null
+    runAuthed = async (task) => {
+      try {
+        await task()
+      } catch {
+        pending = task
+      }
+    }
+    vi.mocked(getMyAlmondSavedDesign)
+      .mockRejectedValueOnce(new Error("UNAUTHORIZED"))
+      .mockResolvedValue({
+        id: "s1",
+        title: "내 디자인",
+        productId: PRODUCT,
+        size: SIZE,
+        updatedAt: "2026-12-09T00:00:00.000Z",
+        design: saved,
+      })
+    await mount({
+      mode: "customer",
+      templateId: "",
+      savedDesignId: "s1",
+      resume: true,
+    })
+    await flush()
+
+    expect(history.design).toEqual(drafted)
+
+    await act(async () => {
+      await pending?.()
+    })
+
+    expect(history.design).toEqual(drafted)
+    expect(storage.dirty).toBe(true)
+  })
+
+  it("시안을 고르지 않았으면 공개 시안 목록을 기다리지 않고 임시본을 본다", async () => {
+    vi.mocked(listAlmondTemplates).mockImplementation(
+      () => new Promise(() => undefined)
+    )
+    await mount({ mode: "customer", templateId: "" })
+    await flush()
+
+    expect(listAlmondTemplates).toHaveBeenCalledTimes(1)
+    expect(readDraft).toHaveBeenCalledTimes(1)
+    expect(storage.resumeOffer?.design).toEqual(drafted)
   })
 
   it("디자이너 모드에서는 임시본을 읽지도 쓰지도 않는다", async () => {

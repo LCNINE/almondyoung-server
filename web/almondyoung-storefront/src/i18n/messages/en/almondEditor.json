@@ -19,5 +19,6 @@
     "continue": "Continue",
     "restart": "Start over",
     "restored": "Your previous work has been restored."
-  }
+  },
+  "updatedReload": "The site has been updated, so this can't be done on this screen. Refresh the page to continue where you left off."
 }
