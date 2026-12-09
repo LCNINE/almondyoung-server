@@ -13,6 +13,7 @@ export class SearchClickDto {
   productId!: string;
 
   /** 1부터 세는 전체 순번 */
+  // 화면에 보인 1부터의 순번이다 — 자사 브랜드 고정 카드·멤버십 걸러내기 때문에 검색 순위와 다를 수 있다.
   @IsInt()
   @Min(1)
   @Max(10000)

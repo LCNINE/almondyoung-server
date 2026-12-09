@@ -1,6 +1,6 @@
 import { Transform, Type } from 'class-transformer';
-import { parseVisitId } from '../behavior/search-identity';
 import { IsArray, IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
+import { parseVisitId } from '../behavior/search-identity';
 
 export const SEARCH_SORT_VALUES = ['relevance', 'newest', 'price_asc', 'price_desc', 'review'] as const;
 
