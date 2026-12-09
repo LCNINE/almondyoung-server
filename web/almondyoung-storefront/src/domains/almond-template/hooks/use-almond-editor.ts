@@ -191,7 +191,11 @@ export function useAlmondEditor({
   const removeGroup = () => {
     change({
       ...design,
-      [side]: layers.filter((layer) => !groupIds.includes(layer.id)),
+      [side]: layers.filter(
+        (layer) =>
+          !groupIds.includes(layer.id) ||
+          (mode === "customer" && !actions.canEdit(layer))
+      ),
     })
     setGroupIds([])
   }

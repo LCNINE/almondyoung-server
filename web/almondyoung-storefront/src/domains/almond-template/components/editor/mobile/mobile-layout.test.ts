@@ -100,3 +100,24 @@ it("키보드가 올라온 만큼 시트를 올린다", () => {
   expect(keyboardInset(844, { height: 500, offsetTop: 0 })).toBe(344)
   expect(keyboardInset(844, { height: 844, offsetTop: 0 })).toBe(0)
 })
+
+it("묶음의 모든 요소가 보호되면 완료만 있고 하나라도 풀려 있으면 그대로다", () => {
+  const locked = { ...text, locked: true }
+  const fixed = { ...text, editable: false }
+
+  expect(selectionActions(undefined, 2, "customer", [locked, fixed])).toEqual([
+    "done",
+  ])
+  expect(selectionActions(undefined, 2, "customer", [locked, text])).toEqual([
+    "done",
+    "copy",
+    "forward",
+    "delete",
+  ])
+  expect(selectionActions(undefined, 2, "designer", [locked, fixed])).toEqual([
+    "done",
+    "copy",
+    "forward",
+    "delete",
+  ])
+})

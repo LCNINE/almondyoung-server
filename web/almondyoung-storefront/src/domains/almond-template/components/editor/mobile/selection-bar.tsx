@@ -53,7 +53,7 @@ export function SelectionBar({ editor }: { editor: AlmondEditor }) {
     imageFile,
   } = editor
   const photo = useRef<HTMLInputElement>(null)
-  const actions = selectionActions(selected, group.length, mode)
+  const actions = selectionActions(selected, group.length, mode, group)
 
   const run: Record<SelectionAction, () => void> = {
     done: () => setSelectedId(null),

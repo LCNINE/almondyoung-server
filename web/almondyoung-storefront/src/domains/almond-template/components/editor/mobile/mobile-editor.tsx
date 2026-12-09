@@ -59,7 +59,7 @@ export function MobileEditor({ editor }: { editor: AlmondEditor }) {
           {!editor.propSheet && <StatusPill editor={editor} />}
         </main>
         <BottomSheet
-          open={layout.sheet && !moreOpen}
+          open={layout.sheet && !moreOpen && !editor.propSheet}
           label={toolLabel ?? t("tools")}
           closeLabel={t("sheetClose")}
           onClose={() => setPanelOpen(false)}

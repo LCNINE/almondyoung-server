@@ -327,14 +327,21 @@ export function useLayerActions({
     }
   }
   const pasteCopied = () => pasteLayers(copied, true)
+  // 고객은 잠기거나 못 바꾸는 요소를 묶음째 복제·삭제해도 그것만 빠진다
+  const unprotected = (layer: Layer) => mode === "designer" || canEdit(layer)
   const duplicateSelected = () =>
-    pasteLayers(group.length > 1 ? group : selected ? [selected] : [], false)
+    pasteLayers(
+      group.length > 1 ? group.filter(unprotected) : selected ? [selected] : [],
+      false
+    )
   const cutSelected = () => {
     copySelected()
     if (group.length > 1) {
       change({
         ...design,
-        [side]: layers.filter((layer) => !group.includes(layer)),
+        [side]: layers.filter(
+          (layer) => !group.includes(layer) || !unprotected(layer)
+        ),
       })
       setSelectedId(null)
     } else removeSelected()

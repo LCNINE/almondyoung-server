@@ -38,9 +38,16 @@ export function editActionFor(layer: Layer): "text" | "crop" | "photo" | null {
 export function selectionActions(
   layer: Layer | undefined,
   groupCount: number,
-  mode: EditorMode
+  mode: EditorMode,
+  members: Layer[] = []
 ): SelectionAction[] {
-  if (groupCount > 1) return ["done", "copy", "forward", "delete"]
+  if (groupCount > 1) {
+    const free = (item: Layer) =>
+      mode === "designer" || (!item.locked && item.editable !== false)
+    if (members.length && !members.some(free)) return ["done"]
+
+    return ["done", "copy", "forward", "delete"]
+  }
   if (!layer) return ["done"]
   if (layer.locked || (mode === "customer" && layer.editable === false))
     return ["done"]

@@ -293,3 +293,57 @@ it("완료를 누르면 선택이 풀리고 도구 줄로 돌아간다", async (
   expect(q('[data-testid="selection-bar"]')).toBeNull()
   expect(q('[data-testid="mobile-tool-bar"]')).not.toBeNull()
 })
+
+const twoLayers = async (mode: "customer" | "designer") => {
+  state.compact = true
+  const design = newDesign("mini")
+  const mk = (id: string, extra = {}) => ({
+    id,
+    type: "rect" as const,
+    name: id,
+    x: 1,
+    y: 1,
+    width: 5,
+    height: 5,
+    fill: "#000000",
+    ...extra,
+  })
+  design.front = [mk("a"), mk("b", { locked: true })]
+  await act(async () =>
+    root.render(<AlmondTemplateEditor initialDesign={design} mode={mode} />)
+  )
+  await act(async () => state.editor?.selectLayers(["a", "b"]))
+}
+
+it("고객이 묶음을 지워도 잠긴 요소는 남는다", async () => {
+  await twoLayers("customer")
+  await act(async () => button("selection.delete")?.click())
+
+  expect(state.editor?.design.front.map((l) => l.id)).toEqual(["b"])
+})
+
+it("디자이너는 묶음을 그대로 지운다", async () => {
+  await twoLayers("designer")
+  await act(async () => state.editor?.removeGroup())
+
+  expect(state.editor?.design.front).toEqual([])
+})
+
+it("속성 시트가 열리면 도구 시트는 숨는다", async () => {
+  await withText()
+  await act(async () => {
+    state.editor?.setTool("layers")
+    state.editor?.setPanelOpen(true)
+  })
+  const sheets = () =>
+    Array.from(
+      host.querySelectorAll<HTMLElement>('[data-testid="mobile-sheet"]')
+    )
+  expect(sheets().filter((s) => !s.hidden)).toHaveLength(1)
+
+  await act(async () => button("selection.edit")?.click())
+  const open = sheets().filter((s) => !s.hidden)
+
+  expect(open).toHaveLength(1)
+  expect(open[0].querySelector("textarea")).not.toBeNull()
+})
