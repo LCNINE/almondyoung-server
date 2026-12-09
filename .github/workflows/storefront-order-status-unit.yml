@@ -1,0 +1,39 @@
+name: Storefront unit (order-status-display.test.ts only)
+
+# storefront(web/**) 소스는 다른 PR 게이트가 돌지 않는다. 우선 주문 상태 표시 스펙 한 파일만 원격에서 판정한다.
+# 전체 vitest 로 넓히려면 develop 기준선을 먼저 잰다 — 한 번도 CI 에서 돈 적이 없는 스펙이 많다.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'web/almondyoung-storefront/src/**'
+      - 'web/almondyoung-storefront/package.json'
+      - 'web/almondyoung-storefront/yarn.lock'
+      - '.github/workflows/storefront-order-status-unit.yml'
+
+concurrency:
+  group: storefront-order-status-unit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  order-status-display:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web/almondyoung-storefront
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: yarn
+          cache-dependency-path: web/almondyoung-storefront/yarn.lock
+
+      - name: 의존성 설치(lockfile 그대로)
+        run: yarn install --frozen-lockfile --ignore-scripts --ignore-engines --non-interactive
+
+      - name: 주문 상태 표시 스펙
+        run: yarn vitest run src/components/orders/order-status-display.test.ts
