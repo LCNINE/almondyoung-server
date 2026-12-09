@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import * as postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
+import { ConflictException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { cashReceipts, walletSchema } from '../../schema';
 import { HyosungCashReceipt } from '../../cms/cms-api.client';
@@ -668,6 +669,47 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
         ['CANCELED', 10000, null],
         ['ISSUED', 7000, null],
       ]);
+    });
+
+    it('retry keeps the flag and points to the replacement when the replacement failed and money is still owed', async () => {
+      const w = await withdrawal();
+      await refund(w.intentId, w.chargeId, 3000);
+      const a = await flagged(w.intentId, w.chargeId, { status: 'CANCELED', reason: 'STATUS_MISMATCH' });
+      const b = await flagged(w.intentId, w.chargeId, { status: 'FAILED', reason: 'ISSUE_REJECTED', amount: 7000 });
+      await sql`update cash_receipts set replaces_receipt_id = ${a.id} where id = ${b.id}`;
+      hyosung.set(a.providerReceiptId, { cashReceiptId: a.providerReceiptId, status: '취소 완료', totalAmount: 10000 });
+
+      const error: unknown = await admin.retry(a.id).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ConflictException);
+      expect(error instanceof ConflictException && error.getResponse()).toMatchObject({
+        error: 'CASH_RECEIPT_REPLACEMENT_NOT_LIVE',
+        replacementReceiptId: b.id,
+      });
+      const rows = await rowsOf(w.intentId);
+      expect(rows.find((r) => r.id === a.id)).toMatchObject({
+        status: 'CANCELED',
+        attention_reason: 'STATUS_MISMATCH',
+      });
+      expect(rows).toHaveLength(2);
+      const { data } = await admin.listAttention();
+      expect(data.find((d) => d.receiptId === b.id)).toMatchObject({
+        source: 'RECEIPT',
+        reason: 'ISSUE_REJECTED',
+        autoRetrying: false,
+      });
+    });
+
+    it('retry clears the flag when the replacement is live', async () => {
+      const w = await withdrawal();
+      await refund(w.intentId, w.chargeId, 3000);
+      const a = await flagged(w.intentId, w.chargeId, { status: 'CANCELED', reason: 'STATUS_MISMATCH' });
+      const b = await flagged(w.intentId, w.chargeId, { status: 'ISSUED', reason: null, amount: 7000 });
+      await sql`update cash_receipts set replaces_receipt_id = ${a.id} where id = ${b.id}`;
+      hyosung.set(a.providerReceiptId, { cashReceiptId: a.providerReceiptId, status: '취소 완료', totalAmount: 10000 });
+
+      await expect(admin.retry(a.id)).resolves.toMatchObject({ status: 'CANCELED', attentionReason: null });
+      expect(await rowsOf(w.intentId)).toHaveLength(2);
     });
 
     it('a stale resolver does not resend an id the admin already replaced', async () => {

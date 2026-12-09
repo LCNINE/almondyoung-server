@@ -791,14 +791,26 @@ export class HyosungCashReceiptManager {
     const [charge] = await tx.select().from(charges).where(eq(charges.id, row.chargeId)).limit(1);
     if (!charge) return false;
 
+    const legIds = await legChargeIds(tx, charge);
     const [replacement] = await tx
-      .select({ id: cashReceipts.id })
+      .select({ id: cashReceipts.id, status: cashReceipts.status })
       .from(cashReceipts)
       .where(eq(cashReceipts.replacesReceiptId, row.id))
       .limit(1);
-    if (replacement) return false;
+    if (replacement) {
+      const live = replacement.status === 'PENDING' || replacement.status === 'ISSUED';
+      // 대신한 영수증이 실패했는데 받은 돈이 남아 있으면 이 표시를 지우지 않고 그 영수증을 맞추게 한다
+      if (!live && (await this.targetAmount(tx, charge.amount, legIds)) > 0) {
+        throw new ConflictException({
+          error: 'CASH_RECEIPT_REPLACEMENT_NOT_LIVE',
+          message: '이 영수증을 대신한 영수증이 발급되지 않았어요. 대신한 영수증을 다시 맞춰 주세요',
+          replacementReceiptId: replacement.id,
+        });
+      }
 
-    const legIds = await legChargeIds(tx, charge);
+      return false;
+    }
+
     const [otherLive] = await tx
       .select({ id: cashReceipts.id })
       .from(cashReceipts)
