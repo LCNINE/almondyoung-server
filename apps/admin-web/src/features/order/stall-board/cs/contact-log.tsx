@@ -90,9 +90,9 @@ export function ContactLog(props: {
               disabled={create.isPending}
               onClick={() => onDraft(edit(draft, { outcome: o.key }))}
               className={cn(
-                'rounded-md border px-2.5 py-1 text-[13px]',
+                'rounded-md border px-2.5 py-1 text-[13px] hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
                 draft.outcome === o.key &&
-                  'border-foreground bg-foreground text-background'
+                  'border-foreground bg-foreground text-background hover:bg-foreground'
               )}
             >
               {o.label}
@@ -127,7 +127,7 @@ export function ContactLog(props: {
             disabled={create.isPending || !draft.outcome}
             onClick={save}
           >
-            {create.isPending ? '저장 중...' : '남기기'}
+            {create.isPending ? '저장 중…' : '남기기'}
           </Button>
         </div>
       </Can>
