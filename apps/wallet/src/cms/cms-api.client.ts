@@ -81,6 +81,32 @@ export type CmsApiResult<T> = { ok: true; data: T } | { ok: false; error: CmsApi
 
 // ─── Request DTOs ────────────────────────────────────────────────────────────
 
+export interface HyosungCashReceipt {
+  cashReceiptId: string;
+  status?: string;
+  receiptNumber?: string;
+  supplyAmount?: number;
+  vatAmount?: number;
+  serviceAmount?: number;
+  totalAmount?: number;
+  receiptDate?: string;
+  receiptApprovalNumber?: string | null;
+  receiptPurpose?: string | null;
+  cancel?: { date?: string | null; approvalNumber?: string | null; reason?: string | null };
+  result?: { flag?: string | null; code?: string | null; message?: string | null };
+}
+
+export interface IssueCashReceiptDto {
+  cashReceiptId: string;
+  receiptNumber: string;
+  supplyAmount: number;
+  vatAmount: number;
+  serviceAmount: number;
+  totalAmount: number;
+}
+
+export type CashReceiptCancelReason = '현금결제취소' | '오류발급' | '기타';
+
 export interface CreateCmsMemberDto {
   memberId: string;
   memberName: string;
@@ -266,6 +292,41 @@ export class CmsApiClient {
     if (params.pageNumber !== undefined) query.set('pageNumber', String(params.pageNumber));
 
     return this.get<CmsWithdrawalSearchResponse>(`${this.apiUrl}/v1/payments/cms?${query.toString()}`);
+  }
+
+  // ─── 현금영수증 ────────────────────────────────────────────────────────────
+
+  async issueCashReceipt(dto: IssueCashReceiptDto): Promise<CmsApiResult<{ cashReceipt: HyosungCashReceipt }>> {
+    return this.post<{ cashReceipt: HyosungCashReceipt }>(
+      `${this.apiUrl}/v1/custs/${this.requiredCustId}/cash-receipts`,
+      dto,
+    );
+  }
+
+  async cancelCashReceipt(
+    cashReceiptId: string,
+    cancelReason: CashReceiptCancelReason,
+  ): Promise<CmsApiResult<{ cashReceipt: HyosungCashReceipt }>> {
+    return this.post<{ cashReceipt: HyosungCashReceipt }>(
+      `${this.apiUrl}/v1/custs/${this.requiredCustId}/cash-receipts/${encodeURIComponent(cashReceiptId)}/cancel`,
+      { cancelReason },
+    );
+  }
+
+  async getCashReceipt(cashReceiptId: string): Promise<CmsApiResult<{ cashReceipt: HyosungCashReceipt }>> {
+    return this.get<{ cashReceipt: HyosungCashReceipt }>(
+      `${this.apiUrl}/v1/custs/${this.requiredCustId}/cash-receipts/${encodeURIComponent(cashReceiptId)}`,
+    );
+  }
+
+  async listCashReceipts(fromYmd: string, toYmd: string): Promise<CmsApiResult<HyosungCashReceipt[]>> {
+    const query = new URLSearchParams({ fromReceiptDate: fromYmd, toReceiptDate: toYmd });
+    const result = await this.get<{ cashReceipts?: HyosungCashReceipt[]; agreementAgents?: HyosungCashReceipt[] }>(
+      `${this.apiUrl}/v1/custs/${this.requiredCustId}/cash-receipts?${query.toString()}`,
+    );
+    if (!result.ok) return result;
+
+    return { ok: true, data: result.data.cashReceipts ?? result.data.agreementAgents ?? [] };
   }
 
   // ─── HTTP helpers ──────────────────────────────────────────────────────────
