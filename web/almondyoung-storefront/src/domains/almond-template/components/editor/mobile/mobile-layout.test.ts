@@ -1,5 +1,8 @@
 import { expect, it } from "vitest"
-import { isCompactLayout } from "../../../hooks/use-compact-layout"
+import {
+  COMPACT_QUERY,
+  isCompactLayout,
+} from "../../../hooks/use-compact-layout"
 import type { Layer } from "../../../lib/document"
 import {
   editActionFor,
@@ -12,6 +15,15 @@ it("고객 모드에서 좁을 때만 모바일 배치다", () => {
   expect(isCompactLayout(true, "customer")).toBe(true)
   expect(isCompactLayout(true, "designer")).toBe(false)
   expect(isCompactLayout(false, "customer")).toBe(false)
+})
+
+it("폰을 가로로 눕혀도 폰 배치이고 높이가 큰 태블릿은 PC 배치다", () => {
+  const queries = COMPACT_QUERY.split(",").map((query) => query.trim())
+
+  expect(queries).toEqual([
+    "(max-width: 767.98px)",
+    "(pointer: coarse) and (max-height: 500px)",
+  ])
 })
 
 it("요소를 고르면 시트를 닫고 아래 줄을 고른 요소 줄로 바꾼다", () => {
