@@ -8,6 +8,9 @@ describe("resolveSearchVisit", () => {
   it("쿠키에 UUID 가 있으면 그 값을 잇는다", () => {
     expect(resolveSearchVisit(VISIT, fresh)).toBe(VISIT)
   })
+  it("대소문자가 섞인 UUID 는 소문자로 돌려준다", () => {
+    expect(resolveSearchVisit(VISIT.toUpperCase(), fresh)).toBe(VISIT)
+  })
   it.each([undefined, "", "abc", `${VISIT}; x=1`, "../../etc"])(
     "없거나 UUID 가 아니면 새 값: %p",
     (raw) => expect(resolveSearchVisit(raw, fresh)).toBe(fresh())

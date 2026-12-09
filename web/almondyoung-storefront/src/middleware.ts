@@ -60,15 +60,20 @@ function carrySearchVisit(
   isCrawler: boolean
 ): string | null {
   requestHeaders.delete(SEARCH_VISIT_HEADER)
-  if (isCrawler || isCrawlerUserAgent(request.headers.get("user-agent"))) {
+  try {
+    if (isCrawler || isCrawlerUserAgent(request.headers.get("user-agent"))) {
+      return null
+    }
+    const visit = resolveSearchVisit(
+      request.cookies.get(SEARCH_VISIT_COOKIE)?.value,
+      () => crypto.randomUUID()
+    )
+    requestHeaders.set(SEARCH_VISIT_HEADER, visit)
+    return visit
+  } catch {
+    // 통계 값 때문에 페이지가 막혀선 안 된다 — 값도 쿠키도 없이 넘긴다.
     return null
   }
-  const visit = resolveSearchVisit(
-    request.cookies.get(SEARCH_VISIT_COOKIE)?.value,
-    crypto.randomUUID
-  )
-  requestHeaders.set(SEARCH_VISIT_HEADER, visit)
-  return visit
 }
 
 function rollSearchVisitCookie(response: NextResponse, visit: string) {
