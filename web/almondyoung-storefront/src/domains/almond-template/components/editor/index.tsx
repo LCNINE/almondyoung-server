@@ -8,6 +8,7 @@ import {
   type AlmondEditorProps,
 } from "../../hooks/use-almond-editor"
 import { Info, X } from "lucide-react"
+import { ConfirmDialog } from "../confirm-dialog"
 import { Canvas } from "./canvas"
 import { EditorModeContext } from "./editor-mode"
 import { AuthDialog } from "./dialogs/auth-dialog"
@@ -110,6 +111,7 @@ export function AlmondTemplateEditor(props: AlmondEditorProps) {
               </button>
             </div>
           )}
+          <ConfirmDialog state={editor.confirmState} />
           {saveDialog && <SaveDialog editor={editor} />}
           <AuthDialog editor={editor} />
           {loadDialog && <LoadDialog editor={editor} />}

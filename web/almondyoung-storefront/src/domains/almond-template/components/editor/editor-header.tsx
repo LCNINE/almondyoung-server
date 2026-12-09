@@ -14,6 +14,7 @@ import {
 import { useEffect, useState } from "react"
 import { useTranslations } from "next-intl"
 import { leaveDestination, navigateTo } from "../../lib/edit-link"
+import type { Confirm } from "../../hooks/use-confirm"
 import type { AlmondEditor } from "../../hooks/use-almond-editor"
 import { OrderChoiceLine } from "./order-choice-line"
 import { OrderSteps } from "./order-steps"
@@ -41,9 +42,12 @@ export function useOrderHint(enabled: boolean) {
   return { open, dismiss }
 }
 
-export function leaveEditor(dirty: boolean) {
-  if (dirty && !window.confirm("저장하지 않은 변경사항이 있습니다. 나갈까요?"))
-    return
+export async function leaveEditor(
+  dirty: boolean,
+  confirm: Confirm,
+  message: string
+) {
+  if (dirty && !(await confirm(message))) return
 
   const countryCode = window.location.pathname.split("/")[1] || "kr"
   const destination = leaveDestination({
@@ -87,6 +91,7 @@ export function EditorHeader({ editor }: { editor: AlmondEditor }) {
     copySelected,
     pasteCopied,
     cutSelected,
+    confirm,
   } = editor
   const t = useTranslations("almondEditor")
   const customer = mode !== "designer"
@@ -95,7 +100,7 @@ export function EditorHeader({ editor }: { editor: AlmondEditor }) {
   return (
     <header className="relative flex h-[72px] shrink-0 items-stretch border-b bg-white text-xs shadow-sm">
       <button
-        onClick={() => leaveEditor(dirty)}
+        onClick={() => leaveEditor(dirty, confirm, t("confirm.leave"))}
         className="w-[160px] border-r px-5 text-left text-lg font-black tracking-tight"
       >
         ALMOND<span className="text-amber-500">YOUNG</span>

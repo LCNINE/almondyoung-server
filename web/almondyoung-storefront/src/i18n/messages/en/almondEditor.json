@@ -132,5 +132,17 @@
     "defect": "- For a print defect, please contact customer service with photos within 5 days of the day you receive the prints. If confirmed, we will remake it, and you must send back all the prints you received.",
     "fileIssue": "- Problems caused by the file, such as a color difference under 10%, RGB colors, or low-resolution images, are not treated as defects. If you fix the file and have it remade, 50% of the production cost is added.",
     "refund": "- Refunds are available only when a remake is difficult, or in case of a shipping accident or a dispatch delay (5 business days or more)."
+  },
+  "confirm": {
+    "title": "Confirm",
+    "ok": "OK",
+    "cancel": "Cancel",
+    "leave": "You have unsaved changes. Leave anyway?",
+    "openOther": "You have unsaved changes. Open another design?",
+    "delete": "Delete \"{title}\"?",
+    "publishedNotice": " This design is published, so the change shows to customers right away.",
+    "otherOwner": "This design was made by someone else. Edit the original?{notice}\nIf you cancel, it will be saved under a different name.",
+    "overwriteDesigner": "A design named \"{name}\" already exists. Overwrite it?{notice}",
+    "overwriteCustomer": "A design named \"{name}\" already exists. Overwrite it?{notice}"
   }
 }

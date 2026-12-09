@@ -55,6 +55,7 @@ let storage: ReturnType<typeof useTemplateStorage>
 let history: ReturnType<typeof useDesignHistory>
 const change = vi.fn()
 const setMessage = vi.fn()
+const confirm = vi.fn(async (_message: string) => true)
 let runAuthed: (task: () => Promise<void>, failure: string) => Promise<void>
 
 function Harness({
@@ -70,6 +71,7 @@ function Harness({
 }) {
   history = useDesignHistory(() => base)
   storage = useTemplateStorage({
+    confirm,
     mode,
     productId: PRODUCT,
     size: SIZE,
@@ -408,6 +410,63 @@ describe("useTemplateStorage 임시본", () => {
 
       expect(upsertMyAlmondSavedDesign).toHaveBeenCalledTimes(1)
       expect(clearDraft).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe("같은 이름으로 저장", () => {
+    const overwrite = async (accepted: boolean) => {
+      confirm.mockResolvedValue(accepted)
+      vi.mocked(listMyAlmondSavedDesigns).mockResolvedValue([
+        {
+          id: "old",
+          productId: PRODUCT,
+          size: SIZE,
+          title: "내 디자인",
+          status: "draft",
+        },
+      ] as unknown as Awaited<ReturnType<typeof listMyAlmondSavedDesigns>>)
+      vi.mocked(upsertMyAlmondSavedDesign).mockResolvedValue({
+        id: "old",
+      } as Awaited<ReturnType<typeof upsertMyAlmondSavedDesign>>)
+      vi.mocked(readDraft).mockResolvedValue(null)
+      await mount({ mode: "customer", templateId: "" })
+      await flush()
+      await act(async () =>
+        history.change({
+          ...base,
+          front: [
+            {
+              id: "l1",
+              type: "rect",
+              name: "상자",
+              x: 0,
+              y: 0,
+              width: 10,
+              height: 10,
+              fill: "#000000",
+            },
+          ],
+        })
+      )
+      await act(async () => storage.setSaveName("내 디자인"))
+      await act(async () => storage.saveNamed())
+      for (let i = 0; i < 20; i++) await flush()
+    }
+
+    it("확인하면 덮어쓴다", async () => {
+      await overwrite(true)
+
+      expect(confirm).toHaveBeenCalledTimes(1)
+      expect(upsertMyAlmondSavedDesign).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "old" })
+      )
+    })
+
+    it("취소하면 저장하지 않는다", async () => {
+      await overwrite(false)
+
+      expect(confirm).toHaveBeenCalledTimes(1)
+      expect(upsertMyAlmondSavedDesign).not.toHaveBeenCalled()
     })
   })
 

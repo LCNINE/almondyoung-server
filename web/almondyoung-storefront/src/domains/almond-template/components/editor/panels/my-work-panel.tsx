@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { ChevronDown, MoreVertical, Pencil, Search, Trash2 } from "lucide-react"
 import { formatTimeAgo } from "@/lib/utils/format-date"
+import { useTranslations } from "next-intl"
 import type { AlmondEditor } from "../../../hooks/use-almond-editor"
 import type { SavedItem } from "../../../hooks/use-template-storage"
 import { SavedThumbnail } from "../../saved-thumbnail"
@@ -68,7 +69,9 @@ export function MyWorkPanel({ editor }: { editor: AlmondEditor }) {
     storagePending,
     dirty,
     compact,
+    confirm,
   } = editor
+  const t = useTranslations("almondEditor")
   const designer = mode === "designer"
   const [sort, setSort] = useState<Sort>("updated")
   const [sortOpen, setSortOpen] = useState(false)
@@ -88,14 +91,9 @@ export function MyWorkPanel({ editor }: { editor: AlmondEditor }) {
     ),
     sort
   )
-  const open = (item: SavedItem) => {
-    if (
-      dirty &&
-      !window.confirm(
-        "저장하지 않은 변경사항이 있습니다. 다른 디자인을 열까요?"
-      )
-    )
-      return
+  const open = async (item: SavedItem) => {
+    if (dirty && !(await confirm(t("confirm.openOther")))) return
+
     void loadNamed(item)
   }
   return (
@@ -231,9 +229,13 @@ export function MyWorkPanel({ editor }: { editor: AlmondEditor }) {
                   <button
                     type="button"
                     disabled={storagePending}
-                    onClick={() => {
+                    onClick={async () => {
                       setMenuId(null)
-                      if (window.confirm(`「${item.title}」을(를) 삭제할까요?`))
+                      if (
+                        await confirm(
+                          t("confirm.delete", { title: item.title })
+                        )
+                      )
                         void deleteNamed(item)
                     }}
                     className="relative h-10 w-full pl-[52px] text-left text-[14px] font-medium text-[#555] hover:text-[#111]"

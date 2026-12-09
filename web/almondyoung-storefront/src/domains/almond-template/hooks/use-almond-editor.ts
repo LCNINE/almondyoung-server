@@ -30,6 +30,7 @@ import { useSignedIn } from "./use-signed-in"
 import { useToastState } from "./use-toast-state"
 import { useDesignOrder } from "./use-design-order"
 import { useTemplateExport } from "./use-template-export"
+import { useConfirmState } from "./use-confirm"
 import { useTemplateStorage, type EditorMode } from "./use-template-storage"
 
 export type Side = "front" | "back"
@@ -362,7 +363,9 @@ export function useAlmondEditor({
   }
   const auth = useAuthRetry(setMessage, mode)
   const signedIn = useSignedIn(initialSignedIn)
+  const confirmState = useConfirmState()
   const storage = useTemplateStorage({
+    confirm: confirmState.confirm,
     mode,
     productId,
     size,
@@ -720,6 +723,8 @@ export function useAlmondEditor({
     showOverflow,
     setShowOverflow,
     ...storage,
+    confirm: confirmState.confirm,
+    confirmState,
     ...canvas,
     ...actions,
     ...images,

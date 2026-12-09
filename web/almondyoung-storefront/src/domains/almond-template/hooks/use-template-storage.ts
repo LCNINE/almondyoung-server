@@ -50,6 +50,7 @@ import {
   CUSTOMER_SAVE_AS_FAILURE,
   CUSTOMER_SAVE_FAILURE,
 } from "../lib/edit-link"
+import type { Confirm } from "./use-confirm"
 import { useLeaveWarning } from "./use-leave-warning"
 import type { ToastOptions } from "./use-toast-state"
 import {
@@ -66,6 +67,7 @@ export type SavedItem = AlmondSavedDesignSummary &
 export type { PublishedTemplate }
 
 type Params = {
+  confirm: Confirm
   mode: EditorMode
   productId: string
   size: string
@@ -89,6 +91,7 @@ function saveTarget(design: Design) {
 }
 
 export function useTemplateStorage({
+  confirm,
   mode,
   productId,
   size,
@@ -567,14 +570,10 @@ export function useTemplateStorage({
           Promise.all([getAdminAlmondTemplate(savedId), getMyUserId()])
         )
         const notice =
-          item.status === "published"
-            ? " 게시 중인 시안이라 고객 화면에 바로 반영됩니다."
-            : ""
+          item.status === "published" ? t("confirm.publishedNotice") : ""
         if (
           item.createdBy !== me &&
-          !window.confirm(
-            `다른 사람이 만든 시안입니다. 원본을 고칠까요?${notice}\n취소하면 다른 이름으로 저장합니다.`
-          )
+          !(await confirm(t("confirm.otherOwner", { notice })))
         )
           return saveAs()
         ownerChecked.current = savedId
@@ -613,13 +612,16 @@ export function useTemplateStorage({
         )
         if (same) {
           const notice =
-            same.status === "published"
-              ? " 게시 중인 시안이라 고객 화면에 바로 반영됩니다."
-              : ""
+            same.status === "published" ? t("confirm.publishedNotice") : ""
           if (
-            !window.confirm(
-              `「${name}」 ${designer ? "시안" : "디자인"}이 이미 있습니다. 덮어쓸까요?${notice}`
-            )
+            !(await confirm(
+              t(
+                designer
+                  ? "confirm.overwriteDesigner"
+                  : "confirm.overwriteCustomer",
+                { name, notice }
+              )
+            ))
           )
             return
         }

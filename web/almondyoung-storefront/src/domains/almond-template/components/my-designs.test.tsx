@@ -6,6 +6,7 @@ import { MyAlmondDesigns } from "./my-designs"
 
 const listSaved = vi.fn()
 const listTemplates = vi.fn()
+const deleteSaved = vi.fn()
 
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }))
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
@@ -20,7 +21,7 @@ vi.mock("@/components/shared/localized-client-link", () => ({
 }))
 vi.mock("@/lib/api/ugc/almond-saved-designs", () => ({
   listMyAlmondSavedDesigns: (...args: unknown[]) => listSaved(...args),
-  deleteMyAlmondSavedDesign: vi.fn(),
+  deleteMyAlmondSavedDesign: (...args: unknown[]) => deleteSaved(...args),
 }))
 vi.mock("@/lib/api/ugc/almond-templates", () => ({
   listAlmondTemplates: () => listTemplates(),
@@ -85,5 +86,40 @@ describe("MyAlmondDesigns", () => {
     const host = await mount()
 
     expect(host.textContent).toContain("600×900mm")
+  })
+
+  describe("삭제", () => {
+    const press = async (label: string) =>
+      act(async () =>
+        Array.from(document.body.querySelectorAll("button"))
+          .find((b) => b.textContent === label)
+          ?.click()
+      )
+
+    beforeEach(() => {
+      deleteSaved.mockReset().mockResolvedValue(undefined)
+      listTemplates.mockResolvedValue([])
+    })
+
+    it("삭제를 누르면 편집기 확인창이 뜨고 취소하면 아무 일도 없다", async () => {
+      const host = await mount()
+      await press("delete")
+
+      expect(document.body.textContent).toContain("deleteConfirm")
+
+      await press("cancel")
+
+      expect(deleteSaved).not.toHaveBeenCalled()
+      expect(host.textContent).toContain("내 시안")
+    })
+
+    it("확인하면 지운다", async () => {
+      const host = await mount()
+      await press("delete")
+      await press("ok")
+
+      expect(deleteSaved).toHaveBeenCalledWith("s1")
+      expect(host.textContent).not.toContain("내 시안")
+    })
   })
 })

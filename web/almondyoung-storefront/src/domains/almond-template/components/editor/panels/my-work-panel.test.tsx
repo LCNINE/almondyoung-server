@@ -5,6 +5,7 @@ import type { AlmondEditor } from "../../../hooks/use-almond-editor"
 import { MyWorkPanel } from "./my-work-panel"
 
 vi.mock("server-only", () => ({}))
+vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }))
 vi.mock("../../saved-thumbnail", () => ({ SavedThumbnail: () => null }))
 
 const render = (compact: boolean) =>
@@ -23,6 +24,7 @@ const render = (compact: boolean) =>
         togglePublished: vi.fn(),
         storagePending: false,
         dirty: false,
+        confirm: vi.fn(),
       } as unknown as AlmondEditor,
     })
   )

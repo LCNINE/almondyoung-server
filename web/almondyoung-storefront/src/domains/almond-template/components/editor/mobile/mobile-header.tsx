@@ -27,7 +27,9 @@ export function MobileHeader({
       <button
         type="button"
         aria-label={m("exit")}
-        onClick={() => leaveEditor(editor.dirty)}
+        onClick={() =>
+          leaveEditor(editor.dirty, editor.confirm, t("confirm.leave"))
+        }
         className={ICON_BUTTON}
       >
         <ArrowLeft size={20} />
