@@ -47,6 +47,7 @@ vi.mock("@lib/api/library/library-api", () => ({
   downloadOwnership: vi.fn(),
   exerciseOwnership: vi.fn(),
 }))
+vi.mock("@/lib/api/ugc/almond-designs", () => ({ getAlmondDesign: vi.fn() }))
 vi.mock("@/lib/api/medusa/returns", () => ({ cancelReturn: vi.fn() }))
 vi.mock("@/lib/api/print/print-file-rejections", () => ({ reuploadPrintFile: vi.fn() }))
 vi.mock("@/lib/api/print/customer-print-file", () => ({

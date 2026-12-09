@@ -137,7 +137,7 @@ export async function getOrder(
         // 현금영수증(GET /v1/cash-receipts?intentId=)을 조회하기 위함.
         // +customer_id: 소유권 검증용. store 상세 기본 필드에 없어 빠지면 주인도 남으로 판정된다
         fields:
-          "+customer_id,+metadata,+items.requires_shipping,+items.product_type,*items.variant.options,*items.variant.options.option,+payment_collections.payment_sessions.data",
+          "+customer_id,+metadata,+items.metadata,+items.requires_shipping,+items.product_type,*items.variant.options,*items.variant.options.option,+payment_collections.payment_sessions.data",
       },
       headers
     )
