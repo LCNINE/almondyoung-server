@@ -259,6 +259,30 @@ it("모바일에서 단축키 탭이 저장돼 있어도 편집기능으로 본�
   expect(helpAside()?.textContent).toContain("mobile.touchHelp.title")
 })
 
+it("모바일 도움말은 시트나 미리보기가 열리면 닫힌다", async () => {
+  await mount(true)
+  await act(async () => state.editor?.setHelpOpen(true))
+  await act(async () =>
+    q('[data-testid="mobile-tool-bar"] button[aria-label="업로드"]')?.click()
+  )
+  expect(helpAside()).toBeNull()
+
+  await act(async () => state.editor?.setHelpOpen(true))
+  await act(async () => state.editor?.setPreview(true))
+  expect(state.editor?.helpOpen).toBe(false)
+})
+
+it("더보기에서 도움말을 누르면 도움말이 남아 있다", async () => {
+  await mount(true)
+  await act(async () => q('button[aria-label="more"]')?.click())
+  const help = Array.from(
+    host.querySelectorAll<HTMLElement>('[data-testid="more-sheet"] button')
+  ).find((b) => b.textContent === "help")
+  await act(async () => help?.click())
+
+  expect(helpAside()).not.toBeNull()
+})
+
 it("PC 도움말은 단축키 탭이 그대로다", async () => {
   await mount(false)
   await act(async () => state.editor?.setHelpOpen(true))

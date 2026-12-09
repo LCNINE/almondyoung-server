@@ -52,6 +52,14 @@ export function MobileEditor({ editor }: { editor: AlmondEditor }) {
     editor.zoomReset()
   }, [layout.sheet, moreOpen])
 
+  const toolSheet = layout.sheet && !moreOpen
+  const propOpen = !!editor.propSheet
+
+  useEffect(() => {
+    if (toolSheet || moreOpen || propOpen || editor.preview)
+      editor.setHelpOpen(false)
+  }, [toolSheet, moreOpen, propOpen, editor.preview])
+
   const toolLabel = TOOL_GROUPS.flat().find(([id]) => id === tool)?.[2]
 
   return (
