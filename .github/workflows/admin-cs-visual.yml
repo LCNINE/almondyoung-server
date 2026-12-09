@@ -10,6 +10,8 @@ on:
       - 'apps/admin-web/src/features/cs/**'
       - 'apps/admin-web/src/features/order/stall-board/cs/**'
       - 'apps/admin-web/src/features/order/history/**'
+      - 'apps/admin-web/src/components/layout/header.tsx'
+      - 'apps/admin-web/src/components/layout/header-search.tsx'
       - 'apps/admin-web/src/lib/auth/screen-access.ts'
       - 'apps/admin-web/src/lib/pii/pii-screens.ts'
 
