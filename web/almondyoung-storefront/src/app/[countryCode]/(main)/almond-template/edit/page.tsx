@@ -1,4 +1,7 @@
-import { templateProductOf } from "@/domains/almond-template/lib/template-product"
+import {
+  templateProductOf,
+  templatesOrThrow,
+} from "@/domains/almond-template/lib/template-product"
 import { listAlmondTemplates } from "@/lib/api/ugc/almond-templates"
 import { AlmondTemplateEditor } from "@/domains/almond-template/components/editor"
 import { getTranslations } from "next-intl/server"
@@ -32,7 +35,8 @@ export default async function EditAlmondTemplatePage({ searchParams }: Props) {
     resume = "",
   } = await searchParams
   if (!product) notFound()
-  const templates = await listAlmondTemplates().catch(() => [])
+  const listed = await listAlmondTemplates().catch(() => null)
+  const templates = templatesOrThrow(product, listed)
   const templateProduct = templateProductOf(product, templates)
   if (!templateProduct) notFound()
   const viewed = templates.find((item) => item.id === template)

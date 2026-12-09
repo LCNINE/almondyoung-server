@@ -1,6 +1,20 @@
 import { expect, it } from "vitest"
 import { PRINT_PRODUCTS } from "./catalog"
-import { needsTemplateList, templateProductOf } from "./template-product"
+import {
+  needsTemplateList,
+  templateProductOf,
+  templatesOrThrow,
+} from "./template-product"
+
+it("목록을 못 받으면 고정 상품은 빈 목록, 아닌 상품은 던진다", () => {
+  const [id] = Object.entries(PRINT_PRODUCTS)[0]
+
+  expect(templatesOrThrow(id, null)).toEqual([])
+  expect(() => templatesOrThrow("not-fixed", null)).toThrow(
+    "almond-template-list-failed"
+  )
+  expect(templatesOrThrow("not-fixed", [1])).toEqual([1])
+})
 
 it("고정 상품은 PRINT_PRODUCTS 값을 그대로 돌려준다", () => {
   const [id, item] = Object.entries(PRINT_PRODUCTS)[0]

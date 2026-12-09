@@ -38,5 +38,11 @@
     "helpColorScreen": "- Screens make color with light and print makes it with ink, so prints can look slightly darker and richer than the screen.",
     "helpColorBright": "- Neon and very bright colors differ even more.",
     "helpTextOutline": "- Text is converted to its exact shape when it is sent to print."
+  },
+  "pageError": {
+    "title": "We couldn't open the editor.",
+    "body": "Please try again in a moment.",
+    "retry": "Try again",
+    "gallery": "Back to designs"
   }
 }
