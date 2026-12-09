@@ -4,14 +4,7 @@ import { issuesDecision } from "./issues-decision"
 
 export function IssuesDialog({ editor }: { editor: AlmondEditor }) {
   const t = useTranslations("almondEditor")
-  const {
-    issues,
-    setIssues,
-    warnings,
-    edgeWarnings,
-    setEdgeWarnings,
-    openPreview,
-  } = editor
+  const { issues, closeIssues, warnings, edgeWarnings, openPreview } = editor
   // 해상도·흰 띠 경고만 남았으면 막지 않고 고객이 고르게 한다 (와우프레스도 막지 않고 책임을 고객에게 둔다)
   const { blocking, canProceed } = issuesDecision(
     issues,
@@ -57,7 +50,7 @@ export function IssuesDialog({ editor }: { editor: AlmondEditor }) {
               blocking.length || warnings.length ? "mt-4 border-t pt-4" : ""
             }
           >
-            <p className="mb-2 text-sm font-bold text-slate-800">
+            <p className="mb-2 text-sm font-bold text-[#20232A]">
               {t("edgeWarning.title")}
             </p>
             <ul className="list-disc space-y-2 pl-5 text-sm">
@@ -71,8 +64,7 @@ export function IssuesDialog({ editor }: { editor: AlmondEditor }) {
           <button
             className="flex-1 bg-slate-900 py-2 text-white"
             onClick={() => {
-              setIssues([])
-              setEdgeWarnings([])
+              closeIssues()
             }}
           >
             편집 화면으로 돌아가기

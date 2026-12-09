@@ -15,7 +15,8 @@ type Params = {
   setPreview: (open: boolean) => void
   setTextDialog: (text: string | null) => void
   setHelpOpen: (open: boolean) => void
-  setIssues: (issues: string[]) => void
+  edgeWarnings: string[]
+  closeIssues: () => void
   setSaveDialog: (open: boolean) => void
   setLoadDialog: (open: boolean) => void
   undo: () => void
@@ -85,7 +86,8 @@ export function useEditorShortcuts({
   setPreview,
   setTextDialog,
   setHelpOpen,
-  setIssues,
+  edgeWarnings,
+  closeIssues,
   setSaveDialog,
   setLoadDialog,
   undo,
@@ -121,6 +123,7 @@ export function useEditorShortcuts({
           !preview &&
           textDialog === null &&
           !issues.length &&
+          !edgeWarnings.length &&
           !loadDialog
         ) {
           const active = document.activeElement
@@ -142,7 +145,7 @@ export function useEditorShortcuts({
         setPreview(false)
         setTextDialog(null)
         setHelpOpen(false)
-        setIssues([])
+        closeIssues()
         setSaveDialog(false)
         setLoadDialog(false)
         return
@@ -151,6 +154,7 @@ export function useEditorShortcuts({
         preview ||
         textDialog !== null ||
         issues.length ||
+        edgeWarnings.length ||
         saveDialog ||
         loadDialog
       )

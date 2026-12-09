@@ -464,12 +464,16 @@ export function useAlmondEditor({
     setPreviewSide(side)
     setPreview(true)
   }
+  const closeIssues = () => {
+    setIssues([])
+    setEdgeWarnings([])
+  }
   const complete = () => {
     const customer = mode === "customer"
     const found = printIssues(design, { customer })
     const warned = printWarnings(design, { customer })
-    // 흰 띠는 막지 않고 알리기만 한다
-    const edge = bleedGaps(design, { customer })
+    // 흰 띠는 고객에게만 막지 않고 알린다
+    const edge = customer ? bleedGaps(design, { customer }) : []
     setWarnings(warned)
     setEdgeWarnings(edge)
     if (found.length) {
@@ -494,6 +498,7 @@ export function useAlmondEditor({
     preview,
     textDialog,
     issues,
+    edgeWarnings,
     saveDialog: storage.saveDialog,
     loadDialog: storage.loadDialog,
     selected,
@@ -504,7 +509,7 @@ export function useAlmondEditor({
     setPreview,
     setTextDialog,
     setHelpOpen,
-    setIssues,
+    closeIssues,
     setSaveDialog: storage.setSaveDialog,
     setLoadDialog: storage.setLoadDialog,
     undo,
@@ -608,6 +613,7 @@ export function useAlmondEditor({
     setTextDialog,
     issues,
     setIssues,
+    closeIssues,
     safetyChecked,
     showUnsafe: mode === "customer" || safetyChecked,
     helpOpen,
