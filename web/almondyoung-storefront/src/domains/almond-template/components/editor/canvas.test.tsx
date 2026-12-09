@@ -382,3 +382,49 @@ it("두 번째 손가락이 닿으면 끌던 요소의 포인터 잡기를 놓�
 
   await cleanup()
 })
+
+it("핀치가 시작되면 손가락이 모두 떨어질 때까지 요소도 연필도 반응하지 않는다", async () => {
+  const { host, editor, cleanup } = await mountTouch(true)
+  const area = host.querySelector("div.flex-1")!
+  const svg = host.querySelector("svg[role='img']")!
+  const layerG = host.querySelector(
+    'g[clip-path="url(#almond-print-area)"] > g[class]'
+  )!
+
+  touch(area, "pointerdown", 1, 100, 100)
+  touch(area, "pointerdown", 2, 200, 100)
+  touch(area, "pointerup", 2, 200, 100)
+  touch(layerG, "pointerdown", 3, 50, 50)
+  touch(svg, "pointermove", 3, 150, 50)
+
+  expect(editor().design.front[0].x).toBe(10)
+
+  touch(area, "pointerup", 3, 150, 50)
+  touch(area, "pointerup", 1, 100, 100)
+  touch(layerG, "pointerdown", 4, 50, 50)
+  touch(svg, "pointermove", 4, 150, 50)
+
+  expect(editor().design.front[0].x).not.toBe(10)
+
+  await cleanup()
+})
+
+it("핀치가 끝나기 전에 닿은 손가락으로는 연필 선이 시작되지 않는다", async () => {
+  const { host, editor, cleanup } = await mountTouch(true)
+  act(() => editor().togglePencil())
+  const area = host.querySelector("div.flex-1")!
+  const pad = host.querySelector("#pencil-draft rect")!
+  const before = editor().design.front.length
+
+  touch(area, "pointerdown", 1, 100, 100)
+  touch(area, "pointerdown", 2, 200, 100)
+  touch(area, "pointerup", 2, 200, 100)
+  touch(pad, "pointerdown", 3, 50, 50)
+  touch(pad, "pointermove", 3, 150, 80)
+  touch(pad, "pointermove", 3, 250, 120)
+  touch(pad, "pointerup", 3, 250, 120)
+
+  expect(editor().design.front.length).toBe(before)
+
+  await cleanup()
+})

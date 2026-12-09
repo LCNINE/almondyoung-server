@@ -195,14 +195,14 @@ export function useCanvasInteraction({
       start = null
     }
     area.addEventListener("pointerdown", press, { capture: true })
-    area.addEventListener("pointermove", move)
-    area.addEventListener("pointerup", release)
-    area.addEventListener("pointercancel", release)
+    area.addEventListener("pointermove", move, { capture: true })
+    area.addEventListener("pointerup", release, { capture: true })
+    area.addEventListener("pointercancel", release, { capture: true })
     return () => {
       area.removeEventListener("pointerdown", press, { capture: true })
-      area.removeEventListener("pointermove", move)
-      area.removeEventListener("pointerup", release)
-      area.removeEventListener("pointercancel", release)
+      area.removeEventListener("pointermove", move, { capture: true })
+      area.removeEventListener("pointerup", release, { capture: true })
+      area.removeEventListener("pointercancel", release, { capture: true })
     }
   }, [])
 
@@ -226,7 +226,7 @@ export function useCanvasInteraction({
     const press = (event: PointerEvent) => {
       if (event.pointerType !== "touch") return
       fingers.set(event.pointerId, { x: event.clientX, y: event.clientY })
-      if (fingers.size < 2) return
+      if (fingers.size < 2 && !settled) return
       event.preventDefault()
       event.stopPropagation()
       cancelDragRef.current()
@@ -247,6 +247,8 @@ export function useCanvasInteraction({
     const move = (event: PointerEvent) => {
       if (!fingers.has(event.pointerId)) return
       fingers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      // 핀치 중이거나 손가락이 다 떨어지기 전에는 편집 핸들러가 이벤트를 보지 못하게 한다
+      if (pinch || settled) event.stopPropagation()
       if (!pinch || fingers.size !== 2) return
       const { a, b } = pair()
       const mid = touchMidpoint(a, b)
@@ -272,6 +274,8 @@ export function useCanvasInteraction({
       area.scrollTop = scroll.top
     }
     const release = (event: PointerEvent) => {
+      if (!fingers.has(event.pointerId)) return
+      if (pinch || settled) event.stopPropagation()
       fingers.delete(event.pointerId)
       if (pinch) settled = true
       pinch = null
