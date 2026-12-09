@@ -290,6 +290,13 @@ async function capture(browser, width) {
         document.activeElement ===
         document.getElementById('cs-selected-order-line')
     );
+    let contactJumpFocused = true;
+    if (width < 1280) {
+      await page.getByRole('button', { name: '상담 기록으로 이동' }).click();
+      contactJumpFocused = await page.evaluate(
+        () => document.activeElement?.id === 'cs-contact'
+      );
+    }
 
     await page.getByRole('textbox', { name: '검색어' }).fill('MOCK-1001');
     await page.getByRole('button', { name: '찾기' }).click();
@@ -335,6 +342,7 @@ async function capture(browser, width) {
       width,
       granted,
       focusedRow,
+      contactJumpFocused,
       ...metrics,
       unexpected,
       knownShellWarnings: shellWarnings.length,
@@ -355,6 +363,7 @@ async function capture(browser, width) {
 
     if (
       !focusedRow ||
+      !contactJumpFocused ||
       metrics.overflow ||
       metrics.searchWidth === null ||
       !metrics.selectedRowPresent ||

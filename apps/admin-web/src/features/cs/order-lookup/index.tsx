@@ -596,9 +596,11 @@ function CsContactSection({
 
   return (
     <section
+      id="cs-contact"
+      tabIndex={-1}
       className={
         management
-          ? 'rounded-md border border-gray-200 bg-white p-4 xl:col-start-2 xl:row-start-2 xl:row-span-5'
+          ? 'scroll-mt-20 rounded-md border border-gray-200 bg-white p-4 xl:col-start-2 xl:row-start-2 xl:row-span-5'
           : 'rounded-md border border-gray-200 bg-white p-4'
       }
       aria-label="상담 기록"
@@ -896,6 +898,20 @@ export default function CsOrderLookup({
           <span className="min-w-0 flex-1 break-all text-sm text-gray-500">
             {customerOrderNo}
           </span>
+          {management && (
+            <button
+              type="button"
+              className="shrink-0 rounded-md border border-gray-300 px-2 py-1 text-sm text-gray-700 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 xl:hidden"
+              onClick={() => {
+                const contact = document.getElementById('cs-contact');
+
+                contact?.focus({ preventScroll: true });
+                contact?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+              }}
+            >
+              상담 기록으로 이동
+            </button>
+          )}
         </div>
 
         {/* 주문 헤더 */}
