@@ -292,16 +292,23 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
   describe('auditAgainstHyosung', () => {
     const auditIds: string[] = [];
     let listed: HyosungCashReceipt[];
-    let totalCount: number | null;
+    let totalCount: number | null | undefined;
+    let lookups: Map<string, HyosungCashReceipt>;
     let auditor: HyosungCashReceiptManager;
 
     beforeEach(() => {
       listed = [];
-      totalCount = null;
+      totalCount = undefined;
+      lookups = new Map();
       const client = {
-        listCashReceipts: jest.fn(() => Promise.resolve({ ok: true, data: { cashReceipts: listed, totalCount } })),
+        listCashReceipts: jest.fn(() =>
+          Promise.resolve({
+            ok: true,
+            data: { cashReceipts: listed, totalCount: totalCount === undefined ? listed.length : totalCount },
+          }),
+        ),
         getCashReceipt: jest.fn((id: string) => {
-          const found = listed.find((r) => r.cashReceiptId === id);
+          const found = lookups.get(id) ?? listed.find((r) => r.cashReceiptId === id);
 
           return Promise.resolve(
             found
@@ -520,6 +527,49 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
 
       const [row] = await audits();
       expect(row.resolved_at).not.toBeNull();
+    });
+
+    it('a single lookup replaces the stale list item for its id before comparing', async () => {
+      const intentId = await intent();
+      const chargeId = await charge(intentId);
+      const id = providerId();
+      await hyosungRow(intentId, chargeId, id, 10000, 'CANCELED');
+      listed = [{ cashReceiptId: id, status: '발급 완료', totalAmount: 10000 }];
+      await auditor.auditAgainstHyosung();
+      expect((await audits()).map((a) => a.reason)).toEqual(['STATUS_MISMATCH']);
+
+      totalCount = 5;
+      lookups.set(id, { cashReceiptId: id, status: '취소 완료', totalAmount: 10000 });
+      await auditor.auditAgainstHyosung();
+
+      const [row] = await audits();
+      expect(row.resolved_at).not.toBeNull();
+    });
+
+    it('a single lookup fills an amount the list left out', async () => {
+      const id = await amountMismatchOpen();
+      await sql`delete from refunds where charge_id in (select charge_id from cash_receipts where provider_receipt_id = ${id})`;
+      listed = [{ cashReceiptId: id, status: '발급 완료' }];
+      totalCount = 5;
+      lookups.set(id, { cashReceiptId: id, status: '발급 완료', totalAmount: 10000 });
+
+      await auditor.auditAgainstHyosung();
+
+      const [row] = await audits();
+      expect(row.resolved_at).not.toBeNull();
+    });
+
+    it('a list without a count closes nothing on the list alone', async () => {
+      const id = await amountMismatchOpen();
+      await sql`delete from refunds where charge_id in (select charge_id from cash_receipts where provider_receipt_id = ${id})`;
+      listed = [{ cashReceiptId: id, status: '발급 완료', totalAmount: 10000 }];
+      totalCount = null;
+      lookups.set(id, { cashReceiptId: id, status: '대기', totalAmount: 10000 });
+
+      await auditor.auditAgainstHyosung();
+
+      const [row] = await audits();
+      expect(row.resolved_at).toBeNull();
     });
   });
 });

@@ -321,16 +321,16 @@ export class HyosungCashReceiptManager {
     }
 
     const { cashReceipts: listedReceipts, totalCount } = listed.data;
-    // 잘린 목록에서 빠진 것은 사라진 게 아닐 수 있다 — 단건 재조회로 본 것만 닫는다
-    const listComplete = totalCount === null || listedReceipts.length >= totalCount;
+    // 건수를 모르거나 잘린 목록은 믿지 않는다 — 단건 재조회로 본 것만 닫는다
+    const listComplete = totalCount !== null && listedReceipts.length >= totalCount;
     if (!listComplete) {
       this.logger.warn(
         `Hyosung cash receipt list incomplete: received=${listedReceipts.length}, total=${totalCount}, resolving by lookup only`,
       );
     }
 
-    const theirs = [...listedReceipts];
-    const checked = new Set(listComplete ? theirs.map((r) => r.cashReceiptId) : []);
+    const checked = new Set(listComplete ? listedReceipts.map((r) => r.cashReceiptId) : []);
+    const lookedUp = new Map<string, HyosungCashReceipt>();
     const open = await this.dbService.db
       .select({ providerReceiptId: hyosungCashReceiptAudits.providerReceiptId })
       .from(hyosungCashReceiptAudits)
@@ -343,9 +343,11 @@ export class HyosungCashReceiptManager {
       const found = await this.lookup(providerReceiptId);
       if (found.kind !== 'issued' && found.kind !== 'canceled') continue;
 
-      theirs.push(found.data);
+      lookedUp.set(providerReceiptId, found.data);
       checked.add(providerReceiptId);
     }
+
+    const theirs = [...listedReceipts.filter((r) => !lookedUp.has(r.cashReceiptId)), ...lookedUp.values()];
 
     const ours: ReceiptRow[] = [];
     for (const ids of chunks([...new Set(theirs.map((r) => r.cashReceiptId))])) {

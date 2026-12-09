@@ -328,19 +328,16 @@ export class CmsApiClient {
       cashReceipts?: HyosungCashReceipt[];
       agreementAgents?: HyosungCashReceipt[];
       totalCount?: number;
-      totalCnt?: number;
-      page?: { totalCount?: number };
     }>(`${this.apiUrl}/v1/custs/${this.requiredCustId}/cash-receipts?${query.toString()}`);
     if (!result.ok) return result;
 
     const { data } = result;
-    const totalCount = data.totalCount ?? data.totalCnt ?? data.page?.totalCount;
 
     return {
       ok: true,
       data: {
         cashReceipts: data.cashReceipts ?? data.agreementAgents ?? [],
-        totalCount: typeof totalCount === 'number' ? totalCount : null,
+        totalCount: typeof data.totalCount === 'number' ? data.totalCount : null,
       },
     };
   }

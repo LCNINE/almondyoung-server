@@ -392,10 +392,10 @@ describe('CmsApiClient', () => {
       });
 
       jest.restoreAllMocks();
-      mockFetch(200, { cashReceipts: [receipt], page: { totalCount: 2 } });
+      mockFetch(200, { cashReceipts: [receipt], totalCount: '3', totalCnt: 3, page: { totalCount: 3 } });
       expect(await client.listCashReceipts('20261201', '20261209')).toEqual({
         ok: true,
-        data: { cashReceipts: [receipt], totalCount: 2 },
+        data: { cashReceipts: [receipt], totalCount: null },
       });
     });
 
