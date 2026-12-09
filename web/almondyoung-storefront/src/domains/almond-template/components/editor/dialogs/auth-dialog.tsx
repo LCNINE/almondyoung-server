@@ -32,12 +32,12 @@ export function AuthDialog({ editor }: { editor: AlmondEditor }) {
     )
   // 임시본이 실제로 기록됐을 때만 떠난다. 돌아와서 작업이 되살아나는 건 그 기록 덕이다
   const loginInSameTab = async () => {
-    if (!(await flushDraft({ force: true }))) return false
+    const after = afterOfFailure(pendingFailure)
 
-    const back = loginReturnUrl(
-      window.location.href,
-      afterOfFailure(pendingFailure)
-    )
+    // 이어서 할 일이 없으면 아직 불러오지 못한 시안 위에 빈 임시본을 덮지 않도록 강제로 쓰지 않는다
+    if (!(await flushDraft({ force: after !== null }))) return false
+
+    const back = loginReturnUrl(window.location.href, after)
 
     navigateTo(`/${countryCode}/login?redirect_to=${encodeURIComponent(back)}`)
 

@@ -97,6 +97,26 @@ describe("useAuthRetry 실패 안내", () => {
     })
   })
 
+  it("주문을 하다 닫으면 아직 주문하지 않았다고 알린다", async () => {
+    const setMessage = vi.fn<SetMessage>()
+    const task = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValue(new Error("UNAUTHORIZED"))
+    mount(setMessage)
+
+    await act(() =>
+      api.runAuthed(
+        task,
+        "주문용 시안을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
+      )
+    )
+    act(() => api.dismissAuth())
+
+    expect(setMessage).toHaveBeenCalledWith(almondEditor.auth.dismissedOrder, {
+      sticky: true,
+    })
+  })
+
   it("저장이나 주문이 아닌 일은 닫아도 저장 안내를 하지 않는다", async () => {
     const setMessage = vi.fn<SetMessage>()
     const task = vi

@@ -225,8 +225,12 @@ export function useAuthRetry(
     pending.current = null
     setPendingFailure(null)
     setAuthRequired(false)
+    const after = afterOfFailure(failure)
+
     // 닫으면 하려던 저장·주문이 안 된 채라는 걸 남겨 둔다
-    if (afterOfFailure(failure))
+    if (after === "order")
+      setMessage(t("auth.dismissedOrder"), { sticky: true })
+    else if (after === "save" || after === "saveAs")
       setMessage(t("auth.dismissed"), { sticky: true })
   }
 

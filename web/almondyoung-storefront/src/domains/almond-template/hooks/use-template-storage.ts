@@ -333,7 +333,11 @@ export function useTemplateStorage({
             }
           } catch {
             void clearDraft(key)
+            if (after) setMessage(t("auth.notRestored"))
           }
+        } else if (after) {
+          // 로그인하는 사이 임시본이 사라졌으면 작업이 되살아나지 않았다고 알린다
+          setMessage(t("auth.notRestored"))
         }
 
         setDraftReady(true)
@@ -580,7 +584,8 @@ export function useTemplateStorage({
     if (!autoSave) return
 
     setAutoSave(null)
-    if (autoSave === "saveAs") saveAs()
+    // 저장한 적 없는 시안은 save() 가 처음 저장처럼 기본 이름으로 저장 창을 연다
+    if (autoSave === "saveAs" && savedId) saveAs()
     else save()
   }, [autoSave])
 

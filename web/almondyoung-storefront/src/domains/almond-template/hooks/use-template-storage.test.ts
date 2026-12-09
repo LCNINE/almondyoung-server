@@ -326,8 +326,18 @@ describe("useTemplateStorage 임시본", () => {
       expect(runAuthed).toHaveBeenCalledTimes(1)
     })
 
-    it("임시본이 없으면 저장하지 않고 after 만 뗀다", async () => {
+    it("저장한 적 없는 디자인에서 after=saveAs 면 사본 이름이 아니라 처음 저장처럼 기본 이름으로 연다", async () => {
+      await returned("saveAs")
+
+      expect(upsertMyAlmondSavedDesign).not.toHaveBeenCalled()
+      expect(storage.saveDialog).toBe(true)
+      expect(storage.saveName).not.toContain("(사본)")
+    })
+
+    it("임시본이 없으면 저장하지 않고 after 만 떼고 되살리지 못했다고 알린다", async () => {
       await returned("save", { withDraft: false })
+
+      expect(setMessage).toHaveBeenCalledWith("auth.notRestored")
 
       expect(upsertMyAlmondSavedDesign).not.toHaveBeenCalled()
       expect(window.location.search).toBe("?a=1&resume=1")

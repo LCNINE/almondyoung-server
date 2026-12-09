@@ -16,10 +16,10 @@ describe("loginReturnUrl", () => {
     ).toBe("/kr/almond-template/edit?product=p&size=90x50&resume=1&after=save")
   })
 
-  it("after 가 null 이면 after 를 붙이지 않는다", () => {
-    expect(loginReturnUrl("https://x/kr/e?product=p", null)).toBe(
-      "/kr/e?product=p&resume=1"
-    )
+  it("이어서 할 일이 없으면 resume 과 after 를 모두 뗀 편집 주소다", () => {
+    expect(
+      loginReturnUrl("https://x/kr/e?product=p&resume=1&after=save", null)
+    ).toBe("/kr/e?product=p")
   })
 
   it("이미 있는 resume 과 after 는 하나씩만 남긴다", () => {
@@ -42,6 +42,7 @@ describe("loginReturnUrl", () => {
         "내 디자인에 저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
       )
     ).toBe("saveAs")
+    expect(afterOfFailure("글꼴을 올리지 못했습니다.")).toBe("font")
     expect(afterOfFailure("저장된 시안 목록을 불러오지 못했습니다.")).toBeNull()
     expect(afterOfFailure(null)).toBeNull()
   })

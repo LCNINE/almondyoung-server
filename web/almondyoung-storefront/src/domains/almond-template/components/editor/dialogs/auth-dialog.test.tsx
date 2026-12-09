@@ -112,12 +112,30 @@ it("PC 에서 팝업이 열리면 지금처럼 팝업만 연다", async () => {
   expect(flushDraft).not.toHaveBeenCalled()
 })
 
-it("저장도 주문도 아닌 일이면 after 없이 돌아온다", async () => {
+it("저장도 주문도 아닌 일이면 임시본을 강제로 쓰지 않고 resume·after 없는 주소로 돌아온다", async () => {
+  window.history.replaceState(
+    null,
+    "",
+    "/kr/almond-template/edit?product=p&size=90x50&saved=s0"
+  )
   await render(true, "저장된 시안 목록을 불러오지 못했습니다.")
   await clickLogin()
 
+  expect(flushDraft).toHaveBeenCalledWith({ force: false })
   expect(navigateTo).toHaveBeenCalledWith(
-    returnTo("/kr/almond-template/edit?product=p&size=90x50&resume=1")
+    returnTo("/kr/almond-template/edit?product=p&size=90x50&saved=s0")
+  )
+})
+
+it("글꼴 올리기는 after=font 로 돌아온다", async () => {
+  await render(true, "글꼴을 올리지 못했습니다.")
+  await clickLogin()
+
+  expect(flushDraft).toHaveBeenCalledWith({ force: true })
+  expect(navigateTo).toHaveBeenCalledWith(
+    returnTo(
+      "/kr/almond-template/edit?product=p&size=90x50&resume=1&after=font"
+    )
   )
 })
 
