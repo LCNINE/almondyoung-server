@@ -28,13 +28,27 @@ function issued(cashReceiptId = 'x', purpose = '현금(소득공제)'): CmsResul
   };
 }
 
+function canceledResult(cashReceiptId: string): CmsResult {
+  return {
+    ok: true,
+    data: {
+      cashReceipt: {
+        cashReceiptId,
+        status: '취소 완료',
+        receiptApprovalNumber: 'A123',
+        cancel: { approvalNumber: 'C123', reason: '현금결제취소' },
+      },
+    },
+  };
+}
+
 const unavailable: CmsResult = { ok: false, error: { code: 'CMS_NETWORK_ERROR', message: 'timeout' }, statusCode: 503 };
 const notFound: CmsResult = { ok: false, error: { code: '404', message: 'not found' }, statusCode: 404 };
 const rejected: CmsResult = { ok: false, error: { code: 'INVALID', message: 'bad number' }, statusCode: 400 };
 
 /**
  * 테이블별로 행을 돌려주는 가짜 db. where 는 SQL 로 그려 바인딩 값만 본다 — 환불·살아 있는 영수증은 chargeId 가 그 값에 든 행만 준다.
- * cash_receipts: 잠금 조회(.for)는 마지막 행, 정렬 조회(.orderBy)는 PENDING 행, 그 밖은 PENDING·ISSUED 행.
+ * cash_receipts: 정렬 조회(.orderBy)는 PENDING 행, 그 밖은 matchReceipts 가 고른 행이고 잠금 조회(.for)는 그중 마지막 행.
  * charges: 한 건 조회(.limit)는 출금 charge, 그 밖은 CAPTURE 목록. cms_withdrawals: 잠금 조회는 출금, 그 밖은 줍기 쪽(sweepPages).
  * 줍기 쪽을 주지 않으면 출금 하나를 주되, 조건이 결제(intent_id) 단위 효성 행 없음을 말하고 그런 행이 있으면 빈 쪽이다.
  * update 는 마지막으로 잠근 행에 반영된다.
@@ -80,6 +94,21 @@ function makeContext(
     opts.refundRows ?? (opts.succeededRefunds ?? []).map((amount) => ({ chargeId: CHARGE_ID, amount }));
   const member = opts.member === undefined ? { cmsMemberId: 'm-1', cashReceiptNumber: '01012345678' } : opts.member;
 
+  // id 로 고르면 그 행, 아니면 바인딩된 상태(없으면 PENDING·ISSUED)·charge·발급처·확인 사유로 고른다
+  const matchReceipts = (params: unknown[]): ReceiptRow[] => {
+    const named = ['PENDING', 'ISSUED', 'CANCELED', 'FAILED'].filter((s) => params.includes(s));
+    const statuses = named.length > 0 ? named : ['PENDING', 'ISSUED'];
+
+    return receipts.filter(
+      (r) =>
+        params.includes(r.id) ||
+        (statuses.includes(r.status) &&
+          params.includes(r.chargeId) &&
+          (!params.includes('HYOSUNG_CMS') || r.provider === 'HYOSUNG_CMS') &&
+          (!params.includes('REISSUE_PENDING') || r.attentionReason === 'REISSUE_PENDING')),
+    );
+  };
+
   type Mode = { locked: boolean; ordered: boolean; limited: boolean; params: unknown[]; text: string };
   const rowsFor = (table: unknown, mode: Mode): unknown[] => {
     if (table === cmsWithdrawals) {
@@ -97,16 +126,18 @@ function makeContext(
     if (table === cmsMembers) return member ? [member] : [];
     if (table === refunds) return refundRows.filter((r) => mode.params.includes(r.chargeId));
     if (table === cashReceipts) {
+      if (mode.ordered && !mode.locked) {
+        return receipts.filter((r) => r.status === 'PENDING').map((r) => ({ ...r }));
+      }
+
+      const matched = matchReceipts(mode.params);
       if (mode.locked) {
-        locked = receipts[receipts.length - 1];
+        locked = matched[matched.length - 1];
 
         return locked ? [{ ...locked }] : [];
       }
-      if (mode.ordered) return receipts.filter((r) => r.status === 'PENDING').map((r) => ({ ...r }));
 
-      return receipts.filter(
-        (r) => (r.status === 'PENDING' || r.status === 'ISSUED') && mode.params.includes(r.chargeId),
-      );
+      return matched.map((r) => ({ ...r }));
     }
 
     return [];
@@ -173,6 +204,9 @@ function makeContext(
   const cms = {
     issueCashReceipt: jest.fn<Promise<CmsResult>, [Record<string, unknown>]>().mockResolvedValue(issued()),
     getCashReceipt: jest.fn<Promise<CmsResult>, [string]>().mockResolvedValue(notFound),
+    cancelCashReceipt: jest
+      .fn<Promise<CmsResult>, [string, string]>()
+      .mockImplementation((id) => Promise.resolve(canceledResult(id))),
   };
 
   // 테스트 대역은 필요한 메서드만 갖는다 — 생성자 타입과 맞추려 unknown 을 거친다
@@ -203,6 +237,21 @@ function pendingRow(overrides: Record<string, unknown> = {}): ReceiptRow {
     ...overrides,
   };
 }
+
+function issuedRow(overrides: Record<string, unknown> = {}): ReceiptRow {
+  return pendingRow({
+    status: 'ISSUED',
+    intentId: INTENT_ID,
+    userId: 'user-1',
+    currency: 'KRW',
+    receiptKey: 'A123',
+    requestPayload: null,
+    responsePayload: null,
+    ...overrides,
+  });
+}
+
+const OLD_RECEIPT_ID = '20261209333333333333';
 
 describe('HyosungCashReceiptManager', () => {
   const ORIGINAL = process.env.HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED;
@@ -688,6 +737,285 @@ describe('HyosungCashReceiptManager', () => {
       await expect(manager.sweepMissedIssues(50)).resolves.toEqual({ scanned: 51 });
 
       expect(issue).toHaveBeenCalledWith('w-ok');
+    });
+  });
+
+  describe('reconcileCharge', () => {
+    it('full refund cancels, no reissue', async () => {
+      const { manager, cms, receipts } = makeContext({ receipts: [issuedRow()], succeededRefunds: [4990] });
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(cms.cancelCashReceipt).toHaveBeenCalledTimes(1);
+      expect(cms.cancelCashReceipt).toHaveBeenCalledWith(OLD_RECEIPT_ID, '현금결제취소');
+      expect(cms.issueCashReceipt).not.toHaveBeenCalled();
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0]).toMatchObject({ status: 'CANCELED', canceledAmount: 4990, attentionReason: null });
+      expect(receipts[0].canceledAt).toBeInstanceOf(Date);
+      expect(receipts[0].requestPayload).not.toHaveProperty('hyosungCancel');
+    });
+
+    it('partial refund cancels then reissues 898', async () => {
+      const { manager, cms, receipts } = makeContext({ receipts: [issuedRow()], succeededRefunds: [4092] });
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(receipts).toHaveLength(2);
+      expect(receipts[0]).toMatchObject({ status: 'CANCELED', canceledAmount: 4990, attentionReason: null });
+      expect(receipts[1]).toMatchObject({
+        status: 'ISSUED',
+        provider: 'HYOSUNG_CMS',
+        amount: 898,
+        supplyAmount: 816,
+        vatAmount: 82,
+        chargeId: CHARGE_ID,
+        intentId: INTENT_ID,
+        userId: 'user-1',
+        replacesReceiptId: receipts[0].id,
+        customerIdentityNumber: '01012345678',
+      });
+      expect(receipts[1].providerReceiptId).not.toBe(OLD_RECEIPT_ID);
+      expect(String(receipts[1].providerReceiptId)).toHaveLength(20);
+      expect(cms.issueCashReceipt).toHaveBeenCalledWith({
+        cashReceiptId: receipts[1].providerReceiptId,
+        receiptNumber: '01012345678',
+        supplyAmount: 816,
+        vatAmount: 82,
+        serviceAmount: 0,
+        totalAmount: 898,
+      });
+      expect(cms.cancelCashReceipt.mock.invocationCallOrder[0]).toBeLessThan(
+        cms.issueCashReceipt.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('same reconcile twice does nothing second time', async () => {
+      const { manager, cms, receipts } = makeContext({ receipts: [issuedRow()], succeededRefunds: [4092] });
+
+      await manager.reconcileCharge(CHARGE_ID);
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(cms.cancelCashReceipt).toHaveBeenCalledTimes(1);
+      expect(cms.issueCashReceipt).toHaveBeenCalledTimes(1);
+      expect(cms.getCashReceipt).not.toHaveBeenCalled();
+      expect(receipts).toHaveLength(2);
+    });
+
+    it('a receipt already at the target is left alone', async () => {
+      const { manager, cms, updates } = makeContext({
+        receipts: [issuedRow({ amount: 898 })],
+        succeededRefunds: [4092],
+      });
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(cms.cancelCashReceipt).not.toHaveBeenCalled();
+      expect(updates).toHaveLength(0);
+    });
+
+    it('two concurrent reconciles send one cancel', async () => {
+      const { manager, cms, receipts } = makeContext({ receipts: [issuedRow()], succeededRefunds: [4092] });
+      cms.cancelCashReceipt.mockImplementationOnce(async (id) => {
+        await manager.reconcileCharge(CHARGE_ID);
+
+        return canceledResult(id);
+      });
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(cms.cancelCashReceipt).toHaveBeenCalledTimes(1);
+      expect(cms.issueCashReceipt).toHaveBeenCalledTimes(1);
+      expect(receipts).toHaveLength(2);
+      expect(receipts[1]).toMatchObject({ status: 'ISSUED', amount: 898 });
+    });
+
+    it('cancel unknown keeps marker; next run looks up and settles', async () => {
+      const { manager, cms, receipts } = makeContext({ receipts: [issuedRow()], succeededRefunds: [4092] });
+      cms.cancelCashReceipt.mockResolvedValueOnce(unavailable);
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0]).toMatchObject({ status: 'ISSUED', attemptCount: 2 });
+      expect(receipts[0].requestPayload).toHaveProperty('hyosungCancel.requestedAt');
+      expect(cms.issueCashReceipt).not.toHaveBeenCalled();
+
+      cms.getCashReceipt.mockResolvedValueOnce(canceledResult(OLD_RECEIPT_ID));
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(cms.getCashReceipt).toHaveBeenCalledWith(OLD_RECEIPT_ID);
+      expect(cms.cancelCashReceipt).toHaveBeenCalledTimes(1);
+      expect(receipts[0]).toMatchObject({ status: 'CANCELED', attentionReason: null });
+      expect(receipts[0].requestPayload).not.toHaveProperty('hyosungCancel');
+      expect(receipts[1]).toMatchObject({ status: 'ISSUED', amount: 898, replacesReceiptId: receipts[0].id });
+    });
+
+    it('a resumed cancel still issued at Hyosung is resent under the same id', async () => {
+      const marker = { hyosungCancel: { requestedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString() } };
+      const { manager, cms, receipts } = makeContext({
+        receipts: [issuedRow({ requestPayload: { keep: 1, ...marker } })],
+        succeededRefunds: [4990],
+      });
+      cms.getCashReceipt.mockResolvedValueOnce(issued(OLD_RECEIPT_ID));
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(cms.cancelCashReceipt).toHaveBeenCalledTimes(1);
+      expect(cms.cancelCashReceipt).toHaveBeenCalledWith(OLD_RECEIPT_ID, '현금결제취소');
+      expect(receipts[0]).toMatchObject({ status: 'CANCELED', requestPayload: { keep: 1 } });
+    });
+
+    it('a fresh marker from a send still in flight makes the call back off', async () => {
+      const marker = { hyosungCancel: { requestedAt: new Date().toISOString() } };
+      const { manager, cms, updates } = makeContext({
+        receipts: [issuedRow({ requestPayload: marker })],
+        succeededRefunds: [4990],
+      });
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(cms.getCashReceipt).not.toHaveBeenCalled();
+      expect(cms.cancelCashReceipt).not.toHaveBeenCalled();
+      expect(updates).toHaveLength(0);
+    });
+
+    it('cancel rejected → CANCEL_REJECTED attention, no reissue', async () => {
+      const { manager, cms, receipts } = makeContext({ receipts: [issuedRow()], succeededRefunds: [4092] });
+      cms.cancelCashReceipt.mockResolvedValue(rejected);
+      cms.getCashReceipt.mockResolvedValue(issued(OLD_RECEIPT_ID));
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(cms.getCashReceipt).toHaveBeenCalledWith(OLD_RECEIPT_ID);
+      expect(cms.issueCashReceipt).not.toHaveBeenCalled();
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0]).toMatchObject({ status: 'ISSUED', attentionReason: 'CANCEL_REJECTED', errorCode: 'INVALID' });
+      expect(receipts[0].attentionAt).toBeInstanceOf(Date);
+      expect(receipts[0].requestPayload).not.toHaveProperty('hyosungCancel');
+    });
+
+    it('cancel rejected but the lookup finds it canceled → CANCELED and reissued', async () => {
+      const { manager, cms, receipts } = makeContext({ receipts: [issuedRow()], succeededRefunds: [4092] });
+      cms.cancelCashReceipt.mockResolvedValue(rejected);
+      cms.getCashReceipt.mockResolvedValue(canceledResult(OLD_RECEIPT_ID));
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(receipts[0]).toMatchObject({ status: 'CANCELED', attentionReason: null });
+      expect(receipts[1]).toMatchObject({ status: 'ISSUED', amount: 898 });
+    });
+
+    it('cancel rejected with an inconclusive lookup keeps the marker', async () => {
+      const { manager, cms, receipts } = makeContext({ receipts: [issuedRow()], succeededRefunds: [4092] });
+      cms.cancelCashReceipt.mockResolvedValue(rejected);
+      cms.getCashReceipt.mockResolvedValue(unavailable);
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0]).toMatchObject({ status: 'ISSUED', attentionReason: null });
+      expect(receipts[0].requestPayload).toHaveProperty('hyosungCancel');
+    });
+
+    it('a thrown cancel is unknown and keeps the marker', async () => {
+      const { manager, cms, receipts } = makeContext({ receipts: [issuedRow()], succeededRefunds: [4990] });
+      cms.cancelCashReceipt.mockRejectedValue(new Error('socket hang up'));
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(receipts[0]).toMatchObject({ status: 'ISSUED', attemptCount: 2 });
+      expect(receipts[0].requestPayload).toHaveProperty('hyosungCancel');
+    });
+
+    it('pending issue then refund', async () => {
+      const { manager, cms, receipts } = makeContext({ receipts: [pendingRow()], succeededRefunds: [4092] });
+      cms.getCashReceipt.mockResolvedValueOnce(issued(OLD_RECEIPT_ID));
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      const lookupAt = cms.getCashReceipt.mock.invocationCallOrder[0];
+      const cancelAt = cms.cancelCashReceipt.mock.invocationCallOrder[0];
+      const issueAt = cms.issueCashReceipt.mock.invocationCallOrder[0];
+      expect(lookupAt).toBeLessThan(cancelAt);
+      expect(cancelAt).toBeLessThan(issueAt);
+      expect(receipts[0]).toMatchObject({ status: 'CANCELED', canceledAmount: 4990 });
+      expect(receipts[1]).toMatchObject({ status: 'ISSUED', amount: 898, replacesReceiptId: receipts[0].id });
+    });
+
+    it('a pending issue that stays unknown stops before any cancel', async () => {
+      const { manager, cms, receipts } = makeContext({ receipts: [pendingRow()], succeededRefunds: [4092] });
+      cms.getCashReceipt.mockResolvedValue(unavailable);
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(cms.cancelCashReceipt).not.toHaveBeenCalled();
+      expect(cms.issueCashReceipt).not.toHaveBeenCalled();
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0]).toMatchObject({ status: 'PENDING' });
+    });
+
+    it('cancel works after member number cleared', async () => {
+      const { manager, cms, receipts } = makeContext({
+        member: { cashReceiptNumber: null },
+        receipts: [issuedRow({ customerIdentityNumber: '1234567890', type: '지출증빙' })],
+        succeededRefunds: [4092],
+      });
+      cms.issueCashReceipt.mockResolvedValue(issued('x', '현금(지출증빙)'));
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(cms.cancelCashReceipt).toHaveBeenCalledWith(OLD_RECEIPT_ID, '현금결제취소');
+      expect(cms.issueCashReceipt.mock.calls[0][0]).toMatchObject({ receiptNumber: '1234567890', totalAmount: 898 });
+      expect(receipts[1]).toMatchObject({
+        status: 'ISSUED',
+        customerIdentityNumber: '1234567890',
+        type: '지출증빙',
+      });
+    });
+
+    it('switch off cancels but leaves the reissue pending until a run with the switch on', async () => {
+      process.env.HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED = 'false';
+      const { manager, cms, receipts } = makeContext({ receipts: [issuedRow()], succeededRefunds: [4092] });
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(cms.cancelCashReceipt).toHaveBeenCalledTimes(1);
+      expect(cms.issueCashReceipt).not.toHaveBeenCalled();
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0]).toMatchObject({ status: 'CANCELED', attentionReason: 'REISSUE_PENDING' });
+      expect(receipts[0].attentionAt).toBeInstanceOf(Date);
+
+      process.env.HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED = 'true';
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(cms.cancelCashReceipt).toHaveBeenCalledTimes(1);
+      expect(receipts[0]).toMatchObject({ status: 'CANCELED', attentionReason: null, attentionAt: null });
+      expect(receipts[1]).toMatchObject({ status: 'ISSUED', amount: 898, replacesReceiptId: receipts[0].id });
+    });
+
+    it('a full refund with the switch off leaves no reissue pending', async () => {
+      process.env.HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED = 'false';
+      const { manager, receipts } = makeContext({ receipts: [issuedRow()], succeededRefunds: [4990] });
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(receipts[0]).toMatchObject({ status: 'CANCELED', attentionReason: null });
+    });
+
+    it('a refund landing while the first issue is in flight is reconciled right after', async () => {
+      const refundRows: Array<{ chargeId: string; amount: number }> = [];
+      const { manager, cms, receipts } = makeContext({ refundRows });
+      cms.issueCashReceipt.mockImplementationOnce((dto) => {
+        refundRows.push({ chargeId: CHARGE_ID, amount: 4092 });
+
+        return Promise.resolve(issued(String(dto.cashReceiptId)));
+      });
+
+      await manager.issueForWithdrawal(WITHDRAWAL_ID);
+
+      expect(cms.cancelCashReceipt).toHaveBeenCalledTimes(1);
+      expect(receipts[0]).toMatchObject({ status: 'CANCELED', amount: 4990 });
+      expect(receipts[1]).toMatchObject({ status: 'ISSUED', amount: 898 });
     });
   });
 });

@@ -1,5 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { CashReceiptsService } from './cash-receipts.service';
+import { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { charges, refunds } from '../schema';
 
 // 구현의 findIntentOrThrow / listByIntent 가 UUID_RE 로 형식을 먼저 검사한다.
@@ -67,7 +69,7 @@ function makeReceipt(
 /**
  * db.select() 는 호출 순서대로 selectQueue 의 결과를 반환한다 (limit/orderBy 공통).
  * issue() 의 select 순서: 1) findIntentOrThrow  2) findActiveByCharges  3) buildOrderName(items)
- * cancelForRefund() 의 select 순서: 1) findActiveByCharges
+ * cancelForRefund() 의 select 순서: 1) 효성 행 확인 2) findActiveByCharges
  * 짝 CAPTURE 조회(charges)·환불 합계(refunds)는 큐와 따로 opts.captures / opts.succeededRefunds 로 준다.
  */
 function makeContext(
@@ -93,6 +95,7 @@ function makeContext(
 ) {
   const selectQueue = [...(opts.selectQueue ?? [])];
   const updateCalls: Array<Record<string, unknown>> = [];
+  const whereCalls: Array<SQL | undefined> = [];
   const resultPromise = () => Promise.resolve(selectQueue.shift() ?? []);
   const refundsByCall = [...(opts.refundsByCall ?? [])];
   // 잠그는 조회는 opts.receipt 가 있으면 그 현재 상태를, 없으면 큐를 돌려준다. 큐는 await 될 때만 꺼낸다.
@@ -112,13 +115,17 @@ function makeContext(
             : table === charges
               ? { where: () => Promise.resolve(opts.captures ?? []) }
               : {
-                  where: () => ({
-                    limit: lockable,
-                    orderBy: () => {
-                      const p = resultPromise();
-                      return Object.assign(p, { limit: () => p });
-                    },
-                  }),
+                  where: (cond?: SQL) => {
+                    whereCalls.push(cond);
+
+                    return {
+                      limit: lockable,
+                      orderBy: () => {
+                        const p = resultPromise();
+                        return Object.assign(p, { limit: () => p });
+                      },
+                    };
+                  },
                 },
       })),
       insert: jest.fn().mockImplementation(() => ({
@@ -160,13 +167,16 @@ function makeContext(
     else tossApiClient.cancelCashReceipt.mockResolvedValueOnce(result);
   }
 
+  const hyosungManager = { reconcileCharge: jest.fn().mockResolvedValue(undefined) };
+
   const service = new CashReceiptsService(
     db as any,
     chargesService as any,
     paymentMethodsService as any,
     tossApiClient as any,
+    hyosungManager as any,
   );
-  return { service, tossApiClient, updateCalls, receipt: opts.receipt };
+  return { service, tossApiClient, hyosungManager, updateCalls, whereCalls, receipt: opts.receipt };
 }
 
 function pendingCancelOf(amount: number, requestedAt = new Date().toISOString()) {
@@ -629,8 +639,9 @@ describe('CashReceiptsService', () => {
         amount,
         issueStatus,
       });
-      // 잠그지 않는 영수증 조회(lookupCancel)가 돌려줄 값
+      // 효성 행 확인(없음) 다음, 잠그지 않는 영수증 조회(lookupCancel)가 돌려줄 값
       const lookupRow = (canceledAmount: number, issuedDaysAgo = 0) => [
+        [],
         [{ canceledAmount, createdAt: new Date(Date.now() - issuedDaysAgo * 24 * 60 * 60 * 1000) }],
       ];
 
@@ -747,6 +758,59 @@ describe('CashReceiptsService', () => {
       );
       expect(receipt).toMatchObject({ canceledAmount: 300 });
       expect(receipt!.requestPayload).toEqual({});
+    });
+  });
+
+  describe('cancelForRefund() — 효성 영수증', () => {
+    const dialect = new PgDialect();
+    const rendered = (conds: Array<SQL | undefined>) =>
+      conds.filter((c): c is SQL => c !== undefined).map((c) => dialect.sqlToQuery(c));
+
+    it('cancelForRefund routes HYOSUNG rows to manager and leaves toss path untouched', async () => {
+      const { service, tossApiClient, hyosungManager, receipt, updateCalls } = makeContext({
+        selectQueue: [[{ id: 'hyosung-1' }]],
+        receipt: makeReceipt({ amount: 10000 }),
+        succeededRefunds: [{ amount: 10000 }],
+      });
+      await service.cancelForRefund(CHARGE_ID);
+      expect(hyosungManager.reconcileCharge).toHaveBeenCalledWith(CHARGE_ID);
+      expect(tossApiClient.cancelCashReceipt).not.toHaveBeenCalled();
+      expect(updateCalls).toHaveLength(0);
+      expect(receipt).toMatchObject({ status: 'ISSUED', canceledAmount: 0 });
+    });
+
+    it('효성 행을 찾는 조건은 이 결제분의 살아 있는·취소 중·재발급 대기 효성 행이다', async () => {
+      const { service, whereCalls } = makeContext({ selectQueue: [[{ id: 'hyosung-1' }]] });
+      await service.cancelForRefund(CHARGE_ID);
+      const [routing] = rendered(whereCalls);
+      expect(routing.params).toEqual(
+        expect.arrayContaining(['HYOSUNG_CMS', CHARGE_ID, 'PENDING', 'ISSUED', 'REISSUE_PENDING']),
+      );
+      expect(routing.sql).toContain(`? 'hyosungCancel'`);
+    });
+
+    it('효성 행이 없으면 토스 경로가 그대로 돈다', async () => {
+      const { service, tossApiClient, hyosungManager } = makeContext({
+        receipt: makeReceipt({ amount: 10000 }),
+        succeededRefunds: [{ amount: 10000 }],
+      });
+      await service.cancelForRefund(CHARGE_ID);
+      expect(hyosungManager.reconcileCharge).not.toHaveBeenCalled();
+      expect(tossApiClient.cancelCashReceipt).toHaveBeenCalledWith('rk-001', 10000, expect.any(String));
+    });
+
+    it('a Hyosung ISSUED row never reaches the Toss client — 토스 취소·크론은 TOSS 행만 고른다', async () => {
+      const { service, whereCalls } = makeContext({
+        selectQueue: [[], [{ chargeId: CHARGE_ID }]],
+        receipt: makeReceipt({ amount: 10000 }),
+      });
+      await service.cancelForRefund(CHARGE_ID);
+      await service.resolvePendingCancels();
+      const issuedLookups = rendered(whereCalls).filter(
+        (q) => q.params.includes('ISSUED') && !q.params.includes('HYOSUNG_CMS'),
+      );
+      expect(issuedLookups.length).toBeGreaterThanOrEqual(2);
+      for (const q of issuedLookups) expect(q.params).toContain('TOSS');
     });
   });
 

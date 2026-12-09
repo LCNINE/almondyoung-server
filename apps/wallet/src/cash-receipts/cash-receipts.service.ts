@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DbService } from '@app/db';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import { CashReceiptType, WalletSchema, cashReceipts, paymentIntentItems, paymentIntents, refunds } from '../schema';
 import { Charge, CashReceipt } from '../types';
 import { ChargesService } from '../charges/charges.service';
@@ -9,6 +9,7 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 import { TossApiClient, TossPaymentQueryResponse } from '../providers/toss/toss-api.client';
 import { tossKeyOf } from '../providers/toss/toss-widget-mode';
 import { ledgerLegChargeId, legChargeIds } from '../charges/ledger-leg';
+import { HyosungCashReceiptManager } from './hyosung/hyosung-cash-receipt.manager';
 
 // 발급 가능한 인텐트 상태 (결제 완료된 건만)
 const PAYABLE_STATUSES = ['CAPTURED', 'SUCCEEDED'] as const;
@@ -88,6 +89,7 @@ export class CashReceiptsService {
     private readonly chargesService: ChargesService,
     private readonly paymentMethodsService: PaymentMethodsService,
     private readonly tossApiClient: TossApiClient,
+    private readonly hyosungManager: HyosungCashReceiptManager,
   ) {}
 
   async issue(
@@ -216,6 +218,8 @@ export class CashReceiptsService {
     if (!charge) return;
     const legIds = await this.legChargeIds(charge);
 
+    if (await this.hasHyosungReceipt(legIds)) return this.hyosungManager.reconcileCharge(chargeId);
+
     // 확정할 때마다 최신 환불 합계로 다시 맞춘다. 겹친 환불은 이 호출의 키를 받아 '처리 중'으로 물러나므로,
     // 여기서 다시 보지 않으면 그 환불분이 남은 취소 기록도 없이 빠진다. 새 취소가 거절되면 곧바로 다시 보내지 않는다.
     // ponytail: 라운드 상한 5 — 환불이 그보다 많이 겹치면 남은 몫은 확정 때 남긴 표식으로 크론이 이어서 맞춘다
@@ -241,7 +245,13 @@ export class CashReceiptsService {
       const [receipt] = await tx
         .select()
         .from(cashReceipts)
-        .where(and(inArray(cashReceipts.chargeId, legIds), eq(cashReceipts.status, 'ISSUED')))
+        .where(
+          and(
+            eq(cashReceipts.provider, 'TOSS'),
+            inArray(cashReceipts.chargeId, legIds),
+            eq(cashReceipts.status, 'ISSUED'),
+          ),
+        )
         .limit(1)
         .for('update');
       if (!receipt || !receipt.receiptKey) return null;
@@ -342,6 +352,7 @@ export class CashReceiptsService {
       .from(cashReceipts)
       .where(
         and(
+          eq(cashReceipts.provider, 'TOSS'),
           eq(cashReceipts.status, 'ISSUED'),
           sql`((${cashReceipts.requestPayload} -> 'pendingCancel' ->> 'requestedAt')::timestamptz > ${windowStart}::timestamptz
             or (${cashReceipts.requestPayload} ? ${RECONCILE_MARKER} and not ${cashReceipts.requestPayload} ? 'pendingCancel'))`,
@@ -536,6 +547,27 @@ export class CashReceiptsService {
   /** 같은 결제분의 charge id — 원래 AUTHORIZE 와 그것을 캡처한 CAPTURE 들. */
   private async legChargeIds(charge: Charge): Promise<string[]> {
     return legChargeIds(this.dbService.db, charge);
+  }
+
+  /** 이 결제분에 효성이 맡은 영수증(발급 중·살아 있음·취소 중·재발급 대기)이 있다 — 토스 취소 대신 효성 맞추기로 보낸다 */
+  private async hasHyosungReceipt(legIds: string[]): Promise<boolean> {
+    const rows = await this.dbService.db
+      .select({ id: cashReceipts.id })
+      .from(cashReceipts)
+      .where(
+        and(
+          eq(cashReceipts.provider, 'HYOSUNG_CMS'),
+          inArray(cashReceipts.chargeId, legIds),
+          or(
+            inArray(cashReceipts.status, ['PENDING', 'ISSUED']),
+            eq(cashReceipts.attentionReason, 'REISSUE_PENDING'),
+            sql`${cashReceipts.requestPayload} ? 'hyosungCancel'`,
+          ),
+        ),
+      )
+      .limit(1);
+
+    return rows.length > 0;
   }
 
   private async getSucceededRefundedTotal(chargeIds: string[]): Promise<number> {
