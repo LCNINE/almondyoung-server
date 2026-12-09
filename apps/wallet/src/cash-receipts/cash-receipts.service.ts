@@ -2,21 +2,13 @@ import { randomUUID } from 'crypto';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DbService } from '@app/db';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
-import {
-  CashReceiptType,
-  WalletSchema,
-  cashReceipts,
-  charges,
-  paymentIntentItems,
-  paymentIntents,
-  refunds,
-} from '../schema';
+import { CashReceiptType, WalletSchema, cashReceipts, paymentIntentItems, paymentIntents, refunds } from '../schema';
 import { Charge, CashReceipt } from '../types';
 import { ChargesService } from '../charges/charges.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { TossApiClient, TossPaymentQueryResponse } from '../providers/toss/toss-api.client';
 import { tossKeyOf } from '../providers/toss/toss-widget-mode';
-import { ledgerLegChargeId } from '../charges/ledger-leg';
+import { ledgerLegChargeId, legChargeIds } from '../charges/ledger-leg';
 
 // 발급 가능한 인텐트 상태 (결제 완료된 건만)
 const PAYABLE_STATUSES = ['CAPTURED', 'SUCCEEDED'] as const;
@@ -543,13 +535,7 @@ export class CashReceiptsService {
 
   /** 같은 결제분의 charge id — 원래 AUTHORIZE 와 그것을 캡처한 CAPTURE 들. */
   private async legChargeIds(charge: Charge): Promise<string[]> {
-    const authorizeId = ledgerLegChargeId(charge);
-    const captures = await this.dbService.db
-      .select()
-      .from(charges)
-      .where(and(eq(charges.intentId, charge.intentId), eq(charges.operation, 'CAPTURE')));
-    const captureIds = captures.filter((c) => ledgerLegChargeId(c) === authorizeId).map((c) => c.id);
-    return [...new Set([charge.id, authorizeId, ...captureIds])];
+    return legChargeIds(this.dbService.db, charge);
   }
 
   private async getSucceededRefundedTotal(chargeIds: string[]): Promise<number> {

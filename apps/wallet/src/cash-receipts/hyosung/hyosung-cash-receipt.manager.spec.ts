@@ -1,3 +1,5 @@
+import { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { HyosungCashReceiptManager } from './hyosung-cash-receipt.manager';
 import { cashReceipts, charges, cmsMembers, cmsWithdrawals, paymentIntents, refunds } from '../../schema';
 import { CmsApiResult, HyosungCashReceipt } from '../../cms/cms-api.client';
@@ -5,6 +7,7 @@ import { CmsApiResult, HyosungCashReceipt } from '../../cms/cms-api.client';
 const WITHDRAWAL_ID = '44444444-4444-4444-8444-444444444444';
 const CHARGE_ID = '22222222-2222-4222-8222-222222222222';
 const INTENT_ID = '11111111-1111-4111-8111-111111111111';
+const CAPTURE_ID = '55555555-5555-4555-8555-555555555555';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type ReceiptRow = Record<string, unknown> & { id: string; status: string };
@@ -30,8 +33,9 @@ const notFound: CmsResult = { ok: false, error: { code: '404', message: 'not fou
 const rejected: CmsResult = { ok: false, error: { code: 'INVALID', message: 'bad number' }, statusCode: 400 };
 
 /**
- * 테이블별로 행을 돌려주는 가짜 db. where 조건은 읽지 않는다.
+ * 테이블별로 행을 돌려주는 가짜 db. where 는 SQL 로 그려 바인딩 값만 본다 — 환불·살아 있는 영수증은 chargeId 가 그 값에 든 행만 준다.
  * cash_receipts: 잠금 조회(.for)는 마지막 행, 정렬 조회(.orderBy)는 PENDING 행, 그 밖은 PENDING·ISSUED 행.
+ * charges: 한 건 조회(.limit)는 출금 charge, 그 밖은 CAPTURE 목록. cms_withdrawals: 잠금 조회는 출금, 그 밖은 줍기 쪽(sweepPages).
  * update 는 마지막으로 잠근 행에 반영된다.
  */
 function makeContext(
@@ -41,13 +45,19 @@ function makeContext(
     intentStatus?: string;
     chargeAmount?: number;
     succeededRefunds?: number[];
+    refundRows?: Array<{ chargeId: string; amount: number }>;
+    captures?: Array<Record<string, unknown>>;
     receipts?: ReceiptRow[];
     insertError?: Error;
+    sweepPages?: Array<Array<{ id: string }>>;
+    withdrawalCharge?: Record<string, unknown>;
   } = {},
 ) {
   const receipts: ReceiptRow[] = opts.receipts ?? [];
   let locked: ReceiptRow | undefined;
   const updates: Array<Record<string, unknown>> = [];
+  const dialect = new PgDialect();
+  const sweepPages = opts.sweepPages ? [...opts.sweepPages] : undefined;
 
   const withdrawal = {
     id: WITHDRAWAL_ID,
@@ -57,15 +67,30 @@ function makeContext(
     amount: opts.chargeAmount ?? 4990,
     status: opts.withdrawalStatus ?? 'SUCCEEDED',
   };
+  const withdrawalCharge = {
+    id: CHARGE_ID,
+    intentId: INTENT_ID,
+    operation: 'AUTHORIZE',
+    requestPayload: null,
+    amount: opts.chargeAmount ?? 4990,
+    ...opts.withdrawalCharge,
+  };
+  const refundRows =
+    opts.refundRows ?? (opts.succeededRefunds ?? []).map((amount) => ({ chargeId: CHARGE_ID, amount }));
   const member = opts.member === undefined ? { cmsMemberId: 'm-1', cashReceiptNumber: '01012345678' } : opts.member;
 
-  const rowsFor = (table: unknown, mode: { locked: boolean; ordered: boolean }): unknown[] => {
-    if (table === cmsWithdrawals) return [withdrawal];
-    if (table === charges) return [{ id: CHARGE_ID, intentId: INTENT_ID, amount: opts.chargeAmount ?? 4990 }];
+  type Mode = { locked: boolean; ordered: boolean; limited: boolean; params: unknown[] };
+  const rowsFor = (table: unknown, mode: Mode): unknown[] => {
+    if (table === cmsWithdrawals) {
+      if (mode.locked || !sweepPages) return [withdrawal];
+
+      return sweepPages.shift() ?? [];
+    }
+    if (table === charges) return mode.limited ? [withdrawalCharge] : (opts.captures ?? []);
     if (table === paymentIntents)
       return [{ id: INTENT_ID, userId: 'user-1', status: opts.intentStatus ?? 'SUCCEEDED' }];
     if (table === cmsMembers) return member ? [member] : [];
-    if (table === refunds) return (opts.succeededRefunds ?? []).map((amount) => ({ amount }));
+    if (table === refunds) return refundRows.filter((r) => mode.params.includes(r.chargeId));
     if (table === cashReceipts) {
       if (mode.locked) {
         locked = receipts[receipts.length - 1];
@@ -74,23 +99,33 @@ function makeContext(
       }
       if (mode.ordered) return receipts.filter((r) => r.status === 'PENDING').map((r) => ({ ...r }));
 
-      return receipts.filter((r) => r.status === 'PENDING' || r.status === 'ISSUED');
+      return receipts.filter(
+        (r) => (r.status === 'PENDING' || r.status === 'ISSUED') && mode.params.includes(r.chargeId),
+      );
     }
 
     return [];
   };
 
   const query = (table: unknown) => {
-    const mode = { locked: false, ordered: false };
+    const mode: Mode = { locked: false, ordered: false, limited: false, params: [] };
     const builder = {
       innerJoin: () => builder,
-      where: () => builder,
+      where: (cond: SQL | undefined) => {
+        mode.params = cond ? dialect.sqlToQuery(cond).params : [];
+
+        return builder;
+      },
       orderBy: () => {
         mode.ordered = true;
 
         return builder;
       },
-      limit: () => builder,
+      limit: () => {
+        mode.limited = true;
+
+        return builder;
+      },
       for: () => {
         mode.locked = true;
 
@@ -333,6 +368,101 @@ describe('HyosungCashReceiptManager', () => {
       expect(cms.issueCashReceipt).not.toHaveBeenCalled();
     });
 
+    it('first send rejected, lookup 404 → FAILED with ISSUE_REJECTED', async () => {
+      const { manager, cms, receipts } = makeContext();
+      cms.issueCashReceipt.mockResolvedValue(rejected);
+      cms.getCashReceipt.mockResolvedValue(notFound);
+
+      await manager.issueForWithdrawal(WITHDRAWAL_ID);
+
+      expect(cms.getCashReceipt).toHaveBeenCalledWith(receipts[0].providerReceiptId);
+      expect(receipts[0]).toMatchObject({ status: 'FAILED', attentionReason: 'ISSUE_REJECTED' });
+    });
+
+    it('first send rejected, lookup 503 → stays PENDING', async () => {
+      const { manager, cms, receipts } = makeContext();
+      cms.issueCashReceipt.mockResolvedValue(rejected);
+      cms.getCashReceipt.mockResolvedValue(unavailable);
+
+      await manager.issueForWithdrawal(WITHDRAWAL_ID);
+
+      expect(receipts[0]).toMatchObject({ status: 'PENDING', attemptCount: 1, attentionReason: null });
+    });
+
+    it('a resolver racing a slow first send cannot fail the row or cause a second ID', async () => {
+      const { manager, cms, receipts } = makeContext();
+      // A 의 전송이 날아가는 동안 B(크론)가 조회 404 → 같은 ID 재전송이 중복으로 거절 → 재조회 503
+      cms.issueCashReceipt
+        .mockImplementationOnce(async () => {
+          await manager.resolvePending();
+
+          return issued(String(receipts[0].providerReceiptId));
+        })
+        .mockResolvedValueOnce(rejected);
+      cms.getCashReceipt.mockResolvedValueOnce(notFound).mockResolvedValueOnce(unavailable);
+
+      await manager.issueForWithdrawal(WITHDRAWAL_ID);
+      await manager.issueForWithdrawal(WITHDRAWAL_ID);
+
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0]).toMatchObject({ status: 'ISSUED', receiptKey: 'A123', attemptCount: 2 });
+      expect(cms.issueCashReceipt).toHaveBeenCalledTimes(2);
+      expect(new Set(cms.issueCashReceipt.mock.calls.map(([dto]) => dto.cashReceiptId)).size).toBe(1);
+    });
+
+    it('refunds on the CAPTURE leg reduce the amount and the row sits on the AUTHORIZE charge', async () => {
+      const { manager, cms, receipts } = makeContext({
+        captures: [
+          {
+            id: CAPTURE_ID,
+            intentId: INTENT_ID,
+            operation: 'CAPTURE',
+            requestPayload: { authorizeChargeId: CHARGE_ID },
+          },
+        ],
+        refundRows: [{ chargeId: CAPTURE_ID, amount: 4092 }],
+      });
+
+      await manager.issueForWithdrawal(WITHDRAWAL_ID);
+
+      expect(cms.issueCashReceipt.mock.calls[0][0]).toMatchObject({
+        totalAmount: 898,
+        supplyAmount: 816,
+        vatAmount: 82,
+      });
+      expect(receipts[0]).toMatchObject({ chargeId: CHARGE_ID, amount: 898 });
+    });
+
+    it('a withdrawal on a CAPTURE charge stores the receipt on its AUTHORIZE charge', async () => {
+      const AUTHORIZE_ID = '66666666-6666-4666-8666-666666666666';
+      const { manager, receipts } = makeContext({
+        withdrawalCharge: { operation: 'CAPTURE', requestPayload: { authorizeChargeId: AUTHORIZE_ID } },
+      });
+
+      await manager.issueForWithdrawal(WITHDRAWAL_ID);
+
+      expect(receipts[0]).toMatchObject({ chargeId: AUTHORIZE_ID, status: 'ISSUED' });
+    });
+
+    it('a live receipt on the CAPTURE leg → no new row', async () => {
+      const { manager, cms, receipts } = makeContext({
+        captures: [
+          {
+            id: CAPTURE_ID,
+            intentId: INTENT_ID,
+            operation: 'CAPTURE',
+            requestPayload: { authorizeChargeId: CHARGE_ID },
+          },
+        ],
+        receipts: [{ id: 'toss-1', chargeId: CAPTURE_ID, provider: 'TOSS', status: 'ISSUED' }],
+      });
+
+      await manager.issueForWithdrawal(WITHDRAWAL_ID);
+
+      expect(receipts).toHaveLength(1);
+      expect(cms.issueCashReceipt).not.toHaveBeenCalled();
+    });
+
     it('settle ignores a row no longer PENDING', async () => {
       const { manager, cms, receipts, updates } = makeContext();
       cms.issueCashReceipt.mockImplementation(() => {
@@ -370,7 +500,12 @@ describe('HyosungCashReceiptManager', () => {
 
       await manager.resolvePending();
 
-      expect(receipts[0]).toMatchObject({ status: 'CANCELED', canceledAmount: 4990 });
+      expect(receipts[0]).toMatchObject({
+        status: 'CANCELED',
+        canceledAmount: 4990,
+        attentionReason: 'STATUS_MISMATCH',
+      });
+      expect(receipts[0].attentionAt).toBeInstanceOf(Date);
     });
 
     it('resolvePending: not_found → resend with the SAME cashReceiptId', async () => {
@@ -438,6 +573,21 @@ describe('HyosungCashReceiptManager', () => {
       expect(receipts[0].attentionAt).toBe(firstAttentionAt);
     });
 
+    it('a thrown lookup counts the attempt and flags OUTCOME_UNKNOWN after 3 days', async () => {
+      const fresh = makeContext({ receipts: [pendingRow()] });
+      fresh.cms.getCashReceipt.mockRejectedValue(new Error('custId missing'));
+      const old = makeContext({ receipts: [pendingRow({ createdAt: new Date(Date.now() - 4 * DAY_MS) })] });
+      old.cms.getCashReceipt.mockRejectedValue(new Error('custId missing'));
+
+      await fresh.manager.resolvePending();
+      await old.manager.resolvePending();
+
+      expect(fresh.receipts[0]).toMatchObject({ status: 'PENDING', attemptCount: 2, attentionReason: null });
+      expect(fresh.receipts[0].lastAttemptAt).toBeInstanceOf(Date);
+      expect(fresh.cms.issueCashReceipt).not.toHaveBeenCalled();
+      expect(old.receipts[0]).toMatchObject({ status: 'PENDING', attentionReason: 'OUTCOME_UNKNOWN' });
+    });
+
     it('runs with the switch off', async () => {
       process.env.HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED = 'false';
       const { manager, cms } = makeContext({ receipts: [pendingRow()] });
@@ -472,6 +622,16 @@ describe('HyosungCashReceiptManager', () => {
       await expect(manager.sweepMissedIssues()).resolves.toEqual({ scanned: 1 });
       expect(cms.issueCashReceipt).toHaveBeenCalledTimes(1);
       expect(receipts[0]).toMatchObject({ status: 'ISSUED' });
+    });
+
+    it('pages past non-issuable candidates to reach an issuable one', async () => {
+      const blocked = Array.from({ length: 50 }, (_, i) => ({ id: `w-${i}` }));
+      const { manager } = makeContext({ sweepPages: [blocked, [{ id: 'w-ok' }]] });
+      const issue = jest.spyOn(manager, 'issueForWithdrawal').mockResolvedValue();
+
+      await expect(manager.sweepMissedIssues(50)).resolves.toEqual({ scanned: 51 });
+
+      expect(issue).toHaveBeenCalledWith('w-ok');
     });
   });
 });
