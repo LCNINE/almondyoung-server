@@ -319,14 +319,30 @@ export class CmsApiClient {
     );
   }
 
-  async listCashReceipts(fromYmd: string, toYmd: string): Promise<CmsApiResult<HyosungCashReceipt[]>> {
+  async listCashReceipts(
+    fromYmd: string,
+    toYmd: string,
+  ): Promise<CmsApiResult<{ cashReceipts: HyosungCashReceipt[]; totalCount: number | null }>> {
     const query = new URLSearchParams({ fromReceiptDate: fromYmd, toReceiptDate: toYmd });
-    const result = await this.get<{ cashReceipts?: HyosungCashReceipt[]; agreementAgents?: HyosungCashReceipt[] }>(
-      `${this.apiUrl}/v1/custs/${this.requiredCustId}/cash-receipts?${query.toString()}`,
-    );
+    const result = await this.get<{
+      cashReceipts?: HyosungCashReceipt[];
+      agreementAgents?: HyosungCashReceipt[];
+      totalCount?: number;
+      totalCnt?: number;
+      page?: { totalCount?: number };
+    }>(`${this.apiUrl}/v1/custs/${this.requiredCustId}/cash-receipts?${query.toString()}`);
     if (!result.ok) return result;
 
-    return { ok: true, data: result.data.cashReceipts ?? result.data.agreementAgents ?? [] };
+    const { data } = result;
+    const totalCount = data.totalCount ?? data.totalCnt ?? data.page?.totalCount;
+
+    return {
+      ok: true,
+      data: {
+        cashReceipts: data.cashReceipts ?? data.agreementAgents ?? [],
+        totalCount: typeof totalCount === 'number' ? totalCount : null,
+      },
+    };
   }
 
   // ─── HTTP helpers ──────────────────────────────────────────────────────────

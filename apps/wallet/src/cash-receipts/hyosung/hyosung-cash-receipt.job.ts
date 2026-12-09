@@ -26,7 +26,8 @@ export class HyosungCashReceiptJob {
   async audit(): Promise<void> {
     const deadline = Date.now() + AUDIT_BUDGET_MS;
 
-    await this.step('audit', deadline, () => this.hyosungCashReceipts.auditAgainstHyosung(deadline));
+    const { scanned } = await this.hyosungCashReceipts.auditAgainstHyosung(deadline);
+    this.logger.log(`hyosung-cash-receipt audit: scanned=${scanned}`);
   }
 
   private async step(name: string, deadline: number, run: () => Promise<{ scanned: number }>): Promise<void> {
