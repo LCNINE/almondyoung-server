@@ -176,12 +176,12 @@ export function MyWorkPanel({ editor }: { editor: AlmondEditor }) {
                 designer={designer}
                 className="size-full bg-white"
               />
-              <span className="pointer-events-none absolute inset-0 hidden bg-black/15 group-hover/card:block" />
+              <span className="pointer-events-none absolute inset-0 hidden bg-black/15 group-hover/card:block [@media(hover:none)]:block" />
               <button
                 type="button"
                 disabled={storagePending}
                 onClick={() => open(item)}
-                className="absolute inset-0 hidden items-center justify-center group-hover/card:flex"
+                className="absolute inset-0 hidden items-center justify-center group-hover/card:flex [@media(hover:none)]:flex"
               >
                 <span className="flex h-[34px] items-center gap-1 rounded-[30px] bg-[#111] px-4 text-[14px] font-semibold text-white shadow-[2px_4px_4px_rgba(0,0,0,0.2)] transition-all duration-200">
                   편집하기 <Pencil className="size-3.5" />

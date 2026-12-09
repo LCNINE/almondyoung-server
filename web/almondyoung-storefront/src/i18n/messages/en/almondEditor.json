@@ -83,6 +83,16 @@
     "textSheet": {
       "label": "Edit text",
       "apply": "Apply"
+    },
+    "rename": "Rename",
+    "touchHelp": {
+      "title": "Editing by touch",
+      "tap": "Tap an item to select it.",
+      "drag": "Drag with one finger to move it.",
+      "pinch": "Pinch with two fingers to zoom.",
+      "pan": "Drag with two fingers to move the view.",
+      "edit": "After selecting, tap Edit below to change the text.",
+      "done": "Tap Done when you finish."
     }
   }
 }

@@ -6,6 +6,7 @@ import { Pipette } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useEditorMode } from "./editor/editor-mode"
 import { cmykFromHex, hexFromCmyk, validHex } from "../lib/color"
+import { clampToViewport } from "../lib/popover-place"
 
 // 망고보드 컬러피커 「기본」 탭 40색(8열×5행)
 const BASIC = [
@@ -290,10 +291,17 @@ export function PrintColorPicker({
     const rect = trigger.current!.getBoundingClientRect()
     const side = trigger.current!.closest("aside")?.getBoundingClientRect()
     const top = side ? rect.top - 290 : rect.bottom + 8
-    setAt({
+    const placed = {
       left: side ? side.right + 9 : rect.left,
       top: Math.max(66, Math.min(top, window.innerHeight - 490)),
-    })
+    }
+    setAt(
+      clampToViewport(
+        placed,
+        { width: 352, height: 490 },
+        { width: window.innerWidth, height: window.innerHeight }
+      )
+    )
   }
   const pick = (color: string) => {
     const next = color.toLowerCase()
@@ -352,7 +360,7 @@ export function PrintColorPicker({
             ref={panel}
             role="dialog"
             aria-label={`${label} 색상 설정`}
-            className="fixed z-[10003] w-[352px] rounded-[14px] border border-[#e0e1e5] bg-white text-[#20232A]"
+            className="fixed z-[10003] w-[352px] max-w-[95vw] rounded-[14px] border border-[#e0e1e5] bg-white text-[#20232A]"
             style={at}
           >
             <div className="flex h-[61px] items-center gap-2 border-b border-[#e6e7ea] px-[19px] py-[13px]">

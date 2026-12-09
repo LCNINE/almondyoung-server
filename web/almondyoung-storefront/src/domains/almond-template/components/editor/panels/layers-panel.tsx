@@ -8,8 +8,10 @@ import {
   Lock,
   LockOpen,
   Merge,
+  Pencil,
   SquarePen,
 } from "lucide-react"
+import { useTranslations } from "next-intl"
 import { LayerGraphic } from "../../graphic"
 import type { AlmondEditor } from "../../../hooks/use-almond-editor"
 import type { Layer } from "../../../lib/document"
@@ -85,6 +87,7 @@ export function moveLayers(
 }
 
 export function LayersPanel({ editor }: { editor: AlmondEditor }) {
+  const t = useTranslations("almondEditor")
   const {
     design,
     change,
@@ -265,6 +268,17 @@ export function LayersPanel({ editor }: { editor: AlmondEditor }) {
                 )}
                 <span className="shrink-0 text-slate-400">{ids.length}</span>
               </div>
+              <button
+                type="button"
+                aria-label={t("mobile.rename")}
+                className="flex size-11 shrink-0 items-center justify-center md:hidden"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setRenamingId(row.groupId)
+                }}
+              >
+                <Pencil size={16} />
+              </button>
               {toggles(row.members, `그룹 ${row.name}`)}
             </div>
           )
@@ -328,6 +342,19 @@ export function LayersPanel({ editor }: { editor: AlmondEditor }) {
                 </span>
               )}
             </div>
+            {!layer.locked && (
+              <button
+                type="button"
+                aria-label={t("mobile.rename")}
+                className="flex size-11 shrink-0 items-center justify-center md:hidden"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setRenamingId(layer.id)
+                }}
+              >
+                <Pencil size={16} />
+              </button>
+            )}
             <button
               title="편집"
               aria-label={`${layer.name} 편집`}

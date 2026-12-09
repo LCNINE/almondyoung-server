@@ -162,6 +162,8 @@ const SHORTCUTS: Item[] = [
   ],
 ]
 
+const TOUCH_KEYS = ["tap", "drag", "pinch", "pan", "edit", "done"] as const
+
 const TABS = [
   ["editing", "편집기능"],
   ["shortcuts", "단축키"],
@@ -202,6 +204,8 @@ export function HelpDialog({ editor }: { editor: AlmondEditor }) {
   const { setHelpOpen, helpTab, setHelpTab, spec, mode } = editor
   const t = useTranslations("almondEditor")
   const customer = mode === "customer"
+  const tabs = editor.compact ? TABS.filter(([id]) => id !== "shortcuts") : TABS
+  const tab = editor.compact && helpTab === "shortcuts" ? "editing" : helpTab
   const placement = editor.compact
     ? "absolute inset-x-0 top-[52px] bottom-0 w-full max-w-none"
     : "absolute top-[72px] right-0 bottom-12 w-[400px] max-w-[90vw]"
@@ -223,27 +227,36 @@ export function HelpDialog({ editor }: { editor: AlmondEditor }) {
       </div>
       <div className="flex-1 overflow-y-auto px-5 py-4">
         <div className="mb-5 flex flex-wrap gap-1.5">
-          {TABS.map(([id, label]) => (
+          {tabs.map(([id, label]) => (
             <button
               key={id}
-              aria-pressed={helpTab === id}
-              className={`rounded-full px-3 py-1.5 text-xs ${helpTab === id ? "bg-[#1a1c20] text-white" : "bg-[#f3f4f5] text-[#1a1c20]"}`}
+              aria-pressed={tab === id}
+              className={`rounded-full px-3 py-1.5 text-xs ${tab === id ? "bg-[#1a1c20] text-white" : "bg-[#f3f4f5] text-[#1a1c20]"}`}
               onClick={() => setHelpTab(id)}
             >
               {label}
             </button>
           ))}
         </div>
-        {helpTab === "editing" ? (
-          <Section title="메뉴별 기능">
-            <List items={MENU} />
-          </Section>
-        ) : helpTab === "shortcuts" ? (
+        {tab === "editing" ? (
+          <>
+            {editor.compact && (
+              <Section title={t("mobile.touchHelp.title")}>
+                {TOUCH_KEYS.map((key) => (
+                  <p key={key}>- {t(`mobile.touchHelp.${key}`)}</p>
+                ))}
+              </Section>
+            )}
+            <Section title="메뉴별 기능">
+              <List items={MENU} />
+            </Section>
+          </>
+        ) : tab === "shortcuts" ? (
           <Section title="단축키">
             <List items={SHORTCUTS} />
             <p className="pt-2">Mac 에서는 Ctrl 대신 ⌘ 를 누릅니다.</p>
           </Section>
-        ) : helpTab === "image" ? (
+        ) : tab === "image" ? (
           <>
             <Section title="이미지 해상도">
               <p>

@@ -1,5 +1,6 @@
 import type { PointerEvent, SVGProps } from "react"
 import { PenTool, X } from "lucide-react"
+import { useTranslations } from "next-intl"
 import type { AlmondEditor } from "../../hooks/use-almond-editor"
 import type { Layer } from "../../lib/document"
 import { mm } from "../../lib/layer"
@@ -199,7 +200,9 @@ export function PencilOverlay({ editor }: { editor: AlmondEditor }) {
 
 // 펜(P, 베지어)으로 그리는 동안 캔버스 위에 뜨는 막대. 손그림 펜·형광펜은 왼쪽 그리기 패널에서 고른다
 export function DrawToolbar({ editor }: { editor: AlmondEditor }) {
-  const { exitDrawing, drawStyle, penWidth, setInk } = editor
+  const { exitDrawing, drawStyle, penWidth, setInk, draftPoints, finishDraft } =
+    editor
+  const t = useTranslations("almondEditor")
   const width = drawStyle.strokeWidth ?? penWidth
   return (
     <div className="absolute -top-12 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-lg bg-[#2c2c2c] p-1 text-xs whitespace-nowrap text-white shadow-lg">
@@ -240,6 +243,15 @@ export function DrawToolbar({ editor }: { editor: AlmondEditor }) {
         className="rounded-md p-1 hover:bg-white/10"
       >
         <X size={16} />
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          draftPoints.length >= 2 ? finishDraft(false) : exitDrawing()
+        }
+        className="min-h-11 rounded-md bg-white/15 px-4 md:hidden"
+      >
+        {t("mobile.selection.done")}
       </button>
     </div>
   )

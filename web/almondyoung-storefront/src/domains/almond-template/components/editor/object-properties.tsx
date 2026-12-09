@@ -225,7 +225,7 @@ export function ObjectProperties({
       className={
         inline
           ? "w-full bg-white text-sm"
-          : "absolute top-[18%] right-5 z-20 w-[290px] overflow-visible border bg-white text-sm shadow-lg"
+          : "absolute top-[18%] right-5 z-20 w-[290px] max-w-[95vw] overflow-visible border bg-white text-sm shadow-lg"
       }
     >
       <PropHeader

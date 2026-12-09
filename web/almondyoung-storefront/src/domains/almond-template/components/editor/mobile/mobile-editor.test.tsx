@@ -224,6 +224,34 @@ it("뒷면이 있는 상품은 알약에서 면을 바꾼다", async () => {
   expect(back?.getAttribute("aria-pressed")).toBe("true")
 })
 
+const helpAside = () => q('aside[aria-label="편집 도움말"]')
+
+it("모바일 도움말은 단축키 탭이 없고 터치 안내가 있다", async () => {
+  await mount(true)
+  await act(async () => state.editor?.setHelpOpen(true))
+
+  expect(helpAside()?.textContent).not.toContain("단축키")
+  expect(helpAside()?.textContent).toContain("mobile.touchHelp.title")
+})
+
+it("모바일에서 단축키 탭이 저장돼 있어도 편집기능으로 본다", async () => {
+  await mount(true)
+  await act(async () => {
+    state.editor?.setHelpTab("shortcuts")
+    state.editor?.setHelpOpen(true)
+  })
+
+  expect(helpAside()?.textContent).toContain("mobile.touchHelp.title")
+})
+
+it("PC 도움말은 단축키 탭이 그대로다", async () => {
+  await mount(false)
+  await act(async () => state.editor?.setHelpOpen(true))
+
+  expect(helpAside()?.textContent).toContain("단축키")
+  expect(helpAside()?.textContent).not.toContain("mobile.touchHelp.title")
+})
+
 it("PC 폭에는 알약이 없다", async () => {
   await mount(false)
 

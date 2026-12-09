@@ -209,7 +209,7 @@ export function TemplatePanel({
           <div
             role="alertdialog"
             aria-label="현재 슬라이드의 내용이 선택한 템플릿으로 교체 됩니다."
-            className="relative w-[450px] rounded-[14px] border border-[#E0E1E5] bg-white px-10 shadow-[3px_3px_10px_rgba(44,45,47,0.25)]"
+            className="relative w-[450px] max-w-[95vw] rounded-[14px] border border-[#E0E1E5] bg-white px-6 md:px-10 shadow-[3px_3px_10px_rgba(44,45,47,0.25)]"
           >
             <button
               type="button"
