@@ -4,7 +4,10 @@
 // 반환은 웹 표준 `Response` 로 충분하다 — Next 의 응답 타입은 그 하위 타입이고 이 파일은
 // `Response` 에 없는 기능을 쓰지 않으며, App Router 라우트 핸들러는 `Response` 반환을 받는다.
 import type { NextRequest } from 'next/server';
-import { ADMIN_ACCESS_TOKEN_COOKIE, ADMIN_REFRESH_TOKEN_COOKIE } from '@/lib/auth/session-cookie-names';
+import {
+  ADMIN_ACCESS_TOKEN_COOKIE,
+  ADMIN_REFRESH_TOKEN_COOKIE,
+} from '@/lib/auth/session-cookie-names';
 
 const FORWARDED_REQUEST_HEADERS = [
   'x-request-id',
@@ -20,7 +23,12 @@ const FORWARDED_REQUEST_HEADERS = [
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 /** 백엔드가 개인정보 표시 제한을 알리는 응답 헤더 — 화면이 «가림»을 구분하려면 그대로 넘겨야 한다. */
-const PII_RESPONSE_HEADERS = ['x-pii-masked', 'x-pii-mask-reason', 'x-pii-redacted', 'x-pii-revealable'] as const;
+const PII_RESPONSE_HEADERS = [
+  'x-pii-masked',
+  'x-pii-mask-reason',
+  'x-pii-redacted',
+  'x-pii-revealable',
+] as const;
 
 // OpenNext 는 자기 바이너리 목록에 없는 content-type 본문을 UTF-8 문자열로 바꿔 Lambda 응답에 싣는다.
 // GLB 가 그 목록에 없어 바이트가 깨졌다(model-viewer 가 못 읽음) — 목록에 있는 octet-stream 으로 보낸다
@@ -29,7 +37,9 @@ const OPENNEXT_UNLISTED_BINARY_TYPES = new Set(['model/gltf-binary']);
 function responseContentType(upstream: Response): string {
   const type = upstream.headers.get('Content-Type') ?? 'application/json';
 
-  return OPENNEXT_UNLISTED_BINARY_TYPES.has(type.split(';')[0].trim().toLowerCase())
+  return OPENNEXT_UNLISTED_BINARY_TYPES.has(
+    type.split(';')[0].trim().toLowerCase()
+  )
     ? 'application/octet-stream'
     : type;
 }
@@ -42,14 +52,25 @@ const IPV6 = /^[0-9a-fA-F:]+$/;
  * 오른쪽에서 센 N번째 주소가 그 프록시가 본 연결 주소다(그보다 왼쪽은 요청자가 꾸밀 수 있다).
  * 원본 사슬도 함께 넘겨 사후에 다시 판단할 수 있게 한다.
  */
-export function staffClientHeaders(request: NextRequest): Record<string, string> {
+export function staffClientHeaders(
+  request: NextRequest
+): Record<string, string> {
   const chain = request.headers.get('x-forwarded-for');
   if (!chain) return {};
-  const configured = Number.parseInt(process.env.ADMIN_WEB_TRUSTED_PROXY_HOPS ?? '1', 10);
-  const trustedProxies = Number.isInteger(configured) && configured > 0 ? configured : 1;
-  const addresses = chain.split(',').map((part) => part.trim()).filter(Boolean);
+  const configured = Number.parseInt(
+    process.env.ADMIN_WEB_TRUSTED_PROXY_HOPS ?? '1',
+    10
+  );
+  const trustedProxies =
+    Number.isInteger(configured) && configured > 0 ? configured : 1;
+  const addresses = chain
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
   const candidate = addresses[addresses.length - trustedProxies];
-  const valid = candidate !== undefined && (IPV4.test(candidate) || (candidate.includes(':') && IPV6.test(candidate)));
+  const valid =
+    candidate !== undefined &&
+    (IPV4.test(candidate) || (candidate.includes(':') && IPV6.test(candidate)));
   return {
     'x-staff-forwarded-for': chain.slice(0, 500),
     ...(valid ? { 'x-staff-client-ip': candidate } : {}),
@@ -121,8 +142,10 @@ export async function forwardRequest(
     for (const [name, value] of Object.entries(staffClientHeaders(request))) {
       headers.set(name, value);
     }
-    const accessToken = request.cookies.get(ADMIN_ACCESS_TOKEN_COOKIE)?.value ?? '';
-    const refreshToken = request.cookies.get(ADMIN_REFRESH_TOKEN_COOKIE)?.value ?? '';
+    const accessToken =
+      request.cookies.get(ADMIN_ACCESS_TOKEN_COOKIE)?.value ?? '';
+    const refreshToken =
+      request.cookies.get(ADMIN_REFRESH_TOKEN_COOKIE)?.value ?? '';
     headers.set(
       'Cookie',
       `accessToken=${accessToken}; refreshToken=${refreshToken}`
@@ -144,7 +167,10 @@ export async function forwardRequest(
   // 그 abort 는 이미 지나가서 업스트림 호출이 그대로 나간다.
   if (streaming) {
     if (request.signal.aborted) controller.abort();
-    else request.signal.addEventListener('abort', () => controller.abort(), { once: true });
+    else
+      request.signal.addEventListener('abort', () => controller.abort(), {
+        once: true,
+      });
   }
 
   let upstream: Response;
@@ -192,7 +218,8 @@ export async function forwardRequest(
     return new Response(upstream.body, {
       status: upstream.status,
       headers: {
-        'Content-Type': upstream.headers.get('Content-Type') ?? 'application/octet-stream',
+        'Content-Type':
+          upstream.headers.get('Content-Type') ?? 'application/octet-stream',
         'Cache-Control': 'no-cache, no-transform',
         // 프록시가 버퍼링하면 스트리밍이 의미를 잃는다.
         'X-Accel-Buffering': 'no',
@@ -205,6 +232,15 @@ export async function forwardRequest(
   const responseHeaders: Record<string, string> = {
     'Content-Type': responseContentType(upstream),
   };
+  const cacheControl = upstream.headers.get('Cache-Control');
+  if (
+    cacheControl
+      ?.split(',')
+      .some((directive) => directive.trim().toLowerCase() === 'no-store')
+  ) {
+    responseHeaders['Cache-Control'] = 'no-store';
+  }
+
   for (const name of PII_RESPONSE_HEADERS) {
     const value = upstream.headers.get(name);
     if (value) responseHeaders[name] = value;
