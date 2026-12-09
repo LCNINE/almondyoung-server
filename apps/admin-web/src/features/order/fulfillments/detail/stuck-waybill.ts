@@ -101,6 +101,8 @@ const COPY: Record<string, string | ((detail: string) => string)> = {
   WAYBILL_ALREADY_DISPATCHED: '이미 발송에 쓴 송장이에요.',
   WAYBILL_NOT_VOIDABLE: '발송 전 송장만 무효화할 수 있어요.',
   WAYBILL_TRACKING_EXISTS: '이미 등록된 송장번호예요.',
+  WAYBILL_EXTERNAL_SHIPPED:
+    '셀메이트 송장이 이미 올라간 주문이라 새 송장을 낼 수 없어요.',
   WAYBILL_TRANSIENT_CAP_EXCEEDED:
     '한진이 계속 거절해 발급을 멈췄어요. 잠시 뒤 다시 발급하세요.',
 };

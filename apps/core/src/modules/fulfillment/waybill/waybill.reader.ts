@@ -9,6 +9,10 @@ import { WAYBILL, WAYBILL_TERMINAL_STATUSES } from './waybill.constants';
 import type { IssueContext, LabelAllocation, ProfileSender, SenderPreviewInput, WaybillRow } from './waybill.types';
 import { profileSenderOf } from './waybill-request.assembler';
 import { warehouseIdOf } from '../shipment/shipment-owner';
+import {
+  lockSellmateWaybillApplyShared,
+  loadSellmateUploadedShipmentIds,
+} from '../services/sellmate-handed-over-shipments';
 import { compatibleShippingProfileId } from '../services/shipping-profile';
 import { labelLocationCode, labelSkuNameOf } from './label/label-items';
 
@@ -183,6 +187,27 @@ export class WaybillReader {
         profileSender: profile ? profileSenderOf(profile.sender, profile.origin) : null,
       };
     });
+  }
+
+  /**
+   * 셀메이트 송장이 올라간 주문의 상자인가 — 적용과 같은 키를 공유로 잡은 뒤 본다. 잠금은 tx 끝까지 쥐므로
+   * 이 판정과 뒤따르는 송장 insert 사이에 적용이 끼어들지 못한다.
+   */
+  async isSellmateShippedBox(trx: DbTx, shipmentId: string): Promise<boolean> {
+    await lockSellmateWaybillApplyShared(trx);
+    return (await loadSellmateUploadedShipmentIds(trx, [shipmentId])).has(shipmentId);
+  }
+
+  /** 셀메이트 발송파일로 올라간 번호인가 — 업로드와 같은 규칙(공백·하이픈 제거)으로 견준다. 무효가 된 번호도 다시 쓰지 않는다 */
+  async isSellmateTrackingNo(trx: DbTx, trackingNo: string): Promise<boolean> {
+    const normalized = trackingNo.replace(/[\s-]/g, '');
+    if (!normalized) return false;
+    const [hit] = await trx
+      .select({ id: inventoryTables.sellmateWaybills.id })
+      .from(inventoryTables.sellmateWaybills)
+      .where(eq(inventoryTables.sellmateWaybills.trackingNo, normalized))
+      .limit(1);
+    return hit !== undefined;
   }
 
   async getActiveWaybill(trx: DbTx, shipmentId: string): Promise<WaybillRow | undefined> {

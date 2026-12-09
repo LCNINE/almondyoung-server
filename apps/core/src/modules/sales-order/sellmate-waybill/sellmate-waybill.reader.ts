@@ -1,9 +1,11 @@
 // 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드)
 import { Injectable } from '@nestjs/common';
 import { DbService, InjectTypedDb } from '@app/db';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, notInArray, or } from 'drizzle-orm';
+import { loadOrdersWithActiveWmsWaybill } from '../../fulfillment/services/sellmate-handed-over-shipments';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { extractDisplayOrderNo } from '../utils/display-order-no.util';
+import type { SellmateWaybillCorrectionFacts } from './sellmate-waybill-correction.rules';
 import {
   judgeSellmateWaybillRows,
   type SellmateWaybillCounts,
@@ -15,6 +17,8 @@ import {
 const SO = wmsTables.salesOrders;
 const W = wmsTables.sellmateWaybills;
 const U = wmsTables.sellmateWaybillUploads;
+const C = wmsTables.sellmateWaybillCorrections;
+const WB = wmsTables.waybills;
 
 const RECENT_UPLOADS = 20;
 
@@ -74,16 +78,125 @@ export class SellmateWaybillReader {
     const attached =
       trackingNos.length > 0
         ? await trx
-            .select({ trackingNo: W.trackingNo, salesOrderId: W.salesOrderId })
+            .select({ trackingNo: W.trackingNo, salesOrderId: W.salesOrderId, voidedAt: W.voidedAt })
             .from(W)
             .where(inArray(W.trackingNo, trackingNos))
         : [];
 
+    const ordersWithWmsWaybill = await loadOrdersWithActiveWmsWaybill(
+      trx,
+      orders.map((o) => o.id),
+    );
+
     return {
+      ordersWithWmsWaybill,
       ordersByDisplayNo: new Map(
         orders.flatMap((o) => (o.displayOrderNo ? [[o.displayOrderNo, { id: o.id, status: o.status }] as const] : [])),
       ),
-      attachedByTrackingNo: new Map(attached.map((w) => [w.trackingNo, w.salesOrderId])),
+      attachedByTrackingNo: new Map(attached.flatMap((w) => (w.voidedAt ? [] : [[w.trackingNo, w.salesOrderId] as const]))),
+      voidedTrackingNos: new Set(attached.flatMap((w) => (w.voidedAt ? [w.trackingNo] : []))),
     };
+  }
+
+  /** 정정 대상 행 — 같은 행을 두 정정이 동시에 고치지 않게 잠근다 */
+  async lockWaybill(trx: DbTx, waybillId: string) {
+    const [row] = await trx.select().from(W).where(eq(W.id, waybillId)).for('update');
+    return row;
+  }
+
+  /** 자사몰 주문 표시번호로 판매주문을 찾는다 — 업로드와 같은 기준(자사몰 채널만) */
+  async findOrderByDisplayNo(trx: DbTx, orderNo: string): Promise<{ id: string; status: string } | undefined> {
+    const displayNo = extractDisplayOrderNo(orderNo.trim());
+    if (!displayNo) return undefined;
+    const [order] = await trx
+      .select({ id: SO.id, status: SO.status })
+      .from(SO)
+      .where(and(eq(SO.salesChannel, 'medusa'), eq(SO.displayOrderNo, displayNo)))
+      .limit(1);
+    return order;
+  }
+
+  async findOrder(trx: DbTx, salesOrderId: string): Promise<{ id: string; status: string } | undefined> {
+    const [order] = await trx.select({ id: SO.id, status: SO.status }).from(SO).where(eq(SO.id, salesOrderId)).limit(1);
+    return order;
+  }
+
+  /** 정정 판정에 쓸 사실 — 대상 행 자신을 뺀 같은 번호 행, WMS 송장 번호 여부, 결과 주문의 WMS 송장 */
+  async loadCorrectionFacts(
+    trx: DbTx,
+    target: { id: string; salesOrderId: string; carrier: SellmateWaybillCorrectionFacts['target']['carrier']; trackingNo: string; voidedAt: Date | null },
+    trackingNo: string,
+    resultOrder: { id: string; status: string },
+  ): Promise<SellmateWaybillCorrectionFacts> {
+    const sameTrackingRows = await trx
+      .select({ salesOrderId: W.salesOrderId, voidedAt: W.voidedAt })
+      .from(W)
+      .where(and(eq(W.trackingNo, trackingNo), ne(W.id, target.id)));
+    // WMS 가 낸 살아 있는 번호와 같으면 업로드 송장으로 쓰지 않는다 — 무효·실패·포기한 WMS 번호는 그 고유 인덱스와 같이 뺀다
+    const [wms] = await trx
+      .select({ id: WB.id })
+      .from(WB)
+      .where(and(eq(WB.trackingNo, trackingNo), notInArray(WB.status, ['voided', 'failed', 'abandoned'])))
+      .limit(1);
+    const withWms = await loadOrdersWithActiveWmsWaybill(trx, [resultOrder.id]);
+    return {
+      target: {
+        salesOrderId: target.salesOrderId,
+        carrier: target.carrier,
+        trackingNo: target.trackingNo,
+        voided: target.voidedAt !== null,
+      },
+      sameTrackingRows: sameTrackingRows.map((row) => ({ salesOrderId: row.salesOrderId, voided: row.voidedAt !== null })),
+      trackingInWms: wms !== undefined,
+      resultOrder: { ...resultOrder, hasActiveWmsWaybill: withWms.has(resultOrder.id) },
+    };
+  }
+
+  async findCorrectionByKey(trx: DbTx, actorId: string, keyHash: string) {
+    const [row] = await trx
+      .select()
+      .from(C)
+      .where(and(eq(C.actorId, actorId), eq(C.keyHash, keyHash)))
+      .limit(1);
+    return row;
+  }
+
+  async getCorrection(correctionId: string, tx?: DbTx) {
+    return this.dbService.run(async (trx) => {
+      const [row] = await trx.select().from(C).where(eq(C.id, correctionId)).limit(1);
+      return row;
+    }, tx);
+  }
+
+  /** 주문의 업로드 송장(무효 포함)과 정정 이력 — 관리자 화면이 현재 송장과 이력을 함께 그린다 */
+  async listForOrder(salesOrderId: string, tx?: DbTx) {
+    return this.dbService.run(async (trx) => {
+      const waybills = await trx
+        .select({
+          id: W.id,
+          carrier: W.carrier,
+          trackingNo: W.trackingNo,
+          createdAt: W.createdAt,
+          voidedAt: W.voidedAt,
+        })
+        .from(W)
+        .where(eq(W.salesOrderId, salesOrderId))
+        .orderBy(W.createdAt);
+      const corrections = await trx
+        .select()
+        .from(C)
+        .where(or(eq(C.fromSalesOrderId, salesOrderId), eq(C.toSalesOrderId, salesOrderId)))
+        .orderBy(desc(C.createdAt));
+      // 옮기기 이력이 «어느 주문으로 갔는지»를 번호로 보이게 — 담당자가 받은 주문을 다시 찾아 확인한다
+      const orderIds = [
+        ...new Set(corrections.flatMap((row) => [row.fromSalesOrderId, row.toSalesOrderId]).filter((id): id is string => !!id)),
+      ];
+      const orders =
+        orderIds.length === 0
+          ? []
+          : await trx.select({ id: SO.id, displayOrderNo: SO.displayOrderNo }).from(SO).where(inArray(SO.id, orderIds));
+      const orderNoById = new Map(orders.map((order) => [order.id, order.displayOrderNo ?? null]));
+      return { waybills, corrections, orderNoById };
+    }, tx);
   }
 }

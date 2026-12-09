@@ -10,6 +10,8 @@ const facts = (): SellmateWaybillFacts => ({
     ['537995363953', 'so-8038'],
     ['537995364999', 'so-other'],
   ]),
+  ordersWithWmsWaybill: new Set(),
+  voidedTrackingNos: new Set(),
 });
 
 describe('judgeSellmateWaybillRows', () => {
@@ -114,5 +116,62 @@ describe('judgeSellmateWaybillRows', () => {
     );
 
     expect(rows[0]).toMatchObject({ trackingNo: '537995363953', verdict: 'unchanged' });
+  });
+});
+
+describe('WMS 송장이 붙은 주문', () => {
+  const withWms = (): SellmateWaybillFacts => ({ ...facts(), ordersWithWmsWaybill: new Set(['so-8036', 'so-8038']) });
+
+  it('새 번호는 붙이지 않는다', () => {
+    const { rows, counts } = judgeSellmateWaybillRows(
+      [{ line: 2, orderNo: '20261203-8036', carrier: '한진택배', trackingNo: '537995363920' }],
+      withWms(),
+    );
+
+    expect(rows.map((r) => [r.verdict, r.error, r.salesOrderId])).toEqual([
+      ['error', 'ORDER_HAS_WMS_WAYBILL', 'so-8036'],
+    ]);
+    expect(counts.attach).toBe(0);
+  });
+
+  it('이미 붙은 같은 번호를 다시 올리면 변경 없음으로 둔다', () => {
+    const { rows } = judgeSellmateWaybillRows(
+      [{ line: 2, orderNo: '20261203-8038', carrier: '한진택배', trackingNo: '537995363953' }],
+      withWms(),
+    );
+
+    expect(rows.map((r) => [r.verdict, r.error])).toEqual([['unchanged', null]]);
+  });
+
+  it('WMS 송장이 없는 주문은 그대로 붙인다', () => {
+    const { rows } = judgeSellmateWaybillRows(
+      [{ line: 2, orderNo: '20261203-8036', carrier: '한진택배', trackingNo: '537995363920' }],
+      facts(),
+    );
+
+    expect(rows.map((r) => r.verdict)).toEqual(['attach']);
+  });
+});
+
+describe('무효가 된 번호', () => {
+  const withVoided = (): SellmateWaybillFacts => ({ ...facts(), voidedTrackingNos: new Set(['537995363920']) });
+
+  it('업로드로 다시 붙이지 않는다', () => {
+    const { rows, counts } = judgeSellmateWaybillRows(
+      [{ line: 2, orderNo: '20261203-8036', carrier: '한진택배', trackingNo: '5379-9536-3920' }],
+      withVoided(),
+    );
+
+    expect(rows.map((r) => [r.verdict, r.error, r.salesOrderId])).toEqual([['error', 'TRACKING_VOIDED', 'so-8036']]);
+    expect(counts.attach).toBe(0);
+  });
+
+  it('같은 번호가 이 주문에 살아 있으면 변경 없음으로 둔다', () => {
+    const { rows } = judgeSellmateWaybillRows(
+      [{ line: 2, orderNo: '20261203-8038', carrier: '한진택배', trackingNo: '537995363953' }],
+      { ...facts(), voidedTrackingNos: new Set(['537995363953']) },
+    );
+
+    expect(rows.map((r) => [r.verdict, r.error])).toEqual([['unchanged', null]]);
   });
 });

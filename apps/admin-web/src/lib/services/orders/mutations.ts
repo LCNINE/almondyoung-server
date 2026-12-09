@@ -2,7 +2,10 @@
 'use client';
 
 import { useMutation, useQueryClient, type Query } from '@tanstack/react-query';
-import type { SellmateWaybillUpload } from '@/lib/api/domains/orders/sellmate-waybills.client';
+import type {
+  SellmateWaybillCorrectionRequest,
+  SellmateWaybillUpload,
+} from '@/lib/api/domains/orders/sellmate-waybills.client';
 import { toast } from 'sonner';
 import { orderQueryKeys } from './query-keys';
 import {
@@ -1628,6 +1631,26 @@ export const useApplySellmateWaybills = () => {
   });
 };
 useApplySellmateWaybills.permission = [
+  'order.sellmate_waybill.write',
+] as const satisfies PermissionRequirement;
+
+export const useCorrectSellmateWaybill = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      body,
+      idempotencyKey,
+    }: {
+      body: SellmateWaybillCorrectionRequest;
+      idempotencyKey: string;
+    }) => orders.sellmateWaybills.correct(body, idempotencyKey),
+    // 주문 목록·상자 정보·업로드 송장 이력이 모두 이 송장을 보여 준다
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ['sales-orders'] }),
+  });
+};
+useCorrectSellmateWaybill.permission = [
   'order.sellmate_waybill.write',
 ] as const satisfies PermissionRequirement;
 

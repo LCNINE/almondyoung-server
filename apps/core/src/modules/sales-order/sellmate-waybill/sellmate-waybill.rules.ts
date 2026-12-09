@@ -11,7 +11,9 @@ export type SellmateWaybillErrorCode =
   | 'ORDER_CANCELLED'
   | 'TRACKING_MISSING'
   | 'CARRIER_UNKNOWN'
-  | 'TRACKING_TAKEN';
+  | 'TRACKING_TAKEN'
+  | 'ORDER_HAS_WMS_WAYBILL'
+  | 'TRACKING_VOIDED';
 
 export type SellmateWaybillVerdict = 'attach' | 'unchanged' | 'error';
 
@@ -32,8 +34,12 @@ export type SellmateWaybillCounts = {
 
 export type SellmateWaybillFacts = {
   ordersByDisplayNo: Map<string, { id: string; status: string }>;
-  /** trackingNo → 이미 붙은 주문 id */
+  /** trackingNo → 이미 붙은 주문 id (무효가 아닌 행만) */
   attachedByTrackingNo: Map<string, string>;
+  /** 무효가 된 번호 — 업로드로 다시 붙지 않는다. 다시 쓰려면 정정(복구·옮기기)으로만 */
+  voidedTrackingNos: Set<string>;
+  /** 살아 있는 WMS 송장(대기 포함)이 이미 붙은 주문 id — WMS 가 보내는 주문에 셀메이트 송장을 겹쳐 붙이지 않는다 */
+  ordersWithWmsWaybill: Set<string>;
 };
 
 export function judgeSellmateWaybillRows(
@@ -100,6 +106,10 @@ function judgeOne(
   const carrierCode = parseCarrierName(row.carrier);
   if (!carrierCode) return fail('CARRIER_UNKNOWN', order.id);
 
+  const alreadyAttached = facts.attachedByTrackingNo.get(row.trackingNo) === order.id;
+  if (!alreadyAttached && facts.voidedTrackingNos.has(row.trackingNo)) return fail('TRACKING_VOIDED', order.id);
+  if (!alreadyAttached && facts.ordersWithWmsWaybill.has(order.id)) return fail('ORDER_HAS_WMS_WAYBILL', order.id);
+
   const owner = facts.attachedByTrackingNo.get(row.trackingNo) ?? claimedInFile.get(row.trackingNo);
   if (owner && owner !== order.id) return fail('TRACKING_TAKEN', order.id);
 
@@ -107,7 +117,7 @@ function judgeOne(
 
   return {
     ...row,
-    verdict: facts.attachedByTrackingNo.get(row.trackingNo) === order.id ? 'unchanged' : 'attach',
+    verdict: alreadyAttached ? 'unchanged' : 'attach',
     error: null,
     salesOrderId: order.id,
     carrierCode,

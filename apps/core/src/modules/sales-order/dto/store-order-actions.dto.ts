@@ -9,7 +9,10 @@ export type StoreFulfillmentStatus =
   | 'preparing' // 상품 준비 중 (예약/피킹/패킹/복구 흡수)
   | 'shipping' // 배송 중 (하나 이상 상자 이동)
   | 'delivered' // 배송 완료 (모든 활성 상자 배송완료)
-  | 'canceled'; // 이행 취소 (모든 FO canceled)
+  | 'canceled' // 이행 취소 (모든 FO canceled)
+  // 송장은 등록됐지만 배송 상태 확인 중 — 셀메이트 업로드 송장만 있고 택배사 사건이 없어 배송조회 전체가 unknown 인 주문.
+  // 고객 응답에만 내는 투영이다(진행 단계 사다리 store_phase 는 이 값을 내지 않는다)
+  | 'unknown';
 
 export type StoreRefundStatus =
   | 'none'
@@ -88,7 +91,8 @@ export class StoreOrderActionsResponseDto {
   orderStatus: string;
 
   @ApiProperty({
-    enum: ['not_created', 'preparing', 'shipping', 'delivered', 'canceled'],
+    enum: ['not_created', 'preparing', 'shipping', 'delivered', 'canceled', 'unknown'],
+    description: 'unknown = 송장은 등록됐지만 배송 상태 확인 중(배송조회 전체 상태와 같은 판정)',
   })
   fulfillmentStatus: StoreFulfillmentStatus;
 

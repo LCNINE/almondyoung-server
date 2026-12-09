@@ -174,8 +174,8 @@ export const PERMISSION_CATALOG = [
   }),
   permission(
     'order.sellmate_waybill.write',
-    '셀메이트 송장 올리기',
-    '셀메이트 발송파일로 자사몰 주문에 송장을 붙인다',
+    '셀메이트 송장 관리',
+    '셀메이트 발송파일로 자사몰 주문에 송장을 붙이고, 잘못 붙은 송장을 무효·복구·교체하거나 다른 주문으로 옮긴다',
     {
       owners: ['core', 'admin-web'],
       grant: ADMIN,

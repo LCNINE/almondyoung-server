@@ -97,6 +97,8 @@ export interface OrderWork {
   csRecords: CsRecord[];
   /** 송장번호 업로드로 올린 송장. 옛 응답엔 없다 */
   uploadedWaybills?: {
+    /** 정정 대상 id. 옛 응답엔 없다 */
+    id?: string;
     carrier: string;
     trackingNo: string;
     trackingUrl: string | null;

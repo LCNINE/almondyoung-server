@@ -60,6 +60,8 @@ const PHASE_LABELS: Partial<Record<StoreFulfillmentStatus, string>> = {
   preparing: "상품 준비 중",
   shipping: "배송 중",
   delivered: "배송 완료",
+  // 배송 중으로 단정하지 않는다 — 송장은 있으나 택배사 사건이 아직 없다
+  unknown: "배송 상태 확인 중",
 }
 
 // SO shipped·delivered 는 셀메이트가 core 밖에서 출고했다는 표지다

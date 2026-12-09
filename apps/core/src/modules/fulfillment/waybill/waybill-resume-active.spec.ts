@@ -31,11 +31,18 @@ function row(overrides: Partial<WaybillRow>): WaybillRow {
   };
 }
 
-function makeManager(ctx: { status: string; manifestVersion: number }, active: WaybillRow | null) {
+function makeManager(
+  ctx: { status: string; manifestVersion: number },
+  active: WaybillRow | null,
+  sellmateShipped = false,
+) {
   const reader = {
-    loadIssueContext: jest.fn().mockResolvedValue({ ...ctx, recipientSnapshot: recipient, lines: [], entrancePassword: null, orderNos: [] }),
+    loadIssueContext: jest
+      .fn()
+      .mockResolvedValue({ ...ctx, recipientSnapshot: recipient, lines: [], entrancePassword: null, orderNos: [] }),
     getActiveWaybill: jest.fn().mockResolvedValue(active),
     recipientHashOf: () => 'hash',
+    isSellmateShippedBox: jest.fn().mockResolvedValue(sellmateShipped),
   };
   const machine = { drive: jest.fn().mockResolvedValue(row({ status: 'registered' })) };
   const registry = { get: () => ({ isConfigured: () => true }) };
@@ -90,5 +97,14 @@ describe('WaybillManager.resumeActive — 원래 키를 잃은 호출이 멈춘 
 
     await expect(manager.resumeActive(shipmentId, opts)).resolves.toMatchObject({ status: 'registered' });
     expect(machine.drive).toHaveBeenCalledWith('w1', expect.anything());
+  });
+});
+
+describe('WaybillManager.resumeActive — 셀메이트 송장이 올라간 주문', () => {
+  it('멈춘 행을 다시 한진으로 보내지 않고 행도 건드리지 않는다', async () => {
+    const { manager, machine } = makeManager({ status: 'planned', manifestVersion: 3 }, row({}), true);
+
+    await expect(manager.resumeActive(shipmentId, opts)).rejects.toThrow('WAYBILL_EXTERNAL_SHIPPED');
+    expect(machine.drive).not.toHaveBeenCalled();
   });
 });

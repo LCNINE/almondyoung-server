@@ -43,6 +43,7 @@ describe("getCoreDisplayStatus — 진행 단계가 core 값을 따른다 (K6 PR
     ["processing", "preparing", "paid", "상품 준비 중"],
     ["shipped", "shipping", "paid", "배송 중"], // 셀메이트 출고 — 바뀌지 않는다
     ["shipped", "delivered", "paid", "배송 완료"], // 셀메이트 출고 — 바뀌지 않는다
+    ["shipped", "unknown", "paid", "배송 상태 확인 중"], // 업로드 송장만 있고 택배사 사건 없음 — 배송 중으로 단정하지 않는다
     ["cancelled", "canceled", "paid", "취소됨"],
     ["confirmed", "canceled", "paid", "결제 완료"], // FO 만 취소 — 현행 유지
   ] as const)(

@@ -72,11 +72,30 @@ export class StoreDispatchAttemptDto {
   trackingEvents: StoreTrackingEventDto[];
 }
 
+export const STORE_ORDER_TRACKING_STATUSES = ['not_shipped', 'preparing', 'shipping', 'unknown', 'delivered'] as const;
+export type StoreOrderTrackingStatus = (typeof STORE_ORDER_TRACKING_STATUSES)[number];
+
+export const STORE_SHIPMENT_SOURCES = ['wms', 'legacy', 'print', 'sellmate_upload'] as const;
+export type StoreShipmentSource = (typeof STORE_SHIPMENT_SOURCES)[number];
+
 export class StoreShipmentDto {
+  @ApiProperty({ description: '이 배송 묶음의 유일 키 — 목록 key 는 이것으로 쓴다' })
+  legId: string;
+
+  @ApiProperty({
+    description:
+      '송장 출처 — wms 상자·legacy 상자·print 외주·sellmate_upload 셀메이트 발송파일. sellmate_upload 는 택배사 사건 전까지 status unknown',
+    enum: STORE_SHIPMENT_SOURCES,
+  })
+  source: StoreShipmentSource;
+
   @ApiPropertyOptional({ description: 'Shipment ID (선발급 legacy 송장은 null)' })
   shipmentId: string | null;
 
-  @ApiProperty({ description: '출고주문 ID' })
+  @ApiProperty({
+    description: '출고주문 ID. source 가 sellmate_upload·print 이면 출고주문이 아니다 — 목록 key 는 legId 로 옮길 것',
+    deprecated: true,
+  })
   fulfillmentOrderId: string;
 
   @ApiProperty({ description: '이 주문에서 shipment에 연결된 출고주문 ID 목록', type: [String] })
@@ -94,7 +113,7 @@ export class StoreShipmentDto {
   @ApiPropertyOptional({ description: '택배사 배송조회 URL' })
   trackingUrl: string | null;
 
-  @ApiProperty({ description: '출고 상태', example: 'in_transit' })
+  @ApiProperty({ description: '출고 상태. unknown = 송장은 있으나 택배사 사건이 아직 없어 배송 상태를 모른다', example: 'in_transit' })
   status: string;
 
   @ApiPropertyOptional({ description: '출고일시' })
@@ -124,11 +143,12 @@ export class StoreOrderTrackingResponseDto {
   channelOrderId: string;
 
   @ApiProperty({
-    description: '전체 배송 상태',
-    enum: ['not_shipped', 'preparing', 'shipping', 'delivered'],
+    description:
+      '전체 배송 상태. unknown = 송장은 등록됐지만 배송 상태를 확인 중(택배사 사건 없는 셀메이트 업로드 송장). 그런 송장이 남아 있으면 delivered 가 아니다',
+    enum: STORE_ORDER_TRACKING_STATUSES,
     example: 'shipping',
   })
-  status: 'not_shipped' | 'preparing' | 'shipping' | 'delivered';
+  status: StoreOrderTrackingStatus;
 
   @ApiProperty({ description: '출고 정보 목록', type: [StoreShipmentDto] })
   shipments: StoreShipmentDto[];

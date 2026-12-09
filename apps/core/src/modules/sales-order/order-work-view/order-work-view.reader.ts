@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
 import { DbService, InjectTypedDb } from '@app/db';
 import { recallableDispatchAttempts } from '../../fulfillment/shipment/recallable-dispatch-attempts';
 import { combinedTierOf } from '../../fulfillment/allocation-tier/combined-tier';
@@ -134,7 +134,8 @@ export class OrderWorkViewReader {
               actorId: record.actorId,
               note: record.note ?? null,
             })),
-            uploadedWaybills: (uploadedByOrder.get(id) ?? []).map(({ carrier, trackingNo }) => ({
+            uploadedWaybills: (uploadedByOrder.get(id) ?? []).map(({ id: waybillId, carrier, trackingNo }) => ({
+              id: waybillId,
               carrier,
               trackingNo,
               trackingUrl: buildTrackingUrl(carrier, trackingNo),
@@ -182,9 +183,10 @@ export class OrderWorkViewReader {
     const U = wmsTables.sellmateWaybills;
 
     return tx
-      .select({ salesOrderId: U.salesOrderId, carrier: U.carrier, trackingNo: U.trackingNo })
+      .select({ id: U.id, salesOrderId: U.salesOrderId, carrier: U.carrier, trackingNo: U.trackingNo })
       .from(U)
-      .where(inArray(U.salesOrderId, ids))
+      // 무효가 된 번호는 현재 송장이 아니다 — 정정 이력은 주문의 업로드 송장 조회가 따로 낸다
+      .where(and(inArray(U.salesOrderId, ids), isNull(U.voidedAt)))
       .orderBy(asc(U.createdAt));
   }
 

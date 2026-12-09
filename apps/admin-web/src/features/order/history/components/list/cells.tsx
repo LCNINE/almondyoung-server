@@ -16,6 +16,7 @@ import {
   type WorkRow,
 } from '../../utils/work-rows';
 import { LIST_LINK, LIST_MINI } from './list-dialog';
+import { SellmateWaybillCorrection } from './sellmate-waybill-correction';
 
 const TONE: Record<RowStateTone, string> = {
   ok: 'bg-[#1c84c6]',
@@ -332,6 +333,15 @@ export function PeopleCell({
               <Truck className="size-4" />
               배송추적
             </a>
+          )}
+          {waybill.id && row.work && (
+            <SellmateWaybillCorrection
+              salesOrderId={row.work.salesOrderId}
+              orderNo={row.orderNo}
+              waybillId={waybill.id}
+              carrier={waybill.carrier}
+              trackingNo={waybill.trackingNo}
+            />
           )}
         </div>
       ))}

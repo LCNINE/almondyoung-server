@@ -152,6 +152,10 @@ describe('waybillErrorMessage', () => {
     ],
     ['WAYBILL_ACTIVE_EXISTS: s-1', '이 상자에 이미 진행 중인 송장이 있어요.'],
     [
+      'WAYBILL_EXTERNAL_SHIPPED: s-1',
+      '셀메이트 송장이 이미 올라간 주문이라 새 송장을 낼 수 없어요.',
+    ],
+    [
       'WAYBILL_STALE_MANIFEST_VERSION: 4 != 3',
       '그 사이 상자 내용이 바뀌었어요. 화면을 다시 확인하고 발급하세요.',
     ],

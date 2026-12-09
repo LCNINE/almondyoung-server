@@ -659,7 +659,12 @@
         "copy": "コピー",
         "copied": "コピー済み",
         "openCarrier": "{carrier}で配送状況を確認"
-      }
+      },
+      "waybillRegistered": "送り状登録",
+      "unknownTitle": "送り状が登録されました",
+      "unknownDescription": "配送状況は確認中です。配送業者で追跡してください",
+      "statusUnknown": "配送状況確認中",
+      "statusLabel": "配送状況"
     },
     "returnRequest": {
       "title": "返品を申請",

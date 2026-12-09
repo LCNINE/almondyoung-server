@@ -1359,6 +1359,13 @@
       "when": 1796698179845,
       "tag": "20261208024939_add-interior-tour-site",
       "breakpoints": true
+    },
+    {
+      "idx": 194,
+      "version": "7",
+      "when": 1796779765559,
+      "tag": "20261209012925_add-sellmate-waybill-corrections",
+      "breakpoints": true
     }
   ]
 }

@@ -1,9 +1,23 @@
 // 임시: WMS 출고가 시작되면 지운다(셀메이트 송장 업로드)
-import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
-import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ApiConflictResponse, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { RequirePermission, User } from '@app/authorization';
 import { actorNameOf, type TokenUser } from '../manual-order-input/manual-order-actor';
 import {
+  SellmateOrderWaybillsDto,
+  SellmateWaybillCorrectionLogDto,
+  SellmateWaybillCorrectionRequestDto,
+  SellmateWaybillCorrectionResultDto,
   SellmateWaybillApplyDto,
   SellmateWaybillPreviewDto,
   SellmateWaybillUploadDto,
@@ -44,5 +58,43 @@ export class SellmateWaybillController {
   @ApiResponse({ status: 200, type: [SellmateWaybillUploadLogDto] })
   listUploads(): Promise<SellmateWaybillUploadLogDto[]> {
     return this.service.listUploads();
+  }
+
+  @RequirePermission('order.sellmate_waybill.write')
+  @Post('corrections')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: '업로드 송장 정정 — 무효·복구·교체·옮기기. 사유와 Idempotency-Key 헤더가 필요하다',
+  })
+  @ApiResponse({ status: 200, type: SellmateWaybillCorrectionResultDto })
+  @ApiConflictResponse({
+    description: '`SELLMATE_WAYBILL_*` 판정 거절 · `SELLMATE_WAYBILL_IDEMPOTENCY_MISMATCH` 같은 키에 다른 요청',
+  })
+  correct(
+    @Body() dto: SellmateWaybillCorrectionRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @User() user?: TokenUser,
+  ): Promise<SellmateWaybillCorrectionResultDto> {
+    // 정정은 누가 했는지가 감사의 핵심이라 담당자를 모르면 받지 않는다
+    const userId = typeof user?.userId === 'string' && UUID.test(user.userId) ? user.userId : null;
+    if (!userId) throw new UnauthorizedException('Authenticated actor is required');
+
+    return this.service.correct(dto, idempotencyKey ?? '', { userId, name: actorNameOf(user) });
+  }
+
+  @RequirePermission('order.order.read')
+  @Get('corrections/:correctionId')
+  @ApiOperation({ summary: '정정 결과 다시 보기 — 응답을 못 받았을 때 같은 키로 다시 내거나 이 id 로 확인한다' })
+  @ApiResponse({ status: 200, type: SellmateWaybillCorrectionLogDto })
+  getCorrection(@Param('correctionId', ParseUUIDPipe) correctionId: string): Promise<SellmateWaybillCorrectionLogDto> {
+    return this.service.getCorrection(correctionId);
+  }
+
+  @RequirePermission('order.order.read')
+  @Get('orders/:salesOrderId')
+  @ApiOperation({ summary: '주문의 업로드 송장(무효 포함)과 정정 이력' })
+  @ApiResponse({ status: 200, type: SellmateOrderWaybillsDto })
+  listForOrder(@Param('salesOrderId', ParseUUIDPipe) salesOrderId: string): Promise<SellmateOrderWaybillsDto> {
+    return this.service.listForOrder(salesOrderId);
   }
 }

@@ -29,7 +29,7 @@ import { joinBlocked } from '../picking/allocation/allocation.errors';
 import { describeStartBlockers, dispatchBlocker } from '../picking/allocation/allocation.locks';
 import { StartBlocker } from '../picking/allocation/allocation.types';
 import { AuditService } from '../../inventory/shared/services/audit.service';
-import { loadSellmateShipmentIds } from './sellmate-handed-over-shipments';
+import { loadNotOursShipmentIds } from './sellmate-handed-over-shipments';
 import { loadHeldShipmentIds } from '../stock-hold/held-shipments';
 import { canonicalFulfillmentRequestHash, FulfillmentCommandService } from './fulfillment-command.service';
 import { FulfillmentInvariantService } from './fulfillment-invariant.service';
@@ -1284,7 +1284,7 @@ export class OutboundBatchOrchestrator {
       throw this.conflict('SHIPMENT_WRONG_WAREHOUSE', `Shipment ${shipment.id} belongs to another warehouse`);
     }
     // T 에 이미 planned 였던 셀메이트 상자도 배치로 나가지 않는다 — 추가·합류·후보 목록이 모두 이 판정을 지난다(#1412)
-    if ((await loadSellmateShipmentIds(tx, [shipment.id])).has(shipment.id)) {
+    if ((await loadNotOursShipmentIds(tx, [shipment.id])).has(shipment.id)) {
       throw this.conflict(
         'SHIPMENT_HANDED_OVER_TO_SELLMATE',
         `Shipment ${shipment.id} belongs to an order Sellmate ships`,

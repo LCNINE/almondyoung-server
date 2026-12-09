@@ -10,16 +10,82 @@
  *
  * 수명: 드레인 끝에 #1243 이 그 상자들을 닫으면 결과가 늘 비어 할 일이 없어진다. 2단계 정리 때 뺀다.
  */
-import { and, eq, inArray, isNotNull, or, sql, SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql, SQL } from 'drizzle-orm';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { coreAddedLineSql } from '../../sales-order/lines/core-added-line';
 import { inChunks } from './in-chunks';
+import { WAYBILL_TERMINAL_STATUSES } from '../waybill/waybill.constants';
 
 // 상자 확정·출고 준비 리더와 같은 꼴 — 판매주문 줄은 소문자 uuid 꼴만 기본키로 찾는다
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export async function loadSellmateShipmentIds(trx: DbTx, shipmentIds: readonly string[]): Promise<Set<string>> {
   return new Set((await loadSellmateLines(trx, shipmentIds)).map((line) => line.shipmentId));
+}
+
+/**
+ * 셀메이트 발송파일로 송장이 올라간 주문의 줄이 든 상자 — 셀메이트가 이미 내보낸 주문이라 WMS 가 새 송장을 내지 않는다.
+ * 줄 판정은 위와 같다(core 가 더한 줄은 앱이 보낸다). 여러 주문이 섞인 상자는 하나라도 걸리면 상자 전체다.
+ */
+export async function loadSellmateUploadedShipmentIds(trx: DbTx, shipmentIds: readonly string[]): Promise<Set<string>> {
+  return new Set((await loadSellmateLines(trx, shipmentIds, 'uploaded')).map((line) => line.shipmentId));
+}
+
+/** 셀메이트 송장 적용(배타)과 WMS 새 송장(공유)이 같은 키로 줄 선다 — 적용이 판정하는 동안 발급이 끼어들지 않게 */
+export const SELLMATE_WAYBILL_APPLY_LOCK = 'sellmate_waybill.apply';
+
+export async function lockSellmateWaybillApplyShared(trx: DbTx): Promise<void> {
+  await trx.execute(sql`SELECT pg_advisory_xact_lock_shared(hashtext(${SELLMATE_WAYBILL_APPLY_LOCK}))`);
+}
+
+/**
+ * 셀메이트 적용의 대칭 판정 — 주어진 판매주문 가운데 살아 있는 WMS 송장(대기 포함)이 붙은 상자에 그 주문의 줄이 든 주문.
+ * 상자 판정과 같이 core 가 더한 줄만 든 상자는 세지 않는다(그 상자는 앱이 보낸다).
+ */
+export async function loadOrdersWithActiveWmsWaybill(
+  trx: DbTx,
+  salesOrderIds: readonly string[],
+): Promise<Set<string>> {
+  if (salesOrderIds.length === 0) return new Set();
+  const rows = await trx
+    .selectDistinct({
+      salesOrderId: wmsTables.fulfillmentOrders.salesOrderId,
+      salesOrderLineId: wmsTables.fulfillmentOrderItems.salesOrderLineId,
+    })
+    .from(wmsTables.waybills)
+    .innerJoin(wmsTables.shipmentLines, eq(wmsTables.shipmentLines.shipmentId, wmsTables.waybills.shipmentId))
+    .innerJoin(
+      wmsTables.fulfillmentOrderItems,
+      eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+    )
+    .innerJoin(
+      wmsTables.fulfillmentOrders,
+      eq(wmsTables.fulfillmentOrders.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId),
+    )
+    .where(
+      and(
+        inArray(wmsTables.fulfillmentOrders.salesOrderId, [...new Set(salesOrderIds)]),
+        notInArray(wmsTables.waybills.status, [...WAYBILL_TERMINAL_STATUSES]),
+      ),
+    );
+  const coreAdded = await loadCoreAddedLineIds(
+    trx,
+    rows.map((row) => row.salesOrderLineId),
+  );
+  return new Set(
+    rows.flatMap(({ salesOrderId, salesOrderLineId }) =>
+      salesOrderId !== null && !(salesOrderLineId !== null && coreAdded.has(salesOrderLineId)) ? [salesOrderId] : [],
+    ),
+  );
+}
+
+/** 앱이 보내지 않는 상자 — T 에 넘긴 주문이거나 셀메이트 송장이 올라간 주문. 발급·배치 후보·상자 확정이 본다. */
+export async function loadNotOursShipmentIds(trx: DbTx, shipmentIds: readonly string[]): Promise<Set<string>> {
+  const [handedOver, uploaded] = [
+    await loadSellmateShipmentIds(trx, shipmentIds),
+    await loadSellmateUploadedShipmentIds(trx, shipmentIds),
+  ];
+  return new Set([...handedOver, ...uploaded]);
 }
 
 /** 같은 판정을 줄 단위로 — 주어진 상자들의 줄 가운데 셀메이트 줄의 id. 재고 배정이 줄마다 «넘긴 주문인가»를 읽는다. */
@@ -70,13 +136,29 @@ export async function loadSellmateItemIds(trx: DbTx, itemIds: readonly string[])
 /** 한 번에 IN (…) 에 넣는 상자 id 수 — 재고 배정 판정은 draft 상자 전부를 넘긴다. */
 const SHIPMENT_ID_CHUNK = 10_000;
 
+/**
+ * 셀메이트 주문 집합 — handed_over: T 에 넘긴 주문(드레인), uploaded: 셀메이트 발송파일로 송장이 올라간 주문(일일 운영).
+ * 둘 다 «셀메이트가 실물을 내보낸 주문»이고 줄 판정(core 가 더한 줄 제외)은 같다. 무효가 된 업로드 송장은 세지 않는다.
+ */
+type SellmateOrderSet = 'handed_over' | 'uploaded';
+
+function markedOrders(trx: DbTx, set: SellmateOrderSet) {
+  return set === 'handed_over'
+    ? trx.select({ id: wmsTables.sellmateHandedOverOrders.salesOrderId }).from(wmsTables.sellmateHandedOverOrders)
+    : trx
+        .select({ id: wmsTables.sellmateWaybills.salesOrderId })
+        .from(wmsTables.sellmateWaybills)
+        .where(isNull(wmsTables.sellmateWaybills.voidedAt));
+}
+
 async function loadSellmateLines(
   trx: DbTx,
   shipmentIds: readonly string[],
+  set: SellmateOrderSet = 'handed_over',
 ): Promise<Array<{ lineId: string; shipmentId: string }>> {
   const lines: Array<{ lineId: string; shipmentId: string }> = [];
   for (const chunk of inChunks(shipmentIds, SHIPMENT_ID_CHUNK)) {
-    lines.push(...(await loadSellmateLinesOf(trx, chunk)));
+    lines.push(...(await loadSellmateLinesOf(trx, chunk, set)));
   }
   return lines;
 }
@@ -84,6 +166,7 @@ async function loadSellmateLines(
 async function loadSellmateLinesOf(
   trx: DbTx,
   shipmentIds: readonly string[],
+  set: SellmateOrderSet,
 ): Promise<Array<{ lineId: string; shipmentId: string }>> {
   if (shipmentIds.length === 0) {
     return [];
@@ -104,24 +187,31 @@ async function loadSellmateLinesOf(
       wmsTables.fulfillmentOrders,
       eq(wmsTables.fulfillmentOrders.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId),
     )
-    .innerJoin(
-      wmsTables.sellmateHandedOverOrders,
-      eq(wmsTables.sellmateHandedOverOrders.salesOrderId, wmsTables.fulfillmentOrders.salesOrderId),
-    )
-    .where(inArray(wmsTables.shipmentLines.shipmentId, [...shipmentIds]));
+    .where(
+      and(
+        inArray(wmsTables.shipmentLines.shipmentId, [...shipmentIds]),
+        inArray(wmsTables.fulfillmentOrders.salesOrderId, markedOrders(trx, set)),
+      ),
+    );
 
   if (candidates.length === 0) {
     return [];
   }
 
+  const coreAddedLineIds = await loadCoreAddedLineIds(
+    trx,
+    candidates.map(({ salesOrderLineId }) => salesOrderLineId),
+  );
+
+  return candidates.flatMap(({ lineId, shipmentId, salesOrderLineId }) =>
+    salesOrderLineId !== null && coreAddedLineIds.has(salesOrderLineId) ? [] : [{ lineId, shipmentId }],
+  );
+}
+
+/** 판매주문 줄 참조 가운데 core 가 더한 줄(교환·보낼 것 더하기)의 id — 그 줄은 앱이 보낸다 */
+async function loadCoreAddedLineIds(trx: DbTx, refs: ReadonlyArray<string | null>): Promise<Set<string>> {
   // 출고 품목의 판매주문 줄 참조는 문자열이라 조인하면 인덱스를 못 쓴다 — 기본키로 따로 찾는다
-  const lineIds = [
-    ...new Set(
-      candidates.flatMap(({ salesOrderLineId }) =>
-        salesOrderLineId && UUID.test(salesOrderLineId) ? [salesOrderLineId] : [],
-      ),
-    ),
-  ];
+  const lineIds = [...new Set(refs.flatMap((ref) => (ref && UUID.test(ref) ? [ref] : [])))];
   const coreAddedRows =
     lineIds.length === 0
       ? []
@@ -137,9 +227,5 @@ async function loadSellmateLinesOf(
               ),
             ),
           );
-  const coreAddedLineIds = new Set(coreAddedRows.map((row) => row.id));
-
-  return candidates.flatMap(({ lineId, shipmentId, salesOrderLineId }) =>
-    salesOrderLineId !== null && coreAddedLineIds.has(salesOrderLineId) ? [] : [{ lineId, shipmentId }],
-  );
+  return new Set(coreAddedRows.map((row) => row.id));
 }

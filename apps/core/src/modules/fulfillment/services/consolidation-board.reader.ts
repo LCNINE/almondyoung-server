@@ -30,7 +30,7 @@ import {
   summarizeShipmentWithoutRecipient,
   uniqueInOrder,
 } from './consolidation-shipment-reads';
-import { loadSellmateShipmentIds } from './sellmate-handed-over-shipments';
+import { loadNotOursShipmentIds } from './sellmate-handed-over-shipments';
 import { isKeptApart, KeptApartSplits } from './split-families';
 
 export interface BoardRow {
@@ -188,7 +188,7 @@ export class ConsolidationBoardReader {
         )
         .orderBy(asc(wmsTables.shipments.createdAt), asc(wmsTables.shipments.id));
       // 드레인 중 셀메이트가 내보내는 주문의 상자는 합칠 상대가 아니다(#1412)
-      const sellmate = await loadSellmateShipmentIds(
+      const sellmate = await loadNotOursShipmentIds(
         trx,
         candidates.map((shipment) => shipment.id),
       );

@@ -118,6 +118,7 @@ export class OrderCsRecordDto {
 }
 
 export class OrderUploadedWaybillDto {
+  @ApiProperty({ description: '업로드 송장 id — 정정(무효·교체·옮기기) 대상' }) id: string;
   @ApiProperty({ enum: carrierEnum.enumValues }) carrier: (typeof carrierEnum.enumValues)[number];
   @ApiProperty() trackingNo: string;
   @ApiProperty({ type: String, nullable: true, description: '택배사 조회 화면 주소. 모르는 택배사면 null' })

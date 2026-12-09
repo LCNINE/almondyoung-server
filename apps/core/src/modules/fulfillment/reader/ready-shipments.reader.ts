@@ -8,7 +8,7 @@ import { loadUntrustedLineSkus } from '../outbound-preparation/needs-info';
 import { loadShipmentLines, OptionLine } from '../services/consolidation-shipment-reads';
 import { isRecipientComplete } from '../services/recipient-completeness';
 import { allocationOrderSql } from '../stock-allocation/allocation-order.sql';
-import { loadSellmateShipmentIds } from '../services/sellmate-handed-over-shipments';
+import { loadNotOursShipmentIds } from '../services/sellmate-handed-over-shipments';
 import { maskName, readRecipientName } from './recipient-snapshot';
 import { judgeReadiness, Readiness, ReadyBoxInput } from './ready-shipments.calc';
 import { loadSkuStockBudgets } from './sku-stock-budget';
@@ -53,7 +53,7 @@ export class ReadyShipmentsReader {
       if (since.size === 0) return empty;
 
       const candidateIds = await this.reservedSinceArrival(trx, warehouseId, since);
-      const sellmate = await loadSellmateShipmentIds(trx, candidateIds);
+      const sellmate = await loadNotOursShipmentIds(trx, candidateIds);
       const active = await this.activeShipmentIds(trx, candidateIds);
       const ids = candidateIds.filter((id) => !sellmate.has(id) && !active.has(id));
       if (ids.length === 0) return empty;

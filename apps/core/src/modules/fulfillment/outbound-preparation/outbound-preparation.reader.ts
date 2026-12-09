@@ -16,7 +16,7 @@ import {
   PREPARATION_BUCKETS,
   PreparationFacts,
 } from './outbound-preparation-classify';
-import { loadSellmateShipmentIds } from '../services/sellmate-handed-over-shipments';
+import { loadNotOursShipmentIds } from '../services/sellmate-handed-over-shipments';
 import { waybillFailureText } from '../waybill/waybill-failure-text';
 import { loadShortPickReturns } from './short-pick-returns';
 import { batchExitReasonOf, loadNeedsNewWaybill, loadReturnedWorkItems } from './batch-returns';
@@ -226,7 +226,7 @@ export class OutboundPreparationReader {
         )
         .orderBy(asc(wmsTables.shipments.createdAt), asc(wmsTables.shipments.id));
       // 드레인 중 셀메이트가 내보내는 주문의 상자는 앱 출고 대상이 아니다(#1412)
-      const sellmate = await loadSellmateShipmentIds(
+      const sellmate = await loadNotOursShipmentIds(
         trx,
         candidates.map((shipment) => shipment.id),
       );

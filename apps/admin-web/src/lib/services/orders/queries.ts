@@ -441,6 +441,14 @@ export const useSellmateWaybillUploads = () =>
     queryFn: () => orders.sellmateWaybills.uploads(),
   });
 
+/** 주문의 업로드 송장(무효 포함)과 정정 이력 — 정정 창이 열려 있을 때만 읽는다 */
+export const useSellmateOrderWaybills = (salesOrderId: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ['sales-orders', 'sellmate-waybills', salesOrderId] as const,
+    queryFn: () => orders.sellmateWaybills.orderWaybills(salesOrderId),
+    enabled: enabled && !!salesOrderId,
+  });
+
 export const usePlannedShipments = (warehouseId: string) =>
   useQuery({
     queryKey: orderQueryKeys.plannedShipments(warehouseId),
