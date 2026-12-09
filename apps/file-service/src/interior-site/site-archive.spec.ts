@@ -181,6 +181,31 @@ describe('readSiteArchive', () => {
     await expect(readSiteArchive(await zipOf({ 'index.html': html }))).rejects.toBeInstanceOf(BadRequestError);
   });
 
+  describe('파일로 여는 묶음', () => {
+    const tail =
+      "fetch=()=>{return new Response(decode(entry))};img=()=>'data:' + entry.type + ';base64,' + entry.base64;";
+    const bundle = (base64: string) =>
+      `globalThis.__AY_OFFLINE_FILES={"./source/a.txt":{"type":"text/plain","length":5,"base64":"${base64}"}};${tail}`;
+    const bodyOf = async (files: Record<string, string>) => {
+      const result = await readSiteArchive(await zipOf({ 'index.html': 'x', ...files }));
+
+      return result.find((file) => file.path === 'offline-data.js')?.body.toString('utf8');
+    };
+
+    it('같은 파일이 낱개로 있으면 base64 를 빼고 주소로 받게 한다', async () => {
+      const body = await bodyOf({ 'offline-data.js': bundle('aGVsbG8='), 'source/a.txt': 'hello' });
+
+      expect(body).toContain('"./source/a.txt":{"type":"text/plain","length":5,"url":"./source/a.txt"}');
+      expect(body).toContain('return nativeFetch(entry.url, options); return new Response(');
+      expect(body).toContain('img=()=>entry.url;');
+      expect(body).not.toContain('aGVsbG8=');
+    });
+
+    it('낱개 파일이 없으면 묶음을 그대로 둔다', async () => {
+      expect(await bodyOf({ 'offline-data.js': bundle('aGVsbG8=') })).toBe(bundle('aGVsbG8='));
+    });
+  });
+
   it('압축 데이터가 깨졌으면 400', async () => {
     const zip = new JSZip();
     zip.file('index.html', '<html>' + 'hello world '.repeat(200) + '</html>');

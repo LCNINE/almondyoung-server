@@ -46,6 +46,10 @@ const NO_SELECT_STYLE =
 const HEAD_CLOSE = /<\/head>/i;
 const CLOUDFLARE_SCRIPT =
   /<script\b[^>]*>(?:(?!<\/script>)[\s\S])*?\/cdn-cgi\/challenge-platform\/(?:(?!<\/script>)[\s\S])*?<\/script>/gi;
+const BUNDLE_MARK = 'globalThis.__AY_OFFLINE_FILES={';
+const BUNDLE_ENTRY = /"([^"\\]+)":\{"type":"([^"\\]+)","length":(\d+),"base64":"[A-Za-z0-9+/=]*"\}/g;
+const BUNDLE_RESPONSE = 'return new Response(';
+const BUNDLE_IMAGE_DATA = "'data:' + entry.type + ';base64,' + entry.base64";
 
 export async function readSiteArchive(
   zip: Buffer,
@@ -62,7 +66,35 @@ export async function readSiteArchive(
 
   rejectOutsideUrls(files);
 
-  return files.map((file) => (file.path === 'index.html' ? prepareIndex(file) : file));
+  return slimOfflineBundle(files).map((file) => (file.path === 'index.html' ? prepareIndex(file) : file));
+}
+
+// 파일로 열 때 쓰는 묶음은 자산 전체를 base64 로 품어 수십 MB 다. 같은 파일이 zip 에 낱개로도 있으면 주소만 남긴다
+function slimOfflineBundle(files: SiteFile[]): SiteFile[] {
+  const sizes = new Map(files.map((file) => [file.path, file.body.length]));
+
+  return files.map((file) => {
+    if (!file.path.endsWith('.js') || !file.body.subarray(0, 4096).includes(BUNDLE_MARK)) return file;
+
+    const text = file.body.toString('utf8');
+
+    if (!text.includes(BUNDLE_RESPONSE) || !text.includes(BUNDLE_IMAGE_DATA)) return file;
+
+    let everyFileShipped = true;
+    const slim = text.replace(BUNDLE_ENTRY, (_match, path: string, type: string, length: string) => {
+      if (sizes.get(path.replace(/^\.\//, '')) !== Number(length)) everyFileShipped = false;
+
+      return `"${path}":{"type":"${type}","length":${length},"url":"${path}"}`;
+    });
+
+    if (!everyFileShipped || slim.includes('"base64":"')) return file;
+
+    const rewired = slim
+      .replace(BUNDLE_RESPONSE, `return nativeFetch(entry.url, options); ${BUNDLE_RESPONSE}`)
+      .replace(BUNDLE_IMAGE_DATA, 'entry.url');
+
+    return { ...file, body: Buffer.from(rewired, 'utf8') };
+  });
 }
 
 async function loadZip(zip: Buffer): Promise<JSZip> {
