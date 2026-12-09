@@ -46,6 +46,7 @@ import { printSvg } from "../components/print-svg"
 import { fitTextBoxes } from "../components/graphic"
 import { PRINT_PRODUCTS } from "../lib/catalog"
 import { useLeaveWarning } from "./use-leave-warning"
+import type { ToastOptions } from "./use-toast-state"
 import {
   isUnauthorized,
   reportThumbnailFallback,
@@ -69,10 +70,13 @@ type Params = {
   setDesign: (design: Design) => void
   change: (design: Design) => void
   setSelectedId: (id: string | null) => void
-  setMessage: (message: string) => void
+  setMessage: (message: string, options?: ToastOptions) => void
   runAuthed: (task: () => Promise<void>, failure: string) => Promise<void>
   onSaved?: (design: Design) => void
 }
+
+// 다른 상품·규격의 디자인은 다시 불러와도 그대로라 덮개 대신 안내로 알린다
+class RouteMismatchError extends Error {}
 
 function saveTarget(design: Design) {
   return `${design.productId}:${design.widthMm}x${design.heightMm}:${(design.title ?? "").trim()}`
@@ -126,14 +130,15 @@ export function useTemplateStorage({
   latestChange.current = change
   // 로그인 뒤 저장한 디자인 불러오기가 다시 돌아도, 이미 펼친 임시본을 덮지 않는다
   const draftApplied = useRef(false)
+  const draftKey = useRef<string | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const forRoute = (value: unknown) => {
     const loaded = parseDesign(value)
     if (productId && loaded.productId !== productId)
-      throw new Error("다른 상품의 디자인은 불러올 수 없습니다.")
+      throw new RouteMismatchError("다른 상품의 디자인은 불러올 수 없습니다.")
     if (size && `${loaded.widthMm}x${loaded.heightMm}` !== size)
-      throw new Error("선택한 상품 규격과 디자인 크기가 다릅니다.")
+      throw new RouteMismatchError("선택한 상품 규격과 디자인 크기가 다릅니다.")
     return loaded
   }
   const serverTask = (task: () => Promise<void>, failure: string) =>
@@ -180,13 +185,22 @@ export function useTemplateStorage({
     let cancelled = false
     let failed = false
     const loads: Promise<unknown>[] = []
-    const fail = () => {
+    const fail = (error: unknown) => {
       if (cancelled) return
+
+      if (error instanceof RouteMismatchError) {
+        setMessage(error.message, { sticky: true })
+        return
+      }
 
       failed = true
       setLoadFailed(true)
     }
-    draftApplied.current = false
+    // 다시 불러오기에서는 이미 펼친 임시본을 지키고, 화면이 바뀔 때만 처음부터 본다
+    if (draftKey.current !== key) {
+      draftKey.current = key
+      draftApplied.current = false
+    }
     setLoadFailed(false)
     setDraftReady(false)
     setResumeOffer(null)
@@ -215,7 +229,7 @@ export function useTemplateStorage({
               // 인증 실패는 로그인 흐름이 다시 불러오므로 그대로 던진다
               if (isUnauthorized(error)) throw error
 
-              fail()
+              fail(error)
             } finally {
               resolve()
             }
@@ -243,11 +257,18 @@ export function useTemplateStorage({
           const chosen =
             items.find((item) => item.id === templateId) ?? items[0]
           const loaded = forRoute((await getAlmondTemplate(chosen.id)).design)
-          if (cancelled) return
+          if (cancelled || draftApplied.current) return
+
           setDesign(loaded)
           setClean(loaded)
         })
-        .catch(fail)
+        .catch((error: unknown) => {
+          if (cancelled) return
+
+          // 시안을 고르지 않았으면 목록은 옆 패널만 채우므로 덮개 대신 안내만 한다
+          if (templateId || error instanceof RouteMismatchError) fail(error)
+          else setMessage("공개 시안을 불러오지 못했습니다.")
+        })
       // 시안을 고르지 않았으면 목록만 채우고 디자인은 바꾸지 않으므로 기다리지 않는다
       if (templateId) loads.push(published)
     }
@@ -256,6 +277,11 @@ export function useTemplateStorage({
       void Promise.all(loads).then(async () => {
         // 못 불러왔으면 임시본은 다시 불러오기 뒤에 본다
         if (cancelled || failed) return
+
+        if (draftApplied.current) {
+          setDraftReady(true)
+          return
+        }
 
         const draft = await readDraft(key)
         if (cancelled) return
