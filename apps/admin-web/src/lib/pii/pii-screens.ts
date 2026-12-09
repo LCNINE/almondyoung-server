@@ -62,6 +62,7 @@ const SHOWN: Readonly<Record<string, PiiScreen>> = {
 
   // 주문 조회 패널이 판매주문 상세를 연다 — 하위 화면은 상세 [보기]를 물려받지 않게 따로 적는다
   '/cs': CUSTOMER_MIXED,
+  '/cs/management': CUSTOMER_MIXED,
   '/cs/business-licenses': CUSTOMER,
   '/cs/business-licenses/[id]': CUSTOMER_DETAIL,
   '/cs/qna': CUSTOMER,
@@ -131,7 +132,6 @@ const SIBLING_USER =
 
 export const PII_SCREEN_NOT_SHOWN: Readonly<Record<string, string>> = {
   '/order/waybill-upload': '주문번호·택배사·송장번호와 올린 직원 이름만 보인다',
-  '/cs/management': '메뉴 배지에 건수만 센다',
   '/cs/purchase-satisfaction': '만족도 응답 API 는 개인정보를 응답하지 않는다',
   '/cs/reviews/new': '새로 입력하는 만들기 폼이다',
   '/cs/reviews/rewards':

@@ -10,6 +10,7 @@ import {
 } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CsOrderLookup, { CsOrderSearch } from './index';
+import { CsSearchStateProvider } from './search-state';
 
 const mockGetSalesOrders = jest.fn<Promise<unknown>, unknown[]>();
 const mockGetSalesOrder = jest.fn<Promise<unknown>, unknown[]>();
@@ -45,13 +46,13 @@ jest.mock('./order-fulfillment-section', () => ({
   OrderFulfillmentSection: () => null,
 }));
 
-function showSearch() {
+function showSearch(management = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
     <QueryClientProvider client={client}>
-      <CsOrderSearch />
+      <CsOrderSearch management={management} />
     </QueryClientProvider>
   );
 }
@@ -69,6 +70,9 @@ beforeEach(() => {
         salesChannel: 'medusa',
         customerName: '주문자',
         customerPhone: '010-0000-1234',
+        orderDate: '2026-11-27T03:00:00.000Z',
+        status: 'confirmed',
+        lines: [{ id: 'line-1', productName: '대표 상품', quantity: 2 }],
         shippingAddress: JSON.stringify({
           recipientName: '받는분',
           phone: '010-1111-2222',
@@ -111,6 +115,146 @@ it.each([
     '/cs?orderId=so-1&orderNo=20261127-1001'
   );
   expect(link.textContent).toContain('아몬드영 (자사몰)');
+});
+
+it('CS 관리에서는 과거 주문번호를 기간 제한 없이 찾는다', async () => {
+  showSearch(true);
+
+  expect(
+    (screen.getByLabelText('주문일 시작 (선택)') as HTMLInputElement).value
+  ).toBe('');
+  expect(
+    (screen.getByLabelText('주문일 끝 (선택)') as HTMLInputElement).value
+  ).toBe('');
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '20261127-1001' },
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() => {
+    expect(mockGetSalesOrders).toHaveBeenCalledWith({
+      keyword: '20261127-1001',
+      keywordType: 'all',
+      limit: 20,
+      offset: 0,
+    });
+  });
+
+  const link = await screen.findByRole('link', { name: /20261127-1001/ });
+  expect(link.getAttribute('href')).toBe(
+    '/cs/management?orderId=so-1&orderNo=20261127-1001'
+  );
+  expect(link.textContent).toContain('확정');
+  expect(link.textContent).toContain('대표 상품 · 1종 / 2개');
+});
+
+it('CS 관리의 짧은 광범위 검색은 날짜 범위 없이 실행하지 않는다', async () => {
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '김' },
+  });
+  expect(screen.getByText(/1글자 검색은 지원하지 않습니다/)).toBeTruthy();
+  expect(
+    screen.getByRole('button', { name: '찾기' }).hasAttribute('disabled')
+  ).toBe(true);
+  expect(mockGetSalesOrders).not.toHaveBeenCalled();
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '김철' },
+  });
+  fireEvent.change(screen.getByLabelText('주문일 시작 (선택)'), {
+    target: { value: '2026-12-01' },
+  });
+  fireEvent.change(screen.getByLabelText('주문일 끝 (선택)'), {
+    target: { value: '2026-12-09' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() =>
+    expect(mockGetSalesOrders).toHaveBeenCalledWith(
+      expect.objectContaining({
+        keyword: '김철',
+        startDate: '2026-12-01',
+        endDate: '2026-12-09',
+      })
+    )
+  );
+});
+
+it('CS 내부 주문 이동 뒤에도 검색 결과와 입력을 메모리에 유지한다', async () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = (show: boolean) => (
+    <QueryClientProvider client={queryClient}>
+      <CsSearchStateProvider>
+        {show ? <CsOrderSearch management /> : <div>선택 주문</div>}
+      </CsSearchStateProvider>
+    </QueryClientProvider>
+  );
+  const rendered = render(view(true));
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '20261127-1001' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+  await screen.findByRole('link', { name: /20261127-1001/ });
+
+  rendered.rerender(view(false));
+  rendered.rerender(view(true));
+
+  expect((screen.getByLabelText('검색어') as HTMLInputElement).value).toBe(
+    '20261127-1001'
+  );
+  expect(screen.getByRole('link', { name: /20261127-1001/ })).toBeTruthy();
+});
+
+it('CS 관리에서 오늘 범위를 직접 선택하면 날짜 검색을 적용한다', async () => {
+  showSearch(true);
+
+  fireEvent.click(screen.getByRole('button', { name: '오늘' }));
+  const start = screen.getByLabelText('주문일 시작 (선택)') as HTMLInputElement;
+  const end = screen.getByLabelText('주문일 끝 (선택)') as HTMLInputElement;
+  expect(start.value).toBeTruthy();
+  expect(end.value).toBe(start.value);
+
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() => {
+    expect(mockGetSalesOrders).toHaveBeenCalledWith({
+      keyword: undefined,
+      keywordType: undefined,
+      startDate: start.value,
+      endDate: end.value,
+      limit: 20,
+      offset: 0,
+    });
+  });
+});
+
+it('CS 관리의 판매처 조건을 실제 주문 조회에 전달한다', async () => {
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('판매처'), {
+    target: { value: 'naver' },
+  });
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '20261127-1001' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() => {
+    expect(mockGetSalesOrders).toHaveBeenCalledWith({
+      keyword: '20261127-1001',
+      keywordType: 'all',
+      channels: ['naver'],
+      limit: 20,
+      offset: 0,
+    });
+  });
 });
 
 it('빈 검색어는 보내지 않고 조회 실패를 다시 시도할 수 있다', async () => {

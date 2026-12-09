@@ -10,7 +10,11 @@ import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { orders } from '@/lib/api/domains';
 import { Can, CanOpen } from '@/components/auth/can';
-import { siteLabel } from '@/lib/api/domains/sales-channel/vocabulary';
+import {
+  SALES_CHANNEL_SITE_OPTIONS,
+  siteLabel,
+  type SalesChannelSite,
+} from '@/lib/api/domains/sales-channel/vocabulary';
 import type { OrderKeywordType, SalesOrderDto } from '@/lib/types/dto/orders';
 import { useVariantsBatch } from '@/lib/services/products';
 import { formatCustomerOrderNo } from '@/features/order/history/utils/customer-order-no';
@@ -25,8 +29,15 @@ import { OrderFulfillmentSection } from './order-fulfillment-section';
 import { csLineTarget } from './cs-line-target';
 import { salesOrderStatusLabel } from './order-status-label';
 import { shownChannelOrderNo } from '@/lib/utils/order-no';
+import { kstToday } from '@/features/order/matching/lib/date-key';
+import { ContactLog } from '@/features/order/stall-board/cs/contact-log';
+import { MemoEditor } from '@/features/order/stall-board/cs/memo-editor';
+import { emptyContactDraft } from '@/features/order/stall-board/cs/cs-drafts';
+import type { MemoDraft } from '@/features/order/stall-board/cs/cs-drafts';
 import { LinkedCsCasePanel } from './linked-cs-case-panel';
 import { ReadOnlyContactLog } from './read-only-contact-log';
+import { CancelPreview } from './cancel-preview';
+import { useCsSearchState } from './search-state';
 
 function formatWon(v?: number | null): string {
   if (v === undefined || v === null) return '-';
@@ -81,26 +92,79 @@ function formatChannel(c: unknown): string {
 }
 
 const SEARCH_TYPES: Array<{ value: OrderKeywordType; label: string }> = [
+  { value: 'all', label: '통합검색' },
   { value: 'orderNo', label: '주문번호' },
   { value: 'receiver', label: '받는 분' },
   { value: 'phone', label: '연락처' },
+  { value: 'product', label: '상품명' },
 ];
+const ORDER_DATE_FORMAT = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  dateStyle: 'medium',
+});
 
-export function CsOrderSearch() {
-  const [keywordType, setKeywordType] = useState<OrderKeywordType>('orderNo');
-  const [keyword, setKeyword] = useState('');
-  const [search, setSearch] = useState<{
-    type: OrderKeywordType;
-    keyword: string;
-  } | null>(null);
-  const [page, setPage] = useState(0);
+export function CsOrderSearch({
+  management = false,
+  resultPath,
+}: {
+  management?: boolean;
+  resultPath?: '/cs' | '/cs/management';
+}) {
+  const searchParams = useSearchParams();
+  const selectedOrderId = searchParams.get('orderId');
+  const selectedLineId = searchParams.get('lineId');
+  const {
+    keywordType,
+    setKeywordType,
+    keyword,
+    setKeyword,
+    channel,
+    setChannel,
+    startDate,
+    setStartDate,
+    endDate,
+    setEndDate,
+    search,
+    setSearch,
+    page,
+    setPage,
+  } = useCsSearchState(management);
+  const trimmedKeyword = keyword.trim();
+  const rangeDays =
+    startDate && endDate
+      ? (Date.parse(endDate) - Date.parse(startDate)) / 86_400_000
+      : NaN;
+  const shortKeywordBlocked = Boolean(
+    management &&
+    trimmedKeyword &&
+    (trimmedKeyword.length < 2 ||
+      (trimmedKeyword.length < 3 &&
+        (!Number.isFinite(rangeDays) || rangeDays > 30 || rangeDays < 0)))
+  );
+  const dateOnlyTooBroad = Boolean(
+    management &&
+    !trimmedKeyword &&
+    startDate &&
+    endDate &&
+    (!Number.isFinite(rangeDays) || rangeDays > 30 || rangeDays < 0)
+  );
+  const invalidSearch =
+    (management
+      ? !trimmedKeyword && !(startDate && endDate)
+      : !trimmedKeyword) ||
+    shortKeywordBlocked ||
+    dateOnlyTooBroad ||
+    Boolean(startDate && endDate && startDate > endDate);
 
   const results = useQuery({
     queryKey: ['cs', 'order-search', search, page],
     queryFn: () =>
       orders.salesOrders.getSalesOrders({
-        keyword: search!.keyword,
-        keywordType: search!.type,
+        keyword: search?.keyword,
+        keywordType: search?.type,
+        ...(search?.channel ? { channels: [search.channel] } : {}),
+        ...(search?.startDate ? { startDate: search.startDate } : {}),
+        ...(search?.endDate ? { endDate: search.endDate } : {}),
         limit: 20,
         offset: page * 20,
       }),
@@ -118,15 +182,70 @@ export function CsOrderSearch() {
         onSubmit={(event) => {
           event.preventDefault();
           const trimmed = keyword.trim();
-          if (!trimmed) return;
+          if (invalidSearch) return;
           setPage(0);
-          setSearch({ type: keywordType, keyword: trimmed });
+          setSearch({
+            type: trimmed ? keywordType : undefined,
+            keyword: trimmed || undefined,
+            channel: management && channel ? channel : undefined,
+            startDate: management ? startDate : undefined,
+            endDate: management ? endDate : undefined,
+          });
         }}
       >
+        {management && (
+          <>
+            <label className="flex flex-col gap-1 text-xs text-gray-600">
+              판매처
+              <select
+                name="salesChannel"
+                autoComplete="off"
+                className="h-9 rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                value={channel}
+                onChange={(event) =>
+                  setChannel(event.target.value as SalesChannelSite | '')
+                }
+              >
+                <option value="">전체 판매처</option>
+                {SALES_CHANNEL_SITE_OPTIONS.map((site) => (
+                  <option key={site.value} value={site.value}>
+                    {site.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-gray-600">
+              주문일 시작 (선택)
+              <input
+                type="date"
+                name="orderStartDate"
+                autoComplete="off"
+                className="h-9 rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                value={startDate}
+                max={endDate || undefined}
+                onChange={(event) => setStartDate(event.target.value)}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-gray-600">
+              주문일 끝 (선택)
+              <input
+                type="date"
+                name="orderEndDate"
+                autoComplete="off"
+                className="h-9 rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                value={endDate}
+                min={startDate || undefined}
+                onChange={(event) => setEndDate(event.target.value)}
+              />
+            </label>
+          </>
+        )}
         <label className="flex flex-col gap-1 text-xs text-gray-600">
           찾을 기준
           <select
-            className="h-9 rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900"
+            name="keywordType"
+            autoComplete="off"
+            className="h-9 rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             value={keywordType}
             onChange={(event) =>
               setKeywordType(event.target.value as OrderKeywordType)
@@ -142,30 +261,85 @@ export function CsOrderSearch() {
         <label className="flex min-w-52 flex-1 flex-col gap-1 text-xs text-gray-600">
           검색어
           <input
-            className="h-9 rounded-md border border-gray-300 px-3 text-sm text-gray-900"
+            name="keyword"
+            autoComplete="off"
+            className="h-9 rounded-md border border-gray-300 px-3 text-sm text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             value={keyword}
             onChange={(event) => setKeyword(event.target.value)}
-            placeholder="주문번호, 받는 분 또는 연락처"
+            placeholder="주문번호, 받는 분 또는 연락처…"
           />
         </label>
         <button
           type="submit"
-          disabled={!keyword.trim()}
-          className="h-9 rounded-md bg-primary px-4 text-sm text-white disabled:opacity-50"
+          disabled={invalidSearch}
+          className="h-9 rounded-md bg-primary px-4 text-sm text-white focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50"
         >
           찾기
         </button>
+        {management && (
+          <>
+            <button
+              type="button"
+              className="h-9 rounded-md border border-gray-300 px-3 text-sm text-gray-800 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              onClick={() => {
+                const today = kstToday();
+                setStartDate(today);
+                setEndDate(today);
+              }}
+            >
+              오늘
+            </button>
+            <button
+              type="button"
+              className="h-9 rounded-md border border-gray-300 px-3 text-sm text-gray-800 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              onClick={() => {
+                setStartDate('');
+                setEndDate('');
+              }}
+            >
+              기간 해제
+            </button>
+          </>
+        )}
       </form>
 
-      {results.isPending && search && (
-        <p className="mt-3 text-sm text-gray-500">주문을 찾는 중…</p>
+      {management && (
+        <p className="mt-2 text-sm text-gray-600">
+          통합검색은 주문번호·받는 분·연락처·상품명에서 찾습니다. 송장번호와
+          주소 검색은 아직 지원하지 않습니다.
+        </p>
       )}
+      {shortKeywordBlocked && (
+        <p className="mt-2 text-sm text-amber-900">
+          1글자 검색은 지원하지 않습니다. 2글자는 주문일을 31일 이내로
+          지정하거나, 3글자 이상 입력해 주세요.
+        </p>
+      )}
+      {dateOnlyTooBroad && (
+        <p className="mt-2 text-sm text-amber-900">
+          날짜만으로 찾을 때는 주문일 범위를 31일 이내로 좁혀 주세요.
+        </p>
+      )}
+
+      <div aria-live="polite" aria-atomic="true">
+        {results.isPending && search && (
+          <p className="mt-3 text-sm text-gray-500">주문을 찾는 중…</p>
+        )}
+        {results.data && !results.isError && (
+          <p className="mt-3 text-sm text-gray-600">
+            검색 결과 {results.data.total.toLocaleString('ko-KR')}건
+          </p>
+        )}
+      </div>
       {results.isError && (
-        <div className="mt-3 flex items-center gap-2 text-sm text-red-700">
+        <div
+          role="alert"
+          className="mt-3 flex items-center gap-2 text-sm text-red-700"
+        >
           주문을 찾지 못했어요.
           <button
             type="button"
-            className="underline"
+            className="underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             onClick={() => void results.refetch()}
           >
             다시 시도
@@ -174,9 +348,6 @@ export function CsOrderSearch() {
       )}
       {results.data && !results.isError && (
         <div className="mt-3 space-y-2 text-sm">
-          <p className="text-gray-600">
-            검색 결과 {results.data.total.toLocaleString('ko-KR')}건
-          </p>
           {results.data.data.length === 0 && (
             <p className="text-gray-500">맞는 주문이 없어요.</p>
           )}
@@ -188,13 +359,36 @@ export function CsOrderSearch() {
                 order.channelOrderId
               );
               const address = parseAddress(order.shippingAddress);
+              const orderDate = order.orderDate
+                ? new Date(order.orderDate)
+                : null;
+              const firstProduct = order.lines?.find(
+                (line) => line.productName
+              )?.productName;
+              const totalQuantity = order.lines?.reduce(
+                (sum, line) => sum + (line.quantity ?? 0),
+                0
+              );
+              const selected = order.id === selectedOrderId;
               return (
                 <li key={order.id}>
                   <Link
-                    href={`/cs?orderId=${encodeURIComponent(order.id)}&orderNo=${encodeURIComponent(orderNo)}`}
-                    className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3 hover:bg-gray-50"
+                    href={`${resultPath ?? (management ? '/cs/management' : '/cs')}?orderId=${encodeURIComponent(order.id)}&orderNo=${encodeURIComponent(orderNo)}${order.id === selectedOrderId && selectedLineId ? `&lineId=${encodeURIComponent(selectedLineId)}` : ''}`}
+                    aria-current={selected ? 'true' : undefined}
+                    className={`flex flex-wrap items-center gap-x-3 gap-y-1 border-l-4 p-3 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${selected ? 'border-primary bg-blue-50' : 'border-transparent'}`}
                   >
                     <span className="font-medium text-primary">{orderNo}</span>
+                    {orderDate && !Number.isNaN(orderDate.getTime()) && (
+                      <time
+                        dateTime={orderDate.toISOString()}
+                        className="text-gray-600"
+                      >
+                        {ORDER_DATE_FORMAT.format(orderDate)}
+                      </time>
+                    )}
+                    <span className="text-gray-600">
+                      {salesOrderStatusLabel(order.status)}
+                    </span>
                     <span>
                       {address.recipient ??
                         order.customerName ??
@@ -206,6 +400,15 @@ export function CsOrderSearch() {
                     <span className="ml-auto text-gray-500">
                       {formatChannel(order.salesChannel)}
                     </span>
+                    {order.lines?.length > 0 && (
+                      <span
+                        className="w-full min-w-0 truncate text-gray-600"
+                        title={firstProduct ?? undefined}
+                      >
+                        {firstProduct ?? '상품명 확인 필요'} · {order.lines.length}종 /{' '}
+                        {totalQuantity ?? 0}개
+                      </span>
+                    )}
                   </Link>
                 </li>
               );
@@ -247,7 +450,76 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-export default function CsOrderLookup() {
+function CsContactSection({
+  order,
+  management,
+}: {
+  order: SalesOrderDto;
+  management: boolean;
+}) {
+  const [contactDraft, setContactDraft] = useState(emptyContactDraft);
+  const [memoDraft, setMemoDraft] = useState<MemoDraft | null>(null);
+
+  return (
+    <section
+      className={
+        management
+          ? 'rounded-md border border-gray-200 bg-white p-4 xl:col-start-2 xl:row-start-2 xl:row-span-5'
+          : 'rounded-md border border-gray-200 bg-white p-4'
+      }
+      aria-label="상담 기록"
+    >
+      <h2 className="mb-3 text-base font-semibold text-gray-900">상담 기록</h2>
+      <Can anyOf={['cs.inquiry.read', 'fulfillment.order.read']}>
+        {management ? (
+          <ContactLog
+            salesOrderId={order.id}
+            draft={contactDraft}
+            onDraft={setContactDraft}
+          />
+        ) : (
+          <ReadOnlyContactLog salesOrderId={order.id} />
+        )}
+      </Can>
+
+      <div className="mt-4 border-t border-gray-100 pt-4">
+        {management ? (
+          <MemoEditor
+            salesOrderId={order.id}
+            memo={order.memo ?? ''}
+            draft={memoDraft}
+            onDraft={setMemoDraft}
+          />
+        ) : (
+          <>
+            <h3 className="text-sm font-semibold">주문 메모</h3>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm">
+              {order.memo || '메모 없음'}
+            </p>
+          </>
+        )}
+      </div>
+
+      <Can anyOf={['cs.inquiry.read']}>
+        <LinkedCsCasePanel
+          orderId={order.id}
+          timeline={order.businessTimeline}
+        />
+      </Can>
+      {management && (
+        <p className="mt-3 text-xs text-gray-500">
+          연락 기록과 주문 메모는 CS 사례의 처리 상태와 별개입니다.
+        </p>
+      )}
+    </section>
+  );
+}
+
+export default function CsOrderLookup({
+  management = false,
+}: {
+  management?: boolean;
+}) {
   const searchParams = useSearchParams();
   const orderId = searchParams.get('orderId') ?? '';
   const orderNoParam = searchParams.get('orderNo') ?? '';
@@ -290,7 +562,15 @@ export default function CsOrderLookup() {
     [medusaOrder]
   );
 
-  if (!orderId) return <CsOrderSearch />;
+  if (!orderId) {
+    return management ? (
+      <div className="rounded-md border border-gray-200 bg-white p-6 text-sm text-gray-600">
+        위에서 주문을 찾아 선택하면 상품, 출고, 상담 기록을 함께 볼 수 있습니다.
+      </div>
+    ) : (
+      <CsOrderSearch />
+    );
+  }
 
   if (isLoading) {
     return (
@@ -317,19 +597,47 @@ export default function CsOrderLookup() {
     order.channelOrderId || order.displayOrderNo || customerOrderNo;
 
   return (
-    <div className="grid items-start gap-4 xl:grid-cols-[18rem_minmax(0,1fr)]">
-      <aside className="xl:sticky xl:top-4" aria-label="다른 주문 찾기">
-        <CsOrderSearch />
-      </aside>
+    <div
+      className={
+        management
+          ? 'min-w-0'
+          : 'grid items-start gap-4 xl:grid-cols-[18rem_minmax(0,1fr)]'
+      }
+    >
+      {!management && (
+        <aside className="xl:sticky xl:top-4" aria-label="다른 주문 찾기">
+          <CsOrderSearch />
+        </aside>
+      )}
 
-      <div className="flex min-w-0 flex-col gap-4">
-        <div className="flex items-center gap-2">
-          <h1 className="text-lg font-semibold text-gray-900">CS 주문조회</h1>
+      <div
+        className={
+          management
+            ? 'grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,25rem)]'
+            : 'flex min-w-0 flex-col gap-4'
+        }
+      >
+        <div
+          className={
+            management
+              ? 'flex items-center gap-2 xl:col-span-2'
+              : 'flex items-center gap-2'
+          }
+        >
+          <h1 className="text-lg font-semibold text-gray-900">
+            {management ? '선택 주문' : 'CS 주문조회'}
+          </h1>
           <span className="text-sm text-gray-500">{customerOrderNo}</span>
         </div>
 
         {/* 주문 헤더 */}
-        <section className="rounded-md border border-gray-200 bg-white p-4">
+        <section
+          className={
+            management
+              ? 'rounded-md border border-gray-200 bg-white p-4 xl:col-start-1'
+              : 'rounded-md border border-gray-200 bg-white p-4'
+          }
+        >
           <h2 className="mb-3 text-sm font-semibold text-gray-700">
             주문 정보
           </h2>
@@ -371,41 +679,29 @@ export default function CsOrderLookup() {
           </div>
         </section>
 
-        <OrderFulfillmentSection
-          orderId={order.id}
-          orderNo={customerOrderNo}
-          fulfillmentOrder={order.fulfillmentOrder}
-          lineRouteCounts={order.lineRouteCounts}
-        />
+        <div className={management ? 'min-w-0 xl:col-start-1' : 'min-w-0'}>
+          <OrderFulfillmentSection
+            orderId={order.id}
+            orderNo={customerOrderNo}
+            fulfillmentOrder={order.fulfillmentOrder}
+            lineRouteCounts={order.lineRouteCounts}
+          />
+        </div>
 
-        <section
-          className="rounded-md border border-gray-200 bg-white p-4"
-          aria-label="상담 기록"
-        >
-          <h2 className="mb-3 text-sm font-semibold text-gray-700">
-            상담 기록
-          </h2>
-          <Can anyOf={['cs.inquiry.read', 'fulfillment.order.read']}>
-            <ReadOnlyContactLog salesOrderId={order.id} />
-          </Can>
-          <div className="mt-4 border-t border-gray-100 pt-4">
-            <h3 className="text-sm font-semibold">주문 메모</h3>
-            <p className="mt-1 whitespace-pre-wrap break-words text-sm">
-              {order.memo || '메모 없음'}
-            </p>
-          </div>
-          <Can anyOf={['cs.inquiry.read']}>
-            <LinkedCsCasePanel
-              orderId={order.id}
-              timeline={order.businessTimeline}
-            />
-          </Can>
-        </section>
+        <CsContactSection
+          key={order.id}
+          order={order}
+          management={management}
+        />
 
         {target.kind === 'unmatched' && (
           <div
             role="alert"
-            className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+            className={
+              management
+                ? 'rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 xl:col-start-1'
+                : 'rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900'
+            }
           >
             연결된 상품 줄을 이 주문에서 확인하지 못했습니다. 아래 주문 상품에서
             다시 확인해 주세요.
@@ -415,14 +711,30 @@ export default function CsOrderLookup() {
         {target.kind === 'line' && (
           <p
             role="status"
-            className="rounded-md border border-primary p-3 text-sm text-gray-900"
+            className={
+              management
+                ? 'rounded-md border border-primary p-3 text-sm text-gray-900 xl:col-start-1'
+                : 'rounded-md border border-primary p-3 text-sm text-gray-900'
+            }
           >
             연결된 상품 줄을 아래 목록에서 강조했습니다. 편집하기 전에 상품과
             옵션을 다시 확인해 주세요.
           </p>
         )}
 
-        <section className="rounded-md border border-gray-200 bg-white p-4">
+        {management && target.kind === 'order' && lines.length > 0 && (
+          <p className="rounded-md border border-gray-200 bg-white p-3 text-sm text-gray-700 xl:col-start-1">
+            아래 주문 상품에서 작업할 상품을 선택하세요.
+          </p>
+        )}
+
+        <section
+          className={
+            management
+              ? 'rounded-md border border-gray-200 bg-white p-4 xl:col-start-1'
+              : 'rounded-md border border-gray-200 bg-white p-4'
+          }
+        >
           <h2 className="mb-2 text-sm font-semibold text-gray-700">
             주문 처리
           </h2>
@@ -445,12 +757,34 @@ export default function CsOrderLookup() {
             </CanOpen>
           </div>
           <p className="mt-2 text-xs text-gray-500">
-            취소·메모·반품 접수는 주문 상태와 권한에 따라 표시됩니다.
+            취소·메모·반품 접수는 주문 상태와 권한에 따라 표시됩니다. 주문
+            상품·금액 변경은 이 화면에서 지원하지 않습니다.
           </p>
         </section>
 
+        {management && (
+          <Can anyOf={['order.order.edit']}>
+            <div className="xl:col-start-1">
+              <CancelPreview
+                key={`${order.id}:${target.kind === 'line' ? target.lineId : ''}`}
+                orderId={order.id}
+                lines={lines}
+                targetLineId={
+                  target.kind === 'line' ? target.lineId : undefined
+                }
+              />
+            </div>
+          </Can>
+        )}
+
         {/* 고객/배송 정보 */}
-        <section className="rounded-md border border-gray-200 bg-white p-4">
+        <section
+          className={
+            management
+              ? 'rounded-md border border-gray-200 bg-white p-4 xl:col-start-1'
+              : 'rounded-md border border-gray-200 bg-white p-4'
+          }
+        >
           <h2 className="mb-3 text-sm font-semibold text-gray-700">
             고객 / 배송
           </h2>
@@ -470,11 +804,17 @@ export default function CsOrderLookup() {
         </section>
 
         {/* 주문 상품 + 옵션 */}
-        <section className="rounded-md border border-gray-200 bg-white p-4">
+        <section
+          className={
+            management
+              ? 'min-w-0 overflow-x-auto rounded-md border border-gray-200 bg-white p-4 xl:col-start-1'
+              : 'rounded-md border border-gray-200 bg-white p-4'
+          }
+        >
           <h2 className="mb-3 text-sm font-semibold text-gray-700">
             주문 상품 ({lines.length})
           </h2>
-          <table className="w-full border-collapse text-sm">
+          <table className="w-full min-w-[560px] border-collapse text-sm">
             <thead>
               <tr className="border-b border-gray-200 text-left text-xs text-gray-500">
                 <th className="p-2">상품명</th>
@@ -482,12 +822,16 @@ export default function CsOrderLookup() {
                 <th className="p-2 text-right">수량</th>
                 <th className="p-2 text-right">단가</th>
                 <th className="p-2 text-right">금액</th>
+                {management && <th className="p-2 text-right">선택</th>}
               </tr>
             </thead>
             <tbody>
               {lines.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="p-4 text-center text-gray-400">
+                  <td
+                    colSpan={management ? 6 : 5}
+                    className="p-4 text-center text-gray-400"
+                  >
                     상품 정보가 없습니다.
                   </td>
                 </tr>
@@ -540,10 +884,31 @@ export default function CsOrderLookup() {
                       <td className="p-2 text-right">
                         {formatWon(line.totalPrice)}
                       </td>
+                      {management && (
+                        <td className="p-2 text-right">
+                          {lineId && (
+                            <Link
+                              href={`/cs/management?orderId=${encodeURIComponent(order.id)}&orderNo=${encodeURIComponent(customerOrderNo)}&lineId=${encodeURIComponent(lineId)}`}
+                              aria-current={
+                                target.kind === 'line' &&
+                                target.lineId === lineId
+                                  ? 'true'
+                                  : undefined
+                              }
+                              className="whitespace-nowrap text-primary underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                            >
+                              {target.kind === 'line' &&
+                              target.lineId === lineId
+                                ? '선택됨'
+                                : '상품 선택'}
+                            </Link>
+                          )}
+                        </td>
+                      )}
                     </tr>
                     {almondDesignId && (
                       <tr className="border-b border-gray-100">
-                        <td colSpan={5} className="px-2 pb-3">
+                        <td colSpan={management ? 6 : 5} className="px-2 pb-3">
                           <AlmondDesignPrintCard
                             designId={almondDesignId}
                             lineId={lineId}

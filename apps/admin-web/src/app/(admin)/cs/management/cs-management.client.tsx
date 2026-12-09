@@ -1,13 +1,156 @@
 'use client';
 
-import { MainLayout } from '@/components/layout/main-layout';
-import { ComingSoon } from '@/components/ui/coming-soon';
+import { Suspense } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { usePathname } from 'next/navigation';
+import { Can } from '@/components/auth/can';
+import { ALMONDYOUNG_API_BASE_URL } from '@/const';
+import CsOrderLookup, { CsOrderSearch } from '@/features/cs/order-lookup';
+import { client } from '@/lib/api/client';
+
+interface RecentCsCase {
+  id: string;
+  status: 'open' | 'pending' | 'closed';
+  subject: string;
+  createdAt: string;
+}
+
+const CASE_STATUS: Record<RecentCsCase['status'], string> = {
+  open: '처리 중',
+  pending: '대기',
+  closed: '완료',
+};
+
+function isRecentCsCase(item: unknown): item is RecentCsCase {
+  if (typeof item !== 'object' || item === null) return false;
+  const value = item as Partial<RecentCsCase>;
+
+  return (
+    typeof value.id === 'string' &&
+    typeof value.subject === 'string' &&
+    typeof value.createdAt === 'string' &&
+    (value.status === 'open' ||
+      value.status === 'pending' ||
+      value.status === 'closed')
+  );
+}
+
+async function recentCsCases(): Promise<RecentCsCase[]> {
+  const response = await client.get(
+    `${ALMONDYOUNG_API_BASE_URL}/cs-cases?limit=20`
+  );
+  if (!Array.isArray(response.data) || !response.data.every(isRecentCsCase)) {
+    throw new Error('Invalid CS case list');
+  }
+
+  return response.data;
+}
+
+function RecentCsFeed() {
+  const cases = useQuery({
+    queryKey: ['cs', 'recent-cases', 20],
+    queryFn: recentCsCases,
+    staleTime: 60_000,
+  });
+
+  return (
+    <aside
+      className="rounded-md border border-gray-200 bg-white p-4"
+      aria-label="최근 CS 사례"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-base font-semibold text-gray-900">최근 CS 사례</h2>
+        <button
+          type="button"
+          className="rounded-md border border-gray-300 px-3 py-1 text-sm text-gray-800"
+          onClick={() => void cases.refetch()}
+          disabled={cases.isFetching}
+        >
+          새로 고침
+        </button>
+      </div>
+      <p className="mt-1 text-xs text-gray-600">
+        최근 20건 이내입니다. 오늘 전체 작업이나 선택 주문의 기록과 다를 수
+        있습니다.
+      </p>
+
+      {cases.isPending && (
+        <p className="mt-4 text-sm text-gray-500">CS 사례를 불러오는 중…</p>
+      )}
+      {cases.isError && (
+        <div role="alert" className="mt-4 text-sm text-red-700">
+          {cases.data
+            ? '새 사례를 확인하지 못했습니다. 아래는 이전 조회 결과입니다.'
+            : '최근 사례를 읽지 못했습니다.'}
+          <button
+            type="button"
+            className="ml-2 underline"
+            onClick={() => void cases.refetch()}
+          >
+            다시 시도
+          </button>
+        </div>
+      )}
+      {cases.data?.length === 0 && (
+        <p className="mt-4 text-sm text-gray-500">표시할 사례가 없습니다.</p>
+      )}
+      {cases.data && cases.data.length > 0 && (
+        <ol className="mt-3 divide-y divide-gray-100">
+          {cases.data.map((item) => (
+            <li key={item.id} className="py-3 text-sm">
+              <div className="flex items-center justify-between gap-2 text-xs text-gray-600">
+                <span>{CASE_STATUS[item.status]}</span>
+                <time dateTime={item.createdAt}>
+                  {new Date(item.createdAt).toLocaleString('ko-KR', {
+                    timeZone: 'Asia/Seoul',
+                  })}
+                </time>
+              </div>
+              <p className="mt-1 break-words font-medium text-gray-900">
+                {item.subject}
+              </p>
+            </li>
+          ))}
+        </ol>
+      )}
+    </aside>
+  );
+}
 
 export default function CSManagementClient() {
+  const pathname = usePathname();
+  const resultPath = pathname === '/cs' ? '/cs' : '/cs/management';
+
   return (
-    <ComingSoon
-      title="CS 관리"
-      description="고객 서비스를 관리할 수 있는 페이지입니다."
-    />
+    <main className="mx-auto flex w-full max-w-[1600px] flex-col gap-4 p-4 lg:p-6">
+      <header>
+        <h1 className="text-xl font-semibold text-gray-900">CS 주문 작업대</h1>
+        <p className="mt-1 text-sm text-gray-600">
+          주문을 찾고 상품·출고 상태를 확인하면서 상담 기록을 남깁니다.
+        </p>
+      </header>
+
+      <Suspense
+        fallback={
+          <div className="p-4 text-sm text-gray-500">검색을 준비하는 중…</div>
+        }
+      >
+        <CsOrderSearch management resultPath={resultPath} />
+      </Suspense>
+
+      <div className="grid min-w-0 items-start gap-4 2xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <Suspense
+          fallback={
+            <div className="p-4 text-sm text-gray-500">주문을 불러오는 중…</div>
+          }
+        >
+          <CsOrderLookup management />
+        </Suspense>
+
+        <Can anyOf={['cs.inquiry.read']}>
+          <RecentCsFeed />
+        </Can>
+      </div>
+    </main>
   );
 }

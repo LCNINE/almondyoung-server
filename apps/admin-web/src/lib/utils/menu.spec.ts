@@ -21,7 +21,7 @@ describe('admin menu navigation', () => {
     expect(getMenuById('customer-service')?.children).toContainEqual(
       expect.objectContaining({
         id: 'cs-management',
-        isComingSoon: true,
+        path: '/cs/management',
       })
     );
   });

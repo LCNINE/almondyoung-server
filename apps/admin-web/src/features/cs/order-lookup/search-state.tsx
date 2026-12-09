@@ -1,0 +1,59 @@
+'use client';
+
+import { createContext, useContext, useState, type ReactNode } from 'react';
+import type { OrderKeywordType } from '@/lib/types/dto/orders';
+import type { SalesChannelSite } from '@/lib/api/domains/sales-channel/vocabulary';
+
+type Search = {
+  type?: OrderKeywordType;
+  keyword?: string;
+  channel?: SalesChannelSite;
+  startDate?: string;
+  endDate?: string;
+};
+
+function useSearchStateValues(management: boolean) {
+  const [keywordType, setKeywordType] = useState<OrderKeywordType>(
+    management ? 'all' : 'orderNo'
+  );
+  const [keyword, setKeyword] = useState('');
+  const [channel, setChannel] = useState<SalesChannelSite | ''>('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [search, setSearch] = useState<Search | null>(null);
+  const [page, setPage] = useState(0);
+
+  return {
+    keywordType,
+    setKeywordType,
+    keyword,
+    setKeyword,
+    channel,
+    setChannel,
+    startDate,
+    setStartDate,
+    endDate,
+    setEndDate,
+    search,
+    setSearch,
+    page,
+    setPage,
+  };
+}
+
+type SearchState = ReturnType<typeof useSearchStateValues>;
+const Context = createContext<SearchState | null>(null);
+
+/** CS 경로 내부 이동에서 검색 결과를 메모리에만 보존한다. 연락처 등 검색어를 URL에 싣지 않는다. */
+export function CsSearchStateProvider({ children }: { children: ReactNode }) {
+  const state = useSearchStateValues(true);
+
+  return <Context.Provider value={state}>{children}</Context.Provider>;
+}
+
+export function useCsSearchState(management: boolean): SearchState {
+  const shared = useContext(Context);
+  const local = useSearchStateValues(management);
+
+  return shared ?? local;
+}
