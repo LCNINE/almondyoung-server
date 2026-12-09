@@ -292,12 +292,14 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
   describe('auditAgainstHyosung', () => {
     const auditIds: string[] = [];
     let listed: HyosungCashReceipt[];
+    let totalCount: number | null;
     let auditor: HyosungCashReceiptManager;
 
     beforeEach(() => {
       listed = [];
+      totalCount = null;
       const client = {
-        listCashReceipts: jest.fn(() => Promise.resolve({ ok: true, data: listed })),
+        listCashReceipts: jest.fn(() => Promise.resolve({ ok: true, data: { cashReceipts: listed, totalCount } })),
         getCashReceipt: jest.fn((id: string) => {
           const found = listed.find((r) => r.cashReceiptId === id);
 
@@ -330,10 +332,16 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
       return id;
     }
 
-    async function hyosungRow(intentId: string, chargeId: string, providerReceiptId: string, amount: number) {
+    async function hyosungRow(
+      intentId: string,
+      chargeId: string,
+      providerReceiptId: string,
+      amount: number,
+      status = 'ISSUED',
+    ) {
       await sql`
         insert into cash_receipts (id, charge_id, intent_id, user_id, type, customer_identity_number, amount, currency, status, provider, provider_receipt_id)
-        values (${randomUUID()}, ${chargeId}, ${intentId}, 'itest-user', '소득공제', '01012345678', ${amount}, 'KRW', 'ISSUED', 'HYOSUNG_CMS', ${providerReceiptId})`;
+        values (${randomUUID()}, ${chargeId}, ${intentId}, 'itest-user', '소득공제', '01012345678', ${amount}, 'KRW', ${status}, 'HYOSUNG_CMS', ${providerReceiptId})`;
     }
 
     async function audits() {
@@ -379,6 +387,10 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
     });
 
     async function statusMismatchOutsideWindow(): Promise<void> {
+      await statusMismatchOutsideWindowId();
+    }
+
+    async function statusMismatchOutsideWindowId(): Promise<string> {
       const intentId = await intent();
       const chargeId = await charge(intentId);
       const id = providerId();
@@ -389,8 +401,10 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
 
       await sql`update cash_receipts set status = 'CANCELED' where provider_receipt_id = ${id}`;
       Object.assign(Reflect.get(auditor, 'cmsApiClient'), {
-        listCashReceipts: jest.fn(() => Promise.resolve({ ok: true, data: [] })),
+        listCashReceipts: jest.fn(() => Promise.resolve({ ok: true, data: { cashReceipts: [], totalCount: null } })),
       });
+
+      return id;
     }
 
     it('re-checks an open finding that left the listing window by single lookup', async () => {
@@ -410,6 +424,102 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
 
       const [row] = await audits();
       expect(row.resolved_at).toBeNull();
+    });
+
+    async function amountMismatchOpen(): Promise<string> {
+      const intentId = await intent();
+      const chargeId = await charge(intentId);
+      const id = providerId();
+      await hyosungRow(intentId, chargeId, id, 10000);
+      await refund(intentId, chargeId, 3000);
+      listed = [{ cashReceiptId: id, status: '발급 완료', totalAmount: 10000 }];
+      await auditor.auditAgainstHyosung();
+      expect((await audits()).map((a) => a.reason)).toEqual(['AMOUNT_MISMATCH']);
+
+      return id;
+    }
+
+    it('does not close the finding of a row that went pending', async () => {
+      const id = await amountMismatchOpen();
+      await sql`update cash_receipts set status = 'PENDING' where provider_receipt_id = ${id}`;
+
+      await auditor.auditAgainstHyosung();
+
+      const [row] = await audits();
+      expect(row.resolved_at).toBeNull();
+    });
+
+    it('does not close the finding of a row with a cancel in flight', async () => {
+      const id = await amountMismatchOpen();
+      await sql`update cash_receipts set request_payload = '{"hyosungCancel":{"requestedAt":"2026-12-09T00:00:00.000Z"}}'::jsonb where provider_receipt_id = ${id}`;
+      listed = [{ cashReceiptId: id, status: '취소 완료', totalAmount: 10000 }];
+
+      await auditor.auditAgainstHyosung();
+
+      const [row] = await audits();
+      expect(row.resolved_at).toBeNull();
+    });
+
+    it('keeps an amount finding open when Hyosung gives no amount', async () => {
+      const id = await amountMismatchOpen();
+      await sql`delete from refunds where charge_id in (select charge_id from cash_receipts where provider_receipt_id = ${id})`;
+      listed = [{ cashReceiptId: id, status: '발급 완료' }];
+
+      await auditor.auditAgainstHyosung();
+
+      const [row] = await audits();
+      expect(row.resolved_at).toBeNull();
+    });
+
+    it('records the rest and still resolves when one finding cannot be written, then fails the run', async () => {
+      const fixed = await amountMismatchOpen();
+      await sql`delete from refunds where charge_id in (select charge_id from cash_receipts where provider_receipt_id = ${fixed})`;
+      const stranger = providerId();
+      const tooLong = 'X'.repeat(21);
+      listed = [
+        { cashReceiptId: fixed, status: '발급 완료', totalAmount: 10000 },
+        { cashReceiptId: stranger, status: '발급 완료', totalAmount: 4990 },
+        { cashReceiptId: stranger, status: '발급 완료', totalAmount: 4990 },
+        { cashReceiptId: tooLong, status: '발급 완료', totalAmount: 4990 },
+      ];
+
+      await expect(auditor.auditAgainstHyosung()).rejects.toThrow('could not record 1');
+
+      const rows = new Map((await audits()).map((a) => [a.provider_receipt_id, a]));
+      expect(rows.get(fixed)?.resolved_at).not.toBeNull();
+      expect(rows.get(stranger)).toMatchObject({ reason: 'ONLY_AT_HYOSUNG', resolved_at: null });
+    });
+
+    it('with an incomplete list records findings but closes nothing that the lookup does not confirm', async () => {
+      const id = await statusMismatchOutsideWindowId();
+      const stranger = providerId();
+      listed = [{ cashReceiptId: stranger, status: '발급 완료', totalAmount: 4990 }];
+      totalCount = 5;
+      const warn = jest.spyOn(Reflect.get(auditor, 'logger'), 'warn').mockImplementation(() => undefined);
+      Object.assign(Reflect.get(auditor, 'cmsApiClient'), {
+        listCashReceipts: jest.fn(() => Promise.resolve({ ok: true, data: { cashReceipts: listed, totalCount } })),
+      });
+
+      await auditor.auditAgainstHyosung();
+
+      const rows = new Map((await audits()).map((a) => [a.provider_receipt_id, a]));
+      expect(rows.get(id)?.resolved_at).toBeNull();
+      expect(rows.get(stranger)).toMatchObject({ reason: 'ONLY_AT_HYOSUNG', resolved_at: null });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('incomplete'));
+    });
+
+    it('with an incomplete list still closes a finding its single lookup confirms', async () => {
+      const id = await statusMismatchOutsideWindowId();
+      listed = [{ cashReceiptId: id, status: '취소 완료', totalAmount: 10000 }];
+      totalCount = 5;
+      Object.assign(Reflect.get(auditor, 'cmsApiClient'), {
+        listCashReceipts: jest.fn(() => Promise.resolve({ ok: true, data: { cashReceipts: listed, totalCount } })),
+      });
+
+      await auditor.auditAgainstHyosung();
+
+      const [row] = await audits();
+      expect(row.resolved_at).not.toBeNull();
     });
   });
 });

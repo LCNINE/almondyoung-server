@@ -20,30 +20,59 @@ function statusMatches(ours: CashReceipt['status'], theirs: string | undefined):
   return theirs !== HYOSUNG_ISSUED && theirs !== HYOSUNG_CANCELED;
 }
 
-/**
- * 효성 기간 조회 결과를 우리 효성 행과 견준다. targets 는 살아 있는 영수증 charge 별 목표 금액(출금액 − 성공한 환불)이고 없으면 금액은 보지 않는다.
- * 결과 모름(PENDING)과 보내는 중인 취소(표식)는 10분 크론이 맞추는 중이라 보지 않는다.
- */
+/** 10분 크론이 맞추는 중이라 견주지 않는 행 — 결과 모름과 보내는 중인 취소 */
+export function settlingElsewhere(row: CashReceipt): boolean {
+  return row.status === 'PENDING' || cancelMarkerOf(row.requestPayload) !== null;
+}
+
+/** 이번 대사가 판정하지 못한 효성 ID — 이 ID 의 열린 발견은 닫지 않는다 */
+export function uncheckedIds(
+  ours: CashReceipt[],
+  theirs: HyosungCashReceipt[],
+  targets: Map<string, number>,
+): Set<string> {
+  const byProviderId = new Map(ours.map((row) => [row.providerReceiptId, row]));
+  const unchecked = new Set<string>();
+
+  for (const hyosung of theirs) {
+    const row = byProviderId.get(hyosung.cashReceiptId);
+    if (!row) continue;
+
+    const live = row.status === 'ISSUED' && hyosung.status === HYOSUNG_ISSUED;
+    const amountUnknown = live && (hyosung.totalAmount === undefined || !targets.has(row.chargeId));
+    if (settlingElsewhere(row) || amountUnknown) unchecked.add(hyosung.cashReceiptId);
+  }
+
+  return unchecked;
+}
+
+/** 효성 기간 조회를 우리 효성 행과 견준다. targets 는 charge 별 목표 금액이고, 효성 ID 마다 발견은 하나다(상태가 금액보다 앞). */
 export function auditReceipts(
   ours: CashReceipt[],
   theirs: HyosungCashReceipt[],
   targets: Map<string, number>,
 ): HyosungAuditFinding[] {
   const byProviderId = new Map(ours.map((row) => [row.providerReceiptId, row]));
-  const findings: HyosungAuditFinding[] = [];
+  const findings = new Map<string, HyosungAuditFinding>();
+  const add = (finding: HyosungAuditFinding) => {
+    const existing = findings.get(finding.providerReceiptId);
+    if (existing?.reason === 'STATUS_MISMATCH') return;
+
+    findings.set(finding.providerReceiptId, finding);
+  };
 
   for (const hyosung of theirs) {
     const providerReceiptId = hyosung.cashReceiptId;
     const row = byProviderId.get(providerReceiptId);
     if (!row) {
-      findings.push({ receiptId: null, providerReceiptId, reason: 'ONLY_AT_HYOSUNG' });
+      add({ receiptId: null, providerReceiptId, reason: 'ONLY_AT_HYOSUNG' });
       continue;
     }
 
-    if (row.status === 'PENDING' || cancelMarkerOf(row.requestPayload)) continue;
+    if (settlingElsewhere(row)) continue;
 
     if (!statusMatches(row.status, hyosung.status)) {
-      findings.push({ receiptId: row.id, providerReceiptId, reason: 'STATUS_MISMATCH' });
+      add({ receiptId: row.id, providerReceiptId, reason: 'STATUS_MISMATCH' });
       continue;
     }
 
@@ -52,9 +81,9 @@ export function auditReceipts(
     const target = targets.get(row.chargeId);
     const amountDiffers = hyosung.totalAmount !== undefined && hyosung.totalAmount !== row.amount;
     if (amountDiffers || (target !== undefined && target !== row.amount)) {
-      findings.push({ receiptId: row.id, providerReceiptId, reason: 'AMOUNT_MISMATCH' });
+      add({ receiptId: row.id, providerReceiptId, reason: 'AMOUNT_MISMATCH' });
     }
   }
 
-  return findings;
+  return [...findings.values()];
 }

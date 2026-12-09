@@ -16,11 +16,11 @@ import {
 } from '../../schema';
 import { CmsApiClient, CmsApiResult, HyosungCashReceipt, IssueCashReceiptDto } from '../../cms/cms-api.client';
 import { ledgerLegChargeId, legChargeIds } from '../../charges/ledger-leg';
-import { auditReceipts } from './hyosung-cash-receipt-audit';
+import { HyosungAuditFinding, auditReceipts, settlingElsewhere, uncheckedIds } from './hyosung-cash-receipt-audit';
 import {
   CANCEL_MARKER,
+  auditWindow,
   cancelMarkerOf,
-  kstYmd,
   newHyosungReceiptId,
   receiptTypeFromNumber,
   splitVat,
@@ -45,7 +45,6 @@ type CancelStep = {
 
 const OUTCOME_UNKNOWN_AFTER_MS = 3 * 24 * 60 * 60 * 1000;
 const SWEEP_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
-const AUDIT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 const AUDIT_CHUNK = 500;
 // 첫 전송이 아직 날아가는 중인 행을 조회 404 로 오판해 다시 보내지 않게
 const RESOLVE_GRACE_MS = 2 * 60 * 1000;
@@ -313,22 +312,25 @@ export class HyosungCashReceiptManager {
     return { scanned };
   }
 
-  /**
-   * 최근 14일 효성 기간 조회를 우리 효성 행과 견줘 hyosung_cash_receipt_audits 에 남기고, 이번에 다시 본 건 중 사라진 발견은 resolved_at 을 찍는다.
-   * 기간 밖으로 밀려난 열린 발견은 단건 조회로 다시 본다. 다시 보지 못한 건(조회 실패·시간 예산·목표 금액 계산 실패)은 열린 채 둔다.
-   */
+  /** 효성 기간 조회와 우리 효성 행을 견줘 발견을 남기고, 이번에 다시 판정한 건 중 사라진 발견을 닫는다. 쓰기 실패는 나머지를 다 한 뒤 던진다. */
   async auditAgainstHyosung(deadline = Number.POSITIVE_INFINITY): Promise<{ scanned: number }> {
-    const now = new Date();
-    const listed = await this.cmsApiClient.listCashReceipts(
-      kstYmd(new Date(now.getTime() - AUDIT_WINDOW_MS)),
-      kstYmd(now),
-    );
+    const { fromYmd, toYmd } = auditWindow(new Date());
+    const listed = await this.cmsApiClient.listCashReceipts(fromYmd, toYmd);
     if (!listed.ok) {
       throw new Error(`Hyosung cash receipt list failed: ${listed.error.code} ${listed.error.message}`);
     }
 
-    const theirs = [...listed.data];
-    const checked = new Set(theirs.map((r) => r.cashReceiptId));
+    const { cashReceipts: listedReceipts, totalCount } = listed.data;
+    // 잘린 목록에서 빠진 것은 사라진 게 아닐 수 있다 — 단건 재조회로 본 것만 닫는다
+    const listComplete = totalCount === null || listedReceipts.length >= totalCount;
+    if (!listComplete) {
+      this.logger.warn(
+        `Hyosung cash receipt list incomplete: received=${listedReceipts.length}, total=${totalCount}, resolving by lookup only`,
+      );
+    }
+
+    const theirs = [...listedReceipts];
+    const checked = new Set(listComplete ? theirs.map((r) => r.cashReceiptId) : []);
     const open = await this.dbService.db
       .select({ providerReceiptId: hyosungCashReceiptAudits.providerReceiptId })
       .from(hyosungCashReceiptAudits)
@@ -346,7 +348,7 @@ export class HyosungCashReceiptManager {
     }
 
     const ours: ReceiptRow[] = [];
-    for (const ids of chunks([...checked])) {
+    for (const ids of chunks([...new Set(theirs.map((r) => r.cashReceiptId))])) {
       ours.push(
         ...(await this.dbService.db
           .select()
@@ -357,61 +359,96 @@ export class HyosungCashReceiptManager {
 
     const targets = new Map<string, number>();
     for (const row of ours) {
-      if (row.status !== 'ISSUED' || cancelMarkerOf(row.requestPayload) || targets.has(row.chargeId)) continue;
+      if (row.status !== 'ISSUED' || settlingElsewhere(row) || targets.has(row.chargeId)) continue;
+      if (Date.now() >= deadline) break;
 
-      const target = Date.now() < deadline ? await this.auditTarget(row.chargeId) : null;
-      if (target === null) {
-        if (row.providerReceiptId) checked.delete(row.providerReceiptId);
-        continue;
-      }
-
-      targets.set(row.chargeId, target);
+      const target = await this.auditTarget(row.chargeId);
+      if (target !== null) targets.set(row.chargeId, target);
     }
+
+    for (const id of uncheckedIds(ours, theirs, targets)) checked.delete(id);
 
     const findings = auditReceipts(ours, theirs, targets);
-    const hyosungById = new Map(theirs.map((r) => [r.cashReceiptId, r]));
-    for (const batch of chunks(findings)) {
-      await this.dbService.db
-        .insert(hyosungCashReceiptAudits)
-        .values(
-          batch.map((f) => ({
-            providerReceiptId: f.providerReceiptId,
-            receiptId: f.receiptId,
-            reason: f.reason,
-            hyosungStatus: hyosungById.get(f.providerReceiptId)?.status?.slice(0, 20) ?? null,
-            hyosungAmount: hyosungById.get(f.providerReceiptId)?.totalAmount ?? null,
-          })),
-        )
-        .onConflictDoUpdate({
-          target: hyosungCashReceiptAudits.providerReceiptId,
-          set: {
-            receiptId: sql`excluded.receipt_id`,
-            reason: sql`excluded.reason`,
-            hyosungStatus: sql`excluded.hyosung_status`,
-            hyosungAmount: sql`excluded.hyosung_amount`,
-            // 같은 사유로 열려 있던 발견은 처음 찾은 시각을 지킨다
-            foundAt: sql`case when ${hyosungCashReceiptAudits.resolvedAt} is null and ${hyosungCashReceiptAudits.reason} = excluded.reason then ${hyosungCashReceiptAudits.foundAt} else now() end`,
-            resolvedAt: null,
-          },
-        });
-    }
+    const failedWrites = await this.recordFindings(findings, theirs);
 
     const stillFound = new Set(findings.map((f) => f.providerReceiptId));
     const gone = open.map((o) => o.providerReceiptId).filter((id) => checked.has(id) && !stillFound.has(id));
     for (const ids of chunks(gone)) {
-      await this.dbService.db
-        .update(hyosungCashReceiptAudits)
-        .set({ resolvedAt: new Date() })
-        .where(
-          and(inArray(hyosungCashReceiptAudits.providerReceiptId, ids), isNull(hyosungCashReceiptAudits.resolvedAt)),
-        );
+      try {
+        await this.dbService.db
+          .update(hyosungCashReceiptAudits)
+          .set({ resolvedAt: new Date() })
+          .where(
+            and(inArray(hyosungCashReceiptAudits.providerReceiptId, ids), isNull(hyosungCashReceiptAudits.resolvedAt)),
+          );
+      } catch (error: unknown) {
+        failedWrites.push(...ids);
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.error(`Hyosung cash receipt audit resolve failed: count=${ids.length}, error=${message}`);
+      }
     }
 
     if (findings.length > 0) {
       this.logger.error(`Hyosung cash receipt audit found ${findings.length} mismatches, resolved ${gone.length}`);
     }
+    if (failedWrites.length > 0) {
+      throw new Error(
+        `Hyosung cash receipt audit could not record ${failedWrites.length}: ${failedWrites.slice(0, 5).join(',')}`,
+      );
+    }
 
     return { scanned: theirs.length };
+  }
+
+  /** 묶음으로 넣다 실패하면 그 묶음만 한 건씩 다시 넣는다. 실패한 효성 ID 를 돌려준다. */
+  private async recordFindings(findings: HyosungAuditFinding[], theirs: HyosungCashReceipt[]): Promise<string[]> {
+    const hyosungById = new Map(theirs.map((r) => [r.cashReceiptId, r]));
+    const values = findings.map((f) => ({
+      providerReceiptId: f.providerReceiptId,
+      receiptId: f.receiptId,
+      reason: f.reason,
+      hyosungStatus: hyosungById.get(f.providerReceiptId)?.status?.slice(0, 20) ?? null,
+      hyosungAmount: hyosungById.get(f.providerReceiptId)?.totalAmount ?? null,
+    }));
+    const failed: string[] = [];
+
+    for (const batch of chunks(values)) {
+      try {
+        await this.upsertFindings(batch);
+      } catch {
+        for (const value of batch) {
+          try {
+            await this.upsertFindings([value]);
+          } catch (error: unknown) {
+            failed.push(value.providerReceiptId);
+            const message = error instanceof Error ? error.message : String(error);
+            this.logger.error(
+              `Hyosung cash receipt audit record failed: id=${value.providerReceiptId}, error=${message}`,
+            );
+          }
+        }
+      }
+    }
+
+    return failed;
+  }
+
+  private async upsertFindings(values: Array<typeof hyosungCashReceiptAudits.$inferInsert>): Promise<void> {
+    await this.dbService.db
+      .insert(hyosungCashReceiptAudits)
+      .values(values)
+      .onConflictDoUpdate({
+        target: hyosungCashReceiptAudits.providerReceiptId,
+        set: {
+          receiptId: sql`excluded.receipt_id`,
+          reason: sql`excluded.reason`,
+          hyosungStatus: sql`excluded.hyosung_status`,
+          hyosungAmount: sql`excluded.hyosung_amount`,
+          // 같은 사유로 열려 있던 발견은 처음 찾은 시각을 지킨다
+          foundAt: sql`case when ${hyosungCashReceiptAudits.resolvedAt} is null and ${hyosungCashReceiptAudits.reason} = excluded.reason then ${hyosungCashReceiptAudits.foundAt} else now() end`,
+          resolvedAt: null,
+        },
+      });
   }
 
   private async auditTarget(chargeId: string): Promise<number | null> {

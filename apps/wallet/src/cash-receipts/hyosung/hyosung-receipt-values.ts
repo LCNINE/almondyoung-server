@@ -1,6 +1,7 @@
 import { formatYyyymmdd } from '../../cms/cms-date.util';
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const CANCEL_MARKER = 'hyosungCancel';
 
@@ -32,4 +33,9 @@ export function cancelMarkerOf(payload: Record<string, unknown> | null): { reque
 
 export function kstYmd(at: Date): string {
   return formatYyyymmdd(new Date(at.getTime() + KST_OFFSET_MS));
+}
+
+// 오늘을 포함한 KST 14일
+export function auditWindow(now: Date): { fromYmd: string; toYmd: string } {
+  return { fromYmd: kstYmd(new Date(now.getTime() - 13 * DAY_MS)), toYmd: kstYmd(now) };
 }

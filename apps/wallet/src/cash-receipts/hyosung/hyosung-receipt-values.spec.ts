@@ -1,4 +1,4 @@
-import { newHyosungReceiptId, receiptTypeFromNumber, splitVat } from './hyosung-receipt-values';
+import { auditWindow, newHyosungReceiptId, receiptTypeFromNumber, splitVat } from './hyosung-receipt-values';
 
 describe('hyosung-receipt-values', () => {
   it('총액을 공급가액과 부가세로 나눈다', () => {
@@ -17,5 +17,10 @@ describe('hyosung-receipt-values', () => {
   it('10자리 번호는 지출증빙, 그 외는 소득공제다', () => {
     expect(receiptTypeFromNumber('01012345678')).toBe('소득공제');
     expect(receiptTypeFromNumber('1234567890')).toBe('지출증빙');
+  });
+
+  it('대사 기간은 오늘을 포함한 KST 14일이다', () => {
+    expect(auditWindow(new Date('2026-12-08T21:00:00Z'))).toEqual({ fromYmd: '20261126', toYmd: '20261209' });
+    expect(auditWindow(new Date('2026-12-08T14:59:59Z'))).toEqual({ fromYmd: '20261125', toYmd: '20261208' });
   });
 });
