@@ -539,6 +539,8 @@ export const cashReceipts = pgTable(
       .on(table.chargeId)
       .where(sql`${table.status} NOT IN ('CANCELED','FAILED')`),
     uniqueIndex('uq_cash_receipts_provider_receipt_id').on(table.providerReceiptId),
+    // 앞 영수증 하나를 대신하는 영수증은 하나뿐 — 같은 거절 건을 두 번 새로 발급하지 않게
+    uniqueIndex('uq_cash_receipts_replaces_receipt_id').on(table.replacesReceiptId),
     index('idx_cash_receipts_attention').on(table.attentionAt),
     index('idx_cash_receipts_intent').on(table.intentId),
     index('idx_cash_receipts_user_created_at').on(table.userId, table.createdAt),

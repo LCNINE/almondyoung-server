@@ -169,6 +169,13 @@
       "when": 1796803758391,
       "tag": "20261209080918_unique-membership-manual-refund",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796808111193,
+      "tag": "20261209092151_unique-cash-receipt-replacement",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,8 @@
 import { randomUUID } from 'crypto';
 import * as postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import { walletSchema } from '../../schema';
+import { eq } from 'drizzle-orm';
+import { cashReceipts, walletSchema } from '../../schema';
 import { HyosungCashReceipt } from '../../cms/cms-api.client';
 import { HyosungCashReceiptManager } from './hyosung-cash-receipt.manager';
 
@@ -294,12 +295,14 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
     const AUDIT_CRON = 'hyosung-cash-receipt-audit';
     let hyosung: Map<string, HyosungCashReceipt>;
     let sent: Array<{ cashReceiptId: string; receiptNumber: string; totalAmount: number }>;
+    let rejectIds: Set<string>;
     let client: Record<string, jest.Mock>;
     let admin: HyosungCashReceiptManager;
 
     beforeEach(() => {
       hyosung = new Map();
       sent = [];
+      rejectIds = new Set();
       client = {
         getCashReceipt: jest.fn((id: string) => {
           const found = hyosung.get(id);
@@ -312,6 +315,13 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
         }),
         issueCashReceipt: jest.fn((dto: { cashReceiptId: string; receiptNumber: string; totalAmount: number }) => {
           sent.push(dto);
+          if (rejectIds.has(dto.cashReceiptId)) {
+            return Promise.resolve({
+              ok: false,
+              statusCode: 400,
+              error: { code: 'INVALID', message: '010-1234-5678 번호가 올바르지 않습니다' },
+            });
+          }
           const issued = { cashReceiptId: dto.cashReceiptId, status: '발급 완료', totalAmount: dto.totalAmount };
           hyosung.set(dto.cashReceiptId, issued);
 
@@ -407,7 +417,7 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
         status: 'FAILED',
         reason: 'ISSUE_REJECTED',
         attentionAt: '2026-12-03 00:00:00+00',
-        errorMessage: 'bad number',
+        errorMessage: '010-1234-5678 번호가 올바르지 않습니다',
       });
       await flagged(w.intentId, w.chargeId, { status: 'CANCELED', reason: null });
       const other = await withdrawal();
@@ -448,12 +458,13 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
         ours: { status: 'FAILED', amount: 10000 },
         theirs: null,
         reason: 'ISSUE_REJECTED',
-        reasonMessage: 'bad number',
+        reasonMessage: '효성이 발급을 거절했어요',
         attemptCount: 2,
         autoRetrying: false,
       });
       expect(data[2]).toMatchObject({ reason: 'OUTCOME_UNKNOWN', autoRetrying: true });
       expect(JSON.stringify(data)).not.toContain('01012345678');
+      expect(JSON.stringify(data)).not.toContain('010-1234-5678');
 
       const filtered = await admin.listAttention('ISSUE_REJECTED');
       expect(filtered.data.map((d) => d.receiptId)).toEqual([rejected.id]);
@@ -536,7 +547,7 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
       expect(await rowsOf(w.intentId)).toHaveLength(1);
     });
 
-    it('audit retry adopts a cancel done at Hyosung and resolves the finding', async () => {
+    it('audit retry adopts a cancel done at Hyosung, reissues the amount still owed and resolves', async () => {
       const w = await withdrawal();
       const live = await flagged(w.intentId, w.chargeId, { status: 'ISSUED', reason: null });
       await openAudit(live.providerReceiptId, live.id, 'STATUS_MISMATCH', '2026-12-08 21:00:00+00');
@@ -551,8 +562,99 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
         resolved: true,
       });
 
-      expect((await rowsOf(w.intentId))[0]).toMatchObject({ status: 'CANCELED' });
+      const rows = await rowsOf(w.intentId);
+      expect(rows.map((r) => [r.status, r.amount, r.attention_reason])).toEqual([
+        ['CANCELED', 10000, null],
+        ['ISSUED', 10000, null],
+      ]);
+      expect(rows[1].replaces_receipt_id).toBe(live.id);
       expect(await auditResolvedAt(live.providerReceiptId)).not.toBeNull();
+    });
+
+    it('with the switch off a Hyosung cancel waits as REISSUE_PENDING, the finding stays open and nothing claims auto retry', async () => {
+      process.env.HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED = 'false';
+      try {
+        const w = await withdrawal();
+        const live = await flagged(w.intentId, w.chargeId, { status: 'ISSUED', reason: null });
+        await openAudit(live.providerReceiptId, live.id, 'STATUS_MISMATCH', '2026-12-08 21:00:00+00');
+        hyosung.set(live.providerReceiptId, {
+          cashReceiptId: live.providerReceiptId,
+          status: '취소 완료',
+          totalAmount: 10000,
+        });
+
+        await expect(admin.retryAudit(live.providerReceiptId)).resolves.toEqual({
+          providerReceiptId: live.providerReceiptId,
+          resolved: false,
+        });
+
+        expect(await rowsOf(w.intentId)).toEqual([
+          expect.objectContaining({ status: 'CANCELED', attention_reason: 'REISSUE_PENDING' }),
+        ]);
+        expect(await auditResolvedAt(live.providerReceiptId)).toBeNull();
+        const { data } = await admin.listAttention('REISSUE_PENDING');
+        expect(data.find((d) => d.receiptId === live.id)).toMatchObject({ autoRetrying: false });
+        await expect(admin.retry(live.id)).rejects.toThrow('발급 스위치가 켜지면');
+      } finally {
+        process.env.HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED = 'true';
+      }
+    });
+
+    it('audit retry clears a rejected cancel and runs the reconciliation before resolving an amount finding', async () => {
+      const w = await withdrawal();
+      await refund(w.intentId, w.chargeId, 3000);
+      const live = await flagged(w.intentId, w.chargeId, { status: 'ISSUED', reason: 'CANCEL_REJECTED' });
+      await openAudit(live.providerReceiptId, live.id, 'AMOUNT_MISMATCH', '2026-12-08 21:00:00+00');
+      hyosung.set(live.providerReceiptId, {
+        cashReceiptId: live.providerReceiptId,
+        status: '발급 완료',
+        totalAmount: 10000,
+      });
+
+      await expect(admin.retryAudit(live.providerReceiptId)).resolves.toMatchObject({ resolved: true });
+
+      const rows = await rowsOf(w.intentId);
+      expect(rows.map((r) => [r.status, r.amount, r.attention_reason])).toEqual([
+        ['CANCELED', 10000, null],
+        ['ISSUED', 7000, null],
+      ]);
+      expect(await auditResolvedAt(live.providerReceiptId)).not.toBeNull();
+    });
+
+    it('a stale resolver does not resend an id the admin already replaced', async () => {
+      const w = await withdrawal();
+      const a = await flagged(w.intentId, w.chargeId, { status: 'PENDING', reason: null });
+      const db = drizzle(sql, { schema: walletSchema });
+      const [staleRow] = await db.select().from(cashReceipts).where(eq(cashReceipts.id, a.id));
+      rejectIds.add(a.providerReceiptId);
+
+      await admin.reconcileCharge(w.chargeId);
+      expect((await rowsOf(w.intentId))[0]).toMatchObject({ status: 'FAILED', attention_reason: 'ISSUE_REJECTED' });
+
+      const retried = await admin.retry(a.id);
+      expect(retried).toMatchObject({ status: 'ISSUED' });
+      rejectIds.clear();
+
+      await (admin as unknown as { resolveOne(row: unknown): Promise<unknown> }).resolveOne(staleRow);
+
+      expect(sent.map((d) => d.cashReceiptId)).toEqual([
+        a.providerReceiptId,
+        expect.not.stringMatching(a.providerReceiptId),
+      ]);
+      expect([...hyosung.values()].filter((r) => r.status === '발급 완료')).toHaveLength(1);
+      const rows = await rowsOf(w.intentId);
+      expect(rows.map((r) => r.status)).toEqual(['FAILED', 'ISSUED']);
+    });
+
+    it('a second replacement of the same rejected receipt is refused', async () => {
+      const w = await withdrawal();
+      const failed = await flagged(w.intentId, w.chargeId, { status: 'FAILED', reason: 'ISSUE_REJECTED' });
+      await admin.retry(failed.id);
+      await sql`update cash_receipts set attention_reason = 'ISSUE_REJECTED', attention_at = now() where id = ${failed.id}`;
+      await sql`update cash_receipts set status = 'CANCELED' where replaces_receipt_id = ${failed.id}`;
+
+      await expect(admin.retry(failed.id)).rejects.toThrow('이미 다시 발급한 영수증이에요');
+      expect(await rowsOf(w.intentId)).toHaveLength(2);
     });
 
     it('audit retry resolves an amount finding when Hyosung matches and reconciles to the target', async () => {
@@ -581,7 +683,7 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
       await openAudit(stranger, null, 'ONLY_AT_HYOSUNG', '2026-12-08 21:00:00+00');
       hyosung.set(stranger, { cashReceiptId: stranger, status: '발급 완료', totalAmount: 4990 });
 
-      await expect(admin.retryAudit(stranger)).rejects.toThrow('효성에만 발급된 영수증입니다');
+      await expect(admin.retryAudit(stranger)).rejects.toThrow('효성에만 발급된 영수증이에요');
       expect(await auditResolvedAt(stranger)).toBeNull();
 
       hyosung.set(stranger, { cashReceiptId: stranger, status: '취소 완료', totalAmount: 4990 });
@@ -600,7 +702,9 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
         totalAmount: 10000,
       });
 
-      await expect(admin.retryAudit(row.providerReceiptId)).rejects.toThrow('우리 기록은 취소인데');
+      await expect(admin.retryAudit(row.providerReceiptId)).rejects.toThrow(
+        '우리 기록은 취소인데 효성은 발급 완료예요',
+      );
       expect(await auditResolvedAt(row.providerReceiptId)).toBeNull();
       expect((await rowsOf(w.intentId))[0]).toMatchObject({ status: 'CANCELED' });
     });
@@ -869,6 +973,19 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
       listed = [{ cashReceiptId: id, status: '발급 완료' }];
       totalCount = 5;
       lookups.set(id, { cashReceiptId: id, status: '발급 완료', totalAmount: 10000 });
+
+      await auditor.auditAgainstHyosung();
+
+      const [row] = await audits();
+      expect(row.resolved_at).not.toBeNull();
+    });
+
+    it('a receipt only Hyosung has that Hyosung shows canceled is not flagged and its open finding resolves', async () => {
+      const stranger = providerId();
+      await sql`
+        insert into hyosung_cash_receipt_audits (provider_receipt_id, reason, hyosung_status, hyosung_amount)
+        values (${stranger}, 'ONLY_AT_HYOSUNG', '발급 완료', 4990)`;
+      listed = [{ cashReceiptId: stranger, status: '취소 완료', totalAmount: 4990 }];
 
       await auditor.auditAgainstHyosung();
 

@@ -1,8 +1,7 @@
 import { randomUUID } from 'crypto';
-import { Injectable, Logger } from '@nestjs/common';
+import { BadGatewayException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DbService, TxFor } from '@app/db';
 import { cronRuns } from '@app/cron-once';
-import { ConflictError, NotFoundError, UpstreamUnavailableError } from '@app/shared';
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import {
@@ -92,7 +91,18 @@ export type CashReceiptAttentionItem = {
 
 export type CashReceiptRetryResult = { receiptId: string; status: string; attentionReason: string | null };
 
-export type CashReceiptAuditRetryResult = { providerReceiptId: string; resolved: true };
+export type CashReceiptAuditRetryResult = { providerReceiptId: string; resolved: boolean };
+
+// 효성이 보낸 자유 문구에는 고객 번호가 섞일 수 있어 응답에는 사유별 고정 문구만 싣는다
+const REASON_MESSAGES: Record<CashReceiptAttentionReason, string> = {
+  ISSUE_REJECTED: '효성이 발급을 거절했어요',
+  CANCEL_REJECTED: '효성이 취소를 거절했어요',
+  OUTCOME_UNKNOWN: '효성 발급 결과를 3일 넘게 확인하지 못했어요',
+  STATUS_MISMATCH: '효성 기록과 상태가 달라요',
+  REISSUE_PENDING: '발급 스위치가 켜지면 남은 금액으로 다시 발급해요',
+  ONLY_AT_HYOSUNG: '효성에만 있는 영수증이에요',
+  AMOUNT_MISMATCH: '영수증 금액이 받은 금액과 달라요',
+};
 
 const AUDIT_CRON_NAME = 'hyosung-cash-receipt-audit';
 
@@ -189,9 +199,25 @@ function cancelInFlight(row: ReceiptRow, marker: { requestedAt: string }, now: D
   return !attemptedSince && now.getTime() - requestedAt < RESOLVE_GRACE_MS;
 }
 
-/** 크론이 스스로 다시 보는 행 — 결과 모르는 발급, 보내는 중인 취소, 스위치를 기다리는 재발급 */
+/** 크론이 지금 스스로 다시 보는 행 — 결과 모르는 발급, 보내는 중인 취소, 스위치가 켜진 동안의 미룬 재발급 */
 function autoRetrying(row: ReceiptRow): boolean {
-  return settlingElsewhere(row) || row.attentionReason === REISSUE_PENDING;
+  return settlingElsewhere(row) || (row.attentionReason === REISSUE_PENDING && issueEnabled());
+}
+
+function conflict(error: string, message: string): ConflictException {
+  return new ConflictException({ error, message });
+}
+
+function notFound(error: string, message: string): NotFoundException {
+  return new NotFoundException({ error, message });
+}
+
+/** 크론이 맡은 행과 스위치를 기다리는 재발급은 관리자가 건드리지 않는다 — 미룬 재발급 표시를 지우면 재발급이 사라진다 */
+function assertRetryable(row: ReceiptRow): void {
+  if (settlingElsewhere(row)) throw conflict('CASH_RECEIPT_AUTO_RETRYING', '자동 재시도 중인 영수증이에요');
+  if (row.attentionReason === REISSUE_PENDING) {
+    throw conflict('CASH_RECEIPT_REISSUE_WAITING', '발급 스위치가 켜지면 자동으로 다시 발급해요');
+  }
 }
 
 /**
@@ -214,7 +240,9 @@ export class HyosungCashReceiptManager {
     const prepared = await this.record(withdrawalId);
     if (!prepared) return;
 
-    const outcome = await this.sendAndConfirm(prepared.dto);
+    const outcome = await this.claimAndSend(prepared.receiptId, prepared.dto, false);
+    if (!outcome) return;
+
     await this.settle(prepared.receiptId, outcome);
 
     // 금액을 읽은 뒤 확정 전에 성공한 환불은 그 환불의 맞추기가 결과 모르는 발급 앞에서 물러났다 — 확정 직후 한 번 더 맞춘다
@@ -265,7 +293,10 @@ export class HyosungCashReceiptManager {
       const issue = step.kind === 'issue' ? step : await this.cancel(step, charge.amount, legIds);
       if (!issue) return;
 
-      await this.settle(issue.receiptId, await this.sendAndConfirm(issue.dto));
+      const outcome = await this.claimAndSend(issue.receiptId, issue.dto, false);
+      if (!outcome) return;
+
+      await this.settle(issue.receiptId, outcome);
     }
   }
 
@@ -489,7 +520,6 @@ export class HyosungCashReceiptManager {
           providerReceiptId: row.providerReceiptId ?? '',
           theirs: this.theirsFromResponse(row),
           reason: row.attentionReason ?? '',
-          reasonMessage: row.errorMessage,
           attentionAt: row.attentionAt ?? row.updatedAt,
         }),
       );
@@ -501,7 +531,6 @@ export class HyosungCashReceiptManager {
           providerReceiptId: audit.providerReceiptId,
           theirs: audit.hyosungStatus ? { status: audit.hyosungStatus, amount: audit.hyosungAmount } : null,
           reason: audit.reason,
-          reasonMessage: null,
           attentionAt: audit.foundAt,
         }),
       );
@@ -525,38 +554,30 @@ export class HyosungCashReceiptManager {
     return { count: (receiptCount?.value ?? 0) + (auditCount?.value ?? 0) };
   }
 
-  /**
-   * 확인 필요 표시가 붙은 영수증을 관리자가 다시 맞춘다. 효성에서 같은 ID 를 조회해 우리 행을 그 상태로 확정하고 표시를 지운 뒤 목표 금액에 맞춘다.
-   * 효성에 없는 거절 발급은 회원의 지금 번호로 새 ID 의 행을 만들어 발급한다. 효성 호출 중에는 행을 잠그지 않는다.
-   */
+  /** 효성에서 같은 ID 를 조회해 우리 행을 그 상태로 확정하고 표시를 지운 뒤 목표 금액에 맞춘다. 효성에 없는 거절 발급만 새 ID 로 한 번 다시 발급한다. */
   async retry(receiptId: string): Promise<CashReceiptRetryResult> {
     const [row] = await this.dbService.db
       .select()
       .from(cashReceipts)
       .where(and(eq(cashReceipts.id, receiptId), eq(cashReceipts.provider, 'HYOSUNG_CMS')))
       .limit(1);
-    if (!row) throw new NotFoundError(`Hyosung cash receipt not found: ${receiptId}`);
-    if (!row.attentionAt) throw new ConflictError('확인 필요 표시가 없는 영수증입니다');
-    if (autoRetrying(row)) throw new ConflictError('자동 재시도 중인 영수증입니다');
-    if (!row.providerReceiptId) throw new ConflictError('효성 영수증 ID 가 없는 영수증입니다');
+    if (!row) throw notFound('CASH_RECEIPT_NOT_FOUND', '효성 현금영수증을 찾을 수 없어요');
+    if (!row.attentionAt) throw conflict('CASH_RECEIPT_NOT_FLAGGED', '확인 필요 표시가 없는 영수증이에요');
 
-    const found = await this.lookup(row.providerReceiptId);
-    if (found.kind === 'unknown' || found.kind === 'rejected') {
-      throw new UpstreamUnavailableError('효성 조회 결과를 알 수 없습니다. 잠시 뒤 다시 시도해 주세요');
-    }
+    assertRetryable(row);
+    if (!row.providerReceiptId) throw conflict('CASH_RECEIPT_NO_PROVIDER_ID', '효성 영수증 ID 가 없는 영수증이에요');
+
+    const found = await this.lookupForAdmin(row.providerReceiptId);
     if (found.kind === 'not_found' && row.status !== 'FAILED') {
-      throw new ConflictError('효성에 이 영수증이 없습니다. 효성 창구에서 확인해 주세요');
+      throw conflict('CASH_RECEIPT_NOT_AT_HYOSUNG', '효성에 이 영수증이 없어요. 효성 창구에서 확인해 주세요');
     }
     if (found.kind === 'not_found' && !issueEnabled()) {
-      throw new ConflictError('발급 스위치가 꺼져 있어 다시 발급하지 않습니다');
+      throw conflict('CASH_RECEIPT_ISSUE_DISABLED', '발급 스위치가 꺼져 있어 다시 발급하지 않아요');
     }
 
     const reissue = await this.runConfirm(async (tx) => {
       const locked = await this.lockUnchanged(tx, row);
-      await tx
-        .update(cashReceipts)
-        .set({ attentionReason: null, attentionAt: null, updatedAt: new Date() })
-        .where(eq(cashReceipts.id, locked.id));
+      await this.clearAttention(tx, locked.id);
       if (found.kind === 'not_found') return this.recordReplacement(tx, locked);
 
       await this.adoptHyosungState(tx, locked, found);
@@ -565,9 +586,9 @@ export class HyosungCashReceiptManager {
     });
 
     if (reissue) {
-      const outcome = await this.sendAndConfirm(reissue.dto);
-      await this.settle(reissue.receiptId, outcome);
-      if (outcome.kind === 'issued') await this.reconcileCharge(reissue.chargeId);
+      const outcome = await this.claimAndSend(reissue.receiptId, reissue.dto, false);
+      if (outcome) await this.settle(reissue.receiptId, outcome);
+      if (outcome?.kind === 'issued') await this.reconcileCharge(reissue.chargeId);
 
       return this.retryResult(reissue.receiptId);
     }
@@ -577,10 +598,7 @@ export class HyosungCashReceiptManager {
     return this.retryResult(row.id);
   }
 
-  /**
-   * 열린 대사 발견을 관리자가 다시 맞춘다. 효성 단건 조회로 우리 행을 그 상태로 확정하고 발견을 닫은 뒤 목표 금액에 맞춘다.
-   * 우리 행이 없는 발견(효성에만 있음)은 효성에서 취소된 것이 확인될 때만 닫는다.
-   */
+  /** 효성 단건 조회로 우리 행을 그 상태로 확정하고 목표 금액까지 맞춘 뒤, 맞은 것이 확인될 때만 발견을 닫는다. 우리 행이 없으면 효성 취소가 확인될 때만 닫는다. */
   async retryAudit(providerReceiptId: string): Promise<CashReceiptAuditRetryResult> {
     const [audit] = await this.dbService.db
       .select()
@@ -592,29 +610,29 @@ export class HyosungCashReceiptManager {
         ),
       )
       .limit(1);
-    if (!audit) throw new NotFoundError(`Open Hyosung cash receipt audit not found: ${providerReceiptId}`);
+    if (!audit) throw notFound('CASH_RECEIPT_AUDIT_NOT_FOUND', '열린 대사 발견을 찾을 수 없어요');
 
     const [row] = await this.dbService.db
       .select()
       .from(cashReceipts)
       .where(and(eq(cashReceipts.provider, 'HYOSUNG_CMS'), eq(cashReceipts.providerReceiptId, providerReceiptId)))
       .limit(1);
-    if (row && autoRetrying(row)) throw new ConflictError('자동 재시도 중인 영수증입니다');
+    if (row) assertRetryable(row);
 
-    const found = await this.lookup(providerReceiptId);
-    if (found.kind === 'unknown' || found.kind === 'rejected') {
-      throw new UpstreamUnavailableError('효성 조회 결과를 알 수 없습니다. 잠시 뒤 다시 시도해 주세요');
-    }
+    const found = await this.lookupForAdmin(providerReceiptId);
     if (found.kind === 'not_found') {
-      throw new ConflictError('효성에 이 영수증이 없습니다. 효성 창구에서 확인해 주세요');
+      throw conflict('CASH_RECEIPT_NOT_AT_HYOSUNG', '효성에 이 영수증이 없어요. 효성 창구에서 확인해 주세요');
     }
 
     if (!row) {
       if (found.kind !== 'canceled') {
-        throw new ConflictError('효성에만 발급된 영수증입니다. 효성 창구에서 취소한 뒤 다시 맞춰 주세요');
+        throw conflict(
+          'CASH_RECEIPT_ONLY_AT_HYOSUNG',
+          '효성에만 발급된 영수증이에요. 효성 창구에서 취소한 뒤 다시 맞춰 주세요',
+        );
       }
 
-      await this.resolveAudit(this.dbService.db, providerReceiptId);
+      await this.resolveAudit(providerReceiptId);
 
       return { providerReceiptId, resolved: true };
     }
@@ -623,27 +641,76 @@ export class HyosungCashReceiptManager {
       const locked = await this.lockUnchanged(tx, row);
       const theirAmount = found.data.totalAmount;
       if (found.kind === 'issued' && theirAmount !== undefined && theirAmount !== locked.amount) {
-        throw new ConflictError(
-          `효성 발급 금액(${theirAmount})이 우리 기록(${locked.amount})과 다릅니다. 효성 창구에서 확인해 주세요`,
+        throw conflict(
+          'CASH_RECEIPT_HYOSUNG_AMOUNT_DIFFERS',
+          '효성 발급 금액이 우리 기록과 달라요. 효성 창구에서 확인해 주세요',
         );
       }
 
+      if (locked.attentionAt) await this.clearAttention(tx, locked.id);
       await this.adoptHyosungState(tx, locked, found);
-      await this.resolveAudit(tx, providerReceiptId);
     });
 
     await this.reconcileCharge(row.chargeId);
 
+    if (!(await this.chargeMatchesTarget(row.chargeId))) return { providerReceiptId, resolved: false };
+
+    await this.resolveAudit(providerReceiptId);
+
     return { providerReceiptId, resolved: true };
+  }
+
+  private async lookupForAdmin(
+    cashReceiptId: string,
+  ): Promise<Extract<HyosungOutcome, { kind: 'issued' | 'canceled' | 'not_found' }>> {
+    const found = await this.lookup(cashReceiptId);
+    if (found.kind === 'issued' || found.kind === 'canceled' || found.kind === 'not_found') return found;
+
+    throw new BadGatewayException({
+      error: 'HYOSUNG_LOOKUP_UNAVAILABLE',
+      message: '효성 조회 결과를 알 수 없어요. 잠시 뒤 다시 시도해 주세요',
+    });
+  }
+
+  private async clearAttention(tx: TxFor<WalletSchema>, receiptId: string): Promise<void> {
+    await tx
+      .update(cashReceipts)
+      .set({ attentionReason: null, attentionAt: null, updatedAt: new Date() })
+      .where(eq(cashReceipts.id, receiptId));
+  }
+
+  /** 결제분의 효성 영수증이 목표 금액에 맞고 진행 중인 발급·취소·미룬 재발급이 없다 */
+  private async chargeMatchesTarget(chargeId: string): Promise<boolean> {
+    const [charge] = await this.dbService.db.select().from(charges).where(eq(charges.id, chargeId)).limit(1);
+    if (!charge) return false;
+
+    const legIds = await legChargeIds(this.dbService.db, charge);
+    const target = await this.targetAmount(this.dbService.db, charge.amount, legIds);
+    const rows = await this.dbService.db
+      .select()
+      .from(cashReceipts)
+      .where(and(eq(cashReceipts.provider, 'HYOSUNG_CMS'), inArray(cashReceipts.chargeId, legIds)));
+    const unsettled = rows.some(
+      (r) =>
+        r.status === 'PENDING' || cancelMarkerOf(r.requestPayload) !== null || r.attentionReason === REISSUE_PENDING,
+    );
+    if (unsettled) return false;
+
+    const live = rows.filter((r) => r.status === 'ISSUED');
+    if (target <= 0) return live.length === 0;
+
+    return live.length === 1 && live[0].amount === target;
   }
 
   private async runConfirm<T>(fn: (tx: TxFor<WalletSchema>) => Promise<T>): Promise<T> {
     try {
       return await this.dbService.run(fn);
     } catch (error: unknown) {
-      // 효성 상태로 확정하려던 행 말고 살아 있는 영수증이 이미 있다
       if (isUniqueViolation(error)) {
-        throw new ConflictError('이 결제분에 살아 있는 다른 영수증이 있습니다. 효성 창구에서 확인해 주세요');
+        throw conflict(
+          'CASH_RECEIPT_LIVE_EXISTS',
+          '이 결제분에 살아 있는 다른 영수증이나 이미 다시 발급한 영수증이 있어요. 효성 창구에서 확인해 주세요',
+        );
       }
       throw error;
     }
@@ -652,9 +719,11 @@ export class HyosungCashReceiptManager {
   private async lockUnchanged(tx: TxFor<WalletSchema>, row: ReceiptRow): Promise<ReceiptRow> {
     const [locked] = await tx.select().from(cashReceipts).where(eq(cashReceipts.id, row.id)).limit(1).for('update');
     const sameAttention = locked?.attentionAt?.getTime() === row.attentionAt?.getTime();
-    if (!locked || locked.status !== row.status || !sameAttention || autoRetrying(locked)) {
-      throw new ConflictError('그 사이 영수증이 바뀌었습니다. 목록을 새로 고친 뒤 다시 시도해 주세요');
+    if (!locked || locked.status !== row.status || !sameAttention) {
+      throw conflict('CASH_RECEIPT_CHANGED', '그 사이 영수증이 바뀌었어요. 목록을 새로 고친 뒤 다시 시도해 주세요');
     }
+
+    assertRetryable(locked);
 
     return locked;
   }
@@ -670,7 +739,10 @@ export class HyosungCashReceiptManager {
     if (found.kind === 'issued') {
       if (row.status === 'ISSUED') return;
       if (row.status !== 'FAILED') {
-        throw new ConflictError('우리 기록은 취소인데 효성은 발급 완료입니다. 효성 창구에서 확인해 주세요');
+        throw conflict(
+          'CASH_RECEIPT_HYOSUNG_ISSUED_OURS_CANCELED',
+          '우리 기록은 취소인데 효성은 발급 완료예요. 효성 창구에서 확인해 주세요',
+        );
       }
 
       await tx
@@ -690,6 +762,8 @@ export class HyosungCashReceiptManager {
 
     if (row.status === 'CANCELED') return;
 
+    // 효성에서 취소됐어도 받은 돈이 남아 있으면 남은 금액으로 다시 발급해야 한다 — 맞추기·크론이 이 표시로 집는다
+    const reissue = await this.reissueNeededAfterCancel(tx, row);
     await tx
       .update(cashReceipts)
       .set({
@@ -697,16 +771,46 @@ export class HyosungCashReceiptManager {
         canceledAmount: row.amount,
         canceledAt: now,
         responsePayload: { ...row.responsePayload, cancelReceipt: found.data },
+        attentionReason: reissue ? REISSUE_PENDING : null,
+        attentionAt: reissue ? now : null,
         updatedAt: now,
       })
       .where(eq(cashReceipts.id, row.id));
   }
 
-  /** 거절된 발급 대신 회원의 지금 번호로 새 ID 의 행을 남긴다. 번호가 없거나 목표 금액이 0 이면 남기지 않는다. */
+  private async reissueNeededAfterCancel(tx: TxFor<WalletSchema>, row: ReceiptRow): Promise<boolean> {
+    const [charge] = await tx.select().from(charges).where(eq(charges.id, row.chargeId)).limit(1);
+    if (!charge) return false;
+
+    const legIds = await legChargeIds(tx, charge);
+    const [otherLive] = await tx
+      .select({ id: cashReceipts.id })
+      .from(cashReceipts)
+      .where(
+        and(
+          inArray(cashReceipts.chargeId, legIds),
+          inArray(cashReceipts.status, ['PENDING', 'ISSUED']),
+          ne(cashReceipts.id, row.id),
+        ),
+      )
+      .limit(1);
+    if (otherLive) return false;
+
+    return (await this.targetAmount(tx, charge.amount, legIds)) > 0;
+  }
+
+  /** 거절된 발급 대신 회원의 지금 번호로 새 ID 의 행을 남긴다. 거절 행 하나에 한 번뿐이고, 번호가 없거나 목표 금액이 0 이면 남기지 않는다. */
   private async recordReplacement(
     tx: TxFor<WalletSchema>,
     failed: ReceiptRow,
   ): Promise<{ receiptId: string; chargeId: string; dto: IssueCashReceiptDto } | null> {
+    const [replacement] = await tx
+      .select({ id: cashReceipts.id })
+      .from(cashReceipts)
+      .where(eq(cashReceipts.replacesReceiptId, failed.id))
+      .limit(1);
+    if (replacement) throw conflict('CASH_RECEIPT_ALREADY_REPLACED', '이미 다시 발급한 영수증이에요');
+
     const [withdrawal] = await tx
       .select({ id: cmsWithdrawals.id })
       .from(cmsWithdrawals)
@@ -718,8 +822,8 @@ export class HyosungCashReceiptManager {
     return this.recordInTx(tx, withdrawal.id, failed.id);
   }
 
-  private async resolveAudit(db: Pick<TxFor<WalletSchema>, 'update'>, providerReceiptId: string): Promise<void> {
-    await db
+  private async resolveAudit(providerReceiptId: string): Promise<void> {
+    await this.dbService.db
       .update(hyosungCashReceiptAudits)
       .set({ resolvedAt: new Date() })
       .where(
@@ -748,7 +852,6 @@ export class HyosungCashReceiptManager {
       providerReceiptId: string;
       theirs: CashReceiptAttentionItem['theirs'];
       reason: string;
-      reasonMessage: string | null;
       attentionAt: Date;
     },
   ): CashReceiptAttentionItem {
@@ -763,7 +866,7 @@ export class HyosungCashReceiptManager {
       ours: row ? { status: row.status, amount: row.amount } : null,
       theirs: fields.theirs,
       reason: fields.reason,
-      reasonMessage: fields.reasonMessage,
+      reasonMessage: isCashReceiptAttentionReason(fields.reason) ? REASON_MESSAGES[fields.reason] : null,
       attentionAt: fields.attentionAt.toISOString(),
       lastAttemptAt: row?.lastAttemptAt?.toISOString() ?? null,
       attemptCount: row?.attemptCount ?? 0,
@@ -945,14 +1048,21 @@ export class HyosungCashReceiptManager {
 
     let outcome = await this.lookup(receiptId);
     if (outcome.kind === 'not_found') {
-      outcome = await this.sendAndConfirm({
-        cashReceiptId: receiptId,
-        receiptNumber: row.customerIdentityNumber,
-        supplyAmount: row.supplyAmount ?? 0,
-        vatAmount: row.vatAmount ?? 0,
-        serviceAmount: 0,
-        totalAmount: row.amount,
-      });
+      const resent = await this.claimAndSend(
+        row.id,
+        {
+          cashReceiptId: receiptId,
+          receiptNumber: row.customerIdentityNumber,
+          supplyAmount: row.supplyAmount ?? 0,
+          vatAmount: row.vatAmount ?? 0,
+          serviceAmount: 0,
+          totalAmount: row.amount,
+        },
+        true,
+      );
+      if (!resent) return null;
+
+      outcome = resent;
     }
 
     await this.settle(row.id, outcome);
@@ -1299,6 +1409,37 @@ export class HyosungCashReceiptManager {
    * 거절은 같은 ID 로 조회해 404 일 때만 거절로 확정한다. 같은 ID 를 다른 호출이 먼저 보내 효성이 중복으로 거절했을 수 있어서다 —
    * 그때 FAILED 로 닫으면 먼저 보낸 쪽의 성공이 막히고 다음 발급이 새 ID 로 또 나간다.
    */
+  /** 보내기 직전에 행을 차지한다 — PENDING 이고 대신하는 영수증이 없고 다른 호출이 막 보내지 않았을 때만 보낸다 */
+  private async claimAndSend(
+    receiptId: string,
+    dto: IssueCashReceiptDto,
+    resend: boolean,
+  ): Promise<HyosungOutcome | null> {
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - RESOLVE_GRACE_MS).toISOString();
+    const claimed = await this.dbService.db
+      .update(cashReceipts)
+      .set({ lastAttemptAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(cashReceipts.id, receiptId),
+          eq(cashReceipts.status, 'PENDING'),
+          sql`not exists (select 1 from cash_receipts r where r.replaces_receipt_id = ${cashReceipts.id})`,
+          resend
+            ? sql`coalesce(${cashReceipts.lastAttemptAt}, ${cashReceipts.createdAt}) < ${cutoff}::timestamptz`
+            : isNull(cashReceipts.lastAttemptAt),
+        ),
+      )
+      .returning({ id: cashReceipts.id });
+    if (claimed.length === 0) {
+      this.logger.warn(`Hyosung cash receipt send skipped, row not claimable: receipt=${receiptId}`);
+
+      return null;
+    }
+
+    return this.sendAndConfirm(dto);
+  }
+
   private async sendAndConfirm(dto: IssueCashReceiptDto): Promise<HyosungOutcome> {
     const outcome = await this.send(dto);
     if (outcome.kind !== 'rejected') return outcome;
