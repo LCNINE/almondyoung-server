@@ -4,8 +4,17 @@ import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Can } from '@/components/auth/can';
+import {
+  CS_FORM_TABLE,
+  CS_TITLE,
+  LIST_LINK,
+  LIST_SMALL,
+} from '@/components/common/list-styles';
 import { Button } from '@/components/ui/button';
-import { FoStatusBadge } from '@/components/table/table-cells/fulfillment/fo-status-cell';
+import {
+  FoStatusBadge,
+  foStatusLabel,
+} from '@/components/table/table-cells/fulfillment/fo-status-cell';
 import { shipmentStatusLabel } from '@/features/order/fulfillments/detail/fulfillment-labels';
 import { fulfillmentDetailHref } from '@/features/order/fulfillments/template/detail-href';
 import { AllocationTierBadge } from '@/features/order/allocation-tier/allocation-tier-badge';
@@ -30,59 +39,143 @@ const BusinessTimelineModal = dynamic(
   { ssr: false }
 );
 
+type SectionVariant = 'card' | 'list';
+
+const LOOK = {
+  card: {
+    line: 'text-xs',
+    link: 'rounded text-primary underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
+    muted: 'text-xs text-gray-500',
+    note: 'text-sm text-gray-500',
+    boxPrefix: '상자 ',
+  },
+  list: {
+    line: '',
+    link: LIST_LINK,
+    muted: 'text-[#666]',
+    note: 'text-[#666]',
+    boxPrefix: '',
+  },
+} satisfies Record<
+  SectionVariant,
+  {
+    line: string;
+    link: string;
+    muted: string;
+    note: string;
+    boxPrefix: string;
+  }
+>;
+
+function RetryButton({
+  variant,
+  onRetry,
+}: {
+  variant: SectionVariant;
+  onRetry: () => void;
+}) {
+  if (variant === 'list') {
+    return (
+      <button type="button" className={LIST_SMALL} onClick={onRetry}>
+        다시 시도
+      </button>
+    );
+  }
+
+  return (
+    <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+      다시 시도
+    </Button>
+  );
+}
+
 function FulfillmentShipments({
   fo,
   orderNo,
+  variant,
 }: {
   fo: { id: string };
   orderNo: string;
+  variant: SectionVariant;
 }) {
+  const gate = useReadGate(['fulfillment.shipment.read']);
+  const query = useFulfillmentShipments(fo.id, { enabled: gate.enabled });
+
+  if (!gate.enabled) return null;
+
+  const body = (
+    <ShipmentLines fo={fo} orderNo={orderNo} variant={variant} query={query} />
+  );
+
+  if (variant === 'card') return body;
+
+  return (
+    <tr>
+      <th scope="row">상자</th>
+      <td>{body}</td>
+    </tr>
+  );
+}
+
+function ShipmentLines({
+  fo,
+  orderNo,
+  variant,
+  query,
+}: {
+  fo: { id: string };
+  orderNo: string;
+  variant: SectionVariant;
+  query: ReturnType<typeof useFulfillmentShipments>;
+}) {
+  const look = LOOK[variant];
   const [tiering, setTiering] = useState<AllocationTierDialogTarget | null>(
     null
   );
-  const gate = useReadGate(['fulfillment.shipment.read']);
-  const { data, isPending, isError, refetch } = useFulfillmentShipments(fo.id, {
-    enabled: gate.enabled,
-  });
+  const { data, isPending, isError, refetch } = query;
 
-  if (!gate.enabled) return null;
-  if (isPending)
-    return <p className="text-xs text-gray-500">상자를 불러오는 중…</p>;
+  if (isPending) return <p className={look.muted}>상자를 불러오는 중…</p>;
+
   if (isError) {
     return (
-      <div className="flex items-center gap-2 text-xs text-red-600">
+      <div className={`flex items-center gap-2 text-red-600 ${look.line}`}>
         <span>상자를 불러오지 못했어요.</span>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => void refetch()}
-        >
-          다시 시도
-        </Button>
+        <RetryButton variant={variant} onRetry={() => void refetch()} />
       </div>
     );
   }
+
   // 합친 뒤 남은 옛 상자는 쓰지 않는 상자라 보이지 않는다
   const boxes = data.filter((s) => s.status !== 'superseded');
-  if (boxes.length === 0)
-    return <p className="text-xs text-gray-500">아직 상자가 없어요.</p>;
+  if (boxes.length === 0) {
+    return <p className={look.muted}>아직 상자가 없어요.</p>;
+  }
 
   return (
     <>
       <ul className="flex flex-col gap-1">
         {boxes.map((s) => (
-          <li key={s.id} className="flex flex-wrap items-center gap-2 text-xs">
+          <li
+            key={s.id}
+            className={`flex flex-wrap items-center gap-2 ${look.line}`}
+          >
             <Link
               href={fulfillmentDetailHref(fo.id, s.id)}
-              className="rounded text-primary underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              className={look.link}
             >
-              상자 <span className="font-mono">{s.id.slice(0, 8)}</span> ·{' '}
+              {look.boxPrefix}
+              <span className="font-mono">{s.id.slice(0, 8)}</span> ·{' '}
               {shipmentStatusLabel(s.status)} — 배송·송장 보기
             </Link>
             {lookupTierMenu(s, fo.id).kind === 'menu' && (
               <>
-                <span className="tabular-nums text-gray-500">
+                <span
+                  className={
+                    variant === 'list'
+                      ? 'tabular-nums text-[#666]'
+                      : 'tabular-nums text-gray-500'
+                  }
+                >
                   재고 {s.reservedQty}/{s.totalQty}
                 </span>
                 <AllocationTierBadge tier={s.allocationTier} className="" />
@@ -132,11 +225,17 @@ type LineRouteCounts = {
 };
 
 /** 출고주문에 들어가지 않는 상품이 어떻게 나가는지 */
-function OffWarehouseNotes({ counts }: { counts: LineRouteCounts }) {
+function OffWarehouseNotes({
+  counts,
+  variant,
+}: {
+  counts: LineRouteCounts;
+  variant: SectionVariant;
+}) {
   const printGate = useReadGate(['order.order.read']);
   if (counts.outsourced === 0 && counts.digital === 0) return null;
   return (
-    <ul className="flex flex-col gap-0.5 text-xs text-gray-500">
+    <ul className={`flex flex-col gap-0.5 ${LOOK[variant].muted}`}>
       {counts.outsourced > 0 && (
         <li>
           인쇄 상품은 출고주문에 들어가지 않고 인쇄소가 고객에게 바로 보내요.
@@ -157,6 +256,7 @@ export function OrderFulfillmentSection({
   orderNo,
   fulfillmentOrder,
   lineRouteCounts,
+  variant = 'card',
 }: {
   orderId: string;
   orderNo: string;
@@ -164,9 +264,110 @@ export function OrderFulfillmentSection({
   fulfillmentOrder: FulfillmentRef | null | undefined;
   /** 주문 상세 응답이 싣는다. undefined(옛 응답)면 출고주문이 생길 상품이 있는지 모른다 */
   lineRouteCounts?: LineRouteCounts;
+  variant?: SectionVariant;
 }) {
   const gate = useReadGate(['fulfillment.order.read']);
   const [timelineOpen, setTimelineOpen] = useState(false);
+  const look = LOOK[variant];
+
+  const notes = lineRouteCounts && (
+    <OffWarehouseNotes counts={lineRouteCounts} variant={variant} />
+  );
+
+  const body =
+    fulfillmentOrder === undefined || gate.pending ? null : gate.failed ? (
+      <p className={look.note}>
+        권한을 확인하지 못해 출고주문을 보이지 않았어요. 새로고침해 주세요.
+      </p>
+    ) : !gate.enabled ? (
+      <p className={look.note}>출고주문을 볼 권한이 없어요.</p>
+    ) : fulfillmentOrder === null ? (
+      <div className="flex flex-col gap-1.5">
+        <p className={look.note}>
+          {lineRouteCounts?.warehouse === 0
+            ? '창고에서 내보낼 상품이 없는 주문이에요.'
+            : '아직 출고주문이 없어요.'}
+        </p>
+        {notes}
+      </div>
+    ) : variant === 'list' ? (
+      <div className="flex flex-col gap-1.5">
+        <table className={CS_FORM_TABLE}>
+          <tbody>
+            <tr>
+              <th scope="row">출고주문</th>
+              <td>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-[2px] border border-[#dbdbdb] bg-[#f3f3f3] px-1.5 py-0.5 text-[12px]">
+                    {foStatusLabel(fulfillmentOrder.status)}
+                  </span>
+                  <Link
+                    href={fulfillmentDetailHref(fulfillmentOrder.id)}
+                    className={LIST_LINK}
+                  >
+                    출고주문 상세
+                  </Link>
+                </div>
+              </td>
+            </tr>
+            <FulfillmentShipments
+              fo={fulfillmentOrder}
+              orderNo={orderNo}
+              variant="list"
+            />
+          </tbody>
+        </table>
+        {notes}
+      </div>
+    ) : (
+      <div className="flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <FoStatusBadge status={fulfillmentOrder.status} />
+          <Link
+            href={fulfillmentDetailHref(fulfillmentOrder.id)}
+            className="rounded text-sm text-primary underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+          >
+            출고주문 상세
+          </Link>
+        </div>
+        <FulfillmentShipments
+          fo={fulfillmentOrder}
+          orderNo={orderNo}
+          variant="card"
+        />
+        {notes}
+      </div>
+    );
+
+  const timeline = timelineOpen && (
+    <BusinessTimelineModal
+      order={{ orderId, orderNo }}
+      open={timelineOpen}
+      onOpenChange={setTimelineOpen}
+    />
+  );
+
+  if (variant === 'list') {
+    return (
+      <section
+        aria-label="출고"
+        className="flex flex-col gap-1.5 text-[13px] text-[#333]"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h3 className={CS_TITLE}>출고</h3>
+          <button
+            type="button"
+            className={LIST_SMALL}
+            onClick={() => setTimelineOpen(true)}
+          >
+            주문 이력 보기
+          </button>
+        </div>
+        {body}
+        {timeline}
+      </section>
+    );
+  }
 
   return (
     <section className="rounded-md border border-gray-200 bg-white p-4">
@@ -181,43 +382,8 @@ export function OrderFulfillmentSection({
           주문 이력 보기
         </Button>
       </div>
-      {fulfillmentOrder === undefined || gate.pending ? null : gate.failed ? (
-        <p className="text-sm text-gray-500">
-          권한을 확인하지 못해 출고주문을 보이지 않았어요. 새로고침해 주세요.
-        </p>
-      ) : !gate.enabled ? (
-        <p className="text-sm text-gray-500">출고주문을 볼 권한이 없어요.</p>
-      ) : fulfillmentOrder === null ? (
-        <div className="flex flex-col gap-1.5">
-          <p className="text-sm text-gray-500">
-            {lineRouteCounts?.warehouse === 0
-              ? '창고에서 내보낼 상품이 없는 주문이에요.'
-              : '아직 출고주문이 없어요.'}
-          </p>
-          {lineRouteCounts && <OffWarehouseNotes counts={lineRouteCounts} />}
-        </div>
-      ) : (
-        <div className="flex flex-col gap-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <FoStatusBadge status={fulfillmentOrder.status} />
-            <Link
-              href={fulfillmentDetailHref(fulfillmentOrder.id)}
-              className="rounded text-sm text-primary underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-            >
-              출고주문 상세
-            </Link>
-          </div>
-          <FulfillmentShipments fo={fulfillmentOrder} orderNo={orderNo} />
-          {lineRouteCounts && <OffWarehouseNotes counts={lineRouteCounts} />}
-        </div>
-      )}
-      {timelineOpen && (
-        <BusinessTimelineModal
-          order={{ orderId, orderNo }}
-          open={timelineOpen}
-          onOpenChange={setTimelineOpen}
-        />
-      )}
+      {body}
+      {timeline}
     </section>
   );
 }

@@ -14,6 +14,8 @@ import {
   LIST_INPUT,
   LIST_SMALL,
   LIST_SMALL_PRIMARY,
+} from '@/components/common/list-styles';
+import {
   ListDialog,
   Notice,
   NoticeLine,

@@ -21,7 +21,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { saveOrderWorkbook } from '../../utils/order-export';
-import { LIST_BUTTON } from './list-dialog';
+import { LIST_BUTTON } from '@/components/common/list-styles';
 
 type Source = CreateSalesOrderExport | { jobId: string };
 

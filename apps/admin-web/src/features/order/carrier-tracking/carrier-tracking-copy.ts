@@ -92,18 +92,6 @@ export const ATTENTION_TITLE: Record<CarrierAttentionKind, string> = {
   poll_ended: '자동 조회 끝남',
 };
 
-/** 같은 이유끼리 묶는다 — 다음 할 일을 한 번만 말한다. 순서는 받은 순서(급한 것부터)다. */
-export function groupByKind(
-  items: CarrierTrackingItem[]
-): { kind: CarrierAttentionKind; items: CarrierTrackingItem[] }[] {
-  const groups = new Map<CarrierAttentionKind, CarrierTrackingItem[]>();
-  for (const item of items) {
-    if (!item.kind) continue;
-    groups.set(item.kind, [...(groups.get(item.kind) ?? []), item]);
-  }
-  return [...groups].map(([kind, rows]) => ({ kind, items: rows }));
-}
-
 /** 이 상자를 어떻게 끝내는지. 되돌리기 권한이 없는 사람에게는 넘길 사람을 말한다. */
 export function nextStepText(
   kind: CarrierAttentionKind | null,
@@ -151,7 +139,8 @@ export function lastCheckText(item: CarrierTrackingItem, now: Date): string {
 
 /** 확인할 일이 아닐 때의 한 줄(상자 상세) */
 export function normalText(item: CarrierTrackingItem, now: Date): string {
-  if (item.recalled) return '되돌린 출고입니다. 택배사가 수거한 기록은 없습니다.';
+  if (item.recalled)
+    return '되돌린 출고입니다. 택배사가 수거한 기록은 없습니다.';
   if (item.accepted) return '택배사가 받았습니다.';
   if (new Date(item.dueAt) <= now) return '';
   return `집하 대기 중 · ${kstDateTime(item.dueAt)}까지 집하 기록이 없으면 확인 필요 송장으로 표시됩니다.`;

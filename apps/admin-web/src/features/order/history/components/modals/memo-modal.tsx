@@ -8,8 +8,8 @@ import {
   LIST_BUTTON,
   LIST_BUTTON_PRIMARY,
   LIST_FORM_TABLE,
-  ListDialog,
-} from '../list/list-dialog';
+} from '@/components/common/list-styles';
+import { ListDialog } from '../list/list-dialog';
 
 export function MemoModal({
   order,

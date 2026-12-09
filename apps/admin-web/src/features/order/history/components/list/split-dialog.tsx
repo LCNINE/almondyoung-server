@@ -25,11 +25,8 @@ import {
   LIST_INPUT,
   LIST_SMALL,
   LIST_TABLE,
-  ListDialog,
-  Notice,
-  NoticeLine,
-  SectionTitle,
-} from './list-dialog';
+} from '@/components/common/list-styles';
+import { ListDialog, Notice, NoticeLine, SectionTitle } from './list-dialog';
 
 type Request = {
   shipmentId: string;

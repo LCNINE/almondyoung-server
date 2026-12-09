@@ -6,6 +6,8 @@ import {
   LIST_BUTTON,
   LIST_BUTTON_PRIMARY,
   LIST_FORM_TABLE,
+} from '@/components/common/list-styles';
+import {
   ListDialog,
   Notice,
   NoticeLine,

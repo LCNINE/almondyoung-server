@@ -31,11 +31,8 @@ import {
   LIST_SMALL_DANGER,
   LIST_SMALL_PRIMARY,
   LIST_TABLE,
-  ListDialog,
-  Notice,
-  NoticeLine,
-  SectionTitle,
-} from './list-dialog';
+} from '@/components/common/list-styles';
+import { ListDialog, Notice, NoticeLine, SectionTitle } from './list-dialog';
 
 const PAGE = 10;
 

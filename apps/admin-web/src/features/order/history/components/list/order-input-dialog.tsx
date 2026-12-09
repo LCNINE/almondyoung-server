@@ -33,7 +33,8 @@ import { optionTextOf } from '../../utils/option-text';
 import { isMaskedRecipient } from '../../utils/masked-recipient';
 import { recipientEditBlockOf, type WorkRow } from '../../utils/work-rows';
 import { PurchaseSatisfactionSection } from '../purchase-satisfaction-section';
-import { ListDialog, LIST_INPUT } from './list-dialog';
+import { LIST_INPUT } from '@/components/common/list-styles';
+import { ListDialog } from './list-dialog';
 import { shownChannelOrderNo } from '@/lib/utils/order-no';
 
 const BUTTON =

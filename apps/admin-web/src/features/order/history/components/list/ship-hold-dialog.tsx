@@ -11,8 +11,8 @@ import {
   LIST_BUTTON_PRIMARY,
   LIST_INPUT,
   LIST_TABLE,
-  ListDialog,
-} from './list-dialog';
+} from '@/components/common/list-styles';
+import { ListDialog } from './list-dialog';
 
 const INDEFINITE_YEAR = '9999';
 

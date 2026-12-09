@@ -76,11 +76,24 @@ type WithoutSelection<T> = BaseProps<T> & {
 
 export type MergedDataTableProps<T> = WithSelection<T> | WithoutSelection<T>;
 
-const HEAD_CELL =
+export const HEAD_CELL =
     'h-[52px] border-t-2 border-b-2 border-r border-t-[#066d9b] border-b-[#b2b2b2] border-r-[#cecece] border-l-[#cecece] bg-[#f8f8f8] px-1 text-center font-bold';
-const BODY_CELL =
+export const BODY_CELL =
     'border-b border-r border-[#cecece] px-1.5 py-[7px] align-middle break-keep [overflow-wrap:anywhere]';
 const STICKY_HEAD = 'min-[1441px]:sticky min-[1441px]:top-[58px] min-[1441px]:z-20';
+
+const ROW_CLICK_IGNORED =
+    'button, a, input, select, textarea, label, [role^="menu"], [role="dialog"], [role="alertdialog"]';
+
+export function isRowClickIgnored(e: React.MouseEvent<HTMLElement>): boolean {
+    const target = e.target;
+    if (!(target instanceof Element)) return true;
+    // 셀에서 띄운 대화상자는 포털이라 DOM 은 밖인데 React 이벤트는 행까지 올라온다
+    if (!e.currentTarget.contains(target)) return true;
+    if (target.closest(ROW_CLICK_IGNORED)) return true;
+
+    return Boolean(window.getSelection()?.toString());
+}
 
 type RowMeta<T> = {
     row: T;
@@ -343,11 +356,7 @@ export function MergedDataTable<T extends Record<string, unknown>>(
                                     onClick={(e) => {
                                         if (href) return router.push(href);
                                         if (!onRowClick) return;
-                                        const target = e.target as HTMLElement;
-                                        // 셀에서 띄운 대화상자는 포털이라 DOM 은 밖인데 React 이벤트는 행까지 올라온다
-                                        if (!e.currentTarget.contains(target)) return;
-                                        if (target.closest('button, a, input, label, [role="menuitem"]')) return;
-                                        if (window.getSelection()?.toString()) return;
+                                        if (isRowClickIgnored(e)) return;
                                         onRowClick(row);
                                     }}
                                 >

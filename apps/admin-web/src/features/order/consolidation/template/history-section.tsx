@@ -18,7 +18,7 @@ import {
   LIST_MINI,
   LIST_SMALL,
   LIST_TABLE,
-} from '@/features/order/history/components/list/list-dialog';
+} from '@/components/common/list-styles';
 import { OrderInputDialog } from '@/features/order/history/components/list/order-input-dialog';
 import { BoxSplitDialog } from '@/features/order/history/components/list/split-dialog';
 import { usePermissionCheck } from '@/hooks/use-permission';

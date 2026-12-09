@@ -15,9 +15,8 @@ import {
   LIST_FORM_TABLE,
   LIST_SMALL,
   LIST_TABLE,
-  ListDialog,
-  SectionTitle,
-} from './list-dialog';
+} from '@/components/common/list-styles';
+import { ListDialog, SectionTitle } from './list-dialog';
 
 /** C/S상태 칸을 눌러 여는 처리 창 */
 export function CsDialog({

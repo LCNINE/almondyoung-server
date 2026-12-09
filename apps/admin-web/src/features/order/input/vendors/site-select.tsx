@@ -15,7 +15,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover';
-import { LIST_INPUT } from '@/features/order/history/components/list/list-dialog';
+import { LIST_INPUT } from '@/components/common/list-styles';
 import type { ManualOrderVendorSite } from '@/lib/api/domains/orders/order-inputs.client';
 import { cn } from '@/lib/utils/ui';
 import { siteMark, VendorMark } from '../vendor-mark';

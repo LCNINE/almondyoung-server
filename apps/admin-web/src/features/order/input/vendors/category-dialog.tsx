@@ -12,6 +12,8 @@ import {
   LIST_SMALL_DANGER,
   LIST_SMALL_PRIMARY,
   LIST_TABLE,
+} from '@/components/common/list-styles';
+import {
   ListDialog,
   Notice,
   NoticeLine,

@@ -16,8 +16,8 @@ import {
   LIST_BUTTON,
   LIST_BUTTON_PRIMARY,
   LIST_INPUT,
-  ListDialog,
-} from './list-dialog';
+} from '@/components/common/list-styles';
+import { ListDialog } from './list-dialog';
 
 /** 진행현황의 송장입력을 눌러 여는 창 */
 export function InvoiceDialog({

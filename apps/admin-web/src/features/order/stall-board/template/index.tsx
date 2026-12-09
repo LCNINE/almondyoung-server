@@ -249,7 +249,6 @@ function TrackTabs({
   open: number;
 }) {
   const count = { carrier: attention, orders: open };
-  const active = TABS.find((t) => t.key === tab) ?? TABS[0];
 
   const move = (event: React.KeyboardEvent, index: number) => {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') {
@@ -261,37 +260,35 @@ function TrackTabs({
   };
 
   return (
-    <div className="space-y-1.5">
-      <div role="tablist" aria-label="발송 확인" className="flex border-b">
-        {TABS.map((t, index) => (
-          <button
-            key={t.key}
-            id={`track-tab-${t.key}`}
-            type="button"
-            role="tab"
-            aria-controls={`track-panel-${t.key}`}
-            aria-selected={tab === t.key}
-            tabIndex={tab === t.key ? 0 : -1}
-            onClick={() => onTab(t.key)}
-            onKeyDown={(event) => move(event, index)}
+    <div role="tablist" aria-label="발송 확인" className="flex border-b">
+      {TABS.map((t, index) => (
+        <button
+          key={t.key}
+          id={`track-tab-${t.key}`}
+          type="button"
+          role="tab"
+          title={t.hint}
+          aria-controls={`track-panel-${t.key}`}
+          aria-selected={tab === t.key}
+          tabIndex={tab === t.key ? 0 : -1}
+          onClick={() => onTab(t.key)}
+          onKeyDown={(event) => move(event, index)}
+          className={cn(
+            '-mb-px min-h-10 border-b-2 border-transparent px-4 text-sm text-muted-foreground',
+            tab === t.key && 'border-primary font-semibold text-foreground'
+          )}
+        >
+          {t.label}{' '}
+          <span
             className={cn(
-              '-mb-px min-h-10 border-b-2 border-transparent px-4 text-sm text-muted-foreground',
-              tab === t.key && 'border-primary font-semibold text-foreground'
+              'tabular-nums',
+              t.key === 'carrier' && count.carrier > 0 && 'text-[#dc2626]'
             )}
           >
-            {t.label}{' '}
-            <span
-              className={cn(
-                'tabular-nums',
-                t.key === 'carrier' && count.carrier > 0 && 'text-[#dc2626]'
-              )}
-            >
-              {count[t.key].toLocaleString('ko-KR')}
-            </span>
-          </button>
-        ))}
-      </div>
-      <p className="text-xs text-muted-foreground">{active.hint}</p>
+            {count[t.key].toLocaleString('ko-KR')}
+          </span>
+        </button>
+      ))}
     </div>
   );
 }

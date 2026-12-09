@@ -60,6 +60,10 @@ jest.mock('../cs/cs-detail', () => ({
 
 import { emptyCsDraft, type CsDrafts } from '../cs/cs-drafts';
 import { StageOrders } from './stage-orders';
+import {
+  stateLabel,
+  type StageSummary,
+} from '@/lib/api/domains/orders/order-progress.shape';
 
 const item = (id: string) => ({
   salesOrderId: id,
@@ -98,12 +102,18 @@ const answerItems = (items: object[]) =>
   list.mockReturnValue({ data: { pages: [{ items }] }, refetch: jest.fn() });
 
 const NOW = new Date('2026-11-24T01:00:00Z');
-function Host({ stage = 'fo' }: { stage?: 'fo' | 'reserve' }) {
+function Host({
+  stage = 'fo',
+  summary,
+}: {
+  stage?: 'fo' | 'reserve';
+  summary?: StageSummary;
+}) {
   const [drafts, setDrafts] = useState<CsDrafts>({});
   return (
     <StageOrders
       stage={stage}
-      summary={undefined}
+      summary={summary}
       now={NOW}
       drafts={drafts}
       setDraft={(id, change) =>
@@ -154,10 +164,53 @@ it('펼친 주문이 목록에서 빠져도 상세가 닫히지 않고, 없어�
   expect(screen.queryByRole('region', { name: 'CS 상세' })).toBeNull();
 });
 
+it('고객 이름이나 줄의 빈 곳을 누르면 그 주문의 상세가 열린다', () => {
+  answer(['a']);
+  render(<Host />);
+  const name = screen.getByRole('button', { name: '김하나' });
+  expect(name.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(name);
+  expect(name.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByRole('region', { name: 'CS 상세' }).textContent).toContain(
+    'no-a'
+  );
+  expect(
+    screen.getByRole('button', { name: /no-a/ }).getAttribute('aria-expanded')
+  ).toBe('true');
+
+  fireEvent.click(screen.getByText('가위 1개 외 2종'));
+  expect(screen.queryByRole('region', { name: 'CS 상세' })).toBeNull();
+});
+
+it('고른 세부 상태가 요약에서 사라지면 전체로 돌아간다', () => {
+  const summaryOf = (states: string[]): StageSummary => ({
+    stage: 'fo',
+    open: states.length,
+    stuck: 0,
+    oldestEnteredAt: null,
+    states: states.map((state) => ({ state, open: 1, stuck: 0 })),
+  });
+  answer(['a']);
+  const view = render(<Host summary={summaryOf(['created', 'shipped'])} />);
+  fireEvent.click(
+    screen.getByRole('button', { name: new RegExp(stateLabel('created')) })
+  );
+  expect(list).toHaveBeenLastCalledWith(
+    expect.objectContaining({ state: 'created' })
+  );
+
+  view.rerender(<Host summary={summaryOf(['shipped'])} />);
+  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ state: '' }));
+  expect(screen.getByText('총')).toBeTruthy();
+
+  view.rerender(<Host summary={summaryOf(['created', 'shipped'])} />);
+  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ state: '' }));
+});
+
 it('«오늘 연락할 주문»은 서버가 거른다', () => {
   answer(['a']);
   render(<Host />);
-  fireEvent.click(screen.getByRole('button', { name: '오늘 연락할 주문' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: '오늘 연락할 주문' }));
   expect(list).toHaveBeenLastCalledWith(
     expect.objectContaining({ followUpDue: true })
   );

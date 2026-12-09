@@ -12,6 +12,8 @@ import {
   LIST_LINK,
   LIST_SMALL,
   LIST_TABLE,
+} from '@/components/common/list-styles';
+import {
   Notice,
   NoticeLine,
 } from '@/features/order/history/components/list/list-dialog';

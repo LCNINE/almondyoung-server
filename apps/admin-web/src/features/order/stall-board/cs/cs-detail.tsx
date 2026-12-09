@@ -3,8 +3,14 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { CanOpen } from '@/components/auth/can';
-import { Button } from '@/components/ui/button';
-import { Textarea } from '@/components/ui/textarea';
+import {
+  CS_FORM_TABLE,
+  CS_LIST_TABLE,
+  CS_TEXTAREA,
+  CS_TITLE,
+  LIST_LINK,
+  LIST_SMALL,
+} from '@/components/common/list-styles';
 import { OrderFulfillmentSection } from '@/features/cs/order-lookup/order-fulfillment-section';
 import { useReadGate } from '@/features/main/read-gate';
 import {
@@ -36,6 +42,7 @@ import type { CsDraft, SetCsDraft } from './cs-drafts';
 import { customerNotice } from './customer-notice';
 import { MemoEditor } from './memo-editor';
 import { readableOrderNo } from '@/lib/utils/order-no';
+import { cn } from '@/lib/utils/ui';
 
 const won = (v: number | null | undefined) =>
   typeof v === 'number' ? `${v.toLocaleString('ko-KR')}원` : '-';
@@ -81,14 +88,7 @@ function addressOf(value: unknown): Address {
   };
 }
 
-function Row(props: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex gap-2 text-[13px]">
-      <dt className="w-16 shrink-0 text-muted-foreground">{props.label}</dt>
-      <dd className="min-w-0 break-words">{props.children}</dd>
-    </div>
-  );
-}
+const MUTED = 'text-[12px] text-[#666]';
 
 const copyable = (value: string | null | undefined, what: string) =>
   value ? (
@@ -103,49 +103,79 @@ const copyable = (value: string | null | undefined, what: string) =>
 
 function CustomerInfo({ order }: { order: SalesOrderDto }) {
   const addr = addressOf(order.shippingAddress);
+
   return (
-    <section aria-label="고객·배송">
-      <h3 className="mb-1 text-sm font-semibold">고객 · 배송</h3>
-      <dl className="space-y-0.5">
-        <Row label="주문자">
-          {order.customerName ?? '없음'} ·{' '}
-          {copyable(order.customerPhone, '주문자 연락처')}
-        </Row>
-        <Row label="이메일">{copyable(order.customerEmail, '이메일')}</Row>
-        <Row label="받는 분">
-          {addr.recipient ?? '없음'} · {copyable(addr.phone, '받는 분 연락처')}
-        </Row>
-        <Row label="배송지">{copyable(addr.address, '배송지')}</Row>
-        <Row label="배송 요청">{addr.note ?? '없음'}</Row>
-        <Row label="결제">
-          {won(order.totalAmount)} (배송비 {won(order.shippingFee)})
-        </Row>
-      </dl>
-    </section>
+    <table className={CS_FORM_TABLE}>
+      <tbody>
+        <tr>
+          <th scope="row">주문자</th>
+          <td>
+            {order.customerName ?? '없음'} ·{' '}
+            {copyable(order.customerPhone, '주문자 연락처')}
+          </td>
+        </tr>
+        <tr>
+          <th scope="row">이메일</th>
+          <td>{copyable(order.customerEmail, '이메일')}</td>
+        </tr>
+        <tr>
+          <th scope="row">받는 분</th>
+          <td>
+            {addr.recipient ?? '없음'} ·{' '}
+            {copyable(addr.phone, '받는 분 연락처')}
+          </td>
+        </tr>
+        <tr>
+          <th scope="row">배송지</th>
+          <td className="break-words">{copyable(addr.address, '배송지')}</td>
+        </tr>
+        <tr>
+          <th scope="row">배송 요청</th>
+          <td className="break-words">{addr.note ?? '없음'}</td>
+        </tr>
+        <tr>
+          <th scope="row">결제</th>
+          <td className="tabular-nums">
+            {won(order.totalAmount)} (배송비 {won(order.shippingFee)})
+          </td>
+        </tr>
+      </tbody>
+    </table>
   );
 }
 
 function Goods({ order }: { order: SalesOrderDto }) {
   return (
-    <section aria-label="주문 상품">
-      <h3 className="mb-1 text-sm font-semibold">
+    <section aria-label="주문 상품" className="flex flex-col gap-1.5">
+      <h3 className={CS_TITLE}>
         주문 상품 {order.lines.length.toLocaleString('ko-KR')}종
       </h3>
-      <ul className="max-h-48 space-y-0.5 overflow-y-auto text-[13px]">
-        {order.lines.map((line, i) => (
-          <li key={i} className="flex gap-3">
-            <span className="min-w-0 flex-1 break-keep">
-              {line.productName ?? line.variantId}
-            </span>
-            <span className="whitespace-nowrap tabular-nums">
-              {line.quantity.toLocaleString('ko-KR')}개
-            </span>
-            <span className="w-24 whitespace-nowrap text-right tabular-nums">
-              {won(line.totalPrice)}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <div className="max-h-60 overflow-y-auto">
+        <table className={CS_LIST_TABLE}>
+          <thead>
+            <tr>
+              <th>상품</th>
+              <th className="w-[60px]">수량</th>
+              <th className="w-[100px]">금액</th>
+            </tr>
+          </thead>
+          <tbody>
+            {order.lines.map((line, i) => (
+              <tr key={i}>
+                <td className="break-keep [overflow-wrap:anywhere]">
+                  {line.productName ?? line.variantId}
+                </td>
+                <td className="text-center tabular-nums">
+                  {line.quantity.toLocaleString('ko-KR')}
+                </td>
+                <td className="text-right tabular-nums">
+                  {won(line.totalPrice)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }
@@ -153,23 +183,36 @@ function Goods({ order }: { order: SalesOrderDto }) {
 function Boxes({ boxes }: { boxes: CsContext['boxes'] }) {
   const tracked = boxes.filter((b) => b.trackingNo);
   if (tracked.length === 0) return null;
+
   return (
-    <section aria-label="송장">
-      <h3 className="mb-1 text-sm font-semibold">송장</h3>
-      <ul className="space-y-0.5 text-[13px]">
-        {tracked.map((b) => (
-          <li key={b.shipmentId} className="flex flex-wrap gap-x-2">
-            <span>{b.carrier ? carrierLabel(b.carrier) : ''}</span>
-            <CopyText value={b.trackingNo ?? ''} what="송장번호" />
-            <Link
-              className="text-primary underline underline-offset-2"
-              href={fulfillmentDetailHref(b.fulfillmentOrderId, b.shipmentId)}
-            >
-              {shipmentStatusLabel(b.status)} — 상자 보기
-            </Link>
-          </li>
-        ))}
-      </ul>
+    <section aria-label="송장" className="flex flex-col gap-1.5">
+      <h3 className={CS_TITLE}>송장</h3>
+      <table className={CS_FORM_TABLE}>
+        <tbody>
+          <tr>
+            <th scope="row">송장</th>
+            <td>
+              <ul className="space-y-0.5">
+                {tracked.map((b) => (
+                  <li key={b.shipmentId} className="flex flex-wrap gap-x-2">
+                    <span>{b.carrier ? carrierLabel(b.carrier) : ''}</span>
+                    <CopyText value={b.trackingNo ?? ''} what="송장번호" />
+                    <Link
+                      className={LIST_LINK}
+                      href={fulfillmentDetailHref(
+                        b.fulfillmentOrderId,
+                        b.shipmentId
+                      )}
+                    >
+                      {shipmentStatusLabel(b.status)} — 상자 보기
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </section>
   );
 }
@@ -178,72 +221,90 @@ function OtherOrders({ context }: { context: CsContext }) {
   const { otherOrders } = context;
   const waiting = otherOrders.filter((o) => o.phase === 'preparing');
   const joinable = waiting.filter((o) => o.sameAddress).length;
+
   return (
-    <section aria-label="같은 고객의 다른 주문">
-      <h3 className="mb-1 text-sm font-semibold">
+    <section
+      aria-label="같은 고객의 다른 주문"
+      className="flex flex-col gap-1.5"
+    >
+      <h3 className={CS_TITLE}>
         같은 고객의 다른 주문{' '}
         {waiting.length > 0 && (
           <span className="text-red-600">안 나간 주문 {waiting.length}건</span>
         )}
       </h3>
       {otherOrders.length === 0 ? (
-        <p className="text-xs text-muted-foreground">없음</p>
+        <p className={MUTED}>없음</p>
       ) : (
-        <ul className="max-h-40 space-y-0.5 overflow-y-auto text-[13px]">
-          {otherOrders.map((o) => (
-            <li key={o.salesOrderId} className="flex flex-wrap gap-x-2">
-              <CanOpen
-                screen="/cs"
-                fallback={
-                  <span className="font-mono" title={o.orderNo}>
-                    {readableOrderNo(o.orderNo)}
-                  </span>
-                }
-              >
-                <Link
-                  className="font-mono text-primary underline underline-offset-2"
-                  title={o.orderNo}
-                  href={`/cs?orderId=${encodeURIComponent(o.salesOrderId)}&orderNo=${encodeURIComponent(o.orderNo)}`}
-                >
-                  {readableOrderNo(o.orderNo)}
-                </Link>
-              </CanOpen>
-              <span className="tabular-nums text-muted-foreground">
-                {new Date(o.orderedAt).toLocaleDateString('ko-KR', {
-                  timeZone: 'Asia/Seoul',
-                })}
-              </span>
-              <span className="tabular-nums">{won(o.totalAmount)}</span>
-              <span
-                className={
-                  o.phase === 'preparing'
-                    ? 'font-semibold'
-                    : 'text-muted-foreground'
-                }
-              >
-                {shipmentPhaseLabel(o.phase)}
-              </span>
-              {o.phase === 'preparing' && o.sameAddress && (
-                <span>같은 배송지</span>
-              )}
-              {o.matchedBy === 'phone' && (
-                <span className="text-xs text-muted-foreground">
-                  연락처가 같음
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className="max-h-52 overflow-y-auto">
+          <table className={CS_LIST_TABLE}>
+            <thead>
+              <tr>
+                <th>주문번호</th>
+                <th className="w-[90px]">주문일</th>
+                <th className="w-[90px]">금액</th>
+                <th className="w-[120px]">상태</th>
+              </tr>
+            </thead>
+            <tbody>
+              {otherOrders.map((o) => (
+                <tr key={o.salesOrderId}>
+                  <td className="[overflow-wrap:anywhere]">
+                    <CanOpen
+                      screen="/cs"
+                      fallback={
+                        <span title={o.orderNo}>
+                          {readableOrderNo(o.orderNo)}
+                        </span>
+                      }
+                    >
+                      <Link
+                        className={LIST_LINK}
+                        title={o.orderNo}
+                        href={`/cs?orderId=${encodeURIComponent(o.salesOrderId)}&orderNo=${encodeURIComponent(o.orderNo)}`}
+                      >
+                        {readableOrderNo(o.orderNo)}
+                      </Link>
+                    </CanOpen>
+                  </td>
+                  <td className="text-center tabular-nums">
+                    {new Date(o.orderedAt).toLocaleDateString('ko-KR', {
+                      timeZone: 'Asia/Seoul',
+                    })}
+                  </td>
+                  <td className="text-right tabular-nums">
+                    {won(o.totalAmount)}
+                  </td>
+                  <td>
+                    <span
+                      className={
+                        o.phase === 'preparing' ? 'font-bold' : 'text-[#666]'
+                      }
+                    >
+                      {shipmentPhaseLabel(o.phase)}
+                    </span>
+                    {o.phase === 'preparing' && o.sameAddress && (
+                      <span className="block text-[12px]">같은 배송지</span>
+                    )}
+                    {o.matchedBy === 'phone' && (
+                      <span className={cn(MUTED, 'block')}>연락처가 같음</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {context.moreOtherOrders && (
-        <p className="text-xs text-muted-foreground">
+        <p className={MUTED}>
           최근 {otherOrders.length}건만 표시합니다. 더 오래된 주문이 있습니다.
         </p>
       )}
       {joinable > 0 && (
         <CanOpen screen="/order/consolidation">
           <Link
-            className="text-xs text-primary underline underline-offset-2"
+            className={cn(LIST_LINK, 'text-[12px]')}
             href="/order/consolidation"
           >
             같은 배송지 {joinable}건 — 합포장 보드에서 확인
@@ -258,34 +319,33 @@ function Notice(props: { text: string | null }) {
   const [edited, setEdited] = useState<string | null>(null);
   if (props.text === null) return null;
   const value = edited ?? props.text;
+
   return (
-    <section aria-label="고객 안내문">
-      <h3 className="mb-1 text-sm font-semibold">고객 안내문</h3>
-      <Textarea
+    <section aria-label="고객 안내문" className="flex flex-col gap-1.5">
+      <h3 className={CS_TITLE}>고객 안내문</h3>
+      <textarea
         aria-label="고객 안내문 내용"
         rows={Math.min(8, value.split('\n').length + 1)}
-        className="text-[13px]"
+        className={CS_TEXTAREA}
         value={value}
         onChange={(e) => setEdited(e.target.value)}
       />
-      <div className="mt-1 flex flex-wrap gap-1.5">
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-7 px-2 text-xs"
+      <div className="flex flex-wrap gap-1">
+        <button
+          type="button"
+          className={LIST_SMALL}
           onClick={() => void copyToClipboard(value, '안내문 복사됨')}
         >
           복사
-        </Button>
+        </button>
         {edited !== null && edited !== props.text && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-7 px-2 text-xs"
+          <button
+            type="button"
+            className={LIST_SMALL}
             onClick={() => setEdited(null)}
           >
             지금 상태로 다시 쓰기
-          </Button>
+          </button>
         )}
       </div>
     </section>
@@ -315,13 +375,13 @@ export function CsDetail(props: {
     <div
       role="region"
       aria-label={`${item.orderNo} CS 상세`}
-      className="flex flex-col gap-3 whitespace-normal bg-slate-50 px-4 py-3 text-left"
+      className="flex flex-col gap-4 whitespace-normal border-t-2 border-t-[#066d9b] bg-white px-4 py-3 text-left text-[13px] leading-[1.5] tracking-[-0.02em] text-[#333]"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <strong className="font-mono" title={item.orderNo}>
+        <strong className="text-[14px]" title={item.orderNo}>
           {readableOrderNo(item.orderNo)}
         </strong>
-        <span className="rounded bg-white px-1.5 py-0.5 text-xs">
+        <span className="rounded-[2px] border border-[#dbdbdb] bg-[#f3f3f3] px-1.5 py-0.5 text-[12px]">
           {stateLabel(item.state)}
         </span>
         {!props.inList && (
@@ -330,39 +390,31 @@ export function CsDetail(props: {
             빠졌습니다.
           </span>
         )}
-        <span className="ml-auto flex flex-wrap gap-1.5">
+        <span className="ml-auto flex flex-wrap gap-1">
           <CanOpen screen="/cs">
             <Link
-              className="rounded-md border bg-white px-2 py-1 text-xs"
+              className={LIST_SMALL}
               href={`/cs?orderId=${encodeURIComponent(item.salesOrderId)}&orderNo=${encodeURIComponent(item.orderNo)}`}
             >
               주문조회
             </Link>
           </CanOpen>
           <CanOpen screen="/order/history">
-            <Link
-              className="rounded-md border bg-white px-2 py-1 text-xs"
-              href={historyHref}
-            >
+            <Link className={LIST_SMALL} href={historyHref}>
               취소·배송지 변경
             </Link>
           </CanOpen>
           <CanOpen screen="/cs/return-exchange">
             <Link
-              className="rounded-md border bg-white px-2 py-1 text-xs"
+              className={LIST_SMALL}
               href={`/cs/return-exchange?q=${encodeURIComponent(item.orderNo)}`}
             >
               반품·교환
             </Link>
           </CanOpen>
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-7 px-2 text-xs"
-            onClick={props.onClose}
-          >
+          <button type="button" className={LIST_SMALL} onClick={props.onClose}>
             닫기
-          </Button>
+          </button>
         </span>
       </div>
 
@@ -375,7 +427,7 @@ export function CsDetail(props: {
       />
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-3">
+        <div className="flex min-w-0 flex-col gap-4">
           {order.data ? (
             <>
               {order.isError && (
@@ -384,15 +436,20 @@ export function CsDetail(props: {
                   onRetry={() => void order.refetch()}
                 />
               )}
-              <CustomerInfo order={order.data} />
-              <MemoEditor
-                salesOrderId={item.salesOrderId}
-                memo={order.data.memo ?? ''}
-                draft={props.draft.memo}
-                onDraft={(memo) =>
-                  props.setDraft(item.salesOrderId, (d) => ({ ...d, memo }))
-                }
-              />
+              <section aria-label="고객·배송" className="flex flex-col gap-1.5">
+                <h3 className={CS_TITLE}>고객 · 배송</h3>
+                <div>
+                  <CustomerInfo order={order.data} />
+                  <MemoEditor
+                    salesOrderId={item.salesOrderId}
+                    memo={order.data.memo ?? ''}
+                    draft={props.draft.memo}
+                    onDraft={(memo) =>
+                      props.setDraft(item.salesOrderId, (d) => ({ ...d, memo }))
+                    }
+                  />
+                </div>
+              </section>
               <Goods order={order.data} />
             </>
           ) : order.isError || gate.failed ? (
@@ -401,37 +458,39 @@ export function CsDetail(props: {
               onRetry={() => void order.refetch()}
             />
           ) : gate.hiddenReason ? (
-            <section aria-label="고객·배송" className="text-[13px]">
-              {item.cs &&
-                contactPeople(item.customerName, item.cs).map((p) => (
-                  <p key={p.who}>
-                    {p.who} {p.name ?? '이름 없음'} ·{' '}
-                    {copyable(p.phone, `${p.who} 연락처`)}
-                  </p>
-                ))}
-              <p className="text-xs text-muted-foreground">
-                배송지·상품·메모는 {gate.hiddenReason}
-              </p>
+            <section aria-label="고객·배송" className="flex flex-col gap-1.5">
+              <h3 className={CS_TITLE}>고객 · 배송</h3>
+              {item.cs && (
+                <table className={CS_FORM_TABLE}>
+                  <tbody>
+                    {contactPeople(item.customerName, item.cs).map((p) => (
+                      <tr key={p.who}>
+                        <th scope="row">{p.who}</th>
+                        <td>
+                          {p.name ?? '이름 없음'} ·{' '}
+                          {copyable(p.phone, `${p.who} 연락처`)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              <p className={MUTED}>배송지·상품·메모는 {gate.hiddenReason}</p>
             </section>
           ) : (
-            <p className="text-xs text-muted-foreground">
-              주문 정보를 불러오는 중…
-            </p>
+            <p className={MUTED}>주문 정보를 불러오는 중…</p>
           )}
         </div>
-        <div className="flex min-w-0 flex-col gap-3">
+        <div className="flex min-w-0 flex-col gap-4">
           {props.inList && item.shortage && (
-            <section aria-label="막힌 이유">
-              <div className="mb-1 flex items-center gap-2">
-                <h3 className="text-sm font-semibold">재고 부족</h3>
+            <section aria-label="막힌 이유" className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-2">
+                <h3 className={CS_TITLE}>재고 부족</h3>
                 <ShortageSplitAction shortage={item.shortage} />
               </div>
-              <div className="text-[13px]">
-                <ShortageCell shortage={item.shortage} now={props.now} />
-              </div>
+              <ShortageCell shortage={item.shortage} now={props.now} />
             </section>
           )}
-          <Notice text={notice} />
           {context.data ? (
             <>
               {context.isError && (
@@ -449,10 +508,9 @@ export function CsDetail(props: {
               onRetry={() => void context.refetch()}
             />
           ) : (
-            <p className="text-xs text-muted-foreground">
-              송장과 다른 주문을 불러오는 중…
-            </p>
+            <p className={MUTED}>송장과 다른 주문을 불러오는 중…</p>
           )}
+          <Notice text={notice} />
         </div>
       </div>
       {order.data && (
@@ -461,6 +519,7 @@ export function CsDetail(props: {
           orderNo={item.orderNo}
           fulfillmentOrder={order.data.fulfillmentOrder}
           lineRouteCounts={order.data.lineRouteCounts}
+          variant="list"
         />
       )}
     </div>

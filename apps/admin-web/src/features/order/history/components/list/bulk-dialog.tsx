@@ -41,8 +41,8 @@ import {
   LIST_BUTTON,
   LIST_BUTTON_PRIMARY,
   LIST_TABLE,
-  ListDialog,
-} from './list-dialog';
+} from '@/components/common/list-styles';
+import { ListDialog } from './list-dialog';
 
 const TITLE: Record<BulkAction, string> = {
   waybill: '송장삭제',

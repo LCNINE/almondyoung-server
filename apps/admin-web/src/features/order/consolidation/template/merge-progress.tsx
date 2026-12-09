@@ -7,7 +7,7 @@ import {
   LIST_LINK,
   LIST_SMALL,
   LIST_TABLE,
-} from '@/features/order/history/components/list/list-dialog';
+} from '@/components/common/list-styles';
 import { progressHref } from '@/features/order/fulfillments/detail/consolidation-result';
 import { cn } from '@/lib/utils/ui';
 import { summarizeBulk, type BulkResult } from '../board-model';

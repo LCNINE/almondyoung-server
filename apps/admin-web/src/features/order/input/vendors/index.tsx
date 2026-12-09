@@ -8,7 +8,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover';
-import { CHANNEL_SITE } from '@/features/order/history/components/list/cells';
+import { CHANNEL_SITE } from '@/components/common/channel-cell';
 import { CHANNEL } from '@/features/order/history/utils/channel-label';
 import { MISMATCH_LIST_PATH } from '@/features/order/stall-board/collect-cell';
 import { useCan, usePermissionCheck } from '@/hooks/use-permission';
