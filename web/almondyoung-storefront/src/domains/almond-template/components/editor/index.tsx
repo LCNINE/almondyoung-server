@@ -47,6 +47,7 @@ export function AlmondTemplateEditor(props: AlmondEditorProps) {
     textDialog,
     issues,
     edgeWarnings,
+    fontWarning,
     preview,
     design,
     resumeOffer,
@@ -125,7 +126,7 @@ export function AlmondTemplateEditor(props: AlmondEditorProps) {
           {textDialog !== null && (
             <TextDialog editor={editor} textDialog={textDialog} />
           )}
-          {(issues.length > 0 || edgeWarnings.length > 0) && (
+          {(issues.length > 0 || edgeWarnings.length > 0 || fontWarning) && (
             <IssuesDialog editor={editor} />
           )}
           {preview && <PreviewDialog editor={editor} />}

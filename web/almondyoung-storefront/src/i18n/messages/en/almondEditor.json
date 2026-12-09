@@ -61,6 +61,7 @@
   "edgeWarning": {
     "title": "A white edge may show along the border"
   },
+  "fontWarning": "The font could not load on screen, so a different font is shown. Your print will use the font you chose.",
   "auth": {
     "hint": "Log in to save or order your design.",
     "title": "Log in required",

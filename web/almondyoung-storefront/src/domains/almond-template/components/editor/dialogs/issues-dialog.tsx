@@ -4,12 +4,20 @@ import { issuesDecision } from "./issues-decision"
 
 export function IssuesDialog({ editor }: { editor: AlmondEditor }) {
   const t = useTranslations("almondEditor")
-  const { issues, closeIssues, warnings, edgeWarnings, proceedAnyway } = editor
+  const {
+    issues,
+    closeIssues,
+    warnings,
+    edgeWarnings,
+    fontWarning,
+    proceedAnyway,
+  } = editor
   // 해상도·흰 띠 경고만 남았으면 막지 않고 고객이 고르게 한다 (와우프레스도 막지 않고 책임을 고객에게 둔다)
   const { blocking, canProceed } = issuesDecision(
     issues,
     warnings,
-    edgeWarnings
+    edgeWarnings,
+    fontWarning
   )
 
   return (
@@ -58,6 +66,17 @@ export function IssuesDialog({ editor }: { editor: AlmondEditor }) {
                 <li key={i}>{warning}</li>
               ))}
             </ul>
+          </div>
+        )}
+        {fontWarning && (
+          <div
+            className={
+              blocking.length || warnings.length || edgeWarnings.length
+                ? "mt-4 border-t pt-4"
+                : ""
+            }
+          >
+            <p className="text-ink text-sm">{t("fontWarning")}</p>
           </div>
         )}
         <div className="mt-5 flex gap-2">

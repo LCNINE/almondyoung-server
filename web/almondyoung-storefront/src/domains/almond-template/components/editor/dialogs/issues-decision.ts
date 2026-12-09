@@ -2,10 +2,12 @@
 export function issuesDecision(
   issues: string[],
   warnings: string[],
-  edgeWarnings: string[]
+  edgeWarnings: string[],
+  fontWarning = false
 ) {
   const blocking = issues.filter((issue) => !warnings.includes(issue))
-  const hasWarning = warnings.length > 0 || edgeWarnings.length > 0
+  const hasWarning =
+    warnings.length > 0 || edgeWarnings.length > 0 || fontWarning
 
   return { blocking, canProceed: blocking.length === 0 && hasWarning }
 }

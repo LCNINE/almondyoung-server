@@ -17,6 +17,7 @@ import {
   type Layer,
 } from "../lib/document"
 import { mm, nextGroupName } from "../lib/layer"
+import { hasFailedFont } from "../lib/fonts"
 import { useCanvasInteraction } from "./use-canvas-interaction"
 import { useCompactLayout } from "./use-compact-layout"
 import { useDesignHistory } from "./use-design-history"
@@ -504,10 +505,12 @@ export function useAlmondEditor({
   // 막는 문제(빈 문구·안전영역 등)는 고쳐야 넘어가고, 해상도만 낮으면 확인 후 그대로 진행할 수 있다
   const [warnings, setWarnings] = useState<string[]>([])
   const [edgeWarnings, setEdgeWarnings] = useState<string[]>([])
+  const [fontWarning, setFontWarning] = useState(false)
   const openPreview = () => {
     setIssues([])
     setWarnings([])
     setEdgeWarnings([])
+    setFontWarning(false)
     setPreviewSide(side)
     setPreview(true)
   }
@@ -518,6 +521,7 @@ export function useAlmondEditor({
   const closeIssues = () => {
     setIssues([])
     setEdgeWarnings([])
+    setFontWarning(false)
   }
   const complete = () => {
     const customer = mode === "customer"
@@ -525,8 +529,11 @@ export function useAlmondEditor({
     const warned = printWarnings(design, { customer })
     // 흰 띠는 고객에게만 막지 않고 알린다
     const edge = customer ? bleedGaps(design, { customer }) : []
+    const fontFailed =
+      customer && (hasFailedFont(design.front) || hasFailedFont(design.back))
     setWarnings(warned)
     setEdgeWarnings(edge)
+    setFontWarning(fontFailed)
     if (found.length) {
       setSafetyChecked(true)
 
@@ -535,7 +542,7 @@ export function useAlmondEditor({
 
     if (warned.length) return setIssues(warned)
 
-    if (edge.length) return
+    if (edge.length || fontFailed) return
     setLowResAccepted(false)
     openPreview()
   }
@@ -552,7 +559,7 @@ export function useAlmondEditor({
     preview,
     textDialog,
     issues,
-    edgeWarnings,
+    edgeWarnings: fontWarning ? [...edgeWarnings, "font"] : edgeWarnings,
     saveDialog: storage.saveDialog,
     loadDialog: storage.loadDialog,
     selected,
@@ -693,6 +700,7 @@ export function useAlmondEditor({
     complete,
     warnings,
     edgeWarnings,
+    fontWarning,
     setEdgeWarnings,
     openPreview,
     proceedAnyway,
