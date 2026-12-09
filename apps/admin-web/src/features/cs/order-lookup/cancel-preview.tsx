@@ -135,9 +135,9 @@ export function CancelPreview({
       className="rounded-md border border-gray-200 bg-white p-4"
       aria-label="상품 취소 미리보기"
     >
-      <h2 className="text-sm font-semibold text-gray-900">
+      <h3 className="text-sm font-semibold text-gray-900">
         상품 취소 영향 확인
-      </h2>
+      </h3>
       <p className="mt-1 text-sm text-gray-600">
         선택 상품의 취소 가능성과 영향을 확인합니다. 이 화면에서는 취소를
         적용하지 않습니다.

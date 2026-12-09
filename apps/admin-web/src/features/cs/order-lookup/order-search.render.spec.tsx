@@ -150,20 +150,34 @@ it('CS 관리에서는 과거 주문번호를 기간 제한 없이 찾는다', a
   expect(link.textContent).toContain('대표 상품 · 1종 / 2개');
 });
 
+it('선택 주문의 상품 힌트를 결과 목록에서도 유지하고 강조한다', async () => {
+  mockSearchParams = 'orderId=so-1&lineId=line-1';
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '20261127-1001' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  const link = await screen.findByRole('link', { name: /20261127-1001/ });
+  expect(link.getAttribute('aria-current')).toBe('true');
+  expect(link.getAttribute('href')).toContain('&lineId=line-1');
+});
+
 it('CS 관리의 짧은 광범위 검색은 날짜 범위 없이 실행하지 않는다', async () => {
   showSearch(true);
 
   fireEvent.change(screen.getByLabelText('검색어'), {
-    target: { value: '김' },
+    target: { value: '상' },
   });
   expect(screen.getByText(/1글자 검색은 지원하지 않습니다/)).toBeTruthy();
-  expect(
-    screen.getByRole('button', { name: '찾기' }).hasAttribute('disabled')
-  ).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+  expect(screen.getByRole('alert').textContent).toContain('1글자는 검색할 수 없습니다');
+  expect(document.activeElement).toBe(screen.getByLabelText('검색어'));
   expect(mockGetSalesOrders).not.toHaveBeenCalled();
 
   fireEvent.change(screen.getByLabelText('검색어'), {
-    target: { value: '김철' },
+    target: { value: '상품' },
   });
   fireEvent.change(screen.getByLabelText('주문일 시작 (선택)'), {
     target: { value: '2026-12-01' },
@@ -176,7 +190,7 @@ it('CS 관리의 짧은 광범위 검색은 날짜 범위 없이 실행하지 �
   await waitFor(() =>
     expect(mockGetSalesOrders).toHaveBeenCalledWith(
       expect.objectContaining({
-        keyword: '김철',
+        keyword: '상품',
         startDate: '2026-12-01',
         endDate: '2026-12-09',
       })
@@ -235,6 +249,34 @@ it('CS 관리에서 오늘 범위를 직접 선택하면 날짜 검색을 적용
   });
 });
 
+it('날짜만 넓게 검색하거나 역순 날짜를 넣으면 끝 날짜의 수정 경로를 알린다', () => {
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('주문일 시작 (선택)'), {
+    target: { value: '2020-01-01' },
+  });
+  fireEvent.change(screen.getByLabelText('주문일 끝 (선택)'), {
+    target: { value: '2026-12-09' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  expect(screen.getByRole('alert').textContent).toContain('31일 이내');
+  expect(document.activeElement).toBe(screen.getByLabelText('주문일 끝 (선택)'));
+  expect(mockGetSalesOrders).not.toHaveBeenCalled();
+
+  fireEvent.change(screen.getByLabelText('주문일 시작 (선택)'), {
+    target: { value: '2026-12-09' },
+  });
+  fireEvent.change(screen.getByLabelText('주문일 끝 (선택)'), {
+    target: { value: '2026-12-01' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  expect(screen.getByRole('alert').textContent).toContain('시작보다 빠를 수 없습니다');
+  expect(document.activeElement).toBe(screen.getByLabelText('주문일 끝 (선택)'));
+  expect(mockGetSalesOrders).not.toHaveBeenCalled();
+});
+
 it('CS 관리의 판매처 조건을 실제 주문 조회에 전달한다', async () => {
   showSearch(true);
 
@@ -261,9 +303,10 @@ it('빈 검색어는 보내지 않고 조회 실패를 다시 시도할 수 있�
   mockGetSalesOrders.mockRejectedValueOnce(new Error('offline'));
   showSearch();
 
-  expect(
-    screen.getByRole('button', { name: '찾기' }).hasAttribute('disabled')
-  ).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+  expect(screen.getByRole('alert').textContent).toContain('검색어를 입력해 주세요');
+  expect(document.activeElement).toBe(screen.getByLabelText('검색어'));
+  expect(mockGetSalesOrders).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText('검색어'), {
     target: { value: 'A-1' },
   });

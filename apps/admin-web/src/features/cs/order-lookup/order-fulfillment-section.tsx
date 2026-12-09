@@ -171,7 +171,7 @@ export function OrderFulfillmentSection({
   return (
     <section className="rounded-md border border-gray-200 bg-white p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-gray-700">출고</h2>
+        <h3 className="text-sm font-semibold text-gray-700">출고</h3>
         <Button
           type="button"
           variant="outline"

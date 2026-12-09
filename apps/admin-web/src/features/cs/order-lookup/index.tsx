@@ -4,7 +4,7 @@
 // CS 주문조회 화면. 주문 이력 목록의 주문번호 링크(/cs?orderId=...)로 진입한다.
 // 주문 라인에는 옵션 정보가 없고 PIM Variant 에만 있으므로, variantId 로 batch 조회해 옵션을 표시한다.
 
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
@@ -113,6 +113,13 @@ export function CsOrderSearch({
   const searchParams = useSearchParams();
   const selectedOrderId = searchParams.get('orderId');
   const selectedLineId = searchParams.get('lineId');
+  const keywordRef = useRef<HTMLInputElement>(null);
+  const startDateRef = useRef<HTMLInputElement>(null);
+  const endDateRef = useRef<HTMLInputElement>(null);
+  const [formError, setFormError] = useState<{
+    field: 'keyword' | 'startDate' | 'endDate';
+    message: string;
+  } | null>(null);
   const {
     keywordType,
     setKeywordType,
@@ -148,13 +155,20 @@ export function CsOrderSearch({
     endDate &&
     (!Number.isFinite(rangeDays) || rangeDays > 30 || rangeDays < 0)
   );
-  const invalidSearch =
-    (management
-      ? !trimmedKeyword && !(startDate && endDate)
-      : !trimmedKeyword) ||
-    shortKeywordBlocked ||
-    dateOnlyTooBroad ||
-    Boolean(startDate && endDate && startDate > endDate);
+
+  function showFormError(
+    field: 'keyword' | 'startDate' | 'endDate',
+    message: string
+  ) {
+    setFormError({ field, message });
+    const target =
+      field === 'keyword'
+        ? keywordRef
+        : field === 'startDate'
+          ? startDateRef
+          : endDateRef;
+    target.current?.focus();
+  }
 
   const results = useQuery({
     queryKey: ['cs', 'order-search', search, page],
@@ -178,11 +192,49 @@ export function CsOrderSearch({
     >
       <h2 className="mb-3 text-sm font-semibold text-gray-700">주문 찾기</h2>
       <form
+        noValidate
         className="flex flex-wrap items-end gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           const trimmed = keyword.trim();
-          if (invalidSearch) return;
+          if (!trimmed && !(management && startDate && endDate)) {
+            if (management && startDate && !endDate) {
+              showFormError(
+                'endDate',
+                '주문일 끝을 선택하거나 검색어를 입력해 주세요.'
+              );
+            } else if (management && endDate && !startDate) {
+              showFormError(
+                'startDate',
+                '주문일 시작을 선택하거나 검색어를 입력해 주세요.'
+              );
+            } else {
+              showFormError(
+                'keyword',
+                management
+                  ? '검색어 또는 주문일 시작·끝을 입력해 주세요.'
+                  : '검색어를 입력해 주세요.'
+              );
+            }
+            return;
+          }
+          if (startDate && endDate && startDate > endDate) {
+            showFormError('endDate', '주문일 끝은 시작보다 빠를 수 없습니다.');
+            return;
+          }
+          if (shortKeywordBlocked) {
+            showFormError(
+              'keyword',
+              '1글자는 검색할 수 없습니다. 2글자는 31일 이내 주문일을 선택해 주세요.'
+            );
+            return;
+          }
+          if (dateOnlyTooBroad) {
+            showFormError('endDate', '날짜만 검색할 때는 31일 이내로 좁혀 주세요.');
+            return;
+          }
+
+          setFormError(null);
           setPage(0);
           setSearch({
             type: trimmed ? keywordType : undefined,
@@ -217,26 +269,42 @@ export function CsOrderSearch({
             <label className="flex flex-col gap-1 text-xs text-gray-600">
               주문일 시작 (선택)
               <input
+                ref={startDateRef}
                 type="date"
+                aria-label="주문일 시작 (선택)"
                 name="orderStartDate"
                 autoComplete="off"
                 className="h-9 rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 value={startDate}
+                aria-invalid={formError?.field === 'startDate'}
+                aria-describedby={formError?.field === 'startDate' ? 'cs-search-start-error' : undefined}
                 max={endDate || undefined}
-                onChange={(event) => setStartDate(event.target.value)}
+                onChange={(event) => {
+                  setStartDate(event.target.value);
+                  setFormError(null);
+                }}
               />
+              {formError?.field === 'startDate' && <span id="cs-search-start-error" role="alert" className="text-red-700">{formError.message}</span>}
             </label>
             <label className="flex flex-col gap-1 text-xs text-gray-600">
               주문일 끝 (선택)
               <input
+                ref={endDateRef}
                 type="date"
+                aria-label="주문일 끝 (선택)"
                 name="orderEndDate"
                 autoComplete="off"
                 className="h-9 rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 value={endDate}
+                aria-invalid={formError?.field === 'endDate'}
+                aria-describedby={formError?.field === 'endDate' ? 'cs-search-end-error' : undefined}
                 min={startDate || undefined}
-                onChange={(event) => setEndDate(event.target.value)}
+                onChange={(event) => {
+                  setEndDate(event.target.value);
+                  setFormError(null);
+                }}
               />
+              {formError?.field === 'endDate' && <span id="cs-search-end-error" role="alert" className="text-red-700">{formError.message}</span>}
             </label>
           </>
         )}
@@ -261,18 +329,25 @@ export function CsOrderSearch({
         <label className="flex min-w-52 flex-1 flex-col gap-1 text-xs text-gray-600">
           검색어
           <input
+            ref={keywordRef}
+            aria-label="검색어"
             name="keyword"
             autoComplete="off"
             className="h-9 rounded-md border border-gray-300 px-3 text-sm text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             value={keyword}
-            onChange={(event) => setKeyword(event.target.value)}
+            aria-invalid={formError?.field === 'keyword'}
+            aria-describedby={formError?.field === 'keyword' ? 'cs-search-keyword-error' : undefined}
+            onChange={(event) => {
+              setKeyword(event.target.value);
+              setFormError(null);
+            }}
             placeholder="주문번호, 받는 분 또는 연락처…"
           />
+          {formError?.field === 'keyword' && <span id="cs-search-keyword-error" role="alert" className="text-red-700">{formError.message}</span>}
         </label>
         <button
           type="submit"
-          disabled={invalidSearch}
-          className="h-9 rounded-md bg-primary px-4 text-sm text-white focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50"
+          className="h-9 rounded-md bg-primary px-4 text-sm text-white focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
         >
           찾기
         </button>
@@ -418,7 +493,7 @@ export function CsOrderSearch({
             <div className="flex items-center justify-end gap-3">
               <button
                 type="button"
-                className="underline disabled:text-gray-400"
+                className="underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:text-gray-400"
                 disabled={page === 0}
                 onClick={() => setPage(page - 1)}
               >
@@ -427,7 +502,7 @@ export function CsOrderSearch({
               <span>{page + 1}쪽</span>
               <button
                 type="button"
-                className="underline disabled:text-gray-400"
+                className="underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:text-gray-400"
                 disabled={(page + 1) * 20 >= results.data.total}
                 onClick={() => setPage(page + 1)}
               >
@@ -613,7 +688,7 @@ export default function CsOrderLookup({
       <div
         className={
           management
-            ? 'grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,25rem)]'
+            ? 'grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(17rem,18rem)]'
             : 'flex min-w-0 flex-col gap-4'
         }
       >
@@ -624,9 +699,9 @@ export default function CsOrderLookup({
               : 'flex items-center gap-2'
           }
         >
-          <h1 className="text-lg font-semibold text-gray-900">
+          <h2 className="text-lg font-semibold text-gray-900">
             {management ? '선택 주문' : 'CS 주문조회'}
-          </h1>
+          </h2>
           <span className="text-sm text-gray-500">{customerOrderNo}</span>
         </div>
 
@@ -638,9 +713,9 @@ export default function CsOrderLookup({
               : 'rounded-md border border-gray-200 bg-white p-4'
           }
         >
-          <h2 className="mb-3 text-sm font-semibold text-gray-700">
+          <h3 className="mb-3 text-sm font-semibold text-gray-700">
             주문 정보
-          </h2>
+          </h3>
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
             {/* CS 는 고객이 불러주는 번호로 대조하는 화면이라 내부 ID 가 아니라 고객 주문번호를 앞에 둔다. */}
             <Field label="주문번호" value={customerOrderNo} />
@@ -688,12 +763,6 @@ export default function CsOrderLookup({
           />
         </div>
 
-        <CsContactSection
-          key={order.id}
-          order={order}
-          management={management}
-        />
-
         {target.kind === 'unmatched' && (
           <div
             role="alert"
@@ -735,9 +804,9 @@ export default function CsOrderLookup({
               : 'rounded-md border border-gray-200 bg-white p-4'
           }
         >
-          <h2 className="mb-2 text-sm font-semibold text-gray-700">
+          <h3 className="mb-2 text-sm font-semibold text-gray-700">
             주문 처리
-          </h2>
+          </h3>
           <div className="flex flex-wrap gap-3 text-sm">
             <CanOpen screen="/order/history">
               <Link
@@ -785,9 +854,9 @@ export default function CsOrderLookup({
               : 'rounded-md border border-gray-200 bg-white p-4'
           }
         >
-          <h2 className="mb-3 text-sm font-semibold text-gray-700">
+          <h3 className="mb-3 text-sm font-semibold text-gray-700">
             고객 / 배송
-          </h2>
+          </h3>
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
             <Field label="주문자" value={order.customerName} />
             <Field label="이메일" value={order.customerEmail} />
@@ -811,9 +880,9 @@ export default function CsOrderLookup({
               : 'rounded-md border border-gray-200 bg-white p-4'
           }
         >
-          <h2 className="mb-3 text-sm font-semibold text-gray-700">
+          <h3 className="mb-3 text-sm font-semibold text-gray-700">
             주문 상품 ({lines.length})
-          </h2>
+          </h3>
           <table className="w-full min-w-[560px] border-collapse text-sm">
             <thead>
               <tr className="border-b border-gray-200 text-left text-xs text-gray-500">
@@ -922,6 +991,12 @@ export default function CsOrderLookup({
             </tbody>
           </table>
         </section>
+
+        <CsContactSection
+          key={order.id}
+          order={order}
+          management={management}
+        />
       </div>
     </div>
   );

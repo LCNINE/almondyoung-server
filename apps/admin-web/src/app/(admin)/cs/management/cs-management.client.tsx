@@ -55,14 +55,14 @@ function RecentCsFeed() {
 
   return (
     <aside
-      className="rounded-md border border-gray-200 bg-white p-4"
+      className="rounded-md border border-gray-200 bg-white p-4 xl:col-start-2"
       aria-label="최근 CS 사례"
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-base font-semibold text-gray-900">최근 CS 사례</h2>
         <button
           type="button"
-          className="rounded-md border border-gray-300 px-3 py-1 text-sm text-gray-800"
+          className="rounded-md border border-gray-300 px-3 py-1 text-sm text-gray-800 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
           onClick={() => void cases.refetch()}
           disabled={cases.isFetching}
         >
@@ -84,7 +84,7 @@ function RecentCsFeed() {
             : '최근 사례를 읽지 못했습니다.'}
           <button
             type="button"
-            className="ml-2 underline"
+            className="ml-2 underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             onClick={() => void cases.refetch()}
           >
             다시 시도
@@ -130,22 +130,33 @@ export default function CSManagementClient() {
         </p>
       </header>
 
-      <Suspense
-        fallback={
-          <div className="p-4 text-sm text-gray-500">검색을 준비하는 중…</div>
-        }
-      >
-        <CsOrderSearch management resultPath={resultPath} />
-      </Suspense>
-
-      <div className="grid min-w-0 items-start gap-4 2xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <Suspense
-          fallback={
-            <div className="p-4 text-sm text-gray-500">주문을 불러오는 중…</div>
-          }
+      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(16rem,18rem)_minmax(0,1fr)]">
+        <aside
+          aria-label="주문 검색과 결과"
+          className="min-w-0 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto"
         >
-          <CsOrderLookup management />
-        </Suspense>
+          <Suspense
+            fallback={
+              <div className="p-4 text-sm text-gray-500">
+                검색을 준비하는 중…
+              </div>
+            }
+          >
+            <CsOrderSearch management resultPath={resultPath} />
+          </Suspense>
+        </aside>
+
+        <div className="min-w-0">
+          <Suspense
+            fallback={
+              <div className="p-4 text-sm text-gray-500">
+                주문을 불러오는 중…
+              </div>
+            }
+          >
+            <CsOrderLookup management />
+          </Suspense>
+        </div>
 
         <Can anyOf={['cs.inquiry.read']}>
           <RecentCsFeed />
