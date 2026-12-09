@@ -5,8 +5,10 @@ import { FulfillmentCommandModule } from '../fulfillment/fulfillment-command.mod
 import { FulfillmentModule } from '../fulfillment/fulfillment.module';
 import { ProductMatchingModule } from '../product-matching/product-matching.module';
 import { SalesOrderModule } from '../sales-order/sales-order.module';
+import { SharedModule } from '../inventory/shared/shared.module';
 import { OrderEditController } from './order-edit.controller';
 import { OrderEditManager } from './order-edit.manager';
+import { OrderEditOutcomeReader } from './order-edit-outcome.reader';
 import { OrderEditService } from './order-edit.service';
 import { OrderEditTargetReader } from './order-edit-target.reader';
 import { AllocationTierEditHandler } from './handlers/allocation-tier.handler';
@@ -34,6 +36,7 @@ import { ORDER_EDIT_HANDLERS, OrderEditHandler } from './order-edit.types';
     ExchangeShipmentModule,
     ProductsModule,
     ProductMatchingModule,
+    SharedModule,
   ],
   controllers: [OrderEditController],
   providers: [
@@ -67,6 +70,7 @@ import { ORDER_EDIT_HANDLERS, OrderEditHandler } from './order-edit.types';
     },
     OrderEditTargetReader,
     OrderEditManager,
+    OrderEditOutcomeReader,
     OrderEditService,
   ],
 })

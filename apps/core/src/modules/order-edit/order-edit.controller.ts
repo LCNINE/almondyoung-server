@@ -1,14 +1,17 @@
-import { Body, Controller, Headers, HttpCode, HttpStatus, Post, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Header, Headers, HttpCode, HttpStatus, Post, UnauthorizedException } from '@nestjs/common';
 import { ApiConflictResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { OPEN_WITH_RECIPIENT, PiiWrite, RequirePermission, User } from '@app/authorization';
 import { ShipmentPlanningActor } from '../fulfillment/dto/shipment-planning.dto';
 import {
   OrderEditApplyRequestDto,
   OrderEditApplyResponseDto,
+  OrderEditOutcomeRequestDto,
+  OrderEditOutcomeResponseDto,
   OrderEditPreviewRequestDto,
   OrderEditPreviewResponseDto,
 } from './dto/order-edit.dto';
 import { OrderEditService } from './order-edit.service';
+import { OrderEditOutcomeReader } from './order-edit-outcome.reader';
 
 type AuthenticatedUser = { id?: string; userId?: string; sub?: string; roles?: string[] };
 
@@ -16,7 +19,23 @@ type AuthenticatedUser = { id?: string; userId?: string; sub?: string; roles?: s
 @ApiTags('Order Edit')
 @Controller('order-edits')
 export class OrderEditController {
-  constructor(private readonly orderEdits: OrderEditService) {}
+  constructor(
+    private readonly orderEdits: OrderEditService,
+    private readonly outcomes: OrderEditOutcomeReader,
+  ) {}
+
+  @RequirePermission('order.order.edit')
+  @Post('outcome')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: '응답 유실 뒤 같은 키의 주문 편집 결과를 최소 상태로 확인한다' })
+  @ApiOkResponse({ type: OrderEditOutcomeResponseDto })
+  outcome(
+    @Body() dto: OrderEditOutcomeRequestDto,
+    @User() user: AuthenticatedUser,
+  ): Promise<OrderEditOutcomeResponseDto> {
+    return this.outcomes.read(dto, this.actor(user));
+  }
 
   @RequirePermission('order.order.edit')
   @PiiWrite({ fields: ['edit.recipientSnapshot', 'edit.entrancePassword'], rawWith: OPEN_WITH_RECIPIENT })
