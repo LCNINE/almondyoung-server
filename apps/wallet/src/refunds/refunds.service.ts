@@ -55,6 +55,8 @@ const RESENDABLE_METHOD_TYPES = ['TOSS', 'POINTS'] as const;
 const RESUMABLE_METHOD_TYPES = [...RESENDABLE_METHOD_TYPES, 'BANK_TRANSFER'] as const;
 /** 토스 409 — 「이전 멱등 요청이 처리중」(토스 문서). 다시 요청해 응답을 확인하라는 뜻이라 결과를 «모르는» 상태로 센다 */
 const TOSS_IDEMPOTENT_PROCESSING_CODE = 'IDEMPOTENT_REQUEST_PROCESSING';
+/** 멤버십 관리자가 직접 송금한 환불의 표지. 뒤에 호출자가 준 reference(계약 id)가 붙는다 */
+export const MANUAL_TRANSFER_REASON_PREFIX = 'MEMBERSHIP_MANUAL_TRANSFER:';
 
 type DispatchContext = {
   charge: Charge;
@@ -1030,6 +1032,58 @@ export class RefundsService {
         refundRefusal('MEMBERSHIP_REFUND_NOT_ALLOWED', '멤버십 결제는 환불할 수 없습니다.'),
       );
     }
+  }
+
+  /**
+   * 운영자가 이미 고객 계좌로 송금한 효성 CMS 환불을 기록하고 바로 확정한다. PG 호출은 없다.
+   * 같은 reference 는 몇 번 불러도 한 번만 남는다 — 결제 단위 advisory lock 안에서 같은 표지의 환불을 찾고, 없을 때만 만든다.
+   * 효성 CMS 가 아닌 결제는 기록하지 않는다(토스 등은 PG 환불 경로가 따로 있다).
+   */
+  async recordSettledManualRefund(
+    intentId: string,
+    dto: { amount: number; reference: string; reasonMessage?: string },
+  ): Promise<{ recorded: boolean; refunds: Refund[] }> {
+    const reasonCode = `${MANUAL_TRANSFER_REASON_PREFIX}${dto.reference}`;
+
+    return this.dbService.db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`manual-settled-refund:${intentId}`}))`);
+
+      const existing = await tx
+        .select()
+        .from(refunds)
+        .where(and(eq(refunds.intentId, intentId), eq(refunds.reasonCode, reasonCode)))
+        .orderBy(asc(refunds.createdAt), asc(refunds.id));
+
+      if (existing.length === 0) {
+        const methods = await tx
+          .select({ type: paymentMethodsTable.type })
+          .from(chargesTable)
+          .innerJoin(paymentMethodsTable, eq(paymentMethodsTable.id, chargesTable.paymentMethodId))
+          .where(eq(chargesTable.intentId, intentId));
+        if (!methods.some((m) => m.type === 'CMS_BATCH')) return { recorded: false, refunds: [] };
+      }
+
+      const rows =
+        existing.length > 0
+          ? existing
+          : await this.createByIntent(intentId, {
+              amount: dto.amount,
+              kind: 'SUBSCRIPTION_FEE',
+              reasonCode,
+              reasonMessage: dto.reasonMessage,
+              allowMembershipRefund: true,
+              execution: 'MANUAL',
+            });
+
+      // 송금은 이미 끝났으니 수동 송금 대기 행을 확정한다. 영수증은 confirmManual 이 맞춘다
+      const settled: Refund[] = [];
+      for (const row of rows) {
+        const awaitingTransfer = row.status === 'PENDING' && row.execution === 'MANUAL';
+        settled.push(awaitingTransfer ? await this.confirmManual(row.id) : row);
+      }
+
+      return { recorded: true, refunds: settled };
+    });
   }
 
   async confirmManual(refundId: string): Promise<Refund> {

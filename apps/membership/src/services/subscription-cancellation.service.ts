@@ -501,10 +501,10 @@ export class SubscriptionCancellationService {
   /**
    * 수동 송금 환불 완료 처리 (관리자).
    *
-   * 효성 CMS 는 PG 환불 API 가 없어 wallet 에 환불 행 자체가 만들어지지 않는다. 그래서 wallet 의
-   * 수동 완료(`POST /v1/admin/refunds/:id/confirm`)로는 이 건을 닫을 수 없고(그 경로는 무통장 전용),
+   * 효성 CMS 는 PG 환불 API 가 없어 해지 시점에는 wallet 에 환불 행이 만들어지지 않는다.
    * 완료 처리 창구가 없으면 `refundCompleted` 가 영구히 false 로 남아 "미완료 — N원 처리 필요" 가
-   * 계속 떠 있게 된다. 계좌 송금을 끝낸 관리자가 여기서 사실을 확정한다.
+   * 계속 떠 있게 된다. 계좌 송금을 끝낸 관리자가 여기서 사실을 확정하고, 같은 송금을 wallet 에도
+   * 기록해 현금영수증을 맞춘다(효성 CMS 결제만 기록된다).
    */
   async markManualRefundCompleted(
     contractId: string,
@@ -569,6 +569,15 @@ export class SubscriptionCancellationService {
     // 실제로 보낸 금액이 요청액과 다르면 그대로 기록한다(추정하지 않는다). 다만 요청액 초과는 막는다.
     if (requested > 0 && refundedAmount > requested) {
       throw new BadRequestError(`환불 요청액(${requested.toLocaleString()}원)을 초과할 수 없습니다.`);
+    }
+
+    // wallet 이 환불을 알아야 현금영수증이 취소된다. wallet 기록이 실패하면 여기서도 완료로 찍지 않는다
+    if (contract.lastPaymentIntentId) {
+      await this.paymentClientService.recordSettledManualRefund(
+        contract.lastPaymentIntentId,
+        refundedAmount,
+        contractId,
+      );
     }
 
     await this.cancellationManager.recordRefundOutcome(
