@@ -833,6 +833,43 @@ usePlanShipment.permission = [
   'fulfillment.warehouse.operate',
 ] as const satisfies PermissionRequirement;
 
+export const useShipHold = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      shipmentId,
+      release,
+      reason,
+      until,
+      idempotencyKey,
+    }: {
+      shipmentId: string;
+      release: boolean;
+      reason: string;
+      until?: string;
+      idempotencyKey?: string;
+    }) =>
+      release
+        ? orders.fulfillmentOrder.cancelShipHold(
+            shipmentId,
+            { reason },
+            commandKey(idempotencyKey)
+          )
+        : orders.fulfillmentOrder.shipHold(
+            shipmentId,
+            { reason, until },
+            commandKey(idempotencyKey)
+          ),
+    onSuccess: (_, { shipmentId }) => {
+      invalidateShipment(queryClient, shipmentId);
+      queryClient.invalidateQueries({ queryKey: ['sales-orders'] });
+    },
+  });
+};
+useShipHold.permission = [
+  'fulfillment.order.hold',
+] as const satisfies PermissionRequirement;
+
 export const useRecallShipment = () => {
   const queryClient = useQueryClient();
   return useMutation({

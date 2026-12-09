@@ -36,6 +36,7 @@ import {
   delayDaysOf,
   isHeldRow,
   isSentRow,
+  isShipHeldRow,
   isShippedBox,
   splitBlockOf,
   type WorkRow,
@@ -50,6 +51,7 @@ import {
   ShippingCell,
 } from '../list/cells';
 import { BulkDialog } from '../list/bulk-dialog';
+import { ShipHoldDialog } from '../list/ship-hold-dialog';
 import { BulkMenu, type BulkPick } from '../list/bulk-menu';
 import { ExportMenu } from '../list/export-menu';
 import { CsCell } from '../list/cs-cell';
@@ -80,6 +82,7 @@ import {
   useAdminCancelSalesOrder,
   useAdminManualRefundComplete,
   useChangeAllocationTier,
+  useShipHold,
   useCreateSalesOrder,
   useRecallShipment,
   useRegisterManualWaybill,
@@ -206,7 +209,7 @@ export default function OrderTable() {
   const canSplit = canRun(useSplitShipment);
   const canAddOrder = canRun(useCreateSalesOrder);
   const canSms = canRun(useSendSmsGateMessage);
-  const canHold = canRun(useChangeAllocationTier);
+  const canShipHold = canRun(useShipHold);
   const canInvoice = canRun(useRegisterManualWaybill);
   const canDirect = canRun(useDirectDeliveryTakeover);
   const canReturn = canRun(useRequestCustomerReturn);
@@ -299,6 +302,9 @@ export default function OrderTable() {
         return canCancelOrder;
       case 'sms':
         return canRun(useSendSmsGateMessage);
+      case 'shiphold':
+      case 'shipunhold':
+        return canShipHold;
       default:
         return canRun(useChangeAllocationTier);
     }
@@ -543,10 +549,14 @@ export default function OrderTable() {
                     : null
             }
             onHold={
-              workReady && canHold && r.box && !isSentRow(r)
+              !r.box?.supplierBox &&
+              workReady &&
+              canShipHold &&
+              r.box &&
+              !isSentRow(r)
                 ? () =>
                     setBulk({
-                      pick: isHeldRow(r) ? 'unhold' : 'hold',
+                      pick: isShipHeldRow(r) ? 'shipunhold' : 'shiphold',
                       rows: [r],
                     })
                 : null
@@ -578,7 +588,7 @@ export default function OrderTable() {
       canAddOrder,
       canCompose,
       canDirect,
-      canHold,
+      canShipHold,
       canInvoice,
       canMatch,
       canReturn,
@@ -814,14 +824,25 @@ export default function OrderTable() {
       {bulk?.pick === 'sms' && (
         <SmsDialog rows={bulk.rows} onClose={() => setBulk(null)} />
       )}
-      {bulk && bulk.pick !== 'sms' && (
-        <BulkDialog
-          action={bulk.pick}
+      {(bulk?.pick === 'shiphold' || bulk?.pick === 'shipunhold') && (
+        <ShipHoldDialog
+          release={bulk.pick === 'shipunhold'}
           rows={bulk.rows}
           onClose={() => setBulk(null)}
           onDone={() => setSelectedKeys(new Set())}
         />
       )}
+      {bulk &&
+        bulk.pick !== 'sms' &&
+        bulk.pick !== 'shiphold' &&
+        bulk.pick !== 'shipunhold' && (
+          <BulkDialog
+            action={bulk.pick}
+            rows={bulk.rows}
+            onClose={() => setBulk(null)}
+            onDone={() => setSelectedKeys(new Set())}
+          />
+        )}
       {splitting?.kind === 'even' && (
         <EvenSplitDialog
           row={splitting.row}

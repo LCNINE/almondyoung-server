@@ -45,6 +45,8 @@ export interface WorkBox {
   supplierBox: boolean;
   /** 입점사 상자면 그 입점사 이름 */
   supplierName: string | null;
+  /** 발송 보류 중이면 풀리는 시각. 무기한은 9999-12-31 */
+  shipHoldUntil: string | null;
   manifestVersion: number;
   otherOrders: boolean;
   /** 상자에 줄이 든 주문 전부. 이 주문 포함 */

@@ -97,6 +97,7 @@ export {
   useReviseShipmentRecipient,
   usePlanShipment,
   useRecallShipment,
+  useShipHold,
   useReportShipmentShortPick,
   useCreateShipmentConsolidation,
   useCreateConsolidation,

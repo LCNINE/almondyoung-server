@@ -2,12 +2,17 @@
 
 import { Check, Truck } from 'lucide-react';
 import type { WorkTier } from '@/lib/api/domains/orders/order-work-view.client';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils/ui';
 import { optionTextOf } from '../../utils/option-text';
 import { carrierLabel } from '@/features/order/fulfillments/detail/fulfillment-labels';
 import {
-  isHeldRow,
   isSentRow,
+  isShipHeldRow,
   progressOf,
   uploadedWaybillsOf,
   rowStateOf,
@@ -390,6 +395,9 @@ export function ShippingCell({
   );
 }
 
+const DIRECT_HOLD_HINT =
+  '공급처가 보내는 상자라 발송보류를 걸 수 없어요. 못 보내면 송장입력에서 창고 출고로 되돌려 주세요.';
+
 export function ProgressCell({
   row,
   onInvoice,
@@ -413,9 +421,11 @@ export function ProgressCell({
     {
       title: isSentRow(row)
         ? '발송처리됨'
-        : isHeldRow(row)
-          ? '할당제외 중. 누르면 할당제외해제'
-          : '미발송. 누르면 재고할당제외',
+        : row.box?.supplierBox
+          ? DIRECT_HOLD_HINT
+          : isShipHeldRow(row)
+            ? '발송보류 중. 누르면 보류 해지'
+            : '미발송. 누르면 발송보류',
       onClick: onHold,
     },
   ];
@@ -449,6 +459,23 @@ export function ProgressCell({
           >
             {content}
           </button>
+        ) : title === DIRECT_HOLD_HINT ? (
+          <Tooltip key={label}>
+            <TooltipTrigger asChild>
+              <span className="flex cursor-help items-center gap-1.5">
+                {content}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent
+              side="bottom"
+              align="start"
+              sideOffset={4}
+              hideArrow
+              className="max-w-[300px] animate-none rounded-none border border-[#999] bg-[#f7f7f7] px-1.5 py-0.5 text-[12px] text-[#222] shadow-sm"
+            >
+              {title}
+            </TooltipContent>
+          </Tooltip>
         ) : (
           <span key={label} title={title} className="flex items-center gap-1.5">
             {content}

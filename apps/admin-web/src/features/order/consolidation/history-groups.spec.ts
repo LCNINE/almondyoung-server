@@ -10,6 +10,7 @@ const boxOf = (shipmentId: string, over: Partial<WorkBox> = {}): WorkBox => ({
   status: 'draft',
   supplierBox: false,
   supplierName: null,
+  shipHoldUntil: null,
   manifestVersion: 1,
   otherOrders: false,
   orderIds: [],
