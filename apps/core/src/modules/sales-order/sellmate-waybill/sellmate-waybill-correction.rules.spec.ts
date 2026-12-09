@@ -46,6 +46,15 @@ describe('judgeSellmateWaybillCorrection', () => {
       ).toBe('SELLMATE_WAYBILL_TRACKING_TAKEN');
     });
 
+    it('무효인 동안 같은 번호가 WMS 송장으로 나갔으면 거절한다', () => {
+      expect(
+        judgeSellmateWaybillCorrection(
+          { kind: 'restore', trackingNo: null, carrier: null },
+          facts({ target: voidedTarget, trackingInWms: true }),
+        ),
+      ).toBe('SELLMATE_WAYBILL_TRACKING_IN_WMS');
+    });
+
     it('WMS 송장이 붙은 주문에는 되살리지 않는다', () => {
       expect(
         judgeSellmateWaybillCorrection(

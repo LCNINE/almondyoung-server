@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { inRollbackTx, makeDb, makeDbService } from '../../fulfillment/services/__support__';
-import { seedOrder } from '../../fulfillment/order-progress/__support__/order-progress.fixtures';
+import {
+  seedBox,
+  seedFo,
+  seedOrder,
+  seedWorld,
+} from '../../fulfillment/order-progress/__support__/order-progress.fixtures';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { SellmateWaybillManager } from './sellmate-waybill.manager';
 import { SellmateWaybillReader } from './sellmate-waybill.reader';
@@ -61,6 +66,33 @@ describeIfDb('셀메이트 업로드 송장 정정', () => {
       expect(after.voidedAt).toBeNull();
       expect(after.voidedBy).toBeNull();
       expect(await tx.select().from(C).where(eq(C.waybillId, row.id))).toHaveLength(2);
+    });
+  });
+
+  it('무효인 동안 같은 번호가 다른 주문의 WMS 송장으로 나갔으면 복구하지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = await seedWorld(tx);
+      const order = await seedOrder(tx);
+      const other = await seedOrder(tx);
+      const row = await uploaded(tx, order.salesOrderId);
+      await manager.correct({ kind: 'void', waybillId: row.id, reason: '잘못 붙임' }, randomUUID(), ACTOR, tx);
+
+      const { foItemId } = await seedFo(tx, w, other);
+      const { shipmentId } = await seedBox(tx, w, [foItemId], { status: 'planned' });
+      await tx.insert(wmsTables.waybills).values({
+        shipmentId,
+        source: 'carrier',
+        carrier: 'HANJIN',
+        status: 'registered',
+        trackingNo: row.trackingNo,
+        manifestVersion: 1,
+        recipientHash: 'x'.repeat(64),
+      });
+
+      await expect(
+        manager.correct({ kind: 'restore', waybillId: row.id, reason: '되돌림' }, randomUUID(), ACTOR, tx),
+      ).rejects.toThrow('SELLMATE_WAYBILL_TRACKING_IN_WMS');
+      expect((await rowsOf(tx, row.trackingNo))[0].voidedAt).not.toBeNull();
     });
   });
 

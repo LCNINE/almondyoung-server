@@ -11,7 +11,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ApiConflictResponse, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { RequirePermission, User } from '@app/authorization';
+import { PiiResponse, RequirePermission, User } from '@app/authorization';
 import { actorNameOf, type TokenUser } from '../manual-order-input/manual-order-actor';
 import {
   SellmateOrderWaybillsDto,
@@ -82,6 +82,16 @@ export class SellmateWaybillController {
     return this.service.correct(dto, idempotencyKey ?? '', { userId, name: actorNameOf(user) });
   }
 
+  // 사유는 담당자가 쓰는 자유 문구라 고객 정보가 섞일 수 있다. 접속기록은 원 주문·받은 주문 양쪽에 남긴다.
+  // 담당자 이름은 직원 정보, 송장·주문번호는 개인정보 종류가 아니다(업로드 목록·주문내역과 같은 기준)
+  @PiiResponse({
+    fields: { reason: 'text' },
+    subjects: [
+      { path: 'fromSalesOrderId', type: 'sales_order' },
+      { path: 'toSalesOrderId', type: 'sales_order' },
+    ],
+    reveal: true,
+  })
   @RequirePermission('order.order.read')
   @Get('corrections/:correctionId')
   @ApiOperation({ summary: '정정 결과 다시 보기 — 응답을 못 받았을 때 같은 키로 다시 내거나 이 id 로 확인한다' })
@@ -90,6 +100,15 @@ export class SellmateWaybillController {
     return this.service.getCorrection(correctionId);
   }
 
+  @PiiResponse({
+    fields: { 'corrections[].reason': 'text' },
+    subjects: [
+      { param: 'salesOrderId', type: 'sales_order' },
+      { path: 'corrections[].fromSalesOrderId', type: 'sales_order' },
+      { path: 'corrections[].toSalesOrderId', type: 'sales_order' },
+    ],
+    reveal: true,
+  })
   @RequirePermission('order.order.read')
   @Get('orders/:salesOrderId')
   @ApiOperation({ summary: '주문의 업로드 송장(무효 포함)과 정정 이력' })

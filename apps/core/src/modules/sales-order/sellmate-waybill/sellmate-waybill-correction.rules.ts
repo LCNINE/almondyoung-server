@@ -43,6 +43,8 @@ export function judgeSellmateWaybillCorrection(
   if (input.kind === 'restore') {
     if (!target.voided) return 'SELLMATE_WAYBILL_NOT_VOIDED';
     if (sameTrackingRows.some((row) => !row.voided)) return 'SELLMATE_WAYBILL_TRACKING_TAKEN';
+    // 무효인 동안 같은 번호가 WMS 송장으로 나갔으면 되살리지 않는다 — 교체와 같은 번호 재사용 금지
+    if (facts.trackingInWms) return 'SELLMATE_WAYBILL_TRACKING_IN_WMS';
     // 업로드 적용과 같은 대칭 — WMS 가 보내는 주문에 셀메이트 송장을 겹쳐 살리지 않는다
     if (resultOrder.hasActiveWmsWaybill) return 'SELLMATE_WAYBILL_ORDER_HAS_WMS_WAYBILL';
     return null;
