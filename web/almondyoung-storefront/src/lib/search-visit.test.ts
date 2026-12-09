@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { isCrawlerUserAgent, resolveSearchVisit } from "./search-visit"
+import {
+  isCrawlerUserAgent,
+  resolveSearchVisit,
+  shouldRollSearchVisit,
+} from "./search-visit"
 
 const VISIT = "3f2b6c1e-8a4d-4e0b-9c57-2d1a0f6b7e90"
 const fresh = () => "00000000-0000-4000-8000-000000000000"
@@ -24,4 +28,18 @@ describe("isCrawlerUserAgent", () => {
   it.each([null, undefined, "", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1"])(
     "사람: %p", (ua) => expect(isCrawlerUserAgent(ua)).toBe(false)
   )
+})
+
+describe("shouldRollSearchVisit", () => {
+  it("페이지를 받는 GET 에서는 쿠키를 굴린다", () => {
+    expect(shouldRollSearchVisit("GET", null)).toBe(true)
+    expect(shouldRollSearchVisit("get", undefined)).toBe(true)
+  })
+  it("서버 액션(POST)에는 쿠키를 싣지 않는다 — 실으면 페이지가 다시 그려진다", () => {
+    expect(shouldRollSearchVisit("POST", "40a1b2c3")).toBe(false)
+    expect(shouldRollSearchVisit("POST", null)).toBe(false)
+  })
+  it("next-action 헤더가 있으면 메서드와 무관하게 싣지 않는다", () => {
+    expect(shouldRollSearchVisit("GET", "40a1b2c3")).toBe(false)
+  })
 })

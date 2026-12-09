@@ -15,6 +15,7 @@ import {
   SEARCH_VISIT_MAX_AGE,
   isCrawlerUserAgent,
   resolveSearchVisit,
+  shouldRollSearchVisit,
 } from "@/lib/search-visit"
 
 const MEDUSA_BASE_URL = getBackendBaseUrl("medusa")
@@ -76,8 +77,17 @@ function carrySearchVisit(
   }
 }
 
-function rollSearchVisitCookie(response: NextResponse, visit: string) {
+function rollSearchVisitCookie(
+  request: NextRequest,
+  response: NextResponse,
+  visit: string
+) {
   try {
+    if (
+      !shouldRollSearchVisit(request.method, request.headers.get("next-action"))
+    ) {
+      return
+    }
     response.cookies.set(SEARCH_VISIT_COOKIE, visit, {
       maxAge: SEARCH_VISIT_MAX_AGE,
       httpOnly: true,
@@ -407,7 +417,7 @@ export async function middleware(request: NextRequest) {
         headers: requestHeaders,
       },
     })
-    if (searchVisit) rollSearchVisitCookie(passthrough, searchVisit)
+    if (searchVisit) rollSearchVisitCookie(request, passthrough, searchVisit)
 
     // 크롤러 응답만 CDN 에 맡긴다. 사람 응답은 Set-Cookie 가 실려 있어 캐시하면
     // 한 사람의 _medusa_cache_id 가 전원에게 배포된다 — 건드리지 않는다.
@@ -450,7 +460,7 @@ export async function middleware(request: NextRequest) {
         headers: requestHeaders,
       },
     })
-    if (searchVisit) rollSearchVisitCookie(nextResponse, searchVisit)
+    if (searchVisit) rollSearchVisitCookie(request, nextResponse, searchVisit)
 
     nextResponse.cookies.set("_medusa_cache_id", cacheId, {
       maxAge: 60 * 60 * 24,
