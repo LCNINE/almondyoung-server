@@ -122,6 +122,8 @@ const boxOf = (
   shipmentId,
   status: 'draft',
   supplierBox: false,
+  supplierName: null,
+  shipHoldUntil: null,
   manifestVersion: 1,
   otherOrders: totalQty > lineIds.length * 2,
   orderIds,

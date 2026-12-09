@@ -137,7 +137,9 @@ export function salesOrderListWhere(
               and(
                 eq(S.fulfillmentOrders.salesOrderId, S.salesOrders.id),
                 isNotNull(S.shipments.supplierId),
-                notInArray(S.shipments.status, ['canceled', 'superseded']),
+                params.directAwaitingInvoice
+                  ? inArray(S.shipments.status, ['draft', 'planned'])
+                  : notInArray(S.shipments.status, ['canceled', 'superseded']),
               ),
             ),
         ),

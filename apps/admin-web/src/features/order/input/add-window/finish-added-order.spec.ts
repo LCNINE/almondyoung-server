@@ -23,6 +23,7 @@ const box = (shipmentId: string, lineIds: string[]) => ({
   shipmentId,
   status: 'draft',
   supplierBox: false,
+  supplierName: null,
   manifestVersion: 1,
   lines: lineIds.map((id) => ({
     shipmentLineId: `${shipmentId}-${id}`,

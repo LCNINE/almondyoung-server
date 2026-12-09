@@ -163,7 +163,6 @@ const MENU_ICONS: Readonly<Record<string, LucideIcon>> = {
   'delivery-messages': UserCheck,
   'waybill-issue': Download,
   'outbound-batches': ClipboardCheck,
-  'direct-ship': Truck,
   'delivery-check': Package,
   'order-lookup': Search,
   fulfillments: PackageSearch,

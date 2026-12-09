@@ -10,6 +10,8 @@ import {
   rowStateOf,
   splitBlockOf,
   delayDaysOf,
+  isHeldRow,
+  isShipHeldRow,
 } from './work-rows';
 
 const line = (
@@ -57,6 +59,8 @@ const box = (
   shipmentId,
   status: 'draft',
   supplierBox: false,
+  supplierName: null,
+  shipHoldUntil: null,
   manifestVersion: 1,
   otherOrders: false,
   orderIds: [],
@@ -184,6 +188,20 @@ describe('buildWorkRows', () => {
 describe('rowStateOf · progressOf', () => {
   const state = (b: WorkBox) =>
     rowStateOf(buildWorkRows([rows[0]], work([b]))[0])?.label;
+
+  it('발송보류 중인 상자는 발송보류로 보이고, 할당제외와 따로 판정한다', () => {
+    const held = box('s1', [['a', 4]], {
+      shipHoldUntil: '9999-12-30T15:00:00.000Z',
+    });
+    const [row] = buildWorkRows([rows[0]], work([held]));
+
+    expect(state(held)).toBe('발송보류');
+    expect(isShipHeldRow(row)).toBe(true);
+    expect(isHeldRow(row)).toBe(false);
+    expect(
+      isShipHeldRow(buildWorkRows([rows[0]], work([box('s1', [['a', 4]])]))[0])
+    ).toBe(false);
+  });
 
   it('수량을 모두 취소한 줄은 취소로 보인다', () => {
     const [order] = work([]).values();

@@ -31,6 +31,17 @@ describe('주문내역 주소', () => {
     expect(read(query)).toEqual({ filter, page: 2 });
   });
 
+  it('직배송 송장 미입력만을 끈 조건도 되살린다', () => {
+    const filter = {
+      ...defaultHistoryFilter(TODAY),
+      type: 'direct' as const,
+      directAwaitingInvoice: false,
+    };
+
+    expect(read(historyParams(filter, 0).toString()).filter).toEqual(filter);
+    expect(read('type=direct').filter.directAwaitingInvoice).toBe(true);
+  });
+
   it('기존 단일 판매처 링크도 복원하고 새 파라미터로 저장한다', () => {
     const { filter } = read('channel=naver&cat=외부채널');
     const params = historyParams(filter, 0);

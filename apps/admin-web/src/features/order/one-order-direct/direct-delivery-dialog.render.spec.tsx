@@ -318,6 +318,12 @@ describe('맡긴 공급처 상자', () => {
       operationId: 'op',
     });
     open();
+    expect(
+      screen.queryByRole('button', { name: '창고 출고로 되돌리기' })
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', { name: /공급처가 못 보내요/ })
+    );
     fireEvent.click(
       screen.getByRole('button', { name: '창고 출고로 되돌리기' })
     );
@@ -337,6 +343,9 @@ describe('맡긴 공급처 상자', () => {
     expect(
       screen.getByRole('button', { name: '송장 넣고 발송 완료' })
     ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('button', { name: /공급처가 못 보내요/ })
+    );
     expect(
       screen.queryByRole('button', { name: '창고 출고로 되돌리기' })
     ).toBeNull();

@@ -258,6 +258,10 @@ export function rowStateOf(row: WorkRow): RowState | null {
     return { label: '직배송', tone: 'muted' };
   }
 
+  if (box.shipHoldUntil) {
+    return { label: '발송보류', tone: 'hold' };
+  }
+
   const mine = box.lines.filter((l) => l.salesOrderLineId === row.lineId);
 
   if (mine.length > 0 && mine.every((l) => l.allocationTier === 'hold')) {
@@ -359,7 +363,22 @@ export function recipientEditBlockOf(row: WorkRow): string | null {
 }
 
 /** 이 줄이 재고 할당에서 빠져 있는가 */
-export const isHeldRow = (row: WorkRow) => rowStateOf(row)?.tone === 'hold';
+export const isHeldRow = (row: WorkRow) => {
+  const mine =
+    row.box?.lines.filter((l) => l.salesOrderLineId === row.lineId) ?? [];
+
+  return (
+    !!row.box &&
+    !row.box.supplierBox &&
+    !isShippedBox(row.box) &&
+    mine.length > 0 &&
+    mine.every((l) => l.allocationTier === 'hold')
+  );
+};
+
+/** 발송보류 중인 상자의 줄인가 */
+export const isShipHeldRow = (row: WorkRow) =>
+  !!row.box?.shipHoldUntil && !isShippedBox(row.box);
 
 /** 상품발송이 끝난 줄인가 */
 export const isSentRow = (row: WorkRow) => progressOf(row)[2].done;

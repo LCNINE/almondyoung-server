@@ -178,6 +178,32 @@ export const fulfillmentOrder = {
     return response.data;
   },
 
+  shipHold: async (
+    shipmentId: string,
+    data: { reason: string; until?: string },
+    idempotencyKey: string
+  ): Promise<{ shipmentId: string; holdUntil: string | null }> => {
+    const response = await client.post(
+      `${ALMONDYOUNG_API_BASE_URL}/shipments/${encodeURIComponent(shipmentId)}/ship-hold`,
+      data,
+      { headers: { 'Idempotency-Key': idempotencyKey } }
+    );
+    return response.data;
+  },
+
+  cancelShipHold: async (
+    shipmentId: string,
+    data: { reason: string },
+    idempotencyKey: string
+  ): Promise<{ shipmentId: string; holdUntil: string | null }> => {
+    const response = await client.post(
+      `${ALMONDYOUNG_API_BASE_URL}/shipments/${encodeURIComponent(shipmentId)}/ship-hold/cancel`,
+      data,
+      { headers: { 'Idempotency-Key': idempotencyKey } }
+    );
+    return response.data;
+  },
+
   recallShipment: async (
     shipmentId: string,
     data: RecallShipmentRequest,

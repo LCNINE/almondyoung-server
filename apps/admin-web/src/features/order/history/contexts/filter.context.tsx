@@ -22,6 +22,8 @@ export interface OrderHistoryFilter {
     type: OrderTypeFilter;
     excludeTerminal: boolean;
     refundIssueOnly: boolean;   // 환불 실패/수동처리 주문만 표시
+    /** 직배송 구분에서 송장 미입력만 */
+    directAwaitingInvoice: boolean;
     channels: string[];
     /** 수기 주문 판매처 */
     manualVendorId?: string;

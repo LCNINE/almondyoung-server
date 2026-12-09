@@ -32,6 +32,7 @@ export function storedExportFilter(filter: SalesOrderListFilter): SalesOrderExpo
     typeGroup: filter.typeGroup,
     excludeTerminal: filter.excludeTerminal,
     refundIssueOnly: filter.refundIssueOnly,
+    directAwaitingInvoice: filter.directAwaitingInvoice,
     sort: filter.sort,
     keywordType: filter.keyword?.trim() ? (filter.keywordType ?? 'all') : undefined,
   };

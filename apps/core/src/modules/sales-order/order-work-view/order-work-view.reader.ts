@@ -258,6 +258,8 @@ export class OrderWorkViewReader {
           shipmentId: S.id,
           status: S.status,
           supplierId: S.supplierId,
+          supplierName: sql<string | null>`max(${wmsTables.suppliers.name})`,
+          shipHoldUntil: sql<Date | string | null>`max(${FO.shipHoldUntil}) FILTER (WHERE ${FO.shipHoldUntil} > now())`,
           manifestVersion: S.manifestVersion,
           totalQty: sql<number>`sum(${SL.qty})::int`,
           orderIds: sql<string[]>`array_agg(distinct ${FO.salesOrderId})`,
@@ -266,6 +268,7 @@ export class OrderWorkViewReader {
         .innerJoin(SL, eq(SL.shipmentId, S.id))
         .innerJoin(FOI, eq(FOI.id, SL.fulfillmentOrderItemId))
         .innerJoin(FO, eq(FO.id, FOI.fulfillmentOrderId))
+        .leftJoin(wmsTables.suppliers, eq(wmsTables.suppliers.id, S.supplierId))
         .where(inArray(S.id, shipmentIds))
         .groupBy(S.id),
       tx
@@ -288,6 +291,8 @@ export class OrderWorkViewReader {
           shipmentId: box.shipmentId,
           status: box.status,
           supplierBox: box.supplierId !== null,
+          supplierName: box.supplierName,
+          shipHoldUntil: box.shipHoldUntil === null ? null : new Date(box.shipHoldUntil).toISOString(),
           manifestVersion: box.manifestVersion,
           otherOrders: box.orderIds.length > 1,
           orderIds: box.orderIds,

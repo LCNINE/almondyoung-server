@@ -487,102 +487,6 @@ useCompleteMatching.permission = [
   'order.matching.write',
 ] as const satisfies PermissionRequirement;
 
-// ===== 직배 운영 — 입점사 상자 (K3) =====
-// 넘김·적용·알림 완료가 성공하면 ['direct-ship'] 를 통째로 무효화한다 — 요약 칩·대기·넘긴 것·묶음이 같이 바뀐다
-
-/** 넘김 — 넘기지 않은 상자에 묶음을 찍고 시트를 받는다. 쓰기라 실패해도 다시 부르지 않는다. */
-export const useHandOffToSupplier = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      supplierId,
-      reason,
-    }: {
-      supplierId: string;
-      reason: string;
-    }) => orders.directShip.handOff(supplierId, reason),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['direct-ship'] });
-    },
-  });
-};
-useHandOffToSupplier.permission = [
-  'order.order.export',
-] as const satisfies PermissionRequirement;
-
-/** 시트 다시 받기 — 읽기지만 사유를 싣는 내보내기라 뮤테이션으로 부른다(캐시하지 않는다) */
-export const useRedownloadHandoffSheet = () => {
-  return useMutation({
-    mutationFn: ({
-      handoffId,
-      reason,
-    }: {
-      handoffId: string;
-      reason: string;
-    }) => orders.directShip.getHandoffSheet(handoffId, reason),
-  });
-};
-useRedownloadHandoffSheet.permission = [
-  'order.order.export',
-] as const satisfies PermissionRequirement;
-
-/** 올리기 미리보기 — 아무것도 쓰지 않는다 */
-export const usePreviewSupplierUpload = () => {
-  return useMutation({
-    mutationFn: ({ supplierId, file }: { supplierId: string; file: File }) =>
-      orders.directShip.previewUpload(supplierId, file),
-  });
-};
-usePreviewSupplierUpload.permission = [
-  'fulfillment.order.write',
-] as const satisfies PermissionRequirement;
-
-export const useApplySupplierUpload = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      supplierId,
-      file,
-      previewToken,
-    }: {
-      supplierId: string;
-      file: File;
-      previewToken: string;
-    }) => orders.directShip.applyUpload(supplierId, file, previewToken),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['direct-ship'] });
-      queryClient.invalidateQueries({ queryKey: ['shipments'] });
-    },
-  });
-};
-useApplySupplierUpload.permission = [
-  'fulfillment.order.write',
-] as const satisfies PermissionRequirement;
-
-export const useMarkDirectShipCancelNoticesNotified = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (data: { supplierId: string; noticeIds: string[] }) =>
-      orders.directShip.markCancelNoticesNotified(data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['direct-ship'] });
-    },
-  });
-};
-useMarkDirectShipCancelNoticesNotified.permission = [
-  'fulfillment.order.write',
-] as const satisfies PermissionRequirement;
-
-export const useExportDirectShipCancelNoticesFile = () => {
-  return useMutation({
-    mutationFn: (data: { supplierId: string; noticeIds: string[] }) =>
-      orders.directShip.exportCancelNoticesFile(data),
-  });
-};
-useExportDirectShipCancelNoticesFile.permission = [
-  'order.order.export',
-] as const satisfies PermissionRequirement;
-
 // ===== FO 액션 뮤테이션 (Core /fulfillments canonical API) =====
 
 function invalidateFulfillment(
@@ -593,7 +497,6 @@ function invalidateFulfillment(
   queryClient.invalidateQueries({ queryKey: orderQueryKeys.fulfillment(id) });
   queryClient.invalidateQueries({ queryKey: orderQueryKeys.outboundBatches });
   queryClient.invalidateQueries({ queryKey: ['inventory', 'reservations'] });
-  queryClient.invalidateQueries({ queryKey: ['direct-ship'] });
 }
 
 // ===== Shipment planning / durable operations =====
@@ -928,6 +831,43 @@ export const usePlanShipment = () => {
 };
 usePlanShipment.permission = [
   'fulfillment.warehouse.operate',
+] as const satisfies PermissionRequirement;
+
+export const useShipHold = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      shipmentId,
+      release,
+      reason,
+      until,
+      idempotencyKey,
+    }: {
+      shipmentId: string;
+      release: boolean;
+      reason: string;
+      until?: string;
+      idempotencyKey?: string;
+    }) =>
+      release
+        ? orders.fulfillmentOrder.cancelShipHold(
+            shipmentId,
+            { reason },
+            commandKey(idempotencyKey)
+          )
+        : orders.fulfillmentOrder.shipHold(
+            shipmentId,
+            { reason, until },
+            commandKey(idempotencyKey)
+          ),
+    onSuccess: (_, { shipmentId }) => {
+      invalidateShipment(queryClient, shipmentId);
+      queryClient.invalidateQueries({ queryKey: ['sales-orders'] });
+    },
+  });
+};
+useShipHold.permission = [
+  'fulfillment.order.hold',
 ] as const satisfies PermissionRequirement;
 
 export const useRecallShipment = () => {

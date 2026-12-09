@@ -139,16 +139,6 @@ export const orderQueryKeys = {
   qualityMetrics: (query: Record<string, any>) =>
     ['inspection', 'metrics', 'quality', query] as const,
 
-  // 직배 운영 (입점사 상자, K3) — 뮤테이션 성공 시 ['direct-ship'] 를 통째로 무효화한다
-  directShipCancelNotices: ['direct-ship', 'cancel-notices'] as const,
-  directShipSupplierQueue: ['direct-ship', 'supplier-queue'] as const,
-  directShipSupplierShipments: (
-    supplierId: string,
-    stage: 'pending' | 'forwarded'
-  ) => ['direct-ship', 'supplier-queue', supplierId, stage] as const,
-  directShipSupplierHandoffs: (supplierId: string) =>
-    ['direct-ship', 'handoffs', supplierId] as const,
-
   // 합포장 관련
   consolidationCandidates: (warehouseId: string) =>
     ['consolidation', 'candidates', warehouseId] as const,

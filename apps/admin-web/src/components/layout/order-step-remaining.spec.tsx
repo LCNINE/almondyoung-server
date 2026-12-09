@@ -4,14 +4,12 @@ import type { MenuItem } from '@/lib/utils/menu';
 const mockSteps = jest.fn();
 const mockBoard = jest.fn();
 const mockPreparation = jest.fn();
-const mockSuppliers = jest.fn();
 const mockCarrier = jest.fn();
 const mockProgress = jest.fn();
 jest.mock('@/lib/services/orders', () => ({
   useOrderStepRemaining: (step: string) => mockSteps(step),
   useConsolidationBoardCount: () => mockBoard(),
   useOutboundPreparationCounts: () => mockPreparation(),
-  useSupplierQueue: () => mockSuppliers(),
 }));
 jest.mock('@/lib/services/orders/queries', () => ({
   useOrderProgressSummary: () => mockProgress(),
@@ -78,17 +76,6 @@ describe('주문/출고 단계 메뉴의 남은 건수', () => {
     });
 
     expect(chip(item('waybill'))).toContain('>3장<');
-  });
-
-  it('직배는 아직 넘기지 않은 상자만 센다', () => {
-    mockSuppliers.mockReturnValue({
-      data: [
-        { pendingShipments: 2, forwardedShipments: 7 },
-        { pendingShipments: 1, forwardedShipments: 0 },
-      ],
-    });
-
-    expect(chip(item('directShip'))).toContain('>3건<');
   });
 
   it('발송 확인은 택배사 확인과 주문 탭의 미완료를 함께 센다', () => {

@@ -36,6 +36,7 @@ import {
   delayDaysOf,
   isHeldRow,
   isSentRow,
+  isShipHeldRow,
   isShippedBox,
   splitBlockOf,
   type WorkRow,
@@ -50,12 +51,15 @@ import {
   ShippingCell,
 } from '../list/cells';
 import { BulkDialog } from '../list/bulk-dialog';
+import { ShipHoldDialog } from '../list/ship-hold-dialog';
 import { BulkMenu, type BulkPick } from '../list/bulk-menu';
 import { ExportMenu } from '../list/export-menu';
 import { CsCell } from '../list/cs-cell';
 import { CsDialog } from '../list/cs-dialog';
 import { LIST_BUTTON, LIST_LINK } from '../list/list-dialog';
 import { InvoiceDialog } from '../list/invoice-dialog';
+import { DirectDeliveryDialog } from '@/features/order/one-order-direct/direct-delivery-dialog';
+import { useDirectDeliveryTakeover } from '@/lib/services/orders/direct-delivery';
 import {
   MatchingKeywordDialog,
   StockMatchingDialog,
@@ -78,6 +82,7 @@ import {
   useAdminCancelSalesOrder,
   useAdminManualRefundComplete,
   useChangeAllocationTier,
+  useShipHold,
   useCreateSalesOrder,
   useRecallShipment,
   useRegisterManualWaybill,
@@ -204,8 +209,9 @@ export default function OrderTable() {
   const canSplit = canRun(useSplitShipment);
   const canAddOrder = canRun(useCreateSalesOrder);
   const canSms = canRun(useSendSmsGateMessage);
-  const canHold = canRun(useChangeAllocationTier);
+  const canShipHold = canRun(useShipHold);
   const canInvoice = canRun(useRegisterManualWaybill);
+  const canDirect = canRun(useDirectDeliveryTakeover);
   const canReturn = canRun(useRequestCustomerReturn);
 
   const orderIds = useMemo(
@@ -253,7 +259,7 @@ export default function OrderTable() {
     row: WorkRow;
   } | null>(null);
   const [info, setInfo] = useState<{
-    kind: 'composition' | 'tracking' | 'input' | 'log' | 'invoice';
+    kind: 'composition' | 'tracking' | 'input' | 'log' | 'invoice' | 'direct';
     row: WorkRow;
   } | null>(null);
   const [matchingLine, setMatchingLine] = useState<OrderLineDto | null>(null);
@@ -296,6 +302,9 @@ export default function OrderTable() {
         return canCancelOrder;
       case 'sms':
         return canRun(useSendSmsGateMessage);
+      case 'shiphold':
+      case 'shipunhold':
+        return canShipHold;
       default:
         return canRun(useChangeAllocationTier);
     }
@@ -529,15 +538,25 @@ export default function OrderTable() {
           <ProgressCell
             row={r}
             onInvoice={
-              workReady && canInvoice && r.box && !isShippedBox(r.box)
-                ? () => setInfo({ kind: 'invoice', row: r })
-                : null
+              !workReady || !r.box || isShippedBox(r.box)
+                ? null
+                : r.box.supplierBox
+                  ? canDirect
+                    ? () => setInfo({ kind: 'direct', row: r })
+                    : null
+                  : canInvoice
+                    ? () => setInfo({ kind: 'invoice', row: r })
+                    : null
             }
             onHold={
-              workReady && canHold && r.box && !isSentRow(r)
+              !r.box?.supplierBox &&
+              workReady &&
+              canShipHold &&
+              r.box &&
+              !isSentRow(r)
                 ? () =>
                     setBulk({
-                      pick: isHeldRow(r) ? 'unhold' : 'hold',
+                      pick: isShipHeldRow(r) ? 'shipunhold' : 'shiphold',
                       rows: [r],
                     })
                 : null
@@ -568,7 +587,8 @@ export default function OrderTable() {
       bankRefunds.data,
       canAddOrder,
       canCompose,
-      canHold,
+      canDirect,
+      canShipHold,
       canInvoice,
       canMatch,
       canReturn,
@@ -804,14 +824,25 @@ export default function OrderTable() {
       {bulk?.pick === 'sms' && (
         <SmsDialog rows={bulk.rows} onClose={() => setBulk(null)} />
       )}
-      {bulk && bulk.pick !== 'sms' && (
-        <BulkDialog
-          action={bulk.pick}
+      {(bulk?.pick === 'shiphold' || bulk?.pick === 'shipunhold') && (
+        <ShipHoldDialog
+          release={bulk.pick === 'shipunhold'}
           rows={bulk.rows}
           onClose={() => setBulk(null)}
           onDone={() => setSelectedKeys(new Set())}
         />
       )}
+      {bulk &&
+        bulk.pick !== 'sms' &&
+        bulk.pick !== 'shiphold' &&
+        bulk.pick !== 'shipunhold' && (
+          <BulkDialog
+            action={bulk.pick}
+            rows={bulk.rows}
+            onClose={() => setBulk(null)}
+            onDone={() => setSelectedKeys(new Set())}
+          />
+        )}
       {splitting?.kind === 'even' && (
         <EvenSplitDialog
           row={splitting.row}
@@ -843,6 +874,13 @@ export default function OrderTable() {
       )}
       {info?.kind === 'invoice' && (
         <InvoiceDialog row={info.row} onClose={() => setInfo(null)} />
+      )}
+      {info?.kind === 'direct' && info.row.box && (
+        <DirectDeliveryDialog
+          shipmentId={info.row.box.shipmentId}
+          orderText={`#${info.row.orderNo}`}
+          onClose={() => setInfo(null)}
+        />
       )}
       {info?.kind === 'composition' && (
         <CompositionDialog row={info.row} onClose={() => setInfo(null)} />

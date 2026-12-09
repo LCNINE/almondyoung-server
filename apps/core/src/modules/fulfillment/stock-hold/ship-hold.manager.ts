@@ -6,7 +6,7 @@ import { ShipHoldDateDto, ShipHoldResultDto } from '../dto/stock-hold-command.dt
 import { ShipmentCommandReasonDto, ShipmentPlanningActor } from '../dto/shipment-planning.dto';
 import { FulfillmentCommandService } from '../services/fulfillment-command.service';
 import { FulfillmentWorkflowGate } from '../services/fulfillment-workflow-gate.service';
-import { shipHoldUntilFromDate } from './ship-hold-date';
+import { SHIP_HOLD_INDEFINITE_DATE, shipHoldUntilFromDate } from './ship-hold-date';
 import { lockStockHoldScope } from './stock-hold-scope';
 
 const ORDER = wmsTables.fulfillmentOrders;
@@ -29,7 +29,7 @@ export class ShipHoldManager {
   ): Promise<ShipHoldResultDto> {
     this.workflowGate.assertV2MutationAllowed('shipment.ship_hold');
     if (!dto.reason?.trim()) throw new BadRequestException('사유를 입력해 주세요');
-    const until = shipHoldUntilFromDate(dto.until);
+    const until = shipHoldUntilFromDate(dto.until ?? SHIP_HOLD_INDEFINITE_DATE);
     return this.commands.execute(
       {
         commandType: 'shipment.ship_hold',

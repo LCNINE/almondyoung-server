@@ -88,6 +88,7 @@ export class SalesOrderExportStoredFilterDto {
   @ApiPropertyOptional({ enum: ORDER_TYPE_GROUPS }) typeGroup?: (typeof ORDER_TYPE_GROUPS)[number];
   @ApiPropertyOptional() excludeTerminal?: boolean;
   @ApiPropertyOptional() refundIssueOnly?: boolean;
+  @ApiPropertyOptional() directAwaitingInvoice?: boolean;
   @ApiPropertyOptional({ enum: ORDER_LIST_SORTS }) sort?: (typeof ORDER_LIST_SORTS)[number];
   @ApiPropertyOptional({ enum: ORDER_KEYWORD_TYPES }) keywordType?: (typeof ORDER_KEYWORD_TYPES)[number];
 }

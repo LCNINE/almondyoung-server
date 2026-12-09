@@ -26,7 +26,7 @@ import { cn } from '@/lib/utils/ui';
 import type { BulkAction } from '../../utils/work-rows';
 import { LIST_BUTTON } from './list-dialog';
 
-export type BulkPick = BulkAction | 'sms';
+export type BulkPick = BulkAction | 'sms' | 'shiphold' | 'shipunhold';
 
 type Entry = {
   id: string;
@@ -55,13 +55,13 @@ const GROUPS: Entry[][] = [
       id: 'hold',
       label: '보류하기',
       icon: TriangleAlert,
-      unavailable: '재고할당제외와 같은 동작',
+      action: 'shiphold',
     },
     {
       id: 'unhold',
       label: '보류해제',
       icon: TriangleAlert,
-      unavailable: '할당제외해제와 같은 동작',
+      action: 'shipunhold',
     },
   ],
   [
