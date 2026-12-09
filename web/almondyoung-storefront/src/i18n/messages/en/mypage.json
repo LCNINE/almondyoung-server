@@ -1013,7 +1013,7 @@
     },
     "printFileReupload": {
       "stopped": "Printing on hold · the printer sent the file back",
-      "reason": "Reason: {reason}",
+      "reason": "What to do: {reason}",
       "button": "Upload the file again",
       "done": "We sent the new file to the printer",
       "notYours": "This file can't be used. Please upload your own file",

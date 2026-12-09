@@ -48,19 +48,19 @@
     "title": "Alerts",
     "empty": "No new alerts",
     "itemTitle": "Please upload {product} again",
-    "itemBody": "The printer sent the file back. Reason: {reason}",
+    "itemBody": "The printer sent the file back. {reason}",
     "itemAction": "Upload again in order details",
     "reasons": {
       "121": "Upload a file with objects grouped. In your design program, select all elements and group them.",
-      "122": "Upload a file without border lines. Remove lines outside the work area and guide lines too.",
+      "122": "Upload a file without border lines.",
       "123": "Upload a file with text converted to outlines. In your design program, select the text and choose Create Outlines.",
-      "124": "Upload a file saved in an older version. Choose an earlier version when you Save As.",
+      "124": "Upload a file saved in an earlier program version. In Illustrator, save it as an earlier version such as CS6.",
       "125": "Upload a file that includes the die-cut line. Check that the die-cut layer is there.",
-      "126": "Upload a file with the missing content filled in. Check that the file finished saving.",
-      "127": "Upload a file that matches the ordered size. Check the size including the bleed.",
-      "129": "Upload a file with front and back set as ordered. Check the number and order of pages.",
+      "126": "Check that nothing is missing from the file, then upload it again.",
+      "127": "Upload a file made at the work size plus bleed.",
+      "129": "Upload a file that matches the single-sided or double-sided option you ordered.",
       "130": "Upload a file with the images included. Embed linked images or package them with the file.",
-      "other": "Save the file again and upload it. The file may not open."
+      "other": "There is a problem with the file. Save it again and upload it."
     },
     "labelWithCount": "{count} alerts"
   }
