@@ -71,6 +71,10 @@ export default function FilterBox() {
         triggerSearch();
     };
 
+    // build-query 에서 이 조건들이 송장 미입력만보다 앞선다
+    const directIgnored =
+        local.refundIssueOnly || !!local.preparation || (local.keywordType === '주문번호' && !!local.keyword?.trim());
+
     const onSearch = () => {
         setFilter(withoutSort(local));
         triggerSearch();
@@ -237,6 +241,7 @@ export default function FilterBox() {
                                 <label className="-ml-1.5 flex items-center gap-1 cursor-pointer rounded-[3px] border border-[#ccc] bg-[#f9f9f9] px-2 py-0.5 font-bold">
                                     <input
                                         type="checkbox"
+                                        disabled={directIgnored}
                                         checked={local.directAwaitingInvoice}
                                         onChange={(e) => setLocal({ ...local, directAwaitingInvoice: e.target.checked })}
                                         className="accent-blue-600"
@@ -268,7 +273,7 @@ export default function FilterBox() {
                 </div>
             </div>
 
-            {local.type === 'direct' && local.directAwaitingInvoice && !local.refundIssueOnly && (
+            {local.type === 'direct' && local.directAwaitingInvoice && !directIgnored && (
                 <div className="border-b border-[#e3e3e3] px-3 py-1.5 text-xs text-[#555]">
                     직배 주문 중 <b>아직 송장이 안 들어온 것</b>만 보여요. 기간과 상관없이 전부 보여요.
                 </div>
