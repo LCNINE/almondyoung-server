@@ -12,7 +12,8 @@ const ok = { from, to: new Date(from.getTime() + DAY), limit: 20, offset: 0 };
 
 describe('위탁 출고 송장 페이지 조건', () => {
   it('기간과 페이지가 상한 안이면 그대로 쓴다', () => {
-    expect(consignmentWaybillPageOf(ok)).toEqual(ok);
+    expect(consignmentWaybillPageOf(ok)).toEqual({ ...ok, needsCheck: false });
+    expect(consignmentWaybillPageOf({ ...ok, needsCheck: true })).toEqual({ ...ok, needsCheck: true });
     expect(
       consignmentWaybillPageOf({
         ...ok,

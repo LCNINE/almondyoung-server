@@ -1,6 +1,21 @@
 // src/lib/services/orders/query-keys.ts
 // 주문 관련 쿼리 키 팩토리
 
+import type { OutboundPreparationSearch } from '@/lib/types/dto/fulfillment';
+
+// 아무 조건도 걸지 않은 송장 출력 내역. 이것만 메뉴 배지 숫자와 같다
+export function isUnfilteredPreparation(
+  search: OutboundPreparationSearch
+): boolean {
+  return (
+    !search.holders?.length &&
+    !search.channels?.length &&
+    !search.orderedFrom &&
+    !search.orderedTo &&
+    !search.kind
+  );
+}
+
 export const orderQueryKeys = {
   // 주문 관련
   orders: ['orders'] as const,
@@ -30,14 +45,14 @@ export const orderQueryKeys = {
 
   // 출고 준비
   outboundPreparation: ['outbound-preparation'] as const,
-  // 화주 필터가 있으면 한 칸 더 — 창고 키로 무효화하면 필터 걸린 것도 같이 풀린다
+  // 검색 조건이 있으면 한 칸 더 — 창고 키로 무효화하면 조건 걸린 것도 같이 풀린다
   outboundPreparationSummary: (
     warehouseId: string,
-    holders: readonly string[] = []
+    search: OutboundPreparationSearch = {}
   ) =>
-    holders.length > 0
-      ? (['outbound-preparation', warehouseId, holders.join(',')] as const)
-      : (['outbound-preparation', warehouseId] as const),
+    isUnfilteredPreparation(search)
+      ? (['outbound-preparation', warehouseId] as const)
+      : (['outbound-preparation', warehouseId, { search }] as const),
   // 창고 키 아래에 둬서 출고 준비 무효화가 배지 숫자도 다시 읽게 한다
   outboundPreparationCounts: (warehouseId: string) =>
     ['outbound-preparation', warehouseId, { counts: true }] as const,
@@ -123,16 +138,6 @@ export const orderQueryKeys = {
     ['inspection', 'history', foiId] as const,
   qualityMetrics: (query: Record<string, any>) =>
     ['inspection', 'metrics', 'quality', query] as const,
-
-  // 직배 운영 (입점사 상자, K3) — 뮤테이션 성공 시 ['direct-ship'] 를 통째로 무효화한다
-  directShipCancelNotices: ['direct-ship', 'cancel-notices'] as const,
-  directShipSupplierQueue: ['direct-ship', 'supplier-queue'] as const,
-  directShipSupplierShipments: (
-    supplierId: string,
-    stage: 'pending' | 'forwarded'
-  ) => ['direct-ship', 'supplier-queue', supplierId, stage] as const,
-  directShipSupplierHandoffs: (supplierId: string) =>
-    ['direct-ship', 'handoffs', supplierId] as const,
 
   // 합포장 관련
   consolidationCandidates: (warehouseId: string) =>

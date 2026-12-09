@@ -34,7 +34,13 @@ export const loggerConfig: Params = {
       ignore: (req) => req.url === '/health' || req.url === '/metrics',
     },
     redact: {
-      paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
+      // 멱등 키 헤더도 로그에 남기지 않는다
+      paths: [
+        'req.headers.authorization',
+        'req.headers.cookie',
+        'req.headers["idempotency-key"]',
+        'res.headers["set-cookie"]',
+      ],
       remove: true,
     },
   },

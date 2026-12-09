@@ -26,7 +26,7 @@ interface SearchResultsProps {
   countryCode: string
   regionId?: string
   wishlistIds?: string[]
-  /** 검색어가 브랜드관 브랜드와 매칭될 때 최상단에 띄우는 카드 */
+  /** 검색어가 브랜드관 브랜드나 카테고리 이름과 맞을 때 최상단에 띄우는 카드 */
   brandBanner?: React.ReactNode
   /** 영타 교정 안내 + 연관검색어 */
   correctionNotice?: React.ReactNode

@@ -16,6 +16,13 @@ import { OpenSearchService } from './opensearch.service';
 import { EmbeddingService } from './embedding.service';
 import { ProductIndexService } from './product-index.service';
 import { SpellCorrectionService } from './spell-correction.service';
+import { SearchDictionaryRepository } from './dictionary/search-dictionary.repository';
+import { AdminDictionaryController } from './dictionary/admin-dictionary.controller';
+import { SearchDictionaryAdminService } from './dictionary/search-dictionary-admin.service';
+import { SearchDictionaryManager } from './dictionary/search-dictionary.manager';
+import { SearchDictionaryReader } from './dictionary/search-dictionary.reader';
+import { SearchDictionaryService } from './query/search-dictionary.service';
+import { CategoryNameIndexService } from './query/category-name-index.service';
 import { SearchService } from './search.service';
 import { InternalSalesController } from './internal-sales.controller';
 import { HealthController } from './health.controller';
@@ -76,6 +83,7 @@ import { TenancyModule } from '@app/tenancy';
   controllers: [
     SearchController,
     AdminKeywordController,
+    AdminDictionaryController,
     InternalSalesController,
     ProductEventsConsumer,
     ReviewEventsConsumer,
@@ -87,6 +95,12 @@ import { TenancyModule } from '@app/tenancy';
     EmbeddingService,
     ProductIndexService,
     SpellCorrectionService,
+    SearchDictionaryRepository,
+    SearchDictionaryReader,
+    SearchDictionaryManager,
+    SearchDictionaryAdminService,
+    SearchDictionaryService,
+    CategoryNameIndexService,
     SearchKeywordService,
     SearchKeywordOpsService,
     KeywordIssueRepository,

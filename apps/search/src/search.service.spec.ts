@@ -59,6 +59,38 @@ describe('SearchService', () => {
     expect(searchKeywordService.recordSearchKeyword).not.toHaveBeenCalled();
   });
 
+  it('오타를 고쳐서 찾은 검색은 0건과 함께 고쳐 찾은 말·건수를 남긴다', async () => {
+    productIndexService.searchProducts.mockResolvedValue({
+      ...mockSearchResponse,
+      resolution: 'spell',
+      correctedQuery: '테이프',
+      keywordMatchCount: 0,
+      correctedMatchCount: 46,
+    } as any);
+
+    await service.searchProducts({ q: '테잎', page: 1, size: 20 } as any);
+
+    expect(searchKeywordService.recordSearchKeyword).toHaveBeenCalledWith('테잎', 0, { query: '테이프', count: 46 });
+  });
+
+  it('영타로 찾은 검색은 찾은 건수만 남긴다 — 찾을 줄 아는 말이다', async () => {
+    productIndexService.searchProducts.mockResolvedValue({
+      ...mockSearchResponse,
+      resolution: 'qwerty',
+      correctedQuery: '테이프',
+      keywordMatchCount: 46,
+    } as any);
+
+    await service.searchProducts({ q: 'xpdlvm', page: 1, size: 20 } as any);
+
+    expect(searchKeywordService.recordSearchKeyword).toHaveBeenCalledWith('xpdlvm', 46);
+  });
+
+  it('track=false 면 남기지 않는다', async () => {
+    await service.searchProducts({ q: '선크림', page: 1, size: 20, track: false } as any);
+    expect(searchKeywordService.recordSearchKeyword).not.toHaveBeenCalled();
+  });
+
   it('does not record keyword on pages after first page', async () => {
     await service.searchProducts({ q: '선크림', page: 2, size: 20 } as any);
     expect(searchKeywordService.recordSearchKeyword).not.toHaveBeenCalled();

@@ -1,8 +1,13 @@
-import type { ApiClient } from '../../core/data/httpClient';
-import { errorMessage, WAYBILL_NOT_DISPATCHABLE_MESSAGE, WAYBILL_STALE_MESSAGE } from '../../core/data/errorMessage';
+import { ConflictError, type ApiClient } from '../../core/data/httpClient';
+import {
+  errorMessage,
+  SHIPMENT_HANDED_OVER_TO_SELLMATE_MESSAGE,
+  WAYBILL_NOT_DISPATCHABLE_MESSAGE,
+  WAYBILL_STALE_MESSAGE,
+} from '../../core/data/errorMessage';
 import type { PrintRaw } from '../../core/hardware/print/labelPrinter';
 import { blockersOf, groupBlockers, type BlockerGroup, type BlockerText } from './batchStart';
-import { confirmLabelPrinted, fetchWaybillLabel, labelErrorMessage, printOneLabel } from './waybillLabel';
+import { confirmLabelPrinted, fetchWaybillLabel, labelErrorMessage, printOneLabel, waybillConflictCode } from './waybillLabel';
 
 /** core `JoinCandidateResponseDto` 와 같은 모양(dto/outbound-batch-v2.dto.ts). */
 export interface JoinCandidate {
@@ -33,7 +38,15 @@ export const JOIN_BLOCKER_TEXT: BlockerText = {
 /** 후보 조회가 «이 박스는 이미 이 배치에 들어 있다» 를 알리는 코드(core `findJoinCandidates`). 막는 사유가 아니다. */
 export const ALREADY_IN_THIS_BATCH = 'ALREADY_IN_THIS_BATCH';
 
+// 출고 보류·배정 제외는 관리자만 풀 수 있다. 사유 원문은 싣지 않는다.
+const STOCK_HOLD_TEXT = '출고 보류나 배정 제외가 걸린 박스예요. 관리자 화면에서 보류를 풀어야 넣을 수 있어요.';
+
+// 다른 기기·관리자 화면이 같은 상자의 송장을 먼저 만들었다. 다시 찍으면 후보에 그 송장이 실려 발급 없이 넣는다.
+const WAYBILL_TAKEN_TEXT = '다른 곳에서 이 박스의 송장을 먼저 만들었어요. 주문번호나 송장을 다시 찍으면 그 송장으로 넣어요.';
+
 const ISSUE_TEXT: Record<string, string> = {
+  SHIPMENT_STOCK_HOLD: STOCK_HOLD_TEXT,
+  SHIPMENT_HANDED_OVER_TO_SELLMATE: SHIPMENT_HANDED_OVER_TO_SELLMATE_MESSAGE,
   SHIPMENT_ACTIVE_WORK_ITEM: '이미 다른 배치에 들어 있는 박스예요.',
   SHIPMENT_NOT_PLANNED: '출고 계획이 끝나지 않았거나 이미 출고된 박스예요.',
   SHIPMENT_NOT_FULLY_RESERVED: '재고 예약이 끝나지 않은 박스예요. 관리자에게 문의해 주세요.',
@@ -97,6 +110,10 @@ export async function joinBoxIntoBatch(deps: JoinDeps, batchId: string, candidat
       }
       printable = issued.source === 'carrier' && issued.carrier === 'HANJIN';
     } catch (error) {
+      if (waybillConflictCode(error) === 'WAYBILL_ACTIVE_EXISTS') {
+        return { kind: 'blocked', message: WAYBILL_TAKEN_TEXT };
+      }
+
       return { kind: 'blocked', message: errorMessage(error, 'outbound') };
     }
   }
@@ -109,6 +126,11 @@ export async function joinBoxIntoBatch(deps: JoinDeps, batchId: string, candidat
   } catch (error) {
     const blockers = blockersOf(error, 'BATCH_JOIN_BLOCKED');
     if (blockers) return { kind: 'join_blocked', groups: groupBlockers(blockers, JOIN_BLOCKER_TEXT) };
+
+    if (error instanceof ConflictError && error.code === 'SHIPMENT_STOCK_HOLD') {
+      return { kind: 'blocked', message: STOCK_HOLD_TEXT };
+    }
+
     return { kind: 'blocked', message: errorMessage(error, 'outbound') };
   }
   return printAfterJoin(deps, candidate.shipmentId, printable, '배치에 넣었어요.');

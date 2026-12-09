@@ -321,9 +321,6 @@ export type OutboundBatchStatus =
   | 'completed'
   | 'canceled';
 
-// ===== Direct Ship — 입점사 상자 (K3) =====
-// core `supplier-shipment-queue.dto.ts`·`supplier-sheet.dto.ts` 와 1:1. 날짜는 ISO 문자열.
-
 /**
  * core `carrierEnum`(inventory.schema.ts) 전체 — 입점사가 시트에 적을 수 있는 택배사.
  * 아래 «Waybill» 의 `CarrierCode` 는 우리가 발급하는 택배사만이라 이름을 달리 둔다.
@@ -343,169 +340,6 @@ export type SupplierSheetCarrier =
   | 'CUPOST'
   | 'CHUNIL'
   | 'KUNYOUNG';
-
-export interface SupplierQueueSummary {
-  supplierId: string;
-  supplierCode: string | null;
-  supplierName: string;
-  /** 아직 입점사에게 안 넘긴 열린 상자 수 */
-  pendingShipments: number;
-  /** 넘겼지만 발송 전인 열린 상자 수 */
-  forwardedShipments: number;
-  /** 열린 상자에서 입점사가 «못 보냄»으로 알린 라인 수 */
-  unfulfillableLines: number;
-}
-
-export type SupplierQueueStage = 'pending' | 'forwarded';
-
-export interface SupplierQueueLine {
-  shipmentLineId: string;
-  skuId: string;
-  skuName: string;
-  /** 그 입점사와의 sku_suppliers.supplier_sku */
-  supplierSku: string | null;
-  qty: number;
-  unfulfillableReason: string | null;
-  unfulfillableReportedAt: string | null;
-}
-
-export interface SupplierQueueShipment {
-  shipmentId: string;
-  stage: SupplierQueueStage;
-  salesOrderId: string;
-  orderNo: string;
-  openedAt: string;
-  handoffId: string | null;
-  handoffAt: string | null;
-  lines: SupplierQueueLine[];
-}
-
-export interface SupplierSheetColumn {
-  key: string;
-  header: string;
-}
-
-export interface SupplierSheetRow {
-  /** 행 키 = 발주 항목(FOI) id. 입점사가 지우면 안 된다 */
-  rowKey: string;
-  orderNo: string;
-  productName: string;
-  /** 없으면 빈 문자열 */
-  supplierSku: string;
-  qty: number;
-  recipientName: string;
-  recipientPhone: string;
-  address: string;
-  entrancePassword: string;
-  deliveryMemo: string;
-  carrier: string;
-  trackingNo: string;
-  unfulfillableReason: string;
-  /** 개인정보 접속기록의 대상 식별자 — 시트 열이 아니다 */
-  salesOrderId: string;
-}
-
-export interface SupplierSheetSkippedShipment {
-  shipmentId: string;
-  reason: 'RECIPIENT_INCOMPLETE';
-}
-
-export interface SupplierSheet {
-  handoffId: string;
-  supplierId: string;
-  fileName: string;
-  columns: SupplierSheetColumn[];
-  rows: SupplierSheetRow[];
-  /** 수령인 정보가 불완전해 싣지 못한 상자 */
-  skippedShipments: SupplierSheetSkippedShipment[];
-}
-
-export type SupplierRowVerdictKind =
-  | 'ship'
-  | 'merge'
-  | 'unfulfillable'
-  | 'waiting'
-  | 'correct'
-  | 'unchanged'
-  | 'error';
-
-export type SupplierRowErrorCode =
-  | 'UNKNOWN_ROW_KEY'
-  | 'OTHER_SUPPLIER'
-  | 'CANCELED'
-  | 'NOT_HANDED_OFF'
-  | 'IN_RECOVERY'
-  | 'ROW_MISMATCH'
-  | 'QTY_MISMATCH'
-  | 'DUPLICATE_ROW'
-  | 'UNKNOWN_CARRIER'
-  | 'CARRIER_WITHOUT_TRACKING'
-  | 'TRACKING_WITHOUT_CARRIER'
-  | 'TRACKING_AND_REASON'
-  | 'TRACKING_IN_USE'
-  | 'MERGE_RECIPIENT_MISMATCH'
-  | 'CORRECTION_PARTIAL'
-  | 'REASON_ON_SHIPPED'
-  | 'GROUP_HAS_ERROR';
-
-/** 올린 시트 한 줄의 판정 — 개인정보 없음 */
-export interface SupplierRowVerdict {
-  /** 엑셀의 실제 행 번호(머리글이 1행) */
-  rowNumber: number;
-  rowKey: string;
-  orderNo: string;
-  verdict: SupplierRowVerdictKind;
-  /** verdict 가 error 일 때만 */
-  code?: SupplierRowErrorCode;
-  carrier?: SupplierSheetCarrier;
-  trackingNo?: string;
-}
-
-/** 판정 종류마다 줄 수 — 0 인 종류도 온다 */
-export type SupplierSheetVerdictCounts = Record<SupplierRowVerdictKind, number>;
-
-export interface SupplierSheetPreview {
-  rows: SupplierRowVerdict[];
-  counts: SupplierSheetVerdictCounts;
-  /** 적용할 때 같은 파일과 함께 previewToken 으로 돌려준다 */
-  token: string;
-}
-
-export interface SupplierSheetApplyResult {
-  counts: SupplierSheetVerdictCounts;
-  /** 이번에 발송한 상자(나누기·합포장 뒤의 최종 상자) */
-  shippedShipmentIds: string[];
-}
-
-/** 넘김 묶음 한 줄 — 개인정보 없음 */
-export interface SupplierHandoffSummary {
-  handoffId: string;
-  createdAt: string;
-  createdBy: string;
-  /** 그 묶음을 가리키는 열린 상자(draft·recovery_required) */
-  openShipments: number;
-  shippedShipments: number;
-  /** 열린 상자에서 입점사가 못 보냄으로 알린 라인 */
-  unfulfillableLines: number;
-}
-
-export interface DirectShipCancelNotice {
-  id: string;
-  supplierId: string;
-  companyName: string;
-  salesOrderId: string;
-  channelOrderId: string | null;
-  salesOrderLineId: string | null;
-  fulfillmentOrderId: string;
-  skuName: string;
-  supplierSku: string | null;
-  canceledQty: number;
-  cancellationScope: 'full' | 'partial';
-  cancelledAt: string;
-  createdAt: string;
-  notifiedAt: string | null;
-  notifiedBy: string | null;
-}
 
 // ===== Consolidation (D2) =====
 // ⚠️ 후보·그룹·리포트 데이터가 Math.random() 기반 mock — 호출마다 결과가 다름
@@ -969,6 +803,8 @@ export type AllocationTierBlocked =
 
 export interface AllocationTierPreview {
   tier: AllocationTier;
+  /** 바뀌는 항목의 지금 순위. 갈리면 mixed, 바뀌는 항목이 없으면 null */
+  from: AllocationTier | 'mixed' | null;
   /** 순위를 바꾸는 주문 */
   orderNos: string[];
   /** 이 미리보기 그대로 적용할 때 보내는 값 */
@@ -1196,10 +1032,25 @@ export interface PreparationLineStock {
   elsewhere: PreparationElsewhere | null;
 }
 
+export interface PreparationMergeGroup {
+  shipmentId: string;
+  // 같은 값끼리 한 묶음
+  key: string;
+  recipientName: string | null;
+  phone: string | null;
+  roadAddress: string | null;
+  shipmentCount: number;
+  memoDiffers: boolean;
+  canMergeNow: boolean;
+  blockers: { orderNos: string[]; reason: 'waybill' | 'batch' | 'started' }[];
+}
+
 export interface PreparationLineDto {
   name: string;
   qty: number;
   reservedQty: number;
+  // 상품 대표 이미지. 없으면 null
+  imageFileId?: string | null;
   // 출고불가·부분출고 상자의 모자란 줄만. 서버가 주기 전 응답에는 없다
   stock?: PreparationLineStock;
 }
@@ -1218,8 +1069,18 @@ export interface NeedsInfoSku {
   code: string;
 }
 
+// 별도인쇄건이 된 까닭. 추가 발송(누락·파손 재발송, 샘플, 서비스)과 교환
+export type ApartReason =
+  | 'missing'
+  | 'damaged'
+  | 'sample'
+  | 'service'
+  | 'exchange';
+
 export interface PreparationShipmentDto {
   shipmentId: string;
+  // 고객 주문 상자는 빈 배열이다. 옛 core 응답엔 없다
+  apartReasons?: ApartReason[];
   stockHold?: StockHoldView;
   orderNos: string[];
   // 상자에 든 판매 주문 수. 옛 core 응답엔 없다
@@ -1228,6 +1089,8 @@ export interface PreparationShipmentDto {
   orderedAt?: string | null;
   // 완전출고 상자만. 받는 분 정보 권한이 없으면 가린 이름이 온다
   recipient?: { shipmentId: string; name: string };
+  // 합칠 주문 있음 상자만: 함께 합쳐질 묶음. 받는 분 정보 권한이 없으면 가린 값이 온다
+  mergeGroup?: PreparationMergeGroup;
   itemSummary: string;
   totalQty: number;
   single: boolean;
@@ -1308,6 +1171,35 @@ export interface OutboundPreparationSummary {
   awaitingMatchingCount: number;
   // 분류에 든 상자의 화주별 개수(필터와 무관). 서버가 주기 전 응답에는 없다
   holders?: PreparationHolder[];
+  // 아래는 서버가 주기 전 응답에는 없다. 완전출고·부분출고·출고불가 상자만 센다
+  // 다른 조건은 맞는데 시작일보다 오래돼 빠진 상자 수
+  beforeRangeCount?: number;
+  // 탭마다의 장수. 고른 탭과 상관없이 센다
+  kindCounts?: Record<PreparationKind, number>;
+  // 판매처별 장수. 고른 판매처와 상관없이 센다. 합포장 상자는 든 판매처마다 센다
+  channelCounts?: PreparationChannelCount[];
+  // 보이는 상자의 주문일별 장수, 날짜순
+  dateCounts?: { date: string; count: number }[];
+}
+
+// general: 고객 주문 상자, apart: 추가 발송·교환으로 생긴 상자(별도인쇄건)
+export type PreparationKind = 'general' | 'apart';
+
+export interface PreparationChannelCount {
+  channel: string;
+  ready: number;
+  partial: number;
+  unavailable: number;
+}
+
+// 송장 출력 내역의 검색 조건. 비운 칸은 거르지 않는다. 조건은 완전출고·부분출고·출고불가에만 걸린다
+export interface OutboundPreparationSearch {
+  holders?: string[];
+  // 한국 날짜 YYYY-MM-DD, 양끝 포함
+  orderedFrom?: string;
+  orderedTo?: string;
+  channels?: string[];
+  kind?: PreparationKind;
 }
 
 // 메뉴 배지용 — 분류는 내역과 같고 상자 목록은 없다
@@ -1459,6 +1351,8 @@ export type ForceShipmentDispatchRequest = ShipmentCommandReason;
 export interface OutboundBatchV2ListQuery {
   warehouseId?: string;
   status?: OutboundBatchStatus;
+  createdFrom?: string;
+  createdTo?: string;
 }
 
 export interface CreateOutboundBatchV2Request {
@@ -1504,6 +1398,10 @@ export interface OutboundBatchWorkItemV2 {
   pendingCancellation?: PendingCancellation | null;
   /** 물류앱에서 막힌 출고 저장 — 이 작업 항목 것만. 옛 core 응답엔 없다 */
   scanRejection?: ScanRejection | null;
+  /** 상자 줄 수량 합. 배치 상세에만 있고 옛 core 응답엔 없다 */
+  totalQty?: number;
+  /** 활성 송장의 송장번호. 배치 상세에만 있고 옛 core 응답엔 없다 */
+  trackingNo?: string | null;
 }
 
 export interface EligibleShipmentV2 {
@@ -1615,6 +1513,10 @@ export interface OutboundBatchV2ListItem {
   cartCapacity: number | null;
   totalItems: number;
   totalQty: number;
+  /** 빠진 상자를 뺀 상자 수. 옛 core 응답엔 없다 */
+  totalBoxes?: number;
+  /** 작업 항목 상태별 상자 수. 옛 core 응답엔 없다 */
+  statusCounts?: Partial<Record<string, number>>;
   scheduledPickingAt: string | null;
   createdAt: string;
 }

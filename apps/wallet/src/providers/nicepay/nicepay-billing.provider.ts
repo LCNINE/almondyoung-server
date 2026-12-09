@@ -14,6 +14,7 @@ import {
 import { WalletSchema, charges } from '../../schema';
 import { NicepayBillingApiClient } from './nicepay-billing-api.client';
 import { BillingMethodService } from '../../billing/billing-method.service';
+import { orderName } from '../../payment-intents/intent-metadata';
 
 @Injectable()
 export class NicepayBillingProvider implements PaymentProvider {
@@ -67,7 +68,7 @@ export class NicepayBillingProvider implements PaymentProvider {
     }
 
     const orderId = params.chargeId.replace(/-/g, '');
-    const goodsName = (params.metadata?.orderName as string) ?? '정기결제';
+    const goodsName = orderName(params.metadata) ?? '정기결제';
 
     const result = await this.nicepayBillingApi.confirmBilling(bid, {
       orderId,

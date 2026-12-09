@@ -10,6 +10,8 @@ import {
   rowStateOf,
   splitBlockOf,
   delayDaysOf,
+  isHeldRow,
+  isShipHeldRow,
 } from './work-rows';
 
 const line = (
@@ -57,6 +59,8 @@ const box = (
   shipmentId,
   status: 'draft',
   supplierBox: false,
+  supplierName: null,
+  shipHoldUntil: null,
   manifestVersion: 1,
   otherOrders: false,
   orderIds: [],
@@ -135,8 +139,33 @@ describe('buildWorkRows', () => {
     ]);
     expect(out.map((r) => r.isFirstOfBox)).toEqual([true, false, true]);
     expect(out.map((r) => r.boxRowCount)).toEqual([2, 2, 1]);
+    // 묶음이 둘 이상이면 주문 안에서 몇 번째 묶음인지 매긴다
+    expect(out.map((r) => r.boxSeq)).toEqual([1, 1, 2]);
     expect(out.filter((r) => r.isFirstOfOrder)).toHaveLength(1);
     expect(new Set(out.map((r) => r.workKey)).size).toBe(3);
+  });
+
+  it('한 묶음뿐인 주문과 상자 밖 줄이 따로 묶인 주문', () => {
+    expect(
+      buildWorkRows(
+        rows,
+        work([
+          box('s1', [
+            ['a', 3],
+            ['b', 4],
+          ]),
+        ])
+      ).map((r) => r.boxSeq)
+    ).toEqual([null, null]);
+    expect(
+      buildWorkRows(rows, work([box('s1', [['a', 3]])])).map((r) => [
+        r.lineId,
+        r.boxSeq,
+      ])
+    ).toEqual([
+      ['a', 1],
+      ['b', 2],
+    ]);
   });
 
   it('세트가 쪼개지면 수량을 지어내지 않는다', () => {
@@ -159,6 +188,20 @@ describe('buildWorkRows', () => {
 describe('rowStateOf · progressOf', () => {
   const state = (b: WorkBox) =>
     rowStateOf(buildWorkRows([rows[0]], work([b]))[0])?.label;
+
+  it('발송보류 중인 상자는 발송보류로 보이고, 할당제외와 따로 판정한다', () => {
+    const held = box('s1', [['a', 4]], {
+      shipHoldUntil: '9999-12-30T15:00:00.000Z',
+    });
+    const [row] = buildWorkRows([rows[0]], work([held]));
+
+    expect(state(held)).toBe('발송보류');
+    expect(isShipHeldRow(row)).toBe(true);
+    expect(isHeldRow(row)).toBe(false);
+    expect(
+      isShipHeldRow(buildWorkRows([rows[0]], work([box('s1', [['a', 4]])]))[0])
+    ).toBe(false);
+  });
 
   it('수량을 모두 취소한 줄은 취소로 보인다', () => {
     const [order] = work([]).values();
@@ -230,9 +273,9 @@ describe('디지털 줄', () => {
     const digital = (over: Partial<OrderLineRow>) =>
       buildWorkRows([line('a', over)], work([]))[0];
 
-    expect(
-      rowStateOf(digital({ digitalPhase: 'download_ready' }))?.label
-    ).toBe('다운로드 가능');
+    expect(rowStateOf(digital({ digitalPhase: 'download_ready' }))?.label).toBe(
+      '다운로드 가능'
+    );
     expect(
       rowStateOf(
         digital({
@@ -402,10 +445,10 @@ describe('bulkItemsOf', () => {
     expect(bulkItemsOf('waybill', out)).toHaveLength(1);
   });
 
-  it('보류가 아닌 주문은 보류해제 대상이 아니다', () => {
+  it('할당제외가 아닌 주문은 할당제외해제 대상이 아니다', () => {
     const out = buildWorkRows(rows, work([box('s1', [['a', 4]])]));
 
-    expect(bulkItemsOf('unhold', out)[0].blocked).toBe('보류 아님');
+    expect(bulkItemsOf('unhold', out)[0].blocked).toBe('할당제외 아님');
     expect(bulkItemsOf('hold', out)[0].target).toEqual({
       kind: 'tier',
       fulfillmentOrderId: 'fo1',

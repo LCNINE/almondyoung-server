@@ -33,10 +33,6 @@ export {
   useOutboundBatchEligibleShipments,
   useOutboundBatchWorkItems,
   // 직배 운영 (K3)
-  useSupplierQueue,
-  useSupplierShipments,
-  useSupplierHandoffs,
-  useDirectShipCancelNotices,
   // 합포장 (D2)
   useConsolidationCandidates,
   useShipmentConsolidationCandidates,
@@ -101,6 +97,7 @@ export {
   useReviseShipmentRecipient,
   usePlanShipment,
   useRecallShipment,
+  useShipHold,
   useReportShipmentShortPick,
   useCreateShipmentConsolidation,
   useCreateConsolidation,
@@ -126,12 +123,6 @@ export {
   useToteHandoff,
   useReleaseTote,
   // 직배 운영 (K3)
-  useHandOffToSupplier,
-  useRedownloadHandoffSheet,
-  usePreviewSupplierUpload,
-  useApplySupplierUpload,
-  useMarkDirectShipCancelNoticesNotified,
-  useExportDirectShipCancelNoticesFile,
   // 합포장 (D2)
   // 배송메시지 강조 문구
   useAddHighlightPhrase,

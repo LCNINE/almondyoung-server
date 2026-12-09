@@ -35,7 +35,7 @@ export function useDirectDeliveryAwaiting(warehouseId: string | null) {
   });
 }
 
-// 맡기기·되돌리기는 상자를 새로 만들고 옛 상자를 대체한다 — 상자를 보이는 출고 화면을 다시 읽는다
+// 맡기기·되돌리기는 상자를 새로 만들고 옛 상자를 대체한다 — 상자를 보이는 출고 화면과 주문내역을 다시 읽는다
 const invalidateFulfillments = (
   queryClient: ReturnType<typeof useQueryClient>
 ) =>
@@ -43,7 +43,7 @@ const invalidateFulfillments = (
     [
       orderQueryKeys.fulfillments,
       orderQueryKeys.outboundPreparation,
-      ['direct-ship'] as const,
+      ['sales-orders'] as const,
     ].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
   );
 

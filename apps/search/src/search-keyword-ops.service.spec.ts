@@ -31,16 +31,18 @@ type EvidenceStub = { exactCount: number; exactNames: string[]; similarNames: st
 
 function buildProductIndex(evidence: Record<string, Partial<EvidenceStub>> = {}): ProductIndexService {
   return {
-    getKeywordMatchEvidence: jest.fn().mockImplementation((keywords: string[]) =>
-      Promise.resolve(
-        new Map(
-          keywords.map((keyword) => [
-            keyword,
-            { exactCount: 0, exactNames: [], similarNames: [], ...evidence[keyword] },
-          ]),
+    getKeywordMatchEvidence: jest
+      .fn()
+      .mockImplementation((keywords: string[]) =>
+        Promise.resolve(
+          new Map(
+            keywords.map((keyword) => [
+              keyword,
+              { exactCount: 0, exactNames: [], similarNames: [], ...evidence[keyword] },
+            ]),
+          ),
         ),
       ),
-    ),
   } as unknown as ProductIndexService;
 }
 
@@ -60,21 +62,56 @@ describe('SearchKeywordOpsService.getZeroHitKeywords', () => {
     jest.useRealTimers();
   });
 
+  it('고쳐서 찾은 검색어는 고쳐 찾은 말과 건수를 함께 싣는다 — 소싱 후보와 가르는 재료', async () => {
+    const repository = buildRepository({
+      getZeroHitKeywords: jest
+        .fn()
+        .mockResolvedValue([
+          { ...zeroRow('테잎', 4, '2026-08-26T01:00:00Z'), correctedQuery: '테이프', correctedCount: 46 },
+          zeroRow('바리깡', 3, '2026-08-26T01:00:00Z'),
+        ]),
+      getKeywordActivity: jest.fn().mockResolvedValue(new Map()),
+    });
+    const service = new SearchKeywordOpsService(repository, buildIssueRepository(), buildProductIndex());
+
+    const result = await service.getZeroHitKeywords('2026-08-01', '2026-08-27', 1, 20);
+    const byNorm = new Map(result.items.map((item) => [item.keywordNorm, item]));
+
+    expect(byNorm.get('테잎')?.foundByCorrection).toEqual({ query: '테이프', count: 46 });
+    expect(byNorm.get('바리깡')?.foundByCorrection).toBeNull();
+  });
+
   it('방치 일수를 마지막 결과일(없으면 최초 0건일) 기준으로 계산하고 최장 방치 순으로 정렬한다', async () => {
     const activity = new Map<string, KeywordActivity>([
       // 10일 전 마지막 결과 → 방치 10일
-      ['a', { lastPositiveAt: '2026-08-17T01:00:00Z', firstZeroAt: '2026-08-18T01:00:00Z', lastZeroAt: '2026-08-26T01:00:00Z' }],
+      [
+        'a',
+        {
+          lastPositiveAt: '2026-08-17T01:00:00Z',
+          firstZeroAt: '2026-08-18T01:00:00Z',
+          lastZeroAt: '2026-08-26T01:00:00Z',
+        },
+      ],
       // 결과가 있었던 적 없음 — 최초 0건 3일 전 → 방치 3일
       ['b', { lastPositiveAt: null, firstZeroAt: '2026-08-24T01:00:00Z', lastZeroAt: '2026-08-26T01:00:00Z' }],
       // 0건 이후 결과가 다시 나옴 → 자동 해소
-      ['c', { lastPositiveAt: '2026-08-26T05:00:00Z', firstZeroAt: '2026-08-01T01:00:00Z', lastZeroAt: '2026-08-20T01:00:00Z' }],
+      [
+        'c',
+        {
+          lastPositiveAt: '2026-08-26T05:00:00Z',
+          firstZeroAt: '2026-08-01T01:00:00Z',
+          lastZeroAt: '2026-08-20T01:00:00Z',
+        },
+      ],
     ]);
     const repository = buildRepository({
-      getZeroHitKeywords: jest.fn().mockResolvedValue([
-        zeroRow('b', 9, '2026-08-26T01:00:00Z'),
-        zeroRow('a', 5, '2026-08-26T01:00:00Z'),
-        zeroRow('c', 2, '2026-08-20T01:00:00Z'),
-      ]),
+      getZeroHitKeywords: jest
+        .fn()
+        .mockResolvedValue([
+          zeroRow('b', 9, '2026-08-26T01:00:00Z'),
+          zeroRow('a', 5, '2026-08-26T01:00:00Z'),
+          zeroRow('c', 2, '2026-08-20T01:00:00Z'),
+        ]),
       getKeywordActivity: jest.fn().mockResolvedValue(activity),
     });
     const service = new SearchKeywordOpsService(repository, buildIssueRepository(), buildProductIndex());
@@ -126,10 +163,12 @@ describe('SearchKeywordOpsService.getZeroHitKeywords', () => {
 
   it('색인 대조는 판정 없이 근거만 싣는다 — 정확 일치 수·이름과 유사 상품명', async () => {
     const repository = buildRepository({
-      getZeroHitKeywords: jest.fn().mockResolvedValue([
-        zeroRow('퍼마색소', 5, '2026-08-26T01:00:00Z'),
-        zeroRow('로리킹', 3, '2026-08-26T01:00:00Z'),
-      ]),
+      getZeroHitKeywords: jest
+        .fn()
+        .mockResolvedValue([
+          zeroRow('퍼마색소', 5, '2026-08-26T01:00:00Z'),
+          zeroRow('로리킹', 3, '2026-08-26T01:00:00Z'),
+        ]),
     });
     const service = new SearchKeywordOpsService(
       repository,
@@ -156,15 +195,16 @@ describe('SearchKeywordOpsService.getZeroHitKeywords', () => {
     const failingIndex = {
       getKeywordMatchEvidence: jest.fn().mockRejectedValue(new Error('opensearch down')),
     } as unknown as ProductIndexService;
-    const degraded = await new SearchKeywordOpsService(repository, buildIssueRepository(), failingIndex).getZeroHitKeywords(
-      '2026-08-01',
-      '2026-08-27',
-      1,
-      20,
-    );
+    const degraded = await new SearchKeywordOpsService(
+      repository,
+      buildIssueRepository(),
+      failingIndex,
+    ).getZeroHitKeywords('2026-08-01', '2026-08-27', 1, 20);
     // 색인 조회가 죽어도 목록은 나온다 — 근거만 비어 있다
     expect(degraded.items).toHaveLength(2);
-    expect(degraded.items.every((item) => item.matchedProductsCount === 0 && item.similarProductNames.length === 0)).toBe(true);
+    expect(
+      degraded.items.every((item) => item.matchedProductsCount === 0 && item.similarProductNames.length === 0),
+    ).toBe(true);
   });
 
   it('영타 검색어는 교정어의 일치 상품명을 유사 근거로 합친다', async () => {
@@ -200,19 +240,28 @@ describe('SearchKeywordOpsService.getZeroHitKeywords', () => {
     /** a=신규(미지정) · b=MD팀(담당 있음) · c=해소 · d=자동 해소 */
     function buildService(issues: SearchKeywordIssue[]) {
       const repository = buildRepository({
-        getZeroHitKeywords: jest.fn().mockResolvedValue([
-          zeroRow('a', 9, '2026-08-26T01:00:00Z'),
-          zeroRow('b', 8, '2026-08-26T01:00:00Z'),
-          zeroRow('c', 7, '2026-08-26T01:00:00Z'),
-          zeroRow('d', 6, '2026-08-26T01:00:00Z'),
-        ]),
+        getZeroHitKeywords: jest
+          .fn()
+          .mockResolvedValue([
+            zeroRow('a', 9, '2026-08-26T01:00:00Z'),
+            zeroRow('b', 8, '2026-08-26T01:00:00Z'),
+            zeroRow('c', 7, '2026-08-26T01:00:00Z'),
+            zeroRow('d', 6, '2026-08-26T01:00:00Z'),
+          ]),
         getKeywordActivity: jest.fn().mockResolvedValue(
           new Map<string, KeywordActivity>([
             ['a', { lastPositiveAt: null, firstZeroAt: '2026-08-05T01:00:00Z', lastZeroAt: '2026-08-26T01:00:00Z' }],
             ['b', { lastPositiveAt: null, firstZeroAt: '2026-08-20T01:00:00Z', lastZeroAt: '2026-08-26T01:00:00Z' }],
             ['c', { lastPositiveAt: null, firstZeroAt: '2026-08-25T01:00:00Z', lastZeroAt: '2026-08-26T01:00:00Z' }],
             // 0건 이후 결과가 다시 나옴 → 자동 해소
-            ['d', { lastPositiveAt: '2026-08-26T05:00:00Z', firstZeroAt: '2026-08-01T01:00:00Z', lastZeroAt: '2026-08-20T01:00:00Z' }],
+            [
+              'd',
+              {
+                lastPositiveAt: '2026-08-26T05:00:00Z',
+                firstZeroAt: '2026-08-01T01:00:00Z',
+                lastZeroAt: '2026-08-20T01:00:00Z',
+              },
+            ],
           ]),
         ),
       });
@@ -365,9 +414,7 @@ describe('SearchKeywordOpsService.getKeywordDetail', () => {
       neglectDays: null,
       issue: null,
     });
-    expect(repository.getKeywordDetail).toHaveBeenCalledWith(
-      expect.objectContaining({ keywordNorm: '없는 키워드' }),
-    );
+    expect(repository.getKeywordDetail).toHaveBeenCalledWith(expect.objectContaining({ keywordNorm: '없는 키워드' }));
   });
 
   it('입력 키워드를 정규화해 조회하고 방치 중이면 지연 일수를 계산한다', async () => {
@@ -379,11 +426,16 @@ describe('SearchKeywordOpsService.getKeywordDetail', () => {
         latestKeyword: '경이로운',
         lastSearchedAt: '2026-08-26T01:00:00Z',
       }),
-      getKeywordActivity: jest.fn().mockResolvedValue(
-        new Map<string, KeywordActivity>([
-          ['경이로운', { lastPositiveAt: null, firstZeroAt: '2026-08-17T01:00:00Z', lastZeroAt: '2026-08-26T01:00:00Z' }],
-        ]),
-      ),
+      getKeywordActivity: jest
+        .fn()
+        .mockResolvedValue(
+          new Map<string, KeywordActivity>([
+            [
+              '경이로운',
+              { lastPositiveAt: null, firstZeroAt: '2026-08-17T01:00:00Z', lastZeroAt: '2026-08-26T01:00:00Z' },
+            ],
+          ]),
+        ),
       getKeywordCounts: jest.fn().mockResolvedValue(new Map([['경이로운', 2]])),
     });
     const service = new SearchKeywordOpsService(repository, buildIssueRepository(), buildProductIndex());

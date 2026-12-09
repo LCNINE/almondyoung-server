@@ -24,10 +24,17 @@ export class SearchService {
     const isFirstPage = (query.page || 1) === 1;
 
     if (hasKeyword && isFirstPage && query.track !== false) {
-      // pagination.total 이 아니라 keywordMatchCount 를 남긴다 — total 에는 벡터가 채운 몫과
-      // 교정어로 찾은 몫이 섞여 있어, 안 파는 상품의 검색어가 0 건으로 안 잡힌다.
+      // pagination.total 이 아니라 keywordMatchCount 를 남긴다 — total 에는 오타를 고쳐서 찾은 몫이
+      // 섞여 있어, 안 파는 상품의 검색어가 0 건으로 안 잡힌다. 고쳐서 찾았다는 사실은 따로 적는다.
       const resultCount = response.keywordMatchCount ?? response.pagination.total;
-      void this.searchKeywordService.recordSearchKeyword(query.q || '', resultCount).catch((error) => {
+      const corrected =
+        response.resolution === 'spell' && response.correctedQuery
+          ? { query: response.correctedQuery, count: response.correctedMatchCount ?? 0 }
+          : undefined;
+      const recording = corrected
+        ? this.searchKeywordService.recordSearchKeyword(query.q || '', resultCount, corrected)
+        : this.searchKeywordService.recordSearchKeyword(query.q || '', resultCount);
+      void recording.catch((error) => {
         this.logger.warn(`Failed to record search keyword: ${error instanceof Error ? error.message : String(error)}`);
       });
     }

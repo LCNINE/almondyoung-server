@@ -1,4 +1,5 @@
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
+import { TenantContextMissingError } from '../../../../platform/tenancy/core-tenant-db-router';
 import { InteriorTourManager } from './interior-tour.manager';
 import { CreateInteriorTourDto } from './dto';
 import { InteriorTourEntity } from '../../schema/catalog.schema.types';
@@ -12,6 +13,9 @@ function makeTour(overrides: Partial<InteriorTourEntity> = {}): InteriorTourEnti
     modelFileId: null,
     modelFileName: null,
     modelSizeBytes: null,
+    siteUrl: null,
+    siteFileName: null,
+    siteSizeBytes: null,
     contactName: null,
     contactPhone: null,
     contactId: null,
@@ -35,7 +39,20 @@ function writable(rows: unknown[]): Writable<undefined> {
   return result;
 }
 
-function makeManager(options: { categoryExists?: boolean; minSortOrder?: number | null; tourIds?: string[] } = {}) {
+const BUCKET = 'acme-public';
+const SITE_ID = '019e0000-0000-7000-8000-00000000a001';
+const SITE_URL = `https://${BUCKET}.s3.ap-northeast-2.amazonaws.com/interior/sites/${SITE_ID}/index.html`;
+
+function makeTenancy(tenantId: string | undefined = 'tenant-a') {
+  const tenant = { tenantId: () => tenantId };
+  const tenancy = { tenants: { find: (id: string) => (id === 'tenant-a' ? { id, publicBucket: BUCKET } : undefined) } };
+
+  return [tenant as never, tenancy as never] as const;
+}
+
+function makeManager(
+  options: { categoryExists?: boolean; minSortOrder?: number | null; tourIds?: string[]; tenantId?: string } = {},
+) {
   const inserted: Record<string, unknown>[] = [];
   const updated: Record<string, unknown>[] = [];
   const deleted: string[] = [];
@@ -82,7 +99,7 @@ function makeManager(options: { categoryExists?: boolean; minSortOrder?: number 
     findContactById: jest.fn().mockResolvedValue({ id: 'contact-1', name: '홈랩스 대표', phone: '010-0000-0000' }),
   };
 
-  const manager = new InteriorTourManager(db as never, reader as never);
+  const manager = new InteriorTourManager(db as never, reader as never, ...makeTenancy(options.tenantId));
 
   return {
     manager,
@@ -123,7 +140,7 @@ function failingManager(failing: 'insert' | 'update' | 'delete', code: string) {
     countToursByCategory: jest.fn().mockResolvedValue(new Map()),
   };
 
-  return new InteriorTourManager(db as never, reader as never);
+  return new InteriorTourManager(db as never, reader as never, ...makeTenancy());
 }
 
 describe('InteriorTourManager 경합', () => {
@@ -164,6 +181,31 @@ describe('InteriorTourManager', () => {
       await manager.create(VALID_CREATE);
 
       expect(inserted[0]).toMatchObject({ sortOrder: 2 });
+    });
+
+    it('다른 테넌트 버킷 주소의 투어 사이트는 만들기도 거부한다', async () => {
+      const { manager } = makeManager();
+      const other = SITE_URL.replace(BUCKET, 'other-public');
+
+      await expect(manager.create({ ...VALID_CREATE, siteUrl: other })).rejects.toThrow(
+        new BadRequestError('투어 사이트 주소가 올바르지 않습니다.'),
+      );
+    });
+
+    it('빈 문자열 투어 사이트 주소는 만들기도 거부한다', async () => {
+      const { manager } = makeManager();
+
+      await expect(manager.create({ ...VALID_CREATE, siteUrl: '' })).rejects.toThrow(
+        new BadRequestError('투어 사이트 주소가 올바르지 않습니다.'),
+      );
+    });
+
+    it('투어 사이트 주소가 없으면 파일명·용량도 비워 넣는다', async () => {
+      const { manager, inserted } = makeManager();
+
+      await manager.create({ ...VALID_CREATE, siteFileName: 'a.zip', siteSizeBytes: 5 });
+
+      expect(inserted[0]).toMatchObject({ siteUrl: null, siteFileName: null, siteSizeBytes: null });
     });
 
     it('첫 매장은 sortOrder 0 이다', async () => {
@@ -248,12 +290,61 @@ describe('InteriorTourManager', () => {
       expect(updated[0]).not.toHaveProperty('contactName');
     });
 
-    it('3D 모델을 비우면 파일명과 용량도 비운다', async () => {
+    it('투어 사이트를 비우면 파일명과 용량도 비운다', async () => {
       const { manager, updated } = makeManager();
 
-      await manager.update('tour-1', { modelFileId: null });
+      await manager.update('tour-1', { siteUrl: null });
 
-      expect(updated[0]).toMatchObject({ modelFileId: null, modelFileName: null, modelSizeBytes: null });
+      expect(updated[0]).toMatchObject({ siteUrl: null, siteFileName: null, siteSizeBytes: null });
+    });
+
+    it('우리 저장소 주소의 투어 사이트는 저장한다', async () => {
+      const { manager, updated } = makeManager();
+
+      await manager.update('tour-1', { siteUrl: SITE_URL, siteFileName: 'tour.zip', siteSizeBytes: 10 });
+
+      expect(updated[0]).toMatchObject({ siteUrl: SITE_URL, siteFileName: 'tour.zip', siteSizeBytes: 10 });
+    });
+
+    it('다른 테넌트 버킷 주소의 투어 사이트는 거부한다', async () => {
+      const { manager } = makeManager();
+      const other = SITE_URL.replace(BUCKET, 'other-public');
+
+      await expect(manager.update('tour-1', { siteUrl: other })).rejects.toThrow(
+        new BadRequestError('투어 사이트 주소가 올바르지 않습니다.'),
+      );
+    });
+
+    it('빈 문자열 투어 사이트 주소는 거부한다', async () => {
+      const { manager } = makeManager();
+
+      await expect(manager.update('tour-1', { siteUrl: '' })).rejects.toThrow(
+        new BadRequestError('투어 사이트 주소가 올바르지 않습니다.'),
+      );
+    });
+
+    it('주소 없이 파일명·용량만 보내면 그 칸을 건드리지 않는다', async () => {
+      const { manager, updated } = makeManager();
+
+      await manager.update('tour-1', { siteFileName: 'x.zip', siteSizeBytes: 9 });
+
+      expect(updated[0]).not.toHaveProperty('siteUrl');
+      expect(updated[0]).not.toHaveProperty('siteFileName');
+      expect(updated[0]).not.toHaveProperty('siteSizeBytes');
+    });
+
+    it('주소만 바꾸면 파일명·용량은 비운다', async () => {
+      const { manager, updated } = makeManager();
+
+      await manager.update('tour-1', { siteUrl: SITE_URL });
+
+      expect(updated[0]).toMatchObject({ siteUrl: SITE_URL, siteFileName: null, siteSizeBytes: null });
+    });
+
+    it('테넌트 맥락이 없으면 투어 사이트 주소를 검사하지 못하고 거부한다', async () => {
+      const { manager } = makeManager({ tenantId: '' });
+
+      await expect(manager.update('tour-1', { siteUrl: SITE_URL })).rejects.toBeInstanceOf(TenantContextMissingError);
     });
   });
 
@@ -375,7 +466,7 @@ describe('InteriorTourManager', () => {
         lockCategoryNames: jest.fn().mockResolvedValue([{ id: 'cat-1', name: '미용실' }]),
         countToursByCategory: jest.fn().mockResolvedValue(new Map()),
       };
-      const failing = new InteriorTourManager(failingDb as never, reader as never);
+      const failing = new InteriorTourManager(failingDb as never, reader as never, ...makeTenancy());
 
       await expect(
         failing.syncCategories([{ id: 'cat-1', name: '미용실' }, { name: '속눈썹' }], ['cat-1']),

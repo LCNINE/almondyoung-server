@@ -215,6 +215,13 @@ describe('배치 상세에 남는 상자 추가 결과', () => {
         })
       );
     });
+
+    const toggle = Array.from(document.querySelectorAll('button')).find(
+      (button) =>
+        button.textContent === '상자 추가' &&
+        button.getAttribute('aria-expanded') === 'false'
+    );
+    if (toggle) await act(async () => toggle.click());
   }
 
   function addButton(shipmentId: string) {
@@ -510,6 +517,10 @@ describe('배치 상세에 남는 상자 추가 결과', () => {
     await act(async () => first.reject(blocked));
     expect(noticeTexts('alert').join('')).toContain('상품 A 3개 중 1개 부족');
 
+    const menu = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="더 할 일"]'
+    );
+    await act(async () => menu?.click());
     const excludeButton = Array.from(document.querySelectorAll('button')).find(
       (button) => button.textContent === '배치에서 빼기'
     );

@@ -15,6 +15,7 @@ import { WalletSchema, charges } from '../../schema';
 import { TossApiClient } from './toss-api.client';
 import { BillingMethodService } from '../../billing/billing-method.service';
 import { isTossRefundRetryable } from './toss-refund-errors';
+import { orderName as orderNameOf } from '../../payment-intents/intent-metadata';
 
 @Injectable()
 export class TossBillingProvider implements PaymentProvider {
@@ -75,7 +76,7 @@ export class TossBillingProvider implements PaymentProvider {
     }
 
     const orderId = params.chargeId.replace(/-/g, '');
-    const orderName = (params.metadata?.orderName as string) ?? '정기결제';
+    const orderName = orderNameOf(params.metadata) ?? '정기결제';
 
     const result = await this.tossApi.confirmBilling(billingKey, params.amount, orderId, customerKey, orderName);
 

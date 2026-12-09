@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type ChangeEvent } from 'react';
-import { Box, Phone, Plus, X } from 'lucide-react';
+import { Phone, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   Dialog,
@@ -16,7 +16,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
-  INTERIOR_TOUR_MODEL_CONTEXT_ID,
   INTERIOR_TOUR_PHOTO_CONTEXT_ID,
   uploadFileToFileService,
 } from '@/lib/api/domains/files/upload.client';
@@ -29,8 +28,6 @@ import type {
 } from '@/lib/types/dto/products';
 import { cn } from '@/lib/utils';
 import { resolvePublicFileUrl } from '@/lib/utils/file-url';
-import { asGlbFile } from '@/features/inventory/sku-field-capture/model-handoff';
-import { glbChecks, inspectGlb, interiorGlbProblem } from '../../glb-inspect';
 import {
   AREA_BAND_OPTIONS,
   MAX_PHOTOS_MESSAGE,
@@ -42,13 +39,7 @@ import {
 import { CategoriesForm } from '../categories-dialog';
 import { CategoryPicker } from '../category-picker';
 import { ContactPicker } from '../contact-picker';
-
-type ModelState = {
-  fileId: string;
-  fileName: string;
-  sizeBytes: number;
-  checks: { ok: boolean; text: string }[];
-};
+import { SiteField, type SiteValue } from '../site-field';
 
 type ContactState = Pick<InteriorTourContactDto, 'id' | 'name' | 'phone'>;
 
@@ -58,10 +49,6 @@ type Props = {
   categories: InteriorTourCategoryDto[];
   onOpenChange: (open: boolean) => void;
 };
-
-function megabytes(bytes: number): string {
-  return `${(bytes / 1048576).toFixed(1)}MB`;
-}
 
 export function TourFormDialog({ open, target, categories, onOpenChange }: Props) {
   return (
@@ -129,14 +116,9 @@ function TourForm({
   const [name, setName] = useState(target?.name ?? '');
   const [categoryId, setCategoryId] = useState(target?.categoryId ?? categories[0]?.id ?? '');
   const [photoFileIds, setPhotoFileIds] = useState<string[]>(target?.photoFileIds ?? []);
-  const [model, setModel] = useState<ModelState | null>(
-    target?.modelFileId
-      ? {
-          fileId: target.modelFileId,
-          fileName: target.modelFileName ?? '',
-          sizeBytes: target.modelSizeBytes ?? 0,
-          checks: [],
-        }
+  const [site, setSite] = useState<SiteValue | null>(
+    target?.siteUrl
+      ? { url: target.siteUrl, fileName: target.siteFileName ?? '', sizeBytes: target.siteSizeBytes ?? 0 }
       : null
   );
   const [contact, setContact] = useState<ContactState | null>(
@@ -148,16 +130,15 @@ function TourForm({
   const [isPublished, setIsPublished] = useState(target?.isPublished ?? true);
   const [tried, setTried] = useState(false);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
-  const [uploadingModel, setUploadingModel] = useState(false);
-  const [modelProblem, setModelProblem] = useState('');
+  const [uploadingSite, setUploadingSite] = useState(false);
 
-  const uploading = uploadingPhotos || uploadingModel;
+  const uploading = uploadingPhotos || uploadingSite;
   const saving = createMutation.isPending || updateMutation.isPending;
   const selectedCategoryId = categories.some((c) => c.id === categoryId) ? categoryId : '';
   const errors = validateTourForm({ name, categoryId: selectedCategoryId, photoFileIds });
   const categoryName = categories.find((c) => c.id === selectedCategoryId)?.name ?? '';
   const coverUrl = resolvePublicFileUrl(photoFileIds[0]);
-  const has3d = !!model;
+  const has3d = !!site;
 
   const handlePhotos = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
@@ -194,41 +175,6 @@ function TourForm({
     }
   };
 
-  const handleGlb = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-
-    if (!file) {
-      return;
-    }
-
-    const problem = interiorGlbProblem(file);
-
-    if (problem) {
-      setModelProblem(problem);
-
-      return;
-    }
-
-    setModelProblem('');
-    setUploadingModel(true);
-
-    try {
-      const checks = glbChecks(inspectGlb(await file.arrayBuffer()));
-      const result = await uploadFileToFileService(asGlbFile(file), {
-        contextId: INTERIOR_TOUR_MODEL_CONTEXT_ID,
-        isPublic: true,
-        compress: false,
-      });
-
-      setModel({ fileId: result.id, fileName: file.name, sizeBytes: file.size, checks });
-    } catch (error) {
-      setModelProblem(error instanceof Error ? error.message : '3D 모델을 올리지 못했습니다.');
-    } finally {
-      setUploadingModel(false);
-    }
-  };
-
   const makeCover = (fileId: string) => {
     setPhotoFileIds((prev) => [fileId, ...prev.filter((id) => id !== fileId)]);
   };
@@ -248,9 +194,9 @@ function TourForm({
             name: name.trim(),
             categoryId: selectedCategoryId,
             photoFileIds,
-            modelFileId: model?.fileId ?? null,
-            modelFileName: model?.fileName ?? null,
-            modelSizeBytes: model?.sizeBytes ?? null,
+            siteUrl: site?.url ?? null,
+            siteFileName: site?.fileName ?? null,
+            siteSizeBytes: site?.sizeBytes ?? null,
             contactId: contact?.id ?? null,
             areaBand,
             isPublished,
@@ -262,9 +208,9 @@ function TourForm({
           name: name.trim(),
           categoryId: selectedCategoryId,
           photoFileIds,
-          modelFileId: model?.fileId,
-          modelFileName: model?.fileName,
-          modelSizeBytes: model?.sizeBytes,
+          siteUrl: site?.url ?? null,
+          siteFileName: site?.fileName ?? null,
+          siteSizeBytes: site?.sizeBytes ?? null,
           contactId: contact?.id,
           areaBand,
           isPublished,
@@ -283,7 +229,7 @@ function TourForm({
       <DialogHeader className="shrink-0 border-b px-6 py-5">
         <DialogTitle>{target ? '인테리어 수정' : '인테리어 등록'}</DialogTitle>
         <DialogDescription>
-          매장 사진과 3D 모델 파일을 올리면 스토어프론트 인테리어 메뉴에 보입니다.
+          매장 사진과 투어 사이트 zip 을 올리면 스토어프론트 인테리어 메뉴에 보입니다.
         </DialogDescription>
       </DialogHeader>
 
@@ -397,82 +343,7 @@ function TourForm({
             {tried && errors.photos && <p className="text-destructive text-xs">{errors.photos}</p>}
           </div>
 
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="text-sm font-medium">3D 모델 (GLB)</span>
-              <span className="text-muted-foreground text-xs">
-                선택 · 없으면 사진 탭만 보입니다
-              </span>
-            </div>
-
-            {!model ? (
-              <label className="bg-muted/40 flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed p-6 text-center">
-                <input
-                  type="file"
-                  accept=".glb,model/gltf-binary"
-                  className="sr-only"
-                  disabled={uploadingModel}
-                  onChange={handleGlb}
-                />
-                <Box className="text-muted-foreground size-6" />
-                <span className="text-sm font-medium">
-                  {uploadingModel ? '검사하고 올리는 중…' : 'GLB 파일을 눌러서 고르세요'}
-                </span>
-                <span className="text-muted-foreground text-xs">
-                  최대 100MB · meshopt 또는 Draco 압축 · 미터 단위
-                </span>
-              </label>
-            ) : (
-              <div className="flex flex-col gap-3 rounded-lg border p-3.5">
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="bg-muted flex size-10 items-center justify-center rounded-md">
-                    <Box className="text-muted-foreground size-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium">{model.fileName}</div>
-                    <div className="text-muted-foreground text-xs">
-                      {megabytes(model.sizeBytes)} · {uploadingModel ? '올리는 중…' : '업로드 완료'}
-                    </div>
-                  </div>
-                  <label className="hover:bg-accent flex h-8 cursor-pointer items-center rounded-md border px-3 text-xs">
-                    <input
-                      type="file"
-                      accept=".glb,model/gltf-binary"
-                      className="sr-only"
-                      disabled={uploadingModel}
-                      onChange={handleGlb}
-                    />
-                    파일 바꾸기
-                  </label>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={uploadingModel}
-                    onClick={() => setModel(null)}
-                  >
-                    빼기
-                  </Button>
-                </div>
-
-                {model.checks.length > 0 && (
-                  <ul className="flex flex-col gap-1.5 text-sm">
-                    {model.checks.map((check) => (
-                      <li
-                        key={check.text}
-                        className={cn('flex items-center gap-2', !check.ok && 'text-destructive')}
-                      >
-                        <span aria-hidden="true">{check.ok ? '✓' : '!'}</span>
-                        {check.text}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-
-            {modelProblem && <p className="text-destructive text-sm">{modelProblem}</p>}
-          </div>
+          <SiteField value={site} onChange={setSite} onBusyChange={setUploadingSite} />
 
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium">상담 연락처 (선택)</span>
@@ -547,7 +418,7 @@ function TourForm({
             </div>
             <div className="flex flex-1 items-center justify-center text-xs text-zinc-400">
               {has3d
-                ? '상세 화면 3D 뷰어'
+                ? '상세 화면 투어 사이트'
                 : photoFileIds.length > 0
                   ? '상세 화면 사진 넘겨 보기'
                   : '사진을 올리면 여기 보입니다'}

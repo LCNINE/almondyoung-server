@@ -33,6 +33,8 @@ export type WorkRow = OrderLineRow & {
   repeated: boolean;
   isFirstOfBox: boolean;
   boxRowCount: number;
+  // 한 주문이 여러 묶음으로 나뉘었을 때 이 묶음의 번호(1부터). 안 나뉘었으면 null
+  boxSeq: number | null;
   zebra: boolean;
 };
 
@@ -174,6 +176,7 @@ export function buildWorkRows(
         warehouseCancelPendingQty: repeated ? 0 : row.warehouseCancelPendingQty,
         isFirstOfBox,
         boxRowCount: counts.get(boxKey) ?? 1,
+        boxSeq: boxOrder.length > 1 ? boxOrder.indexOf(boxKey) + 1 : null,
         zebra,
       });
     }
@@ -255,10 +258,14 @@ export function rowStateOf(row: WorkRow): RowState | null {
     return { label: '직배송', tone: 'muted' };
   }
 
+  if (box.shipHoldUntil) {
+    return { label: '발송보류', tone: 'hold' };
+  }
+
   const mine = box.lines.filter((l) => l.salesOrderLineId === row.lineId);
 
   if (mine.length > 0 && mine.every((l) => l.allocationTier === 'hold')) {
-    return { label: '보류', tone: 'hold' };
+    return { label: '할당제외', tone: 'hold' };
   }
 
   if (mine.every((l) => l.reservedQty >= l.qty)) {
@@ -355,8 +362,23 @@ export function recipientEditBlockOf(row: WorkRow): string | null {
   return isShippedBox(box) ? '이미 발송된 상자' : null;
 }
 
-/** 이 줄이 보류 중인가 */
-export const isHeldRow = (row: WorkRow) => rowStateOf(row)?.tone === 'hold';
+/** 이 줄이 재고 할당에서 빠져 있는가 */
+export const isHeldRow = (row: WorkRow) => {
+  const mine =
+    row.box?.lines.filter((l) => l.salesOrderLineId === row.lineId) ?? [];
+
+  return (
+    !!row.box &&
+    !row.box.supplierBox &&
+    !isShippedBox(row.box) &&
+    mine.length > 0 &&
+    mine.every((l) => l.allocationTier === 'hold')
+  );
+};
+
+/** 발송보류 중인 상자의 줄인가 */
+export const isShipHeldRow = (row: WorkRow) =>
+  !!row.box?.shipHoldUntil && !isShippedBox(row.box);
 
 /** 상품발송이 끝난 줄인가 */
 export const isSentRow = (row: WorkRow) => progressOf(row)[2].done;
@@ -472,7 +494,7 @@ function tierBlock(
     action === 'unhold' &&
     !tiers.some((t) => t === 'hold' || t === 'mixed')
   ) {
-    return '보류 아님';
+    return '할당제외 아님';
   }
 
   if (

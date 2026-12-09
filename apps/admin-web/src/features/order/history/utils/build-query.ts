@@ -1,4 +1,5 @@
 import type { OrderHistoryFilter } from '../contexts/filter.context';
+import { preparationQuery } from './preparation-condition';
 import type {
   OrderKeywordType,
   SalesOrdersQuery,
@@ -29,27 +30,38 @@ export function buildQuery(
   const isOrderNoLookup =
     !refundIssueOnly && !!keyword && filter.keywordType === '주문번호';
 
-  // 한 번에 올린 주문의 주문일자가 서로 다를 수 있어 차수로 볼 때는 기간을 걸지 않는다
-  const anyDate = isOrderNoLookup || !!filter.manualInputBatchId;
+  // 한 번에 올린 주문의 주문일자가 서로 다를 수 있어 차수로 볼 때는 기간을 걸지 않는다.
+  // 송장 출력 조건도 그 화면의 주문일 기준으로 이미 골랐으니 이 화면의 기간·구분을 걸지 않는다
+  const preparation = filter.preparation;
+  const anyType = refundIssueOnly || isOrderNoLookup || !!preparation;
+  // 송장을 기다리는 직배 주문은 언제 들어온 것이든 처리해야 할 일이라 기간을 걸지 않는다
+  const directAwaitingInvoice =
+    !anyType && filter.type === 'direct' && filter.directAwaitingInvoice;
+  const anyDate =
+    isOrderNoLookup ||
+    !!filter.manualInputBatchId ||
+    !!preparation ||
+    directAwaitingInvoice;
 
   return {
     channels: filter.channels.length > 0 ? filter.channels : undefined,
     manualVendorId: filter.manualVendorId,
     manualInputBatchId: filter.manualInputBatchId,
+    ...(preparation && preparationQuery(preparation)),
     startDate: anyDate ? undefined : filter.dateFrom,
     endDate: anyDate ? undefined : filter.dateTo,
-    typeGroup: refundIssueOnly || isOrderNoLookup ? undefined : filter.type,
+    typeGroup: anyType ? undefined : filter.type,
     // 취소/타임아웃 제외는 '전체' 구분일 때만 의미
     excludeTerminal:
-      !refundIssueOnly && !isOrderNoLookup && filter.type === 'all'
-        ? filter.excludeTerminal
-        : undefined,
+      !anyType && filter.type === 'all' ? filter.excludeTerminal : undefined,
     refundIssueOnly,
+    directAwaitingInvoice: directAwaitingInvoice || undefined,
     keyword,
     keywordType: keyword
       ? (KEYWORD_TYPE_MAP[filter.keywordType] ?? 'all')
       : undefined,
-    sort: filter.sort === 'oldest' ? 'oldest' : undefined,
+    // 송장 출력 조건이면 서버가 그 화면의 상자 순서로 준다
+    sort: !preparation && filter.sort === 'oldest' ? 'oldest' : undefined,
     limit: pageSize,
     offset: page * pageSize,
   };

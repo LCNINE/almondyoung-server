@@ -17,6 +17,7 @@ import {
   tierBlockedText,
   tierErrorText,
 } from '@/features/order/allocation-tier/allocation-tier-copy';
+import { TIER_REASON_CODES } from '@/features/order/allocation-tier/allocation-tier-reasons';
 import { orders } from '@/lib/api/domains';
 import { getServerDenyMessage, parseServerError } from '@/lib/api/server-error';
 import {
@@ -46,8 +47,8 @@ import {
 const TITLE: Record<BulkAction, string> = {
   waybill: '송장삭제',
   recall: '발송취소',
-  hold: '보류하기',
-  unhold: '보류해제',
+  hold: '재고할당제외',
+  unhold: '할당제외해제',
   priority: '우선할당',
   unpriority: '할당취소',
   cancel: '취소하기',
@@ -62,6 +63,9 @@ const REASON_TYPE: Partial<Record<BulkAction, ReasonedOperationType>> = {
   priority: 'allocation_tier',
   unpriority: 'allocation_tier',
 };
+
+const REASON_CODES: Partial<Record<BulkAction, readonly string[]>> =
+  TIER_REASON_CODES;
 
 const RECALL_REASONS: readonly string[] = [
   'carrier_handoff_failed',
@@ -121,6 +125,7 @@ export function BulkDialog({
   const cancel = useAdminCancelSalesOrder();
 
   const reasonType = REASON_TYPE[action];
+  const reasonCodes = REASON_CODES[action];
   const isCancel = action === 'cancel' || action === 'soldout';
   const targets = items.filter((item) => item.target !== null);
   const unanswered = targets.filter(
@@ -129,7 +134,8 @@ export function BulkDialog({
   const needsChannel = isCancel && cancelReason === 'CUSTOMER_REQUEST';
 
   const valid =
-    (!reasonType || canSubmitOperationReason(reasonType, reason)) &&
+    (!reasonType ||
+      canSubmitOperationReason(reasonType, reason, reasonCodes)) &&
     (!needsChannel || channel !== '') &&
     (action !== 'recall' || recovered);
 
@@ -371,6 +377,7 @@ export function BulkDialog({
               type={reasonType}
               value={reason}
               onChange={setReason}
+              codes={reasonCodes}
               showErrors={showErrors}
             />
           )}
@@ -418,9 +425,14 @@ export function BulkDialog({
               </select>
             </label>
           )}
-          {showErrors && !valid && (
+          {showErrors && needsChannel && channel === '' && (
             <p role="alert" className="text-[#bf2a1e]">
-              위 항목을 모두 확인해 주세요.
+              요청 경로를 골라 주세요.
+            </p>
+          )}
+          {showErrors && action === 'recall' && !recovered && (
+            <p role="alert" className="text-[#bf2a1e]">
+              위 확인란에 체크해 주세요.
             </p>
           )}
         </div>

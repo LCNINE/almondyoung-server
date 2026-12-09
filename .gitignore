@@ -495,3 +495,5 @@ skills/product-bulk-form/.venv/
 
 # Demo native packaging uses the PNG frame embedded in the existing ICO.
 !native/warehouse-app/src-tauri/icons/icon.png
+# 검색 전후 비교 스냅샷 (npm run search:eval)
+apps/search/eval-out/

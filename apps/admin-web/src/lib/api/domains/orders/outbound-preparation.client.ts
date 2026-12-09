@@ -7,6 +7,7 @@ import type {
   BulkShipmentResult,
   PreparationWaybillResult,
   OutboundPreparationCounts,
+  OutboundPreparationSearch,
   OutboundPreparationSummary,
   PreparationBucket,
 } from '@/lib/types/dto/fulfillment';
@@ -17,13 +18,24 @@ export const outboundPreparationClient = {
   summary: async (
     warehouseId: string,
     page?: { bucket: PreparationBucket; offset: number },
-    holders: readonly string[] = []
+    search: OutboundPreparationSearch = {}
   ): Promise<OutboundPreparationSummary> => {
+    const {
+      holders = [],
+      channels = [],
+      orderedFrom,
+      orderedTo,
+      kind,
+    } = search;
     const res = await client.get(BASE, {
       params: {
         warehouseId,
         ...page,
         ...(holders.length > 0 && { holders: holders.join(',') }),
+        ...(channels.length > 0 && { channels: channels.join(',') }),
+        ...(orderedFrom && { orderedFrom }),
+        ...(orderedTo && { orderedTo }),
+        ...(kind && { kind }),
       },
     });
 

@@ -125,6 +125,8 @@ export interface ConsignmentWaybillQuery {
   to: string;
   limit: number;
   offset: number;
+  /** 기간 안에서 다시 확인할 상자(번호가 바뀜·현재 번호 없음)만 */
+  needsCheck: boolean;
 }
 
 const BASE = `${ALMONDYOUNG_API_BASE_URL}/carrier-tracking`;
@@ -154,6 +156,8 @@ export const carrierTrackingClient = {
       limit: String(page.limit),
       offset: String(page.offset),
     });
+
+    if (page.needsCheck) params.set('needsCheck', 'true');
 
     return (
       await client.get(

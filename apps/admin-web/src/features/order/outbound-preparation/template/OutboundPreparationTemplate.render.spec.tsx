@@ -22,6 +22,14 @@ import type {
   PreparationProgress,
 } from '@/lib/services/orders/outbound-preparation-runner';
 import OutboundPreparationTemplate from './OutboundPreparationTemplate';
+import { subDays } from 'date-fns';
+import { toLocalDateString } from '@/lib/utils/date';
+import { defaultSearchForm, toPreparationSearch } from '../preparation-search';
+
+const DEFAULT_SEARCH = {
+  ...toPreparationSearch(defaultSearchForm()),
+  kind: 'general',
+};
 
 const mockRun = jest.fn<
   Promise<PreparationProgress>,
@@ -199,6 +207,17 @@ function result(
   };
 }
 
+// 판매처·화주 칸의 «전체»와 겹치지 않게 머리 칸으로 찾는다
+function totalRow() {
+  const element = screen.getByRole('rowheader', { name: '전체' }).closest('tr');
+
+  if (!element) {
+    throw new Error('Missing row: 전체');
+  }
+
+  return within(element);
+}
+
 function row(label: string) {
   const element = screen.getByText(label).closest('tr');
 
@@ -301,38 +320,303 @@ beforeEach(() => {
 });
 
 describe('OutboundPreparationTemplate', () => {
-  it('화주를 여럿 골라 거르고, 전체를 누르면 거름을 푼다', async () => {
+  it('고른 조건은 검색을 눌러야 내역에 건다', async () => {
     mockSummary.holders = [
       { key: 'own', name: '자사', count: 30 },
       { key: 'h1', name: '업체가', count: 2 },
-      { key: 'h2', name: '업체나', count: 1 },
     ];
 
     render(<OutboundPreparationTemplate />);
 
-    await userEvent.click(screen.getByRole('button', { name: '업체가 2' }));
-    await userEvent.click(screen.getByRole('button', { name: '업체나 1' }));
+    expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenLastCalledWith(
+      'w1',
+      true,
+      'always',
+      DEFAULT_SEARCH
+    );
+
+    await userEvent.click(screen.getByRole('radio', { name: '일주일' }));
+    await userEvent.click(screen.getByRole('combobox', { name: '판매처' }));
+    await userEvent.click(screen.getByRole('option', { name: '쿠팡' }));
+    await userEvent.click(screen.getByRole('combobox', { name: '화주' }));
+    await userEvent.click(screen.getByRole('option', { name: '업체가 2' }));
 
     expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenLastCalledWith(
       'w1',
       true,
       'always',
-      ['h1', 'h2']
+      DEFAULT_SEARCH
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '검색' }));
+
+    expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenLastCalledWith(
+      'w1',
+      true,
+      'always',
+      {
+        orderedFrom: toLocalDateString(subDays(new Date(), 6)),
+        orderedTo: toLocalDateString(new Date()),
+        channels: ['coupang'],
+        holders: ['h1'],
+        kind: 'general',
+      }
+    );
+  });
+
+  it('화주가 하나뿐이면 화주 조건을 두지 않는다', () => {
+    mockSummary.holders = [{ key: 'own', name: '자사', count: 30 }];
+
+    render(<OutboundPreparationTemplate />);
+
+    expect(screen.queryByRole('combobox', { name: '화주' })).toBeNull();
+  });
+
+  it('시작일이 종료일보다 늦으면 알리고 검색을 막는다', () => {
+    render(<OutboundPreparationTemplate />);
+
+    fireEvent.change(screen.getByLabelText('주문일자 시작'), {
+      target: { value: '2999-01-01' },
+    });
+
+    expect(screen.getByRole('alert').textContent).toBe(
+      '시작일이 종료일보다 늦습니다.'
     );
     expect(
-      screen
-        .getByRole('button', { name: '업체가 2' })
-        .getAttribute('aria-pressed')
-    ).toBe('true');
+      screen.getByRole('button', { name: '검색' }).hasAttribute('disabled')
+    ).toBe(true);
+    expect(
+      screen.getByRole<HTMLInputElement>('radio', { name: '임의기간' }).checked
+    ).toBe(true);
+  });
 
-    await userEvent.click(screen.getByRole('button', { name: '전체' }));
+  it('전체 내역은 세 분류의 상자를 구분과 함께 보여 주고, 고르거나 발급하지 않는다', async () => {
+    render(<OutboundPreparationTemplate />);
+
+    await userEvent.click(totalRow().getByRole('button', { name: '내역보기' }));
+
+    const list = within(screen.getByRole('region', { name: '전체 내역' }));
+
+    expect(list.getAllByRole('row')).toHaveLength(1 + 35 + 33);
+    expect(list.getAllByText('완전출고')).toHaveLength(35);
+    expect(list.getAllByText('부분출고')).toHaveLength(33);
+    expect(list.queryByRole('checkbox')).toBeNull();
+    expect(list.queryByRole('button')).toBeNull();
+  });
+
+  it('별도인쇄건 탭은 장수를 달고, 누르면 그 상자만 읽어 송장 출력 대상 줄만 보인다', async () => {
+    mockSummary.kindCounts = { general: 68, apart: 3 };
+
+    render(<OutboundPreparationTemplate />);
+
+    const apartTab = screen.getByRole('tab', { name: '별도인쇄건 3' });
+
+    expect(apartTab.getAttribute('aria-selected')).toBe('false');
+    expect(screen.getByText('합칠 주문 있음')).toBeTruthy();
+
+    await userEvent.click(apartTab);
+
+    expect(apartTab.getAttribute('aria-selected')).toBe('true');
+    expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenLastCalledWith(
+      'w1',
+      true,
+      'always',
+      { ...DEFAULT_SEARCH, kind: 'apart' }
+    );
+    expect(screen.queryByText('합칠 주문 있음')).toBeNull();
+    expect(screen.queryByText('미할당(미매칭)')).toBeNull();
+    expect(
+      row('완전출고').getByRole('button', { name: '송장 발급' })
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: '차수별 송장내역' }).getAttribute('href')
+    ).toBe('/order/outbound-batches');
+  });
+
+  it('별도인쇄건 상자는 목록에서 사유를 보인다', async () => {
+    mockSummary.buckets[0].shipments[0].apartReasons = ['missing', 'exchange'];
+
+    render(<OutboundPreparationTemplate />);
+
+    await userEvent.click(
+      row('완전출고').getByRole('button', { name: '내역보기' })
+    );
+
+    expect(screen.getByText('누락 재발송 · 교환')).toBeTruthy();
+  });
+
+  it('시작일보다 오래돼 빠진 상자를 알리고, 보기를 누르면 시작일을 풀어 검색한다', async () => {
+    mockSummary.beforeRangeCount = 2;
+
+    render(<OutboundPreparationTemplate />);
+
+    const notice = screen.getByText(/3개월보다 오래된 인쇄대기 상자가/);
+
+    expect(notice.textContent).toContain('2장 있어요.');
+
+    await userEvent.click(within(notice).getByRole('button', { name: '보기' }));
 
     expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenLastCalledWith(
       'w1',
       true,
       'always',
-      []
+      { orderedTo: DEFAULT_SEARCH.orderedTo, kind: 'general' }
     );
+    expect(
+      screen.getByRole<HTMLInputElement>('radio', { name: '임의기간' }).checked
+    ).toBe(true);
+  });
+
+  it('판매처별 자세히 보기는 판매처마다 세 분류 장수와 합계를 펼친다', async () => {
+    mockSummary.channelCounts = [
+      { channel: 'medusa', ready: 5, partial: 2, unavailable: 1 },
+      { channel: 'coupang', ready: 1, partial: 0, unavailable: 0 },
+    ];
+
+    render(<OutboundPreparationTemplate />);
+
+    const toggle = screen.getByRole('button', { name: '판매처별 자세히 보기' });
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+    await userEvent.click(toggle);
+
+    const table = within(
+      screen.getByRole('table', { name: '판매처별 인쇄대기 송장 수' })
+    );
+
+    expect(
+      table
+        .getAllByRole('row')
+        .slice(1)
+        .map((element) => element.textContent)
+    ).toEqual(['자사몰5장2장1장8장', '쿠팡1장0장0장1장']);
+  });
+
+  it('일자별 현황의 장수를 누르면 그 하루 주문으로 검색한다', async () => {
+    mockSummary.dateCounts = [
+      { date: '2026-12-03', count: 1 },
+      { date: '2026-12-04', count: 2 },
+      { date: '2026-12-08', count: 6 },
+    ];
+
+    render(<OutboundPreparationTemplate />);
+
+    const section = within(
+      screen.getByRole('region', { name: '일자별 인쇄대기 송장 현황' })
+    );
+
+    expect(section.getAllByRole('row')).toHaveLength(3);
+
+    await userEvent.click(
+      section.getByRole('button', { name: '2026-12-04 주문 2장만 보기' })
+    );
+
+    expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenLastCalledWith(
+      'w1',
+      true,
+      'always',
+      { orderedFrom: '2026-12-04', orderedTo: '2026-12-04', kind: 'general' }
+    );
+  });
+
+  it('모든 줄의 내역에서 그 줄의 상자에 든 주문만 주문내역 새 탭으로 연다', async () => {
+    // 장수는 불러온 상자 수가 아니라 분류의 전체 장수다
+    mockSummary = {
+      ...mockSummary,
+      buckets: mockSummary.buckets.map((bucket) =>
+        bucket.bucket === 'ready'
+          ? { ...bucket, count: 240 }
+          : bucket.bucket === 'unavailable'
+            ? { ...bucket, count: 6 }
+            : bucket
+      ),
+    };
+    render(<OutboundPreparationTemplate />);
+
+    const historyOf = (region: string) => {
+      const link = within(
+        screen.getByRole('region', { name: region })
+      ).getByRole('link', { name: /주문내역에서 보기/ });
+      const href = link.getAttribute('href') ?? '';
+
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(href.startsWith('/order/history?')).toBe(true);
+
+      return Object.fromEntries(new URLSearchParams(href.split('?')[1]));
+    };
+    const search = {
+      boxWarehouse: 'w1',
+      boxFrom: DEFAULT_SEARCH.orderedFrom,
+      boxTo: DEFAULT_SEARCH.orderedTo,
+    };
+
+    for (const [label, rowKey, count] of [
+      ['완전출고', 'ready', '240'],
+      ['합칠 주문 있음', 'mergeable', '4'],
+    ] as const) {
+      await userEvent.click(
+        row(label).getByRole('button', { name: '내역보기' })
+      );
+
+      expect(historyOf(`${label} 내역`)).toMatchObject({
+        ...search,
+        boxRow: rowKey,
+        boxKind: 'general',
+        boxCount: count,
+      });
+    }
+
+    await userEvent.click(totalRow().getByRole('button', { name: '내역보기' }));
+
+    expect(historyOf('전체 내역')).toMatchObject({
+      ...search,
+      boxRow: 'all',
+      boxCount: String(240 + 33 + 6),
+    });
+
+    await userEvent.click(screen.getByRole('tab', { name: '별도인쇄건' }));
+    await userEvent.click(
+      row('완전출고').getByRole('button', { name: '내역보기' })
+    );
+
+    expect(historyOf('완전출고 내역')).toMatchObject({
+      ...search,
+      boxRow: 'ready',
+      boxKind: 'apart',
+    });
+  });
+
+  it('고른 상자가 줄의 일부일 때만 주문내역 링크가 그 상자들만 싣는다', async () => {
+    render(<OutboundPreparationTemplate />);
+    await userEvent.click(
+      row('완전출고').getByRole('button', { name: '내역보기' })
+    );
+
+    const history = () =>
+      new URLSearchParams(
+        (
+          within(screen.getByRole('region', { name: '완전출고 내역' }))
+            .getByRole('link', { name: /주문내역에서 보기/ })
+            .getAttribute('href') ?? ''
+        ).split('?')[1]
+      );
+    const all = screen.getByLabelText('전체 선택');
+
+    expect(history().get('boxShipments')).toBeNull();
+    expect(history().get('boxCount')).toBe('35');
+
+    await userEvent.click(all);
+    expect(history().get('boxShipments')).toBeNull();
+
+    await userEvent.click(screen.getByLabelText('#AY-ready-2 선택'));
+    await userEvent.click(screen.getByLabelText('#AY-ready-5 선택'));
+    expect(history().get('boxShipments')).toBe('ready-2,ready-5');
+    expect(history().get('boxCount')).toBe('2');
+
+    await userEvent.click(all);
+    expect(history().get('boxShipments')).toBeNull();
+    expect(history().get('boxCount')).toBe('35');
   });
 
   it('상자 조회 권한이 없으면 안내를 보여 주고 summary 조회를 끈다', () => {
@@ -349,7 +633,7 @@ describe('OutboundPreparationTemplate', () => {
       'w1',
       false,
       'always',
-      []
+      DEFAULT_SEARCH
     );
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByRole('button', { name: '다시 불러오기' })).toBeNull();
@@ -358,14 +642,19 @@ describe('OutboundPreparationTemplate', () => {
   it('분류 순서와 35장, 단일 7 / 합포 28을 보여 주고 출고불가 내역은 끈다', () => {
     render(<OutboundPreparationTemplate />);
 
-    expect(screen.getByText('35장')).toBeTruthy();
-    expect(screen.getByText('단일 : 7장 / 합포 : 28장')).toBeTruthy();
+    expect(row('완전출고').getByText('35장')).toBeTruthy();
+    expect(row('완전출고').getByText('단일 : 7장 / 합포 : 28장')).toBeTruthy();
+    // 전체 줄은 송장 출력 대상 세 분류를 더한다
+    expect(totalRow().getByText('68장')).toBeTruthy();
+    expect(totalRow().queryByRole('button', { name: '송장 발급' })).toBeNull();
     expect(
       screen
         .getAllByRole('row')
         .slice(1)
         .map((element) => element.querySelector('th, td')?.textContent)
     ).toEqual([
+      '● 전체',
+      '전체',
       '● 출고가능여부별',
       '완전출고',
       '부분출고',
@@ -750,9 +1039,7 @@ describe('OutboundPreparationTemplate', () => {
       row('부분출고').getByRole('button', { name: '내역보기' })
     );
 
-    expect(row('#AY-partial-1').getByRole('listitem').textContent).toBe(
-      '상품3개 중 2개 있음 · 1개 모자람'
-    );
+    expect(row('#AY-partial-1').getByText('1개 부족')).toBeTruthy();
 
     await userEvent.click(
       screen.getByRole('button', { name: '있는 것만 먼저 보내기' })
@@ -1570,13 +1857,70 @@ describe('합포장 결과에서 넘어온 상자', () => {
     expect(checkedRows()).toHaveLength(1);
   });
 
-  it('목록에 없는 상자면 찾지 못했다고 알리고 아무것도 열지 않는다', async () => {
+  it('넘어온 상자가 별도인쇄건이면 별도인쇄건 탭으로 옮겨 연다', async () => {
+    mockSummary.buckets[0].shipments[0].apartReasons = ['sample'];
+    mockParams = new URLSearchParams({
+      prepare: mockSummary.buckets[0].shipments[0].shipmentId,
+    });
+
+    render(<OutboundPreparationTemplate />);
+
+    expect(await screen.findByText(/송장을 발급할까요/)).toBeTruthy();
+    expect(
+      // 확인 창이 열려 뒤 화면은 접근성 트리에서 숨는다
+      screen
+        .getByRole('tab', { name: '별도인쇄건', hidden: true })
+        .getAttribute('aria-selected')
+    ).toBe('true');
+    expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenLastCalledWith(
+      'w1',
+      true,
+      'always',
+      { ...DEFAULT_SEARCH, kind: 'apart' }
+    );
+  });
+
+  it('넘어온 별도인쇄건 상자가 확인이 필요한 상자면 그 줄이 있는 일반건 탭에 둔다', async () => {
+    const resume = mockSummary.buckets.find(
+      ({ bucket }) => bucket === 'resume'
+    );
+
+    if (!resume) {
+      throw new Error('Missing resume bucket');
+    }
+
+    resume.shipments[0].apartReasons = ['damaged'];
+    mockParams = new URLSearchParams({
+      prepare: resume.shipments[0].shipmentId,
+    });
+
+    render(<OutboundPreparationTemplate />);
+
+    expect(await screen.findByText(/송장을 발급할까요/)).toBeTruthy();
+    expect(
+      screen
+        .getByRole('tab', { name: '일반건', hidden: true })
+        .getAttribute('aria-selected')
+    ).toBe('true');
+  });
+
+  it('목록에 없는 상자면 검색 조건을 풀어 다시 찾고, 그래도 없으면 찾지 못했다고 알리고 아무것도 열지 않는다', async () => {
     mockParams = new URLSearchParams({ prepare: 'gone' });
     render(<OutboundPreparationTemplate />);
 
     expect(
       await screen.findByText(/송장 출력 목록에서 이 상자를 찾지 못했습니다/)
     ).toBeTruthy();
+    // 넘어온 상자를 찾는 동안은 탭 조건도 풀고 두 탭을 다 읽는다
+    expect(jest.mocked(useOutboundPreparationSummary)).toHaveBeenCalledWith(
+      'w1',
+      true,
+      'always',
+      {}
+    );
+    expect(
+      screen.getByRole<HTMLInputElement>('radio', { name: '임의기간' }).checked
+    ).toBe(true);
     expect(screen.queryByText(/송장을 발급할까요/)).toBeNull();
   });
 
@@ -1619,11 +1963,12 @@ describe('합포장 결과에서 넘어온 상자', () => {
 
       const { rerender } = render(<OutboundPreparationTemplate />);
 
+      // 넘어온 상자를 찾는 동안은 두 탭을 다 읽는다
       expect(useOutboundPreparationSummary).toHaveBeenCalledWith(
         'w1',
         true,
         'always',
-        []
+        toPreparationSearch(defaultSearchForm())
       );
       expect(screen.queryByText(/찾지 못했어요/)).toBeNull();
 

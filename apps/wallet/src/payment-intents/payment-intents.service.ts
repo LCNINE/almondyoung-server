@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectPublisher, PublisherFor } from '@app/events';
 import { PAYMENT_STREAM } from '@packages/event-contracts/streams';
 import { DbService } from '@app/db';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
 import {
   WalletSchema,
@@ -24,6 +24,7 @@ import { CancelService } from './cancel.service';
 import { AbandonService } from './abandon.service';
 import { TossApproveService } from './toss-approve.service';
 import { DeferredApprovalService } from './deferred-approval.service';
+import { whereIdempotencyKey } from './intent-metadata';
 
 const DEFAULT_INTENT_EXPIRY_MINUTES = 60 * 24; // 24 hours
 
@@ -167,9 +168,6 @@ export class PaymentIntentsService {
             payableAmount: intent.payableAmount,
             currency: intent.currency,
             occurredAt: now,
-            extra: {
-              medusa_session_id: intent.metadata?.medusa_session_id,
-            },
           }),
         },
         tx,
@@ -302,7 +300,7 @@ export class PaymentIntentsService {
     const rows = await this.dbService.db
       .select({ id: paymentIntents.id })
       .from(paymentIntents)
-      .where(sql`${paymentIntents.metadata}->>'idempotencyKey' = ${idempotencyKey}`)
+      .where(whereIdempotencyKey(idempotencyKey))
       .limit(1);
     const id = rows[0]?.id;
     if (!id) return null;

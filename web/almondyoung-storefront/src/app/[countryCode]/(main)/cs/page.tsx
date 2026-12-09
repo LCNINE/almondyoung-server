@@ -70,8 +70,8 @@ export default async function CsPage({ params, searchParams }: CsPageProps) {
     <div className="min-h-screen bg-white">
       <CsHeader />
 
-      <div className="mx-auto max-w-3xl bg-white">
-        <div className="px-4 pt-4">
+      <div className="mx-auto max-w-[1280px] bg-white md:px-8">
+        <div className="px-4 pb-4 pt-4 md:px-0">
           <SiteBreadcrumb items={[{ label: "고객센터" }]} />
         </div>
 

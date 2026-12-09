@@ -176,7 +176,7 @@ describe('합포장 진행 패널', () => {
     await user.click(screen.getByRole('button', { name: '배치에서 빼기' }));
     expect(
       screen
-        .getByRole('checkbox', { name: '송장도 같이 무효화' })
+        .getByRole('radio', { name: '버리기' })
         .getAttribute('data-state')
     ).toBe('checked');
     await user.click(screen.getByRole('button', { name: '빼기' }));
@@ -197,16 +197,14 @@ describe('합포장 진행 패널', () => {
     });
   });
 
-  it('체크를 끄면 송장 무효화 없이 빼기를 요청한다', async () => {
+  it('송장 그대로 두기를 고르면 송장 무효화 없이 빼기를 요청한다', async () => {
     mockProgress.mockReturnValue({ data: pending([source()]) });
     grant('fulfillment.warehouse.operate');
     const user = userEvent.setup();
 
     renderPanel();
     await user.click(screen.getByRole('button', { name: '배치에서 빼기' }));
-    await user.click(
-      screen.getByRole('checkbox', { name: '송장도 같이 무효화' })
-    );
+    await user.click(screen.getByRole('radio', { name: '그대로 두기' }));
     await user.click(screen.getByRole('button', { name: '빼기' }));
 
     expect(mockExclude).toHaveBeenCalledWith({
@@ -803,7 +801,7 @@ describe('합포장 진행 패널', () => {
     await user.click(screen.getByRole('button', { name: '배치에서 빼기' }));
     expect(
       screen
-        .getByRole('checkbox', { name: '송장도 같이 무효화' })
+        .getByRole('radio', { name: '버리기' })
         .getAttribute('data-state')
     ).toBe('checked');
     await user.click(screen.getByRole('button', { name: '빼기' }));

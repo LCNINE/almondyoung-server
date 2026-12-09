@@ -29,9 +29,22 @@ export class OutboundPreparationController {
   constructor(private readonly service: OutboundPreparationService) {}
 
   @PiiResponse({
-    fields: { 'buckets[].shipments[].recipient.name': 'name' },
-    subjects: [{ path: 'buckets[].shipments[].recipient.shipmentId', type: 'shipment' }],
-    rawWithByField: { 'buckets[].shipments[].recipient.name': OPEN_WITH_RECIPIENT },
+    fields: {
+      'buckets[].shipments[].recipient.name': 'name',
+      'buckets[].shipments[].mergeGroup.recipientName': 'name',
+      'buckets[].shipments[].mergeGroup.phone': 'phone',
+      'buckets[].shipments[].mergeGroup.roadAddress': 'address',
+    },
+    subjects: [
+      { path: 'buckets[].shipments[].recipient.shipmentId', type: 'shipment' },
+      { path: 'buckets[].shipments[].mergeGroup.shipmentId', type: 'shipment' },
+    ],
+    rawWithByField: {
+      'buckets[].shipments[].recipient.name': OPEN_WITH_RECIPIENT,
+      'buckets[].shipments[].mergeGroup.recipientName': OPEN_WITH_RECIPIENT,
+      'buckets[].shipments[].mergeGroup.phone': OPEN_WITH_RECIPIENT,
+      'buckets[].shipments[].mergeGroup.roadAddress': OPEN_WITH_RECIPIENT,
+    },
   })
   @RequirePermission('fulfillment.shipment.read')
   @Get('outbound-preparation')
@@ -40,6 +53,10 @@ export class OutboundPreparationController {
       bucket: query.bucket,
       offset: query.offset,
       holders: query.holders,
+      orderedFrom: query.orderedFrom,
+      orderedTo: query.orderedTo,
+      channels: query.channels,
+      kind: query.kind,
     });
   }
 

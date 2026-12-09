@@ -13,7 +13,7 @@ export interface InteriorTour {
   categoryName: string
   areaBand: InteriorTourAreaBand | null
   photoUrls: string[]
-  modelUrl?: string
+  siteUrl?: string
   contact?: { name: string; phone: string }
 }
 
@@ -25,7 +25,7 @@ export function toInteriorTour(dto: InteriorTourDto): InteriorTour {
     categoryName: dto.categoryName,
     areaBand: dto.areaBand ?? null,
     photoUrls: dto.photoFileIds.map((fileId) => getThumbnailUrl(fileId)),
-    modelUrl: dto.modelFileId ? getThumbnailUrl(dto.modelFileId) : undefined,
+    siteUrl: dto.siteUrl ?? undefined,
     contact: dto.contactPhone
       ? { name: dto.contactName ?? "", phone: dto.contactPhone }
       : undefined,

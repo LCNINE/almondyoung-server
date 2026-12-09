@@ -101,8 +101,9 @@ export function orderNosText(orderNos: string[]): string {
 export function attentionText(
   attention: ConsignmentShipmentSummary['attention']
 ): string | null {
-  if (attention === 'no_current_number')
-    return '업체에 알릴 현재 번호가 없어요';
+  if (attention === 'no_current_number') {
+    return '업체에 알릴 현재 번호가 없어요 — 옛 번호를 이미 알렸다면 그 번호는 지금 쓰지 않는 번호예요';
+  }
 
   if (attention === 'multiple_current_numbers') {
     return '현재 번호가 둘 이상이라 알릴 번호를 정할 수 없어요 — 상자를 확인해 주세요';

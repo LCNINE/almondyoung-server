@@ -4,6 +4,9 @@ export interface SearchKeywordRecord {
   keywordCompact: string;
   searchedAt: string;
   resultCount: number;
+  /** 오타를 고쳐서 찾았을 때의 그 말과 건수 */
+  correctedQuery?: string;
+  correctedCount?: number;
 }
 
 export interface TrendingKeyword {
@@ -52,6 +55,9 @@ export interface ZeroHitKeywordAggRow {
   /** 기간 내 결과 0건 검색 횟수 */
   zeroCount: number;
   lastSearchedAt: string;
+  /** 가장 최근 기록이 오타를 고쳐서 찾은 것이면 그 말과 건수 */
+  correctedQuery?: string;
+  correctedCount?: number;
 }
 
 /** 전 기간 기준 키워드 활동 시각 — "N일 지연" 산출 재료 */

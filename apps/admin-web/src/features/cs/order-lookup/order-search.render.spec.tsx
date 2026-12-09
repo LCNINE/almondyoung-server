@@ -1,7 +1,13 @@
 /**
  * @jest-environment jsdom
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CsOrderLookup, { CsOrderSearch } from './index';
 
@@ -22,6 +28,12 @@ jest.mock('next/navigation', () => ({
 }));
 jest.mock('@/components/auth/can', () => ({
   CanOpen: ({ children }: { children: React.ReactNode }) => children,
+  Can: ({ children }: { children: React.ReactNode }) => children,
+}));
+jest.mock('./read-only-contact-log', () => ({
+  ReadOnlyContactLog: ({ salesOrderId }: { salesOrderId: string }) => (
+    <div aria-label="읽기 전용 연락 기록" data-order-id={salesOrderId} />
+  ),
 }));
 jest.mock('@/lib/services/products', () => ({
   useVariantsBatch: () => ({ data: new Map() }),
@@ -191,6 +203,79 @@ it('CS 상세에서 주문내역의 조건부 조치와 반품 진행 내역으�
     )
   ).toBeTruthy();
   expect(screen.queryByText('내부 주문 ID')).toBeNull();
+
+  const search = within(
+    screen.getByRole('complementary', { name: '다른 주문 찾기' })
+  );
+  fireEvent.change(search.getByLabelText('검색어'), {
+    target: { value: '다음 주문' },
+  });
+  fireEvent.click(search.getByRole('button', { name: '찾기' }));
+
+  expect(
+    await search.findByRole('link', { name: /20261127-1001/ })
+  ).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'CS 주문조회' })).toBeTruthy();
+});
+
+it('다른 주문을 열면 읽기 전용 연락 기록과 메모가 그 주문 것으로 바뀐다', async () => {
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockImplementation(async (id) => ({
+    id,
+    displayOrderNo: id,
+    channelOrderId: id,
+    salesChannel: 'medusa',
+    status: 'confirmed',
+    shippingAddress: '{}',
+    memo: `${id} 메모`,
+    lines: [],
+    fulfillmentOrder: null,
+  }));
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup />
+    </QueryClientProvider>
+  );
+
+  await screen.findByText('so-1 메모');
+  expect(
+    screen.getByLabelText('읽기 전용 연락 기록').getAttribute('data-order-id')
+  ).toBe('so-1');
+  expect(screen.queryByRole('button', { name: '메모 적기' })).toBeNull();
+
+  mockSearchParams = 'orderId=so-2';
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup />
+    </QueryClientProvider>
+  );
+
+  await waitFor(() => {
+    expect(
+      screen.getByLabelText('읽기 전용 연락 기록').getAttribute('data-order-id')
+    ).toBe('so-2');
+  });
+  expect(await screen.findByText('so-2 메모')).toBeTruthy();
+  expect(screen.queryByText('so-1 메모')).toBeNull();
+
+  mockSearchParams = 'orderId=so-1';
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <CsOrderLookup />
+    </QueryClientProvider>
+  );
+
+  await waitFor(() => {
+    expect(
+      screen.getByLabelText('읽기 전용 연락 기록').getAttribute('data-order-id')
+    ).toBe('so-1');
+  });
+  expect(await screen.findByText('so-1 메모')).toBeTruthy();
+  expect(screen.queryByText('so-2 메모')).toBeNull();
 });
 
 it('같은 상품의 두 줄 중 URL의 실제 라인 ID 한 줄만 강조한다', async () => {

@@ -101,6 +101,7 @@ describe('permission catalog', () => {
       'payment.billing.execute': ['admin'],
       'messaging.provider.write': ['admin'],
       'analytics.keyword.write': ['admin'],
+      'analytics.dictionary.write': ['admin'],
       'system.operations.read': ['admin'],
       'iam.staff_name.read': ['admin', 'logistics_worker', 'logistics_manager'],
       'order.delivery_message_phrase.write': ['admin', 'logistics_manager'],
@@ -110,7 +111,7 @@ describe('permission catalog', () => {
       Object.keys(expected).map((key) => [key, findPermission(key)?.grantOnFirstRegistration ?? null]),
     );
     expect(actual).toEqual(expected);
-    expect(PERMISSION_CATALOG).toHaveLength(132);
+    expect(PERMISSION_CATALOG).toHaveLength(133);
   });
 
   it('starts hold reason access with no role grant and requires order read', () => {

@@ -9,6 +9,8 @@ const boxOf = (shipmentId: string, over: Partial<WorkBox> = {}): WorkBox => ({
   shipmentId,
   status: 'draft',
   supplierBox: false,
+  supplierName: null,
+  shipHoldUntil: null,
   manifestVersion: 1,
   otherOrders: false,
   orderIds: [],
@@ -76,6 +78,7 @@ const row = (
   repeated: false,
   isFirstOfBox: true,
   boxRowCount: 1,
+  boxSeq: null,
   zebra: false,
 });
 

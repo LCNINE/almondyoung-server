@@ -75,6 +75,9 @@ export const WAYBILL_LABEL_NOT_ALLOCATED_MESSAGE =
 
 export const SHIPMENT_WITHDRAWN_MESSAGE = '빠진 박스예요. 송장은 버려 주세요.';
 
+export const SHIPMENT_HANDED_OVER_TO_SELLMATE_MESSAGE =
+  '셀메이트가 내보내는 주문의 박스예요. 이 박스는 두고 다음으로 넘어가 주세요.';
+
 /** 재고 배정 잠금 다툼·교착(409 STOCK_ALLOCATION_BUSY·DEADLOCK_RETRY) — 반영된 것이 없다 */
 export const STOCK_ALLOCATION_BUSY_MESSAGE =
   '다른 작업과 겹쳐 반영하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
@@ -126,8 +129,7 @@ const SAVE_POINT_OUTBOUND_MESSAGES: Record<string, string> = {
 };
 
 const OUTBOUND_CONFLICT_MESSAGES: Record<string, string> = {
-  SHIPMENT_HANDED_OVER_TO_SELLMATE:
-    '셀메이트가 내보내는 주문의 박스예요. 이 박스는 두고 다음으로 넘어가 주세요.',
+  SHIPMENT_HANDED_OVER_TO_SELLMATE: SHIPMENT_HANDED_OVER_TO_SELLMATE_MESSAGE,
   LOCATION_OUTBOUND_FORCE_PERMISSION_UNAVAILABLE:
     '강제출고 권한을 확인하지 못했어요. 연결과 로그인을 확인해 주세요.',
   LOCATION_OUTBOUND_FORCE_PERMISSION_REQUIRED:

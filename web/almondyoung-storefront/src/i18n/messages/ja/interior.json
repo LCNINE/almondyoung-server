@@ -6,16 +6,10 @@
   "empty": "条件に合う空間はまだありません。",
   "viewer": {
     "back": "一覧に戻る",
-    "viewLabel": "表示",
-    "tabs": {
-      "tour": "3D"
-    },
     "loading": "空間を読み込んでいます",
     "slow": "通信が遅いため、もう少しかかっています",
     "lightNotice": "3Dはデータを多く使います。準備ができたらタップしてください。",
-    "failed": "3Dを読み込めませんでした。写真でご覧ください。",
     "start": "3Dツアーを始める",
-    "photoTab": "写真 {count}",
     "prev": "前の写真",
     "next": "次の写真",
     "position": "{current} / {total}",
@@ -29,7 +23,6 @@
   },
   "emptyAll": "まもなくインテリア空間をご紹介します。",
   "areaLabel": "坪数",
-  "allStores": "すべての店舗",
   "clear": "条件をクリア",
   "areaBands": {
     "UP_TO_10": "10坪以下",
@@ -38,5 +31,10 @@
     "21_25": "21〜25坪",
     "26_30": "26〜30坪",
     "OVER_30": "30坪超"
-  }
+  },
+  "filterTitle": "条件",
+  "clearAll": "すべてクリア",
+  "count": "<strong>{count}</strong>店舗",
+  "allTab": "すべて",
+  "showCount": "{count}店舗を見る"
 }

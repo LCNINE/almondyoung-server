@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import dayjs from 'dayjs';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { historyParams, historyStateFromParams } from '../utils/history-url';
+import type { OrderHistoryPreparation } from '../utils/preparation-condition';
 
 export type QuickDateOption = 'today' | 'yesterday' | 'week' | 'month' | '3m' | 'custom';
 
@@ -21,11 +22,15 @@ export interface OrderHistoryFilter {
     type: OrderTypeFilter;
     excludeTerminal: boolean;
     refundIssueOnly: boolean;   // 환불 실패/수동처리 주문만 표시
+    /** 직배송 구분에서 송장 미입력만 */
+    directAwaitingInvoice: boolean;
     channels: string[];
     /** 수기 주문 판매처 */
     manualVendorId?: string;
     /** 엑셀 입력 차수 */
     manualInputBatchId?: string;
+    /** 송장 출력 표 한 줄의 상자에 든 주문만 */
+    preparation?: OrderHistoryPreparation;
     quickDate: QuickDateOption;
     dateFrom: string;           // YYYY-MM-DD
     dateTo: string;             // YYYY-MM-DD

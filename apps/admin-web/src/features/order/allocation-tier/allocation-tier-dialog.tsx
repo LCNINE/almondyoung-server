@@ -34,6 +34,7 @@ import {
   tierDialogTitle,
   tierErrorText,
 } from './allocation-tier-copy';
+import { tierReasonCodes } from './allocation-tier-reasons';
 
 const NO_ANSWER =
   '응답을 받지 못했습니다. «같은 요청 다시 보내기»를 누르면 한 번만 처리됩니다.';
@@ -94,6 +95,8 @@ function TierDialog({
   // 응답을 못 받은 요청 — 같은 키·같은 내용으로 다시 보내야 두 번 처리되지 않는다
   const [unanswered, setUnanswered] = useState<Request | null>(null);
   const data = preview.data;
+  // 지금 순위는 화면이 아니라 미리보기에서 — 주문의 모든 상자를 보고, 다시 읽으면 따라 바뀐다
+  const reasonCodes = tierReasonCodes(tier, data?.from);
   const busy = change.isPending;
   const previewGone =
     preview.isError && parseServerError(preview.error).status === 404;
@@ -130,7 +133,7 @@ function TierDialog({
 
   const submit = () => {
     if (!data) return;
-    if (!canSubmitOperationReason('allocation_tier', reason)) {
+    if (!canSubmitOperationReason('allocation_tier', reason, reasonCodes)) {
       setShowErrors(true);
       return;
     }
@@ -188,6 +191,7 @@ function TierDialog({
                   type="allocation_tier"
                   value={reason}
                   onChange={setReason}
+                  codes={reasonCodes}
                   showErrors={showErrors}
                 />
               )}

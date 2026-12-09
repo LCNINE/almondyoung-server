@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsInt, IsISO8601, Matches } from 'class-validator';
+import { IsBoolean, IsInt, IsISO8601, IsOptional, Matches } from 'class-validator';
 import { SAME_ORDER_HANDOVER_LIMIT } from '../consignment-handover.judge';
 import { MAX_PAGE_LIMIT, MAX_PAGE_OFFSET, MAX_PERIOD_DAYS } from '../consignment-waybill.reader';
 
@@ -36,6 +36,16 @@ export class ConsignmentWaybillQueryDto {
   @Transform(({ value }) => integer(value))
   @IsInt()
   offset!: number;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'true 면 기간 안에서 다시 확인할 상자(번호가 바뀜·지금 번호 없음·지금 번호 둘 이상)만 — 같은 번호 조건의 섞인 상자는 mixed 로 함께 준다. 없으면 전부',
+  })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (value === 'true' ? true : value === 'false' ? false : value))
+  @IsBoolean()
+  needsCheck?: boolean;
 }
 
 export class ConsignmentWaybillNumberDto {
@@ -75,17 +85,17 @@ export class ConsignmentHandoverRecordDto {
 
 export class ConsignmentHandoverStateDto {
   @ApiProperty({
-    enum: ['undetermined', 'not_handed', 'handed', 'correction_needed'],
+    enum: ['undetermined', 'handed_number_invalid', 'not_handed', 'handed', 'correction_needed'],
     description:
-      'undetermined = 알릴 번호가 하나로 정해지지 않음, not_handed = 알린 기록 없음, handed = 지금 번호를 알림, correction_needed = 옛 번호만 알림(정정 필요)',
+      'undetermined = 알릴 번호가 하나로 정해지지 않음, handed_number_invalid = 지금 알릴 번호가 없는데 무효가 된 이 상자 번호를 알림, not_handed = 알린 기록 없음, handed = 지금 번호를 알림, correction_needed = 옛 번호만 알림(정정 필요)',
   })
-  state!: 'undetermined' | 'not_handed' | 'handed' | 'correction_needed';
+  state!: 'undetermined' | 'handed_number_invalid' | 'not_handed' | 'handed' | 'correction_needed';
   @ApiProperty({ type: ConsignmentHandoverRecordDto, required: false, description: 'handed 일 때 가장 늦은 기록' })
   last?: ConsignmentHandoverRecordDto;
   @ApiProperty({
     type: ConsignmentHandoverRecordDto,
     required: false,
-    description: 'correction_needed 일 때 옛 번호의 가장 늦은 기록',
+    description: 'correction_needed·handed_number_invalid 일 때 옛 번호의 가장 늦은 기록',
   })
   lastOld?: ConsignmentHandoverRecordDto;
 }
@@ -139,9 +149,10 @@ export class ConsignmentWaybillPageDto {
   @ApiProperty({ type: [ConsignmentShipmentSummaryDto], description: '판정한 상자마다 한 줄, 페이지 순서' })
   shipments!: ConsignmentShipmentSummaryDto[];
   @ApiProperty({ type: [ConsignmentMixedShipmentDto] }) mixed!: ConsignmentMixedShipmentDto[];
-  @ApiProperty({ description: '기간 안 상자 수(섞인 상자 포함)' }) total!: number;
+  @ApiProperty({ description: '조건에 맞는 기간 안 상자 수(섞인 상자 포함)' }) total!: number;
   @ApiProperty() from!: Date;
   @ApiProperty() to!: Date;
   @ApiProperty() limit!: number;
   @ApiProperty() offset!: number;
+  @ApiProperty({ description: 'true 면 다시 확인할 상자만 고른 쪽이다' }) needsCheck!: boolean;
 }

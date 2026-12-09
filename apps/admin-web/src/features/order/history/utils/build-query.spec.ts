@@ -5,6 +5,7 @@ const base: OrderHistoryFilter = {
   type: 'pending',
   excludeTerminal: true,
   refundIssueOnly: false,
+  directAwaitingInvoice: true,
   channels: [],
   quickDate: 'today',
   dateFrom: '2026-09-10',
@@ -34,6 +35,57 @@ describe('buildQuery — 주문내역 조회 조건', () => {
     expect(byBatch.manualInputBatchId).toBe('b');
     expect(byBatch.startDate).toBeUndefined();
     expect(byBatch.endDate).toBeUndefined();
+  });
+
+  it('송장 출력 조건은 그 화면의 검색 조건을 보내고 이 화면의 기간·구분은 걸지 않는다', () => {
+    const q = buildQuery(
+      {
+        ...base,
+        type: 'all',
+        channels: ['naver'],
+        preparation: {
+          warehouseId: 'w',
+          row: 'ready',
+          count: 3,
+          orderedFrom: '2026-09-01',
+          orderedTo: '2026-09-10',
+          channels: ['coupang'],
+          holders: [],
+          kind: 'apart',
+        },
+      },
+      0
+    );
+
+    expect(q).toMatchObject({
+      channels: ['naver'],
+      preparationWarehouseId: 'w',
+      preparationRow: 'ready',
+      preparationOrderedFrom: '2026-09-01',
+      preparationOrderedTo: '2026-09-10',
+      preparationChannels: ['coupang'],
+      preparationKind: 'apart',
+    });
+    expect(q.preparationHolders).toBeUndefined();
+    expect(q.startDate).toBeUndefined();
+    expect(q.endDate).toBeUndefined();
+    expect(q.typeGroup).toBeUndefined();
+    expect(q.excludeTerminal).toBeUndefined();
+  });
+
+  it('송장 출력 조건은 고른 상자를 보내고 정렬은 보내지 않는다', () => {
+    const preparation = {
+      warehouseId: 'w',
+      row: 'partial' as const,
+      channels: [],
+      holders: [],
+      shipmentIds: ['s1', 's2'],
+    };
+    const q = buildQuery({ ...base, sort: 'oldest', preparation }, 0);
+
+    expect(q.preparationShipmentIds).toEqual(['s1', 's2']);
+    expect(q.sort).toBeUndefined();
+    expect(buildQuery({ ...base, sort: 'oldest' }, 0).sort).toBe('oldest');
   });
 
   it('주문번호 검색은 기간·구분·취소제외를 걸지 않는다', () => {
@@ -101,5 +153,21 @@ describe('buildQuery — 주문내역 조회 조건', () => {
 
   it('페이지네이션은 종전 그대로', () => {
     expect(buildQuery(base, 2)).toMatchObject({ limit: 50, offset: 100 });
+  });
+
+  it('직배송 송장 미입력만은 기간 없이 보내고, 끄면 기간과 함께 직배송 전체를 보낸다', () => {
+    const awaiting = buildQuery({ ...base, type: 'direct' }, 0);
+    expect(awaiting).toMatchObject({ typeGroup: 'direct', directAwaitingInvoice: true });
+    expect(awaiting.startDate).toBeUndefined();
+
+    const all = buildQuery({ ...base, type: 'direct', directAwaitingInvoice: false }, 0);
+    expect(all.directAwaitingInvoice).toBeUndefined();
+    expect(all.startDate).toBe('2026-09-10');
+  });
+
+  it('다른 구분에선 송장 미입력만을 보내지 않는다', () => {
+    const q = buildQuery(base, 0);
+    expect(q.directAwaitingInvoice).toBeUndefined();
+    expect(q.startDate).toBe('2026-09-10');
   });
 });

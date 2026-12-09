@@ -6,9 +6,54 @@
  *──────────────────────────*/
 
 type CategoryVisibilityFields = {
+  id?: string | null
   handle?: string | null
   metadata?: Record<string, unknown> | null
+  parent_category_id?: string | null
   parent_category?: CategoryVisibilityFields | null
+}
+
+/**
+ * Store API의 flat 목록으로 조상 전체를 판정한다. 응답이 잘리거나 필드가 빠지면
+ * 공개로 추정하지 않는다. 중복 ID도 어느 행이 정본인지 모르므로 숨긴다.
+ */
+export function indexCategoryVisibility(
+  categories: CategoryVisibilityFields[]
+): Map<string, CategoryVisibilityFields | null> {
+  const byId = new Map<string, CategoryVisibilityFields | null>()
+
+  for (const category of categories) {
+    if (!category.id) continue
+
+    byId.set(category.id, byId.has(category.id) ? null : category)
+  }
+
+  return byId
+}
+
+/** 부모 ID가 명시적 null인 루트까지 이어진 공개 체인만 허용한다. */
+export function isPublicCategoryBranch(
+  id: string,
+  byId: Map<string, CategoryVisibilityFields | null>
+): boolean {
+  const visited = new Set<string>()
+  let currentId: string | null = id
+
+  while (currentId) {
+    if (visited.has(currentId)) return false
+
+    visited.add(currentId)
+
+    const category = byId.get(currentId)
+    if (!category || category.metadata === undefined) return false
+    if (isMembersOnlyCategory(category)) return false
+    if (category.parent_category_id === null) return true
+    if (!category.parent_category_id) return false
+
+    currentId = category.parent_category_id
+  }
+
+  return false
 }
 
 export function isMembersOnlyCategory(
@@ -37,10 +82,33 @@ export function isMembersOnlyBranch(
 }
 
 type CategoryTreeLike<T> = {
+  id?: string | null
   handle?: string | null
   is_active?: boolean | null
   metadata?: Record<string, unknown> | null
   category_children?: T[] | null
+}
+
+/** 중첩 응답의 metadata에 기대지 않고 검증된 ID 체인만 트리에 남긴다. */
+export function filterPublicCategoryTree<T extends CategoryTreeLike<T>>(
+  categories: T[],
+  byId: Map<string, CategoryVisibilityFields | null>
+): T[] {
+  return categories
+    .filter((category) =>
+      category.id ? isPublicCategoryBranch(category.id, byId) : false
+    )
+    .map((category) =>
+      category.category_children?.length
+        ? {
+            ...category,
+            category_children: filterPublicCategoryTree(
+              category.category_children,
+              byId
+            ),
+          }
+        : category
+    )
 }
 
 /** 회원전용 카테고리를 트리 전체(자식 포함)에서 제거한 새 배열을 돌려준다. */

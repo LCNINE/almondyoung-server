@@ -1,4 +1,5 @@
 import type {
+  ApartReason,
   OutboundPreparationSummary,
   PlannedShipment,
   PreparationBatchReturn,
@@ -10,6 +11,19 @@ import type {
 import type { PreparationRecallReturn } from '@/lib/types/dto/preparation-recall';
 import { formatDwell } from '@/lib/utils/format-dwell';
 import { arrivalSortKey } from './blocked-copy';
+
+export const BUCKET_LABELS: Record<PreparationBucket, string> = {
+  ready: '완전출고',
+  partial: '부분출고',
+  unavailable: '출고불가',
+  mergeable: '합칠 주문 있음',
+  resume: '이어서 처리',
+  needs_info: '정보 부족',
+  held: '배정 제외·발송 보류',
+};
+
+// all: 완전출고·부분출고·출고불가를 합친 줄
+export type PreparationView = PreparationBucket | 'all';
 
 // 이보다 오래 기다린 주문은 눈에 띄게 그린다 — 정체 보드의 계획 대기 기준(1일)과 같은 길이
 export const LONG_WAIT_MS = 24 * 60 * 60 * 1000;
@@ -55,7 +69,8 @@ export const SELECTABLE_BUCKETS: ReadonlySet<PreparationBucket> = new Set([
 export function bulkSelectableShipments(
   shipments: PreparationShipmentDto[]
 ): PreparationShipmentDto[] {
-  return shipments
+  // 합칠 주문은 묶음끼리 붙여 보이므로 전체 선택도 보이는 순서로 앞에서부터 담는다
+  return mergeGroupedShipments(shipments)
     .filter((shipment) => !shipment.shortPick)
     .slice(0, PREPARATION_BATCH_LIMIT);
 }
@@ -211,6 +226,14 @@ export function recallNextStep(
     : step;
 }
 
+export const APART_REASON_LABELS: Record<ApartReason, string> = {
+  missing: '누락 재발송',
+  damaged: '파손 재발송',
+  sample: '샘플',
+  service: '서비스',
+  exchange: '교환',
+};
+
 export function plannedOrderText(
   shipment: Pick<PlannedShipment, 'shipmentId' | 'orderNos'>
 ): string {
@@ -240,15 +263,6 @@ export function splitQuantities(lines: LineQuantity[]): {
 // 주문보다 잡은 재고가 적은 줄. 옛 응답엔 stock 이 없을 수 있어 수량으로만 가린다
 export function isShortLine(line: LineQuantity): boolean {
   return line.qty > line.reservedQty;
-}
-
-// 모자란 줄(isShortLine)에만 부른다
-export function lineSplitText(line: LineQuantity): string {
-  const { now, wait } = splitQuantities([line]);
-
-  return now > 0
-    ? `${line.qty}개 중 ${now}개 있음 · ${wait}개 모자람`
-    : `${wait}개 모자람`;
 }
 
 // 상품명 끝의 옵션 [...] 을 떼어 화면에서 통째로 줄을 넘기게 한다
@@ -404,4 +418,64 @@ export function preparationAddress(
   }
 
   return after ? `${pathname}?${after}` : pathname;
+}
+
+/** 합칠 주문 있음: 같은 묶음의 상자를 처음 나온 자리에 붙여 놓는다. 묶음이 없는 상자는 제자리 */
+export function mergeGroupedShipments<
+  T extends { mergeGroup?: { key: string } },
+>(shipments: T[]): T[] {
+  const order: string[] = [];
+  const byKey = new Map<string, T[]>();
+
+  shipments.forEach((shipment, index) => {
+    const key = shipment.mergeGroup?.key ?? `\u0000${index}`;
+    const group = byKey.get(key);
+
+    if (group) {
+      group.push(shipment);
+    } else {
+      order.push(key);
+      byKey.set(key, [shipment]);
+    }
+  });
+
+  return order.flatMap((key) => byKey.get(key) ?? []);
+}
+
+const MERGE_BLOCK_TEXT = {
+  waybill: '송장을 이미 뽑았어요',
+  batch: '출고 배치 작업 중이에요',
+  started: '이미 출고 준비로 넘어갔어요',
+} as const;
+
+/** 묶음에 지금 못 합치는 상자가 있으면 그 까닭 한 줄. 합치기 창에서 나머지 상자만 고를 수 있다 */
+export function mergeBlockedText(group: {
+  canMergeNow: boolean;
+  blockers: { orderNos: string[]; reason: keyof typeof MERGE_BLOCK_TEXT }[];
+}): string | null {
+  if (group.canMergeNow) return null;
+
+  const [first] = group.blockers;
+
+  if (!first) return '일부 상자는 지금 합칠 수 없어요';
+
+  const who = first.orderNos.map((no) => `#${no}`).join(', ');
+  const more =
+    group.blockers.length > 1 ? ` 외 ${group.blockers.length - 1}상자` : '';
+
+  return `${who}${more} ${MERGE_BLOCK_TEXT[first.reason]} — 나머지 상자만 합칠 수 있어요`;
+}
+
+/** 이 상자가 묶음을 막고 있으면 그 까닭 */
+export function shipmentMergeBlockText(
+  shipment: { orderNos: string[] },
+  group: {
+    blockers: { orderNos: string[]; reason: keyof typeof MERGE_BLOCK_TEXT }[];
+  }
+): string | null {
+  const blocker = group.blockers.find((entry) =>
+    entry.orderNos.some((no) => shipment.orderNos.includes(no))
+  );
+
+  return blocker ? MERGE_BLOCK_TEXT[blocker.reason] : null;
 }

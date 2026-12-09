@@ -13,6 +13,7 @@ import {
   refunds,
   WalletSchema,
 } from '../schema';
+import { whereHasMedusaSession, whereMembershipFee } from '../payment-intents/intent-metadata';
 
 export interface OrderRefundsResponse {
   range: { from: string; to: string };
@@ -434,7 +435,7 @@ export class StatisticsAdminService {
         and(
           eq(refunds.status, 'SUCCEEDED'),
           eq(paymentIntents.purpose, 'PURCHASE'),
-          sql`${paymentIntents.metadata} ? 'medusaSessionId'`,
+          whereHasMedusaSession(),
           kstDayRange(refunds.createdAt, from, to),
         ),
       )
@@ -467,7 +468,7 @@ export class StatisticsAdminService {
   async getMembershipRevenue(from: string, to: string): Promise<MembershipRevenueResponse> {
     assertRange(from, to);
 
-    const membership = sql`(${paymentIntents.metadata}->>'type' = 'MEMBERSHIP_FEE' OR EXISTS (
+    const membership = sql`(${whereMembershipFee()} OR EXISTS (
       SELECT 1 FROM ${invoices} WHERE ${invoices.id} = ${paymentIntents.invoiceId}
       AND ${invoices.subscriberType} = 'MEMBERSHIP'
     ))`;

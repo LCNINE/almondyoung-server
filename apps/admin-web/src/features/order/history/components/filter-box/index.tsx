@@ -1,12 +1,15 @@
 // src/features/order/history/components/filter-box/index.tsx
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import dayjs from 'dayjs';
+import { useQuery } from '@tanstack/react-query';
+import { orders } from '@/lib/api/domains';
 import { NO_VENDOR } from '@/features/order/input/input-links';
 import { useManualOrderVendors } from '@/lib/services/orders/order-inputs';
 import { useOrderHistoryFilter } from '../../contexts/filter.context';
 import { LIST_SMALL } from '../list/list-dialog';
+import { preparationText } from '../../utils/preparation-condition';
 import type { QuickDateOption, KeywordType, OrderTypeFilter, OrderHistoryFilter } from '../../contexts/filter.context';
 
 const QUICK_DATE_OPTIONS: { key: QuickDateOption; label: string; fromDays: number; toDays: number }[] = [
@@ -62,11 +65,15 @@ export default function FilterBox() {
         triggerSearch();
     };
 
-    const clearInput = (key: 'manualVendorId' | 'manualInputBatchId') => {
+    const clearInput = (key: 'manualVendorId' | 'manualInputBatchId' | 'preparation') => {
         setLocal((prev) => ({ ...prev, [key]: undefined }));
         setFilter({ [key]: undefined });
         triggerSearch();
     };
+
+    // build-query 에서 이 조건들이 송장 미입력만보다 앞선다
+    const directIgnored =
+        local.refundIssueOnly || !!local.preparation || (local.keywordType === '주문번호' && !!local.keyword?.trim());
 
     const onSearch = () => {
         setFilter(withoutSort(local));
@@ -115,6 +122,11 @@ export default function FilterBox() {
 
             {local.manualVendorId && (
                 <VendorCondition vendorId={local.manualVendorId} onClear={() => clearInput('manualVendorId')} />
+            )}
+            {local.preparation && (
+                <InputCondition label="송장 출력" onClear={() => clearInput('preparation')}>
+                    <b>{preparationText(local.preparation)}의 주문만</b> (기간·구분과 상관없이 송장 출력과 같은 순서로 보입니다)
+                </InputCondition>
             )}
             {local.manualInputBatchId && (
                 <InputCondition label="입력 차수" onClear={() => clearInput('manualInputBatchId')}>
@@ -208,16 +220,36 @@ export default function FilterBox() {
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3.5 gap-y-1.5 px-3 py-1.5">
                 <div className="flex items-center gap-4 flex-wrap">
                     {TYPE_OPTIONS.map((opt) => (
-                        <label key={opt.value} className="flex items-center gap-1 cursor-pointer">
-                            <input
-                                type="radio"
-                                name="type"
-                                checked={local.type === opt.value}
-                                onChange={() => setLocal({ ...local, type: opt.value })}
-                                className="accent-blue-600"
-                            />
-                            {opt.label}
-                        </label>
+                        <Fragment key={opt.value}>
+                            <label className="flex items-center gap-1 cursor-pointer">
+                                <input
+                                    type="radio"
+                                    name="type"
+                                    checked={local.type === opt.value}
+                                    onChange={() =>
+                                        setLocal({
+                                            ...local,
+                                            type: opt.value,
+                                            directAwaitingInvoice: opt.value === 'direct' ? true : local.directAwaitingInvoice,
+                                        })
+                                    }
+                                    className="accent-blue-600"
+                                />
+                                {opt.label}
+                            </label>
+                            {opt.value === 'direct' && local.type === 'direct' && (
+                                <label className="-ml-1.5 flex items-center gap-1 cursor-pointer rounded-[3px] border border-[#ccc] bg-[#f9f9f9] px-2 py-0.5 font-bold">
+                                    <input
+                                        type="checkbox"
+                                        disabled={directIgnored}
+                                        checked={local.directAwaitingInvoice}
+                                        onChange={(e) => setLocal({ ...local, directAwaitingInvoice: e.target.checked })}
+                                        className="accent-blue-600"
+                                    />
+                                    송장 미입력만 <DirectAwaitingCount />
+                                </label>
+                            )}
+                        </Fragment>
                     ))}
                 </div>
                 <label className="flex items-center gap-1 cursor-pointer">
@@ -241,6 +273,12 @@ export default function FilterBox() {
                 </div>
             </div>
 
+            {local.type === 'direct' && local.directAwaitingInvoice && !directIgnored && (
+                <div className="border-b border-[#e3e3e3] px-3 py-1.5 text-xs text-[#555]">
+                    직배 주문 중 <b>아직 송장이 안 들어온 것</b>만 보여요. 기간과 상관없이 전부 보여요.
+                </div>
+            )}
+
             {/* 검색 버튼 */}
             <div className="flex justify-center py-2.5">
                 <button
@@ -252,6 +290,16 @@ export default function FilterBox() {
             </div>
         </div>
     );
+}
+
+function DirectAwaitingCount() {
+    const count = useQuery({
+        queryKey: ['sales-orders', 'direct-awaiting-count'],
+        queryFn: () =>
+            orders.salesOrders.getSalesOrders({ typeGroup: 'direct', directAwaitingInvoice: true, limit: 1 }),
+    });
+
+    return <>{count.data?.total ?? ''}</>;
 }
 
 function VendorCondition({ vendorId, onClear }: { vendorId: string; onClear: () => void }) {

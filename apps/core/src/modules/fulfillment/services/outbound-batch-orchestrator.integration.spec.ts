@@ -2,7 +2,7 @@ import { createCheckpointsForTesting } from '@app/authorization';
 import { randomUUID } from 'crypto';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import * as postgres from 'postgres';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
@@ -514,6 +514,36 @@ describeIfDb('OutboundBatchOrchestrator (DB integration)', () => {
     });
   });
 
+  it('numbers batches by the KST creation day and a running number, even when created together', async () => {
+    const warehouse = await db.transaction((tx) => seedWarehouseWithZone(tx as unknown as DbTx));
+    const create = () =>
+      services.batches.createBatch(
+        { warehouseId: warehouse.warehouseId, pickingMethod: 'individual' },
+        `batch-create-${randomUUID()}`,
+        master,
+      );
+    const created = await Promise.all([create(), create()]);
+    const rows = await db
+      .select({ batchNumber: wmsTables.outboundBatches.batchNumber, name: wmsTables.outboundBatches.name })
+      .from(wmsTables.outboundBatches)
+      .where(
+        inArray(
+          wmsTables.outboundBatches.id,
+          created.map((entry) => entry.batchId),
+        ),
+      );
+    const day = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10).replace(/-/g, '');
+    const sequences = rows.map((row) => {
+      const match = new RegExp(`^OB-${day}-(\\d{3,})$`).exec(row.batchNumber);
+      expect(match).not.toBeNull();
+      expect(row.name).toBe(row.batchNumber);
+
+      return Number(match?.[1]);
+    });
+
+    expect(Math.abs(sequences[0] - sequences[1])).toBe(1);
+  });
+
   it('creates a multi_order batch once the warehouse supports pick_to_tote', async () => {
     const warehouse = await db.transaction((tx) => seedWarehouseWithZone(tx as unknown as DbTx));
     await db
@@ -988,6 +1018,58 @@ describeIfDb('OutboundBatchOrchestrator (DB integration)', () => {
       totalQty: 0,
     });
     expect(await listedBoxes()).toBe(0);
+  });
+
+  it('lists box counts per work-item status and honours createdTo', async () => {
+    const warehouse = await db.transaction((tx) => seedWarehouseWithZone(tx as unknown as DbTx));
+    const [fixtureA, fixtureB] = await Promise.all([committedFixture({ warehouse }), committedFixture({ warehouse })]);
+    const batch = await createBatch(warehouse.warehouseId);
+    const [addedA] = await Promise.all([
+      services.batches.addShipment(batch.batchId, fixtureA.shipment.id, `counts-add-a-${randomUUID()}`, master),
+      services.batches.addShipment(batch.batchId, fixtureB.shipment.id, `counts-add-b-${randomUUID()}`, master),
+    ]);
+    await db
+      .update(wmsTables.outboundBatchWorkItems)
+      .set({ status: 'excluded', exclusionReason: 'counted as out' })
+      .where(eq(wmsTables.outboundBatchWorkItems.id, addedA.workItem.id));
+
+    const listed = async (createdTo?: Date) =>
+      (await services.batches.listBatches({ warehouseId: warehouse.warehouseId, createdTo })).find(
+        (row) => row.id === batch.batchId,
+      );
+    expect((await listed())?.statusCounts).toEqual({ queued: 1, excluded: 1 });
+
+    const createdAt = new Date('2026-12-08T03:00:00.000Z');
+    await db
+      .update(wmsTables.outboundBatches)
+      .set({ createdAt })
+      .where(eq(wmsTables.outboundBatches.id, batch.batchId));
+    expect(await listed(createdAt)).toBeUndefined();
+    expect(await listed(new Date(createdAt.getTime() + 1))).toBeDefined();
+  });
+
+  it('shows each box line quantity total and its active tracking number in the batch detail', async () => {
+    const warehouse = await db.transaction((tx) => seedWarehouseWithZone(tx as unknown as DbTx));
+    const [fixtureA, fixtureB] = await Promise.all([
+      committedFixture({ warehouse, quantity: 3 }),
+      committedFixture({ warehouse, quantity: 1 }),
+    ]);
+    const batch = await createBatch(warehouse.warehouseId);
+    await services.batches.addShipment(batch.batchId, fixtureA.shipment.id, `facts-add-a-${randomUUID()}`, master);
+    await services.batches.addShipment(batch.batchId, fixtureB.shipment.id, `facts-add-b-${randomUUID()}`, master);
+
+    const boxOf = async (shipmentId: string) =>
+      (await services.batches.getBatch(batch.batchId)).workItems.find((item) => item.shipmentId === shipmentId);
+    expect(await boxOf(fixtureA.shipment.id)).toMatchObject({ totalQty: 3, trackingNo: fixtureA.waybill.trackingNo });
+    expect(await boxOf(fixtureB.shipment.id)).toMatchObject({ totalQty: 1, trackingNo: fixtureB.waybill.trackingNo });
+
+    await db.update(wmsTables.waybills).set({ status: 'voided' }).where(eq(wmsTables.waybills.id, fixtureA.waybill.id));
+    expect(await boxOf(fixtureA.shipment.id)).toMatchObject({ trackingNo: null });
+    await db
+      .update(wmsTables.waybills)
+      .set({ status: 'voided', voidedAt: new Date() })
+      .where(eq(wmsTables.waybills.id, fixtureB.waybill.id));
+    expect(await boxOf(fixtureB.shipment.id)).toMatchObject({ trackingNo: null });
   });
 
   it('rejects new membership when the derived work-item state has completed the batch', async () => {

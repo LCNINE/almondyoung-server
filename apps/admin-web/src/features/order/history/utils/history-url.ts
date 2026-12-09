@@ -7,6 +7,10 @@ import type {
 } from '../contexts/filter.context';
 import { isUuid } from '@/features/order/input/lib/manual-order';
 import { pointedOrderNo } from './pointed-order';
+import {
+  preparationFromParams,
+  setPreparationParams,
+} from './preparation-condition';
 
 // 주문내역 검색 조건과 쪽을 주소에 남긴다 — 새로고침·뒤로가기·링크 공유에 같은 목록이 나오게.
 
@@ -76,6 +80,7 @@ export function defaultHistoryFilter(today: string): OrderHistoryFilter {
     type: 'pending',
     excludeTerminal: true,
     refundIssueOnly: false,
+    directAwaitingInvoice: true,
     channels: [],
     quickDate: 'today',
     dateFrom: today,
@@ -134,6 +139,7 @@ export function historyStateFromParams(
       type: oneOf(TYPES, params.get('type')) ?? base.type,
       excludeTerminal: params.get('terminal') !== 'include',
       refundIssueOnly: params.get('refund') === '1',
+      directAwaitingInvoice: params.get('direct') !== 'all',
       channels: (params.get('channels') ?? params.get('channel') ?? '')
         .split(',')
         .map((channel) => channel.trim())
@@ -143,6 +149,7 @@ export function historyStateFromParams(
           ? NO_VENDOR
           : uuidOf(params.get('manualVendorId')),
       manualInputBatchId: uuidOf(params.get('manualInputBatchId')),
+      preparation: preparationFromParams(params),
       quickDate,
       dateFrom,
       dateTo,
@@ -166,6 +173,8 @@ export function historyParams(
   if (filter.type !== 'pending') params.set('type', filter.type);
   if (!filter.excludeTerminal) params.set('terminal', 'include');
   if (filter.refundIssueOnly) params.set('refund', '1');
+  if (filter.type === 'direct' && !filter.directAwaitingInvoice)
+    params.set('direct', 'all');
   if (filter.channels.length > 0)
     params.set('channels', filter.channels.join(','));
   if (filter.manualVendorId) {
@@ -174,6 +183,10 @@ export function historyParams(
 
   if (filter.manualInputBatchId) {
     params.set('manualInputBatchId', filter.manualInputBatchId);
+  }
+
+  if (filter.preparation) {
+    setPreparationParams(params, filter.preparation);
   }
 
   if (filter.keyword) {

@@ -52,7 +52,12 @@ describe('위탁 화주 출고 송장 라우트', () => {
       to: new Date('2026-01-01T15:00:00Z'),
       limit: 10,
       offset: 20,
+      needsCheck: false,
     });
+
+    forHolder.mockResolvedValueOnce({ rows: [], mixed: [], total: 0 });
+    await service.consignmentWaybills(holderId, { ...query, needsCheck: true });
+    expect(forHolder).toHaveBeenLastCalledWith(holderId, expect.objectContaining({ needsCheck: true }));
 
     forHolder.mockRejectedValueOnce(new NotFoundError('화주를 찾을 수 없습니다.'));
     await expect(service.consignmentWaybills(holderId, query)).rejects.toBeInstanceOf(NotFoundError);

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -117,7 +118,7 @@ export function DirectDeliveryDialog({
           <DialogTitle>{orderText} 공급처 직배송</DialogTitle>
           <DialogDescription className="break-keep">
             {data?.owner === 'supplier'
-              ? '공급처에 맡긴 상자예요. 공급처에게 받은 송장을 넣으면 발송 완료되고, 공급처가 못 보내면 창고 출고로 되돌려요.'
+              ? '공급처에게 받은 송장을 넣으면 발송 완료돼요.'
               : '재고가 없을 때 이 주문만 공급처가 고객에게 바로 보내요. 우리 재고는 줄지 않고, 이 상자가 잡은 재고는 다른 주문에 돌아가요.'}
           </DialogDescription>
         </DialogHeader>
@@ -351,6 +352,7 @@ function SupplierBoxForm({ data, orderText, busy, locked, onSend }: FormProps) {
   });
   const [showTrackingErrors, setShowTrackingErrors] = useState(false);
   const [showReasonErrors, setShowReasonErrors] = useState(false);
+  const [returnOpen, setReturnOpen] = useState(false);
   const supplierName =
     data.suppliers.find((s) => s.id === data.supplierId)?.name ?? '공급처';
 
@@ -451,7 +453,20 @@ function SupplierBoxForm({ data, orderText, busy, locked, onSend }: FormProps) {
           <Blockers data={data} blockers={data.dispatchBlockers} />
         </section>
       )}
-      {!canReturn && (
+      {canDispatch && !returnOpen && !locked && (
+        <div className="border-t pt-4">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setReturnOpen(true)}
+          >
+            공급처가 못 보내요 (창고 출고로 되돌리기)
+            <ChevronDown aria-hidden />
+          </Button>
+        </div>
+      )}
+      {(!canDispatch || returnOpen) && !canReturn && (
         <section
           aria-label="창고 출고로 되돌릴 수 없는 이유"
           className="space-y-2 border-t pt-4"
@@ -459,7 +474,7 @@ function SupplierBoxForm({ data, orderText, busy, locked, onSend }: FormProps) {
           <Blockers data={data} blockers={data.blockers} />
         </section>
       )}
-      {canReturn && !locked && (
+      {(!canDispatch || returnOpen) && canReturn && !locked && (
         <section
           aria-label="창고 출고로 되돌리기"
           className="space-y-3 border-t pt-4"

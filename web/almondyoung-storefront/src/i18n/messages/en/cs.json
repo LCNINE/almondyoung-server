@@ -2,8 +2,7 @@
   "metaTitle": "Customer Service",
   "header": {
     "title": "Customer Service",
-    "subtitle": "If you have any questions, feel free to contact us anytime.",
-    "hours": "Weekdays 09:00 - 18:00 (closed on weekends/holidays)"
+    "subtitle": "How can we help you?"
   },
   "tabs": {
     "faq": "FAQ",
@@ -74,7 +73,11 @@
       "event": "Event",
       "delivery": "Shipping",
       "service": "Service"
-    }
+    },
+    "colNo": "No.",
+    "colTitle": "Title",
+    "colDate": "Date",
+    "list": "List"
   },
   "inquiry": {
     "title": "1:1 Inquiry",

@@ -1,9 +1,12 @@
 import type { PreparationShipmentDto } from '@/lib/types/dto/fulfillment';
 import {
+  bulkSelectableShipments,
   batchReturnNextStep,
   isShortLine,
   isSplittableUnreserved,
-  lineSplitText,
+  mergeBlockedText,
+  mergeGroupedShipments,
+  shipmentMergeBlockText,
   splitOptionName,
   locatePreparationTarget,
   orderAgeOf,
@@ -381,13 +384,6 @@ describe('isShortLine', () => {
   });
 });
 
-it('lineSplitText 는 있는 수와 모자란 수를, 하나도 없으면 모자란 수만 보인다', () => {
-  expect(lineSplitText({ qty: 5, reservedQty: 2 })).toBe(
-    '5개 중 2개 있음 · 3개 모자람'
-  );
-  expect(lineSplitText({ qty: 1, reservedQty: 0 })).toBe('1개 모자람');
-});
-
 it('splitOptionName 은 끝의 옵션 [...] 만 떼어 낸다', () => {
   expect(splitOptionName('미곤 색소 [이클립스 블랙 (남자 눈썹)]')).toEqual({
     base: '미곤 색소',
@@ -401,4 +397,87 @@ it('splitOptionName 은 끝의 옵션 [...] 만 떼어 낸다', () => {
     base: '[세트] 브러쉬',
     option: null,
   });
+});
+
+describe('합칠 주문 묶음', () => {
+  const box = (id: string, key?: string) => ({
+    id,
+    ...(key && { mergeGroup: { key } }),
+  });
+
+  it('같은 묶음의 상자를 처음 나온 자리에 붙이고 묶음 없는 상자는 제자리에 둔다', () => {
+    expect(
+      mergeGroupedShipments([
+        box('a', 'k1'),
+        box('b', 'k2'),
+        box('c'),
+        box('d', 'k1'),
+        box('e', 'k2'),
+      ]).map((entry) => entry.id)
+    ).toEqual(['a', 'd', 'b', 'e', 'c']);
+  });
+
+  it('지금 못 합치는 상자의 까닭은 막는 상자의 주문번호와 함께 한 줄로', () => {
+    expect(mergeBlockedText({ canMergeNow: true, blockers: [] })).toBeNull();
+    expect(mergeBlockedText({ canMergeNow: false, blockers: [] })).toBe(
+      '일부 상자는 지금 합칠 수 없어요'
+    );
+    expect(
+      mergeBlockedText({
+        canMergeNow: false,
+        blockers: [
+          { orderNos: ['6234'], reason: 'waybill' },
+          { orderNos: ['6300'], reason: 'batch' },
+        ],
+      })
+    ).toBe(
+      '#6234 외 1상자 송장을 이미 뽑았어요 — 나머지 상자만 합칠 수 있어요'
+    );
+    expect(
+      shipmentMergeBlockText(
+        { orderNos: ['6300'] },
+        {
+          blockers: [
+            { orderNos: ['6234'], reason: 'waybill' },
+            { orderNos: ['6300'], reason: 'batch' },
+          ],
+        }
+      )
+    ).toBe('출고 배치 작업 중이에요');
+    expect(
+      shipmentMergeBlockText({ orderNos: ['1'] }, { blockers: [] })
+    ).toBeNull();
+  });
+});
+
+it('전체 선택은 합칠 주문 묶음을 붙여 보이는 순서로 앞에서부터 담는다', () => {
+  const box = (shipmentId: string, key: string): PreparationShipmentDto => ({
+    shipmentId,
+    orderNos: [],
+    itemSummary: '상품',
+    allocationTier: 'normal',
+    fulfillmentOrderIds: [],
+    totalQty: 1,
+    single: true,
+    reason: null,
+    mergeGroup: {
+      shipmentId,
+      key,
+      recipientName: null,
+      phone: null,
+      roadAddress: null,
+      shipmentCount: 2,
+      memoDiffers: false,
+      canMergeNow: true,
+      blockers: [],
+    },
+  });
+
+  expect(
+    bulkSelectableShipments([
+      box('a', 'k1'),
+      box('b', 'k2'),
+      box('c', 'k1'),
+    ]).map((shipment) => shipment.shipmentId)
+  ).toEqual(['a', 'c', 'b']);
 });

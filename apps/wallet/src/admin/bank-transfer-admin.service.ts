@@ -8,6 +8,7 @@ import { CashReceiptsService } from '../cash-receipts/cash-receipts.service';
 import { StateTransitionService } from '../domain/state-transition/state-transition.service';
 import { GatewayEventType, buildPaymentIntentEventPayload } from '../messaging/gateway-event.builder';
 import { PendingBankTransferResponseDto } from './dto/pending-bank-transfer.dto';
+import { cashReceiptRequest } from '../payment-intents/intent-metadata';
 
 @Injectable()
 export class BankTransferAdminService {
@@ -183,9 +184,7 @@ export class BankTransferAdminService {
 
     // 결제완료(입금확인) 시점에 현금영수증 자동 발급 — confirm 단계에서 고객이 신청한 경우.
     // best-effort: 발급 실패가 입금확인을 되돌리지 않는다 (결제는 이미 완료됨).
-    const cashReceipt = intent.metadata?.cashReceipt as
-      | { type: '소득공제' | '지출증빙'; customerIdentityNumber: string }
-      | undefined;
+    const cashReceipt = cashReceiptRequest(intent.metadata);
     if (cashReceipt && intent.userId) {
       try {
         await this.cashReceiptsService.issue({ intentId, ...cashReceipt }, intent.userId);
