@@ -1,6 +1,5 @@
 "use client"
 
-import { ChevronRight, Pin } from "lucide-react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState, useTransition } from "react"
 import { useTranslations } from "next-intl"
@@ -9,17 +8,11 @@ import { listPublicNotices } from "@/lib/api/pim/notices"
 import { cn } from "@/lib/utils"
 import { sanitizeNoticeHtml } from "@/lib/utils/sanitize-html"
 import { DATE_FORMATS, formatDate } from "@/lib/utils/format-date"
-import type { NoticeBadge, NoticeCategory } from "@/lib/types/dto/notice"
+import type { NoticeCategory } from "@/lib/types/dto/notice"
 import type { NoticeCategoryFilter, NoticeItem } from "@/lib/types/ui/notice"
 
 const CATEGORY_QUERY_KEY = "notice-category"
 const NOTICE_QUERY_KEY = "noticeId"
-
-const BADGE_STYLE: Record<NoticeBadge, string> = {
-  important: "bg-red-500 text-white",
-  urgent: "bg-red-700 text-white",
-  new: "bg-blue-500 text-white",
-}
 
 const NOTICE_FILTER_VALUES: NoticeCategoryFilter[] = [
   "all",
@@ -42,52 +35,29 @@ function isNoticeCategory(value: string | null): value is NoticeCategory {
   )
 }
 
-function BadgeChip({
-  badge,
-  size = "md",
-}: {
-  badge: NoticeBadge
-  size?: "sm" | "md"
-}) {
-  const t = useTranslations("cs.notice.badge")
-  return (
-    <span
-      className={cn(
-        "rounded font-medium",
-        size === "sm" ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-xs",
-        BADGE_STYLE[badge]
-      )}
-    >
-      {t(badge)}
-    </span>
-  )
+function isHighlighted(item: NoticeItem) {
+  return item.isPinned || item.badge === "important" || item.badge === "urgent"
 }
 
-function NoticeMetaRow({
-  item,
-  badgeSize = "sm",
-}: {
-  item: NoticeItem
-  badgeSize?: "sm" | "md"
-}) {
-  const t = useTranslations("cs.notice")
+// 어드민 에디터는 소제목을 굵은 문단 하나로 적는다. 본문과 구분되게 소제목으로 올린다.
+function promoteBoldParagraphs(html: string) {
+  return html.replace(/<p>\s*<strong>([^<]+)<\/strong>\s*<\/p>/g, "<h3>$1</h3>")
+}
+
+// 한 문단에 여러 문장이 이어 붙어 있으면 읽기 어렵다. 문장이 끝나는 곳마다 줄을 바꾼다.
+function breakSentences(html: string) {
+  return html
+    .replace(/([다요]\.)(<\/strong>)?\s+(?=[^\s<])/g, "$1$2<br>")
+    .replace(/:<\/strong>\s+/g, ":</strong><br>")
+}
+
+function CategoryLabel({ category }: { category: NoticeCategory }) {
   const tCat = useTranslations("cs.notice.categories")
+
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {item.isPinned && (
-        <Pin
-          className="w-3 h-3 text-gray-400 shrink-0"
-          aria-label={t("pinAria")}
-        />
-      )}
-      {item.badge && <BadgeChip badge={item.badge} size={badgeSize} />}
-      <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-500">
-        {tCat(item.category as "general")}
-      </span>
-      <span className="text-xs text-gray-400">
-        {formatDate(item.createdAt, DATE_FORMATS.KO_DOT)}
-      </span>
-    </div>
+    <span className="text-muted-foreground w-14 shrink-0 text-sm">
+      {tCat(category)}
+    </span>
   )
 }
 
@@ -100,14 +70,16 @@ function CategoryFilter({
 }) {
   const t = useTranslations("cs.notice")
   const tCat = useTranslations("cs.notice.categories")
+
   return (
     <div
       role="group"
       aria-label={t("ariaCategory")}
-      className="flex gap-2 px-4 mb-4 -mx-4 overflow-x-auto scrollbar-hide"
+      className="mb-8 grid grid-cols-5 border-t border-l border-neutral-300"
     >
       {NOTICE_FILTER_VALUES.map((value) => {
         const isActive = selected === value
+
         return (
           <button
             key={value}
@@ -115,18 +87,123 @@ function CategoryFilter({
             aria-pressed={isActive}
             onClick={() => onChange(value)}
             className={cn(
-              "shrink-0 rounded-full px-3.5 py-1.5 text-sm transition-colors",
-              "focus-visible:ring-2 focus-visible:ring-black/20 focus-visible:outline-none",
+              "h-11 border-r border-b border-neutral-300 text-sm transition-colors",
+              "focus-visible:ring-2 focus-visible:ring-black/30 focus-visible:outline-none focus-visible:ring-inset",
               isActive
-                ? "bg-black text-white"
-                : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                ? "bg-white font-bold text-neutral-900 shadow-[inset_0_0_0_2px_#262626]"
+                : "bg-white text-neutral-600 hover:bg-neutral-50"
             )}
           >
-            {tCat(value as "all")}
+            {tCat(value)}
           </button>
         )
       })}
     </div>
+  )
+}
+
+function NoticeDetail({
+  item,
+  onBack,
+}: {
+  item: NoticeItem
+  onBack: () => void
+}) {
+  const t = useTranslations("cs.notice")
+  const tCat = useTranslations("cs.notice.categories")
+
+  return (
+    <article className="px-4 pt-8 pb-16 md:px-0">
+      <header className="border-t-2 border-b border-neutral-800 border-b-neutral-200 px-1 py-6 md:px-4">
+        <div className="mb-3 flex items-center gap-2 text-sm">
+          <span className="text-muted-foreground">{tCat(item.category)}</span>
+          {isHighlighted(item) && (
+            <span className="font-bold text-neutral-900">
+              {t(item.badge === "urgent" ? "badge.urgent" : "badge.important")}
+            </span>
+          )}
+        </div>
+        <h2 className="text-xl leading-snug font-bold text-neutral-900 md:text-[22px]">
+          {item.title}
+        </h2>
+        <p className="mt-3 text-sm text-neutral-500">
+          {formatDate(item.createdAt, DATE_FORMATS.KO_DOT)}
+        </p>
+      </header>
+
+      <div
+        className="notice-body px-1 py-10 md:px-4"
+        dangerouslySetInnerHTML={{
+          __html: breakSentences(
+            promoteBoldParagraphs(sanitizeNoticeHtml(item.content))
+          ),
+        }}
+      />
+
+      <div className="flex justify-center border-t border-neutral-200 pt-8">
+        <button
+          type="button"
+          onClick={onBack}
+          className="h-12 w-40 rounded border border-neutral-800 text-[15px] font-bold text-neutral-800 transition-colors hover:bg-neutral-50"
+        >
+          {t("list")}
+        </button>
+      </div>
+    </article>
+  )
+}
+
+function NoticeRow({
+  item,
+  number,
+  onSelect,
+}: {
+  item: NoticeItem
+  number: number
+  onSelect: () => void
+}) {
+  const t = useTranslations("cs.notice")
+  const highlighted = isHighlighted(item)
+  const date = formatDate(item.createdAt, DATE_FORMATS.KO_DOT)
+
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onSelect}
+        className="flex w-full items-center gap-4 px-2 py-5 text-left transition-colors hover:bg-neutral-50 md:px-0"
+      >
+        <span
+          className={cn(
+            "hidden w-16 shrink-0 text-center text-sm md:block",
+            highlighted ? "font-bold text-neutral-900" : "text-neutral-500"
+          )}
+        >
+          {highlighted
+            ? t(item.badge === "urgent" ? "badge.urgent" : "badge.important")
+            : number}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-3">
+            <CategoryLabel category={item.category} />
+            <span
+              className={cn(
+                "line-clamp-2 text-[15px] leading-snug text-neutral-900",
+                highlighted && "font-bold"
+              )}
+            >
+              {item.title}
+            </span>
+          </span>
+          <span className="mt-1.5 block text-xs text-neutral-400 md:hidden">
+            {date}
+          </span>
+        </span>
+        <span className="hidden w-28 shrink-0 text-center text-sm text-neutral-500 md:block">
+          {date}
+        </span>
+      </button>
+    </li>
   )
 }
 
@@ -143,7 +220,7 @@ export function Notice() {
 
   const [selectedCategory, setSelectedCategory] =
     useState<NoticeCategoryFilter>(initialCategory)
-  const [notices, setNotices] = useState<NoticeItem[]>([])
+  const [notices, setNotices] = useState<NoticeItem[] | null>(null)
   // 팝업의 "자세히 보기" 등 외부 링크가 특정 공지를 바로 열 수 있게 한다.
   const [selectedNoticeId, setSelectedNoticeId] = useState<string | null>(
     searchParams.get(NOTICE_QUERY_KEY)
@@ -181,98 +258,63 @@ export function Notice() {
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
   }
 
-  const selectedItem = notices.find((item) => item.id === selectedNoticeId)
+  const selectedItem = notices?.find((item) => item.id === selectedNoticeId)
 
   if (selectedItem) {
     return (
-      <div className="px-4 py-6">
-        <button
-          type="button"
-          onClick={() => setSelectedNoticeId(null)}
-          className="flex items-center gap-1 mb-4 text-sm text-gray-500 hover:text-gray-700"
-        >
-          <ChevronRight className="w-4 h-4 rotate-180" aria-hidden="true" />
-          <span>{t("backToList")}</span>
-        </button>
-        <div className="p-4 border border-gray-200 rounded-lg">
-          <div className="mb-2">
-            <NoticeMetaRow item={selectedItem} badgeSize="md" />
-          </div>
-          <h2 className="mb-4 text-lg font-bold">{selectedItem.title}</h2>
-          <div
-            className="rich-text-content text-sm leading-relaxed text-gray-600"
-            dangerouslySetInnerHTML={{
-              __html: sanitizeNoticeHtml(selectedItem.content),
-            }}
-          />
-        </div>
-      </div>
+      <NoticeDetail
+        item={selectedItem}
+        onBack={() => setSelectedNoticeId(null)}
+      />
     )
   }
 
   return (
-    <div className="px-4 py-6">
-      <h2 className="mb-4 text-lg font-bold">{t("title")}</h2>
+    <div className="px-4 py-8 md:px-0">
+      <h2 className="sr-only">{t("title")}</h2>
       <CategoryFilter
         selected={selectedCategory}
         onChange={handleCategoryChange}
       />
 
-      {isPending ? (
-        <div
+      {isPending || (notices === null && !hasError) ? (
+        <ul
           aria-live="polite"
           aria-busy="true"
-          className="border border-gray-200 divide-y divide-gray-100 rounded-lg"
+          className="divide-y divide-neutral-200 border-y border-t-2 border-neutral-200 border-t-neutral-800"
         >
           {Array.from({ length: 5 }).map((_, index) => (
-            <div
-              key={index}
-              className="flex items-center justify-between w-full px-4 py-3"
-            >
-              <div className="flex-1 space-y-2">
-                <div className="flex items-center gap-2">
-                  <Skeleton className="w-10 h-4" />
-                  <Skeleton className="w-12 h-3" />
-                  <Skeleton className="w-16 h-3" />
-                </div>
-                <Skeleton className="w-3/4 h-4" />
-              </div>
-              <ChevronRight
-                className="w-4 h-4 text-gray-200 shrink-0"
-                aria-hidden="true"
-              />
-            </div>
+            <li key={index} className="flex items-center gap-4 px-2 py-5">
+              <Skeleton className="h-6 w-12" />
+              <Skeleton className="h-4 flex-1" />
+            </li>
           ))}
-        </div>
+        </ul>
       ) : hasError ? (
-        <div className="px-4 py-12 text-sm text-center text-gray-400 border border-gray-200 rounded-lg">
+        <div className="border-y border-t-2 border-neutral-200 border-t-neutral-800 py-16 text-center text-sm text-neutral-500">
           {t("loadFail")}
         </div>
-      ) : notices.length === 0 ? (
-        <div className="px-4 py-12 text-sm text-center text-gray-400 border border-gray-200 rounded-lg">
+      ) : !notices || notices.length === 0 ? (
+        <div className="border-y border-t-2 border-neutral-200 border-t-neutral-800 py-16 text-center text-sm text-neutral-500">
           {selectedCategory === "all" ? t("emptyAll") : t("emptyCategory")}
         </div>
       ) : (
-        <div className="border border-gray-200 divide-y divide-gray-100 rounded-lg">
-          {notices.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setSelectedNoticeId(item.id)}
-              className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors hover:text-mint-deep"
-            >
-              <div className="flex-1 min-w-0">
-                <div className="mb-1">
-                  <NoticeMetaRow item={item} />
-                </div>
-                <p className="text-sm font-medium line-clamp-1">{item.title}</p>
-              </div>
-              <ChevronRight
-                className="w-4 h-4 ml-2 text-gray-400 shrink-0"
-                aria-hidden="true"
+        <div className="border-t-2 border-neutral-800">
+          <div className="hidden items-center gap-4 border-b border-neutral-300 py-4 text-sm font-bold text-neutral-700 md:flex">
+            <span className="w-16 text-center">{t("colNo")}</span>
+            <span className="flex-1 text-center">{t("colTitle")}</span>
+            <span className="w-28 text-center">{t("colDate")}</span>
+          </div>
+          <ul className="divide-y divide-neutral-200 border-b border-neutral-200">
+            {notices.map((item, index) => (
+              <NoticeRow
+                key={item.id}
+                item={item}
+                number={notices.length - index}
+                onSelect={() => setSelectedNoticeId(item.id)}
               />
-            </button>
-          ))}
+            ))}
+          </ul>
         </div>
       )}
     </div>

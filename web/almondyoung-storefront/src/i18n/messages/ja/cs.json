@@ -2,8 +2,7 @@
   "metaTitle": "カスタマーサポート",
   "header": {
     "title": "カスタマーサポート",
-    "subtitle": "ご不明な点がございましたらお気軽にお問い合わせください。",
-    "hours": "平日 09:00 - 18:00 (土日祝休)"
+    "subtitle": "どのようなご用件でしょうか？"
   },
   "tabs": {
     "faq": "FAQ",
@@ -74,7 +73,11 @@
       "event": "イベント",
       "delivery": "配送",
       "service": "サービス"
-    }
+    },
+    "colNo": "番号",
+    "colTitle": "タイトル",
+    "colDate": "登録日",
+    "list": "一覧"
   },
   "inquiry": {
     "title": "1:1 お問い合わせ",

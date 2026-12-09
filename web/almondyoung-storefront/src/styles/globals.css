@@ -93,6 +93,60 @@ input[type="search"]::-webkit-search-results-decoration {
   font-weight: 700;
 }
 
+.notice-body {
+  max-width: 760px;
+  font-size: 15px;
+  line-height: 1.85;
+  color: #333;
+  word-break: keep-all;
+}
+.notice-body p {
+  margin: 0 0 1em;
+}
+.notice-body h1,
+.notice-body h2,
+.notice-body h3 {
+  margin: 2.2em 0 0.7em;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.5;
+  color: #111;
+}
+.notice-body > :first-child {
+  margin-top: 0;
+}
+.notice-body ul,
+.notice-body ol {
+  margin: 0 0 1.2em;
+  padding-left: 1.25em;
+}
+.notice-body ul {
+  list-style: disc;
+}
+.notice-body ol {
+  list-style: decimal;
+}
+.notice-body li {
+  margin: 0.7em 0;
+  padding-left: 0.2em;
+}
+.notice-body li::marker {
+  color: #999;
+}
+.notice-body strong {
+  font-weight: 700;
+  color: #111;
+}
+.notice-body a {
+  color: #2563eb;
+  text-decoration: underline;
+}
+.notice-body img {
+  max-width: 100%;
+  height: auto;
+  margin: 1em 0;
+}
+
 .product-detail-html div {
   margin: 8px 0;
 }

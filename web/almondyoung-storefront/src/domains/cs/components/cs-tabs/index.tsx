@@ -15,7 +15,7 @@ const VALID_TABS: CsTab[] = FEATURES.qna
   : ["faq", "notice"]
 
 const triggerClassName =
-  "flex-1 cursor-pointer !rounded-none !border-0 !border-b-2 !border-b-transparent !bg-transparent px-4 py-3 text-sm font-bold text-[#666666] !shadow-none transition-colors focus-visible:!ring-0 focus-visible:!outline-none !after:hidden data-[state=active]:!border-0 data-[state=active]:!border-b-2 data-[state=active]:!border-b-mint-deep data-[state=active]:!bg-transparent data-[state=active]:!text-mint-deep data-[state=active]:!shadow-none hover:!bg-transparent hover:text-mint-deep"
+  "group relative h-full flex-1 cursor-pointer !rounded-none !border-0 !border-r !border-r-neutral-300 last:!border-r-0 !bg-neutral-100 text-[15px] font-medium text-neutral-600 !shadow-none transition-colors focus-visible:!ring-0 hover:text-neutral-900 data-[state=active]:!bg-neutral-700 data-[state=active]:!font-bold data-[state=active]:!text-white data-[state=active]:!shadow-none"
 
 interface CsTabsProps {
   children: React.ReactNode
@@ -56,10 +56,14 @@ export function CsTabs({ children }: CsTabsProps) {
       onValueChange={(v) => setActiveTab(v as CsTab)}
       className="w-full"
     >
-      <TabsList className="sticky top-0 z-10 inline-flex !h-14 w-full rounded-none border-b border-[#e5e5e5] bg-white p-0">
+      <TabsList className="sticky top-0 z-10 inline-flex !h-14 w-full rounded-none bg-white p-0">
         {VALID_TABS.map((tab) => (
           <TabsTrigger key={tab} value={tab} className={triggerClassName}>
             {t(tab)}
+            <span
+              aria-hidden="true"
+              className="absolute top-full left-1/2 hidden -translate-x-1/2 border-x-[6px] border-t-[6px] border-x-transparent border-t-neutral-700 group-data-[state=active]:block"
+            />
           </TabsTrigger>
         ))}
       </TabsList>

@@ -2,8 +2,7 @@
   "metaTitle": "고객센터",
   "header": {
     "title": "고객센터",
-    "subtitle": "궁금하신 점이 있으시면 언제든지 문의해주세요.",
-    "hours": "평일 09:00 - 18:00 (주말/공휴일 휴무)"
+    "subtitle": "무엇을 도와드릴까요?"
   },
   "tabs": {
     "faq": "FAQ",
@@ -74,7 +73,11 @@
       "event": "이벤트",
       "delivery": "배송",
       "service": "서비스"
-    }
+    },
+    "colNo": "번호",
+    "colTitle": "제목",
+    "colDate": "등록일",
+    "list": "목록"
   },
   "inquiry": {
     "title": "1:1 문의",
