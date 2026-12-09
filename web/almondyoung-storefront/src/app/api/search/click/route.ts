@@ -14,6 +14,9 @@ export async function POST(request: Request): Promise<Response> {
   try {
     if (isCrawlerUserAgent(request.headers.get("user-agent"))) return done()
 
+    const declared = Number(request.headers.get("content-length"))
+    if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return done()
+
     const text = await request.text()
     if (Buffer.byteLength(text) > MAX_BODY_BYTES) return done()
 

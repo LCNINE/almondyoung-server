@@ -77,13 +77,17 @@ function carrySearchVisit(
 }
 
 function rollSearchVisitCookie(response: NextResponse, visit: string) {
-  response.cookies.set(SEARCH_VISIT_COOKIE, visit, {
-    maxAge: SEARCH_VISIT_MAX_AGE,
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-  })
+  try {
+    response.cookies.set(SEARCH_VISIT_COOKIE, visit, {
+      maxAge: SEARCH_VISIT_MAX_AGE,
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+    })
+  } catch {
+    // 방문 값 쿠키 실패가 요청을 막지 않는다
+  }
 }
 
 function buildLoginRedirect(request: NextRequest): NextResponse {

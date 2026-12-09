@@ -43,6 +43,8 @@ interface QuickAddDrawerProps {
   productImage?: string
   countryCode: string
   isWelcomeMembership?: boolean
+  /** 담기가 성공한 직후 한 번 부른다 (검색 통계 등). 안 넘기면 아무 일도 없다. */
+  onAdded?: () => void
 }
 
 type SelectedItem = {
@@ -96,6 +98,7 @@ export function QuickAddDrawer({
   productImage,
   countryCode,
   isWelcomeMembership = false,
+  onAdded,
 }: QuickAddDrawerProps) {
   const t = useTranslations("productCard")
   const tOptions = useTranslations("productDetail.options")
@@ -272,6 +275,11 @@ export function QuickAddDrawer({
           })),
         })
         showCartAddedToast({ title: productTitle, thumbnail: productImage })
+        try {
+          onAdded?.()
+        } catch {
+          // 기록 실패가 담기 흐름을 막지 않는다
+        }
         onOpenChange(false)
       } catch (error: unknown) {
         const err = error as Error & { digest?: string }
