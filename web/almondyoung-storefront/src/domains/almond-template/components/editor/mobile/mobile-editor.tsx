@@ -29,17 +29,17 @@ export function MobileEditor({ editor }: { editor: AlmondEditor }) {
           <Canvas editor={editor} />
           <StatusBar editor={editor} />
         </main>
+        <BottomSheet
+          open={layout.sheet}
+          label={toolLabel ?? t("tools")}
+          closeLabel={t("sheetClose")}
+          onClose={() => setPanelOpen(false)}
+        >
+          <ToolMenu editor={editor} hidden={false} />
+        </BottomSheet>
+        <MobileToolBar editor={editor} sheetOpen={layout.sheet} />
         <LoadFailed editor={editor} />
       </div>
-      <BottomSheet
-        open={layout.sheet}
-        label={toolLabel ?? t("tools")}
-        closeLabel={t("sheetClose")}
-        onClose={() => setPanelOpen(false)}
-      >
-        <ToolMenu editor={editor} hidden={false} />
-      </BottomSheet>
-      <MobileToolBar editor={editor} sheetOpen={layout.sheet} />
     </>
   )
 }

@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
-import { act } from "react"
+import { act, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { newDesign } from "../../../lib/document"
 import { AlmondTemplateEditor } from "../index"
 
-const state = vi.hoisted(() => ({ compact: false }))
+const state = vi.hoisted(() => ({ compact: false, loadFailed: false }))
 
 vi.mock("../../../hooks/use-auth-retry", () => ({ useAuthRetry: () => ({}) }))
 vi.mock("../../../hooks/use-template-storage", () => ({
-  useTemplateStorage: () => ({}),
+  useTemplateStorage: () => ({ loadFailed: state.loadFailed }),
 }))
 vi.mock("../../../hooks/use-design-order", () => ({
   useDesignOrder: () => ({}),
@@ -25,7 +25,17 @@ vi.mock("@/lib/api/ugc/almond-fonts", () => ({
 vi.mock("../canvas", () => ({ Canvas: () => <div data-testid="canvas" /> }))
 vi.mock("../tool-panel", () => ({
   ToolPanel: () => <div data-testid="tool-panel" />,
-  ToolMenu: () => <div data-testid="tool-menu" />,
+  ToolMenu: () => {
+    const [value, setValue] = useState("")
+
+    return (
+      <input
+        data-testid="menu-input"
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+      />
+    )
+  },
 }))
 
 let host: HTMLDivElement
@@ -53,6 +63,7 @@ afterEach(async () => {
 
 const mount = async (compact: boolean) => {
   state.compact = compact
+  state.loadFailed = false
   await act(async () =>
     root.render(<AlmondTemplateEditor initialDesign={newDesign("mini")} />)
   )
@@ -94,4 +105,54 @@ it("도구를 누르면 시트가 열리고 같은 도구를 다시 누르면 �
 
   await act(async () => upload?.click())
   expect(q('[data-testid="mobile-sheet"]')?.hidden).toBe(true)
+})
+
+it("닫았다 다시 열어도 시트 안 입력이 남고 닫힌 시트는 inert 다", async () => {
+  await mount(true)
+  const upload = q(
+    '[data-testid="mobile-tool-bar"] button[aria-label="업로드"]'
+  )
+  const sheet = () => q('[data-testid="mobile-sheet"]')
+  expect(sheet()?.hasAttribute("inert")).toBe(true)
+
+  await act(async () => upload?.click())
+  expect(sheet()?.hasAttribute("inert")).toBe(false)
+
+  const input = q('[data-testid="menu-input"]') as HTMLInputElement
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value"
+  )?.set
+  await act(async () => {
+    setter?.call(input, "abc")
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+
+  await act(async () => upload?.click())
+  expect(sheet()?.hasAttribute("inert")).toBe(true)
+
+  await act(async () => upload?.click())
+  expect((q('[data-testid="menu-input"]') as HTMLInputElement).value).toBe(
+    "abc"
+  )
+})
+
+it("불러오기에 실패하면 안내가 헤더 아래 도구 줄까지 덮는다", async () => {
+  state.loadFailed = true
+  state.compact = true
+  await act(async () =>
+    root.render(<AlmondTemplateEditor initialDesign={newDesign("mini")} />)
+  )
+  const cover = q('[role="alert"]')
+
+  expect(cover).not.toBeNull()
+  expect(
+    cover?.parentElement?.contains(q('[data-testid="mobile-tool-bar"]'))
+  ).toBe(true)
+  expect(
+    cover?.parentElement?.contains(q('[data-testid="mobile-sheet"]'))
+  ).toBe(true)
+  expect(
+    cover?.parentElement?.contains(q('[data-testid="mobile-header"]'))
+  ).toBe(false)
 })
