@@ -13,6 +13,7 @@ type Params = {
   productId: string
   variantId: string
   templateId: string
+  lowResAccepted?: boolean
   flushDraft: (options?: { force?: boolean }) => Promise<boolean>
   runAuthed: (task: () => Promise<void>, failure: string) => Promise<void>
 }
@@ -22,6 +23,7 @@ export function useDesignOrder({
   productId,
   variantId,
   templateId,
+  lowResAccepted,
   flushDraft,
   runAuthed,
 }: Params) {
@@ -40,7 +42,7 @@ export function useDesignOrder({
             : Promise.resolve(undefined),
         ])
         const { id } = await createAlmondDesign({
-          design: stored,
+          design: lowResAccepted ? { ...stored, lowResAccepted: true } : stored,
           frontSvg,
           backSvg,
           templateId: templateId || undefined,

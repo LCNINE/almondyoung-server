@@ -4,7 +4,7 @@ import { issuesDecision } from "./issues-decision"
 
 export function IssuesDialog({ editor }: { editor: AlmondEditor }) {
   const t = useTranslations("almondEditor")
-  const { issues, closeIssues, warnings, edgeWarnings, openPreview } = editor
+  const { issues, closeIssues, warnings, edgeWarnings, proceedAnyway } = editor
   // 해상도·흰 띠 경고만 남았으면 막지 않고 고객이 고르게 한다 (와우프레스도 막지 않고 책임을 고객에게 둔다)
   const { blocking, canProceed } = issuesDecision(
     issues,
@@ -70,7 +70,7 @@ export function IssuesDialog({ editor }: { editor: AlmondEditor }) {
           {canProceed && (
             <button
               className="flex-1 border border-slate-300 py-2"
-              onClick={openPreview}
+              onClick={proceedAnyway}
             >
               그대로 진행
             </button>

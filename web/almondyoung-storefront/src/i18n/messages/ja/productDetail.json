@@ -140,6 +140,7 @@
     "stockShortToast": "在庫が不足しているため追加できません。数量を減らしてお試しください。",
     "membersOnlyCta": "メンバーシップに加入して購入",
     "almondDesignAttached": "編集したデザインが一緒に追加されます。",
+    "almondDesignLowRes": "ぼやけた写真のまま進めました。印刷物がぼやける可能性があり、そのため再制作・返金は難しくなります。",
     "almondDesignSizeMismatch": "サイズが合いません",
     "almondDesignTitle": "編集したデザイン",
     "almondDesignChooseOption": "オプションを選ぶとこのデザインも一緒に追加されます。",

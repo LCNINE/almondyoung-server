@@ -16,7 +16,7 @@ import { ImagePreviews } from "../lib/image-previews"
 const designRequests = new Map<string, Promise<Design>>()
 
 // 같은 시안은 화면에 몇 번을 그려도 한 번만 불러온다
-function loadDesign(id: string): Promise<Design> {
+export function loadDesign(id: string): Promise<Design> {
   const cached = designRequests.get(id)
   if (cached) return cached
 

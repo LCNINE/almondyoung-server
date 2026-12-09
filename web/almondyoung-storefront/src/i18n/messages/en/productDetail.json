@@ -140,6 +140,7 @@
     "stockShortToast": "Not enough stock. Please reduce the quantity and try again.",
     "membersOnlyCta": "Join membership to purchase",
     "almondDesignAttached": "Your edited design will be added with this item.",
+    "almondDesignLowRes": "You went ahead with a blurry photo. The print may look blurry, and a reprint or refund is hard for this reason.",
     "almondDesignSizeMismatch": "Size doesn't match",
     "almondDesignTitle": "Your design",
     "almondDesignChooseOption": "Choose an option and this design will be added with it.",

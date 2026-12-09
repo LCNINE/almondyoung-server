@@ -160,6 +160,8 @@ export type Design = {
   title?: string
   industry?: string
   purpose?: string
+  // 흐린 사진 경고를 보고 그대로 진행해 주문한 시안
+  lowResAccepted?: boolean
   kind: PrintKind
   productId: string
   widthMm: number
@@ -298,6 +300,8 @@ export function parseDesign(value: unknown): Design {
     (typeof data.title !== "string" || data.title.length > 80)
   )
     throw new Error("시안 이름이 올바르지 않습니다.")
+  if (data.lowResAccepted !== undefined && data.lowResAccepted !== true)
+    throw new Error("시안 정보가 올바르지 않습니다.")
   for (const tag of [data.industry, data.purpose])
     if (tag !== undefined && (typeof tag !== "string" || tag.length > 40))
       throw new Error("시안 분류가 올바르지 않습니다.")

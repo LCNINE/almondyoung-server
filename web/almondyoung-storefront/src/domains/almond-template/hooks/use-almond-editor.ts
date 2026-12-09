@@ -487,11 +487,17 @@ export function useAlmondEditor({
     setMessage,
     mode,
   })
+  // 흐린 사진 경고를 보고 그대로 진행했는지. 고객 주문에만 남기고 그 뒤 사진을 고쳤으면 지운다
+  const [lowResAccepted, setLowResAccepted] = useState(false)
   const order = useDesignOrder({
     design,
     productId,
     variantId,
     templateId,
+    lowResAccepted:
+      mode === "customer" &&
+      lowResAccepted &&
+      printWarnings(design, { customer: true }).length > 0,
     flushDraft: storage.flushDraft,
     runAuthed: auth.runAuthed,
   })
@@ -504,6 +510,10 @@ export function useAlmondEditor({
     setEdgeWarnings([])
     setPreviewSide(side)
     setPreview(true)
+  }
+  const proceedAnyway = () => {
+    setLowResAccepted(warnings.length > 0)
+    openPreview()
   }
   const closeIssues = () => {
     setIssues([])
@@ -526,6 +536,7 @@ export function useAlmondEditor({
     if (warned.length) return setIssues(warned)
 
     if (edge.length) return
+    setLowResAccepted(false)
     openPreview()
   }
   useEffect(() => {
@@ -684,6 +695,7 @@ export function useAlmondEditor({
     edgeWarnings,
     setEdgeWarnings,
     openPreview,
+    proceedAnyway,
     photoEditId,
     setPhotoEditId,
     startPhotoEdit,
