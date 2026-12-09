@@ -15,6 +15,7 @@ import { CsSearchStateProvider } from './search-state';
 import { guardedNavigate } from '@/lib/navigation-guard';
 
 const mockGetSalesOrders = jest.fn<Promise<unknown>, unknown[]>();
+const mockSearchSalesOrders = jest.fn();
 const mockGetSalesOrder = jest.fn<Promise<unknown>, unknown[]>();
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
@@ -24,6 +25,10 @@ jest.mock('@/lib/api/domains', () => ({
   orders: {
     salesOrders: {
       getSalesOrders: (...args: unknown[]) => mockGetSalesOrders(...args),
+      searchSalesOrders: (...args: unknown[]) => {
+        mockSearchSalesOrders(...args);
+        return mockGetSalesOrders(...args);
+      },
       getSalesOrder: (...args: unknown[]) => mockGetSalesOrder(...args),
     },
   },
@@ -104,6 +109,7 @@ beforeEach(() => {
   mockPush.mockReset();
   mockReplace.mockReset();
   mockGetSalesOrders.mockReset();
+  mockSearchSalesOrders.mockReset();
   mockGetSalesOrder.mockReset();
   mockGetSalesOrders.mockResolvedValue({
     data: [
@@ -185,6 +191,7 @@ it('CS 관리에서는 과거 주문번호를 기간 제한 없이 찾는다', a
       offset: 0,
     });
   });
+  expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1);
 
   const link = await screen.findByRole('link', { name: /20261127-1001/ });
   expect(link.getAttribute('href')).toBe(
@@ -192,6 +199,27 @@ it('CS 관리에서는 과거 주문번호를 기간 제한 없이 찾는다', a
   );
   expect(link.textContent).toContain('확정');
   expect(link.textContent).toContain('대표 상품 · 1종 / 2개');
+});
+
+it('CS 관리에서 현재 송장번호를 독립 기준으로 고른다', async () => {
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('찾을 기준'), {
+    target: { value: 'trackingNo' },
+  });
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '123456789012' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() => {
+    expect(mockSearchSalesOrders).toHaveBeenCalledWith(
+      expect.objectContaining({
+        keyword: '123456789012',
+        keywordType: 'trackingNo',
+      })
+    );
+  });
 });
 
 it('선택 주문의 상품 힌트를 결과 목록에서도 유지하고 강조한다', async () => {

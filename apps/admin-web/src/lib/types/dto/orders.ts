@@ -513,7 +513,8 @@ export type OrderKeywordType =
   | 'orderNo'
   | 'receiver'
   | 'phone'
-  | 'product';
+  | 'product'
+  | 'trackingNo';
 
 export interface SalesOrdersQuery {
   /** 없으면 최신순 */

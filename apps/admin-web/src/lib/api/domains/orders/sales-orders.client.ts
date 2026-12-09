@@ -4,7 +4,10 @@
 // Sales Orders API 클라이언트
 
 import { ALMONDYOUNG_API_BASE_URL } from '@/const';
-import type { AdminCancelResponse, CancelRequestView } from './cancel-request.shape';
+import type {
+  AdminCancelResponse,
+  CancelRequestView,
+} from './cancel-request.shape';
 import type {
   CancelSalesOrderDto,
   CancelSalesOrderResponseDto,
@@ -63,6 +66,18 @@ export const salesOrders = {
     const response = await client.get(
       `${ALMONDYOUNG_API_BASE_URL}/sales-orders${queryString}`
     );
+    return response.data;
+  },
+
+  // CS 검색어(연락처·송장 등)를 URL이나 브라우저 기록에 남기지 않는다.
+  searchSalesOrders: async (
+    query: SalesOrdersQuery
+  ): Promise<SalesOrdersResponseDto> => {
+    const response = await client.post(
+      `${ALMONDYOUNG_API_BASE_URL}/sales-orders/search`,
+      query
+    );
+
     return response.data;
   },
 
@@ -171,14 +186,21 @@ export const salesOrders = {
 
   // 채널 취소 정산 조치(#1016 36번 재설계) — 정산 중 요청(settling)만
   // alreadyRefundedAmount: 채널이 «이미 환불한 금액»을 물은 부분취소만(#1016 37번)
-  retryCancelSettlement: async (id: string, requestId: string, alreadyRefundedAmount?: number): Promise<CancelRequestView> => {
+  retryCancelSettlement: async (
+    id: string,
+    requestId: string,
+    alreadyRefundedAmount?: number
+  ): Promise<CancelRequestView> => {
     const response = await client.post(
       `${ALMONDYOUNG_API_BASE_URL}/sales-orders/${encodeURIComponent(id)}/cancel-request/${encodeURIComponent(requestId)}/retry`,
       alreadyRefundedAmount !== undefined ? { alreadyRefundedAmount } : {}
     );
     return response.data;
   },
-  manualRefundCancelSettlement: async (id: string, requestId: string): Promise<CancelRequestView> => {
+  manualRefundCancelSettlement: async (
+    id: string,
+    requestId: string
+  ): Promise<CancelRequestView> => {
     const response = await client.post(
       `${ALMONDYOUNG_API_BASE_URL}/sales-orders/${encodeURIComponent(id)}/cancel-request/${encodeURIComponent(requestId)}/manual-refund`,
       {}
@@ -242,7 +264,10 @@ export const salesOrders = {
   },
 
   // 주문 현황 통계
-  getDailyStatusStats: async (from: string, to: string): Promise<DailyOrderStatusDto> => {
+  getDailyStatusStats: async (
+    from: string,
+    to: string
+  ): Promise<DailyOrderStatusDto> => {
     const response = await client.get(
       `${ALMONDYOUNG_API_BASE_URL}/sales-orders/stats/daily?${new URLSearchParams({ from, to })}`
     );

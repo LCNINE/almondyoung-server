@@ -11,7 +11,7 @@ import {
   Query,
   UnauthorizedException,
 } from '@nestjs/common';
-import { User, RequirePermission, PiiResponse, PiiWrite } from '@app/authorization';
+import { User, RequirePermission, PiiResponse, PiiWrite, type PiiResponseSpec } from '@app/authorization';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
 import { ChannelCancelRequestService } from '../channel-cancel-request/channel-cancel-request.service';
 import { SalesOrderListViewService } from '../services/sales-order-list-view.service';
@@ -32,6 +32,27 @@ import {
   PrintGateByIntentDto,
   RetryCancelSettlementDto,
 } from '../dto/cancel-sales-order.dto';
+
+const ORDER_LIST_PII: PiiResponseSpec = {
+  fields: {
+    'data[].customerName': 'name',
+    'data[].customerEmail': 'email',
+    'data[].customerPhone': 'phone',
+    'data[].shippingAddress.recipientName': 'name',
+    'data[].shippingAddress.phone': 'phone',
+    'data[].shippingAddress.postalCode': 'postal',
+    'data[].shippingAddress.roadAddress': 'address',
+    'data[].shippingAddress.detailAddress': 'text',
+    'data[].shippingAddress.deliveryNote': 'text',
+    'data[].shippingAddress.personalCustomsCode': 'secret',
+    'data[].memo': 'text',
+    'data[].entrancePassword': 'secret',
+  },
+  subjects: [
+    { path: 'data[].id', type: 'sales_order' },
+    { path: 'data[].customerId', type: 'user' },
+  ],
+};
 
 @ApiTags('Sales Orders')
 @Controller('sales-orders')
@@ -331,31 +352,22 @@ export class SalesOrdersController {
     return this.shipmentOperations.list(id);
   }
 
-  @PiiResponse({
-    fields: {
-      'data[].customerName': 'name',
-      'data[].customerEmail': 'email',
-      'data[].customerPhone': 'phone',
-      'data[].shippingAddress.recipientName': 'name',
-      'data[].shippingAddress.phone': 'phone',
-      'data[].shippingAddress.postalCode': 'postal',
-      'data[].shippingAddress.roadAddress': 'address',
-      'data[].shippingAddress.detailAddress': 'text',
-      'data[].shippingAddress.deliveryNote': 'text',
-      'data[].shippingAddress.personalCustomsCode': 'secret',
-      'data[].memo': 'text',
-      'data[].entrancePassword': 'secret',
-    },
-    subjects: [
-      { path: 'data[].id', type: 'sales_order' },
-      { path: 'data[].customerId', type: 'user' },
-    ],
-  })
+  @PiiResponse(ORDER_LIST_PII)
   @RequirePermission('order.order.read')
   @Get()
   @ApiOperation({ summary: '판매 주문 목록 조회' })
   @ApiResponse({ status: 200, description: '목록 조회 성공', type: [SalesOrderResponseDto] })
   list(@Query() query: SalesOrderFilterDto) {
+    return this.listView.list(query);
+  }
+
+  @PiiResponse(ORDER_LIST_PII)
+  @RequirePermission('order.order.read')
+  @Post('search')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'CS 주문 검색 (검색어를 URL에 남기지 않음)' })
+  @ApiResponse({ status: 200, description: '검색 성공', type: [SalesOrderResponseDto] })
+  search(@Body() query: SalesOrderFilterDto) {
     return this.listView.list(query);
   }
 }
