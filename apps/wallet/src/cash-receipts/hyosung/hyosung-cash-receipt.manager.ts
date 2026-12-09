@@ -29,12 +29,10 @@ const SWEEP_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 // 첫 전송이 아직 날아가는 중인 행을 조회 404 로 오판해 다시 보내지 않게
 const RESOLVE_GRACE_MS = 2 * 60 * 1000;
 const INACTIVE_INTENT_STATUSES: Array<'CANCELED' | 'FAILED'> = ['CANCELED', 'FAILED'];
-// ponytail: 한 번 줍기에 최대 10쪽까지 본다 — 발급 못 하는 출금(전액 환불 등)이 그보다 많으면 뒤쪽은 다음 날 이후로 밀린다
-const SWEEP_MAX_PAGES = 10;
 
 /**
  * 효성 응답 하나를 판정한다. 인증 오류·5xx·네트워크는 효성이 받았는지 말해 주지 않으므로 모름.
- * 조회(lookup)에서는 404 만 없음이고 그 밖의 4xx 는 발급 여부를 말해 주지 않으므로 모름이다.
+ * 조회(lookup)는 거절을 돌려주지 않는다 — 발급 완료·취소 완료·404 만 확정이고 나머지(flag N, 모르는 상태, 그 밖의 4xx)는 모름이다.
  */
 export function classifyHyosung(result: HyosungReceiptResult, lookup: boolean): HyosungOutcome {
   if (result.ok) {
@@ -42,6 +40,7 @@ export function classifyHyosung(result: HyosungReceiptResult, lookup: boolean): 
     if (!data) return { kind: 'unknown' };
     if (data.status === '발급 완료') return { kind: 'issued', data };
     if (data.status === '취소 완료') return { kind: 'canceled', data };
+    if (lookup) return { kind: 'unknown' };
     if (data.result?.flag === 'N') {
       return { kind: 'rejected', code: data.result.code ?? 'FLAG_N', message: data.result.message ?? '' };
     }
@@ -133,10 +132,11 @@ export class HyosungCashReceiptManager {
   async sweepMissedIssues(limit = 50): Promise<{ scanned: number }> {
     if (!issueEnabled()) return { scanned: 0 };
 
-    // 발급 못 하는 후보가 앞을 막지 않게 id 순으로 쪽을 넘긴다(전액 환불 판정은 issueForWithdrawal 이 한다)
+    // 발급 못 하는 후보(전액 환불 등)가 앞을 막지 않게 id 순으로 쪽을 넘겨 기간 끝까지 본다
+    // ponytail: 한 번 돌 때 최근 14일 CMS 출금 후보를 전부 훑는다 — 출금이 크게 늘면 커서를 저장해 나눠 본다
     let scanned = 0;
     let after: string | null = null;
-    for (let page = 0; page < SWEEP_MAX_PAGES; page++) {
+    for (;;) {
       const rows = await this.sweepPage(limit, after);
       scanned += rows.length;
 
@@ -166,8 +166,8 @@ export class HyosungCashReceiptManager {
           isNotNull(cmsMembers.cashReceiptNumber),
           notInArray(paymentIntents.status, INACTIVE_INTENT_STATUSES),
           gt(cmsWithdrawals.updatedAt, new Date(Date.now() - SWEEP_WINDOW_MS)),
-          // 효성 행은 결제분의 AUTHORIZE id 에 단다 — 출금 charge 가 CAPTURE 면 그 승인 id 로도 찾는다
-          sql`not exists (select 1 from ${cashReceipts} where ${cashReceipts.provider} = 'HYOSUNG_CMS' and (${cashReceipts.chargeId} = ${cmsWithdrawals.chargeId} or ${cashReceipts.chargeId}::text = (select ${charges.requestPayload} ->> 'authorizeChargeId' from ${charges} where ${charges.id} = ${cmsWithdrawals.chargeId})))`,
+          // 상태와 상관없이 이 결제에 효성 행이 하나라도 있으면 줍지 않는다(어느 charge 에 달렸든)
+          sql`not exists (select 1 from ${cashReceipts} where ${cashReceipts.provider} = 'HYOSUNG_CMS' and ${cashReceipts.intentId} = ${cmsWithdrawals.intentId})`,
           after ? gt(cmsWithdrawals.id, after) : undefined,
         ),
       )

@@ -36,6 +36,7 @@ const rejected: CmsResult = { ok: false, error: { code: 'INVALID', message: 'bad
  * 테이블별로 행을 돌려주는 가짜 db. where 는 SQL 로 그려 바인딩 값만 본다 — 환불·살아 있는 영수증은 chargeId 가 그 값에 든 행만 준다.
  * cash_receipts: 잠금 조회(.for)는 마지막 행, 정렬 조회(.orderBy)는 PENDING 행, 그 밖은 PENDING·ISSUED 행.
  * charges: 한 건 조회(.limit)는 출금 charge, 그 밖은 CAPTURE 목록. cms_withdrawals: 잠금 조회는 출금, 그 밖은 줍기 쪽(sweepPages).
+ * 줍기 쪽을 주지 않으면 출금 하나를 주되, 조건이 결제(intent_id) 단위 효성 행 없음을 말하고 그런 행이 있으면 빈 쪽이다.
  * update 는 마지막으로 잠근 행에 반영된다.
  */
 function makeContext(
@@ -79,12 +80,16 @@ function makeContext(
     opts.refundRows ?? (opts.succeededRefunds ?? []).map((amount) => ({ chargeId: CHARGE_ID, amount }));
   const member = opts.member === undefined ? { cmsMemberId: 'm-1', cashReceiptNumber: '01012345678' } : opts.member;
 
-  type Mode = { locked: boolean; ordered: boolean; limited: boolean; params: unknown[] };
+  type Mode = { locked: boolean; ordered: boolean; limited: boolean; params: unknown[]; text: string };
   const rowsFor = (table: unknown, mode: Mode): unknown[] => {
     if (table === cmsWithdrawals) {
-      if (mode.locked || !sweepPages) return [withdrawal];
+      if (mode.locked) return [withdrawal];
+      if (sweepPages) return sweepPages.shift() ?? [];
 
-      return sweepPages.shift() ?? [];
+      const byIntent = mode.text.includes('"cash_receipts"."intent_id" = "cms_withdrawals"."intent_id"');
+      const hasHyosungRow = receipts.some((r) => r.provider === 'HYOSUNG_CMS' && r.intentId === withdrawal.intentId);
+
+      return byIntent && hasHyosungRow ? [] : [withdrawal];
     }
     if (table === charges) return mode.limited ? [withdrawalCharge] : (opts.captures ?? []);
     if (table === paymentIntents)
@@ -108,11 +113,13 @@ function makeContext(
   };
 
   const query = (table: unknown) => {
-    const mode: Mode = { locked: false, ordered: false, limited: false, params: [] };
+    const mode: Mode = { locked: false, ordered: false, limited: false, params: [], text: '' };
     const builder = {
       innerJoin: () => builder,
       where: (cond: SQL | undefined) => {
-        mode.params = cond ? dialect.sqlToQuery(cond).params : [];
+        const rendered = cond ? dialect.sqlToQuery(cond) : { sql: '', params: [] };
+        mode.params = rendered.params;
+        mode.text = rendered.sql;
 
         return builder;
       },
@@ -545,6 +552,27 @@ describe('HyosungCashReceiptManager', () => {
       expect(receipts[0]).toMatchObject({ status: 'PENDING', attemptCount: 2, attentionReason: null });
     });
 
+    it('a lookup with flag N and an unknown status is not a rejection', async () => {
+      const { manager, cms, receipts } = makeContext({ receipts: [pendingRow()] });
+      cms.getCashReceipt.mockResolvedValue({
+        ok: true,
+        data: {
+          cashReceipt: {
+            cashReceiptId: '20261209333333333333',
+            status: '발급 실패',
+            result: { flag: 'N', code: 'E1', message: 'no' },
+          },
+        },
+      });
+
+      await manager.resolvePending();
+      await manager.issueForWithdrawal(WITHDRAWAL_ID);
+
+      expect(cms.issueCashReceipt).not.toHaveBeenCalled();
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0]).toMatchObject({ status: 'PENDING', attemptCount: 2, attentionReason: null });
+    });
+
     it('a lookup 4xx other than 404 is not a rejection', async () => {
       const { manager, cms, receipts } = makeContext({ receipts: [pendingRow()] });
       cms.getCashReceipt.mockResolvedValue(rejected);
@@ -622,6 +650,34 @@ describe('HyosungCashReceiptManager', () => {
       await expect(manager.sweepMissedIssues()).resolves.toEqual({ scanned: 1 });
       expect(cms.issueCashReceipt).toHaveBeenCalledTimes(1);
       expect(receipts[0]).toMatchObject({ status: 'ISSUED' });
+    });
+
+    it('a Hyosung row of any status on another charge of the intent blocks the sweep', async () => {
+      const { manager, cms } = makeContext({
+        receipts: [
+          {
+            id: 'h-1',
+            chargeId: '77777777-7777-4777-8777-777777777777',
+            intentId: INTENT_ID,
+            provider: 'HYOSUNG_CMS',
+            status: 'FAILED',
+          },
+        ],
+      });
+
+      await expect(manager.sweepMissedIssues()).resolves.toEqual({ scanned: 0 });
+      expect(cms.issueCashReceipt).not.toHaveBeenCalled();
+    });
+
+    it('walks every page of the window in one run', async () => {
+      // 예전 상한(10쪽)을 넘는 11쪽의 전액 환불 후보 뒤에 발급할 출금이 있다
+      const refunded = Array.from({ length: 11 }, (_, page) => [{ id: `w-${page}-a` }, { id: `w-${page}-b` }]);
+      const { manager } = makeContext({ sweepPages: [...refunded, [{ id: 'w-ok' }]] });
+      const issue = jest.spyOn(manager, 'issueForWithdrawal').mockResolvedValue();
+
+      await expect(manager.sweepMissedIssues(2)).resolves.toEqual({ scanned: 23 });
+
+      expect(issue).toHaveBeenCalledWith('w-ok');
     });
 
     it('pages past non-issuable candidates to reach an issuable one', async () => {
