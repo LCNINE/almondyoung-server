@@ -45,16 +45,29 @@ describe('PaymentClientService.recordSettledManualRefund', () => {
     return { service, httpService };
   }
 
-  it('계약 id 를 reference 로 보내고 Idempotency-Key 는 보내지 않는다', async () => {
+  it('계약 id 를 reference 로 보내고 호출마다 새 Idempotency-Key 를 싣는다', async () => {
     const { service, httpService } = createService();
 
     const result = await service.recordSettledManualRefund('i1', 9900, 'contract-1');
+    await service.recordSettledManualRefund('i1', 9900, 'contract-1');
 
     expect(httpService.post).toHaveBeenCalledWith(
       'http://wallet/v1/payment-intents/i1/refund/manual-settled',
       { amount: 9900, reference: 'contract-1' },
-      { headers: { Authorization: 'Bearer test-key', 'Content-Type': 'application/json' } },
+      {
+        headers: {
+          Authorization: 'Bearer test-key',
+          'Content-Type': 'application/json',
+          'Idempotency-Key': expect.any(String),
+        },
+      },
     );
+    const keys = httpService.post.mock.calls.map(
+      (call: unknown[]) => (call[2] as { headers: Record<string, string> }).headers['Idempotency-Key'],
+    );
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keys[1]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keys[0]).not.toBe(keys[1]);
     expect(result).toEqual({ recorded: true });
   });
 

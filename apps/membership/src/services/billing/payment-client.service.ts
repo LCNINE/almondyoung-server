@@ -565,7 +565,7 @@ export class PaymentClientService {
     return this.interpretRefundResponse(response.data, amount);
   }
 
-  /** 관리자가 이미 송금한 환불을 wallet 에도 남긴다. 같은 계약의 중복 기록은 wallet 의 reference 유니크가 막는다 */
+  /** 관리자가 이미 송금한 환불을 wallet 에도 남긴다. 같은 계약의 중복 기록은 wallet 의 reason_code 유니크가 막는다 */
   async recordSettledManualRefund(
     intentId: string,
     amount: number,
@@ -573,12 +573,18 @@ export class PaymentClientService {
   ): Promise<{ recorded: boolean }> {
     const { url: walletApiUrl, key: walletApiKey } = this.getWalletConfig();
 
-    // Idempotency-Key 를 보내지 않는다. 실패 응답까지 24시간 재생돼 관리자가 다시 눌러도 같은 실패만 받는다
+    // 멱등 키는 호출마다 새로 만든다. 같은 키면 실패 응답이 재생돼 다시 눌러도 같은 실패만 받는다
     const response = await firstValueFrom(
       this.httpService.post<{ recorded: boolean }>(
         `${walletApiUrl}/v1/payment-intents/${intentId}/refund/manual-settled`,
         { amount, reference: contractId },
-        { headers: { Authorization: `Bearer ${walletApiKey}`, 'Content-Type': 'application/json' } },
+        {
+          headers: {
+            Authorization: `Bearer ${walletApiKey}`,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': randomUUID(),
+          },
+        },
       ),
     );
 
