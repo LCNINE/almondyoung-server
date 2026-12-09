@@ -295,13 +295,13 @@ export function PrintColorPicker({
       left: side ? side.right + 9 : rect.left,
       top: Math.max(66, Math.min(top, window.innerHeight - 490)),
     }
-    setAt(
-      clampToViewport(
-        placed,
-        { width: 352, height: 490 },
-        { width: window.innerWidth, height: window.innerHeight }
-      )
+    const clamped = clampToViewport(
+      placed,
+      { width: 352, height: 490 },
+      { width: window.innerWidth, height: window.innerHeight }
     )
+    // 가로로 넘칠 때만 당겨 PC 위치는 그대로 둔다
+    setAt({ left: clamped.left, top: placed.top })
   }
   const pick = (color: string) => {
     const next = color.toLowerCase()

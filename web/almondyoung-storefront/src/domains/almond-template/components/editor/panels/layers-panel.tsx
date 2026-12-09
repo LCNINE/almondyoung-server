@@ -268,17 +268,19 @@ export function LayersPanel({ editor }: { editor: AlmondEditor }) {
                 )}
                 <span className="shrink-0 text-slate-400">{ids.length}</span>
               </div>
-              <button
-                type="button"
-                aria-label={t("mobile.rename")}
-                className="flex size-11 shrink-0 items-center justify-center md:hidden"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  setRenamingId(row.groupId)
-                }}
-              >
-                <Pencil size={16} />
-              </button>
+              {editor.compact && (
+                <button
+                  type="button"
+                  aria-label={t("mobile.rename")}
+                  className="flex size-11 shrink-0 items-center justify-center md:hidden"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    setRenamingId(row.groupId)
+                  }}
+                >
+                  <Pencil size={16} />
+                </button>
+              )}
               {toggles(row.members, `그룹 ${row.name}`)}
             </div>
           )
@@ -342,7 +344,7 @@ export function LayersPanel({ editor }: { editor: AlmondEditor }) {
                 </span>
               )}
             </div>
-            {!layer.locked && (
+            {editor.compact && !layer.locked && (
               <button
                 type="button"
                 aria-label={t("mobile.rename")}

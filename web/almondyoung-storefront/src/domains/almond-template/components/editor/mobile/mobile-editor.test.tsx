@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { newDesign } from "../../../lib/document"
 import type { AlmondEditor } from "../../../hooks/use-almond-editor"
 import { AlmondTemplateEditor } from "../index"
+import { LayersPanel } from "../panels/layers-panel"
+import { DrawToolbar } from "../pen-overlay"
 
 const state = vi.hoisted(() => ({
   compact: false,
@@ -28,7 +30,7 @@ vi.mock("../../../hooks/use-design-order", () => ({
 vi.mock("server-only", () => ({}))
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }))
 vi.mock("../../../hooks/use-compact-layout", () => ({
-  useCompactLayout: () => state.compact,
+  useCompactLayout: (mode: string) => state.compact && mode === "customer",
 }))
 vi.mock("@/lib/api/ugc/almond-fonts", () => ({
   listAlmondFonts: () => Promise.resolve([]),
@@ -403,4 +405,74 @@ it("더보기와 속성 시트는 같이 열려 있지 않다", async () => {
   await act(async () => button("selection.size")?.click())
   expect(visible()).toHaveLength(1)
   expect(visible()[0].querySelector('[data-testid="more-sheet"]')).toBeNull()
+})
+
+const renderSide = async (node: React.ReactNode) => {
+  const el = document.createElement("div")
+  document.body.append(el)
+  const r = createRoot(el)
+  await act(async () => r.render(node))
+
+  return {
+    el,
+    done: async () => {
+      await act(async () => r.unmount())
+      el.remove()
+    },
+  }
+}
+
+const mountWith = async (mode: "customer" | "designer") => {
+  state.compact = true
+  await act(async () =>
+    root.render(
+      <AlmondTemplateEditor initialDesign={newDesign("mini")} mode={mode} />
+    )
+  )
+}
+
+it("디자이너는 좁은 폭에서도 이름 바꾸기·그리기 완료 버튼이 없다", async () => {
+  await mountWith("designer")
+  const editor = state.editor as AlmondEditor
+  const side = await renderSide(
+    <>
+      <LayersPanel editor={editor} />
+      <DrawToolbar editor={editor} />
+    </>
+  )
+
+  expect(side.el.querySelector('button[aria-label="mobile.rename"]')).toBeNull()
+  expect(side.el.textContent).not.toContain("mobile.selection.done")
+  await side.done()
+})
+
+it("고객은 좁은 폭에서 그리기 완료 버튼이 있다", async () => {
+  await mountWith("customer")
+  const side = await renderSide(
+    <DrawToolbar editor={state.editor as AlmondEditor} />
+  )
+
+  expect(side.el.textContent).toContain("mobile.selection.done")
+  await side.done()
+})
+
+it("디자이너 미리보기 아래 줄은 좁은 폭에서도 PC 배치 그대로다", async () => {
+  await mountWith("designer")
+  await act(async () => state.editor?.setPreview(true))
+  const footer = q(
+    '[role="dialog"][aria-label="시안 미리보기"] > div:last-child'
+  )
+
+  expect(footer?.className).not.toContain("flex-col")
+  expect(footer?.className).toContain("justify-end")
+})
+
+it("고객 미리보기 아래 줄은 좁은 폭에서 세로로 쌓인다", async () => {
+  await mountWith("customer")
+  await act(async () => state.editor?.setPreview(true))
+  const footer = q(
+    '[role="dialog"][aria-label="시안 미리보기"] > div:last-child'
+  )
+
+  expect(footer?.className).toContain("flex-col")
 })

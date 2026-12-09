@@ -244,15 +244,17 @@ export function DrawToolbar({ editor }: { editor: AlmondEditor }) {
       >
         <X size={16} />
       </button>
-      <button
-        type="button"
-        onClick={() =>
-          draftPoints.length >= 2 ? finishDraft(false) : exitDrawing()
-        }
-        className="min-h-11 rounded-md bg-white/15 px-4 md:hidden"
-      >
-        {t("mobile.selection.done")}
-      </button>
+      {editor.compact && (
+        <button
+          type="button"
+          onClick={() =>
+            draftPoints.length >= 2 ? finishDraft(false) : exitDrawing()
+          }
+          className="min-h-11 rounded-md bg-white/15 px-4"
+        >
+          {t("mobile.selection.done")}
+        </button>
+      )}
     </div>
   )
 }
