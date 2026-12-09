@@ -59,6 +59,41 @@ beforeEach(() => {
   items = [];
 });
 
+it('shows the mockup intro, summary cards and cell phrasing', () => {
+  jest.useFakeTimers({ now: new Date('2026-12-09T12:00:00Z'), doNotFake: ['setTimeout', 'clearTimeout'] });
+  items = [
+    item({ attentionAt: '2026-12-06T12:00:00Z' }),
+    item({ providerReceiptId: 'P9', attentionAt: '2026-12-08T12:00:00Z' }),
+  ];
+  render(<CashReceiptAttention />);
+  jest.useRealTimers();
+
+  expect(screen.getByText('자동이체 출금분 현금영수증을 자동으로 맞추지 못한 건이에요.')).toBeTruthy();
+  expect(screen.getByText('사유와 효성 기록을 확인해 주세요.')).toBeTruthy();
+  expect(screen.getByText('2건')).toBeTruthy();
+  expect(screen.getByText('3일 전')).toBeTruthy();
+  const [row] = rows();
+  expect(within(row).getByText('12. 5. (토)')).toBeTruthy();
+  expect(within(row).getByText('6,900원')).toBeTruthy();
+  expect(within(row).getByText('9,900원 중 3,000원 환불')).toBeTruthy();
+  expect(within(row).getByText('9,900원 발급됨')).toBeTruthy();
+  expect(within(row).getByText('취소 거절로 멈춤')).toBeTruthy();
+  expect(within(row).getByText('9,900원 발급 완료')).toBeTruthy();
+  expect(within(row).getByText('취소 안 됨')).toBeTruthy();
+  expect(within(row).getByText('6,900원 영수증만 남아야 해요.')).toBeTruthy();
+  expect(within(row).getByText('2번 시도 후 멈춤')).toBeTruthy();
+});
+
+it('shows the empty text under a filter with no rows', async () => {
+  items = [item({ reason: 'ISSUE_REJECTED' })];
+  const user = userEvent.setup();
+  render(<CashReceiptAttention />);
+
+  await user.click(screen.getByRole('button', { name: /결과 모름/ }));
+
+  expect(screen.getByText('이 조건의 건이 없어요.')).toBeTruthy();
+});
+
 it('shows auto retry text instead of button for OUTCOME_UNKNOWN', () => {
   items = [
     item({
@@ -115,14 +150,19 @@ it('retry button opens confirm dialog with amounts', async () => {
   const dialog = screen.getByRole('alertdialog');
 
   expect(within(dialog).getByText('현금영수증을 다시 맞출까요?')).toBeTruthy();
-  expect(dialog.textContent).toContain('9,900원');
-  expect(dialog.textContent).toContain('3,000원');
-  expect(dialog.textContent).toContain('6,900원');
+  expect(dialog.textContent).toContain('customer1 회원의 12. 5. 출금분이에요. 받은 금액은 6,900원이에요.');
+  expect(dialog.textContent).toContain('효성에서 영수증을 다시 조회한 뒤 이렇게 맞춰요.');
+  const changes = within(dialog).getAllByRole('listitem').map((li) => li.textContent);
+  expect(changes).toEqual([
+    '9,900원 영수증을 취소해요.',
+    '6,900원 영수증을 새로 발급해요. (공급가 6,273원, 부가세 627원)',
+  ]);
   expect(dialog.textContent).toContain(
     '고객에게 돈이 오가지는 않아요. 영수증 기록만 바뀌어요.'
   );
+  expect(within(dialog).getByRole('button', { name: '아니요' })).toBeTruthy();
 
-  await user.click(within(dialog).getByRole('button', { name: '다시 맞추기' }));
+  await user.click(within(dialog).getByRole('button', { name: '네, 다시 맞출게요' }));
 
   expect(retry).toHaveBeenCalledWith(
     expect.objectContaining({ source: 'RECEIPT', receiptId: 'receipt-1', providerReceiptId: 'P1' })
@@ -138,7 +178,7 @@ it('keeps the row and says so when the audit retry is not resolved yet', async (
 
   await user.click(screen.getByRole('button', { name: '다시 맞추기' }));
   await user.click(
-    within(screen.getByRole('alertdialog')).getByRole('button', { name: '다시 맞추기' })
+    within(screen.getByRole('alertdialog')).getByRole('button', { name: '네, 다시 맞출게요' })
   );
 
   expect(within(rows()[0]).getByText('아직 맞추는 중이에요. 잠시 뒤 다시 확인해 주세요.')).toBeTruthy();
@@ -155,7 +195,7 @@ it('shows the server message when Hyosung cannot be reached', async () => {
 
   await user.click(screen.getByRole('button', { name: '다시 맞추기' }));
   await user.click(
-    within(screen.getByRole('alertdialog')).getByRole('button', { name: '다시 맞추기' })
+    within(screen.getByRole('alertdialog')).getByRole('button', { name: '네, 다시 맞출게요' })
   );
 
   expect(toast.error).toHaveBeenCalledWith('효성에 연결하지 못했어요');
@@ -182,7 +222,7 @@ it('points at the replacement row when the replacement is not live', async () =>
 
   await user.click(within(rows()[0]).getByRole('button', { name: '다시 맞추기' }));
   await user.click(
-    within(screen.getByRole('alertdialog')).getByRole('button', { name: '다시 맞추기' })
+    within(screen.getByRole('alertdialog')).getByRole('button', { name: '네, 다시 맞출게요' })
   );
 
   expect(within(rows()[0]).getByText('대신한 영수증을 다시 맞춰 주세요')).toBeTruthy();

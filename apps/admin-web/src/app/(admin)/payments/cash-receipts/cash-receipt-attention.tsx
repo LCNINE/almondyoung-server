@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
-import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import {
   AlertDialog,
@@ -49,25 +48,20 @@ const FILTERS: {
   },
 ];
 
-const REASON_LABEL: Record<CashReceiptAttentionReason, string> = {
-  ISSUE_REJECTED: '발급 거절',
-  CANCEL_REJECTED: '취소 거절',
-  OUTCOME_UNKNOWN: '결과 모름',
-  STATUS_MISMATCH: '상태 다름',
-  REISSUE_PENDING: '재발급 대기',
-  ONLY_AT_HYOSUNG: '효성에만 있음',
-  AMOUNT_MISMATCH: '금액 다름',
-};
-
-const OURS_STATUS_LABEL: Record<string, string> = {
-  PENDING: '결과 기다림',
-  ISSUED: '발급',
-  CANCELED: '취소',
-  FAILED: '실패',
+const REASON_TITLE: Record<CashReceiptAttentionReason, string> = {
+  ISSUE_REJECTED: '효성이 발급을 거절했어요',
+  CANCEL_REJECTED: '효성이 취소를 거절했어요',
+  OUTCOME_UNKNOWN: '효성 발급 결과를 3일 넘게 확인하지 못했어요',
+  STATUS_MISMATCH: '효성 기록과 상태가 달라요',
+  REISSUE_PENDING: '발급 스위치가 켜지면 남은 금액으로 다시 발급해요',
+  ONLY_AT_HYOSUNG: '효성에만 있는 영수증이에요',
+  AMOUNT_MISMATCH: '받은 금액과 영수증 금액이 달라요',
 };
 
 const NOT_RESOLVED_MESSAGE = '아직 맞추는 중이에요. 잠시 뒤 다시 확인해 주세요.';
 const RETRY_FAILED_MESSAGE = '다시 맞추지 못했어요.';
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 type RowNote = { message: string; replacementKey?: string };
 
@@ -78,23 +72,62 @@ const rowDomId = (key: string) => `cash-receipt-row-${key}`;
 
 const won = (amount: number) => `${amount.toLocaleString('ko-KR')}원`;
 
-const formatPaymentDate = (value: string | null) =>
-  value && /^\d{8}$/.test(value)
-    ? `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`
-    : '-';
+const splitVat = (total: number) => {
+  const vat = Math.round(total / 11);
 
-const formatTime = (iso: string) =>
-  new Date(iso).toLocaleString('ko-KR', {
-    month: 'numeric',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  return { supply: total - vat, vat };
+};
+
+const paymentDay = (value: string | null) => {
+  if (!value || !/^\d{8}$/.test(value)) return null;
+
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(4, 6));
+  const day = Number(value.slice(6, 8));
+  const weekday = WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
+
+  return { short: `${month}. ${day}.`, full: `${month}. ${day}. (${weekday})` };
+};
+
+const isToday = (date: Date) => date.toDateString() === new Date().toDateString();
+
+const formatAttempt = (iso: string) => {
+  const date = new Date(iso);
+  const time = date.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+
+  return isToday(date) ? `오늘 ${time}` : `${date.getMonth() + 1}. ${date.getDate()}. ${time}`;
+};
+
+const formatAudit = (iso: string) => {
+  const date = new Date(iso);
+  const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+
+  return isToday(date) ? `오늘 ${time}` : `${date.getMonth() + 1}. ${date.getDate()}. ${time}`;
+};
+
+const relativeAge = (iso: string) => {
+  const elapsed = Date.now() - new Date(iso).getTime();
+  const days = Math.floor(elapsed / DAY_MS);
+
+  if (days >= 1) return `${days}일 전`;
+
+  const hours = Math.floor(elapsed / (60 * 60 * 1000));
+
+  return hours >= 1 ? `${hours}시간 전` : '방금';
+};
 
 const targetAmount = (item: CashReceiptAttentionItem) =>
   item.chargeAmount === null
     ? null
     : Math.max(0, item.chargeAmount - (item.refundedAmount ?? 0));
+
+const liveAmount = (item: CashReceiptAttentionItem) => {
+  if (item.ours?.status === 'ISSUED') return item.ours.amount;
+
+  if (item.theirs?.status === '발급 완료') return item.theirs.amount;
+
+  return null;
+};
 
 function readRetryError(error: unknown): {
   message: string;
@@ -123,15 +156,124 @@ function readRetryError(error: unknown): {
   return { message, replacementReceiptId };
 }
 
-function Status({ title, detail }: { title: string; detail?: string }) {
+function Cell({ title, detail }: { title: string; detail?: string | null }) {
   return (
     <div className="flex flex-col">
-      <span className="font-semibold text-gray-800">{title}</span>
+      <span className="font-semibold text-[#111827]">{title}</span>
       {detail ? (
-        <span className="text-xs text-muted-foreground">{detail}</span>
+        <span className="text-xs text-[#6b7280]">{detail}</span>
       ) : null}
     </div>
   );
+}
+
+function receivedCell(item: CashReceiptAttentionItem) {
+  const target = targetAmount(item);
+
+  if (item.chargeAmount === null || target === null) return null;
+
+  const refunded = item.refundedAmount ?? 0;
+
+  return {
+    title: won(target),
+    detail: refunded > 0 ? `${won(item.chargeAmount)} 중 ${won(refunded)} 환불` : '환불 없음',
+  };
+}
+
+function oursCell(item: CashReceiptAttentionItem) {
+  if (!item.ours) return { title: '기록 없음', detail: '우리는 발급하지 않음' };
+
+  const detail = item.reason === 'CANCEL_REJECTED' ? '취소 거절로 멈춤' : null;
+
+  switch (item.ours.status) {
+    case 'ISSUED':
+      return { title: `${won(item.ours.amount)} 발급됨`, detail };
+    case 'CANCELED':
+      return { title: `${won(item.ours.amount)} 취소됨`, detail };
+    case 'PENDING':
+      return { title: '발급 결과 모름', detail };
+    case 'FAILED':
+      return { title: '발급 실패', detail: `영수증 ${item.providerReceiptId}` };
+    default:
+      return { title: item.ours.status, detail };
+  }
+}
+
+function theirsCell(item: CashReceiptAttentionItem) {
+  if (item.theirs) {
+    const title =
+      item.theirs.amount !== null
+        ? `${won(item.theirs.amount)} ${item.theirs.status}`
+        : item.theirs.status;
+    const detail =
+      item.reason === 'ONLY_AT_HYOSUNG'
+        ? `${isToday(new Date(item.attentionAt)) ? '오늘 ' : ''}대사에서 발견`
+        : item.reason === 'CANCEL_REJECTED' && item.theirs.status === '발급 완료'
+          ? '취소 안 됨'
+          : null;
+
+    return { title, detail };
+  }
+
+  if (item.reason === 'ISSUE_REJECTED') return { title: '기록 없음', detail: null };
+
+  if (item.reason === 'OUTCOME_UNKNOWN') return { title: '조회 실패', detail: null };
+
+  return { title: '-', detail: null };
+}
+
+function reasonDetail(item: CashReceiptAttentionItem) {
+  const target = targetAmount(item);
+
+  switch (item.reason) {
+    case 'OUTCOME_UNKNOWN':
+      return '효성 응답이 계속 끊겨요. 효성 장애인지 확인해 주세요.';
+    case 'ONLY_AT_HYOSUNG':
+      return '효성 자동 발급이 켜져 있을 수 있어요. 회원 발급 설정을 확인해 주세요.';
+    case 'AMOUNT_MISMATCH':
+    case 'CANCEL_REJECTED':
+      return target !== null && target > 0 ? `${won(target)} 영수증만 남아야 해요.` : null;
+    default:
+      return null;
+  }
+}
+
+function attemptCell(item: CashReceiptAttentionItem) {
+  if (!item.lastAttemptAt) {
+    return item.source === 'AUDIT'
+      ? { title: formatAttempt(item.attentionAt), detail: '대사에서 발견' }
+      : null;
+  }
+
+  return {
+    title: formatAttempt(item.lastAttemptAt),
+    detail: item.autoRetrying
+      ? `${item.attemptCount}번 시도`
+      : `${item.attemptCount}번 시도 후 멈춤`,
+  };
+}
+
+function plannedChanges(item: CashReceiptAttentionItem): string[] {
+  const target = targetAmount(item);
+
+  if (target === null) return ['효성에서 취소됐으면 이 건을 닫아요.'];
+
+  const live = liveAmount(item);
+  const issue = () => {
+    const { supply, vat } = splitVat(target);
+
+    return `${won(target)} 영수증을 새로 발급해요. (공급가 ${won(supply)}, 부가세 ${won(vat)})`;
+  };
+
+  if (live !== null && live === target) return [`${won(target)} 영수증 기록을 효성과 맞춰요.`];
+
+  const changes: string[] = [];
+
+  if (live !== null) changes.push(`${won(live)} 영수증을 취소해요.`);
+
+  if (target > 0) changes.push(issue());
+
+  return changes;
 }
 
 function RetryDialog({
@@ -147,75 +289,62 @@ function RetryDialog({
 }) {
   const target = targetAmount(item);
   const who = user?.loginId || item.userId;
-  const refunded = item.refundedAmount ?? 0;
+  const day = paymentDay(item.paymentDate);
 
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
-        <Button
-          size="sm"
+        <button
+          type="button"
           disabled={disabled}
-          className="bg-[#1c84c6] text-white hover:bg-[#1c84c6]/90"
+          className="rounded-md bg-[#1c84c6] px-3.5 py-[7px] text-sm font-semibold text-white hover:bg-[#1c84c6]/90 disabled:opacity-50"
         >
           다시 맞추기
-        </Button>
+        </button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>현금영수증을 다시 맞출까요?</AlertDialogTitle>
+          <AlertDialogTitle className="text-lg font-semibold">
+            현금영수증을 다시 맞출까요?
+          </AlertDialogTitle>
           <AlertDialogDescription asChild>
-            <div className="space-y-2">
-              {who ? (
+            <div className="space-y-2 text-sm leading-relaxed text-[#6b7280]">
+              {who || target !== null ? (
                 <p>
-                  <span className="font-semibold text-foreground">{who}</span>{' '}
-                  회원의 {formatPaymentDate(item.paymentDate)} 출금분이에요.
+                  {who ? (
+                    <>
+                      <b className="text-[#111827]">{who}</b> 회원의
+                      {day ? ` ${day.short} 출금분이에요.` : ' 건이에요.'}{' '}
+                    </>
+                  ) : null}
+                  {target !== null ? (
+                    <>
+                      받은 금액은 <b className="text-[#111827]">{won(target)}</b>
+                      이에요.
+                    </>
+                  ) : null}
                 </p>
               ) : null}
-              {item.chargeAmount !== null && target !== null ? (
-                <>
-                  <p>받은 금액은 {won(item.chargeAmount)}이에요.</p>
-                  {refunded > 0 ? (
-                    <p>
-                      환불 {won(refunded)}을 빼고{' '}
-                      <span className="font-semibold text-foreground">
-                        {won(target)}
-                      </span>
-                      으로 맞춰요.
-                    </p>
-                  ) : (
-                    <p>
-                      영수증을{' '}
-                      <span className="font-semibold text-foreground">
-                        {won(target)}
-                      </span>
-                      으로 맞춰요.
-                    </p>
-                  )}
-                </>
-              ) : (
-                <p>우리 출금 기록이 없어요. 효성에서 취소됐는지 확인해요.</p>
-              )}
-              <p>
-                우리 기록은{' '}
-                {item.ours
-                  ? `${OURS_STATUS_LABEL[item.ours.status] ?? item.ours.status} ${won(item.ours.amount)}`
-                  : '없음'}
-                , 효성 기록은{' '}
-                {item.theirs
-                  ? `${item.theirs.status}${item.theirs.amount !== null ? ` ${won(item.theirs.amount)}` : ''}`
-                  : '조회 전'}
-                이에요.
-              </p>
-              <p>효성에서 다시 조회한 뒤 맞춰요.</p>
-              <p className="font-semibold text-foreground">
-                고객에게 돈이 오가지는 않아요. 영수증 기록만 바뀌어요.
-              </p>
+              <p>효성에서 영수증을 다시 조회한 뒤 이렇게 맞춰요.</p>
+              <ol className="list-decimal space-y-0.5 pl-5">
+                {plannedChanges(item).map((change) => (
+                  <li key={change}>{change}</li>
+                ))}
+              </ol>
+              <p>고객에게 돈이 오가지는 않아요. 영수증 기록만 바뀌어요.</p>
             </div>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>취소</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>다시 맞추기</AlertDialogAction>
+          <AlertDialogCancel className="h-10 border-[#d1d5db] bg-white">
+            아니요
+          </AlertDialogCancel>
+          <AlertDialogAction
+            className="h-10 bg-[#1c84c6] font-semibold text-white hover:bg-[#1c84c6]/90"
+            onClick={onConfirm}
+          >
+            네, 다시 맞출게요
+          </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -305,6 +434,16 @@ export function CashReceiptAttention() {
     }
   };
 
+  const oldest = items.reduce<string | null>(
+    (min, item) => (min === null || item.attentionAt < min ? item.attentionAt : min),
+    null
+  );
+  const summary: [string, string][] = [
+    ['확인 필요', `${items.length}건`],
+    ['가장 오래된 건', oldest ? relativeAge(oldest) : '-'],
+    ['마지막 대사', data?.lastAuditAt ? formatAudit(data.lastAuditAt) : '-'],
+  ];
+
   return (
     <div className="rounded-lg border bg-card">
       <div className="flex flex-wrap items-start justify-between gap-6 border-b p-4">
@@ -312,17 +451,32 @@ export function CashReceiptAttention() {
           <h1 className="text-lg font-semibold">
             현금영수증 확인 필요 (효성 CMS)
           </h1>
-          <ul className="space-y-0.5 text-sm text-muted-foreground">
-            <li>효성 CMS 출금분 현금영수증 중 자동으로 끝내지 못한 건이에요.</li>
-            <li>결과 모름은 10분마다 자동으로 다시 확인해요.</li>
-            <li>그 밖의 건은 원인을 고친 뒤 다시 맞추기를 눌러 주세요.</li>
-          </ul>
+          <p className="text-sm text-[#6b7280]">
+            자동이체 출금분 현금영수증을 자동으로 맞추지 못한 건이에요.
+          </p>
+          <ol className="list-decimal pl-5 text-sm leading-[1.7] text-[#6b7280]">
+            <li>사유와 효성 기록을 확인해 주세요.</li>
+            <li>
+              <b className="text-[#111827]">다시 맞추기</b>를 누르면 효성에서
+              다시 조회한 뒤 받은 금액에 맞춰요.
+            </li>
+            <li>
+              그래도 남으면 효성 온라인 창구에서 직접 발급·취소해 주세요. 다음
+              날 대사에서 기록이 맞춰져요.
+            </li>
+          </ol>
         </div>
-        <p className="whitespace-nowrap text-xs text-muted-foreground">
-          {data?.lastAuditAt
-            ? `효성 대사 ${formatTime(data.lastAuditAt)}`
-            : '효성 대사 기록 없음'}
-        </p>
+        <dl className="flex flex-wrap gap-2">
+          {summary.map(([label, value]) => (
+            <div
+              key={label}
+              className="min-w-32 rounded-lg border border-[#e5e7eb] px-4 py-3"
+            >
+              <dt className="text-xs text-[#6b7280]">{label}</dt>
+              <dd className="mt-0.5 text-xl font-bold">{value}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
 
       {isLoading ? (
@@ -333,43 +487,39 @@ export function CashReceiptAttention() {
         <p role="alert" className="p-8 text-center text-sm">
           목록을 불러오지 못했어요.
         </p>
-      ) : items.length === 0 ? (
-        <p className="p-8 text-center text-sm text-muted-foreground">
-          확인할 현금영수증이 없어요.
-        </p>
       ) : (
         <>
           <div className="flex flex-wrap gap-1.5 border-b px-4 py-3">
             {FILTERS.map((f) => (
-              <Button
+              <button
                 key={f.key}
-                size="sm"
-                variant="outline"
+                type="button"
                 className={cn(
-                  'h-8 rounded-full',
-                  filter === f.key &&
-                    'border-[#1c84c6] bg-[#1c84c6] text-white hover:bg-[#1c84c6]/90 hover:text-white'
+                  'h-8 rounded-full border px-3.5 text-sm',
+                  filter === f.key
+                    ? 'border-[#1c84c6] bg-[#1c84c6] text-white'
+                    : 'border-[#d1d5db] bg-white text-[#111827]'
                 )}
                 aria-pressed={filter === f.key}
                 onClick={() => setFilter(f.key)}
               >
-                {f.label} <span className="font-semibold">{counts[f.key]}</span>
-              </Button>
+                {f.label} <b>{counts[f.key]}</b>
+              </button>
             ))}
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
-              <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+            <table className="w-full min-w-[1080px] text-sm [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
+              <thead className="bg-[#f9fafb] text-left text-xs font-semibold text-[#6b7280]">
                 <tr>
-                  <th className="p-3">로그인 아이디</th>
-                  <th className="p-3">성명</th>
-                  <th className="p-3">출금일</th>
-                  <th className="p-3">받은 금액</th>
-                  <th className="p-3">우리 기록</th>
-                  <th className="p-3">효성 기록</th>
-                  <th className="p-3">사유</th>
-                  <th className="p-3">마지막 시도</th>
-                  <th className="p-3">처리</th>
+                  <th className="px-3 py-2.5">로그인 아이디</th>
+                  <th className="px-3 py-2.5">성명</th>
+                  <th className="px-3 py-2.5">출금일</th>
+                  <th className="px-3 py-2.5 text-right">받은 금액</th>
+                  <th className="px-3 py-2.5">우리 기록</th>
+                  <th className="px-3 py-2.5">효성 기록</th>
+                  <th className="px-3 py-2.5">사유</th>
+                  <th className="px-3 py-2.5">마지막 시도</th>
+                  <th className="px-3 py-2.5 text-right">처리</th>
                 </tr>
               </thead>
               <tbody>
@@ -377,7 +527,10 @@ export function CashReceiptAttention() {
                   const key = rowKey(item);
                   const user = item.userId ? userMap[item.userId] : undefined;
                   const note = notes[key];
-                  const refunded = item.refundedAmount ?? 0;
+                  const received = receivedCell(item);
+                  const ours = oursCell(item);
+                  const theirs = theirsCell(item);
+                  const attempt = attemptCell(item);
 
                   return (
                     <tr
@@ -385,17 +538,17 @@ export function CashReceiptAttention() {
                       id={rowDomId(key)}
                       data-highlighted={highlighted === key ? 'true' : undefined}
                       className={cn(
-                        'border-t align-top',
+                        'border-t border-[#e5e7eb] align-top [&>td]:px-3 [&>td]:py-3.5',
                         highlighted === key && 'bg-muted'
                       )}
                     >
-                      <td className="p-3">
+                      <td>
                         {item.userId ? (
                           <Link
                             href={`/customer-window/${item.userId}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-xs font-medium text-primary hover:underline"
+                            className="font-medium text-[#1c84c6] hover:underline"
                           >
                             {user?.loginId || item.userId}
                           </Link>
@@ -403,85 +556,69 @@ export function CashReceiptAttention() {
                           '-'
                         )}
                       </td>
-                      <td className="p-3">{user?.username || '-'}</td>
-                      <td className="p-3">{formatPaymentDate(item.paymentDate)}</td>
-                      <td className="p-3">
-                        {item.chargeAmount !== null ? (
-                          <Status
-                            title={won(item.chargeAmount)}
-                            detail={refunded > 0 ? `환불 ${won(refunded)}` : undefined}
-                          />
-                        ) : (
-                          '-'
-                        )}
-                      </td>
-                      <td className="p-3">
-                        {item.ours ? (
-                          <Status
-                            title={OURS_STATUS_LABEL[item.ours.status] ?? item.ours.status}
-                            detail={won(item.ours.amount)}
-                          />
-                        ) : (
-                          <span className="text-muted-foreground">없음</span>
-                        )}
-                      </td>
-                      <td className="p-3">
-                        {item.theirs ? (
-                          <Status
-                            title={item.theirs.status}
-                            detail={item.theirs.amount !== null ? won(item.theirs.amount) : undefined}
-                          />
-                        ) : (
-                          <span className="text-muted-foreground">-</span>
-                        )}
-                      </td>
-                      <td className="p-3">
-                        <Status
-                          title={REASON_LABEL[item.reason] ?? item.reason}
-                          detail={item.reasonMessage ?? undefined}
-                        />
-                      </td>
-                      <td className="p-3">
-                        {item.lastAttemptAt ? (
-                          <Status
-                            title={formatTime(item.lastAttemptAt)}
-                            detail={`${item.attemptCount}회`}
-                          />
-                        ) : (
-                          '-'
-                        )}
-                      </td>
-                      <td className="p-3">
-                        {item.autoRetrying ? (
-                          <Status title="자동 재시도 중" detail="10분마다" />
-                        ) : item.reason === 'REISSUE_PENDING' ? (
-                          <Status title="발급 스위치 꺼짐" detail="켜지면 다시 발급해요" />
-                        ) : (
-                          <Can run={useRetryCashReceipt}>
-                            <RetryDialog
-                              item={item}
-                              user={user}
-                              disabled={retry.isPending}
-                              onConfirm={() => handleRetry(item)}
-                            />
-                          </Can>
-                        )}
-                        {note ? (
-                          <div className="mt-1 flex flex-col items-start gap-0.5 text-xs text-muted-foreground">
-                            <span>{note.message}</span>
-                            {note.replacementKey ? (
-                              <button
-                                type="button"
-                                className="underline"
-                                onClick={() =>
-                                  note.replacementKey && showRow(note.replacementKey)
-                                }
-                              >
-                                대신한 영수증 보기
-                              </button>
-                            ) : null}
+                      <td>{user?.username || '-'}</td>
+                      <td>{paymentDay(item.paymentDate)?.full ?? '-'}</td>
+                      <td className="text-right">
+                        {received ? (
+                          <div className="flex flex-col items-end">
+                            <span className="font-semibold text-[#111827]">{received.title}</span>
+                            <span className="text-xs text-[#6b7280]">{received.detail}</span>
                           </div>
-                        ) : null}
+                        ) : (
+                          '-'
+                        )}
+                      </td>
+                      <td>
+                        <Cell title={ours.title} detail={ours.detail} />
+                      </td>
+                      <td>
+                        <Cell title={theirs.title} detail={theirs.detail} />
+                      </td>
+                      <td className="max-w-[240px]">
+                        <Cell title={REASON_TITLE[item.reason]} detail={reasonDetail(item)} />
+                      </td>
+                      <td>
+                        {attempt ? <Cell title={attempt.title} detail={attempt.detail} /> : '-'}
+                      </td>
+                      <td className="text-right">
+                        <div className="flex flex-col items-end">
+                          {item.autoRetrying ? (
+                            <>
+                              <span className="font-semibold text-[#374151]">자동 재시도 중</span>
+                              <span className="text-xs text-[#6b7280]">10분마다</span>
+                            </>
+                          ) : item.reason === 'REISSUE_PENDING' ? (
+                            <>
+                              <span className="font-semibold text-[#374151]">발급 스위치 꺼짐</span>
+                              <span className="text-xs text-[#6b7280]">켜지면 다시 발급해요</span>
+                            </>
+                          ) : (
+                            <Can run={useRetryCashReceipt}>
+                              <RetryDialog
+                                item={item}
+                                user={user}
+                                disabled={retry.isPending}
+                                onConfirm={() => handleRetry(item)}
+                              />
+                            </Can>
+                          )}
+                          {note ? (
+                            <div className="mt-1 flex flex-col items-end gap-0.5 text-xs text-[#6b7280]">
+                              <span>{note.message}</span>
+                              {note.replacementKey ? (
+                                <button
+                                  type="button"
+                                  className="underline"
+                                  onClick={() =>
+                                    note.replacementKey && showRow(note.replacementKey)
+                                  }
+                                >
+                                  대신한 영수증 보기
+                                </button>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -489,7 +626,7 @@ export function CashReceiptAttention() {
               </tbody>
             </table>
             {visibleItems.length === 0 && (
-              <p className="p-8 text-center text-sm text-muted-foreground">
+              <p className="p-8 text-center text-sm text-[#6b7280]">
                 이 조건의 건이 없어요.
               </p>
             )}
