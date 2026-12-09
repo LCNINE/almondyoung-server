@@ -454,6 +454,7 @@ export default function ProductActions({
 
     setFileOrderOpen(true)
   }
+
   const editHref = almondDesignShown
     ? resumeHref(searchParams.get("almond_edit"))
     : undefined

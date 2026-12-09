@@ -14,7 +14,7 @@ describe("failureMessage", () => {
     ).toContain("새로고침")
   })
 
-  it("고객에게는 번역 문구로 새로고침해도 하던 작업을 이어서 할 수 있다고 안내한다", () => {
+  it("고객에게는 번역 문구로 새로고침한 뒤 다시 하라고 안내한다", () => {
     const error = new UnrecognizedActionError("not found")
     const message = failureMessage(
       error,
@@ -25,7 +25,7 @@ describe("failureMessage", () => {
 
     expect(message).toBe(RELOAD)
     expect(message).toBe(
-      "사이트가 업데이트되어 이 화면에서는 처리할 수 없습니다. 새로고침하면 하던 작업을 이어서 할 수 있어요."
+      "사이트가 업데이트됐어요. 새로고침한 뒤 다시 해 주세요."
     )
     expect(message).not.toContain("사라집니다")
   })

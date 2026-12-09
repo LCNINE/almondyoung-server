@@ -252,6 +252,7 @@ export function useTemplateStorage({
           resume ||
           new URLSearchParams(window.location.search).get("resume") === "1"
         const action = draftAction(draft, resuming)
+
         if (draft && action !== "none") {
           try {
             const restored = forRoute(draft.design)
@@ -259,6 +260,14 @@ export function useTemplateStorage({
               draftApplied.current = true
               latestChange.current(restored)
               setMessage(t("resume.restored"))
+              // 새로고침하면 다시 묻도록 주소의 resume 을 뗀다
+              const url = new URL(window.location.href)
+              url.searchParams.delete("resume")
+              window.history.replaceState(
+                window.history.state,
+                "",
+                url.pathname + url.search + url.hash
+              )
             } else {
               setResumeOffer({ ...draft, design: restored })
             }
@@ -423,7 +432,8 @@ export function useTemplateStorage({
     )
     setSaved({ id: result.id, target: saveTarget(stored) })
     ownerChecked.current = result.id
-    if (!designer) void clearDraft(key)
+    // 저장하는 사이 고친 내용은 임시본에 있으니, 저장한 것이 최신일 때만 지운다
+    if (!designer && latest.current === before) void clearDraft(key)
     setSaveDialog(false)
     onSaved?.(stored)
     setMessage(

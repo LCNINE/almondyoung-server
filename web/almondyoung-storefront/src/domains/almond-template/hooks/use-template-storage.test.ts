@@ -6,7 +6,11 @@ import {
   getAlmondTemplate,
   listAlmondTemplates,
 } from "@/lib/api/ugc/almond-templates"
-import { getMyAlmondSavedDesign } from "@/lib/api/ugc/almond-saved-designs"
+import {
+  getMyAlmondSavedDesign,
+  listMyAlmondSavedDesigns,
+  upsertMyAlmondSavedDesign,
+} from "@/lib/api/ugc/almond-saved-designs"
 import { clearDraft, readDraft, writeDraft } from "../lib/draft-store"
 import { newDesign, type Design } from "../lib/document"
 import { useDesignHistory } from "./use-design-history"
@@ -202,6 +206,74 @@ describe("useTemplateStorage 임시본", () => {
     } finally {
       window.history.replaceState(null, "", "/")
     }
+  })
+
+  it("resume 으로 조용히 바꾼 뒤에는 주소에서 resume 을 뗀다", async () => {
+    window.history.replaceState(null, "", "/p?a=1&resume=1")
+    try {
+      await mount({ mode: "customer", templateId: "t1", resume: true })
+      await flush()
+      await act(async () => resolveTemplate({ design: template }))
+      await flush()
+
+      expect(change).toHaveBeenCalledWith(drafted)
+      expect(window.location.search).toBe("?a=1")
+    } finally {
+      window.history.replaceState(null, "", "/")
+    }
+  })
+
+  describe("저장 뒤 임시본", () => {
+    const withLayer: Design = {
+      ...base,
+      front: [
+        {
+          id: "l1",
+          type: "rect",
+          name: "상자",
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          fill: "#000000",
+        },
+      ],
+    }
+
+    const saveWith = async (editWhileSaving: boolean) => {
+      let finish: (value: { id: string }) => void = () => undefined
+      vi.mocked(listMyAlmondSavedDesigns).mockResolvedValue([])
+      vi.mocked(upsertMyAlmondSavedDesign).mockImplementation(
+        () => new Promise((resolve) => (finish = resolve as typeof finish))
+      )
+      vi.mocked(readDraft).mockResolvedValue(null)
+      await mount({ mode: "customer", templateId: "" })
+      await flush()
+      await act(async () => history.change(withLayer))
+      await act(async () => storage.setSaveName("내 디자인"))
+      await act(async () => storage.saveNamed())
+      await flush()
+      if (editWhileSaving)
+        await act(async () =>
+          history.change({ ...withLayer, background: "#00ff00" })
+        )
+      await act(async () => finish({ id: "s1" }))
+      await flush()
+    }
+
+    it("저장하는 사이 고쳤으면 그 내용이 든 임시본을 지우지 않는다", async () => {
+      await saveWith(true)
+
+      expect(upsertMyAlmondSavedDesign).toHaveBeenCalledTimes(1)
+      expect(clearDraft).not.toHaveBeenCalled()
+    })
+
+    it("저장한 것이 최신이면 임시본을 지운다", async () => {
+      await saveWith(false)
+
+      expect(upsertMyAlmondSavedDesign).toHaveBeenCalledTimes(1)
+      expect(clearDraft).toHaveBeenCalledTimes(1)
+    })
   })
 
   it("다른 상품의 임시본은 지우고 묻지 않는다", async () => {
