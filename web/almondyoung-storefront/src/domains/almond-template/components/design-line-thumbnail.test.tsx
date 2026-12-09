@@ -53,6 +53,9 @@ it("시안 id 는 36자 uuid 형식일 때만 꺼낸다", () => {
   expect(almondDesignIdOf(null)).toBeUndefined()
   expect(almondDesignIdOf(7)).toBeUndefined()
   expect(almondDesignIdOf({ almond_design_id: "abc" })).toBeUndefined()
+  expect(
+    almondDesignIdOf({ almond_design_id: "x".repeat(36) })
+  ).toBeUndefined()
   expect(almondDesignIdOf({ almond_design_id: 12 })).toBeUndefined()
 })
 
@@ -65,10 +68,14 @@ it("시안을 그리고 누르면 크게 보여 준다", async () => {
 
   expect(button.getAttribute("aria-label")).toBe("zoom")
   expect(document.querySelector('[role="dialog"]')).toBeNull()
+  expect(host.querySelector("svg")).not.toBeNull()
 
   await act(async () => button.click())
 
-  expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+  const dialog = document.querySelector('[role="dialog"]')
+
+  expect(dialog).not.toBeNull()
+  expect(dialog!.querySelector("svg")).not.toBeNull()
 })
 
 it("시안을 못 불러오면 상품 이미지를 보여 준다", async () => {

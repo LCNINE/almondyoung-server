@@ -163,7 +163,15 @@ function ProductItem({
         <div className="flex items-start gap-3 lg:gap-4">
           <DesignLineThumbnail
             id={designId}
-            fallback={productImage}
+            fallback={
+              handle ? (
+                <LocalizedClientLink href={`/products/${handle}`}>
+                  {productImage}
+                </LocalizedClientLink>
+              ) : (
+                productImage
+              )
+            }
             className="h-[52px] w-[52px] lg:h-[64px] lg:w-[64px]"
           />
           {handle ? (

@@ -11,7 +11,7 @@ import {
 import { cn } from "@/lib/utils"
 import { DesignThumbnail } from "./design-thumbnail"
 
-const UUID_LENGTH = 36
+const DESIGN_ID = /^[0-9a-f-]{36}$/
 
 // 줄 메타데이터에 실린 주문용 시안 id 를 꺼낸다
 export function almondDesignIdOf(metadata: unknown): string | undefined {
@@ -19,7 +19,7 @@ export function almondDesignIdOf(metadata: unknown): string | undefined {
 
   const id = (metadata as Record<string, unknown>).almond_design_id
 
-  return typeof id === "string" && id.length === UUID_LENGTH ? id : undefined
+  return typeof id === "string" && DESIGN_ID.test(id) ? id : undefined
 }
 
 // 줄 썸네일 자리에 시안을 그리고 누르면 크게 보여 준다
@@ -52,7 +52,10 @@ export function DesignLineThumbnail({
           />
         </button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent
+        className="sm:max-w-2xl"
+        aria-describedby={undefined}
+      >
         <DialogTitle className="sr-only">{t("title")}</DialogTitle>
         <DesignThumbnail id={id} className="h-[60vh] w-full" />
       </DialogContent>
