@@ -202,6 +202,7 @@ export function HelpDialog({ editor }: { editor: AlmondEditor }) {
   const { setHelpOpen, helpTab, setHelpTab, spec, mode } = editor
   const t = useTranslations("almondEditor")
   const customer = mode === "customer"
+
   return (
     <aside
       aria-label="편집 도움말"

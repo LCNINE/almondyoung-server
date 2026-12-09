@@ -100,15 +100,30 @@ export function useAlmondEditor({
   const [showRuler, setShowRuler] = useState(false)
   const [showCutline, setShowCutline] = useState(true)
   const [showSafety, setShowSafety] = useState(true)
-  const [toast, setToast] = useState({ text: "", id: 0 })
+  const [toast, setToast] = useState<{
+    text: string
+    id: number
+    retry?: () => void
+    sticky: boolean
+  }>({ text: "", id: 0, sticky: false })
   const message = toast.text
   const setMessage = useCallback(
-    (text: string) => setToast((current) => ({ text, id: current.id + 1 })),
+    (text: string, options?: { retry?: () => void; sticky?: boolean }) =>
+      setToast((current) => ({
+        text,
+        id: current.id + 1,
+        retry: options?.retry,
+        sticky: Boolean(options?.sticky || options?.retry),
+      })),
+    []
+  )
+  const dismissMessage = useCallback(
+    () => setToast((current) => ({ ...current, text: "", retry: undefined })),
     []
   )
   useEffect(() => {
-    if (!toast.text) return
-    const timer = setTimeout(() => setToast((t) => ({ ...t, text: "" })), 3000)
+    if (!toast.text || toast.sticky) return
+    const timer = setTimeout(dismissMessage, 3000)
     return () => clearTimeout(timer)
   }, [toast.id])
   const [tool, setTool] = useState<EditorTool>(
@@ -596,6 +611,9 @@ export function useAlmondEditor({
     setShowSafety,
     message,
     toastId: toast.id,
+    toastRetry: toast.retry,
+    toastSticky: toast.sticky,
+    dismissMessage,
     setMessage,
     tool,
     setTool,

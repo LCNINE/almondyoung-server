@@ -20,6 +20,10 @@
     "restart": "Start over",
     "restored": "Your previous work has been restored."
   },
+  "toast": {
+    "retry": "Try again",
+    "close": "Close"
+  },
   "updatedReload": "The site was updated. Please refresh the page and try again.",
   "customer": {
     "noTemplates": "There are no designs for this product yet.",

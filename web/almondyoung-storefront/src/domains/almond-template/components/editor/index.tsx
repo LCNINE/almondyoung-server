@@ -1,12 +1,13 @@
 "use client"
 
 import { useEffect } from "react"
+import { useTranslations } from "next-intl"
 import { listAlmondFonts } from "@/lib/api/ugc/almond-fonts"
 import {
   useAlmondEditor,
   type AlmondEditorProps,
 } from "../../hooks/use-almond-editor"
-import { Info } from "lucide-react"
+import { Info, X } from "lucide-react"
 import { Canvas } from "./canvas"
 import { EditorModeContext } from "./editor-mode"
 import { AuthDialog } from "./dialogs/auth-dialog"
@@ -26,6 +27,7 @@ import { ImagePreviews } from "../../lib/image-previews"
 
 export function AlmondTemplateEditor(props: AlmondEditorProps) {
   const editor = useAlmondEditor(props)
+  const t = useTranslations("almondEditor")
   useEffect(() => {
     listAlmondFonts()
       .then(setUploadedFonts)
@@ -34,6 +36,8 @@ export function AlmondTemplateEditor(props: AlmondEditorProps) {
   const {
     message,
     toastId,
+    toastRetry,
+    dismissMessage,
     saveDialog,
     loadDialog,
     setHelpOpen,
@@ -63,17 +67,37 @@ export function AlmondTemplateEditor(props: AlmondEditorProps) {
             </main>
           </div>
           {message && (
-            <p
+            <div
               key={toastId}
               role="status"
-              className="animate-in fade-in slide-in-from-top-2 absolute top-20 left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-2.5 rounded-xl border border-[#dcdee3] bg-white py-3 pr-5 pl-4 text-[15px] font-semibold text-[#1a1c20] shadow-[0_12px_32px_rgba(0,0,0,0.16)] duration-200"
+              className="animate-in fade-in slide-in-from-top-2 absolute top-20 left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-2.5 rounded-xl border border-[#dcdee3] bg-white py-3 pr-3 pl-4 text-[15px] font-semibold text-[#1a1c20] shadow-[0_12px_32px_rgba(0,0,0,0.16)] duration-200"
             >
               <Info
                 className="h-5 w-5 shrink-0 text-[#555d6d]"
                 strokeWidth={2.4}
               />
-              {message}
-            </p>
+              <span>{message}</span>
+              {toastRetry && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    dismissMessage()
+                    toastRetry()
+                  }}
+                  className="shrink-0 rounded-lg bg-[#20232A] px-3 py-1.5 text-[14px] font-semibold text-white"
+                >
+                  {t("toast.retry")}
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label={t("toast.close")}
+                onClick={dismissMessage}
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#555d6d] hover:bg-[#f3f4f5]"
+              >
+                <X className="h-4 w-4" strokeWidth={2.4} />
+              </button>
+            </div>
           )}
           {saveDialog && <SaveDialog editor={editor} />}
           <AuthDialog editor={editor} />

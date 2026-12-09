@@ -124,7 +124,10 @@ export function reportFailure(error: unknown, failure: string) {
 }
 
 export function useAuthRetry(
-  setMessage: (message: string) => void,
+  setMessage: (
+    message: string,
+    options?: { retry?: () => void; sticky?: boolean }
+  ) => void,
   mode: EditorMode
 ) {
   const t = useTranslations("almondEditor")
@@ -149,14 +152,23 @@ export function useAuthRetry(
     return false
   }
 
-  const runAuthed = async (task: Task, failure: string) => {
+  // 배포 뒤 탭은 다시 해도 같으므로 다시 시도 없이 남기기만 한다
+  const notifyFailure = (error: unknown, task: Task, failure: string) => {
+    const message = failureMessage(error, failure, mode, t("updatedReload"))
+    if (unstable_isUnrecognizedActionError(error))
+      return setMessage(message, { sticky: true })
+
+    setMessage(message, { retry: () => void runAuthed(task, failure) })
+  }
+
+  const runAuthed = async (task: Task, failure: string): Promise<void> => {
     try {
       if (await attempt(task)) return
       pending.current = { task, failure }
       setAuthRequired(true)
     } catch (error) {
       reportFailure(error, failure)
-      setMessage(failureMessage(error, failure, mode, t("updatedReload")))
+      notifyFailure(error, task, failure)
     }
   }
 
@@ -172,9 +184,7 @@ export function useAuthRetry(
       pending.current = null
       setAuthRequired(false)
       reportFailure(error, current.failure)
-      setMessage(
-        failureMessage(error, current.failure, mode, t("updatedReload"))
-      )
+      notifyFailure(error, current.task, current.failure)
     }
   }
 
