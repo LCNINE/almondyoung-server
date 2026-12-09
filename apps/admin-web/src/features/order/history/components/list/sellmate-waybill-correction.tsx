@@ -218,11 +218,17 @@ function CorrectionDialog({
           남겨요. 사유·담당자도 이력에 남아요.
         </NoticeLine>
       </Notice>
-      {error && (
-        <Notice tone="danger" title="정정하지 못했어요">
-          <NoticeLine>{error}</NoticeLine>
-        </Notice>
-      )}
+      {/* 저장 뒤에 나타나는 결과라 이 자리만 읽어 준다 */}
+      <div role="alert" aria-live="assertive">
+        {error && (
+          <Notice
+            tone="danger"
+            title={unsure ? '적용됐는지 확인해야 해요' : '정정하지 못했어요'}
+          >
+            <NoticeLine>{error}</NoticeLine>
+          </Notice>
+        )}
+      </div>
       <table className={LIST_FORM_TABLE}>
         <tbody>
           <tr>
