@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { DbService, TxFor } from '@app/db';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import {
   CashReceiptType,
   WalletSchema,
@@ -42,6 +43,22 @@ const CANCEL_MARKER = 'hyosungCancel';
 const REISSUE_PENDING = 'REISSUE_PENDING';
 
 type FlaggedCharge = { chargeId: string; touchedAt: string };
+
+const sweepCharge = alias(charges, 'sweep_charge');
+
+/** ledgerLegChargeId 의 SQL 판 */
+function legAuthorizeId(table: string) {
+  return `case when ${table}.operation = 'CAPTURE' and coalesce(${table}.request_payload ->> 'authorizeChargeId', '') <> '' then ${table}.request_payload ->> 'authorizeChargeId' else ${table}.id::text end`;
+}
+
+/** legChargeIds 의 SQL 판 — column 이 출금 charge 와 같은 결제분(승인과 그 확정들)에 달렸는가 */
+function inSweepLeg(column: string) {
+  const authorizeId = legAuthorizeId('sweep_charge');
+
+  return sql.raw(
+    `(${column} = sweep_charge.id or ${column}::text = ${authorizeId} or ${column} in (select k.id from charges k where k.intent_id = sweep_charge.intent_id and k.operation = 'CAPTURE' and ${legAuthorizeId('k')} = ${authorizeId}))`,
+  );
+}
 
 /**
  * 효성 응답 하나를 판정한다. 인증 오류·5xx·네트워크는 효성이 받았는지 말해 주지 않으므로 모름.
@@ -235,7 +252,7 @@ export class HyosungCashReceiptManager {
     if (!issueEnabled()) return { scanned: 0 };
 
     // 발급 못 하는 후보(전액 환불 등)가 앞을 막지 않게 id 순으로 쪽을 넘겨 기간 끝까지 본다
-    // 시간 예산에 걸리면 다음 회차가 처음부터 다시 본다 — 효성에 보낸 후보는 행이 생겨 빠지므로 앞이 줄어든다
+    // 시간 예산에 걸리면 다음 회차가 처음부터 다시 본다 — 후보는 모두 발급 대상이라 처리되면 행이 생겨 빠진다
     let scanned = 0;
     let after: string | null = null;
     while (Date.now() < deadline) {
@@ -322,6 +339,7 @@ export class HyosungCashReceiptManager {
       .from(cmsWithdrawals)
       .innerJoin(cmsMembers, eq(cmsMembers.cmsMemberId, cmsWithdrawals.cmsMemberId))
       .innerJoin(paymentIntents, eq(paymentIntents.id, cmsWithdrawals.intentId))
+      .innerJoin(sweepCharge, eq(sweepCharge.id, cmsWithdrawals.chargeId))
       .where(
         and(
           eq(cmsWithdrawals.status, 'SUCCEEDED'),
@@ -330,6 +348,9 @@ export class HyosungCashReceiptManager {
           gt(cmsWithdrawals.updatedAt, new Date(Date.now() - SWEEP_WINDOW_MS)),
           // 상태와 상관없이 이 결제에 효성 행이 하나라도 있으면 줍지 않는다(어느 charge 에 달렸든)
           sql`not exists (select 1 from ${cashReceipts} where ${cashReceipts.provider} = 'HYOSUNG_CMS' and ${cashReceipts.intentId} = ${cmsWithdrawals.intentId})`,
+          // 발급 기록이 그냥 물러나는 후보는 줍지 않는다 — 남겨 두면 매 회차 앞을 막아 시간 예산을 먹는다
+          sql`not exists (select 1 from cash_receipts r where r.status in ('PENDING', 'ISSUED') and ${inSweepLeg('r.charge_id')})`,
+          sql`${sweepCharge.amount} > coalesce((select sum(f.amount) from refunds f where f.status = 'SUCCEEDED' and ${inSweepLeg('f.charge_id')}), 0)`,
           after ? gt(cmsWithdrawals.id, after) : undefined,
         ),
       )
