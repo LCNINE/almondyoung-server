@@ -55,6 +55,7 @@ export const PII_ROUTES: readonly string[] = [
   'core POST /fulfillments',
   'core POST /sales-order-amendments',
   'core POST /sales-orders',
+  'core POST /sales-orders/search',
   'core POST /sales-orders/:id/cancel',
   'core POST /sales-orders/:id/confirm',
   'core POST /shipments/:id/plan',
@@ -195,6 +196,7 @@ export const PII_WRITE_EXEMPT: Readonly<Record<string, string>> = {
   'core POST /fulfillments': '주문에서 출고 요청을 만든다',
   'core POST /sales-order-amendments': '새 주문 변경을 접수한다',
   'core POST /sales-orders': '새 주문을 입력한다',
+  'core POST /sales-orders/search': '주문을 읽기 전용으로 검색하며 본문을 저장하지 않는다',
   'wallet POST /v1/admin/refund-requests/:id/approve': '처리 메모를 새로 남긴다',
   'wallet POST /v1/admin/refund-requests/:id/reject': '처리 메모를 새로 남긴다',
 };

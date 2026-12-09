@@ -1,8 +1,9 @@
 import { randomUUID } from 'crypto';
+import { eq } from 'drizzle-orm';
 import * as postgres from 'postgres';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
-import { makeDb, makeDbService, inRollbackTx } from '../../fulfillment/services/__support__';
+import { makeDb, makeDbService, inRollbackTx, seedPickableShipment } from '../../fulfillment/services/__support__';
 import { SalesOrdersService } from './sales-orders.service';
 import type { SalesOrderFilterDto } from '../dto/sales-order-filter.dto';
 
@@ -367,6 +368,64 @@ describeIfDb('SalesOrdersService.list — server-side filters (DB integration, r
       // 통합검색도 같은 번호를 찾아야 한다
       const unified = await listByKeyword(svc, tx, { keyword: '20260910-3900', keywordType: 'all' });
       expect(unified.data.map((d: { id: string }) => d.id)).toEqual([target]);
+    });
+  });
+
+  it('keyword: 현재 셀메이트 송장번호를 정확히 찾고 무효 번호는 제외한다', async () => {
+    await run(async (tx, svc, tag) => {
+      const activeOrder = await insertOrder(tx, { channelOrderId: `${tag}-active` });
+      const voidedOrder = await insertOrder(tx, { channelOrderId: `${tag}-voided` });
+      const activeNo = `S${randomUUID().replaceAll('-', '')}`;
+      const voidedNo = `S${randomUUID().replaceAll('-', '')}`;
+
+      await tx.insert(wmsTables.sellmateWaybills).values([
+        { salesOrderId: activeOrder, carrier: 'HANJIN', trackingNo: activeNo },
+        {
+          salesOrderId: voidedOrder,
+          carrier: 'HANJIN',
+          trackingNo: voidedNo,
+          voidedAt: new Date(),
+          voidedBy: randomUUID(),
+        },
+      ]);
+
+      const formattedNo = `${activeNo.slice(0, 5)}-${activeNo.slice(5)}`;
+      const active = await listByKeyword(svc, tx, { keyword: formattedNo, keywordType: 'trackingNo' });
+      const voided = await listByKeyword(svc, tx, { keyword: voidedNo, keywordType: 'trackingNo' });
+      const partial = await listByKeyword(svc, tx, { keyword: activeNo.slice(0, 8), keywordType: 'trackingNo' });
+
+      expect(active.data.map((order) => order.id)).toEqual([activeOrder]);
+      expect(voided.data).toEqual([]);
+      expect(partial.data).toEqual([]);
+    });
+  });
+
+  it('keyword: 현재 WMS 송장번호로 상자에 담긴 주문을 찾는다', async () => {
+    await run(async (tx, svc) => {
+      const fixture = await seedPickableShipment(tx);
+      const [linked] = await tx
+        .select({ salesOrderId: wmsTables.fulfillmentOrders.salesOrderId })
+        .from(wmsTables.shipmentLines)
+        .innerJoin(
+          wmsTables.fulfillmentOrderItems,
+          eq(wmsTables.fulfillmentOrderItems.id, wmsTables.shipmentLines.fulfillmentOrderItemId),
+        )
+        .innerJoin(
+          wmsTables.fulfillmentOrders,
+          eq(wmsTables.fulfillmentOrders.id, wmsTables.fulfillmentOrderItems.fulfillmentOrderId),
+        )
+        .where(eq(wmsTables.shipmentLines.shipmentId, fixture.shipmentId))
+        .limit(1);
+
+      const active = await listByKeyword(svc, tx, { keyword: fixture.trackingNo, keywordType: 'trackingNo' });
+      expect(active.data.map((order) => order.id)).toEqual([linked.salesOrderId]);
+
+      await tx
+        .update(wmsTables.waybills)
+        .set({ status: 'voided', voidedAt: new Date() })
+        .where(eq(wmsTables.waybills.id, fixture.waybillId));
+      const voided = await listByKeyword(svc, tx, { keyword: fixture.trackingNo, keywordType: 'trackingNo' });
+      expect(voided.data).toEqual([]);
     });
   });
 

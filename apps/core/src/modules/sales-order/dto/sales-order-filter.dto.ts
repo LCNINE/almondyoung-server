@@ -40,7 +40,7 @@ export const ORDER_TYPE_GROUPS = [
 ] as const;
 export type OrderTypeGroup = (typeof ORDER_TYPE_GROUPS)[number];
 
-export const ORDER_KEYWORD_TYPES = ['all', 'orderNo', 'receiver', 'phone', 'product'] as const;
+export const ORDER_KEYWORD_TYPES = ['all', 'orderNo', 'receiver', 'phone', 'product', 'trackingNo'] as const;
 export type OrderKeywordType = (typeof ORDER_KEYWORD_TYPES)[number];
 
 export const ORDER_LIST_SORTS = ['newest', 'oldest'] as const;

@@ -22,6 +22,7 @@ import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { NO_MANUAL_VENDOR, SalesOrderFilterDto } from '../dto/sales-order-filter.dto';
 import { extractDisplayOrderNo } from '../utils/display-order-no.util';
 import { channelOrderNoLike } from '../manual-order-input/channel-order-no-like';
+import { normalizeTrackingNo } from '../sellmate-waybill/sellmate-waybill-correction.rules';
 import { kstDayEndInclusive, kstDayStart } from '../utils/kst-date.util';
 
 export type SalesOrderListFilter = Omit<SalesOrderFilterDto, 'limit' | 'offset'>;
@@ -281,6 +282,41 @@ export function salesOrderListWhere(
       sql`${S.salesOrders.shippingAddress}->>'phone' ILIKE ${kw}`,
     )!;
     const productCond = lineExists(ilike(S.salesOrderLines.productName, kw));
+    const trackingCond = () => {
+      const trackingNumbers = [...new Set([raw, normalizeTrackingNo(raw)])];
+
+      return or(
+        exists(
+          trx
+            .select({ x: sql`1` })
+            .from(S.sellmateWaybills)
+            .where(
+              and(
+                eq(S.sellmateWaybills.salesOrderId, S.salesOrders.id),
+                inArray(S.sellmateWaybills.trackingNo, trackingNumbers),
+                isNull(S.sellmateWaybills.voidedAt),
+              ),
+            ),
+        ),
+        exists(
+          trx
+            .select({ x: sql`1` })
+            .from(S.waybills)
+            .innerJoin(S.shipments, eq(S.shipments.id, S.waybills.shipmentId))
+            .innerJoin(S.shipmentLines, eq(S.shipmentLines.shipmentId, S.shipments.id))
+            .innerJoin(S.fulfillmentOrderItems, eq(S.fulfillmentOrderItems.id, S.shipmentLines.fulfillmentOrderItemId))
+            .innerJoin(S.fulfillmentOrders, eq(S.fulfillmentOrders.id, S.fulfillmentOrderItems.fulfillmentOrderId))
+            .where(
+              and(
+                eq(S.fulfillmentOrders.salesOrderId, S.salesOrders.id),
+                inArray(S.waybills.trackingNo, trackingNumbers),
+                notInArray(S.waybills.status, ['voided', 'failed', 'abandoned']),
+                notInArray(S.shipments.status, ['canceled', 'superseded']),
+              ),
+            ),
+        ),
+      )!;
+    };
     switch (params.keywordType) {
       case 'orderNo':
         conditions.push(orderNoCond);
@@ -293,6 +329,9 @@ export function salesOrderListWhere(
         break;
       case 'product':
         conditions.push(productCond);
+        break;
+      case 'trackingNo':
+        conditions.push(trackingCond());
         break;
       case 'all':
       default:

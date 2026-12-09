@@ -106,6 +106,7 @@ const SEARCH_TYPES: Array<{ value: OrderKeywordType; label: string }> = [
   { value: 'receiver', label: '받는 분' },
   { value: 'phone', label: '연락처' },
   { value: 'product', label: '상품명' },
+  { value: 'trackingNo', label: '현재 송장번호' },
 ];
 const ORDER_DATE_FORMAT = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
@@ -182,7 +183,7 @@ export function CsOrderSearch({
   const results = useQuery({
     queryKey: ['cs', 'order-search', search, page],
     queryFn: () =>
-      orders.salesOrders.getSalesOrders({
+      orders.salesOrders.searchSalesOrders({
         keyword: search?.keyword,
         keywordType: search?.type,
         ...(search?.channel ? { channels: [search.channel] } : {}),
@@ -428,8 +429,8 @@ export function CsOrderSearch({
 
       {management && (
         <p className="mt-2 text-sm text-gray-600">
-          통합검색은 주문번호·받는 분·연락처·상품명에서 찾습니다. 송장번호와
-          주소 검색은 아직 지원하지 않습니다.
+          통합검색은 주문번호·받는 분·연락처·상품명에서 찾습니다. 송장번호는
+          현재 유효한 번호만 정확히 찾고, 주소 검색은 아직 지원하지 않습니다.
         </p>
       )}
       {shortKeywordBlocked && (

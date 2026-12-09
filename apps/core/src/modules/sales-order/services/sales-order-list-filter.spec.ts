@@ -53,3 +53,35 @@ describe('직배송 구분', () => {
     expect(query.sql).toMatch(/"status" not in \(\$1, \$2\)/);
   });
 });
+
+describe('현재 송장번호 검색 조건', () => {
+  it('셀메이트와 WMS의 유효한 송장만 정확히 비교한다', () => {
+    const db = drizzle(async () => ({ rows: [] }), { schema: wmsSchema });
+    const query = db
+      .select({ id: wmsTables.salesOrders.id })
+      .from(wmsTables.salesOrders)
+      .where(
+        salesOrderListWhere(db as unknown as DbTx, {
+          keywordType: 'trackingNo',
+          keyword: '123-456',
+        }),
+      )
+      .toSQL();
+
+    expect(query.params).toEqual([
+      '123-456',
+      '123456',
+      '123-456',
+      '123456',
+      'voided',
+      'failed',
+      'abandoned',
+      'canceled',
+      'superseded',
+    ]);
+    expect(query.sql).toContain('"sellmate_waybills"');
+    expect(query.sql).toContain('"waybills"');
+    expect(query.sql).toContain('"voided_at" is null');
+    expect(query.sql).not.toContain(' ilike ');
+  });
+});
