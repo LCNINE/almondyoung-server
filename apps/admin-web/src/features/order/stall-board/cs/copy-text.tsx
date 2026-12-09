@@ -27,7 +27,7 @@ export function CopyText(props: {
       title={`${props.what} 복사`}
       aria-label={`${props.what} ${props.value} 복사`}
       className={cn(
-        'whitespace-nowrap tabular-nums underline decoration-dotted underline-offset-2 hover:decoration-solid',
+        'cursor-pointer whitespace-nowrap tabular-nums underline-offset-2 hover:underline',
         props.className
       )}
       onClick={() => void copyToClipboard(props.value, `${props.what} 복사됨`)}

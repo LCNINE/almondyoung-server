@@ -8,7 +8,7 @@ import { orders } from '@/lib/api/domains';
 import { NO_VENDOR } from '@/features/order/input/input-links';
 import { useManualOrderVendors } from '@/lib/services/orders/order-inputs';
 import { useOrderHistoryFilter } from '../../contexts/filter.context';
-import { LIST_SMALL } from '../list/list-dialog';
+import { LIST_SMALL } from '@/components/common/list-styles';
 import { preparationText } from '../../utils/preparation-condition';
 import type { QuickDateOption, KeywordType, OrderTypeFilter, OrderHistoryFilter } from '../../contexts/filter.context';
 

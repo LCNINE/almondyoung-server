@@ -18,6 +18,10 @@ const FO_STATUS_CONFIG: Record<string, { label: string; className: string }> = {
 
 const MERGING_CONFIG = { label: '합포장 중', className: 'bg-amber-100 text-amber-700' };
 
+export function foStatusLabel(status: string): string {
+  return FO_STATUS_CONFIG[status]?.label ?? status;
+}
+
 export function FoStatusBadge({
   status,
   consolidation,

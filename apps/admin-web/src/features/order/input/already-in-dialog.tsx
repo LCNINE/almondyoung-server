@@ -1,9 +1,7 @@
 'use client';
 
-import {
-  LIST_BUTTON_PRIMARY,
-  ListDialog,
-} from '@/features/order/history/components/list/list-dialog';
+import { LIST_BUTTON_PRIMARY } from '@/components/common/list-styles';
+import { ListDialog } from '@/features/order/history/components/list/list-dialog';
 
 export function AlreadyInDialog({
   title,

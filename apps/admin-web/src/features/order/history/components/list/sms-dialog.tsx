@@ -5,7 +5,8 @@ import { toast } from 'sonner';
 import { smsGateApi } from '@/lib/api/domains/sms-gate';
 import { useSendSmsGateMessage } from '@/lib/services/sms-gate';
 import type { WorkRow } from '../../utils/work-rows';
-import { LIST_BUTTON, LIST_BUTTON_PRIMARY, ListDialog } from './list-dialog';
+import { LIST_BUTTON, LIST_BUTTON_PRIMARY } from '@/components/common/list-styles';
+import { ListDialog } from './list-dialog';
 
 /** 고른 주문의 회원에게 안내 문자를 보낸다 */
 export function SmsDialog({

@@ -18,8 +18,8 @@ import {
   LIST_INPUT,
   LIST_SMALL,
   LIST_TABLE,
-  ListDialog,
-} from './list-dialog';
+} from '@/components/common/list-styles';
+import { ListDialog } from './list-dialog';
 
 const DAY = 'YYYY-MM-DD';
 

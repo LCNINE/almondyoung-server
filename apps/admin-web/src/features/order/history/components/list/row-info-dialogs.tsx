@@ -20,9 +20,8 @@ import {
   LIST_INPUT,
   LIST_SMALL,
   LIST_TABLE,
-  ListDialog,
-  SectionTitle,
-} from './list-dialog';
+} from '@/components/common/list-styles';
+import { ListDialog, SectionTitle } from './list-dialog';
 
 const SOURCE_LABEL = (source: string | null) => {
   if (source === 'operator') {
@@ -333,8 +332,15 @@ const HANJIN_TRACKING =
 export function carrierTrackingUrl(row: WorkRow): string | null {
   const waybill = row.box?.waybill;
 
-  return waybill?.trackingNo && waybill.carrier === 'HANJIN'
-    ? `${HANJIN_TRACKING}${encodeURIComponent(waybill.trackingNo)}`
+  return waybill ? trackingUrlOf(waybill.carrier, waybill.trackingNo) : null;
+}
+
+export function trackingUrlOf(
+  carrier: string,
+  trackingNo: string | null | undefined
+): string | null {
+  return trackingNo && carrier === 'HANJIN'
+    ? `${HANJIN_TRACKING}${encodeURIComponent(trackingNo)}`
     : null;
 }
 

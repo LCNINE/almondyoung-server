@@ -9,8 +9,8 @@ import {
   LIST_BUTTON_PRIMARY,
   LIST_FORM_TABLE,
   LIST_INPUT,
-  ListDialog,
-} from '@/features/order/history/components/list/list-dialog';
+} from '@/components/common/list-styles';
+import { ListDialog } from '@/features/order/history/components/list/list-dialog';
 import type {
   ManualOrderVendor,
   ManualOrderVendorInput,

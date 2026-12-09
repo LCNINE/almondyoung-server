@@ -15,10 +15,8 @@ import {
   LIST_BUTTON_PRIMARY,
   LIST_FORM_TABLE,
   LIST_INPUT,
-  ListDialog,
-  Notice,
-  NoticeLine,
-} from './list-dialog';
+} from '@/components/common/list-styles';
+import { ListDialog, Notice, NoticeLine } from './list-dialog';
 
 /** 무통장 주문의 환불 계좌 입력 */
 export function BankRefundDialog({

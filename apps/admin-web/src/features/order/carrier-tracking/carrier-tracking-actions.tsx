@@ -1,5 +1,6 @@
 'use client';
 
+import type { ComponentProps } from 'react';
 import { toast } from 'sonner';
 import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
@@ -15,9 +16,11 @@ import { recheckResult } from './carrier-tracking-copy';
 export function CarrierTrackingActions({
   item,
   onConfirm,
+  buttonClassName,
 }: {
   item: CarrierTrackingItem;
   onConfirm: (item: CarrierTrackingItem) => void;
+  buttonClassName?: string;
 }) {
   const recheck = useRecheckCarrierTracking();
 
@@ -38,28 +41,32 @@ export function CarrierTrackingActions({
   return (
     <>
       <Can run={useRecheckCarrierTracking}>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
+        <ActionButton
+          className={buttonClassName}
           disabled={recheck.isPending}
           onClick={() => void run()}
         >
           {recheck.isPending ? '조회 중…' : '지금 다시 조회'}
-        </Button>
+        </ActionButton>
       </Can>
       {item.kind !== null && (
         <Can run={useConfirmCarrierTracking}>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
+          <ActionButton
+            className={buttonClassName}
             onClick={() => onConfirm(item)}
           >
             확인 기록
-          </Button>
+          </ActionButton>
         </Can>
       )}
     </>
   );
+}
+
+function ActionButton({ className, ...props }: ComponentProps<'button'>) {
+  if (className) {
+    return <button type="button" className={className} {...props} />;
+  }
+
+  return <Button type="button" size="sm" variant="outline" {...props} />;
 }

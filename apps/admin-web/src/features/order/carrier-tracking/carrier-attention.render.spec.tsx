@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { CustomError } from '@/lib/api/customError';
 import type {
   CarrierTrackingAttention,
+  CarrierTrackingBox,
   CarrierTrackingItem,
   ConfirmCarrierTrackingRequest,
 } from '@/lib/api/domains/orders/carrier-tracking.client';
@@ -40,6 +41,10 @@ jest.mock('@/lib/api/domains/orders/carrier-tracking.client', () => ({
     confirm: (id: string, data: ConfirmCarrierTrackingRequest, key: string) =>
       mockConfirm(id, data, key),
   },
+}));
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn() }),
 }));
 
 jest.mock('@/hooks/use-permission', () => ({
@@ -103,13 +108,13 @@ const confirmation = {
   createdAt: '2026-11-24T05:59:00.000Z',
 };
 const attention = (
-  items: CarrierTrackingItem[],
+  items: (CarrierTrackingItem & { box?: CarrierTrackingBox | null })[],
   over: Partial<CarrierTrackingAttention> = {}
 ): CarrierTrackingAttention => ({
   attention: items.filter((row) => row.raised).length,
   waiting: items.filter((row) => !row.raised).length,
   polling: { failing: false, lastAnsweredAt: null },
-  items,
+  items: items.map((row) => ({ box: null, ...row })),
   ...over,
 });
 // 관리자 API 클라이언트가 4xx 를 바꿔 던지는 모양
@@ -166,9 +171,7 @@ describe('출고 준비 맨 위 한 줄', () => {
   it('수와 정체 보드 추적으로 가는 링크를 보인다', async () => {
     mockSummary.mockResolvedValue(summary(3));
     show(<CarrierAttentionLine />);
-    expect(
-      await screen.findByText(/택배사 확인 필요 송장 3장/)
-    ).toBeTruthy();
+    expect(await screen.findByText(/택배사 확인 필요 송장 3장/)).toBeTruthy();
     expect(
       screen.getByRole('link', { name: '확인하러 가기' }).getAttribute('href')
     ).toBe('/order/stall-board?stage=track');
@@ -177,9 +180,7 @@ describe('출고 준비 맨 위 한 줄', () => {
   it('확인할 송장이 0장이어도 자동 조회가 안 되면 알린다', async () => {
     mockSummary.mockResolvedValue(summary(0, true));
     show(<CarrierAttentionLine />);
-    expect(
-      await screen.findByText('택배사 자동 조회 실패')
-    ).toBeTruthy();
+    expect(await screen.findByText('택배사 자동 조회 실패')).toBeTruthy();
   });
 
   it('불러오지 못하면 0장처럼 숨기지 않는다', async () => {
@@ -215,7 +216,7 @@ describe('정체 보드 추적의 택배사 확인', () => {
     );
     expect(row.getByText(/출고 후 .*집하 기록 없음/)).toBeTruthy();
     expect(row.getByText(/10분 전 확인/)).toBeTruthy();
-    expect(row.getByText('집하 기록 없음 1건')).toBeTruthy();
+    expect(row.getByText('집하 기록 없음')).toBeTruthy();
     expect(row.getByText(/물류 관리자에게/)).toBeTruthy();
     expect(
       row.getByRole('link', { name: '상자 상세' }).getAttribute('href')
@@ -223,6 +224,34 @@ describe('정체 보드 추적의 택배사 확인', () => {
     expect(row.getByRole('link', { name: '#7' }).getAttribute('href')).toBe(
       '/order/history?orderNo=order_7'
     );
+  });
+
+  it('주문일자·판매처·상품/옵션·주문자/수령자·배송추적을 보인다', async () => {
+    mockAttention.mockResolvedValue(
+      attention([
+        {
+          ...item(),
+          box: {
+            orderDate: '2026-11-21T16:30:00.000Z',
+            salesChannel: 'naver',
+            ordererName: null,
+            recipientName: '김*수',
+            products: [{ name: '속눈썹 펌제', option: '1제', quantity: 2 }],
+          },
+        },
+      ])
+    );
+    show(<CarrierAttentionPanel now={NOW} standalone />);
+    const row = within(
+      await screen.findByRole('group', { name: '택배사 확인이 필요한 송장' })
+    );
+    expect(row.getByText('2026-11-22')).toBeTruthy();
+    expect(row.getByText('N 스토어')).toBeTruthy();
+    expect(row.getByText(/속눈썹 펌제 \(2개\)/)).toBeTruthy();
+    expect(row.getByText('1제')).toBeTruthy();
+    expect(row.getByText('미입력')).toBeTruthy();
+    expect(row.getByText(/김\*수/)).toBeTruthy();
+    expect(row.getByRole('button', { name: '배송추적' })).toBeTruthy();
   });
 
   it('주문내역을 열 수 없는 사람에게는 주문번호를 링크로 보이지 않는다', async () => {
@@ -259,6 +288,27 @@ describe('정체 보드 추적의 택배사 확인', () => {
       )
     );
     expect(screen.queryByText(/출고 후 .*집하 기록 없음/)).toBeNull();
+  });
+
+  it('선택 다시 조회에서 택배사가 답하지 않으면 실패로 센다', async () => {
+    mockAttention.mockResolvedValue(attention([item()]));
+    mockRecheck.mockResolvedValue({
+      items: [item({ lastOutcome: 'unknown' })],
+    });
+    show(<CarrierAttentionPanel now={NOW} />);
+    const list = within(
+      await screen.findByRole('group', { name: '택배사 확인이 필요한 송장' })
+    );
+    await userEvent.click(list.getByRole('checkbox', { name: '행 선택' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: '선택된 항목 다시 조회' })
+    );
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        '1건 중 1건을 다시 조회하지 못했습니다.'
+      )
+    );
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it('확인 기록은 본 상태를 함께 보낸다. 빈 메모는 보내지 않는다', async () => {

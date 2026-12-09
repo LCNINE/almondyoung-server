@@ -7,6 +7,8 @@ import {
   LIST_INPUT,
   LIST_SMALL,
   LIST_TABLE,
+} from '@/components/common/list-styles';
+import {
   ListDialog,
   Notice,
   NoticeLine,

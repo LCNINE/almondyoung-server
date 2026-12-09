@@ -10,7 +10,8 @@ import { RefundConfirmCell } from '@/features/payments/components/refund-table/c
 import { useConfirmRefund, useExecuteBankRefund } from '@/lib/services/wallet';
 import type { RefundDto } from '@/lib/types/dto/wallet';
 import { BankRefundDialog } from '../list/bank-refund-dialog';
-import { ActionLine, LIST_ACTION } from '../list/list-dialog';
+import { LIST_ACTION } from '@/components/common/list-styles';
+import { ActionLine } from '../list/list-dialog';
 
 export function OrderBankRefundCard({ refund }: { refund: RefundDto }) {
   const [open, setOpen] = useState(false);

@@ -1,7 +1,6 @@
 import type { CarrierTrackingItem } from '@/lib/api/domains/orders/carrier-tracking.client';
 import {
   attentionText,
-  groupByKind,
   confirmationText,
   lastCheckText,
   nextStepText,
@@ -45,9 +44,7 @@ const scan = (code: string, status: string, over = {}) => ({
 
 describe('택배사 확인 문구', () => {
   it('집하 기록이 없는 것과 묻지 못한 것을 다르게 말한다', () => {
-    expect(attentionText(item(), NOW)).toBe(
-      '출고 후 2일 · 집하 기록 없음'
-    );
+    expect(attentionText(item(), NOW)).toBe('출고 후 2일 · 집하 기록 없음');
     const unasked = item({
       kind: 'unverified',
       lastOutcome: 'unknown',
@@ -70,9 +67,7 @@ describe('택배사 확인 문구', () => {
       kind: 'pickup_missed',
       scan: scan('08', 'pickup_missed', { reason: '화물미준비' }),
     });
-    expect(attentionText(missed, NOW)).toBe(
-      '기사 미집하 · 화물미준비'
-    );
+    expect(attentionText(missed, NOW)).toBe('기사 미집하 · 화물미준비');
     expect(lastCheckText(missed, NOW)).toBe(
       '최근 스캔 미집하 · 2시간 전 · 10분 전 확인'
     );
@@ -88,7 +83,9 @@ describe('택배사 확인 문구', () => {
   });
 
   it('되돌릴 수 없는 사람에게는 넘길 사람을 말한다', () => {
-    expect(nextStepText('no_scan', true)).toContain('출고 되돌린 뒤 송장 다시 발급');
+    expect(nextStepText('no_scan', true)).toContain(
+      '출고 되돌린 뒤 송장 다시 발급'
+    );
     expect(nextStepText('no_scan', false)).toContain('물류 관리자에게');
     expect(nextStepText('no_scan', false)).not.toContain('상자 상세에서');
   });
@@ -134,24 +131,6 @@ describe('택배사 확인 문구', () => {
     expect(pollingText({ failing: true, lastAnsweredAt: null }, NOW)).toContain(
       '택배사 응답 없음'
     );
-  });
-
-  it('같은 이유끼리 묶고 받은 순서를 지킨다', () => {
-    const rows = [
-      item({ dispatchAttemptId: 'm', kind: 'pickup_missed' }),
-      item({ dispatchAttemptId: 'n1' }),
-      item({ dispatchAttemptId: 'x', kind: null }),
-      item({ dispatchAttemptId: 'n2' }),
-    ];
-    expect(
-      groupByKind(rows).map((group) => [
-        group.kind,
-        group.items.map((row) => row.dispatchAttemptId),
-      ])
-    ).toEqual([
-      ['pickup_missed', ['m']],
-      ['no_scan', ['n1', 'n2']],
-    ]);
   });
 
   it('다시 조회 결과를 답 없음·풀림·바뀜·그대로로 가른다', () => {

@@ -25,7 +25,8 @@ import { bankRefundsForRow } from '../../hooks/use-order-bank-refunds';
 import { MANUAL_REASON_LABELS } from '../modals/cancel-order-modal';
 import type { WorkRow } from '../../utils/work-rows';
 import { OrderBankRefundCard } from '../table/order-bank-refund-card';
-import { ActionLine, LIST_FORM_TABLE } from './list-dialog';
+import { LIST_FORM_TABLE } from '@/components/common/list-styles';
+import { ActionLine } from './list-dialog';
 
 const REFUND_TEXT: Record<string, string> = {
   succeeded: '환불이 끝났습니다.',

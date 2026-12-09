@@ -2,8 +2,12 @@
 
 import { toast } from 'sonner';
 import { Can } from '@/components/auth/can';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import {
+  CS_TITLE,
+  LIST_INPUT,
+  LIST_SMALL,
+  LIST_SMALL_PRIMARY,
+} from '@/components/common/list-styles';
 import {
   CONTACT_OUTCOMES,
   followUpText,
@@ -78,10 +82,10 @@ export function ContactLog(props: {
   };
 
   return (
-    <section aria-label="연락 기록" className="flex flex-col gap-2">
-      <h3 className="text-sm font-semibold">연락 기록</h3>
+    <section aria-label="연락 기록" className="flex flex-col gap-1.5">
+      <h3 className={CS_TITLE}>연락 기록</h3>
       <Can run={useCreateOrderContact}>
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1 border-y border-[#dbdbdb] bg-[#f8f8f8] px-2 py-1.5">
           {CONTACT_OUTCOMES.map((o) => (
             <button
               key={o.key}
@@ -90,29 +94,30 @@ export function ContactLog(props: {
               disabled={create.isPending}
               onClick={() => onDraft(edit(draft, { outcome: o.key }))}
               className={cn(
-                'rounded-md border px-2.5 py-1 text-[13px] hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
+                LIST_SMALL,
+                'focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
                 draft.outcome === o.key &&
-                  'border-foreground bg-foreground text-background hover:bg-foreground'
+                  'border-[#025497] bg-[#e9f2fc] font-bold text-[#025497] hover:bg-[#e9f2fc]'
               )}
             >
               {o.label}
             </button>
           ))}
-          <Input
+          <input
             aria-label="연락 내용"
-            className="h-8 min-w-48 flex-1 text-sm"
+            className={cn(LIST_INPUT, 'ml-1 h-[25px] min-w-48 flex-1')}
             placeholder="예: 먼저 받겠다고 함"
             maxLength={1000}
             value={draft.body}
             disabled={create.isPending}
             onChange={(e) => onDraft(edit(draft, { body: e.target.value }))}
           />
-          <label className="flex items-center gap-1 text-xs text-muted-foreground">
+          <label className="ml-1 flex items-center gap-1 text-[12px] text-[#666]">
             다시 연락
-            <Input
+            <input
               type="date"
               aria-label="다시 연락할 날"
-              className="h-8 w-36 text-sm"
+              className={cn(LIST_INPUT, 'h-[25px] w-36 px-1.5')}
               min={today}
               value={draft.followUpOn}
               disabled={create.isPending}
@@ -121,14 +126,14 @@ export function ContactLog(props: {
               }
             />
           </label>
-          <Button
-            size="sm"
-            className="h-8"
+          <button
+            type="button"
+            className={cn(LIST_SMALL_PRIMARY, 'ml-1')}
             disabled={create.isPending || !draft.outcome}
             onClick={save}
           >
             {create.isPending ? '저장 중…' : '남기기'}
-          </Button>
+          </button>
         </div>
       </Can>
       {contacts.data === undefined ? (
@@ -138,7 +143,7 @@ export function ContactLog(props: {
             onRetry={() => void contacts.refetch()}
           />
         ) : (
-          <p className="text-xs text-muted-foreground">불러오는 중…</p>
+          <p className="text-[12px] text-[#666]">불러오는 중…</p>
         )
       ) : (
         <>
@@ -149,13 +154,13 @@ export function ContactLog(props: {
             />
           )}
           {contacts.data.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-[12px] text-[#666]">
               아직 연락 기록이 없습니다.
             </p>
           ) : (
             <ul
               aria-label="연락 기록 목록"
-              className="max-h-40 space-y-1 overflow-y-auto text-[13px]"
+              className="max-h-40 space-y-0.5 overflow-y-auto text-[12px]"
             >
               {contacts.data.map((c, i) => {
                 // 다시 연락할 날은 가장 최근 기록의 것만 살아 있다
@@ -163,13 +168,11 @@ export function ContactLog(props: {
                   i === 0 ? followUpText(c.followUpOn, today) : null;
                 return (
                   <li key={c.id} className="flex flex-wrap gap-x-2">
-                    <span className="tabular-nums text-muted-foreground">
+                    <span className="tabular-nums text-[#666]">
                       {timeText(c.at)}
                     </span>
                     {names(c.authorId) && <span>{names(c.authorId)}</span>}
-                    <span className="font-medium">
-                      {outcomeLabel(c.outcome)}
-                    </span>
+                    <span className="font-bold">{outcomeLabel(c.outcome)}</span>
                     {c.body && <span className="break-all">{c.body}</span>}
                     {follow && (
                       <span
@@ -193,17 +196,14 @@ export function ContactLog(props: {
 
 export function RetryLine(props: { text: string; onRetry: () => void }) {
   return (
-    <div role="alert" className="flex items-center gap-2 text-xs text-red-600">
+    <div
+      role="alert"
+      className="flex items-center gap-2 text-[12px] text-red-600"
+    >
       <span>{props.text}</span>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="h-7 px-2 text-xs"
-        onClick={props.onRetry}
-      >
+      <button type="button" className={LIST_SMALL} onClick={props.onRetry}>
         다시 시도
-      </Button>
+      </button>
     </div>
   );
 }

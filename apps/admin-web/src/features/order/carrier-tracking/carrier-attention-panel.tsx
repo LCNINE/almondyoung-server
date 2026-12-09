@@ -2,10 +2,29 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { CanOpen } from '@/components/auth/can';
 import { useCan } from '@/hooks/use-permission';
-import type { CarrierTrackingItem } from '@/lib/api/domains/orders/carrier-tracking.client';
-import { useCarrierTrackingAttention } from '@/lib/services/orders/carrier-tracking';
+import { CornerDownRight, Truck } from 'lucide-react';
+import { toast } from 'sonner';
+import { Can, CanOpen } from '@/components/auth/can';
+import type {
+  CarrierTrackingAttentionItem,
+  CarrierTrackingItem,
+} from '@/lib/api/domains/orders/carrier-tracking.client';
+import {
+  useCarrierTrackingAttention,
+  useRecheckCarrierTracking,
+} from '@/lib/services/orders/carrier-tracking';
+import {
+  MergedDataTable,
+  type MergedTableColumn,
+} from '@/components/common/merged-data-table';
+import { ChannelCell } from '@/components/common/channel-cell';
+import {
+  LIST_BUTTON,
+  LIST_LINK,
+  LIST_MINI,
+} from '@/components/common/list-styles';
+import { trackingUrlOf } from '@/features/order/history/components/list/row-info-dialogs';
 import { carrierLabel } from '@/features/order/fulfillments/detail/fulfillment-labels';
 import { useOperatorNames } from '@/features/order/fulfillments/detail/operation-operator';
 import { cn } from '@/lib/utils/ui';
@@ -15,11 +34,11 @@ import { CarrierTrackingActions } from './carrier-tracking-actions';
 import {
   ATTENTION_TITLE,
   attentionText,
-  groupByKind,
   confirmationText,
   lastCheckText,
   nextStepText,
   pollingText,
+  recheckResult,
 } from './carrier-tracking-copy';
 
 type ActorName = (id: string | null | undefined) => string;
@@ -152,7 +171,7 @@ function AttentionBody({
           )}
         </div>
       )}
-      {pollingNotice && (standalone || attention === 0) && (
+      {pollingNotice && attention === 0 && (
         <p role="alert" className="break-keep text-xs text-red-600">
           {pollingNotice}
         </p>
@@ -161,6 +180,7 @@ function AttentionBody({
         <ItemList
           label="택배사 확인이 필요한 송장"
           items={raised}
+          notice={standalone ? (pollingNotice ?? undefined) : undefined}
           now={now}
           canRecall={canRecall}
           actorName={actorName}
@@ -192,140 +212,299 @@ function AttentionBody({
   );
 }
 
-const COLUMNS = ['송장번호', '주문번호', '상태', '마지막 확인', '기능'];
+type Row = {
+  key: string;
+  seq: number;
+  item: CarrierTrackingAttentionItem;
+};
 
-const CELL =
-  'border-r border-[#e6e8ec] px-2.5 py-2 align-middle last:border-r-0 max-md:border-r-0 max-md:p-0';
-const LABELED =
-  'max-md:flex max-md:justify-between max-md:gap-3 max-md:text-right max-md:before:shrink-0 max-md:before:text-muted-foreground max-md:before:content-[attr(data-l)]';
-const LINK =
-  'inline-flex items-center whitespace-nowrap text-primary underline underline-offset-2 max-md:min-h-10';
+function orderDateText(iso: string): string {
+  return new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
+}
+
+function openTracking(url: string) {
+  window.open(url, 'popup_trace', 'width=800,height=800,scrollbars=yes');
+}
+
+function columnsOf({
+  now,
+  canRecall,
+  actorName,
+  onConfirm,
+}: {
+  now: Date;
+  canRecall: boolean;
+  actorName: ActorName;
+  onConfirm: (item: CarrierTrackingItem) => void;
+}): MergedTableColumn<Row>[] {
+  return [
+    {
+      key: 'orderDate',
+      label: '주문일자',
+      width: '84px',
+      render: (_, { item }) => (
+        <span className="whitespace-nowrap">
+          {item.box ? orderDateText(item.box.orderDate) : '-'}
+        </span>
+      ),
+    },
+    {
+      key: 'channel',
+      label: '판매처',
+      width: '78px',
+      render: (_, { item }) =>
+        item.box ? <ChannelCell channel={item.box.salesChannel} /> : '-',
+    },
+    {
+      key: 'orderNo',
+      label: '주문번호',
+      width: '114px',
+      render: (_, { item }) =>
+        item.orders.map((order) => (
+          <CanOpen
+            key={order.salesOrderId}
+            screen="/order/history"
+            fallback={
+              <span className="block" title={order.orderNo}>
+                #{readableOrderNo(order.orderNo)}
+              </span>
+            }
+          >
+            <Link
+              href={`/order/history?orderNo=${encodeURIComponent(order.channelOrderId)}`}
+              title={order.orderNo}
+              className={cn(LIST_LINK, 'block')}
+            >
+              #{readableOrderNo(order.orderNo)}
+            </Link>
+          </CanOpen>
+        )),
+    },
+    {
+      key: 'products',
+      label: '상품',
+      align: 'left',
+      render: (_, { item }) =>
+        item.box?.products.map((product, i) => (
+          <span key={i} className="block">
+            {product.name}
+            {product.quantity > 1 && ` (${product.quantity}개)`}
+            <span className="flex items-center gap-0.5 text-[#008000]">
+              <CornerDownRight className="size-3 text-[#025497]" />
+              {product.option}
+            </span>
+          </span>
+        )),
+    },
+    {
+      key: 'people',
+      label: '주문자 / 수령자',
+      width: '112px',
+      render: (_, { item }) =>
+        item.box ? (
+          <>
+            {item.box.ordererName || (
+              <span className="text-[#aaa]">미입력</span>
+            )}
+            /{item.box.recipientName || '-'}
+          </>
+        ) : (
+          '-'
+        ),
+    },
+    {
+      key: 'tracking',
+      label: '배송추적',
+      width: '130px',
+      render: (_, { item }) => {
+        const url = trackingUrlOf(item.carrier, item.trackingNo);
+
+        return (
+          <>
+            <div>{carrierLabel(item.carrier)}</div>
+            <div className="whitespace-nowrap tabular-nums">
+              [{item.trackingNo}]
+            </div>
+            {url && (
+              <button
+                type="button"
+                className={cn(LIST_LINK, 'inline-flex items-center gap-1')}
+                onClick={() => openTracking(url)}
+              >
+                <Truck className="size-4" />
+                배송추적
+              </button>
+            )}
+          </>
+        );
+      },
+    },
+    {
+      key: 'status',
+      label: '상태',
+      width: '220px',
+      align: 'left',
+      render: (_, { item }) => (
+        <>
+          {item.kind && <b className="block">{ATTENTION_TITLE[item.kind]}</b>}
+          <span className="block">{attentionText(item, now)}</span>
+          {item.kind && (
+            <span className="block text-[12px] text-[#777]">
+              {nextStepText(item.kind, canRecall)}
+            </span>
+          )}
+          {item.confirmations[0] && (
+            <span className="block text-[12px] text-[#777]">
+              앞선 확인:{' '}
+              {confirmationText(
+                item.confirmations[0],
+                actorName(item.confirmations[0].actorId)
+              )}
+            </span>
+          )}
+          <span className="block text-[12px] text-[#999]">
+            {lastCheckText(item, now)}
+          </span>
+        </>
+      ),
+    },
+    {
+      key: '_actions',
+      label: '기능',
+      width: '106px',
+      render: (_, { item }) => (
+        <div className="flex flex-col gap-[3px]">
+          <CarrierTrackingActions
+            item={item}
+            onConfirm={onConfirm}
+            buttonClassName={LIST_MINI}
+          />
+          <Link
+            href={`/order/fulfillments?shipmentId=${encodeURIComponent(item.shipmentId)}`}
+            className={cn(LIST_MINI, 'grid place-items-center')}
+          >
+            상자 상세
+          </Link>
+        </div>
+      ),
+    },
+  ];
+}
 
 function ItemList({
   label,
   items,
+  notice,
   now,
   canRecall,
   actorName,
   onConfirm,
 }: {
   label: string;
-  items: CarrierTrackingItem[];
+  items: CarrierTrackingAttentionItem[];
+  notice?: string;
   now: Date;
   canRecall: boolean;
   actorName: ActorName;
   onConfirm: (item: CarrierTrackingItem) => void;
 }) {
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [running, setRunning] = useState(false);
+  const recheck = useRecheckCarrierTracking();
+  const ids = items.map((item) => item.dispatchAttemptId);
+  const chosen = ids.filter((id) => picked.has(id));
+  const rows: Row[] = items.map((item, index) => ({
+    key: item.dispatchAttemptId,
+    seq: items.length - index,
+    item,
+  }));
+
+  const recheckPicked = async () => {
+    const targets = chosen;
+    setRunning(true);
+    let failed = 0;
+
+    for (const id of targets) {
+      const before = items.find((row) => row.dispatchAttemptId === id);
+
+      try {
+        const { items: after } = await recheck.mutateAsync(id);
+        const result = before
+          ? recheckResult(
+              before,
+              after.find((row) => row.dispatchAttemptId === id),
+              new Date()
+            )
+          : null;
+
+        if (!result || result.tone === 'error') {
+          failed += 1;
+        }
+      } catch {
+        failed += 1;
+      }
+    }
+
+    setPicked(
+      (current) => new Set([...current].filter((id) => !targets.includes(id)))
+    );
+    setRunning(false);
+
+    if (failed > 0) {
+      toast.error(
+        `${targets.length}건 중 ${failed}건을 다시 조회하지 못했습니다.`
+      );
+    } else {
+      toast.success(`${targets.length}건을 다시 조회했습니다.`);
+    }
+  };
+
   return (
-    <div role="group" aria-label={label} className="space-y-4 pt-1">
-      {groupByKind(items).map((group) => (
-        <section key={group.kind} className="space-y-1.5">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-            <h4 className="text-[13px] font-bold">
-              {ATTENTION_TITLE[group.kind]} {group.items.length}건
-            </h4>
-            <p className="break-keep text-xs text-muted-foreground">
-              {nextStepText(group.kind, canRecall)}
-            </p>
-          </div>
-          <table
-            aria-label={ATTENTION_TITLE[group.kind]}
-            className="w-full border-collapse border-t-2 border-t-primary text-[13px] max-md:block"
+    <div role="group" aria-label={label} className="pt-1">
+      <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[13px]">
+        <div className="flex h-8 border border-[#ccc] leading-[30px]">
+          <span className="border-r border-[#ccc] bg-[#eee] px-3">총</span>
+          <span className="border-r border-[#ccc] px-3">
+            {items.length.toLocaleString()}건
+          </span>
+          <span className="bg-[#eee] px-3">선택 {chosen.length}건</span>
+        </div>
+        <Can run={useRecheckCarrierTracking}>
+          <button
+            type="button"
+            disabled={chosen.length === 0 || running}
+            onClick={() => void recheckPicked()}
+            className={LIST_BUTTON}
           >
-            <thead className="max-md:sr-only">
-              <tr className="border-b">
-                {COLUMNS.map((column) => (
-                  <th
-                    key={column}
-                    className="h-9 border-r border-[#dfe2e7] bg-[#f5f6f8] px-2 text-center font-semibold whitespace-nowrap last:border-r-0"
-                  >
-                    {column}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="max-md:block">
-              {group.items.map((item) => (
-                <tr
-                  key={item.dispatchAttemptId}
-                  className="border-b hover:bg-muted/50 max-md:grid max-md:gap-1.5 max-md:px-3.5 max-md:py-3"
-                >
-                  <td data-l="송장번호" className={cn(CELL, LABELED)}>
-                    <span className="block max-w-[180px] max-md:max-w-none">
-                      <span className="block text-[11px] text-muted-foreground">
-                        {carrierLabel(item.carrier)}
-                      </span>
-                      <span
-                        title={item.trackingNo}
-                        className="block truncate font-semibold tabular-nums"
-                      >
-                        {item.trackingNo}
-                      </span>
-                    </span>
-                  </td>
-                  <td data-l="주문번호" className={cn(CELL, LABELED)}>
-                    <span className="flex flex-col items-start max-md:items-end">
-                      {item.orders.map((order) => (
-                        <CanOpen
-                          key={order.salesOrderId}
-                          screen="/order/history"
-                          fallback={
-                            <span title={order.orderNo}>
-                              #{readableOrderNo(order.orderNo)}
-                            </span>
-                          }
-                        >
-                          <Link
-                            href={`/order/history?orderNo=${encodeURIComponent(order.channelOrderId)}`}
-                            title={order.orderNo}
-                            className={LINK}
-                          >
-                            #{readableOrderNo(order.orderNo)}
-                          </Link>
-                        </CanOpen>
-                      ))}
-                    </span>
-                  </td>
-                  <td data-l="상태" className={cn(CELL, LABELED)}>
-                    <span className="block break-keep max-md:text-right">
-                      <span className="block">{attentionText(item, now)}</span>
-                      {item.confirmations[0] && (
-                        <span className="mt-0.5 block break-words text-xs text-muted-foreground">
-                          앞선 확인:{' '}
-                          {confirmationText(
-                            item.confirmations[0],
-                            actorName(item.confirmations[0].actorId)
-                          )}
-                        </span>
-                      )}
-                    </span>
-                  </td>
-                  <td
-                    data-l="마지막 확인"
-                    className={cn(CELL, LABELED, 'break-keep text-xs')}
-                  >
-                    {lastCheckText(item, now)}
-                  </td>
-                  <td data-l="기능" className={cn(CELL, LABELED)}>
-                    <span className="flex flex-wrap items-center justify-center gap-1.5 max-md:justify-end">
-                      <CarrierTrackingActions
-                        item={item}
-                        onConfirm={onConfirm}
-                      />
-                      <Link
-                        href={`/order/fulfillments?shipmentId=${encodeURIComponent(item.shipmentId)}`}
-                        className="inline-flex h-8 items-center whitespace-nowrap rounded-md border bg-background px-3 text-xs font-medium hover:bg-accent"
-                      >
-                        상자 상세
-                      </Link>
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      ))}
+            {running ? '조회 중…' : '선택된 항목 다시 조회'}
+          </button>
+        </Can>
+        {notice && (
+          <p
+            role="alert"
+            className="ml-auto break-keep text-right text-xs text-red-600"
+          >
+            {notice}
+          </p>
+        )}
+      </div>
+      <MergedDataTable<Row>
+        data={rows}
+        columns={columnsOf({ now, canRecall, actorName, onConfirm })}
+        rowKey="key"
+        groupKey="key"
+        selectable
+        selectedRowKeys={new Set(chosen)}
+        onSelectedRowKeysChange={(keys) => {
+          if (!running) {
+            setPicked(keys);
+          }
+        }}
+        isRowSelectable={() => !running}
+        renderUnderCheckbox={(row) => <div className="mt-0.5">{row.seq}</div>}
+        className="p-0"
+        getRowClassName={(_, index) => cn(index % 2 === 1 && 'bg-[#ecf5ff]')}
+      />
     </div>
   );
 }

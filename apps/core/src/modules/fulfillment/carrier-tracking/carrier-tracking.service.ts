@@ -6,6 +6,7 @@ import { ConsignmentWaybillPageDto, ConsignmentWaybillQueryDto } from './dto/con
 import type { TrackingConfirmationFacts } from './carrier-tracking.judge';
 import {
   CarrierTrackingAttentionDto,
+  CarrierTrackingAttentionItemDto,
   CarrierTrackingConfirmResultDto,
   CarrierTrackingItemDto,
   CarrierTrackingPollingDto,
@@ -53,7 +54,7 @@ export class CarrierTrackingService {
       attention: raised.length,
       waiting: waiting.length,
       polling: toPolling(rows, now),
-      items: await this.toItems([...raised, ...waiting].slice(0, ITEM_LIMIT)),
+      items: await this.withBoxes(await this.toItems([...raised, ...waiting].slice(0, ITEM_LIMIT))),
     };
   }
 
@@ -72,6 +73,16 @@ export class CarrierTrackingService {
     actorId: string,
   ): Promise<CarrierTrackingConfirmResultDto> {
     return this.manager.confirm(dispatchAttemptId, dto, idempotencyKey, actorId);
+  }
+
+  private async withBoxes(items: CarrierTrackingItemDto[]): Promise<CarrierTrackingAttentionItemDto[]> {
+    const boxes = await this.reader.boxesOf([...new Set(items.map((item) => item.shipmentId))]);
+
+    return items.map((item) => {
+      const box = boxes.get(item.shipmentId);
+
+      return { ...item, box: box ? { ...box, orderDate: box.orderDate.toISOString() } : null };
+    });
   }
 
   private async toItems(rows: TrackedAttempt[]): Promise<CarrierTrackingItemDto[]> {

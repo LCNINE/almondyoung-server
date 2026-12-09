@@ -58,9 +58,21 @@ export interface CarrierTrackingSummary {
   polling: { lastAnsweredAt: string | null; failing: boolean };
 }
 
+export interface CarrierTrackingBox {
+  orderDate: string;
+  salesChannel: string;
+  ordererName: string | null;
+  recipientName: string | null;
+  products: { name: string; option: string; quantity: number }[];
+}
+
+export interface CarrierTrackingAttentionItem extends CarrierTrackingItem {
+  box: CarrierTrackingBox | null;
+}
+
 export interface CarrierTrackingAttention extends CarrierTrackingSummary {
   waiting: number;
-  items: CarrierTrackingItem[];
+  items: CarrierTrackingAttentionItem[];
 }
 
 export interface ConfirmCarrierTrackingRequest {

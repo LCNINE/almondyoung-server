@@ -44,9 +44,9 @@ import {
   type WorkRow,
 } from '../../utils/work-rows';
 import { matchingLineOf } from '../../utils/matching-line';
+import { ChannelCell } from '@/components/common/channel-cell';
 import {
   ActionCell,
-  ChannelCell,
   PeopleCell,
   ProductCell,
   ProgressCell,
@@ -58,7 +58,7 @@ import { BulkMenu, type BulkPick } from '../list/bulk-menu';
 import { ExportMenu } from '../list/export-menu';
 import { CsCell } from '../list/cs-cell';
 import { CsDialog } from '../list/cs-dialog';
-import { LIST_BUTTON, LIST_LINK } from '../list/list-dialog';
+import { LIST_BUTTON, LIST_LINK } from '@/components/common/list-styles';
 import { InvoiceDialog } from '../list/invoice-dialog';
 import { DirectDeliveryDialog } from '@/features/order/one-order-direct/direct-delivery-dialog';
 import { useDirectDeliveryTakeover } from '@/lib/services/orders/direct-delivery';

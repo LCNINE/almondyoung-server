@@ -460,3 +460,26 @@ it('보류한 상자는 «보류» 배지를, 재고를 내준 상자는 내준 
     screen.getByText(/순위 변경으로 #B-1에 재고를 내줬습니다/)
   ).toBeTruthy();
 });
+
+it('목록 모양이면 카드 없이 다른 상세 섹션과 같은 제목과 표로 보인다', () => {
+  const { container } = render(
+    <OrderFulfillmentSection
+      orderId="so-1"
+      orderNo="AY-1"
+      fulfillmentOrder={fo}
+      variant="list"
+    />
+  );
+
+  expect(screen.getByRole('heading', { name: '출고' }).tagName).toBe('H3');
+  expect(
+    screen.getByRole('link', { name: '출고주문 상세' }).getAttribute('href')
+  ).toBe('/order/fulfillments/fo-1');
+  expect(screen.getByRole('rowheader', { name: '출고주문' })).toBeTruthy();
+  expect(screen.getByRole('rowheader', { name: '상자' })).toBeTruthy();
+  expect(
+    screen.getByRole('link', { name: /^aaaaaaaa · 출고 완료/ })
+  ).toBeTruthy();
+  expect(screen.getByRole('button', { name: '주문 이력 보기' })).toBeTruthy();
+  expect(container.querySelector('.rounded-md')).toBeNull();
+});

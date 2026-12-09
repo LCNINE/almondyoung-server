@@ -9,8 +9,8 @@ import {
   LIST_SMALL_DANGER,
   LIST_SMALL_PRIMARY,
   LIST_TABLE,
-  ListDialog,
-} from '@/features/order/history/components/list/list-dialog';
+} from '@/components/common/list-styles';
+import { ListDialog } from '@/features/order/history/components/list/list-dialog';
 import { useMastersSummary } from '@/lib/services/products';
 import type { MasterSummaryDto } from '@/lib/types/dto/products';
 import { cn } from '@/lib/utils/ui';

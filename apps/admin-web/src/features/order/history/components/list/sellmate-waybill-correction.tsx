@@ -14,10 +14,8 @@ import {
   LIST_FORM_TABLE,
   LIST_INPUT,
   LIST_LINK,
-  ListDialog,
-  Notice,
-  NoticeLine,
-} from './list-dialog';
+} from '@/components/common/list-styles';
+import { ListDialog, Notice, NoticeLine } from './list-dialog';
 
 type Target = {
   salesOrderId: string;

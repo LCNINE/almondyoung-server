@@ -1,6 +1,7 @@
 'use client';
 
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { useOrderProgressOrders } from '@/lib/services/orders/queries';
 import {
   BOARD_STAGES,
@@ -33,8 +34,39 @@ import { emptyCsDraft } from '../cs/cs-drafts';
 import { ContactCell, CustomerCell, GoodsCell } from '../cs/cs-cells';
 import { CsDetail } from '../cs/cs-detail';
 import { cn } from '@/lib/utils/ui';
+import { ChannelCell } from '@/components/common/channel-cell';
+import { LIST_BUTTON, LIST_LINK } from '@/components/common/list-styles';
+import {
+  BODY_CELL,
+  HEAD_CELL,
+  isRowClickIgnored,
+} from '@/components/common/merged-data-table';
 import { getSalesChannelLabel } from '@/lib/services/orders/transformers';
 import { readableOrderNo } from '@/lib/utils/order-no';
+
+
+function ToolbarSelect(props: {
+  value: string;
+  onChange: (value: string) => void;
+  children: ReactNode;
+}) {
+  return (
+    <span className="relative inline-flex items-center">
+      <select
+        className="h-8 appearance-none rounded-[3px] border border-[#bbb] bg-white pl-2.5 pr-7 text-[13px]"
+        value={props.value}
+        onChange={(e) => props.onChange(e.target.value)}
+      >
+        {props.children}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-2 size-3.5 text-[#666]" />
+    </span>
+  );
+}
+
+const TH = cn(HEAD_CELL, 'first:border-l');
+const TD = cn(BODY_CELL, 'text-center first:border-l');
+const TD_LEFT = cn(BODY_CELL, 'text-left first:border-l');
 
 /** 아래 목록 — 세부 상태 칩, 갇힘만, 채널, 정렬. 체류 긴 순이 기본(스펙 D7). 주문번호를 누르면 줄 아래에 CS 상세를 편다. */
 export function StageOrders(props: {
@@ -57,18 +89,42 @@ export function StageOrders(props: {
   );
   const isCancelRequest = props.stage === 'cancel_request';
   const isReserve = props.stage === 'reserve';
+  const states = props.summary?.states ?? [];
+  const activeState =
+    states.length >= 2 && states.some((s) => s.state === state) ? state : '';
+
+  useEffect(() => {
+    if (state !== '' && activeState === '') {
+      setState('');
+    }
+  }, [state, activeState]);
+
   const q = useOrderProgressOrders({
     stage: props.stage,
-    state,
+    state: activeState,
     stuck,
     followUpDue,
     channel,
     sort,
   });
   const meta = BOARD_STAGES.find((s) => s.key === props.stage)!;
-  const columns = 7 + (isReserve ? 2 : 0) + (isCancelRequest ? 1 : 0);
+  const colWidths = [
+    150,
+    90,
+    210,
+    0,
+    150,
+    90,
+    ...(isReserve ? [90] : []),
+    150,
+    90,
+    ...(isCancelRequest || isReserve ? [110] : []),
+  ];
+  const columns = colWidths.length;
+  const tableMinWidth = colWidths.reduce((sum, w) => sum + w, 0) + 220;
   const items = q.data?.pages.flatMap((p) => p.items) ?? [];
   const open = props.summary?.open ?? 0;
+  const stuckTotal = props.summary?.stuck ?? 0;
   const authorName = useOperatorNames(
     items.map((r) => r.cs?.lastContact?.authorId)
   );
@@ -98,7 +154,7 @@ export function StageOrders(props: {
 
   return (
     <section className="flex flex-col rounded-lg border bg-white">
-      <div className="flex flex-col gap-2.5 border-b px-4 pb-2.5 pt-3.5">
+      <div className="flex flex-col gap-2.5 border-b px-4 py-2.5">
         {!props.hidePanel && (
           <h2 className="text-base font-semibold">
             {props.stage === 'track'
@@ -108,22 +164,22 @@ export function StageOrders(props: {
                 : meta.name}
           </h2>
         )}
-        {props.summary && props.summary.states.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {[{ state: '', open, stuck: 0 }, ...props.summary.states].map(
-              (s) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex h-8 border border-[#ccc] text-[13px] leading-[30px]">
+            {states.length >= 2 ? (
+              [{ state: '', open, stuck: 0 }, ...states].map((s) => (
                 <button
                   key={s.state || '__all'}
                   type="button"
+                  aria-pressed={activeState === s.state}
                   onClick={() => setState(s.state)}
                   className={cn(
-                    'rounded-full border px-2.5 py-0.5 text-[13px]',
-                    state === s.state &&
-                      'border-foreground bg-foreground text-background'
+                    'border-r border-[#ccc] px-3 last:border-r-0 hover:bg-[#f3f3f3]',
+                    activeState === s.state && 'bg-[#eee] font-bold'
                   )}
                 >
                   {s.state ? stateLabel(s.state) : '전체'}
-                  <span className="ml-1 opacity-75 tabular-nums">
+                  <span className="ml-1 tabular-nums">
                     {s.open.toLocaleString('ko-KR')}
                   </span>
                   {s.stuck > 0 && (
@@ -132,51 +188,61 @@ export function StageOrders(props: {
                     </span>
                   )}
                 </button>
-              )
+              ))
+            ) : (
+              <>
+                <span className="border-r border-[#ccc] bg-[#eee] px-3 font-bold">
+                  총
+                </span>
+                <span className="px-3 tabular-nums">
+                  {open.toLocaleString('ko-KR')}건
+                </span>
+                {stuckTotal > 0 && (
+                  <span className="border-l border-[#ccc] px-3">
+                    갇힘{' '}
+                    <span className="font-semibold tabular-nums text-red-600">
+                      {stuckTotal.toLocaleString('ko-KR')}
+                    </span>
+                    건
+                  </span>
+                )}
+              </>
             )}
           </div>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setStuck((v) => !v)}
-            className={cn(
-              'rounded-md border px-2.5 py-1 text-[13px]',
-              stuck && 'border-red-600 bg-red-50 font-semibold text-red-600'
-            )}
-          >
+          <label className="flex cursor-pointer items-center gap-1 text-[13px]">
+            <input
+              type="checkbox"
+              checked={stuck}
+              onChange={(e) => setStuck(e.target.checked)}
+              className="accent-blue-600"
+            />
             갇힘만
-          </button>
-          <button
-            type="button"
-            aria-pressed={followUpDue}
-            onClick={() => setFollowUpDue((v) => !v)}
-            className={cn(
-              'rounded-md border px-2.5 py-1 text-[13px]',
-              followUpDue && 'border-red-600 bg-red-50 font-semibold text-red-600'
-            )}
-          >
+          </label>
+          <label className="flex cursor-pointer items-center gap-1 text-[13px]">
+            <input
+              type="checkbox"
+              checked={followUpDue}
+              onChange={(e) => setFollowUpDue(e.target.checked)}
+              className="accent-blue-600"
+            />
             오늘 연락할 주문
-          </button>
-          <select
-            className="rounded-md border px-2 py-1 text-[13px]"
-            value={channel}
-            onChange={(e) => setChannel(e.target.value)}
-          >
-            <option value="">모든 채널</option>
-            <option value="medusa">{getSalesChannelLabel('medusa')}</option>
-            <option value="naver">{getSalesChannelLabel('naver')}</option>
-            <option value="coupang">{getSalesChannelLabel('coupang')}</option>
-            <option value="3pl">{getSalesChannelLabel('3pl')}</option>
-          </select>
-          <select
-            className="rounded-md border px-2 py-1 text-[13px]"
-            value={sort}
-            onChange={(e) => setSort(e.target.value as 'dwell' | 'ordered')}
-          >
-            <option value="dwell">체류 긴 순</option>
-            <option value="ordered">주문일 최신순</option>
-          </select>
+          </label>
+          <div className="ml-auto flex items-center gap-2">
+            <ToolbarSelect value={channel} onChange={setChannel}>
+              <option value="">모든 채널</option>
+              <option value="medusa">{getSalesChannelLabel('medusa')}</option>
+              <option value="naver">{getSalesChannelLabel('naver')}</option>
+              <option value="coupang">{getSalesChannelLabel('coupang')}</option>
+              <option value="3pl">{getSalesChannelLabel('3pl')}</option>
+            </ToolbarSelect>
+            <ToolbarSelect
+              value={sort}
+              onChange={(v) => setSort(v as 'dwell' | 'ordered')}
+            >
+              <option value="dwell">체류 긴 순</option>
+              <option value="ordered">주문일 최신순</option>
+            </ToolbarSelect>
+          </div>
         </div>
       </div>
       {isCancelRequest && <PendingTransfers now={props.now} />}
@@ -194,7 +260,7 @@ export function StageOrders(props: {
             : '목록을 불러오지 못했습니다.'}
           <button
             type="button"
-            className="rounded-md border px-2 py-0.5 text-xs"
+            className={LIST_BUTTON}
             onClick={() => void q.refetch()}
           >
             다시 시도
@@ -211,58 +277,79 @@ export function StageOrders(props: {
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
-            <thead className="bg-slate-50 text-xs text-muted-foreground">
+          <table
+            style={{ minWidth: tableMinWidth }}
+            className="w-full table-fixed border-separate border-spacing-0 text-[13px] leading-[1.45] tracking-[-0.02em] text-[#333]"
+          >
+            <colgroup>
+              {colWidths.map((width, i) => (
+                <col key={i} style={width ? { width } : undefined} />
+              ))}
+            </colgroup>
+            <thead>
               <tr>
-                <th className="px-4 py-2 text-left font-medium">주문번호</th>
-                <th className="px-4 py-2 text-left font-medium">고객 · 연락처</th>
-                <th className="px-4 py-2 text-left font-medium">상품 · 금액</th>
-                <th className="px-4 py-2 text-left font-medium">주문일</th>
-                <th className="px-4 py-2 text-left font-medium">세부 상태</th>
-                {isReserve && (
-                  <th className="px-4 py-2 text-left font-medium">모자람</th>
-                )}
-                <th className="px-4 py-2 text-left font-medium">연락</th>
-                <th className="px-4 py-2 text-right font-medium">체류</th>
-                {(isCancelRequest || isReserve) && (
-                  <th className="px-4 py-2 text-right font-medium">조치</th>
-                )}
+                <th className={TH}>주문번호</th>
+                <th className={TH}>판매처</th>
+                <th className={TH}>고객 · 연락처</th>
+                <th className={TH}>상품 · 금액</th>
+                <th className={TH}>주문일</th>
+                <th className={TH}>세부 상태</th>
+                {isReserve && <th className={TH}>모자람</th>}
+                <th className={TH}>연락</th>
+                <th className={TH}>체류</th>
+                {(isCancelRequest || isReserve) && <th className={TH}>조치</th>}
               </tr>
             </thead>
             <tbody>
-              {items.map((r) => {
+              {items.map((r, index) => {
                 const badge = gaveUpBadge(r.gaveUp);
                 const expanded = opened?.salesOrderId === r.salesOrderId;
                 // 보류 주문은 일부러 재고를 잡지 않는다 — 모자람·입고 예정·나눠 보내기는 재고 부족처럼 읽힌다
                 const held = r.allocationTier === 'hold';
                 return (
                   <Fragment key={r.salesOrderId}>
-                  <tr className="border-t hover:bg-slate-50">
-                    <td className="px-4 py-2">
+                  <tr
+                    className={cn(
+                      'cursor-pointer bg-white hover:bg-[#ffeeee]!',
+                      index % 2 === 1 && 'bg-[#ecf5ff]'
+                    )}
+                    onClick={(e) => {
+                      if (isRowClickIgnored(e)) return;
+                      toggle(r);
+                    }}
+                  >
+                    <td className={TD}>
                       <button
                         type="button"
                         aria-expanded={expanded}
                         title={r.orderNo}
-                        className="whitespace-nowrap font-mono text-[13px] text-primary underline underline-offset-2"
+                        className={cn(LIST_LINK, '[overflow-wrap:anywhere]')}
                         onClick={() => toggle(r)}
                       >
                         {expanded ? '▾' : '▸'} {readableOrderNo(r.orderNo)}
                       </button>
-                      <div className="text-xs text-muted-foreground">{getSalesChannelLabel(r.salesChannel)}</div>
                     </td>
-                    <td className="px-4 py-2">
-                      <CustomerCell customerName={r.customerName} cs={r.cs} />
+                    <td className={TD}>
+                      <ChannelCell channel={r.salesChannel} />
                     </td>
-                    <td className="px-4 py-2">
+                    <td className={TD}>
+                      <CustomerCell
+                        customerName={r.customerName}
+                        cs={r.cs}
+                        expanded={expanded}
+                        onOpen={() => toggle(r)}
+                      />
+                    </td>
+                    <td className={TD_LEFT}>
                       <GoodsCell cs={r.cs} />
                     </td>
-                    <td className="px-4 py-2">
+                    <td className={TD}>
                       {new Date(r.orderedAt).toLocaleString('ko-KR', {
                         dateStyle: 'short',
                         timeStyle: 'short',
                       })}
                     </td>
-                    <td className="px-4 py-2">
+                    <td className={TD_LEFT}>
                       <span className="whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-xs">
                         {r.settlement ? settlementLabel(r.settlement) : stateLabel(r.state)}
                       </span>
@@ -289,9 +376,9 @@ export function StageOrders(props: {
                       )}
                     </td>
                     {isReserve && (
-                      <td className="px-4 py-2">
+                      <td className={TD_LEFT}>
                         {held ? (
-                          <span className="whitespace-nowrap text-xs text-muted-foreground">
+                          <span className="text-xs text-muted-foreground">
                             보류 — 재고를 잡지 않습니다
                           </span>
                         ) : (
@@ -301,12 +388,13 @@ export function StageOrders(props: {
                         )}
                       </td>
                     )}
-                    <td className="px-4 py-2">
+                    <td className={TD_LEFT}>
                       <ContactCell cs={r.cs} now={props.now} authorName={authorName} />
                     </td>
                     <td
                       className={cn(
-                        'px-4 py-2 text-right tabular-nums',
+                        TD,
+                        'tabular-nums',
                         r.stuck && 'font-semibold text-red-600'
                       )}
                     >
@@ -315,15 +403,15 @@ export function StageOrders(props: {
                       )}
                     </td>
                     {isReserve && (
-                      <td className="px-4 py-2 text-right whitespace-nowrap">
-                        <div className="flex justify-end gap-1">
+                      <td className={cn(TD, 'whitespace-nowrap')}>
+                        <div className="flex flex-col items-center gap-[3px]">
                           {r.shortage && !held ? <ShortageSplitAction shortage={r.shortage} /> : null}
                           <TierMenu item={r} stage={props.stage} onPick={setTiering} />
                         </div>
                       </td>
                     )}
                     {isCancelRequest && (
-                      <td className="px-4 py-2 text-right whitespace-nowrap">
+                      <td className={cn(TD, 'whitespace-nowrap')}>
                         {r.settlement ? (
                           <SettlementActions
                             salesOrderId={r.salesOrderId}
@@ -336,7 +424,10 @@ export function StageOrders(props: {
                   </tr>
                   {expanded && (
                     <tr>
-                      <td colSpan={columns} className="border-t p-0">
+                      <td
+                        colSpan={columns}
+                        className="border-x border-b border-[#cecece] bg-white p-0"
+                      >
                         {detail}
                       </td>
                     </tr>

@@ -9,28 +9,45 @@ import {
 } from '@/lib/api/domains/orders/order-cs.shape';
 import { formatDwell } from '@/lib/api/domains/orders/order-progress.shape';
 import { kstToday } from '@/features/order/matching/lib/date-key';
+import { LIST_LINK } from '@/components/common/list-styles';
 import { CopyText } from './copy-text';
 
 export function CustomerCell(props: {
   customerName: string | null;
   cs: CsBrief | null;
+  expanded?: boolean;
+  onOpen?: () => void;
 }) {
+  const name = (text: string) =>
+    props.onOpen && text ? (
+      <button
+        type="button"
+        aria-expanded={props.expanded ?? false}
+        className={LIST_LINK}
+        onClick={props.onOpen}
+      >
+        {text}
+      </button>
+    ) : (
+      <span>{text}</span>
+    );
+
   if (!props.cs)
     return (
       <div>
-        <div>{props.customerName ?? ''}</div>
+        <div>{name(props.customerName ?? '')}</div>
         <div className="text-xs text-red-600">연락처를 불러오지 못했습니다</div>
       </div>
     );
   const people = contactPeople(props.customerName, props.cs);
   return (
-    <div className="flex min-w-32 flex-col gap-0.5">
+    <div className="flex flex-col gap-0.5">
       {people.map((p) => (
         <div key={p.who} className="flex flex-wrap items-baseline gap-x-1.5">
           {people.length > 1 && (
             <span className="text-xs text-muted-foreground">{p.who}</span>
           )}
-          <span>{p.name ?? '이름 없음'}</span>
+          {name(p.name ?? '이름 없음')}
           {p.phone ? (
             <CopyText
               value={p.phone}
@@ -52,7 +69,7 @@ export function GoodsCell(props: { cs: CsBrief | null }) {
       <span className="text-xs text-red-600">상품을 불러오지 못했습니다</span>
     );
   return (
-    <div className="min-w-40 max-w-64 break-keep">
+    <div className="break-keep">
       <div>{goodsText(props.cs)}</div>
       {props.cs.totalAmount !== null && (
         <div className="text-xs tabular-nums text-muted-foreground">
@@ -80,7 +97,7 @@ export function ContactCell(props: {
   const follow = followUpText(last?.followUpOn ?? null, kstToday(now));
   const author = last ? props.authorName(last.authorId) : '';
   return (
-    <div className="flex min-w-28 flex-col items-start gap-0.5 whitespace-nowrap text-xs">
+    <div className="flex flex-col items-start gap-0.5 text-xs">
       {last && (
         <span>
           {formatDwell(

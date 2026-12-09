@@ -24,7 +24,7 @@ import {
 } from '@/components/ui/popover';
 import { cn } from '@/lib/utils/ui';
 import type { BulkAction } from '../../utils/work-rows';
-import { LIST_BUTTON } from './list-dialog';
+import { LIST_BUTTON } from '@/components/common/list-styles';
 
 export type BulkPick = BulkAction | 'sms' | 'shiphold' | 'shipunhold';
 
