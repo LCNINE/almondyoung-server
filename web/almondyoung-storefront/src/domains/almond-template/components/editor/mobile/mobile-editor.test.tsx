@@ -424,10 +424,21 @@ const renderSide = async (node: React.ReactNode) => {
 
 const mountWith = async (mode: "customer" | "designer") => {
   state.compact = true
+  const design = newDesign("mini")
+  design.front = [
+    {
+      id: "r1",
+      type: "rect",
+      name: "r1",
+      x: 1,
+      y: 1,
+      width: 5,
+      height: 5,
+      fill: "#000000",
+    },
+  ]
   await act(async () =>
-    root.render(
-      <AlmondTemplateEditor initialDesign={newDesign("mini")} mode={mode} />
-    )
+    root.render(<AlmondTemplateEditor initialDesign={design} mode={mode} />)
   )
 }
 
@@ -443,6 +454,18 @@ it("디자이너는 좁은 폭에서도 이름 바꾸기·그리기 완료 버�
 
   expect(side.el.querySelector('button[aria-label="mobile.rename"]')).toBeNull()
   expect(side.el.textContent).not.toContain("mobile.selection.done")
+  await side.done()
+})
+
+it("고객은 좁은 폭에서 이름 바꾸기 버튼이 레이어마다 있다", async () => {
+  await mountWith("customer")
+  const side = await renderSide(
+    <LayersPanel editor={state.editor as AlmondEditor} />
+  )
+
+  expect(
+    side.el.querySelector('button[aria-label="mobile.rename"]')
+  ).not.toBeNull()
   await side.done()
 })
 

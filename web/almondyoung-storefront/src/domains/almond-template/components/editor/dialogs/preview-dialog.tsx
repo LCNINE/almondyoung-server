@@ -25,10 +25,15 @@ export function PreviewDialog({ editor }: { editor: AlmondEditor }) {
   } = editor
   const phone = editor.compact
   const mobileBtn = phone ? "min-h-11 flex-1" : ""
-  const scale = previewScale(
-    { widthMm: design.widthMm, heightMm: design.heightMm },
-    { width: window.innerWidth, height: window.innerHeight }
-  )
+  const scale = phone
+    ? previewScale(
+        { widthMm: design.widthMm, heightMm: design.heightMm },
+        { width: window.innerWidth, height: window.innerHeight }
+      )
+    : Math.min(
+        700 / design.widthMm,
+        Math.max(200, window.innerHeight - 210) / design.heightMm
+      )
 
   return (
     <div
