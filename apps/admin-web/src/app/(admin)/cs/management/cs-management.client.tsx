@@ -133,7 +133,7 @@ export default function CSManagementClient() {
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(16rem,18rem)_minmax(0,1fr)]">
         <aside
           aria-label="주문 검색과 결과"
-          className="min-w-0 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto"
+          className="min-w-0 xl:sticky xl:top-[4.5rem] xl:max-h-[calc(100vh-5.5rem)] xl:overflow-y-auto"
         >
           <Suspense
             fallback={

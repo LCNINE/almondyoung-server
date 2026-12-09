@@ -36,6 +36,12 @@ jest.mock('./read-only-contact-log', () => ({
     <div aria-label="읽기 전용 연락 기록" data-order-id={salesOrderId} />
   ),
 }));
+jest.mock('@/features/order/stall-board/cs/contact-log', () => ({
+  ContactLog: () => <div aria-label="연락 기록" />,
+}));
+jest.mock('@/features/order/stall-board/cs/memo-editor', () => ({
+  MemoEditor: () => <div aria-label="주문 메모 편집" />,
+}));
 jest.mock('@/lib/services/products', () => ({
   useVariantsBatch: () => ({ data: new Map() }),
 }));
@@ -57,6 +63,13 @@ function showSearch(management = false) {
   );
 }
 
+beforeAll(() => {
+  Object.defineProperty(globalThis.crypto, 'randomUUID', {
+    configurable: true,
+    value: () => '33333333-3333-4333-8333-333333333333',
+  });
+});
+
 beforeEach(() => {
   mockSearchParams = '';
   mockGetSalesOrders.mockReset();
@@ -65,7 +78,7 @@ beforeEach(() => {
     data: [
       {
         id: 'so-1',
-        displayOrderNo: '20261127-1001',
+        displayOrderNo: '1001',
         channelOrderId: 'order_123',
         salesChannel: 'medusa',
         customerName: '주문자',
@@ -172,7 +185,9 @@ it('CS 관리의 짧은 광범위 검색은 날짜 범위 없이 실행하지 �
   });
   expect(screen.getByText(/1글자 검색은 지원하지 않습니다/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '찾기' }));
-  expect(screen.getByRole('alert').textContent).toContain('1글자는 검색할 수 없습니다');
+  expect(screen.getByRole('alert').textContent).toContain(
+    '1글자는 검색할 수 없습니다'
+  );
   expect(document.activeElement).toBe(screen.getByLabelText('검색어'));
   expect(mockGetSalesOrders).not.toHaveBeenCalled();
 
@@ -261,7 +276,9 @@ it('날짜만 넓게 검색하거나 역순 날짜를 넣으면 끝 날짜의 �
   fireEvent.click(screen.getByRole('button', { name: '찾기' }));
 
   expect(screen.getByRole('alert').textContent).toContain('31일 이내');
-  expect(document.activeElement).toBe(screen.getByLabelText('주문일 끝 (선택)'));
+  expect(document.activeElement).toBe(
+    screen.getByLabelText('주문일 끝 (선택)')
+  );
   expect(mockGetSalesOrders).not.toHaveBeenCalled();
 
   fireEvent.change(screen.getByLabelText('주문일 시작 (선택)'), {
@@ -272,8 +289,12 @@ it('날짜만 넓게 검색하거나 역순 날짜를 넣으면 끝 날짜의 �
   });
   fireEvent.click(screen.getByRole('button', { name: '찾기' }));
 
-  expect(screen.getByRole('alert').textContent).toContain('시작보다 빠를 수 없습니다');
-  expect(document.activeElement).toBe(screen.getByLabelText('주문일 끝 (선택)'));
+  expect(screen.getByRole('alert').textContent).toContain(
+    '시작보다 빠를 수 없습니다'
+  );
+  expect(document.activeElement).toBe(
+    screen.getByLabelText('주문일 끝 (선택)')
+  );
   expect(mockGetSalesOrders).not.toHaveBeenCalled();
 });
 
@@ -304,7 +325,9 @@ it('빈 검색어는 보내지 않고 조회 실패를 다시 시도할 수 있�
   showSearch();
 
   fireEvent.click(screen.getByRole('button', { name: '찾기' }));
-  expect(screen.getByRole('alert').textContent).toContain('검색어를 입력해 주세요');
+  expect(screen.getByRole('alert').textContent).toContain(
+    '검색어를 입력해 주세요'
+  );
   expect(document.activeElement).toBe(screen.getByLabelText('검색어'));
   expect(mockGetSalesOrders).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText('검색어'), {
@@ -385,9 +408,7 @@ it('CS 상세에서 주문내역의 조건부 조치와 반품 진행 내역으�
       .getAttribute('href')
   ).toBe('/cs/return-exchange?q=order_123');
   expect(
-    screen.getByText(
-      '취소·메모·반품 접수는 주문 상태와 권한에 따라 표시됩니다.'
-    )
+    screen.getByText(/취소·메모·반품 접수는 주문 상태와 권한에 따라 표시됩니다/)
   ).toBeTruthy();
   expect(screen.queryByText('내부 주문 ID')).toBeNull();
 

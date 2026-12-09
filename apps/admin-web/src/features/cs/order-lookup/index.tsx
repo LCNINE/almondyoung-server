@@ -230,7 +230,10 @@ export function CsOrderSearch({
             return;
           }
           if (dateOnlyTooBroad) {
-            showFormError('endDate', '날짜만 검색할 때는 31일 이내로 좁혀 주세요.');
+            showFormError(
+              'endDate',
+              '날짜만 검색할 때는 31일 이내로 좁혀 주세요.'
+            );
             return;
           }
 
@@ -277,14 +280,26 @@ export function CsOrderSearch({
                 className="h-9 rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 value={startDate}
                 aria-invalid={formError?.field === 'startDate'}
-                aria-describedby={formError?.field === 'startDate' ? 'cs-search-start-error' : undefined}
+                aria-describedby={
+                  formError?.field === 'startDate'
+                    ? 'cs-search-start-error'
+                    : undefined
+                }
                 max={endDate || undefined}
                 onChange={(event) => {
                   setStartDate(event.target.value);
                   setFormError(null);
                 }}
               />
-              {formError?.field === 'startDate' && <span id="cs-search-start-error" role="alert" className="text-red-700">{formError.message}</span>}
+              {formError?.field === 'startDate' && (
+                <span
+                  id="cs-search-start-error"
+                  role="alert"
+                  className="text-red-700"
+                >
+                  {formError.message}
+                </span>
+              )}
             </label>
             <label className="flex flex-col gap-1 text-xs text-gray-600">
               주문일 끝 (선택)
@@ -297,14 +312,26 @@ export function CsOrderSearch({
                 className="h-9 rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 value={endDate}
                 aria-invalid={formError?.field === 'endDate'}
-                aria-describedby={formError?.field === 'endDate' ? 'cs-search-end-error' : undefined}
+                aria-describedby={
+                  formError?.field === 'endDate'
+                    ? 'cs-search-end-error'
+                    : undefined
+                }
                 min={startDate || undefined}
                 onChange={(event) => {
                   setEndDate(event.target.value);
                   setFormError(null);
                 }}
               />
-              {formError?.field === 'endDate' && <span id="cs-search-end-error" role="alert" className="text-red-700">{formError.message}</span>}
+              {formError?.field === 'endDate' && (
+                <span
+                  id="cs-search-end-error"
+                  role="alert"
+                  className="text-red-700"
+                >
+                  {formError.message}
+                </span>
+              )}
             </label>
           </>
         )}
@@ -336,14 +363,26 @@ export function CsOrderSearch({
             className="h-9 rounded-md border border-gray-300 px-3 text-sm text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             value={keyword}
             aria-invalid={formError?.field === 'keyword'}
-            aria-describedby={formError?.field === 'keyword' ? 'cs-search-keyword-error' : undefined}
+            aria-describedby={
+              formError?.field === 'keyword'
+                ? 'cs-search-keyword-error'
+                : undefined
+            }
             onChange={(event) => {
               setKeyword(event.target.value);
               setFormError(null);
             }}
             placeholder="주문번호, 받는 분 또는 연락처…"
           />
-          {formError?.field === 'keyword' && <span id="cs-search-keyword-error" role="alert" className="text-red-700">{formError.message}</span>}
+          {formError?.field === 'keyword' && (
+            <span
+              id="cs-search-keyword-error"
+              role="alert"
+              className="text-red-700"
+            >
+              {formError.message}
+            </span>
+          )}
         </label>
         <button
           type="submit"
@@ -480,8 +519,8 @@ export function CsOrderSearch({
                         className="w-full min-w-0 truncate text-gray-600"
                         title={firstProduct ?? undefined}
                       >
-                        {firstProduct ?? '상품명 확인 필요'} · {order.lines.length}종 /{' '}
-                        {totalQuantity ?? 0}개
+                        {firstProduct ?? '상품명 확인 필요'} ·{' '}
+                        {order.lines.length}종 / {totalQuantity ?? 0}개
                       </span>
                     )}
                   </Link>

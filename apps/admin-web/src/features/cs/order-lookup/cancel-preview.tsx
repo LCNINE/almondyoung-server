@@ -60,9 +60,9 @@ export function CancelPreview({
   const selectableLines = lines.filter((line): line is Line & { id: string } =>
     Boolean(
       line.id &&
-        SERVER_LINE_ID.test(line.id) &&
-        Number.isSafeInteger(line.quantity) &&
-        line.quantity > 0
+      SERVER_LINE_ID.test(line.id) &&
+      Number.isSafeInteger(line.quantity) &&
+      line.quantity > 0
     )
   );
   const [lineId, setLineId] = useState(targetLineId ?? '');
