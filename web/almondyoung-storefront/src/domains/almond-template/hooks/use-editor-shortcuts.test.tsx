@@ -23,6 +23,8 @@ function Harness(props: {
   issues: string[]
   edgeWarnings: string[]
   closeIssues: () => void
+  editable?: boolean
+  removeSelected?: () => void
 }) {
   useEditorShortcuts({
     preview: false,
@@ -35,7 +37,6 @@ function Harness(props: {
     editable: false,
     mergedGroup: false,
     canSave: false,
-    ...props,
     setSelectedId: vi.fn(),
     setPreview: vi.fn(),
     setTextDialog: vi.fn(),
@@ -60,6 +61,7 @@ function Harness(props: {
     toggleLock: vi.fn(),
     save: vi.fn(),
     saveNamed: vi.fn(),
+    ...props,
   })
 
   return null
@@ -86,30 +88,18 @@ describe("useEditorShortcuts 확인창", () => {
   })
 
   it("흰 띠 경고만 열려 있어도 확인창이 열린 것으로 보고 Delete 를 막는다", () => {
-    const closeIssues = vi.fn()
     const removeSelected = vi.fn()
-
-    function Wrapper() {
-      useEditorShortcuts({
-        preview: false,
-        textDialog: null,
-        issues: [],
-        edgeWarnings: ["흰 띠"],
-        closeIssues,
-        saveDialog: false,
-        loadDialog: false,
-        selected: undefined,
-        copied: [],
-        hasGroup: false,
-        editable: true,
-        mergedGroup: false,
-        canSave: false,
-        removeSelected,
-      } as never)
-
-      return null
-    }
-    act(() => root.render(<Wrapper />))
+    act(() =>
+      root.render(
+        <Harness
+          issues={[]}
+          edgeWarnings={["흰 띠"]}
+          closeIssues={vi.fn()}
+          editable
+          removeSelected={removeSelected}
+        />
+      )
+    )
 
     act(() => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete" }))

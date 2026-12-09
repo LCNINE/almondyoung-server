@@ -50,7 +50,7 @@ export function IssuesDialog({ editor }: { editor: AlmondEditor }) {
               blocking.length || warnings.length ? "mt-4 border-t pt-4" : ""
             }
           >
-            <p className="mb-2 text-sm font-bold text-[#20232A]">
+            <p className="text-ink mb-2 text-sm font-bold">
               {t("edgeWarning.title")}
             </p>
             <ul className="list-disc space-y-2 pl-5 text-sm">
@@ -63,9 +63,7 @@ export function IssuesDialog({ editor }: { editor: AlmondEditor }) {
         <div className="mt-5 flex gap-2">
           <button
             className="flex-1 bg-slate-900 py-2 text-white"
-            onClick={() => {
-              closeIssues()
-            }}
+            onClick={closeIssues}
           >
             편집 화면으로 돌아가기
           </button>

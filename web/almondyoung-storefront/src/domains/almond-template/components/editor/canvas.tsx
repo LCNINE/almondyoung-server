@@ -807,6 +807,7 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
                 .map(({ layer, box }) => {
                   const labelSize = 12 / scale
                   const above = box.y0 - labelSize * 0.4 >= labelSize
+                  const alignEnd = box.x1 > design.widthMm / 2
 
                   return (
                     <g key={`unsafe-${layer.id}`} pointerEvents="none">
@@ -822,7 +823,8 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
                       {editor.mode === "customer" && (
                         <text
                           data-testid={`unsafe-label-${layer.id}`}
-                          x={box.x0}
+                          x={alignEnd ? box.x1 : box.x0}
+                          textAnchor={alignEnd ? "end" : "start"}
                           y={
                             above
                               ? box.y0 - labelSize * 0.4

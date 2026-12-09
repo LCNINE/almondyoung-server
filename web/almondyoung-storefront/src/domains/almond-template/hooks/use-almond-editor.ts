@@ -110,7 +110,7 @@ export function useAlmondEditor({
   const [panelOpen, setPanelOpen] = useState(true)
   const [textDialog, setTextDialog] = useState<string | null>(null)
   const [issues, setIssues] = useState<string[]>([])
-  // 인쇄 전 확인에 한 번 걸리면 그 뒤로 캔버스에 안전영역을 벗어난 상자를 빨갛게 보여준다
+  // 고객은 처음부터, 디자이너는 인쇄 전 확인에 한 번 걸린 뒤부터 캔버스에 안전영역 밖 상자를 빨갛게 보여준다
   const [safetyChecked, setSafetyChecked] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [helpTab, setHelpTab] = useState<

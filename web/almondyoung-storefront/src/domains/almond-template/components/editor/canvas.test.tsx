@@ -62,7 +62,7 @@ it("종이를 덮은 잠긴 레이어는 클릭을 받지 않아 아래 요소�
 
 const mountUnsafe = async (
   mode: "customer" | "designer",
-  { y = 0, forceShow = false } = {}
+  { y = 0, x = 0, forceShow = false } = {}
 ) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
   vi.stubGlobal(
@@ -83,7 +83,7 @@ const mountUnsafe = async (
       name: "edge",
       type: "text",
       text: "가장자리",
-      x: 0,
+      x,
       y,
       width: 30,
       height: 5,
@@ -120,6 +120,25 @@ it("고객 모드는 검사 전에도 안전선 밖 글자에 빨간 상자와 �
   ).toBe("unsafeLabel")
 
   await cleanup()
+})
+
+it("이유 글자는 디자인 오른쪽 절반의 상자면 오른쪽 끝에 맞춰 붙는다", async () => {
+  const right = await mountUnsafe("customer", { x: 110 })
+  const box = right.host.querySelector("rect[stroke='#ef4444']")
+  const label = right.host.querySelector("[data-testid='unsafe-label-edge']")
+  expect(label?.getAttribute("text-anchor")).toBe("end")
+  expect(Number(label?.getAttribute("x"))).toBeCloseTo(
+    Number(box?.getAttribute("x")) + Number(box?.getAttribute("width"))
+  )
+  await right.cleanup()
+
+  const left = await mountUnsafe("customer")
+  expect(
+    left.host
+      .querySelector("[data-testid='unsafe-label-edge']")
+      ?.getAttribute("text-anchor")
+  ).toBe("start")
+  await left.cleanup()
 })
 
 it("디자이너 모드는 검사 전에 안전선 표시를 그리지 않는다", async () => {

@@ -934,6 +934,18 @@ describe("재단 여유 가장자리 검사", () => {
     ])
   })
 
+  it("고객용은 고객이 못 바꾸는 잠긴·편집 불가 레이어를 빼고 기본은 그대로 알린다", () => {
+    const design = newDesign("bizcard")
+    const base = { ...makeLayer("rect", design), x: 0, y: 10 }
+    design.front = [
+      { ...base, name: "잠김", locked: true },
+      { ...base, name: "편집불가", editable: false },
+    ]
+
+    expect(bleedGaps(design, { customer: true })).toEqual([])
+    expect(bleedGaps(design)).toHaveLength(2)
+  })
+
   it("재단 여유가 없는 종류와 회전한 레이어는 보지 않는다", () => {
     const pet = newDesign("pet")
     pet.front = [{ ...makeLayer("rect", pet), x: 0, y: 0 }]
