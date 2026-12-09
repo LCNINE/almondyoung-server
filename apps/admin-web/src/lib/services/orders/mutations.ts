@@ -497,7 +497,6 @@ function invalidateFulfillment(
   queryClient.invalidateQueries({ queryKey: orderQueryKeys.fulfillment(id) });
   queryClient.invalidateQueries({ queryKey: orderQueryKeys.outboundBatches });
   queryClient.invalidateQueries({ queryKey: ['inventory', 'reservations'] });
-  queryClient.invalidateQueries({ queryKey: ['direct-ship'] });
 }
 
 // ===== Shipment planning / durable operations =====
