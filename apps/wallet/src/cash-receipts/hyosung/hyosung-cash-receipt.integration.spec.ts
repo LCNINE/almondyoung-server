@@ -3,7 +3,7 @@ import * as postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { ConflictException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
-import { cashReceipts, charges, refunds, walletSchema } from '../../schema';
+import { cashReceipts, charges, cmsWithdrawals, refunds, walletSchema } from '../../schema';
 import { HyosungCashReceipt } from '../../cms/cms-api.client';
 import { HyosungCashReceiptManager } from './hyosung-cash-receipt.manager';
 
@@ -901,6 +901,64 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
       } finally {
         await reconcileSql.end();
         await refundSql.end();
+      }
+    });
+
+    it('an admin replacement retry and a settlement-shaped withdrawal then charge update on the same payment both finish', async () => {
+      const w = await withdrawal();
+      const failed = await flagged(w.intentId, w.chargeId, { status: 'FAILED', reason: 'ISSUE_REJECTED' });
+
+      const options = { max: 1, onnotice: () => undefined, connection: { lock_timeout: 5000 } };
+      const retrySql = postgres(DATABASE_URL as string, options);
+      const pollerSql = postgres(DATABASE_URL as string, options);
+      try {
+        const retryDb = drizzle(retrySql, { schema: walletSchema });
+        const pollerDb = drizzle(pollerSql, { schema: walletSchema });
+        const retrier = new HyosungCashReceiptManager(
+          {
+            db: retryDb,
+            run: (fn: (tx: unknown) => Promise<unknown>) => retryDb.transaction(fn),
+          } as unknown as ConstructorParameters<typeof HyosungCashReceiptManager>[0],
+          client as unknown as ConstructorParameters<typeof HyosungCashReceiptManager>[1],
+        );
+        const [{ pid }] = await retrySql<Array<{ pid: number }>>`select pg_backend_pid() as pid`;
+
+        let release!: () => void;
+        const chargeTurn = new Promise<void>((resolve) => (release = resolve));
+        let polling: Promise<unknown> | undefined;
+        const lookup = client.getCashReceipt.getMockImplementation() as (id: string) => Promise<unknown>;
+        client.getCashReceipt.mockImplementationOnce(async (id: string) => {
+          let withdrawalLocked!: () => void;
+          const held = new Promise<void>((resolve) => (withdrawalLocked = resolve));
+          polling = pollerDb.transaction(async (tx) => {
+            await tx.update(cmsWithdrawals).set({ updatedAt: new Date() }).where(eq(cmsWithdrawals.id, w.id));
+            withdrawalLocked();
+            await chargeTurn;
+            await tx.update(charges).set({ updatedAt: new Date() }).where(eq(charges.id, w.chargeId));
+          });
+          await held;
+
+          return lookup(id);
+        });
+
+        const retrying = retrier.retry(failed.id);
+        await waitForLockWait(pid);
+        release();
+
+        const results = await Promise.allSettled([retrying, polling]);
+        expect(results.map((r) => (r.status === 'rejected' ? causeOf(r.reason) : r.status))).toEqual([
+          'fulfilled',
+          'fulfilled',
+        ]);
+
+        const rows = await markersOf(w.intentId);
+        expect(rows.map((r) => [r.status, r.amount])).toEqual([
+          ['FAILED', 10000],
+          ['ISSUED', 10000],
+        ]);
+      } finally {
+        await retrySql.end();
+        await pollerSql.end();
       }
     });
 
