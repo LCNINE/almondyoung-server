@@ -13,11 +13,13 @@ function StatCard({
   value,
   color,
   href,
+  period,
 }: {
   label: string;
   value: number | undefined;
   color?: 'blue' | 'red' | 'green' | 'default';
   href?: string;
+  period: '최근 14일' | '지금 전체';
 }) {
   const textColor =
     color === 'blue'
@@ -30,7 +32,9 @@ function StatCard({
 
   const body = (
     <>
-      <span className="mb-1 whitespace-nowrap text-xs text-gray-500">{label}</span>
+      <span className="mb-1 whitespace-nowrap text-xs text-gray-500">
+        {label}
+      </span>
       <span className={`text-2xl font-bold ${textColor}`}>
         {value != null ? value.toLocaleString() : '-'}
       </span>
@@ -39,11 +43,17 @@ function StatCard({
   const box =
     'flex min-w-[100px] flex-1 flex-col items-center justify-center rounded-xl border bg-white px-4 py-3 shadow-sm';
   return href ? (
-    <Link href={href} className={`${box} cursor-pointer hover:border-slate-400`}>
+    <Link
+      href={href}
+      className={`${box} cursor-pointer hover:border-slate-400`}
+      title={period}
+    >
       {body}
     </Link>
   ) : (
-    <div className={box}>{body}</div>
+    <div className={box} title={period}>
+      {body}
+    </div>
   );
 }
 
@@ -61,7 +71,6 @@ export function OrderStatusSection() {
           >
             주문 현황 {collapsed ? '▼' : '▲'}
           </button>
-          <p className="mt-0.5 text-xs text-gray-400">출고요청·직배송·부분출고·출고완료는 최근 14일, 출고불가·매칭대기는 지금 전체</p>
           <p className="mt-0.5 text-xs text-gray-600">
             오늘 주문수 :{' '}
             <span className="font-medium">
@@ -71,16 +80,43 @@ export function OrderStatusSection() {
         </div>
         {!collapsed && (
           <div className="flex flex-1 flex-wrap gap-2">
-            <StatCard label="출고요청" value={stats?.outboundRequested} color="blue" />
-            <StatCard label="직배송" value={stats?.directShip} href="/order/history?type=direct" />
-            <StatCard label="출고불가" value={stats?.cannotShip} color="red" href={STALL_BOARD_RESERVE_HREF} />
-            <StatCard label="부분출고" value={stats?.partialOutbound} color="red" />
+            <StatCard
+              label="출고요청"
+              period="최근 14일"
+              value={stats?.outboundRequested}
+              color="blue"
+            />
+            <StatCard
+              label="직배송"
+              period="최근 14일"
+              value={stats?.directShip}
+              href="/order/history?type=direct"
+            />
+            <StatCard
+              label="출고불가"
+              period="지금 전체"
+              value={stats?.cannotShip}
+              color="red"
+              href={STALL_BOARD_RESERVE_HREF}
+            />
+            <StatCard
+              label="부분출고"
+              period="최근 14일"
+              value={stats?.partialOutbound}
+              color="red"
+            />
             <StatCard
               label="매칭대기"
+              period="지금 전체"
               value={stats?.waitingMatching}
               href={STALL_BOARD_AWAITING_MATCHING_HREF}
             />
-            <StatCard label="출고완료" value={stats?.outboundComplete} color="green" />
+            <StatCard
+              label="출고완료"
+              period="최근 14일"
+              value={stats?.outboundComplete}
+              color="green"
+            />
           </div>
         )}
         {collapsed && (

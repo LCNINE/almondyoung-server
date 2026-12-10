@@ -45,4 +45,15 @@ describe('주문 현황 카드', () => {
     expect(hrefOf('부분출고')).toBeNull();
     expect(hrefOf('출고완료')).toBeNull();
   });
+
+  it('카드에 마우스를 올리면 세는 기간이 보인다', () => {
+    render(<OrderStatusSection />);
+
+    const titleOf = (label: string) => screen.getByText(label).parentElement?.getAttribute('title');
+
+    expect(titleOf('출고요청')).toBe('최근 14일');
+    expect(titleOf('출고불가')).toBe('지금 전체');
+    expect(titleOf('매칭대기')).toBe('지금 전체');
+    expect(screen.queryByText(/최근 14일, 출고불가/)).toBeNull();
+  });
 });
