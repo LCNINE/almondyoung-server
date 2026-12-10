@@ -77,6 +77,7 @@ class TestTenantStatusSource extends TenantStatusSource {
   }
 }
 
+@Injectable()
 class TestRecorder extends PiiAccessRecorder {
   readonly records: Array<{ entry: PiiAccessRecord; tenant: string | undefined }> = [];
   fail = false;
@@ -171,10 +172,11 @@ describe('Core 주문·출고 배송지 PII HTTP 경계', () => {
     const body = response.json() as Body;
 
     expect(response.statusCode).toBe(200);
+    expect(response.headers['x-pii-mask-reason']).toBe('malformed-response');
+    expect(response.headers['x-pii-masked']).toBe('redact');
     expect(body.shippingAddress.phone).toBe('010-1111-2222');
     expect(body.shippingAddress.customsCode).toBe('P000000000');
     expect(body.shippingAddress).not.toHaveProperty('extra');
-    expect(response.headers['x-pii-masked']).toBe('redact');
     expect(response.headers['x-pii-redacted']).toBe('shippingAddress.*');
     expect(recorder.records).toHaveLength(1);
     expect(recorder.records[0].tenant).toBe('1');
@@ -201,6 +203,8 @@ describe('Core 주문·출고 배송지 PII HTTP 경계', () => {
     const body = response.json() as Body;
 
     expect(response.statusCode).toBe(200);
+    expect(response.headers['x-pii-mask-reason']).toBe('malformed-response');
+    expect(response.headers['x-pii-masked']).toBe('redact');
     expect(body.shippingAddress.phone).toBe('010-1111-2222');
     expect(body.shippingAddress).not.toHaveProperty('extra');
     expect(recorder.records[0].tenant).toBe('2');
