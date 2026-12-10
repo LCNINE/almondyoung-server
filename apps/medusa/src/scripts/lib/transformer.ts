@@ -74,6 +74,8 @@ export interface PimProductSnapshot {
   isOverseas?: boolean;
   /** @deprecated use hideMembershipPriceForNonMembers */
   isMembershipOnly?: boolean;
+  addons?: Array<{ masterId: string; variantId: string; label: string | null; sortOrder: number }>;
+  isAddonOnly?: boolean;
   isGiftcard?: boolean;
   discountable?: boolean;
 }
@@ -179,6 +181,8 @@ export function transformPimToMedusa(
     isVisibleToMembersOnly: snapshot.isVisibleToMembersOnly ?? false,
     isOverseas: snapshot.isOverseas ?? false,
     productType: snapshot.productType,
+    addons: [...(snapshot.addons ?? [])].sort((a, b) => a.sortOrder - b.sortOrder),
+    isAddonOnly: snapshot.isAddonOnly ?? false,
     shippingGroupCode: snapshot.shippingGroupCode ?? 'default',
     syncedAt: new Date().toISOString(),
   };
