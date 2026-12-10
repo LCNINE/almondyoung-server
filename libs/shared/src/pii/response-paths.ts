@@ -47,6 +47,52 @@ export interface MalformedPiiBranchResult {
   readonly redactedValueCount: number;
 }
 
+/** 지정한 개인정보 객체에서 미선언 키와 객체·배열로 들어온 선언 leaf를 원문 권한과 관계없이 제거한다. */
+export function redactUndeclaredPiiKeys(
+  body: unknown,
+  fields: Readonly<Record<PiiPath, PiiKind>>,
+  objectPaths: readonly PiiPath[],
+): MalformedPiiBranchResult {
+  const redactedPaths: PiiPath[] = [];
+  let redactedValueCount = 0;
+  let current = body;
+
+  for (const path of objectPaths) {
+    const prefix = `${path}.`;
+    const declared = Object.entries(fields).filter(([field]) => field.startsWith(prefix));
+    const allowed = new Set(declared.map(([field]) => field.slice(prefix.length).split('.')[0]));
+    const scalarLeaves = new Set(
+      declared
+        .filter(([field]) => !field.slice(prefix.length).includes('.'))
+        .map(([field]) => field.slice(prefix.length)),
+    );
+
+    current = rewrite(current, parsePiiPath(path), 0, (value) => {
+      if (!isRecord(value)) return value;
+
+      const entries = Object.entries(value).filter(([key]) => allowed.has(key));
+      const removed = Object.keys(value).length - entries.length;
+      if (removed > 0) {
+        redactedValueCount += removed;
+        if (!redactedPaths.includes(`${path}.*`)) redactedPaths.push(`${path}.*`);
+      }
+
+      let malformedLeaves = 0;
+      const safeEntries = entries.map(([key, child]) => {
+        if (!scalarLeaves.has(key) || (!isRecord(child) && !Array.isArray(child))) return [key, child] as const;
+        malformedLeaves += 1;
+        const leafPath = `${path}.${key}`;
+        if (!redactedPaths.includes(leafPath)) redactedPaths.push(leafPath);
+        return [key, null] as const;
+      });
+      redactedValueCount += malformedLeaves;
+      return removed === 0 && malformedLeaves === 0 ? value : Object.fromEntries(safeEntries);
+    });
+  }
+
+  return { body: current, redactedPaths, redactedValueCount };
+}
+
 /** 선언된 중첩 경로가 객체/배열 대신 스칼라를 만났을 때 그 가지 전체를 가린다. 권한 판정보다 먼저 적용한다. */
 export function redactMalformedPiiBranches(
   body: unknown,

@@ -10,6 +10,20 @@ import { PiiMaskingInterceptor, PiiMaskingOptions } from './pii-masking.intercep
 
 class Probe {
   @PiiResponse({
+    fields: { 'shippingAddress.phone': 'phone', 'shippingAddress.customsCode': 'secret' },
+    closedObjects: ['shippingAddress'],
+    subjects: [{ path: 'id', type: 'sales_order' }],
+  })
+  closedDetail(): void {}
+
+  @PiiResponse({
+    fields: { 'data[].shippingAddress.phone': 'phone', 'data[].shippingAddress.customsCode': 'secret' },
+    closedObjects: ['data[].shippingAddress'],
+    subjects: [{ path: 'data[].id', type: 'sales_order' }],
+  })
+  closedList(): void {}
+
+  @PiiResponse({
     fields: { customerName: 'name', 'shippingAddress.phone': 'phone', deltas: 'redact' },
     subjects: [{ path: 'id', type: 'sales_order' }],
     reveal: true,
@@ -127,6 +141,59 @@ async function call(
 }
 
 describe('PiiMaskingInterceptor', () => {
+  it('removes undeclared address keys for raw access and records only declared values', async () => {
+    const { interceptor, recorder } = setup();
+    const input = {
+      id: 'so-1',
+      shippingAddress: { phone: '010-1234-5678', customsCode: 'P123456789', extra: 'private' },
+    };
+    const out = await call(interceptor, { handler: 'closedDetail', body: input });
+
+    expect(out.body).toEqual({
+      id: 'so-1',
+      shippingAddress: { phone: '010-1234-5678', customsCode: 'P123456789' },
+    });
+    expect(input.shippingAddress.extra).toBe('private');
+    expect(out.headers['x-pii-redacted']).toBe('shippingAddress.*');
+    expect(recorder.records).toHaveLength(1);
+    expect(recorder.records[0].kinds).toEqual(['phone', 'secret']);
+    expect(JSON.stringify(recorder.records[0])).not.toContain('private');
+  });
+
+  it('removes undeclared list keys and masks declared values without permission', async () => {
+    const { interceptor, recorder } = setup({ permissions: [] });
+    const out = await call(interceptor, {
+      handler: 'closedList',
+      body: {
+        data: [
+          { id: 'so-1', shippingAddress: { phone: '010-1234-5678', customsCode: 'P123456789', extra: 'private' } },
+        ],
+      },
+    });
+
+    expect(out.body).toEqual({
+      data: [{ id: 'so-1', shippingAddress: { phone: '010-****-5678', customsCode: '[가림]' } }],
+    });
+    expect(out.headers['x-pii-redacted']).toBe('data[].shippingAddress.*');
+    expect(recorder.records).toHaveLength(0);
+  });
+
+  it('masks declared address values when access recording fails and still removes unknown keys', async () => {
+    const { interceptor, recorder } = setup();
+    recorder.fail = true;
+
+    const out = await call(interceptor, {
+      handler: 'closedDetail',
+      body: { id: 'so-1', shippingAddress: { phone: '010-1234-5678', customsCode: 'P123456789', extra: 'private' } },
+    });
+
+    expect(out.body).toEqual({
+      id: 'so-1',
+      shippingAddress: { phone: '010-****-5678', customsCode: '[가림]' },
+    });
+    expect(out.headers['x-pii-mask-reason']).toBe('record-failed');
+  });
+
   it('passes undeclared routes through untouched', async () => {
     const { interceptor, recorder } = setup({ permissions: [] });
     const input = detailBody();

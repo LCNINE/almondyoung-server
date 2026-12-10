@@ -52,6 +52,8 @@ export interface PiiSubjectPath {
 export interface PiiResponseSpec {
   readonly fields: Readonly<Record<PiiPath, PiiKind>>;
   readonly subjects: readonly PiiSubjectPath[];
+  /** 이 객체에서는 선언된 직계 필드만 응답한다. 미선언 키는 원문 권한에도 내보내지 않는다. */
+  readonly closedObjects?: readonly PiiPath[];
   /** 단건 상세만 — 기본 가림 모드에서 [보기] 로 원문을 다시 받을 수 있다. */
   readonly reveal?: boolean;
   /** 원문을 여는 권한. 기본 `customer.pii.read`. */
@@ -69,6 +71,12 @@ function assertSpec(spec: PiiResponseSpec): void {
   if (paths.length === 0) throw new Error('PiiResponse needs at least one field');
   if (spec.subjects.length === 0) throw new Error('PiiResponse needs at least one subject path');
   for (const path of paths) parsePiiPath(path);
+  for (const objectPath of spec.closedObjects ?? []) {
+    parsePiiPath(objectPath);
+    if (!paths.some((path) => path.startsWith(`${objectPath}.`))) {
+      throw new Error(`PiiResponse closed object has no declared fields: ${objectPath}`);
+    }
+  }
   for (const subject of spec.subjects) {
     if ((subject.path === undefined) === (subject.param === undefined)) {
       throw new Error('PiiResponse subject needs exactly one of path or param');

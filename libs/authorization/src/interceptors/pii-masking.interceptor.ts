@@ -16,6 +16,7 @@ import {
   maskPaths,
   readPathValues,
   redactMalformedPiiBranches,
+  redactUndeclaredPiiKeys,
   type PiiKind,
   type PiiPath,
 } from '@app/shared/pii';
@@ -221,13 +222,15 @@ export class PiiMaskingInterceptor implements NestInterceptor {
   ): Promise<unknown> {
     const facts = factsOf(request);
     const malformed = redactMalformedPiiBranches(this.unwrap(body), spec.fields);
-    const inner = malformed.body;
+    const undeclared = redactUndeclaredPiiKeys(malformed.body, spec.fields, spec.closedObjects ?? []);
+    const inner = undeclared.body;
     const raw: Record<PiiPath, PiiKind> = {};
     const masked: Record<PiiPath, PiiKind> = {};
     const reasons = new Set<MaskReason>();
     let revealable = false;
 
-    if (malformed.redactedValueCount > 0) reasons.add('malformed-response');
+    const contractRedactionCount = malformed.redactedValueCount + undeclared.redactedValueCount;
+    if (contractRedactionCount > 0) reasons.add('malformed-response');
 
     const permissions =
       facts.userId === null || facts.roles === undefined ? undefined : this.cache.permissionsFor(facts.roles);
@@ -282,10 +285,12 @@ export class PiiMaskingInterceptor implements NestInterceptor {
 
     const result = maskPaths(inner, masked);
     const maskedKinds =
-      malformed.redactedValueCount > 0 ? [...new Set<PiiKind>(['redact', ...result.maskedKinds])] : result.maskedKinds;
-    const redactedPaths = [...new Set([...malformed.redactedPaths, ...result.redactedPaths])];
+      contractRedactionCount > 0 ? [...new Set<PiiKind>(['redact', ...result.maskedKinds])] : result.maskedKinds;
+    const redactedPaths = [
+      ...new Set([...malformed.redactedPaths, ...undeclared.redactedPaths, ...result.redactedPaths]),
+    ];
     this.setHeaders(response, maskedKinds, redactedPaths, reasons, revealable && result.maskedValueCount > 0);
-    if (malformed.redactedValueCount === 0 && result.maskedValueCount === 0) return body;
+    if (contractRedactionCount === 0 && result.maskedValueCount === 0) return body;
     return this.rewrap(body, result.body);
   }
 

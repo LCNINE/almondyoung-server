@@ -29,10 +29,10 @@ export class FulfillmentsController {
       'shippingAddress.detailAddress': 'text',
       'shippingAddress.deliveryNote': 'text',
       'shippingAddress.personalCustomsCode': 'secret',
+      'shippingAddress.customsCode': 'secret',
     },
-    subjects: [
-      { path: 'id', type: 'fulfillment_order' },
-    ],
+    closedObjects: ['shippingAddress'],
+    subjects: [{ path: 'id', type: 'fulfillment_order' }],
     rawWithByField: {
       'shippingAddress.recipientName': OPEN_WITH_RECIPIENT,
       'shippingAddress.phone': OPEN_WITH_RECIPIENT,
@@ -41,6 +41,7 @@ export class FulfillmentsController {
       'shippingAddress.detailAddress': OPEN_WITH_RECIPIENT,
       'shippingAddress.deliveryNote': OPEN_WITH_RECIPIENT,
       'shippingAddress.personalCustomsCode': OPEN_WITH_RECIPIENT,
+      'shippingAddress.customsCode': OPEN_WITH_RECIPIENT,
     },
   })
   @RequirePermission('fulfillment.order.write')
@@ -68,10 +69,10 @@ export class FulfillmentsController {
       'shippingAddress.detailAddress': 'text',
       'shippingAddress.deliveryNote': 'text',
       'shippingAddress.personalCustomsCode': 'secret',
+      'shippingAddress.customsCode': 'secret',
     },
-    subjects: [
-      { path: 'id', type: 'fulfillment_order' },
-    ],
+    closedObjects: ['shippingAddress'],
+    subjects: [{ path: 'id', type: 'fulfillment_order' }],
     reveal: true,
     rawWithByField: {
       'shippingAddress.recipientName': OPEN_WITH_RECIPIENT,
@@ -81,6 +82,7 @@ export class FulfillmentsController {
       'shippingAddress.detailAddress': OPEN_WITH_RECIPIENT,
       'shippingAddress.deliveryNote': OPEN_WITH_RECIPIENT,
       'shippingAddress.personalCustomsCode': OPEN_WITH_RECIPIENT,
+      'shippingAddress.customsCode': OPEN_WITH_RECIPIENT,
     },
   })
   @RequirePermission('fulfillment.order.read')
@@ -111,10 +113,10 @@ export class FulfillmentsController {
       'data[].shippingAddress.detailAddress': 'text',
       'data[].shippingAddress.deliveryNote': 'text',
       'data[].shippingAddress.personalCustomsCode': 'secret',
+      'data[].shippingAddress.customsCode': 'secret',
     },
-    subjects: [
-      { path: 'data[].id', type: 'fulfillment_order' },
-    ],
+    closedObjects: ['data[].shippingAddress'],
+    subjects: [{ path: 'data[].id', type: 'fulfillment_order' }],
     rawWithByField: {
       'data[].shippingAddress.recipientName': OPEN_WITH_RECIPIENT,
       'data[].shippingAddress.phone': OPEN_WITH_RECIPIENT,
@@ -123,6 +125,7 @@ export class FulfillmentsController {
       'data[].shippingAddress.detailAddress': OPEN_WITH_RECIPIENT,
       'data[].shippingAddress.deliveryNote': OPEN_WITH_RECIPIENT,
       'data[].shippingAddress.personalCustomsCode': OPEN_WITH_RECIPIENT,
+      'data[].shippingAddress.customsCode': OPEN_WITH_RECIPIENT,
     },
   })
   @RequirePermission('fulfillment.order.read')
@@ -155,5 +158,4 @@ export class FulfillmentsController {
       priority: priority || undefined,
     });
   }
-
 }
