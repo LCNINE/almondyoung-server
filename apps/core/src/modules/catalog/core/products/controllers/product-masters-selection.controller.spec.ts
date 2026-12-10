@@ -21,7 +21,7 @@ describe('GET /masters/selection', () => {
   function build(total: number) {
     const items = Array.from({ length: Math.min(total, 3) }, (_, i) => item(`id-${i}`));
     const service = { getMasterSelection: jest.fn().mockResolvedValue({ items, total }) };
-    const controller = new ProductMastersController({} as never, service as never, {} as never);
+    const controller = new ProductMastersController({} as never, service as never, {} as never, {} as never);
     return { controller, service };
   }
 

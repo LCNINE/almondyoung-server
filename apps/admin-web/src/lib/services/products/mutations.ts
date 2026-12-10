@@ -189,6 +189,21 @@ export const useCreateMaster = () => {
 };
 useCreateMaster.permission = ['catalog.product.write'] as const satisfies PermissionRequirement;
 
+export const useCopyMaster = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ masterId, versionId }: { masterId: string; versionId?: string }) =>
+      products.masters.copy(masterId, versionId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: productQueryKeys.masters,
+      });
+    },
+  });
+};
+useCopyMaster.permission = ['catalog.product.write'] as const satisfies PermissionRequirement;
+
 /**
  * 멤버십가 공개 제한 변경 (draft 없이 즉시 적용)
  */

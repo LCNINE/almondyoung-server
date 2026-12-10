@@ -7,6 +7,7 @@ import { ProductMastersService } from './services/product-masters.service';
 import { ProductVariantsService } from './services/product-variants.service';
 import { ProductVersionsService } from './services/product-versions.service';
 import { ProductPurchaseConstraintsService } from './services/product-purchase-constraints.service';
+import { ProductCopyService } from './services/product-copy.service';
 import { PricingModule } from '../pricing/pricing.module';
 import { ProductVersionsController } from './controllers/product-versions.controller';
 import { ProductReadAssembler } from './assemblers/product-read.assembler';
@@ -35,6 +36,7 @@ import { ProductSellableQuantityModule } from '../../../inventory/product-sellab
     ProductVariantsService,
     ProductVersionsService,
     ProductPurchaseConstraintsService,
+    ProductCopyService,
     ProductReadAssembler,
     ProjectionSnapshotAssembler,
     OptionReadLoader,
