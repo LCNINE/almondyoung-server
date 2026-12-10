@@ -5,7 +5,10 @@ import { format } from 'date-fns';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSalesOrderRows } from '@/features/order/history/hooks/use-order-rows';
 import { PAGE_SIZE } from '@/features/order/history/utils/build-query';
-import { CHANNEL } from '@/features/order/history/utils/channel-label';
+import {
+  SALES_CHANNEL_SITE_OPTIONS,
+  siteLabel,
+} from '@/lib/api/domains/sales-channel/vocabulary';
 import { optionTextOf } from '@/features/order/history/utils/option-text';
 import {
   buildWorkRows,
@@ -38,7 +41,7 @@ type Opened =
   | { kind: 'split'; row: WorkRow; rows: WorkRow[] };
 
 const channelNameOf = (row: WorkRow) =>
-  row.manualVendorName ?? CHANNEL[row.channel] ?? row.channel;
+  row.manualVendorName ?? siteLabel(row.channel);
 
 export function HistorySection({ initialDate }: { initialDate: string }) {
   const [draftDate, setDraftDate] = useState(initialDate);
@@ -261,7 +264,7 @@ export function HistorySection({ initialDate }: { initialDate: string }) {
             }}
           >
             <option value="">전체</option>
-            {Object.entries(CHANNEL).map(([value, label]) => (
+            {SALES_CHANNEL_SITE_OPTIONS.map(({ value, label }) => (
               <option key={value} value={value}>
                 {label}
               </option>

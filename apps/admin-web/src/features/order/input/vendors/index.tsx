@@ -9,7 +9,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { CHANNEL_SITE } from '@/components/common/channel-cell';
-import { CHANNEL } from '@/features/order/history/utils/channel-label';
+import { siteLabel } from '@/lib/api/domains/sales-channel/vocabulary';
 import { MISMATCH_LIST_PATH } from '@/features/order/stall-board/collect-cell';
 import { useCan, usePermissionCheck } from '@/hooks/use-permission';
 import type {
@@ -321,7 +321,7 @@ export default function OrderInputTemplate() {
         >
           {stopped.map((row) => (
             <p key={row.channel}>
-              <b>{CHANNEL[row.channel]} 수집이 멈췄습니다.</b>{' '}
+              <b>{siteLabel(row.channel)} 수집이 멈췄습니다.</b>{' '}
               {stoppedText(row, checkedAt)} 자동을 눌러 다시 가져오거나 수집
               문제를 확인해 주세요.
             </p>
@@ -453,7 +453,7 @@ export default function OrderInputTemplate() {
                     <td>
                       <input
                         type="checkbox"
-                        aria-label={`${CHANNEL[channel]} 선택`}
+                        aria-label={`${siteLabel(channel)} 선택`}
                         checked={selected.has(channel)}
                         onChange={() => toggle(channel)}
                       />
@@ -461,14 +461,17 @@ export default function OrderInputTemplate() {
                     <td>
                       {site ? (
                         <a href={site} target="_blank" rel="noreferrer">
-                          <VendorMark kind={channel} label={CHANNEL[channel]} />
+                          <VendorMark
+                            kind={channel}
+                            label={siteLabel(channel)}
+                          />
                         </a>
                       ) : (
-                        <VendorMark kind={channel} label={CHANNEL[channel]} />
+                        <VendorMark kind={channel} label={siteLabel(channel)} />
                       )}
                     </td>
                     <td className="font-bold text-[#00427a]">
-                      {CHANNEL[channel]}
+                      {siteLabel(channel)}
                     </td>
                     <td>-</td>
                     <td>-</td>

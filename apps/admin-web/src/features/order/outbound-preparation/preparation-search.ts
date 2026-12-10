@@ -6,6 +6,10 @@ import {
   setPreparationParams,
 } from '@/features/order/history/utils/preparation-condition';
 import type { PreparationView } from './preparation-model';
+import {
+  SALES_CHANNEL_SITE_OPTIONS,
+  siteLabel,
+} from '@/lib/api/domains/sales-channel/vocabulary';
 
 export const PREPARATION_PERIODS = [
   { key: '3m', label: '3개월', days: 89 },
@@ -17,19 +21,9 @@ export const PREPARATION_PERIODS = [
 
 export type PreparationPeriod = (typeof PREPARATION_PERIODS)[number]['key'];
 
-export const PREPARATION_CHANNELS = [
-  { value: 'medusa', label: '자사몰' },
-  { value: 'naver', label: '네이버 스마트스토어' },
-  { value: 'coupang', label: '쿠팡' },
-  { value: '3pl', label: '수기·기타' },
-] as const;
+export const PREPARATION_CHANNELS = SALES_CHANNEL_SITE_OPTIONS;
 
-export function channelLabel(channel: string): string {
-  return (
-    PREPARATION_CHANNELS.find((entry) => entry.value === channel)?.label ??
-    channel
-  );
-}
+export const channelLabel = siteLabel;
 
 // 검색 버튼을 누르기 전 입력칸. 빈 문자열은 전체다
 export interface PreparationSearchForm {

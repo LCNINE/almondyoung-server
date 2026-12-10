@@ -28,7 +28,7 @@ import type {
   ShipmentAdminDetail,
 } from '@/lib/types/dto/fulfillment';
 import { cn } from '@/lib/utils/ui';
-import { CHANNEL } from '../../utils/channel-label';
+import { siteLabel } from '@/lib/api/domains/sales-channel/vocabulary';
 import { optionTextOf } from '../../utils/option-text';
 import { isMaskedRecipient } from '../../utils/masked-recipient';
 import { recipientEditBlockOf, type WorkRow } from '../../utils/work-rows';
@@ -293,7 +293,7 @@ export function OrderInputDialog({
           </Row>
           <Row label="판매처" required>
             <Box>
-              {row.manualVendorName ?? CHANNEL[row.channel] ?? row.channel}
+              {row.manualVendorName ?? siteLabel(row.channel)}
             </Box>
           </Row>
           <Row label="판매처주문번호" required>

@@ -7,6 +7,7 @@ import type {
   ResolveMatchingDto,
   StockPolicyDto,
 } from '@/lib/types/dto/orders';
+import { siteLabel } from '@/lib/api/domains/sales-channel/vocabulary';
 
 // ===== 기본 변환 함수들 =====
 export const transformOrder = (dto: any) => dto;
@@ -58,14 +59,15 @@ export const getPriorityLabel = (priority: string): string => {
  */
 export const getSalesChannelLabel = (channel: string): string => {
   const channelMap: Record<string, string> = {
-    medusa: '아몬드영',
-    naver: '네이버',
-    coupang: '쿠팡',
     smartstore: '스마트스토어',
     phone_order: '전화주문',
     other: '기타',
   };
-  return channelMap[channel.toLowerCase()] || channel.toUpperCase();
+  const site = siteLabel(channel);
+
+  if (site !== channel) return site;
+
+  return channelMap[channel.toLowerCase()] ?? channel.toUpperCase();
 };
 
 /**

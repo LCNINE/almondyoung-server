@@ -191,7 +191,7 @@ it.each([
   expect(link.getAttribute('href')).toBe(
     '/cs?orderId=so-1&orderNo=20261127-1001'
   );
-  expect(link.textContent).toContain('아몬드영 (자사몰)');
+  expect(link.textContent).toContain('자사몰');
 });
 
 it('CS 자세히 찾기는 지원하는 보조 기준만 보이고 두 검색어를 본문으로 보낸다', async () => {
@@ -363,7 +363,7 @@ it('CS 관리에서는 과거 주문번호를 기간 제한 없이 찾는다', a
   expect(rows[1].textContent).toContain('1종 / 2개');
   expect(rows[1].textContent).toContain('받는분');
   expect(rows[1].textContent).toContain('010-1111-2222');
-  expect(rows[1].textContent).toContain('아몬드영 (자사몰)');
+  expect(rows[1].textContent).toContain('자사몰');
 });
 
 it('CS 관리에서 현재 송장번호를 독립 기준으로 고른다', async () => {
@@ -684,7 +684,7 @@ it('CS 상세에서 주문내역의 조건부 조치와 반품 진행 내역으�
     </QueryClientProvider>
   );
 
-  expect(await screen.findByText('아몬드영 (자사몰)')).toBeTruthy();
+  expect(await screen.findByText('자사몰')).toBeTruthy();
   expect(
     screen
       .getByRole('link', { name: '주문내역에서 가능한 조치 확인' })

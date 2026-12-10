@@ -36,7 +36,8 @@ import { emptyCsDraft } from '../cs/cs-drafts';
 import { ContactCell, CustomerCell, GoodsCell } from '../cs/cs-cells';
 import { CsDetail } from '../cs/cs-detail';
 import { cn } from '@/lib/utils/ui';
-import { CHANNEL_NAME, ChannelCell } from '@/components/common/channel-cell';
+import { ChannelCell } from '@/components/common/channel-cell';
+import { siteLabel } from '@/lib/api/domains/sales-channel/vocabulary';
 import { LIST_BUTTON, LIST_LINK } from '@/components/common/list-styles';
 import {
   BODY_CELL,
@@ -246,7 +247,7 @@ export function StageOrders(props: {
               <option value="">모든 채널</option>
               {BOARD_CHANNELS.map((c) => (
                 <option key={c} value={c}>
-                  {CHANNEL_NAME[c] ?? c}
+                  {siteLabel(c)}
                 </option>
               ))}
             </ToolbarSelect>

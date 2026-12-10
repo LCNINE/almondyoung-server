@@ -19,6 +19,7 @@ export {
   getMatchingStrategyDecisionColor,
   isMatchingStrategyDecisionComplete,
 } from './strategy-decision';
+import { siteLabel } from '@/lib/api/domains/sales-channel/vocabulary';
 
 export const getMatchingStatusLabel = (status: string): string => {
   const map: Record<string, string> = {
@@ -49,13 +50,14 @@ export const getPriorityLabel = (priority: string): string => {
 
 export const getSalesChannelLabel = (channel: string): string => {
   const map: Record<string, string> = {
-    medusa: '아몬드영',
-    naver: '네이버',
-    coupang: '쿠팡',
     smartstore: '스마트스토어',
     phone_order: '전화주문',
     other: '기타',
   };
+  const site = siteLabel(channel);
+
+  if (site !== channel) return site;
+
   return map[channel.toLowerCase()] ?? channel.toUpperCase();
 };
 

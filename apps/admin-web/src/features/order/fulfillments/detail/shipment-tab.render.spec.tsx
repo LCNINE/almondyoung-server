@@ -417,7 +417,7 @@ describe('상자에 담긴 상품 표', () => {
     );
     expect(rows[0]).toContain('샘플 상품 (빨강)');
     expect(rows[0]).toContain('#ORDER-1');
-    expect(rows[0]).toContain('아몬드영 (자사몰)');
+    expect(rows[0]).toContain('자사몰');
     expect(rows[1]).toContain('#ch-order-2');
     expect(rows).toHaveLength(3);
     expect(table.textContent).not.toMatch(/line-aaa|so-ch-order|coi-|v4/);

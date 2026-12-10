@@ -17,7 +17,7 @@ import {
   Notice,
   NoticeLine,
 } from '@/features/order/history/components/list/list-dialog';
-import { CHANNEL } from '@/features/order/history/utils/channel-label';
+import { siteLabel } from '@/lib/api/domains/sales-channel/vocabulary';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { useWarehouses } from '@/lib/services/inventory/queries';
 import {
@@ -55,7 +55,7 @@ function channelText(group: ConsolidationBoardGroup): string {
     ...new Set(group.shipments.flatMap((shipment) => shipment.salesChannels)),
   ];
 
-  return codes.map((code) => CHANNEL[code] ?? code).join(', ');
+  return codes.map((code) => siteLabel(code)).join(', ');
 }
 
 function manualReason(group: ConsolidationBoardGroup): string {

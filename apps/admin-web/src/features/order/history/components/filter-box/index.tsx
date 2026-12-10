@@ -11,6 +11,7 @@ import { useOrderHistoryFilter } from '../../contexts/filter.context';
 import { LIST_SMALL } from '@/components/common/list-styles';
 import { preparationText } from '../../utils/preparation-condition';
 import type { QuickDateOption, KeywordType, OrderTypeFilter, OrderHistoryFilter } from '../../contexts/filter.context';
+import { SALES_CHANNEL_SITE_OPTIONS } from '@/lib/api/domains/sales-channel/vocabulary';
 
 const QUICK_DATE_OPTIONS: { key: QuickDateOption; label: string; fromDays: number; toDays: number }[] = [
     { key: 'today',     label: '오늘',     fromDays: 0,  toDays: 0 },
@@ -23,10 +24,7 @@ const QUICK_DATE_OPTIONS: { key: QuickDateOption; label: string; fromDays: numbe
 
 const CHANNELS: { label: string; value: string }[] = [
     { label: '전체', value: '' },
-    { label: '자사몰', value: 'medusa' },
-    { label: '네이버 스마트스토어', value: 'naver' },
-    { label: '쿠팡', value: 'coupang' },
-    { label: '수기·기타', value: '3pl' },
+    ...SALES_CHANNEL_SITE_OPTIONS,
 ];
 
 const KEYWORD_TYPES: KeywordType[] = ['통합검색', '주문번호', '수령자', '연락처', '상품명'];

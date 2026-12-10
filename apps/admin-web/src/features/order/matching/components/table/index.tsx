@@ -33,6 +33,7 @@ import {
   SMALL_BUTTON,
 } from '../mockup-styles';
 import { GroupOrders, type MatchingLineFilters } from './group-orders';
+import { siteLabel } from '@/lib/api/domains/sales-channel/vocabulary';
 
 interface MatchingTableProps {
   groups: OrderLineGroupDto[];
@@ -50,20 +51,11 @@ const CHANNEL_MARKS: Record<string, string> = {
   coupang: 'coupang',
 };
 
-const CHANNEL_NAMES: Record<string, string> = {
-  medusa: '자사몰',
-  naver: '스마트스토어',
-  coupang: '쿠팡',
-  '3pl': '수기·기타',
-};
-
 const groupKey = (group: OrderLineGroupDto): string =>
   `${group.salesChannel}|${group.manualVendor?.id ?? 'none'}|${group.variantId}`;
 
 const vendorName = (group: OrderLineGroupDto): string =>
-  group.manualVendor?.name ??
-  CHANNEL_NAMES[group.salesChannel] ??
-  group.salesChannel;
+  group.manualVendor?.name ?? siteLabel(group.salesChannel);
 
 const VENDOR_SITES: string[] = VENDOR_SITE_GROUPS.flatMap((g) =>
   g.sites.map((site) => site.value)

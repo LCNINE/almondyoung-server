@@ -31,7 +31,7 @@ describe('판매채널 site 어휘', () => {
   });
 
   it('모르는 값은 그대로 보여준다', () => {
-    expect(siteLabel('naver')).toBe('네이버 스마트스토어');
+    expect(siteLabel('naver')).toBe('스마트스토어');
     expect(siteLabel('unknown_site')).toBe('unknown_site');
   });
 

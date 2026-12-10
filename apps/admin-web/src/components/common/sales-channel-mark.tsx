@@ -76,9 +76,9 @@ export function SalesChannelText({
     className,
 }: Omit<SalesChannelMarkProps, 'showText'>) {
     const channelNameMap: Record<SalesChannelType, string> = {
-        almondyoung: '아몬드영',
+        almondyoung: '자사몰',
         coupang: '쿠팡',
-        naver_smartstore: '네이버 스마트스토어',
+        naver_smartstore: '스마트스토어',
         phone_order: '전화주문',
         other: '기타',
     };
