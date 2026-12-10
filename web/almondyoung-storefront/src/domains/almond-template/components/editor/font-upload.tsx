@@ -7,6 +7,7 @@ import {
   registerAlmondFont,
 } from "@/lib/api/ugc/almond-fonts"
 import type { AlmondEditor } from "../../hooks/use-almond-editor"
+import { FONT_UPLOAD_FAILURE } from "../../lib/edit-link"
 import {
   canDecodeFont,
   fontOptions,
@@ -93,7 +94,7 @@ export function FontUpload({ editor }: { editor: AlmondEditor }) {
         setMessage(
           `"${font.name}" 글꼴을 올렸습니다. 폰트 목록에서 고를 수 있습니다.`
         )
-      }, "글꼴을 올리지 못했습니다.")
+      }, FONT_UPLOAD_FAILURE)
     )
   }
 

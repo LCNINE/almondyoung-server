@@ -78,6 +78,7 @@
     "shippingCarrier": "배송 안내 : 택배사는 CJ 대한통운입니다.",
     "shippingCarrierValue": "배송 안내 : 택배사는 {carrier}입니다.",
     "shippingNote1": "평균적으로 1~2일정도 소요되며, 택배사의 사정에 따라 변동될 수 있는 점, 양해부탁드립니다.",
+    "productionTime": "제작 {min}~{max}영업일 뒤 출고, 배송 1~2일",
     "shippingNote2": "제주 / 도서 산간 지역은 조금 더 소요될 수 있습니다.",
     "shippingNote3": "제주 지역 / 도서 산간 지역은 별도의 추가 금액을 지불하셔야 하는 경우가 있습니다.",
     "shippingNote4": "고객님께서 주문하신 상품은 입금 확인 후 배송해 드립니다.",
@@ -140,10 +141,12 @@
     "stockShortToast": "재고가 부족해 담을 수 없어요. 수량을 줄여 다시 시도해 주세요.",
     "membersOnlyCta": "멤버십 가입하고 구매하기",
     "almondDesignAttached": "편집한 시안이 함께 담깁니다.",
+    "almondDesignLowRes": "흐린 사진이 있는 채로 진행했어요. 인쇄물이 흐릴 수 있고 이 때문에 재제작·환불은 어려워요.",
     "almondDesignSizeMismatch": "시안과 크기가 달라요",
     "almondDesignTitle": "편집한 시안",
     "almondDesignChooseOption": "옵션을 고르면 이 시안이 함께 담깁니다.",
-    "almondDesignSizeHint": "시안 크기({size}mm)와 같은 옵션을 골라 주세요."
+    "almondDesignSizeHint": "시안 크기({size}mm)와 같은 옵션을 골라 주세요.",
+    "almondDesignPickSize": "시안 크기({size}mm) 옵션 고르기"
   },
   "cartModal": {
     "addingTitle": "장바구니에 담는 중",
@@ -432,6 +435,7 @@
     }
   },
   "printFile": {
+    "editDesignButton": "시안 다시 고치기",
     "templateButton": "템플릿으로 디자인",
     "fileButton": "내 파일로 주문",
     "sourceRequired": "템플릿으로 디자인하거나 내 파일을 올려야 주문할 수 있어요",

@@ -160,6 +160,8 @@ export type Design = {
   title?: string
   industry?: string
   purpose?: string
+  // 흐린 사진 경고를 보고 그대로 진행해 주문한 시안
+  lowResAccepted?: boolean
   kind: PrintKind
   productId: string
   widthMm: number
@@ -262,6 +264,13 @@ export function withBackgroundImage(
   })
 }
 
+// 흐린 사진 표시는 주문하는 순간의 판단이라 저장본에는 남기지 않고, 주문에만 조건이 맞을 때 싣는다
+export function withLowResAccepted(design: Design, accepted: boolean): Design {
+  const { lowResAccepted: _previous, ...rest } = design
+
+  return accepted ? { ...rest, lowResAccepted: true } : rest
+}
+
 export function newDesign(kind: PrintKind, productId = ""): Design {
   const [widthMm, heightMm] = PRINT_SPECS[kind].sizes[0]
   return {
@@ -298,6 +307,8 @@ export function parseDesign(value: unknown): Design {
     (typeof data.title !== "string" || data.title.length > 80)
   )
     throw new Error("시안 이름이 올바르지 않습니다.")
+  if (data.lowResAccepted !== undefined && data.lowResAccepted !== true)
+    throw new Error("시안 정보가 올바르지 않습니다.")
   for (const tag of [data.industry, data.purpose])
     if (tag !== undefined && (typeof tag !== "string" || tag.length > 40))
       throw new Error("시안 분류가 올바르지 않습니다.")
@@ -895,7 +906,10 @@ export function resizeLayerFromHandle(
 const MIN_PRINT_TEXT_MM = 1.76
 
 // 주문을 막지는 않고 "흐리게 인쇄될 수 있다"고 한 번 더 묻는 항목. 그대로 진행하면 고객 책임이다
-export function printWarnings(design: Design): string[] {
+export function printWarnings(
+  design: Design,
+  options?: { customer?: boolean }
+): string[] {
   const warnings: string[] = []
   const minDpi = PRINT_SPECS[design.kind].minImageDpi
   const low = (dpi: number) =>
@@ -926,15 +940,37 @@ export function printWarnings(design: Design): string[] {
     for (const layer of layers) {
       if (layer.visible === false || !layer.image) continue
       const dpi = layerImageDpi(design.kind, layer)
-      if (dpi < minDpi) warnings.push(`${side}의 ${layer.name}: ${low(dpi)}`)
+      if (dpi < minDpi)
+        warnings.push(`${side}의 ${layerLabel(layer, options)}: ${low(dpi)}`)
     }
   return warnings
 }
 
+const CUSTOMER_KIND_LABEL: Record<Layer["type"], string> = {
+  text: "글자",
+  image: "사진",
+  frame: "사진",
+  qr: "QR 코드",
+  clipart: "그림",
+  line: "선",
+  effect: "효과",
+  path: "그린 선",
+  rect: "도형",
+  ellipse: "도형",
+  triangle: "도형",
+  star: "도형",
+  heart: "도형",
+}
+
+// 고객에게는 디자이너가 붙인 레이어 이름 대신 종류 이름을 보여 준다
+function layerLabel(layer: Layer, options?: { customer?: boolean }) {
+  return options?.customer ? CUSTOMER_KIND_LABEL[layer.type] : layer.name
+}
+
 // 글자 레이어는 템플릿 때 붙은 이름보다 지금 쓰인 글자가 고객에게 알아보기 쉽다
-function issueLabel(layer: Layer) {
+function issueLabel(layer: Layer, options?: { customer?: boolean }) {
   const text = (layer.text ?? "").trim().replace(/\s+/g, " ")
-  if (layer.type !== "text" || !text) return layer.name
+  if (layer.type !== "text" || !text) return layerLabel(layer, options)
 
   return `'${text.length > 12 ? `${text.slice(0, 12)}…` : text}' 글자`
 }
@@ -991,10 +1027,13 @@ export function outsideSafeArea(design: Design, layer: Layer) {
 }
 
 // 재단선에 닿은 그림이 재단 여유까지 덮지 않으면 재단이 조금 밀렸을 때 흰 테두리가 남는다.
-// 디자이너 게시 검사에서만 쓴다. 글자·QR 은 안전선 검사가 따로 본다. 회전한 레이어는 경계를 어림할 수 없어 보지 않는다
+// 디자이너 게시 검사와 고객 인쇄 전 확인(경고)에서 쓴다. 글자·QR 은 안전선 검사가 따로 본다. 회전한 레이어는 경계를 어림할 수 없어 보지 않는다
 const EDGE_TOLERANCE_MM = 1
 
-export function bleedGaps(design: Design): string[] {
+export function bleedGaps(
+  design: Design,
+  options?: { customer?: boolean }
+): string[] {
   const bleed = PRINT_SPECS[design.kind].bleedMm
   if (!bleed) return []
 
@@ -1009,6 +1048,8 @@ export function bleedGaps(design: Design): string[] {
     for (const layer of layers) {
       if (layer.visible === false || layer.rotation) continue
       if (layer.type === "text" || layer.type === "qr") continue
+      if (options?.customer && (layer.locked || layer.editable === false))
+        continue
 
       const right = layer.x + layer.width
       const bottom = layer.y + layer.height
@@ -1020,16 +1061,22 @@ export function bleedGaps(design: Design): string[] {
         bottom >= design.heightMm - EDGE_TOLERANCE_MM &&
           bottom < design.heightMm + bleed,
       ]
-      if (touches.some(Boolean))
-        gaps.push(
-          `${side}의 ${layer.name}: 가장자리에 닿았는데 재단 여유 ${bleed}mm까지 덮지 않아요. 재단이 밀리면 흰 테두리가 보일 수 있어요.`
-        )
+      if (!touches.some(Boolean)) continue
+
+      gaps.push(
+        options?.customer
+          ? `${side}의 ${issueLabel(layer, options)}: 가장자리 끝까지 늘려 주세요. 재단이 밀리면 흰 띠가 보일 수 있어요.`
+          : `${side}의 ${layer.name}: 가장자리에 닿았는데 재단 여유 ${bleed}mm까지 덮지 않아요. 재단이 밀리면 흰 테두리가 보일 수 있어요.`
+      )
     }
   }
   return gaps
 }
 
-export function printIssues(design: Design): string[] {
+export function printIssues(
+  design: Design,
+  options?: { customer?: boolean }
+): string[] {
   const issues: string[] = []
   if (!design.front.length) issues.push("앞면에 인쇄할 내용이 없습니다.")
   for (const [side, layers] of [
@@ -1039,9 +1086,13 @@ export function printIssues(design: Design): string[] {
     for (const layer of layers) {
       if (layer.visible === false) continue
       if (layer.type === "frame" && !layer.image)
-        issues.push(`${side}의 ${layer.name}: 사진을 넣어 주세요.`)
+        issues.push(
+          `${side}의 ${layerLabel(layer, options)}: 사진을 넣어 주세요.`
+        )
       if (layer.type === "text" && !(layer.text ?? "").trim())
-        issues.push(`${side}의 ${layer.name}: 문구가 비어 있습니다.`)
+        issues.push(
+          `${side}의 ${layerLabel(layer, options)}: 문구가 비어 있습니다.`
+        )
       if (
         layer.type === "text" &&
         (layer.text ?? "").trim() &&
@@ -1049,11 +1100,11 @@ export function printIssues(design: Design): string[] {
           MIN_PRINT_TEXT_MM
       )
         issues.push(
-          `${side}의 ${issueLabel(layer)}: 글자가 너무 작아 인쇄 시 뭉개질 수 있습니다. 더 크게 키워 주세요.`
+          `${side}의 ${issueLabel(layer, options)}: 글자가 너무 작아 인쇄 시 뭉개질 수 있습니다. 더 크게 키워 주세요.`
         )
       if (outsideSafeArea(design, layer))
         issues.push(
-          `${side}의 ${issueLabel(layer)}: 빨간 테두리가 초록 점선 안에 들어오게 옮겨 주세요.`
+          `${side}의 ${issueLabel(layer, options)}: 빨간 테두리가 초록 점선 안에 들어오게 옮겨 주세요.`
         )
     }
   }

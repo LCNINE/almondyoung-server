@@ -12,6 +12,7 @@ import {
   originalLineTotal,
   type ItemReturnStatus,
 } from "@/domains/order/list/item-return-status"
+import { almondDesignIdOf } from "@/domains/almond-template/components/design-line-thumbnail"
 
 export interface OrderSummaryItem {
   id: string
@@ -24,6 +25,8 @@ export interface OrderSummaryItem {
   options?: string[]
   variantId?: string
   isDigital?: boolean
+  /** 편집기로 만든 줄이면 주문한 시안 id */
+  almondDesignId?: string
   reviewHref?: string
   statusLabel?: string
   statusHint?: string
@@ -106,6 +109,7 @@ export function mapOrderSummaryItems(
       options: optionLabel ? [optionLabel] : [],
       variantId: item.variant_id ?? undefined,
       isDigital: isDigitalItem(item),
+      almondDesignId: almondDesignIdOf(item.metadata),
       reviewHref: reviewHrefs[item.id],
       ...(returnStatus && returnText
         ? {

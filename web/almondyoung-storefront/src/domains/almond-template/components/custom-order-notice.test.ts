@@ -13,6 +13,7 @@ vi.mock("next-intl", () => ({
 import {
   CustomOrderNotice,
   cartHasCustomerPrintFile,
+  cartProductionDays,
   isCustomOrderPaymentBlocked,
 } from "./custom-order-notice"
 
@@ -88,5 +89,30 @@ describe("custom order notice", () => {
     expect(plain).toContain("productDetail.customOrderNotice.step2Title")
     expect(plain).toContain("productDetail.customOrderNotice.step3Body")
     expect(plain).toContain("productDetail.customOrderNotice.otherItems")
+  })
+
+  it("shows the production line at checkout only when given days", () => {
+    const withDays = renderToStaticMarkup(
+      createElement(CustomOrderNotice, {
+        withAgreement: true,
+        productionDays: [1, 2],
+      })
+    )
+    expect(withDays).toContain('checkout.customOrderNotice.production')
+    const without = renderToStaticMarkup(
+      createElement(CustomOrderNotice, { withAgreement: true })
+    )
+    expect(without).not.toContain("customOrderNotice.production")
+  })
+
+  it("takes the slowest range across print lines and hides it when any kind is unknown", () => {
+    const line = (kind?: string) => ({
+      product_handle: "published",
+      metadata: { almond_design_id: "d1", print_kind: kind },
+    })
+    expect(cartProductionDays([line("card"), line("menu")])).toEqual([2, 3])
+    expect(cartProductionDays([line("card"), line()])).toBeUndefined()
+    expect(cartProductionDays([line("diploma")])).toBeUndefined()
+    expect(cartProductionDays([{ metadata: {} }])).toBeUndefined()
   })
 })

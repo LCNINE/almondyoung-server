@@ -1,7 +1,9 @@
 import type { RefObject } from "react"
+import { useTranslations } from "next-intl"
 import { rasterPng } from "../lib/design-images"
 import { failureStageOf, reportFailure } from "./use-auth-retry"
 import type { Design } from "../lib/document"
+import type { EditorMode } from "./use-template-storage"
 
 const PNG_LONG_SIDE_PX = 3000
 
@@ -38,7 +40,8 @@ type Params = {
   preview: boolean
   previewSide: "front" | "back"
   svgRef: RefObject<SVGSVGElement>
-  setMessage: (message: string) => void
+  setMessage: (message: string, options?: { sticky?: boolean }) => void
+  mode?: EditorMode
 }
 
 export function useTemplateExport({
@@ -49,7 +52,9 @@ export function useTemplateExport({
   previewSide,
   svgRef,
   setMessage,
+  mode = "customer",
 }: Params) {
+  const t = useTranslations("almondEditor")
   const exportJson = () =>
     download(
       `almond-template-${design.productId || design.kind}-${design.widthMm}x${design.heightMm}.json`,
@@ -85,12 +90,19 @@ export function useTemplateExport({
         "image/png"
       )
     } catch (error) {
+      const imageStage = failureStageOf(error) === "image"
+      const button = t("customer.printProof")
       const failure =
-        failureStageOf(error) === "image"
-          ? "시안에 넣은 사진을 불러오지 못해 이미지를 만들지 못했습니다. 잠시 후 다시 시도해 주세요. 급하면 「시안출력」을 이용해 주세요."
-          : "시안 이미지를 만들지 못했습니다. 잠시 후 다시 시도하거나 「시안출력」을 이용해 주세요."
+        mode === "customer"
+          ? t(imageStage ? "customer.pngImageFailed" : "customer.pngFailed", {
+              button,
+            })
+          : imageStage
+            ? "시안에 넣은 사진을 불러오지 못해 이미지를 만들지 못했습니다. 잠시 후 다시 시도해 주세요. 급하면 「시안출력」을 이용해 주세요."
+            : "시안 이미지를 만들지 못했습니다. 잠시 후 다시 시도하거나 「시안출력」을 이용해 주세요."
+
       reportFailure(error, "png_export")
-      setMessage(failure)
+      setMessage(failure, { sticky: true })
     }
   }
   const printProof = () => {

@@ -93,7 +93,7 @@ export function GroupProperties({
       className={
         inline
           ? "w-full overflow-visible bg-white text-sm"
-          : "absolute top-[18%] right-5 z-20 w-[290px] overflow-visible border bg-white text-sm shadow-lg"
+          : "absolute top-[18%] right-5 z-20 w-[290px] max-w-[95vw] overflow-visible border bg-white text-sm shadow-lg"
       }
     >
       <PropHeader title={mergedGroup ? "그룹" : "여러개 선택"} />

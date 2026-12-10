@@ -79,10 +79,11 @@ export async function ProductTemplate({
     pimMasterId && needsTemplateList(pimMasterId)
       ? await listAlmondTemplates().catch(() => null)
       : []
+  const printProduct = pimMasterId
+    ? templateProductOf(pimMasterId, templates ?? [])
+    : undefined
   const isCustomOrder =
-    !!pimMasterId &&
-    isMadeToOrder(pimMasterId) &&
-    !!templateProductOf(pimMasterId, templates ?? [])
+    !!pimMasterId && isMadeToOrder(pimMasterId) && !!printProduct
   const paperTemplate = paperTemplateOf(pimMasterId ?? product.id, templates)
   const paperValues = product.options
     ?.flatMap((option) => option.values ?? [])
@@ -188,7 +189,11 @@ export async function ProductTemplate({
                   />
                 </ErrorBoundary>
 
-                <ProductInfoAccordion productMetadata={product.metadata} />
+                <ProductInfoAccordion
+                  productMetadata={product.metadata}
+                  isPrintProduct={!!printProduct || templates === null}
+                  printKind={printProduct?.kind}
+                />
               </SectionTabPanel>
 
               {/* 리뷰 Tab Panel */}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { ChevronDown, MoreVertical, Pencil, Search, Trash2 } from "lucide-react"
 import { formatTimeAgo } from "@/lib/utils/format-date"
+import { useTranslations } from "next-intl"
 import type { AlmondEditor } from "../../../hooks/use-almond-editor"
 import type { SavedItem } from "../../../hooks/use-template-storage"
 import { SavedThumbnail } from "../../saved-thumbnail"
@@ -67,7 +68,10 @@ export function MyWorkPanel({ editor }: { editor: AlmondEditor }) {
     togglePublished,
     storagePending,
     dirty,
+    compact,
+    confirm,
   } = editor
+  const t = useTranslations("almondEditor")
   const designer = mode === "designer"
   const [sort, setSort] = useState<Sort>("updated")
   const [sortOpen, setSortOpen] = useState(false)
@@ -87,14 +91,9 @@ export function MyWorkPanel({ editor }: { editor: AlmondEditor }) {
     ),
     sort
   )
-  const open = (item: SavedItem) => {
-    if (
-      dirty &&
-      !window.confirm(
-        "저장하지 않은 변경사항이 있습니다. 다른 디자인을 열까요?"
-      )
-    )
-      return
+  const open = async (item: SavedItem) => {
+    if (dirty && !(await confirm(t("confirm.openOther")))) return
+
     void loadNamed(item)
   }
   return (
@@ -176,12 +175,14 @@ export function MyWorkPanel({ editor }: { editor: AlmondEditor }) {
                 designer={designer}
                 className="size-full bg-white"
               />
-              <span className="pointer-events-none absolute inset-0 hidden bg-black/15 group-hover/card:block" />
+              <span
+                className={`pointer-events-none absolute inset-0 bg-black/15 ${compact ? "block" : "hidden group-hover/card:block"}`}
+              />
               <button
                 type="button"
                 disabled={storagePending}
                 onClick={() => open(item)}
-                className="absolute inset-0 hidden items-center justify-center group-hover/card:flex"
+                className={`absolute inset-0 items-center justify-center ${compact ? "flex" : "hidden group-hover/card:flex"}`}
               >
                 <span className="flex h-[34px] items-center gap-1 rounded-[30px] bg-[#111] px-4 text-[14px] font-semibold text-white shadow-[2px_4px_4px_rgba(0,0,0,0.2)] transition-all duration-200">
                   편집하기 <Pencil className="size-3.5" />
@@ -228,9 +229,13 @@ export function MyWorkPanel({ editor }: { editor: AlmondEditor }) {
                   <button
                     type="button"
                     disabled={storagePending}
-                    onClick={() => {
+                    onClick={async () => {
                       setMenuId(null)
-                      if (window.confirm(`「${item.title}」을(를) 삭제할까요?`))
+                      if (
+                        await confirm(
+                          t("confirm.delete", { title: item.title })
+                        )
+                      )
                         void deleteNamed(item)
                     }}
                     className="relative h-10 w-full pl-[52px] text-left text-[14px] font-medium text-[#555] hover:text-[#111]"

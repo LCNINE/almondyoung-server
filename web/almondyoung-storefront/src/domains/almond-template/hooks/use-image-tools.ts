@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { useTranslations } from "next-intl"
 import {
   MAX_IMAGE_FILE_BYTES,
   withBackgroundImage,
@@ -9,8 +10,14 @@ import { makeLayer } from "../lib/layer"
 import { removeEdgeBackground } from "../lib/background-removal"
 import { imageBlob } from "../lib/image-ref"
 import { rememberPreview } from "../lib/image-previews"
+import { prepareUpload } from "../lib/image-upload"
+import type { EditorMode } from "./use-template-storage"
+
+const UNREADABLE_MESSAGE =
+  "이미지를 읽지 못했습니다. 다른 PNG 또는 JPG 파일을 사용하세요."
 
 type Params = {
+  mode?: EditorMode
   design: Design
   side: "front" | "back"
   layers: Layer[]
@@ -18,10 +25,11 @@ type Params = {
   change: (design: Design) => void
   patch: (id: string, value: Partial<Layer>) => void
   setSelectedId: (id: string | null) => void
-  setMessage: (message: string) => void
+  setMessage: (message: string, options?: { sticky?: boolean }) => void
 }
 
 export function useImageTools({
+  mode = "customer",
   design,
   side,
   layers,
@@ -31,6 +39,7 @@ export function useImageTools({
   setSelectedId,
   setMessage,
 }: Params) {
+  const t = useTranslations("almondEditor")
   const [uploadedImages, setUploadedImages] = useState<
     Array<{ image: string; pixelWidth: number; pixelHeight: number }>
   >([])
@@ -65,21 +74,48 @@ export function useImageTools({
     target: "layer" | "background" | "frame" = "layer"
   ) => {
     if (
-      !file.type.match(/^image\/(png|jpeg|webp)$/) ||
-      file.size > MAX_IMAGE_FILE_BYTES
+      mode !== "customer" &&
+      (!file.type.match(/^image\/(png|jpeg|webp)$/) ||
+        file.size > MAX_IMAGE_FILE_BYTES)
     ) {
       setMessage("PNG/JPG/WebP 4MB 이하 이미지만 사용할 수 있습니다.")
       return
     }
     try {
-      const bitmap = await createImageBitmap(file)
-      const pixelWidth = bitmap.width,
+      let bitmap: ImageBitmap
+      let blob: Blob = file
+      let pixelWidth: number
+      let pixelHeight: number
+
+      if (mode === "customer") {
+        const prepared = await prepareUpload(file)
+
+        if (!prepared.ok) {
+          setMessage(
+            prepared.reason === "unreadable"
+              ? UNREADABLE_MESSAGE
+              : t(`upload.${prepared.reason}`),
+            { sticky: true }
+          )
+
+          return
+        }
+
+        bitmap = prepared.bitmap
+        blob = prepared.blob
+        pixelWidth = prepared.pixelWidth
+        pixelHeight = prepared.pixelHeight
+      } else {
+        bitmap = await createImageBitmap(file)
+        pixelWidth = bitmap.width
         pixelHeight = bitmap.height
+      }
+
       const image = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(String(reader.result))
         reader.onerror = reject
-        reader.readAsDataURL(file)
+        reader.readAsDataURL(blob)
       })
       await rememberPreview(image, bitmap).finally(() => bitmap.close())
       if (target !== "background")
@@ -112,9 +148,7 @@ export function useImageTools({
           "내 라이브러리에 사진을 추가했습니다. 사진을 누르거나 자동담기를 사용하세요."
         )
     } catch {
-      setMessage(
-        "이미지를 읽지 못했습니다. 다른 PNG 또는 JPG 파일을 사용하세요."
-      )
+      setMessage(UNREADABLE_MESSAGE, { sticky: true })
     }
   }
   const fillFrames = () => {
@@ -205,7 +239,9 @@ export function useImageTools({
       })
       setMessage("배경을 투명하게 바꿨습니다. 가장자리를 확인하세요.")
     } catch {
-      setMessage("배경을 제거하지 못했습니다. 투명 PNG를 사용하세요.")
+      setMessage("배경을 제거하지 못했습니다. 투명 PNG를 사용하세요.", {
+        sticky: true,
+      })
     }
   }
   const applyImageFilter = async (
@@ -267,7 +303,7 @@ export function useImageTools({
         "이미지 필터를 적용했습니다. 'No filter'로 원본을 복원할 수 있습니다."
       )
     } catch {
-      setMessage("필터를 적용하지 못했습니다.")
+      setMessage("필터를 적용하지 못했습니다.", { sticky: true })
     }
   }
 

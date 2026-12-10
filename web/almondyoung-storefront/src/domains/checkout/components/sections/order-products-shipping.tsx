@@ -6,6 +6,10 @@ import { FreeShippingProgress } from "@/domains/cart/components/free-shipping-pr
 import { useTimeSaleForLine } from "@/components/providers/time-sale-provider"
 import { ShippingGroupNotice } from "@/domains/cart/components/shipping-group-notice"
 import { cartRequiresShipping } from "@/lib/api/medusa/shipping-method-policy"
+import {
+  DesignLineThumbnail,
+  almondDesignIdOf,
+} from "@/domains/almond-template/components/design-line-thumbnail"
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
 import { getVariantOptionLabel } from "@/lib/utils/variant-option-label"
 import { calcItemPrice, formatPrice } from "@/lib/utils/price-utils"
@@ -114,17 +118,21 @@ function ProductItem({
   const handle = item.product?.handle
   const optionLabel = getVariantOptionLabel(item.variant, variant_title ?? subtitle)
 
-  const summary = (
+  const productImage = (
+    <div className="relative h-[52px] w-[52px] lg:h-[64px] lg:w-[64px]">
+      <Image
+        src={getThumbnailUrl(thumbnail ?? "")}
+        fill
+        alt={productTitle}
+        sizes="(max-width: 1024px) 52px, 64px"
+        className="pointer-events-none rounded-[2px] object-cover select-none lg:rounded-[5px]"
+      />
+    </div>
+  )
+  const designId = almondDesignIdOf(item.metadata)
+
+  const summaryText = (
     <>
-      <div className="relative h-[52px] w-[52px] lg:h-[64px] lg:w-[64px]">
-        <Image
-          src={getThumbnailUrl(thumbnail ?? "")}
-          fill
-          alt={productTitle}
-          sizes="(max-width: 1024px) 52px, 64px"
-          className="pointer-events-none rounded-[2px] object-cover select-none lg:rounded-[5px]"
-        />
-      </div>
       <div className="flex-1">
         {lineSale && (
           <span className="bg-red-30 mb-1 inline-flex w-fit items-center rounded-[3px] px-1 py-0.5 text-[11px] leading-none font-medium text-white">
@@ -141,9 +149,43 @@ function ProductItem({
     </>
   )
 
+  const summary = (
+    <>
+      {productImage}
+      {summaryText}
+    </>
+  )
+
   return (
     <div className={showDivider ? "border-b border-gray-100 pb-4" : ""}>
-      {handle ? (
+      {designId ? (
+        // 시안 썸네일은 버튼이라 상품 링크 밖에 둔다
+        <div className="flex items-start gap-3 lg:gap-4">
+          <DesignLineThumbnail
+            id={designId}
+            fallback={
+              handle ? (
+                <LocalizedClientLink href={`/products/${handle}`}>
+                  {productImage}
+                </LocalizedClientLink>
+              ) : (
+                productImage
+              )
+            }
+            className="h-[52px] w-[52px] lg:h-[64px] lg:w-[64px]"
+          />
+          {handle ? (
+            <LocalizedClientLink
+              href={`/products/${handle}`}
+              className="flex flex-1 items-start"
+            >
+              {summaryText}
+            </LocalizedClientLink>
+          ) : (
+            summaryText
+          )}
+        </div>
+      ) : handle ? (
         <LocalizedClientLink
           href={`/products/${handle}`}
           className="flex items-start gap-3 lg:gap-4"

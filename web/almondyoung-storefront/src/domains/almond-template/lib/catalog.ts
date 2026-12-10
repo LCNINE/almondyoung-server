@@ -216,6 +216,7 @@ export const PRINT_PRODUCTS: Record<
   },
 }
 
+// 제작 기간(영업일) = 와우프레스 출고안내(wowpress.co.kr/info/lnbPage/cent/release, 2026-12-09 확인)의 출고일에 우리 접수 시간을 보수적으로 더한 값. 없으면 안내하지 않는다
 export const PRINT_SPECS: Record<
   PrintKind,
   {
@@ -226,6 +227,7 @@ export const PRINT_SPECS: Record<
     fileScale: number
     minImageDpi: number
     duplex: boolean
+    productionDays?: [number, number]
     note: string
   }
 > = {
@@ -237,6 +239,7 @@ export const PRINT_SPECS: Record<
     fileScale: 1,
     minImageDpi: 350,
     duplex: false,
+    productionDays: [1, 2],
     note: "공식 PET배너 칼선은 실물 크기(1:1). 네 모서리 40×40mm 타공, 안전선은 아몬드영이 정한 보수적 20mm입니다.",
   },
   mini: {
@@ -250,6 +253,7 @@ export const PRINT_SPECS: Record<
     fileScale: 1,
     minImageDpi: 350,
     duplex: false,
+    productionDays: [1, 2],
     note: "공식 미니배너 칼선은 실물 크기(1:1). 네 모서리 타공 표시와 사방 15mm 안쪽의 중요 문구 배치를 확인하세요. 거치대 부자재는 별도입니다.",
   },
   card: {
@@ -260,6 +264,7 @@ export const PRINT_SPECS: Record<
     fileScale: 1,
     minImageDpi: 300,
     duplex: true,
+    productionDays: [1, 2],
     note: "이지템플릿 명함 90×50mm와 규격 대조. 스노우지 250g·500매, 양면은 앞/뒷면 작업.",
   },
   bizcard: {
@@ -270,6 +275,7 @@ export const PRINT_SPECS: Record<
     fileScale: 1,
     minImageDpi: 300,
     duplex: true,
+    productionDays: [1, 2],
     note: "이지템플릿 명함 90×50mm 규격. 양면은 앞/뒷면 작업.",
   },
   window: {
@@ -284,6 +290,7 @@ export const PRINT_SPECS: Record<
     fileScale: 0.1,
     minImageDpi: 700,
     duplex: false,
+    productionDays: [1, 2],
     note: "일반현수막은 실물의 1/10 크기로 파일을 작업하고 이미지는 700dpi로 저장합니다. 선은 1mm, 글자는 5pt 이상(1/10 기준)이어야 하며 정사각은 비규격으로 주문합니다. 큐방(4cm)은 별도 부자재이고 안전선 20mm는 임시값입니다.",
   },
   menu: {
@@ -298,6 +305,7 @@ export const PRINT_SPECS: Record<
     fileScale: 1,
     minImageDpi: 300,
     duplex: false,
+    productionDays: [2, 3],
     note: "포맥스 3t와 코팅 포스터는 생산 품목이 다릅니다. 이지템플릿 규격·칼선은 미확인이고 안전선 10mm는 임시값입니다.",
   },
   diploma: {
@@ -318,6 +326,7 @@ export const PRINT_SPECS: Record<
     fileScale: 1,
     minImageDpi: 300,
     duplex: true,
+    productionDays: [1, 2],
     note: "90×90mm는 이지템플릿 명함의 기본 규격에 없습니다. 안전선 1.5mm는 임시값이며 비규격·용지·수량을 확인해야 합니다.",
   },
   invitation: {
@@ -331,6 +340,7 @@ export const PRINT_SPECS: Record<
     fileScale: 1,
     minImageDpi: 300,
     duplex: true,
+    productionDays: [1, 2],
     note: "소량 청첩장 엽서형. 작업 크기는 사방 1mm 크고, 글자·사진은 재단선 안쪽 3mm까지 둡니다.",
   },
   leaflet: {
@@ -344,6 +354,7 @@ export const PRINT_SPECS: Record<
     fileScale: 1,
     minImageDpi: 300,
     duplex: true,
+    productionDays: [1, 2],
     note: "소량전단 종이(A4·A3). 작업 크기는 사방 2mm 크고, 글자·사진은 재단선 안쪽 3mm까지 둡니다.",
   },
 }
@@ -371,4 +382,14 @@ export function templateKind(item: {
   if (item.kind && item.kind in PRINT_SPECS) return item.kind as PrintKind
 
   return PRINT_PRODUCTS[item.productId]?.kind
+}
+
+export function productionDaysOf(
+  kind?: string | null
+): [number, number] | undefined {
+  const known = Object.keys(PRINT_SPECS).find(
+    (key): key is PrintKind => key === kind
+  )
+
+  return known ? PRINT_SPECS[known].productionDays : undefined
 }

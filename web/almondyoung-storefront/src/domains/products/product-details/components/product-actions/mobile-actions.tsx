@@ -51,6 +51,7 @@ type MobileActionsProps = {
   isPending: boolean
   show: boolean
   templateHref?: string
+  templateLabel?: string
   onFileOrder?: () => void
   printFile?: AttachedPrintFile | null
   // 주문제작 상품인데 시안도 고객 파일도 없으면 담기·구매를 감춘다
@@ -58,6 +59,7 @@ type MobileActionsProps = {
   designAttached?: boolean
   almondDesignId?: string
   almondDesignHint?: string
+  almondPickSize?: { label: string; onPick: () => void }
   blockedLabel?: string
   showCustomOrderNotice?: boolean
 }
@@ -86,12 +88,14 @@ const MobileActions: React.FC<MobileActionsProps> = ({
   isPending,
   show,
   templateHref,
+  templateLabel,
   onFileOrder,
   printFile,
   purchaseHidden = false,
   designAttached,
   almondDesignId,
   almondDesignHint,
+  almondPickSize,
   blockedLabel,
   showCustomOrderNotice = false,
 }) => {
@@ -168,6 +172,7 @@ const MobileActions: React.FC<MobileActionsProps> = ({
           )}
           <PrintSourceButtons
             templateHref={templateHref}
+            templateLabel={templateLabel}
             onFileOrder={printFile ? undefined : onFileOrder}
           />
           {printFile && onFileOrder && (
@@ -178,6 +183,7 @@ const MobileActions: React.FC<MobileActionsProps> = ({
               designId={almondDesignId}
               attached={!!designAttached}
               hint={almondDesignHint}
+              pickSize={almondPickSize}
             />
           )}
           {showCustomOrderNotice && (
@@ -353,6 +359,7 @@ const MobileActions: React.FC<MobileActionsProps> = ({
             </div>
             <PrintSourceButtons
               templateHref={templateHref}
+              templateLabel={templateLabel}
               onFileOrder={printFile ? undefined : fileOrderFromSheet}
               className="mb-2"
             />

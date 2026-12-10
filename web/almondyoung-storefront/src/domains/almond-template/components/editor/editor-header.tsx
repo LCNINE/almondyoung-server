@@ -13,13 +13,16 @@ import {
 } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useTranslations } from "next-intl"
+import { leaveDestination, navigateTo } from "../../lib/edit-link"
+import type { Confirm } from "../../hooks/use-confirm"
 import type { AlmondEditor } from "../../hooks/use-almond-editor"
+import { OrderChoiceLine } from "./order-choice-line"
 import { OrderSteps } from "./order-steps"
 
 const ORDER_HINT_KEY = "almond-editor-order-hint-seen"
 
 // 처음 연 손님에게 주문은 오른쪽 위 버튼에서 시작한다는 걸 한 번만 알린다
-function useOrderHint(enabled: boolean) {
+export function useOrderHint(enabled: boolean) {
   const [open, setOpen] = useState(false)
   useEffect(() => {
     if (!enabled) return
@@ -37,6 +40,25 @@ function useOrderHint(enabled: boolean) {
   }
 
   return { open, dismiss }
+}
+
+export async function leaveEditor(
+  dirty: boolean,
+  confirm: Confirm,
+  message: string
+) {
+  if (dirty && !(await confirm(message))) return
+
+  const countryCode = window.location.pathname.split("/")[1] || "kr"
+  const destination = leaveDestination({
+    referrer: document.referrer,
+    origin: window.location.origin,
+    historyLength: window.history.length,
+    countryCode,
+  })
+
+  if (destination === "back") window.history.back()
+  else navigateTo(destination)
 }
 
 export function EditorHeader({ editor }: { editor: AlmondEditor }) {
@@ -57,6 +79,7 @@ export function EditorHeader({ editor }: { editor: AlmondEditor }) {
     save,
     saveAs,
     savedId,
+    signedIn,
     dirty,
     openLoad,
     importJson,
@@ -68,6 +91,7 @@ export function EditorHeader({ editor }: { editor: AlmondEditor }) {
     copySelected,
     pasteCopied,
     cutSelected,
+    confirm,
   } = editor
   const t = useTranslations("almondEditor")
   const customer = mode !== "designer"
@@ -76,14 +100,7 @@ export function EditorHeader({ editor }: { editor: AlmondEditor }) {
   return (
     <header className="relative flex h-[72px] shrink-0 items-stretch border-b bg-white text-xs shadow-sm">
       <button
-        onClick={() => {
-          if (
-            dirty &&
-            !window.confirm("저장하지 않은 변경사항이 있습니다. 나갈까요?")
-          )
-            return
-          window.history.back()
-        }}
+        onClick={() => leaveEditor(dirty, confirm, t("confirm.leave"))}
         className="w-[160px] border-r px-5 text-left text-lg font-black tracking-tight"
       >
         ALMOND<span className="text-amber-500">YOUNG</span>
@@ -154,6 +171,11 @@ export function EditorHeader({ editor }: { editor: AlmondEditor }) {
         </div>
       )}
       <div className={`flex items-stretch ${customer ? "" : "ml-auto"}`}>
+        {customer && !signedIn && (
+          <span className="hidden items-center whitespace-nowrap px-3 text-xs text-slate-500 2xl:flex">
+            {t("auth.hint")}
+          </span>
+        )}
         {[
           {
             label: "미리보기",
@@ -188,6 +210,9 @@ export function EditorHeader({ editor }: { editor: AlmondEditor }) {
             {label}
           </button>
         ))}
+        {customer && (
+          <OrderChoiceLine editor={editor} className="flex items-center px-3" />
+        )}
         {customer ? (
           <button
             onClick={() => {

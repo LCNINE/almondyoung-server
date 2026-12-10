@@ -11,10 +11,12 @@ import type { AttachedPrintFile } from "@/domains/almond-template/components/pri
 // 인쇄 상품에서 무엇으로 인쇄할지 고르는 두 갈래: 아몬드템플릿으로 디자인 / 내 파일로 주문
 export function PrintSourceButtons({
   templateHref,
+  templateLabel,
   onFileOrder,
   className,
 }: {
   templateHref?: string
+  templateLabel?: string
   onFileOrder?: () => void
   className?: string
 }) {
@@ -35,7 +37,7 @@ export function PrintSourceButtons({
               width={20}
               height={20}
             />
-            {t("templateButton")}
+            {templateLabel ?? t("templateButton")}
           </Button>
         </LocalizedClientLink>
       )}

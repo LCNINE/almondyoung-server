@@ -185,6 +185,22 @@ export function canDecodeFont(bytes: ArrayBuffer) {
 }
 
 const loading = new Map<string, Promise<void>>()
+const failedFamilies = new Set<string>()
+
+export const resetFailedFonts = () => failedFamilies.clear()
+
+export const markFontFailed = (family: string) => failedFamilies.add(family)
+
+export function hasFailedFont(
+  layers: readonly { type: string; visible?: boolean; fontFamily?: string }[]
+) {
+  return layers.some((layer) => {
+    if (layer.type !== "text" || layer.visible === false) return false
+    const family = layer.fontFamily?.match(UPLOADED_FONT)?.[1]
+
+    return family !== undefined && failedFamilies.has(family)
+  })
+}
 
 const uploadedFileId = (hex: string) =>
   `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
@@ -207,9 +223,15 @@ export function loadUploadedFont(value: string | undefined) {
   const [, family, hex] = match
   let pending = loading.get(family)
   if (!pending) {
-    pending = fetchUploadedFont(family, uploadedFileId(hex)).catch(() => {
-      loading.delete(family)
-    })
+    pending = fetchUploadedFont(family, uploadedFileId(hex)).then(
+      () => {
+        failedFamilies.delete(family)
+      },
+      () => {
+        loading.delete(family)
+        failedFamilies.add(family)
+      }
+    )
     loading.set(family, pending)
   }
   return pending

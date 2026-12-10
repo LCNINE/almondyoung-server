@@ -1,7 +1,12 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { StoreRoute, User } from '@app/authorization';
-import { CustomerFileRejectionDto, ReuploadPrintFileDto } from '../dto/store-print-orders.dto';
+import {
+  CustomerFileRejectionDto,
+  CustomerPrintProgressDto,
+  PrintProgressQueryDto,
+  ReuploadPrintFileDto,
+} from '../dto/store-print-orders.dto';
 import { StorePrintOrdersService } from '../services/store-print-orders.service';
 
 interface AuthenticatedCustomer {
@@ -18,6 +23,15 @@ export class StorePrintOrdersController {
   @ApiOperation({ summary: '다시 올려야 하는 내 인쇄 파일(알림 벨)' })
   fileRejections(@User() customer: AuthenticatedCustomer): Promise<CustomerFileRejectionDto[]> {
     return this.service.fileRejections(customer.userId);
+  }
+
+  @Get('progress')
+  @ApiOperation({ summary: '내 주문 인쇄 줄의 진행 상태와 송장(주문 상세)' })
+  progress(
+    @Query() query: PrintProgressQueryDto,
+    @User() customer: AuthenticatedCustomer,
+  ): Promise<CustomerPrintProgressDto[]> {
+    return this.service.progress(customer.userId, query.lineIds);
   }
 
   @Post(':salesOrderLineId/file')

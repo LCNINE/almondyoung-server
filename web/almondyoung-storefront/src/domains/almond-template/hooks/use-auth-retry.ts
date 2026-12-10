@@ -1,6 +1,9 @@
 import { unstable_isUnrecognizedActionError } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
+import { useTranslations } from "next-intl"
 import { createBrowserLogger } from "@packages/web-observability/browser"
+import { afterOfFailure } from "../lib/edit-link"
+import type { EditorMode } from "./use-template-storage"
 
 export const AUTH_CHANNEL = "almond-template-auth"
 
@@ -47,9 +50,17 @@ export function isUnauthorized(error: unknown) {
 }
 
 // 배포 전에 연 탭은 서버 액션 id 가 달라 저장·업로드가 전부 실패한다
-export function failureMessage(error: unknown, failure: string) {
+// 고객 편집기는 임시본이 남아 새로고침해도 이어서 할 수 있고, 디자이너 편집기는 임시본이 없다
+export function failureMessage(
+  error: unknown,
+  failure: string,
+  mode: EditorMode,
+  updatedReload: string
+) {
   if (unstable_isUnrecognizedActionError(error))
-    return "사이트가 업데이트되어 이 화면에서는 처리할 수 없습니다. 새로고침 후 다시 시도해 주세요. 저장하지 않은 작업은 사라집니다."
+    return mode === "designer"
+      ? "사이트가 업데이트되어 이 화면에서는 처리할 수 없습니다. 새로고침 후 다시 시도해 주세요. 저장하지 않은 작업은 사라집니다."
+      : updatedReload
 
   return failure
 }
@@ -113,9 +124,17 @@ export function reportFailure(error: unknown, failure: string) {
   })
 }
 
-export function useAuthRetry(setMessage: (message: string) => void) {
+export function useAuthRetry(
+  setMessage: (
+    message: string,
+    options?: { retry?: () => void; sticky?: boolean }
+  ) => void,
+  mode: EditorMode
+) {
+  const t = useTranslations("almondEditor")
   const [authRequired, setAuthRequired] = useState(false)
   const pending = useRef<{ task: Task; failure: string } | null>(null)
+  const [pendingFailure, setPendingFailure] = useState<string | null>(null)
 
   const attempt = async (task: Task) => {
     try {
@@ -135,14 +154,25 @@ export function useAuthRetry(setMessage: (message: string) => void) {
     return false
   }
 
-  const runAuthed = async (task: Task, failure: string) => {
+  // 배포 뒤 탭은 다시 해도 같으므로 다시 시도 없이 남기기만 한다
+  const notifyFailure = (error: unknown, task: Task, failure: string) => {
+    const message = failureMessage(error, failure, mode, t("updatedReload"))
+
+    if (unstable_isUnrecognizedActionError(error))
+      return setMessage(message, { sticky: true })
+
+    setMessage(message, { retry: () => void runAuthed(task, failure) })
+  }
+
+  const runAuthed = async (task: Task, failure: string): Promise<void> => {
     try {
       if (await attempt(task)) return
       pending.current = { task, failure }
+      setPendingFailure(failure)
       setAuthRequired(true)
     } catch (error) {
       reportFailure(error, failure)
-      setMessage(failureMessage(error, failure))
+      notifyFailure(error, task, failure)
     }
   }
 
@@ -152,13 +182,15 @@ export function useAuthRetry(setMessage: (message: string) => void) {
     try {
       if (await attempt(current.task)) {
         pending.current = null
+        setPendingFailure(null)
         setAuthRequired(false)
       }
     } catch (error) {
       pending.current = null
+      setPendingFailure(null)
       setAuthRequired(false)
       reportFailure(error, current.failure)
-      setMessage(failureMessage(error, current.failure))
+      notifyFailure(error, current.task, current.failure)
     }
   }
 
@@ -188,9 +220,25 @@ export function useAuthRetry(setMessage: (message: string) => void) {
   }, [])
 
   const dismissAuth = () => {
+    const failure = pending.current?.failure ?? null
+
     pending.current = null
+    setPendingFailure(null)
     setAuthRequired(false)
+    const after = afterOfFailure(failure)
+
+    // 닫으면 하려던 저장·주문이 안 된 채라는 걸 남겨 둔다
+    if (after === "order")
+      setMessage(t("auth.dismissedOrder"), { sticky: true })
+    else if (after === "save" || after === "saveAs")
+      setMessage(t("auth.dismissed"), { sticky: true })
   }
 
-  return { authRequired, runAuthed, retryPending, dismissAuth }
+  return {
+    authRequired,
+    pendingFailure,
+    runAuthed,
+    retryPending,
+    dismissAuth,
+  }
 }

@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { useTranslations } from "next-intl"
 import { createPortal } from "react-dom"
 import { Search, X } from "lucide-react"
 import { PRINT_PRODUCTS, PRINT_SPECS } from "../../../lib/catalog"
@@ -109,6 +110,7 @@ export function TemplatePanel({
     loadPublished,
     applyStarter,
   } = editor
+  const t = useTranslations("almondEditor")
   const [confirming, setConfirming] = useState<Card | null>(null)
   const query = templateSearch.trim()
   const cards: Card[] =
@@ -197,7 +199,9 @@ export function TemplatePanel({
         <p className="px-[13px] pt-5 text-[13px] text-[#70777F]">
           {query
             ? `‘${query}’에 맞는 템플릿이 없습니다.`
-            : "게시된 시안이 없습니다."}
+            : mode === "customer"
+              ? t("customer.noTemplates")
+              : "게시된 시안이 없습니다."}
         </p>
       )}
       {confirming && (
@@ -205,7 +209,7 @@ export function TemplatePanel({
           <div
             role="alertdialog"
             aria-label="현재 슬라이드의 내용이 선택한 템플릿으로 교체 됩니다."
-            className="relative w-[450px] rounded-[14px] border border-[#E0E1E5] bg-white px-10 shadow-[3px_3px_10px_rgba(44,45,47,0.25)]"
+            className="relative w-[450px] max-w-[95vw] rounded-[14px] border border-[#E0E1E5] bg-white px-6 md:px-10 shadow-[3px_3px_10px_rgba(44,45,47,0.25)]"
           >
             <button
               type="button"

@@ -1,4 +1,9 @@
 {
+  "designLine": {
+    "zoom": "View design larger",
+    "title": "Design to order"
+  },
+  "unsafeLabel": "This may get cut off. Move it inside the dotted line.",
   "steps": {
     "label": "Order steps",
     "design": "Design",
@@ -12,5 +17,146 @@
     "body": "We check for cut-off text and blurry photos, then you can order right away.",
     "dismiss": "Got it"
   },
-  "textEditHint": "Enter to apply · Shift+Enter for new line · Esc to cancel"
+  "textEditHint": "Enter to apply · Shift+Enter for new line · Esc to cancel",
+  "resume": {
+    "title": "Continue where you left off?",
+    "body": "Your unsaved work is still in this browser.",
+    "continue": "Continue",
+    "restart": "Start over",
+    "restored": "Your previous work has been restored."
+  },
+  "toast": {
+    "retry": "Try again",
+    "close": "Close"
+  },
+  "loadFailed": {
+    "title": "We couldn't load the design.",
+    "retry": "Load again"
+  },
+  "updatedReload": "The site was updated. Please refresh the page and try again.",
+  "upload": {
+    "heic": "This browser can't open HEIC photos. Please convert it to JPG and upload again.",
+    "unsupported": "Only PNG, JPG and WebP photos can be uploaded.",
+    "tooLarge": "The photo is too large to shrink. Please upload a smaller one.",
+    "helpImage": "You can upload PNG, JPG and WebP photos. Large photos are resized automatically."
+  },
+  "customer": {
+    "noTemplates": "There are no designs for this product yet.",
+    "blankStart": "You can start right away on a blank canvas.",
+    "colorNote": "Colors on screen may look slightly different when printed.",
+    "printProof": "Try printing it",
+    "pngImageFailed": "We could not load a photo in your design, so the image was not created. Please try again soon, or use the ‘{button}’ button if you are in a hurry.",
+    "pngFailed": "We could not create the design image. Please try again soon, or use the ‘{button}’ button.",
+    "helpColorTitle": "Screen colors and printed colors",
+    "helpColorScreen": "- Screens make color with light and print makes it with ink, so prints can look slightly darker and richer than the screen.",
+    "helpColorBright": "- Neon and very bright colors differ even more.",
+    "helpTextOutline": "- Text is converted to its exact shape when it is sent to print."
+  },
+  "pageError": {
+    "title": "We couldn't open the editor.",
+    "body": "Please try again in a moment.",
+    "retry": "Try again",
+    "gallery": "Back to designs"
+  },
+  "edgeWarning": {
+    "title": "A white edge may show along the border"
+  },
+  "fontWarning": "The font could not load on screen, so a different font is shown. Your print will use the font you chose.",
+  "auth": {
+    "hint": "Log in to save or order your design.",
+    "title": "Log in required",
+    "description": "Your work is still here. After you log in, we will pick up where you left off.",
+    "close": "Close",
+    "retry": "Try again",
+    "login": "Log in",
+    "ariaLabel": "Log in required",
+    "returned": "You are logged in. Please tap what you were doing again.",
+    "dismissed": "Not saved yet. Log in to save.",
+    "dismissedOrder": "Not ordered yet. Log in to place your order.",
+    "notRestored": "We could not restore your earlier work. Please start again.",
+    "popupBlocked": "Pop-ups are blocked. Allow pop-ups, then tap Log in again.",
+    "draftFailed": "We could not keep your work safely, so we did not leave this page. Please try again in a moment."
+  },
+  "mobile": {
+    "exit": "Exit",
+    "undo": "Undo",
+    "redo": "Redo",
+    "preview": "Preview",
+    "more": "More",
+    "order": "Order",
+    "tools": "Editing tools",
+    "sheetClose": "Close",
+    "load": "Open",
+    "save": "Save",
+    "saveAs": "Save as",
+    "help": "Editing help",
+    "notice": "Before you order",
+    "front": "Front",
+    "back": "Back",
+    "size": "{width} × {height} mm",
+    "fit": "Fit to screen",
+    "selection": {
+      "label": "Edit selection",
+      "done": "Done",
+      "edit": "Edit",
+      "font": "Font",
+      "size": "Size",
+      "color": "Color",
+      "copy": "Copy",
+      "forward": "Forward",
+      "delete": "Delete",
+      "unlock": "Unlock",
+      "lockedHint": "This element is locked. Unlock it to move it.",
+      "fixedHint": "This element is fixed and can't be changed."
+    },
+    "textSheet": {
+      "label": "Edit text",
+      "apply": "Apply"
+    },
+    "rename": "Rename",
+    "touchHelp": {
+      "title": "Editing by touch",
+      "tap": "Tap an item to select it.",
+      "drag": "Drag with one finger to move it.",
+      "pinch": "Pinch with two fingers to zoom.",
+      "pan": "Drag with two fingers to move the view.",
+      "edit": "After selecting, tap Edit below to change the text.",
+      "done": "Tap Done when you finish."
+    },
+    "sizeSheet": {
+      "fontSize": "Text size {value}",
+      "fontSizeLabel": "Text size",
+      "box": "{percent}% · {width} × {height} mm",
+      "boxLabel": "Size",
+      "smaller": "Smaller",
+      "bigger": "Bigger"
+    },
+    "colorSheet": {
+      "more": "More colors"
+    }
+  },
+  "remakeConditions": {
+    "title": "Remake and refund conditions",
+    "view": "View conditions",
+    "lowRes": "- Low-resolution images reduce print quality.",
+    "colorDiff": "- Colors may vary slightly each time the same file is printed.",
+    "preview": "- The editing screen and the actual print can differ, so please check the preview carefully. If you order without checking, a remake or refund is difficult.",
+    "noRefund": "- Because this is a made-to-order product, exchanges and refunds for a change of mind are not available.",
+    "noCancel": "- Once printing starts, the order cannot be canceled. Other items in the same order can be canceled separately.",
+    "defect": "- For a print defect, please contact customer service with photos within 5 days of the day you receive the prints. If confirmed, we will remake it, and you must send back all the prints you received.",
+    "fileIssue": "- Problems caused by the file, such as a color difference under 10%, RGB colors, or low-resolution images, are not treated as defects. If you fix the file and have it remade, 50% of the production cost is added.",
+    "refund": "- Refunds are available only when a remake is difficult, or in case of a shipping accident or a dispatch delay (5 business days or more)."
+  },
+  "confirm": {
+    "title": "Confirm",
+    "ok": "OK",
+    "cancel": "Cancel",
+    "leave": "You have unsaved changes. Leave anyway?",
+    "openOther": "You have unsaved changes. Open another design?",
+    "delete": "Delete \"{title}\"?",
+    "publishedNotice": " This design is published, so the change shows to customers right away.",
+    "otherOwner": "This design was made by someone else. Edit the original?{notice}\nIf you cancel, it will be saved under a different name.",
+    "overwriteDesigner": "A design named \"{name}\" already exists. Overwrite it?{notice}",
+    "overwriteCustomer": "A design named \"{name}\" already exists. Overwrite it?{notice}"
+  }
 }

@@ -5,13 +5,16 @@ import { createAlmondDesign } from "@/lib/api/ugc/almond-designs"
 import { printSvg } from "../components/print-svg"
 import { PRINT_SPECS } from "../lib/catalog"
 import { uploadDesignImages } from "../lib/design-images"
-import { printsBack, type Design } from "../lib/document"
+import { printsBack, withLowResAccepted, type Design } from "../lib/document"
+import { editQuery, ORDER_FAILURE } from "../lib/edit-link"
 
 type Params = {
   design: Design
   productId: string
   variantId: string
   templateId: string
+  lowResAccepted?: boolean
+  flushDraft: (options?: { force?: boolean }) => Promise<boolean>
   runAuthed: (task: () => Promise<void>, failure: string) => Promise<void>
 }
 
@@ -20,6 +23,8 @@ export function useDesignOrder({
   productId,
   variantId,
   templateId,
+  lowResAccepted,
+  flushDraft,
   runAuthed,
 }: Params) {
   const router = useRouter()
@@ -37,15 +42,27 @@ export function useDesignOrder({
             : Promise.resolve(undefined),
         ])
         const { id } = await createAlmondDesign({
-          design: stored,
+          design: withLowResAccepted(stored, lowResAccepted === true),
           frontSvg,
           backSvg,
           templateId: templateId || undefined,
         })
-        router.push(
-          `/${countryCode}/products/${productId}?${variantId ? `v_id=${variantId}&` : ""}almond_design=${id}&almond_size=${stored.widthMm}x${stored.heightMm}`
+
+        // 돌아왔을 때 같은 임시본을 이어 열도록 지금 기록을 이어 하기 주소로 바꾼다
+        await flushDraft({ force: true })
+
+        const edit = editQuery(window.location.search)
+
+        window.history.replaceState(
+          window.history.state,
+          "",
+          `${window.location.pathname}?${edit}&resume=1`
         )
-      }, "주문용 시안을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.")
+
+        router.push(
+          `/${countryCode}/products/${productId}?${variantId ? `v_id=${variantId}&` : ""}almond_design=${id}&almond_size=${stored.widthMm}x${stored.heightMm}&almond_edit=${encodeURIComponent(edit)}`
+        )
+      }, ORDER_FAILURE)
     )
 
   return { ordering, orderDesign }

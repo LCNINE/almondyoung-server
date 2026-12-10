@@ -32,7 +32,9 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import type { ReactNode } from "react"
+import { useTranslations } from "next-intl"
 import type { AlmondEditor } from "../../../hooks/use-almond-editor"
+import { RemakeConditions } from "../../remake-conditions"
 
 type Item = [LucideIcon, string, ReactNode]
 
@@ -161,6 +163,8 @@ const SHORTCUTS: Item[] = [
   ],
 ]
 
+const TOUCH_KEYS = ["tap", "drag", "pinch", "pan", "edit", "done"] as const
+
 const TABS = [
   ["editing", "편집기능"],
   ["shortcuts", "단축키"],
@@ -198,11 +202,19 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export function HelpDialog({ editor }: { editor: AlmondEditor }) {
-  const { setHelpOpen, helpTab, setHelpTab, spec } = editor
+  const { setHelpOpen, helpTab, setHelpTab, spec, mode } = editor
+  const t = useTranslations("almondEditor")
+  const customer = mode === "customer"
+  const tabs = editor.compact ? TABS.filter(([id]) => id !== "shortcuts") : TABS
+  const tab = editor.compact && helpTab === "shortcuts" ? "editing" : helpTab
+  const placement = editor.compact
+    ? "absolute inset-x-0 top-[52px] bottom-0 w-full max-w-none"
+    : "absolute top-[72px] right-0 bottom-12 w-[400px] max-w-[90vw]"
+
   return (
     <aside
       aria-label="편집 도움말"
-      className="absolute top-[72px] right-0 bottom-12 z-30 flex w-[400px] max-w-[90vw] flex-col border border-[#1a1c20] bg-white shadow-[0_8px_24px_rgba(0,0,0,0.18)]"
+      className={`${placement} z-30 flex flex-col border border-[#1a1c20] bg-white shadow-[0_8px_24px_rgba(0,0,0,0.18)]`}
     >
       <div className="relative flex h-11 shrink-0 items-center justify-center border-b">
         <h2 className="text-sm font-semibold">도움말</h2>
@@ -216,29 +228,39 @@ export function HelpDialog({ editor }: { editor: AlmondEditor }) {
       </div>
       <div className="flex-1 overflow-y-auto px-5 py-4">
         <div className="mb-5 flex flex-wrap gap-1.5">
-          {TABS.map(([id, label]) => (
+          {tabs.map(([id, label]) => (
             <button
               key={id}
-              aria-pressed={helpTab === id}
-              className={`rounded-full px-3 py-1.5 text-xs ${helpTab === id ? "bg-[#1a1c20] text-white" : "bg-[#f3f4f5] text-[#1a1c20]"}`}
+              aria-pressed={tab === id}
+              className={`rounded-full px-3 py-1.5 text-xs ${tab === id ? "bg-[#1a1c20] text-white" : "bg-[#f3f4f5] text-[#1a1c20]"}`}
               onClick={() => setHelpTab(id)}
             >
               {label}
             </button>
           ))}
         </div>
-        {helpTab === "editing" ? (
-          <Section title="메뉴별 기능">
-            <List items={MENU} />
-          </Section>
-        ) : helpTab === "shortcuts" ? (
+        {tab === "editing" ? (
+          <>
+            {editor.compact && (
+              <Section title={t("mobile.touchHelp.title")}>
+                {TOUCH_KEYS.map((key) => (
+                  <p key={key}>- {t(`mobile.touchHelp.${key}`)}</p>
+                ))}
+              </Section>
+            )}
+            <Section title="메뉴별 기능">
+              <List items={MENU} />
+            </Section>
+          </>
+        ) : tab === "shortcuts" ? (
           <Section title="단축키">
             <List items={SHORTCUTS} />
             <p className="pt-2">Mac 에서는 Ctrl 대신 ⌘ 를 누릅니다.</p>
           </Section>
-        ) : helpTab === "image" ? (
+        ) : tab === "image" ? (
           <>
             <Section title="이미지 해상도">
+              {customer && <p>- {t("upload.helpImage")}</p>}
               <p>
                 - 이 상품({spec.label})은 {spec.minImageDpi}dpi 이상의 고해상도
                 이미지를 권장합니다.
@@ -246,24 +268,31 @@ export function HelpDialog({ editor }: { editor: AlmondEditor }) {
                   ` 인쇄 파일은 실물의 1/${Math.round(1 / spec.fileScale)} 크기로 만들어지며 해상도는 그 기준입니다.`}
               </p>
               <p>
-                - 해상도가 낮은 이미지는 캔버스에 「⚠ 인쇄 비권장」으로
-                표시되고, 그대로는 인쇄 파일 확인을 통과할 수 없습니다.
+                - 해상도가 낮은 이미지는 캔버스에 ⚠ 인쇄 비권장으로 표시됩니다.
+                그대로 주문하면 흐리게 인쇄되고 재작업·환불이 어렵습니다.
               </p>
               <p>
                 - 해상도가 낮은 이미지를 억지로 키우면 흐리게 인쇄됩니다. 원본
                 사진을 쓰세요.
               </p>
             </Section>
-            <Section title="RGB / CMYK 색상의 차이">
-              <p>
-                - RGB 는 모니터·휴대폰 화면의 빛의 색, CMYK 는
-                청록·자홍·노랑·검정 잉크를 섞는 인쇄 색입니다.
-              </p>
-              <p>
-                - 인쇄 파일은 CMYK 로 변환되어, 화면보다 조금 어둡고 진하게
-                인쇄될 수 있습니다. 형광색·아주 밝은 색은 특히 차이가 큽니다.
-              </p>
-            </Section>
+            {customer ? (
+              <Section title={t("customer.helpColorTitle")}>
+                <p>{t("customer.helpColorScreen")}</p>
+                <p>{t("customer.helpColorBright")}</p>
+              </Section>
+            ) : (
+              <Section title="RGB / CMYK 색상의 차이">
+                <p>
+                  - RGB 는 모니터·휴대폰 화면의 빛의 색, CMYK 는
+                  청록·자홍·노랑·검정 잉크를 섞는 인쇄 색입니다.
+                </p>
+                <p>
+                  - 인쇄 파일은 CMYK 로 변환되어, 화면보다 조금 어둡고 진하게
+                  인쇄될 수 있습니다. 형광색·아주 밝은 색은 특히 차이가 큽니다.
+                </p>
+              </Section>
+            )}
           </>
         ) : (
           <>
@@ -282,37 +311,11 @@ export function HelpDialog({ editor }: { editor: AlmondEditor }) {
             </Section>
             <Section title="작업 / 주문 시 유의사항">
               <p>
-                - 글자는 인쇄 파일에서 외곽선(아웃라인)으로 바뀌어 접수됩니다.
+                {customer
+                  ? t("customer.helpTextOutline")
+                  : "- 글자는 인쇄 파일에서 외곽선(아웃라인)으로 바뀌어 접수됩니다."}
               </p>
-              <p>- 저해상도 이미지는 인쇄 품질이 떨어집니다.</p>
-              <p>
-                - 같은 데이터라도 인쇄할 때마다 색상 차이가 생길 수 있습니다.
-              </p>
-              <p>
-                - 편집 화면과 실제 인쇄물은 다를 수 있으니 미리보기로 꼼꼼히
-                확인하세요. 확인하지 않고 주문한 경우 재작업·환불이 어렵습니다.
-              </p>
-              <p>
-                - 주문 제작 상품이라 단순 변심에 의한 교환·환불이 불가합니다.
-              </p>
-              <p>
-                - 인쇄 제작이 시작되면 주문을 취소할 수 없습니다. 같은 주문의
-                다른 상품은 따로 취소할 수 있습니다.
-              </p>
-              <p>
-                - 인쇄 불량은 받으신 날부터 5일 안에 사진과 함께 고객센터로
-                문의해 주세요. 확인되면 재제작해 드리며, 받으신 인쇄물은 모두
-                돌려보내 주셔야 합니다.
-              </p>
-              <p>
-                - 색상 차이 10% 미만, RGB 색상, 저해상도 이미지 등 파일로 인한
-                문제는 불량으로 보지 않습니다. 파일을 고쳐 다시 제작하면
-                제작비의 50%가 추가됩니다.
-              </p>
-              <p>
-                - 환불은 재제작이 어렵거나 배송 사고, 출고 지연(5영업일 이상)일
-                때만 가능합니다.
-              </p>
+              <RemakeConditions />
             </Section>
           </>
         )}

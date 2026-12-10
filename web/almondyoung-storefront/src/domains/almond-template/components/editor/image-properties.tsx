@@ -72,7 +72,7 @@ export function ImageProperties({
       className={
         inline
           ? "w-full bg-white text-sm"
-          : "absolute top-[18%] right-5 z-20 max-h-[72%] w-[285px] overflow-y-auto border bg-white text-sm shadow-lg"
+          : "absolute top-[18%] right-5 z-20 max-h-[72%] w-[285px] max-w-[95vw] overflow-y-auto border bg-white text-sm shadow-lg"
       }
       style={inline ? undefined : panel.panelStyle}
     >

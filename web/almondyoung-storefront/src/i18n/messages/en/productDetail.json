@@ -78,6 +78,7 @@
     "shippingCarrier": "Carrier: CJ Logistics",
     "shippingCarrierValue": "Carrier: {carrier}",
     "shippingNote1": "Average delivery takes 1-2 days; please note delays may occur depending on the carrier.",
+    "productionTime": "Made in {min}-{max} business days, then shipped; delivery takes 1-2 days",
     "shippingNote2": "Jeju / remote island areas may take a bit longer.",
     "shippingNote3": "Jeju / remote island areas may require additional fees.",
     "shippingNote4": "Your order will be shipped after payment is confirmed.",
@@ -140,10 +141,12 @@
     "stockShortToast": "Not enough stock. Please reduce the quantity and try again.",
     "membersOnlyCta": "Join membership to purchase",
     "almondDesignAttached": "Your edited design will be added with this item.",
+    "almondDesignLowRes": "You went ahead with a blurry photo. The print may look blurry, and a reprint or refund is hard for this reason.",
     "almondDesignSizeMismatch": "Size doesn't match",
     "almondDesignTitle": "Your design",
     "almondDesignChooseOption": "Choose an option and this design will be added with it.",
-    "almondDesignSizeHint": "Choose the option that matches your design size ({size}mm)."
+    "almondDesignSizeHint": "Choose the option that matches your design size ({size}mm).",
+    "almondDesignPickSize": "Pick the option for your design size ({size}mm)"
   },
   "cartModal": {
     "addingTitle": "Adding to cart",
@@ -432,6 +435,7 @@
     }
   },
   "printFile": {
+    "editDesignButton": "Edit your design again",
     "templateButton": "Design with a template",
     "fileButton": "Order with my file",
     "sourceRequired": "Design with a template or upload your file to order",

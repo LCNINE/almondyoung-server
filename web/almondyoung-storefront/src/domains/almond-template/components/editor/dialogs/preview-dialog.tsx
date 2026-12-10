@@ -1,11 +1,14 @@
 import { X } from "lucide-react"
+import { useTranslations } from "next-intl"
 import { Backdrop } from "../../graphic"
 import { LayerStack } from "../../layer-stack"
 import type { AlmondEditor } from "../../../hooks/use-almond-editor"
 import { OrderSteps } from "../order-steps"
 import { sideBackground, unfiltered } from "../../../lib/document"
+import { previewScale } from "../../../lib/popover-place"
 
 export function PreviewDialog({ editor }: { editor: AlmondEditor }) {
+  const t = useTranslations("almondEditor")
   const {
     mode,
     design,
@@ -20,6 +23,18 @@ export function PreviewDialog({ editor }: { editor: AlmondEditor }) {
     ordering,
     orderDesign,
   } = editor
+  const phone = editor.compact
+  const mobileBtn = phone ? "min-h-11 flex-1" : ""
+  const scale = phone
+    ? previewScale(
+        { widthMm: design.widthMm, heightMm: design.heightMm },
+        { width: window.innerWidth, height: window.innerHeight }
+      )
+    : Math.min(
+        700 / design.widthMm,
+        Math.max(200, window.innerHeight - 210) / design.heightMm
+      )
+
   return (
     <div
       role="dialog"
@@ -27,13 +42,21 @@ export function PreviewDialog({ editor }: { editor: AlmondEditor }) {
       aria-label="시안 미리보기"
       className="absolute inset-0 z-20 flex flex-col bg-white"
     >
-      <div className="flex h-16 items-center justify-between border-b px-6">
+      <div
+        className={
+          phone
+            ? "flex h-16 items-center justify-between border-b px-3 md:px-6"
+            : "flex h-16 items-center justify-between border-b px-6"
+        }
+      >
         {mode === "designer" ? (
           <strong>
             시안 미리보기 · {previewSide === "front" ? "앞면" : "뒷면"}
           </strong>
         ) : (
-          <OrderSteps current={2} />
+          <div className={phone ? "hidden md:flex" : "flex"}>
+            <OrderSteps current={2} />
+          </div>
         )}
         <div className="flex gap-2">
           <button
@@ -63,18 +86,8 @@ export function PreviewDialog({ editor }: { editor: AlmondEditor }) {
           id="almond-proof"
           viewBox={`0 0 ${design.widthMm} ${design.heightMm}`}
           style={{
-            width:
-              design.widthMm *
-              Math.min(
-                700 / design.widthMm,
-                Math.max(200, window.innerHeight - 210) / design.heightMm
-              ),
-            height:
-              design.heightMm *
-              Math.min(
-                700 / design.widthMm,
-                Math.max(200, window.innerHeight - 210) / design.heightMm
-              ),
+            width: design.widthMm * scale,
+            height: design.heightMm * scale,
           }}
           className="bg-white shadow-xl"
         >
@@ -93,22 +106,39 @@ export function PreviewDialog({ editor }: { editor: AlmondEditor }) {
           />
         </svg>
       </div>
-      <div className="flex items-center justify-end gap-3 border-t p-4">
+      <div
+        className={
+          phone
+            ? "flex flex-col gap-2 border-t p-4 md:flex-row md:items-center md:justify-end md:gap-3"
+            : "flex items-center justify-end gap-3 border-t p-4"
+        }
+      >
         <p className="mr-auto text-xs text-slate-500">
           화면과 실제 인쇄 색상은 다를 수 있습니다. 문구·안전영역·해상도를
           확인하세요.
         </p>
-        <button className="rounded border px-4 py-2" onClick={exportPng}>
-          시안 다운로드
-        </button>
-        {mode === "designer" && (
-          <button className="rounded border px-4 py-2" onClick={exportSvg}>
-            시안 SVG 다운로드
+        <div className={phone ? "flex gap-2 md:contents" : "contents"}>
+          <button
+            className={`${mobileBtn} rounded border px-4 py-2`}
+            onClick={exportPng}
+          >
+            시안 다운로드
           </button>
-        )}
-        <button className="rounded border px-4 py-2" onClick={printProof}>
-          시안출력
-        </button>
+          {mode === "designer" && (
+            <button
+              className={`${mobileBtn} rounded border px-4 py-2`}
+              onClick={exportSvg}
+            >
+              시안 SVG 다운로드
+            </button>
+          )}
+          <button
+            className={`${mobileBtn} rounded border px-4 py-2`}
+            onClick={printProof}
+          >
+            {mode === "designer" ? "시안출력" : t("customer.printProof")}
+          </button>
+        </div>
         {mode === "designer" ? (
           <button
             className="rounded bg-slate-900 px-4 py-2 text-white"
@@ -118,7 +148,7 @@ export function PreviewDialog({ editor }: { editor: AlmondEditor }) {
           </button>
         ) : (
           <button
-            className="bg-primary rounded-lg px-8 py-3 text-base font-bold text-white disabled:opacity-50"
+            className={`bg-primary ${phone ? "min-h-11 w-full" : ""} rounded-lg px-8 py-3 text-base font-bold text-white disabled:opacity-50`}
             disabled={ordering}
             onClick={orderDesign}
           >

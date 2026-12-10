@@ -78,6 +78,7 @@
     "shippingCarrier": "配送のご案内 : 配送会社はCJ大韓通運です。",
     "shippingCarrierValue": "配送のご案内 : 配送会社は{carrier}です。",
     "shippingNote1": "平均的に1~2日程度かかりますが、配送会社の事情により変動する場合がありますので、ご了承ください。",
+    "productionTime": "制作{min}~{max}営業日後に出荷、配送は1~2日",
     "shippingNote2": "済州/島嶼山間地域は少しお時間がかかる場合があります。",
     "shippingNote3": "済州/島嶼山間地域は別途追加料金がかかる場合があります。",
     "shippingNote4": "ご注文の商品はご入金確認後に発送いたします。",
@@ -140,10 +141,12 @@
     "stockShortToast": "在庫が不足しているため追加できません。数量を減らしてお試しください。",
     "membersOnlyCta": "メンバーシップに加入して購入",
     "almondDesignAttached": "編集したデザインが一緒に追加されます。",
+    "almondDesignLowRes": "ぼやけた写真のまま進めました。印刷物がぼやける可能性があり、そのため再制作・返金は難しくなります。",
     "almondDesignSizeMismatch": "サイズが合いません",
     "almondDesignTitle": "編集したデザイン",
     "almondDesignChooseOption": "オプションを選ぶとこのデザインも一緒に追加されます。",
-    "almondDesignSizeHint": "デザインのサイズ({size}mm)と同じオプションを選んでください。"
+    "almondDesignSizeHint": "デザインのサイズ({size}mm)と同じオプションを選んでください。",
+    "almondDesignPickSize": "デザインのサイズ({size}mm)のオプションを選ぶ"
   },
   "cartModal": {
     "addingTitle": "カートに追加中",
@@ -432,6 +435,7 @@
     }
   },
   "printFile": {
+    "editDesignButton": "デザインをもう一度編集",
     "templateButton": "テンプレートでデザイン",
     "fileButton": "自分のファイルで注文",
     "sourceRequired": "テンプレートでデザインするか、ファイルをアップロードすると注文できます",

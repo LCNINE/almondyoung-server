@@ -539,6 +539,14 @@ export function usePenTool({
   const penUp = () => {
     dragging.current = null
   }
+  // 두 손가락 확대가 시작되면 긋던 선과 막 찍은 점을 버린다. 기록은 남기지 않는다
+  const cancelStroke = () => {
+    setStroke(null)
+    const index = dragging.current
+    dragging.current = null
+    if (index !== null)
+      setDraft((points) => points.filter((_, i) => i !== index))
+  }
 
   const startPointEdit = () => {
     if (!selected || !editable) return
@@ -760,6 +768,7 @@ export function usePenTool({
     : []
 
   return {
+    cancelStroke,
     drawMode,
     penActive,
     pencilActive,

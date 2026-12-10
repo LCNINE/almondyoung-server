@@ -10,6 +10,7 @@ import { getCashReceipts, getBankTransferDepositAccount, getActiveRefundRequest 
 import { getReviewEligibilities } from "@/lib/api/ugc/reviews"
 import { getOwnerships } from "@/lib/api/library/library-api"
 import { listPrintFileRejections } from "@/lib/api/print/print-file-rejections"
+import { listPrintProgress } from "@/lib/api/print/print-progress"
 
 interface OrderDetailsPageProps {
   params: Promise<{ countryCode: string }>
@@ -56,6 +57,7 @@ export default async function OrderDetailsPage({
     ownerships,
     eligibilities,
     printFileRejections,
+    printProgress,
   ] = await Promise.all([
       intentId ? getCashReceipts(intentId) : Promise.resolve([]),
       intentId ? getBankTransferDepositAccount(intentId) : Promise.resolve(null),
@@ -71,6 +73,16 @@ export default async function OrderDetailsPage({
         ? listPrintFileRejections()
             .then((rows) => rows.filter((row) => row.channelOrderId === order.id))
             .catch(() => [])
+        : Promise.resolve([]),
+      // 인쇄 진행 단계도 부가 정보다 — 못 받으면 단계 표시만 빠진다
+      order
+        ? listPrintProgress((order.items ?? []).map((item) => item.id)).catch(
+            (error) => {
+              console.warn("print progress fetch failed", error)
+
+              return []
+            }
+          )
         : Promise.resolve([]),
     ])
   const digitalOwnerships = ownerships?.data ?? []
@@ -105,6 +117,7 @@ export default async function OrderDetailsPage({
             autoOpenRefund={refund === "1"}
             reviewHrefs={reviewHrefs}
             printFileRejections={printFileRejections}
+            printProgress={printProgress}
           />
         </MypageLayout>
       </div>
@@ -124,6 +137,7 @@ export default async function OrderDetailsPage({
           autoOpenRefund={refund === "1"}
           reviewHrefs={reviewHrefs}
           printFileRejections={printFileRejections}
+          printProgress={printProgress}
         />
       </div>
     </WithHeaderLayout>

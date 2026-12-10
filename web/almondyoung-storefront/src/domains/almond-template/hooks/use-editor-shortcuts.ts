@@ -15,7 +15,8 @@ type Params = {
   setPreview: (open: boolean) => void
   setTextDialog: (text: string | null) => void
   setHelpOpen: (open: boolean) => void
-  setIssues: (issues: string[]) => void
+  edgeWarnings: string[]
+  closeIssues: () => void
   setSaveDialog: (open: boolean) => void
   setLoadDialog: (open: boolean) => void
   undo: () => void
@@ -38,6 +39,7 @@ type Params = {
   canSave: boolean
   save: () => void
   saveNamed: () => void
+  confirming?: boolean
 }
 
 // 글자를 치는 칸에서는 방향키·Delete 가 그 칸의 몫이다
@@ -85,7 +87,8 @@ export function useEditorShortcuts({
   setPreview,
   setTextDialog,
   setHelpOpen,
-  setIssues,
+  edgeWarnings,
+  closeIssues,
   setSaveDialog,
   setLoadDialog,
   undo,
@@ -108,11 +111,15 @@ export function useEditorShortcuts({
   canSave,
   save,
   saveNamed,
+  confirming = false,
 }: Params) {
   const latestSave = useRef(save)
   latestSave.current = save
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
+      // 확인창이 떠 있는 동안은 브라우저 확인창처럼 편집기 단축키를 모두 멈춘다
+      if (confirming) return
+
       if ((event.metaKey || event.ctrlKey) && letter(event) === "s") {
         event.preventDefault()
         if (!canSave || event.repeat) return
@@ -121,6 +128,7 @@ export function useEditorShortcuts({
           !preview &&
           textDialog === null &&
           !issues.length &&
+          !edgeWarnings.length &&
           !loadDialog
         ) {
           const active = document.activeElement
@@ -142,7 +150,7 @@ export function useEditorShortcuts({
         setPreview(false)
         setTextDialog(null)
         setHelpOpen(false)
-        setIssues([])
+        closeIssues()
         setSaveDialog(false)
         setLoadDialog(false)
         return
@@ -151,6 +159,7 @@ export function useEditorShortcuts({
         preview ||
         textDialog !== null ||
         issues.length ||
+        edgeWarnings.length ||
         saveDialog ||
         loadDialog
       )

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import type { OrderChoice } from "../lib/order-choice"
 import { PRINT_PRODUCTS, PRINT_SPECS, type PrintKind } from "../lib/catalog"
 import type { TemplateProduct } from "../lib/template-product"
 import {
@@ -6,6 +7,7 @@ import {
   SHAPE_TEXT_TYPES,
   updateLayer,
   newDesign,
+  bleedGaps,
   printIssues,
   printWarnings,
   printsBack,
@@ -15,18 +17,25 @@ import {
   type Layer,
 } from "../lib/document"
 import { mm, nextGroupName } from "../lib/layer"
+import { hasFailedFont } from "../lib/fonts"
 import { useCanvasInteraction } from "./use-canvas-interaction"
+import { useCompactLayout } from "./use-compact-layout"
 import { useDesignHistory } from "./use-design-history"
 import { useEditorShortcuts } from "./use-editor-shortcuts"
 import { useImageTools } from "./use-image-tools"
 import { useLayerActions } from "./use-layer-actions"
 import { usePenTool } from "./use-pen-tool"
 import { useAuthRetry } from "./use-auth-retry"
+import { useSignedIn } from "./use-signed-in"
+import { useToastState } from "./use-toast-state"
 import { useDesignOrder } from "./use-design-order"
 import { useTemplateExport } from "./use-template-export"
+import { useConfirmState } from "./use-confirm"
 import { useTemplateStorage, type EditorMode } from "./use-template-storage"
 
 export type Side = "front" | "back"
+export type PropSheet = "text" | "font" | "size" | "color"
+
 export type EditorTool =
   | "spec"
   | "text"
@@ -49,9 +58,14 @@ export type AlmondEditorProps = {
   templateId?: string
   savedId?: string
   initialDesign?: Design
+  resume?: boolean
+  signedIn?: boolean
+  choice?: OrderChoice
+  phoneHint?: boolean
 }
 
 export function useAlmondEditor({
+  phoneHint = false,
   productId = "",
   kind: initialKind,
   templateProduct,
@@ -61,6 +75,9 @@ export function useAlmondEditor({
   templateId = "",
   savedId = "",
   initialDesign,
+  resume = false,
+  signedIn: initialSignedIn = true,
+  choice,
 }: AlmondEditorProps) {
   // 게시한 상품은 PRINT_PRODUCTS 에 없어 상품 페이지가 찾아 준 인쇄 유형과 시안 크기로 시작한다
   const kind =
@@ -68,17 +85,26 @@ export function useAlmondEditor({
     initialKind ??
     PRINT_PRODUCTS[productId]?.kind ??
     "pet"
-  const { design, setDesign, history, future, change, commit, undo, redo } =
-    useDesignHistory(() => {
-      if (initialDesign) return initialDesign
-      const initial = newDesign(kind, productId)
-      const matched =
-        PRINT_SPECS[initial.kind].sizes.find(
-          ([w, h]) => `${w}x${h}` === size
-        ) ?? templateProduct?.size
-      if (matched) [initial.widthMm, initial.heightMm] = matched
-      return initial
-    })
+  const {
+    design,
+    setDesign,
+    history,
+    future,
+    change,
+    commit,
+    undo,
+    redo,
+    startGesture,
+    endGesture,
+  } = useDesignHistory(() => {
+    if (initialDesign) return initialDesign
+    const initial = newDesign(kind, productId)
+    const matched =
+      PRINT_SPECS[initial.kind].sizes.find(([w, h]) => `${w}x${h}` === size) ??
+      templateProduct?.size
+    if (matched) [initial.widthMm, initial.heightMm] = matched
+    return initial
+  })
   const [side, setSide] = useState<Side>("front")
   const [removedBack, setRemovedBack] = useState<Pick<
     Design,
@@ -98,24 +124,34 @@ export function useAlmondEditor({
   const [showRuler, setShowRuler] = useState(false)
   const [showCutline, setShowCutline] = useState(true)
   const [showSafety, setShowSafety] = useState(true)
-  const [toast, setToast] = useState({ text: "", id: 0 })
+  const { toast, setMessage, dismissMessage } = useToastState()
   const message = toast.text
-  const setMessage = useCallback(
-    (text: string) => setToast((current) => ({ text, id: current.id + 1 })),
-    []
-  )
-  useEffect(() => {
-    if (!toast.text) return
-    const timer = setTimeout(() => setToast((t) => ({ ...t, text: "" })), 3000)
-    return () => clearTimeout(timer)
-  }, [toast.id])
   const [tool, setTool] = useState<EditorTool>(
     mode === "customer" ? "image" : "template"
   )
   const [panelOpen, setPanelOpen] = useState(true)
+  const compact = useCompactLayout(mode, phoneHint)
+  const [propSheet, setPropSheet] = useState<PropSheet | null>(null)
+  useEffect(() => setPropSheet(null), [selectedId, groupIds.length])
+  // 폰 배치에서 닫은 패널이 PC 배치로 넘어오지 않게 들어가기 전 상태를 기억한다
+  const widePanelOpen = useRef(panelOpen)
+  const wasCompact = useRef(false)
+  useEffect(() => {
+    if (compact === wasCompact.current) return
+
+    wasCompact.current = compact
+    if (compact) {
+      widePanelOpen.current = panelOpen
+      setPanelOpen(false)
+
+      return
+    }
+
+    setPanelOpen(widePanelOpen.current)
+  }, [compact])
   const [textDialog, setTextDialog] = useState<string | null>(null)
   const [issues, setIssues] = useState<string[]>([])
-  // 인쇄 전 확인에 한 번 걸리면 그 뒤로 캔버스에 안전영역을 벗어난 상자를 빨갛게 보여준다
+  // 고객은 처음부터, 디자이너는 인쇄 전 확인에 한 번 걸린 뒤부터 캔버스에 안전영역 밖 상자를 빨갛게 보여준다
   const [safetyChecked, setSafetyChecked] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [helpTab, setHelpTab] = useState<
@@ -161,6 +197,9 @@ export function useAlmondEditor({
   const layers = design[side]
   const selected = layers.find((layer) => layer.id === selectedId)
   const group = layers.filter((layer) => groupIds.includes(layer.id))
+  useEffect(() => {
+    if (!selected) setPropSheet(null)
+  }, [!!selected])
   const moveGroup = (dx: number, dy: number) =>
     change({
       ...design,
@@ -187,7 +226,11 @@ export function useAlmondEditor({
   const removeGroup = () => {
     change({
       ...design,
-      [side]: layers.filter((layer) => !groupIds.includes(layer.id)),
+      [side]: layers.filter(
+        (layer) =>
+          !groupIds.includes(layer.id) ||
+          (mode === "customer" && !actions.canEdit(layer))
+      ),
     })
     setGroupIds([])
   }
@@ -297,6 +340,7 @@ export function useAlmondEditor({
     setSelectedId(null)
     setGroupIds(ids)
   }
+  const cancelStrokeRef = useRef<() => void>(() => {})
   const canvas = useCanvasInteraction({
     design,
     setDesign,
@@ -310,6 +354,8 @@ export function useAlmondEditor({
     cropId,
     photoEditId,
     selectedId,
+    compact,
+    onPinchStart: () => cancelStrokeRef.current(),
     onPaperClick: (onPaper) => {
       const picked = onPaper && !!sideBackground(design, side).backgroundImage
       setBackgroundSelected(picked)
@@ -326,13 +372,17 @@ export function useAlmondEditor({
     setBackgroundSelected(false)
     setMessage("배경 이미지를 지웠습니다. 되돌리려면 Ctrl+Z")
   }
-  const auth = useAuthRetry(setMessage)
+  const auth = useAuthRetry(setMessage, mode)
+  const signedIn = useSignedIn(initialSignedIn)
+  const confirmState = useConfirmState()
   const storage = useTemplateStorage({
+    confirm: confirmState.confirm,
     mode,
     productId,
     size,
     templateId,
     savedDesignId: savedId,
+    resume,
     runAuthed: auth.runAuthed,
     design,
     setDesign,
@@ -379,6 +429,7 @@ export function useAlmondEditor({
     svgRef: canvas.svgRef,
     handleSize: canvas.handleSize,
   })
+  cancelStrokeRef.current = pen.cancelStroke
 
   useEffect(() => {
     if (
@@ -431,6 +482,7 @@ export function useAlmondEditor({
       axis
     )
   const images = useImageTools({
+    mode,
     design,
     side,
     layers,
@@ -448,26 +500,54 @@ export function useAlmondEditor({
     previewSide,
     svgRef: canvas.svgRef,
     setMessage,
+    mode,
   })
+  // 흐린 사진 경고를 보고 그대로 진행했는지. 고객 주문에만 남기고 그 뒤 사진을 고쳤으면 지운다
+  const [lowResAccepted, setLowResAccepted] = useState(false)
   const order = useDesignOrder({
     design,
     productId,
     variantId,
     templateId,
+    lowResAccepted:
+      mode === "customer" &&
+      lowResAccepted &&
+      printWarnings(design, { customer: true }).length > 0,
+    flushDraft: storage.flushDraft,
     runAuthed: auth.runAuthed,
   })
   // 막는 문제(빈 문구·안전영역 등)는 고쳐야 넘어가고, 해상도만 낮으면 확인 후 그대로 진행할 수 있다
   const [warnings, setWarnings] = useState<string[]>([])
+  const [edgeWarnings, setEdgeWarnings] = useState<string[]>([])
+  const [fontWarning, setFontWarning] = useState(false)
   const openPreview = () => {
     setIssues([])
     setWarnings([])
+    setEdgeWarnings([])
+    setFontWarning(false)
     setPreviewSide(side)
     setPreview(true)
   }
+  const proceedAnyway = () => {
+    setLowResAccepted(warnings.length > 0)
+    openPreview()
+  }
+  const closeIssues = () => {
+    setIssues([])
+    setEdgeWarnings([])
+    setFontWarning(false)
+  }
   const complete = () => {
-    const found = printIssues(design)
-    const warned = printWarnings(design)
+    const customer = mode === "customer"
+    const found = printIssues(design, { customer })
+    const warned = printWarnings(design, { customer })
+    // 흰 띠는 고객에게만 막지 않고 알린다
+    const edge = customer ? bleedGaps(design, { customer }) : []
+    const fontFailed =
+      customer && (hasFailedFont(design.front) || hasFailedFont(design.back))
     setWarnings(warned)
+    setEdgeWarnings(edge)
+    setFontWarning(fontFailed)
     if (found.length) {
       setSafetyChecked(true)
 
@@ -475,9 +555,14 @@ export function useAlmondEditor({
     }
 
     if (warned.length) return setIssues(warned)
+
+    if (edge.length || fontFailed) return
+    setLowResAccepted(false)
     openPreview()
   }
   useEffect(() => {
+    if (compact) return
+
     const kind = selected?.type
     if (kind !== "qr" && kind !== "text") return
     // 레이어 패널에서 고를 때는 패널을 그대로 둔다. 바꾸면 이름 바꾸기·순서 끌기를 못 한다
@@ -485,9 +570,11 @@ export function useAlmondEditor({
     setPanelOpen(true)
   }, [selectedId, selected?.type])
   useEditorShortcuts({
+    confirming: confirmState.message !== null,
     preview,
     textDialog,
     issues,
+    edgeWarnings: fontWarning ? [...edgeWarnings, "font"] : edgeWarnings,
     saveDialog: storage.saveDialog,
     loadDialog: storage.loadDialog,
     selected,
@@ -498,7 +585,7 @@ export function useAlmondEditor({
     setPreview,
     setTextDialog,
     setHelpOpen,
-    setIssues,
+    closeIssues,
     setSaveDialog: storage.setSaveDialog,
     setLoadDialog: storage.setLoadDialog,
     undo,
@@ -552,6 +639,10 @@ export function useAlmondEditor({
   })
 
   return {
+    compact,
+    // 되돌리기로 고른 요소가 사라지면 시트만 남지 않게 한다
+    propSheet: selected ? propSheet : null,
+    setPropSheet,
     pinnedId,
     setPinnedId,
     layerInspect,
@@ -559,6 +650,7 @@ export function useAlmondEditor({
     productId,
     mode,
     variantId,
+    choice,
     size,
     design,
     change,
@@ -566,6 +658,8 @@ export function useAlmondEditor({
     future,
     undo,
     redo,
+    startGesture,
+    endGesture,
     side,
     setSide,
     hasBack,
@@ -591,6 +685,8 @@ export function useAlmondEditor({
     setShowSafety,
     message,
     toastId: toast.id,
+    toastRetry: toast.retry,
+    dismissMessage,
     setMessage,
     tool,
     setTool,
@@ -600,7 +696,9 @@ export function useAlmondEditor({
     setTextDialog,
     issues,
     setIssues,
+    closeIssues,
     safetyChecked,
+    showUnsafe: mode === "customer" || safetyChecked,
     helpOpen,
     setHelpOpen,
     helpTab,
@@ -618,7 +716,11 @@ export function useAlmondEditor({
     selectedPrintWarning,
     complete,
     warnings,
+    edgeWarnings,
+    fontWarning,
+    setEdgeWarnings,
     openPreview,
+    proceedAnyway,
     photoEditId,
     setPhotoEditId,
     startPhotoEdit,
@@ -635,6 +737,8 @@ export function useAlmondEditor({
     showOverflow,
     setShowOverflow,
     ...storage,
+    confirm: confirmState.confirm,
+    confirmState,
     ...canvas,
     ...actions,
     ...images,
@@ -642,6 +746,7 @@ export function useAlmondEditor({
     ...exporter,
     ...order,
     ...auth,
+    signedIn,
   }
 }
 

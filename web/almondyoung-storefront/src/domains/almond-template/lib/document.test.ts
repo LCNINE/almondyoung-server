@@ -278,6 +278,53 @@ describe("아몬드템플릿", () => {
     )
   })
 
+  it("고객 검사는 레이어 이름 대신 종류 이름을 쓴다", () => {
+    const design = newDesign("mini")
+    design.front = [
+      {
+        id: "f",
+        type: "frame",
+        name: "bg_photo_v2",
+        x: 20,
+        y: 20,
+        width: 50,
+        height: 50,
+        fill: "#ffffff",
+      },
+    ]
+    expect(printIssues(design, { customer: true }).join()).toContain("사진")
+    expect(printIssues(design, { customer: true }).join()).not.toContain(
+      "bg_photo_v2"
+    )
+    expect(printIssues(design).join()).toContain("bg_photo_v2")
+  })
+
+  it("고객 해상도 경고도 레이어 이름 대신 종류 이름을 쓴다", () => {
+    const design = newDesign("mini")
+    design.front = [
+      {
+        id: "f",
+        type: "frame",
+        name: "bg_photo_v2",
+        x: 20,
+        y: 20,
+        width: 50,
+        height: 50,
+        fill: "#ffffff",
+        image: "data:image/png;base64,AA==",
+        pixelWidth: 500,
+        pixelHeight: 500,
+      },
+    ]
+    expect(printWarnings(design, { customer: true }).join()).toContain(
+      "앞면의 사진:"
+    )
+    expect(printWarnings(design, { customer: true }).join()).not.toContain(
+      "bg_photo_v2"
+    )
+    expect(printWarnings(design).join()).toContain("bg_photo_v2")
+  })
+
   it("글자 상자가 안전선을 넘어도 실제 글자가 안쪽이면 통과한다", () => {
     const design = newDesign("mini")
     const wide = {
@@ -871,6 +918,32 @@ describe("재단 여유 가장자리 검사", () => {
     design.front = [flush, bled, inside]
 
     expect(bleedGaps(design)).toEqual([expect.stringContaining("앞면의 바탕")])
+  })
+
+  it("고객용은 레이어 이름 대신 종류 이름과 고객 문장을 쓴다", () => {
+    const design = newDesign("bizcard")
+    design.front = [
+      { ...makeLayer("rect", design), name: "디자이너 이름", x: 0, y: 10 },
+    ]
+
+    expect(bleedGaps(design, { customer: true })).toEqual([
+      "앞면의 도형: 가장자리 끝까지 늘려 주세요. 재단이 밀리면 흰 띠가 보일 수 있어요.",
+    ])
+    expect(bleedGaps(design)).toEqual([
+      expect.stringContaining("앞면의 디자이너 이름"),
+    ])
+  })
+
+  it("고객용은 고객이 못 바꾸는 잠긴·편집 불가 레이어를 빼고 기본은 그대로 알린다", () => {
+    const design = newDesign("bizcard")
+    const base = { ...makeLayer("rect", design), x: 0, y: 10 }
+    design.front = [
+      { ...base, name: "잠김", locked: true },
+      { ...base, name: "편집불가", editable: false },
+    ]
+
+    expect(bleedGaps(design, { customer: true })).toEqual([])
+    expect(bleedGaps(design)).toHaveLength(2)
   })
 
   it("재단 여유가 없는 종류와 회전한 레이어는 보지 않는다", () => {

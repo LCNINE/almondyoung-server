@@ -65,6 +65,49 @@ describeIfDb('PrintOrderReader board (tabs, summary)', () => {
     return row?.id ?? '';
   }
 
+  it("reads print progress only for the customer's own order lines", async () => {
+    await inRollbackTx(conn.db, async (tx) => {
+      const reader = new PrintOrderReader(makeDbService(conn.db));
+      const owner = randomUUID();
+      const other = randomUUID();
+
+      async function seedCustomerPrint(customerId: string, itemId: string, over: Partial<PrintOrderRow>): Promise<string> {
+        const { salesOrderId, lineId } = await seedOrder(tx, randomUUID());
+        await tx.update(wmsTables.salesOrders).set({ customerId }).where(eq(wmsTables.salesOrders.id, salesOrderId));
+        await tx
+          .update(wmsTables.salesOrderLines)
+          .set({ channelOrderItemId: itemId })
+          .where(eq(wmsTables.salesOrderLines.id, lineId));
+        await tx
+          .insert(wmsTables.printOrders)
+          .values({ salesOrderId, salesOrderLineId: lineId, almondDesignId: randomUUID(), ...over });
+
+        return lineId;
+      }
+
+      const ownItem = `ordli_${randomUUID()}`;
+      const pendingItem = `ordli_${randomUUID()}`;
+      const otherItem = `ordli_${randomUUID()}`;
+      const ownLine = await seedCustomerPrint(owner, ownItem, {
+        status: 'shipped',
+        trackingNumber: '123456789012',
+      });
+      await seedCustomerPrint(owner, pendingItem, { status: 'pending' });
+      await seedCustomerPrint(other, otherItem, { status: 'submitted', vendorInProduction: true });
+
+      expect(await reader.customerLineProgress(owner, [ownItem, pendingItem, otherItem], tx)).toEqual([
+        {
+          salesOrderLineId: ownLine,
+          channelOrderItemId: ownItem,
+          status: 'shipped',
+          vendorInProduction: false,
+          trackingNumber: '123456789012',
+        },
+      ]);
+      expect(await reader.customerLineProgress(owner, [otherItem], tx)).toEqual([]);
+    });
+  });
+
   it('ignores print lines and fully cancelled non-print lines when checking the production label', async () => {
     await inRollbackTx(conn.db, async (tx) => {
       const reader = new PrintOrderReader(makeDbService(conn.db));

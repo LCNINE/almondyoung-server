@@ -1,10 +1,12 @@
 import { createTranslator } from "next-intl"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { HttpTypes } from "@medusajs/types"
 import type { CustomerReturn } from "@/lib/types/ui/returns"
 import mypage from "@/i18n/messages/ko/mypage.json"
 import { mapOrderSummaryItems } from "./order-summary-items"
 import { groupOrderItems } from "./order-status-groups"
+
+vi.mock("@/lib/api/ugc/almond-designs", () => ({ getAlmondDesign: vi.fn() }))
 
 const translate = createTranslator({
   locale: "ko",
@@ -35,6 +37,26 @@ const ret = (overrides: Partial<CustomerReturn> = {}): CustomerReturn => ({
 })
 
 describe("mapOrderSummaryItems", () => {
+  it("줄 메타데이터의 시안 id 를 almondDesignId 로 옮기고 없으면 비운다", () => {
+    const id = "0b9d6b1e-5c0a-4a53-9d3c-8a1f2e3d4c5b"
+    const mapped = mapOrderSummaryItems(
+      {
+        id: "o",
+        items: [
+          { id: "x", title: "시안", quantity: 1, metadata: { almond_design_id: id } },
+          { id: "y", title: "일반", quantity: 1 },
+          { id: "z", title: "깨진 값", quantity: 1, metadata: { almond_design_id: "../x" } },
+        ],
+      } as unknown as HttpTypes.StoreOrder,
+      [],
+      t
+    )
+
+    expect(mapped[0].almondDesignId).toBe(id)
+    expect(mapped[1].almondDesignId).toBeUndefined()
+    expect(mapped[2].almondDesignId).toBeUndefined()
+  })
+
   it("기본 옵션값만 있는 상품은 품번으로 되돌아가지 않는다", () => {
     const orderWithDefaultOption = {
       id: "order-default",

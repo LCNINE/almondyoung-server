@@ -25,6 +25,14 @@ export function needsTemplateList(productId: string) {
   return !PRINT_PRODUCTS[productId]
 }
 
+// 목록을 못 받았을 때 고정 상품이면 빈 목록으로 계속하고, 아니면 던져 에러 경계가 받게 한다
+export function templatesOrThrow<T>(productId: string, templates: T[] | null): T[] {
+  if (templates) return templates
+  if (!needsTemplateList(productId)) return []
+
+  throw new Error("almond-template-list-failed")
+}
+
 // 고정 상품이 먼저, 없으면 공개 템플릿이 가리키는 상품(아몬드템플릿에서 게시한 상품)과 그 시안 크기
 export function templateProductOf(
   productId: string,

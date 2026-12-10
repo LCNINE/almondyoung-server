@@ -10,7 +10,7 @@ export function OrderSteps({ current }: { current: 1 | 2 }) {
   return (
     <ol
       aria-label={t("label")}
-      className="flex items-center gap-2 text-[13px] text-slate-600"
+      className="flex shrink-0 items-center gap-2 whitespace-nowrap text-[13px] text-slate-600"
     >
       {STEPS.map((step, index) => {
         const number = index + 1
@@ -39,7 +39,9 @@ export function OrderSteps({ current }: { current: 1 | 2 }) {
               >
                 {done ? <Check size={12} strokeWidth={3} /> : number}
               </span>
-              {t(step)}
+              <span className={cn(!active && "hidden 2xl:inline")}>
+                {t(step)}
+              </span>
             </span>
           </li>
         )

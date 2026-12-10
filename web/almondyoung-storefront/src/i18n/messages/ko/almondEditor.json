@@ -1,4 +1,9 @@
 {
+  "designLine": {
+    "zoom": "시안 크게 보기",
+    "title": "주문할 시안"
+  },
+  "unsafeLabel": "잘릴 수 있어요. 점선 안으로 옮겨 주세요.",
   "steps": {
     "label": "주문 단계",
     "design": "디자인",
@@ -12,5 +17,146 @@
     "body": "글자가 잘리거나 사진이 흐린 곳이 없는지 확인한 뒤 바로 주문할 수 있어요.",
     "dismiss": "알겠어요"
   },
-  "textEditHint": "Enter 적용 · Shift+Enter 줄바꿈 · Esc 취소"
+  "textEditHint": "Enter 적용 · Shift+Enter 줄바꿈 · Esc 취소",
+  "resume": {
+    "title": "이어서 작업할까요?",
+    "body": "저장하지 않은 작업이 이 브라우저에 남아 있어요.",
+    "continue": "이어서 하기",
+    "restart": "처음부터 하기",
+    "restored": "하던 작업을 불러왔어요."
+  },
+  "toast": {
+    "retry": "다시 시도",
+    "close": "닫기"
+  },
+  "loadFailed": {
+    "title": "시안을 불러오지 못했어요.",
+    "retry": "다시 불러오기"
+  },
+  "updatedReload": "사이트가 업데이트됐어요. 새로고침한 뒤 다시 해 주세요.",
+  "upload": {
+    "heic": "이 브라우저는 HEIC 사진을 열 수 없어요. JPG로 바꿔서 올려 주세요.",
+    "unsupported": "PNG, JPG, WebP 사진만 올릴 수 있어요.",
+    "tooLarge": "사진이 너무 커서 줄이지 못했어요. 더 작은 사진을 올려 주세요.",
+    "helpImage": "PNG, JPG, WebP 사진을 올릴 수 있어요. 큰 사진은 줄여서 올라가요."
+  },
+  "customer": {
+    "noTemplates": "이 상품에 맞는 시안이 아직 없어요.",
+    "blankStart": "빈 캔버스에서 바로 만들 수 있어요.",
+    "colorNote": "화면 색과 인쇄 색은 조금 다를 수 있어요.",
+    "printProof": "프린터로 인쇄해 보기",
+    "pngImageFailed": "시안에 넣은 사진을 불러오지 못해 이미지를 만들지 못했어요. 잠시 후 다시 시도해 주세요. 급하면 ‘{button}’ 버튼을 이용해 주세요.",
+    "pngFailed": "시안 이미지를 만들지 못했어요. 잠시 후 다시 시도하거나 ‘{button}’ 버튼을 이용해 주세요.",
+    "helpColorTitle": "화면 색과 인쇄 색의 차이",
+    "helpColorScreen": "- 화면은 빛으로, 인쇄는 잉크로 색을 내서 인쇄물이 화면보다 조금 어둡고 진할 수 있어요.",
+    "helpColorBright": "- 형광색이나 아주 밝은 색은 차이가 더 커요.",
+    "helpTextOutline": "- 글자는 인쇄할 때 모양 그대로 변환되어 접수돼요."
+  },
+  "pageError": {
+    "title": "편집기를 열지 못했어요.",
+    "body": "잠시 뒤 다시 시도해 주세요.",
+    "retry": "다시 시도",
+    "gallery": "시안 목록으로"
+  },
+  "edgeWarning": {
+    "title": "가장자리에 흰 띠가 보일 수 있어요"
+  },
+  "fontWarning": "화면에서 글꼴을 불러오지 못해 다른 글꼴로 보여요. 인쇄물은 고른 글꼴로 나와요.",
+  "auth": {
+    "hint": "저장과 주문은 로그인한 뒤에 할 수 있어요.",
+    "title": "로그인이 필요해요",
+    "description": "작업 내용은 그대로 있어요. 로그인하면 하던 일을 이어서 할게요.",
+    "close": "닫기",
+    "retry": "다시 시도",
+    "login": "로그인",
+    "ariaLabel": "로그인 필요",
+    "returned": "로그인했어요. 하려던 일을 다시 눌러 주세요.",
+    "dismissed": "아직 저장되지 않았어요. 로그인하면 저장할 수 있어요.",
+    "dismissedOrder": "아직 주문하지 않았어요. 로그인하면 주문할 수 있어요.",
+    "notRestored": "하던 작업을 되살리지 못했어요. 처음부터 다시 만들어 주세요.",
+    "popupBlocked": "팝업이 막혀 있어요. 팝업을 허용한 뒤 로그인을 다시 눌러 주세요.",
+    "draftFailed": "작업 내용을 안전하게 보관하지 못해 로그인 페이지로 이동하지 않았어요. 잠시 후 다시 시도해 주세요."
+  },
+  "mobile": {
+    "exit": "나가기",
+    "undo": "이전",
+    "redo": "이후",
+    "preview": "미리보기",
+    "more": "더보기",
+    "order": "주문하기",
+    "tools": "편집 도구",
+    "sheetClose": "닫기",
+    "load": "불러오기",
+    "save": "저장",
+    "saveAs": "다른 이름으로 저장",
+    "help": "편집 도움말",
+    "notice": "작업 시 유의사항",
+    "front": "앞면",
+    "back": "뒷면",
+    "size": "{width} × {height} mm",
+    "fit": "화면에 맞추기",
+    "selection": {
+      "label": "고른 요소 편집",
+      "done": "완료",
+      "edit": "수정",
+      "font": "글꼴",
+      "size": "크기",
+      "color": "색",
+      "copy": "복사",
+      "forward": "앞으로",
+      "delete": "삭제",
+      "unlock": "잠금 풀기",
+      "lockedHint": "잠긴 요소예요. 풀면 옮길 수 있어요.",
+      "fixedHint": "바꿀 수 없게 고정된 요소예요."
+    },
+    "textSheet": {
+      "label": "문구 수정",
+      "apply": "적용"
+    },
+    "rename": "이름 바꾸기",
+    "touchHelp": {
+      "title": "터치로 편집하기",
+      "tap": "요소를 한 번 누르면 골라져요.",
+      "drag": "한 손가락으로 끌면 옮겨져요.",
+      "pinch": "두 손가락을 벌리거나 모으면 확대하거나 줄여요.",
+      "pan": "두 손가락으로 끌면 화면이 움직여요.",
+      "edit": "고른 뒤 아래 줄의 수정을 누르면 글자를 고칠 수 있어요.",
+      "done": "다 고쳤으면 완료를 눌러요."
+    },
+    "sizeSheet": {
+      "fontSize": "글자 크기 {value}",
+      "fontSizeLabel": "글자 크기",
+      "box": "{percent}% · {width} × {height} mm",
+      "boxLabel": "크기",
+      "smaller": "작게",
+      "bigger": "크게"
+    },
+    "colorSheet": {
+      "more": "다른 색 고르기"
+    }
+  },
+  "remakeConditions": {
+    "title": "재제작·환불 조건",
+    "view": "조건 보기",
+    "lowRes": "- 저해상도 이미지는 인쇄 품질이 떨어집니다.",
+    "colorDiff": "- 같은 데이터라도 인쇄할 때마다 색상 차이가 생길 수 있습니다.",
+    "preview": "- 편집 화면과 실제 인쇄물은 다를 수 있으니 미리보기로 꼼꼼히 확인하세요. 확인하지 않고 주문한 경우 재작업·환불이 어렵습니다.",
+    "noRefund": "- 주문 제작 상품이라 단순 변심에 의한 교환·환불이 불가합니다.",
+    "noCancel": "- 인쇄 제작이 시작되면 주문을 취소할 수 없습니다. 같은 주문의 다른 상품은 따로 취소할 수 있습니다.",
+    "defect": "- 인쇄 불량은 받으신 날부터 5일 안에 사진과 함께 고객센터로 문의해 주세요. 확인되면 재제작해 드리며, 받으신 인쇄물은 모두 돌려보내 주셔야 합니다.",
+    "fileIssue": "- 색상 차이 10% 미만, RGB 색상, 저해상도 이미지 등 파일로 인한 문제는 불량으로 보지 않습니다. 파일을 고쳐 다시 제작하면 제작비의 50%가 추가됩니다.",
+    "refund": "- 환불은 재제작이 어렵거나 배송 사고, 출고 지연(5영업일 이상)일 때만 가능합니다."
+  },
+  "confirm": {
+    "title": "확인",
+    "ok": "확인",
+    "cancel": "취소",
+    "leave": "저장하지 않은 변경사항이 있습니다. 나갈까요?",
+    "openOther": "저장하지 않은 변경사항이 있습니다. 다른 디자인을 열까요?",
+    "delete": "\"{title}\"을(를) 삭제할까요?",
+    "publishedNotice": " 게시 중인 시안이라 고객 화면에 바로 반영됩니다.",
+    "otherOwner": "다른 사람이 만든 시안입니다. 원본을 고칠까요?{notice}\n취소하면 다른 이름으로 저장합니다.",
+    "overwriteDesigner": "\"{name}\" 시안이 이미 있습니다. 덮어쓸까요?{notice}",
+    "overwriteCustomer": "\"{name}\" 디자인이 이미 있습니다. 덮어쓸까요?{notice}"
+  }
 }

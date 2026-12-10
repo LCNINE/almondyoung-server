@@ -12,11 +12,16 @@ export function ImagePanel({ editor }: { editor: AlmondEditor }) {
     removeFromLibrary,
     imageFile,
     fillFrames,
+    compact,
   } = editor
   return (
     <>
       <label
-        className="block cursor-pointer border py-2 text-center text-sm hover:bg-slate-50"
+        className={
+          compact
+            ? "block cursor-pointer rounded-[8px] bg-[#20232A] py-3 text-center text-[15px] font-semibold text-white"
+            : "block cursor-pointer border py-2 text-center text-sm hover:bg-slate-50"
+        }
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault()
@@ -24,7 +29,7 @@ export function ImagePanel({ editor }: { editor: AlmondEditor }) {
             void imageFile(file)
         }}
       >
-        + 내 PC 이미지 불러오기
+        {compact ? "+ 사진 올리기" : "+ 내 PC 이미지 불러오기"}
         <input
           type="file"
           accept="image/png,image/jpeg,image/webp"
@@ -92,7 +97,7 @@ export function ImagePanel({ editor }: { editor: AlmondEditor }) {
             ))}
           </div>
         </>
-      ) : (
+      ) : compact ? null : (
         <p className="absolute bottom-9 left-0 w-full text-center text-xs text-slate-400">
           이미지 파일을 여기로 끌어 놓으세요
         </p>

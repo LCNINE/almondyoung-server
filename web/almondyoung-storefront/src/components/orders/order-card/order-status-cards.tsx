@@ -6,6 +6,7 @@ import { CustomButton } from "@/components/shared/custom-buttons"
 import LocalizedClientLink from "@/components/shared/localized-client-link"
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
 import { cn } from "@/lib/utils"
+import { DesignLineThumbnail } from "@/domains/almond-template/components/design-line-thumbnail"
 import OrderItemCartButton from "./order-item-cart-button"
 import { groupOrderItems, type OrderStatusGroup } from "./order-status-groups"
 import type { OrderSummaryItem } from "./order-summary-items"
@@ -30,11 +31,24 @@ function ItemLink({
   )
 }
 
+function thumbnail(item: OrderSummaryItem) {
+  return (
+    <ItemLink href={item.href} className="shrink-0">
+      <img
+        className="h-20 w-20 rounded-md border border-gray-200 object-cover"
+        src={getThumbnailUrl(item.thumbnail)}
+        alt={item.title}
+      />
+    </ItemLink>
+  )
+}
+
 function StatusCard({
   group,
   paymentStatusLabel,
   collapsible,
   hideDigitalDownload,
+  showDesigns,
   renderItemExtra,
   children,
 }: {
@@ -42,6 +56,7 @@ function StatusCard({
   paymentStatusLabel?: string
   collapsible?: boolean
   hideDigitalDownload?: boolean
+  showDesigns?: boolean
   renderItemExtra?: (itemId: string) => ReactNode
   children?: ReactNode
 }) {
@@ -97,13 +112,16 @@ function StatusCard({
               key={item.id}
               className="flex items-center gap-3.5 py-4 first:pt-0 last:pb-0"
             >
-              <ItemLink href={item.href} className="shrink-0">
-                <img
-                  className="h-20 w-20 rounded-md border border-gray-200 object-cover"
-                  src={getThumbnailUrl(item.thumbnail)}
-                  alt={item.title}
+              {showDesigns && item.almondDesignId ? (
+                // 시안 썸네일은 버튼이라 상품 링크 밖에 둔다
+                <DesignLineThumbnail
+                  id={item.almondDesignId}
+                  fallback={thumbnail(item)}
+                  className="h-20 w-20 border border-gray-200"
                 />
-              </ItemLink>
+              ) : (
+                thumbnail(item)
+              )}
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <ItemLink href={item.href} className="min-w-0">
                   <p className="line-clamp-2 text-sm font-medium text-black md:text-base">
@@ -201,6 +219,7 @@ export default function OrderStatusCards({
   paymentStatusLabel,
   collapsible,
   hideDigitalDownload,
+  showDesigns,
   renderItemExtra,
   children,
 }: {
@@ -210,6 +229,8 @@ export default function OrderStatusCards({
   paymentStatusLabel?: string
   collapsible?: boolean
   hideDigitalDownload?: boolean
+  // 주문 상세에서만 시안을 불러와 그린다
+  showDesigns?: boolean
   // 줄 아래에 덧붙일 내용(파일 문제로 멈춘 인쇄 줄의 다시 올리기 등)
   renderItemExtra?: (itemId: string) => ReactNode
   children?: ReactNode
@@ -225,6 +246,7 @@ export default function OrderStatusCards({
           paymentStatusLabel={paymentStatusLabel}
           collapsible={collapsible}
           hideDigitalDownload={hideDigitalDownload}
+          showDesigns={showDesigns}
           renderItemExtra={renderItemExtra}
         >
           {group.isOrderStatus ? children : null}

@@ -3,10 +3,13 @@
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { Pipette } from "lucide-react"
+import { useTranslations } from "next-intl"
+import { useEditorMode } from "./editor/editor-mode"
 import { cmykFromHex, hexFromCmyk, validHex } from "../lib/color"
+import { clampToViewport } from "../lib/popover-place"
 
 // 망고보드 컬러피커 「기본」 탭 40색(8열×5행)
-const BASIC = [
+export const BASIC_COLORS = [
   "#ffffff #ffc2c2 #ffcc99 #fff3c8 #dee6c3 #d1eff0 #daeefa #f0e7ef",
   "#d3d3d3 #ef4d4d #ff9750 #f2db68 #c5db91 #a4dcde #86c1e0 #af8bb7",
   "#777777 #bf4141 #dd5e17 #ffb808 #6cb77e #519c90 #4181a1 #554475",
@@ -123,6 +126,8 @@ function CustomTab({
   value: string
   onPick: (color: string) => void
 }) {
+  const t = useTranslations("almondEditor")
+  const mode = useEditorMode()
   const [before] = useState(value)
   const safe = validHex(value) ? value : "#000000"
   const [h, s, v] = hsvFromHex(safe)
@@ -222,7 +227,9 @@ function CustomTab({
               </label>
             ))}
           </div>
-          <p className="mt-1 text-[10px] text-[#AAACB0]">CMYK 는 근사값</p>
+          <p className="mt-1 text-[10px] text-[#AAACB0]">
+            {mode === "customer" ? t("customer.colorNote") : "CMYK 는 근사값"}
+          </p>
         </div>
       </div>
     </div>
@@ -262,7 +269,12 @@ export function PrintColorPicker({
   const [hex, setHex] = useState(value)
   const [everywhere, setEverywhere] = useState(false)
   const [palette, setPalette] = useState<string[]>([])
-  const [at, setAt] = useState({ left: 0, top: 0 })
+  const [at, setAt] = useState<{
+    left: number
+    top: number
+    maxHeight?: number
+  }>({ left: 0, top: 0 })
+  const [inSheet, setInSheet] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => setHex(value === "none" ? "transparent" : value), [value])
@@ -282,12 +294,34 @@ export function PrintColorPicker({
   // 망고보드처럼 속성 패널 오른쪽 바깥에 붙인다. 패널이 없는 곳(펜 막대)은 버튼 아래
   const place = () => {
     const rect = trigger.current!.getBoundingClientRect()
+    const sheet = !!trigger.current!.closest('[data-testid="mobile-sheet"]')
+    setInSheet(sheet)
+
+    // 폰 시트에서는 화면 높이에 맞춰 줄이고 안에서 스크롤한다
+    if (sheet) {
+      const maxHeight = Math.min(490, window.innerHeight - 16)
+      const fitted = clampToViewport(
+        { left: rect.left, top: rect.bottom + 8 },
+        { width: 352, height: maxHeight },
+        { width: window.innerWidth, height: window.innerHeight }
+      )
+
+      return setAt({ ...fitted, maxHeight })
+    }
+
     const side = trigger.current!.closest("aside")?.getBoundingClientRect()
     const top = side ? rect.top - 290 : rect.bottom + 8
-    setAt({
+    const placed = {
       left: side ? side.right + 9 : rect.left,
       top: Math.max(66, Math.min(top, window.innerHeight - 490)),
-    })
+    }
+    const clamped = clampToViewport(
+      placed,
+      { width: 352, height: 490 },
+      { width: window.innerWidth, height: window.innerHeight }
+    )
+    // 가로로 넘칠 때만 당겨 PC 위치는 그대로 둔다
+    setAt({ left: clamped.left, top: placed.top })
   }
   const pick = (color: string) => {
     const next = color.toLowerCase()
@@ -346,7 +380,7 @@ export function PrintColorPicker({
             ref={panel}
             role="dialog"
             aria-label={`${label} 색상 설정`}
-            className="fixed z-[10003] w-[352px] rounded-[14px] border border-[#e0e1e5] bg-white text-[#20232A]"
+            className={`fixed z-[10003] w-[352px] max-w-[95vw] rounded-[14px] border border-[#e0e1e5] bg-white text-[#20232A] ${inSheet ? "overflow-y-auto overscroll-contain [&_input]:text-base" : ""}`}
             style={at}
           >
             <div className="flex h-[61px] items-center gap-2 border-b border-[#e6e7ea] px-[19px] py-[13px]">
@@ -404,7 +438,7 @@ export function PrintColorPicker({
             <div className="h-[278px] overflow-y-auto">
               {tab === "기본" && (
                 <div className="grid grid-cols-8 gap-[6px] pt-5 pl-5">
-                  {BASIC.map((color) => (
+                  {BASIC_COLORS.map((color) => (
                     <Swatch
                       key={color}
                       color={color}

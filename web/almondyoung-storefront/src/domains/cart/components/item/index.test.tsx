@@ -7,6 +7,7 @@ import cart from "@/i18n/messages/ko/cart.json"
 vi.mock("@/components/providers/time-sale-provider", () => ({
   useTimeSaleForLine: () => null,
 }))
+vi.mock("@/lib/api/ugc/almond-designs", () => ({ getAlmondDesign: vi.fn() }))
 vi.mock("@/lib/api/medusa/cart", () => ({
   deleteLineItem: vi.fn(),
   updateLineItem: vi.fn(),
