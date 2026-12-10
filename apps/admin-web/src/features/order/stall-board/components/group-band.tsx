@@ -60,7 +60,7 @@ export function GroupBand(props: {
                   outlineOffset: '2px',
                 }),
               }}
-              className="flex min-w-0 flex-col items-center gap-2 rounded-lg px-4 py-4 text-white focus-visible:ring-4 focus-visible:ring-[#1c84c6] focus-visible:ring-offset-8"
+              className="flex min-w-0 flex-col items-center gap-2 cursor-pointer rounded-lg px-4 py-4 text-white focus-visible:ring-4 focus-visible:ring-[#1c84c6] focus-visible:ring-offset-8"
             >
               <span className="text-base font-bold">{g.name}</span>
               <span className="h-px w-full bg-white/30" />
@@ -102,7 +102,7 @@ export function GroupBand(props: {
                 title={cell?.hiddenReason ?? undefined}
                 onClick={() => props.onSelectStage(key)}
                 className={cn(
-                  'rounded-md border px-3 py-1.5 text-sm',
+                  'cursor-pointer rounded-md border px-3 py-1.5 text-sm',
                   props.selectedStage === key
                     ? 'border-[#1c84c6] bg-[#1c84c6] text-white'
                     : 'border-[#c4c4c4] bg-white'
