@@ -1471,3 +1471,18 @@ export interface SaveInteriorTourCategoriesDto {
   items: InteriorTourCategoryItemDto[];
   knownIds: string[];
 }
+
+export interface ProductAddonView {
+  masterId: string;
+  variantId: string;
+  label: string | null;
+  sortOrder: number;
+  productName: string;
+  optionText: string;
+  price: number | null;
+  sellableQuantity: number | null;
+}
+
+export interface SaveProductAddonsDto {
+  addons: { masterId: string; variantId: string; label: string | null }[];
+}

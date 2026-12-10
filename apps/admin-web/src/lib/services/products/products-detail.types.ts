@@ -63,6 +63,7 @@ export type ProductMasterDetail = {
   isWholesaleOnly: boolean | null;
   /** 해외직구 상품 여부 — 주문 단계에서 개인통관고유부호 입력 필수. */
   isOverseas?: boolean | null;
+  isAddonOnly?: boolean | null;
   hideMembershipPriceForNonMembers?: boolean | null;
   isVisibleToMembersOnly?: boolean | null;
   /** 멤버십 전용 구매 제약. null 이면 제약 없음. */
@@ -170,6 +171,7 @@ export type MasterVersionDetailDto = {
   isWholesaleOnly: boolean | null;
   /** 해외직구 상품 여부 — 주문 단계에서 개인통관고유부호 입력 필수. */
   isOverseas?: boolean | null;
+  isAddonOnly?: boolean | null;
   hideMembershipPriceForNonMembers?: boolean | null;
   isVisibleToMembersOnly?: boolean | null;
   /** 한 번에 살 수 있는 최대 수량. null 이면 제한 없음. */
@@ -226,6 +228,7 @@ export type UpdateMasterVersionDto = {
   isWholesaleOnly?: boolean;
   /** 해외직구 상품 여부 — 주문 단계에서 개인통관고유부호 입력 필수. */
   isOverseas?: boolean;
+  isAddonOnly?: boolean;
   hideMembershipPriceForNonMembers?: boolean;
   isVisibleToMembersOnly?: boolean;
   /** @deprecated use hideMembershipPriceForNonMembers */

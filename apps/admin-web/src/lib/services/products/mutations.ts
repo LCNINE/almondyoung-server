@@ -62,6 +62,7 @@ import type {
   RepublishPrintProductDto,
 } from '@/lib/types/dto/print-catalog';
 import type { PermissionRequirement } from '@/lib/auth/mutation-permission';
+import type { SaveProductAddonsDto } from '@/lib/types/dto/products';
 import type { UpsertQuantityDiscountDto } from '@/lib/pricing/quantity-discount';
 
 // ===== 카테고리 관련 뮤테이션 =====
@@ -833,6 +834,30 @@ export const useSaveQuantityDiscount = () => {
   });
 };
 useSaveQuantityDiscount.permission = ['catalog.price.write'] as const satisfies PermissionRequirement;
+
+export const useSaveVersionAddons = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      masterId,
+      versionId,
+      dto,
+    }: {
+      masterId: string;
+      versionId: string;
+      dto: SaveProductAddonsDto;
+    }) => products.versions.saveAddons(masterId, versionId, dto),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: productQueryKeys.versionAddons(
+          variables.masterId,
+          variables.versionId
+        ),
+      });
+    },
+  });
+};
+useSaveVersionAddons.permission = ['catalog.product.write'] as const satisfies PermissionRequirement;
 
 export const useCalculateVersionPrice = () => {
   return useMutation({

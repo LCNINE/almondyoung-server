@@ -17,6 +17,7 @@ export type BasicInformationDetail = {
   seoKeywords: string[] | null;
   isWholesaleOnly: boolean | null;
   isOverseas: boolean | null;
+  isAddonOnly: boolean | null;
   hideMembershipPriceForNonMembers: boolean | null;
   isVisibleToMembersOnly: boolean | null;
   /** @deprecated use hideMembershipPriceForNonMembers */
@@ -82,6 +83,7 @@ export type BasicInformationFormValues = {
   seoKeywordsText: string;
   isWholesaleOnly: boolean;
   isOverseas: boolean;
+  isAddonOnly: boolean;
   hideMembershipPriceForNonMembers: boolean;
   isVisibleToMembersOnly: boolean;
   fulfillmentKind: 'physical' | 'digital';
@@ -139,6 +141,7 @@ export function toBasicInformationFormValues(
     seoKeywordsText: detail.seoKeywords?.join(', ') ?? '',
     isWholesaleOnly: detail.isWholesaleOnly ?? false,
     isOverseas: detail.isOverseas ?? false,
+    isAddonOnly: detail.isAddonOnly ?? false,
     hideMembershipPriceForNonMembers:
       detail.hideMembershipPriceForNonMembers ??
       detail.isMembershipOnly ??
@@ -244,6 +247,7 @@ export function toBasicInformationUpdateDto(
     seoKeywords: parseSeoKeywords(values.seoKeywordsText),
     isWholesaleOnly: values.isWholesaleOnly,
     isOverseas: values.isOverseas,
+    isAddonOnly: values.isAddonOnly,
     hideMembershipPriceForNonMembers: values.hideMembershipPriceForNonMembers,
     isMembershipOnly: values.hideMembershipPriceForNonMembers,
     isVisibleToMembersOnly: values.isVisibleToMembersOnly,

@@ -475,6 +475,25 @@ function ProductBasicInformationEditDrawer({
 
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex flex-col gap-1">
+                    <Label htmlFor="product-basic-addon-only">
+                      추가 상품 전용
+                    </Label>
+                    <p className="text-sm text-muted-foreground">
+                      켜면 상품 목록·검색에서 숨기고, 다른 상품의 선택 옵션으로만 팝니다.
+                    </p>
+                  </div>
+                  <Switch
+                    id="product-basic-addon-only"
+                    checked={values.isAddonOnly}
+                    onCheckedChange={(checked) =>
+                      setValue('isAddonOnly', checked)
+                    }
+                    disabled={updateVersion.isPending}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex flex-col gap-1">
                     <Label htmlFor="product-basic-membership">
                       멤버십가 비공개
                     </Label>
@@ -616,6 +635,7 @@ function ProductDetailGeneralContent({ masterId, versionId }: Props) {
       : []),
     { key: '도매 전용', value: formatBool(data.isWholesaleOnly) },
     { key: '해외직구', value: formatBool(data.isOverseas) },
+    { key: '추가 상품 전용', value: formatBool(data.isAddonOnly) },
     { key: 'SEO 제목', value: data.seoTitle ?? '-' },
     { key: 'SEO 설명', value: data.seoDescription ?? '-' },
     { key: 'SEO 키워드', value: formatSeoKeywords(data.seoKeywords) },
