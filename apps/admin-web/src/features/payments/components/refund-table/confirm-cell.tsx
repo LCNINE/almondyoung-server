@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { useConfirmRefund } from '@/lib/services/wallet';
 import { Can } from '@/components/auth/can';
@@ -25,11 +25,13 @@ import type { RefundDto } from '@/lib/types/dto/wallet';
 export function RefundConfirmCell({
   refund,
   label = '완료 처리',
+  variant,
   className,
   onConfirmed,
 }: {
   refund: RefundDto;
-  label?: string;
+  label?: ReactNode;
+  variant?: 'outline' | 'link';
   className?: string;
   onConfirmed?: () => void;
 }) {
@@ -56,7 +58,7 @@ export function RefundConfirmCell({
         <AlertDialogTrigger asChild>
           <Button
             size="sm"
-            variant={label === '완료 처리' ? 'outline' : 'link'}
+            variant={variant ?? (label === '완료 처리' ? 'outline' : 'link')}
             className={
               className ??
               (label === '완료 처리'
