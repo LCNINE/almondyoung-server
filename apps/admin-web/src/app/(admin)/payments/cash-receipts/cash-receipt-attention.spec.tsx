@@ -112,6 +112,28 @@ it('shows auto retry text instead of button for OUTCOME_UNKNOWN', () => {
   expect(within(row).queryByRole('button', { name: '다시 맞추기' })).toBeNull();
 });
 
+it('lists CANCEL_UNKNOWN under 결과 모름 as auto retrying', async () => {
+  items = [
+    item({ providerReceiptId: 'A', reason: 'ISSUE_REJECTED' }),
+    item({
+      providerReceiptId: 'P3',
+      reason: 'CANCEL_UNKNOWN',
+      ours: { status: 'ISSUED', amount: 9900 },
+      autoRetrying: true,
+    }),
+  ];
+  const user = userEvent.setup();
+  render(<CashReceiptAttention />);
+
+  await user.click(screen.getByRole('button', { name: /결과 모름/ }));
+
+  const [row] = rows();
+  expect(rows()).toHaveLength(1);
+  expect(within(row).getByText('효성 취소 결과를 3일 넘게 확인하지 못했어요')).toBeTruthy();
+  expect(within(row).getByText('자동 재시도 중')).toBeTruthy();
+  expect(within(row).queryByRole('button', { name: '다시 맞추기' })).toBeNull();
+});
+
 it('filter pills filter rows by reason group', async () => {
   items = [
     item({ providerReceiptId: 'A', reason: 'ISSUE_REJECTED' }),

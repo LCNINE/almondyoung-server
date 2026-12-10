@@ -59,6 +59,7 @@ export const CASH_RECEIPT_ATTENTION_REASONS = [
   'ISSUE_REJECTED',
   'CANCEL_REJECTED',
   'OUTCOME_UNKNOWN',
+  'CANCEL_UNKNOWN',
   'STATUS_MISMATCH',
   'REISSUE_PENDING',
   'ONLY_AT_HYOSUNG',
@@ -98,6 +99,7 @@ const REASON_MESSAGES: Record<CashReceiptAttentionReason, string> = {
   ISSUE_REJECTED: '효성이 발급을 거절했어요',
   CANCEL_REJECTED: '효성이 취소를 거절했어요',
   OUTCOME_UNKNOWN: '효성 발급 결과를 3일 넘게 확인하지 못했어요',
+  CANCEL_UNKNOWN: '효성 취소 결과를 3일 넘게 확인하지 못했어요',
   STATUS_MISMATCH: '효성 기록과 상태가 달라요',
   REISSUE_PENDING: '발급 스위치가 켜지면 남은 금액으로 다시 발급해요',
   ONLY_AT_HYOSUNG: '효성에만 있는 영수증이에요',
@@ -1268,9 +1270,10 @@ export class HyosungCashReceiptManager {
 
     // 이어받을 때도 표식 시각을 새로 찍는다 — 겹친 호출이 보내는 중으로 보고 물러나게
     const requestedAt = now.toISOString();
+    const since = marker?.since ?? requestedAt;
     await tx
       .update(cashReceipts)
-      .set({ requestPayload: { ...row.requestPayload, [CANCEL_MARKER]: { requestedAt } }, updatedAt: now })
+      .set({ requestPayload: { ...row.requestPayload, [CANCEL_MARKER]: { requestedAt, since } }, updatedAt: now })
       .where(eq(cashReceipts.id, row.id));
 
     return {
@@ -1382,7 +1385,9 @@ export class HyosungCashReceiptManager {
         .limit(1)
         .for('update');
       if (!row || row.status !== 'ISSUED') return null;
-      if (cancelMarkerOf(row.requestPayload)?.requestedAt !== step.requestedAt) return null;
+
+      const marker = cancelMarkerOf(row.requestPayload);
+      if (marker?.requestedAt !== step.requestedAt) return null;
 
       const now = new Date();
       const attempt = { attemptCount: row.attemptCount + 1, lastAttemptAt: now, updatedAt: now };
@@ -1427,7 +1432,15 @@ export class HyosungCashReceiptManager {
         return null;
       }
 
-      await tx.update(cashReceipts).set(attempt).where(eq(cashReceipts.id, row.id));
+      // 표식은 남겨 크론이 계속 다시 본다
+      const overdue = !row.attentionReason && now.getTime() - Date.parse(marker.since) > OUTCOME_UNKNOWN_AFTER_MS;
+      if (overdue) {
+        this.logger.error(`Hyosung cash receipt cancel outcome unknown over 3 days: receipt=${row.id}`);
+      }
+      await tx
+        .update(cashReceipts)
+        .set(overdue ? { ...attempt, attentionReason: 'CANCEL_UNKNOWN', attentionAt: now } : attempt)
+        .where(eq(cashReceipts.id, row.id));
 
       return null;
     });
