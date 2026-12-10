@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { subDays } from 'date-fns';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -41,7 +41,9 @@ import {
   type BatchTab,
   batchProgress,
   batchTabOf,
+  isEmptyBatch,
   periodRange,
+  stalledDays,
 } from '../../batch-list-model';
 
 interface SearchForm {
@@ -79,6 +81,8 @@ function createdLabel(createdAt: string): string {
 
 export function OutboundBatchesTable() {
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
   const { canRun } = usePermissionCheck();
   const { data: warehouses = [] } = useWarehouses();
   const [form, setForm] = useState<SearchForm>(defaultForm);
@@ -86,6 +90,7 @@ export function OutboundBatchesTable() {
   const [tab, setTab] = useState<BatchTab>('open');
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedBatchId, setSelectedBatchId] = useState<string | null>(null);
+  const [showEmpty, setShowEmpty] = useState(false);
   const {
     data: batches = [],
     isLoading,
@@ -102,12 +107,19 @@ export function OutboundBatchesTable() {
     if (batchId) setSelectedBatchId(batchId);
   }, [searchParams]);
 
+  const inTab = useMemo(
+    () =>
+      batches.filter((batch) => tab === 'all' || batchTabOf(batch.status) === tab),
+    [batches, tab]
+  );
+  const emptyCount =
+    tab === 'waiting' ? inTab.filter((batch) => isEmptyBatch(batch)).length : 0;
   const rows = useMemo(
     () =>
-      batches
-        .filter((batch) => tab === 'all' || batchTabOf(batch.status) === tab)
+      inTab
+        .filter((batch) => showEmpty || tab !== 'waiting' || !isEmptyBatch(batch))
         .map((batch) => ({ batch, progress: batchProgress(batch) })),
-    [batches, tab]
+    [inTab, showEmpty, tab]
   );
   const total = rows.reduce(
     (sum, { batch, progress }) => ({
@@ -270,6 +282,22 @@ export function OutboundBatchesTable() {
                   onOpen={() => setSelectedBatchId(batch.id)}
                 />
               ))}
+              {emptyCount > 0 && (
+                <TableRow>
+                  <TableCell colSpan={11} className="p-0">
+                    <button
+                      type="button"
+                      aria-expanded={showEmpty}
+                      onClick={() => setShowEmpty((value) => !value)}
+                      className="h-9 w-full bg-gray-50 text-xs text-gray-600 hover:bg-gray-100"
+                    >
+                      {showEmpty
+                        ? `빈 배치 ${emptyCount}개 접기`
+                        : `빈 배치 ${emptyCount}개 보기 · 상자가 없는 시작 전 배치`}
+                    </button>
+                  </TableCell>
+                </TableRow>
+              )}
               <TableRow className="bg-gray-50 font-bold">
                 <TableCell colSpan={4}>합계 {rows.length}개 배치</TableCell>
                 <TableCell className="text-right tabular-nums">
@@ -305,7 +333,11 @@ export function OutboundBatchesTable() {
           batchId={selectedBatchId}
           open
           onOpenChange={(open) => {
-            if (!open) setSelectedBatchId(null);
+            if (open) return;
+
+            setSelectedBatchId(null);
+
+            if (searchParams.get('batchId')) router.replace(pathname);
           }}
         />
       )}
@@ -322,8 +354,10 @@ function BatchRow({
   progress: ReturnType<typeof batchProgress>;
   onOpen: () => void;
 }) {
+  const stalled = stalledDays(batch);
+
   return (
-    <TableRow>
+    <TableRow className={cn(isEmptyBatch(batch) && 'bg-gray-50/60 text-gray-500')}>
       <TableCell>
         <p className="font-semibold">{batch.name || batch.batchNumber}</p>
         <p className="font-mono text-[11px] text-muted-foreground">
@@ -336,6 +370,11 @@ function BatchRow({
       <TableCell>{PICKING_METHOD_LABELS[batch.pickingMethod]}</TableCell>
       <TableCell>
         <BatchStatusBadge status={batch.status} />
+        {stalled !== null && (
+          <p className="text-[11px] font-semibold text-gray-700">
+            {stalled}일째 멈춤
+          </p>
+        )}
       </TableCell>
       <TableCell>
         <div className="flex items-center gap-2">
