@@ -168,6 +168,134 @@ it.each([
   expect(link.textContent).toContain('아몬드영 (자사몰)');
 });
 
+it('CS 자세히 찾기는 지원하는 보조 기준만 보이고 두 검색어를 본문으로 보낸다', async () => {
+  showSearch(true);
+
+  fireEvent.click(screen.getByText('자세히 찾기'));
+  const secondaryType = screen.getByLabelText(
+    '추가 검색 기준'
+  ) as HTMLSelectElement;
+
+  expect(
+    Array.from(secondaryType.options).map((option) => option.textContent)
+  ).toEqual(['주문번호', '상품명', '현재 송장번호']);
+  expect(screen.queryByText('금액')).toBeNull();
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '1001' },
+  });
+  fireEvent.change(secondaryType, { target: { value: 'product' } });
+  fireEvent.change(screen.getByLabelText('추가 검색어'), {
+    target: { value: '대표 상품' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() => {
+    expect(mockSearchSalesOrders).toHaveBeenCalledWith(
+      expect.objectContaining({
+        keyword: '1001',
+        keywordType: 'all',
+        secondaryKeyword: '대표 상품',
+        secondaryKeywordType: 'product',
+        limit: 20,
+        offset: 0,
+      })
+    );
+  });
+
+  expect(window.location.search).not.toContain('대표');
+});
+
+it('기본 검색어 없이 보조만 찾고, 빈 보조는 기존 검색을 유지한다', async () => {
+  showSearch(true);
+
+  fireEvent.click(screen.getByText('자세히 찾기'));
+  fireEvent.change(screen.getByLabelText('추가 검색어'), {
+    target: { value: '1001' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() => {
+    expect(mockSearchSalesOrders).toHaveBeenCalledWith(
+      expect.objectContaining({
+        keyword: undefined,
+        keywordType: undefined,
+        secondaryKeyword: '1001',
+        secondaryKeywordType: 'orderNo',
+      })
+    );
+  });
+
+  fireEvent.change(screen.getByLabelText('추가 검색어'), {
+    target: { value: '' },
+  });
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '1001' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() => {
+    expect(mockSearchSalesOrders).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ secondaryKeyword: expect.anything() })
+    );
+  });
+});
+
+it('자세히 찾기를 끄면 입력했던 보조 검색어를 요청에서 제외한다', async () => {
+  showSearch(true);
+
+  fireEvent.click(screen.getByLabelText('자세히 찾기'));
+  fireEvent.change(screen.getByLabelText('추가 검색어'), {
+    target: { value: '1001' },
+  });
+  fireEvent.click(screen.getByLabelText('자세히 찾기'));
+  expect(screen.queryByLabelText('추가 검색어')).toBeNull();
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '대표 상품' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  await waitFor(() => expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1));
+  expect(mockSearchSalesOrders.mock.calls[0][0]).not.toHaveProperty(
+    'secondaryKeyword'
+  );
+  expect(mockSearchSalesOrders.mock.calls[0][0]).not.toHaveProperty(
+    'secondaryKeywordType'
+  );
+});
+
+it('짧은 보조 검색어는 제출하지 않고 추가 입력에 초점을 돌린다', () => {
+  showSearch(true);
+
+  fireEvent.click(screen.getByLabelText('자세히 찾기'));
+  fireEvent.change(screen.getByLabelText('추가 검색어'), {
+    target: { value: '1' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  expect(screen.getByRole('alert').textContent).toContain('추가 검색어 1글자');
+  expect(document.activeElement).toBe(screen.getByLabelText('추가 검색어'));
+  expect(mockSearchSalesOrders).not.toHaveBeenCalled();
+});
+
+it('긴 보조 검색어를 더해도 기본 1글자 광범위 검색을 허용하지 않는다', () => {
+  showSearch(true);
+
+  fireEvent.click(screen.getByLabelText('자세히 찾기'));
+  fireEvent.change(screen.getByLabelText('검색어'), { target: { value: '1' } });
+  fireEvent.change(screen.getByLabelText('추가 검색어'), {
+    target: { value: '대표 상품' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  expect(screen.getByRole('alert').textContent).toContain(
+    '1글자는 검색할 수 없습니다'
+  );
+  expect(document.activeElement).toBe(screen.getByLabelText('검색어'));
+  expect(mockSearchSalesOrders).not.toHaveBeenCalled();
+});
+
 it('CS 관리에서는 과거 주문번호를 기간 제한 없이 찾는다', async () => {
   showSearch(true);
 
