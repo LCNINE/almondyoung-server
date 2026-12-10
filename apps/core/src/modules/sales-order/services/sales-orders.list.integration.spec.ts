@@ -342,6 +342,51 @@ describeIfDb('SalesOrdersService.list — server-side filters (DB integration, r
     });
   });
 
+  it('CS 보조 조건은 주문 단위 AND이며 기본만·보조만 조회도 유지한다', async () => {
+    await run(async (tx, svc, tag) => {
+      const matched = await insertOrder(tx, { channelOrderId: `${tag}-matched` });
+      const differentProduct = await insertOrder(tx, { channelOrderId: `${tag}-other` });
+      await insertLine(tx, matched, { productName: `${tag}-상품A` });
+      await insertLine(tx, matched, { productName: `${tag}-상품C` });
+      await insertLine(tx, differentProduct, { productName: `${tag}-상품B` });
+
+      const both = await listByKeyword(svc, tx, {
+        keywordType: 'orderNo',
+        keyword: `${tag}-matched`,
+        secondaryKeywordType: 'product',
+        secondaryKeyword: `${tag}-상품A`,
+      });
+      expect(both.data.map((order: { id: string }) => order.id)).toEqual([matched]);
+      expect(both.total).toBe(1);
+      expect(both.lineTotal).toBe(2);
+
+      const impossible = await listByKeyword(svc, tx, {
+        keywordType: 'orderNo',
+        keyword: `${tag}-matched`,
+        secondaryKeywordType: 'product',
+        secondaryKeyword: `${tag}-상품B`,
+      });
+      expect(impossible.total).toBe(0);
+
+      const secondaryOnly = await listByKeyword(svc, tx, {
+        secondaryKeywordType: 'product',
+        secondaryKeyword: `${tag}-상품A`,
+      });
+      expect(secondaryOnly.data.map((order: { id: string }) => order.id)).toEqual([matched]);
+
+      const primaryOnly = await listByKeyword(svc, tx, { keywordType: 'orderNo', keyword: `${tag}-matched` });
+      expect(primaryOnly.data.map((order: { id: string }) => order.id)).toEqual([matched]);
+
+      const differentLines = await listByKeyword(svc, tx, {
+        keywordType: 'product',
+        keyword: `${tag}-상품A`,
+        secondaryKeywordType: 'product',
+        secondaryKeyword: `${tag}-상품C`,
+      });
+      expect(differentLines.data.map((order: { id: string }) => order.id)).toEqual([matched]);
+    });
+  });
+
   it('keyword: 고객 주문번호(display_order_no)를 표기 그대로 찾는다', async () => {
     await run(async (tx, svc, tag) => {
       // 고객이 부르는 번호. 관리자 목록은 20260910-3900, 알림은 #3900 으로 같은 주문을 가리킨다.

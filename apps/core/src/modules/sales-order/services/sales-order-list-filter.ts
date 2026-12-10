@@ -260,8 +260,14 @@ export function salesOrderListWhere(
   }
 
   // ── 키워드 검색 ──
-  if (params.keyword && params.keyword.trim()) {
-    const raw = params.keyword.trim();
+  // 기본·보조 검색은 각각 주문 단위 조건이다. 두 조건이 있으면 아래 conditions 의 AND 로 묶는다.
+  for (const [keyword, keywordType] of [
+    [params.keyword, params.keywordType],
+    [params.secondaryKeyword, params.secondaryKeywordType],
+  ] as const) {
+    if (!keyword?.trim()) continue;
+
+    const raw = keyword.trim();
     const kw = `%${raw}%`;
     // 고객이 보는 주문번호는 식별자다. `%3900%` 로 부분일치시키면 13900·39001 이 딸려오므로
     // 등호로 맞춘다. 운영자가 화면·알림에서 옮겨 적는 표기(`20260910-3900`, `#3900`, `3900`)를
@@ -317,7 +323,7 @@ export function salesOrderListWhere(
         ),
       )!;
     };
-    switch (params.keywordType) {
+    switch (keywordType) {
       case 'orderNo':
         conditions.push(orderNoCond);
         break;

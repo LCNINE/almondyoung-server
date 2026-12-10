@@ -43,6 +43,8 @@ it('CS 검색어를 URL이 아닌 요청 본문으로 보낸다', async () => {
   const query = {
     keyword: '01000001111',
     keywordType: 'phone' as const,
+    secondaryKeyword: '상품A',
+    secondaryKeywordType: 'product' as const,
     limit: 20,
   };
 

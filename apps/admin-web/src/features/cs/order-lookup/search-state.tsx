@@ -1,12 +1,17 @@
 'use client';
 
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import type { OrderKeywordType } from '@/lib/types/dto/orders';
+import type {
+  OrderKeywordType,
+  OrderSecondaryKeywordType,
+} from '@/lib/types/dto/orders';
 import type { SalesChannelSite } from '@/lib/api/domains/sales-channel/vocabulary';
 
 type Search = {
   type?: OrderKeywordType;
   keyword?: string;
+  secondaryType?: OrderSecondaryKeywordType;
+  secondaryKeyword?: string;
   channel?: SalesChannelSite;
   startDate?: string;
   endDate?: string;
@@ -17,6 +22,10 @@ function useSearchStateValues(management: boolean) {
     management ? 'all' : 'orderNo'
   );
   const [keyword, setKeyword] = useState('');
+  const [secondaryKeywordType, setSecondaryKeywordType] =
+    useState<OrderSecondaryKeywordType>('orderNo');
+  const [secondaryKeyword, setSecondaryKeyword] = useState('');
+  const [secondaryEnabled, setSecondaryEnabled] = useState(false);
   const [channel, setChannel] = useState<SalesChannelSite | ''>('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -28,6 +37,12 @@ function useSearchStateValues(management: boolean) {
     setKeywordType,
     keyword,
     setKeyword,
+    secondaryKeywordType,
+    setSecondaryKeywordType,
+    secondaryKeyword,
+    setSecondaryKeyword,
+    secondaryEnabled,
+    setSecondaryEnabled,
     channel,
     setChannel,
     startDate,
