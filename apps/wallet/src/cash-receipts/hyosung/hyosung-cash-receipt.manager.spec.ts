@@ -872,6 +872,54 @@ describe('HyosungCashReceiptManager', () => {
       expect(updates).toHaveLength(0);
     });
 
+    it('a reconcile marker on a receipt at the target is cleared without calling Hyosung', async () => {
+      const { manager, cms, receipts } = makeContext({
+        receipts: [
+          issuedRow({ amount: 898, requestPayload: { keep: 1, hyosungReconcile: '2026-12-09T00:00:00.000Z' } }),
+        ],
+        succeededRefunds: [4092],
+      });
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(cms.cancelCashReceipt).not.toHaveBeenCalled();
+      expect(cms.getCashReceipt).not.toHaveBeenCalled();
+      expect(receipts[0].requestPayload).toEqual({ keep: 1 });
+    });
+
+    it('a reconcile marker becomes a cancel marker and is gone once the receipt is canceled', async () => {
+      const { manager, cms, receipts, updates } = makeContext({
+        receipts: [issuedRow({ requestPayload: { hyosungReconcile: '2026-12-09T00:00:00.000Z' } })],
+        succeededRefunds: [4092],
+      });
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      const cancelMark = updates.find((u) => (u.requestPayload as Record<string, unknown> | undefined)?.hyosungCancel);
+      expect(cancelMark?.requestPayload).not.toHaveProperty('hyosungReconcile');
+      expect(cms.cancelCashReceipt).toHaveBeenCalledTimes(1);
+      expect(receipts[0]).toMatchObject({ status: 'CANCELED', requestPayload: {} });
+      expect(receipts[1]).toMatchObject({ status: 'ISSUED', amount: 898 });
+    });
+
+    it('a rejected reconcile-marked receipt stops being picked', async () => {
+      const { manager, cms, receipts } = makeContext({
+        receipts: [
+          issuedRow({
+            attentionReason: 'CANCEL_REJECTED',
+            attentionAt: new Date(),
+            requestPayload: { hyosungReconcile: '2026-12-09T00:00:00.000Z' },
+          }),
+        ],
+        succeededRefunds: [4092],
+      });
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(cms.cancelCashReceipt).not.toHaveBeenCalled();
+      expect(receipts[0]).toMatchObject({ attentionReason: 'CANCEL_REJECTED', requestPayload: {} });
+    });
+
     it('two concurrent reconciles send one cancel', async () => {
       const { manager, cms, receipts } = makeContext({ receipts: [issuedRow()], succeededRefunds: [4092] });
       cms.cancelCashReceipt.mockImplementationOnce(async (id) => {
@@ -1279,7 +1327,7 @@ describe('HyosungCashReceiptManager', () => {
 
       expect(wheres[0].sql).toContain('-> $');
       expect(wheres[0].params).toEqual(
-        expect.arrayContaining(['hyosungCancel', 'ISSUED', 'CANCELED', 'REISSUE_PENDING']),
+        expect.arrayContaining(['hyosungCancel', 'hyosungReconcile', 'ISSUED', 'CANCELED', 'REISSUE_PENDING']),
       );
     });
 
@@ -1290,6 +1338,7 @@ describe('HyosungCashReceiptManager', () => {
       await manager.reconcileFlagged();
 
       expect(wheres[0].params).toContain('hyosungCancel');
+      expect(wheres[0].params).toContain('hyosungReconcile');
       expect(wheres[0].params).not.toContain('REISSUE_PENDING');
     });
   });

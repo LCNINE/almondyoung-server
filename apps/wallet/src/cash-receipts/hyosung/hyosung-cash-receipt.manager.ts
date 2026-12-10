@@ -20,6 +20,7 @@ import { ledgerLegChargeId, legChargeIds } from '../../charges/ledger-leg';
 import { HyosungAuditFinding, auditReceipts, settlingElsewhere, uncheckedIds } from './hyosung-cash-receipt-audit';
 import {
   CANCEL_MARKER,
+  RECONCILE_MARKER,
   auditWindow,
   cancelMarkerOf,
   newHyosungReceiptId,
@@ -177,11 +178,14 @@ function issueEnabled(): boolean {
   return process.env.HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED === 'true';
 }
 
-function withoutCancelMarker(payload: Record<string, unknown> | null): Record<string, unknown> | null {
+function withoutMarkers(
+  payload: Record<string, unknown> | null,
+  markers: string[] = [CANCEL_MARKER, RECONCILE_MARKER],
+): Record<string, unknown> | null {
   if (!payload) return payload;
 
   const rest = { ...payload };
-  delete rest[CANCEL_MARKER];
+  for (const marker of markers) delete rest[marker];
 
   return rest;
 }
@@ -287,7 +291,7 @@ export class HyosungCashReceiptManager {
       if (after?.status === 'PENDING') return;
     }
 
-    // ponytail: 라운드 상한 3 — 취소·재발급 뒤 그 사이 성공한 환불까지 맞춘다. 남은 몫은 다음 환불·크론이 맞춘다
+    // ponytail: 라운드 상한 3 — 다 돌고도 남은 몫은 맞추기 표식을 찍어 10분 크론이 이어서 맞춘다
     for (let round = 0; round < 3; round++) {
       const step = await this.dbService.run((tx) => this.prepareReconcile(tx, charge.amount, legIds));
       if (!step) return;
@@ -300,6 +304,16 @@ export class HyosungCashReceiptManager {
 
       await this.settle(issue.receiptId, outcome);
     }
+
+    await this.dbService.run((tx) => this.markLegsForReconcile(tx, legIds));
+  }
+
+  /** 환불을 성공으로 확정하는 트랜잭션 안에서 부른다. 효성은 부르지 않고 이 결제분의 효성 영수증에 맞추기 표식만 찍는다. */
+  async markForReconcile(tx: TxFor<WalletSchema>, chargeId: string): Promise<void> {
+    const [charge] = await tx.select().from(charges).where(eq(charges.id, chargeId)).limit(1);
+    if (!charge) return;
+
+    await this.markLegsForReconcile(tx, await legChargeIds(tx, charge));
   }
 
   async resolvePending(limit = 50, deadline = Number.POSITIVE_INFINITY): Promise<{ scanned: number }> {
@@ -365,10 +379,7 @@ export class HyosungCashReceiptManager {
     return { scanned };
   }
 
-  /**
-   * 취소 표식이 남은 영수증과(스위치가 켜져 있으면) 재발급을 미룬 영수증의 결제분을 오래 안 본 것부터 다시 맞춘다.
-   * 맞추기는 그 행의 updated_at 을 올리므로 이번 회차가 손댄 결제분은 회차 시작 시각 뒤로 밀려 다시 고르지 않는다.
-   */
+  /** 취소·맞추기 표식이 남은 영수증과(스위치가 켜져 있으면) 재발급을 미룬 영수증의 결제분을 오래 안 본 것부터 다시 맞춘다 */
   async reconcileFlagged(limit = 50, deadline = Number.POSITIVE_INFINITY): Promise<{ scanned: number }> {
     const runStartedAt = new Date().toISOString();
     let scanned = 0;
@@ -1025,6 +1036,10 @@ export class HyosungCashReceiptManager {
       eq(cashReceipts.status, 'ISSUED'),
       sql`${cashReceipts.requestPayload} -> ${CANCEL_MARKER}::text is not null`,
     );
+    const reconcileMarked = and(
+      eq(cashReceipts.status, 'ISSUED'),
+      sql`${cashReceipts.requestPayload} -> ${RECONCILE_MARKER}::text is not null`,
+    );
     const deferred = and(eq(cashReceipts.status, 'CANCELED'), eq(cashReceipts.attentionReason, REISSUE_PENDING));
     // 마이크로초까지 그대로 되짚도록 문자열로 받는다
     const touchedAt = sql<string>`min(${cashReceipts.updatedAt})::text`;
@@ -1032,7 +1047,12 @@ export class HyosungCashReceiptManager {
     return this.dbService.db
       .select({ chargeId: cashReceipts.chargeId, touchedAt })
       .from(cashReceipts)
-      .where(and(eq(cashReceipts.provider, 'HYOSUNG_CMS'), issueEnabled() ? or(marked, deferred) : marked))
+      .where(
+        and(
+          eq(cashReceipts.provider, 'HYOSUNG_CMS'),
+          issueEnabled() ? or(marked, reconcileMarked, deferred) : or(marked, reconcileMarked),
+        ),
+      )
       .groupBy(cashReceipts.chargeId)
       .having(
         and(
@@ -1264,16 +1284,29 @@ export class HyosungCashReceiptManager {
     const now = new Date();
     const marker = cancelMarkerOf(row.requestPayload);
     if (marker && cancelInFlight(row, marker, now)) return null;
+
     // 확정된 거절 뒤에는 저절로 다시 보내지 않는다 — 관리자 재시도가 사유를 지운 뒤에만 다시 취소한다
-    if (!marker && row.attentionReason === 'CANCEL_REJECTED') return null;
-    if (!marker && row.amount === (await this.targetAmount(tx, chargeAmount, legIds))) return null;
+    const settled =
+      !marker &&
+      (row.attentionReason === 'CANCEL_REJECTED' || row.amount === (await this.targetAmount(tx, chargeAmount, legIds)));
+    if (settled) {
+      await this.clearReconcileMarker(tx, row, now);
+
+      return null;
+    }
 
     // 이어받을 때도 표식 시각을 새로 찍는다 — 겹친 호출이 보내는 중으로 보고 물러나게
     const requestedAt = now.toISOString();
     const since = marker?.since ?? requestedAt;
     await tx
       .update(cashReceipts)
-      .set({ requestPayload: { ...row.requestPayload, [CANCEL_MARKER]: { requestedAt, since } }, updatedAt: now })
+      .set({
+        requestPayload: {
+          ...withoutMarkers(row.requestPayload, [RECONCILE_MARKER]),
+          [CANCEL_MARKER]: { requestedAt, since },
+        },
+        updatedAt: now,
+      })
       .where(eq(cashReceipts.id, row.id));
 
     return {
@@ -1283,6 +1316,35 @@ export class HyosungCashReceiptManager {
       resumed: marker !== null,
       requestedAt,
     };
+  }
+
+  private async clearReconcileMarker(tx: TxFor<WalletSchema>, row: ReceiptRow, now: Date): Promise<void> {
+    if (row.requestPayload?.[RECONCILE_MARKER] === undefined) return;
+
+    await tx
+      .update(cashReceipts)
+      .set({ requestPayload: withoutMarkers(row.requestPayload, [RECONCILE_MARKER]), updatedAt: now })
+      .where(eq(cashReceipts.id, row.id));
+  }
+
+  private async markLegsForReconcile(tx: TxFor<WalletSchema>, legIds: string[]): Promise<void> {
+    const live = and(
+      eq(cashReceipts.provider, 'HYOSUNG_CMS'),
+      inArray(cashReceipts.status, ['PENDING', 'ISSUED']),
+      inArray(cashReceipts.chargeId, legIds),
+    );
+    // 취소를 확정 중인 행이 끝나기를 기다렸다가 다음 문장에서 새로 고른다 — 그 확정이 남긴 재발급 행까지 찍게
+    await tx.select({ id: cashReceipts.id }).from(cashReceipts).where(live).for('update');
+
+    const now = new Date();
+    const payload = sql`case when jsonb_typeof(${cashReceipts.requestPayload}) = 'object' then ${cashReceipts.requestPayload} else '{}'::jsonb end`;
+    await tx
+      .update(cashReceipts)
+      .set({
+        requestPayload: sql`${payload} || jsonb_build_object(${RECONCILE_MARKER}::text, ${now.toISOString()}::text)`,
+        updatedAt: now,
+      })
+      .where(live);
   }
 
   /** 앞 영수증의 번호·용도로 새 ID 의 PENDING 행을 남긴다. 회원 번호가 그새 지워졌어도 같은 사람 앞으로 다시 발급된다. */
@@ -1402,7 +1464,7 @@ export class HyosungCashReceiptManager {
             status: 'CANCELED',
             canceledAmount: row.amount,
             canceledAt: now,
-            requestPayload: withoutCancelMarker(row.requestPayload),
+            requestPayload: withoutMarkers(row.requestPayload),
             responsePayload: { ...row.responsePayload, cancelReceipt: outcome.data },
             attentionReason: deferred ? REISSUE_PENDING : null,
             attentionAt: deferred ? now : null,
@@ -1421,7 +1483,7 @@ export class HyosungCashReceiptManager {
           .update(cashReceipts)
           .set({
             ...attempt,
-            requestPayload: withoutCancelMarker(row.requestPayload),
+            requestPayload: withoutMarkers(row.requestPayload),
             errorCode: outcome.code.slice(0, 128),
             errorMessage: outcome.message.slice(0, 500),
             attentionReason: 'CANCEL_REJECTED',

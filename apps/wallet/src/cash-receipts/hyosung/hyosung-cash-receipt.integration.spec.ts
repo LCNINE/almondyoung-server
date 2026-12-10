@@ -3,7 +3,7 @@ import * as postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { ConflictException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
-import { cashReceipts, walletSchema } from '../../schema';
+import { cashReceipts, refunds, walletSchema } from '../../schema';
 import { HyosungCashReceipt } from '../../cms/cms-api.client';
 import { HyosungCashReceiptManager } from './hyosung-cash-receipt.manager';
 
@@ -101,11 +101,20 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
   async function receipt(
     intentId: string,
     chargeId: string,
-    fields: { provider?: string; status?: string; attentionReason?: string; marker?: boolean; updatedAt?: string },
+    fields: {
+      provider?: string;
+      status?: string;
+      attentionReason?: string;
+      marker?: boolean;
+      reconcile?: boolean;
+      updatedAt?: string;
+    },
   ): Promise<void> {
     const payload = fields.marker
       ? JSON.stringify({ hyosungCancel: { requestedAt: '2026-01-01T00:00:00.000Z' } })
-      : null;
+      : fields.reconcile
+        ? JSON.stringify({ hyosungReconcile: '2026-01-01T00:00:00.000Z' })
+        : null;
     await sql`
       insert into cash_receipts (id, charge_id, intent_id, user_id, type, customer_identity_number, amount, currency, status, provider, provider_receipt_id, attention_reason, request_payload, updated_at)
       values (${randomUUID()}, ${chargeId}, ${intentId}, 'itest-user', '소득공제', '01012345678', 10000, 'KRW',
@@ -275,6 +284,24 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
       const ties = [tieX.chargeId, tieY.chargeId].sort();
       const seen = reconcile.mock.calls.map(([id]) => id).filter((id) => ours.has(id));
       expect(seen).toEqual([b.chargeId, a.chargeId, ...ties, deferred.chargeId]);
+    });
+
+    it('picks receipts marked for reconcile even while the switch is off', async () => {
+      process.env.HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED = 'false';
+      const intentId = await intent();
+      const chargeId = await charge(intentId);
+      const canceledIntent = await intent();
+      const canceledCharge = await charge(canceledIntent);
+      await receipt(intentId, chargeId, { reconcile: true });
+      await receipt(canceledIntent, canceledCharge, { status: 'CANCELED', reconcile: true });
+      const reconcile = jest.spyOn(manager, 'reconcileCharge').mockResolvedValue();
+
+      await manager.reconcileFlagged();
+      process.env.HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED = 'true';
+
+      const seen = reconcile.mock.calls.map(([id]) => id);
+      expect(seen).toContain(chargeId);
+      expect(seen).not.toContain(canceledCharge);
     });
 
     it('leaves deferred reissues alone while the switch is off', async () => {
@@ -698,6 +725,137 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
         reason: 'ISSUE_REJECTED',
         autoRetrying: false,
       });
+    });
+
+    async function markersOf(intentId: string) {
+      return sql<Array<{ status: string; amount: number; request_payload: Record<string, unknown> | null }>>`
+        select status, amount, request_payload from cash_receipts where intent_id = ${intentId} order by created_at`;
+    }
+
+    // 같은 밀리초에 찍힌 행은 회차 시작 시각보다 늦게 보여 다음 회차로 밀린다
+    async function backdate(intentId: string): Promise<void> {
+      await sql`update cash_receipts set updated_at = updated_at - interval '1 minute' where intent_id = ${intentId}`;
+    }
+
+    async function refundAndMark(intentId: string, chargeId: string, amount: number): Promise<void> {
+      const db = drizzle(sql, { schema: walletSchema });
+      await db.transaction(async (tx) => {
+        await tx
+          .insert(refunds)
+          .values({ id: randomUUID(), chargeId, intentId, amount, currency: 'KRW', status: 'SUCCEEDED' });
+        await admin.markForReconcile(tx, chargeId);
+      });
+    }
+
+    it('a refund whose task died before reconciling is picked by the cron through its marker', async () => {
+      const w = await withdrawal();
+      const live = await flagged(w.intentId, w.chargeId, { status: 'ISSUED', reason: null });
+      hyosung.set(live.providerReceiptId, {
+        cashReceiptId: live.providerReceiptId,
+        status: '발급 완료',
+        totalAmount: 10000,
+      });
+
+      await refundAndMark(w.intentId, w.chargeId, 3000);
+
+      const [marked] = await markersOf(w.intentId);
+      expect(marked.request_payload).toHaveProperty('hyosungReconcile');
+      expect(client.cancelCashReceipt).not.toHaveBeenCalled();
+
+      await backdate(w.intentId);
+      await admin.reconcileFlagged();
+
+      const rows = await markersOf(w.intentId);
+      expect(rows.map((r) => [r.status, r.amount])).toEqual([
+        ['CANCELED', 10000],
+        ['ISSUED', 7000],
+      ]);
+      expect(rows.every((r) => !r.request_payload || !('hyosungReconcile' in r.request_payload))).toBe(true);
+
+      await admin.reconcileFlagged();
+      expect(client.cancelCashReceipt).toHaveBeenCalledTimes(1);
+    });
+
+    it('a marker on a receipt already at the target is cleared without calling Hyosung', async () => {
+      const w = await withdrawal();
+      await refund(w.intentId, w.chargeId, 3000);
+      await flagged(w.intentId, w.chargeId, { status: 'ISSUED', reason: null, amount: 7000 });
+      await sql`update cash_receipts set request_payload = '{"keep": 1}'::jsonb where intent_id = ${w.intentId}`;
+      const db = drizzle(sql, { schema: walletSchema });
+      await db.transaction((tx) => admin.markForReconcile(tx, w.chargeId));
+      expect((await markersOf(w.intentId))[0].request_payload).toHaveProperty('hyosungReconcile');
+
+      await backdate(w.intentId);
+      await admin.reconcileFlagged();
+
+      const [row] = await markersOf(w.intentId);
+      expect(row.request_payload).toEqual({ keep: 1 });
+      expect(client.cancelCashReceipt).not.toHaveBeenCalled();
+      expect(client.getCashReceipt).not.toHaveBeenCalled();
+    });
+
+    it('refunds landing past the three-round cap leave a marker the cron finishes', async () => {
+      const w = await withdrawal();
+      await refund(w.intentId, w.chargeId, 1000);
+      const live = await flagged(w.intentId, w.chargeId, { status: 'ISSUED', reason: null });
+      hyosung.set(live.providerReceiptId, {
+        cashReceiptId: live.providerReceiptId,
+        status: '발급 완료',
+        totalAmount: 10000,
+      });
+      const issue = client.issueCashReceipt.getMockImplementation() as (dto: {
+        cashReceiptId: string;
+        receiptNumber: string;
+        totalAmount: number;
+      }) => Promise<unknown>;
+      let landing = 3;
+      client.issueCashReceipt.mockImplementation(
+        async (dto: { cashReceiptId: string; receiptNumber: string; totalAmount: number }) => {
+          if (landing > 0) {
+            landing--;
+            await refund(w.intentId, w.chargeId, 1000);
+          }
+
+          return issue(dto);
+        },
+      );
+
+      await admin.reconcileCharge(w.chargeId);
+
+      const afterCap = await markersOf(w.intentId);
+      const capLive = afterCap.filter((r) => r.status === 'ISSUED');
+      expect(capLive).toHaveLength(1);
+      expect(capLive[0].amount).toBe(7000);
+      expect(capLive[0].request_payload).toHaveProperty('hyosungReconcile');
+
+      await backdate(w.intentId);
+      await admin.reconcileFlagged();
+
+      const rows = await markersOf(w.intentId);
+      const finalLive = rows.filter((r) => r.status === 'ISSUED');
+      expect(finalLive).toHaveLength(1);
+      expect(finalLive[0].amount).toBe(6000);
+      expect(rows.every((r) => !r.request_payload || !('hyosungReconcile' in r.request_payload))).toBe(true);
+    });
+
+    it('a cancel unknown for over 3 days is flagged CANCEL_UNKNOWN, stays auto retrying and blocks admin retry', async () => {
+      const w = await withdrawal();
+      await refund(w.intentId, w.chargeId, 10000);
+      const live = await flagged(w.intentId, w.chargeId, { status: 'ISSUED', reason: null });
+      const since = new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString();
+      await sql`update cash_receipts set request_payload = ${JSON.stringify({ hyosungCancel: { requestedAt: since, since } })}::jsonb
+        where id = ${live.id}`;
+      client.getCashReceipt.mockResolvedValue({ ok: false, statusCode: 503, error: { code: 'DOWN', message: '' } });
+
+      await backdate(w.intentId);
+      await admin.reconcileFlagged();
+
+      const { data } = await admin.listAttention('CANCEL_UNKNOWN');
+      const item = data.find((d) => d.receiptId === live.id);
+      expect(item).toMatchObject({ reason: 'CANCEL_UNKNOWN', autoRetrying: true });
+      await expect(admin.retry(live.id)).rejects.toThrow('자동 재시도 중인 영수증이에요');
+      const [row] = await markersOf(w.intentId);
+      expect(row.request_payload).toHaveProperty('hyosungCancel.since', since);
     });
 
     it('retry clears the flag when the replacement is live', async () => {
