@@ -41,6 +41,7 @@ type SelectedItemRowProps = {
   pricing?: ItemQuantityPricing
   /** 다음 수량 할인 구간까지 더 담기 */
   onAddQuantity?: (count: number) => void
+  addon?: boolean
 }
 
 export default function SelectedItemRow({
@@ -59,10 +60,15 @@ export default function SelectedItemRow({
   onRemove,
   pricing,
   onAddQuantity,
+  addon = false,
 }: SelectedItemRowProps) {
   const s = SIZE_STYLES[size]
   const t = useTranslations("productDetail.quantityDiscount")
+  const tAddon = useTranslations("productDetail.addons")
   const next = pricing?.next
+  const priceProduct = addon
+    ? { ...product, variants: [item.variant] }
+    : product
 
   return (
     <div
@@ -72,6 +78,11 @@ export default function SelectedItemRow({
       )}
     >
       <div className={cn("flex flex-col", s.leftCol)}>
+        {addon && (
+          <span className="bg-secondary text-muted-foreground self-start rounded-md px-2 py-0.5 text-xs font-medium">
+            {tAddon("badge")}
+          </span>
+        )}
         {showLabel && <span className={s.label}>{item.label}</span>}
 
         <QuantityStepper
@@ -114,7 +125,7 @@ export default function SelectedItemRow({
 
       <div className={cn("flex gap-2", s.right)}>
         <ProductPrice
-          product={product}
+          product={priceProduct}
           variant={item.variant}
           quantity={item.quantity}
           unitPrice={pricing?.unitPrice}

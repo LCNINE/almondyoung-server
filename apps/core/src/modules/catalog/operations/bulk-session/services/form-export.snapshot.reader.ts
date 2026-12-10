@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DbTransaction } from '../../../catalog.types';
+import type { ProductAddon } from '../../../schema/catalog.schema';
 import type { CategoryTreeNodeDto } from '../../../core/categories/dto';
 import { ProductCategoriesService } from '../../../core/categories/categories.service';
 import { OptionReadLoader } from '../../../core/products/loaders/option-read.loader';
@@ -12,6 +13,7 @@ import type { VariantStockPolicyDto } from '../../../../product-matching/dto/var
 import { extractSimplePrices, isPricingEditable, SimplePrices } from './form-export.pricing-judge';
 import { PRICING_SENTINEL } from './form-export.sheets';
 import { quantityDiscountPrefillRows } from './bulk-quantity-discount';
+import { addonPrefillRows } from './bulk-addons';
 import {
   createImageKeyAllocator,
   type ImageKeyAllocator,
@@ -121,6 +123,7 @@ export class FormExportSnapshotReader {
     const categories: PrefillRow[] = [];
     const constraints: PrefillRow[] = [];
     const quantityDiscounts: PrefillRow[] = [];
+    const addons: PrefillRow[] = [];
     const images: PrefillRow[] = [];
     const items: SnapshotItem[] = [];
 
@@ -156,6 +159,7 @@ export class FormExportSnapshotReader {
       for (const row of bundle.categories) categories.push({ rowKey, ...row });
       if (bundle.constraint) constraints.push({ rowKey, ...bundle.constraint });
       for (const row of bundle.quantityDiscounts ?? []) quantityDiscounts.push({ rowKey, ...row });
+      for (const row of bundle.addons ?? []) addons.push({ rowKey, ...row });
 
       // pricingEditable 은 번들의 판매가 셀이 센티넬인지로 되읽는다 — 판정 로직을 두 벌
       // 두지 않기 위해서다(리더 안에서 이미 한 번 판정했다).
@@ -167,7 +171,18 @@ export class FormExportSnapshotReader {
     for (const { imageKey, fileId } of allocator.entries()) images.push({ imageKey, sourceValue: fileId });
 
     return {
-      data: { exportId, products, options, variants, categories, constraints, quantityDiscounts, images, categoryPaths },
+      data: {
+        exportId,
+        products,
+        options,
+        variants,
+        categories,
+        constraints,
+        quantityDiscounts,
+        addons,
+        images,
+        categoryPaths,
+      },
       items,
     };
   }
@@ -254,6 +269,7 @@ export class FormExportSnapshotReader {
       isVisibleToMembersOnly: yn(version.isVisibleToMembersOnly),
       hideMembershipPriceForNonMembers: yn(version.hideMembershipPriceForNonMembers),
       isWholesaleOnly: yn(version.isWholesaleOnly),
+      isAddonOnly: yn(version.isAddonOnly),
       seoTitle: str(version.seoTitle),
       seoDescription: str(version.seoDescription),
       seoKeywords: (version.seoKeywords ?? []).join('|'),
@@ -337,6 +353,10 @@ export class FormExportSnapshotReader {
     const labels = new Map(variantsOut.map((v) => [v.combination ?? '', v.combinationLabel ?? '']));
     const quantityDiscountsOut = quantityDiscountPrefillRows(savedQuantityDiscount, labels);
 
+    const savedAddons = version.addons ?? [];
+    const addonRefs = await this.addonRefs(tx, savedAddons);
+    const addonsOut = addonPrefillRows(savedAddons, (addon) => addonRefs.get(`${addon.masterId}:${addon.variantId}`));
+
     let constraint: PrefillRow | null = null;
     const rawConstraint = await this.versionLoader.getPurchaseConstraint(tx, masterId, version.id);
     if (rawConstraint) {
@@ -354,7 +374,47 @@ export class FormExportSnapshotReader {
       categories: categoriesOut,
       constraint,
       quantityDiscounts: quantityDiscountsOut,
+      addons: addonsOut,
       images: usedImages,
     };
+  }
+
+  private async addonRefs(
+    tx: DbTransaction,
+    addons: ProductAddon[],
+  ): Promise<Map<string, { ref: string; combination: string }>> {
+    const result = new Map<string, { ref: string; combination: string }>();
+    for (const masterId of new Set(addons.map((a) => a.masterId))) {
+      const linked = await this.versionLoader.getActiveVersion(tx, masterId).catch((err: unknown) => {
+        if (err instanceof NotFoundException) return null;
+        throw err;
+      });
+      const liveVariantIds = linked
+        ? new Set((await this.versionLoader.getVariants(tx, masterId, linked.id)).map((v) => v.id))
+        : new Set<string>();
+
+      for (const addon of addons.filter((a) => a.masterId === masterId)) {
+        const key = `${masterId}:${addon.variantId}`;
+        if (!linked) {
+          result.set(key, { ref: masterId, combination: addon.variantId });
+          continue;
+        }
+
+        const ref = linked.productCode || masterId;
+        if (!liveVariantIds.has(addon.variantId)) {
+          result.set(key, { ref, combination: addon.variantId });
+          continue;
+        }
+
+        const optionValues = await this.optionLoader.getVariantOptionValues(tx, addon.variantId, linked.id, LOCALE);
+        const combination = optionValues
+          .map((ov) => ov.id)
+          .sort()
+          .join('+');
+        result.set(key, { ref, combination });
+      }
+    }
+
+    return result;
   }
 }

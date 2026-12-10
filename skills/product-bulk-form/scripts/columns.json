@@ -6,6 +6,7 @@
     "categories": "카테고리",
     "constraints": "구매제약",
     "quantityDiscounts": "수량할인",
+    "addons": "선택옵션",
     "images": "이미지",
     "categoryReference": "카테고리 참조",
     "meta": "_양식정보"
@@ -168,6 +169,12 @@
         "label": "도매전용",
         "required": false,
         "note": "Y 또는 N."
+      },
+      {
+        "key": "isAddonOnly",
+        "label": "추가상품전용",
+        "required": false,
+        "note": "Y 또는 N. Y 면 목록·검색에 안 보이고 다른 상품의 선택 옵션으로만 팔린다. 비우면 변경 없음."
       },
       {
         "key": "seoTitle",
@@ -478,6 +485,38 @@
         "label": "구간5멤버십%",
         "required": false,
         "note": "0~99 정수. 멤버십가 기준 할인율. 비우거나 0 이면 멤버십 회원은 이 구간 할인 없음. 0 이 아니면 앞 구간보다 커야 한다."
+      }
+    ],
+    "선택옵션": [
+      {
+        "key": "rowKey",
+        "label": "상품키",
+        "required": true,
+        "note": null
+      },
+      {
+        "key": "linkedProduct",
+        "label": "연결상품",
+        "required": true,
+        "note": "같은 파일의 상품키(이미 등록된 상품만) 또는 등록된 상품코드. 상품코드가 없는 상품은 상품 id 로 채워진다. 없음 한 행만 두면 이 상품의 연결을 모두 끊는다."
+      },
+      {
+        "key": "combination",
+        "label": "연결조합",
+        "required": false,
+        "note": "연결상품의 조합 시트 조합 값을 그대로 붙여 넣는다. 옵션이 없는 상품이면 빈칸."
+      },
+      {
+        "key": "label",
+        "label": "표시명",
+        "required": false,
+        "note": "쇼핑몰에 보일 이름. 비우면 연결 상품 이름과 옵션을 쓴다."
+      },
+      {
+        "key": "sortOrder",
+        "label": "정렬",
+        "required": false,
+        "note": "0 이상 정수. 작은 값이 위에 보인다. 비우면 맨 뒤."
       }
     ],
     "이미지": [

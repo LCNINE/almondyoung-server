@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { Injectable, Logger } from '@nestjs/common';
 import type { OrderModifiedCancelRequest, SalesChannel, ShippingAddress } from '@packages/event-contracts/streams';
 import { MedusaClient, MedusaOrder } from '../../adapters/medusa/medusa.client';
@@ -12,7 +13,7 @@ import {
 import { medusaReturnObservations } from './medusa-return-observations';
 import { buildDeliveryNote, readEntrancePassword } from './shipping-memo-label';
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_SCHEMA = z.string().uuid();
 
 type MedusaLineItem = NonNullable<MedusaOrder['items']>[number];
 
@@ -126,6 +127,8 @@ export class MedusaOrderSource implements ReplayableChannelOrderSource {
     const { fulfillmentKind, requiresShipping } = this.resolveFulfillment(item);
     const almondDesignId = this.uuidMetadata(item.metadata?.almond_design_id);
     const printFileId = this.uuidMetadata(item.metadata?.print_file_id);
+    const addonGroupKey = this.uuidMetadata(item.metadata?.addon_group);
+    const addonOfKey = this.uuidMetadata(item.metadata?.addon_of);
     return {
       channelOrderItemId: item.id,
       ...(item.variant_id ? { channelProductId: item.variant_id } : {}),
@@ -145,13 +148,15 @@ export class MedusaOrderSource implements ReplayableChannelOrderSource {
       requiresShipping,
       ...(almondDesignId ? { almondDesignId } : {}),
       ...(printFileId ? { printFileId } : {}),
+      ...(addonGroupKey ? { addonGroupKey } : {}),
+      ...(addonOfKey ? { addonOfKey } : {}),
     };
   }
 
   private uuidMetadata(value: unknown): string | undefined {
     const raw = this.stringMetadata(value);
 
-    return raw && UUID_PATTERN.test(raw) ? raw : undefined;
+    return raw && UUID_SCHEMA.safeParse(raw).success ? raw : undefined;
   }
 
   /**

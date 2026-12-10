@@ -145,6 +145,34 @@ function makeAssembler(fixtures: AssemblerFixtures = {}) {
 }
 
 describe('ProjectionSnapshotAssembler', () => {
+  it('snapshot carries version addons sorted by sortOrder and isAddonOnly', async () => {
+    const { assembler } = makeAssembler({
+      version: {
+        isAddonOnly: true,
+        addons: [
+          { masterId: 'm-b', variantId: 'v-b', label: null, sortOrder: 2 },
+          { masterId: 'm-a', variantId: 'v-a', label: '선물 포장', sortOrder: 1 },
+        ],
+      },
+    });
+
+    const { snapshot } = await assembler.assembleActiveVersionSnapshot('master-1', 'version-1', {} as any);
+
+    expect(snapshot.isAddonOnly).toBe(true);
+    expect(snapshot.addons?.map((addon) => addon.variantId)).toEqual(['v-a', 'v-b']);
+    expect(
+      PRODUCT_STREAM.events.ProductMasterActiveVersionChanged.schema!.parse({
+        masterId: 'master-1',
+        versionId: 'version-1',
+        previousActiveVersionId: null,
+        name: snapshot.name,
+        changeReason: 'published',
+        changedAt: new Date().toISOString(),
+        snapshot,
+      }).snapshot?.addons,
+    ).toHaveLength(2);
+  });
+
   it('includes representative GLB without changing the existing thumbnail', async () => {
     const { assembler } = makeAssembler({
       model3dFileId: 'file-glb',

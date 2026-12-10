@@ -19,6 +19,7 @@ interface OrderSummaryCardProps {
   totalPrice?: string
   /** 포인트 사용 등으로 실결제액이 주문금액보다 적을 때의 주문금액. 취소선으로 앞에 붙는다. */
   originalPrice?: string
+  statusMenu?: ReactNode
   children?: ReactNode
 }
 
@@ -31,6 +32,7 @@ export default function OrderSummaryCard({
   items,
   totalPrice,
   originalPrice,
+  statusMenu,
   children,
 }: OrderSummaryCardProps) {
   const t = useTranslations("mypage.order")
@@ -45,6 +47,7 @@ export default function OrderSummaryCard({
         status={status}
         deliveryInfo={deliveryInfo}
         items={items}
+        statusMenu={statusMenu}
         collapsible
       >
         {children}

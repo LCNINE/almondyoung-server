@@ -101,3 +101,22 @@ describe('PRODUCT_STREAM ProductMasterActiveVersionChanged purchaseConstraint', 
     ).toThrow();
   });
 });
+
+describe('PRODUCT_STREAM ProductMasterActiveVersionChanged addons', () => {
+  const schema = PRODUCT_STREAM.events.ProductMasterActiveVersionChanged.schema!;
+
+  it('accepts a snapshot without addons and isAddonOnly', () => {
+    const parsed = schema.parse(validPayload);
+
+    expect(parsed.snapshot?.addons).toBeUndefined();
+    expect(parsed.snapshot?.isAddonOnly).toBeUndefined();
+  });
+
+  it('accepts addons with null label', () => {
+    const addons = [{ masterId: 'master-2', variantId: 'variant-9', label: null, sortOrder: 0 }];
+    const parsed = schema.parse({ ...validPayload, snapshot: { ...validPayload.snapshot, addons, isAddonOnly: true } });
+
+    expect(parsed.snapshot?.addons).toEqual(addons);
+    expect(parsed.snapshot?.isAddonOnly).toBe(true);
+  });
+});

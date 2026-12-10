@@ -11,6 +11,7 @@ import { ProductDetailGeneral } from '../components/general';
 import { ProductDetailImages } from '../components/images';
 import { ProductDetailOptions } from '../components/options';
 import { ProductDetailVariants } from '../components/variants';
+import { ProductDetailAddons } from '../components/addons';
 import { InactiveVersionBanner } from '../components/inactive-version-banner';
 import { CreateDraftAction } from '../components/create-draft-action';
 import { CopyProductAction } from '../components/copy-product-action';
@@ -79,6 +80,7 @@ export default function ProductsDetailTemplate({ masterId, versionId }: Props) {
           >
             <ProductDetailOptions masterId={masterId} versionId={versionId} />
             <ProductDetailVariants masterId={masterId} versionId={versionId} />
+            <ProductDetailAddons masterId={masterId} versionId={versionId} />
           </div>
         </TwoColumnPage.Main>
         <TwoColumnPage.Sidebar>

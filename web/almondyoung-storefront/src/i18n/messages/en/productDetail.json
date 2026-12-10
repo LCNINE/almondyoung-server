@@ -477,5 +477,12 @@
     "shippingFee": "Shipping ₩{fee}",
     "freeShipping": "Free shipping",
     "optionsTitle": "Options"
+  },
+  "addons": {
+    "title": "Add-ons",
+    "badge": "Add-on",
+    "soldOut": "Sold out",
+    "membersOnly": "Members only",
+    "price": "{amount} KRW"
   }
 }

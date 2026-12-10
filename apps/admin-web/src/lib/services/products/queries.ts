@@ -472,6 +472,25 @@ export const useVersionQuantityDiscount = (masterId: string, versionId: string) 
   });
 };
 
+export const useActiveVersion = (masterId: string, enabled: boolean) => {
+  return useQuery({
+    queryKey: productQueryKeys.activeVersion(masterId),
+    queryFn: () => products.versions.getActive(masterId),
+    enabled: enabled && !!masterId,
+    retry: false,
+    staleTime: 30 * 1000,
+  });
+};
+
+export const useVersionAddons = (masterId: string, versionId: string) => {
+  return useQuery({
+    queryKey: productQueryKeys.versionAddons(masterId, versionId),
+    queryFn: () => products.versions.getAddons(masterId, versionId),
+    enabled: !!masterId && !!versionId,
+    staleTime: 30 * 1000,
+  });
+};
+
 export const useMasterPricingRules = (masterId: string) => {
   return useQuery({
     queryKey: productQueryKeys.pricingMasterRules(masterId),

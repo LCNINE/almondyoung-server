@@ -219,3 +219,34 @@ describe("mapOrderSummaryItems quantity discount", () => {
     expect(plain.discountNote).toBeUndefined()
   })
 })
+
+describe("mapOrderSummaryItems 선택 옵션", () => {
+  const withAddons = {
+    id: "order-addon",
+    items: [
+      { id: "x", title: "선택 옵션", quantity: 1, metadata: { addon_of: "g1" } },
+      { id: "p", title: "다른 상품", quantity: 1 },
+      { id: "m", title: "본품", quantity: 1, metadata: { addon_group: "g1" } },
+    ],
+  } as unknown as HttpTypes.StoreOrder
+
+  it("줄 메타데이터의 묶음 키를 옮긴다", () => {
+    const items = mapOrderSummaryItems(withAddons, [], t)
+
+    expect(items.map((item) => [item.id, item.addonGroup, item.addonOf])).toEqual([
+      ["x", undefined, "g1"],
+      ["p", undefined, undefined],
+      ["m", "g1", undefined],
+    ])
+  })
+
+  it("선택 옵션 줄엔 리뷰 링크를 달지 않는다", () => {
+    const items = mapOrderSummaryItems(withAddons, [], t, {
+      m: "/review/m",
+      x: "/review/x",
+    })
+
+    expect(items.find((item) => item.id === "m")?.reviewHref).toBe("/review/m")
+    expect(items.find((item) => item.id === "x")?.reviewHref).toBeUndefined()
+  })
+})

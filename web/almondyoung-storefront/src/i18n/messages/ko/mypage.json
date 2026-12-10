@@ -550,6 +550,7 @@
       "nextPage": "다음",
       "recent6m": "최근 6개월",
       "showMoreItems": "상품 {count}개 더보기",
+      "addonBadge": "선택 옵션",
       "totalPaid": "총 결제금액",
       "itemQuantity": "{count}개",
       "itemReturn": {
@@ -599,6 +600,7 @@
         "digital_downloaded": "이미 다운로드하신 디지털 상품이 포함되어 있어 직접 취소가 불가합니다. 고객센터로 문의해 주세요."
       },
       "writeReview": "리뷰 작성하기",
+      "moreActions": "더보기",
       "addToCartSuccess": "장바구니에 담았습니다.",
       "goToCart": "장바구니 보기",
       "printPartialCancel": {

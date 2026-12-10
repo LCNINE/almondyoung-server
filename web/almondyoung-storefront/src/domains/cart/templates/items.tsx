@@ -10,6 +10,8 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { deleteLineItems } from "@/lib/api/medusa/cart"
+import { groupAddonLines, linesRemovedWith } from "@/lib/utils/addon-lines"
+import { cn } from "@/lib/utils"
 import { HttpTypes } from "@medusajs/types"
 import { Loader2 } from "lucide-react"
 import { useTranslations } from "next-intl"
@@ -67,13 +69,23 @@ export default function Items({
 
     startTransition(async () => {
       try {
-        await deleteLineItems(Array.from(selectedIds), cartId)
-        toast.success(t("deleteSelectedSuccess", { count: selectedIds.size }))
+        const ids = linesRemovedWith(items, Array.from(selectedIds))
+        await deleteLineItems(ids, cartId)
+        toast.success(t("deleteSelectedSuccess", { count: ids.length }))
       } catch {
         toast.error(t("deleteSelectedError"))
       }
     })
   }
+
+  const rows = groupAddonLines(items ?? []).flatMap(({ line, addons }) => [
+    { item: line, isAddon: false, joinNext: addons.length > 0 },
+    ...addons.map((addon, index) => ({
+      item: addon,
+      isAddon: true,
+      joinNext: index < addons.length - 1,
+    })),
+  ])
 
   return (
     <>
@@ -98,8 +110,11 @@ export default function Items({
 
       {/* 모바일: 카드 리스트 */}
       <div className="md:hidden">
-        {items?.map((item) => (
-          <div key={item.id} className="flex items-start gap-2">
+        {rows.map(({ item, isAddon }) => (
+          <div
+            key={item.id}
+            className={cn("flex items-start gap-2", isAddon && "pl-6")}
+          >
             <div className="pt-5">
               <Checkbox
                 checked={selectedIds.has(item.id)}
@@ -113,6 +128,8 @@ export default function Items({
               <Item
                 cartId={cartId}
                 item={item}
+                cartItems={items}
+                isAddon={isAddon}
                 isUnavailable={isItemUnavailable(item)}
                 unavailableReason={unavailableReasonOf(item)}
                 maxQuantity={maxQuantityOf(item)}
@@ -150,11 +167,14 @@ export default function Items({
           </TableHeader>
 
           <TableBody>
-            {items?.map((item) => (
+            {rows.map(({ item, isAddon, joinNext }) => (
               <Item
                 key={item.id}
                 cartId={cartId}
                 item={item}
+                cartItems={items}
+                isAddon={isAddon}
+                joinNext={joinNext}
                 selected={selectedIds.has(item.id)}
                 onSelectChange={(checked) => onSelectItem(item.id, checked)}
                 selectDisabled={isPending}

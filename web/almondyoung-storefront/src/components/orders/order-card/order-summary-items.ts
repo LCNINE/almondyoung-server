@@ -28,6 +28,9 @@ export interface OrderSummaryItem {
   /** 편집기로 만든 줄이면 주문한 시안 id */
   almondDesignId?: string
   reviewHref?: string
+  addonGroup?: string
+  addonOf?: string
+  isAddon?: boolean
   statusLabel?: string
   statusHint?: string
   returnLinks?: { href: string; label: string }[]
@@ -71,6 +74,15 @@ function returnStatusText(
   }
 }
 
+function addonKey(
+  metadata: Record<string, unknown> | null | undefined,
+  name: string
+): string | undefined {
+  const value = metadata?.[name]
+
+  return typeof value === "string" && value ? value : undefined
+}
+
 export function mapOrderSummaryItems(
   order: HttpTypes.StoreOrder,
   orderReturns: CustomerReturn[],
@@ -90,6 +102,8 @@ export function mapOrderSummaryItems(
       ? returnStatusText(returnStatus, item.quantity ?? 0, tList)
       : null
     const optionLabel = getVariantOptionLabel(item.variant, item.variant_title)
+    const addonGroup = addonKey(item.metadata, "addon_group")
+    const addonOf = addonKey(item.metadata, "addon_of")
 
     return {
       id: item.id,
@@ -110,7 +124,9 @@ export function mapOrderSummaryItems(
       variantId: item.variant_id ?? undefined,
       isDigital: isDigitalItem(item),
       almondDesignId: almondDesignIdOf(item.metadata),
-      reviewHref: reviewHrefs[item.id],
+      reviewHref: addonOf ? undefined : reviewHrefs[item.id],
+      ...(addonGroup ? { addonGroup } : {}),
+      ...(addonOf ? { addonOf } : {}),
       ...(returnStatus && returnText
         ? {
             statusLabel: returnText.label,

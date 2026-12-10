@@ -10,6 +10,7 @@ vi.mock("@/components/providers/time-sale-provider", () => ({
 vi.mock("@/lib/api/ugc/almond-designs", () => ({ getAlmondDesign: vi.fn() }))
 vi.mock("@/lib/api/medusa/cart", () => ({
   deleteLineItem: vi.fn(),
+  deleteLineItems: vi.fn(),
   updateLineItem: vi.fn(),
 }))
 vi.mock("@/components/shared/localized-client-link", () => ({

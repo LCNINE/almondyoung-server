@@ -160,6 +160,15 @@ export class ProjectionSnapshotAssembler {
           }
         : undefined,
       quantityDiscount: toQuantityDiscountSnapshot(quantityDiscount),
+      addons: [...(version.addons ?? [])]
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map((addon) => ({
+          masterId: addon.masterId,
+          variantId: addon.variantId,
+          label: addon.label,
+          sortOrder: addon.sortOrder,
+        })),
+      isAddonOnly: version.isAddonOnly ?? false,
     };
 
     return {

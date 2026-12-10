@@ -5,6 +5,7 @@ import { ProductSearchItemDto, ProductSearchResponseDto } from './dto/product-se
 import { OpenSearchService } from './opensearch.service';
 import {
   JAMO_FIELDS_MAPPINGS,
+  ADDON_ONLY_FIELD_MAPPINGS,
   MEMBERS_ONLY_FIELD_MAPPINGS,
   PRODUCTS_INDEX_MAPPINGS,
   PRODUCTS_INDEX_SETTINGS,
@@ -663,6 +664,15 @@ export class ProductIndexService implements OnModuleInit {
       this.logger.warn(`putMapping for members-only field failed (non-fatal): ${error.message}`);
     }
 
+    try {
+      await client.indices.putMapping({
+        index,
+        body: ADDON_ONLY_FIELD_MAPPINGS,
+      });
+    } catch (error) {
+      this.logger.warn(`putMapping for addon-only field failed (non-fatal): ${error.message}`);
+    }
+
     // 재색인 전까지 기존 문서는 값이 비어 자모 절만 안 걸린다.
     try {
       await client.indices.putMapping({
@@ -839,6 +849,10 @@ export class ProductIndexService implements OnModuleInit {
         bool: { must_not: [{ term: { is_visible_to_members_only: true } }] },
       });
     }
+
+    filters.push({
+      bool: { must_not: [{ term: { is_addon_only: true } }] },
+    });
 
     return filters;
   }

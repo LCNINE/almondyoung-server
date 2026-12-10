@@ -6,6 +6,7 @@ import type { MergedSchema } from '../../../platform/database/merged-schema';
 import type { AddOptionDto, DbTransaction } from '../../catalog/catalog.types';
 import type { ReplacePricingRulesDto } from '../../catalog/core/pricing/dto/pricing-rules-set.dto';
 import type { ProductInfoDto } from '../../catalog/core/products/dto/masters/product-info.dto';
+import { lockProductAddonLinks } from '../../catalog/core/addons/product-addon.manager';
 import { PricingService } from '../../catalog/core/pricing/pricing.service';
 import { OptionReadLoader } from '../../catalog/core/products/loaders/option-read.loader';
 import { ProductMastersService } from '../../catalog/core/products/services/product-masters.service';
@@ -122,6 +123,9 @@ export class PrintProductPublisher {
     const productInfo = buildProductInfo(input, verdicts);
 
     return this.dbService.run(async (trx): Promise<PublishPrintProductResult> => {
+      // 게시는 추가 상품 연결 잠금을 상품 잠금보다 먼저 잡는다
+      await lockProductAddonLinks(trx);
+
       // 동시 게시가 PK 에서 기다리도록 상품보다 먼저 임시 masterId 로 자리를 잡고, 롤백되면 자리도 사라진다
       const claim = await this.specs.claimTemplate(input.templateId, randomUUID(), trx);
       if (!claim.claimed) {
@@ -174,6 +178,9 @@ export class PrintProductPublisher {
     const productInfo = buildProductInfo(input, verdicts);
 
     return this.dbService.run(async (trx) => {
+      // 게시는 추가 상품 연결 잠금을 상품 잠금보다 먼저 잡는다
+      await lockProductAddonLinks(trx);
+
       if (!claimed) {
         const claim = await this.specs.claimTemplate(input.templateId, input.masterId, trx);
         if (!claim.claimed && claim.masterId !== input.masterId) {

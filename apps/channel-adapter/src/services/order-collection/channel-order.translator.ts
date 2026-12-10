@@ -83,6 +83,8 @@ export class ChannelOrderTranslator {
       const rest = { ...item };
       delete rest.almondDesignId;
       delete rest.printFileId;
+      delete rest.addonGroupKey;
+      delete rest.addonOfKey;
       return rest;
     });
 
@@ -169,6 +171,8 @@ export class ChannelOrderTranslator {
       ...(line.requiresShipping !== undefined ? { requiresShipping: line.requiresShipping } : {}),
       ...(line.almondDesignId ? { almondDesignId: line.almondDesignId } : {}),
       ...(line.printFileId ? { printFileId: line.printFileId } : {}),
+      ...(line.addonGroupKey ? { addonGroupKey: line.addonGroupKey } : {}),
+      ...(line.addonOfKey ? { addonOfKey: line.addonOfKey } : {}),
     };
   }
 

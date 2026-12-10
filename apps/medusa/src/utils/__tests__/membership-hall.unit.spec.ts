@@ -143,6 +143,17 @@ describe('loadMembershipHallRows', () => {
     expect(calls[0].sql).toContain('m.amount < b.amount');
   });
 
+  it('always excludes addon-only products', async () => {
+    const guest = makeContainer([]);
+    const member = makeContainer([]);
+
+    await loadMembershipHallRows(guest.container, { saleListIds: ['pl_addon'], saleVariantIds: [], excludeMembersOnly: true });
+    await loadMembershipHallRows(member.container, { saleListIds: ['pl_addon'], saleVariantIds: [], excludeMembersOnly: false });
+
+    expect(guest.calls[0].sql).toContain("(p.metadata->>'isAddonOnly') is distinct from 'true'");
+    expect(member.calls[0].sql).toContain("(p.metadata->>'isAddonOnly') is distinct from 'true'");
+  });
+
   it('세일 리스트·옵션마다 placeholder 를 하나씩 만들고, 회원이면 회원 전용 상품을 남긴다', async () => {
     const { container, calls } = makeContainer([
       {

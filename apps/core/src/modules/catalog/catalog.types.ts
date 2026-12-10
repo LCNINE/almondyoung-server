@@ -111,6 +111,7 @@ export type PurchaseConstraintReadModel = {
 };
 
 export type { QuantityDiscountTier, QuantityDiscountOverride } from './schema/catalog.schema';
+export type { ProductAddon } from './schema/catalog.schema';
 export type ProductQuantityDiscount = InferSelectModel<typeof productQuantityDiscounts>;
 export type NewProductQuantityDiscount = InferInsertModel<typeof productQuantityDiscounts>;
 
@@ -255,6 +256,7 @@ export interface CreateMasterDto {
   hideMembershipPriceForNonMembers?: boolean;
   isVisibleToMembersOnly?: boolean;
   isOverseas?: boolean;
+  isAddonOnly?: boolean;
   productInfo?: ProductInfoJson | null;
   /** @deprecated use hideMembershipPriceForNonMembers */
   isMembershipOnly?: boolean;
@@ -271,6 +273,7 @@ export interface MasterListItemDto {
   hideMembershipPriceForNonMembers: boolean;
   isVisibleToMembersOnly: boolean;
   isOverseas: boolean;
+  isAddonOnly: boolean;
   /** @deprecated use hideMembershipPriceForNonMembers */
   isMembershipOnly: boolean;
   status: string;

@@ -32,7 +32,7 @@ const variantRows = [
   },
 ];
 
-function createFakePimDb(purchaseConstraintRows: unknown[] = []): FakePimDb {
+function createFakePimDb(purchaseConstraintRows: unknown[] = [], masterOverrides: Record<string, unknown> = {}): FakePimDb {
   const query = jest.fn(async (strings: TemplateStringsArray, ..._values: unknown[]): Promise<unknown[]> => {
     const sql = strings.join(' ');
 
@@ -44,7 +44,7 @@ function createFakePimDb(purchaseConstraintRows: unknown[] = []): FakePimDb {
     }
 
     if (sql.includes('FROM product_masters pm')) {
-      return masterRows;
+      return masterRows.map((row) => ({ ...row, ...masterOverrides }));
     }
 
     if (sql.includes('FROM product_master_categories pmc')) {
@@ -109,5 +109,21 @@ describe('PimSnapshotBuilder', () => {
     const snapshots = await builder.fetchActiveMasters(10, 0);
 
     expect(snapshots[0].purchaseConstraint).toBeUndefined();
+  });
+
+  it('carries version addons sorted by sortOrder and isAddonOnly', async () => {
+    const pimDb = createFakePimDb([], {
+      is_addon_only: true,
+      addons: [
+        { masterId: 'm-b', variantId: 'v-b', label: null, sortOrder: 2 },
+        { masterId: 'm-a', variantId: 'v-a', label: '선물 포장', sortOrder: 1 },
+      ],
+    });
+    const builder = new PimSnapshotBuilder(pimDb as any);
+
+    const snapshots = await builder.fetchActiveMasters(10, 0);
+
+    expect(snapshots[0].isAddonOnly).toBe(true);
+    expect(snapshots[0].addons?.map((addon) => addon.variantId)).toEqual(['v-a', 'v-b']);
   });
 });

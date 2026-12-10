@@ -22,6 +22,7 @@ jest.mock('./bulk-draft.fields', () => {
 import { BulkDraftApplier, type DraftInput } from './bulk-draft.applier';
 import { buildVersionData } from './bulk-draft.fields';
 import { BulkSessionComboResolver } from './bulk-session.combos';
+import { classifyPublishError } from './bulk-publish.errors';
 import type { FlatFields } from './bulk-session.types';
 
 const VERSION_ID = '0198f000-0000-7000-8000-000000000001';
@@ -39,6 +40,7 @@ interface Calls {
   /** 수량할인·가격 쓰기가 일어난 순서. */
   order: string[];
   quantityDiscountSaved: unknown[];
+  addonsReplaced: unknown[][];
 }
 
 /**
@@ -56,6 +58,7 @@ interface Overrides {
   optionLoader?: Record<string, unknown>;
   pricing?: Record<string, unknown>;
   constraints?: Record<string, unknown>;
+  addons?: Record<string, unknown>;
 }
 
 function makeApplier(overrides: Overrides = {}) {
@@ -67,6 +70,7 @@ function makeApplier(overrides: Overrides = {}) {
     locked: [],
     order: [],
     quantityDiscountSaved: [],
+    addonsReplaced: [],
   };
 
   // 잠금 UPDATE 는 applier 가 직접 쓰는 유일한 무조건 DB 문장이다. drizzle 빌더를 흉내 내는
@@ -76,6 +80,10 @@ function makeApplier(overrides: Overrides = {}) {
   // 필요한 케이스만 이 select 를 갈아끼운다(아래 "옵션 없는 상품" 케이스가 세운 선례와
   // 같은 깊이).
   const trx = {
+    execute: () => {
+      calls.order.push('addonLock');
+      return Promise.resolve([]);
+    },
     update: () => ({
       set: (values: { bulkSessionId: string | null }) => ({
         where: () => {
@@ -148,6 +156,15 @@ function makeApplier(overrides: Overrides = {}) {
     },
   };
 
+  const addons = {
+    replaceForDraft: (...args: unknown[]) => {
+      calls.addonsReplaced.push(args);
+      calls.order.push('addons');
+      return Promise.resolve();
+    },
+    ...overrides.addons,
+  };
+
   const applier = new BulkDraftApplier(
     db as never,
     masters as never,
@@ -158,6 +175,7 @@ function makeApplier(overrides: Overrides = {}) {
     constraints as never,
     combos,
     quantityDiscounts as never,
+    addons as never,
   );
   return { applier, calls, trx };
 }
@@ -589,7 +607,7 @@ describe('BulkDraftApplier — 수량할인', () => {
       trx as never,
     );
 
-    expect(calls.order).toEqual(['delete table', 'prices', 'save table']);
+    expect(calls.order).toEqual(['addonLock', 'delete table', 'prices', 'save table']);
     expect(calls.quantityDiscountSaved).toEqual([
       {
         enabled: true,
@@ -606,7 +624,7 @@ describe('BulkDraftApplier — 수량할인', () => {
 
     await applier.apply(updateInput({ quantityDiscount: '' }), trx as never);
 
-    expect(calls.order).toEqual(['delete table']);
+    expect(calls.order).toEqual(['addonLock', 'delete table']);
   });
 
   it('수량할인을 안 건드린 수정 행은 표에 손대지 않는다', async () => {
@@ -614,7 +632,7 @@ describe('BulkDraftApplier — 수량할인', () => {
 
     await applier.apply(updateInput({ 'product.basePrice': '12000' }), trx as never);
 
-    expect(calls.order).toEqual(['prices']);
+    expect(calls.order).toEqual(['addonLock', 'prices']);
   });
 
   it('이 버전에 없는 조합의 예외는 조용히 버리지 않고 행을 실패시킨다', async () => {
@@ -623,7 +641,7 @@ describe('BulkDraftApplier — 수량할인', () => {
     await expect(
       applier.apply(updateInput({ quantityDiscount: 'Y|||3:5:10|ov-gone=' }), trx as never),
     ).rejects.toThrow('수량할인의 조합이 이 상품에 없습니다: ov-gone');
-    expect(calls.order).toEqual(['delete table']);
+    expect(calls.order).toEqual(['addonLock', 'delete table']);
   });
 
   it('신규 행은 가격 뒤에 표를 저장하고 작업자가 지은 조합 키를 옵션값 id 조합으로 바꾼다', async () => {
@@ -649,7 +667,7 @@ describe('BulkDraftApplier — 수량할인', () => {
       trx as never,
     );
 
-    expect(calls.order).toEqual(['prices', 'save table']);
+    expect(calls.order).toEqual(['addonLock', 'prices', 'save table']);
     expect(calls.quantityDiscountSaved[0]).toMatchObject({
       variantOverrides: [{ combination: 'ov-red-id', tiers: [tier(4, 6, 7)] }],
     });
@@ -688,5 +706,83 @@ describe('BulkDraftApplier — 수량할인', () => {
       ),
     ).rejects.toThrow('수량할인의 조합이 이 상품에 없습니다: red');
     expect(calls.quantityDiscountSaved).toEqual([]);
+  });
+});
+
+describe('BulkDraftApplier — 선택 옵션', () => {
+  const LINKED_ID = '0198f000-0000-7000-8000-0000000000a1';
+  const links = [{ masterId: LINKED_ID, variantId: 'v-red', label: '리본' }];
+
+  it('applies addons and isAddonOnly to the draft', async () => {
+    const { applier, calls, trx } = makeApplier();
+
+    await applier.apply(
+      updateInput(
+        { 'product.isAddonOnly': 'Y', addons: 'RIBBON=ov-red=%EB%A6%AC%EB%B3%B8' },
+        { payload: { fields: { 'product.isAddonOnly': 'Y', addons: 'RIBBON=ov-red=%EB%A6%AC%EB%B3%B8' }, addons: links, addonRowNumbers: [3] } },
+      ),
+      trx as never,
+    );
+
+    expect(calls.updateVersion[0][1]).toMatchObject({ isAddonOnly: true });
+    expect(calls.addonsReplaced).toEqual([[MASTER_ID, VERSION_ID, links, trx]]);
+
+    const created = makeApplier();
+    await created.applier.apply(
+      {
+        ...createInput({ 'product.name': 'T', 'product.basePrice': '10000', addons: 'RIBBON=ov-red=' }),
+        payload: { fields: { 'product.name': 'T', 'product.basePrice': '10000', addons: 'RIBBON=ov-red=' }, addons: links },
+      },
+      created.trx as never,
+    );
+
+    expect(created.calls.addonsReplaced).toEqual([[MASTER_ID, VERSION_ID, links, created.trx]]);
+  });
+
+  it('takes the addon link lock before saving prices locks the product', async () => {
+    const { applier, calls, trx } = makeApplier();
+
+    await applier.apply(
+      updateInput(
+        { 'product.basePrice': '12000', addons: 'RIBBON=ov-red=' },
+        { payload: { fields: { 'product.basePrice': '12000', addons: 'RIBBON=ov-red=' }, addons: links } },
+      ),
+      trx as never,
+    );
+
+    expect(calls.order).toEqual(['addonLock', 'prices', 'addons']);
+  });
+
+  it('clears links when the rows say 없음', async () => {
+    const { applier, calls, trx } = makeApplier();
+
+    await applier.apply(updateInput({ addons: '' }, { payload: { fields: { addons: '' }, addons: [] } }), trx as never);
+
+    expect(calls.addonsReplaced).toEqual([[MASTER_ID, VERSION_ID, [], trx]]);
+  });
+
+  it('untouched when the product has no rows', async () => {
+    const { applier, calls, trx } = makeApplier();
+
+    await applier.apply(updateInput({ 'product.name': '새 이름' }), trx as never);
+    await applier.apply(createInput({ 'product.name': 'T', 'product.basePrice': '10000' }), trx as never);
+
+    expect(calls.addonsReplaced).toEqual([]);
+  });
+
+  it('reports a failed check on the 선택옵션 rows instead of a server error', async () => {
+    const { BadRequestError } = jest.requireActual<typeof import('@app/shared')>('@app/shared');
+    const { applier, trx } = makeApplier({
+      addons: { replaceForDraft: () => Promise.reject(new BadRequestError('선택 옵션이 있는 상품은 연결할 수 없습니다.')) },
+    });
+
+    const error: unknown = await applier
+      .apply(
+        updateInput({ addons: 'RIBBON=ov-red=' }, { payload: { fields: { addons: 'RIBBON=ov-red=' }, addons: links, addonRowNumbers: [3, 4] } }),
+        trx as never,
+      )
+      .catch((e: unknown) => e);
+
+    expect(classifyPublishError(error, '생성')).toBe('[선택옵션 3, 4행] 선택 옵션이 있는 상품은 연결할 수 없습니다.');
   });
 });

@@ -1961,6 +1961,8 @@ export const salesOrderLines = pgTable(
     compositionSetBy: uuid('composition_set_by'),
     almondDesignId: uuid('almond_design_id'),
     printFileId: uuid('print_file_id'),
+    addonGroupKey: uuid('addon_group_key'),
+    addonOfKey: uuid('addon_of_key'),
 
     productName: varchar('product_name', { length: 255 }).notNull(),
     quantity: integer('quantity').notNull(),

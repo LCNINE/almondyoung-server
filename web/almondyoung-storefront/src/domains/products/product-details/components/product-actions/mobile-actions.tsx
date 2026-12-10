@@ -11,6 +11,8 @@ import { useTranslations } from "next-intl"
 import OptionSelect from "./option-select"
 import { AlmondDesignNotice } from "./almond-design-notice"
 import SelectedItemRow from "./selected-item-row"
+import AddonSelect from "./addon-select"
+import type { AddonChoice } from "@/lib/utils/addon-lines"
 import { RestockNotice, hasStockNotice } from "./restock-notice"
 import { SelectedItem } from "./types"
 import {
@@ -37,6 +39,11 @@ type MobileActionsProps = {
   selectedItems: SelectedItem[]
   updateQuantity: (variantId: string, delta: number) => void
   removeItem: (variantId: string) => void
+  addonChoices?: AddonChoice[]
+  selectedAddons?: SelectedItem[]
+  toggleAddon?: (choice: AddonChoice, checked: boolean) => void
+  updateAddonQuantity?: (variantId: string, delta: number) => void
+  removeAddon?: (variantId: string) => void
   selectedValuesMap: Record<string, Set<string>>
   totalQuantity: number
   totalPrice: number
@@ -74,6 +81,11 @@ const MobileActions: React.FC<MobileActionsProps> = ({
   selectedItems,
   updateQuantity,
   removeItem,
+  addonChoices = [],
+  selectedAddons = [],
+  toggleAddon = () => {},
+  updateAddonQuantity = () => {},
+  removeAddon = () => {},
   selectedValuesMap,
   totalQuantity,
   totalPrice,
@@ -120,7 +132,9 @@ const MobileActions: React.FC<MobileActionsProps> = ({
       !!bundle.hiddenMemberQuantity) &&
     !isWelcomeMembership
   const summary = productQuantitySummary(product, pricingContext)
-  const instantPurchase = isSimple && !hasBundles && !purchaseHidden
+  const hasAddons = addonChoices.length > 0
+  const instantPurchase =
+    isSimple && !hasBundles && !hasAddons && !purchaseHidden
   // 시트 위에 업로드 창을 겹쳐 띄우면 포커스가 갈린다. 시트를 닫고 연다
   const fileOrderFromSheet = onFileOrder
     ? () => {
@@ -293,6 +307,13 @@ const MobileActions: React.FC<MobileActionsProps> = ({
 
             {paperPreview}
 
+            <AddonSelect
+              choices={addonChoices}
+              selectedIds={selectedAddons.map((item) => item.variantId)}
+              onToggle={toggleAddon}
+              disabled={isPending}
+            />
+
             {!isWelcomeMembership && (
               <QuantityDiscountOffer
                 product={product}
@@ -313,34 +334,55 @@ const MobileActions: React.FC<MobileActionsProps> = ({
             )}
 
             {/* 선택된 항목 리스트 */}
-            {(!isSimple || hasBundles) && selectedItems.length > 0 && (
-              <div className="flex flex-col gap-2 py-3">
-                <Separator />
-                {selectedItems.map((item) => (
-                  <SelectedItemRow
-                    key={item.variantId}
-                    item={item}
-                    product={product}
-                    size="sm"
-                    directInputDisabled={isWelcomeMembership}
-                    onDecrement={() => updateQuantity(item.variantId, -1)}
-                    onIncrement={() => updateQuantity(item.variantId, 1)}
-                    onQuantityChange={(val) =>
-                      updateQuantity(item.variantId, val - item.quantity)
-                    }
-                    onInvalidBlur={() =>
-                      updateQuantity(item.variantId, 1 - item.quantity)
-                    }
-                    onRemove={() => removeItem(item.variantId)}
-                    showRemove={!isSimple}
-                    pricing={pricingOf(item)}
-                    onAddQuantity={(count) =>
-                      updateQuantity(item.variantId, count)
-                    }
-                  />
-                ))}
-              </div>
-            )}
+            {(!isSimple || hasBundles || hasAddons) &&
+              selectedItems.length + selectedAddons.length > 0 && (
+                <div className="flex flex-col gap-2 py-3">
+                  <Separator />
+                  {selectedItems.map((item) => (
+                    <SelectedItemRow
+                      key={item.variantId}
+                      item={item}
+                      product={product}
+                      size="sm"
+                      directInputDisabled={isWelcomeMembership}
+                      onDecrement={() => updateQuantity(item.variantId, -1)}
+                      onIncrement={() => updateQuantity(item.variantId, 1)}
+                      onQuantityChange={(val) =>
+                        updateQuantity(item.variantId, val - item.quantity)
+                      }
+                      onInvalidBlur={() =>
+                        updateQuantity(item.variantId, 1 - item.quantity)
+                      }
+                      onRemove={() => removeItem(item.variantId)}
+                      showRemove={!isSimple}
+                      pricing={pricingOf(item)}
+                      onAddQuantity={(count) =>
+                        updateQuantity(item.variantId, count)
+                      }
+                    />
+                  ))}
+                  {selectedAddons.map((item) => (
+                    <SelectedItemRow
+                      key={`addon-${item.variantId}`}
+                      item={item}
+                      product={product}
+                      size="sm"
+                      addon
+                      onDecrement={() =>
+                        updateAddonQuantity(item.variantId, -1)
+                      }
+                      onIncrement={() => updateAddonQuantity(item.variantId, 1)}
+                      onQuantityChange={(val) =>
+                        updateAddonQuantity(item.variantId, val - item.quantity)
+                      }
+                      onInvalidBlur={() =>
+                        updateAddonQuantity(item.variantId, 1 - item.quantity)
+                      }
+                      onRemove={() => removeAddon(item.variantId)}
+                    />
+                  ))}
+                </div>
+              )}
 
             {showCustomOrderNotice && (
               <CustomOrderNotice id={SHEET_NOTICE_ID} className="mb-3" />

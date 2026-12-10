@@ -47,6 +47,8 @@ import { productVariantDigitalAssetLinks } from '../../../../library/schema/libr
 import { ProductSellableQuantityService } from '../../../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { ProductPurchaseConstraintsService } from './product-purchase-constraints.service';
 import { QuantityDiscountManager } from '../../pricing/quantity-discount.manager';
+import { lockProductAddonLinks, ProductAddonManager } from '../../addons/product-addon.manager';
+import { planAddonVariantRenames } from '../../addons/product-addon-renames';
 import { eq, and, sql, max as drizzleMax, isNull, inArray, asc, desc, count } from 'drizzle-orm';
 import { isExternalMarketplaceSite } from '../../channels/marketplace-site';
 import { comboKey, planChannelListingReconciliation, type VariantOptionCombo } from './channel-listing-reconciliation';
@@ -82,6 +84,7 @@ export class ProductVersionsService {
     private readonly productSellableQuantity: ProductSellableQuantityService,
     private readonly purchaseConstraints: ProductPurchaseConstraintsService,
     private readonly quantityDiscounts: QuantityDiscountManager,
+    private readonly productAddons: ProductAddonManager,
   ) {}
 
   async getVersionTree(masterId: string, tx?: DbTransaction): Promise<VersionTreeNode[]> {
@@ -133,6 +136,15 @@ export class ProductVersionsService {
   }
 
   async getActiveVersion(masterId: string, tx?: DbTransaction): Promise<ProductMasterVersion> {
+    const active = await this.findActiveVersion(masterId, tx);
+    if (!active) {
+      throw new NotFoundException(`No active version found for master ${masterId}`);
+    }
+
+    return active;
+  }
+
+  async findActiveVersion(masterId: string, tx?: DbTransaction): Promise<ProductMasterVersion | null> {
     return this.db.run(async (tx) => {
       const result = await tx
         .select()
@@ -147,11 +159,7 @@ export class ProductVersionsService {
         )
         .limit(1);
 
-      if (result.length === 0) {
-        throw new NotFoundException(`No active version found for master ${masterId}`);
-      }
-
-      return result[0].product_master_versions;
+      return result[0]?.product_master_versions ?? null;
     }, tx);
   }
 
@@ -282,6 +290,8 @@ export class ProductVersionsService {
     options?: PublishVersionOptions,
   ): Promise<void> {
     return this.db.run(async (tx) => {
+      // 모든 게시가 이 잠금으로 줄을 선다. 상품 잠금보다 먼저 잡아야 추가 상품 연결 옮기기와 교착하지 않는다
+      await lockProductAddonLinks(tx);
       const initial = await this.getVersionById(versionId, tx);
       await lockProductMasters(tx, [initial.masterId]);
 
@@ -338,6 +348,7 @@ export class ProductVersionsService {
       // 가격 검증 및 캐시 생성은 active 상태 변경 전에 완료되어야 한다.
       await this.pricingValidator.validateCalculatedPrices(versionId, tx);
       await this.quantityDiscounts.assertCompatibleWithPrices(version.masterId, versionId, tx);
+      await this.productAddons.assertValid(version.masterId, version.addons, tx);
       await this.priceCacheService.cachePricesForVersion(versionId, tx);
 
       // 기존 active를 inactive로
@@ -377,6 +388,7 @@ export class ProductVersionsService {
       await this._publishVariantChangeEvents(version, previousActiveVersion, tx);
 
       await this._emitActiveVersionChangedEvent(version, previousActiveVersion, changeReason, tx, options);
+      await this._remapAddonLinksAfterPublish(version.masterId, version.id, previousActiveVersion?.id ?? null, tx);
 
       const variantIdsToRecalculate = [
         ...(await this.getVersionVariants(version.masterId, version.id, tx)),
@@ -503,6 +515,53 @@ export class ProductVersionsService {
     if (conflict) {
       throw new BadRequestException(`productCode ${version.productCode} is already used by another active product`);
     }
+  }
+
+  private async _remapAddonLinksAfterPublish(
+    masterId: string,
+    newVersionId: string,
+    previousActiveVersionId: string | null,
+    tx: DbTransaction,
+  ): Promise<void> {
+    const previousVersionId =
+      previousActiveVersionId ?? (await this._latestUnpublishedVersionId(masterId, newVersionId, tx));
+    if (!previousVersionId) return;
+
+    const renames = planAddonVariantRenames(
+      await this._getVersionVariantsWithOptionValues(previousVersionId, tx),
+      await this._getVersionVariantsWithOptionValues(newVersionId, tx),
+    );
+    const republish = await this.productAddons.remapLinkedVariants(masterId, renames, tx);
+
+    for (const linkingMasterId of republish) {
+      // 연결을 옮기는 사이 판매중지된 상품은 다시 내보낼 활성 버전이 없다
+      const active = await this.findActiveVersion(linkingMasterId, tx);
+      if (!active) continue;
+
+      await this._emitActiveVersionChangedEvent(active, null, 'published', tx);
+    }
+  }
+
+  private async _latestUnpublishedVersionId(
+    masterId: string,
+    excludeVersionId: string,
+    tx: DbTransaction,
+  ): Promise<string | null> {
+    const [row] = await tx
+      .select({ id: productMasterVersions.id })
+      .from(productMasterVersions)
+      .where(
+        and(
+          eq(productMasterVersions.masterId, masterId),
+          eq(productMasterVersions.status, 'inactive'),
+          isNull(productMasterVersions.deletedAt),
+          sql`${productMasterVersions.id} <> ${excludeVersionId}`,
+        ),
+      )
+      .orderBy(desc(productMasterVersions.updatedAt), desc(productMasterVersions.version))
+      .limit(1);
+
+    return row?.id ?? null;
   }
 
   /**
@@ -1372,6 +1431,8 @@ export class ProductVersionsService {
         'hideMembershipPriceForNonMembers',
         'isVisibleToMembersOnly',
         'isOverseas',
+        'addons',
+        'isAddonOnly',
         'productInfo',
         'isMembershipOnly',
         'productType',

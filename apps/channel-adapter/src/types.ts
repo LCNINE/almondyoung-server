@@ -673,8 +673,17 @@ export interface PimProductSnapshot {
   purchaseConstraint?: PimPurchaseConstraint;
   /** 수량 할인 적용 기간(UTC ISO). 구간표가 없거나 꺼져 있으면 null */
   quantityDiscount?: { startsAt: string | null; endsAt: string | null } | null;
+  addons?: PimProductAddon[];
+  isAddonOnly?: boolean;
   isGiftcard?: boolean;
   discountable?: boolean;
+}
+
+export interface PimProductAddon {
+  masterId: string;
+  variantId: string;
+  label: string | null;
+  sortOrder: number;
 }
 
 // Medusa Upsert Payload (변환 결과)
@@ -760,6 +769,8 @@ export interface MedusaProductPayload {
     isMembershipOnly?: boolean;
     pimPurchaseConstraint?: PimPurchaseConstraint | null;
     quantityDiscount?: { startsAt: string | null; endsAt: string | null } | null;
+    addons: PimProductAddon[];
+    isAddonOnly: boolean;
     productType?: string;
     fulfillmentKind: PimFulfillmentKind;
     requiresShipping: boolean;

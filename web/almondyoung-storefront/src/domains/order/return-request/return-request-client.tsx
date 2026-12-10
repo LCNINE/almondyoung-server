@@ -162,7 +162,7 @@ export function ReturnRequestClient({ orderId, lines, preselectItemId, pickupAdd
                       className="mt-1"
                       checked={checked}
                       disabled={!open || disabled}
-                      onCheckedChange={() => setSelection((s) => toggleLine(s, line))}
+                      onCheckedChange={() => setSelection((s) => toggleLine(s, line, lines))}
                       aria-label={line.title}
                     />
                     {line.thumbnail ? (

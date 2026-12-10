@@ -34,6 +34,7 @@ export class ProductMapper {
       hideMembershipPriceForNonMembers,
       isVisibleToMembersOnly: version.isVisibleToMembersOnly ?? false,
       isOverseas: version.isOverseas ?? false,
+      isAddonOnly: version.isAddonOnly ?? false,
       productInfo: version.productInfo ?? null,
       isMembershipOnly: hideMembershipPriceForNonMembers,
       createdAt: DateMapper.toNotNullString(version.createdAt),

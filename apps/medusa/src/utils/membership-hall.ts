@@ -253,6 +253,7 @@ async function queryMembershipHallRows(
       left join product_category pc on pc.id = pcp.product_category_id and pc.deleted_at is null
       where pv.deleted_at is null
         and p.status = 'published'
+        and (p.metadata->>'isAddonOnly') is distinct from 'true'
         and (m.amount < b.amount or s.variant_id is not null)
         ${params.excludeMembersOnly ? `and (p.metadata->>'isVisibleToMembersOnly') is distinct from 'true'` : ''}
       group by p.id, p.created_at, psi.sales_count, psi.review_count

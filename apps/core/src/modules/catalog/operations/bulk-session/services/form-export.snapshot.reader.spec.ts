@@ -11,6 +11,8 @@ import { DbTransaction } from '../../../catalog.types';
 import { ProductSkuMappingService } from '../../../../product-matching/services/product-sku-mapping.service';
 import { createImageKeyAllocator, type ImageKeyAllocator } from './form-export.types';
 import { FormExportSnapshotReader } from './form-export.snapshot.reader';
+import { flattenBundle } from './bulk-session.fields';
+import { computeChanges } from './bulk-session.diff';
 
 /**
  * `buildPrefill` 의 active-버전-조회 catch 가 NotFoundException 만 삼키고 그 밖은 던지는지를
@@ -236,5 +238,81 @@ describe('FormExportSnapshotReader — renderMaster 판매정책 프리필', () 
       preStockSellable: 'Y',
       alwaysSellableZeroStock: 'N',
     });
+  });
+});
+
+describe('FormExportSnapshotReader — 선택 옵션 프리필', () => {
+  const emptyRules: PricingRulesResponseDto = { basePriceRules: [], membershipPriceRules: [] };
+  const tx = {} as unknown as DbTransaction;
+
+  it('fills 추가상품전용 and the saved links, stale ones by raw ids, and an unchanged round-trip has no diff', async () => {
+    const versions: Record<string, unknown> = {
+      main: {
+        id: 'version-main',
+        name: '본품',
+        isAddonOnly: false,
+        addons: [
+          { masterId: 'ribbon', variantId: 'v-red', label: '리본', sortOrder: 1 },
+          { masterId: 'box', variantId: 'v-box', label: null, sortOrder: 0 },
+          { masterId: 'gone', variantId: 'v-gone', label: null, sortOrder: 2 },
+          { masterId: 'ribbon', variantId: 'v-blue-removed', label: null, sortOrder: 3 },
+        ],
+      },
+      ribbon: { id: 'version-ribbon', productCode: 'RIBBON' },
+      box: { id: 'version-box', productCode: null },
+    };
+    const getActiveVersion = jest.fn((_tx: unknown, masterId: string) =>
+      versions[masterId] ? Promise.resolve(versions[masterId]) : Promise.reject(new NotFoundException('gone')),
+    );
+    const variantsByVersion: Record<string, Array<{ id: string }>> = {
+      'version-main': [],
+      'version-ribbon': [{ id: 'v-red' }],
+      'version-box': [{ id: 'v-box' }],
+    };
+    const versionLoader = {
+      getActiveVersion,
+      getImages: jest.fn().mockResolvedValue([]),
+      getVariants: jest.fn((_tx: unknown, _masterId: string, versionId: string) => Promise.resolve(variantsByVersion[versionId] ?? [])),
+      getCategories: jest.fn().mockResolvedValue([]),
+      getPurchaseConstraint: jest.fn().mockResolvedValue(null),
+    } as unknown as ProductVersionReadLoader;
+    const optionLoader = {
+      getOptionGroups: jest.fn().mockResolvedValue([]),
+      getVariantOptionValues: jest.fn((_tx: unknown, variantId: string) =>
+        Promise.resolve(variantId === 'v-red' ? [{ id: 'ov-red' }] : []),
+      ),
+    } as unknown as OptionReadLoader;
+    const reader = new FormExportSnapshotReader(
+      versionLoader,
+      optionLoader,
+      { getVersionRules: jest.fn().mockResolvedValue(emptyRules) } as unknown as PricingService,
+      {} as unknown as ProductCategoriesService,
+      { getVariantMatchingBatch: jest.fn() } as unknown as ProductSkuMappingService,
+      { findForVersion: jest.fn().mockResolvedValue(null) } as unknown as QuantityDiscountReader,
+      {} as unknown as SuppliersService,
+    );
+
+    const bundle = await reader.renderMaster(tx, 'main', createImageKeyAllocator(), new Map(), new Map());
+
+    expect(bundle?.product.isAddonOnly).toBe('N');
+    expect(bundle?.addons).toEqual([
+      { linkedProduct: 'box', combination: '', label: '', sortOrder: '1' },
+      { linkedProduct: 'RIBBON', combination: 'ov-red', label: '리본', sortOrder: '2' },
+      { linkedProduct: 'gone', combination: 'v-gone', label: '', sortOrder: '3' },
+      { linkedProduct: 'RIBBON', combination: 'v-blue-removed', label: '', sortOrder: '4' },
+    ]);
+
+    if (!bundle) throw new Error('bundle expected');
+    const snapshot = bundle;
+    const uploaded = (bundle.addons ?? []).map((cells, index) => ({ ...cells, rowNumber: String(index + 2) }));
+    const present = {
+      products: new Set<string>(),
+      options: new Set<string>(),
+      variants: new Set<string>(),
+      categories: new Set<string>(),
+      constraints: new Set<string>(),
+      addons: new Set(['rowKey', 'linkedProduct', 'combination', 'label', 'sortOrder']),
+    };
+    expect(computeChanges(flattenBundle(snapshot), flattenBundle({ ...snapshot, addons: uploaded }, present))).toEqual({});
   });
 });
