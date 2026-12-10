@@ -388,3 +388,5 @@ it('main chip links to /payments/cash-receipts with count', ...)
 ## 배포 (사용자가 시킬 때)
 
 expand 라 `wallet db:migrate` → wallet 배포(스위치 꺼짐) → membership → admin-web → 스위치 켜기 + wallet-web. 켜기 전에 Task 12 의 테스트 서버 확인을 끝낸다.
+
+스위치 켜기는 `deployments/lcnine/services/infra/services.ts` 의 wallet `HYOSUNG_CASH_RECEIPT_ISSUE_ENABLED` 를 `'true'` 로 바꾸고 wallet 만 다시 배포한다(`--target`). 끄기는 `'false'` 로 되돌려 같은 배포를 한다.
