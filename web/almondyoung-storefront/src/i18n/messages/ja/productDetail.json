@@ -477,5 +477,11 @@
     "shippingFee": "送料 {fee}ウォン",
     "freeShipping": "送料無料",
     "optionsTitle": "オプション"
+  },
+  "addons": {
+    "title": "追加オプション",
+    "badge": "追加オプション",
+    "soldOut": "売り切れ",
+    "price": "{amount}ウォン"
   }
 }

@@ -477,5 +477,11 @@
     "shippingFee": "배송비 {fee}원",
     "freeShipping": "무료배송",
     "optionsTitle": "옵션"
+  },
+  "addons": {
+    "title": "선택 옵션",
+    "badge": "선택 옵션",
+    "soldOut": "품절",
+    "price": "{amount}원"
   }
 }
