@@ -1,3 +1,4 @@
+import type { ProductAddonInput } from '../../../core/addons/product-addon.dto';
 import type { PrefillBundle, PrefillRow } from './form-export.types';
 
 /** 필드경로 → 셀 문자열. 세 상태(base·mine·current) 가 전부 이 모양이다. */
@@ -16,17 +17,19 @@ export interface PresentColumns {
   constraints: Set<string>;
   /** 수량할인 시트가 있었으면 그 열 집합. 시트가 없었으면(옛 양식 포함) 비었거나 없다. */
   quantityDiscounts?: Set<string>;
+  /** 선택옵션 시트가 있었으면 그 열 집합. 시트가 없었으면(옛 양식 포함) 비었거나 없다. */
+  addons?: Set<string>;
 }
 
 /** 상품 하나가 워크북에서 차지하는 행 전량. 업로드 쪽 shape 은 PrefillBundle 에서 images 만 뺀 것이다. */
 export type UploadedBundle = Pick<
   PrefillBundle,
-  'product' | 'options' | 'variants' | 'categories' | 'constraint' | 'quantityDiscounts'
+  'product' | 'options' | 'variants' | 'categories' | 'constraint' | 'quantityDiscounts' | 'addons'
 >;
 
 /** 행 오류 하나. 어느 시트 몇 행인지까지 보여줘야 작업자가 파일에서 그 자리를 찾는다. */
 export interface RowError {
-  sheet: '상품' | '옵션' | '조합' | '카테고리' | '구매제약' | '수량할인' | '이미지';
+  sheet: '상품' | '옵션' | '조합' | '카테고리' | '구매제약' | '수량할인' | '선택옵션' | '이미지';
   rowNumber: number;
   message: string;
 }
@@ -49,6 +52,8 @@ export interface BulkItemInput {
     constraints: string[];
     /** 이 필드가 생기기 전에 저장된 입력에는 없다. */
     quantityDiscounts?: string[];
+    /** 이 필드가 생기기 전에 저장된 입력에는 없다. */
+    addons?: string[];
   };
   /** 접합 단계에서 이미 붙은 행 오류(상품키 누락·중복, 구매제약 2행 등). */
   errors: RowError[];
@@ -62,6 +67,7 @@ export function toPresentColumns(present: BulkItemInput['present']): PresentColu
     categories: new Set(present.categories),
     constraints: new Set(present.constraints),
     quantityDiscounts: new Set(present.quantityDiscounts ?? []),
+    addons: new Set(present.addons ?? []),
   };
 }
 
@@ -98,6 +104,10 @@ export interface BulkItemPayload {
   supplierId?: string | null;
   /** 이 행이 참조하는 (imageKey, usage). 3단계가 fileId 로 해석한다. */
   imageRefs?: Array<{ imageKey: string; usage: 'main' | 'description' }>;
+  /** 선택옵션 시트를 해석한 연결(표시 순서대로). `addons` 가 fields 에 있을 때만 채워진다. 빈 배열이면 연결을 모두 끊는다. */
+  addons?: ProductAddonInput[];
+  /** 그 연결을 적은 선택옵션 시트 행 번호. 적용 때 검사가 실패하면 이 번호로 알린다. */
+  addonRowNumbers?: number[];
 }
 
 /**

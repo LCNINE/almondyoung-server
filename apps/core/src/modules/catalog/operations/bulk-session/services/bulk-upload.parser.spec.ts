@@ -238,3 +238,39 @@ describe('parseUploadWorkbook — 수량할인 시트', () => {
     expect(parsed.present.quantityDiscounts?.size ?? 0).toBe(0);
   });
 });
+
+describe('parseUploadWorkbook — 선택옵션 시트', () => {
+  const addonRows: PrefillRow[] = [
+    { rowKey: 'P-000001', linkedProduct: 'RIBBON', combination: 'ov-red', label: '리본', sortOrder: '1' },
+    { rowKey: 'P-000001', linkedProduct: 'BOX-1', combination: '', label: '', sortOrder: '2' },
+  ];
+
+  it('상품 하나의 여러 행을 그대로 읽는다', async () => {
+    const parsed = await parseUploadWorkbook(await workbook({ addons: addonRows }));
+    expect(parsed.sheets.addons?.map((r) => [r.rowNumber, r.cells.linkedProduct])).toEqual([
+      [2, 'RIBBON'],
+      [3, 'BOX-1'],
+    ]);
+    expect(parsed.present.addons?.has('sortOrder')).toBe(true);
+  });
+
+  it('열이 하나라도 빠진 시트는 파일 오류다', async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await workbook({ addons: addonRows })) as never);
+    const ws = wb.getWorksheet('선택옵션')!;
+    ws.spliceColumns((ws.getRow(1).values as unknown[]).indexOf('정렬'), 1);
+
+    await expect(parseUploadWorkbook(Buffer.from(await wb.xlsx.writeBuffer()))).rejects.toThrow(
+      '"선택옵션" 시트에 열이 빠졌습니다: 정렬. 양식을 다시 받아 주세요.',
+    );
+  });
+
+  it('시트가 없는 옛 양식은 선택옵션 행이 없다', async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await workbook()) as never);
+    wb.removeWorksheet(wb.getWorksheet('선택옵션')!.id);
+    const parsed = await parseUploadWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
+    expect(parsed.sheets.addons).toEqual([]);
+    expect(parsed.present.addons?.size ?? 0).toBe(0);
+  });
+});

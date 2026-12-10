@@ -62,6 +62,7 @@ const ENUMS: Record<string, string[]> = {
   isVisibleToMembersOnly: ['Y', 'N'],
   hideMembershipPriceForNonMembers: ['Y', 'N'],
   isWholesaleOnly: ['Y', 'N'],
+  isAddonOnly: ['Y', 'N'],
 };
 
 /** 워크북 표기 → DB enum. 빈칸은 여기 없다(= 재정의 해제). */

@@ -1,6 +1,7 @@
 import type { ParsedUpload, RawSheetRow } from './bulk-upload.parser';
 import type { UploadedBundle, RowError } from './bulk-session.types';
 import { isReservedRowKey, reservedRowKeyUnresolvedMessage } from './bulk-session.row-key';
+import { ADDON_ROW_NUMBER_KEY } from './bulk-addons';
 
 export interface AssembledRow {
   rowNumber: number;
@@ -46,6 +47,7 @@ export function assembleUpload(parsed: ParsedUpload, knownRowKeys: Set<string>):
         categories: [],
         constraint: null,
         quantityDiscounts: [],
+        addons: [],
       },
       errors: [],
     };
@@ -114,6 +116,11 @@ export function assembleUpload(parsed: ParsedUpload, knownRowKeys: Set<string>):
   // 한 상품의 행 묶음이 표 하나다(기본 행 + 옵션별 예외 행). 행 단위 규칙은 검증기가 묶음째 본다.
   attach('수량할인', parsed.sheets.quantityDiscounts ?? [], (t, raw) => {
     t.bundle.quantityDiscounts = [...(t.bundle.quantityDiscounts ?? []), raw.cells];
+  });
+
+  // 검사 오류에 행 번호를 붙이려고 엑셀 행 번호를 함께 싣는다
+  attach('선택옵션', parsed.sheets.addons ?? [], (t, raw) => {
+    t.bundle.addons = [...(t.bundle.addons ?? []), { ...raw.cells, [ADDON_ROW_NUMBER_KEY]: String(raw.rowNumber) }];
   });
 
   const images = new Map<string, { rowNumber: number; sourceValue: string }>();

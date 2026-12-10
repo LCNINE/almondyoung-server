@@ -238,3 +238,63 @@ describe('FormExportSnapshotReader — renderMaster 판매정책 프리필', () 
     });
   });
 });
+
+describe('FormExportSnapshotReader — 선택 옵션 프리필', () => {
+  const emptyRules: PricingRulesResponseDto = { basePriceRules: [], membershipPriceRules: [] };
+  const tx = {} as unknown as DbTransaction;
+
+  it('fills 추가상품전용 and the saved links with the linked product code and its combination', async () => {
+    const versions: Record<string, unknown> = {
+      main: {
+        id: 'version-main',
+        name: '본품',
+        isAddonOnly: false,
+        addons: [
+          { masterId: 'ribbon', variantId: 'v-red', label: '리본', sortOrder: 1 },
+          { masterId: 'box', variantId: 'v-box', label: null, sortOrder: 0 },
+          { masterId: 'gone', variantId: 'v-gone', label: null, sortOrder: 2 },
+        ],
+      },
+      ribbon: { id: 'version-ribbon', productCode: 'RIBBON' },
+      box: { id: 'version-box', productCode: null },
+    };
+    const getActiveVersion = jest.fn((_tx: unknown, masterId: string) =>
+      versions[masterId] ? Promise.resolve(versions[masterId]) : Promise.reject(new NotFoundException('gone')),
+    );
+    const variantsByVersion: Record<string, Array<{ id: string }>> = {
+      'version-main': [],
+      'version-ribbon': [{ id: 'v-red' }],
+      'version-box': [{ id: 'v-box' }],
+    };
+    const versionLoader = {
+      getActiveVersion,
+      getImages: jest.fn().mockResolvedValue([]),
+      getVariants: jest.fn((_tx: unknown, _masterId: string, versionId: string) => Promise.resolve(variantsByVersion[versionId] ?? [])),
+      getCategories: jest.fn().mockResolvedValue([]),
+      getPurchaseConstraint: jest.fn().mockResolvedValue(null),
+    } as unknown as ProductVersionReadLoader;
+    const optionLoader = {
+      getOptionGroups: jest.fn().mockResolvedValue([]),
+      getVariantOptionValues: jest.fn((_tx: unknown, variantId: string) =>
+        Promise.resolve(variantId === 'v-red' ? [{ id: 'ov-red' }] : []),
+      ),
+    } as unknown as OptionReadLoader;
+    const reader = new FormExportSnapshotReader(
+      versionLoader,
+      optionLoader,
+      { getVersionRules: jest.fn().mockResolvedValue(emptyRules) } as unknown as PricingService,
+      {} as unknown as ProductCategoriesService,
+      { getVariantMatchingBatch: jest.fn() } as unknown as ProductSkuMappingService,
+      { findForVersion: jest.fn().mockResolvedValue(null) } as unknown as QuantityDiscountReader,
+      {} as unknown as SuppliersService,
+    );
+
+    const bundle = await reader.renderMaster(tx, 'main', createImageKeyAllocator(), new Map(), new Map());
+
+    expect(bundle?.product.isAddonOnly).toBe('N');
+    expect(bundle?.addons).toEqual([
+      { linkedProduct: 'box', combination: '', label: '', sortOrder: '1' },
+      { linkedProduct: 'RIBBON', combination: 'ov-red', label: '리본', sortOrder: '2' },
+    ]);
+  });
+});

@@ -31,6 +31,7 @@ export class FormExportBlankBuilder {
       categories: [],
       constraints: [],
       quantityDiscounts: [],
+      addons: [],
       images: [],
       categoryPaths,
     });

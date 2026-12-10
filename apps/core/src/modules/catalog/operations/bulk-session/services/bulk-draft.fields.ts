@@ -32,6 +32,7 @@ const BOOLEANS = [
   'isVisibleToMembersOnly',
   'hideMembershipPriceForNonMembers',
   'isWholesaleOnly',
+  'isAddonOnly',
 ] as const satisfies ReadonlyArray<keyof UpdateProductMasterVersion>;
 
 /** nullable bigint. 빈칸 → null. */

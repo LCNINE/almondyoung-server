@@ -23,6 +23,7 @@ export const SHEET_NAMES = {
   categories: '카테고리',
   constraints: '구매제약',
   quantityDiscounts: '수량할인',
+  addons: '선택옵션',
   images: '이미지',
   categoryReference: '카테고리 참조',
   /** exportId 를 담는 숨은 시트. 스펙의 "숨은 열"을 시트로 구현했다 — 열은 정렬·삭제로
@@ -63,6 +64,13 @@ export const PRODUCT_COLUMNS: ColumnDef[] = [
   yn(opt('isVisibleToMembersOnly', '멤버십회원전용노출')),
   yn(opt('hideMembershipPriceForNonMembers', '비회원에게멤버십가숨김')),
   yn(opt('isWholesaleOnly', '도매전용')),
+  yn(
+    opt(
+      'isAddonOnly',
+      '추가상품전용',
+      'Y 또는 N. Y 면 목록·검색에 안 보이고 다른 상품의 선택 옵션으로만 팔린다. 비우면 변경 없음.',
+    ),
+  ),
   opt('seoTitle', 'SEO제목'),
   opt('seoDescription', 'SEO설명'),
   opt('seoKeywords', 'SEO키워드'),
@@ -167,6 +175,21 @@ export const QUANTITY_DISCOUNT_REQUIRED_KEYS = QUANTITY_DISCOUNT_COLUMNS.map((c)
   (key) => key !== 'combinationLabel',
 );
 
+// 한 상품의 행 묶음 전체가 한 덩어리로 비교·교체된다
+export const ADDON_COLUMNS: ColumnDef[] = [
+  req('rowKey', '상품키'),
+  req(
+    'linkedProduct',
+    '연결상품',
+    '같은 파일의 상품키(이미 등록된 상품만) 또는 등록된 상품코드. 상품코드가 없는 상품은 상품 id 로 채워진다. 없음 한 행만 두면 이 상품의 연결을 모두 끊는다.',
+  ),
+  opt('combination', '연결조합', '연결상품의 조합 시트 조합 값을 그대로 붙여 넣는다. 옵션이 없는 상품이면 빈칸.'),
+  opt('label', '표시명', '쇼핑몰에 보일 이름. 비우면 연결 상품 이름과 옵션을 쓴다.'),
+  opt('sortOrder', '정렬', '0 이상 정수. 작은 값이 위에 보인다. 비우면 맨 뒤.'),
+];
+
+export const ADDON_REQUIRED_KEYS = ADDON_COLUMNS.map((c) => c.key);
+
 export const IMAGE_COLUMNS: ColumnDef[] = [req('imageKey', '이미지키'), req('sourceValue', '원본')];
 
 export const CATEGORY_REFERENCE_COLUMNS: ColumnDef[] = [req('categoryPath', '카테고리경로')];
@@ -179,6 +202,7 @@ export const ALL_COLUMN_SETS = [
   { name: '카테고리', columns: CATEGORY_COLUMNS },
   { name: '구매제약', columns: CONSTRAINT_COLUMNS },
   { name: '수량할인', columns: QUANTITY_DISCOUNT_COLUMNS },
+  { name: '선택옵션', columns: ADDON_COLUMNS },
   { name: '이미지', columns: IMAGE_COLUMNS },
   { name: '카테고리 참조', columns: CATEGORY_REFERENCE_COLUMNS },
 ];

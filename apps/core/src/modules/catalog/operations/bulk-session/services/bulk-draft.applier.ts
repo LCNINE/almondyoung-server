@@ -11,6 +11,7 @@ import { OptionReadLoader } from '../../../core/products/loaders/option-read.loa
 import { PricingService } from '../../../core/pricing/pricing.service';
 import { ProductPurchaseConstraintsService } from '../../../core/products/services/product-purchase-constraints.service';
 import { QuantityDiscountManager, type QuantityDiscountInput } from '../../../core/pricing/quantity-discount.manager';
+import { ProductAddonManager } from '../../../core/addons/product-addon.manager';
 import { UpdateProductVariantDto } from '../../../core/products/dto';
 import { UpsertPurchaseConstraintDto } from '../../../core/products/dto/purchase-constraints';
 import { type ModifyOptionDisplayDto } from '../../../catalog.types';
@@ -19,7 +20,7 @@ import { buildOptionAdd, buildOptionModify, checkCreateStructure } from './bulk-
 import { applyPriceChanges, toReplaceDto } from './bulk-draft.pricing';
 import { extractSimplePrices } from './form-export.pricing-judge';
 import { applyDecisions } from './bulk-session.diff';
-import { parseFieldPath, QUANTITY_DISCOUNT_FIELD } from './bulk-session.fields';
+import { ADDONS_FIELD, parseFieldPath, QUANTITY_DISCOUNT_FIELD } from './bulk-session.fields';
 import { parseCanonicalQuantityDiscount } from './bulk-quantity-discount';
 import { stripPolicyFields } from './bulk-session.policy';
 import { BulkSessionComboResolver } from './bulk-session.combos';
@@ -80,6 +81,7 @@ export class BulkDraftApplier {
     private readonly constraints: ProductPurchaseConstraintsService,
     private readonly combos: BulkSessionComboResolver,
     private readonly quantityDiscounts: QuantityDiscountManager,
+    private readonly addons: ProductAddonManager,
   ) {}
 
   /**
@@ -189,6 +191,7 @@ export class BulkDraftApplier {
     }
 
     await this.applyConstraintUpdate(masterId, draft.id, versionFields, tx);
+    await this.applyAddons(masterId, draft.id, versionFields, input.payload, tx);
     await this.lockDraft(draft.id, input.sessionId, tx);
     return { draftVersionId: draft.id, masterId };
   }
@@ -267,6 +270,7 @@ export class BulkDraftApplier {
       );
     }
 
+    await this.applyAddons(version.masterId, version.id, fields, input.payload, tx);
     await this.lockDraft(version.id, input.sessionId, tx);
     return { draftVersionId: version.id, masterId: version.masterId };
   }
@@ -440,6 +444,29 @@ export class BulkDraftApplier {
     }
     const variantOverrides = input.variantOverrides.map((o) => ({ ...o, combination: toIdKey(o.combination) ?? o.combination }));
     await this.quantityDiscounts.upsertForDraft(masterId, versionId, { ...input, variantOverrides }, tx);
+  }
+
+  private async applyAddons(
+    masterId: string,
+    versionId: string,
+    fields: FlatFields,
+    payload: BulkItemPayload,
+    tx: DbTransaction,
+  ): Promise<void> {
+    if (!(ADDONS_FIELD in fields)) return;
+
+    if (!payload.addons) throw new BadRequestError('선택옵션을 읽지 못했습니다. 파일을 다시 올려 주세요.');
+
+    const rowNumbers = payload.addonRowNumbers ?? [];
+    const where = rowNumbers.length > 0 ? `${rowNumbers.join(', ')}행: ` : '';
+
+    await this.addons.replaceForDraft(masterId, versionId, payload.addons, tx).catch((error: unknown) => {
+      if (!(error instanceof BadRequestError)) throw error;
+
+      throw new BadRequestError(
+        formatRowErrors([{ sheet: '선택옵션', rowNumber: 0, message: `${where}${error.message}` }]),
+      );
+    });
   }
 
   private async lockDraft(versionId: string, sessionId: string, tx: DbTransaction): Promise<void> {

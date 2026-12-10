@@ -277,3 +277,38 @@ describe('flattenBundle — 수량할인 행 묶음', () => {
     expect(computeChanges(base, mine).quantityDiscount).toBe('Y|||3:7:10|ov2=');
   });
 });
+
+describe('flattenBundle — 선택옵션 행 묶음과 추가상품전용', () => {
+  const present = {
+    products: new Set(['name', 'isAddonOnly']),
+    options: new Set<string>(),
+    variants: new Set<string>(),
+    categories: new Set<string>(),
+    constraints: new Set<string>(),
+    addons: new Set(['rowKey', 'linkedProduct', 'combination', 'label', 'sortOrder']),
+  };
+  const rows: PrefillRow[] = [
+    { linkedProduct: 'RIBBON', combination: 'ov-red', label: '', sortOrder: '1', rowNumber: '2' },
+    { linkedProduct: 'BOX-1', combination: '', label: '상자', sortOrder: '2', rowNumber: '3' },
+  ];
+
+  it('addons field is compared only when the sheet is present', () => {
+    expect(flattenBundle({ ...bundle(), addons: rows }, present).addons).toBe('RIBBON=ov-red=;BOX-1==%EC%83%81%EC%9E%90');
+    expect('addons' in flattenBundle({ ...bundle(), addons: rows }, { ...present, addons: undefined })).toBe(false);
+    expect('addons' in flattenBundle({ ...bundle(), addons: [] }, present)).toBe(false);
+
+    const base = flattenBundle({ ...bundle(), addons: rows });
+    const mine = flattenBundle({ ...bundle(), addons: [{ linkedProduct: '없음' }] }, present);
+    expect(computeChanges(base, mine)).toEqual({ addons: '' });
+    expect(fieldLabel('addons')).toBe('선택 옵션');
+  });
+
+  it('a blank 추가상품전용 is no change, Y/N is', () => {
+    const base = flattenBundle({ ...bundle(), product: { ...bundle().product, isAddonOnly: 'N' } });
+    const blank = flattenBundle({ ...bundle(), product: { ...bundle().product, isAddonOnly: '' } }, present);
+    const yes = flattenBundle({ ...bundle(), product: { ...bundle().product, isAddonOnly: 'Y' } }, present);
+
+    expect(computeChanges(base, blank)).toEqual({});
+    expect(computeChanges(base, yes)).toEqual({ 'product.isAddonOnly': 'Y' });
+  });
+});
