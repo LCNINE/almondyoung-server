@@ -92,7 +92,7 @@ const BLOCKER_LABELS: Record<string, string> = {
   WAYBILL_ISSUED: '송장 발급됨',
   SHIPMENT_IN_BATCH: '출고 작업 중',
   SHIPMENT_NOT_REVISABLE: '박스 수정 불가',
-  CONSOLIDATED_SHIPMENT: '합포장 박스',
+  CONSOLIDATED_SHIPMENT: '묶음 상자',
   RECIPIENT_INCOMPLETE: '주소 불완전',
   CANCEL_NOT_IMMEDIATE: '즉시 취소 불가',
   ALL_LINES_REMOVED: '전 라인 제거',

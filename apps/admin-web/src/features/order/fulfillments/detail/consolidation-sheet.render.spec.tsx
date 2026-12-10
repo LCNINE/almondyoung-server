@@ -156,7 +156,7 @@ const refetch = jest.fn<Promise<unknown>, []>();
 const card = (orderNo: string) =>
   screen.getByRole('checkbox', { name: `주문 #${orderNo} 같이 보내기` });
 
-const requestButton = () => screen.getByRole('button', { name: '합포장 요청' });
+const requestButton = () => screen.getByRole('button', { name: '묶음 요청' });
 
 const renderSheet = () =>
   render(<ConsolidationSheet shipmentId="src" open onOpenChange={jest.fn()} />);
@@ -202,7 +202,7 @@ beforeEach(() => {
   });
 });
 
-describe('합포장 Sheet 1단계', () => {
+describe('묶음 Sheet 1단계', () => {
   it('배송지가 다른 주문은 비활성이고 눌러도 선택되지 않는다', async () => {
     const user = userEvent.setup();
 
@@ -307,7 +307,7 @@ describe('합포장 Sheet 1단계', () => {
   });
 });
 
-describe('합포장 Sheet 2단계', () => {
+describe('묶음 Sheet 2단계', () => {
   it('메모가 다른 주문을 고르면 메모를 고르기 전까지 요청할 수 없다', async () => {
     const user = userEvent.setup();
 
@@ -415,7 +415,7 @@ describe('합포장 Sheet 2단계', () => {
 
     expect(second).toEqual(first);
     expect(second.idempotencyKey).toBe(first.idempotencyKey);
-    expect(await screen.findByText('합포장했어요.')).toBeTruthy();
+    expect(await screen.findByText('묶었어요.')).toBeTruthy();
   });
 
   it('5xx 도 응답 유실로 보고 같은 요청을 다시 보낸다', async () => {
@@ -436,7 +436,7 @@ describe('합포장 Sheet 2단계', () => {
   });
 });
 
-describe('합포장 요청 뒤 배치 제외', () => {
+describe('묶음 요청 뒤 배치 제외', () => {
   const pending: ShipmentConsolidationResponse = {
     operationId: 'op-pending',
     operationStatus: 'pending',
@@ -492,7 +492,7 @@ describe('합포장 요청 뒤 배치 제외', () => {
         {
           batchId: 'batch-src',
           shipmentId: 'src',
-          reason: '합포장',
+          reason: '묶음',
           voidWaybill: false,
         },
       ],
@@ -500,7 +500,7 @@ describe('합포장 요청 뒤 배치 제외', () => {
         {
           batchId: 'batch-memo',
           shipmentId: 'memo1',
-          reason: '합포장',
+          reason: '묶음',
           voidWaybill: false,
         },
       ],
@@ -518,7 +518,7 @@ describe('합포장 요청 뒤 배치 제외', () => {
         {
           batchId: 'batch-src',
           shipmentId: 'src',
-          reason: '합포장',
+          reason: '묶음',
           voidWaybill: true,
         },
       ],
@@ -526,13 +526,13 @@ describe('합포장 요청 뒤 배치 제외', () => {
         {
           batchId: 'batch-memo',
           shipmentId: 'memo1',
-          reason: '합포장',
+          reason: '묶음',
           voidWaybill: true,
         },
       ],
     ]);
     expect(
-      screen.getByRole('heading', { name: '합포장을 요청했어요.' })
+      screen.getByRole('heading', { name: '묶음을 요청했어요.' })
     ).toBeTruthy();
     expect(
       screen.getByRole('link', { name: '진행 보기' }).getAttribute('href')
@@ -546,7 +546,7 @@ describe('합포장 요청 뒤 배치 제외', () => {
     }
 
     expect(jest.mocked(toast.success).mock.calls[0][0]).toBe(
-      '합포장을 요청했어요.'
+      '묶음을 요청했어요.'
     );
     expect(action.label).toBe('진행 보기');
     sheet.unmount();
@@ -560,7 +560,7 @@ describe('합포장 요청 뒤 배치 제외', () => {
     ).toBeNull();
   });
 
-  it('완료된 합포장은 배치에서 빼지 않는다', async () => {
+  it('완료된 묶음은 배치에서 빼지 않는다', async () => {
     mutateAsync.mockResolvedValue({
       ...pending,
       operationStatus: 'completed',
@@ -569,8 +569,8 @@ describe('합포장 요청 뒤 배치 제외', () => {
     renderSheet();
     await submit();
 
-    expect(await screen.findByText('합포장했어요.')).toBeTruthy();
-    expect(toast.success).toHaveBeenCalledWith('합포장했어요.');
+    expect(await screen.findByText('묶었어요.')).toBeTruthy();
+    expect(toast.success).toHaveBeenCalledWith('묶었어요.');
     expect(mockExclude).not.toHaveBeenCalled();
   });
 
@@ -580,7 +580,7 @@ describe('합포장 요청 뒤 배치 제외', () => {
     await submit();
 
     expect(mockExclude).not.toHaveBeenCalled();
-    expect(await screen.findByText('합포장을 요청했어요.')).toBeTruthy();
+    expect(await screen.findByText('묶음을 요청했어요.')).toBeTruthy();
     expect(screen.getByRole('link', { name: '진행 보기' })).toBeTruthy();
   });
 
@@ -610,7 +610,7 @@ describe('합포장 요청 뒤 배치 제외', () => {
       expect.stringContaining('발송 시도가 있어 배치에서 뺄 수 없어요.')
     );
     expect(onOpenChange).not.toHaveBeenCalled();
-    expect(screen.getByText('합포장을 요청했어요.')).toBeTruthy();
+    expect(screen.getByText('묶음을 요청했어요.')).toBeTruthy();
     expect(
       screen.queryByRole('button', { name: '같은 요청 다시 보내기' })
     ).toBeNull();
@@ -670,7 +670,7 @@ describe('같은 주문을 나눈 상자', () => {
   });
 });
 
-describe('합포장 Sheet 상품과 수량', () => {
+describe('묶음 Sheet 상품과 수량', () => {
   beforeEach(() => {
     mockUseConsolidationOptions.mockReturnValue({
       data: {
@@ -723,7 +723,7 @@ describe('합포장 Sheet 상품과 수량', () => {
   });
 });
 
-describe('합포장 결과에서 이어 가기', () => {
+describe('묶음 결과에서 이어 가기', () => {
   beforeEach(() => {
     mockUseConsolidationOptions.mockReturnValue({
       data: {
@@ -774,7 +774,7 @@ describe('합포장 결과에서 이어 가기', () => {
     await user.click(screen.getByRole('button', { name: '다음' }));
     await request(user);
 
-    expect(await screen.findByRole('heading', { name: '합포장했어요.' })).toBe(
+    expect(await screen.findByRole('heading', { name: '묶었어요.' })).toBe(
       document.activeElement
     );
     expect(

@@ -64,7 +64,7 @@ export class ReserveShortageReader {
       );
       const result = await trx.execute(sql`
         WITH cand AS (
-          -- 후보 상자(주문 × 상자). 합포장 상자는 라인이 있는 주문마다 한 행씩.
+          -- 후보 상자(주문 × 상자). 묶음 상자는 라인이 있는 주문마다 한 행씩.
           SELECT DISTINCT fo.sales_order_id, sl.shipment_id
             FROM fulfillment_orders fo
             JOIN fulfillment_order_items foi ON foi.fulfillment_order_id = fo.id

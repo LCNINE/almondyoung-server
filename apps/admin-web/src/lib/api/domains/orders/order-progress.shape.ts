@@ -321,7 +321,7 @@ const STATE_LABELS: Record<string, string> = {
   packing: '포장 중',
   withdrawing: '빼는 중',
   short_pick_recovery: '결품 복구',
-  CONSOLIDATION_PENDING: '합포장 재개 대기',
+  CONSOLIDATION_PENDING: '묶음 재개 대기',
   awaiting_dispatch: '발송 처리 대기',
   drop_ship_pending: '직배 대기',
   drop_ship_unfulfillable: '직배 못 보냄',
@@ -412,7 +412,7 @@ export function shortageActionKind(s: ReserveShortageView): 'split' | 'consolida
 }
 
 export const SHORTAGE_WAITING_LABEL = '입고 대기 — 입고 보기';
-export const SHORTAGE_CONSOLIDATED_LABEL = '합포장 — 출고주문 상세에서';
+export const SHORTAGE_CONSOLIDATED_LABEL = '묶음 — 출고주문 상세에서';
 
 export const SPLIT_QTY_ERROR =
   '분할 수량은 1 이상, 라인 수량 이하여야 하고 상자에 수량이 남아야 합니다';
@@ -439,7 +439,7 @@ export function splitUnreservedErrorText(code: string | null, serverMessage: str
     case 'SHIPMENT_NOTHING_RESERVED':
       return '예약된 수량이 없어 나눌 수 없음';
     case 'SHIPMENT_CONSOLIDATED':
-      return '합포장 상자는 출고주문 상세에서 나눠야 함';
+      return '묶음 상자는 출고주문 상세에서 나눠야 함';
     case 'SHIPMENT_NOT_DRAFT':
       return '이미 계획이 진행된 상자';
     default:

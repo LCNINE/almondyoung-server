@@ -83,7 +83,7 @@ describe('출고주문 상세 정보 블록', () => {
     expect(screen.getByText('#6275와 한 상자')).toBeTruthy();
   });
 
-  it('합포장 정보가 없으면 상자 줄을 그리지 않는다', () => {
+  it('묶음 정보가 없으면 상자 줄을 그리지 않는다', () => {
     mockOrder.mockReturnValue({ data: order(null), isLoading: false });
 
     render(<FulfillmentDetail id="fo-1" />);

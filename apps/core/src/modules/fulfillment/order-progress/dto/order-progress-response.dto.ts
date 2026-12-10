@@ -67,7 +67,7 @@ export class ReserveShortageItemDto {
 export class ReserveShortageDto {
   @ApiProperty({ description: '대표 상자(가장 오래된 덜 예약된 draft 상자)' }) shipmentId!: string;
   @ApiProperty({ description: 'split-unreserved 의 expectedManifestVersion 으로 보낸다' }) manifestVersion!: number;
-  @ApiProperty({ description: '다른 판매주문 라인을 가진 합포장 상자 — 화면이 나눠 보내기를 막는다' })
+  @ApiProperty({ description: '다른 판매주문 라인을 가진 묶음 상자 — 화면이 나눠 보내기를 막는다' })
   consolidated!: boolean;
   @ApiProperty({
     description:

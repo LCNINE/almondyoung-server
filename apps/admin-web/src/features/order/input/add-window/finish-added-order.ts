@@ -129,7 +129,7 @@ async function separate(salesOrderId: string, commands: Commands) {
     work = await workOf(salesOrderId)
   ) {
     if (work.boxes.some((box) => box.otherOrders)) {
-      throw new Error('다른 주문과 합포장된 상자가 있습니다.');
+      throw new Error('다른 주문과 묶인 상자가 있습니다.');
     }
 
     const request = nextSplit(work);

@@ -155,7 +155,7 @@ const conflictError = () =>
     response: { status: 409, data: {} },
   });
 
-const mergeButton = () => screen.getByRole('button', { name: '묶음발송정리' });
+const mergeButton = () => screen.getByRole('button', { name: '합포정리' });
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -167,7 +167,7 @@ beforeEach(() => {
   mockPermissions = { loading: false, denied: [] };
 });
 
-describe('묶음발송정리', () => {
+describe('합포정리', () => {
   it('고른 날짜의 묶을 수 있는 묶음을 전부 차례로 묶고 진행을 보여 준다', async () => {
     mockGroups = [
       todayGroup('g1'),
@@ -222,7 +222,7 @@ describe('묶음발송정리', () => {
     // 진행 창이 떠 있는 동안 뒤 화면은 보조기기에서 가려진다
     expect(
       screen
-        .getByRole('button', { name: '묶음발송정리', hidden: true })
+        .getByRole('button', { name: '합포정리', hidden: true })
         .hasAttribute('disabled')
     ).toBe(true);
     expect(screen.getByText('묶음정리 중')).toBeTruthy();
@@ -317,7 +317,7 @@ describe('묶음발송정리', () => {
     expect(screen.getByRole('button', { name: '보고 합치기' })).toBeTruthy();
   });
 
-  it('응답을 못 받은 묶음은 다음 묶음발송정리에서 빠진다', async () => {
+  it('응답을 못 받은 묶음은 다음 합포정리에서 빠진다', async () => {
     mockMutateAsync.mockRejectedValueOnce(networkError());
     mockGroups = [todayGroup('g1'), todayGroup('g2')];
     render(<ConsolidationTemplate />);

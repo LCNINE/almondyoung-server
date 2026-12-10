@@ -455,15 +455,15 @@ describe('mergeFailureMessage', () => {
   it.each([
     [
       'SHIPMENT_STALE_MANIFEST_VERSION',
-      '그사이 다른 작업으로 상자가 바뀌었어요. 묶음발송정리를 다시 눌러 주세요.',
+      '그사이 다른 작업으로 상자가 바뀌었어요. 합포정리를 다시 눌러 주세요.',
     ],
     [
       'CONSOLIDATION_COMPONENT_CHANGED_RETRY',
-      '그사이 다른 작업으로 상자가 바뀌었어요. 묶음발송정리를 다시 눌러 주세요.',
+      '그사이 다른 작업으로 상자가 바뀌었어요. 합포정리를 다시 눌러 주세요.',
     ],
     [
       'SHIPMENT_STALE_RESERVATION_VERSION',
-      '그사이 재고 확보 상태가 바뀌었어요. 묶음발송정리를 다시 눌러 주세요.',
+      '그사이 재고 확보 상태가 바뀌었어요. 합포정리를 다시 눌러 주세요.',
     ],
   ])('%s', (code, expected) => {
     expect(

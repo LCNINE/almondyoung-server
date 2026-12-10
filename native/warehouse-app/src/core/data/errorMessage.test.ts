@@ -491,8 +491,8 @@ describe('출고 저장 경로에서 반영되지 않은 409 문구', () => {
     ['WORK_ITEM_HANDOFF_REQUIRED', '다른 작업자가 맡은 박스예요. 관리자에게 넘겨 달라고 해 주세요.'],
     ['PICKING_BATCH_STRATEGY_MISMATCH', '이 배치의 피킹 방식을 확인해야 해요. 관리자에게 문의해 주세요.'],
     ['PICKING_STRATEGY_PROVIDER_MISMATCH', '이 배치의 피킹 방식을 확인해야 해요. 관리자에게 문의해 주세요.'],
-    ['WORK_ITEM_WAITING_OPERATION_CONFLICT', '이 박스에 처리 중인 변경(취소·합포장 등)이 있어요. 관리자에게 확인해 주세요.'],
-    ['WORK_ITEM_WAITING_OPERATION_MISSING', '이 박스에 처리 중인 변경(취소·합포장 등)이 있어요. 관리자에게 확인해 주세요.'],
+    ['WORK_ITEM_WAITING_OPERATION_CONFLICT', '이 박스에 처리 중인 변경(취소·묶음 등)이 있어요. 관리자에게 확인해 주세요.'],
+    ['WORK_ITEM_WAITING_OPERATION_MISSING', '이 박스에 처리 중인 변경(취소·묶음 등)이 있어요. 관리자에게 확인해 주세요.'],
   ])('%s', (code, text) => {
     for (const error of rejectedAt(code)) {
       expect(error.outcome).toBe('rejected');
@@ -533,7 +533,7 @@ describe('관리자 화면에 남은 출고 저장 거절 문구', () => {
     ['SHIPMENT_DISPATCH_CUSTODY_MISMATCH', '출고 수량과 재고 기록이 맞지 않아 출고하지 못했어요. 담은 상품은 그대로 두세요.'],
     ['PICKING_BATCH_STRATEGY_MISMATCH', '이 배치의 피킹 방식을 확인해야 해요.'],
     ['SIMPLE_OUTBOUND_METHOD_UNSUPPORTED', '이 배치의 피킹 방식을 확인해야 해요.'],
-    ['WORK_ITEM_WAITING_OPERATION_CONFLICT', '이 박스에 처리 중인 변경(취소·합포장 등)이 있어요.'],
+    ['WORK_ITEM_WAITING_OPERATION_CONFLICT', '이 박스에 처리 중인 변경(취소·묶음 등)이 있어요.'],
     ['SHIPMENT_NOT_DISPATCHABLE', '지금 출고할 수 없는 박스예요. 주문이 취소되거나 바뀌었을 수 있어요. 담은 상품은 그대로 두세요.'],
     ['SHIPMENT_NOT_INSPECTION_READY', '아직 검수할 수 없는 박스예요.'],
     ['SHIPMENT_SESSION_MISSING', '배치 재고 기록을 확인해야 해요.'],

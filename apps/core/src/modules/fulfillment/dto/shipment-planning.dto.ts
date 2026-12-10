@@ -400,7 +400,7 @@ export class ShipmentSummaryResponseDto {
   })
   allocationTier: CombinedAllocationTier;
 
-  @ApiProperty({ type: [String], description: '상자 줄이 속한 출고주문(합포장이면 여럿, 정렬) — 순위 명령의 대상' })
+  @ApiProperty({ type: [String], description: '상자 줄이 속한 출고주문(묶음이면 여럿, 정렬) — 순위 명령의 대상' })
   fulfillmentOrderIds: string[];
 
   @ApiProperty({ type: StockHoldViewDto, required: false })

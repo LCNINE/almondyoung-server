@@ -67,7 +67,7 @@ export const dispatchAttemptStatusLabel = (status: string) =>
 
 const OPERATION_TYPE: Record<string, string> = {
   split: '상자 분할',
-  consolidate: '합포장',
+  consolidate: '묶음',
   recipient_revision: '수령인 변경',
   cancel: '취소',
   reopen: '다시 열기',

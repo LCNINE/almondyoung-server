@@ -42,15 +42,15 @@ function judgeCtes(scope: SQL, now: SQL): SQL {
         JOIN fulfillment_order_items foi ON foi.id = sl.fulfillment_order_item_id
         JOIN fo ON fo.id = foi.fulfillment_order_id
     ),
-    -- 그 상자들의 «라인 수량 vs 확정 예약» 합. 상자 전체로 센다 — 합포장 상자는 다른 주문 라인도 센다(D13).
+    -- 그 상자들의 «라인 수량 vs 확정 예약» 합. 상자 전체로 센다 — 묶음 상자는 다른 주문 라인도 센다(D13).
     -- 정의는 shipmentReservationTotalsSql 한 벌이다. 범위(판정 대상 주문의 상자)는 인자로 넘겨 집계 앞에서 건다 — 뒤에서 거르면 전 상자를 집계한다.
     box_res AS (
       ${shipmentReservationTotalsSql(sql`SELECT bl.shipment_id FROM box_line bl`)}
     ),
-    -- 상자 하나 × 그 상자에 라인이 있는 판매주문 하나. 합포장 상자는 주문마다 한 행씩 나온다.
+    -- 상자 하나 × 그 상자에 라인이 있는 판매주문 하나. 묶음 상자는 주문마다 한 행씩 나온다.
     -- «예약 단계»는 FO 상태가 아니라 상자의 예약으로 정한다 — 한 FO 의 상자 둘 중 하나만 덜 예약일 수 있다(#1016 15번).
     -- 입점사 상자(supplier_id)는 넘김 묶음 시각(handoff_at)과 그 주문 라인의 «못 보냄» 보고를 싣는다. «못 보냄»은 주문마다 자기 라인으로 정한다 —
-    -- 입점사 상자는 주문 하나의 FO 에서 열리고, 주문이 둘인 입점사 상자(되돌린 합포장, 스펙 §4.3-9)는 상자별 결과가 더 앞선 단계를 고른다.
+    -- 입점사 상자는 주문 하나의 FO 에서 열리고, 주문이 둘인 입점사 상자(되돌린 묶음, 스펙 §4.3-9)는 상자별 결과가 더 앞선 단계를 고른다.
     box AS (
       SELECT bl.sales_order_id, s.id AS shipment_id, s.status::text AS status, s.recovery_code,
              s.opened_at, s.planned_at, s.shipped_at,
@@ -294,7 +294,7 @@ export function judgedRowsSql(scope: SQL, nowIso: string): SQL {
 
 /**
  * 상자별 판정(리컨실러 스펙 §11.5). 같은 CTE 의 units 를 상자로 접는다 — 판정 정의는 한 벌이다.
- * 상자 하나가 주문마다 한 행씩 나오므로(합포장) 주문으로 접을 때와 같은 우선순위로 대표 행을 고르고,
+ * 상자 하나가 주문마다 한 행씩 나오므로(묶음) 주문으로 접을 때와 같은 우선순위로 대표 행을 고르고,
  * 그 상자에 라인이 있는 주문들과 그 주문 판정(decided.rule)을 배열로 싣는다 — 리컨실러가 D16 제외를 판단한다.
  * 입점사 상자도 상자라 나온다(drop_ship_* — 겨누는 상자 규칙은 아직 없다, SHIPMENT_STATES). 추정 시각이 없으면 NULL 이다(주문 접기처럼 «지금»으로 채우지 않는다 — 후보 정렬에서 뒤로 간다).
  */
@@ -333,7 +333,7 @@ export function judgedShipmentsSql(scope: SQL): SQL {
 
 /**
  * 상자 후보를 찾을 범위: 진행 중 주문 + 그 주문과 상자를 나눈 주문. 나눈 주문을 넣는 이유 — 셀메이트로 출고돼 투영에서
- * 종료된 주문이 합포장 상자에 같이 있으면, 그 주문을 판정해야 D16 제외가 걸린다(빠지면 제외가 조용히 사라진다).
+ * 종료된 주문이 묶음 상자에 같이 있으면, 그 주문을 판정해야 D16 제외가 걸린다(빠지면 제외가 조용히 사라진다).
  */
 export function openShipmentScopeSql(): SQL {
   return sql`

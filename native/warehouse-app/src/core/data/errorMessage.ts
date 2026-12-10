@@ -94,7 +94,7 @@ const DISPATCH_MISMATCH_MESSAGE =
 const PICKING_METHOD_MESSAGE = '이 배치의 피킹 방식을 확인해야 해요. 관리자에게 문의해 주세요.';
 const SESSION_RECORD_MESSAGE = '배치 재고 기록을 확인해야 해요. 관리자에게 문의해 주세요.';
 const WAITING_OPERATION_MESSAGE =
-  '이 박스에 처리 중인 변경(취소·합포장 등)이 있어요. 관리자에게 확인해 주세요.';
+  '이 박스에 처리 중인 변경(취소·묶음 등)이 있어요. 관리자에게 확인해 주세요.';
 
 const SAVE_POINT_OUTBOUND_MESSAGES: Record<string, string> = {
   PICKING_COMPONENT_CHANGED_RETRY: RETRY_OUTBOUND_MESSAGE,
@@ -234,7 +234,7 @@ const RECORDED_BATCH_RECORD = '이 박스의 배치 작업 기록을 찾지 못�
 const RECORDED_INSPECTION = `검수 기록이 맞지 않아 반영하지 못했어요. ${KEEP_GOODS}`;
 const RECORDED_DISPATCH = `출고 수량과 재고 기록이 맞지 않아 출고하지 못했어요. ${KEEP_GOODS}`;
 const RECORDED_PICKING_METHOD = '이 배치의 피킹 방식을 확인해야 해요.';
-const RECORDED_WAITING_OPERATION = '이 박스에 처리 중인 변경(취소·합포장 등)이 있어요.';
+const RECORDED_WAITING_OPERATION = '이 박스에 처리 중인 변경(취소·묶음 등)이 있어요.';
 const RECORDED_HANDOFF = '다른 작업자가 맡은 박스예요.';
 const RECORDED_SESSION = '배치 재고 기록을 확인해야 해요.';
 

@@ -460,13 +460,13 @@ describe('합쳐진 새 상자 카드', () => {
   });
 });
 
-describe('합포장 중 기존 무효화 버튼', () => {
+describe('묶음 중 기존 무효화 버튼', () => {
   beforeEach(() => {
     mockShipments.mockReturnValue(loaded([summary('src', 'planned')]));
     mockDetail.mockImplementation((id) => loaded(detail(id, 'planned')));
   });
 
-  it('배치에 든 상자가 합포장 진행 중이면 무효화를 막고 진행 안내로 보낸다', () => {
+  it('배치에 든 상자가 묶음 진행 중이면 무효화를 막고 진행 안내로 보낸다', () => {
     mockProgress.mockReturnValue({
       data: {
         operationId: 'op-1',
@@ -488,11 +488,11 @@ describe('합포장 중 기존 무효화 버튼', () => {
       screen.getByRole('button', { name: '재발급' }).hasAttribute('disabled')
     ).toBe(true);
     expect(
-      screen.getByText('합포장 진행 중에는 위 진행 안내에서 운송장을 취소해요')
+      screen.getByText('묶음 진행 중에는 위 진행 안내에서 운송장을 취소해요')
     ).toBeTruthy();
   });
 
-  it('합포장이 없으면 무효화를 지금처럼 열 수 있다', async () => {
+  it('묶음이 없으면 무효화를 지금처럼 열 수 있다', async () => {
     renderTab();
 
     const voidButton = screen.getByRole('button', { name: '무효화' });
@@ -503,7 +503,7 @@ describe('합포장 중 기존 무효화 버튼', () => {
     ).toBe(false);
     expect(
       screen.queryByText(
-        '합포장 진행 중에는 위 진행 안내에서 운송장을 취소해요'
+        '묶음 진행 중에는 위 진행 안내에서 운송장을 취소해요'
       )
     ).toBeNull();
 
@@ -544,7 +544,7 @@ describe('합포장 중 기존 무효화 버튼', () => {
 
     renderTab();
 
-    expectVoidAndReissueLocked('합포장 진행 상태를 확인하는 중이에요');
+    expectVoidAndReissueLocked('묶음 진행 상태를 확인하는 중이에요');
   });
 
   it('진행 상태 조회가 실패하면 무효화·재발급을 열지 않는다', () => {
@@ -557,7 +557,7 @@ describe('합포장 중 기존 무효화 버튼', () => {
     renderTab();
 
     expectVoidAndReissueLocked(
-      '합포장 진행 상태를 확인하지 못했어요. 새로고침해 주세요'
+      '묶음 진행 상태를 확인하지 못했어요. 새로고침해 주세요'
     );
   });
 });
@@ -745,7 +745,7 @@ describe('상자 정보는 내부 번호·영어 상태 없이 보인다', () =>
       '출고됨',
       '샘플 상품 (빨강) 1개',
       '작업 기록 (2)',
-      '합포장',
+      '묶음',
       '같은 고객 묶음',
       '계획 확정',
       '처리하지 못했어요',

@@ -326,7 +326,7 @@ export function mergedToastText(
 
   return nos.size === 1 && sources.every((source) => source.split)
     ? `나눈 상자 ${sources.length}개를 다시 한 상자로 합쳤어요: ${[...nos][0]}`
-    : '합포장했어요.';
+    : '묶었어요.';
 }
 
 type ItemsSource = Pick<

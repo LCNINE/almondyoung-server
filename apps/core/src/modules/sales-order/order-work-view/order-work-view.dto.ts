@@ -81,9 +81,9 @@ export class OrderWorkViewBoxDto {
   @ApiProperty({ type: String, nullable: true, description: '발송 보류 중이면 풀리는 시각. 무기한은 9999-12-31' })
   shipHoldUntil: string | null;
   @ApiProperty() manifestVersion: number;
-  @ApiProperty({ description: '다른 주문의 라인도 든 상자(합포장)' }) otherOrders: boolean;
+  @ApiProperty({ description: '다른 주문의 라인도 든 상자(묶음)' }) otherOrders: boolean;
   @ApiProperty({ type: [String], description: '상자에 라인이 든 판매주문 전부. 이 주문 포함' }) orderIds: string[];
-  @ApiProperty({ description: '상자 전체 수량. 합포장한 다른 주문 몫까지' }) totalQty: number;
+  @ApiProperty({ description: '상자 전체 수량. 묶은 다른 주문 몫까지' }) totalQty: number;
   @ApiProperty({ description: '활성 출고 배치 작업이 있음' }) inBatch: boolean;
   @ApiProperty({ type: OrderWorkViewWaybillDto, nullable: true }) waybill: OrderWorkViewWaybillDto | null;
   @ApiProperty({ type: String, nullable: true, description: '발송을 되돌릴 수 있는 출고 시도. 없으면 null' })

@@ -13,7 +13,8 @@ describe('batchExitReasonOf', () => {
     ['작업 시작 전 뺌 — 송장 미발급·재발급 필요', { place: '물류앱 작업 시작', reason: '송장 미발급·재발급 필요' }],
     ['잘못 넣은 상자', { place: '관리자 출고 배치', reason: '잘못 넣은 상자' }],
     ['부분 취소로 뺌', { place: '관리자 출고 배치', reason: '부분 취소로 뺌' }],
-    ['합포장', { place: '관리자 합포장', reason: '합포장' }],
+    ['합포장', { place: '관리자 묶음', reason: '묶음' }],
+    ['묶음', { place: '관리자 묶음', reason: '묶음' }],
     ['  고객 요청으로 보류 ', { place: null, reason: '고객 요청으로 보류' }],
   ])('%s', (stored, expected) => {
     expect(batchExitReasonOf(stored)).toEqual(expected);

@@ -16,7 +16,7 @@ const FO_STATUS_CONFIG: Record<string, { label: string; className: string }> = {
   recovery_required: { label: '복구필요', className: 'bg-red-100 text-red-700' },
 };
 
-const MERGING_CONFIG = { label: '합포장 중', className: 'bg-amber-100 text-amber-700' };
+const MERGING_CONFIG = { label: '묶는 중', className: 'bg-amber-100 text-amber-700' };
 
 export function foStatusLabel(status: string): string {
   return FO_STATUS_CONFIG[status]?.label ?? status;

@@ -122,11 +122,11 @@ function waybillVoidLockReason(
   shipmentId: string
 ): string | null {
   if (consolidation.isError) {
-    return '합포장 진행 상태를 확인하지 못했어요. 새로고침해 주세요';
+    return '묶음 진행 상태를 확인하지 못했어요. 새로고침해 주세요';
   }
 
   if (!consolidation.isSuccess) {
-    return '합포장 진행 상태를 확인하는 중이에요';
+    return '묶음 진행 상태를 확인하는 중이에요';
   }
 
   const isPendingSource =
@@ -136,7 +136,7 @@ function waybillVoidLockReason(
     );
 
   return isPendingSource
-    ? '합포장 진행 중에는 위 진행 안내에서 운송장을 취소해요'
+    ? '묶음 진행 중에는 위 진행 안내에서 운송장을 취소해요'
     : null;
 }
 

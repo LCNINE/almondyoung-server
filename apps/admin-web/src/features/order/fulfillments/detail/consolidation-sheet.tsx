@@ -366,7 +366,7 @@ export function ConsolidationSheet({
             await exclude.mutateAsync({
               batchId: shipment.batchId,
               shipmentId: shipment.shipmentId,
-              reason: '합포장',
+              reason: '묶음',
               voidWaybill,
             });
           } catch (error) {
@@ -377,7 +377,7 @@ export function ConsolidationSheet({
 
       const headline = completed
         ? mergedToastText(merging)
-        : '합포장을 요청했어요.';
+        : '묶음을 요청했어요.';
 
       // 상자 화면에서는 합친 뒤 새 상자로 넘어가며 이 창이 닫힌다. 그때도 결과를 알 수 있게 알림을 남긴다
       if (completed) {
@@ -416,7 +416,7 @@ export function ConsolidationSheet({
         return;
       }
 
-      toast.error(getServerDenyMessage(error, '합포장 요청에 실패했어요.'));
+      toast.error(getServerDenyMessage(error, '묶음 요청에 실패했어요.'));
     } finally {
       setSending(false);
     }
@@ -456,7 +456,7 @@ export function ConsolidationSheet({
     <Sheet open={open} onOpenChange={changeOpen}>
       <SheetContent className="w-full gap-0 p-0 sm:max-w-[640px]">
         <SheetHeader className="gap-2.5 border-b px-6 py-4">
-          <SheetTitle>합포장</SheetTitle>
+          <SheetTitle>묶음</SheetTitle>
           <SheetDescription className="flex items-center gap-2 text-[13px]">
             <span className={cn(step === 1 && 'font-semibold text-blue-700')}>
               1 합칠 주문 고르기
@@ -475,7 +475,7 @@ export function ConsolidationSheet({
         {lostCommand && (
           <Alert className="mx-6 mt-4 w-auto border-amber-300 bg-amber-50 dark:bg-amber-950/20">
             <RefreshCw />
-            <AlertTitle>합포장 요청의 응답을 받지 못했어요</AlertTitle>
+            <AlertTitle>묶음 요청의 응답을 받지 못했어요</AlertTitle>
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
               <span>
                 서버가 이미 처리했을 수 있어요. 처음 보낸 요청을 그대로 다시
@@ -731,7 +731,7 @@ export function ConsolidationSheet({
               <span className="text-[13px] text-muted-foreground">
                 {blocker ??
                   (needsUnwind && canExclude
-                    ? '합포장을 요청하고 상자를 배치에서 빼요'
+                    ? '묶음을 요청하고 상자를 배치에서 빼요'
                     : '요청하면 상자 화면에서 다음 할 일을 알려 줘요')}
               </span>
               <div className="flex gap-2">
@@ -739,7 +739,7 @@ export function ConsolidationSheet({
                   이전
                 </Button>
                 <Button onClick={submit} disabled={blocker !== null || sending}>
-                  {sending ? '요청 중...' : '합포장 요청'}
+                  {sending ? '요청 중...' : '묶음 요청'}
                 </Button>
               </div>
             </div>
