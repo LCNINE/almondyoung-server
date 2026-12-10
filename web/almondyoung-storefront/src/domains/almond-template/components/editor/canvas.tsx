@@ -462,6 +462,9 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
   const photoEditing = !!selected && editor.photoEditId === selected.id
   const cropFrameRef = useRef<SVGRectElement>(null)
   const groupBox = group.length > 1 ? unionBounds(group) : null
+  const fixed =
+    !!selected &&
+    (!!selected.locked || (mode === "customer" && selected.editable === false))
   const handles = [
     ["nw", 0, 0],
     ["n", 0.5, 0],
@@ -788,7 +791,7 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
                       onPointerDown={(event) => startDrag(event, selected)}
                     />
                   )}
-                {cropping ? null : selected.type === "line" ? (
+                {cropping ? null : selected.type === "line" && !fixed ? (
                   <LineHandles
                     layer={selected}
                     scale={scale}
@@ -809,7 +812,10 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
                     pointerEvents="none"
                   />
                 )}
-                {(selected.type === "line" || photoEditing ? [] : handles).map(
+                {(selected.type === "line" || photoEditing || fixed
+                  ? []
+                  : handles
+                ).map(
                   ([handle, rx, ry]) => (
                     <SelectionHandle
                       key={handle}
@@ -826,7 +832,7 @@ export function Canvas({ editor }: { editor: AlmondEditor }) {
                     />
                   )
                 )}
-                {!cropping && !photoEditing && (
+                {!cropping && !photoEditing && !fixed && (
                   <RotateHandle
                     x={selected.x + selected.width / 2}
                     y={selected.y}

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react"
 import { useTranslations } from "next-intl"
 import type { AlmondEditor } from "../../../hooks/use-almond-editor"
-import { PrintColorPicker } from "../../color-picker"
-import { NumberBox, SizeSection } from "../prop-sections"
+import { BASIC_COLORS, PrintColorPicker } from "../../color-picker"
+import { SizeSection } from "../prop-sections"
 import { FontSelect } from "../style-controls"
 import { BottomSheet } from "./bottom-sheet"
 import { keyboardInset } from "./mobile-layout"
+import { SizeControl } from "./size-control"
 
 function useKeyboardInset(active: boolean) {
   const [inset, setInset] = useState(0)
@@ -50,6 +51,8 @@ function TextForm({ editor }: { editor: AlmondEditor }) {
         value={draft}
         maxLength={500}
         rows={3}
+        autoFocus
+        onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => setDraft(event.target.value)}
         className="w-full rounded-[6px] border border-[#e0e1e5] p-3 text-base text-[#20232A]"
       />
@@ -114,27 +117,35 @@ export function PropertySheet({ editor }: { editor: AlmondEditor }) {
       )}
       {selected && propSheet === "size" && (
         <div className="py-3">
-          {selected.type === "text" ? (
-            <NumberBox
-              label={t("selection.size")}
-              value={selected.fontSize ?? 10}
-              min={1}
-              step={0.5}
-              disabled={!editable}
-              onValue={(fontSize) => patch(selected.id, { fontSize })}
-            />
-          ) : (
+          <SizeControl key={selected.id} editor={editor} layer={selected} />
+          {selected.type !== "text" && (
             <SizeSection editor={editor} layer={selected} />
           )}
         </div>
       )}
       {selected && propSheet === "color" && (
-        <PrintColorPicker
-          label={t("selection.color")}
-          value={selected.fill}
-          disabled={!editable}
-          onApply={(fill) => patch(selected.id, { fill })}
-        />
+        <div className="flex flex-col gap-3 px-4 py-3">
+          <div className="grid touch-pan-x auto-cols-[40px] grid-flow-col grid-rows-2 gap-2 overflow-x-auto overscroll-contain pb-1">
+            {BASIC_COLORS.map((color) => (
+              <button
+                key={color}
+                type="button"
+                aria-label={color}
+                aria-pressed={selected.fill.toLowerCase() === color}
+                disabled={!editable}
+                onClick={() => patch(selected.id, { fill: color })}
+                className="size-10 rounded-[6px] border border-[#e0e1e5] aria-pressed:ring-2 aria-pressed:ring-[#20232A] aria-pressed:ring-offset-1"
+                style={{ background: color }}
+              />
+            ))}
+          </div>
+          <PrintColorPicker
+            label={t("colorSheet.more")}
+            value={selected.fill}
+            disabled={!editable}
+            onApply={(fill) => patch(selected.id, { fill })}
+          />
+        </div>
       )}
     </BottomSheet>
   )

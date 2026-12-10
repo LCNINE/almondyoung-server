@@ -19,6 +19,7 @@ export function BackgroundPanel({ editor }: { editor: AlmondEditor }) {
     imageFile,
     backgroundSelected,
     removeBackgroundImage,
+    compact,
   } = editor
   const bg = sideBackground(design, side)
   const backgroundInputRef = useRef<HTMLInputElement>(null)
@@ -80,7 +81,7 @@ export function BackgroundPanel({ editor }: { editor: AlmondEditor }) {
         className="mt-5 w-full border py-2 text-sm hover:bg-slate-50"
         onClick={() => backgroundInputRef.current?.click()}
       >
-        + 내 PC 이미지 불러오기
+        {compact ? "+ 배경 사진 올리기" : "+ 내 PC 이미지 불러오기"}
       </button>
       {bg.backgroundImage && (
         <div

@@ -104,7 +104,10 @@
       "color": "色",
       "copy": "コピー",
       "forward": "前面へ",
-      "delete": "削除"
+      "delete": "削除",
+      "unlock": "ロック解除",
+      "lockedHint": "ロックされた要素です。解除すると動かせます。",
+      "fixedHint": "固定された要素のため変更できません。"
     },
     "textSheet": {
       "label": "文言を編集",
@@ -119,6 +122,17 @@
       "pan": "二本指でドラッグすると画面が動きます。",
       "edit": "選択後、下の編集をタップすると文字を直せます。",
       "done": "直し終えたら完了をタップします。"
+    },
+    "sizeSheet": {
+      "fontSize": "文字サイズ {value}",
+      "fontSizeLabel": "文字サイズ",
+      "box": "{percent}% · {width} × {height} mm",
+      "boxLabel": "サイズ",
+      "smaller": "小さく",
+      "bigger": "大きく"
+    },
+    "colorSheet": {
+      "more": "他の色を選ぶ"
     }
   },
   "remakeConditions": {

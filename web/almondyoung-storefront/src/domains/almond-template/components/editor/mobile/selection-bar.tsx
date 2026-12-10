@@ -3,6 +3,8 @@ import {
   Check,
   Copy,
   Droplet,
+  Lock,
+  LockOpen,
   Pencil,
   Ruler,
   Trash2,
@@ -27,6 +29,7 @@ const ICONS: Record<SelectionAction, LucideIcon> = {
   copy: Copy,
   forward: ArrowUp,
   delete: Trash2,
+  unlock: LockOpen,
 }
 
 const SHEET_OF: Partial<Record<SelectionAction, string>> = {
@@ -42,6 +45,7 @@ export function SelectionBar({ editor }: { editor: AlmondEditor }) {
     mode,
     selected,
     group,
+    patch,
     propSheet,
     setPropSheet,
     setSelectedId,
@@ -69,13 +73,14 @@ export function SelectionBar({ editor }: { editor: AlmondEditor }) {
     copy: duplicateSelected,
     forward: () => setOrder("up"),
     delete: () => (group.length > 1 ? removeGroup() : removeSelected()),
+    unlock: () => selected && patch(selected.id, { locked: false }),
   }
 
   return (
     <nav
       data-testid="selection-bar"
       aria-label={t("selection.label")}
-      className="flex h-16 shrink-0 overflow-x-auto border-t border-[#e0e1e5] bg-white"
+      className="flex h-16 shrink-0 touch-pan-x overflow-x-auto overflow-y-hidden overscroll-contain border-t border-[#e0e1e5] bg-white"
     >
       {actions.map((action) => {
         const Icon = ICONS[action]
@@ -106,6 +111,16 @@ export function SelectionBar({ editor }: { editor: AlmondEditor }) {
           </button>
         )
       })}
+      {selected && group.length < 2 && actions.length < 3 && (
+        <p className="flex min-w-0 items-center gap-1.5 px-2 text-[13px] font-semibold text-[#4E5255]">
+          <Lock size={16} className="shrink-0" />
+          {t(
+            actions.includes("unlock")
+              ? "selection.lockedHint"
+              : "selection.fixedHint"
+          )}
+        </p>
+      )}
       <input
         ref={photo}
         type="file"

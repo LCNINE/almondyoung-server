@@ -104,7 +104,10 @@
       "color": "Color",
       "copy": "Copy",
       "forward": "Forward",
-      "delete": "Delete"
+      "delete": "Delete",
+      "unlock": "Unlock",
+      "lockedHint": "This element is locked. Unlock it to move it.",
+      "fixedHint": "This element is fixed and can't be changed."
     },
     "textSheet": {
       "label": "Edit text",
@@ -119,6 +122,17 @@
       "pan": "Drag with two fingers to move the view.",
       "edit": "After selecting, tap Edit below to change the text.",
       "done": "Tap Done when you finish."
+    },
+    "sizeSheet": {
+      "fontSize": "Text size {value}",
+      "fontSizeLabel": "Text size",
+      "box": "{percent}% · {width} × {height} mm",
+      "boxLabel": "Size",
+      "smaller": "Smaller",
+      "bigger": "Bigger"
+    },
+    "colorSheet": {
+      "more": "More colors"
     }
   },
   "remakeConditions": {

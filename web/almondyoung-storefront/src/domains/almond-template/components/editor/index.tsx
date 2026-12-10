@@ -36,6 +36,16 @@ export function AlmondTemplateEditor(props: AlmondEditorProps) {
       .then(setUploadedFonts)
       .catch(() => undefined)
   }, [])
+  useEffect(() => {
+    const root = document.documentElement
+    const before = root.style.cssText
+    root.style.overflow = "hidden"
+    root.style.overscrollBehavior = "none"
+
+    return () => {
+      root.style.cssText = before
+    }
+  }, [])
   const {
     message,
     toastId,

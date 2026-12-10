@@ -83,17 +83,26 @@ export function useAlmondEditor({
     initialKind ??
     PRINT_PRODUCTS[productId]?.kind ??
     "pet"
-  const { design, setDesign, history, future, change, commit, undo, redo } =
-    useDesignHistory(() => {
-      if (initialDesign) return initialDesign
-      const initial = newDesign(kind, productId)
-      const matched =
-        PRINT_SPECS[initial.kind].sizes.find(
-          ([w, h]) => `${w}x${h}` === size
-        ) ?? templateProduct?.size
-      if (matched) [initial.widthMm, initial.heightMm] = matched
-      return initial
-    })
+  const {
+    design,
+    setDesign,
+    history,
+    future,
+    change,
+    commit,
+    undo,
+    redo,
+    startGesture,
+    endGesture,
+  } = useDesignHistory(() => {
+    if (initialDesign) return initialDesign
+    const initial = newDesign(kind, productId)
+    const matched =
+      PRINT_SPECS[initial.kind].sizes.find(([w, h]) => `${w}x${h}` === size) ??
+      templateProduct?.size
+    if (matched) [initial.widthMm, initial.heightMm] = matched
+    return initial
+  })
   const [side, setSide] = useState<Side>("front")
   const [removedBack, setRemovedBack] = useState<Pick<
     Design,
@@ -647,6 +656,8 @@ export function useAlmondEditor({
     future,
     undo,
     redo,
+    startGesture,
+    endGesture,
     side,
     setSide,
     hasBack,

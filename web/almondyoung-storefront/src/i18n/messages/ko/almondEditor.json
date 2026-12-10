@@ -104,7 +104,10 @@
       "color": "색",
       "copy": "복사",
       "forward": "앞으로",
-      "delete": "삭제"
+      "delete": "삭제",
+      "unlock": "잠금 풀기",
+      "lockedHint": "잠긴 요소예요. 풀면 옮길 수 있어요.",
+      "fixedHint": "바꿀 수 없게 고정된 요소예요."
     },
     "textSheet": {
       "label": "문구 수정",
@@ -119,6 +122,17 @@
       "pan": "두 손가락으로 끌면 화면이 움직여요.",
       "edit": "고른 뒤 아래 줄의 수정을 누르면 글자를 고칠 수 있어요.",
       "done": "다 고쳤으면 완료를 눌러요."
+    },
+    "sizeSheet": {
+      "fontSize": "글자 크기 {value}",
+      "fontSizeLabel": "글자 크기",
+      "box": "{percent}% · {width} × {height} mm",
+      "boxLabel": "크기",
+      "smaller": "작게",
+      "bigger": "크게"
+    },
+    "colorSheet": {
+      "more": "다른 색 고르기"
     }
   },
   "remakeConditions": {

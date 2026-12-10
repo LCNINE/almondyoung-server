@@ -15,7 +15,7 @@ function useFonts() {
 }
 
 export function TextPanel({ editor }: { editor: AlmondEditor }) {
-  const { add, mode } = editor
+  const { add, mode, compact, setPropSheet } = editor
   const fonts = useFonts()
   const [chip, setChip] = useState<"all" | "type">("all")
   const [list, setList] = useState<FontCategory | null>(null)
@@ -23,11 +23,14 @@ export function TextPanel({ editor }: { editor: AlmondEditor }) {
     fonts.some((font) => font.category === name)
   )
   const addText = (fontFamily?: string) => {
-    const go = () =>
+    // 폰에는 더블클릭이 없어 넣자마자 문구 입력 시트를 연다. 고른 요소가 바뀌면 시트를 닫는 effect 뒤에 열어야 해서 한 박자 미룬다
+    const go = () => {
       add("text", {
-        text: "더블클릭하여 편집하세요",
+        text: compact ? "문구를 입력하세요" : "더블클릭하여 편집하세요",
         ...(fontFamily ? { fontFamily } : {}),
       })
+      if (compact) window.setTimeout(() => setPropSheet("text"))
+    }
     if (!fontFamily)
       return go()
       // 아직 안 받은 웹폰트로 재면 대체 글꼴 폭으로 상자가 맞춰진다

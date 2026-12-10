@@ -17,7 +17,7 @@ export function MobileToolBar({
     <nav
       data-testid="mobile-tool-bar"
       aria-label={t("tools")}
-      className="flex h-16 shrink-0 overflow-x-auto border-t border-[#e0e1e5] bg-white"
+      className="flex h-16 shrink-0 touch-pan-x overflow-x-auto overflow-y-hidden overscroll-contain border-t border-[#e0e1e5] bg-white"
     >
       {TOOLS.map(([id, ToolIcon, label]) => {
         const on = editor.tool === id && sheetOpen

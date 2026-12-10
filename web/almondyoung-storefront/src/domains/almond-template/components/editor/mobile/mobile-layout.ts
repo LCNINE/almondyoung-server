@@ -26,6 +26,7 @@ export type SelectionAction =
   | "copy"
   | "forward"
   | "delete"
+  | "unlock"
 
 export function editActionFor(layer: Layer): "text" | "crop" | "photo" | null {
   if (layer.type === "text" || SHAPE_TEXT_TYPES.has(layer.type)) return "text"
@@ -49,8 +50,9 @@ export function selectionActions(
     return ["done", "copy", "forward", "delete"]
   }
   if (!layer) return ["done"]
-  if (layer.locked || (mode === "customer" && layer.editable === false))
-    return ["done"]
+  if (mode === "customer" && layer.editable === false) return ["done"]
+
+  if (layer.locked) return ["done", "unlock"]
 
   const actions: SelectionAction[] = ["done"]
   if (editActionFor(layer)) actions.push("edit")

@@ -84,13 +84,20 @@ it("사진은 글꼴과 색이 없고 수정은 자르기다", () => {
   expect(editActionFor(image)).toBe("crop")
 })
 
-it("고객이 못 바꾸는 요소는 완료만 있다", () => {
+it("고객이 못 바꾸게 막은 요소는 완료만 있다", () => {
   expect(selectionActions({ ...text, editable: false }, 1, "customer")).toEqual(
     ["done"]
   )
+})
+
+it("잠긴 요소는 완료와 잠금 풀기가 있다", () => {
   expect(selectionActions({ ...text, locked: true }, 1, "customer")).toEqual([
     "done",
+    "unlock",
   ])
+  expect(
+    selectionActions({ ...text, locked: true, editable: false }, 1, "customer")
+  ).toEqual(["done"])
 })
 
 it("여러 개를 고르면 완료, 복사, 앞으로, 삭제만 있다", () => {

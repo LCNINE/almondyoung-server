@@ -9,7 +9,7 @@ import { cmykFromHex, hexFromCmyk, validHex } from "../lib/color"
 import { clampToViewport } from "../lib/popover-place"
 
 // 망고보드 컬러피커 「기본」 탭 40색(8열×5행)
-const BASIC = [
+export const BASIC_COLORS = [
   "#ffffff #ffc2c2 #ffcc99 #fff3c8 #dee6c3 #d1eff0 #daeefa #f0e7ef",
   "#d3d3d3 #ef4d4d #ff9750 #f2db68 #c5db91 #a4dcde #86c1e0 #af8bb7",
   "#777777 #bf4141 #dd5e17 #ffb808 #6cb77e #519c90 #4181a1 #554475",
@@ -438,7 +438,7 @@ export function PrintColorPicker({
             <div className="h-[278px] overflow-y-auto">
               {tab === "기본" && (
                 <div className="grid grid-cols-8 gap-[6px] pt-5 pl-5">
-                  {BASIC.map((color) => (
+                  {BASIC_COLORS.map((color) => (
                     <Swatch
                       key={color}
                       color={color}
