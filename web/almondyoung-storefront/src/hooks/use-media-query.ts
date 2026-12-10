@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 
-export function useMediaQuery(query: string): boolean {
-  const [matches, setMatches] = useState(false)
+export function useMediaQuery(query: string, initial = false): boolean {
+  const [matches, setMatches] = useState(initial)
 
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return

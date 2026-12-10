@@ -61,9 +61,11 @@ export type AlmondEditorProps = {
   resume?: boolean
   signedIn?: boolean
   choice?: OrderChoice
+  phoneHint?: boolean
 }
 
 export function useAlmondEditor({
+  phoneHint = false,
   productId = "",
   kind: initialKind,
   templateProduct,
@@ -128,7 +130,7 @@ export function useAlmondEditor({
     mode === "customer" ? "image" : "template"
   )
   const [panelOpen, setPanelOpen] = useState(true)
-  const compact = useCompactLayout(mode)
+  const compact = useCompactLayout(mode, phoneHint)
   const [propSheet, setPropSheet] = useState<PropSheet | null>(null)
   useEffect(() => setPropSheet(null), [selectedId, groupIds.length])
   // 폰 배치에서 닫은 패널이 PC 배치로 넘어오지 않게 들어가기 전 상태를 기억한다

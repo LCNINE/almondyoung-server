@@ -7,7 +7,7 @@ import { listProducts } from "@/lib/api/medusa/products"
 import { listAlmondTemplates } from "@/lib/api/ugc/almond-templates"
 import { AlmondTemplateEditor } from "@/domains/almond-template/components/editor"
 import { getTranslations } from "next-intl/server"
-import { cookies } from "next/headers"
+import { cookies, headers } from "next/headers"
 import { notFound } from "next/navigation"
 import { TemplateViewTracker } from "@/components/analytics/template-view-tracker"
 
@@ -77,6 +77,7 @@ export default async function EditAlmondTemplatePage({
         resume={resume === "1"}
         signedIn={signedIn}
         choice={choice}
+        phoneHint={/Mobi/i.test((await headers()).get("user-agent") ?? "")}
       />
     </>
   )
