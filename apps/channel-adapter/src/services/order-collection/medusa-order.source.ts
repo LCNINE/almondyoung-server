@@ -126,6 +126,8 @@ export class MedusaOrderSource implements ReplayableChannelOrderSource {
     const { fulfillmentKind, requiresShipping } = this.resolveFulfillment(item);
     const almondDesignId = this.uuidMetadata(item.metadata?.almond_design_id);
     const printFileId = this.uuidMetadata(item.metadata?.print_file_id);
+    const addonGroupKey = this.uuidMetadata(item.metadata?.addon_group);
+    const addonOfKey = this.uuidMetadata(item.metadata?.addon_of);
     return {
       channelOrderItemId: item.id,
       ...(item.variant_id ? { channelProductId: item.variant_id } : {}),
@@ -145,6 +147,8 @@ export class MedusaOrderSource implements ReplayableChannelOrderSource {
       requiresShipping,
       ...(almondDesignId ? { almondDesignId } : {}),
       ...(printFileId ? { printFileId } : {}),
+      ...(addonGroupKey ? { addonGroupKey } : {}),
+      ...(addonOfKey ? { addonOfKey } : {}),
     };
   }
 

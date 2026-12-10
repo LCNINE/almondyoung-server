@@ -254,6 +254,100 @@ describe('Medusa order collection (source + translator)', () => {
     expect(item.almondDesignId).toBe('0b7c1d2e-4f5a-4b6c-8d7e-9f0a1b2c3d4e');
   });
 
+  it('buildLine maps addon_group and addon_of to addonGroupKey/addonOfKey', async () => {
+    const provider = makeProvider({
+      listOrders: jest.fn().mockResolvedValue([
+        {
+          id: 'order_almond_1',
+          payment_status: 'authorized',
+          customer_id: 'cus_1',
+          currency_code: 'KRW',
+          total: 10000,
+          subtotal: 10000,
+          shipping_total: 0,
+          discount_total: 0,
+          created_at: '2026-06-24T01:00:00.000Z',
+          updated_at: '2026-06-24T01:05:00.000Z',
+          items: [
+            {
+              id: 'item_almond',
+              title: 'Business card',
+              quantity: 1,
+              unit_price: 10000,
+              variant_id: 'v_card',
+              metadata: { addon_group: '1a2b3c4d-1111-4222-8333-444455556666', addon_of: '9f8e7d6c-1111-4222-8333-444455556666' },
+              variant: {
+                metadata: { pimVariantId: 'pv_card' },
+                product: { metadata: { pimMasterId: 'm1', pimVersionId: 'ver1' } },
+              },
+            },
+          ],
+          shipping_address: {
+            first_name: 'Jane',
+            last_name: 'Kim',
+            phone: '010',
+            postal_code: '12345',
+            address_1: 'Seoul',
+            address_2: '',
+          },
+        },
+      ]),
+    } as any);
+
+    const result = await provider.fetchOrders(null);
+    const item = result.orders[0].createPayload.items[0];
+
+    expect(item.addonGroupKey).toBe('1a2b3c4d-1111-4222-8333-444455556666');
+    expect(item.addonOfKey).toBe('9f8e7d6c-1111-4222-8333-444455556666');
+  });
+
+  it('drops non-uuid addon_group and addon_of', async () => {
+    const provider = makeProvider({
+      listOrders: jest.fn().mockResolvedValue([
+        {
+          id: 'order_almond_1',
+          payment_status: 'authorized',
+          customer_id: 'cus_1',
+          currency_code: 'KRW',
+          total: 10000,
+          subtotal: 10000,
+          shipping_total: 0,
+          discount_total: 0,
+          created_at: '2026-06-24T01:00:00.000Z',
+          updated_at: '2026-06-24T01:05:00.000Z',
+          items: [
+            {
+              id: 'item_almond',
+              title: 'Business card',
+              quantity: 1,
+              unit_price: 10000,
+              variant_id: 'v_card',
+              metadata: { addon_group: 'abc', addon_of: 'a'.repeat(36) },
+              variant: {
+                metadata: { pimVariantId: 'pv_card' },
+                product: { metadata: { pimMasterId: 'm1', pimVersionId: 'ver1' } },
+              },
+            },
+          ],
+          shipping_address: {
+            first_name: 'Jane',
+            last_name: 'Kim',
+            phone: '010',
+            postal_code: '12345',
+            address_1: 'Seoul',
+            address_2: '',
+          },
+        },
+      ]),
+    } as any);
+
+    const result = await provider.fetchOrders(null);
+    const item = result.orders[0].createPayload.items[0];
+
+    expect(item).not.toHaveProperty('addonGroupKey');
+    expect(item).not.toHaveProperty('addonOfKey');
+  });
+
   it('carries line metadata.print_file_id into the OrderCreated line', async () => {
     const provider = makeProvider({
       listOrders: jest.fn().mockResolvedValue([

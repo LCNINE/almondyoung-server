@@ -391,6 +391,8 @@ export class SalesOrdersService {
               requiresShipping: l.requiresShipping ?? null,
               almondDesignId: l.almondDesignId ?? null,
               printFileId: l.almondDesignId ? null : (l.printFileId ?? null),
+              addonGroupKey: l.addonGroupKey ?? null,
+              addonOfKey: l.addonOfKey ?? null,
             });
           }
           const insertedLines = await trx.insert(wmsTables.salesOrderLines).values(values).returning({
@@ -2938,6 +2940,8 @@ export class SalesOrdersService {
       requiresShipping: item.requiresShipping,
       almondDesignId: item.almondDesignId,
       printFileId: item.printFileId,
+      addonGroupKey: item.addonGroupKey,
+      addonOfKey: item.addonOfKey,
     }));
   }
 

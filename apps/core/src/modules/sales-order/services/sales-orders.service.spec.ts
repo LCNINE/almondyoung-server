@@ -190,6 +190,23 @@ describe('SalesOrdersService external order-line identity', () => {
     expect(state.printOrderConflictTargets).toEqual([printOrders.salesOrderLineId]);
   });
 
+  it('persists addon keys on lines', async () => {
+    const { service, state } = makeService();
+    const groupKey = '1a2b3c4d-1111-4222-8333-444455556666';
+
+    await service.createFromEvent(
+      payload([
+        item({ orderItemId: 'item-main', addonGroupKey: groupKey }),
+        item({ orderItemId: 'item-addon', variantId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', addonOfKey: groupKey }),
+        item({ orderItemId: 'item-plain', variantId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' }),
+      ]),
+    );
+
+    expect(state.salesOrderLines[0]).toMatchObject({ addonGroupKey: groupKey, addonOfKey: null });
+    expect(state.salesOrderLines[1]).toMatchObject({ addonGroupKey: null, addonOfKey: groupKey });
+    expect(state.salesOrderLines[2]).toMatchObject({ addonGroupKey: null, addonOfKey: null });
+  });
+
   it('pairs each print_order with its own line even when RETURNING order differs from input order', async () => {
     const { service, state } = makeService((rows) => [...rows].reverse());
     const designA = '12121212-1212-4212-8212-121212121212';
