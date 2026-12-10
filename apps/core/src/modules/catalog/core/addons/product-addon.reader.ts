@@ -165,13 +165,15 @@ export class ProductAddonReader {
         variantId: variantOptionValues.variantId,
         displayName: productOptionValueDisplays.displayName,
       })
-      .from(variantOptionValues)
+      .from(productMasterVariants)
+      .innerJoin(variantOptionValues, eq(variantOptionValues.variantId, productMasterVariants.variantId))
       .innerJoin(productOptionValues, eq(productOptionValues.id, variantOptionValues.optionValueId))
       .innerJoin(
         productOptionValueDisplays,
         and(
           eq(productOptionValueDisplays.optionValueId, productOptionValues.id),
-          inArray(productOptionValueDisplays.versionId, unnamed.map((u) => u.versionId)),
+          eq(productOptionValueDisplays.masterId, productMasterVariants.masterId),
+          eq(productOptionValueDisplays.versionId, productMasterVariants.versionId),
           eq(productOptionValueDisplays.locale, 'ko-KR'),
         ),
       )
@@ -179,12 +181,17 @@ export class ProductAddonReader {
         productOptionGroupDisplays,
         and(
           eq(productOptionGroupDisplays.optionGroupId, productOptionValues.optionGroupId),
-          eq(productOptionGroupDisplays.versionId, productOptionValueDisplays.versionId),
-          eq(productOptionGroupDisplays.masterId, productOptionValueDisplays.masterId),
+          eq(productOptionGroupDisplays.masterId, productMasterVariants.masterId),
+          eq(productOptionGroupDisplays.versionId, productMasterVariants.versionId),
           eq(productOptionGroupDisplays.locale, 'ko-KR'),
         ),
       )
-      .where(inArray(variantOptionValues.variantId, unnamed.map((u) => u.variantId)))
+      .where(
+        and(
+          inArray(productMasterVariants.versionId, unnamed.map((u) => u.versionId)),
+          inArray(productMasterVariants.variantId, unnamed.map((u) => u.variantId)),
+        ),
+      )
       .orderBy(asc(productOptionGroupDisplays.sortOrder), asc(productOptionValueDisplays.sortOrder));
 
     for (const row of rows) {

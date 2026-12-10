@@ -53,3 +53,40 @@ describe('ProductAddonReader.viewsForVersion', () => {
     expect(view.sellableQuantity).toBeNull();
   });
 });
+
+describe('ProductAddonReader option label scoping', () => {
+  it('correlates option display rows through the variant own master and version', async () => {
+    const addons = [
+      { masterId: 'm2', variantId: 'v1', label: null, sortOrder: 0 },
+      { masterId: 'm3', variantId: 'v2', label: null, sortOrder: 1 },
+    ];
+    const joins: unknown[] = [];
+    const rows = [
+      { masterId: 'm2', versionId: 'ver2', variantId: 'v1', productName: 'A', variantName: null, price: 1 },
+      { masterId: 'm3', versionId: 'ver3', variantId: 'v2', productName: 'B', variantName: null, price: 2 },
+    ];
+    const results = [[{ masterId: 'm1', addons }], rows, [
+      { variantId: 'v1', displayName: '빨강' },
+      { variantId: 'v2', displayName: '파랑' },
+    ]];
+    const tx = {
+      select: jest.fn(() => {
+        const chain = selectChain(results.shift() ?? []);
+        (chain.innerJoin as jest.Mock).mockImplementation((...args: unknown[]) => {
+          joins.push(args);
+
+          return chain;
+        });
+
+        return chain;
+      }),
+    };
+    const dbService = { run: jest.fn((fn: (t: unknown) => unknown, t?: unknown) => fn(t ?? tx)) };
+    const reader = new ProductAddonReader(dbService as never, { getByVariantIds: jest.fn().mockResolvedValue([]) } as never);
+
+    const views = await reader.viewsForVersion('m1', 'ver1');
+
+    expect(views.map((v) => v.optionText)).toEqual(['빨강', '파랑']);
+    expect(joins.length).toBeGreaterThanOrEqual(6);
+  });
+});
