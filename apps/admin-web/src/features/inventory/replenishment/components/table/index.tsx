@@ -55,7 +55,7 @@ const PO_TYPES: Array<{ value: PurchaseOrderType; label: string }> = [
 
 export function ReplenishmentTable() {
   const [action, setAction] = useState<SuggestionActionFilter>('all');
-  const [poType, setPoType] = useState<PurchaseOrderType>('foreign');
+  const [poType, setPoType] = useState<PurchaseOrderType | null>(null);
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -76,6 +76,12 @@ export function ReplenishmentTable() {
   const handleCart = async (row: ReplenishmentSuggestionRowDto) => {
     const purchase = purchaseAction(row);
     if (!purchase) return;
+
+    if (!poType) {
+      toast.error('발주 유형(국내·해외)을 먼저 골라 주세요.');
+      return;
+    }
+
     try {
       // 발주 유형은 카트에서 못 바꾼다 — 여기서 고른 값이 그대로 PO 에 찍힌다.
       await addToCart.mutateAsync(toCartPayload(row, purchase, poType));
@@ -133,9 +139,9 @@ export function ReplenishmentTable() {
             </TabsList>
           </Tabs>
           <Tabs
-            value={poType}
+            value={poType ?? ''}
             onValueChange={(v) =>
-              setPoType(PO_TYPES.find((t) => t.value === v)?.value ?? 'foreign')
+              setPoType(PO_TYPES.find((t) => t.value === v)?.value ?? null)
             }
           >
             <TabsList>

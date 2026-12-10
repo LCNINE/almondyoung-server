@@ -28,6 +28,7 @@ import {
   useUpdatePurchaseOrderLineExpectedArrival,
 } from '@/lib/services/inventory';
 import { usePermissionCheck } from '@/hooks/use-permission';
+import { useStaffNames } from '@/lib/services/users/queries';
 
 const LINE_STATUS_LABELS: Record<PurchaseOrderLineStatus, string> = {
   requested: '요청됨',
@@ -49,7 +50,11 @@ type LineAction = 'order' | 'unavailable' | 'short-close' | 'expected-arrival';
 export function PurchaseOrderLineList({ po }: { po: PurchaseOrderDto }) {
   const [activeLine, setActiveLine] = useState<PurchaseOrderLineDto | null>(null);
   const [activeAction, setActiveAction] = useState<LineAction | null>(null);
-  const { canRun } = usePermissionCheck();
+  const { can, canRun } = usePermissionCheck();
+  const { data: staffNames, isLoading: staffNamesLoading } = useStaffNames(
+    po.lines.map((line) => line.orderedBy ?? ''),
+    { enabled: can(['iam.staff_name.read']) }
+  );
 
   const openAction = (line: PurchaseOrderLineDto, action: LineAction) => {
     setActiveLine(line);
@@ -111,9 +116,8 @@ export function PurchaseOrderLineList({ po }: { po: PurchaseOrderDto }) {
                 {line.orderedAt && (
                   <span className="text-xs text-muted-foreground">
                     {new Date(line.orderedAt).toLocaleString('ko-KR')}
-                    {/* orderedBy 는 이름 조인이 없는 raw UUID 다 — 36자를 그대로 실으면
-                        640px 드로어에서 타임스탬프 뒤가 넘친다. 앞 8자만 라벨과 함께. */}
-                    {line.orderedBy && ` · 처리자 ${line.orderedBy.slice(0, 8)}…`}
+                    {line.orderedBy &&
+                      ` · 처리자 ${staffNames?.get(line.orderedBy) ?? (staffNamesLoading ? '…' : '알 수 없음')}`}
                   </span>
                 )}
               </div>

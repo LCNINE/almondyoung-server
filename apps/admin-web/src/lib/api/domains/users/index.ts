@@ -62,6 +62,14 @@ export const userApi = {
     return response.data;
   },
 
+  // 회원 조회 권한 없이 직원 이름만 — 요청자 테넌트의 지금 직원만 돌아오고, 한 번에 100명까지
+  getStaffNames: async (ids: string[]): Promise<Array<{ id: string; name: string }>> => {
+    const response = await client.get<Array<{ id: string; name: string }>>(
+      `${USER_SERVICE_BASE_URL}/admin/staff/names?${new URLSearchParams({ ids: ids.join(',') })}`
+    );
+    return response.data;
+  },
+
   // 어드민 - 전체 사용자 목록 조회
   getAdminUsers: async (
     query: AdminUsersQuery

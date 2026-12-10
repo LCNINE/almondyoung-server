@@ -80,6 +80,29 @@ export const useUserRoles = (userId: string) => {
   });
 };
 
+/** 직원 id → 이름. 모르는 id 는 맵에 없다 */
+export const useStaffNames = (ids: string[], { enabled = true }: { enabled?: boolean } = {}) => {
+  const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+
+  return useQuery({
+    queryKey: usersQueryKeys.staffNames(uniqueIds),
+    queryFn: async () => {
+      const chunks: string[][] = [];
+
+      for (let i = 0; i < uniqueIds.length; i += 100) {
+        chunks.push(uniqueIds.slice(i, i + 100));
+      }
+
+      const results = await Promise.all(chunks.map((chunk) => userApi.getStaffNames(chunk)));
+
+      return new Map(results.flat().map((staff) => [staff.id, staff.name]));
+    },
+    enabled: enabled && uniqueIds.length > 0,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+};
+
 /**
  * 사용자 ID 목록으로 배치 조회 (작성자명 lookup용)
  */
