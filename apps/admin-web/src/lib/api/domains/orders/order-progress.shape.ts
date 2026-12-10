@@ -135,6 +135,7 @@ export interface ProgressSummary {
 export interface ProgressItem {
   salesOrderId: string;
   orderNo: string;
+  displayOrderNo?: string | null;
   channelOrderId: string;
   salesChannel: string;
   customerName: string | null;
@@ -333,7 +334,7 @@ const STATE_LABELS: Record<string, string> = {
   DISPATCH_RECALL_PENDING: '회수 재처리 대기',
   recovery_required: '복구 필요',
   no_units: '상자 없음',
-  fo_missing: 'FO 없음',
+  fo_missing: '출고주문 없음',
 };
 
 export function stateLabel(state: string | null): string {
@@ -414,7 +415,7 @@ export const SHORTAGE_CONSOLIDATED_LABEL = '합포장 — 출고주문 상세에
 export const SPLIT_QTY_ERROR =
   '분할 수량은 1 이상, 라인 수량 이하여야 하고 상자에 수량이 남아야 합니다';
 
-/** FO 상세 분할 검사. 라인 전부를 옮겨도 상자에 다른 수량이 남으면 된다(상자가 비는 것만 막는다). */
+/** 출고주문 상세 분할 검사. 라인 전부를 옮겨도 상자에 다른 수량이 남으면 된다(상자가 비는 것만 막는다). */
 export function isSplitQtyAllowed(
   moveQty: number,
   lineQty: number,
@@ -436,7 +437,7 @@ export function splitUnreservedErrorText(code: string | null, serverMessage: str
     case 'SHIPMENT_NOTHING_RESERVED':
       return '예약된 수량이 없어 나눌 수 없음';
     case 'SHIPMENT_CONSOLIDATED':
-      return '합포장 상자는 FO 상세에서 나눠야 함';
+      return '합포장 상자는 출고주문 상세에서 나눠야 함';
     case 'SHIPMENT_NOT_DRAFT':
       return '이미 계획이 진행된 상자';
     default:

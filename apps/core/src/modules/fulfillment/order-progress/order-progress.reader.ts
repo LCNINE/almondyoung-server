@@ -73,6 +73,7 @@ export type ListQuery = {
 export type OrderProgressItem = {
   salesOrderId: string;
   orderNo: string;
+  displayOrderNo: string | null;
   channelOrderId: string;
   salesChannel: string;
   customerName: string | null;
@@ -258,6 +259,7 @@ export class OrderProgressReader {
         items: page.map((row) => ({
           salesOrderId: row.salesOrderId,
           orderNo: row.displayOrderNo ?? row.channelOrderId,
+          displayOrderNo: row.displayOrderNo ?? null,
           channelOrderId: row.channelOrderId,
           salesChannel: row.salesChannel,
           customerName: row.customerName ?? null,

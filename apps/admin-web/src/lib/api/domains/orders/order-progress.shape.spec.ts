@@ -327,7 +327,7 @@ describe('자동 멈춤 표시 (#1016 12번)', () => {
     it('splitUnreservedErrorText: 409 코드별 문구, 모르는 코드는 서버 문구', () => {
       expect(splitUnreservedErrorText('SHIPMENT_FULLY_RESERVED', 'x')).toBe('이미 다 예약됨');
       expect(splitUnreservedErrorText('SHIPMENT_NOTHING_RESERVED', 'x')).toBe('예약된 수량이 없어 나눌 수 없음');
-      expect(splitUnreservedErrorText('SHIPMENT_CONSOLIDATED', 'x')).toBe('합포장 상자는 FO 상세에서 나눠야 함');
+      expect(splitUnreservedErrorText('SHIPMENT_CONSOLIDATED', 'x')).toBe('합포장 상자는 출고주문 상세에서 나눠야 함');
       expect(splitUnreservedErrorText('SHIPMENT_NOT_DRAFT', 'x')).toBe('이미 계획이 진행된 상자');
       expect(splitUnreservedErrorText(null, '서버 문구')).toBe('서버 문구');
       expect(splitUnreservedErrorText('SOMETHING_ELSE', '서버 문구')).toBe('서버 문구');

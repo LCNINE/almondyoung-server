@@ -69,6 +69,7 @@ import {
 const item = (id: string) => ({
   salesOrderId: id,
   orderNo: `no-${id}`,
+  displayOrderNo: `no-${id}`,
   channelOrderId: id,
   salesChannel: 'medusa',
   customerName: '김하나',
