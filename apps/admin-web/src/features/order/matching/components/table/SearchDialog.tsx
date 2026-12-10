@@ -139,7 +139,7 @@ export function SearchDialog({
                                                             )}
                                                             {!isSupplier && (
                                                                 <div className="text-sm text-gray-500 mt-1">
-                                                                    {item.isOurAsset ? '🏢 자사 자산' : '🏭 3PL 위탁'}
+                                                                    {item.isOurAsset ? '🏢 자사 자산' : '🏭 위탁'}
                                                                 </div>
                                                             )}
                                                         </div>

@@ -63,7 +63,7 @@ function ShipmentSummary({ trackingNo, recipient, carrier, ownerName, split }: S
       </div>
       {ownerName ? (
         <div className="mt-3 self-start rounded-[5px] bg-[#27272a] px-2.5 py-1.5 text-[13px] font-semibold text-white">
-          3PL · {ownerName}
+          위탁 · {ownerName}
         </div>
       ) : null}
       {share ? (
