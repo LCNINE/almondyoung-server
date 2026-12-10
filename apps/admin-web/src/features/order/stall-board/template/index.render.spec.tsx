@@ -4,8 +4,19 @@ import userEvent from '@testing-library/user-event';
 
 let mockStage: string | null = null;
 let mockAttention: number | undefined;
+let mockQuery = '';
+const mockReplace = jest.fn();
 jest.mock('next/navigation', () => ({
-  useSearchParams: () => ({ get: () => mockStage }),
+  useSearchParams: () => {
+    const params = new URLSearchParams(mockQuery);
+    if (mockStage !== null) {
+      params.set('stage', mockStage);
+    }
+
+    return params;
+  },
+  usePathname: () => '/order/stall-board',
+  useRouter: () => ({ replace: mockReplace }),
 }));
 jest.mock('@/lib/services/orders/queries', () => ({
   useOrderProgressSummary: () => ({
@@ -56,12 +67,25 @@ jest.mock('../components/stage-orders', () => {
   const React = jest.requireActual<typeof import('react')>('react');
 
   return {
-    StageOrders: (p: { stage: string }) => {
+    StageOrders: (p: {
+      stage: string;
+      filters: { stuck: boolean };
+      onFilters: (change: { stuck?: boolean; state?: string }) => void;
+    }) => {
       const [text, setText] = React.useState('');
 
       return (
         <div data-testid="stage-orders">
           {p.stage}
+          <input
+            type="checkbox"
+            aria-label="갇힘만"
+            checked={p.filters.stuck}
+            onChange={(e) => p.onFilters({ stuck: e.target.checked })}
+          />
+          <button type="button" onClick={() => p.onFilters({ state: 'created' })}>
+            칩
+          </button>
           <input
             aria-label="필터"
             value={text}
@@ -74,6 +98,11 @@ jest.mock('../components/stage-orders', () => {
 });
 
 import StallBoardTemplate from './index';
+
+beforeEach(() => {
+  mockQuery = '';
+  mockReplace.mockClear();
+});
 
 describe('정체 보드 템플릿', () => {
   it('stage=track 이면 GroupBand 없이 4-2 발송 확인 제목과 탭을 그린다', () => {
@@ -192,5 +221,36 @@ describe('정체 보드 템플릿', () => {
     render(<StallBoardTemplate />);
 
     expect(screen.getByTestId('cs-open').textContent).toBe('null');
+  });
+
+  it('주소에 stuck=1 이 있으면 체크된 채로 뜬다', () => {
+    mockStage = 'reserve';
+    mockQuery = 'stuck=1';
+    mockAttention = undefined;
+    render(<StallBoardTemplate />);
+
+    expect(screen.getByLabelText<HTMLInputElement>('갇힘만').checked).toBe(
+      true
+    );
+  });
+
+  it('칩과 갇힘만을 바꾸면 그 주소로 replace 한다', async () => {
+    mockStage = 'reserve';
+    mockAttention = undefined;
+    render(<StallBoardTemplate />);
+
+    await userEvent.click(screen.getByLabelText('갇힘만'));
+
+    expect(mockReplace).toHaveBeenLastCalledWith(
+      '/order/stall-board?stage=reserve&stuck=1',
+      { scroll: false }
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '칩' }));
+
+    expect(mockReplace).toHaveBeenLastCalledWith(
+      '/order/stall-board?stage=reserve&state=created&stuck=1',
+      { scroll: false }
+    );
   });
 });

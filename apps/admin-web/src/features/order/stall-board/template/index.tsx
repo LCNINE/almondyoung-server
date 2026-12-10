@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
 import { useOrderProgressSummary } from '@/lib/services/orders/queries';
 import {
   useMismatchSummary,
@@ -16,10 +16,16 @@ import {
   BoardStageKey,
   cellCount,
   headerStatus,
-  initialBoardStage,
 } from '@/lib/api/domains/orders/order-progress.shape';
 import { GroupBand, BandCell } from '../components/group-band';
 import { StageOrders } from '../components/stage-orders';
+import {
+  boardParams,
+  boardStateFromParams,
+  DEFAULT_BOARD_FILTERS,
+  type BoardFilters,
+  type BoardState,
+} from '../board-url';
 import { collectCell, known } from '../collect-cell';
 import {
   PENDING_TRANSFER_READ,
@@ -35,16 +41,43 @@ import { CarrierAttentionPanel } from '@/features/order/carrier-tracking/carrier
 
 export default function StallBoardTemplate() {
   const searchParams = useSearchParams();
-  const stageParam = searchParams.get('stage');
-  const trackView = stageParam === 'track';
-  const [selected, setSelected] = useState<BoardStageKey>(() =>
-    initialBoardStage(stageParam)
+  const router = useRouter();
+  const pathname = usePathname();
+  const [board, setBoard] = useState<BoardState>(() =>
+    boardStateFromParams(searchParams)
   );
-  // 보드에 있는 채로 «출고불가» 링크(?stage=reserve)를 따라오면 URL 만 바뀌고 화면은 안 바뀐다 —
-  // 주소가 바뀔 때마다 그 단계로 간다. 칸을 직접 누른 선택은 주소가 그대로면 건드리지 않는다.
+  const selected = board.stage;
+  const trackView = selected === 'track';
+  const query = boardParams(board).toString();
+
+  // 이 화면이 쓴 주소는 한 번만 건너뛰고, 그 밖의 주소(뒤로 가기·다른 화면의 링크)는 따른다
+  const incoming = searchParams.toString();
+  const pending = useRef<string[]>([]);
+  const [seenQuery, setSeenQuery] = useState(incoming);
+  if (seenQuery !== incoming) {
+    setSeenQuery(incoming);
+    const mine = pending.current.lastIndexOf(incoming);
+    if (mine >= 0) {
+      pending.current = pending.current.slice(mine + 1);
+    } else if (incoming !== query) {
+      pending.current = [];
+      setBoard(boardStateFromParams(searchParams));
+    }
+  }
+
   useEffect(() => {
-    setSelected(initialBoardStage(stageParam));
-  }, [stageParam]);
+    if (window.location.search.slice(1) !== query) {
+      pending.current = [...pending.current, query];
+      router.replace(query ? `${pathname}?${query}` : pathname, {
+        scroll: false,
+      });
+    }
+  }, [query, pathname, router]);
+
+  const selectStage = (stage: BoardStageKey) =>
+    setBoard({ ...DEFAULT_BOARD_FILTERS, stage });
+  const changeFilters = (change: Partial<BoardFilters>) =>
+    setBoard((all) => ({ ...all, ...change }));
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 15_000);
@@ -149,7 +182,7 @@ export default function StallBoardTemplate() {
         <GroupBand
           cells={cells}
           selectedStage={selected}
-          onSelectStage={setSelected}
+          onSelectStage={selectStage}
           notes={notes}
         />
       )}
@@ -210,6 +243,8 @@ export default function StallBoardTemplate() {
             now={now}
             drafts={drafts}
             hidePanel={trackView}
+            filters={board}
+            onFilters={changeFilters}
             setDraft={(id, change) =>
               setDrafts((all) => ({
                 ...all,

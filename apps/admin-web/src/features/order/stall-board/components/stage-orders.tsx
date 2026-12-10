@@ -29,6 +29,7 @@ import { AllocationTierMenu } from '@/features/order/allocation-tier/allocation-
 import { boardTierMenu } from '@/features/order/allocation-tier/tier-menu-placement';
 import { useChangeAllocationTier } from '@/lib/services/orders/mutations';
 import { useOperatorNames } from '@/features/order/fulfillments/detail/operation-operator';
+import type { BoardFilters } from '../board-url';
 import type { CsDrafts, SetCsDraft } from '../cs/cs-drafts';
 import { emptyCsDraft } from '../cs/cs-drafts';
 import { ContactCell, CustomerCell, GoodsCell } from '../cs/cs-cells';
@@ -76,14 +77,20 @@ export function StageOrders(props: {
   drafts: CsDrafts;
   setDraft: SetCsDraft;
   hidePanel?: boolean;
+  filters: BoardFilters;
+  onFilters: (change: Partial<BoardFilters>) => void;
 }) {
-  const [state, setState] = useState('');
-  const [stuck, setStuck] = useState(false);
-  const [followUpDue, setFollowUpDue] = useState(false);
+  const { state, stuck, channel, sort } = props.filters;
+  const followUpDue = props.filters.followUp;
+  const setState = (next: string) => props.onFilters({ state: next });
+  const setStuck = (next: boolean) => props.onFilters({ stuck: next });
+  const setFollowUpDue = (next: boolean) =>
+    props.onFilters({ followUp: next });
+  const setChannel = (next: string) => props.onFilters({ channel: next });
+  const setSort = (next: 'dwell' | 'ordered') =>
+    props.onFilters({ sort: next });
   // 펼친 줄은 목록이 다시 읽혀 빠져도 닫지 않는다 — 보던 상세를 잃지 않게 마지막 값을 들고 있다
   const [opened, setOpened] = useState<ProgressItem | null>(null);
-  const [channel, setChannel] = useState('');
-  const [sort, setSort] = useState<'dwell' | 'ordered'>('dwell');
   const [tiering, setTiering] = useState<AllocationTierDialogTarget | null>(
     null
   );
@@ -237,7 +244,7 @@ export function StageOrders(props: {
             </ToolbarSelect>
             <ToolbarSelect
               value={sort}
-              onChange={(v) => setSort(v as 'dwell' | 'ordered')}
+              onChange={(v) => setSort(v === 'ordered' ? 'ordered' : 'dwell')}
             >
               <option value="dwell">체류 긴 순</option>
               <option value="ordered">주문일 최신순</option>
