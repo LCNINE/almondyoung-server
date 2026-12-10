@@ -2287,6 +2287,21 @@ export const businessLinks = pgTable(
       'business_links_target_ref_required',
       sql`${t.targetId} IS NOT NULL OR ${t.targetExternalRef} IS NOT NULL`,
     ),
+    csSalesOrderIdsOnly: check(
+      'business_links_cs_so_ids_only',
+      sql`NOT (((${t.sourceType} = 'cs_case' AND ${t.targetType} = 'sales_order') OR (${t.sourceType} = 'sales_order' AND ${t.targetType} = 'cs_case')))
+          OR (${t.sourceId} IS NOT NULL AND ${t.targetId} IS NOT NULL
+              AND ${t.sourceExternalRef} IS NULL AND ${t.targetExternalRef} IS NULL)`,
+    ),
+    uqCsSalesOrderPair: uniqueIndex('uq_business_links_cs_so_pair')
+      .on(
+        sql`CASE WHEN ${t.sourceType} = 'cs_case' THEN ${t.sourceId} ELSE ${t.targetId} END`,
+        sql`CASE WHEN ${t.sourceType} = 'sales_order' THEN ${t.sourceId} ELSE ${t.targetId} END`,
+      )
+      .where(
+        sql`(${t.sourceType} = 'cs_case' AND ${t.targetType} = 'sales_order')
+            OR (${t.sourceType} = 'sales_order' AND ${t.targetType} = 'cs_case')`,
+      ),
   }),
 );
 

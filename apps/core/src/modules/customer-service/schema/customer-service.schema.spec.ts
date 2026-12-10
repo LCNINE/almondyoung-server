@@ -4,6 +4,7 @@ import {
   csCaseComments,
   csCaseCommentAttachments,
   csCaseEvents,
+  csIntakes,
   customerServiceSchema,
 } from './customer-service.schema';
 
@@ -43,6 +44,25 @@ describe('customer-service schema', () => {
     expect(columnNames(csCaseEvents)).toEqual(expect.arrayContaining(['type', 'actor_id', 'payload', 'occurred_at']));
     expect(columnNames(csCaseCommentAttachments)).toEqual(
       expect.arrayContaining(['cs_case_id', 'comment_id', 'file_id']),
+    );
+  });
+
+  it('registers intake binding and recovery constraints', () => {
+    expect(columnNames(csIntakes)).toEqual(
+      expect.arrayContaining([
+        'id',
+        'tenant_id',
+        'idempotency_key',
+        'sales_order_id',
+        'actor_id',
+        'kind',
+        'request_hash',
+        'customer_fingerprint',
+        'status',
+      ]),
+    );
+    expect(getTableConfig(csIntakes).indexes.map((index) => index.config.name)).toEqual(
+      expect.arrayContaining(['uq_cs_intakes_tenant_key', 'uq_cs_intakes_unresolved_order_kind']),
     );
   });
 });

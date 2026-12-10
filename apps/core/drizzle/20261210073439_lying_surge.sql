@@ -1,0 +1,5 @@
+CREATE UNIQUE INDEX "uq_business_links_cs_so_pair" ON "business_links" USING btree (CASE WHEN "source_type" = 'cs_case' THEN "source_id" ELSE "target_id" END,CASE WHEN "source_type" = 'sales_order' THEN "source_id" ELSE "target_id" END) WHERE ("business_links"."source_type" = 'cs_case' AND "business_links"."target_type" = 'sales_order')
+            OR ("business_links"."source_type" = 'sales_order' AND "business_links"."target_type" = 'cs_case');--> statement-breakpoint
+ALTER TABLE "business_links" ADD CONSTRAINT "business_links_cs_so_ids_only" CHECK (NOT ((("business_links"."source_type" = 'cs_case' AND "business_links"."target_type" = 'sales_order') OR ("business_links"."source_type" = 'sales_order' AND "business_links"."target_type" = 'cs_case')))
+          OR ("business_links"."source_id" IS NOT NULL AND "business_links"."target_id" IS NOT NULL
+              AND "business_links"."source_external_ref" IS NULL AND "business_links"."target_external_ref" IS NULL));

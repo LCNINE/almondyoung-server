@@ -17,6 +17,7 @@ import {
   type CsCaseEventType,
 } from '../schema/customer-service.schema';
 import { CreateCsCaseDto } from '../dto/create-cs-case.dto';
+import { isCsOrderPairConflict } from './cs-order-link-conflict';
 
 type CsTx = TxFor<MergedSchema>;
 type BusinessLinkInsert = InferInsertModel<typeof wmsTables.businessLinks>;
@@ -228,7 +229,6 @@ export class CsCasesService {
         if (!source.id || !target.id || source.externalRef || target.externalRef) {
           throw new BadRequestError('CS case and sales order links require IDs without external references');
         }
-
         const salesOrderId = source.type === 'sales_order' ? source.id : target.id;
         const [order] = await trx
           .select({ customerId: wmsTables.salesOrders.customerId })
@@ -257,7 +257,15 @@ export class CsCasesService {
         occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : new Date(),
       };
 
-      const [businessLink] = await trx.insert(wmsTables.businessLinks).values(values).returning();
+      let businessLink: BusinessLinkRow;
+      try {
+        [businessLink] = await trx.insert(wmsTables.businessLinks).values(values).returning();
+      } catch (error) {
+        if (csOrderPair && isCsOrderPairConflict(error)) {
+          throw new ConflictError('CS case and sales order are already linked');
+        }
+        throw error;
+      }
       return this.toBusinessTimelineItem(id, businessLink);
     }, tx);
   }

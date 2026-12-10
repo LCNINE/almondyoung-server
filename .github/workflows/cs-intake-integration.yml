@@ -1,0 +1,92 @@
+name: CS intake integration
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/cs-intake-integration.yml'
+      - 'apps/core/drizzle/**'
+      - 'apps/core/src/modules/customer-service/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cs-intake-integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  committed-intake-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: cs_intake_failure_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d cs_intake_failure_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/cs_intake_failure_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Check generated pair SQL in a rolled-back transaction
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const { Client } = require('pg');
+
+          (async () => {
+            const client = new Client({ connectionString: process.env.DATABASE_URL });
+            await client.connect();
+            try {
+              await client.query('BEGIN');
+              await client.query(`CREATE TEMP TABLE business_links (
+                source_type varchar(64), target_type varchar(64),
+                source_id uuid, target_id uuid,
+                source_external_ref varchar(255), target_external_ref varchar(255)
+              )`);
+              const sql = fs.readFileSync('apps/core/drizzle/20261210073439_lying_surge.sql', 'utf8');
+              await client.query(sql.replaceAll('--> statement-breakpoint', ''));
+            } catch (error) {
+              console.error(`idx196 SQLSTATE=${error.code ?? 'unknown'} position=${error.position ?? 'unknown'}`);
+              process.exitCode = 1;
+            } finally {
+              await client.query('ROLLBACK');
+              await client.end();
+            }
+          })().catch(() => {
+            console.error('idx196 syntax probe failed before SQL diagnostics');
+            process.exitCode = 1;
+          });
+          NODE
+
+      - name: Migrate isolated Core database
+        run: npx drizzle-kit migrate --config apps/core/drizzle.config.ts
+
+      - name: Committed intake and link recovery
+        run: >-
+          npx jest --ci --runInBand --runTestsByPath
+          apps/core/src/modules/customer-service/services/cs-intakes.integration.spec.ts
+          apps/core/src/modules/customer-service/controllers/cs-intakes.controller.spec.ts
+          apps/core/src/modules/customer-service/dto/cs-intake.dto.spec.ts
+          apps/core/src/modules/customer-service/schema/customer-service.schema.spec.ts
+          apps/core/src/modules/customer-service/services/cs-cases.service.spec.ts
+          apps/core/src/modules/customer-service/controllers/cs-cases.controller.spec.ts
+          apps/core/src/modules/customer-service/services/cs-cases.business-link-guard.integration.spec.ts
