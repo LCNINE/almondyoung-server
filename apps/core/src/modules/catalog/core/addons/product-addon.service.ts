@@ -15,9 +15,9 @@ export class ProductAddonService {
     return this.reader.viewsForVersion(masterId, versionId, tx);
   }
 
-  async replace(masterId: string, versionId: string, addons: ProductAddonInput[]): Promise<ProductAddonView[]> {
-    await this.manager.replaceForDraft(masterId, versionId, addons);
+  async replace(masterId: string, versionId: string, addons: ProductAddonInput[], tx?: DbTransaction): Promise<ProductAddonView[]> {
+    await this.manager.replaceForDraft(masterId, versionId, addons, tx);
 
-    return this.reader.viewsForVersion(masterId, versionId);
+    return this.reader.viewsForVersion(masterId, versionId, tx);
   }
 }

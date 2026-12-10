@@ -603,6 +603,26 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
     expect(tx.update).not.toHaveBeenCalled();
   });
 
+  it('takes the addon advisory lock before validating when addons are present, and skips it when empty', async () => {
+    for (const addons of [[{ masterId: 'master-2', variantId: 'variant-2', label: null, sortOrder: 0 }], []]) {
+      const { service, productAddons } = makeService();
+      const order: string[] = [];
+      const version = { id: 'v-lock', masterId: 'master-1', status: 'draft', name: 'Lock', productCode: 'AY-1', bulkSessionId: null, addons };
+      const tx = { execute: jest.fn(async () => { order.push('lock'); }), update: jest.fn() };
+      jest.spyOn(service as any, 'getVersionById').mockResolvedValue(version);
+      jest.spyOn(service as any, 'getActiveVersion').mockResolvedValue(null);
+      for (const m of ['_validateVariantCodeUniqueness', 'validateProductCodeUniqueness', '_validateDigitalAssetLinks'])
+        jest.spyOn(service as any, m).mockResolvedValue(undefined);
+      productAddons.assertValid.mockImplementation(async () => {
+        order.push('validate');
+        throw new Error('stop');
+      });
+
+      await expect(service.publishVersion(version.id, 'user-1', tx as any)).rejects.toThrow('stop');
+      expect(order).toEqual(addons.length > 0 ? ['lock', 'validate'] : ['validate']);
+    }
+  });
+
   it('품번코드가 이미 있으면 발번하지 않고 그대로 둔다', async () => {
     const { service } = makeService();
     const version = {

@@ -184,7 +184,7 @@ export class UpdateProductMasterDto {
   @IsBoolean()
   isOverseas?: boolean;
 
-  @ApiProperty({ description: '추가 상품 전용 여부 (목록·검색·상세에서 숨기고 연결한 상품의 선택 옵션으로만 판다)', required: false })
+  @ApiProperty({ description: '추가 상품 전용 여부 (상품 목록·카테고리·검색에서만 숨긴다. 상세 페이지와 장바구니는 그대로 동작)', required: false })
   @IsOptional()
   @IsBoolean()
   isAddonOnly?: boolean;

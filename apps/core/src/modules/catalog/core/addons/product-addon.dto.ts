@@ -49,8 +49,9 @@ export class ProductAddonViewDto {
   @ApiProperty({ nullable: true, description: '연결 품목의 판매가. 계산 전이면 null' })
   price: number | null;
 
-  @ApiProperty({ nullable: true, description: '판매 가능 수량. 계산하지 못하면 null' })
+  @ApiProperty({ nullable: true, description: '판매 가능 수량. null 이면 항상 판매(재고 제한 없음)' })
   sellableQuantity: number | null;
 }
 
+// null sellableQuantity means always sellable (no stock limit)
 export type ProductAddonView = ProductAddonViewDto;

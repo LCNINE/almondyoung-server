@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DbService, InjectTypedDb } from '@app/db';
 import { NotFoundError } from '@app/shared';
 import {
@@ -8,10 +8,15 @@ import {
   productMasters,
   productMasterVariants,
   productMasterVersions,
+  productOptionGroupDisplays,
+  productOptionValueDisplays,
+  productOptionValues,
   productVariantPriceCache,
   productVariants,
+  variantOptionValues,
 } from '../../schema/catalog.schema';
 import { DbTransaction } from '../../catalog.types';
+import { UNBOUNDED_SELLABLE_QUANTITY } from '../../../inventory/product-sellable-quantity/services/product-sellable-quantity.calculator';
 import { ProductSellableQuantityService } from '../../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { ProductAddonView } from './product-addon.dto';
 
@@ -98,6 +103,7 @@ export class ProductAddonReader {
       tx
         .select({
           masterId: productMasterVersions.masterId,
+          versionId: productMasterVersions.id,
           variantId: productVariants.id,
           productName: productMasterVersions.name,
           variantName: productVariants.variantName,
@@ -123,7 +129,13 @@ export class ProductAddonReader {
       this.sellableQuantity.getByVariantIds(variantIds, tx),
     ]);
     const rowByVariant = new Map(rows.map((r) => [r.variantId, r]));
-    const quantityByVariant = new Map(sellable.map((s) => [s.variantId, s.sellableQuantity]));
+    const quantityByVariant = new Map(
+      sellable.map((s) => [s.variantId, s.sellableQuantity >= UNBOUNDED_SELLABLE_QUANTITY ? null : s.sellableQuantity]),
+    );
+    const optionLabels = await this.optionLabelsOf(
+      rows.filter((r) => !r.variantName?.trim()),
+      tx,
+    );
 
     return addons.map((addon) => {
       const row = rowByVariant.get(addon.variantId);
@@ -134,10 +146,52 @@ export class ProductAddonReader {
         label: addon.label,
         sortOrder: addon.sortOrder,
         productName: row?.productName ?? '',
-        optionText: row?.variantName?.trim() ?? '',
+        optionText: row?.variantName?.trim() || optionLabels.get(addon.variantId) || '',
         price: row?.price ?? null,
         sellableQuantity: quantityByVariant.get(addon.variantId) ?? null,
       };
     });
+  }
+
+  private async optionLabelsOf(
+    unnamed: { versionId: string; masterId: string; variantId: string }[],
+    tx: DbTransaction,
+  ): Promise<Map<string, string>> {
+    const labels = new Map<string, string>();
+    if (unnamed.length === 0) return labels;
+
+    const rows = await tx
+      .select({
+        variantId: variantOptionValues.variantId,
+        displayName: productOptionValueDisplays.displayName,
+      })
+      .from(variantOptionValues)
+      .innerJoin(productOptionValues, eq(productOptionValues.id, variantOptionValues.optionValueId))
+      .innerJoin(
+        productOptionValueDisplays,
+        and(
+          eq(productOptionValueDisplays.optionValueId, productOptionValues.id),
+          inArray(productOptionValueDisplays.versionId, unnamed.map((u) => u.versionId)),
+          eq(productOptionValueDisplays.locale, 'ko-KR'),
+        ),
+      )
+      .innerJoin(
+        productOptionGroupDisplays,
+        and(
+          eq(productOptionGroupDisplays.optionGroupId, productOptionValues.optionGroupId),
+          eq(productOptionGroupDisplays.versionId, productOptionValueDisplays.versionId),
+          eq(productOptionGroupDisplays.masterId, productOptionValueDisplays.masterId),
+          eq(productOptionGroupDisplays.locale, 'ko-KR'),
+        ),
+      )
+      .where(inArray(variantOptionValues.variantId, unnamed.map((u) => u.variantId)))
+      .orderBy(asc(productOptionGroupDisplays.sortOrder), asc(productOptionValueDisplays.sortOrder));
+
+    for (const row of rows) {
+      const names = labels.get(row.variantId);
+      labels.set(row.variantId, names ? `${names} / ${row.displayName}` : row.displayName);
+    }
+
+    return labels;
   }
 }

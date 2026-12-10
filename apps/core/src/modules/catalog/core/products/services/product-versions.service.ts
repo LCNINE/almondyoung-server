@@ -340,6 +340,9 @@ export class ProductVersionsService {
       // 가격 검증 및 캐시 생성은 active 상태 변경 전에 완료되어야 한다.
       await this.pricingValidator.validateCalculatedPrices(versionId, tx);
       await this.quantityDiscounts.assertCompatibleWithPrices(version.masterId, versionId, tx);
+      if ((version.addons ?? []).length > 0) {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('catalog:product-addons'))`);
+      }
       await this.productAddons.assertValid(version.masterId, version.addons, tx);
       await this.priceCacheService.cachePricesForVersion(versionId, tx);
 
