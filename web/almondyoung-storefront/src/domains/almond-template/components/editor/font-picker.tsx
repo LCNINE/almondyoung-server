@@ -155,7 +155,10 @@ export function FontPicker({
         className={`pointer-events-auto absolute inset-0 flex flex-col bg-white pr-[23px] pl-[14px] transition-transform duration-500 ease-[ease] ${inSheet ? "overflow-y-auto overscroll-contain" : ""}`}
         style={{ transform: shown ? "translateX(0)" : "translateX(-100%)" }}
       >
-        <div className="mb-[15px] flex h-[60px] shrink-0 items-center border-b border-[#e6e7ea]">
+        {/* 폰 시트는 반 화면이라 머리줄·스타일 제목·즐겨찾기 줄을 빼고 바로 글꼴 목록이 보이게 한다 */}
+        <div
+          className={`mb-[15px] h-[60px] shrink-0 items-center border-b border-[#e6e7ea] ${inSheet ? "hidden" : "flex"}`}
+        >
           <button
             type="button"
             onClick={onClose}
@@ -179,7 +182,9 @@ export function FontPicker({
             className="absolute top-1/2 right-[10px] -translate-y-1/2 text-[#70777F]"
           />
         </label>
-        <div className="mt-[15px] flex shrink-0 items-center border-b border-[#e6e7ea]">
+        <div
+          className={`mt-[15px] shrink-0 items-center border-b border-[#e6e7ea] ${inSheet ? "hidden" : "flex"}`}
+        >
           <span className="relative px-2 py-[10px] text-[14px] font-semibold text-[#20232A]">
             스타일
             <span className="absolute right-0 bottom-[-1px] left-0 h-[3px] bg-[#fede29]" />
@@ -195,7 +200,9 @@ export function FontPicker({
             <RotateCw size={15} />
           </button>
         </div>
-        <div className="flex shrink-0 flex-wrap gap-[5px] py-[15px]">
+        <div
+          className={`flex shrink-0 gap-[5px] ${inSheet ? "touch-pan-x overflow-x-auto overscroll-contain py-[10px]" : "flex-wrap py-[15px]"}`}
+        >
           {styleOptions.map((name) => {
             const on = styles.includes(name)
             return (
@@ -208,14 +215,16 @@ export function FontPicker({
                     on ? styles.filter((s) => s !== name) : [...styles, name]
                   )
                 }
-                className={`h-7 rounded-[5px] border px-[10px] text-[13px] transition-[border-color] duration-500 ${on ? "border-[#fede29] font-medium text-[#20232A]" : "border-transparent text-[#70777F]"}`}
+                className={`h-7 shrink-0 rounded-[5px] border px-[10px] text-[13px] transition-[border-color] duration-500 ${on ? "border-[#fede29] font-medium text-[#20232A]" : "border-transparent text-[#70777F]"}`}
               >
                 {name}
               </button>
             )
           })}
         </div>
-        <div className="shrink-0 border-t border-[#e6e7ea] pt-[12px] pb-[15px]">
+        <div
+          className={`shrink-0 border-t border-[#e6e7ea] pt-[12px] pb-[15px] ${inSheet ? "hidden" : ""}`}
+        >
           <Toggle
             label="즐겨찾기 폰트만 보기"
             checked={favoritesOnly}

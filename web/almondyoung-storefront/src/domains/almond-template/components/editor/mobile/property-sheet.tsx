@@ -97,13 +97,14 @@ export function PropertySheet({ editor }: { editor: AlmondEditor }) {
         <TextForm key={selected.id} editor={editor} />
       )}
       {selected && propSheet === "font" && (
-        // 폰트 고르기를 펼친 동안만 화면의 70% 까지 쓰고 위 헤더·아래 줄·시트 제목 줄(합 184px)은 남긴다
+        // 폰트 고르기를 펼쳐도 고른 글자가 위에 보이게 화면의 절반까지만 쓴다
         <div
-          className={`relative ${fontTall ? "h-[min(calc(70dvh-60px),calc(100dvh-184px))]" : ""}`}
+          className={`relative ${fontTall ? "h-[min(calc(50dvh-60px),calc(100dvh-184px))]" : ""}`}
         >
           <div data-tool-panel className="h-full overflow-y-auto p-4">
             <FontSelect
               bare
+              autoOpen
               onOpenChange={setFontOpen}
               target={{
                 layers: [selected],

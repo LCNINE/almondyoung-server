@@ -117,10 +117,12 @@ function Field({
 export function FontSelect({
   target,
   bare = false,
+  autoOpen = false,
   onOpenChange,
 }: {
   target: StyleTarget
   bare?: boolean
+  autoOpen?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
   const { layers, apply, everywhere, disabled } = target
@@ -134,6 +136,10 @@ export function FontSelect({
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const current = options.find((font) => font.value === value)
+
+  useEffect(() => {
+    if (autoOpen) setOpen(true)
+  }, [])
 
   useEffect(() => {
     onOpenChange?.(open)
