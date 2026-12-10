@@ -348,6 +348,53 @@ describe('Medusa order collection (source + translator)', () => {
     expect(item).not.toHaveProperty('addonOfKey');
   });
 
+  it('drops shape-valid but contract-invalid uuids in addon_group and addon_of', async () => {
+    const provider = makeProvider({
+      listOrders: jest.fn().mockResolvedValue([
+        {
+          id: 'order_almond_1',
+          payment_status: 'authorized',
+          customer_id: 'cus_1',
+          currency_code: 'KRW',
+          total: 10000,
+          subtotal: 10000,
+          shipping_total: 0,
+          discount_total: 0,
+          created_at: '2026-06-24T01:00:00.000Z',
+          updated_at: '2026-06-24T01:05:00.000Z',
+          items: [
+            {
+              id: 'item_almond',
+              title: 'Business card',
+              quantity: 1,
+              unit_price: 10000,
+              variant_id: 'v_card',
+              metadata: { addon_group: '12345678-1234-1234-1234-123456789abc', addon_of: '12345678-1234-1234-1234-123456789abc' },
+              variant: {
+                metadata: { pimVariantId: 'pv_card' },
+                product: { metadata: { pimMasterId: 'm1', pimVersionId: 'ver1' } },
+              },
+            },
+          ],
+          shipping_address: {
+            first_name: 'Jane',
+            last_name: 'Kim',
+            phone: '010',
+            postal_code: '12345',
+            address_1: 'Seoul',
+            address_2: '',
+          },
+        },
+      ]),
+    } as any);
+
+    const result = await provider.fetchOrders(null);
+    const item = result.orders[0].createPayload.items[0];
+
+    expect(item).not.toHaveProperty('addonGroupKey');
+    expect(item).not.toHaveProperty('addonOfKey');
+  });
+
   it('carries line metadata.print_file_id into the OrderCreated line', async () => {
     const provider = makeProvider({
       listOrders: jest.fn().mockResolvedValue([

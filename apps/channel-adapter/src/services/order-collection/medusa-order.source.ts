@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { Injectable, Logger } from '@nestjs/common';
 import type { OrderModifiedCancelRequest, SalesChannel, ShippingAddress } from '@packages/event-contracts/streams';
 import { MedusaClient, MedusaOrder } from '../../adapters/medusa/medusa.client';
@@ -12,7 +13,7 @@ import {
 import { medusaReturnObservations } from './medusa-return-observations';
 import { buildDeliveryNote, readEntrancePassword } from './shipping-memo-label';
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_SCHEMA = z.string().uuid();
 
 type MedusaLineItem = NonNullable<MedusaOrder['items']>[number];
 
@@ -155,7 +156,7 @@ export class MedusaOrderSource implements ReplayableChannelOrderSource {
   private uuidMetadata(value: unknown): string | undefined {
     const raw = this.stringMetadata(value);
 
-    return raw && UUID_PATTERN.test(raw) ? raw : undefined;
+    return raw && UUID_SCHEMA.safeParse(raw).success ? raw : undefined;
   }
 
   /**
