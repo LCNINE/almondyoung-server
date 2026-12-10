@@ -239,17 +239,11 @@ describe('정체 보드 템플릿', () => {
     );
   });
 
-  it('칩과 갇힘만을 바꾸면 그 주소로 replace 한다', async () => {
+  it('칩을 고르면 지금 주소에 더해 replace 한다', async () => {
     mockStage = 'reserve';
+    mockQuery = 'stuck=1';
     mockAttention = undefined;
     render(<StallBoardTemplate />);
-
-    await userEvent.click(screen.getByLabelText('갇힘만'));
-
-    expect(mockReplace).toHaveBeenLastCalledWith(
-      '/order/stall-board?stage=reserve&stuck=1',
-      { scroll: false }
-    );
 
     await userEvent.click(screen.getByRole('button', { name: '칩' }));
 
@@ -259,29 +253,42 @@ describe('정체 보드 템플릿', () => {
     );
   });
 
-  it('바꿨다 곧바로 되돌려도 늦게 오는 주소에 끌려가지 않는다', async () => {
+  it('갇힘만을 켜고 끄면 각각 그 주소로 replace 한다', async () => {
     mockStage = 'reserve';
     mockAttention = undefined;
     const view = render(<StallBoardTemplate />);
 
     await userEvent.click(screen.getByLabelText('갇힘만'));
-    await userEvent.click(screen.getByLabelText('갇힘만'));
 
-    expect(mockReplace).toHaveBeenCalledTimes(2);
     expect(mockReplace).toHaveBeenLastCalledWith(
-      '/order/stall-board?stage=reserve',
+      '/order/stall-board?stage=reserve&stuck=1',
       { scroll: false }
     );
 
     mockQuery = 'stuck=1';
     view.rerender(<StallBoardTemplate />);
+    await userEvent.click(screen.getByLabelText('갇힘만'));
 
-    expect(screen.getByLabelText<HTMLInputElement>('갇힘만').checked).toBe(
-      false
+    expect(mockReplace).toHaveBeenLastCalledWith(
+      '/order/stall-board?stage=reserve',
+      { scroll: false }
     );
   });
 
-  it('지금 단계를 다시 골라도 거르기를 지우지 않는다', async () => {
+  it('기본 단계의 거르기를 모두 끄면 주소에 물음표가 남지 않는다', async () => {
+    mockStage = null;
+    mockQuery = 'stuck=1';
+    mockAttention = undefined;
+    render(<StallBoardTemplate />);
+
+    await userEvent.click(screen.getByLabelText('갇힘만'));
+
+    expect(mockReplace).toHaveBeenLastCalledWith('/order/stall-board', {
+      scroll: false,
+    });
+  });
+
+  it('지금 단계를 다시 골라도 replace 하지 않는다', async () => {
     mockStage = 'reserve';
     mockQuery = 'stuck=1';
     mockAttention = undefined;
@@ -289,19 +296,17 @@ describe('정체 보드 템플릿', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '단계' }));
 
-    expect(screen.getByLabelText<HTMLInputElement>('갇힘만').checked).toBe(
-      true
-    );
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
-  it('내 쓰기가 반영된 뒤 뒤로 가기로 오는 주소는 따른다', async () => {
+  it('주소가 바뀌어 다시 그려지면 그 주소의 상태가 보인다', () => {
     mockStage = 'reserve';
     mockAttention = undefined;
     const view = render(<StallBoardTemplate />);
 
-    await userEvent.click(screen.getByLabelText('갇힘만'));
-    await userEvent.click(screen.getByLabelText('갇힘만'));
-    view.rerender(<StallBoardTemplate />);
+    expect(screen.getByLabelText<HTMLInputElement>('갇힘만').checked).toBe(
+      false
+    );
 
     mockQuery = 'stuck=1';
     view.rerender(<StallBoardTemplate />);

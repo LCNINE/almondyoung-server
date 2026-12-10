@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useOrderProgressSummary } from '@/lib/services/orders/queries';
 import {
   useMismatchSummary,
@@ -43,48 +43,27 @@ export default function StallBoardTemplate() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const [board, setBoard] = useState<BoardState>(() =>
-    boardStateFromParams(searchParams)
+  const query = searchParams.toString();
+  const board = useMemo(
+    () => boardStateFromParams(new URLSearchParams(query)),
+    [query]
   );
   const selected = board.stage;
   const trackView = selected === 'track';
-  const query = boardParams(board).toString();
 
-  // 이 화면이 쓴 주소는 한 번만 건너뛰고, 그 밖의 주소(뒤로 가기·다른 화면의 링크)는 따른다
-  const incoming = searchParams.toString();
-  const pending = useRef<string[]>([]);
-  const lastWritten = useRef(query);
-  const [seenQuery, setSeenQuery] = useState(incoming);
-  if (incoming === lastWritten.current && pending.current.length > 0) {
-    pending.current = [];
-  }
-  if (seenQuery !== incoming) {
-    setSeenQuery(incoming);
-    const mine = pending.current.lastIndexOf(incoming);
-    if (mine >= 0) {
-      pending.current = pending.current.slice(mine + 1);
-    } else if (incoming !== query) {
-      pending.current = [];
-      setBoard(boardStateFromParams(searchParams));
+  const go = (next: BoardState) => {
+    const nextQuery = boardParams(next).toString();
+    router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, {
+      scroll: false,
+    });
+  };
+  const selectStage = (stage: BoardStageKey) => {
+    if (stage !== board.stage) {
+      go({ ...DEFAULT_BOARD_FILTERS, stage });
     }
-  }
-
-  useEffect(() => {
-    if (lastWritten.current !== query) {
-      lastWritten.current = query;
-      pending.current = [...pending.current, query];
-      router.replace(query ? `${pathname}?${query}` : pathname, {
-        scroll: false,
-      });
-    }
-  }, [query, pathname, router]);
-
-  const selectStage = (stage: BoardStageKey) =>
-    setBoard((all) =>
-      all.stage === stage ? all : { ...DEFAULT_BOARD_FILTERS, stage }
-    );
+  };
   const changeFilters = (change: Partial<BoardFilters>) =>
-    setBoard((all) => ({ ...all, ...change }));
+    go({ ...board, ...change });
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 15_000);
