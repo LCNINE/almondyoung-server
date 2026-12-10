@@ -55,6 +55,9 @@ export default function StallBoardTemplate() {
   const pending = useRef<string[]>([]);
   const lastWritten = useRef(query);
   const [seenQuery, setSeenQuery] = useState(incoming);
+  if (incoming === lastWritten.current && pending.current.length > 0) {
+    pending.current = [];
+  }
   if (seenQuery !== incoming) {
     setSeenQuery(incoming);
     const mine = pending.current.lastIndexOf(incoming);

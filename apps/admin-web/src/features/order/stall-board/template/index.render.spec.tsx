@@ -293,4 +293,21 @@ describe('정체 보드 템플릿', () => {
       true
     );
   });
+
+  it('내 쓰기가 반영된 뒤 뒤로 가기로 오는 주소는 따른다', async () => {
+    mockStage = 'reserve';
+    mockAttention = undefined;
+    const view = render(<StallBoardTemplate />);
+
+    await userEvent.click(screen.getByLabelText('갇힘만'));
+    await userEvent.click(screen.getByLabelText('갇힘만'));
+    view.rerender(<StallBoardTemplate />);
+
+    mockQuery = 'stuck=1';
+    view.rerender(<StallBoardTemplate />);
+
+    expect(screen.getByLabelText<HTMLInputElement>('갇힘만').checked).toBe(
+      true
+    );
+  });
 });
