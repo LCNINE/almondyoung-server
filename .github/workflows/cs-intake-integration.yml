@@ -53,3 +53,7 @@ jobs:
         run: >-
           npx jest --ci --runInBand --runTestsByPath
           apps/core/src/modules/customer-service/services/cs-intakes.integration.spec.ts
+          apps/core/src/modules/customer-service/controllers/cs-intakes.controller.spec.ts
+          apps/core/src/modules/customer-service/dto/cs-intake.dto.spec.ts
+          apps/core/src/modules/customer-service/schema/customer-service.schema.spec.ts
+          apps/core/src/modules/customer-service/services/cs-cases.service.spec.ts

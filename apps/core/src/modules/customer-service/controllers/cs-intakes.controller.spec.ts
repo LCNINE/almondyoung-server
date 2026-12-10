@@ -19,6 +19,6 @@ describe('CS 접수 경로', () => {
       routes.add(`${RequestMethod[method]} ${path}`);
     }
 
-    expect(routes).toEqual(new Set(['POST ', 'POST resume', 'POST recent', 'POST outcome']));
+    expect(routes).toEqual(new Set(['POST /', 'POST resume', 'POST recent', 'POST outcome']));
   });
 });
