@@ -51,8 +51,22 @@ function thumbnail(item: OrderSummaryItem) {
   )
 }
 
+function addonVariantIdsOf(
+  item: OrderSummaryItem,
+  items: OrderSummaryItem[]
+): string[] {
+  if (!item.addonGroup) return []
+
+  return items.flatMap((other) =>
+    other.addonOf === item.addonGroup && other.variantId
+      ? [other.variantId]
+      : []
+  )
+}
+
 function StatusCard({
   group,
+  orderItems,
   paymentStatusLabel,
   collapsible,
   hideDigitalDownload,
@@ -62,6 +76,7 @@ function StatusCard({
   children,
 }: {
   group: OrderStatusGroup
+  orderItems: OrderSummaryItem[]
   paymentStatusLabel?: string
   collapsible?: boolean
   hideDigitalDownload?: boolean
@@ -180,11 +195,12 @@ function StatusCard({
                         </CustomButton>
                       </LocalizedClientLink>
                     )
-                  ) : item.variantId ? (
+                  ) : item.variantId && !item.addonOf ? (
                     <OrderItemCartButton
                       variantId={item.variantId}
                       title={item.title}
                       thumbnail={item.thumbnail}
+                      addonVariantIds={addonVariantIdsOf(item, orderItems)}
                     />
                   ) : null}
                 </div>
@@ -272,6 +288,7 @@ export default function OrderStatusCards({
         <StatusCard
           key={group.key}
           group={group}
+          orderItems={items}
           paymentStatusLabel={paymentStatusLabel}
           collapsible={collapsible}
           hideDigitalDownload={hideDigitalDownload}
