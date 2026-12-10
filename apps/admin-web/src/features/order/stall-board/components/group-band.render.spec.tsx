@@ -143,4 +143,18 @@ describe('묶음 카드', () => {
     expect(screen.getByTestId('total-order').textContent).toBe('—');
     expect(screen.getByRole('button', { name: '접수 —' })).toBeTruthy();
   });
+
+  it('CS 단계 칸이 없으면 카드와 단계 버튼 모두 대시다', () => {
+    render(
+      <GroupBand
+        cells={[]}
+        selectedStage="cancel_request"
+        onSelectStage={() => {}}
+      />
+    );
+
+    expect(screen.getByTestId('total-cs').textContent).toBe('—');
+    expect(screen.getByRole('button', { name: '취소 요청 —' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '반품·교환 —' })).toBeTruthy();
+  });
 });

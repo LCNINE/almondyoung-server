@@ -87,11 +87,7 @@ export function GroupBand(props: {
             const note = props.notes?.[key];
             const label = [
               stageName(key),
-              hidden
-                ? null
-                : cell && cell.open === null
-                  ? '—'
-                  : fmt(cell?.open ?? 0),
+              hidden ? null : cell?.open == null ? '—' : fmt(cell.open),
               note,
             ]
               .filter(Boolean)

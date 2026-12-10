@@ -95,7 +95,7 @@ export default function StallBoardTemplate() {
   const collect = collectCell(known(quarantine), known(mismatch));
   const cells: BandCell[] = [
     { ...collect.cell, hiddenReason: collectHidden },
-    ...BOARD_STAGES.slice(1, 9).map((b) => {
+    ...BOARD_STAGES.slice(1, 12).map((b) => {
       const s = stages.find((x) => x.stage === b.key);
       return {
         key: b.key,
@@ -106,7 +106,7 @@ export default function StallBoardTemplate() {
       };
     }),
     ...stages
-      .filter((s) => !BOARD_STAGES.slice(0, 9).some((b) => b.key === s.stage))
+      .filter((s) => !BOARD_STAGES.slice(0, 12).some((b) => b.key === s.stage))
       .map((s) => ({
         key: s.stage as BoardStageKey,
         open: s.open,

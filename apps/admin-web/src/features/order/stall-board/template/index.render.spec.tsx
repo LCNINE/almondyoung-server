@@ -40,8 +40,16 @@ jest.mock('@/lib/services/wallet/queries', () => ({
   usePendingRefunds: () => ({ data: undefined }),
 }));
 jest.mock('../components/group-band', () => ({
-  GroupBand: (p: { selectedStage: string }) => (
-    <div data-testid="group-band">{p.selectedStage}</div>
+  GroupBand: (p: {
+    selectedStage: string;
+    cells: { key: string; open: number | null }[];
+  }) => (
+    <div data-testid="group-band">
+      {p.selectedStage}
+      <span data-testid="cs-open">
+        {String(p.cells.find((c) => c.key === 'cancel_request')?.open)}
+      </span>
+    </div>
   ),
 }));
 jest.mock('../components/stage-orders', () => {
@@ -174,7 +182,15 @@ describe('정체 보드 템플릿', () => {
     mockAttention = undefined;
     render(<StallBoardTemplate />);
 
-    expect(screen.getByTestId('group-band').textContent).toBe('reserve');
+    expect(screen.getByTestId('group-band').textContent).toContain('reserve');
     expect(screen.queryByText('4-2 발송 확인')).toBeNull();
+  });
+
+  it('요약을 읽기 전에는 CS 단계 칸도 건수를 모른다', () => {
+    mockStage = 'cancel_request';
+    mockAttention = undefined;
+    render(<StallBoardTemplate />);
+
+    expect(screen.getByTestId('cs-open').textContent).toBe('null');
   });
 });
