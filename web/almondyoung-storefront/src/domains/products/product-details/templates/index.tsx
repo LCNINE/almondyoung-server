@@ -191,7 +191,7 @@ export async function ProductTemplate({
 
                 <ProductInfoAccordion
                   productMetadata={product.metadata}
-                  isPrintProduct={!!printProduct}
+                  isPrintProduct={!!printProduct || templates === null}
                   printKind={printProduct?.kind}
                 />
               </SectionTabPanel>

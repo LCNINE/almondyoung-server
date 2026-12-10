@@ -60,7 +60,9 @@ export function cartProductionDays(
     })
 
   if (days.length === 0) return undefined
+
   const known = days.filter((range) => range !== undefined)
+
   if (known.length !== days.length) return undefined
 
   return [
