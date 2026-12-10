@@ -33,7 +33,7 @@ export default function AddonSelect({
             choice.variant
           )?.calculated_price_number
           const checked = selectedIds.includes(choice.variantId)
-          const rowDisabled = !!disabled || choice.soldOut
+          const rowDisabled = !!disabled || choice.soldOut || choice.membersOnly
 
           return (
             <li
@@ -59,9 +59,11 @@ export default function AddonSelect({
                 <span className="shrink-0 font-medium">
                   {choice.soldOut
                     ? t("soldOut")
-                    : amount != null
-                      ? t("price", { amount: amount.toLocaleString() })
-                      : null}
+                    : choice.membersOnly
+                      ? t("membersOnly")
+                      : amount != null
+                        ? t("price", { amount: amount.toLocaleString() })
+                        : null}
                 </span>
               </label>
             </li>

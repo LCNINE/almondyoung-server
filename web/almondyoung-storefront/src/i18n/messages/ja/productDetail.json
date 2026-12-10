@@ -482,6 +482,7 @@
     "title": "追加オプション",
     "badge": "追加オプション",
     "soldOut": "売り切れ",
+    "membersOnly": "メンバー限定",
     "price": "{amount}ウォン"
   }
 }

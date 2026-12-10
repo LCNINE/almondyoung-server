@@ -12,12 +12,14 @@ const choice = (
   variantId: string,
   label: string,
   amount: number,
-  soldOut = false
+  soldOut = false,
+  membersOnly = false
 ) =>
   ({
     variantId,
     label,
     soldOut,
+    membersOnly,
     variant: {
       id: variantId,
       calculated_price: {
@@ -89,6 +91,14 @@ describe("AddonSelect", () => {
     expect(container.textContent).toContain("품절")
     expect(container.textContent).not.toContain("2,000원")
     expect(boxes()[1].disabled).toBe(true)
+  })
+
+  it("marks a members-only choice for a non-member and disables it", () => {
+    render({ choices: [choice("a3", "멤버십 리필", 4000, false, true)] })
+
+    expect(container.textContent).toContain("멤버십 전용")
+    expect(container.textContent).not.toContain("4,000원")
+    expect(boxes()[0].disabled).toBe(true)
   })
 
   it("reports checking and unchecking", () => {

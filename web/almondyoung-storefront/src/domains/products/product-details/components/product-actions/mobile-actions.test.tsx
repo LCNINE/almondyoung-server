@@ -176,6 +176,7 @@ const addonChoices = [
     variantId: "a1",
     label: "보관 케이스",
     soldOut: false,
+    membersOnly: false,
     variant: {
       id: "a1",
       calculated_price: {
@@ -189,6 +190,7 @@ const addonChoices = [
     variantId: "a2",
     label: "리필 팁",
     soldOut: true,
+    membersOnly: false,
     variant: {
       id: "a2",
       calculated_price: {

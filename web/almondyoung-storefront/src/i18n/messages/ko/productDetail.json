@@ -482,6 +482,7 @@
     "title": "선택 옵션",
     "badge": "선택 옵션",
     "soldOut": "품절",
+    "membersOnly": "멤버십 전용",
     "price": "{amount}원"
   }
 }

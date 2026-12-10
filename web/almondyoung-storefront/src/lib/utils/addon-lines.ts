@@ -1,6 +1,7 @@
 import type { HttpTypes } from "@medusajs/types"
 
 import { isVariantSoldOut } from "./cart-availability"
+import { getRequiresMembershipToPurchase } from "./product-card"
 
 export type AddonLink = {
   masterId: string
@@ -14,6 +15,7 @@ export type AddonChoice = {
   label: string
   variant: HttpTypes.StoreProductVariant
   soldOut: boolean
+  membersOnly: boolean
 }
 
 type LineMetadata = Record<string, unknown> | null | undefined
@@ -50,7 +52,8 @@ export function readAddonLinks(metadata: unknown): AddonLink[] {
 
 export function resolveAddonChoices(
   links: AddonLink[],
-  products: HttpTypes.StoreProduct[]
+  products: HttpTypes.StoreProduct[],
+  isMember: boolean
 ): AddonChoice[] {
   const choices: AddonChoice[] = []
 
@@ -66,6 +69,7 @@ export function resolveAddonChoices(
       label: link.label || `${product.title} / ${variant.title}`,
       variant,
       soldOut: isVariantSoldOut(variant),
+      membersOnly: !isMember && getRequiresMembershipToPurchase(product),
     })
   }
 

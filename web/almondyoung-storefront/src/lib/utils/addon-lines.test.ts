@@ -13,8 +13,10 @@ import {
 const product = (
   handle: string,
   title: string,
-  variants: Array<Record<string, unknown>>
-) => ({ handle, title, variants }) as unknown as HttpTypes.StoreProduct
+  variants: Array<Record<string, unknown>>,
+  metadata: Record<string, unknown> = {}
+) =>
+  ({ handle, title, variants, metadata }) as unknown as HttpTypes.StoreProduct
 
 describe("readAddonLinks", () => {
   it("drops malformed entries and sorts by sortOrder", () => {
@@ -68,7 +70,8 @@ describe("resolveAddonChoices", () => {
         { masterId: "m1", variantId: "pX", label: "a", sortOrder: 1 },
         { masterId: "m2", variantId: "p1", label: "b", sortOrder: 2 },
       ],
-      products
+      products,
+      false
     )
 
     expect(choices).toHaveLength(1)
@@ -92,11 +95,40 @@ describe("resolveAddonChoices", () => {
     ]
     const [choice] = resolveAddonChoices(
       [{ masterId: "m1", variantId: "p1", label: "표시명", sortOrder: 0 }],
-      products
+      products,
+      false
     )
 
     expect(choice.label).toBe("표시명")
     expect(choice.soldOut).toBe(true)
+  })
+
+  it("flags members-only purchase products for non-members only", () => {
+    const products = [
+      product(
+        "m1",
+        "상품",
+        [
+          {
+            id: "mv1",
+            title: "옵션",
+            metadata: { pimVariantId: "p1" },
+            manage_inventory: false,
+          },
+        ],
+        { pimPurchaseConstraint: { requiresMembership: true } }
+      ),
+    ]
+    const links = [
+      { masterId: "m1", variantId: "p1", label: null, sortOrder: 0 },
+    ]
+
+    expect(resolveAddonChoices(links, products, false)[0].membersOnly).toBe(
+      true
+    )
+    expect(resolveAddonChoices(links, products, true)[0].membersOnly).toBe(
+      false
+    )
   })
 })
 

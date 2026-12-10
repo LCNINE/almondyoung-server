@@ -482,6 +482,7 @@
     "title": "Add-ons",
     "badge": "Add-on",
     "soldOut": "Sold out",
+    "membersOnly": "Members only",
     "price": "{amount} KRW"
   }
 }
