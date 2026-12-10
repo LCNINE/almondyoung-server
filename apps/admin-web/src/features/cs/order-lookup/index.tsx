@@ -184,7 +184,7 @@ const ORDER_DATE_TIME_FORMAT = new Intl.DateTimeFormat('ko-KR', {
   timeStyle: 'short',
 });
 
-function formatOrderDateTime(value?: string | null): string {
+function formatOrderDateTime(value?: string | Date | null): string {
   if (!value) return '-';
 
   const date = new Date(value);
