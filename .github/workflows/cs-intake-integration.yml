@@ -46,6 +46,37 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Check generated pair SQL in a rolled-back transaction
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const { Client } = require('pg');
+
+          (async () => {
+            const client = new Client({ connectionString: process.env.DATABASE_URL });
+            await client.connect();
+            try {
+              await client.query('BEGIN');
+              await client.query(`CREATE TEMP TABLE business_links (
+                source_type varchar(64), target_type varchar(64),
+                source_id uuid, target_id uuid,
+                source_external_ref varchar(255), target_external_ref varchar(255)
+              )`);
+              const sql = fs.readFileSync('apps/core/drizzle/20261210073439_lying_surge.sql', 'utf8');
+              await client.query(sql.replaceAll('--> statement-breakpoint', ''));
+            } catch (error) {
+              console.error(`idx196 SQLSTATE=${error.code ?? 'unknown'} position=${error.position ?? 'unknown'}`);
+              process.exitCode = 1;
+            } finally {
+              await client.query('ROLLBACK');
+              await client.end();
+            }
+          })().catch(() => {
+            console.error('idx196 syntax probe failed before SQL diagnostics');
+            process.exitCode = 1;
+          });
+          NODE
+
       - name: Migrate isolated Core database
         run: npx drizzle-kit migrate --config apps/core/drizzle.config.ts
 
