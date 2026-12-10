@@ -11,7 +11,7 @@ import { OptionReadLoader } from '../../../core/products/loaders/option-read.loa
 import { PricingService } from '../../../core/pricing/pricing.service';
 import { ProductPurchaseConstraintsService } from '../../../core/products/services/product-purchase-constraints.service';
 import { QuantityDiscountManager, type QuantityDiscountInput } from '../../../core/pricing/quantity-discount.manager';
-import { ProductAddonManager } from '../../../core/addons/product-addon.manager';
+import { lockProductAddonLinks, ProductAddonManager } from '../../../core/addons/product-addon.manager';
 import { UpdateProductVariantDto } from '../../../core/products/dto';
 import { UpsertPurchaseConstraintDto } from '../../../core/products/dto/purchase-constraints';
 import { type ModifyOptionDisplayDto } from '../../../catalog.types';
@@ -92,6 +92,9 @@ export class BulkDraftApplier {
    * master 자체가 없어 "변경분이 비었다"가 성립하지 않으므로 항상 non-null 이다.
    */
   async apply(input: DraftInput, tx: DbTransaction): Promise<{ draftVersionId: string | null; masterId: string }> {
+    // 가격·수량할인 저장이 상품을 잠그기 전에 선택 옵션 잠금을 먼저 잡는다
+    await lockProductAddonLinks(tx);
+
     if (input.kind === 'update') {
       return this.applyUpdate(input, tx);
     }

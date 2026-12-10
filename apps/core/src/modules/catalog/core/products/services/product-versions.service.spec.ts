@@ -628,7 +628,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       );
     productAddons.remapLinkedVariants.mockResolvedValue(['master-a']);
     const activeOfA = { id: 'a-active', masterId: 'master-a' };
-    const getActive = jest.spyOn(service, 'getActiveVersion').mockResolvedValue(activeOfA as any);
+    const getActive = jest.spyOn(service, 'findActiveVersion').mockResolvedValue(activeOfA as any);
     const emit = jest.spyOn(service as any, '_emitActiveVersionChangedEvent').mockResolvedValue(undefined);
 
     await (service as any)._remapAddonLinksAfterPublish('master-b', 'b-new', 'b-prev', tx);
@@ -637,6 +637,29 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
     expect(getActive).toHaveBeenCalledWith('master-a', tx);
     expect(emit).toHaveBeenCalledTimes(1);
     expect(emit).toHaveBeenCalledWith(activeOfA, null, 'published', tx);
+  });
+
+  it('does not republish a linking product that lost its active version meanwhile', async () => {
+    const { service, productAddons } = makeService();
+    const tx = {};
+    jest
+      .spyOn(service as any, '_getVersionVariantsWithOptionValues')
+      .mockImplementation(async (versionId: unknown) =>
+        versionId === 'b-prev'
+          ? [{ variantId: 'old-red', optionValueIds: ['red'] }]
+          : [{ variantId: 'new-red', optionValueIds: ['red'] }],
+      );
+    productAddons.remapLinkedVariants.mockResolvedValue(['master-a', 'master-c']);
+    const activeOfC = { id: 'c-active', masterId: 'master-c' };
+    jest
+      .spyOn(service, 'findActiveVersion')
+      .mockImplementation(async (masterId: string) => (masterId === 'master-c' ? (activeOfC as any) : null));
+    const emit = jest.spyOn(service as any, '_emitActiveVersionChangedEvent').mockResolvedValue(undefined);
+
+    await expect((service as any)._remapAddonLinksAfterPublish('master-b', 'b-new', 'b-prev', tx)).resolves.toBeUndefined();
+
+    expect(emit).toHaveBeenCalledTimes(1);
+    expect(emit).toHaveBeenCalledWith(activeOfC, null, 'published', tx);
   });
 
   it('skips addon link remapping when the product was never published before', async () => {

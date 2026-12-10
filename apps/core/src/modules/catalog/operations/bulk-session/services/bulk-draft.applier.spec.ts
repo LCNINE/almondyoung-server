@@ -80,6 +80,10 @@ function makeApplier(overrides: Overrides = {}) {
   // 필요한 케이스만 이 select 를 갈아끼운다(아래 "옵션 없는 상품" 케이스가 세운 선례와
   // 같은 깊이).
   const trx = {
+    execute: () => {
+      calls.order.push('addonLock');
+      return Promise.resolve([]);
+    },
     update: () => ({
       set: (values: { bulkSessionId: string | null }) => ({
         where: () => {
@@ -603,7 +607,7 @@ describe('BulkDraftApplier — 수량할인', () => {
       trx as never,
     );
 
-    expect(calls.order).toEqual(['delete table', 'prices', 'save table']);
+    expect(calls.order).toEqual(['addonLock', 'delete table', 'prices', 'save table']);
     expect(calls.quantityDiscountSaved).toEqual([
       {
         enabled: true,
@@ -620,7 +624,7 @@ describe('BulkDraftApplier — 수량할인', () => {
 
     await applier.apply(updateInput({ quantityDiscount: '' }), trx as never);
 
-    expect(calls.order).toEqual(['delete table']);
+    expect(calls.order).toEqual(['addonLock', 'delete table']);
   });
 
   it('수량할인을 안 건드린 수정 행은 표에 손대지 않는다', async () => {
@@ -628,7 +632,7 @@ describe('BulkDraftApplier — 수량할인', () => {
 
     await applier.apply(updateInput({ 'product.basePrice': '12000' }), trx as never);
 
-    expect(calls.order).toEqual(['prices']);
+    expect(calls.order).toEqual(['addonLock', 'prices']);
   });
 
   it('이 버전에 없는 조합의 예외는 조용히 버리지 않고 행을 실패시킨다', async () => {
@@ -637,7 +641,7 @@ describe('BulkDraftApplier — 수량할인', () => {
     await expect(
       applier.apply(updateInput({ quantityDiscount: 'Y|||3:5:10|ov-gone=' }), trx as never),
     ).rejects.toThrow('수량할인의 조합이 이 상품에 없습니다: ov-gone');
-    expect(calls.order).toEqual(['delete table']);
+    expect(calls.order).toEqual(['addonLock', 'delete table']);
   });
 
   it('신규 행은 가격 뒤에 표를 저장하고 작업자가 지은 조합 키를 옵션값 id 조합으로 바꾼다', async () => {
@@ -663,7 +667,7 @@ describe('BulkDraftApplier — 수량할인', () => {
       trx as never,
     );
 
-    expect(calls.order).toEqual(['prices', 'save table']);
+    expect(calls.order).toEqual(['addonLock', 'prices', 'save table']);
     expect(calls.quantityDiscountSaved[0]).toMatchObject({
       variantOverrides: [{ combination: 'ov-red-id', tiers: [tier(4, 6, 7)] }],
     });
@@ -733,6 +737,20 @@ describe('BulkDraftApplier — 선택 옵션', () => {
     );
 
     expect(created.calls.addonsReplaced).toEqual([[MASTER_ID, VERSION_ID, links, created.trx]]);
+  });
+
+  it('takes the addon link lock before saving prices locks the product', async () => {
+    const { applier, calls, trx } = makeApplier();
+
+    await applier.apply(
+      updateInput(
+        { 'product.basePrice': '12000', addons: 'RIBBON=ov-red=' },
+        { payload: { fields: { 'product.basePrice': '12000', addons: 'RIBBON=ov-red=' }, addons: links } },
+      ),
+      trx as never,
+    );
+
+    expect(calls.order).toEqual(['addonLock', 'prices', 'addons']);
   });
 
   it('clears links when the rows say 없음', async () => {

@@ -136,6 +136,15 @@ export class ProductVersionsService {
   }
 
   async getActiveVersion(masterId: string, tx?: DbTransaction): Promise<ProductMasterVersion> {
+    const active = await this.findActiveVersion(masterId, tx);
+    if (!active) {
+      throw new NotFoundException(`No active version found for master ${masterId}`);
+    }
+
+    return active;
+  }
+
+  async findActiveVersion(masterId: string, tx?: DbTransaction): Promise<ProductMasterVersion | null> {
     return this.db.run(async (tx) => {
       const result = await tx
         .select()
@@ -150,11 +159,7 @@ export class ProductVersionsService {
         )
         .limit(1);
 
-      if (result.length === 0) {
-        throw new NotFoundException(`No active version found for master ${masterId}`);
-      }
-
-      return result[0].product_master_versions;
+      return result[0]?.product_master_versions ?? null;
     }, tx);
   }
 
@@ -529,7 +534,11 @@ export class ProductVersionsService {
     const republish = await this.productAddons.remapLinkedVariants(masterId, renames, tx);
 
     for (const linkingMasterId of republish) {
-      await this._emitActiveVersionChangedEvent(await this.getActiveVersion(linkingMasterId, tx), null, 'published', tx);
+      // 연결을 옮기는 사이 판매중지된 상품은 다시 내보낼 활성 버전이 없다
+      const active = await this.findActiveVersion(linkingMasterId, tx);
+      if (!active) continue;
+
+      await this._emitActiveVersionChangedEvent(active, null, 'published', tx);
     }
   }
 
