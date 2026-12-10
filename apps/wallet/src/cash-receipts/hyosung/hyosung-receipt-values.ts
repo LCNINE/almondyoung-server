@@ -4,6 +4,7 @@ const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const CANCEL_MARKER = 'hyosungCancel';
+export const RECONCILE_MARKER = 'hyosungReconcile';
 
 export function splitVat(total: number): {
   supplyAmount: number;

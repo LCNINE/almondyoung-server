@@ -315,6 +315,8 @@ export class RefundsService {
           tx,
         );
 
+        await this.cashReceiptsService.markHyosungReconcile(charge.id, tx);
+
         // If all charge amount is now covered by SUCCEEDED refunds, mark charge as REFUNDED.
         const succeededTotal = await this.getSucceededRefundedTotalInTx(charge.id, tx);
         if (succeededTotal >= charge.amount) {
@@ -1184,6 +1186,8 @@ export class RefundsService {
         'PENDING',
         tx,
       );
+
+      await this.cashReceiptsService.markHyosungReconcile(refund.chargeId, tx);
 
       // If all charge amount is now covered by SUCCEEDED refunds, mark charge as REFUNDED.
       const succeededTotal = await this.getSucceededRefundedTotalInTx(refund.chargeId, tx);

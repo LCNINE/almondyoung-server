@@ -77,7 +77,10 @@ describeIfDb('환불 정산 — 수동 실행·실패 분류·송금 완료·목
     const registry = {
       getProviderOrThrow: (type: string) => (type === 'POINTS' ? pointsProvider : externalProvider),
     } as unknown as ProviderRegistry;
-    const cashReceipts = { cancelForRefund: async () => undefined } as unknown as CashReceiptsService;
+    const cashReceipts = {
+      cancelForRefund: async () => undefined,
+      markHyosungReconcile: async () => undefined,
+    } as unknown as CashReceiptsService;
     service = new RefundsService(
       dbService,
       new ChargesService(dbService),

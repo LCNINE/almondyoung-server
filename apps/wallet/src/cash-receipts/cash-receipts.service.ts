@@ -3,7 +3,7 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { DbService } from '@app/db';
 import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import { CashReceiptType, WalletSchema, cashReceipts, paymentIntentItems, paymentIntents, refunds } from '../schema';
-import { Charge, CashReceipt } from '../types';
+import { Charge, CashReceipt, DbTx } from '../types';
 import { ChargesService } from '../charges/charges.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { TossApiClient, TossPaymentQueryResponse } from '../providers/toss/toss-api.client';
@@ -205,6 +205,11 @@ export class CashReceiptsService {
       this.logger.error(`Cash receipt reconcile after issue failed: receipt=${row.id}, error=${message}`);
     });
     return row;
+  }
+
+  /** 환불을 성공으로 확정하는 트랜잭션 안에서 부른다 — 효성 영수증에 맞추기 표식을 찍어 그 뒤에 죽어도 크론이 맞추게 */
+  async markHyosungReconcile(chargeId: string, tx: DbTx): Promise<void> {
+    await this.hyosungManager.markForReconcile(tx, chargeId);
   }
 
   /**
