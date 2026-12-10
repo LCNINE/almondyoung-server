@@ -392,7 +392,7 @@ export const PERMISSION_CATALOG = [
     '중국 선적 입고리스트를 올리고 정리·확정·종결한다',
     {
       owners: ['core'],
-      grant: ADMIN,
+      grant: ADMIN_LOGISTICS_MANAGER,
       requires: ['inventory.stock.read'],
     },
   ),
