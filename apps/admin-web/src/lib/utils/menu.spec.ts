@@ -211,8 +211,6 @@ describe('admin menu navigation', () => {
     collect(mainMenus.flatMap((menu) => menu.children));
 
     for (const hidden of [
-      '/order/picking-list',
-      '/order/inspection',
       '/order/regional-invoice',
       '/order/location-optimization',
     ]) {

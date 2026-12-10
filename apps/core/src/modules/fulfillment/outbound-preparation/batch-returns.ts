@@ -27,7 +27,9 @@ export const BATCH_EXIT_REASONS = {
   beforeStartPrefix: '작업 시작 전 뺌 — ',
   wrongBox: '잘못 넣은 상자',
   cancelWaiting: '부분 취소로 뺌',
-  consolidation: '합포장',
+  consolidation: '묶음',
+  // screen-terms: 옛 저장값. 이름을 바꾸기 전에 저장된 사유
+  consolidationBefore: '합포장',
 } as const;
 
 const SHORT_PICK_LABELS = new Map(SHIPMENT_OPERATION_REASONS.short_pick.map((option) => [option.code, option.label]));
@@ -36,7 +38,7 @@ export function batchExitReasonOf(reason: string): BatchExitReason {
   const text = reason.trim();
 
   if (text === BATCH_EXIT_REASONS.stationWithdraw) {
-    return { place: '물류앱 출고 검수', reason: '박스 빼기' };
+    return { place: '물류앱 출고 검수', reason: '상자 빼기' };
   }
 
   if (text.startsWith(BATCH_EXIT_REASONS.shortPickPrefix)) {
@@ -53,8 +55,8 @@ export function batchExitReasonOf(reason: string): BatchExitReason {
     return { place: '관리자 출고 배치', reason: text };
   }
 
-  if (text === BATCH_EXIT_REASONS.consolidation) {
-    return { place: '관리자 합포장', reason: text };
+  if (text === BATCH_EXIT_REASONS.consolidation || text === BATCH_EXIT_REASONS.consolidationBefore) {
+    return { place: '관리자 묶음', reason: BATCH_EXIT_REASONS.consolidation };
   }
 
   return { place: null, reason: text };

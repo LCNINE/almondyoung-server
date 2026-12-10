@@ -174,7 +174,7 @@ describe('buildHanjinLabelContent', () => {
     });
   });
 
-  it('박스 1/1, 운임Type·출고번호', () => {
+  it('상자 1/1, 운임Type·출고번호', () => {
     const d = buildHanjinLabelContent(input());
     expect([d.boxIndex, d.boxCount, d.boxType, d.custOrdNo]).toEqual([1, 1, 'A', 'AY0123456789ABCDEFGHJKMNPQRS']);
   });

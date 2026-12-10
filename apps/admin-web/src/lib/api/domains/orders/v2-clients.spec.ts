@@ -45,7 +45,7 @@ describe('fulfillment V2 typed clients', () => {
       await outboundBatchesClient.excludeShipment(
         'batch/1',
         'shipment/1',
-        '합포장',
+        '묶음',
         KEY,
         voidWaybill
       );
@@ -53,7 +53,7 @@ describe('fulfillment V2 typed clients', () => {
       expect(remove).toHaveBeenCalledWith(
         '/core/outbound-batches/batch%2F1/shipments/shipment%2F1',
         {
-          data: { reason: '합포장', voidWaybill },
+          data: { reason: '묶음', voidWaybill },
           headers: { 'Idempotency-Key': KEY },
         }
       );

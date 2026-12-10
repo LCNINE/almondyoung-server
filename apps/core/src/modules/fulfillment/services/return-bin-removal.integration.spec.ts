@@ -13,7 +13,7 @@ const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 const actor = { id: randomUUID(), roles: ['master'] };
 
-describeIfDb('박스에서 되돌림 바구니로 (스펙 §8, PR 3)', () => {
+describeIfDb('상자에서 되돌림 바구니로 (스펙 §8, PR 3)', () => {
   const { sql, db } = makeDb(DATABASE_URL as string);
   afterAll(async () => {
     await sql.end({ timeout: 5 });
@@ -125,7 +125,7 @@ describeIfDb('박스에서 되돌림 바구니로 (스펙 §8, PR 3)', () => {
     });
   });
 
-  it('상품을 스캔할 때마다 1 개씩 바구니로 — 마지막 한 개에서 excluded, 박스는 planned', async () => {
+  it('상품을 스캔할 때마다 1 개씩 바구니로 — 마지막 한 개에서 excluded, 상자는 planned', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second, wiring, sessionId, bin } = await withdrawnPicked(tx);
       const firstScan = await remove(
@@ -182,7 +182,7 @@ describeIfDb('박스에서 되돌림 바구니로 (스펙 §8, PR 3)', () => {
         { skuId: first.skuId, warehouseId: first.warehouseId, sourceLocationId: first.locationId },
         tx,
       );
-      expect(availability.batchControlledQty).toBe(3); // 바구니 2 + 둘째 박스 AT_SOURCE 1
+      expect(availability.batchControlledQty).toBe(3); // 바구니 2 + 둘째 상자 AT_SOURCE 1
       await expect(wiring.recovery.reconcile(sessionId, tx)).resolves.toMatchObject({ healthy: true });
       await assertFulfillmentInvariantsFor(tx, [first.shipmentId, second.shipmentId]);
     });
@@ -205,7 +205,7 @@ describeIfDb('박스에서 되돌림 바구니로 (스펙 §8, PR 3)', () => {
     });
   });
 
-  it('박스에 없는 상품이거나 뺄 몫보다 많으면 REMOVAL_NOT_PENDING 이고 아무것도 바뀌지 않는다', async () => {
+  it('상자에 없는 상품이거나 뺄 몫보다 많으면 REMOVAL_NOT_PENDING 이고 아무것도 바뀌지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second, wiring, bin } = await withdrawnPicked(tx, 'WORKER');
       await expect(
@@ -247,7 +247,7 @@ describeIfDb('박스에서 되돌림 바구니로 (스펙 §8, PR 3)', () => {
     });
   });
 
-  it('전체 취소로 빼는 박스(E10)는 마지막 몫을 넣는 스캔에서 송장 무효·예약 해제·박스 canceled·취소 완료까지 끝난다', async () => {
+  it('전체 취소로 빼는 상자(E10)는 마지막 몫을 넣는 스캔에서 송장 무효·예약 해제·상자 canceled·취소 완료까지 끝난다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second } = await seedTwoBoxBatch(tx, 1, 10);
       const wiring = assembleOutbound(tx);

@@ -207,7 +207,7 @@ export default function PickingListPage() {
           </button>
         </div>
       </nav>
-      {/* 박스 그리드 */}
+      {/* 상자 그리드 */}
       <section className="mt-3 grid grid-cols-5 gap-3">
         {Array.from({ length: 20 }, (_, i) => i + 1).map((n) => {
           const isOn = selected.includes(n);
@@ -258,9 +258,9 @@ export default function PickingListPage() {
         })}
       </section>
 
-      {/* 박스정보 요약 */}
+      {/* 상자정보 요약 */}
       <section className="mt-4 text-[14px]">
-        <span className="text-gray-600">박스정보 : </span>
+        <span className="text-gray-600">상자정보 : </span>
         {selected.map((n, i) => (
           <span key={n} className="text-blue-600">
             {i ? ", " : ""}

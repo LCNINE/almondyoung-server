@@ -197,7 +197,7 @@ describe('SimpleOutboundScreen', () => {
     ).toBeInTheDocument();
   });
 
-  it('출고완료되면 기기에 남은 복구용 박스 정보를 지운다', async () => {
+  it('출고완료되면 기기에 남은 복구용 상자 정보를 지운다', async () => {
     const user = userEvent.setup();
     const prefs = createMemoryPrefs({
       'almondwms.outbound.lastBox': JSON.stringify(shipment),

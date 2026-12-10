@@ -11,7 +11,7 @@ import { ACTIVE_WORK_ITEM_STATUSES } from '../services/work-item-status';
 import { WAYBILL, WAYBILL_DISPATCHABLE_STATUSES } from '../waybill/waybill.constants';
 import { toView, WaybillService } from '../waybill/waybill.service';
 import type { WaybillView } from '../waybill/waybill.types';
-import { waybillFailureText } from '../waybill/waybill-failure-text';
+import { WaybillFailure, waybillFailure } from '../waybill/waybill-failure-text';
 import {
   bulkShipmentFailure,
   BulkShipmentResult,
@@ -108,7 +108,7 @@ export class OutboundPreparationManager {
               shipmentId,
               status: waybill.status,
               trackingNo: waybill.trackingNo,
-              reason: waybillFailureText(waybill),
+              reason: withCarrierCode(waybillFailure(waybill)),
               nextAttemptAt: waybill.nextAttemptAt,
             };
           } catch (error) {
@@ -243,4 +243,11 @@ export class OutboundPreparationManager {
       return 'done';
     });
   }
+}
+
+// 일괄 발급 결과는 알림 문장으로만 보이니 운송사 코드를 괄호로 남긴다
+function withCarrierCode(failure: WaybillFailure | null): string | null {
+  if (!failure) return null;
+
+  return failure.code ? `${failure.text} (${failure.code})` : failure.text;
 }

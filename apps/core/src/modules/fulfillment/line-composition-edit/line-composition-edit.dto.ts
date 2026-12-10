@@ -46,10 +46,10 @@ export class LineCompositionChangeResponseDto {
   @ApiProperty() salesOrderLineId: string;
   @ApiProperty({ enum: ['matching', 'operator'] }) source: string;
   @ApiProperty({ type: [LineCompositionItemDto] }) items: LineCompositionItemDto[];
-  @ApiProperty({ type: [String], description: '내용이 바뀐 박스' }) changedShipmentIds: string[];
+  @ApiProperty({ type: [String], description: '내용이 바뀐 상자' }) changedShipmentIds: string[];
   @ApiProperty({
     nullable: true,
-    description: 'FO 생성 뒤 구성이 바뀌면 남는 amendment(박스가 안 바뀌었어도). FO 전 지정·같은 구성이면 null',
+    description: 'FO 생성 뒤 구성이 바뀌면 남는 amendment(상자가 안 바뀌었어도). FO 전 지정·같은 구성이면 null',
   })
   amendmentId: string | null;
 }
@@ -60,7 +60,7 @@ export class ExistingLinesImpactResponseDto {
   @ApiProperty({ type: [LineCompositionItemDto], nullable: true }) newComposition: LineCompositionItemDto[] | null;
   @ApiProperty({ description: '바꿀 수 있음' }) changeable: number;
   @ApiProperty({ description: '개별 지정이라 건너뜀' }) skippedOperator: number;
-  @ApiProperty({ description: '작업 중 박스라 건너뜀' }) skippedInProgress: number;
+  @ApiProperty({ description: '작업 중 상자라 건너뜀' }) skippedInProgress: number;
   @ApiProperty({ description: '이미 같음' }) alreadySame: number;
 }
 

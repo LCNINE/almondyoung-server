@@ -98,8 +98,6 @@ const SHOWN: Readonly<Record<string, PiiScreen>> = {
   '/order/fulfillments': RECIPIENT_ALL_MIXED,
   // 작업 기록의 처리자 이름을 직원 목록으로 받는다
   '/order/fulfillments/[id]': RECIPIENT_MIXED,
-  '/order/inspection': RECIPIENT_ALL_DETAIL,
-  '/order/picking-list': RECIPIENT_ALL_MIXED,
   '/order/stall-board': RECIPIENT_MIXED,
   '/order/waybill-issue': RECIPIENT_ALL,
   // 상자를 나눈 응답이 받는 분 정보를 싣는다

@@ -574,7 +574,7 @@ export function ShipmentActions({
             variant="outline"
             onClick={() => setConsolidating(true)}
           >
-            합포장
+            묶음
           </Button>
         )}
         {shipment.status === 'draft' && canRun(useDirectDeliveryTakeover) && (

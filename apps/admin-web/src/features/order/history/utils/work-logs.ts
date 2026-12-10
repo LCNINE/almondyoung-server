@@ -70,7 +70,7 @@ function operationLog(
     text: join([
       operationTypeLabel(item.type),
       operationStatusLabel(item.status),
-      item.otherOrdersInBox ? '합포장 상자' : null,
+      item.otherOrdersInBox ? '묶음 상자' : null,
       operationReasonText(item.type, item.reasonCode, item.reason),
       item.note,
     ]),

@@ -132,12 +132,12 @@ export function SplitConfirmDialog({
         {consolidated.length > 0 && (
           <div className="text-sm text-foreground">
             <p>
-              합포장한 상자 {consolidated.length}건은 여기서 나눌 수 없어
+              묶음 상자 {consolidated.length}건은 여기서 나눌 수 없어
               뺐습니다. 상자 상세에서 나누십시오.
             </p>
             <ul
               role="list"
-              aria-label="합포장한 상자"
+              aria-label="묶음 상자"
               className="mt-1 max-h-24 space-y-1 overflow-y-auto"
             >
               {consolidated.map((shipment) => (

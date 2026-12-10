@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { AddressSearchDialog } from '@/components/common/address-search-dialog';
-import { CHANNEL } from '@/features/order/history/utils/channel-label';
+import { siteLabel } from '@/lib/api/domains/sales-channel/vocabulary';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { orders } from '@/lib/api/domains';
 import {
@@ -641,8 +641,7 @@ function AddForm({
                 </select>
               ) : (
                 <div className={cn(INPUT, 'bg-[#eee] leading-5')}>
-                  수기·기타 (원래{' '}
-                  {CHANNEL[prefill.salesChannel] ?? prefill.salesChannel})
+                  수기·기타 (원래 {siteLabel(prefill.salesChannel)})
                 </div>
               )}
             </Row>

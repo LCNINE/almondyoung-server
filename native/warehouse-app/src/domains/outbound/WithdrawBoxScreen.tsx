@@ -15,7 +15,7 @@ import { isReturnBinCode } from '../returns/returnBin';
 import type { ShipmentByWaybill, WithdrawalRemoval } from './types';
 import { removeToReturnBin, withdrawalRows } from './withdraw';
 
-const ALREADY_EXITED_NOTICE = '이미 다 뺀 박스예요 — 이 상품은 바구니에 넣지 마세요.';
+const ALREADY_EXITED_NOTICE = '이미 다 뺀 상자예요 — 이 상품은 바구니에 넣지 마세요.';
 
 function WithdrawBoxContent({
   shipmentId,
@@ -71,7 +71,7 @@ function WithdrawBoxContent({
       return;
     }
     if (cartOnly) {
-      setNotice('박스에서 뺄 상품은 없어요. 카트 몫은 분류대에서 빠져요.');
+      setNotice('상자에서 뺄 상품은 없어요. 카트 몫은 분류대에서 빠져요.');
       return;
     }
     queue.enqueue({ barcode });
@@ -96,7 +96,7 @@ function WithdrawBoxContent({
   if (!shipment) {
     return (
       <div className="space-y-4">
-        <ScreenHeader title="박스 빼기" backTo="/outbound" />
+        <ScreenHeader title="상자 빼기" backTo="/outbound" />
         <p role="alert">송장 정보를 잃었어요. 송장을 다시 스캔해 주세요.</p>
         {queueStatus}
         <Link to="/outbound">
@@ -107,16 +107,16 @@ function WithdrawBoxContent({
   }
   return (
     <div className="space-y-4">
-      <ScreenHeader title="박스 빼기" backTo="/outbound" />
+      <ScreenHeader title="상자 빼기" backTo="/outbound" />
       <section className="rounded border px-3 py-2">
         <p className="font-medium">
           {shipment.carrier} {shipment.trackingNo}
         </p>
-        <p className="text-sm text-neutral-500">배치에서 빠지는 박스예요. 뺄 상품을 스캔해 되돌림 바구니에 넣어 주세요.</p>
+        <p className="text-sm text-neutral-500">배치에서 빠지는 상자예요. 뺄 상품을 스캔해 되돌림 바구니에 넣어 주세요.</p>
       </section>
       {done ? (
         <div className="space-y-1">
-          <p role="status">다 뺐어요. 이 박스의 송장은 버려 주세요.</p>
+          <p role="status">다 뺐어요. 이 상자의 송장은 버려 주세요.</p>
           <p className="text-sm text-neutral-500">꺼낸 상품은 되돌림 적치에서 원래 자리에 넣어 주세요.</p>
           {exitTo === 'canceled' ? (
             <p className="text-sm text-neutral-500">
@@ -141,7 +141,7 @@ function WithdrawBoxContent({
         </ul>
       )}
       {cartOnly && !done && (
-        <p role="status">박스에서 뺄 상품은 다 뺐어요. 남은 건 카트에 실린 몫이라 분류대에서 빠져요.</p>
+        <p role="status">상자에서 뺄 상품은 다 뺐어요. 남은 건 카트에 실린 몫이라 분류대에서 빠져요.</p>
       )}
       {queueStatus}
       {!done && !cartOnly && <BarcodeInput label="상품 바코드" onSubmit={accept} />}

@@ -16,7 +16,7 @@ export function BatchBlockerPanel({ error, title }: { error: ParsedServerError; 
         <CircleAlert aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
         <div>
           <p className="font-semibold text-destructive">{title}</p>
-          <p className="text-muted-foreground">아래 박스를 먼저 처리해 주세요.</p>
+          <p className="text-muted-foreground">아래 상자를 먼저 처리해 주세요.</p>
         </div>
       </div>
       {groups.map((group) => (
@@ -72,7 +72,7 @@ export function BatchBlockerPanel({ error, title }: { error: ParsedServerError; 
       ))}
       {incomplete && (
         <div className="space-y-1 rounded-md border bg-background px-3 py-2">
-          <p>일부 박스의 상세 사유를 확인하지 못했어요. 배치와 해당 박스의 출고 상태를 확인해 주세요.</p>
+          <p>일부 상자의 상세 사유를 확인하지 못했어요. 배치와 해당 상자의 출고 상태를 확인해 주세요.</p>
           <p className="text-muted-foreground">서버 상세: {error.message}</p>
         </div>
       )}

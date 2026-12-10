@@ -76,8 +76,8 @@ export interface ShortPickRequest {
   reason: ShortPickReason;
 }
 
-export const SHORT_PICK_STALE_MESSAGE = '박스 상태가 바뀌었어요. 다시 F9 를 눌러 주세요.';
-export const SHORT_PICK_UNAVAILABLE_MESSAGE = '이 박스는 지금 결품을 보고할 수 없어요. 송장을 다시 찍어 주세요.';
+export const SHORT_PICK_STALE_MESSAGE = '상자 상태가 바뀌었어요. 다시 F9 를 눌러 주세요.';
+export const SHORT_PICK_UNAVAILABLE_MESSAGE = '이 상자는 지금 결품을 보고할 수 없어요. 송장을 다시 찍어 주세요.';
 export const SHORT_PICK_UNCERTAIN_MESSAGE = '결품이 반영됐는지 확인하지 못했어요. F9 로 같은 결품을 다시 보내 주세요.';
 
 /** 결품은 대기·피킹 중일 때만(스펙 §11 PR A 계약 메모 — 빼는 중·다른 오퍼레이션 대기 중이면 서버가 409) */
@@ -172,8 +172,8 @@ const SHORT_PICK_MESSAGES: Record<string, string> = {
   SHORT_PICK_WORK_ITEM_STATE: SHORT_PICK_UNAVAILABLE_MESSAGE,
   SHORT_PICK_WORK_ITEM_WAITING: SHORT_PICK_UNAVAILABLE_MESSAGE,
   PICKING_SESSION_NOT_ACTIVE: SHORT_PICK_UNAVAILABLE_MESSAGE,
-  SHORT_PICK_DISPATCH_EXISTS: '이미 출고된 박스예요.',
-  SHORT_PICK_SHIPMENT_NOT_PLANNED: '출고 계획이 바뀐 박스예요. 관리자에게 문의해 주세요.',
+  SHORT_PICK_DISPATCH_EXISTS: '이미 출고된 상자예요.',
+  SHORT_PICK_SHIPMENT_NOT_PLANNED: '출고 계획이 바뀐 상자예요. 관리자에게 문의해 주세요.',
   SHORT_PICK_INVOICE_NOT_VOIDABLE: '송장을 지금 처리할 수 없어 결품을 보고하지 못했어요. 관리자에게 문의해 주세요.',
 };
 

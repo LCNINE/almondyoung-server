@@ -580,7 +580,7 @@ export function bulkItemsOf(action: BulkAction, rows: WorkRow[]): BulkItem[] {
         const [first] = group;
         const { box } = first;
         const base = { key, orderNo: first.orderNo, text: rowsText(group) };
-        const mixed = box?.otherOrders ? ' (합포장)' : '';
+        const mixed = box?.otherOrders ? ' (묶음)' : '';
 
         if (action === 'waybill') {
           const blocked = !box?.waybill

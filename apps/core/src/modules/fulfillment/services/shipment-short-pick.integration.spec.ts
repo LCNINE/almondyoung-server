@@ -15,7 +15,7 @@ describeIfDb('결품 보고 — 재배정 (스펙 §9, PR 4)', () => {
     await sql.end({ timeout: 5 });
   });
 
-  it('다른 로케이션 재고로 채운다 — 박스·작업 항목·송장·예약은 그대로, 오퍼레이션 completed, 송장은 재출력 대상', async () => {
+  it('다른 로케이션 재고로 채운다 — 상자·작업 항목·송장·예약은 그대로, 오퍼레이션 completed, 송장은 재출력 대상', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, wiring, sessionId, report } = await startedShortPickBox(tx, 1);
       const spare = await seedSpareStock(tx, box, 5);
@@ -84,7 +84,7 @@ describeIfDb('결품 보고 — 재배정 (스펙 §9, PR 4)', () => {
     });
   });
 
-  it('배치에 박스 하나 — 안 집은 3개를 전부 결품해도 여분으로 채운다(세션이 비지 않게 인계를 부족 승인보다 먼저)', async () => {
+  it('배치에 상자 하나 — 안 집은 3개를 전부 결품해도 여분으로 채운다(세션이 비지 않게 인계를 부족 승인보다 먼저)', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, wiring, sessionId, report } = await startedShortPickBox(tx, 0);
       const spare = await seedSpareStock(tx, box, 5);
@@ -115,7 +115,7 @@ describeIfDb('결품 보고 — 재배정 (스펙 §9, PR 4)', () => {
     });
   });
 
-  it('배치에 박스 하나 — 안 집은 3개를 전부 결품하고 여분도 없으면 세션이 닫혀도 그 자리에서 나간다', async () => {
+  it('배치에 상자 하나 — 안 집은 3개를 전부 결품하고 여분도 없으면 세션이 닫혀도 그 자리에서 나간다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, wiring, sessionId, report } = await startedShortPickBox(tx, 0);
 
@@ -197,7 +197,7 @@ describeIfDb('결품 보고 — 재배정 (스펙 §9, PR 4)', () => {
     });
   });
 
-  it('못 채우고 집은 게 있으면 withdrawing — 오퍼레이션 pending, 박스 planned·송장 유효', async () => {
+  it('못 채우고 집은 게 있으면 withdrawing — 오퍼레이션 pending, 상자 planned·송장 유효', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, report } = await startedShortPickBox(tx, 1);
       const result = await report(2);
@@ -232,7 +232,7 @@ describeIfDb('결품 보고 — 재배정 (스펙 §9, PR 4)', () => {
     });
   });
 
-  it('빼는 중인 박스는 SHIPMENT_WITHDRAWN, 세션이 recovery_required 면 PICKING_SESSION_NOT_ACTIVE', async () => {
+  it('빼는 중인 상자는 SHIPMENT_WITHDRAWN, 세션이 recovery_required 면 PICKING_SESSION_NOT_ACTIVE', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, wiring, report } = await startedShortPickBox(tx, 1);
       await wiring.batches.excludeShipment(

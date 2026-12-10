@@ -73,8 +73,8 @@ describe('FoConsolidationCell', () => {
   });
 });
 
-describe('FoStatusCell 합포장', () => {
-  it('합포장 중이면 합포장 중 배지를 amber 로 보여요', () => {
+describe('FoStatusCell 묶음', () => {
+  it('묶음 중이면 묶음 중 배지를 amber 로 보여요', () => {
     render(
       <FoStatusCell
         value="recovery_required"
@@ -82,13 +82,13 @@ describe('FoStatusCell 합포장', () => {
       />
     );
 
-    const badge = screen.getByText('합포장 중');
+    const badge = screen.getByText('묶는 중');
 
     expect(badge.className).toContain('bg-amber-100');
     expect(badge.className).toContain('text-amber-700');
   });
 
-  it('합포장 중이 아니면 복구필요를 유지해요', () => {
+  it('묶음 중이 아니면 복구필요를 유지해요', () => {
     render(
       <FoStatusCell
         value="recovery_required"

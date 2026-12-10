@@ -85,7 +85,7 @@ describe('finishAddedOrder', () => {
     expect(c.changeTier).not.toHaveBeenCalled();
   });
 
-  it('합포장하고 보류하지 않으면 아무것도 부르지 않는다', async () => {
+  it('묶음하고 보류하지 않으면 아무것도 부르지 않는다', async () => {
     const c = commands();
 
     await finishAddedOrder('so', { separate: false, hold: false }, c);

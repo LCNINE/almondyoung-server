@@ -292,13 +292,13 @@ describe('자동 멈춤 표시 (#1016 12번)', () => {
       expect(page.items[0].shortage).toEqual(shortage({ splittable: false }));
     });
 
-    it('canSplitShortage: 합포장이거나 예약된 몫이 없으면 막는다', () => {
+    it('canSplitShortage: 묶음이거나 예약된 몫이 없으면 막는다', () => {
       expect(canSplitShortage(shortage())).toBe(true);
       expect(canSplitShortage(shortage({ consolidated: true }))).toBe(false);
       expect(canSplitShortage(shortage({ splittable: false }))).toBe(false);
     });
 
-    it('shortageActionKind: 합포장 > 나눌 몫 없음(입고 대기) > 나누기', () => {
+    it('shortageActionKind: 묶음 > 나눌 몫 없음(입고 대기) > 나누기', () => {
       expect(shortageActionKind(shortage())).toBe('split');
       expect(shortageActionKind(shortage({ splittable: false }))).toBe('waiting');
       expect(shortageActionKind(shortage({ consolidated: true }))).toBe('consolidated');
@@ -328,7 +328,7 @@ describe('자동 멈춤 표시 (#1016 12번)', () => {
     it('splitUnreservedErrorText: 409 코드별 문구, 모르는 코드는 서버 문구', () => {
       expect(splitUnreservedErrorText('SHIPMENT_FULLY_RESERVED', 'x')).toBe('이미 다 예약됨');
       expect(splitUnreservedErrorText('SHIPMENT_NOTHING_RESERVED', 'x')).toBe('예약된 수량이 없어 나눌 수 없음');
-      expect(splitUnreservedErrorText('SHIPMENT_CONSOLIDATED', 'x')).toBe('합포장 상자는 출고주문 상세에서 나눠야 함');
+      expect(splitUnreservedErrorText('SHIPMENT_CONSOLIDATED', 'x')).toBe('묶음 상자는 출고주문 상세에서 나눠야 함');
       expect(splitUnreservedErrorText('SHIPMENT_NOT_DRAFT', 'x')).toBe('이미 계획이 진행된 상자');
       expect(splitUnreservedErrorText(null, '서버 문구')).toBe('서버 문구');
       expect(splitUnreservedErrorText('SOMETHING_ELSE', '서버 문구')).toBe('서버 문구');

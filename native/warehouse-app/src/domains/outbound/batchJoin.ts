@@ -32,27 +32,27 @@ export const JOIN_BLOCKER_TEXT: BlockerText = {
   INBOUND_PENDING: { title: '적치 대기 중인 상품', guidance: '적치를 끝낸 뒤 다시 넣어 주세요.' },
   STOCK_SHORT: { title: '재고 부족', guidance: '재고가 모자라 이 배치에 넣을 수 없어요. 관리자에게 문의해 주세요.' },
   WAYBILL_NOT_READY: { title: '송장 재발급 필요', guidance: '관리자에게 송장 재발급을 요청한 뒤 다시 넣어 주세요.' },
-  CANCEL_REQUESTED: { title: '취소 처리 중인 주문', guidance: '취소가 끝날 때까지 이 박스는 넣을 수 없어요.' },
+  CANCEL_REQUESTED: { title: '취소 처리 중인 주문', guidance: '취소가 끝날 때까지 이 상자는 넣을 수 없어요.' },
 };
 
 /** 후보 조회가 «이 박스는 이미 이 배치에 들어 있다» 를 알리는 코드(core `findJoinCandidates`). 막는 사유가 아니다. */
 export const ALREADY_IN_THIS_BATCH = 'ALREADY_IN_THIS_BATCH';
 
 // 출고 보류·배정 제외는 관리자만 풀 수 있다. 사유 원문은 싣지 않는다.
-const STOCK_HOLD_TEXT = '출고 보류나 배정 제외가 걸린 박스예요. 관리자 화면에서 보류를 풀어야 넣을 수 있어요.';
+const STOCK_HOLD_TEXT = '출고 보류나 배정 제외가 걸린 상자예요. 관리자 화면에서 보류를 풀어야 넣을 수 있어요.';
 
 // 다른 기기·관리자 화면이 같은 상자의 송장을 먼저 만들었다. 다시 찍으면 후보에 그 송장이 실려 발급 없이 넣는다.
-const WAYBILL_TAKEN_TEXT = '다른 곳에서 이 박스의 송장을 먼저 만들었어요. 주문번호나 송장을 다시 찍으면 그 송장으로 넣어요.';
+const WAYBILL_TAKEN_TEXT = '다른 곳에서 이 상자의 송장을 먼저 만들었어요. 주문번호나 송장을 다시 찍으면 그 송장으로 넣어요.';
 
 const ISSUE_TEXT: Record<string, string> = {
   SHIPMENT_STOCK_HOLD: STOCK_HOLD_TEXT,
   SHIPMENT_HANDED_OVER_TO_SELLMATE: SHIPMENT_HANDED_OVER_TO_SELLMATE_MESSAGE,
-  SHIPMENT_ACTIVE_WORK_ITEM: '이미 다른 배치에 들어 있는 박스예요.',
-  SHIPMENT_NOT_PLANNED: '출고 계획이 끝나지 않았거나 이미 출고된 박스예요.',
-  SHIPMENT_NOT_FULLY_RESERVED: '재고 예약이 끝나지 않은 박스예요. 관리자에게 문의해 주세요.',
-  SHIPMENT_NOT_FULLY_RESERVED_PHYSICAL: '재고 예약이 끝나지 않은 박스예요. 관리자에게 문의해 주세요.',
-  SHIPMENT_DISPATCH_EXISTS: '이미 출고 처리된 박스예요.',
-  SHIPMENT_WITHDRAWING: '빼는 중인 박스예요. 뺄 상품을 바구니에 다 넣은 뒤 다시 넣어 주세요.',
+  SHIPMENT_ACTIVE_WORK_ITEM: '이미 다른 배치에 들어 있는 상자예요.',
+  SHIPMENT_NOT_PLANNED: '출고 계획이 끝나지 않았거나 이미 출고된 상자예요.',
+  SHIPMENT_NOT_FULLY_RESERVED: '재고 예약이 끝나지 않은 상자예요. 관리자에게 문의해 주세요.',
+  SHIPMENT_NOT_FULLY_RESERVED_PHYSICAL: '재고 예약이 끝나지 않은 상자예요. 관리자에게 문의해 주세요.',
+  SHIPMENT_DISPATCH_EXISTS: '이미 출고 처리된 상자예요.',
+  SHIPMENT_WITHDRAWING: '빼는 중인 상자예요. 뺄 상품을 바구니에 다 넣은 뒤 다시 넣어 주세요.',
 };
 const WAYBILL_ISSUE_TEXT: Record<string, string> = {
   WAYBILL_STALE: WAYBILL_STALE_MESSAGE,
@@ -88,7 +88,7 @@ export async function joinBoxIntoBatch(deps: JoinDeps, batchId: string, candidat
     return printAfterJoin(deps, candidate.shipmentId, candidate.waybill?.printable ?? false, '이미 이 배치에 들어 있어요.');
   }
   if (candidate.issue) {
-    return { kind: 'blocked', message: ISSUE_TEXT[candidate.issue] ?? `이 박스는 넣을 수 없어요 — 관리자에게 문의해 주세요 (${candidate.issue})` };
+    return { kind: 'blocked', message: ISSUE_TEXT[candidate.issue] ?? `이 상자는 넣을 수 없어요 — 관리자에게 문의해 주세요 (${candidate.issue})` };
   }
   if (candidate.waybill && candidate.waybillIssue) {
     return {
@@ -139,7 +139,7 @@ export async function joinBoxIntoBatch(deps: JoinDeps, batchId: string, candidat
 /** 합류가 끝난 박스의 송장 출력. 결과 문구는 `lead`(방금 넣었나, 이미 들어 있었나)로 시작한다. */
 async function printAfterJoin(deps: JoinDeps, shipmentId: string, printable: boolean, lead: string): Promise<JoinOutcome> {
   const joined = { kind: 'joined' as const, shipmentId };
-  if (!printable) return { ...joined, print: 'external', message: `${lead} 수기 송장 박스라 출력 없이 진행해요.` };
+  if (!printable) return { ...joined, print: 'external', message: `${lead} 수기 송장 상자라 출력 없이 진행해요.` };
   if (!deps.printer) {
     return {
       ...joined,

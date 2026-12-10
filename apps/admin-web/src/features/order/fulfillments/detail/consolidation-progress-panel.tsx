@@ -31,8 +31,8 @@ import {
 } from './consolidation-copy';
 import { overallProgress, type ConsolidationStep } from './consolidation-model';
 
-const EXCLUDE_REASON = '합포장';
-const VOID_REASON = '합포장으로 재발급';
+const EXCLUDE_REASON = '묶음';
+const VOID_REASON = '묶음으로 재발급';
 const STALL_BOARD_PATH = '/order/stall-board';
 
 const STEPS: Array<{ step: ConsolidationStep; title: string; who: string }> = [
@@ -75,7 +75,7 @@ const EXCEPTION_REASON: Record<Exception, string> = {
   dispatch_attempt: '발송 시도가 있어요. 배치에서 빼는 것도 거절될 수 있어요.',
   waybill_not_registered: '운송장이 취소할 수 있는 상태가 아니에요.',
   short_pick: '결품 처리 중이라 배치에서 뺄 수 없어요.',
-  operation: '합포장 작업이 실패했거나 복구가 필요한 상태예요.',
+  operation: '묶음 작업이 실패했거나 복구가 필요한 상태예요.',
 };
 
 function orderNoLabel(orderNo: string): string {
@@ -236,7 +236,7 @@ function AutoMergeWaiting({ nextCheckAt }: { nextCheckAt: number | null }) {
         <>
           <div
             role="progressbar"
-            aria-label="다음 합포장 확인까지 대기"
+            aria-label="다음 묶음 확인까지 대기"
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(percent)}
@@ -488,7 +488,7 @@ function PendingPanel({
           </>
         ) : (
           <>
-            <p className="text-base font-semibold">합포장 진행 중</p>
+            <p className="text-base font-semibold">묶음 진행 중</p>
             <p className="mt-1 text-sm text-zinc-700">
               {`상자 ${progress.sources.length}개를 하나로 합치는 중이에요`}
             </p>

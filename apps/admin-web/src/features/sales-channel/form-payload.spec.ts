@@ -10,7 +10,7 @@ describe('판매채널 폼 payload', () => {
     return {
       site: 'naver',
       type: 'MARKETPLACE',
-      name: '네이버 스마트스토어',
+      name: '스마트스토어',
       memo: '',
       feeRate: '',
       smartstoreUrl: '',
@@ -31,7 +31,7 @@ describe('판매채널 폼 payload', () => {
       expect(payload).not.toBeNull();
       expect(payload!.site).toBe('naver');
       expect(payload!.type).toBe('MARKETPLACE');
-      expect(payload!.name).toBe('네이버 스마트스토어');
+      expect(payload!.name).toBe('스마트스토어');
     });
 
     it('type 을 안 고르면 ONLINE 을 기본으로 보낸다', () => {

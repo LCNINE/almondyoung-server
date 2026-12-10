@@ -146,6 +146,7 @@ export const LEGACY_REASON_CODES: ReadonlyMap<string, string> = new Map([
   ['출고 준비: 있는 것만 먼저 보내기', 'ship_available_first'],
   ['LINE_COMPOSITION_OPERATOR', 'line_composition_operator'],
   ['LINE_COMPOSITION_MATCHING_APPLIED', 'line_composition_matching_applied'],
+  // screen-terms: 옛 저장값
   ['동일 수령인 합포장', 'same_address'],
 ]);
 

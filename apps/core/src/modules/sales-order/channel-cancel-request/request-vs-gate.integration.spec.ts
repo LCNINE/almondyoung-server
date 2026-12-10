@@ -19,7 +19,7 @@ function pgErrorCode(error: unknown, depth = 5): string | undefined {
   return undefined;
 }
 
-describeIfDb('요청 vs 관문 — 같은 박스 행 잠금으로 직렬화 (DB integration)', () => {
+describeIfDb('요청 vs 관문 — 같은 상자 행 잠금으로 직렬화 (DB integration)', () => {
   jest.setTimeout(60_000);
   const main = makeDb(DATABASE_URL as string);
   const contender = makeDb(DATABASE_URL as string);
@@ -81,7 +81,7 @@ describeIfDb('요청 vs 관문 — 같은 박스 행 잠금으로 직렬화 (DB 
     await main.db.delete(wmsTables.warehouses).where(eq(wmsTables.warehouses.id, seeded.world.warehouseId));
   }
 
-  it('요청 트랜잭션이 열려 있는 동안 박스 행 FOR UPDATE 는 lock_timeout 에 걸린다', async () => {
+  it('요청 트랜잭션이 열려 있는 동안 상자 행 FOR UPDATE 는 lock_timeout 에 걸린다', async () => {
     const seeded = await seed();
     try {
       let release!: () => void;
@@ -123,7 +123,7 @@ describeIfDb('요청 vs 관문 — 같은 박스 행 잠금으로 직렬화 (DB 
     }
   });
 
-  it('요청은 FOI 를 박스보다 먼저 잠근다 — FOI 에서 기다리는 동안 박스 행은 비어 있다(배치 시작과 같은 FOI → 박스 순서, 40P01 방지)', async () => {
+  it('요청은 FOI 를 상자보다 먼저 잠근다 — FOI 에서 기다리는 동안 상자 행은 비어 있다(배치 시작과 같은 FOI → 상자 순서, 40P01 방지)', async () => {
     const seeded = await seed();
     try {
       let releaseHolder!: () => void;

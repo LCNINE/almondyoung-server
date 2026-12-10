@@ -50,8 +50,8 @@ describe('resolveOperationReason', () => {
 
   it('기타는 글이 있어야 한다', () => {
     expect(() => resolveOperationReason('split', { reason: '  ', reasonCode: 'other' })).toThrow(BadRequestError);
-    expect(resolveOperationReason('split', { reason: '박스 파손', reasonCode: 'other' })).toEqual({
-      reason: '박스 파손',
+    expect(resolveOperationReason('split', { reason: '상자 파손', reasonCode: 'other' })).toEqual({
+      reason: '상자 파손',
       reasonCode: 'other',
       requestChannel: null,
     });

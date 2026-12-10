@@ -41,7 +41,7 @@ describeIfDb('WaybillLabelPrintRepository (DB integration)', () => {
     });
   });
 
-  it('다른 지문이 같은 판차를 쓰면 유니크 위반 — 판차는 박스 안에서 유일하다', async () => {
+  it('다른 지문이 같은 판차를 쓰면 유니크 위반 — 판차는 상자 안에서 유일하다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { shipmentId } = await seedPickableShipment(tx, 1);
       const base = { shipmentId, itemsSnapshot: [], printedBy: randomUUID(), revision: 1 };
@@ -88,7 +88,7 @@ describeIfDb('WaybillLabelPrintRepository (DB integration)', () => {
       });
     });
 
-    it('작업 항목이 아예 없는 박스는 null', async () => {
+    it('작업 항목이 아예 없는 상자는 null', async () => {
       await inRollbackTx(db, async (tx) => {
         const { shipmentId, workItemId } = await seedPickableShipment(tx, 1);
         await tx.delete(wmsTables.outboundBatchWorkItems).where(eq(wmsTables.outboundBatchWorkItems.id, workItemId));
@@ -98,14 +98,14 @@ describeIfDb('WaybillLabelPrintRepository (DB integration)', () => {
   });
 
   describe('lockShipmentKey', () => {
-    it('박스가 있으면 그 id 를 돌려준다(KEY SHARE 로 잡는다)', async () => {
+    it('상자가 있으면 그 id 를 돌려준다(KEY SHARE 로 잡는다)', async () => {
       await inRollbackTx(db, async (tx) => {
         const { shipmentId } = await seedPickableShipment(tx, 1);
         expect(await repo.lockShipmentKey(tx, shipmentId)).toEqual({ id: shipmentId });
       });
     });
 
-    it('박스가 없으면 null', async () => {
+    it('상자가 없으면 null', async () => {
       await inRollbackTx(db, async (tx) => {
         expect(await repo.lockShipmentKey(tx, randomUUID())).toBeNull();
       });

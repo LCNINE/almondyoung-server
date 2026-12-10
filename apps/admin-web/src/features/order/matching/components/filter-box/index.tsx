@@ -15,13 +15,11 @@ import {
   SELECT_CHIP,
   VALUE_CELL,
 } from '../mockup-styles';
+import { SALES_CHANNEL_SITE_OPTIONS } from '@/lib/api/domains/sales-channel/vocabulary';
 
 const SALES_CHANNEL_OPTIONS = [
   { value: 'all', label: '전체 판매처' },
-  { value: 'medusa', label: '자사몰 (Medusa)' },
-  { value: 'naver', label: '네이버 스마트스토어' },
-  { value: 'coupang', label: '쿠팡' },
-  { value: '3pl', label: '수기·기타' },
+  ...SALES_CHANNEL_SITE_OPTIONS,
 ];
 
 type KeywordType = MatchingFilter['keywordType'];

@@ -89,7 +89,7 @@ describe('shortPickDraft', () => {
   });
 });
 
-describe('buildShortPickRequest — 보내기 직전에 다시 조회한 박스로', () => {
+describe('buildShortPickRequest — 보내기 직전에 다시 조회한 상자로', () => {
   it('버전·위치를 채운 요청', () => {
     expect(buildShortPickRequest(fresh(), [{ shipmentLineId: 'l-1', qty: 4 }], 'item_damaged')).toEqual({
       ok: true,
@@ -160,7 +160,7 @@ describe('shortPickErrorMessage', () => {
     [new ConflictError('x', 'SHORT_PICK_LINE_STALE'), SHORT_PICK_STALE_MESSAGE],
     [new ConflictError('x', 'SHORT_PICK_WORK_ITEM_WAITING'), SHORT_PICK_UNAVAILABLE_MESSAGE],
     [new ConflictError('x', 'PICKING_SESSION_NOT_ACTIVE'), SHORT_PICK_UNAVAILABLE_MESSAGE],
-    [new ConflictError('x', 'SHORT_PICK_DISPATCH_EXISTS'), '이미 출고된 박스예요.'],
+    [new ConflictError('x', 'SHORT_PICK_DISPATCH_EXISTS'), '이미 출고된 상자예요.'],
     [new ApiError('POST /shipments/s/short-picks → 403', 403, 'FORBIDDEN'), '결품 보고 권한이 없어요. 관리자에게 요청해 주세요.'],
   ])('%s', (error, message) => {
     expect(shortPickErrorMessage(error)).toBe(message);

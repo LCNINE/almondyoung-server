@@ -9,7 +9,7 @@ export const INSPECTION_ACTIONS = {
   all: { id: 'inspect-all', key: 'F8', label: '이 상품 전량' },
   shortPick: { id: 'inspect-short-pick', key: 'F9', label: '결품' },
   force: { id: 'inspect-force', key: 'F10', label: '강제출고' },
-  withdraw: { id: 'inspect-withdraw', key: 'F11', label: '박스 빼기' },
+  withdraw: { id: 'inspect-withdraw', key: 'F11', label: '상자 빼기' },
   reprint: { id: 'inspect-reprint', key: 'F12', label: '송장 재출력' },
   putDown: { id: 'inspect-put-down', key: 'Escape', label: '내려놓기' },
   /** 송장 대기에서만 — 박스를 든 동안 F8 은 «이 상품 전량» 이다 */

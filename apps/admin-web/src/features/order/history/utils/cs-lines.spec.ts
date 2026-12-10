@@ -95,11 +95,11 @@ describe('C/S상태 줄', () => {
 
   it('송장변경은 한 줄로 보이고, 바뀐 번호는 마우스를 올렸을 때 보인다', () => {
     const records = [
-      record({ type: 'waybill_change', note: '4123 → 5678 (합포장)' }),
+      record({ type: 'waybill_change', note: '4123 → 5678 (묶음)' }),
     ];
     const [line] = csLinesOf(row(records), row(records), false);
 
     expect(line.text).toBe('-송장변경처리완료');
-    expect(line.note).toBe('4123 → 5678 (합포장)');
+    expect(line.note).toBe('4123 → 5678 (묶음)');
   });
 });

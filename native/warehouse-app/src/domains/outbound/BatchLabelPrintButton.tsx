@@ -170,7 +170,7 @@ export function BatchLabelPrintButton({
       ]);
       const shipmentIds = printableShipmentIds(workItems);
       if (shipmentIds.length === 0) {
-        setNotice('인쇄할 박스가 없어요.');
+        setNotice('인쇄할 상자가 없어요.');
         return;
       }
       const printed = states ? new Set(states.filter(wasPrinted).map((state) => state.shipmentId)) : null;

@@ -49,19 +49,19 @@ describe('WaybillLabelPrintManager.confirm — 잠금 순서', () => {
     return { manager, calls, prints };
   }
 
-  it('박스 KEY SHARE 를 작업 항목 잠금보다 먼저 잡는다', async () => {
+  it('상자 KEY SHARE 를 작업 항목 잠금보다 먼저 잡는다', async () => {
     const { manager, calls } = setup({ id: 'shp' }, { id: 'wi' });
     await manager.confirm('shp', fingerprint, { id: 'actor' });
     expect(calls).toEqual(['lockShipmentKey', 'lockActiveWorkItem', 'assemble', 'listByShipments', 'record']);
   });
 
-  it('출고된 박스(활성 작업 항목 없음)도 진행해 기록한다', async () => {
+  it('출고된 상자(활성 작업 항목 없음)도 진행해 기록한다', async () => {
     const { manager, calls } = setup({ id: 'shp' }, null);
     await expect(manager.confirm('shp', fingerprint, { id: 'actor' })).resolves.toMatchObject({ revision: 1 });
     expect(calls).toContain('record');
   });
 
-  it('박스가 없으면 WAYBILL_SHIPMENT_NOT_FOUND — 작업 항목을 잠그지 않는다', async () => {
+  it('상자가 없으면 WAYBILL_SHIPMENT_NOT_FOUND — 작업 항목을 잠그지 않는다', async () => {
     const { manager, prints } = setup(null, null);
     await expect(manager.confirm('shp', fingerprint, { id: 'actor' })).rejects.toThrow(/^WAYBILL_SHIPMENT_NOT_FOUND:/);
     expect(prints.lockActiveWorkItem).not.toHaveBeenCalled();

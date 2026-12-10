@@ -31,8 +31,6 @@ import type {
   ShipmentPlanningCommandResponse,
   RecallShipmentRequest,
   ShipmentRecallOperation,
-  ReportShipmentShortPickRequest,
-  ShipmentShortPickOperation,
 } from '../../../types/dto/fulfillment';
 import { ALMONDYOUNG_API_BASE_URL } from '@/const';
 import { client } from '../../client';
@@ -222,19 +220,6 @@ export const fulfillmentOrder = {
   ): Promise<ShipmentRecallOperation> => {
     const response = await client.get(
       `${ALMONDYOUNG_API_BASE_URL}/shipment-recall-operations/${encodeURIComponent(operationId)}`
-    );
-    return response.data;
-  },
-
-  reportShortPick: async (
-    shipmentId: string,
-    data: ReportShipmentShortPickRequest,
-    idempotencyKey: string
-  ): Promise<ShipmentShortPickOperation> => {
-    const response = await client.post(
-      `${ALMONDYOUNG_API_BASE_URL}/shipments/${encodeURIComponent(shipmentId)}/short-picks`,
-      data,
-      { headers: { 'Idempotency-Key': idempotencyKey } }
     );
     return response.data;
   },

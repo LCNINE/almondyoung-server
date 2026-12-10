@@ -41,7 +41,7 @@ describeIfDb('시작된 배치에 합류 (스펙 §7)', () => {
       await tx.select().from(wmsTables.batchInventorySessions).where(eq(wmsTables.batchInventorySessions.id, sessionId))
     )[0];
 
-  it('그 박스만 배정·인계하고 다른 박스의 배정은 그대로다 — 복구 healthy, 불변식 통과', async () => {
+  it('그 상자만 배정·인계하고 다른 상자의 배정은 그대로다 — 복구 healthy, 불변식 통과', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second, loose, wiring, sessionId } = await startedBatchWithLooseBox(tx);
       const othersBefore = await allocationsOf(tx, [first.workItemId, second.workItemId]);
@@ -76,7 +76,7 @@ describeIfDb('시작된 배치에 합류 (스펙 §7)', () => {
     });
   });
 
-  it('다른 박스의 송장 지문은 변하지 않고, 합류한 박스는 출력 전(never_printed)이다', async () => {
+  it('다른 상자의 송장 지문은 변하지 않고, 합류한 상자는 출력 전(never_printed)이다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first } = await seedTwoBoxBatch(tx, 1, 10);
       await promoteToCarrierWaybill(tx, first);

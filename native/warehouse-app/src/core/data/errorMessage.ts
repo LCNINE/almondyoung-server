@@ -71,12 +71,12 @@ export const WAYBILL_STALE_MESSAGE =
 export const WAYBILL_NOT_DISPATCHABLE_MESSAGE =
   '한진 등록이 끝나지 않은 송장이에요. 관리자에게 운송장 발급 상태를 확인해 달라고 해 주세요.';
 export const WAYBILL_LABEL_NOT_ALLOCATED_MESSAGE =
-  '작업이 시작되지 않은 박스예요. 배치 화면에서 「작업 시작」을 먼저 눌러 주세요.';
+  '작업이 시작되지 않은 상자예요. 배치 화면에서 「작업 시작」을 먼저 눌러 주세요.';
 
-export const SHIPMENT_WITHDRAWN_MESSAGE = '빠진 박스예요. 송장은 버려 주세요.';
+export const SHIPMENT_WITHDRAWN_MESSAGE = '빠진 상자예요. 송장은 버려 주세요.';
 
 export const SHIPMENT_HANDED_OVER_TO_SELLMATE_MESSAGE =
-  '셀메이트가 내보내는 주문의 박스예요. 이 박스는 두고 다음으로 넘어가 주세요.';
+  '셀메이트가 내보내는 주문의 상자예요. 이 상자는 두고 다음으로 넘어가 주세요.';
 
 /** 재고 배정 잠금 다툼·교착(409 STOCK_ALLOCATION_BUSY·DEADLOCK_RETRY) — 반영된 것이 없다 */
 export const STOCK_ALLOCATION_BUSY_MESSAGE =
@@ -84,9 +84,9 @@ export const STOCK_ALLOCATION_BUSY_MESSAGE =
 const STOCK_ALLOCATION_BUSY_CODES = ['STOCK_ALLOCATION_BUSY', 'DEADLOCK_RETRY'];
 
 // 출고 저장 경로(스캔·강제출고)가 저장점 안에서 거절한 코드를 현장이 할 일로 묶는다.
-const RETRY_OUTBOUND_MESSAGE = '방금 박스 상태가 바뀌어 반영하지 못했어요. 한 번 더 해 주세요.';
+const RETRY_OUTBOUND_MESSAGE = '방금 상자 상태가 바뀌어 반영하지 못했어요. 한 번 더 해 주세요.';
 const BATCH_RECORD_MISSING_MESSAGE =
-  '이 박스의 배치 작업 기록을 찾지 못했어요. 송장을 다시 스캔하고, 같으면 관리자에게 확인해 주세요.';
+  '이 상자의 배치 작업 기록을 찾지 못했어요. 송장을 다시 스캔하고, 같으면 관리자에게 확인해 주세요.';
 const INSPECTION_MISMATCH_MESSAGE =
   '검수 기록이 맞지 않아 반영하지 못했어요. 담은 상품은 그대로 두고 관리자에게 확인해 주세요.';
 const DISPATCH_MISMATCH_MESSAGE =
@@ -94,7 +94,7 @@ const DISPATCH_MISMATCH_MESSAGE =
 const PICKING_METHOD_MESSAGE = '이 배치의 피킹 방식을 확인해야 해요. 관리자에게 문의해 주세요.';
 const SESSION_RECORD_MESSAGE = '배치 재고 기록을 확인해야 해요. 관리자에게 문의해 주세요.';
 const WAITING_OPERATION_MESSAGE =
-  '이 박스에 처리 중인 변경(취소·합포장 등)이 있어요. 관리자에게 확인해 주세요.';
+  '이 상자에 처리 중인 변경(취소·묶음 등)이 있어요. 관리자에게 확인해 주세요.';
 
 const SAVE_POINT_OUTBOUND_MESSAGES: Record<string, string> = {
   PICKING_COMPONENT_CHANGED_RETRY: RETRY_OUTBOUND_MESSAGE,
@@ -117,8 +117,8 @@ const SAVE_POINT_OUTBOUND_MESSAGES: Record<string, string> = {
   SHIPMENT_TOTE_NOT_RELEASED:
     '바구니 배정이 남아 있어 출고하지 못했어요. 관리자에게 바구니 배정을 풀어 달라고 해 주세요.',
   SHIPMENT_INVOICE_NOT_READY:
-    '이 박스의 송장이 출고할 상태가 아니에요. 관리자에게 송장 상태를 확인해 달라고 해 주세요.',
-  WORK_ITEM_HANDOFF_REQUIRED: '다른 작업자가 맡은 박스예요. 관리자에게 넘겨 달라고 해 주세요.',
+    '이 상자의 송장이 출고할 상태가 아니에요. 관리자에게 송장 상태를 확인해 달라고 해 주세요.',
+  WORK_ITEM_HANDOFF_REQUIRED: '다른 작업자가 맡은 상자예요. 관리자에게 넘겨 달라고 해 주세요.',
   PICKING_BATCH_STRATEGY_MISMATCH: PICKING_METHOD_MESSAGE,
   PICKING_STRATEGY_PROVIDER_MISMATCH: PICKING_METHOD_MESSAGE,
   PICKING_STRATEGY_REGISTRY_UNAVAILABLE: PICKING_METHOD_MESSAGE,
@@ -152,9 +152,9 @@ const OUTBOUND_CONFLICT_MESSAGES: Record<string, string> = {
   SIMPLE_OUTBOUND_OVERSCAN: '이 상품은 이미 필요한 수량을 다 채웠어요',
   SIMPLE_OUTBOUND_WORK_ITEM_MISSING:
     '이 송장은 오늘 배치에 없어요 — 관리자에게 문의해 주세요',
-  SIMPLE_OUTBOUND_CLAIMED_BY_OTHER: '다른 작업자가 이 박스를 작업 중이에요',
+  SIMPLE_OUTBOUND_CLAIMED_BY_OTHER: '다른 작업자가 이 상자를 작업 중이에요',
   WORKER_ACTIVE_CLAIM_EXISTS:
-    '다른 박스를 아직 작업 중이에요. 그 박스를 마치거나 내려놓은 뒤 다시 찍어 주세요.',
+    '다른 상자를 아직 작업 중이에요. 그 상자를 마치거나 내려놓은 뒤 다시 찍어 주세요.',
   SIMPLE_OUTBOUND_METHOD_UNSUPPORTED:
     '이 배치는 개별 피킹이 아니라 앱에서 처리할 수 없어요 — 관리자에게 문의해 주세요',
   LABEL_REPRINT_REQUIRED:
@@ -165,34 +165,34 @@ const OUTBOUND_CONFLICT_MESSAGES: Record<string, string> = {
   BATCH_NOT_JOINABLE:
     '이 배치에는 더 넣을 수 없어요(끝났거나 멈춘 배치). 다른 배치를 골라 주세요.',
   PICKING_BATCH_EMPTY:
-    '배치에 박스가 없어서 시작할 수 없어요. 관리자 화면에서 박스를 먼저 넣어 주세요.',
+    '배치에 상자가 없어서 시작할 수 없어요. 관리자 화면에서 상자를 먼저 넣어 주세요.',
   SHIPMENT_WITHDRAWN: SHIPMENT_WITHDRAWN_MESSAGE,
   SHIPMENT_ALREADY_WITHDRAWING:
-    '이미 빼는 중인 박스예요. 송장을 스캔해 뺄 상품을 되돌림 바구니에 넣어 주세요.',
-  SHIPMENT_NOT_WITHDRAWING: '빼는 중인 박스가 아니에요. 송장을 다시 스캔해 주세요.',
-  REMOVAL_NOT_PENDING: '이 상품은 이 박스에서 뺄 게 없어요.',
-  WITHDRAWAL_WAYBILL_NOT_VOIDABLE: '이 박스의 송장을 지금 처리할 수 없어요. 이 상품은 아직 빠지지 않았어요. 관리자에게 송장 처리를 요청해 주세요.',
+    '이미 빼는 중인 상자예요. 송장을 스캔해 뺄 상품을 되돌림 바구니에 넣어 주세요.',
+  SHIPMENT_NOT_WITHDRAWING: '빼는 중인 상자가 아니에요. 송장을 다시 스캔해 주세요.',
+  REMOVAL_NOT_PENDING: '이 상품은 이 상자에서 뺄 게 없어요.',
+  WITHDRAWAL_WAYBILL_NOT_VOIDABLE: '이 상자의 송장을 지금 처리할 수 없어요. 이 상품은 아직 빠지지 않았어요. 관리자에게 송장 처리를 요청해 주세요.',
   SHIPMENT_LINE_INSPECTION_STALE: '검수 기록이 맞지 않아요. 관리자에게 문의해 주세요.',
   SHIPMENT_ACTIVE_WORK_ITEM:
-    '이미 다른 배치에 들어 있는 박스예요.',
+    '이미 다른 배치에 들어 있는 상자예요.',
   OUTBOUND_BATCH_CART_CAPACITY_EXCEEDED:
     '이 배치의 카트 바구니가 다 찼어요.',
   WORK_ITEM_TOTE_RELEASE_REQUIRED:
     '바구니 배정을 먼저 풀어야 뺄 수 있어요. 관리자에게 문의해 주세요.',
   WORK_ITEM_DISPATCH_EXISTS:
-    '이미 출고 처리된 박스라 뺄 수 없어요.',
+    '이미 출고 처리된 상자라 뺄 수 없어요.',
   WORK_ITEM_ALLOCATED:
-    '결품 처리 중인 박스예요. 관리자에게 문의해 주세요.',
+    '결품 처리 중인 상자예요. 관리자에게 문의해 주세요.',
   OUTBOUND_BATCH_STARTED_RETRY:
     '방금 작업이 시작된 배치예요. 다시 넣어 주세요.',
   PICKING_SESSION_NOT_ACTIVE: SESSION_RECORD_MESSAGE,
   SHIPMENT_NOT_DISPATCHABLE:
-    '지금 출고할 수 없는 박스예요. 주문이 취소되거나 바뀌었을 수 있어요. 담은 상품은 그대로 두고 관리자에게 확인해 주세요.',
+    '지금 출고할 수 없는 상자예요. 주문이 취소되거나 바뀌었을 수 있어요. 담은 상품은 그대로 두고 관리자에게 확인해 주세요.',
   SHIPMENT_NOT_INSPECTION_READY:
-    '아직 검수할 수 없는 박스예요. 관리자에게 확인해 주세요.',
+    '아직 검수할 수 없는 상자예요. 관리자에게 확인해 주세요.',
   SHIPMENT_SESSION_NOT_ACTIVE: SESSION_RECORD_MESSAGE,
   SHIPMENT_PACKER_LEASE_REQUIRED:
-    '이 박스의 작업자 확인이 맞지 않아요. 관리자에게 확인해 주세요.',
+    '이 상자의 작업자 확인이 맞지 않아요. 관리자에게 확인해 주세요.',
 };
 
 const INBOUND_WORKFLOW_MESSAGES: Record<string, string> = {
@@ -228,14 +228,14 @@ const RETURN_PUTAWAY_MESSAGES: Record<string, string> = {
 
 // 출고 저장 거절을 서버가 관리자 화면에 남겼으면, 관리자에게 무엇을 말할지 대신 그 사실을 알린다.
 // 작업자가 그 자리에서 할 일이 정해진 코드(한 번 더·두고 넘어가기 등)는 여기 없으니 원래 안내를 둔다.
-const RECORDED_NOTICE = '관리자 화면에 이 박스가 표시됐어요. 관리자를 불러 주세요.';
+const RECORDED_NOTICE = '관리자 화면에 이 상자가 표시됐어요. 관리자를 불러 주세요.';
 const KEEP_GOODS = '담은 상품은 그대로 두세요.';
-const RECORDED_BATCH_RECORD = '이 박스의 배치 작업 기록을 찾지 못했어요.';
+const RECORDED_BATCH_RECORD = '이 상자의 배치 작업 기록을 찾지 못했어요.';
 const RECORDED_INSPECTION = `검수 기록이 맞지 않아 반영하지 못했어요. ${KEEP_GOODS}`;
 const RECORDED_DISPATCH = `출고 수량과 재고 기록이 맞지 않아 출고하지 못했어요. ${KEEP_GOODS}`;
 const RECORDED_PICKING_METHOD = '이 배치의 피킹 방식을 확인해야 해요.';
-const RECORDED_WAITING_OPERATION = '이 박스에 처리 중인 변경(취소·합포장 등)이 있어요.';
-const RECORDED_HANDOFF = '다른 작업자가 맡은 박스예요.';
+const RECORDED_WAITING_OPERATION = '이 상자에 처리 중인 변경(취소·묶음 등)이 있어요.';
+const RECORDED_HANDOFF = '다른 작업자가 맡은 상자예요.';
 const RECORDED_SESSION = '배치 재고 기록을 확인해야 해요.';
 
 const RECORDED_REASONS: Record<string, string> = {
@@ -251,12 +251,12 @@ const RECORDED_REASONS: Record<string, string> = {
   SHIPMENT_DISPATCH_ALLOCATION_MISMATCH: RECORDED_DISPATCH,
   SHIPMENT_DISPATCH_CUSTODY_MISMATCH: RECORDED_DISPATCH,
   SHIPMENT_TOTE_NOT_RELEASED: '바구니 배정이 남아 있어 출고하지 못했어요.',
-  SHIPMENT_INVOICE_NOT_READY: '이 박스의 송장이 출고할 상태가 아니에요.',
+  SHIPMENT_INVOICE_NOT_READY: '이 상자의 송장이 출고할 상태가 아니에요.',
   WAYBILL_STALE: '주문(주소·상품)이 바뀌어 이 송장은 쓸 수 없어요.',
   WAYBILL_NOT_DISPATCHABLE: '한진 등록이 끝나지 않은 송장이에요.',
   WORK_ITEM_HANDOFF_REQUIRED: RECORDED_HANDOFF,
   SIMPLE_OUTBOUND_CLAIMED_BY_OTHER: RECORDED_HANDOFF,
-  SHIPMENT_PACKER_LEASE_REQUIRED: '이 박스의 작업자 확인이 맞지 않아요.',
+  SHIPMENT_PACKER_LEASE_REQUIRED: '이 상자의 작업자 확인이 맞지 않아요.',
   PICKING_BATCH_STRATEGY_MISMATCH: RECORDED_PICKING_METHOD,
   PICKING_STRATEGY_PROVIDER_MISMATCH: RECORDED_PICKING_METHOD,
   PICKING_STRATEGY_REGISTRY_UNAVAILABLE: RECORDED_PICKING_METHOD,
@@ -265,8 +265,8 @@ const RECORDED_REASONS: Record<string, string> = {
   WORK_ITEM_WAITING_OPERATION_INVALID: RECORDED_WAITING_OPERATION,
   WORK_ITEM_WAITING_OPERATION_MISSING: RECORDED_WAITING_OPERATION,
   WORK_ITEM_WAITING_OPERATION_UNSUPPORTED: RECORDED_WAITING_OPERATION,
-  SHIPMENT_NOT_DISPATCHABLE: `지금 출고할 수 없는 박스예요. 주문이 취소되거나 바뀌었을 수 있어요. ${KEEP_GOODS}`,
-  SHIPMENT_NOT_INSPECTION_READY: '아직 검수할 수 없는 박스예요.',
+  SHIPMENT_NOT_DISPATCHABLE: `지금 출고할 수 없는 상자예요. 주문이 취소되거나 바뀌었을 수 있어요. ${KEEP_GOODS}`,
+  SHIPMENT_NOT_INSPECTION_READY: '아직 검수할 수 없는 상자예요.',
   SHIPMENT_SESSION_MISSING: RECORDED_SESSION,
   SHIPMENT_SESSION_NOT_ACTIVE: RECORDED_SESSION,
   PICKING_SESSION_NOT_ACTIVE: RECORDED_SESSION,

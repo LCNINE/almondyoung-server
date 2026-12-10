@@ -119,21 +119,21 @@ describe('server error parser', () => {
 
 describe('Korean outbound error guidance', () => {
   it.each([
-    ['PICKING_BATCH_EMPTY', '배치에 박스가 없어서 시작할 수 없어요. 배치 상세에서 박스를 먼저 넣어 주세요.'],
+    ['PICKING_BATCH_EMPTY', '배치에 상자가 없어서 시작할 수 없어요. 배치 상세에서 상자를 먼저 넣어 주세요.'],
     ['PICKING_BATCH_NOT_STARTED', '피킹 화면에서 「피킹 시작」을 먼저 눌러 주세요.'],
-    ['WAYBILL_LABEL_NOT_ALLOCATED', '작업이 시작되지 않은 박스예요. 피킹 화면에서 「피킹 시작」을 먼저 눌러 주세요.'],
+    ['WAYBILL_LABEL_NOT_ALLOCATED', '작업이 시작되지 않은 상자예요. 피킹 화면에서 「피킹 시작」을 먼저 눌러 주세요.'],
     ['PICKING_SESSION_NOT_ACTIVE', '배치 재고 작업이 진행 가능한 상태가 아니에요. 배치 상세에서 재고 작업 상태를 확인해 주세요.'],
-    ['SHIPMENT_ALREADY_WITHDRAWING', '이미 빼는 중인 박스예요. 창고 담당자에게 뺄 상품의 되돌림 처리를 요청해 주세요.'],
+    ['SHIPMENT_ALREADY_WITHDRAWING', '이미 빼는 중인 상자예요. 창고 담당자에게 뺄 상품의 되돌림 처리를 요청해 주세요.'],
     ['LABEL_REPRINT_REQUIRED', '송장이 바뀌었거나 아직 출력하지 않았어요. 창고 담당자에게 프린터가 있는 창고 앱에서 송장을 출력하도록 요청해 주세요.'],
     ['WAYBILL_NOT_DISPATCHABLE', '한진 등록이 끝나지 않은 송장이에요. 출고 상세에서 운송장 발급 상태를 확인해 주세요.'],
-    ['SHORT_PICK_WORK_ITEM_WAITING', '이 박스는 지금 결품을 보고할 수 없어요. 창고 담당자에게 송장을 다시 스캔하도록 요청해 주세요.'],
+    ['SHORT_PICK_WORK_ITEM_WAITING', '이 상자는 지금 결품을 보고할 수 없어요. 창고 담당자에게 송장을 다시 스캔하도록 요청해 주세요.'],
     ['SHORT_PICK_INVOICE_NOT_VOIDABLE', '송장을 지금 무효화할 수 없어 결품을 보고하지 못했어요. 출고 상세에서 송장 상태를 확인해 주세요.'],
   ])('shows administrator action for %s', (code, expected) => {
     expect(getServerDenyMessage({ statusCode: 409, response: { code, message: 'English server message' } })).toBe(expected);
   });
 
   it.each([
-    ['SHIPMENT_WITHDRAWN', '배치에서 빠졌거나 빠지는 중인 박스예요. 창고 담당자에게 해당 송장을 사용하지 않도록 알려 주세요.'],
+    ['SHIPMENT_WITHDRAWN', '배치에서 빠졌거나 빠지는 중인 상자예요. 창고 담당자에게 해당 송장을 사용하지 않도록 알려 주세요.'],
     [
       'WAYBILL_STALE',
       '주문(주소·상품)이 바뀌어 이 송장은 쓸 수 없어요. 출고 상세에서 송장 상태를 확인해 주세요. 재발급이 가능한 상태라면 재발급해 주세요.',
@@ -175,7 +175,7 @@ describe('Korean outbound error guidance', () => {
     };
     expect(parseServerError(error).code).toBe('SHIPMENT_WITHDRAWN');
     expect(getServerDenyMessage(error)).toBe(
-      '배치에서 빠졌거나 빠지는 중인 박스예요. 창고 담당자에게 해당 송장을 사용하지 않도록 알려 주세요.'
+      '배치에서 빠졌거나 빠지는 중인 상자예요. 창고 담당자에게 해당 송장을 사용하지 않도록 알려 주세요.'
     );
   });
 
@@ -263,7 +263,7 @@ describe('batch blocker toast fallback', () => {
       expect(message).toContain('2개 중 0개 부족');
       expect(message).toContain('재고 부족');
       expect(message).not.toContain(body.message);
-      expect(message).not.toContain('박스 2개');
+      expect(message).not.toContain('상자 2개');
     }
   );
 
@@ -294,7 +294,7 @@ describe('batch blocker toast fallback', () => {
     expect(message).toContain('SKU-A');
     expect(message).toContain('3개 중 ?개 부족');
     expect(message).toContain('NEW_REASON');
-    expect(message).toContain('일부 박스의 상세 사유를 확인하지 못했어요.');
+    expect(message).toContain('일부 상자의 상세 사유를 확인하지 못했어요.');
     expect(message).toContain('서버 상세: Shipment shipment-full-id cannot join: 1 blocker(s)');
   });
 
@@ -339,7 +339,7 @@ describe('batch blocker toast fallback', () => {
 
     expect(message).toContain('차단 항목 2건');
     expect(message).toContain('SKU-A');
-    expect(message).toContain('일부 박스의 상세 사유를 확인하지 못했어요.');
+    expect(message).toContain('일부 상자의 상세 사유를 확인하지 못했어요.');
     expect(message).toContain(body.message);
   });
 
@@ -356,7 +356,7 @@ describe('batch blocker toast fallback', () => {
       });
 
       expect(message).toContain('배치를 시작하지 못했어요.');
-      expect(message).toContain('일부 박스의 상세 사유를 확인하지 못했어요.');
+      expect(message).toContain('일부 상자의 상세 사유를 확인하지 못했어요.');
       expect(message).toContain('Batch batch-1 cannot start: 0 blocker(s)');
       if (Array.isArray(errors)) expect(message).toContain('차단 항목 0건');
     }
@@ -403,7 +403,7 @@ describe('preparation reason message priority', () => {
     [
       'SHIPMENT_SNAPSHOT_CHANGED',
       'review_batch',
-      '박스의 출고 정보가 바뀌었어요. 주문과 송장 상태를 확인해 주세요.',
+      '상자의 출고 정보가 바뀌었어요. 주문과 송장 상태를 확인해 주세요.',
     ],
     [
       'ALLOCATION_INVALID',
@@ -413,7 +413,7 @@ describe('preparation reason message priority', () => {
     [
       'ELIGIBILITY_CHANGED',
       'review_batch',
-      '박스의 출고 가능 상태가 바뀌었어요. 주문과 배치 상태를 확인해 주세요.',
+      '상자의 출고 가능 상태가 바뀌었어요. 주문과 배치 상태를 확인해 주세요.',
     ],
     [
       'ACTIVE_WORK_REQUIRES_REVIEW',
@@ -530,7 +530,7 @@ describe('batch blocker groups', () => {
     );
   }
 
-  it('주문번호가 비어 있으면 내부 박스 ID를 패널과 토스트에 표시하지 않는다', () => {
+  it('주문번호가 비어 있으면 내부 상자 ID를 패널과 토스트에 표시하지 않는다', () => {
     const blocker = {
       shipmentId: 'box-uuid',
       orderNos: [],
@@ -554,11 +554,11 @@ describe('batch blocker groups', () => {
   });
 
   it.each([
-    ['INBOUND_PENDING', 'BATCH_START_BLOCKED', '창고 담당자에게 적치 완료를 요청한 뒤 다시 「피킹 시작」을 누르거나, 배치 상세에서 이 박스를 빼고 시작하세요.'],
+    ['INBOUND_PENDING', 'BATCH_START_BLOCKED', '창고 담당자에게 적치 완료를 요청한 뒤 다시 「피킹 시작」을 누르거나, 배치 상세에서 이 상자를 빼고 시작하세요.'],
     ['INBOUND_PENDING', 'BATCH_JOIN_BLOCKED', '창고 담당자에게 적치 완료를 요청한 뒤 다시 넣어 주세요.'],
-    ['STOCK_SHORT', 'BATCH_START_BLOCKED', '배치 상세에서 이 박스를 빼고 시작하세요.'],
+    ['STOCK_SHORT', 'BATCH_START_BLOCKED', '배치 상세에서 이 상자를 빼고 시작하세요.'],
     ['STOCK_SHORT', 'BATCH_JOIN_BLOCKED', '재고가 모자라 이 배치에 넣을 수 없어요. 재고를 확인해 주세요.'],
-    ['WAYBILL_NOT_READY', 'BATCH_START_BLOCKED', '출고 상세에서 송장 상태를 확인하고 발급(재발급)한 뒤 다시 시작하거나, 배치 상세에서 이 박스를 빼고 시작하세요.'],
+    ['WAYBILL_NOT_READY', 'BATCH_START_BLOCKED', '출고 상세에서 송장 상태를 확인하고 발급(재발급)한 뒤 다시 시작하거나, 배치 상세에서 이 상자를 빼고 시작하세요.'],
     ['WAYBILL_NOT_READY', 'BATCH_JOIN_BLOCKED', '출고 상세에서 송장 상태를 확인하고 발급(재발급)한 뒤 다시 넣어 주세요.'],
   ])('guides the administrator for %s in %s', (reason, code, expected) => {
     const result = group([{ shipmentId: 'box-1', reason, requiredQty: 1, shortQty: 1 }], code);
@@ -619,7 +619,7 @@ describe('batch blocker groups', () => {
       result.groups
         .map((g) => [g.title, ...g.rows.map(flatRow), g.guidance].join(' '))
         .join(' ')
-    ).toContain('배치 상세에서 이 박스를 빼고 시작하세요.');
+    ).toContain('배치 상세에서 이 상자를 빼고 시작하세요.');
   });
 
   it('합류 차단에는 합류용 조치 안내를 보여 준다', () => {

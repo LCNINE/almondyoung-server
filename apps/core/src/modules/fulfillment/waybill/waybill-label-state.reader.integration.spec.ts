@@ -41,7 +41,7 @@ describeIfDb('송장 상태 리더 (DB integration)', () => {
     });
   });
 
-  it('수기 송장은 external, 송장이 무효화된 박스는 unavailable + 사유 코드', async () => {
+  it('수기 송장은 external, 송장이 무효화된 상자는 unavailable + 사유 코드', async () => {
     await inRollbackTx(db, async (tx) => {
       const manual = await seedPickableShipment(tx, 1);
       await startBatchFor(tx, manual);
@@ -58,7 +58,7 @@ describeIfDb('송장 상태 리더 (DB integration)', () => {
     });
   });
 
-  it('forBatch 는 배치의 활성 박스마다 상태를 준다', async () => {
+  it('forBatch 는 배치의 활성 상자마다 상태를 준다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second } = await seedTwoBoxBatch(tx);
       await promoteToCarrierWaybill(tx, first);
@@ -74,7 +74,7 @@ describeIfDb('송장 상태 리더 (DB integration)', () => {
     });
   });
 
-  it('forBatch 는 취소를 기다리는 박스만 cancelPending 으로 싣는다', async () => {
+  it('forBatch 는 취소를 기다리는 상자만 cancelPending 으로 싣는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second } = await seedTwoBoxBatch(tx);
       await startBatchFor(tx, first);
@@ -110,7 +110,7 @@ describeIfDb('송장 상태 리더 (DB integration)', () => {
     });
   });
 
-  it('forBatch 는 박스마다 작업 상태·지금 송장번호·가린 받는 분을 싣는다(배치 현황 박스 목록)', async () => {
+  it('forBatch 는 상자마다 작업 상태·지금 송장번호·가린 받는 분을 싣는다(배치 현황 상자 목록)', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second } = await seedTwoBoxBatch(tx);
       await promoteToCarrierWaybill(tx, first);
@@ -146,7 +146,7 @@ describeIfDb('송장 상태 리더 (DB integration)', () => {
     });
   });
 
-  it('forBatch 는 박스마다 주문 번호·택배사·상품 종 수를 싣는다', async () => {
+  it('forBatch 는 상자마다 주문 번호·택배사·상품 종 수를 싣는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second } = await seedTwoBoxBatch(tx);
       await promoteToCarrierWaybill(tx, first);

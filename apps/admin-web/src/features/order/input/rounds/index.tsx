@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { CanOpen } from '@/components/auth/can';
 import { useOperatorNames } from '@/features/order/fulfillments/detail/operation-operator';
-import { CHANNEL } from '@/features/order/history/utils/channel-label';
+import { siteLabel } from '@/lib/api/domains/sales-channel/vocabulary';
 import type { OrderInputRound } from '@/lib/api/domains/orders/order-inputs.client';
 import {
   useManualOrderVendors,
@@ -83,7 +83,7 @@ export default function OrderInputRoundsTemplate() {
               <option value="all">판매처전체</option>
               {CHANNELS.map((channel) => (
                 <option key={channel} value={channel}>
-                  {CHANNEL[channel]}
+                  {siteLabel(channel)}
                 </option>
               ))}
               {vendors.data?.map((vendor) => (
@@ -136,11 +136,7 @@ export default function OrderInputRoundsTemplate() {
                         kind={
                           round.kind === 'channel' ? round.channel : round.kind
                         }
-                        label={
-                          MARK[round.kind] ??
-                          CHANNEL[round.channel] ??
-                          round.channel
-                        }
+                        label={MARK[round.kind] ?? siteLabel(round.channel)}
                       />
                     )}
                   </td>
@@ -148,7 +144,7 @@ export default function OrderInputRoundsTemplate() {
                     {round.vendorName ??
                       (round.kind === 'direct'
                         ? '수기·사유 주문'
-                        : (CHANNEL[round.channel] ?? round.channel))}
+                        : siteLabel(round.channel))}
                     {round.fileName && (
                       <span className="block text-[11px] font-normal break-all text-[#666]">
                         {round.fileName}

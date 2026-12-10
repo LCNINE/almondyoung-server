@@ -163,7 +163,7 @@ it('shows native and legacy storefront sales together and reconciles the monthly
   const table = screen.getByRole('table', {
     name: '월별 채널 매출과 회사 전체 합계, 원 단위',
   });
-  expect(table.textContent).toContain('현재 자사몰(메두사)');
+  expect(table.textContent).toContain('현재 자사몰');
   expect(table.textContent).toContain('이전 자사몰(카페24)');
   expect(table.textContent).toContain('₩180');
   expect(table.textContent).toContain('₩500');

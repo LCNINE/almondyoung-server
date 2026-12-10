@@ -191,7 +191,7 @@ describeIfDb('DraftBoxAmender (#1063 스펙 §6.3)', () => {
     });
   });
 
-  it('두 라인 박스에서 한 라인만 바꾸면 다른 라인의 줄은 그대로다', async () => {
+  it('두 라인 상자에서 한 라인만 바꾸면 다른 라인의 줄은 그대로다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { logistics, amender } = wire();
       const fx = await seedOrderWithDraftBox(tx, logistics, {
@@ -216,7 +216,7 @@ describeIfDb('DraftBoxAmender (#1063 스펙 §6.3)', () => {
     });
   });
 
-  it('새 SKU 재고가 모자라면 가능한 만큼만 예약하고 박스는 draft 로 남는다', async () => {
+  it('새 SKU 재고가 모자라면 가능한 만큼만 예약하고 상자는 draft 로 남는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { logistics, amender } = wire();
       const fx = await seedOrderWithDraftBox(tx, logistics, { lines: [{ quantity: 3, qtyPerUnits: [1] }] });
@@ -253,7 +253,7 @@ describeIfDb('DraftBoxAmender (#1063 스펙 §6.3)', () => {
     });
   });
 
-  it('draft 가 아닌 박스는 BOX_NOT_DRAFT', async () => {
+  it('draft 가 아닌 상자는 BOX_NOT_DRAFT', async () => {
     await inRollbackTx(db, async (tx) => {
       const { logistics, amender } = wire();
       const fx = await seedOrderWithDraftBox(tx, logistics, {

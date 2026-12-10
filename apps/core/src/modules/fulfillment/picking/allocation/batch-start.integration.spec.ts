@@ -15,7 +15,7 @@ describeIfDb('배치 시작 (startBatchPicking)', () => {
     await sql.end({ timeout: 5 });
   });
 
-  it('queued 박스 전부를 작업 항목 키로 배정하고 HAND_IN payload 에 배치·작업 항목·배정 신원을 싣는다', async () => {
+  it('queued 상자 전부를 작업 항목 키로 배정하고 HAND_IN payload 에 배치·작업 항목·배정 신원을 싣는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second } = await seedTwoBoxBatch(tx);
       const { picking } = assembleOutbound(tx);
@@ -90,7 +90,7 @@ describeIfDb('배치 시작 (startBatchPicking)', () => {
     });
   });
 
-  it('한 박스의 위치 재고가 모자라면 시작이 실패하고 배정·세션·시작 시각이 남지 않는다', async () => {
+  it('한 상자의 위치 재고가 모자라면 시작이 실패하고 배정·세션·시작 시각이 남지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second } = await seedTwoBoxBatch(tx, 3, 4); // 2 + 3 > 4
       const { picking } = assembleOutbound(tx);
@@ -237,7 +237,7 @@ describeIfDb('배치 시작 (startBatchPicking)', () => {
     });
   });
 
-  it('스스로 못 채우는 박스만 막히고, 그 박스가 쥔 일부 몫 때문에 다른 박스가 보고되지 않는다', async () => {
+  it('스스로 못 채우는 상자만 막히고, 그 상자가 쥔 일부 몫 때문에 다른 상자가 보고되지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       // 재고 4 — first 2개는 채울 수 있고 second 5개는 혼자서도 못 채운다. 줄 id 순과 무관하게 second 만 막히고,
       // 부족분은 first 가 쓰고 남은 2 로 잰 3 이다.
@@ -256,7 +256,7 @@ describeIfDb('배치 시작 (startBatchPicking)', () => {
     });
   });
 
-  it('송장이 무효인 박스와 재고가 모자란 줄을 한 번에 보고한다', async () => {
+  it('송장이 무효인 상자와 재고가 모자란 줄을 한 번에 보고한다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second } = await seedTwoBoxBatch(tx, 3, 4);
       await tx.update(wmsTables.waybills).set({ status: 'voided' }).where(eq(wmsTables.waybills.id, first.waybillId));
@@ -273,7 +273,7 @@ describeIfDb('배치 시작 (startBatchPicking)', () => {
     });
   });
 
-  it('막힌 박스마다 그 박스에 든 주문번호를 싣는다 — 표시 번호가 없으면 채널 주문번호', async () => {
+  it('막힌 상자마다 그 상자에 든 주문번호를 싣는다 — 표시 번호가 없으면 채널 주문번호', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first } = await seedTwoBoxBatch(tx, 1, 5);
       await tx.update(wmsTables.waybills).set({ status: 'voided' }).where(eq(wmsTables.waybills.id, first.waybillId));

@@ -53,7 +53,7 @@ describe('RemoveBoxPanel', () => {
     expect(screen.getByRole('button', { name: '빼기' })).toBeDisabled();
     await user.type(screen.getByLabelText('빼는 이유'), '고객 요청');
     await user.click(screen.getByRole('button', { name: '빼기' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('박스를 뺐어요');
+    expect(await screen.findByRole('status')).toHaveTextContent('상자를 뺐어요');
     expect(calls.at(-1)).toEqual({ method: 'DELETE', path: '/outbound-batches/b-1/shipments/s-1' });
   });
 });

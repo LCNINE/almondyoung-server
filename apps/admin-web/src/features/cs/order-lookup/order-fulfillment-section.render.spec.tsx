@@ -161,7 +161,7 @@ it('상자 읽기 권한에서 Core 보류 표시만 보이고 권한이 없으�
   expect(screen.queryByText('발송 보류')).toBeNull();
 });
 
-it('합포장 상자에서는 다른 출고주문의 사유를 현재 주문의 사유로 열지 않는다', () => {
+it('묶음 상자에서는 다른 출고주문의 사유를 현재 주문의 사유로 열지 않는다', () => {
   mockPermissions = [
     'fulfillment.order.read',
     'fulfillment.shipment.read',
@@ -420,7 +420,7 @@ it.each([
     true,
   ],
   [
-    '합포장 상자 — 대상은 이 출고주문',
+    '묶음 상자 — 대상은 이 출고주문',
     draft({ fulfillmentOrderIds: ['fo-1', 'fo-9'] }),
     true,
   ],

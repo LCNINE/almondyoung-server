@@ -5,6 +5,7 @@
 
 import { formatDwell } from '../../../utils/format-dwell';
 import type { AmendmentRecord } from './sales-order-amendments.shape';
+import { siteLabel } from '../sales-channel/vocabulary';
 
 export type SettlementPhase = 'in_progress' | 'delayed' | 'refused';
 export interface SettlementView {
@@ -55,7 +56,7 @@ export type CancelAction =
   | { kind: 'seller_center'; label: string };
 
 const CHANNEL_CANCEL_REQUEST_REASON = 'CHANNEL_CANCEL_REQUEST';
-const SELLER_CENTER: Record<string, string> = { naver: '네이버', coupang: '쿠팡' };
+const SELLER_CENTER: Record<string, string> = { naver: siteLabel('naver'), coupang: siteLabel('coupang') };
 const REJECTION_LABELS: Record<string, string> = {
   NOT_SUPPORTED: '자동 취소 불가 채널',
   ORDER_NOT_FOUND: '채널에 주문 없음',

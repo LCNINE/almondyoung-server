@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { CHANNEL } from '@/features/order/history/utils/channel-label';
+import { siteLabel } from '@/lib/api/domains/sales-channel/vocabulary';
 import type { CollectedChannel } from '@/lib/api/domains/orders/order-inputs.client';
 import { getServerDenyMessage } from '@/lib/api/server-error';
 import { useRunOrderCollection } from '@/lib/services/channel/mutations';
@@ -91,7 +91,7 @@ export function usePullOrders() {
       setOutcomes((prev) =>
         new Map(prev).set(channel, {
           ok: false,
-          text: `${CHANNEL[channel]} : ${getServerDenyMessage(error, '가져오기를 시작하지 못했습니다.')}`,
+          text: `${siteLabel(channel)} : ${getServerDenyMessage(error, '가져오기를 시작하지 못했습니다.')}`,
         })
       );
     }

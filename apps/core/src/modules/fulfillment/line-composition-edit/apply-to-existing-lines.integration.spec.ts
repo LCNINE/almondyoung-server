@@ -418,7 +418,7 @@ describeIfDb('기존 출고에도 적용 (#1063 스펙 §7.2)', () => {
     });
   });
 
-  it('잠금 아래에서 FO 가 닫혔거나 라인에 살아 있는 박스가 없으면 적용 불가로 센다', async () => {
+  it('잠금 아래에서 FO 가 닫혔거나 라인에 살아 있는 상자가 없으면 적용 불가로 센다', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wire(tx);
       const closedFo = await seedOrderWithDraftBox(tx, w.logistics, {
@@ -469,7 +469,7 @@ describeIfDb('기존 출고에도 적용 (#1063 스펙 §7.2)', () => {
     });
   });
 
-  it('박스 맞추기가 불변식 경합으로 재시도를 요구하면 작업 중으로 센다', async () => {
+  it('상자 맞추기가 불변식 경합으로 재시도를 요구하면 작업 중으로 센다', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wire(tx);
       const fx = await seedOrderWithDraftBox(tx, w.logistics, {
@@ -551,7 +551,7 @@ describeIfDb('기존 출고에도 적용 (#1063 스펙 §7.2)', () => {
     });
   });
 
-  it('새 구성이 직배송 SKU 면 박스에 넣지 않고 적용 불가로 센다', async () => {
+  it('새 구성이 직배송 SKU 면 상자에 넣지 않고 적용 불가로 센다', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wire(tx);
       const fx = await seedOrderWithDraftBox(tx, w.logistics, {

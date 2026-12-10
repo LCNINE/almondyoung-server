@@ -296,7 +296,7 @@ describe('서버에 올리기', () => {
     expect(rechecks()).toBe(4);
   });
 
-  it('출고 스캔은 박스 화면이 남긴 송장·상품 이름을 함께 올린다', async () => {
+  it('출고 스캔은 상자 화면이 남긴 송장·상품 이름을 함께 올린다', async () => {
     const { store, sent, runtime } = await setup(() => ({ decided: [] }));
     await rememberBoxLabel(store, 'scope-a', 'box-1', {
       trackingNo: '512345678901',

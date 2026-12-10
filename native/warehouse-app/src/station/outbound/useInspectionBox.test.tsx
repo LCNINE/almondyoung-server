@@ -79,7 +79,7 @@ async function setup(fake: FakeBox = BOX) {
   return { server, runtime, found, events, view, saved };
 }
 
-describe('useInspectionBox — 박스 하나의 스캔 큐(스펙 §6.3·§10.1)', () => {
+describe('useInspectionBox — 상자 하나의 스캔 큐(스펙 §6.3·§10.1)', () => {
   it('A, A, B 를 찍은 순서와 수량 그대로 보낸다 — 응답이 늦어도', async () => {
     const { server, saved } = await setup();
     const release = server.holdSends();
@@ -243,7 +243,7 @@ describe('useInspectionBox — 박스 하나의 스캔 큐(스펙 §6.3·§10.1)
     expect(server.scans).toHaveLength(1);
   });
 
-  it('결과를 모르는 스캔이 남으면 이 박스만 막고, settle 은 확인할 일로 넘겨 바로 끝난다', async () => {
+  it('결과를 모르는 스캔이 남으면 이 상자만 막고, settle 은 확인할 일로 넘겨 바로 끝난다', async () => {
     const { server, runtime, saved } = await setup();
     server.loseResponses(true);
     act(() => {
@@ -290,7 +290,7 @@ describe('useInspectionBox — 박스 하나의 스캔 큐(스펙 §6.3·§10.1)
     await expect(box.settle()).rejects.toThrow(UNCERTAIN_SCAN_MESSAGE);
   });
 
-  it('다른 박스의 확인 못 한 스캔은 이 박스를 막지 않는다', async () => {
+  it('다른 상자의 확인 못 한 스캔은 이 상자를 막지 않는다', async () => {
     const server = createOutboundServer({ boxes: [BOX] });
     const runtime = createTestRuntime(server);
     await runtime.store.begin({
@@ -315,7 +315,7 @@ describe('useInspectionBox — 박스 하나의 스캔 큐(스펙 §6.3·§10.1)
     expect(box.checking).toEqual([]);
   });
 
-  it('다른 일(입고 등)의 확인 못 한 작업은 여전히 입력을 막고 그 작업을 알리지만, 보낼 스캔이 없는 박스는 내려놓을 수 있다', async () => {
+  it('다른 일(입고 등)의 확인 못 한 작업은 여전히 입력을 막고 그 작업을 알리지만, 보낼 스캔이 없는 상자는 내려놓을 수 있다', async () => {
     const server = createOutboundServer({ boxes: [BOX] });
     const runtime = createTestRuntime(server);
     await runtime.store.begin({
@@ -409,7 +409,7 @@ describe('useInspectionBox — 박스 하나의 스캔 큐(스펙 §6.3·§10.1)
     await expect(box.settle()).rejects.toThrow(UNCERTAIN_SCAN_MESSAGE);
   });
 
-  it('이 박스의 스캔이 로그인 만료로 결과를 모르면 다른 일이 있어도 내려놓기를 거절하고 앞 스캔을 알린다', async () => {
+  it('이 상자의 스캔이 로그인 만료로 결과를 모르면 다른 일이 있어도 내려놓기를 거절하고 앞 스캔을 알린다', async () => {
     const server = createOutboundServer({ boxes: [BOX] });
     const runtime = createTestRuntime({
       request: async <T,>(o: Parameters<typeof server.request>[0]): Promise<T> => {
@@ -440,7 +440,7 @@ describe('useInspectionBox — 박스 하나의 스캔 큐(스펙 §6.3·§10.1)
     await expect(box.settle()).rejects.toThrow(UNCERTAIN_SCAN_MESSAGE);
   });
 
-  it('내려놓은 박스의 늦은 결과는 화면에 알리지 않고, 뒤에 줄 선 스캔도 보내지 않는다', async () => {
+  it('내려놓은 상자의 늦은 결과는 화면에 알리지 않고, 뒤에 줄 선 스캔도 보내지 않는다', async () => {
     const { server, runtime, events, view, saved } = await setup();
     server.loseResponses(true);
     act(() => {

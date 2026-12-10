@@ -17,7 +17,7 @@ const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 const actor = { id: randomUUID(), roles: ['master'] };
 
-describeIfDb('송장 스캔 — 빠지는·빠진 박스 (스펙 §10.5, PR 3)', () => {
+describeIfDb('송장 스캔 — 빠지는·빠진 상자 (스펙 §10.5, PR 3)', () => {
   const { sql, db } = makeDb(DATABASE_URL as string);
   afterAll(async () => {
     await sql.end({ timeout: 5 });
@@ -141,7 +141,7 @@ describeIfDb('송장 스캔 — 빠지는·빠진 박스 (스펙 §10.5, PR 3)',
     });
   });
 
-  it('시작 전 배치에서 제외된 박스는 withdrawn 이 아니다(null)', async () => {
+  it('시작 전 배치에서 제외된 상자는 withdrawn 이 아니다(null)', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second, wiring } = await (async () => {
         const seeded = await seedTwoBoxBatch(tx, 1, 10);
@@ -160,7 +160,7 @@ describeIfDb('송장 스캔 — 빠지는·빠진 박스 (스펙 §10.5, PR 3)',
     });
   });
 
-  it('forBatch 는 빼는 중인 박스를 withdrawing 으로 싣는다', async () => {
+  it('forBatch 는 빼는 중인 상자를 withdrawing 으로 싣는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second } = await pickedAndWithdrawn(tx);
       const views = await assembleLabels(ambientDbService(tx)).states.forBatch(first.batchId, tx);
@@ -168,7 +168,7 @@ describeIfDb('송장 스캔 — 빠지는·빠진 박스 (스펙 §10.5, PR 3)',
     });
   });
 
-  it('draft 로 나간 박스는 withdrawn(exitTo draft) — 다시 계획돼 시작되면 버린 종이는 세지 않아 never_printed', async () => {
+  it('draft 로 나간 상자는 withdrawn(exitTo draft) — 다시 계획돼 시작되면 버린 종이는 세지 않아 never_printed', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second } = await seedTwoBoxBatch(tx, 1, 10);
       const wiring = assembleOutbound(tx);

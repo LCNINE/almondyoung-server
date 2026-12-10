@@ -132,10 +132,9 @@ describe('useWaitingOrders', () => {
       },
       { warehouseId: 'w-1', skuIds: ['s1'] }
     );
-    await waitFor(() => expect(request).toHaveBeenCalled());
-    await act(async () => {});
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(request).toHaveBeenCalled();
     expect(result.current.failed).toBe(false);
-    expect(result.current.ready).toBe(true);
     expect(result.current.unavailable).toBe(true);
     expect(result.current.of('s1')).toBeNull();
   });

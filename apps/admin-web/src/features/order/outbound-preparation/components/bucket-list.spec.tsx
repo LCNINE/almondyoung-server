@@ -134,20 +134,23 @@ it('이어서 할 상자는 송장 실패 사유와 상자 상세 링크를 보�
       singleCount: 2,
       multiCount: 0,
       shipments: [
-        shipment(
-          's1',
-          '운송사가 송장 번호를 주지 않았어요 (ERROR-01) — 상자 화면에서 확인해요'
-        ),
+        {
+          ...shipment(
+            's1',
+            '운송사가 송장 번호를 주지 않았어요 — 상자 화면에서 확인해요'
+          ),
+          carrierCode: 'ERROR-01',
+        },
         shipment('s2', null),
       ],
     })
   );
 
   expect(
-    screen.getByText(
-      '운송사가 송장 번호를 주지 않았어요 (ERROR-01) — 상자 화면에서 확인해요'
-    )
-  ).toBeTruthy();
+    screen
+      .getByText('운송사가 송장 번호를 주지 않았어요 — 상자 화면에서 확인해요')
+      .getAttribute('title')
+  ).toBe('운송사 코드: ERROR-01');
   const links = screen.getAllByRole('link', { name: '상자 상세' });
   expect(links.map((link) => link.getAttribute('href'))).toEqual([
     '/order/fulfillments?shipmentId=s1',
@@ -888,7 +891,7 @@ it('출고 지시된(이어서 처리) 상자에는 순위 메뉴를 두지 않�
   expect(tierMenus()).toEqual([]);
 });
 
-it('합포장 상자에는 메뉴 대신 주문마다 바꾸라고 안내한다', () => {
+it('묶음 상자에는 메뉴 대신 주문마다 바꾸라고 안내한다', () => {
   render(
     list({
       bucket: 'unavailable',

@@ -94,7 +94,6 @@ describe('resolvePiiScreen', () => {
       reveal: true,
       revealScope: 'detail',
     });
-    expect(resolvePiiScreen('/order/inspection')).toEqual(RAD);
     expect(resolvePiiScreen('/order/stall-board')).toEqual({
       opens: 'recipient',
       reveal: true,

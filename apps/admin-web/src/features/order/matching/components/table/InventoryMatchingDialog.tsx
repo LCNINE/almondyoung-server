@@ -471,7 +471,7 @@ export function InventoryMatchingDialog({
           {/* ─────────── 자동 매칭 ─────────── */}
           {activeTab === 'auto' && (
             <div className="space-y-6 py-6">
-              {/* 안내 박스 */}
+              {/* 안내 상자 */}
               <div className="rounded-md border p-3 bg-orange-50 text-[13px] leading-5">
                 <div className="font-medium mb-1">
                   1. 자동 SKU 구성 매칭 : 재고가 생성된 적이 없는 모든 재고 관리

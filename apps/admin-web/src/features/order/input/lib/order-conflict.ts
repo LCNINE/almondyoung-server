@@ -1,4 +1,4 @@
-import { CHANNEL } from '@/features/order/history/utils/channel-label';
+import { siteLabel } from '@/lib/api/domains/sales-channel/vocabulary';
 import { parseServerError, record } from '@/lib/api/server-error';
 import { clockText } from '../input-links';
 
@@ -60,7 +60,7 @@ function detailsOf(
     conflict
       ? [
           [
-            conflict.vendorName ?? CHANNEL['3pl'],
+            conflict.vendorName ?? siteLabel('3pl'),
             conflict.round !== null ? `${conflict.round}차` : null,
             clockText(conflict.createdAt, now),
           ]

@@ -43,7 +43,7 @@ it('입고를 기다리는 줄은 입고 화면으로 가는 링크다', () => {
   ).toBe('/inventory/inbound');
 });
 
-it('합포장 줄은 출고주문 상세로 가는 링크이고, 출고주문이 없으면 글자만 낸다', () => {
+it('묶음 줄은 출고주문 상세로 가는 링크이고, 출고주문이 없으면 글자만 낸다', () => {
   const { unmount } = render(
     <ShortageSplitAction
       shortage={shortage({ consolidated: true })}
@@ -53,7 +53,7 @@ it('합포장 줄은 출고주문 상세로 가는 링크이고, 출고주문이
 
   expect(
     screen
-      .getByRole('link', { name: '합포장 — 출고주문 상세에서' })
+      .getByRole('link', { name: '묶음 — 출고주문 상세에서' })
       .getAttribute('href')
   ).toBe('/order/fulfillments/fo-1?shipmentId=box+1');
 
@@ -61,7 +61,7 @@ it('합포장 줄은 출고주문 상세로 가는 링크이고, 출고주문이
   render(<ShortageSplitAction shortage={shortage({ consolidated: true })} />);
 
   expect(screen.queryByRole('link')).toBeNull();
-  expect(screen.getByText('합포장 — 출고주문 상세에서')).toBeTruthy();
+  expect(screen.getByText('묶음 — 출고주문 상세에서')).toBeTruthy();
 });
 
 describe('화면 권한이 없을 때', () => {
@@ -80,7 +80,7 @@ describe('화면 권한이 없을 때', () => {
     expect(screen.getByText('입고 대기')).toBeTruthy();
   });
 
-  it('합포장은 링크 없이 글자로 남는다', () => {
+  it('묶음은 링크 없이 글자로 남는다', () => {
     render(
       <ShortageSplitAction
         shortage={shortage({ consolidated: true })}
@@ -89,6 +89,6 @@ describe('화면 권한이 없을 때', () => {
     );
 
     expect(screen.queryByRole('link')).toBeNull();
-    expect(screen.getByText('합포장 — 출고주문 상세에서')).toBeTruthy();
+    expect(screen.getByText('묶음 — 출고주문 상세에서')).toBeTruthy();
   });
 });

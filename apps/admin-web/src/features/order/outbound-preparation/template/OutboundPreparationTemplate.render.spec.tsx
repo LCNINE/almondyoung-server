@@ -150,7 +150,7 @@ jest.mock('@/features/order/fulfillments/detail/consolidation-sheet', () => ({
     shipmentId: string;
     onPrepare?: (id: string) => void;
   }) => (
-    <div role="dialog" aria-label="합포장">
+    <div role="dialog" aria-label="묶음">
       {shipmentId}
       <button onClick={() => onPrepare?.('ready-2')}>이 상자 송장 발급</button>
     </div>
@@ -1160,7 +1160,7 @@ describe('OutboundPreparationTemplate', () => {
     ]);
   });
 
-  it('나누기 확인 창에서 먼저 들어올 상품의 상자를 빼면 남은 상자만 나누고, 합포장한 상자는 보내지 않는다', async () => {
+  it('나누기 확인 창에서 먼저 들어올 상품의 상자를 빼면 남은 상자만 나누고, 묶음 상자는 보내지 않는다', async () => {
     partialBoxes();
     mockSplit.mockResolvedValueOnce({ succeeded: ['p1'], failed: [] });
     render(<OutboundPreparationTemplate />);
@@ -1168,7 +1168,7 @@ describe('OutboundPreparationTemplate', () => {
     const dialog = await openSplitConfirm();
     const waiting = within(dialog).getByRole('list', { name: '기다릴 상품' });
 
-    // 들어올 예정이 있는 상품이 먼저, 합포장한 상자의 몫은 세지 않는다
+    // 들어올 예정이 있는 상품이 먼저, 묶음 상자의 몫은 세지 않는다
     expect(
       within(waiting)
         .getAllByRole('listitem')
@@ -1475,7 +1475,7 @@ describe('OutboundPreparationTemplate', () => {
     ).toBe(false);
   });
 
-  it('합칠 주문의 각 줄에서 합포장 시트를 연다', async () => {
+  it('합칠 주문의 각 줄에서 묶음 시트를 연다', async () => {
     render(<OutboundPreparationTemplate />);
     await userEvent.click(
       row('합칠 주문 있음').getByRole('button', { name: '내역보기' })
@@ -1483,7 +1483,7 @@ describe('OutboundPreparationTemplate', () => {
     await userEvent.click(screen.getAllByRole('button', { name: '합치기' })[1]);
 
     expect(
-      within(screen.getByRole('dialog', { name: '합포장' })).getByText(
+      within(screen.getByRole('dialog', { name: '묶음' })).getByText(
         'mergeable-2'
       )
     ).toBeTruthy();
@@ -1805,7 +1805,7 @@ describe('OutboundPreparationTemplate', () => {
   });
 });
 
-describe('합포장 결과에서 넘어온 상자', () => {
+describe('묶음 결과에서 넘어온 상자', () => {
   it('넘어온 상자 하나만 담은 확인 창을 열고 주소에서 상자를 지운다', async () => {
     mockParams = new URLSearchParams({ warehouseId: 'w1', prepare: 'ready-5' });
     render(<OutboundPreparationTemplate />);
@@ -1994,7 +1994,7 @@ describe('합포장 결과에서 넘어온 상자', () => {
       screen.getByRole('button', { name: '이 상자 송장 발급' })
     );
 
-    expect(screen.queryByRole('dialog', { name: '합포장' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: '묶음' })).toBeNull();
     expect(
       await screen.findByText('완전출고 1건의 송장을 발급할까요?')
     ).toBeTruthy();
