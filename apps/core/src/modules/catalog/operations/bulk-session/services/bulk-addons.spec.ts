@@ -1,5 +1,7 @@
 import {
+  addonFormatErrors,
   addonPrefillRows,
+  addonRowError,
   canonicalAddons,
   formatAddons,
   parseCanonicalAddons,
@@ -10,6 +12,7 @@ import {
 
 const RIBBON_ID = '0198f000-0000-7000-8000-0000000000a1';
 const BOX_ID = '0198f000-0000-7000-8000-0000000000b1';
+const STALE_VARIANT_ID = '0198f000-0000-7000-8000-0000000000c1';
 
 const refs = new Map<string, AddonRefLookup>([
   [
@@ -99,8 +102,7 @@ describe('readAddonRows', () => {
         row(3, { linkedProduct: 'P-000002', combination: 'ov-green' }),
         row(4, { linkedProduct: 'P-000002' }),
         row(5, { linkedProduct: 'NEW-1' }),
-        row(6, { linkedProduct: 'BOX-1', sortOrder: '첫째' }),
-        row(7, { linkedProduct: '' }),
+        row(6, { linkedProduct: 'P-000002', combination: STALE_VARIANT_ID }),
       ],
       ctx,
     );
@@ -111,10 +113,35 @@ describe('readAddonRows', () => {
         '3행: 연결상품에 없는 연결조합입니다: ov-green. 연결상품의 조합 시트 값을 그대로 붙여 넣어 주세요.',
         '4행: 옵션이 있는 상품은 연결조합을 적어 주세요.',
         '5행: 같은 파일에서 새로 등록하는 상품은 연결할 수 없습니다.',
-        '6행: 정렬은 0 이상 정수여야 합니다: 첫째',
-        '7행: 연결상품이 비었습니다.',
+        `6행: 연결한 품목을 찾을 수 없습니다: ${STALE_VARIANT_ID}. 연결상품에서 빠진 품목이면 이 행을 지워 주세요.`,
       ],
     });
+  });
+
+  it('accepts the raw variant id the form writes for a link it could not name', () => {
+    const result = readAddonRows([row(2, { linkedProduct: 'P-000002', combination: 'v-red' })], ctx);
+
+    expect(result).toMatchObject({ links: [{ masterId: RIBBON_ID, variantId: 'v-red', rowNumber: 2 }] });
+  });
+
+  it('format errors are reported before any lookup, with row numbers', () => {
+    const rows = [row(6, { linkedProduct: 'BOX-1', sortOrder: '첫째' }), row(7, { linkedProduct: '' })];
+    const expected = ['6행: 정렬은 0 이상 정수여야 합니다: 첫째', '7행: 연결상품이 비었습니다.'];
+
+    expect(addonFormatErrors(rows)).toEqual(expected);
+    expect(readAddonRows(rows, { lookup: () => undefined })).toEqual({ errors: expected });
+  });
+
+  it('lists the first rows then the rest as a count so the reason stays visible', () => {
+    const rows = [2, 3, 4, 5, 6].map((n) => row(n, { linkedProduct: n === 2 ? '없음' : 'BOX-1' }));
+
+    expect(addonFormatErrors(rows)).toEqual([
+      '2, 3, 4행 외 2행: 없음 행과 연결 행을 함께 쓸 수 없습니다. 연결을 모두 끊으려면 없음 한 행만 남겨 주세요.',
+    ]);
+    expect(addonRowError([3, 4, 5, 6], '자기 상품은 연결할 수 없습니다.')).toBe(
+      '[선택옵션 3, 4, 5행 외 1행] 자기 상품은 연결할 수 없습니다.',
+    );
+    expect(addonRowError([], '자기 상품은 연결할 수 없습니다.')).toBe('[선택옵션] 자기 상품은 연결할 수 없습니다.');
   });
 
   it('the same link twice is an error with row numbers', () => {

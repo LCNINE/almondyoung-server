@@ -16,7 +16,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const SAME_FILE_NEW_PRODUCT_MESSAGE =
   '같은 파일에서 새로 등록하는 상품은 선택 옵션으로 연결할 수 없습니다. 그 상품을 먼저 게시한 뒤 상품코드로 연결해 주세요.';
 
-// 연결상품 칸은 같은 파일의 상품키, 상품코드, 상품 id 순으로 찾는다
 @Injectable()
 export class BulkAddonRefReader {
   constructor(

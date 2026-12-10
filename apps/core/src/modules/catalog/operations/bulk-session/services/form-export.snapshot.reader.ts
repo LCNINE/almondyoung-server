@@ -379,7 +379,6 @@ export class FormExportSnapshotReader {
     };
   }
 
-  // 연결 상품은 상품코드, 없으면 상품 id 로 적는다
   private async addonRefs(
     tx: DbTransaction,
     addons: ProductAddon[],
@@ -390,16 +389,29 @@ export class FormExportSnapshotReader {
         if (err instanceof NotFoundException) return null;
         throw err;
       });
-      if (!linked) continue;
+      const liveVariantIds = linked
+        ? new Set((await this.versionLoader.getVariants(tx, masterId, linked.id)).map((v) => v.id))
+        : new Set<string>();
 
-      const liveVariantIds = new Set((await this.versionLoader.getVariants(tx, masterId, linked.id)).map((v) => v.id));
-      for (const addon of addons.filter((a) => a.masterId === masterId && liveVariantIds.has(a.variantId))) {
+      for (const addon of addons.filter((a) => a.masterId === masterId)) {
+        const key = `${masterId}:${addon.variantId}`;
+        if (!linked) {
+          result.set(key, { ref: masterId, combination: addon.variantId });
+          continue;
+        }
+
+        const ref = linked.productCode || masterId;
+        if (!liveVariantIds.has(addon.variantId)) {
+          result.set(key, { ref, combination: addon.variantId });
+          continue;
+        }
+
         const optionValues = await this.optionLoader.getVariantOptionValues(tx, addon.variantId, linked.id, LOCALE);
         const combination = optionValues
           .map((ov) => ov.id)
           .sort()
           .join('+');
-        result.set(`${masterId}:${addon.variantId}`, { ref: linked.productCode || masterId, combination });
+        result.set(key, { ref, combination });
       }
     }
 

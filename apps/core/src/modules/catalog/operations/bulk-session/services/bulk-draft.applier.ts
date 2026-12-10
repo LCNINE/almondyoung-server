@@ -22,6 +22,7 @@ import { extractSimplePrices } from './form-export.pricing-judge';
 import { applyDecisions } from './bulk-session.diff';
 import { ADDONS_FIELD, parseFieldPath, QUANTITY_DISCOUNT_FIELD } from './bulk-session.fields';
 import { parseCanonicalQuantityDiscount } from './bulk-quantity-discount';
+import { addonRowError } from './bulk-addons';
 import { stripPolicyFields } from './bulk-session.policy';
 import { BulkSessionComboResolver } from './bulk-session.combos';
 import {
@@ -458,14 +459,10 @@ export class BulkDraftApplier {
     if (!payload.addons) throw new BadRequestError('선택옵션을 읽지 못했습니다. 파일을 다시 올려 주세요.');
 
     const rowNumbers = payload.addonRowNumbers ?? [];
-    const where = rowNumbers.length > 0 ? `${rowNumbers.join(', ')}행: ` : '';
-
     await this.addons.replaceForDraft(masterId, versionId, payload.addons, tx).catch((error: unknown) => {
       if (!(error instanceof BadRequestError)) throw error;
 
-      throw new BadRequestError(
-        formatRowErrors([{ sheet: '선택옵션', rowNumber: 0, message: `${where}${error.message}` }]),
-      );
+      throw new BadRequestError(addonRowError(rowNumbers, error.message));
     });
   }
 

@@ -29,6 +29,7 @@ import { PRICING_SENTINEL } from './form-export.sheets';
 import { isBulkItemPayload, type BulkItemInput, type FlatFields } from './bulk-session.types';
 import { buildOptionAdd, type OptionPlan } from './bulk-draft.options';
 import type { AddonRefLookup } from './bulk-addons';
+import { ProductAddonInvalidError } from '../../../core/addons/product-addon.manager';
 
 /**
  * 기록되는 페이크 applier. 기본은 성공이고, 케이스가 `fail` 로 특정 행만 던지게 만든다.
@@ -231,6 +232,7 @@ interface HarnessOpts {
    */
   createdComboMap?: Map<string, string>;
   addonRefMap?: Map<string, AddonRefLookup>;
+  publishVersionError?: Error;
 }
 
 function makeHarness(opts: HarnessOpts = {}) {
@@ -343,7 +345,7 @@ function makeHarness(opts: HarnessOpts = {}) {
   );
   const publishVersion = jest.fn(() => {
     ops.push({ kind: 'call', fn: 'publishVersion' });
-    return Promise.resolve();
+    return opts.publishVersionError ? Promise.reject(opts.publishVersionError) : Promise.resolve();
   });
   const versions = { getVersionById, getActiveVersion, publishVersion };
 
@@ -1711,6 +1713,40 @@ describe('BulkSessionJobManager.runPublishSlice', () => {
     expect(itemUpdates).toHaveLength(1);
     expect(itemUpdates[0].values.publishStatus).toBe('failed');
     expect(String(itemUpdates[0].values.publishError)).toContain('기준이 변경되었습니다');
+  });
+
+  it('선택 옵션 검사로 발행이 막히면 그 상품의 선택옵션 행 번호를 붙여 실패시킨다', async () => {
+    const { manager, updates } = makeHarness({
+      bulkItems: [
+        publishItemRow({
+          draftVersionId: 'V-draft',
+          input: {
+            bundle: {
+              product: {},
+              options: [],
+              variants: [],
+              categories: [],
+              constraint: null,
+              addons: [
+                { linkedProduct: 'RIBBON', rowNumber: '3' },
+                { linkedProduct: 'BOX-1', rowNumber: '4' },
+              ],
+            },
+            present: EMPTY_PRESENT,
+            errors: [],
+          },
+        }),
+      ],
+      publishDraftVersion: { id: 'V-draft', masterId: 'master-1', parentVersionId: 'V-base', status: 'draft' },
+      publishActiveVersion: { id: 'V-base' },
+      publishVersionError: new ProductAddonInvalidError('선택 옵션이 있는 상품은 연결할 수 없습니다.'),
+    });
+
+    await manager.runPublishSlice(PUBLISHING);
+
+    const itemUpdates = updates.filter((u) => u.table === 'items');
+    expect(itemUpdates[0].values.publishStatus).toBe('failed');
+    expect(itemUpdates[0].values.publishError).toBe('[선택옵션 3, 4행] 선택 옵션이 있는 상품은 연결할 수 없습니다.');
   });
 
   // 관문 ③ 회귀 (code review Important): `getActiveVersion` 이 NotFound 로 던지는 것은

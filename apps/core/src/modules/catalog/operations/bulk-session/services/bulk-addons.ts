@@ -39,10 +39,30 @@ function rowNumberOf(row: PrefillRow): number | null {
   return WHOLE_NUMBER.test(value) ? Number(value) : null;
 }
 
-function at(rows: PrefillRow[]): string {
-  const numbers = rows.map(rowNumberOf).filter((n): n is number => n !== null);
+const MAX_LISTED_ROWS = 3;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-  return numbers.length > 0 ? `${numbers.join(', ')}행: ` : '';
+export function formatAddonRowNumbers(rowNumbers: number[]): string {
+  const listed = rowNumbers.slice(0, MAX_LISTED_ROWS).join(', ');
+  const rest = rowNumbers.length - MAX_LISTED_ROWS;
+
+  return rest > 0 ? `${listed}행 외 ${rest}행` : `${listed}행`;
+}
+
+export function addonRowError(rowNumbers: number[], message: string): string {
+  if (rowNumbers.length === 0) return `[선택옵션] ${message}`;
+
+  return `[선택옵션 ${formatAddonRowNumbers(rowNumbers)}] ${message}`;
+}
+
+export function addonRowNumbersOf(rows: PrefillRow[]): number[] {
+  return rows.map(rowNumberOf).filter((n): n is number => n !== null);
+}
+
+function at(rows: PrefillRow[]): string {
+  const numbers = addonRowNumbersOf(rows);
+
+  return numbers.length > 0 ? `${formatAddonRowNumbers(numbers)}: ` : '';
 }
 
 function orderOf(row: PrefillRow): number {
@@ -53,7 +73,6 @@ function orderOf(row: PrefillRow): number {
 
 const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-// 정렬 칸 순서, 같으면 연결상품·연결조합·표시명 순이라 행이 놓인 순서와 무관하다
 function compareRows(a: PrefillRow, b: PrefillRow): number {
   const oa = orderOf(a);
   const ob = orderOf(b);
@@ -64,30 +83,43 @@ function compareRows(a: PrefillRow, b: PrefillRow): number {
 
 const isNoneRow = (row: PrefillRow): boolean => refOf(row) === ADDON_NONE;
 
-export function readAddonRows(rows: PrefillRow[], ctx: AddonRefContext): AddonRowsResult {
+export function addonFormatErrors(rows: PrefillRow[]): string[] {
   const noneRows = rows.filter(isNoneRow);
-  if (noneRows.length > 0) {
-    if (noneRows.length === rows.length) return { clear: true };
-
-    return {
-      errors: [`${at(rows)}없음 행과 연결 행을 함께 쓸 수 없습니다. 연결을 모두 끊으려면 없음 한 행만 남겨 주세요.`],
-    };
+  if (noneRows.length > 0 && noneRows.length < rows.length) {
+    return [`${at(rows)}없음 행과 연결 행을 함께 쓸 수 없습니다. 연결을 모두 끊으려면 없음 한 행만 남겨 주세요.`];
   }
+
+  const errors: string[] = [];
+  for (const row of rows) {
+    const sortOrder = cell(row, 'sortOrder');
+    if (sortOrder !== '' && !WHOLE_NUMBER.test(sortOrder))
+      errors.push(`${at([row])}정렬은 0 이상 정수여야 합니다: ${sortOrder}`);
+    if (refOf(row) === '') errors.push(`${at([row])}연결상품이 비었습니다.`);
+  }
+
+  return errors;
+}
+
+function variantOf(
+  found: { variantIdByCombination: ReadonlyMap<string, string> },
+  combination: string,
+): string | undefined {
+  const byCombination = found.variantIdByCombination.get(combination);
+  if (byCombination) return byCombination;
+
+  return [...found.variantIdByCombination.values()].find((variantId) => variantId === combination);
+}
+
+export function readAddonRows(rows: PrefillRow[], ctx: AddonRefContext): AddonRowsResult {
+  const formatErrors = addonFormatErrors(rows);
+  if (formatErrors.length > 0) return { errors: formatErrors };
+
+  if (rows.length > 0 && rows.every(isNoneRow)) return { clear: true };
 
   const errors: string[] = [];
   const resolved: Array<{ row: PrefillRow; masterId: string; variantId: string }> = [];
   for (const row of rows) {
     const ref = refOf(row);
-    const sortOrder = cell(row, 'sortOrder');
-    if (sortOrder !== '' && !WHOLE_NUMBER.test(sortOrder)) {
-      errors.push(`${at([row])}정렬은 0 이상 정수여야 합니다: ${sortOrder}`);
-      continue;
-    }
-    if (ref === '') {
-      errors.push(`${at([row])}연결상품이 비었습니다.`);
-      continue;
-    }
-
     const found = ctx.lookup(ref);
     if (!found) {
       errors.push(
@@ -101,12 +133,14 @@ export function readAddonRows(rows: PrefillRow[], ctx: AddonRefContext): AddonRo
     }
 
     const combination = comboOf(row);
-    const variantId = found.variantIdByCombination.get(combination);
+    const variantId = variantOf(found, combination);
     if (!variantId) {
       errors.push(
         combination === ''
           ? `${at([row])}옵션이 있는 상품은 연결조합을 적어 주세요.`
-          : `${at([row])}연결상품에 없는 연결조합입니다: ${combination}. 연결상품의 조합 시트 값을 그대로 붙여 넣어 주세요.`,
+          : UUID.test(combination)
+            ? `${at([row])}연결한 품목을 찾을 수 없습니다: ${combination}. 연결상품에서 빠진 품목이면 이 행을 지워 주세요.`
+            : `${at([row])}연결상품에 없는 연결조합입니다: ${combination}. 연결상품의 조합 시트 값을 그대로 붙여 넣어 주세요.`,
       );
       continue;
     }

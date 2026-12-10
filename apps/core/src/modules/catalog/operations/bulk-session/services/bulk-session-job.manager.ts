@@ -35,7 +35,8 @@ import {
   type PrefilledImages,
 } from './bulk-session.structure';
 import { ADDONS_FIELD, flattenBundle } from './bulk-session.fields';
-import { readAddonRows } from './bulk-addons';
+import { addonFormatErrors, addonRowError, addonRowNumbersOf, readAddonRows } from './bulk-addons';
+import { ProductAddonInvalidError } from '../../../core/addons/product-addon.manager';
 import { BulkAddonRefReader } from './bulk-addon-ref.reader';
 import { computeChanges, detectConflicts } from './bulk-session.diff';
 import { toConflictDecisionMap } from './bulk-session.reader';
@@ -785,8 +786,8 @@ export class BulkSessionJobManager {
       }
     }
 
-    if (ADDONS_FIELD in fields) {
-      const addonRows = input.bundle.addons ?? [];
+    const addonRows = input.bundle.addons ?? [];
+    if (ADDONS_FIELD in fields && addonFormatErrors(addonRows).length === 0) {
       const refs = await this.addonRefs.load(
         item.sessionId,
         addonRows.map((r) => r.linkedProduct ?? ''),
@@ -1083,10 +1084,16 @@ export class BulkSessionJobManager {
               .set({ bulkSessionId: null, updatedAt: new Date() })
               .where(eq(productMasterVersions.id, draftVersionId));
 
-            await this.versions.publishVersion(draftVersionId, locked.uploadedBy, trx, {
-              origin: 'bulk_import',
-              importSessionId: sessionId,
-            });
+            await this.versions
+              .publishVersion(draftVersionId, locked.uploadedBy, trx, {
+                origin: 'bulk_import',
+                importSessionId: sessionId,
+              })
+              .catch((error: unknown) => {
+                if (!(error instanceof ProductAddonInvalidError)) throw error;
+
+                throw new BadRequestError(addonRowError(addonRowNumbersOf(input?.bundle.addons ?? []), error.message));
+              });
           }
         } else {
           // 버전 없는 행(정책만 바뀐 수정 행): 정책을 걸 대상 버전은 현재 active 다.

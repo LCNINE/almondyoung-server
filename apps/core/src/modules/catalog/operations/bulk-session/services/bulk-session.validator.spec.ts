@@ -330,3 +330,28 @@ describe('판매정책 칸', () => {
     expect(validateFields(r, { pricingEditable: true })).toEqual([]);
   });
 });
+
+describe('validateFields — 선택옵션 형식', () => {
+  it('checks 정렬 on an update row even when the group compares unchanged', () => {
+    const errors = validateFields(
+      row(
+        {},
+        {
+          kind: 'update',
+          rowKey: 'P-000001',
+          bundle: {
+            product: {},
+            options: [],
+            variants: [],
+            categories: [],
+            constraint: null,
+            addons: [{ linkedProduct: 'RIBBON', combination: '', label: '', sortOrder: '첫째', rowNumber: '4' }],
+          },
+        },
+      ),
+      { pricingEditable: true },
+    );
+
+    expect(errors).toContainEqual({ sheet: '선택옵션', rowNumber: 0, message: 'P-000001: 4행: 정렬은 0 이상 정수여야 합니다: 첫째' });
+  });
+});

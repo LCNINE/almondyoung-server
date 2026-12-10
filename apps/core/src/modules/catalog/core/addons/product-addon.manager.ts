@@ -8,6 +8,8 @@ import { lockProductMasters } from '../products/services/product-master-lock';
 import { ProductAddonInput } from './product-addon.dto';
 import { ProductAddonReader } from './product-addon.reader';
 
+export class ProductAddonInvalidError extends BadRequestError {}
+
 @Injectable()
 export class ProductAddonManager {
   constructor(
@@ -16,7 +18,12 @@ export class ProductAddonManager {
     private readonly reader: ProductAddonReader,
   ) {}
 
-  async replaceForDraft(masterId: string, versionId: string, addons: ProductAddonInput[], tx?: DbTransaction): Promise<void> {
+  async replaceForDraft(
+    masterId: string,
+    versionId: string,
+    addons: ProductAddonInput[],
+    tx?: DbTransaction,
+  ): Promise<void> {
     await this.dbService.run(async (trx) => {
       await lockProductMasters(trx, [masterId]);
       await this.assertDraftVersion(masterId, versionId, trx);
@@ -41,26 +48,26 @@ export class ProductAddonManager {
 
     const variantIds = addons.map((a) => a.variantId);
     if (new Set(variantIds).size !== variantIds.length) {
-      throw new BadRequestError('같은 품목을 두 번 연결했습니다.');
+      throw new ProductAddonInvalidError('같은 품목을 두 번 연결했습니다.');
     }
     if (addons.some((a) => a.masterId === masterId)) {
-      throw new BadRequestError('자기 상품은 연결할 수 없습니다.');
+      throw new ProductAddonInvalidError('자기 상품은 연결할 수 없습니다.');
     }
     if (await this.reader.isAddonOfAnother(masterId, tx)) {
-      throw new BadRequestError('다른 상품의 선택 옵션인 상품에는 선택 옵션을 붙일 수 없습니다.');
+      throw new ProductAddonInvalidError('다른 상품의 선택 옵션인 상품에는 선택 옵션을 붙일 수 없습니다.');
     }
 
     for (const addon of addons) {
       const found = await this.reader.findActiveVariant(addon.masterId, addon.variantId, tx);
       if (!found) {
-        throw new BadRequestError('연결한 품목을 찾을 수 없습니다.');
+        throw new ProductAddonInvalidError('연결한 품목을 찾을 수 없습니다.');
       }
     }
 
     const nested = await this.reader.activeAddonsOf([...new Set(addons.map((a) => a.masterId))], tx);
     for (const [, linkedAddons] of nested) {
       if (linkedAddons.length > 0) {
-        throw new BadRequestError('선택 옵션이 있는 상품은 연결할 수 없습니다.');
+        throw new ProductAddonInvalidError('선택 옵션이 있는 상품은 연결할 수 없습니다.');
       }
     }
   }

@@ -22,6 +22,7 @@ jest.mock('./bulk-draft.fields', () => {
 import { BulkDraftApplier, type DraftInput } from './bulk-draft.applier';
 import { buildVersionData } from './bulk-draft.fields';
 import { BulkSessionComboResolver } from './bulk-session.combos';
+import { classifyPublishError } from './bulk-publish.errors';
 import type { FlatFields } from './bulk-session.types';
 
 const VERSION_ID = '0198f000-0000-7000-8000-000000000001';
@@ -757,11 +758,13 @@ describe('BulkDraftApplier — 선택 옵션', () => {
       addons: { replaceForDraft: () => Promise.reject(new BadRequestError('선택 옵션이 있는 상품은 연결할 수 없습니다.')) },
     });
 
-    await expect(
-      applier.apply(
+    const error: unknown = await applier
+      .apply(
         updateInput({ addons: 'RIBBON=ov-red=' }, { payload: { fields: { addons: 'RIBBON=ov-red=' }, addons: links, addonRowNumbers: [3, 4] } }),
         trx as never,
-      ),
-    ).rejects.toThrow('[선택옵션] 3, 4행: 선택 옵션이 있는 상품은 연결할 수 없습니다.');
+      )
+      .catch((e: unknown) => e);
+
+    expect(classifyPublishError(error, '생성')).toBe('[선택옵션 3, 4행] 선택 옵션이 있는 상품은 연결할 수 없습니다.');
   });
 });
