@@ -17,7 +17,7 @@ import {
   PreparationFacts,
 } from './outbound-preparation-classify';
 import { loadNotOursShipmentIds } from '../services/sellmate-handed-over-shipments';
-import { waybillFailureText } from '../waybill/waybill-failure-text';
+import { waybillFailure } from '../waybill/waybill-failure-text';
 import { loadShortPickReturns } from './short-pick-returns';
 import { batchExitReasonOf, loadNeedsNewWaybill, loadReturnedWorkItems } from './batch-returns';
 import { loadRecallReturns } from './recall-returns';
@@ -645,7 +645,10 @@ export class OutboundPreparationReader {
     for (const shipment of shipments) {
       const waybill = latest.get(shipment.shipmentId);
 
-      shipment.reason = waybill ? waybillFailureText(waybill) : null;
+      const failure = waybill ? waybillFailure(waybill) : null;
+
+      shipment.reason = failure?.text ?? null;
+      shipment.carrierCode = failure?.code ?? null;
     }
   }
 

@@ -1095,6 +1095,8 @@ export interface PreparationShipmentDto {
   totalQty: number;
   single: boolean;
   reason: string | null;
+  // 송장 실패면 운송사 코드. 옛 core 응답에는 없다
+  carrierCode?: string | null;
   // 서버가 품목별 수량을 주기 전 응답에는 없다.
   lines?: PreparationLineDto[];
   split?: ShipmentSplitShare | null;
