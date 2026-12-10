@@ -2055,6 +2055,27 @@ describe('SalesOrdersService business links', () => {
     ]);
   });
 
+  it('주문 쓰기 경로에서는 정·역방향 CS 사례 연결을 모두 거절한다', async () => {
+    const { service, state } = makeService();
+
+    await expect(
+      service.createBusinessLink(salesOrderId, {
+        relationName: 'related_case',
+        target: { type: 'cs_case', id: '33333333-3333-4333-8333-333333333333' },
+      }),
+    ).rejects.toThrow('CS 사례 연결은 CS 전용 경로에서만 할 수 있습니다.');
+
+    await expect(
+      service.createBusinessLink(salesOrderId, {
+        relationName: 'related_case',
+        source: { type: 'cs_case', externalRef: 'external-case' },
+        target: { type: 'sales_order', id: salesOrderId },
+      }),
+    ).rejects.toThrow('CS 사례 연결은 CS 전용 경로에서만 할 수 있습니다.');
+
+    expect(state.businessLinks).toHaveLength(0);
+  });
+
   it('links a cancellation-caused Wallet refund into the SalesOrder timeline without owning Wallet data', async () => {
     const { service, state } = makeService();
 
