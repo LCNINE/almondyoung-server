@@ -215,7 +215,7 @@ export interface OrderSalesChannel {
   name: string;
 }
 
-export type OrderKeywordScope = 'full' | 'order-product' | 'exact';
+export type OrderKeywordScope = 'full' | 'order-product';
 
 export interface SalesOrdersResponseDto {
   data: SalesOrderDto[];
