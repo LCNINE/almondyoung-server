@@ -32,25 +32,11 @@ import type {
   ReviseShipmentRecipientRequest,
   PlanShipmentRequest,
   RecallShipmentRequest,
-  ReportShipmentShortPickRequest,
   CreateShipmentConsolidationRequest,
-  ShipmentInspectionScanRequest,
-  ForceShipmentDispatchRequest,
   CreateOutboundBatchV2Request,
   ClaimBatchWorkItemRequest,
   HandoffBatchWorkItemRequest,
-  StartPickingV2Request,
-  DiscretePickingScanRequest,
   PickingHandoffRequest,
-  CompletePickingRequest,
-  AggregateBulkCartScanRequest,
-  AggregateSortScanRequest,
-  AggregateCartHandoffRequest,
-  RegisterToteRequest,
-  AssignToteRequest,
-  ToteScanRequest,
-  ToteHandoffRequest,
-  ReleaseToteRequest,
   IssueWaybillRequest,
   ReissueWaybillRequest,
   RegisterManualWaybillRequest,
@@ -898,32 +884,6 @@ useRecallShipment.permission = [
   'fulfillment.dispatch.recall',
 ] as const satisfies PermissionRequirement;
 
-export const useReportShipmentShortPick = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      shipmentId,
-      data,
-      idempotencyKey,
-    }: {
-      shipmentId: string;
-      data: ReportShipmentShortPickRequest;
-      idempotencyKey?: string;
-    }) =>
-      orders.fulfillmentOrder.reportShortPick(
-        shipmentId,
-        data,
-        commandKey(idempotencyKey)
-      ),
-    onSuccess: (_, { shipmentId }) =>
-      invalidateShipment(queryClient, shipmentId),
-  });
-};
-useReportShipmentShortPick.permission = [
-  'fulfillment.shipment.reopen',
-  'fulfillment.shipment.short_pick',
-] as const satisfies PermissionRequirement;
-
 export const useCreateShipmentConsolidation = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -950,56 +910,6 @@ useCreateShipmentConsolidation.permission = [
 ] as const satisfies PermissionRequirement;
 
 export const useCreateConsolidation = useCreateShipmentConsolidation;
-
-export const useShipmentInspectionScan = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      shipmentId,
-      data,
-      idempotencyKey,
-    }: {
-      shipmentId: string;
-      data: ShipmentInspectionScanRequest;
-      idempotencyKey?: string;
-    }) =>
-      orders.inspection.scanShipment(
-        shipmentId,
-        data,
-        commandKey(idempotencyKey)
-      ),
-    onSuccess: (_, { shipmentId }) =>
-      invalidateShipment(queryClient, shipmentId),
-  });
-};
-useShipmentInspectionScan.permission = [
-  'fulfillment.warehouse.operate',
-] as const satisfies PermissionRequirement;
-
-export const useForceShipmentDispatch = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      shipmentId,
-      data,
-      idempotencyKey,
-    }: {
-      shipmentId: string;
-      data: ForceShipmentDispatchRequest;
-      idempotencyKey?: string;
-    }) =>
-      orders.inspection.forceShipmentDispatch(
-        shipmentId,
-        data,
-        commandKey(idempotencyKey)
-      ),
-    onSuccess: (_, { shipmentId }) =>
-      invalidateShipment(queryClient, shipmentId),
-  });
-};
-useForceShipmentDispatch.permission = [
-  'fulfillment.dispatch.force',
-] as const satisfies PermissionRequirement;
 
 // ===== Outbound batch V2 / strategy picking =====
 
@@ -1193,22 +1103,6 @@ function pickingMutation<T extends { batchId: string }>(
   };
 }
 
-export const useStartPickingV2 = Object.assign(
-  pickingMutation<StartPickingV2Request>(orders.picking.startV2),
-  {
-    permission: [
-      'fulfillment.warehouse.operate',
-    ] as const satisfies PermissionRequirement,
-  }
-);
-export const useDiscretePickingScan = Object.assign(
-  pickingMutation<DiscretePickingScanRequest>(orders.picking.scanV2),
-  {
-    permission: [
-      'fulfillment.warehouse.operate',
-    ] as const satisfies PermissionRequirement,
-  }
-);
 export const usePickingHandoff = Object.assign(
   pickingMutation<PickingHandoffRequest>(orders.picking.handoffV2),
   {
@@ -1218,93 +1112,6 @@ export const usePickingHandoff = Object.assign(
         ['fulfillment.work.supervise'],
       ],
     } as const satisfies PermissionRequirement,
-  }
-);
-export const useCompletePickingV2 = Object.assign(
-  pickingMutation<CompletePickingRequest>(orders.picking.completeV2),
-  {
-    permission: [
-      'fulfillment.warehouse.operate',
-    ] as const satisfies PermissionRequirement,
-  }
-);
-export const useAggregateBulkCartScan = Object.assign(
-  pickingMutation<AggregateBulkCartScanRequest>(
-    orders.picking.aggregateBulkCartScan
-  ),
-  {
-    permission: [
-      'fulfillment.warehouse.operate',
-    ] as const satisfies PermissionRequirement,
-  }
-);
-export const useAggregateSortScan = Object.assign(
-  pickingMutation<AggregateSortScanRequest>(orders.picking.aggregateSortScan),
-  {
-    permission: [
-      'fulfillment.warehouse.operate',
-    ] as const satisfies PermissionRequirement,
-  }
-);
-export const useAggregateCartHandoff = Object.assign(
-  pickingMutation<AggregateCartHandoffRequest>(
-    orders.picking.aggregateCartHandoff
-  ),
-  {
-    permission: [
-      'fulfillment.warehouse.operate',
-    ] as const satisfies PermissionRequirement,
-  }
-);
-export const useRegisterTote = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      data,
-      idempotencyKey,
-    }: {
-      data: RegisterToteRequest;
-      idempotencyKey?: string;
-    }) => orders.picking.registerTote(data, commandKey(idempotencyKey)),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: orderQueryKeys.outboundBatchesV2Root,
-      }),
-  });
-};
-useRegisterTote.permission = [
-  'fulfillment.warehouse.operate',
-] as const satisfies PermissionRequirement;
-export const useAssignTote = Object.assign(
-  pickingMutation<AssignToteRequest>(orders.picking.assignTote),
-  {
-    permission: [
-      'fulfillment.warehouse.operate',
-    ] as const satisfies PermissionRequirement,
-  }
-);
-export const useToteScan = Object.assign(
-  pickingMutation<ToteScanRequest>(orders.picking.scanTote),
-  {
-    permission: [
-      'fulfillment.warehouse.operate',
-    ] as const satisfies PermissionRequirement,
-  }
-);
-export const useToteHandoff = Object.assign(
-  pickingMutation<ToteHandoffRequest>(orders.picking.handoffTote),
-  {
-    permission: [
-      'fulfillment.warehouse.operate',
-    ] as const satisfies PermissionRequirement,
-  }
-);
-export const useReleaseTote = Object.assign(
-  pickingMutation<ReleaseToteRequest>(orders.picking.releaseTote),
-  {
-    permission: [
-      'fulfillment.warehouse.operate',
-    ] as const satisfies PermissionRequirement,
   }
 );
 
