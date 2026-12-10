@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   DefaultValuePipe,
+  ForbiddenException,
   Get,
   Param,
   ParseEnumPipe,
@@ -11,7 +12,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { User, RequirePermission, PiiResponse } from '@app/authorization';
+import { User, RequirePermission, PiiResponse, PermissionCheckpoints } from '@app/authorization';
 import { CreateBusinessLinkDto } from '../../sales-order/dto/create-business-link.dto';
 import {
   AssignCsCaseDto,
@@ -22,14 +23,17 @@ import {
 } from '../dto';
 import { CsCasesService, type CsCaseListState } from '../services/cs-cases.service';
 
-type AuthenticatedUser = { id?: string; userId?: string; sub?: string } | undefined;
+type AuthenticatedUser = { id?: string; userId?: string; sub?: string; roles?: readonly string[] } | undefined;
 const CS_CASE_LIST_STATES = { unresolved: 'unresolved', closed: 'closed' } as const;
 
 @ApiTags('CS Cases')
 @ApiBearerAuth()
 @Controller('cs-cases')
 export class CsCasesController {
-  constructor(private readonly service: CsCasesService) {}
+  constructor(
+    private readonly service: CsCasesService,
+    private readonly checkpoints: PermissionCheckpoints,
+  ) {}
 
   @PiiResponse({
     fields: {
@@ -145,7 +149,19 @@ export class CsCasesController {
   @Post(':id/business-links')
   @ApiOperation({ summary: 'CS Case 업무 연결 생성' })
   @ApiParam({ name: 'id' })
-  createBusinessLink(@Param('id') id: string, @Body() dto: CreateBusinessLinkDto) {
+  createBusinessLink(@Param('id') id: string, @Body() dto: CreateBusinessLinkDto, @User() user: AuthenticatedUser) {
+    const sourceType = dto.source?.type ?? 'cs_case';
+    const targetType = dto.target?.type;
+    const csOrderPair =
+      (sourceType === 'cs_case' && targetType === 'sales_order') ||
+      (sourceType === 'sales_order' && targetType === 'cs_case');
+    if (
+      csOrderPair &&
+      !this.checkpoints.check('cs_case.order_link', { roles: user?.roles ?? [] }, ['order.order.read'])
+    ) {
+      throw new ForbiddenException('Order read permission is required');
+    }
+
     return this.service.createBusinessLink(id, dto);
   }
 

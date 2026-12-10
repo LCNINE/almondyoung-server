@@ -7,8 +7,91 @@ import {
   csCases,
 } from '../schema/customer-service.schema';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
+import { ForbiddenException } from '@nestjs/common';
+import { BadRequestError, ConflictError } from '@app/shared';
 import { makeFakeDb } from '../__fixtures__/fake-db';
 import { CsCasesService } from './cs-cases.service';
+
+function makeOrderLinkGuardFixture(caseCustomerId: string | null, orderCustomerId: string | null) {
+  const caseId = 'aaaaaaaa-0000-4000-8000-000000000001';
+  const orderId = 'bbbbbbbb-0000-4000-8000-000000000001';
+  const seed = new Map<unknown, any[]>();
+  seed.set(csCases, [{ id: caseId, subject: '합성 사례', customerId: caseCustomerId }]);
+  seed.set(wmsTables.salesOrders, [{ id: orderId, customerId: orderCustomerId }]);
+  const { db, state } = makeFakeDb(seed);
+  const tenant = { tenantId: () => 'synthetic-tenant' };
+  (db as any).currentDatabaseKey = () => 'synthetic-tenant';
+  return { service: new CsCasesService(db as any, tenant as any), db, state, caseId, orderId };
+}
+
+describe('CsCasesService.createBusinessLink CS 주문 경계', () => {
+  const customerId = 'cccccccc-0000-4000-8000-000000000001';
+
+  it.each(['forward', 'reverse'] as const)('allows a matching ID-only pair in %s direction', async (direction) => {
+    const { service, state, caseId, orderId } = makeOrderLinkGuardFixture(customerId, customerId);
+    const dto =
+      direction === 'forward'
+        ? { target: { type: 'sales_order', id: orderId }, relationName: 'opened_for_sales_order' }
+        : {
+            source: { type: 'sales_order', id: orderId },
+            target: { type: 'cs_case', id: caseId },
+            relationName: 'opened_for_sales_order',
+          };
+
+    await service.createBusinessLink(caseId, dto);
+
+    expect(state.get(wmsTables.businessLinks)).toHaveLength(1);
+  });
+
+  it.each([null, 'dddddddd-0000-4000-8000-000000000001'])('rejects missing or mismatched customer ID', async (id) => {
+    const { service, state, caseId, orderId } = makeOrderLinkGuardFixture(id, customerId);
+
+    await expect(
+      service.createBusinessLink(caseId, {
+        target: { type: 'sales_order', id: orderId },
+        relationName: 'opened_for_sales_order',
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(state.get(wmsTables.businessLinks)).toHaveLength(0);
+  });
+
+  it('rejects an external reference and mixed ID/reference without a link', async () => {
+    const { service, state, caseId, orderId } = makeOrderLinkGuardFixture(customerId, customerId);
+    for (const target of [
+      { type: 'sales_order', externalRef: 'synthetic' },
+      { type: 'sales_order', id: orderId, externalRef: 'synthetic' },
+    ]) {
+      await expect(
+        service.createBusinessLink(caseId, { target, relationName: 'opened_for_sales_order' }),
+      ).rejects.toBeInstanceOf(BadRequestError);
+    }
+    expect(state.get(wmsTables.businessLinks)).toHaveLength(0);
+  });
+
+  it('rejects a tenant context and database mismatch before case lookup', async () => {
+    const { service, db, state, caseId, orderId } = makeOrderLinkGuardFixture(customerId, customerId);
+    (db as any).currentDatabaseKey = () => 'another-tenant';
+
+    await expect(
+      service.createBusinessLink(caseId, {
+        target: { type: 'sales_order', id: orderId },
+        relationName: 'opened_for_sales_order',
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(state.get(wmsTables.businessLinks)).toHaveLength(0);
+  });
+
+  it('keeps non-order external-reference links available', async () => {
+    const { service, state, caseId } = makeOrderLinkGuardFixture(null, null);
+
+    await service.createBusinessLink(caseId, {
+      target: { type: 'wallet_refund', externalRef: 'synthetic' },
+      relationName: 'related',
+    });
+
+    expect(state.get(wmsTables.businessLinks)).toHaveLength(1);
+  });
+});
 
 type TimelineItem = {
   kind: string;
