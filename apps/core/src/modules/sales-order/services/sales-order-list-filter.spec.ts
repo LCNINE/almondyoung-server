@@ -85,3 +85,71 @@ describe('현재 송장번호 검색 조건', () => {
     expect(query.sql).not.toContain(' ilike ');
   });
 });
+
+describe('CS 보조 검색 조건', () => {
+  const queryFor = (filter: Parameters<typeof salesOrderListWhere>[1]) => {
+    const db = drizzle(async () => ({ rows: [] }), { schema: wmsSchema });
+
+    return db
+      .select({ id: wmsTables.salesOrders.id })
+      .from(wmsTables.salesOrders)
+      .where(salesOrderListWhere(db as unknown as DbTx, filter))
+      .toSQL();
+  };
+
+  it('기본 주문번호와 보조 상품명을 주문 단위 AND로 결합한다', () => {
+    const query = queryFor({
+      keywordType: 'orderNo',
+      keyword: 'SO-123',
+      secondaryKeywordType: 'product',
+      secondaryKeyword: '가방',
+    });
+
+    expect(query.sql).toContain(' and ');
+    expect(query.sql).toContain('"sales_order_lines"');
+    expect(query.params).toContain('%가방%');
+    expect(query.params).toContain('SO-123');
+  });
+
+  it('보조만 쓰면 보조 조건을 적용하고 기본만 쓰면 기존 SQL을 유지한다', () => {
+    const base = queryFor({ keywordType: 'orderNo', keyword: 'SO-123' });
+    const emptySecondary = queryFor({
+      keywordType: 'orderNo',
+      keyword: 'SO-123',
+      secondaryKeywordType: 'product',
+      secondaryKeyword: '',
+    });
+    const secondaryOnly = queryFor({ secondaryKeywordType: 'product', secondaryKeyword: '가방' });
+
+    expect(emptySecondary).toEqual(base);
+    expect(secondaryOnly.sql).toContain('"sales_order_lines"');
+    expect(secondaryOnly.params).toContain('%가방%');
+  });
+
+  it('같은 상품 기준 두 번도 각각 조건으로 적용한다', () => {
+    const query = queryFor({
+      keywordType: 'product',
+      keyword: '가방',
+      secondaryKeywordType: 'product',
+      secondaryKeyword: '파랑',
+    });
+
+    expect(query.params).toContain('%가방%');
+    expect(query.params).toContain('%파랑%');
+    expect(query.sql.match(/from "sales_order_lines"/g)).toHaveLength(2);
+  });
+
+  it('현재 송장을 보조로 써도 무효 번호와 취소·대체 상자를 제외한다', () => {
+    const query = queryFor({
+      keywordType: 'orderNo',
+      keyword: 'SO-123',
+      secondaryKeywordType: 'trackingNo',
+      secondaryKeyword: '123-456',
+    });
+
+    expect(query.sql).toContain('"sellmate_waybills"');
+    expect(query.sql).toContain('"waybills"');
+    expect(query.sql).toContain('"voided_at" is null');
+    expect(query.params).toEqual(expect.arrayContaining(['123-456', '123456', 'canceled', 'superseded']));
+  });
+});

@@ -96,3 +96,27 @@ describe('SalesOrderFilterDto 송장 출력 조건', () => {
     );
   });
 });
+
+describe('SalesOrderFilterDto CS 보조 검색어', () => {
+  const invalidFields = (input: Record<string, unknown>) =>
+    validateSync(plainToInstance(SalesOrderFilterDto, input)).map((error) => error.property);
+
+  it.each(['orderNo', 'product', 'trackingNo'])('%s 기준과 검색어를 함께 받는다', (secondaryKeywordType) => {
+    expect(invalidFields({ secondaryKeywordType, secondaryKeyword: '123' })).toEqual([]);
+  });
+
+  it('타입·검색어 누락, 지원하지 않는 기준, 공백과 과도한 길이를 거절한다', () => {
+    expect(invalidFields({ secondaryKeywordType: 'orderNo' })).toEqual(['secondaryKeyword']);
+    expect(invalidFields({ secondaryKeyword: '123' })).toEqual(['secondaryKeywordType']);
+    expect(invalidFields({ secondaryKeywordType: 'all', secondaryKeyword: '123' })).toEqual(['secondaryKeywordType']);
+    expect(invalidFields({ secondaryKeywordType: 'orderNo', secondaryKeyword: '   ' })).toEqual(['secondaryKeyword']);
+    expect(invalidFields({ secondaryKeywordType: 'orderNo', secondaryKeyword: 'x'.repeat(129) })).toEqual([
+      'secondaryKeyword',
+    ]);
+  });
+
+  it('기본 검색과 날짜 단독 요청은 그대로 받는다', () => {
+    expect(invalidFields({ keywordType: 'orderNo', keyword: '123' })).toEqual([]);
+    expect(invalidFields({ startDate: '2026-12-10', endDate: '2026-12-10' })).toEqual([]);
+  });
+});
