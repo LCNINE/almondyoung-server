@@ -33,7 +33,7 @@ export class SalesOrderListViewService {
 
   async list(
     params: SalesOrderFilterDto,
-    personalKeywords: 'include' | 'exclude' = 'include',
+    personalKeywords: 'include' | 'exclude' = 'exclude',
   ): Promise<SalesOrderListView> {
     const include = new Set((params.include ?? '').split(',').map((v) => v.trim()));
     const detail = include.has('detail');

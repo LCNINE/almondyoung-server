@@ -871,7 +871,7 @@ export class SalesOrdersService {
     }, tx);
   }
 
-  async list(params: SalesOrderFilterDto, tx?: DbTx, personalKeywords: 'include' | 'exclude' = 'include') {
+  async list(params: SalesOrderFilterDto, tx?: DbTx, personalKeywords: 'include' | 'exclude' = 'exclude') {
     return this.db.run(async (trx) => {
       const S = wmsTables;
 

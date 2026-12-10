@@ -97,6 +97,37 @@ describe('SalesOrderSearchAccessService', () => {
     await expect(service.list(all, user, 'post')).resolves.toMatchObject({ keywordScope: 'full' });
   });
 
+  it('keeps an export all-filter operational without personal permission', async () => {
+    const { service, user, audit, listView } = harness(new Set(['order.order.export']));
+
+    await expect(service.authorize(all, user, 'export')).resolves.toBe('exclude');
+    expect(audit.logUserActionRequired).not.toHaveBeenCalled();
+    expect(listView.list).not.toHaveBeenCalled();
+  });
+
+  it('blocks an explicit personal export filter before SQL without personal permission', async () => {
+    const { service, user, audit, listView } = harness(new Set(['order.order.export']));
+
+    await expect(service.authorize(phone, user, 'export')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(audit.logUserActionRequired).not.toHaveBeenCalled();
+    expect(listView.list).not.toHaveBeenCalled();
+  });
+
+  it('commits a value-free audit before an authorized personal export filter', async () => {
+    const { service, user, audit, events } = harness(new Set(['order.order.export', 'customer.pii.read']));
+
+    await expect(service.authorize(receiver, user, 'export')).resolves.toBe('include');
+    expect(events).toEqual(['audit']);
+    expect(audit.logUserActionRequired).toHaveBeenCalledWith(
+      'sales_order.personal_export_search',
+      'sales_order',
+      'sales_order.personal_export_search',
+      { userId: user.id },
+      { tenantId: 'tenant-one', kind: 'receiver' },
+      expect.anything(),
+    );
+  });
+
   it('does not query when required audit fails', async () => {
     const { service, user, audit, listView } = harness(new Set(['order.order.read', 'customer.pii.read']));
     audit.logUserActionRequired.mockRejectedValueOnce(new Error('synthetic audit failure'));

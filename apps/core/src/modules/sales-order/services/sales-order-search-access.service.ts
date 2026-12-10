@@ -15,8 +15,9 @@ import { AuditService } from '../../inventory/shared/services/audit.service';
 import { SalesOrderFilterDto } from '../dto/sales-order-filter.dto';
 import { SalesOrderListViewService } from './sales-order-list-view.service';
 
-type SearchTransport = 'get' | 'post';
-type SearchUser = { id?: string; userId?: string; sub?: string; roles?: readonly string[] } | undefined;
+type SearchTransport = 'get' | 'post' | 'export';
+export type SearchUser = { id?: string; userId?: string; sub?: string; roles?: readonly string[] } | undefined;
+export type PersonalKeywords = 'include' | 'exclude';
 
 @Injectable()
 export class SalesOrderSearchAccessService {
@@ -28,13 +29,14 @@ export class SalesOrderSearchAccessService {
     private readonly listView: SalesOrderListViewService,
   ) {}
 
-  async list(query: SalesOrderFilterDto, user: SearchUser, transport: SearchTransport) {
-    const actorId = user?.id ?? user?.userId ?? user?.sub;
+  async authorize(query: SalesOrderFilterDto, user: SearchUser, transport: SearchTransport): Promise<PersonalKeywords> {
+    const actorId = user?.userId ?? user?.id ?? user?.sub;
     if (typeof actorId !== 'string' || !actorId) throw new UnauthorizedException();
 
     const grants = this.permissions.permissionsFor(Array.isArray(user?.roles) ? user.roles : []);
     if (grants === null) throw new ServiceUnavailableException('Permission data is not loaded yet');
-    if (!grants.has('order.order.read')) throw new ForbiddenException('Order read permission is required');
+    const required = transport === 'export' ? 'order.order.export' : 'order.order.read';
+    if (!grants.has(required)) throw new ForbiddenException('Order permission is required');
 
     const keyword = query.keyword?.trim();
     const kind = query.keywordType ?? 'all';
@@ -45,12 +47,12 @@ export class SalesOrderSearchAccessService {
     if (transport === 'get' && keyword && (explicitPersonal || kind === 'all')) {
       throw new BadRequestException('Personal search requires POST');
     }
-    if (transport === 'post' && explicitPersonal && !grants.has('customer.pii.read')) {
+    if (transport !== 'get' && explicitPersonal && !grants.has('customer.pii.read')) {
       throw new ForbiddenException('Personal search permission is required');
     }
 
     const personalKeywords =
-      transport === 'post' && includesPersonal && grants.has('customer.pii.read') ? 'include' : 'exclude';
+      transport !== 'get' && includesPersonal && grants.has('customer.pii.read') ? 'include' : 'exclude';
 
     if (personalKeywords === 'include') {
       const tenantId = this.tenant.tenantId();
@@ -60,15 +62,23 @@ export class SalesOrderSearchAccessService {
 
       await this.db.run(async (tx) => {
         await this.audit.logUserActionRequired(
-          'sales_order.personal_search',
+          transport === 'export' ? 'sales_order.personal_export_search' : 'sales_order.personal_search',
           'sales_order',
-          'sales_order.personal_search',
+          transport === 'export' ? 'sales_order.personal_export_search' : 'sales_order.personal_search',
           { userId: actorId },
           { tenantId, kind },
           tx,
         );
       });
     }
+
+    return personalKeywords;
+  }
+
+  async list(query: SalesOrderFilterDto, user: SearchUser, transport: 'get' | 'post') {
+    const personalKeywords = await this.authorize(query, user, transport);
+    const keyword = query.keyword?.trim();
+    const kind = query.keywordType ?? 'all';
 
     try {
       const result = await this.listView.list(query, personalKeywords);

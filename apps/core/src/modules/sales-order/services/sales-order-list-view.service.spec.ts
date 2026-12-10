@@ -118,7 +118,7 @@ it('같은 트랜잭션으로 목록과 상자 정보를 읽는다', async () =>
 
   await service.list(query({ include: 'work' }));
 
-  expect(sales.list).toHaveBeenCalledWith(expect.anything(), 'trx', 'include');
+  expect(sales.list).toHaveBeenCalledWith(expect.anything(), 'trx', 'exclude');
   expect(workView.forOrders).toHaveBeenCalledWith(['o1'], 'trx');
 });
 

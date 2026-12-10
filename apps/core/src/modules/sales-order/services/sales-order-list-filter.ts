@@ -53,7 +53,7 @@ export function salesOrderListWhere(
   trx: DbTx,
   params: SalesOrderListFilter,
   preparationOrderIds?: readonly string[],
-  personalKeywords: 'include' | 'exclude' = 'include',
+  personalKeywords: 'include' | 'exclude' = 'exclude',
 ): SQL | undefined {
   const S = wmsTables;
 
