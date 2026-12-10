@@ -74,8 +74,10 @@ export function BatchDetailDrawer({ batchId, open, onOpenChange }: Props) {
     data: batch,
     dataUpdatedAt: batchUpdatedAt,
     isLoading,
+    error: batchError,
     refetch,
   } = useOutboundBatchV2(batchId);
+  const batchDenied = batchError ? parseServerError(batchError).denied : false;
   useFollowBatchScanRejections(batchId, batch, batchUpdatedAt);
   const closed = !!batch && isClosed(batch);
   const joinBlocked = batch ? joinBlockedReason(batch) : null;
@@ -398,7 +400,21 @@ export function BatchDetailDrawer({ batchId, open, onOpenChange }: Props) {
             </Button>
           )}
         </SheetHeader>
-        {isLoading || !batch ? (
+        {batchError && !batch ? (
+          <div className="flex flex-col items-center gap-2 px-4 py-16 text-center">
+            <p className="text-base font-bold">
+              {batchDenied ? '이 배치를 볼 권한이 없어요' : '배치를 찾을 수 없어요'}
+            </p>
+            <p className="text-[13px] text-gray-600">
+              {batchDenied
+                ? '관리자에게 출고 배치 보기 권한을 요청해 주세요.'
+                : '주소의 배치가 없거나 이미 지워졌어요.'}
+            </p>
+            <Button size="sm" className="mt-2" onClick={() => onOpenChange(false)}>
+              목록으로
+            </Button>
+          </div>
+        ) : isLoading || !batch ? (
           <p className="px-4 text-sm text-muted-foreground">
             배치를 불러오는 중…
           </p>

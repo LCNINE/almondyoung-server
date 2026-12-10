@@ -1,16 +1,18 @@
-'use client';
-
-import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
 import type { OutboundBatchStatus } from '@/lib/types/dto/fulfillment';
+import { BATCH_STATUS_LABELS } from '../../batch-list-model';
 
-const STATUS_MAP: Record<OutboundBatchStatus, { label: string; variant: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
-  created: { label: '생성됨', variant: 'secondary' },
-  picking: { label: '피킹 중', variant: 'default' },
-  completed: { label: '완료', variant: 'outline' },
-  canceled: { label: '취소됨', variant: 'destructive' },
+const STATUS_TONES: Record<OutboundBatchStatus, string> = {
+  created: 'font-semibold text-gray-500',
+  picking: 'font-bold text-gray-900',
+  completed: 'text-gray-500',
+  canceled: 'text-gray-400 line-through',
 };
 
 export function BatchStatusBadge({ status }: { status: OutboundBatchStatus }) {
-  const { label, variant } = STATUS_MAP[status] ?? { label: status, variant: 'secondary' };
-  return <Badge variant={variant}>{label}</Badge>;
+  return (
+    <span className={cn('text-[13px]', STATUS_TONES[status])}>
+      {BATCH_STATUS_LABELS[status] ?? status}
+    </span>
+  );
 }

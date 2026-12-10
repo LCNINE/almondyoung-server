@@ -12,6 +12,8 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => ({
     get: (key: string) => (key === 'batchId' ? mockBatchIdParam : null),
   }),
+  useRouter: () => ({ replace: jest.fn() }),
+  usePathname: () => '/order/outbound-batches',
 }));
 
 jest.mock('@/lib/services/inventory/queries', () => ({

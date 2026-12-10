@@ -3,7 +3,9 @@ import {
   BATCH_PERIODS,
   batchProgress,
   batchTabOf,
+  isEmptyBatch,
   periodRange,
+  stalledDays,
 } from './batch-list-model';
 
 const item = (
@@ -24,8 +26,8 @@ const item = (
 });
 
 describe('batchTabOf', () => {
-  it('puts created and picking batches in the open tab', () => {
-    expect(batchTabOf('created')).toBe('open');
+  it('puts created batches in the waiting tab and picking in the open tab', () => {
+    expect(batchTabOf('created')).toBe('waiting');
     expect(batchTabOf('picking')).toBe('open');
     expect(batchTabOf('completed')).toBe('completed');
     expect(batchTabOf('canceled')).toBe('canceled');
@@ -100,5 +102,36 @@ describe('periodRange', () => {
       '일주일',
       '오늘',
     ]);
+  });
+});
+
+describe('isEmptyBatch', () => {
+  it('is a created batch with no boxes', () => {
+    expect(isEmptyBatch(item({ status: 'created', totalBoxes: 0 }))).toBe(true);
+    expect(isEmptyBatch(item({ status: 'created', totalBoxes: 3 }))).toBe(false);
+    expect(isEmptyBatch(item({ status: 'created' }))).toBe(false);
+    expect(isEmptyBatch(item({ status: 'picking', totalBoxes: 0 }))).toBe(false);
+  });
+});
+
+describe('stalledDays', () => {
+  const now = new Date(2026, 11, 10, 15, 0);
+
+  it('counts days since creation for a picking batch made before today', () => {
+    expect(
+      stalledDays(item({ createdAt: new Date(2026, 11, 4, 15, 30).toISOString() }), now)
+    ).toBe(6);
+  });
+
+  it('is null for a batch made today or not in progress', () => {
+    expect(
+      stalledDays(item({ createdAt: new Date(2026, 11, 10, 9, 0).toISOString() }), now)
+    ).toBeNull();
+    expect(
+      stalledDays(
+        item({ status: 'created', createdAt: new Date(2026, 11, 4).toISOString() }),
+        now
+      )
+    ).toBeNull();
   });
 });
