@@ -94,7 +94,7 @@ export function CreateBatchDialog({ open, onOpenChange }: Props) {
       await retry.execute('create', payload, (data, idempotencyKey) =>
         mutation.mutateAsync({ data, idempotencyKey })
       );
-      toast.success('V2 출고 배치가 생성되었습니다.');
+      toast.success('출고 배치를 만들었어요.');
       setName('');
       setScheduledPickingAt('');
       setPickingMethod('');
@@ -111,7 +111,7 @@ export function CreateBatchDialog({ open, onOpenChange }: Props) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[460px]">
         <DialogHeader>
-          <DialogTitle>V2 출고 배치 생성</DialogTitle>
+          <DialogTitle>출고 배치 만들기</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2">
           <div className="space-y-1.5">

@@ -1027,7 +1027,7 @@ describe('출고 판정이 거절한 스캔', () => {
     );
   };
 
-  it('미전송으로 남지 않고 다른 박스 스캔을 막지 않는다', async () => {
+  it('미전송으로 남지 않고 다른 상자 스캔을 막지 않는다', async () => {
     const store = createOperationStore(crypto.randomUUID());
     const sent: string[] = [];
     const runner = createOperationRunner({
@@ -1049,7 +1049,7 @@ describe('출고 판정이 거절한 스캔', () => {
       code: 'SHIPMENT_NOT_DISPATCHABLE',
     });
     expect(errorMessage(error, 'outbound')).toBe(
-      '지금 출고할 수 없는 박스예요. 주문이 취소되거나 바뀌었을 수 있어요. 담은 상품은 그대로 두고 관리자에게 확인해 주세요.'
+      '지금 출고할 수 없는 상자예요. 주문이 취소되거나 바뀌었을 수 있어요. 담은 상품은 그대로 두고 관리자에게 확인해 주세요.'
     );
     expect(sent).toHaveLength(1);
     expect(await store.get('k1')).toMatchObject({ status: 'rejected' });
@@ -1278,7 +1278,7 @@ describe('고른 작업만 다시 확인', () => {
 });
 
 describe('다시 보내 확정된 단순출고 스캔', () => {
-  it('그 박스의 저장된 스캔에서 빠진다 — 박스를 다시 열 때 옛 응답을 재생하지 않는다', async () => {
+  it('그 상자의 저장된 스캔에서 빠진다 — 상자를 다시 열 때 옛 응답을 재생하지 않는다', async () => {
     const store = createOperationStore(crypto.randomUUID());
     await store.begin({
       id: 'lost',
@@ -1315,7 +1315,7 @@ describe('다시 보내 확정된 단순출고 스캔', () => {
     ]);
   });
 
-  it('다시 보내는 중인 박스 작업도 확인할 일로 센다 — 확인하는 동안 기기를 막지 않는다', () => {
+  it('다시 보내는 중인 상자 작업도 확인할 일로 센다 — 확인하는 동안 기기를 막지 않는다', () => {
     const op = {
       id: 'x',
       scope: 'a',
@@ -1337,7 +1337,7 @@ describe('다시 보내 확정된 단순출고 스캔', () => {
 describe('관리자 화면에 남은 출고 저장 거절', () => {
   const path = '/shipments/s1/simple-outbound-scans';
   const notice =
-    '바구니 배정이 남아 있어 출고하지 못했어요. 관리자 화면에 이 박스가 표시됐어요. 관리자를 불러 주세요.';
+    '바구니 배정이 남아 있어 출고하지 못했어요. 관리자 화면에 이 상자가 표시됐어요. 관리자를 불러 주세요.';
   const refuse = () => {
     throw new ConflictError(
       'Shipment cannot dispatch while a tote assignment is active',

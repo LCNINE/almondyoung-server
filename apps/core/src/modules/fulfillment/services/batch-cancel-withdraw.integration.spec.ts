@@ -102,7 +102,7 @@ describeIfDb('전체 취소 → 이탈 (스펙 §8 E10, PR 3)', () => {
       tx,
     );
 
-  it('집은 게 없으면 그 트랜잭션에서 끝난다 — 반납·나가기·송장 무효·예약 해제·박스 canceled', async () => {
+  it('집은 게 없으면 그 트랜잭션에서 끝난다 — 반납·나가기·송장 무효·예약 해제·상자 canceled', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second, wiring, sessionId } = await started(tx);
       const result = await cancel(wiring, second, tx);
@@ -150,7 +150,7 @@ describeIfDb('전체 취소 → 이탈 (스펙 §8 E10, PR 3)', () => {
     });
   });
 
-  it('집은 게 있으면 pending — 박스는 planned 로 withdrawing(exit_to canceled)이 되고 취소 오퍼레이션을 기다린다', async () => {
+  it('집은 게 있으면 pending — 상자는 planned 로 withdrawing(exit_to canceled)이 되고 취소 오퍼레이션을 기다린다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { second, wiring, sessionId } = await started(tx);
       await pickAll(wiring, sessionId, second, tx);
@@ -172,7 +172,7 @@ describeIfDb('전체 취소 → 이탈 (스펙 §8 E10, PR 3)', () => {
     });
   });
 
-  it('운영자가 빼는 중(draft)인 박스에 전체 취소가 오면 canceled 로 올린다', async () => {
+  it('운영자가 빼는 중(draft)인 상자에 전체 취소가 오면 canceled 로 올린다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second, wiring, sessionId } = await started(tx);
       await pickAll(wiring, sessionId, second, tx);
@@ -198,7 +198,7 @@ describeIfDb('전체 취소 → 이탈 (스펙 §8 E10, PR 3)', () => {
   it('부분 취소는 지금처럼 대기(CANCEL_REPLAN_PENDING) — E11', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, wiring } = await started(tx);
-      const result = await cancel(wiring, first, tx, 1); // 첫 박스는 수량 2
+      const result = await cancel(wiring, first, tx, 1); // 첫 상자는 수량 2
       expect(result.operationStatus).toBe('pending');
       const [shipment] = await tx
         .select()
@@ -214,10 +214,10 @@ describeIfDb('전체 취소 → 이탈 (스펙 §8 E10, PR 3)', () => {
   });
 
   // 스펙 §4.2: 대기 상자가 배치를 떠나면 재개가 §4.1 과 같은 손질을 한다 — E10 이 이탈 때 송장을 무효화하는 것과 같다.
-  it('부분 취소 대기(E11) 뒤 운영자가 박스를 draft 로 빼면 재개가 registered 송장을 로컬 무효화하고 취소를 끝낸다', async () => {
+  it('부분 취소 대기(E11) 뒤 운영자가 상자를 draft 로 빼면 재개가 registered 송장을 로컬 무효화하고 취소를 끝낸다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, wiring } = await started(tx);
-      const pending = await cancel(wiring, first, tx, 1); // 첫 박스는 수량 2
+      const pending = await cancel(wiring, first, tx, 1); // 첫 상자는 수량 2
       expect(pending.operationStatus).toBe('pending');
 
       const excluded = await wiring.batches.excludeShipment(
@@ -254,7 +254,7 @@ describeIfDb('전체 취소 → 이탈 (스펙 §8 E10, PR 3)', () => {
   it('K2 특성: 대기 취소 재개는 manifest +2 (D2)', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, wiring } = await started(tx);
-      const pending = await cancel(wiring, first, tx, 1); // 첫 박스는 수량 2
+      const pending = await cancel(wiring, first, tx, 1); // 첫 상자는 수량 2
       expect(pending.operationStatus).toBe('pending');
       const atPending = await shipmentOf(tx, first.shipmentId);
 
@@ -309,7 +309,7 @@ describeIfDb('전체 취소 → 이탈 (스펙 §8 E10, PR 3)', () => {
     });
   });
 
-  it('빼는 중(draft)인 박스는 송장이 registered 가 아니어도 canceled 로 올린다 — 나가기는 송장이 정리된 뒤 마지막 되돌림에서', async () => {
+  it('빼는 중(draft)인 상자는 송장이 registered 가 아니어도 canceled 로 올린다 — 나가기는 송장이 정리된 뒤 마지막 되돌림에서', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second, wiring, sessionId } = await started(tx);
       await pickAll(wiring, sessionId, second, tx);
@@ -408,7 +408,7 @@ describeIfDb('시작 전 배치의 상자 취소 → 배치에서 빼고 그 자
       const { first } = await seedTwoBoxBatch(tx, 1, 10);
       const wiring = assembleOutbound(tx);
 
-      const result = await cancel(wiring, first, tx, 1); // 첫 박스는 수량 2
+      const result = await cancel(wiring, first, tx, 1); // 첫 상자는 수량 2
 
       expect(result.operationStatus).toBe('completed');
       expect(await workItemOf(tx, first.workItemId)).toMatchObject({

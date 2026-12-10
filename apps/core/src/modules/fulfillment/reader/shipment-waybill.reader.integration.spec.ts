@@ -24,7 +24,7 @@ describeIfDb('ShipmentWaybillReader', () => {
     await sql.end({ timeout: 5 });
   });
 
-  it('운송장번호로 박스와 라인 진행을 돌려준다', async () => {
+  it('운송장번호로 상자와 라인 진행을 돌려준다', async () => {
     await inRollbackTx(db, async (tx) => {
       const fixture = await seedPickableShipment(tx, 2);
       const reader = new ShipmentWaybillReader(ambientDbService(tx), assembleLabels(ambientDbService(tx)).states);
@@ -190,7 +190,7 @@ describeIfDb('ShipmentWaybillReader', () => {
     });
   });
 
-  it('숏픽 회복 중인 박스는 활성 작업으로 보고된다 — 종결(completed/excluded) 만 빠져야 한다', async () => {
+  it('숏픽 회복 중인 상자는 활성 작업으로 보고된다 — 종결(completed/excluded) 만 빠져야 한다', async () => {
     await inRollbackTx(db, async (tx) => {
       const fixture = await seedPickableShipment(tx, 2);
       await tx
@@ -266,7 +266,7 @@ describeIfDb('ShipmentWaybillReader', () => {
     });
   });
 
-  it('시작된 배치의 한진 송장 박스를 조회하면 labelState never_printed', async () => {
+  it('시작된 배치의 한진 송장 상자를 조회하면 labelState never_printed', async () => {
     await inRollbackTx(db, async (tx) => {
       const fixture = await seedPickableShipment(tx, 2);
       const { trackingNo } = await promoteToCarrierWaybill(tx, fixture);

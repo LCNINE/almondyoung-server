@@ -56,7 +56,7 @@ export function ChannelCountsTable({
         </tbody>
       </table>
       <p className="px-2.5 py-1.5 text-xs text-muted-foreground">
-        여러 판매처 주문을 합포장한 상자는 판매처마다 셉니다.
+        여러 판매처 주문을 묶은 상자는 판매처마다 셉니다.
       </p>
     </div>
   );

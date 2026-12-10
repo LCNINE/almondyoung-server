@@ -156,7 +156,7 @@ export class FulfillmentV2ShipmentSummaryDto {
 export class FoConsolidationDto {
   @ApiProperty({
     enum: ['none', 'mergeable', 'merging', 'merged'],
-    description: '합포장 상태. 합칠 수 있음, 합치는 중, 합쳐짐 중 하나이고 해당 없으면 none',
+    description: '묶음 상태. 합칠 수 있음, 합치는 중, 합쳐짐 중 하나이고 해당 없으면 none',
   })
   state: 'none' | 'mergeable' | 'merging' | 'merged';
 

@@ -39,7 +39,7 @@ export class SimpleOutboundController {
 
   @RequirePermission('fulfillment.shipment.read')
   @Get('by-waybill')
-  @ApiOperation({ summary: '운송장번호로 박스와 라인 진행 조회 (단순출고 진입점)' })
+  @ApiOperation({ summary: '운송장번호로 상자와 라인 진행 조회 (단순출고 진입점)' })
   async byWaybill(
     @Query('trackingNo') trackingNo?: string,
     @Query('warehouseId', new ParseUUIDPipe({ optional: true })) warehouseId?: string,

@@ -13,7 +13,7 @@ import {
   type StartBlocker,
 } from './batchStart';
 
-const EMPTY_AFTER_REMOVE = '막힌 박스를 모두 뺐어요. 배치에 남은 박스가 없어요 — 뺀 박스는 관리자 화면 출고 준비로 돌아가요.';
+const EMPTY_AFTER_REMOVE = '막힌 상자를 모두 뺐어요. 배치에 남은 상자가 없어요 — 뺀 상자는 관리자 화면 출고 준비로 돌아가요.';
 
 /**
  * 배치 카드의 「작업 시작」(스펙 E6). 이 버튼만 배치를 시작한다 — 시작되면 재고 통제와 배정이 확정되고,
@@ -104,7 +104,7 @@ export function StartBatchButton({
       {notice !== null && <p role="alert">{notice}</p>}
       {groups !== null && blockers !== null && (
         <section role="alert" className="space-y-2 rounded border border-red-300 px-3 py-2">
-          <p className="font-medium">시작하지 못했어요 — 아래 박스를 먼저 처리해 주세요</p>
+          <p className="font-medium">시작하지 못했어요 — 아래 상자를 먼저 처리해 주세요</p>
           {groups.map((group) => (
             <div key={group.reason}>
               <p className="text-sm font-medium">{group.title}</p>
@@ -117,7 +117,7 @@ export function StartBatchButton({
             </div>
           ))}
           {removedSoFar.removed.size > 0 && (
-            <p className="text-sm">이미 뺀 박스 {removedSoFar.removed.size}개는 관리자 화면 출고 준비로 돌아갔어요.</p>
+            <p className="text-sm">이미 뺀 상자 {removedSoFar.removed.size}개는 관리자 화면 출고 준비로 돌아갔어요.</p>
           )}
           {skipped.length > 0 && (
             <ul className="text-sm text-red-700">
@@ -129,9 +129,9 @@ export function StartBatchButton({
             </ul>
           )}
           <Button className="bg-red-600 hover:bg-red-700" onClick={() => removeAndStart.mutate(blockers)} disabled={busy}>
-            막힌 박스 {boxCount}개 빼고 나머지로 시작
+            막힌 상자 {boxCount}개 빼고 나머지로 시작
           </Button>
-          <p className="text-sm text-neutral-500">뺀 박스는 관리자 화면 출고 준비로 돌아가요. 처리한 뒤 다시 출고 준비하면 돼요.</p>
+          <p className="text-sm text-neutral-500">뺀 상자는 관리자 화면 출고 준비로 돌아가요. 처리한 뒤 다시 출고 준비하면 돼요.</p>
         </section>
       )}
     </div>
@@ -169,10 +169,10 @@ export function RemovedOnStartNotice({ outcome }: { outcome: RemovedOnStart }) {
   return (
     <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
       {outcome.removed > 0 &&
-        `막힌 박스 ${outcome.removed}개를 빼고 시작했어요. 뺀 박스는 관리자 화면 출고 준비로 돌아가요.`}
+        `막힌 상자 ${outcome.removed}개를 빼고 시작했어요. 뺀 상자는 관리자 화면 출고 준비로 돌아가요.`}
       {outcome.removed > 0 && outcome.uncertain > 0 && ' '}
       {outcome.uncertain > 0 &&
-        `박스 ${outcome.uncertain}개는 빠졌는지 확인하지 못했어요 — 배치 박스 목록에서 확인해 주세요.`}
+        `상자 ${outcome.uncertain}개는 빠졌는지 확인하지 못했어요 — 배치 상자 목록에서 확인해 주세요.`}
     </p>
   );
 }

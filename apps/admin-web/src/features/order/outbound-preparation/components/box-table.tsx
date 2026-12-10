@@ -284,7 +284,7 @@ function OrderInfo({
       )}
       {shipment.owner && (
         <span className="mt-1 w-fit rounded bg-muted px-1.5 py-0.5 font-semibold text-foreground">
-          3PL · {shipment.owner.name}
+          위탁 · {shipment.owner.name}
         </span>
       )}
       {shipment.apartReasons?.length ? (

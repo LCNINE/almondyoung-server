@@ -56,7 +56,7 @@ describeIfDb('세션 — 되돌림 바구니 이벤트 (PR 3)', () => {
       .from(wmsTables.batchInventorySessionBalances)
       .where(eq(wmsTables.batchInventorySessionBalances.sessionId, sessionId));
 
-  it('박스 보관 1 을 바구니로 — 로케이션은 그대로, 줄은 떨어지고, 세션은 active', async () => {
+  it('상자 보관 1 을 바구니로 — 로케이션은 그대로, 줄은 떨어지고, 세션은 active', async () => {
     await inRollbackTx(db, async (tx) => {
       const { f, wiring, sessionId, allocation, bin } = await pickedBox(tx);
       const operationId = randomUUID();

@@ -420,7 +420,7 @@ describe('배치 상세에 남는 상자 추가 결과', () => {
         expect.objectContaining({
           type: 'success',
           title: expectsGuidance
-            ? '배치에 넣었어요. 송장 출력이 필요한 박스는 창고 담당자에게 프린터가 있는 창고 앱에서 송장을 출력한 뒤 피킹하도록 안내해 주세요.'
+            ? '배치에 넣었어요. 송장 출력이 필요한 상자는 창고 담당자에게 프린터가 있는 창고 앱에서 송장을 출력한 뒤 피킹하도록 안내해 주세요.'
             : '명령을 접수했습니다. 서버 상태를 다시 확인합니다.',
         }),
       ]);
@@ -550,7 +550,7 @@ describe('배치 상세에 남는 상자 추가 결과', () => {
       })
     );
 
-    expect(noticeTexts('alert').join('')).toContain('배치와 해당 박스의 출고 상태를 확인해 주세요.');
+    expect(noticeTexts('alert').join('')).toContain('배치와 해당 상자의 출고 상태를 확인해 주세요.');
     expect(noticeTexts('alert').join('')).toContain('서버 상세: Shipment box-A cannot join the running batch');
     expect(noticeTexts('alert').join('')).not.toContain('관리자에게 문의해 주세요.');
   });
@@ -613,7 +613,7 @@ describe('배치 상세에 남는 상자 추가 결과', () => {
     expect(title).toContain('요청 배치 batch-1:');
     expect(title).toContain('차단 항목 1건');
     expect(title).toContain('주문번호 ORDER-JOIN');
-    expect(title).not.toContain('박스 box-A');
+    expect(title).not.toContain('상자 box-A');
     expect(title).toContain('SKU-A');
   });
 
@@ -683,6 +683,6 @@ describe('배치 상세에 남는 상자 추가 결과', () => {
     expect(title).toContain('요청 배치 batch-1:');
     expect(title).toContain('차단 항목 1건');
     expect(title).toContain('주문번호 ORDER-JOIN');
-    expect(title).not.toContain('박스 box-A');
+    expect(title).not.toContain('상자 box-A');
   });
 });

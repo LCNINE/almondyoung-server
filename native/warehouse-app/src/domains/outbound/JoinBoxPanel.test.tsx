@@ -63,7 +63,7 @@ describe('JoinBoxPanel', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('찾지 못했어요');
   });
 
-  it('후보가 여럿이면 고른 박스만 넣는다', async () => {
+  it('후보가 여럿이면 고른 상자만 넣는다', async () => {
     const calls: string[] = [];
     const { user } = mount({
       request: async (o) => {
@@ -73,7 +73,7 @@ describe('JoinBoxPanel', () => {
     });
     await user.type(screen.getByLabelText('주문번호 또는 송장번호'), '3900');
     await user.click(screen.getByRole('button', { name: '찾기' }));
-    const buttons = await screen.findAllByRole('button', { name: '이 박스 넣기' });
+    const buttons = await screen.findAllByRole('button', { name: '이 상자 넣기' });
     await user.click(buttons[1]);
     await screen.findByRole('status');
     expect(calls.at(-1)).toBe('/outbound-batches/b-1/shipments/s-2');

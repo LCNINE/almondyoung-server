@@ -73,7 +73,7 @@ describe('F9 결품(스펙 §7.1·§7.2)', () => {
     expect(server.shortPicks[0].body).toMatchObject({ reason: 'item_damaged' });
   });
 
-  it('Esc 는 한 단계 뒤로 — 사유에서 수량으로, 수량에서 닫기(박스는 그대로)', async () => {
+  it('Esc 는 한 단계 뒤로 — 사유에서 수량으로, 수량에서 닫기(상자는 그대로)', async () => {
     await openShortPick();
     await typeHuman(['Enter']);
     expect(within(dialog()).getByRole('list', { name: '사유' })).toBeInTheDocument();
@@ -110,15 +110,15 @@ describe('F9 결품(스펙 §7.1·§7.2)', () => {
     const { server } = await openShortPick();
     server.pick('421033881907', 'l-2', 1);
     await typeHuman(['Enter', 'Enter']);
-    expect(await screen.findByRole('alert')).toHaveTextContent('박스 상태가 바뀌었어요');
+    expect(await screen.findByRole('alert')).toHaveTextContent('상자 상태가 바뀌었어요');
     expect(server.shortPicks).toHaveLength(0);
   });
 
-  it('«다시 F9» 는 새로 조회한 박스로 연다 — 같은 낡은 수량으로 다시 실패하지 않는다', async () => {
+  it('«다시 F9» 는 새로 조회한 상자로 연다 — 같은 낡은 수량으로 다시 실패하지 않는다', async () => {
     const { server } = await openShortPick();
     server.pick('421033881907', 'l-2', 1);
     await typeHuman(['Enter', 'Enter']);
-    expect(await screen.findByRole('alert')).toHaveTextContent('박스 상태가 바뀌었어요');
+    expect(await screen.findByRole('alert')).toHaveTextContent('상자 상태가 바뀌었어요');
     await waitFor(() => expect(bar().getByRole('button', { name: /결품/ })).toBeInTheDocument());
     press('F9');
     await screen.findByRole('dialog', { name: '결품' });
@@ -177,7 +177,7 @@ describe('F9 결품(스펙 §7.1·§7.2)', () => {
     await waitFor(() => expect(bar().getByRole('button', { name: /결품/ })).toBeInTheDocument());
   });
 
-  it('결품을 보내는 사이 다른 박스가 열렸으면 그 화면을 뺏지 않는다 — 알리고 새 송장은 뽑는다', async () => {
+  it('결품을 보내는 사이 다른 상자가 열렸으면 그 화면을 뺏지 않는다 — 알리고 새 송장은 뽑는다', async () => {
     const { server, print } = await setupInspection();
     await openBox('421033881907');
     scan('8801002');
@@ -257,11 +257,11 @@ describe('F9 결품(스펙 §7.1·§7.2)', () => {
     expect(await screen.findByText(/결품을 등록해 이 상자는 배치에서 빠졌어요/)).toBeInTheDocument();
   });
 
-  it('빠짐(exited) — 빠진 박스', async () => {
+  it('빠짐(exited) — 빠진 상자', async () => {
     const { server } = await openShortPick();
     server.config.shortPickOutcome = 'exited';
     await typeHuman(['Enter', 'Enter']);
-    expect(await screen.findByText('빠진 박스')).toBeInTheDocument();
+    expect(await screen.findByText('빠진 상자')).toBeInTheDocument();
     expect(screen.getByText(/결품을 등록해 이 상자는 배치에서 빠졌어요/)).toBeInTheDocument();
     // 결과로 다시 그리기만 한다 — 송장 줄은 처음 찍었을 때 한 줄뿐
     const recent = screen.getByRole('list', { name: '최근 스캔' });
@@ -275,7 +275,7 @@ describe('F9 결품(스펙 §7.1·§7.2)', () => {
   it.each(hidden)('%s 이면 F9 를 그리지 않는다', async (_name, opts) => {
     await setupInspection(opts);
     await openBox('421033881907');
-    await waitFor(() => expect(bar().getByRole('button', { name: /박스 빼기/ })).toBeInTheDocument());
+    await waitFor(() => expect(bar().getByRole('button', { name: /상자 빼기/ })).toBeInTheDocument());
     expect(bar().queryByRole('button', { name: /결품/ })).toBeNull();
   });
 });

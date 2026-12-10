@@ -21,7 +21,7 @@ const refillRequests = (server: { requests: { path: string }[] }) =>
   server.requests.filter((r) => r.path.startsWith('/outbound-refills/pending')).length;
 
 describe('보충 대기(스펙 §7.3)', () => {
-  it('송장 대기에 창고의 보충 대기 박스를 보인다 — 송장번호·받는 분·가져올 것', async () => {
+  it('송장 대기에 창고의 보충 대기 상자를 보인다 — 송장번호·받는 분·가져올 것', async () => {
     await setupInspection({ refills: PENDING });
     const panel = await screen.findByRole('region', { name: '보충 대기' });
     expect(within(panel).getByText('4210-3388-1931')).toBeInTheDocument();

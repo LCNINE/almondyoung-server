@@ -21,7 +21,7 @@ describe('출고 준비 목록의 순위 메뉴', () => {
     ).toEqual({ kind: 'none' });
   });
 
-  it('합포장 상자는 메뉴 대신 주문마다 바꾸라고 안내한다', () => {
+  it('묶음 상자는 메뉴 대신 주문마다 바꾸라고 안내한다', () => {
     expect(
       preparationTierMenu('partial', { fulfillmentOrderIds: ['fo-1', 'fo-2'] })
     ).toEqual({ kind: 'per_order' });
@@ -39,7 +39,7 @@ describe('출고 준비 목록의 순위 메뉴', () => {
 });
 
 describe('주문 조회의 순위 메뉴', () => {
-  it('준비 전 창고 상자는 그 출고주문으로 메뉴를 둔다 — 합포장 상자여도 대상이 정해진다', () => {
+  it('준비 전 창고 상자는 그 출고주문으로 메뉴를 둔다 — 묶음 상자여도 대상이 정해진다', () => {
     expect(
       lookupTierMenu({ status: 'draft', supplierId: null }, 'fo-1')
     ).toEqual({ kind: 'menu', fulfillmentOrderId: 'fo-1' });

@@ -53,7 +53,7 @@ export function RemoveBoxPanel({
 
   return (
     <section className="space-y-2 rounded border border-amber-300 px-3 py-2">
-      <p className="font-medium">이 배치에서 박스 빼기</p>
+      <p className="font-medium">이 배치에서 상자 빼기</p>
       <p className="text-sm text-neutral-500">아직 담지 않은 상품은 바로 빠져요. 담은 상품이 있으면 뺄 상품 화면으로 넘어가요.</p>
       <form
         className="space-y-2"

@@ -165,7 +165,7 @@ describe('WithdrawBoxScreen', () => {
       request: async () => { throw new ConflictError('m', 'REMOVAL_NOT_PENDING'); },
     });
     await user.click(await screen.findByRole('button', { name: '스캔:880' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('이 상품은 이 박스에서 뺄 게 없어요.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('이 상품은 이 상자에서 뺄 게 없어요.');
     expect(screen.getByText('[A-01] 볼펜')).toBeInTheDocument();
   });
 
@@ -192,7 +192,7 @@ describe('WithdrawBoxScreen', () => {
     expect(calls).toEqual([]);
   });
 
-  it('카트 몫만 남았으면 박스 스캔을 받지 않고 분류대로 안내한다', async () => {
+  it('카트 몫만 남았으면 상자 스캔을 받지 않고 분류대로 안내한다', async () => {
     const calls: unknown[] = [];
     const { user } = mount({
       prefs: warehousePrefs(),
@@ -241,7 +241,7 @@ describe('WithdrawBoxScreen', () => {
     });
     expect(await screen.findByText('[A-01] 볼펜')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '스캔:880' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('다 뺐어요. 이 박스의 송장은 버려 주세요.');
+    expect(await screen.findByRole('status')).toHaveTextContent('다 뺐어요. 이 상자의 송장은 버려 주세요.');
     expect(calls).toEqual([
       expect.objectContaining({
         method: 'POST',
@@ -258,13 +258,13 @@ describe('WithdrawBoxScreen', () => {
       request: async (o) => { calls.push(o); return { removedQty: 1, exited: true, exitTo: 'draft', removals: [] }; },
     });
     await user.click(await screen.findByRole('button', { name: '스캔:880' }));
-    await screen.findByText('다 뺐어요. 이 박스의 송장은 버려 주세요.');
+    await screen.findByText('다 뺐어요. 이 상자의 송장은 버려 주세요.');
     await user.click(screen.getByRole('button', { name: '스캔:880' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('이미 다 뺀 박스예요');
+    expect(await screen.findByRole('alert')).toHaveTextContent('이미 다 뺀 상자예요');
     expect(calls).toHaveLength(1);
   });
 
-  it('박스를 내보낸 스캔 뒤에 줄 서 있던 스캔도 보내지 않고 바구니에 넣지 말라고 알린다', async () => {
+  it('상자를 내보낸 스캔 뒤에 줄 서 있던 스캔도 보내지 않고 바구니에 넣지 말라고 알린다', async () => {
     const calls: unknown[] = [];
     let release!: () => void;
     const first = new Promise<void>((resolve) => {
@@ -283,8 +283,8 @@ describe('WithdrawBoxScreen', () => {
     // 첫 요청이 아직 돌아오지 않은 동안 한 번 더 — 이 스캔은 큐에서 첫 스캔 뒤에 선다.
     await user.click(screen.getByRole('button', { name: '스캔:880' }));
     release();
-    await screen.findByText('다 뺐어요. 이 박스의 송장은 버려 주세요.');
-    expect(await screen.findByRole('alert')).toHaveTextContent('이미 다 뺀 박스예요 — 이 상품은 바구니에 넣지 마세요.');
+    await screen.findByText('다 뺐어요. 이 상자의 송장은 버려 주세요.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('이미 다 뺀 상자예요 — 이 상품은 바구니에 넣지 마세요.');
     expect(calls).toHaveLength(1);
   });
 });

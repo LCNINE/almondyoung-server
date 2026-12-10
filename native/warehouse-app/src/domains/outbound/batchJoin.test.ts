@@ -66,7 +66,7 @@ describe('joinBoxIntoBatch', () => {
       'b-1',
       candidate({ issue: 'SHIPMENT_ACTIVE_WORK_ITEM' }),
     );
-    expect(outcome).toEqual({ kind: 'blocked', message: '이미 다른 배치에 들어 있는 박스예요.' });
+    expect(outcome).toEqual({ kind: 'blocked', message: '이미 다른 배치에 들어 있는 상자예요.' });
     expect(calls).toEqual([]);
   });
 
@@ -163,12 +163,12 @@ describe('joinBoxIntoBatch', () => {
 
     expect(outcome).toEqual({
       kind: 'blocked',
-      message: '다른 곳에서 이 박스의 송장을 먼저 만들었어요. 주문번호나 송장을 다시 찍으면 그 송장으로 넣어요.',
+      message: '다른 곳에서 이 상자의 송장을 먼저 만들었어요. 주문번호나 송장을 다시 찍으면 그 송장으로 넣어요.',
     });
     expect(calls.map((c) => c.path)).toEqual(['/shipments/s-1/waybills']);
   });
 
-  it('보류된 박스는 후보 단계에서 요청 없이 보류 확인을 안내한다', async () => {
+  it('보류된 상자는 후보 단계에서 요청 없이 보류 확인을 안내한다', async () => {
     const { api, calls } = fakeApi(() => ({}));
 
     const outcome = await joinBoxIntoBatch(
@@ -179,12 +179,12 @@ describe('joinBoxIntoBatch', () => {
 
     expect(outcome).toEqual({
       kind: 'blocked',
-      message: '출고 보류나 배정 제외가 걸린 박스예요. 관리자 화면에서 보류를 풀어야 넣을 수 있어요.',
+      message: '출고 보류나 배정 제외가 걸린 상자예요. 관리자 화면에서 보류를 풀어야 넣을 수 있어요.',
     });
     expect(calls).toEqual([]);
   });
 
-  it('셀메이트가 내보내는 주문의 박스는 후보 단계에서 요청 없이 두고 넘어가라고 안내한다', async () => {
+  it('셀메이트가 내보내는 주문의 상자는 후보 단계에서 요청 없이 두고 넘어가라고 안내한다', async () => {
     const { api, calls } = fakeApi(() => ({}));
 
     const outcome = await joinBoxIntoBatch(
@@ -195,7 +195,7 @@ describe('joinBoxIntoBatch', () => {
 
     expect(outcome).toEqual({
       kind: 'blocked',
-      message: '셀메이트가 내보내는 주문의 박스예요. 이 박스는 두고 다음으로 넘어가 주세요.',
+      message: '셀메이트가 내보내는 주문의 상자예요. 이 상자는 두고 다음으로 넘어가 주세요.',
     });
     expect(calls).toEqual([]);
   });
@@ -217,7 +217,7 @@ describe('joinBoxIntoBatch', () => {
 
     expect(outcome).toEqual({
       kind: 'blocked',
-      message: '출고 보류나 배정 제외가 걸린 박스예요. 관리자 화면에서 보류를 풀어야 넣을 수 있어요.',
+      message: '출고 보류나 배정 제외가 걸린 상자예요. 관리자 화면에서 보류를 풀어야 넣을 수 있어요.',
     });
   });
 

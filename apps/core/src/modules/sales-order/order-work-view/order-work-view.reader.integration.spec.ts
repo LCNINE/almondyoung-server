@@ -624,7 +624,7 @@ describeIfDb('OrderWorkViewReader (DB integration, rollback-only)', () => {
           shipmentIds: null,
           at: at(2).toISOString(),
           actorId: operatorId,
-          note: `${oldNo} → ${newNo} (합포장)`,
+          note: `${oldNo} → ${newNo} (묶음)`,
         }),
       ]);
       expect(cancelled.csRecords).toEqual([]);
@@ -693,8 +693,8 @@ describeIfDb('OrderWorkViewReader (DB integration, rollback-only)', () => {
       const [order] = await reader.forOrders([orderId]);
 
       expect(order.csRecords.map((record) => record.note).sort()).toEqual([
-        `${a} → ${c} (합포장)`,
-        `${b} → ${c} (합포장)`,
+        `${a} → ${c} (묶음)`,
+        `${b} → ${c} (묶음)`,
       ]);
     });
   });

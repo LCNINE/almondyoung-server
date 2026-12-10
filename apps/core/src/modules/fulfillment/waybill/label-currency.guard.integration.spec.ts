@@ -43,7 +43,7 @@ describeIfDb('재출력 게이트 (I5)', () => {
     await labels.confirm.confirm(box.shipmentId, fingerprint, { id: box.actorId }, tx);
   }
 
-  it('한진 송장 박스는 출력 확인 전에는 피킹 스캔이 LABEL_REPRINT_REQUIRED, 확인 뒤엔 진행된다', async () => {
+  it('한진 송장 상자는 출력 확인 전에는 피킹 스캔이 LABEL_REPRINT_REQUIRED, 확인 뒤엔 진행된다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, scan, labels } = await preparedBox(tx, 2, true);
       await expect(scan(`scan-${randomUUID()}`)).rejects.toMatchObject({
@@ -122,7 +122,7 @@ describeIfDb('재출력 게이트 (I5)', () => {
     });
   });
 
-  it('수기 송장 박스는 출력 기록 없이도 끝까지 출고된다(면제)', async () => {
+  it('수기 송장 상자는 출력 기록 없이도 끝까지 출고된다(면제)', async () => {
     await inRollbackTx(db, async (tx) => {
       const { scan } = await preparedBox(tx, 1, false);
       const state = await scan(`scan-${randomUUID()}`);
@@ -133,7 +133,7 @@ describeIfDb('재출력 게이트 (I5)', () => {
 
   // 원장 Ruling F3 — 출고된 박스도 송장을 다시 뽑을 수 있어야 한다(#913 동작). 활성 작업 항목이 없으면 출고 완료된
   // 마지막 작업 항목의 배정으로 그린다. 배정은 불변이라 출력 때와 같은 내용·지문이다.
-  it('출고 완료(shipped)된 한진 박스도 같은 지문·판차 1 로 다시 렌더되고 출력 확인된다', async () => {
+  it('출고 완료(shipped)된 한진 상자도 같은 지문·판차 1 로 다시 렌더되고 출력 확인된다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, scan, labels } = await preparedBox(tx, 1, true);
       const printed = await labels.render.render(box.shipmentId, 'zpl', tx);
@@ -154,7 +154,7 @@ describeIfDb('재출력 게이트 (I5)', () => {
     });
   });
 
-  it('작업 항목이 excluded 뿐인 박스는 배정이 있어도 WAYBILL_LABEL_NOT_ALLOCATED', async () => {
+  it('작업 항목이 excluded 뿐인 상자는 배정이 있어도 WAYBILL_LABEL_NOT_ALLOCATED', async () => {
     await inRollbackTx(db, async (tx) => {
       const box = await seedPickableShipment(tx, 1);
       await promoteToCarrierWaybill(tx, box);

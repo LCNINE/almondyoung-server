@@ -36,7 +36,7 @@ describe('groupStartBlockers', () => {
     expect(groups[1].rows).toEqual(['4527-1697-8431 · 볼펜 3개 중 1개 부족']);
     expect(groups[2].rows).toEqual(['4527-1697-8431 · 송장 재발급 필요']);
   });
-  it('취소 처리 중 박스는 따로 묶어 맨 뒤에, 송장 사유로 섞지 않는다', () => {
+  it('취소 처리 중 상자는 따로 묶어 맨 뒤에, 송장 사유로 섞지 않는다', () => {
     const groups = groupStartBlockers([
       blocker({ reason: 'CANCEL_REQUESTED', shipmentLineId: null, skuId: null, skuName: null, requiredQty: null, shortQty: null, detail: 'CANCEL_REQUESTED: 취소 처리 중인 주문이 있습니다 (shipment s1)' }),
       blocker({ reason: 'WAYBILL_NOT_READY', shipmentLineId: null, skuId: null, skuName: null, requiredQty: null, shortQty: null, detail: 'WAYBILL_STALE: x' }),
@@ -45,14 +45,14 @@ describe('groupStartBlockers', () => {
     expect(groups[1].rows).toEqual(['4527-1697-8431 · 취소 처리 중']);
     expect(groups[1].title).toBe('취소 처리 중인 주문');
   });
-  it('주문번호가 오면 주문번호를 앞에, 송장번호는 뒤에 붙인다. 둘 다 없을 때만 박스 번호 앞자리', () => {
+  it('주문번호가 오면 주문번호를 앞에, 송장번호는 뒤에 붙인다. 둘 다 없을 때만 상자 번호 앞자리', () => {
     const waybill = { reason: 'WAYBILL_NOT_READY' as const, shipmentLineId: null, skuId: null, skuName: null, requiredQty: null, shortQty: null };
     expect(groupStartBlockers([blocker({ ...waybill, orderNos: ['1001'], trackingNo: null })])[0].rows).toEqual(['주문 1001 · 송장 재발급 필요']);
     expect(groupStartBlockers([blocker({ ...waybill, orderNos: ['1001', '1002'] })])[0].rows).toEqual([
       '주문 1001, 1002 · 4527-1697-8431 · 송장 재발급 필요',
     ]);
     expect(groupStartBlockers([blocker({ ...waybill, shipmentId: 'deeec396-xx', trackingNo: null })])[0].rows).toEqual([
-      '박스 deeec396 · 송장 재발급 필요',
+      '상자 deeec396 · 송장 재발급 필요',
     ]);
   });
 });
@@ -79,7 +79,7 @@ describe('excludeBlockedAndStart', () => {
     return { api, calls };
   }
 
-  it('지금 막힌 박스를 다시 받아, 화면에 보였던 박스만 박스마다 한 번씩 빼고 시작한다', async () => {
+  it('지금 막힌 상자를 다시 받아, 화면에 보였던 상자만 상자마다 한 번씩 빼고 시작한다', async () => {
     const now = [waybillBlocker('s1'), blocker({ shipmentId: 's2' }), blocker({ shipmentId: 's2', shipmentLineId: 'l2' })];
     const { api, calls } = fakeApi([now, 'ok']);
     let key = 0;
@@ -93,7 +93,7 @@ describe('excludeBlockedAndStart', () => {
     expect(out).toMatchObject({ removedIds: ['s1', 's2'], skipped: [], start: { kind: 'started' } });
   });
 
-  it('그 사이 풀린 박스는 빼지 않고, 화면에 없던 새 막힌 박스도 빼지 않는다', async () => {
+  it('그 사이 풀린 상자는 빼지 않고, 화면에 없던 새 막힌 상자도 빼지 않는다', async () => {
     const { api, calls } = fakeApi([[waybillBlocker('s3')]]);
     const out = await excludeBlockedAndStart({ api, newKey: () => 'k' }, 'b-1', [waybillBlocker('s1')]);
     expect(calls.filter((c) => c.method === 'DELETE')).toEqual([]);
@@ -131,7 +131,7 @@ describe('excludeBlockedAndStart', () => {
     expect(out).toMatchObject({ removedIds: ['s1'], skipped: [], start: { kind: 'started' } });
   });
 
-  it('다시 보내도 앞 요청이 처리 중이면 결과를 모르는 박스로 남긴다', async () => {
+  it('다시 보내도 앞 요청이 처리 중이면 결과를 모르는 상자로 남긴다', async () => {
     const answers: Array<StartBlocker[] | 'ok'> = [[waybillBlocker('s1')], 'ok'];
     let deletes = 0;
     const api: ApiClient = {
@@ -151,7 +151,7 @@ describe('excludeBlockedAndStart', () => {
     expect(out.skipped).toEqual([{ shipmentId: 's1', label: '주문 1001', message: expect.any(String), uncertain: true }]);
   });
 
-  it('빼지 못한 박스는 알리고, 시작 거절은 던지지 않고 결과로 돌려준다', async () => {
+  it('빼지 못한 상자는 알리고, 시작 거절은 던지지 않고 결과로 돌려준다', async () => {
     const { api } = fakeApi([[waybillBlocker('s1')], [waybillBlocker('s1')]], true);
     const out = await excludeBlockedAndStart({ api, newKey: () => 'k' }, 'b-1', [waybillBlocker('s1')]);
     expect(out.removedIds).toEqual([]);

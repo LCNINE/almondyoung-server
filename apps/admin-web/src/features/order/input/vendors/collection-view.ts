@@ -2,7 +2,7 @@ import type {
   OrderCollectionStartedBy,
   OrderCollectionStatus,
 } from '@/lib/api/domains/channel/order-collection.client';
-import { CHANNEL } from '@/features/order/history/utils/channel-label';
+import { siteLabel } from '@/lib/api/domains/sales-channel/vocabulary';
 import { clockText, kstClock } from '../input-links';
 
 const STOPPED_MS = 15 * 60 * 1000;
@@ -59,7 +59,7 @@ export function finishedText(row: OrderCollectionStatus): {
   text: string;
   ok: boolean;
 } {
-  const name = CHANNEL[row.channel] ?? row.channel;
+  const name = siteLabel(row.channel);
 
   if (row.status === 'failed') {
     return {
@@ -78,12 +78,6 @@ export function finishedText(row: OrderCollectionStatus): {
   };
 }
 
-const SHORT_NAME: Record<OrderCollectionStatus['channel'], string> = {
-  medusa: '자사몰',
-  naver: '스마트스토어',
-  coupang: '쿠팡',
-};
-
 /** 수집 자동화 설명의 첫 줄. 지금 켜진 채널만 적는다 */
 export function autoCollectText(
   rows: OrderCollectionStatus[] | undefined
@@ -95,7 +89,7 @@ export function autoCollectText(
 
   const names = rows
     .filter((row) => row.active)
-    .map((row) => SHORT_NAME[row.channel]);
+    .map((row) => siteLabel(row.channel));
 
   return names.length > 0
     ? `${names.join(', ')} 주문을 5분마다 자동으로 가져옵니다.`
@@ -117,7 +111,7 @@ export function pullBusyText(busy: PullBusy): {
   body: string;
   details: string[];
 } {
-  const name = CHANNEL[busy.channel] ?? busy.channel;
+  const name = siteLabel(busy.channel);
   const body =
     busy.startedBy?.kind === 'user' && busy.startedBy.name
       ? `${busy.startedBy.name}님이 ${name} 주문을 가져오고 있어요.`

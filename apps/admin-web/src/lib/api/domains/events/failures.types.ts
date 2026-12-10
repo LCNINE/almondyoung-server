@@ -7,6 +7,11 @@
 export type EventFailureService = 'core' | 'channel-adapter';
 export const EVENT_FAILURE_SERVICES: readonly EventFailureService[] = ['core', 'channel-adapter'];
 
+export const EVENT_FAILURE_SERVICE_LABELS: Record<EventFailureService, string> = {
+  core: '주문·재고',
+  'channel-adapter': '판매처 연동',
+};
+
 export interface EventFailuresSummary {
   deadLetters: { failed: number; held: number; oldestFailedAt: string | null };
   outbox: { failed: number; oldestFailedAt: string | null };

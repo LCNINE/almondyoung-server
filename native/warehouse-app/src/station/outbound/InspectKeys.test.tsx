@@ -68,7 +68,7 @@ describe('검수 중 기능키(스펙 §6.3)', () => {
     expect(big('진행')).toHaveTextContent('0 / 4');
   });
 
-  it('Esc 는 수량 입력만 먼저 취소한다 — 박스는 그대로', async () => {
+  it('Esc 는 수량 입력만 먼저 취소한다 — 상자는 그대로', async () => {
     await setupInspection();
     await openBox('421033881907');
     await typeHuman(['2']);
@@ -145,7 +145,7 @@ describe('검수 중 기능키(스펙 §6.3)', () => {
     expect(server.forces).toEqual([]);
   });
 
-  it('Esc 는 무장만 푼다 — 박스는 그대로, 다시 F10 은 첫 누름', async () => {
+  it('Esc 는 무장만 푼다 — 상자는 그대로, 다시 F10 은 첫 누름', async () => {
     const { server } = await setupInspection();
     await openBox('421033881907');
     await enabledKey(/강제출고$/);
@@ -189,15 +189,15 @@ describe('검수 중 기능키(스펙 §6.3)', () => {
     expect(server.forces).toHaveLength(1);
   });
 
-  it('박스 빼기 응답을 기다리는 동안 F11 을 다시 눌러도 더 보내지 않는다', async () => {
+  it('상자 빼기 응답을 기다리는 동안 F11 을 다시 눌러도 더 보내지 않는다', async () => {
     const { server } = await setupInspection();
     await openBox('421033881907');
-    await enabledKey(/박스 빼기$/);
+    await enabledKey(/상자 빼기$/);
     press('F11');
-    await enabledKey(/박스 빼기 확정/);
+    await enabledKey(/상자 빼기 확정/);
     const release = server.holdWrites();
     press('F11');
-    await waitFor(() => expect(bar().queryByRole('button', { name: /박스 빼기/ })).toBeNull());
+    await waitFor(() => expect(bar().queryByRole('button', { name: /상자 빼기/ })).toBeNull());
     press('F11');
     press('F11');
     release();
@@ -208,50 +208,50 @@ describe('검수 중 기능키(스펙 §6.3)', () => {
   it('강제출고 권한이 없으면 F10 을 그리지 않는다', async () => {
     await setupInspection({ permissions: { shortPick: true } });
     await openBox('421033881907');
-    await waitFor(() => expect(bar().getByRole('button', { name: /박스 빼기/ })).toBeInTheDocument());
+    await waitFor(() => expect(bar().getByRole('button', { name: /상자 빼기/ })).toBeInTheDocument());
     expect(bar().queryByRole('button', { name: /강제출고/ })).toBeNull();
   });
 
-  it('F11 박스 빼기 — 한 번 더 누르면 고정 사유로 빼고, 담은 상품이 있으면 뺄 상품으로', async () => {
+  it('F11 상자 빼기 — 한 번 더 누르면 고정 사유로 빼고, 담은 상품이 있으면 뺄 상품으로', async () => {
     const { server } = await setupInspection();
     await openBox('421033881907');
     scan('8801002');
     await waitFor(() => expect(server.scans).toHaveLength(1));
-    await enabledKey(/박스 빼기/);
+    await enabledKey(/상자 빼기/);
     press('F11');
-    await enabledKey(/박스 빼기 확정/);
+    await enabledKey(/상자 빼기 확정/);
     expect(server.excludes).toEqual([]);
     press('F11');
     expect(await screen.findByText('뺄 상품을 찍어 주세요')).toBeInTheDocument();
     expect(server.excludes).toEqual([{ batchId: 'b-1', shipmentId: 's-1', reason: STATION_WITHDRAW_REASON }]);
   });
 
-  it('F11 — 담은 상품이 없으면 바로 빠진 박스', async () => {
+  it('F11 — 담은 상품이 없으면 바로 빠진 상자', async () => {
     const { server } = await setupInspection();
     server.config.excludeOutcome = 'removed';
     await openBox('421033881907');
-    await enabledKey(/박스 빼기/);
+    await enabledKey(/상자 빼기/);
     press('F11');
-    await enabledKey(/박스 빼기 확정/);
+    await enabledKey(/상자 빼기 확정/);
     press('F11');
-    expect(await screen.findByText('빠진 박스')).toBeInTheDocument();
+    expect(await screen.findByText('빠진 상자')).toBeInTheDocument();
   });
 
-  it('박스 빼기 응답이 늦게 와도 그 사이 연 다른 박스를 뺏지 않는다 — 알리기만 한다', async () => {
+  it('상자 빼기 응답이 늦게 와도 그 사이 연 다른 상자를 뺏지 않는다 — 알리기만 한다', async () => {
     const { server, prefs } = await setupInspection();
     await openBox('421033881907');
     scan('8801002');
     await waitFor(() => expect(server.scans).toHaveLength(1));
-    await enabledKey(/박스 빼기$/);
+    await enabledKey(/상자 빼기$/);
     press('F11');
-    await enabledKey(/박스 빼기 확정/);
+    await enabledKey(/상자 빼기 확정/);
     const release = server.holdWrites();
     press('F11');
     await waitFor(() => expect(server.requests.some((r) => r.method === 'DELETE')).toBe(true));
     // 박스를 옆에 두고 다음 박스를 연다
     await openBox('421033881915');
     await act(async () => release());
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('박스를 뺐어요'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('상자를 뺐어요'));
     expect(screen.getByRole('alert')).toHaveTextContent('421033881907');
     expect(flash()).toBe('error');
     expect(screen.getByRole('heading', { name: '4210-3388-1915' })).toBeInTheDocument();
@@ -263,14 +263,14 @@ describe('검수 중 기능키(스펙 §6.3)', () => {
     expect(server.requests.some((r) => r.path.endsWith('/return-bin-removals'))).toBe(false);
   });
 
-  it('박스 빼기가 반영됐는데 화면이 다른 일 중이라 다시 열지 못하면 알리고 박스를 그대로 든다 — F11 은 다시 보내지 않는다', async () => {
+  it('상자 빼기가 반영됐는데 화면이 다른 일 중이라 다시 열지 못하면 알리고 상자를 그대로 든다 — F11 은 다시 보내지 않는다', async () => {
     const { server } = await setupInspection();
     await openBox('421033881907');
     scan('8801002');
     await waitFor(() => expect(server.scans).toHaveLength(1));
-    await enabledKey(/박스 빼기$/);
+    await enabledKey(/상자 빼기$/);
     press('F11');
-    await enabledKey(/박스 빼기 확정/);
+    await enabledKey(/상자 빼기 확정/);
     const releaseWrite = server.holdWrites();
     press('F11');
     await waitFor(() => expect(server.requests.some((r) => r.method === 'DELETE')).toBe(true));
@@ -278,11 +278,11 @@ describe('검수 중 기능키(스펙 §6.3)', () => {
     const releaseLookup = server.holdLookups();
     scan('421033881907');
     await act(async () => releaseWrite());
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('박스를 뺐어요'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('상자를 뺐어요'));
     expect(screen.getByRole('alert')).toHaveTextContent('421033881907');
     expect(flash()).toBe('error');
     expect(screen.getByRole('heading', { name: '4210-3388-1907' })).toBeInTheDocument();
-    expect(bar().queryByRole('button', { name: /박스 빼기/ })).toBeNull();
+    expect(bar().queryByRole('button', { name: /상자 빼기/ })).toBeNull();
     press('F11');
     press('F11');
     expect(server.excludes).toHaveLength(1);
@@ -292,12 +292,12 @@ describe('검수 중 기능키(스펙 §6.3)', () => {
     expect(server.excludes).toHaveLength(1);
   });
 
-  it('박스 빼기 실패가 늦게 와도 그 사이 연 다른 박스에 오류를 칠하지 않는다 — 최근 목록에만 적는다', async () => {
+  it('상자 빼기 실패가 늦게 와도 그 사이 연 다른 상자에 오류를 칠하지 않는다 — 최근 목록에만 적는다', async () => {
     const { server } = await setupInspection();
     await openBox('421033881907');
-    await enabledKey(/박스 빼기$/);
+    await enabledKey(/상자 빼기$/);
     press('F11');
-    await enabledKey(/박스 빼기 확정/);
+    await enabledKey(/상자 빼기 확정/);
     const release = server.holdWrites();
     press('F11');
     await waitFor(() => expect(server.requests.some((r) => r.method === 'DELETE')).toBe(true));

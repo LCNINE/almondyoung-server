@@ -32,7 +32,7 @@ const line = (over: Partial<BoxLine> & { lineId: string }): BoxLine => ({
 
 const LINES: BoxLine[] = [
   line({ lineId: 'L1', skuId: 'sku-1', sku: { code: 'SKU-1023', name: '수강가방M' }, productName: '수강가방 미디엄', expectedQty: 40 }),
-  line({ lineId: 'L2', kind: 'free', productName: '박스테이프', expectedQty: 2 }),
+  line({ lineId: 'L2', kind: 'free', productName: '상자테이프', expectedQty: 2 }),
 ];
 
 const count = (over: Partial<BoxCount> & { id: string }): BoxCount => ({

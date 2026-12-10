@@ -14,7 +14,7 @@ import { formatKrw, formatKrwAxis, SERIES_COLORS } from '../shared';
 import { annualCompanyRevenue, companyMonthlyRows } from './company-revenue';
 
 const channels = [
-  ['medusa', '현재 자사몰(메두사)'],
+  ['medusa', '현재 자사몰'],
   ['cafe24', '이전 자사몰(카페24)'],
   ['naver', '스마트스토어'],
   ['coupang', '쿠팡'],

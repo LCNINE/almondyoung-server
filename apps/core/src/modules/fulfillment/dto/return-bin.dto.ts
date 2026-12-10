@@ -61,7 +61,7 @@ export class WithdrawalRemovalDto {
   @ApiProperty() skuName: string;
   @ApiProperty() sourceLocationId: string;
   @ApiProperty() locationCode: string;
-  @ApiProperty({ description: '박스에 든 몫 — 송장 스캔 화면에서 상품을 스캔해 바구니로' }) boxQty: number;
+  @ApiProperty({ description: '상자에 든 몫 — 송장 스캔 화면에서 상품을 스캔해 바구니로' }) boxQty: number;
   @ApiProperty({ description: '토탈피킹 카트에 실린 몫 — 분류대에서 여분을 바구니로' }) cartQty: number;
 }
 

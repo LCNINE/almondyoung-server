@@ -60,6 +60,7 @@ import {
   type HandoffTarget,
 } from './handoff-dialog';
 import { orderNoLabel } from '@/lib/utils/order-no';
+import { storedReasonText } from '@/features/order/fulfillments/detail/operation-reasons';
 
 interface Props {
   batchId: string;
@@ -219,7 +220,7 @@ export function BatchDetailDrawer({ batchId, open, onOpenChange }: Props) {
           (refreshedBatch?.id === requestedBatchId && refreshedBatch.startedAt) ||
           batch?.startedAt;
         const message = started
-          ? '배치에 넣었어요. 송장 출력이 필요한 박스는 창고 담당자에게 프린터가 있는 창고 앱에서 송장을 출력한 뒤 피킹하도록 안내해 주세요.'
+          ? '배치에 넣었어요. 송장 출력이 필요한 상자는 창고 담당자에게 프린터가 있는 창고 앱에서 송장을 출력한 뒤 피킹하도록 안내해 주세요.'
           : successMessage;
 
         toast.success(stale ? `요청 배치 ${batchLabel}: ${message}` : message);
@@ -570,7 +571,7 @@ export function BatchDetailDrawer({ batchId, open, onOpenChange }: Props) {
                           </span>
                           {(item.exclusionReason || item.recoveryReason) && (
                             <p className="mt-0.5 text-[11px] text-gray-500">
-                              {item.exclusionReason ?? item.recoveryReason}
+                              {item.exclusionReason ? storedReasonText(item.exclusionReason) : item.recoveryReason}
                             </p>
                           )}
                           {item.pendingCancellation && (

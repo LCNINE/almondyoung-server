@@ -13,7 +13,7 @@ const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 const actor = { id: randomUUID(), roles: ['master'] };
 
-describeIfDb('송장 스캔 — 취소를 기다리는 박스', () => {
+describeIfDb('송장 스캔 — 취소를 기다리는 상자', () => {
   const { sql, db } = makeDb(DATABASE_URL as string);
   afterAll(async () => {
     await sql.end({ timeout: 5 });
@@ -59,7 +59,7 @@ describeIfDb('송장 스캔 — 취소를 기다리는 박스', () => {
     return { first, second, wiring };
   }
 
-  it('시작된 배치에서 부분 취소된 박스는 사유와 줄마다 취소될 수량을 싣는다', async () => {
+  it('시작된 배치에서 부분 취소된 상자는 사유와 줄마다 취소될 수량을 싣는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, wiring } = await started(tx);
       expect((await cancel(wiring, first, 1, tx)).operationStatus).toBe('pending');
@@ -88,7 +88,7 @@ describeIfDb('송장 스캔 — 취소를 기다리는 박스', () => {
     return first;
   }
 
-  it('담은 게 없는 채 배치에서 빼 기다리던 취소가 끝나면, 옛 송장 번호는 빠진 박스(draft)로 찾는다', async () => {
+  it('담은 게 없는 채 배치에서 빼 기다리던 취소가 끝나면, 옛 송장 번호는 빠진 상자(draft)로 찾는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const first = await withdrawnWhileWaiting(tx);
       const [shipment] = await tx
@@ -117,7 +117,7 @@ describeIfDb('송장 스캔 — 취소를 기다리는 박스', () => {
     });
   });
 
-  it('같은 상자의 더 오래전에 무효화된 송장은 빠진 박스로 보지 않는다', async () => {
+  it('같은 상자의 더 오래전에 무효화된 송장은 빠진 상자로 보지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const first = await withdrawnWhileWaiting(tx);
       const [current] = await tx
@@ -137,7 +137,7 @@ describeIfDb('송장 스캔 — 취소를 기다리는 박스', () => {
     });
   });
 
-  it('뺀 뒤 다시 계획돼 새 송장이 무효화돼도, 빼면서 무효화된 송장만 빠진 박스다', async () => {
+  it('뺀 뒤 다시 계획돼 새 송장이 무효화돼도, 빼면서 무효화된 송장만 빠진 상자다', async () => {
     await inRollbackTx(db, async (tx) => {
       const first = await withdrawnWhileWaiting(tx);
       const [current] = await tx
@@ -161,7 +161,7 @@ describeIfDb('송장 스캔 — 취소를 기다리는 박스', () => {
     });
   });
 
-  it('관리자가 송장 무효화까지 해서 뺀 박스도 그 송장으로 빠진 박스를 찾는다', async () => {
+  it('관리자가 송장 무효화까지 해서 뺀 상자도 그 송장으로 빠진 상자를 찾는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const first = await withdrawnWhileWaiting(tx);
       const [waybill] = await tx
@@ -186,7 +186,7 @@ describeIfDb('송장 스캔 — 취소를 기다리는 박스', () => {
     });
   });
 
-  it('취소를 기다리지 않는 박스는 둘 다 null', async () => {
+  it('취소를 기다리지 않는 상자는 둘 다 null', async () => {
     await inRollbackTx(db, async (tx) => {
       const { second } = await started(tx);
 

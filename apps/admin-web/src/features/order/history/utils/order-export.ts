@@ -5,13 +5,7 @@ import {
   toShipmentPhase,
 } from '@/lib/api/domains/orders/shipment-phase.shape';
 import { formatCustomerOrderNo } from './customer-order-no';
-
-const CHANNEL_LABEL: Record<string, string> = {
-  medusa: '자사몰',
-  naver: '네이버 스마트스토어',
-  coupang: '쿠팡',
-  '3pl': '수기·기타',
-};
+import { siteLabel } from '@/lib/api/domains/sales-channel/vocabulary';
 
 const kstDate = (iso: string) =>
   new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
@@ -21,7 +15,7 @@ const COLUMNS: [
   cell: (row: SalesOrderExportRow) => string | number | null,
 ][] = [
   ['주문일자', (r) => kstDate(r.orderDate)],
-  ['판매처', (r) => CHANNEL_LABEL[r.salesChannel] ?? r.salesChannel],
+  ['판매처', (r) => siteLabel(r.salesChannel)],
   [
     '주문번호',
     (r) =>

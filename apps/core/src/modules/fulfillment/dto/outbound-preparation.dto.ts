@@ -240,6 +240,8 @@ export class PreparationShipmentDto {
   totalQty: number;
   single: boolean;
   reason: string | null;
+  // 송장 실패면 운송사 코드. 문의할 때 쓰도록 사유 문장 밖에 둔다
+  carrierCode?: string | null;
   lines: PreparationLineDto[];
   // 합칠 주문 있음 상자만: 함께 합쳐질 묶음
   mergeGroup?: PreparationMergeGroupDto;

@@ -478,13 +478,17 @@ function ReasonCell({
 
   if (!shipment.shortPick?.length && !shipment.batchReturn && !recall) {
     if (!splitReason) {
-      return blocked ?? <>{shipment.reason ?? '-'}</>;
+      return blocked ?? <ReasonText shipment={shipment} />;
     }
 
     return (
       <>
         {blocked ??
-          (shipment.reason && <span className="block">{shipment.reason}</span>)}
+          (shipment.reason && (
+            <span className="block">
+              <ReasonText shipment={shipment} />
+            </span>
+          ))}
         {splitReason}
       </>
     );
@@ -517,7 +521,11 @@ function ReasonCell({
         </>
       )}
       {blocked ??
-        (shipment.reason && <span className="block">{shipment.reason}</span>)}
+        (shipment.reason && (
+          <span className="block">
+            <ReasonText shipment={shipment} />
+          </span>
+        ))}
       {nextStep && <span className="block text-foreground">{nextStep}</span>}
       {splitReason}
     </>
@@ -621,4 +629,24 @@ export function useNow() {
   }, []);
 
   return now;
+}
+
+function ReasonText({
+  shipment,
+}: {
+  shipment: { reason: string | null; carrierCode?: string | null };
+}) {
+  if (!shipment.reason) return <>-</>;
+
+  return (
+    <span
+      title={
+        shipment.carrierCode
+          ? `운송사 코드: ${shipment.carrierCode}`
+          : undefined
+      }
+    >
+      {shipment.reason}
+    </span>
+  );
 }

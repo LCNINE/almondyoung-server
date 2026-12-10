@@ -330,7 +330,7 @@ describe('주문 이력 창의 상자 작업', () => {
     });
   });
 
-  it('연결 기록과 상자 작업을 시각 순으로 한 목록에 보이고 상자 링크·합포장 표시를 단다', () => {
+  it('연결 기록과 상자 작업을 시각 순으로 한 목록에 보이고 상자 링크·묶음 표시를 단다', () => {
     render(<BusinessTimelineModal order={row} open onOpenChange={jest.fn()} />);
 
     const text = document.body.textContent ?? '';
@@ -338,7 +338,7 @@ describe('주문 이력 창의 상자 작업', () => {
     expect(text).toContain('고객이 일부 먼저 보내 달라고 요청');
     expect(text).toContain('카카오 상담 · 김관리');
     expect(text).toContain('고객 요청 메모');
-    expect(text).toContain('합포장 상자');
+    expect(text).toContain('묶음 상자');
     expect(text).toContain('상자 8f772b52');
 
     const anchor = Array.from(document.querySelectorAll('a')).find((a) =>

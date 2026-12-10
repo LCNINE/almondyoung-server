@@ -27,7 +27,7 @@ export class SalesOrderLineCompositionController {
   @Put(':id/lines/:lineId/composition')
   @ApiOperation({
     summary:
-      '판매주문 라인 하나의 SKU 구성 지정(이 주문만) — FO 전이면 매칭 대기를 풀고, FO 뒤면 작성 중 박스를 맞춘다',
+      '판매주문 라인 하나의 SKU 구성 지정(이 주문만) — FO 전이면 매칭 대기를 풀고, FO 뒤면 작성 중 상자를 맞춘다',
   })
   @ApiOkResponse({ type: LineCompositionChangeResponseDto })
   assign(
@@ -56,7 +56,7 @@ export class MatchingExistingLinesController {
 
   @RequirePermission('order.matching.write')
   @Post('variants/:variantId/apply-to-existing-lines')
-  @ApiOperation({ summary: '상품매칭을 기존 출고(작성 중 박스)에도 적용 — 개별 지정·작업 중 박스는 건너뛴다' })
+  @ApiOperation({ summary: '상품매칭을 기존 출고(작성 중 상자)에도 적용 — 개별 지정·작업 중 상자는 건너뛴다' })
   @ApiOkResponse({ type: ApplyToExistingLinesResponseDto })
   apply(@Param('variantId', ParseUUIDPipe) variantId: string, @User() user?: AuthenticatedUser) {
     return this.edits.applyToExistingLines(variantId, actorOf(user));

@@ -264,7 +264,7 @@ function renderScreen(
 }
 
 describe('OutboundQueueScreen', () => {
-  it('시작된 배치 카드에만 「박스 넣기」가 보인다', async () => {
+  it('시작된 배치 카드에만 「상자 넣기」가 보인다', async () => {
     renderScreen([], undefined, {
       picking: [
         { id: 'b-1', batchNumber: 'OB-1', name: '오전', status: 'picking', totalItems: 3, totalQty: 7, startedAt: '2026-09-30T00:00:00.000Z', withdrawingItems: 0 },
@@ -274,7 +274,7 @@ describe('OutboundQueueScreen', () => {
       ],
     });
     await screen.findByText('OB-2');
-    expect(screen.getAllByRole('button', { name: '박스 넣기' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: '상자 넣기' })).toHaveLength(1);
   });
 
   it('배치 코드와 관리자 화면의 배치 이름을 함께 보여 준다', async () => {
@@ -288,11 +288,11 @@ describe('OutboundQueueScreen', () => {
     expect(screen.getByText('11/12 개별피킹 17:13:48')).toBeInTheDocument();
   });
 
-  it('박스 넣기 패널이 열려 있는 동안 스캔은 박스 열기로 가지 않는다', async () => {
+  it('상자 넣기 패널이 열려 있는 동안 스캔은 상자 열기로 가지 않는다', async () => {
     const user = userEvent.setup();
     const requests: CapturedRequest[] = [];
     renderScreen(requests);
-    await user.click(await screen.findByRole('button', { name: '박스 넣기' }));
+    await user.click(await screen.findByRole('button', { name: '상자 넣기' }));
     await user.click(screen.getByRole('button', { name: '스캔:T-1' }));
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(requests.some((r) => r.path.startsWith('/shipments/by-waybill'))).toBe(false);
@@ -327,7 +327,7 @@ describe('OutboundQueueScreen', () => {
   it('오늘 배치 요약을 보여준다', async () => {
     renderScreen([]);
     expect(await screen.findByText('OB-1')).toBeInTheDocument();
-    expect(await screen.findByText('3박스 · 7개')).toBeInTheDocument();
+    expect(await screen.findByText('3상자 · 7개')).toBeInTheDocument();
   });
 
   it('아직 시작 안 한(created) 배치도 진행 중 배치 다음에 보여준다', async () => {
@@ -567,7 +567,7 @@ describe('OutboundQueueScreen', () => {
 
   // 인쇄 중엔 useUnsavedWork 가 라우터를 막는다 — 그때 스캔이 navigate 까지 가면 그 promise 가
   // 끝나지 않아 이후 스캔이 전부 무시된다(스캐너가 조용히 죽는다).
-  it('라벨 인쇄 중 스캔은 안내만 하고, 인쇄가 끝나면 다시 박스를 연다', async () => {
+  it('라벨 인쇄 중 스캔은 안내만 하고, 인쇄가 끝나면 다시 상자를 연다', async () => {
     const user = userEvent.setup();
     const requests: CapturedRequest[] = [];
     let release: (v: unknown) => void = () => {};
@@ -665,16 +665,16 @@ describe('OutboundQueueScreen', () => {
       expect(await screen.findByText('[A-01] 볼펜 1개 → 2개')).toBeInTheDocument();
     });
 
-    it('빠진 박스의 송장이면 «버려 주세요» — 오늘 배치에 없다고 하지 않는다', async () => {
+    it('빠진 상자의 송장이면 «버려 주세요» — 오늘 배치에 없다고 하지 않는다', async () => {
       const user = userEvent.setup();
       renderScreen([], undefined, undefined, 'w-1', false);
       await screen.findByText('OB-1');
       await user.click(screen.getByRole('button', { name: '스캔:T-WITHDRAWN' }));
-      expect(await screen.findByText('빠진 박스예요. 송장은 버려 주세요.')).toBeInTheDocument();
+      expect(await screen.findByText('빠진 상자예요. 송장은 버려 주세요.')).toBeInTheDocument();
       expect(screen.queryByText(/오늘 배치에 없어요/)).toBeNull();
     });
 
-    it('빼는 중인 박스의 송장이면 뺄 상품 화면으로 간다', async () => {
+    it('빼는 중인 상자의 송장이면 뺄 상품 화면으로 간다', async () => {
       const user = userEvent.setup();
       renderScreen([], undefined, undefined, 'w-1', false, { labelState: 'withdrawing' });
       await screen.findByText('OB-1');
@@ -682,7 +682,7 @@ describe('OutboundQueueScreen', () => {
       expect(await screen.findByText('뺄상품화면')).toBeInTheDocument();
     });
 
-    it('배치 카드에 빠지는 중인 박스 수를 보인다', async () => {
+    it('배치 카드에 빠지는 중인 상자 수를 보인다', async () => {
       renderScreen([], undefined, {
         picking: [{ id: 'b-1', batchNumber: 'OB-1', name: '', status: 'picking', totalItems: 3, totalQty: 7, startedAt: '2026-09-30T00:00:00.000Z', withdrawingItems: 1 }],
         created: [],

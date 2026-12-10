@@ -1451,7 +1451,7 @@ describe('StoreSalesOrdersService', () => {
         expect(r.availableActions).not.toContain('cancel');
         expect(r.cancelUnavailableReason).toBe('already_shipped');
       });
-      it('복구 중 상자가 있고 출고된 박스 없음 → 취소 버튼 없이 already_processing (#1016 33번)', async () => {
+      it('복구 중 상자가 있고 출고된 상자 없음 → 취소 버튼 없이 already_processing (#1016 33번)', async () => {
         // 사다리: 'recovery box without dispatch'
         const { service } = makeContext({
           fos: [{ status: 'recovery_required' }],

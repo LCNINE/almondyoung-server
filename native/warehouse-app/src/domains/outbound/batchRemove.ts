@@ -19,7 +19,7 @@ export function excludeFromBatch(
   });
 }
 
-const NOT_IN_THIS_BATCH = '이 배치에 있는 박스가 아니에요. 방금 뺐다면 이미 빠진 상태예요.';
+const NOT_IN_THIS_BATCH = '이 배치에 있는 상자가 아니에요. 방금 뺐다면 이미 빠진 상태예요.';
 const WITHDRAWING_MESSAGE = '담은 상품이 있어 빼는 중이에요. 뺄 상품 화면으로 갈게요.';
 
 /**
@@ -51,7 +51,7 @@ export async function removeBoxFromBatch(
 
       return { kind: 'withdrawing', message: WITHDRAWING_MESSAGE, shipment };
     }
-    return { kind: 'removed', message: '박스를 뺐어요. 이 박스의 송장은 버려 주세요.' };
+    return { kind: 'removed', message: '상자를 뺐어요. 이 상자의 송장은 버려 주세요.' };
   } catch (error) {
     return { kind: 'blocked', message: errorMessage(error, 'outbound') };
   }

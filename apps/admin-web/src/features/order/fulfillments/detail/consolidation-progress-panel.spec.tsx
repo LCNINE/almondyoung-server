@@ -150,7 +150,7 @@ beforeEach(() => {
   mockVoidPending = false;
 });
 
-describe('합포장 진행 패널', () => {
+describe('묶음 진행 패널', () => {
   it('진행 응답이 없으면 아무것도 그리지 않는다', () => {
     mockProgress.mockReturnValue({ data: null });
 
@@ -167,7 +167,7 @@ describe('합포장 진행 패널', () => {
 
     renderPanel();
 
-    expect(screen.getByText('합포장 진행 중')).toBeTruthy();
+    expect(screen.getByText('묶음 진행 중')).toBeTruthy();
     expect(screen.getByText('이 상자를 배치에서 빼 주세요')).toBeTruthy();
     expect(
       screen.getByText(/정중식 테스트 v2 배치에 들어 있어요/)
@@ -184,7 +184,7 @@ describe('합포장 진행 패널', () => {
     expect(mockExclude).toHaveBeenCalledWith({
       batchId: 'batch-1',
       shipmentId: 'src',
-      reason: '합포장',
+      reason: '묶음',
       voidWaybill: true,
     });
     await waitFor(() =>
@@ -210,7 +210,7 @@ describe('합포장 진행 패널', () => {
     expect(mockExclude).toHaveBeenCalledWith({
       batchId: 'batch-1',
       shipmentId: 'src',
-      reason: '합포장',
+      reason: '묶음',
       voidWaybill: false,
     });
   });
@@ -279,7 +279,7 @@ describe('합포장 진행 패널', () => {
     expect(mockVoid).toHaveBeenCalledWith({
       waybillId: 'wb-1',
       shipmentId: 'src',
-      data: { reason: '합포장으로 재발급' },
+      data: { reason: '묶음으로 재발급' },
     });
   });
 
@@ -319,7 +319,7 @@ describe('합포장 진행 패널', () => {
     ).toBeTruthy();
   });
 
-  describe('자동 합포장 대기', () => {
+  describe('자동 묶음 대기', () => {
     beforeEach(() => {
       jest.useFakeTimers();
       jest.setSystemTime(new Date('2026-11-12T12:00:00'));
@@ -518,7 +518,7 @@ describe('합포장 진행 패널', () => {
 
     expect(screen.getByText('합쳐져서 지금은 쓰지 않는 상자예요')).toBeTruthy();
     expect(screen.queryByRole('link', { name: '새 상자로 가기' })).toBeNull();
-    expect(screen.queryByText('합포장 진행 중')).toBeNull();
+    expect(screen.queryByText('묶음 진행 중')).toBeNull();
     expect(screen.queryByText('자동으로 합쳐지지 않았어요')).toBeNull();
   });
 
@@ -609,7 +609,7 @@ describe('합포장 진행 패널', () => {
     ).toBeTruthy();
   });
 
-  it('합포장이 끝나면 출고주문과 상자 조회를 다시 불러온다', async () => {
+  it('묶음이 끝나면 출고주문과 상자 조회를 다시 불러온다', async () => {
     const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
     mockProgress.mockReturnValue({
       data: pending([
@@ -809,7 +809,7 @@ describe('합포장 진행 패널', () => {
     expect(mockExclude).toHaveBeenCalledWith({
       batchId: 'batch-2',
       shipmentId: 'other',
-      reason: '합포장',
+      reason: '묶음',
       voidWaybill: true,
     });
   });

@@ -46,7 +46,7 @@ it('쇼핑몰 반영 상태를 주문번호·쇼핑몰·한국어 상태로 보�
 
   const text = container.textContent ?? '';
   expect(text).toContain('#6275');
-  expect(text).toContain('네이버 스마트스토어 · 발송 처리 · 직접 조정 필요');
+  expect(text).toContain('스마트스토어 · 발송 처리 · 직접 조정 필요');
   expect(text).toContain('확인하지 못했어요');
   expect(text).not.toMatch(/so-uuid|order |unavailable|dispatch|manual_/);
 });

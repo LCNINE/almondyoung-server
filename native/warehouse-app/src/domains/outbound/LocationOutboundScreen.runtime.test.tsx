@@ -354,7 +354,7 @@ it('keeps A, A, B scan order and fixed quantities while reads are delayed', asyn
   expect(f.calls.map((c) => c.body.barcode)).toEqual(['A', 'A', 'B']);
   expect(f.picked()).toBe(3);
 });
-it('응답을 잃은 박스는 그 박스만 막고, 다른 박스로 나갈 길과 확인할 일 표시 이름을 남긴다', async () => {
+it('응답을 잃은 상자는 그 상자만 막고, 다른 상자로 나갈 길과 확인할 일 표시 이름을 남긴다', async () => {
   const f = await fixture(4);
   f.loseResponse(true);
   act(() => emitScan('A'));
@@ -365,10 +365,10 @@ it('응답을 잃은 박스는 그 박스만 막고, 다른 박스로 나갈 길
   );
   expect(
     await screen.findByText(
-      '이 박스의 처리 여부를 확인하고 있어요. 같은 상품은 다시 찍지 마세요.'
+      '이 상자의 처리 여부를 확인하고 있어요. 같은 상품은 다시 찍지 마세요.'
     )
   ).toBeInTheDocument();
-  const exit = screen.getByRole('link', { name: '다른 박스 작업하기' });
+  const exit = screen.getByRole('link', { name: '다른 상자 작업하기' });
   expect(exit.closest('[inert]')).toBeNull();
   await waitFor(async () =>
     expect(await f.store.draft('scope:box-check-labels')).toEqual({
@@ -439,7 +439,7 @@ it('reopening replays persisted inputs with their original keys and latest progr
   expect(f.picked()).toBe(2);
   expect(await screen.findByText(/피킹 2 \/ 남은 2개/)).toBeInTheDocument();
 });
-it('다른 박스의 결과 모름은 이 박스의 스캔을 막지 않는다', async () => {
+it('다른 상자의 결과 모름은 이 상자의 스캔을 막지 않는다', async () => {
   const f = await fixture(3);
   await f.store.begin({
     id: 'foreign',

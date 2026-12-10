@@ -82,7 +82,7 @@ describeIfDb('reviseRecipientFromChannel (DB integration, rollback-only)', () =>
     throw new Error('expected a conflict');
   }
 
-  it('draft 박스의 수령인을 바꾸고 manifestVersion 을 올리며 recipient_revision 작업을 남긴다', async () => {
+  it('draft 상자의 수령인을 바꾸고 manifestVersion 을 올리며 recipient_revision 작업을 남긴다', async () => {
     await inRollbackTx(db, async (tx) => {
       const box = await draftBox(tx);
       const [before] = await tx.select().from(wmsTables.shipments).where(eq(wmsTables.shipments.id, box.shipmentId));
@@ -109,7 +109,7 @@ describeIfDb('reviseRecipientFromChannel (DB integration, rollback-only)', () =>
     });
   });
 
-  it('배치 밖 planned 박스도 받는다 — 불완전한 새 주소는 거절', async () => {
+  it('배치 밖 planned 상자도 받는다 — 불완전한 새 주소는 거절', async () => {
     await inRollbackTx(db, async (tx) => {
       const box = await draftBox(tx);
       await tx.update(wmsTables.shipments).set({ status: 'planned' }).where(eq(wmsTables.shipments.id, box.shipmentId));
@@ -172,7 +172,7 @@ describeIfDb('reviseRecipientFromChannel (DB integration, rollback-only)', () =>
     });
   });
 
-  it('다른 판매주문의 라인을 실은 박스는 SHIPMENT_CONSOLIDATED', async () => {
+  it('다른 판매주문의 라인을 실은 상자는 SHIPMENT_CONSOLIDATED', async () => {
     await inRollbackTx(db, async (tx) => {
       const box = await draftBox(tx);
       expect(
@@ -183,7 +183,7 @@ describeIfDb('reviseRecipientFromChannel (DB integration, rollback-only)', () =>
     });
   });
 
-  it('shipped 박스는 SHIPMENT_REOPEN_REQUIRED', async () => {
+  it('shipped 상자는 SHIPMENT_REOPEN_REQUIRED', async () => {
     await inRollbackTx(db, async (tx) => {
       const box = await draftBox(tx);
       await tx.update(wmsTables.shipments).set({ status: 'shipped' }).where(eq(wmsTables.shipments.id, box.shipmentId));

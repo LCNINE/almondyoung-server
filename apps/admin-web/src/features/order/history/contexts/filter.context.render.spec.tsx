@@ -71,10 +71,10 @@ describe('주문내역 조건과 주소', () => {
         .getAllByRole('checkbox')
         .slice(0, 5)
         .map((input) => input.parentElement?.textContent)
-    ).toEqual(['전체', '자사몰', '네이버 스마트스토어', '쿠팡', '수기·기타']);
+    ).toEqual(['전체', '자사몰', '스마트스토어', '쿠팡', '수기·기타']);
 
     act(() =>
-      screen.getByRole('checkbox', { name: '네이버 스마트스토어' }).click()
+      screen.getByRole('checkbox', { name: '스마트스토어' }).click()
     );
     act(() => screen.getByRole('checkbox', { name: '쿠팡' }).click());
 
@@ -92,7 +92,7 @@ describe('주문내역 조건과 주소', () => {
     expect(mockParams.get('channels')).toBe('naver,coupang');
 
     act(() =>
-      screen.getByRole('checkbox', { name: '네이버 스마트스토어' }).click()
+      screen.getByRole('checkbox', { name: '스마트스토어' }).click()
     );
     act(() => screen.getByRole('button', { name: '검색' }).click());
 
@@ -126,7 +126,7 @@ describe('주문내역 조건과 주소', () => {
       'naver,coupang'
     );
     expect(
-      screen.getByRole('checkbox', { name: '네이버 스마트스토어' })
+      screen.getByRole('checkbox', { name: '스마트스토어' })
     ).toHaveProperty('checked', true);
     expect(screen.getByRole('checkbox', { name: '쿠팡' })).toHaveProperty(
       'checked',
@@ -145,7 +145,7 @@ describe('주문내역 조건과 주소', () => {
       'medusa,3pl'
     );
     expect(
-      screen.getByRole('checkbox', { name: '네이버 스마트스토어' })
+      screen.getByRole('checkbox', { name: '스마트스토어' })
     ).toHaveProperty('checked', false);
     expect(screen.getByRole('checkbox', { name: '자사몰' })).toHaveProperty(
       'checked',

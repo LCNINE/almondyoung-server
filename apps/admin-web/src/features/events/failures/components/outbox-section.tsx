@@ -79,7 +79,7 @@ export function OutboxSection({ service, now }: SectionProps) {
   return (
     <section className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold">보내다 실패</h2>
+        <h2 className="text-sm font-semibold">보내지 못한 이벤트</h2>
         {items.length > 0 && canAct && (
           <Button
             size="sm"

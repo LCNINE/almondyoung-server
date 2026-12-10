@@ -12,11 +12,9 @@ import {
 } from '@/components/table/table-cells/fulfillment';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { siteLabel } from '@/lib/api/domains/sales-channel/vocabulary';
+import { FULFILLMENT_MODE_LABELS } from '@/features/inventory/delivery-profiles/lib/labels';
 import { useFulfillmentOrder } from '@/lib/services/orders/queries';
-import type {
-  FulfillmentMode,
-  FulfillmentOrderPriority,
-} from '@/lib/types/dto/fulfillment';
+import type { FulfillmentOrderPriority } from '@/lib/types/dto/fulfillment';
 import { InventoryTab } from '../../detail/inventory-tab';
 import { ShipmentTab } from '../../detail/shipment-tab';
 import { HistoryTab } from '../../detail/history-tab';
@@ -27,11 +25,6 @@ import { orderNoLabel } from '@/lib/utils/order-no';
 
 // 종료 상태 — 라인 구성 편집을 막는다
 const TERMINAL_STATUSES = new Set(['shipped', 'completed', 'canceled']);
-
-const MODE_LABEL: Record<FulfillmentMode, string> = {
-  in_house: '우리 창고',
-  '3pl': '외부 물류(3PL)',
-};
 
 const PRIORITY_LABEL: Record<FulfillmentOrderPriority, string> = {
   normal: '보통',
@@ -127,7 +120,9 @@ export function FulfillmentDetail({
         )}
         <InfoRow label="창고">{fo.warehouseName ?? '-'}</InfoRow>
         <InfoRow label="출고 방식">
-          {fo.fulfillmentMode ? MODE_LABEL[fo.fulfillmentMode] : '-'}
+          {fo.fulfillmentMode
+            ? FULFILLMENT_MODE_LABELS[fo.fulfillmentMode]
+            : '-'}
         </InfoRow>
         <InfoRow label="우선순위">
           {PRIORITY_LABEL[fo.priority] ?? fo.priority}
@@ -153,7 +148,10 @@ export function FulfillmentDetail({
         )}
       </Container>
 
-      <LineCompositions fo={fo} canEdit={canRun(useAssignLineComposition) && !isTerminal} />
+      <LineCompositions
+        fo={fo}
+        canEdit={canRun(useAssignLineComposition) && !isTerminal}
+      />
 
       <Container>
         <Header title={`보낼 상품 (${fo.items.length})`} />

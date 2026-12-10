@@ -19,10 +19,10 @@ describe('toAddressBlocker', () => {
   });
 
   it('ApplicationException 은 message 를 detail 로', () => {
-    expect(toAddressBlocker(new ConflictError('박스 잠김'), 'sh-1')).toEqual({
+    expect(toAddressBlocker(new ConflictError('상자 잠김'), 'sh-1')).toEqual({
       code: 'SHIPMENT_NOT_REVISABLE',
       shipmentId: 'sh-1',
-      detail: '박스 잠김',
+      detail: '상자 잠김',
     });
   });
 

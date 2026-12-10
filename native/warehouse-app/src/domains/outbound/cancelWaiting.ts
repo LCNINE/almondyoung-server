@@ -16,7 +16,7 @@ export interface CancelWaiting {
 }
 
 export const CANCEL_WAITING_SCAN_MESSAGE =
-  '취소를 기다리는 박스라 상품을 받지 않아요. F11 로 박스를 빼 주세요.';
+  '취소를 기다리는 상자라 상품을 받지 않아요. F11 로 상자를 빼 주세요.';
 
 /** 취소를 기다리는 박스면 줄마다 «지금 → 취소 뒤» 수량, 아니면 null. 취소 사유를 싣지 않는 core 도 null */
 export function cancelWaitingOf(box: ShipmentByWaybill): CancelWaiting | null {

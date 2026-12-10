@@ -79,7 +79,7 @@ describe('matchingRowTarget', () => {
     ],
   };
 
-  it('굳힌 라인은 라인 구성으로 채운다(상품매칭이 바뀌었어도 박스에 든 것)', () => {
+  it('굳힌 라인은 라인 구성으로 채운다(상품매칭이 바뀌었어도 상자에 든 것)', () => {
     const target = matchingRowTarget({
       ...base,
       compositionSource: 'matching',
@@ -174,7 +174,7 @@ describe('compositionErrorView', () => {
     expect(view.retry).toBe(false);
   });
 
-  it('배치에 든 박스 → 배치 링크(드로어가 열린다)', () => {
+  it('배치에 든 상자 → 배치 링크(드로어가 열린다)', () => {
     const view = compositionErrorView(
       serverError(409, {
         code: 'LINE_BOX_NOT_DRAFT',
@@ -186,7 +186,7 @@ describe('compositionErrorView', () => {
       })
     );
     expect(view.message).toBe(
-      '배치에 들어간 박스가 있습니다. 배치에서 뺀 뒤 다시 하세요.'
+      '배치에 들어간 상자가 있습니다. 배치에서 뺀 뒤 다시 하세요.'
     );
     expect(view.links).toEqual([
       { label: '배치 열기', href: '/order/outbound-batches?batchId=b-1' },
@@ -194,7 +194,7 @@ describe('compositionErrorView', () => {
     expect(view.retry).toBe(false);
   });
 
-  it('배치 없는 박스 → 출고 주문 링크, 같은 배치·FO 는 한 번만', () => {
+  it('배치 없는 상자 → 출고 주문 링크, 같은 배치·FO 는 한 번만', () => {
     const view = compositionErrorView(
       serverError(409, {
         code: 'LINE_BOX_NOT_DRAFT',
@@ -215,7 +215,7 @@ describe('compositionErrorView', () => {
     ]);
   });
 
-  it('송장이 있는 박스는 송장 사유를 먼저 말한다(배치 없음)', () => {
+  it('송장이 있는 상자는 송장 사유를 먼저 말한다(배치 없음)', () => {
     const view = compositionErrorView(
       serverError(409, {
         code: 'LINE_BOX_NOT_DRAFT',
@@ -226,7 +226,7 @@ describe('compositionErrorView', () => {
       })
     );
     expect(view.message).toBe(
-      '송장이 발행된 박스가 있습니다. 송장을 취소한 뒤 다시 하세요.'
+      '송장이 발행된 상자가 있습니다. 송장을 취소한 뒤 다시 하세요.'
     );
   });
 
@@ -239,7 +239,7 @@ describe('compositionErrorView', () => {
       { currentFulfillmentOrderId: 'fo-1' }
     );
     expect(view.message).toBe(
-      '확정된 박스가 있습니다. 작성 중 박스만 바꿀 수 있습니다.'
+      '확정된 상자가 있습니다. 작성 중 상자만 바꿀 수 있습니다.'
     );
     expect(view.links).toEqual([]);
   });
@@ -250,7 +250,7 @@ describe('compositionErrorView', () => {
       { code: 'LINE_BOX_NOT_DRAFT', message: 'blocked' },
     ],
     [
-      '박스 항목이 깨짐',
+      '상자 항목이 깨짐',
       {
         code: 'LINE_BOX_NOT_DRAFT',
         details: { fulfillmentOrderId: 'fo-1', boxes: [{ shipmentId: 1 }] },
@@ -259,7 +259,7 @@ describe('compositionErrorView', () => {
   ])('%s → 사유 문구는 보이고 링크만 없다', (_name, body) => {
     const view = compositionErrorView(serverError(409, body));
     expect(view.message).toBe(
-      '작성 중이 아닌 박스에 담겨 있어 바꿀 수 없습니다.'
+      '작성 중이 아닌 상자에 담겨 있어 바꿀 수 없습니다.'
     );
     expect(view.links).toEqual([]);
   });

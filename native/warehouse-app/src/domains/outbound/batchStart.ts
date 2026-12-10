@@ -62,16 +62,16 @@ export type BlockerText = Record<StartBlockReason, { title: string; guidance: st
 const START_BLOCKER_TEXT: BlockerText = {
   INBOUND_PENDING: {
     title: '적치 대기 중인 상품',
-    guidance: '적치를 끝낸 뒤 다시 「작업 시작」을 누르거나, 아래 «막힌 박스 빼고 나머지로 시작»을 누르세요.',
+    guidance: '적치를 끝낸 뒤 다시 「작업 시작」을 누르거나, 아래 «막힌 상자 빼고 나머지로 시작»을 누르세요.',
   },
-  STOCK_SHORT: { title: '재고 부족', guidance: '아래 «막힌 박스 빼고 나머지로 시작»을 누르세요.' },
+  STOCK_SHORT: { title: '재고 부족', guidance: '아래 «막힌 상자 빼고 나머지로 시작»을 누르세요.' },
   WAYBILL_NOT_READY: {
     title: '송장 미발급·재발급 필요',
-    guidance: '관리자 화면에서 송장을 발급(재발급)한 뒤 다시 시작하거나, 아래 «막힌 박스 빼고 나머지로 시작»을 누르세요.',
+    guidance: '관리자 화면에서 송장을 발급(재발급)한 뒤 다시 시작하거나, 아래 «막힌 상자 빼고 나머지로 시작»을 누르세요.',
   },
   CANCEL_REQUESTED: {
     title: '취소 처리 중인 주문',
-    guidance: '취소 처리가 끝날 때까지 이 박스는 출고할 수 없어요. 아래 «막힌 박스 빼고 나머지로 시작»을 누르세요.',
+    guidance: '취소 처리가 끝날 때까지 이 상자는 출고할 수 없어요. 아래 «막힌 상자 빼고 나머지로 시작»을 누르세요.',
   },
 };
 
@@ -83,7 +83,7 @@ const tracking = (b: StartBlocker) => {
       ? b.trackingNo.replace(/^(\d{4})(\d{4})(\d{4})$/, '$1-$2-$3')
       : b.trackingNo;
   const names = [orders, waybill].filter((name): name is string => !!name);
-  return names.length ? names.join(' · ') : `박스 ${b.shipmentId.slice(0, 8)}`;
+  return names.length ? names.join(' · ') : `상자 ${b.shipmentId.slice(0, 8)}`;
 };
 
 function rowOf(b: StartBlocker): string {

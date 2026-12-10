@@ -103,7 +103,7 @@ export class SupplierSheetPreviewDto {
 export class SupplierSheetApplyResultDto {
   @ApiProperty({ type: SupplierSheetVerdictCountsDto, description: '적용 시점(잠근 뒤) 판정 — 미리보기와 같다' })
   counts!: SupplierSheetVerdictCountsDto;
-  @ApiProperty({ type: [String], description: '이번에 발송한 상자(나누기·합포장 뒤의 최종 상자)' })
+  @ApiProperty({ type: [String], description: '이번에 발송한 상자(나누기·묶음 뒤의 최종 상자)' })
   shippedShipmentIds!: string[];
 }
 

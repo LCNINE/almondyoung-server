@@ -9,7 +9,7 @@ const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 const actor = { id: randomUUID(), roles: ['master'] };
 
-describeIfDb('빠지는 박스의 전진 명령 (스펙 §12 SHIPMENT_WITHDRAWN, PR 3)', () => {
+describeIfDb('빠지는 상자의 전진 명령 (스펙 §12 SHIPMENT_WITHDRAWN, PR 3)', () => {
   const { sql, db } = makeDb(DATABASE_URL as string);
   afterAll(async () => {
     await sql.end({ timeout: 5 });

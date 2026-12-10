@@ -64,7 +64,7 @@ describe('inspectionGateOf — 송장 스캔 결과 → 화면(스펙 §6.2)', (
     });
   });
 
-  it('빠진 박스는 작업 항목이 없어도 «빠진 박스» 다 — 오늘 배치에 없다고 하지 않는다', () => {
+  it('빠진 상자는 작업 항목이 없어도 «빠진 상자» 다 — 오늘 배치에 없다고 하지 않는다', () => {
     expect(inspectionGateOf(found({ labelState: 'withdrawn', workItemId: null }), ctx)).toEqual({ kind: 'withdrawn' });
   });
 
@@ -164,7 +164,7 @@ describe('품목 표', () => {
     ]);
   });
 
-  it('진행 시작값은 pickedQty 와 inspectedQty 중 큰 쪽(내려놨다 다시 연 박스)', () => {
+  it('진행 시작값은 pickedQty 와 inspectedQty 중 큰 쪽(내려놨다 다시 연 상자)', () => {
     expect(progressOf({ lines: [line({ shipmentLineId: 'a', qty: 2, pickedQty: 0, inspectedQty: 2 })] })[0].pickedQty).toBe(2);
   });
 
@@ -209,7 +209,7 @@ describe('lineOfBarcode — 찍은 바코드가 어느 줄인가(이름 표시�
     expect(lineOfBarcode(tricky, '8801009')?.skuName).toBe('바코드가 등록된 상품');
   });
 
-  it('박스에 없는 바코드·빈 바코드는 null, 등록 바코드를 싣지 않는 옛 응답이면 SKU 코드만 본다', () => {
+  it('상자에 없는 바코드·빈 바코드는 null, 등록 바코드를 싣지 않는 옛 응답이면 SKU 코드만 본다', () => {
     expect(lineOfBarcode(lines, '9999999')).toBeNull();
     expect(lineOfBarcode(lines, '  ')).toBeNull();
     const legacy = lines.map(({ barcodes: _b, ...rest }) => rest);

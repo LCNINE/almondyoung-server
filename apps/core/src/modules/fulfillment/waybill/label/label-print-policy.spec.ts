@@ -25,7 +25,7 @@ describe('revisionFor', () => {
 
 describe('latestPrint', () => {
   it('없으면 null', () => expect(latestPrint([])).toBeNull());
-  it('printed_at 이 가장 늦은 기록 — 판차가 아니다(A→B→A 로 A 를 다시 출력한 박스)', () => {
+  it('printed_at 이 가장 늦은 기록 — 판차가 아니다(A→B→A 로 A 를 다시 출력한 상자)', () => {
     const a = print('fa', 1, '2026-09-30T03:00:00Z');
     const b = print('fb', 2, '2026-09-30T02:00:00Z');
     expect(latestPrint([b, a])?.fingerprint).toBe('fa');

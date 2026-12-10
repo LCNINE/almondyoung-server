@@ -57,10 +57,10 @@ class Refusal extends Error {}
 
 const LOOKING_UP_MESSAGE = '송장을 확인하고 있어요. 다시 찍어 주세요.';
 export const SCAN_NOT_SENT_MESSAGE = '연결이 끊겨 이 스캔은 반영하지 않았어요. 연결된 뒤 다시 찍어 주세요.';
-const EXCESS_MESSAGE = '출고가 끝난 박스에 찍은 상품은 반영되지 않았어요. 상품을 확인해 주세요.';
-const SHORT_PICKED_ELSEWHERE_MESSAGE = '앞 박스의 결품이 반영됐어요. 그 송장을 다시 찍어 주세요.';
-const REFILLED_ELSEWHERE_MESSAGE = '앞 박스의 결품이 반영돼 새 송장을 출력했어요. 보충 대기예요.';
-const WITHDRAWN_ELSEWHERE_MESSAGE = '박스를 뺐어요. 그 송장을 다시 찍어 주세요.';
+const EXCESS_MESSAGE = '출고가 끝난 상자에 찍은 상품은 반영되지 않았어요. 상품을 확인해 주세요.';
+const SHORT_PICKED_ELSEWHERE_MESSAGE = '앞 상자의 결품이 반영됐어요. 그 송장을 다시 찍어 주세요.';
+const REFILLED_ELSEWHERE_MESSAGE = '앞 상자의 결품이 반영돼 새 송장을 출력했어요. 보충 대기예요.';
+const WITHDRAWN_ELSEWHERE_MESSAGE = '상자를 뺐어요. 그 송장을 다시 찍어 주세요.';
 
 const WITHDRAWN_SCAN_MESSAGE = '이미 다 뺀 상자예요. 다음 송장을 찍어 주세요.';
 const NEW_WAYBILL_FIRST_MESSAGE = '새 송장을 먼저 찍어 주세요.';
@@ -760,7 +760,7 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
               <BigPanel
                 content={{
                   kind: 'notice',
-                  title: '빠진 박스',
+                  title: '빠진 상자',
                   message:
                     view.cause === 'short-pick'
                       ? '결품을 등록해 이 상자는 배치에서 빠졌어요. 송장은 버리고 다음 송장을 찍어 주세요.'

@@ -2,7 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { EVENT_FAILURE_SERVICES, type EventFailureService } from '@/lib/api/domains/events';
+import {
+  EVENT_FAILURE_SERVICE_LABELS,
+  EVENT_FAILURE_SERVICES,
+  type EventFailureService,
+} from '@/lib/api/domains/events';
 import { useEventFailureSummary } from '@/lib/services/events';
 import { tabBadgeCount } from '../display';
 import { DeadLetterSection } from '../components/dead-letter-section';
@@ -41,7 +45,7 @@ function ServiceTab({ service }: { service: EventFailureService }) {
   const count = tabBadgeCount(summary.data);
   return (
     <TabsTrigger value={service} className="gap-1.5">
-      {service}
+      {EVENT_FAILURE_SERVICE_LABELS[service]}
       {summary.isError ? (
         <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-700">
           오류

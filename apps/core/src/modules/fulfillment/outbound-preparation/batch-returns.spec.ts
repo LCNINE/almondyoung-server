@@ -7,13 +7,14 @@ const source = (path: string) => readFileSync(join(repo, path), 'utf8');
 
 describe('batchExitReasonOf', () => {
   it.each([
-    ['station_withdraw_command', { place: '물류앱 출고 검수', reason: '박스 빼기' }],
+    ['station_withdraw_command', { place: '물류앱 출고 검수', reason: '상자 빼기' }],
     ['short_pick:inventory_shortage', { place: '물류앱 피킹', reason: '결품 — 재고 부족' }],
     ['short_pick:unknown_code', { place: '물류앱 피킹', reason: '결품 — unknown_code' }],
     ['작업 시작 전 뺌 — 송장 미발급·재발급 필요', { place: '물류앱 작업 시작', reason: '송장 미발급·재발급 필요' }],
     ['잘못 넣은 상자', { place: '관리자 출고 배치', reason: '잘못 넣은 상자' }],
     ['부분 취소로 뺌', { place: '관리자 출고 배치', reason: '부분 취소로 뺌' }],
-    ['합포장', { place: '관리자 합포장', reason: '합포장' }],
+    ['합포장', { place: '관리자 묶음', reason: '묶음' }],
+    ['묶음', { place: '관리자 묶음', reason: '묶음' }],
     ['  고객 요청으로 보류 ', { place: null, reason: '고객 요청으로 보류' }],
   ])('%s', (stored, expected) => {
     expect(batchExitReasonOf(stored)).toEqual(expected);

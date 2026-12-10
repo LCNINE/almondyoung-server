@@ -34,7 +34,7 @@ export interface HanjinLabelContent {
   boxType: string; // 운임Type
   custOrdNo: string; // 한진 상관키(AY…) — 종이에는 찍지 않는다
   orderNo: string; // 주문번호 줄. 모든 장에 찍혀 뒷장을 첫 장과 짝 맞추는 단서가 된다
-  boxIndex: number; // shipment 하나 = 박스 하나
+  boxIndex: number; // shipment 하나 = 상자 하나
   boxCount: number;
 }
 

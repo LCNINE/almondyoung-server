@@ -2,6 +2,7 @@
 
 import type { FulfillmentConsolidation } from '@/lib/types/dto/fulfillment';
 import { PlaceholderCell } from '../common/placeholder-cell';
+import { FULFILLMENT_MODE_LABELS } from '@/features/inventory/delivery-profiles/lib/labels';
 
 // FO 상태 → 한글 라벨 + 색상 클래스 매핑 (FulfillmentOrderStatus 전체)
 const FO_STATUS_CONFIG: Record<string, { label: string; className: string }> = {
@@ -16,7 +17,7 @@ const FO_STATUS_CONFIG: Record<string, { label: string; className: string }> = {
   recovery_required: { label: '복구필요', className: 'bg-red-100 text-red-700' },
 };
 
-const MERGING_CONFIG = { label: '합포장 중', className: 'bg-amber-100 text-amber-700' };
+const MERGING_CONFIG = { label: '묶는 중', className: 'bg-amber-100 text-amber-700' };
 
 export function foStatusLabel(status: string): string {
   return FO_STATUS_CONFIG[status]?.label ?? status;
@@ -65,13 +66,9 @@ export const FoPriorityCell = ({ value }: { value: string | null | undefined }) 
   return <span className={`text-xs ${cfg.className}`}>{cfg.label}</span>;
 };
 
-// 출고 모드 라벨
-const MODE_LABEL: Record<string, string> = {
-  in_house: '자가출고',
-  '3pl': '3PL',
-};
+const MODE_LABELS = new Map<string, string>(Object.entries(FULFILLMENT_MODE_LABELS));
 
 export const FoModeCell = ({ value }: { value: string | null | undefined }) => {
   if (value == null) return <PlaceholderCell />;
-  return <span className="text-xs">{MODE_LABEL[value] ?? value}</span>;
+  return <span className="text-xs">{MODE_LABELS.get(value) ?? value}</span>;
 };

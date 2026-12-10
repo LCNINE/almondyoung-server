@@ -23,7 +23,7 @@ const progress = () => screen.getByRole('status', { name: '진행' });
 const heading = (trackingNo: string) => screen.getByRole('heading', { name: trackingNo });
 
 describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 마지막 스캔 = 출고(스펙 §6)', () => {
-  it('송장을 찍으면 박스가 열린다 — 송장번호·받는 분·택배사, 송장 순서 품목 표. 배송메모는 보이지 않는다', async () => {
+  it('송장을 찍으면 상자가 열린다 — 송장번호·받는 분·택배사, 송장 순서 품목 표. 배송메모는 보이지 않는다', async () => {
     await setupInspection();
     await openBox('421033881907');
     expect(heading('4210-3388-1907')).toBeInTheDocument();
@@ -56,7 +56,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     expect(await screen.findByLabelText('나눈 상자')).toHaveTextContent('이 주문 2상자 중 2');
   });
 
-  it('상품을 찍으면 그 줄이 오르고, 마지막 상품이면 출고되어 송장 대기로 — 직전 박스 완료를 보인다', async () => {
+  it('상품을 찍으면 그 줄이 오르고, 마지막 상품이면 출고되어 송장 대기로 — 직전 상자 완료를 보인다', async () => {
     const { server } = await setupInspection();
     await openBox('421033881907');
     scan('8801002');
@@ -68,7 +68,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     expect(server.box('421033881907')?.shipped).toBe(true);
   });
 
-  it('박스에 없는 상품은 창 없이 송장 카드 아래 빨간 문장으로 알리고 진행은 그대로 — 다음 정상 스캔이 지운다', async () => {
+  it('상자에 없는 상품은 창 없이 송장 카드 아래 빨간 문장으로 알리고 진행은 그대로 — 다음 정상 스캔이 지운다', async () => {
     await setupInspection();
     await openBox('421033881907');
     scan('8809999');
@@ -98,7 +98,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     expect(screen.queryByText('수량 미반영 · 다음 상품을 스캔해 주세요.')).toBeNull();
   });
 
-  it('박스에 없는 상품은 서버가 알려 준 상품 이름을 바코드와 함께 보이고 최근 스캔에도 남긴다', async () => {
+  it('상자에 없는 상품은 서버가 알려 준 상품 이름을 바코드와 함께 보이고 최근 스캔에도 남긴다', async () => {
     const { server } = await setupInspection();
     server.config.skuNames['8801003'] = '샴푸 퍼퓸';
     await openBox('421033881907');
@@ -135,7 +135,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     await waitFor(() => expect(screen.getByRole('status', { name: '지금 배치' })).toHaveTextContent('남은 상자 1 / 2'));
   });
 
-  it('하던 박스를 다시 열지 못하면 그 박스의 배치가 아니라 배치 현황이 남긴 배치를 보인다', async () => {
+  it('하던 상자를 다시 열지 못하면 그 상자의 배치가 아니라 배치 현황이 남긴 배치를 보인다', async () => {
     await setupInspection({
       boxes: [BOX1, { ...BOX2, batchId: 'b-9', shipped: true }],
       prefs: stationPrefs({
@@ -184,7 +184,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     expect(server.scanCalls).toHaveLength(1);
   });
 
-  it('검수 중 다른 송장을 찍으면 앞 상품이 옛 박스로 다 간 뒤 그 송장을 연다(U13) — 그 사이 상품은 받지 않는다', async () => {
+  it('검수 중 다른 송장을 찍으면 앞 상품이 옛 상자로 다 간 뒤 그 송장을 연다(U13) — 그 사이 상품은 받지 않는다', async () => {
     const { server } = await setupInspection();
     await openBox('421033881907');
     const release = server.holdSends();
@@ -205,7 +205,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     await waitFor(() => expect(server.scans.at(-1)).toMatchObject({ shipmentId: 's-2', barcode: '8801003' }));
   });
 
-  it('앞 스캔의 결과를 모르면 그 박스는 확인할 일로 넘기고 내려놓는다 — 다른 송장을 찍고, 다시 열면 같은 키로 맞춘다', async () => {
+  it('앞 스캔의 결과를 모르면 그 상자는 확인할 일로 넘기고 내려놓는다 — 다른 송장을 찍고, 다시 열면 같은 키로 맞춘다', async () => {
     const { server, runtime } = await setupInspection();
     await openBox('421033881907');
     server.loseResponses(true);
@@ -264,7 +264,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     expect(server.scans).toEqual([]);
   });
 
-  it('다시 연 박스가 저장된 스캔을 다시 보내면 최근 목록에 그 상품 이름이 남는다', async () => {
+  it('다시 연 상자가 저장된 스캔을 다시 보내면 최근 목록에 그 상품 이름이 남는다', async () => {
     const { server, runtime } = await setupInspection();
     await openBox('421033881907');
     server.loseResponses(true);
@@ -622,7 +622,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     expect(await screen.findByRole('alert')).toHaveTextContent('프린터 있는 자리에서 출력해 주세요');
   });
 
-  it('새 송장·빠진 박스 화면에서도 거절 사유 한 줄을 보인다', async () => {
+  it('새 송장·빠진 상자 화면에서도 거절 사유 한 줄을 보인다', async () => {
     const { server } = await setupInspection({
       boxes: [{ ...BOX1, labelState: 'reprint_required' }, { ...BOX2, shipped: true }],
     });
@@ -636,12 +636,12 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     if (!box) throw new Error('fixture');
     box.withdrawn = true;
     scan('421033881907');
-    expect(await screen.findByText('빠진 박스')).toBeInTheDocument();
+    expect(await screen.findByText('빠진 상자')).toBeInTheDocument();
     scan('421033881915');
     expect(await screen.findByRole('alert')).toHaveTextContent('이미 출고된 송장이에요');
   });
 
-  it('새 박스가 그려지기 전 틈에 찍은 상품은 옛 박스로 가지 않는다 — 받지 않고 알린다', async () => {
+  it('새 상자가 그려지기 전 틈에 찍은 상품은 옛 상자로 가지 않는다 — 받지 않고 알린다', async () => {
     // 전환의 마지막 걸음(새 박스를 기기에 적는 순간)을 잡아, React 가 새 화면을 그리기 전(마이크로태스크 안)에 상품을 찍는다.
     // 두 번 찍는다 — 첫 거절이 부른 동기 렌더가 옛 화면을 다시 커밋해도 두 번째가 옛 박스로 새지 않는지까지 본다
     const base = stationPrefs();
@@ -690,20 +690,20 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     expect(server.box('421033881907')?.shipped).toBe(false);
   });
 
-  it('빠진 박스의 송장이면 «빠진 박스», Esc 로 송장 대기', async () => {
+  it('빠진 상자의 송장이면 «빠진 상자», Esc 로 송장 대기', async () => {
     const { server } = await setupInspection();
     const box = server.box('421033881907');
     if (!box) throw new Error('fixture');
     box.withdrawn = true;
     scan('421033881907');
-    expect(await screen.findByText('빠진 박스')).toBeInTheDocument();
+    expect(await screen.findByText('빠진 상자')).toBeInTheDocument();
     // 화면이 바뀐 커밋의 effect(기능키 등록)까지 돈 뒤에 누른다 — 부하가 크면 Esc 가 앞 렌더의 키 표로 판정된다
     await act(async () => {});
     press('Escape');
     expect(await screen.findByText('송장을 찍어 주세요')).toBeInTheDocument();
   });
 
-  it('Esc 는 박스를 내려놓는다 — 찍은 수량은 서버에 남아 다시 열면 이어진다', async () => {
+  it('Esc 는 상자를 내려놓는다 — 찍은 수량은 서버에 남아 다시 열면 이어진다', async () => {
     const { server } = await setupInspection();
     await openBox('421033881907');
     scan('8801002');
@@ -727,14 +727,14 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     expect(await screen.findByRole('heading', { name: '4210-3388-1907' })).toBeInTheDocument();
   });
 
-  it('하던 박스는 다시 그려질 때 다시 연다(재시작·탭 이동)', async () => {
+  it('하던 상자는 다시 그려질 때 다시 연다(재시작·탭 이동)', async () => {
     const prefs = stationPrefs();
     writeLastBox(prefs, { trackingNo: '421033881907', shipmentId: 's-1', batchId: 'b-1' } as ShipmentByWaybill);
     await setupInspection({ prefs });
     expect(await screen.findByRole('heading', { name: '4210-3388-1907' })).toBeInTheDocument();
   });
 
-  it('상태바에 그 박스 배치의 진행이 뜬다', async () => {
+  it('상태바에 그 상자 배치의 진행이 뜬다', async () => {
     await setupInspection({ picking: [batchSummary({ id: 'b-1', batchNumber: 'B-1002' })] });
     await openBox('421033881915');
     expect(await screen.findByText('B-1002 0/2')).toBeInTheDocument();
@@ -771,7 +771,7 @@ describe('열린 검수 상자의 배치 제외 감지', () => {
 
       expect(
         status === 'excluded'
-          ? await screen.findByText('빠진 박스')
+          ? await screen.findByText('빠진 상자')
           : await screen.findByRole('list', { name: '뺄 상품' })
       ).toBeInTheDocument();
       expect(screen.queryByRole('status', { name: '진행' })).toBeNull();

@@ -60,7 +60,7 @@ describe('자동가져오기', () => {
     rerender();
     expect(result.current.isPulling('naver')).toBe(false);
     expect(result.current.outcomes).toEqual([
-      { ok: false, text: '아몬드영 스마트스토어 : 키 확인' },
+      { ok: false, text: '스마트스토어 : 키 확인' },
     ]);
     expect(mockRefresh).toHaveBeenCalledTimes(1);
   });

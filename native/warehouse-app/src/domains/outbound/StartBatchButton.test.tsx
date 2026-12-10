@@ -61,7 +61,7 @@ describe('StartBatchButton', () => {
     expect(screen.getByRole('button', { name: '작업 시작' })).toBeEnabled();
   });
 
-  it('막힌 박스를 빼고 나머지로 시작하면 막힌 박스만 빼고 다시 시작한다', async () => {
+  it('막힌 상자를 빼고 나머지로 시작하면 막힌 상자만 빼고 다시 시작한다', async () => {
     const calls: Array<{ path: string; body: unknown }> = [];
     let starts = 0;
     const onStarted = vi.fn();
@@ -81,7 +81,7 @@ describe('StartBatchButton', () => {
     });
     await user.click(screen.getByRole('button', { name: '작업 시작' }));
     expect(await screen.findByText('주문 1001 · 송장 재발급 필요')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '막힌 박스 1개 빼고 나머지로 시작' }));
+    await user.click(screen.getByRole('button', { name: '막힌 상자 1개 빼고 나머지로 시작' }));
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith({ removed: 1, uncertain: 0 }));
     expect(calls.map((c) => c.path)).toEqual([
       '/picking/v2/starts',
@@ -89,11 +89,11 @@ describe('StartBatchButton', () => {
       '/outbound-batches/b-1/shipments/s9',
       '/picking/v2/starts',
     ]);
-    expect(screen.queryByText('시작하지 못했어요 — 아래 박스를 먼저 처리해 주세요')).not.toBeInTheDocument();
+    expect(screen.queryByText('시작하지 못했어요 — 아래 상자를 먼저 처리해 주세요')).not.toBeInTheDocument();
   });
 });
 
-describe('StartBatchButton 뺀 박스 수', () => {
+describe('StartBatchButton 뺀 상자 수', () => {
   it('빼고 다시 시작했는데 또 막히면 뺀 수를 들고 있다가, 다음 시작이 되면 함께 넘긴다', async () => {
     const s9 = { shipmentId: 's9', reason: 'WAYBILL_NOT_READY', shipmentLineId: null, skuId: null, requiredQty: null, shortQty: null, detail: 'x', orderNos: ['1001'], trackingNo: null, skuCode: null, skuName: null };
     const s8 = { ...s9, shipmentId: 's8', orderNos: ['1002'] };
@@ -109,16 +109,16 @@ describe('StartBatchButton 뺀 박스 수', () => {
       },
     });
     await user.click(screen.getByRole('button', { name: '작업 시작' }));
-    await user.click(await screen.findByRole('button', { name: '막힌 박스 1개 빼고 나머지로 시작' }));
+    await user.click(await screen.findByRole('button', { name: '막힌 상자 1개 빼고 나머지로 시작' }));
     expect(await screen.findByText('주문 1002 · 송장 재발급 필요')).toBeInTheDocument();
-    expect(screen.getByText('이미 뺀 박스 1개는 관리자 화면 출고 준비로 돌아갔어요.')).toBeInTheDocument();
+    expect(screen.getByText('이미 뺀 상자 1개는 관리자 화면 출고 준비로 돌아갔어요.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '작업 시작' }));
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith({ removed: 1, uncertain: 0 }));
   });
 });
 
-describe('StartBatchButton 결과를 모르는 박스', () => {
-  it('결과를 몰랐던 박스가 다음 시도에서 빠지면 확인할 일에서 지운다', async () => {
+describe('StartBatchButton 결과를 모르는 상자', () => {
+  it('결과를 몰랐던 상자가 다음 시도에서 빠지면 확인할 일에서 지운다', async () => {
     const s9 = { shipmentId: 's9', reason: 'WAYBILL_NOT_READY', shipmentLineId: null, skuId: null, requiredQty: null, shortQty: null, detail: 'x', orderNos: ['1001'], trackingNo: null, skuCode: null, skuName: null };
     const starts: Array<unknown[] | 'ok'> = [[s9], [s9], [s9], [s9], 'ok'];
     let deletes = 0;
@@ -137,21 +137,21 @@ describe('StartBatchButton 결과를 모르는 박스', () => {
       },
     });
     await user.click(screen.getByRole('button', { name: '작업 시작' }));
-    await user.click(await screen.findByRole('button', { name: '막힌 박스 1개 빼고 나머지로 시작' }));
-    await user.click(await screen.findByRole('button', { name: '막힌 박스 1개 빼고 나머지로 시작' }));
+    await user.click(await screen.findByRole('button', { name: '막힌 상자 1개 빼고 나머지로 시작' }));
+    await user.click(await screen.findByRole('button', { name: '막힌 상자 1개 빼고 나머지로 시작' }));
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith({ removed: 1, uncertain: 0 }));
   });
 });
 
 describe('RemovedOnStartNotice', () => {
-  it('뺀 박스·결과를 모르는 박스가 있을 때만 알린다', () => {
+  it('뺀 상자·결과를 모르는 상자가 있을 때만 알린다', () => {
     const { rerender } = render(<RemovedOnStartNotice outcome={{ removed: 0, uncertain: 0 }} />);
     expect(screen.queryByRole('status')).toBeNull();
     rerender(<RemovedOnStartNotice outcome={{ removed: 2, uncertain: 0 }} />);
-    expect(screen.getByRole('status').textContent).toBe('막힌 박스 2개를 빼고 시작했어요. 뺀 박스는 관리자 화면 출고 준비로 돌아가요.');
+    expect(screen.getByRole('status').textContent).toBe('막힌 상자 2개를 빼고 시작했어요. 뺀 상자는 관리자 화면 출고 준비로 돌아가요.');
     rerender(<RemovedOnStartNotice outcome={{ removed: 1, uncertain: 1 }} />);
     expect(screen.getByRole('status').textContent).toBe(
-      '막힌 박스 1개를 빼고 시작했어요. 뺀 박스는 관리자 화면 출고 준비로 돌아가요. 박스 1개는 빠졌는지 확인하지 못했어요 — 배치 박스 목록에서 확인해 주세요.',
+      '막힌 상자 1개를 빼고 시작했어요. 뺀 상자는 관리자 화면 출고 준비로 돌아가요. 상자 1개는 빠졌는지 확인하지 못했어요 — 배치 상자 목록에서 확인해 주세요.',
     );
   });
 });

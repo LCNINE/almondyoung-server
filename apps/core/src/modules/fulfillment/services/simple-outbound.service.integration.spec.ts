@@ -182,7 +182,7 @@ describeIfDb('SimpleOutboundService.prepare', () => {
 
   // 단독 picker-claim 은 시작 전 배치의 작업 항목도 queued → picking 으로 옮긴다. 인계 전이라 커스터디가
   // 없으므로 그 항목도 시작 대상이다 — 막으면 그 배치는 영영 시작하지 못한다.
-  it('시작 전 배치에서 다른 박스가 먼저 picker-claim 됐어도 「작업 시작」이 두 박스를 모두 배정한다', async () => {
+  it('시작 전 배치에서 다른 상자가 먼저 picker-claim 됐어도 「작업 시작」이 두 상자를 모두 배정한다', async () => {
     await inRollbackTx(db, async (tx) => {
       const fixture = await seedPickableShipment(tx, 1);
       const [shipment] = await tx
@@ -264,7 +264,7 @@ describeIfDb('SimpleOutboundService.prepare', () => {
   // 스테이션은 박스를 «내려놓고» 다른 송장을 찍는다(스테이션 UI 스펙 U13). 작업자당 피커 점유는 하나라,
   // 앞 박스 점유가 리스(15분) 동안 남으면 다음 박스가 WORKER_ACTIVE_CLAIM_EXISTS 로 막혔다(10-03 실기).
   // 단순출고에서 같은 작업자가 다른 박스를 잡으면 앞 박스의 리스를 지금 끝낸다 — 15분이 지난 것과 같은 상태다.
-  describe('같은 작업자가 다른 박스로 옮겨 가면', () => {
+  describe('같은 작업자가 다른 상자로 옮겨 가면', () => {
     async function twoBoxesInOneBatch(tx: Parameters<Parameters<typeof inRollbackTx>[1]>[0]) {
       const fixture = await seedPickableShipment(tx, 1);
       const [shipment] = await tx
@@ -301,7 +301,7 @@ describeIfDb('SimpleOutboundService.prepare', () => {
       return row;
     }
 
-    it('앞 박스의 리스를 끝내고 새 박스를 잡는다 — 되돌아가면 반대로', async () => {
+    it('앞 상자의 리스를 끝내고 새 상자를 잡는다 — 되돌아가면 반대로', async () => {
       await inRollbackTx(db, async (tx) => {
         const { fixture, sibling } = await twoBoxesInOneBatch(tx);
         const service = assembleSimpleOutbound(tx);

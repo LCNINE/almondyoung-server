@@ -8,11 +8,11 @@ import {
 describe('printerFailureReason', () => {
   it.each([
     ["cannot open printer 'XP': 1801", '프린터를 Windows 에서 찾지 못했어요'],
-    ['StartDocPrinter failed: 5', 'Windows 인쇄 대기열로 보내다 실패했어요'],
-    ['WritePrinter failed: x', 'Windows 인쇄 대기열로 보내다 실패했어요'],
+    ['StartDocPrinter failed: 5', 'Windows 인쇄 대기열로 보내지 못했어요'],
+    ['WritePrinter failed: x', 'Windows 인쇄 대기열로 보내지 못했어요'],
     [
       'spooler accepted 10 of 20 bytes',
-      'Windows 인쇄 대기열로 보내다 실패했어요',
+      'Windows 인쇄 대기열로 보내지 못했어요',
     ],
     [
       'connect 10.0.0.5:9100 failed: refused',
@@ -31,11 +31,11 @@ describe('printerFailureReason', () => {
     ['printer paper too small: 800x400, label 800x984', '드라이버의 용지가 송장보다 작아요'],
     ['bad label image: too short', '송장 그림을 읽지 못했어요'],
     ['label format mismatch', '드라이버 인쇄를 지원하지 않아요'],
-    ['StartDoc failed: x', 'Windows 인쇄 대기열로 보내다 실패했어요'],
-    ['StartPage failed: x', 'Windows 인쇄 대기열로 보내다 실패했어요'],
-    ['StretchDIBits failed: x', 'Windows 인쇄 대기열로 보내다 실패했어요'],
-    ['EndPage failed: x', 'Windows 인쇄 대기열로 보내다 실패했어요'],
-    ['EndDoc failed: x', 'Windows 인쇄 대기열로 보내다 실패했어요'],
+    ['StartDoc failed: x', 'Windows 인쇄 대기열로 보내지 못했어요'],
+    ['StartPage failed: x', 'Windows 인쇄 대기열로 보내지 못했어요'],
+    ['StretchDIBits failed: x', 'Windows 인쇄 대기열로 보내지 못했어요'],
+    ['EndPage failed: x', 'Windows 인쇄 대기열로 보내지 못했어요'],
+    ['EndDoc failed: x', 'Windows 인쇄 대기열로 보내지 못했어요'],
   ])('%s → 현장 문장', (detail, expected) => {
     expect(printerFailureReason(detail)).toContain(expected);
   });

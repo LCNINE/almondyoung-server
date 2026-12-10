@@ -370,7 +370,7 @@ describeIfDb('BatchInventorySessionService (PostgreSQL integration)', () => {
     });
   });
 
-  it('부족 승인은 안 집은 몫(AT_SOURCE)에서 배정 신원을 싣고 줄인다 — 형제 박스의 보관은 그대로, 같은 키는 재생', async () => {
+  it('부족 승인은 안 집은 몫(AT_SOURCE)에서 배정 신원을 싣고 줄인다 — 형제 상자의 보관은 그대로, 같은 키는 재생', async () => {
     await inRollbackTx(async (tx) => {
       const fixture = await seedAllocatedBatch(tx, { quantity: 3 });
       const suffix = randomUUID();

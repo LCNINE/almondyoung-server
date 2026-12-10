@@ -61,10 +61,10 @@ const noReopen: SheetPermissions = {
   canReopen: false,
 };
 
-describe('합포장 버튼', () => {
+describe('묶음 버튼', () => {
   const both = { canConsolidate: true, canReopen: true };
 
-  it('draft 상자는 합포장 권한만 있으면 보인다', () => {
+  it('draft 상자는 묶음 권한만 있으면 보인다', () => {
     expect(
       showsConsolidationButton(
         { status: 'draft', supplierId: null },
@@ -85,7 +85,7 @@ describe('합포장 버튼', () => {
     expect(showsConsolidationButton(planned, both)).toBe(true);
   });
 
-  it('합포장 권한이 없으면 숨긴다', () => {
+  it('묶음 권한이 없으면 숨긴다', () => {
     expect(
       showsConsolidationButton(
         { status: 'draft', supplierId: null },
@@ -435,8 +435,8 @@ describe('나눈 상자 표시', () => {
     expect(mergedToastText([left, right])).toBe(
       '나눈 상자 2개를 다시 한 상자로 합쳤어요: #SO-1'
     );
-    expect(mergedToastText([left, other])).toBe('합포장했어요.');
-    expect(mergedToastText([])).toBe('합포장했어요.');
+    expect(mergedToastText([left, other])).toBe('묶었어요.');
+    expect(mergedToastText([])).toBe('묶었어요.');
   });
 });
 

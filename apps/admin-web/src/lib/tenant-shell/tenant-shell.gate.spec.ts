@@ -35,8 +35,6 @@ const UPSTREAM_LEDGER: Readonly<Record<string, string>> = {
 /** 닿지만 테넌트 셸에 그려지지 않는 브랜드 문구 — 파일 → 사유. */
 const BRAND_LEDGER: Readonly<Record<string, string>> = {
   'lib/utils/menu.ts': '기존 셸 메뉴 정의 — route-guard 의 `/` 판정이 import 할 뿐 테넌트 셸은 그리지 않는다',
-  'lib/services/matching/transformers.ts':
-    '판매채널 이름표(주문 매칭) — 상품 상세의 매칭 열·단건 SKU 연결 패널이 import 한다. 셸 신호 뒤에서만 그린다(HIDDEN_BLOCKS)',
 };
 
 /**

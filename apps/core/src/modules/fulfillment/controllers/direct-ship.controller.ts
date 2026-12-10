@@ -171,7 +171,7 @@ export class DirectShipController {
   @HttpCode(200)
   @ApiOperation({
     summary:
-      '직배 시트 적용 — 미리보기와 같은 파일·토큰일 때만, 파일 하나를 한 트랜잭션으로 나누기·합포장·발송·정정·못 보냄',
+      '직배 시트 적용 — 미리보기와 같은 파일·토큰일 때만, 파일 하나를 한 트랜잭션으로 나누기·묶음·발송·정정·못 보냄',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody({

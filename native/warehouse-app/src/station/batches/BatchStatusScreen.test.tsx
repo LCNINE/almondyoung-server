@@ -156,11 +156,11 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
     expect(detail()).toHaveTextContent('11/12 개별피킹 17:13:48');
   });
 
-  it('고른 배치의 건수와 미완료 박스 — 송장번호·받는 분·상태', async () => {
+  it('고른 배치의 건수와 미완료 상자 — 송장번호·받는 분·상태', async () => {
     setupBatches();
     await waitFor(() => expect(within(detail()).getByLabelText('완료')).toHaveTextContent('1'));
     expect(within(detail()).getByLabelText('대기')).toHaveTextContent('1');
-    const boxes = await screen.findByRole('list', { name: '박스' });
+    const boxes = await screen.findByRole('list', { name: '상자' });
     expect(within(boxes).getAllByRole('listitem')).toHaveLength(1);
     expect(boxes).toHaveTextContent('4210-3388-1907');
     expect(boxes).toHaveTextContent('김*영');
@@ -180,9 +180,9 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
     expect(within(detail()).queryByText(/빠지는 중인 상자는/)).toBeNull();
   });
 
-  it('송장을 손볼 박스가 위로 — «재출력»', async () => {
+  it('송장을 손볼 상자가 위로 — «재출력»', async () => {
     setupBatches({ boxes: [BOX2, { ...BOX1, labelState: 'reprint_required' }, BOX3] });
-    const boxes = await screen.findByRole('list', { name: '박스' });
+    const boxes = await screen.findByRole('list', { name: '상자' });
     await waitFor(() => expect(within(boxes).getAllByRole('listitem')).toHaveLength(2));
     const [first, second] = within(boxes).getAllByRole('listitem');
     expect(first).toHaveTextContent('4210-3388-1907');
@@ -197,7 +197,7 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'B-1004' }));
     await waitFor(() => expect(viewing('B-1004')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: '배치 시작' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '박스 넣기' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '상자 넣기' })).toBeNull();
   });
 
   it('배치 시작 한 번으로 시작하고 확인창 없이 송장을 뽑아 F1 으로 이어 준다', async () => {
@@ -240,12 +240,12 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
     );
   });
 
-  it('시작된 배치엔 송장 일괄 출력·박스 넣기·박스 빼기 — 박스 빼기 패널이 열린다', async () => {
+  it('시작된 배치엔 송장 일괄 출력·상자 넣기·상자 빼기 — 상자 빼기 패널이 열린다', async () => {
     setupBatches();
     expect(await screen.findByRole('button', { name: '송장 일괄 출력' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '박스 넣기' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '박스 빼기' }));
-    expect(await screen.findByText('이 배치에서 박스 빼기')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '상자 넣기' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '상자 빼기' }));
+    expect(await screen.findByText('이 배치에서 상자 빼기')).toBeInTheDocument();
   });
 
   it('시작된 배치의 «피킹 목록»(보조)을 누르면 그 배치의 피킹 목록으로 간다', async () => {
@@ -302,7 +302,7 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
     expect(screen.queryByRole('button', { name: '피킹 목록' })).toBeNull();
   });
 
-  it('시작된 배치의 주 버튼 자리는 눌리지 않는 배치 시작됨, 송장 일괄 출력·박스 넣기·빼기는 흰 보조 단추다', async () => {
+  it('시작된 배치의 주 버튼 자리는 눌리지 않는 배치 시작됨, 송장 일괄 출력·상자 넣기·빼기는 흰 보조 단추다', async () => {
     setupBatches();
     const printButton = await screen.findByRole('button', { name: '송장 일괄 출력' });
     expect(printButton.className).toContain('bg-white');
@@ -311,8 +311,8 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
     expect(started).toBeDisabled();
     expect(started.className).not.toContain('bg-white');
     expect(screen.queryByRole('button', { name: '배치 시작' })).toBeNull();
-    expect(screen.getByRole('button', { name: '박스 넣기' }).className).toContain('bg-white');
-    expect(screen.getByRole('button', { name: '박스 빼기' }).className).toContain('bg-white');
+    expect(screen.getByRole('button', { name: '상자 넣기' }).className).toContain('bg-white');
+    expect(screen.getByRole('button', { name: '상자 빼기' }).className).toContain('bg-white');
   });
 
   it('시작 전 배치엔 송장 일괄 출력이 꺼져 있고 배치 시작이 주 버튼이다', async () => {
@@ -365,7 +365,7 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
       boxes: [{ ...BOX1, labelState: 'never_printed' }, { ...BOX2, workItemStatus: 'picking' }, { ...BOX3, batchId: 'b-1' }],
       refills: [{ shipmentId: 's-3', trackingNo: '421033881923', recipientMasked: '정*호', items: [] }],
     });
-    const boxes = await screen.findByRole('list', { name: '박스' });
+    const boxes = await screen.findByRole('list', { name: '상자' });
     await waitFor(() => expect(within(boxes).getAllByRole('listitem')).toHaveLength(3));
     const [first, second, third] = within(boxes).getAllByRole('listitem');
     expect(first).toHaveTextContent('4210-3388-1907');
@@ -381,7 +381,7 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
 
   it('출력 확인은 그 상자 송장만 뽑는다', async () => {
     const { server } = setupBatches({ boxes: [{ ...BOX1, labelState: 'never_printed' }, BOX2] });
-    const boxes = await screen.findByRole('list', { name: '박스' });
+    const boxes = await screen.findByRole('list', { name: '상자' });
     fireEvent.click(await within(boxes).findByRole('button', { name: '출력 확인' }));
     await waitFor(() => expect(server.confirmedPrints).toEqual(['s-1']));
     await waitFor(() => expect(within(boxes).queryByText('미출력')).toBeNull());
@@ -391,7 +391,7 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
 
   it('상자 보기는 그 상자를 출고 검수에서 연다', async () => {
     const { router, prefs } = setupBatches();
-    const boxes = await screen.findByRole('list', { name: '박스' });
+    const boxes = await screen.findByRole('list', { name: '상자' });
     fireEvent.click(await within(boxes).findByRole('button', { name: '상자 보기' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/outbound'));
     expect(JSON.parse(prefs.get('almondwms.outbound.lastBox') ?? 'null')).toMatchObject({ shipmentId: 's-1', trackingNo: '421033881907' });
@@ -399,7 +399,7 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
 
   it('상자 보기 조회가 실패하면 머물러 알린다', async () => {
     const { router, server, prefs } = setupBatches();
-    const boxes = await screen.findByRole('list', { name: '박스' });
+    const boxes = await screen.findByRole('list', { name: '상자' });
     server.config.lookupFail = true;
     fireEvent.click(await within(boxes).findByRole('button', { name: '상자 보기' }));
     expect(await within(detail()).findByRole('alert')).toBeInTheDocument();
@@ -414,10 +414,10 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
     expect(await screen.findByText('이제 F1 출고 검수에서 송장을 찍으세요.')).toBeInTheDocument();
   });
 
-  it('옛 core(송장번호 없음)면 박스 목록 없이 건수만', async () => {
+  it('옛 core(송장번호 없음)면 상자 목록 없이 건수만', async () => {
     setupBatches({ legacy: true });
     await waitFor(() => expect(within(detail()).getByLabelText('완료')).toHaveTextContent('1'));
-    expect(within(detail()).queryByRole('list', { name: '박스' })).toBeNull();
+    expect(within(detail()).queryByRole('list', { name: '상자' })).toBeNull();
   });
 
   it('상태바에 고른 배치의 진행', async () => {
@@ -489,7 +489,7 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
 
   it('상자 줄은 주문 번호를 크게, 택배사·종 수와 송장번호·받는 분을 작게 보인다', async () => {
     setupBatches({ boxes: [{ ...BOX1, orderNos: ['20261126-0001', '20261126-0002'] }, BOX2] });
-    const boxes = await screen.findByRole('list', { name: '박스' });
+    const boxes = await screen.findByRole('list', { name: '상자' });
     const first = await within(boxes).findByText('20261126-0001 외 1건');
     const line = first.closest('li');
     expect(line).not.toBeNull();
@@ -500,7 +500,7 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
 
   it('시작 전 배치의 상자엔 상자 보기가 없고 배치를 먼저 시작하라고 알린다', async () => {
     setupBatches({ picking: [], created: [NEW_B3], boxes: [BOX1, { ...BOX3, labelState: 'not_started' }] });
-    const boxes = await screen.findByRole('list', { name: '박스' });
+    const boxes = await screen.findByRole('list', { name: '상자' });
     const line = (await within(boxes).findByText('시작 전')).closest('li');
     expect(line).toHaveTextContent('4210-3388-1923');
     expect(within(boxes).queryByRole('button', { name: '상자 보기' })).toBeNull();
@@ -549,7 +549,7 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
       boxes: [{ ...BOX1, labelState: 'never_printed' }, { ...BOX2, labelState: 'never_printed' }],
       print: gate.print,
     });
-    const boxes = await screen.findByRole('list', { name: '박스' });
+    const boxes = await screen.findByRole('list', { name: '상자' });
     await waitFor(() => expect(within(boxes).getAllByRole('button', { name: '출력 확인' })).toHaveLength(2));
     const [first, second] = within(boxes).getAllByRole('button', { name: '출력 확인' });
     fireEvent.click(first);
@@ -572,7 +572,7 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
   it('상자 출력 확인 중엔 화면을 떠나지 못한다 — 실패 안내와 자물쇠를 잃지 않게', async () => {
     const gate = gatedPrint();
     const { router } = setupBatches({ boxes: [{ ...BOX1, labelState: 'never_printed' }, BOX2], print: gate.print });
-    const boxes = await screen.findByRole('list', { name: '박스' });
+    const boxes = await screen.findByRole('list', { name: '상자' });
     fireEvent.click(await within(boxes).findByRole('button', { name: '출력 확인' }));
     await waitFor(() => expect(within(boxes).getByRole('button', { name: '출력 확인' })).toBeDisabled());
     void router.navigate({ to: '/outbound' });
@@ -606,7 +606,7 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '배치 시작' }));
     await waitFor(() => expect(items.release).not.toBeNull());
-    const boxes = screen.getByRole('list', { name: '박스' });
+    const boxes = screen.getByRole('list', { name: '상자' });
     const [row] = within(boxes).getAllByRole('button', { name: '출력 확인' });
     fireEvent.click(row);
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));

@@ -19,7 +19,7 @@ describeIfDb('송장 스캔 — 결품 (스펙 §10.5·§9, PR 4)', () => {
     return new ShipmentWaybillReader(dbService, assembleLabels(dbService).states);
   };
 
-  it('결품으로 빠진 박스의 옛 송장을 스캔하면 withdrawn(exitTo draft)', async () => {
+  it('결품으로 빠진 상자의 옛 송장을 스캔하면 withdrawn(exitTo draft)', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, report } = await startedShortPickBox(tx, 0);
       const { trackingNo } = await promoteToCarrierWaybill(tx, box);
@@ -35,7 +35,7 @@ describeIfDb('송장 스캔 — 결품 (스펙 §10.5·§9, PR 4)', () => {
     });
   });
 
-  it('채운 박스는 출력 기록이 있으면 reprint_required — 바뀐 줄에 새 로케이션', async () => {
+  it('채운 상자는 출력 기록이 있으면 reprint_required — 바뀐 줄에 새 로케이션', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, report } = await startedShortPickBox(tx, 0);
       const spare = await seedSpareStock(tx, box, 5);
@@ -52,7 +52,7 @@ describeIfDb('송장 스캔 — 결품 (스펙 §10.5·§9, PR 4)', () => {
     });
   });
 
-  it('활성 송장으로 찾은 채운 박스는 결품 폴백을 타지 않는다(무효 송장만 본다)', async () => {
+  it('활성 송장으로 찾은 채운 상자는 결품 폴백을 타지 않는다(무효 송장만 본다)', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, report } = await startedShortPickBox(tx, 0);
       await seedSpareStock(tx, box, 5);
@@ -64,7 +64,7 @@ describeIfDb('송장 스캔 — 결품 (스펙 §10.5·§9, PR 4)', () => {
     });
   });
 
-  it('결품으로 빠진 뒤 초안으로 취소된 박스의 옛 송장도 빠진 박스(draft)다', async () => {
+  it('결품으로 빠진 뒤 초안으로 취소된 상자의 옛 송장도 빠진 상자(draft)다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, report } = await startedShortPickBox(tx, 0);
       const { trackingNo } = await promoteToCarrierWaybill(tx, box);

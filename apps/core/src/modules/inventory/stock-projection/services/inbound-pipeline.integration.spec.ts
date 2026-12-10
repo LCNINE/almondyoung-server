@@ -354,7 +354,7 @@ describeIfDb('공급 파이프라인 판독 (DB integration)', () => {
   });
   describe('선적 오는 중 (#1240)', () => {
     const ACTOR = randomUUID();
-    const HEADER = ['박스번호', 'NO', '제품명', '수량', '옵션', '바코드', '총수량', '비고'];
+    const HEADER = ['상자번호', 'NO', '제품명', '수량', '옵션', '바코드', '총수량', '비고'];
     const cell = (text: string, value: string | number | null = text) => ({ text, value });
 
     async function seedShipmentSku(trx: DbTx) {

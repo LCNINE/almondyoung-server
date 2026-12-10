@@ -324,7 +324,7 @@ export function ShippingCell({
         {row.shippingFee ? `${row.shippingFee.toLocaleString()}원` : '선불'}
       </div>
       {(row.boxRowCount > 1 || row.box?.otherOrders) && (
-        <div>{row.box?.otherOrders ? '합포장' : '묶음발송'}</div>
+        <div>{row.box?.otherOrders ? '묶음' : '합포'}</div>
       )}
       {canSplit && (row.boxRowCount > 1 || row.box?.otherOrders) && (
         <button

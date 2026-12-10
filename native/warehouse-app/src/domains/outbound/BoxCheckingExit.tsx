@@ -50,10 +50,10 @@ export function BoxCheckingExit({
       className="space-y-2 rounded border-2 border-[#D99A00] bg-[#FFF1C7] p-3 text-[#5E3B00]"
     >
       <p className="font-semibold">
-        이 박스의 처리 여부를 확인하고 있어요. 같은 상품은 다시 찍지 마세요.
+        이 상자의 처리 여부를 확인하고 있어요. 같은 상품은 다시 찍지 마세요.
       </p>
       <p className="text-sm">
-        다른 박스는 그대로 작업해도 돼요. 결과는 «확인할 일»에서 다시 확인할 수
+        다른 상자는 그대로 작업해도 돼요. 결과는 «확인할 일»에서 다시 확인할 수
         있어요.
       </p>
       <div className="flex flex-wrap gap-2">
@@ -71,7 +71,7 @@ export function BoxCheckingExit({
           처리 내역 확인
         </Button>
         <Link to="/outbound">
-          <Button>다른 박스 작업하기</Button>
+          <Button>다른 상자 작업하기</Button>
         </Link>
       </div>
     </section>

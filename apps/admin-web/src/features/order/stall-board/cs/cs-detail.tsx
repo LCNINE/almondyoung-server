@@ -311,7 +311,7 @@ function OtherOrders({ context }: { context: CsContext }) {
             className={cn(LIST_LINK, 'text-[12px]')}
             href="/order/consolidation"
           >
-            같은 배송지 {joinable}건 — 합포장 보드에서 확인
+            같은 배송지 {joinable}건 — 묶음정리에서 확인
           </Link>
         </CanOpen>
       )}

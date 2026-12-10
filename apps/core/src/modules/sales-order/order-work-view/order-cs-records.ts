@@ -247,7 +247,7 @@ function descendantBoxes(revision: BoxChange, moves: BoxChange[]): Set<string> {
 }
 
 const BOX_OPERATION_LABEL: Record<string, string> = {
-  consolidate: '합포장',
+  consolidate: '묶음',
   split: '상자 나누기',
   recipient_revision: '배송지 수정',
 };

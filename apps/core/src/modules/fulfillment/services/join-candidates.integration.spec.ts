@@ -38,7 +38,7 @@ describeIfDb('합류 후보 조회 (스펙 §7 앱 「이 배치에 넣기」)',
     return { first, loose, wiring, order };
   }
 
-  it('표시 주문번호·채널 주문번호·송장번호로 같은 박스를 찾는다', async () => {
+  it('표시 주문번호·채널 주문번호·송장번호로 같은 상자를 찾는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, loose, wiring, order } = await fixture(tx);
       const displayNo = `D${Date.now()}`;
@@ -62,7 +62,7 @@ describeIfDb('합류 후보 조회 (스펙 §7 앱 「이 배치에 넣기」)',
     });
   });
 
-  it('다른 배치에 있는 박스는 issue=SHIPMENT_ACTIVE_WORK_ITEM', async () => {
+  it('다른 배치에 있는 상자는 issue=SHIPMENT_ACTIVE_WORK_ITEM', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, wiring } = await fixture(tx);
       const elsewhere = await seedBoxOverSameStock(tx, first, 1);
@@ -71,7 +71,7 @@ describeIfDb('합류 후보 조회 (스펙 §7 앱 「이 배치에 넣기」)',
     });
   });
 
-  it('이 배치에 이미 들어 있는 박스는 issue=ALREADY_IN_THIS_BATCH — 합류한 뒤 다시 찾아도(응답을 잃은 재시도)', async () => {
+  it('이 배치에 이미 들어 있는 상자는 issue=ALREADY_IN_THIS_BATCH — 합류한 뒤 다시 찾아도(응답을 잃은 재시도)', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, loose, wiring } = await fixture(tx);
       const [original] = await wiring.batches.findJoinCandidates(first.batchId, first.trackingNo, tx);
@@ -110,7 +110,7 @@ describeIfDb('합류 후보 조회 (스펙 §7 앱 「이 배치에 넣기」)',
     });
   });
 
-  it('다른 창고의 박스는 찾지 않는다', async () => {
+  it('다른 창고의 상자는 찾지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, wiring } = await fixture(tx);
       const other = await seedPickableShipment(tx, 1);

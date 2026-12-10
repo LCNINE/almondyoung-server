@@ -49,7 +49,7 @@ export function boxCheckWhat(
   } catch {
     // 본문을 못 읽으면 무엇을 했는지만 적는다
   }
-  return op.path.endsWith('-forces') ? '강제출고' : '박스 작업';
+  return op.path.endsWith('-forces') ? '강제출고' : '상자 작업';
 }
 
 /** 박스 화면이 남기는 표시용 이름(송장·상품) — 작업 기록 본문에는 박스 id 와 바코드만 있다 */

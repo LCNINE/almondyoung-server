@@ -240,7 +240,7 @@ describe('출고 준비 요약 신선도', () => {
 
   const commands: [string, () => () => Promise<unknown>][] = [
     [
-      '합포장',
+      '묶음',
       () => {
         jest
           .mocked(orders.consolidation.createShipmentConsolidation)

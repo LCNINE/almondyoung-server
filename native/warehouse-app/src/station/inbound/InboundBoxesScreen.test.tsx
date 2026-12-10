@@ -170,7 +170,7 @@ describe('고르기', () => {
       shipmentName: '11월 1차 배편',
       expectedArrival: '2026-11-12',
       boxId: 'b-2',
-      previewItems: ['박스테이프', '용기 50ml'],
+      previewItems: ['상자테이프', '용기 50ml'],
     }),
   ];
   const boxes = {
@@ -185,7 +185,7 @@ describe('고르기', () => {
     expect(screen.getByText('11월 2차 배편 · 11-20 도착')).toBeInTheDocument();
     expect(screen.getByText('11월 1차 배편 · 11-12 도착')).toBeInTheDocument();
     expect(screen.getByText('수강가방 미디엄, 헤어끈')).toBeInTheDocument();
-    expect(screen.getByText('박스테이프, 용기 50ml')).toBeInTheDocument();
+    expect(screen.getByText('상자테이프, 용기 50ml')).toBeInTheDocument();
     press('Enter');
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByText(/상자 L7 · /)).toBeNull();
