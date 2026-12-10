@@ -30,7 +30,7 @@ import { TenantStatusCache, TenantStatusSource, type TenantStatus } from '../ten
 const tenants = parseTenantList(
   JSON.stringify([
     { id: '1', slug: 'one', coreDb: 'core', publicBucket: 'one', privateBucket: 'one' },
-    { id: '2', slug: 'two', coreDb: 'core_two', publicBucket: 'two', privateBucket: 'two' },
+    { id: '2', slug: 'two', coreDb: 'core_two', publicBucket: 'two-pub', privateBucket: 'two-priv' },
   ]),
 );
 
