@@ -9,10 +9,7 @@ import {
   shortageKindsText,
 } from '@/lib/api/domains/orders/order-progress.shape';
 
-// 둘까지는 펼쳐 두고, 셋부터 첫 상품만 보인 채 접는다
-const OPEN_LIMIT = 2;
-
-/** 예약 줄에서 모자란 상품·수량·입고 예정. 화면을 옮기지 않고 줄 안에서 전부 펼친다. */
+/** 예약 줄에서 모자란 상품·수량·입고 예정. 좁은 칸이라 첫 상품만 두 줄까지 보이고, 나머지는 줄 안에서 펼친다. */
 export function ShortageCell(props: {
   shortage: ReserveShortageView;
   now: Date;
@@ -20,48 +17,50 @@ export function ShortageCell(props: {
   const { shortage, now } = props;
   const [expanded, setExpanded] = useState(false);
   const { items } = shortage;
-  const foldable = items.length > OPEN_LIMIT;
+  const foldable = items.length > 1;
   const shown = foldable && !expanded ? items.slice(0, 1) : items;
   const today = kstToday(now);
 
   return (
-    <div className="min-w-56 break-keep">
-      <div className="flex flex-wrap gap-x-3 text-xs">
-        <span className="text-muted-foreground">
-          {shortageKindsText(shortage)}
-        </span>
-        {foldable && (
-          <button
-            type="button"
-            aria-expanded={expanded}
-            className="text-primary underline underline-offset-2"
-            onClick={() => setExpanded((value) => !value)}
-          >
-            {expanded ? '접기' : `외 ${items.length - 1}개 보기`}
-          </button>
-        )}
+    <div className="flex flex-col gap-[3px] break-keep text-left">
+      <div className="flex items-center gap-2 text-xs">
+        <span className="font-bold">{shortageKindsText(shortage)} 모자람</span>
         <Link
           target="_blank"
           rel="noopener noreferrer"
           href={`/order/fulfillments?shipmentId=${encodeURIComponent(shortage.shipmentId)}`}
-          className="whitespace-nowrap text-primary underline underline-offset-2"
+          className="ml-auto whitespace-nowrap text-primary underline underline-offset-2"
         >
           상자 상세
         </Link>
       </div>
-      <ul role="list" aria-label="모자란 상품" className="space-y-0.5">
+      <ul role="list" aria-label="모자란 상품" className="space-y-1">
         {shown.map((item) => (
           <li key={item.skuId}>
-            {item.skuName}{' '}
-            <span className="whitespace-nowrap tabular-nums">
-              {item.shortQty.toLocaleString('ko-KR')}개
-            </span>{' '}
-            <span className="whitespace-nowrap text-xs text-muted-foreground">
-              {arrivalLabel(item.expectedArrival, today) || '입고 예정일 없음'}
-            </span>
+            <div title={item.skuName} className="line-clamp-2">
+              {item.skuName}
+            </div>{' '}
+            <div className="flex flex-wrap gap-x-2 text-xs">
+              <span className="whitespace-nowrap font-semibold tabular-nums">
+                {item.shortQty.toLocaleString('ko-KR')}개 부족
+              </span>{' '}
+              <span className="whitespace-nowrap text-muted-foreground">
+                {arrivalLabel(item.expectedArrival, today) || '입고 예정일 없음'}
+              </span>
+            </div>
           </li>
         ))}
       </ul>
+      {foldable && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          className="self-start text-xs text-primary underline underline-offset-2"
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? '접기' : `외 ${items.length - 1}개`}
+        </button>
+      )}
     </div>
   );
 }

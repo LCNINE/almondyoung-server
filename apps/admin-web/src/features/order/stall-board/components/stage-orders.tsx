@@ -127,9 +127,9 @@ export function StageOrders(props: {
     90,
     210,
     0,
-    150,
+    110,
     90,
-    ...(isReserve ? [90] : []),
+    ...(isReserve ? [200] : []),
     150,
     90,
     ...(isCancelRequest || isReserve ? [110] : []),
@@ -359,8 +359,11 @@ export function StageOrders(props: {
                       <GoodsCell cs={r.cs} />
                     </td>
                     <td className={TD}>
-                      {new Date(r.orderedAt).toLocaleString('ko-KR', {
+                      {new Date(r.orderedAt).toLocaleDateString('ko-KR', {
                         dateStyle: 'short',
+                      })}
+                      <br />
+                      {new Date(r.orderedAt).toLocaleTimeString('ko-KR', {
                         timeStyle: 'short',
                       })}
                     </td>

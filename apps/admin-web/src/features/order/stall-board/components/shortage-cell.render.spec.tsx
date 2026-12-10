@@ -30,7 +30,7 @@ const rows = () =>
     .getAllByRole('listitem')
     .map((row) => row.textContent);
 
-it('모자란 상품이 셋 이상이면 첫 상품만 보이고, 누르면 줄 안에서 전부 펼치고 다시 접는다', () => {
+it('모자란 상품이 둘 이상이면 첫 상품만 보이고, 누르면 줄 안에서 전부 펼치고 다시 접는다', () => {
   render(
     <ShortageCell
       shortage={shortage([
@@ -42,37 +42,29 @@ it('모자란 상품이 셋 이상이면 첫 상품만 보이고, 누르면 줄 
     />
   );
 
-  expect(screen.getByText('10종 중 3종')).toBeTruthy();
-  expect(rows()).toEqual(['품목3 3개 입고 10-27']);
+  expect(screen.getByText('10종 중 3종 모자람')).toBeTruthy();
+  expect(rows()).toEqual(['품목3 3개 부족 입고 10-27']);
 
-  const toggle = screen.getByRole('button', { name: '외 2개 보기' });
+  const toggle = screen.getByRole('button', { name: '외 2개' });
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   fireEvent.click(toggle);
 
   expect(rows()).toEqual([
-    '품목3 3개 입고 10-27',
-    '품목2 2개 10-25 예정이 지남',
-    '품목1 1개 입고 예정일 없음',
+    '품목3 3개 부족 입고 10-27',
+    '품목2 2개 부족 10-25 예정이 지남',
+    '품목1 1개 부족 입고 예정일 없음',
   ]);
 
   const close = screen.getByRole('button', { name: '접기' });
   expect(close.getAttribute('aria-expanded')).toBe('true');
   fireEvent.click(close);
-  expect(rows()).toEqual(['품목3 3개 입고 10-27']);
+  expect(rows()).toEqual(['품목3 3개 부족 입고 10-27']);
 });
 
-it('둘까지는 접지 않고 상품마다 입고 예정을 보인다', () => {
-  render(
-    <ShortageCell
-      shortage={shortage([item(3), item(1, '2026-10-26')])}
-      now={NOW}
-    />
-  );
+it('하나뿐이면 접지 않는다', () => {
+  render(<ShortageCell shortage={shortage([item(1, '2026-10-26')])} now={NOW} />);
 
-  expect(rows()).toEqual([
-    '품목3 3개 입고 예정일 없음',
-    '품목1 1개 입고 10-26',
-  ]);
+  expect(rows()).toEqual(['품목1 1개 부족 입고 10-26']);
   expect(screen.queryByRole('button')).toBeNull();
 });
 
