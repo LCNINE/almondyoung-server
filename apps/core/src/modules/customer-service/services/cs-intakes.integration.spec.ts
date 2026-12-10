@@ -303,6 +303,7 @@ describeIfDb('CS 접수 독립 커밋과 복구 (격리 PostgreSQL)', () => {
         actorId: actor.id,
         kind: 'create' as const,
         requestHash: '0'.repeat(64),
+        customerFingerprint: '0'.repeat(64),
         status: 'completed' as const,
         completedAt: new Date(),
       })),
