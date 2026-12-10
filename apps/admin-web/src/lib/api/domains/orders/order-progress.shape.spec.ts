@@ -413,8 +413,14 @@ describe('정체 보드 묶음', () => {
     expect(groupTotals('order', [cell('collect', 7, 2, ''), cell('accept', 1, 0)])).toEqual({ open: 1, stuck: 0, gaveUp: 0 });
   });
 
-  it('groupTotals: 남은 칸 중 null 이 있으면 open 은 null', () => {
+  it('groupTotals: null 이 섞여도 아는 칸만 더한다', () => {
     const cells = [cell('plan', 3, 1), cell('waybill', null, 0)];
+
+    expect(groupTotals('ship', cells)).toEqual({ open: 3, stuck: 1, gaveUp: 0 });
+  });
+
+  it('groupTotals: 남은 칸이 전부 null 이면 open 은 null', () => {
+    const cells = [cell('plan', null, 1), cell('waybill', null, 0)];
 
     expect(groupTotals('ship', cells)).toEqual({ open: null, stuck: 1, gaveUp: 0 });
   });

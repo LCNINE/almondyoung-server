@@ -97,7 +97,7 @@ export function groupTotals(
   const stuck = visible.reduce((sum, c) => sum + c.stuck, 0);
   const gaveUp = visible.reduce((sum, c) => sum + (c.gaveUp ?? 0), 0);
 
-  if (visible.length === 0 || visible.some((c) => c.open === null)) {
+  if (visible.every((c) => c.open === null)) {
     return { open: null, stuck, gaveUp };
   }
 
