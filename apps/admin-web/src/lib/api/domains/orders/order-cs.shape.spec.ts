@@ -98,3 +98,34 @@ it('옛 응답의 줄은 null, 상세·연락 기록은 모양이 다르면 «�
     },
   ]);
 });
+
+describe('toCsContext 다른 주문의 표시 번호', () => {
+  const contextWith = (extra: Record<string, unknown>) =>
+    toCsContext({
+      boxes: [],
+      otherOrders: [
+        {
+          salesOrderId: 's1',
+          orderNo: '3900',
+          channelOrderId: 'order_01J8',
+          salesChannel: 'medusa',
+          orderedAt: '2026-09-10T01:00:00.000Z',
+          totalAmount: 1000,
+          ...extra,
+        },
+      ],
+      moreOtherOrders: false,
+    }).otherOrders[0];
+
+  it('문자열은 그대로 싣는다', () => {
+    expect(contextWith({ displayOrderNo: '3900' }).displayOrderNo).toBe('3900');
+  });
+
+  it('null 은 null 로 싣는다', () => {
+    expect(contextWith({ displayOrderNo: null }).displayOrderNo).toBeNull();
+  });
+
+  it('필드가 없으면 비워 둔다', () => {
+    expect('displayOrderNo' in contextWith({})).toBe(false);
+  });
+});

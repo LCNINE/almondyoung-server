@@ -36,7 +36,7 @@ export const BOARD_STAGES: { key: BoardStageKey; no: string; name: string }[] =
   [
     { key: 'collect', no: '0', name: '수집' },
     { key: 'accept', no: '1', name: '접수' },
-    { key: 'fo', no: '2', name: 'FO 생성' },
+    { key: 'fo', no: '2', name: '출고주문 생성' },
     { key: 'reserve', no: '3', name: '예약' },
     { key: 'plan', no: '4', name: '계획' },
     { key: 'waybill', no: '5', name: '송장' },
@@ -48,6 +48,70 @@ export const BOARD_STAGES: { key: BoardStageKey; no: string; name: string }[] =
     { key: 'return_exchange', no: '', name: '반품·교환' },
     { key: 'unclassified', no: '', name: '분류 안 됨' },
   ];
+
+export type BoardGroupKey = 'order' | 'stock' | 'ship' | 'cs';
+
+export const BOARD_GROUPS: {
+  key: BoardGroupKey;
+  name: string;
+  color: string;
+  stages: BoardStageKey[];
+}[] = [
+  { key: 'order', name: '주문 정리', color: '#4b6cbf', stages: ['collect', 'accept', 'fo'] },
+  { key: 'stock', name: '재고 기다림', color: '#ef4c5c', stages: ['reserve'] },
+  { key: 'ship', name: '출고 중', color: '#337ab7', stages: ['plan', 'waybill', 'pick', 'dispatch', 'track'] },
+  { key: 'cs', name: 'CS', color: '#00325d', stages: ['cancel_request', 'cancel', 'return_exchange'] },
+];
+
+export interface BoardGroupCell {
+  key: BoardStageKey;
+  open: number | null;
+  stuck: number;
+  gaveUp?: number;
+  hiddenReason?: string | null;
+}
+
+export function groupOfStage(stage: BoardStageKey): BoardGroupKey {
+  const hit = BOARD_GROUPS.find((g) => g.stages.includes(stage));
+
+  return hit ? hit.key : 'order';
+}
+
+export function groupStages(
+  group: BoardGroupKey,
+  cells: { key: BoardStageKey; open: number | null }[],
+): BoardStageKey[] {
+  const stages = BOARD_GROUPS.find((g) => g.key === group)?.stages ?? [];
+  const unclassified = cells.find((c) => c.key === 'unclassified');
+  const showUnclassified = group === 'order' && (unclassified?.open ?? 0) > 0;
+
+  return showUnclassified ? [...stages, 'unclassified'] : [...stages];
+}
+
+export function groupTotals(
+  group: BoardGroupKey,
+  cells: BoardGroupCell[],
+): { open: number | null; stuck: number; gaveUp: number } {
+  const keys = groupStages(group, cells);
+  const visible = cells.filter((c) => keys.includes(c.key) && (c.hiddenReason ?? null) === null);
+  const stuck = visible.reduce((sum, c) => sum + c.stuck, 0);
+  const gaveUp = visible.reduce((sum, c) => sum + (c.gaveUp ?? 0), 0);
+
+  if (visible.every((c) => c.open === null)) {
+    return { open: null, stuck, gaveUp };
+  }
+
+  return { open: visible.reduce((sum, c) => sum + (c.open ?? 0), 0), stuck, gaveUp };
+}
+
+export function defaultStageOf(group: BoardGroupKey, cells: BoardGroupCell[]): BoardStageKey {
+  const keys = groupStages(group, cells);
+  const byKey = (k: BoardStageKey) => cells.find((c) => c.key === k && (c.hiddenReason ?? null) === null);
+  const stuckHit = keys.find((k) => (byKey(k)?.stuck ?? 0) > 0);
+  const openHit = keys.find((k) => (byKey(k)?.open ?? 0) > 0);
+
+  return stuckHit ?? openHit ?? keys[0];
+}
 
 export interface StageSummary {
   stage: string;
@@ -71,6 +135,7 @@ export interface ProgressSummary {
 export interface ProgressItem {
   salesOrderId: string;
   orderNo: string;
+  displayOrderNo?: string | null;
   channelOrderId: string;
   salesChannel: string;
   customerName: string | null;
@@ -269,7 +334,7 @@ const STATE_LABELS: Record<string, string> = {
   DISPATCH_RECALL_PENDING: '회수 재처리 대기',
   recovery_required: '복구 필요',
   no_units: '상자 없음',
-  fo_missing: 'FO 없음',
+  fo_missing: '출고주문 없음',
 };
 
 export function stateLabel(state: string | null): string {
@@ -309,7 +374,9 @@ export function gaveUpBadge(
 /** 메인·통계·주문내역의 «출고 불가» 카드가 가는 곳 — 카드 숫자와 보드 예약 칸이 같은 집합이다. */
 export const STALL_BOARD_RESERVE_HREF = '/order/stall-board?stage=reserve';
 
-/** `?stage=` 로 들어온 값을 시작 단계로. 보드에 없는 값이면 기본(FO 생성). */
+export const STALL_BOARD_AWAITING_MATCHING_HREF = '/order/stall-board?stage=fo&state=awaiting_matching';
+
+/** `?stage=` 로 들어온 값을 시작 단계로. 보드에 없는 값이면 기본(출고주문 생성). */
 export function initialBoardStage(param: string | null): BoardStageKey {
   const hit = BOARD_STAGES.find((s) => s.key === param);
   return hit ? hit.key : 'fo';
@@ -344,13 +411,13 @@ export function shortageActionKind(s: ReserveShortageView): 'split' | 'consolida
   return s.splittable ? 'split' : 'waiting';
 }
 
-export const SHORTAGE_WAITING_LABEL = '입고 대기';
-export const SHORTAGE_CONSOLIDATED_LABEL = '합포장 — FO 상세에서';
+export const SHORTAGE_WAITING_LABEL = '입고 대기 — 입고 보기';
+export const SHORTAGE_CONSOLIDATED_LABEL = '합포장 — 출고주문 상세에서';
 
 export const SPLIT_QTY_ERROR =
   '분할 수량은 1 이상, 라인 수량 이하여야 하고 상자에 수량이 남아야 합니다';
 
-/** FO 상세 분할 검사. 라인 전부를 옮겨도 상자에 다른 수량이 남으면 된다(상자가 비는 것만 막는다). */
+/** 출고주문 상세 분할 검사. 라인 전부를 옮겨도 상자에 다른 수량이 남으면 된다(상자가 비는 것만 막는다). */
 export function isSplitQtyAllowed(
   moveQty: number,
   lineQty: number,
@@ -372,7 +439,7 @@ export function splitUnreservedErrorText(code: string | null, serverMessage: str
     case 'SHIPMENT_NOTHING_RESERVED':
       return '예약된 수량이 없어 나눌 수 없음';
     case 'SHIPMENT_CONSOLIDATED':
-      return '합포장 상자는 FO 상세에서 나눠야 함';
+      return '합포장 상자는 출고주문 상세에서 나눠야 함';
     case 'SHIPMENT_NOT_DRAFT':
       return '이미 계획이 진행된 상자';
     default:

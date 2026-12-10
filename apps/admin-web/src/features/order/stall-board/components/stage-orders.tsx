@@ -20,7 +20,7 @@ import { PendingTransfers } from './pending-transfers';
 import { ShortageCell } from './shortage-cell';
 import { ShortageSplitAction } from './shortage-split-action';
 import { Can } from '@/components/auth/can';
-import { AllocationTierBadge } from '@/features/order/allocation-tier/allocation-tier-badge';
+import { tierBadgeText } from '@/features/order/allocation-tier/allocation-tier-copy';
 import {
   AllocationTierDialog,
   type AllocationTierDialogTarget,
@@ -29,20 +29,20 @@ import { AllocationTierMenu } from '@/features/order/allocation-tier/allocation-
 import { boardTierMenu } from '@/features/order/allocation-tier/tier-menu-placement';
 import { useChangeAllocationTier } from '@/lib/services/orders/mutations';
 import { useOperatorNames } from '@/features/order/fulfillments/detail/operation-operator';
+import { BOARD_CHANNELS, type BoardFilters } from '../board-url';
+import { boardOrderNo } from '../board-order-no';
 import type { CsDrafts, SetCsDraft } from '../cs/cs-drafts';
 import { emptyCsDraft } from '../cs/cs-drafts';
 import { ContactCell, CustomerCell, GoodsCell } from '../cs/cs-cells';
 import { CsDetail } from '../cs/cs-detail';
 import { cn } from '@/lib/utils/ui';
-import { ChannelCell } from '@/components/common/channel-cell';
+import { CHANNEL_NAME, ChannelCell } from '@/components/common/channel-cell';
 import { LIST_BUTTON, LIST_LINK } from '@/components/common/list-styles';
 import {
   BODY_CELL,
   HEAD_CELL,
   isRowClickIgnored,
 } from '@/components/common/merged-data-table';
-import { getSalesChannelLabel } from '@/lib/services/orders/transformers';
-import { readableOrderNo } from '@/lib/utils/order-no';
 
 
 function ToolbarSelect(props: {
@@ -65,6 +65,10 @@ function ToolbarSelect(props: {
 }
 
 const TH = cn(HEAD_CELL, 'first:border-l');
+function tierText(tier: ProgressItem['allocationTier']): string | null {
+  return tier ? tierBadgeText(tier) : null;
+}
+
 const TD = cn(BODY_CELL, 'text-center first:border-l');
 const TD_LEFT = cn(BODY_CELL, 'text-left first:border-l');
 
@@ -76,28 +80,38 @@ export function StageOrders(props: {
   drafts: CsDrafts;
   setDraft: SetCsDraft;
   hidePanel?: boolean;
+  filters: BoardFilters;
+  onFilters: (change: Partial<BoardFilters>) => void;
 }) {
-  const [state, setState] = useState('');
-  const [stuck, setStuck] = useState(false);
-  const [followUpDue, setFollowUpDue] = useState(false);
+  const { state, stuck, channel, sort } = props.filters;
+  const followUpDue = props.filters.followUp;
+  const setState = (next: string) => props.onFilters({ state: next });
+  const setStuck = (next: boolean) => props.onFilters({ stuck: next });
+  const setFollowUpDue = (next: boolean) =>
+    props.onFilters({ followUp: next });
+  const setChannel = (next: string) => props.onFilters({ channel: next });
+  const setSort = (next: 'dwell' | 'ordered') =>
+    props.onFilters({ sort: next });
   // 펼친 줄은 목록이 다시 읽혀 빠져도 닫지 않는다 — 보던 상세를 잃지 않게 마지막 값을 들고 있다
   const [opened, setOpened] = useState<ProgressItem | null>(null);
-  const [channel, setChannel] = useState('');
-  const [sort, setSort] = useState<'dwell' | 'ordered'>('dwell');
   const [tiering, setTiering] = useState<AllocationTierDialogTarget | null>(
     null
   );
   const isCancelRequest = props.stage === 'cancel_request';
   const isReserve = props.stage === 'reserve';
   const states = props.summary?.states ?? [];
+  const summaryKnown = props.summary !== undefined;
   const activeState =
-    states.length >= 2 && states.some((s) => s.state === state) ? state : '';
+    !summaryKnown ||
+    (states.length >= 2 && states.some((s) => s.state === state))
+      ? state
+      : '';
 
   useEffect(() => {
-    if (state !== '' && activeState === '') {
+    if (summaryKnown && state !== '' && activeState === '') {
       setState('');
     }
-  }, [state, activeState]);
+  }, [summaryKnown, state, activeState]);
 
   const q = useOrderProgressOrders({
     stage: props.stage,
@@ -230,14 +244,15 @@ export function StageOrders(props: {
           <div className="ml-auto flex items-center gap-2">
             <ToolbarSelect value={channel} onChange={setChannel}>
               <option value="">모든 채널</option>
-              <option value="medusa">{getSalesChannelLabel('medusa')}</option>
-              <option value="naver">{getSalesChannelLabel('naver')}</option>
-              <option value="coupang">{getSalesChannelLabel('coupang')}</option>
-              <option value="3pl">{getSalesChannelLabel('3pl')}</option>
+              {BOARD_CHANNELS.map((c) => (
+                <option key={c} value={c}>
+                  {CHANNEL_NAME[c] ?? c}
+                </option>
+              ))}
             </ToolbarSelect>
             <ToolbarSelect
               value={sort}
-              onChange={(v) => setSort(v as 'dwell' | 'ordered')}
+              onChange={(v) => setSort(v === 'ordered' ? 'ordered' : 'dwell')}
             >
               <option value="dwell">체류 긴 순</option>
               <option value="ordered">주문일 최신순</option>
@@ -326,7 +341,7 @@ export function StageOrders(props: {
                         className={cn(LIST_LINK, '[overflow-wrap:anywhere]')}
                         onClick={() => toggle(r)}
                       >
-                        {expanded ? '▾' : '▸'} {readableOrderNo(r.orderNo)}
+                        {expanded ? '▾' : '▸'} {boardOrderNo(r)}
                       </button>
                     </td>
                     <td className={TD}>
@@ -350,21 +365,21 @@ export function StageOrders(props: {
                       })}
                     </td>
                     <td className={TD_LEFT}>
-                      <span className="whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-xs">
-                        {r.settlement ? settlementLabel(r.settlement) : stateLabel(r.state)}
-                      </span>
-                      <AllocationTierBadge
-                        tier={r.allocationTier}
-                        className="ml-1.5 inline-block"
-                      />
-                      {badge && (
-                        <span
-                          className="ml-1.5 rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-600"
-                          title={badge.title}
-                        >
-                          {badge.text}
+                      <div className="flex flex-col gap-[3px] break-keep text-[12px]">
+                        <span>
+                          {r.settlement ? settlementLabel(r.settlement) : stateLabel(r.state)}
                         </span>
-                      )}
+                        {tierText(r.allocationTier) && (
+                          <span className="font-bold text-[#222]">
+                            {tierText(r.allocationTier)}
+                          </span>
+                        )}
+                        {badge && (
+                          <span className="font-bold text-red-600" title={badge.title}>
+                            {badge.text}
+                          </span>
+                        )}
+                      </div>
                       {r.settlement && (
                         <div className="mt-1 text-xs text-muted-foreground">
                           {settlementTiming(r.settlement, props.now.getTime())}
@@ -405,7 +420,7 @@ export function StageOrders(props: {
                     {isReserve && (
                       <td className={cn(TD, 'whitespace-nowrap')}>
                         <div className="flex flex-col items-center gap-[3px]">
-                          {r.shortage && !held ? <ShortageSplitAction shortage={r.shortage} /> : null}
+                          {r.shortage && !held ? <ShortageSplitAction shortage={r.shortage} fulfillmentOrderId={r.fulfillmentOrderId} /> : null}
                           <TierMenu item={r} stage={props.stage} onPick={setTiering} />
                         </div>
                       </td>

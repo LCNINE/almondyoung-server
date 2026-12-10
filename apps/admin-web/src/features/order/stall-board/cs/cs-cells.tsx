@@ -116,11 +116,7 @@ export function ContactCell(props: {
           {follow.text}
         </span>
       )}
-      {cs.hasMemo && (
-        <span className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-800">
-          메모 있음
-        </span>
-      )}
+      {cs.hasMemo && <span className="font-bold text-[#222]">메모 있음</span>}
     </div>
   );
 }

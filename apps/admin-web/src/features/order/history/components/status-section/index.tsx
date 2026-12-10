@@ -3,7 +3,10 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { useOrderStats } from '@/lib/services/orders';
-import { STALL_BOARD_RESERVE_HREF } from '@/lib/api/domains/orders/order-progress.shape';
+import {
+  STALL_BOARD_AWAITING_MATCHING_HREF,
+  STALL_BOARD_RESERVE_HREF,
+} from '@/lib/api/domains/orders/order-progress.shape';
 
 function StatCard({
   label,
@@ -36,7 +39,7 @@ function StatCard({
   const box =
     'flex min-w-[100px] flex-1 flex-col items-center justify-center rounded-xl border bg-white px-4 py-3 shadow-sm';
   return href ? (
-    <Link href={href} className={`${box} hover:border-slate-400`}>
+    <Link href={href} className={`${box} cursor-pointer hover:border-slate-400`}>
       {body}
     </Link>
   ) : (
@@ -58,7 +61,7 @@ export function OrderStatusSection() {
           >
             주문 현황 {collapsed ? '▼' : '▲'}
           </button>
-          <p className="mt-0.5 text-xs text-gray-400">최근 14일</p>
+          <p className="mt-0.5 text-xs text-gray-400">출고요청·직배송·부분출고·출고완료는 최근 14일, 출고불가·매칭대기는 지금 전체</p>
           <p className="mt-0.5 text-xs text-gray-600">
             오늘 주문수 :{' '}
             <span className="font-medium">
@@ -69,10 +72,14 @@ export function OrderStatusSection() {
         {!collapsed && (
           <div className="flex flex-1 flex-wrap gap-2">
             <StatCard label="출고요청" value={stats?.outboundRequested} color="blue" />
-            <StatCard label="직배송" value={stats?.directShip} />
+            <StatCard label="직배송" value={stats?.directShip} href="/order/history?type=direct" />
             <StatCard label="출고불가" value={stats?.cannotShip} color="red" href={STALL_BOARD_RESERVE_HREF} />
             <StatCard label="부분출고" value={stats?.partialOutbound} color="red" />
-            <StatCard label="매칭대기" value={stats?.waitingMatching} />
+            <StatCard
+              label="매칭대기"
+              value={stats?.waitingMatching}
+              href={STALL_BOARD_AWAITING_MATCHING_HREF}
+            />
             <StatCard label="출고완료" value={stats?.outboundComplete} color="green" />
           </div>
         )}

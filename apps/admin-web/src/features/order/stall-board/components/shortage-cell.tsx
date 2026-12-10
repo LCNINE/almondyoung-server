@@ -41,6 +41,8 @@ export function ShortageCell(props: {
           </button>
         )}
         <Link
+          target="_blank"
+          rel="noopener noreferrer"
           href={`/order/fulfillments?shipmentId=${encodeURIComponent(shortage.shipmentId)}`}
           className="whitespace-nowrap text-primary underline underline-offset-2"
         >

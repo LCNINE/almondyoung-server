@@ -32,6 +32,7 @@ export class OrderCsBoxDto {
 export class OrderCsOtherOrderDto {
   @ApiProperty() salesOrderId!: string;
   @ApiProperty() orderNo!: string;
+  @ApiProperty({ nullable: true, type: String }) displayOrderNo!: string | null;
   @ApiProperty() channelOrderId!: string;
   @ApiProperty() salesChannel!: string;
   @ApiProperty() orderedAt!: string;
