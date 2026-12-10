@@ -11,6 +11,7 @@ import {
 } from '@tanstack/react-query';
 import { isUnfilteredPreparation, orderQueryKeys } from './query-keys';
 import { orders } from '@/lib/api/domains';
+import { parseServerError } from '@/lib/api/server-error';
 import { normalizeDailyOrderStatus } from '@/lib/api/domains/orders/daily-status.shape';
 import type {
   MatchingsQuery,
@@ -269,6 +270,12 @@ export const useOutboundBatchV2 = (id: string) => {
     queryKey: orderQueryKeys.outboundBatchV2(id),
     queryFn: () => orders.outboundBatches.getV2(id),
     enabled: !!id,
+    retry: (count, error) => {
+      const { status } = parseServerError(error);
+      if (status !== null && status < 500) return false;
+
+      return count < 3;
+    },
   });
 };
 

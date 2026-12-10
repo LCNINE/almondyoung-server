@@ -23,7 +23,8 @@ const mockPackerHandoff = jest.fn();
 const mockRefetch = jest.fn();
 const mockExclude = jest.fn();
 let mockBatchAt = 2;
-let mockBatch: OutboundBatchV2;
+let mockBatch: OutboundBatchV2 | undefined;
+let mockBatchError: unknown = null;
 let mockKey = 0;
 let mockCanHandoff = true;
 let mockCanReadAccounts = true;
@@ -63,6 +64,7 @@ jest.mock('@/lib/services/orders', () => ({
   useOutboundBatchV2: () => ({
     data: mockBatch,
     isLoading: false,
+    error: mockBatchError,
     dataUpdatedAt: mockBatchAt,
     refetch: mockRefetch,
   }),
@@ -266,6 +268,7 @@ beforeEach(() => {
   mockRefetch.mockReset().mockResolvedValue({});
   mockExclude.mockReset().mockResolvedValue({});
   mockBatchAt = 2;
+  mockBatchError = null;
   jest.mocked(toast.success).mockClear();
   jest.mocked(toast.error).mockClear();
   mockKey = 0;
@@ -1258,5 +1261,29 @@ describe('물류앱에서 막힌 상자', () => {
     expect(
       screen.queryByRole('region', { name: '물류앱에서 막힘' })
     ).toBeNull();
+  });
+});
+
+describe('배치를 불러오지 못하면', () => {
+  it('없는 배치면 찾을 수 없다고 하고 목록으로 돌아가게 한다', async () => {
+    mockBatch = undefined;
+    mockBatchError = { statusCode: 404, message: 'not found' };
+    const onOpenChange = jest.fn();
+    render(<BatchDetailDrawer batchId="nope" open onOpenChange={onOpenChange} />);
+
+    expect(screen.getByText('배치를 찾을 수 없어요')).toBeTruthy();
+    expect(screen.queryByText('배치를 불러오는 중…')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: '목록으로' }));
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('권한이 없으면 권한이 없다고 한다', () => {
+    mockBatch = undefined;
+    mockBatchError = { statusCode: 403, message: 'forbidden' };
+    renderDrawer();
+
+    expect(screen.getByText('이 배치를 볼 권한이 없어요')).toBeTruthy();
   });
 });
