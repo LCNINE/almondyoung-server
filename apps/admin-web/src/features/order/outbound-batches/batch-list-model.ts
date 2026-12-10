@@ -4,9 +4,10 @@ import type {
 } from '@/lib/types/dto/fulfillment';
 import { PREPARATION_PERIODS } from '@/features/order/outbound-preparation/preparation-search';
 
-export type BatchTab = 'open' | 'completed' | 'canceled' | 'all';
+export type BatchTab = 'waiting' | 'open' | 'completed' | 'canceled' | 'all';
 
 export const BATCH_TABS: { key: BatchTab; label: string }[] = [
+  { key: 'waiting', label: '시작 전' },
   { key: 'open', label: '진행 중' },
   { key: 'completed', label: '완료' },
   { key: 'canceled', label: '취소' },
@@ -18,7 +19,40 @@ export function batchTabOf(
 ): Exclude<BatchTab, 'all'> {
   if (status === 'completed' || status === 'canceled') return status;
 
+  if (status === 'created') return 'waiting';
+
   return 'open';
+}
+
+export const BATCH_STATUS_LABELS: Record<OutboundBatchStatus, string> = {
+  created: '시작 전',
+  picking: '진행 중',
+  completed: '완료',
+  canceled: '취소',
+};
+
+export function isEmptyBatch(item: OutboundBatchV2ListItem): boolean {
+  return item.status === 'created' && item.totalBoxes === 0;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function dayStart(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+/** 진행 중인데 만든 날이 오늘이 아니면 며칠째인지. 마지막 작업 시각이 응답에 없어 만든 날로 센다 */
+export function stalledDays(
+  item: OutboundBatchV2ListItem,
+  now: Date = new Date()
+): number | null {
+  if (item.status !== 'picking') return null;
+
+  const days = Math.round(
+    (dayStart(now) - dayStart(new Date(item.createdAt))) / DAY_MS
+  );
+
+  return days >= 1 ? days : null;
 }
 
 export interface BatchProgress {
