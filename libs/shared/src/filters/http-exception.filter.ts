@@ -110,6 +110,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<FastifyReply>();
     const request = ctx.getRequest<FastifyRequest>();
+    const requestPath = request.url.split('?')[0];
 
     let status = 500;
     let errorCode = 'INTERNAL_SERVER_ERROR';
@@ -132,7 +133,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       errorCode = exception.getErrorCode();
       message = exception.message;
       details = exception instanceof ConflictError ? manualOrderConflictDetails(exception.details) : undefined;
-      devMessage = `${exception.name}: ${exception.message} - ${request.method} ${request.url}`;
+      devMessage = `${exception.name}: ${exception.message} - ${request.method} ${requestPath}`;
     }
     // 2. NestJS HttpException 처리
     else if (exception instanceof HttpException) {
@@ -184,7 +185,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       ) {
         scannedSkuName = errorResponse.scannedSkuName;
       }
-      devMessage = `${exception.message} - ${request.method} ${request.url}`;
+      devMessage = `${exception.message} - ${request.method} ${requestPath}`;
     }
     // 3. 교착(40P01)으로 끊긴 요청 — 다시 시도하면 되는 요청이다. 어느 자리에서 끊길지는 Postgres 가 고르므로
     //    명령마다 잡지 않고 여기서 한 번에 409 로 답한다(ConflictError 와 같은 모양). 결함이 아니라 경합이라 warn 한 줄
@@ -193,19 +194,19 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       errorCode = 'DEADLOCK_RETRY';
       message = '잠시 뒤 다시 시도해 주세요';
       const driverMessage = deadlockMessageOf(exception);
-      this.logger.warn(`교착으로 끊긴 요청 ${request.method} ${request.url}: ${driverMessage}`);
-      devMessage = `Deadlock: ${driverMessage} - ${request.method} ${request.url}`;
+      this.logger.warn(`교착으로 끊긴 요청 ${request.method} ${requestPath}: ${driverMessage}`);
+      devMessage = `Deadlock: ${driverMessage} - ${request.method} ${requestPath}`;
     }
     // 4. 일반 Error 처리
     else if (exception instanceof Error) {
       console.error('Unhandled error:', exception);
       message = process.env.NODE_ENV === 'production' ? '서버 오류가 발생했습니다' : exception.message;
-      devMessage = `${exception.name}: ${exception.message} - ${request.method} ${request.url}`;
+      devMessage = `${exception.name}: ${exception.message} - ${request.method} ${requestPath}`;
     }
     // 5. 알 수 없는 에러
     else {
       console.error('Unknown error:', exception);
-      devMessage = `Unknown error: ${JSON.stringify(exception)} - ${request.method} ${request.url}`;
+      devMessage = `Unknown error: ${JSON.stringify(exception)} - ${request.method} ${requestPath}`;
     }
 
     // 통일된 응답 형식

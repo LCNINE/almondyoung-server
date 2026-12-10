@@ -24,6 +24,26 @@ describe('domain error response contract', () => {
   });
 });
 
+it('keeps request query values out of exception diagnostics', () => {
+  let response: unknown;
+  const reply = {
+    status: () => reply,
+    send: (body: unknown) => {
+      response = body;
+    },
+  };
+  const host = {
+    switchToHttp: () => ({
+      getResponse: () => reply,
+      getRequest: () => ({ method: 'GET', url: '/sales-orders?keyword=synthetic-secret' }),
+    }),
+  } as ArgumentsHost;
+
+  new GlobalExceptionFilter().catch(new ForbiddenException('blocked'), host);
+
+  expect(JSON.stringify(response)).not.toContain('synthetic-secret');
+});
+
 // 응답 필터를 거친 본문만 돌려주는 가짜 reply/host. details 허용목록 describe 들이 공유한다
 function render(code: string, details: unknown) {
   let body: unknown;

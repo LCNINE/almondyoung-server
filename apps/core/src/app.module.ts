@@ -13,7 +13,7 @@ import {
   piiMaskingProviders,
 } from '@app/authorization';
 import { OutboxPiiAccessRecorder } from '@app/authorization/recorders/outbox-pii-access.recorder';
-import { loggerConfig } from '@app/shared/observability/logger.config';
+import { coreLoggerConfig } from './platform/observability/core-logger.config';
 import { validateAlmondyoungEnv } from './config/env.validation';
 import { mergedSchema } from './platform/database/merged-schema';
 import { AppController } from './app.controller';
@@ -52,7 +52,7 @@ import { coreRequestTenantProviders } from './platform/tenancy/core-request-tena
     TenancyModule,
     // outbox 가 나갈 때 찍는 테넌트 = 접속한 DB 의 테넌트. 목록에 없는 DB 면 기동 거부.
     CoreOutboxTenantModule,
-    LoggerModule.forRoot(loggerConfig),
+    LoggerModule.forRoot(coreLoggerConfig),
     // 크론 «주기당 한 번» 선점 (ADR-0036). SCHEDULE_ROOT 는 inventory.module 등이 이미 import 한다.
     CronOnceModule,
     DbModule.forRootAsync({

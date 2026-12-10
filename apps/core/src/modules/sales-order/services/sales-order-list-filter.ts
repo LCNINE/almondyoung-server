@@ -53,6 +53,7 @@ export function salesOrderListWhere(
   trx: DbTx,
   params: SalesOrderListFilter,
   preparationOrderIds?: readonly string[],
+  personalKeywords: 'include' | 'exclude' = 'include',
 ): SQL | undefined {
   const S = wmsTables;
 
@@ -332,10 +333,10 @@ export function salesOrderListWhere(
         conditions.push(orderNoCond);
         break;
       case 'receiver':
-        conditions.push(receiverCond);
+        conditions.push(personalKeywords === 'include' ? receiverCond : sql`false`);
         break;
       case 'phone':
-        conditions.push(phoneCond);
+        conditions.push(personalKeywords === 'include' ? phoneCond : sql`false`);
         break;
       case 'product':
         conditions.push(productCond);
@@ -345,7 +346,11 @@ export function salesOrderListWhere(
         break;
       case 'all':
       default:
-        conditions.push(or(orderNoCond, receiverCond, phoneCond, productCond)!);
+        conditions.push(
+          personalKeywords === 'include'
+            ? or(orderNoCond, receiverCond, phoneCond, productCond)!
+            : or(orderNoCond, productCond)!,
+        );
         break;
     }
   }

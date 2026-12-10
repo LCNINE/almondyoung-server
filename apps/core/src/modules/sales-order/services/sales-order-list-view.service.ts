@@ -31,7 +31,10 @@ export class SalesOrderListViewService {
     private readonly workView: OrderWorkViewReader,
   ) {}
 
-  async list(params: SalesOrderFilterDto): Promise<SalesOrderListView> {
+  async list(
+    params: SalesOrderFilterDto,
+    personalKeywords: 'include' | 'exclude' = 'include',
+  ): Promise<SalesOrderListView> {
     const include = new Set((params.include ?? '').split(',').map((v) => v.trim()));
     const detail = include.has('detail');
     const work = include.has('work');
@@ -41,11 +44,11 @@ export class SalesOrderListViewService {
     }
 
     if (!detail && !work) {
-      return this.sales.list(params);
+      return this.sales.list(params, undefined, personalKeywords);
     }
 
     return this.db.run(async (trx): Promise<SalesOrderListView> => {
-      const page = await this.sales.list(params, trx);
+      const page = await this.sales.list(params, trx, personalKeywords);
       const ids = page.data.map((order) => order.id);
       const data = detail && ids.length > 0 ? await withDetail(page.data, ids, this.extras, trx) : page.data;
 
