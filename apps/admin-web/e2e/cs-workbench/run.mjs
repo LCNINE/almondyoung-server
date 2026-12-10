@@ -384,13 +384,17 @@ async function capture(browser, width) {
       );
     }
 
-    await page.getByRole('textbox', { name: '검색어' }).fill('MOCK-1001');
+    await page
+      .getByRole('textbox', { name: '검색어', exact: true })
+      .fill('MOCK-1001');
     await page.getByRole('button', { name: '찾기' }).click();
     await page.getByText('검색 결과 1건').waitFor({ timeout: 30_000 });
     await page
       .getByRole('combobox', { name: '찾을 기준' })
       .selectOption('trackingNo');
-    await page.getByRole('textbox', { name: '검색어' }).fill('SIMPLE-TRACK-1');
+    await page
+      .getByRole('textbox', { name: '검색어', exact: true })
+      .fill('SIMPLE-TRACK-1');
     await Promise.all([
       page.waitForResponse(
         (response) =>
@@ -408,7 +412,9 @@ async function capture(browser, width) {
       .getByRole('combobox', { name: '추가 검색 기준' })
       .selectOption('product');
     await page.getByRole('textbox', { name: '추가 검색어' }).fill('모의 상품');
-    await page.getByRole('textbox', { name: '검색어' }).fill('MOCK-1001');
+    await page
+      .getByRole('textbox', { name: '검색어', exact: true })
+      .fill('MOCK-1001');
     await Promise.all([
       page.waitForResponse(
         (response) =>
