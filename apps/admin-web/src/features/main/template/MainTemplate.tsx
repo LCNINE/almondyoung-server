@@ -127,7 +127,7 @@ export default function MainTemplate() {
       id: 'waiting-matching',
       tone: 'order',
       label: '매칭 대기',
-      hint: '출고 막힘 · 14일',
+      hint: '출고 막힘',
       count: orderStats.data?.waitingMatching,
       href: '/order/matching',
       ...chipState(orderGate, orderStats),
@@ -228,7 +228,7 @@ export default function MainTemplate() {
                 '오늘 처리해야 할 주문·클레임·CS 건수를 보여줍니다.',
                 '각 건수를 클릭하면 해당 목록으로 이동합니다.',
                 '0이면 처리할 일이 없다는 뜻입니다.',
-                '매칭 대기는 최근 14일 주문 중 출고가 막힌 것, 방치된 검색어는 7일 이상 처리하지 않은 것만 셉니다.',
+                '매칭 대기는 기간과 상관없이 지금 출고가 막힌 주문 전부, 방치된 검색어는 7일 이상 처리하지 않은 것만 셉니다.',
               ]}
             />
           </div>

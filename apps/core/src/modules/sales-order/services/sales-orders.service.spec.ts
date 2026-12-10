@@ -2423,16 +2423,13 @@ describe('SalesOrdersService.getStats() — 출고완료 FO 도출 (작업 15)',
       const resolveRows = (): unknown[] => {
         const { from, joins } = state;
         if (from === wmsTables.orderProgress) {
-          return [{ cannotShip: canned.cannotShip }];
+          return [{ cannotShip: canned.cannotShip, waitingMatching: canned.waitingMatch }];
         }
         if (from === wmsTables.salesOrders && joins.length === 0) {
           return state.grouped ? canned.statusCounts : [{ cnt: canned.today }];
         }
         if (from === wmsTables.fulfillmentOrders && joins.includes(wmsTables.salesOrders)) {
           return [{ cnt: canned.directShip }];
-        }
-        if (from === wmsTables.fulfillmentOrderCreationBacklogs && joins.includes(wmsTables.salesOrders)) {
-          return [{ cnt: canned.waitingMatch }];
         }
         return [];
       };
@@ -2483,7 +2480,7 @@ describe('SalesOrdersService.getStats() — 출고완료 FO 도출 (작업 15)',
         { status: 'delivered', cnt: 3 },
         { status: 'processing', cnt: 1 },
       ],
-      waitingMatch: 0,
+      waitingMatch: 4,
       cannotShip: 0,
       partialOutbound: 0,
       directShip: 0,
@@ -2496,5 +2493,6 @@ describe('SalesOrdersService.getStats() — 출고완료 FO 도출 (작업 15)',
     expect(stats.outboundRequested).toBe(10); // byStatus('confirmed') 유지
     // 완료 ⊆ 요청은 성립하지 않는다 — 출고완료 모집단은 pending 도 담는다(R14), 출고 요청은 confirmed 만 센다
     expect(stats.todayCount).toBe(3);
+    expect(stats.waitingMatching).toBe(4);
   });
 });

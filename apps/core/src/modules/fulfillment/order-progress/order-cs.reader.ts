@@ -43,6 +43,7 @@ export type OrderCsBox = {
 export type OrderCsOtherOrder = {
   salesOrderId: string;
   orderNo: string;
+  displayOrderNo: string | null;
   channelOrderId: string;
   salesChannel: string;
   orderedAt: string;
@@ -193,6 +194,7 @@ export class OrderCsReader {
         otherOrders: otherRows.slice(0, OTHER_ORDERS).map((r) => ({
           salesOrderId: r.id,
           orderNo: r.display_order_no ?? r.channel_order_id,
+          displayOrderNo: r.display_order_no ?? null,
           channelOrderId: r.channel_order_id,
           salesChannel: r.sales_channel,
           orderedAt: r.ordered_at,

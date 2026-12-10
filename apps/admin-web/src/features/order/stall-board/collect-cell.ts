@@ -2,7 +2,7 @@
 // 어느 한쪽이라도 못 읽으면 칸 숫자는 «알 수 없음»(null) — 아는 쪽만 보이면 적게 세어 «정상»으로 읽힌다.
 // React·react-query 를 import 하지 않는다(admin-web 은 컴포넌트 테스트가 불가능하다).
 
-import type { BandCell } from './components/stage-band';
+import type { BandCell } from './components/group-band';
 import type { QuarantineSummary } from '@/lib/api/domains/channel/order-collection-failures.shape';
 import type { ReconcileSummary } from '@/lib/api/domains/channel/order-reconcile-findings.shape';
 

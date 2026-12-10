@@ -83,6 +83,7 @@ export class ReserveShortageDto {
 export class OrderProgressItemDto {
   @ApiProperty() salesOrderId!: string;
   @ApiProperty({ description: 'display_order_no ?? channel_order_id' }) orderNo!: string;
+  @ApiProperty({ nullable: true, type: String }) displayOrderNo!: string | null;
   @ApiProperty() channelOrderId!: string;
   @ApiProperty() salesChannel!: string;
   @ApiProperty({ nullable: true, type: String }) customerName!: string | null;

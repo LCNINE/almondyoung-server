@@ -101,6 +101,8 @@ export function PendingTransfers(props: { now: Date }) {
               <span className="ml-auto flex items-center gap-2">
                 <CanOpen screen="/payments">
                   <Link
+                    target="_blank"
+                    rel="noopener noreferrer"
                     href={`/payments/${encodeURIComponent(r.intentId)}`}
                     className="text-xs text-blue-600 hover:underline"
                   >
@@ -109,6 +111,8 @@ export function PendingTransfers(props: { now: Date }) {
                 </CanOpen>
                 <CanOpen screen="/payments/refunds">
                   <Link
+                    target="_blank"
+                    rel="noopener noreferrer"
                     href={refundListHref(r.intentId)}
                     className="text-xs text-blue-600 hover:underline"
                   >
@@ -125,6 +129,8 @@ export function PendingTransfers(props: { now: Date }) {
       {more && (
         <CanOpen screen="/payments/refunds">
           <Link
+            target="_blank"
+            rel="noopener noreferrer"
             href="/payments/refunds?status=PENDING"
             className="mt-1 inline-block text-xs text-blue-600 hover:underline"
           >

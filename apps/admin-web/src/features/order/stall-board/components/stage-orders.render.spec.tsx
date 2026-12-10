@@ -60,6 +60,7 @@ jest.mock('../cs/cs-detail', () => ({
 
 import { emptyCsDraft, type CsDrafts } from '../cs/cs-drafts';
 import { StageOrders } from './stage-orders';
+import { DEFAULT_BOARD_FILTERS, type BoardFilters } from '../board-url';
 import {
   stateLabel,
   type StageSummary,
@@ -68,6 +69,7 @@ import {
 const item = (id: string) => ({
   salesOrderId: id,
   orderNo: `no-${id}`,
+  displayOrderNo: `no-${id}`,
   channelOrderId: id,
   salesChannel: 'medusa',
   customerName: '김하나',
@@ -110,8 +112,11 @@ function Host({
   summary?: StageSummary;
 }) {
   const [drafts, setDrafts] = useState<CsDrafts>({});
+  const [filters, setFilters] = useState<BoardFilters>(DEFAULT_BOARD_FILTERS);
   return (
     <StageOrders
+      filters={filters}
+      onFilters={(change) => setFilters((all) => ({ ...all, ...change }))}
       stage={stage}
       summary={summary}
       now={NOW}

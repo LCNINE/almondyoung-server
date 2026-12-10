@@ -40,6 +40,7 @@ export interface CsBox {
 export interface CsOtherOrder {
   salesOrderId: string;
   orderNo: string;
+  displayOrderNo?: string | null;
   channelOrderId: string;
   salesChannel: string;
   orderedAt: string;
@@ -99,6 +100,16 @@ export function toCsBrief(value: unknown): CsBrief | null {
   };
 }
 
+function displayOrderNoField(o: Record<string, unknown>): {
+  displayOrderNo?: string | null;
+} {
+  if (o.displayOrderNo === null) return { displayOrderNo: null };
+  if (typeof o.displayOrderNo === 'string')
+    return { displayOrderNo: o.displayOrderNo };
+
+  return {};
+}
+
 /** 모양이 다르면 던진다 — «없음»이 아니라 «못 읽음»으로 보여야 한다. */
 export function toCsContext(body: unknown): CsContext {
   const v = rec(unwrap(body));
@@ -121,6 +132,7 @@ export function toCsContext(body: unknown): CsContext {
       return {
         salesOrderId: String(o.salesOrderId),
         orderNo: String(o.orderNo),
+        ...displayOrderNoField(o),
         channelOrderId: String(o.channelOrderId),
         salesChannel: String(o.salesChannel),
         orderedAt: String(o.orderedAt),

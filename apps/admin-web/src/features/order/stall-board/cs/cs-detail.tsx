@@ -41,7 +41,7 @@ import { CopyText, copyToClipboard } from './copy-text';
 import type { CsDraft, SetCsDraft } from './cs-drafts';
 import { customerNotice } from './customer-notice';
 import { MemoEditor } from './memo-editor';
-import { readableOrderNo } from '@/lib/utils/order-no';
+import { boardOrderNo } from '../board-order-no';
 import { cn } from '@/lib/utils/ui';
 
 const won = (v: number | null | undefined) =>
@@ -198,6 +198,8 @@ function Boxes({ boxes }: { boxes: CsContext['boxes'] }) {
                     <span>{b.carrier ? carrierLabel(b.carrier) : ''}</span>
                     <CopyText value={b.trackingNo ?? ''} what="송장번호" />
                     <Link
+                      target="_blank"
+                      rel="noopener noreferrer"
                       className={LIST_LINK}
                       href={fulfillmentDetailHref(
                         b.fulfillmentOrderId,
@@ -253,17 +255,17 @@ function OtherOrders({ context }: { context: CsContext }) {
                     <CanOpen
                       screen="/cs"
                       fallback={
-                        <span title={o.orderNo}>
-                          {readableOrderNo(o.orderNo)}
-                        </span>
+                        <span title={o.orderNo}>{boardOrderNo(o)}</span>
                       }
                     >
                       <Link
+                        target="_blank"
+                        rel="noopener noreferrer"
                         className={LIST_LINK}
                         title={o.orderNo}
                         href={`/cs?orderId=${encodeURIComponent(o.salesOrderId)}&orderNo=${encodeURIComponent(o.orderNo)}`}
                       >
-                        {readableOrderNo(o.orderNo)}
+                        {boardOrderNo(o)}
                       </Link>
                     </CanOpen>
                   </td>
@@ -304,6 +306,8 @@ function OtherOrders({ context }: { context: CsContext }) {
       {joinable > 0 && (
         <CanOpen screen="/order/consolidation">
           <Link
+            target="_blank"
+            rel="noopener noreferrer"
             className={cn(LIST_LINK, 'text-[12px]')}
             href="/order/consolidation"
           >
@@ -379,7 +383,7 @@ export function CsDetail(props: {
     >
       <div className="flex flex-wrap items-center gap-2">
         <strong className="text-[14px]" title={item.orderNo}>
-          {readableOrderNo(item.orderNo)}
+          {boardOrderNo(item)}
         </strong>
         <span className="rounded-[2px] border border-[#dbdbdb] bg-[#f3f3f3] px-1.5 py-0.5 text-[12px]">
           {stateLabel(item.state)}
@@ -391,8 +395,25 @@ export function CsDetail(props: {
           </span>
         )}
         <span className="ml-auto flex flex-wrap gap-1">
+          {item.fulfillmentOrderId && (
+            <CanOpen screen="/order/fulfillments">
+              <Link
+                target="_blank"
+                rel="noopener noreferrer"
+                className={LIST_SMALL}
+                href={fulfillmentDetailHref(
+                  item.fulfillmentOrderId,
+                  item.shortage?.shipmentId
+                )}
+              >
+                출고주문 상세
+              </Link>
+            </CanOpen>
+          )}
           <CanOpen screen="/cs">
             <Link
+              target="_blank"
+              rel="noopener noreferrer"
               className={LIST_SMALL}
               href={`/cs?orderId=${encodeURIComponent(item.salesOrderId)}&orderNo=${encodeURIComponent(item.orderNo)}`}
             >
@@ -400,12 +421,19 @@ export function CsDetail(props: {
             </Link>
           </CanOpen>
           <CanOpen screen="/order/history">
-            <Link className={LIST_SMALL} href={historyHref}>
+            <Link
+              target="_blank"
+              rel="noopener noreferrer"
+              className={LIST_SMALL}
+              href={historyHref}
+            >
               취소·배송지 변경
             </Link>
           </CanOpen>
           <CanOpen screen="/cs/return-exchange">
             <Link
+              target="_blank"
+              rel="noopener noreferrer"
               className={LIST_SMALL}
               href={`/cs/return-exchange?q=${encodeURIComponent(item.orderNo)}`}
             >
@@ -486,7 +514,10 @@ export function CsDetail(props: {
             <section aria-label="막힌 이유" className="flex flex-col gap-1.5">
               <div className="flex items-center gap-2">
                 <h3 className={CS_TITLE}>재고 부족</h3>
-                <ShortageSplitAction shortage={item.shortage} />
+                <ShortageSplitAction
+                  shortage={item.shortage}
+                  fulfillmentOrderId={item.fulfillmentOrderId}
+                />
               </div>
               <ShortageCell shortage={item.shortage} now={props.now} />
             </section>
