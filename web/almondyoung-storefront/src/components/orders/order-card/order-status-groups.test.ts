@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { groupOrderItems } from "./order-status-groups"
+import { collapseBundles, groupOrderItems } from "./order-status-groups"
 
 const item = (id: string, statusLabel?: string, statusHint?: string) => ({
   id,
@@ -72,5 +72,63 @@ describe("groupOrderItems", () => {
     expect(
       groupOrderItems([item("a")], "배송 완료", "10/20 도착")[0].hint
     ).toBe("10/20 도착")
+  })
+})
+
+describe("선택 옵션 묶음", () => {
+  const line = (
+    id: string,
+    keys: { addonGroup?: string; addonOf?: string },
+    statusLabel?: string
+  ) => ({ ...item(id, statusLabel), ...keys })
+
+  it("같은 상태 카드 안에서 선택 옵션을 본품 아래로 붙인다", () => {
+    const [group] = groupOrderItems(
+      [line("x", { addonOf: "g1" }), line("p", {}), line("m", { addonGroup: "g1" })],
+      "상품 준비 중"
+    )
+
+    expect(group.items.map((i) => [i.id, i.isAddon])).toEqual([
+      ["p", false],
+      ["m", false],
+      ["x", true],
+    ])
+    expect(group.bundles.map((bundle) => bundle.map((i) => i.id))).toEqual([["p"], ["m", "x"]])
+  })
+
+  it("본품이 다른 상태 카드에 있으면 선택 옵션은 남의 줄에 붙지 않고 홀로 남는다", () => {
+    const groups = groupOrderItems(
+      [
+        line("m", { addonGroup: "g1" }, "반품 완료"),
+        line("p", {}),
+        line("x", { addonOf: "g1" }),
+      ],
+      "배송 완료"
+    )
+    const order = groups.find((group) => group.isOrderStatus)!
+
+    expect(order.items.map((i) => [i.id, i.isAddon])).toEqual([
+      ["p", false],
+      ["x", false],
+    ])
+    expect(order.bundles).toHaveLength(2)
+  })
+
+  it("접을 때 묶음 단위로 자르고 묶음 안은 자르지 않는다", () => {
+    const [group] = groupOrderItems(
+      [
+        line("a", {}),
+        line("b", {}),
+        line("m", { addonGroup: "g1" }),
+        line("x", { addonOf: "g1" }),
+        line("y", { addonOf: "g1" }),
+        line("c", {}),
+      ],
+      "상품 준비 중"
+    )
+    const collapsed = collapseBundles(group.bundles, 3)
+
+    expect(collapsed.items.map((i) => i.id)).toEqual(["a", "b", "m", "x", "y"])
+    expect(collapsed.hiddenCount).toBe(1)
   })
 })

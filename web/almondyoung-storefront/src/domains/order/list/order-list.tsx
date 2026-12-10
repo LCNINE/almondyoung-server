@@ -168,7 +168,8 @@ const mapStoreOrderToOrderItem = (
 
   const lineItemCount = order.items?.length ?? 0
   const representativeName =
-    items[0]?.title ?? ctx.tList("defaultProductName")
+    (items.find((item) => !item.addonOf) ?? items[0])?.title ??
+    ctx.tList("defaultProductName")
   const productName =
     lineItemCount > 1
       ? `${representativeName} ${ctx.tList("productSuffix", { count: lineItemCount - 1 })}`

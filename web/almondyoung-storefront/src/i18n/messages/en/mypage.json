@@ -600,6 +600,7 @@
         "digital_downloaded": "This order includes a digital item you already downloaded, so self-cancellation is unavailable. Please contact customer support."
       },
       "writeReview": "Write a review",
+      "moreActions": "More",
       "addToCartSuccess": "Added to cart.",
       "goToCart": "View cart",
       "printPartialCancel": {

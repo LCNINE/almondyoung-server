@@ -8,7 +8,11 @@ import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
 import { cn } from "@/lib/utils"
 import { DesignLineThumbnail } from "@/domains/almond-template/components/design-line-thumbnail"
 import OrderItemCartButton from "./order-item-cart-button"
-import { groupOrderItems, type OrderStatusGroup } from "./order-status-groups"
+import {
+  collapseBundles,
+  groupOrderItems,
+  type OrderStatusGroup,
+} from "./order-status-groups"
 import type { OrderSummaryItem } from "./order-summary-items"
 
 function ItemLink({
@@ -64,8 +68,10 @@ function StatusCard({
 }) {
   const t = useTranslations("mypage.order")
   const [expanded, setExpanded] = useState(false)
-  const items = collapsible && !expanded ? group.items.slice(0, 3) : group.items
-  const hiddenCount = group.items.length - items.length
+  const { items, hiddenCount } =
+    collapsible && !expanded
+      ? collapseBundles(group.bundles, 3)
+      : { items: group.items, hiddenCount: 0 }
   const returnLinks = Array.from(
     new Map(
       group.items
@@ -129,7 +135,7 @@ function StatusCard({
                 thumbnail(item)
               )}
               <div className="flex min-w-0 flex-1 flex-col gap-1">
-                {item.isAddon && (
+                {item.addonOf && (
                   <p className="text-muted-foreground text-xs font-medium">
                     {t("list.addonBadge")}
                   </p>

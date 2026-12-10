@@ -320,7 +320,6 @@ export default function OrderActions({
     })
   }
 
-  // 모바일은 주요 버튼 둘과 더보기 메뉴로 나눈다.
   const primaryKey = canConfirm
     ? "confirm"
     : canTrack
@@ -419,7 +418,7 @@ export default function OrderActions({
             <button
               type="button"
               className="flex h-8 w-8 items-center justify-center rounded-md transition hover:bg-gray-50"
-              aria-label="더보기"
+              aria-label={tActions("moreActions")}
             >
               <MoreHorizontal className="h-5 w-5 text-gray-600" />
             </button>

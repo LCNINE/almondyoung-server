@@ -67,7 +67,10 @@ export default function OrderDetailsStatusCards({
     <OrderActions
       orderId={order.id}
       paymentStatus={order.payment_status ?? ""}
-      productName={items[0]?.title ?? tList("defaultProductName")}
+      productName={
+        (items.find((item) => !item.addonOf) ?? items[0])?.title ??
+        tList("defaultProductName")
+      }
       itemCount={items.length}
       coreActions={coreActions}
       bankTransferStatus={bankTransferStatus}

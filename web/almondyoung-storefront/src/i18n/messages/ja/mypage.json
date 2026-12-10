@@ -600,6 +600,7 @@
         "digital_downloaded": "ダウンロード済みのデジタル商品が含まれているため、ご自身でのキャンセルはできません。カスタマーセンターへお問い合わせください。"
       },
       "writeReview": "レビューを書く",
+      "moreActions": "その他",
       "addToCartSuccess": "カートに追加しました。",
       "goToCart": "カートを見る",
       "printPartialCancel": {

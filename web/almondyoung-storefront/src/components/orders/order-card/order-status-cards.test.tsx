@@ -465,8 +465,8 @@ describe("status cards and order actions", () => {
         orderDate="10/20"
         status="배송 완료"
         items={[
-          { id: "m", title: "본품", price: "1원", thumbnail: "", reviewHref: "/review/m" },
-          { id: "x", title: "추가", price: "1원", thumbnail: "", isAddon: true },
+          { id: "m", title: "본품", price: "1원", thumbnail: "", reviewHref: "/review/m", addonGroup: "g1" },
+          { id: "x", title: "추가", price: "1원", thumbnail: "", addonOf: "g1" },
         ]}
       />
     )

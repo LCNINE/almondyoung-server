@@ -13,7 +13,6 @@ import {
   type ItemReturnStatus,
 } from "@/domains/order/list/item-return-status"
 import { almondDesignIdOf } from "@/domains/almond-template/components/design-line-thumbnail"
-import { groupAddonLines } from "@/lib/utils/addon-lines"
 
 export interface OrderSummaryItem {
   id: string
@@ -29,6 +28,8 @@ export interface OrderSummaryItem {
   /** 편집기로 만든 줄이면 주문한 시안 id */
   almondDesignId?: string
   reviewHref?: string
+  addonGroup?: string
+  addonOf?: string
   isAddon?: boolean
   statusLabel?: string
   statusHint?: string
@@ -73,18 +74,22 @@ function returnStatusText(
   }
 }
 
+function addonKey(
+  metadata: Record<string, unknown> | null | undefined,
+  name: string
+): string | undefined {
+  const value = metadata?.[name]
+
+  return typeof value === "string" && value ? value : undefined
+}
+
 export function mapOrderSummaryItems(
   order: HttpTypes.StoreOrder,
   orderReturns: CustomerReturn[],
   tList: OrderItemTranslator,
   reviewHrefs: Record<string, string> = {}
 ): OrderSummaryItem[] {
-  const rows = groupAddonLines(order.items ?? []).flatMap(({ line, addons }) => [
-    { item: line, isAddon: false },
-    ...addons.map((addon) => ({ item: addon, isAddon: true })),
-  ])
-
-  return rows.map(({ item, isAddon }) => {
+  return (order.items ?? []).map((item) => {
     const handle = item.product_handle || item.variant?.product?.handle
     const returnStatus = itemReturnStatus(item.id, orderReturns)
     const lineTotal = returnStatus
@@ -97,6 +102,8 @@ export function mapOrderSummaryItems(
       ? returnStatusText(returnStatus, item.quantity ?? 0, tList)
       : null
     const optionLabel = getVariantOptionLabel(item.variant, item.variant_title)
+    const addonGroup = addonKey(item.metadata, "addon_group")
+    const addonOf = addonKey(item.metadata, "addon_of")
 
     return {
       id: item.id,
@@ -117,8 +124,9 @@ export function mapOrderSummaryItems(
       variantId: item.variant_id ?? undefined,
       isDigital: isDigitalItem(item),
       almondDesignId: almondDesignIdOf(item.metadata),
-      reviewHref: isAddon ? undefined : reviewHrefs[item.id],
-      ...(isAddon ? { isAddon } : {}),
+      reviewHref: addonOf ? undefined : reviewHrefs[item.id],
+      ...(addonGroup ? { addonGroup } : {}),
+      ...(addonOf ? { addonOf } : {}),
       ...(returnStatus && returnText
         ? {
             statusLabel: returnText.label,

@@ -230,13 +230,13 @@ describe("mapOrderSummaryItems 선택 옵션", () => {
     ],
   } as unknown as HttpTypes.StoreOrder
 
-  it("선택 옵션 줄을 본품 바로 아래로 옮기고 표시한다", () => {
+  it("줄 메타데이터의 묶음 키를 옮긴다", () => {
     const items = mapOrderSummaryItems(withAddons, [], t)
 
-    expect(items.map((item) => [item.id, item.isAddon ?? false])).toEqual([
-      ["p", false],
-      ["m", false],
-      ["x", true],
+    expect(items.map((item) => [item.id, item.addonGroup, item.addonOf])).toEqual([
+      ["x", undefined, "g1"],
+      ["p", undefined, undefined],
+      ["m", "g1", undefined],
     ])
   })
 
