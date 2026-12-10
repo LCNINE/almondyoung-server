@@ -399,6 +399,10 @@ describe('정체 보드 묶음', () => {
     expect(groupTotals('order', cells)).toEqual({ open: 7, stuck: 1 });
   });
 
+  it('groupTotals: 빈 문자열 가림 사유도 가린 칸으로 본다', () => {
+    expect(groupTotals('order', [cell('collect', 7, 2, ''), cell('accept', 1, 0)])).toEqual({ open: 1, stuck: 0 });
+  });
+
   it('groupTotals: 남은 칸 중 null 이 있으면 open 은 null', () => {
     const cells = [cell('plan', 3, 1), cell('waybill', null, 0)];
 

@@ -72,6 +72,7 @@ export interface BoardGroupCell {
 
 export function groupOfStage(stage: BoardStageKey): BoardGroupKey {
   const hit = BOARD_GROUPS.find((g) => g.stages.includes(stage));
+
   return hit ? hit.key : 'order';
 }
 
@@ -91,7 +92,7 @@ export function groupTotals(
   cells: BoardGroupCell[],
 ): { open: number | null; stuck: number } {
   const keys = groupStages(group, cells);
-  const visible = cells.filter((c) => keys.includes(c.key) && !c.hiddenReason);
+  const visible = cells.filter((c) => keys.includes(c.key) && (c.hiddenReason ?? null) === null);
   const stuck = visible.reduce((sum, c) => sum + c.stuck, 0);
 
   if (visible.length === 0 || visible.some((c) => c.open === null)) {
@@ -103,7 +104,7 @@ export function groupTotals(
 
 export function defaultStageOf(group: BoardGroupKey, cells: BoardGroupCell[]): BoardStageKey {
   const keys = groupStages(group, cells);
-  const byKey = (k: BoardStageKey) => cells.find((c) => c.key === k && !c.hiddenReason);
+  const byKey = (k: BoardStageKey) => cells.find((c) => c.key === k && (c.hiddenReason ?? null) === null);
   const stuckHit = keys.find((k) => (byKey(k)?.stuck ?? 0) > 0);
   const openHit = keys.find((k) => (byKey(k)?.open ?? 0) > 0);
 
