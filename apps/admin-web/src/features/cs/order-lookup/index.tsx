@@ -166,6 +166,7 @@ const DATE_PRESETS: Array<{ value: CsDatePreset; label: string }> = [
   { value: 'week', label: '일주일' },
   { value: 'month', label: '최근 30일' },
 ];
+const RESULT_PAGE_SIZES = [10, 20, 30, 50] as const;
 const DATE_ACTION_CLASS =
   'h-9 rounded-md border border-gray-300 px-3 text-sm text-gray-800 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
 const SEARCH_SELECT_CLASS =
@@ -183,7 +184,7 @@ const ORDER_DATE_TIME_FORMAT = new Intl.DateTimeFormat('ko-KR', {
   timeStyle: 'short',
 });
 
-function formatOrderDateTime(value?: string | null): string {
+function formatOrderDateTime(value?: string | Date | null): string {
   if (!value) return '-';
 
   const date = new Date(value);
@@ -243,6 +244,8 @@ export function CsOrderSearch({
     setSearch,
     page,
     setPage,
+    pageSize,
+    setPageSize,
   } = useCsSearchState(management);
   const trimmedKeyword = keyword.trim();
   const trimmedSecondaryKeyword =
@@ -291,7 +294,7 @@ export function CsOrderSearch({
   }
 
   const results = useQuery({
-    queryKey: ['cs', 'order-search', search, page],
+    queryKey: ['cs', 'order-search', search, page, pageSize],
     queryFn: () =>
       orders.salesOrders.searchSalesOrders({
         keyword: search?.keyword,
@@ -305,8 +308,8 @@ export function CsOrderSearch({
         ...(search?.channel ? { channels: [search.channel] } : {}),
         ...(search?.startDate ? { startDate: search.startDate } : {}),
         ...(search?.endDate ? { endDate: search.endDate } : {}),
-        limit: 20,
-        offset: page * 20,
+        limit: pageSize,
+        offset: page * pageSize,
       }),
     enabled: search !== null,
   });
@@ -657,14 +660,37 @@ export function CsOrderSearch({
         </p>
       )}
 
-      <div aria-live="polite" aria-atomic="true">
+      <div
+        className="mt-3 flex flex-wrap items-center justify-between gap-2"
+        aria-live="polite"
+        aria-atomic="true"
+      >
         {results.isPending && search && (
-          <p className="mt-3 text-sm text-gray-500">주문을 찾는 중…</p>
+          <p className="text-sm text-gray-500">주문을 찾는 중…</p>
         )}
         {results.data && !results.isError && (
-          <p className="mt-3 text-sm text-gray-600">
+          <p className="text-sm text-gray-600">
             검색 결과 {results.data.total.toLocaleString('ko-KR')}건
           </p>
+        )}
+        {management && search && (
+          <label className="flex items-center gap-2 text-sm text-gray-700">
+            표시 건수
+            <select
+              className={SEARCH_SELECT_CLASS}
+              value={pageSize}
+              onChange={(event) => {
+                setPage(0);
+                setPageSize(Number(event.target.value));
+              }}
+            >
+              {RESULT_PAGE_SIZES.map((size) => (
+                <option key={size} value={size}>
+                  {size}건
+                </option>
+              ))}
+            </select>
+          </label>
         )}
       </div>
       {results.isError && (
@@ -833,7 +859,7 @@ export function CsOrderSearch({
               })}
             </ul>
           )}
-          {results.data.total > 20 && (
+          {results.data.total > pageSize && (
             <div className="flex items-center justify-end gap-3">
               <button
                 type="button"
@@ -847,7 +873,7 @@ export function CsOrderSearch({
               <button
                 type="button"
                 className="underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:text-gray-400"
-                disabled={(page + 1) * 20 >= results.data.total}
+                disabled={(page + 1) * pageSize >= results.data.total}
                 onClick={() => setPage(page + 1)}
               >
                 다음

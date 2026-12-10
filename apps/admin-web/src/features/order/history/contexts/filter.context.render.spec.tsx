@@ -27,7 +27,8 @@ jest.mock('next/navigation', () => ({
 }));
 
 function Probe() {
-  const { filter, page, setPage, searchToken } = useOrderHistoryFilter();
+  const { filter, page, setFilter, setPage, searchToken, triggerSearch } =
+    useOrderHistoryFilter();
   return (
     <div>
       <p>
@@ -37,6 +38,14 @@ function Probe() {
       <output aria-label="선택한 판매처">{filter.channels.join(',')}</output>
       <button onClick={() => setPage(2)}>3쪽</button>
       <button onClick={() => setPage(3)}>4쪽</button>
+      <button
+        onClick={() => {
+          setFilter({ keywordType: '연락처', keyword: 'private-phone' });
+          triggerSearch();
+        }}
+      >
+        연락처 검색
+      </button>
     </div>
   );
 }
@@ -73,9 +82,7 @@ describe('주문내역 조건과 주소', () => {
         .map((input) => input.parentElement?.textContent)
     ).toEqual(['전체', '자사몰', '스마트스토어', '쿠팡', '수기·기타']);
 
-    act(() =>
-      screen.getByRole('checkbox', { name: '스마트스토어' }).click()
-    );
+    act(() => screen.getByRole('checkbox', { name: '스마트스토어' }).click());
     act(() => screen.getByRole('checkbox', { name: '쿠팡' }).click());
 
     expect(screen.getByRole('checkbox', { name: '전체' })).toHaveProperty(
@@ -91,9 +98,7 @@ describe('주문내역 조건과 주소', () => {
     );
     expect(mockParams.get('channels')).toBe('naver,coupang');
 
-    act(() =>
-      screen.getByRole('checkbox', { name: '스마트스토어' }).click()
-    );
+    act(() => screen.getByRole('checkbox', { name: '스마트스토어' }).click());
     act(() => screen.getByRole('button', { name: '검색' }).click());
 
     expect(mockParams.get('channels')).toBe('coupang');
@@ -171,6 +176,20 @@ describe('주문내역 조건과 주소', () => {
       expect.stringContaining('page=3'),
       { scroll: false }
     );
+  });
+
+  it('연락처 검색어는 화면과 페이지 이동에 유지하되 주소에는 남기지 않는다', () => {
+    render(view());
+
+    act(() => screen.getByRole('button', { name: '연락처 검색' }).click());
+    expect(screen.getByText(/연락처\|private-phone\|0\|/)).toBeTruthy();
+    expect(mockParams.get('kt')).toBe('연락처');
+    expect(mockParams.has('q')).toBe(false);
+
+    act(() => screen.getByText('3쪽').click());
+    expect(screen.getByText(/연락처\|private-phone\|2\|/)).toBeTruthy();
+    expect(mockParams.get('page')).toBe('3');
+    expect(window.location.search).not.toContain('private-phone');
   });
 
   it('떠 있는 채로 다른 화면이 주문을 지목한 주소로 오면 그 주문번호 검색으로 바꾼다', () => {

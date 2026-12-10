@@ -160,7 +160,7 @@ export function useSalesOrderRows(
     enabled: pickedIds === undefined || pickedIds.length > 0,
     queryFn: async () => {
       if (pickedIds === undefined) {
-        const res = await orders.salesOrders.getSalesOrders({
+        const res = await orders.salesOrders.searchSalesOrders({
           ...listParams,
           include: 'detail,work',
         });

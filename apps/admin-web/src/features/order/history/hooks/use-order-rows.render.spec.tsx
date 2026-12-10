@@ -13,7 +13,7 @@ import { useSalesOrderRows } from './use-order-rows';
 
 jest.mock('@/lib/api/domains', () => ({
   orders: {
-    salesOrders: { getSalesOrders: jest.fn(), getSalesOrder: jest.fn() },
+    salesOrders: { searchSalesOrders: jest.fn(), getSalesOrder: jest.fn() },
   },
   customerApi: { getCustomersByIds: jest.fn() },
 }));
@@ -24,7 +24,7 @@ jest.mock('@/lib/services/products', () => ({
   useVariantsBatch: () => ({ data: new Map(), isLoading: false }),
 }));
 
-const getSalesOrders = jest.mocked(orders.salesOrders.getSalesOrders);
+const searchSalesOrders = jest.mocked(orders.salesOrders.searchSalesOrders);
 const getSalesOrder = jest.mocked(orders.salesOrders.getSalesOrder);
 const getCustomersByIds = jest.mocked(customerApi.getCustomersByIds);
 
@@ -79,7 +79,7 @@ function wrapper({ children }: { children: ReactNode }) {
 
 beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  getSalesOrders.mockReset();
+  searchSalesOrders.mockReset();
   getSalesOrder.mockReset();
   getCustomersByIds.mockReset().mockResolvedValue([
     {
@@ -98,7 +98,7 @@ afterEach(() => {
 });
 
 it('목록 한 번으로 행을 만들고 주문마다 상세를 부르지 않는다', async () => {
-  getSalesOrders.mockResolvedValue(
+  searchSalesOrders.mockResolvedValue(
     page(['o1', 'o2'], { o1: { refundLinks: [refundLink] } }) as never
   );
 
@@ -109,7 +109,7 @@ it('목록 한 번으로 행을 만들고 주문마다 상세를 부르지 않�
 
   await waitFor(() => expect(result.current.data.items).toHaveLength(2));
   expect(getSalesOrder).not.toHaveBeenCalled();
-  expect(getSalesOrders).toHaveBeenCalledWith(
+  expect(searchSalesOrders).toHaveBeenCalledWith(
     expect.objectContaining({ include: 'detail,work' })
   );
 
@@ -119,8 +119,32 @@ it('목록 한 번으로 행을 만들고 주문마다 상세를 부르지 않�
   expect(first.memoLoaded).toBe(true);
 });
 
+it('연락처 조건과 상세 포함값을 POST 검색 본문으로 넘긴다', async () => {
+  searchSalesOrders.mockResolvedValue(page(['o1']) as never);
+
+  const { result } = renderHook(
+    () =>
+      useSalesOrderRows({
+        keywordType: 'phone',
+        keyword: 'private-phone',
+        limit: 50,
+        offset: 0,
+      }),
+    { wrapper }
+  );
+
+  await waitFor(() => expect(result.current.data.items).toHaveLength(1));
+  expect(searchSalesOrders).toHaveBeenCalledWith({
+    keywordType: 'phone',
+    keyword: 'private-phone',
+    limit: 50,
+    offset: 0,
+    include: 'detail,work',
+  });
+});
+
 it('응답의 상자 정보를 화면이 쓰는 캐시 키에 넣는다', async () => {
-  getSalesOrders
+  searchSalesOrders
     .mockResolvedValueOnce(page(['o1', 'o2']) as never)
     .mockResolvedValueOnce(page(['o3']) as never);
 
@@ -143,7 +167,7 @@ it('응답의 상자 정보를 화면이 쓰는 캐시 키에 넣는다', async 
 });
 
 it('회원은 고유 id 로 한 번에 읽는다', async () => {
-  getSalesOrders.mockResolvedValue(page(['o1', 'a1', 'o2']) as never);
+  searchSalesOrders.mockResolvedValue(page(['o1', 'a1', 'o2']) as never);
 
   const { result } = renderHook(
     () => useSalesOrderRows({ limit: 50, offset: 0 }),
@@ -176,22 +200,22 @@ it('정산 결과를 기다리는 취소 요청이 있으면 3초 뒤 목록을 
     },
     lines: [],
   };
-  getSalesOrders.mockResolvedValue(
+  searchSalesOrders.mockResolvedValue(
     page(['o1'], { o1: { cancelRequest: settling } }) as never
   );
 
   renderHook(() => useSalesOrderRows({ limit: 50, offset: 0 }), { wrapper });
 
-  await waitFor(() => expect(getSalesOrders).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(searchSalesOrders).toHaveBeenCalledTimes(1));
   await act(async () => {
     await jest.advanceTimersByTimeAsync(3100);
   });
-  expect(getSalesOrders).toHaveBeenCalledTimes(2);
+  expect(searchSalesOrders).toHaveBeenCalledTimes(2);
 });
 
 it('주문을 바꾼 뒤 다시 읽을 때도 상자 정보는 목록 응답으로만 받는다', async () => {
   const batch = jest.mocked(orderWorkViewClient.batch).mockReset();
-  getSalesOrders.mockResolvedValue(page(['o1', 'o2']) as never);
+  searchSalesOrders.mockResolvedValue(page(['o1', 'o2']) as never);
 
   const { result } = renderHook(
     () => {
@@ -208,7 +232,7 @@ it('주문을 바꾼 뒤 다시 읽을 때도 상자 정보는 목록 응답으�
     await client.invalidateQueries({ queryKey: ['sales-orders'] });
   });
 
-  expect(getSalesOrders).toHaveBeenCalledTimes(2);
+  expect(searchSalesOrders).toHaveBeenCalledTimes(2);
   expect(batch).not.toHaveBeenCalled();
   expect(result.current.work.works.get('o1')?.fulfillmentOrderId).toBe('fo-o1');
 });
