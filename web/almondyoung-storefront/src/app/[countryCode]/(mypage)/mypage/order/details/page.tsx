@@ -77,7 +77,11 @@ export default async function OrderDetailsPage({
       // 인쇄 진행 단계도 부가 정보다 — 못 받으면 단계 표시만 빠진다
       order
         ? listPrintProgress((order.items ?? []).map((item) => item.id)).catch(
-            () => []
+            (error) => {
+              console.warn("print progress fetch failed", error)
+
+              return []
+            }
           )
         : Promise.resolve([]),
     ])

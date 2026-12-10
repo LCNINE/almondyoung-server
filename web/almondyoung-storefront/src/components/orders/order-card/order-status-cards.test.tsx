@@ -39,7 +39,10 @@ vi.mock("@/domains/order/details/refund-request-action", () => ({
 vi.mock("@/hooks/api/use-add-to-cart", () => ({
   useAddToCart: () => ({ addToCart: vi.fn(), isLoading: false }),
 }))
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }))
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh }),
+  useSearchParams: () => new URLSearchParams(),
+}))
 vi.mock("@/components/shared/localized-client-link", () => ({
   default: (props: ComponentProps<"a">) => <a {...props} />,
 }))
@@ -332,6 +335,35 @@ describe("status cards and order actions", () => {
     expect(text).toContain(mypage.order.printProgress.inProduction)
     expect(text).not.toContain(mypage.order.printProgress.received)
     expect(text).not.toContain(mypage.order.printProgress.delivered)
+  })
+
+  it("파일 문제로 멈춘 인쇄 줄은 진행 단계 대신 다시 올리기만 보여 준다", async () => {
+    await render(
+      details({
+        printFileRejections: [
+          {
+            salesOrderLineId: "line-b",
+            channelOrderId: "order-3065",
+            channelOrderItemId: "b",
+            productName: "준비 상품",
+            rejectedAt: "2026-12-09T00:00:00Z",
+            jobstat: null,
+            acceptedExtensions: ["pdf"],
+          },
+        ],
+        printProgress: [
+          {
+            salesOrderLineId: "line-b",
+            channelOrderItemId: "b",
+            status: "received",
+          },
+        ],
+      })
+    )
+    const text = container.textContent ?? ""
+
+    expect(text).toContain(mypage.order.printFileReupload.button)
+    expect(text).not.toContain(mypage.order.printProgress.received)
   })
 
   it("groups returned items apart and never offers cancel on an order with returns", async () => {

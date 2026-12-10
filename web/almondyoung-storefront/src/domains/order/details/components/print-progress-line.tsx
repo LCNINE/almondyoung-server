@@ -14,6 +14,7 @@ const STATUS_KEY = {
 export function PrintProgressLine({ progress }: { progress: PrintProgress }) {
   const t = useTranslations("mypage.order.printProgress")
   const key = STATUS_KEY[progress.status]
+
   if (!key) return null
 
   return (
