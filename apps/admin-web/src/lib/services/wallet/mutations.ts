@@ -115,12 +115,14 @@ export const useRetryCashReceipt = () => {
       if (item.source === 'AUDIT' || !item.receiptId) {
         const result = await walletApi.retryCashReceiptAudit(item.providerReceiptId);
 
-        return { resolved: result.resolved };
+        return { outcome: result.resolved ? 'done' : 'not-resolved' } as const;
       }
 
       const result = await walletApi.retryCashReceipt(item.receiptId);
 
-      return { resolved: result.attentionReason === null };
+      if (result.status === 'PENDING') return { outcome: 'pending' } as const;
+
+      return { outcome: result.attentionReason === null ? 'done' : 'not-resolved' } as const;
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: walletQueryKeys.cashReceiptAttention() });
