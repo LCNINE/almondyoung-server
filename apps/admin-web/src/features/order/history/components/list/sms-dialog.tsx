@@ -2,13 +2,12 @@
 
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { smsGateApi } from '@/lib/api/domains/sms-gate';
 import { useSendSmsGateMessage } from '@/lib/services/sms-gate';
 import type { WorkRow } from '../../utils/work-rows';
 import { LIST_BUTTON, LIST_BUTTON_PRIMARY } from '@/components/common/list-styles';
 import { ListDialog } from './list-dialog';
 
-/** 고른 주문의 회원에게 안내 문자를 보낸다 */
+/** 고른 주문의 회원에게 대표번호(NHN)로 안내 문자를 보낸다 */
 export function SmsDialog({
   rows,
   onClose,
@@ -31,29 +30,16 @@ export function SmsDialog({
     () => new Set(rows.filter((r) => !r.memberId).map((r) => r.orderId)).size
   );
   const [content, setContent] = useState('');
-  const [checking, setChecking] = useState(false);
   const send = useSendSmsGateMessage();
-  const busy = checking || send.isPending;
+  const busy = send.isPending;
 
   const submit = async () => {
-    setChecking(true);
-
     try {
-      const { remaining } = await smsGateApi.getCapacity();
-
-      if (remaining < members.size) {
-        toast.error(
-          `발송폰으로 ${remaining}명까지만 보낼 수 있습니다. 개별 메시지 전송에서 보내 주세요.`
-        );
-
-        return;
-      }
-
       const result = await send.mutateAsync({
         userIds: [...members.keys()],
         content: content.trim(),
         category: 'INFORMATIONAL',
-        nhnFallback: false,
+        route: 'NHN',
       });
 
       if (result.skipped.length > 0) {
@@ -70,8 +56,6 @@ export function SmsDialog({
           ? error.message
           : '문자를 보내지 못했습니다. 발송 기록을 확인해 주세요.'
       );
-    } finally {
-      setChecking(false);
     }
   };
 
