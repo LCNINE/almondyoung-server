@@ -1,6 +1,6 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { DbService, InjectDb, TxFor } from '@app/db';
-import { BadRequestError, NotFoundError } from '@app/shared';
+import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { and, desc, eq, inArray, or, type InferInsertModel } from 'drizzle-orm';
 import { type MergedSchema } from '../../../platform/database/merged-schema';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
@@ -224,7 +224,7 @@ export class CsCasesService {
           .limit(1);
         if (!order) throw new NotFoundError('Sales order not found');
         if (!csCase.customerId || !order.customerId || csCase.customerId !== order.customerId) {
-          throw new ConflictException('CS case and sales order require manual review');
+          throw new ConflictError('CS case and sales order require manual review');
         }
       }
 
@@ -248,7 +248,7 @@ export class CsCasesService {
         [businessLink] = await trx.insert(wmsTables.businessLinks).values(values).returning();
       } catch (error) {
         if (csOrderPair && isCsOrderPairConflict(error)) {
-          throw new ConflictException('CS case and sales order are already linked');
+          throw new ConflictError('CS case and sales order are already linked');
         }
         throw error;
       }

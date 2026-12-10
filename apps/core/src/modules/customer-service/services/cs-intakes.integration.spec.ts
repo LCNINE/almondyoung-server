@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { DbService } from '@app/db';
+import { ConflictError } from '@app/shared';
 import { and, eq } from 'drizzle-orm';
 import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as postgres from 'postgres';
@@ -153,7 +154,7 @@ describeIfDb('CS 접수 독립 커밋과 복구 (격리 PostgreSQL)', () => {
 
     expect(dedicated.status).toBe('fulfilled');
     if (dedicated.status === 'fulfilled') expect(dedicated.value.state).toBe('completed');
-    if (generic.status === 'rejected') expect(generic.reason).toBeInstanceOf(ConflictException);
+    if (generic.status === 'rejected') expect(generic.reason).toBeInstanceOf(ConflictError);
     const links = await db
       .select({ id: wmsTables.businessLinks.id })
       .from(wmsTables.businessLinks)
