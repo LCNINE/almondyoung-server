@@ -108,6 +108,35 @@ function formatChannel(c: unknown): string {
   return label === name ? '채널 확인 필요' : label;
 }
 
+function orderResultSummary(
+  order: SalesOrderDto,
+  selectedOrderId: string | null
+) {
+  const orderNo = formatCustomerOrderNo(
+    order.displayOrderNo,
+    order.orderDate ? String(order.orderDate) : undefined,
+    order.channelOrderId
+  );
+  const address = parseAddress(order.shippingAddress);
+  const orderDate = order.orderDate ? new Date(order.orderDate) : null;
+  const firstProduct = order.lines?.find(
+    (line) => line.productName
+  )?.productName;
+  const totalQuantity = order.lines?.reduce(
+    (sum, line) => sum + (line.quantity ?? 0),
+    0
+  );
+
+  return {
+    orderNo,
+    address,
+    orderDate,
+    firstProduct,
+    totalQuantity,
+    selected: order.id === selectedOrderId,
+  };
+}
+
 const SEARCH_TYPES: Array<{ value: OrderKeywordType; label: string }> = [
   { value: 'all', label: '통합검색' },
   { value: 'orderNo', label: '주문번호' },
@@ -513,23 +542,14 @@ export function CsOrderSearch({
               </TableHeader>
               <TableBody>
                 {results.data.data.map((order: SalesOrderDto) => {
-                  const orderNo = formatCustomerOrderNo(
-                    order.displayOrderNo,
-                    order.orderDate ? String(order.orderDate) : undefined,
-                    order.channelOrderId
-                  );
-                  const address = parseAddress(order.shippingAddress);
-                  const orderDate = order.orderDate
-                    ? new Date(order.orderDate)
-                    : null;
-                  const firstProduct = order.lines?.find(
-                    (line) => line.productName
-                  )?.productName;
-                  const totalQuantity = order.lines?.reduce(
-                    (sum, line) => sum + (line.quantity ?? 0),
-                    0
-                  );
-                  const selected = order.id === selectedOrderId;
+                  const {
+                    orderNo,
+                    address,
+                    orderDate,
+                    firstProduct,
+                    totalQuantity,
+                    selected,
+                  } = orderResultSummary(order, selectedOrderId);
 
                   return (
                     <TableRow
@@ -590,27 +610,18 @@ export function CsOrderSearch({
           ) : (
             <ul className="divide-y divide-gray-100 rounded-md border border-gray-200">
               {results.data.data.map((order: SalesOrderDto) => {
-                const orderNo = formatCustomerOrderNo(
-                  order.displayOrderNo,
-                  order.orderDate ? String(order.orderDate) : undefined,
-                  order.channelOrderId
-                );
-                const address = parseAddress(order.shippingAddress);
-                const orderDate = order.orderDate
-                  ? new Date(order.orderDate)
-                  : null;
-                const firstProduct = order.lines?.find(
-                  (line) => line.productName
-                )?.productName;
-                const totalQuantity = order.lines?.reduce(
-                  (sum, line) => sum + (line.quantity ?? 0),
-                  0
-                );
-                const selected = order.id === selectedOrderId;
+                const {
+                  orderNo,
+                  address,
+                  orderDate,
+                  firstProduct,
+                  totalQuantity,
+                  selected,
+                } = orderResultSummary(order, selectedOrderId);
                 return (
                   <li key={order.id}>
                     <Link
-                      href={`${resultPath ?? (management ? '/cs/management' : '/cs')}?orderId=${encodeURIComponent(order.id)}&orderNo=${encodeURIComponent(orderNo)}${order.id === selectedOrderId && selectedLineId ? `&lineId=${encodeURIComponent(selectedLineId)}` : ''}`}
+                      href={`${resultPath ?? (management ? '/cs/management' : '/cs')}?orderId=${encodeURIComponent(order.id)}&orderNo=${encodeURIComponent(orderNo)}${selected && selectedLineId ? `&lineId=${encodeURIComponent(selectedLineId)}` : ''}`}
                       aria-current={selected ? 'true' : undefined}
                       className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-l-4 p-3 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${selected ? 'border-primary bg-blue-50' : 'border-transparent'}`}
                     >
