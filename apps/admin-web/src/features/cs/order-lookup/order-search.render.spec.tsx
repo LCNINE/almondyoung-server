@@ -98,6 +98,32 @@ function showSearch(management = false) {
   );
 }
 
+function showManagementWithSelectedOrder() {
+  mockSearchParams = 'orderId=so-1';
+  mockGetSalesOrder.mockResolvedValue({
+    id: 'so-1',
+    displayOrderNo: '1001',
+    channelOrderId: 'order_123',
+    salesChannel: 'medusa',
+    status: 'confirmed',
+    shippingAddress: {},
+    lines: [],
+    fulfillmentOrder: null,
+  });
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <CsSearchStateProvider>
+        <CsOrderSearch management />
+        <CsOrderLookup management />
+      </CsSearchStateProvider>
+    </QueryClientProvider>
+  );
+}
+
 beforeAll(() => {
   Object.defineProperty(globalThis.crypto, 'randomUUID', {
     configurable: true,
@@ -762,6 +788,114 @@ it('마스킹된 객체 배송지는 정상적으로 표시한다', async () => 
   expect(screen.queryByText('RAW_RECIPIENT_SENTINEL')).toBeNull();
   expect(screen.queryByText('RAW_ADDRESS_SENTINEL')).toBeNull();
   expect(screen.queryByText('RAW_CODE_SENTINEL')).toBeNull();
+});
+
+it('선택 주문에서 검색 결과로 돌아갈 때 선택 행에 초점을 주고 검색어를 유지한다', async () => {
+  const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+  const scrollIntoView = jest.fn();
+  HTMLElement.prototype.scrollIntoView = scrollIntoView;
+
+  try {
+    showManagementWithSelectedOrder();
+
+    const searchInput = screen.getByRole('textbox', { name: '검색어' });
+    fireEvent.change(searchInput, { target: { value: '1001' } });
+    fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+    const results = await screen.findByRole('region', { name: '검색 결과' });
+    const selected = await within(results).findByRole('link', {
+      current: true,
+    });
+    const returnButton = await screen.findByRole('button', {
+      name: '검색 결과로 이동',
+    });
+
+    returnButton.focus();
+    fireEvent.click(returnButton);
+
+    expect(document.activeElement).toBe(selected);
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: 'start',
+      behavior: 'smooth',
+    });
+    expect((searchInput as HTMLInputElement).value).toBe('1001');
+    expect(mockSearchSalesOrders).toHaveBeenCalledTimes(1);
+  } finally {
+    HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+  }
+});
+
+it('검색 결과가 아직 없으면 검색 영역에 초점을 돌린다', async () => {
+  const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = jest.fn();
+
+  try {
+    showManagementWithSelectedOrder();
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: '검색 결과로 이동' })
+    );
+
+    expect(document.activeElement).toBe(
+      screen.getByRole('region', { name: '주문 찾기' })
+    );
+    expect(mockSearchSalesOrders).not.toHaveBeenCalled();
+  } finally {
+    HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+  }
+});
+
+it('선택 행이 다른 페이지에 있어도 검색 결과와 현재 쪽을 유지한다', async () => {
+  mockGetSalesOrders.mockResolvedValue({
+    data: [
+      {
+        id: 'so-2',
+        displayOrderNo: '1002',
+        channelOrderId: 'order_456',
+        salesChannel: 'medusa',
+        orderDate: '2026-11-27T03:00:00.000Z',
+        status: 'confirmed',
+        lines: [],
+        shippingAddress: {},
+      },
+    ],
+    total: 21,
+    page: 1,
+    limit: 20,
+    totalPages: 2,
+  });
+
+  const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = jest.fn();
+
+  try {
+    showManagementWithSelectedOrder();
+
+    const searchInput = screen.getByRole('textbox', { name: '검색어' });
+    fireEvent.change(searchInput, { target: { value: '1001' } });
+    fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+    await screen.findByText('검색 결과 21건');
+
+    fireEvent.click(screen.getByRole('button', { name: '다음' }));
+    await waitFor(() => {
+      expect(mockSearchSalesOrders).toHaveBeenCalledWith(
+        expect.objectContaining({ offset: 20 })
+      );
+    });
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: '검색 결과로 이동' })
+    );
+
+    const results = screen.getByRole('region', { name: '검색 결과' });
+    expect(document.activeElement).toBe(results);
+    expect(screen.getByText('2쪽')).toBeTruthy();
+    expect((searchInput as HTMLInputElement).value).toBe('1001');
+    expect(screen.getByRole('heading', { name: '선택 주문' })).toBeTruthy();
+    expect(mockSearchSalesOrders).toHaveBeenCalledTimes(2);
+  } finally {
+    HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+  }
 });
 
 it('다른 주문을 열면 읽기 전용 연락 기록과 메모가 그 주문 것으로 바뀐다', async () => {

@@ -424,6 +424,39 @@ async function capture(browser, width) {
       page.getByRole('button', { name: '찾기' }).click(),
     ]);
 
+    const returnButton = page.getByRole('button', {
+      name: '검색 결과로 이동',
+    });
+    await returnButton.focus();
+    await page.keyboard.press('Enter');
+    const resultReturnFocused = await page.evaluate(
+      () =>
+        document.activeElement?.matches(
+          '#cs-order-search-results a[aria-current="true"]'
+        ) === true
+    );
+    const resultReturnVisible = await page
+      .waitForFunction(() => {
+        const selected = document.querySelector(
+          '#cs-order-search-results a[aria-current="true"]'
+        );
+        const rect = selected?.getBoundingClientRect();
+        return rect && rect.top < innerHeight && rect.bottom > 0;
+      })
+      .then(
+        () => true,
+        () => false
+      );
+    const searchStatePreserved = await page.evaluate(
+      () =>
+        document.querySelector('input[name="keyword"]')?.value ===
+          'MOCK-1001' &&
+        document.querySelector('input[name="secondaryKeyword"]')?.value ===
+          '모의 상품' &&
+        document.querySelector('input[name="secondaryEnabled"]')?.checked ===
+          true
+    );
+
     const metrics = await page.evaluate((sentinel) => {
       const search = document.querySelector('[aria-label="주문 검색과 결과"]');
       const row = document.getElementById('cs-selected-order-line');
@@ -483,6 +516,9 @@ async function capture(browser, width) {
       granted,
       focusedRow,
       contactJumpFocused,
+      resultReturnFocused,
+      resultReturnVisible,
+      searchStatePreserved,
       ...metrics,
       unexpected,
       knownShellWarnings: shellWarnings.length,
@@ -506,6 +542,9 @@ async function capture(browser, width) {
     if (
       !focusedRow ||
       !contactJumpFocused ||
+      !resultReturnFocused ||
+      !resultReturnVisible ||
+      !searchStatePreserved ||
       metrics.overflow ||
       metrics.searchWidth === null ||
       !metrics.selectedRowPresent ||

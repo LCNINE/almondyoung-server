@@ -25,6 +25,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { Button } from '@/components/ui/button';
 import {
   SALES_CHANNEL_SITE_OPTIONS,
   siteLabel,
@@ -286,7 +287,9 @@ export function CsOrderSearch({
 
   return (
     <section
-      className="rounded-md border border-gray-200 bg-white p-4"
+      id={management ? 'cs-order-search' : undefined}
+      tabIndex={management ? -1 : undefined}
+      className="scroll-mt-20 rounded-md border border-gray-200 bg-white p-4"
       aria-label="주문 찾기"
     >
       <h2 className="mb-3 text-sm font-semibold text-gray-700">주문 찾기</h2>
@@ -654,7 +657,13 @@ export function CsOrderSearch({
         </div>
       )}
       {results.data && !results.isError && (
-        <div className="mt-3 space-y-2 text-sm">
+        <div
+          id={management ? 'cs-order-search-results' : undefined}
+          role={management ? 'region' : undefined}
+          aria-label={management ? '검색 결과' : undefined}
+          tabIndex={management ? -1 : undefined}
+          className="mt-3 scroll-mt-20 space-y-2 text-sm"
+        >
           {results.data.data.length === 0 && (
             <p className="text-gray-500">맞는 주문이 없어요.</p>
           )}
@@ -1163,18 +1172,50 @@ export default function CsOrderLookup({
             {customerOrderNo}
           </span>
           {management && (
-            <button
-              type="button"
-              className="shrink-0 rounded-md border border-gray-300 px-2 py-1 text-sm text-gray-700 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 xl:hidden"
-              onClick={() => {
-                const contact = document.getElementById('cs-contact');
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const results = document.getElementById(
+                    'cs-order-search-results'
+                  );
+                  const selectedResult = results?.querySelector<HTMLElement>(
+                    'a[aria-current="true"]'
+                  );
+                  const target =
+                    selectedResult ??
+                    results ??
+                    document.getElementById('cs-order-search');
 
-                contact?.focus({ preventScroll: true });
-                contact?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-              }}
-            >
-              상담 기록으로 이동
-            </button>
+                  target?.focus({ preventScroll: true });
+                  target?.scrollIntoView({
+                    block: 'start',
+                    behavior: 'smooth',
+                  });
+                }}
+              >
+                검색 결과로 이동
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="xl:hidden"
+                onClick={() => {
+                  const contact = document.getElementById('cs-contact');
+
+                  contact?.focus({ preventScroll: true });
+                  contact?.scrollIntoView({
+                    block: 'start',
+                    behavior: 'smooth',
+                  });
+                }}
+              >
+                상담 기록으로 이동
+              </Button>
+            </div>
           )}
         </div>
 
