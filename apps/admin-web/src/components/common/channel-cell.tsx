@@ -13,7 +13,7 @@ export const CHANNEL_SITE: Record<string, string> = {
   coupang: 'https://wing.coupang.com',
 };
 
-const CHANNEL_NAME: Record<string, string> = {
+export const CHANNEL_NAME: Record<string, string> = {
   medusa: '자사몰',
   naver: '아몬드영',
   coupang: '쿠팡',

@@ -30,20 +30,19 @@ import { boardTierMenu } from '@/features/order/allocation-tier/tier-menu-placem
 import { useChangeAllocationTier } from '@/lib/services/orders/mutations';
 import { useOperatorNames } from '@/features/order/fulfillments/detail/operation-operator';
 import { BOARD_CHANNELS, type BoardFilters } from '../board-url';
+import { boardOrderNo } from '../board-order-no';
 import type { CsDrafts, SetCsDraft } from '../cs/cs-drafts';
 import { emptyCsDraft } from '../cs/cs-drafts';
 import { ContactCell, CustomerCell, GoodsCell } from '../cs/cs-cells';
 import { CsDetail } from '../cs/cs-detail';
 import { cn } from '@/lib/utils/ui';
-import { ChannelCell } from '@/components/common/channel-cell';
+import { CHANNEL_NAME, ChannelCell } from '@/components/common/channel-cell';
 import { LIST_BUTTON, LIST_LINK } from '@/components/common/list-styles';
 import {
   BODY_CELL,
   HEAD_CELL,
   isRowClickIgnored,
 } from '@/components/common/merged-data-table';
-import { getSalesChannelLabel } from '@/lib/services/orders/transformers';
-import { readableOrderNo } from '@/lib/utils/order-no';
 
 
 function ToolbarSelect(props: {
@@ -243,7 +242,7 @@ export function StageOrders(props: {
               <option value="">모든 채널</option>
               {BOARD_CHANNELS.map((c) => (
                 <option key={c} value={c}>
-                  {getSalesChannelLabel(c)}
+                  {CHANNEL_NAME[c] ?? c}
                 </option>
               ))}
             </ToolbarSelect>
@@ -338,7 +337,7 @@ export function StageOrders(props: {
                         className={cn(LIST_LINK, '[overflow-wrap:anywhere]')}
                         onClick={() => toggle(r)}
                       >
-                        {expanded ? '▾' : '▸'} {readableOrderNo(r.orderNo)}
+                        {expanded ? '▾' : '▸'} {boardOrderNo(r)}
                       </button>
                     </td>
                     <td className={TD}>

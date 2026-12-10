@@ -36,7 +36,7 @@ export const BOARD_STAGES: { key: BoardStageKey; no: string; name: string }[] =
   [
     { key: 'collect', no: '0', name: '수집' },
     { key: 'accept', no: '1', name: '접수' },
-    { key: 'fo', no: '2', name: 'FO 생성' },
+    { key: 'fo', no: '2', name: '출고주문 생성' },
     { key: 'reserve', no: '3', name: '예약' },
     { key: 'plan', no: '4', name: '계획' },
     { key: 'waybill', no: '5', name: '송장' },
@@ -373,7 +373,7 @@ export function gaveUpBadge(
 /** 메인·통계·주문내역의 «출고 불가» 카드가 가는 곳 — 카드 숫자와 보드 예약 칸이 같은 집합이다. */
 export const STALL_BOARD_RESERVE_HREF = '/order/stall-board?stage=reserve';
 
-/** `?stage=` 로 들어온 값을 시작 단계로. 보드에 없는 값이면 기본(FO 생성). */
+/** `?stage=` 로 들어온 값을 시작 단계로. 보드에 없는 값이면 기본(출고주문 생성). */
 export function initialBoardStage(param: string | null): BoardStageKey {
   const hit = BOARD_STAGES.find((s) => s.key === param);
   return hit ? hit.key : 'fo';

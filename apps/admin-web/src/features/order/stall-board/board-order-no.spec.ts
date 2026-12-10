@@ -1,0 +1,49 @@
+import { formatCustomerOrderNo } from '@/features/order/history/utils/customer-order-no';
+import { boardOrderNo } from './board-order-no';
+
+describe('boardOrderNo', () => {
+  it('자사몰 주문은 주문내역과 같이 날짜-번호로 보인다', () => {
+    const orderedAt = '2026-09-10T01:00:00.000Z';
+
+    expect(
+      boardOrderNo({ orderNo: '3900', channelOrderId: 'order_01J8', orderedAt })
+    ).toBe(formatCustomerOrderNo('3900', orderedAt, 'order_01J8'));
+    expect(
+      boardOrderNo({ orderNo: '3900', channelOrderId: 'order_01J8', orderedAt })
+    ).toBe('20260910-3900');
+  });
+
+  it('한국 날짜 기준으로 넘어간다', () => {
+    expect(
+      boardOrderNo({
+        orderNo: '3900',
+        channelOrderId: 'order_01J8',
+        orderedAt: '2026-09-09T15:30:00.000Z',
+      })
+    ).toBe('20260910-3900');
+  });
+
+  it('외부채널은 채널 주문번호를 그대로 쓴다', () => {
+    expect(
+      boardOrderNo({
+        orderNo: '2026091012345',
+        channelOrderId: '2026091012345',
+        orderedAt: '2026-09-10T01:00:00.000Z',
+      })
+    ).toBe(
+      formatCustomerOrderNo(null, '2026-09-10T01:00:00.000Z', '2026091012345')
+    );
+  });
+
+  it('판매처 주문은 판매처 주문번호만 보인다', () => {
+    const channelOrderId = '0f8fad5b-d9cb-469f-a165-70867728950e:B2B-1';
+
+    expect(
+      boardOrderNo({
+        orderNo: 'B2B-1',
+        channelOrderId,
+        orderedAt: '2026-12-01T01:00:00.000Z',
+      })
+    ).toBe('B2B-1');
+  });
+});

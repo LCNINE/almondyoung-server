@@ -41,7 +41,7 @@ import { CopyText, copyToClipboard } from './copy-text';
 import type { CsDraft, SetCsDraft } from './cs-drafts';
 import { customerNotice } from './customer-notice';
 import { MemoEditor } from './memo-editor';
-import { readableOrderNo } from '@/lib/utils/order-no';
+import { boardOrderNo } from '../board-order-no';
 import { cn } from '@/lib/utils/ui';
 
 const won = (v: number | null | undefined) =>
@@ -254,7 +254,7 @@ function OtherOrders({ context }: { context: CsContext }) {
                       screen="/cs"
                       fallback={
                         <span title={o.orderNo}>
-                          {readableOrderNo(o.orderNo)}
+                          {boardOrderNo(o)}
                         </span>
                       }
                     >
@@ -263,7 +263,7 @@ function OtherOrders({ context }: { context: CsContext }) {
                         title={o.orderNo}
                         href={`/cs?orderId=${encodeURIComponent(o.salesOrderId)}&orderNo=${encodeURIComponent(o.orderNo)}`}
                       >
-                        {readableOrderNo(o.orderNo)}
+                        {boardOrderNo(o)}
                       </Link>
                     </CanOpen>
                   </td>
@@ -379,7 +379,7 @@ export function CsDetail(props: {
     >
       <div className="flex flex-wrap items-center gap-2">
         <strong className="text-[14px]" title={item.orderNo}>
-          {readableOrderNo(item.orderNo)}
+          {boardOrderNo(item)}
         </strong>
         <span className="rounded-[2px] border border-[#dbdbdb] bg-[#f3f3f3] px-1.5 py-0.5 text-[12px]">
           {stateLabel(item.state)}
