@@ -78,6 +78,14 @@ describe('appendCashReceiptNumber', () => {
     expect(formData.get('cashReceiptNumber')).toBe('01012345678');
   });
 
+  it('건드리지 않았으면 필드를 싣지 않아 저장된 설정이 그대로다', () => {
+    const formData = new FormData();
+
+    appendCashReceiptNumber(formData, base, false);
+
+    expect(formData.has('cashReceiptNumber')).toBe(false);
+  });
+
   it('끄면 빈 문자열이 실려 저장된 번호를 지운다', () => {
     const formData = new FormData();
 
