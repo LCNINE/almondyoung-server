@@ -61,7 +61,7 @@ function RecentCsFeed() {
 
   return (
     <aside
-      className="rounded-md border border-gray-200 bg-white p-4 lg:col-start-2"
+      className="rounded-md border border-gray-200 bg-white p-4 xl:col-start-2 xl:row-start-2"
       aria-label="최근 CS 사례"
     >
       <div className="flex items-center justify-between gap-2">
@@ -149,10 +149,10 @@ export default function CSManagementClient() {
         </p>
       </header>
 
-      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(15rem,17rem)_minmax(0,1fr)] xl:grid-cols-[minmax(16rem,18rem)_minmax(0,1fr)]">
-        <aside
+      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(17rem,18rem)]">
+        <section
           aria-label="주문 검색과 결과"
-          className="min-w-0 lg:sticky lg:top-[4.5rem] lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto"
+          className="min-w-0 xl:col-span-2"
         >
           <Suspense
             fallback={
@@ -163,7 +163,7 @@ export default function CSManagementClient() {
           >
             <CsOrderSearch management resultPath={resultPath} />
           </Suspense>
-        </aside>
+        </section>
 
         <div className="min-w-0">
           <Suspense
