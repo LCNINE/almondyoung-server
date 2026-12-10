@@ -22,3 +22,10 @@ export function addonEditState(input: AddonEditInput): AddonEditState {
     canReorder: ready && !input.saving,
   };
 }
+
+export function resolveAddonVersionId(
+  versionId: string | null,
+  activeVersionId: string | null | undefined
+): string | null {
+  return versionId ?? activeVersionId ?? null;
+}

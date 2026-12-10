@@ -1,4 +1,4 @@
-import { addonEditState } from './addons-model';
+import { addonEditState, resolveAddonVersionId } from './addons-model';
 
 const base = {
   canEdit: true,
@@ -54,5 +54,20 @@ describe('addonEditState', () => {
     const state = addonEditState({ ...base, canEdit: false });
 
     expect(state.canAdd || state.canSave || state.canReorder).toBe(false);
+  });
+});
+
+describe('resolveAddonVersionId', () => {
+  it('keeps the version from the url', () => {
+    expect(resolveAddonVersionId('v-draft', 'v-active')).toBe('v-draft');
+  });
+
+  it('falls back to the active version when opened without one', () => {
+    expect(resolveAddonVersionId(null, 'v-active')).toBe('v-active');
+  });
+
+  it('resolves nothing while the active version is unknown', () => {
+    expect(resolveAddonVersionId(null, undefined)).toBeNull();
+    expect(resolveAddonVersionId(null, null)).toBeNull();
   });
 });

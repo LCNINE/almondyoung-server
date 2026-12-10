@@ -30,11 +30,11 @@ import { Spinner } from '@/components/ui/spinner';
 import { ProductPicker } from '@/features/order/input/add-window/product-picker';
 import type { AddItemPick } from '@/features/order/input/add-window/items';
 import { useSaveVersionAddons } from '@/lib/services/products/mutations';
-import { useVersionAddons } from '@/lib/services/products/queries';
+import { useActiveVersion, useVersionAddons } from '@/lib/services/products/queries';
 import { useProductDetailSuspense } from '@/lib/services/products/use-product-detail';
 import type { ProductAddonView } from '@/lib/types/dto/products';
 import { canEditProductOptions } from '../options/product-options-model';
-import { addonEditState } from './addons-model';
+import { addonEditState, resolveAddonVersionId } from './addons-model';
 
 type Props = { masterId: string; versionId: string | null };
 
@@ -366,7 +366,10 @@ function ProductDetailAddonsContent({
 }
 
 export function ProductDetailAddons({ masterId, versionId }: Props) {
-  if (!versionId) return null;
+  const active = useActiveVersion(masterId, !versionId);
+  const resolvedVersionId = resolveAddonVersionId(versionId, active.data?.id);
+
+  if (!resolvedVersionId) return null;
 
   return (
     <Container>
@@ -382,9 +385,9 @@ export function ProductDetailAddons({ masterId, versionId }: Props) {
           }
         >
           <ProductDetailAddonsContent
-            key={`${masterId}:${versionId}`}
+            key={`${masterId}:${resolvedVersionId}`}
             masterId={masterId}
-            versionId={versionId}
+            versionId={resolvedVersionId}
           />
         </Suspense>
       </CardErrorBoundary>
