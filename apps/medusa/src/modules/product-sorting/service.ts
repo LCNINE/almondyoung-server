@@ -115,6 +115,8 @@ class ProductSortingModuleService extends MedusaService({ ProductSortIndex }) {
       base.whereIn('psi.product_id', productIds);
     }
 
+    base.whereRaw("(p.metadata->>'isAddonOnly') IS DISTINCT FROM 'true'");
+
     if (excludeMembersOnly) {
       base.whereRaw("(p.metadata->>'isVisibleToMembersOnly') IS DISTINCT FROM 'true'");
     }

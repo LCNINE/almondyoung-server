@@ -24,6 +24,7 @@ export const membershipPriceVisibilityMiddleware = async (
   next: MedusaNextFunction,
 ) => {
   const { isMember } = await resolveMemberState(req);
+  const keepAddonOnly = Boolean(req.query?.id) || Boolean(req.query?.handle);
 
   const originalJson = res.json.bind(res);
   res.json = (body: unknown) => {
@@ -37,7 +38,7 @@ export const membershipPriceVisibilityMiddleware = async (
       return originalJson({ type: 'not_found', message: 'Product not found' });
     }
 
-    return originalJson(transformStoreProductsPayload(body, isMember));
+    return originalJson(transformStoreProductsPayload(body, isMember, { keepAddonOnly }));
   };
 
   next();

@@ -1,5 +1,6 @@
 import type { ReturnRequestOutcome } from "@/lib/api/medusa/return-outcome"
 import type { ReturnRequestInput, ReturnableLine } from "@/lib/types/ui/returns"
+import { addonIdsOf } from "@/lib/utils/addon-lines"
 import { CUSTOMER_RETURN_REASONS } from "./return-reasons"
 
 /** 한 폼이 반품과 교환을 함께 그린다(N10). */
@@ -16,6 +17,7 @@ export type ReturnFormLine = {
   /** 같은 품목으로 교환할 수 있는가(인쇄 줄은 false) — 교환 모드에서만 막는다. */
   exchangeable: boolean
   blocked: "none" | "nothing_left" | "not_exchangeable" | "window_closed"
+  metadata: Record<string, unknown> | null
 }
 
 /**
@@ -23,7 +25,14 @@ export type ReturnFormLine = {
  * 교환 모드는 그 사이에 not_exchangeable 을 둔다 — 순서 nothing_left → not_exchangeable → window_closed.
  */
 export function buildReturnFormLines(
-  items: Array<{ id: string; title: string; variantTitle: string | null; thumbnail: string | null; quantity: number }>,
+  items: Array<{
+    id: string
+    title: string
+    variantTitle: string | null
+    thumbnail: string | null
+    quantity: number
+    metadata?: Record<string, unknown> | null
+  }>,
   returnable: ReturnableLine[],
   now: Date,
   mode: ReturnFormMode,
@@ -48,6 +57,7 @@ export function buildReturnFormLines(
       windowEndsAt,
       exchangeable,
       blocked,
+      metadata: item.metadata ?? null,
     }
   })
 }
@@ -59,13 +69,18 @@ export function initialSelection(lines: ReturnFormLine[], preselectItemId: strin
   return line && line.blocked === "none" ? { [line.itemId]: 1 } : {}
 }
 
-export function toggleLine(sel: ReturnSelection, line: ReturnFormLine): ReturnSelection {
+export function toggleLine(sel: ReturnSelection, line: ReturnFormLine, lines: ReturnFormLine[] = []): ReturnSelection {
   if (line.blocked !== "none") return sel
   if (line.itemId in sel) {
     const { [line.itemId]: _removed, ...rest } = sel
     return rest
   }
-  return { ...sel, [line.itemId]: 1 }
+
+  const groupable = lines.map((l) => ({ id: l.itemId, metadata: l.metadata }))
+  const addonIds = new Set(addonIdsOf(groupable, line.itemId))
+  const addons = lines.filter((l) => addonIds.has(l.itemId) && l.blocked === "none" && !(l.itemId in sel))
+
+  return { ...sel, [line.itemId]: 1, ...Object.fromEntries(addons.map((l) => [l.itemId, 1])) }
 }
 
 /** 수량을 1~returnable 로 자른다. 막힌 줄은 그대로. */

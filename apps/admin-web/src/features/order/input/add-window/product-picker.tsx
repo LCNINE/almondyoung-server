@@ -202,6 +202,7 @@ export function ProductPicker({
               onChoose={(o) =>
                 choose({
                   variantId: o.variantId,
+                  masterId: m.masterId,
                   name: m.name,
                   optionText: o.name,
                   price: o.price,

@@ -158,11 +158,17 @@ const mapStoreOrderToOrderItem = (
 ): OrderItem => {
   const orderDate = new Date(order.created_at)
   const formatDate = `${orderDate.getMonth() + 1}월 ${orderDate.getDate()}일`
-  const firstItem = order.items?.[0]
+  const orderReturns = ctx.returnsMap[order.id] ?? []
+  const items = mapOrderSummaryItems(
+    order,
+    orderReturns,
+    ctx.tList,
+    ctx.reviewHrefs
+  )
+
   const lineItemCount = order.items?.length ?? 0
   const representativeName =
-    firstItem?.title ||
-    firstItem?.variant?.product?.title ||
+    (items.find((item) => !item.addonOf) ?? items[0])?.title ??
     ctx.tList("defaultProductName")
   const productName =
     lineItemCount > 1
@@ -173,14 +179,6 @@ const mapStoreOrderToOrderItem = (
   const orderTotal = typeof order.total === "number" ? order.total : 0
   const pointsUsed = getOrderPointsUsed(order.metadata)
   const displayPrice = orderTotal - pointsUsed
-
-  const orderReturns = ctx.returnsMap[order.id] ?? []
-  const items = mapOrderSummaryItems(
-    order,
-    orderReturns,
-    ctx.tList,
-    ctx.reviewHrefs
-  )
 
   const completedReturnStatus = getCompletedOrderReturnStatus(
     order.items,
@@ -476,7 +474,7 @@ export function OrderList({
                       : undefined
                   }
                 >
-                  {(actions) => (
+                  {(actions, statusMenu) => (
                     <OrderSummaryCard
                       orderId={order.orderId}
                       orderDate={order.orderDate}
@@ -486,6 +484,7 @@ export function OrderList({
                       items={order.items}
                       totalPrice={order.price}
                       originalPrice={order.originalPrice}
+                      statusMenu={statusMenu}
                     >
                       {actions}
                     </OrderSummaryCard>

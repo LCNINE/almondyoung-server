@@ -39,6 +39,10 @@ export interface OrderItem {
   almondDesignId?: string;
   /** 고객이 직접 올린 인쇄 파일 id(file-service). 장바구니 라인 metadata.print_file_id 에서 온다. */
   printFileId?: string;
+  /** 선택 옵션 묶음의 주 상품 줄 키. 장바구니 라인 metadata.addon_group 에서 온다. */
+  addonGroupKey?: string;
+  /** 선택 옵션 줄이 딸린 묶음 키. 장바구니 라인 metadata.addon_of 에서 온다. */
+  addonOfKey?: string;
 }
 
 export interface ShippingAddress {
@@ -347,6 +351,8 @@ const OrderItemSchema = z.object({
   requiresShipping: z.boolean().optional(),
   almondDesignId: z.string().uuid().optional(),
   printFileId: z.string().uuid().optional(),
+  addonGroupKey: z.string().uuid().optional(),
+  addonOfKey: z.string().uuid().optional(),
 });
 
 const ShippingAddressSchema = z.object({

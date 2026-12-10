@@ -34,7 +34,10 @@ import {
   type ImageBearingProductKey,
   type PrefilledImages,
 } from './bulk-session.structure';
-import { flattenBundle } from './bulk-session.fields';
+import { ADDONS_FIELD, flattenBundle } from './bulk-session.fields';
+import { addonFormatErrors, addonRowError, addonRowNumbersOf, readAddonRows } from './bulk-addons';
+import { lockProductAddonLinks, ProductAddonInvalidError } from '../../../core/addons/product-addon.manager';
+import { BulkAddonRefReader } from './bulk-addon-ref.reader';
 import { computeChanges, detectConflicts } from './bulk-session.diff';
 import { toConflictDecisionMap } from './bulk-session.reader';
 import { BulkDraftApplier } from './bulk-draft.applier';
@@ -146,8 +149,24 @@ function toBaseSnapshot(base: ExportBase): unknown {
 /** 합성 아이템·형식 불일치 행이 쓰는 최소 `input`. `isBulkItemInput` 을 만족해야 되읽기가 죽지 않는다. */
 function emptyInput(errors: RowError[]): BulkItemInput {
   return {
-    bundle: { product: {}, options: [], variants: [], categories: [], constraint: null, quantityDiscounts: [] },
-    present: { products: [], options: [], variants: [], categories: [], constraints: [], quantityDiscounts: [] },
+    bundle: {
+      product: {},
+      options: [],
+      variants: [],
+      categories: [],
+      constraint: null,
+      quantityDiscounts: [],
+      addons: [],
+    },
+    present: {
+      products: [],
+      options: [],
+      variants: [],
+      categories: [],
+      constraints: [],
+      quantityDiscounts: [],
+      addons: [],
+    },
     errors,
   };
 }
@@ -200,6 +219,7 @@ export class BulkSessionJobManager {
     // (설계 스펙 §2) 발행 레인이 "조합키 → variantId" 를 직접 풀어 정책 서비스에 넘긴다.
     private readonly combos: BulkSessionComboResolver,
     private readonly skuMapping: ProductSkuMappingService,
+    private readonly addonRefs: BulkAddonRefReader,
   ) {}
 
   private positiveInt(key: string, fallback: number): number {
@@ -380,6 +400,7 @@ export class BulkSessionJobManager {
       categories: [...parsed.present.categories],
       constraints: [...parsed.present.constraints],
       quantityDiscounts: [...(parsed.present.quantityDiscounts ?? [])],
+      addons: [...(parsed.present.addons ?? [])],
     };
 
     // row_key 는 (session_id, row_key) UNIQUE 이고 varchar(100) 이다. 상품키 누락·중복은
@@ -765,6 +786,31 @@ export class BulkSessionJobManager {
       }
     }
 
+    const addonRows = input.bundle.addons ?? [];
+    if (ADDONS_FIELD in fields && addonFormatErrors(addonRows).length === 0) {
+      const refs = await this.addonRefs.load(
+        item.sessionId,
+        addonRows.map((r) => r.linkedProduct ?? ''),
+      );
+      const read = readAddonRows(addonRows, { lookup: (ref) => refs.get(ref) });
+      if ('errors' in read) {
+        const toRowError = (message: string): RowError => ({
+          sheet: '선택옵션',
+          rowNumber: 0,
+          message: `${row.rowKey}: ${message}`,
+        });
+        errors.push(...read.errors.map(toRowError));
+      } else {
+        const links = 'links' in read ? read.links : [];
+        payload.addons = links.map((link) => ({
+          masterId: link.masterId,
+          variantId: link.variantId,
+          label: link.label,
+        }));
+        payload.addonRowNumbers = links.map((link) => link.rowNumber).filter((n): n is number => n !== null);
+      }
+    }
+
     await this.finishItem(item.id, payload, Object.keys(conflicts).length > 0 ? conflicts : null, errors);
   }
 
@@ -1000,6 +1046,8 @@ export class BulkSessionJobManager {
         let versionId: string;
 
         if (draftVersionId) {
+          // 게시는 추가 상품 연결 잠금을 상품 잠금보다 먼저 잡는다
+          await lockProductAddonLinks(trx);
           const initial = await this.versions.getVersionById(draftVersionId, trx);
           // draft의 bulkSessionId UPDATE보다 먼저 잠가 단건 공개와 master→version 순서를 맞춘다.
           await lockProductMasters(trx, [initial.masterId]);
@@ -1038,10 +1086,16 @@ export class BulkSessionJobManager {
               .set({ bulkSessionId: null, updatedAt: new Date() })
               .where(eq(productMasterVersions.id, draftVersionId));
 
-            await this.versions.publishVersion(draftVersionId, locked.uploadedBy, trx, {
-              origin: 'bulk_import',
-              importSessionId: sessionId,
-            });
+            await this.versions
+              .publishVersion(draftVersionId, locked.uploadedBy, trx, {
+                origin: 'bulk_import',
+                importSessionId: sessionId,
+              })
+              .catch((error: unknown) => {
+                if (!(error instanceof ProductAddonInvalidError)) throw error;
+
+                throw new BadRequestError(addonRowError(addonRowNumbersOf(input?.bundle.addons ?? []), error.message));
+              });
           }
         } else {
           // 버전 없는 행(정책만 바뀐 수정 행): 정책을 걸 대상 버전은 현재 active 다.

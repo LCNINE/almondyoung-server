@@ -193,3 +193,50 @@ describe("rejectMessageKey 모드", () => {
     expect(rejectMessageKey("window_closed", "exchange")).toBe("reject.windowClosed")
   })
 })
+
+describe("선택 옵션 묶음", () => {
+  const groupItems = [
+    { id: "m", title: "M", variantTitle: null, thumbnail: null, quantity: 1, metadata: { addon_group: "g1" } },
+    { id: "x", title: "X", variantTitle: null, thumbnail: null, quantity: 1, metadata: { addon_of: "g1" } },
+    { id: "y", title: "Y", variantTitle: null, thumbnail: null, quantity: 1, metadata: { addon_of: "g1" } },
+    { id: "z", title: "Z", variantTitle: null, thumbnail: null, quantity: 1, metadata: { addon_of: "g2" } },
+  ]
+  const groupReturnable = ["m", "x", "y", "z"].map((itemId) => ({
+    itemId,
+    returnableQuantity: 1,
+    windowEndsAt: "2026-11-05T00:00:00Z",
+    exchangeable: true,
+  }))
+  const groupLines = () => buildReturnFormLines(groupItems, groupReturnable, NOW, "return")
+  const lineOf = (id: string) => groupLines().find((l) => l.itemId === id)!
+
+  it("checking a main also checks its addons", () => {
+    expect(toggleLine({}, lineOf("m"), groupLines())).toEqual({ m: 1, x: 1, y: 1 })
+  })
+
+  it("unchecking an addon alone keeps the main checked", () => {
+    const sel = toggleLine({}, lineOf("m"), groupLines())
+
+    expect(toggleLine(sel, lineOf("x"), groupLines())).toEqual({ m: 1, y: 1 })
+  })
+
+  it("an addon can be returned alone", () => {
+    const sel = toggleLine({}, lineOf("x"), groupLines())
+
+    expect(sel).toEqual({ x: 1 })
+    expect(validateReturnForm(sel, "defective")).toBeNull()
+  })
+
+  it("본품을 체크할 때 이미 고른 선택 옵션 수량은 그대로, 막힌 선택 옵션은 고르지 않는다", () => {
+    const blockedY = buildReturnFormLines(groupItems, groupReturnable.filter((r) => r.itemId !== "y"), NOW, "return")
+    const main = blockedY.find((l) => l.itemId === "m")!
+
+    expect(toggleLine({ x: 1 }, main, blockedY)).toEqual({ x: 1, m: 1 })
+  })
+
+  it("본품을 풀어도 선택 옵션 체크는 그대로 둔다", () => {
+    const sel = toggleLine({}, lineOf("m"), groupLines())
+
+    expect(toggleLine(sel, lineOf("m"), groupLines())).toEqual({ x: 1, y: 1 })
+  })
+})

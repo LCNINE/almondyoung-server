@@ -23,6 +23,7 @@
     "deleteSelectedCount": "選択削除 ({count})",
     "deleteSelectedSuccess": "{count}件の商品を削除しました。",
     "deleteSelectedError": "削除に失敗しました。もう一度お試しください。",
+    "addonBadge": "追加オプション",
     "deleteAria": "削除",
     "noImage": "画像なし",
     "quantityUpdateFail": "数量の変更に失敗しました",

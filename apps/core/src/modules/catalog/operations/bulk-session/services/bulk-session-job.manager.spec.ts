@@ -28,6 +28,8 @@ import type { PrefillBundle } from './form-export.types';
 import { PRICING_SENTINEL } from './form-export.sheets';
 import { isBulkItemPayload, type BulkItemInput, type FlatFields } from './bulk-session.types';
 import { buildOptionAdd, type OptionPlan } from './bulk-draft.options';
+import type { AddonRefLookup } from './bulk-addons';
+import { ProductAddonInvalidError } from '../../../core/addons/product-addon.manager';
 
 /**
  * 기록되는 페이크 applier. 기본은 성공이고, 케이스가 `fail` 로 특정 행만 던지게 만든다.
@@ -229,6 +231,8 @@ interface HarnessOpts {
    * 아예 잠기지 않는다(두 호출을 뒤바꿔도 초록이 된다).
    */
   createdComboMap?: Map<string, string>;
+  addonRefMap?: Map<string, AddonRefLookup>;
+  publishVersionError?: Error;
 }
 
 function makeHarness(opts: HarnessOpts = {}) {
@@ -341,7 +345,7 @@ function makeHarness(opts: HarnessOpts = {}) {
   );
   const publishVersion = jest.fn(() => {
     ops.push({ kind: 'call', fn: 'publishVersion' });
-    return Promise.resolve();
+    return opts.publishVersionError ? Promise.reject(opts.publishVersionError) : Promise.resolve();
   });
   const versions = { getVersionById, getActiveVersion, publishVersion };
 
@@ -379,6 +383,7 @@ function makeHarness(opts: HarnessOpts = {}) {
     return Promise.resolve({});
   });
   const skuMapping = { updateVariantStockPolicy };
+  const addonRefs = { load: jest.fn().mockResolvedValue(opts.addonRefMap ?? new Map()) };
 
   // 생성자는 실제 DbService<PimSchema>/FormExportFileClient/FormExportSnapshotReader/
   // ProductCategoriesService/BulkDraftApplier/ProductVersionsService/ConfigService/
@@ -397,6 +402,7 @@ function makeHarness(opts: HarnessOpts = {}) {
     duplicateNames as never,
     combos as never,
     skuMapping as never,
+    addonRefs as never,
   );
   return {
     manager,
@@ -857,6 +863,79 @@ describe('BulkSessionJobManager.runValidateSlice', () => {
     expect(String(itemUpdate.values.errorMessage)).toContain('[상품 2행]');
     // 오류가 있어도 payload 는 반드시 쓴다.
     expect(itemUpdate.values.payload).not.toBeNull();
+  });
+
+  it('선택옵션 행을 연결로 풀어 payload 에 싣는다', async () => {
+    const { manager, updates } = makeHarness({
+      bulkItems: [
+        itemRow({
+          input: {
+            bundle: {
+              product: { name: '신규', basePrice: '1000' },
+              options: [],
+              variants: [],
+              categories: [],
+              constraint: null,
+              addons: [
+                { linkedProduct: 'RIBBON', combination: 'ov-red', label: '리본', sortOrder: '2', rowNumber: '4' },
+                { linkedProduct: 'BOX-1', combination: '', label: '', sortOrder: '1', rowNumber: '5' },
+              ],
+            },
+            present: {
+              ...EMPTY_PRESENT,
+              products: ['name', 'basePrice'],
+              addons: ['rowKey', 'linkedProduct', 'combination', 'label', 'sortOrder'],
+            },
+            errors: [],
+          },
+        }),
+      ],
+      addonRefMap: new Map<string, AddonRefLookup>([
+        ['RIBBON', { masterId: 'm-ribbon', variantIdByCombination: new Map([['ov-red', 'v-red']]) }],
+        ['BOX-1', { masterId: 'm-box', variantIdByCombination: new Map([['', 'v-box']]) }],
+      ]),
+    });
+
+    await manager.runValidateSlice(VALIDATING);
+
+    const itemUpdate = updates.find((u) => u.table === 'items')!;
+    expect(itemUpdate.values.status).toBe('pending');
+    expect(itemUpdate.values.payload).toMatchObject({
+      addons: [
+        { masterId: 'm-box', variantId: 'v-box', label: null },
+        { masterId: 'm-ribbon', variantId: 'v-red', label: '리본' },
+      ],
+      addonRowNumbers: [5, 4],
+    });
+  });
+
+  it('찾지 못한 연결상품은 선택옵션 행 번호와 함께 invalid 로 굳힌다', async () => {
+    const { manager, updates } = makeHarness({
+      bulkItems: [
+        itemRow({
+          input: {
+            bundle: {
+              product: { name: '신규', basePrice: '1000' },
+              options: [],
+              variants: [],
+              categories: [],
+              constraint: null,
+              addons: [{ linkedProduct: 'NOPE', combination: '', label: '', sortOrder: '', rowNumber: '7' }],
+            },
+            present: { ...EMPTY_PRESENT, products: ['name', 'basePrice'], addons: ['rowKey', 'linkedProduct'] },
+            errors: [],
+          },
+        }),
+      ],
+    });
+
+    await manager.runValidateSlice(VALIDATING);
+
+    const itemUpdate = updates.find((u) => u.table === 'items')!;
+    expect(itemUpdate.values.status).toBe('invalid');
+    expect(String(itemUpdate.values.errorMessage)).toContain(
+      '[선택옵션] P-000001: 7행: 연결상품을 찾을 수 없습니다: NOPE',
+    );
   });
 
   it('접합 단계 오류가 이미 있으면 그대로 invalid 로 굳힌다', async () => {
@@ -1601,6 +1680,22 @@ describe('BulkSessionJobManager.runPublishSlice', () => {
     expect(draftWrite).toBeGreaterThan(masterLock);
   });
 
+  it('추가 상품 연결 잠금을 상품 잠금보다 먼저 잡는다', async () => {
+    const { manager, ops, trx } = makeHarness({ bulkItems: [publishItemRow({ draftVersionId: 'V-draft' })] });
+    let opsAtAddonLock = -1;
+    trx.execute.mockImplementation(() => {
+      opsAtAddonLock = ops.length;
+
+      return Promise.resolve([]);
+    });
+
+    await manager.runPublishSlice(PUBLISHING);
+
+    const masterLock = ops.findIndex((op) => op.kind === 'select' && op.table === 'masters' && op.forUpdate);
+    expect(opsAtAddonLock).toBeGreaterThan(0);
+    expect(masterLock).toBeGreaterThanOrEqual(opsAtAddonLock);
+  });
+
   // 관문 ①의 실효성: renewLease 는 취소를 못 보게, 잠근 세션 행은 취소를 보게 둔다 —
   // 정확히 draftOne 이 막던 그 창이다(스펙 §10.4).
   it('트랜잭션 안에서 취소가 관측되면 발행도 행 갱신도 하지 않는다', async () => {
@@ -1634,6 +1729,40 @@ describe('BulkSessionJobManager.runPublishSlice', () => {
     expect(itemUpdates).toHaveLength(1);
     expect(itemUpdates[0].values.publishStatus).toBe('failed');
     expect(String(itemUpdates[0].values.publishError)).toContain('기준이 변경되었습니다');
+  });
+
+  it('선택 옵션 검사로 발행이 막히면 그 상품의 선택옵션 행 번호를 붙여 실패시킨다', async () => {
+    const { manager, updates } = makeHarness({
+      bulkItems: [
+        publishItemRow({
+          draftVersionId: 'V-draft',
+          input: {
+            bundle: {
+              product: {},
+              options: [],
+              variants: [],
+              categories: [],
+              constraint: null,
+              addons: [
+                { linkedProduct: 'RIBBON', rowNumber: '3' },
+                { linkedProduct: 'BOX-1', rowNumber: '4' },
+              ],
+            },
+            present: EMPTY_PRESENT,
+            errors: [],
+          },
+        }),
+      ],
+      publishDraftVersion: { id: 'V-draft', masterId: 'master-1', parentVersionId: 'V-base', status: 'draft' },
+      publishActiveVersion: { id: 'V-base' },
+      publishVersionError: new ProductAddonInvalidError('선택 옵션이 있는 상품은 연결할 수 없습니다.'),
+    });
+
+    await manager.runPublishSlice(PUBLISHING);
+
+    const itemUpdates = updates.filter((u) => u.table === 'items');
+    expect(itemUpdates[0].values.publishStatus).toBe('failed');
+    expect(itemUpdates[0].values.publishError).toBe('[선택옵션 3, 4행] 선택 옵션이 있는 상품은 연결할 수 없습니다.');
   });
 
   // 관문 ③ 회귀 (code review Important): `getActiveVersion` 이 NotFound 로 던지는 것은

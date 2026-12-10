@@ -1,4 +1,6 @@
 import { listProducts } from "@/lib/api/medusa/products"
+import { readAddonLinks, resolveAddonChoices } from "@/lib/utils/addon-lines"
+import { isMembershipGroup } from "@/lib/utils/membership-group"
 import { Customer } from "@/lib/types/ui/medusa"
 import { HttpTypes } from "@medusajs/types"
 import type { AlmondTemplateSummary } from "@/lib/types/ui/almond-template"
@@ -27,12 +29,31 @@ export default async function ProductActionsWrapper({
     return null
   }
 
+  const links = readAddonLinks(product.metadata)
+  const addonProducts = links.length
+    ? await listProducts({
+        queryParams: {
+          handle: links.map((link) => link.masterId),
+          limit: links.length,
+        },
+        regionId: region.id,
+      })
+        .then(({ response }) => response.products)
+        .catch(() => [])
+    : []
+  const addonChoices = resolveAddonChoices(
+    links,
+    addonProducts,
+    isMembershipGroup(customer?.groups)
+  )
+
   return (
     <ProductActions
       product={product}
       region={region}
       customer={customer}
       templates={templates}
+      addonChoices={addonChoices}
     />
   )
 }

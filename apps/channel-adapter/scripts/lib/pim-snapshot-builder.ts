@@ -23,6 +23,8 @@ interface MasterRow {
   hide_membership_price_for_non_members: boolean;
   is_visible_to_members_only: boolean;
   is_membership_only: boolean;
+  addons?: Array<{ masterId: string; variantId: string; label: string | null; sortOrder: number }> | null;
+  is_addon_only?: boolean | null;
 }
 
 interface CategoryRow {
@@ -149,7 +151,9 @@ export class PimSnapshotBuilder {
         pmv.is_wholesale_only,
         pmv.hide_membership_price_for_non_members,
         pmv.is_visible_to_members_only,
-        pmv.is_membership_only
+        pmv.is_membership_only,
+        pmv.addons,
+        pmv.is_addon_only
       FROM product_masters pm
       INNER JOIN product_master_versions pmv ON pm.id = pmv.master_id
       WHERE pmv.status = 'active'
@@ -410,6 +414,8 @@ export class PimSnapshotBuilder {
         isMembershipOnly: master.hide_membership_price_for_non_members ?? master.is_membership_only,
         isVisibleToMembersOnly: master.is_visible_to_members_only ?? false,
         purchaseConstraint,
+        addons: [...(master.addons ?? [])].sort((a, b) => a.sortOrder - b.sortOrder),
+        isAddonOnly: master.is_addon_only ?? false,
         isGiftcard: false, // PIM schema doesn't have this field
         discountable: true, // PIM schema doesn't have this field
       };

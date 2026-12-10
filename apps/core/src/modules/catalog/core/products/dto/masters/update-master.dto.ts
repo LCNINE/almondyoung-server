@@ -184,6 +184,11 @@ export class UpdateProductMasterDto {
   @IsBoolean()
   isOverseas?: boolean;
 
+  @ApiProperty({ description: '추가 상품 전용 여부 (상품 목록·카테고리·검색에서만 숨긴다. 상세 페이지와 장바구니는 그대로 동작)', required: false })
+  @IsOptional()
+  @IsBoolean()
+  isAddonOnly?: boolean;
+
   @ApiProperty({
     description: '스토어프론트 «상품정보» 표에 표시할 값. null 이면 표를 통째로 비운다.',
     type: ProductInfoDto,

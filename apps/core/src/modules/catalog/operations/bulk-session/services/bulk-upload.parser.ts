@@ -2,6 +2,8 @@ import * as ExcelJS from 'exceljs';
 import { Logger } from '@nestjs/common';
 import { BadRequestError } from '@app/shared';
 import {
+  ADDON_COLUMNS,
+  ADDON_REQUIRED_KEYS,
   CATEGORY_COLUMNS,
   CONSTRAINT_COLUMNS,
   QUANTITY_DISCOUNT_COLUMNS,
@@ -30,6 +32,7 @@ export const MAX_UPLOAD_CATEGORY_ROWS = 5_000;
 export const MAX_UPLOAD_CONSTRAINT_ROWS = MAX_UPLOAD_PRODUCT_ROWS;
 /** 상품마다 기본 행 하나 + 옵션마다 예외 행 하나까지. */
 export const MAX_UPLOAD_QUANTITY_DISCOUNT_ROWS = MAX_UPLOAD_PRODUCT_ROWS + MAX_UPLOAD_VARIANT_ROWS;
+export const MAX_UPLOAD_ADDON_ROWS = 20_000;
 export const MAX_UPLOAD_IMAGE_ROWS = 10_000;
 
 export interface RawSheetRow {
@@ -49,6 +52,8 @@ export interface ParsedUpload {
     constraints: RawSheetRow[];
     /** 시트가 없던 옛 양식·옛 테스트 입력에는 없다. */
     quantityDiscounts?: RawSheetRow[];
+    /** 시트가 없던 옛 양식·옛 테스트 입력에는 없다. */
+    addons?: RawSheetRow[];
     images: RawSheetRow[];
   };
   present: PresentColumns;
@@ -196,6 +201,7 @@ export async function parseUploadWorkbook(buffer: Buffer): Promise<ParsedUpload>
     QUANTITY_DISCOUNT_COLUMNS,
     SHEET_NAMES.quantityDiscounts,
   );
+  const addons = readSheet(wb.getWorksheet(SHEET_NAMES.addons), ADDON_COLUMNS, SHEET_NAMES.addons);
   const images = readSheet(wb.getWorksheet(SHEET_NAMES.images), IMAGE_COLUMNS, SHEET_NAMES.images);
 
   // 수량할인 행은 표 전체가 한 값이라, 열 하나가 빠진 시트를 «그 칸만 비움»으로 읽으면 기간이나
@@ -213,11 +219,21 @@ export async function parseUploadWorkbook(buffer: Buffer): Promise<ParsedUpload>
     }
   }
 
+  if (wb.getWorksheet(SHEET_NAMES.addons)) {
+    const missingAddon = ADDON_COLUMNS.filter((c) => ADDON_REQUIRED_KEYS.includes(c.key) && !addons.present.has(c.key));
+    if (missingAddon.length > 0) {
+      throw new BadRequestError(
+        `"${SHEET_NAMES.addons}" 시트에 열이 빠졌습니다: ${missingAddon.map((c) => c.label).join(', ')}. 양식을 다시 받아 주세요.`,
+      );
+    }
+  }
+
   capped(options.rows, MAX_UPLOAD_OPTION_ROWS, SHEET_NAMES.options);
   capped(variants.rows, MAX_UPLOAD_VARIANT_ROWS, SHEET_NAMES.variants);
   capped(categories.rows, MAX_UPLOAD_CATEGORY_ROWS, SHEET_NAMES.categories);
   capped(constraints.rows, MAX_UPLOAD_CONSTRAINT_ROWS, SHEET_NAMES.constraints);
   capped(quantityDiscounts.rows, MAX_UPLOAD_QUANTITY_DISCOUNT_ROWS, SHEET_NAMES.quantityDiscounts);
+  capped(addons.rows, MAX_UPLOAD_ADDON_ROWS, SHEET_NAMES.addons);
   capped(images.rows, MAX_UPLOAD_IMAGE_ROWS, SHEET_NAMES.images);
 
   return {
@@ -232,6 +248,7 @@ export async function parseUploadWorkbook(buffer: Buffer): Promise<ParsedUpload>
       categories: categories.rows,
       constraints: constraints.rows,
       quantityDiscounts: quantityDiscounts.rows,
+      addons: addons.rows,
       images: images.rows,
     },
     present: {
@@ -241,6 +258,7 @@ export async function parseUploadWorkbook(buffer: Buffer): Promise<ParsedUpload>
       categories: categories.present,
       constraints: constraints.present,
       quantityDiscounts: quantityDiscounts.present,
+      addons: addons.present,
     },
   };
 }

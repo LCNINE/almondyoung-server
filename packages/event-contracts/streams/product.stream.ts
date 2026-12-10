@@ -211,6 +211,15 @@ export interface ProductSnapshot {
   purchaseConstraint?: ProductPurchaseConstraintSnapshot;
   /** 수량 할인 적용 기간(UTC ISO). 상시면 둘 다 null, 구간표가 없거나 꺼져 있으면 null. */
   quantityDiscount?: ProductQuantityDiscountSnapshot | null;
+  addons?: ProductAddonSnapshot[];
+  isAddonOnly?: boolean;
+}
+
+export interface ProductAddonSnapshot {
+  masterId: string;
+  variantId: string;
+  label: string | null;
+  sortOrder: number;
 }
 
 export interface ProductQuantityDiscountSnapshot {
@@ -436,6 +445,17 @@ const ProductSnapshotSchema = z.object({
     })
     .nullable()
     .optional(),
+  addons: z
+    .array(
+      z.object({
+        masterId: z.string().min(1),
+        variantId: z.string().min(1),
+        label: z.string().nullable(),
+        sortOrder: z.number().int(),
+      }),
+    )
+    .optional(),
+  isAddonOnly: z.boolean().optional(),
 });
 
 const ProductMasterActiveVersionChangedSchema = z.object({

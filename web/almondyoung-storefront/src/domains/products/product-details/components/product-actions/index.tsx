@@ -61,6 +61,8 @@ import { pickPaper } from "../paper-preview/paper-store"
 import { AlmondDesignNotice } from "./almond-design-notice"
 import { variantForAlmondSize } from "./almond-size-variant"
 import SelectedItemRow from "./selected-item-row"
+import AddonSelect from "./addon-select"
+import { buildCartLines, type AddonChoice } from "@/lib/utils/addon-lines"
 import { SelectedItem } from "./types"
 import { RestockNotice, hasStockNotice } from "./restock-notice"
 import { isWelcomeMembershipProduct } from "@/lib/utils/welcome-membership"
@@ -83,6 +85,7 @@ type ProductActionsProps = {
   region: HttpTypes.StoreRegion
   disabled?: boolean
   templates: AlmondTemplateSummary[] | null
+  addonChoices?: AddonChoice[]
 }
 
 const optionsAsKeymap = (
@@ -114,6 +117,7 @@ export default function ProductActions({
   disabled,
   customer,
   templates,
+  addonChoices = [],
 }: ProductActionsProps) {
   const t = useTranslations("productDetail.options")
   const tPrint = useTranslations("productDetail.printFile")
@@ -178,6 +182,7 @@ export default function ProductActions({
 
   const [options, setOptions] = useState<Record<string, string | undefined>>({})
   const [selectedItems, setSelectedItems] = useState<SelectedItem[]>([])
+  const [selectedAddons, setSelectedAddons] = useState<SelectedItem[]>([])
   const [priceChange, setPriceChange] = useState<{
     from: number
     to: number
@@ -290,16 +295,16 @@ export default function ProductActions({
 
   // 재고 상한 안내. 옵션이 여러 개면 어느 옵션인지 같이 알려준다.
   const stockLimitMessage = useCallback(
-    (label: string, max: number) => {
+    (label: string, max: number, named = !isSimple) => {
       // 재고가 0이면 "0개 이하로 담아주세요" 가 되어버리므로 품절 문구를 쓴다.
       if (max <= 0) {
-        return isSimple
-          ? t("soldOutToast")
-          : t("soldOutToastNamed", { option: label })
+        return named
+          ? t("soldOutToastNamed", { option: label })
+          : t("soldOutToast")
       }
-      return isSimple
-        ? t("stockLimitToast", { max })
-        : t("stockLimitToastNamed", { option: label, max })
+      return named
+        ? t("stockLimitToastNamed", { option: label, max })
+        : t("stockLimitToast", { max })
     },
     [isSimple, t]
   )
@@ -364,6 +369,70 @@ export default function ProductActions({
     [stockLimitMessage]
   )
 
+  const toggleAddon = useCallback((choice: AddonChoice, checked: boolean) => {
+    if (!checked) {
+      setSelectedAddons((prev) =>
+        prev.filter((item) => item.variantId !== choice.variantId)
+      )
+
+      return
+    }
+
+    const price = getPricesForVariant(choice.variant)
+    if (!price || choice.soldOut) return
+
+    setSelectedAddons((prev) =>
+      prev.some((item) => item.variantId === choice.variantId)
+        ? prev
+        : [
+            ...prev,
+            {
+              variantId: choice.variantId,
+              quantity: 1,
+              variant: choice.variant,
+              price,
+              label: choice.label,
+            },
+          ]
+    )
+  }, [])
+
+  const removeAddon = useCallback((variantId: string) => {
+    setSelectedAddons((prev) =>
+      prev.filter((item) => item.variantId !== variantId)
+    )
+  }, [])
+
+  const setAddonQuantity = useCallback(
+    (variantId: string, quantity: number) => {
+      setSelectedAddons((prev) =>
+        prev.map((item) => {
+          if (item.variantId !== variantId) return item
+
+          const max = getAvailableQuantity(item.variant)
+          if (max !== null && quantity > max) {
+            toast.error(stockLimitMessage(item.label, max, true))
+
+            return { ...item, quantity: Math.max(1, max) }
+          }
+
+          return { ...item, quantity: Math.max(1, quantity) }
+        })
+      )
+    },
+    [stockLimitMessage]
+  )
+
+  const updateAddonQuantity = useCallback(
+    (variantId: string, delta: number) => {
+      const item = selectedAddons.find((i) => i.variantId === variantId)
+      if (!item) return
+
+      setAddonQuantity(variantId, item.quantity + delta)
+    },
+    [selectedAddons, setAddonQuantity]
+  )
+
   // 수량 할인: 옵션별 수량으로 장바구니와 같은 개당 가격을 계산한다(표시가 = 결제가).
   const isMember = isMembershipGroup(customer?.groups)
   const pricingNow = useQuantityDiscountNow([product.metadata])
@@ -383,14 +452,19 @@ export default function ProductActions({
   const focusItem = selectedItems[selectedItems.length - 1]
 
   // 총 수량 & 총 가격
-  const totalQuantity = selectedItems.reduce(
+  const addonsTotal = selectedAddons.reduce(
+    (sum, item) => sum + item.price.calculated_price_number * item.quantity,
+    0
+  )
+  const totalQuantity = [...selectedItems, ...selectedAddons].reduce(
     (sum, item) => sum + item.quantity,
     0
   )
-  const totalPrice = selectedItems.reduce(
-    (sum, item) => sum + pricingOf(item).unitPrice * item.quantity,
-    0
-  )
+  const totalPrice =
+    selectedItems.reduce(
+      (sum, item) => sum + pricingOf(item).unitPrice * item.quantity,
+      0
+    ) + addonsTotal
   const templateVariant =
     selectedItems.length === 1 ? selectedItems[0].variant : undefined
   const printKind = templateProduct?.kind
@@ -538,13 +612,14 @@ export default function ProductActions({
   const stockError = (
     variant: HttpTypes.StoreProductVariant | undefined,
     label: string,
-    quantity: number
+    quantity: number,
+    named?: boolean
   ) => {
     const max = getAvailableQuantity(variant)
     switch (describeStockShortage({ available: max, quantity })) {
       case "sold-out":
       case "exceeds-stock":
-        return stockLimitMessage(label, max!)
+        return stockLimitMessage(label, max!, named)
       case "cart-sum":
         return t("stockConflictToast")
       default:
@@ -581,6 +656,17 @@ export default function ProductActions({
     }, 0)
   }
 
+  const cartLines = () =>
+    buildCartLines(
+      selectedItems.map(({ variantId, quantity }) => ({ variantId, quantity })),
+      selectedAddons.map(({ variantId, quantity }) => ({
+        variantId,
+        quantity,
+      })),
+      lineMetadata,
+      () => crypto.randomUUID()
+    )
+
   // 장바구니 담기
   const handleAddToCart = () => {
     if (selectedItems.length === 0 || almondSizeMismatch || needsPrintSource)
@@ -588,24 +674,32 @@ export default function ProductActions({
 
     setPriceChange(null)
 
+    const lines = cartLines()
+    const entries = [...selectedItems, ...selectedAddons]
+
     startTransition(async () => {
       try {
         let priceChanged = false
 
-        for (const item of selectedItems) {
+        for (let index = 0; index < lines.length; index++) {
+          const line = lines[index]
+          const item = entries[index]
+          const isAddon = index >= selectedItems.length
           const result = await addToCart({
-            variantId: item.variantId,
-            quantity: item.quantity,
+            variantId: line.variantId,
+            quantity: line.quantity,
             countryCode,
-            metadata: lineMetadata,
+            metadata: line.metadata,
           })
           // 세일이 방금 끝났으면 화면이 보여준 가격과 담긴 가격이 다르다. 조용히 넘기면
           // "4,491원인 줄 알고 담았는데 4,990원" 이 된다.
-          const pricing = pricingOf(item)
+          const pricing = isAddon ? null : pricingOf(item)
           const change = addedPriceChange({
-            shown: pricing.unitPrice,
+            shown: pricing?.unitPrice ?? item.price.calculated_price_number,
             added: result.unitPrice,
-            hasTiers: pricing.appliedPercent !== null || pricing.next !== null,
+            hasTiers:
+              !!pricing &&
+              (pricing.appliedPercent !== null || pricing.next !== null),
           })
           if (change) {
             priceChanged = true
@@ -616,7 +710,12 @@ export default function ProductActions({
             // 장바구니에 이미 담긴 수량과 합쳐 재고를 넘긴 경우다(또는 방금 재고가 줄었거나).
             toast.error(
               isInsufficientInventoryError(result.error)
-                ? stockError(item.variant, item.label, item.quantity)
+                ? stockError(
+                    item.variant,
+                    item.label,
+                    item.quantity,
+                    isAddon || undefined
+                  )
                 : result.error
             )
             return
@@ -657,22 +756,20 @@ export default function ProductActions({
 
         const result = await createBuyNowCart({
           countryCode,
-          items: selectedItems.map((item) => ({
-            variantId: item.variantId,
-            quantity: item.quantity,
-            metadata: lineMetadata,
-          })),
+          items: cartLines(),
         })
         if (result.error) {
           const offending = selectedItems[0]
           toast.error(
-            isInsufficientInventoryError(result.error)
-              ? stockError(
-                  offending?.variant,
-                  offending?.label ?? "",
-                  offending?.quantity ?? 1
-                )
-              : result.error
+            !isInsufficientInventoryError(result.error)
+              ? result.error
+              : selectedAddons.length > 0
+                ? t("stockShortToast")
+                : stockError(
+                    offending?.variant,
+                    offending?.label ?? "",
+                    offending?.quantity ?? 1
+                  )
           )
           return
         }
@@ -744,8 +841,15 @@ export default function ProductActions({
 
           {paperPreview}
 
+          <AddonSelect
+            choices={addonChoices}
+            selectedIds={selectedAddons.map((item) => item.variantId)}
+            onToggle={toggleAddon}
+            disabled={!!disabled || isPending}
+          />
+
           {/* 선택된 항목 리스트 */}
-          {selectedItems.length > 0 && (
+          {selectedItems.length + selectedAddons.length > 0 && (
             <>
               {!isSimple && <Separator />}
               <div className="flex flex-col gap-3 py-2">
@@ -778,12 +882,31 @@ export default function ProductActions({
                     }
                   />
                 ))}
+                {selectedAddons.map((item) => (
+                  <SelectedItemRow
+                    key={`addon-${item.variantId}`}
+                    item={item}
+                    product={product}
+                    size="md"
+                    addon
+                    onDecrement={() => updateAddonQuantity(item.variantId, -1)}
+                    onIncrement={() => updateAddonQuantity(item.variantId, 1)}
+                    onQuantityChange={(val) =>
+                      setAddonQuantity(item.variantId, val)
+                    }
+                    onInvalidBlur={() => {
+                      setAddonQuantity(item.variantId, 1)
+                      toast.info(t("minQtyOne"))
+                    }}
+                    onRemove={() => removeAddon(item.variantId)}
+                  />
+                ))}
               </div>
             </>
           )}
 
           {/* 구매수량 / 총 가격 */}
-          {selectedItems.length > 0 && (
+          {selectedItems.length + selectedAddons.length > 0 && (
             <>
               <Separator />
               <div className="flex items-center justify-between py-2">
@@ -900,6 +1023,11 @@ export default function ProductActions({
         selectedItems={selectedItems}
         updateQuantity={updateQuantity}
         removeItem={removeItem}
+        addonChoices={addonChoices}
+        selectedAddons={selectedAddons}
+        toggleAddon={toggleAddon}
+        updateAddonQuantity={updateAddonQuantity}
+        removeAddon={removeAddon}
         selectedValuesMap={selectedValuesMap}
         totalQuantity={totalQuantity}
         totalPrice={totalPrice}

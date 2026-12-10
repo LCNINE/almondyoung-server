@@ -142,8 +142,12 @@ export const productQueryKeys = {
 
   // 버전 관련
   masterVersions: (masterId: string) => ['master-versions', masterId] as const,
+  activeVersion: (masterId: string) =>
+    ['master-versions', masterId, 'active'] as const,
   versionDetail: (masterId: string, versionId: string) =>
     ['master-versions', masterId, 'detail', versionId] as const,
+  versionAddons: (masterId: string, versionId: string) =>
+    [...productQueryKeys.versionDetail(masterId, versionId), 'addons'] as const,
   versionDetailRaw: (masterId: string, versionId: string) =>
     [...productQueryKeys.versionDetail(masterId, versionId), 'raw'] as const,
 

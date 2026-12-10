@@ -94,6 +94,22 @@ describe('assembleUpload', () => {
     expect(rows[0].errors).toEqual([]);
   });
 
+  it('선택옵션 행은 상품마다 묶고 엑셀 행 번호를 함께 싣는다', () => {
+    const { rows } = assembleUpload(
+      parsed({
+        addons: [
+          { rowNumber: 4, cells: { rowKey: 'P-1', linkedProduct: 'RIBBON', combination: 'ov-red' } },
+          { rowNumber: 5, cells: { rowKey: 'P-1', linkedProduct: 'BOX-1' } },
+        ],
+      }),
+      new Set(['P-1']),
+    );
+    expect(rows[0].bundle.addons).toEqual([
+      { rowKey: 'P-1', linkedProduct: 'RIBBON', combination: 'ov-red', rowNumber: '4' },
+      { rowKey: 'P-1', linkedProduct: 'BOX-1', rowNumber: '5' },
+    ]);
+  });
+
   it('이미지 시트를 키 사전으로 만든다', () => {
     const p = parsed({ images: [{ rowNumber: 1, cells: { imageKey: 'IMG-1', sourceValue: 'a.jpg' } }] });
     expect(assembleUpload(p, new Set()).images.get('IMG-1')?.sourceValue).toBe('a.jpg');

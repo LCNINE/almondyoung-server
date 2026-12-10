@@ -16,6 +16,7 @@ export type AddItem = {
 export type AddItemPick = Pick<AddItem, 'variantId' | 'name' | 'optionText'> & {
   price: number | null;
   quantity?: number;
+  masterId?: string;
 };
 
 const digits = (value: string) => value.replace(/[^\d]/g, '');

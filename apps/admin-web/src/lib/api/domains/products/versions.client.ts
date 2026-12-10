@@ -7,6 +7,8 @@ import type {
   CreateDraftVersionDto,
   MyDraftsQuery,
   MyDraftsResponse,
+  ProductAddonView,
+  SaveProductAddonsDto,
 } from '../../../types/dto/products';
 import type {
   BulkUpdateProductVariantDto,
@@ -71,6 +73,19 @@ export const versionsClient = {
     versionId: string
   ): Promise<DeleteDraftVersionResultDto> =>
     (await client.delete(`${base(masterId)}/${versionId}`)).data,
+
+  getAddons: async (
+    masterId: string,
+    versionId: string
+  ): Promise<ProductAddonView[]> =>
+    (await client.get(`${base(masterId)}/${versionId}/addons`)).data,
+
+  saveAddons: async (
+    masterId: string,
+    versionId: string,
+    dto: SaveProductAddonsDto
+  ): Promise<ProductAddonView[]> =>
+    (await client.put(`${base(masterId)}/${versionId}/addons`, dto)).data,
 
   updateVariant: async (
     masterId: string,

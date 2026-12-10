@@ -45,6 +45,16 @@ export class CreateSalesOrderLineDto {
   @IsOptional()
   printFileId?: string;
 
+  @ApiProperty({ description: '선택 옵션 묶음의 주 상품 줄 키', required: false })
+  @IsUUID()
+  @IsOptional()
+  addonGroupKey?: string;
+
+  @ApiProperty({ description: '선택 옵션 줄이 딸린 묶음 키', required: false })
+  @IsUUID()
+  @IsOptional()
+  addonOfKey?: string;
+
   @ApiProperty({ description: '상품명', required: false })
   @IsString()
   @IsOptional()

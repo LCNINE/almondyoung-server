@@ -103,6 +103,8 @@ export function transformPimToMedusa(
     pimPurchaseConstraint: snapshot.purchaseConstraint ?? null,
     // 수량 할인 기간. 화면이 가격표 기간과 같은 창으로 구간표를 거른다.
     quantityDiscount: snapshot.quantityDiscount ?? null,
+    addons: [...(snapshot.addons ?? [])].sort((a, b) => a.sortOrder - b.sortOrder),
+    isAddonOnly: snapshot.isAddonOnly ?? false,
     fulfillmentKind,
     requiresShipping,
     shippingGroupCode,

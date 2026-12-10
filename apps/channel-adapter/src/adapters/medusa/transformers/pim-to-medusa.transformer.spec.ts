@@ -153,6 +153,24 @@ describe('PimToMedusaTransformer', () => {
       expect(result.metadata.model3dFileId).toBe('');
     });
 
+    it('writes addons and isAddonOnly to metadata', () => {
+      const addons = [
+        { masterId: 'm-b', variantId: 'v-b', label: null, sortOrder: 2 },
+        { masterId: 'm-a', variantId: 'v-a', label: '선물 포장', sortOrder: 1 },
+      ];
+      const result = transformPimToMedusa({ ...mockSnapshot, addons, isAddonOnly: true });
+
+      expect(result.metadata.addons).toEqual([addons[1], addons[0]]);
+      expect(result.metadata.isAddonOnly).toBe(true);
+    });
+
+    it('defaults to [] and false when absent', () => {
+      const result = transformPimToMedusa(mockSnapshot);
+
+      expect(result.metadata.addons).toEqual([]);
+      expect(result.metadata.isAddonOnly).toBe(false);
+    });
+
     it('projects purchase constraints into separate Medusa product metadata', () => {
       const result = transformPimToMedusa({
         ...mockSnapshot,

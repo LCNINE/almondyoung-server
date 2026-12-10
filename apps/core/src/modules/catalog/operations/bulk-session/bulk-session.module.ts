@@ -17,6 +17,7 @@ import { BulkImageManager } from './services/bulk-image.manager';
 import { BulkImageCleaner } from './services/bulk-image.cleaner';
 import { BulkDraftApplier } from './services/bulk-draft.applier';
 import { BulkSessionComboResolver } from './services/bulk-session.combos';
+import { BulkAddonRefReader } from './services/bulk-addon-ref.reader';
 import { BulkVariantCodeChecker } from './services/bulk-variant-code.checker';
 import { BulkDuplicateNameChecker } from './services/bulk-duplicate-name.checker';
 import { BulkSessionCleaner } from './services/bulk-session.cleaner';
@@ -85,6 +86,7 @@ import { SuppliersModule } from '../../../inventory/suppliers/suppliers.module';
     BulkImageCleaner,
     BulkDraftApplier,
     BulkSessionComboResolver,
+    BulkAddonRefReader,
     BulkVariantCodeChecker,
     BulkDuplicateNameChecker,
     BulkSessionCleaner,

@@ -12,18 +12,19 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { deleteLineItem, updateLineItem } from "@/lib/api/medusa/cart"
+import { deleteLineItems, updateLineItem } from "@/lib/api/medusa/cart"
 import { cn } from "@/lib/utils"
 import {
   isInsufficientInventoryError,
   resolveStockNotice,
 } from "@/lib/utils/cart-availability"
+import { linesRemovedWith } from "@/lib/utils/addon-lines"
 import { resolveQuantityChange } from "@/lib/utils/cart-quantity"
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
 import { getVariantOptionLabel } from "@/lib/utils/variant-option-label"
 import { formatPrice } from "@/lib/utils/price-utils"
 import { HttpTypes } from "@medusajs/types"
-import { Loader2, Minus, Plus, Trash2 } from "lucide-react"
+import { CornerDownRight, Loader2, Minus, Plus, Trash2, X } from "lucide-react"
 import { useTranslations } from "next-intl"
 import Image from "next/image"
 import { cloneElement, ReactElement, useState, useTransition } from "react"
@@ -70,6 +71,9 @@ type ItemProps = {
   unavailableReason?: UnavailableReason
   /** 남은 재고. 없으면(재고 미추적/백오더) 수량 상한이 없다는 뜻 */
   maxQuantity?: number
+  cartItems?: HttpTypes.StoreCartLineItem[]
+  isAddon?: boolean
+  joinNext?: boolean
 }
 
 type ItemChildProps = {
@@ -90,6 +94,8 @@ type ItemChildProps = {
   isUnavailable?: boolean
   unavailableReason?: UnavailableReason
   maxQuantity?: number
+  isAddon?: boolean
+  joinNext?: boolean
 }
 
 type DesktopItemProps = Partial<ItemChildProps> & {
@@ -108,6 +114,9 @@ function Item({
   isUnavailable,
   unavailableReason,
   maxQuantity,
+  cartItems,
+  isAddon,
+  joinNext,
 }: ItemProps) {
   const t = useTranslations("cart.items")
   const [isPending, startTransition] = useTransition()
@@ -180,7 +189,10 @@ function Item({
   const handleDelete = async () => {
     setDeleting(true)
     try {
-      await deleteLineItem(item.id, cartId)
+      await deleteLineItems(
+        linesRemovedWith(cartItems ?? [item], [item.id]),
+        cartId
+      )
     } catch {
       toast.error(t("deleteItemError"))
     } finally {
@@ -219,6 +231,8 @@ function Item({
     isUnavailable,
     unavailableReason,
     maxQuantity,
+    isAddon,
+    joinNext,
   } as ItemChildProps)
 }
 
@@ -241,6 +255,8 @@ function DesktopItem({
   isUnavailable,
   unavailableReason,
   maxQuantity,
+  isAddon,
+  joinNext,
 }: DesktopItemProps) {
   const t = useTranslations("cart.items")
   const lineSale = useTimeSaleForLine(item)
@@ -277,7 +293,10 @@ function DesktopItem({
     : resolveStockNotice(item?.quantity ?? 0, maxQuantity)
 
   return (
-    <TableRow className="w-full" data-testid="product-row">
+    <TableRow
+      className={cn("w-full", joinNext && "border-b-0")}
+      data-testid="product-row"
+    >
       {/* 체크박스 (full 모드만) */}
       {type === "full" && (
         <TableCell className="w-10 pl-0">
@@ -289,15 +308,15 @@ function DesktopItem({
         </TableCell>
       )}
       {/* 썸네일 */}
-      <TableCell className="w-24 p-4 pl-0">
+      <TableCell className={cn("w-24 p-4 pl-0", isAddon && "pt-0 pl-6")}>
         {(() => {
+          const thumbWidth = isAddon
+            ? "w-11"
+            : { "w-16": type === "preview", "w-12 sm:w-24": type === "full" }
           const productLink = (
             <LocalizedClientLink
               href={`/products/${item.product_handle}`}
-              className={cn("flex", {
-                "w-16": type === "preview",
-                "w-12 sm:w-24": type === "full",
-              })}
+              className={cn("flex", thumbWidth)}
             >
               {item.thumbnail ? (
                 <Image
@@ -309,7 +328,12 @@ function DesktopItem({
                 />
               ) : (
                 <div className="bg-muted flex aspect-square w-full items-center justify-center rounded-md">
-                  <span className="text-muted-foreground text-xs">
+                  <span
+                    className={cn(
+                      "text-muted-foreground text-xs",
+                      isAddon && "sr-only"
+                    )}
+                  >
                     {t("noImage")}
                   </span>
                 </div>
@@ -317,6 +341,18 @@ function DesktopItem({
             </LocalizedClientLink>
           )
           const designId = almondDesignIdOf(item.metadata)
+
+          if (isAddon) {
+            return (
+              <div className="flex items-center gap-2">
+                <CornerDownRight
+                  className="h-4 w-4 shrink-0 text-gray-400"
+                  aria-hidden
+                />
+                {productLink}
+              </div>
+            )
+          }
 
           if (!designId) return productLink
 
@@ -354,13 +390,16 @@ function DesktopItem({
             )}
           </span>
         )}
+        {isAddon && (
+          <p className="text-muted-foreground mb-1 text-xs font-medium">
+            {t("addonBadge")}
+          </p>
+        )}
         <p className="text-sm font-medium" data-testid="product-title">
           {item.product_title}
         </p>
         {optionLabel && (
-          <p className="text-muted-foreground mt-1 text-xs">
-            {optionLabel}
-          </p>
+          <p className="text-muted-foreground mt-1 text-xs">{optionLabel}</p>
         )}
         <ShippingGroupNotice item={item} className="mt-1" />
         {type === "full" && (
@@ -386,12 +425,20 @@ function DesktopItem({
       {/* 수량 선택 (full 모드만) */}
       {type === "full" && (
         <TableCell>
-          <div className="border-input flex h-9 items-center rounded-lg border bg-white">
+          <div
+            className={cn(
+              "border-input flex items-center rounded-lg border bg-white",
+              isAddon ? "h-8 w-fit" : "h-9"
+            )}
+          >
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              className="h-full w-9 rounded-l-lg rounded-r-none"
+              className={cn(
+                "h-full rounded-l-lg rounded-r-none",
+                isAddon ? "w-8" : "w-9"
+              )}
               onClick={() => changeQuantity?.(item.quantity - 1)}
               disabled={item.quantity <= 1 || isPending}
             >
@@ -414,7 +461,10 @@ function DesktopItem({
               type="button"
               variant="ghost"
               size="icon"
-              className="h-full w-9 rounded-l-none rounded-r-lg"
+              className={cn(
+                "h-full rounded-l-none rounded-r-lg",
+                isAddon ? "w-8" : "w-9"
+              )}
               onClick={() => changeQuantity?.(item.quantity + 1)}
               disabled={isPending}
             >
@@ -538,7 +588,7 @@ function DesktopItem({
             {deleting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <Trash2 className="h-4 w-4" />
+              <DeleteIcon isAddon={isAddon} />
             )}
           </Button>
         </TableCell>
@@ -558,6 +608,7 @@ function MobileItem({
   isUnavailable,
   unavailableReason,
   maxQuantity,
+  isAddon,
 }: MobileItemProps) {
   const t = useTranslations("cart.items")
   const lineSale = useTimeSaleForLine(item)
@@ -656,6 +707,11 @@ function MobileItem({
                 )}
               </span>
             )}
+            {isAddon && (
+              <p className="text-muted-foreground mb-0.5 text-xs font-medium">
+                {t("addonBadge")}
+              </p>
+            )}
             <p className="line-clamp-2 text-sm leading-snug font-medium">
               {item.product_title}
             </p>
@@ -692,7 +748,7 @@ function MobileItem({
             {deleting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <Trash2 className="h-4 w-4" />
+              <DeleteIcon isAddon={isAddon} />
             )}
           </Button>
         </div>
@@ -790,3 +846,7 @@ Item.Desktop = DesktopItem
 Item.Mobile = MobileItem
 
 export default Item
+
+function DeleteIcon({ isAddon }: { isAddon?: boolean }) {
+  return isAddon ? <X className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />
+}

@@ -1,6 +1,7 @@
 import type { AssembledRow } from './bulk-upload.assembler';
 import type { PrefillRow, RowError } from './bulk-session.types';
 import { readQuantityDiscountRows } from './bulk-quantity-discount';
+import { addonFormatErrors } from './bulk-addons';
 import {
   CONSTRAINT_COLUMNS,
   ColumnDef,
@@ -62,6 +63,7 @@ const ENUMS: Record<string, string[]> = {
   isVisibleToMembersOnly: ['Y', 'N'],
   hideMembershipPriceForNonMembers: ['Y', 'N'],
   isWholesaleOnly: ['Y', 'N'],
+  isAddonOnly: ['Y', 'N'],
 };
 
 /** 워크북 표기 → DB enum. 빈칸은 여기 없다(= 재정의 해제). */
@@ -440,6 +442,10 @@ export function validateFields(row: AssembledRow, ctx: { pricingEditable: boolea
     for (const message of readQuantityDiscountRows(quantityDiscountRows, known).errors) {
       errors.push({ sheet: '수량할인', rowNumber: 0, message: `${row.rowKey}: ${message}` });
     }
+  }
+
+  for (const message of addonFormatErrors(row.bundle.addons ?? [])) {
+    errors.push({ sheet: '선택옵션', rowNumber: 0, message: `${row.rowKey}: ${message}` });
   }
 
   return errors;

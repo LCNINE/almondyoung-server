@@ -156,6 +156,7 @@ function makeWorkerLike(client: postgres.Sql) {
     // 그 슬라이스를 부르지 않으므로 위 applier·versions 와 같은 이유로 비워 둔다.
     undefined as never,
     undefined as never,
+    undefined as never,
   );
   return { manager, download, renderMaster, getCategoryTree, config };
 }

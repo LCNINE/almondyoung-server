@@ -37,6 +37,7 @@ export type ProductDetailView = {
   seoKeywords: string[] | null;
   isWholesaleOnly: boolean | null;
   isOverseas: boolean | null;
+  isAddonOnly: boolean | null;
   hideMembershipPriceForNonMembers: boolean | null;
   isVisibleToMembersOnly: boolean | null;
   /** 멤버십 전용 구매 여부 — 비회원·일반회원에게 품절로 표시. 노출 제한 아님. */
@@ -81,6 +82,7 @@ function fromMaster(master: ProductMasterDetail): ProductDetailView {
     seoKeywords: master.seoKeywords,
     isWholesaleOnly: master.isWholesaleOnly,
     isOverseas: master.isOverseas ?? null,
+    isAddonOnly: master.isAddonOnly ?? null,
     hideMembershipPriceForNonMembers:
       master.hideMembershipPriceForNonMembers ?? master.isMembershipOnly,
     isVisibleToMembersOnly: master.isVisibleToMembersOnly ?? false,
@@ -119,6 +121,7 @@ function fromVersion(detail: MasterVersionDetailDto): ProductDetailView {
     seoKeywords: detail.seoKeywords,
     isWholesaleOnly: detail.isWholesaleOnly,
     isOverseas: detail.isOverseas ?? null,
+    isAddonOnly: detail.isAddonOnly ?? null,
     hideMembershipPriceForNonMembers:
       detail.hideMembershipPriceForNonMembers ?? detail.isMembershipOnly,
     isVisibleToMembersOnly: detail.isVisibleToMembersOnly ?? false,

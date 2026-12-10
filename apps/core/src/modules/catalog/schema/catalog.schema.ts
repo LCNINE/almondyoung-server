@@ -23,6 +23,13 @@ import { relations } from 'drizzle-orm';
 import { v7 as uuidv7 } from 'uuid';
 
 // 스토어프론트 상품 상세의 «상품정보» 표. 키 이름은 storefront ProductInfo 와 1:1 로 맞춘다.
+export type ProductAddon = {
+  masterId: string;
+  variantId: string;
+  label: string | null;
+  sortOrder: number;
+};
+
 export type ProductInfoJson = {
   /** 상품번호 */
   productNumber?: string;
@@ -187,6 +194,8 @@ export const productMasterVersions = pgTable(
     hideMembershipPriceForNonMembers: boolean('hide_membership_price_for_non_members').default(false).notNull(), // 멤버십가 공개 제한 canonical field
     isVisibleToMembersOnly: boolean('is_visible_to_members_only').default(false).notNull(), // 멤버십 회원 전용 노출 — 비회원 목록/검색/상세에서 숨김
     isOverseas: boolean('is_overseas').default(false).notNull(), // 해외직구 상품 — 체크아웃 시 개인통관고유부호(personalCustomsCode) 필수
+    addons: jsonb('addons').$type<ProductAddon[]>().default([]).notNull(),
+    isAddonOnly: boolean('is_addon_only').default(false).notNull(),
 
     // ===== Phase 1 NEW FIELDS START =====
     // Product Type

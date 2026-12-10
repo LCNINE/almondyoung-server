@@ -6,6 +6,7 @@ import {
   VARIANT_COLUMNS,
 } from './form-export.sheets';
 import { canonicalQuantityDiscount, formatQuantityDiscount } from './bulk-quantity-discount';
+import { canonicalAddons, formatAddons } from './bulk-addons';
 import type { FlatFields, PresentColumns, UploadedBundle } from './bulk-session.types';
 
 /** 옵션 시트에서 그룹 스코프에 속한 열. 정체성 키는 제외한다. */
@@ -15,6 +16,9 @@ const OPTION_IDENTITY_KEYS = new Set(['rowKey', 'optionKey', 'optionValueKey']);
 
 /** 수량할인 시트의 한 상품 행 묶음을 접은 필드. 값은 `canonicalQuantityDiscount` 의 정규형이다. */
 export const QUANTITY_DISCOUNT_FIELD = 'quantityDiscount';
+
+/** 선택옵션 시트의 한 상품 행 묶음을 접은 필드. 값은 `canonicalAddons` 의 정규형이다. */
+export const ADDONS_FIELD = 'addons';
 
 const has = (present: Set<string> | undefined, key: string): boolean => present === undefined || present.has(key);
 
@@ -39,6 +43,8 @@ export function flattenBundle(bundle: UploadedBundle, present?: PresentColumns):
   for (const col of PRODUCT_COLUMNS) {
     if (col.key === 'rowKey') continue; // 행 정체성이지 값이 아니다
     if (!has(present?.products, col.key)) continue;
+    // 추가상품전용은 빈칸이 변경 없음이다
+    if (col.key === 'isAddonOnly' && (bundle.product[col.key] ?? '').trim() === '') continue;
     out[`product.${col.key}`] = bundle.product[col.key] ?? '';
   }
 
@@ -101,6 +107,11 @@ export function flattenBundle(bundle: UploadedBundle, present?: PresentColumns):
     out[QUANTITY_DISCOUNT_FIELD] = canonicalQuantityDiscount(quantityDiscountRows);
   }
 
+  const addonRows = bundle.addons ?? [];
+  if (addonRows.length > 0 && (present === undefined || (present.addons?.size ?? 0) > 0)) {
+    out[ADDONS_FIELD] = canonicalAddons(addonRows);
+  }
+
   return out;
 }
 
@@ -112,6 +123,7 @@ const LABEL_BY_KEY = new Map<string, string>([
   ...CONSTRAINT_COLUMNS.map((c) => [`constraint.${c.key}`, c.label] as const),
   ['category.set', '카테고리'],
   [QUANTITY_DISCOUNT_FIELD, '수량할인'],
+  [ADDONS_FIELD, '선택 옵션'],
 ]);
 
 /**
@@ -124,6 +136,7 @@ export function formatFieldValue(
   optionName: (combination: string) => string | undefined = () => undefined,
 ): string {
   if (path === QUANTITY_DISCOUNT_FIELD) return formatQuantityDiscount(value, optionName);
+  if (path === ADDONS_FIELD) return formatAddons(value);
   return value;
 }
 
