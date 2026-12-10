@@ -14,7 +14,7 @@ export class OutboundRefillController {
 
   @RequirePermission('fulfillment.shipment.read')
   @Get('pending')
-  @ApiOperation({ summary: '결품을 다른 위치에서 채웠고 그 몫을 아직 안 집은 박스 (창고별)' })
+  @ApiOperation({ summary: '결품을 다른 위치에서 채웠고 그 몫을 아직 안 집은 상자 (창고별)' })
   pending(@Query('warehouseId', new ParseUUIDPipe()) warehouseId: string): Promise<RefillPendingBox[]> {
     return this.refills.pending(warehouseId);
   }

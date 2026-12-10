@@ -17,7 +17,7 @@ import { restockToday } from './product-restock';
 
 const describeIfDb = process.env.DATABASE_URL ? describe : describe.skip;
 
-const HEADER = ['박스번호', 'NO', '제품명', '수량', '옵션', '바코드', '총수량', '비고'];
+const HEADER = ['상자번호', 'NO', '제품명', '수량', '옵션', '바코드', '총수량', '비고'];
 const cell = (text: string, value: string | number | null = text): ListCell => ({ text, value });
 const FUTURE = '2099-12-01';
 const PAST = '2000-01-01';

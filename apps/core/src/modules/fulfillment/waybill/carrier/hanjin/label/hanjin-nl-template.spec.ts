@@ -165,7 +165,7 @@ describe('renderHanjinNlLabel', () => {
   it.each([
     ['기본', DATA],
     ['긴 데이터', LONG],
-    ['박스 10/12', { ...DATA, boxIndex: 10, boxCount: 12 }],
+    ['상자 10/12', { ...DATA, boxIndex: 10, boxCount: 12 }],
   ])('%s: 바코드 금지 구역(바코드 + 좌우 quiet zone)은 라벨 안이고 잉크가 없다', (_, data) => {
     const s = renderHanjinNlLabel(data);
     for (const z of barcodeKeepOutsMm(s)) {

@@ -858,12 +858,12 @@ describe('작업 기록의 사유·요청 경로·처리자·메모', () => {
     const text = renderWith([
       operation('op-4', {
         type: 'split',
-        reason: '박스 파손',
+        reason: '상자 파손',
         reasonCode: 'other',
       }),
     ]);
 
-    expect(text).toContain('상자 분할 · 기타 · 박스 파손');
+    expect(text).toContain('상자 분할 · 기타 · 상자 파손');
   });
 });
 

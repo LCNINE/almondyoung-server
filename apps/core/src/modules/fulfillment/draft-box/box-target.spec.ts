@@ -51,7 +51,7 @@ describe('unitsOfLineInBox', () => {
     ).toBe(2);
     expect(unitsOfLineInBox('L1', [view('s3', 'L9', 'a', 7)], composition)).toBe(0);
   });
-  it('SKU 별로 다른 박스에 갈라졌거나 나눠떨어지지 않거나 구성 밖 SKU 가 있으면 COMPOSITION_UNITS_AMBIGUOUS', () => {
+  it('SKU 별로 다른 상자에 갈라졌거나 나눠떨어지지 않거나 구성 밖 SKU 가 있으면 COMPOSITION_UNITS_AMBIGUOUS', () => {
     for (const lines of [
       [view('s1', 'L1', 'a', 4)],
       [view('s1', 'L1', 'a', 3), view('s2', 'L1', 'b', 2)],

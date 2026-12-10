@@ -105,7 +105,7 @@ const items: Item[] = [
 ];
 
 describe('BatchLabelPrintButton', () => {
-  it('출고·제외 박스를 빼고 확인 후 순서대로 찍고 기록한다', async () => {
+  it('출고·제외 상자를 빼고 확인 후 순서대로 찍고 기록한다', async () => {
     const { print, prefs } = mount({ workItems: items });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
     const dialog = await screen.findByRole('dialog', { name: '송장 2건을 인쇄할까요?' });
@@ -301,14 +301,14 @@ describe('BatchLabelPrintButton', () => {
     expect(running).toEqual([true, false]);
   });
 
-  it('인쇄할 박스가 없으면 확인창 없이 알린다', async () => {
+  it('인쇄할 상자가 없으면 확인창 없이 알린다', async () => {
     mount({ workItems: [{ id: '1', shipmentId: 'a', status: 'completed' }] });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('인쇄할 박스가 없어요');
+    expect(await screen.findByRole('alert')).toHaveTextContent('인쇄할 상자가 없어요');
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('다시 눌렀는데 인쇄할 박스가 없으면 지난 결과 요약을 남기지 않는다', async () => {
+  it('다시 눌렀는데 인쇄할 상자가 없으면 지난 결과 요약을 남기지 않는다', async () => {
     let current: Item[] = [{ id: '1', shipmentId: 'a', status: 'queued' }];
     mount({ workItems: async () => current });
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
@@ -317,7 +317,7 @@ describe('BatchLabelPrintButton', () => {
 
     current = [{ id: '1', shipmentId: 'a', status: 'completed' }];
     await userEvent.click(screen.getByRole('button', { name: '송장 인쇄' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('인쇄할 박스가 없어요');
+    expect(await screen.findByRole('alert')).toHaveTextContent('인쇄할 상자가 없어요');
     expect(screen.queryByRole('status')).toBeNull();
   });
 

@@ -32,7 +32,7 @@ function makeManager() {
 }
 
 describe('송장 발급 — 채널 취소 확정과의 직렬화 (#1016 36번 재설계)', () => {
-  it('박스 행을 FOR UPDATE 로 잠근 뒤에 발급 맥락을 읽는다 — 확정이 막 취소한 박스엔 409', async () => {
+  it('상자 행을 FOR UPDATE 로 잠근 뒤에 발급 맥락을 읽는다 — 확정이 막 취소한 상자엔 409', async () => {
     const { manager, reader, trx } = makeManager();
     await expect(
       manager.issueForShipment('sh-1', { carrier: 'HANJIN', expectedManifestVersion: 1 }, 'k', { id: 'a', roles: [] }),

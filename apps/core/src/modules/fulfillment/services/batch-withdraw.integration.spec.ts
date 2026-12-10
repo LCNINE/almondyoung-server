@@ -71,7 +71,7 @@ describeIfDb('시작된 배치에서 이탈 (스펙 §8, PR 2·3)', () => {
     });
   });
 
-  it('집지 않은 박스는 반납하고 excluded — 배정 행은 0 으로 남고 박스는 planned·예약 그대로, 재고는 일반 가용으로', async () => {
+  it('집지 않은 상자는 반납하고 excluded — 배정 행은 0 으로 남고 상자는 planned·예약 그대로, 재고는 일반 가용으로', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second, wiring, sessionId } = await started(tx);
       const firstBefore = await tx
@@ -197,7 +197,7 @@ describeIfDb('시작된 배치에서 이탈 (스펙 §8, PR 2·3)', () => {
     });
   });
 
-  it('빼는 중인 박스를 다시 빼면 SHIPMENT_ALREADY_WITHDRAWING', async () => {
+  it('빼는 중인 상자를 다시 빼면 SHIPMENT_ALREADY_WITHDRAWING', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second, wiring, sessionId } = await started(tx);
       await wiring.sessions.moveCustody(
@@ -255,7 +255,7 @@ describeIfDb('시작된 배치에서 이탈 (스펙 §8, PR 2·3)', () => {
     });
   });
 
-  it('토탈피킹: AT_SOURCE 가 그 박스 몫을 덮으면 반납, 카트에 실린 몫은 배정에 남아 withdrawing', async () => {
+  it('토탈피킹: AT_SOURCE 가 그 상자 몫을 덮으면 반납, 카트에 실린 몫은 배정에 남아 withdrawing', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second } = await seedTwoBoxBatch(tx, 1, 10);
       await tx
@@ -305,7 +305,7 @@ describeIfDb('시작된 배치에서 이탈 (스펙 §8, PR 2·3)', () => {
     });
   });
 
-  it('빠진 박스는 같은 배치에 다시 합류할 수 있다 — 옛 0 행과 새 배정이 공존해도 healthy', async () => {
+  it('빠진 상자는 같은 배치에 다시 합류할 수 있다 — 옛 0 행과 새 배정이 공존해도 healthy', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second, wiring, sessionId } = await started(tx);
       await exclude(wiring, first.batchId, second.shipmentId, tx);
@@ -324,7 +324,7 @@ describeIfDb('시작된 배치에서 이탈 (스펙 §8, PR 2·3)', () => {
     });
   });
 
-  it('같은 배치에 다시 합류한 박스를 집어도 healthy — 줄 보관은 그 줄·로케이션의 배정 합과 견준다', async () => {
+  it('같은 배치에 다시 합류한 상자를 집어도 healthy — 줄 보관은 그 줄·로케이션의 배정 합과 견준다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second, wiring, sessionId } = await started(tx);
       await exclude(wiring, first.batchId, second.shipmentId, tx);
@@ -354,7 +354,7 @@ describeIfDb('시작된 배치에서 이탈 (스펙 §8, PR 2·3)', () => {
     });
   });
 
-  it('박스를 모두 빼면 세션은 settled, 배치는 canceled 로 보이고 다시 넣을 수 없다', async () => {
+  it('상자를 모두 빼면 세션은 settled, 배치는 canceled 로 보이고 다시 넣을 수 없다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second, wiring, sessionId } = await started(tx);
       await exclude(wiring, first.batchId, first.shipmentId, tx);

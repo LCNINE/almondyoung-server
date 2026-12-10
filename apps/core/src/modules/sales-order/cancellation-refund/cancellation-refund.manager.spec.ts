@@ -242,7 +242,7 @@ describe('CancellationRefundManager', () => {
       expect(f.wallet.refundByIntent).not.toHaveBeenCalled();
     });
 
-    it('주문이 아직 cancelled 가 아니면(박스 작업 중이라 대기) Wallet 미호출, null', async () => {
+    it('주문이 아직 cancelled 가 아니면(상자 작업 중이라 대기) Wallet 미호출, null', async () => {
       const f = makeFixture({
         so: makeSo({ status: 'confirmed' }),
         links: [{ id: 'k-1', metadata: { refundStatus: 'requested', orderCancellationId: 'oc-1' } }],

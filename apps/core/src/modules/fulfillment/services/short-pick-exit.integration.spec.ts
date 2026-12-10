@@ -128,7 +128,7 @@ describeIfDb('결품 이탈의 마무리 (스펙 §9-5, PR 4)', () => {
     return { shipment, workItem, waybills, reservations, operation };
   }
 
-  it('집은 게 없으면 그 트랜잭션에서 나가며 결품을 마무리한다 — 송장 무효, 박스 draft, 오퍼레이션 completed', async () => {
+  it('집은 게 없으면 그 트랜잭션에서 나가며 결품을 마무리한다 — 송장 무효, 상자 draft, 오퍼레이션 completed', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, wiring, sessionId, operation, outcome } = await withdrawingForShortPick(tx, 0);
       expect(outcome.kind).toBe('exited');
@@ -216,7 +216,7 @@ describeIfDb('결품 이탈의 마무리 (스펙 §9-5, PR 4)', () => {
     });
   });
 
-  it('집은 게 있으면 withdrawing 동안 박스·송장·예약이 그대로이고, 마지막 되돌림에서 마무리한다', async () => {
+  it('집은 게 있으면 withdrawing 동안 상자·송장·예약이 그대로이고, 마지막 되돌림에서 마무리한다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, wiring, sessionId, operation, outcome } = await withdrawingForShortPick(tx, 1);
       expect(outcome.kind).toBe('withdrawing');
@@ -364,7 +364,7 @@ describeIfDb('결품 이탈의 마무리 (스펙 §9-5, PR 4)', () => {
     });
   });
 
-  it('전체 취소가 결품으로 빼는 중인 박스를 넘겨받는다 — 결품 오퍼레이션은 닫히고 취소가 마지막 되돌림에서 완료된다', async () => {
+  it('전체 취소가 결품으로 빼는 중인 상자를 넘겨받는다 — 결품 오퍼레이션은 닫히고 취소가 마지막 되돌림에서 완료된다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, wiring, operation } = await withdrawingForShortPick(tx, 1);
       const [line] = await tx

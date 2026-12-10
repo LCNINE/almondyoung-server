@@ -244,7 +244,7 @@ describeIfDb('결품 재배정 × 피킹 방식 (스펙 S1 §4.4, PR 4)', () => 
     });
   });
 
-  it('개별 피킹 — 같은 로케이션을 나눠 가진 두 박스 중 한 박스만 결품이면 다른 박스의 배정·예약·지문은 그대로다', async () => {
+  it('개별 피킹 — 같은 로케이션을 나눠 가진 두 상자 중 한 상자만 결품이면 다른 상자의 배정·예약·지문은 그대로다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second } = await seedTwoBoxBatch(tx, 1, 3);
       await promoteToCarrierWaybill(tx, first);
@@ -286,7 +286,7 @@ describeIfDb('결품 재배정 × 피킹 방식 (스펙 S1 §4.4, PR 4)', () => 
     });
   });
 
-  it('(보존) 픽스처 박스의 startedShortPickBox 경로도 여분이 있으면 refilled', async () => {
+  it('(보존) 픽스처 상자의 startedShortPickBox 경로도 여분이 있으면 refilled', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, report, sessionId, wiring } = await startedShortPickBox(tx);
       await seedSpareStock(tx, { skuId: box.skuId, warehouseId: box.warehouseId }, 3);

@@ -190,7 +190,7 @@ describeIfDb('채널 변경 반영 (DB integration, rollback-only)', () => {
     await sql.end({ timeout: 5 });
   });
 
-  it('배송지 — 판매주문·출고지시·draft 박스에 한 번에 반영되고 applied 행 하나', async () => {
+  it('배송지 — 판매주문·출고지시·draft 상자에 한 번에 반영되고 applied 행 하나', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wire(tx);
       const seed = await seedOrder(tx, w, { withFo: true });
@@ -212,7 +212,7 @@ describeIfDb('채널 변경 반영 (DB integration, rollback-only)', () => {
     });
   });
 
-  it('배송지 — 박스에 살아 있는 송장이 있으면 판매주문 주소도 그대로이고 WAYBILL_ISSUED 대기', async () => {
+  it('배송지 — 상자에 살아 있는 송장이 있으면 판매주문 주소도 그대로이고 WAYBILL_ISSUED 대기', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wire(tx);
       const seed = await seedOrder(tx, w, { withFo: true });
@@ -241,7 +241,7 @@ describeIfDb('채널 변경 반영 (DB integration, rollback-only)', () => {
     });
   });
 
-  it('배송지 — 출고지시·박스가 전부 떠났으면 판매주문 주소도 그대로이고 SHIPMENT_NOT_REVISABLE(already shipped) 대기', async () => {
+  it('배송지 — 출고지시·상자가 전부 떠났으면 판매주문 주소도 그대로이고 SHIPMENT_NOT_REVISABLE(already shipped) 대기', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wire(tx);
       const seed = await seedOrder(tx, w, { withFo: true });
@@ -337,7 +337,7 @@ describeIfDb('채널 변경 반영 (DB integration, rollback-only)', () => {
     });
   });
 
-  it('배송지 — 박스 수정이 도메인 거절이 아닌 예외(Error)로 실패하면 대기로 삼키지 않고 그대로 던진다(스펙 §11)', async () => {
+  it('배송지 — 상자 수정이 도메인 거절이 아닌 예외(Error)로 실패하면 대기로 삼키지 않고 그대로 던진다(스펙 §11)', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wire(tx);
       const seed = await seedOrder(tx, w, { withFo: true });
@@ -420,7 +420,7 @@ describeIfDb('채널 변경 반영 (DB integration, rollback-only)', () => {
     });
   });
 
-  it('감소 — draft 박스도, 시작된 배치 밖의 planned 박스도 즉시 반영한다(planned 는 draft 로 돌아간다, #1016 30번)', async () => {
+  it('감소 — draft 상자도, 시작된 배치 밖의 planned 상자도 즉시 반영한다(planned 는 draft 로 돌아간다, #1016 30번)', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wire(tx);
       const seed = await seedOrder(tx, w, { withFo: true });
@@ -448,7 +448,7 @@ describeIfDb('채널 변경 반영 (DB integration, rollback-only)', () => {
     });
   });
 
-  it('감소 — 상자 전 출고지시(박스 이력 없음)에서 이미 출고된 수량이면 되돌리고 CANCEL_NOT_IMMEDIATE(취소·회수 이관 없음)', async () => {
+  it('감소 — 상자 전 출고지시(상자 이력 없음)에서 이미 출고된 수량이면 되돌리고 CANCEL_NOT_IMMEDIATE(취소·회수 이관 없음)', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wire(tx);
       const seed = await seedOrder(tx, w, { withFo: false });

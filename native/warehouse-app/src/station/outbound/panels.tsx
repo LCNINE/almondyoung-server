@@ -172,7 +172,7 @@ function SummaryBlock({ middle }: { middle: SummaryMiddle }) {
     case 'cancelWaiting':
       return (
         <div role="status" aria-label="취소 대기" className="rounded-[10px] bg-[#fff1d9] p-5 text-[#9a681c]">
-          <div className="text-lg font-bold">{middle.whole ? '주문이 취소된 박스예요' : '주문 일부가 취소된 박스예요'}</div>
+          <div className="text-lg font-bold">{middle.whole ? '주문이 취소된 상자예요' : '주문 일부가 취소된 상자예요'}</div>
           {middle.lines.length ? (
             <ul className="mt-3 w-full list-none text-sm font-semibold">
               {middle.lines.map((line, index) => (
@@ -186,7 +186,7 @@ function SummaryBlock({ middle }: { middle: SummaryMiddle }) {
             </ul>
           ) : null}
           <div className="mt-3 text-sm">
-            검수하지 말고 F11 을 두 번 눌러 박스를 빼 주세요. 담은 상품은 빼기 화면에서 되돌림 바구니에 넣어요.
+            검수하지 말고 F11 을 두 번 눌러 상자를 빼 주세요. 담은 상품은 빼기 화면에서 되돌림 바구니에 넣어요.
           </div>
         </div>
       );
@@ -599,7 +599,7 @@ export function ScanChecking({ scans }: { scans: ReadonlyArray<{ name: string; q
           </li>
         ))}
       </ul>
-      <p className="text-xs">결과는 아래 상태바 «확인할 일»에서 다시 확인할 수 있어요. 다른 박스는 그대로 찍어도 돼요.</p>
+      <p className="text-xs">결과는 아래 상태바 «확인할 일»에서 다시 확인할 수 있어요. 다른 상자는 그대로 찍어도 돼요.</p>
     </div>
   );
 }

@@ -20,7 +20,7 @@ describeIfDb('송장 스캔 — 스테이션 필드 (스펙 A5)', () => {
     return new ShipmentWaybillReader(dbService, assembleLabels(dbService).states);
   };
 
-  it('시작된 박스는 줄별 배정·결품 버전을 싣고, 스냅샷에 배송메모가 있어도 응답에는 싣지 않는다', async () => {
+  it('시작된 상자는 줄별 배정·결품 버전을 싣고, 스냅샷에 배송메모가 있어도 응답에는 싣지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { box, sessionId } = await startedShortPickBox(tx, 0);
       const [before] = await tx.select().from(wmsTables.shipments).where(eq(wmsTables.shipments.id, box.shipmentId));
@@ -149,7 +149,7 @@ describeIfDb('송장 스캔 — 스테이션 필드 (스펙 A5)', () => {
     });
   });
 
-  it('시작 전 배치의 박스는 배정·결품 버전이 비어 있다', async () => {
+  it('시작 전 배치의 상자는 배정·결품 버전이 비어 있다', async () => {
     await inRollbackTx(db, async (tx) => {
       const box = await seedPickableShipment(tx, 2);
       const found = await readerFor(tx).byTrackingNo(box.trackingNo);

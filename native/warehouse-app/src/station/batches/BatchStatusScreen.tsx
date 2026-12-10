@@ -211,10 +211,10 @@ function BatchStatus({ warehouseId, prefs, print }: { warehouseId: string; prefs
           피킹 목록
         </Button>
         <Button type="button" className={OUTLINE} onClick={() => setPanel(panel === 'join' ? null : 'join')}>
-          박스 넣기
+          상자 넣기
         </Button>
         <Button type="button" className={OUTLINE} onClick={() => setPanel(panel === 'remove' ? null : 'remove')}>
-          박스 빼기
+          상자 빼기
         </Button>
         <BatchLabelPrintButton
           key={selected.id}
@@ -524,7 +524,7 @@ function BatchDetail({
         ) : null}
         {hasCancelPending(states.data ?? []) ? (
           <p role="alert" className={cn(NOTE, 'bg-[#fcebe8] text-[#a94035]')}>
-            취소 대기 박스는 박스 빼기로 빼야 취소가 끝나요.
+            취소 대기 상자는 상자 빼기로 빼야 취소가 끝나요.
           </p>
         ) : null}
         {openError ? (
@@ -534,7 +534,7 @@ function BatchDetail({
         ) : null}
       </div>
       {rows.length > 0 ? (
-        <ol aria-label="박스" className="min-h-0 flex-1 overflow-auto px-5 [scrollbar-gutter:stable]">
+        <ol aria-label="상자" className="min-h-0 flex-1 overflow-auto px-5 [scrollbar-gutter:stable]">
           {/* 스크롤바가 내용 위에 겹치는 웹뷰(리눅스)에서도 오른쪽 단추를 가리지 않게 자리를 잡아 둔다 */}
           {rows.map((row) => (
             <BoxLine

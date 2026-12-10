@@ -216,7 +216,7 @@ export function BoxChecks({
                     className="space-y-1 rounded-md border border-[#D5D8DE] p-3"
                   >
                     <p className="font-mono font-semibold">
-                      {label?.trackingNo ?? '송장을 모르는 박스'}
+                      {label?.trackingNo ?? '송장을 모르는 상자'}
                     </p>
                     <ul className="list-none text-sm">
                       {group.operations.map((op) => (
@@ -251,7 +251,7 @@ export function BoxChecks({
                   className="space-y-1 rounded-md border border-[#D5D8DE] bg-[#F6F7F9] p-3"
                 >
                   <p className="font-mono font-semibold">
-                    {shown.trackingNo ?? '송장을 모르는 박스'}
+                    {shown.trackingNo ?? '송장을 모르는 상자'}
                   </p>
                   <p
                     className={cn(

@@ -110,7 +110,7 @@ describe('allocateLines — 모자란 줄 보고', () => {
   });
 });
 
-describe('allocateLines — 박스 단위 고정점(막는 박스만 보고)', () => {
+describe('allocateLines — 상자 단위 고정점(막는 상자만 보고)', () => {
   it('재고 5, A 6개·B 3개 — A 만 막히고 B 의 배정은 남는다(줄 순서와 무관)', () => {
     const capacities = [cap('sku', 'loc-a', 'A-01', 5)];
     for (const [aId, bId] of [
@@ -130,7 +130,7 @@ describe('allocateLines — 박스 단위 고정점(막는 박스만 보고)', (
     }
   });
 
-  it('세 박스가 다투면 가장 앞선 줄 id 의 박스가 이기고, 뒤 박스들은 남은 용량으로 잰다', () => {
+  it('세 상자가 다투면 가장 앞선 줄 id 의 상자가 이기고, 뒤 상자들은 남은 용량으로 잰다', () => {
     const { drafts, shortages } = allocateLines(
       [line('l1', 'sku', 3, 'box-1'), line('l2', 'sku', 3, 'box-2'), line('l3', 'sku', 2, 'box-3')],
       [cap('sku', 'loc-a', 'A-01', 5)],
@@ -143,7 +143,7 @@ describe('allocateLines — 박스 단위 고정점(막는 박스만 보고)', (
     expect(shortages.map((s) => [s.workItemId, s.shortQty])).toEqual([['box-2', 3]]);
   });
 
-  it('여러 줄 박스: 스스로 못 채우는 박스가 앞선 줄로 쥔 몫은 다른 박스를 막지 않는다', () => {
+  it('여러 줄 상자: 스스로 못 채우는 상자가 앞선 줄로 쥔 몫은 다른 상자를 막지 않는다', () => {
     const { drafts, shortages } = allocateLines(
       [line('l1', 'sku-s', 2, 'box-r'), line('l2', 'sku-s', 4, 'box-q'), line('l4', 'sku-t', 5, 'box-r')],
       [cap('sku-s', 'loc-a', 'A-01', 5)],
@@ -156,7 +156,7 @@ describe('allocateLines — 박스 단위 고정점(막는 박스만 보고)', (
     ]);
   });
 
-  it('막힌 박스의 사유는 막힌 줄에 대해서만 적치 대기분을 소진한다', () => {
+  it('막힌 상자의 사유는 막힌 줄에 대해서만 적치 대기분을 소진한다', () => {
     const { shortages } = allocateLines(
       [line('l1', 'sku', 3, 'box-1'), line('l2', 'sku', 4, 'box-2')],
       [cap('sku', 'loc-a', 'A-01', 5)],

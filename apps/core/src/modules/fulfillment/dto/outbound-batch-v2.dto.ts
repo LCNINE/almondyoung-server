@@ -101,7 +101,7 @@ export class OutboundBatchWorkItemResponseDto {
   exclusionReason: string | null;
   recoveryReason: string | null;
   waitingOperationId: string | null;
-  @ApiPropertyOptional({ enum: ['draft', 'canceled'], nullable: true, description: '이탈이 끝나면 박스가 갈 곳' })
+  @ApiPropertyOptional({ enum: ['draft', 'canceled'], nullable: true, description: '이탈이 끝나면 상자가 갈 곳' })
   exitTo: 'draft' | 'canceled' | null;
   pickerClaim: BatchClaimStateDto;
   packerClaim: BatchClaimStateDto;
@@ -272,7 +272,7 @@ export class OutboundBatchV2ListItemDto {
   @ApiProperty({ description: '빠진 상자를 뺀 상자 수' })
   totalBoxes: number;
   totalQty: number;
-  @ApiProperty({ description: '빼는 중인 박스 수 — 배치 카드의 «빠지는 중 N»' })
+  @ApiProperty({ description: '빼는 중인 상자 수 — 배치 카드의 «빠지는 중 N»' })
   withdrawingItems: number;
   @ApiProperty({
     type: () => OutboundBatchStatusCountsDto,

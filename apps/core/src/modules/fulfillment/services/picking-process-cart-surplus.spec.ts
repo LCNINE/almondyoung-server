@@ -7,7 +7,7 @@ import type {
 type Exposed = { withAggregateThenSortStrategy: (...args: unknown[]) => Promise<AggregateCartSurplusReturnResult> };
 
 describe('PickingProcessService.aggregateCartSurplusReturn', () => {
-  it('draft 로 나간 박스의 대기 오퍼레이션 재개는 전략 트랜잭션이 끝난 뒤에 부른다', async () => {
+  it('draft 로 나간 상자의 대기 오퍼레이션 재개는 전략 트랜잭션이 끝난 뒤에 부른다', async () => {
     const order: string[] = [];
     const exited = [{ workItemId: 'w1', shipmentId: 's1', exitTo: 'draft', waitingOperationId: 'op1' }];
     const result = { exited } as AggregateCartSurplusReturnResult;

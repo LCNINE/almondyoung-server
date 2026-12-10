@@ -58,7 +58,7 @@ describe('ReturnBinController', () => {
     expect(methods.indexOf('mine')).toBeLessThan(methods.indexOf('lookup'));
   });
 
-  it.each([undefined, 'RB-1'])('박스에서 빼기는 바구니 %s와 멱등 키를 위임한다', async (returnBinBarcode) => {
+  it.each([undefined, 'RB-1'])('상자에서 빼기는 바구니 %s와 멱등 키를 위임한다', async (returnBinBarcode) => {
     const dto = { barcode: '880', returnBinBarcode, quantity: 1 };
 
     await controller.removeFromBox('s-1', dto, 'key-1', { userId: 'u-1', roles: [] });

@@ -16,7 +16,7 @@ describeIfDb('보충 대기 조회 (스펙 A6)', () => {
   });
   const readerFor = (tx: DbTx) => new RefillPendingReader(ambientDbService(tx));
 
-  it('다른 위치에서 채운 박스는 가져올 위치·상품·수량과 함께 나온다', async () => {
+  it('다른 위치에서 채운 상자는 가져올 위치·상품·수량과 함께 나온다', async () => {
     await inRollbackTx(db, async (tx) => {
       const started = await startedShortPickBox(tx, 0);
       const spare = await seedSpareStock(tx, started.box, 5);
@@ -75,7 +75,7 @@ describeIfDb('보충 대기 조회 (스펙 A6)', () => {
     });
   });
 
-  it('여러 박스는 결품 오퍼레이션 완료 순으로 나온다 — 폴링마다 섞이지 않는다', async () => {
+  it('여러 상자는 결품 오퍼레이션 완료 순으로 나온다 — 폴링마다 섞이지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const first = await startedShortPickBox(tx, 0);
       const second = await startedShortPickBox(tx, 0);

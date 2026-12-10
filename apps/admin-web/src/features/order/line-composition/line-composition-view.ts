@@ -106,18 +106,18 @@ const RETRY_CODES = new Set([
   'SHIPMENT_COMPONENT_CHANGED_RETRY',
   'FULFILLMENT_INVARIANT_COMPONENT_CHANGED_RETRY',
 ]);
-const RETRY_MESSAGE = '박스가 방금 바뀌었습니다. 다시 시도해 주세요.';
+const RETRY_MESSAGE = '상자가 방금 바뀌었습니다. 다시 시도해 주세요.';
 
 // core 가 수정 경로에서 던지는 코드 → 거절 사유. 목록은 spec 이 core 소스에서 다시 도출해 대조한다
 export const COMPOSITION_ERROR_MESSAGES: Record<string, string> = {
   LINE_NOT_PHYSICAL: '디지털 상품 라인은 구성을 지정할 수 없습니다.',
   DROP_SHIP_NOT_SUPPORTED: '직배송 출고·직배송 SKU 에는 지정할 수 없습니다.',
-  LINE_BOX_NOT_DRAFT: '작성 중이 아닌 박스에 담겨 있어 바꿀 수 없습니다.',
-  BOX_NOT_DRAFT: '작성 중이 아닌 박스에 담겨 있어 바꿀 수 없습니다.',
+  LINE_BOX_NOT_DRAFT: '작성 중이 아닌 상자에 담겨 있어 바꿀 수 없습니다.',
+  BOX_NOT_DRAFT: '작성 중이 아닌 상자에 담겨 있어 바꿀 수 없습니다.',
   COMPOSITION_NOT_FROZEN:
     '출고는 만들어졌지만 구성이 기록되지 않은 라인입니다. 개발팀에 알려 주세요.',
   COMPOSITION_UNITS_AMBIGUOUS:
-    '박스에 담긴 수량을 판매 단위로 나눌 수 없어 바꿀 수 없습니다.',
+    '상자에 담긴 수량을 판매 단위로 나눌 수 없어 바꿀 수 없습니다.',
   COMPOSITION_ITEMS_INVALID:
     'SKU 를 중복 없이 고르고 1개당 수량은 1 이상 정수로 넣어 주세요.',
   LINE_NOT_IN_FULFILLMENT: '출고에 실리지 않은 라인이라 바꿀 수 없습니다.',
@@ -130,12 +130,12 @@ export const COMPOSITION_ERROR_MESSAGES: Record<string, string> = {
   SHIPMENT_COMPONENT_CHANGED_RETRY: RETRY_MESSAGE,
   FULFILLMENT_INVARIANT_COMPONENT_CHANGED_RETRY: RETRY_MESSAGE,
   SHIPMENT_ACTIVE_WORK_ITEM:
-    '배치 작업에 들어간 박스입니다. 배치에서 뺀 뒤 다시 하세요.',
+    '배치 작업에 들어간 상자입니다. 배치에서 뺀 뒤 다시 하세요.',
   SHIPMENT_CUSTODY_EXISTS:
-    '피킹·검수된 수량이 있는 박스입니다. 피킹을 되돌린 뒤 다시 하세요.',
+    '피킹·검수된 수량이 있는 상자입니다. 피킹을 되돌린 뒤 다시 하세요.',
   SHIPMENT_ACTIVE_INVOICE:
-    '송장이 발행된 박스입니다. 송장을 취소한 뒤 다시 하세요.',
-  AMEND_WOULD_EMPTY_BOX: '박스가 비게 되어 바꿀 수 없습니다.',
+    '송장이 발행된 상자입니다. 송장을 취소한 뒤 다시 하세요.',
+  AMEND_WOULD_EMPTY_BOX: '상자가 비게 되어 바꿀 수 없습니다.',
   ALLOCATION_EXCLUSION_LINEAGE_AMBIGUOUS:
     '배정 제외 상태가 일치하지 않습니다. 기존 출고의 배정 제외를 해제하거나 SKU 구성을 확인한 뒤 다시 적용해 주세요.',
 };
@@ -192,10 +192,10 @@ function lineBoxNotDraftView(
       links: [],
     };
   const message = blocked.boxes.some((b) => b.batchId)
-    ? '배치에 들어간 박스가 있습니다. 배치에서 뺀 뒤 다시 하세요.'
+    ? '배치에 들어간 상자가 있습니다. 배치에서 뺀 뒤 다시 하세요.'
     : blocked.boxes.some((b) => b.hasActiveWaybill)
-      ? '송장이 발행된 박스가 있습니다. 송장을 취소한 뒤 다시 하세요.'
-      : '확정된 박스가 있습니다. 작성 중 박스만 바꿀 수 있습니다.';
+      ? '송장이 발행된 상자가 있습니다. 송장을 취소한 뒤 다시 하세요.'
+      : '확정된 상자가 있습니다. 작성 중 상자만 바꿀 수 있습니다.';
   const links: CompositionErrorView['links'] = [];
   const seen = new Set<string>();
   const push = (label: string, href: string) => {

@@ -13,7 +13,7 @@ import { BigPanel, BoxCard, QueueTrouble, RecentList, WorkGrid } from './panels'
 import type { RecentEntry } from './recent';
 import { INTAKE_BLOCKED_MESSAGE } from './useInspectionBox';
 
-const ALREADY_EXITED_MESSAGE = '이미 다 뺀 박스예요 — 이 상품은 바구니에 넣지 마세요.';
+const ALREADY_EXITED_MESSAGE = '이미 다 뺀 상자예요 — 이 상품은 바구니에 넣지 마세요.';
 
 export function WithdrawWork({
   box,
@@ -73,7 +73,7 @@ export function WithdrawWork({
     // 앞 스캔의 결과를 모르는 채 같은 상품을 또 찍으면 한 개가 두 번 빠진다
     if (!queue.ready || queue.error()) return onAlert(INTAKE_BLOCKED_MESSAGE, code);
     if (isReturnBinCode(code)) return onAlert('바구니 바코드예요 — 뺄 상품을 찍어 주세요.', code);
-    if (cartOnly) return onAlert('박스에서 뺄 상품은 없어요. 카트 몫은 분류대에서 빠져요.', code);
+    if (cartOnly) return onAlert('상자에서 뺄 상품은 없어요. 카트 몫은 분류대에서 빠져요.', code);
     queue.enqueue({ barcode: code });
   };
 

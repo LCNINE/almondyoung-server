@@ -37,7 +37,7 @@ export function batchExitReasonOf(reason: string): BatchExitReason {
   const text = reason.trim();
 
   if (text === BATCH_EXIT_REASONS.stationWithdraw) {
-    return { place: '물류앱 출고 검수', reason: '박스 빼기' };
+    return { place: '물류앱 출고 검수', reason: '상자 빼기' };
   }
 
   if (text.startsWith(BATCH_EXIT_REASONS.shortPickPrefix)) {

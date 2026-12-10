@@ -9,7 +9,7 @@ import { useScanner } from '../../core/hardware/scan/useScanner';
 import { fetchJoinCandidates, joinBoxIntoBatch, type JoinCandidate, type JoinOutcome } from './batchJoin';
 import { JoinOutcomeView } from './JoinOutcomeView';
 
-const NOT_FOUND = '이 번호로 넣을 수 있는 박스를 찾지 못했어요. 이 창고의 출고 대상인지 확인해 주세요.';
+const NOT_FOUND = '이 번호로 넣을 수 있는 상자를 찾지 못했어요. 이 창고의 출고 대상인지 확인해 주세요.';
 
 /** 시작된 배치에 급한 박스를 넣는다(스펙 §7). 주문번호·송장번호 입력이나 스캔 → 찾기 → (여럿이면 고르기) → 넣기·출력. */
 export function JoinBoxPanel({
@@ -89,7 +89,7 @@ export function JoinBoxPanel({
 
   return (
     <section className="space-y-2 rounded border border-blue-300 px-3 py-2">
-      <p className="font-medium">이 배치에 박스 넣기</p>
+      <p className="font-medium">이 배치에 상자 넣기</p>
       <form
         className="flex gap-2"
         onSubmit={(e) => {
@@ -120,7 +120,7 @@ export function JoinBoxPanel({
                 {candidate.lines.map((line) => `${line.skuName} ${line.qty}`).join(', ')}
               </p>
               <Button type="button" disabled={busy} onClick={() => void join(candidate)}>
-                이 박스 넣기
+                이 상자 넣기
               </Button>
             </li>
           ))}

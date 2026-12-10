@@ -57,7 +57,7 @@ const LINES: BoxLine[] = [
     coversBoxLabels: ['L5', 'L6', 'L7', 'L8', 'L9'],
     alreadyCountedInOtherBoxes: 612,
   }),
-  line({ lineId: 'L4', kind: 'free', productName: '박스테이프', expectedQty: 2 }),
+  line({ lineId: 'L4', kind: 'free', productName: '상자테이프', expectedQty: 2 }),
 ];
 
 const view = (over: Partial<BoxView> = {}): BoxView => ({

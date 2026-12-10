@@ -1618,7 +1618,7 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
         batchNumber: batch.batchNumber,
         exitedAt: expect.any(String),
         place: '물류앱 출고 검수',
-        reason: '박스 빼기',
+        reason: '상자 빼기',
         needsNewWaybill: true,
       });
       expect(

@@ -31,11 +31,11 @@ const items = [
 ];
 
 describe('배치 집계', () => {
-  it('진행은 출고된 박스 / 빠진 박스를 뺀 전체(스펙 §5.5)', () => {
+  it('진행은 출고된 상자 / 빠진 상자를 뺀 전체(스펙 §5.5)', () => {
     expect(batchProgressOf('B-1002', items)).toEqual({ code: 'B-1002', done: 2, total: 7 });
   });
 
-  it('완료·검수 중·대기·빠지는 중 — 빠진 박스는 세지 않는다', () => {
+  it('완료·검수 중·대기·빠지는 중 — 빠진 상자는 세지 않는다', () => {
     expect(boxCountsOf(items)).toEqual({ done: 2, working: 3, waiting: 1, withdrawing: 1 });
   });
 
@@ -93,7 +93,7 @@ describe('배치 목록 순서와 시작 전 배치 알림', () => {
   });
 });
 
-describe('배치 현황 박스 줄(스펙 §8 F2)', () => {
+describe('배치 현황 상자 줄(스펙 §8 F2)', () => {
   const state = (patch: Record<string, unknown>) => ({
     shipmentId: 's',
     workItemId: 'wi',
@@ -162,7 +162,7 @@ describe('배치 현황 박스 줄(스펙 §8 F2)', () => {
     });
   });
 
-  it('취소 대기 박스는 송장이 없어도 빨간 취소 대기 줄로 그린다', () => {
+  it('취소 대기 상자는 송장이 없어도 빨간 취소 대기 줄로 그린다', () => {
     expect(boxRowOf(state({ cancelPending: true, trackingNo: null }))).toEqual({
       shipmentId: 's',
       trackingNo: '',
@@ -175,12 +175,12 @@ describe('배치 현황 박스 줄(스펙 §8 F2)', () => {
     expect(boxRowOf(state({ cancelPending: true, state: 'never_printed' }))?.status).toBe('취소 대기');
   });
 
-  it('취소 대기 박스가 하나라도 있으면 빼기 안내를 띄운다', () => {
+  it('취소 대기 상자가 하나라도 있으면 빼기 안내를 띄운다', () => {
     expect(hasCancelPending([state({}), state({ cancelPending: true })])).toBe(true);
     expect(hasCancelPending([state({}), state({ cancelPending: false })])).toBe(false);
   });
 
-  it('손이 가야 하는 박스(송장·빠지는 중)가 위로, 시작 전은 맨 아래, 같은 무리 안에서는 송장번호 순', () => {
+  it('손이 가야 하는 상자(송장·빠지는 중)가 위로, 시작 전은 맨 아래, 같은 무리 안에서는 송장번호 순', () => {
     const rows: BoxRow[] = [
       row({ shipmentId: 'a', trackingNo: '3', status: '검수 대기', tone: 'idle', action: 'open' }),
       row({ shipmentId: 'b', trackingNo: '2', status: '재출력', tone: 'alert', action: 'print' }),

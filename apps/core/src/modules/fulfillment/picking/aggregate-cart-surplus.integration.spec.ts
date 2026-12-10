@@ -73,7 +73,7 @@ describeIfDb('토탈피킹 카트 여분 되돌림 (스펙 §8, PR 3)', () => {
   ) =>
     wiring.aggregate.returnCartSurplus({ ...input, cartId: 'CART-1', actor, idempotencyKey: `cs-${randomUUID()}` }, tx);
 
-  it('빼는 박스 몫만큼만 받는다 — 넘으면 CART_SURPLUS_NOT_PENDING', async () => {
+  it('빼는 상자 몫만큼만 받는다 — 넘으면 CART_SURPLUS_NOT_PENDING', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, wiring, sessionId, bin } = await cartLoaded(tx);
       await expect(
@@ -95,7 +95,7 @@ describeIfDb('토탈피킹 카트 여분 되돌림 (스펙 §8, PR 3)', () => {
     });
   });
 
-  it('여분 2 를 바구니에 넣으면 그 박스가 나가고, 카트에는 남는 박스 몫 1 만 남는다', async () => {
+  it('여분 2 를 바구니에 넣으면 그 상자가 나가고, 카트에는 남는 상자 몫 1 만 남는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { first, second, wiring, sessionId, bin } = await cartLoaded(tx);
       const result = await returnSurplus(

@@ -23,7 +23,7 @@ const batchReads = (server: { requests: Array<{ path: string }> }) =>
   server.requests.filter((r) => /^\/outbound-batches\/[^/]+\/work-items$/.test(r.path)).length;
 
 describe('뺄 상품(스펙 §6.2 withdrawing)', () => {
-  it('빼는 중인 박스 송장이면 뺄 목록 — 상품을 찍으면 바구니로, 다 빼면 «빠진 박스»', async () => {
+  it('빼는 중인 상자 송장이면 뺄 목록 — 상품을 찍으면 바구니로, 다 빼면 «빠진 상자»', async () => {
     const { server } = await setupInspection({ boxes: [WITHDRAWING] });
     await openBox('421033881907');
     expect(await screen.findByText('뺄 상품을 찍어 주세요')).toBeInTheDocument();
@@ -36,7 +36,7 @@ describe('뺄 상품(스펙 §6.2 withdrawing)', () => {
     expect(within(recent()).queryByText('8801002')).toBeNull();
     const before = batchReads(server);
     scan('8801002');
-    expect(await screen.findByText('빠진 박스')).toBeInTheDocument();
+    expect(await screen.findByText('빠진 상자')).toBeInTheDocument();
     expect(flash()).toBe('complete');
     expect(server.box('421033881907')?.withdrawn).toBe(true);
     // 박스가 빠지면 상태바 배치 분모가 바로 줄도록 배치 항목을 다시 읽는다
@@ -120,12 +120,12 @@ describe('뺄 상품(스펙 §6.2 withdrawing)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('바구니 바코드예요');
   });
 
-  it('F11 로 뺀 박스는 그 자리에서 뺄 상품으로 이어 간다', async () => {
+  it('F11 로 뺀 상자는 그 자리에서 뺄 상품으로 이어 간다', async () => {
     const { server } = await setupInspection({});
     await openBox('421033881907');
     scan('8801002');
     await waitFor(() => expect(server.scans).toHaveLength(1));
-    await waitFor(() => expect(screen.getByRole('button', { name: /박스 빼기/ })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: /상자 빼기/ })).toBeInTheDocument());
     press('F11');
     press('F11');
     // F11 두 번 → 빼기 → 송장 재조회 → 뺄 상품, 다시 빼기 → 빠진 박스까지 왕복이 길다. CI 부하에서 기본 1초를 넘긴다
@@ -134,10 +134,10 @@ describe('뺄 상품(스펙 §6.2 withdrawing)', () => {
     expect(within(recent()).getAllByText('4210-3388-1907')).toHaveLength(1);
     await waitFor(() => expect(document.querySelector('[data-intake="open"]')).not.toBeNull());
     scan('8801002');
-    expect(await screen.findByText('빠진 박스', undefined, SLOW)).toBeInTheDocument();
+    expect(await screen.findByText('빠진 상자', undefined, SLOW)).toBeInTheDocument();
   });
 
-  it('검수 중에 박스가 배치에서 빠졌으면 상품을 찍는 순간 뺄 상품으로 넘어가고 이유를 알린다', async () => {
+  it('검수 중에 상자가 배치에서 빠졌으면 상품을 찍는 순간 뺄 상품으로 넘어가고 이유를 알린다', async () => {
     const { server } = await setupInspection({});
     await openBox('421033881907');
     scan('8801002');
@@ -162,21 +162,21 @@ describe('뺄 상품(스펙 §6.2 withdrawing)', () => {
     expect(await screen.findByText('송장을 찍어 주세요')).toBeInTheDocument();
   });
 
-  it('빠진 박스 화면에서 다른 송장은 새 박스로 열고, 상품은 앞 스캔 확인 중이라고 하지 않는다', async () => {
+  it('빠진 상자 화면에서 다른 송장은 새 상자로 열고, 상품은 앞 스캔 확인 중이라고 하지 않는다', async () => {
     const { server } = await setupInspection({ boxes: [WITHDRAWING, BOX2] });
     await openBox('421033881907');
     scan('8801002');
     await waitFor(() => expect(within(list()).getByText('1')).toBeInTheDocument());
     scan('8801002');
-    await screen.findByText('빠진 박스');
+    await screen.findByText('빠진 상자');
     scan('8801002');
     await waitFor(() => expect(flash()).toBe('error'));
     expect(screen.queryByText('앞 스캔을 확인하고 있어요. 확인이 끝난 뒤 다시 찍어 주세요.')).toBeNull();
     expect(await screen.findByText('이미 다 뺀 상자예요. 다음 송장을 찍어 주세요.')).toBeInTheDocument();
-    expect(screen.getByText('빠진 박스')).toBeInTheDocument();
+    expect(screen.getByText('빠진 상자')).toBeInTheDocument();
     scan('421033881915');
     await waitFor(() => expect(document.querySelector('[data-intake="open"]')).not.toBeNull());
-    expect(screen.queryByText('빠진 박스')).toBeNull();
+    expect(screen.queryByText('빠진 상자')).toBeNull();
     expect(server.requests.some((r) => r.path.endsWith('/return-bin-removals') && r.path.includes('421033881915'))).toBe(false);
   });
 
@@ -209,7 +209,7 @@ describe('뺄 상품(스펙 §6.2 withdrawing)', () => {
   });
 });
 
-describe('빠진 박스 뒤 다음 할 일', () => {
+describe('빠진 상자 뒤 다음 할 일', () => {
   const bar = () => within(screen.getByRole('toolbar', { name: '기능키' }));
   const next = async () => within(await screen.findByRole('region', { name: '다음 할 일' }));
 
@@ -220,7 +220,7 @@ describe('빠진 박스 뒤 다음 할 일', () => {
     scan('8801002');
     await waitFor(() => expect(within(list()).getByText('1')).toBeInTheDocument());
     scan('8801002');
-    await screen.findByText('빠진 박스');
+    await screen.findByText('빠진 상자');
     return setup;
   }
 
@@ -242,7 +242,7 @@ describe('빠진 박스 뒤 다음 할 일', () => {
     box.removals = [];
     box.withdrawn = true;
     scan('421033881907');
-    await screen.findByText('빠진 박스');
+    await screen.findByText('빠진 상자');
     expect(await (await next()).findByText('되돌림 바구니는 비어 있어요.')).toBeInTheDocument();
     expect(bar().queryByRole('button', { name: /되돌림 적치/ })).toBeNull();
     press('F4');

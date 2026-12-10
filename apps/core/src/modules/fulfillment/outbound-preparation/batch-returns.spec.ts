@@ -7,7 +7,7 @@ const source = (path: string) => readFileSync(join(repo, path), 'utf8');
 
 describe('batchExitReasonOf', () => {
   it.each([
-    ['station_withdraw_command', { place: '물류앱 출고 검수', reason: '박스 빼기' }],
+    ['station_withdraw_command', { place: '물류앱 출고 검수', reason: '상자 빼기' }],
     ['short_pick:inventory_shortage', { place: '물류앱 피킹', reason: '결품 — 재고 부족' }],
     ['short_pick:unknown_code', { place: '물류앱 피킹', reason: '결품 — unknown_code' }],
     ['작업 시작 전 뺌 — 송장 미발급·재발급 필요', { place: '물류앱 작업 시작', reason: '송장 미발급·재발급 필요' }],

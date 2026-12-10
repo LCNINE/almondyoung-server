@@ -375,7 +375,7 @@ it('preserves an uncertain outbound operation when login restores saved work', a
         <button>출고 실행</button>
       </WorkArea>
       <WorkArea kind="outbound">
-        <button>다른 박스 찾기</button>
+        <button>다른 상자 찾기</button>
       </WorkArea>
     </>
   );
@@ -392,14 +392,14 @@ it('preserves an uncertain outbound operation when login restores saved work', a
     screen.queryByText(/처리 여부를 확인하고 있어요/)
   ).toBeNull();
   expect(screen.getByText('출고 실행').closest('[inert]')).not.toBeNull();
-  expect(screen.getByText('다른 박스 찾기').closest('[inert]')).toBeNull();
+  expect(screen.getByText('다른 상자 찾기').closest('[inert]')).toBeNull();
   expect(await store.get('uncertain-outbound')).toMatchObject({
     status: 'uncertain',
     attempts: 0,
   });
 });
 
-it('확인할 일에서 박스별로 다시 확인하고, 결과를 보인 뒤 목록과 저장된 스캔에서 뺀다', async () => {
+it('확인할 일에서 상자별로 다시 확인하고, 결과를 보인 뒤 목록과 저장된 스캔에서 뺀다', async () => {
   const scope = JSON.stringify([apiBaseUrl, 'worker']);
   const store = createOperationStore();
   for (const [id, shipment] of [
@@ -447,7 +447,7 @@ it('확인할 일에서 박스별로 다시 확인하고, 결과를 보인 뒤 �
   );
   const dialog = await screen.findByRole('dialog', { name: '확인할 일' });
   expect(dialog).toHaveTextContent('421033881907');
-  expect(dialog).toHaveTextContent('송장을 모르는 박스');
+  expect(dialog).toHaveTextContent('송장을 모르는 상자');
   expect(dialog).toHaveTextContent('상품 바코드 8801 ×2');
 
   await userEvent.click(screen.getAllByRole('button', { name: '다시 확인' })[0]);

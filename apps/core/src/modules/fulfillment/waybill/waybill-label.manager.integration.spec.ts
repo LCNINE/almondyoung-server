@@ -21,7 +21,7 @@ describeIfDb('WaybillLabelManager.render (DB integration)', () => {
     await client.end();
   });
 
-  it('시작된 배치의 한진 송장 박스면 ZPL 과 지문·판차 1 을 돌려준다', async () => {
+  it('시작된 배치의 한진 송장 상자면 ZPL 과 지문·판차 1 을 돌려준다', async () => {
     await inRollbackTx(db, async (tx) => {
       const box = await seedPickableShipment(tx, 2);
       const { trackingNo } = await promoteToCarrierWaybill(tx, box);
@@ -35,7 +35,7 @@ describeIfDb('WaybillLabelManager.render (DB integration)', () => {
     });
   });
 
-  it('시작 전 배치의 박스는 409 WAYBILL_LABEL_NOT_ALLOCATED (I4)', async () => {
+  it('시작 전 배치의 상자는 409 WAYBILL_LABEL_NOT_ALLOCATED (I4)', async () => {
     await inRollbackTx(db, async (tx) => {
       const box = await seedPickableShipment(tx, 2);
       await promoteToCarrierWaybill(tx, box);

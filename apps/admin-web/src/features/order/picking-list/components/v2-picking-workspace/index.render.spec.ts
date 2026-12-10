@@ -191,7 +191,7 @@ describe('피킹 시작 오류 안내', () => {
     {
       name: '재고 부족 상세 목록',
       error: blockedError,
-      summary: '시작하지 못했어요아래 박스를 먼저 처리해 주세요.',
+      summary: '시작하지 못했어요아래 상자를 먼저 처리해 주세요.',
       details: ['재고 부족', 'ORDER-START', '재고가 부족한 상품', '3개 중 1개 부족'],
     },
   ])(
@@ -240,7 +240,7 @@ describe('피킹 시작 오류 안내', () => {
       })
     );
 
-    expect(alertText()).toContain('배치와 해당 박스의 출고 상태를 확인해 주세요.');
+    expect(alertText()).toContain('배치와 해당 상자의 출고 상태를 확인해 주세요.');
     expect(alertText()).not.toContain('관리자에게 문의해 주세요.');
   });
 
@@ -263,7 +263,7 @@ describe('피킹 시작 오류 안내', () => {
     const title = String(receivedToast.title);
     expect(title).toContain('차단 항목 1건');
     expect(title).toContain('주문번호 ORDER-START');
-    expect(title).not.toContain('박스 box-1');
+    expect(title).not.toContain('상자 box-1');
     expect(title).toContain('3개 중 1개 부족');
   });
 
@@ -306,7 +306,7 @@ describe('피킹 시작 오류 안내', () => {
       expect.arrayContaining([
         expect.objectContaining({
           type: 'error',
-          title: expect.stringContaining('박스가 없어서'),
+          title: expect.stringContaining('상자가 없어서'),
         }),
       ])
     );
@@ -318,7 +318,7 @@ describe('피킹 시작 오류 안내', () => {
     await start();
     await act(async () => request.reject(blockedError));
     expect(alertText()).toContain('재고 부족');
-    expect(alertText()).not.toContain('박스가 없어서');
+    expect(alertText()).not.toContain('상자가 없어서');
     expect(toast.getToasts()).toHaveLength(0);
   });
 });

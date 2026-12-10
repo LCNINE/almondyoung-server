@@ -178,7 +178,7 @@ function OutboundQueueContent({
     <div className="space-y-4">
       <ScreenHeader title="출고작업" backTo="/" />
       <p className="text-sm text-neutral-500">
-        송장을 스캔하면 그 박스 작업이 열립니다.
+        송장을 스캔하면 그 상자 작업이 열립니다.
       </p>
       <form
         className="flex gap-2"
@@ -246,7 +246,7 @@ function OutboundQueueContent({
               <p className="font-medium">{batch.batchNumber}</p>
               {batchNameOf(batch) && <p className="text-sm text-neutral-500">{batchNameOf(batch)}</p>}
               <p className="text-sm text-neutral-500">
-                {batch.totalItems}박스 · {batch.totalQty}개
+                {batch.totalItems}상자 · {batch.totalQty}개
               </p>
               {batch.withdrawingItems > 0 && (
                 <p className="text-sm text-amber-700">빠지는 중 {batch.withdrawingItems}</p>
@@ -276,13 +276,13 @@ function OutboundQueueContent({
                     type="button"
                     onClick={() => setPanel({ kind: 'join', batchId: batch.id })}
                   >
-                    박스 넣기
+                    상자 넣기
                   </Button>
                   <Button
                     type="button"
                     onClick={() => setPanel({ kind: 'remove', batchId: batch.id })}
                   >
-                    박스 빼기
+                    상자 빼기
                   </Button>
                 </div>
               )}

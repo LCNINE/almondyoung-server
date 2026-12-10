@@ -66,7 +66,7 @@ function SimpleOutboundScreenContent({
   const scanQueue = useWorkScanQueue<{ barcode: string; quantity: number }>(
     async (input, id) => {
       if (shippedRef.current) {
-        setNotice('출고가 완료된 박스예요. 다음 송장을 확인해 주세요.');
+        setNotice('출고가 완료된 상자예요. 다음 송장을 확인해 주세요.');
         return;
       }
       try {
@@ -102,7 +102,7 @@ function SimpleOutboundScreenContent({
     // 앞 스캔의 결과를 모르는 박스 — 뒤에 줄 세우지 않는다(확인이 끝난 뒤 다시 찍는다)
     if (checkingRef.current) {
       setNotice(
-        '이 박스의 처리 여부를 확인하고 있어요. 확인이 끝난 뒤 다시 찍어 주세요.'
+        '이 상자의 처리 여부를 확인하고 있어요. 확인이 끝난 뒤 다시 찍어 주세요.'
       );
       return;
     }

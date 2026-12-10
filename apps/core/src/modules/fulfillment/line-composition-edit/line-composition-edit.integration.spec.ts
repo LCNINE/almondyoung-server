@@ -105,7 +105,7 @@ describeIfDb('주문별 라인 구성 지정 (#1063 스펙 §7.1)', () => {
     });
   });
 
-  it('FO 뒤: SKU 교체가 박스를 맞추고 amendment 를 남기며, 다시 불러도 바뀌지 않고, 뒤이은 고객 전체 취소가 통과한다', async () => {
+  it('FO 뒤: SKU 교체가 상자를 맞추고 amendment 를 남기며, 다시 불러도 바뀌지 않고, 뒤이은 고객 전체 취소가 통과한다', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wire(tx);
       const fx = await seedOrderWithDraftBox(tx, w.logistics, {
@@ -189,7 +189,7 @@ describeIfDb('주문별 라인 구성 지정 (#1063 스펙 §7.1)', () => {
     });
   });
 
-  it('라인이 담긴 박스가 draft 가 아니면 LINE_BOX_NOT_DRAFT 와 박스 목록', async () => {
+  it('라인이 담긴 상자가 draft 가 아니면 LINE_BOX_NOT_DRAFT 와 상자 목록', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wire(tx);
       const fx = await seedOrderWithDraftBox(tx, w.logistics, {
@@ -214,7 +214,7 @@ describeIfDb('주문별 라인 구성 지정 (#1063 스펙 §7.1)', () => {
     });
   });
 
-  it('SKU 가 다른 박스로 갈라진 라인은 COMPOSITION_UNITS_AMBIGUOUS, 아무것도 바뀌지 않는다', async () => {
+  it('SKU 가 다른 상자로 갈라진 라인은 COMPOSITION_UNITS_AMBIGUOUS, 아무것도 바뀌지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wire(tx);
       const fx = await seedOrderWithDraftBox(tx, w.logistics, {
@@ -248,7 +248,7 @@ describeIfDb('주문별 라인 구성 지정 (#1063 스펙 §7.1)', () => {
     });
   });
 
-  it('박스를 세고 잠그는 사이 라인이 다른 박스로 옮겨지면 SHIPMENT_COMPONENT_CHANGED_RETRY, 아무것도 바뀌지 않는다', async () => {
+  it('상자를 세고 잠그는 사이 라인이 다른 상자로 옮겨지면 SHIPMENT_COMPONENT_CHANGED_RETRY, 아무것도 바뀌지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wire(tx);
       const fx = await seedOrderWithDraftBox(tx, w.logistics, {
@@ -396,7 +396,7 @@ describeIfDb('주문별 라인 구성 지정 (#1063 스펙 §7.1)', () => {
     });
   });
 
-  it('FO 항목은 있는데 살아 있는 박스가 없는 라인은 LINE_NOT_IN_FULFILLMENT — 구성·amendment 를 쓰지 않는다', async () => {
+  it('FO 항목은 있는데 살아 있는 상자가 없는 라인은 LINE_NOT_IN_FULFILLMENT — 구성·amendment 를 쓰지 않는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wire(tx);
       const fx = await seedOrderWithDraftBox(tx, w.logistics, {

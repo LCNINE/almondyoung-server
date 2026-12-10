@@ -359,7 +359,7 @@ function SessionCountScreenContent({ sessionId }: { sessionId: string }) {
                 </Button>
               </div>
               <p className="text-xs text-[#71717a]">
-                상품 바코드를 스캔하면 1개씩 올라가요. 박스 단위는 수량 입력을
+                상품 바코드를 스캔하면 1개씩 올라가요. 상자 단위는 수량 입력을
                 쓰세요.
               </p>
               <p className="text-xs text-[#71717a]">

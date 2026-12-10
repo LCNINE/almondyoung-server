@@ -22,13 +22,13 @@ export function shortPickOutcomeMessage(
   if (result.outcome === 'withdrawing') {
     return {
       tone: 'info',
-      text: '채울 재고가 없어 박스를 배치에서 빼는 중이에요. 현장에서 송장을 스캔해 집은 상품을 되돌림 바구니로 빼면 박스가 초안으로 돌아가요.',
+      text: '채울 재고가 없어 상자를 배치에서 빼는 중이에요. 현장에서 송장을 스캔해 집은 상품을 되돌림 바구니로 빼면 상자가 초안으로 돌아가요.',
     };
   }
   if (result.outcome === 'exited') {
     return {
       tone: 'info',
-      text: '채울 재고가 없어 박스를 배치에서 뺐어요. 박스는 초안으로 돌아갔고 송장은 무효가 됐어요.',
+      text: '채울 재고가 없어 상자를 배치에서 뺐어요. 상자는 초안으로 돌아갔고 송장은 무효가 됐어요.',
     };
   }
   return null;

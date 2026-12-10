@@ -307,7 +307,7 @@ describe('labelErrorMessage — 확인 실패', () => {
   it.each([
     [new LabelConfirmError(1, new ConflictError('LABEL_CONTENT_CHANGED: x', 'CONFLICT')), '인쇄하는 사이 송장 내용이 바뀌었어요. 방금 나온 송장은 버리고 다시 인쇄해 주세요.'],
     [new LabelConfirmError(1, new Error('network')), '송장은 나왔지만 출력 확인을 저장하지 못했어요. 다시 인쇄해 주세요.'],
-    [new ConflictError('WAYBILL_LABEL_NOT_ALLOCATED: x', 'CONFLICT'), '작업이 시작되지 않은 박스예요. 배치 화면에서 「작업 시작」을 먼저 눌러 주세요.'],
+    [new ConflictError('WAYBILL_LABEL_NOT_ALLOCATED: x', 'CONFLICT'), '작업이 시작되지 않은 상자예요. 배치 화면에서 「작업 시작」을 먼저 눌러 주세요.'],
   ])('%#', (error, expected) => expect(labelErrorMessage(error)).toBe(expected));
 });
 

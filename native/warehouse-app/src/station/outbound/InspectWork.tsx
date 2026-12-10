@@ -360,7 +360,7 @@ export function InspectWork({
       : []),
     {
       ...INSPECTION_ACTIONS.withdraw,
-      label: armed === 'withdraw' ? '박스 빼기 확정' : INSPECTION_ACTIONS.withdraw.label,
+      label: armed === 'withdraw' ? '상자 빼기 확정' : INSPECTION_ACTIONS.withdraw.label,
       enabled: work.idle && box.batchId !== null && !withdrawing,
       run: () => arm('withdraw', () => void withdrawBox()),
     },
@@ -461,6 +461,6 @@ function armedMiddle(armed: Exclude<Armed, null>, remaining: number): SummaryMid
     case 'force':
       return { kind: 'armed', keyLabel: 'F10', label: '강제출고' };
     case 'withdraw':
-      return { kind: 'armed', keyLabel: 'F11', label: '박스 빼기' };
+      return { kind: 'armed', keyLabel: 'F11', label: '상자 빼기' };
   }
 }

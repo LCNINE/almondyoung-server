@@ -63,7 +63,7 @@ describeIfDb('SalesOrdersService.planCancellation (DB integration, rollback-only
 
   it.each([
     ['상자 후', true],
-    ['박스 이력 없음', false],
+    ['상자 이력 없음', false],
   ])('%s 전체 — 줄은 만든 순서가 아니라 줄 id 순이다', async (_label, withFo) => {
     await inRollbackTx(db, async (tx) => {
       const w = wireSalesOrders(tx);
@@ -164,7 +164,7 @@ describeIfDb('SalesOrdersService.planCancellation (DB integration, rollback-only
     });
   });
 
-  it('박스 이력 없음(FO 전) — 전체는 줄마다 남은 수량, 부분은 남은 수량 검사', async () => {
+  it('상자 이력 없음(FO 전) — 전체는 줄마다 남은 수량, 부분은 남은 수량 검사', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wireSalesOrders(tx);
       const seed = await seedChannelOrder(tx, w, { withFo: false });
@@ -180,7 +180,7 @@ describeIfDb('SalesOrdersService.planCancellation (DB integration, rollback-only
     });
   });
 
-  it('박스 이력 없음 — 실제 부분 취소(cancelBeforeBoxingPartial)의 상한도 반품 예정 수량을 뺀다', async () => {
+  it('상자 이력 없음 — 실제 부분 취소(cancelBeforeBoxingPartial)의 상한도 반품 예정 수량을 뺀다', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wireSalesOrders(tx);
       const seed = await seedChannelOrder(tx, w, { withFo: false });
@@ -203,7 +203,7 @@ describeIfDb('SalesOrdersService.planCancellation (DB integration, rollback-only
     });
   });
 
-  it('박스 이력 없음 — 이미 전체 취소된 주문의 부분 요청은 cancelBeforeBoxingPartial 과 같은 400', async () => {
+  it('상자 이력 없음 — 이미 전체 취소된 주문의 부분 요청은 cancelBeforeBoxingPartial 과 같은 400', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wireSalesOrders(tx);
       const seed = await seedChannelOrder(tx, w, { withFo: false });
@@ -217,7 +217,7 @@ describeIfDb('SalesOrdersService.planCancellation (DB integration, rollback-only
     });
   });
 
-  it('박스 이력 없음 — 전체 요청인데 출고 수량이 있는 FO 항목이 있으면 cancel 과 같은 400', async () => {
+  it('상자 이력 없음 — 전체 요청인데 출고 수량이 있는 FO 항목이 있으면 cancel 과 같은 400', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wireSalesOrders(tx);
       const seed = await seedChannelOrder(tx, w, { withFo: false });
@@ -268,7 +268,7 @@ describeIfDb('SalesOrdersService.planCancellation (DB integration, rollback-only
     });
   });
 
-  it('상자 후 전체 — 디지털 줄(박스 없음)이 있어도 나간 게 없으면 leavesNothing', async () => {
+  it('상자 후 전체 — 디지털 줄(상자 없음)이 있어도 나간 게 없으면 leavesNothing', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = wireSalesOrders(tx);
       const seed = await seedChannelOrder(tx, w, { withFo: true });
