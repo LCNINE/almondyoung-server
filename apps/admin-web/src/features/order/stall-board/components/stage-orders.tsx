@@ -70,6 +70,8 @@ function tierText(tier: ProgressItem['allocationTier']): string | null {
 }
 
 const TD = cn(BODY_CELL, 'text-center first:border-l');
+// 예약 줄 조치 칸의 두 버튼을 같은 크기로 맞춘다
+const RESERVE_ACTION = 'h-7 w-[92px] justify-center px-2 text-xs';
 const TD_LEFT = cn(BODY_CELL, 'text-left first:border-l');
 
 /** 아래 목록 — 세부 상태 칩, 갇힘만, 채널, 정렬. 체류 긴 순이 기본(스펙 D7). 주문번호를 누르면 줄 아래에 CS 상세를 편다. */
@@ -123,14 +125,14 @@ export function StageOrders(props: {
   });
   const meta = BOARD_STAGES.find((s) => s.key === props.stage)!;
   const colWidths = [
-    150,
+    130,
     90,
-    210,
+    190,
     0,
     110,
     90,
     ...(isReserve ? [200] : []),
-    150,
+    120,
     90,
     ...(isCancelRequest || isReserve ? [110] : []),
   ];
@@ -423,7 +425,7 @@ export function StageOrders(props: {
                     {isReserve && (
                       <td className={cn(TD, 'whitespace-nowrap')}>
                         <div className="flex flex-col items-center gap-[3px]">
-                          {r.shortage && !held ? <ShortageSplitAction shortage={r.shortage} fulfillmentOrderId={r.fulfillmentOrderId} /> : null}
+                          {r.shortage && !held ? <ShortageSplitAction shortage={r.shortage} fulfillmentOrderId={r.fulfillmentOrderId} className={RESERVE_ACTION} /> : null}
                           <TierMenu item={r} stage={props.stage} onPick={setTiering} />
                         </div>
                       </td>
@@ -483,6 +485,7 @@ function TierMenu(props: {
       <AllocationTierMenu
         current={props.item.allocationTier}
         label={`주문 ${props.item.orderNo} 순위 바꾸기`}
+        className={RESERVE_ACTION}
         onPick={(tier) =>
           props.onPick({
             fulfillmentOrderId: placement.fulfillmentOrderId,
