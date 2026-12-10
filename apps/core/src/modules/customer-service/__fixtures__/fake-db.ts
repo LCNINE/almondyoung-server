@@ -131,11 +131,16 @@ export function makeFakeDb(seed: Map<unknown, Row[]> = new Map()) {
   const tx: any = {
     select: () => ({
       from: (table: unknown) => {
+        const limitRows = (rows: Row[], count: number) => {
+          const limited = Promise.resolve(rows.slice(0, count)) as Promise<Row[]> & { for: () => Promise<Row[]> };
+          limited.for = () => limited;
+          return limited;
+        };
         const makeSelectResult = (rows: Row[]) => {
           const r = [...rows] as Row[] & { orderBy: () => any; limit: (n: number) => Promise<Row[]> };
           Object.defineProperties(r, {
-            orderBy: { value: () => ({ limit: (n: number) => Promise.resolve(rows.slice(0, n)) }) },
-            limit: { value: (n: number) => Promise.resolve(rows.slice(0, n)) },
+            orderBy: { value: () => ({ limit: (n: number) => limitRows(rows, n) }) },
+            limit: { value: (n: number) => limitRows(rows, n) },
           });
           return r;
         };
@@ -144,8 +149,8 @@ export function makeFakeDb(seed: Map<unknown, Row[]> = new Map()) {
           where: (predicate: unknown) => makeSelectResult(filterRows(state.get(table), predicate)),
           innerJoin: () => chain,
           leftJoin: () => chain,
-          orderBy: () => ({ limit: (n: number) => Promise.resolve(state.get(table).slice(0, n)) }),
-          limit: (n: number) => Promise.resolve(state.get(table).slice(0, n)),
+          orderBy: () => ({ limit: (n: number) => limitRows(state.get(table), n) }),
+          limit: (n: number) => limitRows(state.get(table), n),
         };
         return chain;
       },
