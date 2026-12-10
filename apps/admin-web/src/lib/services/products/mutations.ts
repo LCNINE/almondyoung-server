@@ -847,13 +847,15 @@ export const useSaveVersionAddons = () => {
       versionId: string;
       dto: SaveProductAddonsDto;
     }) => products.versions.saveAddons(masterId, versionId, dto),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: productQueryKeys.versionAddons(
-          variables.masterId,
-          variables.versionId
-        ),
-      });
+    onSuccess: async (saved, variables) => {
+      const queryKey = productQueryKeys.versionAddons(
+        variables.masterId,
+        variables.versionId
+      );
+
+      queryClient.setQueryData(queryKey, saved);
+
+      await queryClient.invalidateQueries({ queryKey });
     },
   });
 };

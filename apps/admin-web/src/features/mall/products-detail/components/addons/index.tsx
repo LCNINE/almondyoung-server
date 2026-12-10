@@ -5,6 +5,7 @@ import { GripVertical, Plus, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   DndContext,
+  KeyboardSensor,
   PointerSensor,
   closestCenter,
   useSensor,
@@ -14,6 +15,7 @@ import {
 import {
   SortableContext,
   arrayMove,
+  sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
@@ -32,6 +34,7 @@ import { useVersionAddons } from '@/lib/services/products/queries';
 import { useProductDetailSuspense } from '@/lib/services/products/use-product-detail';
 import type { ProductAddonView } from '@/lib/types/dto/products';
 import { canEditProductOptions } from '../options/product-options-model';
+import { addonEditState } from './addons-model';
 
 type Props = { masterId: string; versionId: string | null };
 
@@ -68,18 +71,20 @@ const formatQuantity = (quantity: number | null | undefined) => {
 function AddonRowView({
   row,
   editable,
+  sortable,
   busy,
   onLabelChange,
   onRemove,
 }: {
   row: AddonRow;
   editable: boolean;
+  sortable: boolean;
   busy: boolean;
   onLabelChange: (label: string) => void;
   onRemove: () => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: row.variantId, disabled: !editable });
+    useSortable({ id: row.variantId, disabled: !sortable });
 
   return (
     <div
@@ -89,7 +94,7 @@ function AddonRowView({
         isDragging ? 'shadow-sm opacity-80' : ''
       }`}
     >
-      {editable ? (
+      {sortable ? (
         <button
           type="button"
           className="cursor-grab touch-none text-gray-300 hover:text-gray-500"
@@ -157,14 +162,26 @@ function ProductDetailAddonsContent({
   const canEdit = canEditProductOptions(detail);
   const [rows, setRows] = useState<AddonRow[]>([]);
   const [dirty, setDirty] = useState(false);
+  const [initialized, setInitialized] = useState(false);
   const [picking, setPicking] = useState(false);
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
   );
+  const { canAdd, canSave, canReorder } = addonEditState({
+    canEdit,
+    initialized,
+    loadFailed: addons.isError,
+    saving: save.isPending,
+    dirty,
+  });
 
   useEffect(() => {
     if (addons.data && !dirty) {
       setRows(addons.data.map(toRow));
+      setInitialized(true);
     }
   }, [addons.data, dirty]);
 
@@ -174,6 +191,8 @@ function ProductDetailAddonsContent({
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
+    if (!canReorder) return;
+
     const { active, over } = event;
     if (!over || active.id === over.id) return;
 
@@ -185,6 +204,12 @@ function ProductDetailAddonsContent({
   };
 
   const handlePick = (picks: AddItemPick[]) => {
+    if (!canAdd) {
+      setPicking(false);
+
+      return;
+    }
+
     const added = picks
       .filter(
         (pick) =>
@@ -207,6 +232,8 @@ function ProductDetailAddonsContent({
   };
 
   const handleSave = () => {
+    if (!canSave) return;
+
     save.mutate(
       {
         masterId,
@@ -251,7 +278,7 @@ function ProductDetailAddonsContent({
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={save.isPending}
+                  disabled={!canAdd}
                   onClick={() => setPicking(true)}
                 >
                   <Plus data-icon="inline-start" />
@@ -259,7 +286,7 @@ function ProductDetailAddonsContent({
                 </Button>
                 <Button
                   size="sm"
-                  disabled={!dirty || save.isPending}
+                  disabled={!canSave}
                   onClick={handleSave}
                 >
                   {save.isPending ? (
@@ -307,6 +334,7 @@ function ProductDetailAddonsContent({
                   key={row.variantId}
                   row={row}
                   editable={canEdit}
+                  sortable={canReorder}
                   busy={save.isPending}
                   onLabelChange={(label) =>
                     change(
@@ -324,7 +352,7 @@ function ProductDetailAddonsContent({
           </SortableContext>
         </DndContext>
       )}
-      {picking && (
+      {picking && canAdd && (
         <ProductPicker
           multi
           initialKeyword=""

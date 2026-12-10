@@ -41,26 +41,26 @@ export class ProductAddonManager {
 
     const variantIds = addons.map((a) => a.variantId);
     if (new Set(variantIds).size !== variantIds.length) {
-      throw new BadRequestError('The same addon variant is linked more than once');
+      throw new BadRequestError('같은 품목을 두 번 연결했습니다.');
     }
     if (addons.some((a) => a.masterId === masterId)) {
-      throw new BadRequestError('A product cannot be linked as its own addon');
+      throw new BadRequestError('자기 상품은 연결할 수 없습니다.');
     }
     if (await this.reader.isAddonOfAnother(masterId, tx)) {
-      throw new BadRequestError('This product is another product\'s addon, so it cannot have addons of its own');
+      throw new BadRequestError('다른 상품의 선택 옵션인 상품에는 선택 옵션을 붙일 수 없습니다.');
     }
 
     for (const addon of addons) {
       const found = await this.reader.findActiveVariant(addon.masterId, addon.variantId, tx);
       if (!found) {
-        throw new BadRequestError(`Variant ${addon.variantId} is not in the active version of product ${addon.masterId}`);
+        throw new BadRequestError('연결한 품목을 찾을 수 없습니다.');
       }
     }
 
     const nested = await this.reader.activeAddonsOf([...new Set(addons.map((a) => a.masterId))], tx);
     for (const [linkedMasterId, linkedAddons] of nested) {
       if (linkedAddons.length > 0) {
-        throw new BadRequestError(`Product ${linkedMasterId} has addons of its own, so it cannot be linked as an addon`);
+        throw new BadRequestError('선택 옵션이 있는 상품은 연결할 수 없습니다.');
       }
     }
   }
@@ -73,10 +73,10 @@ export class ProductAddonManager {
       .limit(1);
 
     if (!version || version.masterId !== masterId) {
-      throw new NotFoundError(`Version ${versionId} of master ${masterId} not found`);
+      throw new NotFoundError('버전을 찾을 수 없습니다.');
     }
     if (version.status !== 'draft') {
-      throw new BadRequestError('Addons can only be modified on draft versions');
+      throw new BadRequestError('초안에서만 고칠 수 있습니다.');
     }
   }
 }
