@@ -17,6 +17,8 @@ import { DateMapper } from '../../../common/mappers';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiQuery, ApiBody } from '@nestjs/swagger';
 import { ProductMastersService } from '../services/product-masters.service';
 import { ProductVersionsService } from '../services/product-versions.service';
+import { ProductCopyService } from '../services/product-copy.service';
+import { CopyMasterDto } from '../dto/masters/copy-master.dto';
 import {
   MasterProductWithPrimaryVersionDto,
   ProductDto,
@@ -39,6 +41,7 @@ export class ProductMastersController {
     @InjectDb() private readonly dbService: DbService<PimSchema>,
     private readonly productMastersService: ProductMastersService,
     private readonly productVersionsService: ProductVersionsService,
+    private readonly productCopyService: ProductCopyService,
   ) {}
 
   @RequirePermission('catalog.product.write')
@@ -327,6 +330,26 @@ export class ProductMastersController {
 
     // 이미지 정보를 포함한 응답 반환
     return masterDetail;
+  }
+
+  @RequirePermission('catalog.product.write')
+  @Post(':masterId/copy')
+  @ApiOperation({
+    summary: '상품 복사해서 새 상품 초안 만들기',
+    description:
+      '고른 버전(없으면 active, 그것도 없으면 가장 최근 버전)을 새 상품의 draft 로 복사한다. 옵션·품목은 새로 만들고 품목 코드·품번·재고 연결·채널 등록은 복사하지 않는다.',
+  })
+  @ApiParam({ name: 'masterId', description: '복사할 상품의 Master ID' })
+  @ApiResponse({ status: 201, description: '새 상품의 draft 버전' })
+  @ApiResponse({ status: 404, description: '복사할 버전을 찾을 수 없음' })
+  async copyMaster(
+    @Param('masterId') masterId: string,
+    @Body() dto: CopyMasterDto,
+    @User() user: { userId: string },
+  ) {
+    const version = await this.productCopyService.copy(masterId, dto.versionId, user.userId);
+
+    return { id: version.id, masterId: version.masterId, version: version.version, name: version.name };
   }
 
   @RequirePermission('catalog.product.delete')

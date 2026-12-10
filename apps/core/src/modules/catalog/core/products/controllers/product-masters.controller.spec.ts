@@ -18,7 +18,7 @@ describe('ProductMastersController', () => {
         limit: 20,
       }),
     };
-    const controller = new ProductMastersController(null as any, productMastersService as any, null as any);
+    const controller = new ProductMastersController(null as any, productMastersService as any, null as any, null as any);
 
     return { controller, productMastersService };
   }
