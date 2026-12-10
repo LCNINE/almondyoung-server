@@ -13,6 +13,7 @@ import userEvent from '@testing-library/user-event';
 import CsOrderLookup, { CsOrderSearch } from './index';
 import { CsSearchStateProvider } from './search-state';
 import { guardedNavigate } from '@/lib/navigation-guard';
+import { csOrderDateRange } from './cs-date-presets';
 
 const mockGetSalesOrders = jest.fn<Promise<unknown>, unknown[]>();
 const mockSearchSalesOrders = jest.fn();
@@ -317,6 +318,39 @@ it('CS 관리에서 오늘 범위를 직접 선택하면 날짜 검색을 적용
       keywordType: undefined,
       startDate: start.value,
       endDate: end.value,
+      limit: 20,
+      offset: 0,
+    });
+  });
+});
+
+it('빠른 기간을 고른 뒤 찾기를 눌렀을 때만 그 범위로 조회한다', async () => {
+  showSearch(true);
+
+  const start = screen.getByLabelText('주문일 시작 (선택)') as HTMLInputElement;
+  const end = screen.getByLabelText('주문일 끝 (선택)') as HTMLInputElement;
+
+  for (const [label, preset] of [
+    ['어제', 'yesterday'],
+    ['일주일', 'week'],
+    ['최근 30일', 'month'],
+  ] as const) {
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    const range = csOrderDateRange(preset);
+    expect([start.value, end.value]).toEqual([range.startDate, range.endDate]);
+  }
+
+  expect(mockSearchSalesOrders).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+  const range = csOrderDateRange('month');
+
+  await waitFor(() => {
+    expect(mockSearchSalesOrders).toHaveBeenCalledWith({
+      keyword: undefined,
+      keywordType: undefined,
+      startDate: range.startDate,
+      endDate: range.endDate,
       limit: 20,
       offset: 0,
     });

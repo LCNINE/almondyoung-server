@@ -36,7 +36,7 @@ import { OrderFulfillmentSection } from './order-fulfillment-section';
 import { csLineTarget } from './cs-line-target';
 import { salesOrderStatusLabel } from './order-status-label';
 import { shownChannelOrderNo } from '@/lib/utils/order-no';
-import { kstToday } from '@/features/order/matching/lib/date-key';
+import { csOrderDateRange, type CsDatePreset } from './cs-date-presets';
 import { ContactLog } from '@/features/order/stall-board/cs/contact-log';
 import { MemoEditor } from '@/features/order/stall-board/cs/memo-editor';
 import {
@@ -108,6 +108,15 @@ const SEARCH_TYPES: Array<{ value: OrderKeywordType; label: string }> = [
   { value: 'product', label: '상품명' },
   { value: 'trackingNo', label: '현재 송장번호' },
 ];
+const DATE_PRESETS: Array<{ value: CsDatePreset; label: string }> = [
+  { value: 'today', label: '오늘' },
+  { value: 'yesterday', label: '어제' },
+  { value: 'week', label: '일주일' },
+  { value: 'month', label: '최근 30일' },
+];
+const DATE_ACTION_CLASS =
+  'h-9 rounded-md border border-gray-300 px-3 text-sm text-gray-800 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
+
 const ORDER_DATE_FORMAT = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
   dateStyle: 'medium',
@@ -402,20 +411,24 @@ export function CsOrderSearch({
         </button>
         {management && (
           <>
+            {DATE_PRESETS.map((preset) => (
+              <button
+                key={preset.value}
+                type="button"
+                className={DATE_ACTION_CLASS}
+                onClick={() => {
+                  const range = csOrderDateRange(preset.value);
+                  setStartDate(range.startDate);
+                  setEndDate(range.endDate);
+                  setFormError(null);
+                }}
+              >
+                {preset.label}
+              </button>
+            ))}
             <button
               type="button"
-              className="h-9 rounded-md border border-gray-300 px-3 text-sm text-gray-800 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-              onClick={() => {
-                const today = kstToday();
-                setStartDate(today);
-                setEndDate(today);
-              }}
-            >
-              오늘
-            </button>
-            <button
-              type="button"
-              className="h-9 rounded-md border border-gray-300 px-3 text-sm text-gray-800 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              className={DATE_ACTION_CLASS}
               onClick={() => {
                 setStartDate('');
                 setEndDate('');
