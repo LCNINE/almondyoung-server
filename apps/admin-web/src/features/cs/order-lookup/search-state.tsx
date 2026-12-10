@@ -4,6 +4,7 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 import type {
   OrderKeywordType,
   OrderSecondaryKeywordType,
+  SalesOrderStatus,
 } from '@/lib/types/dto/orders';
 import type { SalesChannelSite } from '@/lib/api/domains/sales-channel/vocabulary';
 
@@ -13,6 +14,7 @@ type Search = {
   secondaryType?: OrderSecondaryKeywordType;
   secondaryKeyword?: string;
   channel?: SalesChannelSite;
+  status?: SalesOrderStatus;
   startDate?: string;
   endDate?: string;
 };
@@ -27,6 +29,7 @@ function useSearchStateValues(management: boolean) {
   const [secondaryKeyword, setSecondaryKeyword] = useState('');
   const [secondaryEnabled, setSecondaryEnabled] = useState(false);
   const [channel, setChannel] = useState<SalesChannelSite | ''>('');
+  const [status, setStatus] = useState<SalesOrderStatus | ''>('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [search, setSearch] = useState<Search | null>(null);
@@ -46,6 +49,8 @@ function useSearchStateValues(management: boolean) {
     setSecondaryEnabled,
     channel,
     setChannel,
+    status,
+    setStatus,
     startDate,
     setStartDate,
     endDate,
