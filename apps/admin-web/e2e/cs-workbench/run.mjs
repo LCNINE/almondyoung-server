@@ -248,13 +248,24 @@ async function capture(browser, width) {
         case '/api/proxy/api/sales-orders/search': {
           const body = request.postDataJSON();
           const expected =
-            (body.keyword === 'MOCK-1001' && body.keywordType === 'all') ||
+            (body.keyword === 'MOCK-1001' &&
+              body.keywordType === 'all' &&
+              !body.secondaryKeyword) ||
             (body.keyword === 'SIMPLE-TRACK-1' &&
-              body.keywordType === 'trackingNo');
+              body.keywordType === 'trackingNo' &&
+              !body.secondaryKeyword) ||
+            (body.keyword === 'MOCK-1001' &&
+              body.keywordType === 'orderNo' &&
+              body.secondaryKeyword === '모의 상품' &&
+              body.secondaryKeywordType === 'product');
           if (!readOnlySearch || !expected) {
             unexpected.push('invalid read-only order search');
           }
-          readOnlySearches.push(body.keywordType);
+          readOnlySearches.push(
+            body.secondaryKeywordType
+              ? `${body.keywordType}+${body.secondaryKeywordType}`
+              : body.keywordType
+          );
           return json({
             data: [order],
             total: 1,
@@ -373,18 +384,42 @@ async function capture(browser, width) {
       );
     }
 
-    await page.getByRole('textbox', { name: '검색어' }).fill('MOCK-1001');
+    await page
+      .getByRole('textbox', { name: '검색어', exact: true })
+      .fill('MOCK-1001');
     await page.getByRole('button', { name: '찾기' }).click();
     await page.getByText('검색 결과 1건').waitFor({ timeout: 30_000 });
     await page
       .getByRole('combobox', { name: '찾을 기준' })
       .selectOption('trackingNo');
-    await page.getByRole('textbox', { name: '검색어' }).fill('SIMPLE-TRACK-1');
+    await page
+      .getByRole('textbox', { name: '검색어', exact: true })
+      .fill('SIMPLE-TRACK-1');
     await Promise.all([
       page.waitForResponse(
         (response) =>
           response.url().endsWith('/sales-orders/search') &&
           response.request().postDataJSON()?.keyword === 'SIMPLE-TRACK-1'
+      ),
+      page.getByRole('button', { name: '찾기' }).click(),
+    ]);
+
+    await page.getByRole('checkbox', { name: '자세히 찾기' }).check();
+    await page
+      .getByRole('combobox', { name: '찾을 기준' })
+      .selectOption('orderNo');
+    await page
+      .getByRole('combobox', { name: '추가 검색 기준' })
+      .selectOption('product');
+    await page.getByRole('textbox', { name: '추가 검색어' }).fill('모의 상품');
+    await page
+      .getByRole('textbox', { name: '검색어', exact: true })
+      .fill('MOCK-1001');
+    await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url().endsWith('/sales-orders/search') &&
+          response.request().postDataJSON()?.secondaryKeyword === '모의 상품'
       ),
       page.getByRole('button', { name: '찾기' }).click(),
     ]);
@@ -409,6 +444,10 @@ async function capture(browser, width) {
         overflow: document.documentElement.scrollWidth > innerWidth + 1,
         overflowElements,
         searchWidth: search?.getBoundingClientRect().width ?? null,
+        secondaryVisible:
+          document.querySelector('input[name="secondaryEnabled"]')?.checked ===
+            true &&
+          document.querySelector('input[name="secondaryKeyword"]') !== null,
         selectedRowPresent: row !== null,
         workRecordVisible:
           text.includes('주문 처리 기록') && text.includes('01.일반상담'),
@@ -470,6 +509,7 @@ async function capture(browser, width) {
       metrics.overflow ||
       metrics.searchWidth === null ||
       !metrics.selectedRowPresent ||
+      !metrics.secondaryVisible ||
       !metrics.workRecordVisible ||
       !metrics.workInternalsHidden ||
       !metrics.boxWaybillVisible ||
@@ -482,9 +522,10 @@ async function capture(browser, width) {
       unexpected.length > 0 ||
       blockingConsoleErrors.length > 0 ||
       forbiddenWrites > 0 ||
-      readOnlySearches.join(',') !== 'all,trackingNo' ||
+      readOnlySearches.join(',') !== 'all,trackingNo,orderNo+product' ||
       readOnlyWorkViews.join(',') !== 'so-mock-1' ||
-      page.url().includes('SIMPLE-TRACK-1')
+      page.url().includes('SIMPLE-TRACK-1') ||
+      page.url().includes('MOCK-1001')
     ) {
       throw new Error(`synthetic CS visual check failed at ${width}px`);
     }

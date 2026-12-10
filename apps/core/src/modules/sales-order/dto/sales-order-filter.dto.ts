@@ -14,6 +14,7 @@ import {
   ArrayMaxSize,
   Matches,
   IsISO8601,
+  MaxLength,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { orderStatusEnum, salesChannelEnum } from '../schema/sales-order.schema';
@@ -42,6 +43,8 @@ export type OrderTypeGroup = (typeof ORDER_TYPE_GROUPS)[number];
 
 export const ORDER_KEYWORD_TYPES = ['all', 'orderNo', 'receiver', 'phone', 'product', 'trackingNo'] as const;
 export type OrderKeywordType = (typeof ORDER_KEYWORD_TYPES)[number];
+export const ORDER_SECONDARY_KEYWORD_TYPES = ['orderNo', 'product', 'trackingNo'] as const;
+export type OrderSecondaryKeywordType = (typeof ORDER_SECONDARY_KEYWORD_TYPES)[number];
 
 export const ORDER_LIST_SORTS = ['newest', 'oldest'] as const;
 export type OrderListSort = (typeof ORDER_LIST_SORTS)[number];
@@ -216,6 +219,22 @@ export class SalesOrderFilterDto {
   @IsOptional()
   @IsIn(ORDER_KEYWORD_TYPES)
   keywordType?: OrderKeywordType;
+
+  @ApiPropertyOptional({ description: 'CS 보조 검색어. 타입과 함께 제공' })
+  @ValidateIf(
+    (dto: SalesOrderFilterDto) => dto.secondaryKeyword !== undefined || dto.secondaryKeywordType !== undefined,
+  )
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(128)
+  secondaryKeyword?: string;
+
+  @ApiPropertyOptional({ description: 'CS 보조 검색 대상', enum: ORDER_SECONDARY_KEYWORD_TYPES })
+  @ValidateIf(
+    (dto: SalesOrderFilterDto) => dto.secondaryKeyword !== undefined || dto.secondaryKeywordType !== undefined,
+  )
+  @IsIn(ORDER_SECONDARY_KEYWORD_TYPES)
+  secondaryKeywordType?: OrderSecondaryKeywordType;
 
   @ApiPropertyOptional({ description: '정렬 (기본 newest)', enum: ORDER_LIST_SORTS })
   @IsOptional()

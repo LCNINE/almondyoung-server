@@ -515,6 +515,10 @@ export type OrderKeywordType =
   | 'phone'
   | 'product'
   | 'trackingNo';
+export type OrderSecondaryKeywordType = Extract<
+  OrderKeywordType,
+  'orderNo' | 'product' | 'trackingNo'
+>;
 
 export interface SalesOrdersQuery {
   /** 없으면 최신순 */
@@ -544,6 +548,8 @@ export interface SalesOrdersQuery {
   directAwaitingInvoice?: boolean;
   keyword?: string;
   keywordType?: OrderKeywordType;
+  secondaryKeyword?: string;
+  secondaryKeywordType?: OrderSecondaryKeywordType;
   limit?: number;
   offset?: number;
   /** 함께 실을 값(쉼표 목록). detail: 취소 요청·환불 링크·현장 취소 대기 수량, work: 상자 정보 */

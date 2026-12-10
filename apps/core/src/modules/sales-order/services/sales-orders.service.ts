@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -780,6 +781,10 @@ export class SalesOrdersService {
 
       const source = this.normalizeBusinessLinkRef(dto.source ?? { type: 'sales_order', id });
       const target = this.normalizeBusinessLinkRef(dto.target);
+
+      if (source.type === CS_CASE_REF_TYPE || target.type === CS_CASE_REF_TYPE) {
+        throw new ForbiddenException('CS 사례 연결은 CS 전용 경로에서만 할 수 있습니다.');
+      }
 
       if (!this.hasBusinessLinkRef(source)) {
         throw new BadRequestException('Business link source must include id or externalRef');

@@ -30,7 +30,11 @@ import {
   siteLabel,
   type SalesChannelSite,
 } from '@/lib/api/domains/sales-channel/vocabulary';
-import type { OrderKeywordType, SalesOrderDto } from '@/lib/types/dto/orders';
+import type {
+  OrderKeywordType,
+  OrderSecondaryKeywordType,
+  SalesOrderDto,
+} from '@/lib/types/dto/orders';
 import { useVariantsBatch } from '@/lib/services/products';
 import { formatCustomerOrderNo } from '@/features/order/history/utils/customer-order-no';
 import { AlmondDesignPrintCard } from '@/features/orders/almond-design/almond-design-print-card';
@@ -147,6 +151,14 @@ const SEARCH_TYPES: Array<{ value: OrderKeywordType; label: string }> = [
   { value: 'product', label: '상품명' },
   { value: 'trackingNo', label: '현재 송장번호' },
 ];
+const SECONDARY_SEARCH_TYPES: Array<{
+  value: OrderSecondaryKeywordType;
+  label: string;
+}> = [
+  { value: 'orderNo', label: '주문번호' },
+  { value: 'product', label: '상품명' },
+  { value: 'trackingNo', label: '현재 송장번호' },
+];
 const DATE_PRESETS: Array<{ value: CsDatePreset; label: string }> = [
   { value: 'today', label: '오늘' },
   { value: 'yesterday', label: '어제' },
@@ -155,6 +167,10 @@ const DATE_PRESETS: Array<{ value: CsDatePreset; label: string }> = [
 ];
 const DATE_ACTION_CLASS =
   'h-9 rounded-md border border-gray-300 px-3 text-sm text-gray-800 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
+const SEARCH_SELECT_CLASS =
+  'h-9 rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
+const SEARCH_INPUT_CLASS =
+  'h-9 rounded-md border border-gray-300 px-3 text-sm text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
 
 const ORDER_DATE_FORMAT = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
@@ -172,10 +188,11 @@ export function CsOrderSearch({
   const selectedOrderId = searchParams.get('orderId');
   const selectedLineId = searchParams.get('lineId');
   const keywordRef = useRef<HTMLInputElement>(null);
+  const secondaryKeywordRef = useRef<HTMLInputElement>(null);
   const startDateRef = useRef<HTMLInputElement>(null);
   const endDateRef = useRef<HTMLInputElement>(null);
   const [formError, setFormError] = useState<{
-    field: 'keyword' | 'startDate' | 'endDate';
+    field: 'keyword' | 'secondaryKeyword' | 'startDate' | 'endDate';
     message: string;
   } | null>(null);
   const {
@@ -183,6 +200,12 @@ export function CsOrderSearch({
     setKeywordType,
     keyword,
     setKeyword,
+    secondaryKeywordType,
+    setSecondaryKeywordType,
+    secondaryKeyword,
+    setSecondaryKeyword,
+    secondaryEnabled,
+    setSecondaryEnabled,
     channel,
     setChannel,
     startDate,
@@ -195,6 +218,8 @@ export function CsOrderSearch({
     setPage,
   } = useCsSearchState(management);
   const trimmedKeyword = keyword.trim();
+  const trimmedSecondaryKeyword =
+    management && secondaryEnabled ? secondaryKeyword.trim() : '';
   const rangeDays =
     startDate && endDate
       ? (Date.parse(endDate) - Date.parse(startDate)) / 86_400_000
@@ -206,25 +231,35 @@ export function CsOrderSearch({
       (trimmedKeyword.length < 3 &&
         (!Number.isFinite(rangeDays) || rangeDays > 30 || rangeDays < 0)))
   );
+  const shortSecondaryKeywordBlocked = Boolean(
+    management &&
+    trimmedSecondaryKeyword &&
+    (trimmedSecondaryKeyword.length < 2 ||
+      (trimmedSecondaryKeyword.length < 3 &&
+        (!Number.isFinite(rangeDays) || rangeDays > 30 || rangeDays < 0)))
+  );
   const dateOnlyTooBroad = Boolean(
     management &&
     !trimmedKeyword &&
+    !trimmedSecondaryKeyword &&
     startDate &&
     endDate &&
     (!Number.isFinite(rangeDays) || rangeDays > 30 || rangeDays < 0)
   );
 
   function showFormError(
-    field: 'keyword' | 'startDate' | 'endDate',
+    field: 'keyword' | 'secondaryKeyword' | 'startDate' | 'endDate',
     message: string
   ) {
     setFormError({ field, message });
     const target =
       field === 'keyword'
         ? keywordRef
-        : field === 'startDate'
-          ? startDateRef
-          : endDateRef;
+        : field === 'secondaryKeyword'
+          ? secondaryKeywordRef
+          : field === 'startDate'
+            ? startDateRef
+            : endDateRef;
     target.current?.focus();
   }
 
@@ -234,6 +269,12 @@ export function CsOrderSearch({
       orders.salesOrders.searchSalesOrders({
         keyword: search?.keyword,
         keywordType: search?.type,
+        ...(search?.secondaryKeyword
+          ? {
+              secondaryKeyword: search.secondaryKeyword,
+              secondaryKeywordType: search.secondaryType,
+            }
+          : {}),
         ...(search?.channel ? { channels: [search.channel] } : {}),
         ...(search?.startDate ? { startDate: search.startDate } : {}),
         ...(search?.endDate ? { endDate: search.endDate } : {}),
@@ -255,7 +296,9 @@ export function CsOrderSearch({
         onSubmit={(event) => {
           event.preventDefault();
           const trimmed = keyword.trim();
-          if (!trimmed && !(management && startDate && endDate)) {
+          const secondary = trimmedSecondaryKeyword;
+
+          if (!trimmed && !secondary && !(management && startDate && endDate)) {
             if (management && startDate && !endDate) {
               showFormError(
                 'endDate',
@@ -287,6 +330,13 @@ export function CsOrderSearch({
             );
             return;
           }
+          if (shortSecondaryKeywordBlocked) {
+            showFormError(
+              'secondaryKeyword',
+              '추가 검색어 1글자는 검색할 수 없습니다. 2글자는 31일 이내 주문일을 선택해 주세요.'
+            );
+            return;
+          }
           if (dateOnlyTooBroad) {
             showFormError(
               'endDate',
@@ -300,6 +350,8 @@ export function CsOrderSearch({
           setSearch({
             type: trimmed ? keywordType : undefined,
             keyword: trimmed || undefined,
+            secondaryType: secondary ? secondaryKeywordType : undefined,
+            secondaryKeyword: secondary || undefined,
             channel: management && channel ? channel : undefined,
             startDate: management ? startDate : undefined,
             endDate: management ? endDate : undefined,
@@ -313,7 +365,7 @@ export function CsOrderSearch({
               <select
                 name="salesChannel"
                 autoComplete="off"
-                className="h-9 rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                className={SEARCH_SELECT_CLASS}
                 value={channel}
                 onChange={(event) =>
                   setChannel(event.target.value as SalesChannelSite | '')
@@ -398,7 +450,7 @@ export function CsOrderSearch({
           <select
             name="keywordType"
             autoComplete="off"
-            className="h-9 rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+            className={SEARCH_SELECT_CLASS}
             value={keywordType}
             onChange={(event) =>
               setKeywordType(event.target.value as OrderKeywordType)
@@ -418,7 +470,7 @@ export function CsOrderSearch({
             aria-label="검색어"
             name="keyword"
             autoComplete="off"
-            className="h-9 rounded-md border border-gray-300 px-3 text-sm text-gray-900 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+            className={SEARCH_INPUT_CLASS}
             value={keyword}
             aria-invalid={formError?.field === 'keyword'}
             aria-describedby={
@@ -442,6 +494,85 @@ export function CsOrderSearch({
             </span>
           )}
         </label>
+        {management && (
+          <div className="w-full rounded-md border border-gray-200 p-3">
+            <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
+              <input
+                type="checkbox"
+                name="secondaryEnabled"
+                checked={secondaryEnabled}
+                onChange={(event) => {
+                  setSecondaryEnabled(event.target.checked);
+                  setFormError(null);
+                }}
+              />
+              자세히 찾기
+            </label>
+            {secondaryEnabled && (
+              <div className="mt-3 flex flex-wrap items-end gap-2">
+                <label className="flex flex-col gap-1 text-xs text-gray-600">
+                  추가 검색 기준
+                  <select
+                    name="secondaryKeywordType"
+                    autoComplete="off"
+                    className={SEARCH_SELECT_CLASS}
+                    value={secondaryKeywordType}
+                    onChange={(event) => {
+                      setSecondaryKeywordType(
+                        event.target.value as OrderSecondaryKeywordType
+                      );
+                      setFormError(null);
+                    }}
+                  >
+                    {SECONDARY_SEARCH_TYPES.map((type) => (
+                      <option key={type.value} value={type.value}>
+                        {type.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="flex min-w-52 flex-1 flex-col gap-1 text-xs text-gray-600">
+                  <label htmlFor="cs-search-secondary-keyword">
+                    추가 검색어
+                  </label>
+                  <input
+                    ref={secondaryKeywordRef}
+                    id="cs-search-secondary-keyword"
+                    name="secondaryKeyword"
+                    autoComplete="off"
+                    maxLength={128}
+                    className={SEARCH_INPUT_CLASS}
+                    value={secondaryKeyword}
+                    aria-invalid={formError?.field === 'secondaryKeyword'}
+                    aria-describedby={
+                      formError?.field === 'secondaryKeyword'
+                        ? 'cs-search-secondary-error'
+                        : undefined
+                    }
+                    onChange={(event) => {
+                      setSecondaryKeyword(event.target.value);
+                      setFormError(null);
+                    }}
+                  />
+                  {formError?.field === 'secondaryKeyword' && (
+                    <span
+                      id="cs-search-secondary-error"
+                      role="alert"
+                      className="text-red-700"
+                    >
+                      {formError.message}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+            {secondaryEnabled && (
+              <p className="mt-2 text-xs text-gray-600">
+                두 검색어를 모두 입력하면 두 조건에 맞는 주문만 찾습니다.
+              </p>
+            )}
+          </div>
+        )}
         <button
           type="submit"
           className="h-9 rounded-md bg-primary px-4 text-sm text-white focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
