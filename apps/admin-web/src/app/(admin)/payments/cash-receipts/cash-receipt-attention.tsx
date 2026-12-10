@@ -166,7 +166,7 @@ function Cell({
       <span
         className={cn(
           'font-semibold text-[#111827]',
-          wrap && 'whitespace-normal break-words',
+          wrap && 'whitespace-normal break-keep',
         )}
       >
         {title}
@@ -175,7 +175,7 @@ function Cell({
         <span
           className={cn(
             'text-xs text-[#6b7280]',
-            wrap && 'whitespace-normal break-words',
+            wrap && 'whitespace-normal break-keep',
           )}
         >
           {detail}
@@ -662,7 +662,7 @@ export function CashReceiptAttention() {
                           )}
                           {note ? (
                             <div className="mt-1 flex w-[220px] flex-col items-end gap-0.5 text-xs text-[#6b7280]">
-                              <span className="whitespace-normal break-words text-right">
+                              <span className="whitespace-normal break-keep text-right">
                                 {note.message}
                               </span>
                               {note.replacementReceiptId &&
