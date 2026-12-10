@@ -566,7 +566,10 @@ export function CsOrderSearch({
                         </span>
                       </TableCell>
                       <TableCell>
-                        <span className="block max-w-36 truncate">
+                        <span
+                          className="block max-w-36 truncate"
+                          title={firstProduct ?? undefined}
+                        >
                           {firstProduct ?? '상품명 확인 필요'}
                         </span>
                       </TableCell>
