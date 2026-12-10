@@ -49,9 +49,18 @@ describe('CsCasesController', () => {
     expect(service.assign).toHaveBeenCalledWith('case-1', 'agent-2', 'u-3');
   });
 
-  it('requires order read permission for a CS case to sales order link', () => {
+  it.each([
+    [
+      { type: 'cs_case', id: 'case-1' },
+      { type: 'sales_order', id: 'order-1' },
+    ],
+    [
+      { type: 'sales_order', id: 'order-1' },
+      { type: 'cs_case', id: 'case-1' },
+    ],
+  ])('requires order read permission for CS and sales order links in either direction', (source, target) => {
     const { controller, service, checkpoints } = makeController();
-    const dto = { target: { type: 'sales_order', id: 'order-1' }, relationName: 'opened_for_sales_order' };
+    const dto = { source, target, relationName: 'opened_for_sales_order' };
     checkpoints.check.mockReturnValue(false);
 
     expect(() => controller.createBusinessLink('case-1', dto as any, { roles: ['cs'] })).toThrow(
@@ -60,8 +69,18 @@ describe('CsCasesController', () => {
     expect(service.createBusinessLink).not.toHaveBeenCalled();
 
     checkpoints.check.mockReturnValue(true);
-    controller.createBusinessLink('case-1', dto as any, { roles: ['cs', 'order'] });
-    expect(service.createBusinessLink).toHaveBeenCalledWith('case-1', dto);
+    controller.createBusinessLink('case-1', dto as any, { id: 'actor-1', roles: ['cs', 'order'] });
+    expect(service.createBusinessLink).toHaveBeenCalledWith('case-1', dto, undefined, 'actor-1');
+  });
+
+  it('keeps non-order link routing unchanged', () => {
+    const { controller, service, checkpoints } = makeController();
+    const dto = { target: { type: 'wallet_refund', externalRef: 'synthetic' }, relationName: 'related' };
+
+    controller.createBusinessLink('case-1', dto as any, { roles: ['cs'] });
+
+    expect(checkpoints.check).not.toHaveBeenCalled();
+    expect(service.createBusinessLink).toHaveBeenCalledWith('case-1', dto, undefined, undefined);
   });
 
   it('protects every customer-service route with a permission', () => {

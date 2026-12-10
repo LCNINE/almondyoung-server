@@ -182,6 +182,14 @@ export class SalesOrderFilterDto {
   @IsUUID('all', { each: true })
   preparationShipmentIds?: string[];
 
+  @ApiPropertyOptional({ description: '이 결제(wallet intent)들의 주문만(쉼표 목록) — 송금 대기 환불의 주문을 찾는다', isArray: true })
+  @Transform(toList)
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  walletIntentIds?: string[];
+
   @ApiPropertyOptional({ description: '주문 상태(단일)', enum: orderStatusValues })
   @IsOptional()
   @IsEnum(orderStatusValues)

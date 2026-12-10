@@ -153,3 +153,17 @@ describe('CS 보조 검색 조건', () => {
     expect(query.params).toEqual(expect.arrayContaining(['123-456', '123456', 'canceled', 'superseded']));
   });
 });
+
+describe('결제로 주문 찾기', () => {
+  it('고른 결제의 주문만 본다', () => {
+    const db = drizzle(async () => ({ rows: [] }), { schema: wmsSchema });
+    const query = db
+      .select({ id: wmsTables.salesOrders.id })
+      .from(wmsTables.salesOrders)
+      .where(salesOrderListWhere(db as unknown as DbTx, { walletIntentIds: ['pi_1', 'pi_2'] }))
+      .toSQL();
+
+    expect(query.params).toEqual(['pi_1', 'pi_2']);
+    expect(query.sql).toMatch(/"wallet_intent_id" in \(\$1, \$2\)/);
+  });
+});

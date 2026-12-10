@@ -19,6 +19,7 @@ const mockListRefunds = jest.fn();
 const mockConfirmRefund = jest.fn();
 const mockExecuteBankRefund = jest.fn();
 const mockPermission = jest.fn();
+const mockGetSalesOrders = jest.fn();
 
 jest.mock('@/lib/api/domains/wallet', () => ({
   walletApi: {
@@ -26,6 +27,11 @@ jest.mock('@/lib/api/domains/wallet', () => ({
     confirmRefund: (id: string) => mockConfirmRefund(id),
     executeBankRefund: (id: string, account: unknown) =>
       mockExecuteBankRefund(id, account),
+  },
+}));
+jest.mock('@/lib/api/domains/orders/sales-orders.client', () => ({
+  salesOrders: {
+    getSalesOrders: (q: unknown) => mockGetSalesOrders(q),
   },
 }));
 jest.mock('@/hooks/use-permission', () => ({
@@ -81,6 +87,8 @@ beforeEach(() => {
   mockConfirmRefund.mockReset();
   mockExecuteBankRefund.mockReset();
   mockPermission.mockReturnValue({ status: 'ready', allowed: true });
+  mockGetSalesOrders.mockReset();
+  mockGetSalesOrders.mockResolvedValue({ data: [], total: 0, page: 1, limit: 100 });
 });
 
 describe('정체 보드 «송금 대기 환불»', () => {
@@ -104,7 +112,7 @@ describe('정체 보드 «송금 대기 환불»', () => {
     });
     renderWithClient(<PendingTransfers now={NOW} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: '계좌로 환불' }));
+    fireEvent.click(await screen.findByRole('button', { name: '송금하기' }));
 
     const dialog = screen.getByRole('dialog');
     expect(
@@ -132,11 +140,11 @@ describe('정체 보드 «송금 대기 환불»', () => {
     );
     expect(mockConfirmRefund).not.toHaveBeenCalled();
     expect(await screen.findByText('송금 대기 환불 1건')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '계좌로 환불' })).toBeNull();
-    expect(screen.getByRole('button', { name: '완료 처리' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '송금하기' })).toBeNull();
+    expect(screen.getByRole('button', { name: '송금 완료' })).toBeTruthy();
   });
 
-  it('사람이 닫을 대기 환불만 보이고, 그 결제·환불 내역으로 간다', async () => {
+  it('사람이 닫을 대기 환불만 보이고, 주문을 못 찾으면 그 결제로 간다', async () => {
     mockListRefunds.mockResolvedValue(
       page([
         refund(),
@@ -151,17 +159,44 @@ describe('정체 보드 «송금 대기 환불»', () => {
       page: 1,
       limit: 100,
     });
-    expect(screen.getByText('12,000원')).toBeTruthy();
-    expect(screen.getByText('2시간 전 접수')).toBeTruthy();
+    expect(screen.getAllByText('12,000원')).toHaveLength(2);
+    expect(screen.getAllByText('2시간')).toHaveLength(2);
     expect(
       screen.getByRole('link', { name: '결제 보기' }).getAttribute('href')
     ).toBe('/payments/pi-1');
-    expect(
-      screen.getByRole('link', { name: '환불 내역' }).getAttribute('href')
-    ).toBe('/payments/refunds?intentId=pi-1');
   });
 
-  it('[완료 처리]를 하면 목록을 다시 읽어 그 환불이 빠진다', async () => {
+  it('결제의 주문을 찾아 고객 이름과 주문번호를 붙이고, 계좌가 없으면 받아야 한다고 보인다', async () => {
+    mockListRefunds.mockResolvedValue(page([refund()]));
+    mockGetSalesOrders.mockResolvedValue({
+      data: [
+        {
+          id: 'so-1',
+          walletIntentId: 'pi-1',
+          customerName: '홍길동',
+          displayOrderNo: '3900',
+          orderDate: '2026-11-15T03:00:00.000Z',
+          channelOrderId: 'order_1',
+        },
+      ],
+      total: 1,
+      page: 1,
+      limit: 100,
+    });
+    renderWithClient(<PendingTransfers now={NOW} />);
+
+    expect(await screen.findByText('홍길동')).toBeTruthy();
+    expect(mockGetSalesOrders).toHaveBeenCalledWith({
+      walletIntentIds: ['pi-1'],
+      limit: 100,
+    });
+    expect(
+      screen.getByRole('link', { name: '20261115-3900' }).getAttribute('href')
+    ).toBe('/payments/pi-1');
+    expect(screen.getByText('고객에게 받아야 함')).toBeTruthy();
+  });
+
+  it('[송금 완료]를 하면 목록을 다시 읽어 그 환불이 빠진다', async () => {
     mockListRefunds
       .mockResolvedValueOnce(page([refund()]))
       .mockResolvedValue(page([]));
@@ -170,7 +205,7 @@ describe('정체 보드 «송금 대기 환불»', () => {
     );
     renderWithClient(<PendingTransfers now={NOW} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: '완료 처리' }));
+    fireEvent.click(await screen.findByRole('button', { name: '송금 완료' }));
     await act(async () => {
       fireEvent.click(
         await screen.findByRole('button', { name: '송금 완료 확인' })

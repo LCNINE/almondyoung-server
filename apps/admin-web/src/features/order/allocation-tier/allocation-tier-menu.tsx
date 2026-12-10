@@ -19,17 +19,19 @@ export function AllocationTierMenu({
   onPick,
   disabled = false,
   label = '순위 바꾸기',
+  className,
 }: {
   current: AllocationTier | 'mixed' | null;
   onPick: (tier: AllocationTier) => void;
   disabled?: boolean;
+  className?: string;
   /** 트리거의 접근 가능한 이름 — 주문 번호를 아는 자리는 «주문 A-1 순위 바꾸기» */
   label?: string;
 }) {
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button type="button" size="sm" variant="outline" disabled={disabled} aria-label={label}>
+        <Button type="button" size="sm" variant="outline" disabled={disabled} aria-label={label} className={className}>
           순위 바꾸기
         </Button>
       </DropdownMenuTrigger>

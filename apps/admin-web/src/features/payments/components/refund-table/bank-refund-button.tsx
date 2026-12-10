@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -149,9 +149,13 @@ export function BankRefundForm({
 export function BankRefundButton({
   refund,
   primary = false,
+  label = '계좌로 환불',
+  className,
 }: {
   refund: RefundDto;
   primary?: boolean;
+  label?: ReactNode;
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -163,16 +167,17 @@ export function BankRefundButton({
         size="sm"
         variant={primary ? 'default' : 'outline'}
         className={
-          primary
+          className ??
+          (primary
             ? 'w-full bg-blue-600 text-white hover:bg-blue-700'
-            : 'h-7 text-xs'
+            : 'h-7 text-xs')
         }
         onClick={(e) => {
           e.stopPropagation();
           setOpen(true);
         }}
       >
-        계좌로 환불
+        {label}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent onClick={(e) => e.stopPropagation()}>

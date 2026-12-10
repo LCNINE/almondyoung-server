@@ -37,6 +37,7 @@ import { useSplitUnreservedShipment } from '@/lib/services/orders/mutations';
 export function ShortageSplitAction(props: {
   shortage: ReserveShortageView;
   fulfillmentOrderId?: string | null;
+  className?: string;
 }) {
   const { shortage, fulfillmentOrderId } = props;
   const split = useSplitUnreservedShipment();
@@ -139,7 +140,7 @@ export function ShortageSplitAction(props: {
       <Button
         variant="outline"
         size="sm"
-        className="h-7 px-2 text-xs"
+        className={props.className ?? 'h-7 px-2 text-xs'}
         onClick={() => {
           setReason('');
           setIdempotencyKey(crypto.randomUUID());

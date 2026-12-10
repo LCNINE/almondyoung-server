@@ -49,7 +49,7 @@ describeIfDb('CS 접수 독립 커밋과 복구 (격리 PostgreSQL)', () => {
   const checkpoints = { check: () => true };
   const audit = { logUserActionRequired: jest.fn(async () => undefined) };
   const service = new CsIntakesService(dbService, tenant as never, checkpoints as never, audit as never);
-  const casesService = new CsCasesService(dbService);
+  const casesService = new CsCasesService(dbService, tenant as never);
   let salesOrderId: string;
   const createdCaseIds: string[] = [];
 
@@ -145,10 +145,15 @@ describeIfDb('CS 접수 독립 커밋과 복구 (격리 PostgreSQL)', () => {
       existingCaseId: csCase.id,
     };
     const [generic, dedicated] = await Promise.allSettled([
-      casesService.createBusinessLink(csCase.id, {
-        target: { type: 'sales_order', id: salesOrderId },
-        relationName: 'opened_for_sales_order',
-      }),
+      casesService.createBusinessLink(
+        csCase.id,
+        {
+          target: { type: 'sales_order', id: salesOrderId },
+          relationName: 'opened_for_sales_order',
+        },
+        undefined,
+        actor.id,
+      ),
       service.create(input, actor),
     ]);
 

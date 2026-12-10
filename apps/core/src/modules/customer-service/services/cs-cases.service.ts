@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable, Optional } from '@nestjs/common';
 import { DbService, InjectDb, TxFor } from '@app/db';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
+import { OutboundTenant } from '@app/tenancy';
 import { and, desc, eq, inArray, or, type InferInsertModel } from 'drizzle-orm';
 import { type MergedSchema } from '../../../platform/database/merged-schema';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
@@ -48,7 +49,10 @@ export function csCaseStateWhere(state?: CsCaseListState) {
 
 @Injectable()
 export class CsCasesService {
-  constructor(@InjectDb() private readonly dbService: DbService<MergedSchema>) {}
+  constructor(
+    @InjectDb() private readonly dbService: DbService<MergedSchema>,
+    @Optional() private readonly tenant?: OutboundTenant,
+  ) {}
 
   /** Append an immutable system event row. NOT a Kafka event. */
   private async recordEvent(
@@ -182,18 +186,30 @@ export class CsCasesService {
     }, tx);
   }
 
-  async createBusinessLink(id: string, dto: CreateBusinessLinkDto, tx?: CsTx) {
+  async createBusinessLink(id: string, dto: CreateBusinessLinkDto, tx?: CsTx, actorId?: string) {
     return this.dbService.run(async (trx) => {
-      // 전용 CS 접수 경로도 이 부모 행부터 잡는다. 두 링크 API가 같은 사례에서 삽입 순서를 공유한다.
-      const [csCase] = await trx
-        .select({ id: csCases.id, customerId: csCases.customerId })
-        .from(csCases)
-        .where(eq(csCases.id, id))
-        .for('update')
-        .limit(1);
+      const sourceType = dto.source?.type ?? CS_CASE_REF_TYPE;
+      const targetType = dto.target?.type;
+      const csOrderPair =
+        (sourceType === CS_CASE_REF_TYPE && targetType === 'sales_order') ||
+        (sourceType === 'sales_order' && targetType === CS_CASE_REF_TYPE);
+      if (csOrderPair) {
+        const tenantId = this.tenant?.tenantId();
+        if (!tenantId || this.dbService.currentDatabaseKey() !== tenantId) {
+          throw new ForbiddenException('Tenant database is required');
+        }
+      }
+
+      const csCase = csOrderPair
+        ? (await trx.select().from(csCases).where(eq(csCases.id, id)).limit(1).for('share'))[0]
+        : await this.loadCaseOrThrow(id, trx);
       if (!csCase) throw new NotFoundError(`CS Case ${id} not found`);
       if (!dto.target) {
         throw new BadRequestError('Business link target is required');
+      }
+
+      if (csOrderPair && (!actorId || !csCase.createdBy || csCase.createdBy !== actorId)) {
+        throw new ForbiddenException('CS case access is required');
       }
 
       const source = this.normalizeBusinessLinkRef(dto.source ?? { type: CS_CASE_REF_TYPE, id });
@@ -209,9 +225,6 @@ export class CsCasesService {
         throw new BadRequestError('Business link must reference the requested CS Case as source or target');
       }
 
-      const csOrderPair =
-        (source.type === CS_CASE_REF_TYPE && target.type === 'sales_order') ||
-        (source.type === 'sales_order' && target.type === CS_CASE_REF_TYPE);
       if (csOrderPair) {
         if (!source.id || !target.id || source.externalRef || target.externalRef) {
           throw new BadRequestError('CS case and sales order links require IDs without external references');
@@ -221,7 +234,8 @@ export class CsCasesService {
           .select({ customerId: wmsTables.salesOrders.customerId })
           .from(wmsTables.salesOrders)
           .where(eq(wmsTables.salesOrders.id, salesOrderId))
-          .limit(1);
+          .limit(1)
+          .for('share');
         if (!order) throw new NotFoundError('Sales order not found');
         if (!csCase.customerId || !order.customerId || csCase.customerId !== order.customerId) {
           throw new ConflictError('CS case and sales order require manual review');
