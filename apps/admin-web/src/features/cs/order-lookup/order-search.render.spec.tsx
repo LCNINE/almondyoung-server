@@ -487,6 +487,14 @@ it('CS 내부 주문 이동 뒤에도 검색 결과와 입력을 메모리에 �
   });
   fireEvent.click(screen.getByRole('button', { name: '찾기' }));
   await screen.findByRole('link', { name: /20261127-1001/ });
+  fireEvent.change(screen.getByLabelText('표시 건수'), {
+    target: { value: '30' },
+  });
+  await waitFor(() => {
+    expect(mockSearchSalesOrders).toHaveBeenLastCalledWith(
+      expect.objectContaining({ limit: 30, offset: 0 })
+    );
+  });
 
   rendered.rerender(view(false));
   rendered.rerender(view(true));
@@ -494,7 +502,12 @@ it('CS 내부 주문 이동 뒤에도 검색 결과와 입력을 메모리에 �
   expect((screen.getByLabelText('검색어') as HTMLInputElement).value).toBe(
     '20261127-1001'
   );
-  expect(screen.getByRole('link', { name: /20261127-1001/ })).toBeTruthy();
+  expect(
+    await screen.findByRole('link', { name: /20261127-1001/ })
+  ).toBeTruthy();
+  expect((screen.getByLabelText('표시 건수') as HTMLSelectElement).value).toBe(
+    '30'
+  );
 });
 
 it('CS 관리에서 오늘 범위를 직접 선택하면 날짜 검색을 적용한다', async () => {
@@ -945,6 +958,155 @@ it('선택 행이 다른 페이지에 있어도 검색 결과와 현재 쪽을 �
     expect((searchInput as HTMLInputElement).value).toBe('1001');
     expect(screen.getByRole('heading', { name: '선택 주문' })).toBeTruthy();
     expect(mockSearchSalesOrders).toHaveBeenCalledTimes(2);
+  } finally {
+    HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+  }
+});
+
+it('CS 결과 표시 건수를 바꾸면 첫 쪽부터 새 크기로 조회한다', async () => {
+  mockGetSalesOrders.mockResolvedValue({
+    data: [],
+    total: 61,
+    page: 1,
+    limit: 20,
+    totalPages: 4,
+  });
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '1001' },
+  });
+  fireEvent.click(screen.getByLabelText('자세히 찾기'));
+  fireEvent.change(screen.getByLabelText('추가 검색 기준'), {
+    target: { value: 'product' },
+  });
+  fireEvent.change(screen.getByLabelText('추가 검색어'), {
+    target: { value: '대표 상품' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '일주일' }));
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+  await screen.findByText('검색 결과 61건');
+
+  const pageSize = screen.getByLabelText('표시 건수') as HTMLSelectElement;
+  expect(
+    Array.from(pageSize.options).map((option) => option.textContent)
+  ).toEqual(['10건', '20건', '30건', '50건']);
+  expect(pageSize.value).toBe('20');
+
+  fireEvent.click(screen.getByRole('button', { name: '다음' }));
+  await waitFor(() => {
+    expect(mockSearchSalesOrders).toHaveBeenLastCalledWith(
+      expect.objectContaining({ limit: 20, offset: 20 })
+    );
+  });
+  expect(await screen.findByText('2쪽')).toBeTruthy();
+
+  fireEvent.change(pageSize, { target: { value: '30' } });
+  const range = csOrderDateRange('week');
+  await waitFor(() => {
+    expect(mockSearchSalesOrders).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        limit: 30,
+        offset: 0,
+        keyword: '1001',
+        secondaryKeyword: '대표 상품',
+        secondaryKeywordType: 'product',
+        startDate: range.startDate,
+        endDate: range.endDate,
+      })
+    );
+  });
+  expect(await screen.findByText('1쪽')).toBeTruthy();
+  expect((screen.getByLabelText('추가 검색어') as HTMLInputElement).value).toBe(
+    '대표 상품'
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '다음' }));
+  await waitFor(() => {
+    expect(mockSearchSalesOrders).toHaveBeenLastCalledWith(
+      expect.objectContaining({ limit: 30, offset: 30 })
+    );
+  });
+  expect((screen.getByLabelText('검색어') as HTMLInputElement).value).toBe(
+    '1001'
+  );
+
+  fireEvent.change(pageSize, { target: { value: '50' } });
+  await waitFor(() => {
+    expect(mockSearchSalesOrders).toHaveBeenLastCalledWith(
+      expect.objectContaining({ limit: 50, offset: 0 })
+    );
+  });
+  fireEvent.click(await screen.findByRole('button', { name: '다음' }));
+  await waitFor(() => {
+    expect(mockSearchSalesOrders).toHaveBeenLastCalledWith(
+      expect.objectContaining({ limit: 50, offset: 50 })
+    );
+  });
+  expect(await screen.findByText('2쪽')).toBeTruthy();
+  expect(
+    screen.getByRole('button', { name: '다음' }).hasAttribute('disabled')
+  ).toBe(true);
+});
+
+it('표시 건수 변경으로 선택 주문이 첫 쪽 밖에 있으면 결과 영역으로 복귀한다', async () => {
+  const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = jest.fn();
+
+  try {
+    showManagementWithSelectedOrder();
+    mockGetSalesOrders.mockImplementation(async (query: unknown) => {
+      const limit = (query as { limit: number }).limit;
+
+      return {
+        data: [
+          {
+            id: limit === 10 ? 'so-2' : 'so-1',
+            displayOrderNo: limit === 10 ? '1002' : '1001',
+            channelOrderId: 'order_123',
+            salesChannel: 'medusa',
+            status: 'confirmed',
+            shippingAddress: {},
+            lines: [],
+          },
+        ],
+        total: 21,
+        page: 1,
+        limit,
+        totalPages: Math.ceil(21 / limit),
+      };
+    });
+
+    fireEvent.change(screen.getByLabelText('검색어'), {
+      target: { value: '1001' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+    const results = await screen.findByRole('region', { name: '검색 결과' });
+    expect(within(results).getByRole('link', { current: true })).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('표시 건수'), {
+      target: { value: '10' },
+    });
+    await waitFor(() => {
+      expect(mockSearchSalesOrders).toHaveBeenLastCalledWith(
+        expect.objectContaining({ limit: 10, offset: 0 })
+      );
+    });
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('region', { name: '검색 결과' })).queryByRole(
+          'link',
+          { current: true }
+        )
+      ).toBeNull();
+    });
+    const resizedResults = screen.getByRole('region', {
+      name: '검색 결과',
+    });
+    expect(screen.getByRole('heading', { name: '선택 주문' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '검색 결과로 이동' }));
+    expect(document.activeElement).toBe(resizedResults);
   } finally {
     HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
   }
