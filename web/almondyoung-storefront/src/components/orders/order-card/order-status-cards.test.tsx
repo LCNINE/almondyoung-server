@@ -479,6 +479,26 @@ describe("status cards and order actions", () => {
     ).toHaveLength(1)
   })
 
+  it("장바구니 담기는 본품 줄에만 둔다", async () => {
+    await render(
+      <OrderSummaryCard
+        orderId="order-3066"
+        orderDate="10/20"
+        status="배송 완료"
+        items={[
+          { id: "m", title: "본품", price: "1원", thumbnail: "", variantId: "v-main", addonGroup: "g1" },
+          { id: "x", title: "추가", price: "1원", thumbnail: "", variantId: "v-addon", addonOf: "g1" },
+        ]}
+      />
+    )
+
+    expect(
+      Array.from(container.querySelectorAll("button")).filter(
+        (b) => b.textContent === mypage.order.actions.addToCart
+      )
+    ).toHaveLength(1)
+  })
+
   it("auto-opens only the active responsive layout's dialog", async () => {
     window.matchMedia = ((query: string) => ({
       matches: query === "(min-width: 1024px)",

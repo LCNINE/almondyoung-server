@@ -608,7 +608,8 @@
         "description": "Your print item is already in production and can't be canceled.\nCancel only the other items? The print item will still be made and shipped to you.",
         "keep": "Keep order",
         "confirm": "Cancel other items"
-      }
+      },
+      "addonPartialFail": "Some add-ons couldn't be added"
     },
     "delivery": {
       "paid": "Paid",

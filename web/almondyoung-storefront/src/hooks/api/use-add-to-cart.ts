@@ -16,6 +16,7 @@ interface AddToCartParams {
   productName?: string
   productImage?: string
   quantity?: number
+  metadata?: Record<string, unknown>
 }
 
 interface CreateBuyNowCartParams {
@@ -60,6 +61,7 @@ export function useAddToCart() {
     variantId,
     quantity = 1,
     availableQuantity,
+    metadata,
   }: AddToCartParams) => {
     try {
       setIsLoading(true)
@@ -68,10 +70,13 @@ export function useAddToCart() {
         variantId: variantId,
         countryCode: "kr",
         quantity,
+        metadata,
       })
 
       if (result.error) {
-        toast.error(toCartError(result.error, { available: availableQuantity, quantity }))
+        toast.error(
+          toCartError(result.error, { available: availableQuantity, quantity })
+        )
         return { success: false, error: result.error }
       }
 
