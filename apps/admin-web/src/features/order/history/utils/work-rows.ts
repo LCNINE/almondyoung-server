@@ -227,7 +227,7 @@ export function rowStateOf(row: WorkRow): RowState | null {
 
   if (!box) {
     if (badgeKindOf(shipmentPhase, row.isMatched) === 'unmatched') {
-      return { label: '매칭대기', tone: 'match' };
+      return { label: '매칭안됨', tone: 'match' };
     }
 
     if (shipmentPhase === null) {
