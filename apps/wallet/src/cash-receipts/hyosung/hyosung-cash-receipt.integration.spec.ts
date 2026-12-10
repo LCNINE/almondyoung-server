@@ -7,13 +7,7 @@ import { cashReceipts, refunds, walletSchema } from '../../schema';
 import { HyosungCashReceipt } from '../../cms/cms-api.client';
 import { HyosungCashReceiptManager } from './hyosung-cash-receipt.manager';
 
-/**
- * 누락 줍기 후보와 표식 맞추기 후보를 고르는 SQL 을 실 Postgres 로 본다. 효성 호출은 하지 않는다.
- *
- * 실행: 스크래치 DB 에 wallet 마이그레이션 적용 후
- *   DATABASE_URL=postgresql://postgres@localhost:5432/wallet_itest REQUIRE_WALLET_DB=1 \
- *     npx jest apps/wallet/src/cash-receipts/hyosung/hyosung-cash-receipt.integration.spec.ts
- */
+// 실행: wallet 마이그레이션을 적용한 스크래치 DB 로 DATABASE_URL=… REQUIRE_WALLET_DB=1 npx jest <이 파일>
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
 
