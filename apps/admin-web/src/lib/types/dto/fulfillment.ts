@@ -1302,17 +1302,6 @@ export interface ShipmentShortPickLineRequest {
   shortQty: number;
 }
 
-export interface ReportShipmentShortPickRequest {
-  workItemId: string;
-  expectedWorkItemLeaseVersion: number;
-  sessionId: string;
-  expectedSessionVersion: number;
-  expectedManifestVersion: number;
-  lines: ShipmentShortPickLineRequest[];
-  reason: ShipmentShortPickReason;
-  note?: string;
-}
-
 export interface ShortPickRefill {
   shipmentLineId: string;
   skuId: string;
@@ -1330,25 +1319,6 @@ export interface ShortPickShortage {
   shortQty: number | null;
   reason: 'INBOUND_PENDING' | 'STOCK_SHORT';
 }
-
-export interface ShipmentShortPickOperation {
-  operationId: string;
-  shipmentId: string;
-  workItemId: string;
-  operationStatus: 'pending' | 'recovery_required' | 'completed';
-  invoiceOperationId: string | null;
-  /** 옛 서버 응답(배포 겹침) 호환으로 선택 */
-  outcome?: 'refilled' | 'withdrawing' | 'exited';
-  refills?: ShortPickRefill[];
-  shortages?: ShortPickShortage[];
-}
-
-export interface ShipmentInspectionScanRequest {
-  barcode: string;
-  quantity: number;
-}
-
-export type ForceShipmentDispatchRequest = ShipmentCommandReason;
 
 export interface OutboundBatchV2ListQuery {
   warehouseId?: string;
@@ -1538,22 +1508,6 @@ export interface OutboundBatchCommandResponse {
   workItem: OutboundBatchWorkItemV2;
 }
 
-export interface StartPickingV2Request {
-  batchId: string;
-}
-
-export interface DiscretePickingScanRequest {
-  batchId: string;
-  sessionId: string;
-  workItemId: string;
-  shipmentId: string;
-  shipmentLineId: string;
-  skuId: string;
-  sourceLocationId: string;
-  quantity: number;
-  expectedLeaseVersion: number;
-}
-
 export interface PickingHandoffRequest {
   batchId: string;
   sessionId: string;
@@ -1564,34 +1518,6 @@ export interface PickingHandoffRequest {
   reason: string;
 }
 
-export interface CompletePickingRequest {
-  batchId: string;
-  sessionId: string;
-  workItemId: string;
-  shipmentId: string;
-  expectedLeaseVersion: number;
-}
-
-export interface PickingStartResult {
-  state: 'started';
-  operationId: string;
-  batchId: string;
-  sessionId: string;
-  status: string;
-}
-
-export interface PickingScanResult {
-  operationId: string;
-  sessionId: string;
-  workItemId: string;
-  shipmentId: string;
-  shipmentLineId: string;
-  skuId: string;
-  sourceLocationId: string;
-  quantity: number;
-  workerId: string;
-}
-
 export interface PickingHandoffResult {
   operationId: string;
   workItemId: string;
@@ -1599,160 +1525,6 @@ export interface PickingHandoffResult {
   workerId: string;
   leaseVersion: number;
   movedQty: number;
-}
-
-export interface InspectionReadyOutput {
-  operationId: string;
-  workItemId: string;
-  shipmentId: string;
-  custodyType: 'PACKING';
-  custodyRef: string;
-  lines: Array<{
-    shipmentLineId: string;
-    skuId: string;
-    sourceLocationId: string;
-    quantity: number;
-  }>;
-  totalQty: number;
-}
-
-export interface AggregateBulkCartScanRequest {
-  batchId: string;
-  sessionId: string;
-  skuId: string;
-  sourceLocationId: string;
-  cartId: string;
-  quantity: number;
-}
-
-export interface AggregateSortScanRequest {
-  batchId: string;
-  sessionId: string;
-  workItemId: string;
-  shipmentId: string;
-  shipmentLineId: string;
-  skuId: string;
-  cartId: string;
-  quantity: number;
-  expectedLeaseVersion: number;
-  destinationCustody: 'SORTING' | 'PACKING';
-}
-
-export interface AggregateCartHandoffRequest {
-  batchId: string;
-  sessionId: string;
-  expectedOwnerId: string;
-  targetWorkerId: string;
-  cartId: string;
-  reason: string;
-}
-
-export interface AggregateSourceScanResult {
-  operationId: string;
-  sessionId: string;
-  skuId: string;
-  sourceLocationId: string;
-  quantity: number;
-  cartRef: string;
-  workerId: string;
-}
-
-export interface AggregateSortScanResult {
-  operationId: string;
-  sessionId: string;
-  workItemId: string;
-  shipmentId: string;
-  shipmentLineId: string;
-  skuId: string;
-  quantity: number;
-  cartRef: string;
-  destinationCustody: 'SORTING' | 'PACKING';
-  destinationRef: string;
-  sourceMoves: Array<{ sourceLocationId: string; quantity: number }>;
-}
-
-export interface AggregateCartHandoffResult {
-  operationId: string;
-  sessionId: string;
-  sourceCartRef: string;
-  targetCartRef: string;
-  movedQty: number;
-}
-
-export interface RegisterToteRequest {
-  warehouseId: string;
-  toteBarcode: string;
-}
-
-export interface AssignToteRequest {
-  batchId: string;
-  sessionId: string;
-  workItemId: string;
-  shipmentId: string;
-  toteBarcode: string;
-  expectedLeaseVersion: number;
-}
-
-export interface ToteScanRequest extends AssignToteRequest {
-  shipmentLineId: string;
-  skuId: string;
-  sourceLocationId: string;
-  quantity: number;
-}
-
-export interface ToteHandoffRequest extends AssignToteRequest {
-  targetWorkItemId: string;
-  targetShipmentId: string;
-  targetExpectedLeaseVersion: number;
-  reason: string;
-}
-
-export interface ReleaseToteRequest extends AssignToteRequest {
-  reason: string;
-}
-
-export interface ToteRegistrationResult {
-  operationId: string;
-  toteId: string;
-  warehouseId: string;
-  toteBarcode: string;
-  status: 'available';
-  version: number;
-}
-
-export interface ToteAssignmentResult {
-  operationId: string;
-  assignmentId: string;
-  toteId: string;
-  toteBarcode: string;
-  shipmentId: string;
-  status: 'assigned';
-}
-
-export interface ToteScanResult extends PickingScanResult {
-  toteId: string;
-  toteBarcode: string;
-  toteRef: string;
-}
-
-export interface ToteHandoffResult {
-  operationId: string;
-  toteId: string;
-  toteBarcode: string;
-  sourceAssignmentId: string;
-  targetAssignmentId: string;
-  sourceShipmentId: string;
-  targetShipmentId: string;
-  status: 'assigned';
-}
-
-export interface ToteReleaseResult {
-  operationId: string;
-  assignmentId: string;
-  toteId: string;
-  toteBarcode: string;
-  shipmentId: string;
-  status: 'released';
 }
 
 // ===== Waybill (운송장) =====

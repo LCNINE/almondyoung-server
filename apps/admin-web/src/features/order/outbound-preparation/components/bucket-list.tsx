@@ -521,7 +521,11 @@ function ReasonCell({
         </>
       )}
       {blocked ??
-        (shipment.reason && <span className="block">{shipment.reason}</span>)}
+        (shipment.reason && (
+          <span className="block">
+            <ReasonText shipment={shipment} />
+          </span>
+        ))}
       {nextStep && <span className="block text-foreground">{nextStep}</span>}
       {splitReason}
     </>
@@ -637,7 +641,9 @@ function ReasonText({
   return (
     <span
       title={
-        shipment.carrierCode ? `운송사 코드: ${shipment.carrierCode}` : undefined
+        shipment.carrierCode
+          ? `운송사 코드: ${shipment.carrierCode}`
+          : undefined
       }
     >
       {shipment.reason}

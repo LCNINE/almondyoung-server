@@ -48,10 +48,6 @@ function kstTime(iso: string): string | null {
 }
 
 // 상태가 먼저다 — 행은 다음 단계로 넘어가도 앞 단계의 last_error 를 지우지 않는다.
-export function waybillFailureText(facts: WaybillFailureFacts): string | null {
-  return waybillFailure(facts)?.text ?? null;
-}
-
 export function waybillFailure(facts: WaybillFailureFacts): WaybillFailure | null {
   const slot: CodeSlot = { code: null };
   const text = failureText(facts, slot);

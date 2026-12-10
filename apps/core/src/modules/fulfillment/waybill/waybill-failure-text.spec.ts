@@ -1,6 +1,8 @@
-import { waybillFailure, waybillFailureText } from './waybill-failure-text';
+import { waybillFailure } from './waybill-failure-text';
 
-describe('waybillFailureText', () => {
+const waybillFailureText = (facts: Parameters<typeof waybillFailure>[0]) => waybillFailure(facts)?.text ?? null;
+
+describe('waybillFailure', () => {
   it.each([
     ['failed', 'allocate ERROR-01', '운송사가 송장 번호를 주지 않았어요 — 상자 화면에서 확인해요', 'ERROR-01'],
     [
