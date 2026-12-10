@@ -505,6 +505,7 @@ export type CashReceiptAttentionReason =
   | 'ISSUE_REJECTED'
   | 'CANCEL_REJECTED'
   | 'OUTCOME_UNKNOWN'
+  | 'CANCEL_UNKNOWN'
   | 'STATUS_MISMATCH'
   | 'REISSUE_PENDING'
   | 'ONLY_AT_HYOSUNG'

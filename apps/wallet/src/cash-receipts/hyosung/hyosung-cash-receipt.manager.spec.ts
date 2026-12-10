@@ -1021,6 +1021,65 @@ describe('HyosungCashReceiptManager', () => {
       expect(receipts[0].requestPayload).toHaveProperty('hyosungCancel');
     });
 
+    it('a cancel unknown for over 3 days gets CANCEL_UNKNOWN and keeps the marker', async () => {
+      const since = new Date(Date.now() - 4 * DAY_MS).toISOString();
+      const marker = { hyosungCancel: { requestedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(), since } };
+      const { manager, cms, receipts } = makeContext({
+        receipts: [issuedRow({ requestPayload: marker })],
+        succeededRefunds: [4990],
+      });
+      cms.getCashReceipt.mockResolvedValue(notFound);
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(cms.cancelCashReceipt).not.toHaveBeenCalled();
+      expect(receipts[0]).toMatchObject({ status: 'ISSUED', attentionReason: 'CANCEL_UNKNOWN', attemptCount: 2 });
+      expect(receipts[0].attentionAt).toBeInstanceOf(Date);
+      expect(receipts[0].requestPayload).toHaveProperty('hyosungCancel.since', since);
+    });
+
+    it('a cancel unknown under 3 days is not flagged', async () => {
+      const since = new Date(Date.now() - 2 * DAY_MS).toISOString();
+      const marker = { hyosungCancel: { requestedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(), since } };
+      const { manager, receipts } = makeContext({
+        receipts: [issuedRow({ requestPayload: marker })],
+        succeededRefunds: [4990],
+      });
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(receipts[0]).toMatchObject({ status: 'ISSUED', attentionReason: null });
+    });
+
+    it('a first marker keeps its start time across resumes', async () => {
+      const { manager, cms, receipts } = makeContext({ receipts: [issuedRow()], succeededRefunds: [4990] });
+      cms.cancelCashReceipt.mockResolvedValue(unavailable);
+
+      await manager.reconcileCharge(CHARGE_ID);
+      const first = (receipts[0].requestPayload as { hyosungCancel: { requestedAt: string; since: string } })
+        .hyosungCancel;
+      receipts[0].lastAttemptAt = new Date(Date.parse(first.requestedAt) + 1);
+      cms.getCashReceipt.mockResolvedValue(unavailable);
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(first.since).toBe(first.requestedAt);
+      expect(receipts[0].requestPayload).toHaveProperty('hyosungCancel.since', first.since);
+    });
+
+    it('a cancel settled after CANCEL_UNKNOWN clears the flag', async () => {
+      const since = new Date(Date.now() - 4 * DAY_MS).toISOString();
+      const marker = { hyosungCancel: { requestedAt: since, since } };
+      const { manager, cms, receipts } = makeContext({
+        receipts: [issuedRow({ requestPayload: marker, attentionReason: 'CANCEL_UNKNOWN', attentionAt: new Date() })],
+        succeededRefunds: [4990],
+      });
+      cms.getCashReceipt.mockResolvedValue(canceledResult(OLD_RECEIPT_ID));
+
+      await manager.reconcileCharge(CHARGE_ID);
+
+      expect(receipts[0]).toMatchObject({ status: 'CANCELED', attentionReason: null, attentionAt: null });
+    });
+
     it('pending issue then refund', async () => {
       const { manager, cms, receipts } = makeContext({ receipts: [pendingRow()], succeededRefunds: [4092] });
       cms.getCashReceipt.mockResolvedValueOnce(issued(OLD_RECEIPT_ID));
@@ -1255,6 +1314,20 @@ describe('HyosungCashReceiptManager', () => {
       });
 
       await expect(manager.retry('33333333-3333-4333-8333-333333333333')).rejects.toBeInstanceOf(ConflictException);
+
+      expect(cms.getCashReceipt).not.toHaveBeenCalled();
+      expect(updates).toEqual([]);
+    });
+
+    it('retry on CANCEL_UNKNOWN is 409 without calling Hyosung and the list shows it auto retrying', async () => {
+      const marker = { hyosungCancel: { requestedAt: flagged.toISOString(), since: flagged.toISOString() } };
+      const { manager, cms, updates } = makeContext({
+        receipts: [issuedRow({ requestPayload: marker, attentionReason: 'CANCEL_UNKNOWN', attentionAt: flagged })],
+      });
+
+      await expect(manager.retry('33333333-3333-4333-8333-333333333333')).rejects.toMatchObject({
+        response: { error: 'CASH_RECEIPT_AUTO_RETRYING' },
+      });
 
       expect(cms.getCashReceipt).not.toHaveBeenCalled();
       expect(updates).toEqual([]);

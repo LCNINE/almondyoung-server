@@ -40,7 +40,7 @@ const FILTERS: {
     label: '효성이 거절',
     reasons: ['ISSUE_REJECTED', 'CANCEL_REJECTED'],
   },
-  { key: 'unknown', label: '결과 모름', reasons: ['OUTCOME_UNKNOWN'] },
+  { key: 'unknown', label: '결과 모름', reasons: ['OUTCOME_UNKNOWN', 'CANCEL_UNKNOWN'] },
   {
     key: 'mismatch',
     label: '효성과 다름',
@@ -52,6 +52,7 @@ const REASON_TITLE: Record<CashReceiptAttentionReason, string> = {
   ISSUE_REJECTED: '효성이 발급을 거절했어요',
   CANCEL_REJECTED: '효성이 취소를 거절했어요',
   OUTCOME_UNKNOWN: '효성 발급 결과를 3일 넘게 확인하지 못했어요',
+  CANCEL_UNKNOWN: '효성 취소 결과를 3일 넘게 확인하지 못했어요',
   STATUS_MISMATCH: '효성 기록과 상태가 달라요',
   REISSUE_PENDING: '발급 스위치가 켜지면 남은 금액으로 다시 발급해요',
   ONLY_AT_HYOSUNG: '효성에만 있는 영수증이에요',
@@ -222,6 +223,7 @@ function reasonDetail(item: CashReceiptAttentionItem) {
 
   switch (item.reason) {
     case 'OUTCOME_UNKNOWN':
+    case 'CANCEL_UNKNOWN':
       return '효성 응답이 계속 끊겨요. 효성 장애인지 확인해 주세요.';
     case 'ONLY_AT_HYOSUNG':
       return '효성 자동 발급이 켜져 있을 수 있어요. 회원 발급 설정을 확인해 주세요.';

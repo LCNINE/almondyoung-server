@@ -24,11 +24,17 @@ export function receiptTypeFromNumber(n: string): '소득공제' | '지출증빙
   return /^\d{10}$/.test(n) ? '지출증빙' : '소득공제';
 }
 
-export function cancelMarkerOf(payload: Record<string, unknown> | null): { requestedAt: string } | null {
+export type CancelMarker = { requestedAt: string; since: string };
+
+// since 는 처음 표식을 찍은 시각이다 — 이어받을 때마다 새로 찍는 requestedAt 과 달리 그대로 간다
+export function cancelMarkerOf(payload: Record<string, unknown> | null): CancelMarker | null {
   const marker = payload?.[CANCEL_MARKER];
   if (typeof marker !== 'object' || marker === null || !('requestedAt' in marker)) return null;
+  if (typeof marker.requestedAt !== 'string') return null;
 
-  return typeof marker.requestedAt === 'string' ? { requestedAt: marker.requestedAt } : null;
+  const since = 'since' in marker && typeof marker.since === 'string' ? marker.since : marker.requestedAt;
+
+  return { requestedAt: marker.requestedAt, since };
 }
 
 export function kstYmd(at: Date): string {
