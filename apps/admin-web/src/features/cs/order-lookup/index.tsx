@@ -531,11 +531,13 @@ export function CsOrderSearch({
                     ))}
                   </select>
                 </label>
-                <label className="flex min-w-52 flex-1 flex-col gap-1 text-xs text-gray-600">
-                  추가 검색어
+                <div className="flex min-w-52 flex-1 flex-col gap-1 text-xs text-gray-600">
+                  <label htmlFor="cs-search-secondary-keyword">
+                    추가 검색어
+                  </label>
                   <input
                     ref={secondaryKeywordRef}
-                    aria-label="추가 검색어"
+                    id="cs-search-secondary-keyword"
                     name="secondaryKeyword"
                     autoComplete="off"
                     maxLength={128}
@@ -561,7 +563,7 @@ export function CsOrderSearch({
                       {formError.message}
                     </span>
                   )}
-                </label>
+                </div>
               </div>
             )}
             {secondaryEnabled && (
