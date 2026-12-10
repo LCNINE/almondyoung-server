@@ -18,7 +18,7 @@ import {
   headerStatus,
   initialBoardStage,
 } from '@/lib/api/domains/orders/order-progress.shape';
-import { StageBand, BandCell } from '../components/stage-band';
+import { GroupBand, BandCell } from '../components/group-band';
 import { StageOrders } from '../components/stage-orders';
 import { collectCell, known } from '../collect-cell';
 import {
@@ -146,11 +146,10 @@ export default function StallBoardTemplate() {
         </span>
       </div>
       {!trackView && (
-        <StageBand
+        <GroupBand
           cells={cells}
-          selected={selected}
-          onSelect={setSelected}
-          now={now}
+          selectedStage={selected}
+          onSelectStage={setSelected}
           notes={notes}
         />
       )}

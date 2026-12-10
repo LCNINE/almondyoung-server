@@ -9,6 +9,8 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
+import { useState } from 'react';
+import type { BoardStageKey } from '@/lib/api/domains/orders/order-progress.shape';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { RefundDto } from '@/lib/types/dto/wallet';
 import type { SettlementView } from '@/lib/api/domains/orders/cancel-request.shape';
@@ -37,7 +39,7 @@ jest.mock('sonner', () => ({
 }));
 
 import { PendingTransfers } from './pending-transfers';
-import { StageBand } from './stage-band';
+import { GroupBand } from './group-band';
 import { ManualRefundTodo } from '@/features/order/cancel-settlement/manual-refund-todo';
 
 const NOW = new Date('2026-11-16T03:00:00.000Z');
@@ -241,27 +243,35 @@ describe('정체 보드 «송금 대기 환불»', () => {
   });
 });
 
-describe('위쪽 띠의 덧붙인 줄', () => {
-  it('취소 요청 칸이 0 이어도 송금 대기가 있으면 흐리게 두지 않고 그 수를 보인다', () => {
-    render(
-      <StageBand
-        cells={[
-          {
-            key: 'cancel_request',
-            open: 0,
-            stuck: 0,
-            gaveUp: 0,
-            oldestAt: null,
-          },
-        ]}
-        selected="accept"
-        onSelect={() => {}}
-        now={NOW}
-        notes={{ cancel_request: '송금 대기 2' }}
-      />
-    );
-    const card = screen.getByText('송금 대기 2').closest('button');
-    expect(card?.className).not.toContain('opacity-50');
+describe('묶음 카드의 덧붙인 줄', () => {
+  it('CS 카드를 누르면 취소 요청 버튼 라벨에 송금 대기 수가 붙는다', () => {
+    const Harness = () => {
+      const [stage, setStage] = useState<BoardStageKey>('accept');
+
+      return (
+        <GroupBand
+          cells={[
+            {
+              key: 'cancel_request',
+              open: 0,
+              stuck: 0,
+              gaveUp: 0,
+              oldestAt: null,
+            },
+          ]}
+          selectedStage={stage}
+          onSelectStage={setStage}
+          notes={{ cancel_request: '송금 대기 2' }}
+        />
+      );
+    };
+    render(<Harness />);
+
+    fireEvent.click(screen.getByRole('button', { name: /^CS/ }));
+
+    expect(
+      screen.getByRole('button', { name: '취소 요청 0 송금 대기 2' })
+    ).toBeTruthy();
   });
 });
 

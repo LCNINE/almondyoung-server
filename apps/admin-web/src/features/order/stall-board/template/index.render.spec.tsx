@@ -39,9 +39,9 @@ jest.mock('@/features/order/carrier-tracking/carrier-attention-panel', () => ({
 jest.mock('@/lib/services/wallet/queries', () => ({
   usePendingRefunds: () => ({ data: undefined }),
 }));
-jest.mock('../components/stage-band', () => ({
-  StageBand: (p: { selected: string }) => (
-    <div data-testid="stage-band">{p.selected}</div>
+jest.mock('../components/group-band', () => ({
+  GroupBand: (p: { selectedStage: string }) => (
+    <div data-testid="group-band">{p.selectedStage}</div>
   ),
 }));
 jest.mock('../components/stage-orders', () => {
@@ -68,7 +68,7 @@ jest.mock('../components/stage-orders', () => {
 import StallBoardTemplate from './index';
 
 describe('정체 보드 템플릿', () => {
-  it('stage=track 이면 StageBand 없이 4-2 발송 확인 제목과 탭을 그린다', () => {
+  it('stage=track 이면 GroupBand 없이 4-2 발송 확인 제목과 탭을 그린다', () => {
     mockStage = 'track';
     mockAttention = undefined;
     render(<StallBoardTemplate />);
@@ -76,7 +76,7 @@ describe('정체 보드 템플릿', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: '4-2 발송 확인' })
     ).toBeTruthy();
-    expect(screen.queryByTestId('stage-band')).toBeNull();
+    expect(screen.queryByTestId('group-band')).toBeNull();
     expect(
       screen.getByText('STEP 4. 상품발송 단계 /', { exact: false })
     ).toBeTruthy();
@@ -158,7 +158,7 @@ describe('정체 보드 템플릿', () => {
     ).toBe(screen.getByTestId('stage-orders').closest('[role="tabpanel"]')?.id);
   });
 
-  it('stage 가 없으면 StageBand 와 정체 보드 제목을 그린다', () => {
+  it('stage 가 없으면 GroupBand 와 정체 보드 제목을 그린다', () => {
     mockStage = null;
     mockAttention = undefined;
     render(<StallBoardTemplate />);
@@ -166,7 +166,7 @@ describe('정체 보드 템플릿', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: '정체 보드' })
     ).toBeTruthy();
-    expect(screen.getByTestId('stage-band')).toBeTruthy();
+    expect(screen.getByTestId('group-band')).toBeTruthy();
   });
 
   it('stage=reserve 에서도 정체 보드다', () => {
@@ -174,7 +174,7 @@ describe('정체 보드 템플릿', () => {
     mockAttention = undefined;
     render(<StallBoardTemplate />);
 
-    expect(screen.getByTestId('stage-band').textContent).toBe('reserve');
+    expect(screen.getByTestId('group-band').textContent).toBe('reserve');
     expect(screen.queryByText('4-2 발송 확인')).toBeNull();
   });
 });
