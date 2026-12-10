@@ -81,7 +81,8 @@ export const replenishmentSkuHref = (skuId: string) =>
 
 export function urgencyLabel(row: ReplenishmentSuggestionRowDto): string {
   const gap = row.sellable.position - row.sellable.reorderPoint;
-  return gap < 0 ? `부족 ${-gap}` : `여유 ${gap}`;
+
+  return gap < 0 ? `부족 ${Math.ceil(-gap)}` : `여유 ${Math.floor(gap)}`;
 }
 
 export const FLAG_LABELS: Record<SuggestionFlag, string> = {

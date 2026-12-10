@@ -148,6 +148,16 @@ describe('suggestion-model', () => {
     ).toBe('여유 12');
   });
 
+  it('긴급도 수량은 소수 오차 없이 개수로 보인다 — 부족은 올리고 여유는 내린다', () => {
+    const sellable = row().sellable;
+    expect(
+      urgencyLabel(row({ sellable: { ...sellable, position: 0, reorderPoint: 14.469999999999999 } }))
+    ).toBe('부족 15');
+    expect(
+      urgencyLabel(row({ sellable: { ...sellable, position: 20, reorderPoint: 7.3 } }))
+    ).toBe('여유 12');
+  });
+
   it('플래그 라벨은 전부 한국어', () => {
     expect(FLAG_LABELS.default_lead_time).toBe('기본 리드타임');
     expect(FLAG_LABELS.supplier_unknown).toBe('공급사 미정');
