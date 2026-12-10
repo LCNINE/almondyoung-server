@@ -273,6 +273,28 @@ async function capture(browser, width) {
             orders: [
               {
                 salesOrderId: 'so-mock-1',
+                boxes: [
+                  {
+                    shipmentId: 'HIDDEN_BOX_ID_1',
+                    status: 'shipped',
+                    otherOrders: true,
+                    waybill: {
+                      trackingNo: 'MOCK-CURRENT-WAYBILL',
+                      carrier: 'HANJIN',
+                      status: 'used',
+                    },
+                  },
+                  {
+                    shipmentId: 'HIDDEN_BOX_ID_2',
+                    status: 'planned',
+                    otherOrders: false,
+                    waybill: {
+                      trackingNo: 'MOCK-VOID-WAYBILL',
+                      carrier: 'CJ',
+                      status: 'voided',
+                    },
+                  },
+                ],
                 csRecords: [
                   {
                     key: 'HIDDEN_WORK_KEY',
@@ -394,6 +416,14 @@ async function capture(browser, width) {
           !text.includes('HIDDEN_WORK_KEY') &&
           !text.includes('HIDDEN_ACTOR_ID') &&
           !text.includes('HIDDEN_WORK_NOTE'),
+        boxWaybillVisible:
+          text.includes('상자별 송장') &&
+          text.includes('MOCK-CURRENT-WAYBILL') &&
+          text.includes('현재 송장 없음'),
+        boxWaybillInternalsHidden:
+          !text.includes('HIDDEN_BOX_ID_1') &&
+          !text.includes('HIDDEN_BOX_ID_2') &&
+          !text.includes('MOCK-VOID-WAYBILL'),
         addressHidden: !text.includes(sentinel),
         formatWarning: text.includes('배송지 형식 확인 필요'),
         recentVisible:
@@ -442,6 +472,8 @@ async function capture(browser, width) {
       !metrics.selectedRowPresent ||
       !metrics.workRecordVisible ||
       !metrics.workInternalsHidden ||
+      !metrics.boxWaybillVisible ||
+      !metrics.boxWaybillInternalsHidden ||
       !metrics.addressHidden ||
       !metrics.formatWarning ||
       metrics.recentVisible !== granted ||

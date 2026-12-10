@@ -62,6 +62,7 @@ import {
   SENTINEL_KEY,
 } from '@/lib/navigation-guard';
 import { LinkedCsCasePanel } from './linked-cs-case-panel';
+import { OrderBoxWaybills } from './order-box-waybills';
 import { OrderWorkRecords } from './order-work-records';
 import { ReadOnlyContactLog } from './read-only-contact-log';
 import { CancelPreview } from './cancel-preview';
@@ -1103,6 +1104,14 @@ export default function CsOrderLookup({
             lineRouteCounts={order.lineRouteCounts}
           />
         </div>
+
+        {management && (
+          <Can anyOf={['order.order.read']}>
+            <div className="min-w-0 xl:col-start-1">
+              <OrderBoxWaybills orderId={order.id} />
+            </div>
+          </Can>
+        )}
 
         {target.kind === 'unmatched' && (
           <div
