@@ -28,6 +28,7 @@ export const BATCH_EXIT_REASONS = {
   wrongBox: '잘못 넣은 상자',
   cancelWaiting: '부분 취소로 뺌',
   consolidation: '묶음',
+  // screen-terms: 옛 저장값. 이름을 바꾸기 전에 저장된 사유
   consolidationBefore: '합포장',
 } as const;
 
