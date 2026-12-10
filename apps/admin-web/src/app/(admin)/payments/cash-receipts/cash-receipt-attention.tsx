@@ -59,11 +59,14 @@ const REASON_TITLE: Record<CashReceiptAttentionReason, string> = {
 };
 
 const NOT_RESOLVED_MESSAGE = '아직 맞추는 중이에요. 잠시 뒤 다시 확인해 주세요.';
+const PENDING_MESSAGE = '효성 결과를 기다리고 있어요. 10분 안에 다시 확인해요.';
 const RETRY_FAILED_MESSAGE = '다시 맞추지 못했어요.';
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-type RowNote = { message: string; replacementKey?: string };
+type RowNote = { message: string; replacementReceiptId?: string };
+
+type ProcessState = 'auto' | 'switch-off' | 'button';
 
 const rowKey = (item: CashReceiptAttentionItem) =>
   `${item.source}:${item.providerReceiptId}`;
@@ -120,14 +123,6 @@ const targetAmount = (item: CashReceiptAttentionItem) =>
   item.chargeAmount === null
     ? null
     : Math.max(0, item.chargeAmount - (item.refundedAmount ?? 0));
-
-const liveAmount = (item: CashReceiptAttentionItem) => {
-  if (item.ours?.status === 'ISSUED') return item.ours.amount;
-
-  if (item.theirs?.status === '발급 완료') return item.theirs.amount;
-
-  return null;
-};
 
 function readRetryError(error: unknown): {
   message: string;
@@ -253,27 +248,45 @@ function attemptCell(item: CashReceiptAttentionItem) {
   };
 }
 
-function plannedChanges(item: CashReceiptAttentionItem): string[] {
+function plannedChanges(item: CashReceiptAttentionItem): string[] | null {
   const target = targetAmount(item);
 
   if (target === null) return ['효성에서 취소됐으면 이 건을 닫아요.'];
 
-  const live = liveAmount(item);
   const issue = () => {
     const { supply, vat } = splitVat(target);
 
     return `${won(target)} 영수증을 새로 발급해요. (공급가 ${won(supply)}, 부가세 ${won(vat)})`;
   };
+  const align = `${won(target)} 영수증 기록을 효성과 맞춰요.`;
 
-  if (live !== null && live === target) return [`${won(target)} 영수증 기록을 효성과 맞춰요.`];
+  if (item.theirs?.status === '취소 완료') return target > 0 ? [issue()] : [align];
 
-  const changes: string[] = [];
+  if (item.theirs?.status !== '발급 완료' || item.theirs.amount === null) return null;
 
-  if (live !== null) changes.push(`${won(live)} 영수증을 취소해요.`);
+  if (item.theirs.amount === target) return [align];
 
-  if (target > 0) changes.push(issue());
+  return [`${won(item.theirs.amount)} 영수증을 취소해요.`, ...(target > 0 ? [issue()] : [])];
+}
 
-  return changes;
+function processState(
+  item: CashReceiptAttentionItem,
+  items: CashReceiptAttentionItem[]
+): ProcessState {
+  const receiptRow =
+    item.source === 'AUDIT' && item.receiptId
+      ? items.find(
+          (row) =>
+            row.source === 'RECEIPT' &&
+            row.receiptId === item.receiptId &&
+            row.reason === 'REISSUE_PENDING'
+        )
+      : undefined;
+  const subject = receiptRow ?? item;
+
+  if (subject.autoRetrying) return 'auto';
+
+  return subject.reason === 'REISSUE_PENDING' ? 'switch-off' : 'button';
 }
 
 function RetryDialog({
@@ -290,6 +303,7 @@ function RetryDialog({
   const target = targetAmount(item);
   const who = user?.loginId || item.userId;
   const day = paymentDay(item.paymentDate);
+  const changes = plannedChanges(item);
 
   return (
     <AlertDialog>
@@ -325,12 +339,18 @@ function RetryDialog({
                   ) : null}
                 </p>
               ) : null}
-              <p>효성에서 영수증을 다시 조회한 뒤 이렇게 맞춰요.</p>
-              <ol className="list-decimal space-y-0.5 pl-5">
-                {plannedChanges(item).map((change) => (
-                  <li key={change}>{change}</li>
-                ))}
-              </ol>
+              {changes ? (
+                <>
+                  <p>효성에서 영수증을 다시 조회한 뒤 이렇게 맞춰요.</p>
+                  <ol className="list-decimal space-y-0.5 pl-5">
+                    {changes.map((change) => (
+                      <li key={change}>{change}</li>
+                    ))}
+                  </ol>
+                </>
+              ) : (
+                <p>효성에서 다시 조회한 뒤 받은 금액에 맞춰요.</p>
+              )}
               <p>고객에게 돈이 오가지는 않아요. 영수증 기록만 바뀌어요.</p>
             </div>
           </AlertDialogDescription>
@@ -354,7 +374,7 @@ function RetryDialog({
 export function CashReceiptAttention() {
   const [filter, setFilter] = useState<FilterKey>('all');
   const [notes, setNotes] = useState<Record<string, RowNote>>({});
-  const [highlighted, setHighlighted] = useState<string | null>(null);
+  const [focusReceiptId, setFocusReceiptId] = useState<string | null>(null);
   const { data, isLoading, isError } = useCashReceiptAttention();
   const retry = useRetryCashReceipt();
 
@@ -368,6 +388,16 @@ export function CashReceiptAttention() {
     [items]
   );
   const userMap = useUserNames(userIds);
+  const rowKeyOfReceipt = (receiptId: string | undefined | null) => {
+    if (!receiptId) return null;
+
+    const row =
+      items.find((r) => r.source === 'RECEIPT' && r.receiptId === receiptId) ??
+      items.find((r) => r.receiptId === receiptId);
+
+    return row ? rowKey(row) : null;
+  };
+  const highlighted = rowKeyOfReceipt(focusReceiptId);
 
   const counts = Object.fromEntries(
     FILTERS.map((f) => [
@@ -391,9 +421,9 @@ export function CashReceiptAttention() {
     });
   }, [highlighted]);
 
-  const showRow = (key: string) => {
+  const showReceipt = (receiptId: string) => {
     setFilter('all');
-    setHighlighted(key);
+    setFocusReceiptId(receiptId);
   };
 
   const handleRetry = async (item: CashReceiptAttentionItem) => {
@@ -404,33 +434,32 @@ export function CashReceiptAttention() {
 
       return next;
     });
-    setHighlighted(null);
+    setFocusReceiptId(null);
 
     try {
       const result = await retry.mutateAsync(item);
 
-      if (result.resolved) {
+      if (result.outcome === 'done') {
         toast.success('다시 맞췄어요.');
 
         return;
       }
 
-      setNotes((prev) => ({ ...prev, [key]: { message: NOT_RESOLVED_MESSAGE } }));
-      toast.info(NOT_RESOLVED_MESSAGE);
+      const message = result.outcome === 'pending' ? PENDING_MESSAGE : NOT_RESOLVED_MESSAGE;
+
+      setNotes((prev) => ({ ...prev, [key]: { message } }));
+      toast.info(message);
     } catch (error) {
       const failure = readRetryError(error);
-      const replacement = failure.replacementReceiptId
-        ? items.find((row) => row.receiptId === failure.replacementReceiptId)
-        : undefined;
-      const replacementKey = replacement ? rowKey(replacement) : undefined;
+      const replacementReceiptId = failure.replacementReceiptId ?? undefined;
 
       setNotes((prev) => ({
         ...prev,
-        [key]: { message: failure.message, replacementKey },
+        [key]: { message: failure.message, replacementReceiptId },
       }));
       toast.error(failure.message);
 
-      if (replacementKey) showRow(replacementKey);
+      if (replacementReceiptId) showReceipt(replacementReceiptId);
     }
   };
 
@@ -531,6 +560,7 @@ export function CashReceiptAttention() {
                   const ours = oursCell(item);
                   const theirs = theirsCell(item);
                   const attempt = attemptCell(item);
+                  const state = processState(item, items);
 
                   return (
                     <tr
@@ -582,15 +612,15 @@ export function CashReceiptAttention() {
                       </td>
                       <td className="text-right">
                         <div className="flex flex-col items-end">
-                          {item.autoRetrying ? (
+                          {state === 'auto' ? (
                             <>
                               <span className="font-semibold text-[#374151]">자동 재시도 중</span>
                               <span className="text-xs text-[#6b7280]">10분마다</span>
                             </>
-                          ) : item.reason === 'REISSUE_PENDING' ? (
+                          ) : state === 'switch-off' ? (
                             <>
-                              <span className="font-semibold text-[#374151]">발급 스위치 꺼짐</span>
-                              <span className="text-xs text-[#6b7280]">켜지면 다시 발급해요</span>
+                              <span className="font-semibold text-[#374151]">발급이 꺼져 있어요</span>
+                              <span className="text-xs text-[#6b7280]">켜면 자동으로 발급해요</span>
                             </>
                           ) : (
                             <Can run={useRetryCashReceipt}>
@@ -605,12 +635,14 @@ export function CashReceiptAttention() {
                           {note ? (
                             <div className="mt-1 flex flex-col items-end gap-0.5 text-xs text-[#6b7280]">
                               <span>{note.message}</span>
-                              {note.replacementKey ? (
+                              {note.replacementReceiptId &&
+                              rowKeyOfReceipt(note.replacementReceiptId) ? (
                                 <button
                                   type="button"
                                   className="underline"
                                   onClick={() =>
-                                    note.replacementKey && showRow(note.replacementKey)
+                                    note.replacementReceiptId &&
+                                    showReceipt(note.replacementReceiptId)
                                   }
                                 >
                                   대신한 영수증 보기

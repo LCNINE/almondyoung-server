@@ -142,7 +142,7 @@ it('filter pills filter rows by reason group', async () => {
 
 it('retry button opens confirm dialog with amounts', async () => {
   items = [item({})];
-  retry.mockResolvedValue({ resolved: true });
+  retry.mockResolvedValue({ outcome: 'done' });
   const user = userEvent.setup();
   render(<CashReceiptAttention />);
 
@@ -172,7 +172,7 @@ it('retry button opens confirm dialog with amounts', async () => {
 
 it('keeps the row and says so when the audit retry is not resolved yet', async () => {
   items = [item({ source: 'AUDIT', reason: 'AMOUNT_MISMATCH' })];
-  retry.mockResolvedValue({ resolved: false });
+  retry.mockResolvedValue({ outcome: 'not-resolved' });
   const user = userEvent.setup();
   render(<CashReceiptAttention />);
 
@@ -236,5 +236,136 @@ it('shows no retry button while a reissue waits for the issue switch', () => {
 
   const [row] = rows();
   expect(within(row).queryByRole('button', { name: '다시 맞추기' })).toBeNull();
-  expect(within(row).getByText('발급 스위치 꺼짐')).toBeTruthy();
+  expect(within(row).getByText('발급이 꺼져 있어요')).toBeTruthy();
+  expect(within(row).getByText('켜면 자동으로 발급해요')).toBeTruthy();
+});
+
+const openDialog = async (row: CashReceiptAttentionItem) => {
+  items = [row];
+  const user = userEvent.setup();
+  render(<CashReceiptAttention />);
+  await user.click(screen.getByRole('button', { name: '다시 맞추기' }));
+  const dialog = screen.getByRole('alertdialog');
+
+  return {
+    dialog,
+    changes: within(dialog).queryAllByRole('listitem').map((li) => li.textContent),
+  };
+};
+
+describe('confirm dialog follows the Hyosung record first', () => {
+  it('Hyosung canceled at the target: issues the target again, no cancel line', async () => {
+    const { changes } = await openDialog(
+      item({ chargeAmount: 10000, refundedAmount: 0, ours: { status: 'ISSUED', amount: 10000 }, theirs: { status: '취소 완료', amount: 10000 }, reason: 'STATUS_MISMATCH', source: 'AUDIT' })
+    );
+
+    expect(changes).toEqual(['10,000원 영수증을 새로 발급해요. (공급가 9,091원, 부가세 909원)']);
+  });
+
+  it('Hyosung canceled below the target: no cancel of the canceled receipt', async () => {
+    const { changes } = await openDialog(
+      item({ chargeAmount: 10000, refundedAmount: 3000, ours: { status: 'ISSUED', amount: 10000 }, theirs: { status: '취소 완료', amount: 10000 } })
+    );
+
+    expect(changes).toEqual(['7,000원 영수증을 새로 발급해요. (공급가 6,364원, 부가세 636원)']);
+  });
+
+  it('Hyosung issued at the target: only aligns the record', async () => {
+    const { changes } = await openDialog(
+      item({ ours: { status: 'FAILED', amount: 6900 }, theirs: { status: '발급 완료', amount: 6900 }, reason: 'ISSUE_REJECTED' })
+    );
+
+    expect(changes).toEqual(['6,900원 영수증 기록을 효성과 맞춰요.']);
+  });
+
+  it('Hyosung issued at another amount: cancels it, then issues the target', async () => {
+    const { changes } = await openDialog(item({ ours: null, theirs: { status: '발급 완료', amount: 4990 } }));
+
+    expect(changes).toEqual([
+      '4,990원 영수증을 취소해요.',
+      '6,900원 영수증을 새로 발급해요. (공급가 6,273원, 부가세 627원)',
+    ]);
+  });
+
+  it('Hyosung state unknown: one line, no list', async () => {
+    const { dialog, changes } = await openDialog(item({ theirs: null, reason: 'ISSUE_REJECTED' }));
+
+    expect(changes).toEqual([]);
+    expect(dialog.textContent).toContain('효성에서 다시 조회한 뒤 받은 금액에 맞춰요.');
+    expect(dialog.textContent).not.toContain('이렇게 맞춰요');
+  });
+
+  it('Hyosung issued with no amount counts as unknown', async () => {
+    const { changes } = await openDialog(item({ theirs: { status: '발급 완료', amount: null } }));
+
+    expect(changes).toEqual([]);
+  });
+});
+
+it('says the Hyosung result is pending instead of done when the new receipt is PENDING', async () => {
+  items = [item({ reason: 'ISSUE_REJECTED', ours: { status: 'FAILED', amount: 6900 }, theirs: null })];
+  retry.mockResolvedValue({ outcome: 'pending' });
+  const user = userEvent.setup();
+  render(<CashReceiptAttention />);
+
+  await user.click(screen.getByRole('button', { name: '다시 맞추기' }));
+  await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '네, 다시 맞출게요' }));
+
+  expect(within(rows()[0]).getByText('효성 결과를 기다리고 있어요. 10분 안에 다시 확인해요.')).toBeTruthy();
+  expect(toast.success).not.toHaveBeenCalled();
+});
+
+it('an audit row follows its receipt row while the reissue waits for the switch', () => {
+  items = [
+    item({ receiptId: 'receipt-1', providerReceiptId: 'P1', reason: 'REISSUE_PENDING', autoRetrying: false }),
+    item({ source: 'AUDIT', receiptId: 'receipt-1', providerReceiptId: 'P1', reason: 'AMOUNT_MISMATCH' }),
+  ];
+  render(<CashReceiptAttention />);
+
+  for (const row of rows()) {
+    expect(within(row).queryByRole('button', { name: '다시 맞추기' })).toBeNull();
+    expect(within(row).getByText('발급이 꺼져 있어요')).toBeTruthy();
+  }
+});
+
+it('an audit row shows auto retry while its receipt reissues on its own', () => {
+  items = [
+    item({ receiptId: 'receipt-1', providerReceiptId: 'P1', reason: 'REISSUE_PENDING', autoRetrying: true }),
+    item({ source: 'AUDIT', receiptId: 'receipt-1', providerReceiptId: 'P1', reason: 'STATUS_MISMATCH' }),
+  ];
+  render(<CashReceiptAttention />);
+
+  const audit = rows()[1];
+  expect(within(audit).getByText('자동 재시도 중')).toBeTruthy();
+  expect(within(audit).queryByRole('button', { name: '다시 맞추기' })).toBeNull();
+});
+
+it('finds the replacement row in the refreshed list', async () => {
+  items = [item({ receiptId: 'receipt-a', providerReceiptId: 'A', reason: 'STATUS_MISMATCH' })];
+  retry.mockRejectedValue(
+    Object.assign(new Error('대신한 영수증을 다시 맞춰 주세요'), {
+      statusCode: 409,
+      response: {
+        error: 'CASH_RECEIPT_REPLACEMENT_NOT_LIVE',
+        message: '대신한 영수증을 다시 맞춰 주세요',
+        replacementReceiptId: 'receipt-b',
+      },
+    })
+  );
+  const user = userEvent.setup();
+  const view = render(<CashReceiptAttention />);
+
+  await user.click(screen.getByRole('button', { name: '다시 맞추기' }));
+  await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '네, 다시 맞출게요' }));
+
+  expect(within(rows()[0]).queryByRole('button', { name: '대신한 영수증 보기' })).toBeNull();
+
+  items = [
+    ...items,
+    item({ receiptId: 'receipt-b', providerReceiptId: 'B', reason: 'ISSUE_REJECTED' }),
+  ];
+  view.rerender(<CashReceiptAttention />);
+
+  expect(within(rows()[0]).getByRole('button', { name: '대신한 영수증 보기' })).toBeTruthy();
+  expect(rows()[1].getAttribute('data-highlighted')).toBe('true');
 });
