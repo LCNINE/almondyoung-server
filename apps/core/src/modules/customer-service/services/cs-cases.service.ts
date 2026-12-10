@@ -199,7 +199,10 @@ export class CsCasesService {
         }
       }
 
-      const csCase = await this.loadCaseOrThrow(id, trx);
+      const csCase = csOrderPair
+        ? (await trx.select().from(csCases).where(eq(csCases.id, id)).limit(1).for('share'))[0]
+        : await this.loadCaseOrThrow(id, trx);
+      if (!csCase) throw new NotFoundError(`CS Case ${id} not found`);
       if (!dto.target) {
         throw new BadRequestError('Business link target is required');
       }
@@ -231,7 +234,8 @@ export class CsCasesService {
           .select({ customerId: wmsTables.salesOrders.customerId })
           .from(wmsTables.salesOrders)
           .where(eq(wmsTables.salesOrders.id, salesOrderId))
-          .limit(1);
+          .limit(1)
+          .for('share');
         if (!order) throw new NotFoundError('Sales order not found');
         if (!csCase.customerId || !order.customerId || csCase.customerId !== order.customerId) {
           throw new ConflictError('CS case and sales order require manual review');
