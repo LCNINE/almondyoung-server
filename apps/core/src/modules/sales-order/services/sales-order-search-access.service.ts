@@ -43,9 +43,9 @@ export class SalesOrderSearchAccessService {
     const explicitPersonal = keyword && (kind === 'phone' || kind === 'receiver');
     const includesPersonal = keyword && (explicitPersonal || kind === 'all');
 
-    // all은 입력 형태가 자유로워 URL에 개인 검색어를 실을 수 있다.
-    if (transport === 'get' && keyword && (explicitPersonal || kind === 'all')) {
-      throw new BadRequestException('Personal search requires POST');
+    // 형식을 선언한 칸에도 개인값을 넣을 수 있으므로 모든 검색어는 URL에서 거절한다.
+    if (transport === 'get' && keyword) {
+      throw new BadRequestException('Keyword search requires POST');
     }
     if (transport !== 'get' && explicitPersonal && !grants.has('customer.pii.read')) {
       throw new ForbiddenException('Personal search permission is required');

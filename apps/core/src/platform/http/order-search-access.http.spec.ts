@@ -182,14 +182,14 @@ describe('Core 주문·엑셀 검색 HTTP 권한 경계', () => {
     });
   }
 
-  it('GET 자유·개인 검색을 DB 전에 거절하고 명시적 주문번호는 유지한다', async () => {
-    for (const kind of ['all', 'phone', 'receiver']) {
+  it('GET 검색어를 유형과 관계없이 DB 전에 거절하고 검색어 없는 목록은 유지한다', async () => {
+    for (const kind of ['all', 'phone', 'receiver', 'orderNo', 'product', 'trackingNo']) {
       const rejected = await inject('GET', `/sales-orders?keyword=synthetic&keywordType=${kind}`, 'full');
       expect(rejected.statusCode).toBe(400);
     }
     expect(events).toEqual([]);
 
-    const allowed = await inject('GET', '/sales-orders?keyword=synthetic&keywordType=orderNo', 'reader');
+    const allowed = await inject('GET', '/sales-orders?limit=1', 'reader');
     expect(allowed.statusCode).toBe(200);
     expect(listView.list).toHaveBeenCalledWith(expect.anything(), 'exclude');
   });

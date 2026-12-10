@@ -46,13 +46,16 @@ describe('SalesOrderSearchAccessService', () => {
     expect(listView.list).not.toHaveBeenCalled();
   });
 
-  it.each([phone, receiver, all])('rejects personal-capable GET search before querying', async (query) => {
-    const { service, user, audit, listView } = harness(new Set(['order.order.read', 'customer.pii.read']));
+  it.each([phone, receiver, all, { keyword: 'synthetic', keywordType: 'orderNo' } as SalesOrderFilterDto])(
+    'rejects GET keyword search before querying',
+    async (query) => {
+      const { service, user, audit, listView } = harness(new Set(['order.order.read', 'customer.pii.read']));
 
-    await expect(service.list(query, user, 'get')).rejects.toBeInstanceOf(BadRequestException);
-    expect(audit.logUserActionRequired).not.toHaveBeenCalled();
-    expect(listView.list).not.toHaveBeenCalled();
-  });
+      await expect(service.list(query, user, 'get')).rejects.toBeInstanceOf(BadRequestException);
+      expect(audit.logUserActionRequired).not.toHaveBeenCalled();
+      expect(listView.list).not.toHaveBeenCalled();
+    },
+  );
 
   it('keeps the operational part of all-search for a role without PII permission', async () => {
     const { service, user, audit, listView } = harness();
@@ -64,12 +67,12 @@ describe('SalesOrderSearchAccessService', () => {
     expect(audit.logUserActionRequired).not.toHaveBeenCalled();
   });
 
-  it('keeps a typed order-number GET search available', async () => {
+  it('keeps a GET list without keyword available', async () => {
     const { service, user, listView } = harness();
-    const orderNo = { keyword: 'synthetic-order', keywordType: 'orderNo' } as SalesOrderFilterDto;
+    const query = {} as SalesOrderFilterDto;
 
-    await expect(service.list(orderNo, user, 'get')).resolves.toMatchObject({ keywordScope: 'exact' });
-    expect(listView.list).toHaveBeenCalledWith(orderNo, 'exclude');
+    await expect(service.list(query, user, 'get')).resolves.toMatchObject({ total: 0 });
+    expect(listView.list).toHaveBeenCalledWith(query, 'exclude');
   });
 
   it('commits a value-free audit before an authorized POST search, including zero results', async () => {
