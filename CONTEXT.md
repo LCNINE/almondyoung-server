@@ -337,7 +337,7 @@
 | 상자 | 송장 한 장이 붙어 나가는 출고 단위(shipment). 입고 선적 안의 실물 상자도 상자라고 부른다 | 박스 |
 | 단일 / 합포 | 상자 하나에 상품 줄이 하나인지, 둘 이상인지. 주문이 하나여도 상품 줄이 둘이면 합포다 | 한 가지·여러 가지, 1종·2종 |
 | 묶음 | 다른 주문과 합친 상자, 또는 주문을 합치는 일(묶음 상자·묶음 요청) | 합포장 |
-| 출고 방식 | `in_house` 우리 창고 / `3pl` 외부 물류. 정본 `apps/admin-web/src/lib/api/domains/fulfillment/fulfillment-mode.ts` | 자가출고, 3PL |
+| 출고 방식 | `in_house` 자사 / `3pl` 위탁(위탁 화주 재고를 우리 창고에서 내보낸다). 정본 `apps/admin-web/src/features/inventory/delivery-profiles/lib/labels.ts` 의 `FULFILLMENT_MODE_LABELS` | 자가출고, 자사 출고, 3PL, 우리 창고, 외부 물류 |
 | 판매처 | `medusa` 자사몰 / `naver` 스마트스토어 / `coupang` 쿠팡 / `3pl` 수기·기타. 정본 `apps/admin-web/src/lib/api/domains/sales-channel/vocabulary.ts` | 아몬드영(자사몰과 스마트스토어 둘 다 그렇게 불려 왔다), 네이버 스마트스토어, medusa |
 | 출고주문 | 판매주문을 재고상품으로 바꾼 출고 지시. 정체 보드 단계 이름은 출고주문 생성 | FO |
 | 이벤트 실패 서비스 | `core` 주문·재고 / `channel-adapter` 판매처 연동. 정본 `apps/admin-web/src/lib/api/domains/events/failures.types.ts` | 서비스 원문 이름 |

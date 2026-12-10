@@ -11,9 +11,10 @@ export const SOURCE_TYPE_LABELS: Record<DeliveryProfileSourceType, string> = {
   overseas: '해외',
 };
 
+// 출고 방식 화면 이름의 정본. 3pl 은 위탁 화주 재고를 우리 창고에서 내보내는 것이다
 export const FULFILLMENT_MODE_LABELS: Record<FulfillmentMode, string> = {
-  in_house: '자사 출고',
-  '3pl': '3PL',
+  in_house: '자사',
+  '3pl': '위탁',
 };
 
 // 송장은 서버 설정의 우리 한진 계약 하나로만 발급한다. 계약을 늘리려면 송장 발급도 프로필 값을 따라가게 바꿔야 한다
