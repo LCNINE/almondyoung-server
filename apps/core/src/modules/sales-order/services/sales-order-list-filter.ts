@@ -101,6 +101,10 @@ export function salesOrderListWhere(
     conditions.push(eq(S.salesOrders.manualInputBatchId, params.manualInputBatchId));
   }
 
+  if (params.walletIntentIds && params.walletIntentIds.length > 0) {
+    conditions.push(inArray(S.salesOrders.walletIntentId, params.walletIntentIds));
+  }
+
   if (params.status) {
     conditions.push(eq(S.salesOrders.status, params.status));
   }

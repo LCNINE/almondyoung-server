@@ -536,6 +536,8 @@ export interface SalesOrdersQuery {
   preparationHolders?: string[];
   preparationKind?: PreparationKind;
   preparationShipmentIds?: string[];
+  /** 이 결제(wallet intent)들의 주문만 */
+  walletIntentIds?: string[];
   startDate?: string;
   endDate?: string;
   /** 구분 (재고/매칭 상태) — 서버측 필터 */
