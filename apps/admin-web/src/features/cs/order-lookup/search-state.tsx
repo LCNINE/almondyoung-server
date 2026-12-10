@@ -31,6 +31,7 @@ function useSearchStateValues(management: boolean) {
   const [endDate, setEndDate] = useState('');
   const [search, setSearch] = useState<Search | null>(null);
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
 
   return {
     keywordType,
@@ -53,6 +54,8 @@ function useSearchStateValues(management: boolean) {
     setSearch,
     page,
     setPage,
+    pageSize,
+    setPageSize,
   };
 }
 
