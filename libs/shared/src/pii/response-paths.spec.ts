@@ -191,4 +191,25 @@ describe('redactUndeclaredPiiKeys', () => {
     expect(result.redactedValueCount).toBe(1);
     expect(body.data[0].shippingAddress).toHaveProperty('extra');
   });
+
+  it('removes object and array values from declared scalar leaves, including with raw access', () => {
+    const phone = { nested: 'synthetic private value' };
+    const body = {
+      shippingAddress: { recipientName: ['synthetic private value'], phone, customsCode: 'P000000000' },
+    };
+    const result = redactUndeclaredPiiKeys(
+      body,
+      {
+        'shippingAddress.recipientName': 'name',
+        'shippingAddress.phone': 'phone',
+        'shippingAddress.customsCode': 'secret',
+      },
+      ['shippingAddress'],
+    );
+
+    expect(result.body).toEqual({ shippingAddress: { recipientName: null, phone: null, customsCode: 'P000000000' } });
+    expect(result.redactedPaths).toEqual(['shippingAddress.recipientName', 'shippingAddress.phone']);
+    expect(result.redactedValueCount).toBe(2);
+    expect(body.shippingAddress.phone).toBe(phone);
+  });
 });

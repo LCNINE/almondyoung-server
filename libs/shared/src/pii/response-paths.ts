@@ -47,7 +47,7 @@ export interface MalformedPiiBranchResult {
   readonly redactedValueCount: number;
 }
 
-/** 지정한 개인정보 객체에서 선언되지 않은 키를 원문 권한과 관계없이 제거한다. */
+/** 지정한 개인정보 객체에서 미선언 키와 객체·배열로 들어온 선언 leaf를 원문 권한과 관계없이 제거한다. */
 export function redactUndeclaredPiiKeys(
   body: unknown,
   fields: Readonly<Record<PiiPath, PiiKind>>,
@@ -59,10 +59,12 @@ export function redactUndeclaredPiiKeys(
 
   for (const path of objectPaths) {
     const prefix = `${path}.`;
-    const allowed = new Set(
-      Object.keys(fields)
-        .filter((field) => field.startsWith(prefix))
-        .map((field) => field.slice(prefix.length).split('.')[0]),
+    const declared = Object.entries(fields).filter(([field]) => field.startsWith(prefix));
+    const allowed = new Set(declared.map(([field]) => field.slice(prefix.length).split('.')[0]));
+    const scalarLeaves = new Set(
+      declared
+        .filter(([field, kind]) => !field.slice(prefix.length).includes('.') && kind !== 'redact')
+        .map(([field]) => field.slice(prefix.length)),
     );
 
     current = rewrite(current, parsePiiPath(path), 0, (value) => {
@@ -70,11 +72,21 @@ export function redactUndeclaredPiiKeys(
 
       const entries = Object.entries(value).filter(([key]) => allowed.has(key));
       const removed = Object.keys(value).length - entries.length;
-      if (removed === 0) return value;
+      if (removed > 0) {
+        redactedValueCount += removed;
+        if (!redactedPaths.includes(`${path}.*`)) redactedPaths.push(`${path}.*`);
+      }
 
-      redactedValueCount += removed;
-      if (!redactedPaths.includes(`${path}.*`)) redactedPaths.push(`${path}.*`);
-      return Object.fromEntries(entries);
+      let malformedLeaves = 0;
+      const safeEntries = entries.map(([key, child]) => {
+        if (!scalarLeaves.has(key) || (!isRecord(child) && !Array.isArray(child))) return [key, child] as const;
+        malformedLeaves += 1;
+        const leafPath = `${path}.${key}`;
+        if (!redactedPaths.includes(leafPath)) redactedPaths.push(leafPath);
+        return [key, null] as const;
+      });
+      redactedValueCount += malformedLeaves;
+      return removed === 0 && malformedLeaves === 0 ? value : Object.fromEntries(safeEntries);
     });
   }
 

@@ -49,6 +49,10 @@ function fulfillment(tenant: string) {
   return { id: `fo-${tenant}`, shippingAddress: address() };
 }
 
+function malformedAddress() {
+  return { ...address(), recipientName: ['synthetic nested name'], phone: { nested: 'synthetic nested phone' } };
+}
+
 @Injectable()
 class TestAuthGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
@@ -110,7 +114,15 @@ describe('Core 주문·출고 배송지 PII HTTP 경계', () => {
         { provide: PiiAccessRecorder, useClass: TestRecorder },
         { provide: APP_INTERCEPTOR, useClass: PiiMaskingInterceptor },
         ...coreRequestTenantProviders(),
-        { provide: SalesOrdersService, useValue: { getOne: (id: string) => order(id.slice(-1)) } },
+        {
+          provide: SalesOrdersService,
+          useValue: {
+            getOne: (id: string) =>
+              id === 'so-nested'
+                ? { id, customerId: 'customer-1', shippingAddress: malformedAddress() }
+                : order(id.slice(-1)),
+          },
+        },
         { provide: SalesOrderListViewService, useValue: { list: () => ({ data: [order('1')] }) } },
         { provide: SalesOrderAmendmentsService, useValue: {} },
         { provide: StoreSalesOrdersService, useValue: {} },
@@ -118,7 +130,11 @@ describe('Core 주문·출고 배송지 PII HTTP 경계', () => {
         { provide: SalesOrderShipmentOperationsService, useValue: {} },
         {
           provide: FulfillmentsService,
-          useValue: { getOne: (id: string) => fulfillment(id.slice(-1)), list: () => ({ data: [fulfillment('1')] }) },
+          useValue: {
+            getOne: (id: string) =>
+              id === 'fo-nested' ? { id, shippingAddress: malformedAddress() } : fulfillment(id.slice(-1)),
+            list: () => ({ data: [fulfillment('1')] }),
+          },
         },
         { provide: ShipmentPlanningService, useValue: {} },
       ],
@@ -205,6 +221,26 @@ describe('Core 주문·출고 배송지 PII HTTP 경계', () => {
     expect((foList.json() as { data: Body[] }).data[0].shippingAddress).not.toHaveProperty('extra');
     expect(soList.headers['x-pii-redacted']).toBe('data[].shippingAddress.*');
     expect(foList.headers['x-pii-redacted']).toBe('data[].shippingAddress.*');
+  });
+
+  it('원문 권한에서도 선언된 leaf의 객체·배열은 SO/FO 응답과 접속기록에 내보내지 않는다', async () => {
+    for (const [url, role] of [
+      ['/sales-orders/so-nested', 'admin'],
+      ['/fulfillments/fo-nested', 'logistics_worker'],
+    ] as const) {
+      const response = await get(url, role);
+      const body = response.json() as Body;
+
+      expect(response.statusCode).toBe(200);
+      expect(body.shippingAddress.recipientName).toBeNull();
+      expect(body.shippingAddress.phone).toBeNull();
+      expect(body.shippingAddress.customsCode).toBe('P000000000');
+      expect(response.headers['x-pii-redacted']).toContain('shippingAddress.recipientName');
+      expect(response.headers['x-pii-redacted']).toContain('shippingAddress.phone');
+    }
+
+    expect(recorder.records).toHaveLength(2);
+    expect(JSON.stringify(recorder.records)).not.toContain('synthetic nested');
   });
 
   it('기록 실패 시 SO 원문을 보내지 않고, 테넌트 헤더 충돌도 거절한다', async () => {
