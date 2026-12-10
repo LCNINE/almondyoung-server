@@ -15,7 +15,6 @@ export function defaultCashReceiptNumber(choice: CashReceiptChoice): string {
   return choice.holderType === 'business' ? choice.payerNumber : choice.phone;
 }
 
-/** 끄면 빈 값을 보낸다. */
 export function resolveCashReceiptNumber(choice: CashReceiptChoice): string {
   if (!choice.cashReceipt) return '';
 

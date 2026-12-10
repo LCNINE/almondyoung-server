@@ -132,10 +132,7 @@ function inSweepLeg(column: string) {
   );
 }
 
-/**
- * 효성 응답 하나를 판정한다. 인증 오류·5xx·네트워크는 효성이 받았는지 말해 주지 않으므로 모름.
- * 조회(lookup)는 거절을 돌려주지 않는다 — 발급 완료·취소 완료·404 만 확정이고 나머지(flag N, 모르는 상태, 그 밖의 4xx)는 모름이다.
- */
+/** 인증 오류·5xx·네트워크는 모름이고, 조회는 발급 완료·취소 완료·404 만 확정이다 */
 export function classifyHyosung(result: HyosungReceiptResult, lookup: boolean): HyosungOutcome {
   if (result.ok) {
     const data = result.data?.cashReceipt;
@@ -226,11 +223,7 @@ function assertRetryable(row: ReceiptRow): void {
   }
 }
 
-/**
- * 효성 CMS 현금영수증 발급. 기록(PENDING) → 트랜잭션 밖 전송 → 잠그고 확정 세 걸음이다.
- * 효성에는 멱등 키가 없어 행마다 고정한 영수증 ID 를 끝까지 같은 요청의 키로 쓴다 — 결과를 모르면 그 ID 로 조회하고,
- * 없다고 확인될 때만 같은 ID 로 다시 보낸다. 새 ID 로 다시 보내는 길은 없다.
- */
+/** 효성에는 멱등 키가 없어 행마다 고정한 영수증 ID 로만 다시 보낸다 — 없다고 확인될 때만 같은 ID 로 */
 @Injectable()
 export class HyosungCashReceiptManager {
   private readonly logger = new Logger(HyosungCashReceiptManager.name);
@@ -255,10 +248,7 @@ export class HyosungCashReceiptManager {
     if (outcome.kind === 'issued') await this.reconcileCharge(prepared.chargeId);
   }
 
-  /**
-   * 이 결제분의 효성 영수증을 목표 금액(출금액 − 성공한 환불)에 맞춘다. 받은 환불을 빼지 않고 목표에 맞추므로 몇 번 불려도 같다.
-   * 금액이 다르면 취소(표식 → 트랜잭션 밖 전송 → 표식이 그대로일 때만 확정)하고, CANCELED 로 확정된 뒤에만 남은 금액으로 새로 발급한다.
-   */
+  /** 이 결제분의 효성 영수증을 목표 금액(출금액 − 성공한 환불)에 맞춘다. 취소가 CANCELED 로 확정된 뒤에만 새로 발급한다 */
   async reconcileCharge(chargeId: string): Promise<void> {
     const [charge] = await this.dbService.db.select().from(charges).where(eq(charges.id, chargeId)).limit(1);
     if (!charge) return;
@@ -355,8 +345,7 @@ export class HyosungCashReceiptManager {
   async sweepMissedIssues(limit = 50, deadline = Number.POSITIVE_INFINITY): Promise<{ scanned: number }> {
     if (!issueEnabled()) return { scanned: 0 };
 
-    // 발급 못 하는 후보(전액 환불 등)가 앞을 막지 않게 id 순으로 쪽을 넘겨 기간 끝까지 본다
-    // 시간 예산에 걸리면 다음 회차가 처음부터 다시 본다 — 후보는 모두 발급 대상이라 처리되면 행이 생겨 빠진다
+    // 발급 못 하는 후보가 앞을 막지 않게 id 순으로 쪽을 넘겨 기간 끝까지 본다
     let scanned = 0;
     let after: string | null = null;
     while (Date.now() < deadline) {
@@ -1508,10 +1497,6 @@ export class HyosungCashReceiptManager {
     });
   }
 
-  /**
-   * 거절은 같은 ID 로 조회해 404 일 때만 거절로 확정한다. 같은 ID 를 다른 호출이 먼저 보내 효성이 중복으로 거절했을 수 있어서다 —
-   * 그때 FAILED 로 닫으면 먼저 보낸 쪽의 성공이 막히고 다음 발급이 새 ID 로 또 나간다.
-   */
   /** 보내기 직전에 행을 차지한다 — PENDING 이고 대신하는 영수증이 없고 다른 호출이 막 보내지 않았을 때만 보낸다 */
   private async claimAndSend(
     receiptId: string,

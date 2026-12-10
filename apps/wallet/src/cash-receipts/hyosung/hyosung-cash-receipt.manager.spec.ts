@@ -48,13 +48,7 @@ const unavailable: CmsResult = { ok: false, error: { code: 'CMS_NETWORK_ERROR', 
 const notFound: CmsResult = { ok: false, error: { code: '404', message: 'not found' }, statusCode: 404 };
 const rejected: CmsResult = { ok: false, error: { code: 'INVALID', message: 'bad number' }, statusCode: 400 };
 
-/**
- * 테이블별로 행을 돌려주는 가짜 db. where 는 SQL 로 그려 바인딩 값만 본다 — 환불·살아 있는 영수증은 chargeId 가 그 값에 든 행만 준다.
- * cash_receipts: 정렬 조회(.orderBy)는 PENDING 행, 그 밖은 matchReceipts 가 고른 행이고 잠금 조회(.for)는 그중 마지막 행.
- * charges: 한 건 조회(.limit)는 출금 charge, 그 밖은 CAPTURE 목록. cms_withdrawals: 잠금 조회는 출금, 그 밖은 줍기 쪽(sweepPages).
- * 줍기 쪽을 주지 않으면 출금 하나를 주되, 조건이 결제(intent_id) 단위 효성 행 없음을 말하고 그런 행이 있으면 빈 쪽이다.
- * update 는 마지막으로 잠근 행에 반영된다.
- */
+/** 테이블별로 행을 돌려주는 가짜 db — where 는 바인딩 값만 보고, update 는 마지막으로 잠근 행에 반영된다 */
 function makeContext(
   opts: {
     member?: { cashReceiptNumber: string | null } | null;
