@@ -302,7 +302,7 @@ describe('자동 멈춤 표시 (#1016 12번)', () => {
       expect(shortageActionKind(shortage({ splittable: false }))).toBe('waiting');
       expect(shortageActionKind(shortage({ consolidated: true }))).toBe('consolidated');
       expect(shortageActionKind(shortage({ consolidated: true, splittable: false }))).toBe('consolidated');
-      expect(SHORTAGE_WAITING_LABEL).toBe('입고 대기');
+      expect(SHORTAGE_WAITING_LABEL).toBe('입고 대기 — 입고 보기');
     });
 
     it('initialBoardStage: 보드에 있는 키만, 아니면 fo', () => {

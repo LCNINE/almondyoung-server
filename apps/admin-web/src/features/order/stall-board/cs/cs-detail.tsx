@@ -391,6 +391,19 @@ export function CsDetail(props: {
           </span>
         )}
         <span className="ml-auto flex flex-wrap gap-1">
+          {item.fulfillmentOrderId && (
+            <CanOpen screen="/order/fulfillments">
+              <Link
+                className={LIST_SMALL}
+                href={fulfillmentDetailHref(
+                  item.fulfillmentOrderId,
+                  item.shortage?.shipmentId
+                )}
+              >
+                출고주문 상세
+              </Link>
+            </CanOpen>
+          )}
           <CanOpen screen="/cs">
             <Link
               className={LIST_SMALL}
@@ -486,7 +499,10 @@ export function CsDetail(props: {
             <section aria-label="막힌 이유" className="flex flex-col gap-1.5">
               <div className="flex items-center gap-2">
                 <h3 className={CS_TITLE}>재고 부족</h3>
-                <ShortageSplitAction shortage={item.shortage} />
+                <ShortageSplitAction
+                  shortage={item.shortage}
+                  fulfillmentOrderId={item.fulfillmentOrderId}
+                />
               </div>
               <ShortageCell shortage={item.shortage} now={props.now} />
             </section>

@@ -417,7 +417,7 @@ export function StageOrders(props: {
                     {isReserve && (
                       <td className={cn(TD, 'whitespace-nowrap')}>
                         <div className="flex flex-col items-center gap-[3px]">
-                          {r.shortage && !held ? <ShortageSplitAction shortage={r.shortage} /> : null}
+                          {r.shortage && !held ? <ShortageSplitAction shortage={r.shortage} fulfillmentOrderId={r.fulfillmentOrderId} /> : null}
                           <TierMenu item={r} stage={props.stage} onPick={setTiering} />
                         </div>
                       </td>

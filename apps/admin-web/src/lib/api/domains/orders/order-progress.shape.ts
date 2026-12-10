@@ -408,8 +408,8 @@ export function shortageActionKind(s: ReserveShortageView): 'split' | 'consolida
   return s.splittable ? 'split' : 'waiting';
 }
 
-export const SHORTAGE_WAITING_LABEL = '입고 대기';
-export const SHORTAGE_CONSOLIDATED_LABEL = '합포장 — FO 상세에서';
+export const SHORTAGE_WAITING_LABEL = '입고 대기 — 입고 보기';
+export const SHORTAGE_CONSOLIDATED_LABEL = '합포장 — 출고주문 상세에서';
 
 export const SPLIT_QTY_ERROR =
   '분할 수량은 1 이상, 라인 수량 이하여야 하고 상자에 수량이 남아야 합니다';

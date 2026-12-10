@@ -2,7 +2,11 @@
 
 import type { MouseEvent } from 'react';
 import { useState } from 'react';
+import Link from 'next/link';
 import { toast } from 'sonner';
+import { CanOpen } from '@/components/auth/can';
+import { LIST_LINK } from '@/components/common/list-styles';
+import { fulfillmentDetailHref } from '@/features/order/fulfillments/template/detail-href';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -30,8 +34,11 @@ import { useSplitUnreservedShipment } from '@/lib/services/orders/mutations';
  * 예약 줄의 «있는 것 먼저» — 예약된 몫은 그대로 보내고 모자란 몫만 새 상자로 뗀다(#1016 15번).
  * 합포장은 다른 주문 라인이 섞여 있어 FO 상세에서만 나누고, 예약된 몫이 없으면 입고를 기다릴 뿐이다.
  */
-export function ShortageSplitAction(props: { shortage: ReserveShortageView }) {
-  const { shortage } = props;
+export function ShortageSplitAction(props: {
+  shortage: ReserveShortageView;
+  fulfillmentOrderId?: string | null;
+}) {
+  const { shortage, fulfillmentOrderId } = props;
   const split = useSplitUnreservedShipment();
   const canSplit = usePermissionCheck().canRun(useSplitUnreservedShipment);
   const [open, setOpen] = useState(false);
@@ -43,13 +50,35 @@ export function ShortageSplitAction(props: { shortage: ReserveShortageView }) {
 
   const today = kstToday();
   const kind = shortageActionKind(shortage);
-  if (kind !== 'split') {
+  if (kind === 'consolidated') {
+    if (!fulfillmentOrderId) {
+      return (
+        <span className="text-xs text-muted-foreground">
+          {SHORTAGE_CONSOLIDATED_LABEL}
+        </span>
+      );
+    }
+
     return (
-      <span className="text-xs text-muted-foreground">
-        {kind === 'consolidated'
-          ? SHORTAGE_CONSOLIDATED_LABEL
-          : SHORTAGE_WAITING_LABEL}
-      </span>
+      <CanOpen screen="/order/fulfillments">
+        <Link
+          className={LIST_LINK}
+          href={fulfillmentDetailHref(fulfillmentOrderId, shortage.shipmentId)}
+          onClick={stop}
+        >
+          {SHORTAGE_CONSOLIDATED_LABEL}
+        </Link>
+      </CanOpen>
+    );
+  }
+
+  if (kind === 'waiting') {
+    return (
+      <CanOpen screen="/inventory/inbound">
+        <Link className={LIST_LINK} href="/inventory/inbound" onClick={stop}>
+          {SHORTAGE_WAITING_LABEL}
+        </Link>
+      </CanOpen>
     );
   }
 
