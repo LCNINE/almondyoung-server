@@ -4,7 +4,10 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { useSendSmsGateMessage } from '@/lib/services/sms-gate';
 import type { WorkRow } from '../../utils/work-rows';
-import { LIST_BUTTON, LIST_BUTTON_PRIMARY } from '@/components/common/list-styles';
+import {
+  LIST_BUTTON,
+  LIST_BUTTON_PRIMARY,
+} from '@/components/common/list-styles';
 import { ListDialog } from './list-dialog';
 
 /** 고른 주문의 회원에게 대표번호(NHN)로 안내 문자를 보낸다 */
@@ -48,7 +51,12 @@ export function SmsDialog({
         );
       }
 
-      toast.success(`${result.queued.length}건을 발송 대기열에 넣었습니다.`);
+      if (result.queued.length > 0) {
+        toast.info(
+          `${result.queued.length}건의 문자 전송 요청을 처리했습니다. 발송 기록에서 상태를 확인해 주세요.`
+        );
+      }
+
       onClose();
     } catch (error) {
       toast.error(
@@ -86,6 +94,9 @@ export function SmsDialog({
         </>
       }
     >
+      <p className="mb-2 text-gray-600">
+        대표번호(NHN)로 보냅니다. 실제 발송 상태는 발송 기록에서 확인해 주세요.
+      </p>
       <p className="mb-2.5 border border-[#cfdfee] bg-[#f3f7fb] px-2.5 py-2">
         받는 회원 {members.size}명
         {members.size > 0 &&
