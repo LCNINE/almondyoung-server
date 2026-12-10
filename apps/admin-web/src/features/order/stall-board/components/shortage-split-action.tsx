@@ -31,8 +31,8 @@ import { usePermissionCheck } from '@/hooks/use-permission';
 import { useSplitUnreservedShipment } from '@/lib/services/orders/mutations';
 
 /**
- * 예약 줄의 «있는 것 먼저» — 예약된 몫은 그대로 보내고 모자란 몫만 새 상자로 뗀다(#1016 15번).
- * 합포장은 다른 주문 라인이 섞여 있어 FO 상세에서만 나누고, 예약된 몫이 없으면 입고를 기다릴 뿐이다.
+ * 예약 줄의 있는 것 먼저 — 예약된 몫은 그대로 보내고 모자란 몫만 새 상자로 뗀다.
+ * 합포장은 다른 주문 라인이 섞여 있어 출고주문 상세에서만 나누고, 예약된 몫이 없으면 입고를 기다릴 뿐이다.
  */
 export function ShortageSplitAction(props: {
   shortage: ReserveShortageView;
@@ -60,7 +60,14 @@ export function ShortageSplitAction(props: {
     }
 
     return (
-      <CanOpen screen="/order/fulfillments">
+      <CanOpen
+        screen="/order/fulfillments"
+        fallback={
+          <span className="text-xs text-muted-foreground">
+            {SHORTAGE_CONSOLIDATED_LABEL}
+          </span>
+        }
+      >
         <Link
           className={LIST_LINK}
           href={fulfillmentDetailHref(fulfillmentOrderId, shortage.shipmentId)}
@@ -74,7 +81,12 @@ export function ShortageSplitAction(props: {
 
   if (kind === 'waiting') {
     return (
-      <CanOpen screen="/inventory/inbound">
+      <CanOpen
+        screen="/inventory/inbound"
+        fallback={
+          <span className="text-xs text-muted-foreground">입고 대기</span>
+        }
+      >
         <Link className={LIST_LINK} href="/inventory/inbound" onClick={stop}>
           {SHORTAGE_WAITING_LABEL}
         </Link>

@@ -61,7 +61,7 @@ export function OrderStatusSection() {
           >
             주문 현황 {collapsed ? '▼' : '▲'}
           </button>
-          <p className="mt-0.5 text-xs text-gray-400">최근 14일</p>
+          <p className="mt-0.5 text-xs text-gray-400">출고요청·직배송·부분출고·출고완료는 최근 14일, 출고불가·매칭대기는 지금 전체</p>
           <p className="mt-0.5 text-xs text-gray-600">
             오늘 주문수 :{' '}
             <span className="font-medium">

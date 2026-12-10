@@ -529,7 +529,7 @@ export default function OverviewStatisticsTemplate() {
             ))}
           </div>
           <p className="mt-2 text-xs text-gray-400">
-            오늘 주문은 오늘(KST) 접수분, 출고·매칭은 최근 14일 창의 대기 건수, 나머지는 현재 대기 중인 전체
+            오늘 주문은 오늘(KST) 접수분, 출고 요청 대기는 최근 14일 창의 건수, 출고 불가·매칭 대기와 나머지는 현재 대기 중인 전체
             건수입니다.
           </p>
         </div>

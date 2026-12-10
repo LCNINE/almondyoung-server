@@ -4,8 +4,16 @@ import { render, screen } from '@testing-library/react';
 import type { ReserveShortageView } from '@/lib/api/domains/orders/order-progress.shape';
 import { ShortageSplitAction } from './shortage-split-action';
 
+let mockDenied = false;
+
 jest.mock('@/components/auth/can', () => ({
-  CanOpen: ({ children }: { children: React.ReactNode }) => children,
+  CanOpen: ({
+    children,
+    fallback,
+  }: {
+    children: React.ReactNode;
+    fallback?: React.ReactNode;
+  }) => (mockDenied ? (fallback ?? null) : children),
 }));
 jest.mock('@/hooks/use-permission', () => ({
   usePermissionCheck: () => ({ canRun: () => true }),
@@ -54,4 +62,33 @@ it('합포장 줄은 출고주문 상세로 가는 링크이고, 출고주문이
 
   expect(screen.queryByRole('link')).toBeNull();
   expect(screen.getByText('합포장 — 출고주문 상세에서')).toBeTruthy();
+});
+
+describe('화면 권한이 없을 때', () => {
+  beforeEach(() => {
+    mockDenied = true;
+  });
+
+  afterEach(() => {
+    mockDenied = false;
+  });
+
+  it('입고 대기는 링크 없이 글자로 남는다', () => {
+    render(<ShortageSplitAction shortage={shortage({ splittable: false })} />);
+
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByText('입고 대기')).toBeTruthy();
+  });
+
+  it('합포장은 링크 없이 글자로 남는다', () => {
+    render(
+      <ShortageSplitAction
+        shortage={shortage({ consolidated: true })}
+        fulfillmentOrderId="fo-1"
+      />
+    );
+
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByText('합포장 — 출고주문 상세에서')).toBeTruthy();
+  });
 });
