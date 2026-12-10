@@ -152,12 +152,34 @@ function readRetryError(error: unknown): {
   return { message, replacementReceiptId };
 }
 
-function Cell({ title, detail }: { title: string; detail?: string | null }) {
+function Cell({
+  title,
+  detail,
+  wrap,
+}: {
+  title: string;
+  detail?: string | null;
+  wrap?: boolean;
+}) {
   return (
-    <div className="flex flex-col">
-      <span className="font-semibold text-[#111827]">{title}</span>
+    <div className={cn('flex flex-col', wrap && 'w-[240px] min-w-0')}>
+      <span
+        className={cn(
+          'font-semibold text-[#111827]',
+          wrap && 'whitespace-normal break-words',
+        )}
+      >
+        {title}
+      </span>
       {detail ? (
-        <span className="text-xs text-[#6b7280]">{detail}</span>
+        <span
+          className={cn(
+            'text-xs text-[#6b7280]',
+            wrap && 'whitespace-normal break-words',
+          )}
+        >
+          {detail}
+        </span>
       ) : null}
     </div>
   );
@@ -607,7 +629,11 @@ export function CashReceiptAttention() {
                         <Cell title={theirs.title} detail={theirs.detail} />
                       </td>
                       <td className="max-w-[240px]">
-                        <Cell title={REASON_TITLE[item.reason]} detail={reasonDetail(item)} />
+                        <Cell
+                          wrap
+                          title={REASON_TITLE[item.reason]}
+                          detail={reasonDetail(item)}
+                        />
                       </td>
                       <td>
                         {attempt ? <Cell title={attempt.title} detail={attempt.detail} /> : '-'}
@@ -635,8 +661,10 @@ export function CashReceiptAttention() {
                             </Can>
                           )}
                           {note ? (
-                            <div className="mt-1 flex flex-col items-end gap-0.5 text-xs text-[#6b7280]">
-                              <span>{note.message}</span>
+                            <div className="mt-1 flex w-[220px] flex-col items-end gap-0.5 text-xs text-[#6b7280]">
+                              <span className="whitespace-normal break-words text-right">
+                                {note.message}
+                              </span>
                               {note.replacementReceiptId &&
                               rowKeyOfReceipt(note.replacementReceiptId) ? (
                                 <button
