@@ -27,7 +27,7 @@ export function PendingTab() {
   const handleWarehouseChange = useCallback(
     (id: string) => {
       const params = new URLSearchParams(searchParams.toString());
-      params.set('warehouseId', id);
+      params.set('pendingWarehouseId', id);
       router.replace(`${pathname}?${params.toString()}`);
     },
     [searchParams, router, pathname]
