@@ -4,6 +4,7 @@ const base = {
   canEdit: true,
   initialized: true,
   loadFailed: false,
+  pending: false,
   saving: false,
   dirty: true,
 };
@@ -23,6 +24,12 @@ describe('addonEditState', () => {
       canSave: false,
       canReorder: false,
     });
+  });
+
+  it('blocks everything while the current version query is pending', () => {
+    const state = addonEditState({ ...base, pending: true });
+
+    expect(state.canAdd || state.canSave || state.canReorder).toBe(false);
   });
 
   it('blocks everything when the load failed', () => {

@@ -58,7 +58,7 @@ export class ProductAddonManager {
     }
 
     const nested = await this.reader.activeAddonsOf([...new Set(addons.map((a) => a.masterId))], tx);
-    for (const [linkedMasterId, linkedAddons] of nested) {
+    for (const [, linkedAddons] of nested) {
       if (linkedAddons.length > 0) {
         throw new BadRequestError('선택 옵션이 있는 상품은 연결할 수 없습니다.');
       }

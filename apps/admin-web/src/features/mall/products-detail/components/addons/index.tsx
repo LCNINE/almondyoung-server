@@ -174,6 +174,7 @@ function ProductDetailAddonsContent({
     canEdit,
     initialized,
     loadFailed: addons.isError,
+    pending: addons.isPending,
     saving: save.isPending,
     dirty,
   });
@@ -381,6 +382,7 @@ export function ProductDetailAddons({ masterId, versionId }: Props) {
           }
         >
           <ProductDetailAddonsContent
+            key={`${masterId}:${versionId}`}
             masterId={masterId}
             versionId={versionId}
           />

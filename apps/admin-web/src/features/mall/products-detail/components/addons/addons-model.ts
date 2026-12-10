@@ -2,6 +2,7 @@ export type AddonEditInput = {
   canEdit: boolean;
   initialized: boolean;
   loadFailed: boolean;
+  pending: boolean;
   saving: boolean;
   dirty: boolean;
 };
@@ -13,7 +14,7 @@ export type AddonEditState = {
 };
 
 export function addonEditState(input: AddonEditInput): AddonEditState {
-  const ready = input.canEdit && input.initialized && !input.loadFailed;
+  const ready = input.canEdit && input.initialized && !input.pending && !input.loadFailed;
 
   return {
     canAdd: ready && !input.saving,
