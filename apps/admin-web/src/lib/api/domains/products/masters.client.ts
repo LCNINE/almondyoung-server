@@ -85,6 +85,17 @@ export const mastersClient = {
     return response.data;
   },
 
+  copy: async (
+    masterId: string,
+    versionId?: string
+  ): Promise<{ id: string; masterId: string; name: string }> => {
+    const response = await client.post(
+      `${ALMONDYOUNG_API_BASE_URL}/masters/${masterId}/copy`,
+      versionId ? { versionId } : {}
+    );
+    return response.data;
+  },
+
   get: async (id: string): Promise<MasterDto> => {
     const response = await client.get(
       `${ALMONDYOUNG_API_BASE_URL}/masters/${id}`

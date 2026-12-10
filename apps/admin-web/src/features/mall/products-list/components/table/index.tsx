@@ -42,6 +42,7 @@ import { ProductsListFilterBox } from '../filter-box';
 import { ExcelDownloadMenu } from '../excel-download';
 import { PageSizeSelect } from './page-size-select';
 import { ProductsListMatchingDrawer } from '../matching-drawer';
+import { CopyProductAction } from '@/features/mall/products-detail/components/copy-product-action';
 import type { MasterSummaryDto } from '@/lib/types/dto/products';
 
 export function ProductsListTable() {
@@ -336,6 +337,10 @@ export function ProductsListTable() {
               양식 다운로드
             </Button>
             )}
+            <CopyProductAction
+              masterId={selectedIds.length === 1 ? selectedIds[0] : null}
+              title={selectedIds.length === 1 ? undefined : '상품을 하나만 선택해 주세요.'}
+            />
             {canRun(useBulkUpdateMasters) && (
             <Button
               size="sm"

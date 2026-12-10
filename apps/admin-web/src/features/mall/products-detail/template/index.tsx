@@ -13,6 +13,7 @@ import { ProductDetailOptions } from '../components/options';
 import { ProductDetailVariants } from '../components/variants';
 import { InactiveVersionBanner } from '../components/inactive-version-banner';
 import { CreateDraftAction } from '../components/create-draft-action';
+import { CopyProductAction } from '../components/copy-product-action';
 import { DraftCompletionChecklist } from '../components/draft-completion-checklist';
 import { VersionLifecycleActions } from '../components/version-lifecycle-actions';
 
@@ -25,6 +26,7 @@ export default function ProductsDetailTemplate({ masterId, versionId }: Props) {
   return (
     <div className="flex flex-col w-full gap-y-3">
       <div className="flex items-center justify-end gap-2">
+        <CopyProductAction masterId={masterId} versionId={versionId} />
         <CreateDraftAction masterId={masterId} versionId={versionId} />
         <Link
           href={`/mall/products-list/${masterId}/versions${versionId ? `?versionId=${versionId}` : ''}`}
