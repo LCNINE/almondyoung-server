@@ -303,7 +303,7 @@ function DesktopItem({
         </TableCell>
       )}
       {/* 썸네일 */}
-      <TableCell className="w-24 p-4 pl-0">
+      <TableCell className={cn("w-24 p-4 pl-0", isAddon && "pl-6")}>
         {(() => {
           const productLink = (
             <LocalizedClientLink
@@ -369,7 +369,7 @@ function DesktopItem({
           </span>
         )}
         {isAddon && (
-          <p className="text-muted-foreground mb-1 text-xs font-semibold">
+          <p className="text-muted-foreground mb-1 text-xs font-medium">
             {t("addonBadge")}
           </p>
         )}
@@ -677,7 +677,7 @@ function MobileItem({
               </span>
             )}
             {isAddon && (
-              <p className="text-muted-foreground mb-0.5 text-xs font-semibold">
+              <p className="text-muted-foreground mb-0.5 text-xs font-medium">
                 {t("addonBadge")}
               </p>
             )}

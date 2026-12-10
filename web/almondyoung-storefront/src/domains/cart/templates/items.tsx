@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/table"
 import { deleteLineItems } from "@/lib/api/medusa/cart"
 import { groupAddonLines, linesRemovedWith } from "@/lib/utils/addon-lines"
+import { cn } from "@/lib/utils"
 import { HttpTypes } from "@medusajs/types"
 import { Loader2 } from "lucide-react"
 import { useTranslations } from "next-intl"
@@ -108,11 +109,10 @@ export default function Items({
         {rows.map(({ item, isAddon }) => (
           <div
             key={item.id}
-            className={
-              isAddon
-                ? "bg-muted/40 flex items-start gap-2 pl-6"
-                : "flex items-start gap-2"
-            }
+            className={cn(
+              "flex items-start gap-2",
+              isAddon && "bg-muted/40 pl-6"
+            )}
           >
             <div className="pt-5">
               <Checkbox
