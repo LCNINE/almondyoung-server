@@ -215,9 +215,13 @@ export interface OrderSalesChannel {
   name: string;
 }
 
+export type OrderKeywordScope = 'full' | 'order-product' | 'exact';
+
 export interface SalesOrdersResponseDto {
   data: SalesOrderDto[];
   total: number;
+  /** 통합검색에서 서버가 실제로 검사한 범위. 이전 Core 응답에는 없다. */
+  keywordScope?: OrderKeywordScope;
   /** 필터 결과 전체 상품 라인 수 (전 페이지 합계) */
   lineTotal?: number;
   page: number;

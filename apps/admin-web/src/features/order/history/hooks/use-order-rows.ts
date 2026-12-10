@@ -514,6 +514,9 @@ export function useSalesOrderRows(
     total: (listQuery.data as any)?.total ?? 0,
     lineTotal: (listQuery.data as any)?.lineTotal ?? 0,
     pageCount: (listQuery.data as any)?.totalPages ?? 0,
+    keywordScope: listQuery.isPlaceholderData
+      ? undefined
+      : listQuery.data?.keywordScope,
     // 최초 목록 로딩만 스켈레톤 대상 (페이지 재조회는 이전 데이터 유지하므로 제외)
     isInitialLoading: listQuery.isLoading,
     // 마지막으로 끝난 목록 조회가 실패했는지. 다시 시도하는 동안에도 실패 안내가 깜빡이지 않게 시각으로 본다.

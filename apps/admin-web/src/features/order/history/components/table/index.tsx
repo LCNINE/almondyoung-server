@@ -107,6 +107,7 @@ import { usePermissionCheck } from '@/hooks/use-permission';
 import { MergedDataTable } from '@/components/common/merged-data-table';
 import type { MergedTableColumn } from '@/components/common/merged-data-table';
 import { Table } from '@/components/admin-ui-experimental/common/table/table';
+import { SearchScopeNotice } from '@/components/common/search-scope-notice';
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -152,6 +153,7 @@ export default function OrderTable() {
     total,
     lineTotal,
     pageCount,
+    keywordScope,
     listFailed,
     listRetrying,
     listSettled,
@@ -633,6 +635,11 @@ export default function OrderTable() {
             />
           )}
           {isFetching && <span className="text-xs text-gray-500">갱신 중</span>}
+          <SearchScopeNotice
+            active={listSettled && filter.keywordType === '통합검색'}
+            keyword={filter.keyword}
+            scope={keywordScope}
+          />
           {filter.type === 'pending' && (
             <span className="text-xs font-bold text-gray-700">
               미확정 주문만 표시 중
