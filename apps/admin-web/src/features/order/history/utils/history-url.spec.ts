@@ -22,14 +22,38 @@ describe('주문내역 주소', () => {
       quickDate: 'week' as const,
       dateFrom: '2026-03-04',
       dateTo: '2026-03-10',
-      keywordType: '수령자' as const,
-      keyword: '홍길동',
+      keywordType: '주문번호' as const,
+      keyword: 'A-1',
     };
 
     const query = historyParams(filter, 2).toString();
 
     expect(read(query)).toEqual({ filter, page: 2 });
   });
+
+  it.each(['통합검색', '수령자', '연락처', '상품명'] as const)(
+    '%s 검색어는 주소에 남기거나 옛 주소에서 복원하지 않는다',
+    (keywordType) => {
+      const filter = {
+        ...defaultHistoryFilter(TODAY),
+        keywordType,
+        keyword: '비공개 검색어',
+      };
+      const params = historyParams(filter, 2);
+
+      expect(params.has('q')).toBe(false);
+      expect(params.get('kt')).toBe(
+        keywordType === '통합검색' ? null : keywordType
+      );
+      expect(read(params.toString())).toMatchObject({
+        filter: { keywordType, keyword: undefined },
+        page: 2,
+      });
+      expect(
+        read(`kt=${encodeURIComponent(keywordType)}&q=old-value`).filter.keyword
+      ).toBeUndefined();
+    }
+  );
 
   it('직배송 송장 미입력만을 끈 조건도 되살린다', () => {
     const filter = {
