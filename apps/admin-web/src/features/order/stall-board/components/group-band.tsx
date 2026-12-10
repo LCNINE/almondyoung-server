@@ -5,6 +5,7 @@ import {
   BOARD_GROUPS,
   BOARD_STAGES,
   BoardStageKey,
+  cardAlertText,
   defaultStageOf,
   groupOfStage,
   groupStages,
@@ -70,7 +71,7 @@ export function GroupBand(props: {
                 {totals.open === null ? '—' : fmt(totals.open)}
               </span>
               <span className="text-sm tabular-nums">
-                {totals.stuck > 0 ? `갇힘 ${fmt(totals.stuck)}` : '갇힘 없음'}
+                {cardAlertText(totals.stuck, totals.gaveUp) || '갇힘 없음'}
               </span>
               {groupNotes.length > 0 && (
                 <span className="text-xs">{groupNotes.join(' · ')}</span>

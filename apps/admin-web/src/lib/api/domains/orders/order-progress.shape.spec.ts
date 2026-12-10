@@ -390,33 +390,43 @@ describe('정체 보드 묶음', () => {
   it('groupTotals: 묶음 안 칸만 합하고 stuck 도 합한다', () => {
     const cells = [cell('plan', 3, 1), cell('waybill', 4, 2), cell('fo', 100, 50)];
 
-    expect(groupTotals('ship', cells)).toEqual({ open: 7, stuck: 3 });
+    expect(groupTotals('ship', cells)).toEqual({ open: 7, stuck: 3, gaveUp: 0 });
+  });
+
+  it('groupTotals: 가려지지 않은 칸의 gaveUp 을 합한다', () => {
+    const cells = [
+      { ...cell('plan', 1, 0), gaveUp: 2 },
+      { ...cell('waybill', 1, 0), gaveUp: 3 },
+      { ...cell('pick', 1, 0, 'forbidden'), gaveUp: 9 },
+    ];
+
+    expect(groupTotals('ship', cells).gaveUp).toBe(5);
   });
 
   it('groupTotals: 가려진 칸은 뺀다', () => {
     const cells = [cell('collect', null, 0, 'forbidden'), cell('accept', 5, 1), cell('fo', 2, 0)];
 
-    expect(groupTotals('order', cells)).toEqual({ open: 7, stuck: 1 });
+    expect(groupTotals('order', cells)).toEqual({ open: 7, stuck: 1, gaveUp: 0 });
   });
 
   it('groupTotals: 빈 문자열 가림 사유도 가린 칸으로 본다', () => {
-    expect(groupTotals('order', [cell('collect', 7, 2, ''), cell('accept', 1, 0)])).toEqual({ open: 1, stuck: 0 });
+    expect(groupTotals('order', [cell('collect', 7, 2, ''), cell('accept', 1, 0)])).toEqual({ open: 1, stuck: 0, gaveUp: 0 });
   });
 
   it('groupTotals: 남은 칸 중 null 이 있으면 open 은 null', () => {
     const cells = [cell('plan', 3, 1), cell('waybill', null, 0)];
 
-    expect(groupTotals('ship', cells)).toEqual({ open: null, stuck: 1 });
+    expect(groupTotals('ship', cells)).toEqual({ open: null, stuck: 1, gaveUp: 0 });
   });
 
   it('groupTotals: 남은 칸이 없으면 open 은 null', () => {
-    expect(groupTotals('stock', [])).toEqual({ open: null, stuck: 0 });
-    expect(groupTotals('stock', [cell('reserve', 1, 0, 'forbidden')])).toEqual({ open: null, stuck: 0 });
+    expect(groupTotals('stock', [])).toEqual({ open: null, stuck: 0, gaveUp: 0 });
+    expect(groupTotals('stock', [cell('reserve', 1, 0, 'forbidden')])).toEqual({ open: null, stuck: 0, gaveUp: 0 });
   });
 
   it('groupTotals: 분류 안 됨은 열린 건이 있을 때만 주문 정리 합에 든다', () => {
-    expect(groupTotals('order', [cell('accept', 1), cell('unclassified', 4, 1)])).toEqual({ open: 5, stuck: 1 });
-    expect(groupTotals('order', [cell('accept', 1), cell('unclassified', 0)])).toEqual({ open: 1, stuck: 0 });
+    expect(groupTotals('order', [cell('accept', 1), cell('unclassified', 4, 1)])).toEqual({ open: 5, stuck: 1, gaveUp: 0 });
+    expect(groupTotals('order', [cell('accept', 1), cell('unclassified', 0)])).toEqual({ open: 1, stuck: 0, gaveUp: 0 });
   });
 
   it('defaultStageOf: 갇힌 건이 있는 첫 단계', () => {

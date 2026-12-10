@@ -67,6 +67,7 @@ export interface BoardGroupCell {
   key: BoardStageKey;
   open: number | null;
   stuck: number;
+  gaveUp?: number;
   hiddenReason?: string | null;
 }
 
@@ -90,16 +91,17 @@ export function groupStages(
 export function groupTotals(
   group: BoardGroupKey,
   cells: BoardGroupCell[],
-): { open: number | null; stuck: number } {
+): { open: number | null; stuck: number; gaveUp: number } {
   const keys = groupStages(group, cells);
   const visible = cells.filter((c) => keys.includes(c.key) && (c.hiddenReason ?? null) === null);
   const stuck = visible.reduce((sum, c) => sum + c.stuck, 0);
+  const gaveUp = visible.reduce((sum, c) => sum + (c.gaveUp ?? 0), 0);
 
   if (visible.length === 0 || visible.some((c) => c.open === null)) {
-    return { open: null, stuck };
+    return { open: null, stuck, gaveUp };
   }
 
-  return { open: visible.reduce((sum, c) => sum + (c.open ?? 0), 0), stuck };
+  return { open: visible.reduce((sum, c) => sum + (c.open ?? 0), 0), stuck, gaveUp };
 }
 
 export function defaultStageOf(group: BoardGroupKey, cells: BoardGroupCell[]): BoardStageKey {

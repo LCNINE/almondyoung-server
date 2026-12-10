@@ -157,4 +157,18 @@ describe('묶음 카드', () => {
     expect(screen.getByRole('button', { name: '취소 요청 —' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '반품·교환 —' })).toBeTruthy();
   });
+
+  it('갇힘과 자동 멈춤을 한 줄로 보인다', () => {
+    render(
+      <GroupBand
+        cells={[{ ...cell('plan', 1, 2), gaveUp: 1 }, cell('waybill', 0)]}
+        selectedStage="plan"
+        onSelectStage={() => {}}
+      />
+    );
+
+    expect(
+      screen.getByRole('button', { name: /^출고 중/ }).textContent
+    ).toContain('갇힘 2 · 자동 멈춤 1');
+  });
 });
