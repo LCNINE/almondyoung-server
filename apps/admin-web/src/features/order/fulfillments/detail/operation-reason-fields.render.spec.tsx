@@ -176,6 +176,10 @@ describe('이름표', () => {
     );
     expect(operationReasonLabel('split', 'unknown_code', '원문')).toBe('원문');
     expect(operationReasonLabel('split', null, '원문')).toBe('원문');
+    // screen-terms: 옛 저장값
+    expect(operationReasonLabel('void', null, '합포장으로 재발급')).toBe(
+      '묶음으로 재발급'
+    );
     expect(requestChannelLabel('store_inquiry')).toBe('쇼핑몰 1:1 문의');
   });
 });

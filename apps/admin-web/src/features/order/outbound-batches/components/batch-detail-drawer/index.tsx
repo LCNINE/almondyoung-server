@@ -60,6 +60,7 @@ import {
   type HandoffTarget,
 } from './handoff-dialog';
 import { orderNoLabel } from '@/lib/utils/order-no';
+import { storedReasonText } from '@/features/order/fulfillments/detail/operation-reasons';
 
 interface Props {
   batchId: string;
@@ -570,7 +571,7 @@ export function BatchDetailDrawer({ batchId, open, onOpenChange }: Props) {
                           </span>
                           {(item.exclusionReason || item.recoveryReason) && (
                             <p className="mt-0.5 text-[11px] text-gray-500">
-                              {item.exclusionReason ?? item.recoveryReason}
+                              {item.exclusionReason ? storedReasonText(item.exclusionReason) : item.recoveryReason}
                             </p>
                           )}
                           {item.pendingCancellation && (

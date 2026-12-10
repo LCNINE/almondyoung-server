@@ -289,6 +289,16 @@ const CODE_LABELS: ReadonlyMap<string, string> = new Map([
   ...Object.entries(CANCEL_LABELS),
 ]);
 
+// screen-terms: 옛 저장값. 이름을 바꾸기 전에 저장된 고정 사유를 지금 화면 말로 보인다
+const BEFORE_RENAME_REASONS: ReadonlyMap<string, string> = new Map([
+  ['합포장', '묶음'],
+  ['합포장으로 재발급', '묶음으로 재발급'],
+]);
+
+export function storedReasonText(reason: string): string {
+  return BEFORE_RENAME_REASONS.get(reason.trim()) ?? reason;
+}
+
 function isReasonedType(type: string): type is ReasonedOperationType {
   return Object.prototype.hasOwnProperty.call(OPERATION_REASONS, type);
 }
@@ -299,7 +309,7 @@ export function operationReasonLabel(
   reasonCode: string | null | undefined,
   reason: string
 ): string {
-  if (!reasonCode) return reason;
+  if (!reasonCode) return storedReasonText(reason);
   if (type === 'cancel') {
     return CANCEL_LABELS[reasonCode] ?? CODE_LABELS.get(reasonCode) ?? reason;
   }
