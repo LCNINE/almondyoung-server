@@ -162,7 +162,7 @@ export class CsCasesController {
       throw new ForbiddenException('Order read permission is required');
     }
 
-    return this.service.createBusinessLink(id, dto);
+    return this.service.createBusinessLink(id, dto, undefined, this.getUserId(user));
   }
 
   private getUserId(user: AuthenticatedUser): string | undefined {

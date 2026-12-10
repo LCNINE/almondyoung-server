@@ -185,7 +185,7 @@ export class CsCasesService {
     }, tx);
   }
 
-  async createBusinessLink(id: string, dto: CreateBusinessLinkDto, tx?: CsTx) {
+  async createBusinessLink(id: string, dto: CreateBusinessLinkDto, tx?: CsTx, actorId?: string) {
     return this.dbService.run(async (trx) => {
       const sourceType = dto.source?.type ?? CS_CASE_REF_TYPE;
       const targetType = dto.target?.type;
@@ -202,6 +202,10 @@ export class CsCasesService {
       const csCase = await this.loadCaseOrThrow(id, trx);
       if (!dto.target) {
         throw new BadRequestError('Business link target is required');
+      }
+
+      if (csOrderPair && (!actorId || !csCase.createdBy || csCase.createdBy !== actorId)) {
+        throw new ForbiddenException('CS case access is required');
       }
 
       const source = this.normalizeBusinessLinkRef(dto.source ?? { type: CS_CASE_REF_TYPE, id });

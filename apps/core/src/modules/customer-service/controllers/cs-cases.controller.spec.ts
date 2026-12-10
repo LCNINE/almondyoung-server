@@ -69,8 +69,8 @@ describe('CsCasesController', () => {
     expect(service.createBusinessLink).not.toHaveBeenCalled();
 
     checkpoints.check.mockReturnValue(true);
-    controller.createBusinessLink('case-1', dto as any, { roles: ['cs', 'order'] });
-    expect(service.createBusinessLink).toHaveBeenCalledWith('case-1', dto);
+    controller.createBusinessLink('case-1', dto as any, { id: 'actor-1', roles: ['cs', 'order'] });
+    expect(service.createBusinessLink).toHaveBeenCalledWith('case-1', dto, undefined, 'actor-1');
   });
 
   it('keeps non-order link routing unchanged', () => {
@@ -80,7 +80,7 @@ describe('CsCasesController', () => {
     controller.createBusinessLink('case-1', dto as any, { roles: ['cs'] });
 
     expect(checkpoints.check).not.toHaveBeenCalled();
-    expect(service.createBusinessLink).toHaveBeenCalledWith('case-1', dto);
+    expect(service.createBusinessLink).toHaveBeenCalledWith('case-1', dto, undefined, undefined);
   });
 
   it('protects every customer-service route with a permission', () => {
