@@ -48,6 +48,7 @@ import { ProductSellableQuantityService } from '../../../../inventory/product-se
 import { ProductPurchaseConstraintsService } from './product-purchase-constraints.service';
 import { QuantityDiscountManager } from '../../pricing/quantity-discount.manager';
 import { ProductAddonManager } from '../../addons/product-addon.manager';
+import { planAddonVariantRenames } from '../../addons/product-addon-renames';
 import { eq, and, sql, max as drizzleMax, isNull, inArray, asc, desc, count } from 'drizzle-orm';
 import { isExternalMarketplaceSite } from '../../channels/marketplace-site';
 import { comboKey, planChannelListingReconciliation, type VariantOptionCombo } from './channel-listing-reconciliation';
@@ -285,6 +286,7 @@ export class ProductVersionsService {
   ): Promise<void> {
     return this.db.run(async (tx) => {
       const initial = await this.getVersionById(versionId, tx);
+      await this.productAddons.lockLinksIfAddons(initial.addons ?? [], tx);
       await lockProductMasters(tx, [initial.masterId]);
 
       // 잠금을 기다리는 동안 다른 요청이 이 버전을 공개했을 수 있으므로 상태를 다시 읽는다.
@@ -340,9 +342,7 @@ export class ProductVersionsService {
       // 가격 검증 및 캐시 생성은 active 상태 변경 전에 완료되어야 한다.
       await this.pricingValidator.validateCalculatedPrices(versionId, tx);
       await this.quantityDiscounts.assertCompatibleWithPrices(version.masterId, versionId, tx);
-      if ((version.addons ?? []).length > 0) {
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('catalog:product-addons'))`);
-      }
+      await this.productAddons.lockLinksIfAddons(version.addons ?? [], tx);
       await this.productAddons.assertValid(version.masterId, version.addons, tx);
       await this.priceCacheService.cachePricesForVersion(versionId, tx);
 
@@ -383,6 +383,7 @@ export class ProductVersionsService {
       await this._publishVariantChangeEvents(version, previousActiveVersion, tx);
 
       await this._emitActiveVersionChangedEvent(version, previousActiveVersion, changeReason, tx, options);
+      await this._remapAddonLinksAfterPublish(version.masterId, version.id, previousActiveVersion?.id ?? null, tx);
 
       const variantIdsToRecalculate = [
         ...(await this.getVersionVariants(version.masterId, version.id, tx)),
@@ -508,6 +509,25 @@ export class ProductVersionsService {
     const conflict = activeVersions.find((activeVersion) => activeVersion.masterId !== version.masterId);
     if (conflict) {
       throw new BadRequestException(`productCode ${version.productCode} is already used by another active product`);
+    }
+  }
+
+  private async _remapAddonLinksAfterPublish(
+    masterId: string,
+    newVersionId: string,
+    previousActiveVersionId: string | null,
+    tx: DbTransaction,
+  ): Promise<void> {
+    if (!previousActiveVersionId) return;
+
+    const renames = planAddonVariantRenames(
+      await this._getVersionVariantsWithOptionValues(previousActiveVersionId, tx),
+      await this._getVersionVariantsWithOptionValues(newVersionId, tx),
+    );
+    const republish = await this.productAddons.remapLinkedVariants(masterId, renames, tx);
+
+    for (const linkingMasterId of republish) {
+      await this._emitActiveVersionChangedEvent(await this.getActiveVersion(linkingMasterId, tx), null, 'published', tx);
     }
   }
 

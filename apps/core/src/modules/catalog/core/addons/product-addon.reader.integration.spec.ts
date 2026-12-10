@@ -59,6 +59,7 @@ describeIfDb('추가 상품 옵션 표기 (실 Postgres)', () => {
   let versions: import('../products/services/product-versions.service').ProductVersionsService;
   let pricing: import('../pricing/pricing.service').PricingService;
   let reader: ProductAddonReader;
+  let variants: import('../products/services/product-variants.service').ProductVariantsService;
 
   const createdMasterIds = new Set<string>();
 
@@ -87,6 +88,7 @@ describeIfDb('추가 상품 옵션 표기 (실 Postgres)', () => {
     const { ProductVersionsService } = await import('../products/services/product-versions.service');
     const { ProductAddonReader: AddonReaderClass } = await import('./product-addon.reader');
     const { PricingService } = await import('../pricing/pricing.service');
+    const { ProductVariantsService } = await import('../products/services/product-variants.service');
 
     moduleRef = await Test.createTestingModule({
       imports: [
@@ -111,6 +113,7 @@ describeIfDb('추가 상품 옵션 표기 (실 Postgres)', () => {
     versions = moduleRef.get(ProductVersionsService, { strict: false });
     pricing = moduleRef.get(PricingService, { strict: false });
     reader = moduleRef.get(AddonReaderClass, { strict: false });
+    variants = moduleRef.get(ProductVariantsService, { strict: false });
   });
 
   afterAll(async () => {
@@ -342,5 +345,75 @@ describeIfDb('추가 상품 옵션 표기 (실 Postgres)', () => {
 
     expect(views.map((v) => v.optionText)).toEqual(['빨강', '파랑']);
     expect(views.map((v) => v.productName)).toEqual(['연결 A', '연결 B']);
+  });
+
+  async function addonsOf(versionId: string) {
+    const [row] = await db.run((trx) =>
+      trx
+        .select({ addons: productMasterVersions.addons })
+        .from(productMasterVersions)
+        .where(eq(productMasterVersions.id, versionId)),
+    );
+
+    return row.addons;
+  }
+
+  async function activeVersionChangedCount(masterId: string): Promise<number> {
+    const rows = await db.run((trx) =>
+      trx
+        .select({ id: outbox_events.id })
+        .from(outbox_events)
+        .where(
+          and(
+            eq(outbox_events.aggregateId, masterId),
+            eq(outbox_events.eventType, 'ProductMasterActiveVersionChanged'),
+          ),
+        ),
+    );
+
+    return rows.length;
+  }
+
+  it('추가 상품의 품목이 새 id 로 갈리면 연결한 상품의 활성 버전과 초안이 새 id 를 가리킨다', async () => {
+    const linked = await seedProduct({
+      name: '포장 상자',
+      basePrice: 2000,
+      options: [{ group: '크기', values: ['대형'] }],
+    });
+    const owner = await seedProduct({ name: '본품', basePrice: 30000 });
+    const oldVariantId = await variantIdOf(linked.versionId);
+
+    const ownerDraft = (await versions.createDraftVersion(owner.versionId, randomUUID())).id;
+    await db.run((trx) =>
+      trx
+        .update(productMasterVersions)
+        .set({ addons: [{ masterId: linked.masterId, variantId: oldVariantId, label: null, sortOrder: 0 }] })
+        .where(eq(productMasterVersions.id, ownerDraft)),
+    );
+    await versions.publishVersion(ownerDraft, randomUUID());
+    const ownerNextDraft = (await versions.createDraftVersion(ownerDraft, randomUUID())).id;
+    await db.run((trx) =>
+      trx
+        .update(productMasterVersions)
+        .set({ addons: [{ masterId: linked.masterId, variantId: oldVariantId, label: '상자', sortOrder: 0 }] })
+        .where(eq(productMasterVersions.id, ownerNextDraft)),
+    );
+    const eventsBefore = await activeVersionChangedCount(owner.masterId);
+
+    const linkedDraft = (await versions.createDraftVersion(linked.versionId, randomUUID())).id;
+    const edited = await variants.updateVariantInDraft(linked.masterId, linkedDraft, oldVariantId, {
+      variantName: '대형 상자',
+    });
+    expect(edited.cowed).toBe(true);
+    await versions.publishVersion(linkedDraft, randomUUID());
+
+    expect(await addonsOf(ownerDraft)).toEqual([
+      { masterId: linked.masterId, variantId: edited.variantId, label: null, sortOrder: 0 },
+    ]);
+    expect(await addonsOf(ownerNextDraft)).toEqual([
+      { masterId: linked.masterId, variantId: edited.variantId, label: '상자', sortOrder: 0 },
+    ]);
+    expect(await activeVersionChangedCount(owner.masterId)).toBe(eventsBefore + 1);
+    await expect(versions.publishVersion(ownerNextDraft, randomUUID())).resolves.toBeUndefined();
   });
 });

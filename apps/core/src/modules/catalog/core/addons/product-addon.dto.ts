@@ -53,5 +53,4 @@ export class ProductAddonViewDto {
   sellableQuantity: number | null;
 }
 
-// null sellableQuantity means always sellable (no stock limit)
 export type ProductAddonView = ProductAddonViewDto;

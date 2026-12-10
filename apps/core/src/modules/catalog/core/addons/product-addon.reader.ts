@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DbService, InjectTypedDb } from '@app/db';
 import { NotFoundError } from '@app/shared';
 import {
@@ -39,12 +39,63 @@ export class ProductAddonReader {
           eq(productMasterVariants.masterId, masterId),
           eq(productMasterVariants.variantId, variantId),
           eq(productMasterVersions.status, 'active'),
+          isNull(productMasterVersions.deletedAt),
           isNull(productMasters.deletedAt),
         ),
       )
       .limit(1);
 
     return row ?? null;
+  }
+
+  async describeVariant(
+    masterId: string,
+    variantId: string,
+    tx: DbTransaction,
+  ): Promise<{ productName: string; optionText: string } | null> {
+    const [row] = await tx
+      .select({
+        versionId: productMasterVersions.id,
+        masterId: productMasterVersions.masterId,
+        variantId: productMasterVariants.variantId,
+        productName: productMasterVersions.name,
+        variantName: productVariants.variantName,
+      })
+      .from(productMasterVariants)
+      .innerJoin(productMasterVersions, eq(productMasterVariants.versionId, productMasterVersions.id))
+      .innerJoin(productVariants, eq(productVariants.id, productMasterVariants.variantId))
+      .where(and(eq(productMasterVariants.masterId, masterId), eq(productMasterVariants.variantId, variantId)))
+      .orderBy(desc(productMasterVersions.updatedAt))
+      .limit(1);
+
+    if (!row) return null;
+
+    const optionText = row.variantName?.trim() || (await this.optionLabelsOf([row], tx)).get(variantId) || '';
+
+    return { productName: row.productName ?? '', optionText };
+  }
+
+  async versionsLinking(masterId: string, tx: DbTransaction) {
+    const probe = JSON.stringify([{ masterId }]);
+
+    return tx
+      .select({
+        versionId: productMasterVersions.id,
+        masterId: productMasterVersions.masterId,
+        status: productMasterVersions.status,
+        addons: productMasterVersions.addons,
+      })
+      .from(productMasterVersions)
+      .innerJoin(productMasters, eq(productMasters.id, productMasterVersions.masterId))
+      .where(
+        and(
+          inArray(productMasterVersions.status, ['active', 'draft']),
+          sql`${productMasterVersions.addons} @> ${probe}::jsonb`,
+          sql`${productMasterVersions.masterId} <> ${masterId}`,
+          isNull(productMasterVersions.deletedAt),
+          isNull(productMasters.deletedAt),
+        ),
+      );
   }
 
   async activeAddonsOf(masterIds: string[], tx: DbTransaction): Promise<Map<string, ProductAddon[]>> {
@@ -54,7 +105,15 @@ export class ProductAddonReader {
     const rows = await tx
       .select({ masterId: productMasterVersions.masterId, addons: productMasterVersions.addons })
       .from(productMasterVersions)
-      .where(and(inArray(productMasterVersions.masterId, masterIds), eq(productMasterVersions.status, 'active')));
+      .innerJoin(productMasters, eq(productMasters.id, productMasterVersions.masterId))
+      .where(
+        and(
+          inArray(productMasterVersions.masterId, masterIds),
+          eq(productMasterVersions.status, 'active'),
+          isNull(productMasterVersions.deletedAt),
+          isNull(productMasters.deletedAt),
+        ),
+      );
 
     for (const row of rows) result.set(row.masterId, row.addons);
 
@@ -66,11 +125,14 @@ export class ProductAddonReader {
     const [row] = await tx
       .select({ id: productMasterVersions.id })
       .from(productMasterVersions)
+      .innerJoin(productMasters, eq(productMasters.id, productMasterVersions.masterId))
       .where(
         and(
           eq(productMasterVersions.status, 'active'),
           sql`${productMasterVersions.addons} @> ${probe}::jsonb`,
           sql`${productMasterVersions.masterId} <> ${masterId}`,
+          isNull(productMasterVersions.deletedAt),
+          isNull(productMasters.deletedAt),
         ),
       )
       .limit(1);

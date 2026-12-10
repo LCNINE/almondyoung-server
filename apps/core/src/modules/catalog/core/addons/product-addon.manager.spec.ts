@@ -10,7 +10,7 @@ const LINKED = 'master-2';
 
 function setup(versionRow: { masterId: string; status: string } | undefined = { masterId: MASTER, status: 'draft' }) {
   const set = jest.fn().mockReturnValue({ where: jest.fn().mockResolvedValue(undefined) });
-  const trx = {
+  const trx: { execute?: jest.Mock; select: jest.Mock; update: jest.Mock } = {
     select: jest.fn().mockReturnValue({
       from: jest.fn().mockReturnValue({
         where: jest.fn().mockReturnValue({ limit: jest.fn().mockResolvedValue(versionRow ? [versionRow] : []) }),
@@ -23,6 +23,8 @@ function setup(versionRow: { masterId: string; status: string } | undefined = { 
     findActiveVariant: jest.fn().mockResolvedValue({ versionId: 'v-linked' }),
     activeAddonsOf: jest.fn().mockResolvedValue(new Map()),
     isAddonOfAnother: jest.fn().mockResolvedValue(false),
+    describeVariant: jest.fn().mockResolvedValue(null),
+    versionsLinking: jest.fn().mockResolvedValue([]),
   };
   const manager = new ProductAddonManager(dbService as never, reader as unknown as ProductAddonReader);
 
@@ -37,6 +39,73 @@ describe('ProductAddonManager', () => {
     await expect(
       manager.assertValid(MASTER, [{ masterId: LINKED, variantId: 'v1', label: null, sortOrder: 0 }], trx as never),
     ).rejects.toBeInstanceOf(BadRequestError);
+  });
+
+  it('names the linked product and option when the variant is gone', async () => {
+    const { manager, reader, trx } = setup();
+    reader.findActiveVariant.mockResolvedValue(null);
+    reader.describeVariant.mockResolvedValue({ productName: '선물 포장', optionText: '대형' });
+
+    await expect(
+      manager.assertValid(MASTER, [{ masterId: LINKED, variantId: 'v1', label: null, sortOrder: 0 }], trx as never),
+    ).rejects.toThrow('선물 포장 대형');
+  });
+
+  it('names the ids when the variant cannot be described', async () => {
+    const { manager, reader, trx } = setup();
+    reader.findActiveVariant.mockResolvedValue(null);
+
+    await expect(
+      manager.assertValid(MASTER, [{ masterId: LINKED, variantId: 'v1', label: null, sortOrder: 0 }], trx as never),
+    ).rejects.toThrow(`상품 ${LINKED}, 품목 v1`);
+  });
+
+  describe('remapLinkedVariants', () => {
+    const linked = (versionId: string, masterId: string, status: string, addons: object[]) => ({
+      versionId,
+      masterId,
+      status,
+      addons,
+    });
+
+    it('rewrites only entries of the renamed master in active and draft versions and reports changed active masters', async () => {
+      const { manager, reader, trx, set } = setup();
+      const rows = [
+        linked('a-active', 'master-a', 'active', [
+          { masterId: LINKED, variantId: 'old-1', label: null, sortOrder: 0 },
+          { masterId: 'master-x', variantId: 'old-1', label: null, sortOrder: 1 },
+        ]),
+        linked('a-draft', 'master-a', 'draft', [{ masterId: LINKED, variantId: 'old-1', label: '포장', sortOrder: 0 }]),
+        linked('c-active', 'master-c', 'active', [{ masterId: LINKED, variantId: 'kept', label: null, sortOrder: 0 }]),
+      ];
+      reader.versionsLinking.mockResolvedValue(rows);
+      trx.execute = jest.fn().mockResolvedValue(undefined);
+
+      const changed = await manager.remapLinkedVariants(LINKED, new Map([['old-1', 'new-1']]), trx as never);
+
+      expect(changed).toEqual(['master-a']);
+      expect(set).toHaveBeenCalledTimes(2);
+      expect(set).toHaveBeenNthCalledWith(1, {
+        addons: [
+          { masterId: LINKED, variantId: 'new-1', label: null, sortOrder: 0 },
+          { masterId: 'master-x', variantId: 'old-1', label: null, sortOrder: 1 },
+        ],
+      });
+      expect(set).toHaveBeenNthCalledWith(2, {
+        addons: [{ masterId: LINKED, variantId: 'new-1', label: '포장', sortOrder: 0 }],
+      });
+      expect(trx.execute).toHaveBeenCalledTimes(1);
+    });
+
+    it('does nothing without renames or linking versions', async () => {
+      const { manager, reader, trx, set } = setup();
+
+      await expect(manager.remapLinkedVariants(LINKED, new Map(), trx as never)).resolves.toEqual([]);
+      expect(reader.versionsLinking).not.toHaveBeenCalled();
+
+      await expect(manager.remapLinkedVariants(LINKED, new Map([['a', 'b']]), trx as never)).resolves.toEqual([]);
+      expect(set).not.toHaveBeenCalled();
+    });
   });
 
   it('rejects linking the product to itself', async () => {

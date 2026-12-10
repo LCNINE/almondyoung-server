@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { DbService, InjectTypedDb } from '@app/db';
 import { BadRequestError, NotFoundError } from '@app/shared';
 import { pimSchema, ProductAddon, productMasterVersions } from '../../schema/catalog.schema';
@@ -9,6 +9,10 @@ import { ProductAddonInput } from './product-addon.dto';
 import { ProductAddonReader } from './product-addon.reader';
 
 export class ProductAddonInvalidError extends BadRequestError {}
+
+export async function lockProductAddonLinks(tx: DbTransaction): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('catalog:product-addons'))`);
+}
 
 @Injectable()
 export class ProductAddonManager {
@@ -60,7 +64,7 @@ export class ProductAddonManager {
     for (const addon of addons) {
       const found = await this.reader.findActiveVariant(addon.masterId, addon.variantId, tx);
       if (!found) {
-        throw new ProductAddonInvalidError('연결한 품목을 찾을 수 없습니다.');
+        throw new ProductAddonInvalidError(await this.notFoundMessage(addon, tx));
       }
     }
 
@@ -70,6 +74,50 @@ export class ProductAddonManager {
         throw new ProductAddonInvalidError('선택 옵션이 있는 상품은 연결할 수 없습니다.');
       }
     }
+  }
+
+  async lockLinksIfAddons(addons: ProductAddon[], tx: DbTransaction): Promise<void> {
+    if (addons.length === 0) return;
+
+    await lockProductAddonLinks(tx);
+  }
+
+  async remapLinkedVariants(masterId: string, renamed: Map<string, string>, tx: DbTransaction): Promise<string[]> {
+    if (renamed.size === 0) return [];
+
+    const linking = await this.reader.versionsLinking(masterId, tx);
+    if (linking.length === 0) return [];
+
+    await lockProductAddonLinks(tx);
+    await lockProductMasters(tx, linking.map((v) => v.masterId));
+
+    const activeChanged: string[] = [];
+    for (const version of await this.reader.versionsLinking(masterId, tx)) {
+      const addons = version.addons.map((addon) => {
+        const next = addon.masterId === masterId ? renamed.get(addon.variantId) : undefined;
+
+        return next ? { ...addon, variantId: next } : addon;
+      });
+
+      if (addons.every((addon, index) => addon === version.addons[index])) continue;
+
+      await tx.update(productMasterVersions).set({ addons }).where(eq(productMasterVersions.id, version.versionId));
+
+      if (version.status === 'active') {
+        activeChanged.push(version.masterId);
+      }
+    }
+
+    return activeChanged;
+  }
+
+  private async notFoundMessage(addon: ProductAddon, tx: DbTransaction): Promise<string> {
+    const described = await this.reader.describeVariant(addon.masterId, addon.variantId, tx);
+    const target = described
+      ? [described.productName, described.optionText].filter(Boolean).join(' ')
+      : `상품 ${addon.masterId}, 품목 ${addon.variantId}`;
+
+    return `연결한 품목을 찾을 수 없습니다: ${target || `품목 ${addon.variantId}`}. 그 상품의 판매 중인 품목으로 다시 연결해 주세요.`;
   }
 
   private async assertDraftVersion(masterId: string, versionId: string, tx: DbTransaction): Promise<void> {
