@@ -74,3 +74,36 @@ describe('boardOrderNo 표시 번호가 채널 주문번호와 같을 때', () =
     expect(boardOrderNo(input)).toBe('20260910-2026091012345');
   });
 });
+
+describe('boardOrderNo 표시 번호 필드가 없는 옛 응답', () => {
+  it('orderNo 로 표시 번호를 되짚는다', () => {
+    expect(
+      boardOrderNo({
+        orderNo: '3900',
+        channelOrderId: 'order_01J8',
+        orderedAt: '2026-09-10T01:00:00.000Z',
+      })
+    ).toBe('20260910-3900');
+  });
+
+  it('orderNo 가 채널 주문번호와 같으면 표시 번호가 없는 것으로 본다', () => {
+    expect(
+      boardOrderNo({
+        orderNo: '2026091012345',
+        channelOrderId: '2026091012345',
+        orderedAt: '2026-09-10T01:00:00.000Z',
+      })
+    ).toBe('2026091012345');
+  });
+
+  it('core 가 표시 번호 없음(null)이라 하면 추측하지 않는다', () => {
+    expect(
+      boardOrderNo({
+        orderNo: '3900',
+        displayOrderNo: null,
+        channelOrderId: 'order_01J8',
+        orderedAt: '2026-09-10T01:00:00.000Z',
+      })
+    ).toBe('order_01J8');
+  });
+});

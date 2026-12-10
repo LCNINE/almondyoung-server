@@ -40,6 +40,7 @@ export interface CsBox {
 export interface CsOtherOrder {
   salesOrderId: string;
   orderNo: string;
+  displayOrderNo?: string | null;
   channelOrderId: string;
   salesChannel: string;
   orderedAt: string;
