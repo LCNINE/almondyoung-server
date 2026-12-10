@@ -59,7 +59,7 @@ const FAILURE_REASONS: [RegExp, string][] = [
   ],
   [
     /StartDoc|StartPage|StretchDIBits|EndPage|EndDoc|WritePrinter|spooler accepted/i,
-    'Windows 인쇄 대기열로 보내다 실패했어요. 일부가 나왔을 수 있으니 종이를 먼저 확인하고, 프린터 전원과 USB 연결을 본 뒤 다시 인쇄해 주세요.',
+    'Windows 인쇄 대기열로 보내지 못했어요. 일부가 나왔을 수 있으니 종이를 먼저 확인하고, 프린터 전원과 USB 연결을 본 뒤 다시 인쇄해 주세요.',
   ],
   [
     /^(connect|resolve) .* failed|^no address for/i,

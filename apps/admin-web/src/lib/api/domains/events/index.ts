@@ -9,7 +9,7 @@ export type {
   GetTracedResourcesOptions,
 } from './trace.client';
 export { eventFailuresClient } from './failures.client';
-export { EVENT_FAILURE_SERVICES } from './failures.types';
+export { EVENT_FAILURE_SERVICES, EVENT_FAILURE_SERVICE_LABELS } from './failures.types';
 export type {
   EventFailureService,
   EventFailuresSummary,
