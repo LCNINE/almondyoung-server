@@ -9,7 +9,7 @@ import {
   PermissionModule,
   piiMaskingProviders,
 } from '@app/authorization';
-import { HttpPiiAccessRecorder } from './shared/pii/http-pii-access.recorder';
+import { HttpPiiAccessRecorder } from '@app/authorization/recorders/http-pii-access.recorder';
 import { LoggerModule } from 'nestjs-pino';
 import { loggerConfig } from '@app/shared/observability/logger.config';
 import { EventTraceApiModule } from '@app/events';

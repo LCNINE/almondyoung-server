@@ -4,7 +4,8 @@ import { loggerConfig } from '@app/shared/observability/logger.config';
 import { ConfigModule } from '@nestjs/config';
 import { DbModule } from '@app/db';
 import { EventsModule } from '@app/events';
-import { AuthorizationModule, PermissionModule } from '@app/authorization';
+import { AuthorizationModule, PermissionModule, piiMaskingProviders } from '@app/authorization';
+import { HttpPiiAccessRecorder } from '@app/authorization/recorders/http-pii-access.recorder';
 import { AnalyticsController } from './features/analytics-api/analytics.controller';
 import { AnalyticsService } from './features/analytics-api/analytics.service';
 import { OrderEventsConsumer } from './datasets/orders/ingest/order-events.consumer';
@@ -53,6 +54,15 @@ import { RevenueReportReader } from './features/statistics/read-model/revenue-re
 import { RevenueReportManager } from './features/statistics/read-model/revenue-report.manager';
 import { RevenueReportService } from './features/statistics/read-model/revenue-report.service';
 
+import { CustomerPurchaseFactsService } from './datasets/customer-purchases/customer-purchase-facts.service';
+import { WalletRefundEventsConsumer } from './datasets/customer-purchases/wallet-refund-events.consumer';
+import { UserDeletionEventsConsumer } from './datasets/customer-purchases/user-deletion-events.consumer';
+import { CustomerPurchasesController } from './features/customer-purchases/api/customer-purchases.controller';
+import { CustomerPurchasesService } from './features/customer-purchases/customer-purchases.service';
+import { CustomerPurchaseListManager } from './features/customer-purchases/customer-purchase-list.manager';
+import { CustomerPurchaseReader } from './features/customer-purchases/read-model/customer-purchase.reader';
+import { CustomerRosterClient } from './features/customer-purchases/clients/customer-roster.client';
+
 @Module({
   imports: [
     // 단 하나의 forRoot 결과를 공유해야 한다 — 직접 부르면 @Cron 이 두 번 등록된다 (#599)
@@ -94,6 +104,7 @@ import { RevenueReportService } from './features/statistics/read-model/revenue-r
   ],
   controllers: [
     RevenueReportController,
+    CustomerPurchasesController,
     AnalyticsController,
     StatisticsController,
     CustomerInsightsController,
@@ -104,10 +115,14 @@ import { RevenueReportService } from './features/statistics/read-model/revenue-r
     GrowthController,
     RevenueGoalController,
     OrderEventsConsumer,
+    WalletRefundEventsConsumer,
+    UserDeletionEventsConsumer,
     ProductEventsConsumer,
     MembershipEventsConsumer,
   ],
   providers: [
+    // 개인정보 표시 제한 — 다른 응답 인터셉터보다 바깥에서 최종 본문을 본다.
+    ...piiMaskingProviders({ service: 'analytics', recorder: HttpPiiAccessRecorder }),
     RevenueReportService,
     RevenueReportRepository,
     RevenueReportReader,
@@ -119,6 +134,11 @@ import { RevenueReportService } from './features/statistics/read-model/revenue-r
     ChannelAggregatesService,
     VariantAggregatesService,
     CustomerLifetimeService,
+    CustomerPurchaseFactsService,
+    CustomerPurchaseReader,
+    CustomerRosterClient,
+    CustomerPurchaseListManager,
+    CustomerPurchasesService,
     ProductDimensionsService,
     ProductRankingQuery,
     UserPurchaseQuery,

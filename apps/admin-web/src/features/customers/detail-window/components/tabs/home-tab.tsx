@@ -12,6 +12,7 @@ import {
 import { formatDate } from '@/lib/utils/date';
 import { formatPhoneNumber } from '@/lib/utils/phone';
 import { BlacklistSetting } from '../blacklist-setting';
+import { PurchaseSummaryCard } from '../purchase-summary-card';
 import {
   formatOrderAmount,
   paymentStatusLabel,
@@ -135,6 +136,8 @@ export function HomeTab({ customerId }: { customerId: string }) {
           <div className="text-sm text-gray-400">내용 없음</div>
         </Card>
       </div>
+
+      <PurchaseSummaryCard customerId={customerId} />
 
       {/* 주문정보 */}
       <section className="rounded-lg border border-gray-200 bg-white p-4">

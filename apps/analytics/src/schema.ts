@@ -252,6 +252,45 @@ export const aggCustomerLifetime = pgTable(
   (table) => [index('idx_agg_customer_lifetime_first_order').on(table.firstOrderAt)],
 );
 
+/**
+ * 자사몰 주문 한 건 = 한 행. 고객별 구매 지표의 원천이다 — 지표는 조회 때 이 행과 환불 행에서 계산한다.
+ * 금액은 주문 시점 금액이고, 부분 취소·반품으로 돌려준 돈은 `fact_wallet_refunds` 로만 뺀다.
+ */
+export const factCustomerOrders = pgTable(
+  'fact_customer_orders',
+  {
+    salesChannel: varchar('sales_channel', { length: 50 }).notNull(),
+    externalOrderId: varchar('external_order_id', { length: 255 }).notNull(),
+    orderId: varchar('order_id', { length: 255 }).notNull(),
+    customerId: varchar('customer_id', { length: 255 }),
+    walletIntentId: varchar('wallet_intent_id', { length: 255 }),
+    originalAmount: bigint('original_amount', { mode: 'number' }).notNull(),
+    orderedAt: timestamp('ordered_at').notNull(),
+    cancelledAt: timestamp('cancelled_at'),
+    createdAt: timestamp('created_at').defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.salesChannel, table.externalOrderId] }),
+    index('idx_fact_customer_orders_customer').on(table.customerId),
+    index('idx_fact_customer_orders_intent').on(table.walletIntentId),
+    index('idx_fact_customer_orders_order').on(table.orderId),
+  ],
+);
+
+/** wallet 이 성공으로 끝낸 환불 한 건 = 한 행. 주문과는 결제(intent)로 잇는다 — 주문에 안 붙는 환불(멤버십 등)은 지표에 안 들어간다. */
+export const factWalletRefunds = pgTable(
+  'fact_wallet_refunds',
+  {
+    refundId: varchar('refund_id', { length: 255 }).primaryKey(),
+    intentId: varchar('intent_id', { length: 255 }).notNull(),
+    userId: varchar('user_id', { length: 255 }),
+    amount: bigint('amount', { mode: 'number' }).notNull(),
+    occurredAt: timestamp('occurred_at').notNull(),
+    createdAt: timestamp('created_at').defaultNow(),
+  },
+  (table) => [index('idx_fact_wallet_refunds_intent').on(table.intentId)],
+);
+
 export const factMembershipEvents = pgTable(
   'fact_membership_events',
   {
@@ -425,6 +464,8 @@ export const analyticsSchema = {
   aggChannelDaily,
   aggVariantOrderDaily,
   aggCustomerLifetime,
+  factCustomerOrders,
+  factWalletRefunds,
   factMembershipEvents,
   dimCustomerMembership,
   aggMembershipDaily,

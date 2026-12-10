@@ -149,6 +149,7 @@ const allMenus: MainMenu[] = [
             title: '고객 조회',
             path: '/account/customer',
           },
+          { id: 'customer-purchases', title: '고객 구매 현황', path: '/account/customer-purchases' },
           { id: 'blacklist', title: '블랙리스트', path: '/account/blacklist' },
         ],
       },

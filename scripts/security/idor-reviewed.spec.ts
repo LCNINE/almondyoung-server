@@ -97,6 +97,30 @@ const IDOR_REVIEWED: Record<string, { verdict: Verdict; evidence: string; predic
     predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
     note: '고객·멤버십 전사 집계 — 개별 고객 식별자를 받지 않고 등급/버킷 단위로만 반환. 컨트롤러 클래스에 JwtAuthGuard.',
   },
+  'analytics GET /customer-purchases': {
+    verdict: 'N/A',
+    evidence: 'apps/analytics/src/features/customer-purchases/api/customer-purchases.controller.ts:26',
+    predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
+    note: '관리자 고객 구매 지표 목록 — 전 고객을 훑는 것이 기능이다(고객 역할은 customer.purchase.read 를 갖지 않는다). 명단은 user-service 가 호출 테넌트의 정상 회원만 준다. 이름·연락처는 PiiResponse 로 가린다.',
+  },
+  'analytics GET /customer-purchases/:userId': {
+    verdict: 'N/A',
+    evidence: 'apps/analytics/src/features/customer-purchases/api/customer-purchases.controller.ts:26',
+    predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
+    note: '관리자 회원 상세의 구매 요약 — 임의 회원을 식별자로 고르는 것이 기능이다. 판정은 권한 키 customer.purchase.read 하나가 하고 응답에 개인정보가 없다. GET /admin/users/:userId 와 같은 접근 범위다.',
+  },
+  'analytics GET /customer-purchases/export': {
+    verdict: 'N/A',
+    evidence: 'apps/analytics/src/features/customer-purchases/api/customer-purchases.controller.ts:26',
+    predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
+    note: '관리자 고객 구매 지표 내보내기 — 목록과 같은 대상. 라우트는 customer.profile.export, 핸들러 안에서 customer.purchase.read 를 함께 본다. 사유 헤더는 PiiExport 가 강제한다.',
+  },
+  'analytics GET /statistics/customers/purchase-summary': {
+    verdict: 'N/A',
+    evidence: 'apps/analytics/src/features/customer-purchases/api/customer-purchases.controller.ts:26',
+    predicate: '@UseGuards(JwtAuthGuard, PermissionGuard)',
+    note: '구매 고객 전체의 재구매율·객단가 요약 — 개별 고객 식별자를 받지도 돌려주지도 않는다.',
+  },
   'analytics GET /statistics/customers/insights': {
     verdict: 'N/A',
     evidence: 'apps/analytics/src/features/statistics/api/customer-insights.controller.ts:15',
@@ -1840,15 +1864,15 @@ const keyOf = (r: AuditRow): string => `${r.app} ${r.verb} ${r.route}`;
 describe('IDOR 검사 대상 집합', () => {
   it('감사 스크립트가 idorTarget 을 내보낸다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(targets).toHaveLength(299);
+    expect(targets).toHaveLength(303);
   });
 
   // search 와 analytics 가 둘 다 `GET /health` 이고, user-service 와 file-service 가 둘 다
   // `POST /files/upload` 다. `<VERB> <route>` 로 키를 만들면 그만큼 뭉개지고 스냅샷이 조용히 잃는다.
   it('키에 app 이 들어가야 충돌하지 않는다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(new Set(targets.map(keyOf)).size).toBe(299);
-    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(297);
+    expect(new Set(targets.map(keyOf)).size).toBe(303);
+    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(301);
   });
 
   it('감사 스크립트의 대상 집합과 명단이 정확히 일치한다', () => {

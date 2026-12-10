@@ -110,14 +110,20 @@ export const PERMISSION_CATALOG = [
       'ugc-service',
       'channel-adapter',
       'admin-web',
+      'analytics',
     ],
     grant: ADMIN,
     ...DANGEROUS,
   }),
   permission('customer.profile.export', '회원 내보내기', '회원 목록을 엑셀로 내려받는다', {
-    owners: ['user-service'],
+    owners: ['user-service', 'analytics'],
     grant: ADMIN,
     ...DANGEROUS,
+  }),
+  permission('customer.purchase.read', '고객 구매 지표 보기', '고객별 누적구매·환불·재구매 지표를 본다', {
+    owners: ['analytics', 'admin-web'],
+    grant: ADMIN,
+    requires: ['customer.profile.read'],
   }),
   permission('customer.account.archive', '회원 보관·완전삭제', '회원 계정을 보관하거나 완전히 지운다', {
     owners: ['user-service'],

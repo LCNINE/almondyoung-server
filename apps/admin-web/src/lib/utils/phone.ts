@@ -9,6 +9,9 @@ export function formatPhoneNumber(raw: string | null | undefined): string {
   if (!raw) return '';
   const value = raw.trim();
 
+  // 서버가 가린 번호는 그대로 둔다 — 숫자만 남기면 가림 표시가 사라져 다른 번호처럼 보인다.
+  if (value.includes('*')) return value;
+
   // 한국(+82): 국가코드를 떼고 leading 0을 복원해 국내 번호로 변환한다.
   if (value.startsWith('+82')) {
     const national = '0' + value.slice(3).replace(/\D/g, '');

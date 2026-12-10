@@ -111,7 +111,7 @@ describe('permission catalog', () => {
       Object.keys(expected).map((key) => [key, findPermission(key)?.grantOnFirstRegistration ?? null]),
     );
     expect(actual).toEqual(expected);
-    expect(PERMISSION_CATALOG).toHaveLength(133);
+    expect(PERMISSION_CATALOG).toHaveLength(134);
   });
 
   it('starts hold reason access with no role grant and requires order read', () => {
@@ -178,6 +178,13 @@ describe('permission catalog', () => {
     expect(findPermission('fulfillment.work.supervise')?.dangerous).toBe(false);
     expect(findPermission('system.file.manage')?.grantOnFirstRegistration).toEqual([]);
     expect(findPermission('system.file.manage')?.dangerous).toBe(true);
+  });
+
+  it('keeps customer purchase metrics away from interns and behind customer read', () => {
+    const purchase = findPermission('customer.purchase.read');
+    expect(purchase?.grantOnFirstRegistration).toEqual(['admin']);
+    expect(purchase?.requires).toEqual(['customer.profile.read']);
+    expect(purchase?.ownerServices).toEqual(expect.arrayContaining(['analytics', 'admin-web']));
   });
 
   it('registers read access to the region and shipping settings for the screens that show them', () => {

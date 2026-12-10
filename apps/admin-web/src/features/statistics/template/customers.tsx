@@ -14,6 +14,7 @@ import {
   YAxis,
 } from 'recharts';
 import { useCustomerStatistics } from '@/lib/services/analytics';
+import { useCustomerPurchaseSummary } from '@/lib/services/analytics/customer-purchases';
 import { useTiersWithPlans } from '@/lib/services/membership';
 import { StatisticsShell } from '../components/shell';
 import { ChartCard, HorizontalBarList, KpiTile } from '../components/widgets';
@@ -58,6 +59,8 @@ export default function CustomerStatisticsTemplate() {
   }, [data?.membershipTrend]);
 
   const lifetime = data?.lifetime;
+  // 환불을 뺀 금액·서로 다른 구매일 기준 — 위 줄(주문 수 기준)과 정의가 달라 따로 보인다.
+  const { data: purchase, isLoading: isPurchaseLoading, isError: isPurchaseError } = useCustomerPurchaseSummary(true);
 
   return (
     <StatisticsShell>
@@ -93,6 +96,35 @@ export default function CustomerStatisticsTemplate() {
               isLoading={isLoading}
             />
           </div>
+
+          {!isPurchaseError && (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+              <KpiTile
+                label="재구매율 (구매일 기준)"
+                value={formatPercent(purchase?.repurchaseRate)}
+                hint="서로 다른 날 2번 이상 산 고객 비율 · 취소 제외"
+                isLoading={isPurchaseLoading}
+              />
+              <KpiTile
+                label="객단가 (환불 반영)"
+                value={formatKrw(purchase?.averageOrderValue)}
+                hint="(최초 주문금액 − 환불) ÷ 주문 수"
+                isLoading={isPurchaseLoading}
+              />
+              <KpiTile
+                label="재구매 주기 (중앙값)"
+                value={purchase?.medianRepurchaseCycleDays == null ? '-' : `${purchase.medianRepurchaseCycleDays}일`}
+                hint="재구매 고객의 평균 구매 간격 중앙값"
+                isLoading={isPurchaseLoading}
+              />
+              <KpiTile
+                label="순구매액 합계"
+                value={formatKrw(purchase?.netAmount)}
+                hint="전 기간 · 최초 주문금액 − 환불"
+                isLoading={isPurchaseLoading}
+              />
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <ChartCard

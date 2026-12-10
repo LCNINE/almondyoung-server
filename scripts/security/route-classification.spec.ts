@@ -59,6 +59,7 @@ const READ_VIA_WRITE_VERB: Record<string, string> = {
 
 /** 조회 동사지만 조회 아닌 권한을 요구하는 라우트. 값은 이유. */
 const NON_READ_GET: Record<string, string> = {
+  'analytics GET /customer-purchases/export': '내보내기다 — 구매 지표 보기 권한은 핸들러 안에서 함께 본다',
   'core GET /admin/print-catalog/:kind/options': '게시 모달이 고르는 와우프레스 옵션 — 게시(쓰기)와 같은 문이다',
   'core GET /direct-ship/handoffs/:handoffId/sheet': '내보내기다 — 입점사 시트 다시 받기',
   'core GET /sales-order-exports': '내보내기 권한자 자신의 내보내기 작업 목록이다',

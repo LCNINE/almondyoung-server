@@ -603,4 +603,32 @@ export class UsersService {
 
     return;
   }
+
+  /**
+   * 고객 구매 지표 화면이 붙일 정상 회원 명단(탈퇴·휴면 아님). 번호가 없는 회원도 담는다.
+   * 마케팅 동의는 문자 발송 대상과 같은 값(동의 행이 없으면 미동의)이다.
+   */
+  async findCustomerRoster(
+    tenantId: string,
+    tx?: DbTransaction,
+  ): Promise<{ userId: string; loginId: string; username: string; phoneNumber: string | null; marketingConsent: boolean }[]> {
+    const rows = await this.getClient(tx)
+      .select({
+        userId: schema.users.id,
+        loginId: schema.users.loginId,
+        username: schema.users.username,
+        phoneNumber: schema.profiles.phoneNumber,
+        marketingConsent: schema.userConsents.marketingConsent,
+      })
+      .from(schema.users)
+      .leftJoin(schema.profiles, eq(schema.profiles.userId, schema.users.id))
+      .leftJoin(schema.userConsents, eq(schema.userConsents.userId, schema.users.id))
+      .where(and(eq(schema.users.tenantId, tenantId), isNull(schema.users.deletedAt), isNull(schema.users.dormantAt)))
+      .orderBy(schema.users.createdAt);
+    return rows.map((row) => ({
+      ...row,
+      phoneNumber: row.phoneNumber ? row.phoneNumber : null,
+      marketingConsent: row.marketingConsent ?? false,
+    }));
+  }
 }

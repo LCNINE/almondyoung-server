@@ -8,6 +8,7 @@ import { ChannelAggregatesService } from '../aggregates/channel-aggregates.servi
 import { VariantAggregatesService } from '../aggregates/variant-aggregates.service';
 import { CustomerLifetimeService } from '../aggregates/customer-lifetime.service';
 import { OrderFactsService } from '../facts/order-facts.service';
+import { CustomerPurchaseFactsService } from '../../customer-purchases/customer-purchase-facts.service';
 import { DbTx } from '../../../db.types';
 import { analyticsSchema } from '../../../schema';
 import { DbService } from '@app/db';
@@ -28,6 +29,7 @@ export class OrderEventsConsumer {
     private readonly channelAggregatesService: ChannelAggregatesService,
     private readonly variantAggregatesService: VariantAggregatesService,
     private readonly customerLifetimeService: CustomerLifetimeService,
+    private readonly customerPurchaseFactsService: CustomerPurchaseFactsService,
   ) {}
 
   private get db() {
@@ -45,6 +47,21 @@ export class OrderEventsConsumer {
   ) {
     this.logger.log(`OrderCreated received: ${payload.orderId}`);
     await this.inTx(async (tx) => {
+      // 고객 주문 행은 키 충돌을 무시하므로 다시 온 메시지에도 쓴다 — 이 표가 생기기 전에 처리된 메시지가 다시 와도 채워진다.
+      if (payload.customerId) {
+        await this.customerPurchaseFactsService.recordOrder(
+          {
+            salesChannel: payload.salesChannel,
+            externalOrderId: payload.externalOrderId ?? payload.orderId,
+            orderId: payload.orderId,
+            customerId: payload.customerId,
+            walletIntentId: payload.walletIntentId ?? null,
+            originalAmount: payload.totalAmount,
+            orderedAt: new Date(payload.createdAt),
+          },
+          tx,
+        );
+      }
       const result = await this.orderFactsService.recordOrderCreated(envelope, payload, tx);
       if (!result.claimed) {
         return;
@@ -74,6 +91,18 @@ export class OrderEventsConsumer {
   ) {
     this.logger.log(`OrderCancelled received: ${payload.orderId}`);
     await this.inTx(async (tx) => {
+      // 부분 취소는 주문을 구매에서 빼지 않는다 — 돌려준 금액은 환불로 빠진다.
+      if (!payload.cancelledLines?.length) {
+        await this.customerPurchaseFactsService.markCancelled(
+          {
+            salesChannel: payload.salesChannel ?? null,
+            externalOrderId: payload.externalOrderId ?? null,
+            orderId: payload.orderId,
+            cancelledAt: payload.cancelledAt ? new Date(payload.cancelledAt) : new Date(envelope.timestamp),
+          },
+          tx,
+        );
+      }
       const result = await this.orderFactsService.recordOrderCancelled(envelope, payload, tx);
       if (!result.claimed || result.orphan || !result.salesChannel) {
         return;

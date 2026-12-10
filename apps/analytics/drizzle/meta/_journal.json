@@ -92,6 +92,13 @@
       "when": 1794802680296,
       "tag": "20261116041800_keen_madripoor",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796862070027,
+      "tag": "20261210002110_add-customer-purchase-facts",
+      "breakpoints": true
     }
   ]
 }

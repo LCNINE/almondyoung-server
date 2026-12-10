@@ -1,5 +1,5 @@
 import { outboundTenantForTesting } from '@app/tenancy';
-import type { PiiAccessRecord } from '@app/authorization';
+import type { PiiAccessRecord } from '../services/pii-access-recorder';
 import { HttpPiiAccessRecorder } from './http-pii-access.recorder';
 
 const entry: PiiAccessRecord = {

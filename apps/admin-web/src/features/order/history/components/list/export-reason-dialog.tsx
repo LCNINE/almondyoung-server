@@ -21,10 +21,20 @@ interface Props {
   pending: boolean;
   /** 사유가 5~200자일 때만 부른다 — 서버도 쓰기 전에 같은 규칙으로 막는다(N4) */
   onConfirm: (reason: string) => void;
+  /** 입력 칸의 예시 문구 */
+  placeholder?: string;
 }
 
-/** 수령인 정보를 내보내는 동작(넘김·다시 받기)의 사유 입력 */
-export function ExportReasonDialog({ open, onOpenChange, title, confirmLabel, pending, onConfirm }: Props) {
+/** 개인정보를 내보내는 동작(넘김·다시 받기·파일 받기)의 사유 입력 */
+export function ExportReasonDialog({
+  open,
+  onOpenChange,
+  title,
+  confirmLabel,
+  pending,
+  onConfirm,
+  placeholder = '입점사 발송 요청',
+}: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[460px]">
@@ -35,6 +45,7 @@ export function ExportReasonDialog({ open, onOpenChange, title, confirmLabel, pe
         <ReasonForm
           confirmLabel={confirmLabel}
           pending={pending}
+          placeholder={placeholder}
           onCancel={() => onOpenChange(false)}
           onConfirm={onConfirm}
         />
@@ -46,11 +57,13 @@ export function ExportReasonDialog({ open, onOpenChange, title, confirmLabel, pe
 function ReasonForm({
   confirmLabel,
   pending,
+  placeholder,
   onCancel,
   onConfirm,
 }: {
   confirmLabel: string;
   pending: boolean;
+  placeholder: string;
   onCancel: () => void;
   onConfirm: (reason: string) => void;
 }) {
@@ -72,7 +85,7 @@ function ReasonForm({
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           onBlur={() => setTouched(true)}
-          placeholder="입점사 발송 요청"
+          placeholder={placeholder}
           aria-invalid={touched && error !== null}
         />
         {touched && error !== null && <p className="text-sm text-destructive">{error}</p>}

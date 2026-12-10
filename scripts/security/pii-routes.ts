@@ -4,6 +4,8 @@
  * 새 관리자 라우트가 고객 개인정보를 돌려주면 여기에 한 줄 더한다.
  */
 export const PII_ROUTES: readonly string[] = [
+  'analytics GET /customer-purchases',
+  'analytics GET /customer-purchases/export',
   'channel-adapter GET /adapter/:channel/query/:queryType/:identifier',
   'channel-adapter GET /adapter/:channel/query/exchange-requests',
   'channel-adapter GET /adapter/event-failures/dead-letters/:id',

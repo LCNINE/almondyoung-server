@@ -250,6 +250,18 @@ export class UsersController {
   }
 
   @ApiOperation({
+    summary: '[Internal] 정상 회원 명단 (탈퇴·휴면 제외, 호출 테넌트만)',
+    description: '고객 구매 지표 화면용. Authorization: Bearer ${USER_SERVICE_INTERNAL_KEY} 필요.',
+  })
+  @Get('internal/customer-roster')
+  @Public()
+  @ServiceKeyRoute()
+  @UseGuards(InternalApiKeyGuard)
+  async getCustomerRoster(@Req() request: unknown) {
+    return this.usersService.findCustomerRoster(this.callTenant(request));
+  }
+
+  @ApiOperation({
     summary: '[Internal] 휴대폰 번호로 마케팅 수신 동의 철회',
     description:
       '문자 답장 "수신거부" 처리용. 호출 테넌트에서 같은 번호를 쓰는 계정 전부를 철회한다. ' +

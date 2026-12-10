@@ -144,4 +144,45 @@ describeIfDb('recovery and phone lookups stay within the tenant (real database)'
       expect(untouched.marketingConsent).toBe(true);
     });
   });
+  it('고객 명단은 호출 테넌트의 정상 계정만, 번호 없는 계정도 담아 돌려준다', async () => {
+    await rolledBack(async (tx) => {
+      const { home, other } = await samePhoneInTwoTenants(tx);
+      const extra = async (suffix: string, values: { deletedAt?: Date; dormantAt?: Date }) => {
+        const [account] = await tx
+          .insert(users)
+          .values({
+            loginId: `${PREFIX}${suffix}`,
+            username: suffix,
+            nickname: suffix,
+            email: `${PREFIX}${suffix}@example.test`,
+            tenantId: HOME,
+            ...values,
+          })
+          .returning({ id: users.id });
+        return account.id;
+      };
+      const noPhone = await extra('nophone', {});
+      const withdrawn = await extra('withdrawn', { deletedAt: new Date() });
+      const dormant = await extra('dormant', { dormantAt: new Date() });
+
+      const roster = await usersService.findCustomerRoster(HOME, tx);
+      const ids = roster.map((c) => c.userId);
+      expect(ids).toEqual(expect.arrayContaining([home, noPhone]));
+      expect(ids).not.toEqual(expect.arrayContaining([other]));
+      expect(ids).not.toContain(withdrawn);
+      expect(ids).not.toContain(dormant);
+      expect(roster.find((c) => c.userId === home)).toEqual({
+        userId: home,
+        loginId: `${PREFIX}${HOME}`,
+        username: HOME,
+        phoneNumber: PHONE,
+        marketingConsent: true,
+      });
+      expect(roster.find((c) => c.userId === noPhone)).toMatchObject({ phoneNumber: null, marketingConsent: false });
+
+      await usersService.withdrawMarketingConsentByPhone(HOME, PHONE, 'sms-reply', tx);
+      const after = await usersService.findCustomerRoster(HOME, tx);
+      expect(after.find((c) => c.userId === home)?.marketingConsent).toBe(false);
+    });
+  });
 });

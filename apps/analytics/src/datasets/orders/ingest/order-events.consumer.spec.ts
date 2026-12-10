@@ -75,6 +75,7 @@ describe('OrderEventsConsumer message claim', () => {
     };
     const variantAggregatesService = { applyOrderCreated: jest.fn().mockResolvedValue(undefined) };
     const customerLifetimeService = { applyOrderCreated: jest.fn().mockResolvedValue(undefined) };
+    const customerPurchaseFactsService = { recordOrder: jest.fn().mockResolvedValue(undefined) };
     const consumer = new OrderEventsConsumer(
       dbService as never,
       orderFactsService as never,
@@ -83,6 +84,7 @@ describe('OrderEventsConsumer message claim', () => {
       channelAggregatesService as never,
       variantAggregatesService as never,
       customerLifetimeService as never,
+      customerPurchaseFactsService as never,
     );
     return {
       consumer,
@@ -93,8 +95,36 @@ describe('OrderEventsConsumer message claim', () => {
       channelAggregatesService,
       variantAggregatesService,
       customerLifetimeService,
+      customerPurchaseFactsService,
     };
   }
+
+  it('records the customer order fact in the same transaction even for a redelivered message', async () => {
+    const { consumer, tx, customerPurchaseFactsService } = makeConsumer(false);
+
+    await consumer.onOrderCreated(envelope, { ...payload, salesChannel: 'medusa', walletIntentId: 'intent-1', totalAmount: 15000 });
+
+    expect(customerPurchaseFactsService.recordOrder).toHaveBeenCalledWith(
+      {
+        salesChannel: 'medusa',
+        externalOrderId: 'channel-order-1',
+        orderId: 'order-event-1',
+        customerId: 'customer-1',
+        walletIntentId: 'intent-1',
+        originalAmount: 15000,
+        orderedAt: new Date('2026-07-14T01:00:00.000Z'),
+      },
+      tx,
+    );
+  });
+
+  it('does not record a customer order fact for an order without a customer', async () => {
+    const { consumer, customerPurchaseFactsService } = makeConsumer(true);
+
+    await consumer.onOrderCreated(envelope, { ...payload, customerId: null });
+
+    expect(customerPurchaseFactsService.recordOrder).not.toHaveBeenCalled();
+  });
 
   it('skips every aggregate when the messageId was already claimed', async () => {
     const {
@@ -177,6 +207,7 @@ describe('OrderEventsConsumer.onOrderCancelled', () => {
     const channelAggregatesService = { applyCancellation: jest.fn().mockResolvedValue(undefined) };
     const variantAggregatesService = {};
     const customerLifetimeService = {};
+    const customerPurchaseFactsService = { markCancelled: jest.fn().mockResolvedValue(undefined) };
     const consumer = new OrderEventsConsumer(
       dbService as never,
       orderFactsService as never,
@@ -185,9 +216,54 @@ describe('OrderEventsConsumer.onOrderCancelled', () => {
       channelAggregatesService as never,
       variantAggregatesService as never,
       customerLifetimeService as never,
+      customerPurchaseFactsService as never,
     );
-    return { consumer, tx, orderFactsService, orderAggregatesService, channelAggregatesService };
+    return { consumer, tx, orderFactsService, orderAggregatesService, channelAggregatesService, customerPurchaseFactsService };
   }
+
+  it('marks the customer order cancelled in the same transaction even when item facts are missing', async () => {
+    const { consumer, tx, customerPurchaseFactsService } = makeConsumer({
+      claimed: true,
+      orphan: true,
+      salesChannel: null,
+      occurredDate: '2026-07-15',
+      masterAmounts: [],
+      totalAmount: 0,
+    });
+
+    await consumer.onOrderCancelled(cancelEnvelope, { ...cancelPayload, salesChannel: 'medusa', externalOrderId: 'channel-order-20' });
+
+    expect(customerPurchaseFactsService.markCancelled).toHaveBeenCalledWith(
+      {
+        salesChannel: 'medusa',
+        externalOrderId: 'channel-order-20',
+        orderId: 'order-20',
+        cancelledAt: new Date('2026-07-15T01:00:00.000Z'),
+      },
+      tx,
+    );
+  });
+
+  it('does not mark the customer order cancelled for a partial cancellation', async () => {
+    const { consumer, orderFactsService, customerPurchaseFactsService } = makeConsumer({
+      claimed: true,
+      orphan: true,
+      salesChannel: null,
+      occurredDate: '2026-07-15',
+      masterAmounts: [],
+      totalAmount: 0,
+    });
+
+    await consumer.onOrderCancelled(cancelEnvelope, {
+      ...cancelPayload,
+      salesChannel: 'naver',
+      externalOrderId: 'channel-order-21',
+      cancelledLines: [{ channelOrderItemId: 'line-1', quantity: 1 }],
+    });
+
+    expect(customerPurchaseFactsService.markCancelled).not.toHaveBeenCalled();
+    expect(orderFactsService.recordOrderCancelled).toHaveBeenCalled();
+  });
 
   it('orphan(원본 없음) 이면 상품·채널 집계를 둘 다 건너뛴다', async () => {
     // salesChannel is deliberately non-null here so this test isolates the
@@ -311,6 +387,7 @@ describe('OrderEventsConsumer.onOrderRefundCreated', () => {
     const channelAggregatesService = { applyRefund: jest.fn().mockResolvedValue(undefined) };
     const variantAggregatesService = {};
     const customerLifetimeService = {};
+    const customerPurchaseFactsService = { markCancelled: jest.fn().mockResolvedValue(undefined) };
     const consumer = new OrderEventsConsumer(
       dbService as never,
       orderFactsService as never,
@@ -319,6 +396,7 @@ describe('OrderEventsConsumer.onOrderRefundCreated', () => {
       channelAggregatesService as never,
       variantAggregatesService as never,
       customerLifetimeService as never,
+      customerPurchaseFactsService as never,
     );
     return { consumer, tx, orderFactsService, orderAggregatesService, channelAggregatesService };
   }

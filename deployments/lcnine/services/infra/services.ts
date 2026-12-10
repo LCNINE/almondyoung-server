@@ -406,7 +406,7 @@ export function setup(infra: SharedInfra) {
     // credentials 로 JSON.parse 해서 넘긴다. 속성 권한은 뷰어(읽기 전용).
     GA4_SERVICE_ACCOUNT: ga4ServiceAccount.value,
     GA4_PROPERTY_ID: 'properties/543601630',
-    // 역할별 권한 사본을 user-service 에서 받는다(@app/authorization PermissionModule).
+    // 역할별 권한 사본(@app/authorization PermissionModule)·고객 구매 지표의 회원 명단·개인정보 접속기록을 user-service 와 주고받는다.
     USER_SERVICE_URL: idpUserServiceUrl,
     USER_SERVICE_INTERNAL_KEY: idpUserServiceInternalKey,
   });

@@ -57,6 +57,7 @@ export const SCREEN_ACCESS: Readonly<Record<string, ScreenAccess>> = {
 
   // 채널/고객
   '/account/customer': any('customer.profile.read'),
+  '/account/customer-purchases': any('customer.purchase.read'),
   '/account/blacklist': any('customer.profile.read'),
   '/account/sales-channel': any('channel.account.read'),
   '/account/sales-channel/medusa-customers': any('customer.profile.read'),

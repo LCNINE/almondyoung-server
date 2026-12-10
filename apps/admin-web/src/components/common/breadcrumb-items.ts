@@ -47,6 +47,11 @@ export const getBreadcrumbItems = (pathname: string): BreadcrumbItem[] => {
     items.push({ label: '판매처 관리' });
   }
 
+  else if (pathname.startsWith('/account/customer-purchases')) {
+    items.push({ label: '채널/고객 관리' });
+    items.push({ label: '고객 구매 현황' });
+  }
+
   // 고객 관련 페이지들
   else if (pathname.startsWith('/account/customer')) {
     items.push({ label: '채널/고객 관리' });

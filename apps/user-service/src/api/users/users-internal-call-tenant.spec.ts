@@ -29,6 +29,7 @@ describe('UsersController — 내부 조회는 호출 테넌트 안', () => {
       summarizeSmsAudience: jest.fn().mockResolvedValue({ active: 0, withPhone: 0, consented: 0 }),
       withdrawMarketingConsentByPhone: jest.fn().mockResolvedValue({ userIds: [], withdrawnUserIds: [] }),
       findUserByEmailInTenant: jest.fn().mockResolvedValue(null),
+      findCustomerRoster: jest.fn().mockResolvedValue([]),
     };
     controller = new UsersController(
       users as unknown as UsersService,
@@ -38,11 +39,12 @@ describe('UsersController — 내부 조회는 호출 테넌트 안', () => {
     );
   });
 
-  /** 네 라우트를 같은 요청으로 부른다. */
+  /** 다섯 라우트를 같은 요청으로 부른다. */
   const callAll = (request: unknown): (() => Promise<unknown>)[] => [
     () => controller.getInternalContactsByPhone(request, { phoneNumber: '01012345678' }),
     () => controller.getSmsAudience(request, 'true'),
     () => controller.getSmsAudienceSummary(request),
+    () => controller.getCustomerRoster(request),
     () => controller.withdrawMarketingConsent(request, { phoneNumber: '01012345678', via: 'sms-reply' }),
   ];
 
@@ -52,6 +54,7 @@ describe('UsersController — 내부 조회는 호출 테넌트 안', () => {
     expect(users.findActiveContactsByPhone).toHaveBeenCalledWith('2', '01012345678');
     expect(users.findSmsAudience).toHaveBeenCalledWith('2', true);
     expect(users.summarizeSmsAudience).toHaveBeenCalledWith('2');
+    expect(users.findCustomerRoster).toHaveBeenCalledWith('2');
     expect(users.withdrawMarketingConsentByPhone).toHaveBeenCalledWith('2', '01012345678', 'sms-reply');
   });
 
