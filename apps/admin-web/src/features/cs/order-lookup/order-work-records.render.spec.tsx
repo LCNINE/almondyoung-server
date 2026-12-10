@@ -51,6 +51,7 @@ it('기존 주문 처리 기록에서 시각·유형·완료 상태만 보인다
   render(<OrderWorkRecords orderId="order-a" />);
 
   const list = screen.getByRole('list', { name: '주문 처리 기록 목록' });
+  expect(list.tabIndex).toBe(0);
   expect(list.textContent).toContain('01.일반상담');
   expect(list.textContent).toContain('미처리');
   expect(list.querySelector('time')?.getAttribute('dateTime')).toBe(
@@ -110,4 +111,5 @@ it('주문을 바꾸는 동안 이전 주문의 기록을 보이지 않는다', 
     screen.queryByRole('list', { name: '주문 처리 기록 목록' })
   ).toBeNull();
   expect(screen.getByText('처리 기록을 불러오는 중…')).toBeTruthy();
+  expect(screen.getByRole('status')).toBeTruthy();
 });

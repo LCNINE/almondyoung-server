@@ -25,7 +25,9 @@ export function OrderWorkRecords({ orderId }: { orderId: string }) {
       </p>
 
       {!ready && !failed && (
-        <p className="mt-2 text-sm text-gray-500">처리 기록을 불러오는 중…</p>
+        <p role="status" className="mt-2 text-sm text-gray-500">
+          처리 기록을 불러오는 중…
+        </p>
       )}
       {failed && (
         <div role="alert" className="mt-2 text-sm text-red-700">
@@ -50,7 +52,8 @@ export function OrderWorkRecords({ orderId }: { orderId: string }) {
       {ready && records && records.length > 0 && (
         <ol
           aria-label="주문 처리 기록 목록"
-          className="mt-2 max-h-56 divide-y divide-gray-100 overflow-y-auto"
+          tabIndex={0}
+          className="mt-2 max-h-56 divide-y divide-gray-100 overflow-y-auto focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
         >
           {[...records].reverse().map((record) => {
             const occurredAt = new Date(record.at);
