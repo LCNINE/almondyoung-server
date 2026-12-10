@@ -23,6 +23,7 @@
     "deleteSelectedCount": "Delete selected ({count})",
     "deleteSelectedSuccess": "{count} item(s) deleted.",
     "deleteSelectedError": "Failed to delete. Please try again.",
+    "addonBadge": "Add-on",
     "deleteAria": "Delete",
     "noImage": "No image",
     "quantityUpdateFail": "Failed to update quantity",

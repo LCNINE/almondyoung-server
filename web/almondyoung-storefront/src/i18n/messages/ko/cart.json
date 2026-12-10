@@ -23,6 +23,7 @@
     "deleteSelectedCount": "선택 삭제 ({count})",
     "deleteSelectedSuccess": "{count}개 상품이 삭제되었습니다.",
     "deleteSelectedError": "삭제에 실패했습니다. 다시 시도해주세요.",
+    "addonBadge": "선택 옵션",
     "deleteAria": "삭제",
     "noImage": "이미지 없음",
     "quantityUpdateFail": "수량 변경에 실패했습니다",

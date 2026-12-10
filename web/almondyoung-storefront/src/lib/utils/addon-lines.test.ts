@@ -176,6 +176,12 @@ describe("linesRemovedWith", () => {
     expect(linesRemovedWith(lines, ["m1"])).toEqual(["m1", "a1", "a2"])
   })
 
+  it("quantity zero on the last main removes its addons", () => {
+    const lines = [main("m1", "k"), addon("a1", "k")]
+
+    expect(linesRemovedWith(lines, ["m1"])).toEqual(["m1", "a1"])
+  })
+
   it("removes only the addon line when an addon is removed", () => {
     const lines = [main("m1", "k"), addon("a1", "k")]
 

@@ -12,12 +12,13 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { deleteLineItem, updateLineItem } from "@/lib/api/medusa/cart"
+import { deleteLineItems, updateLineItem } from "@/lib/api/medusa/cart"
 import { cn } from "@/lib/utils"
 import {
   isInsufficientInventoryError,
   resolveStockNotice,
 } from "@/lib/utils/cart-availability"
+import { linesRemovedWith } from "@/lib/utils/addon-lines"
 import { resolveQuantityChange } from "@/lib/utils/cart-quantity"
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
 import { getVariantOptionLabel } from "@/lib/utils/variant-option-label"
@@ -70,6 +71,8 @@ type ItemProps = {
   unavailableReason?: UnavailableReason
   /** 남은 재고. 없으면(재고 미추적/백오더) 수량 상한이 없다는 뜻 */
   maxQuantity?: number
+  cartItems?: HttpTypes.StoreCartLineItem[]
+  isAddon?: boolean
 }
 
 type ItemChildProps = {
@@ -90,6 +93,7 @@ type ItemChildProps = {
   isUnavailable?: boolean
   unavailableReason?: UnavailableReason
   maxQuantity?: number
+  isAddon?: boolean
 }
 
 type DesktopItemProps = Partial<ItemChildProps> & {
@@ -108,6 +112,8 @@ function Item({
   isUnavailable,
   unavailableReason,
   maxQuantity,
+  cartItems,
+  isAddon,
 }: ItemProps) {
   const t = useTranslations("cart.items")
   const [isPending, startTransition] = useTransition()
@@ -180,7 +186,10 @@ function Item({
   const handleDelete = async () => {
     setDeleting(true)
     try {
-      await deleteLineItem(item.id, cartId)
+      await deleteLineItems(
+        linesRemovedWith(cartItems ?? [item], [item.id]),
+        cartId
+      )
     } catch {
       toast.error(t("deleteItemError"))
     } finally {
@@ -219,6 +228,7 @@ function Item({
     isUnavailable,
     unavailableReason,
     maxQuantity,
+    isAddon,
   } as ItemChildProps)
 }
 
@@ -241,6 +251,7 @@ function DesktopItem({
   isUnavailable,
   unavailableReason,
   maxQuantity,
+  isAddon,
 }: DesktopItemProps) {
   const t = useTranslations("cart.items")
   const lineSale = useTimeSaleForLine(item)
@@ -277,7 +288,10 @@ function DesktopItem({
     : resolveStockNotice(item?.quantity ?? 0, maxQuantity)
 
   return (
-    <TableRow className="w-full" data-testid="product-row">
+    <TableRow
+      className={cn("w-full", isAddon && "bg-muted/40")}
+      data-testid="product-row"
+    >
       {/* 체크박스 (full 모드만) */}
       {type === "full" && (
         <TableCell className="w-10 pl-0">
@@ -353,6 +367,11 @@ function DesktopItem({
                 : "timeSaleBadge"
             )}
           </span>
+        )}
+        {isAddon && (
+          <p className="text-muted-foreground mb-1 text-xs font-semibold">
+            {t("addonBadge")}
+          </p>
         )}
         <p className="text-sm font-medium" data-testid="product-title">
           {item.product_title}
@@ -558,6 +577,7 @@ function MobileItem({
   isUnavailable,
   unavailableReason,
   maxQuantity,
+  isAddon,
 }: MobileItemProps) {
   const t = useTranslations("cart.items")
   const lineSale = useTimeSaleForLine(item)
@@ -655,6 +675,11 @@ function MobileItem({
                     : "timeSaleBadge"
                 )}
               </span>
+            )}
+            {isAddon && (
+              <p className="text-muted-foreground mb-0.5 text-xs font-semibold">
+                {t("addonBadge")}
+              </p>
             )}
             <p className="line-clamp-2 text-sm leading-snug font-medium">
               {item.product_title}
