@@ -63,9 +63,9 @@ export const getSalesChannelLabel = (channel: string): string => {
     phone_order: '전화주문',
     other: '기타',
   };
-  const site = siteLabel(channel);
+  const site = siteLabel(channel.toLowerCase());
 
-  if (site !== channel) return site;
+  if (site !== channel.toLowerCase()) return site;
 
   return channelMap[channel.toLowerCase()] ?? channel.toUpperCase();
 };
