@@ -18,6 +18,14 @@ import { useQuery } from '@tanstack/react-query';
 import { orders } from '@/lib/api/domains';
 import { Can, CanOpen } from '@/components/auth/can';
 import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import {
   SALES_CHANNEL_SITE_OPTIONS,
   siteLabel,
   type SalesChannelSite,
@@ -98,6 +106,35 @@ function formatChannel(c: unknown): string {
 
   const label = siteLabel(name);
   return label === name ? '채널 확인 필요' : label;
+}
+
+function orderResultSummary(
+  order: SalesOrderDto,
+  selectedOrderId: string | null
+) {
+  const orderNo = formatCustomerOrderNo(
+    order.displayOrderNo,
+    order.orderDate ? String(order.orderDate) : undefined,
+    order.channelOrderId
+  );
+  const address = parseAddress(order.shippingAddress);
+  const orderDate = order.orderDate ? new Date(order.orderDate) : null;
+  const firstProduct = order.lines?.find(
+    (line) => line.productName
+  )?.productName;
+  const totalQuantity = order.lines?.reduce(
+    (sum, line) => sum + (line.quantity ?? 0),
+    0
+  );
+
+  return {
+    orderNo,
+    address,
+    orderDate,
+    firstProduct,
+    totalQuantity,
+    selected: order.id === selectedOrderId,
+  };
 }
 
 const SEARCH_TYPES: Array<{ value: OrderKeywordType; label: string }> = [
@@ -488,71 +525,146 @@ export function CsOrderSearch({
           {results.data.data.length === 0 && (
             <p className="text-gray-500">맞는 주문이 없어요.</p>
           )}
-          <ul className="divide-y divide-gray-100 rounded-md border border-gray-200">
-            {results.data.data.map((order: SalesOrderDto) => {
-              const orderNo = formatCustomerOrderNo(
-                order.displayOrderNo,
-                order.orderDate ? String(order.orderDate) : undefined,
-                order.channelOrderId
-              );
-              const address = parseAddress(order.shippingAddress);
-              const orderDate = order.orderDate
-                ? new Date(order.orderDate)
-                : null;
-              const firstProduct = order.lines?.find(
-                (line) => line.productName
-              )?.productName;
-              const totalQuantity = order.lines?.reduce(
-                (sum, line) => sum + (line.quantity ?? 0),
-                0
-              );
-              const selected = order.id === selectedOrderId;
-              return (
-                <li key={order.id}>
-                  <Link
-                    href={`${resultPath ?? (management ? '/cs/management' : '/cs')}?orderId=${encodeURIComponent(order.id)}&orderNo=${encodeURIComponent(orderNo)}${order.id === selectedOrderId && selectedLineId ? `&lineId=${encodeURIComponent(selectedLineId)}` : ''}`}
-                    aria-current={selected ? 'true' : undefined}
-                    className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-l-4 p-3 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${selected ? 'border-primary bg-blue-50' : 'border-transparent'}`}
-                  >
-                    <span className="min-w-0 break-all font-medium text-primary">
-                      {orderNo}
-                    </span>
-                    {orderDate && !Number.isNaN(orderDate.getTime()) && (
-                      <time
-                        dateTime={orderDate.toISOString()}
-                        className="text-gray-600"
-                      >
-                        {ORDER_DATE_FORMAT.format(orderDate)}
-                      </time>
-                    )}
-                    <span className="text-gray-600">
-                      {salesOrderStatusLabel(order.status)}
-                    </span>
-                    <span className="min-w-0 break-all">
-                      {address.recipient ??
-                        order.customerName ??
-                        '받는 분 없음'}
-                    </span>
-                    <span className="min-w-0 break-all text-gray-600">
-                      {address.phone ?? order.customerPhone ?? ''}
-                    </span>
-                    <span className="ml-auto text-gray-500">
-                      {formatChannel(order.salesChannel)}
-                    </span>
-                    {order.lines?.length > 0 && (
-                      <span
-                        className="w-full min-w-0 truncate text-gray-600"
-                        title={firstProduct ?? undefined}
-                      >
-                        {firstProduct ?? '상품명 확인 필요'} ·{' '}
-                        {order.lines.length}종 / {totalQuantity ?? 0}개
+          {management ? (
+            <Table className="min-w-[60rem]" aria-label="CS 주문 검색 결과">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>주문번호</TableHead>
+                  <TableHead>주문일</TableHead>
+                  <TableHead>판매처</TableHead>
+                  <TableHead>받는 분</TableHead>
+                  <TableHead>연락처</TableHead>
+                  <TableHead>상품</TableHead>
+                  <TableHead>수량</TableHead>
+                  <TableHead>주문금액</TableHead>
+                  <TableHead>상태</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {results.data.data.map((order: SalesOrderDto) => {
+                  const {
+                    orderNo,
+                    address,
+                    orderDate,
+                    firstProduct,
+                    totalQuantity,
+                    selected,
+                  } = orderResultSummary(order, selectedOrderId);
+
+                  return (
+                    <TableRow
+                      key={order.id}
+                      data-state={selected ? 'selected' : undefined}
+                    >
+                      <TableCell>
+                        <Link
+                          href={`${resultPath ?? '/cs/management'}?orderId=${encodeURIComponent(order.id)}&orderNo=${encodeURIComponent(orderNo)}${selected && selectedLineId ? `&lineId=${encodeURIComponent(selectedLineId)}` : ''}`}
+                          aria-current={selected ? 'true' : undefined}
+                          className="block max-w-44 truncate font-medium text-primary underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                        >
+                          {orderNo}
+                        </Link>
+                      </TableCell>
+                      <TableCell>
+                        {orderDate && !Number.isNaN(orderDate.getTime()) ? (
+                          <time dateTime={orderDate.toISOString()}>
+                            {ORDER_DATE_FORMAT.format(orderDate)}
+                          </time>
+                        ) : (
+                          '-'
+                        )}
+                      </TableCell>
+                      <TableCell>{formatChannel(order.salesChannel)}</TableCell>
+                      <TableCell>
+                        <span className="block max-w-28 truncate">
+                          {address.recipient ?? order.customerName ?? '-'}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <span className="block max-w-28 truncate">
+                          {address.phone ?? order.customerPhone ?? '-'}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <span
+                          className="block max-w-36 truncate"
+                          title={firstProduct ?? undefined}
+                        >
+                          {firstProduct ?? '상품명 확인 필요'}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        {order.lines?.length > 0
+                          ? `${order.lines.length}종 / ${totalQuantity ?? 0}개`
+                          : '-'}
+                      </TableCell>
+                      <TableCell>{formatWon(order.totalAmount)}</TableCell>
+                      <TableCell>
+                        {salesOrderStatusLabel(order.status)}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          ) : (
+            <ul className="divide-y divide-gray-100 rounded-md border border-gray-200">
+              {results.data.data.map((order: SalesOrderDto) => {
+                const {
+                  orderNo,
+                  address,
+                  orderDate,
+                  firstProduct,
+                  totalQuantity,
+                  selected,
+                } = orderResultSummary(order, selectedOrderId);
+                return (
+                  <li key={order.id}>
+                    <Link
+                      href={`${resultPath ?? (management ? '/cs/management' : '/cs')}?orderId=${encodeURIComponent(order.id)}&orderNo=${encodeURIComponent(orderNo)}${selected && selectedLineId ? `&lineId=${encodeURIComponent(selectedLineId)}` : ''}`}
+                      aria-current={selected ? 'true' : undefined}
+                      className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-l-4 p-3 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${selected ? 'border-primary bg-blue-50' : 'border-transparent'}`}
+                    >
+                      <span className="min-w-0 break-all font-medium text-primary">
+                        {orderNo}
                       </span>
-                    )}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+                      {orderDate && !Number.isNaN(orderDate.getTime()) && (
+                        <time
+                          dateTime={orderDate.toISOString()}
+                          className="text-gray-600"
+                        >
+                          {ORDER_DATE_FORMAT.format(orderDate)}
+                        </time>
+                      )}
+                      <span className="text-gray-600">
+                        {salesOrderStatusLabel(order.status)}
+                      </span>
+                      <span className="min-w-0 break-all">
+                        {address.recipient ??
+                          order.customerName ??
+                          '받는 분 없음'}
+                      </span>
+                      <span className="min-w-0 break-all text-gray-600">
+                        {address.phone ?? order.customerPhone ?? ''}
+                      </span>
+                      <span className="ml-auto text-gray-500">
+                        {formatChannel(order.salesChannel)}
+                      </span>
+                      {order.lines?.length > 0 && (
+                        <span
+                          className="w-full min-w-0 truncate text-gray-600"
+                          title={firstProduct ?? undefined}
+                        >
+                          {firstProduct ?? '상품명 확인 필요'} ·{' '}
+                          {order.lines.length}종 / {totalQuantity ?? 0}개
+                        </span>
+                      )}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           {results.data.total > 20 && (
             <div className="flex items-center justify-end gap-3">
               <button

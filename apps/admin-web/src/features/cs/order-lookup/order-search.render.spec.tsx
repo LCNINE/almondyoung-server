@@ -198,8 +198,16 @@ it('CS 관리에서는 과거 주문번호를 기간 제한 없이 찾는다', a
   expect(link.getAttribute('href')).toBe(
     '/cs/management?orderId=so-1&orderNo=20261127-1001'
   );
-  expect(link.textContent).toContain('확정');
-  expect(link.textContent).toContain('대표 상품 · 1종 / 2개');
+
+  const table = screen.getByRole('table', { name: 'CS 주문 검색 결과' });
+  const rows = within(table).getAllByRole('row');
+  expect(rows).toHaveLength(2);
+  expect(rows[1].textContent).toContain('확정');
+  expect(rows[1].textContent).toContain('대표 상품');
+  expect(rows[1].textContent).toContain('1종 / 2개');
+  expect(rows[1].textContent).toContain('받는분');
+  expect(rows[1].textContent).toContain('010-1111-2222');
+  expect(rows[1].textContent).toContain('아몬드영 (자사몰)');
 });
 
 it('CS 관리에서 현재 송장번호를 독립 기준으로 고른다', async () => {
@@ -221,6 +229,37 @@ it('CS 관리에서 현재 송장번호를 독립 기준으로 고른다', async
       })
     );
   });
+});
+
+it('CS 관리 결과는 문자열 배송지를 표시하지 않는다', async () => {
+  mockGetSalesOrders.mockResolvedValueOnce({
+    data: [
+      {
+        id: 'so-1',
+        displayOrderNo: '1001',
+        channelOrderId: 'order_123',
+        salesChannel: 'medusa',
+        orderDate: '2026-11-27T03:00:00.000Z',
+        status: 'confirmed',
+        shippingAddress: 'RAW_ADDRESS_SHOULD_NOT_RENDER',
+        customerName: null,
+        customerPhone: null,
+        lines: [],
+      },
+    ],
+    total: 1,
+  });
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '20261127-1001' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  const table = await screen.findByRole('table', {
+    name: 'CS 주문 검색 결과',
+  });
+  expect(table.textContent).not.toContain('RAW_ADDRESS_SHOULD_NOT_RENDER');
 });
 
 it('선택 주문의 상품 힌트를 결과 목록에서도 유지하고 강조한다', async () => {
