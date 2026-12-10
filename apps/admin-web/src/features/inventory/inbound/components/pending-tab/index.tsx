@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { DataTable } from '@/components/data-table';
 import { useDataTable } from '@/hooks/use-data-table';
 import { useInboundPendingTableColumns } from '@/hooks/table/columns/use-inbound-pending-table-columns';
@@ -16,9 +17,21 @@ import { Button } from '@/components/ui/button';
 import { ArrivalDetailDrawer } from './arrival-detail-drawer';
 import { ReceiveDialog } from '../receive-dialog';
 import { selectArrivalById } from '../detail-selection-model';
+import { WarehouseSelect } from '../../../locations/components/warehouse-select';
 
 export function PendingTab() {
   const { warehouseId } = useInboundPendingTableQuery();
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const handleWarehouseChange = useCallback(
+    (id: string) => {
+      const params = new URLSearchParams(searchParams.toString());
+      params.set('warehouseId', id);
+      router.replace(`${pathname}?${params.toString()}`);
+    },
+    [searchParams, router, pathname]
+  );
   const { data, isLoading, isFetching } = useExpectedArrivals(warehouseId);
 
   const rows = data?.arrivals ?? [];
@@ -44,6 +57,7 @@ export function PendingTab() {
   return (
     <>
       <div className="flex items-center gap-2 px-4 pt-4">
+        <WarehouseSelect value={warehouseId ?? ''} onValueChange={handleWarehouseChange} />
         <Can run={[useSimpleInbound, useSimpleFullscanInbound, useIndividualInbound]}>
           <Button size="sm" onClick={() => setReceiveOpen(true)} disabled={!defaultWarehouseId}>
             바로 입고
