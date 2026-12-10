@@ -50,7 +50,7 @@ API: `PUT /masters/:masterId/versions/:versionId/addons` (초안만, `catalog.pr
 
 - 스냅샷(`packages/event-contracts/streams/product.stream.ts`)에 `addons`, `isAddonOnly` 를 인터페이스·zod 둘 다 더한다(선택 필드, 옛 이벤트 호환).
 - channel-adapter `pim-to-medusa.transformer.ts` 가 `product.metadata.addons`, `product.metadata.isAddonOnly` 로 옮긴다. `apps/medusa/src/scripts/lib/transformer.ts` 도 같게.
-- Medusa 숨김: `product-sorting/service.ts` SQL 에 `metadata->>'isAddonOnly' IS DISTINCT FROM 'true'`, `/store/products` 목록 응답 필터(상세 `:id` 와 handle 단건 조회는 제외), 멤버십관 쿼리.
+- Medusa 숨김: `product-sorting/service.ts` SQL 에 `metadata->>'isAddonOnly' IS DISTINCT FROM 'true'`, `/store/products` 목록 응답 필터(카테고리·홈 목록이 이 경로를 쓴다. 질의에 `id`·`handle` 이 있으면 거르지 않는다 — 검색 결과·찜·최근 본 상품·상세가 그 방식으로 부른다), 멤버십관 쿼리.
 - 검색: 색인 문서에 `is_addon_only`, 질의에 must_not.
 - 가격·재고는 동기화하지 않는다. 쇼핑몰이 연결 상품을 handle(= masterId)로 불러와 `variant.metadata.pimVariantId` 로 품목을 찾아 그 값을 쓴다. 추가 상품 가격이 바뀌어도 본품 재게시가 필요 없다.
 
@@ -73,7 +73,7 @@ core 까지:
 - `orders.stream.ts` 줄 스냅샷에 `addonGroupKey?`, `addonOfKey?` (인터페이스·zod)
 - channel-adapter `medusa-order.source.ts` `buildLine` 이 metadata 에서 읽는다
 - `sales_order_lines` 에 nullable `addon_group_key`, `addon_of_key` (추가 마이그레이션 → 마이그 먼저, 배포 나중)
-- `sales-orders.service.ts` 저장, `line-composition.ts`·`send-extra.handler.ts` 가 다른 줄 필드처럼 넘긴다
+- `sales-orders.service.ts` 저장. `line-composition.ts`(외주 판정)·`send-extra.handler.ts`(추가 발송 줄)는 선택 옵션과 무관해 건드리지 않는다
 
 ## 4. 어드민
 
