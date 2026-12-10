@@ -581,6 +581,7 @@ export class HyosungCashReceiptManager {
     }
 
     const reissue = await this.runConfirm(async (tx) => {
+      if (found.kind === 'not_found') await this.lockWithdrawalsOf(tx, row.intentId);
       await this.lockLegsOf(tx, row.chargeId);
       const locked = await this.lockUnchanged(tx, row);
       await this.clearAttention(tx, locked.id);
@@ -731,6 +732,16 @@ export class HyosungCashReceiptManager {
       .where(inArray(charges.id, chargeIds))
       .orderBy(asc(charges.id))
       .for('no key update');
+  }
+
+  /** 잠금 순서는 출금 → 결제 건 → 영수증이다 — 정산 폴러가 출금 다음 결제 건을 고치는 순서와 같게 */
+  private async lockWithdrawalsOf(tx: TxFor<WalletSchema>, intentId: string): Promise<void> {
+    await tx
+      .select({ id: cmsWithdrawals.id })
+      .from(cmsWithdrawals)
+      .where(eq(cmsWithdrawals.intentId, intentId))
+      .orderBy(asc(cmsWithdrawals.id))
+      .for('update');
   }
 
   private async lockLegsOf(tx: TxFor<WalletSchema>, chargeId: string): Promise<void> {
@@ -1347,7 +1358,7 @@ export class HyosungCashReceiptManager {
       inArray(cashReceipts.chargeId, legIds),
     );
     // 취소를 확정 중인 행이 끝나기를 기다렸다가 다음 문장에서 새로 고른다 — 그 확정이 남긴 재발급 행까지 찍게
-    await tx.select({ id: cashReceipts.id }).from(cashReceipts).where(live).for('update');
+    await tx.select({ id: cashReceipts.id }).from(cashReceipts).where(live).orderBy(asc(cashReceipts.id)).for('update');
 
     const now = new Date();
     const payload = sql`case when jsonb_typeof(${cashReceipts.requestPayload}) = 'object' then ${cashReceipts.requestPayload} else '{}'::jsonb end`;
