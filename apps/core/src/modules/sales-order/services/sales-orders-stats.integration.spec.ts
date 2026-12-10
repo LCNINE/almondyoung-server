@@ -141,7 +141,7 @@ describeIfDb('주문 현황 통계 (실 Postgres)', () => {
   async function progress(
     trx: DbTx,
     salesOrderId: string,
-    row: { stage: string | null; outcome?: string | null },
+    row: { stage: string | null; state?: string; outcome?: string | null },
   ): Promise<void> {
     const now = new Date();
     await trx.insert(wmsTables.orderProgress).values({
@@ -149,7 +149,7 @@ describeIfDb('주문 현황 통계 (실 Postgres)', () => {
       salesChannel: 'medusa',
       orderedAt: now,
       stage: row.stage,
-      state: row.stage ? 'created' : null,
+      state: row.stage ? (row.state ?? 'created') : null,
       stageEnteredAt: now,
       outcome: row.outcome ?? null,
       closedAt: row.outcome ? now : null,
@@ -353,15 +353,21 @@ describeIfDb('주문 현황 통계 (실 Postgres)', () => {
         { salesOrderId: direct, lineId: await lineOf(trx, direct) },
         { stage: 'pending' },
       );
-      await order({ status: 'confirmed', orderDate: kstDaysAgoNoon(2), backlogStatus: 'awaiting_matching' });
-      // 매칭 대기가 아닌 백로그는 빠진다
-      await order({ status: 'confirmed', orderDate: kstDaysAgoNoon(2), backlogStatus: 'pending' });
+      const waiting = await order({ status: 'confirmed', orderDate: kstDaysAgoNoon(2) });
+      await progress(trx, waiting, { stage: 'fo', state: 'awaiting_matching' });
+      // 매칭 대기가 아닌 행·종료된 행은 빠진다 — 14일 창도 없다
+      const notWaiting = await order({ status: 'confirmed', orderDate: kstDaysAgoNoon(2) });
+      await progress(trx, notWaiting, { stage: 'fo', state: 'pending' });
+      const old = await order({ status: 'pending', orderDate: kstDaysAgoNoon(30) });
+      await progress(trx, old, { stage: 'fo', state: 'awaiting_matching' });
+      const closed = await order({ status: 'confirmed', orderDate: kstDaysAgoNoon(2) });
+      await progress(trx, closed, { stage: null, outcome: 'shipped_external' });
     });
 
     expect(delta.todayCount).toBe(1);
     expect(delta.outboundRequested).toBe(4);
     expect(delta.directShip).toBe(1);
-    expect(delta.waitingMatching).toBe(1);
+    expect(delta.waitingMatching).toBe(2);
   });
 
   describe('직배 = 입점사 상자가 있는 주문', () => {

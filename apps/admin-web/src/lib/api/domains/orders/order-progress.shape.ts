@@ -374,6 +374,8 @@ export function gaveUpBadge(
 /** 메인·통계·주문내역의 «출고 불가» 카드가 가는 곳 — 카드 숫자와 보드 예약 칸이 같은 집합이다. */
 export const STALL_BOARD_RESERVE_HREF = '/order/stall-board?stage=reserve';
 
+export const STALL_BOARD_AWAITING_MATCHING_HREF = '/order/stall-board?stage=fo&state=awaiting_matching';
+
 /** `?stage=` 로 들어온 값을 시작 단계로. 보드에 없는 값이면 기본(출고주문 생성). */
 export function initialBoardStage(param: string | null): BoardStageKey {
   const hit = BOARD_STAGES.find((s) => s.key === param);

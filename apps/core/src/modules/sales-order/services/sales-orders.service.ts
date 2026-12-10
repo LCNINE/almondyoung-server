@@ -46,7 +46,7 @@ import {
 import { lineSkuQuantitiesSql } from '../line-quantities/line-quantities.sql';
 import { LineQuantities, readLineQuantities } from '../line-quantities/line-quantities.reader';
 import { cancellableSalesUnits } from '../line-quantities/line-sales-units';
-import type { OrderProgressStage } from '../../fulfillment/order-progress/order-progress.thresholds';
+import type { OrderProgressStage, OrderProgressState } from '../../fulfillment/order-progress/order-progress.thresholds';
 import { computeEntrancePasswordExpiry } from './entrance-password-expiry';
 import { AuditService } from '../../inventory/shared/services/audit.service';
 import { MetricsService } from '../../inventory/shared/services/metrics.service';
@@ -1004,7 +1004,7 @@ export class SalesOrdersService {
 
     // 칩 하나에 숫자 하나씩이라 행을 실어 오지 않고 DB 에서 세서 받는다. 서로 의존하지 않는
     // 질문들이라 순차로 기다릴 이유도 없다 — 관리자 메인과 통계 종합 탭이 같이 부르는 경로다.
-    const [todayResult, statusCounts, [waitingMatchRow], [shipBlockRow], [directShipRow], outboundRows] =
+    const [todayResult, statusCounts, [shipBlockRow], [directShipRow], outboundRows] =
       await Promise.all([
         db
           .select({ cnt: count() })
@@ -1017,22 +1017,6 @@ export class SalesOrdersService {
           .from(wmsTables.salesOrders)
           .where(gte(wmsTables.salesOrders.orderDate, fourteenDaysAgo))
           .groupBy(wmsTables.salesOrders.status),
-
-        db
-          .select({
-            cnt: sql<number>`count(distinct ${wmsTables.fulfillmentOrderCreationBacklogs.salesOrderId})::int`,
-          })
-          .from(wmsTables.fulfillmentOrderCreationBacklogs)
-          .innerJoin(
-            wmsTables.salesOrders,
-            eq(wmsTables.salesOrders.id, wmsTables.fulfillmentOrderCreationBacklogs.salesOrderId),
-          )
-          .where(
-            and(
-              gte(wmsTables.salesOrders.orderDate, fourteenDaysAgo),
-              eq(wmsTables.fulfillmentOrderCreationBacklogs.status, 'awaiting_matching'),
-            ),
-          ),
 
         this.shipBlockCounts(),
 
@@ -1097,7 +1081,7 @@ export class SalesOrdersService {
       directShip: Number(directShipRow?.cnt ?? 0),
       cannotShip: Number(shipBlockRow?.cannotShip ?? 0),
       partialOutbound: Number(outboundRow?.partialOutbound ?? 0),
-      waitingMatching: Number(waitingMatchRow?.cnt ?? 0),
+      waitingMatching: Number(shipBlockRow?.waitingMatching ?? 0),
       outboundComplete: Number(outboundRow?.outboundComplete ?? 0),
     };
   }
@@ -1110,10 +1094,15 @@ export class SalesOrdersService {
   private async shipBlockCounts() {
     const t = wmsTables.orderProgress;
     const reserveStage: OrderProgressStage = 'reserve';
+    const foStage: OrderProgressStage = 'fo';
+    const awaitingMatching: OrderProgressState = 'awaiting_matching';
     return this.db.db
-      .select({ cannotShip: sql<number>`count(*)::int` })
+      .select({
+        cannotShip: sql<number>`count(*) filter (where ${t.stage} = ${reserveStage})::int`,
+        waitingMatching: sql<number>`count(*) filter (where ${t.stage} = ${foStage} and ${t.state} = ${awaitingMatching})::int`,
+      })
       .from(t)
-      .where(and(isNull(t.outcome), eq(t.stage, reserveStage)));
+      .where(isNull(t.outcome));
   }
 
   async createFromEvent(payload: OrderCreatedPayload, tx?: DbTx) {

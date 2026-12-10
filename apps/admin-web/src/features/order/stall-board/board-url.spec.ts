@@ -1,3 +1,4 @@
+import { STALL_BOARD_AWAITING_MATCHING_HREF } from '@/lib/api/domains/orders/order-progress.shape';
 import {
   boardParams,
   boardStateFromParams,
@@ -38,5 +39,15 @@ describe('정체 보드 주소', () => {
       ...DEFAULT_BOARD_FILTERS,
       stage: 'fo',
     });
+  });
+});
+
+describe('정체 보드 입구 링크', () => {
+  it('매칭대기 링크는 보드가 읽는 주소와 같다', () => {
+    const query = STALL_BOARD_AWAITING_MATCHING_HREF.split('?')[1];
+    const board = boardStateFromParams(new URLSearchParams(query));
+
+    expect(board.stage).toBe('fo');
+    expect(board.state).toBe('awaiting_matching');
   });
 });

@@ -17,6 +17,7 @@ import {
   splitUnreservedErrorText,
   SPLIT_QTY_ERROR,
   STALL_BOARD_RESERVE_HREF,
+  STALL_BOARD_AWAITING_MATCHING_HREF,
   type ReserveShortageView,
   gaveUpBadge,
   formatDwell,
@@ -336,6 +337,7 @@ describe('자동 멈춤 표시 (#1016 12번)', () => {
     it('상수: 오류 문구와 입구 링크', () => {
       expect(SPLIT_QTY_ERROR).toBe('분할 수량은 1 이상, 라인 수량 이하여야 하고 상자에 수량이 남아야 합니다');
       expect(STALL_BOARD_RESERVE_HREF).toBe('/order/stall-board?stage=reserve');
+      expect(STALL_BOARD_AWAITING_MATCHING_HREF).toBe('/order/stall-board?stage=fo&state=awaiting_matching');
     });
   });
 });
