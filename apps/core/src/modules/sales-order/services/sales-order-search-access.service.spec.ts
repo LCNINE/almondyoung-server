@@ -80,7 +80,7 @@ describe('SalesOrderSearchAccessService', () => {
 
     const result = await service.list(phone, user, 'post');
 
-    expect(result).toMatchObject({ keywordScope: 'exact' });
+    expect(result).not.toHaveProperty('keywordScope');
     expect(events).toEqual(['audit', 'search']);
     expect(db.run).toHaveBeenCalledTimes(1);
     expect(audit.logUserActionRequired).toHaveBeenCalledWith(

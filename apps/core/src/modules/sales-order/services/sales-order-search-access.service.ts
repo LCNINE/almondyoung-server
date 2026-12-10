@@ -82,9 +82,9 @@ export class SalesOrderSearchAccessService {
 
     try {
       const result = await this.listView.list(query, personalKeywords);
-      if (!keyword) return result;
+      if (!keyword || kind !== 'all') return result;
 
-      const keywordScope = kind === 'all' ? (personalKeywords === 'include' ? 'full' : 'order-product') : 'exact';
+      const keywordScope = personalKeywords === 'include' ? 'full' : 'order-product';
 
       return { ...result, keywordScope };
     } catch (error) {

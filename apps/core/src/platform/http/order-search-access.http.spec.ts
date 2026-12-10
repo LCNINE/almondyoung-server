@@ -220,7 +220,8 @@ describe('Core 주문·엑셀 검색 HTTP 권한 경계', () => {
       keywordType: 'phone',
     });
     expect(result.statusCode).toBe(200);
-    expect(result.json()).toMatchObject({ total: 0, keywordScope: 'exact' });
+    expect(result.json()).toMatchObject({ total: 0 });
+    expect(result.json()).not.toHaveProperty('keywordScope');
     expect(events).toEqual(['audit-write', 'audit-commit', 'search']);
     expect(audit.logUserActionRequired.mock.lastCall?.[4]).toEqual({ tenantId: '2', kind: 'phone' });
 
