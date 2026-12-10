@@ -20,7 +20,7 @@ import { PendingTransfers } from './pending-transfers';
 import { ShortageCell } from './shortage-cell';
 import { ShortageSplitAction } from './shortage-split-action';
 import { Can } from '@/components/auth/can';
-import { AllocationTierBadge } from '@/features/order/allocation-tier/allocation-tier-badge';
+import { tierBadgeText } from '@/features/order/allocation-tier/allocation-tier-copy';
 import {
   AllocationTierDialog,
   type AllocationTierDialogTarget,
@@ -65,6 +65,10 @@ function ToolbarSelect(props: {
 }
 
 const TH = cn(HEAD_CELL, 'first:border-l');
+function tierText(tier: ProgressItem['allocationTier']): string | null {
+  return tier ? tierBadgeText(tier) : null;
+}
+
 const TD = cn(BODY_CELL, 'text-center first:border-l');
 const TD_LEFT = cn(BODY_CELL, 'text-left first:border-l');
 
@@ -361,21 +365,21 @@ export function StageOrders(props: {
                       })}
                     </td>
                     <td className={TD_LEFT}>
-                      <span className="whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-xs">
-                        {r.settlement ? settlementLabel(r.settlement) : stateLabel(r.state)}
-                      </span>
-                      <AllocationTierBadge
-                        tier={r.allocationTier}
-                        className="ml-1.5 inline-block"
-                      />
-                      {badge && (
-                        <span
-                          className="ml-1.5 rounded bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-600"
-                          title={badge.title}
-                        >
-                          {badge.text}
+                      <div className="flex flex-col gap-[3px] break-keep text-[12px]">
+                        <span>
+                          {r.settlement ? settlementLabel(r.settlement) : stateLabel(r.state)}
                         </span>
-                      )}
+                        {tierText(r.allocationTier) && (
+                          <span className="font-bold text-[#222]">
+                            {tierText(r.allocationTier)}
+                          </span>
+                        )}
+                        {badge && (
+                          <span className="font-bold text-red-600" title={badge.title}>
+                            {badge.text}
+                          </span>
+                        )}
+                      </div>
                       {r.settlement && (
                         <div className="mt-1 text-xs text-muted-foreground">
                           {settlementTiming(r.settlement, props.now.getTime())}

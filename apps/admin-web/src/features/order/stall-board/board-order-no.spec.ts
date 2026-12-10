@@ -107,3 +107,16 @@ describe('boardOrderNo 표시 번호 필드가 없는 옛 응답', () => {
     ).toBe('order_01J8');
   });
 });
+
+describe('boardOrderNo 표시 번호 없는 주문', () => {
+  it('내부 id 대신 번호없음 뒤 여섯 자리로 보인다', () => {
+    expect(
+      boardOrderNo({
+        orderNo: 'order_01KSZVNK1820CGQC81787W658V',
+        displayOrderNo: null,
+        channelOrderId: 'order_01KSZVNK1820CGQC81787W658V',
+        orderedAt: '2026-06-01T00:00:00.000Z',
+      })
+    ).toBe('번호없음-7W658V');
+  });
+});

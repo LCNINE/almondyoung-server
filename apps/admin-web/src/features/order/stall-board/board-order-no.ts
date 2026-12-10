@@ -1,4 +1,5 @@
 import { formatCustomerOrderNo } from '@/features/order/history/utils/customer-order-no';
+import { readableOrderNo } from '@/lib/utils/order-no';
 
 export type BoardOrderNoSource = {
   orderNo?: string;
@@ -13,10 +14,8 @@ export function boardOrderNo(order: BoardOrderNoSource): string {
       ? inferDisplayOrderNo(order)
       : order.displayOrderNo;
 
-  return formatCustomerOrderNo(
-    displayOrderNo,
-    order.orderedAt,
-    order.channelOrderId
+  return readableOrderNo(
+    formatCustomerOrderNo(displayOrderNo, order.orderedAt, order.channelOrderId)
   );
 }
 

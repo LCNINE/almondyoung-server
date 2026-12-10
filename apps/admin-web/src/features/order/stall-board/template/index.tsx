@@ -207,6 +207,8 @@ export default function StallBoardTemplate() {
               collect.links.map((link) => (
                 <CanOpen key={link.href} screen={link.href}>
                   <Link
+                    target="_blank"
+                    rel="noopener noreferrer"
                     href={link.href}
                     className="rounded-md border px-3 py-2 hover:border-slate-400"
                   >

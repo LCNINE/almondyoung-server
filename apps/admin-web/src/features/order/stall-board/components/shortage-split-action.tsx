@@ -69,6 +69,8 @@ export function ShortageSplitAction(props: {
         }
       >
         <Link
+          target="_blank"
+          rel="noopener noreferrer"
           className={LIST_LINK}
           href={fulfillmentDetailHref(fulfillmentOrderId, shortage.shipmentId)}
           onClick={stop}
@@ -87,7 +89,13 @@ export function ShortageSplitAction(props: {
           <span className="text-xs text-muted-foreground">입고 대기</span>
         }
       >
-        <Link className={LIST_LINK} href="/inventory/inbound" onClick={stop}>
+        <Link
+          target="_blank"
+          rel="noopener noreferrer"
+          className={LIST_LINK}
+          href="/inventory/inbound"
+          onClick={stop}
+        >
           {SHORTAGE_WAITING_LABEL}
         </Link>
       </CanOpen>

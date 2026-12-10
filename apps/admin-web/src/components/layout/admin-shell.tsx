@@ -10,6 +10,7 @@ import { AppSidebar } from './app-sidebar';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { cn } from '@/lib/utils/ui';
 import { type MenuItem, getActiveMenuAndItem } from '@/lib/utils/menu';
+import { sidebarOpenOnEntry } from './sidebar-open-on-entry';
 
 interface AdminShellProps {
   banner?: React.ReactNode;
@@ -50,7 +51,13 @@ export function AdminShell({ children, banner }: AdminShellProps) {
   // 다른 경로의 레이아웃은 그대로 둔다.
   const isArchive = pathname.startsWith('/archive');
 
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    sidebarOpenOnEntry(pathname)
+  );
+
+  useEffect(() => {
+    setSidebarOpen(sidebarOpenOnEntry(pathname));
+  }, [pathname]);
 
   const handleActive = useCallback(
     (menuId: string, itemId: string | undefined) => {
