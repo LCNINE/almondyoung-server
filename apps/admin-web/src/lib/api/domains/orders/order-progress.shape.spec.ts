@@ -1,5 +1,11 @@
 import {
+  BOARD_GROUPS,
   BOARD_STAGES,
+  defaultStageOf,
+  groupOfStage,
+  groupStages,
+  groupTotals,
+  type BoardStageKey,
   arrivalLabel,
   canSplitShortage,
   SHORTAGE_WAITING_LABEL,
@@ -331,5 +337,98 @@ describe('자동 멈춤 표시 (#1016 12번)', () => {
       expect(SPLIT_QTY_ERROR).toBe('분할 수량은 1 이상, 라인 수량 이하여야 하고 상자에 수량이 남아야 합니다');
       expect(STALL_BOARD_RESERVE_HREF).toBe('/order/stall-board?stage=reserve');
     });
+  });
+});
+
+describe('정체 보드 묶음', () => {
+  const cell = (key: BoardStageKey, open: number | null, stuck = 0, hiddenReason?: string | null) => ({
+    key,
+    open,
+    stuck,
+    hiddenReason,
+  });
+
+  it('묶음 순서와 이름·색', () => {
+    expect(BOARD_GROUPS.map((g) => [g.key, g.name, g.color])).toEqual([
+      ['order', '주문 정리', '#4b6cbf'],
+      ['stock', '재고 기다림', '#ef4c5c'],
+      ['ship', '출고 중', '#337ab7'],
+      ['cs', 'CS', '#00325d'],
+    ]);
+  });
+
+  it('groupOfStage: 모든 단계가 한 묶음에 들어가고 분류 안 됨은 주문 정리', () => {
+    const expected: Record<BoardStageKey, string> = {
+      collect: 'order',
+      accept: 'order',
+      fo: 'order',
+      unclassified: 'order',
+      reserve: 'stock',
+      plan: 'ship',
+      waybill: 'ship',
+      pick: 'ship',
+      dispatch: 'ship',
+      track: 'ship',
+      cancel_request: 'cs',
+      cancel: 'cs',
+      return_exchange: 'cs',
+    };
+
+    for (const s of BOARD_STAGES) {
+      expect(groupOfStage(s.key)).toBe(expected[s.key]);
+    }
+  });
+
+  it('groupStages: 분류 안 됨은 열린 건이 있을 때만 주문 정리 끝에 붙는다', () => {
+    expect(groupStages('order', [cell('unclassified', 2)])).toEqual(['collect', 'accept', 'fo', 'unclassified']);
+    expect(groupStages('order', [cell('unclassified', 0)])).toEqual(['collect', 'accept', 'fo']);
+    expect(groupStages('order', [cell('unclassified', null)])).toEqual(['collect', 'accept', 'fo']);
+    expect(groupStages('order', [])).toEqual(['collect', 'accept', 'fo']);
+    expect(groupStages('ship', [cell('unclassified', 5)])).toEqual(['plan', 'waybill', 'pick', 'dispatch', 'track']);
+  });
+
+  it('groupTotals: 묶음 안 칸만 합하고 stuck 도 합한다', () => {
+    const cells = [cell('plan', 3, 1), cell('waybill', 4, 2), cell('fo', 100, 50)];
+
+    expect(groupTotals('ship', cells)).toEqual({ open: 7, stuck: 3 });
+  });
+
+  it('groupTotals: 가려진 칸은 뺀다', () => {
+    const cells = [cell('collect', null, 0, 'forbidden'), cell('accept', 5, 1), cell('fo', 2, 0)];
+
+    expect(groupTotals('order', cells)).toEqual({ open: 7, stuck: 1 });
+  });
+
+  it('groupTotals: 남은 칸 중 null 이 있으면 open 은 null', () => {
+    const cells = [cell('plan', 3, 1), cell('waybill', null, 0)];
+
+    expect(groupTotals('ship', cells)).toEqual({ open: null, stuck: 1 });
+  });
+
+  it('groupTotals: 남은 칸이 없으면 open 은 null', () => {
+    expect(groupTotals('stock', [])).toEqual({ open: null, stuck: 0 });
+    expect(groupTotals('stock', [cell('reserve', 1, 0, 'forbidden')])).toEqual({ open: null, stuck: 0 });
+  });
+
+  it('groupTotals: 분류 안 됨은 열린 건이 있을 때만 주문 정리 합에 든다', () => {
+    expect(groupTotals('order', [cell('accept', 1), cell('unclassified', 4, 1)])).toEqual({ open: 5, stuck: 1 });
+    expect(groupTotals('order', [cell('accept', 1), cell('unclassified', 0)])).toEqual({ open: 1, stuck: 0 });
+  });
+
+  it('defaultStageOf: 갇힌 건이 있는 첫 단계', () => {
+    const cells = [cell('plan', 5, 0), cell('waybill', 1, 1), cell('pick', 1, 2)];
+
+    expect(defaultStageOf('ship', cells)).toBe('waybill');
+  });
+
+  it('defaultStageOf: 갇힘이 없으면 열린 건이 있는 첫 단계', () => {
+    const cells = [cell('plan', 0, 0), cell('waybill', 0, 0), cell('pick', 3, 0), cell('dispatch', 9, 0)];
+
+    expect(defaultStageOf('ship', cells)).toBe('pick');
+  });
+
+  it('defaultStageOf: 다 0 이거나 모르면 첫 단계', () => {
+    expect(defaultStageOf('ship', [cell('plan', 0, 0), cell('track', 0, 0)])).toBe('plan');
+    expect(defaultStageOf('cs', [cell('cancel', null, 0)])).toBe('cancel_request');
   });
 });

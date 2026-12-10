@@ -49,6 +49,67 @@ export const BOARD_STAGES: { key: BoardStageKey; no: string; name: string }[] =
     { key: 'unclassified', no: '', name: '분류 안 됨' },
   ];
 
+export type BoardGroupKey = 'order' | 'stock' | 'ship' | 'cs';
+
+export const BOARD_GROUPS: {
+  key: BoardGroupKey;
+  name: string;
+  color: string;
+  stages: BoardStageKey[];
+}[] = [
+  { key: 'order', name: '주문 정리', color: '#4b6cbf', stages: ['collect', 'accept', 'fo'] },
+  { key: 'stock', name: '재고 기다림', color: '#ef4c5c', stages: ['reserve'] },
+  { key: 'ship', name: '출고 중', color: '#337ab7', stages: ['plan', 'waybill', 'pick', 'dispatch', 'track'] },
+  { key: 'cs', name: 'CS', color: '#00325d', stages: ['cancel_request', 'cancel', 'return_exchange'] },
+];
+
+export interface BoardGroupCell {
+  key: BoardStageKey;
+  open: number | null;
+  stuck: number;
+  hiddenReason?: string | null;
+}
+
+export function groupOfStage(stage: BoardStageKey): BoardGroupKey {
+  const hit = BOARD_GROUPS.find((g) => g.stages.includes(stage));
+  return hit ? hit.key : 'order';
+}
+
+export function groupStages(
+  group: BoardGroupKey,
+  cells: { key: BoardStageKey; open: number | null }[],
+): BoardStageKey[] {
+  const stages = BOARD_GROUPS.find((g) => g.key === group)?.stages ?? [];
+  const unclassified = cells.find((c) => c.key === 'unclassified');
+  const showUnclassified = group === 'order' && (unclassified?.open ?? 0) > 0;
+
+  return showUnclassified ? [...stages, 'unclassified'] : [...stages];
+}
+
+export function groupTotals(
+  group: BoardGroupKey,
+  cells: BoardGroupCell[],
+): { open: number | null; stuck: number } {
+  const keys = groupStages(group, cells);
+  const visible = cells.filter((c) => keys.includes(c.key) && !c.hiddenReason);
+  const stuck = visible.reduce((sum, c) => sum + c.stuck, 0);
+
+  if (visible.length === 0 || visible.some((c) => c.open === null)) {
+    return { open: null, stuck };
+  }
+
+  return { open: visible.reduce((sum, c) => sum + (c.open ?? 0), 0), stuck };
+}
+
+export function defaultStageOf(group: BoardGroupKey, cells: BoardGroupCell[]): BoardStageKey {
+  const keys = groupStages(group, cells);
+  const byKey = (k: BoardStageKey) => cells.find((c) => c.key === k && !c.hiddenReason);
+  const stuckHit = keys.find((k) => (byKey(k)?.stuck ?? 0) > 0);
+  const openHit = keys.find((k) => (byKey(k)?.open ?? 0) > 0);
+
+  return stuckHit ?? openHit ?? keys[0];
+}
+
 export interface StageSummary {
   stage: string;
   open: number;
