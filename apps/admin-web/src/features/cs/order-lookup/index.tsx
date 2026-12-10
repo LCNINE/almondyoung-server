@@ -62,6 +62,7 @@ import {
   SENTINEL_KEY,
 } from '@/lib/navigation-guard';
 import { LinkedCsCasePanel } from './linked-cs-case-panel';
+import { OrderWorkRecords } from './order-work-records';
 import { ReadOnlyContactLog } from './read-only-contact-log';
 import { CancelPreview } from './cancel-preview';
 import { useCsSearchState } from './search-state';
@@ -768,6 +769,11 @@ function CsContactSection({
           timeline={order.businessTimeline}
         />
       </Can>
+      {management && (
+        <Can anyOf={['order.order.read']}>
+          <OrderWorkRecords orderId={order.id} />
+        </Can>
+      )}
       {management && (
         <p className="mt-3 text-xs text-gray-500">
           연락 기록과 주문 메모는 CS 사례의 처리 상태와 별개입니다.

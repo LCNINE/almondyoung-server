@@ -150,6 +150,7 @@ async function capture(browser, width) {
   let forbiddenWrites = 0;
   const forbiddenWritePaths = [];
   const readOnlySearches = [];
+  const readOnlyWorkViews = [];
 
   try {
     page.on('pageerror', (error) =>
@@ -200,7 +201,10 @@ async function capture(browser, width) {
       const readOnlySearch =
         request.method() === 'POST' &&
         url.pathname === '/api/proxy/api/sales-orders/search';
-      if (request.method() !== 'GET' && !readOnlySearch) {
+      const readOnlyWorkView =
+        request.method() === 'POST' &&
+        url.pathname === '/api/proxy/api/sales-orders/work-view';
+      if (request.method() !== 'GET' && !readOnlySearch && !readOnlyWorkView) {
         forbiddenWrites += 1;
         forbiddenWritePaths.push(
           `${request.method()} ${url.pathname.slice(0, 160)}`
@@ -259,6 +263,30 @@ async function capture(browser, width) {
             totalPages: 1,
           });
         }
+        case '/api/proxy/api/sales-orders/work-view': {
+          const body = request.postDataJSON();
+          if (JSON.stringify(body.salesOrderIds) !== '["so-mock-1"]') {
+            unexpected.push('invalid read-only work view');
+          }
+          readOnlyWorkViews.push('so-mock-1');
+          return json({
+            orders: [
+              {
+                salesOrderId: 'so-mock-1',
+                csRecords: [
+                  {
+                    key: 'HIDDEN_WORK_KEY',
+                    type: 'consult',
+                    done: true,
+                    at: '2026-12-09T01:00:00.000Z',
+                    actorId: 'HIDDEN_ACTOR_ID',
+                    note: 'HIDDEN_WORK_NOTE',
+                  },
+                ],
+              },
+            ],
+          });
+        }
         case '/api/proxy/api/sales-orders/stats':
           return json({
             todayCount: 0,
@@ -305,6 +333,9 @@ async function capture(browser, width) {
 
     const jump = page.getByRole('button', { name: '선택 상품으로 이동' });
     await jump.waitFor({ timeout: 60_000 });
+    await page
+      .getByRole('list', { name: '주문 처리 기록 목록' })
+      .waitFor({ timeout: 30_000 });
     await jump.focus();
     await page.keyboard.press('Enter');
     const focusedRow = await page.evaluate(
@@ -357,6 +388,12 @@ async function capture(browser, width) {
         overflowElements,
         searchWidth: search?.getBoundingClientRect().width ?? null,
         selectedRowPresent: row !== null,
+        workRecordVisible:
+          text.includes('주문 처리 기록') && text.includes('01.일반상담'),
+        workInternalsHidden:
+          !text.includes('HIDDEN_WORK_KEY') &&
+          !text.includes('HIDDEN_ACTOR_ID') &&
+          !text.includes('HIDDEN_WORK_NOTE'),
         addressHidden: !text.includes(sentinel),
         formatWarning: text.includes('배송지 형식 확인 필요'),
         recentVisible:
@@ -384,6 +421,7 @@ async function capture(browser, width) {
       forbiddenWrites,
       forbiddenWritePaths,
       readOnlySearches,
+      readOnlyWorkViews,
     };
     fs.writeFileSync(
       path.join(output, `cs-${width}.json`),
@@ -402,6 +440,8 @@ async function capture(browser, width) {
       metrics.overflow ||
       metrics.searchWidth === null ||
       !metrics.selectedRowPresent ||
+      !metrics.workRecordVisible ||
+      !metrics.workInternalsHidden ||
       !metrics.addressHidden ||
       !metrics.formatWarning ||
       metrics.recentVisible !== granted ||
@@ -411,6 +451,7 @@ async function capture(browser, width) {
       blockingConsoleErrors.length > 0 ||
       forbiddenWrites > 0 ||
       readOnlySearches.join(',') !== 'all,trackingNo' ||
+      readOnlyWorkViews.join(',') !== 'so-mock-1' ||
       page.url().includes('SIMPLE-TRACK-1')
     ) {
       throw new Error(`synthetic CS visual check failed at ${width}px`);
