@@ -59,11 +59,14 @@ export function GroupBand(props: {
                   outlineOffset: '2px',
                 }),
               }}
-              className="flex min-w-0 flex-col items-center gap-2 rounded-lg px-4 py-4 text-white"
+              className="flex min-w-0 flex-col items-center gap-2 rounded-lg px-4 py-4 text-white focus-visible:ring-4 focus-visible:ring-[#1c84c6] focus-visible:ring-offset-8"
             >
               <span className="text-base font-bold">{g.name}</span>
               <span className="h-px w-full bg-white/30" />
-              <span className="text-4xl font-bold leading-tight tabular-nums">
+              <span
+                data-testid={`total-${g.key}`}
+                className="text-4xl font-bold leading-tight tabular-nums"
+              >
                 {totals.open === null ? '—' : fmt(totals.open)}
               </span>
               <span className="text-sm tabular-nums">
@@ -84,7 +87,11 @@ export function GroupBand(props: {
             const note = props.notes?.[key];
             const label = [
               stageName(key),
-              hidden ? null : fmt(cell?.open ?? 0),
+              hidden
+                ? null
+                : cell && cell.open === null
+                  ? '—'
+                  : fmt(cell?.open ?? 0),
               note,
             ]
               .filter(Boolean)

@@ -35,8 +35,13 @@ describe('묶음 카드', () => {
       />
     );
 
+    const total = (key: string) =>
+      screen.getByTestId(`total-${key}`).textContent;
+    expect(total('order')).toBe('6');
+    expect(total('stock')).toBe('4');
+    expect(total('ship')).toBe('5');
+    expect(total('cs')).toBe('0');
     const order = screen.getByRole('button', { name: /^주문 정리/ });
-    expect(order.textContent).toContain('6');
     expect(order.textContent).toContain('갇힘 1');
     expect(
       screen.getByRole('button', { name: /^재고 기다림/ }).textContent
@@ -124,5 +129,18 @@ describe('묶음 카드', () => {
       screen.getByRole('button', { name: /^주문 정리/ }).textContent
     ).toContain('—');
     expect(screen.getByRole('button', { name: '수집' })).toBeTruthy();
+  });
+
+  it('모르는 건수는 카드와 단계 버튼 모두 대시다', () => {
+    render(
+      <GroupBand
+        cells={[cell('accept', null), cell('fo', null)]}
+        selectedStage="accept"
+        onSelectStage={() => {}}
+      />
+    );
+
+    expect(screen.getByTestId('total-order').textContent).toBe('—');
+    expect(screen.getByRole('button', { name: '접수 —' })).toBeTruthy();
   });
 });

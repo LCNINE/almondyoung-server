@@ -265,6 +265,7 @@ describe('묶음 카드의 덧붙인 줄', () => {
         />
       );
     };
+
     render(<Harness />);
 
     fireEvent.click(screen.getByRole('button', { name: /^CS/ }));
