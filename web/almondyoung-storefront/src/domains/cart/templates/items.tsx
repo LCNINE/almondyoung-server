@@ -79,8 +79,12 @@ export default function Items({
   }
 
   const rows = groupAddonLines(items ?? []).flatMap(({ line, addons }) => [
-    { item: line, isAddon: false },
-    ...addons.map((addon) => ({ item: addon, isAddon: true })),
+    { item: line, isAddon: false, joinNext: addons.length > 0 },
+    ...addons.map((addon, index) => ({
+      item: addon,
+      isAddon: true,
+      joinNext: index < addons.length - 1,
+    })),
   ])
 
   return (
@@ -109,10 +113,7 @@ export default function Items({
         {rows.map(({ item, isAddon }) => (
           <div
             key={item.id}
-            className={cn(
-              "flex items-start gap-2",
-              isAddon && "bg-muted/40 pl-6"
-            )}
+            className={cn("flex items-start gap-2", isAddon && "pl-6")}
           >
             <div className="pt-5">
               <Checkbox
@@ -166,13 +167,14 @@ export default function Items({
           </TableHeader>
 
           <TableBody>
-            {rows.map(({ item, isAddon }) => (
+            {rows.map(({ item, isAddon, joinNext }) => (
               <Item
                 key={item.id}
                 cartId={cartId}
                 item={item}
                 cartItems={items}
                 isAddon={isAddon}
+                joinNext={joinNext}
                 selected={selectedIds.has(item.id)}
                 onSelectChange={(checked) => onSelectItem(item.id, checked)}
                 selectDisabled={isPending}

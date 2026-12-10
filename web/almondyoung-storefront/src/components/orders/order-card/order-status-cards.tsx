@@ -6,6 +6,7 @@ import { CustomButton } from "@/components/shared/custom-buttons"
 import LocalizedClientLink from "@/components/shared/localized-client-link"
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
 import { cn } from "@/lib/utils"
+import { CornerDownRight } from "lucide-react"
 import { DesignLineThumbnail } from "@/domains/almond-template/components/design-line-thumbnail"
 import OrderItemCartButton from "./order-item-cart-button"
 import {
@@ -39,7 +40,10 @@ function thumbnail(item: OrderSummaryItem) {
   return (
     <ItemLink href={item.href} className="shrink-0">
       <img
-        className="h-20 w-20 rounded-md border border-gray-200 object-cover"
+        className={cn(
+          "rounded-md border border-gray-200 object-cover",
+          item.isAddon ? "h-11 w-11" : "h-20 w-20"
+        )}
         src={getThumbnailUrl(item.thumbnail)}
         alt={item.title}
       />
@@ -115,15 +119,21 @@ function StatusCard({
           </h3>
           {statusMenu}
         </div>
-        <div className="divide-y divide-gray-100">
+        <div>
           {items.map((item) => (
             <div
               key={item.id}
               className={cn(
-                "flex items-center gap-3.5 py-4 first:pt-0 last:pb-0",
-                item.isAddon && "bg-muted/40 pl-6"
+                "flex items-center gap-3.5 border-t border-gray-100 py-4 first:border-t-0 first:pt-0 last:pb-0",
+                item.isAddon && "gap-2.5 border-t-0 pt-0 pl-6"
               )}
             >
+              {item.isAddon && (
+                <CornerDownRight
+                  className="h-4 w-4 shrink-0 text-gray-400"
+                  aria-hidden
+                />
+              )}
               {showDesigns && item.almondDesignId ? (
                 // 시안 썸네일은 버튼이라 상품 링크 밖에 둔다
                 <DesignLineThumbnail
