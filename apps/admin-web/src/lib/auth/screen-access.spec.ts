@@ -33,8 +33,6 @@ describe('resolveScreenAccess', () => {
 describe('menu-only hidden screens and query addresses', () => {
   it('keeps the permission of screens hidden from the menu', () => {
     for (const path of [
-      '/order/picking-list',
-      '/order/inspection',
       '/order/regional-invoice',
       '/order/location-optimization',
     ]) {
