@@ -12,7 +12,7 @@ import {
   setPreparationParams,
 } from './preparation-condition';
 
-// 주문내역 검색 조건과 쪽을 주소에 남긴다 — 새로고침·뒤로가기·링크 공유에 같은 목록이 나오게.
+// 주문내역 조건과 쪽은 주소로 공유한다. 개인 검색어는 화면 메모리에만 둔다.
 
 const QUICK_DATE_DAYS: Record<
   Exclude<QuickDateOption, 'custom'>,
@@ -131,7 +131,13 @@ export function historyStateFromParams(
     ({ dateFrom, dateTo } = quickDateRange(quick, today));
   }
 
-  const keyword = params.get('q')?.trim() || undefined;
+  const keywordType =
+    oneOf(KEYWORD_TYPES, params.get('kt')) ?? base.keywordType;
+  // 예전 주소의 개인 검색어는 화면에 다시 싣지 않는다. 주문번호만 공유 링크로 허용한다.
+  const keyword =
+    keywordType === '주문번호'
+      ? params.get('q')?.trim() || undefined
+      : undefined;
   const page = Number(params.get('page'));
 
   return {
@@ -153,7 +159,7 @@ export function historyStateFromParams(
       quickDate,
       dateFrom,
       dateTo,
-      keywordType: oneOf(KEYWORD_TYPES, params.get('kt')) ?? base.keywordType,
+      keywordType,
       keyword,
       sort: params.get('sort') === 'oldest' ? 'oldest' : 'newest',
     },
@@ -189,8 +195,11 @@ export function historyParams(
     setPreparationParams(params, filter.preparation);
   }
 
-  if (filter.keyword) {
+  if (filter.keywordType !== '통합검색') {
     params.set('kt', filter.keywordType);
+  }
+
+  if (filter.keywordType === '주문번호' && filter.keyword) {
     params.set('q', filter.keyword);
   }
   if (filter.sort === 'oldest') params.set('sort', 'oldest');
