@@ -111,6 +111,7 @@ export type PurchaseConstraintReadModel = {
 };
 
 export type { QuantityDiscountTier, QuantityDiscountOverride } from './schema/catalog.schema';
+export type { ProductAddon } from './schema/catalog.schema';
 export type ProductQuantityDiscount = InferSelectModel<typeof productQuantityDiscounts>;
 export type NewProductQuantityDiscount = InferInsertModel<typeof productQuantityDiscounts>;
 

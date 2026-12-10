@@ -1372,6 +1372,8 @@ export class ProductVersionsService {
         'hideMembershipPriceForNonMembers',
         'isVisibleToMembersOnly',
         'isOverseas',
+        'addons',
+        'isAddonOnly',
         'productInfo',
         'isMembershipOnly',
         'productType',
