@@ -172,7 +172,7 @@ export function EditorHeader({ editor }: { editor: AlmondEditor }) {
       )}
       <div className={`flex items-stretch ${customer ? "" : "ml-auto"}`}>
         {customer && !signedIn && (
-          <span className="hidden items-center px-3 text-xs text-slate-500 lg:flex">
+          <span className="hidden items-center whitespace-nowrap px-3 text-xs text-slate-500 2xl:flex">
             {t("auth.hint")}
           </span>
         )}
