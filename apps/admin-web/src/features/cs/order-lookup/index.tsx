@@ -177,6 +177,32 @@ const ORDER_DATE_FORMAT = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
   dateStyle: 'medium',
 });
+const ORDER_DATE_TIME_FORMAT = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
+
+function formatOrderDateTime(value?: string | null): string {
+  if (!value) return '-';
+
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? '-'
+    : ORDER_DATE_TIME_FORMAT.format(date);
+}
+
+function focusAndScrollTo(target: HTMLElement | null): void {
+  if (!target) return;
+
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({
+    block: 'start',
+    behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      ? 'instant'
+      : 'smooth',
+  });
+}
 
 export function CsOrderSearch({
   management = false,
@@ -1189,11 +1215,7 @@ export default function CsOrderLookup({
                     results ??
                     document.getElementById('cs-order-search');
 
-                  target?.focus({ preventScroll: true });
-                  target?.scrollIntoView({
-                    block: 'start',
-                    behavior: 'smooth',
-                  });
+                  focusAndScrollTo(target);
                 }}
               >
                 검색 결과로 이동
@@ -1206,11 +1228,7 @@ export default function CsOrderLookup({
                 onClick={() => {
                   const contact = document.getElementById('cs-contact');
 
-                  contact?.focus({ preventScroll: true });
-                  contact?.scrollIntoView({
-                    block: 'start',
-                    behavior: 'smooth',
-                  });
+                  focusAndScrollTo(contact);
                 }}
               >
                 상담 기록으로 이동
@@ -1257,11 +1275,7 @@ export default function CsOrderLookup({
             )}
             <Field
               label="주문일시"
-              value={
-                order.orderDate
-                  ? new Date(order.orderDate).toLocaleString('ko-KR')
-                  : '-'
-              }
+              value={formatOrderDateTime(order.orderDate)}
             />
             <Field label="주문금액" value={formatWon(order.totalAmount)} />
             <Field label="배송비" value={formatWon(order.shippingFee)} />

@@ -106,6 +106,7 @@ function showManagementWithSelectedOrder() {
     channelOrderId: 'order_123',
     salesChannel: 'medusa',
     status: 'confirmed',
+    orderDate: '2026-11-27T03:00:00.000Z',
     shippingAddress: {},
     lines: [],
     fulfillmentOrder: null,
@@ -823,6 +824,57 @@ it('선택 주문에서 검색 결과로 돌아갈 때 선택 행에 초점을 �
   } finally {
     HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
   }
+});
+
+it('감속 모션 설정에서는 결과와 상담 기록으로 즉시 이동한다', async () => {
+  const originalMatchMedia = Object.getOwnPropertyDescriptor(
+    window,
+    'matchMedia'
+  );
+  const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+  const scrollIntoView = jest.fn();
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: jest.fn(() => ({ matches: true })),
+  });
+  HTMLElement.prototype.scrollIntoView = scrollIntoView;
+
+  try {
+    showManagementWithSelectedOrder();
+
+    fireEvent.change(screen.getByRole('textbox', { name: '검색어' }), {
+      target: { value: '1001' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+    const selected = await screen.findByRole('link', { current: true });
+
+    fireEvent.click(screen.getByRole('button', { name: '검색 결과로 이동' }));
+    expect(document.activeElement).toBe(selected);
+
+    const contact = screen.getByRole('region', { name: '상담 기록' });
+    fireEvent.click(screen.getByRole('button', { name: '상담 기록으로 이동' }));
+    expect(document.activeElement).toBe(contact);
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(scrollIntoView).toHaveBeenLastCalledWith({
+      block: 'start',
+      behavior: 'instant',
+    });
+  } finally {
+    if (originalMatchMedia) {
+      Object.defineProperty(window, 'matchMedia', originalMatchMedia);
+    } else {
+      Reflect.deleteProperty(window, 'matchMedia');
+    }
+    HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+  }
+});
+
+it('선택 주문의 주문일시는 서울 시간으로 표시한다', async () => {
+  showManagementWithSelectedOrder();
+
+  const orderDate = (await screen.findByText('주문일시')).parentElement;
+  expect(orderDate?.textContent).toContain('2026. 11. 27.');
+  expect(orderDate?.textContent).toContain('오후 12:00');
 });
 
 it('검색 결과가 아직 없으면 검색 영역에 초점을 돌린다', async () => {
