@@ -36,6 +36,7 @@ import {
   CUSTOM_ORDER_NOTICE_PAGE_ID,
   CustomOrderNotice,
   cartHasCustomerPrintFile,
+  cartProductionDays,
   isCustomOrderPaymentBlocked,
 } from "@/domains/almond-template/components/custom-order-notice"
 import { ensureCustomOrderAgreement } from "@/domains/almond-template/custom-order-agreement"
@@ -445,6 +446,7 @@ export default function CheckoutTemplate({
                   )}
                   withAgreement
                   withCustomerFile={cartHasCustomerPrintFile(cartItems)}
+                  productionDays={cartProductionDays(cartItems)}
                   agreed={customOrderAgreed}
                   onAgreeChange={setCustomOrderAgreed}
                 />

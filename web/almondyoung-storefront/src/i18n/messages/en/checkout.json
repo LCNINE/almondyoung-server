@@ -410,6 +410,7 @@
     "step2Body": "No cancellation or change-of-mind returns from here",
     "step3Title": "Report defects within 5 days",
     "step3Body": "Send photos to customer service · reprinted once confirmed",
+    "production": "Made in {min}-{max} business days, then shipped; delivery takes 1-2 days",
     "otherItems": "Other items in the same order can still be canceled separately",
     "agree": "I have read the above and agree that print items cannot be canceled or returned for a change of mind after payment",
     "fileStepTitle": "Orders with your file are printed as is",

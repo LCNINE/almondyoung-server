@@ -456,7 +456,7 @@ export default function ProductActions({
     templateVariant &&
     almondDesignId &&
     /^[0-9a-f-]{36}$/.test(almondDesignId)
-      ? { almond_design_id: almondDesignId }
+      ? { almond_design_id: almondDesignId, print_kind: printKind }
       : undefined
   // 고객 파일은 고른 크기에 맞춰 만든 것이라 크기가 바뀌면 떼어 낸다
   const printSizeKey = printSize?.join("x")
@@ -471,7 +471,11 @@ export default function ProductActions({
     !almondDesignShown
   const printFileMetadata =
     canOrderWithFile && printFile
-      ? { print_file_id: printFile.id, print_file_name: printFile.name }
+      ? {
+          print_file_id: printFile.id,
+          print_file_name: printFile.name,
+          print_kind: printKind,
+        }
       : undefined
   const lineMetadata = almondDesignMetadata ?? printFileMetadata
   // 템플릿으로 게시한 주문제작 상품은 시안이나 고객 파일이 있어야 인쇄할 것이 생긴다. 완성품은 그대로 산다

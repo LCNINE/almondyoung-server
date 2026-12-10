@@ -5,6 +5,7 @@ import { useMemo, useState } from "react"
 import { useTranslations } from "next-intl"
 
 import { useShippingGroups } from "@/contexts/shipping-groups-context"
+import { productionDaysOf } from "@/domains/almond-template/lib/catalog"
 import { formatPrice } from "@/lib/utils/price-utils"
 import {
   describeShippingFee,
@@ -13,9 +14,14 @@ import {
 
 export function ProductInfoAccordion({
   productMetadata,
+  isPrintProduct = false,
+  printKind,
 }: {
   productMetadata?: Record<string, unknown> | null
+  isPrintProduct?: boolean
+  printKind?: string | null
 }) {
+  const productionDays = isPrintProduct ? productionDaysOf(printKind) : undefined
   const t = useTranslations("productDetail.accordion")
   const shippingGroups = useShippingGroups()
   const shippingFeeLabel = useMemo(() => {
@@ -125,7 +131,16 @@ export function ProductInfoAccordion({
                       : t("shippingCarrier")}
                   </li>
                 </ul>
-                <p className="mt-4">{t("shippingNote1")}</p>
+                {productionDays ? (
+                  <p className="mt-4">
+                    {t("productionTime", {
+                      min: productionDays[0],
+                      max: productionDays[1],
+                    })}
+                  </p>
+                ) : (
+                  !isPrintProduct && <p className="mt-4">{t("shippingNote1")}</p>
+                )}
                 <p className="mt-4">{t("shippingNote2")}</p>
                 <p className="mt-4">{t("shippingNote3")}</p>
                 <p className="mt-4">{t("shippingNote4")}</p>

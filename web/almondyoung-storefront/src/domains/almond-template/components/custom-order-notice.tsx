@@ -11,6 +11,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { RemakeConditions } from "./remake-conditions"
+import { productionDaysOf } from "../lib/catalog"
 import { isMadeToOrder } from "../lib/customer-print-file"
 
 interface CustomOrderNoticeProps {
@@ -21,6 +22,7 @@ interface CustomOrderNoticeProps {
   onAgreeChange?: (agreed: boolean) => void
   // 내 파일로 주문한 인쇄 상품이 있으면 파일 문제로 생긴 불량은 재제작·환불되지 않는다는 것까지 동의받는다
   withCustomerFile?: boolean
+  productionDays?: [number, number]
 }
 
 interface MetadataCarrier {
@@ -41,6 +43,32 @@ export function cartHasCustomerPrintFile(items: readonly MetadataCarrier[]) {
   return items.some((item) => !!item.metadata?.print_file_id)
 }
 
+// 주문제작 줄 전부의 종류를 알 때만 안내한다. 하나라도 모르면 지어내지 않는다
+export function cartProductionDays(
+  items: readonly MetadataCarrier[]
+): [number, number] | undefined {
+  const days = items
+    .filter(
+      (item) =>
+        isMadeToOrder(item.product_handle ?? "") &&
+        (!!item.metadata?.almond_design_id || !!item.metadata?.print_file_id)
+    )
+    .map((item) => {
+      const kind = item.metadata?.print_kind
+
+      return productionDaysOf(typeof kind === "string" ? kind : undefined)
+    })
+
+  if (days.length === 0) return undefined
+  const known = days.filter((range) => range !== undefined)
+  if (known.length !== days.length) return undefined
+
+  return [
+    Math.max(...known.map(([min]) => min)),
+    Math.max(...known.map(([, max]) => max)),
+  ]
+}
+
 export function isCustomOrderPaymentBlocked(
   items: readonly MetadataCarrier[],
   agreed: boolean
@@ -59,6 +87,7 @@ export function CustomOrderNotice({
   agreed = false,
   onAgreeChange,
   withCustomerFile = false,
+  productionDays,
 }: CustomOrderNoticeProps) {
   const t = useTranslations(
     withAgreement
@@ -113,6 +142,15 @@ export function CustomOrderNotice({
             )
           })}
         </ol>
+
+        {withAgreement && productionDays && (
+          <p className="mt-4 text-sm font-bold text-foreground">
+            {t("production", {
+              min: productionDays[0],
+              max: productionDays[1],
+            })}
+          </p>
+        )}
 
         {withAgreement && withCustomerFile && (
           <div className="mt-4 rounded-lg border border-border px-3 py-2.5">
