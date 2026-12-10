@@ -7,7 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import productDetail from "@/i18n/messages/ko/productDetail.json"
 import MobileActions from "./mobile-actions"
 
-vi.mock("next/navigation", () => ({ useParams: () => ({ countryCode: "kr" }) }))
+vi.mock("next/navigation", () => ({
+  useParams: () => ({ countryCode: "kr" }),
+  usePathname: () => "/kr/products/p1",
+}))
 vi.mock("@/components/ui/drawer", () => ({
   Drawer: ({ open, children }: { open: boolean; children: ReactNode }) =>
     open ? <div data-testid="drawer">{children}</div> : null,
@@ -154,5 +157,123 @@ describe("mobile quantity discount entry", () => {
     )
     expect(container.textContent).not.toContain("7,000")
     expect(container.textContent).not.toContain("0%")
+  })
+})
+
+const plainVariant = {
+  id: "v1",
+  title: "기본",
+  calculated_price: {
+    calculated_amount: 10000,
+    original_amount: 10000,
+    currency_code: "krw",
+  },
+  metadata: {},
+}
+
+const addonChoices = [
+  {
+    variantId: "a1",
+    label: "보관 케이스",
+    soldOut: false,
+    variant: {
+      id: "a1",
+      calculated_price: {
+        calculated_amount: 3000,
+        original_amount: 3000,
+        currency_code: "krw",
+      },
+    },
+  },
+  {
+    variantId: "a2",
+    label: "리필 팁",
+    soldOut: true,
+    variant: {
+      id: "a2",
+      calculated_price: {
+        calculated_amount: 2000,
+        original_amount: 2000,
+        currency_code: "krw",
+      },
+    },
+  },
+]
+
+function renderSimple(
+  overrides: Partial<Parameters<typeof MobileActions>[0]> = {}
+) {
+  renderActions({
+    product: {
+      id: "p1",
+      metadata: {},
+      variants: [plainVariant],
+      options: [],
+    } as never,
+    isSimple: true,
+    selectedItems: [
+      {
+        variantId: "v1",
+        variant: plainVariant,
+        quantity: 1,
+        label: "기본",
+        price: {},
+      },
+    ] as never,
+    ...overrides,
+  })
+}
+
+function clickCart() {
+  const button = container.querySelector<HTMLButtonElement>(
+    '[data-testid="mobile-cart-button"]'
+  )
+  expect(button).not.toBeNull()
+  act(() => button!.click())
+}
+
+describe("mobile add-ons", () => {
+  it("adds a simple product directly when it has no add-ons", () => {
+    const handleAddToCart = vi.fn()
+    renderSimple({ handleAddToCart })
+    clickCart()
+
+    expect(handleAddToCart).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('[data-testid="drawer"]')).toBeNull()
+  })
+
+  it("opens the sheet for a simple product with add-ons instead of adding", () => {
+    const handleAddToCart = vi.fn()
+    renderSimple({ handleAddToCart, addonChoices: addonChoices as never })
+    clickCart()
+
+    expect(handleAddToCart).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-testid="drawer"]')).not.toBeNull()
+  })
+
+  it("shows the add-on area in the sheet with sold-out choices disabled", () => {
+    renderSimple({ addonChoices: addonChoices as never })
+    clickCart()
+
+    const drawer = container.querySelector('[data-testid="drawer"]')!
+    expect(drawer.textContent).toContain("선택 옵션")
+    expect(drawer.textContent).toContain("보관 케이스")
+    expect(drawer.textContent).toContain("3,000원")
+    expect(drawer.textContent).toContain("품절")
+
+    const boxes =
+      drawer.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')
+    expect(boxes).toHaveLength(2)
+    expect(boxes[0].disabled).toBe(false)
+    expect(boxes[1].disabled).toBe(true)
+  })
+
+  it("renders no add-on area when there are no choices", () => {
+    renderSimple({ purchaseHidden: true })
+    clickCart()
+
+    const drawer = container.querySelector('[data-testid="drawer"]')!
+    expect(drawer.querySelector('[role="checkbox"]')).toBeNull()
+    expect(drawer.textContent).not.toContain("선택 옵션")
   })
 })

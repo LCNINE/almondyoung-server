@@ -761,13 +761,15 @@ export default function ProductActions({
         if (result.error) {
           const offending = selectedItems[0]
           toast.error(
-            isInsufficientInventoryError(result.error)
-              ? stockError(
-                  offending?.variant,
-                  offending?.label ?? "",
-                  offending?.quantity ?? 1
-                )
-              : result.error
+            !isInsufficientInventoryError(result.error)
+              ? result.error
+              : selectedAddons.length > 0
+                ? t("stockShortToast")
+                : stockError(
+                    offending?.variant,
+                    offending?.label ?? "",
+                    offending?.quantity ?? 1
+                  )
           )
           return
         }
