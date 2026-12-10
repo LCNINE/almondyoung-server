@@ -15,6 +15,7 @@ import { AuditService } from '../../inventory/shared/services/audit.service';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
 import { CreateCsIntakeDto, CsIntakeCommandDto } from '../dto/cs-intake.dto';
 import { csCases, csIntakes } from '../schema/customer-service.schema';
+import { isCsOrderPairConflict } from './cs-order-link-conflict';
 
 type Intake = typeof csIntakes.$inferSelect;
 type Actor = { id: string; roles: readonly string[] };
@@ -343,18 +344,71 @@ export class CsIntakesService {
             ) {
               review = true;
             } else {
-              const [created] = await tx
-                .insert(wmsTables.businessLinks)
-                .values({
-                  sourceType: 'cs_case',
-                  sourceId: caseId,
-                  targetType: 'sales_order',
-                  targetId: input.salesOrderId,
-                  relationName: LINK_RELATION,
-                  metadata: {},
-                })
-                .returning({ id: wmsTables.businessLinks.id });
-              linkId = created.id;
+              try {
+                // savepoint가 23505 뒤 바깥 트랜잭션을 살려 결과/필수 감사를 기록하게 한다.
+                const created = await tx.transaction(async (savepoint) => {
+                  const [row] = await savepoint
+                    .insert(wmsTables.businessLinks)
+                    .values({
+                      sourceType: 'cs_case',
+                      sourceId: caseId,
+                      targetType: 'sales_order',
+                      targetId: input.salesOrderId,
+                      relationName: LINK_RELATION,
+                      metadata: {},
+                    })
+                    .returning({ id: wmsTables.businessLinks.id });
+
+                  return row;
+                });
+                linkId = created.id;
+              } catch (error) {
+                if (!isCsOrderPairConflict(error)) throw error;
+
+                // 충돌 winner가 커밋된 뒤 새 문장으로 읽어 권한/방향/관계 계약을 다시 판정한다.
+                const [winner] = await tx
+                  .select({
+                    id: wmsTables.businessLinks.id,
+                    sourceType: wmsTables.businessLinks.sourceType,
+                    sourceId: wmsTables.businessLinks.sourceId,
+                    sourceExternalRef: wmsTables.businessLinks.sourceExternalRef,
+                    targetType: wmsTables.businessLinks.targetType,
+                    targetId: wmsTables.businessLinks.targetId,
+                    targetExternalRef: wmsTables.businessLinks.targetExternalRef,
+                    relationName: wmsTables.businessLinks.relationName,
+                  })
+                  .from(wmsTables.businessLinks)
+                  .where(
+                    or(
+                      and(
+                        eq(wmsTables.businessLinks.sourceType, 'cs_case'),
+                        eq(wmsTables.businessLinks.sourceId, caseId),
+                        eq(wmsTables.businessLinks.targetType, 'sales_order'),
+                        eq(wmsTables.businessLinks.targetId, input.salesOrderId),
+                      ),
+                      and(
+                        eq(wmsTables.businessLinks.sourceType, 'sales_order'),
+                        eq(wmsTables.businessLinks.sourceId, input.salesOrderId),
+                        eq(wmsTables.businessLinks.targetType, 'cs_case'),
+                        eq(wmsTables.businessLinks.targetId, caseId),
+                      ),
+                    ),
+                  )
+                  .limit(1);
+                if (
+                  winner?.sourceType === 'cs_case' &&
+                  winner.sourceId === caseId &&
+                  winner.sourceExternalRef === null &&
+                  winner.targetType === 'sales_order' &&
+                  winner.targetId === input.salesOrderId &&
+                  winner.targetExternalRef === null &&
+                  winner.relationName === LINK_RELATION
+                ) {
+                  linkId = winner.id;
+                } else {
+                  review = true;
+                }
+              }
             }
           }
         }

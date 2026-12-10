@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { DbService, InjectDb, TxFor } from '@app/db';
 import { BadRequestError, NotFoundError } from '@app/shared';
 import { and, desc, eq, inArray, or, type InferInsertModel } from 'drizzle-orm';
@@ -16,6 +16,7 @@ import {
   type CsCaseEventType,
 } from '../schema/customer-service.schema';
 import { CreateCsCaseDto } from '../dto/create-cs-case.dto';
+import { isCsOrderPairConflict } from './cs-order-link-conflict';
 
 type CsTx = TxFor<MergedSchema>;
 type BusinessLinkInsert = InferInsertModel<typeof wmsTables.businessLinks>;
@@ -185,7 +186,7 @@ export class CsCasesService {
     return this.dbService.run(async (trx) => {
       // 전용 CS 접수 경로도 이 부모 행부터 잡는다. 두 링크 API가 같은 사례에서 삽입 순서를 공유한다.
       const [csCase] = await trx
-        .select({ id: csCases.id })
+        .select({ id: csCases.id, customerId: csCases.customerId })
         .from(csCases)
         .where(eq(csCases.id, id))
         .for('update')
@@ -208,6 +209,25 @@ export class CsCasesService {
         throw new BadRequestError('Business link must reference the requested CS Case as source or target');
       }
 
+      const csOrderPair =
+        (source.type === CS_CASE_REF_TYPE && target.type === 'sales_order') ||
+        (source.type === 'sales_order' && target.type === CS_CASE_REF_TYPE);
+      if (csOrderPair) {
+        if (!source.id || !target.id || source.externalRef || target.externalRef) {
+          throw new BadRequestError('CS case and sales order links require IDs without external references');
+        }
+        const salesOrderId = source.type === 'sales_order' ? source.id : target.id;
+        const [order] = await trx
+          .select({ customerId: wmsTables.salesOrders.customerId })
+          .from(wmsTables.salesOrders)
+          .where(eq(wmsTables.salesOrders.id, salesOrderId))
+          .limit(1);
+        if (!order) throw new NotFoundError('Sales order not found');
+        if (!csCase.customerId || !order.customerId || csCase.customerId !== order.customerId) {
+          throw new ConflictException('CS case and sales order require manual review');
+        }
+      }
+
       await this.assertSalesOrderReferenceExists(source, trx);
       await this.assertSalesOrderReferenceExists(target, trx);
 
@@ -223,7 +243,15 @@ export class CsCasesService {
         occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : new Date(),
       };
 
-      const [businessLink] = await trx.insert(wmsTables.businessLinks).values(values).returning();
+      let businessLink: BusinessLinkRow;
+      try {
+        [businessLink] = await trx.insert(wmsTables.businessLinks).values(values).returning();
+      } catch (error) {
+        if (csOrderPair && isCsOrderPairConflict(error)) {
+          throw new ConflictException('CS case and sales order are already linked');
+        }
+        throw error;
+      }
       return this.toBusinessTimelineItem(id, businessLink);
     }, tx);
   }

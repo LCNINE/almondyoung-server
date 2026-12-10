@@ -9,6 +9,23 @@ import { wmsTables } from '../../inventory/schema/inventory.schema';
 import { CsIntakeCommandDto, CreateCsIntakeDto } from '../dto/cs-intake.dto';
 import { csCases, csIntakes } from '../schema/customer-service.schema';
 import { CsIntakesService } from './cs-intakes.service';
+import { CsCasesService } from './cs-cases.service';
+
+async function expectConstraint(run: () => PromiseLike<unknown>, name: string): Promise<void> {
+  try {
+    await run();
+  } catch (error) {
+    let current: unknown = error;
+    for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth += 1) {
+      const candidate = current as { constraint_name?: string; cause?: unknown };
+      if (candidate.constraint_name === name) return;
+
+      current = candidate.cause;
+    }
+    throw error;
+  }
+  throw new Error(`Expected ${name}`);
+}
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -31,6 +48,7 @@ describeIfDb('CS 접수 독립 커밋과 복구 (격리 PostgreSQL)', () => {
   const checkpoints = { check: () => true };
   const audit = { logUserActionRequired: jest.fn(async () => undefined) };
   const service = new CsIntakesService(dbService, tenant as never, checkpoints as never, audit as never);
+  const casesService = new CsCasesService(dbService);
   let salesOrderId: string;
   const createdCaseIds: string[] = [];
 
@@ -74,6 +92,73 @@ describeIfDb('CS 접수 독립 커밋과 복구 (격리 PostgreSQL)', () => {
     salesOrderId,
     kind: 'create',
     case: { subject: '합성 문의' },
+  });
+
+  it('정·역향 같은 사례·주문 pair를 한 행으로 제한하고 외부참조 우회를 막는다', async () => {
+    const [csCase] = await db
+      .insert(csCases)
+      .values({ subject: '합성 기존 사례', customerId: orderCustomerId, createdBy: actor.id })
+      .returning({ id: csCases.id });
+    createdCaseIds.push(csCase.id);
+    const pair = {
+      sourceType: 'cs_case',
+      sourceId: csCase.id,
+      targetType: 'sales_order',
+      targetId: salesOrderId,
+      relationName: 'opened_for_sales_order',
+    };
+    await db.insert(wmsTables.businessLinks).values(pair);
+
+    await expectConstraint(
+      () =>
+        db.insert(wmsTables.businessLinks).values({
+          sourceType: 'sales_order',
+          sourceId: salesOrderId,
+          targetType: 'cs_case',
+          targetId: csCase.id,
+          relationName: 'another_relation',
+        }),
+      'uq_business_links_cs_so_pair',
+    );
+    await expectConstraint(
+      () => db.insert(wmsTables.businessLinks).values({ ...pair, sourceId: null, sourceExternalRef: 'synthetic' }),
+      'business_links_cs_so_ids_only',
+    );
+    await expectConstraint(
+      () => db.insert(wmsTables.businessLinks).values({ ...pair, sourceExternalRef: 'synthetic' }),
+      'business_links_cs_so_ids_only',
+    );
+  });
+
+  it('일반 CS 링크와 전용 접수가 경합해도 사례·주문 링크는 하나다', async () => {
+    const [csCase] = await db
+      .insert(csCases)
+      .values({ subject: '합성 기존 사례', customerId: orderCustomerId, createdBy: actor.id })
+      .returning({ id: csCases.id });
+    createdCaseIds.push(csCase.id);
+    const input: CreateCsIntakeDto = {
+      intakeId: randomUUID(),
+      idempotencyKey: randomUUID(),
+      salesOrderId,
+      kind: 'link_existing',
+      existingCaseId: csCase.id,
+    };
+    const [generic, dedicated] = await Promise.allSettled([
+      casesService.createBusinessLink(csCase.id, {
+        target: { type: 'sales_order', id: salesOrderId },
+        relationName: 'opened_for_sales_order',
+      }),
+      service.create(input, actor),
+    ]);
+
+    expect(dedicated.status).toBe('fulfilled');
+    if (dedicated.status === 'fulfilled') expect(dedicated.value.state).toBe('completed');
+    if (generic.status === 'rejected') expect(generic.reason).toBeInstanceOf(ConflictException);
+    const links = await db
+      .select({ id: wmsTables.businessLinks.id })
+      .from(wmsTables.businessLinks)
+      .where(and(eq(wmsTables.businessLinks.sourceId, csCase.id), eq(wmsTables.businessLinks.targetId, salesOrderId)));
+    expect(links).toHaveLength(1);
   });
 
   it('감사 실패 때 선행 표식만 커밋하고, 키를 잃어도 같은 본문으로 재개한다', async () => {

@@ -27,7 +27,8 @@ describe('CsCasesController', () => {
       updateStatus: jest.fn(),
       assign: jest.fn(),
     };
-    return { controller: new CsCasesController(service as any), service };
+    const checkpoints = { check: jest.fn().mockReturnValue(true) };
+    return { controller: new CsCasesController(service as any, checkpoints as any), service, checkpoints };
   }
 
   it('uses the authenticated user id as the creator', () => {
@@ -46,6 +47,21 @@ describe('CsCasesController', () => {
     const { controller, service } = makeController();
     controller.assign('case-1', { assigneeId: 'agent-2' } as any, { userId: 'u-3' });
     expect(service.assign).toHaveBeenCalledWith('case-1', 'agent-2', 'u-3');
+  });
+
+  it('requires order read permission for a CS case to sales order link', () => {
+    const { controller, service, checkpoints } = makeController();
+    const dto = { target: { type: 'sales_order', id: 'order-1' }, relationName: 'opened_for_sales_order' };
+    checkpoints.check.mockReturnValue(false);
+
+    expect(() => controller.createBusinessLink('case-1', dto as any, { roles: ['cs'] })).toThrow(
+      'Order read permission is required',
+    );
+    expect(service.createBusinessLink).not.toHaveBeenCalled();
+
+    checkpoints.check.mockReturnValue(true);
+    controller.createBusinessLink('case-1', dto as any, { roles: ['cs', 'order'] });
+    expect(service.createBusinessLink).toHaveBeenCalledWith('case-1', dto);
   });
 
   it('protects every customer-service route with a permission', () => {
