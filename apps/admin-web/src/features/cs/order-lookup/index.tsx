@@ -535,6 +535,7 @@ export function CsOrderSearch({
                   추가 검색어
                   <input
                     ref={secondaryKeywordRef}
+                    aria-label="추가 검색어"
                     name="secondaryKeyword"
                     autoComplete="off"
                     maxLength={128}

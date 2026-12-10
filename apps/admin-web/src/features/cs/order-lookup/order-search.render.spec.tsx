@@ -275,7 +275,9 @@ it('짧은 보조 검색어는 제출하지 않고 추가 입력에 초점을 �
   fireEvent.click(screen.getByRole('button', { name: '찾기' }));
 
   expect(screen.getByRole('alert').textContent).toContain('추가 검색어 1글자');
-  expect(document.activeElement).toBe(screen.getByLabelText('추가 검색어'));
+  expect(document.activeElement).toBe(
+    screen.getByRole('textbox', { name: '추가 검색어' })
+  );
   expect(mockSearchSalesOrders).not.toHaveBeenCalled();
 });
 
