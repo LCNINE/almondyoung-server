@@ -1,0 +1,94 @@
+'use client';
+
+import {
+  carrierLabel,
+  shipmentStatusLabel,
+  waybillStatusLabel,
+} from '@/features/order/fulfillments/detail/fulfillment-labels';
+import { Button } from '@/components/ui/button';
+import { useOrderWorkView } from '@/lib/services/orders/order-work-view';
+
+const TERMINAL_WAYBILLS = new Set(['voided', 'failed', 'abandoned']);
+const INACTIVE_BOXES = new Set(['superseded', 'canceled']);
+
+export function OrderBoxWaybills({ orderId }: { orderId: string }) {
+  const { works, ready, failed, refetch } = useOrderWorkView([orderId]);
+  const work = ready ? works.get(orderId) : undefined;
+  const boxes = work?.boxes.filter((box) => !INACTIVE_BOXES.has(box.status));
+
+  return (
+    <section
+      aria-label="상자별 송장"
+      className="rounded-md border border-gray-200 bg-white p-4"
+    >
+      <h3 className="text-sm font-semibold text-gray-700">상자별 송장</h3>
+      <p className="mt-1 text-xs text-gray-500">
+        상자가 여러 개면 송장과 상태를 상자별로 확인해 주세요.
+      </p>
+
+      {!ready && !failed && (
+        <p role="status" className="mt-3 text-sm text-gray-500">
+          상자 송장을 불러오는 중…
+        </p>
+      )}
+      {failed && (
+        <div role="alert" className="mt-3 text-sm text-red-700">
+          상자 송장을 읽지 못했습니다.
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="ml-2"
+            onClick={() => void refetch()}
+          >
+            다시 시도
+          </Button>
+        </div>
+      )}
+      {ready && !work && (
+        <p className="mt-3 text-sm text-gray-500">
+          이 주문의 상자 송장을 확인할 수 없습니다.
+        </p>
+      )}
+      {ready && boxes?.length === 0 && (
+        <p className="mt-3 text-sm text-gray-500">현재 상자가 없습니다.</p>
+      )}
+      {ready && boxes && boxes.length > 0 && (
+        <ol
+          aria-label="현재 상자별 송장 목록"
+          className="mt-3 divide-y divide-gray-100"
+        >
+          {boxes.map((box, index) => {
+            const waybill =
+              box.waybill && !TERMINAL_WAYBILLS.has(box.waybill.status)
+                ? box.waybill
+                : null;
+            const trackingNo = waybill?.trackingNo?.trim();
+
+            return (
+              <li key={box.shipmentId} className="py-2 text-sm">
+                <p className="font-medium text-gray-900">
+                  상자 {index + 1} · {shipmentStatusLabel(box.status)}
+                </p>
+                {waybill ? (
+                  <p className="mt-1 break-all text-gray-700">
+                    {trackingNo ? `송장 ${trackingNo}` : '송장번호 발급 전'} ·{' '}
+                    {carrierLabel(waybill.carrier)} ·{' '}
+                    {waybillStatusLabel(waybill.status)}
+                  </p>
+                ) : (
+                  <p className="mt-1 text-gray-500">현재 송장 없음</p>
+                )}
+                {box.otherOrders && (
+                  <p className="mt-1 text-xs text-gray-500">
+                    다른 주문과 함께 포장된 상자입니다.
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+  );
+}
