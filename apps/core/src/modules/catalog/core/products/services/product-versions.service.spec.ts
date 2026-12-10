@@ -1,4 +1,8 @@
 jest.mock('./product-master-lock', () => ({ lockProductMasters: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('../../addons/product-addon.manager', () => ({
+  ...jest.requireActual<typeof import('../../addons/product-addon.manager')>('../../addons/product-addon.manager'),
+  lockProductAddonLinks: jest.fn().mockResolvedValue(undefined),
+}));
 
 jest.mock(
   '@packages/event-contracts',
@@ -15,6 +19,7 @@ jest.mock('./product-audit-log', () => ({
 import { ProductVersionsService } from './product-versions.service';
 import { recordProductAudit } from './product-audit-log';
 import { lockProductMasters } from './product-master-lock';
+import { lockProductAddonLinks } from '../../addons/product-addon.manager';
 import {
   planChannelListingReconciliation,
   type VariantOptionCombo,
@@ -59,9 +64,6 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
     };
     const productAddons = {
       assertValid: jest.fn().mockResolvedValue(undefined),
-      lockLinksIfAddons: jest.fn(async (addons: unknown[], t: { execute: () => Promise<unknown> }) => {
-        if (addons.length > 0) await t.execute();
-      }),
       remapLinkedVariants: jest.fn().mockResolvedValue([]),
     };
 
@@ -550,6 +552,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
     jest.spyOn(service as any, '_validateDigitalAssetLinks').mockResolvedValue(undefined);
     jest.spyOn(service as any, '_publishVariantChangeEvents').mockResolvedValue(undefined);
     jest.spyOn(service as any, '_emitActiveVersionChangedEvent').mockResolvedValue(undefined);
+    jest.spyOn(service as any, '_remapAddonLinksAfterPublish').mockResolvedValue(undefined);
     jest.spyOn(service as any, 'getVersionVariants').mockResolvedValue([]);
 
     await expect(service.publishVersion(version.id, 'user-1', tx as any)).resolves.toBeUndefined();
@@ -586,6 +589,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       '_validateDigitalAssetLinks',
       '_publishVariantChangeEvents',
       '_emitActiveVersionChangedEvent',
+      '_remapAddonLinksAfterPublish',
     ])
       jest.spyOn(service as any, m).mockResolvedValue(undefined);
     jest.spyOn(service as any, 'getVersionVariants').mockResolvedValue([]);
@@ -635,31 +639,51 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
     expect(emit).toHaveBeenCalledWith(activeOfA, null, 'published', tx);
   });
 
-  it('skips addon link remapping on a first publish', async () => {
+  it('skips addon link remapping when the product was never published before', async () => {
     const { service, productAddons } = makeService();
+    jest.spyOn(service as any, '_latestUnpublishedVersionId').mockResolvedValue(null);
 
     await (service as any)._remapAddonLinksAfterPublish('master-b', 'b-new', null, {});
 
     expect(productAddons.remapLinkedVariants).not.toHaveBeenCalled();
   });
 
-  it('takes the addon advisory lock before validating when addons are present, and skips it when empty', async () => {
+  it('maps against the latest unpublished version when the product has no active version', async () => {
+    const { service, productAddons } = makeService();
+    const tx = {};
+    const latest = jest.spyOn(service as any, '_latestUnpublishedVersionId').mockResolvedValue('b-unpublished');
+    jest
+      .spyOn(service as any, '_getVersionVariantsWithOptionValues')
+      .mockImplementation(async (versionId: unknown) =>
+        versionId === 'b-unpublished'
+          ? [{ variantId: 'old-red', optionValueIds: ['red'] }]
+          : [{ variantId: 'new-red', optionValueIds: ['red'] }],
+      );
+
+    await (service as any)._remapAddonLinksAfterPublish('master-b', 'b-new', null, tx);
+
+    expect(latest).toHaveBeenCalledWith('master-b', 'b-new', tx);
+    expect(productAddons.remapLinkedVariants).toHaveBeenCalledWith('master-b', new Map([['old-red', 'new-red']]), tx);
+  });
+
+  it('takes the addon link lock before the product lock on every publish', async () => {
     for (const addons of [[{ masterId: 'master-2', variantId: 'variant-2', label: null, sortOrder: 0 }], []]) {
       const { service, productAddons } = makeService();
-      const order: string[] = [];
       const version = { id: 'v-lock', masterId: 'master-1', status: 'draft', name: 'Lock', productCode: 'AY-1', bulkSessionId: null, addons };
-      const tx = { execute: jest.fn(async () => { order.push('lock'); }), update: jest.fn() };
+      const tx = { execute: jest.fn(), update: jest.fn() };
+      jest.mocked(lockProductAddonLinks).mockClear();
+      jest.mocked(lockProductMasters).mockClear();
       jest.spyOn(service as any, 'getVersionById').mockResolvedValue(version);
       jest.spyOn(service as any, 'getActiveVersion').mockResolvedValue(null);
       for (const m of ['_validateVariantCodeUniqueness', 'validateProductCodeUniqueness', '_validateDigitalAssetLinks'])
         jest.spyOn(service as any, m).mockResolvedValue(undefined);
-      productAddons.assertValid.mockImplementation(async () => {
-        order.push('validate');
-        throw new Error('stop');
-      });
+      productAddons.assertValid.mockRejectedValue(new Error('stop'));
 
       await expect(service.publishVersion(version.id, 'user-1', tx as any)).rejects.toThrow('stop');
-      expect(order).toEqual(addons.length > 0 ? ['lock', 'lock', 'validate'] : ['validate']);
+      expect(lockProductAddonLinks).toHaveBeenCalledWith(tx);
+      expect(jest.mocked(lockProductAddonLinks).mock.invocationCallOrder[0]).toBeLessThan(
+        jest.mocked(lockProductMasters).mock.invocationCallOrder[0],
+      );
     }
   });
 
@@ -688,6 +712,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       '_validateDigitalAssetLinks',
       '_publishVariantChangeEvents',
       '_emitActiveVersionChangedEvent',
+      '_remapAddonLinksAfterPublish',
     ])
       jest.spyOn(service as any, m).mockResolvedValue(undefined);
     jest.spyOn(service as any, 'getVersionVariants').mockResolvedValue([]);
@@ -876,7 +901,7 @@ describe('ProductVersionsService copy mappings', () => {
       {} as any,
       {} as any,
       { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
-      { assertValid: async () => undefined, lockLinksIfAddons: async () => undefined, remapLinkedVariants: async () => [] } as any,
+      { assertValid: async () => undefined, remapLinkedVariants: async () => [] } as any,
     );
   }
 
@@ -959,7 +984,7 @@ describe('ProductVersionsService productCode publish validation', () => {
       {} as any,
       {} as any, // purchaseConstraints
       { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
-      { assertValid: async () => undefined, lockLinksIfAddons: async () => undefined, remapLinkedVariants: async () => [] } as any,
+      { assertValid: async () => undefined, remapLinkedVariants: async () => [] } as any,
     );
   }
 
@@ -1005,7 +1030,7 @@ describe('ProductVersionsService digital asset-link publish guard', () => {
       {} as any,
       {} as any, // purchaseConstraints
       { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
-      { assertValid: async () => undefined, lockLinksIfAddons: async () => undefined, remapLinkedVariants: async () => [] } as any,
+      { assertValid: async () => undefined, remapLinkedVariants: async () => [] } as any,
     );
   }
 
@@ -1092,7 +1117,7 @@ describe('ProductVersionsService deleteDraftVersion purchase constraint cleanup'
       {} as any,
       {} as any,
       { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
-      { assertValid: async () => undefined, lockLinksIfAddons: async () => undefined, remapLinkedVariants: async () => [] } as any,
+      { assertValid: async () => undefined, remapLinkedVariants: async () => [] } as any,
     );
   }
 
@@ -1292,7 +1317,7 @@ describe('ProductVersionsService.getMyDraftVersions', () => {
       {} as any,
       {} as any, // purchaseConstraints
       { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
-      { assertValid: async () => undefined, lockLinksIfAddons: async () => undefined, remapLinkedVariants: async () => [] } as any,
+      { assertValid: async () => undefined, remapLinkedVariants: async () => [] } as any,
     );
   }
 

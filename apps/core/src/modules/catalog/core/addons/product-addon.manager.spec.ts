@@ -1,6 +1,7 @@
 import { BadRequestError, NotFoundError } from '@app/shared';
 import { ProductAddonManager } from './product-addon.manager';
 import { ProductAddonReader } from './product-addon.reader';
+import { lockProductMasters } from '../products/services/product-master-lock';
 
 jest.mock('../products/services/product-master-lock', () => ({ lockProductMasters: jest.fn().mockResolvedValue(undefined) }));
 
@@ -10,7 +11,8 @@ const LINKED = 'master-2';
 
 function setup(versionRow: { masterId: string; status: string } | undefined = { masterId: MASTER, status: 'draft' }) {
   const set = jest.fn().mockReturnValue({ where: jest.fn().mockResolvedValue(undefined) });
-  const trx: { execute?: jest.Mock; select: jest.Mock; update: jest.Mock } = {
+  const trx = {
+    execute: jest.fn().mockResolvedValue(undefined),
     select: jest.fn().mockReturnValue({
       from: jest.fn().mockReturnValue({
         where: jest.fn().mockReturnValue({ limit: jest.fn().mockResolvedValue(versionRow ? [versionRow] : []) }),
@@ -79,7 +81,7 @@ describe('ProductAddonManager', () => {
         linked('c-active', 'master-c', 'active', [{ masterId: LINKED, variantId: 'kept', label: null, sortOrder: 0 }]),
       ];
       reader.versionsLinking.mockResolvedValue(rows);
-      trx.execute = jest.fn().mockResolvedValue(undefined);
+      jest.mocked(lockProductMasters).mockClear();
 
       const changed = await manager.remapLinkedVariants(LINKED, new Map([['old-1', 'new-1']]), trx as never);
 
@@ -95,6 +97,7 @@ describe('ProductAddonManager', () => {
         addons: [{ masterId: LINKED, variantId: 'new-1', label: '포장', sortOrder: 0 }],
       });
       expect(trx.execute).toHaveBeenCalledTimes(1);
+      expect(lockProductMasters).not.toHaveBeenCalled();
     });
 
     it('does nothing without renames or linking versions', async () => {
@@ -167,6 +170,17 @@ describe('ProductAddonManager', () => {
           { masterId: LINKED, variantId: 'v2', label: '선물 포장', sortOrder: 1 },
         ],
       }),
+    );
+  });
+
+  it('replaceForDraft takes the addon link lock before the product lock', async () => {
+    const { manager, trx } = setup();
+    jest.mocked(lockProductMasters).mockClear();
+
+    await manager.replaceForDraft(MASTER, VERSION, []);
+
+    expect(trx.execute.mock.invocationCallOrder[0]).toBeLessThan(
+      jest.mocked(lockProductMasters).mock.invocationCallOrder[0],
     );
   });
 

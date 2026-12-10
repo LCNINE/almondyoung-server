@@ -416,4 +416,35 @@ describeIfDb('추가 상품 옵션 표기 (실 Postgres)', () => {
     expect(await activeVersionChangedCount(owner.masterId)).toBe(eventsBefore + 1);
     await expect(versions.publishVersion(ownerNextDraft, randomUUID())).resolves.toBeUndefined();
   });
+
+  it('판매중지했던 추가 상품을 품목이 갈린 채 다시 게시해도 연결이 새 id 로 옮겨진다', async () => {
+    const linked = await seedProduct({
+      name: '리본',
+      basePrice: 1000,
+      options: [{ group: '색상', values: ['빨강'] }],
+    });
+    const owner = await seedProduct({ name: '꽃다발', basePrice: 20000 });
+    const oldVariantId = await variantIdOf(linked.versionId);
+
+    const ownerDraft = (await versions.createDraftVersion(owner.versionId, randomUUID())).id;
+    await db.run((trx) =>
+      trx
+        .update(productMasterVersions)
+        .set({ addons: [{ masterId: linked.masterId, variantId: oldVariantId, label: null, sortOrder: 0 }] })
+        .where(eq(productMasterVersions.id, ownerDraft)),
+    );
+    await versions.publishVersion(ownerDraft, randomUUID());
+    await versions.unpublishMaster(linked.masterId, randomUUID());
+
+    const linkedDraft = (await versions.createDraftVersion(linked.versionId, randomUUID())).id;
+    const edited = await variants.updateVariantInDraft(linked.masterId, linkedDraft, oldVariantId, {
+      variantName: '빨강 리본',
+    });
+    expect(edited.cowed).toBe(true);
+    await versions.publishVersion(linkedDraft, randomUUID());
+
+    expect(await addonsOf(ownerDraft)).toEqual([
+      { masterId: linked.masterId, variantId: edited.variantId, label: null, sortOrder: 0 },
+    ]);
+  });
 });

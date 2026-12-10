@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
-import { DbService, InjectTypedDb } from '@app/db';
+import { type AnyTx, DbService, InjectTypedDb } from '@app/db';
 import { BadRequestError, NotFoundError } from '@app/shared';
 import { pimSchema, ProductAddon, productMasterVersions } from '../../schema/catalog.schema';
 import { DbTransaction } from '../../catalog.types';
@@ -10,7 +10,7 @@ import { ProductAddonReader } from './product-addon.reader';
 
 export class ProductAddonInvalidError extends BadRequestError {}
 
-export async function lockProductAddonLinks(tx: DbTransaction): Promise<void> {
+export async function lockProductAddonLinks(tx: Pick<AnyTx, 'execute'>): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext('catalog:product-addons'))`);
 }
 
@@ -29,6 +29,7 @@ export class ProductAddonManager {
     tx?: DbTransaction,
   ): Promise<void> {
     await this.dbService.run(async (trx) => {
+      await lockProductAddonLinks(trx);
       await lockProductMasters(trx, [masterId]);
       await this.assertDraftVersion(masterId, versionId, trx);
 
@@ -76,20 +77,14 @@ export class ProductAddonManager {
     }
   }
 
-  async lockLinksIfAddons(addons: ProductAddon[], tx: DbTransaction): Promise<void> {
-    if (addons.length === 0) return;
-
-    await lockProductAddonLinks(tx);
-  }
-
   async remapLinkedVariants(masterId: string, renamed: Map<string, string>, tx: DbTransaction): Promise<string[]> {
     if (renamed.size === 0) return [];
 
     const linking = await this.reader.versionsLinking(masterId, tx);
     if (linking.length === 0) return [];
 
+    // 연결한 상품은 잠그지 않는다. 그 상품의 게시·연결 저장도 이 잠금을 먼저 잡으므로 여기서 줄을 선다
     await lockProductAddonLinks(tx);
-    await lockProductMasters(tx, linking.map((v) => v.masterId));
 
     const activeChanged: string[] = [];
     for (const version of await this.reader.versionsLinking(masterId, tx)) {

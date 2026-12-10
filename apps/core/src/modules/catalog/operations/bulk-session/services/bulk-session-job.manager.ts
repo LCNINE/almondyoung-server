@@ -36,7 +36,7 @@ import {
 } from './bulk-session.structure';
 import { ADDONS_FIELD, flattenBundle } from './bulk-session.fields';
 import { addonFormatErrors, addonRowError, addonRowNumbersOf, readAddonRows } from './bulk-addons';
-import { ProductAddonInvalidError } from '../../../core/addons/product-addon.manager';
+import { lockProductAddonLinks, ProductAddonInvalidError } from '../../../core/addons/product-addon.manager';
 import { BulkAddonRefReader } from './bulk-addon-ref.reader';
 import { computeChanges, detectConflicts } from './bulk-session.diff';
 import { toConflictDecisionMap } from './bulk-session.reader';
@@ -1046,6 +1046,8 @@ export class BulkSessionJobManager {
         let versionId: string;
 
         if (draftVersionId) {
+          // 게시는 추가 상품 연결 잠금을 상품 잠금보다 먼저 잡는다
+          await lockProductAddonLinks(trx);
           const initial = await this.versions.getVersionById(draftVersionId, trx);
           // draft의 bulkSessionId UPDATE보다 먼저 잠가 단건 공개와 master→version 순서를 맞춘다.
           await lockProductMasters(trx, [initial.masterId]);

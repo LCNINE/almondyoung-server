@@ -1680,6 +1680,22 @@ describe('BulkSessionJobManager.runPublishSlice', () => {
     expect(draftWrite).toBeGreaterThan(masterLock);
   });
 
+  it('추가 상품 연결 잠금을 상품 잠금보다 먼저 잡는다', async () => {
+    const { manager, ops, trx } = makeHarness({ bulkItems: [publishItemRow({ draftVersionId: 'V-draft' })] });
+    let opsAtAddonLock = -1;
+    trx.execute.mockImplementation(() => {
+      opsAtAddonLock = ops.length;
+
+      return Promise.resolve([]);
+    });
+
+    await manager.runPublishSlice(PUBLISHING);
+
+    const masterLock = ops.findIndex((op) => op.kind === 'select' && op.table === 'masters' && op.forUpdate);
+    expect(opsAtAddonLock).toBeGreaterThan(0);
+    expect(masterLock).toBeGreaterThanOrEqual(opsAtAddonLock);
+  });
+
   // 관문 ①의 실효성: renewLease 는 취소를 못 보게, 잠근 세션 행은 취소를 보게 둔다 —
   // 정확히 draftOne 이 막던 그 창이다(스펙 §10.4).
   it('트랜잭션 안에서 취소가 관측되면 발행도 행 갱신도 하지 않는다', async () => {

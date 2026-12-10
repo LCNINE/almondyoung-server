@@ -14,7 +14,8 @@ import type { WowpressLineSpec } from '../wowpress/wowpress.types';
 import type { PrintCatalogReader } from './print-catalog.reader';
 import { PrintProductPublisher, type PublishPrintProductInput } from './print-product-publisher';
 
-const TX = { name: 'outer-tx' };
+const execute = jest.fn();
+const TX = { name: 'outer-tx', execute };
 const MASTER = 'm-new';
 const VERSION = 'v-1';
 
@@ -148,6 +149,7 @@ describe('PrintProductPublisher', () => {
 
     expect(result).toEqual({ masterId: MASTER, created: true });
 
+    expect(execute.mock.invocationCallOrder[0]).toBeLessThan(claimTemplate.mock.invocationCallOrder[0]);
     expect(claimTemplate.mock.calls[0][2]).toBe(TX);
     expect(assignClaimedMaster).toHaveBeenCalledWith('tpl-1', MASTER, TX);
     expect(createMaster).toHaveBeenCalledWith('admin-1', TX);
