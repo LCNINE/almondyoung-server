@@ -3,6 +3,8 @@ import {
   initialBoardStage,
 } from '@/lib/api/domains/orders/order-progress.shape';
 
+export const BOARD_CHANNELS = ['medusa', 'naver', 'coupang', '3pl'] as const;
+
 export type BoardFilters = {
   state: string;
   stuck: boolean;
@@ -56,7 +58,7 @@ export function boardStateFromParams(params: {
     state: params.get('state') ?? '',
     stuck: params.get('stuck') === '1',
     followUp: params.get('followUp') === '1',
-    channel: params.get('channel') ?? '',
+    channel: BOARD_CHANNELS.find((c) => c === params.get('channel')) ?? '',
     sort: params.get('sort') === 'ordered' ? 'ordered' : 'dwell',
   };
 }

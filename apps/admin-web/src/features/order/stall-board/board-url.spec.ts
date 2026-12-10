@@ -30,7 +30,9 @@ describe('정체 보드 주소', () => {
   });
 
   it('모르는 값은 기본값으로 읽는다', () => {
-    const params = new URLSearchParams('stage=nope&stuck=yes&sort=zzz');
+    const params = new URLSearchParams(
+      'stage=nope&stuck=yes&sort=zzz&channel=nope'
+    );
 
     expect(boardStateFromParams(params)).toEqual({
       ...DEFAULT_BOARD_FILTERS,

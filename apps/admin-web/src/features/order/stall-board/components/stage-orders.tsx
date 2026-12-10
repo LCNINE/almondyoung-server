@@ -29,7 +29,7 @@ import { AllocationTierMenu } from '@/features/order/allocation-tier/allocation-
 import { boardTierMenu } from '@/features/order/allocation-tier/tier-menu-placement';
 import { useChangeAllocationTier } from '@/lib/services/orders/mutations';
 import { useOperatorNames } from '@/features/order/fulfillments/detail/operation-operator';
-import type { BoardFilters } from '../board-url';
+import { BOARD_CHANNELS, type BoardFilters } from '../board-url';
 import type { CsDrafts, SetCsDraft } from '../cs/cs-drafts';
 import { emptyCsDraft } from '../cs/cs-drafts';
 import { ContactCell, CustomerCell, GoodsCell } from '../cs/cs-cells';
@@ -97,14 +97,18 @@ export function StageOrders(props: {
   const isCancelRequest = props.stage === 'cancel_request';
   const isReserve = props.stage === 'reserve';
   const states = props.summary?.states ?? [];
+  const summaryKnown = props.summary !== undefined;
   const activeState =
-    states.length >= 2 && states.some((s) => s.state === state) ? state : '';
+    !summaryKnown ||
+    (states.length >= 2 && states.some((s) => s.state === state))
+      ? state
+      : '';
 
   useEffect(() => {
-    if (state !== '' && activeState === '') {
+    if (summaryKnown && state !== '' && activeState === '') {
       setState('');
     }
-  }, [state, activeState]);
+  }, [summaryKnown, state, activeState]);
 
   const q = useOrderProgressOrders({
     stage: props.stage,
@@ -237,10 +241,11 @@ export function StageOrders(props: {
           <div className="ml-auto flex items-center gap-2">
             <ToolbarSelect value={channel} onChange={setChannel}>
               <option value="">모든 채널</option>
-              <option value="medusa">{getSalesChannelLabel('medusa')}</option>
-              <option value="naver">{getSalesChannelLabel('naver')}</option>
-              <option value="coupang">{getSalesChannelLabel('coupang')}</option>
-              <option value="3pl">{getSalesChannelLabel('3pl')}</option>
+              {BOARD_CHANNELS.map((c) => (
+                <option key={c} value={c}>
+                  {getSalesChannelLabel(c)}
+                </option>
+              ))}
             </ToolbarSelect>
             <ToolbarSelect
               value={sort}

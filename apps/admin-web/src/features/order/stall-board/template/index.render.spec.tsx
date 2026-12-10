@@ -8,10 +8,11 @@ let mockQuery = '';
 const mockReplace = jest.fn();
 jest.mock('next/navigation', () => ({
   useSearchParams: () => {
-    const params = new URLSearchParams(mockQuery);
+    const params = new URLSearchParams();
     if (mockStage !== null) {
       params.set('stage', mockStage);
     }
+    new URLSearchParams(mockQuery).forEach((v, k) => params.set(k, v));
 
     return params;
   },
@@ -53,10 +54,14 @@ jest.mock('@/lib/services/wallet/queries', () => ({
 jest.mock('../components/group-band', () => ({
   GroupBand: (p: {
     selectedStage: string;
+    onSelectStage: (stage: 'reserve') => void;
     cells: { key: string; open: number | null }[];
   }) => (
     <div data-testid="group-band">
       {p.selectedStage}
+      <button type="button" onClick={() => p.onSelectStage('reserve')}>
+        단계
+      </button>
       <span data-testid="cs-open">
         {String(p.cells.find((c) => c.key === 'cancel_request')?.open)}
       </span>
@@ -251,6 +256,41 @@ describe('정체 보드 템플릿', () => {
     expect(mockReplace).toHaveBeenLastCalledWith(
       '/order/stall-board?stage=reserve&state=created&stuck=1',
       { scroll: false }
+    );
+  });
+
+  it('바꿨다 곧바로 되돌려도 늦게 오는 주소에 끌려가지 않는다', async () => {
+    mockStage = 'reserve';
+    mockAttention = undefined;
+    const view = render(<StallBoardTemplate />);
+
+    await userEvent.click(screen.getByLabelText('갇힘만'));
+    await userEvent.click(screen.getByLabelText('갇힘만'));
+
+    expect(mockReplace).toHaveBeenCalledTimes(2);
+    expect(mockReplace).toHaveBeenLastCalledWith(
+      '/order/stall-board?stage=reserve',
+      { scroll: false }
+    );
+
+    mockQuery = 'stuck=1';
+    view.rerender(<StallBoardTemplate />);
+
+    expect(screen.getByLabelText<HTMLInputElement>('갇힘만').checked).toBe(
+      false
+    );
+  });
+
+  it('지금 단계를 다시 골라도 거르기를 지우지 않는다', async () => {
+    mockStage = 'reserve';
+    mockQuery = 'stuck=1';
+    mockAttention = undefined;
+    render(<StallBoardTemplate />);
+
+    await userEvent.click(screen.getByRole('button', { name: '단계' }));
+
+    expect(screen.getByLabelText<HTMLInputElement>('갇힘만').checked).toBe(
+      true
     );
   });
 });

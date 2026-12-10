@@ -53,6 +53,7 @@ export default function StallBoardTemplate() {
   // 이 화면이 쓴 주소는 한 번만 건너뛰고, 그 밖의 주소(뒤로 가기·다른 화면의 링크)는 따른다
   const incoming = searchParams.toString();
   const pending = useRef<string[]>([]);
+  const lastWritten = useRef(query);
   const [seenQuery, setSeenQuery] = useState(incoming);
   if (seenQuery !== incoming) {
     setSeenQuery(incoming);
@@ -66,7 +67,8 @@ export default function StallBoardTemplate() {
   }
 
   useEffect(() => {
-    if (window.location.search.slice(1) !== query) {
+    if (lastWritten.current !== query) {
+      lastWritten.current = query;
       pending.current = [...pending.current, query];
       router.replace(query ? `${pathname}?${query}` : pathname, {
         scroll: false,
@@ -75,7 +77,9 @@ export default function StallBoardTemplate() {
   }, [query, pathname, router]);
 
   const selectStage = (stage: BoardStageKey) =>
-    setBoard({ ...DEFAULT_BOARD_FILTERS, stage });
+    setBoard((all) =>
+      all.stage === stage ? all : { ...DEFAULT_BOARD_FILTERS, stage }
+    );
   const changeFilters = (change: Partial<BoardFilters>) =>
     setBoard((all) => ({ ...all, ...change }));
   const [now, setNow] = useState(() => new Date());
