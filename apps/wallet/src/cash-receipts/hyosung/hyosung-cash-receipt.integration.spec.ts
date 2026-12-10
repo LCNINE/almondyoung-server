@@ -3,7 +3,7 @@ import * as postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { ConflictException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
-import { cashReceipts, refunds, walletSchema } from '../../schema';
+import { cashReceipts, charges, refunds, walletSchema } from '../../schema';
 import { HyosungCashReceipt } from '../../cms/cms-api.client';
 import { HyosungCashReceiptManager } from './hyosung-cash-receipt.manager';
 
@@ -831,6 +831,96 @@ describeIfDb('HyosungCashReceiptManager 후보 SQL (실 Postgres)', () => {
       expect(finalLive[0].amount).toBe(6000);
       expect(rows.every((r) => !r.request_payload || !('hyosungReconcile' in r.request_payload))).toBe(true);
     });
+
+    it('a refund stamping its marker while reconcile settles a cancel on the same charge both finish', async () => {
+      const w = await withdrawal();
+      await refund(w.intentId, w.chargeId, 1000);
+      const live = await flagged(w.intentId, w.chargeId, { status: 'ISSUED', reason: null });
+      hyosung.set(live.providerReceiptId, {
+        cashReceiptId: live.providerReceiptId,
+        status: '발급 완료',
+        totalAmount: 10000,
+      });
+
+      const options = { max: 1, onnotice: () => undefined, connection: { lock_timeout: 5000 } };
+      const reconcileSql = postgres(DATABASE_URL as string, options);
+      const refundSql = postgres(DATABASE_URL as string, options);
+      try {
+        const reconcileDb = drizzle(reconcileSql, { schema: walletSchema });
+        const refundDb = drizzle(refundSql, { schema: walletSchema });
+        const reconciler = new HyosungCashReceiptManager(
+          {
+            db: reconcileDb,
+            run: (fn: (tx: unknown) => Promise<unknown>) => reconcileDb.transaction(fn),
+          } as unknown as ConstructorParameters<typeof HyosungCashReceiptManager>[0],
+          client as unknown as ConstructorParameters<typeof HyosungCashReceiptManager>[1],
+        );
+        const [{ pid }] = await reconcileSql<Array<{ pid: number }>>`select pg_backend_pid() as pid`;
+
+        let release!: () => void;
+        const stamp = new Promise<void>((resolve) => (release = resolve));
+        let refunding: Promise<unknown> | undefined;
+        const cancel = client.cancelCashReceipt.getMockImplementation() as (id: string) => Promise<unknown>;
+        client.cancelCashReceipt.mockImplementation(async (id: string) => {
+          let chargeLocked!: () => void;
+          const held = new Promise<void>((resolve) => (chargeLocked = resolve));
+          refunding = refundDb.transaction(async (tx) => {
+            await tx.select({ id: charges.id }).from(charges).where(eq(charges.id, w.chargeId)).for('update');
+            await tx.insert(refunds).values({
+              id: randomUUID(),
+              chargeId: w.chargeId,
+              intentId: w.intentId,
+              amount: 3000,
+              currency: 'KRW',
+              status: 'SUCCEEDED',
+            });
+            chargeLocked();
+            await stamp;
+            await reconciler.markForReconcile(tx, w.chargeId);
+          });
+          await held;
+
+          return cancel(id);
+        });
+
+        const reconciling = reconciler.reconcileCharge(w.chargeId);
+        await waitForLockWait(pid);
+        release();
+
+        const results = await Promise.allSettled([reconciling, refunding]);
+        expect(results.map((r) => (r.status === 'rejected' ? causeOf(r.reason) : r.status))).toEqual([
+          'fulfilled',
+          'fulfilled',
+        ]);
+
+        const rows = await markersOf(w.intentId);
+        expect(rows.map((r) => [r.status, r.amount])).toEqual([
+          ['CANCELED', 10000],
+          ['ISSUED', 6000],
+        ]);
+      } finally {
+        await reconcileSql.end();
+        await refundSql.end();
+      }
+    });
+
+    function causeOf(reason: unknown): string {
+      const cause = reason instanceof Error && reason.cause instanceof Error ? reason.cause : reason;
+
+      return cause instanceof Error ? cause.message : String(cause);
+    }
+
+    async function waitForLockWait(pid: number): Promise<void> {
+      for (let i = 0; i < 100; i++) {
+        const [row] = await sql<Array<{ wait: string | null }>>`
+          select wait_event_type as wait from pg_stat_activity where pid = ${pid}`;
+        if (row?.wait === 'Lock') return;
+
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+
+      throw new Error(`backend ${pid} never waited on a lock`);
+    }
 
     it('a cancel unknown for over 3 days is flagged CANCEL_UNKNOWN, stays auto retrying and blocks admin retry', async () => {
       const w = await withdrawal();
