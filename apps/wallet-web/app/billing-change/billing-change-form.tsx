@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-// import { resolveCashReceiptNumber } from '@/lib/cms-cash-receipt';
+import { appendCashReceiptNumber } from '@/lib/cms-cash-receipt';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -94,7 +94,7 @@ export function BillingChangeForm({
     formData.append('payerNumber', payerNumber);
     formData.append('paymentNumber', paymentNumber);
     formData.append('phone', phone);
-    // formData.append('cashReceiptNumber', resolveCashReceiptNumber(details));
+    appendCashReceiptNumber(formData, details);
     formData.append('file', blob, 'signature.png');
 
     const intent = subscribeIntentOf(returnUrl);
