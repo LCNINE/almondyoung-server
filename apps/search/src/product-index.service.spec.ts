@@ -215,6 +215,7 @@ describe('ProductIndexService.upsertProduct', () => {
       status: 'active',
       // 회원 전용 노출 플래그. 색인 문서 계약의 필수 필드이고 검색 필터가 이걸 본다.
       is_visible_to_members_only: false,
+      is_addon_only: false,
       changed_at: '2026-06-08T00:00:00.000Z',
       updated_at: '2026-06-08T00:00:00.000Z',
     };
@@ -344,6 +345,48 @@ describe('ProductIndexService.searchProducts - sort=review', () => {
     const [firstCallArg] = client.search.mock.calls[0];
     expect(firstCallArg.body.query).not.toHaveProperty('function_score');
     expect(firstCallArg.body.query).toHaveProperty('bool');
+  });
+});
+
+describe('ProductIndexService.searchProducts - addon-only exclusion', () => {
+  async function buildService() {
+    const client = makeOpenSearchClient();
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        ProductIndexService,
+        { provide: OpenSearchService, useValue: makeOpenSearchService(client) },
+        { provide: ConfigService, useValue: makeConfigService() },
+        { provide: EmbeddingService, useValue: makeEmbeddingService() },
+        { provide: SpellCorrectionService, useValue: makeSpellCorrectionService() },
+        dictionaryRepository,
+        SearchDictionaryService,
+        { provide: CategoryNameIndexService, useValue: makeCategoryNameIndexService() },
+      ],
+    }).compile();
+
+    return { service: module.get(ProductIndexService), client };
+  }
+
+  it('query always excludes is_addon_only true', async () => {
+    const { service, client } = await buildService();
+
+    await service.searchProducts({ q: '글루', sort: 'relevance', page: 1, size: 20 } as any);
+    await service.searchProducts({ q: '글루', sort: 'relevance', page: 1, size: 20, includeMembersOnly: true } as any);
+
+    const queries = client.search.mock.calls.map((call) => JSON.stringify(call[0].body.query));
+
+    expect(queries.length).toBeGreaterThan(1);
+    expect(queries.every((query) => query.includes('{"term":{"is_addon_only":true}}'))).toBe(true);
+  });
+
+  it('adds the is_addon_only mapping on startup without failing when it errors', async () => {
+    const { service, client } = await buildService();
+    client.indices.putMapping.mockRejectedValueOnce(new Error('boom'));
+
+    await service.onModuleInit();
+
+    const bodies = client.indices.putMapping.mock.calls.map((call) => JSON.stringify(call[0].body));
+    expect(bodies.some((body) => body.includes('is_addon_only'))).toBe(true);
   });
 });
 

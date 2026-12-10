@@ -5,6 +5,7 @@ import {
   requiresMembershipToPurchase,
   filterProductsForMemberState,
   isMembershipPriceHiddenProduct,
+  isAddonOnlyProduct,
   isVisibleToMembersOnlyProduct,
   sanitizeProductForNonMember,
   transformStoreProductsPayload,
@@ -200,6 +201,47 @@ describe('transformStoreProductsPayload', () => {
 
     expect(result.product.id).toBe('prod_normal');
     expect(result.product.variants?.[0]?.metadata).toEqual({ sku: 'SKU-1' });
+  });
+
+  it('drops addon-only products from a list payload', () => {
+    const payload = {
+      products: [
+        makeProduct({ id: 'prod_addon_bool', metadata: { isAddonOnly: true } }),
+        makeProduct({ id: 'prod_addon_str', metadata: { isAddonOnly: 'true' } }),
+        makeProduct({ id: 'prod_other', metadata: { isAddonOnly: false } }),
+      ],
+      count: 3,
+    };
+
+    const forGuest = transformStoreProductsPayload(payload, false) as typeof payload;
+    const forMember = transformStoreProductsPayload(payload, true) as typeof payload;
+
+    expect(forGuest.products.map((product) => product.id)).toEqual(['prod_other']);
+    expect(forMember.products.map((product) => product.id)).toEqual(['prod_other']);
+  });
+
+  it('keeps them when the request names id or handle', () => {
+    const payload = { products: [makeProduct({ id: 'prod_addon', metadata: { isAddonOnly: true } })] };
+
+    const result = transformStoreProductsPayload(payload, false, { keepAddonOnly: true }) as typeof payload;
+
+    expect(result.products.map((product) => product.id)).toEqual(['prod_addon']);
+  });
+
+  it('keeps a single product payload', () => {
+    const payload = { product: makeProduct({ id: 'prod_addon', metadata: { isAddonOnly: true } }) };
+
+    const result = transformStoreProductsPayload(payload, false) as typeof payload;
+
+    expect(result.product.id).toBe('prod_addon');
+  });
+
+  it('isAddonOnlyProduct accepts boolean true and string true only', () => {
+    expect(isAddonOnlyProduct({ metadata: { isAddonOnly: true } })).toBe(true);
+    expect(isAddonOnlyProduct({ metadata: { isAddonOnly: 'true' } })).toBe(true);
+    expect(isAddonOnlyProduct({ metadata: { isAddonOnly: false } })).toBe(false);
+    expect(isAddonOnlyProduct({ metadata: null })).toBe(false);
+    expect(isAddonOnlyProduct({})).toBe(false);
   });
 
   it('products/product가 없는 payload는 그대로 반환한다', () => {

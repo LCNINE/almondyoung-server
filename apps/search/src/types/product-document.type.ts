@@ -149,6 +149,7 @@ export const PRODUCTS_INDEX_MAPPINGS = {
     max_membership_price: { type: 'long' as const },
     status: { type: 'keyword' as const },
     is_visible_to_members_only: { type: 'boolean' as const },
+    is_addon_only: { type: 'boolean' as const },
     changed_at: { type: 'date' as const },
     updated_at: { type: 'date' as const },
     review_count: { type: 'integer' as const },
@@ -183,6 +184,12 @@ export const SALES_FIELDS_MAPPINGS = {
 export const MEMBERS_ONLY_FIELD_MAPPINGS = {
   properties: {
     is_visible_to_members_only: { type: 'boolean' as const },
+  },
+} as const;
+
+export const ADDON_ONLY_FIELD_MAPPINGS = {
+  properties: {
+    is_addon_only: { type: 'boolean' as const },
   },
 } as const;
 
@@ -245,6 +252,7 @@ export interface SearchProductDocument {
   max_membership_price: number | null;
   status: string;
   is_visible_to_members_only: boolean;
+  is_addon_only: boolean;
   changed_at: string;
   updated_at: string;
   review_count?: number;

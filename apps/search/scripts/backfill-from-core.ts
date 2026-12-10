@@ -43,6 +43,7 @@ type ActiveVersionRow = {
   seoKeywords: string[] | null;
   status: 'draft' | 'inactive' | 'active';
   isVisibleToMembersOnly: boolean;
+  isAddonOnly: boolean;
   updatedAt: Date;
 };
 
@@ -218,6 +219,7 @@ async function fetchActiveVersionsBatch(
       seoKeywords: productMasterVersions.seoKeywords,
       status: productMasterVersions.status,
       isVisibleToMembersOnly: productMasterVersions.isVisibleToMembersOnly,
+      isAddonOnly: productMasterVersions.isAddonOnly,
       updatedAt: productMasterVersions.updatedAt,
     })
     .from(productMasterVersions)
@@ -390,6 +392,7 @@ function buildDocuments(
       max_membership_price: prices?.maxMembershipPrice ?? null,
       status: row.status,
       is_visible_to_members_only: row.isVisibleToMembersOnly ?? false,
+      is_addon_only: row.isAddonOnly ?? false,
       changed_at: updatedAtIso,
       updated_at: updatedAtIso,
     };
