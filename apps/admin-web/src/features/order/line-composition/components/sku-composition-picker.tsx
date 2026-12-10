@@ -213,11 +213,6 @@ export function SkuSearchPanel({
             )}
           </tbody>
         </table>
-
-        {/* 페이지 네이션 */}
-        <div className="text-center py-2 border-t">
-          <span className="text-xs text-gray-400">페이지 네이션</span>
-        </div>
       </div>
     </div>
   );
