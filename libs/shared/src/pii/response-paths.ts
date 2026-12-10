@@ -63,7 +63,7 @@ export function redactUndeclaredPiiKeys(
     const allowed = new Set(declared.map(([field]) => field.slice(prefix.length).split('.')[0]));
     const scalarLeaves = new Set(
       declared
-        .filter(([field, kind]) => !field.slice(prefix.length).includes('.') && kind !== 'redact')
+        .filter(([field]) => !field.slice(prefix.length).includes('.'))
         .map(([field]) => field.slice(prefix.length)),
     );
 

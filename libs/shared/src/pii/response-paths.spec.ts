@@ -195,7 +195,12 @@ describe('redactUndeclaredPiiKeys', () => {
   it('removes object and array values from declared scalar leaves, including with raw access', () => {
     const phone = { nested: 'synthetic private value' };
     const body = {
-      shippingAddress: { recipientName: ['synthetic private value'], phone, customsCode: 'P000000000' },
+      shippingAddress: {
+        recipientName: ['synthetic private value'],
+        phone,
+        customsCode: 'P000000000',
+        notes: { nested: 'synthetic private value' },
+      },
     };
     const result = redactUndeclaredPiiKeys(
       body,
@@ -203,13 +208,20 @@ describe('redactUndeclaredPiiKeys', () => {
         'shippingAddress.recipientName': 'name',
         'shippingAddress.phone': 'phone',
         'shippingAddress.customsCode': 'secret',
+        'shippingAddress.notes': 'redact',
       },
       ['shippingAddress'],
     );
 
-    expect(result.body).toEqual({ shippingAddress: { recipientName: null, phone: null, customsCode: 'P000000000' } });
-    expect(result.redactedPaths).toEqual(['shippingAddress.recipientName', 'shippingAddress.phone']);
-    expect(result.redactedValueCount).toBe(2);
+    expect(result.body).toEqual({
+      shippingAddress: { recipientName: null, phone: null, customsCode: 'P000000000', notes: null },
+    });
+    expect(result.redactedPaths).toEqual([
+      'shippingAddress.recipientName',
+      'shippingAddress.phone',
+      'shippingAddress.notes',
+    ]);
+    expect(result.redactedValueCount).toBe(3);
     expect(body.shippingAddress.phone).toBe(phone);
   });
 });
