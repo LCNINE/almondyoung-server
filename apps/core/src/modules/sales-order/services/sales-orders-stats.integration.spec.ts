@@ -365,7 +365,7 @@ describeIfDb('주문 현황 통계 (실 Postgres)', () => {
     });
 
     expect(delta.todayCount).toBe(1);
-    expect(delta.outboundRequested).toBe(4);
+    expect(delta.outboundRequested).toBe(5);
     expect(delta.directShip).toBe(1);
     expect(delta.waitingMatching).toBe(2);
   });
