@@ -636,7 +636,9 @@ export default function OrderTable() {
           )}
           {isFetching && <span className="text-xs text-gray-500">갱신 중</span>}
           <SearchScopeNotice
-            active={listSettled && filter.keywordType === '통합검색'}
+            active={
+              listSettled && !listFailed && filter.keywordType === '통합검색'
+            }
             keyword={filter.keyword}
             scope={keywordScope}
           />
