@@ -30,6 +30,24 @@ describe("readAddonLinks", () => {
     expect(links.map((l) => l.masterId)).toEqual(["a", "b"])
     expect(readAddonLinks(undefined)).toEqual([])
   })
+
+  it("drops entries with a bad label, bad sortOrder or missing ids", () => {
+    const links = readAddonLinks({
+      addons: [
+        { masterId: "m", variantId: "v", label: 123, sortOrder: 1 },
+        { masterId: "m", variantId: "v", label: null, sortOrder: "bad" },
+        { masterId: "m", variantId: "v", label: null, sortOrder: NaN },
+        { masterId: "m", variantId: "v", label: null },
+        { masterId: "", variantId: "v", label: null, sortOrder: 1 },
+        { masterId: "m", label: null, sortOrder: 1 },
+        { masterId: "m", variantId: "v", label: "keep", sortOrder: 0 },
+      ],
+    })
+
+    expect(links).toEqual([
+      { masterId: "m", variantId: "v", label: "keep", sortOrder: 0 },
+    ])
+  })
 })
 
 describe("resolveAddonChoices", () => {

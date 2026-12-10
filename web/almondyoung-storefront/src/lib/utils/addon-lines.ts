@@ -39,12 +39,10 @@ export function readAddonLinks(metadata: unknown): AddonLink[] {
     if (typeof masterId !== "string" || !masterId) continue
     if (typeof variantId !== "string" || !variantId) continue
 
-    links.push({
-      masterId,
-      variantId,
-      label: typeof label === "string" && label ? label : null,
-      sortOrder: typeof sortOrder === "number" ? sortOrder : 0,
-    })
+    if (label !== null && typeof label !== "string") continue
+    if (typeof sortOrder !== "number" || !Number.isFinite(sortOrder)) continue
+
+    links.push({ masterId, variantId, label, sortOrder })
   }
 
   return links.sort((a, b) => a.sortOrder - b.sortOrder)
@@ -65,7 +63,7 @@ export function resolveAddonChoices(
 
     choices.push({
       variantId: variant.id,
-      label: link.label ?? `${product.title} / ${variant.title}`,
+      label: link.label || `${product.title} / ${variant.title}`,
       variant,
       soldOut: isVariantSoldOut(variant),
     })
