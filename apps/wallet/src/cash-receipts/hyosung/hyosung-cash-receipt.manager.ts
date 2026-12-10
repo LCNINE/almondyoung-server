@@ -295,10 +295,13 @@ export class HyosungCashReceiptManager {
       await this.settle(issue.receiptId, outcome);
     }
 
-    await this.dbService.run((tx) => this.markLegsForReconcile(tx, legIds));
+    await this.dbService.run(async (tx) => {
+      await this.lockCharges(tx, legIds);
+      await this.markLegsForReconcile(tx, legIds);
+    });
   }
 
-  /** 환불을 성공으로 확정하는 트랜잭션 안에서 부른다. 효성은 부르지 않고 이 결제분의 효성 영수증에 맞추기 표식만 찍는다. */
+  /** 환불을 성공으로 확정하는 트랜잭션 안에서 부른다. 부르는 쪽이 결제 건을 먼저 잠근다. 효성은 부르지 않고 이 결제분의 효성 영수증에 맞추기 표식만 찍는다. */
   async markForReconcile(tx: TxFor<WalletSchema>, chargeId: string): Promise<void> {
     const [charge] = await tx.select().from(charges).where(eq(charges.id, chargeId)).limit(1);
     if (!charge) return;
@@ -578,6 +581,7 @@ export class HyosungCashReceiptManager {
     }
 
     const reissue = await this.runConfirm(async (tx) => {
+      await this.lockLegsOf(tx, row.chargeId);
       const locked = await this.lockUnchanged(tx, row);
       await this.clearAttention(tx, locked.id);
       if (found.kind === 'not_found') return this.recordReplacement(tx, locked);
@@ -640,6 +644,7 @@ export class HyosungCashReceiptManager {
     }
 
     await this.runConfirm(async (tx) => {
+      await this.lockLegsOf(tx, row.chargeId);
       const locked = await this.lockUnchanged(tx, row);
       const theirAmount = found.data.totalAmount;
       if (found.kind === 'issued' && theirAmount !== undefined && theirAmount !== locked.amount) {
@@ -716,6 +721,23 @@ export class HyosungCashReceiptManager {
       }
       throw error;
     }
+  }
+
+  /** 영수증 행보다 결제 건을 먼저 잠근다 — 환불 확정이 결제 건을 잡고 영수증을 기다리는 순서와 같게. 여러 건이면 id 순 */
+  private async lockCharges(tx: TxFor<WalletSchema>, chargeIds: string[]): Promise<void> {
+    await tx
+      .select({ id: charges.id })
+      .from(charges)
+      .where(inArray(charges.id, chargeIds))
+      .orderBy(asc(charges.id))
+      .for('no key update');
+  }
+
+  private async lockLegsOf(tx: TxFor<WalletSchema>, chargeId: string): Promise<void> {
+    const [charge] = await tx.select().from(charges).where(eq(charges.id, chargeId)).limit(1);
+    if (!charge) return;
+
+    await this.lockCharges(tx, await legChargeIds(tx, charge));
   }
 
   private async lockUnchanged(tx: TxFor<WalletSchema>, row: ReceiptRow): Promise<ReceiptRow> {
@@ -1219,6 +1241,8 @@ export class HyosungCashReceiptManager {
     chargeAmount: number,
     legIds: string[],
   ): Promise<CancelStep | IssueStep | null> {
+    await this.lockCharges(tx, legIds);
+
     const [live] = await tx
       .select()
       .from(cashReceipts)
@@ -1429,6 +1453,8 @@ export class HyosungCashReceiptManager {
     legIds: string[],
   ): Promise<IssueStep | null> {
     return this.dbService.run(async (tx) => {
+      await this.lockCharges(tx, legIds);
+
       const [row] = await tx
         .select()
         .from(cashReceipts)
