@@ -15,7 +15,7 @@ export function defaultCashReceiptNumber(choice: CashReceiptChoice): string {
   return choice.holderType === 'business' ? choice.payerNumber : choice.phone;
 }
 
-/** 서버에 보낼 현금영수증 번호. 끄면 빈 값이고, 빈 값은 저장된 번호를 지운다. */
+/** 끄면 빈 값을 보낸다. */
 export function resolveCashReceiptNumber(choice: CashReceiptChoice): string {
   if (!choice.cashReceipt) return '';
 
@@ -24,7 +24,9 @@ export function resolveCashReceiptNumber(choice: CashReceiptChoice): string {
   return custom || defaultCashReceiptNumber(choice);
 }
 
-export function appendCashReceiptNumber(formData: FormData, choice: CashReceiptChoice): void {
+export function appendCashReceiptNumber(formData: FormData, choice: CashReceiptChoice, touched = true): void {
+  if (!touched) return;
+
   formData.append('cashReceiptNumber', resolveCashReceiptNumber(choice));
 }
 
