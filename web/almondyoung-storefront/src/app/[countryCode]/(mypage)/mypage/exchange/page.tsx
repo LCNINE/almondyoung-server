@@ -109,6 +109,7 @@ async function loadReturnData(
       variantTitle: getVariantOptionLabel(item.variant, item.variant_title),
       thumbnail: item.thumbnail ? getThumbnailUrl(item.thumbnail) : null,
       quantity: item.quantity,
+      metadata: item.metadata ?? null,
     })),
     returnable,
     new Date(),

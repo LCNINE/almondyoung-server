@@ -550,6 +550,7 @@
       "nextPage": "Next",
       "recent6m": "Last 6 months",
       "showMoreItems": "Show {count} more items",
+      "addonBadge": "Add-on",
       "totalPaid": "Total paid",
       "itemQuantity": "Qty {count}",
       "itemReturn": {

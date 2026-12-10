@@ -550,6 +550,7 @@
       "nextPage": "다음",
       "recent6m": "최근 6개월",
       "showMoreItems": "상품 {count}개 더보기",
+      "addonBadge": "선택 옵션",
       "totalPaid": "총 결제금액",
       "itemQuantity": "{count}개",
       "itemReturn": {

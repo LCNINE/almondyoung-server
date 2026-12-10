@@ -36,7 +36,7 @@ import {
 import { canConfirmPurchase } from "@/lib/orders/core-order-view"
 import {
   ExternalLink,
-  MoreVertical,
+  MoreHorizontal,
   Package,
   RefreshCw,
   RotateCcw,
@@ -68,7 +68,7 @@ interface OrderActionsProps {
   isDetails?: boolean
   hasReturns?: boolean
   trackingHref?: string
-  children?: (actions: ReactNode) => ReactNode
+  children?: (actions: ReactNode, statusMenu: ReactNode) => ReactNode
 }
 
 /**
@@ -320,7 +320,7 @@ export default function OrderActions({
     })
   }
 
-  // 모바일은 주요 버튼 하나와 더보기 메뉴로 나눈다.
+  // 모바일은 주요 버튼 둘과 더보기 메뉴로 나눈다.
   const primaryKey = canConfirm
     ? "confirm"
     : canTrack
@@ -333,7 +333,12 @@ export default function OrderActions({
             : "refundRequest"
           : null
   const primaryAction = actions.find((a) => a.key === primaryKey)
-  const menuActions = actions.filter((a) => a.key !== primaryKey)
+  const secondaryAction = actions.find(
+    (a) => a.key !== primaryKey && !a.disabled && !a.danger
+  )
+  const menuActions = actions.filter(
+    (a) => a !== primaryAction && a !== secondaryAction
+  )
 
   const renderButton = (action: OrderAction, size: "md" | "lg") => {
     const button = (
@@ -406,6 +411,26 @@ export default function OrderActions({
     )
   }
 
+  const statusMenu =
+    menuActions.length > 0 ? (
+      <div className="-my-1 -mr-2 shrink-0 md:hidden">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className="flex h-8 w-8 items-center justify-center rounded-md transition hover:bg-gray-50"
+              aria-label="더보기"
+            >
+              <MoreHorizontal className="h-5 w-5 text-gray-600" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-44">
+            {menuActions.map(renderMenuItem)}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    ) : null
+
   const controls = (
     <>
       {actions.length > 0 && (
@@ -416,7 +441,6 @@ export default function OrderActions({
         </div>
       )}
 
-      {/* 모바일: 주요 버튼 + 더보기 메뉴 */}
       <div className="flex items-center gap-2 md:hidden">
         {primaryAction ? (
           <div className="flex-1">{renderButton(primaryAction, "md")}</div>
@@ -436,23 +460,10 @@ export default function OrderActions({
             </CustomButton>
           </LocalizedClientLink>
         )}
-
-        {menuActions.length > 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-gray-300 bg-white transition hover:bg-gray-50"
-                aria-label="더보기"
-              >
-                <MoreVertical className="h-4 w-4 text-gray-600" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              {menuActions.map(renderMenuItem)}
-            </DropdownMenuContent>
-          </DropdownMenu>
+        {secondaryAction && (
+          <div className="flex-1">{renderButton(secondaryAction, "md")}</div>
         )}
+        {!children && statusMenu}
       </div>
 
       {(isDetails || cancelUnavailableReason === "print_in_production") &&
@@ -471,7 +482,7 @@ export default function OrderActions({
 
   return (
     <>
-      {children ? children(controls) : controls}
+      {children ? children(controls, statusMenu) : controls}
       {showBankTransferCancelGuide &&
         refundIntentId &&
         !hasPendingRefundRequest &&

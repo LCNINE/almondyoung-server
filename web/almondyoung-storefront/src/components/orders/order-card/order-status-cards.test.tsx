@@ -423,6 +423,62 @@ describe("status cards and order actions", () => {
     expect(links[0].textContent).toBe("주문 취소")
   })
 
+  it("모바일 더보기는 주문 상태 줄 오른쪽 끝에 두고 버튼 줄엔 주요 버튼 둘만 둔다", async () => {
+    await render(
+      <OrderActions
+        orderId="order-3065"
+        paymentStatus="captured"
+        productName="준비 상품"
+        availableActions={["track", "return", "exchange"]}
+        trackingHref="/mypage/order/track?orderId=order-3065"
+      >
+        {(actions, statusMenu) => (
+          <OrderSummaryCard
+            orderId="order-3065"
+            orderDate="10/20"
+            status="배송 완료"
+            items={[{ id: "b", title: "준비 상품", price: "2,000원", thumbnail: "" }]}
+            statusMenu={statusMenu}
+          >
+            {actions}
+          </OrderSummaryCard>
+        )}
+      </OrderActions>
+    )
+    const more = container.querySelector('button[aria-label="더보기"]')!
+    const mobileRow = Array.from(container.querySelectorAll("div.md\\:hidden")).find(
+      (row) => row.classList.contains("gap-2")
+    )!
+
+    expect(more.closest("div.mb-3")?.querySelector("h3")?.textContent).toBe("배송 완료")
+    expect(mobileRow.querySelector('button[aria-label="더보기"]')).toBeNull()
+    expect(Array.from(mobileRow.querySelectorAll("button")).map((b) => b.textContent)).toEqual([
+      "배송 조회",
+      "반품 신청",
+    ])
+  })
+
+  it("선택 옵션 줄은 본품 아래에 표시를 달고 리뷰 버튼은 본품 것만 둔다", async () => {
+    await render(
+      <OrderSummaryCard
+        orderId="order-3065"
+        orderDate="10/20"
+        status="배송 완료"
+        items={[
+          { id: "m", title: "본품", price: "1원", thumbnail: "", reviewHref: "/review/m" },
+          { id: "x", title: "추가", price: "1원", thumbnail: "", isAddon: true },
+        ]}
+      />
+    )
+
+    expect(container.textContent).toContain(`${mypage.order.list.addonBadge}추가`)
+    expect(
+      Array.from(container.querySelectorAll("a")).filter(
+        (a) => a.textContent === mypage.order.actions.writeReview
+      )
+    ).toHaveLength(1)
+  })
+
   it("auto-opens only the active responsive layout's dialog", async () => {
     window.matchMedia = ((query: string) => ({
       matches: query === "(min-width: 1024px)",

@@ -50,6 +50,7 @@ function StatusCard({
   hideDigitalDownload,
   showDesigns,
   renderItemExtra,
+  statusMenu,
   children,
 }: {
   group: OrderStatusGroup
@@ -58,6 +59,7 @@ function StatusCard({
   hideDigitalDownload?: boolean
   showDesigns?: boolean
   renderItemExtra?: (itemId: string) => ReactNode
+  statusMenu?: ReactNode
   children?: ReactNode
 }) {
   const t = useTranslations("mypage.order")
@@ -105,12 +107,16 @@ function StatusCard({
                 </span>
               )}
           </h3>
+          {statusMenu}
         </div>
         <div className="divide-y divide-gray-100">
           {items.map((item) => (
             <div
               key={item.id}
-              className="flex items-center gap-3.5 py-4 first:pt-0 last:pb-0"
+              className={cn(
+                "flex items-center gap-3.5 py-4 first:pt-0 last:pb-0",
+                item.isAddon && "bg-muted/40 pl-6"
+              )}
             >
               {showDesigns && item.almondDesignId ? (
                 // 시안 썸네일은 버튼이라 상품 링크 밖에 둔다
@@ -123,6 +129,11 @@ function StatusCard({
                 thumbnail(item)
               )}
               <div className="flex min-w-0 flex-1 flex-col gap-1">
+                {item.isAddon && (
+                  <p className="text-muted-foreground text-xs font-medium">
+                    {t("list.addonBadge")}
+                  </p>
+                )}
                 <ItemLink href={item.href} className="min-w-0">
                   <p className="line-clamp-2 text-sm font-medium text-black md:text-base">
                     {item.title}
@@ -221,6 +232,7 @@ export default function OrderStatusCards({
   hideDigitalDownload,
   showDesigns,
   renderItemExtra,
+  statusMenu,
   children,
 }: {
   status: string
@@ -233,6 +245,7 @@ export default function OrderStatusCards({
   showDesigns?: boolean
   // 줄 아래에 덧붙일 내용(파일 문제로 멈춘 인쇄 줄의 다시 올리기 등)
   renderItemExtra?: (itemId: string) => ReactNode
+  statusMenu?: ReactNode
   children?: ReactNode
 }) {
   const groups = groupOrderItems(items, status, deliveryInfo)
@@ -248,6 +261,7 @@ export default function OrderStatusCards({
           hideDigitalDownload={hideDigitalDownload}
           showDesigns={showDesigns}
           renderItemExtra={renderItemExtra}
+          statusMenu={group.isOrderStatus ? statusMenu : null}
         >
           {group.isOrderStatus ? children : null}
         </StatusCard>

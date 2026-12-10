@@ -550,6 +550,7 @@
       "nextPage": "次へ",
       "recent6m": "直近6か月",
       "showMoreItems": "商品をあと{count}件表示",
+      "addonBadge": "追加オプション",
       "totalPaid": "お支払い合計",
       "itemQuantity": "{count}個",
       "itemReturn": {

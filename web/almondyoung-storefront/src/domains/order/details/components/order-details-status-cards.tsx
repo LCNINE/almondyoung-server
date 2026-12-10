@@ -91,7 +91,7 @@ export default function OrderDetailsStatusCards({
       }
       isDetails
     >
-      {(actions) => (
+      {(actions, statusMenu) => (
         <OrderStatusCards
           status={status}
           items={items}
@@ -106,6 +106,7 @@ export default function OrderDetailsStatusCards({
             return progress ? <PrintProgressLine progress={progress} /> : null
           }}
           paymentStatusLabel={awaitingDeposit ? "입금 대기" : undefined}
+          statusMenu={statusMenu}
         >
           {actions}
         </OrderStatusCards>
