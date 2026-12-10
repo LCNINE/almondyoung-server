@@ -1484,10 +1484,12 @@ describeIfDb('OutboundPreparationReader (DB integration)', () => {
           .find(({ bucket }) => bucket === 'resume')
           ?.shipments.map(({ shipmentId, reason }) => [shipmentId, reason]),
       );
+      const codes = summary.buckets.find(({ bucket }) => bucket === 'resume')?.shipments.map((s) => s.carrierCode);
 
+      expect(codes).toContain('ERROR-01');
       expect(reasons).toEqual(
         new Map([
-          [rejected.shipment.id, '운송사가 송장 번호를 주지 않았어요 (ERROR-01) — 상자 화면에서 확인해요'],
+          [rejected.shipment.id, '운송사가 송장 번호를 주지 않았어요 — 상자 화면에서 확인해요'],
           [reissued.shipment.id, '운송사 응답을 확인하지 못했어요 — 상자 화면에서 송장 상태를 확인해요'],
           [untouched.shipment.id, null],
         ]),
