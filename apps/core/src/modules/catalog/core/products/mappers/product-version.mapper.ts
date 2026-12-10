@@ -24,6 +24,7 @@ export interface ProductVersionDetailResponseDto {
   hideMembershipPriceForNonMembers: boolean;
   isVisibleToMembersOnly: boolean;
   isOverseas: boolean;
+  isAddonOnly: boolean;
   productInfo: ProductInfoJson | null;
   /** @deprecated use hideMembershipPriceForNonMembers */
   isMembershipOnly: boolean;
@@ -89,6 +90,7 @@ export class ProductVersionMapper {
       hideMembershipPriceForNonMembers: detail.hideMembershipPriceForNonMembers ?? detail.isMembershipOnly ?? false,
       isVisibleToMembersOnly: detail.isVisibleToMembersOnly ?? false,
       isOverseas: detail.isOverseas ?? false,
+      isAddonOnly: detail.isAddonOnly ?? false,
       productInfo: detail.productInfo ?? null,
       isMembershipOnly: detail.hideMembershipPriceForNonMembers ?? detail.isMembershipOnly ?? false,
       productType: detail.productType,

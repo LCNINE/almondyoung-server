@@ -55,6 +55,9 @@ export class ProductMasterDto {
   @ApiProperty({ description: '해외직구 상품 여부 (체크아웃 시 개인통관고유부호 필수)', nullable: true })
   isOverseas: boolean | null;
 
+  @ApiProperty({ description: '추가 상품 전용 여부', nullable: true })
+  isAddonOnly: boolean | null;
+
   @ApiProperty({ description: '스토어프론트 «상품정보» 표', type: ProductInfoDto, nullable: true })
   productInfo: ProductInfoDto | null;
 

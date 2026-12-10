@@ -20,6 +20,10 @@ import { ProductModel3dProjection } from './services/product-model3d-projection'
 import { ProductMatchingModule } from '../../../product-matching/product-matching.module';
 import { LibraryModule } from '../../../library/library.module';
 import { VariantDisplayNameReader } from './variant-display-name.reader';
+import { ProductAddonController } from '../addons/product-addon.controller';
+import { ProductAddonService } from '../addons/product-addon.service';
+import { ProductAddonManager } from '../addons/product-addon.manager';
+import { ProductAddonReader } from '../addons/product-addon.reader';
 import { ProductSellableQuantityModule } from '../../../inventory/product-sellable-quantity/product-sellable-quantity.module';
 
 @Module({
@@ -30,6 +34,7 @@ import { ProductSellableQuantityModule } from '../../../inventory/product-sellab
     ProductMasterVersionsController,
     ProductVersionsController,
     ProductPurchaseConstraintsController,
+    ProductAddonController,
   ],
   providers: [
     ProductMastersService,
@@ -45,6 +50,9 @@ import { ProductSellableQuantityModule } from '../../../inventory/product-sellab
     ProductModel3dLoader,
     ProductModel3dProjection,
     VariantDisplayNameReader,
+    ProductAddonReader,
+    ProductAddonManager,
+    ProductAddonService,
   ],
   exports: [
     ProductMastersService,
@@ -65,6 +73,7 @@ import { ProductSellableQuantityModule } from '../../../inventory/product-sellab
     ProductVersionReadLoader,
     // 판매주문 쪽(주문 편집 관문)이 «보낼 것 더하기» 줄 이름을 적는 데 쓴다. CatalogModule 이 ProductsModule 을 export 한다.
     VariantDisplayNameReader,
+    ProductAddonManager,
   ],
 })
 export class ProductsModule {}

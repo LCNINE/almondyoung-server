@@ -256,6 +256,7 @@ export interface CreateMasterDto {
   hideMembershipPriceForNonMembers?: boolean;
   isVisibleToMembersOnly?: boolean;
   isOverseas?: boolean;
+  isAddonOnly?: boolean;
   productInfo?: ProductInfoJson | null;
   /** @deprecated use hideMembershipPriceForNonMembers */
   isMembershipOnly?: boolean;
@@ -272,6 +273,7 @@ export interface MasterListItemDto {
   hideMembershipPriceForNonMembers: boolean;
   isVisibleToMembersOnly: boolean;
   isOverseas: boolean;
+  isAddonOnly: boolean;
   /** @deprecated use hideMembershipPriceForNonMembers */
   isMembershipOnly: boolean;
   status: string;

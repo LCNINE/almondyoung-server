@@ -57,6 +57,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       getForVersion: jest.fn().mockResolvedValue(null),
       upsertForVersion: jest.fn().mockResolvedValue(null),
     };
+    const productAddons = { assertValid: jest.fn().mockResolvedValue(undefined) };
 
     const service = new ProductVersionsService(
       { run: (fn: any, t?: any) => (t ? fn(t) : fn(undefined)) } as any,
@@ -69,6 +70,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       productSellableQuantity as any,
       purchaseConstraints as any,
       { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
+      productAddons as any,
     );
     jest.spyOn(service, 'compareVersions').mockResolvedValue([]);
 
@@ -80,6 +82,7 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
       priceCacheService,
       productSellableQuantity,
       purchaseConstraints,
+      productAddons,
     };
   }
 
@@ -584,6 +587,22 @@ describe('ProductVersionsService Medusa projection outbox events', () => {
     expect(version.productCode).toBe('AY-10042');
   });
 
+  it('publish fails when a linked product gained addons after linking', async () => {
+    const { service, productAddons } = makeService();
+    const addons = [{ masterId: 'master-2', variantId: 'variant-2', label: null, sortOrder: 0 }];
+    const version = { id: 'version-addons', masterId: 'master-1', status: 'draft', name: 'With Addons', productCode: 'AY-1', bulkSessionId: null, addons };
+    const tx = { execute: jest.fn(), update: jest.fn() };
+    jest.spyOn(service as any, 'getVersionById').mockResolvedValue(version);
+    jest.spyOn(service as any, 'getActiveVersion').mockResolvedValue(null);
+    for (const m of ['_validateVariantCodeUniqueness', 'validateProductCodeUniqueness', '_validateDigitalAssetLinks'])
+      jest.spyOn(service as any, m).mockResolvedValue(undefined);
+    productAddons.assertValid.mockRejectedValue(new Error('linked product has addons'));
+
+    await expect(service.publishVersion(version.id, 'user-1', tx as any)).rejects.toThrow('linked product has addons');
+    expect(productAddons.assertValid).toHaveBeenCalledWith('master-1', addons, tx);
+    expect(tx.update).not.toHaveBeenCalled();
+  });
+
   it('품번코드가 이미 있으면 발번하지 않고 그대로 둔다', async () => {
     const { service } = makeService();
     const version = {
@@ -796,6 +815,7 @@ describe('ProductVersionsService copy mappings', () => {
       {} as any,
       {} as any,
       { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
+      { assertValid: async () => undefined } as any,
     );
   }
 
@@ -878,6 +898,7 @@ describe('ProductVersionsService productCode publish validation', () => {
       {} as any,
       {} as any, // purchaseConstraints
       { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
+      { assertValid: async () => undefined } as any,
     );
   }
 
@@ -923,6 +944,7 @@ describe('ProductVersionsService digital asset-link publish guard', () => {
       {} as any,
       {} as any, // purchaseConstraints
       { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
+      { assertValid: async () => undefined } as any,
     );
   }
 
@@ -1009,6 +1031,7 @@ describe('ProductVersionsService deleteDraftVersion purchase constraint cleanup'
       {} as any,
       {} as any,
       { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
+      { assertValid: async () => undefined } as any,
     );
   }
 
@@ -1208,6 +1231,7 @@ describe('ProductVersionsService.getMyDraftVersions', () => {
       {} as any,
       {} as any, // purchaseConstraints
       { copyMapping: async () => undefined, deleteForVersion: async () => undefined, assertCompatibleWithPrices: async () => undefined } as any,
+      { assertValid: async () => undefined } as any,
     );
   }
 

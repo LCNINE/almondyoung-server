@@ -47,6 +47,7 @@ import { productVariantDigitalAssetLinks } from '../../../../library/schema/libr
 import { ProductSellableQuantityService } from '../../../../inventory/product-sellable-quantity/services/product-sellable-quantity.service';
 import { ProductPurchaseConstraintsService } from './product-purchase-constraints.service';
 import { QuantityDiscountManager } from '../../pricing/quantity-discount.manager';
+import { ProductAddonManager } from '../../addons/product-addon.manager';
 import { eq, and, sql, max as drizzleMax, isNull, inArray, asc, desc, count } from 'drizzle-orm';
 import { isExternalMarketplaceSite } from '../../channels/marketplace-site';
 import { comboKey, planChannelListingReconciliation, type VariantOptionCombo } from './channel-listing-reconciliation';
@@ -82,6 +83,7 @@ export class ProductVersionsService {
     private readonly productSellableQuantity: ProductSellableQuantityService,
     private readonly purchaseConstraints: ProductPurchaseConstraintsService,
     private readonly quantityDiscounts: QuantityDiscountManager,
+    private readonly productAddons: ProductAddonManager,
   ) {}
 
   async getVersionTree(masterId: string, tx?: DbTransaction): Promise<VersionTreeNode[]> {
@@ -338,6 +340,7 @@ export class ProductVersionsService {
       // 가격 검증 및 캐시 생성은 active 상태 변경 전에 완료되어야 한다.
       await this.pricingValidator.validateCalculatedPrices(versionId, tx);
       await this.quantityDiscounts.assertCompatibleWithPrices(version.masterId, versionId, tx);
+      await this.productAddons.assertValid(version.masterId, version.addons, tx);
       await this.priceCacheService.cachePricesForVersion(versionId, tx);
 
       // 기존 active를 inactive로
