@@ -183,7 +183,14 @@ export class CsCasesService {
 
   async createBusinessLink(id: string, dto: CreateBusinessLinkDto, tx?: CsTx) {
     return this.dbService.run(async (trx) => {
-      await this.loadCaseOrThrow(id, trx);
+      // 전용 CS 접수 경로도 이 부모 행부터 잡는다. 두 링크 API가 같은 사례에서 삽입 순서를 공유한다.
+      const [csCase] = await trx
+        .select({ id: csCases.id })
+        .from(csCases)
+        .where(eq(csCases.id, id))
+        .for('update')
+        .limit(1);
+      if (!csCase) throw new NotFoundError(`CS Case ${id} not found`);
       if (!dto.target) {
         throw new BadRequestError('Business link target is required');
       }

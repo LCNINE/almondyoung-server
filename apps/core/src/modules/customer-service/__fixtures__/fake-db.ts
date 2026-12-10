@@ -132,10 +132,11 @@ export function makeFakeDb(seed: Map<unknown, Row[]> = new Map()) {
     select: () => ({
       from: (table: unknown) => {
         const makeSelectResult = (rows: Row[]) => {
-          const r = [...rows] as Row[] & { orderBy: () => any; limit: (n: number) => Promise<Row[]> };
+          const r = [...rows] as Row[] & { orderBy: () => any; limit: (n: number) => Promise<Row[]>; for: () => any };
           Object.defineProperties(r, {
             orderBy: { value: () => ({ limit: (n: number) => Promise.resolve(rows.slice(0, n)) }) },
             limit: { value: (n: number) => Promise.resolve(rows.slice(0, n)) },
+            for: { value: () => r },
           });
           return r;
         };

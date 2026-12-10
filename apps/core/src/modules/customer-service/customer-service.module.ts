@@ -10,9 +10,14 @@ import { CsLabelsService } from './services/cs-labels.service';
 import { OrderContactsManager } from './services/order-contacts.manager';
 import { OrderContactsReader } from './services/order-contacts.reader';
 import { OrderContactsService } from './services/order-contacts.service';
+import { CsIntakesController } from './controllers/cs-intakes.controller';
+import { CsIntakesService } from './services/cs-intakes.service';
+import { SharedModule } from '../inventory/shared/shared.module';
 
 @Module({
+  imports: [SharedModule],
   controllers: [
+    CsIntakesController,
     CsCasesController,
     CsCaseCommentsController,
     CsCaseLabelsController,
@@ -20,6 +25,7 @@ import { OrderContactsService } from './services/order-contacts.service';
     OrderContactsController,
   ],
   providers: [
+    CsIntakesService,
     CsCasesService,
     CsCommentsService,
     CsLabelsService,

@@ -1,5 +1,19 @@
 import { type InferInsertModel, type InferSelectModel, relations, sql } from 'drizzle-orm';
-import { boolean, date, index, integer, jsonb, pgTable, text, timestamp, unique, uuid, varchar } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+  varchar,
+} from 'drizzle-orm/pg-core';
 import { v7 as uuidv7 } from 'uuid';
 
 export type CsCaseStatus = 'open' | 'pending' | 'closed';
@@ -8,6 +22,38 @@ export type CsCaseSourceChannel = 'kakao' | 'web_messenger' | 'manual';
 /** 통화함 · 부재 · 문자·카톡 보냄 */
 export type OrderContactOutcome = 'reached' | 'no_answer' | 'messaged';
 export type CsCaseEventType = 'status_changed' | 'assigned' | 'unassigned' | 'label_added' | 'label_removed';
+export type CsIntakeKind = 'create' | 'link_existing';
+export type CsIntakeStatus = 'pending' | 'completed' | 'review_required';
+
+/** 원문·결과 스냅샷 없이 첫 부작용 전에 따로 커밋하는 CS 접수 표식. */
+export const csIntakes = pgTable(
+  'cs_intakes',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: varchar('tenant_id', { length: 128 }).notNull(),
+    idempotencyKey: uuid('idempotency_key').notNull(),
+    salesOrderId: uuid('sales_order_id').notNull(),
+    actorId: uuid('actor_id').notNull(),
+    kind: varchar('kind', { length: 32 }).$type<CsIntakeKind>().notNull(),
+    requestedCaseId: uuid('requested_case_id'),
+    requestHash: varchar('request_hash', { length: 64 }).notNull(),
+    customerFingerprint: varchar('customer_fingerprint', { length: 64 }).notNull(),
+    status: varchar('status', { length: 32 }).$type<CsIntakeStatus>().notNull().default('pending'),
+    csCaseId: uuid('cs_case_id'),
+    businessLinkId: uuid('business_link_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+  },
+  (t) => [
+    check('ck_cs_intakes_kind', sql`${t.kind} IN ('create', 'link_existing')`),
+    check('ck_cs_intakes_status', sql`${t.status} IN ('pending', 'completed', 'review_required')`),
+    uniqueIndex('uq_cs_intakes_tenant_key').on(t.tenantId, t.idempotencyKey),
+    uniqueIndex('uq_cs_intakes_unresolved_order_kind')
+      .on(t.tenantId, t.salesOrderId, t.kind)
+      .where(sql`${t.status} IN ('pending', 'review_required')`),
+    index('idx_cs_intakes_order_recent').on(t.tenantId, t.salesOrderId, t.createdAt),
+  ],
+);
 
 export const csCases = pgTable(
   'cs_cases',
@@ -158,6 +204,7 @@ export const salesOrderContacts = pgTable(
 export const csCasesRelations = relations(csCases, () => ({}));
 
 export const customerServiceSchema = {
+  csIntakes,
   csCases,
   csCaseComments,
   csCaseCommentMentions,
