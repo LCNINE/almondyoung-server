@@ -19,6 +19,8 @@ export const CO_ORDER_LOOKBACK_DAYS = 180;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const hasNoAddons = sql`jsonb_array_length(${productMasterVersions.addons}) = 0`;
+
 export type AddonRecommendationCandidate = {
   masterId: string;
   variantId: string;
@@ -113,6 +115,7 @@ export class ProductAddonRecommendationReader {
           eq(productMasterVersions.status, 'active'),
           isNull(productMasterVersions.deletedAt),
           isNull(productMasters.deletedAt),
+          hasNoAddons,
         ),
       )
       .groupBy(productMasterVersions.masterId, salesOrderLines.variantId)
@@ -154,6 +157,7 @@ export class ProductAddonRecommendationReader {
           eq(productMasterVersions.status, 'active'),
           isNull(productMasterVersions.deletedAt),
           isNull(productMasters.deletedAt),
+          hasNoAddons,
         ),
       )
       .orderBy(productMasterVersions.masterId, asc(productMasterVariants.createdAt), asc(productMasterVariants.id))

@@ -16,6 +16,7 @@ import {
   productMasterCategories,
   productMasterPricingRules,
   productMasterVariants,
+  productMasterVersions,
   productMasters,
   productVariants,
 } from '../../schema/catalog.schema';
@@ -355,6 +356,70 @@ describeIfDb('선택 옵션 추천 (실 Postgres)', () => {
     const result = await reader.recommend(owner.masterId);
 
     expect(result.map((r) => [r.variantId, r.reason, r.coOrderCount])).toEqual([[partner.variantId, 'co_ordered', 1]]);
+  });
+
+  async function giveOwnAddon(product: { versionId: string }, target: { masterId: string; variantId: string }) {
+    await db.run((trx) =>
+      trx
+        .update(productMasterVersions)
+        .set({
+          addons: [{ masterId: target.masterId, variantId: target.variantId, label: null, sortOrder: 0 }],
+          updatedAt: new Date(),
+        })
+        .where(eq(productMasterVersions.id, product.versionId)),
+    );
+  }
+
+  it('선택 옵션이 있는 상품은 함께 주문 추천에서 빠지고 다음 상품이 자리를 채운다', async () => {
+    const owner = await seedProduct('함께 주문 본품', 30000);
+    const linkTarget = await seedProduct('연결 대상', 500);
+    const withAddons = await seedProduct('선택 옵션 있는 상품', 1000);
+    const partners: Awaited<ReturnType<typeof seedProduct>>[] = [];
+
+    for (let i = 0; i < 10; i += 1) {
+      partners.push(await seedProduct(`함께 ${i}`, 1000));
+    }
+
+    await giveOwnAddon(withAddons, linkTarget);
+
+    for (let i = 0; i < 3; i += 1) {
+      await seedOrder([owner.variantId, withAddons.variantId]);
+    }
+
+    for (const partner of partners) {
+      await seedOrder([owner.variantId, partner.variantId]);
+    }
+
+    const result = await reader.recommend(owner.masterId);
+
+    expect(result).toHaveLength(10);
+    expect(result.every((r) => r.reason === 'co_ordered')).toBe(true);
+    expect(result.map((r) => r.masterId).sort()).toEqual(partners.map((p) => p.masterId).sort());
+  });
+
+  it('선택 옵션이 있는 상품은 같은 카테고리 추천에서 빠지고 다음 상품이 자리를 채운다', async () => {
+    const owner = await seedProduct('카테고리 본품', 30000);
+    const linkTarget = await seedProduct('카테고리 밖 연결 대상', 500);
+    const category = await seedCategory();
+    const siblings: Awaited<ReturnType<typeof seedProduct>>[] = [];
+
+    await assignCategory(owner, category, true);
+
+    for (let i = 0; i < 10; i += 1) {
+      const sibling = await seedProduct(`같은 카테고리 ${i}`, 1000);
+      await assignCategory(sibling, category, false);
+      siblings.push(sibling);
+    }
+
+    const withAddons = await seedProduct('가장 최근 선택 옵션 있는 상품', 1000);
+    await assignCategory(withAddons, category, true);
+    await giveOwnAddon(withAddons, linkTarget);
+
+    const result = await reader.recommend(owner.masterId);
+
+    expect(result).toHaveLength(10);
+    expect(result.every((r) => r.reason === 'same_category')).toBe(true);
+    expect(result.map((r) => r.masterId).sort()).toEqual(siblings.map((s) => s.masterId).sort());
   });
 
   it('주문 이력도 카테고리도 없는 본품은 빈 배열이다', async () => {
