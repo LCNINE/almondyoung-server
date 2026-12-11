@@ -1,8 +1,8 @@
 import type { ProductAddonRecommendation } from '@/lib/types/dto/products';
 import {
   addonEditState,
+  ADDON_RECOMMENDATION_HEADING,
   addonKindLabel,
-  addonRecommendationHeading,
   resolveAddonVersionId,
   toRecommendedPicks,
 } from './addons-model';
@@ -94,10 +94,10 @@ const recommendation = (
   ...overrides,
 });
 
-describe('addonRecommendationHeading', () => {
-  it('본품명을 넣은 안내 문구를 만든다', () => {
-    expect(addonRecommendationHeading('본품')).toBe(
-      '추천 · 본품과 함께 주문된 적이 많은 순서입니다. 검색하면 전체 상품에서 찾습니다.'
+describe('ADDON_RECOMMENDATION_HEADING', () => {
+  it('상품명 없이 정해진 안내 문구를 쓴다', () => {
+    expect(ADDON_RECOMMENDATION_HEADING).toBe(
+      '추천 · 이 상품과 함께 주문된 적이 많은 순서입니다. 검색하면 전체 상품에서 찾습니다.'
     );
   });
 });

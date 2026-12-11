@@ -41,8 +41,8 @@ import type { ProductAddonView } from '@/lib/types/dto/products';
 import { canEditProductOptions } from '../options/product-options-model';
 import {
   addonEditState,
+  ADDON_RECOMMENDATION_HEADING,
   addonKindLabel,
-  addonRecommendationHeading,
   resolveAddonVersionId,
   toRecommendedPicks,
 } from './addons-model';
@@ -383,9 +383,10 @@ function ProductDetailAddonsContent({
           multi
           initialKeyword=""
           recommended={{
-            heading: addonRecommendationHeading(detail.name),
+            heading: ADDON_RECOMMENDATION_HEADING,
             items: toRecommendedPicks(recommendations.data ?? []),
           }}
+          linkedVariantIds={rows.map((r) => r.variantId)}
           onPick={handlePick}
           onClose={() => setPicking(false)}
         />

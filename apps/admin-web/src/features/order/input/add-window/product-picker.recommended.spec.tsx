@@ -12,7 +12,7 @@ jest.mock('@/lib/services/products', () => ({
 }));
 
 const HEADING =
-  '추천 · 본품과 함께 주문된 적이 많은 순서입니다. 검색하면 전체 상품에서 찾습니다.';
+  '추천 · 이 상품과 함께 주문된 적이 많은 순서입니다. 검색하면 전체 상품에서 찾습니다.';
 
 const items: RecommendedPick[] = [
   {
@@ -122,6 +122,29 @@ describe('ProductPicker recommended', () => {
     expect(onPick).toHaveBeenCalledWith([
       expect.objectContaining({ variantId: 'v2', masterId: 'm2' }),
     ]);
+  });
+
+  it('이미 연결된 품목은 이미 연결됨으로 보이고 고를 수 없다', () => {
+    render(
+      <ProductPicker
+        multi
+        initialKeyword=""
+        recommended={{ heading: HEADING, items }}
+        linkedVariantIds={['v1']}
+        onPick={jest.fn()}
+        onClose={jest.fn()}
+      />
+    );
+
+    const block = screen.getByRole('region', { name: HEADING });
+
+    expect(within(block).getByText('이미 연결됨')).toBeTruthy();
+    expect(
+      within(block).queryByRole('button', { name: '추천 상품 하나 선택하기' })
+    ).toBeNull();
+    expect(
+      within(block).getByRole('button', { name: '추천 상품 둘 선택하기' })
+    ).toBeTruthy();
   });
 
   it('검색하면 추천 영역이 사라진다', async () => {

@@ -33,9 +33,8 @@ export function resolveAddonVersionId(
   return versionId ?? activeVersionId ?? null;
 }
 
-export function addonRecommendationHeading(productName: string): string {
-  return `추천 · ${productName}과 함께 주문된 적이 많은 순서입니다. 검색하면 전체 상품에서 찾습니다.`;
-}
+export const ADDON_RECOMMENDATION_HEADING =
+  '추천 · 이 상품과 함께 주문된 적이 많은 순서입니다. 검색하면 전체 상품에서 찾습니다.';
 
 function recommendationReason(recommendation: ProductAddonRecommendation): string {
   if (recommendation.reason === 'same_category') return '같은 카테고리';

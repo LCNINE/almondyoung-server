@@ -34,12 +34,14 @@ export function ProductPicker({
   multi,
   initialKeyword,
   recommended,
+  linkedVariantIds = [],
   onPick,
   onClose,
 }: {
   multi: boolean;
   initialKeyword: string;
   recommended?: { heading: string; items: RecommendedPick[] };
+  linkedVariantIds?: string[];
   onPick: (picks: AddItemPick[]) => void;
   onClose: () => void;
 }) {
@@ -186,6 +188,7 @@ export function ProductPicker({
             heading={recommended.heading}
             items={recommended.items}
             picked={picked}
+            linkedVariantIds={linkedVariantIds}
             onChoose={choose}
           />
         )}
@@ -255,11 +258,13 @@ function RecommendedTable({
   heading,
   items,
   picked,
+  linkedVariantIds,
   onChoose,
 }: {
   heading: string;
   items: RecommendedPick[];
   picked: AddItemPick[];
+  linkedVariantIds: string[];
   onChoose: (pick: AddItemPick) => void;
 }) {
   return (
@@ -277,6 +282,7 @@ function RecommendedTable({
         </thead>
         <tbody>
           {items.map((item) => {
+            const linked = linkedVariantIds.includes(item.variantId);
             const chosen = picked.some((p) => p.variantId === item.variantId);
 
             return (
@@ -293,7 +299,9 @@ function RecommendedTable({
                 <td className="text-center">{item.reason}</td>
                 <td className="text-center">{won(item.price)}</td>
                 <td className="text-center">
-                  {chosen ? (
+                  {linked ? (
+                    <span className="text-[#666]">이미 연결됨</span>
+                  ) : chosen ? (
                     <span className="text-[#666]">선택됨</span>
                   ) : (
                     <button
