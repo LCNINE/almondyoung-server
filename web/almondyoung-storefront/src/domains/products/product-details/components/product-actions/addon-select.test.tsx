@@ -243,4 +243,49 @@ describe("AddonSelect", () => {
 
     expect(onToggleChecked).toHaveBeenCalledWith(choices[0], false)
   })
+
+  it("keeps each instance's labels bound to its own checkboxes", () => {
+    const pcToggle = vi.fn()
+    const mobileToggle = vi.fn()
+    act(() =>
+      root.render(
+        <NextIntlClientProvider locale="ko" messages={{ productDetail }}>
+          <div data-testid="pc">
+            <AddonSelect
+              choices={choices}
+              selectedIds={[]}
+              onToggle={pcToggle}
+            />
+          </div>
+          <div data-testid="mobile">
+            <AddonSelect
+              choices={choices}
+              selectedIds={[]}
+              onToggle={mobileToggle}
+            />
+          </div>
+        </NextIntlClientProvider>
+      )
+    )
+
+    const ids = Array.from(boxes()).map((box) => box.id)
+    expect(new Set(ids).size).toBe(ids.length)
+
+    for (const testId of ["pc", "mobile"]) {
+      const scope = container.querySelector(`[data-testid="${testId}"]`)!
+      const box = scope.querySelector<HTMLButtonElement>('[role="checkbox"]')!
+      const label = scope.querySelector<HTMLLabelElement>("label")!
+
+      expect(label.htmlFor).toBe(box.id)
+      expect(box.labels?.[0]?.textContent).toContain("보관 케이스")
+    }
+
+    const mobileLabel = container
+      .querySelector('[data-testid="mobile"]')!
+      .querySelector<HTMLLabelElement>("label")!
+    act(() => mobileLabel.click())
+
+    expect(mobileToggle).toHaveBeenCalledWith(choices[0], true)
+    expect(pcToggle).not.toHaveBeenCalled()
+  })
 })

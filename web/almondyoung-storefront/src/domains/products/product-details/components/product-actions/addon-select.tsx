@@ -8,7 +8,7 @@ import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
 import { ChevronDown } from "lucide-react"
 import { useTranslations } from "next-intl"
 import Image from "next/image"
-import { useState } from "react"
+import { useId, useState } from "react"
 
 const VISIBLE_ROWS = 5
 
@@ -28,6 +28,7 @@ export default function AddonSelect({
   const t = useTranslations("productDetail.addons")
   const [expanded, setExpanded] = useState(true)
   const [showAll, setShowAll] = useState(false)
+  const idPrefix = useId()
 
   if (choices.length === 0) return null
 
@@ -62,6 +63,7 @@ export default function AddonSelect({
               <AddonRow
                 key={choice.variantId}
                 choice={choice}
+                inputId={`${idPrefix}-${choice.variantId}`}
                 checked={selectedIds.includes(choice.variantId)}
                 disabled={!!disabled || choice.soldOut || choice.membersOnly}
                 onToggle={onToggle}
@@ -86,14 +88,20 @@ export default function AddonSelect({
 
 type AddonRowProps = {
   choice: AddonChoice
+  inputId: string
   checked: boolean
   disabled: boolean
   onToggle: (choice: AddonChoice, checked: boolean) => void
 }
 
-function AddonRow({ choice, checked, disabled, onToggle }: AddonRowProps) {
+function AddonRow({
+  choice,
+  inputId,
+  checked,
+  disabled,
+  onToggle,
+}: AddonRowProps) {
   const t = useTranslations("productDetail.addons")
-  const inputId = `addon-${choice.variantId}`
 
   return (
     <li
