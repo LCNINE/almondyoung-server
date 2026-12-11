@@ -557,6 +557,28 @@ input[type="search"]::-webkit-search-results-decoration {
   }
 }
 
+@keyframes kakao-typing-dot {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(-22px);
+  }
+}
+
+.kakao-typing-dot {
+  transform-box: fill-box;
+  animation: kakao-typing-dot 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kakao-typing-dot {
+    animation: none;
+  }
+}
+
 @keyframes spin-glow {
   to {
     transform: rotate(1turn);
