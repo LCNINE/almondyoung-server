@@ -237,7 +237,7 @@ describe('idx195 additive columns size', () => {
   ] as const)('does not query outside the reviewed context: %j', async (checkOnly, context, pending) => {
     const { query, write } = capture([]);
 
-    await maybeReportMigrationSizes(checkOnly, context, pending, 1, query, write);
+    await maybeReportMigrationSizes(checkOnly, context, [...pending], 1, query, write);
 
     expect(query).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
