@@ -101,6 +101,22 @@ describe('ConsolidationService command boundary', () => {
     expect(left).toMatch(/^[a-f0-9]{64}$/);
   });
 
+  it('keeps the in-house key unchanged and separates 3pl boxes of the same profile', () => {
+    const base = {
+      warehouseId: 'warehouse',
+      shippingProfileId: 'profile',
+      customerKey: 'customer',
+      recipientSnapshot: recipient,
+    };
+
+    expect(consolidationCompatibilityKey({ ...base, fulfillmentMode: 'in_house' })).toBe(
+      consolidationCompatibilityKey(base),
+    );
+    expect(consolidationCompatibilityKey({ ...base, fulfillmentMode: '3pl' })).not.toBe(
+      consolidationCompatibilityKey(base),
+    );
+  });
+
   it('skips only a concurrently removed candidate and propagates unexpected load failures', async () => {
     const tx = {
       select: () => ({

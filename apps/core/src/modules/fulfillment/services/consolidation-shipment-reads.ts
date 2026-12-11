@@ -8,7 +8,6 @@ import {
   ConsolidationRecipientSnapshotDto,
   ShipmentSplitShareDto,
 } from '../dto/consolidation.dto';
-import { supportsInHouse } from './consolidation-eligibility';
 import { WAYBILL_TERMINAL_STATUSES } from '../waybill/waybill.constants';
 import {
   KeptApartSplits,
@@ -106,15 +105,18 @@ export async function loadShipmentLines(trx: ReadDb, shipmentIds: string[]): Pro
     .orderBy(asc(wmsTables.shipmentLines.createdAt), asc(wmsTables.shipmentLines.id));
 }
 
-export async function loadInHouseProfileIds(trx: ReadDb, profileIds: readonly string[]): Promise<Set<string>> {
-  if (profileIds.length === 0) return new Set();
+export async function loadProfileModes(
+  trx: ReadDb,
+  profileIds: readonly string[],
+): Promise<Map<string, readonly string[]>> {
+  if (profileIds.length === 0) return new Map();
 
   const rows = await trx
     .select({ id: wmsTables.deliveryProfiles.id, modes: wmsTables.deliveryProfiles.supportedFulfillmentModes })
     .from(wmsTables.deliveryProfiles)
     .where(inArray(wmsTables.deliveryProfiles.id, [...profileIds]));
 
-  return new Set(rows.filter((row) => supportsInHouse(row.modes)).map((row) => row.id));
+  return new Map(rows.map((row) => [row.id, row.modes ?? []]));
 }
 
 export async function loadShipmentProgress(

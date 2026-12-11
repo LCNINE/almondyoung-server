@@ -869,7 +869,7 @@ export function ShipmentTab({
     <div className="grid gap-5 py-4 lg:grid-cols-[260px_minmax(0,1fr)]">
       <aside className="space-y-2">
         <h3 className="text-sm font-semibold">
-          상자 ({shipments.data.length})
+          상자 ({active.length})
         </h3>
         {active.map((shipment) => (
           <ShipmentListButton

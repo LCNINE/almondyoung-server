@@ -304,6 +304,7 @@ describe('배송 탭 상자 선택', () => {
   it('쓰지 않는 상자는 접어 두고 개수만 보인다', async () => {
     renderTab();
 
+    expect(screen.getByText('상자 (1)')).toBeTruthy();
     expect(screen.queryByText('상자 ship-old')).toBeNull();
 
     await userEvent.click(
