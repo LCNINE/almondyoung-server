@@ -20,6 +20,19 @@ const REVIEWED_SIZE_TARGETS = [
     hash: '486d5ccd646df2b60fec7d45b60aa2131c8c9b8bbd677130fc5130754300f9c7',
     relation: 'public.sales_order_lines',
   },
+  // ADD COLUMN 잠금 범위를 배포 전에 카탈로그 추정치로 확인한다. 행 값은 읽지 않는다.
+  {
+    step: 'idx195-product-versions-size',
+    folderMillis: 1796872264682,
+    hash: '84e3fc8bec006fae969e6761bfbf6f18970b92737f2c9ecd2246c291ab4cb578',
+    relation: 'public.product_master_versions',
+  },
+  {
+    step: 'idx195-order-lines-size',
+    folderMillis: 1796872264682,
+    hash: '84e3fc8bec006fae969e6761bfbf6f18970b92737f2c9ecd2246c291ab4cb578',
+    relation: 'public.sales_order_lines',
+  },
 ] as const;
 
 type SizeTarget = (typeof REVIEWED_SIZE_TARGETS)[number];

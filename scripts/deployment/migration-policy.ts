@@ -91,6 +91,16 @@ const reviewedDataMigrations = [
     folderMillis: 1796779765559,
     hash: 'c6e81a154c35d1f235ae64f4866460b2b83e9dc340b656f241e508e621a54b47',
   },
+  // 상품 버전에 상수 기본값 컬럼 둘, 주문 줄에 nullable UUID 컬럼 둘만 추가한다.
+  // 기존 앱은 새 컬럼을 읽지 않고 새 앱은 옛 행의 기본값을 읽는다. NOT NULL이 보수 정책에 걸리므로
+  // 운영 Core의 이 SQL 해시만 검토한다. ALTER TABLE 잠금은 배포기의 제한 시간을 따른다.
+  {
+    stage: 'live',
+    deployment: 'lcnine-services',
+    service: 'core',
+    folderMillis: 1796872264682,
+    hash: '84e3fc8bec006fae969e6761bfbf6f18970b92737f2c9ecd2246c291ab4cb578',
+  },
 ];
 
 export class MigrationReviewRequiredError extends Error {

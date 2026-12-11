@@ -176,6 +176,50 @@ describe('stock hold state migration review', () => {
   });
 });
 
+describe('product addon columns migration review', () => {
+  const timestamp = 1796872264682;
+  const hash = '84e3fc8bec006fae969e6761bfbf6f18970b92737f2c9ecd2246c291ab4cb578';
+  const migration = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === timestamp,
+  )!;
+
+  it('allows only four additive columns in live Core', () => {
+    expect(migration).toBeDefined();
+    expect(migration.hash).toBe(hash);
+    expect(migration.sql.map((statement) => statement.trim())).toEqual([
+      `ALTER TABLE "product_master_versions" ADD COLUMN "addons" jsonb DEFAULT '[]'::jsonb NOT NULL;`,
+      'ALTER TABLE "product_master_versions" ADD COLUMN "is_addon_only" boolean DEFAULT false NOT NULL;',
+      'ALTER TABLE "sales_order_lines" ADD COLUMN "addon_group_key" uuid;',
+      'ALTER TABLE "sales_order_lines" ADD COLUMN "addon_of_key" uuid;',
+    ]);
+    expect(() => assertAdditiveMigrations([migration], liveCore)).not.toThrow();
+  });
+
+  it.each([
+    undefined,
+    { ...liveCore, stage: 'demo' },
+    { ...liveCore, deployment: 'lcnine-auth' },
+    { ...liveCore, service: 'analytics' },
+  ])('keeps other deployment targets blocked: %j', (context) => {
+    expect(() => assertAdditiveMigrations([migration], context)).toThrow('maintenance review');
+  });
+
+  it('blocks changed SQL, hash, and journal timestamp', () => {
+    const changedSql = `${migration.sql.join('--> statement-breakpoint')}\nDELETE FROM sales_order_lines;`;
+    const changed = {
+      ...migration,
+      sql: changedSql.split('--> statement-breakpoint'),
+      hash: createHash('sha256').update(changedSql).digest('hex'),
+    };
+
+    expect(() => assertAdditiveMigrations([changed], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, hash: 'changed' }], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, folderMillis: timestamp + 1 }], liveCore)).toThrow(
+      'maintenance review',
+    );
+  });
+});
+
 describe('consignment waybill handover migration review', () => {
   const timestamp = 1796191715353;
   const hash = '602438ea27b58e327edb936be0f58181fd25b5819fd79bb16906785f9b1c7b45';
