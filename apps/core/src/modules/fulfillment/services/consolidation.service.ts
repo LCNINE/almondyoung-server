@@ -1000,7 +1000,7 @@ export class ConsolidationService {
   }
 
   private customerKey(aggregate: ShipmentAggregate): string | null {
-    return consolidationCustomerKey(aggregate.lines);
+    return consolidationCustomerKey(aggregate.lines, aggregate.shipment.recipientSnapshot);
   }
 
   private async collectBlockers(

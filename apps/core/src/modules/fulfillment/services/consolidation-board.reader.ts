@@ -155,7 +155,7 @@ export function assembleConsolidationBoard(
     const summary = summarizeShipmentWithoutRecipient(shipment, shipmentLines, progress);
 
     rows.push({
-      customerKey: consolidationCustomerKey(shipmentLines),
+      customerKey: consolidationCustomerKey(shipmentLines, shipment.recipientSnapshot),
       shippingProfileId: shipment.shippingProfileId,
       fulfillmentMode: shipmentLines[0].fulfillmentMode,
       recipient: asRecipient(shipment.recipientSnapshot),

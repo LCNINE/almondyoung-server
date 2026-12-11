@@ -1,14 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { DbService, InjectTypedDb } from '@app/db';
 import { NotFoundError } from '@app/shared';
-import { and, asc, eq, inArray, isNull, ne, SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, or, SQL, sql } from 'drizzle-orm';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { ConsolidationOptionDto, ConsolidationOptionsResponseDto } from '../dto/consolidation.dto';
 import { linesShipFromWarehouse, profileSupportsLines } from './consolidation-eligibility';
 import {
   classifyConsolidationOption,
   consolidationCustomerKey,
-  customerContactName,
+  consolidationOrderContact,
   customerPhoneDigits,
 } from './consolidation-options';
 import {
@@ -40,7 +40,7 @@ export class ConsolidationOptionsReader {
       if (!source) throw new NotFoundError(`Shipment ${shipmentId} not found`);
 
       const sourceLines = await loadShipmentLines(trx, [source.id]);
-      const sourceKey = consolidationCustomerKey(sourceLines);
+      const sourceKey = consolidationCustomerKey(sourceLines, source.recipientSnapshot);
       const candidateIds = await this.candidateIds(trx, source, sourceLines, sourceKey);
       const candidateLines = await loadShipmentLines(trx, candidateIds);
       const profileModes = await loadProfileModes(trx, source.shippingProfileId ? [source.shippingProfileId] : []);
@@ -73,7 +73,7 @@ export class ConsolidationOptionsReader {
 
         if (lines[0].fulfillmentMode !== sourceLines[0].fulfillmentMode) continue;
 
-        const optionKey = consolidationCustomerKey(lines);
+        const optionKey = consolidationCustomerKey(lines, candidate.recipientSnapshot);
 
         // DB 조건은 주문 하나만 맞으면 상자를 고르므로, 상자 전체의 고객 키로 다시 본다.
         if (sourceKey && optionKey && sourceKey !== optionKey) continue;
@@ -117,12 +117,22 @@ export class ConsolidationOptionsReader {
     if (customerIds.length > 0) {
       customerFilter = inArray(wmsTables.salesOrders.customerId, customerIds);
     } else if (sourceKey) {
-      const [first] = sourceLines;
+      const contact = consolidationOrderContact(sourceLines[0], source.recipientSnapshot);
+      const recipientName = sql<string>`lower(regexp_replace(regexp_replace(${wmsTables.shipments.recipientSnapshot}->>'recipientName', '^\\s+|\\s+$', '', 'g'), '\\s+', ' ', 'g'))`;
+      const recipientPhone = sql<string>`regexp_replace(${wmsTables.shipments.recipientSnapshot}->>'phone', '\\D', '', 'g')`;
 
+      // 주문자 칸이 빈 주문은 받는 분 이름·전화가 고객이다(consolidationOrderContact)
       customerFilter = and(
         isNull(wmsTables.salesOrders.customerId),
-        eq(contactName, customerContactName(first.customerName)),
-        eq(phoneDigits, customerPhoneDigits(first.customerPhone)),
+        or(
+          and(eq(contactName, contact.name), eq(phoneDigits, contact.phone)),
+          and(
+            sql`coalesce(${contactName}, '') = ''`,
+            sql`coalesce(${phoneDigits}, '') = ''`,
+            eq(recipientName, contact.name),
+            eq(recipientPhone, contact.phone),
+          ),
+        ),
       );
     } else if (phones.length > 0) {
       customerFilter = and(isNull(wmsTables.salesOrders.customerId), inArray(phoneDigits, phones));

@@ -36,8 +36,31 @@ export interface ConsolidationCustomerLine {
   customerPhone: string | null;
 }
 
+/**
+ * customerId 없는 주문의 고객 이름·전화(정규화). 주문자 이름·전화가 둘 다 비었으면(수기 주문에서 주문자 칸을 비운 경우)
+ * 상자의 받는 분 이름·전화를 고객으로 본다
+ */
+export function consolidationOrderContact(
+  line: Pick<ConsolidationCustomerLine, 'customerName' | 'customerPhone'>,
+  recipientSnapshot?: unknown,
+): { name: string; phone: string } {
+  const name = normalizedText(line.customerName);
+  const phone = normalizedPhone(line.customerPhone);
+
+  if (name || phone) return { name, phone };
+
+  const recipient = canonicalConsolidationRecipient(recipientSnapshot);
+
+  return recipient
+    ? { name: String(recipient.recipientName), phone: String(recipient.phone) }
+    : { name, phone };
+}
+
 /** 판매주문 없는 라인이 있거나 주문들의 고객이 갈리면 null. customerId 가 있으면 그것만 본다. */
-export function consolidationCustomerKey(lines: readonly ConsolidationCustomerLine[]): string | null {
+export function consolidationCustomerKey(
+  lines: readonly ConsolidationCustomerLine[],
+  recipientSnapshot?: unknown,
+): string | null {
   const orders = new Map<string, Omit<ConsolidationCustomerLine, 'salesOrderId'>>();
 
   for (const line of lines) {
@@ -60,7 +83,13 @@ export function consolidationCustomerKey(lines: readonly ConsolidationCustomerLi
   }
 
   const identities = [
-    ...new Set(rows.map((row) => `${normalizedText(row.customerName)}:${normalizedPhone(row.customerPhone)}`)),
+    ...new Set(
+      rows.map((row) => {
+        const contact = consolidationOrderContact(row, recipientSnapshot);
+
+        return `${contact.name}:${contact.phone}`;
+      }),
+    ),
   ].sort();
 
   return identities.length === 1 && !identities[0].startsWith(':') && !identities[0].endsWith(':')
@@ -73,10 +102,6 @@ export function customerPhoneDigits(value: string | null): string {
   return normalizedPhone(value);
 }
 
-/** consolidationCustomerKey 가 이름에 쓰는 정규화와 같다 */
-export function customerContactName(value: string | null): string {
-  return normalizedText(value);
-}
 
 export type ConsolidationOptionReason =
   | 'ok'
