@@ -1171,7 +1171,16 @@ export function setup(infra: SharedInfra) {
       viewerRequest: { injection: storefrontBlockIpInjection },
     },
     // live 만: CloudFront 표준 액세스 로그 → S3 (정부망 IP 발견용, 위 블록 참조).
-    ...(storefrontCdnTransform ? { transform: { cdn: storefrontCdnTransform } } : {}),
+    transform: {
+      ...(storefrontCdnTransform ? { cdn: storefrontCdnTransform } : {}),
+      // 서버가 Medusa·Core 조회 결과를 `_cache/__fetch/<빌드 ID>/` 에 쌓는데, 배포마다 빌드 ID 가 바뀌어 옛 폴더는
+      // 다시 읽히지 않은 채 남는다(2026-12 에 버킷의 거의 전부가 이것이었다). 조회 캐시의 수명은 길어야 1시간
+      // (products.ts 의 revalidate)이고 지워진 항목은 다음 요청이 다시 받아 쓰므로, 만든 지 7일이 지나면 지운다.
+      // 페이지 캐시(`_cache/<빌드 ID>/`)와 정적 자산(`_assets/`)은 이 규칙에 걸리지 않는다.
+      assets: (bucketArgs) => {
+        bucketArgs.lifecycle = [{ id: 'expire-fetch-cache', prefix: '_cache/__fetch/', expiresIn: '7 days' }];
+      },
+    },
     environment: {
       // GA4 측정 ID — live 만 주입해 dev 트래픽이 운영 속성에 섞이지 않게 한다.
       ...(isDev
