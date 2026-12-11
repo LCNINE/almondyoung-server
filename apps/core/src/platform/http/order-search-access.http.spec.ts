@@ -194,6 +194,20 @@ describe('Core 주문·엑셀 검색 HTTP 권한 경계', () => {
     expect(listView.list).toHaveBeenCalledWith(expect.anything(), 'exclude');
   });
 
+  it('GET 보조 검색어를 유형과 관계없이 DB 전에 거절한다', async () => {
+    for (const kind of ['orderNo', 'product', 'trackingNo']) {
+      const rejected = await inject(
+        'GET',
+        `/sales-orders?secondaryKeyword=synthetic&secondaryKeywordType=${kind}`,
+        'full',
+      );
+      expect(rejected.statusCode).toBe(400);
+    }
+
+    expect(events).toEqual([]);
+    expect(listView.list).not.toHaveBeenCalled();
+  });
+
   it('권한 없는 개인 검색은 두 테넌트 모두 조회하지 않고 통합은 좁은 범위·0건을 반환한다', async () => {
     for (const tenant of ['1', '2']) {
       const denied = await inject('POST', '/sales-orders/search', 'reader', tenant, {
