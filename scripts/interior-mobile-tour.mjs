@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import JSZip from 'jszip';
 
 // 스토어프론트의 Next.js가 사용하는 sharp를 재사용한다.
@@ -33,7 +34,7 @@ export async function mobileModel(input) {
 
   for (const image of model.images ?? []) {
     assert(!image.uri && Number.isInteger(image.bufferView), '내장 텍스처만 지원합니다');
-    assert(['image/jpeg', 'image/png'].includes(image.mimeType), 'JPEG·PNG 텍스처만 지원합니다');
+    assert(['image/jpeg', 'image/png', 'image/webp'].includes(image.mimeType), 'JPEG·PNG·WebP 텍스처만 지원합니다');
 
     const view = model.bufferViews[image.bufferView];
 
@@ -47,7 +48,11 @@ export async function mobileModel(input) {
 
     const resized = sharp(bytes).resize({ width: 1024, height: 1024, fit: 'inside', withoutEnlargement: true });
     const output = await (
-      image.mimeType === 'image/jpeg' ? resized.jpeg({ quality: 85, chromaSubsampling: '4:4:4' }) : resized.png()
+      image.mimeType === 'image/jpeg'
+        ? resized.jpeg({ quality: 85, chromaSubsampling: '4:4:4' })
+        : image.mimeType === 'image/webp'
+          ? resized.webp({ quality: 85 })
+          : resized.png()
     ).toBuffer();
 
     if (output.length < bytes.length) replacements.set(image.bufferView, output);
@@ -110,9 +115,20 @@ export async function mobileTour(input) {
   const folder = script.name.slice(0, -'offline-data.js'.length);
   const switches = [];
   const sizes = [];
+  const compressedUrls = [];
+  const mobilePaths = [];
 
   for (const [path, entry] of Object.entries(manifest)) {
-    if (!path.endsWith('.glb')) continue;
+    const packedModel = path.endsWith('.glb.gz');
+    const model = packedModel || path.endsWith('.glb');
+    // shortcut: 알려진 일반 재질·정원 이미지만 축소한다. 새 내보내기 형식은 조명 데이터 여부를 확인하고 추가한다.
+    const texture =
+      /\/textures\/finish\/.*\.(webp|png|jpg)$/.test(path) ||
+      /\/assets\/(velour-garden|limestone(?:-normal)?|stone|weave|courtyard|outlook|shopping-street(?:-mobile)?)\.(webp|png|jpg)$/.test(
+        path,
+      );
+
+    if (!model && !texture) continue;
 
     assert(!path.includes('..') && path.startsWith('./'), '모델은 투어 내부 상대 경로여야 합니다');
 
@@ -124,11 +140,34 @@ export async function mobileTour(input) {
 
     assert(original.length === entry.length, `모델 크기가 manifest와 다릅니다: ${path}`);
 
-    const mobile = await mobileModel(original);
+    let mobile;
+    let decompress = false;
 
-    if (mobile === original) continue;
+    if (model) {
+      const source = packedModel ? gunzipSync(original, { maxOutputLength: 314572800 }) : original;
+      const resized = await mobileModel(source);
 
-    const mobilePath = path.replace(/\.glb$/, '.mobile.glb');
+      mobile = packedModel ? gzipSync(resized) : resized;
+
+      if (!packedModel && resized === original) {
+        mobile = gzipSync(original);
+        decompress = true;
+      }
+    } else {
+      const metadata = await sharp(original).metadata();
+
+      if (metadata.width <= 1024 && metadata.height <= 1024) continue;
+
+      mobile = await sharp(original)
+        .resize({ width: 1024, height: 1024, fit: 'inside', withoutEnlargement: true })
+        .toBuffer();
+    }
+
+    if (mobile.length >= original.length) continue;
+
+    const mobilePath = model
+      ? path.replace(/\.glb(?:\.gz)?$/, `.mobile.glb${packedModel || decompress ? '.gz' : ''}`)
+      : path.replace(/(\.[^.]+)$/, '.mobile$1');
 
     assert(!manifest[mobilePath] && !zip.file(folder + mobilePath.slice(2)), '모바일 파일이 이미 존재합니다');
     zip.file(folder + mobilePath.slice(2), mobile);
@@ -137,7 +176,15 @@ export async function mobileTour(input) {
       length: mobile.length,
       ...(entry.base64 ? { base64: mobile.toString('base64') } : { url: mobilePath }),
     };
-    switches.push(`files[${JSON.stringify(path)}]=files[${JSON.stringify(mobilePath)}];`);
+    const assignment = `files[${JSON.stringify(path)}]=files[${JSON.stringify(mobilePath)}];`;
+
+    switches.push(
+      decompress ? `if(location.protocol!=='file:'&&'DecompressionStream' in globalThis){${assignment}}` : assignment,
+    );
+
+    if (decompress) compressedUrls.push(mobilePath);
+
+    mobilePaths.push([path, mobilePath]);
     sizes.push({ path, original: original.length, mobile: mobile.length });
   }
 
@@ -145,11 +192,35 @@ export async function mobileTour(input) {
 
   // lookup 맵을 만들기 전에 교체해 PC 원본과 모바일 모델을 중복 요청하지 않는다.
   const selection = `${MOBILE_MARK}\nif(matchMedia('(pointer: coarse)').matches){const files=globalThis.__AY_OFFLINE_FILES;${switches.join('')}}`;
+  const decoding = compressedUrls.length
+    ? `\n(()=>{const packed=new Set(${JSON.stringify(compressedUrls)}.map(p=>new URL(p,document.baseURI).href));const fetch=globalThis.fetch.bind(globalThis);globalThis.fetch=async(...args)=>{const r=await fetch(...args);if(!r.ok||!packed.has(r.url))return r;return new globalThis.Response(r.body.pipeThrough(new DecompressionStream('gzip')),{status:r.status,headers:{'Content-Type':'model/gltf-binary'}});};})();`
+    : '';
 
   zip.file(
     script.name,
-    source.replace(MANIFEST, () => `globalThis.__AY_OFFLINE_FILES=${JSON.stringify(manifest)};\n${selection}`),
+    source.replace(
+      MANIFEST,
+      () => `globalThis.__AY_OFFLINE_FILES=${JSON.stringify(manifest)};\n${selection}${decoding}`,
+    ),
   );
+
+  const runtime = zip.file(folder + 'tour-runtime.js');
+
+  if (runtime) {
+    const source = await runtime.async('string');
+    const anchor = 'for (const path of paths) byURL.set(clean(path), clean(path));';
+
+    assert(source.includes(anchor) && !source.includes(MOBILE_MARK), '알려진 HTTP 로더 형식이 아닙니다');
+    assert(!compressedUrls.length, 'HTTP 전용 로더의 GLB 압축은 지원하지 않습니다');
+    zip.file(
+      runtime.name,
+      source.replace(
+        anchor,
+        () =>
+          `${anchor}\n${MOBILE_MARK}\nif(matchMedia('(pointer: coarse)').matches){for(const [path,mobile] of ${JSON.stringify(mobilePaths)})byURL.set(clean(path),clean(mobile));}`,
+      ),
+    );
+  }
 
   return { zip: await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }), sizes };
 }

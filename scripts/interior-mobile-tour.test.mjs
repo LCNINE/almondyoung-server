@@ -15,13 +15,13 @@ function parse(input) {
   return { json: JSON.parse(input.subarray(20, 20 + size)), binary: input.subarray(28 + size) };
 }
 
-async function fixture(width = 2048) {
+async function fixture(width = 2048, format = 'png') {
   const pixels = Buffer.alloc(width * 256 * 3);
 
   for (let i = 0; i < pixels.length; i++) pixels[i] = (i * 31 + Math.floor(i / 97)) % 256;
 
   const image = await sharp(pixels, { raw: { width, height: 256, channels: 3 } })
-    .png()
+    .toFormat(format)
     .toBuffer();
   const geometryAndLight = Buffer.from('geometry and custom radiance bytes');
   const binary = Buffer.concat([image, Buffer.alloc(align(image.length) - image.length), geometryAndLight]);
@@ -33,7 +33,7 @@ async function fixture(width = 2048) {
         { buffer: 0, byteOffset: 0, byteLength: image.length },
         { buffer: 0, byteOffset: align(image.length), byteLength: geometryAndLight.length },
       ],
-      images: [{ bufferView: 0, mimeType: 'image/png', name: 'lightmap' }],
+      images: [{ bufferView: 0, mimeType: `image/${format}`, name: 'lightmap' }],
       textures: [{ source: 0 }],
       materials: [{ normalTexture: { index: 0 } }],
     }),
@@ -150,4 +150,126 @@ test('base64 오프라인 ZIP도 새 모델의 크기와 바이트를 함께 기
 
   assert.equal(entry.length, result.sizes[0].mobile);
   assert.deepEqual(Buffer.from(entry.base64, 'base64'), await archive.file('model.mobile.glb').async('nodebuffer'));
+});
+
+test('gzip 모델과 외부 재질을 줄이고 조명 데이터 이미지는 보존한다', async () => {
+  const { gzipSync, gunzipSync } = await import('node:zlib');
+  const source = await fixture();
+  const model = gzipSync(source, { level: 0 });
+  const parsed = parse(source);
+  const texture = await sharp(parsed.binary.subarray(0, parsed.json.bufferViews[0].byteLength))
+    .webp({ quality: 100 })
+    .toBuffer();
+  const zip = new JSZip();
+  const paths = {
+    './source/assets/studio.glb.gz': model,
+    './source/textures/finish/stone.webp': texture,
+    './source/textures/gi/probes.webp': texture,
+  };
+  const manifest = {};
+
+  for (const [path, bytes] of Object.entries(paths)) {
+    zip.file(path.slice(2), bytes);
+    manifest[path] = { type: 'application/octet-stream', length: bytes.length, url: path };
+  }
+
+  zip.file('offline-data.js', `globalThis.__AY_OFFLINE_FILES=${JSON.stringify(manifest)};`);
+
+  const result = await mobileTour(await zip.generateAsync({ type: 'nodebuffer' }));
+  const output = await JSZip.loadAsync(result.zip);
+  const packed = await output.file('source/assets/studio.mobile.glb.gz').async('nodebuffer');
+  const context = { matchMedia: () => ({ matches: true }) };
+
+  runInNewContext(await output.file('offline-data.js').async('string'), context);
+  assert.equal(gunzipSync(packed).toString('ascii', 0, 4), 'glTF');
+  assert.equal(context.__AY_OFFLINE_FILES['./source/assets/studio.glb.gz'].url, './source/assets/studio.mobile.glb.gz');
+  assert.equal(
+    context.__AY_OFFLINE_FILES['./source/textures/finish/stone.webp'].url,
+    './source/textures/finish/stone.mobile.webp',
+  );
+  assert.equal(context.__AY_OFFLINE_FILES['./source/textures/gi/probes.webp'].url, './source/textures/gi/probes.webp');
+  assert.deepEqual(await output.file('source/textures/gi/probes.webp').async('nodebuffer'), texture);
+});
+
+test('이미 작은 GLB는 무손실 압축하고 네트워크 응답만 복원한다', async () => {
+  const source = await fixture(256);
+  const zip = new JSZip();
+  const manifest = { './model.glb': { type: 'model/gltf-binary', length: source.length, url: './model.glb' } };
+
+  zip.file('offline-data.js', `globalThis.__AY_OFFLINE_FILES=${JSON.stringify(manifest)};`);
+  zip.file('model.glb', source);
+
+  const result = await mobileTour(await zip.generateAsync({ type: 'nodebuffer' }));
+  const output = await JSZip.loadAsync(result.zip);
+  const script = await output.file('offline-data.js').async('string');
+  const packed = await output.file('model.mobile.glb.gz').async('nodebuffer');
+
+  for (const [touch, protocol, decompress] of [
+    [true, 'https:', true],
+    [false, 'https:', true],
+    [true, 'file:', true],
+    [true, 'https:', false],
+  ]) {
+    const context = {
+      matchMedia: () => ({ matches: touch }),
+      location: { protocol },
+      document: { baseURI: 'https://test.invalid/' },
+      URL,
+      Response,
+      fetch: async () => {
+        const response = new Response(packed);
+
+        Object.defineProperty(response, 'url', { value: 'https://test.invalid/model.mobile.glb.gz' });
+
+        return response;
+      },
+      ...(decompress ? { DecompressionStream } : {}),
+    };
+
+    runInNewContext(script, context);
+    assert.equal(
+      context.__AY_OFFLINE_FILES['./model.glb'].url,
+      touch && protocol === 'https:' && decompress ? './model.mobile.glb.gz' : './model.glb',
+    );
+
+    if (touch && protocol === 'https:' && decompress) {
+      assert.deepEqual(Buffer.from(await (await context.fetch()).arrayBuffer()), source);
+    }
+  }
+});
+
+test('내장 WebP의 형식을 유지하고 크기를 줄인다', async () => {
+  const source = await fixture(2048, 'webp');
+  const result = parse(await mobileModel(source));
+  const view = result.json.bufferViews[0];
+  const metadata = await sharp(result.binary.subarray(view.byteOffset, view.byteOffset + view.byteLength)).metadata();
+  assert.equal(result.json.images[0].mimeType, 'image/webp');
+  assert.equal(metadata.format, 'webp');
+  assert.equal(metadata.width, 1024);
+});
+
+test('별도 HTTP 로더를 쓰는 투어도 모바일 경로로 연결한다', async () => {
+  const model = await fixture();
+  const zip = new JSZip();
+  const manifest = { './room.glb': { type: 'model/gltf-binary', length: model.length, url: './room.glb' } };
+
+  zip.file('offline-data.js', `globalThis.__AY_OFFLINE_FILES=${JSON.stringify(manifest)};`);
+  zip.file('room.glb', model);
+  zip.file(
+    'tour-runtime.js',
+    `const paths=['./room.glb'];const byURL=new Map();const clean=x=>x;
+    for (const path of paths) byURL.set(clean(path), clean(path));
+    globalThis.selected=byURL.get('./room.glb');`,
+  );
+
+  const result = await mobileTour(await zip.generateAsync({ type: 'nodebuffer' }));
+  const output = await JSZip.loadAsync(result.zip);
+  const script = await output.file('tour-runtime.js').async('string');
+
+  for (const touch of [true, false]) {
+    const context = { matchMedia: () => ({ matches: touch }) };
+
+    runInNewContext(script, context);
+    assert.equal(context.selected, touch ? './room.mobile.glb' : './room.glb');
+  }
 });

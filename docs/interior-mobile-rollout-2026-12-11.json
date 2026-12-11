@@ -1,0 +1,380 @@
+{
+  "appliedAt": "2026-12-11T13:17:03.209468+09:00",
+  "bucket": "almondyoung-demo",
+  "tenantId": "1",
+  "verification": {
+    "localMobileAndDesktop": 22,
+    "publicS3Mobile": 11,
+    "publicApiLinks": 11,
+    "storefrontLinks": 11,
+    "otherPublicMetadataUnchanged": true,
+    "objectsWithVerifiedSizeAndMd5": 546,
+    "sourceArchivesRetained": true,
+    "localDownloadsDeleted": true,
+    "localFilesRemoved": 676,
+    "localBytesRemoved": 1511454937,
+    "localCleanupAt": "2026-12-11T13:17:28.634191+09:00"
+  },
+  "tours": [
+    {
+      "id": "01a2541e-5a8f-70d6-96ea-710cfd2ba88e",
+      "name": "페일 그레인 아틀리에",
+      "previous": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a262a0-64f9-7302-bc46-e0edb0fb1fdf/index.html",
+        "siteFileName": "pale-grain-brow-atelier-mobile.zip",
+        "siteSizeBytes": 50614126,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a262a0-64f9-7302-bc46-e0edb0fb1fdf.zip",
+        "archiveSha256": "f537c2f49a31f709ca646e61aa747985b6d9d18252acf3dd4ed551069c82ade3"
+      },
+      "current": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a2634d-9301-760e-8f34-51c8dd52ef43/index.html",
+        "siteFileName": "pale-grain-brow-atelier-mobile-lightweight.zip",
+        "siteSizeBytes": 37377260,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a2634d-9301-760e-8f34-51c8dd52ef43.zip",
+        "archiveSha256": "85f6bfcd9ebb7bab78206a7820c9d46f676620e5772291ffa7a8113e55016e26"
+      },
+      "changedAssets": [
+        {
+          "path": "./source/assets/AY-Pale-Grain.glb",
+          "original": 26188768,
+          "mobile": 13973964
+        }
+      ]
+    },
+    {
+      "id": "01a2541d-82e1-778f-8e9d-5f7c83fd9722",
+      "name": "벨루르 아틀리에",
+      "previous": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a262a1-efbc-752e-98fe-1ebb71933486/index.html",
+        "siteFileName": "velour-atelier-mobile.zip",
+        "siteSizeBytes": 69965581,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a262a1-efbc-752e-98fe-1ebb71933486.zip",
+        "archiveSha256": "795b0c4d0870f587f29c5fd1fb30ba42fb9f3f834ccaf407d5adff9884c193c9"
+      },
+      "current": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a2634d-9302-74f8-8c0c-54f9a03c05c7/index.html",
+        "siteFileName": "velour-atelier-mobile-lightweight.zip",
+        "siteSizeBytes": 63082990,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a2634d-9302-74f8-8c0c-54f9a03c05c7.zip",
+        "archiveSha256": "70f463e57dc40a50fe3d871916d6c2cfc5eb69e57fd86673924ccec0afd13894"
+      },
+      "changedAssets": [
+        {
+          "path": "./source/assets/velour-garden.png",
+          "original": 3660775,
+          "mobile": 1446936
+        },
+        {
+          "path": "./source/models/01-architecture.glb",
+          "original": 9491224,
+          "mobile": 4570580
+        },
+        {
+          "path": "./source/models/02-lounge.glb",
+          "original": 10110580,
+          "mobile": 6071431
+        },
+        {
+          "path": "./source/models/03-styling.glb",
+          "original": 10553600,
+          "mobile": 4963619
+        },
+        {
+          "path": "./source/models/04-suites.glb",
+          "original": 12379896,
+          "mobile": 5908132
+        },
+        {
+          "path": "./source/models/05-service.glb",
+          "original": 6655876,
+          "mobile": 3303434
+        },
+        {
+          "path": "./source/models/07-objects.glb",
+          "original": 4879956,
+          "mobile": 3271434
+        },
+        {
+          "path": "./source/render/atelier-light.glb",
+          "original": 1836476,
+          "mobile": 433938
+        }
+      ]
+    },
+    {
+      "id": "01a2541c-8082-773e-99cc-41de9768734c",
+      "name": "블루아워 아틀리에",
+      "previous": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a262a2-acf0-752f-bf4d-92e888fa2774/index.html",
+        "siteFileName": "blue-hour-hair-atelier-mobile.zip",
+        "siteSizeBytes": 19321788,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a262a2-acf0-752f-bf4d-92e888fa2774.zip",
+        "archiveSha256": "42e4efeba27cb5d551026ebfb68c8d3f117e20d86c8ff324afe5dbaa24ea51cf"
+      },
+      "current": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a2634d-9302-74f8-8c0c-5b4dbb9a878a/index.html",
+        "siteFileName": "blue-hour-hair-atelier-mobile-lightweight.zip",
+        "siteSizeBytes": 9845087,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a2634d-9302-74f8-8c0c-5b4dbb9a878a.zip",
+        "archiveSha256": "a1abfbb1c4b6d58d8896ad44584cffff492f97947ecb9023b57568f5c7bc60ee"
+      },
+      "changedAssets": [
+        {
+          "path": "./source/assets/courtyard.webp",
+          "original": 739610,
+          "mobile": 57462
+        },
+        {
+          "path": "./source/assets/outlook.jpg",
+          "original": 903801,
+          "mobile": 139763
+        }
+      ]
+    },
+    {
+      "id": "01a2541b-ce67-73f2-9c2f-0ca8b24021bd",
+      "name": "로즈 베일 아틀리에",
+      "previous": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a262a5-1b68-711f-9e85-62d9b5ee8eb7/index.html",
+        "siteFileName": "rose-veil-garden-atelier-mobile.zip",
+        "siteSizeBytes": 20625997,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a262a5-1b68-711f-9e85-62d9b5ee8eb7.zip",
+        "archiveSha256": "87799bbe2ac57a0c814fce4552355f7fa081268f8e45eef72474339b9261bff5"
+      },
+      "current": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a2634d-9302-74f8-8c0c-5cf8e5c00366/index.html",
+        "siteFileName": "rose-veil-garden-atelier-mobile-lightweight.zip",
+        "siteSizeBytes": 14441118,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a2634d-9302-74f8-8c0c-5cf8e5c00366.zip",
+        "archiveSha256": "0bf2a66ff252439a52136dad747577043f2a974b72eaf39f3c69c7ccef81c086"
+      },
+      "changedAssets": [
+        {
+          "path": "./source/assets/outlook.jpg",
+          "original": 1035091,
+          "mobile": 154984
+        },
+        {
+          "path": "./source/assets/studio.glb.gz",
+          "original": 4518139,
+          "mobile": 4269151
+        }
+      ]
+    },
+    {
+      "id": "01a2541b-6407-765c-a3cc-253b31e11a8e",
+      "name": "아침볕 소담 아틀리에",
+      "previous": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a262a5-be80-70bd-af48-3b09fab8c51d/index.html",
+        "siteFileName": "morning-sun-atelier-mobile.zip",
+        "siteSizeBytes": 40374122,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a262a5-be80-70bd-af48-3b09fab8c51d.zip",
+        "archiveSha256": "fbb889774509cc21266fe3213c99857f341d99ea39015fa706a15c5f4dd2d9c7"
+      },
+      "current": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a2634d-9302-74f8-8c0c-617ceb42854c/index.html",
+        "siteFileName": "morning-sun-atelier-mobile-lightweight.zip",
+        "siteSizeBytes": 28564100,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a2634d-9302-74f8-8c0c-617ceb42854c.zip",
+        "archiveSha256": "85f10d0c9ac60525aee7decef7ca8d0a50bcfc90e7c50a6527779f2434ba1fa3"
+      },
+      "changedAssets": [
+        {
+          "path": "./source/assets/studio.glb.gz",
+          "original": 11578216,
+          "mobile": 9410169
+        }
+      ]
+    },
+    {
+      "id": "01a2541a-dc9d-76ed-97a9-fef9f24c3e4a",
+      "name": "아이보리 아치 아틀리에",
+      "previous": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a262a6-606e-7708-a37c-2af702ec0981/index.html",
+        "siteFileName": "ivory-arch-atelier-mobile.zip",
+        "siteSizeBytes": 20063995,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a262a6-606e-7708-a37c-2af702ec0981.zip",
+        "archiveSha256": "61e54f42a46a87140bbdc6ae1d492fc067d6d8e15eaef58ef9f14f25bd281500"
+      },
+      "current": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a2634d-9302-74f8-8c0c-64909071811a/index.html",
+        "siteFileName": "ivory-arch-atelier-mobile-lightweight.zip",
+        "siteSizeBytes": 10234654,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a2634d-9302-74f8-8c0c-64909071811a.zip",
+        "archiveSha256": "0e63f628d40126e8429e51c9755b58957b7e1ed6912efc2e80af4476f87e263b"
+      },
+      "changedAssets": [
+        {
+          "path": "./source/assets/shopping-street-mobile.webp",
+          "original": 622978,
+          "mobile": 115060
+        },
+        {
+          "path": "./source/assets/shopping-street.webp",
+          "original": 622978,
+          "mobile": 115060
+        }
+      ]
+    },
+    {
+      "id": "01a2541a-6ba6-76a6-88e2-d06ef09a1de1",
+      "name": "결담 브로우 아틀리에",
+      "previous": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a262a6-f8cd-7164-bb2a-a9388d72209d/index.html",
+        "siteFileName": "gyeoldam-brow-studio-mobile.zip",
+        "siteSizeBytes": 38521757,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a262a6-f8cd-7164-bb2a-a9388d72209d.zip",
+        "archiveSha256": "0da4ddea43a168ddc8020f40a787e7812641b665a7d2d520d0871c91dd1def17"
+      },
+      "current": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a2634d-9302-74f8-8c0c-6a70138d9870/index.html",
+        "siteFileName": "gyeoldam-brow-studio-mobile-lightweight.zip",
+        "siteSizeBytes": 26536009,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a2634d-9302-74f8-8c0c-6a70138d9870.zip",
+        "archiveSha256": "8916bc1927d66a97391b7017defd8af9ccdb0d6bdaddbf80208b24122f330e55"
+      },
+      "changedAssets": [
+        {
+          "path": "./source/assets/studio.glb.gz",
+          "original": 9216283,
+          "mobile": 8011036
+        }
+      ]
+    },
+    {
+      "id": "01a25419-b50d-714f-b46a-5e6a2343dddb",
+      "name": "로즈 새틴 아틀리에",
+      "previous": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a262a7-7b07-7568-9eea-14a65219b075/index.html",
+        "siteFileName": "rose-satin-pmu-atelier-mobile.zip",
+        "siteSizeBytes": 40985109,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a262a7-7b07-7568-9eea-14a65219b075.zip",
+        "archiveSha256": "82f720172a6e706ec1b93699291be71b1f1f936a774d78c418b72ab412cbd148"
+      },
+      "current": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a2634d-9302-74f8-8c0c-6fb7522926d9/index.html",
+        "siteFileName": "rose-satin-pmu-atelier-mobile-lightweight.zip",
+        "siteSizeBytes": 36715786,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a2634d-9302-74f8-8c0c-6fb7522926d9.zip",
+        "archiveSha256": "9c2808343392fef9d2301118852da80394cbedb1629dccb5fb8edd9546546c46"
+      },
+      "changedAssets": [
+        {
+          "path": "./source/assets/studio.glb.gz",
+          "original": 18071061,
+          "mobile": 16400127
+        }
+      ]
+    },
+    {
+      "id": "01a25418-cdef-73b8-8329-f11d3f3b9a4e",
+      "name": "세이지 문 아틀리에",
+      "previous": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a262a8-15d5-7652-953a-9d20217985e1/index.html",
+        "siteFileName": "sage-moon-atelier-mobile.zip",
+        "siteSizeBytes": 52311290,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a262a8-15d5-7652-953a-9d20217985e1.zip",
+        "archiveSha256": "6c2e18d7656ab6514101848ff63898600924a21b59fa8250178ef138ba811379"
+      },
+      "current": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a2634d-9302-74f8-8c0c-71886bf039ac/index.html",
+        "siteFileName": "sage-moon-atelier-mobile-lightweight.zip",
+        "siteSizeBytes": 35575637,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a2634d-9302-74f8-8c0c-71886bf039ac.zip",
+        "archiveSha256": "ce9e3c40c35878f364c7fb2d7221b0efb020a0f0097b4ac4b397dfb8abb4c14a"
+      },
+      "changedAssets": [
+        {
+          "path": "./source/assets/studio.glb.gz",
+          "original": 14473867,
+          "mobile": 11498246
+        }
+      ]
+    },
+    {
+      "id": "01a25417-e5e5-713f-9d86-4da9b97def68",
+      "name": "체리 블랑 아틀리에",
+      "previous": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a262a8-9753-725b-8688-6190830c69ff/index.html",
+        "siteFileName": "cherry-blanc-nail-studio-mobile.zip",
+        "siteSizeBytes": 81935665,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a262a8-9753-725b-8688-6190830c69ff.zip",
+        "archiveSha256": "d022fe30b4f8026c4b589f1382507948327c94175d4a161c5501a8d33911d28a"
+      },
+      "current": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a2634d-9302-74f8-8c0c-744c377ac5e3/index.html",
+        "siteFileName": "cherry-blanc-nail-studio-mobile-lightweight.zip",
+        "siteSizeBytes": 42207106,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a2634d-9302-74f8-8c0c-744c377ac5e3.zip",
+        "archiveSha256": "7a2047e3695b303cde5c60bbc86431123864cb18db8198861d6222104b9d7251"
+      },
+      "changedAssets": [
+        {
+          "path": "./source/textures/finish/boucle.webp",
+          "original": 639170,
+          "mobile": 142148
+        },
+        {
+          "path": "./source/textures/finish/compact/exterior.webp",
+          "original": 464918,
+          "mobile": 82728
+        },
+        {
+          "path": "./source/textures/finish/exterior.webp",
+          "original": 1688862,
+          "mobile": 80414
+        },
+        {
+          "path": "./source/textures/finish/leather.webp",
+          "original": 621830,
+          "mobile": 43582
+        },
+        {
+          "path": "./source/textures/finish/lime.webp",
+          "original": 53406,
+          "mobile": 3330
+        },
+        {
+          "path": "./source/textures/finish/terrazzo.webp",
+          "original": 2032146,
+          "mobile": 329662
+        }
+      ]
+    },
+    {
+      "id": "01a25414-fd74-763b-bbc9-0cc554210edb",
+      "name": "허니 오크 아틀리에",
+      "previous": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a262a9-24a3-7784-afce-1f6c9259578c/index.html",
+        "siteFileName": "honey-oak-nail-atelier-mobile.zip",
+        "siteSizeBytes": 55365927,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a262a9-24a3-7784-afce-1f6c9259578c.zip",
+        "archiveSha256": "2bb222fe34aa9ab9e7e42ba870991d070467bbce88f95e9055d15c202026b331"
+      },
+      "current": {
+        "siteUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/sites/01a2634d-9302-74f8-8c0c-784dd8236d8b/index.html",
+        "siteFileName": "honey-oak-nail-atelier-mobile-lightweight.zip",
+        "siteSizeBytes": 39471790,
+        "archiveUrl": "https://almondyoung-demo.s3.ap-northeast-2.amazonaws.com/interior/site-archives/2026/12/01a2634d-9302-74f8-8c0c-784dd8236d8b.zip",
+        "archiveSha256": "6e95c87b2a3bae389739b06468f7e96ca97941dfd85492cf157509a18f16bf76"
+      },
+      "changedAssets": [
+        {
+          "path": "./source/assets/garden.glb",
+          "original": 15385564,
+          "mobile": 6730992
+        },
+        {
+          "path": "./source/assets/honey-oak-details.glb",
+          "original": 3298808,
+          "mobile": 2235747
+        },
+        {
+          "path": "./source/assets/studio.glb.gz",
+          "original": 6785338,
+          "mobile": 5515890
+        }
+      ]
+    }
+  ]
+}
