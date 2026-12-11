@@ -227,6 +227,20 @@ describe("resolveAddonChoices display data", () => {
     expect(first(products).membership).toEqual({ kind: "hidden" })
   })
 
+  it("puts members-only purchase above a hidden or cheaper membership price", () => {
+    const products = build(
+      {},
+      { metadata: { pimVariantId: "p1", membershipPrice: 9600 } },
+      {
+        pimPurchaseConstraint: { requiresMembership: true },
+        hideMembershipPriceForNonMembers: true,
+      }
+    )
+
+    expect(first(products).membership).toEqual({ kind: "membersOnly" })
+    expect(first(products, true).membership).toBeNull()
+  })
+
   it("shows the membership price only when below the sale price", () => {
     const cheaper = build(
       {},
