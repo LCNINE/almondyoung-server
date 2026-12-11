@@ -31,14 +31,13 @@ if (process.env.REQUIRE_ADDON_RECOMMENDATION_DB === '1' && !DATABASE_URL) {
   throw new Error('DATABASE_URL is required for the addon recommendation integration suite.');
 }
 
-if (DATABASE_URL && !/addon_recommendation_scratch/.test(DATABASE_URL)) {
-  throw new Error(
-    '이 스위트는 커밋하므로 전용 scratch DB(addon_recommendation_scratch)에서만 돌린다. ' +
-      `현재 DATABASE_URL 이 가리키는 곳: ${DATABASE_URL.replace(/\/\/[^@]*@/, '//***@')}`,
-  );
+const onScratchDb = Boolean(DATABASE_URL && /addon_recommendation_scratch/.test(DATABASE_URL));
+
+if (process.env.REQUIRE_ADDON_RECOMMENDATION_DB === '1' && !onScratchDb) {
+  throw new Error('REQUIRE_ADDON_RECOMMENDATION_DB=1 needs DATABASE_URL to point at addon_recommendation_scratch.');
 }
 
-const describeIfDb = DATABASE_URL ? describe : describe.skip;
+const describeIfDb = onScratchDb ? describe : describe.skip;
 
 describeIfDb('선택 옵션 추천 (실 Postgres)', () => {
   let moduleRef: TestingModule;

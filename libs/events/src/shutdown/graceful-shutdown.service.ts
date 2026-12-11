@@ -43,14 +43,23 @@ export class GracefulShutdownService implements OnApplicationShutdown {
       return;
     }
 
+    let timer: NodeJS.Timeout | undefined;
+
     try {
       // Kafka 연결 종료 (타임아웃: 30초)
-      await Promise.race([this.disconnectKafka(), this.timeout(30000)]);
+      await Promise.race([
+        this.disconnectKafka(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Shutdown timeout after 30000ms')), 30000);
+        }),
+      ]);
 
       this.logger.log('✅ Graceful shutdown completed');
     } catch (error) {
       this.logger.error('❌ Graceful shutdown failed', error instanceof Error ? error.stack : String(error));
       // 에러가 발생해도 종료는 계속 진행
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -73,13 +82,6 @@ export class GracefulShutdownService implements OnApplicationShutdown {
       this.logger.error('Failed to disconnect Kafka client', error instanceof Error ? error.stack : String(error));
       throw error;
     }
-  }
-
-  /**
-   * 타임아웃 헬퍼
-   */
-  private timeout(ms: number): Promise<never> {
-    return new Promise((_, reject) => setTimeout(() => reject(new Error(`Shutdown timeout after ${ms}ms`)), ms));
   }
 
   /**
