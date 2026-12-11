@@ -11,6 +11,7 @@ import {
 } from '../backlog/fulfillment-order-creation-backlog.service';
 import { FulfillmentsService } from './fulfillments.service';
 import { FulfillmentWorkflowGate } from './fulfillment-workflow-gate.service';
+import { FulfillmentRefundState, WalletRefundClient } from '../../sales-order/services/wallet-refund.client';
 
 @Injectable()
 export class FulfillmentOrderCreationBacklogWorker {
@@ -24,6 +25,7 @@ export class FulfillmentOrderCreationBacklogWorker {
     private readonly fulfillments: FulfillmentsService,
     private readonly warehouses: WarehouseService,
     private readonly workflowGate: FulfillmentWorkflowGate,
+    private readonly walletRefunds: WalletRefundClient,
   ) {}
 
   private get db() {
@@ -76,17 +78,43 @@ export class FulfillmentOrderCreationBacklogWorker {
       return;
     }
 
+    // 원격 Wallet 조회 중 tenant DB 트랜잭션을 붙잡지 않는다. 기존 FO/취소 행은 조회 자체를 생략한다.
+    const preflight = await this.db.transaction(async (tx) => {
+      const backlog = await this.backlog.findById(backlogId, tx);
+      if (!backlog || backlog.status !== 'processing') return null;
+
+      const [salesOrder] = await tx
+        .select()
+        .from(wmsTables.salesOrders)
+        .where(eq(wmsTables.salesOrders.id, backlog.salesOrderId))
+        .limit(1);
+      if (!salesOrder || salesOrder.status === 'cancelled') return { intentId: null };
+
+      const existing = await this.findExistingFulfillmentOrder(backlog.salesOrderId, tx);
+      if (existing) return { intentId: null };
+
+      return { intentId: salesOrder.salesChannel === 'medusa' ? salesOrder.walletIntentId : null };
+    });
+    if (!preflight) return;
+
+    const refundState = preflight.intentId
+      ? await this.walletRefunds.fulfillmentRefundState(preflight.intentId)
+      : undefined;
+
     await this.db.transaction(async (tx) => {
       const backlog = await this.backlog.findById(backlogId, tx);
-      if (!backlog || backlog.status !== 'processing') {
-        return;
-      }
+      if (!backlog || backlog.status !== 'processing') return;
 
-      await this.processClaimed(backlog, tx);
+      await this.processClaimed(backlog, tx, preflight.intentId, refundState);
     });
   }
 
-  private async processClaimed(backlog: FulfillmentOrderCreationBacklog, tx: DbTx) {
+  private async processClaimed(
+    backlog: FulfillmentOrderCreationBacklog,
+    tx: DbTx,
+    checkedIntentId: string | null,
+    refundState?: FulfillmentRefundState,
+  ) {
     const [salesOrder] = await tx
       .select()
       .from(wmsTables.salesOrders)
@@ -117,6 +145,27 @@ export class FulfillmentOrderCreationBacklogWorker {
       if (!requiresPhysicalFulfillmentOrder) {
         await this.backlog.markNotRequired(backlog.id, tx);
         return;
+      }
+
+      if (salesOrder.salesChannel === 'medusa' && salesOrder.walletIntentId) {
+        const currentRefundState = checkedIntentId === salesOrder.walletIntentId ? refundState : 'unknown';
+        if (currentRefundState !== 'not_fully_refunded') {
+          // 완료 환불이면 취소 관문이 SO를 정리해야 한다. Wallet 조회 실패도 재시도 대기로 둔다.
+          // 여기서 환불·주문 취소를 실행하거나 기존 FO/송장을 변경하지 않는다.
+          await this.backlog.markFailed(
+            backlog.id,
+            backlog.attempts,
+            new Error(
+              currentRefundState === 'fully_refunded'
+                ? 'WalletRefundBeforeFulfillment'
+                : currentRefundState === 'pending_refund'
+                  ? 'WalletRefundPendingBeforeFulfillment'
+                  : 'WalletRefundStateUnknown',
+            ),
+            tx,
+          );
+          return;
+        }
       }
 
       // 같은 트랜잭션에서 읽는다 — 판매 창고 전환과 이 생성이 겹칠 때 서로 다른
