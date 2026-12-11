@@ -8,8 +8,8 @@ function coOrdered(variantId: string, coOrderCount: number): AddonRecommendation
   return { masterId: `m-${variantId}`, variantId, reason: 'co_ordered', coOrderCount };
 }
 
-function sameCategory(variantId: string): AddonRecommendationCandidate {
-  return { masterId: `m-${variantId}`, variantId, reason: 'same_category', coOrderCount: null };
+function sameCategory(variantId: string, masterId = `m-${variantId}`): AddonRecommendationCandidate {
+  return { masterId, variantId, reason: 'same_category', coOrderCount: null };
 }
 
 describe('mergeRecommendations', () => {
@@ -33,6 +33,16 @@ describe('mergeRecommendations', () => {
     const merged = mergeRecommendations([coOrdered('x', 2)], [sameCategory('x'), sameCategory('y')], 10);
 
     expect(merged).toEqual([coOrdered('x', 2), sameCategory('y')]);
+  });
+
+  it('keeps only the first variant of a many-option product from the same category', () => {
+    const merged = mergeRecommendations(
+      [],
+      [sameCategory('red', 'many'), sameCategory('blue', 'many'), sameCategory('green', 'many'), sameCategory('z')],
+      10,
+    );
+
+    expect(merged.map((c) => c.variantId)).toEqual(['red', 'z']);
   });
 
   it('returns an empty list when both sides are empty', () => {

@@ -5,7 +5,7 @@ jest.mock(
 );
 
 import { randomUUID } from 'crypto';
-import { eq, inArray } from 'drizzle-orm';
+import { asc, eq, inArray } from 'drizzle-orm';
 import type { TestingModule } from '@nestjs/testing';
 import type { DbService } from '@app/db';
 import { outbox_events } from '@app/events';
@@ -26,10 +26,6 @@ import {
 } from '../../../inventory/schema/inventory.schema';
 import type { ProductAddonRecommendationReader } from './product-addon-recommendation.reader';
 
-/**
- * 실행: `REQUIRE_ADDON_RECOMMENDATION_DB=1 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/addon_recommendation_scratch jest --runInBand --forceExit <이 파일>`
- * 전용 scratch DB `addon_recommendation_scratch` — 롤백이 아니라 커밋한다.
- */
 const DATABASE_URL = process.env.DATABASE_URL;
 if (process.env.REQUIRE_ADDON_RECOMMENDATION_DB === '1' && !DATABASE_URL) {
   throw new Error('DATABASE_URL is required for the addon recommendation integration suite.');
@@ -176,7 +172,8 @@ describeIfDb('선택 옵션 추천 (실 Postgres)', () => {
   async function seedProduct(
     name: string,
     basePrice: number,
-  ): Promise<{ masterId: string; versionId: string; variantId: string }> {
+    options?: { group: string; values: string[] },
+  ): Promise<{ masterId: string; versionId: string; variantId: string; variantIds: string[] }> {
     const draft = await masters.createMaster(randomUUID());
     createdMasterIds.add(draft.masterId);
 
@@ -189,6 +186,19 @@ describeIfDb('선택 옵션 추천 (실 Postgres)', () => {
         seller: '본사',
         productType: 'regular_sale',
         fulfillmentKind: 'physical',
+        ...(options
+          ? {
+              optionDiff: {
+                add: [
+                  {
+                    displayName: options.group,
+                    sortOrder: 0,
+                    values: options.values.map((value, index) => ({ displayName: value, sortOrder: index })),
+                  },
+                ],
+              },
+            }
+          : {}),
       },
       randomUUID(),
     );
@@ -206,26 +216,31 @@ describeIfDb('선택 옵션 추천 (실 Postgres)', () => {
     });
     await versions.publishVersion(draft.id, randomUUID());
 
-    const [row] = await db.run((trx) =>
+    const rows = await db.run((trx) =>
       trx
         .select({ variantId: productMasterVariants.variantId })
         .from(productMasterVariants)
-        .where(eq(productMasterVariants.versionId, draft.id)),
+        .where(eq(productMasterVariants.versionId, draft.id))
+        .orderBy(asc(productMasterVariants.createdAt), asc(productMasterVariants.id)),
     );
+    const variantIds = rows.map((row) => row.variantId);
 
-    return { masterId: draft.masterId, versionId: draft.id, variantId: row.variantId };
+    return { masterId: draft.masterId, versionId: draft.id, variantId: variantIds[0], variantIds };
   }
 
-  async function seedOrder(variantIds: string[], status: 'pending' | 'cancelled' = 'pending'): Promise<void> {
+  async function seedOrder(
+    variantIds: string[],
+    opts: { status?: 'pending' | 'cancelled'; orderDate?: Date } = {},
+  ): Promise<void> {
     const [order] = await db.run((trx) =>
       trx
         .insert(salesOrders)
         .values({
           channelOrderId: `rec-${randomUUID()}`,
           salesChannel: 'medusa',
-          status,
+          status: opts.status ?? 'pending',
           shippingAddress: {},
-          orderDate: new Date(),
+          orderDate: opts.orderDate ?? new Date(),
         })
         .returning({ id: salesOrders.id }),
     );
@@ -266,40 +281,81 @@ describeIfDb('선택 옵션 추천 (실 Postgres)', () => {
   }
 
   it('함께 주문된 횟수 순으로 돌려주고 같은 카테고리 상품으로 채운다', async () => {
-    const owner = await seedProduct('본품', 30000);
+    const owner = await seedProduct('본품', 30000, { group: '크기', values: ['S', 'M'] });
+    const [ownerSmall, ownerMedium] = owner.variantIds;
     const often = await seedProduct('자주 함께', 2000);
     const once = await seedProduct('한 번 함께', 1000);
     const deleted = await seedProduct('삭제된 상품', 1000);
     const unpublished = await seedProduct('판매중지 상품', 1000);
     const sibling = await seedProduct('같은 카테고리', 5000);
+    const manyOptions = await seedProduct('옵션 많은 같은 카테고리', 3000, {
+      group: '색상',
+      values: ['빨강', '파랑', '초록', '노랑'],
+    });
     const category = await seedCategory();
 
     await assignCategory(owner, category, true);
     await assignCategory(sibling, category, true);
+    await assignCategory(manyOptions, category, false);
     await assignCategory(deleted, category, true);
     await assignCategory(unpublished, category, false);
 
-    await seedOrder([owner.variantId, often.variantId, once.variantId]);
-    await seedOrder([owner.variantId, often.variantId, deleted.variantId, unpublished.variantId]);
-    await seedOrder([owner.variantId, once.variantId], 'cancelled');
+    await seedOrder([ownerSmall, often.variantId, often.variantId, once.variantId]);
+    await seedOrder([ownerMedium, ownerSmall, often.variantId, deleted.variantId, unpublished.variantId]);
+    await seedOrder([ownerSmall, once.variantId], { status: 'cancelled' });
     await seedOrder([often.variantId, once.variantId]);
+
+    const longAgo = new Date(Date.now() - 200 * 24 * 60 * 60 * 1000);
+    await seedOrder([ownerSmall, once.variantId], { orderDate: longAgo });
 
     await masters.deleteMaster(deleted.masterId, randomUUID());
     await versions.unpublishMaster(unpublished.masterId, randomUUID());
 
     const result = await reader.recommend(owner.masterId);
+    const coOrdered = result.filter((r) => r.reason === 'co_ordered');
+    const sameCategory = result.filter((r) => r.reason === 'same_category');
 
-    expect(result.map((r) => [r.productName, r.reason, r.coOrderCount])).toEqual([
-      ['자주 함께', 'co_ordered', 2],
-      ['한 번 함께', 'co_ordered', 1],
-      ['같은 카테고리', 'same_category', null],
+    expect(result.slice(0, coOrdered.length)).toEqual(coOrdered);
+    expect(coOrdered.map((r) => [r.productName, r.coOrderCount])).toEqual([
+      ['자주 함께', 2],
+      ['한 번 함께', 1],
     ]);
-    expect(result[0]).toMatchObject({
+    expect(coOrdered[0]).toMatchObject({
       masterId: often.masterId,
       variantId: often.variantId,
       price: 2000,
       isAddonOnly: false,
     });
+    expect(sameCategory.map((r) => [r.productName, r.variantId, r.coOrderCount]).sort()).toEqual(
+      [
+        ['같은 카테고리', sibling.variantId, null],
+        ['옵션 많은 같은 카테고리', manyOptions.variantIds[0], null],
+      ].sort(),
+    );
+    expect(result.some((r) => r.masterId === owner.masterId)).toBe(false);
+  });
+
+  it('주문 줄이 아니라 주문 수를 센다', async () => {
+    const owner = await seedProduct('본품 두 줄', 30000);
+    const repeated = await seedProduct('한 주문에 두 줄', 1000);
+
+    await seedOrder([owner.variantId, repeated.variantId, repeated.variantId]);
+
+    const result = await reader.recommend(owner.masterId);
+
+    expect(result.map((r) => [r.variantId, r.coOrderCount])).toEqual([[repeated.variantId, 1]]);
+  });
+
+  it('본품의 다른 옵션만 든 주문도 본품 주문으로 세고, 그 옵션은 추천하지 않는다', async () => {
+    const owner = await seedProduct('옵션 있는 본품', 30000, { group: '크기', values: ['S', 'M'] });
+    const [, ownerMedium] = owner.variantIds;
+    const partner = await seedProduct('짝꿍', 1000);
+
+    await seedOrder([ownerMedium, partner.variantId]);
+
+    const result = await reader.recommend(owner.masterId);
+
+    expect(result.map((r) => [r.variantId, r.reason, r.coOrderCount])).toEqual([[partner.variantId, 'co_ordered', 1]]);
   });
 
   it('주문 이력도 카테고리도 없는 본품은 빈 배열이다', async () => {

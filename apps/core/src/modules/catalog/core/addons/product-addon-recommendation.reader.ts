@@ -32,15 +32,22 @@ export function mergeRecommendations(
   limit: number,
 ): AddonRecommendationCandidate[] {
   const ranked = [...coOrdered].sort((a, b) => (b.coOrderCount ?? 0) - (a.coOrderCount ?? 0));
-  const seen = new Set<string>();
+  const seenVariants = new Set<string>();
+  const sameCategoryMasters = new Set<string>();
   const merged: AddonRecommendationCandidate[] = [];
 
   for (const candidate of [...ranked, ...sameCategory]) {
     if (merged.length >= limit) break;
 
-    if (seen.has(candidate.variantId)) continue;
+    if (seenVariants.has(candidate.variantId)) continue;
 
-    seen.add(candidate.variantId);
+    if (candidate.reason === 'same_category') {
+      if (sameCategoryMasters.has(candidate.masterId)) continue;
+
+      sameCategoryMasters.add(candidate.masterId);
+    }
+
+    seenVariants.add(candidate.variantId);
     merged.push(candidate);
   }
 
@@ -130,8 +137,8 @@ export class ProductAddonRecommendationReader {
           isNull(productMasters.deletedAt),
         ),
       );
-    const rows = await tx
-      .selectDistinct({
+    const firstVariantPerMaster = tx
+      .selectDistinctOn([productMasterVersions.masterId], {
         masterId: productMasterVersions.masterId,
         variantId: productMasterVariants.variantId,
         updatedAt: productMasterVersions.updatedAt,
@@ -149,7 +156,15 @@ export class ProductAddonRecommendationReader {
           isNull(productMasters.deletedAt),
         ),
       )
-      .orderBy(desc(productMasterVersions.updatedAt), asc(productMasterVariants.variantId))
+      .orderBy(productMasterVersions.masterId, asc(productMasterVariants.createdAt), asc(productMasterVariants.id))
+      .as('first_variant_per_master');
+    const rows = await tx
+      .select({
+        masterId: firstVariantPerMaster.masterId,
+        variantId: firstVariantPerMaster.variantId,
+      })
+      .from(firstVariantPerMaster)
+      .orderBy(desc(firstVariantPerMaster.updatedAt), asc(firstVariantPerMaster.masterId))
       .limit(limit);
 
     return rows.map((row) => ({
