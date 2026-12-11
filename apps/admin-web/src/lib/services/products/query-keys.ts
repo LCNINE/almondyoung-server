@@ -148,6 +148,8 @@ export const productQueryKeys = {
     ['master-versions', masterId, 'detail', versionId] as const,
   versionAddons: (masterId: string, versionId: string) =>
     [...productQueryKeys.versionDetail(masterId, versionId), 'addons'] as const,
+  addonRecommendations: (masterId: string) =>
+    ['master-versions', masterId, 'addon-recommendations'] as const,
   versionDetailRaw: (masterId: string, versionId: string) =>
     [...productQueryKeys.versionDetail(masterId, versionId), 'raw'] as const,
 

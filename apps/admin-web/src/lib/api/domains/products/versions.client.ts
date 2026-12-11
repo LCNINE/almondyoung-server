@@ -7,6 +7,7 @@ import type {
   CreateDraftVersionDto,
   MyDraftsQuery,
   MyDraftsResponse,
+  ProductAddonRecommendation,
   ProductAddonView,
   SaveProductAddonsDto,
 } from '../../../types/dto/products';
@@ -79,6 +80,15 @@ export const versionsClient = {
     versionId: string
   ): Promise<ProductAddonView[]> =>
     (await client.get(`${base(masterId)}/${versionId}/addons`)).data,
+
+  getAddonRecommendations: async (
+    masterId: string
+  ): Promise<ProductAddonRecommendation[]> =>
+    (
+      await client.get(
+        `${ALMONDYOUNG_API_BASE_URL}/masters/${masterId}/addon-recommendations`
+      )
+    ).data,
 
   saveAddons: async (
     masterId: string,

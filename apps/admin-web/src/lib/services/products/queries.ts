@@ -491,6 +491,18 @@ export const useVersionAddons = (masterId: string, versionId: string) => {
   });
 };
 
+export const useAddonRecommendations = (
+  masterId: string,
+  enabled: boolean
+) => {
+  return useQuery({
+    queryKey: productQueryKeys.addonRecommendations(masterId),
+    queryFn: () => products.versions.getAddonRecommendations(masterId),
+    enabled: enabled && !!masterId,
+    staleTime: 30 * 1000,
+  });
+};
+
 export const useMasterPricingRules = (masterId: string) => {
   return useQuery({
     queryKey: productQueryKeys.pricingMasterRules(masterId),
