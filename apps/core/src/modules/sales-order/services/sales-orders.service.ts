@@ -871,14 +871,14 @@ export class SalesOrdersService {
     }, tx);
   }
 
-  async list(params: SalesOrderFilterDto, tx?: DbTx) {
+  async list(params: SalesOrderFilterDto, tx?: DbTx, personalKeywords: 'include' | 'exclude' = 'exclude') {
     return this.db.run(async (trx) => {
       const S = wmsTables;
 
       const preparationOrderIds = hasPreparationFilter(params)
         ? await this.preparationOrderIds?.resolve(params, trx)
         : undefined;
-      const where = salesOrderListWhere(trx, params, preparationOrderIds);
+      const where = salesOrderListWhere(trx, params, preparationOrderIds, personalKeywords);
       const limit = params.limit ?? 20;
       const offset = params.offset ?? 0;
 

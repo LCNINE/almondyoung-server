@@ -86,6 +86,47 @@ describe('현재 송장번호 검색 조건', () => {
   });
 });
 
+describe('개인정보 검색 조건', () => {
+  const sqlFor = (keywordType: 'all' | 'phone' | 'receiver', personalKeywords: 'include' | 'exclude') => {
+    const db = drizzle(async () => ({ rows: [] }), { schema: wmsSchema });
+
+    return db
+      .select({ id: wmsTables.salesOrders.id })
+      .from(wmsTables.salesOrders)
+      .where(
+        salesOrderListWhere(db as unknown as DbTx, { keyword: 'synthetic', keywordType }, undefined, personalKeywords),
+      )
+      .toSQL();
+  };
+
+  it('retains order number and product matching in all-search without personal predicates', () => {
+    const query = sqlFor('all', 'exclude');
+
+    expect(query.sql).toContain('"channel_order_id"');
+    expect(query.sql).toContain('"sales_order_lines"');
+    expect(query.sql).not.toContain('"customer_phone"');
+    expect(query.sql).not.toContain("->>'phone'");
+    expect(query.sql).not.toContain("->>'recipientName'");
+    expect(query.sql).not.toContain('"customer_name"');
+  });
+
+  it.each(['phone', 'receiver'] as const)('leaves no personal predicate for excluded %s search', (keywordType) => {
+    const query = sqlFor(keywordType, 'exclude');
+
+    expect(query.sql).toContain('false');
+    expect(query.sql).not.toContain('"customer_phone"');
+    expect(query.sql).not.toContain('"customer_name"');
+    expect(query.sql).not.toContain('"shipping_address"');
+  });
+
+  it('keeps authorized personal matching in all-search', () => {
+    const query = sqlFor('all', 'include');
+
+    expect(query.sql).toContain('"customer_phone"');
+    expect(query.sql).toContain('"customer_name"');
+  });
+});
+
 describe('CS 보조 검색 조건', () => {
   const queryFor = (filter: Parameters<typeof salesOrderListWhere>[1]) => {
     const db = drizzle(async () => ({ rows: [] }), { schema: wmsSchema });

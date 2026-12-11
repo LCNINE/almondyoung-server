@@ -20,7 +20,7 @@ import {
 } from './sales-order-export.dto';
 import { SalesOrderExportService } from './sales-order-export.service';
 
-type AuthenticatedUser = { userId?: string; id?: string; sub?: string };
+type AuthenticatedUser = { userId?: string; id?: string; sub?: string; roles?: readonly string[] };
 
 function actorOf(user: AuthenticatedUser | undefined): string {
   const id = user?.userId ?? user?.id ?? user?.sub;
@@ -45,7 +45,7 @@ export class SalesOrderExportController {
     @Body() dto: CreateSalesOrderExportDto,
     @User() user?: AuthenticatedUser,
   ): Promise<SalesOrderExportCreatedDto> {
-    return this.service.create(dto, actorOf(user));
+    return this.service.create(dto, actorOf(user), user);
   }
 
   @RequirePermission('order.order.export')

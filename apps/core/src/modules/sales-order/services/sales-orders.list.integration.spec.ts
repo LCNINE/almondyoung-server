@@ -108,7 +108,7 @@ describeIfDb('SalesOrdersService.list — server-side filters (DB integration, r
     });
 
   const listByKeyword = (svc: SalesOrdersService, tx: DbTx, extra: Partial<SalesOrderFilterDto>) =>
-    svc.list({ limit: 100, offset: 0, keyword: undefined, ...extra } as SalesOrderFilterDto, tx);
+    svc.list({ limit: 100, offset: 0, keyword: undefined, ...extra } as SalesOrderFilterDto, tx, 'include');
 
   it('판매처 합집합을 목록과 주문·라인 건수에 동일하게 적용한다', async () => {
     await run(async (tx, svc, tag) => {

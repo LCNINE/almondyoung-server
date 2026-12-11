@@ -75,6 +75,8 @@ describe('SalesOrderExportManager.create', () => {
       await manager.create(
         { scope: 'filter', filter: { channel: 'naver', keyword: '010-1234-5678', keywordType: 'phone' } },
         OWNER,
+        undefined,
+        'include',
       );
 
       const [select, cleanup, insert] = queries;
@@ -86,6 +88,16 @@ describe('SalesOrderExportManager.create', () => {
       expect(JSON.stringify(insert.params)).not.toContain('1234');
       expect(JSON.stringify(insert.params)).toContain('keywordType');
       expect(insert.params).toEqual(expect.arrayContaining([OWNER, `{"${idOf(1)}","${idOf(2)}"}`]));
+    });
+  });
+
+  it('권한 범위를 넘기지 않은 개인 검색은 기본값에서 SQL 조건을 닫는다', async () => {
+    await withProvider(SalesOrderExportManager, answerOrders(1), async (manager, queries) => {
+      await manager.create({ scope: 'filter', filter: { keyword: 'synthetic-secret', keywordType: 'phone' } }, OWNER);
+
+      expect(queries[0].sql).toContain('false');
+      expect(queries[0].sql).not.toContain('"customer_phone"');
+      expect(queries[0].params).not.toContain('%synthetic-secret%');
     });
   });
 });
