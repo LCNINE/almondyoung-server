@@ -856,6 +856,11 @@ const allMenus: MainMenu[] = [
         path: '/payments/refund-requests',
       },
       {
+        id: 'cash-receipt-attention',
+        title: '현금영수증 확인',
+        path: '/payments/cash-receipts',
+      },
+      {
         id: 'bank-transfer-list',
         title: '무통장입금 확인',
         path: '/payments/bank-transfers',

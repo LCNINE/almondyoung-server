@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-// import { resolveCashReceiptNumber } from '@/lib/cms-cash-receipt';
+import { appendCashReceiptNumber } from '@/lib/cms-cash-receipt';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -53,6 +53,7 @@ export function BillingChangeForm({
     ...emptyCmsAccountDetails,
     phone: initialPhone ?? '',
   });
+  const [receiptTouched, setReceiptTouched] = useState(false);
   // 동의 단계로 넘어가면 CmsAccountFields 가 unmount 된다. 확인 결과를 여기 두어야
   // 뒤로 돌아왔을 때 같은 계좌를 다시 유료 조회하지 않는다.
   const [verifiedAccount, setVerifiedAccount] = useState<CmsVerifiedAccount | null>(null);
@@ -94,7 +95,7 @@ export function BillingChangeForm({
     formData.append('payerNumber', payerNumber);
     formData.append('paymentNumber', paymentNumber);
     formData.append('phone', phone);
-    // formData.append('cashReceiptNumber', resolveCashReceiptNumber(details));
+    appendCashReceiptNumber(formData, details, isRegister || receiptTouched);
     formData.append('file', blob, 'signature.png');
 
     const intent = subscribeIntentOf(returnUrl);
@@ -465,7 +466,11 @@ export function BillingChangeForm({
       )}
       <CmsAccountFields
         value={details}
-        onChange={setDetails}
+        onChange={(next) => {
+          if (next.cashReceipt !== details.cashReceipt || next.cashReceiptNumber !== details.cashReceiptNumber) setReceiptTouched(true);
+
+          setDetails(next);
+        }}
         onComplete={goToConsent}
         verified={verifiedAccount}
         onVerifiedChange={setVerifiedAccount}

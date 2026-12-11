@@ -326,6 +326,32 @@ export class RefundByIntentResponseDto {
   refunds: RefundResponseDto[];
 }
 
+export class RecordSettledManualRefundDto {
+  @ApiProperty({ description: '이미 고객 계좌로 송금한 금액 (positive integer)', minimum: 1 })
+  @IsInt()
+  @Min(1)
+  amount: number;
+
+  @ApiProperty({ description: '호출자 쪽 식별자(멤버십 계약 id). 같은 값은 한 번만 기록된다', maxLength: 64 })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  reference: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  reasonMessage?: string;
+}
+
+export class RecordSettledManualRefundResponseDto {
+  @ApiProperty({ description: 'false 면 효성 CMS 결제가 아니라 기록하지 않았다' })
+  recorded: boolean;
+
+  @ApiProperty({ type: [RefundResponseDto] })
+  refunds: RefundResponseDto[];
+}
+
 // ─── Response ─────────────────────────────────────────────────────────────────
 
 export class ItemDiscountResponseDto {

@@ -110,6 +110,7 @@ const SHOWN: Readonly<Record<string, PiiScreen>> = {
   '/order/regional-invoice': CUSTOMER,
 
   '/payments': CUSTOMER_MIXED,
+  '/payments/cash-receipts': CUSTOMER_DETAIL,
   '/payments/points': CUSTOMER,
   '/payments/refunds': CUSTOMER,
 

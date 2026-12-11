@@ -69,6 +69,7 @@ import { RefundRequestsAdminController } from './admin/refund-requests-admin.con
 
 // Cash receipts (현금영수증)
 import { CashReceiptsService } from './cash-receipts/cash-receipts.service';
+import { HyosungCashReceiptManager } from './cash-receipts/hyosung/hyosung-cash-receipt.manager';
 import { CashReceiptsController } from './cash-receipts/cash-receipts.controller';
 import { CashReceiptsAdminController } from './admin/cash-receipts-admin.controller';
 
@@ -100,6 +101,7 @@ import { OpenVirtualAccountCloseJob } from './jobs/open-virtual-account-close.jo
 import { PointsExpirationJob } from './jobs/points-expiration.job';
 import { RefundResendJob } from './refunds/refund-resend.job';
 import { CashReceiptPendingCancelJob } from './cash-receipts/cash-receipt-pending-cancel.job';
+import { HyosungCashReceiptJob } from './cash-receipts/hyosung/hyosung-cash-receipt.job';
 
 // Webhooks
 import { TossWebhookController } from './webhooks/toss-webhook.controller';
@@ -302,6 +304,7 @@ export { AuthenticatedRequest, WalletAuthGuard } from './wallet-auth.guard';
 
     // Cash receipts (현금영수증)
     CashReceiptsService,
+    HyosungCashReceiptManager,
 
     // Admin
     PointsAdminService,
@@ -350,6 +353,7 @@ export { AuthenticatedRequest, WalletAuthGuard } from './wallet-auth.guard';
     PointsExpirationJob,
     RefundResendJob,
     CashReceiptPendingCancelJob,
+    HyosungCashReceiptJob,
   ],
 })
 export class WalletModule {}

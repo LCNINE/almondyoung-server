@@ -312,4 +312,99 @@ describe('CmsApiClient', () => {
       expect(url).not.toContain('custKey');
     });
   });
+
+  describe('현금영수증', () => {
+    const receipt = { cashReceiptId: 'R1', status: '발급완료' };
+    const issueDto = {
+      cashReceiptId: 'R1',
+      receiptNumber: '01012345678',
+      supplyAmount: 4536,
+      vatAmount: 454,
+      serviceAmount: 0,
+      totalAmount: 4990,
+    };
+
+    it('발급: POST /v1/custs/{custId}/cash-receipts 에 본문을 그대로 보낸다', async () => {
+      const spy = mockFetch(200, { cashReceipt: receipt });
+
+      const result = await client.issueCashReceipt(issueDto);
+
+      const [url, options] = spy.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('https://api-test.hyosungcms.co.kr/v1/custs/testcustid/cash-receipts');
+      expect(options.method).toBe('POST');
+      expect(JSON.parse(options.body as string)).toEqual(issueDto);
+      expect(result).toEqual({ ok: true, data: { cashReceipt: receipt } });
+    });
+
+    it('취소: POST .../cash-receipts/{id}/cancel 에 cancelReason 을 보낸다', async () => {
+      const spy = mockFetch(200, { cashReceipt: receipt });
+
+      await client.cancelCashReceipt('R/1', '현금결제취소');
+
+      const [url, options] = spy.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('https://api-test.hyosungcms.co.kr/v1/custs/testcustid/cash-receipts/R%2F1/cancel');
+      expect(options.method).toBe('POST');
+      expect(JSON.parse(options.body as string)).toEqual({ cancelReason: '현금결제취소' });
+    });
+
+    it('단건 조회: GET .../cash-receipts/{id}', async () => {
+      const spy = mockFetch(200, { cashReceipt: receipt });
+
+      await client.getCashReceipt('R1');
+
+      const [url, options] = spy.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('https://api-test.hyosungcms.co.kr/v1/custs/testcustid/cash-receipts/R1');
+      expect(options.method).toBe('GET');
+    });
+
+    it('기간 조회: 쿼리를 붙이고 cashReceipts 배열을 읽는다', async () => {
+      const spy = mockFetch(200, { cashReceipts: [receipt] });
+
+      const result = await client.listCashReceipts('20261201', '20261209');
+
+      const [url] = spy.mock.calls[0] as [string];
+      expect(url).toBe(
+        'https://api-test.hyosungcms.co.kr/v1/custs/testcustid/cash-receipts?fromReceiptDate=20261201&toReceiptDate=20261209',
+      );
+      expect(result).toEqual({ ok: true, data: { cashReceipts: [receipt], totalCount: null } });
+    });
+
+    it('기간 조회: agreementAgents 이름도 읽고 둘 다 없으면 빈 배열', async () => {
+      mockFetch(200, { agreementAgents: [receipt] });
+      expect(await client.listCashReceipts('20261201', '20261209')).toEqual({
+        ok: true,
+        data: { cashReceipts: [receipt], totalCount: null },
+      });
+
+      jest.restoreAllMocks();
+      mockFetch(200, {});
+      expect(await client.listCashReceipts('20261201', '20261209')).toEqual({
+        ok: true,
+        data: { cashReceipts: [], totalCount: null },
+      });
+    });
+
+    it('기간 조회: 전체 건수를 함께 넘긴다', async () => {
+      mockFetch(200, { cashReceipts: [receipt], totalCount: 3 });
+      expect(await client.listCashReceipts('20261201', '20261209')).toEqual({
+        ok: true,
+        data: { cashReceipts: [receipt], totalCount: 3 },
+      });
+
+      jest.restoreAllMocks();
+      mockFetch(200, { cashReceipts: [receipt], totalCount: '3', totalCnt: 3, page: { totalCount: 3 } });
+      expect(await client.listCashReceipts('20261201', '20261209')).toEqual({
+        ok: true,
+        data: { cashReceipts: [receipt], totalCount: null },
+      });
+    });
+
+    it('기간 조회: 실패 결과는 그대로 넘긴다', async () => {
+      mockFetch(500, { error: { code: 'X', message: 'm' } });
+
+      const result = await client.listCashReceipts('20261201', '20261209');
+
+      expect(result.ok).toBe(false);
+    });
+  });
 });

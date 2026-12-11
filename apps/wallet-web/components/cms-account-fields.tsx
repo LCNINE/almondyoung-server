@@ -579,7 +579,6 @@ export function CmsAccountFields({ value, onChange, onComplete, verified, onVeri
             </div>
           </div>
 
-          {/* 효성 현금영수증 발급 방식이 확인될 때까지 숨긴다.
           <div className="-mx-5 mt-7 border-t-8 border-muted px-5 pt-6">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
@@ -592,8 +591,8 @@ export function CmsAccountFields({ value, onChange, onComplete, verified, onVeri
                     : customReceiptOpen && value.cashReceiptNumber
                       ? '아래 번호로 매달 발급돼요.'
                       : isPersonal
-                        ? '위 번호로 매달 소득공제용으로 발급돼요.'
-                        : `사업자등록번호 ${businessReceiptNumber} 으로 매달 지출증빙용으로 발급돼요.`}
+                        ? '위 번호로 매달 현금영수증이 발급돼요.'
+                        : `사업자등록번호 ${businessReceiptNumber} 으로 매달 현금영수증이 발급돼요.`}
                 </p>
               </div>
               <button
@@ -644,7 +643,7 @@ export function CmsAccountFields({ value, onChange, onComplete, verified, onVeri
                 )}
               </div>
             )}
-          </div> */}
+          </div>
         </StepBody>
       )}
 

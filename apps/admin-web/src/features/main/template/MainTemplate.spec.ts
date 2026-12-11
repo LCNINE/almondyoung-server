@@ -19,6 +19,7 @@ jest.mock('@/lib/services/wallet', () => ({
   ...jest.requireActual('@/lib/services/wallet'),
   usePendingBankTransfers: mockQueue(),
   useRefundRequests: mockQueue(),
+  useCashReceiptAttentionCount: mockQueue(),
 }));
 jest.mock('@/lib/services/customer-returns', () => ({
   ...jest.requireActual('@/lib/services/customer-returns'),
@@ -40,6 +41,7 @@ const QUEUE_HOOKS: ReadonlyArray<readonly [string, string]> = [
   ['@/lib/services/orders', 'useOrderStats'],
   ['@/lib/services/wallet', 'usePendingBankTransfers'],
   ['@/lib/services/wallet', 'useRefundRequests'],
+  ['@/lib/services/wallet', 'useCashReceiptAttentionCount'],
   ['@/lib/services/membership', 'useMembershipMembers'],
   ['@/lib/services/customer-returns', 'useCustomerReturns'],
   ['@/lib/services/qna', 'useQuestions'],
@@ -110,8 +112,8 @@ describe('admin home queues the viewer cannot read', () => {
 
   it('shows «가림» with the missing permission for every queue a statistics-only role cannot read', () => {
     const html = render(['analytics.report.read']);
-    // 주문 통계 칩 3 · 반품 2 · 입금 · 환불 · 문의 · 리뷰 · 사업자 (교환 칩은 K8 PR 10 에서 걷었다)
-    expect(html.match(/>가림</g)).toHaveLength(10);
+    // 주문 통계 칩 3 · 반품 2 · 입금 · 환불 · 현금영수증 · 문의 · 리뷰 · 사업자 (교환 칩은 K8 PR 10 에서 걷었다)
+    expect(html.match(/>가림</g)).toHaveLength(11);
     for (const key of QUEUE_PERMISSIONS.filter((permission) => !permission.startsWith('membership.'))) {
       expect(html).toContain(`${permissionLabel(key)} 권한이 있어야 보입니다`);
     }
@@ -128,17 +130,17 @@ describe('admin home queues the viewer cannot read', () => {
   });
 
   it.each([
-    ['order.order.read', 'useOrderStats'],
-    ['payment.payment.read', 'usePendingBankTransfers'],
-    ['payment.refund.read', 'useRefundRequests'],
-    ['order.claim.read', 'useCustomerReturns'],
-    ['cs.inquiry.read', 'useQuestions'],
-    ['cs.review.read', 'useReviews'],
-    ['customer.profile.read', 'useBusinessLicenses'],
-  ])('opens only the queue %s unlocks (%s)', (permission, hook) => {
+    ['order.order.read', ['useOrderStats']],
+    ['payment.payment.read', ['usePendingBankTransfers', 'useCashReceiptAttentionCount']],
+    ['payment.refund.read', ['useRefundRequests']],
+    ['order.claim.read', ['useCustomerReturns']],
+    ['cs.inquiry.read', ['useQuestions']],
+    ['cs.review.read', ['useReviews']],
+    ['customer.profile.read', ['useBusinessLicenses']],
+  ])('opens only the queue %s unlocks (%s)', (permission, hooks) => {
     render(['analytics.report.read', permission]);
     for (const call of queueOptions()) {
-      const opened = call.hook === hook || (permission === 'order.claim.read' && /Return/.test(call.hook));
+      const opened = hooks.includes(call.hook) || (permission === 'order.claim.read' && /Return/.test(call.hook));
       expect(call).toEqual({ hook: call.hook, options: { enabled: opened } });
     }
   });
@@ -151,5 +153,33 @@ describe('admin home queues the viewer cannot read', () => {
   it('hides nothing for a role that reads every queue', () => {
     const html = render(['analytics.report.read', ...QUEUE_PERMISSIONS]);
     expect(html).not.toMatch(/>가림</);
+  });
+});
+
+describe('admin home cash receipt chip', () => {
+  it('main chip links to /payments/cash-receipts with count', () => {
+    const wallet = jest.requireMock('@/lib/services/wallet') as Record<string, jest.Mock>;
+    wallet.useCashReceiptAttentionCount.mockReturnValue({ data: { count: 3 }, isLoading: false, isError: false });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: Infinity } },
+    });
+    client.setQueryData(authQueryKeys.myPermissions(), {
+      roles: [{ name: 'custom', displayName: '맞춤 역할' }],
+      permissions: new Set(['analytics.report.read', 'payment.payment.read']),
+      version: 'v1',
+      landingPath: null,
+    });
+
+    try {
+      const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(MainTemplate)));
+
+      expect(html).toContain('현금영수증');
+      expect(html).toContain('확인 필요');
+      expect(html).toMatch(/aria-label="현금영수증 3건 목록 보기"[^>]*href="\/payments\/cash-receipts"/);
+    } finally {
+      client.clear();
+      wallet.useCashReceiptAttentionCount.mockReset();
+      wallet.useCashReceiptAttentionCount.mockImplementation(() => ({ data: undefined, isLoading: false, isError: false }));
+    }
   });
 });

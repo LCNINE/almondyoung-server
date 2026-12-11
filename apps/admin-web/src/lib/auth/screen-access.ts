@@ -176,6 +176,7 @@ export const SCREEN_ACCESS: Readonly<Record<string, ScreenAccess>> = {
     'payment.refund.read',
     'membership.billing.read'
   ),
+  '/payments/cash-receipts': any('payment.payment.read'),
 
   // 멤버십
   '/membership': any('membership.member.read'),

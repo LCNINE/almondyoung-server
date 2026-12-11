@@ -55,6 +55,15 @@ const RESENDABLE_METHOD_TYPES = ['TOSS', 'POINTS'] as const;
 const RESUMABLE_METHOD_TYPES = [...RESENDABLE_METHOD_TYPES, 'BANK_TRANSFER'] as const;
 /** 토스 409 — 「이전 멱등 요청이 처리중」(토스 문서). 다시 요청해 응답을 확인하라는 뜻이라 결과를 «모르는» 상태로 센다 */
 const TOSS_IDEMPOTENT_PROCESSING_CODE = 'IDEMPOTENT_REQUEST_PROCESSING';
+/** 멤버십 관리자가 직접 송금한 환불의 표지. 뒤에 호출자가 준 reference(계약 id)가 붙는다 */
+export const MANUAL_TRANSFER_REASON_PREFIX = 'MEMBERSHIP_MANUAL_TRANSFER:';
+
+function isUniqueViolation(error: unknown): boolean {
+  const codeOf = (e: unknown) => (typeof e === 'object' && e !== null && 'code' in e ? e.code : undefined);
+  const cause = typeof error === 'object' && error !== null && 'cause' in error ? error.cause : undefined;
+
+  return codeOf(error) === '23505' || codeOf(cause) === '23505';
+}
 
 type DispatchContext = {
   charge: Charge;
@@ -305,6 +314,8 @@ export class RefundsService {
           'PENDING',
           tx,
         );
+
+        await this.cashReceiptsService.markHyosungReconcile(charge.id, tx);
 
         // If all charge amount is now covered by SUCCEEDED refunds, mark charge as REFUNDED.
         const succeededTotal = await this.getSucceededRefundedTotalInTx(charge.id, tx);
@@ -1032,6 +1043,88 @@ export class RefundsService {
     }
   }
 
+  /** 운영자가 이미 송금한 효성 CMS 환불을 기록하고 확정한다. 같은 reference 는 reason_code 유니크 인덱스로 한 번만 남는다 */
+  async recordSettledManualRefund(
+    intentId: string,
+    dto: { amount: number; reference: string; reasonMessage?: string },
+  ): Promise<{ recorded: boolean; refunds: Refund[] }> {
+    const reasonCode = `${MANUAL_TRANSFER_REASON_PREFIX}${dto.reference}`;
+    let rows = await this.findRefundsByReasonCode(intentId, reasonCode);
+
+    if (rows.length === 0) {
+      const legs = await this.chargesService.findRefundableByIntent(intentId);
+      const methods = await Promise.all(legs.map((c) => this.paymentMethodsService.findById(c.paymentMethodId)));
+      if (!methods.some((m) => m?.type === 'CMS_BATCH')) return { recorded: false, refunds: [] };
+
+      if (legs.length !== 1) {
+        throw new BadRequestException(
+          refundRefusal(
+            'MANUAL_TRANSFER_COMPOSITE_NOT_SUPPORTED',
+            `intent ${intentId} has ${legs.length} refundable legs (${methods.map((m) => m?.type ?? '?').join(',')})`,
+          ),
+        );
+      }
+
+      rows = await this.createSettledManualRefund(intentId, dto, reasonCode);
+    }
+
+    // 송금은 이미 끝났으니 수동 송금 대기 행을 확정한다. 영수증은 confirmManual 이 맞춘다
+    const settled: Refund[] = [];
+    for (const row of rows) {
+      const awaitingTransfer = row.status === 'PENDING' && row.execution === 'MANUAL';
+      settled.push(awaitingTransfer ? await this.confirmSettledManualRefund(row.id) : row);
+    }
+
+    return { recorded: true, refunds: settled };
+  }
+
+  private async createSettledManualRefund(
+    intentId: string,
+    dto: { amount: number; reasonMessage?: string },
+    reasonCode: string,
+  ): Promise<Refund[]> {
+    try {
+      return await this.createByIntent(intentId, {
+        amount: dto.amount,
+        kind: 'SUBSCRIPTION_FEE',
+        reasonCode,
+        reasonMessage: dto.reasonMessage,
+        allowMembershipRefund: true,
+        execution: 'MANUAL',
+      });
+    } catch (error) {
+      // 동시 요청이 먼저 만들었으면 유니크 위반이나 남은 금액 초과로 거절된다. 그 행을 이어받는다
+      const rows = await this.findRefundsByReasonCode(intentId, reasonCode);
+      if (rows.length === 0) throw error;
+      if (!isUniqueViolation(error)) {
+        this.logger.warn(
+          `[recordSettledManualRefund] 먼저 만들어진 행을 이어받는다 intent=${intentId}: ${String(error)}`,
+        );
+      }
+
+      return rows;
+    }
+  }
+
+  private async confirmSettledManualRefund(refundId: string): Promise<Refund> {
+    try {
+      return await this.confirmManual(refundId);
+    } catch (error) {
+      // 동시에 들어온 다른 요청이 먼저 확정했으면 그 결과가 이번 결과다
+      const current = await this.findByIdOrThrow(refundId);
+      if (current.status === 'SUCCEEDED') return current;
+      throw error;
+    }
+  }
+
+  private async findRefundsByReasonCode(intentId: string, reasonCode: string): Promise<Refund[]> {
+    return this.dbService.db
+      .select()
+      .from(refunds)
+      .where(and(eq(refunds.intentId, intentId), eq(refunds.reasonCode, reasonCode)))
+      .orderBy(asc(refunds.createdAt), asc(refunds.id));
+  }
+
   async confirmManual(refundId: string): Promise<Refund> {
     const refund = await this.findByIdOrThrow(refundId);
     if (refund.status !== 'PENDING') {
@@ -1093,6 +1186,8 @@ export class RefundsService {
         'PENDING',
         tx,
       );
+
+      await this.cashReceiptsService.markHyosungReconcile(refund.chargeId, tx);
 
       // If all charge amount is now covered by SUCCEEDED refunds, mark charge as REFUNDED.
       const succeededTotal = await this.getSucceededRefundedTotalInTx(refund.chargeId, tx);

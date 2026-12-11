@@ -24,6 +24,14 @@ export const walletQueryKeys = {
   refundRequestList: (page?: number, limit?: number) =>
     [...walletQueryKeys.refundRequests(), 'list', { page, limit }] as const,
 
+  // 효성 현금영수증 확인 필요
+  cashReceiptAttention: () =>
+    [...walletQueryKeys.all, 'cash-receipt-attention'] as const,
+  cashReceiptAttentionList: () =>
+    [...walletQueryKeys.cashReceiptAttention(), 'list'] as const,
+  cashReceiptAttentionCount: () =>
+    [...walletQueryKeys.cashReceiptAttention(), 'count'] as const,
+
   // Bank transfers
   bankTransfers: () => [...walletQueryKeys.all, 'bank-transfers'] as const,
   bankTransferList: (page?: number, limit?: number) =>
