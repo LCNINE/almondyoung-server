@@ -361,10 +361,130 @@ it('CS 관리에서는 과거 주문번호를 기간 제한 없이 찾는다', a
   expect(rows).toHaveLength(2);
   expect(rows[1].textContent).toContain('확정');
   expect(rows[1].textContent).toContain('대표 상품');
-  expect(rows[1].textContent).toContain('1종 / 2개');
+  expect(rows[1].textContent).toContain('1줄 · 2개');
   expect(rows[1].textContent).toContain('받는분');
   expect(rows[1].textContent).toContain('010-1111-2222');
   expect(rows[1].textContent).toContain('자사몰');
+});
+
+it('판매주문 상태를 날짜·검색어와 함께 서버에 전달하고 검색 전에는 요청하지 않는다', async () => {
+  showSearch(true);
+
+  const status = screen.getByLabelText('판매주문 상태') as HTMLSelectElement;
+  expect(
+    Array.from(status.options).map((option) => option.textContent)
+  ).toEqual(['전체 상태', '접수', '확정', '외부 출고', '취소']);
+
+  fireEvent.change(status, { target: { value: 'confirmed' } });
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '20261127-1001' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '일주일' }));
+  expect(mockSearchSalesOrders).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+  const range = csOrderDateRange('week');
+  await waitFor(() => {
+    expect(mockSearchSalesOrders).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        keyword: '20261127-1001',
+        keywordType: 'all',
+        status: 'confirmed',
+        startDate: range.startDate,
+        endDate: range.endDate,
+        limit: 20,
+        offset: 0,
+      })
+    );
+  });
+  expect(window.location.search).not.toContain('confirmed');
+
+  fireEvent.change(screen.getByLabelText('표시 건수'), {
+    target: { value: '30' },
+  });
+  await waitFor(() => {
+    expect(mockSearchSalesOrders).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'confirmed', limit: 30, offset: 0 })
+    );
+  });
+
+  fireEvent.change(status, { target: { value: '' } });
+  expect(mockSearchSalesOrders).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+  await waitFor(() => {
+    expect(mockSearchSalesOrders).toHaveBeenCalledTimes(3);
+  });
+  expect(mockSearchSalesOrders.mock.calls[2][0]).not.toHaveProperty('status');
+});
+
+it('판매주문 상태만 고르면 31일 날짜 제한을 유지한다', async () => {
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('판매주문 상태'), {
+    target: { value: 'shipped' },
+  });
+  fireEvent.change(screen.getByLabelText('주문일 시작 (선택)'), {
+    target: { value: '2026-01-01' },
+  });
+  fireEvent.change(screen.getByLabelText('주문일 끝 (선택)'), {
+    target: { value: '2026-03-01' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+
+  expect(screen.getByRole('alert').textContent).toContain('31일 이내');
+  expect(mockSearchSalesOrders).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: '일주일' }));
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+  await waitFor(() => {
+    expect(mockSearchSalesOrders).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'shipped', keyword: undefined })
+    );
+  });
+});
+
+it('결과의 줄 수는 같은 상품과 취소된 줄도 포함한 저장 라인 수다', async () => {
+  mockGetSalesOrders.mockResolvedValue({
+    data: [
+      {
+        id: 'so-1',
+        displayOrderNo: '1001',
+        channelOrderId: 'order_123',
+        salesChannel: 'medusa',
+        status: 'confirmed',
+        orderDate: '2026-11-27T03:00:00.000Z',
+        shippingAddress: {},
+        lines: [
+          { id: 'line-1', productName: '대표 상품', quantity: 2 },
+          {
+            id: 'line-2',
+            productName: '대표 상품',
+            quantity: 3,
+            canceledQty: 3,
+          },
+        ],
+      },
+    ],
+    total: 1,
+    page: 1,
+    limit: 20,
+    totalPages: 1,
+  });
+  showSearch(true);
+
+  fireEvent.change(screen.getByLabelText('검색어'), {
+    target: { value: '1001' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+  const table = await screen.findByRole('table', { name: 'CS 주문 검색 결과' });
+
+  expect(
+    within(table).getByRole('columnheader', { name: '상품 줄·저장 수량' })
+  ).toBeTruthy();
+  expect(within(table).getAllByRole('row')[1].textContent).toContain(
+    '2줄 · 5개'
+  );
+  expect(screen.getByText(/취소·출고 수량은 차감하지 않습니다/)).toBeTruthy();
 });
 
 it('CS 관리에서 현재 송장번호를 독립 기준으로 고른다', async () => {
@@ -485,6 +605,9 @@ it('CS 내부 주문 이동 뒤에도 검색 결과와 입력을 메모리에 �
   fireEvent.change(screen.getByLabelText('검색어'), {
     target: { value: '20261127-1001' },
   });
+  fireEvent.change(screen.getByLabelText('판매주문 상태'), {
+    target: { value: 'confirmed' },
+  });
   fireEvent.click(screen.getByRole('button', { name: '찾기' }));
   await screen.findByRole('link', { name: /20261127-1001/ });
   fireEvent.change(screen.getByLabelText('표시 건수'), {
@@ -492,7 +615,7 @@ it('CS 내부 주문 이동 뒤에도 검색 결과와 입력을 메모리에 �
   });
   await waitFor(() => {
     expect(mockSearchSalesOrders).toHaveBeenLastCalledWith(
-      expect.objectContaining({ limit: 30, offset: 0 })
+      expect.objectContaining({ status: 'confirmed', limit: 30, offset: 0 })
     );
   });
 
@@ -508,6 +631,9 @@ it('CS 내부 주문 이동 뒤에도 검색 결과와 입력을 메모리에 �
   expect((screen.getByLabelText('표시 건수') as HTMLSelectElement).value).toBe(
     '30'
   );
+  expect(
+    (screen.getByLabelText('판매주문 상태') as HTMLSelectElement).value
+  ).toBe('confirmed');
 });
 
 it('CS 관리에서 오늘 범위를 직접 선택하면 날짜 검색을 적용한다', async () => {
@@ -963,6 +1089,92 @@ it('선택 행이 다른 페이지에 있어도 검색 결과와 현재 쪽을 �
   }
 });
 
+it('판매주문 상태를 바꿔 다시 찾으면 첫 쪽으로 돌아가고 선택 주문을 유지한다', async () => {
+  const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = jest.fn();
+
+  try {
+    showManagementWithSelectedOrder();
+    mockGetSalesOrders.mockImplementation(async (query: unknown) => {
+      const filter = query as {
+        status?: string;
+        limit: number;
+        offset: number;
+      };
+      const changed = filter.status === 'cancelled';
+
+      return {
+        data: [
+          {
+            id: changed ? 'so-2' : 'so-1',
+            displayOrderNo: changed ? '1002' : '1001',
+            channelOrderId: 'order_123',
+            salesChannel: 'medusa',
+            orderDate: '2026-11-27T03:00:00.000Z',
+            status: changed ? 'cancelled' : 'confirmed',
+            shippingAddress: {},
+            lines: [],
+          },
+        ],
+        total: 21,
+        page: Math.floor(filter.offset / filter.limit) + 1,
+        limit: filter.limit,
+        totalPages: 2,
+      };
+    });
+
+    fireEvent.change(screen.getByLabelText('검색어'), {
+      target: { value: '1001' },
+    });
+    fireEvent.click(screen.getByLabelText('자세히 찾기'));
+    fireEvent.change(screen.getByLabelText('추가 검색 기준'), {
+      target: { value: 'product' },
+    });
+    fireEvent.change(screen.getByLabelText('추가 검색어'), {
+      target: { value: '대표 상품' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+    await screen.findByText('검색 결과 21건');
+    fireEvent.click(screen.getByRole('button', { name: '다음' }));
+    await screen.findByText('2쪽');
+
+    fireEvent.change(screen.getByLabelText('판매주문 상태'), {
+      target: { value: 'cancelled' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '찾기' }));
+    await waitFor(() => {
+      expect(mockSearchSalesOrders).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          keyword: '1001',
+          secondaryKeyword: '대표 상품',
+          secondaryKeywordType: 'product',
+          status: 'cancelled',
+          limit: 20,
+          offset: 0,
+        })
+      );
+    });
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('region', { name: '검색 결과' })).queryByRole(
+          'link',
+          { current: true }
+        )
+      ).toBeNull();
+    });
+
+    const results = screen.getByRole('region', { name: '검색 결과' });
+    expect(
+      await screen.findByRole('heading', { name: '선택 주문' })
+    ).toBeTruthy();
+    expect(screen.getByText('1쪽')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '검색 결과로 이동' }));
+    expect(document.activeElement).toBe(results);
+  } finally {
+    HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+  }
+});
+
 it('CS 결과 표시 건수를 바꾸면 첫 쪽부터 새 크기로 조회한다', async () => {
   mockGetSalesOrders.mockResolvedValue({
     data: [],
@@ -982,6 +1194,9 @@ it('CS 결과 표시 건수를 바꾸면 첫 쪽부터 새 크기로 조회한�
   });
   fireEvent.change(screen.getByLabelText('추가 검색어'), {
     target: { value: '대표 상품' },
+  });
+  fireEvent.change(screen.getByLabelText('판매주문 상태'), {
+    target: { value: 'confirmed' },
   });
   fireEvent.click(screen.getByRole('button', { name: '일주일' }));
   fireEvent.click(screen.getByRole('button', { name: '찾기' }));
@@ -1011,6 +1226,7 @@ it('CS 결과 표시 건수를 바꾸면 첫 쪽부터 새 크기로 조회한�
         keyword: '1001',
         secondaryKeyword: '대표 상품',
         secondaryKeywordType: 'product',
+        status: 'confirmed',
         startDate: range.startDate,
         endDate: range.endDate,
       })
@@ -1020,6 +1236,9 @@ it('CS 결과 표시 건수를 바꾸면 첫 쪽부터 새 크기로 조회한�
   expect((screen.getByLabelText('추가 검색어') as HTMLInputElement).value).toBe(
     '대표 상품'
   );
+  expect(
+    (screen.getByLabelText('판매주문 상태') as HTMLSelectElement).value
+  ).toBe('confirmed');
 
   fireEvent.click(screen.getByRole('button', { name: '다음' }));
   await waitFor(() => {

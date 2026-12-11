@@ -35,6 +35,7 @@ import type {
   OrderKeywordType,
   OrderSecondaryKeywordType,
   SalesOrderDto,
+  SalesOrderStatus,
 } from '@/lib/types/dto/orders';
 import { useVariantsBatch } from '@/lib/services/products';
 import { formatCustomerOrderNo } from '@/features/order/history/utils/customer-order-no';
@@ -167,6 +168,12 @@ const DATE_PRESETS: Array<{ value: CsDatePreset; label: string }> = [
   { value: 'month', label: '최근 30일' },
 ];
 const RESULT_PAGE_SIZES = [10, 20, 30, 50] as const;
+const SALES_ORDER_STATUS_OPTIONS: SalesOrderStatus[] = [
+  'pending',
+  'confirmed',
+  'shipped',
+  'cancelled',
+];
 const DATE_ACTION_CLASS =
   'h-9 rounded-md border border-gray-300 px-3 text-sm text-gray-800 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
 const SEARCH_SELECT_CLASS =
@@ -236,6 +243,8 @@ export function CsOrderSearch({
     setSecondaryEnabled,
     channel,
     setChannel,
+    status,
+    setStatus,
     startDate,
     setStartDate,
     endDate,
@@ -256,25 +265,25 @@ export function CsOrderSearch({
       : NaN;
   const shortKeywordBlocked = Boolean(
     management &&
-    trimmedKeyword &&
-    (trimmedKeyword.length < 2 ||
-      (trimmedKeyword.length < 3 &&
-        (!Number.isFinite(rangeDays) || rangeDays > 30 || rangeDays < 0)))
+      trimmedKeyword &&
+      (trimmedKeyword.length < 2 ||
+        (trimmedKeyword.length < 3 &&
+          (!Number.isFinite(rangeDays) || rangeDays > 30 || rangeDays < 0)))
   );
   const shortSecondaryKeywordBlocked = Boolean(
     management &&
-    trimmedSecondaryKeyword &&
-    (trimmedSecondaryKeyword.length < 2 ||
-      (trimmedSecondaryKeyword.length < 3 &&
-        (!Number.isFinite(rangeDays) || rangeDays > 30 || rangeDays < 0)))
+      trimmedSecondaryKeyword &&
+      (trimmedSecondaryKeyword.length < 2 ||
+        (trimmedSecondaryKeyword.length < 3 &&
+          (!Number.isFinite(rangeDays) || rangeDays > 30 || rangeDays < 0)))
   );
   const dateOnlyTooBroad = Boolean(
     management &&
-    !trimmedKeyword &&
-    !trimmedSecondaryKeyword &&
-    startDate &&
-    endDate &&
-    (!Number.isFinite(rangeDays) || rangeDays > 30 || rangeDays < 0)
+      !trimmedKeyword &&
+      !trimmedSecondaryKeyword &&
+      startDate &&
+      endDate &&
+      (!Number.isFinite(rangeDays) || rangeDays > 30 || rangeDays < 0)
   );
 
   function showFormError(
@@ -306,6 +315,7 @@ export function CsOrderSearch({
             }
           : {}),
         ...(search?.channel ? { channels: [search.channel] } : {}),
+        ...(search?.status ? { status: search.status } : {}),
         ...(search?.startDate ? { startDate: search.startDate } : {}),
         ...(search?.endDate ? { endDate: search.endDate } : {}),
         limit: pageSize,
@@ -385,6 +395,7 @@ export function CsOrderSearch({
             secondaryType: secondary ? secondaryKeywordType : undefined,
             secondaryKeyword: secondary || undefined,
             channel: management && channel ? channel : undefined,
+            status: management && status ? status : undefined,
             startDate: management ? startDate : undefined,
             endDate: management ? endDate : undefined,
           });
@@ -407,6 +418,25 @@ export function CsOrderSearch({
                 {SALES_CHANNEL_SITE_OPTIONS.map((site) => (
                   <option key={site.value} value={site.value}>
                     {site.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-gray-600">
+              판매주문 상태
+              <select
+                name="salesOrderStatus"
+                autoComplete="off"
+                className={SEARCH_SELECT_CLASS}
+                value={status}
+                onChange={(event) =>
+                  setStatus(event.target.value as SalesOrderStatus | '')
+                }
+              >
+                <option value="">전체 상태</option>
+                {SALES_ORDER_STATUS_OPTIONS.map((value) => (
+                  <option key={value} value={value}>
+                    {salesOrderStatusLabel(value)}
                   </option>
                 ))}
               </select>
@@ -646,6 +676,7 @@ export function CsOrderSearch({
         <p className="mt-2 text-sm text-gray-600">
           통합검색은 주문번호·받는 분·연락처·상품명에서 찾습니다. 송장번호는
           현재 유효한 번호만 정확히 찾고, 주소 검색은 아직 지원하지 않습니다.
+          판매주문 상태는 출고·배송 단계와 다릅니다.
         </p>
       )}
       {shortKeywordBlocked && (
@@ -719,6 +750,12 @@ export function CsOrderSearch({
           {results.data.data.length === 0 && (
             <p className="text-gray-500">맞는 주문이 없어요.</p>
           )}
+          {management && (
+            <p className="text-xs text-gray-500">
+              줄·수량은 현재 주문에 저장된 상품 줄과 수량의 합계입니다.
+              취소·출고 수량은 차감하지 않습니다.
+            </p>
+          )}
           {management ? (
             <Table className="min-w-[60rem]" aria-label="CS 주문 검색 결과">
               <TableHeader>
@@ -729,7 +766,7 @@ export function CsOrderSearch({
                   <TableHead>받는 분</TableHead>
                   <TableHead>연락처</TableHead>
                   <TableHead>상품</TableHead>
-                  <TableHead>수량</TableHead>
+                  <TableHead>상품 줄·저장 수량</TableHead>
                   <TableHead>주문금액</TableHead>
                   <TableHead>상태</TableHead>
                 </TableRow>
@@ -788,8 +825,8 @@ export function CsOrderSearch({
                         </span>
                       </TableCell>
                       <TableCell>
-                        {order.lines?.length > 0
-                          ? `${order.lines.length}종 / ${totalQuantity ?? 0}개`
+                        {Array.isArray(order.lines)
+                          ? `${order.lines.length}줄 · ${totalQuantity ?? 0}개`
                           : '-'}
                       </TableCell>
                       <TableCell>{formatWon(order.totalAmount)}</TableCell>
@@ -850,7 +887,7 @@ export function CsOrderSearch({
                           title={firstProduct ?? undefined}
                         >
                           {firstProduct ?? '상품명 확인 필요'} ·{' '}
-                          {order.lines.length}종 / {totalQuantity ?? 0}개
+                          {order.lines.length}줄 · {totalQuantity ?? 0}개
                         </span>
                       )}
                     </Link>
