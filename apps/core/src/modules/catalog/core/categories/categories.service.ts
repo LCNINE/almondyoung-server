@@ -150,7 +150,7 @@ export class ProductCategoriesService {
 
   async updateCategory(categoryId: string, data: UpdateCategoryDto, actorId?: string, tx?: DbTransaction): Promise<CategoryResponseDto> {
     return this.db.run(async (client) => {
-      const { tagGroupLinks, isVisibleToMembersOnly, isBrand, ...categoryData } = data;
+      const { tagGroupLinks, isVisibleToMembersOnly, isBrand, defaultSort, ...categoryData } = data;
       const updatingCategoryData: UpdateProductCategory = categoryData;
 
       // 멤버십 전용 노출·브랜드 여부는 별도 컬럼이 아니라 display_settings jsonb 안에 있다.
@@ -173,7 +173,7 @@ export class ProductCategoriesService {
         sortOrderChanged = current.sortOrder !== categoryData.sortOrder;
       }
 
-      if (isVisibleToMembersOnly !== undefined || isBrand !== undefined) {
+      if (isVisibleToMembersOnly !== undefined || isBrand !== undefined || defaultSort !== undefined) {
         const [current] = await client
           .select({ displaySettings: pimSchema.productCategories.displaySettings })
           .from(pimSchema.productCategories)
@@ -192,6 +192,7 @@ export class ProductCategoriesService {
           ...(current.displaySettings as CategoryDisplaySettings),
           ...(isVisibleToMembersOnly !== undefined && { isVisibleToMembersOnly }),
           ...(isBrand !== undefined && { isBrand }),
+          ...(defaultSort !== undefined && { defaultSort }),
         };
       }
 

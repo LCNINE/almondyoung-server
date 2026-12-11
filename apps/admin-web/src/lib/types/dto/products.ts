@@ -14,6 +14,8 @@ export type PricingStrategy = 'option_based' | 'variant_based';
 
 // ===== 카테고리 관련 =====
 
+export type CategoryDefaultSort = 'review_count_desc' | 'sales_desc' | 'price_asc' | 'price_desc' | 'created_at';
+
 export interface CreateCategoryDto {
   name: string;
   description?: string;
@@ -35,6 +37,7 @@ export interface UpdateCategoryDto {
   isVisibleToMembersOnly?: boolean;
   /** 브랜드 카테고리 여부 (브랜드관 트리에서 그룹과 브랜드 구분) */
   isBrand?: boolean;
+  defaultSort?: CategoryDefaultSort | null;
 }
 
 export interface CategoryDto {
@@ -52,6 +55,7 @@ export interface CategoryDto {
   isVisibleToMembersOnly?: boolean;
   /** 브랜드 카테고리 여부. 미지정(undefined)이면 소비자가 로고/리프 추정으로 폴백 */
   isBrand?: boolean;
+  defaultSort?: CategoryDefaultSort | null;
   createdAt: string;
   updatedAt: string;
   children?: CategoryDto[];

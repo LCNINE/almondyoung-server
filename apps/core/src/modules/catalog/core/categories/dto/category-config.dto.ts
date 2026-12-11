@@ -1,6 +1,7 @@
-import { IsBoolean, IsOptional, IsString, IsArray, IsEnum, ValidateNested } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, IsArray, IsEnum, IsIn, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
+import type { CategoryDefaultSort } from '../../../schema/catalog.schema';
 
 class MenuPositionsDto {
   @ApiProperty({
@@ -49,6 +50,16 @@ export class UpdateDisplaySettingsDto {
   @IsOptional()
   @IsBoolean()
   isVisibleToMembersOnly?: boolean;
+
+  @ApiProperty({
+    description: '카테고리 페이지 기본 정렬 (null이면 기본값 사용)',
+    enum: ['review_count_desc', 'sales_desc', 'price_asc', 'price_desc', 'created_at'],
+    required: false,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsIn(['review_count_desc', 'sales_desc', 'price_asc', 'price_desc', 'created_at'])
+  defaultSort?: CategoryDefaultSort | null;
 
   @ApiProperty({
     description: 'PC와 모바일 모두 표시',
