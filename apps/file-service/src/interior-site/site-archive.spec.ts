@@ -145,6 +145,19 @@ describe('readSiteArchive', () => {
     expect(typeOf('x.unknown')).toBe('application/octet-stream');
   });
 
+  it('알려진 투어 번들은 모바일 렌더링을 최적화하고 다른 스크립트는 그대로 둔다', async () => {
+    const script =
+      '/* Original tour, Three.js and its loaders, bundled for opening index.html. */\n' +
+      'const ratio=Math.min(devicePixelRatio,2,Math.max(1,Math.sqrt(4e6/(innerWidth*innerHeight))));' +
+      'const options={antialias:!0,alpha:!1,powerPreference:"high-performance"};';
+    const files = await readSiteArchive(
+      await zipOf({ 'site/index.html': 'x', 'site/tour.js': script, 'site/vendor.js': script }),
+    );
+
+    expect(files.find((file) => file.path === 'tour.js')?.body.toString()).toContain('AY mobile rendering v1');
+    expect(files.find((file) => file.path === 'vendor.js')?.body.toString()).toBe(script);
+  });
+
   it('한 파일이 상한을 넘으면 읽기를 멈추고 거절한다', async () => {
     const zip = await zipOf({ 'index.html': 'x', 'big.bin': 'a'.repeat(100000) });
 
