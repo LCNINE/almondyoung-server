@@ -71,7 +71,8 @@ describe("resolveAddonChoices", () => {
         { masterId: "m2", variantId: "p1", label: "b", sortOrder: 2 },
       ],
       products,
-      false
+      false,
+      "kr"
     )
 
     expect(choices).toHaveLength(1)
@@ -96,7 +97,8 @@ describe("resolveAddonChoices", () => {
     const [choice] = resolveAddonChoices(
       [{ masterId: "m1", variantId: "p1", label: "표시명", sortOrder: 0 }],
       products,
-      false
+      false,
+      "kr"
     )
 
     expect(choice.label).toBe("표시명")
@@ -123,12 +125,126 @@ describe("resolveAddonChoices", () => {
       { masterId: "m1", variantId: "p1", label: null, sortOrder: 0 },
     ]
 
-    expect(resolveAddonChoices(links, products, false)[0].membersOnly).toBe(
+    expect(resolveAddonChoices(links, products, false, "kr")[0].membersOnly).toBe(
       true
     )
-    expect(resolveAddonChoices(links, products, true)[0].membersOnly).toBe(
+    expect(resolveAddonChoices(links, products, true, "kr")[0].membersOnly).toBe(
       false
     )
+  })
+})
+
+describe("resolveAddonChoices display data", () => {
+  const links = [{ masterId: "m1", variantId: "p1", label: null, sortOrder: 0 }]
+
+  const build = (
+    productExtra: Record<string, unknown>,
+    variantExtra: Record<string, unknown> = {},
+    metadata: Record<string, unknown> = {}
+  ) => [
+    {
+      ...product(
+        "m1",
+        "상품",
+        [
+          {
+            id: "mv1",
+            title: "옵션",
+            metadata: { pimVariantId: "p1" },
+            manage_inventory: false,
+            calculated_price: {
+              calculated_amount: 12800,
+              original_amount: 12800,
+            },
+            ...variantExtra,
+          },
+        ],
+        metadata
+      ),
+      ...productExtra,
+    } as HttpTypes.StoreProduct,
+  ]
+
+  const first = (
+    products: HttpTypes.StoreProduct[],
+    isMember = false
+  ) => resolveAddonChoices(links, products, isMember, "kr")[0]
+
+  it("returns a null thumbnail when the product has none", () => {
+    expect(first(build({})).thumbnail).toBeNull()
+    expect(first(build({ thumbnail: "https://img/a.png" })).thumbnail).toBe(
+      "https://img/a.png"
+    )
+  })
+
+  it("links to the product page unless it is add-on only", () => {
+    expect(first(build({})).href).toBe("/kr/products/m1")
+    expect(first(build({}, {}, { isAddonOnly: true })).href).toBeNull()
+    expect(first(build({}, {}, { isAddonOnly: "true" })).href).toBeNull()
+  })
+
+  it("exposes the original price only when it is above the sale price", () => {
+    const sale = first(
+      build(
+        {},
+        { calculated_price: { calculated_amount: 9000, original_amount: 12800 } }
+      )
+    )
+
+    expect(sale.price).toBe(9000)
+    expect(sale.originalPrice).toBe(12800)
+    expect(first(build({})).price).toBe(12800)
+    expect(first(build({})).originalPrice).toBeNull()
+  })
+
+  it("never shows a membership line to members", () => {
+    const products = build(
+      {},
+      { metadata: { pimVariantId: "p1", membershipPrice: 9600 } },
+      { pimPurchaseConstraint: { requiresMembership: true } }
+    )
+
+    expect(first(products, true).membership).toBeNull()
+  })
+
+  it("marks members-only purchase products", () => {
+    const products = build(
+      {},
+      {},
+      { pimPurchaseConstraint: { requiresMembership: true } }
+    )
+
+    expect(first(products).membership).toEqual({ kind: "membersOnly" })
+  })
+
+  it("hides the membership price when the product hides it", () => {
+    const products = build(
+      {},
+      { metadata: { pimVariantId: "p1", membershipPrice: 9600 } },
+      { hideMembershipPriceForNonMembers: true }
+    )
+
+    expect(first(products).membership).toEqual({ kind: "hidden" })
+  })
+
+  it("shows the membership price only when below the sale price", () => {
+    const cheaper = build(
+      {},
+      { metadata: { pimVariantId: "p1", membershipPrice: 9600 } }
+    )
+    const same = build(
+      {},
+      { metadata: { pimVariantId: "p1", membershipPrice: 12800 } }
+    )
+    const higher = build(
+      {},
+      { metadata: { pimVariantId: "p1", membershipPrice: 15000 } }
+    )
+
+    expect(first(cheaper).membership).toEqual({ kind: "price", price: 9600 })
+    expect(first(same).membership).toBeNull()
+    expect(first(higher).membership).toBeNull()
+    expect(first(build({})).membership).toBeNull()
   })
 })
 

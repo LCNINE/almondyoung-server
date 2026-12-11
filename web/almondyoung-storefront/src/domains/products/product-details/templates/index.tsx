@@ -251,6 +251,7 @@ export async function ProductTemplate({
               <ProductActionsWrapper
                 handle={product.handle!}
                 region={region}
+                countryCode={countryCode}
                 customer={customer}
                 templates={templates}
               />

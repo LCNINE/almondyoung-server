@@ -1,7 +1,11 @@
 import type { HttpTypes } from "@medusajs/types"
 
 import { isVariantSoldOut } from "./cart-availability"
-import { getRequiresMembershipToPurchase } from "./product-card"
+import { getPricesForVariant } from "./get-product-price"
+import {
+  getIsMembershipOnly,
+  getRequiresMembershipToPurchase,
+} from "./product-card"
 
 export type AddonLink = {
   masterId: string
@@ -10,12 +14,22 @@ export type AddonLink = {
   sortOrder: number
 }
 
+export type AddonMembership =
+  | { kind: "price"; price: number }
+  | { kind: "hidden" }
+  | { kind: "membersOnly" }
+
 export type AddonChoice = {
   variantId: string
   label: string
   variant: HttpTypes.StoreProductVariant
   soldOut: boolean
   membersOnly: boolean
+  thumbnail: string | null
+  href: string | null
+  price: number | null
+  originalPrice: number | null
+  membership: AddonMembership | null
 }
 
 type LineMetadata = Record<string, unknown> | null | undefined
@@ -50,10 +64,44 @@ export function readAddonLinks(metadata: unknown): AddonLink[] {
   return links.sort((a, b) => a.sortOrder - b.sortOrder)
 }
 
+const isAddonOnly = (product: HttpTypes.StoreProduct): boolean =>
+  product.metadata?.isAddonOnly === true ||
+  product.metadata?.isAddonOnly === "true"
+
+const readMembershipPrice = (
+  variant: HttpTypes.StoreProductVariant
+): number | null => {
+  const raw = variant.metadata?.membershipPrice
+  const value = typeof raw === "string" ? Number(raw) : raw
+
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : null
+}
+
+const resolveMembership = (
+  product: HttpTypes.StoreProduct,
+  variant: HttpTypes.StoreProductVariant,
+  price: number | null,
+  isMember: boolean
+): AddonMembership | null => {
+  if (isMember) return null
+  if (getRequiresMembershipToPurchase(product)) return { kind: "membersOnly" }
+  if (getIsMembershipOnly(product)) return { kind: "hidden" }
+
+  const membershipPrice = readMembershipPrice(variant)
+  if (membershipPrice !== null && price !== null && membershipPrice < price) {
+    return { kind: "price", price: membershipPrice }
+  }
+
+  return null
+}
+
 export function resolveAddonChoices(
   links: AddonLink[],
   products: HttpTypes.StoreProduct[],
-  isMember: boolean
+  isMember: boolean,
+  countryCode: string
 ): AddonChoice[] {
   const choices: AddonChoice[] = []
 
@@ -64,12 +112,26 @@ export function resolveAddonChoices(
     )
     if (!product || !variant) continue
 
+    const prices = getPricesForVariant(variant)
+    const price = prices?.calculated_price_number ?? null
+    const original = prices?.original_price_number ?? null
+
     choices.push({
       variantId: variant.id,
       label: link.label || `${product.title} / ${variant.title}`,
       variant,
       soldOut: isVariantSoldOut(variant),
       membersOnly: !isMember && getRequiresMembershipToPurchase(product),
+      thumbnail: product.thumbnail ?? null,
+      href: isAddonOnly(product)
+        ? null
+        : `/${countryCode}/products/${product.handle}`,
+      price,
+      originalPrice:
+        price !== null && original !== null && original > price
+          ? original
+          : null,
+      membership: resolveMembership(product, variant, price, isMember),
     })
   }
 
