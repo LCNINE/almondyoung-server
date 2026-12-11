@@ -10,6 +10,7 @@ import React, { useState } from "react"
 import { useTranslations } from "next-intl"
 import OptionSelect from "./option-select"
 import { AlmondDesignNotice } from "./almond-design-notice"
+import { withMainLabel } from "./main-item-label"
 import SelectedItemRow from "./selected-item-row"
 import AddonSelect from "./addon-select"
 import type { AddonChoice } from "@/lib/utils/addon-lines"
@@ -341,7 +342,12 @@ const MobileActions: React.FC<MobileActionsProps> = ({
                   {selectedItems.map((item) => (
                     <SelectedItemRow
                       key={item.variantId}
-                      item={item}
+                      item={withMainLabel(
+                        item,
+                        product,
+                        isSimple,
+                        selectedAddons.length > 0
+                      )}
                       product={product}
                       size="sm"
                       directInputDisabled={isWelcomeMembership}

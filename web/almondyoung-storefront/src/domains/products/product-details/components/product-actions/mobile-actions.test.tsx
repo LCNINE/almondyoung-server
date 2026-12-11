@@ -20,7 +20,17 @@ vi.mock("@/components/ui/drawer", () => ({
   DrawerTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
 }))
 vi.mock("./almond-design-notice", () => ({ AlmondDesignNotice: () => null }))
-vi.mock("./selected-item-row", () => ({ default: () => null }))
+vi.mock("./selected-item-row", () => ({
+  default: ({
+    item,
+    addon,
+  }: {
+    item: { label: string }
+    addon?: boolean
+  }) => (
+    <div data-testid={addon ? "addon-row" : "main-row"}>{item.label}</div>
+  ),
+}))
 vi.mock("./option-select", () => ({
   default: () => <div>옵션 선택 컨트롤</div>,
 }))
@@ -218,6 +228,7 @@ function renderSimple(
   renderActions({
     product: {
       id: "p1",
+      title: "아몬드 상품",
       metadata: {},
       variants: [plainVariant],
       options: [],
@@ -287,5 +298,31 @@ describe("mobile add-ons", () => {
     const drawer = container.querySelector('[data-testid="drawer"]')!
     expect(drawer.querySelector('[role="checkbox"]')).toBeNull()
     expect(drawer.textContent).not.toContain("선택 옵션")
+  })
+
+  it("labels the main row with the product title once an add-on is selected", () => {
+    const addonItem = {
+      variantId: "a1",
+      variant: plainVariant,
+      quantity: 1,
+      label: "보관 케이스",
+      price: {},
+    }
+    renderSimple({ addonChoices: addonChoices as never })
+    clickCart()
+    const before = container.querySelector('[data-testid="main-row"]')!
+    expect(before.textContent).toBe("기본")
+
+    renderSimple({
+      addonChoices: addonChoices as never,
+      selectedAddons: [addonItem] as never,
+    })
+    const drawer = container.querySelector('[data-testid="drawer"]')!
+    expect(drawer.querySelector('[data-testid="main-row"]')!.textContent).toBe(
+      "아몬드 상품"
+    )
+    expect(drawer.querySelector('[data-testid="addon-row"]')!.textContent).toBe(
+      "보관 케이스"
+    )
   })
 })
