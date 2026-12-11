@@ -60,6 +60,7 @@ import { paperTemplateOf, paperVariantOf } from "../paper-preview/paper"
 import { pickPaper } from "../paper-preview/paper-store"
 import { AlmondDesignNotice } from "./almond-design-notice"
 import { variantForAlmondSize } from "./almond-size-variant"
+import { showsMainLabel, withMainLabel } from "./main-item-label"
 import SelectedItemRow from "./selected-item-row"
 import AddonSelect from "./addon-select"
 import { buildCartLines, type AddonChoice } from "@/lib/utils/addon-lines"
@@ -856,10 +857,18 @@ export default function ProductActions({
                 {selectedItems.map((item) => (
                   <SelectedItemRow
                     key={item.variantId}
-                    item={item}
+                    item={withMainLabel(
+                      item,
+                      product,
+                      isSimple,
+                      selectedAddons.length > 0
+                    )}
                     product={product}
                     size="md"
-                    showLabel={!isSimple}
+                    showLabel={showsMainLabel(
+                      isSimple,
+                      selectedAddons.length > 0
+                    )}
                     showRemove={!isSimple}
                     incrementDisabled={
                       isWelcomeMembership && item.quantity >= 1

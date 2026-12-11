@@ -483,6 +483,11 @@
     "badge": "Add-on",
     "soldOut": "Sold out",
     "membersOnly": "Members only",
-    "price": "{amount} KRW"
+    "price": "{amount} KRW",
+    "subtitle": "Select any add-ons you'd like to buy.",
+    "membershipPrice": "Member price",
+    "hiddenPrice": "Visible to members",
+    "showMore": "Show {count} more add-ons",
+    "viewDetail": "Open {name} details in a new tab"
   }
 }

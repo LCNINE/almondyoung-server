@@ -51,6 +51,46 @@ export class ProductAddonViewDto {
 
   @ApiProperty({ nullable: true, description: '판매 가능 수량. null 이면 항상 판매(재고 제한 없음)' })
   sellableQuantity: number | null;
+
+  @ApiProperty({ nullable: true, description: '대표 이미지 파일 id. 대표 이미지가 없거나 활성 버전이 없으면 null' })
+  thumbnail: string | null;
+
+  @ApiProperty({ description: '추가 상품 전용 여부. 활성 버전이 없으면 false' })
+  isAddonOnly: boolean;
 }
 
 export type ProductAddonView = ProductAddonViewDto;
+
+export type ProductAddonRecommendationReason = 'co_ordered' | 'same_category';
+
+export class ProductAddonRecommendationDto {
+  @ApiProperty()
+  masterId: string;
+
+  @ApiProperty()
+  variantId: string;
+
+  @ApiProperty()
+  productName: string;
+
+  @ApiProperty({ description: '품목 이름(옵션 표시). 없으면 빈 문자열' })
+  optionText: string;
+
+  @ApiProperty({ nullable: true, description: '품목의 판매가. 계산 전이면 null' })
+  price: number | null;
+
+  @ApiProperty({ nullable: true, description: '대표 이미지 파일 id. 없으면 null' })
+  thumbnail: string | null;
+
+  @ApiProperty({ description: '추가 상품 전용 여부' })
+  isAddonOnly: boolean;
+
+  @ApiProperty({
+    enum: ['co_ordered', 'same_category'],
+    description: 'co_ordered 는 본품과 함께 주문된 품목, same_category 는 본품의 주 카테고리에 속한 품목',
+  })
+  reason: ProductAddonRecommendationReason;
+
+  @ApiProperty({ nullable: true, description: '본품과 함께 주문된 주문 수. same_category 면 null' })
+  coOrderCount: number | null;
+}

@@ -1,3 +1,6 @@
+import type { RecommendedPick } from '@/features/order/input/add-window/product-picker';
+import type { ProductAddonRecommendation } from '@/lib/types/dto/products';
+
 export type AddonEditInput = {
   canEdit: boolean;
   initialized: boolean;
@@ -28,4 +31,33 @@ export function resolveAddonVersionId(
   activeVersionId: string | null | undefined
 ): string | null {
   return versionId ?? activeVersionId ?? null;
+}
+
+export const ADDON_RECOMMENDATION_HEADING =
+  '추천 · 이 상품과 함께 주문된 적이 많은 순서입니다. 검색하면 전체 상품에서 찾습니다.';
+
+function recommendationReason(recommendation: ProductAddonRecommendation): string {
+  if (recommendation.reason === 'same_category') return '같은 카테고리';
+
+  return `함께 주문 ${(recommendation.coOrderCount ?? 0).toLocaleString()}건`;
+}
+
+export function toRecommendedPicks(
+  recommendations: ProductAddonRecommendation[]
+): RecommendedPick[] {
+  return recommendations.map((recommendation) => ({
+    masterId: recommendation.masterId,
+    variantId: recommendation.variantId,
+    name: recommendation.productName,
+    optionText: recommendation.optionText,
+    price: recommendation.price,
+    thumbnail: recommendation.thumbnail,
+    reason: recommendationReason(recommendation),
+  }));
+}
+
+export function addonKindLabel(isAddonOnly: boolean | undefined): string | null {
+  if (isAddonOnly === undefined) return null;
+
+  return isAddonOnly ? '추가 상품 전용' : '일반 상품';
 }

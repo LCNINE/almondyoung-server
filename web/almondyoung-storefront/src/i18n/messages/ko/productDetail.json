@@ -483,6 +483,11 @@
     "badge": "선택 옵션",
     "soldOut": "품절",
     "membersOnly": "멤버십 전용",
-    "price": "{amount}원"
+    "price": "{amount}원",
+    "subtitle": "추가로 구매를 원하시면 선택하세요.",
+    "membershipPrice": "멤버십할인가",
+    "hiddenPrice": "멤버십 회원 공개",
+    "showMore": "선택 옵션 {count}개 더 보기",
+    "viewDetail": "{name} 상세 새 탭에서 보기"
   }
 }

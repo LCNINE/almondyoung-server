@@ -1,16 +1,16 @@
 import { Body, Controller, Get, Param, Put } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { RequirePermission } from '@app/authorization';
-import { ProductAddonViewDto, ReplaceProductAddonsDto } from './product-addon.dto';
+import { ProductAddonRecommendationDto, ProductAddonViewDto, ReplaceProductAddonsDto } from './product-addon.dto';
 import { ProductAddonService } from './product-addon.service';
 
 @ApiTags('Product Addons')
-@Controller('masters/:masterId/versions/:versionId/addons')
+@Controller('masters/:masterId')
 export class ProductAddonController {
   constructor(private readonly service: ProductAddonService) {}
 
   @RequirePermission('catalog.product.read')
-  @Get()
+  @Get('versions/:versionId/addons')
   @ApiOperation({ summary: '버전에 연결된 추가 상품 조회' })
   @ApiParam({ name: 'masterId' })
   @ApiParam({ name: 'versionId' })
@@ -20,7 +20,7 @@ export class ProductAddonController {
   }
 
   @RequirePermission('catalog.product.write')
-  @Put()
+  @Put('versions/:versionId/addons')
   @ApiOperation({
     summary: 'Draft 버전의 추가 상품 연결 저장',
     description: '배열 순서가 표시 순서다. 빈 배열이면 연결을 모두 지운다. 버전을 발행해야 쇼핑몰에 반영된다.',
@@ -36,5 +36,17 @@ export class ProductAddonController {
     @Body() body: ReplaceProductAddonsDto,
   ): Promise<ProductAddonViewDto[]> {
     return this.service.replace(masterId, versionId, body.addons);
+  }
+
+  @RequirePermission('catalog.product.read')
+  @Get('addon-recommendations')
+  @ApiOperation({
+    summary: '추가 상품 추천',
+    description: '최근 180일 본품과 함께 주문된 품목을 주문 수 순으로, 모자라면 본품의 주 카테고리 품목으로 채워 최대 10개',
+  })
+  @ApiParam({ name: 'masterId' })
+  @ApiResponse({ status: 200, type: [ProductAddonRecommendationDto] })
+  recommend(@Param('masterId') masterId: string): Promise<ProductAddonRecommendationDto[]> {
+    return this.service.recommend(masterId);
   }
 }

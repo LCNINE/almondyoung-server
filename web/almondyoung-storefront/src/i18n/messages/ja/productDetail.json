@@ -483,6 +483,11 @@
     "badge": "追加オプション",
     "soldOut": "売り切れ",
     "membersOnly": "メンバー限定",
-    "price": "{amount}ウォン"
+    "price": "{amount}ウォン",
+    "subtitle": "追加で購入したい場合は選択してください。",
+    "membershipPrice": "メンバー割引価格",
+    "hiddenPrice": "メンバーに公開",
+    "showMore": "追加オプションをあと{count}件表示",
+    "viewDetail": "{name}の詳細を新しいタブで開く"
   }
 }

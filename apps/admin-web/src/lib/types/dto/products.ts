@@ -1481,6 +1481,20 @@ export interface ProductAddonView {
   optionText: string;
   price: number | null;
   sellableQuantity: number | null;
+  thumbnail: string | null;
+  isAddonOnly: boolean;
+}
+
+export interface ProductAddonRecommendation {
+  masterId: string;
+  variantId: string;
+  productName: string;
+  optionText: string;
+  price: number | null;
+  thumbnail: string | null;
+  isAddonOnly: boolean;
+  reason: 'co_ordered' | 'same_category';
+  coOrderCount: number | null;
 }
 
 export interface SaveProductAddonsDto {
