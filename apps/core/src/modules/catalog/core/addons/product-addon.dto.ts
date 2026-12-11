@@ -51,6 +51,12 @@ export class ProductAddonViewDto {
 
   @ApiProperty({ nullable: true, description: '판매 가능 수량. null 이면 항상 판매(재고 제한 없음)' })
   sellableQuantity: number | null;
+
+  @ApiProperty({ nullable: true, description: '대표 이미지 파일 id. 대표 이미지가 없거나 활성 버전이 없으면 null' })
+  thumbnail: string | null;
+
+  @ApiProperty({ description: '추가 상품 전용 여부. 활성 버전이 없으면 false' })
+  isAddonOnly: boolean;
 }
 
 export type ProductAddonView = ProductAddonViewDto;

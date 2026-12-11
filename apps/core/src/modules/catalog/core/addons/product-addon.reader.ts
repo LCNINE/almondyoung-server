@@ -10,6 +10,7 @@ import {
   productMasterVersions,
   productOptionGroupDisplays,
   productOptionValueDisplays,
+  productImages,
   productOptionValues,
   productVariantPriceCache,
   productVariants,
@@ -170,6 +171,8 @@ export class ProductAddonReader {
           productName: productMasterVersions.name,
           variantName: productVariants.variantName,
           price: productVariantPriceCache.basePrice,
+          thumbnail: productImages.fileId,
+          isAddonOnly: productMasterVersions.isAddonOnly,
         })
         .from(productMasterVersions)
         .innerJoin(productMasterVariants, eq(productMasterVariants.versionId, productMasterVersions.id))
@@ -180,6 +183,10 @@ export class ProductAddonReader {
             eq(productVariantPriceCache.versionId, productMasterVersions.id),
             eq(productVariantPriceCache.variantId, productVariants.id),
           ),
+        )
+        .leftJoin(
+          productImages,
+          and(eq(productImages.versionId, productMasterVersions.id), eq(productImages.isPrimary, true)),
         )
         .where(
           and(
@@ -211,6 +218,8 @@ export class ProductAddonReader {
         optionText: row?.variantName?.trim() || optionLabels.get(addon.variantId) || '',
         price: row?.price ?? null,
         sellableQuantity: quantityByVariant.get(addon.variantId) ?? null,
+        thumbnail: row?.thumbnail ?? null,
+        isAddonOnly: row?.isAddonOnly ?? false,
       };
     });
   }
