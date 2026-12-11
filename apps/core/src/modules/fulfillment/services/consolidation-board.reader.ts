@@ -10,7 +10,7 @@ import {
   ConsolidationBoardShipmentDto,
   ConsolidationRecipientSnapshotDto,
 } from '../dto/consolidation.dto';
-import { isEligibleInHouseBox } from './consolidation-eligibility';
+import { isEligibleWarehouseBox } from './consolidation-eligibility';
 import {
   canonicalConsolidationRecipient,
   consolidationCustomerKey,
@@ -18,7 +18,7 @@ import {
 } from './consolidation-options';
 import {
   asRecipient,
-  loadInHouseProfileIds,
+  loadProfileModes,
   loadKeptApartSplits,
   loadSplitGraph,
   loadShipmentLines,
@@ -36,6 +36,7 @@ import { isKeptApart, KeptApartSplits } from './split-families';
 export interface BoardRow {
   customerKey: string | null;
   shippingProfileId: string | null;
+  fulfillmentMode?: string | null;
   recipient: ConsolidationRecipientSnapshotDto;
   shipment: ConsolidationBoardShipmentDto;
 }
@@ -93,7 +94,8 @@ export function groupConsolidationBoard(
 
     if (!recipient) continue;
 
-    const key = `${row.customerKey}|${row.shippingProfileId}|${recipientAddressKey(recipient)}`;
+    const mode = row.fulfillmentMode && row.fulfillmentMode !== 'in_house' ? `|${row.fulfillmentMode}` : '';
+    const key = `${row.customerKey}|${row.shippingProfileId}|${recipientAddressKey(recipient)}${mode}`;
 
     buckets.set(key, [...(buckets.get(key) ?? []), row]);
   }
@@ -132,7 +134,7 @@ export function assembleConsolidationBoard(
   shipments: readonly ShipmentRow[],
   lines: readonly OptionLine[],
   progress: ShipmentProgress,
-  inHouseProfileIds: ReadonlySet<string>,
+  profileModes: ReadonlyMap<string, readonly string[]>,
   keptApart?: KeptApartSplits,
 ): BoardGroup[] {
   const linesByShipment = new Map<string, OptionLine[]>();
@@ -148,13 +150,14 @@ export function assembleConsolidationBoard(
 
     if (shipment.supplierId || shipmentLines.length === 0) continue;
 
-    if (!isEligibleInHouseBox(shipmentLines, shipment.shippingProfileId, inHouseProfileIds)) continue;
+    if (!isEligibleWarehouseBox(shipmentLines, shipment.shippingProfileId, profileModes)) continue;
 
     const summary = summarizeShipmentWithoutRecipient(shipment, shipmentLines, progress);
 
     rows.push({
       customerKey: consolidationCustomerKey(shipmentLines),
       shippingProfileId: shipment.shippingProfileId,
+      fulfillmentMode: shipmentLines[0].fulfillmentMode,
       recipient: asRecipient(shipment.recipientSnapshot),
       shipment: {
         ...summary,
@@ -198,10 +201,10 @@ export class ConsolidationBoardReader {
       const splitGraph = await loadSplitGraph(trx, ids);
       const progress = await loadShipmentProgress(trx, ids, splitGraph);
       const profileIds = uniqueInOrder(shipments.flatMap((shipment) => shipment.shippingProfileId ?? []));
-      const inHouseProfileIds = await loadInHouseProfileIds(trx, profileIds);
+      const profileModes = await loadProfileModes(trx, profileIds);
       const keptApart = await loadKeptApartSplits(trx, ids, splitGraph);
 
-      return { groups: assembleConsolidationBoard(shipments, lines, progress, inHouseProfileIds, keptApart) };
+      return { groups: assembleConsolidationBoard(shipments, lines, progress, profileModes, keptApart) };
     }, tx);
   }
 

@@ -4,6 +4,7 @@ import { NotFoundError } from '@app/shared';
 import { and, asc, eq, inArray, isNull, ne, SQL, sql } from 'drizzle-orm';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { ConsolidationOptionDto, ConsolidationOptionsResponseDto } from '../dto/consolidation.dto';
+import { linesShipFromWarehouse, profileSupportsLines } from './consolidation-eligibility';
 import {
   classifyConsolidationOption,
   consolidationCustomerKey,
@@ -11,6 +12,7 @@ import {
   customerPhoneDigits,
 } from './consolidation-options';
 import {
+  loadProfileModes,
   loadShipmentLines,
   loadShipmentProgress,
   OPTION_STATUSES,
@@ -41,6 +43,7 @@ export class ConsolidationOptionsReader {
       const sourceKey = consolidationCustomerKey(sourceLines);
       const candidateIds = await this.candidateIds(trx, source, sourceLines, sourceKey);
       const candidateLines = await loadShipmentLines(trx, candidateIds);
+      const profileModes = await loadProfileModes(trx, source.shippingProfileId ? [source.shippingProfileId] : []);
       const linesByShipment = new Map<string, OptionLine[]>();
 
       for (const line of candidateLines) {
@@ -64,7 +67,11 @@ export class ConsolidationOptionsReader {
         if (lines.length === 0) continue;
 
         // 창고가 직접 내보내지 않는 라인이 섞인 상자는 합포장 대상이 아니다.
-        if (lines.some((line) => line.fulfillmentMode !== 'in_house' || line.skuStockType === 'drop_shipped')) continue;
+        if (!linesShipFromWarehouse(lines, candidate.shippingProfileId)) continue;
+
+        if (!profileSupportsLines(profileModes.get(candidate.shippingProfileId ?? ''), lines)) continue;
+
+        if (lines[0].fulfillmentMode !== sourceLines[0].fulfillmentMode) continue;
 
         const optionKey = consolidationCustomerKey(lines);
 
