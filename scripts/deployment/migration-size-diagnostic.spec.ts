@@ -192,3 +192,54 @@ describe('idx188 sales_order_lines size', () => {
     expect(write.mock.calls.map(([line]) => JSON.parse(line).step)).toEqual(['idx185-size', 'idx188-size']);
   });
 });
+
+describe('idx195 additive columns size', () => {
+  const addonColumns = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === 1796872264682,
+  )!;
+
+  it('reports only two relation estimates for the exact pending live Core migration', async () => {
+    expect(addonColumns.hash).toBe('84e3fc8bec006fae969e6761bfbf6f18970b92737f2c9ecd2246c291ab4cb578');
+    const { query, write } = capture([{ estimated_rows: '1000', total_bytes: '65536', index_bytes: '16384' }]);
+
+    await maybeReportMigrationSizes(true, liveCore, [addonColumns], 1, query, write);
+
+    expect(query.mock.calls.map(([sql]) => /to_regclass\('([^']+)'\)/.exec(sql)?.[1])).toEqual([
+      'public.product_master_versions',
+      'public.sales_order_lines',
+    ]);
+    expect(write.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      {
+        step: 'idx195-product-versions-size',
+        coreSlot: 1,
+        available: 1,
+        estimatedRows: 1000,
+        totalBytes: 65536,
+        indexBytes: 16384,
+      },
+      {
+        step: 'idx195-order-lines-size',
+        coreSlot: 1,
+        available: 1,
+        estimatedRows: 1000,
+        totalBytes: 65536,
+        indexBytes: 16384,
+      },
+    ]);
+  });
+
+  it.each([
+    [false, liveCore, [addonColumns]],
+    [true, { ...liveCore, stage: 'demo' }, [addonColumns]],
+    [true, { ...liveCore, service: 'analytics' }, [addonColumns]],
+    [true, liveCore, [{ ...addonColumns, hash: 'changed' }]],
+    [true, liveCore, []],
+  ] as const)('does not query outside the reviewed context: %j', async (checkOnly, context, pending) => {
+    const { query, write } = capture([]);
+
+    await maybeReportMigrationSizes(checkOnly, context, pending, 1, query, write);
+
+    expect(query).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+});
