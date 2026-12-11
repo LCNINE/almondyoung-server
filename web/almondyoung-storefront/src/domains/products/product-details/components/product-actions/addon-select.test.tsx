@@ -11,29 +11,32 @@ import AddonSelect from "./addon-select"
 const choice = (
   variantId: string,
   label: string,
-  amount: number,
-  soldOut = false,
-  membersOnly = false
-) =>
+  price: number,
+  overrides: Partial<AddonChoice> = {}
+): AddonChoice =>
   ({
     variantId,
     label,
-    soldOut,
-    membersOnly,
-    variant: {
-      id: variantId,
-      calculated_price: {
-        calculated_amount: amount,
-        original_amount: amount,
-        currency_code: "krw",
-      },
-    },
-  }) as unknown as AddonChoice
+    soldOut: false,
+    membersOnly: false,
+    thumbnail: `https://cdn.example.com/${variantId}.jpg`,
+    href: `/kr/products/${variantId}`,
+    price,
+    originalPrice: null,
+    membership: null,
+    variant: { id: variantId },
+    ...overrides,
+  }) as AddonChoice
 
 const choices = [
   choice("a1", "보관 케이스", 3000),
-  choice("a2", "리필 팁", 2000, true),
+  choice("a2", "리필 팁", 2000, { soldOut: true }),
 ]
+
+const many = (count: number) =>
+  Array.from({ length: count }, (_, i) =>
+    choice(`m${i + 1}`, `추가 ${i + 1}`, 1000)
+  )
 
 let container: HTMLDivElement
 let root: Root
@@ -70,6 +73,16 @@ function render(props: Partial<Parameters<typeof AddonSelect>[0]> = {}) {
 const boxes = () =>
   container.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')
 
+const rows = () => container.querySelectorAll("li")
+
+const header = () =>
+  container.querySelector<HTMLButtonElement>("button[aria-expanded]")
+
+const buttonByText = (text: string) =>
+  Array.from(container.querySelectorAll("button")).find((b) =>
+    b.textContent?.includes(text)
+  )
+
 describe("AddonSelect", () => {
   it("renders nothing without choices", () => {
     render({ choices: [] })
@@ -81,24 +94,142 @@ describe("AddonSelect", () => {
     render()
 
     expect(container.textContent).toContain("선택 옵션")
+    expect(container.textContent).toContain(
+      "추가로 구매를 원하시면 선택하세요."
+    )
     expect(container.textContent).toContain("보관 케이스")
     expect(container.textContent).toContain("3,000원")
   })
 
-  it("marks a sold-out choice and disables it", () => {
+  it("collapses the list when the header is pressed", () => {
     render()
 
-    expect(container.textContent).toContain("품절")
-    expect(container.textContent).not.toContain("2,000원")
+    expect(header()?.getAttribute("aria-expanded")).toBe("true")
+    expect(rows()).toHaveLength(2)
+
+    act(() => header()?.click())
+
+    expect(header()?.getAttribute("aria-expanded")).toBe("false")
+    expect(rows()).toHaveLength(0)
+  })
+
+  it("shows five rows and reveals the rest with the more button", () => {
+    render({ choices: many(6) })
+
+    expect(rows()).toHaveLength(5)
+
+    const more = buttonByText("선택 옵션 1개 더 보기")
+    expect(more).toBeDefined()
+
+    act(() => more?.click())
+
+    expect(rows()).toHaveLength(6)
+    expect(buttonByText("더 보기")).toBeUndefined()
+  })
+
+  it("has no more button with exactly five choices", () => {
+    render({ choices: many(5) })
+
+    expect(rows()).toHaveLength(5)
+    expect(buttonByText("더 보기")).toBeUndefined()
+  })
+
+  it("opens the product detail in a new tab from the photo", () => {
+    render()
+
+    const link = container.querySelector<HTMLAnchorElement>(
+      'a[aria-label="보관 케이스 상세 새 탭에서 보기"]'
+    )
+    expect(link?.getAttribute("href")).toBe("/kr/products/a1")
+    expect(link?.getAttribute("target")).toBe("_blank")
+    expect(link?.getAttribute("rel")).toBe("noopener noreferrer")
+  })
+
+  it("does not link the photo of an add-on-only product", () => {
+    render({ choices: [choice("a1", "보관 케이스", 3000, { href: null })] })
+
+    expect(container.querySelector("a")).toBeNull()
+  })
+
+  it("shows an empty photo box without a thumbnail", () => {
+    render({
+      choices: [choice("a1", "보관 케이스", 3000, { thumbnail: null })],
+    })
+
+    expect(container.querySelector("img")).toBeNull()
+    expect(
+      container.querySelector('[data-testid="addon-thumbnail"]')
+    ).not.toBeNull()
+  })
+
+  it("marks a sold-out choice on the photo only and disables it", () => {
+    render()
+
+    const soldOutRow = rows()[1]
+    const thumb = soldOutRow.querySelector('[data-testid="addon-thumbnail"]')
+    const label = soldOutRow.querySelector("label")
+
+    expect(thumb?.textContent).toBe("품절")
+    expect(label?.textContent).not.toContain("품절")
     expect(boxes()[1].disabled).toBe(true)
   })
 
+  it("strikes through the original price", () => {
+    render({
+      choices: [choice("a1", "보관 케이스", 3000, { originalPrice: 4000 })],
+    })
+
+    expect(container.querySelector(".line-through")?.textContent).toBe(
+      "4,000원"
+    )
+  })
+
+  it("shows the membership price for non-members", () => {
+    render({
+      choices: [
+        choice("a1", "보관 케이스", 12000, {
+          membership: { kind: "price", price: 9600 },
+        }),
+      ],
+    })
+
+    expect(container.textContent).toContain("멤버십할인가9,600원")
+  })
+
+  it("hides the membership price of a members-only-price product", () => {
+    render({
+      choices: [
+        choice("a1", "보관 케이스", 12000, { membership: { kind: "hidden" } }),
+      ],
+    })
+
+    expect(container.textContent).toContain("멤버십할인가멤버십 회원 공개")
+  })
+
   it("marks a members-only choice for a non-member and disables it", () => {
-    render({ choices: [choice("a3", "멤버십 리필", 4000, false, true)] })
+    render({
+      choices: [
+        choice("a3", "멤버십 리필", 4000, {
+          membersOnly: true,
+          membership: { kind: "membersOnly" },
+        }),
+      ],
+    })
 
     expect(container.textContent).toContain("멤버십 전용")
-    expect(container.textContent).not.toContain("4,000원")
+    expect(container.textContent).not.toContain("멤버십할인가")
     expect(boxes()[0].disabled).toBe(true)
+  })
+
+  it("checks when the name is pressed", () => {
+    const onToggle = render()
+    const name = Array.from(container.querySelectorAll("label span")).find(
+      (el) => el.textContent === "보관 케이스"
+    ) as HTMLElement
+
+    act(() => name.click())
+
+    expect(onToggle).toHaveBeenCalledWith(choices[0], true)
   })
 
   it("reports checking and unchecking", () => {

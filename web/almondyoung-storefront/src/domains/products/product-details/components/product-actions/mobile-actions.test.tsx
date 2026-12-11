@@ -177,6 +177,11 @@ const addonChoices = [
     label: "보관 케이스",
     soldOut: false,
     membersOnly: false,
+    thumbnail: null,
+    href: null,
+    price: 3000,
+    originalPrice: null,
+    membership: null,
     variant: {
       id: "a1",
       calculated_price: {
@@ -191,6 +196,11 @@ const addonChoices = [
     label: "리필 팁",
     soldOut: true,
     membersOnly: false,
+    thumbnail: null,
+    href: null,
+    price: 2000,
+    originalPrice: null,
+    membership: null,
     variant: {
       id: "a2",
       calculated_price: {
