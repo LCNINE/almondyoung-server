@@ -57,6 +57,18 @@ describe('SalesOrderSearchAccessService', () => {
     },
   );
 
+  it.each(['orderNo', 'product', 'trackingNo'] as const)(
+    'rejects GET secondary %s keyword before querying',
+    async (secondaryKeywordType) => {
+      const { service, user, audit, listView } = harness(new Set(['order.order.read', 'customer.pii.read']));
+      const query = { secondaryKeyword: 'synthetic', secondaryKeywordType } as SalesOrderFilterDto;
+
+      await expect(service.list(query, user, 'get')).rejects.toBeInstanceOf(BadRequestException);
+      expect(audit.logUserActionRequired).not.toHaveBeenCalled();
+      expect(listView.list).not.toHaveBeenCalled();
+    },
+  );
+
   it('keeps the operational part of all-search for a role without PII permission', async () => {
     const { service, user, audit, listView } = harness();
 
