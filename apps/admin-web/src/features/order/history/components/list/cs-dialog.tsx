@@ -10,6 +10,7 @@ import {
 } from '../../utils/cs-lines';
 import { optionTextOf } from '../../utils/option-text';
 import type { WorkRow } from '../../utils/work-rows';
+import { csManagementLink } from '../../utils/cs-management-link';
 import { CsActions } from './cs-actions';
 import {
   LIST_FORM_TABLE,
@@ -72,6 +73,7 @@ export function CsDialog({
         ?.warehouseCancelPendingQty ?? row.warehouseCancelPendingQty,
   };
   const records = csRecordsOf(row);
+  const csCancelLink = csManagementLink(row.orderId, row.lineId, 'cancel_line');
 
   return (
     <ListDialog title="C/S 처리" className="sm:max-w-[760px]" onClose={onClose}>
@@ -154,6 +156,9 @@ export function CsDialog({
         canCancelOrder={canCancelOrder}
         onCancel={() => onCancel(row)}
         onManualRefund={() => onManualRefund(first)}
+        csCancelHref={
+          csCancelLink.hasLineTarget ? csCancelLink.href : undefined
+        }
       />
     </ListDialog>
   );

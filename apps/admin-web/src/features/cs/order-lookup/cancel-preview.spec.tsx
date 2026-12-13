@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { client } from '@/lib/api/client';
 import { CancelPreview } from './cancel-preview';
 
@@ -8,10 +9,34 @@ jest.mock('@/lib/api/client', () => ({ client: { post: jest.fn() } }));
 const post = client.post as jest.Mock;
 const orderId = '11111111-1111-4111-8111-111111111111';
 const lineId = '22222222-2222-4222-8222-222222222222';
+const key = '33333333-3333-4333-8333-333333333333';
 
-beforeEach(() => post.mockReset());
+function renderPreview() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
 
-it('선택 상품만 Core 취소 미리보기에 보내고 적용 요청은 만들지 않는다', async () => {
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <CancelPreview
+        orderId={orderId}
+        lines={[{ id: lineId, productName: '상품 A', quantity: 2 }]}
+        targetLineId={lineId}
+      />
+    </QueryClientProvider>
+  );
+}
+
+beforeEach(() => {
+  post.mockReset();
+  window.sessionStorage.clear();
+  Object.defineProperty(window.crypto, 'randomUUID', {
+    configurable: true,
+    value: () => key,
+  });
+});
+
+it('선택 상품만 Core 취소 미리보기에 보내고 입력 변경 시 미리보기를 무효화한다', async () => {
   post.mockResolvedValue({
     data: {
       kind: 'cancel',
@@ -22,13 +47,7 @@ it('선택 상품만 Core 취소 미리보기에 보내고 적용 요청은 만�
     },
   });
 
-  render(
-    <CancelPreview
-      orderId={orderId}
-      lines={[{ id: lineId, productName: '상품 A', quantity: 2 }]}
-      targetLineId={lineId}
-    />
-  );
+  renderPreview();
 
   fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
 
@@ -50,10 +69,191 @@ it('선택 상품만 Core 취소 미리보기에 보내고 적용 요청은 만�
   );
   expect(
     screen
-      .getByRole('button', { name: '취소 적용 준비 중' })
+      .getByRole('button', { name: '선택 상품 취소 적용' })
       .hasAttribute('disabled')
   ).toBe(true);
 
   fireEvent.change(screen.getByLabelText('수량'), { target: { value: '2' } });
   expect(screen.queryByText('Core 미리보기: 현재 조건에서 가능')).toBeNull();
+});
+
+it('적용 응답 유실 뒤 같은 키로 unknown과 applied를 조회하며 새 취소를 보내지 않는다', async () => {
+  let outcomeReads = 0;
+
+  post.mockImplementation((url: string) => {
+    if (url.endsWith('/preview')) {
+      return Promise.resolve({
+        data: {
+          kind: 'cancel',
+          allowed: true,
+          refusal: null,
+          effects: [{ text: '취소될 수량 1개', tone: 'loss' }],
+          token: 'server-token',
+        },
+      });
+    }
+    if (url.endsWith('/outcome')) {
+      outcomeReads += 1;
+      return Promise.resolve({
+        data: {
+          state: outcomeReads === 1 ? 'unknown' : 'applied',
+          amendmentId: outcomeReads === 1 ? null : key,
+        },
+      });
+    }
+    return Promise.reject(new Error('response lost'));
+  });
+
+  renderPreview();
+  fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
+  await screen.findByText('Core 미리보기: 현재 조건에서 가능');
+  fireEvent.change(screen.getByLabelText('작업 사유'), {
+    target: { value: '고객 요청 확인' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '선택 상품 취소 적용' }));
+
+  await screen.findByText(/적용 결과를 받지 못했습니다/);
+  expect(
+    window.sessionStorage.getItem(`cs-cancel-outcome:${orderId}`)
+  ).toContain(key);
+  fireEvent.click(screen.getByRole('button', { name: '같은 작업 결과 확인' }));
+  await screen.findByText(/결과 모름: 미실행의 증거가 아닙니다/);
+  fireEvent.click(screen.getByRole('button', { name: '같은 작업 결과 확인' }));
+  await screen.findByText(/같은 작업 키의 주문 취소 편집 기록을 확인했습니다/);
+
+  expect(
+    window.sessionStorage.getItem(`cs-cancel-outcome:${orderId}`)
+  ).toBeNull();
+  expect(
+    post.mock.calls.filter(([url]) => url.endsWith('/order-edits'))
+  ).toHaveLength(1);
+  expect(post.mock.calls.filter(([url]) => url.endsWith('/outcome'))).toEqual([
+    [
+      expect.any(String),
+      { salesOrderId: orderId, kind: 'cancel' },
+      { headers: { 'Idempotency-Key': key }, timeout: 10_000 },
+    ],
+    [
+      expect.any(String),
+      { salesOrderId: orderId, kind: 'cancel' },
+      { headers: { 'Idempotency-Key': key }, timeout: 10_000 },
+    ],
+  ]);
+});
+
+it('명시적인 미리보기 만료 거절은 저장된 키를 닫고 새 미리보기를 요구한다', async () => {
+  post.mockImplementation((url: string) =>
+    url.endsWith('/preview')
+      ? Promise.resolve({
+          data: {
+            kind: 'cancel',
+            allowed: true,
+            refusal: null,
+            effects: [],
+            token: 'server-token',
+          },
+        })
+      : Promise.reject({
+          response: { status: 409, data: { code: 'ORDER_EDIT_PREVIEW_STALE' } },
+        })
+  );
+
+  renderPreview();
+  fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
+  await screen.findByText('Core 미리보기: 현재 조건에서 가능');
+  fireEvent.change(screen.getByLabelText('작업 사유'), {
+    target: { value: '상태 재확인 필요' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '선택 상품 취소 적용' }));
+
+  await screen.findByText(/미리보기 뒤 주문 상태가 바뀌었습니다/);
+  expect(
+    window.sessionStorage.getItem(`cs-cancel-outcome:${orderId}`)
+  ).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: '같은 작업 결과 확인' })
+  ).toBeNull();
+});
+
+it('새로 연 같은 탭에서 저장된 키의 결과만 조회하고 적용은 다시 보내지 않는다', async () => {
+  window.sessionStorage.setItem(
+    `cs-cancel-outcome:${orderId}`,
+    JSON.stringify({ version: 1, orderId, key })
+  );
+  post.mockResolvedValue({ data: { state: 'pending', amendmentId: key } });
+
+  renderPreview();
+  fireEvent.click(
+    await screen.findByRole('button', { name: '같은 작업 결과 확인' })
+  );
+
+  await screen.findByText(/작업 처리 중입니다/);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledWith(
+    expect.stringMatching(/\/order-edits\/outcome$/),
+    { salesOrderId: orderId, kind: 'cancel' },
+    { headers: { 'Idempotency-Key': key }, timeout: 10_000 }
+  );
+  expect(
+    screen
+      .getByRole('button', { name: '영향 미리보기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+});
+
+it('apply의 settling은 주문 편집 기록으로만 보여 주고 환불 완료로 표시하지 않는다', async () => {
+  post.mockImplementation((url: string) =>
+    url.endsWith('/preview')
+      ? Promise.resolve({
+          data: {
+            kind: 'cancel',
+            allowed: true,
+            refusal: null,
+            effects: [],
+            token: 'server-token',
+          },
+        })
+      : Promise.resolve({
+          data: { kind: 'cancel', amendmentId: key, status: 'settling' },
+        })
+  );
+
+  renderPreview();
+  fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
+  await screen.findByText('Core 미리보기: 현재 조건에서 가능');
+  fireEvent.change(screen.getByLabelText('작업 사유'), {
+    target: { value: '고객 요청 확인' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '선택 상품 취소 적용' }));
+
+  await screen.findByText(/주문 취소 편집이 기록됐습니다\(settling\)/);
+  expect(
+    screen.getByText(/실제 환불·정산 완료는 주문 상태에서 따로 확인하세요/)
+  ).toBeTruthy();
+  expect(screen.queryByText('환불이 완료되었습니다.')).toBeNull();
+});
+
+it('다른 actor의 결과 조회 거절은 저장 키를 유지하고 새 적용을 막는다', async () => {
+  window.sessionStorage.setItem(
+    `cs-cancel-outcome:${orderId}`,
+    JSON.stringify({ version: 1, orderId, key })
+  );
+  post.mockRejectedValue({ response: { status: 403 } });
+
+  renderPreview();
+  fireEvent.click(
+    await screen.findByRole('button', { name: '같은 작업 결과 확인' })
+  );
+
+  await screen.findByText(/결과를 확인하지 못했습니다/);
+  expect(
+    window.sessionStorage.getItem(`cs-cancel-outcome:${orderId}`)
+  ).toContain(key);
+  expect(
+    screen
+      .getByRole('button', { name: '영향 미리보기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post.mock.calls[0][0]).toMatch(/\/order-edits\/outcome$/);
 });

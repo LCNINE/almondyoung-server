@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import { CanOpen } from '@/components/auth/can';
 import { toast } from 'sonner';
 import { isPendingBankRefund } from '@/features/payments/components/refund-table/bank-refund';
 import { ManualRefundTodo } from '@/features/order/cancel-settlement/manual-refund-todo';
@@ -25,7 +26,7 @@ import { bankRefundsForRow } from '../../hooks/use-order-bank-refunds';
 import { MANUAL_REASON_LABELS } from '../modals/cancel-order-modal';
 import type { WorkRow } from '../../utils/work-rows';
 import { OrderBankRefundCard } from '../table/order-bank-refund-card';
-import { LIST_FORM_TABLE } from '@/components/common/list-styles';
+import { LIST_ACTION, LIST_FORM_TABLE } from '@/components/common/list-styles';
 import { ActionLine } from './list-dialog';
 
 const REFUND_TEXT: Record<string, string> = {
@@ -236,12 +237,14 @@ export function CsActions({
   canCancelOrder,
   onCancel,
   onManualRefund,
+  csCancelHref,
 }: {
   row: WorkRow;
   bankRefunds: RefundDto[];
   canCancelOrder: boolean;
   onCancel: () => void;
   onManualRefund: () => void;
+  csCancelHref?: string;
 }) {
   const rowBankRefunds = bankRefundsForRow(r, bankRefunds);
   const needsBankAccount = rowBankRefunds.some(isPendingBankRefund);
@@ -270,6 +273,19 @@ export function CsActions({
     action?.kind === 'rejected' ||
     action?.kind === 'seller_center' ||
     r.warehouseCancelPendingQty > 0;
+  const legacyCancel = (
+    <ActionLine
+      label={
+        action?.kind === 'rejected'
+          ? '다시 요청'
+          : action?.label === '강제취소'
+            ? '강제 취소하기'
+            : '취소하기'
+      }
+      description="취소할 상품과 수량을 고르는 창이 열립니다."
+      onClick={onCancel}
+    />
+  );
 
   return (
     <table className={LIST_FORM_TABLE}>
@@ -346,17 +362,22 @@ export function CsActions({
         )}
         {canCancel && (
           <Field label="주문 취소">
-            <ActionLine
-              label={
-                action?.kind === 'rejected'
-                  ? '다시 요청'
-                  : action?.label === '강제취소'
-                    ? '강제 취소하기'
-                    : '취소하기'
-              }
-              description="취소할 상품과 수량을 고르는 창이 열립니다."
-              onClick={onCancel}
-            />
+            {action?.kind === 'cancel' &&
+            action.label === '취소' &&
+            csCancelHref ? (
+              <CanOpen screen="/cs/management" fallback={legacyCancel}>
+                <div className="flex items-center gap-2.5">
+                  <Link href={csCancelHref} className={LIST_ACTION}>
+                    CS에서 상품 취소
+                  </Link>
+                  <span className="text-[#666]">
+                    해당 주문과 상품의 취소 작업 화면을 엽니다.
+                  </span>
+                </div>
+              </CanOpen>
+            ) : (
+              legacyCancel
+            )}
           </Field>
         )}
         {!showCancelState && !canCancel && !r.refundStatus && (

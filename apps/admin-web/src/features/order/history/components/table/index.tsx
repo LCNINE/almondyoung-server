@@ -364,7 +364,7 @@ export default function OrderTable() {
         label: '주문번호\n연락처',
         width: '114px',
         render: (_, r) => {
-          const csLink = csManagementLink(r.orderId, r.orderNo, r.lineId);
+          const csLink = csManagementLink(r.orderId, r.lineId);
 
           return (
             <>

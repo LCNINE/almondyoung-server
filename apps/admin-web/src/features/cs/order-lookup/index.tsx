@@ -265,25 +265,25 @@ export function CsOrderSearch({
       : NaN;
   const shortKeywordBlocked = Boolean(
     management &&
-      trimmedKeyword &&
-      (trimmedKeyword.length < 2 ||
-        (trimmedKeyword.length < 3 &&
-          (!Number.isFinite(rangeDays) || rangeDays > 30 || rangeDays < 0)))
+    trimmedKeyword &&
+    (trimmedKeyword.length < 2 ||
+      (trimmedKeyword.length < 3 &&
+        (!Number.isFinite(rangeDays) || rangeDays > 30 || rangeDays < 0)))
   );
   const shortSecondaryKeywordBlocked = Boolean(
     management &&
-      trimmedSecondaryKeyword &&
-      (trimmedSecondaryKeyword.length < 2 ||
-        (trimmedSecondaryKeyword.length < 3 &&
-          (!Number.isFinite(rangeDays) || rangeDays > 30 || rangeDays < 0)))
+    trimmedSecondaryKeyword &&
+    (trimmedSecondaryKeyword.length < 2 ||
+      (trimmedSecondaryKeyword.length < 3 &&
+        (!Number.isFinite(rangeDays) || rangeDays > 30 || rangeDays < 0)))
   );
   const dateOnlyTooBroad = Boolean(
     management &&
-      !trimmedKeyword &&
-      !trimmedSecondaryKeyword &&
-      startDate &&
-      endDate &&
-      (!Number.isFinite(rangeDays) || rangeDays > 30 || rangeDays < 0)
+    !trimmedKeyword &&
+    !trimmedSecondaryKeyword &&
+    startDate &&
+    endDate &&
+    (!Number.isFinite(rangeDays) || rangeDays > 30 || rangeDays < 0)
   );
 
   function showFormError(
@@ -676,7 +676,9 @@ export function CsOrderSearch({
         <p className="mt-2 text-sm text-gray-600">
           통합검색은 주문번호·받는 분·연락처·상품명에서 찾습니다. 송장번호는
           현재 유효한 번호만 정확히 찾고, 주소 검색은 아직 지원하지 않습니다.
-          판매주문 상태는 출고·배송 단계와 다릅니다.
+          판매주문 상태는 출고·배송 단계와 다릅니다. 미발송·송장 미입력·일주일
+          조건은 자동으로 적용되지 않습니다. 필요한 주문일 범위와 상태를 직접
+          선택해 주세요.
         </p>
       )}
       {shortKeywordBlocked && (
@@ -1021,8 +1023,8 @@ export default function CsOrderLookup({
   const router = useRouter();
   const searchParams = useSearchParams();
   const orderId = searchParams.get('orderId') ?? '';
-  const orderNoParam = searchParams.get('orderNo') ?? '';
   const requestedLineId = searchParams.get('lineId');
+  const requestedAction = searchParams.get('action');
   const targetLineRow = useRef<HTMLTableRowElement | null>(null);
   const drafts = useRef<CsDrafts>({});
   const [dirty, setDirty] = useState(false);
@@ -1168,6 +1170,30 @@ export default function CsOrderLookup({
   const lines = useMemo(() => order?.lines ?? [], [order]);
   const target = csLineTarget(lines, requestedLineId);
 
+  useEffect(() => {
+    if (
+      !management ||
+      requestedAction !== 'cancel_line' ||
+      target.kind !== 'line' ||
+      order?.id !== orderId
+    ) {
+      return;
+    }
+
+    const frame = window.requestAnimationFrame(() => {
+      focusAndScrollTo(document.getElementById('cs-cancel-line'));
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [
+    management,
+    order?.id,
+    orderId,
+    requestedAction,
+    requestedLineId,
+    target.kind,
+  ]);
+
   const variantIds = useMemo(
     () =>
       Array.from(
@@ -1222,9 +1248,8 @@ export default function CsOrderLookup({
       order.displayOrderNo,
       order.orderDate ? String(order.orderDate) : undefined,
       order.channelOrderId
-    ) || orderNoParam;
-  const linkedOrderNo =
-    order.channelOrderId || order.displayOrderNo || customerOrderNo;
+    ) || '번호 확인 필요';
+  const linkedOrderNo = order.channelOrderId || order.displayOrderNo;
 
   return (
     <div
@@ -1401,6 +1426,15 @@ export default function CsOrderLookup({
           </div>
         )}
 
+        {management &&
+          requestedAction === 'cancel_line' &&
+          target.kind === 'line' && (
+            <p className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 xl:col-start-1">
+              주문내역에서 선택한 상품의 취소 작업을 아래에서 확인하세요. 적용
+              전 현재 상태와 영향을 다시 확인합니다.
+            </p>
+          )}
+
         {management && target.kind === 'order' && lines.length > 0 && (
           <p className="rounded-md border border-gray-200 bg-white p-3 text-sm text-gray-700 xl:col-start-1">
             아래 주문 상품에서 작업할 상품을 선택하세요.
@@ -1418,26 +1452,20 @@ export default function CsOrderLookup({
             주문 처리
           </h3>
           <div className="flex flex-wrap gap-3 text-sm">
-            <CanOpen screen="/order/history">
-              <Link
-                className="text-primary underline"
-                href={`/order/history?orderNo=${encodeURIComponent(linkedOrderNo)}`}
-              >
-                주문내역에서 가능한 조치 확인
-              </Link>
-            </CanOpen>
-            <CanOpen screen="/cs/return-exchange">
-              <Link
-                className="text-primary underline"
-                href={`/cs/return-exchange?q=${encodeURIComponent(linkedOrderNo)}`}
-              >
-                반품·교환 진행 내역
-              </Link>
-            </CanOpen>
+            {linkedOrderNo && (
+              <CanOpen screen="/cs/return-exchange">
+                <Link
+                  className="text-primary underline"
+                  href={`/cs/return-exchange?q=${encodeURIComponent(linkedOrderNo)}`}
+                >
+                  반품·교환 진행 내역
+                </Link>
+              </CanOpen>
+            )}
           </div>
           <p className="mt-2 text-xs text-gray-500">
-            취소·메모·반품 접수는 주문 상태와 권한에 따라 표시됩니다. 주문
-            상품·금액 변경은 이 화면에서 지원하지 않습니다.
+            상품 취소는 아래에서 영향 확인 후 진행합니다. 환불·반품·출고 작업은
+            각각의 결과와 권한을 확인해야 합니다.
           </p>
         </section>
 
