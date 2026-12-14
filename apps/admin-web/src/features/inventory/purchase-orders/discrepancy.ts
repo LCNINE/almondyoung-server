@@ -1,5 +1,6 @@
 import type {
   InspectionReason,
+  PurchaseOrderCurrentDiscrepancyDto,
   PurchaseOrderDiscrepancySummaryDto,
   PurchaseOrderInspectionDiscrepancyDto,
   PurchaseOrderInspectionDto,
@@ -29,16 +30,23 @@ const SHORT_WORDS: Record<InspectionReason, string> = {
   wrong_item: '다른 상품',
 };
 
-const KST_DAY = new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', timeZone: 'Asia/Seoul' });
+const KST_DAY = new Intl.DateTimeFormat('ko-KR', {
+  month: 'numeric',
+  day: 'numeric',
+  timeZone: 'Asia/Seoul',
+});
 
 export function kstMonthDay(iso: string): string {
   const parts = KST_DAY.formatToParts(new Date(iso));
-  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  const part = (type: string) =>
+    parts.find((p) => p.type === type)?.value ?? '';
 
   return `${part('month')}/${part('day')}`;
 }
 
-export function summaryCell(summary: PurchaseOrderDiscrepancySummaryDto | null | undefined) {
+export function summaryCell(
+  summary: PurchaseOrderDiscrepancySummaryDto | null | undefined
+) {
   if (!summary || summary.discrepancyCount === 0) return null;
 
   const sent = summary.unnotifiedCount === 0;
@@ -71,30 +79,39 @@ function messagePart(d: PurchaseOrderInspectionDiscrepancyDto): string {
 
 function bySku(discrepancies: PurchaseOrderInspectionDiscrepancyDto[]) {
   const groups = new Map<string, PurchaseOrderInspectionDiscrepancyDto[]>();
-  for (const d of discrepancies) groups.set(d.skuId, [...(groups.get(d.skuId) ?? []), d]);
+  for (const d of discrepancies)
+    groups.set(d.skuId, [...(groups.get(d.skuId) ?? []), d]);
 
   return [...groups.values()];
 }
 
 /** 발주처에 붙여 넣을 문구 — 화면에서만 만든다 */
-export function supplierMessage(poId: string, inspection: PurchaseOrderInspectionDto): string {
+export function supplierMessage(
+  poId: string,
+  inspection: PurchaseOrderInspectionDto
+): string {
   const lines = bySku(inspection.discrepancies).map(
     (group) => `- ${group[0].skuName}: ${group.map(messagePart).join(', ')}`
   );
 
-  return [`[발주 ${poId.slice(0, 8)}] ${kstMonthDay(inspection.inspectedAt)} 입고 검수 결과`, ...lines].join('\n');
+  return [
+    `[발주 ${poId.slice(0, 8)}] ${kstMonthDay(inspection.inspectedAt)} 입고 검수 결과`,
+    ...lines,
+  ].join('\n');
 }
 
-/** 발주 라인 카드의 한 줄 — 그 품목이 나온 가장 최근 검수만 본다(검수마다 그때 남은 수량 기준이라 더하면 부풀려진다). inspections 는 최신 먼저다 */
-export function lineDiscrepancyText(skuId: string, inspections: PurchaseOrderInspectionDto[]): string | null {
-  const latest = inspections.find((inspection) => inspection.discrepancies.some((d) => d.skuId === skuId));
-  if (!latest) return null;
+/** 발주 라인 카드의 한 줄 */
+export function lineDiscrepancyText(
+  skuId: string,
+  current: PurchaseOrderCurrentDiscrepancyDto[] | undefined
+): string | null {
+  const mine = (current ?? []).filter((d) => d.skuId === skuId);
+  if (mine.length === 0) return null;
 
-  const totals = new Map<InspectionReason, number>();
-  for (const d of latest.discrepancies)
-    if (d.skuId === skuId) totals.set(d.reason, (totals.get(d.reason) ?? 0) + d.quantity);
-
-  return [...totals]
-    .map(([reason, qty]) => `${SHORT_WORDS[reason]} ${qty}${reason === 'extra' ? ' (발주 외 입고)' : ''}`)
+  return mine
+    .map(
+      (d) =>
+        `${SHORT_WORDS[d.reason]} ${d.quantity}${d.reason === 'extra' ? ' (발주 외 입고)' : ''}`
+    )
     .join(' · ');
 }

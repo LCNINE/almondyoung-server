@@ -1427,11 +1427,25 @@ export interface PurchaseOrderDiscrepancySummaryDto {
   /** 발주처에 전달 표시가 안 된, 차이 있는 검수 수 */
   unnotifiedCount: number;
   lastInspectedAt: string;
+  /** 품목마다 그 품목을 마지막으로 센 검수의 차이. 부족·초과 수량과 건수도 이것으로 셌다 */
+  current: PurchaseOrderCurrentDiscrepancyDto[];
+}
+
+export interface PurchaseOrderCurrentDiscrepancyDto {
+  skuId: string;
+  kind: DiscrepancyKind;
+  reason: InspectionReason;
+  quantity: number;
 }
 
 export type DiscrepancyKind = 'short' | 'over';
 
-export type InspectionReason = 'not_arrived' | 'later' | 'damaged' | 'extra' | 'wrong_item';
+export type InspectionReason =
+  | 'not_arrived'
+  | 'later'
+  | 'damaged'
+  | 'extra'
+  | 'wrong_item';
 
 export interface PurchaseOrderInspectionDiscrepancyDto {
   skuId: string;
