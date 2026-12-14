@@ -22,7 +22,6 @@ import type {
 } from '@/lib/types/dto/products';
 import { cn } from '@/lib/utils/ui';
 import { ChannelListingFormDialog } from '../channel-listing-form-dialog';
-import { downloadXlsx } from './export-xlsx';
 import { groupRows } from './group-rows';
 
 const CONNECT_BUTTON =
@@ -36,6 +35,8 @@ type Props = {
   isError: boolean;
   onRetry: () => void;
   salesChannelId: string;
+  exporting: boolean;
+  onExport: () => void;
   channelName: string;
   sort: Sort;
   onSortChange: (sort: Sort) => void;
@@ -71,6 +72,8 @@ export function ChannelVariantTable({
   isError,
   onRetry,
   salesChannelId,
+  exporting,
+  onExport,
   channelName,
   sort,
   onSortChange,
@@ -176,10 +179,10 @@ export function ChannelVariantTable({
           <button
             type="button"
             className={LIST_BUTTON}
-            disabled={items.length === 0}
-            onClick={() => void downloadXlsx(items, channelName)}
+            disabled={items.length === 0 || exporting}
+            onClick={onExport}
           >
-            엑셀 다운로드
+            {exporting ? '받는 중...' : '엑셀 다운로드'}
           </button>
           <select
             className={cn(LIST_INPUT, 'h-8')}

@@ -15,6 +15,12 @@ import { useChannelChanges } from '@/lib/services/orders';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { ListingSearchForm } from '../components/listing-search-form';
 import { ChannelVariantTable } from '../components/channel-variant-table';
+import {
+  downloadXlsx,
+  fetchAllRows,
+} from '../components/channel-variant-table/export-xlsx';
+import { channelListingsClient } from '@/lib/api/domains/products/channel-listings.client';
+import { toast } from 'sonner';
 import { QuarantineTable } from '@/features/mall/quarantine/components/quarantine-table';
 import { PendingChangesTable } from '@/features/mall/pending-changes/components/pending-changes-table';
 
@@ -44,6 +50,24 @@ export default function ChannelListingsTemplate() {
     offset: (page - 1) * PAGE_SIZE,
   };
   const list = useChannelVariantList(query);
+  const [exporting, setExporting] = useState(false);
+
+  const exportAll = async () => {
+    if (exporting) return;
+    setExporting(true);
+
+    try {
+      const rows = await fetchAllRows(
+        { ...search, sort },
+        channelListingsClient.listVariants
+      );
+      await downloadXlsx(rows, channelName);
+    } catch {
+      toast.error('엑셀을 받지 못했습니다.');
+    } finally {
+      setExporting(false);
+    }
+  };
   const totalPages = Math.max(
     1,
     Math.ceil((list.data?.total ?? 0) / PAGE_SIZE)
@@ -118,6 +142,8 @@ export default function ChannelListingsTemplate() {
             isError={list.isError}
             onRetry={() => void list.refetch()}
             salesChannelId={search.salesChannelId}
+            exporting={exporting}
+            onExport={() => void exportAll()}
             channelName={channelName}
             sort={sort}
             onSortChange={(next) => {
