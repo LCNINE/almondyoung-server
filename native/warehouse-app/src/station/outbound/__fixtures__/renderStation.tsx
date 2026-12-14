@@ -127,6 +127,7 @@ export function renderStation(
     component: () => <StationShell sink={sink} />,
   });
   const routes = [
+    '/',
     '/outbound',
     '/outbound/batches',
     '/outbound/batches/$batchId/pick-list',
