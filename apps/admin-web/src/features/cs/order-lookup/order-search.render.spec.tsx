@@ -370,6 +370,12 @@ it('CS 관리에서는 과거 주문번호를 기간 제한 없이 찾는다', a
 it('판매주문 상태를 날짜·검색어와 함께 서버에 전달하고 검색 전에는 요청하지 않는다', async () => {
   showSearch(true);
 
+  expect(
+    screen.getByText(
+      /미발송·송장 미입력·일주일 조건은 자동으로 적용되지 않습니다/
+    )
+  ).toBeTruthy();
+
   const status = screen.getByLabelText('판매주문 상태') as HTMLSelectElement;
   expect(
     Array.from(status.options).map((option) => option.textContent)
@@ -799,7 +805,7 @@ it.each([
   }
 );
 
-it('CS 상세에서 주문내역의 조건부 조치와 반품 진행 내역으로 잇는다', async () => {
+it('CS 상세에서 직접 작업 안내와 반품 진행 내역을 보여준다', async () => {
   mockSearchParams = 'orderId=so-1';
   mockGetSalesOrder.mockResolvedValue({
     id: 'so-1',
@@ -826,17 +832,15 @@ it('CS 상세에서 주문내역의 조건부 조치와 반품 진행 내역으�
 
   expect(await screen.findByText('자사몰')).toBeTruthy();
   expect(
-    screen
-      .getByRole('link', { name: '주문내역에서 가능한 조치 확인' })
-      .getAttribute('href')
-  ).toBe('/order/history?orderNo=order_123');
+    screen.queryByRole('link', { name: '주문내역에서 가능한 조치 확인' })
+  ).toBeNull();
   expect(
     screen
       .getByRole('link', { name: '반품·교환 진행 내역' })
       .getAttribute('href')
   ).toBe('/cs/return-exchange?q=order_123');
   expect(
-    screen.getByText(/취소·메모·반품 접수는 주문 상태와 권한에 따라 표시됩니다/)
+    screen.getByText(/상품 취소는 아래에서 영향 확인 후 진행합니다/)
   ).toBeTruthy();
   expect(screen.queryByText('내부 주문 ID')).toBeNull();
 
