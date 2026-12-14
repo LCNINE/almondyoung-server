@@ -47,7 +47,7 @@ function today() {
   return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export function StationHome() {
+export function StationHome({ handheld = false }: { handheld?: boolean }) {
   const worker = useWorkerIdentity();
   const { warehouseId, warehouseName } = useWarehouse();
   const [picking, setPicking] = useState(false);
@@ -89,7 +89,9 @@ export function StationHome() {
           </svg>
         </button>
       </div>
-      {warehouseId && <HomeBoard warehouseId={warehouseId} />}
+      {warehouseId && (
+        <HomeBoard warehouseId={warehouseId} handheld={handheld} />
+      )}
       {picking && <WarehouseDialog onClose={() => setPicking(false)} />}
     </div>
   );
@@ -121,11 +123,13 @@ function Stat({
   label: string;
   value: number | null;
   unit: string;
-  to: string;
+  to?: string;
   more?: boolean;
 }) {
+  const Box = to ? Link : 'div';
+
   return (
-    <Link
+    <Box
       to={to}
       className="rounded-[10px] bg-[#f4f6f9] p-3.5 text-left text-[#18181b]"
     >
@@ -136,11 +140,17 @@ function Stat({
         {value === null ? '-' : `${value}${more ? '+' : ''}`}{' '}
         <span className="text-[13px] font-normal text-[#71717a]">{unit}</span>
       </span>
-    </Link>
+    </Box>
   );
 }
 
-function HomeBoard({ warehouseId }: { warehouseId: string }) {
+function HomeBoard({
+  warehouseId,
+  handheld,
+}: {
+  warehouseId: string;
+  handheld: boolean;
+}) {
   const api = useApiClient();
   const navigate = useNavigate();
   const since = useBatchesCreatedSince(warehouseId, seoulDayStart(new Date()));
@@ -205,11 +215,11 @@ function HomeBoard({ warehouseId }: { warehouseId: string }) {
   );
 
   return (
-    <div className="grid grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] items-stretch gap-4">
+    <div className="grid grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] items-stretch gap-4 max-[700px]:grid-cols-1">
       <div className="flex flex-col gap-4">
         <section aria-label="출고 현황" className={`${CARD} px-[22px] py-5`}>
           <Title>출고 현황</Title>
-          <div className="mt-4 flex items-center gap-[26px]">
+          <div className="mt-4 flex items-center gap-[26px] max-[700px]:flex-wrap max-[700px]:gap-4">
             <div
               className="flex size-[120px] shrink-0 items-center justify-center rounded-full"
               style={{
@@ -230,7 +240,7 @@ function HomeBoard({ warehouseId }: { warehouseId: string }) {
                 <span className="text-sm font-normal text-[#71717a]">건</span>
               </div>
             </div>
-            <div className="grid flex-1 grid-cols-4 gap-2">
+            <div className="grid flex-1 grid-cols-4 gap-2 max-[700px]:basis-full max-[700px]:grid-cols-2">
               <Stat
                 label="남은 출고"
                 value={loaded ? out.planned - out.shipped : null}
@@ -303,6 +313,7 @@ function HomeBoard({ warehouseId }: { warehouseId: string }) {
                 </span>
                 <button
                   type="button"
+                  hidden={handheld}
                   disabled={
                     batch.status !== 'created' && batch.status !== 'picking'
                   }
@@ -442,14 +453,14 @@ function HomeBoard({ warehouseId }: { warehouseId: string }) {
               value={returns.data ? ret.arrive : null}
               more={retMore}
               unit="건"
-              to="/customer-returns"
+              to={handheld ? undefined : '/customer-returns'}
             />
             <Stat
               label="검수 대기"
               value={returns.data ? ret.inspect : null}
               more={retMore}
               unit="건"
-              to="/customer-returns"
+              to={handheld ? undefined : '/customer-returns'}
             />
             <Stat
               label="선반 복귀 대기"

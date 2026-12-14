@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { activeTabOf } from '../../station/tabs';
+import { isStationDevice } from '../../app/station';
 import type { PendingWorkPath } from './pendingWork';
 import { useIsAuthenticated, useSession } from '../../app/session-context';
 import { useWorkRuntime } from './OperationContext';
@@ -212,7 +213,9 @@ function ActiveBoundary({
     >
       {children}
       {authed && ready && !hosted && (
-        <div className="fixed bottom-4 right-4 z-[80]">
+        <div
+          className={`fixed right-4 z-[80] ${isStationDevice() ? 'bottom-4' : 'bottom-24'}`}
+        >
           <BoxChecks />
         </div>
       )}
