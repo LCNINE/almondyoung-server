@@ -29,6 +29,22 @@ const PRESET_DAYS: Record<Exclude<DatePreset, 'all' | 'custom'>, number> = {
   month: 29,
 };
 
+export function dateRange(
+  preset: DatePreset,
+  from: string,
+  to: string,
+  today: string
+): { createdFrom?: string; createdTo?: string } {
+  if (preset === 'all') return {};
+  if (preset === 'custom')
+    return { createdFrom: from || undefined, createdTo: to || undefined };
+
+  return {
+    createdFrom: daysBefore(today, PRESET_DAYS[preset]),
+    createdTo: today,
+  };
+}
+
 export function emptyDraft(salesChannelId: string, today: string): SearchDraft {
   return {
     salesChannelId,
@@ -49,18 +65,12 @@ export function draftToQuery(
   draft: SearchDraft,
   today: string
 ): Omit<ChannelVariantListQuery, 'sort' | 'limit' | 'offset'> {
-  const range =
-    draft.datePreset === 'all'
-      ? {}
-      : draft.datePreset === 'custom'
-        ? {
-            createdFrom: draft.createdFrom || undefined,
-            createdTo: draft.createdTo || undefined,
-          }
-        : {
-            createdFrom: daysBefore(today, PRESET_DAYS[draft.datePreset]),
-            createdTo: today,
-          };
+  const range = dateRange(
+    draft.datePreset,
+    draft.createdFrom,
+    draft.createdTo,
+    today
+  );
 
   return {
     salesChannelId: draft.salesChannelId,

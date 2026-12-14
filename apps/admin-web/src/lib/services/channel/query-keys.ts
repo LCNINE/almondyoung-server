@@ -8,6 +8,8 @@ export const channelQueryKeys = {
   summary: ['order-collection-failures', 'summary'] as const,
   failuresList: (query: Record<string, unknown>) =>
     [...channelQueryKeys.failures, 'list', query] as const,
+  failuresCount: (query: Record<string, unknown>) =>
+    [...channelQueryKeys.failures, 'count', query] as const,
   failure: (id: string) => [...channelQueryKeys.failures, id] as const,
 
   orderCollection: ['order-collection', 'status'] as const,

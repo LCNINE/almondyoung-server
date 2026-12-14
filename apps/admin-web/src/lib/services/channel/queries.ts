@@ -8,6 +8,7 @@ import { channelQueryKeys } from './query-keys';
 import {
   QUARANTINE_LIST_LIMIT,
   orderCollectionFailuresClient,
+  type FailureListFilter,
 } from '@/lib/api/domains/channel/order-collection-failures.client';
 import { orderCollectionClient } from '@/lib/api/domains/channel/order-collection.client';
 import { orderReconcileFindingsClient } from '@/lib/api/domains/channel/order-reconcile-findings.client';
@@ -22,7 +23,8 @@ import type { MismatchListScope } from '@/lib/api/domains/channel/order-reconcil
  * 말없이 앞의 50건만 보인다. 상한에 닿으면 `truncated` 가 서고, 화면이 그 사실을 그린다.
  */
 export function useQuarantinedFailures(
-  params: { channel?: string; status?: string; limit?: number } = {}
+  params: FailureListFilter & { limit?: number; offset?: number } = {},
+  enabled = true
 ) {
   const query = {
     status: 'quarantined',
@@ -32,6 +34,16 @@ export function useQuarantinedFailures(
   return useQuery({
     queryKey: channelQueryKeys.failuresList(query),
     queryFn: () => orderCollectionFailuresClient.list(query),
+    enabled,
+  });
+}
+
+export function useQuarantineCount(filter: FailureListFilter, enabled = true) {
+  const query = { status: 'quarantined', ...filter };
+  return useQuery({
+    queryKey: channelQueryKeys.failuresCount(query),
+    queryFn: () => orderCollectionFailuresClient.count(query),
+    enabled,
   });
 }
 
