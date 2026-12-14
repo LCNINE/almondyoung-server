@@ -209,7 +209,7 @@ export function ReturnList({
         <StatCard
           title="선반 복귀 대기"
           note="양품을 원래 선반에 돌려놓아요"
-          value={bin.data ? String(bin.data.items.length) : '-'}
+          value={bin.data?.items ? String(bin.data.items.length) : '-'}
           to="/returns/putaway"
         />
       </div>
