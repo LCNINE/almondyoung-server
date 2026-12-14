@@ -1,0 +1,157 @@
+'use client';
+
+import Link from 'next/link';
+import type { SalesOrderStatus } from '@/lib/types/dto/orders';
+import { usePermissions } from '@/hooks/use-permission';
+
+const LATER_ACTIONS = [
+  {
+    label: '상품 바꾸기',
+    reason: '작업 연결을 확인 중입니다.',
+    destination: '주문 담당자에게 넘기세요.',
+  },
+  {
+    label: '더 보내기',
+    reason: '0원 추가 출고 작업 연결을 확인 중입니다.',
+    destination: '출고 담당자에게 넘기세요.',
+  },
+  {
+    label: '받는 분·주소 바꾸기',
+    reason: '개인정보 변경 결과 복구를 확인 중입니다.',
+    destination: '주문 담당자에게 넘기세요.',
+  },
+  {
+    label: '먼저 보내기·순위 바꾸기',
+    reason: '셀메이트 우선할당과 같은 작업인지 확인되지 않았습니다.',
+    destination: '출고 상세에서 현재 배정 순위를 확인하세요.',
+  },
+  {
+    label: '상자 나누기·합치기',
+    reason: '상자와 다른 주문에 미치는 영향을 확인 중입니다.',
+    destination: '출고 담당자에게 넘기세요.',
+  },
+  {
+    label: '잠깐 멈추기·배정에서 빼기',
+    reason: '주문 편집과 다른 보류·배정 명령입니다.',
+    destination: '출고 상세에서 대상 상자를 확인하세요.',
+  },
+  {
+    label: '공급처 직배송',
+    reason: '공급처와 상자 상태에 맞는 작업 연결을 확인 중입니다.',
+    destination: '출고 담당자에게 넘기세요.',
+  },
+  {
+    label: '출고 되돌리기',
+    reason: '상품 취소와 다른 출고 명령입니다.',
+    destination: '출고 상세에서 확인하세요.',
+  },
+  {
+    label: '송장 무효',
+    reason: '상품 취소와 다른 송장 명령입니다.',
+    destination: '상자별 송장 영역에서 확인하세요.',
+  },
+] as const;
+
+export function OrderActionChoices({
+  status,
+  hasLines,
+  returnHref,
+}: {
+  status: SalesOrderStatus;
+  hasLines: boolean;
+  returnHref?: string;
+}) {
+  const access = usePermissions();
+  const missing = [
+    !access.permissions.has('order.order.edit') && '주문 편집',
+    !access.permissions.has('order.order.cancel') && '주문 취소',
+  ].filter((item): item is string => Boolean(item));
+  const closed = status === 'cancelled' || status === 'timeout';
+  const cancelReason = closed
+    ? '이미 닫힌 주문입니다. 반품·교환 진행 내역에서 다음 작업을 확인하세요.'
+    : !hasLines
+      ? '취소할 상품 줄이 없습니다. 주문 상품을 다시 확인하세요.'
+      : access.status !== 'ready'
+        ? '권한 확인 뒤 작업을 고를 수 있습니다.'
+        : missing.length > 0
+          ? `필요한 권한: ${missing.join(', ')}. 권한 있는 주문 담당자에게 넘기세요.`
+          : null;
+
+  return (
+    <section
+      aria-label="할 수 있는 일"
+      className="rounded-md border border-gray-200 bg-white p-4"
+    >
+      <h3 className="text-sm font-semibold text-gray-900">할 수 있는 일</h3>
+      <p className="mt-1 text-xs text-gray-600">
+        한 작업을 고른 뒤 대상과 사유를 정하고 영향 미리보기를 확인하세요.
+      </p>
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+        <li className="rounded-md border border-gray-200 p-2">
+          <button
+            type="button"
+            disabled={cancelReason !== null}
+            className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
+            onClick={() =>
+              document
+                .getElementById('cs-cancel-line')
+                ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+            }
+          >
+            상품 취소하기
+          </button>
+          <p className="mt-1 text-xs text-gray-600">
+            {cancelReason ?? '상품 줄·수량을 고른 뒤 Core 미리보기로 최종 판정'}
+          </p>
+          {closed && returnHref && (
+            <Link
+              href={returnHref}
+              className="mt-1 block text-xs text-primary underline"
+            >
+              반품·교환 진행 내역
+            </Link>
+          )}
+        </li>
+        {LATER_ACTIONS.map((action) => (
+          <li
+            key={action.label}
+            className="rounded-md border border-gray-200 p-2"
+          >
+            <button
+              type="button"
+              disabled
+              className="font-medium text-gray-500"
+            >
+              {action.label}
+            </button>
+            <p className="mt-1 text-xs text-gray-600">
+              {action.reason} {action.destination}
+            </p>
+          </li>
+        ))}
+        <li className="rounded-md border border-gray-200 p-2">
+          {returnHref ? (
+            <Link
+              href={returnHref}
+              className="font-medium text-primary underline"
+            >
+              반품·교환 확인하기
+            </Link>
+          ) : (
+            <button
+              type="button"
+              disabled
+              className="font-medium text-gray-500"
+            >
+              반품·교환 확인하기
+            </button>
+          )}
+          <p className="mt-1 text-xs text-gray-600">
+            상품 취소와 다른 작업입니다. 반품·교환 화면에서 진행 내역을
+            확인하세요.
+          </p>
+        </li>
+      </ul>
+    </section>
+  );
+}

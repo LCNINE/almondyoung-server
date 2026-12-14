@@ -11,20 +11,13 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { orders } from '@/lib/api/domains';
 import { Can, CanOpen } from '@/components/auth/can';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import {
   SALES_CHANNEL_SITE_OPTIONS,
@@ -47,6 +40,8 @@ import {
 import { useMedusaOrderById } from '@/lib/services/medusa-customers/queries';
 import { paymentStatusLabel } from '@/features/customers/detail-window/lib/order-labels';
 import { OrderFulfillmentSection } from './order-fulfillment-section';
+import { OrderStatusStrip } from './order-status-strip';
+import { OrderActionChoices } from './order-action-choices';
 import { csLineTarget } from './cs-line-target';
 import { salesOrderStatusLabel } from './order-status-label';
 import { shownChannelOrderNo } from '@/lib/utils/order-no';
@@ -759,87 +754,55 @@ export function CsOrderSearch({
             </p>
           )}
           {management ? (
-            <Table className="min-w-[60rem]" aria-label="CS 주문 검색 결과">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>주문번호</TableHead>
-                  <TableHead>주문일</TableHead>
-                  <TableHead>판매처</TableHead>
-                  <TableHead>받는 분</TableHead>
-                  <TableHead>연락처</TableHead>
-                  <TableHead>상품</TableHead>
-                  <TableHead>상품 줄·저장 수량</TableHead>
-                  <TableHead>주문금액</TableHead>
-                  <TableHead>상태</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {results.data.data.map((order: SalesOrderDto) => {
-                  const {
-                    orderNo,
-                    address,
-                    orderDate,
-                    firstProduct,
-                    totalQuantity,
-                    selected,
-                  } = orderResultSummary(order, selectedOrderId);
+            <ul
+              className="divide-y divide-gray-100 rounded-md border border-gray-200"
+              aria-label="CS 주문 검색 결과"
+            >
+              {results.data.data.map((order: SalesOrderDto) => {
+                const {
+                  orderNo,
+                  address,
+                  orderDate,
+                  firstProduct,
+                  totalQuantity,
+                  selected,
+                } = orderResultSummary(order, selectedOrderId);
 
-                  return (
-                    <TableRow
-                      key={order.id}
-                      data-state={selected ? 'selected' : undefined}
+                return (
+                  <li key={order.id}>
+                    <Link
+                      href={`${resultPath ?? '/cs/management'}?orderId=${encodeURIComponent(order.id)}&orderNo=${encodeURIComponent(orderNo)}${selected && selectedLineId ? `&lineId=${encodeURIComponent(selectedLineId)}` : ''}`}
+                      aria-current={selected ? 'true' : undefined}
+                      className={`block min-w-0 border-l-4 p-3 text-sm hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary ${selected ? 'border-primary bg-blue-50' : 'border-transparent'}`}
                     >
-                      <TableCell>
-                        <Link
-                          href={`${resultPath ?? '/cs/management'}?orderId=${encodeURIComponent(order.id)}&orderNo=${encodeURIComponent(orderNo)}${selected && selectedLineId ? `&lineId=${encodeURIComponent(selectedLineId)}` : ''}`}
-                          aria-current={selected ? 'true' : undefined}
-                          className="block max-w-44 truncate font-medium text-primary underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                        >
+                      <span className="flex min-w-0 items-start justify-between gap-2">
+                        <span className="min-w-0 break-all font-medium text-primary">
                           {orderNo}
-                        </Link>
-                      </TableCell>
-                      <TableCell>
-                        {orderDate && !Number.isNaN(orderDate.getTime()) ? (
-                          <time dateTime={orderDate.toISOString()}>
-                            {ORDER_DATE_FORMAT.format(orderDate)}
-                          </time>
-                        ) : (
-                          '-'
-                        )}
-                      </TableCell>
-                      <TableCell>{formatChannel(order.salesChannel)}</TableCell>
-                      <TableCell>
-                        <span className="block max-w-28 truncate">
-                          {address.recipient ?? order.customerName ?? '-'}
                         </span>
-                      </TableCell>
-                      <TableCell>
-                        <span className="block max-w-28 truncate">
-                          {address.phone ?? order.customerPhone ?? '-'}
+                        <span className="shrink-0 text-gray-600">
+                          {salesOrderStatusLabel(order.status)}
                         </span>
-                      </TableCell>
-                      <TableCell>
-                        <span
-                          className="block max-w-36 truncate"
-                          title={firstProduct ?? undefined}
-                        >
-                          {firstProduct ?? '상품명 확인 필요'}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        {Array.isArray(order.lines)
-                          ? `${order.lines.length}줄 · ${totalQuantity ?? 0}개`
-                          : '-'}
-                      </TableCell>
-                      <TableCell>{formatWon(order.totalAmount)}</TableCell>
-                      <TableCell>
-                        {salesOrderStatusLabel(order.status)}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
+                      </span>
+                      <span className="mt-1 block min-w-0 truncate text-gray-700">
+                        {firstProduct ?? '상품명 확인 필요'} ·{' '}
+                        {order.lines?.length ?? 0}줄 / {totalQuantity ?? 0}개
+                      </span>
+                      <span className="mt-1 block min-w-0 truncate text-xs text-gray-600">
+                        {address.recipient ?? order.customerName ?? '-'} ·{' '}
+                        {address.phone ?? order.customerPhone ?? '-'} ·{' '}
+                        {formatChannel(order.salesChannel)}
+                      </span>
+                      <span className="mt-1 block text-xs text-gray-500">
+                        {orderDate && !Number.isNaN(orderDate.getTime())
+                          ? ORDER_DATE_FORMAT.format(orderDate)
+                          : '주문일 확인 필요'}{' '}
+                        · {formatWon(order.totalAmount)}
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
           ) : (
             <ul className="divide-y divide-gray-100 rounded-md border border-gray-200">
               {results.data.data.map((order: SalesOrderDto) => {
@@ -1017,8 +980,10 @@ function CsContactSection({
 
 export default function CsOrderLookup({
   management = false,
+  rightRail,
 }: {
   management?: boolean;
+  rightRail?: ReactNode;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -1161,6 +1126,9 @@ export default function CsOrderLookup({
     data: order,
     isLoading,
     error,
+    dataUpdatedAt,
+    isFetching,
+    refetch,
   } = useQuery({
     queryKey: ['cs', 'sales-order', orderId],
     queryFn: () => orders.salesOrders.getSalesOrder(orderId),
@@ -1205,7 +1173,11 @@ export default function CsOrderLookup({
   const medusaOrderId = order?.channelOrderId?.startsWith('order_')
     ? order.channelOrderId
     : undefined;
-  const { data: medusaOrder } = useMedusaOrderById(medusaOrderId);
+  const {
+    data: medusaOrder,
+    isPending: medusaPending,
+    isError: medusaError,
+  } = useMedusaOrderById(medusaOrderId);
   const almondDesignByItem = useMemo(
     () =>
       new Map(
@@ -1220,8 +1192,12 @@ export default function CsOrderLookup({
 
   if (!orderId) {
     return management ? (
-      <div className="rounded-md border border-gray-200 bg-white p-6 text-sm text-gray-600">
-        위에서 주문을 찾아 선택하면 상품, 출고, 상담 기록을 함께 볼 수 있습니다.
+      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(17rem,18rem)]">
+        <div className="rounded-md border border-gray-200 bg-white p-6 text-sm text-gray-600">
+          왼쪽에서 주문을 찾아 선택하면 상품, 출고, 상담 기록을 함께 볼 수
+          있습니다.
+        </div>
+        {rightRail && <div className="min-w-0">{rightRail}</div>}
       </div>
     ) : (
       <CsOrderSearch />
@@ -1234,10 +1210,17 @@ export default function CsOrderLookup({
     );
   }
 
-  if (error || !order || order.id !== orderId) {
+  if (!order || order.id !== orderId) {
     return (
       <div className="rounded-md border border-red-200 bg-red-50 p-6 text-sm text-red-700">
         주문을 찾을 수 없습니다. 주문번호를 다시 확인해 주세요.
+        <button
+          type="button"
+          className="ml-2 underline"
+          onClick={() => void refetch()}
+        >
+          다시 불러오기
+        </button>
       </div>
     );
   }
@@ -1324,6 +1307,21 @@ export default function CsOrderLookup({
             </div>
           )}
         </div>
+
+        {management && (
+          <div className="min-w-0 xl:col-start-1">
+            <OrderStatusStrip
+              order={order}
+              paymentStatus={medusaOrder?.order?.payment_status}
+              paymentPending={!!medusaOrderId && medusaPending}
+              paymentFailed={!!medusaOrderId && medusaError}
+              confirmedAt={dataUpdatedAt}
+              stale={!!error}
+              refreshing={isFetching}
+              onRefresh={() => void refetch()}
+            />
+          </div>
+        )}
 
         {/* 주문 헤더 */}
         <section
@@ -1470,12 +1468,29 @@ export default function CsOrderLookup({
         </section>
 
         {management && (
+          <div className="min-w-0 xl:col-start-1">
+            <OrderActionChoices
+              status={order.status}
+              hasLines={lines.length > 0}
+              returnHref={
+                linkedOrderNo
+                  ? `/cs/return-exchange?q=${encodeURIComponent(linkedOrderNo)}`
+                  : undefined
+              }
+            />
+          </div>
+        )}
+
+        {management && (
           <div className="xl:col-start-1">
             <CancelActionGate
               key={`${order.id}:${target.kind === 'line' ? target.lineId : ''}`}
               orderId={order.id}
               lines={lines}
               targetLineId={target.kind === 'line' ? target.lineId : undefined}
+              closed={
+                order.status === 'cancelled' || order.status === 'timeout'
+              }
             />
           </div>
         )}
@@ -1655,6 +1670,9 @@ export default function CsOrderLookup({
           initialDraft={drafts.current[order.id] ?? emptyCsDraft()}
           setDraft={setDraft}
         />
+        {management && rightRail && (
+          <div className="min-w-0 xl:col-start-2">{rightRail}</div>
+        )}
       </div>
     </div>
   );

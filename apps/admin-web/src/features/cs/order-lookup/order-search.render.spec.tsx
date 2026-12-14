@@ -356,15 +356,15 @@ it('CS 관리에서는 과거 주문번호를 기간 제한 없이 찾는다', a
     '/cs/management?orderId=so-1&orderNo=20261127-1001'
   );
 
-  const table = screen.getByRole('table', { name: 'CS 주문 검색 결과' });
-  const rows = within(table).getAllByRole('row');
-  expect(rows).toHaveLength(2);
-  expect(rows[1].textContent).toContain('확정');
-  expect(rows[1].textContent).toContain('대표 상품');
-  expect(rows[1].textContent).toContain('1줄 · 2개');
-  expect(rows[1].textContent).toContain('받는분');
-  expect(rows[1].textContent).toContain('010-1111-2222');
-  expect(rows[1].textContent).toContain('자사몰');
+  const results = screen.getByRole('list', { name: 'CS 주문 검색 결과' });
+  const items = within(results).getAllByRole('listitem');
+  expect(items).toHaveLength(1);
+  expect(items[0].textContent).toContain('확정');
+  expect(items[0].textContent).toContain('대표 상품');
+  expect(items[0].textContent).toContain('1줄 / 2개');
+  expect(items[0].textContent).toContain('받는분');
+  expect(items[0].textContent).toContain('010-1111-2222');
+  expect(items[0].textContent).toContain('자사몰');
 });
 
 it('판매주문 상태를 날짜·검색어와 함께 서버에 전달하고 검색 전에는 요청하지 않는다', async () => {
@@ -482,13 +482,11 @@ it('결과의 줄 수는 같은 상품과 취소된 줄도 포함한 저장 라�
     target: { value: '1001' },
   });
   fireEvent.click(screen.getByRole('button', { name: '찾기' }));
-  const table = await screen.findByRole('table', { name: 'CS 주문 검색 결과' });
-
-  expect(
-    within(table).getByRole('columnheader', { name: '상품 줄·저장 수량' })
-  ).toBeTruthy();
-  expect(within(table).getAllByRole('row')[1].textContent).toContain(
-    '2줄 · 5개'
+  const results = await screen.findByRole('list', {
+    name: 'CS 주문 검색 결과',
+  });
+  expect(within(results).getAllByRole('listitem')[0].textContent).toContain(
+    '2줄 / 5개'
   );
   expect(screen.getByText(/취소·출고 수량은 차감하지 않습니다/)).toBeTruthy();
 });
@@ -539,10 +537,10 @@ it('CS 관리 결과는 문자열 배송지를 표시하지 않는다', async ()
   });
   fireEvent.click(screen.getByRole('button', { name: '찾기' }));
 
-  const table = await screen.findByRole('table', {
+  const results = await screen.findByRole('list', {
     name: 'CS 주문 검색 결과',
   });
-  expect(table.textContent).not.toContain('RAW_ADDRESS_SHOULD_NOT_RENDER');
+  expect(results.textContent).not.toContain('RAW_ADDRESS_SHOULD_NOT_RENDER');
 });
 
 it('선택 주문의 상품 힌트를 결과 목록에서도 유지하고 강조한다', async () => {

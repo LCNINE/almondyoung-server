@@ -83,6 +83,26 @@ function isOutcome(value: unknown): value is OrderActionOutcome {
   );
 }
 
+function refusalNextStep(code: string): string {
+  switch (code) {
+    case 'ORDER_EDIT_ORDER_CLOSED':
+      return '닫힌 주문입니다. 반품·교환 진행 내역에서 다음 작업을 확인하세요.';
+    case 'ORDER_EDIT_TARGET_NOT_IN_ORDER':
+      return '현재 주문과 상품 줄을 다시 선택해 주세요.';
+    case 'ORDER_EDIT_BOX_NOT_DRAFT':
+    case 'ORDER_EDIT_BOX_IN_WORK':
+      return '상자와 출고 상태를 확인한 뒤 출고 담당자에게 넘기세요.';
+    case 'ORDER_EDIT_BLOCKED':
+      return '서버 거절 사유에 맞게 상품·수량과 출고 상태를 다시 확인하세요. 해결할 수 없으면 출고 담당자에게 넘기세요.';
+    case 'ORDER_EDIT_NOTHING_TO_CHANGE':
+      return '바뀌는 것이 없습니다. 대상과 수량을 다시 골라 주세요.';
+    case 'ORDER_EDIT_NOT_PERMITTED':
+      return '필요 권한을 확인하고 권한 있는 주문 담당자에게 넘기세요.';
+    default:
+      return '주문 상태와 작업 기록을 다시 확인한 뒤 주문 담당자에게 넘기세요.';
+  }
+}
+
 function applyErrorKind(
   error: unknown
 ): 'stale' | 'refused' | 'auth' | 'unknown' {
@@ -118,19 +138,22 @@ export function CancelPreview({
   orderId,
   lines,
   targetLineId,
+  closed = false,
 }: {
   orderId: string;
   lines: Line[];
   targetLineId?: string;
+  closed?: boolean;
 }) {
   const queryClient = useQueryClient();
-  const selectableLines = lines.filter((line): line is Line & { id: string } =>
-    Boolean(
-      line.id &&
-      SERVER_LINE_ID.test(line.id) &&
-      Number.isSafeInteger(line.quantity) &&
-      line.quantity > 0
-    )
+  const selectableLines = (closed ? [] : lines).filter(
+    (line): line is Line & { id: string } =>
+      Boolean(
+        line.id &&
+        SERVER_LINE_ID.test(line.id) &&
+        Number.isSafeInteger(line.quantity) &&
+        line.quantity > 0
+      )
   );
   const [lineId, setLineId] = useState(targetLineId ?? '');
   const [quantity, setQuantity] = useState('1');
@@ -434,7 +457,8 @@ export function CancelPreview({
             <option value="">상품 선택</option>
             {selectableLines.map((line) => (
               <option key={line.id} value={line.id}>
-                {line.productName ?? '상품'} · 최대 {line.quantity}개
+                {line.productName ?? '상품'} · 주문 수량 {line.quantity}개 (남은
+                취소 가능 수량은 미리보기에서 확인)
               </option>
             ))}
           </select>
@@ -517,7 +541,9 @@ export function CancelPreview({
 
       {selectableLines.length === 0 && (
         <p className="mt-3 text-sm text-gray-600">
-          취소 미리보기에 사용할 상품 정보가 없습니다.
+          {closed
+            ? '이미 닫힌 주문입니다. 새 상품 취소는 할 수 없습니다. 이전 작업 결과 확인은 계속 사용할 수 있습니다.'
+            : '취소 미리보기에 사용할 상품 정보가 없습니다.'}
         </p>
       )}
       <div aria-live="polite" aria-atomic="true">
@@ -540,7 +566,14 @@ export function CancelPreview({
               ? 'Core 미리보기: 현재 조건에서 가능'
               : 'Core 미리보기: 거절'}
           </p>
-          {preview.refusal && <p className="mt-1">{preview.refusal.message}</p>}
+          {preview.refusal && (
+            <>
+              <p className="mt-1">{preview.refusal.message}</p>
+              <p className="mt-1 text-gray-600">
+                다음: {refusalNextStep(preview.refusal.code)}
+              </p>
+            </>
+          )}
           <ul className="mt-2 list-disc space-y-1 pl-5">
             {preview.effects.map((effect, index) => (
               <li key={index}>{effect.text}</li>

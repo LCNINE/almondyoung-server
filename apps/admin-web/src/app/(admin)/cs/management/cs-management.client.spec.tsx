@@ -10,7 +10,9 @@ jest.mock('next/navigation', () => ({
 }));
 jest.mock('@/features/cs/order-lookup', () => ({
   __esModule: true,
-  default: () => <div>모의 주문 상세</div>,
+  default: ({ rightRail }: { rightRail: React.ReactNode }) => (
+    <div>모의 주문 상세{rightRail}</div>
+  ),
   CsOrderSearch: () => <div>모의 주문 검색</div>,
 }));
 jest.mock('@/components/auth/can', () => ({
