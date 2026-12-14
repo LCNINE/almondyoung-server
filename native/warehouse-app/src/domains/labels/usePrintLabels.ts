@@ -1,5 +1,8 @@
 import { useRef, useState } from 'react';
-import { localStoragePrefs, type DevicePrefs } from '../../core/data/devicePrefs';
+import {
+  localStoragePrefs,
+  type DevicePrefs,
+} from '../../core/data/devicePrefs';
 import {
   PrinterError,
   printRawLabel,
@@ -23,13 +26,18 @@ export type PrintResult =
  */
 export function usePrintLabels(
   prefs: DevicePrefs = localStoragePrefs,
-  print: PrintRaw = printRawLabel,
-): { run: (fetch: () => Promise<LabelBatch>) => Promise<PrintResult>; busy: boolean } {
+  print: PrintRaw = printRawLabel
+): {
+  run: (fetch: () => Promise<LabelBatch>) => Promise<PrintResult>;
+  busy: boolean;
+} {
   const [busy, setBusy] = useState(false);
   // state 는 다음 렌더에야 보인다 — 같은 틱의 연타는 ref 로 막아야 라벨이 두 번 안 나온다.
   const running = useRef(false);
 
-  const run = async (fetch: () => Promise<LabelBatch>): Promise<PrintResult> => {
+  const run = async (
+    fetch: () => Promise<LabelBatch>
+  ): Promise<PrintResult> => {
     const target = readPrinter(prefs, 'label');
     if (!target) return { kind: 'no-printer' };
     // 같은 틱의 두 번째 호출 — 결과를 만들지 않는다. 화면은 첫 호출의 결과만 보인다.

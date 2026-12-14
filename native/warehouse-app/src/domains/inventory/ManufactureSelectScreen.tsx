@@ -154,7 +154,11 @@ export function ManufactureSelectScreen() {
               />
             )}
 
-            <SkuPicker disabled={blocked} onSelect={selectSku} memory={pickerMemory} />
+            <SkuPicker
+              disabled={blocked}
+              onSelect={selectSku}
+              memory={pickerMemory}
+            />
           </>
         )}
       </div>

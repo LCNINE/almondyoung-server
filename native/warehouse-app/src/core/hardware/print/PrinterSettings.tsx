@@ -25,7 +25,10 @@ import {
 
 type Status = { kind: 'ok' | 'error'; text: string; detail?: string };
 
-const TITLE: Record<PrinterSlot, string> = { waybill: '송장 프린터', label: '라벨 프린터' };
+const TITLE: Record<PrinterSlot, string> = {
+  waybill: '송장 프린터',
+  label: '라벨 프린터',
+};
 const HELP: Record<PrinterSlot, string> = {
   waybill: '택배 송장을 출력합니다.',
   label: '상품·로케이션 바코드를 출력합니다.',
@@ -35,7 +38,8 @@ const EMPTY_MESSAGE: Record<PrinterSlot, string> = {
   label: NO_LABEL_PRINTER_MESSAGE,
 };
 
-const NETWORK_DRIVER_MESSAGE = '네트워크 주소는 지금 방식(ZPL)으로만 쓸 수 있어요.';
+const NETWORK_DRIVER_MESSAGE =
+  '네트워크 주소는 지금 방식(ZPL)으로만 쓸 수 있어요.';
 
 /** 설정 화면의 프린터 절. 칸(송장·라벨)마다 이 PC 에 물린 프린터의 Windows 이름을 받는다. */
 export function PrinterSettings({
@@ -48,8 +52,12 @@ export function PrinterSettings({
   print?: PrintRaw;
 }) {
   const title = TITLE[slot];
-  const [name, setName] = useState(() => printerNameOf(readPrinter(prefs, slot) ?? ''));
-  const [mode, setMode] = useState<PrintMode>(() => printModeOf(readPrinter(prefs, slot)));
+  const [name, setName] = useState(() =>
+    printerNameOf(readPrinter(prefs, slot) ?? '')
+  );
+  const [mode, setMode] = useState<PrintMode>(() =>
+    printModeOf(readPrinter(prefs, slot))
+  );
   const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState(false);
   // state 는 다음 렌더에야 보인다 — 같은 틱의 연타는 ref 로 막아야 테스트 라벨이 두 장 안 나온다.
@@ -86,12 +94,13 @@ export function PrinterSettings({
         text: `${title}로 테스트를 보냈어요. ${SENT_NOT_PRINTED_NOTE}. 프린터에서 나왔는지 확인해 주세요.`,
       });
     } catch (error) {
-      const detail = error instanceof PrinterError ? error.detail : String(error);
+      const detail =
+        error instanceof PrinterError ? error.detail : String(error);
       const refusal = driverRefusalText(detail);
       setStatus(
         refusal
           ? { kind: 'error', text: refusal }
-          : { kind: 'error', text: PRINTER_FAILURE_MESSAGE, detail },
+          : { kind: 'error', text: PRINTER_FAILURE_MESSAGE, detail }
       );
     } finally {
       running.current = false;
@@ -114,7 +123,10 @@ export function PrinterSettings({
           e.preventDefault();
           if (refused()) return;
           const saved = save();
-          setStatus({ kind: 'ok', text: saved ? '저장했어요.' : `${title} 설정을 지웠어요.` });
+          setStatus({
+            kind: 'ok',
+            text: saved ? '저장했어요.' : `${title} 설정을 지웠어요.`,
+          });
         }}
       >
         <input
@@ -129,7 +141,9 @@ export function PrinterSettings({
             className="w-[210px] max-w-full rounded-lg border border-[#e4e4e7] bg-white px-[11px] py-[9px] text-[13px] text-[#27272a]"
             aria-label={`${title} 인쇄 방식`}
             value={mode}
-            onChange={(e) => setMode(e.target.value === 'driver' ? 'driver' : 'zpl')}
+            onChange={(e) =>
+              setMode(e.target.value === 'driver' ? 'driver' : 'zpl')
+            }
           >
             <option value="zpl">지금 방식(ZPL)</option>
             <option value="driver">윈도우 드라이버</option>
@@ -156,7 +170,10 @@ export function PrinterSettings({
       {status && (
         <p
           role={status.kind === 'error' ? 'alert' : 'status'}
-          className={cn('text-sm', status.kind === 'error' ? 'text-[#aa4037]' : 'text-[#27272a]')}
+          className={cn(
+            'text-sm',
+            status.kind === 'error' ? 'text-[#aa4037]' : 'text-[#27272a]'
+          )}
         >
           {status.text}
           {status.detail && <PrinterFailureDetail detail={status.detail} />}

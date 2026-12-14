@@ -55,7 +55,9 @@ function HeaderProbe() {
 
 function WarehouseProbe() {
   const { warehouseId, warehouseName } = useWarehouse();
-  return <p data-testid="current-warehouse">{`${warehouseId ?? '-'}:${warehouseName ?? '-'}`}</p>;
+  return (
+    <p data-testid="current-warehouse">{`${warehouseId ?? '-'}:${warehouseName ?? '-'}`}</p>
+  );
 }
 
 function renderSettings(
@@ -69,7 +71,8 @@ function renderSettings(
 ) {
   const { getScope, header = false, initialWarehouse } = options;
   const prefs = createMemoryPrefs();
-  if (initialWarehouse) prefs.set('almondwms.warehouse', JSON.stringify(initialWarehouse));
+  if (initialWarehouse)
+    prefs.set('almondwms.warehouse', JSON.stringify(initialWarehouse));
   const base = createTestWorkRuntime(api);
   const runtime = getScope ? { ...base, getScope } : base;
   const root = createRootRoute();
@@ -294,21 +297,53 @@ describe('SettingsRoute warehouse', () => {
       ] as T,
   };
 
-  it('changes the warehouse only after pressing apply', async () => {
+  it('핸디에서는 내 정보에서 홈으로 돌아갈 길이 있다', async () => {
     const { session } = makeSession(async () => ({ id: 'u1', name: '김작업' }));
     renderSettings(session, warehouses, {
       initialWarehouse: { id: 'w1', name: '본창고' },
     });
-    const select = await screen.findByRole('combobox', { name: '이 기기의 창고' });
-    const apply = screen.getByRole('button', { name: '적용' });
-    expect(apply).toBeDisabled();
+    expect(await screen.findByRole('link', { name: /뒤로/ })).toHaveAttribute(
+      'href',
+      '/'
+    );
+  });
 
-    fireEvent.change(select, { target: { value: 'w2' } });
-    expect(screen.getByTestId('current-warehouse')).toHaveTextContent('w1:본창고');
-    expect(apply).toBeEnabled();
+  it('창고 창은 Esc 로 닫히고, 열면 창 안으로 포커스가 가고 닫으면 누른 줄로 돌아온다', async () => {
+    const { session } = makeSession(async () => ({ id: 'u1', name: '김작업' }));
+    renderSettings(session, warehouses, {
+      initialWarehouse: { id: 'w1', name: '본창고' },
+    });
+    const row = await screen.findByRole('button', { name: /작업 창고/ });
+    row.focus();
+    fireEvent.click(row);
+    const dialog = await screen.findByRole('dialog', {
+      name: '작업 창고 선택',
+    });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement ?? dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: '작업 창고 선택' })).toBeNull();
+    expect(document.activeElement).toBe(row);
+  });
 
-    fireEvent.click(apply);
-    expect(screen.getByTestId('current-warehouse')).toHaveTextContent('w2:보조창고');
-    expect(apply).toBeDisabled();
+  it('작업 창고 줄을 누르면 창고 카드 창이 열리고, 고르면 바뀌고 닫힌다', async () => {
+    const { session } = makeSession(async () => ({ id: 'u1', name: '김작업' }));
+    renderSettings(session, warehouses, {
+      initialWarehouse: { id: 'w1', name: '본창고' },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /작업 창고/ }));
+    const dialog = await screen.findByRole('dialog', {
+      name: '작업 창고 선택',
+    });
+    expect(
+      await within(dialog).findByRole('button', { name: /본창고/ })
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(
+      await within(dialog).findByRole('button', { name: /보조창고/ })
+    );
+    expect(screen.getByTestId('current-warehouse')).toHaveTextContent(
+      'w2:보조창고'
+    );
+    expect(screen.queryByRole('dialog', { name: '작업 창고 선택' })).toBeNull();
   });
 });

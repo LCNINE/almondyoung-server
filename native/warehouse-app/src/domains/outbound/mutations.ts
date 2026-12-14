@@ -1,6 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useApiClient } from '../../core/data/ApiClientProvider';
-import type { ForceSimpleOutboundInput, SimpleOutboundScanInput, SimpleOutboundState } from './types';
+import type {
+  ForceSimpleOutboundInput,
+  SimpleOutboundScanInput,
+  SimpleOutboundState,
+} from './types';
 
 /**
  * POST /shipments/:id/simple-outbound-scans
@@ -12,7 +16,12 @@ export function useSimpleOutboundScan() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ shipmentId, barcode, quantity, idempotencyKey }: SimpleOutboundScanInput) =>
+    mutationFn: ({
+      shipmentId,
+      barcode,
+      quantity,
+      idempotencyKey,
+    }: SimpleOutboundScanInput) =>
       api.request<SimpleOutboundState>({
         method: 'POST',
         path: `/shipments/${shipmentId}/simple-outbound-scans`,
@@ -38,7 +47,11 @@ export function useForceSimpleOutbound() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ shipmentId, reason, idempotencyKey }: ForceSimpleOutboundInput) =>
+    mutationFn: ({
+      shipmentId,
+      reason,
+      idempotencyKey,
+    }: ForceSimpleOutboundInput) =>
       api.request<SimpleOutboundState>({
         method: 'POST',
         path: `/shipments/${shipmentId}/simple-outbound-forces`,

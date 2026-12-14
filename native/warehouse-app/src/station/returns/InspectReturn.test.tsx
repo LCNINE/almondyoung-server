@@ -1,9 +1,29 @@
 import 'fake-indexeddb/auto';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { flash, press, scan, typeHuman } from '../outbound/__fixtures__/renderStation';
-import { READY, listed, orderNos, setupReturns } from './__fixtures__/renderReturns';
-import type { FakeReturn, InspectionBody, ReturnsServer } from './__fixtures__/returnsServer';
+import {
+  flash,
+  press,
+  scan,
+  typeHuman,
+} from '../outbound/__fixtures__/renderStation';
+import {
+  READY,
+  listed,
+  orderNos,
+  setupReturns,
+} from './__fixtures__/renderReturns';
+import type {
+  FakeReturn,
+  InspectionBody,
+  ReturnsServer,
+} from './__fixtures__/returnsServer';
 import { RETURN_GOODS_KEY } from '../../domains/inbound/returnGoods';
 
 const COMPLETE_HZ = 1568;
@@ -17,19 +37,27 @@ type Col = 'arrived' | 'accepted' | 'rejected' | 'held' | 'shelf';
 
 const bar = () => within(screen.getByRole('toolbar', { name: '기능키' }));
 const region = () => screen.getByRole('region', { name: '검수' });
-const confirmKey = () => bar().queryByRole('button', { name: /F10\s*검수 확정/ });
+const confirmKey = () =>
+  bar().queryByRole('button', { name: /F10\s*검수 확정/ });
 function itemRow(itemId: string): HTMLElement {
-  const found = region().querySelector<HTMLElement>(`tr[data-item-id="${itemId}"]`);
+  const found = region().querySelector<HTMLElement>(
+    `tr[data-item-id="${itemId}"]`
+  );
   if (!found) throw new Error(`row ${itemId} not found`);
   return found;
 }
-const cellEl = (itemId: string, col: Col) => itemRow(itemId).querySelector<HTMLElement>(`[data-col="${col}"]`);
-const cell = (itemId: string, col: Col) => cellEl(itemId, col)?.textContent ?? '';
+const cellEl = (itemId: string, col: Col) =>
+  itemRow(itemId).querySelector<HTMLElement>(`[data-col="${col}"]`);
+const cell = (itemId: string, col: Col) =>
+  cellEl(itemId, col)?.textContent ?? '';
 /** 숫자가 들어갈 칸 — 선택 줄의 불량 또는 보류 */
-const activeCell = () => region().querySelector<HTMLElement>('[data-active="true"]');
+const activeCell = () =>
+  region().querySelector<HTMLElement>('[data-active="true"]');
 /** 서버에 닿은 검수 요청 본문 — 응답 전에 끊긴 것(failNext)도 센다 */
 const inspectionPosts = (server: ReturnsServer) =>
-  server.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/inspection')).map((r) => r.body as InspectionBody);
+  server.requests
+    .filter((r) => r.method === 'POST' && r.path.endsWith('/inspection'))
+    .map((r) => r.body as InspectionBody);
 
 /** 두 줄이 다 왔다 */
 const TWO: FakeReturn = {
@@ -39,8 +67,33 @@ const TWO: FakeReturn = {
   status: 'arrived',
   requestedAt: '2026-10-25T01:00:00.000Z',
   lines: [
-    { id: 'crl-5a', productName: '헤어밴드', items: [{ id: 'cri-5a', skuName: '헤어밴드', expectedQty: 3, arrivedQty: 3, barcodes: ['8805001'], shelfCode: 'B-03-2' }] },
-    { id: 'crl-5b', productName: '빗', items: [{ id: 'cri-5b', skuName: '빗', expectedQty: 2, arrivedQty: 2, barcodes: ['8805002'] }] },
+    {
+      id: 'crl-5a',
+      productName: '헤어밴드',
+      items: [
+        {
+          id: 'cri-5a',
+          skuName: '헤어밴드',
+          expectedQty: 3,
+          arrivedQty: 3,
+          barcodes: ['8805001'],
+          shelfCode: 'B-03-2',
+        },
+      ],
+    },
+    {
+      id: 'crl-5b',
+      productName: '빗',
+      items: [
+        {
+          id: 'cri-5b',
+          skuName: '빗',
+          expectedQty: 2,
+          arrivedQty: 2,
+          barcodes: ['8805002'],
+        },
+      ],
+    },
   ],
 };
 
@@ -53,8 +106,31 @@ const MISSING_CLOSED: FakeReturn = {
   missingClosed: true,
   requestedAt: '2026-10-25T02:00:00.000Z',
   lines: [
-    { id: 'crl-4a', productName: '컬러크림 8N', items: [{ id: 'cri-4a', skuName: '컬러크림 8N', expectedQty: 2, arrivedQty: 1, barcodes: ['8804001'] }] },
-    { id: 'crl-4b', productName: '샴푸 퍼퓸', items: [{ id: 'cri-4b', skuName: '샴푸 퍼퓸', expectedQty: 1, barcodes: ['8804002'] }] },
+    {
+      id: 'crl-4a',
+      productName: '컬러크림 8N',
+      items: [
+        {
+          id: 'cri-4a',
+          skuName: '컬러크림 8N',
+          expectedQty: 2,
+          arrivedQty: 1,
+          barcodes: ['8804001'],
+        },
+      ],
+    },
+    {
+      id: 'crl-4b',
+      productName: '샴푸 퍼퓸',
+      items: [
+        {
+          id: 'cri-4b',
+          skuName: '샴푸 퍼퓸',
+          expectedQty: 1,
+          barcodes: ['8804002'],
+        },
+      ],
+    },
   ],
 };
 
@@ -104,7 +180,9 @@ describe('검수 — 화면', () => {
     setupReturns({ returns: [TWO] });
     await openByScan('8805001');
     expect(screen.getByRole('heading', { name: 'O-1005' })).toBeInTheDocument();
-    const headers = within(region()).getAllByRole('columnheader').map((h) => h.textContent);
+    const headers = within(region())
+      .getAllByRole('columnheader')
+      .map((h) => h.textContent);
     expect(headers).toEqual(['상품', '도착', '양품', '불량', '보류']);
     expect(cell('cri-5a', 'arrived')).toBe('3');
     expect(cell('cri-5a', 'accepted')).toBe('3');
@@ -117,7 +195,9 @@ describe('검수 — 화면', () => {
     expect(itemRow('cri-5a')).toHaveAttribute('aria-selected', 'true');
     expect(activeCell()).toBe(cellEl('cri-5a', 'rejected'));
     expect(within(region()).queryByRole('textbox')).toBeNull();
-    expect(bar().getByRole('button', { name: /Esc\s*목록/ })).toBeInTheDocument();
+    expect(
+      bar().getByRole('button', { name: /Esc\s*목록/ })
+    ).toBeInTheDocument();
   });
 });
 
@@ -172,7 +252,9 @@ describe('검수 — 상품 스캔', () => {
     setupReturns({ returns: [TWO] });
     await openByScan('8805001');
     scan('8805002');
-    await waitFor(() => expect(itemRow('cri-5b')).toHaveAttribute('aria-selected', 'true'));
+    await waitFor(() =>
+      expect(itemRow('cri-5b')).toHaveAttribute('aria-selected', 'true')
+    );
     expect(itemRow('cri-5a')).toHaveAttribute('aria-selected', 'false');
     await typeHuman(['1']);
     expect(cell('cri-5b', 'rejected')).toBe('1');
@@ -261,7 +343,9 @@ describe('검수 — Esc', () => {
 
 describe('검수 확정 F10 — 두 번', () => {
   it('보류 0 — 첫 누름 «한 번 더 누르면 환불을 요청해요», 두 번째에 모든 항목을 보내고 완료음 + 목록', async () => {
-    const { server, beeps, queryClient } = setupReturns({ returns: [TWO, READY] });
+    const { server, beeps, queryClient } = setupReturns({
+      returns: [TWO, READY],
+    });
     queryClient.setQueryData([RETURN_GOODS_KEY, 'w-1'], { items: [] });
     await openByScan('8805001');
     await typeHuman(['1']);
@@ -282,16 +366,24 @@ describe('검수 확정 F10 — 두 번', () => {
     });
     expect(server.view(TWO.id).status).toBe('inspected');
     expect(
-      screen.getByText(`${TWO.orderNo} 검수를 확정했어요. 양품 4개는 F4 적치에서 선반에 넣어 주세요.`)
+      screen.getByText(
+        `${TWO.orderNo} 검수를 확정했어요. 양품 4개는 F4 적치에서 선반에 넣어 주세요.`
+      )
     ).toBeInTheDocument();
-    expect(queryClient.getQueryState([RETURN_GOODS_KEY, 'w-1'])?.isInvalidated).toBe(true);
+    expect(
+      queryClient.getQueryState([RETURN_GOODS_KEY, 'w-1'])?.isInvalidated
+    ).toBe(true);
   });
 
   it('교환이면 «한 번 더 누르면 교환품 출고를 지시해요» — 환불이라고 하지 않는다', async () => {
-    const { server } = setupReturns({ returns: [{ ...TWO, kind: 'exchange' }] });
+    const { server } = setupReturns({
+      returns: [{ ...TWO, kind: 'exchange' }],
+    });
     await openByScan('8805001');
     press('F10');
-    expect(await screen.findByText('한 번 더 누르면 교환품 출고를 지시해요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('한 번 더 누르면 교환품 출고를 지시해요')
+    ).toBeInTheDocument();
     expect(screen.queryByText(REFUND_PROMPT)).toBeNull();
     press('F10');
     await waitFor(() => expect(server.inspectionCalls).toHaveLength(1));
@@ -299,11 +391,21 @@ describe('검수 확정 F10 — 두 번', () => {
   });
 
   it('교환품을 이미 보낸 교환이면 확정만 한다고 알린다', async () => {
-    setupReturns({ returns: [{ ...TWO, kind: 'exchange', exchangeReleasedAt: '2026-10-26T00:00:00.000Z' }] });
+    setupReturns({
+      returns: [
+        {
+          ...TWO,
+          kind: 'exchange',
+          exchangeReleasedAt: '2026-10-26T00:00:00.000Z',
+        },
+      ],
+    });
     await openByScan('8805001');
     press('F10');
     expect(
-      await screen.findByText('한 번 더 누르면 검수를 확정해요 — 교환품은 이미 출고 지시됐어요')
+      await screen.findByText(
+        '한 번 더 누르면 검수를 확정해요 — 교환품은 이미 출고 지시됐어요'
+      )
     ).toBeInTheDocument();
   });
 
@@ -316,15 +418,29 @@ describe('검수 확정 F10 — 두 번', () => {
     expect(screen.queryByText(REFUND_PROMPT)).toBeNull();
     press('F10');
     await waitFor(() => expect(server.inspectionCalls).toHaveLength(1));
-    expect(server.inspectionCalls[0].body.items[1]).toEqual({ customerReturnItemId: 'cri-5b', accepted: 1, rejected: 0, held: 1 });
-    await waitFor(() => expect(screen.queryByRole('region', { name: '검수' })).toBeNull());
+    expect(server.inspectionCalls[0].body.items[1]).toEqual({
+      customerReturnItemId: 'cri-5b',
+      accepted: 1,
+      rejected: 0,
+      held: 1,
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: '검수' })).toBeNull()
+    );
     expect(server.view(TWO.id).status).toBe('held');
   });
 
   it('사이에 칸을 바꾸면(숫자·Backspace·↑↓·←→) 첫 누름이 풀린다 — 다시 첫 누름부터', async () => {
     const { server } = setupReturns({ returns: [TWO] });
     await openByScan('8805001');
-    for (const key of ['1', 'Backspace', 'ArrowDown', 'ArrowRight', 'ArrowLeft', 'ArrowUp']) {
+    for (const key of [
+      '1',
+      'Backspace',
+      'ArrowDown',
+      'ArrowRight',
+      'ArrowLeft',
+      'ArrowUp',
+    ]) {
       press('F10');
       expect(await screen.findByText(REFUND_PROMPT)).toBeInTheDocument();
       await typeHuman([key]);
@@ -342,7 +458,11 @@ describe('검수 확정 F10 — 두 번', () => {
     await openByScan('8805001');
     press('F10');
     expect(await screen.findByText(REFUND_PROMPT)).toBeInTheDocument();
-    await waitFor(() => expect(bar().getByRole('button', { name: /Esc\s*취소/ })).toBeInTheDocument());
+    await waitFor(() =>
+      expect(
+        bar().getByRole('button', { name: /Esc\s*취소/ })
+      ).toBeInTheDocument()
+    );
     press('Escape');
     await waitFor(() => expect(screen.queryByText(REFUND_PROMPT)).toBeNull());
     expect(region()).toBeInTheDocument();
@@ -363,7 +483,9 @@ describe('검수 확정 F10 — 두 번', () => {
     });
     await act(async () => {});
     release();
-    await waitFor(() => expect(screen.queryByRole('region', { name: '검수' })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: '검수' })).toBeNull()
+    );
     expect(inspectionPosts(server)).toHaveLength(1);
   });
 
@@ -379,7 +501,9 @@ describe('검수 확정 F10 — 두 번', () => {
     expect(flash()).toBe('error');
     expect(cell('cri-5a', 'rejected')).toBe('0');
     release();
-    await waitFor(() => expect(screen.queryByRole('region', { name: '검수' })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: '검수' })).toBeNull()
+    );
   });
 });
 
@@ -408,9 +532,15 @@ describe('결과를 모르는 검수', () => {
     expect(itemRow('cri-5a')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('alert')).toHaveTextContent(UNCERTAIN);
 
-    await waitFor(() => expect(bar().getByRole('button', { name: /F10\s*다시 보내기/ })).toBeInTheDocument());
+    await waitFor(() =>
+      expect(
+        bar().getByRole('button', { name: /F10\s*다시 보내기/ })
+      ).toBeInTheDocument()
+    );
     press('F10');
-    await waitFor(() => expect(screen.queryByRole('region', { name: '검수' })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: '검수' })).toBeNull()
+    );
     expect(flash()).toBe('complete');
     const posts = inspectionPosts(server);
     expect(posts).toHaveLength(2);
@@ -426,9 +556,13 @@ describe('결과를 모르는 검수', () => {
     press('F10');
     expect(await screen.findByRole('alert')).toHaveTextContent(UNCERTAIN);
     press('F10');
-    await waitFor(() => expect(screen.queryByRole('region', { name: '검수' })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: '검수' })).toBeNull()
+    );
     expect(server.inspectionCalls).toHaveLength(2);
-    expect(server.inspectionCalls[1].body).toEqual(server.inspectionCalls[0].body);
+    expect(server.inspectionCalls[1].body).toEqual(
+      server.inspectionCalls[0].body
+    );
     expect(server.inspections).toHaveLength(1);
   });
 
@@ -440,7 +574,9 @@ describe('결과를 모르는 검수', () => {
     press('F10');
     expect(await screen.findByRole('alert')).toHaveTextContent(UNCERTAIN);
     press('F10');
-    await waitFor(() => expect(screen.queryByRole('region', { name: '검수' })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: '검수' })).toBeNull()
+    );
     const posts = inspectionPosts(server);
     expect(posts).toHaveLength(2);
     expect(posts[1]).toEqual(posts[0]);
@@ -454,10 +590,16 @@ describe('서버 거절 — 상세를 다시 읽는다(N10)', () => {
     server.setStatus(TWO.id, 'cancelled');
     press('F10');
     press('F10');
-    expect(await screen.findByRole('alert')).toHaveTextContent('취소된 반품이에요');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '취소된 반품이에요'
+    );
     await waitFor(() => expect(orderNos()).toEqual(['O-1003']));
-    const after = server.requests.slice(server.requests.findIndex((r) => r.method === 'POST'));
-    expect(after.some((r) => r.path === '/admin/customer-return-receiving/cr-5')).toBe(true);
+    const after = server.requests.slice(
+      server.requests.findIndex((r) => r.method === 'POST')
+    );
+    expect(
+      after.some((r) => r.path === '/admin/customer-return-receiving/cr-5')
+    ).toBe(true);
   });
 
   it('다른 스테이션이 다른 결과로 먼저 검수했으면(409) «끝난 반품이에요» 뒤 목록', async () => {
@@ -466,7 +608,9 @@ describe('서버 거절 — 상세를 다시 읽는다(N10)', () => {
     server.setStatus(TWO.id, 'held');
     press('F10');
     press('F10');
-    expect(await screen.findByRole('alert')).toHaveTextContent('끝난 반품이에요');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '끝난 반품이에요'
+    );
     await waitFor(() => expect(orderNos()).toEqual(['O-1003']));
     expect(server.inspections).toHaveLength(0);
   });
@@ -516,7 +660,9 @@ describe('미도착으로 닫힌 반품', () => {
         { customerReturnItemId: 'cri-4b', accepted: 0, rejected: 0, held: 0 },
       ],
     });
-    await waitFor(() => expect(screen.queryByRole('region', { name: '검수' })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: '검수' })).toBeNull()
+    );
     expect(server.view(MISSING_CLOSED.id).status).toBe('inspected');
   });
 });

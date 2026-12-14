@@ -13,7 +13,8 @@ import {
   type StartBlocker,
 } from './batchStart';
 
-const EMPTY_AFTER_REMOVE = '막힌 상자를 모두 뺐어요. 배치에 남은 상자가 없어요 — 뺀 상자는 관리자 화면 출고 준비로 돌아가요.';
+const EMPTY_AFTER_REMOVE =
+  '막힌 상자를 모두 뺐어요. 배치에 남은 상자가 없어요 — 뺀 상자는 관리자 화면 출고 준비로 돌아가요.';
 
 /**
  * 배치 카드의 「작업 시작」(스펙 E6). 이 버튼만 배치를 시작한다 — 시작되면 재고 통제와 배정이 확정되고,
@@ -41,14 +42,24 @@ export function StartBatchButton({
   const refresh = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ['outbound-batches'] }),
-      queryClient.invalidateQueries({ queryKey: ['batch-work-items', batchId] }),
-      queryClient.invalidateQueries({ queryKey: ['waybill-label-states', batchId] }),
+      queryClient.invalidateQueries({
+        queryKey: ['batch-work-items', batchId],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ['waybill-label-states', batchId],
+      }),
     ]);
 
   const showFailure = (error: unknown) => {
     const found = startBlockersOf(error);
     setBlockers(found);
-    setNotice(found ? null : isEmptyBatchError(error) ? EMPTY_AFTER_REMOVE : errorMessage(error, 'outbound'));
+    setNotice(
+      found
+        ? null
+        : isEmptyBatchError(error)
+          ? EMPTY_AFTER_REMOVE
+          : errorMessage(error, 'outbound')
+    );
   };
 
   const start = useMutation({
@@ -69,7 +80,11 @@ export function StartBatchButton({
 
   const removeAndStart = useMutation({
     mutationFn: (current: readonly StartBlocker[]) =>
-      excludeBlockedAndStart({ api, newKey: () => crypto.randomUUID() }, batchId, current),
+      excludeBlockedAndStart(
+        { api, newKey: () => crypto.randomUUID() },
+        batchId,
+        current
+      ),
     onSuccess: async ({ removedIds, skipped: notRemoved, start: attempt }) => {
       await refresh();
       const total = mergeLog(removedSoFar, removedIds, notRemoved);
@@ -94,7 +109,9 @@ export function StartBatchButton({
 
   const busy = start.isPending || removeAndStart.isPending;
   const groups = blockers ? groupStartBlockers(blockers) : null;
-  const boxCount = blockers ? new Set(blockers.map((b) => b.shipmentId)).size : 0;
+  const boxCount = blockers
+    ? new Set(blockers.map((b) => b.shipmentId)).size
+    : 0;
 
   return (
     <div className="space-y-2">
@@ -103,8 +120,13 @@ export function StartBatchButton({
       </Button>
       {notice !== null && <p role="alert">{notice}</p>}
       {groups !== null && blockers !== null && (
-        <section role="alert" className="space-y-2 rounded border border-red-300 px-3 py-2">
-          <p className="font-medium">시작하지 못했어요 — 아래 상자를 먼저 처리해 주세요</p>
+        <section
+          role="alert"
+          className="space-y-2 rounded border border-red-300 px-3 py-2"
+        >
+          <p className="font-medium">
+            시작하지 못했어요 — 아래 상자를 먼저 처리해 주세요
+          </p>
           {groups.map((group) => (
             <div key={group.reason}>
               <p className="text-sm font-medium">{group.title}</p>
@@ -117,7 +139,10 @@ export function StartBatchButton({
             </div>
           ))}
           {removedSoFar.removed.size > 0 && (
-            <p className="text-sm">이미 뺀 상자 {removedSoFar.removed.size}개는 관리자 화면 출고 준비로 돌아갔어요.</p>
+            <p className="text-sm">
+              이미 뺀 상자 {removedSoFar.removed.size}개는 관리자 화면 출고
+              준비로 돌아갔어요.
+            </p>
           )}
           {skipped.length > 0 && (
             <ul className="text-sm text-red-700">
@@ -128,10 +153,17 @@ export function StartBatchButton({
               ))}
             </ul>
           )}
-          <Button className="bg-red-600 hover:bg-red-700" onClick={() => removeAndStart.mutate(blockers)} disabled={busy}>
+          <Button
+            className="bg-red-600 hover:bg-red-700"
+            onClick={() => removeAndStart.mutate(blockers)}
+            disabled={busy}
+          >
             막힌 상자 {boxCount}개 빼고 나머지로 시작
           </Button>
-          <p className="text-sm text-neutral-500">뺀 상자는 관리자 화면 출고 준비로 돌아가요. 처리한 뒤 다시 출고 준비하면 돼요.</p>
+          <p className="text-sm text-neutral-500">
+            뺀 상자는 관리자 화면 출고 준비로 돌아가요. 처리한 뒤 다시 출고
+            준비하면 돼요.
+          </p>
         </section>
       )}
     </div>
@@ -152,9 +184,16 @@ interface RemovalLog {
 
 const EMPTY_LOG: RemovalLog = { removed: new Set(), uncertain: new Set() };
 
-function mergeLog(log: RemovalLog, removedIds: readonly string[], skipped: readonly SkippedBlocker[]): RemovalLog {
+function mergeLog(
+  log: RemovalLog,
+  removedIds: readonly string[],
+  skipped: readonly SkippedBlocker[]
+): RemovalLog {
   const removed = new Set([...log.removed, ...removedIds]);
-  const uncertain = new Set([...log.uncertain, ...skipped.filter((item) => item.uncertain).map((item) => item.shipmentId)]);
+  const uncertain = new Set([
+    ...log.uncertain,
+    ...skipped.filter((item) => item.uncertain).map((item) => item.shipmentId),
+  ]);
   for (const id of removed) uncertain.delete(id);
   return { removed, uncertain };
 }
@@ -167,7 +206,10 @@ function outcomeOf(log: RemovalLog): RemovedOnStart {
 export function RemovedOnStartNotice({ outcome }: { outcome: RemovedOnStart }) {
   if (outcome.removed <= 0 && outcome.uncertain <= 0) return null;
   return (
-    <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+    <p
+      role="status"
+      className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900"
+    >
       {outcome.removed > 0 &&
         `막힌 상자 ${outcome.removed}개를 빼고 시작했어요. 뺀 상자는 관리자 화면 출고 준비로 돌아가요.`}
       {outcome.removed > 0 && outcome.uncertain > 0 && ' '}

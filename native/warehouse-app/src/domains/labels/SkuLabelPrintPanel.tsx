@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { useApiClient } from '../../core/data/ApiClientProvider';
-import { localStoragePrefs, type DevicePrefs } from '../../core/data/devicePrefs';
+import {
+  localStoragePrefs,
+  type DevicePrefs,
+} from '../../core/data/devicePrefs';
 import { errorMessage } from '../../core/data/errorMessage';
 import { Button } from '../../core/design/Button';
 import {
@@ -18,7 +21,11 @@ import {
   labelSkipReasonText,
 } from '@packages/domain-types/inventory-label';
 import { fetchSkuLabels, type LabelBatch, type SkuLabelSize } from './labelApi';
-import { SKU_LABEL_SIZE_KEY, usePrintLabels, type PrintResult } from './usePrintLabels';
+import {
+  SKU_LABEL_SIZE_KEY,
+  usePrintLabels,
+  type PrintResult,
+} from './usePrintLabels';
 
 const SIZES: { value: SkuLabelSize; text: string }[] = [
   { value: '30x10', text: '1×3' },
@@ -34,7 +41,9 @@ function skipText(skipped: LabelBatch['skipped'], size: SkuLabelSize): string {
   return skipped.map((s) => labelSkipReasonText(s.reason, context)).join(' · ');
 }
 
-type Outcome = { kind: 'result'; result: PrintResult; size: SkuLabelSize } | { kind: 'error'; text: string };
+type Outcome =
+  | { kind: 'result'; result: PrintResult; size: SkuLabelSize }
+  | { kind: 'error'; text: string };
 
 /** SKU 상세의 «라벨 출력» — 크기·장수를 골라 core 가 만든 ZPL 을 라벨 프린터로 보낸다(#1281). */
 export function SkuLabelPrintPanel({
@@ -68,7 +77,7 @@ export function SkuLabelPrintPanel({
     if (!validCopies) return;
     try {
       const result = await run(() =>
-        fetchSkuLabels(api, { size, items: [{ skuId, copies: count }] }),
+        fetchSkuLabels(api, { size, items: [{ skuId, copies: count }] })
       );
       if (result.kind === 'ignored') return;
       setOutcome({ kind: 'result', result, size });
@@ -88,7 +97,11 @@ export function SkuLabelPrintPanel({
           <span className="text-gray-500">등록된 바코드가 없어요</span>
         )}
       </p>
-      <div className="flex items-center gap-2" role="group" aria-label="라벨 크기">
+      <div
+        className="flex items-center gap-2"
+        role="group"
+        aria-label="라벨 크기"
+      >
         {SIZES.map((s) => (
           <button
             key={s.value}
@@ -96,7 +109,9 @@ export function SkuLabelPrintPanel({
             aria-pressed={size === s.value}
             onClick={() => pick(s.value)}
             className={`rounded border px-3 py-1.5 text-sm ${
-              size === s.value ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-300 bg-white text-gray-700'
+              size === s.value
+                ? 'border-gray-900 bg-gray-900 text-white'
+                : 'border-gray-300 bg-white text-gray-700'
             }`}
           >
             {s.text}
@@ -115,7 +130,12 @@ export function SkuLabelPrintPanel({
           />
         </label>
       </div>
-      <Button type="button" className="w-full py-2.5" disabled={busy || !validCopies} onClick={submit}>
+      <Button
+        type="button"
+        className="w-full py-2.5"
+        disabled={busy || !validCopies}
+        onClick={submit}
+      >
         라벨 출력
       </Button>
       {outcome ? <OutcomeText outcome={outcome} /> : null}
@@ -150,7 +170,9 @@ function OutcomeText({ outcome }: { outcome: Outcome }) {
     case 'nothing':
       return (
         <p role="alert" className="text-sm text-red-600">
-          {r.skipped.length ? skipText(r.skipped, outcome.size) : '찍을 라벨이 없어요'}
+          {r.skipped.length
+            ? skipText(r.skipped, outcome.size)
+            : '찍을 라벨이 없어요'}
         </p>
       );
     case 'sent':
@@ -158,7 +180,11 @@ function OutcomeText({ outcome }: { outcome: Outcome }) {
         <div role="status" className="text-sm text-gray-700">
           <p>{`라벨 ${r.labels}장을 프린터로 보냈어요`}</p>
           <p>{`${SENT_NOT_PRINTED_NOTE}. 프린터에서 나왔는지 확인해 주세요.`}</p>
-          {r.skipped.length ? <p className="text-amber-700">{skipText(r.skipped, outcome.size)}</p> : null}
+          {r.skipped.length ? (
+            <p className="text-amber-700">
+              {skipText(r.skipped, outcome.size)}
+            </p>
+          ) : null}
         </div>
       );
   }

@@ -3,7 +3,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '../../core/design/Button';
 import { useApiClient } from '../../core/data/ApiClientProvider';
 import { useUnsavedWork } from '../../core/operations/useUnsavedWork';
-import { localStoragePrefs, type DevicePrefs } from '../../core/data/devicePrefs';
+import {
+  localStoragePrefs,
+  type DevicePrefs,
+} from '../../core/data/devicePrefs';
 import {
   NO_PRINTER_MESSAGE,
   PrinterError,
@@ -14,7 +17,12 @@ import {
   type PrintRaw,
 } from '../../core/hardware/print/labelPrinter';
 import { PrinterFailureDetail } from '../../core/hardware/print/PrinterFailureDetail';
-import { confirmLabelPrinted, fetchWaybillLabel, labelErrorMessage, printOneLabel } from './waybillLabel';
+import {
+  confirmLabelPrinted,
+  fetchWaybillLabel,
+  labelErrorMessage,
+  printOneLabel,
+} from './waybillLabel';
 
 type Status = { kind: 'ok' | 'error'; text: string; detail?: string };
 
@@ -61,7 +69,8 @@ export function ReprintLabelButton({
       const label = await printOneLabel(
         {
           fetchLabel: (id) => fetchWaybillLabel(api, id, target),
-          confirm: (id, fingerprint) => confirmLabelPrinted(api, id, fingerprint),
+          confirm: (id, fingerprint) =>
+            confirmLabelPrinted(api, id, fingerprint),
           print,
           target,
         },
@@ -77,25 +86,41 @@ export function ReprintLabelButton({
       setStatus({
         kind: 'error',
         text: labelErrorMessage(error),
-        detail: error instanceof PrinterError && driverRefusalText(error.detail) === null ? error.detail : undefined,
+        detail:
+          error instanceof PrinterError &&
+          driverRefusalText(error.detail) === null
+            ? error.detail
+            : undefined,
       });
     } finally {
       running.current = false;
       setBusy(false);
       lock?.release();
-      void queryClient.invalidateQueries({ queryKey: ['waybill-label-states'] });
+      void queryClient.invalidateQueries({
+        queryKey: ['waybill-label-states'],
+      });
     }
   };
 
   return (
     <div className="space-y-1">
-      <Button type="button" className={className} disabled={busy || disabled} onClick={() => void run()}>
+      <Button
+        type="button"
+        className={className}
+        disabled={busy || disabled}
+        onClick={() => void run()}
+      >
         {label}
       </Button>
       {status && (
-        <p role={status.kind === 'error' ? 'alert' : 'status'} className="text-sm">
+        <p
+          role={status.kind === 'error' ? 'alert' : 'status'}
+          className="text-sm"
+        >
           {status.text}
-          {status.detail !== undefined && <PrinterFailureDetail detail={status.detail} />}
+          {status.detail !== undefined && (
+            <PrinterFailureDetail detail={status.detail} />
+          )}
         </p>
       )}
     </div>

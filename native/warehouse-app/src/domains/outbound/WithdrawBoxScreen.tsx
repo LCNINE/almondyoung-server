@@ -7,7 +7,10 @@ import { Button } from '../../core/design/Button';
 import { ScreenHeader } from '../../core/design/ScreenHeader';
 import { BarcodeInput } from '../../core/hardware/scan/BarcodeInput';
 import { useScanner } from '../../core/hardware/scan/useScanner';
-import { SCAN_STORAGE_MESSAGE, useWorkScanQueue } from '../../core/hardware/scan/useWorkScanQueue';
+import {
+  SCAN_STORAGE_MESSAGE,
+  useWorkScanQueue,
+} from '../../core/hardware/scan/useWorkScanQueue';
 import { WorkArea } from '../../core/operations/WorkBoundary';
 import { useBoxChecks } from '../../core/operations/workArea';
 import { BoxCheckingExit } from './BoxCheckingExit';
@@ -15,7 +18,8 @@ import { isReturnBinCode } from '../returns/returnBin';
 import type { ShipmentByWaybill, WithdrawalRemoval } from './types';
 import { removeToReturnBin, withdrawalRows } from './withdraw';
 
-const ALREADY_EXITED_NOTICE = '이미 다 뺀 상자예요 — 이 상품은 바구니에 넣지 마세요.';
+const ALREADY_EXITED_NOTICE =
+  '이미 다 뺀 상자예요 — 이 상품은 바구니에 넣지 마세요.';
 
 function WithdrawBoxContent({
   shipmentId,
@@ -25,7 +29,9 @@ function WithdrawBoxContent({
   shipment: ShipmentByWaybill | null;
 }) {
   const api = useApiClient();
-  const [removals, setRemovals] = useState<WithdrawalRemoval[]>(shipment?.removals ?? []);
+  const [removals, setRemovals] = useState<WithdrawalRemoval[]>(
+    shipment?.removals ?? []
+  );
   const [done, setDone] = useState(false);
   const [exitTo, setExitTo] = useState<ShipmentByWaybill['exitTo']>(null);
   const doneRef = useRef(false);
@@ -38,7 +44,11 @@ function WithdrawBoxContent({
         return;
       }
       try {
-        const result = await removeToReturnBin(api, { shipmentId, ...input, idempotencyKey: id });
+        const result = await removeToReturnBin(api, {
+          shipmentId,
+          ...input,
+          idempotencyKey: id,
+        });
         setNotice(null);
         setRemovals(result.removals);
         if (result.exited) {
@@ -48,11 +58,12 @@ function WithdrawBoxContent({
         }
       } catch (error) {
         setNotice(errorMessage(error, 'outbound'));
-        if (!(error instanceof ApiError && error.outcome === 'rejected')) throw error;
+        if (!(error instanceof ApiError && error.outcome === 'rejected'))
+          throw error;
       }
     },
     `withdraw:${shipmentId}`,
-    () => checkingRef.current,
+    () => checkingRef.current
   );
   const checkingRef = useRef(false);
   checkingRef.current = useBoxChecks(shipmentId).length > 0;
@@ -84,12 +95,17 @@ function WithdrawBoxContent({
         <p role="alert">{SCAN_STORAGE_MESSAGE}</p>
       ) : queue.error() ? (
         <p role="alert">
-          앞의 스캔이 처리됐는지 확인하지 못했어요. 같은 상품을 다시 찍지 말고 처리 내역 확인을 눌러 주세요.
+          앞의 스캔이 처리됐는지 확인하지 못했어요. 같은 상품을 다시 찍지 말고
+          처리 내역 확인을 눌러 주세요.
         </p>
       ) : notice !== null ? (
         <p role="alert">{notice}</p>
       ) : null}
-      {queue.error() ? <Button onClick={() => void queue.retryHead().catch(() => {})}>처리 내역 확인</Button> : null}
+      {queue.error() ? (
+        <Button onClick={() => void queue.retryHead().catch(() => {})}>
+          처리 내역 확인
+        </Button>
+      ) : null}
     </>
   );
 
@@ -112,28 +128,42 @@ function WithdrawBoxContent({
         <p className="font-medium">
           {shipment.carrier} {shipment.trackingNo}
         </p>
-        <p className="text-sm text-neutral-500">배치에서 빠지는 상자예요. 뺄 상품을 스캔해 되돌림 바구니에 넣어 주세요.</p>
+        <p className="text-sm text-neutral-500">
+          배치에서 빠지는 상자예요. 뺄 상품을 스캔해 되돌림 바구니에 넣어
+          주세요.
+        </p>
       </section>
       {done ? (
         <div className="space-y-1">
           <p role="status">다 뺐어요. 이 상자의 송장은 버려 주세요.</p>
-          <p className="text-sm text-neutral-500">꺼낸 상품은 되돌림 적치에서 원래 자리에 넣어 주세요.</p>
+          <p className="text-sm text-neutral-500">
+            꺼낸 상품은 되돌림 적치에서 원래 자리에 넣어 주세요.
+          </p>
           {exitTo === 'canceled' ? (
             <p className="text-sm text-neutral-500">
-              이 상자는 취소되어 다시 보내지 않아요. 주문 전체 취소·환불과 다른 상자의 출고 상태는
-              관리자에서 따로 확인해 주세요.
+              이 상자는 취소되어 다시 보내지 않아요. 주문 전체 취소·환불과 다른
+              상자의 출고 상태는 관리자에서 따로 확인해 주세요.
             </p>
           ) : exitTo === 'draft' ? (
-            <p className="text-sm text-neutral-500">이 상자의 주문은 관리자가 «출고 준비»에서 다시 준비해요.</p>
+            <p className="text-sm text-neutral-500">
+              이 상자의 주문은 관리자가 «출고 준비»에서 다시 준비해요.
+            </p>
           ) : null}
         </div>
       ) : (
         <ul className="space-y-1">
           {rows.map((row) => (
-            <li key={row.key} className="flex items-center justify-between rounded border px-3 py-2">
+            <li
+              key={row.key}
+              className="flex items-center justify-between rounded border px-3 py-2"
+            >
               <span>
                 {row.label}
-                {row.onCart && <span className="block text-xs text-neutral-500">카트에 실린 몫 — 분류대에서 빼요</span>}
+                {row.onCart && (
+                  <span className="block text-xs text-neutral-500">
+                    카트에 실린 몫 — 분류대에서 빼요
+                  </span>
+                )}
               </span>
               <span className="text-lg font-semibold">{row.qty}개</span>
             </li>
@@ -141,17 +171,24 @@ function WithdrawBoxContent({
         </ul>
       )}
       {cartOnly && !done && (
-        <p role="status">상자에서 뺄 상품은 다 뺐어요. 남은 건 카트에 실린 몫이라 분류대에서 빠져요.</p>
+        <p role="status">
+          상자에서 뺄 상품은 다 뺐어요. 남은 건 카트에 실린 몫이라 분류대에서
+          빠져요.
+        </p>
       )}
       {queueStatus}
-      {!done && !cartOnly && <BarcodeInput label="상품 바코드" onSubmit={accept} />}
+      {!done && !cartOnly && (
+        <BarcodeInput label="상품 바코드" onSubmit={accept} />
+      )}
       {done ? (
         <div className="flex gap-2">
           <Link to="/returns/putaway">
             <Button>되돌림 적치</Button>
           </Link>
           <Link to="/outbound">
-            <Button className="border border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100">출고작업으로</Button>
+            <Button className="border border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100">
+              출고작업으로
+            </Button>
           </Link>
         </div>
       ) : null}
@@ -159,10 +196,16 @@ function WithdrawBoxContent({
   );
 }
 
-export function WithdrawBoxScreen(props: Parameters<typeof WithdrawBoxContent>[0]) {
+export function WithdrawBoxScreen(
+  props: Parameters<typeof WithdrawBoxContent>[0]
+) {
   return (
     <>
-      <BoxCheckingExit shipmentId={props.shipmentId} trackingNo={props.shipment?.trackingNo} lines={props.shipment?.lines} />
+      <BoxCheckingExit
+        shipmentId={props.shipmentId}
+        trackingNo={props.shipment?.trackingNo}
+        lines={props.shipment?.lines}
+      />
       <WorkArea kind="outbound" shipmentId={props.shipmentId}>
         <WithdrawBoxContent {...props} />
       </WorkArea>

@@ -3,7 +3,13 @@ import { useContext } from 'react';
 import { Button } from './Button';
 import { ShellChromeContext } from './shellChrome';
 
-export function PlaceholderScreen({ title, note }: { title: string; note?: string }) {
+export function PlaceholderScreen({
+  title,
+  note,
+}: {
+  title: string;
+  note?: string;
+}) {
   const { hidesHomeBack } = useContext(ShellChromeContext);
   return (
     <div className="space-y-4">

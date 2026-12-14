@@ -1,8 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import { useEffect } from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
-import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router';
-import { ScanProvider, useScanBus } from '../../core/hardware/scan/ScanProvider';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router';
+import {
+  ScanProvider,
+  useScanBus,
+} from '../../core/hardware/scan/ScanProvider';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SessionProvider } from '../../app/session-context';
@@ -11,7 +20,10 @@ import { ApiClientProvider } from '../../core/data/ApiClientProvider';
 import { createMemoryPrefs } from '../../core/data/devicePrefs';
 import type { ApiClient } from '../../core/data/httpClient';
 import type { Session } from '../../core/auth/session';
-import { BARCODE_LABEL_PRINTER_KEY, PrinterError } from '../../core/hardware/print/labelPrinter';
+import {
+  BARCODE_LABEL_PRINTER_KEY,
+  PrinterError,
+} from '../../core/hardware/print/labelPrinter';
 import { LocationLabelScreen } from './LocationLabelScreen';
 import type { LabelBatch } from './labelApi';
 
@@ -30,8 +42,20 @@ const RACKS = [
 ];
 const FOUND = {
   items: [
-    { id: 'l-1', code: 'M-07-01', displayName: '', isActive: true, isSystem: false },
-    { id: 'l-2', code: 'M-07-꼭대기', displayName: '', isActive: true, isSystem: false },
+    {
+      id: 'l-1',
+      code: 'M-07-01',
+      displayName: '',
+      isActive: true,
+      isSystem: false,
+    },
+    {
+      id: 'l-2',
+      code: 'M-07-꼭대기',
+      displayName: '',
+      isActive: true,
+      isSystem: false,
+    },
   ],
   total: 2,
 };
@@ -45,7 +69,12 @@ const RACK_CELLS = {
 };
 let rackTotal = 3;
 let rackGate: Promise<void> | null = null;
-const OK: LabelBatch = { format: 'zpl', data: '^XA^XZ', labels: 4, skipped: [] };
+const OK: LabelBatch = {
+  format: 'zpl',
+  data: '^XA^XZ',
+  labels: 4,
+  skipped: [],
+};
 
 let lastSearchPath = '';
 const rackQueryPaths: string[] = [];
@@ -54,7 +83,10 @@ let busEmit: (code: string) => void = () => {};
 function BusProbe() {
   const bus = useScanBus();
   busEmit = (code) => bus.emit({ code, source: 'hid', at: 1 });
-  useEffect(() => bus.setCommandHandler((code) => commandCodes.push(code)), [bus]);
+  useEffect(
+    () => bus.setCommandHandler((code) => commandCodes.push(code)),
+    [bus]
+  );
   return null;
 }
 
@@ -95,7 +127,11 @@ function setup(batch: LabelBatch = OK, printImpl?: () => Promise<void>) {
     history: createMemoryHistory({ initialEntries: ['/'] }),
   });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
       <SessionProvider session={session}>
         <ApiClientProvider client={client}>
           <WarehouseProvider prefs={prefs}>
@@ -106,29 +142,43 @@ function setup(batch: LabelBatch = OK, printImpl?: () => Promise<void>) {
           </WarehouseProvider>
         </ApiClientProvider>
       </SessionProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
   return { labelCalls, print };
 }
 
 async function pickRack() {
   await screen.findByRole('option', { name: 'A-07' });
-  await userEvent.selectOptions(await screen.findByLabelText('출력할 랙'), 'r-1');
+  await userEvent.selectOptions(
+    await screen.findByLabelText('출력할 랙'),
+    'r-1'
+  );
 }
 
 async function find(term: string) {
   await userEvent.click(await screen.findByRole('button', { name: '칸 선택' }));
-  await userEvent.type(await screen.findByLabelText('로케이션 코드'), `${term}{Enter}`);
+  await userEvent.type(
+    await screen.findByLabelText('로케이션 코드'),
+    `${term}{Enter}`
+  );
 }
 
 describe('LocationLabelScreen', () => {
   it('랙 전체와 칸 선택을 오가는 세그먼트가 있고 기본은 랙 전체다', async () => {
     setup();
-    expect(await screen.findByRole('button', { name: '랙 전체' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: '칸 선택' })).toHaveAttribute('aria-pressed', 'false');
+    expect(
+      await screen.findByRole('button', { name: '랙 전체' })
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '칸 선택' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
     expect(screen.getByRole('button', { name: '랙 전체 출력' })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: '칸 선택' }));
-    expect(screen.getByRole('button', { name: '칸 선택' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '칸 선택' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
     expect(screen.getByRole('button', { name: '고른 칸 출력' })).toBeDisabled();
     expect(screen.getByLabelText('로케이션 코드')).toBeInTheDocument();
   });
@@ -138,9 +188,13 @@ describe('LocationLabelScreen', () => {
     const { labelCalls } = setup();
     await pickRack();
     await screen.findAllByText('A-07-03');
-    const previewRegion = within(screen.getByRole('region', { name: '출력 미리보기' }));
+    const previewRegion = within(
+      screen.getByRole('region', { name: '출력 미리보기' })
+    );
     expect(previewRegion.getByText('A-07-03')).toBeInTheDocument();
-    expect(previewRegion.getByRole('img', { name: 'A-07-03 바코드' })).toHaveAttribute('width', '100%');
+    expect(
+      previewRegion.getByRole('img', { name: 'A-07-03 바코드' })
+    ).toHaveAttribute('width', '100%');
     expect(screen.getAllByText('1장')).toHaveLength(3);
     expect(screen.getByText('총 3장')).toBeInTheDocument();
     expect(rackQueryPaths).toHaveLength(1);
@@ -165,7 +219,9 @@ describe('LocationLabelScreen', () => {
     rackTotal = 150;
     setup();
     await pickRack();
-    expect(await screen.findByText('전체 150칸 중 3칸 미리보기')).toBeInTheDocument();
+    expect(
+      await screen.findByText('전체 150칸 중 3칸 미리보기')
+    ).toBeInTheDocument();
     expect(screen.getByText('총 150장')).toBeInTheDocument();
     rackTotal = 3;
   });
@@ -178,23 +234,39 @@ describe('LocationLabelScreen', () => {
   it('칸 선택은 중복 없이 코드순 미리보기와 총 장수를 보인다', async () => {
     setup();
     await find('M-07');
-    await userEvent.click(await screen.findByRole('button', { name: 'M-07-꼭대기 고르기' }));
-    await userEvent.click(screen.getByRole('button', { name: 'M-07-01 고르기' }));
-    await userEvent.click(screen.getByRole('button', { name: 'M-07-01 고르기' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'M-07-꼭대기 고르기' })
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'M-07-01 고르기' })
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'M-07-01 고르기' })
+    );
     expect(screen.getByText('고른 칸 2개')).toBeInTheDocument();
     expect(screen.getByText('총 2장')).toBeInTheDocument();
-    const preview = within(screen.getByRole('region', { name: '출력 미리보기' }));
-    const codes = preview.getAllByRole('listitem').map((li) => li.querySelector('strong')?.textContent);
+    const preview = within(
+      screen.getByRole('region', { name: '출력 미리보기' })
+    );
+    const codes = preview
+      .getAllByRole('listitem')
+      .map((li) => li.querySelector('strong')?.textContent);
     expect(codes).toEqual(['M-07-01', 'M-07-꼭대기']);
   });
 
   it('랙을 골라 출력하면 요청이 { rackId } 다', async () => {
     const { labelCalls, print } = setup();
     await pickRack();
-    await waitFor(() => expect(screen.getByRole('button', { name: '랙 전체 출력' })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '랙 전체 출력' })).toBeEnabled()
+    );
     await userEvent.click(screen.getByRole('button', { name: '랙 전체 출력' }));
-    expect(await screen.findByText('라벨 4장을 프린터로 보냈어요')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('종이가 나왔는지는 앱이 알 수 없어요. 프린터에서 나왔는지 확인해 주세요.');
+    expect(
+      await screen.findByText('라벨 4장을 프린터로 보냈어요')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '종이가 나왔는지는 앱이 알 수 없어요. 프린터에서 나왔는지 확인해 주세요.'
+    );
     expect(labelCalls).toEqual([{ rackId: 'r-1' }]);
     expect(print).toHaveBeenCalledTimes(1);
   });
@@ -206,8 +278,12 @@ describe('LocationLabelScreen', () => {
     });
     const { labelCalls, print } = setup();
     await pickRack();
-    const preview = within(screen.getByRole('region', { name: '출력 미리보기' }));
-    expect(await preview.findByRole('status')).toHaveTextContent('랙의 칸을 불러오고 있어요.');
+    const preview = within(
+      screen.getByRole('region', { name: '출력 미리보기' })
+    );
+    expect(await preview.findByRole('status')).toHaveTextContent(
+      '랙의 칸을 불러오고 있어요.'
+    );
     const button = screen.getByRole('button', { name: '랙 전체 출력' });
     expect(button).toBeDisabled();
     await userEvent.click(button);
@@ -225,7 +301,9 @@ describe('LocationLabelScreen', () => {
 
   it('랙 표시는 열-두 자리 번호다', async () => {
     setup();
-    expect(await screen.findByRole('option', { name: 'A-07' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('option', { name: 'A-07' })
+    ).toBeInTheDocument();
   });
 
   it('찍을 수 없는 칸만 있으면 프린터를 부르지 않고 코드와 사유를 보인다', async () => {
@@ -233,27 +311,41 @@ describe('LocationLabelScreen', () => {
       format: 'zpl',
       data: '',
       labels: 0,
-      skipped: [{ ref: 'l-2', code: 'M-07-꼭대기', reason: 'UNSUPPORTED_CODE' }],
+      skipped: [
+        { ref: 'l-2', code: 'M-07-꼭대기', reason: 'UNSUPPORTED_CODE' },
+      ],
     });
     await pickRack();
     await userEvent.click(screen.getByRole('button', { name: '랙 전체 출력' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('M-07-꼭대기 — 이 값은 아직 바코드로 찍을 수 없어요');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'M-07-꼭대기 — 이 값은 아직 바코드로 찍을 수 없어요'
+    );
     expect(print).not.toHaveBeenCalled();
   });
 
   it('같은 칸을 두 번 담아도 목록에 하나다', async () => {
     setup();
     await find('M-07');
-    await userEvent.click(await screen.findByRole('button', { name: 'M-07-01 고르기' }));
-    await userEvent.click(screen.getByRole('button', { name: 'M-07-01 고르기' }));
-    expect(screen.getAllByRole('button', { name: 'M-07-01 빼기' })).toHaveLength(1);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'M-07-01 고르기' })
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'M-07-01 고르기' })
+    );
+    expect(
+      screen.getAllByRole('button', { name: 'M-07-01 빼기' })
+    ).toHaveLength(1);
   });
 
   it('고른 칸으로 출력하면 요청이 { locationIds } 이고 고른 순서로 보낸다(인쇄 순서는 core 가 코드순)', async () => {
     const { labelCalls } = setup();
     await find('M-07');
-    await userEvent.click(await screen.findByRole('button', { name: 'M-07-꼭대기 고르기' }));
-    await userEvent.click(screen.getByRole('button', { name: 'M-07-01 고르기' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'M-07-꼭대기 고르기' })
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'M-07-01 고르기' })
+    );
     await userEvent.click(screen.getByRole('button', { name: '고른 칸 출력' }));
     await screen.findByText('라벨 4장을 프린터로 보냈어요');
     expect(labelCalls).toEqual([{ locationIds: ['l-2', 'l-1'] }]);
@@ -264,7 +356,9 @@ describe('LocationLabelScreen', () => {
     setup();
     await screen.findByRole('option', { name: 'A-07' });
     act(() => busEmit('M-07'));
-    expect(await screen.findByRole('button', { name: 'M-07-01 고르기' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'M-07-01 고르기' })
+    ).toBeInTheDocument();
     expect(lastSearchPath).toContain('search=M-07');
     expect(lastSearchPath).toContain('isActive=true');
     expect(lastSearchPath).toContain('isSystem=false');
@@ -278,9 +372,13 @@ describe('LocationLabelScreen', () => {
       skipped: [{ ref: 'l-1', code: null, reason: 'NOT_FOUND' }],
     });
     await find('M-07');
-    await userEvent.click(await screen.findByRole('button', { name: 'M-07-01 고르기' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'M-07-01 고르기' })
+    );
     await userEvent.click(screen.getByRole('button', { name: '고른 칸 출력' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('M-07-01 — 찾을 수 없어요');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'M-07-01 — 찾을 수 없어요'
+    );
   });
 
   it('바코드가 넓어 못 찍은 칸은 3×5 를 권하지 않는다', async () => {
@@ -300,9 +398,13 @@ describe('LocationLabelScreen', () => {
   it('고른 칸을 뺄 수 있고 비면 출력할 수 없다', async () => {
     setup();
     await find('M-07');
-    await userEvent.click(await screen.findByRole('button', { name: 'M-07-01 고르기' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'M-07-01 고르기' })
+    );
     await userEvent.click(screen.getByRole('button', { name: 'M-07-01 빼기' }));
-    expect(screen.queryByRole('button', { name: 'M-07-01 빼기' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'M-07-01 빼기' })
+    ).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '고른 칸 출력' })).toBeDisabled();
   });
 
@@ -323,13 +425,17 @@ describe('LocationLabelScreen', () => {
       throw new PrinterError('OpenPrinterW failed: 1801');
     });
     await pickRack();
-    await waitFor(() => expect(screen.getByRole('button', { name: '랙 전체 출력' })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '랙 전체 출력' })).toBeEnabled()
+    );
     await userEvent.click(screen.getByRole('button', { name: '랙 전체 출력' }));
 
     const alert = await screen.findByRole('alert');
 
     expect(alert).toHaveTextContent('프린터로 보내지 못했어요');
-    expect(alert).toHaveTextContent('이 이름의 프린터를 Windows 에서 찾지 못했어요');
+    expect(alert).toHaveTextContent(
+      '이 이름의 프린터를 Windows 에서 찾지 못했어요'
+    );
     expect(alert).not.toHaveTextContent('OpenPrinterW');
   });
 
@@ -338,7 +444,9 @@ describe('LocationLabelScreen', () => {
       throw new PrinterError('EndDoc failed: 1804');
     });
     await pickRack();
-    await waitFor(() => expect(screen.getByRole('button', { name: '랙 전체 출력' })).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '랙 전체 출력' })).toBeEnabled()
+    );
     await userEvent.click(screen.getByRole('button', { name: '랙 전체 출력' }));
 
     const alert = await screen.findByRole('alert');

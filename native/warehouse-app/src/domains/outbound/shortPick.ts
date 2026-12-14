@@ -1,11 +1,20 @@
 import { errorMessage } from '../../core/data/errorMessage';
 import { ApiError, type ApiClient } from '../../core/data/httpClient';
-import type { ShipmentByWaybill, ShipmentByWaybillLine, ShipmentLineAllocation, SimpleOutboundLineProgress } from './types';
+import type {
+  ShipmentByWaybill,
+  ShipmentByWaybillLine,
+  ShipmentLineAllocation,
+  SimpleOutboundLineProgress,
+} from './types';
 
 export type ShortPickReason = 'inventory_shortage' | 'item_damaged';
 
 /** 결품 창 사유 키(스펙 §7.1-2, U10). 파손도 결품과 같은 경로, 사유만 다르다 */
-export const SHORT_PICK_REASON_KEYS: ReadonlyArray<{ key: string; reason: ShortPickReason; label: string }> = [
+export const SHORT_PICK_REASON_KEYS: ReadonlyArray<{
+  key: string;
+  reason: ShortPickReason;
+  label: string;
+}> = [
   { key: '1', reason: 'inventory_shortage', label: '재고 부족' },
   { key: '2', reason: 'item_damaged', label: '파손' },
 ];
@@ -26,7 +35,16 @@ export function shortPickDraft(
   const picked = new Map(progress.map((p) => [p.shipmentLineId, p.pickedQty]));
   return lines.flatMap((line) => {
     const max = line.qty - (picked.get(line.shipmentLineId) ?? 0);
-    return max > 0 ? [{ shipmentLineId: line.shipmentLineId, name: line.skuName, max, qty: max }] : [];
+    return max > 0
+      ? [
+          {
+            shipmentLineId: line.shipmentLineId,
+            name: line.skuName,
+            max,
+            qty: max,
+          },
+        ]
+      : [];
   });
 }
 
@@ -43,22 +61,33 @@ export function shortPickSources(
 ): Array<{ sourceLocationId: string; shortQty: number }> | null {
   // 서버가 위치별 귀속(pickedQty)을 주면 그대로 쓴다 — 핸드헬드의 위치 지정 스캔·보충 배정은 코드 순 채우기와 어긋난다.
   // 없으면(옛 core) 줄 합계를 배정 순서대로 채워 재구성한다.
-  const serverAttributed = allocations.every((allocation) => allocation.pickedQty !== undefined);
+  const serverAttributed = allocations.every(
+    (allocation) => allocation.pickedQty !== undefined
+  );
   let picked = pickedQty;
   const unpicked = allocations.map((allocation) => {
     if (serverAttributed) {
-      return { sourceLocationId: allocation.sourceLocationId, unpicked: allocation.qty - (allocation.pickedQty ?? 0) };
+      return {
+        sourceLocationId: allocation.sourceLocationId,
+        unpicked: allocation.qty - (allocation.pickedQty ?? 0),
+      };
     }
     const attributed = Math.min(allocation.qty, Math.max(0, picked));
     picked -= attributed;
-    return { sourceLocationId: allocation.sourceLocationId, unpicked: allocation.qty - attributed };
+    return {
+      sourceLocationId: allocation.sourceLocationId,
+      unpicked: allocation.qty - attributed,
+    };
   });
   let left = shortQty;
   const sources: Array<{ sourceLocationId: string; shortQty: number }> = [];
   for (let i = unpicked.length - 1; i >= 0 && left > 0; i--) {
     const take = Math.min(unpicked[i].unpicked, left);
     if (take > 0) {
-      sources.unshift({ sourceLocationId: unpicked[i].sourceLocationId, shortQty: take });
+      sources.unshift({
+        sourceLocationId: unpicked[i].sourceLocationId,
+        shortQty: take,
+      });
       left -= take;
     }
   }
@@ -72,13 +101,21 @@ export interface ShortPickRequest {
   sessionId: string;
   expectedSessionVersion: number;
   expectedManifestVersion: number;
-  lines: Array<{ shipmentLineId: string; sourceLocationId: string; expectedLineVersion: number; shortQty: number }>;
+  lines: Array<{
+    shipmentLineId: string;
+    sourceLocationId: string;
+    expectedLineVersion: number;
+    shortQty: number;
+  }>;
   reason: ShortPickReason;
 }
 
-export const SHORT_PICK_STALE_MESSAGE = '상자 상태가 바뀌었어요. 다시 F9 를 눌러 주세요.';
-export const SHORT_PICK_UNAVAILABLE_MESSAGE = '이 상자는 지금 결품을 보고할 수 없어요. 송장을 다시 찍어 주세요.';
-export const SHORT_PICK_UNCERTAIN_MESSAGE = '결품이 반영됐는지 확인하지 못했어요. F9 로 같은 결품을 다시 보내 주세요.';
+export const SHORT_PICK_STALE_MESSAGE =
+  '상자 상태가 바뀌었어요. 다시 F9 를 눌러 주세요.';
+export const SHORT_PICK_UNAVAILABLE_MESSAGE =
+  '이 상자는 지금 결품을 보고할 수 없어요. 송장을 다시 찍어 주세요.';
+export const SHORT_PICK_UNCERTAIN_MESSAGE =
+  '결품이 반영됐는지 확인하지 못했어요. F9 로 같은 결품을 다시 보내 주세요.';
 
 /** 결품은 대기·피킹 중일 때만(스펙 §11 PR A 계약 메모 — 빼는 중·다른 오퍼레이션 대기 중이면 서버가 409) */
 const REPORTABLE_WORK_ITEM_STATUSES: readonly string[] = ['queued', 'picking'];
@@ -90,16 +127,28 @@ export function buildShortPickRequest(
   reason: ShortPickReason
 ): { ok: true; request: ShortPickRequest } | { ok: false; message: string } {
   const context = fresh.shortPickContext;
-  if (!fresh.workItemId || !context || !REPORTABLE_WORK_ITEM_STATUSES.includes(fresh.workItemStatus ?? ''))
+  if (
+    !fresh.workItemId ||
+    !context ||
+    !REPORTABLE_WORK_ITEM_STATUSES.includes(fresh.workItemStatus ?? '')
+  )
     return { ok: false, message: SHORT_PICK_UNAVAILABLE_MESSAGE };
   const wanted = draft.filter((entry) => entry.qty > 0);
   if (wanted.length === 0) return { ok: false, message: '결품 수량이 없어요.' };
   const lines: ShortPickRequest['lines'] = [];
   for (const want of wanted) {
-    const line = fresh.lines.find((l) => l.shipmentLineId === want.shipmentLineId);
-    if (!line || line.lineVersion === undefined || !line.allocations) return { ok: false, message: SHORT_PICK_STALE_MESSAGE };
-    if (want.qty > line.qty - line.pickedQty) return { ok: false, message: SHORT_PICK_STALE_MESSAGE };
-    const sources = shortPickSources(line.allocations, line.pickedQty, want.qty);
+    const line = fresh.lines.find(
+      (l) => l.shipmentLineId === want.shipmentLineId
+    );
+    if (!line || line.lineVersion === undefined || !line.allocations)
+      return { ok: false, message: SHORT_PICK_STALE_MESSAGE };
+    if (want.qty > line.qty - line.pickedQty)
+      return { ok: false, message: SHORT_PICK_STALE_MESSAGE };
+    const sources = shortPickSources(
+      line.allocations,
+      line.pickedQty,
+      want.qty
+    );
     if (!sources) return { ok: false, message: SHORT_PICK_STALE_MESSAGE };
     for (const source of sources)
       lines.push({
@@ -173,16 +222,21 @@ const SHORT_PICK_MESSAGES: Record<string, string> = {
   SHORT_PICK_WORK_ITEM_WAITING: SHORT_PICK_UNAVAILABLE_MESSAGE,
   PICKING_SESSION_NOT_ACTIVE: SHORT_PICK_UNAVAILABLE_MESSAGE,
   SHORT_PICK_DISPATCH_EXISTS: '이미 출고된 상자예요.',
-  SHORT_PICK_SHIPMENT_NOT_PLANNED: '출고 계획이 바뀐 상자예요. 관리자에게 문의해 주세요.',
-  SHORT_PICK_INVOICE_NOT_VOIDABLE: '송장을 지금 처리할 수 없어 결품을 보고하지 못했어요. 관리자에게 문의해 주세요.',
+  SHORT_PICK_SHIPMENT_NOT_PLANNED:
+    '출고 계획이 바뀐 상자예요. 관리자에게 문의해 주세요.',
+  SHORT_PICK_INVOICE_NOT_VOIDABLE:
+    '송장을 지금 처리할 수 없어 결품을 보고하지 못했어요. 관리자에게 문의해 주세요.',
 };
 
 export function shortPickErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.code && STALE_CODES.has(error.code)) return SHORT_PICK_STALE_MESSAGE;
-    if (error.code && SHORT_PICK_MESSAGES[error.code]) return SHORT_PICK_MESSAGES[error.code];
+    if (error.code && STALE_CODES.has(error.code))
+      return SHORT_PICK_STALE_MESSAGE;
+    if (error.code && SHORT_PICK_MESSAGES[error.code])
+      return SHORT_PICK_MESSAGES[error.code];
     // outbound 문맥의 403 문구는 강제출고 권한이다 — 결품에는 결품 문구를 쓴다
-    if (error.status === 403) return '결품 보고 권한이 없어요. 관리자에게 요청해 주세요.';
+    if (error.status === 403)
+      return '결품 보고 권한이 없어요. 관리자에게 요청해 주세요.';
   }
   return errorMessage(error, 'outbound');
 }
@@ -200,13 +254,18 @@ export function shortPickFailure(
   priorUncertain = false
 ): { kind: 'rejected' | 'uncertain'; message: string } {
   if (error instanceof ApiError) {
-    if (error.status === 403 && priorUncertain) return { kind: 'uncertain', message: shortPickErrorMessage(error) };
+    if (error.status === 403 && priorUncertain)
+      return { kind: 'uncertain', message: shortPickErrorMessage(error) };
 
     const definitive =
       error.outcome === 'rejected' ||
-      (error.status >= 400 && error.status < 500 && !UNCERTAIN_STATUSES.has(error.status) && !error.retryable);
+      (error.status >= 400 &&
+        error.status < 500 &&
+        !UNCERTAIN_STATUSES.has(error.status) &&
+        !error.retryable);
 
-    if (definitive) return { kind: 'rejected', message: shortPickErrorMessage(error) };
+    if (definitive)
+      return { kind: 'rejected', message: shortPickErrorMessage(error) };
   }
 
   return { kind: 'uncertain', message: SHORT_PICK_UNCERTAIN_MESSAGE };

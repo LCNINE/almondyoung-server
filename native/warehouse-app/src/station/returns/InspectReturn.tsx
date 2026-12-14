@@ -3,8 +3,14 @@ import { useApiClient } from '../../core/data/ApiClientProvider';
 import { errorMessage } from '../../core/data/errorMessage';
 import { cn } from '../../core/design/cn';
 import { useHumanKeys, useScanner } from '../../core/hardware/scan/useScanner';
-import { isUncertainWrite, recordInspection } from '../../domains/customer-returns/api';
-import { confirmOutcome, putawayHint } from '../../domains/customer-returns/outcome';
+import {
+  isUncertainWrite,
+  recordInspection,
+} from '../../domains/customer-returns/api';
+import {
+  confirmOutcome,
+  putawayHint,
+} from '../../domains/customer-returns/outcome';
 import {
   acceptedOf,
   heldTotal,
@@ -29,9 +35,13 @@ type InspectionBody = Parameters<typeof recordInspection>[2];
 type Armed = 'confirm' | 'discard' | null;
 
 const UNCERTAIN_MESSAGE = '결과를 확인하지 못했어요 — F10 다시 보내기';
-const COLUMN_LABEL: Record<InspectionColumn, string> = { rejected: '불량', held: '보류' };
+const COLUMN_LABEL: Record<InspectionColumn, string> = {
+  rejected: '불량',
+  held: '보류',
+};
 const CARD = 'rounded-xl border border-[#e4e4e7] bg-white';
-const TH = 'border-b border-[#e4e4e7] bg-[#fafafa] px-4 py-2.5 text-left text-[13px] font-semibold text-[#71717a]';
+const TH =
+  'border-b border-[#e4e4e7] bg-[#fafafa] px-4 py-2.5 text-left text-[13px] font-semibold text-[#71717a]';
 
 /**
  * 검수(N7) — 도착한 것을 불량·보류로 나누고 F10 두 번으로 확정한다(되돌릴 수 없다: 원장 이동 + 환불 요청·교환품 출고 지시 또는 CS 확인).
@@ -66,12 +76,19 @@ export function InspectReturn({
   // 결과를 모르는 검수 — 다음 F10 이 이것을 그대로 다시 보낸다
   const [pending, setPending] = useState<InspectionBody | null>(null);
   const [busy, setBusy] = useState(false);
-  const [alert, setAlert] = useState<{ message: string; detail?: string } | null>(null);
+  const [alert, setAlert] = useState<{
+    message: string;
+    detail?: string;
+  } | null>(null);
   // 보내는 중 — 렌더 전에 F10 이 두 번 와도(같은 낡은 run) 한 번만 보내게. busy 는 다음 렌더에야 보인다
   const inFlight = useRef(false);
 
   // 도착 0 인 항목은 나눌 것이 없다 — 그리지 않는다(본문엔 0/0/0 으로 실린다)
-  const rows = view.lines.flatMap((line) => line.items.filter((item) => item.arrivedQty > 0).map((item) => ({ line, item })));
+  const rows = view.lines.flatMap((line) =>
+    line.items
+      .filter((item) => item.arrivedQty > 0)
+      .map((item) => ({ line, item }))
+  );
   const cursor = Math.min(selected, Math.max(rows.length - 1, 0));
   const locked = busy || pending !== null;
   const touched = [...draft.values()].some((c) => c.rejected > 0 || c.held > 0);
@@ -91,7 +108,13 @@ export function InspectReturn({
     const row = rows[cursor];
     if (!row) return;
     const current = draftRef.current.get(row.item.id)?.[column] ?? 0;
-    const result = setInspectionCell(view, draftRef.current, row.item.id, column, next(current));
+    const result = setInspectionCell(
+      view,
+      draftRef.current,
+      row.item.id,
+      column,
+      next(current)
+    );
     if (result.kind === 'over') {
       signal('error');
       return;
@@ -101,7 +124,8 @@ export function InspectReturn({
     setFresh(false);
     setAlert(null);
   };
-  const typeDigit = (digit: number) => edit((current) => (fresh ? digit : current * 10 + digit));
+  const typeDigit = (digit: number) =>
+    edit((current) => (fresh ? digit : current * 10 + digit));
   const typeRef = useRef(typeDigit);
   typeRef.current = typeDigit;
   useDigitCommands(useCallback((digit: number) => typeRef.current(digit), []));
@@ -135,7 +159,9 @@ export function InspectReturn({
   };
   const scanRef = useRef(onScan);
   scanRef.current = onScan;
-  useScanner(useCallback((event: { code: string }) => scanRef.current(event.code), []));
+  useScanner(
+    useCallback((event: { code: string }) => scanRef.current(event.code), [])
+  );
   useHumanKeys((key: string) => {
     if (/^\d$/.test(key)) typeDigit(Number(key));
     else if (key === 'Backspace') edit((current) => Math.floor(current / 10));
@@ -153,7 +179,14 @@ export function InspectReturn({
       await recordInspection(api, view.id, body);
       signal('complete');
       const hint = putawayHint(body.items);
-      toList(hint ? { text: `${view.order.orderNo} 검수를 확정했어요. ${hint}`, tone: 'info' } : null);
+      toList(
+        hint
+          ? {
+              text: `${view.order.orderNo} 검수를 확정했어요. ${hint}`,
+              tone: 'info',
+            }
+          : null
+      );
     } catch (error) {
       if (isUncertainWrite(error)) {
         setPending(body);
@@ -228,14 +261,21 @@ export function InspectReturn({
       <WorkGrid
         left={
           <>
-            <div className={cn(CARD, 'flex shrink-0 flex-col gap-2.5 p-[18px]')}>
-              <h2 className="font-mono text-[30px] font-semibold">{view.order.orderNo}</h2>
+            <div
+              className={cn(CARD, 'flex shrink-0 flex-col gap-2.5 p-[18px]')}
+            >
+              <h2 className="font-mono text-[30px] font-semibold">
+                {view.order.orderNo}
+              </h2>
               <ReturnReasonBand view={view} />
             </div>
             {big ? (
               <BigPanel content={big} />
             ) : active ? (
-              <CellPanel label={COLUMN_LABEL[column]} value={draft.get(active.item.id)?.[column] ?? 0} />
+              <CellPanel
+                label={COLUMN_LABEL[column]}
+                value={draft.get(active.item.id)?.[column] ?? 0}
+              />
             ) : null}
           </>
         }
@@ -260,7 +300,11 @@ export function InspectReturn({
                       itemId={item.id}
                       name={item.skuName}
                       // 세트 구성품이면 어느 상품의 것인지
-                      product={line.productName !== item.skuName ? line.productName : null}
+                      product={
+                        line.productName !== item.skuName
+                          ? line.productName
+                          : null
+                      }
                       shelfCode={item.shelfCode}
                       arrived={item.arrivedQty}
                       accepted={acceptedOf(item, draft)}
@@ -288,7 +332,9 @@ function CellPanel({ label, value }: { label: string; value: number }) {
       className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 rounded-xl border border-[#e4e4e7] bg-white p-6 text-center"
     >
       <div className="text-[30px] font-bold text-[#2563eb]">{label}</div>
-      <div className="font-mono text-[120px] font-semibold leading-none">{value}</div>
+      <div className="font-mono text-[120px] font-semibold leading-none">
+        {value}
+      </div>
     </div>
   );
 }
@@ -328,7 +374,8 @@ function InspectRow({
       className={cn(
         'px-4 text-right font-mono text-2xl font-semibold',
         value === 0 && 'text-[#a1a1aa]',
-        activeColumn === col && 'outline outline-2 -outline-offset-2 outline-[#2563eb]'
+        activeColumn === col &&
+          'outline outline-2 -outline-offset-2 outline-[#2563eb]'
       )}
     >
       {value}
@@ -339,11 +386,16 @@ function InspectRow({
       ref={ref}
       data-item-id={itemId}
       aria-selected={selected}
-      className={cn('h-[72px] border-b border-[#f0f0f2] text-[17px]', selected && 'bg-[#eff6ff]')}
+      className={cn(
+        'h-[72px] border-b border-[#f0f0f2] text-[17px]',
+        selected && 'bg-[#eff6ff]'
+      )}
     >
       <td className="px-4">
         <div className="font-semibold">{name}</div>
-        {product ? <div className="text-sm text-[#71717a]">{product}</div> : null}
+        {product ? (
+          <div className="text-sm text-[#71717a]">{product}</div>
+        ) : null}
         <ShelfCode code={shelfCode} />
       </td>
       <td data-col="arrived" className="px-4 text-right font-mono">

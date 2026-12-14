@@ -62,20 +62,33 @@ export function DataTable<TData extends RowData>({
                   const canSort = header.column.getCanSort();
                   const sorted = header.column.getIsSorted();
                   return (
-                    <th key={header.id} className="whitespace-nowrap px-3 py-2 font-medium">
+                    <th
+                      key={header.id}
+                      className="whitespace-nowrap px-3 py-2 font-medium"
+                    >
                       {canSort ? (
                         <button
                           type="button"
                           className="inline-flex items-center gap-1"
                           onClick={header.column.getToggleSortingHandler()}
                         >
-                          {flexRender(header.column.columnDef.header, header.getContext())}
+                          {flexRender(
+                            header.column.columnDef.header,
+                            header.getContext()
+                          )}
                           <span aria-hidden>
-                            {sorted === 'asc' ? '▲' : sorted === 'desc' ? '▼' : ''}
+                            {sorted === 'asc'
+                              ? '▲'
+                              : sorted === 'desc'
+                                ? '▼'
+                                : ''}
                           </span>
                         </button>
                       ) : (
-                        flexRender(header.column.columnDef.header, header.getContext())
+                        flexRender(
+                          header.column.columnDef.header,
+                          header.getContext()
+                        )
                       )}
                     </th>
                   );
@@ -86,13 +99,19 @@ export function DataTable<TData extends RowData>({
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={colSpan} className="px-3 py-6 text-center text-gray-500">
+                <td
+                  colSpan={colSpan}
+                  className="px-3 py-6 text-center text-gray-500"
+                >
                   조회 중…
                 </td>
               </tr>
             ) : data.length === 0 ? (
               <tr>
-                <td colSpan={colSpan} className="px-3 py-6 text-center text-gray-500">
+                <td
+                  colSpan={colSpan}
+                  className="px-3 py-6 text-center text-gray-500"
+                >
                   {emptyMessage}
                 </td>
               </tr>
@@ -101,7 +120,10 @@ export function DataTable<TData extends RowData>({
                 <tr key={row.id} className="border-t border-gray-100">
                   {row.getVisibleCells().map((cell) => (
                     <td key={cell.id} className="px-3 py-2">
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      {flexRender(
+                        cell.column.columnDef.cell,
+                        cell.getContext()
+                      )}
                     </td>
                   ))}
                 </tr>

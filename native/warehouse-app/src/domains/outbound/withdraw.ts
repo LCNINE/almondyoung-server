@@ -13,7 +13,7 @@ export interface RemovalResult {
 /** 빼는 박스에서 상품 하나를 되돌림 바구니로(스펙 §8). 스캔 한 번 = 하나 — 멱등 키는 스캔 큐의 사건 id 다. */
 export function removeToReturnBin(
   api: ApiClient,
-  input: { shipmentId: string; barcode: string; idempotencyKey: string },
+  input: { shipmentId: string; barcode: string; idempotencyKey: string }
 ): Promise<RemovalResult> {
   return api.request<RemovalResult>({
     method: 'POST',
@@ -25,14 +25,18 @@ export function removeToReturnBin(
 
 /** 화면 줄 — 박스 몫과 카트 몫(토탈피킹, 분류대에서 뺀다)을 따로. */
 export function withdrawalRows(
-  removals: WithdrawalRemoval[],
+  removals: WithdrawalRemoval[]
 ): Array<{ key: string; label: string; qty: number; onCart: boolean }> {
   return removals.flatMap((removal) => {
     const label = `[${removal.locationCode}] ${removal.skuName}`;
     const base = `${removal.shipmentLineId}|${removal.sourceLocationId}`;
     return [
-      ...(removal.boxQty > 0 ? [{ key: `${base}|box`, label, qty: removal.boxQty, onCart: false }] : []),
-      ...(removal.cartQty > 0 ? [{ key: `${base}|cart`, label, qty: removal.cartQty, onCart: true }] : []),
+      ...(removal.boxQty > 0
+        ? [{ key: `${base}|box`, label, qty: removal.boxQty, onCart: false }]
+        : []),
+      ...(removal.cartQty > 0
+        ? [{ key: `${base}|cart`, label, qty: removal.cartQty, onCart: true }]
+        : []),
     ];
   });
 }

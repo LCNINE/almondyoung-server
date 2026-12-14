@@ -12,7 +12,10 @@ import { AuthedLayout } from './routes/AuthedLayout';
 import { ProfileHome } from './routes/ProfileHome';
 import { DiagnosticsRoute } from './routes/DiagnosticsRoute';
 import { InventoryLookupRoute } from './routes/InventoryLookupRoute';
-import { ManufactureAdjustRoute, ManufactureSelectRoute } from './routes/ManufactureSelectRoute';
+import {
+  ManufactureAdjustRoute,
+  ManufactureSelectRoute,
+} from './routes/ManufactureSelectRoute';
 import { SettingsRoute } from './routes/SettingsRoute';
 import { PlaceholderScreen } from '../core/design/PlaceholderScreen';
 import { SkuDetailRoute } from './routes/SkuDetailRoute';
@@ -28,6 +31,7 @@ import { QuickInboundRoute } from './routes/QuickInboundRoute';
 import { PutawayRoute } from './routes/PutawayRoute';
 import { ReturnPutawayRoute } from './routes/ReturnPutawayRoute';
 import { LocationLabelRoute } from './routes/LocationLabelRoute';
+import { LocationsScreen } from '../station/locations/LocationsScreen';
 import { OutboundBatchesRoute } from './routes/OutboundBatchesRoute';
 import { BatchPickListRoute } from './routes/BatchPickListRoute';
 import { OutboundRoute } from './routes/OutboundRoute';
@@ -199,6 +203,11 @@ const returnPutawayRoute = createRoute({
   path: '/returns/putaway',
   component: ReturnPutawayRoute,
 });
+const locationsRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/locations',
+  component: LocationsScreen,
+});
 const locationLabelRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: '/putaway/location-labels',
@@ -286,6 +295,7 @@ export const routeTree = rootRoute.addChildren([
     pickingRoute,
     putawayRoute,
     locationLabelRoute,
+    locationsRoute,
     returnPutawayRoute,
     packingRoute,
     outboundRoute,

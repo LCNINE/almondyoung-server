@@ -20,7 +20,9 @@ function renderInRouter(node: React.ReactNode) {
 
 describe('PlaceholderScreen', () => {
   it('shows the title, note and a home link', async () => {
-    renderInRouter(<PlaceholderScreen title="실사" note="Phase 1에서 구현됩니다." />);
+    renderInRouter(
+      <PlaceholderScreen title="실사" note="Phase 1에서 구현됩니다." />
+    );
     expect(
       await screen.findByRole('heading', { name: '실사' })
     ).toBeInTheDocument();

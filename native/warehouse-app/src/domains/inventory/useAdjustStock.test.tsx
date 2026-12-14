@@ -27,8 +27,12 @@ describe('useAdjustStock', () => {
         idempotencyKey?: string;
       }) => ({})
     );
-    const client: ApiClient = { request: request as unknown as ApiClient['request'] };
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const client: ApiClient = {
+      request: request as unknown as ApiClient['request'],
+    };
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
     const invalidate = vi.spyOn(qc, 'invalidateQueries');
     const wrapper = ({ children }: { children: ReactNode }) => (
       <SessionProvider session={session}>
@@ -68,7 +72,9 @@ describe('useAdjustStock', () => {
     const keys = invalidate.mock.calls.map((c) => JSON.stringify(c[0]));
     expect(keys.some((k) => k.includes('sku-warehouse-stock'))).toBe(true);
     expect(keys.some((k) => k.includes('sku-stock-summary'))).toBe(true);
-    expect(keys).toContain(JSON.stringify({ queryKey: ['sku-stock-history', 'sku-1', 'w-1'] }));
+    expect(keys).toContain(
+      JSON.stringify({ queryKey: ['sku-stock-history', 'sku-1', 'w-1'] })
+    );
   });
 });
 

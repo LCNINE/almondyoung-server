@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWorkRuntime } from '../../core/operations/OperationContext';
 import { useWorkDraft } from '../../core/operations/useWorkDraft';
-import { isBlockedWrite, isUncertainWrite } from '../../domains/inbound-shipment/api';
+import {
+  isBlockedWrite,
+  isUncertainWrite,
+} from '../../domains/inbound-shipment/api';
 import { useFeedback } from '../feedback/FeedbackProvider';
 
 /**
@@ -110,10 +113,12 @@ export function useKeyedWrite<R>({
     let key = await saved.read();
     if (!key) {
       const fresh = crypto.randomUUID();
-      const stored = await saved.update(() => fresh).then(
-        () => true,
-        () => false
-      );
+      const stored = await saved
+        .update(() => fresh)
+        .then(
+          () => true,
+          () => false
+        );
       if (!mounted.current) return;
       if (!stored) {
         release();
@@ -138,7 +143,8 @@ export function useKeyedWrite<R>({
       .get(key)
       .then((op) => {
         if (!mounted.current || sendingRef.current) return;
-        if (op?.status === 'confirmed' || op?.status === 'rejected') void transmitRef.current(key);
+        if (op?.status === 'confirmed' || op?.status === 'rejected')
+          void transmitRef.current(key);
       })
       .catch(() => {});
     // 처음 한 번만 — 그 뒤의 키 변경은 이 훅이 낸 것이다
@@ -156,7 +162,10 @@ export function useKeyedWrite<R>({
           if (op?.status === 'uncertain' && sendingRef.current) {
             release();
             signal('error');
-          } else if ((op?.status === 'confirmed' || op?.status === 'rejected') && !sendingRef.current) {
+          } else if (
+            (op?.status === 'confirmed' || op?.status === 'rejected') &&
+            !sendingRef.current
+          ) {
             void transmitRef.current(sentKey);
           }
         })

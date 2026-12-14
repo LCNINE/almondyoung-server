@@ -6,12 +6,19 @@ import { SessionProvider } from '../../app/session-context';
 import type { Session } from '../../core/auth/session';
 import { ApiClientProvider } from '../../core/data/ApiClientProvider';
 import { ApiError } from '../../core/data/httpClient';
-import { OperationContext, type WorkRuntime } from '../../core/operations/OperationContext';
+import {
+  OperationContext,
+  type WorkRuntime,
+} from '../../core/operations/OperationContext';
 import { WorkBoundary } from '../../core/operations/WorkBoundary';
 import { AreaContext } from '../../core/operations/workArea';
 import type { StoredOperation } from '../../core/operations/operationStore';
 import type { ShipmentByWaybill } from '../../domains/outbound/types';
-import { createOutboundServer, createTestRuntime, type FakeBox } from './__fixtures__/outboundServer';
+import {
+  createOutboundServer,
+  createTestRuntime,
+  type FakeBox,
+} from './__fixtures__/outboundServer';
 import {
   STATION_FORCE_REASON,
   INTAKE_BLOCKED_MESSAGE,
@@ -35,21 +42,51 @@ const BOX: FakeBox = {
   trackingNo: '421033881907',
   batchId: 'b-1',
   lines: [
-    { id: 'l-1', skuId: 'sku-1', name: '컬러크림', qty: 2, barcode: 'A', locations: [{ code: 'A-03-2', qty: 2 }] },
-    { id: 'l-2', skuId: 'sku-2', name: '집게핀', qty: 2, barcode: 'B', locations: [{ code: 'B-11-1', qty: 2 }] },
+    {
+      id: 'l-1',
+      skuId: 'sku-1',
+      name: '컬러크림',
+      qty: 2,
+      barcode: 'A',
+      locations: [{ code: 'A-03-2', qty: 2 }],
+    },
+    {
+      id: 'l-2',
+      skuId: 'sku-2',
+      name: '집게핀',
+      qty: 2,
+      barcode: 'B',
+      locations: [{ code: 'B-11-1', qty: 2 }],
+    },
   ],
 };
 
 let box: ReturnType<typeof useInspectionBox>;
-function Probe({ found, events }: { found: ShipmentByWaybill; events: InspectionBoxEvents }) {
+function Probe({
+  found,
+  events,
+}: {
+  found: ShipmentByWaybill;
+  events: InspectionBoxEvents;
+}) {
   box = useInspectionBox(found, events);
   return (
-    <p data-testid="progress">{box.progress.map((p) => `${p.shipmentLineId}:${p.pickedQty}/${p.qty}`).join(',')}</p>
+    <p data-testid="progress">
+      {box.progress
+        .map((p) => `${p.shipmentLineId}:${p.pickedQty}/${p.qty}`)
+        .join(',')}
+    </p>
   );
 }
 
-function mount(runtime: WorkRuntime, found: ShipmentByWaybill, events: InspectionBoxEvents) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+function mount(
+  runtime: WorkRuntime,
+  found: ShipmentByWaybill,
+  events: InspectionBoxEvents
+) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
   return render(
     <SessionProvider session={session}>
       <QueryClientProvider client={queryClient}>
@@ -65,17 +102,28 @@ function mount(runtime: WorkRuntime, found: ShipmentByWaybill, events: Inspectio
   );
 }
 
-const newEvents = () => ({ onAccepted: vi.fn(), onShipped: vi.fn(), onRejected: vi.fn(), onExcess: vi.fn(), onWithdrawn: vi.fn() });
+const newEvents = () => ({
+  onAccepted: vi.fn(),
+  onShipped: vi.fn(),
+  onRejected: vi.fn(),
+  onExcess: vi.fn(),
+  onWithdrawn: vi.fn(),
+});
 const progress = () => screen.getByTestId('progress').textContent;
 
 async function setup(fake: FakeBox = BOX) {
   const server = createOutboundServer({ boxes: [fake] });
   const runtime = createTestRuntime(server);
-  const found = await server.request<ShipmentByWaybill>({ path: `/shipments/by-waybill?trackingNo=${fake.trackingNo}` });
+  const found = await server.request<ShipmentByWaybill>({
+    path: `/shipments/by-waybill?trackingNo=${fake.trackingNo}`,
+  });
   const events = newEvents();
   const view = mount(runtime, found, events);
   await waitFor(() => expect(box.intakeBlocked).toBe(false));
-  const saved = () => runtime.store.draft<Array<{ id: string; data: { barcode: string } }>>(`scope:scan:outbound:${fake.shipmentId}`);
+  const saved = () =>
+    runtime.store.draft<Array<{ id: string; data: { barcode: string } }>>(
+      `scope:scan:outbound:${fake.shipmentId}`
+    );
   return { server, runtime, found, events, view, saved };
 }
 
@@ -100,7 +148,11 @@ describe('useInspectionBox — 상자 하나의 스캔 큐(스펙 §6.3·§10.1)
     act(() => {
       box.accept('B', 2);
     });
-    await waitFor(() => expect(server.scans).toEqual([expect.objectContaining({ barcode: 'B', quantity: 2 })]));
+    await waitFor(() =>
+      expect(server.scans).toEqual([
+        expect.objectContaining({ barcode: 'B', quantity: 2 }),
+      ])
+    );
   });
 
   it('응답을 잃으면 입력을 막고, 다시 맞출 때 같은 키를 쓴다 — 두 번 반영하지 않는다', async () => {
@@ -110,7 +162,10 @@ describe('useInspectionBox — 상자 하나의 스캔 큐(스펙 §6.3·§10.1)
       box.accept('A', 1);
     });
     await waitFor(async () =>
-      expect((await runtime.store.pending('scope'))[0]).toMatchObject({ status: 'uncertain', leaseExpiresAt: 0 })
+      expect((await runtime.store.pending('scope'))[0]).toMatchObject({
+        status: 'uncertain',
+        leaseExpiresAt: 0,
+      })
     );
     await waitFor(() => expect(box.intakeBlocked).toBe(true));
     let accepted = true;
@@ -136,7 +191,10 @@ describe('useInspectionBox — 상자 하나의 스캔 큐(스펙 §6.3·§10.1)
       box.accept('B', 1);
     });
     await waitFor(async () =>
-      expect((await runtime.store.pending('scope'))[0]).toMatchObject({ status: 'uncertain', leaseExpiresAt: 0 })
+      expect((await runtime.store.pending('scope'))[0]).toMatchObject({
+        status: 'uncertain',
+        leaseExpiresAt: 0,
+      })
     );
     await waitFor(async () => expect(await saved()).toHaveLength(2));
     const before = (await saved()) ?? [];
@@ -155,7 +213,8 @@ describe('useInspectionBox — 상자 하나의 스캔 큐(스펙 §6.3·§10.1)
     const original = runtime.store.draft;
     let diskFull = true;
     vi.spyOn(runtime.store, 'draft').mockImplementation(async (id, update) => {
-      if (id.includes(':scan:') && update && diskFull) throw new Error('disk full');
+      if (id.includes(':scan:') && update && diskFull)
+        throw new Error('disk full');
       return original(id, update);
     });
     act(() => {
@@ -169,7 +228,9 @@ describe('useInspectionBox — 상자 하나의 스캔 큐(스펙 §6.3·§10.1)
     expect(accepted).toBe(false);
     diskFull = false;
     await act(async () => box.retryHead());
-    await waitFor(() => expect(server.scans.map((s) => s.barcode)).toEqual(['A']));
+    await waitFor(() =>
+      expect(server.scans.map((s) => s.barcode)).toEqual(['A'])
+    );
     await waitFor(async () => expect(await saved()).toHaveLength(0));
   });
 
@@ -178,7 +239,13 @@ describe('useInspectionBox — 상자 하나의 스캔 큐(스펙 §6.3·§10.1)
     act(() => {
       box.accept('X', 1);
     });
-    await waitFor(() => expect(events.onRejected).toHaveBeenCalledWith('이 송장에 없는 상품이에요', 'X', undefined));
+    await waitFor(() =>
+      expect(events.onRejected).toHaveBeenCalledWith(
+        '이 송장에 없는 상품이에요',
+        'X',
+        undefined
+      )
+    );
     await waitFor(async () => expect(await saved()).toHaveLength(0));
     act(() => {
       box.accept('A', 1);
@@ -191,7 +258,9 @@ describe('useInspectionBox — 상자 하나의 스캔 큐(스펙 §6.3·§10.1)
   it('저장된 작업을 다 확인하기 전엔 입력을 받지 않는다', async () => {
     const server = createOutboundServer({ boxes: [BOX] });
     const runtime = createTestRuntime(server);
-    const found = await server.request<ShipmentByWaybill>({ path: `/shipments/by-waybill?trackingNo=${BOX.trackingNo}` });
+    const found = await server.request<ShipmentByWaybill>({
+      path: `/shipments/by-waybill?trackingNo=${BOX.trackingNo}`,
+    });
     const restore = runtime.runner.restore;
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -211,7 +280,10 @@ describe('useInspectionBox — 상자 하나의 스캔 큐(스펙 §6.3·§10.1)
   });
 
   it('출고 뒤에 줄 서 있던 스캔은 보내지 않고 알린다', async () => {
-    const { server, events, saved } = await setup({ ...BOX, lines: [{ ...BOX.lines[0], qty: 1 }] });
+    const { server, events, saved } = await setup({
+      ...BOX,
+      lines: [{ ...BOX.lines[0], qty: 1 }],
+    });
     const release = server.holdSends();
     act(() => {
       box.accept('A', 1);
@@ -250,16 +322,23 @@ describe('useInspectionBox — 상자 하나의 스캔 큐(스펙 §6.3·§10.1)
       box.accept('A', 1);
     });
     await waitFor(async () =>
-      expect((await runtime.store.pending('scope'))[0]).toMatchObject({ status: 'uncertain', leaseExpiresAt: 0 })
+      expect((await runtime.store.pending('scope'))[0]).toMatchObject({
+        status: 'uncertain',
+        leaseExpiresAt: 0,
+      })
     );
     await waitFor(() => expect(box.intakeBlocked).toBe(true));
     expect(box.accept('A', 1)).toBe(false);
     await expect(box.settle()).resolves.toBe('checking');
-    expect(box.checking).toEqual([{ barcode: 'A', quantity: 1, name: '컬러크림' }]);
+    expect(box.checking).toEqual([
+      { barcode: 'A', quantity: 1, name: '컬러크림' },
+    ]);
     // 내려놓아도 스캔은 저장돼 있다 — 다시 열면 같은 키로 맞춘다
     expect((await saved())?.map((e) => e.data.barcode)).toEqual(['A']);
     await waitFor(async () =>
-      expect(await runtime.store.draft('scope:box-check-labels')).toEqual({ 's-1': { trackingNo: '4210-3388-1907', items: { A: '컬러크림' } } })
+      expect(await runtime.store.draft('scope:box-check-labels')).toEqual({
+        's-1': { trackingNo: '4210-3388-1907', items: { A: '컬러크림' } },
+      })
     );
   });
 
@@ -279,7 +358,10 @@ describe('useInspectionBox — 상자 하나의 스캔 큐(스펙 §6.3·§10.1)
   it('저장하지 못한 스캔은 여전히 내려놓기를 거절한다', async () => {
     const { runtime } = await setup();
     const draft = runtime.store.draft.bind(runtime.store);
-    runtime.store.draft = (async (id: string, update?: (v: unknown) => unknown) => {
+    runtime.store.draft = (async (
+      id: string,
+      update?: (v: unknown) => unknown
+    ) => {
       if (update && id.includes(':scan:')) throw new Error('disk full');
       return draft(id, update as never);
     }) as typeof runtime.store.draft;
@@ -303,7 +385,9 @@ describe('useInspectionBox — 상자 하나의 스캔 큐(스펙 §6.3·§10.1)
       bodyJson: JSON.stringify({ barcode: 'A', quantity: 1 }),
     });
     await runtime.store.finish('foreign', 'uncertain');
-    const found = await server.request<ShipmentByWaybill>({ path: `/shipments/by-waybill?trackingNo=${BOX.trackingNo}` });
+    const found = await server.request<ShipmentByWaybill>({
+      path: `/shipments/by-waybill?trackingNo=${BOX.trackingNo}`,
+    });
     mount(runtime, found, newEvents());
     await screen.findByTestId('progress');
     await act(async () => runtime.runner.restore());
@@ -328,7 +412,9 @@ describe('useInspectionBox — 상자 하나의 스캔 큐(스펙 §6.3·§10.1)
       bodyJson: JSON.stringify({ barcode: 'A', quantity: 1 }),
     });
     await runtime.store.finish('inbound', 'uncertain');
-    const found = await server.request<ShipmentByWaybill>({ path: `/shipments/by-waybill?trackingNo=${BOX.trackingNo}` });
+    const found = await server.request<ShipmentByWaybill>({
+      path: `/shipments/by-waybill?trackingNo=${BOX.trackingNo}`,
+    });
     mount(runtime, found, newEvents());
     await screen.findByTestId('progress');
     await act(async () => runtime.runner.restore());
@@ -348,7 +434,11 @@ describe('useInspectionBox — 상자 하나의 스캔 큐(스펙 §6.3·§10.1)
     // 보내기 시작한 그 렌더에서도 — 화면이 아직 «보내는 중» 으로 다시 그려지기 전
     await expect(box.settle()).rejects.toThrow(UNCERTAIN_SCAN_MESSAGE);
     await waitFor(() =>
-      expect(server.requests.filter((r) => r.path.endsWith('/simple-outbound-forces'))).toHaveLength(1)
+      expect(
+        server.requests.filter((r) =>
+          r.path.endsWith('/simple-outbound-forces')
+        )
+      ).toHaveLength(1)
     );
     await expect(box.settle()).rejects.toThrow(UNCERTAIN_SCAN_MESSAGE);
     release();
@@ -385,16 +475,33 @@ describe('useInspectionBox — 상자 하나의 스캔 큐(스펙 §6.3·§10.1)
   it('서버 연결을 확인하지 못한 동안에는 다른 일이 남아 있어도 그 일을 탓하지 않는다', async () => {
     const server = createOutboundServer({ boxes: [BOX] });
     const runtime = createTestRuntime(server);
-    const found = await server.request<ShipmentByWaybill>({ path: `/shipments/by-waybill?trackingNo=${BOX.trackingNo}` });
-    const inbound = { id: 'inbound', path: '/inbound/simple', status: 'uncertain' } as StoredOperation;
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const found = await server.request<ShipmentByWaybill>({
+      path: `/shipments/by-waybill?trackingNo=${BOX.trackingNo}`,
+    });
+    const inbound = {
+      id: 'inbound',
+      path: '/inbound/simple',
+      status: 'uncertain',
+    } as StoredOperation;
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
     render(
       <SessionProvider session={session}>
         <QueryClientProvider client={queryClient}>
           <ApiClientProvider client={runtime.runner}>
             <OperationContext.Provider value={runtime}>
               <AreaContext.Provider
-                value={{ operations: [inbound], scope: 'scope', problem: true, restoring: false, recheck: async () => {} }}
+                value={{
+                  operations: [inbound],
+                  scope: 'scope',
+                  problem: true,
+                  restoring: false,
+                  recheck: async () => {},
+                }}
               >
                 <Probe found={found} events={newEvents()} />
               </AreaContext.Provider>
@@ -412,18 +519,27 @@ describe('useInspectionBox — 상자 하나의 스캔 큐(스펙 §6.3·§10.1)
   it('이 상자의 스캔이 로그인 만료로 결과를 모르면 다른 일이 있어도 내려놓기를 거절하고 앞 스캔을 알린다', async () => {
     const server = createOutboundServer({ boxes: [BOX] });
     const runtime = createTestRuntime({
-      request: async <T,>(o: Parameters<typeof server.request>[0]): Promise<T> => {
-        if (o.path.endsWith('/simple-outbound-scans')) throw new ApiError('로그인 만료', 401, 'UNAUTHORIZED');
+      request: async <T,>(
+        o: Parameters<typeof server.request>[0]
+      ): Promise<T> => {
+        if (o.path.endsWith('/simple-outbound-scans'))
+          throw new ApiError('로그인 만료', 401, 'UNAUTHORIZED');
         return server.request<T>(o);
       },
     });
-    const found = await server.request<ShipmentByWaybill>({ path: `/shipments/by-waybill?trackingNo=${BOX.trackingNo}` });
+    const found = await server.request<ShipmentByWaybill>({
+      path: `/shipments/by-waybill?trackingNo=${BOX.trackingNo}`,
+    });
     mount(runtime, found, newEvents());
     await waitFor(() => expect(box.intakeBlocked).toBe(false));
     act(() => {
       box.accept('A', 1);
     });
-    await waitFor(async () => expect((await runtime.store.pending('scope'))[0]?.status).toBe('uncertain'));
+    await waitFor(async () =>
+      expect((await runtime.store.pending('scope'))[0]?.status).toBe(
+        'uncertain'
+      )
+    );
     await runtime.store.begin({
       id: 'inbound',
       scope: 'scope',
@@ -490,7 +606,9 @@ describe('useInspectionBox — 상자 하나의 스캔 큐(스펙 §6.3·§10.1)
   it('강제출고는 고정 사유로 보내고, 출고되면 알린다', async () => {
     const { server, events } = await setup();
     await act(async () => box.forceOut());
-    expect(server.forces).toEqual([{ shipmentId: 's-1', reason: STATION_FORCE_REASON }]);
+    expect(server.forces).toEqual([
+      { shipmentId: 's-1', reason: STATION_FORCE_REASON },
+    ]);
     expect(events.onShipped).toHaveBeenCalledTimes(1);
   });
 });

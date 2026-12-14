@@ -846,6 +846,7 @@ describe('QuickInboundScreen', () => {
       check: new Promise<void>((_, r) => (fail = r)),
     });
     await screen.findByText('적치 대기');
+    await screen.findByText(/입고 상태를 확인하고 있어요/);
     fail(new Error('조회 실패'));
 
     expect(

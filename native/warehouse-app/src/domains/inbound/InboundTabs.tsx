@@ -7,7 +7,11 @@ const TABS = [
   { to: '/inbound', label: '발주 입고', value: 'orders' },
 ] as const;
 
-export function InboundTabs({ active }: { active: (typeof TABS)[number]['value'] }) {
+export function InboundTabs({
+  active,
+}: {
+  active: (typeof TABS)[number]['value'];
+}) {
   return (
     <nav
       aria-label="입고 화면"

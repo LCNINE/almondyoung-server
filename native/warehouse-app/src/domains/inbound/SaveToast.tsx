@@ -24,13 +24,17 @@ export function useSaveToast() {
 }
 
 /** 품목 하나면 「이름 N개」, 여럿이면 「첫 이름 외 N건」 */
-export function inboundToastDetail(items: readonly { name: string; quantity: number }[]): string {
+export function inboundToastDetail(
+  items: readonly { name: string; quantity: number }[]
+): string {
   const [first, ...rest] = items;
   if (!first) {
     return '';
   }
 
-  return rest.length === 0 ? `${first.name} ${first.quantity}개` : `${first.name} 외 ${rest.length}건`;
+  return rest.length === 0
+    ? `${first.name} ${first.quantity}개`
+    : `${first.name} 외 ${rest.length}건`;
 }
 
 const LOOK = {
@@ -42,9 +46,28 @@ const LOOK = {
 
 function ToastIcon({ kind }: { kind: InboundToast['kind'] }) {
   return (
-    <span data-testid="toast-icon" className={`flex size-[26px] shrink-0 items-center justify-center rounded-full ${LOOK[kind].icon}`}>
-      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#fff" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-        {kind === 'warn' ? <path d="M12 6v8M12 18.5v.5" /> : kind === 'cancelled' ? <path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /> : <path d="M5 12l5 5 9-10" />}
+    <span
+      data-testid="toast-icon"
+      className={`flex size-[26px] shrink-0 items-center justify-center rounded-full ${LOOK[kind].icon}`}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width="15"
+        height="15"
+        fill="none"
+        stroke="#fff"
+        strokeWidth="3.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden
+      >
+        {kind === 'warn' ? (
+          <path d="M12 6v8M12 18.5v.5" />
+        ) : kind === 'cancelled' ? (
+          <path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+        ) : (
+          <path d="M5 12l5 5 9-10" />
+        )}
       </svg>
     </span>
   );

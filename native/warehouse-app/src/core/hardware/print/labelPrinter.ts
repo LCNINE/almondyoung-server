@@ -43,7 +43,10 @@ const DRIVER_REFUSALS: [RegExp, string][] = [
     /^printer paper too small/,
     '드라이버의 용지가 송장보다 작아요. 프린터 기본 설정에서 용지 크기를 확인해 주세요.',
   ],
-  [/^label format mismatch/, '서버가 아직 드라이버 인쇄를 지원하지 않아요. 관리자에게 알려 주세요.'],
+  [
+    /^label format mismatch/,
+    '서버가 아직 드라이버 인쇄를 지원하지 않아요. 관리자에게 알려 주세요.',
+  ],
   [/^bad label image/, '송장 그림을 읽지 못했어요. 관리자에게 알려 주세요.'],
 ];
 
@@ -92,7 +95,10 @@ export function printerFailureText(detail: string): string {
   return printerFailureReason(detail) ?? UNKNOWN_PRINTER_FAILURE;
 }
 
-export function readPrinter(prefs: DevicePrefs, slot: PrinterSlot): string | null {
+export function readPrinter(
+  prefs: DevicePrefs,
+  slot: PrinterSlot
+): string | null {
   const target = prefs.get(SLOT_KEY[slot]);
   return target ? target : null;
 }
@@ -109,13 +115,19 @@ export function writePrinter(
   prefs: DevicePrefs,
   slot: PrinterSlot,
   name: string,
-  mode: PrintMode = 'zpl',
+  mode: PrintMode = 'zpl'
 ): void {
   // 붙여 넣은 접두어를 벗겨야 접두어가 겹치지 않는다 — 겹치면 인쇄가 전부 실패한다.
   const bare = printerNameOf(name.trim()).trim();
   const key = SLOT_KEY[slot];
   if (!bare) prefs.remove(key);
-  else prefs.set(key, isNetworkPrinter(bare) ? bare : `${mode === 'driver' ? DRIVER : SPOOLER}${bare}`);
+  else
+    prefs.set(
+      key,
+      isNetworkPrinter(bare)
+        ? bare
+        : `${mode === 'driver' ? DRIVER : SPOOLER}${bare}`
+    );
   resetPrintOutcome(slot);
 }
 
@@ -154,7 +166,9 @@ export class LabelFormatError extends PrinterError {
 
 function imageBytes(data: string): number[][] {
   try {
-    return data.split('\n').map((page) => Array.from(atob(page), (c) => c.charCodeAt(0)));
+    return data
+      .split('\n')
+      .map((page) => Array.from(atob(page), (c) => c.charCodeAt(0)));
   } catch {
     throw new Error('bad label image: not base64');
   }

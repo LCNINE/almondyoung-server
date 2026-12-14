@@ -30,7 +30,9 @@ const MODIFIER_KEYS: ReadonlySet<string> = new Set([
   'AltGraph',
 ]);
 
-export function createHumanKeyDetector(opts: { maxInterKeyMs?: number; scanEndMaxMs?: number } = {}) {
+export function createHumanKeyDetector(
+  opts: { maxInterKeyMs?: number; scanEndMaxMs?: number } = {}
+) {
   const maxInterKeyMs = opts.maxInterKeyMs ?? 50;
   const scanEndMaxMs = opts.scanEndMaxMs ?? 300;
   let lastAt = -Infinity;

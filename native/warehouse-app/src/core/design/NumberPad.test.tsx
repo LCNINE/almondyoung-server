@@ -33,7 +33,9 @@ describe('NumberPad', () => {
 
   it('allowNegative 가 아니면 부호 키가 없다', () => {
     render(<NumberPad value={0} onChange={vi.fn()} />);
-    expect(screen.queryByRole('button', { name: '부호' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: '부호' })
+    ).not.toBeInTheDocument();
   });
 
   it('allowNegative 면 부호 키가 값을 뒤집는다', async () => {

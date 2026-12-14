@@ -1,36 +1,51 @@
 import { useCallback, useEffect, useMemo } from 'react';
-import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
-import { ArrowLeftRight, ChevronDown, Download, LayoutGrid, ListChecks, ScanBarcode, Search, Undo2, Warehouse, Wrench, type LucideIcon } from 'lucide-react';
-import { useWarehouse } from '../app/warehouse-context';
-import { useWorkerIdentity } from '../app/useWorkerIdentity';
+import {
+  Link,
+  Outlet,
+  useNavigate,
+  useRouterState,
+} from '@tanstack/react-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { Wrench } from 'lucide-react';
 import { cn } from '../core/design/cn';
 import { ShellChromeContext } from '../core/design/shellChrome';
 import { useDeveloperMode } from '../core/diagnostics/DeveloperModeProvider';
 import { useCommandScans } from '../core/hardware/scan/useScanner';
-import { ActionRegistryProvider, useRegistryApi, useStationActions } from './ActionRegistry';
+import {
+  ActionRegistryProvider,
+  useRegistryApi,
+  useStationActions,
+} from './ActionRegistry';
 import { NewBatchNotice } from './batches/NewBatchNotice';
 import { TAB_ACTION_PREFIX, type StationAction } from './actions';
 import { parseCommand } from './commandCode';
-import { FeedbackProvider, useFeedback, useFlash } from './feedback/FeedbackProvider';
+import {
+  FeedbackProvider,
+  useFeedback,
+  useFlash,
+} from './feedback/FeedbackProvider';
 import type { ToneSink } from './feedback/soundPlayer';
 import { FunctionKeyBar } from './FunctionKeyBar';
-import { Kbd } from './Kbd';
 import { BatchProgressProvider } from './status/batchProgress';
 import { StatusBar } from './status/StatusBar';
-import type { TabKey } from './keys';
-import { STATION_TABS, activeSectionOf, activeTabOf } from './tabs';
+import {
+  STATION_MENU,
+  activeMenuOf,
+  activeSectionOf,
+  type MenuKey,
+} from './menu';
+import { STATION_TABS, activeTabOf } from './tabs';
 import { modalOpen, useStationKeyCapture } from './useStationKeys';
 
 const STATION_CHROME = { hidesHomeBack: true };
 
-const TAB_ICONS: Record<TabKey, LucideIcon> = {
-  F1: ScanBarcode,
-  F2: LayoutGrid,
-  F3: Download,
-  F4: ArrowLeftRight,
-  F5: ListChecks,
-  F6: Search,
-  F7: Undo2,
+const MENU_ICONS: Record<MenuKey, string> = {
+  home: 'M3 11l9-7 9 7v9h-6v-6H9v6H3z',
+  out: 'M14 4h6v16h-6M3 12h12M11 8l4 4-4 4',
+  in: 'M12 3v12M7 10l5 5 5-5M4 15v5h16v-5',
+  ret: 'M9 14l-5-5 5-5M4 9h11a5 5 0 0 1 0 10h-3',
+  stock: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
+  loc: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5',
 };
 
 /**
@@ -54,10 +69,10 @@ export function StationShell({ sink }: { sink?: ToneSink | null }) {
 function ShellFrame() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const tab = activeTabOf(pathname);
-  const section = tab ? activeSectionOf(tab, pathname) : null;
+  const menu = activeMenuOf(pathname);
+  const section = menu ? activeSectionOf(menu, pathname) : null;
   const navigate = useNavigate();
-  const { warehouseName } = useWarehouse();
-  const worker = useWorkerIdentity();
+  const queryClient = useQueryClient();
   const developer = useDeveloperMode();
   const { signal, clearFlash } = useFeedback();
   const flash = useFlash();
@@ -115,85 +130,166 @@ function ShellFrame() {
   );
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#f5f5f5] text-[#27272a] print:h-auto print:overflow-visible print:bg-white">
-      <header className="flex h-[70px] shrink-0 items-center gap-3.5 border-b border-[#e4e4e7] bg-white px-6 min-[701px]:max-[1331px]:px-[18px] print:hidden">
-        <div className="mr-4 text-[21px] font-extrabold tracking-[-1px] min-[701px]:max-[1331px]:text-lg">
-          {import.meta.env.VITE_APP_STAGE === 'demo' ? 'LCNINE 물류 · DEMO' : 'LCNINE 물류'}
+    <div className="flex h-screen flex-col overflow-hidden bg-[#f5f6f8] text-[#18181b] print:h-auto print:overflow-visible print:bg-white">
+      <header className="flex h-16 shrink-0 items-stretch bg-white px-6 shadow-[0_1px_3px_rgba(0,0,0,0.06)] print:hidden">
+        <div className="mr-7 self-center text-[19px] font-bold text-[#18181b]">
+          {import.meta.env.VITE_APP_STAGE === 'demo'
+            ? 'LCNINE WMS · DEMO'
+            : 'LCNINE WMS'}
         </div>
-        <nav aria-label="탭" className="flex gap-1 self-stretch">
-          {STATION_TABS.map((t) => {
-            const active = tab?.key === t.key;
-            const Icon = TAB_ICONS[t.key];
+        <nav aria-label="메뉴" className="flex">
+          {STATION_MENU.map((m) => {
+            const active = menu?.key === m.key;
+
             return (
               <Link
-                key={t.key}
-                to={t.to}
+                key={m.key}
+                to={m.to}
                 data-active={String(active)}
                 className={cn(
-                  'relative flex items-center gap-1.5 px-[9px] text-[13px] font-semibold whitespace-nowrap hover:bg-[#eff6ff]',
+                  'flex items-center gap-[7px] px-3.5 text-sm font-semibold whitespace-nowrap',
                   active
-                    ? 'text-[#2563eb] after:absolute after:inset-x-[9px] after:bottom-0 after:h-[3px] after:rounded-t after:bg-[#2563eb]'
-                    : 'text-[#71717a]'
+                    ? 'text-[#2563eb] shadow-[inset_0_-3px_0_#2563eb]'
+                    : 'text-[#3f3f46]'
                 )}
               >
-                <Icon className="h-[17px] w-[17px] min-[701px]:max-[1331px]:hidden" strokeWidth={1.65} aria-hidden />
-                {t.label}
-                <Kbd tone="outline" className="text-[9px] min-[701px]:max-[1331px]:hidden">{t.key}</Kbd>
+                <svg
+                  viewBox="0 0 24 24"
+                  width="20"
+                  height="20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  aria-hidden
+                >
+                  <path d={MENU_ICONS[m.key]} />
+                </svg>
+                {m.label}
               </Link>
             );
           })}
         </nav>
-        <div className="ml-auto flex items-center gap-2.5 text-xs whitespace-nowrap text-[#71717a]">
+        <div className="ml-auto flex items-center">
           <NewBatchNotice />
           {developer.enabled && (
-            <Link to="/diagnostics" aria-label="개발자 진단" className="hover:text-[#27272a]">
+            <Link
+              to="/diagnostics"
+              aria-label="개발자 진단"
+              className="ml-3 text-[#71717a] hover:text-[#27272a]"
+            >
               <Wrench className="h-4 w-4" aria-hidden />
             </Link>
           )}
-          {worker.status === 'ready' && (
-            <Link
-              to="/settings"
-              aria-label={`로그인한 작업자 ${worker.identity.name}`}
-              className="flex items-center gap-2 hover:text-[#27272a]"
+          <Link
+            to="/outbound"
+            className="ml-3 flex h-[46px] items-center gap-2 rounded-full bg-[#2a7ef5] pr-5 pl-3.5 text-[15px] font-bold text-white shadow-[0_3px_8px_rgba(42,126,245,0.35)]"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="22"
+              height="22"
+              fill="none"
+              stroke="#fff"
+              strokeWidth="2"
+              aria-hidden
             >
-              <span aria-hidden className="grid h-[31px] w-[31px] place-items-center rounded-full bg-[#f4f4f5] text-xs text-[#52525b]">
-                {worker.identity.name.slice(0, 1)}
-              </span>
-              {worker.identity.name}
-            </Link>
-          )}
-          <span aria-hidden className="h-5 w-px bg-[#e4e4e7]" />
-          <Link to="/settings" className="flex items-center gap-1.5 hover:text-[#27272a]">
-            <Warehouse className="h-[17px] w-[17px]" strokeWidth={1.65} aria-hidden />
-            {warehouseName ?? '창고 미설정'}
-            <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+              <path d="M4 7V5h3M17 5h3v2M4 17v2h3M17 19h3v-2M8 9v6M11 9v6M14 9v6M16.5 9v6" />
+            </svg>
+            스캔
+          </Link>
+          <button
+            type="button"
+            aria-label="새로고침"
+            onClick={() => void queryClient.invalidateQueries()}
+            className="ml-3 flex h-10 w-10 items-center justify-center rounded-lg"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="22"
+              height="22"
+              fill="none"
+              stroke="#18181b"
+              strokeWidth="2"
+              aria-hidden
+            >
+              <path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" />
+            </svg>
+          </button>
+          <Link
+            to="/settings"
+            aria-label="내 정보"
+            data-active={String(pathname === '/settings')}
+            className={cn(
+              'ml-1 flex h-10 w-10 items-center justify-center rounded-lg',
+              pathname === '/settings' && 'bg-[#eff6ff]'
+            )}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="22"
+              height="22"
+              fill="none"
+              stroke={pathname === '/settings' ? '#2563eb' : '#18181b'}
+              strokeWidth="2"
+              aria-hidden
+            >
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 21c1-4 4-6 8-6s7 2 8 6" />
+            </svg>
           </Link>
         </div>
       </header>
-      {tab !== null && tab.sections.length > 0 && (
-        <nav
-          aria-label="하위 탭"
-          className="mx-[30px] mt-[18px] flex shrink-0 items-center gap-[5px] border-b border-[#e4e4e7] pb-2.5 print:hidden"
-        >
-          {tab.sections.map((s) => {
-            const active = section?.to === s.to;
-            return (
-              <Link
-                key={s.to}
-                to={s.to}
-                data-active={String(active)}
-                className={cn(
-                  'rounded-[5px] px-[13px] py-2 text-xs whitespace-nowrap hover:text-[#27272a]',
-                  active ? 'bg-white font-semibold text-[#27272a] shadow-[0_0_0_1px_#d4d4d8]' : 'font-medium text-[#71717a]'
-                )}
-              >
-                {s.label}
-              </Link>
-            );
-          })}
-        </nav>
+      {menu?.key !== 'home' && (
+        <div className="flex h-12 shrink-0 items-center gap-1.5 border-b border-[#eceef1] bg-white px-5 print:hidden">
+          <Link
+            to="/"
+            aria-label="홈으로"
+            className="flex h-9 w-9 items-center justify-center"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              fill="none"
+              stroke="#18181b"
+              strokeWidth="2"
+              aria-hidden
+            >
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
+          </Link>
+          <span className="text-[17px] font-bold text-[#18181b]">
+            {menu?.label ?? (pathname === '/settings' ? '내 정보' : '')}
+          </span>
+          {menu !== null && menu.sections.length > 0 && (
+            <nav
+              aria-label="하위 탭"
+              className="ml-auto flex items-center gap-[5px]"
+            >
+              {menu.sections.map((s) => {
+                const active = section?.to === s.to;
+
+                return (
+                  <Link
+                    key={s.to}
+                    to={s.to}
+                    data-active={String(active)}
+                    className={cn(
+                      'h-[34px] rounded-lg px-3 text-[13px] leading-[34px] whitespace-nowrap',
+                      active
+                        ? 'bg-[#18181b] font-semibold text-white'
+                        : 'border border-[#d4d7dd] bg-white text-[#3f3f46]'
+                    )}
+                  >
+                    {s.label}
+                  </Link>
+                );
+              })}
+            </nav>
+          )}
+        </div>
       )}
-      <main className="min-h-0 flex-1 overflow-y-auto px-[30px] py-[26px] print:overflow-visible print:p-0">
+      <main className="min-h-0 flex-1 overflow-y-auto px-7 pt-5 pb-7 print:overflow-visible print:p-0">
         <Outlet />
       </main>
       <FunctionKeyBar />
@@ -204,7 +300,11 @@ function ShellFrame() {
           data-flash={flash}
           className={cn(
             'pointer-events-none fixed inset-0 z-[90] border-[6px] print:hidden',
-            flash === 'error' ? 'border-[#C62828]' : flash === 'attention' ? 'border-[#E0A100]' : 'border-[#1E7A46]'
+            flash === 'error'
+              ? 'border-[#C62828]'
+              : flash === 'attention'
+                ? 'border-[#E0A100]'
+                : 'border-[#1E7A46]'
           )}
         />
       )}

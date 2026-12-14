@@ -1,8 +1,22 @@
 /* oxlint-disable react/only-export-components -- Provider 와 use… 훅을 한 파일에서 내보내면 이 규칙은 항상 걸린다. 컨텍스트를 모듈 밖에 노출하지 않으려고 한 파일로 둔다. */
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
-import { localStoragePrefs, type DevicePrefs } from '../../core/data/devicePrefs';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  localStoragePrefs,
+  type DevicePrefs,
+} from '../../core/data/devicePrefs';
 import { useScanObserver } from '../../core/hardware/scan/useScanner';
-import { createSoundPlayer, defaultToneSink, type ToneSink } from './soundPlayer';
+import {
+  createSoundPlayer,
+  defaultToneSink,
+  type ToneSink,
+} from './soundPlayer';
 import { readSoundPrefs } from './soundPrefs';
 import type { FeedbackKind } from './tones';
 
@@ -14,7 +28,10 @@ interface FeedbackApi {
   clearFlash(): void;
 }
 
-const SignalContext = createContext<FeedbackApi>({ signal: () => {}, clearFlash: () => {} });
+const SignalContext = createContext<FeedbackApi>({
+  signal: () => {},
+  clearFlash: () => {},
+});
 const FlashContext = createContext<Flash>(null);
 
 /**
@@ -41,7 +58,11 @@ export function FeedbackProvider({
     return {
       signal(kind) {
         player.play(kind);
-        setFlash(kind === 'error' || kind === 'complete' || kind === 'attention' ? kind : null);
+        setFlash(
+          kind === 'error' || kind === 'complete' || kind === 'attention'
+            ? kind
+            : null
+        );
       },
       clearFlash() {
         setFlash(null);

@@ -209,7 +209,9 @@ describe('SessionCountScreen', () => {
       await screen.findByRole('button', { name: '스캔:A-01-02' })
     );
     expect(await screen.findByTestId('count-line-2')).toHaveTextContent('2');
-    expect(screen.getByTestId('count-line-1')).toHaveTextContent('아직 세지 않음');
+    expect(screen.getByTestId('count-line-1')).toHaveTextContent(
+      '아직 세지 않음'
+    );
   });
 
   it('상품 스캔은 응답의 절대 카운트로 라인을 덮어쓴다', async () => {
@@ -872,7 +874,9 @@ describe('SessionCountScreen 차이 확인 버튼 배치', () => {
 
   it('핸드헬드에서는 폭을 꽉 채운다', async () => {
     renderScreen([]);
-    expect(await screen.findByRole('button', { name: /차이 확인/ })).toHaveClass('w-full');
+    expect(
+      await screen.findByRole('button', { name: /차이 확인/ })
+    ).toHaveClass('w-full');
   });
 
   it('스테이션에서는 오른쪽 정렬한 보통 크기다', async () => {

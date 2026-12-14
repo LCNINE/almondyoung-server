@@ -198,7 +198,9 @@ describe('배치 피킹 목록', () => {
     setup();
     const back = await screen.findByRole('button', { name: '배치 현황으로' });
     expect(back.className).toContain('bg-white');
-    expect(screen.getByRole('heading', { level: 1, name: '피킹 목록' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 1, name: '피킹 목록' })
+    ).toBeInTheDocument();
     const print = await screen.findByRole('button', { name: '인쇄' });
     expect(print.className).toContain('bg-[#2563eb]');
   });

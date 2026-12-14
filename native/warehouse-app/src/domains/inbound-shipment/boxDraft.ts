@@ -46,7 +46,7 @@ export const canApplyList = (line: BoxLine): boolean =>
 export function setLineQty(
   draft: BoxDraft,
   lineId: string,
-  qty: number,
+  qty: number
 ): BoxDraft {
   if (!validQty(qty)) return draft;
   return {
@@ -75,8 +75,7 @@ export function applyList(draft: BoxDraft, line: BoxLine): BoxDraft {
 }
 
 export type ScanTarget =
-  | { kind: 'line'; lineId: string }
-  | { kind: 'unplanned'; skuId: string };
+  { kind: 'line'; lineId: string } | { kind: 'unplanned'; skuId: string };
 
 /**
  * 합계가 상한을 넘기면 `rejected: true` 와 함께 초안을 그대로 돌려준다(호출자가 오류음).
@@ -86,18 +85,17 @@ export function applyScan(
   box: BoxView,
   sku: { id: string; code: string; name: string },
   increment: number,
-  currentLineId: string | null,
+  currentLineId: string | null
 ): { draft: BoxDraft; target: ScanTarget; rejected?: true } {
   if (!Number.isInteger(increment) || increment < 1) {
     const target: ScanTarget = { kind: 'unplanned', skuId: sku.id };
     return { draft, target, rejected: true };
   }
   const matches = box.lines.filter(
-    (l) => l.kind === 'sku' && l.skuId === sku.id,
+    (l) => l.kind === 'sku' && l.skuId === sku.id
   );
   if (matches.length > 0) {
-    const line =
-      matches.find((l) => l.lineId === currentLineId) ?? matches[0];
+    const line = matches.find((l) => l.lineId === currentLineId) ?? matches[0];
     const target: ScanTarget = { kind: 'line', lineId: line.lineId };
     const next = (draft.cells[line.lineId]?.qty ?? 0) + increment;
     if (!validQty(next)) return { draft, target, rejected: true };
@@ -119,16 +117,21 @@ export function applyScan(
 export function setUnplannedQty(
   draft: BoxDraft,
   skuId: string,
-  qty: number,
+  qty: number
 ): BoxDraft {
   if (!validQty(qty)) return draft;
   if (!draft.unplanned.some((u) => u.skuId === skuId)) return draft;
   if (qty === 0) {
-    return { ...draft, unplanned: draft.unplanned.filter((u) => u.skuId !== skuId) };
+    return {
+      ...draft,
+      unplanned: draft.unplanned.filter((u) => u.skuId !== skuId),
+    };
   }
   return {
     ...draft,
-    unplanned: draft.unplanned.map((u) => (u.skuId === skuId ? { ...u, qty } : u)),
+    unplanned: draft.unplanned.map((u) =>
+      u.skuId === skuId ? { ...u, qty } : u
+    ),
   };
 }
 
@@ -142,7 +145,7 @@ export const blankLineIds = (draft: BoxDraft, box: BoxView): string[] =>
  */
 export function reconcileDraft(
   draft: BoxDraft,
-  box: BoxView,
+  box: BoxView
 ): { draft: BoxDraft; changedLineIds: string[] } {
   const cells: BoxDraft['cells'] = {};
   const snapshot: BoxDraft['snapshot'] = {};
@@ -156,7 +159,8 @@ export function reconcileDraft(
     const expectedChanged = !!old && old.expectedQty !== l.expectedQty;
     if (identityChanged || expectedChanged) changedLineIds.push(l.lineId);
     if (!cell) continue;
-    if (identityChanged || (expectedChanged && cell.method === 'list')) continue;
+    if (identityChanged || (expectedChanged && cell.method === 'list'))
+      continue;
     cells[l.lineId] = cell;
   }
   for (const lineId of Object.keys(draft.snapshot)) {
@@ -186,14 +190,18 @@ export function confirmBlock(draft: BoxDraft, box: BoxView): ConfirmBlock {
   const stale = box.lines
     .filter((l) => {
       const c = draft.cells[l.lineId];
-      return c?.method === 'list' && (!canApplyList(l) || c.qty !== l.expectedQty);
+      return (
+        c?.method === 'list' && (!canApplyList(l) || c.qty !== l.expectedQty)
+      );
     })
     .map((l) => l.lineId);
   if (stale.length > 0) return { reason: 'stale_list', lineIds: stale };
   const listed = new Set(
-    box.lines.filter((l) => l.kind === 'sku' && l.skuId).map((l) => l.skuId),
+    box.lines.filter((l) => l.kind === 'sku' && l.skuId).map((l) => l.skuId)
   );
-  const dup = draft.unplanned.filter((u) => listed.has(u.skuId)).map((u) => u.skuId);
+  const dup = draft.unplanned
+    .filter((u) => listed.has(u.skuId))
+    .map((u) => u.skuId);
   if (dup.length > 0) return { reason: 'unplanned_on_list', skuIds: dup };
   if (box.origin === 'added' && draft.unplanned.length === 0) {
     return { reason: 'empty_added_box' };
@@ -209,7 +217,10 @@ export function toReceiveBody(draft: BoxDraft, box: BoxView): ReceiveBoxBody {
       const c = draft.cells[l.lineId];
       return { lineId: l.lineId, countedQty: c.qty, method: c.method };
     }),
-    unplanned: draft.unplanned.map((u) => ({ skuId: u.skuId, quantity: u.qty })),
+    unplanned: draft.unplanned.map((u) => ({
+      skuId: u.skuId,
+      quantity: u.qty,
+    })),
   };
 }
 
@@ -241,7 +252,12 @@ export function reviewRows(draft: BoxDraft, box: BoxView): ReviewRow[] {
     }
   }
   for (const u of draft.unplanned) {
-    rows.push({ kind: 'unplanned', label: u.skuName, expected: null, counted: u.qty });
+    rows.push({
+      kind: 'unplanned',
+      label: u.skuName,
+      expected: null,
+      counted: u.qty,
+    });
   }
   return rows;
 }

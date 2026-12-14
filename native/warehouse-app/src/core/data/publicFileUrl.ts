@@ -1,5 +1,8 @@
 /** 공개 파일 주소의 앞부분. 따로 주지 않으면 core 와 같은 도메인의 file 주소를 쓴다. */
-export function filePublicBase(explicit: string | undefined, apiBaseUrl: string): string | null {
+export function filePublicBase(
+  explicit: string | undefined,
+  apiBaseUrl: string
+): string | null {
   if (explicit) {
     return explicit.replace(/\/+$/, '');
   }
@@ -19,6 +22,9 @@ export function filePublicBase(explicit: string | undefined, apiBaseUrl: string)
   }
 }
 
-export function publicFileUrl(base: string | null, fileId: string): string | null {
+export function publicFileUrl(
+  base: string | null,
+  fileId: string
+): string | null {
   return base ? `${base}/files/public/${fileId}` : null;
 }

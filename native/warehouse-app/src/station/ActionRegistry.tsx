@@ -1,5 +1,13 @@
 /* oxlint-disable react/only-export-components -- Provider 와 use… 훅을 한 파일에서 내보내면 이 규칙은 항상 걸린다(src/app/session-context.tsx·warehouse-context.tsx 도 같은 경고를 낸다). 컨텍스트를 모듈 밖에 노출하지 않으려고 한 파일로 둔다. */
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   actionsSignature,
   assertUniqueKeys,
@@ -13,7 +21,10 @@ import type { StationKey } from './keys';
 export interface RegistryApi {
   register(layerId: number, actions: readonly StationAction[]): void;
   unregister(layerId: number): void;
-  setDigitHandler(layerId: number, handler: ((digit: number) => void) | null): void;
+  setDigitHandler(
+    layerId: number,
+    handler: ((digit: number) => void) | null
+  ): void;
   setKeyHints(layerId: number, hints: readonly KeyHint[] | null): void;
   /** 이벤트 처리기용 — 렌더와 무관하게 마지막 등록(최신 `run`)으로 판정한다. */
   resolveKey(key: StationKey): KeyDispatch;
@@ -29,7 +40,9 @@ export interface KeyHint {
 const ApiContext = createContext<RegistryApi | null>(null);
 const HintsContext = createContext<readonly KeyHint[]>([]);
 /** 표시용 — `run` 이 낡았을 수 있다(서명 불변이면 갱신 안 함). 실행은 `RegistryApi.resolveKey`. */
-const ResolvedContext = createContext<ReadonlyMap<StationKey, StationAction>>(new Map());
+const ResolvedContext = createContext<ReadonlyMap<StationKey, StationAction>>(
+  new Map()
+);
 
 let nextLayerId = 0;
 /**
@@ -48,7 +61,9 @@ function ordered<T>(map: ReadonlyMap<number, T>): T[] {
 export function ActionRegistryProvider({ children }: { children: ReactNode }) {
   const layers = useRef(new Map<number, readonly StationAction[]>());
   const digits = useRef(new Map<number, (digit: number) => void>());
-  const [resolved, setResolved] = useState<ReadonlyMap<StationKey, StationAction>>(() => new Map());
+  const [resolved, setResolved] = useState<
+    ReadonlyMap<StationKey, StationAction>
+  >(() => new Map());
   const hintLayers = useRef(new Map<number, readonly KeyHint[]>());
   const [hints, setHints] = useState<readonly KeyHint[]>([]);
 
@@ -61,7 +76,11 @@ export function ActionRegistryProvider({ children }: { children: ReactNode }) {
         layers.current.set(layerId, actions);
         // 렌더마다 새 배열·새 run 이 와도 그리는 값이 같으면 다시 알리지 않는다 — 알리면 바가 매 렌더 다시 그려지고,
         // 등록하는 쪽이 바를 구독하면 무한 렌더가 된다. run 은 resolveKey 가 늘 최신 등록에서 꺼낸다.
-        if (!previous || actionsSignature(previous) !== actionsSignature(actions)) setResolved(current());
+        if (
+          !previous ||
+          actionsSignature(previous) !== actionsSignature(actions)
+        )
+          setResolved(current());
       },
       unregister(layerId) {
         layers.current.delete(layerId);
@@ -119,7 +138,9 @@ export function useKeyHints(): readonly KeyHint[] {
 }
 
 /** 숫자 명령(`%91%N`)을 받을 곳 — 「수량」 입력 중인 화면만 건다(스펙 §5.3). 가장 안쪽 하나만 받는다. */
-export function useDigitCommands(handler: ((digit: number) => void) | null): void {
+export function useDigitCommands(
+  handler: ((digit: number) => void) | null
+): void {
   const api = useContext(ApiContext);
   const layerId = useLayerId();
   useEffect(() => {

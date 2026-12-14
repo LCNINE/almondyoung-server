@@ -1,19 +1,49 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BatchCards } from './BatchCards';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useWarehouse } from '../../app/warehouse-context';
 import { useApiClient } from '../../core/data/ApiClientProvider';
-import { localStoragePrefs, type DevicePrefs } from '../../core/data/devicePrefs';
+import {
+  localStoragePrefs,
+  type DevicePrefs,
+} from '../../core/data/devicePrefs';
 import { errorMessage } from '../../core/data/errorMessage';
 import { NetworkError } from '../../core/data/httpClient';
-import { printRaw, readLabelPrinter, type PrintRaw } from '../../core/hardware/print/labelPrinter';
+import {
+  printRaw,
+  readLabelPrinter,
+  type PrintRaw,
+} from '../../core/hardware/print/labelPrinter';
 import { requestBoxChecksOpen } from '../../core/operations/boxChecks';
 import { useBoxChecks } from '../../core/operations/workArea';
-import { useHumanKeys, useScanEmit, useScanner } from '../../core/hardware/scan/useScanner';
-import { batchNameOf, batchProgressOf, useBatchWorkItems } from '../../domains/outbound/batchStatus';
-import { classifyInspectScan, inspectionGateOf, isNotFound, lineOfBarcode } from '../../domains/outbound/inspection';
-import { clearLastBox, readLastBatch, readLastBox, writeLastBox } from '../../domains/outbound/lastBox';
-import { fetchShipmentByWaybill, useOutboundBatches } from '../../domains/outbound/queries';
+import {
+  useHumanKeys,
+  useScanEmit,
+  useScanner,
+} from '../../core/hardware/scan/useScanner';
+import {
+  batchNameOf,
+  batchProgressOf,
+  useBatchWorkItems,
+} from '../../domains/outbound/batchStatus';
+import {
+  classifyInspectScan,
+  inspectionGateOf,
+  isNotFound,
+  lineOfBarcode,
+} from '../../domains/outbound/inspection';
+import {
+  clearLastBox,
+  readLastBatch,
+  writeLastBatch,
+  readLastBox,
+  writeLastBox,
+} from '../../domains/outbound/lastBox';
+import {
+  fetchShipmentByWaybill,
+  useOutboundBatches,
+} from '../../domains/outbound/queries';
 import type { ShortPickResult } from '../../domains/outbound/shortPick';
 import type { ShipmentByWaybill } from '../../domains/outbound/types';
 import { WarehousePicker } from '../../domains/warehouse/WarehousePicker';
@@ -50,30 +80,61 @@ import { printWaybill } from './printWaybill';
 import { pushRecent, type RecentEntry } from './recent';
 import { needsReturnPutaway, useMyReturnBin } from './returnBinView';
 import { WithdrawWork } from './WithdrawWork';
-import { INTAKE_BLOCKED_MESSAGE, ScanWaitingError, UNCERTAIN_SCAN_MESSAGE } from './useInspectionBox';
+import {
+  INTAKE_BLOCKED_MESSAGE,
+  ScanWaitingError,
+  UNCERTAIN_SCAN_MESSAGE,
+} from './useInspectionBox';
 
 /** 화면이 스스로 거절한 것 — 문구를 그대로 보인다(서버 오류 문구 변환을 거치지 않는다) */
 class Refusal extends Error {}
 
 const LOOKING_UP_MESSAGE = '송장을 확인하고 있어요. 다시 찍어 주세요.';
-export const SCAN_NOT_SENT_MESSAGE = '연결이 끊겨 이 스캔은 반영하지 않았어요. 연결된 뒤 다시 찍어 주세요.';
-const EXCESS_MESSAGE = '출고가 끝난 상자에 찍은 상품은 반영되지 않았어요. 상품을 확인해 주세요.';
-const SHORT_PICKED_ELSEWHERE_MESSAGE = '앞 상자의 결품이 반영됐어요. 그 송장을 다시 찍어 주세요.';
-const REFILLED_ELSEWHERE_MESSAGE = '앞 상자의 결품이 반영돼 새 송장을 출력했어요. 보충 대기예요.';
-const WITHDRAWN_ELSEWHERE_MESSAGE = '상자를 뺐어요. 그 송장을 다시 찍어 주세요.';
+export const SCAN_NOT_SENT_MESSAGE =
+  '연결이 끊겨 이 스캔은 반영하지 않았어요. 연결된 뒤 다시 찍어 주세요.';
+const EXCESS_MESSAGE =
+  '출고가 끝난 상자에 찍은 상품은 반영되지 않았어요. 상품을 확인해 주세요.';
+const SHORT_PICKED_ELSEWHERE_MESSAGE =
+  '앞 상자의 결품이 반영됐어요. 그 송장을 다시 찍어 주세요.';
+const REFILLED_ELSEWHERE_MESSAGE =
+  '앞 상자의 결품이 반영돼 새 송장을 출력했어요. 보충 대기예요.';
+const WITHDRAWN_ELSEWHERE_MESSAGE =
+  '상자를 뺐어요. 그 송장을 다시 찍어 주세요.';
 
 const WITHDRAWN_SCAN_MESSAGE = '이미 다 뺀 상자예요. 다음 송장을 찍어 주세요.';
 const NEW_WAYBILL_FIRST_MESSAGE = '새 송장을 먼저 찍어 주세요.';
-export const LEFT_BATCH_MESSAGE = '이 상자는 배치에서 빠졌어요. 방금 찍은 상품은 담지 말고, 담아 둔 상품을 꺼내 찍어 주세요.';
+export const LEFT_BATCH_MESSAGE =
+  '이 상자는 배치에서 빠졌어요. 방금 찍은 상품은 담지 말고, 담아 둔 상품을 꺼내 찍어 주세요.';
 
 /** 스테이션 F1 출고 검수(스펙 §6) — 송장 스캔 즉시 시작, 상품 스캔 = +1, 마지막 스캔 = 출고, 다음 송장 */
-export function InspectionScreen({ prefs = localStoragePrefs, print = printRaw }: { prefs?: DevicePrefs; print?: PrintRaw }) {
+export function InspectionScreen({
+  prefs = localStoragePrefs,
+  print = printRaw,
+}: {
+  prefs?: DevicePrefs;
+  print?: PrintRaw;
+}) {
   const { warehouseId } = useWarehouse();
   if (!warehouseId) return <WarehousePicker />;
-  return <Inspection key={warehouseId} warehouseId={warehouseId} prefs={prefs} print={print} />;
+  return (
+    <Inspection
+      key={warehouseId}
+      warehouseId={warehouseId}
+      prefs={prefs}
+      print={print}
+    />
+  );
 }
 
-function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs: DevicePrefs; print: PrintRaw }) {
+function Inspection({
+  warehouseId,
+  prefs,
+  print,
+}: {
+  warehouseId: string;
+  prefs: DevicePrefs;
+  print: PrintRaw;
+}) {
   const api = useApiClient();
   const queryClient = useQueryClient();
   const { signal } = useFeedback();
@@ -86,7 +147,9 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
   const [last, setLast] = useState<LastBox | null>(null);
   const [recent, setRecent] = useState<RecentEntry[]>([]);
   const [manual, setManual] = useState<string | null>(null);
-  const [batchId, setBatchId] = useState<string | null>(() => readLastBox(prefs)?.batchId ?? readLastBatch(prefs)?.id ?? null);
+  const [batchId, setBatchId] = useState<string | null>(
+    () => readLastBox(prefs)?.batchId ?? readLastBatch(prefs)?.id ?? null
+  );
   const work = useRef<BoxWorkHandle | null>(null);
   // 진행 중인 작업 수 — 결품 결과는 거절하지 않고 겹쳐 들어온다(run 의 force)
   const busy = useRef(0);
@@ -108,15 +171,14 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
     work.current = null;
     setView(next);
     // 빠진 박스는 배치 분모에서 빠진다 — 어느 경로(결품·F11·뺄 상품)로 왔든 상태바가 바로 따라오게
-    if (next.kind === 'withdrawn') void queryClient.invalidateQueries({ queryKey: ['batch-work-items'] });
+    if (next.kind === 'withdrawn')
+      void queryClient.invalidateQueries({ queryKey: ['batch-work-items'] });
   };
 
   // 상태바의 배치 진행(스펙 §5.5) — 마지막으로 연 박스의 배치
   const batches = useOutboundBatches(warehouseId, 'picking');
   const batchItems = useBatchWorkItems(batchId);
   const batch = batches.data?.find((b) => b.id === batchId);
-  const progress = batch && batchItems.data ? batchProgressOf(batch.batchNumber, batchItems.data) : null;
-  useBatchProgress(progress);
   // 시작만 한 배치는 진행 중 목록에 없다 — 배치 현황이 남긴 번호·이름으로 보인다
   const saved = readLastBatch(prefs);
   const label = batch
@@ -124,24 +186,35 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
     : saved && saved.id === batchId
       ? { code: saved.batchNumber, name: saved.name }
       : null;
-  const counted = label && batchItems.data ? batchProgressOf(label.code, batchItems.data) : null;
+  const counted =
+    label && batchItems.data
+      ? batchProgressOf(label.code, batchItems.data)
+      : null;
+  useBatchProgress(counted);
   const waitingBatch: WaitingBatch | null =
-    label && counted && counted.done < counted.total ? { ...counted, name: label.name } : null;
+    label && counted && counted.done < counted.total
+      ? { ...counted, name: label.name }
+      : null;
 
   const note = useCallback(
-    (entry: Omit<RecentEntry, 'id' | 'at'>) => setRecent((list) => pushRecent(list, { ...entry, at: Date.now() })),
+    (entry: Omit<RecentEntry, 'id' | 'at'>) =>
+      setRecent((list) => pushRecent(list, { ...entry, at: Date.now() })),
     []
   );
   const reject = useCallback(
     (message: string, detail?: string, item?: string, unapplied?: boolean) => {
       setAlert({ message, detail, item, unapplied });
       signal('error');
-      note({ kind: 'error', text: item && detail ? `${item} ${detail}` : (detail ?? message) });
+      note({
+        kind: 'error',
+        text: item && detail ? `${item} ${detail}` : (detail ?? message),
+      });
     },
     [signal, note]
   );
 
-  const lookup = (code: string) => fetchShipmentByWaybill(api, code, warehouseId);
+  const lookup = (code: string) =>
+    fetchShipmentByWaybill(api, code, warehouseId);
   /** 하던 박스를 다시 열지 못했다 — 그 박스의 배치 대신 배치 현황이 남긴 배치를 본다 */
   const forgetRestoredBox = () => {
     clearLastBox(prefs);
@@ -150,12 +223,15 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
   const printFor = async (shipmentId: string): Promise<PrintStatus> => {
     const outcome = await printWaybill({ api, print, prefs }, shipmentId);
     void queryClient.invalidateQueries({ queryKey: ['waybill-label-states'] });
-    return outcome.ok ? { kind: 'printed' } : { kind: 'failed', message: outcome.message };
+    return outcome.ok
+      ? { kind: 'printed' }
+      : { kind: 'failed', message: outcome.message };
   };
   /** 출력 결과를 그 박스의 새 송장 화면에 싣는다 — 그 사이 다른 화면으로 갔으면 버린다 */
   const settlePrint = (shipmentId: string, status: PrintStatus) => {
     const current = viewRef.current;
-    if (current.kind === 'reprint' && current.box.shipmentId === shipmentId) go({ ...current, print: status });
+    if (current.kind === 'reprint' && current.box.shipmentId === shipmentId)
+      go({ ...current, print: status });
   };
 
   /**
@@ -172,7 +248,11 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
     try {
       await task();
     } catch (error) {
-      reject(error instanceof Refusal ? error.message : errorMessage(error, 'outbound'));
+      reject(
+        error instanceof Refusal
+          ? error.message
+          : errorMessage(error, 'outbound')
+      );
     } finally {
       busy.current -= 1;
       setRunning(busy.current > 0);
@@ -190,19 +270,30 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
     try {
       outcome = await work.current?.settle();
     } catch (error) {
-      throw new Refusal(error instanceof ScanWaitingError ? error.message : UNCERTAIN_SCAN_MESSAGE);
+      throw new Refusal(
+        error instanceof ScanWaitingError
+          ? error.message
+          : UNCERTAIN_SCAN_MESSAGE
+      );
     }
-    if (outcome === 'checking' && current.kind === 'inspect') note({ kind: 'check', text: current.box.trackingNo });
+    if (outcome === 'checking' && current.kind === 'inspect')
+      note({ kind: 'check', text: current.box.trackingNo });
   };
 
   /** 조회 결과로 화면을 정한다(스펙 §6.2). quiet 는 하던 박스 복구 — 거절이면 조용히 대기로 */
-  const show = async (found: ShipmentByWaybill, quiet = false, announce = true, why?: WithdrawCause) => {
+  const show = async (
+    found: ShipmentByWaybill,
+    quiet = false,
+    announce = true,
+    why?: WithdrawCause
+  ) => {
     const gate = inspectionGateOf(found, { warehouseId, canPrint });
     // 같은 상자를 다시 찍어 다시 그려도 이 화면에서 본 까닭(결품)은 이어 간다
     const current = viewRef.current;
     const cause =
       why ??
-      ((current.kind === 'withdraw' || current.kind === 'withdrawn') && current.box.shipmentId === found.shipmentId
+      ((current.kind === 'withdraw' || current.kind === 'withdrawn') &&
+      current.box.shipmentId === found.shipmentId
         ? current.cause
         : undefined);
     if (gate.kind === 'reject') {
@@ -219,7 +310,13 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
     }
     if (gate.kind === 'withdrawn') {
       clearLastBox(prefs);
-      go({ kind: 'withdrawn', box: found, seq: ++seq.current, exitTo: found.exitTo, cause });
+      go({
+        kind: 'withdrawn',
+        box: found,
+        seq: ++seq.current,
+        exitTo: found.exitTo,
+        cause,
+      });
       return;
     }
     if (gate.kind === 'withdraw') {
@@ -237,10 +334,16 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
     }
     if (gate.kind === 'reprint') {
       clearLastBox(prefs);
-      go({ kind: 'reprint', box: found, changes: gate.changes, print: { kind: 'printing' } });
+      go({
+        kind: 'reprint',
+        box: found,
+        changes: gate.changes,
+        print: { kind: 'printing' },
+      });
       const status = await printFor(found.shipmentId);
       settlePrint(found.shipmentId, status);
-      if (status.kind === 'printed') note({ kind: 'printed', text: found.trackingNo });
+      if (status.kind === 'printed')
+        note({ kind: 'printed', text: found.trackingNo });
       else signal('error');
       return;
     }
@@ -314,7 +417,10 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
    * 상품을 찍었는데 그 사이 박스가 배치에서 빠졌다 — 다시 조회해 뺄 상품 화면으로 넘기고 이유를 알린다.
    * 이미 다른 조회가 돌고 있으면(배치 확인이 먼저 알아챘다) 그 조회가 화면을 바꿀 때 이유를 싣는다
    */
-  const onWithdrawnWhileScanning = (box: ShipmentByWaybill, barcode: string) => {
+  const onWithdrawnWhileScanning = (
+    box: ShipmentByWaybill,
+    barcode: string
+  ) => {
     if (!inspecting(box.shipmentId)) {
       reject(LEFT_BATCH_MESSAGE, barcode);
       return;
@@ -346,7 +452,11 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
   };
 
   /** 박스를 든 채 찍은 송장(U13) — 앞 상품 스캔을 다 보낸 뒤 내려놓고 연다. 송장이 아니었으면(404) 상품으로 넘긴다 */
-  const switchTo = (code: string, kind: 'same-waybill' | 'maybe-waybill', current: ShipmentByWaybill) =>
+  const switchTo = (
+    code: string,
+    kind: 'same-waybill' | 'maybe-waybill',
+    current: ShipmentByWaybill
+  ) =>
     run(async () => {
       // 연결 전엔 어차피 내려놓을 수 없다 — 응답 없는 조회를 기다리지 않는다
       if (work.current?.waitingForNetwork?.()) await settleWork();
@@ -368,7 +478,8 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
       }
       await settleWork();
       // 같은 박스면 방금 보낸 스캔까지 반영된 진행으로 다시 연다 — 몇 번을 찍어도 서버는 바뀌지 않는다(§6.2)
-      if (found === null || found.shipmentId === current.shipmentId) found = await lookup(code);
+      if (found === null || found.shipmentId === current.shipmentId)
+        found = await lookup(code);
       await show(found);
     });
 
@@ -438,7 +549,9 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
   };
   const scanRef = useRef(onScan);
   scanRef.current = onScan;
-  useScanner(useCallback((event: { code: string }) => scanRef.current(event.code), []));
+  useScanner(
+    useCallback((event: { code: string }) => scanRef.current(event.code), [])
+  );
 
   // §5.6 — 송장 대기에서 사람이 숫자를 치면 직접 입력칸이 열린다(송장 바코드가 훼손됐을 때).
   // 오류가 떠 있으면 빨간 칸이 입력칸 자리를 차지하므로 함께 지운다
@@ -481,13 +594,22 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
    * 박스 화면이 내는 거절. 화면이 아직 그 박스면 알리고, 다른 박스로 넘어간 뒤 늦게 온 것(박스 빼기 실패)이면
    * 든 박스에 빨간 칸·오류음을 내지 않고 최근 목록에만 적는다
    */
-  const boxAlert = (box: ShipmentByWaybill) => (message: string, detail?: string, item?: string, unapplied?: boolean) => {
-    const current = viewRef.current;
-    if (current.kind !== 'waiting' && current.box.shipmentId === box.shipmentId) reject(message, detail, item, unapplied);
-    else note({ kind: 'error', text: `${box.trackingNo} ${message}` });
-  };
+  const boxAlert =
+    (box: ShipmentByWaybill) =>
+    (message: string, detail?: string, item?: string, unapplied?: boolean) => {
+      const current = viewRef.current;
+      if (
+        current.kind !== 'waiting' &&
+        current.box.shipmentId === box.shipmentId
+      )
+        reject(message, detail, item, unapplied);
+      else note({ kind: 'error', text: `${box.trackingNo} ${message}` });
+    };
 
-  const onShipped = (box: ShipmentByWaybill, final: { name: string; quantity: number } | null) => {
+  const onShipped = (
+    box: ShipmentByWaybill,
+    final: { name: string; quantity: number } | null
+  ) => {
     clearLastBox(prefs);
     signal('complete');
     if (final) note({ kind: 'scan', text: final.name, qty: final.quantity });
@@ -540,8 +662,14 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
           return;
         }
         const status = await printFor(box.shipmentId);
-        if (status.kind === 'printed') note({ kind: 'printed', text: box.trackingNo });
-        reject(status.kind === 'failed' ? status.message : REFILLED_ELSEWHERE_MESSAGE, box.trackingNo);
+        if (status.kind === 'printed')
+          note({ kind: 'printed', text: box.trackingNo });
+        reject(
+          status.kind === 'failed'
+            ? status.message
+            : REFILLED_ELSEWHERE_MESSAGE,
+          box.trackingNo
+        );
         return;
       }
       if (result.outcome !== 'refilled') {
@@ -550,17 +678,31 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
         return;
       }
       clearLastBox(prefs);
-      const nameOf = (skuId: string) => box.lines.find((line) => line.skuId === skuId)?.skuName ?? skuId;
-      const items = result.refills.map((refill) => ({ locationCode: refill.locationCode, name: nameOf(refill.skuId), qty: refill.qty }));
+      const nameOf = (skuId: string) =>
+        box.lines.find((line) => line.skuId === skuId)?.skuName ?? skuId;
+      const items = result.refills.map((refill) => ({
+        locationCode: refill.locationCode,
+        name: nameOf(refill.skuId),
+        qty: refill.qty,
+      }));
       setAlert(null);
       go({ kind: 'waiting' });
-      setLast({ kind: 'refilled', trackingNo: box.trackingNo, shipmentId: box.shipmentId, items, print: { kind: 'printing' } });
+      setLast({
+        kind: 'refilled',
+        trackingNo: box.trackingNo,
+        shipmentId: box.shipmentId,
+        items,
+        print: { kind: 'printing' },
+      });
       signal('success');
       const status = await printFor(box.shipmentId);
       setLast((current) =>
-        current?.kind === 'refilled' && current.shipmentId === box.shipmentId ? { ...current, print: status } : current
+        current?.kind === 'refilled' && current.shipmentId === box.shipmentId
+          ? { ...current, print: status }
+          : current
       );
-      if (status.kind === 'printed') note({ kind: 'printed', text: box.trackingNo });
+      if (status.kind === 'printed')
+        note({ kind: 'printed', text: box.trackingNo });
       else signal('error');
     }, true);
 
@@ -587,9 +729,12 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
       setLast({ ...target, print: { kind: 'printing' } });
       const status = await printFor(target.shipmentId);
       setLast((current) =>
-        current?.kind === 'refilled' && current.shipmentId === target.shipmentId ? { ...current, print: status } : current
+        current?.kind === 'refilled' && current.shipmentId === target.shipmentId
+          ? { ...current, print: status }
+          : current
       );
-      if (status.kind === 'printed') note({ kind: 'printed', text: target.trackingNo });
+      if (status.kind === 'printed')
+        note({ kind: 'printed', text: target.trackingNo });
       else signal('error');
     });
 
@@ -602,12 +747,20 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
       go({ ...current, print: { kind: 'printing' } });
       const status = await printFor(current.box.shipmentId);
       settlePrint(current.box.shipmentId, status);
-      if (status.kind === 'printed') note({ kind: 'printed', text: current.box.trackingNo });
+      if (status.kind === 'printed')
+        note({ kind: 'printed', text: current.box.trackingNo });
       else signal('error');
     });
 
-  const putDownAction: StationAction = { ...INSPECTION_ACTIONS.putDown, enabled: true, run: () => void putDown() };
-  const returnBin = useMyReturnBin(warehouseId, view.kind === 'withdrawn' ? view.seq : null);
+  const putDownAction: StationAction = {
+    ...INSPECTION_ACTIONS.putDown,
+    enabled: true,
+    run: () => void putDown(),
+  };
+  const returnBin = useMyReturnBin(
+    warehouseId,
+    view.kind === 'withdrawn' ? view.seq : null
+  );
   const boxCheckCount = useBoxChecks().length;
   const toReturnPutaway: StationAction = {
     ...RETURN_PUTAWAY_ACTION,
@@ -631,22 +784,28 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
           ? needsReturnPutaway(returnBin)
             ? [toReturnPutaway, putDownAction]
             : [putDownAction]
-        : view.kind === 'waiting'
-          ? [
-              ...(boxCheckCount > 0
-                ? [{ ...INSPECTION_ACTIONS.boxChecks, enabled: true, run: requestBoxChecksOpen }]
-                : []),
-              ...(last?.kind === 'refilled'
-                ? [
-                    {
-                      ...INSPECTION_ACTIONS.reprint,
-                      enabled: canPrint && last.print.kind !== 'printing',
-                      run: () => void reprintLast(),
-                    },
-                  ]
-                : []),
-            ]
-          : [];
+          : view.kind === 'waiting'
+            ? [
+                ...(boxCheckCount > 0
+                  ? [
+                      {
+                        ...INSPECTION_ACTIONS.boxChecks,
+                        enabled: true,
+                        run: requestBoxChecksOpen,
+                      },
+                    ]
+                  : []),
+                ...(last?.kind === 'refilled'
+                  ? [
+                      {
+                        ...INSPECTION_ACTIONS.reprint,
+                        enabled: canPrint && last.print.kind !== 'printing',
+                        run: () => void reprintLast(),
+                      },
+                    ]
+                  : []),
+              ]
+            : [];
   useStationActions(actions);
 
   switch (view.kind) {
@@ -696,27 +855,39 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
               {alert && alert.message !== NEW_WAYBILL_FIRST_MESSAGE ? (
                 <BigPanel content={{ kind: 'alert', ...alert }} />
               ) : view.print.kind === 'failed' ? (
-                <BigPanel content={{ kind: 'alert', message: view.print.message }} />
+                <BigPanel
+                  content={{ kind: 'alert', message: view.print.message }}
+                />
               ) : (
                 <BigPanel
                   content={{
                     kind: 'notice',
-                    title: view.print.kind === 'printing' ? '새 송장 출력 중' : '새 송장 출력됨',
+                    title:
+                      view.print.kind === 'printing'
+                        ? '새 송장 출력 중'
+                        : '새 송장 출력됨',
                     message: '옛 송장은 버리고 새 송장을 찍으세요',
                   }}
                 />
               )}
               {alert && alert.message === NEW_WAYBILL_FIRST_MESSAGE ? (
-                <p role="alert" className="shrink-0 rounded-xl border border-[#d58c85] bg-[#fff4f1] p-4 text-sm font-semibold text-[#b42318]">
+                <p
+                  role="alert"
+                  className="shrink-0 rounded-xl border border-[#d58c85] bg-[#fff4f1] p-4 text-sm font-semibold text-[#b42318]"
+                >
                   {alert.message}
-                  <span className="ml-2 font-normal tabular-nums">{alert.detail}</span>
+                  <span className="ml-2 font-normal tabular-nums">
+                    {alert.detail}
+                  </span>
                 </p>
               ) : null}
             </>
           }
           right={
             <>
-              {view.changes.length > 0 ? <ChangeTable changes={view.changes} /> : null}
+              {view.changes.length > 0 ? (
+                <ChangeTable changes={view.changes} />
+              ) : null}
               <RecentList entries={recent} grow={view.changes.length === 0} />
             </>
           }
@@ -742,7 +913,13 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
             clearLastBox(prefs);
             signal('complete');
             setAlert(null);
-            go({ kind: 'withdrawn', box, seq: ++seq.current, exitTo, cause: view.cause });
+            go({
+              kind: 'withdrawn',
+              box,
+              seq: ++seq.current,
+              exitTo,
+              cause: view.cause,
+            });
           }}
         />
       );
@@ -768,7 +945,10 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
                 }}
               />
               {alert ? (
-                <p role="alert" className="shrink-0 rounded-xl border border-[#d58c85] bg-[#fff4f1] p-4 text-sm font-semibold text-[#b42318]">
+                <p
+                  role="alert"
+                  className="shrink-0 rounded-xl border border-[#d58c85] bg-[#fff4f1] p-4 text-sm font-semibold text-[#b42318]"
+                >
                   {alert.message}
                 </p>
               ) : null}
@@ -784,36 +964,42 @@ function Inspection({ warehouseId, prefs, print }: { warehouseId: string; prefs:
       );
     default:
       return (
-        <WorkGrid
-          left={
-            <>
-              {alert ? (
-                <BigPanel content={{ kind: 'alert', ...alert }} />
-              ) : (
-                <WaitingPrompt batch={waitingBatch}>
-                  {manual !== null ? (
-                    <ManualWaybillInput
-                      initial={manual}
-                      onClose={() => setManual(null)}
-                      onSubmit={(code) => {
-                        setManual(null);
-                        // 버스로 보낸다 — 명령 바코드면 셸이, 아니면 위 onScan 이 송장으로 연다
-                        emit({ code, source: 'hid', at: Date.now() });
-                      }}
-                    />
-                  ) : null}
-                </WaitingPrompt>
-              )}
-            </>
-          }
-          right={
-            <>
-              {last ? <DoneBanner last={last} /> : null}
-              <RefillPanel warehouseId={warehouseId} />
-              <RecentList entries={recent} grow />
-            </>
-          }
-        />
+        <div className="flex flex-col gap-4">
+          {alert ? (
+            <BigPanel content={{ kind: 'alert', ...alert }} />
+          ) : (
+            <WaitingPrompt batch={waitingBatch}>
+              {manual !== null ? (
+                <ManualWaybillInput
+                  initial={manual}
+                  onClose={() => setManual(null)}
+                  onSubmit={(code) => {
+                    setManual(null);
+                    // 버스로 보낸다 — 명령 바코드면 셸이, 아니면 위 onScan 이 송장으로 연다
+                    emit({ code, source: 'hid', at: Date.now() });
+                  }}
+                />
+              ) : null}
+            </WaitingPrompt>
+          )}
+          <BatchCards
+            warehouseId={warehouseId}
+            currentId={batchId}
+            onPick={(picked) => {
+              writeLastBatch(prefs, {
+                id: picked.id,
+                batchNumber: picked.batchNumber,
+                name: batchNameOf(picked),
+              });
+              setBatchId(picked.id);
+            }}
+          />
+          <div className="grid grid-cols-2 items-start gap-4 max-[900px]:grid-cols-1">
+            {last ? <DoneBanner last={last} /> : null}
+            <RefillPanel warehouseId={warehouseId} />
+            <RecentList entries={recent} grow />
+          </div>
+        </div>
       );
   }
 }

@@ -25,12 +25,20 @@ export function useStationKeyCapture(onRejected: () => void): void {
     const onKeyDown = (event: KeyboardEvent) => {
       const key = stationKeyOf(event);
       if (key === null) {
-        if (F_KEY.test(event.key) && !event.altKey && (event.ctrlKey || event.shiftKey || event.metaKey)) {
+        if (
+          F_KEY.test(event.key) &&
+          !event.altKey &&
+          (event.ctrlKey || event.shiftKey || event.metaKey)
+        ) {
           event.preventDefault();
         }
         return;
       }
-      if (key === 'Escape' && (modalOpen() || api.resolveKey('Escape').kind === 'none')) return;
+      if (
+        key === 'Escape' &&
+        (modalOpen() || api.resolveKey('Escape').kind === 'none')
+      )
+        return;
       event.preventDefault();
       event.stopPropagation();
       if (event.repeat) return;

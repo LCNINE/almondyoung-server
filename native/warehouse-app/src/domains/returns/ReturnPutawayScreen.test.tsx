@@ -17,8 +17,14 @@ import { ApiClientProvider } from '../../core/data/ApiClientProvider';
 import { createMemoryPrefs } from '../../core/data/devicePrefs';
 import { ConflictError, type ApiClient } from '../../core/data/httpClient';
 import type { Session } from '../../core/auth/session';
-import { ScanProvider, useScanBus } from '../../core/hardware/scan/ScanProvider';
-import { createTestWorkRuntime, TestWorkProvider } from '../inbound/__fixtures__/workRuntime';
+import {
+  ScanProvider,
+  useScanBus,
+} from '../../core/hardware/scan/ScanProvider';
+import {
+  createTestWorkRuntime,
+  TestWorkProvider,
+} from '../inbound/__fixtures__/workRuntime';
 import { ReturnPutawayScreen } from './ReturnPutawayScreen';
 import { MY_RETURN_BIN_KEY } from './myReturnBin';
 
@@ -35,27 +41,46 @@ const BIN = {
   id: 'b',
   barcode: 'RB-1',
   warehouseId: 'wh',
-  items: [{ skuId: 's-1', skuCode: 'C1', skuName: '볼펜', sourceLocationId: 'l-1', locationCode: 'A-01', qty: 1 }],
+  items: [
+    {
+      skuId: 's-1',
+      skuCode: 'C1',
+      skuName: '볼펜',
+      sourceLocationId: 'l-1',
+      locationCode: 'A-01',
+      qty: 1,
+    },
+  ],
 };
 
 function ScanButton({ code }: { code: string }) {
   const bus = useScanBus();
   return (
-    <button type="button" onClick={() => bus.emit({ code, source: 'hid', at: Date.now() })}>
+    <button
+      type="button"
+      onClick={() => bus.emit({ code, source: 'hid', at: Date.now() })}
+    >
       스캔:{code}
     </button>
   );
 }
 
-type Request = { method?: string; path: string; body?: unknown; idempotencyKey?: string };
+type Request = {
+  method?: string;
+  path: string;
+  body?: unknown;
+  idempotencyKey?: string;
+};
 
 function mount(
   request: (o: Request) => Promise<unknown>,
   runtime?: ReturnType<typeof createTestWorkRuntime>,
-  queryClient = new QueryClient(),
+  queryClient = new QueryClient()
 ) {
   const client: ApiClient = { request: vi.fn().mockImplementation(request) };
-  const prefs = createMemoryPrefs({ 'almondwms.warehouse': JSON.stringify({ id: 'wh', name: '창고' }) });
+  const prefs = createMemoryPrefs({
+    'almondwms.warehouse': JSON.stringify({ id: 'wh', name: '창고' }),
+  });
   const rootRoute = createRootRoute({ component: () => <Outlet /> });
   const screenRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -100,7 +125,13 @@ const locations = [
   { locationCode: 'A-01', qty: 1 },
   { locationCode: 'B-02', qty: 2 },
 ];
-const required = () => new ConflictError('location required', 'RETURN_LOCATION_REQUIRED', undefined, locations);
+const required = () =>
+  new ConflictError(
+    'location required',
+    'RETURN_LOCATION_REQUIRED',
+    undefined,
+    locations
+  );
 const putawayResult = {
   returnBin: { id: BIN.id, barcode: BIN.barcode, warehouseId: BIN.warehouseId },
   putAwayQty: 1,
@@ -135,13 +166,17 @@ describe('ReturnPutawayScreen', () => {
         throw new Error(`unexpected ${o.path}`);
       },
       undefined,
-      queryClient,
+      queryClient
     );
-    expect(queryClient.getQueryState([MY_RETURN_BIN_KEY, 'wh'])?.isInvalidated).toBe(false);
+    expect(
+      queryClient.getQueryState([MY_RETURN_BIN_KEY, 'wh'])?.isInvalidated
+    ).toBe(false);
 
     await scanProduct(user);
     expect(await screen.findByText('선반 복귀 완료')).toBeInTheDocument();
-    expect(queryClient.getQueryState([MY_RETURN_BIN_KEY, 'wh'])?.isInvalidated).toBe(true);
+    expect(
+      queryClient.getQueryState([MY_RETURN_BIN_KEY, 'wh'])?.isInvalidated
+    ).toBe(true);
   });
 
   it('loads my bin on open and puts away a product without scanning a bin or location', async () => {
@@ -190,9 +225,15 @@ describe('ReturnPutawayScreen', () => {
 
     await scanProduct(user);
     await screen.findByText('어느 선반에 놓았나요?');
-    expect(screen.getByRole('region', { name: '넣을 곳' })).toHaveTextContent('A-01 · 1개');
-    expect(screen.getByRole('region', { name: '넣을 곳' })).toHaveTextContent('B-02 · 2개');
-    expect(await screen.findByRole('alert')).toHaveTextContent('원래 로케이션이 여러 곳이에요.');
+    expect(screen.getByRole('region', { name: '넣을 곳' })).toHaveTextContent(
+      'A-01 · 1개'
+    );
+    expect(screen.getByRole('region', { name: '넣을 곳' })).toHaveTextContent(
+      'B-02 · 2개'
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '원래 로케이션이 여러 곳이에요.'
+    );
     await user.click(screen.getByRole('button', { name: '스캔:B-02' }));
     await screen.findByText('선반 복귀 완료');
     expect(posts[1].body).toEqual({
@@ -209,33 +250,50 @@ describe('ReturnPutawayScreen', () => {
     const { user } = mount(async (o) => {
       if (o.method !== 'POST') return BIN;
       if (++posts === 1) throw required();
-      throw new ConflictError('m', 'RETURN_LOCATION_MISMATCH', undefined, locations);
+      throw new ConflictError(
+        'm',
+        'RETURN_LOCATION_MISMATCH',
+        undefined,
+        locations
+      );
     });
     await scanProduct(user);
     await screen.findByRole('region', { name: '넣을 곳' });
     await user.click(screen.getByRole('button', { name: '스캔:Z-99' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('원래 로케이션이 아니에요.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '원래 로케이션이 아니에요.'
+    );
     expect(screen.getByText('어느 선반에 놓았나요?')).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: '넣을 곳' })).toHaveTextContent('A-01 · 1개');
+    expect(screen.getByRole('region', { name: '넣을 곳' })).toHaveTextContent(
+      'A-01 · 1개'
+    );
   });
 
   it.each([
-    ['PICKING_SESSION_NOT_ACTIVE', '복구가 끝날 때까지 바구니에 두고 관리자에게 문의해 주세요'],
+    [
+      'PICKING_SESSION_NOT_ACTIVE',
+      '복구가 끝날 때까지 바구니에 두고 관리자에게 문의해 주세요',
+    ],
     ['RETURN_BIN_ITEM_NOT_FOUND', '이 바구니에 없는 상품이에요.'],
     ['RETURN_BIN_ITEM_SHORT', '바구니에 남은 수량보다 많아요.'],
-  ])('reloads contents after %s and returns to product scanning', async (code, message) => {
-    let gets = 0;
-    const { user } = mount(async (o) => {
-      if (o.method === 'POST') throw new ConflictError('m', code);
-      gets += 1;
-      return BIN;
-    });
+  ])(
+    'reloads contents after %s and returns to product scanning',
+    async (code, message) => {
+      let gets = 0;
+      const { user } = mount(async (o) => {
+        if (o.method === 'POST') throw new ConflictError('m', code);
+        gets += 1;
+        return BIN;
+      });
 
-    await scanProduct(user);
-    expect(await screen.findByRole('alert')).toHaveTextContent(message);
-    expect(screen.getByText('선반에 놓고 상품을 스캔하세요')).toBeInTheDocument();
-    expect(gets).toBe(2);
-  });
+      await scanProduct(user);
+      expect(await screen.findByRole('alert')).toHaveTextContent(message);
+      expect(
+        screen.getByText('선반에 놓고 상품을 스캔하세요')
+      ).toBeInTheDocument();
+      expect(gets).toBe(2);
+    }
+  );
 
   it('다른 상품을 누르면 상품 단계로 돌아간다', async () => {
     const { user } = mount(async (o) => {
@@ -244,8 +302,12 @@ describe('ReturnPutawayScreen', () => {
     });
     await scanProduct(user);
     await user.click(await screen.findByRole('button', { name: '다른 상품' }));
-    expect(await screen.findByText('선반에 놓고 상품을 스캔하세요')).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: '넣을 곳' })).not.toBeInTheDocument();
+    expect(
+      await screen.findByText('선반에 놓고 상품을 스캔하세요')
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('region', { name: '넣을 곳' })
+    ).not.toBeInTheDocument();
   });
 
   it('retries loading my bin when the initial read fails', async () => {
@@ -255,7 +317,9 @@ describe('ReturnPutawayScreen', () => {
       return BIN;
     });
 
-    await user.click(await screen.findByRole('button', { name: '다시 불러오기' }));
+    await user.click(
+      await screen.findByRole('button', { name: '다시 불러오기' })
+    );
     await waitingItem('볼펜', 'A-01', 1);
     expect(attempts).toBe(2);
   });
@@ -267,21 +331,49 @@ describe('ReturnPutawayScreen', () => {
         posts.push(o);
         return {
           ...putawayResult,
-          items: [{ skuId: 's-2', skuCode: 'C2', skuName: '노트', sourceLocationId: 'l-2', locationCode: 'B-02', qty: 2 }],
+          items: [
+            {
+              skuId: 's-2',
+              skuCode: 'C2',
+              skuName: '노트',
+              sourceLocationId: 'l-2',
+              locationCode: 'B-02',
+              qty: 2,
+            },
+          ],
         };
       }
       return BIN;
     };
-    const runtime = createTestWorkRuntime({ request: vi.fn().mockImplementation(api) });
+    const runtime = createTestWorkRuntime({
+      request: vi.fn().mockImplementation(api),
+    });
     await runtime.store.draft('fixture:scan:return-putaway', () => [
-      { id: 'k-1', data: { binBarcode: 'RB-1', warehouseId: 'wh', productBarcode: '880', locationCode: 'A-01' } },
+      {
+        id: 'k-1',
+        data: {
+          binBarcode: 'RB-1',
+          warehouseId: 'wh',
+          productBarcode: '880',
+          locationCode: 'A-01',
+        },
+      },
     ]);
     mount(api, runtime);
     await waitingItem('노트', 'B-02', 2);
     expect(posts).toHaveLength(1);
     expect(posts[0].idempotencyKey).toBe('k-1');
-    expect(posts[0].body).toEqual({ warehouseId: 'wh', barcode: '880', locationCode: 'A-01', quantity: 1 });
-    await waitFor(async () => expect(await runtime.store.draft('fixture:scan:return-putaway')).toEqual([]));
+    expect(posts[0].body).toEqual({
+      warehouseId: 'wh',
+      barcode: '880',
+      locationCode: 'A-01',
+      quantity: 1,
+    });
+    await waitFor(async () =>
+      expect(await runtime.store.draft('fixture:scan:return-putaway')).toEqual(
+        []
+      )
+    );
   });
 
   it('blocks new scans after an uncertain failure and retries with the same key', async () => {
@@ -293,7 +385,9 @@ describe('ReturnPutawayScreen', () => {
       return putawayResult;
     });
     await scanProduct(user);
-    expect(await screen.findByRole('alert')).toHaveTextContent('처리 내역 확인');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '처리 내역 확인'
+    );
     await user.click(screen.getByRole('button', { name: '스캔:880' }));
     expect(posts).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: '처리 내역 확인' }));
@@ -315,21 +409,42 @@ describe('ReturnPutawayScreen', () => {
     expect(row).toHaveTextContent('1개');
     expect(row).toHaveTextContent('A-01');
     expect(within(done).getByText('복귀 대기 0개')).toBeInTheDocument();
-    expect(within(done).getByRole('link', { name: '작업 목록으로 돌아가기' })).toHaveAttribute('href', '/putaway');
-    expect(screen.queryByRole('list', { name: '대기 상품' })).not.toBeInTheDocument();
+    expect(
+      within(done).getByRole('link', { name: '작업 목록으로 돌아가기' })
+    ).toHaveAttribute('href', '/putaway');
+    expect(
+      screen.queryByRole('list', { name: '대기 상품' })
+    ).not.toBeInTheDocument();
   });
 
   const twin = (a: number, b: number) => ({
     ...BIN,
     items: [
       { ...BIN.items[0], qty: a },
-      { skuId: 's-2', skuCode: 'C2', skuName: '노트', sourceLocationId: 'l-2', locationCode: 'B-02', qty: b },
+      {
+        skuId: 's-2',
+        skuCode: 'C2',
+        skuName: '노트',
+        sourceLocationId: 'l-2',
+        locationCode: 'B-02',
+        qty: b,
+      },
     ],
   });
 
   it.each([
-    ['다른 기기가 다른 상품을 같은 수량만큼 줄여도 스캔한 상품만 기록한다', twin(2, 2), 1, 1],
-    ['스캔한 상품이 더 많이 줄어도 다른 기기가 줄인 상품은 기록하지 않는다', twin(3, 2), 1, 1],
+    [
+      '다른 기기가 다른 상품을 같은 수량만큼 줄여도 스캔한 상품만 기록한다',
+      twin(2, 2),
+      1,
+      1,
+    ],
+    [
+      '스캔한 상품이 더 많이 줄어도 다른 기기가 줄인 상품은 기록하지 않는다',
+      twin(3, 2),
+      1,
+      1,
+    ],
   ])('%s', async (_name, bin, aLeft, bLeft) => {
     const { user } = mount(async (o) => {
       if (o.method === 'POST') {
@@ -359,7 +474,11 @@ describe('ReturnPutawayScreen', () => {
       paths.push(o.path);
 
       if (o.method === 'POST') {
-        return { returnBin: putawayResult.returnBin, putAwayQty: 1, items: [{ ...two.items[0], qty: 1 }, two.items[1]] };
+        return {
+          returnBin: putawayResult.returnBin,
+          putAwayQty: 1,
+          items: [{ ...two.items[0], qty: 1 }, two.items[1]],
+        };
       }
 
       return two;
@@ -367,7 +486,9 @@ describe('ReturnPutawayScreen', () => {
     await screen.findByRole('list', { name: '대기 상품' });
     await user.click(screen.getByRole('button', { name: '스캔:880' }));
     await waitingItem('볼펜', 'A-01', 1);
-    expect(screen.queryByRole('region', { name: '완료 내역' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('region', { name: '완료 내역' })
+    ).not.toBeInTheDocument();
     expect(paths.some((path) => path.startsWith('/inventory'))).toBe(false);
   });
 
@@ -378,7 +499,12 @@ describe('ReturnPutawayScreen', () => {
       if (o.method === 'POST') {
         posts += 1;
 
-        return { ...putawayResult, items: [{ ...two.items[0], qty: 2 - posts }, two.items[1]].filter((item) => item.qty > 0) };
+        return {
+          ...putawayResult,
+          items: [{ ...two.items[0], qty: 2 - posts }, two.items[1]].filter(
+            (item) => item.qty > 0
+          ),
+        };
       }
 
       return two;
@@ -398,7 +524,7 @@ describe('ReturnPutawayScreen', () => {
     const runtime = createTestWorkRuntime({
       request: vi.fn().mockImplementation(async (o: Request) => {
         if (o.method === 'POST') return putawayResult;
-          return BIN;
+        return BIN;
       }),
     });
     const draft = runtime.store.draft.bind(runtime.store);
@@ -406,7 +532,12 @@ describe('ReturnPutawayScreen', () => {
     vi.spyOn(runtime.store, 'draft').mockImplementation(async (key, update) => {
       const result = await draft(key, update);
 
-      if (failRemoval && update && Array.isArray(result) && result.length === 0) {
+      if (
+        failRemoval &&
+        update &&
+        Array.isArray(result) &&
+        result.length === 0
+      ) {
         failRemoval = false;
         throw new Error('disk');
       }
@@ -416,9 +547,15 @@ describe('ReturnPutawayScreen', () => {
     const { user } = mount(async () => BIN, runtime);
     await scanProduct(user);
     await screen.findByRole('region', { name: '선반 복귀 완료' });
-    expect(await screen.findByRole('alert')).toHaveTextContent('처리 내역 확인');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '처리 내역 확인'
+    );
     await user.click(screen.getByRole('button', { name: '처리 내역 확인' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: '처리 내역 확인' })).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: '처리 내역 확인' })
+      ).not.toBeInTheDocument()
+    );
   });
 
   it('복귀 위치가 여러 곳이면 위치를 스캔하기 전에는 대기 수량이 줄지 않고 완료 내역도 비어 있다', async () => {
@@ -431,10 +568,14 @@ describe('ReturnPutawayScreen', () => {
     await scanProduct(user);
     await screen.findByRole('region', { name: '넣을 곳' });
     expect(screen.getByText('1건 · 1개')).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: '완료 내역' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('region', { name: '완료 내역' })
+    ).not.toBeInTheDocument();
     expect(screen.getByText(/위치 바코드를 스캔하세요/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '스캔:A-01' }));
-    expect(await screen.findByRole('region', { name: '선반 복귀 완료' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('region', { name: '선반 복귀 완료' })
+    ).toBeInTheDocument();
     expect(posts).toBe(2);
   });
 
@@ -442,6 +583,8 @@ describe('ReturnPutawayScreen', () => {
     mount(async () => BIN);
     await waitingItem('볼펜', 'A-01', 1);
     expect(screen.getByLabelText('복귀 상품 바코드')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '입력' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: '입력' })
+    ).not.toBeInTheDocument();
   });
 });

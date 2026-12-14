@@ -76,6 +76,8 @@ describe('FeedbackProvider', () => {
       return <button onClick={() => signal('error')}>신호</button>;
     }
     render(<Bare />);
-    expect(() => fireEvent.click(screen.getByRole('button', { name: '신호' }))).not.toThrow();
+    expect(() =>
+      fireEvent.click(screen.getByRole('button', { name: '신호' }))
+    ).not.toThrow();
   });
 });
