@@ -104,7 +104,10 @@ interface Hooks {
   inspect?: () => Promise<void>;
 }
 
-async function setup(hooks: Hooks = {}) {
+async function setup(
+  hooks: Hooks = {},
+  layout: 'station' | 'handheld' = 'station'
+) {
   const calls: Call[] = [];
   const client: ApiClient = {
     request: (async (o: Call) => {
@@ -140,7 +143,7 @@ async function setup(hooks: Hooks = {}) {
   const runtime = createTestWorkRuntime(client) as unknown as WorkRuntime;
   const prefs = stationPrefs();
   const mount = () =>
-    renderStation(() => <PoInspectionScreen poId="po-1" />, {
+    renderStation(() => <PoInspectionScreen poId="po-1" layout={layout} />, {
       runtime,
       prefs,
       path: '/inbound',
@@ -375,5 +378,59 @@ describe('PoInspectionScreen', () => {
 
     expect(await screen.findByText('입고 검수 완료')).toBeInTheDocument();
     expect(inspections()).toHaveLength(1);
+  });
+});
+
+describe('PoInspectionScreen 핸디', () => {
+  const card = (name: string) => screen.getByRole('button', { name });
+
+  it('상품은 카드로 보이고, 찍으면 아래 수량 창이 지금까지 확인한 수와 함께 열린다', async () => {
+    await setup({}, 'handheld');
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(within(card('립스틱')).getByText('LIP-1')).toBeInTheDocument();
+
+    scan('8801');
+    const sheet = await screen.findByRole('dialog', { name: '립스틱 수량' });
+    expect(
+      within(sheet).getByText('예정 10개 · 지금까지 0개 확인')
+    ).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole('button', { name: '0개' }));
+    await userEvent.click(
+      within(sheet).getByRole('button', { name: '0개 확인' })
+    );
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(within(card('립스틱')).getByText('10개 부족')).toBeInTheDocument();
+  });
+
+  it('바코드 없는 상품은 카드를 눌러 확인하고, 모두 맞으면 검수 완료 한 번으로 확정한다', async () => {
+    const { inspections } = await setup({}, 'handheld');
+    await userEvent.click(card('면봉'));
+    const sheet = await screen.findByRole('dialog', { name: '면봉 수량' });
+    await userEvent.click(
+      within(sheet).getByRole('button', { name: '5개 확인' })
+    );
+    await waitFor(() =>
+      expect(within(card('면봉')).getByText('맞음')).toBeInTheDocument()
+    );
+
+    scan('8801');
+    await screen.findByRole('dialog', { name: '립스틱 수량' });
+    await typeHuman(['Enter']);
+    await waitFor(() =>
+      expect(screen.getByText('모두 맞아요')).toBeInTheDocument()
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '검수 완료' }));
+    expect(await screen.findByText('입고 검수 완료')).toBeInTheDocument();
+    expect(inspections()).toHaveLength(1);
+  });
+
+  it('수량 창이 열려 있는 동안 뒤의 상품 카드는 누를 수 없다', async () => {
+    await setup({}, 'handheld');
+    await userEvent.click(card('면봉'));
+    await screen.findByRole('dialog', { name: '면봉 수량' });
+
+    expect(card('립스틱').closest('[inert]')).not.toBeNull();
   });
 });

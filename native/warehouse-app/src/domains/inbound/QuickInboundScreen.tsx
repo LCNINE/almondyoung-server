@@ -1066,9 +1066,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
         />
       ) : null}
 
-      {station && warehouseId ? (
-        <TodayPutaways warehouseId={warehouseId} />
-      ) : null}
+      {warehouseId ? <TodayPutaways warehouseId={warehouseId} /> : null}
 
       {cancelFor && warehouseId ? (
         <CancelReceiptDialog

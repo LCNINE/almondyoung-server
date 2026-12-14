@@ -67,6 +67,8 @@ interface Sheet {
   typed: string | null;
 }
 
+type Layout = 'station' | 'handheld';
+
 const STEPS = ['발주', '상품 찍기', '차이 확인', '완료'] as const;
 const STEP_INDEX = { check: 1, diff: 2, done: 3 } as const;
 
@@ -74,7 +76,7 @@ function Stepper({ step }: { step: InspectionDraft['step'] }) {
   const current = STEP_INDEX[step];
 
   return (
-    <ol className="flex items-center gap-2 text-sm">
+    <ol className="flex flex-wrap items-center gap-2 text-sm">
       {STEPS.map((label, index) => {
         const done = index < current || step === 'done';
         const active = index === current && step !== 'done';
@@ -120,16 +122,21 @@ const STATUS_COLOR = {
 function CountPanel({
   line,
   sheet,
+  counted,
+  layout,
   onChange,
   onSave,
   onClose,
 }: {
   line: ExpectedArrivalLine;
   sheet: Sheet;
+  counted: number;
+  layout: Layout;
   onChange: (next: Sheet) => void;
   onSave: () => void;
   onClose: () => void;
 }) {
+  const handheld = layout === 'handheld';
   const [pad, setPad] = useState(false);
   const value = sheet.typed !== null ? Number(sheet.typed || 0) : sheet.qty;
   const expected = line.outstandingQty;
@@ -144,8 +151,13 @@ function CountPanel({
 
   return (
     <section
+      role={handheld ? 'dialog' : undefined}
       aria-label={`${line.skuName} 수량`}
-      className="space-y-4 rounded-xl border border-[#e4e4e7] bg-white p-6"
+      className={
+        handheld
+          ? 'fixed inset-x-0 bottom-0 z-40 max-h-[90vh] space-y-4 overflow-y-auto rounded-t-2xl bg-white p-5 shadow-[0_-8px_30px_rgba(0,0,0,0.15)]'
+          : 'space-y-4 rounded-xl border border-[#e4e4e7] bg-white p-6'
+      }
     >
       <div>
         <p className="text-lg font-bold text-[#18181b]">{line.skuName}</p>
@@ -158,7 +170,11 @@ function CountPanel({
 
       <div>
         <p className="text-base font-semibold">몇 개 들어왔나요?</p>
-        <p className="text-sm text-[#71717a]">예정 {expected}개</p>
+        <p className="text-sm text-[#71717a]">
+          {handheld
+            ? `예정 ${expected}개 · 지금까지 ${counted}개 확인`
+            : `예정 ${expected}개`}
+        </p>
       </div>
 
       <div className="flex items-center justify-center gap-4">
@@ -240,10 +256,12 @@ function CountPanel({
           className="h-14 flex-1 rounded-[14px] border border-[#d4d7dd] bg-white text-base font-semibold"
           onClick={onClose}
         >
-          닫기{' '}
-          <kbd aria-hidden className="ml-1 text-xs text-[#a1a1aa]">
-            Esc
-          </kbd>
+          닫기
+          {handheld ? null : (
+            <kbd aria-hidden className="ml-1 text-xs text-[#a1a1aa]">
+              Esc
+            </kbd>
+          )}
         </button>
         <button
           type="button"
@@ -251,16 +269,25 @@ function CountPanel({
           onClick={onSave}
         >
           {value}개 확인
-          <kbd aria-hidden className="ml-1 text-xs text-[#a1a1aa]">
-            Enter
-          </kbd>
+          {handheld ? null : (
+            <kbd aria-hidden className="ml-1 text-xs text-[#a1a1aa]">
+              Enter
+            </kbd>
+          )}
         </button>
       </div>
     </section>
   );
 }
 
-function PoInspectionContent({ poId }: { poId: string }) {
+function PoInspectionContent({
+  poId,
+  layout,
+}: {
+  poId: string;
+  layout: Layout;
+}) {
+  const handheld = layout === 'handheld';
   const { warehouseId, isSet } = useWarehouse();
   const navigate = useNavigate();
   const arrivals = useExpectedArrivals(warehouseId);
@@ -642,18 +669,26 @@ function PoInspectionContent({ poId }: { poId: string }) {
     <div className="space-y-5" aria-busy={!draft.ready || arrivals.isLoading}>
       {header}
 
-      <div className="flex items-end justify-between gap-6 rounded-xl border border-[#e4e4e7] bg-white p-6">
+      <div
+        className={
+          handheld
+            ? 'space-y-3 rounded-xl border border-[#e4e4e7] bg-white p-4'
+            : 'flex items-end justify-between gap-6 rounded-xl border border-[#e4e4e7] bg-white p-6'
+        }
+      >
         <div>
-          <h2 className="text-2xl font-extrabold">
+          <h2 className={`font-extrabold ${handheld ? 'text-xl' : 'text-2xl'}`}>
             {allMatch ? '모두 맞아요' : '상품 바코드를 찍으세요'}
           </h2>
           <p className="text-sm text-[#71717a]">
             {allMatch
               ? '아래 버튼으로 검수를 끝내세요'
-              : '찍으면 오른쪽에서 수량을 확인해요'}
+              : handheld
+                ? '찍으면 수량을 묻고 · 바코드 없는 상품은 눌러서 확인'
+                : '찍으면 오른쪽에서 수량을 확인해요'}
           </p>
         </div>
-        <div className="w-72 text-right">
+        <div className={handheld ? '' : 'w-72 text-right'}>
           <p className="text-xs text-[#71717a]">남은 수량</p>
           <p className="text-4xl font-extrabold">
             {summary.remaining}
@@ -682,51 +717,100 @@ function PoInspectionContent({ poId }: { poId: string }) {
         </p>
       ) : null}
 
-      <div className="grid grid-cols-[minmax(0,1fr)_380px] gap-5">
+      <div
+        className={
+          handheld ? 'space-y-3' : 'grid grid-cols-[minmax(0,1fr)_380px] gap-5'
+        }
+      >
         <div className="space-y-3">
-          <table className="w-full overflow-hidden rounded-xl border border-[#e4e4e7] bg-white text-sm">
-            <thead className="bg-[#f4f4f5] text-left text-xs text-[#71717a]">
-              <tr>
-                <th className="px-4 py-2.5">상품</th>
-                <th className="px-4 py-2.5">바코드</th>
-                <th className="px-4 py-2.5 text-right">예정</th>
-                <th className="px-4 py-2.5 text-right">확인</th>
-                <th className="px-4 py-2.5">상태</th>
-              </tr>
-            </thead>
-            <tbody>
+          {handheld ? (
+            <ul className="space-y-2" inert={sheet !== null}>
               {ordered.map((line) => {
                 const counted = counts[line.skuId];
                 const status = lineStatus(line.outstandingQty, counted);
-                const open = sheet?.skuId === line.skuId;
 
                 return (
-                  <tr
-                    key={line.skuId}
-                    aria-label={line.skuName}
-                    className={`cursor-pointer border-t border-[#e4e4e7] ${open ? 'bg-[#f4f4f5] shadow-[inset_4px_0_0_#18181b]' : ROW_LOOK[status.kind]}`}
-                    onClick={() => openSheet(line.skuId, 'tap')}
-                  >
-                    <td className="px-4 py-3 font-semibold">{line.skuName}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-[#71717a]">
-                      {line.skuCode}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {line.outstandingQty}
-                    </td>
-                    <td className="px-4 py-3 text-right font-bold">
-                      {counted ?? '-'}
-                    </td>
-                    <td
-                      className={`px-4 py-3 font-semibold ${STATUS_COLOR[status.kind]}`}
+                  <li key={line.skuId}>
+                    <button
+                      type="button"
+                      aria-label={line.skuName}
+                      className={`flex w-full items-center gap-3 rounded-xl border border-[#e3e6ea] px-4 py-3 text-left ${ROW_LOOK[status.kind]}`}
+                      onClick={() => openSheet(line.skuId, 'tap')}
                     >
-                      {status.text}
-                    </td>
-                  </tr>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-semibold">
+                          {line.skuName}
+                        </span>
+                        <span className="block font-mono text-xs text-[#71717a]">
+                          {line.skuCode}
+                        </span>
+                      </span>
+                      <span className="text-right">
+                        <span className="block text-lg font-extrabold">
+                          {counted ?? 0}
+                          <span className="text-sm font-semibold text-[#71717a]">
+                            {' '}
+                            / {line.outstandingQty}
+                          </span>
+                        </span>
+                        <span
+                          className={`block text-xs font-semibold ${STATUS_COLOR[status.kind]}`}
+                        >
+                          {status.text}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
                 );
               })}
-            </tbody>
-          </table>
+            </ul>
+          ) : (
+            <table className="w-full overflow-hidden rounded-xl border border-[#e4e4e7] bg-white text-sm">
+              <thead className="bg-[#f4f4f5] text-left text-xs text-[#71717a]">
+                <tr>
+                  <th className="px-4 py-2.5">상품</th>
+                  <th className="px-4 py-2.5">바코드</th>
+                  <th className="px-4 py-2.5 text-right">예정</th>
+                  <th className="px-4 py-2.5 text-right">확인</th>
+                  <th className="px-4 py-2.5">상태</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ordered.map((line) => {
+                  const counted = counts[line.skuId];
+                  const status = lineStatus(line.outstandingQty, counted);
+                  const open = sheet?.skuId === line.skuId;
+
+                  return (
+                    <tr
+                      key={line.skuId}
+                      aria-label={line.skuName}
+                      className={`cursor-pointer border-t border-[#e4e4e7] ${open ? 'bg-[#f4f4f5] shadow-[inset_4px_0_0_#18181b]' : ROW_LOOK[status.kind]}`}
+                      onClick={() => openSheet(line.skuId, 'tap')}
+                    >
+                      <td className="px-4 py-3 font-semibold">
+                        {line.skuName}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-[#71717a]">
+                        {line.skuCode}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {line.outstandingQty}
+                      </td>
+                      <td className="px-4 py-3 text-right font-bold">
+                        {counted ?? '-'}
+                      </td>
+                      <td
+                        className={`px-4 py-3 font-semibold ${STATUS_COLOR[status.kind]}`}
+                      >
+                        {status.text}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
           {lines.length > 0 ? (
             <button
               type="button"
@@ -766,15 +850,26 @@ function PoInspectionContent({ poId }: { poId: string }) {
         </div>
 
         {sheet && openLine ? (
-          <CountPanel
-            key={sheet.skuId}
-            line={openLine}
-            sheet={sheet}
-            onChange={(next) => setSheet(next)}
-            onSave={saveSheet}
-            onClose={() => setSheet(null)}
-          />
-        ) : (
+          <>
+            {handheld ? (
+              <div
+                aria-hidden
+                className="fixed inset-0 z-30 bg-black/40"
+                onClick={() => setSheet(null)}
+              />
+            ) : null}
+            <CountPanel
+              key={sheet.skuId}
+              line={openLine}
+              sheet={sheet}
+              counted={counts[sheet.skuId] ?? 0}
+              layout={layout}
+              onChange={(next) => setSheet(next)}
+              onSave={saveSheet}
+              onClose={() => setSheet(null)}
+            />
+          </>
+        ) : handheld ? null : (
           <section className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#d4d4d8] bg-white p-6 text-center">
             <p className="text-lg font-bold">상품을 찍으세요</p>
             <p className="text-sm text-[#71717a]">
@@ -804,7 +899,13 @@ function PoInspectionContent({ poId }: { poId: string }) {
   );
 }
 
-export function PoInspectionScreen({ poId }: { poId: string }) {
+export function PoInspectionScreen({
+  poId,
+  layout = 'station',
+}: {
+  poId: string;
+  layout?: Layout;
+}) {
   const { warehouseId } = useWarehouse();
 
   return (
@@ -812,6 +913,7 @@ export function PoInspectionScreen({ poId }: { poId: string }) {
       <PoInspectionContent
         key={`${warehouseId ?? 'no-warehouse'}:${poId}`}
         poId={poId}
+        layout={layout}
       />
     </WorkArea>
   );

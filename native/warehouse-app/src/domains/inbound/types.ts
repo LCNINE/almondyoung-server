@@ -41,19 +41,6 @@ export interface ExpectedArrivalsResult {
   arrivals: ExpectedArrival[];
 }
 
-export interface ReceivePurchaseOrderInput {
-  poId: string;
-  warehouseId: string;
-  lines: Array<{ skuId: string; quantity: number; memo?: string }>;
-  idempotencyKey: string;
-}
-
-export interface ReceivePurchaseOrderResult {
-  receiptId: string;
-  poId: string;
-  lines: Array<{ receiptLineId: string; skuId: string; quantity: number }>;
-}
-
 export interface InspectPurchaseOrderInput {
   poId: string;
   warehouseId: string;

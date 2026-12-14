@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApiClient } from '../../core/data/ApiClientProvider';
 import { errorMessage } from '../../core/data/errorMessage';
 import { ApiError } from '../../core/data/httpClient';
@@ -8,6 +8,10 @@ import { useHumanKeys, useScanner } from '../../core/hardware/scan/useScanner';
 import { workSummary } from '../../core/operations/pendingWork';
 import { usePutaway } from '../../domains/inbound/mutations';
 import { receiptFeedback } from '../../domains/inbound/receiptFeedback';
+import {
+  RememberUsualToggle,
+  usualShelfNotice,
+} from '../../domains/inbound/RememberUsualToggle';
 import type { PutawayTarget, ShelfInput } from '../../domains/inbound/types';
 import { useReceiptReconciliation } from '../../domains/inbound/useReceiptReconciliation';
 import { StockHistoryPanel } from '../../domains/inventory/StockHistoryPanel';
@@ -38,14 +42,17 @@ function badgeOf(how: ShelfInput, usual: boolean) {
 export function StationPutawayFlow({
   target,
   warehouseId,
+  layout = 'station',
   onClose,
   onFinished,
 }: {
   target: PutawayTarget;
   warehouseId: string;
+  layout?: 'station' | 'handheld';
   onClose: () => void;
   onFinished: (message: string) => void;
 }) {
+  const handheld = layout === 'handheld';
   const api = useApiClient();
   const putaway = usePutaway();
   const receipt = useReceiptReconciliation({
@@ -71,6 +78,16 @@ export function StationPutawayFlow({
   const [busy, setBusy] = useState(false);
   const idempotencyKey = useRef(crypto.randomUUID());
   const lookup = useRef(0);
+  const [remember, setRemember] = useState(true);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   function setPad(value: number | null) {
     padRef.current = value;
@@ -86,6 +103,7 @@ export function StationPutawayFlow({
           code: receipt.state.usualLocationCode,
         }
       : null;
+  const canRemember = !usual && receipt.state?.canRememberUsual === true;
   const shelves = useLocationSearch(warehouseId, '', 'putaway-destination', {
     listWhenEmpty: manual,
   });
@@ -199,16 +217,23 @@ export function StationPutawayFlow({
         return;
       }
 
-      await putaway.mutateAsync({
+      const result = await putaway.mutateAsync({
         lineId: target.lineId,
         toLocationId: dest.shelf.id,
         quantity: qty,
         shelfInput: dest.how,
+        rememberAsUsual: canRemember && remember ? true : undefined,
         idempotencyKey: idempotencyKey.current,
         summary: workSummary([{ name: target.skuName, quantity: qty }]),
       });
+      if (!mounted.current) return;
+
       const left = latest.pendingQty - qty;
-      const done = `${dest.shelf.code}에 ${qty}개 적치했어요`;
+      const done =
+        `${dest.shelf.code}에 ${qty}개 적치했어요` +
+        (result?.usualShelfSet === true
+          ? ` · ${usualShelfNotice(dest.shelf.code)}`
+          : '');
       if (left <= 0) {
         onFinished(done);
         return;
@@ -220,11 +245,13 @@ export function StationPutawayFlow({
       setStep(1);
       setNotice(`${done} · ${left}개 남음`);
     } catch (error) {
+      if (!mounted.current) return;
+
       if (error instanceof ApiError && error.outcome === 'rejected')
         idempotencyKey.current = crypto.randomUUID();
       setNotice(receiptFeedback(error, 'putaway'));
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   }
 
@@ -237,9 +264,37 @@ export function StationPutawayFlow({
   const remaining = pending - qty;
 
   return (
-    <div className="grid h-full grid-cols-[1fr_320px] gap-4 p-4">
+    <div
+      className={
+        handheld
+          ? 'flex flex-col gap-3 p-3'
+          : 'grid h-full grid-cols-[1fr_320px] gap-4 p-4'
+      }
+    >
+      {handheld ? (
+        <div className="flex items-center gap-3 rounded-xl border border-zinc-200 bg-white p-4">
+          <button
+            type="button"
+            className="text-sm text-zinc-600"
+            onClick={onClose}
+          >
+            ← 적치 목록으로
+          </button>
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-semibold">{target.skuName}</p>
+            <p className="text-xs text-zinc-500">{target.skuCode}</p>
+          </div>
+          <p className="text-right text-xs text-zinc-500">
+            입고존 대기
+            <b className="block text-lg text-zinc-900">{pending}개</b>
+          </p>
+        </div>
+      ) : null}
       <section
-        className="flex flex-col gap-4 rounded-xl border border-zinc-200 bg-white p-6"
+        className={cn(
+          'flex flex-col gap-4 rounded-xl border border-zinc-200 bg-white',
+          handheld ? 'p-4' : 'p-6'
+        )}
         aria-label="적치"
       >
         <ol className="flex gap-4 text-sm">
@@ -407,7 +462,13 @@ export function StationPutawayFlow({
               {manual ? '목록 닫기' : '바코드가 안 찍혀요'}
             </button>
             {manual ? (
-              <ul aria-label="선반 목록" className="grid grid-cols-3 gap-2">
+              <ul
+                aria-label="선반 목록"
+                className={cn(
+                  'grid gap-2',
+                  handheld ? 'grid-cols-2' : 'grid-cols-3'
+                )}
+              >
                 {(shelves.data?.items ?? [])
                   .filter((item) => item.id !== target.originLocationId)
                   .map((item) => (
@@ -460,6 +521,13 @@ export function StationPutawayFlow({
             >
               {badgeOf(dest.how, dest.shelf.id === usual?.id)}
             </span>
+            {canRemember ? (
+              <RememberUsualToggle
+                checked={remember}
+                disabled={busy}
+                onChange={setRemember}
+              />
+            ) : null}
             <button
               type="button"
               disabled={busy}
@@ -482,40 +550,44 @@ export function StationPutawayFlow({
         ) : null}
       </section>
 
-      <aside className="flex flex-col gap-4">
-        <div className="rounded-xl border border-zinc-200 bg-white p-4">
-          <p className="font-semibold">{target.skuName}</p>
-          <p className="text-xs text-zinc-500">{target.skuCode}</p>
-          <p className="mt-2 text-sm">
-            입고존 대기 <b className="text-lg">{pending}</b> 개
-          </p>
-        </div>
-        <div className="rounded-xl border border-zinc-200 bg-white p-4">
-          <p className="mb-2 text-sm font-semibold">이 상품 지금 있는 곳</p>
-          {here.length === 0 ? (
-            <p className="text-sm text-zinc-500">선반에 있는 재고가 없어요</p>
-          ) : null}
-          {here.map((row) => (
-            <p key={row.locationId} className="flex justify-between text-sm">
-              <span>
-                <b>{row.locationCode}</b>
-                {row.locationId === usual?.id ? (
-                  <span className="ml-2 text-xs text-zinc-500">평소 선반</span>
-                ) : null}
-              </span>
-              <span>{row.quantity}개</span>
+      {handheld ? null : (
+        <aside className="flex flex-col gap-4">
+          <div className="rounded-xl border border-zinc-200 bg-white p-4">
+            <p className="font-semibold">{target.skuName}</p>
+            <p className="text-xs text-zinc-500">{target.skuCode}</p>
+            <p className="mt-2 text-sm">
+              입고존 대기 <b className="text-lg">{pending}</b> 개
             </p>
-          ))}
-        </div>
-        <div className="rounded-xl border border-zinc-200 bg-white p-4">
-          <p className="mb-2 text-sm font-semibold">이 상품 최근 기록</p>
-          <StockHistoryPanel
-            skuId={target.skuId}
-            warehouseId={warehouseId}
-            locationNames={locationNames}
-          />
-        </div>
-      </aside>
+          </div>
+          <div className="rounded-xl border border-zinc-200 bg-white p-4">
+            <p className="mb-2 text-sm font-semibold">이 상품 지금 있는 곳</p>
+            {here.length === 0 ? (
+              <p className="text-sm text-zinc-500">선반에 있는 재고가 없어요</p>
+            ) : null}
+            {here.map((row) => (
+              <p key={row.locationId} className="flex justify-between text-sm">
+                <span>
+                  <b>{row.locationCode}</b>
+                  {row.locationId === usual?.id ? (
+                    <span className="ml-2 text-xs text-zinc-500">
+                      평소 선반
+                    </span>
+                  ) : null}
+                </span>
+                <span>{row.quantity}개</span>
+              </p>
+            ))}
+          </div>
+          <div className="rounded-xl border border-zinc-200 bg-white p-4">
+            <p className="mb-2 text-sm font-semibold">이 상품 최근 기록</p>
+            <StockHistoryPanel
+              skuId={target.skuId}
+              warehouseId={warehouseId}
+              locationNames={locationNames}
+            />
+          </div>
+        </aside>
+      )}
     </div>
   );
 }

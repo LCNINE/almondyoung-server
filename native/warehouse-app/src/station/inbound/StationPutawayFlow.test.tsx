@@ -39,12 +39,14 @@ interface Call {
 interface Hooks {
   lookup?: (search: string) => Promise<void>;
   putaway?: () => Promise<void>;
+  noUsual?: boolean;
 }
 
-function setup(hooks: Hooks = {}) {
+function setup(hooks: Hooks = {}, layout: 'station' | 'handheld' = 'station') {
   const calls: Call[] = [];
   let pending = TARGET.pendingQty;
   const onFinished = vi.fn();
+  const onClose = vi.fn();
   const client: ApiClient = {
     request: (async (o: Call) => {
       calls.push(o);
@@ -69,9 +71,9 @@ function setup(hooks: Hooks = {}) {
           putawayBlockReason: pending > 0 ? null : 'NOTHING_PENDING',
           canCancel: false,
           cancelBlockReason: 'ALREADY_PUTAWAY',
-          usualLocationId: 'loc-usual',
-          usualLocationCode: 'A-03-02',
-          canRememberUsual: false,
+          usualLocationId: hooks.noUsual ? null : 'loc-usual',
+          usualLocationCode: hooks.noUsual ? null : 'A-03-02',
+          canRememberUsual: hooks.noUsual === true,
         };
       if (o.path.startsWith('/locations/warehouses/w-1')) {
         const search = new URLSearchParams(o.path.split('?')[1]).get('search');
@@ -86,7 +88,10 @@ function setup(hooks: Hooks = {}) {
         await hooks.putaway?.();
         pending -= Number(o.body?.quantity);
 
-        return { success: true };
+        return {
+          success: true,
+          usualShelfSet: o.body?.rememberAsUsual === true,
+        };
       }
       if (o.path.startsWith('/inventory/stocks/sku/s1/warehouse/w-1'))
         return {
@@ -105,12 +110,13 @@ function setup(hooks: Hooks = {}) {
     }) as unknown as ApiClient['request'],
   };
   const runtime = createTestWorkRuntime(client) as unknown as WorkRuntime;
-  renderStation(
+  const view = renderStation(
     () => (
       <StationPutawayFlow
         target={TARGET}
         warehouseId="w-1"
-        onClose={() => {}}
+        layout={layout}
+        onClose={onClose}
         onFinished={onFinished}
       />
     ),
@@ -118,7 +124,9 @@ function setup(hooks: Hooks = {}) {
   );
 
   return {
+    view,
     onFinished,
+    onClose,
     putaways: () =>
       calls.filter((c) => c.path === '/inbound/putaway').map((c) => c.body),
   };
@@ -385,5 +393,99 @@ describe('StationPutawayFlow', () => {
     await waitFor(() => expect(putaways()).toHaveLength(2));
     const [a, b] = putaways();
     expect(a?.idempotencyKey).not.toBe(b?.idempotencyKey);
+  });
+});
+
+describe('StationPutawayFlow 핸디', () => {
+  it('옆 패널 없이 상품과 입고존 대기를 위에 보이고, 목록으로 돌아가는 버튼이 있다', async () => {
+    const { onClose, putaways, onFinished } = setup({}, 'handheld');
+    await screen.findByText('몇 개 올릴까요?');
+    expect(screen.queryByText('이 상품 최근 기록')).toBeNull();
+    expect(screen.getByText('입고존 대기')).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: '다음: 선반 찍기' })
+    );
+    await screen.findByText('평소 이 상품을 두는 선반');
+    await userEvent.click(
+      screen.getByRole('button', { name: '바코드가 안 찍혀요' })
+    );
+    await userEvent.click(
+      within(await screen.findByRole('list', { name: '선반 목록' })).getByRole(
+        'button',
+        { name: /A-03-02/ }
+      )
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'A-03-02에 5개 적치 완료' })
+    );
+    await waitFor(() => expect(onFinished).toHaveBeenCalled());
+    expect(putaways()).toHaveLength(1);
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /적치 목록으로/ })
+    );
+    expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('StationPutawayFlow 리뷰 보완', () => {
+  it('평소 선반이 없는 상품은 확인 단계에서 평소 선반으로 정하기가 켜져 있고, 그대로 보내면 기억한다', async () => {
+    const { putaways, onFinished } = setup({ noUsual: true });
+    await screen.findByText('몇 개 올릴까요?');
+    await userEvent.click(
+      screen.getByRole('button', { name: '다음: 선반 찍기' })
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: '바코드가 안 찍혀요' })
+    );
+    await userEvent.click(
+      within(await screen.findByRole('list', { name: '선반 목록' })).getByRole(
+        'button',
+        { name: /B-11-04/ }
+      )
+    );
+
+    expect(
+      await screen.findByRole('checkbox', { name: /평소 선반으로 정하기/ })
+    ).toBeChecked();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'B-11-04에 5개 적치 완료' })
+    );
+
+    await waitFor(() =>
+      expect(onFinished).toHaveBeenCalledWith(
+        expect.stringContaining('평소 선반으로 정했어요')
+      )
+    );
+    expect(putaways()[0]).toMatchObject({ rememberAsUsual: true });
+  });
+
+  it('보내는 중에 화면을 닫으면 늦게 온 성공이 다음 작업을 닫지 않는다', async () => {
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { view, onFinished, putaways } = setup({ putaway: () => hold });
+    const putawaysSent = () => putaways().length;
+    await screen.findByText('몇 개 올릴까요?');
+    await userEvent.click(
+      screen.getByRole('button', { name: '다음: 선반 찍기' })
+    );
+    await screen.findByText('평소 이 상품을 두는 선반');
+    scan('A-03-02');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'A-03-02에 5개 적치 완료' })
+    );
+
+    view.unmount();
+    await act(async () => {
+      release();
+      await hold;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+
+    expect(putawaysSent()).toBe(1);
+    expect(onFinished).not.toHaveBeenCalled();
   });
 });

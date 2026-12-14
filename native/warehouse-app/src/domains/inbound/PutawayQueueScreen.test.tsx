@@ -36,7 +36,7 @@ vi.mock('../../app/config', async (importOriginal) => ({
   filePublicBaseUrl: 'https://file.tenant-2.example',
 }));
 
-it('적치 대기에서 전량 → HID 위치 스캔 → 명시적 적치로 이어진다', async () => {
+it('적치 대기에서 고른 상품을 선반 찍기 → 확인으로 적치한다', async () => {
   renderScreen(SELECTED, {
     locations: {
       DST01: [
@@ -54,16 +54,22 @@ it('적치 대기에서 전량 → HID 위치 스캔 → 명시적 적치로 이
     await screen.findByRole('button', { name: /무선마우스 블랙/ })
   );
   const dialog = await screen.findByRole('dialog', { name: '적치' });
-  const full = within(dialog).getByRole('button', { name: '전량' });
-  await userEvent.click(full);
-  scanHid(full, 'DST01');
-  const submit = within(dialog).getByRole('button', { name: '적치' });
-  await waitFor(() => expect(submit).toBeEnabled());
-  expect(dialog).toBeInTheDocument();
+  await userEvent.click(
+    await within(dialog).findByRole('button', { name: '다음: 선반 찍기' })
+  );
+  await within(dialog).findByText('선반 바코드를 찍으세요');
+  scanHid(dialog, 'DST01');
+  await userEvent.click(
+    await within(dialog).findByRole('button', { name: '여기에 올리기' })
+  );
   expect(
     screen.queryByText('등록되지 않은 바코드예요.')
   ).not.toBeInTheDocument();
-  await userEvent.click(submit);
+  await userEvent.click(
+    await within(dialog).findByRole('button', {
+      name: /DST01에 \d+개 적치 완료/,
+    })
+  );
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
 });
 
@@ -211,9 +217,11 @@ function renderScreen(prefsSeed?: Record<string, string>, opts?: RenderOpts) {
   let pageFailures = opts?.pageFailures ?? 0;
   let moveFailures = opts?.moveFailures ?? 0;
   let returnGoodsCalls = 0;
+  const putDone: { body?: { quantity?: number } }[] = [];
   const client: ApiClient = {
     request: (async (o: { path: string }) => {
       if (o.path.startsWith('/inbound/lines/')) {
+        opts?.calls?.push(o.path);
         const id = o.path.split('/')[3];
         const line =
           [
@@ -289,7 +297,28 @@ function renderScreen(prefsSeed?: Record<string, string>, opts?: RenderOpts) {
         opts?.readyCalls?.push(o.path);
         return { items: opts?.ready ?? [], waitingOnOtherSkus: 0 };
       }
-      if (o.path === '/inbound/putaway') return { success: true };
+      if (o.path === '/inbound/putaway') {
+        putDone.push(o as { body?: { quantity?: number } });
+
+        return { success: true };
+      }
+      if (o.path.startsWith('/inbound/putaway/today'))
+        return {
+          items: putDone.map((call, index) => ({
+            workLogId: `log-${index}`,
+            at: '2026-12-14T05:00:00.000Z',
+            lineId: 'l-1',
+            skuId: 's-1',
+            skuName: '무선마우스 블랙',
+            skuCode: 'MS-01',
+            quantity: call.body?.quantity ?? 0,
+            toLocationId: 'loc-dst',
+            toLocationCode: 'DST01',
+            shelfInput: 'scan',
+            canceled: false,
+            canCancel: true,
+          })),
+        };
       if (o.path.startsWith('/inventory/stocks/return-zone')) {
         opts?.calls?.push(o.path);
         if (opts?.returnGoodsSequence) {
@@ -461,7 +490,9 @@ describe('PutawayQueueScreen', () => {
   });
 
   it('같은 상품의 다음 페이지 입고 건도 선택할 수 있다', async () => {
+    const calls: string[] = [];
     renderScreen(SELECTED, {
+      calls,
       barcode: { '8801': [{ id: 's-1' }] },
       scanQueue: {
         total: 1,
@@ -495,9 +526,12 @@ describe('PutawayQueueScreen', () => {
     await userEvent.click(
       await within(dialog).findByRole('button', { name: /LATER-ZONE/ })
     );
-    expect(
-      await screen.findByRole('dialog', { name: '적치' })
-    ).toHaveTextContent('LATER-ZONE');
+    await screen.findByRole('dialog', { name: '적치' });
+    await waitFor(() =>
+      expect(
+        calls.some((path) => path.startsWith('/inbound/lines/later-line'))
+      ).toBe(true)
+    );
   });
 
   it('상품별 대기 조회가 실패하면 없음으로 처리하지 않고 다시 확인할 수 있다', async () => {
@@ -613,7 +647,9 @@ describe('PutawayQueueScreen', () => {
     await screen.findByText('무선마우스 블랙');
     await userEvent.click(screen.getByRole('button', { name: 'scan-8801' }));
     await screen.findByRole('dialog', { name: '적치' });
-    await userEvent.click(screen.getByRole('button', { name: '나중에' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: /적치 목록으로/ })
+    );
     await userEvent.click(screen.getByRole('button', { name: 'scan-8801' }));
     await screen.findByText('적치 대기를 확인하고 있어요.');
     expect(
@@ -775,7 +811,9 @@ describe('PutawayQueueScreen', () => {
     expect(screen.queryByText('어느 건을 적치할까요?')).not.toBeInTheDocument();
 
     // 시트를 닫아도 낡은 후보 목록이 되살아나지 않는다.
-    await userEvent.click(screen.getByRole('button', { name: '나중에' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: /적치 목록으로/ })
+    );
     expect(screen.queryByText('어느 건을 적치할까요?')).not.toBeInTheDocument();
   });
 
@@ -812,11 +850,19 @@ describe('PutawayQueueScreen', () => {
       screen.queryByText('이 상품은 적치 대기가 없어요.')
     ).not.toBeInTheDocument();
 
-    await userEvent.type(screen.getByLabelText('대상 로케이션 검색'), 'DST01');
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: '적치' })).toBeEnabled()
+    await userEvent.click(
+      await screen.findByRole('button', { name: '다음: 선반 찍기' })
     );
-    await userEvent.click(screen.getByRole('button', { name: '적치' }));
+    await userEvent.type(
+      await screen.findByLabelText('선반 코드 입력'),
+      'DST01{Enter}'
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: '여기에 올리기' })
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: /DST01에 \d+개 적치 완료/ })
+    );
 
     // 적치 완료로 시트가 닫힌 뒤에도 방금 끝낸 작업에 낡은 안내가 붙어 보이면 안 된다.
     await waitFor(() =>
@@ -1395,12 +1441,10 @@ describe('적치 보드', () => {
     ],
   };
 
-  it('입고 기본존·선반 복귀 대기·적치 완료 세 칸을 개수와 함께 보인다', async () => {
+  it('입고 기본존·선반 복귀 대기를 보이고, 오늘 적치한 것은 없으면 감춘다', async () => {
     renderScreen(SELECTED, { returnBin: BIN });
     const inbound = await screen.findByRole('region', { name: '입고 기본존' });
     const returns = screen.getByRole('region', { name: '선반 복귀 대기' });
-    const done = screen.getByRole('region', { name: '적치 완료' });
-
     expect(
       await within(inbound).findByRole('heading', { name: '입고 기본존 2' })
     ).toBeInTheDocument();
@@ -1410,15 +1454,13 @@ describe('적치 보드', () => {
     expect(
       within(returns).getByRole('link', { name: '틴트 로즈 3개 선반 복귀' })
     ).toHaveTextContent('B-01-02');
-    expect(
-      within(done).getByRole('heading', { name: '적치 완료 0' })
-    ).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '오늘 적치한 것' })).toBeNull();
     expect(
       within(inbound).getByRole('button', { name: /무선마우스 블랙/ })
     ).toBeInTheDocument();
   });
 
-  it('입고 카드를 누르면 기존 적치 시트가 열리고, 마치면 적치 완료 칸에 쌓인다', async () => {
+  it('입고 카드를 누르면 적치 3단계가 열리고, 마치면 오늘 적치한 것에 쌓인다', async () => {
     renderScreen(SELECTED, {
       locations: {
         DST01: [
@@ -1437,25 +1479,34 @@ describe('적치 보드', () => {
       await within(inbound).findByRole('button', { name: /무선마우스 블랙/ })
     );
     const dialog = await screen.findByRole('dialog', { name: '적치' });
-    const full = within(dialog).getByRole('button', { name: '전량' });
-    await userEvent.click(full);
-    scanHid(full, 'DST01');
-    const submit = within(dialog).getByRole('button', { name: '적치' });
-    await waitFor(() => expect(submit).toBeEnabled());
-    await userEvent.click(submit);
+    await userEvent.click(
+      await within(dialog).findByRole('button', { name: '다음: 선반 찍기' })
+    );
+    await within(dialog).findByText('선반 바코드를 찍으세요');
+    scanHid(dialog, 'DST01');
+    await userEvent.click(
+      await within(dialog).findByRole('button', { name: '여기에 올리기' })
+    );
+    await userEvent.click(
+      await within(dialog).findByRole('button', {
+        name: 'DST01에 20개 적치 완료',
+      })
+    );
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
 
-    const done = screen.getByRole('region', { name: '적치 완료' });
-    expect(
-      within(done).getByRole('heading', { name: '적치 완료 1' })
-    ).toBeInTheDocument();
-    expect(within(done).getByText('무선마우스 블랙 · 20개')).toBeInTheDocument();
-    expect(within(done).getByText(/도착 위치 DST01/)).toBeInTheDocument();
+    const done = screen.getByRole('region', { name: '오늘 적치한 것' });
+    const row = await within(done).findByRole('listitem', {
+      name: '무선마우스 블랙',
+    });
+    expect(row).toHaveTextContent('20개');
+    expect(row).toHaveTextContent('DST01');
   });
 
   it('복귀 대기가 없으면 없다고 말하고, 선반 복귀 작업 열기로 선반 복귀 화면에 간다', async () => {
     renderScreen(SELECTED);
-    const returns = await screen.findByRole('region', { name: '선반 복귀 대기' });
+    const returns = await screen.findByRole('region', {
+      name: '선반 복귀 대기',
+    });
     expect(
       await within(returns).findByText('복귀 대기 상품이 없습니다.')
     ).toBeInTheDocument();
@@ -1470,7 +1521,9 @@ describe('적치 보드', () => {
 
   it('선반 복귀 대기를 못 불러오면 비었다고 말하지 않고 다시 불러올 수 있다', async () => {
     renderScreen(SELECTED, { returnBin: 'error' });
-    const returns = await screen.findByRole('region', { name: '선반 복귀 대기' });
+    const returns = await screen.findByRole('region', {
+      name: '선반 복귀 대기',
+    });
     expect(
       await within(returns).findByText(/선반 복귀 대기를 불러오지 못했어요/)
     ).toBeInTheDocument();

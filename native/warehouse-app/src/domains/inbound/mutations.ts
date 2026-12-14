@@ -12,8 +12,6 @@ import type {
   CancelPutawayInput,
   InspectPurchaseOrderInput,
   InspectPurchaseOrderResult,
-  ReceivePurchaseOrderInput,
-  ReceivePurchaseOrderResult,
   SimpleInboundInput,
   SimpleInboundResult,
 } from './types';
@@ -34,34 +32,6 @@ function invalidateAfterLedgerWrite(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: ['putaway-today'] });
   void qc.invalidateQueries({ queryKey: [WAITING_ORDERS_KEY] });
   void qc.invalidateQueries({ queryKey: [READY_SHIPMENTS_KEY] });
-}
-
-/**
- * POST /purchase-orders/:poId/receipts — 발주 라인 기반 실입고.
- * 서버도 발주 잔여 초과를 거절하며, 화면은 작업자가 제출하기 전에 상한을 알린다.
- *
- * onSettled 인 이유: 서버가 커밋한 뒤 응답만 유실되면 onSuccess 는 영영 안
- * 불린다. 그 상태로 예정 목록에 돌아오면 이미 입고된 수량이 잔여로 남아 보이고
- * 작업자가 한 번 더 찍는다.
- */
-export function useReceivePurchaseOrder() {
-  const api = useApiClient();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      poId,
-      summary,
-      ...input
-    }: WithSummary<ReceivePurchaseOrderInput>) =>
-      api.request<ReceivePurchaseOrderResult>({
-        method: 'POST',
-        path: `/purchase-orders/${poId}/receipts`,
-        body: input,
-        idempotencyKey: input.idempotencyKey,
-        summary,
-      }),
-    onSettled: () => invalidateAfterLedgerWrite(qc),
-  });
 }
 
 /** POST /purchase-orders/:poId/inspections — 센 수량과 차이 사유를 한 번에 확정한다. */

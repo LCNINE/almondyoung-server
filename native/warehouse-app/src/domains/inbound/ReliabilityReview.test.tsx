@@ -30,7 +30,6 @@ import {
 import type { ApiClient } from '../../core/data/httpClient';
 import type { Session } from '../../core/auth/session';
 import { QuickInboundScreen } from './QuickInboundScreen';
-import { PurchaseOrderReceiveScreen } from './PurchaseOrderReceiveScreen';
 
 const session = {
   bootstrap: async () => {},
@@ -202,11 +201,7 @@ function renderScreen(
         <ScanButton code="8802" />
         {/* 미등록 바코드 — 등록 후 재스캔이 가드를 뚫는지 확인하는 테스트 전용 */}
         <ScanButton code="9999" />
-        {mode === 'quick' ? (
-          <QuickInboundScreen />
-        ) : (
-          <PurchaseOrderReceiveScreen poId="po-1" />
-        )}
+        <QuickInboundScreen />
       </>
     ),
   });
@@ -378,7 +373,7 @@ it('restores accepted scan counts after remount without sending inventory again'
   expect(calls.filter((c) => c.path === '/inbound/simple')).toHaveLength(0);
 });
 
-for (const mode of ['quick', 'po'] as const) {
+for (const mode of ['quick'] as const) {
   it(`${mode}: restores confirmed partial putaway after crash before its completion callback`, async () => {
     const database = crypto.randomUUID();
     const store = createOperationStore(database);
