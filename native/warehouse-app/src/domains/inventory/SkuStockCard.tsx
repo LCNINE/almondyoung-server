@@ -55,14 +55,14 @@ function Stat({
   accent?: boolean;
 }) {
   return (
-    <div>
+    <div className="rounded-lg bg-[#f5f6f8] px-2 py-2.5 text-center">
+      <span className="block text-[11px] text-[#71717a]">{label}</span>
       <strong
         data-testid={testId}
-        className={`block text-2xl font-bold tracking-[-0.8px] tabular-nums ${accent ? 'text-[#2563eb]' : 'text-[#27272a]'}`}
+        className={`mt-0.5 block text-xl font-bold tracking-[-0.6px] tabular-nums ${accent ? 'text-[#2563eb]' : 'text-[#18181b]'}`}
       >
         {value}
       </strong>
-      <span className="mt-[5px] block text-[11px] text-[#71717a]">{label}</span>
     </div>
   );
 }
@@ -164,59 +164,89 @@ export function SkuStockCard({
         }
     : null;
 
+  const pendingPutaway = rows
+    .filter(
+      (row) =>
+        row.stockState === 'ON_HAND' && inboundZoneIds.has(row.locationId)
+    )
+    .reduce((sum, row) => sum + row.quantity, 0);
+  const rowsTotal = rows.reduce((sum, row) => sum + row.quantity, 0);
+  const box = station
+    ? 'min-w-0 rounded-2xl border border-[#e3e6ea] bg-white'
+    : 'min-w-0 border-b border-[#e4e4e7] last:border-b-0';
+
   return (
     <aside
       aria-label="상품 재고"
-      className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-[#e4e4e7] bg-white"
+      className={
+        station
+          ? 'grid min-w-0 items-start gap-4 min-[1100px]:grid-cols-[1.1fr_1fr]'
+          : 'flex min-w-0 flex-col overflow-hidden rounded-xl border border-[#e4e4e7] bg-white'
+      }
     >
       {detail.isError ? (
         <p
           role="alert"
-          className="border-b border-[#e4e4e7] px-[22px] py-4 text-sm text-[#aa4037]"
+          className="col-span-full rounded-xl border border-[#f3d2cf] bg-[#fdf3f2] px-[22px] py-4 text-sm text-[#aa4037]"
         >
           {errorMessage(detail.error)}
         </p>
       ) : null}
 
-      <div className="border-b border-[#e4e4e7] p-[25px] text-center max-[900px]:p-[18px]">
-        <SkuThumbnail
-          fileIds={imageFileIds}
-          className="mx-auto mb-[18px] h-[124px] w-[108px] rounded-xl"
-        />
-        {name ? (
-          <h2 className="text-xl leading-normal font-bold tracking-[-0.6px] text-[#27272a]">
-            {name}
-          </h2>
-        ) : null}
-        {optionKey ? (
-          <p className="mt-1.5 text-xs text-[#71717a]">{optionKey}</p>
-        ) : null}
-        {code ? (
-          <p className="mt-1.5 font-mono text-xs text-[#71717a]">{code}</p>
-        ) : null}
+      <section className={`${box} p-[22px] max-[900px]:p-[18px]`}>
+        <div className="flex items-start gap-4">
+          <SkuThumbnail
+            fileIds={imageFileIds}
+            className={
+              station
+                ? 'h-[140px] w-[130px] shrink-0 rounded-xl'
+                : 'h-[72px] w-[72px] shrink-0 rounded-xl'
+            }
+          />
+          <div className="min-w-0 flex-1">
+            {code ? (
+              <p className="inline-block rounded-md bg-[#eef2ff] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#4f5fbf]">
+                {code}
+              </p>
+            ) : null}
+            {name ? (
+              <h2
+                className={`mt-1.5 leading-snug font-bold tracking-[-0.6px] text-[#18181b] ${station ? 'text-xl' : 'text-[17px]'}`}
+              >
+                {name}
+              </h2>
+            ) : null}
+            {optionKey ? (
+              <p className="mt-1 text-xs text-[#71717a]">{optionKey}</p>
+            ) : null}
+          </div>
+        </div>
 
         {headline && summary.data ? (
-          <section className="mt-[22px]">
+          <section className="mt-[18px]">
             <h3 className="text-xs font-semibold text-[#71717a]">
               {headline.title}
             </h3>
-            <div className="mt-2.5 grid grid-cols-3 gap-[5px]">
+            <div className="mt-2 grid auto-cols-fr grid-flow-col gap-1.5">
+              <Stat label="현재고" value={headline.real} testId="stock-real" />
               <Stat
-                label="전체 재고"
-                value={headline.real}
-                testId="stock-real"
+                label="출고 예약"
+                value={headline.reserved}
+                testId="stock-reserved"
               />
               <Stat
-                label="가용 수량"
+                label="가용"
                 value={headline.available}
                 testId="stock-available"
                 accent
               />
-              <Stat
-                label="예약 수량"
-                value={headline.reserved}
-                testId="stock-reserved"
-              />
+              {systemLocations.isSuccess ? (
+                <Stat
+                  label="적치 대기"
+                  value={pendingPutaway}
+                  testId="stock-pending"
+                />
+              ) : null}
             </div>
             {isSet ? (
               others.length === 0 ? (
@@ -254,22 +284,137 @@ export function SkuStockCard({
             ) : null}
           </section>
         ) : null}
-      </div>
 
-      {permissionDenied && (
-        <p
-          role="alert"
-          className="border-b border-[#e4e4e7] px-[22px] py-3 text-sm text-[#aa4037]"
-        >
-          {STOCK_ADJUST_PERMISSION_MESSAGE}
-        </p>
-      )}
+        {permissionDenied && (
+          <p role="alert" className="mt-3 text-sm text-[#aa4037]">
+            {STOCK_ADJUST_PERMISSION_MESSAGE}
+          </p>
+        )}
+
+        {station || isSet ? (
+          <div className="mt-[18px] grid grid-cols-3 gap-2">
+            {isSet ? (
+              <Link
+                disabled={permissionDenied}
+                to="/inventory/$sku/adjust"
+                params={{ sku: skuId }}
+                className="flex"
+              >
+                <Button
+                  disabled={permissionDenied}
+                  className={`w-full ${SECONDARY_BUTTON}`}
+                >
+                  재고 조정
+                </Button>
+              </Link>
+            ) : null}
+            {isSet ? (
+              <Link
+                to="/movement"
+                className={`inline-flex items-center justify-center rounded-lg px-3 py-2.5 text-sm font-semibold ${SECONDARY_BUTTON}`}
+              >
+                재고 이동
+              </Link>
+            ) : null}
+            {station ? (
+              <Button
+                type="button"
+                aria-expanded={labelOpen}
+                className="gap-2"
+                disabled={!sku}
+                onClick={onToggleLabel}
+              >
+                <Printer className="h-5 w-5" aria-hidden />
+                SKU 라벨
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+
+        {station && labelOpen && sku ? (
+          <div className="mt-4 border-t border-[#e4e4e7] pt-4">
+            <SkuLabelPrintPanel skuId={skuId} />
+          </div>
+        ) : null}
+      </section>
+
+      <section className={`${box} px-[22px] py-5 max-[900px]:px-5 max-[900px]:py-3.5`}>
+        <div className="mb-[9px] flex items-baseline justify-between gap-2">
+          <h3 className="text-[15px] font-bold text-[#18181b]">위치별 재고</h3>
+          {isSet && warehouseStock.isSuccess && rows.length > 0 ? (
+            <small className="text-xs text-[#71717a] tabular-nums">
+              {`${rows.length}개 위치 · 합계 ${rowsTotal}개`}
+            </small>
+          ) : null}
+        </div>
+
+        {isSet && systemLocations.isError ? (
+          <LoadFailure
+            className="mb-2 text-xs"
+            message="적치 대기 위치를 확인하지 못했어요."
+            error={systemLocations.error}
+            retrying={systemLocations.isFetching}
+            onRetry={() => void systemLocations.refetch()}
+          />
+        ) : null}
+
+        {!isSet ? (
+          <div className="space-y-3 rounded-xl border border-dashed border-[#e4e4e7] bg-[#fafafa] p-4">
+            <p className="text-sm text-[#52525b]">
+              창고를 먼저 선택하면 위치별 재고를 볼 수 있어요.
+            </p>
+            <WarehousePicker />
+          </div>
+        ) : warehouseStock.isError ? (
+          <p role="alert" className="text-sm text-[#aa4037]">
+            {errorMessage(warehouseStock.error)}
+          </p>
+        ) : warehouseStock.isLoading ? (
+          <p className="text-sm text-[#71717a]">불러오는 중…</p>
+        ) : rows.length === 0 ? (
+          <p className="text-sm text-[#71717a]">이 창고에는 재고가 없어요.</p>
+        ) : (
+          <ul className="divide-y divide-[#f1f2f4]">
+            {rows.map((row) => (
+              <li
+                key={`${row.locationId}-${row.stockState}`}
+                className="flex items-center gap-3 py-3 text-[13px]"
+              >
+                <span className="min-w-0 flex-1">
+                  <strong className="block font-semibold text-[#18181b]">
+                    {row.locationName || row.locationCode}
+                  </strong>
+                  {locationKind(row) ? (
+                    <small className="mt-1 block text-xs text-[#71717a]">
+                      {locationKind(row)}
+                    </small>
+                  ) : null}
+                </span>
+                <strong className="text-[15px] font-bold text-[#4f6bed] tabular-nums">{`${row.quantity}개`}</strong>
+                <Link
+                  disabled={permissionDenied}
+                  to="/inventory/$sku/adjust"
+                  params={{ sku: skuId }}
+                  search={{ locationId: row.locationId }}
+                >
+                  <Button disabled={permissionDenied} className={SMALL_BUTTON}>
+                    조정
+                  </Button>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       {isSet ? (
         <section
           aria-label="이 상품의 다음 작업"
-          className="border-b border-[#e4e4e7] px-[22px] py-4 max-[900px]:px-5"
+          className={`${box} px-[22px] py-4 max-[900px]:px-5`}
         >
+          <h3 className="mb-2 text-[15px] font-bold text-[#18181b]">
+            이 상품을 기다리는 주문
+          </h3>
           <WaitingOrdersFailed failed={waiting.failed} />
           {waiting.ready && waiting.unavailable ? (
             <p className="text-xs text-[#71717a]">
@@ -307,126 +452,29 @@ export function SkuStockCard({
         </section>
       ) : null}
 
-      <section className="px-[22px] py-5 max-[900px]:px-5 max-[900px]:py-3.5">
-        <h3 className="mb-[9px] text-[13px] font-bold text-[#27272a]">
-          위치별 재고
-        </h3>
-
-        {isSet && systemLocations.isError ? (
-          <LoadFailure
-            className="mb-2 text-xs"
-            message="적치 대기 위치를 확인하지 못했어요."
-            error={systemLocations.error}
-            retrying={systemLocations.isFetching}
-            onRetry={() => void systemLocations.refetch()}
-          />
-        ) : null}
-
-        {!isSet ? (
-          <div className="space-y-3 rounded-xl border border-dashed border-[#e4e4e7] bg-[#fafafa] p-4">
-            <p className="text-sm text-[#52525b]">
-              창고를 먼저 선택하면 위치별 재고를 볼 수 있어요.
-            </p>
-            <WarehousePicker />
-          </div>
-        ) : warehouseStock.isError ? (
-          <p role="alert" className="text-sm text-[#aa4037]">
-            {errorMessage(warehouseStock.error)}
-          </p>
-        ) : warehouseStock.isLoading ? (
-          <p className="text-sm text-[#71717a]">불러오는 중…</p>
-        ) : rows.length === 0 ? (
-          <p className="text-sm text-[#71717a]">이 창고에는 재고가 없어요.</p>
-        ) : (
-          <ul className="divide-y divide-[#e4e4e7]">
-            {rows.map((row) => (
-              <li
-                key={`${row.locationId}-${row.stockState}`}
-                className="flex items-center gap-3 py-3 text-[13px]"
-              >
-                <span className="min-w-0 flex-1">
-                  <strong className="block font-semibold text-[#27272a]">
-                    {row.locationName || row.locationCode}
-                  </strong>
-                  {locationKind(row) ? (
-                    <small className="mt-1 block text-xs text-[#71717a]">
-                      {locationKind(row)}
-                    </small>
-                  ) : null}
-                </span>
-                <strong className="font-semibold text-[#27272a] tabular-nums">{`${row.quantity}개`}</strong>
-                <Link
-                  disabled={permissionDenied}
-                  to="/inventory/$sku/adjust"
-                  params={{ sku: skuId }}
-                  search={{ locationId: row.locationId }}
-                >
-                  <Button disabled={permissionDenied} className={SMALL_BUTTON}>
-                    조정
-                  </Button>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      {station && labelOpen && sku ? (
-        <div className="border-t border-[#e4e4e7] px-[22px] py-4">
-          <SkuLabelPrintPanel skuId={skuId} />
-        </div>
-      ) : null}
-
-      {historyOpen && isSet && warehouseId ? (
-        <div className="border-t border-[#e4e4e7] px-[22px] py-4">
-          <StockHistoryPanel
-            skuId={skuId}
-            warehouseId={warehouseId}
-            locationNames={locationNames}
-          />
-        </div>
-      ) : null}
-
-      {station || isSet ? (
-        <div className="mt-auto flex flex-wrap gap-2 border-t border-[#e4e4e7] px-[22px] py-[18px] max-[900px]:px-[18px] max-[900px]:py-3">
-          {station ? (
-            <Button
-              type="button"
-              aria-expanded={labelOpen}
-              className="flex-1 gap-2"
-              disabled={!sku}
-              onClick={onToggleLabel}
-            >
-              <Printer className="h-5 w-5" aria-hidden />
-              SKU 라벨
-            </Button>
-          ) : null}
-          {isSet ? (
+      {isSet ? (
+        <section className={`${box} px-[22px] py-4 max-[900px]:px-5`}>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-[15px] font-bold text-[#18181b]">최근 변동</h3>
             <Button
               type="button"
               aria-expanded={historyOpen}
-              className={`flex-1 ${SECONDARY_BUTTON}`}
+              className={SMALL_BUTTON}
               onClick={() => setHistoryOpen((open) => !open)}
             >
               수불 이력
             </Button>
+          </div>
+          {historyOpen && warehouseId ? (
+            <div className="mt-3">
+              <StockHistoryPanel
+                skuId={skuId}
+                warehouseId={warehouseId}
+                locationNames={locationNames}
+              />
+            </div>
           ) : null}
-          {isSet ? (
-            <Link
-              disabled={permissionDenied}
-              to="/inventory/$sku/adjust"
-              params={{ sku: skuId }}
-              className="flex flex-1"
-            >
-              <Button
-                disabled={permissionDenied}
-                className={`w-full ${station ? SECONDARY_BUTTON : ''}`}
-              >
-                재고 조정
-              </Button>
-            </Link>
-          ) : null}
-        </div>
+        </section>
       ) : null}
     </aside>
   );
