@@ -58,6 +58,7 @@ const permissions = {
   permissions: [
     'order.order.read',
     'order.order.edit',
+    'order.order.cancel',
     'cs.inquiry.read',
     'cs.inquiry.write',
   ],
@@ -503,7 +504,7 @@ async function capture(browser, width) {
         contactInputVisible:
           document.querySelector('input[aria-label="연락 내용"]') !== null,
         cancelPreviewVisible:
-          document.querySelector('[aria-label="상품 취소 미리보기"]') !== null,
+          document.querySelector('[aria-label="상품 취소 작업"] form') !== null,
       };
     }, hiddenAddress);
 
