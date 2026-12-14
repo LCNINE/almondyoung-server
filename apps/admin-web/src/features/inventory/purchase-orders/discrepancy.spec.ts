@@ -56,14 +56,16 @@ describe('검수 차이 표시', () => {
     );
   });
 
-  it('발주 라인 한 줄: 그 품목의 차이를 모든 검수에서 모은다', () => {
+  it('발주 라인 한 줄: 그 품목이 나온 가장 최근 검수만 본다(검수마다 그때 남은 수량 기준이라 더하면 부풀려진다)', () => {
     const later: PurchaseOrderInspectionDto = {
       ...inspection,
       id: 'i-2',
       discrepancies: [{ skuId: 's1', skuName: '립 틴트 03 코랄', kind: 'short', reason: 'not_arrived', quantity: 2 }],
     };
 
-    expect(lineDiscrepancyText('s1', [inspection, later])).toBe('덜 옴 5 · 파손 1');
+    expect(lineDiscrepancyText('s1', [later, inspection])).toBe('덜 옴 2');
+    expect(lineDiscrepancyText('s1', [inspection])).toBe('덜 옴 3 · 파손 1');
+    expect(lineDiscrepancyText('s2', [later, inspection])).toBe('나중에 와요 5');
     expect(lineDiscrepancyText('s3', [inspection])).toBe('더 옴 2 (발주 외 입고)');
     expect(lineDiscrepancyText('none', [inspection])).toBeNull();
   });

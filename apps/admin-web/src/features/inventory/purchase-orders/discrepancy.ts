@@ -85,14 +85,14 @@ export function supplierMessage(poId: string, inspection: PurchaseOrderInspectio
   return [`[발주 ${poId.slice(0, 8)}] ${kstMonthDay(inspection.inspectedAt)} 입고 검수 결과`, ...lines].join('\n');
 }
 
-/** 발주 라인 카드의 한 줄 — 그 품목의 차이를 모든 검수에서 사유별로 더한다 */
+/** 발주 라인 카드의 한 줄 — 그 품목이 나온 가장 최근 검수만 본다(검수마다 그때 남은 수량 기준이라 더하면 부풀려진다). inspections 는 최신 먼저다 */
 export function lineDiscrepancyText(skuId: string, inspections: PurchaseOrderInspectionDto[]): string | null {
-  const totals = new Map<InspectionReason, number>();
-  for (const inspection of inspections)
-    for (const d of inspection.discrepancies)
-      if (d.skuId === skuId) totals.set(d.reason, (totals.get(d.reason) ?? 0) + d.quantity);
+  const latest = inspections.find((inspection) => inspection.discrepancies.some((d) => d.skuId === skuId));
+  if (!latest) return null;
 
-  if (totals.size === 0) return null;
+  const totals = new Map<InspectionReason, number>();
+  for (const d of latest.discrepancies)
+    if (d.skuId === skuId) totals.set(d.reason, (totals.get(d.reason) ?? 0) + d.quantity);
 
   return [...totals]
     .map(([reason, qty]) => `${SHORT_WORDS[reason]} ${qty}${reason === 'extra' ? ' (발주 외 입고)' : ''}`)

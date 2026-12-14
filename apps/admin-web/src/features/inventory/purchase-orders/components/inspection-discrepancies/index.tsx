@@ -28,14 +28,17 @@ function Inspection({
   inspection: PurchaseOrderInspectionDto;
   nameOf: (id: string | null) => string;
 }) {
+  const [shown, setShown] = useState(false);
   const [copied, setCopied] = useState(false);
   const notify = useSetSupplierNotification();
   const message = supplierMessage(poId, inspection);
 
   const copy = async () => {
-    setCopied(true);
+    setShown(true);
+    setCopied(false);
     try {
       await navigator.clipboard.writeText(message);
+      setCopied(true);
     } catch {
       toast.error('복사하지 못했어요. 아래 문구를 직접 복사해 주세요.');
     }
@@ -104,7 +107,7 @@ function Inspection({
         )}
         {copied ? <span className="text-xs text-muted-foreground">복사했어요</span> : null}
       </div>
-      {copied ? (
+      {shown ? (
         <pre className="whitespace-pre-wrap rounded-md border bg-muted/30 px-3 py-2.5 font-sans text-xs leading-relaxed">
           {message}
         </pre>
