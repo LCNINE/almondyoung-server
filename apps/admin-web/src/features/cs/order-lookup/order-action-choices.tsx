@@ -16,11 +16,6 @@ const LATER_ACTIONS = [
     destination: '출고 담당자에게 넘기세요.',
   },
   {
-    label: '받는 분·주소 바꾸기',
-    reason: '개인정보 변경 결과 복구를 확인 중입니다.',
-    destination: '주문 담당자에게 넘기세요.',
-  },
-  {
     label: '먼저 보내기·순위 바꾸기',
     reason: '셀메이트 우선할당과 같은 작업인지 확인되지 않았습니다.',
     destination: '출고 상세에서 현재 배정 순위를 확인하세요.',
@@ -76,6 +71,18 @@ export function OrderActionChoices({
         : missing.length > 0
           ? `필요한 권한: ${missing.join(', ')}. 권한 있는 주문 담당자에게 넘기세요.`
           : null;
+  const recipientMissing = [
+    !access.permissions.has('order.order.edit') && '주문 편집',
+    !access.permissions.has('fulfillment.shipment.override_recipient') &&
+      '수령인 정보 정정',
+  ].filter((item): item is string => Boolean(item));
+  const recipientReason = closed
+    ? '닫힌 주문은 새 수령인 정정을 시작할 수 없습니다. 이전 작업 결과는 확인할 수 있습니다.'
+    : access.status !== 'ready'
+      ? '권한 확인 뒤 작업을 고를 수 있습니다.'
+      : recipientMissing.length > 0
+        ? `필요한 권한: ${recipientMissing.join(', ')}. 권한 있는 주문 담당자에게 넘기세요.`
+        : null;
 
   return (
     <section
@@ -111,6 +118,24 @@ export function OrderActionChoices({
               반품·교환 진행 내역
             </Link>
           )}
+        </li>
+        <li className="rounded-md border border-gray-200 p-2">
+          <button
+            type="button"
+            disabled={recipientReason !== null}
+            className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
+            onClick={() =>
+              document
+                .getElementById('cs-recipient-line')
+                ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+            }
+          >
+            받는 분·주소 바꾸기
+          </button>
+          <p className="mt-1 text-xs text-gray-600">
+            {recipientReason ??
+              '이 주문의 수정 가능한 상자 전체에 적용 · Core 영향 미리보기로 최종 판정'}
+          </p>
         </li>
         {LATER_ACTIONS.map((action) => (
           <li
