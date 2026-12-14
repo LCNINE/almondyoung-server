@@ -198,29 +198,6 @@ export function InventoryLookupScreen() {
     setPageIndex(0);
   };
 
-  if (station && selected)
-    return (
-      <div className="space-y-4">
-        <h1 className="sr-only">재고 조회</h1>
-        <button
-          type="button"
-          onClick={() => setSelected(null)}
-          className="text-sm font-semibold text-[#2563eb]"
-        >
-          ‹ 목록으로
-        </button>
-        <div className="mx-auto max-w-xl">
-          <SkuStockCard
-            key={selected.id}
-            skuId={selected.id}
-            item={selected}
-            labelOpen={labelOpen}
-            onToggleLabel={() => setLabelOpen((open) => !open)}
-          />
-        </div>
-      </div>
-    );
-
   if (station)
     return (
       <div className="space-y-4">
@@ -317,52 +294,90 @@ export function InventoryLookupScreen() {
           />
         )}
 
-        {hasQuery && (!searchFailed || shown) && (
-          <section aria-label="상품 목록" className="space-y-3">
-            <small className="text-xs text-[#71717a]">{`${total}개 결과`}</small>
-            {results.isLoading ? (
-              <p className="text-[13px] text-[#71717a]">조회 중…</p>
-            ) : items.length === 0 ? (
-              <p className="text-[13px] text-[#71717a]">
-                일치하는 상품이 없어요.
-              </p>
-            ) : (
-              <div className="grid grid-cols-2 items-start gap-3.5 max-[700px]:grid-cols-1">
-                {items.map((item) => (
-                  <StockCard
-                    key={item.id}
-                    item={item}
-                    onOpen={() => setSelected(item)}
+        {selected ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setSelected(null)}
+              className="text-sm font-semibold text-[#2563eb]"
+            >
+              ‹ 목록으로
+            </button>
+            <div className="mx-auto max-w-xl">
+              <SkuStockCard
+                key={selected.id}
+                skuId={selected.id}
+                item={selected}
+                labelOpen={labelOpen}
+                onToggleLabel={() => setLabelOpen((open) => !open)}
+              />
+            </div>
+          </>
+        ) : (
+          hasQuery &&
+          (!searchFailed || shown) && (
+            <section aria-label="상품 목록" className="space-y-3">
+              <div className="flex items-center gap-3 text-xs text-[#71717a]">
+                <small>{`${total}개 결과`}</small>
+                <span className="ml-auto flex gap-3">
+                  <SortHeader
+                    label="상품명순"
+                    sortKey="name"
+                    sort={sort}
+                    onSort={handleSort}
                   />
-                ))}
-              </div>
-            )}
-            {pageCount > 1 && (
-              <div className="flex items-center justify-between gap-2 border-t border-[#e4e4e7] px-[22px] py-3 text-[13px] text-[#71717a]">
-                <span className="tabular-nums">
-                  {pageIndex + 1} / {pageCount}
+                  <SortHeader
+                    label="코드순"
+                    sortKey="code"
+                    sort={sort}
+                    onSort={handleSort}
+                  />
                 </span>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    className={cn('px-3 py-1.5 text-xs', SECONDARY_BUTTON)}
-                    disabled={pageIndex === 0}
-                    onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
-                  >
-                    이전
-                  </Button>
-                  <Button
-                    type="button"
-                    className={cn('px-3 py-1.5 text-xs', SECONDARY_BUTTON)}
-                    disabled={pageIndex + 1 >= pageCount}
-                    onClick={() => setPageIndex((p) => p + 1)}
-                  >
-                    다음
-                  </Button>
-                </div>
               </div>
-            )}
-          </section>
+              {results.isLoading ? (
+                <p className="text-[13px] text-[#71717a]">조회 중…</p>
+              ) : items.length === 0 ? (
+                <p className="text-[13px] text-[#71717a]">
+                  일치하는 상품이 없어요.
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 items-start gap-3.5 max-[700px]:grid-cols-1">
+                  {items.map((item) => (
+                    <StockCard
+                      key={item.id}
+                      item={item}
+                      onOpen={() => setSelected(item)}
+                    />
+                  ))}
+                </div>
+              )}
+              {pageCount > 1 && (
+                <div className="flex items-center justify-between gap-2 border-t border-[#e4e4e7] px-[22px] py-3 text-[13px] text-[#71717a]">
+                  <span className="tabular-nums">
+                    {pageIndex + 1} / {pageCount}
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      className={cn('px-3 py-1.5 text-xs', SECONDARY_BUTTON)}
+                      disabled={pageIndex === 0}
+                      onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
+                    >
+                      이전
+                    </Button>
+                    <Button
+                      type="button"
+                      className={cn('px-3 py-1.5 text-xs', SECONDARY_BUTTON)}
+                      disabled={pageIndex + 1 >= pageCount}
+                      onClick={() => setPageIndex((p) => p + 1)}
+                    >
+                      다음
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </section>
+          )
         )}
       </div>
     );

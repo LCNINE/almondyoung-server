@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useWarehouse } from '../../app/warehouse-context';
+import { useWorkPermissions } from '../../core/operations/useWorkCapabilities';
+import { LoadFailure } from '../../core/design/LoadFailure';
 import { SkuLabelPrintPanel } from '../../domains/labels/SkuLabelPrintPanel';
 import { SkuThumbnail } from '../../domains/inventory/SkuInfoSheet';
 import type { SkuSearchItem } from '../../domains/inventory/types';
@@ -29,13 +31,20 @@ export function StockCard({
   const rows = (stock.data?.details ?? []).filter(
     (row) => row.stockState === 'ON_HAND' && row.quantity > 0
   );
-  const shelves = rows.filter((row) => !inbound.has(row.locationId));
-  const put = system.data
+  const located = stock.data !== undefined && system.data !== undefined;
+  const shelves = located
+    ? rows.filter((row) => !inbound.has(row.locationId))
+    : [];
+  const put = located
     ? rows
         .filter((row) => inbound.has(row.locationId))
         .reduce((sum, row) => sum + row.quantity, 0)
     : null;
   const summary = stock.data?.summary;
+  const permissions = useWorkPermissions();
+  const adjustDenied =
+    !permissions.isError && permissions.data?.stockAdjust === false;
+  const failed = stock.isError ? stock : system.isError ? system : null;
   const num = (v: number | null | undefined) =>
     stock.data ? String(v ?? 0) : '-';
 
@@ -109,11 +118,23 @@ export function StockCard({
           ))}
         </div>
       )}
+      {failed && (
+        <div className="border-t border-[#eceef1] p-3">
+          <LoadFailure
+            message="재고를 불러오지 못했어요."
+            error={failed.error}
+            retrying={failed.isFetching}
+            onRetry={() => void failed.refetch()}
+          />
+        </div>
+      )}
       <div className="grid grid-cols-3 gap-2 border-t border-[#eceef1] p-3">
         <Link
           to="/inventory/$sku/adjust"
           params={{ sku: item.id }}
-          className="flex h-11 items-center justify-center rounded-[10px] bg-[#2563eb] text-sm text-white"
+          disabled={adjustDenied}
+          aria-disabled={adjustDenied || undefined}
+          className="flex h-11 items-center justify-center rounded-[10px] bg-[#2563eb] text-sm text-white aria-disabled:opacity-40"
         >
           재고 조정
         </Link>
