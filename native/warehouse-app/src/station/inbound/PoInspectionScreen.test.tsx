@@ -1,10 +1,13 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '../../core/data/httpClient';
 import type { WorkRuntime } from '../../core/operations/OperationContext';
 import { createTestWorkRuntime } from '../../domains/inbound/__fixtures__/workRuntime';
-import type { ExpectedArrivalsResult } from '../../domains/inbound/types';
+import type {
+  ExpectedArrivalsResult,
+  PurchaseOrderArrival,
+} from '../../domains/inbound/types';
 import {
   press,
   renderStation,
@@ -95,15 +98,26 @@ interface Call {
   body?: unknown;
 }
 
-async function setup() {
+interface Hooks {
+  arrivals?: () => ExpectedArrivalsResult;
+  lookup?: (code: string) => Promise<unknown[]>;
+  inspect?: () => Promise<void>;
+}
+
+async function setup(hooks: Hooks = {}) {
   const calls: Call[] = [];
   const client: ApiClient = {
     request: (async (o: Call) => {
       calls.push(o);
-      if (o.path.startsWith('/inventory/expected-arrivals')) return ARRIVALS;
-      if (o.path.startsWith('/inventory/skus?barcode='))
-        return SKUS[o.path.split('=')[1]] ?? [];
+      if (o.path.startsWith('/inventory/expected-arrivals'))
+        return hooks.arrivals?.() ?? ARRIVALS;
+      if (o.path.startsWith('/inventory/skus?barcode=')) {
+        const code = o.path.split('=')[1];
+
+        return hooks.lookup ? hooks.lookup(code) : (SKUS[code] ?? []);
+      }
       if (o.path === '/purchase-orders/po-1/inspections') {
+        await hooks.inspect?.();
         const lines = (
           o.body as { lines: { skuId: string; countedQty: number }[] }
         ).lines;
@@ -125,15 +139,19 @@ async function setup() {
   };
   const runtime = createTestWorkRuntime(client) as unknown as WorkRuntime;
   const prefs = stationPrefs();
-  renderStation(() => <PoInspectionScreen poId="po-1" />, {
-    runtime,
-    prefs,
-    path: '/inbound',
-  });
+  const mount = () =>
+    renderStation(() => <PoInspectionScreen poId="po-1" />, {
+      runtime,
+      prefs,
+      path: '/inbound',
+    });
+  const view = mount();
   await screen.findByText('립스틱');
 
   return {
     calls,
+    view,
+    mount,
     inspections: () =>
       calls.filter((call) => call.path === '/purchase-orders/po-1/inspections'),
   };
@@ -271,5 +289,91 @@ describe('PoInspectionScreen', () => {
         { skuId: 's2', countedQty: 5 },
       ],
     });
+  });
+
+  it('숫자 바로 뒤에 Enter 를 빨리 눌러도 친 숫자로 확인한다', async () => {
+    await setup();
+    scan('8801');
+    await screen.findByRole('region', { name: '립스틱 수량' });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 70));
+    });
+    press('7');
+    press('Enter');
+
+    await waitFor(() =>
+      expect(within(row('립스틱')).getByText('3개 부족')).toBeInTheDocument()
+    );
+  });
+
+  it('늦게 온 바코드 조회는 그사이 고친 수량으로 칸을 연다', async () => {
+    let answer: (value: unknown[]) => void = () => {};
+    await setup({
+      lookup: (code) =>
+        code === '8801'
+          ? new Promise((resolve) => {
+              answer = resolve;
+            })
+          : Promise.resolve([]),
+    });
+    scan('8801');
+    await userEvent.click(row('립스틱'));
+    const panel = await screen.findByRole('region', { name: '립스틱 수량' });
+    await userEvent.click(within(panel).getByRole('button', { name: '0개' }));
+    await userEvent.click(
+      within(panel).getByRole('button', { name: '0개 확인' })
+    );
+    await waitFor(() =>
+      expect(within(row('립스틱')).getByText('10개 부족')).toBeInTheDocument()
+    );
+
+    await act(async () => answer(SKUS['8801']));
+    const reopened = await screen.findByRole('region', { name: '립스틱 수량' });
+    expect(within(reopened).getByTestId('count-value').textContent).toBe('0');
+  });
+
+  it('확정을 보낸 뒤 앱이 다시 켜지면 발주 목록이 바뀌어도 처음 보낸 내용 그대로 다시 맞춘다', async () => {
+    let release: () => void = () => {};
+    let served = ARRIVALS;
+    const { inspections, view, mount } = await setup({
+      arrivals: () => served,
+      inspect: () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    });
+    scan('8801');
+    await screen.findByRole('region', { name: '립스틱 수량' });
+    await typeHuman(['Enter']);
+    await userEvent.click(
+      await screen.findByRole('button', {
+        name: '확인 안 한 상품 1종 · 그래도 끝내기',
+      })
+    );
+    await userEvent.click(
+      within(screen.getByRole('group', { name: '면봉' })).getByRole('button', {
+        name: '나중에 와요',
+      })
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: '이대로 입고 확정' })
+    );
+    await waitFor(() => expect(inspections()).toHaveLength(1));
+
+    view.unmount();
+    served = {
+      ...ARRIVALS,
+      arrivals: [
+        {
+          ...(ARRIVALS.arrivals[0] as PurchaseOrderArrival),
+          lines: [(ARRIVALS.arrivals[0] as PurchaseOrderArrival).lines[1]],
+        },
+      ],
+    };
+    mount();
+    await act(async () => release());
+
+    expect(await screen.findByText('입고 검수 완료')).toBeInTheDocument();
+    expect(inspections()).toHaveLength(1);
   });
 });

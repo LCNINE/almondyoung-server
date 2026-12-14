@@ -29,6 +29,7 @@ import {
 import { SaveToast, useSaveToast } from '../../domains/inbound/SaveToast';
 import type {
   ExpectedArrivalLine,
+  InspectPurchaseOrderInput,
   PurchaseOrderArrival,
 } from '../../domains/inbound/types';
 import { useSkuByBarcode } from '../../domains/inventory/useSkuByBarcode';
@@ -37,7 +38,12 @@ interface InspectionDraft {
   counts: Counts;
   reasons: Reasons;
   step: 'check' | 'diff' | 'done';
-  submittedKey: string | null;
+  submitted: {
+    key: string;
+    lines: InspectPurchaseOrderInput['lines'];
+    summary: string | undefined;
+    totals: { counted: number; short: number; over: number };
+  } | null;
   done: {
     counted: number;
     short: number;
@@ -50,7 +56,7 @@ const INITIAL: InspectionDraft = {
   counts: {},
   reasons: {},
   step: 'check',
-  submittedKey: null,
+  submitted: null,
   done: null,
 };
 
@@ -265,9 +271,12 @@ function PoInspectionContent({ poId }: { poId: string }) {
     `po-inspect:${warehouseId}:${poId}`,
     INITIAL
   );
-  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [sheet, setSheetState] = useState<Sheet | null>(null);
   const sheetRef = useRef(sheet);
-  sheetRef.current = sheet;
+  const setSheet = (next: Sheet | null) => {
+    sheetRef.current = next;
+    setSheetState(next);
+  };
 
   const purchaseOrder = (arrivals.data?.arrivals ?? []).find(
     (arrival): arrival is PurchaseOrderArrival =>
@@ -282,16 +291,19 @@ function PoInspectionContent({ poId }: { poId: string }) {
   const summary = summarizeInspection(inspectionLines, counts);
   const action = finishAction(summary);
   const lineOf = (skuId: string) => lines.find((line) => line.skuId === skuId);
-  const sending = inspect.isPending || draft.value.submittedKey !== null;
+  const sending = inspect.isPending || draft.value.submitted !== null;
+  const resumed = useRef(false);
+  const latest = useRef({ lines, counts });
+  latest.current = { lines, counts };
 
   function openSheet(skuId: string, how: Sheet['how']) {
-    const line = lineOf(skuId);
+    const line = latest.current.lines.find((item) => item.skuId === skuId);
     if (!line) return;
 
     setSheet({
       skuId,
       how,
-      qty: counts[skuId] ?? line.outstandingQty,
+      qty: latest.current.counts[skuId] ?? line.outstandingQty,
       typed: null,
     });
   }
@@ -323,7 +335,9 @@ function PoInspectionContent({ poId }: { poId: string }) {
     void lookup
       .mutateAsync(event.code)
       .then((skus) => {
-        const line = skus[0] ? lineOf(skus[0].id) : undefined;
+        const line = latest.current.lines.find(
+          (item) => item.skuId === skus[0]?.id
+        );
         if (!line) {
           toast.show({ kind: 'warn', detail: '이 발주에 없는 상품이에요' });
           return;
@@ -361,31 +375,24 @@ function PoInspectionContent({ poId }: { poId: string }) {
       : null
   );
 
-  async function submit(key: string) {
+  async function submit(submitted: NonNullable<InspectionDraft['submitted']>) {
     if (!warehouseId) return;
 
     try {
       const result = await inspect.mutateAsync({
         poId,
         warehouseId,
-        idempotencyKey: key,
-        lines: inspectionRequestLines(inspectionLines, counts, reasons),
-        summary: workSummary(
-          lines.map((line) => ({
-            name: line.skuName,
-            quantity: counts[line.skuId] ?? 0,
-          }))
-        ),
+        idempotencyKey: submitted.key,
+        lines: submitted.lines,
+        summary: submitted.summary,
       });
       playInboundSaved();
       await draft.update((prev) => ({
         ...prev,
         step: 'done',
-        submittedKey: null,
+        submitted: null,
         done: {
-          counted: summary.countedTotal,
-          short: summary.shortTotal,
-          over: summary.overTotal,
+          ...submitted.totals,
           received: result.lines.reduce(
             (total, line) => total + line.receivedQty + line.extraQty,
             0
@@ -395,7 +402,7 @@ function PoInspectionContent({ poId }: { poId: string }) {
     } catch {
       playInboundSaveFailed();
       await draft
-        .update((prev) => ({ ...prev, submittedKey: null }))
+        .update((prev) => ({ ...prev, submitted: null }))
         .catch(() => {});
     }
   }
@@ -404,23 +411,31 @@ function PoInspectionContent({ poId }: { poId: string }) {
     if (sending) return;
 
     primeInboundSaveSound();
-    const key = crypto.randomUUID();
-    await draft.update((prev) => ({ ...prev, submittedKey: key }));
-    await submit(key);
+    resumed.current = true;
+    const submitted = {
+      key: crypto.randomUUID(),
+      lines: inspectionRequestLines(inspectionLines, counts, reasons),
+      summary: workSummary(
+        lines.map((line) => ({
+          name: line.skuName,
+          quantity: counts[line.skuId] ?? 0,
+        }))
+      ),
+      totals: {
+        counted: summary.countedTotal,
+        short: summary.shortTotal,
+        over: summary.overTotal,
+      },
+    };
+    await draft.update((prev) => ({ ...prev, submitted }));
+    await submit(submitted);
   }
 
-  const resumed = useRef(false);
   useEffect(() => {
-    if (
-      resumed.current ||
-      !draft.ready ||
-      !arrivals.isSuccess ||
-      !draft.value.submittedKey
-    )
-      return;
+    if (resumed.current || !draft.ready || !draft.value.submitted) return;
 
     resumed.current = true;
-    void submit(draft.value.submittedKey);
+    void submit(draft.value.submitted);
   });
 
   async function leave(to: '/inbound' | '/putaway') {
@@ -755,7 +770,7 @@ function PoInspectionContent({ poId }: { poId: string }) {
             key={sheet.skuId}
             line={openLine}
             sheet={sheet}
-            onChange={setSheet}
+            onChange={(next) => setSheet(next)}
             onSave={saveSheet}
             onClose={() => setSheet(null)}
           />
