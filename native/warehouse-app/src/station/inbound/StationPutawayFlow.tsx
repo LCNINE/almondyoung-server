@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApiClient } from '../../core/data/ApiClientProvider';
 import { errorMessage } from '../../core/data/errorMessage';
 import { ApiError } from '../../core/data/httpClient';
@@ -8,6 +8,10 @@ import { useHumanKeys, useScanner } from '../../core/hardware/scan/useScanner';
 import { workSummary } from '../../core/operations/pendingWork';
 import { usePutaway } from '../../domains/inbound/mutations';
 import { receiptFeedback } from '../../domains/inbound/receiptFeedback';
+import {
+  RememberUsualToggle,
+  usualShelfNotice,
+} from '../../domains/inbound/RememberUsualToggle';
 import type { PutawayTarget, ShelfInput } from '../../domains/inbound/types';
 import { useReceiptReconciliation } from '../../domains/inbound/useReceiptReconciliation';
 import { StockHistoryPanel } from '../../domains/inventory/StockHistoryPanel';
@@ -74,6 +78,16 @@ export function StationPutawayFlow({
   const [busy, setBusy] = useState(false);
   const idempotencyKey = useRef(crypto.randomUUID());
   const lookup = useRef(0);
+  const [remember, setRemember] = useState(true);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   function setPad(value: number | null) {
     padRef.current = value;
@@ -89,6 +103,7 @@ export function StationPutawayFlow({
           code: receipt.state.usualLocationCode,
         }
       : null;
+  const canRemember = !usual && receipt.state?.canRememberUsual === true;
   const shelves = useLocationSearch(warehouseId, '', 'putaway-destination', {
     listWhenEmpty: manual,
   });
@@ -202,16 +217,23 @@ export function StationPutawayFlow({
         return;
       }
 
-      await putaway.mutateAsync({
+      const result = await putaway.mutateAsync({
         lineId: target.lineId,
         toLocationId: dest.shelf.id,
         quantity: qty,
         shelfInput: dest.how,
+        rememberAsUsual: canRemember && remember ? true : undefined,
         idempotencyKey: idempotencyKey.current,
         summary: workSummary([{ name: target.skuName, quantity: qty }]),
       });
+      if (!mounted.current) return;
+
       const left = latest.pendingQty - qty;
-      const done = `${dest.shelf.code}에 ${qty}개 적치했어요`;
+      const done =
+        `${dest.shelf.code}에 ${qty}개 적치했어요` +
+        (result?.usualShelfSet === true
+          ? ` · ${usualShelfNotice(dest.shelf.code)}`
+          : '');
       if (left <= 0) {
         onFinished(done);
         return;
@@ -223,11 +245,13 @@ export function StationPutawayFlow({
       setStep(1);
       setNotice(`${done} · ${left}개 남음`);
     } catch (error) {
+      if (!mounted.current) return;
+
       if (error instanceof ApiError && error.outcome === 'rejected')
         idempotencyKey.current = crypto.randomUUID();
       setNotice(receiptFeedback(error, 'putaway'));
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   }
 
@@ -497,6 +521,13 @@ export function StationPutawayFlow({
             >
               {badgeOf(dest.how, dest.shelf.id === usual?.id)}
             </span>
+            {canRemember ? (
+              <RememberUsualToggle
+                checked={remember}
+                disabled={busy}
+                onChange={setRemember}
+              />
+            ) : null}
             <button
               type="button"
               disabled={busy}

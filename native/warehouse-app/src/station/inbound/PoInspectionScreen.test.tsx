@@ -425,4 +425,12 @@ describe('PoInspectionScreen 핸디', () => {
     expect(await screen.findByText('입고 검수 완료')).toBeInTheDocument();
     expect(inspections()).toHaveLength(1);
   });
+
+  it('수량 창이 열려 있는 동안 뒤의 상품 카드는 누를 수 없다', async () => {
+    await setup({}, 'handheld');
+    await userEvent.click(card('면봉'));
+    await screen.findByRole('dialog', { name: '면봉 수량' });
+
+    expect(card('립스틱').closest('[inert]')).not.toBeNull();
+  });
 });

@@ -724,7 +724,7 @@ function PoInspectionContent({
       >
         <div className="space-y-3">
           {handheld ? (
-            <ul className="space-y-2">
+            <ul className="space-y-2" inert={sheet !== null}>
               {ordered.map((line) => {
                 const counted = counts[line.skuId];
                 const status = lineStatus(line.outstandingQty, counted);
