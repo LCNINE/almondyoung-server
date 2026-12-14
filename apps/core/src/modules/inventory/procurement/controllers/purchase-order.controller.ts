@@ -28,7 +28,11 @@ import {
   PurchaseOrderStatus,
   PurchaseOrderType,
 } from '../dto/purchase-order.dto';
-import { PurchaseOrderInspectionDto, PurchaseOrderResponseDto } from '../dto/purchase-order/purchase-order-response.dto';
+import {
+  PurchaseOrderInspectionDto,
+  PurchaseOrderListResponseDto,
+  PurchaseOrderResponseDto,
+} from '../dto/purchase-order/purchase-order-response.dto';
 import { OrderPurchaseOrderLineDto, MarkLineUnavailableDto } from '../dto/purchase-order/execute-line.dto';
 import { CancelPurchaseOrderDto } from '../dto/purchase-order/cancel-purchase-order.dto';
 import {
@@ -106,7 +110,7 @@ export class PurchaseOrderController {
     description: '오프셋 (기본: 0)',
   })
   @ApiQuery({ name: 'hasDiscrepancy', type: Boolean, required: false, description: 'true 면 검수 차이가 있는 발주만' })
-  @ApiResponse({ status: 200, description: '발주 목록', type: [PurchaseOrderResponseDto] })
+  @ApiResponse({ status: 200, description: '발주 목록과 조건에 맞는 전체 건수', type: PurchaseOrderListResponseDto })
   @ApiResponse({ status: 403, description: '재고 마스터데이터 관리 권한이 없습니다.' })
   async getPurchaseOrders(
     @Query('status') status?: PurchaseOrderStatus,
@@ -114,8 +118,15 @@ export class PurchaseOrderController {
     @Query('limit') limit?: number,
     @Query('offset') offset?: number,
     @Query('hasDiscrepancy') hasDiscrepancy?: string,
-  ): Promise<PurchaseOrderResponse[]> {
-    return this.purchaseOrderService.getPurchaseOrders(status, type, limit, offset, undefined, hasDiscrepancy === 'true');
+  ): Promise<{ data: PurchaseOrderResponse[]; total: number }> {
+    return this.purchaseOrderService.getPurchaseOrders(
+      status,
+      type,
+      limit,
+      offset,
+      undefined,
+      hasDiscrepancy === 'true',
+    );
   }
 
   // ========== 발주대기리스트 (Cart) 관리 ==========

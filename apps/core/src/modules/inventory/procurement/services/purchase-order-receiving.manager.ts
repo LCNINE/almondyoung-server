@@ -1,6 +1,6 @@
 import { warehouseEndpoint, warehouseRequest } from '../../core/services/warehouse-operation-contract';
 import { Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DbService, InjectTypedDb } from '@app/db';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
@@ -135,7 +135,11 @@ export class PurchaseOrderReceivingManager {
                 trx,
                 poId,
                 lineBySku,
-                { warehouseId: dto.warehouseId, lines: plan.receive, eventKeyBase: `${endpoint}:${dto.idempotencyKey}` },
+                {
+                  warehouseId: dto.warehouseId,
+                  lines: plan.receive,
+                  eventKeyBase: `${endpoint}:${dto.idempotencyKey}`,
+                },
                 actorId,
               )
             : null;
@@ -164,6 +168,7 @@ export class PurchaseOrderReceivingManager {
             poId,
             warehouseId: dto.warehouseId,
             inspectedBy: actorId ?? null,
+            inspectedAt: sql`clock_timestamp()`,
             receiptId: arrival?.receipt.id ?? null,
             extraReceiptId: extraArrival?.receipt.id ?? null,
           })
@@ -399,7 +404,9 @@ export class PurchaseOrderReceivingManager {
       await tx
         .update(wmsTables.purchaseOrderLines)
         .set({ receivedQty: line.receivedQty + received.quantity })
-        .where(and(eq(wmsTables.purchaseOrderLines.poId, poId), eq(wmsTables.purchaseOrderLines.skuId, received.skuId)));
+        .where(
+          and(eq(wmsTables.purchaseOrderLines.poId, poId), eq(wmsTables.purchaseOrderLines.skuId, received.skuId)),
+        );
     }
 
     return arrival;

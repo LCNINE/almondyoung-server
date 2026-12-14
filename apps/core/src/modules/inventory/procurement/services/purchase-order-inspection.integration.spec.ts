@@ -409,9 +409,89 @@ describeIfDb('PurchaseOrderReceivingManager.inspect (DB integration)', () => {
         expect((await reader.findById(clean.poId)).discrepancySummary).toBeNull();
 
         const filtered = await reader.findMany(undefined, undefined, 500, 0, undefined, true);
-        const ids = filtered.map((po) => po.id);
+        const ids = filtered.data.map((po) => po.id);
         expect(ids).toContain(withDiff.poId);
         expect(ids).not.toContain(clean.poId);
+      });
+    });
+
+    it('나눠 검수하면 요약은 품목마다 그 품목을 마지막으로 센 검수의 차이만 본다', async () => {
+      await inRollbackTx(db, async (trx) => {
+        const fixture = await seedOrderedPo(trx);
+        const { receiving, reader } = buildManagers(trx);
+        const sku = fixture.skuIds[0];
+        const backdate = (inspectionId: string, minutesAgo: number) =>
+          trx
+            .update(wmsTables.purchaseOrderInspections)
+            .set({ inspectedAt: new Date(Date.now() - minutesAgo * 60_000) })
+            .where(eq(wmsTables.purchaseOrderInspections.id, inspectionId));
+
+        const first = await receiving.inspect(
+          fixture.poId,
+          inspectDto(fixture, [{ skuId: sku, countedQty: 6, reason: 'not_arrived' }]),
+        );
+        await backdate(first.inspectionId, 20);
+        const second = await receiving.inspect(
+          fixture.poId,
+          inspectDto(fixture, [{ skuId: sku, countedQty: 2, reason: 'not_arrived' }]),
+        );
+        await backdate(second.inspectionId, 10);
+
+        expect((await reader.findById(fixture.poId)).discrepancySummary).toMatchObject({
+          inspectionCount: 2,
+          discrepancyCount: 1,
+          shortQty: 2,
+          overQty: 0,
+          current: [{ skuId: sku, kind: 'short', reason: 'not_arrived', quantity: 2 }],
+        });
+
+        await receiving.inspect(fixture.poId, inspectDto(fixture, [{ skuId: sku, countedQty: 2 }]));
+
+        expect((await reader.findById(fixture.poId)).discrepancySummary).toMatchObject({
+          inspectionCount: 2,
+          discrepancyCount: 0,
+          shortQty: 0,
+          current: [],
+        });
+      });
+    });
+
+    it('검수 시각은 잠금을 잡고 저장한 순간이라, 뒤에 저장한 검수가 항상 더 늦다', async () => {
+      await inRollbackTx(db, async (trx) => {
+        const fixture = await seedOrderedPo(trx);
+        const { receiving, reader } = buildManagers(trx);
+        const sku = fixture.skuIds[0];
+        await receiving.inspect(
+          fixture.poId,
+          inspectDto(fixture, [{ skuId: sku, countedQty: 6, reason: 'not_arrived' }]),
+        );
+        await receiving.inspect(fixture.poId, inspectDto(fixture, [{ skuId: sku, countedQty: 4 }]));
+
+        const [later, earlier] = await reader.findInspections(fixture.poId);
+
+        expect(later.inspectedAt.getTime()).toBeGreaterThan(earlier.inspectedAt.getTime());
+        expect(later.discrepancies).toEqual([]);
+        expect((await reader.findById(fixture.poId)).discrepancySummary).toMatchObject({ shortQty: 0, current: [] });
+      });
+    });
+
+    it('목록은 이번 페이지와 함께 조건에 맞는 전체 건수를 준다', async () => {
+      await inRollbackTx(db, async (trx) => {
+        const { receiving, reader } = buildManagers(trx);
+        for (let index = 0; index < 3; index += 1) {
+          const fixture = await seedOrderedPo(trx);
+          await receiving.inspect(
+            fixture.poId,
+            inspectDto(fixture, [{ skuId: fixture.skuIds[0], countedQty: 9, reason: 'damaged' }]),
+          );
+        }
+        const all = await reader.findMany(undefined, undefined, 10_000, 0, undefined, true);
+
+        const page = await reader.findMany(undefined, undefined, 1, 1, undefined, true);
+
+        expect(page.data).toHaveLength(1);
+        expect(page.total).toBe(all.data.length);
+        expect(page.total).toBeGreaterThanOrEqual(3);
       });
     });
 

@@ -125,7 +125,7 @@ export class PurchaseOrderReader {
     offset = 0,
     tx?: DbTx,
     hasDiscrepancy?: boolean,
-  ): Promise<PurchaseOrderResponse[]> {
+  ): Promise<{ data: PurchaseOrderResponse[]; total: number }> {
     const conditions: SQL[] = [];
 
     if (hasDiscrepancy) {
@@ -145,19 +145,32 @@ export class PurchaseOrderReader {
       conditions.push(eq(wmsTables.purchaseOrders.type, type));
     }
 
+    const where = conditions.length > 0 ? and(...conditions) : undefined;
+    const [{ total }] = await this.dbService.run(
+      (trx) =>
+        trx
+          .select({ total: sql<number>`COUNT(*)::int` })
+          .from(wmsTables.purchaseOrders)
+          .where(where),
+      tx,
+    );
     const purchaseOrders = await this.dbService.run(
       async (trx) =>
         trx
           .select()
           .from(wmsTables.purchaseOrders)
-          .where(conditions.length > 0 ? and(...conditions) : undefined)
+          .where(where)
           .orderBy(desc(wmsTables.purchaseOrders.createdAt))
           .limit(limit)
           .offset(offset),
       tx,
     );
     const summaries = await this.dbService.run(
-      (trx) => this.discrepancySummaries(purchaseOrders.map((po) => po.id), trx),
+      (trx) =>
+        this.discrepancySummaries(
+          purchaseOrders.map((po) => po.id),
+          trx,
+        ),
       tx,
     );
     const results = [] as PurchaseOrderResponse[];
@@ -234,7 +247,8 @@ export class PurchaseOrderReader {
         discrepancySummary: summaries.get(po.id) ?? null,
       });
     }
-    return results;
+
+    return { data: results, total };
   }
 
   async findInspections(poId: string, tx?: DbTx): Promise<PurchaseOrderInspectionDto[]> {
@@ -312,13 +326,11 @@ export class PurchaseOrderReader {
 
     const i = wmsTables.purchaseOrderInspections;
     const d = wmsTables.purchaseOrderInspectionDiscrepancies;
+    const rl = wmsTables.inboundReceiptLines;
     const rows = await trx
       .select({
         poId: i.poId,
         inspectionCount: sql<number>`COUNT(DISTINCT ${i.id})::int`,
-        discrepancyCount: sql<number>`COUNT(${d.id})::int`,
-        shortQty: sql<number>`COALESCE(SUM(${d.quantity}) FILTER (WHERE ${d.kind} = 'short'), 0)::int`,
-        overQty: sql<number>`COALESCE(SUM(${d.quantity}) FILTER (WHERE ${d.kind} = 'over'), 0)::int`,
         unnotifiedCount: sql<number>`COUNT(DISTINCT ${i.id}) FILTER (WHERE ${i.supplierNotifiedAt} IS NULL)::int`,
         lastInspectedAt: sql<Date>`MAX(${i.inspectedAt})`,
       })
@@ -326,10 +338,56 @@ export class PurchaseOrderReader {
       .innerJoin(d, eq(d.inspectionId, i.id))
       .where(inArray(i.poId, poIds))
       .groupBy(i.poId);
+    const received = await trx
+      .select({ poId: i.poId, inspectionId: i.id, inspectedAt: i.inspectedAt, skuId: rl.skuId })
+      .from(i)
+      .innerJoin(rl, eq(rl.receiptId, i.receiptId))
+      .where(inArray(i.poId, poIds));
+    const discrepancies = await trx
+      .select({
+        poId: i.poId,
+        inspectionId: i.id,
+        inspectedAt: i.inspectedAt,
+        skuId: d.skuId,
+        kind: d.kind,
+        reason: d.reason,
+        quantity: d.quantity,
+      })
+      .from(i)
+      .innerJoin(d, eq(d.inspectionId, i.id))
+      .where(inArray(i.poId, poIds));
 
-    return new Map(rows.map(({ poId, lastInspectedAt, ...summary }) => [
-      poId,
-      { ...summary, lastInspectedAt: new Date(lastInspectedAt) },
-    ]));
+    const latest = new Map<string, { inspectionId: string; at: number }>();
+    for (const touch of [...received, ...discrepancies]) {
+      const key = `${touch.poId}:${touch.skuId}`;
+      const at = touch.inspectedAt.getTime();
+      const seen = latest.get(key);
+      if (!seen || at > seen.at || (at === seen.at && touch.inspectionId > seen.inspectionId))
+        latest.set(key, { inspectionId: touch.inspectionId, at });
+    }
+
+    const current = discrepancies.filter(
+      (row) => latest.get(`${row.poId}:${row.skuId}`)?.inspectionId === row.inspectionId,
+    );
+
+    return new Map(
+      rows.map(({ poId, lastInspectedAt, ...summary }) => {
+        const mine = current.filter((row) => row.poId === poId);
+        const sum = (kind: 'short' | 'over') =>
+          mine.filter((row) => row.kind === kind).reduce((total, row) => total + row.quantity, 0);
+
+        return [
+          poId,
+          {
+            ...summary,
+            discrepancyCount: mine.length,
+            shortQty: sum('short'),
+            overQty: sum('over'),
+            lastInspectedAt: new Date(lastInspectedAt),
+            current: mine.map(({ skuId, kind, reason, quantity }) => ({ skuId, kind, reason, quantity })),
+          },
+        ];
+      }),
+    );
   }
 }
