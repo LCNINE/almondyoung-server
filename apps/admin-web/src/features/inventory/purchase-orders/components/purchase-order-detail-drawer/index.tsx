@@ -13,6 +13,7 @@ import { usePermissionCheck } from '@/hooks/use-permission';
 import type { PurchaseOrderDto, PurchaseOrderStatus } from '@/lib/types/dto/inventory';
 import { PurchaseOrderFormDialog } from '../purchase-order-form-dialog';
 import { PurchaseOrderLineList } from '../line-list';
+import { InspectionDiscrepancies } from '../inspection-discrepancies';
 import { canCancel, canExecuteLines, formatLineProgress, summarizeLines, toCalendarDate } from '../../line-execution-model';
 import { toast } from 'sonner';
 
@@ -122,6 +123,13 @@ export function PurchaseOrderDetailDrawer({ row, open, onOpenChange }: Props) {
             </section>
 
             <Separator />
+
+            {po.discrepancySummary ? (
+              <>
+                <InspectionDiscrepancies poId={po.id} />
+                <Separator />
+              </>
+            ) : null}
 
             <section>
               <div className="mb-2 flex items-center justify-between">
