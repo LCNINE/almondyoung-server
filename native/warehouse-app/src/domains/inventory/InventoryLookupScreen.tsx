@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { Printer, Search } from 'lucide-react';
 import { isStationDevice } from '../../app/station';
+import { StockCard } from '../../station/stock/StockCard';
 import { Button } from '../../core/design/Button';
 import { cn } from '../../core/design/cn';
 import { loadFailed } from '../../core/data/loadFailed';
@@ -196,6 +197,175 @@ export function InventoryLookupScreen() {
     setSort((current) => nextSort(current, key));
     setPageIndex(0);
   };
+
+  if (station && selected)
+    return (
+      <div className="space-y-4">
+        <h1 className="sr-only">재고 조회</h1>
+        <button
+          type="button"
+          onClick={() => setSelected(null)}
+          className="text-sm font-semibold text-[#2563eb]"
+        >
+          ‹ 목록으로
+        </button>
+        <div className="mx-auto max-w-xl">
+          <SkuStockCard
+            key={selected.id}
+            skuId={selected.id}
+            item={selected}
+            labelOpen={labelOpen}
+            onToggleLabel={() => setLabelOpen((open) => !open)}
+          />
+        </div>
+      </div>
+    );
+
+  if (station)
+    return (
+      <div className="space-y-4">
+        <h1 className="sr-only">재고 조회</h1>
+        <form
+          className="flex max-w-[760px] items-center gap-2 rounded-2xl border border-[#e3e6ea] bg-white p-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            search(term);
+          }}
+        >
+          <Search
+            className="h-[23px] w-[23px] shrink-0 text-[#2563eb]"
+            aria-hidden
+          />
+          <input
+            aria-label="상품명 · 코드 · 바코드 검색"
+            autoComplete="off"
+            className="min-w-0 flex-1 border-0 bg-transparent p-[5px] text-sm outline-0 max-[900px]:text-xs"
+            placeholder="상품명 · 코드 · 바코드 검색"
+            value={term}
+            onChange={(e) => setTerm(e.target.value)}
+          />
+          <Button
+            type="submit"
+            className={cn('px-3 py-[7px]', SECONDARY_BUTTON)}
+          >
+            검색
+          </Button>
+        </form>
+
+        {scanNotice ? (
+          <p role="status" className="text-sm text-[#9a681c]">
+            {scanNotice}
+          </p>
+        ) : null}
+
+        {scanHits.length > 1 ? (
+          <section className={PANEL}>
+            <div className="border-b border-[#e4e4e7] px-[22px] py-4">
+              <h2 className="text-base font-bold tracking-[-0.2px] text-[#27272a]">
+                스캔한 바코드의 상품
+              </h2>
+            </div>
+            <ul className="divide-y divide-[#e4e4e7]">
+              {scanHits.map((hit) => (
+                <li key={hit.id}>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-[13px] px-5 py-3 text-left hover:bg-[#eff6ff]"
+                    onClick={() => {
+                      setScanHits([]);
+                      void navigate({
+                        to: '/inventory/$sku',
+                        params: { sku: hit.id },
+                      });
+                    }}
+                  >
+                    <SkuThumbnail
+                      fileIds={hit.imageFileIds}
+                      className="h-[40px] w-[34px] flex-none rounded-[7px]"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-[#27272a]">
+                        {hit.name}
+                      </span>
+                      <span className="block font-mono text-[11px] text-[#71717a]">
+                        {hit.code}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {lookupFailure ? (
+          <LoadFailure
+            message={lookupFailure.message}
+            error={lookupFailure.error}
+            retrying={byBarcode.isPending}
+            onRetry={lookupFailure.retry}
+          />
+        ) : null}
+
+        {searchFailed && (
+          <LoadFailure
+            message="검색 결과를 불러오지 못했어요."
+            error={results.error}
+            stale={shown !== undefined}
+            retrying={results.isFetching}
+            onRetry={() => void results.refetch()}
+          />
+        )}
+
+        {hasQuery && (!searchFailed || shown) && (
+          <section aria-label="상품 목록" className="space-y-3">
+            <small className="text-xs text-[#71717a]">{`${total}개 결과`}</small>
+            {results.isLoading ? (
+              <p className="text-[13px] text-[#71717a]">조회 중…</p>
+            ) : items.length === 0 ? (
+              <p className="text-[13px] text-[#71717a]">
+                일치하는 상품이 없어요.
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 items-start gap-3.5 max-[700px]:grid-cols-1">
+                {items.map((item) => (
+                  <StockCard
+                    key={item.id}
+                    item={item}
+                    onOpen={() => setSelected(item)}
+                  />
+                ))}
+              </div>
+            )}
+            {pageCount > 1 && (
+              <div className="flex items-center justify-between gap-2 border-t border-[#e4e4e7] px-[22px] py-3 text-[13px] text-[#71717a]">
+                <span className="tabular-nums">
+                  {pageIndex + 1} / {pageCount}
+                </span>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    className={cn('px-3 py-1.5 text-xs', SECONDARY_BUTTON)}
+                    disabled={pageIndex === 0}
+                    onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
+                  >
+                    이전
+                  </Button>
+                  <Button
+                    type="button"
+                    className={cn('px-3 py-1.5 text-xs', SECONDARY_BUTTON)}
+                    disabled={pageIndex + 1 >= pageCount}
+                    onClick={() => setPageIndex((p) => p + 1)}
+                  >
+                    다음
+                  </Button>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+    );
 
   return (
     <div className="space-y-5">
