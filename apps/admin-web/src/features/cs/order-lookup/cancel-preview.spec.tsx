@@ -1,7 +1,14 @@
 /** @jest-environment jsdom */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { client } from '@/lib/api/client';
+import { CustomError } from '@/lib/api/customError';
 import { CancelPreview } from './cancel-preview';
 
 jest.mock('@/lib/api/client', () => ({ client: { post: jest.fn() } }));
@@ -314,7 +321,7 @@ it('본문이 없는 구형 저장 키와 다른 담당자의 거절에서는 �
   ).toHaveLength(0);
 });
 
-it('명시적인 미리보기 만료 거절은 저장된 키를 닫고 새 미리보기를 요구한다', async () => {
+async function applyWithError(error: Error) {
   post.mockImplementation((url: string) =>
     url.endsWith('/preview')
       ? Promise.resolve({
@@ -326,9 +333,7 @@ it('명시적인 미리보기 만료 거절은 저장된 키를 닫고 새 미�
             token: 'server-token',
           },
         })
-      : Promise.reject({
-          response: { status: 409, data: { code: 'ORDER_EDIT_PREVIEW_STALE' } },
-        })
+      : Promise.reject(error)
   );
 
   renderPreview();
@@ -337,7 +342,21 @@ it('명시적인 미리보기 만료 거절은 저장된 키를 닫고 새 미�
   fireEvent.change(screen.getByLabelText('작업 사유'), {
     target: { value: '상태 재확인 필요' },
   });
-  fireEvent.click(screen.getByRole('button', { name: '선택 상품 취소 적용' }));
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole('button', { name: '선택 상품 취소 적용' })
+    );
+  });
+}
+
+it('CustomError stale 409는 저장 키를 닫고 새 미리보기를 요구한다', async () => {
+  await applyWithError(
+    new CustomError({
+      message: '미리보기 뒤 주문이 바뀌었습니다',
+      statusCode: 409,
+      response: { code: 'ORDER_EDIT_PREVIEW_STALE' },
+    })
+  );
 
   await screen.findByText(/미리보기 뒤 주문 상태가 바뀌었습니다/);
   expect(
@@ -346,6 +365,94 @@ it('명시적인 미리보기 만료 거절은 저장된 키를 닫고 새 미�
   expect(
     screen.queryByRole('button', { name: '같은 작업 결과 확인' })
   ).toBeNull();
+});
+
+it.each([
+  ['닫힌 주문', 409, 'ORDER_EDIT_ORDER_CLOSED'],
+  ['권한 거절', 403, 'FORBIDDEN'],
+] as const)(
+  'CustomError %s는 확정 거절로 보이고 새 미리보기를 연다',
+  async (_, statusCode, code) => {
+    await applyWithError(
+      new CustomError({
+        message: `${code} 요청이 거절됐습니다`,
+        statusCode,
+        response: { code },
+      })
+    );
+
+    await screen.findByText(`${code} 요청이 거절됐습니다`);
+    expect(
+      window.sessionStorage.getItem(`cs-cancel-outcome:${orderId}`)
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: '같은 작업 결과 확인' })
+    ).toBeNull();
+    expect(
+      screen
+        .getByRole('button', { name: '영향 미리보기' })
+        .hasAttribute('disabled')
+    ).toBe(false);
+  }
+);
+
+it.each([
+  [
+    '서버 오류',
+    new CustomError({
+      message: '서버 오류',
+      statusCode: 500,
+      response: { code: 'ERROR' },
+    }),
+  ],
+  ['응답 없음', new Error('Network Error')],
+  [
+    '다른 편집 진행 중',
+    new CustomError({
+      message: '진행 중',
+      statusCode: 409,
+      response: { code: 'ORDER_EDIT_IN_PROGRESS' },
+    }),
+  ],
+  [
+    '키와 본문 불일치',
+    new CustomError({
+      message: '작업 키를 확인해 주세요',
+      statusCode: 409,
+      response: { code: 'FULFILLMENT_IDEMPOTENCY_MISMATCH' },
+    }),
+  ],
+] as const)('%s은 같은 키의 결과가 확인될 때까지 잠근다', async (_, error) => {
+  await applyWithError(error);
+
+  await screen.findByText(/적용 결과를 받지 못했습니다/);
+  expect(
+    window.sessionStorage.getItem(`cs-cancel-outcome:${orderId}`)
+  ).toContain(key);
+  expect(
+    screen.getByRole('button', { name: '같은 작업 결과 확인' })
+  ).toBeTruthy();
+  expect(
+    screen
+      .getByRole('button', { name: '영향 미리보기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+});
+
+it('401은 작업 키를 유지하고 재인증 뒤 결과 확인을 기다린다', async () => {
+  await applyWithError(
+    new CustomError({ message: '다시 로그인해주세요', statusCode: 401 })
+  );
+
+  await screen.findByText('다시 로그인해주세요');
+  expect(
+    window.sessionStorage.getItem(`cs-cancel-outcome:${orderId}`)
+  ).toContain(key);
+  expect(
+    screen
+      .getByRole('button', { name: '영향 미리보기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
 });
 
 it('새로 연 같은 탭에서 저장된 키의 결과만 조회하고 적용은 다시 보내지 않는다', async () => {
@@ -399,10 +506,14 @@ it('apply의 settling은 주문 편집 기록으로만 보여 주고 환불 완�
   });
   fireEvent.click(screen.getByRole('button', { name: '선택 상품 취소 적용' }));
 
-  await screen.findByText(/상품 취소 편집이 기록됐습니다\(settling\)/);
+  await screen.findByText(
+    /상품 취소 편집이 기록됐습니다. 정산·후속 처리 중입니다./
+  );
   expect(
-    screen.getByText(/상품 취소 편집이 기록됐습니다\(settling\)/).textContent
+    screen.getByText(/상품 취소 편집이 기록됐습니다. 정산·후속 처리 중입니다./)
+      .textContent
   ).toContain('환불·정산 완료는 주문 상태에서 별도로 확인하세요.');
+  expect(screen.queryByText(/\(settling\)/)).toBeNull();
   expect(screen.queryByText('환불이 완료되었습니다.')).toBeNull();
 });
 

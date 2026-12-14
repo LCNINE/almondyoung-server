@@ -113,7 +113,8 @@ export function OrderActionPanel({
           role="status"
           className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
         >
-          {actionLabel} 편집이 기록됐습니다({appliedStatus}). 정산·후속 처리와
+          {actionLabel} 편집이 기록됐습니다.{' '}
+          {appliedStatus === 'settling' ? '정산·후속 처리 중입니다. ' : ''}
           {resultNotice}
         </p>
       )}

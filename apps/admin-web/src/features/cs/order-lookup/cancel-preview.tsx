@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
+import { CustomError } from '@/lib/api/customError';
 import { orderActionClient } from './order-action-client';
 import {
   OrderActionPanel,
@@ -82,28 +83,34 @@ function isOutcome(value: unknown): value is OrderActionOutcome {
   );
 }
 
-function isStalePreviewError(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null || !('response' in error))
-    return false;
-  const response = error.response;
+function applyErrorKind(
+  error: unknown
+): 'stale' | 'refused' | 'auth' | 'unknown' {
+  if (!(error instanceof CustomError)) return 'unknown';
 
+  if (error.statusCode === 401) return 'auth';
+
+  const response: unknown = error.response;
+  if (typeof response !== 'object' || response === null) return 'unknown';
+
+  const code = 'code' in response ? response.code : undefined;
+  if (error.statusCode === 409 && code === 'ORDER_EDIT_PREVIEW_STALE')
+    return 'stale';
+
+  // 재시도 응답만으로 앞 요청이 미실행이었다고 단정할 수 없는 갈래다.
   if (
-    typeof response !== 'object' ||
-    response === null ||
-    !('status' in response) ||
-    !('data' in response)
+    error.statusCode === 408 ||
+    error.statusCode === 429 ||
+    code === 'ORDER_EDIT_IN_PROGRESS' ||
+    code === 'FULFILLMENT_COMMAND_IN_PROGRESS' ||
+    code === 'FULFILLMENT_IDEMPOTENCY_MISMATCH'
   ) {
-    return false;
+    return 'unknown';
   }
 
-  const data = response.data;
-  return (
-    response.status === 409 &&
-    typeof data === 'object' &&
-    data !== null &&
-    'code' in data &&
-    data.code === 'ORDER_EDIT_PREVIEW_STALE'
-  );
+  return error.statusCode >= 400 && error.statusCode < 500
+    ? 'refused'
+    : 'unknown';
 }
 
 /** 실제 주문 줄의 수량 취소 한 건만 편집 관문으로 보낸다. */
@@ -289,17 +296,33 @@ export function CancelPreview({
       void queryClient.invalidateQueries({ queryKey: ['cs'] });
       void queryClient.invalidateQueries({ queryKey: ['sales-orders'] });
     } catch (error) {
-      if (isStalePreviewError(error)) {
+      const errorKind = applyErrorKind(error);
+
+      if (errorKind === 'stale' || errorKind === 'refused') {
         try {
           window.sessionStorage.removeItem(pendingCancelStorageKey(orderId));
         } catch {
-          // 다음 방문에서 같은 키로 결과를 다시 조회해도 안전하다.
+          setError(
+            '작업 키를 정리하지 못했습니다. 새 취소 전에 같은 키의 결과를 확인해 주세요.'
+          );
+          return;
         }
+
         setPending(null);
         setError(
-          '미리보기 뒤 주문 상태가 바뀌었습니다. 주문을 다시 읽고 미리보기부터 진행해 주세요.'
+          errorKind === 'stale'
+            ? '미리보기 뒤 주문 상태가 바뀌었습니다. 주문을 다시 읽고 미리보기부터 진행해 주세요.'
+            : error instanceof CustomError
+              ? error.message
+              : '취소 요청이 거절됐습니다.'
         );
         void queryClient.invalidateQueries({ queryKey: ['cs'] });
+      } else if (errorKind === 'auth') {
+        setError(
+          error instanceof CustomError
+            ? error.message
+            : '다시 로그인한 뒤 같은 작업 결과를 확인해 주세요.'
+        );
       } else {
         setError(
           '적용 결과를 받지 못했습니다. 새 취소를 보내지 말고 같은 키의 결과를 확인해 주세요.'
