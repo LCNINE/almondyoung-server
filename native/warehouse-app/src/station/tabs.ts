@@ -5,6 +5,7 @@ export type StationPath =
   | '/'
   | '/outbound'
   | '/outbound/batches'
+  | '/inbound'
   | '/inbound/quick'
   | '/putaway'
   | '/putaway/location-labels'
