@@ -59,6 +59,7 @@ const permissions = {
     'order.order.read',
     'order.order.edit',
     'order.order.cancel',
+    'fulfillment.shipment.override_recipient',
     'cs.inquiry.read',
     'cs.inquiry.write',
   ],
@@ -505,6 +506,10 @@ async function capture(browser, width) {
           document.querySelector('input[aria-label="연락 내용"]') !== null,
         cancelPreviewVisible:
           document.querySelector('[aria-label="상품 취소 작업"] form') !== null,
+        recipientPreviewVisible:
+          document.querySelector(
+            '[aria-label="받는 분·주소 변경 작업"] form'
+          ) !== null,
       };
     }, hiddenAddress);
 
@@ -559,6 +564,7 @@ async function capture(browser, width) {
       metrics.recentVisible !== granted ||
       metrics.contactInputVisible !== granted ||
       metrics.cancelPreviewVisible !== granted ||
+      metrics.recipientPreviewVisible !== granted ||
       unexpected.length > 0 ||
       blockingConsoleErrors.length > 0 ||
       forbiddenWrites > 0 ||
