@@ -618,6 +618,11 @@ const allMenus: MainMenu[] = [
         path: '/cs/business-licenses',
       },
       {
+        id: 'privacy-incident-reports',
+        title: '유출 피해제보',
+        path: '/cs/privacy-incident-reports',
+      },
+      {
         id: 'chatbot-settings',
         title: '챗봇 설정',
         isComingSoon: true,
