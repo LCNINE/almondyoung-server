@@ -892,11 +892,12 @@ export const useVariantSkuMapping = useVariantSkuLookup;
 
 // ===== 정정(채널 변경 반영 대기, #1016 5번 행) =====
 
-export const usePendingChannelChanges = () => {
-  const params = { status: 'pending', origin: 'channel' };
+export const useChannelChanges = (status: 'pending' | 'dismissed', enabled = true) => {
+  const params = { status, origin: 'channel' };
   return useQuery({
     queryKey: orderQueryKeys.amendmentsList(params),
     queryFn: () => orders.amendments.list({ ...params, limit: 200 }),
+    enabled,
   });
 };
 

@@ -10,6 +10,9 @@ import {
   useChannelVariantList,
 } from '@/lib/services/products';
 import type { ChannelVariantListQuery } from '@/lib/types/dto/products';
+import { useQuarantineCount } from '@/lib/services/channel/queries';
+import { useChannelChanges } from '@/lib/services/orders';
+import { usePermissionCheck } from '@/hooks/use-permission';
 import { ListingSearchForm } from '../components/listing-search-form';
 import { ChannelVariantTable } from '../components/channel-variant-table';
 import { QuarantineTable } from '@/features/mall/quarantine/components/quarantine-table';
@@ -50,6 +53,22 @@ export default function ChannelListingsTemplate() {
     if (list.data && page > totalPages) setPage(totalPages);
   }, [list.data, page, totalPages]);
 
+  const { can } = usePermissionCheck();
+  const canSeeQuarantine = can(['channel.account.read']);
+  const canSeeChanges = can(['order.order.read']);
+  const quarantineCount = useQuarantineCount({}, canSeeQuarantine).data;
+  const pending = useChannelChanges('pending', canSeeChanges).data;
+  const tabCounts: Record<Tab, string | null> = {
+    listings: list.data ? list.data.total.toLocaleString('ko-KR') : null,
+    quarantine:
+      quarantineCount === undefined
+        ? null
+        : quarantineCount.toLocaleString('ko-KR'),
+    'pending-changes': pending
+      ? `${pending.items.length}${pending.nextCursor ? '+' : ''}`
+      : null,
+  };
+
   const channelName =
     channels.find((channel) => channel.id === search.salesChannelId)?.name ??
     '';
@@ -64,7 +83,11 @@ export default function ChannelListingsTemplate() {
       <Header title="채널 노출 관리" />
 
       <nav className="mx-6 mt-3.5 flex border-b border-[#cfd4dc] text-[14px]">
-        {TABS.map((item) => (
+        {TABS.filter(
+          (item) =>
+            (item.value !== 'quarantine' || canSeeQuarantine) &&
+            (item.value !== 'pending-changes' || canSeeChanges)
+        ).map((item) => (
           <button
             key={item.value}
             type="button"
@@ -78,6 +101,9 @@ export default function ChannelListingsTemplate() {
             )}
           >
             {item.label}
+            {tabCounts[item.value] !== null && (
+              <b className="ml-1 text-[#111]">{tabCounts[item.value]}</b>
+            )}
           </button>
         ))}
       </nav>

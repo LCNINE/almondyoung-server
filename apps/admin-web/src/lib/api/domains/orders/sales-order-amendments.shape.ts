@@ -100,6 +100,8 @@ const BLOCKER_LABELS: Record<string, string> = {
   OUT_OF_SCOPE: '자동 반영 범위 밖',
 };
 
+export const BLOCKER_CODES = Object.keys(BLOCKER_LABELS);
+
 export function blockerLabel(code: string): string {
   return BLOCKER_LABELS[code] ?? code;
 }
