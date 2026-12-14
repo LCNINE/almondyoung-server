@@ -110,10 +110,10 @@ describe('도착 대기 목록', () => {
 
     expect(screen.getByLabelText('도착 대기')).toHaveTextContent('2');
     expect(screen.getByLabelText('검수 대기')).toHaveTextContent('1');
-    expect(screen.getByLabelText('선반 복귀 대기')).toHaveAttribute(
-      'href',
-      '/returns/putaway'
-    );
+    expect(screen.getByLabelText('선반 복귀 대기')).toHaveTextContent('-');
+    expect(
+      screen.getByRole('heading', { level: 1, name: '반품' })
+    ).toBeInTheDocument();
     expect(screen.getByText('1건')).toBeInTheDocument();
   });
 

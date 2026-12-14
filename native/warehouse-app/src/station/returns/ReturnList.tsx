@@ -8,7 +8,6 @@ import {
 } from 'react';
 import { errorMessage } from '../../core/data/errorMessage';
 import { cn } from '../../core/design/cn';
-import { Link } from '@tanstack/react-router';
 import { isCommandCode } from '../../core/hardware/scan/commandPrefix';
 import {
   useHumanKeys,
@@ -22,7 +21,7 @@ import {
   SELLER_BORNE_REASONS,
 } from '../../domains/customer-returns/reasons';
 import type { ReceivingItem } from '../../domains/customer-returns/types';
-import { useMyReturnBin } from '../../domains/returns/myReturnBin';
+import { useReturnGoods } from '../../domains/inbound/returnGoods';
 import { useStationActions } from '../ActionRegistry';
 import type { StationAction } from '../actions';
 import { useFeedback } from '../feedback/FeedbackProvider';
@@ -80,7 +79,7 @@ export function ReturnList({
   const readyBadge = overall.data
     ? `${overallReady}건${readyTruncated ? ' 이상' : ''}`
     : null;
-  const bin = useMyReturnBin(warehouseId);
+  const goods = useReturnGoods(warehouseId);
   const overallWaiting = overall.data
     ? `${overallItems.length - overallReady}${overall.data.total > overallItems.length ? '+' : ''}`
     : '-';
@@ -195,6 +194,7 @@ export function ReturnList({
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
+      <h1 className="sr-only">반품</h1>
       <div className="grid shrink-0 grid-cols-3 gap-3.5">
         <StatCard
           title="도착 대기"
@@ -208,9 +208,8 @@ export function ReturnList({
         />
         <StatCard
           title="선반 복귀 대기"
-          note="양품을 원래 선반에 돌려놓아요"
-          value={bin.data?.items ? String(bin.data.items.length) : '-'}
-          to="/returns/putaway"
+          note="양품을 적치에서 원래 선반에 돌려놓아요"
+          value={goods.data?.items ? String(goods.data.items.length) : '-'}
         />
       </div>
       {draft !== null ? (
@@ -297,32 +296,21 @@ function StatCard({
   title,
   note,
   value,
-  to,
 }: {
   title: string;
   note: string;
   value: string;
-  to?: '/returns/putaway';
 }) {
-  const body = (
-    <>
+  return (
+    <div
+      aria-label={title}
+      className="flex items-center gap-3.5 rounded-2xl border border-[#e3e6ea] bg-white px-5 py-4"
+    >
       <span className="min-w-0 flex-1">
         <span className="block text-base font-bold">{title}</span>
         <span className="text-[13px] text-[#71717a]">{note}</span>
       </span>
       <span className="text-[28px] font-extrabold text-[#2563eb]">{value}</span>
-    </>
-  );
-  const className =
-    'flex items-center gap-3.5 rounded-2xl border border-[#e3e6ea] bg-white px-5 py-4';
-
-  return to ? (
-    <Link to={to} aria-label={title} className={className}>
-      {body}
-    </Link>
-  ) : (
-    <div aria-label={title} className={className}>
-      {body}
     </div>
   );
 }
