@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/react-query';
 export function invalidateInventory(client: QueryClient) {
   const roots = [
     'location-contents',
+    'warehouse-shelves',
     'sku-warehouse-stock',
     'sku-stock-summary',
     'sku-stock-history',

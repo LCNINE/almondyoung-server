@@ -37,6 +37,7 @@ export function useMoveStock() {
       }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['location-contents'] });
+      void qc.invalidateQueries({ queryKey: ['warehouse-shelves'] });
       void qc.invalidateQueries({ queryKey: ['sku-warehouse-stock'] });
       void qc.invalidateQueries({ queryKey: ['sku-stock-summary'] });
     },

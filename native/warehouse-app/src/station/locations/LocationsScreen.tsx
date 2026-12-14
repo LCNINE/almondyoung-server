@@ -10,9 +10,10 @@ interface Shelf {
   locationId: string;
   locationCode: string;
   locationName: string | null;
+  isActive: boolean;
   skuCount: number;
   quantity: number;
-  firstSkuName: string | null;
+  skuNames: string[];
 }
 
 function useShelves(warehouseId: string | null) {
@@ -50,7 +51,7 @@ export function LocationsScreen() {
   const q = term.trim().toLowerCase();
   const shown = q
     ? items.filter((s) =>
-        [s.locationCode, s.locationName, s.firstSkuName].some((v) =>
+        [s.locationCode, s.locationName, ...s.skuNames].some((v) =>
           v?.toLowerCase().includes(q)
         )
       )
@@ -120,10 +121,15 @@ export function LocationsScreen() {
             >
               <span className="font-bold">
                 {s.locationName || s.locationCode}
+                {s.isActive ? null : (
+                  <span className="ml-1.5 text-xs font-normal text-[#71717a]">
+                    사용 중지
+                  </span>
+                )}
               </span>
               <span className="truncate text-[#52525b] max-[700px]:col-span-2 max-[700px]:row-start-2">
-                {s.firstSkuName
-                  ? `${s.firstSkuName}${s.skuCount > 1 ? ` 외 ${s.skuCount - 1}종` : ''}`
+                {s.skuNames.length > 0
+                  ? `${s.skuNames[0]}${s.skuCount > 1 ? ` 외 ${s.skuCount - 1}종` : ''}`
                   : '비어 있음'}
               </span>
               <span className="text-right max-[700px]:hidden">

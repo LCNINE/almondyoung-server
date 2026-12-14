@@ -17,17 +17,19 @@ const SHELVES = {
       locationId: 'l-1',
       locationCode: 'A-01',
       locationName: null,
+      isActive: true,
       skuCount: 3,
       quantity: 12,
-      firstSkuName: '젤 패드',
+      skuNames: ['젤 패드', '니들', '펜슬'],
     },
     {
       locationId: 'l-2',
       locationCode: 'A-02',
       locationName: 'A 2칸',
+      isActive: false,
       skuCount: 0,
       quantity: 0,
-      firstSkuName: null,
+      skuNames: [],
     },
   ],
 };
@@ -86,14 +88,15 @@ it('선반 수·사용 중·빈 선반·보관 수량과 선반마다 들어 있
   expect(within(list).getByText('젤 패드 외 2종')).toBeInTheDocument();
   expect(within(list).getByText('A 2칸')).toBeInTheDocument();
   expect(within(list).getByText('비어 있음')).toBeInTheDocument();
+  expect(within(list).getByText('사용 중지')).toBeInTheDocument();
 });
 
-it('검색하면 선반 코드·이름·상품 이름으로 거른다', async () => {
+it('검색하면 선반 코드·이름과 첫 상품이 아닌 상품 이름으로도 거른다', async () => {
   setup();
   const user = userEvent.setup();
   await user.type(
     await screen.findByRole('textbox', { name: '선반 · 상품 검색' }),
-    '젤'
+    '펜슬'
   );
   const list = screen.getByRole('region', { name: '선반 목록' });
   expect(within(list).getByText('A-01')).toBeInTheDocument();

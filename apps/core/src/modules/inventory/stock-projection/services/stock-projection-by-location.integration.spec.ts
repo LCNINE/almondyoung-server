@@ -341,7 +341,7 @@ describeIfDb('getReturnZoneGoods (DB integration, rollback-only)', () => {
 });
 
 describeIfDb('getWarehouseShelves (DB integration, rollback-only)', () => {
-  it('창고의 시스템 아닌 선반마다 판매 가능 재고의 종류 수·합계·첫 상품 이름을 코드 순으로 주고, 빈 선반도 0 으로 준다', async () => {
+  it('창고의 시스템 아닌 선반마다 물리 재고(판매 불가 포함)의 종류 수·합계·상품 이름을 코드 순으로 주고, 빈 선반도 0 으로 준다', async () => {
     await inRollbackTx(async (tx) => {
       const { warehouse, sku, locA, locB } = await seedEntities(tx);
       const [other] = await tx
@@ -358,12 +358,36 @@ describeIfDb('getWarehouseShelves (DB integration, rollback-only)', () => {
           systemRole: 'inbound_default',
         })
         .returning();
+      const [defectOnly] = await tx
+        .insert(wmsTables.locations)
+        .values({ warehouseId: warehouse.id, code: `IT-LOC-C-${randomUUID().slice(0, 8)}`, locationType: 'zone' })
+        .returning();
+      const [retiredFull] = await tx
+        .insert(wmsTables.locations)
+        .values({
+          warehouseId: warehouse.id,
+          code: `IT-LOC-D-${randomUUID().slice(0, 8)}`,
+          locationType: 'zone',
+          isActive: false,
+        })
+        .returning();
+      await tx
+        .insert(wmsTables.locations)
+        .values({
+          warehouseId: warehouse.id,
+          code: `IT-LOC-E-${randomUUID().slice(0, 8)}`,
+          locationType: 'zone',
+          isActive: false,
+        })
+        .returning();
       await tx.insert(wmsTables.stockLedgers).values([
         { skuId: sku.id, warehouseId: warehouse.id, locationId: locA.id, stockState: 'ON_HAND', qty: 5 },
         { skuId: other.id, warehouseId: warehouse.id, locationId: locA.id, stockState: 'ON_HAND', qty: 2 },
         { skuId: sku.id, warehouseId: warehouse.id, locationId: locA.id, stockState: 'DEFECTIVE', qty: 7 },
         { skuId: sku.id, warehouseId: warehouse.id, locationId: locB.id, stockState: 'ON_HAND', qty: 0 },
         { skuId: sku.id, warehouseId: warehouse.id, locationId: system.id, stockState: 'ON_HAND', qty: 9 },
+        { skuId: sku.id, warehouseId: warehouse.id, locationId: defectOnly.id, stockState: 'DEFECTIVE', qty: 3 },
+        { skuId: other.id, warehouseId: warehouse.id, locationId: retiredFull.id, stockState: 'ON_HAND', qty: 4 },
       ]);
 
       const result = await reader.getWarehouseShelves(warehouse.id, tx);
@@ -374,17 +398,37 @@ describeIfDb('getWarehouseShelves (DB integration, rollback-only)', () => {
           locationId: locA.id,
           locationCode: locA.code,
           locationName: '입고기본존',
+          isActive: true,
           skuCount: 2,
-          quantity: 7,
-          firstSkuName: 'aa-other',
+          quantity: 14,
+          skuNames: ['aa-other', 'it-sku'],
         },
         {
           locationId: locB.id,
           locationCode: locB.code,
           locationName: null,
+          isActive: true,
           skuCount: 0,
           quantity: 0,
-          firstSkuName: null,
+          skuNames: [],
+        },
+        {
+          locationId: defectOnly.id,
+          locationCode: defectOnly.code,
+          locationName: null,
+          isActive: true,
+          skuCount: 1,
+          quantity: 3,
+          skuNames: ['it-sku'],
+        },
+        {
+          locationId: retiredFull.id,
+          locationCode: retiredFull.code,
+          locationName: null,
+          isActive: false,
+          skuCount: 1,
+          quantity: 4,
+          skuNames: ['aa-other'],
         },
       ]);
     });

@@ -597,22 +597,19 @@ export class StockProjectionReader {
           locationId: locations.id,
           locationCode: locations.code,
           locationName: locations.displayName,
+          isActive: locations.isActive,
           skuCount: countDistinct(stockLedgers.skuId),
           quantity: sql<number>`coalesce(sum(${stockLedgers.qty}), 0)::int`,
-          firstSkuName: sql<string | null>`min(${skus.name})`,
+          skuNames: sql<
+            string[]
+          >`coalesce(array_agg(distinct ${skus.name} order by ${skus.name}) filter (where ${skus.name} is not null), '{}')`,
         })
         .from(locations)
-        .leftJoin(
-          stockLedgers,
-          and(
-            eq(stockLedgers.locationId, locations.id),
-            eq(stockLedgers.stockState, 'ON_HAND'),
-            gt(stockLedgers.qty, 0),
-          ),
-        )
+        .leftJoin(stockLedgers, and(eq(stockLedgers.locationId, locations.id), gt(stockLedgers.qty, 0)))
         .leftJoin(skus, eq(skus.id, stockLedgers.skuId))
-        .where(and(eq(locations.warehouseId, warehouseId), eq(locations.isSystem, false), eq(locations.isActive, true)))
-        .groupBy(locations.id, locations.code, locations.displayName)
+        .where(and(eq(locations.warehouseId, warehouseId), eq(locations.isSystem, false)))
+        .groupBy(locations.id, locations.code, locations.displayName, locations.isActive)
+        .having(or(eq(locations.isActive, true), gt(countDistinct(stockLedgers.skuId), 0)))
         .orderBy(locations.code);
 
       return { warehouseId, items: rows };

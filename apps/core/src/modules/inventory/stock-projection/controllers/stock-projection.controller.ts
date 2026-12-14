@@ -162,7 +162,9 @@ export class StockProjectionController {
 
   @RequirePermission('inventory.stock.read')
   @Get('/stocks/shelves')
-  @ApiOperation({ summary: '창고의 선반마다 판매 가능 재고 종류 수·합계 (빈 선반 포함)' })
+  @ApiOperation({
+    summary: '창고의 선반마다 재고 종류 수·합계·상품 이름 (빈 선반 포함, 사용 중지 선반은 재고가 있을 때만)',
+  })
   @ApiQuery({ name: 'warehouseId', required: true })
   @ApiResponse({ status: 200, type: WarehouseShelvesDto })
   @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })

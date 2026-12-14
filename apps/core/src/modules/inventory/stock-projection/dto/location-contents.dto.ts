@@ -88,14 +88,17 @@ export class WarehouseShelfItemDto {
   @ApiProperty({ type: String, nullable: true })
   locationName: string | null;
 
-  @ApiProperty({ description: '판매 가능(ON_HAND) 재고가 있는 상품 종류 수' })
+  @ApiProperty({ description: '사용 중지된 선반은 재고가 남아 있을 때만 온다' })
+  isActive: boolean;
+
+  @ApiProperty({ description: '재고(판매 불가 포함)가 있는 상품 종류 수' })
   skuCount: number;
 
-  @ApiProperty({ description: '판매 가능(ON_HAND) 재고 합계' })
+  @ApiProperty({ description: '재고(판매 불가 포함) 합계' })
   quantity: number;
 
-  @ApiProperty({ type: String, nullable: true, description: '이름 순으로 첫 상품' })
-  firstSkuName: string | null;
+  @ApiProperty({ type: [String], description: '들어 있는 상품 이름, 이름 순' })
+  skuNames: string[];
 }
 
 export class WarehouseShelvesDto {
