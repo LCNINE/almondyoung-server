@@ -18,7 +18,7 @@ const orderId = '11111111-1111-4111-8111-111111111111';
 const lineId = '22222222-2222-4222-8222-222222222222';
 const key = '33333333-3333-4333-8333-333333333333';
 
-function renderPreview() {
+function renderPreview(closed = false) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -29,6 +29,7 @@ function renderPreview() {
         orderId={orderId}
         lines={[{ id: lineId, productName: '상품 A', quantity: 2 }]}
         targetLineId={lineId}
+        closed={closed}
       />
     </QueryClientProvider>
   );
@@ -41,6 +42,21 @@ beforeEach(() => {
     configurable: true,
     value: () => key,
   });
+});
+
+it('이미 닫힌 주문은 상품을 고를 수 없고 새 미리보기를 보내지 않는다', () => {
+  renderPreview(true);
+
+  expect(screen.getByText(/이미 닫힌 주문입니다/)).toBeTruthy();
+  expect(
+    screen.getByRole('combobox', { name: '상품' }).querySelectorAll('option')
+  ).toHaveLength(1);
+  expect(
+    screen
+      .getByRole('button', { name: '영향 미리보기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+  expect(post).not.toHaveBeenCalled();
 });
 
 it('선택 상품만 Core 취소 미리보기에 보내고 입력 변경 시 미리보기를 무효화한다', async () => {

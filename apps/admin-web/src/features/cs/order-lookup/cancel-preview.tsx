@@ -118,19 +118,22 @@ export function CancelPreview({
   orderId,
   lines,
   targetLineId,
+  closed = false,
 }: {
   orderId: string;
   lines: Line[];
   targetLineId?: string;
+  closed?: boolean;
 }) {
   const queryClient = useQueryClient();
-  const selectableLines = lines.filter((line): line is Line & { id: string } =>
-    Boolean(
-      line.id &&
-      SERVER_LINE_ID.test(line.id) &&
-      Number.isSafeInteger(line.quantity) &&
-      line.quantity > 0
-    )
+  const selectableLines = (closed ? [] : lines).filter(
+    (line): line is Line & { id: string } =>
+      Boolean(
+        line.id &&
+        SERVER_LINE_ID.test(line.id) &&
+        Number.isSafeInteger(line.quantity) &&
+        line.quantity > 0
+      )
   );
   const [lineId, setLineId] = useState(targetLineId ?? '');
   const [quantity, setQuantity] = useState('1');
@@ -517,7 +520,9 @@ export function CancelPreview({
 
       {selectableLines.length === 0 && (
         <p className="mt-3 text-sm text-gray-600">
-          취소 미리보기에 사용할 상품 정보가 없습니다.
+          {closed
+            ? '이미 닫힌 주문입니다. 새 상품 취소는 할 수 없습니다. 이전 작업 결과 확인은 계속 사용할 수 있습니다.'
+            : '취소 미리보기에 사용할 상품 정보가 없습니다.'}
         </p>
       )}
       <div aria-live="polite" aria-atomic="true">

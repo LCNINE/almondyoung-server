@@ -10,10 +10,12 @@ export function CancelActionGate({
   orderId,
   lines,
   targetLineId,
+  closed = false,
 }: {
   orderId: string;
   lines: Line[];
   targetLineId?: string;
+  closed?: boolean;
 }) {
   const { status, permissions } = usePermissions();
   const missing = [
@@ -27,6 +29,7 @@ export function CancelActionGate({
         orderId={orderId}
         lines={lines}
         targetLineId={targetLineId}
+        closed={closed}
       />
     );
   }
