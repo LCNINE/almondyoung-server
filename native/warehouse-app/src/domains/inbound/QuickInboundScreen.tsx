@@ -422,6 +422,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
       return;
     savingRef.current = true;
     setSaving(true);
+    setLastScan(null);
     try {
       const current = await draft.read();
       const row = current.cart.find((item) => item.skuId === sku.id);
@@ -836,6 +837,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                       seen: [],
                       key: crypto.randomUUID(),
                     }));
+                    setLastScan(null);
                   } catch {
                     setNotice(
                       '새 입고를 시작하지 못했어요. 다시 시도해 주세요.'
@@ -1001,6 +1003,9 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                           try {
                             await setCart((prev) =>
                               prev.filter((r) => r.skuId !== row.skuId)
+                            );
+                            setLastScan((cur) =>
+                              cur?.skuId === row.skuId ? null : cur
                             );
                             // 지운 줄을 고치던 중이었으면 수정도 닫는다 — 다른 줄의 수정은 그대로 둔다.
                             setEditing((cur) =>

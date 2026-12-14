@@ -1192,3 +1192,26 @@ it('검색한 상품은 카드로 보이고 카드에 미발송 주문 수와 �
   ).toBeInTheDocument();
   expect(screen.getByText('1개 상품')).toBeInTheDocument();
 });
+
+it('찍은 줄을 지우고 검색으로 다시 담으면 예전 스캔 표시가 남지 않는다', async () => {
+  await renderScreen([]);
+  await screen.findByText('간편입고');
+  await userEvent.click(screen.getByRole('button', { name: '스캔:8802' }));
+  await screen.findByText('방금 찍음 +20');
+  await userEvent.click(screen.getByRole('button', { name: '코튼셔츠 삭제' }));
+  await waitFor(() =>
+    expect(screen.queryByLabelText('코튼셔츠 수량')).not.toBeInTheDocument()
+  );
+  await userEvent.type(
+    await screen.findByLabelText('상품명·코드 검색'),
+    '셔츠{Enter}'
+  );
+  await userEvent.click(
+    await screen.findByRole('button', { name: '코튼셔츠 선택' })
+  );
+  await userEvent.keyboard('{Enter}');
+  await waitFor(() =>
+    expect(screen.getByLabelText('코튼셔츠 수량')).toBeInTheDocument()
+  );
+  expect(screen.queryByText(/방금 찍음/)).not.toBeInTheDocument();
+});
