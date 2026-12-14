@@ -1,5 +1,6 @@
 import { Suspense } from "react"
 import { getTranslations } from "next-intl/server"
+import LocalizedClientLink from "@/components/shared/localized-client-link"
 import { SiteBreadcrumb } from "@/components/shared/site-breadcrumb"
 import { getSEOTags } from "@/lib/seo"
 import { CsHeader } from "@/domains/cs/components/cs-header"
@@ -38,6 +39,7 @@ interface CsPageProps {
 
 export default async function CsPage({ params, searchParams }: CsPageProps) {
   const { countryCode } = await params
+  const tReport = await getTranslations("privacyIncidentReport")
   const { productId, productName } = await searchParams
 
   // 상품 문의 진입 시 productId 는 pimMasterId(문의에 저장되는 값)로 전달된다.
@@ -71,6 +73,14 @@ export default async function CsPage({ params, searchParams }: CsPageProps) {
       <CsHeader />
 
       <div className="mx-auto max-w-[1280px] bg-white md:px-8">
+        <div className="px-4 pt-4 md:px-0">
+          <LocalizedClientLink
+            href="/privacy-incident-report"
+            className="text-foreground text-sm font-semibold underline"
+          >
+            {tReport("title")}
+          </LocalizedClientLink>
+        </div>
         <div className="px-4 pb-4 pt-4 md:px-0">
           <SiteBreadcrumb items={[{ label: "고객센터" }]} />
         </div>

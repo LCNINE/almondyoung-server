@@ -29,6 +29,7 @@ export type PiiSubjectType =
   | 'review'
   | 'qna_question'
   | 'shop_listing'
+  | 'privacy_incident_report'
   | 'print_order'
   | 'almond_design'
   | 'channel_order'

@@ -135,6 +135,7 @@ export const SCREEN_ACCESS: Readonly<Record<string, ScreenAccess>> = {
   '/cs/reviews/new': any('cs.review.moderate'),
   '/cs/qna': any('cs.inquiry.read'),
   '/cs/business-licenses': any('customer.profile.read'),
+  '/cs/privacy-incident-reports': any('cs.privacy_report.read'),
 
   // 통계
   '/statistics': any('analytics.report.read'),

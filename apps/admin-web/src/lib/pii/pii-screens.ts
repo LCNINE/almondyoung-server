@@ -65,6 +65,7 @@ const SHOWN: Readonly<Record<string, PiiScreen>> = {
   '/cs': CUSTOMER_MIXED,
   '/cs/business-licenses': CUSTOMER,
   '/cs/business-licenses/[id]': CUSTOMER_DETAIL,
+  '/cs/privacy-incident-reports': CUSTOMER,
   '/cs/qna': CUSTOMER,
   // 작성자 이름을 회원 상세로 받는다
   '/cs/qna/[id]': CUSTOMER_DETAIL,

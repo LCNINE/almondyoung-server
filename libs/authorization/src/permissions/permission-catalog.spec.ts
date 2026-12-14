@@ -111,7 +111,7 @@ describe('permission catalog', () => {
       Object.keys(expected).map((key) => [key, findPermission(key)?.grantOnFirstRegistration ?? null]),
     );
     expect(actual).toEqual(expected);
-    expect(PERMISSION_CATALOG).toHaveLength(134);
+    expect(PERMISSION_CATALOG).toHaveLength(135);
   });
 
   it('starts hold reason access with no role grant and requires order read', () => {

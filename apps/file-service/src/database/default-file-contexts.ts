@@ -38,6 +38,9 @@ export const SKU_3D_WORKSHOP_MAX_SIZE_BYTES = 50 * 1024 * 1024;
 
 /** 중국 선적 입고리스트 원본(xlsx). 비공개 — 열람은 STAFF_CONTEXT_PERMISSIONS 로 연다. */
 export const INBOUND_SHIPMENT_LIST_CONTEXT_ID = 'inbound-shipment-list';
+
+/** 개인정보 유출 피해제보 캡처. 고객 토큰으로는 올리지 못하고 ugc-service 가 대신 올린다(비공개만). */
+export const PRIVACY_INCIDENT_REPORT_CONTEXT_ID = 'privacy-incident-report';
 export const INBOUND_SHIPMENT_LIST_MAX_SIZE_BYTES = 50 * 1024 * 1024;
 
 export const DIGITAL_ASSET_FILE_CONTEXT_ID = 'digital-asset-file';
@@ -237,6 +240,17 @@ export const FILE_CONTEXTS: FileContextSeed[] = [
     allowedMimeTypes: ['image/*'],
     maxFileSize: 10485760,
     pathPrefix: 'cs/inquiry',
+    isActive: true,
+  },
+  {
+    id: PRIVACY_INCIDENT_REPORT_CONTEXT_ID,
+    name: 'privacy incident report',
+    description: '개인정보 유출 피해제보 캡처',
+    allowPublic: false,
+    allowPrivate: true,
+    allowedMimeTypes: ['image/*'],
+    maxFileSize: 10485760,
+    pathPrefix: 'cs/privacy-incident-reports',
     isActive: true,
   },
   {

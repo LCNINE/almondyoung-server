@@ -764,6 +764,49 @@ export const purchaseSatisfactions = pgTable(
   ],
 );
 
+/**
+ * 개인정보 유출 피해제보. 로그인 없이도 받으므로 `user_id` 는 비어 있을 수 있고 FK 가 없다.
+ * 같은 번호의 여러 제보를 막지 않는다 — 나중에 피해가 생겨 다시 내는 경우가 있다.
+ */
+export const privacyIncidentReports = pgTable(
+  'privacy_incident_reports',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .$defaultFn(() => uuidv7()),
+    userId: uuid('user_id'),
+    name: varchar('name', { length: 50 }).notNull(),
+    // 숫자만(01012345678). 번호별 묶음·횟수 제한의 기준이다.
+    phoneNumber: varchar('phone_number', { length: 20 }).notNull(),
+    damageDescription: text('damage_description'),
+    consentedAt: timestamp('consented_at').notNull(),
+    ...timestampColumns,
+  },
+  (t) => [
+    index('privacy_incident_reports_phone_number').on(t.phoneNumber),
+    index('privacy_incident_reports_created_at').on(t.createdAt),
+  ],
+);
+
+export const privacyIncidentReportImages = pgTable(
+  'privacy_incident_report_images',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .$defaultFn(() => uuidv7()),
+    reportId: uuid('report_id')
+      .notNull()
+      .references(() => privacyIncidentReports.id, { onDelete: 'cascade' }),
+    fileId: uuid('file_id').notNull(),
+    sortOrder: smallint('sort_order').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('privacy_incident_report_images_report_sort_unique').on(t.reportId, t.sortOrder),
+    uniqueIndex('privacy_incident_report_images_file_id_unique').on(t.fileId),
+  ],
+);
+
 export const ugcServiceSchema = {
   reviews,
   reviewMedia,
@@ -789,6 +832,8 @@ export const ugcServiceSchema = {
   almondSavedDesigns,
   almondFonts,
   purchaseSatisfactions,
+  privacyIncidentReports,
+  privacyIncidentReportImages,
 } as const;
 
 export type UgcServiceSchema = typeof ugcServiceSchema;

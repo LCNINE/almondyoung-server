@@ -48,6 +48,12 @@ export default async function Footer({ className }: { className?: string }) {
             <LocalizedClientLink href="/guide" className={linkClassName}>
               {t("guide")}
             </LocalizedClientLink>
+            <LocalizedClientLink
+              href="/privacy-incident-report"
+              className={linkClassName}
+            >
+              {t("privacyIncidentReport")}
+            </LocalizedClientLink>
           </nav>
 
           <address
