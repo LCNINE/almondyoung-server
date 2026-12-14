@@ -9,6 +9,7 @@ import type {
   CancelPurchaseOrderReceiptInput,
   CancelPurchaseOrderReceiptResult,
   PutawayInput,
+  CancelPutawayInput,
   InspectPurchaseOrderInput,
   InspectPurchaseOrderResult,
   ReceivePurchaseOrderInput,
@@ -30,6 +31,7 @@ function invalidateAfterLedgerWrite(qc: QueryClient) {
   // 적치를 건너뛴 라인은 큐에 나타나야 하고, 큐에서 적치한 라인은 사라져야 한다.
   // 한쪽만 갱신하면 두 화면이 서로 다른 사실을 말한다.
   void qc.invalidateQueries({ queryKey: ['putaway-pending'] });
+  void qc.invalidateQueries({ queryKey: ['putaway-today'] });
   void qc.invalidateQueries({ queryKey: [WAITING_ORDERS_KEY] });
   void qc.invalidateQueries({ queryKey: [READY_SHIPMENTS_KEY] });
 }
@@ -130,6 +132,23 @@ export function usePutaway() {
       api.request<{ success: boolean; usualShelfSet?: boolean }>({
         method: 'POST',
         path: '/inbound/putaway',
+        body: input,
+        idempotencyKey: input.idempotencyKey,
+        summary,
+      }),
+    onSettled: () => invalidateAfterLedgerWrite(qc),
+  });
+}
+
+/** POST /inbound/putaway/cancel — 오늘 한 적치를 통째로 되돌려 적치 대기로 돌린다. */
+export function useCancelPutaway() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ summary, ...input }: WithSummary<CancelPutawayInput>) =>
+      api.request<{ success: boolean }>({
+        method: 'POST',
+        path: '/inbound/putaway/cancel',
         body: input,
         idempotencyKey: input.idempotencyKey,
         summary,

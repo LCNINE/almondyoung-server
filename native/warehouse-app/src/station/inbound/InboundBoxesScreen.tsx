@@ -6,7 +6,11 @@ import { cn } from '../../core/design/cn';
 import { ScreenHeader } from '../../core/design/ScreenHeader';
 import { useWorkPermissions } from '../../core/operations/useWorkCapabilities';
 import { listShipments, openBox } from '../../domains/inbound-shipment/api';
-import type { BoxCandidate, BoxView, ReceiveBoxResult } from '../../domains/inbound-shipment/types';
+import type {
+  BoxCandidate,
+  BoxView,
+  ReceiveBoxResult,
+} from '../../domains/inbound-shipment/types';
 import { WarehousePicker } from '../../domains/warehouse/WarehousePicker';
 import { useStationActions } from '../ActionRegistry';
 import type { StationAction } from '../actions';
@@ -18,7 +22,11 @@ import { BoxWork } from './BoxWork';
 import { ChooseBox, WaitingForBox } from './BoxFinder';
 import { DoneBox } from './DoneBox';
 import { INBOUND_BOX_ACTIONS } from './inboundBoxActions';
-import { addableShipments, type InboundBoxesNotice, type InboundBoxesView } from './inboundBoxTypes';
+import {
+  addableShipments,
+  type InboundBoxesNotice,
+  type InboundBoxesView,
+} from './inboundBoxTypes';
 import { ReceivedBox } from './ReceivedBox';
 
 /** 입고내역의 선적 입고 줄이 바로 여는 상자 */
@@ -31,13 +39,29 @@ export interface InitialBox {
 export function InboundBoxesScreen({ initial }: { initial?: InitialBox }) {
   const { warehouseId } = useWarehouse();
   if (!warehouseId) return <WarehousePicker />;
-  return <InboundBoxes key={warehouseId} warehouseId={warehouseId} initial={initial} />;
+  return (
+    <InboundBoxes
+      key={warehouseId}
+      warehouseId={warehouseId}
+      initial={initial}
+    />
+  );
 }
 
 const viewOf = (box: BoxView): InboundBoxesView =>
-  box.disposition === 'forward' ? { kind: 'forward', box } : box.status === 'received' ? { kind: 'received', box } : { kind: 'work', box };
+  box.disposition === 'forward'
+    ? { kind: 'forward', box }
+    : box.status === 'received'
+      ? { kind: 'received', box }
+      : { kind: 'work', box };
 
-function InboundBoxes({ warehouseId, initial }: { warehouseId: string; initial?: InitialBox }) {
+function InboundBoxes({
+  warehouseId,
+  initial,
+}: {
+  warehouseId: string;
+  initial?: InitialBox;
+}) {
   const api = useApiClient();
   const { signal } = useFeedback();
   const permissions = useWorkPermissions();
@@ -93,7 +117,11 @@ function InboundBoxes({ warehouseId, initial }: { warehouseId: string; initial?:
     void open(initial.shipmentId, initial.boxId);
   }, [initial, open]);
 
-  const choose = useCallback((label: string, candidates: BoxCandidate[]) => setCurrent({ kind: 'choose', label, candidates }), []);
+  const choose = useCallback(
+    (label: string, candidates: BoxCandidate[]) =>
+      setCurrent({ kind: 'choose', label, candidates }),
+    []
+  );
   // 리스트에 없는 상자로 받기(F12) — 열린 선적 + 저절로 끝난 지 30일 안의 선적에서 고른다(사람이 닫은 선적은 빠진다)
   const loadingShipments = useRef(false);
   const addUnlisted = useCallback(
@@ -101,8 +129,16 @@ function InboundBoxes({ warehouseId, initial }: { warehouseId: string; initial?:
       if (loadingShipments.current) return;
       loadingShipments.current = true;
       try {
-        const shipments = addableShipments(await listShipments(api, warehouseId, ['expected', 'receiving', 'closed']), new Date());
-        if (shipments.length === 0) say({ text: '상자를 더할 수 있는 선적이 없어요', tone: 'error' });
+        const shipments = addableShipments(
+          await listShipments(api, warehouseId, [
+            'expected',
+            'receiving',
+            'closed',
+          ]),
+          new Date()
+        );
+        if (shipments.length === 0)
+          say({ text: '상자를 더할 수 있는 선적이 없어요', tone: 'error' });
         else {
           say(null);
           setCurrent({ kind: 'chooseShipmentForAdd', label, shipments });
@@ -125,7 +161,11 @@ function InboundBoxes({ warehouseId, initial }: { warehouseId: string; initial?:
     [say]
   );
   // 다음 상자 이름을 치기 시작하면 끝을 거둔다(확정 취소가 사라진다)
-  const leaveDone = useCallback(() => setCurrent((now) => (now.kind === 'done' ? { kind: 'waiting' } : now)), []);
+  const leaveDone = useCallback(
+    () =>
+      setCurrent((now) => (now.kind === 'done' ? { kind: 'waiting' } : now)),
+    []
+  );
   /** 확정 취소가 됐다 — 다시 열린 상자를 작업 화면으로(새로 마운트해 빈칸에서) */
   const reopenedForWork = useCallback(
     (next: BoxView) => {
@@ -162,8 +202,16 @@ function InboundBoxes({ warehouseId, initial }: { warehouseId: string; initial?:
   );
 
   // 대기·고르기·상자 작업·확정된 상자·선적 고르기는 자기 층에서 Esc 를 선언한다 — 나머지(전달용·끝)는 여기서 대기로
-  const ownsEsc = ['waiting', 'choose', 'work', 'received', 'chooseShipmentForAdd'];
-  const elsewhere: StationAction[] = ownsEsc.includes(current.kind) ? [] : [{ ...INBOUND_BOX_ACTIONS.back, enabled: true, run: back }];
+  const ownsEsc = [
+    'waiting',
+    'choose',
+    'work',
+    'received',
+    'chooseShipmentForAdd',
+  ];
+  const elsewhere: StationAction[] = ownsEsc.includes(current.kind)
+    ? []
+    : [{ ...INBOUND_BOX_ACTIONS.back, enabled: true, run: back }];
   useStationActions(elsewhere);
 
   let body;
@@ -195,14 +243,25 @@ function InboundBoxes({ warehouseId, initial }: { warehouseId: string; initial?:
       );
       break;
     case 'choose':
-      body = <ChooseBox label={current.label} candidates={current.candidates} onOpen={open} onBack={back} />;
+      body = (
+        <ChooseBox
+          label={current.label}
+          candidates={current.candidates}
+          onOpen={open}
+          onBack={back}
+        />
+      );
       break;
     case 'forward':
       body = (
         <div className="flex h-full min-h-0 flex-col gap-3">
           <BoxHeader box={current.box} />
           <BigPanel
-            content={{ kind: 'notice', title: '전달용 상자 — 재고로 받지 않아요', message: current.box.forwardNote ?? undefined }}
+            content={{
+              kind: 'notice',
+              title: '전달용 상자 — 재고로 받지 않아요',
+              message: current.box.forwardNote ?? undefined,
+            }}
           />
         </div>
       );
@@ -218,7 +277,14 @@ function InboundBoxes({ warehouseId, initial }: { warehouseId: string; initial?:
       );
       break;
     case 'received':
-      body = <ReceivedBox key={`${current.box.boxId}:${openCount}`} box={current.box} onCanceled={reopenedForWork} onBack={back} />;
+      body = (
+        <ReceivedBox
+          key={`${current.box.boxId}:${openCount}`}
+          box={current.box}
+          onCanceled={reopenedForWork}
+          onBack={back}
+        />
+      );
       break;
     case 'work': {
       const box = current.box;
@@ -238,14 +304,20 @@ function InboundBoxes({ warehouseId, initial }: { warehouseId: string; initial?:
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="mb-2.5 shrink-0">
-        <ScreenHeader title="선적 상자 입고" backTo="/inbound" description="상자 이름으로 찾아 수량을 세고 확정하세요." />
+        <ScreenHeader
+          title="선적 상자 입고"
+          backTo="/inbound"
+          description="상자 이름으로 찾아 수량을 세고 확정하세요."
+        />
       </div>
       {notice ? (
         <p
           role={notice.tone === 'error' ? 'alert' : 'status'}
           className={cn(
             'shrink-0 rounded-xl px-4 py-3 text-lg font-semibold',
-            notice.tone === 'error' ? 'bg-[#fcebe8] text-[#aa4037]' : 'bg-[#eff6ff] text-[#2563eb]'
+            notice.tone === 'error'
+              ? 'bg-[#fcebe8] text-[#aa4037]'
+              : 'bg-[#eff6ff] text-[#2563eb]'
           )}
         >
           {notice.text}

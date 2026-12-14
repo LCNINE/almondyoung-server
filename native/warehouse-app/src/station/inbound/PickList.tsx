@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { cn } from '../../core/design/cn';
 import { useHumanKeys } from '../../core/hardware/scan/useScanner';
 import { useDigitCommands } from '../ActionRegistry';
@@ -39,7 +45,8 @@ export function PickList<T>({
       ? null
       : (key: string) => {
           if (/^[1-9]$/.test(key)) pick(Number(key) - 1);
-          else if (key === 'ArrowDown') setCursor(Math.min(cursor + 1, items.length - 1));
+          else if (key === 'ArrowDown')
+            setCursor(Math.min(cursor + 1, items.length - 1));
           else if (key === 'ArrowUp') setCursor(Math.max(cursor - 1, 0));
           else if (key === 'Enter' && cursor >= 0) pick(cursor);
         }
@@ -49,7 +56,11 @@ export function PickList<T>({
   useEffect(() => setCursor(-1), [items]);
 
   return (
-    <ul role="listbox" aria-label={label} className="min-h-0 flex-1 overflow-auto">
+    <ul
+      role="listbox"
+      aria-label={label}
+      className="min-h-0 flex-1 overflow-auto"
+    >
       {items.map((item, index) => (
         <li key={itemKey(item)} role="option" aria-selected={index === cursor}>
           <button
@@ -66,7 +77,9 @@ export function PickList<T>({
               index === cursor && 'bg-[#eff6ff]'
             )}
           >
-            <span className="font-mono text-2xl font-semibold">{index + 1}</span>
+            <span className="font-mono text-2xl font-semibold">
+              {index + 1}
+            </span>
             <span className="flex flex-col">{render(item)}</span>
           </button>
         </li>

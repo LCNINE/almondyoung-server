@@ -21,7 +21,8 @@ export function validateOperationResult(
           typeof line.skuId === 'string' &&
           integer(line.quantity)
       );
-  else if (path === '/inbound/cancel') valid = object && row.success === true;
+  else if (path === '/inbound/cancel' || path === '/inbound/putaway/cancel')
+    valid = object && row.success === true;
   else if (/^\/purchase-orders\/receipt-lines\/[^/]+\/cancel$/.test(path))
     valid =
       object &&

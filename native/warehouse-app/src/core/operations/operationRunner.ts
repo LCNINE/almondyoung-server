@@ -6,7 +6,7 @@ import { ApiError, type ApiClient } from '../data/httpClient';
 import { type OperationStore, type StoredOperation } from './operationStore';
 type Request = Parameters<ApiClient['request']>[0];
 const ledgerPath =
-  /^(\/inbound\/(simple|putaway|cancel)$|\/movement\/move$|\/inventory\/stocks\/adjust$|\/purchase-orders\/[^/]+\/(receipts|inspections)$|\/purchase-orders\/receipt-lines\/[^/]+\/cancel$|\/shipments\/[^/]+\/(simple-outbound-(scans|forces)|location-outbound-(starts|scans|forces))$|\/stocktaking\/(scan-product|scan-location|count-items)$|\/stocktaking\/lines\/[^/]+\/(count|reset-count)$|\/stocktaking\/sessions\/[^/]+\/complete$|\/inventory\/inbound-shipments\/[^/]+\/boxes(\/[^/]+\/receive(\/cancel)?)?$)/;
+  /^(\/inbound\/(simple|putaway|cancel|putaway\/cancel)$|\/movement\/move$|\/inventory\/stocks\/adjust$|\/purchase-orders\/[^/]+\/(receipts|inspections)$|\/purchase-orders\/receipt-lines\/[^/]+\/cancel$|\/shipments\/[^/]+\/(simple-outbound-(scans|forces)|location-outbound-(starts|scans|forces))$|\/stocktaking\/(scan-product|scan-location|count-items)$|\/stocktaking\/lines\/[^/]+\/(count|reset-count)$|\/stocktaking\/sessions\/[^/]+\/complete$|\/inventory\/inbound-shipments\/[^/]+\/boxes(\/[^/]+\/receive(\/cancel)?)?$)/;
 function resource(path: string, body: Record<string, unknown>) {
   const shipmentBox =
     /^\/inventory\/inbound-shipments\/([^/]+)\/boxes\/([^/]+)\//.exec(path);
@@ -22,6 +22,7 @@ function resource(path: string, body: Record<string, unknown>) {
   if (path.startsWith('/purchase-orders/'))
     return path.split('/').slice(0, 3).join('/');
   if (body.lineId) return `receipt:${body.lineId}`;
+  if (body.workLogId) return `putaway-log:${body.workLogId}`;
   if (path.endsWith('/adjust'))
     return `adjust:${body.skuId}:${body.locationId}`;
   return `${path}:${body.warehouseId}`;

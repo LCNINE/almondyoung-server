@@ -357,6 +357,7 @@ for (const path of [
   '/shipments/s/location-outbound-forces',
   '/stocktaking/count-items',
   '/purchase-orders/po-1/inspections',
+  '/inbound/putaway/cancel',
 ]) {
   it(`${path} 저장 실패 시 HTTP 요청을 보내지 않는다`, async () => {
     const store = createOperationStore(crypto.randomUUID());

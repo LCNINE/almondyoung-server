@@ -22,6 +22,7 @@ import type { SkuSearchItem } from '../inventory/types';
 import { QuickCatalog, A_SMALL_BUTTON } from './QuickCatalog';
 import { InboundTabs } from './InboundTabs';
 import { Kbd } from '../../station/Kbd';
+import { TodayPutaways } from '../../station/inbound/TodayPutaways';
 import { BarcodeInput } from '../../core/hardware/scan/BarcodeInput';
 import { useUnsavedWork } from '../../core/operations/useUnsavedWork';
 import { ScreenHeader } from '../../core/design/ScreenHeader';
@@ -592,7 +593,9 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
       <div className="space-y-[22px]">
         {header}
         <div className="space-y-3 rounded-xl border border-dashed border-[#e4e4e7] bg-white p-5">
-          <p className="text-[13px] text-[#71717a]">창고를 먼저 선택해 주세요.</p>
+          <p className="text-[13px] text-[#71717a]">
+            창고를 먼저 선택해 주세요.
+          </p>
           <WarehousePicker />
         </div>
       </div>
@@ -670,8 +673,8 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                   입고 등록이 완료됐어요
                 </p>
                 <p className="mt-[5px] text-[13px] text-[#71717a]">
-                  {staged.length}종 {stagedTotal}개 · 각 품목을 선반에
-                  꽂으면서 대상 로케이션을 찍어 주세요.
+                  {staged.length}종 {stagedTotal}개 · 각 품목을 선반에 꽂으면서
+                  대상 로케이션을 찍어 주세요.
                 </p>
               </div>
             </div>
@@ -725,8 +728,8 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                         {line.putawayDoneQty > 0 &&
                         line.putawayDoneQty < line.quantity ? (
                           <span className="block text-[11px] text-[#71717a]">
-                            잔여 {current?.pendingQty}개 · {line.putawayDoneQty}개
-                            적치됨
+                            잔여 {current?.pendingQty}개 · {line.putawayDoneQty}
+                            개 적치됨
                           </span>
                         ) : null}
                         {current?.putawayBlockReason ===
@@ -831,7 +834,9 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                       key: crypto.randomUUID(),
                     }));
                   } catch {
-                    setNotice('새 입고를 시작하지 못했어요. 다시 시도해 주세요.');
+                    setNotice(
+                      '새 입고를 시작하지 못했어요. 다시 시도해 주세요.'
+                    );
                   } finally {
                     savingRef.current = false;
                     setSaving(false);
@@ -1059,6 +1064,10 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
           onCancel={() => setEditing(null)}
           onScanBlocked={() => setNotice('수량 창을 닫은 뒤 다시 찍어 주세요.')}
         />
+      ) : null}
+
+      {station && warehouseId ? (
+        <TodayPutaways warehouseId={warehouseId} />
       ) : null}
 
       {cancelFor && warehouseId ? (
