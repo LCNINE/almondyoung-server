@@ -339,3 +339,178 @@ describeIfDb('getReturnZoneGoods (DB integration, rollback-only)', () => {
     });
   });
 });
+
+describeIfDb('getWarehouseShelves (DB integration, rollback-only)', () => {
+  it('창고의 시스템 아닌 선반마다 물리 재고(판매 불가 포함)의 종류 수·합계·상품 이름을 코드 순으로 주고, 빈 선반도 0 으로 준다', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku, locA, locB } = await seedEntities(tx);
+      const [other] = await tx
+        .insert(wmsTables.skus)
+        .values({ name: 'aa-other', code: `IT-${randomUUID()}`, holderId: sku.holderId })
+        .returning();
+      const [system] = await tx
+        .insert(wmsTables.locations)
+        .values({
+          warehouseId: warehouse.id,
+          code: `IT-SYS-${randomUUID().slice(0, 8)}`,
+          locationType: 'zone',
+          isSystem: true,
+          systemRole: 'inbound_default',
+        })
+        .returning();
+      const [defectOnly] = await tx
+        .insert(wmsTables.locations)
+        .values({ warehouseId: warehouse.id, code: `IT-LOC-C-${randomUUID().slice(0, 8)}`, locationType: 'zone' })
+        .returning();
+      const [retiredFull] = await tx
+        .insert(wmsTables.locations)
+        .values({
+          warehouseId: warehouse.id,
+          code: `IT-LOC-D-${randomUUID().slice(0, 8)}`,
+          locationType: 'zone',
+          isActive: false,
+        })
+        .returning();
+      await tx
+        .insert(wmsTables.locations)
+        .values({
+          warehouseId: warehouse.id,
+          code: `IT-LOC-E-${randomUUID().slice(0, 8)}`,
+          locationType: 'zone',
+          isActive: false,
+        })
+        .returning();
+      await tx.insert(wmsTables.stockLedgers).values([
+        { skuId: sku.id, warehouseId: warehouse.id, locationId: locA.id, stockState: 'ON_HAND', qty: 5 },
+        { skuId: other.id, warehouseId: warehouse.id, locationId: locA.id, stockState: 'ON_HAND', qty: 2 },
+        { skuId: sku.id, warehouseId: warehouse.id, locationId: locA.id, stockState: 'DEFECTIVE', qty: 7 },
+        { skuId: sku.id, warehouseId: warehouse.id, locationId: locB.id, stockState: 'ON_HAND', qty: 0 },
+        { skuId: sku.id, warehouseId: warehouse.id, locationId: system.id, stockState: 'ON_HAND', qty: 9 },
+        { skuId: sku.id, warehouseId: warehouse.id, locationId: defectOnly.id, stockState: 'DEFECTIVE', qty: 3 },
+        { skuId: other.id, warehouseId: warehouse.id, locationId: retiredFull.id, stockState: 'ON_HAND', qty: 4 },
+      ]);
+
+      const result = await reader.getWarehouseShelves(warehouse.id, tx);
+
+      expect(result.warehouseId).toBe(warehouse.id);
+      expect(result.items).toEqual([
+        {
+          locationId: locA.id,
+          locationCode: locA.code,
+          locationName: '입고기본존',
+          isActive: true,
+          skuCount: 2,
+          quantity: 14,
+          skuNames: ['aa-other', 'it-sku'],
+        },
+        {
+          locationId: locB.id,
+          locationCode: locB.code,
+          locationName: null,
+          isActive: true,
+          skuCount: 0,
+          quantity: 0,
+          skuNames: [],
+        },
+        {
+          locationId: defectOnly.id,
+          locationCode: defectOnly.code,
+          locationName: null,
+          isActive: true,
+          skuCount: 1,
+          quantity: 3,
+          skuNames: ['it-sku'],
+        },
+        {
+          locationId: retiredFull.id,
+          locationCode: retiredFull.code,
+          locationName: null,
+          isActive: false,
+          skuCount: 1,
+          quantity: 4,
+          skuNames: ['aa-other'],
+        },
+      ]);
+    });
+  });
+});
+
+describeIfDb('getLocationHistory (DB integration, rollback-only)', () => {
+  it('그 선반에 들어오고 나간 확정 변동을 최근 것부터, 들어옴은 +·나감은 - 로 주고 되돌린 변동은 표시와 함께 남긴다', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku, locA, locB } = await seedEntities(tx);
+      const at = (m: number) => new Date(Date.UTC(2026, 11, 14, 0, m));
+      const [putaway] = await tx
+        .insert(wmsTables.stockEvents)
+        .values({
+          skuId: sku.id,
+          toWarehouseId: warehouse.id,
+          toLocationId: locA.id,
+          toState: 'ON_HAND',
+          transitionType: 'RECEIVE',
+          quantity: 5,
+          occurredAt: at(1),
+        })
+        .returning();
+      await tx.insert(wmsTables.stockEvents).values([
+        {
+          skuId: sku.id,
+          fromWarehouseId: warehouse.id,
+          fromLocationId: locA.id,
+          fromState: 'ON_HAND',
+          toWarehouseId: warehouse.id,
+          toLocationId: locB.id,
+          toState: 'ON_HAND',
+          transitionType: 'MOVE',
+          quantity: 2,
+          occurredAt: at(2),
+        },
+        {
+          skuId: sku.id,
+          fromWarehouseId: warehouse.id,
+          fromLocationId: locB.id,
+          fromState: 'ON_HAND',
+          transitionType: 'SHIP',
+          quantity: 1,
+          occurredAt: at(3),
+        },
+        {
+          skuId: sku.id,
+          fromWarehouseId: warehouse.id,
+          fromLocationId: locA.id,
+          fromState: 'ON_HAND',
+          transitionType: 'ADJUST_DOWN',
+          quantity: 5,
+          occurredAt: at(4),
+          reversalOfEventId: putaway.id,
+        },
+        {
+          skuId: sku.id,
+          toWarehouseId: warehouse.id,
+          toLocationId: locA.id,
+          toState: 'ON_HAND',
+          transitionType: 'RECEIVE',
+          quantity: 9,
+          occurredAt: at(5),
+          eventStatus: 'VOIDED',
+        },
+      ]);
+
+      const result = await reader.getLocationHistory(locA.id, 20, tx);
+
+      expect(result.locationId).toBe(locA.id);
+      expect(result.items.map((i) => [i.transitionType, i.quantity, i.reversal, i.skuName])).toEqual([
+        ['ADJUST_DOWN', -5, true, 'it-sku'],
+        ['MOVE', -2, false, 'it-sku'],
+        ['RECEIVE', 5, false, 'it-sku'],
+      ]);
+      expect(result.items[2].occurredAt.toISOString()).toBe(at(1).toISOString());
+    });
+  });
+
+  it('없는 선반은 NotFoundError 를 던진다', async () => {
+    await inRollbackTx(async (tx) => {
+      await expect(reader.getLocationHistory(randomUUID(), 20, tx)).rejects.toThrow(NotFoundError);
+    });
+  });
+});

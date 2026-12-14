@@ -77,3 +77,71 @@ export class ReturnZoneGoodsDto {
   @ApiProperty({ type: [ReturnZoneGoodsItemDto] })
   items: ReturnZoneGoodsItemDto[];
 }
+
+export class WarehouseShelfItemDto {
+  @ApiProperty()
+  locationId: string;
+
+  @ApiProperty()
+  locationCode: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  locationName: string | null;
+
+  @ApiProperty({ description: '사용 중지된 선반은 재고가 남아 있을 때만 온다' })
+  isActive: boolean;
+
+  @ApiProperty({ description: '재고(판매 불가 포함)가 있는 상품 종류 수' })
+  skuCount: number;
+
+  @ApiProperty({ description: '재고(판매 불가 포함) 합계' })
+  quantity: number;
+
+  @ApiProperty({ type: [String], description: '들어 있는 상품 이름, 이름 순' })
+  skuNames: string[];
+}
+
+export class WarehouseShelvesDto {
+  @ApiProperty()
+  warehouseId: string;
+
+  @ApiProperty({ type: [WarehouseShelfItemDto] })
+  items: WarehouseShelfItemDto[];
+}
+
+export class LocationHistoryItemDto {
+  @ApiProperty()
+  eventId: string;
+
+  @ApiProperty()
+  occurredAt: Date;
+
+  @ApiProperty({ description: 'RECEIVE·SHIP·MOVE·SCRAP·ADJUST_UP·ADJUST_DOWN 등' })
+  transitionType: string;
+
+  @ApiProperty()
+  skuId: string;
+
+  @ApiProperty()
+  skuCode: string;
+
+  @ApiProperty()
+  skuName: string;
+
+  @ApiProperty({ description: '이 선반 기준 들어옴은 +, 나감은 -, 선반 안에서 상태만 바뀌면 0' })
+  quantity: number;
+
+  @ApiProperty({ type: String, nullable: true })
+  reason: string | null;
+
+  @ApiProperty({ description: '앞선 변동을 되돌린 변동(취소·회수)' })
+  reversal: boolean;
+}
+
+export class LocationHistoryDto {
+  @ApiProperty()
+  locationId: string;
+
+  @ApiProperty({ type: [LocationHistoryItemDto] })
+  items: LocationHistoryItemDto[];
+}

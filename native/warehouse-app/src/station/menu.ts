@@ -66,9 +66,12 @@ export const STATION_MENU: readonly StationMenuItem[] = [
   {
     key: 'loc',
     label: '로케이션',
-    to: '/putaway/location-labels',
-    owns: ['/putaway/location-labels'],
-    sections: [],
+    to: '/locations',
+    owns: ['/locations', '/putaway/location-labels'],
+    sections: [
+      { label: '로케이션', to: '/locations' },
+      { label: '라벨 출력', to: '/putaway/location-labels' },
+    ],
   },
 ];
 

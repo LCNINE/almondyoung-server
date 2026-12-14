@@ -199,6 +199,14 @@ it('예전 스테이션 작업에 기능키·메뉴·하위 탭으로 모두 닿
     })
   );
   await waitFor(() =>
+    expect(router.state.location.pathname).toBe('/locations')
+  );
+  fireEvent.click(
+    within(
+      await screen.findByRole('navigation', { name: '하위 탭' })
+    ).getByRole('link', { name: '라벨 출력' })
+  );
+  await waitFor(() =>
     expect(router.state.location.pathname).toBe('/putaway/location-labels')
   );
   fireEvent.click(screen.getByRole('link', { name: '내 정보' }));

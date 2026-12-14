@@ -27,11 +27,11 @@ export function stockStateLabel(state: string): string {
   return STOCK_STATE_LABELS[state] ?? '기타 상태';
 }
 
-function transitionLabel(type: string): string {
+export function transitionLabel(type: string): string {
   return TRANSITION_LABELS[type] ?? '기타';
 }
 
-const TIME_FORMAT = new Intl.DateTimeFormat('ko-KR', {
+export const TIME_FORMAT = new Intl.DateTimeFormat('ko-KR', {
   month: '2-digit',
   day: '2-digit',
   hour: '2-digit',
