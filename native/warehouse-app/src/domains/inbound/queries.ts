@@ -1,6 +1,10 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useApiClient } from '../../core/data/ApiClientProvider';
-import type { ExpectedArrivalsResult, PutawayPendingResult } from './types';
+import type {
+  ExpectedArrivalsResult,
+  PutawayPendingResult,
+  TodayPutaway,
+} from './types';
 
 /**
  * GET /inventory/expected-arrivals?warehouseId=…
@@ -96,4 +100,21 @@ export function usePutawayPending(
     ...query,
     data: last ? { ...last, total: items.length, items } : undefined,
   };
+}
+
+/** GET /inbound/putaway/today — 오늘(KST) 이 창고에서 한 적치, 최신 먼저 */
+export function useTodayPutaways(warehouseId: string | null) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: ['putaway-today', warehouseId],
+    enabled: warehouseId !== null,
+    queryFn: async () => {
+      const qs = new URLSearchParams({ warehouseId: warehouseId ?? '' });
+      const result = await api.request<{ items: TodayPutaway[] }>({
+        path: `/inbound/putaway/today?${qs.toString()}`,
+      });
+
+      return result.items;
+    },
+  });
 }

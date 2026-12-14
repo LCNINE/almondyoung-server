@@ -20,6 +20,9 @@ import {
 } from './CancelReceiptDialog';
 import { useReturnGoods } from './returnGoods';
 import { SaveToast, useSaveToast } from './SaveToast';
+import { isStationDevice } from '../../app/station';
+import { StationPutawayFlow } from '../../station/inbound/StationPutawayFlow';
+import { TodayPutaways } from '../../station/inbound/TodayPutaways';
 import { useWaitingOrders } from './waitingOrders';
 import { ReadyShipmentsSection } from './ReadyShipmentsSection';
 import { WaitingOrdersFailed, WaitingOrdersNote } from './WaitingOrdersNote';
@@ -114,6 +117,7 @@ export function PutawayQueueScreen({
   const scanId = useRef(0);
   const [notice, setNotice] = useState<string | null>(null);
   const toast = useSaveToast();
+  const station = isStationDevice();
   const [lastDest, setLastDest] = useState<LocationRef | null>(null);
   const [returnTarget, setReturnTarget] = useState<ReturnPutawayTarget | null>(
     null
@@ -232,12 +236,31 @@ export function PutawayQueueScreen({
       <div className="space-y-5">
         <ScreenHeader title="적치·이동" backTo="/" description={DESCRIPTION} />
         <div className="space-y-3 rounded-xl border border-[#e4e4e7] bg-white p-5">
-          <p className="text-[13px] text-[#71717a]">창고를 먼저 선택해 주세요.</p>
+          <p className="text-[13px] text-[#71717a]">
+            창고를 먼저 선택해 주세요.
+          </p>
           <WarehousePicker />
         </div>
       </div>
     );
   }
+
+  if (station && target && warehouseId)
+    return (
+      <StationPutawayFlow
+        target={target}
+        warehouseId={warehouseId}
+        onClose={() => {
+          clearScanFeedback();
+          setTarget(null);
+        }}
+        onFinished={(message) => {
+          clearScanFeedback();
+          setTarget(null);
+          toast.show({ kind: 'ok', detail: message });
+        }}
+      />
+    );
 
   return (
     <div className="space-y-5">
@@ -319,9 +342,7 @@ export function PutawayQueueScreen({
               {errorMessage(queue.error, 'putaway')}
             </p>
           ) : null}
-          {queue.isLoading ? (
-            <p className={EMPTY_NOTE}>불러오는 중…</p>
-          ) : null}
+          {queue.isLoading ? <p className={EMPTY_NOTE}>불러오는 중…</p> : null}
           {queue.isSuccess && !queue.isFetching && items.length === 0 ? (
             <p className={EMPTY_NOTE}>
               {returnItems.length > 0
@@ -351,7 +372,10 @@ export function PutawayQueueScreen({
                     }}
                   >
                     <span className="flex items-center gap-3">
-                      <SkuThumbnail fileIds={item.imageFileIds} className={THUMB} />
+                      <SkuThumbnail
+                        fileIds={item.imageFileIds}
+                        className={THUMB}
+                      />
                       <span className="min-w-0 flex-1">
                         <strong
                           id={`putaway-${item.lineId}`}
@@ -502,30 +526,35 @@ export function PutawayQueueScreen({
           </Link>
         </section>
 
-        <section aria-label="적치 완료" className={COLUMN}>
-          <h3 className={COLUMN_HEAD}>
-            적치 완료{' '}
-            <span className={COUNT_BADGE}>{completed.length}</span>
-          </h3>
-          <ul aria-label="적치 완료 상품">
-            {completed.map((entry) => (
-              <li key={entry.id} className={cn(CARD, 'p-[18px]')}>
-                <small className="block text-xs text-[#71717a]">
-                  {entry.kind === 'return' ? '반품 양품 적치' : '입고 적치'}
-                </small>
-                <strong className="mt-2.5 mb-[5px] block text-sm font-semibold text-[#27272a]">
-                  {entry.skuName} · {entry.qty}개
-                </strong>
-                <span className="mt-[15px] flex items-center justify-between text-xs text-[#71717a]">
-                  <span>
-                    도착 위치 {entry.locationCode} · {entry.time}
+        {station && warehouseId ? (
+          <div className={COLUMN}>
+            <TodayPutaways warehouseId={warehouseId} />
+          </div>
+        ) : (
+          <section aria-label="적치 완료" className={COLUMN}>
+            <h3 className={COLUMN_HEAD}>
+              적치 완료 <span className={COUNT_BADGE}>{completed.length}</span>
+            </h3>
+            <ul aria-label="적치 완료 상품">
+              {completed.map((entry) => (
+                <li key={entry.id} className={cn(CARD, 'p-[18px]')}>
+                  <small className="block text-xs text-[#71717a]">
+                    {entry.kind === 'return' ? '반품 양품 적치' : '입고 적치'}
+                  </small>
+                  <strong className="mt-2.5 mb-[5px] block text-sm font-semibold text-[#27272a]">
+                    {entry.skuName} · {entry.qty}개
+                  </strong>
+                  <span className="mt-[15px] flex items-center justify-between text-xs text-[#71717a]">
+                    <span>
+                      도착 위치 {entry.locationCode} · {entry.time}
+                    </span>
+                    <Check className="h-4 w-4 text-[#2563eb]" aria-hidden />
                   </span>
-                  <Check className="h-4 w-4 text-[#2563eb]" aria-hidden />
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
 
       {returnItems.length > 0 && returnGoods.data ? (
@@ -644,7 +673,8 @@ export function PutawayQueueScreen({
           onFinished={(outcome) => {
             clearScanFeedback();
             setCancelTarget(null);
-            if (outcome.ok) toast.show({ kind: 'cancelled', detail: outcome.detail });
+            if (outcome.ok)
+              toast.show({ kind: 'cancelled', detail: outcome.detail });
             else setNotice(outcome.notice);
             // 실패해도 다른 기기가 먼저 처리했을 수 있다
             void queue.refetch();

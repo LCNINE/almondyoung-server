@@ -57,7 +57,11 @@ export interface ReceivePurchaseOrderResult {
 export interface InspectPurchaseOrderInput {
   poId: string;
   warehouseId: string;
-  lines: Array<{ skuId: string; countedQty: number; reason?: InspectionReason }>;
+  lines: Array<{
+    skuId: string;
+    countedQty: number;
+    reason?: InspectionReason;
+  }>;
   idempotencyKey: string;
 }
 
@@ -70,7 +74,11 @@ export interface InspectPurchaseOrderResult {
     skuId: string;
     receivedQty: number;
     extraQty: number;
-    discrepancy: { kind: 'short' | 'over'; reason: InspectionReason; quantity: number } | null;
+    discrepancy: {
+      kind: 'short' | 'over';
+      reason: InspectionReason;
+      quantity: number;
+    } | null;
   }>;
 }
 
@@ -111,6 +119,31 @@ export interface PutawayInput {
   quantity: number;
   /** 평소 선반이 비어 있으면 이 목적지로 정한다(서버가 비어 있을 때만 채운다). */
   rememberAsUsual?: boolean;
+  /** 선반을 어떻게 골랐는지 — 찍음·입력·목록에서 고름. 옛 서버는 무시한다. */
+  shelfInput?: ShelfInput;
+  idempotencyKey: string;
+}
+
+export type ShelfInput = 'scan' | 'typed' | 'picked';
+
+/** GET /inbound/putaway/today 의 한 줄 */
+export interface TodayPutaway {
+  workLogId: string;
+  at: string;
+  lineId: string;
+  skuId: string;
+  skuName: string;
+  skuCode: string;
+  quantity: number;
+  toLocationId: string;
+  toLocationCode: string;
+  shelfInput: ShelfInput | null;
+  canceled: boolean;
+  canCancel: boolean;
+}
+
+export interface CancelPutawayInput {
+  workLogId: string;
   idempotencyKey: string;
 }
 

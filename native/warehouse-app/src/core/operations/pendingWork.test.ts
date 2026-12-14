@@ -74,6 +74,7 @@ describe('describePendingWork', () => {
     const screenOf = (path: string, body: Record<string, unknown> = {}) =>
       describePendingWork([op(path, body)])?.screen;
     expect(screenOf('/inbound/putaway', { quantity: 1 })).toBe('/putaway');
+    expect(screenOf('/inbound/putaway/cancel')).toBe('/putaway');
     expect(screenOf('/movement/move')).toBe('/movement');
     expect(screenOf('/inbound/cancel')).toBe('/inbound/history');
     expect(
