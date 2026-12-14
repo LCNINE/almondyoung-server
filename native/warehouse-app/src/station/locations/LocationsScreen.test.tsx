@@ -75,6 +75,15 @@ function setup(shelves: () => unknown = () => SHELVES) {
               transitionType: 'MOVE',
               skuName: '젤 패드',
               quantity: -2,
+              reversal: false,
+            },
+            {
+              eventId: 'e-3',
+              occurredAt: '2026-12-14T02:00:00.000Z',
+              transitionType: 'ADJUST_DOWN',
+              skuName: '젤 패드',
+              quantity: -1,
+              reversal: true,
             },
             {
               eventId: 'e-1',
@@ -82,6 +91,7 @@ function setup(shelves: () => unknown = () => SHELVES) {
               transitionType: 'RECEIVE',
               skuName: '젤 패드',
               quantity: 12,
+              reversal: false,
             },
           ],
         };
@@ -134,8 +144,10 @@ it('열기를 누르면 그 선반의 상품·판매 불가 재고와 최근 변
   const lines = within(changes).getAllByRole('listitem');
   expect(lines[0]).toHaveTextContent('이동');
   expect(lines[0]).toHaveTextContent('-2');
-  expect(lines[1]).toHaveTextContent('입고');
-  expect(lines[1]).toHaveTextContent('+12');
+  expect(lines[1]).toHaveTextContent('재고 조정 감소 (되돌림)');
+  expect(lines[1]).toHaveTextContent('-1');
+  expect(lines[2]).toHaveTextContent('입고');
+  expect(lines[2]).toHaveTextContent('+12');
   await user.click(within(shelf).getByRole('button', { name: '‹ 목록으로' }));
   expect(screen.getByRole('region', { name: '선반 목록' })).toBeInTheDocument();
 });

@@ -643,6 +643,7 @@ export class StockProjectionReader {
           toLocationId: stockEvents.toLocationId,
           quantity: stockEvents.quantity,
           reason: stockEvents.reason,
+          reversalOfEventId: stockEvents.reversalOfEventId,
         })
         .from(stockEvents)
         .innerJoin(skus, eq(skus.id, stockEvents.skuId))
@@ -651,7 +652,6 @@ export class StockProjectionReader {
             or(eq(stockEvents.fromLocationId, locationId), eq(stockEvents.toLocationId, locationId)),
             eq(stockEvents.eventStatus, 'POSTED'),
             isNull(stockEvents.voidedByEventId),
-            isNull(stockEvents.reversalOfEventId),
           ),
         )
         .orderBy(desc(stockEvents.occurredAt), desc(stockEvents.recordedAt))
@@ -659,11 +659,15 @@ export class StockProjectionReader {
 
       return {
         locationId,
-        items: rows.map(({ fromLocationId, toLocationId, quantity, ...row }) => {
+        items: rows.map(({ fromLocationId, toLocationId, quantity, reversalOfEventId, ...row }) => {
           const into = toLocationId === locationId;
           const outOf = fromLocationId === locationId;
 
-          return { ...row, quantity: into === outOf ? 0 : into ? quantity : -quantity };
+          return {
+            ...row,
+            quantity: into === outOf ? 0 : into ? quantity : -quantity,
+            reversal: reversalOfEventId !== null,
+          };
         }),
       };
     }, tx);

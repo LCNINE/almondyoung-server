@@ -26,6 +26,7 @@ interface ShelfChange {
   transitionType: string;
   skuName: string;
   quantity: number;
+  reversal: boolean;
 }
 
 function useShelfHistory(locationId: string) {
@@ -249,6 +250,9 @@ function ShelfDetail({ shelf, onBack }: { shelf: Shelf; onBack(): void }) {
           />
         </div>
       )}
+      {history.isLoading && (
+        <p className="px-5 py-4 text-sm text-[#71717a]">불러오는 중…</p>
+      )}
       {history.data && history.data.items.length === 0 && (
         <p className="px-5 py-4 text-sm text-[#71717a]">변동 기록이 없어요.</p>
       )}
@@ -263,6 +267,7 @@ function ShelfDetail({ shelf, onBack }: { shelf: Shelf; onBack(): void }) {
             </span>
             <span className="w-[92px] shrink-0">
               {transitionLabel(e.transitionType)}
+              {e.reversal ? ' (되돌림)' : ''}
             </span>
             <span className="min-w-0 flex-1 truncate">{e.skuName}</span>
             <span

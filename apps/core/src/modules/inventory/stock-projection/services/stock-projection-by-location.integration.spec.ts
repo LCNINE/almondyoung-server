@@ -436,11 +436,11 @@ describeIfDb('getWarehouseShelves (DB integration, rollback-only)', () => {
 });
 
 describeIfDb('getLocationHistory (DB integration, rollback-only)', () => {
-  it('그 선반에 들어오고 나간 확정 변동을 최근 것부터, 들어옴은 +·나감은 - 로 상품과 함께 주고 취소된 변동과 그 취소분은 뺀다', async () => {
+  it('그 선반에 들어오고 나간 확정 변동을 최근 것부터, 들어옴은 +·나감은 - 로 주고 되돌린 변동은 표시와 함께 남긴다', async () => {
     await inRollbackTx(async (tx) => {
       const { warehouse, sku, locA, locB } = await seedEntities(tx);
       const at = (m: number) => new Date(Date.UTC(2026, 11, 14, 0, m));
-      const [voided] = await tx
+      const [putaway] = await tx
         .insert(wmsTables.stockEvents)
         .values({
           skuId: sku.id,
@@ -448,20 +448,11 @@ describeIfDb('getLocationHistory (DB integration, rollback-only)', () => {
           toLocationId: locA.id,
           toState: 'ON_HAND',
           transitionType: 'RECEIVE',
-          quantity: 99,
-          occurredAt: at(4),
+          quantity: 5,
+          occurredAt: at(1),
         })
         .returning();
       await tx.insert(wmsTables.stockEvents).values([
-        {
-          skuId: sku.id,
-          toWarehouseId: warehouse.id,
-          toLocationId: locA.id,
-          toState: 'ON_HAND',
-          transitionType: 'RECEIVE',
-          quantity: 5,
-          occurredAt: at(1),
-        },
         {
           skuId: sku.id,
           fromWarehouseId: warehouse.id,
@@ -489,24 +480,31 @@ describeIfDb('getLocationHistory (DB integration, rollback-only)', () => {
           fromLocationId: locA.id,
           fromState: 'ON_HAND',
           transitionType: 'ADJUST_DOWN',
-          quantity: 99,
+          quantity: 5,
+          occurredAt: at(4),
+          reversalOfEventId: putaway.id,
+        },
+        {
+          skuId: sku.id,
+          toWarehouseId: warehouse.id,
+          toLocationId: locA.id,
+          toState: 'ON_HAND',
+          transitionType: 'RECEIVE',
+          quantity: 9,
           occurredAt: at(5),
-          reversalOfEventId: voided.id,
+          eventStatus: 'VOIDED',
         },
       ]);
-      await tx
-        .update(wmsTables.stockEvents)
-        .set({ voidedByEventId: voided.id })
-        .where(dsql`${wmsTables.stockEvents.id} = ${voided.id}`);
 
       const result = await reader.getLocationHistory(locA.id, 20, tx);
 
       expect(result.locationId).toBe(locA.id);
-      expect(result.items.map((i) => [i.transitionType, i.quantity, i.skuName])).toEqual([
-        ['MOVE', -2, 'it-sku'],
-        ['RECEIVE', 5, 'it-sku'],
+      expect(result.items.map((i) => [i.transitionType, i.quantity, i.reversal, i.skuName])).toEqual([
+        ['ADJUST_DOWN', -5, true, 'it-sku'],
+        ['MOVE', -2, false, 'it-sku'],
+        ['RECEIVE', 5, false, 'it-sku'],
       ]);
-      expect(result.items[1].occurredAt.toISOString()).toBe(at(1).toISOString());
+      expect(result.items[2].occurredAt.toISOString()).toBe(at(1).toISOString());
     });
   });
 

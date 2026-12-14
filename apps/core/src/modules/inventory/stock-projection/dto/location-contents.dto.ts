@@ -133,6 +133,9 @@ export class LocationHistoryItemDto {
 
   @ApiProperty({ type: String, nullable: true })
   reason: string | null;
+
+  @ApiProperty({ description: '앞선 변동을 되돌린 변동(취소·회수)' })
+  reversal: boolean;
 }
 
 export class LocationHistoryDto {
