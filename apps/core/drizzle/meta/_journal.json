@@ -1373,6 +1373,13 @@
       "when": 1796872264682,
       "tag": "20261210031104_add-product-addons",
       "breakpoints": true
+    },
+    {
+      "idx": 196,
+      "version": "7",
+      "when": 1797220466609,
+      "tag": "20261214035426_add-purchase-order-inspections",
+      "breakpoints": true
     }
   ]
 }

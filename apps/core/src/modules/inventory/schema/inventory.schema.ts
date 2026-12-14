@@ -181,6 +181,15 @@ export const inboundReceiptStatusEnum = pgEnum('inbound_receipt_status', ['poste
  * drizzle 마이그레이터는 대기 마이그레이션 전부를 한 트랜잭션으로 돌고 `ADD VALUE` 로 넣은 값은 그 트랜잭션 안에서
  * 쓸 수 없으므로(스펙 §5.1 D9), 값을 더하는 마이그와 같은 배치의 마이그는 새 값을 SQL 로 쓰지 않는다.
  */
+export const purchaseOrderDiscrepancyKindEnum = pgEnum('purchase_order_discrepancy_kind', ['short', 'over']);
+export const purchaseOrderDiscrepancyReasonEnum = pgEnum('purchase_order_discrepancy_reason', [
+  'not_arrived',
+  'later',
+  'damaged',
+  'extra',
+  'wrong_item',
+]);
+
 export const inboundReceiptSourceEnum = pgEnum('inbound_receipt_source', [
   'direct',
   'purchase_order',
@@ -3278,6 +3287,52 @@ export const purchaseOrderReceiptLines = pgTable(
   }),
 );
 
+export const purchaseOrderInspections = pgTable(
+  'purchase_order_inspections',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    poId: uuid('po_id')
+      .notNull()
+      .references(() => purchaseOrders.id, { onDelete: 'restrict' }),
+    warehouseId: uuid('warehouse_id')
+      .notNull()
+      .references(() => warehouses.id, { onDelete: 'restrict' }),
+    inspectedBy: uuid('inspected_by'),
+    inspectedAt: timestamp('inspected_at', { withTimezone: true }).notNull().defaultNow(),
+    receiptId: uuid('receipt_id').references(() => inboundReceipts.id, { onDelete: 'set null' }),
+    extraReceiptId: uuid('extra_receipt_id').references(() => inboundReceipts.id, { onDelete: 'set null' }),
+    supplierNotifiedAt: timestamp('supplier_notified_at', { withTimezone: true }),
+    supplierNotifiedBy: uuid('supplier_notified_by'),
+  },
+  (t) => ({
+    ixPo: index('ix_po_inspections_po').on(t.poId, t.inspectedAt),
+  }),
+);
+
+export const purchaseOrderInspectionDiscrepancies = pgTable(
+  'purchase_order_inspection_discrepancies',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    inspectionId: uuid('inspection_id')
+      .notNull()
+      .references(() => purchaseOrderInspections.id, { onDelete: 'cascade' }),
+    skuId: uuid('sku_id')
+      .notNull()
+      .references(() => skus.id, { onDelete: 'restrict' }),
+    kind: purchaseOrderDiscrepancyKindEnum('kind').notNull(),
+    reason: purchaseOrderDiscrepancyReasonEnum('reason').notNull(),
+    quantity: integer('quantity').notNull(),
+  },
+  (t) => ({
+    uqSku: unique('uq_po_inspection_discrepancies_sku').on(t.inspectionId, t.skuId),
+    ckQty: check('ck_po_inspection_discrepancies_qty', sql`${t.quantity} > 0`),
+    ckReason: check(
+      'ck_po_inspection_discrepancies_reason',
+      sql`(${t.kind} = 'short' AND ${t.reason} IN ('not_arrived', 'later', 'damaged')) OR (${t.kind} = 'over' AND ${t.reason} IN ('extra', 'wrong_item'))`,
+    ),
+  }),
+);
+
 /*───────────────────────────
  * PURCHASE ORDER CART
  *──────────────────────────*/
@@ -5045,6 +5100,8 @@ export const wmsTables = {
   purchaseOrders,
   purchaseOrderLines,
   purchaseOrderReceiptLines,
+  purchaseOrderInspections,
+  purchaseOrderInspectionDiscrepancies,
   purchaseOrderCart,
   inboundReceipts,
   inboundReceiptLines,
@@ -6247,6 +6304,8 @@ export type NewPurchaseOrderLine = InferInsertModel<typeof purchaseOrderLines>;
 
 export type PurchaseOrderReceiptLine = InferSelectModel<typeof purchaseOrderReceiptLines>;
 export type NewPurchaseOrderReceiptLine = InferInsertModel<typeof purchaseOrderReceiptLines>;
+export type PurchaseOrderInspection = InferSelectModel<typeof purchaseOrderInspections>;
+export type PurchaseOrderInspectionDiscrepancy = InferSelectModel<typeof purchaseOrderInspectionDiscrepancies>;
 
 export type PurchaseOrderCart = InferSelectModel<typeof purchaseOrderCart>;
 export type NewPurchaseOrderCart = InferInsertModel<typeof purchaseOrderCart>;
