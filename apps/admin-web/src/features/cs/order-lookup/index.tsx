@@ -71,7 +71,7 @@ import { LinkedCsCasePanel } from './linked-cs-case-panel';
 import { OrderBoxWaybills } from './order-box-waybills';
 import { OrderWorkRecords } from './order-work-records';
 import { ReadOnlyContactLog } from './read-only-contact-log';
-import { CancelPreview } from './cancel-preview';
+import { CancelActionGate } from './cancel-action-gate';
 import { useCsSearchState } from './search-state';
 
 function formatWon(v?: number | null): string {
@@ -1470,18 +1470,14 @@ export default function CsOrderLookup({
         </section>
 
         {management && (
-          <Can anyOf={['order.order.edit']}>
-            <div className="xl:col-start-1">
-              <CancelPreview
-                key={`${order.id}:${target.kind === 'line' ? target.lineId : ''}`}
-                orderId={order.id}
-                lines={lines}
-                targetLineId={
-                  target.kind === 'line' ? target.lineId : undefined
-                }
-              />
-            </div>
-          </Can>
+          <div className="xl:col-start-1">
+            <CancelActionGate
+              key={`${order.id}:${target.kind === 'line' ? target.lineId : ''}`}
+              orderId={order.id}
+              lines={lines}
+              targetLineId={target.kind === 'line' ? target.lineId : undefined}
+            />
+          </div>
         )}
 
         {/* 고객/배송 정보 */}

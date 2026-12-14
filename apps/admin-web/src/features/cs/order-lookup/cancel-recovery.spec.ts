@@ -44,7 +44,7 @@ it('같은 주문의 검증된 키만 결과 조회 대상으로 복구한다', 
   );
 });
 
-it('탭에 보관한 취소 본문만 검증해 같은 작업 재전송에 복구한다', () => {
+it('기존 취소 저장 형식을 검증해 같은 키 outcome 조회에 복구한다', () => {
   const stored = { version: 2, orderId: ORDER_ID, key: KEY, body: BODY };
 
   expect(parsePendingCancel(JSON.stringify(stored), ORDER_ID)).toEqual(stored);

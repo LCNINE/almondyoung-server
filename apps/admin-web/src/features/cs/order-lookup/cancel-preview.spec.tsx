@@ -1,7 +1,14 @@
 /** @jest-environment jsdom */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { client } from '@/lib/api/client';
+import { CustomError } from '@/lib/api/customError';
 import { CancelPreview } from './cancel-preview';
 
 jest.mock('@/lib/api/client', () => ({ client: { post: jest.fn() } }));
@@ -122,7 +129,7 @@ it('적용 응답 유실 뒤 같은 키로 unknown과 applied를 조회하며 �
   fireEvent.click(screen.getByRole('button', { name: '같은 작업 결과 확인' }));
   await screen.findByText(/결과 모름: 미실행의 증거가 아닙니다/);
   fireEvent.click(screen.getByRole('button', { name: '같은 작업 결과 확인' }));
-  await screen.findByText(/같은 작업 키의 주문 취소 편집 기록을 확인했습니다/);
+  await screen.findByText(/같은 작업 키의 상품 취소 편집 기록을 확인했습니다/);
 
   expect(
     window.sessionStorage.getItem(`cs-cancel-outcome:${orderId}`)
@@ -144,8 +151,8 @@ it('적용 응답 유실 뒤 같은 키로 unknown과 applied를 조회하며 �
   ]);
 });
 
-it('unknown이면 탭에 보관한 같은 본문과 키로만 다시 보내고 새 결과를 기록한다', async () => {
-  let applyCalls = 0;
+it('unknown이면 같은 키의 결과만 다시 조회하고 새 적용을 잠근다', async () => {
+  let outcomeReads = 0;
 
   post.mockImplementation((url: string) => {
     if (url.endsWith('/preview')) {
@@ -160,22 +167,18 @@ it('unknown이면 탭에 보관한 같은 본문과 키로만 다시 보내고 �
       });
     }
     if (url.endsWith('/outcome')) {
+      outcomeReads += 1;
       return Promise.resolve({ data: { state: 'unknown', amendmentId: null } });
     }
 
-    applyCalls += 1;
-    return applyCalls === 1
-      ? Promise.reject(new Error('response lost'))
-      : Promise.resolve({
-          data: { kind: 'cancel', amendmentId: key, status: 'settling' },
-        });
+    return Promise.reject(new Error('response lost'));
   });
 
   renderPreview();
   fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
   await screen.findByText('Core 미리보기: 현재 조건에서 가능');
   fireEvent.change(screen.getByLabelText('작업 사유'), {
-    target: { value: '  취소 확인  ' },
+    target: { value: '취소 확인' },
   });
   fireEvent.click(screen.getByRole('button', { name: '선택 상품 취소 적용' }));
   await screen.findByText(/적용 결과를 받지 못했습니다/);
@@ -185,49 +188,40 @@ it('unknown이면 탭에 보관한 같은 본문과 키로만 다시 보내고 �
   );
   expect(stored.version).toBe(2);
   expect(stored.key).toBe(key);
-  expect(stored.body).toEqual({
-    salesOrderId: orderId,
-    edit: {
-      kind: 'cancel',
-      cancelReason: 'CUSTOMER_REQUEST',
-      lines: [{ salesOrderLineId: lineId, quantity: 1 }],
-    },
-    previewToken: 'server-token',
-    reason: '취소 확인',
-    reasonCode: 'CUSTOMER_REQUEST',
-  });
+  expect(stored.body.edit.kind).toBe('cancel');
   expect(JSON.stringify(stored)).not.toContain('상품 A');
-  expect(
-    screen.queryByRole('button', { name: '같은 작업 다시 보내기' })
-  ).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: '같은 작업 결과 확인' }));
   await screen.findByText(/결과 모름: 미실행의 증거가 아닙니다/);
-  fireEvent.click(
-    screen.getByRole('button', { name: '같은 작업 다시 보내기' })
-  );
-  await screen.findByText(/주문 취소 편집이 기록됐습니다\(settling\)/);
+  fireEvent.click(screen.getByRole('button', { name: '같은 작업 결과 확인' }));
+  await waitFor(() => expect(outcomeReads).toBe(2));
 
+  expect(
+    screen.queryByRole('button', { name: '같은 작업 다시 보내기' })
+  ).toBeNull();
+  expect(
+    screen
+      .getByRole('button', { name: '영향 미리보기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
   expect(
     post.mock.calls.filter(([url]) => url.endsWith('/order-edits'))
-  ).toEqual([
-    [
-      expect.any(String),
-      stored.body,
-      { headers: { 'Idempotency-Key': key }, timeout: 10_000 },
-    ],
-    [
-      expect.any(String),
-      stored.body,
-      { headers: { 'Idempotency-Key': key }, timeout: 10_000 },
-    ],
-  ]);
+  ).toHaveLength(1);
   expect(
     window.sessionStorage.getItem(`cs-cancel-outcome:${orderId}`)
-  ).toBeNull();
+  ).toContain(key);
+
+  fireEvent.click(
+    screen.getByRole('button', { name: '담당자에게 넘길 내용 표시' })
+  );
+  const handoff = screen.getByRole('note').textContent ?? '';
+  expect(handoff).toContain(orderId);
+  expect(handoff).toContain('상품 취소(cancel)');
+  expect(handoff).toContain('확인 시각');
+  expect(handoff).not.toContain(key);
 });
 
-it('탭 복구 뒤 unknown이면 같은 본문을 다시 보내고 pending 상태에서는 기다린다', async () => {
+it('탭 복구 뒤 pending과 unknown을 조회해도 apply를 다시 보내지 않는다', async () => {
   const body = {
     salesOrderId: orderId,
     edit: {
@@ -254,36 +248,20 @@ it('탭 복구 뒤 unknown이면 같은 본문을 다시 보내고 pending 상�
         },
       });
     }
-    return Promise.reject(new Error('response lost again'));
+    return Promise.reject(new Error('unexpected apply'));
   });
 
   renderPreview();
   fireEvent.click(
     await screen.findByRole('button', { name: '같은 작업 결과 확인' })
   );
-  await screen.findByText(/작업 처리 중입니다/);
-  expect(
-    screen.queryByRole('button', { name: '같은 작업 다시 보내기' })
-  ).toBeNull();
+  await screen.findByText(/정산·후속 처리 중입니다/);
   fireEvent.click(screen.getByRole('button', { name: '같은 작업 결과 확인' }));
   await screen.findByText(/결과 모름: 미실행의 증거가 아닙니다/);
-  fireEvent.click(
-    screen.getByRole('button', { name: '같은 작업 다시 보내기' })
-  );
-  await screen.findByText(/적용 결과를 받지 못했습니다/);
 
   expect(
     post.mock.calls.filter(([url]) => url.endsWith('/order-edits'))
-  ).toEqual([
-    [
-      expect.any(String),
-      body,
-      { headers: { 'Idempotency-Key': key }, timeout: 10_000 },
-    ],
-  ]);
-  expect(
-    screen.queryByRole('button', { name: '같은 작업 다시 보내기' })
-  ).toBeNull();
+  ).toHaveLength(0);
   expect(
     window.sessionStorage.getItem(`cs-cancel-outcome:${orderId}`)
   ).toContain(key);
@@ -343,7 +321,7 @@ it('본문이 없는 구형 저장 키와 다른 담당자의 거절에서는 �
   ).toHaveLength(0);
 });
 
-it('명시적인 미리보기 만료 거절은 저장된 키를 닫고 새 미리보기를 요구한다', async () => {
+async function applyWithError(error: Error) {
   post.mockImplementation((url: string) =>
     url.endsWith('/preview')
       ? Promise.resolve({
@@ -355,9 +333,7 @@ it('명시적인 미리보기 만료 거절은 저장된 키를 닫고 새 미�
             token: 'server-token',
           },
         })
-      : Promise.reject({
-          response: { status: 409, data: { code: 'ORDER_EDIT_PREVIEW_STALE' } },
-        })
+      : Promise.reject(error)
   );
 
   renderPreview();
@@ -366,7 +342,21 @@ it('명시적인 미리보기 만료 거절은 저장된 키를 닫고 새 미�
   fireEvent.change(screen.getByLabelText('작업 사유'), {
     target: { value: '상태 재확인 필요' },
   });
-  fireEvent.click(screen.getByRole('button', { name: '선택 상품 취소 적용' }));
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole('button', { name: '선택 상품 취소 적용' })
+    );
+  });
+}
+
+it('CustomError stale 409는 저장 키를 닫고 새 미리보기를 요구한다', async () => {
+  await applyWithError(
+    new CustomError({
+      message: '미리보기 뒤 주문이 바뀌었습니다',
+      statusCode: 409,
+      response: { code: 'ORDER_EDIT_PREVIEW_STALE' },
+    })
+  );
 
   await screen.findByText(/미리보기 뒤 주문 상태가 바뀌었습니다/);
   expect(
@@ -375,6 +365,94 @@ it('명시적인 미리보기 만료 거절은 저장된 키를 닫고 새 미�
   expect(
     screen.queryByRole('button', { name: '같은 작업 결과 확인' })
   ).toBeNull();
+});
+
+it.each([
+  ['닫힌 주문', 409, 'ORDER_EDIT_ORDER_CLOSED'],
+  ['권한 거절', 403, 'FORBIDDEN'],
+] as const)(
+  'CustomError %s는 확정 거절로 보이고 새 미리보기를 연다',
+  async (_, statusCode, code) => {
+    await applyWithError(
+      new CustomError({
+        message: `${code} 요청이 거절됐습니다`,
+        statusCode,
+        response: { code },
+      })
+    );
+
+    await screen.findByText(`${code} 요청이 거절됐습니다`);
+    expect(
+      window.sessionStorage.getItem(`cs-cancel-outcome:${orderId}`)
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: '같은 작업 결과 확인' })
+    ).toBeNull();
+    expect(
+      screen
+        .getByRole('button', { name: '영향 미리보기' })
+        .hasAttribute('disabled')
+    ).toBe(false);
+  }
+);
+
+it.each([
+  [
+    '서버 오류',
+    new CustomError({
+      message: '서버 오류',
+      statusCode: 500,
+      response: { code: 'ERROR' },
+    }),
+  ],
+  ['응답 없음', new Error('Network Error')],
+  [
+    '다른 편집 진행 중',
+    new CustomError({
+      message: '진행 중',
+      statusCode: 409,
+      response: { code: 'ORDER_EDIT_IN_PROGRESS' },
+    }),
+  ],
+  [
+    '키와 본문 불일치',
+    new CustomError({
+      message: '작업 키를 확인해 주세요',
+      statusCode: 409,
+      response: { code: 'FULFILLMENT_IDEMPOTENCY_MISMATCH' },
+    }),
+  ],
+] as const)('%s은 같은 키의 결과가 확인될 때까지 잠근다', async (_, error) => {
+  await applyWithError(error);
+
+  await screen.findByText(/적용 결과를 받지 못했습니다/);
+  expect(
+    window.sessionStorage.getItem(`cs-cancel-outcome:${orderId}`)
+  ).toContain(key);
+  expect(
+    screen.getByRole('button', { name: '같은 작업 결과 확인' })
+  ).toBeTruthy();
+  expect(
+    screen
+      .getByRole('button', { name: '영향 미리보기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+});
+
+it('401은 작업 키를 유지하고 재인증 뒤 결과 확인을 기다린다', async () => {
+  await applyWithError(
+    new CustomError({ message: '다시 로그인해주세요', statusCode: 401 })
+  );
+
+  await screen.findByText('다시 로그인해주세요');
+  expect(
+    window.sessionStorage.getItem(`cs-cancel-outcome:${orderId}`)
+  ).toContain(key);
+  expect(
+    screen
+      .getByRole('button', { name: '영향 미리보기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
 });
 
 it('새로 연 같은 탭에서 저장된 키의 결과만 조회하고 적용은 다시 보내지 않는다', async () => {
@@ -389,7 +467,7 @@ it('새로 연 같은 탭에서 저장된 키의 결과만 조회하고 적용�
     await screen.findByRole('button', { name: '같은 작업 결과 확인' })
   );
 
-  await screen.findByText(/작업 처리 중입니다/);
+  await screen.findByText(/정산·후속 처리 중입니다/);
   expect(post).toHaveBeenCalledTimes(1);
   expect(post).toHaveBeenCalledWith(
     expect.stringMatching(/\/order-edits\/outcome$/),
@@ -428,10 +506,14 @@ it('apply의 settling은 주문 편집 기록으로만 보여 주고 환불 완�
   });
   fireEvent.click(screen.getByRole('button', { name: '선택 상품 취소 적용' }));
 
-  await screen.findByText(/주문 취소 편집이 기록됐습니다\(settling\)/);
+  await screen.findByText(
+    /상품 취소 편집이 기록됐습니다. 정산·후속 처리 중입니다./
+  );
   expect(
-    screen.getByText(/실제 환불·정산 완료는 주문 상태에서 따로 확인하세요/)
-  ).toBeTruthy();
+    screen.getByText(/상품 취소 편집이 기록됐습니다. 정산·후속 처리 중입니다./)
+      .textContent
+  ).toContain('환불·정산 완료는 주문 상태에서 별도로 확인하세요.');
+  expect(screen.queryByText(/\(settling\)/)).toBeNull();
   expect(screen.queryByText('환불이 완료되었습니다.')).toBeNull();
 });
 
