@@ -339,3 +339,54 @@ describeIfDb('getReturnZoneGoods (DB integration, rollback-only)', () => {
     });
   });
 });
+
+describeIfDb('getWarehouseShelves (DB integration, rollback-only)', () => {
+  it('창고의 시스템 아닌 선반마다 판매 가능 재고의 종류 수·합계·첫 상품 이름을 코드 순으로 주고, 빈 선반도 0 으로 준다', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku, locA, locB } = await seedEntities(tx);
+      const [other] = await tx
+        .insert(wmsTables.skus)
+        .values({ name: 'aa-other', code: `IT-${randomUUID()}`, holderId: sku.holderId })
+        .returning();
+      const [system] = await tx
+        .insert(wmsTables.locations)
+        .values({
+          warehouseId: warehouse.id,
+          code: `IT-SYS-${randomUUID().slice(0, 8)}`,
+          locationType: 'zone',
+          isSystem: true,
+          systemRole: 'inbound_default',
+        })
+        .returning();
+      await tx.insert(wmsTables.stockLedgers).values([
+        { skuId: sku.id, warehouseId: warehouse.id, locationId: locA.id, stockState: 'ON_HAND', qty: 5 },
+        { skuId: other.id, warehouseId: warehouse.id, locationId: locA.id, stockState: 'ON_HAND', qty: 2 },
+        { skuId: sku.id, warehouseId: warehouse.id, locationId: locA.id, stockState: 'DEFECTIVE', qty: 7 },
+        { skuId: sku.id, warehouseId: warehouse.id, locationId: locB.id, stockState: 'ON_HAND', qty: 0 },
+        { skuId: sku.id, warehouseId: warehouse.id, locationId: system.id, stockState: 'ON_HAND', qty: 9 },
+      ]);
+
+      const result = await reader.getWarehouseShelves(warehouse.id, tx);
+
+      expect(result.warehouseId).toBe(warehouse.id);
+      expect(result.items).toEqual([
+        {
+          locationId: locA.id,
+          locationCode: locA.code,
+          locationName: '입고기본존',
+          skuCount: 2,
+          quantity: 7,
+          firstSkuName: 'aa-other',
+        },
+        {
+          locationId: locB.id,
+          locationCode: locB.code,
+          locationName: null,
+          skuCount: 0,
+          quantity: 0,
+          firstSkuName: null,
+        },
+      ]);
+    });
+  });
+});

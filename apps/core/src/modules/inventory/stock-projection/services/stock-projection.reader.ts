@@ -1,5 +1,22 @@
 import { Injectable } from '@nestjs/common';
-import { and, count, desc, eq, gt, ilike, inArray, isNotNull, isNull, lt, lte, ne, or, SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  count,
+  countDistinct,
+  desc,
+  eq,
+  gt,
+  ilike,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  SQL,
+  sql,
+} from 'drizzle-orm';
 import { NotFoundError } from '@app/shared';
 import { InjectTypedDb, DbService } from '@app/db';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
@@ -9,7 +26,7 @@ import { GetStockSummaryListQueryDto, StockSummaryListItemDto } from '../dto/sto
 import { CurrentStockDto } from '../dto/current-stock.dto';
 import { SkuStockSummaryDto } from '../dto/sku-stock-summary.dto';
 import { PaginatedResponseDto } from '../../shared/dto';
-import { LocationContentsDto, ReturnZoneGoodsDto } from '../dto/location-contents.dto';
+import { LocationContentsDto, ReturnZoneGoodsDto, WarehouseShelvesDto } from '../dto/location-contents.dto';
 import { readLocationStockAvailability } from '../../shared/availability/location-stock-availability';
 import { physicalQuantity } from './physical-quantity';
 import { GetStockSummaryByGroupQueryDto, StockSummaryByGroupResponseDto } from '../dto/stock-summary-by-group.dto';
@@ -569,6 +586,36 @@ export class StockProjectionReader {
           canRememberUsual: usual.get(item.skuId)?.canRememberUsual ?? false,
         })),
       };
+    }, tx);
+  }
+
+  async getWarehouseShelves(warehouseId: string, tx?: DbTx): Promise<WarehouseShelvesDto> {
+    return this.dbService.run(async (trx) => {
+      const { locations, stockLedgers, skus } = wmsTables;
+      const rows = await trx
+        .select({
+          locationId: locations.id,
+          locationCode: locations.code,
+          locationName: locations.displayName,
+          skuCount: countDistinct(stockLedgers.skuId),
+          quantity: sql<number>`coalesce(sum(${stockLedgers.qty}), 0)::int`,
+          firstSkuName: sql<string | null>`min(${skus.name})`,
+        })
+        .from(locations)
+        .leftJoin(
+          stockLedgers,
+          and(
+            eq(stockLedgers.locationId, locations.id),
+            eq(stockLedgers.stockState, 'ON_HAND'),
+            gt(stockLedgers.qty, 0),
+          ),
+        )
+        .leftJoin(skus, eq(skus.id, stockLedgers.skuId))
+        .where(and(eq(locations.warehouseId, warehouseId), eq(locations.isSystem, false), eq(locations.isActive, true)))
+        .groupBy(locations.id, locations.code, locations.displayName)
+        .orderBy(locations.code);
+
+      return { warehouseId, items: rows };
     }, tx);
   }
 

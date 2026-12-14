@@ -77,3 +77,31 @@ export class ReturnZoneGoodsDto {
   @ApiProperty({ type: [ReturnZoneGoodsItemDto] })
   items: ReturnZoneGoodsItemDto[];
 }
+
+export class WarehouseShelfItemDto {
+  @ApiProperty()
+  locationId: string;
+
+  @ApiProperty()
+  locationCode: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  locationName: string | null;
+
+  @ApiProperty({ description: '판매 가능(ON_HAND) 재고가 있는 상품 종류 수' })
+  skuCount: number;
+
+  @ApiProperty({ description: '판매 가능(ON_HAND) 재고 합계' })
+  quantity: number;
+
+  @ApiProperty({ type: String, nullable: true, description: '이름 순으로 첫 상품' })
+  firstSkuName: string | null;
+}
+
+export class WarehouseShelvesDto {
+  @ApiProperty()
+  warehouseId: string;
+
+  @ApiProperty({ type: [WarehouseShelfItemDto] })
+  items: WarehouseShelfItemDto[];
+}

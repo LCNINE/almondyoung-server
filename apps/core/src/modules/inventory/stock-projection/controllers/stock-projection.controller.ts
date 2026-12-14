@@ -18,7 +18,7 @@ import { CurrentStockDto } from '../dto/current-stock.dto';
 import { GetStockQueryDto } from '../dto/get-stock-query.dto';
 import { GetStockSummaryListQueryDto, StockSummaryListItemDto } from '../dto/stock-summary-list.dto';
 import { SkuStockSummaryDto } from '../dto/sku-stock-summary.dto';
-import { LocationContentsDto, ReturnZoneGoodsDto } from '../dto/location-contents.dto';
+import { LocationContentsDto, ReturnZoneGoodsDto, WarehouseShelvesDto } from '../dto/location-contents.dto';
 import { InboundPipelineResponseDto } from '../dto/inbound-pipeline.dto';
 import { ExpectedArrivalsResponseDto } from '../dto/expected-arrivals.dto';
 import { StockProjectionService } from '../services/stock-projection.service';
@@ -158,6 +158,18 @@ export class StockProjectionController {
     @Query('warehouseId', new ParseUUIDPipe()) warehouseId: string,
   ): Promise<ReturnZoneGoodsDto> {
     return this.stockProjection.getReturnZoneGoods(warehouseId);
+  }
+
+  @RequirePermission('inventory.stock.read')
+  @Get('/stocks/shelves')
+  @ApiOperation({ summary: '창고의 선반마다 판매 가능 재고 종류 수·합계 (빈 선반 포함)' })
+  @ApiQuery({ name: 'warehouseId', required: true })
+  @ApiResponse({ status: 200, type: WarehouseShelvesDto })
+  @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })
+  async getWarehouseShelves(
+    @Query('warehouseId', new ParseUUIDPipe()) warehouseId: string,
+  ): Promise<WarehouseShelvesDto> {
+    return this.stockProjection.getWarehouseShelves(warehouseId);
   }
 
   @RequirePermission('inventory.stock.read')
