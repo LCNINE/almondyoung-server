@@ -116,6 +116,9 @@ export class ChannelVariantListingDto {
   @ApiProperty({ nullable: true, type: Number })
   channelPrice: number | null;
 
+  @ApiProperty({ nullable: true, type: String })
+  channelProductUrl: string | null;
+
   @ApiProperty()
   isActive: boolean;
 }

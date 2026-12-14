@@ -1,124 +1,114 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Container } from '@/components/admin-ui-experimental/common/container/container';
 import { Header } from '@/components/admin-ui-experimental/common/header/header';
-import { Can } from '@/components/auth/can';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { SimplePagination } from '@/components/simple-pagination';
 import { cn } from '@/lib/utils/ui';
-import { useCreateChannelListing } from '@/lib/services/products';
-import { ChannelListingsTable } from '../components/channel-listings-table';
-import { ChannelListingFormDialog } from '../components/channel-listing-form-dialog';
+import {
+  useActiveChannels,
+  useChannelVariantList,
+} from '@/lib/services/products';
+import type { ChannelVariantListQuery } from '@/lib/types/dto/products';
+import { ListingSearchForm } from '../components/listing-search-form';
+import { ChannelVariantTable } from '../components/channel-variant-table';
 import { QuarantineTable } from '@/features/mall/quarantine/components/quarantine-table';
 import { PendingChangesTable } from '@/features/mall/pending-changes/components/pending-changes-table';
 
 type Tab = 'listings' | 'quarantine' | 'pending-changes';
+type SearchQuery = Omit<ChannelVariantListQuery, 'sort' | 'limit' | 'offset'>;
+type Sort = NonNullable<ChannelVariantListQuery['sort']>;
+
+const PAGE_SIZE = 50;
+
+const TABS: { value: Tab; label: string }[] = [
+  { value: 'listings', label: '채널 리스팅' },
+  { value: 'quarantine', label: '미매핑 주문' },
+  { value: 'pending-changes', label: '반영 대기 변경' },
+];
 
 export default function ChannelListingsTemplate() {
   const [tab, setTab] = useState<Tab>('listings');
-  const [variantId, setVariantId] = useState('');
-  const [searchedVariantId, setSearchedVariantId] = useState('');
-  const [createOpen, setCreateOpen] = useState(false);
+  const [search, setSearch] = useState<SearchQuery>({ salesChannelId: '' });
+  const [sort, setSort] = useState<Sort>('product_name');
+  const [page, setPage] = useState(1);
+  const channels = useActiveChannels().data ?? [];
 
-  const handleSearch = () => {
-    setSearchedVariantId(variantId.trim());
+  const query = {
+    ...search,
+    sort,
+    limit: PAGE_SIZE,
+    offset: (page - 1) * PAGE_SIZE,
   };
+  const list = useChannelVariantList(query);
+  const totalPages = Math.max(
+    1,
+    Math.ceil((list.data?.total ?? 0) / PAGE_SIZE)
+  );
+
+  useEffect(() => {
+    if (list.data && page > totalPages) setPage(totalPages);
+  }, [list.data, page, totalPages]);
+
+  const channelName =
+    channels.find((channel) => channel.id === search.salesChannelId)?.name ??
+    '';
+
+  const handleSearch = useCallback((query: SearchQuery) => {
+    setSearch(query);
+    setPage(1);
+  }, []);
 
   return (
     <Container>
-      <Header
-        title="채널 노출 관리"
-        subtitle="Variant와 판매 채널 간 매핑을 관리합니다. GET /lookup은 Channel Adapter 전용 경로입니다."
-      />
+      <Header title="채널 노출 관리" />
 
-      <nav className="flex gap-1 px-6 pt-4 border-b">
-        <button
-          type="button"
-          aria-pressed={tab === 'listings'}
-          onClick={() => setTab('listings')}
-          className={cn(
-            'px-3 py-2 text-sm font-medium border-b-2 -mb-px',
-            tab === 'listings'
-              ? 'border-blue-600 text-blue-600'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
-          )}
-        >
-          채널 리스팅
-        </button>
-        <button
-          type="button"
-          aria-pressed={tab === 'quarantine'}
-          onClick={() => setTab('quarantine')}
-          className={cn(
-            'px-3 py-2 text-sm font-medium border-b-2 -mb-px',
-            tab === 'quarantine'
-              ? 'border-blue-600 text-blue-600'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
-          )}
-        >
-          미매핑 주문
-        </button>
-        <button
-          type="button"
-          aria-pressed={tab === 'pending-changes'}
-          onClick={() => setTab('pending-changes')}
-          className={cn(
-            'px-3 py-2 text-sm font-medium border-b-2 -mb-px',
-            tab === 'pending-changes'
-              ? 'border-blue-600 text-blue-600'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
-          )}
-        >
-          반영 대기 변경
-        </button>
+      <nav className="mx-6 mt-3.5 flex border-b border-[#cfd4dc] text-[14px]">
+        {TABS.map((item) => (
+          <button
+            key={item.value}
+            type="button"
+            aria-pressed={tab === item.value}
+            onClick={() => setTab(item.value)}
+            className={cn(
+              '-mb-px px-[22px] py-[9px]',
+              tab === item.value
+                ? 'border border-[#cfd4dc] border-b-white bg-white font-bold text-[#1e5a8a]'
+                : 'text-[#4b5563]'
+            )}
+          >
+            {item.label}
+          </button>
+        ))}
       </nav>
 
       {tab === 'listings' ? (
-        <>
-          <div className="px-6 py-4 space-y-3">
-            <div className="flex gap-2 items-end">
-              <div className="space-y-1 flex-1 max-w-md">
-                <Label>Variant ID</Label>
-                <Input
-                  placeholder="Variant UUID로 검색"
-                  value={variantId}
-                  onChange={(e) => setVariantId(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleSearch();
-                  }}
-                />
-              </div>
-              <Button onClick={handleSearch}>조회</Button>
-              {searchedVariantId && (
-                <Can run={useCreateChannelListing}>
-                  <Button onClick={() => setCreateOpen(true)} variant="outline">
-                    리스팅 등록
-                  </Button>
-                </Can>
-              )}
+        <div className="px-6 py-3.5">
+          <ListingSearchForm onSearch={handleSearch} />
+          <ChannelVariantTable
+            key={JSON.stringify(query)}
+            data={list.data}
+            isLoading={list.isLoading}
+            isError={list.isError}
+            onRetry={() => void list.refetch()}
+            salesChannelId={search.salesChannelId}
+            channelName={channelName}
+            sort={sort}
+            onSortChange={(next) => {
+              setSort(next);
+              setPage(1);
+            }}
+          />
+          {totalPages > 1 && (
+            <div className="mt-4 flex justify-center">
+              <SimplePagination
+                currentPage={page}
+                totalPages={totalPages}
+                onPageChange={setPage}
+              />
             </div>
-
-            {searchedVariantId && (
-              <ChannelListingsTable variantId={searchedVariantId} />
-            )}
-
-            {!searchedVariantId && (
-              <p className="text-sm text-muted-foreground py-8 text-center">
-                Variant ID를 입력하고 조회하세요.
-              </p>
-            )}
-          </div>
-
-          {searchedVariantId && (
-            <ChannelListingFormDialog
-              variantId={searchedVariantId}
-              open={createOpen}
-              onOpenChange={setCreateOpen}
-            />
           )}
-        </>
+        </div>
       ) : tab === 'quarantine' ? (
         <QuarantineTable />
       ) : (

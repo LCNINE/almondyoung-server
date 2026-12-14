@@ -14,6 +14,7 @@ import { channelListingsClient } from '@/lib/api/domains/products/channel-listin
 import { channelCategoriesClient } from '@/lib/api/domains/products/channel-categories.client';
 import type {
   CategoryDto,
+  ChannelVariantListQuery,
   CategoryTreeResponseDto,
   CategoryPathResponseDto,
   MasterDto,
@@ -542,11 +543,11 @@ export const useMasterVariantPriceSet = (
 
 // ===== 채널 리스팅 =====
 
-export const useChannelListingsByVariant = (variantId: string) => {
+export const useChannelVariantList = (query: ChannelVariantListQuery) => {
   return useQuery({
-    queryKey: productQueryKeys.channelListingsByVariant(variantId),
-    queryFn: () => channelListingsClient.getChannelListingsByVariant(variantId),
-    enabled: !!variantId,
+    queryKey: productQueryKeys.channelVariantList(query),
+    queryFn: () => channelListingsClient.listVariants(query),
+    enabled: !!query.salesChannelId,
     staleTime: 30 * 1000,
   });
 };

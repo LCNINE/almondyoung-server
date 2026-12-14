@@ -894,12 +894,8 @@ export const useCreateChannelListing = () => {
   return useMutation({
     mutationFn: (data: CreateChannelListingDto) =>
       channelListingsClient.createChannelListing(data),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: productQueryKeys.channelListingsByVariant(
-          variables.variantId
-        ),
-      });
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['channel-listings'] });
     },
   });
 };

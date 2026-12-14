@@ -56,6 +56,7 @@ export class ChannelVariantListReader {
         channelItemName: channelVariantListings.channelItemName,
         channelOptionName: channelVariantListings.channelOptionName,
         channelPrice: channelVariantListings.channelPrice,
+        channelProductUrl: channelVariantListings.channelProductUrl,
         listingActive: channelVariantListings.isActive,
       })
       .from(productVariants)
@@ -109,6 +110,7 @@ export class ChannelVariantListReader {
               channelItemName: row.channelItemName ?? null,
               channelOptionName: row.channelOptionName ?? null,
               channelPrice: row.channelPrice ?? null,
+              channelProductUrl: row.channelProductUrl ?? null,
               isActive: row.listingActive,
             }
           : null,
