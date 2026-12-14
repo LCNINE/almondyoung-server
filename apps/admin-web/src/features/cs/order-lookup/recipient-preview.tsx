@@ -195,6 +195,12 @@ export function RecipientPreview({
     if (!recoveryBlocked) setError('');
   }
 
+  function clearSensitiveInput() {
+    setPassword('');
+    setAddress(EMPTY_ADDRESS);
+    passwordAtPreview.current = '';
+  }
+
   function editOfInput(): Edit {
     return {
       kind: 'recipient',
@@ -327,8 +333,6 @@ export function RecipientPreview({
     setOutcome(null);
     setAppliedStatus(null);
     setPreview(null);
-    setPassword('');
-    setAddress(EMPTY_ADDRESS);
     setWorking(true);
     setError('');
 
@@ -344,15 +348,26 @@ export function RecipientPreview({
       }
       setPending(null);
       setAppliedStatus(response.data.status);
+      clearSensitiveInput();
       void queryClient.invalidateQueries({ queryKey: ['cs'] });
       void queryClient.invalidateQueries({ queryKey: ['sales-orders'] });
     } catch (caught) {
       const response: unknown =
         caught instanceof CustomError ? (caught.response as unknown) : null;
       const code =
-        typeof response === 'object' && response !== null && 'code' in response
+        typeof response === 'object' &&
+        response !== null &&
+        'code' in response &&
+        typeof response.code === 'string'
           ? response.code
           : null;
+      const serverMessage =
+        typeof response === 'object' &&
+        response !== null &&
+        'message' in response &&
+        typeof response.message === 'string'
+          ? response.message
+          : '요청이 거절됐습니다.';
       const status = caught instanceof CustomError ? caught.statusCode : null;
       const stale = status === 409 && code === 'ORDER_EDIT_PREVIEW_STALE';
       const refused =
@@ -373,14 +388,16 @@ export function RecipientPreview({
           setError(
             stale
               ? '미리보기 뒤 주문 상태가 바뀌었습니다. 다시 확인해 주세요.'
-              : '요청이 거절됐습니다. 주문·상자 상태를 다시 확인해 주세요.'
+              : `${hidePassword(serverMessage, password)} 다음: ${refusalNextStep(code ?? '')}`
           );
         } catch {
+          clearSensitiveInput();
           setError(
             '작업 키를 정리하지 못했습니다. 같은 키의 결과를 확인해 주세요.'
           );
         }
       } else {
+        clearSensitiveInput();
         setError(
           '적용 결과를 받지 못했습니다. 같은 키의 결과만 확인해 주세요.'
         );
@@ -412,8 +429,8 @@ export function RecipientPreview({
       </p>
       {pending && (
         <p className="mt-2 text-xs text-gray-600">
-          개인정보 입력 원문은 복구용으로 보관하지 않습니다. 결과를 확인한 뒤
-          새 정정이 필요하면 다시 입력해 주세요.
+          개인정보 입력 원문은 복구용으로 보관하지 않습니다. 결과를 확인한 뒤 새
+          정정이 필요하면 다시 입력해 주세요.
         </p>
       )}
 

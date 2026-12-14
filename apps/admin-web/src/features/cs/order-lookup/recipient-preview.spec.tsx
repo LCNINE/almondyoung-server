@@ -2,6 +2,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { client } from '@/lib/api/client';
+import { CustomError } from '@/lib/api/customError';
 import { RecipientPreview } from './recipient-preview';
 
 jest.mock('@/lib/api/client', () => ({ client: { post: jest.fn() } }));
@@ -174,4 +175,100 @@ it('적용 전 저장값에 PII가 없고 새로고침 뒤 같은 키의 outcome
       .getByRole('button', { name: '영향 미리보기' })
       .hasAttribute('disabled')
   ).toBe(true);
+});
+
+it('stale 409이면 입력을 보존하고 재미리보기로 이어간다', async () => {
+  post
+    .mockResolvedValueOnce({
+      data: {
+        kind: 'recipient',
+        allowed: true,
+        refusal: null,
+        effects: [],
+        token: 'preview-token',
+      },
+    })
+    .mockRejectedValueOnce(
+      new CustomError({
+        message: 'stale',
+        statusCode: 409,
+        response: { code: 'ORDER_EDIT_PREVIEW_STALE', message: 'stale' },
+      })
+    );
+
+  renderPreview();
+  const values = {
+    '받는 분': 'acme recipient',
+    연락처: '010-0000-0000',
+    우편번호: '00000',
+    '도로명 주소': 'acme road',
+    '상세 주소': 'acme unit',
+  };
+  for (const [label, value] of Object.entries(values)) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  }
+  fireEvent.change(screen.getByLabelText('작업 사유'), {
+    target: { value: 'acme test' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
+  await screen.findByText('Core 미리보기: 현재 조건에서 가능');
+  fireEvent.click(screen.getByRole('button', { name: '수령인 정보 적용' }));
+
+  await screen.findByText(/미리보기 뒤 주문 상태가 바뀌었습니다/);
+  for (const [label, value] of Object.entries(values)) {
+    expect(screen.getByLabelText<HTMLInputElement>(label).value).toBe(value);
+  }
+  expect(
+    window.sessionStorage.getItem(`cs-recipient-outcome:${orderId}`)
+  ).toBeNull();
+  expect(
+    screen
+      .getByRole('button', { name: '영향 미리보기' })
+      .hasAttribute('disabled')
+  ).toBe(false);
+});
+
+it('확정 거절은 비밀번호를 가린 서버 사유와 다음 길을 보이고 입력을 보존한다', async () => {
+  post
+    .mockResolvedValueOnce({
+      data: {
+        kind: 'recipient',
+        allowed: true,
+        refusal: null,
+        effects: [],
+        token: 'preview-token',
+      },
+    })
+    .mockRejectedValueOnce(
+      new CustomError({
+        message: 'refused',
+        statusCode: 409,
+        response: {
+          code: 'ORDER_EDIT_BOX_IN_WORK',
+          message: `상자 작업 중 ${secret}`,
+        },
+      })
+    );
+
+  renderPreview();
+  fireEvent.click(screen.getByRole('checkbox', { name: '받는 분·주소 변경' }));
+  fireEvent.click(
+    screen.getByRole('checkbox', { name: '공동현관 비밀번호 변경' })
+  );
+  fireEvent.change(screen.getByLabelText('공동현관 비밀번호'), {
+    target: { value: secret },
+  });
+  fireEvent.change(screen.getByLabelText('작업 사유'), {
+    target: { value: 'acme test' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
+  await screen.findByText('Core 미리보기: 현재 조건에서 가능');
+  fireEvent.click(screen.getByRole('button', { name: '수령인 정보 적용' }));
+
+  expect(await screen.findByText(/상자 작업 중 ••••/)).toBeTruthy();
+  expect(screen.getByText(/다음: 상자·출고 상태를 확인/)).toBeTruthy();
+  expect(
+    screen.getByLabelText<HTMLInputElement>('공동현관 비밀번호').value
+  ).toBe(secret);
+  expect(screen.queryByText(secret)).toBeNull();
 });
