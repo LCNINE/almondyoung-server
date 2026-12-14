@@ -34,10 +34,10 @@ export const STATION_MENU: readonly StationMenuItem[] = [
   {
     key: 'in',
     label: '입고',
-    to: '/inbound/quick',
+    to: '/inbound',
     owns: ['/inbound', '/putaway'],
     sections: [
-      { label: '입고', to: '/inbound/quick', owns: ['/inbound'] },
+      { label: '입고', to: '/inbound' },
       { label: '적치', to: '/putaway' },
     ],
   },
