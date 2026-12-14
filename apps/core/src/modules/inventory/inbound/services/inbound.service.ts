@@ -8,7 +8,7 @@ import { SkuCatalogService } from '../../sku-catalog/services/sku-catalog.servic
 import { StockEventStore } from '../../core/repositories/stock-event.store';
 import { InventoryIdempotencyService } from '../../core/services/inventory-idempotency.service';
 import { SimpleInboundDto, IndividualInboundDto, UpdateInboundLineMemoDto } from '../dto/simple-inbound.dto';
-import { CancelInboundDto, PutawayRequestDto, ReturnInboundDto } from '../dto/simple-inbound.dto';
+import { CancelInboundDto, CancelPutawayDto, PutawayRequestDto, ReturnInboundDto } from '../dto/simple-inbound.dto';
 import { InboundReceiptKernel } from '../kernel/inbound-receipt.kernel';
 import { InboundReceiptHistoryResponseDto } from '../dto/inbound-response.dto';
 import { InboundReceiptLineMapper, InboundReceiptMapper } from '../mappers/inbound.mapper';
@@ -380,6 +380,7 @@ export class InboundService {
             receiptLineId: dto.lineId,
             toLocationId: dto.toLocationId,
             quantity: dto.quantity,
+            shelfInput: dto.shelfInput,
             eventKey: `${warehouseEndpoint('inbound.putaway', dto)}:${dto.idempotencyKey}`,
           },
           tx,
@@ -388,6 +389,21 @@ export class InboundService {
           dto.rememberAsUsual === true &&
           (await rememberUsualShelf(tx, line.skuId, dto.toLocationId, line.warehouseId));
         return { success: true, usualShelfSet };
+      },
+      tx,
+    );
+  }
+
+  // 적치 취소
+  async cancelPutaway(dto: CancelPutawayDto, tx?: DbTx, actorId?: string) {
+    return this.idempotency.withIdempotency(
+      warehouseEndpoint('inbound.putaway_cancel', dto),
+      dto.idempotencyKey,
+      warehouseRequest(dto, actorId),
+      async (tx) => {
+        await this.receiptKernel.cancelPutaway({ workLogId: dto.workLogId, actorId }, tx);
+
+        return { success: true, workLogId: dto.workLogId };
       },
       tx,
     );

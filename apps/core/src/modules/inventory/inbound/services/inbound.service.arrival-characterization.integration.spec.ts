@@ -529,7 +529,7 @@ describeIfDb('InboundService 입고 경로 동작 기준선 (PostgreSQL integrat
         await expectRejection(
           svc.cancelInbound({ lineId: first.lineId, quantity: 5, idempotencyKey: randomUUID() }, tx),
           BadRequestException,
-          'cannot cancel: putaway exists; move all back to origin first',
+          '적치한 물건이 있어 취소할 수 없어요. 적치를 먼저 취소해 주세요',
         );
 
         await svc.cancelInbound({ lineId: second.lineId, quantity: 5, idempotencyKey: randomUUID() }, tx);

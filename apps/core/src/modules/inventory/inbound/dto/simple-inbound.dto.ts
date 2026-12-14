@@ -11,8 +11,12 @@ import {
   IsString,
   MaxLength,
   IsBoolean,
+  IsIn,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import type { PutawayShelfInput } from '../kernel/inbound-receipt.kernel';
+
+const PUTAWAY_SHELF_INPUTS = ['scan', 'typed', 'picked'] as const;
 
 export class SimpleInboundItemDto {
   @ApiProperty({ description: 'SKU ID' })
@@ -104,6 +108,23 @@ export class PutawayRequestDto extends WarehouseOperationVersionDto {
   @IsOptional()
   @IsBoolean()
   rememberAsUsual?: boolean;
+
+  @ApiProperty({ description: '선반을 어떻게 골랐는지 — 찍음·입력·목록에서 고름', enum: PUTAWAY_SHELF_INPUTS, required: false })
+  @IsOptional()
+  @IsIn([...PUTAWAY_SHELF_INPUTS])
+  shelfInput?: PutawayShelfInput;
+
+  @ApiProperty({ description: '요청 멱등 키 — 클라이언트 생성 UUID, 같은 작업의 재시도는 같은 값 재사용' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(90)
+  idempotencyKey: string;
+}
+
+export class CancelPutawayDto extends WarehouseOperationVersionDto {
+  @ApiProperty({ description: '취소할 적치 기록 ID' })
+  @IsUUID()
+  workLogId: string;
 
   @ApiProperty({ description: '요청 멱등 키 — 클라이언트 생성 UUID, 같은 작업의 재시도는 같은 값 재사용' })
   @IsString()

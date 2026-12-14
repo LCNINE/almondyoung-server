@@ -1380,6 +1380,13 @@
       "when": 1797220466609,
       "tag": "20261214035426_add-purchase-order-inspections",
       "breakpoints": true
+    },
+    {
+      "idx": 197,
+      "version": "7",
+      "when": 1797221856843,
+      "tag": "20261214041736_add-putaway-cancel-and-shelf-input",
+      "breakpoints": true
     }
   ]
 }
