@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { errorMessage } from '../../core/data/errorMessage';
 import { cn } from '../../core/design/cn';
-import { ScreenHeader } from '../../core/design/ScreenHeader';
+import { Link } from '@tanstack/react-router';
 import { isCommandCode } from '../../core/hardware/scan/commandPrefix';
 import {
   useHumanKeys,
@@ -22,6 +22,7 @@ import {
   SELLER_BORNE_REASONS,
 } from '../../domains/customer-returns/reasons';
 import type { ReceivingItem } from '../../domains/customer-returns/types';
+import { useMyReturnBin } from '../../domains/returns/myReturnBin';
 import { useStationActions } from '../ActionRegistry';
 import type { StationAction } from '../actions';
 import { useFeedback } from '../feedback/FeedbackProvider';
@@ -79,6 +80,10 @@ export function ReturnList({
   const readyBadge = overall.data
     ? `${overallReady}건${readyTruncated ? ' 이상' : ''}`
     : null;
+  const bin = useMyReturnBin(warehouseId);
+  const overallWaiting = overall.data
+    ? `${overallItems.length - overallReady}${overall.data.total > overallItems.length ? '+' : ''}`
+    : '-';
   const readyItems = items.filter((item) => item.stage === 'ready');
   const waitingItems = items.filter((item) => item.stage !== 'ready');
   const filtered = filter.q !== '' || filter.barcode !== '';
@@ -190,10 +195,24 @@ export function ReturnList({
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      <ScreenHeader
-        title="반품"
-        description="돌아온 상품의 상태와 수량을 확인하세요."
-      />
+      <div className="grid shrink-0 grid-cols-3 gap-3.5">
+        <StatCard
+          title="도착 대기"
+          note="반품 송장을 찍으면 도착 처리돼요"
+          value={overallWaiting}
+        />
+        <StatCard
+          title="검수 대기"
+          note="상품 상태를 보고 양품·불량으로 나눠요"
+          value={readyBadge?.replace('건', '').replace(' 이상', '+') ?? '-'}
+        />
+        <StatCard
+          title="선반 복귀 대기"
+          note="양품을 원래 선반에 돌려놓아요"
+          value={bin.data ? String(bin.data.items.length) : '-'}
+          to="/returns/putaway"
+        />
+      </div>
       {draft !== null ? (
         <form
           className="shrink-0"
@@ -274,6 +293,43 @@ export function ReturnList({
   );
 }
 
+function StatCard({
+  title,
+  note,
+  value,
+  to,
+}: {
+  title: string;
+  note: string;
+  value: string;
+  to?: '/returns/putaway';
+}) {
+  const body = (
+    <>
+      <span className="min-w-0 flex-1">
+        <span className="block text-base font-bold">{title}</span>
+        <span className="text-[13px] text-[#71717a]">{note}</span>
+      </span>
+      <span className="text-[28px] font-extrabold text-[#2563eb]">{value}</span>
+    </>
+  );
+  const className =
+    'flex items-center gap-3.5 rounded-2xl border border-[#e3e6ea] bg-white px-5 py-4';
+
+  return to ? (
+    <Link to={to} aria-label={title} className={className}>
+      {body}
+    </Link>
+  ) : (
+    <div aria-label={title} className={className}>
+      {body}
+    </div>
+  );
+}
+
+const ROW_GRID =
+  'grid grid-cols-[130px_90px_1fr_70px_110px_110px] items-center gap-x-3.5';
+
 function ReturnCard({
   title,
   badge,
@@ -296,6 +352,19 @@ function ReturnCard({
             {badge}
           </span>
         ) : null}
+      </div>
+      <div
+        className={cn(
+          ROW_GRID,
+          'bg-[#f7f8fa] px-[22px] py-2.5 text-[13px] text-[#71717a]'
+        )}
+      >
+        <span>주문</span>
+        <span>고객</span>
+        <span>상품</span>
+        <span>수량</span>
+        <span>상태</span>
+        <span />
       </div>
       {empty && Children.count(children) === 0 ? (
         <p className="px-5 py-4 text-[13px] text-[#71717a]">{empty}</p>
@@ -341,56 +410,58 @@ function ReturnRow({
         onMouseDown={(e) => e.preventDefault()}
         onClick={onOpen}
         className={cn(
-          'flex w-full items-center gap-3.5 px-5 py-3 text-left',
+          ROW_GRID,
+          'w-full px-[22px] py-[11px] text-left text-[15px]',
           selected && 'bg-[#eff6ff]'
         )}
       >
-        <span
-          data-slot="thumbnail"
-          aria-hidden
-          className="h-11 w-11 shrink-0 rounded-lg border border-[#e4e4e7] bg-[#f4f4f5]"
-        />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-bold text-[#27272a]">
-            {item.productSummary}
-          </span>
-          <span className="mt-0.5 flex flex-wrap items-center gap-x-2.5 text-xs text-[#71717a]">
-            <span className="font-mono">{item.orderNo}</span>
-            <span>{item.customerMasked}</span>
-            <span
-              className={cn(
-                SELLER_BORNE_REASONS.has(item.reason) &&
-                  'font-semibold text-[#27272a]'
-              )}
-            >
-              {RETURN_REASON_LABELS.get(item.reason) ?? item.reason}
+        <b className="truncate font-mono text-sm">{item.orderNo}</b>
+        <span className="truncate text-[#52525b]">{item.customerMasked}</span>
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span
+            data-slot="thumbnail"
+            aria-hidden
+            className="size-8 shrink-0 rounded-md bg-[#f1f5f9]"
+          />
+          <span className="min-w-0">
+            <span className="block truncate font-semibold">
+              {item.productSummary}
+            </span>
+            <span className="flex items-center gap-2 text-xs text-[#71717a]">
+              <span
+                className={cn(
+                  SELLER_BORNE_REASONS.has(item.reason) &&
+                    'font-semibold text-[#27272a]'
+                )}
+              >
+                {RETURN_REASON_LABELS.get(item.reason) ?? item.reason}
+              </span>
+              {item.kind ? (
+                <span
+                  data-col="kind"
+                  className={cn(
+                    'rounded-[5px] px-1.5 py-0.5 text-[11px] font-semibold',
+                    item.kind === 'exchange'
+                      ? 'bg-[#2563eb] text-white'
+                      : 'bg-[#f4f4f5] text-[#27272a]'
+                  )}
+                >
+                  {KIND_LABEL[item.kind]}
+                </span>
+              ) : null}
             </span>
           </span>
         </span>
-        <span data-col="kind" className="shrink-0">
-          {item.kind ? (
-            <span
-              className={cn(
-                'rounded-[5px] px-2 py-[5px] text-[11px] font-semibold',
-                item.kind === 'exchange'
-                  ? 'bg-[#2563eb] text-white'
-                  : 'bg-[#f4f4f5] text-[#27272a]'
-              )}
-            >
-              {KIND_LABEL[item.kind]}
-            </span>
-          ) : null}
-        </span>
-        <span className="w-14 shrink-0 text-right font-mono text-sm text-[#27272a]">
+        <span className="font-mono text-sm">
           {item.stage === 'awaiting'
-            ? item.expectedQty
-            : `${item.arrivedQty}/${item.expectedQty}`}
+            ? `${item.expectedQty}개`
+            : `${item.arrivedQty}/${item.expectedQty}개`}
         </span>
-        <span className="w-16 shrink-0 text-right">
+        <span>
           {stage ? (
             <span
               className={cn(
-                'inline-flex rounded-[5px] px-2 py-[5px] text-[11px] font-semibold',
+                'inline-flex rounded-md px-2.5 py-1 text-[13px] font-semibold',
                 item.stage === 'ready'
                   ? 'bg-[#eff6ff] text-[#2563eb]'
                   : 'bg-[#fff7e6] text-[#9a681c]'
@@ -400,8 +471,8 @@ function ReturnRow({
             </span>
           ) : null}
         </span>
-        <span className="shrink-0 rounded-lg bg-[#2563eb] px-3.5 py-2 text-xs font-semibold text-white">
-          검수
+        <span className="flex h-9 items-center justify-center rounded-lg bg-[#2563eb] text-[13px] font-semibold text-white">
+          {item.stage === 'ready' ? '양품 검수' : '도착 처리'}
         </span>
       </button>
     </li>
