@@ -1,19 +1,25 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, ConflictException, NotFoundException } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, Query, ConflictException, NotFoundException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiBody } from '@nestjs/swagger';
 import { RequirePermission } from '@app/authorization';
 import { ChannelListingService } from './channel-listing.service';
+import { ChannelVariantListService } from './channel-variant-list.service';
 import {
   CreateChannelListingDto,
   UpdateChannelListingDto,
   ChannelListingDto,
   ChannelListingWithChannelDto,
+  ChannelVariantListQueryDto,
+  ChannelVariantListResponseDto,
 } from './dto';
 import { ChannelListingMapper } from './mappers';
 
 @ApiTags('Channel Listings')
 @Controller('channel-listings')
 export class ChannelListingController {
-  constructor(private readonly channelListingService: ChannelListingService) {}
+  constructor(
+    private readonly channelListingService: ChannelListingService,
+    private readonly channelVariantListService: ChannelVariantListService,
+  ) {}
 
   @RequirePermission('catalog.channel_listing.write')
   @Post()
@@ -36,6 +42,17 @@ export class ChannelListingController {
     }
     const listing = await this.channelListingService.createListing(dto);
     return ChannelListingMapper.toDto(listing);
+  }
+
+  @RequirePermission('catalog.product.read')
+  @Get('variants')
+  @ApiOperation({
+    summary: '채널별 품목 리스팅 목록',
+    description: '한 판매 채널 기준으로 판매 중인 품목을 그 채널 리스팅과 함께 한 줄씩 조회합니다. 리스팅이 없는 품목도 포함합니다.',
+  })
+  @ApiResponse({ status: 200, type: ChannelVariantListResponseDto })
+  listVariants(@Query() query: ChannelVariantListQueryDto): Promise<ChannelVariantListResponseDto> {
+    return this.channelVariantListService.list(query);
   }
 
   @RequirePermission('catalog.product.read')
