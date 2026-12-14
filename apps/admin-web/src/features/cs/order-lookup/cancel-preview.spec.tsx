@@ -98,6 +98,8 @@ it('선택 상품만 Core 취소 미리보기에 보내고 입력 변경 시 미
 
   renderPreview();
 
+  expect(post).not.toHaveBeenCalled();
+
   fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
 
   await waitFor(() =>
