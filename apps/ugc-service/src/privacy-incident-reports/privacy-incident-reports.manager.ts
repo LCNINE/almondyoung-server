@@ -2,12 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { DbService, InjectDb } from '@app/db';
 import { BadRequestError, TooManyRequestsError } from '@app/shared';
 import { and, count, eq, gte } from 'drizzle-orm';
-import {
-  privacyIncidentReportImages,
-  privacyIncidentReports,
-  type UgcServiceSchema,
-  type UgcTx,
-} from '../db/schema';
+import { privacyIncidentReportImages, privacyIncidentReports, type UgcServiceSchema, type UgcTx } from '../db/schema';
 import { ReportFileClient } from './clients/report-file.client';
 import {
   DAMAGE_MAX,
@@ -149,7 +144,9 @@ export class PrivacyIncidentReportsManager {
     await Promise.all(
       fileIds.map((fileId) =>
         this.files.remove(fileId).catch((error: unknown) => {
-          this.logger.error(`제보 캡처 정리 실패 fileId=${fileId}: ${error instanceof Error ? error.message : error}`);
+          this.logger.error(
+            `제보 캡처 정리 실패 fileId=${fileId}: ${error instanceof Error ? error.message : String(error)}`,
+          );
         }),
       ),
     );

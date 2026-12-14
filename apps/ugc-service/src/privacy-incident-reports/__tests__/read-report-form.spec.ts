@@ -11,14 +11,14 @@ const file = (fieldname: string, filename: string, bytes: string): Part => ({
   type: 'file',
   fieldname,
   filename,
-  toBuffer: async () => Buffer.from(bytes),
+  toBuffer: () => Promise.resolve(Buffer.from(bytes)),
 });
 
 const request = (parts: Part[], options: { multipart?: boolean; failWith?: string } = {}) =>
   ({
     isMultipart: () => options.multipart ?? true,
     parts: async function* () {
-      for (const part of parts) yield part;
+      for (const part of parts) yield await Promise.resolve(part);
       if (options.failWith) throw Object.assign(new Error('limit'), { code: options.failWith });
     },
   }) as unknown as FastifyRequest;
@@ -63,9 +63,12 @@ describe('readReportForm', () => {
     await expect(readReportForm(request([], { multipart: false }))).rejects.toBeInstanceOf(BadRequestError);
   });
 
-  it.each(['FST_FILES_LIMIT', 'FST_REQ_FILE_TOO_LARGE', 'FST_PARTS_LIMIT'])('한도 초과(%s)는 400 이다', async (code) => {
-    await expect(readReportForm(request([], { failWith: code }))).rejects.toBeInstanceOf(BadRequestError);
-  });
+  it.each(['FST_FILES_LIMIT', 'FST_REQ_FILE_TOO_LARGE', 'FST_PARTS_LIMIT'])(
+    '한도 초과(%s)는 400 이다',
+    async (code) => {
+      await expect(readReportForm(request([], { failWith: code }))).rejects.toBeInstanceOf(BadRequestError);
+    },
+  );
 
   it('한도와 상관없는 오류는 그대로 올린다', async () => {
     await expect(readReportForm(request([], { failWith: 'ECONNRESET' }))).rejects.toThrow('limit');

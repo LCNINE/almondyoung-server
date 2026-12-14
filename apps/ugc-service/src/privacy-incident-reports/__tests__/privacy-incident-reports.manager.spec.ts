@@ -33,13 +33,13 @@ const setup = (options: Options = {}) => {
   const images: Record<string, unknown>[] = [];
   const counts = [options.phoneCount ?? 0, options.globalCount ?? 0];
   const tx = {
-    select: () => ({ from: () => ({ where: async () => [{ count: counts.shift() ?? 0 }] }) }),
+    select: () => ({ from: () => ({ where: () => Promise.resolve([{ count: counts.shift() ?? 0 }]) }) }),
     insert: (table: unknown) => ({
       values: (value: Record<string, unknown> | Record<string, unknown>[]) => {
         if (options.failInsert) throw new Error('insert failed');
         if (table === privacyIncidentReports) {
           reports.push(value as Record<string, unknown>);
-          return { returning: async () => [{ id: 'report-1' }] };
+          return { returning: () => Promise.resolve([{ id: 'report-1' }]) };
         }
         if (table === privacyIncidentReportImages) images.push(...(value as Record<string, unknown>[]));
         return Promise.resolve();
@@ -50,14 +50,15 @@ const setup = (options: Options = {}) => {
 
   let uploads = 0;
   const files = {
-    upload: jest.fn(async (_body: Buffer, _fileName: string, _contentType: string) => {
+    upload: jest.fn<Promise<string>, [Buffer, string, string]>(() => {
       uploads += 1;
-      if (options.failUploadAt === uploads) throw new Error('upload failed');
-      return `file-${uploads}`;
+      return options.failUploadAt === uploads
+        ? Promise.reject(new Error('upload failed'))
+        : Promise.resolve(`file-${uploads}`);
     }),
-    remove: jest.fn(async (_fileId: string) => {
-      if (options.failRemove) throw new Error('remove failed');
-    }),
+    remove: jest.fn<Promise<void>, [string]>(() =>
+      options.failRemove ? Promise.reject(new Error('remove failed')) : Promise.resolve(),
+    ),
   };
   const manager = new PrivacyIncidentReportsManager(db, files as unknown as ReportFileClient);
   const errorLog = jest.spyOn(manager['logger'], 'error').mockImplementation(() => undefined);
