@@ -423,7 +423,7 @@ export function RecipientPreview({
       }}
     >
       <p className="mt-2 text-xs text-amber-900">
-        이 주문의 수정 가능한 상자 전체에 적용됩니다. 합포장된 다른 주문에도
+        이 주문의 수정 가능한 상자 전체에 적용됩니다. 묶어 보내는 다른 주문에도
         영향을 줄 수 있습니다. 기존 출력물은 옛 주소일 수 있으니 Core 영향
         미리보기를 확인하세요.
       </p>
