@@ -15,11 +15,6 @@ export type StationPath =
   | '/inventory/manufacture'
   | '/customer-returns';
 
-export interface StationSection {
-  label: string;
-  to: StationPath;
-}
-
 export interface StationTab {
   key: TabKey;
   label: string;

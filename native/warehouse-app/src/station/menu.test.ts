@@ -44,6 +44,20 @@ describe('activeSectionOf', () => {
   });
 });
 
+describe('activeSectionOf — 입고', () => {
+  const inbound = STATION_MENU.find((m) => m.key === 'in');
+
+  it.each([
+    ['/inbound/quick', '입고'],
+    ['/inbound/history', '입고'],
+    ['/inbound', '입고'],
+    ['/inbound/purchase-orders/po-1', '입고'],
+    ['/putaway', '적치'],
+  ])('%s → %s', (path, label) => {
+    expect(inbound && activeSectionOf(inbound, path)?.label).toBe(label);
+  });
+});
+
 describe('STATION_MENU', () => {
   it('홈·출고·입고·반품·재고·로케이션 순서, 각 메뉴의 첫 경로는 자기 메뉴에 속한다', () => {
     expect(STATION_MENU.map((m) => m.label)).toEqual([

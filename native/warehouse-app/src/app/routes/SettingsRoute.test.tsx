@@ -297,6 +297,34 @@ describe('SettingsRoute warehouse', () => {
       ] as T,
   };
 
+  it('핸디에서는 내 정보에서 홈으로 돌아갈 길이 있다', async () => {
+    const { session } = makeSession(async () => ({ id: 'u1', name: '김작업' }));
+    renderSettings(session, warehouses, {
+      initialWarehouse: { id: 'w1', name: '본창고' },
+    });
+    expect(await screen.findByRole('link', { name: /뒤로/ })).toHaveAttribute(
+      'href',
+      '/'
+    );
+  });
+
+  it('창고 창은 Esc 로 닫히고, 열면 창 안으로 포커스가 가고 닫으면 누른 줄로 돌아온다', async () => {
+    const { session } = makeSession(async () => ({ id: 'u1', name: '김작업' }));
+    renderSettings(session, warehouses, {
+      initialWarehouse: { id: 'w1', name: '본창고' },
+    });
+    const row = await screen.findByRole('button', { name: /작업 창고/ });
+    row.focus();
+    fireEvent.click(row);
+    const dialog = await screen.findByRole('dialog', {
+      name: '작업 창고 선택',
+    });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement ?? dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: '작업 창고 선택' })).toBeNull();
+    expect(document.activeElement).toBe(row);
+  });
+
   it('작업 창고 줄을 누르면 창고 카드 창이 열리고, 고르면 바뀌고 닫힌다', async () => {
     const { session } = makeSession(async () => ({ id: 'u1', name: '김작업' }));
     renderSettings(session, warehouses, {

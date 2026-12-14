@@ -1,4 +1,11 @@
-import type { StationPath, StationSection } from './tabs';
+import type { StationPath } from './tabs';
+
+export interface StationSection {
+  label: string;
+  to: StationPath;
+  /** to 말고도 이 하위 탭으로 치는 경로 접두어 */
+  owns?: readonly string[];
+}
 
 export type MenuKey = 'home' | 'out' | 'in' | 'ret' | 'stock' | 'loc';
 
@@ -30,7 +37,7 @@ export const STATION_MENU: readonly StationMenuItem[] = [
     to: '/inbound/quick',
     owns: ['/inbound', '/putaway'],
     sections: [
-      { label: '입고', to: '/inbound/quick' },
+      { label: '입고', to: '/inbound/quick', owns: ['/inbound'] },
       { label: '적치', to: '/putaway' },
     ],
   },
@@ -87,12 +94,13 @@ export function activeSectionOf(
   pathname: string
 ): StationSection | null {
   let best: StationSection | null = null;
+  let bestLength = 0;
   for (const s of item.sections)
-    if (
-      within(pathname, s.to) &&
-      (best === null || s.to.length > best.to.length)
-    )
-      best = s;
+    for (const prefix of [s.to, ...(s.owns ?? [])])
+      if (within(pathname, prefix) && prefix.length > bestLength) {
+        best = s;
+        bestLength = prefix.length;
+      }
 
   return best;
 }
