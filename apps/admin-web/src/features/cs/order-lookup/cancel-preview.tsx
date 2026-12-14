@@ -87,13 +87,15 @@ function refusalNextStep(code: string): string {
   switch (code) {
     case 'ORDER_EDIT_ORDER_CLOSED':
       return '닫힌 주문입니다. 반품·교환 진행 내역에서 다음 작업을 확인하세요.';
-    case 'TARGET_NOT_IN_ORDER':
+    case 'ORDER_EDIT_TARGET_NOT_IN_ORDER':
       return '현재 주문과 상품 줄을 다시 선택해 주세요.';
-    case 'BOX_NOT_DRAFT':
-    case 'BOX_IN_WORK':
-    case 'BLOCKED':
+    case 'ORDER_EDIT_BOX_NOT_DRAFT':
+    case 'ORDER_EDIT_BOX_IN_WORK':
       return '상자와 출고 상태를 확인한 뒤 출고 담당자에게 넘기세요.';
-    case 'NOT_PERMITTED':
+    case 'ORDER_EDIT_BLOCKED':
+      return '서버 거절 사유에 맞게 상품·수량과 출고 상태를 다시 확인하세요. 해결할 수 없으면 출고 담당자에게 넘기세요.';
+    case 'ORDER_EDIT_NOTHING_TO_CHANGE':
+      return '바뀌는 것이 없습니다. 대상과 수량을 다시 골라 주세요.';
     case 'ORDER_EDIT_NOT_PERMITTED':
       return '필요 권한을 확인하고 권한 있는 주문 담당자에게 넘기세요.';
     default:
@@ -455,7 +457,8 @@ export function CancelPreview({
             <option value="">상품 선택</option>
             {selectableLines.map((line) => (
               <option key={line.id} value={line.id}>
-                {line.productName ?? '상품'} · 최대 {line.quantity}개
+                {line.productName ?? '상품'} · 주문 수량 {line.quantity}개 (남은
+                취소 가능 수량은 미리보기에서 확인)
               </option>
             ))}
           </select>

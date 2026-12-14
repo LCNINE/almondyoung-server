@@ -137,3 +137,35 @@ it('Medusa 결제 조회 실패를 다른 채널의 확인 불가와 구분한�
 
   expect(screen.getByText('조회 실패 · 결제 화면에서 다시 확인')).toBeTruthy();
 });
+
+it('취소되거나 대체된 상자는 현재 상자 수에서 제외한다', () => {
+  shipments.mockReturnValue({
+    data: [
+      { status: 'canceled' },
+      { status: 'superseded' },
+      { status: 'draft' },
+    ],
+    isError: false,
+    isPending: false,
+  });
+
+  render(
+    <OrderStatusStrip
+      order={
+        {
+          id: 'test',
+          status: 'confirmed',
+          fulfillmentOrder: { id: 'fo', status: 'created' },
+        } as never
+      }
+      paymentPending={false}
+      paymentFailed={false}
+      confirmedAt={0}
+      stale={false}
+      refreshing={false}
+      onRefresh={jest.fn()}
+    />
+  );
+
+  expect(screen.getByText('1개 · 출고 상세에서 상태 확인')).toBeTruthy();
+});

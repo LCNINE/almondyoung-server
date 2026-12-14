@@ -45,7 +45,9 @@ export function OrderStatusStrip({
   const boxes = useFulfillmentShipments(fo?.id ?? '', {
     enabled: !!fo && gate.enabled,
   });
-  const activeBoxes = boxes.data?.filter((box) => box.status !== 'superseded');
+  const activeBoxes = boxes.data?.filter(
+    (box) => box.status !== 'superseded' && box.status !== 'canceled'
+  );
   const phase = shipmentPhaseLabel(toShipmentPhase(order.shipmentPhase));
 
   const boxStatus = gate.pending

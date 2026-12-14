@@ -85,6 +85,39 @@ it('Core 미리보기가 거절하면 서버 이유와 다음 길을 함께 보�
   ).toBe(true);
 });
 
+it.each([
+  'ORDER_EDIT_ORDER_CLOSED',
+  'ORDER_EDIT_TARGET_NOT_IN_ORDER',
+  'ORDER_EDIT_BOX_NOT_DRAFT',
+  'ORDER_EDIT_NOTHING_TO_CHANGE',
+  'ORDER_EDIT_BOX_IN_WORK',
+  'ORDER_EDIT_BLOCKED',
+  'ORDER_EDIT_NOT_PERMITTED',
+])('Core 거절 코드 %s 에 기본 다음 길을 쓰지 않는다', async (code) => {
+  post.mockResolvedValue({
+    data: {
+      kind: 'cancel',
+      allowed: false,
+      refusal: { code, message: '서버 거절 사유' },
+      effects: [],
+      token: null,
+    },
+  });
+
+  renderPreview();
+  fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
+
+  expect(await screen.findByText('서버 거절 사유')).toBeTruthy();
+  expect(screen.getByText(/^다음:/).textContent).not.toContain(
+    '주문 상태와 작업 기록을 다시 확인한 뒤 주문 담당자에게 넘기세요'
+  );
+  expect(
+    screen
+      .getByRole('button', { name: '선택 상품 취소 적용' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+});
+
 it('선택 상품만 Core 취소 미리보기에 보내고 입력 변경 시 미리보기를 무효화한다', async () => {
   post.mockResolvedValue({
     data: {
@@ -99,6 +132,8 @@ it('선택 상품만 Core 취소 미리보기에 보내고 입력 변경 시 미
   renderPreview();
 
   expect(post).not.toHaveBeenCalled();
+  expect(screen.getByRole('option', { name: /주문 수량 2개/ })).toBeTruthy();
+  expect(screen.queryByRole('option', { name: /최대 2개/ })).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
 
