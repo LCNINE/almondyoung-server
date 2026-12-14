@@ -23,6 +23,7 @@ import type {
   PurchaseOrderReceiptCancelResponseDto,
   ShortClosePurchaseOrderLineRequest,
   UpdatePurchaseOrderLineExpectedArrivalRequest,
+  PurchaseOrderInspectionDto,
 } from '../../../types/dto/inventory';
 
 const BASE = `${ALMONDYOUNG_API_BASE_URL}/purchase-orders`;
@@ -118,6 +119,22 @@ export const purchaseOrdersClient = {
       `${BASE}/receipt-lines/${encodeURIComponent(data.receiptLineId)}/cancel`,
       { idempotencyKey: data.idempotencyKey },
       { headers: { 'Idempotency-Key': data.idempotencyKey } }
+    );
+    return response.data;
+  },
+
+  inspections: async (poId: string): Promise<PurchaseOrderInspectionDto[]> => {
+    const response = await client.get(`${BASE}/${encodeURIComponent(poId)}/inspections`);
+    return response.data;
+  },
+
+  setSupplierNotification: async (
+    inspectionId: string,
+    notified: boolean
+  ): Promise<PurchaseOrderInspectionDto> => {
+    const response = await client.patch(
+      `${BASE}/inspections/${encodeURIComponent(inspectionId)}/supplier-notification`,
+      { notified }
     );
     return response.data;
   },

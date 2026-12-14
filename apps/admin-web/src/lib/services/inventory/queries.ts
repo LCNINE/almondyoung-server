@@ -540,6 +540,14 @@ export const usePurchaseOrder = (id: string) => {
   });
 };
 
+export const usePurchaseOrderInspections = (poId: string) => {
+  return useQuery({
+    queryKey: inventoryQueryKeys.purchaseOrderInspections(poId),
+    queryFn: () => purchaseOrdersClient.inspections(poId),
+    enabled: !!poId,
+  });
+};
+
 export const usePurchaseOrderCart = () => {
   return useQuery({
     queryKey: inventoryQueryKeys.purchaseOrderCart(),

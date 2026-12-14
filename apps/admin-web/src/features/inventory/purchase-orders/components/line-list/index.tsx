@@ -29,6 +29,8 @@ import {
 } from '@/lib/services/inventory';
 import { usePermissionCheck } from '@/hooks/use-permission';
 import { useStaffNames } from '@/lib/services/users/queries';
+import { usePurchaseOrderInspections } from '@/lib/services/inventory';
+import { lineDiscrepancyText } from '../../discrepancy';
 
 const LINE_STATUS_LABELS: Record<PurchaseOrderLineStatus, string> = {
   requested: '요청됨',
@@ -51,6 +53,7 @@ export function PurchaseOrderLineList({ po }: { po: PurchaseOrderDto }) {
   const [activeLine, setActiveLine] = useState<PurchaseOrderLineDto | null>(null);
   const [activeAction, setActiveAction] = useState<LineAction | null>(null);
   const { can, canRun } = usePermissionCheck();
+  const { data: inspections } = usePurchaseOrderInspections(po.discrepancySummary ? po.id : '');
   const { data: staffNames, isLoading: staffNamesLoading } = useStaffNames(
     po.lines.map((line) => line.orderedBy ?? ''),
     { enabled: can(['iam.staff_name.read']) }
@@ -110,6 +113,11 @@ export function PurchaseOrderLineList({ po }: { po: PurchaseOrderDto }) {
                   )}
                 </div>
 
+                {lineDiscrepancyText(line.skuId, inspections ?? []) && (
+                  <span className="text-xs text-destructive">
+                    검수 차이: {lineDiscrepancyText(line.skuId, inspections ?? [])}
+                  </span>
+                )}
                 {line.unavailableReason && (
                   <span className="text-xs text-destructive">사유: {line.unavailableReason}</span>
                 )}
