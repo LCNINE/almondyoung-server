@@ -163,7 +163,7 @@ describe('handheld hub navigation', () => {
             arrivals: [],
           };
         }
-        return { data: [], total: 0 };
+        throw new Error(`stub 없음: ${opts.path}`);
       }) as unknown as ApiClient['request'],
     };
     const qc = new QueryClient({
@@ -190,7 +190,7 @@ describe('handheld hub navigation', () => {
       </SessionProvider>
     );
 
-    const tile = await screen.findByRole('link', { name: /입고/ });
+    const tile = await screen.findByRole('link', { name: /입고\/검수/ });
     await act(async () => {
       await user.click(tile);
     });

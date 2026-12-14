@@ -205,11 +205,11 @@ function HomeBoard({ warehouseId }: { warehouseId: string }) {
   );
 
   return (
-    <div className="grid grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] items-stretch gap-4">
+    <div className="grid grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] items-stretch gap-4 max-[700px]:grid-cols-1">
       <div className="flex flex-col gap-4">
         <section aria-label="출고 현황" className={`${CARD} px-[22px] py-5`}>
           <Title>출고 현황</Title>
-          <div className="mt-4 flex items-center gap-[26px]">
+          <div className="mt-4 flex items-center gap-[26px] max-[700px]:flex-wrap max-[700px]:gap-4">
             <div
               className="flex size-[120px] shrink-0 items-center justify-center rounded-full"
               style={{
@@ -230,7 +230,7 @@ function HomeBoard({ warehouseId }: { warehouseId: string }) {
                 <span className="text-sm font-normal text-[#71717a]">건</span>
               </div>
             </div>
-            <div className="grid flex-1 grid-cols-4 gap-2">
+            <div className="grid flex-1 grid-cols-4 gap-2 max-[700px]:basis-full max-[700px]:grid-cols-2">
               <Stat
                 label="남은 출고"
                 value={loaded ? out.planned - out.shipped : null}
