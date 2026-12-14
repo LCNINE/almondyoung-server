@@ -707,6 +707,12 @@ const IDOR_REVIEWED: Record<string, { verdict: Verdict; evidence: string; predic
     predicate: 'eq(reviews.userId, userId),',
     note: 'soft delete UPDATE의 WHERE절에 직접 userId 포함.',
   },
+  'ugc-service POST /privacy-incident-reports': {
+    verdict: 'SAFE',
+    evidence: 'apps/ugc-service/src/privacy-incident-reports/controllers/privacy-incident-reports.controller.ts:28',
+    predicate: 'return this.service.submit({ ...form, userId: userId ?? null });',
+    note: '쓰기 전용 접수 — 기존 자원을 읽거나 고치지 않고 응답은 접수 여부뿐이다. userId 는 @OptionalAuth() 토큰값만 남기며 본문으로 받지 않는다.',
+  },
   'ugc-service GET /qna/questions': {
     verdict: 'SAFE',
     evidence: 'apps/ugc-service/src/qna/qna.service.ts:359',
@@ -1870,15 +1876,15 @@ const keyOf = (r: AuditRow): string => `${r.app} ${r.verb} ${r.route}`;
 describe('IDOR 검사 대상 집합', () => {
   it('감사 스크립트가 idorTarget 을 내보낸다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(targets).toHaveLength(304);
+    expect(targets).toHaveLength(305);
   });
 
   // search 와 analytics 가 둘 다 `GET /health` 이고, user-service 와 file-service 가 둘 다
   // `POST /files/upload` 다. `<VERB> <route>` 로 키를 만들면 그만큼 뭉개지고 스냅샷이 조용히 잃는다.
   it('키에 app 이 들어가야 충돌하지 않는다', () => {
     const targets = runAudit().filter((r) => r.idorTarget);
-    expect(new Set(targets.map(keyOf)).size).toBe(304);
-    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(302);
+    expect(new Set(targets.map(keyOf)).size).toBe(305);
+    expect(new Set(targets.map((r) => `${r.verb} ${r.route}`)).size).toBe(303);
   });
 
   it('감사 스크립트의 대상 집합과 명단이 정확히 일치한다', () => {

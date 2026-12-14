@@ -7,9 +7,11 @@ import { GlobalExceptionFilter } from '@app/shared';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import fastifyCookie from '@fastify/cookie';
+import fastifyMultipart from '@fastify/multipart';
 import { EventsModule, mountEventChainContext } from '@app/events';
 import type { FastifyInstance } from 'fastify';
 import { raiseAlmondRouteBodyLimits } from './almond-template/config/almond-template.body-limit';
+import { REPORT_MULTIPART_LIMITS } from './privacy-incident-reports/read-report-form';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(UgcServiceModule, new FastifyAdapter(), {
@@ -27,6 +29,8 @@ async function bootstrap() {
   app.useLogger(app.get(Logger));
 
   await app.register(fastifyCookie);
+  // multipart 를 받는 경로는 유출 피해제보 접수 하나다 — 한도도 그 경로의 것을 쓴다.
+  await app.register(fastifyMultipart, { limits: REPORT_MULTIPART_LIMITS });
 
   app.useGlobalPipes(
     new ValidationPipe({
