@@ -114,10 +114,10 @@ const responses: Array<[RegExp, unknown]> = [
   ],
 ];
 
-function setup() {
+function setup(overrides: Array<[RegExp, unknown]> = []) {
   const client: ApiClient = {
     request: (async (o: { path: string }) => {
-      const hit = responses.find(([re]) => re.test(o.path));
+      const hit = [...overrides, ...responses].find(([re]) => re.test(o.path));
       if (!hit) throw new Error(`${o.path} → 404`);
 
       return hit[1];
@@ -196,4 +196,54 @@ it('입고·적치·반품 숫자를 각 API 에서 낸다', async () => {
   expect(
     within(put).getAllByRole('link', { name: /적치하기/ })[0]
   ).toHaveAttribute('href', '/putaway');
+});
+
+it('목록이 잘려 온 반품·적치 숫자는 + 를 붙이고, 끝난 배치는 배치 보기를 못 누른다', async () => {
+  setup([
+    [
+      /^\/admin\/customer-return-receiving/,
+      { total: 150, items: [{ stage: 'awaiting' }, { stage: 'ready' }] },
+    ],
+    [
+      /^\/inbound\/putaway\/pending/,
+      {
+        total: 1,
+        truncated: true,
+        items: [
+          {
+            lineId: 'l1',
+            skuId: 'k1',
+            skuName: '퍼마',
+            skuCode: 'PB',
+            pendingQty: 3,
+            receivedAt: now,
+          },
+        ],
+      },
+    ],
+    [
+      /^\/outbound-batches\/v2\?/,
+      [
+        {
+          id: 'b1',
+          batchNumber: 'OB-1001',
+          name: '',
+          status: 'completed',
+          totalItems: 1,
+          totalQty: 1,
+          startedAt: now,
+          withdrawingItems: 0,
+          createdAt: now,
+        },
+      ],
+    ],
+  ]);
+  const ret = await screen.findByRole('region', { name: '반품 현황' });
+  expect(await within(ret).findAllByText('1+')).toHaveLength(2);
+  const inbound = screen.getByRole('region', { name: '입고 현황' });
+  expect(await within(inbound).findByText('3+')).toBeInTheDocument();
+  const batches = screen.getByRole('region', { name: '검수할 배치' });
+  expect(
+    await within(batches).findByRole('button', { name: '배치 보기' })
+  ).toBeDisabled();
 });

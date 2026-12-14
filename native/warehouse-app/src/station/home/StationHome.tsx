@@ -19,6 +19,7 @@ import { usePendingRefills } from '../../domains/outbound/refills';
 import {
   fetchBatchLabelStates,
   fetchBatchWorkItems,
+  type BatchWorkItem,
 } from '../../domains/outbound/waybillLabel';
 import { useMyReturnBin } from '../../domains/returns/myReturnBin';
 import { WarehouseDialog } from '../../domains/warehouse/WarehouseDialog';
@@ -115,11 +116,13 @@ function Stat({
   value,
   unit,
   to,
+  more = false,
 }: {
   label: string;
   value: number | null;
   unit: string;
   to: string;
+  more?: boolean;
 }) {
   return (
     <Link
@@ -130,7 +133,7 @@ function Stat({
         {label}
       </span>
       <span className="mt-1.5 block text-2xl font-extrabold">
-        {value ?? '-'}{' '}
+        {value === null ? '-' : `${value}${more ? '+' : ''}`}{' '}
         <span className="text-[13px] font-normal text-[#71717a]">{unit}</span>
       </span>
     </Link>
@@ -140,21 +143,25 @@ function Stat({
 function HomeBoard({ warehouseId }: { warehouseId: string }) {
   const api = useApiClient();
   const navigate = useNavigate();
-  const [dayStart] = useState(() => seoulDayStart(new Date()));
-  const since = useBatchesCreatedSince(warehouseId, dayStart);
+  const since = useBatchesCreatedSince(warehouseId, seoulDayStart(new Date()));
   const batches = (since.data ?? []).filter(
     (batch) => batch.status !== 'canceled'
   );
   const work = useQueries({
     queries: batches.map((batch) => ({
       queryKey: ['batch-work-items', batch.id],
-      refetchInterval: 10_000,
+      refetchInterval: (query: { state: { data?: BatchWorkItem[] } }) =>
+        query.state.data &&
+        batchRowOf(batch.id, query.state.data).status === '출고 완료'
+          ? false
+          : 10_000,
       queryFn: () => fetchBatchWorkItems(api, batch.id),
     })),
   });
   const labels = useQueries({
     queries: batches.map((batch) => ({
       queryKey: ['waybill-label-states', batch.id],
+      refetchInterval: 30_000,
       queryFn: () => fetchBatchLabelStates(api, batch.id),
     })),
   });
@@ -163,7 +170,7 @@ function HomeBoard({ warehouseId }: { warehouseId: string }) {
   const pending = usePutawayPending(warehouseId, 'all');
   const returns = useReceivingReturns(warehouseId, NO_FILTER);
   const bin = useMyReturnBin(warehouseId);
-  const [day] = useState(() => seoulDate());
+  const day = seoulDate();
   const received = useReceiptHistory({
     warehouseId,
     startDate: day,
@@ -173,20 +180,26 @@ function HomeBoard({ warehouseId }: { warehouseId: string }) {
     offset: 0,
   });
 
-  const rows = batches.map((batch, i) => ({
-    batch,
-    row: batchRowOf(batch.id, work[i]?.data ?? []),
-  }));
-  const out = outboundTotals(rows.map(({ row }) => row));
+  const rows = batches.map((batch, i) => {
+    const items = work[i]?.data;
+
+    return { batch, row: items ? batchRowOf(batch.id, items) : null };
+  });
+  const loaded = since.data !== undefined && rows.every(({ row }) => row);
+  const out = outboundTotals(rows.flatMap(({ row }) => (row ? [row] : [])));
   const waiting = rows
     .filter(({ batch }) => batch.startedAt !== null)
-    .reduce((sum, { row }) => sum + row.total - row.done, 0);
+    .reduce((sum, { row }) => sum + (row ? row.total - row.done : 0), 0);
   const cancelWait = labels.every((q) => q.data)
     ? cancelWaitCount(labels.flatMap((q) => q.data ?? []))
     : null;
   const putItems = pending.data?.items ?? [];
   const put = putawayTotals(putItems);
+  const putMore = pending.hasNextPage || pending.data?.truncated === true;
   const ret = returnTotals(returns.data?.items ?? []);
+  const retMore =
+    returns.data !== undefined &&
+    returns.data.total > returns.data.items.length;
   const poArrivals = (arrivals.data?.arrivals ?? []).filter(
     (a) => a.source === 'purchase_order'
   );
@@ -204,27 +217,29 @@ function HomeBoard({ warehouseId }: { warehouseId: string }) {
               }}
             >
               <div className="flex size-[92px] items-center justify-center rounded-full bg-white text-[22px] font-extrabold text-[#2a7ef5]">
-                {out.pct}%
+                {loaded ? `${out.pct}%` : '-'}
               </div>
             </div>
             <div className="w-[190px] shrink-0">
               <div className="text-sm text-[#52525b]">금일 출고 완료</div>
               <div className="mt-1.5 text-[32px] font-extrabold">
-                <span className="text-[#2a7ef5]">{out.shipped}</span> /{' '}
-                {out.planned}{' '}
+                <span className="text-[#2a7ef5]">
+                  {loaded ? out.shipped : '-'}
+                </span>{' '}
+                / {loaded ? out.planned : '-'}{' '}
                 <span className="text-sm font-normal text-[#71717a]">건</span>
               </div>
             </div>
             <div className="grid flex-1 grid-cols-4 gap-2">
               <Stat
                 label="남은 출고"
-                value={out.planned - out.shipped}
+                value={loaded ? out.planned - out.shipped : null}
                 unit="건"
                 to="/outbound/batches"
               />
               <Stat
                 label="검수 대기"
-                value={waiting}
+                value={loaded ? waiting : null}
                 unit="건"
                 to="/outbound"
               />
@@ -279,22 +294,25 @@ function HomeBoard({ warehouseId }: { warehouseId: string }) {
                     : '-'}
                 </span>
                 <span>
-                  송장 {row.done} / {row.total}건 출고
+                  {row ? `송장 ${row.done} / ${row.total}건 출고` : '-'}
                 </span>
                 <span>
                   <span className="rounded-md bg-[#f1f2f4] px-2.5 py-1 text-[13px] font-semibold">
-                    {row.status}
+                    {row?.status ?? '불러오는 중'}
                   </span>
                 </span>
                 <button
                   type="button"
+                  disabled={
+                    batch.status !== 'created' && batch.status !== 'picking'
+                  }
                   onClick={() =>
                     void navigate({
                       to: '/outbound/batches',
                       state: { batchId: batch.id },
                     })
                   }
-                  className={`h-[38px] rounded-lg text-sm font-semibold text-white ${row.status === '출고 완료' ? 'bg-[#a1a1aa]' : 'bg-[#0d9488]'}`}
+                  className={`h-[38px] rounded-lg bg-[#0d9488] text-sm font-semibold text-white disabled:bg-[#a1a1aa]`}
                 >
                   배치 보기
                 </button>
@@ -377,12 +395,14 @@ function HomeBoard({ warehouseId }: { warehouseId: string }) {
             <Stat
               label="적치 대기"
               value={pending.data ? put.qty : null}
+              more={putMore}
               unit="개"
               to="/putaway"
             />
             <Stat
               label="적치 대기 상품"
               value={pending.data ? put.kinds : null}
+              more={putMore}
               unit="종"
               to="/putaway"
             />
@@ -420,12 +440,14 @@ function HomeBoard({ warehouseId }: { warehouseId: string }) {
             <Stat
               label="도착 대기"
               value={returns.data ? ret.arrive : null}
+              more={retMore}
               unit="건"
               to="/customer-returns"
             />
             <Stat
               label="검수 대기"
               value={returns.data ? ret.inspect : null}
+              more={retMore}
               unit="건"
               to="/customer-returns"
             />
