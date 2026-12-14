@@ -1338,5 +1338,10 @@ describe('출고 메뉴 첫 화면 — 배치 카드', () => {
       await screen.findByRole('status', { name: '지금 배치' })
     ).toHaveTextContent('남은 상자 2 / 2');
     expect(prefs.get('almondwms.outbound.lastBatch')).toContain('b-1');
+
+    fireEvent.click(within(fresh).getByRole('button', { name: /출고검수/ }));
+    await waitFor(() =>
+      expect(screen.getByLabelText('상태')).toHaveTextContent('OB-2001')
+    );
   });
 });

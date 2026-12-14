@@ -179,11 +179,6 @@ function Inspection({
   const batches = useOutboundBatches(warehouseId, 'picking');
   const batchItems = useBatchWorkItems(batchId);
   const batch = batches.data?.find((b) => b.id === batchId);
-  const progress =
-    batch && batchItems.data
-      ? batchProgressOf(batch.batchNumber, batchItems.data)
-      : null;
-  useBatchProgress(progress);
   // 시작만 한 배치는 진행 중 목록에 없다 — 배치 현황이 남긴 번호·이름으로 보인다
   const saved = readLastBatch(prefs);
   const label = batch
@@ -195,6 +190,7 @@ function Inspection({
     label && batchItems.data
       ? batchProgressOf(label.code, batchItems.data)
       : null;
+  useBatchProgress(counted);
   const waitingBatch: WaitingBatch | null =
     label && counted && counted.done < counted.total
       ? { ...counted, name: label.name }
@@ -1001,7 +997,7 @@ function Inspection({
           <div className="grid grid-cols-2 items-start gap-4 max-[900px]:grid-cols-1">
             {last ? <DoneBanner last={last} /> : null}
             <RefillPanel warehouseId={warehouseId} />
-            <RecentList entries={recent} />
+            <RecentList entries={recent} grow />
           </div>
         </div>
       );

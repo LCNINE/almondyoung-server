@@ -41,7 +41,7 @@ export function BatchCards({
   const picks = useQueries({
     queries: batches.map((batch) => ({
       queryKey: ['batch-pick-list', batch.id],
-      staleTime: 60_000,
+      refetchInterval: 30_000,
       retry: false,
       queryFn: () => fetchBatchPickList(api, batch.id),
     })),
