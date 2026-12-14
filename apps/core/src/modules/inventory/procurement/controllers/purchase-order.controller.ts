@@ -33,6 +33,8 @@ import { OrderPurchaseOrderLineDto, MarkLineUnavailableDto } from '../dto/purcha
 import { CancelPurchaseOrderDto } from '../dto/purchase-order/cancel-purchase-order.dto';
 import {
   CancelPurchaseOrderReceiptLineDto,
+  InspectPurchaseOrderDto,
+  PurchaseOrderInspectionResultDto,
   PurchaseOrderReceiptCancelResponseDto,
   PurchaseOrderReceiptResponseDto,
   ReceivePurchaseOrderDto,
@@ -268,6 +270,21 @@ export class PurchaseOrderController {
     @Headers('idempotency-key') headerKey?: string,
   ): Promise<PurchaseOrderReceiptResponseDto> {
     return this.purchaseOrderService.receive(poId, dto, undefined, warehouseOperationContext(dto, user, headerKey));
+  }
+
+  @RequirePermission('inventory.stock.operate')
+  @Post(':poId/inspections')
+  @ApiOperation({ summary: '발주 입고 검수 확정 — 센 수량과 차이 사유를 한 번에. 멱등키 필수' })
+  @ApiResponse({ status: 201, type: PurchaseOrderInspectionResultDto })
+  @ApiResponse({ status: 400, description: '차이 사유 없음·남은 수량 변동·창고 불일치' })
+  @ApiResponse({ status: 409, description: '취소된 발주 · 주문 전/불가/전량 입고/잔량 포기 품목' })
+  async inspect(
+    @Param('poId') poId: string,
+    @Body() dto: InspectPurchaseOrderDto,
+    @User() user?: WarehouseActor,
+    @Headers('idempotency-key') headerKey?: string,
+  ): Promise<PurchaseOrderInspectionResultDto> {
+    return this.purchaseOrderService.inspect(poId, dto, undefined, warehouseOperationContext(dto, user, headerKey));
   }
 
   @RequirePermission('inventory.stock.operate')

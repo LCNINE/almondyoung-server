@@ -5,11 +5,13 @@ import { DbService, InjectTypedDb } from '@app/db';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
 import type { PurchaseOrderLine } from '../../schema/inventory.schema';
-import { InboundReceiptKernel } from '../../inbound/kernel/inbound-receipt.kernel';
+import { InboundReceiptKernel, type RecordArrivalResult } from '../../inbound/kernel/inbound-receipt.kernel';
 import { InventoryIdempotencyService } from '../../core/services/inventory-idempotency.service';
 import { PurchaseOrderResponse } from '../dto/purchase-order.dto';
 import {
   CancelPurchaseOrderReceiptLineDto,
+  InspectPurchaseOrderDto,
+  PurchaseOrderInspectionResultDto,
   PurchaseOrderReceiptCancelResponseDto,
   PurchaseOrderReceiptResponseDto,
   ReceivePurchaseOrderDto,
@@ -19,6 +21,7 @@ import {
 import { PurchaseOrderHeaderDeriver } from './purchase-order-header.deriver';
 import { PurchaseOrderReader } from './purchase-order.reader';
 import { acceptsChanges, outstandingQty } from './purchase-order-status.rules';
+import { planInspection } from './purchase-order-inspection.rules';
 
 const STATUS_LABEL = {
   created: '생성됨',
@@ -57,65 +60,31 @@ export class PurchaseOrderReceivingManager {
       dto.idempotencyKey,
       warehouseRequest({ poId, ...dto } as ReceivePurchaseOrderDto, actorId),
       async (trx) => {
-        const po = await this.lockHeader(trx, poId);
-        if (po.status === 'cancelled') throw new ConflictError('취소된 발주입니다');
-        if (po.sourceWarehouseId !== dto.warehouseId) {
-          const [warehouse] = await trx
-            .select({ name: wmsTables.warehouses.name })
-            .from(wmsTables.warehouses)
-            .where(eq(wmsTables.warehouses.id, po.sourceWarehouseId))
-            .limit(1);
-          throw new BadRequestError(`이 발주는 ${warehouse?.name ?? po.sourceWarehouseId}에서 받습니다`);
-        }
+        await this.lockReceivableHeader(trx, poId, dto.warehouseId);
 
         const skuIds = [...new Set(dto.lines.map((line) => line.skuId))].sort();
         const lockedLines = await this.lockLines(trx, poId, skuIds);
         const lineBySku = new Map(lockedLines.map((line) => [line.skuId, line]));
         for (const requested of dto.lines) {
-          const line = lineBySku.get(requested.skuId);
-          if (!line) throw new NotFoundError(`발주에 없는 품목입니다: ${requested.skuId}`);
-          if (line.status === 'requested') throw new ConflictError(`아직 주문 전인 품목입니다: ${requested.skuId}`);
-          if (line.status === 'unavailable') {
-            throw new ConflictError(`발주 불가로 종결된 품목입니다: ${requested.skuId}`);
-          }
-          if (line.closedAt !== null) throw new ConflictError(`잔량 포기된 품목입니다: ${requested.skuId}`);
-          const outstanding = outstandingQty(line);
-          if (outstanding === 0) throw new ConflictError(`이미 전량 입고된 품목입니다: ${requested.skuId}`);
+          const outstanding = this.assertReceivable(lineBySku.get(requested.skuId), requested.skuId);
           if (requested.quantity > outstanding) {
             throw new ConflictError(`남은 수량 ${outstanding}개를 넘습니다 — 넘는 분량은 간편입고로 받으세요`);
           }
         }
 
-        const arrival = await this.kernel.recordArrival(
+        const arrival = await this.receiveLocked(
+          trx,
+          poId,
+          lineBySku,
           {
-            source: 'purchase_order',
-            actorId,
             warehouseId: dto.warehouseId,
             locationId: dto.locationId,
-            reason: 'planned_inbound',
-            lines: dto.lines.map((line, index) => ({
-              skuId: line.skuId,
-              quantity: line.quantity,
-              memo: line.memo,
-              eventKey: `${warehouseEndpoint('purchase_order.receive', dto)}:${dto.idempotencyKey}:${index}`,
-            })),
+            lines: dto.lines,
+            eventKeyBase: `${warehouseEndpoint('purchase_order.receive', dto)}:${dto.idempotencyKey}`,
           },
-          trx,
+          actorId,
         );
 
-        await trx
-          .insert(wmsTables.purchaseOrderReceiptLines)
-          .values(arrival.lines.map((line) => ({ poId, skuId: line.skuId, receiptLineId: line.id })));
-        for (const received of arrival.lines) {
-          const line = lineBySku.get(received.skuId);
-          if (!line) throw new Error(`validated purchase order line vanished under lock: ${poId}/${received.skuId}`);
-          await trx
-            .update(wmsTables.purchaseOrderLines)
-            .set({ receivedQty: line.receivedQty + received.quantity })
-            .where(
-              and(eq(wmsTables.purchaseOrderLines.poId, poId), eq(wmsTables.purchaseOrderLines.skuId, received.skuId)),
-            );
-        }
         await this.headerDeriver.refresh(poId, trx);
         await this.productSellableQuantity.recalculateAndPublishForSkus(skuIds, trx);
         return {
@@ -126,6 +95,104 @@ export class PurchaseOrderReceivingManager {
             skuId: line.skuId,
             quantity: line.quantity,
           })),
+        };
+      },
+      tx,
+    );
+  }
+
+  async inspect(
+    poId: string,
+    dto: InspectPurchaseOrderDto,
+    tx?: DbTx,
+    actorId?: string,
+  ): Promise<PurchaseOrderInspectionResultDto> {
+    const endpoint = warehouseEndpoint('purchase_order.inspect', dto);
+
+    return this.idempotency.withIdempotency(
+      endpoint,
+      dto.idempotencyKey,
+      warehouseRequest({ poId, ...dto } as InspectPurchaseOrderDto, actorId),
+      async (trx) => {
+        await this.lockReceivableHeader(trx, poId, dto.warehouseId);
+
+        const skuIds = [...new Set(dto.lines.map((line) => line.skuId))].sort();
+        const lockedLines = await this.lockLines(trx, poId, skuIds);
+        const lineBySku = new Map(lockedLines.map((line) => [line.skuId, line]));
+        const plan = planInspection(
+          dto.lines.map((line) => ({
+            skuId: line.skuId,
+            outstanding: this.assertReceivable(lineBySku.get(line.skuId), line.skuId),
+            countedQty: line.countedQty,
+            reason: line.reason,
+          })),
+        );
+
+        const arrival =
+          plan.receive.length > 0
+            ? await this.receiveLocked(
+                trx,
+                poId,
+                lineBySku,
+                { warehouseId: dto.warehouseId, lines: plan.receive, eventKeyBase: `${endpoint}:${dto.idempotencyKey}` },
+                actorId,
+              )
+            : null;
+        const extraArrival =
+          plan.extra.length > 0
+            ? await this.kernel.recordArrival(
+                {
+                  source: 'direct',
+                  method: 'simple',
+                  actorId,
+                  warehouseId: dto.warehouseId,
+                  reason: 'po_inspection_extra',
+                  lines: plan.extra.map((line, index) => ({
+                    skuId: line.skuId,
+                    quantity: line.quantity,
+                    eventKey: `${endpoint}:${dto.idempotencyKey}:extra:${index}`,
+                  })),
+                },
+                trx,
+              )
+            : null;
+
+        const [inspection] = await trx
+          .insert(wmsTables.purchaseOrderInspections)
+          .values({
+            poId,
+            warehouseId: dto.warehouseId,
+            inspectedBy: actorId ?? null,
+            receiptId: arrival?.receipt.id ?? null,
+            extraReceiptId: extraArrival?.receipt.id ?? null,
+          })
+          .returning();
+        if (plan.discrepancies.length > 0) {
+          await trx
+            .insert(wmsTables.purchaseOrderInspectionDiscrepancies)
+            .values(plan.discrepancies.map((line) => ({ inspectionId: inspection.id, ...line })));
+        }
+
+        await this.headerDeriver.refresh(poId, trx);
+        await this.productSellableQuantity.recalculateAndPublishForSkus(skuIds, trx);
+
+        return {
+          inspectionId: inspection.id,
+          poId,
+          receiptId: inspection.receiptId,
+          extraReceiptId: inspection.extraReceiptId,
+          lines: dto.lines.map((line) => {
+            const discrepancy = plan.discrepancies.find((candidate) => candidate.skuId === line.skuId);
+
+            return {
+              skuId: line.skuId,
+              receivedQty: plan.receive.find((candidate) => candidate.skuId === line.skuId)?.quantity ?? 0,
+              extraQty: plan.extra.find((candidate) => candidate.skuId === line.skuId)?.quantity ?? 0,
+              discrepancy: discrepancy
+                ? { kind: discrepancy.kind, reason: discrepancy.reason, quantity: discrepancy.quantity }
+                : null,
+            };
+          }),
         };
       },
       tx,
@@ -227,6 +294,77 @@ export class PurchaseOrderReceivingManager {
 
       return this.reader.findById(poId, trx);
     }, tx);
+  }
+
+  private async lockReceivableHeader(tx: DbTx, poId: string, warehouseId: string): Promise<void> {
+    const po = await this.lockHeader(tx, poId);
+    if (po.status === 'cancelled') throw new ConflictError('취소된 발주입니다');
+    if (po.sourceWarehouseId === warehouseId) return;
+
+    const [warehouse] = await tx
+      .select({ name: wmsTables.warehouses.name })
+      .from(wmsTables.warehouses)
+      .where(eq(wmsTables.warehouses.id, po.sourceWarehouseId))
+      .limit(1);
+    throw new BadRequestError(`이 발주는 ${warehouse?.name ?? po.sourceWarehouseId}에서 받습니다`);
+  }
+
+  /** 받을 수 있는 실발주 라인인지 보고 남은 수량을 돌려준다. */
+  private assertReceivable(line: PurchaseOrderLine | undefined, skuId: string): number {
+    if (!line) throw new NotFoundError(`발주에 없는 품목입니다: ${skuId}`);
+    if (line.status === 'requested') throw new ConflictError(`아직 주문 전인 품목입니다: ${skuId}`);
+    if (line.status === 'unavailable') throw new ConflictError(`발주 불가로 종결된 품목입니다: ${skuId}`);
+    if (line.closedAt !== null) throw new ConflictError(`잔량 포기된 품목입니다: ${skuId}`);
+
+    const outstanding = outstandingQty(line);
+    if (outstanding === 0) throw new ConflictError(`이미 전량 입고된 품목입니다: ${skuId}`);
+
+    return outstanding;
+  }
+
+  private async receiveLocked(
+    tx: DbTx,
+    poId: string,
+    lineBySku: Map<string, PurchaseOrderLine>,
+    input: {
+      warehouseId: string;
+      locationId?: string;
+      lines: { skuId: string; quantity: number; memo?: string }[];
+      eventKeyBase: string;
+    },
+    actorId?: string,
+  ): Promise<RecordArrivalResult> {
+    const arrival = await this.kernel.recordArrival(
+      {
+        source: 'purchase_order',
+        actorId,
+        warehouseId: input.warehouseId,
+        locationId: input.locationId,
+        reason: 'planned_inbound',
+        lines: input.lines.map((line, index) => ({
+          skuId: line.skuId,
+          quantity: line.quantity,
+          memo: line.memo,
+          eventKey: `${input.eventKeyBase}:${index}`,
+        })),
+      },
+      tx,
+    );
+
+    await tx
+      .insert(wmsTables.purchaseOrderReceiptLines)
+      .values(arrival.lines.map((line) => ({ poId, skuId: line.skuId, receiptLineId: line.id })));
+    for (const received of arrival.lines) {
+      const line = lineBySku.get(received.skuId);
+      if (!line) throw new Error(`validated purchase order line vanished under lock: ${poId}/${received.skuId}`);
+
+      await tx
+        .update(wmsTables.purchaseOrderLines)
+        .set({ receivedQty: line.receivedQty + received.quantity })
+        .where(and(eq(wmsTables.purchaseOrderLines.poId, poId), eq(wmsTables.purchaseOrderLines.skuId, received.skuId)));
+    }
+
+    return arrival;
   }
 
   private async lockHeader(tx: DbTx, poId: string) {

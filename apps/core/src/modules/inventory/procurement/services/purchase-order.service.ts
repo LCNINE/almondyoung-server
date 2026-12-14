@@ -15,6 +15,8 @@ import { PurchaseOrderReader } from './purchase-order.reader';
 import { PurchaseOrderReceivingManager } from './purchase-order-receiving.manager';
 import {
   CancelPurchaseOrderReceiptLineDto,
+  InspectPurchaseOrderDto,
+  PurchaseOrderInspectionResultDto,
   PurchaseOrderReceiptCancelResponseDto,
   PurchaseOrderReceiptResponseDto,
   ReceivePurchaseOrderDto,
@@ -93,6 +95,15 @@ export class PurchaseOrderService {
     tx?: DbTx,
   ): Promise<PurchaseOrderResponse> {
     return this.manager.updatePurchaseOrderLines(poId, updateDto, tx);
+  }
+
+  inspect(
+    poId: string,
+    dto: InspectPurchaseOrderDto,
+    tx?: DbTx,
+    actorId?: string,
+  ): Promise<PurchaseOrderInspectionResultDto> {
+    return this.receiving.inspect(poId, dto, tx, actorId);
   }
 
   receive(
