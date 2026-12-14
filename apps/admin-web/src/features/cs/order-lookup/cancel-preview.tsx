@@ -83,6 +83,24 @@ function isOutcome(value: unknown): value is OrderActionOutcome {
   );
 }
 
+function refusalNextStep(code: string): string {
+  switch (code) {
+    case 'ORDER_EDIT_ORDER_CLOSED':
+      return '닫힌 주문입니다. 반품·교환 진행 내역에서 다음 작업을 확인하세요.';
+    case 'TARGET_NOT_IN_ORDER':
+      return '현재 주문과 상품 줄을 다시 선택해 주세요.';
+    case 'BOX_NOT_DRAFT':
+    case 'BOX_IN_WORK':
+    case 'BLOCKED':
+      return '상자와 출고 상태를 확인한 뒤 출고 담당자에게 넘기세요.';
+    case 'NOT_PERMITTED':
+    case 'ORDER_EDIT_NOT_PERMITTED':
+      return '필요 권한을 확인하고 권한 있는 주문 담당자에게 넘기세요.';
+    default:
+      return '주문 상태와 작업 기록을 다시 확인한 뒤 주문 담당자에게 넘기세요.';
+  }
+}
+
 function applyErrorKind(
   error: unknown
 ): 'stale' | 'refused' | 'auth' | 'unknown' {
@@ -545,7 +563,14 @@ export function CancelPreview({
               ? 'Core 미리보기: 현재 조건에서 가능'
               : 'Core 미리보기: 거절'}
           </p>
-          {preview.refusal && <p className="mt-1">{preview.refusal.message}</p>}
+          {preview.refusal && (
+            <>
+              <p className="mt-1">{preview.refusal.message}</p>
+              <p className="mt-1 text-gray-600">
+                다음: {refusalNextStep(preview.refusal.code)}
+              </p>
+            </>
+          )}
           <ul className="mt-2 list-disc space-y-1 pl-5">
             {preview.effects.map((effect, index) => (
               <li key={index}>{effect.text}</li>

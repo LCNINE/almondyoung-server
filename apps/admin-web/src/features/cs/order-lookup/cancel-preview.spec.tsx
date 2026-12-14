@@ -59,6 +59,32 @@ it('이미 닫힌 주문은 상품을 고를 수 없고 새 미리보기를 보�
   expect(post).not.toHaveBeenCalled();
 });
 
+it('Core 미리보기가 거절하면 서버 이유와 다음 길을 함께 보인다', async () => {
+  post.mockResolvedValue({
+    data: {
+      kind: 'cancel',
+      allowed: false,
+      refusal: {
+        code: 'ORDER_EDIT_ORDER_CLOSED',
+        message: '주문이 닫혔습니다',
+      },
+      effects: [],
+      token: null,
+    },
+  });
+
+  renderPreview();
+  fireEvent.click(screen.getByRole('button', { name: '영향 미리보기' }));
+
+  expect(await screen.findByText('주문이 닫혔습니다')).toBeTruthy();
+  expect(screen.getByText(/다음: 닫힌 주문입니다/)).toBeTruthy();
+  expect(
+    screen
+      .getByRole('button', { name: '선택 상품 취소 적용' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+});
+
 it('선택 상품만 Core 취소 미리보기에 보내고 입력 변경 시 미리보기를 무효화한다', async () => {
   post.mockResolvedValue({
     data: {
