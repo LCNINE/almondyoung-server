@@ -80,6 +80,12 @@ export function useWorkAreaBlocked(
           : path.startsWith(`/${kind}/`)
   );
 }
+/** 작업 영역이 기기 기록을 아직 읽는 중이다(오류 아님) — 막힘과 달리 끝나기를 기다려도 된다 */
+export function useWorkAreaRestoring() {
+  const state = useContext(AreaContext);
+  return !state.problem && !!state.restoring;
+}
+
 export function WorkArea({
   kind,
   scanAllowance,

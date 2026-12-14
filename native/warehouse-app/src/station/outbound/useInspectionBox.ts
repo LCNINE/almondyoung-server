@@ -3,7 +3,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { errorMessage } from '../../core/data/errorMessage';
 import { ApiError } from '../../core/data/httpClient';
 import { useWorkScanQueue } from '../../core/hardware/scan/useWorkScanQueue';
-import { useWorkAreaBlocked } from '../../core/operations/WorkBoundary';
+import { useWorkAreaBlocked, useWorkAreaRestoring } from '../../core/operations/WorkBoundary';
 import { rememberBoxLabel } from '../../core/operations/boxChecks';
 import { useWorkRuntime } from '../../core/operations/OperationContext';
 import { useBoxChecks, useOtherWorkName } from '../../core/operations/workArea';
@@ -124,6 +124,7 @@ export function useInspectionBox(box: ShipmentByWaybill, events: InspectionBoxEv
   const areaBlocked = useWorkAreaBlocked('outbound', scanAllowance);
   // 이 박스의 작업·연결 확인만 — 다른 작업(입고 등)의 결과 모름은 상품 입력만 막고 내려놓기·전환은 막지 않는다
   const boxBlocked = useWorkAreaBlocked('outbound', scanAllowance, undefined, true);
+  const areaRestoring = useWorkAreaRestoring();
   const intakeBlocked = !queue.ready || !!queue.error() || areaBlocked || force.isPending;
   const otherWork = useOtherWorkName();
 
@@ -151,6 +152,8 @@ export function useInspectionBox(box: ShipmentByWaybill, events: InspectionBoxEv
   // settle 을 기다리는 쪽(내려놓기·전환). 결과를 모르는 단순출고 스캔은 실행기의 약속이 풀리지 않은 채 머물러
   // 큐의 drain 이 끝나지 않는다 — 그래서 «비었다» 와 «확인 못 한 것이 생겼다» 를 렌더마다 직접 본다.
   const waiters = useRef<Array<{ resolve: (outcome: SettleOutcome) => void; reject: (error: Error) => void }>>([]);
+  // 저장된 스캔을 아직 읽거나 다시 보내는 중 — 오류가 아니면 거절하지 않고 끝날 때까지 기다린다(상자를 연 직후의 Esc)
+  const restoring = !queue.error() && (areaRestoring || (!queue.ready && !boxBlocked));
   const unsettled = !queue.ready || !!queue.error() || boxBlocked;
   const waitingForNetwork = scan.isPaused ? queue.size() : 0;
   // 렌더를 기다리지 않는 판정 — 끊긴 직후 찍은 스캔은 아직 멈춤으로 그려지기 전일 수 있다
@@ -160,7 +163,8 @@ export function useInspectionBox(box: ShipmentByWaybill, events: InspectionBoxEv
     if (checking && !storageFailed) {
       // 뒤에 찍은 스캔이 아직 저장 중이면 저장될 때까지 기다린다 — 저장 전에 떠나면 그 스캔을 잃는다
       if (!queue.unsaved()) waiters.current.splice(0).forEach((w) => w.resolve('checking'));
-    } else if (unsettled) waiters.current.splice(0).forEach((w) => w.reject(new Error(UNCERTAIN_SCAN_MESSAGE)));
+    } else if (restoring) return;
+    else if (unsettled) waiters.current.splice(0).forEach((w) => w.reject(new Error(UNCERTAIN_SCAN_MESSAGE)));
     else if (waitingForNetwork > 0) waiters.current.splice(0).forEach((w) => w.reject(new ScanWaitingError()));
     else if (queue.size() === 0) waiters.current.splice(0).forEach((w) => w.resolve('settled'));
   });
@@ -200,7 +204,8 @@ export function useInspectionBox(box: ShipmentByWaybill, events: InspectionBoxEv
      */
     settle(): Promise<SettleOutcome> {
       if (leavable()) return Promise.resolve('checking');
-      if (!queue.ready || queue.error() || boxBlocked || forcing.current > 0) return Promise.reject(new Error(UNCERTAIN_SCAN_MESSAGE));
+      if (queue.error() || (boxBlocked && !areaRestoring) || forcing.current > 0) return Promise.reject(new Error(UNCERTAIN_SCAN_MESSAGE));
+      if (!queue.ready || areaRestoring) return new Promise<SettleOutcome>((resolve, reject) => waiters.current.push({ resolve, reject }));
       if (waitingNow()) return Promise.reject(new ScanWaitingError());
       if (queue.size() === 0) return Promise.resolve('settled');
       return new Promise<SettleOutcome>((resolve, reject) => {

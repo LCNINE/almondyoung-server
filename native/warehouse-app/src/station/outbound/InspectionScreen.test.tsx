@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { onlineManager } from '@tanstack/react-query';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DevicePrefs } from '../../core/data/devicePrefs';
+import { createOperationStore, type OperationStore } from '../../core/operations/operationStore';
 import { writeLastBox } from '../../domains/outbound/lastBox';
 import type { ShipmentByWaybill } from '../../domains/outbound/types';
 import { batchSummary, type FakeBox } from './__fixtures__/outboundServer';
@@ -21,6 +22,8 @@ import {
 
 const progress = () => screen.getByRole('status', { name: '진행' });
 const heading = (trackingNo: string) => screen.getByRole('heading', { name: trackingNo });
+
+const RESTORING = '저장된 작업을 확인하고 있어요. 잠시만 기다려 주세요.';
 
 describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 마지막 스캔 = 출고(스펙 §6)', () => {
   it('송장을 찍으면 상자가 열린다 — 송장번호·받는 분·택배사, 송장 순서 품목 표. 배송메모는 보이지 않는다', async () => {
@@ -233,6 +236,98 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     expect(server.scans.filter((s) => s.shipmentId === 's-1')).toHaveLength(1);
     await waitFor(async () => expect(await runtime.store.pending('scope')).toHaveLength(0));
     expect(screen.queryByRole('button', { name: /확인할 일/ })).toBeNull();
+  });
+
+  it('상자를 연 직후 저장된 스캔을 아직 읽는 중에 Esc 를 눌러도 «확인하지 못했어요» 로 막지 않고, 다 읽은 뒤 내려놓는다', async () => {
+    const base = createOperationStore(crypto.randomUUID());
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const store: OperationStore = {
+      ...base,
+      draft: async <T,>(id: string, update?: (previous: T | undefined) => T) => {
+        if (!update && id.includes(':scan:outbound:')) await held;
+        return base.draft<T>(id, update);
+      },
+    };
+    const { server } = await setupInspection({ store });
+    scan('421033881907');
+    expect(await screen.findByRole('heading', { name: '4210-3388-1907' })).toBeInTheDocument();
+    await act(async () => {});
+    press('Escape');
+    await act(async () => {});
+    release();
+    expect(await screen.findByText('송장을 찍어 주세요')).toBeInTheDocument();
+    expect(screen.queryByText(/앞 스캔이 처리됐는지 확인하지 못했어요/)).toBeNull();
+    expect(server.scans).toEqual([]);
+  });
+
+  it('Esc 를 기다리는 동안 저장된 스캔 읽기가 실패하면 기다림을 풀고 «확인하지 못했어요» 로 막는다', async () => {
+    const base = createOperationStore(crypto.randomUUID());
+    let fail!: () => void;
+    const held = new Promise<void>((_, reject) => (fail = () => reject(new Error('idb read failed'))));
+    void held.catch(() => {});
+    const store: OperationStore = {
+      ...base,
+      draft: async <T,>(id: string, update?: (previous: T | undefined) => T) => {
+        if (!update && id.includes(':scan:outbound:')) await held;
+        return base.draft<T>(id, update);
+      },
+    };
+    await setupInspection({ store });
+    scan('421033881907');
+    expect(await screen.findByRole('heading', { name: '4210-3388-1907' })).toBeInTheDocument();
+    await act(async () => {});
+    press('Escape');
+    await act(async () => {});
+    fail();
+    expect((await screen.findAllByText(/앞 스캔이 처리됐는지 확인하지 못했어요/)).length).toBeGreaterThan(0);
+    expect(screen.getByRole('heading', { name: '4210-3388-1907' })).toBeInTheDocument();
+    expect(screen.queryByText('송장을 찍어 주세요')).toBeNull();
+  });
+
+  it('Esc 를 기다리는 동안 작업 기록 확인이 실패하면 기다림을 풀고 내려놓지 않는다', async () => {
+    const base = createOperationStore(crypto.randomUUID());
+    let armed = false;
+    let fail!: () => void;
+    const held = new Promise<void>((_, reject) => (fail = () => reject(new Error('idb read failed'))));
+    void held.catch(() => {});
+    const store: OperationStore = {
+      ...base,
+      pending: async (scope: string) => {
+        if (armed) await held;
+        return base.pending(scope);
+      },
+    };
+    await setupInspection({ store });
+    scan('421033881907');
+    expect(await screen.findByRole('heading', { name: '4210-3388-1907' })).toBeInTheDocument();
+    // 첫 확인이 끝난 뒤에 건다 — 끝나기 전이면 다시 연결 확인이 그 확인에 합류해, 붙잡지 못한 채 «준비됨» 으로 끝난다
+    await waitFor(() => expect(screen.queryByText(RESTORING)).toBeNull());
+    armed = true;
+    let reached!: () => void;
+    const reading = new Promise<void>((resolve) => (reached = resolve));
+    const pending = store.pending;
+    store.pending = async (scope: string) => {
+      if (armed) reached();
+      return pending(scope);
+    };
+    // 다시 연결되면 작업 영역이 기록을 다시 읽는다 — 그 읽기가 멈춘 동안 Esc
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await act(async () => {
+      await reading;
+    });
+    expect(screen.getByText(RESTORING)).toBeInTheDocument();
+    press('Escape');
+    await act(async () => {});
+    expect(screen.getByRole('heading', { name: '4210-3388-1907' })).toBeInTheDocument();
+    fail();
+    expect(await screen.findByText('작업 저장소나 서버 연결을 확인하지 못했어요. 연결을 확인해 주세요.')).toBeInTheDocument();
+    // 기다림이 풀려 거절돼야 한다 — 영영 기다리기만 해도 화면은 상자에 남으므로 거절 문구로 판정한다
+    expect((await screen.findAllByText(/앞 스캔이 처리됐는지 확인하지 못했어요/)).length).toBeGreaterThan(0);
+    expect(screen.getByRole('heading', { name: '4210-3388-1907' })).toBeInTheDocument();
+    expect(screen.queryByText('송장을 찍어 주세요')).toBeNull();
   });
 
   it('입고 작업의 결과를 모르는 동안에도 보낸 스캔이 없는 상자는 다른 송장으로 바꾸고 내려놓을 수 있다 — 상품은 받지 않고 그 작업을 알린다', async () => {
