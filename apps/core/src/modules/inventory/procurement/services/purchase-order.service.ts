@@ -170,7 +170,7 @@ export class PurchaseOrderService {
     offset = 0,
     tx?: DbTx,
     hasDiscrepancy?: boolean,
-  ): Promise<PurchaseOrderResponse[]> {
+  ): Promise<{ data: PurchaseOrderResponse[]; total: number }> {
     return this.reader.findMany(status, type, limit, offset, tx, hasDiscrepancy);
   }
 }
