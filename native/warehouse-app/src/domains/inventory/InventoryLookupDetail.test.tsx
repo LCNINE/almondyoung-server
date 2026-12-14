@@ -198,6 +198,15 @@ function clientFor(
       if (opts.path === STOCK_PATH) return warehouseStock();
       if (opts.path.startsWith('/waiting-orders?'))
         return waitingOrders(opts.path);
+      if (opts.path === '/inventory/stocks/sku/sku-2/warehouse/w-1')
+        return {
+          summary: {
+            currentQuantity: 0,
+            availableQuantity: 0,
+            reservedQuantity: 0,
+          },
+          details: [],
+        };
       if (opts.path === '/inventory/stocks/sku/sku-1/warehouse/w-2')
         return { summary: {}, details: [] };
       if (opts.path === '/locations/warehouses/w-2?isSystem=true&limit=100')
@@ -276,50 +285,83 @@ async function searchFor(term: string) {
 }
 
 describe('InventoryLookupScreen 목록과 상세 카드', () => {
-  it('제목과 설명, 상품 목록의 결과 수와 사진·옵션·코드·재고를 보인다', async () => {
+  it('제목과 상품 카드의 결과 수·사진·옵션·코드를 보인다', async () => {
     renderLookup(clientFor());
     expect(
       await screen.findByRole('heading', { name: '재고 조회' })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText('상품을 찾고, 위치와 수량을 확인하세요.')
     ).toBeInTheDocument();
     await searchFor('셔츠');
 
     const list = await screen.findByRole('region', { name: '상품 목록' });
     expect(await within(list).findByText('2개 결과')).toBeInTheDocument();
+    const card = within(list).getByLabelText('코튼셔츠');
+    expect(within(card).getByText('M / 흰색')).toBeInTheDocument();
+    expect(within(card).getByText('CT-001')).toBeInTheDocument();
+    expect(card.querySelector('img')).not.toBeNull();
+    expect(await within(card).findByLabelText('현재고')).toHaveTextContent(
+      '15'
+    );
+    expect(within(card).getByLabelText('출고 예약')).toHaveTextContent('3');
+    expect(within(card).getByLabelText('가용')).toHaveTextContent('12');
+    expect(await within(card).findByLabelText('적치 대기')).toHaveTextContent(
+      '3'
+    );
+    expect(within(card).getByText('A-01-02')).toBeInTheDocument();
+    const second = within(list).getByLabelText('린넨셔츠');
+    expect(await within(second).findByLabelText('현재고')).toHaveTextContent(
+      '0'
+    );
+    expect(within(second).queryByRole('alert')).not.toBeInTheDocument();
     expect(
-      within(list).getByRole('columnheader', { name: /상품 \/ 옵션/ })
+      within(card).getByRole('button', { name: '코튼셔츠 재고 상세' })
     ).toBeInTheDocument();
-    expect(
-      within(list).getByRole('columnheader', { name: /코드/ })
-    ).toBeInTheDocument();
-    expect(
-      within(list).getByRole('columnheader', { name: '재고' })
-    ).toBeInTheDocument();
-    const row = within(list)
-      .getByRole('button', { name: '코튼셔츠 재고 상세' })
-      .closest('tr')!;
-    expect(within(row).getByText('M / 흰색')).toBeInTheDocument();
-    expect(within(row).getByText('CT-001')).toBeInTheDocument();
-    expect(within(row).getByText('15')).toBeInTheDocument();
-    expect(row.querySelector('img')).not.toBeNull();
-    expect(within(list).getByText('품절')).toBeInTheDocument();
     expect(
       screen.queryByRole('complementary', { name: '상품 재고' })
     ).not.toBeInTheDocument();
   });
 
-  it('행을 고르면 오른쪽 카드에 전체·가용·예약 수량과 위치별 재고를 보인다', async () => {
+  it('카드에서 라벨 출력을 누르면 그 상품의 라벨 패널이 열린다', async () => {
+    renderLookup(clientFor());
+    const user = await searchFor('셔츠');
+    const card = (
+      await screen.findByRole('region', { name: '상품 목록' })
+    ).querySelector<HTMLElement>('[aria-label="코튼셔츠"]')!;
+    await user.click(within(card).getByRole('button', { name: '라벨 출력' }));
+    expect(
+      await within(card).findByRole('region', { name: '라벨 출력' })
+    ).toBeInTheDocument();
+  });
+
+  it('카드의 재고를 못 불러오면 수량을 단정하지 않고 다시 확인하게 한다', async () => {
+    renderLookup(
+      clientFor(
+        ITEMS,
+        async () => HISTORY,
+        async () => TABLE[SYSTEM_PATH],
+        async () => ({ items: [] }),
+        async () => {
+          throw new ApiError('boom', 500);
+        }
+      )
+    );
+    await searchFor('셔츠');
+    const card = await within(
+      await screen.findByRole('region', { name: '상품 목록' })
+    ).findByLabelText('코튼셔츠');
+    expect(
+      await within(card).findByText(/재고를 불러오지 못했어요/)
+    ).toBeInTheDocument();
+    expect(within(card).getByLabelText('적치 대기')).toHaveTextContent('-');
+    expect(within(card).getByLabelText('현재고')).toHaveTextContent('-');
+  });
+
+  it('카드의 상세를 누르면 상품 재고 카드에 전체·가용·예약 수량과 위치별 재고를 보인다', async () => {
     renderLookup(clientFor());
     const user = await searchFor('셔츠');
     await user.click(
       await screen.findByRole('button', { name: '코튼셔츠 재고 상세' })
     );
 
-    expect(
-      screen.getByRole('button', { name: '코튼셔츠 재고 상세' })
-    ).toHaveAttribute('aria-pressed', 'true');
     const card = await screen.findByRole('complementary', {
       name: '상품 재고',
     });
@@ -502,6 +544,7 @@ describe('InventoryLookupScreen 목록과 상세 카드', () => {
       expect(
         await within(card).findByRole('region', { name: '수불 이력' })
       ).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: '‹ 목록으로' }));
       view.unmount();
     }
   });
@@ -562,11 +605,8 @@ describe('InventoryLookupScreen 목록과 상세 카드', () => {
     expect(within(list).getByText('0개 결과')).toBeInTheDocument();
   });
 
-  it('스테이션에서 고른 상품의 라벨 출력과 SKU 라벨로 라벨 패널을 열고 재고 조정으로 들어간다', async () => {
+  it('스테이션에서 고른 상품의 SKU 라벨로 라벨 패널을 열고 재고 조정으로 들어간다', async () => {
     renderLookup(clientFor());
-    expect(
-      await screen.findByRole('button', { name: '라벨 출력' })
-    ).toBeDisabled();
     const user = await searchFor('셔츠');
     await user.click(
       await screen.findByRole('button', { name: '코튼셔츠 재고 상세' })
@@ -578,7 +618,7 @@ describe('InventoryLookupScreen 목록과 상세 카드', () => {
     expect(
       within(card).queryByRole('region', { name: '라벨 출력' })
     ).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '라벨 출력' }));
+    await user.click(within(card).getByRole('button', { name: 'SKU 라벨' }));
     expect(
       await within(card).findByRole('region', { name: '라벨 출력' })
     ).toBeInTheDocument();
