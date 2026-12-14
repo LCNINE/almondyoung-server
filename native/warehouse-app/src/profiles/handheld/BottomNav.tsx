@@ -9,6 +9,12 @@ const ITEMS = [
     icon: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
     owns: ['/inventory', '/movement', '/stocktaking'],
   },
+  {
+    to: '/locations',
+    label: '로케이션',
+    icon: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5',
+    owns: ['/locations'],
+  },
   null,
   {
     to: '/inbound',

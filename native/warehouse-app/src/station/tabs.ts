@@ -9,6 +9,7 @@ export type StationPath =
   | '/inbound/quick'
   | '/putaway'
   | '/putaway/location-labels'
+  | '/locations'
   | '/returns/putaway'
   | '/movement'
   | '/stocktaking'

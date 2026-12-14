@@ -136,6 +136,7 @@ export function renderStation(
     '/returns/putaway',
     '/customer-returns',
     '/settings',
+    '/locations',
   ].map((p) =>
     createRoute({
       getParentRoute: () => root,
