@@ -3,7 +3,7 @@ import * as postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { and, eq } from 'drizzle-orm';
 import { DbService } from '@app/db';
-import { BadRequestError, ConflictError } from '@app/shared';
+import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
 import { Database, inRollbackTx, makeInboundReceiptKernel } from '../../inbound/services/__fixtures__/inbound-harness';
 import { InventoryIdempotencyService } from '../../core/services/inventory-idempotency.service';
@@ -311,6 +311,102 @@ describeIfDb('PurchaseOrderReceivingManager.inspect (DB integration)', () => {
       await expect(
         receiving.inspect(fixture.poId, inspectDto(fixture, [{ skuId: fixture.skuIds[0], countedQty: 10 }])),
       ).rejects.toThrow(new ConflictError('취소된 발주입니다'));
+    });
+  });
+
+  describe('검수 차이 조회와 전달 표시', () => {
+    it('검수 목록은 최신 먼저, 차이 없는 검수도 빈 목록으로 돌려준다', async () => {
+      await inRollbackTx(db, async (trx) => {
+        const fixture = await seedOrderedPo(trx);
+        const { receiving, reader } = buildManagers(trx);
+        const first = await receiving.inspect(
+          fixture.poId,
+          inspectDto(fixture, [{ skuId: fixture.skuIds[0], countedQty: 10 }]),
+        );
+        await trx
+          .update(wmsTables.purchaseOrderInspections)
+          .set({ inspectedAt: new Date(Date.now() - 60_000) })
+          .where(eq(wmsTables.purchaseOrderInspections.id, first.inspectionId));
+        const second = await receiving.inspect(
+          fixture.poId,
+          inspectDto(fixture, [{ skuId: fixture.skuIds[1], countedQty: 7, reason: 'damaged' }]),
+        );
+
+        const inspections = await reader.findInspections(fixture.poId);
+
+        expect(inspections.map((inspection) => inspection.id)).toEqual([second.inspectionId, first.inspectionId]);
+        expect(inspections[0].discrepancies).toEqual([
+          { skuId: fixture.skuIds[1], skuName: 'inspect-sku-1', kind: 'short', reason: 'damaged', quantity: 3 },
+        ]);
+        expect(inspections[1].discrepancies).toEqual([]);
+      });
+    });
+
+    it('발주 상세와 목록에 차이 요약을 붙이고, 차이 있는 발주만 거를 수 있다', async () => {
+      await inRollbackTx(db, async (trx) => {
+        const withDiff = await seedOrderedPo(trx);
+        const clean = await seedOrderedPo(trx);
+        const { receiving, reader } = buildManagers(trx);
+        await receiving.inspect(
+          withDiff.poId,
+          inspectDto(withDiff, [
+            { skuId: withDiff.skuIds[0], countedQty: 7, reason: 'not_arrived' },
+            { skuId: withDiff.skuIds[1], countedQty: 12, reason: 'extra' },
+          ]),
+        );
+        await receiving.inspect(clean.poId, inspectDto(clean, [{ skuId: clean.skuIds[0], countedQty: 10 }]));
+
+        expect((await reader.findById(withDiff.poId)).discrepancySummary).toMatchObject({
+          inspectionCount: 1,
+          discrepancyCount: 2,
+          shortQty: 3,
+          overQty: 2,
+          unnotifiedCount: 1,
+        });
+        expect((await reader.findById(clean.poId)).discrepancySummary).toBeNull();
+
+        const filtered = await reader.findMany(undefined, undefined, 500, 0, undefined, true);
+        const ids = filtered.map((po) => po.id);
+        expect(ids).toContain(withDiff.poId);
+        expect(ids).not.toContain(clean.poId);
+      });
+    });
+
+    it('전달함 표시는 두 번 눌러도 처음 사람·시각을 유지하고, 되돌리기는 여러 번 해도 된다', async () => {
+      await inRollbackTx(db, async (trx) => {
+        const fixture = await seedOrderedPo(trx);
+        const { receiving, reader } = buildManagers(trx);
+        const { inspectionId } = await receiving.inspect(
+          fixture.poId,
+          inspectDto(fixture, [{ skuId: fixture.skuIds[0], countedQty: 9, reason: 'later' }]),
+        );
+        const otherUser = randomUUID();
+
+        const marked = await receiving.setSupplierNotified(inspectionId, true, USER_ID);
+        const markedAgain = await receiving.setSupplierNotified(inspectionId, true, otherUser);
+
+        expect(marked.supplierNotifiedBy).toBe(USER_ID);
+        expect(markedAgain.supplierNotifiedBy).toBe(USER_ID);
+        expect(markedAgain.supplierNotifiedAt).toEqual(marked.supplierNotifiedAt);
+        expect((await reader.findById(fixture.poId)).discrepancySummary?.unnotifiedCount).toBe(0);
+
+        await receiving.setSupplierNotified(inspectionId, false, USER_ID);
+        const cleared = await receiving.setSupplierNotified(inspectionId, false, USER_ID);
+
+        expect(cleared).toMatchObject({ supplierNotifiedAt: null, supplierNotifiedBy: null });
+        expect((await reader.findById(fixture.poId)).discrepancySummary?.unnotifiedCount).toBe(1);
+      });
+    });
+
+    it('없는 검수에 전달 표시를 하면 찾을 수 없다고 한다', async () => {
+      await inRollbackTx(db, async (trx) => {
+        const { receiving } = buildManagers(trx);
+        const missing = randomUUID();
+
+        await expect(receiving.setSupplierNotified(missing, true, USER_ID)).rejects.toThrow(
+          new NotFoundError(`검수를 찾을 수 없습니다: ${missing}`),
+        );
+      });
     });
   });
 });

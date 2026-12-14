@@ -1,6 +1,6 @@
 import { warehouseEndpoint, warehouseRequest } from '../../core/services/warehouse-operation-contract';
 import { Injectable } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { DbService, InjectTypedDb } from '@app/db';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
@@ -8,6 +8,7 @@ import type { PurchaseOrderLine } from '../../schema/inventory.schema';
 import { InboundReceiptKernel, type RecordArrivalResult } from '../../inbound/kernel/inbound-receipt.kernel';
 import { InventoryIdempotencyService } from '../../core/services/inventory-idempotency.service';
 import { PurchaseOrderResponse } from '../dto/purchase-order.dto';
+import { PurchaseOrderInspectionDto } from '../dto/purchase-order/purchase-order-response.dto';
 import {
   CancelPurchaseOrderReceiptLineDto,
   InspectPurchaseOrderDto,
@@ -197,6 +198,38 @@ export class PurchaseOrderReceivingManager {
       },
       tx,
     );
+  }
+
+  async setSupplierNotified(
+    inspectionId: string,
+    notified: boolean,
+    userId: string,
+    tx?: DbTx,
+  ): Promise<PurchaseOrderInspectionDto> {
+    return this.dbService.run(async (trx) => {
+      const inspections = wmsTables.purchaseOrderInspections;
+      const [exists] = await trx
+        .select({ id: inspections.id })
+        .from(inspections)
+        .where(eq(inspections.id, inspectionId))
+        .limit(1)
+        .for('update');
+      if (!exists) throw new NotFoundError(`검수를 찾을 수 없습니다: ${inspectionId}`);
+
+      if (notified) {
+        await trx
+          .update(inspections)
+          .set({ supplierNotifiedAt: new Date(), supplierNotifiedBy: userId })
+          .where(and(eq(inspections.id, inspectionId), isNull(inspections.supplierNotifiedAt)));
+      } else {
+        await trx
+          .update(inspections)
+          .set({ supplierNotifiedAt: null, supplierNotifiedBy: null })
+          .where(eq(inspections.id, inspectionId));
+      }
+
+      return this.reader.findInspection(inspectionId, trx);
+    }, tx);
   }
 
   async cancelReceiptLine(

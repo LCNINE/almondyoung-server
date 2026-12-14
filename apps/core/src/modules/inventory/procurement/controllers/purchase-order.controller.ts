@@ -28,7 +28,7 @@ import {
   PurchaseOrderStatus,
   PurchaseOrderType,
 } from '../dto/purchase-order.dto';
-import { PurchaseOrderResponseDto } from '../dto/purchase-order/purchase-order-response.dto';
+import { PurchaseOrderInspectionDto, PurchaseOrderResponseDto } from '../dto/purchase-order/purchase-order-response.dto';
 import { OrderPurchaseOrderLineDto, MarkLineUnavailableDto } from '../dto/purchase-order/execute-line.dto';
 import { CancelPurchaseOrderDto } from '../dto/purchase-order/cancel-purchase-order.dto';
 import {
@@ -39,6 +39,7 @@ import {
   PurchaseOrderReceiptResponseDto,
   ReceivePurchaseOrderDto,
   ShortClosePurchaseOrderLineDto,
+  SupplierNotificationDto,
   UpdateLineExpectedArrivalDto,
 } from '../dto/purchase-order/receiving.dto';
 
@@ -104,6 +105,7 @@ export class PurchaseOrderController {
     required: false,
     description: '오프셋 (기본: 0)',
   })
+  @ApiQuery({ name: 'hasDiscrepancy', type: Boolean, required: false, description: 'true 면 검수 차이가 있는 발주만' })
   @ApiResponse({ status: 200, description: '발주 목록', type: [PurchaseOrderResponseDto] })
   @ApiResponse({ status: 403, description: '재고 마스터데이터 관리 권한이 없습니다.' })
   async getPurchaseOrders(
@@ -111,8 +113,9 @@ export class PurchaseOrderController {
     @Query('type') type?: PurchaseOrderType,
     @Query('limit') limit?: number,
     @Query('offset') offset?: number,
+    @Query('hasDiscrepancy') hasDiscrepancy?: string,
   ): Promise<PurchaseOrderResponse[]> {
-    return this.purchaseOrderService.getPurchaseOrders(status, type, limit, offset);
+    return this.purchaseOrderService.getPurchaseOrders(status, type, limit, offset, undefined, hasDiscrepancy === 'true');
   }
 
   // ========== 발주대기리스트 (Cart) 관리 ==========
@@ -285,6 +288,26 @@ export class PurchaseOrderController {
     @Headers('idempotency-key') headerKey?: string,
   ): Promise<PurchaseOrderInspectionResultDto> {
     return this.purchaseOrderService.inspect(poId, dto, undefined, warehouseOperationContext(dto, user, headerKey));
+  }
+
+  @RequirePermission('inventory.master.read')
+  @Get(':poId/inspections')
+  @ApiOperation({ summary: '발주 검수 기록과 차이 — 최신 먼저' })
+  @ApiResponse({ status: 200, type: [PurchaseOrderInspectionDto] })
+  async getInspections(@Param('poId') poId: string): Promise<PurchaseOrderInspectionDto[]> {
+    return this.purchaseOrderService.getInspections(poId);
+  }
+
+  @RequirePermission('inventory.master.write')
+  @Patch('inspections/:inspectionId/supplier-notification')
+  @ApiOperation({ summary: '검수 차이를 발주처에 전달함으로 표시하거나 되돌린다' })
+  @ApiResponse({ status: 200, type: PurchaseOrderInspectionDto })
+  async setSupplierNotification(
+    @Param('inspectionId') inspectionId: string,
+    @Body() dto: SupplierNotificationDto,
+    @User() user: JwtPayload,
+  ): Promise<PurchaseOrderInspectionDto> {
+    return this.purchaseOrderService.setSupplierNotified(inspectionId, dto.notified, user.userId);
   }
 
   @RequirePermission('inventory.stock.operate')

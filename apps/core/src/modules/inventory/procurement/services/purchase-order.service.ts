@@ -10,6 +10,7 @@ import {
 } from '../dto/purchase-order.dto';
 import { OrderPurchaseOrderLineDto, MarkLineUnavailableDto } from '../dto/purchase-order/execute-line.dto';
 import { CancelPurchaseOrderDto } from '../dto/purchase-order/cancel-purchase-order.dto';
+import { PurchaseOrderInspectionDto } from '../dto/purchase-order/purchase-order-response.dto';
 import { PurchaseOrderManager } from './purchase-order.manager';
 import { PurchaseOrderReader } from './purchase-order.reader';
 import { PurchaseOrderReceivingManager } from './purchase-order-receiving.manager';
@@ -106,6 +107,19 @@ export class PurchaseOrderService {
     return this.receiving.inspect(poId, dto, tx, actorId);
   }
 
+  setSupplierNotified(
+    inspectionId: string,
+    notified: boolean,
+    userId: string,
+    tx?: DbTx,
+  ): Promise<PurchaseOrderInspectionDto> {
+    return this.receiving.setSupplierNotified(inspectionId, notified, userId, tx);
+  }
+
+  getInspections(poId: string, tx?: DbTx): Promise<PurchaseOrderInspectionDto[]> {
+    return this.reader.findInspections(poId, tx);
+  }
+
   receive(
     poId: string,
     dto: ReceivePurchaseOrderDto,
@@ -155,7 +169,8 @@ export class PurchaseOrderService {
     limit = 50,
     offset = 0,
     tx?: DbTx,
+    hasDiscrepancy?: boolean,
   ): Promise<PurchaseOrderResponse[]> {
-    return this.reader.findMany(status, type, limit, offset, tx);
+    return this.reader.findMany(status, type, limit, offset, tx, hasDiscrepancy);
   }
 }

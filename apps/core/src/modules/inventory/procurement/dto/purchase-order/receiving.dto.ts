@@ -4,6 +4,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsDefined,
   IsIn,
   IsInt,
@@ -119,6 +120,12 @@ export class InspectPurchaseOrderDto extends WarehouseOperationVersionDto {
   @Type(() => InspectPurchaseOrderLineDto)
   @Validate(UniqueSkuIdsConstraint)
   lines: InspectPurchaseOrderLineDto[];
+}
+
+export class SupplierNotificationDto {
+  @ApiProperty({ description: 'true 면 발주처에 전달함으로 표시, false 면 되돌린다' })
+  @IsBoolean()
+  notified: boolean;
 }
 
 export class CancelPurchaseOrderReceiptLineDto extends WarehouseOperationVersionDto {

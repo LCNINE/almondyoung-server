@@ -2,6 +2,11 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { PurchaseOrderStatus, PurchaseOrderType } from '../purchase-order.dto';
 import { SupplierResponseDto } from '../../../suppliers/dto/supplier-response.dto';
 import { ReceivingProgress } from '../../services/purchase-order-status.rules';
+import {
+  INSPECTION_REASONS,
+  type DiscrepancyKind,
+  type InspectionReason,
+} from '../../services/purchase-order-inspection.rules';
 
 export type PurchaseOrderLineStatus = 'requested' | 'ordered' | 'unavailable';
 
@@ -53,6 +58,34 @@ export class PurchaseOrderLineDto {
   sku?: PurchaseOrderLineSkuDto;
 }
 
+export class PurchaseOrderDiscrepancySummaryDto {
+  @ApiProperty({ description: '차이가 있는 검수 수' }) inspectionCount: number;
+  @ApiProperty() discrepancyCount: number;
+  @ApiProperty() shortQty: number;
+  @ApiProperty() overQty: number;
+  @ApiProperty({ description: '발주처에 전달 표시가 안 된 차이 있는 검수 수' }) unnotifiedCount: number;
+  @ApiProperty() lastInspectedAt: Date;
+}
+
+export class PurchaseOrderInspectionDiscrepancyDto {
+  @ApiProperty() skuId: string;
+  @ApiProperty() skuName: string;
+  @ApiProperty({ enum: ['short', 'over'] }) kind: DiscrepancyKind;
+  @ApiProperty({ enum: [...INSPECTION_REASONS] }) reason: InspectionReason;
+  @ApiProperty() quantity: number;
+}
+
+export class PurchaseOrderInspectionDto {
+  @ApiProperty() id: string;
+  @ApiProperty() inspectedAt: Date;
+  @ApiPropertyOptional({ nullable: true }) inspectedBy: string | null;
+  @ApiPropertyOptional({ nullable: true }) supplierNotifiedAt: Date | null;
+  @ApiPropertyOptional({ nullable: true }) supplierNotifiedBy: string | null;
+
+  @ApiProperty({ type: [PurchaseOrderInspectionDiscrepancyDto] })
+  discrepancies: PurchaseOrderInspectionDiscrepancyDto[];
+}
+
 export class PurchaseOrderResponseDto {
   @ApiProperty() id: string;
   @ApiProperty({ enum: ['domestic', 'foreign'] }) type: PurchaseOrderType;
@@ -68,4 +101,7 @@ export class PurchaseOrderResponseDto {
 
   @ApiPropertyOptional({ type: SupplierResponseDto })
   supplier?: SupplierResponseDto;
+
+  @ApiPropertyOptional({ type: PurchaseOrderDiscrepancySummaryDto, nullable: true })
+  discrepancySummary: PurchaseOrderDiscrepancySummaryDto | null;
 }
