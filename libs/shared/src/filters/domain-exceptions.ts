@@ -54,6 +54,21 @@ export class ConflictError extends ApplicationException {
   }
 }
 
+/** 횟수 제한에 걸린 요청 — 잠시 뒤 다시 하면 된다. */
+export class TooManyRequestsError extends ApplicationException {
+  constructor(message: string) {
+    super(message);
+  }
+
+  getErrorCode(): string {
+    return 'TOO_MANY_REQUESTS';
+  }
+
+  getHttpStatus(): number {
+    return HttpStatus.TOO_MANY_REQUESTS;
+  }
+}
+
 /** 외부 시스템(GA4 등) 조회 실패 — 우리 잘못이 아니라 502 로 구분한다. */
 export class UpstreamUnavailableError extends ApplicationException {
   constructor(message: string) {

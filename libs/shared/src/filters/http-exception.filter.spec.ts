@@ -1,6 +1,6 @@
 import { ArgumentsHost, ConflictException, ForbiddenException, Logger } from '@nestjs/common';
 import { GlobalExceptionFilter } from './http-exception.filter';
-import { ConflictError, NotFoundError } from './domain-exceptions';
+import { ConflictError, NotFoundError, TooManyRequestsError } from './domain-exceptions';
 
 describe('domain error response contract', () => {
   it.each([
@@ -294,6 +294,13 @@ describe('domain exception details', () => {
     new GlobalExceptionFilter().catch(exception, host);
     return { status, body };
   }
+
+  it('횟수 제한 예외는 429 로 나간다', () => {
+    const rendered = renderDomain(new TooManyRequestsError('잠시 뒤 다시 시도해 주세요'));
+
+    expect(rendered.status).toBe(429);
+    expect(rendered.body).toMatchObject({ code: 'TOO_MANY_REQUESTS', message: '잠시 뒤 다시 시도해 주세요' });
+  });
 
   it('수기 주문 충돌의 허용 칸만 details 로 응답한다', () => {
     const details = {

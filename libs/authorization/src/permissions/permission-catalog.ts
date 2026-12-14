@@ -480,6 +480,10 @@ export const PERMISSION_CATALOG = [
     owners: ['ugc-service', 'core'],
     grant: ADMIN,
   }),
+  permission('cs.privacy_report.read', '유출 피해제보 조회', '개인정보 유출 피해제보와 첨부 캡처를 보고 내려받는다', {
+    owners: ['ugc-service'],
+    grant: ADMIN,
+  }),
   permission('cs.chatbot.write', '챗봇 설정', '챗봇 설정을 바꾼다', {
     owners: ['ai', 'core'],
     grant: ADMIN,
