@@ -2,9 +2,12 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ALMONDYOUNG_API_BASE_URL } from '@/const';
 import { Button } from '@/components/ui/button';
-import { client } from '@/lib/api/client';
+import { orderActionClient } from './order-action-client';
+import {
+  OrderActionPanel,
+  type OrderActionOutcome,
+} from './order-action-panel';
 import {
   parsePendingCancel,
   pendingCancelStorageKey,
@@ -23,10 +26,6 @@ type Preview = {
   token: string | null;
 };
 type ApplyResult = { kind: 'cancel'; amendmentId: string; status: string };
-type Outcome = {
-  state: 'unknown' | 'pending' | 'applied';
-  amendmentId: string | null;
-};
 
 const REASONS: Array<{ value: CancelReason; label: string }> = [
   { value: 'CUSTOMER_REQUEST', label: '고객 요청' },
@@ -71,9 +70,9 @@ function isApplyResult(value: unknown): value is ApplyResult {
   );
 }
 
-function isOutcome(value: unknown): value is Outcome {
+function isOutcome(value: unknown): value is OrderActionOutcome {
   if (typeof value !== 'object' || value === null) return false;
-  const result = value as Partial<Outcome>;
+  const result = value as Partial<OrderActionOutcome>;
 
   return (
     (result.state === 'unknown' && result.amendmentId === null) ||
@@ -132,7 +131,7 @@ export function CancelPreview({
   const [reasonText, setReasonText] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [pending, setPending] = useState<PendingCancel | null>(null);
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [outcome, setOutcome] = useState<OrderActionOutcome | null>(null);
   const [appliedStatus, setAppliedStatus] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -200,23 +199,16 @@ export function CancelPreview({
     setError('');
 
     try {
-      const response = await client.post<unknown>(
-        `${ALMONDYOUNG_API_BASE_URL}/order-edits/preview`,
-        {
-          salesOrderId: orderId,
-          edit: {
-            kind: 'cancel',
-            cancelReason: reason,
-            lines: [
-              {
-                salesOrderLineId: selectedLine.id,
-                quantity: requestedQuantity,
-              },
-            ],
+      const response = await orderActionClient.preview(orderId, {
+        kind: 'cancel',
+        cancelReason: reason,
+        lines: [
+          {
+            salesOrderLineId: selectedLine.id,
+            quantity: requestedQuantity,
           },
-        },
-        { timeout: 10_000 }
-      );
+        ],
+      });
 
       if (version !== requestVersion.current) return;
       if (!isPreview(response.data))
@@ -240,10 +232,10 @@ export function CancelPreview({
     setError('');
 
     try {
-      const response = await client.post<unknown>(
-        `${ALMONDYOUNG_API_BASE_URL}/order-edits/outcome`,
-        { salesOrderId: command.orderId, kind: 'cancel' },
-        { headers: { 'Idempotency-Key': command.key }, timeout: 10_000 }
+      const response = await orderActionClient.outcome(
+        'cancel',
+        command.orderId,
+        command.key
       );
 
       if (!isOutcome(response.data))
@@ -283,11 +275,7 @@ export function CancelPreview({
     setError('');
 
     try {
-      const response = await client.post<unknown>(
-        `${ALMONDYOUNG_API_BASE_URL}/order-edits`,
-        command.body,
-        { headers: { 'Idempotency-Key': command.key }, timeout: 10_000 }
-      );
+      const response = await orderActionClient.apply(command.body, command.key);
 
       if (!isApplyResult(response.data))
         throw new Error('Invalid apply response');
@@ -379,105 +367,28 @@ export function CancelPreview({
     await sendApply(command);
   }
 
-  async function retryUnknown(): Promise<void> {
-    if (
-      commandInFlight.current ||
-      outcome?.state !== 'unknown' ||
-      pending?.version !== 2
-    )
-      return;
-
-    await sendApply(pending);
-  }
-
   return (
-    <section
-      id="cs-cancel-line"
-      tabIndex={-1}
-      className="rounded-md border border-gray-200 bg-white p-4"
-      aria-label="상품 취소 미리보기"
+    <OrderActionPanel
+      kind="cancel"
+      orderId={orderId}
+      actionLabel="상품 취소"
+      resultNotice="환불·정산 완료는 주문 상태에서 별도로 확인하세요."
+      pending={Boolean(pending)}
+      outcome={outcome}
+      appliedStatus={appliedStatus}
+      working={working}
+      onCheckOutcome={() => {
+        if (pending) void checkOutcome(pending);
+      }}
     >
-      <h3 className="text-sm font-semibold text-gray-900">
-        상품 취소 영향 확인
-      </h3>
-      <p className="mt-1 text-sm text-gray-600">
-        선택 상품의 취소 가능성과 영향을 확인한 뒤 한 건씩 적용합니다. 환불과
-        정산 결과는 별도로 확인해야 합니다.
-      </p>
       <p className="mt-1 text-xs text-gray-500">
-        이 작업은 상품 수량 취소입니다. 발송취소, 송장번호 매칭 취소, 보류해제와
-        구분해 진행하세요.
+        이 작업은 상품 수량 취소입니다. 출고 회수(발송 취소), 송장 무효,
+        셀메이트 매칭 취소와 구분해 진행하세요.
       </p>
       <p className="mt-1 text-xs text-amber-900">
         다른 탭·기기에서 같은 주문을 조작하면 중복 요청이 생길 수 있습니다. 적용
         전 주문 기록을 확인하세요.
       </p>
-
-      {pending && (
-        <div
-          className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
-          role="status"
-        >
-          <p className="font-medium">앞선 취소의 결과를 확인해야 합니다.</p>
-          <p className="mt-1">
-            결과를 모르는 동안 새 취소를 보내지 않습니다. 이 탭을 새로 고쳐도
-            같은 작업 키로 결과를 다시 조회할 수 있습니다.
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            className="mt-2"
-            disabled={working}
-            onClick={() => void checkOutcome(pending)}
-          >
-            {working ? '결과 확인 중…' : '같은 작업 결과 확인'}
-          </Button>
-          {outcome?.state === 'unknown' && (
-            <>
-              <p className="mt-2">
-                결과 모름: 미실행의 증거가 아닙니다. 계속 확인할 수 없으면 운영
-                담당자가 주문 기록을 대조해야 합니다.
-              </p>
-              {pending.version === 2 && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="mt-2"
-                  disabled={working}
-                  onClick={() => void retryUnknown()}
-                >
-                  같은 작업 다시 보내기
-                </Button>
-              )}
-            </>
-          )}
-          {outcome?.state === 'pending' && (
-            <p className="mt-2">
-              작업 처리 중입니다. 취소·정산·환불 상태를 각각 확인해 주세요.
-            </p>
-          )}
-        </div>
-      )}
-
-      {appliedStatus && (
-        <p
-          role="status"
-          className="mt-3 rounded-md border border-green-300 bg-green-50 p-3 text-sm text-green-900"
-        >
-          주문 취소 편집이 기록됐습니다({appliedStatus}). 실제 환불·정산 완료는
-          주문 상태에서 따로 확인하세요.
-        </p>
-      )}
-
-      {outcome?.state === 'applied' && !pending && (
-        <p
-          role="status"
-          className="mt-3 rounded-md border border-green-300 bg-green-50 p-3 text-sm text-green-900"
-        >
-          같은 작업 키의 주문 취소 편집 기록을 확인했습니다. 환불·정산 완료는
-          별도로 확인하세요.
-        </p>
-      )}
 
       <form
         onSubmit={(event) => void loadPreview(event)}
@@ -634,6 +545,6 @@ export function CancelPreview({
           </Button>
         </div>
       )}
-    </section>
+    </OrderActionPanel>
   );
 }
