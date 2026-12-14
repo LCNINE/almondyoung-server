@@ -114,7 +114,7 @@ const responses: Array<[RegExp, unknown]> = [
   ],
 ];
 
-function setup(overrides: Array<[RegExp, unknown]> = []) {
+function setup(overrides: Array<[RegExp, unknown]> = [], handheld = false) {
   const client: ApiClient = {
     request: (async (o: { path: string }) => {
       const hit = [...overrides, ...responses].find(([re]) => re.test(o.path));
@@ -125,7 +125,7 @@ function setup(overrides: Array<[RegExp, unknown]> = []) {
   };
   const runtime = createTestWorkRuntime(client) as unknown as WorkRuntime;
 
-  return renderStation(() => <StationHome />, {
+  return renderStation(() => <StationHome handheld={handheld} />, {
     runtime,
     prefs: stationPrefs(),
     path: '/',
@@ -246,4 +246,15 @@ it('목록이 잘려 온 반품·적치 숫자는 + 를 붙이고, 끝난 배치
   expect(
     await within(batches).findByRole('button', { name: '배치 보기' })
   ).toBeDisabled();
+});
+
+it('핸디에서는 스테이션에서만 하는 반품 처리·배치 보기로 보내지 않는다', async () => {
+  setup([], true);
+  const ret = await screen.findByRole('region', { name: '반품 현황' });
+  expect(within(ret).getByText('도착 대기').closest('a')).toBeNull();
+  expect(within(ret).getByText('검수 대기').closest('a')).toBeNull();
+  const batches = await screen.findByRole('region', { name: '검수할 배치' });
+  expect(
+    within(batches).queryByRole('button', { name: '배치 보기' })
+  ).toBeNull();
 });

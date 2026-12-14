@@ -18,7 +18,7 @@ export function HandheldHome() {
   const developer = useDeveloperMode();
   return (
     <div data-testid="handheld-home" className="space-y-4">
-      <StationHome />
+      <StationHome handheld />
       <TileGrid>
         <Link to="/inventory">
           <HubTile icon={Search} label="재고조회" />
