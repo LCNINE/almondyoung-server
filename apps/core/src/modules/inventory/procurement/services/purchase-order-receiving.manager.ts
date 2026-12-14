@@ -151,7 +151,7 @@ export class PurchaseOrderReceivingManager {
                   lines: plan.extra.map((line, index) => ({
                     skuId: line.skuId,
                     quantity: line.quantity,
-                    eventKey: `${endpoint}:${dto.idempotencyKey}:extra:${index}`,
+                    eventKey: `${warehouseEndpoint('purchase_order.inspect_extra', dto)}:${dto.idempotencyKey}:${index}`,
                   })),
                 },
                 trx,
@@ -175,7 +175,12 @@ export class PurchaseOrderReceivingManager {
         }
 
         await this.headerDeriver.refresh(poId, trx);
-        await this.productSellableQuantity.recalculateAndPublishForSkus(skuIds, trx);
+        if (plan.receive.length > 0) {
+          await this.productSellableQuantity.recalculateAndPublishForSkus(
+            plan.receive.map((line) => line.skuId).sort(),
+            trx,
+          );
+        }
 
         return {
           inspectionId: inspection.id,

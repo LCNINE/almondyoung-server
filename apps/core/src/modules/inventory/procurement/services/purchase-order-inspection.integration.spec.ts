@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import * as postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { DbService } from '@app/db';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
@@ -43,8 +43,10 @@ describeIfDb('PurchaseOrderReceivingManager.inspect (DB integration)', () => {
     const dbService = boundDbService(trx);
     const reader = new PurchaseOrderReader(dbService);
     const deriver = new PurchaseOrderHeaderDeriver();
+    const recalc = jest.fn().mockResolvedValue([]);
 
     return {
+      recalc,
       reader,
       poManager: new PurchaseOrderManager(dbService, reader, deriver, {
         recalculateAndPublishForSkus: jest.fn().mockResolvedValue([]),
@@ -55,7 +57,7 @@ describeIfDb('PurchaseOrderReceivingManager.inspect (DB integration)', () => {
         new InventoryIdempotencyService(dbService),
         deriver,
         reader,
-        { recalculateAndPublishForSkus: jest.fn().mockResolvedValue([]) } as never,
+        { recalculateAndPublishForSkus: recalc } as never,
       ),
     };
   }
@@ -311,6 +313,47 @@ describeIfDb('PurchaseOrderReceivingManager.inspect (DB integration)', () => {
       await expect(
         receiving.inspect(fixture.poId, inspectDto(fixture, [{ skuId: fixture.skuIds[0], countedQty: 10 }])),
       ).rejects.toThrow(new ConflictError('취소된 발주입니다'));
+    });
+  });
+
+  it('멱등 키에 :extra 를 붙인 다른 검수도 재고가 제대로 오른다', async () => {
+    await inRollbackTx(db, async (trx) => {
+      const first = await seedOrderedPo(trx);
+      const second = await seedOrderedPo(trx);
+      const { receiving } = buildManagers(trx);
+      const key = randomUUID();
+
+      await receiving.inspect(first.poId, {
+        ...inspectDto(first, [{ skuId: first.skuIds[0], countedQty: 12, reason: 'extra' }]),
+        idempotencyKey: key,
+      });
+      await receiving.inspect(second.poId, {
+        ...inspectDto(second, [{ skuId: second.skuIds[0], countedQty: 10 }]),
+        idempotencyKey: `${key}:extra`,
+      });
+
+      const [ledger] = await trx
+        .select({ qty: sql<number>`COALESCE(SUM(${wmsTables.stockLedgers.qty}), 0)::int` })
+        .from(wmsTables.stockLedgers)
+        .where(eq(wmsTables.stockLedgers.skuId, second.skuIds[0]));
+      expect(ledger.qty).toBe(10);
+    });
+  });
+
+  it('판매 가능 수량은 실제로 받은 품목만 다시 계산한다', async () => {
+    await inRollbackTx(db, async (trx) => {
+      const fixture = await seedOrderedPo(trx);
+      const { receiving, recalc } = buildManagers(trx);
+
+      await receiving.inspect(
+        fixture.poId,
+        inspectDto(fixture, [
+          { skuId: fixture.skuIds[0], countedQty: 10 },
+          { skuId: fixture.skuIds[1], countedQty: 0, reason: 'later' },
+        ]),
+      );
+
+      expect(recalc.mock.calls.at(-1)?.[0]).toEqual([fixture.skuIds[0]]);
     });
   });
 
