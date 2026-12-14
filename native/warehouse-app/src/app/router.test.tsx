@@ -241,15 +241,26 @@ it('F3 은 간편입고로 열리고, 세그먼트로 입고내역·입고 첫 �
   fireEvent.click(within(segment()).getByRole('link', { name: '발주 입고' }));
   await waitFor(() => expect(router.state.location.pathname).toBe('/inbound'));
   expect(
-    await screen.findByRole('link', { name: '간편 입고하기' })
-  ).toHaveAttribute('href', '/inbound/quick');
+    await screen.findByText('창고를 먼저 선택해 주세요.')
+  ).toBeInTheDocument();
   expect(
     within(screen.getByRole('navigation', { name: '메뉴' })).getByRole('link', {
       name: '입고',
     })
   ).toHaveAttribute('data-active', 'true');
 
-  fireEvent.click(screen.getByRole('link', { name: '간편 입고하기' }));
+  await waitFor(() =>
+    expect(
+      within(segment()).getByRole('link', { name: '발주 입고' })
+    ).toHaveAttribute('aria-current', 'page')
+  );
+  fireEvent.click(within(segment()).getByRole('link', { name: '입고내역' }));
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe('/inbound/history')
+  );
+  fireEvent.click(within(segment()).getByRole('link', { name: '발주 입고' }));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/inbound'));
+  fireEvent.click(within(segment()).getByRole('link', { name: '간편입고' }));
   await waitFor(() =>
     expect(router.state.location.pathname).toBe('/inbound/quick')
   );
