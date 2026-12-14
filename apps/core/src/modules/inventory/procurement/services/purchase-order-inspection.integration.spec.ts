@@ -456,6 +456,25 @@ describeIfDb('PurchaseOrderReceivingManager.inspect (DB integration)', () => {
       });
     });
 
+    it('검수 시각은 잠금을 잡고 저장한 순간이라, 뒤에 저장한 검수가 항상 더 늦다', async () => {
+      await inRollbackTx(db, async (trx) => {
+        const fixture = await seedOrderedPo(trx);
+        const { receiving, reader } = buildManagers(trx);
+        const sku = fixture.skuIds[0];
+        await receiving.inspect(
+          fixture.poId,
+          inspectDto(fixture, [{ skuId: sku, countedQty: 6, reason: 'not_arrived' }]),
+        );
+        await receiving.inspect(fixture.poId, inspectDto(fixture, [{ skuId: sku, countedQty: 4 }]));
+
+        const [later, earlier] = await reader.findInspections(fixture.poId);
+
+        expect(later.inspectedAt.getTime()).toBeGreaterThan(earlier.inspectedAt.getTime());
+        expect(later.discrepancies).toEqual([]);
+        expect((await reader.findById(fixture.poId)).discrepancySummary).toMatchObject({ shortQty: 0, current: [] });
+      });
+    });
+
     it('목록은 이번 페이지와 함께 조건에 맞는 전체 건수를 준다', async () => {
       await inRollbackTx(db, async (trx) => {
         const { receiving, reader } = buildManagers(trx);
