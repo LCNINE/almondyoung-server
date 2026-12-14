@@ -40,6 +40,9 @@ export async function MainHeader() {
           <div className="flex h-8 items-center justify-end gap-3 border-b border-white/10 px-3 text-[12px] text-white/85">
             <MobileAuthLinks />
             <LocalizedClientLink href="/cs">{t("support")}</LocalizedClientLink>
+            <LocalizedClientLink href="/privacy-incident-report">
+              {t("privacyIncidentReport")}
+            </LocalizedClientLink>
           </div>
 
           <div className="flex items-center justify-between gap-3 px-3 pt-2">
@@ -69,6 +72,13 @@ export async function MainHeader() {
                 className="transition-colors hover:text-white"
               >
                 {t("support")}
+              </LocalizedClientLink>
+
+              <LocalizedClientLink
+                href="/privacy-incident-report"
+                className="transition-colors hover:text-white"
+              >
+                {t("privacyIncidentReport")}
               </LocalizedClientLink>
 
               <LanguageSwitcher />
