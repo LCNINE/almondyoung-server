@@ -497,7 +497,7 @@ function FormFields({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="default">기본값(리뷰 많은 순)</SelectItem>
+              <SelectItem value="default">카테고리 기본값</SelectItem>
               <SelectItem value="review_count_desc">리뷰 많은 순</SelectItem>
               <SelectItem value="sales_desc">판매 많은 순</SelectItem>
               <SelectItem value="price_asc">낮은 가격 순</SelectItem>
