@@ -5,15 +5,28 @@ import { ApiError } from '../../core/data/httpClient';
 import { cn } from '../../core/design/cn';
 import { BarcodeInput } from '../../core/hardware/scan/BarcodeInput';
 import { useWorkScanQueue } from '../../core/hardware/scan/useWorkScanQueue';
-import type { ShipmentByWaybill, WithdrawalRemoval } from '../../domains/outbound/types';
-import { removeToReturnBin, withdrawalRows } from '../../domains/outbound/withdraw';
+import type {
+  ShipmentByWaybill,
+  WithdrawalRemoval,
+} from '../../domains/outbound/types';
+import {
+  removeToReturnBin,
+  withdrawalRows,
+} from '../../domains/outbound/withdraw';
 import { isReturnBinCode } from '../../domains/returns/returnBin';
 import type { Alert, BoxWorkHandle, WithdrawCause } from './model';
-import { BigPanel, BoxCard, QueueTrouble, RecentList, WorkGrid } from './panels';
+import {
+  BigPanel,
+  BoxCard,
+  QueueTrouble,
+  RecentList,
+  WorkGrid,
+} from './panels';
 import type { RecentEntry } from './recent';
 import { INTAKE_BLOCKED_MESSAGE } from './useInspectionBox';
 
-const ALREADY_EXITED_MESSAGE = '이미 다 뺀 상자예요 — 이 상품은 바구니에 넣지 마세요.';
+const ALREADY_EXITED_MESSAGE =
+  '이미 다 뺀 상자예요 — 이 상품은 바구니에 넣지 마세요.';
 
 export function WithdrawWork({
   box,
@@ -50,7 +63,11 @@ export function WithdrawWork({
       return;
     }
     try {
-      const result = await removeToReturnBin(api, { shipmentId: box.shipmentId, ...input, idempotencyKey: id });
+      const result = await removeToReturnBin(api, {
+        shipmentId: box.shipmentId,
+        ...input,
+        idempotencyKey: id,
+      });
       setRemovals(result.removals);
       if (!noted.current.has(id)) {
         noted.current.add(id);
@@ -62,7 +79,8 @@ export function WithdrawWork({
       }
     } catch (error) {
       onAlert(errorMessage(error, 'outbound'), input.barcode);
-      if (!(error instanceof ApiError && error.outcome === 'rejected')) throw error;
+      if (!(error instanceof ApiError && error.outcome === 'rejected'))
+        throw error;
     }
   }, `withdraw:${box.shipmentId}`);
   const rows = withdrawalRows(removals);
@@ -71,9 +89,15 @@ export function WithdrawWork({
   const take = (code: string) => {
     if (done.current) return onAlert(ALREADY_EXITED_MESSAGE, code);
     // 앞 스캔의 결과를 모르는 채 같은 상품을 또 찍으면 한 개가 두 번 빠진다
-    if (!queue.ready || queue.error()) return onAlert(INTAKE_BLOCKED_MESSAGE, code);
-    if (isReturnBinCode(code)) return onAlert('바구니 바코드예요 — 뺄 상품을 찍어 주세요.', code);
-    if (cartOnly) return onAlert('상자에서 뺄 상품은 없어요. 카트 몫은 분류대에서 빠져요.', code);
+    if (!queue.ready || queue.error())
+      return onAlert(INTAKE_BLOCKED_MESSAGE, code);
+    if (isReturnBinCode(code))
+      return onAlert('바구니 바코드예요 — 뺄 상품을 찍어 주세요.', code);
+    if (cartOnly)
+      return onAlert(
+        '상자에서 뺄 상품은 없어요. 카트 몫은 분류대에서 빠져요.',
+        code
+      );
     queue.enqueue({ barcode: code });
   };
 
@@ -97,7 +121,11 @@ export function WithdrawWork({
       intake={queue.ready && !queue.error() ? 'open' : 'blocked'}
       left={
         <>
-          <BoxCard trackingNo={box.trackingNo} recipient={box.recipientMasked} carrier={box.carrier} />
+          <BoxCard
+            trackingNo={box.trackingNo}
+            recipient={box.recipientMasked}
+            carrier={box.carrier}
+          />
           <BigPanel
             content={
               alert
@@ -106,7 +134,8 @@ export function WithdrawWork({
                   ? {
                       kind: 'notice',
                       title: '결품을 등록했어요',
-                      message: '이 상자는 배치에서 빠져요. 담은 상품을 꺼내 찍고 되돌림 바구니에 넣어 주세요.',
+                      message:
+                        '이 상자는 배치에서 빠져요. 담은 상품을 꺼내 찍고 되돌림 바구니에 넣어 주세요.',
                     }
                   : {
                       kind: 'notice',
@@ -117,13 +146,19 @@ export function WithdrawWork({
           />
           <BarcodeInput label="상품 바코드 직접 입력" onSubmit={take} />
           {queue.error() ? (
-            <QueueTrouble storage={!!queue.storageError()} onRetry={() => void queue.retryHead().catch(() => {})} />
+            <QueueTrouble
+              storage={!!queue.storageError()}
+              onRetry={() => void queue.retryHead().catch(() => {})}
+            />
           ) : null}
         </>
       }
       right={
         <>
-          <ul aria-label="뺄 상품" className="min-h-0 flex-1 overflow-auto rounded-[10px] border border-[#D5D8DE] bg-white">
+          <ul
+            aria-label="뺄 상품"
+            className="min-h-0 flex-1 overflow-auto rounded-[10px] border border-[#D5D8DE] bg-white"
+          >
             {rows.map((row) => (
               <li
                 key={row.key}
@@ -134,9 +169,15 @@ export function WithdrawWork({
               >
                 <span className="font-semibold">
                   {row.label}
-                  {row.onCart ? <span className="ml-2 rounded bg-[#E2E4E8] px-2 py-0.5 text-sm font-medium">카트</span> : null}
+                  {row.onCart ? (
+                    <span className="ml-2 rounded bg-[#E2E4E8] px-2 py-0.5 text-sm font-medium">
+                      카트
+                    </span>
+                  ) : null}
                 </span>
-                <span className="font-mono text-2xl font-semibold">{row.qty}</span>
+                <span className="font-mono text-2xl font-semibold">
+                  {row.qty}
+                </span>
               </li>
             ))}
           </ul>

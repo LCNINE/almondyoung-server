@@ -122,7 +122,9 @@ export function QuickQuantitySheet({
             onChange={(e) => onChange(e.target.value)}
           />
           {quantity === null ? (
-            <p className="text-[13px] text-[#9a681c]">1 이상의 정수를 입력해 주세요.</p>
+            <p className="text-[13px] text-[#9a681c]">
+              1 이상의 정수를 입력해 주세요.
+            </p>
           ) : null}
         </div>
 

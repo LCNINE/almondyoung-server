@@ -413,7 +413,10 @@ function SessionCountScreenContent({ sessionId }: { sessionId: string }) {
       </section>
       <div className={station ? 'flex justify-end' : undefined}>
         <Link to="/stocktaking/$sessionId/variances" params={{ sessionId }}>
-          <Button disabled={busy} className={station ? undefined : 'w-full py-3'}>
+          <Button
+            disabled={busy}
+            className={station ? undefined : 'w-full py-3'}
+          >
             차이 확인 →
           </Button>
         </Link>

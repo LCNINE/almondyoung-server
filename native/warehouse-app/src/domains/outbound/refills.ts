@@ -20,8 +20,13 @@ export interface RefillPendingBox {
   items: RefillPendingItem[];
 }
 
-export function fetchPendingRefills(api: ApiClient, warehouseId: string): Promise<RefillPendingBox[]> {
-  return api.request<RefillPendingBox[]>({ path: `/outbound-refills/pending?${new URLSearchParams({ warehouseId }).toString()}` });
+export function fetchPendingRefills(
+  api: ApiClient,
+  warehouseId: string
+): Promise<RefillPendingBox[]> {
+  return api.request<RefillPendingBox[]>({
+    path: `/outbound-refills/pending?${new URLSearchParams({ warehouseId }).toString()}`,
+  });
 }
 
 /** 다른 스테이션의 결품도 보이게 30초마다(U9). 출고·결품 뒤에는 무효화로 바로 갱신된다 */

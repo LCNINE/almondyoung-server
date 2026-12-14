@@ -8,7 +8,10 @@ import { loadFailed } from '../../core/data/loadFailed';
 import { LoadFailure } from '../../core/design/LoadFailure';
 import { ScreenHeader } from '../../core/design/ScreenHeader';
 import { useScanner } from '../../core/hardware/scan/useScanner';
-import { remembered, useRememberedState } from '../../core/design/rememberedState';
+import {
+  remembered,
+  useRememberedState,
+} from '../../core/design/rememberedState';
 import { useSkuSearch } from './useSkuSearch';
 import { useSkuByBarcode } from './useSkuByBarcode';
 import { StockCell } from './StockCell';
@@ -25,7 +28,8 @@ interface Sort {
   desc: boolean;
 }
 
-const PANEL = 'flex min-w-0 flex-col overflow-hidden rounded-xl border border-[#e4e4e7] bg-white';
+const PANEL =
+  'flex min-w-0 flex-col overflow-hidden rounded-xl border border-[#e4e4e7] bg-white';
 
 const HEAD_CELL = 'px-5 py-3 font-medium whitespace-nowrap max-[1000px]:p-3';
 
@@ -62,7 +66,11 @@ function SortHeader({
   const active = sort?.key === sortKey;
 
   return (
-    <button type="button" className="inline-flex items-center gap-1" onClick={() => onSort(sortKey)}>
+    <button
+      type="button"
+      className="inline-flex items-center gap-1"
+      onClick={() => onSort(sortKey)}
+    >
       {label}
       <span aria-hidden>{active ? (sort.desc ? '▼' : '▲') : ''}</span>
     </button>
@@ -72,10 +80,22 @@ function SortHeader({
 export function InventoryLookupScreen() {
   const [term, setTerm] = useRememberedState(lookupMemory.term, '');
   const [query, setQuery] = useRememberedState(lookupMemory.query, '');
-  const [sort, setSort] = useRememberedState<Sort | null>(lookupMemory.sort, null);
-  const [pageIndex, setPageIndex] = useRememberedState(lookupMemory.pageIndex, 0);
-  const [selected, setSelected] = useRememberedState<SkuSearchItem | null>(lookupMemory.selected, null);
-  const [labelOpen, setLabelOpen] = useRememberedState(lookupMemory.labelOpen, false);
+  const [sort, setSort] = useRememberedState<Sort | null>(
+    lookupMemory.sort,
+    null
+  );
+  const [pageIndex, setPageIndex] = useRememberedState(
+    lookupMemory.pageIndex,
+    0
+  );
+  const [selected, setSelected] = useRememberedState<SkuSearchItem | null>(
+    lookupMemory.selected,
+    null
+  );
+  const [labelOpen, setLabelOpen] = useRememberedState(
+    lookupMemory.labelOpen,
+    false
+  );
   const station = isStationDevice();
 
   const navigate = useNavigate();
@@ -99,7 +119,11 @@ export function InventoryLookupScreen() {
   const lookupSeq = useRef(0);
 
   // 한 건이면 상세로, 여러 건이면 고르게 한다. 0건이면 onMiss 가 정한다.
-  const lookupBarcode = (code: string, onMiss: () => void, failureMessage: string) => {
+  const lookupBarcode = (
+    code: string,
+    onMiss: () => void,
+    failureMessage: string
+  ) => {
     const seq = ++lookupSeq.current;
     const latest = () => seq === lookupSeq.current;
     setScanNotice(null);
@@ -161,7 +185,8 @@ export function InventoryLookupScreen() {
 
   // 실패한 페이지를 다시 확인하는 동안 끼워 넣는 앞 페이지 결과는 이 페이지의 결과가 아니다
   const searchFailed = loadFailed(results);
-  const shown = searchFailed && results.isPlaceholderData ? undefined : results.data;
+  const shown =
+    searchFailed && results.isPlaceholderData ? undefined : results.data;
   const items = shown?.items ?? [];
   const total = shown?.total ?? 0;
   const pageCount = Math.ceil(total / PAGE_SIZE);
@@ -201,7 +226,10 @@ export function InventoryLookupScreen() {
               search(term);
             }}
           >
-            <Search className="h-[23px] w-[23px] shrink-0 text-[#2563eb]" aria-hidden />
+            <Search
+              className="h-[23px] w-[23px] shrink-0 text-[#2563eb]"
+              aria-hidden
+            />
             <input
               aria-label="상품명 · 코드 · 바코드 검색"
               autoComplete="off"
@@ -210,7 +238,10 @@ export function InventoryLookupScreen() {
               value={term}
               onChange={(e) => setTerm(e.target.value)}
             />
-            <Button type="submit" className={cn('px-3 py-[7px]', SECONDARY_BUTTON)}>
+            <Button
+              type="submit"
+              className={cn('px-3 py-[7px]', SECONDARY_BUTTON)}
+            >
               검색
             </Button>
           </form>
@@ -224,7 +255,9 @@ export function InventoryLookupScreen() {
           {scanHits.length > 1 ? (
             <section className={PANEL}>
               <div className="border-b border-[#e4e4e7] px-[22px] py-4">
-                <h2 className="text-base font-bold tracking-[-0.2px] text-[#27272a]">스캔한 바코드의 상품</h2>
+                <h2 className="text-base font-bold tracking-[-0.2px] text-[#27272a]">
+                  스캔한 바코드의 상품
+                </h2>
               </div>
               <ul className="divide-y divide-[#e4e4e7]">
                 {scanHits.map((hit) => (
@@ -234,13 +267,23 @@ export function InventoryLookupScreen() {
                       className="flex w-full items-center gap-[13px] px-5 py-3 text-left hover:bg-[#eff6ff]"
                       onClick={() => {
                         setScanHits([]);
-                        void navigate({ to: '/inventory/$sku', params: { sku: hit.id } });
+                        void navigate({
+                          to: '/inventory/$sku',
+                          params: { sku: hit.id },
+                        });
                       }}
                     >
-                      <SkuThumbnail fileIds={hit.imageFileIds} className="h-[40px] w-[34px] flex-none rounded-[7px]" />
+                      <SkuThumbnail
+                        fileIds={hit.imageFileIds}
+                        className="h-[40px] w-[34px] flex-none rounded-[7px]"
+                      />
                       <span className="min-w-0">
-                        <span className="block text-sm font-semibold text-[#27272a]">{hit.name}</span>
-                        <span className="block font-mono text-[11px] text-[#71717a]">{hit.code}</span>
+                        <span className="block text-sm font-semibold text-[#27272a]">
+                          {hit.name}
+                        </span>
+                        <span className="block font-mono text-[11px] text-[#71717a]">
+                          {hit.code}
+                        </span>
                       </span>
                     </button>
                   </li>
@@ -271,7 +314,9 @@ export function InventoryLookupScreen() {
           {hasQuery && (!searchFailed || shown) && (
             <section aria-label="상품 목록" className={PANEL}>
               <div className="flex items-center justify-between gap-2.5 border-b border-[#e4e4e7] px-[22px] py-[19px]">
-                <h3 className="text-base font-bold tracking-[-0.2px] text-[#27272a]">상품 목록</h3>
+                <h3 className="text-base font-bold tracking-[-0.2px] text-[#27272a]">
+                  상품 목록
+                </h3>
                 <small className="text-xs text-[#71717a]">{`${total}개 결과`}</small>
               </div>
               <div className="overflow-x-auto">
@@ -279,10 +324,20 @@ export function InventoryLookupScreen() {
                   <thead>
                     <tr className="bg-[#fafafa] text-left text-[11px] text-[#71717a]">
                       <th className={HEAD_CELL}>
-                        <SortHeader label="상품 / 옵션" sortKey="name" sort={sort} onSort={handleSort} />
+                        <SortHeader
+                          label="상품 / 옵션"
+                          sortKey="name"
+                          sort={sort}
+                          onSort={handleSort}
+                        />
                       </th>
                       <th className={cn(HEAD_CELL, 'max-[700px]:hidden')}>
-                        <SortHeader label="코드" sortKey="code" sort={sort} onSort={handleSort} />
+                        <SortHeader
+                          label="코드"
+                          sortKey="code"
+                          sort={sort}
+                          onSort={handleSort}
+                        />
                       </th>
                       <th className={cn(HEAD_CELL, 'text-right')}>재고</th>
                     </tr>
@@ -290,7 +345,10 @@ export function InventoryLookupScreen() {
                   <tbody>
                     {results.isLoading ? (
                       <tr className="border-t border-[#e4e4e7]">
-                        <td colSpan={3} className="p-[30px] text-center text-[13px] text-[#71717a]">
+                        <td
+                          colSpan={3}
+                          className="p-[30px] text-center text-[13px] text-[#71717a]"
+                        >
                           조회 중…
                         </td>
                       </tr>
@@ -334,7 +392,12 @@ export function InventoryLookupScreen() {
                                 </span>
                               </button>
                             </td>
-                            <td className={cn(CELL, 'font-mono text-[13px] text-[#52525b] max-[700px]:hidden')}>
+                            <td
+                              className={cn(
+                                CELL,
+                                'font-mono text-[13px] text-[#52525b] max-[700px]:hidden'
+                              )}
+                            >
                               {item.code}
                             </td>
                             <td className={CELL}>
@@ -348,7 +411,9 @@ export function InventoryLookupScreen() {
                 </table>
               </div>
               {!results.isLoading && items.length === 0 ? (
-                <div className="p-[30px] text-center text-[13px] text-[#71717a]">일치하는 상품이 없어요.</div>
+                <div className="p-[30px] text-center text-[13px] text-[#71717a]">
+                  일치하는 상품이 없어요.
+                </div>
               ) : null}
               {pageCount > 1 && (
                 <div className="flex items-center justify-between gap-2 border-t border-[#e4e4e7] px-[22px] py-3 text-[13px] text-[#71717a]">

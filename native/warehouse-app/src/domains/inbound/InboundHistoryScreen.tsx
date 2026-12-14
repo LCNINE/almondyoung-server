@@ -273,7 +273,10 @@ function HistoryContent({
         </p>
       )}
       {query.isError && (
-        <p role="alert" className={`flex flex-wrap items-center gap-2 ${ERROR_BOX}`}>
+        <p
+          role="alert"
+          className={`flex flex-wrap items-center gap-2 ${ERROR_BOX}`}
+        >
           입고내역을 불러오지 못했어요.{' '}
           {query.error instanceof ReceiptHistoryError
             ? query.error.message
@@ -417,7 +420,9 @@ function HistoryContent({
                               <td className={numCell(line.canceledQty > 0)}>
                                 {line.returnedQty}
                               </td>
-                              <td className={`${TD} text-[11px] whitespace-nowrap`}>
+                              <td
+                                className={`${TD} text-[11px] whitespace-nowrap`}
+                              >
                                 {lineState(line)}
                               </td>
                               <td className={TD}>
@@ -447,10 +452,7 @@ function HistoryContent({
                                         </p>
                                       ) : (
                                         <p className="text-[11px]">
-                                          {
-                                            line.inboundShipmentBox
-                                              .shipmentName
-                                          }{' '}
+                                          {line.inboundShipmentBox.shipmentName}{' '}
                                           · 상자{' '}
                                           {line.inboundShipmentBox.boxLabel}
                                         </p>
@@ -525,7 +527,8 @@ function HistoryContent({
             </Button>
           </div>
           <p className="text-[11px] text-[#71717a]">
-            적치한 상품은 입고 취소할 수 없습니다. 취소한 내역도 목록에 남습니다.
+            적치한 상품은 입고 취소할 수 없습니다. 취소한 내역도 목록에
+            남습니다.
           </p>
         </>
       )}
@@ -535,7 +538,8 @@ function HistoryContent({
           warehouseId={warehouseId}
           onClose={() => setSelection(null)}
           onFinished={(outcome) => {
-            if (outcome.ok) toast.show({ kind: 'cancelled', detail: outcome.detail });
+            if (outcome.ok)
+              toast.show({ kind: 'cancelled', detail: outcome.detail });
             else setNotice(outcome.notice);
             setSelection(null);
             void query.refetch();

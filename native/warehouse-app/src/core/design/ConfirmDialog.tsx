@@ -27,7 +27,9 @@ export function ConfirmDialog({
   useEffect(() => {
     if (open) {
       previouslyFocusedRef.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
       panelRef.current?.focus();
     } else {
       previouslyFocusedRef.current?.focus();

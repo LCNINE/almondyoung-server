@@ -29,7 +29,9 @@ export async function discoverEndpoints() {
   return discover(oidcConfig.issuer, getJson);
 }
 
-export async function fetchUserInfo(accessToken: string): Promise<WorkerIdentity> {
+export async function fetchUserInfo(
+  accessToken: string
+): Promise<WorkerIdentity> {
   const { userinfo_endpoint } = await discoverEndpoints();
   const res = await tauriFetch(userinfo_endpoint, {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -166,10 +168,18 @@ export async function loginWithLoopback(deps: {
   const redirectUri = `http://127.0.0.1:${port}/callback`;
 
   step(`3/6 opening browser (redirect ${redirectUri})…`);
-  await openUrl(buildAuthorizeUrl({ ...oidcConfig, redirectUri }, { state, nonce, challenge }));
+  await openUrl(
+    buildAuthorizeUrl(
+      { ...oidcConfig, redirectUri },
+      { state, nonce, challenge }
+    )
+  );
 
   step('4/6 waiting for browser callback…');
-  const cb = await invoke<{ code: string; state: string }>('oauth_loopback_wait', { port });
+  const cb = await invoke<{ code: string; state: string }>(
+    'oauth_loopback_wait',
+    { port }
+  );
   if (cb.state !== state) throw new Error('state mismatch');
 
   step('5/6 exchanging code for tokens…');

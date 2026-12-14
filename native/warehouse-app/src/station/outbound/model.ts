@@ -13,7 +13,10 @@ export interface Alert {
   unapplied?: boolean;
 }
 
-export type PrintStatus = { kind: 'printing' } | { kind: 'printed' } | { kind: 'failed'; message: string };
+export type PrintStatus =
+  | { kind: 'printing' }
+  | { kind: 'printed' }
+  | { kind: 'failed'; message: string };
 
 /** 채움(refilled) 배너의 «가져올 것» 한 줄 — `[C-07-1] 퍼머넌트 1제 ×1` */
 export interface RefillShown {
@@ -25,15 +28,37 @@ export interface RefillShown {
 /** 송장 대기 화면 위의 직전 박스(목업 ①) */
 export type LastBox =
   | { kind: 'shipped'; trackingNo: string }
-  | { kind: 'refilled'; trackingNo: string; shipmentId: string; items: RefillShown[]; print: PrintStatus };
+  | {
+      kind: 'refilled';
+      trackingNo: string;
+      shipmentId: string;
+      items: RefillShown[];
+      print: PrintStatus;
+    };
 
 /** 부모가 «정한» 화면. 박스 화면은 열 때마다 seq 가 새로 붙는다(같은 박스를 다시 열어도 다른 화면) */
 export type View =
   | { kind: 'waiting' }
   | { kind: 'inspect'; box: ShipmentByWaybill; seq: number }
-  | { kind: 'reprint'; box: ShipmentByWaybill; changes: LabelItemChange[]; print: PrintStatus }
-  | { kind: 'withdraw'; box: ShipmentByWaybill; seq: number; cause?: WithdrawCause }
-  | { kind: 'withdrawn'; box: ShipmentByWaybill; seq: number; exitTo: ShipmentByWaybill['exitTo']; cause?: WithdrawCause };
+  | {
+      kind: 'reprint';
+      box: ShipmentByWaybill;
+      changes: LabelItemChange[];
+      print: PrintStatus;
+    }
+  | {
+      kind: 'withdraw';
+      box: ShipmentByWaybill;
+      seq: number;
+      cause?: WithdrawCause;
+    }
+  | {
+      kind: 'withdrawn';
+      box: ShipmentByWaybill;
+      seq: number;
+      exitTo: ShipmentByWaybill['exitTo'];
+      cause?: WithdrawCause;
+    };
 
 /** 이 화면에서 상자가 배치에서 빠진 까닭 — 결품이면 그 결과를 함께 알린다 */
 export type WithdrawCause = 'short-pick';
@@ -57,14 +82,23 @@ export interface BoxWorkHandle {
  * 정한 화면의 손잡이만 돌려준다. 옛 박스가 한 번 더 그려지면(화면 전환보다 먼저 처리된 키 입력) 그 effect 가 go() 가
  * 비운 자리에 옛 손잡이를 다시 건다 — React 의 그리기 순서와 상관없이, 손잡이가 정한 화면의 것일 때만 상품을 받는다
  */
-export function workFor(view: View, handle: BoxWorkHandle | null): BoxWorkHandle | null {
-  if (!handle || (view.kind !== 'inspect' && view.kind !== 'withdraw')) return null;
-  return handle.shipmentId === view.box.shipmentId && handle.seq === view.seq ? handle : null;
+export function workFor(
+  view: View,
+  handle: BoxWorkHandle | null
+): BoxWorkHandle | null {
+  if (!handle || (view.kind !== 'inspect' && view.kind !== 'withdraw'))
+    return null;
+  return handle.shipmentId === view.box.shipmentId && handle.seq === view.seq
+    ? handle
+    : null;
 }
 
 /** 큰 칸(왼쪽 380px − 여백 48px)에 한 줄로 들어가는 글자 크기 — 기본 120px, 고정폭 글자 하나 ≈ 0.6em 로 잰다 */
 const BIG_TEXT_WIDTH_PX = 332;
 const MONO_EM = 0.6;
 export function bigTextPx(text: string): number {
-  return Math.min(120, Math.floor(BIG_TEXT_WIDTH_PX / (Math.max(text.length, 1) * MONO_EM)));
+  return Math.min(
+    120,
+    Math.floor(BIG_TEXT_WIDTH_PX / (Math.max(text.length, 1) * MONO_EM))
+  );
 }

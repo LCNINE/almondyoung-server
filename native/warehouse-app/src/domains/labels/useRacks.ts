@@ -30,7 +30,11 @@ export function useRacks(warehouseId: string | null) {
       const racks = await api.request<RackDto[]>({
         path: `/locations/warehouses/${warehouseId}/racks?isActive=true`,
       });
-      return racks.map((r) => ({ id: r.id, columnName: r.column.columnName, rackNumber: r.rackNumber }));
+      return racks.map((r) => ({
+        id: r.id,
+        columnName: r.column.columnName,
+        rackNumber: r.rackNumber,
+      }));
     },
   });
 }
@@ -40,7 +44,10 @@ export interface RackLocations {
   total: number;
 }
 
-export function useRackLocations(warehouseId: string | null, rack: Rack | undefined) {
+export function useRackLocations(
+  warehouseId: string | null,
+  rack: Rack | undefined
+) {
   const api = useApiClient();
   return useQuery({
     queryKey: ['rack-locations', warehouseId, rack?.id],
@@ -53,7 +60,10 @@ export function useRackLocations(warehouseId: string | null, rack: Rack | undefi
         isSystem: 'false',
         limit: '100',
       });
-      const found = await api.request<{ items: { code: string }[]; total: number }>({
+      const found = await api.request<{
+        items: { code: string }[];
+        total: number;
+      }>({
         path: `/locations/warehouses/${warehouseId}?${qs.toString()}`,
       });
 

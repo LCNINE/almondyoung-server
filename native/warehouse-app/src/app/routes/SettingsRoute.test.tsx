@@ -55,7 +55,9 @@ function HeaderProbe() {
 
 function WarehouseProbe() {
   const { warehouseId, warehouseName } = useWarehouse();
-  return <p data-testid="current-warehouse">{`${warehouseId ?? '-'}:${warehouseName ?? '-'}`}</p>;
+  return (
+    <p data-testid="current-warehouse">{`${warehouseId ?? '-'}:${warehouseName ?? '-'}`}</p>
+  );
 }
 
 function renderSettings(
@@ -69,7 +71,8 @@ function renderSettings(
 ) {
   const { getScope, header = false, initialWarehouse } = options;
   const prefs = createMemoryPrefs();
-  if (initialWarehouse) prefs.set('almondwms.warehouse', JSON.stringify(initialWarehouse));
+  if (initialWarehouse)
+    prefs.set('almondwms.warehouse', JSON.stringify(initialWarehouse));
   const base = createTestWorkRuntime(api);
   const runtime = getScope ? { ...base, getScope } : base;
   const root = createRootRoute();
@@ -294,21 +297,25 @@ describe('SettingsRoute warehouse', () => {
       ] as T,
   };
 
-  it('changes the warehouse only after pressing apply', async () => {
+  it('작업 창고 줄을 누르면 창고 카드 창이 열리고, 고르면 바뀌고 닫힌다', async () => {
     const { session } = makeSession(async () => ({ id: 'u1', name: '김작업' }));
     renderSettings(session, warehouses, {
       initialWarehouse: { id: 'w1', name: '본창고' },
     });
-    const select = await screen.findByRole('combobox', { name: '이 기기의 창고' });
-    const apply = screen.getByRole('button', { name: '적용' });
-    expect(apply).toBeDisabled();
+    fireEvent.click(await screen.findByRole('button', { name: /작업 창고/ }));
+    const dialog = await screen.findByRole('dialog', {
+      name: '작업 창고 선택',
+    });
+    expect(
+      within(dialog).getByRole('button', { name: /본창고/ })
+    ).toHaveAttribute('aria-pressed', 'true');
 
-    fireEvent.change(select, { target: { value: 'w2' } });
-    expect(screen.getByTestId('current-warehouse')).toHaveTextContent('w1:본창고');
-    expect(apply).toBeEnabled();
-
-    fireEvent.click(apply);
-    expect(screen.getByTestId('current-warehouse')).toHaveTextContent('w2:보조창고');
-    expect(apply).toBeDisabled();
+    fireEvent.click(
+      await within(dialog).findByRole('button', { name: /보조창고/ })
+    );
+    expect(screen.getByTestId('current-warehouse')).toHaveTextContent(
+      'w2:보조창고'
+    );
+    expect(screen.queryByRole('dialog', { name: '작업 창고 선택' })).toBeNull();
   });
 });

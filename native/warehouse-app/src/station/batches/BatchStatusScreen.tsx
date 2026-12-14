@@ -4,14 +4,21 @@ import { useQuery } from '@tanstack/react-query';
 import { Package, Printer } from 'lucide-react';
 import { useWarehouse } from '../../app/warehouse-context';
 import { useApiClient } from '../../core/data/ApiClientProvider';
-import { localStoragePrefs, type DevicePrefs } from '../../core/data/devicePrefs';
+import {
+  localStoragePrefs,
+  type DevicePrefs,
+} from '../../core/data/devicePrefs';
 import { errorMessage } from '../../core/data/errorMessage';
 import { loadFailed } from '../../core/data/loadFailed';
 import { Button } from '../../core/design/Button';
 import { LoadFailure } from '../../core/design/LoadFailure';
 import { ScreenHeader } from '../../core/design/ScreenHeader';
 import { cn } from '../../core/design/cn';
-import { printRaw, readLabelPrinter, type PrintRaw } from '../../core/hardware/print/labelPrinter';
+import {
+  printRaw,
+  readLabelPrinter,
+  type PrintRaw,
+} from '../../core/hardware/print/labelPrinter';
 import { BatchLabelPrintButton } from '../../domains/outbound/BatchLabelPrintButton';
 import {
   arrangeBatches,
@@ -32,24 +39,39 @@ import {
 } from '../../domains/outbound/batchStatus';
 import { formatTrackingNo } from '../../domains/outbound/inspection';
 import { JoinBoxPanel } from '../../domains/outbound/JoinBoxPanel';
-import { useBatchesCreatedSince, useOutboundBatches, useShipmentByWaybill } from '../../domains/outbound/queries';
+import {
+  useBatchesCreatedSince,
+  useOutboundBatches,
+  useShipmentByWaybill,
+} from '../../domains/outbound/queries';
 import { writeLastBatch, writeLastBox } from '../../domains/outbound/lastBox';
 import { usePendingRefills } from '../../domains/outbound/refills';
 import { RemoveBoxPanel } from '../../domains/outbound/RemoveBoxPanel';
 import { ReprintLabelButton } from '../../domains/outbound/ReprintLabelButton';
-import { RemovedOnStartNotice, StartBatchButton, type RemovedOnStart } from '../../domains/outbound/StartBatchButton';
+import {
+  RemovedOnStartNotice,
+  StartBatchButton,
+  type RemovedOnStart,
+} from '../../domains/outbound/StartBatchButton';
 import type { OutboundBatchSummary } from '../../domains/outbound/types';
-import { fetchBatchLabelStates, type BatchWorkItem } from '../../domains/outbound/waybillLabel';
+import {
+  fetchBatchLabelStates,
+  type BatchWorkItem,
+} from '../../domains/outbound/waybillLabel';
 import { WarehousePicker } from '../../domains/warehouse/WarehousePicker';
 import { carrierName } from '../outbound/panels';
 import { useBatchProgress } from '../status/batchProgress';
 
 const DESCRIPTION = '배치를 선택하고, 송장과 진행 상황을 확인하세요.';
-const PANEL = 'min-w-0 overflow-hidden rounded-xl border border-[#e4e4e7] bg-white';
-const PANEL_HEAD = 'flex items-start justify-between gap-2.5 border-b border-[#e4e4e7] px-[22px] py-[19px]';
-const OUTLINE = 'gap-2 border border-[#e4e4e7] bg-white text-[#27272a] hover:bg-[#eff6ff] hover:brightness-100';
+const PANEL =
+  'min-w-0 overflow-hidden rounded-xl border border-[#e4e4e7] bg-white';
+const PANEL_HEAD =
+  'flex items-start justify-between gap-2.5 border-b border-[#e4e4e7] px-[22px] py-[19px]';
+const OUTLINE =
+  'gap-2 border border-[#e4e4e7] bg-white text-[#27272a] hover:bg-[#eff6ff] hover:brightness-100';
 const SMALL = 'px-2.5 py-[7px] text-xs';
-const PILL = 'inline-flex shrink-0 items-center rounded-[5px] px-2 py-[5px] text-xs font-semibold whitespace-nowrap';
+const PILL =
+  'inline-flex shrink-0 items-center rounded-[5px] px-2 py-[5px] text-xs font-semibold whitespace-nowrap';
 const PILL_BLUE = 'bg-[#eff6ff] text-[#2563eb]';
 const PILL_WARN = 'bg-[#fff1d9] text-[#925e13]';
 const PILL_RED = 'bg-[#fcebe8] text-[#a94035]';
@@ -60,27 +82,51 @@ const MUTED = 'text-[#71717a]';
 const BATCH_PRINT = 'batch';
 
 /** 스테이션 F2 배치 현황(스펙 §8, 목업 ⑤) — 관리자 작업, 마우스 허용. 시작·일괄 인쇄·넣기·빼기는 지금 부품 그대로 쓴다 */
-export function BatchStatusScreen({ prefs = localStoragePrefs, print = printRaw }: { prefs?: DevicePrefs; print?: PrintRaw }) {
+export function BatchStatusScreen({
+  prefs = localStoragePrefs,
+  print = printRaw,
+}: {
+  prefs?: DevicePrefs;
+  print?: PrintRaw;
+}) {
   const { warehouseId } = useWarehouse();
   if (!warehouseId) return <WarehousePicker />;
 
   return <BatchStatus warehouseId={warehouseId} prefs={prefs} print={print} />;
 }
 
-function Frame({ today, children }: { today: number | null; children: ReactNode }) {
+function Frame({
+  today,
+  children,
+}: {
+  today: number | null;
+  children: ReactNode;
+}) {
   return (
     <div className="flex h-full min-h-0 flex-col gap-5">
       <ScreenHeader
         title="배치 현황"
         description={DESCRIPTION}
-        right={today !== null ? <span className={cn(PILL, PILL_BLUE)}>오늘 {today}개 배치</span> : undefined}
+        right={
+          today !== null ? (
+            <span className={cn(PILL, PILL_BLUE)}>오늘 {today}개 배치</span>
+          ) : undefined
+        }
       />
       {children}
     </div>
   );
 }
 
-function BatchStatus({ warehouseId, prefs, print }: { warehouseId: string; prefs: DevicePrefs; print: PrintRaw }) {
+function BatchStatus({
+  warehouseId,
+  prefs,
+  print,
+}: {
+  warehouseId: string;
+  prefs: DevicePrefs;
+  print: PrintRaw;
+}) {
   const navigate = useNavigate();
   const picking = useOutboundBatches(warehouseId, 'picking');
   const created = useOutboundBatches(warehouseId, 'created');
@@ -93,14 +139,19 @@ function BatchStatus({ warehouseId, prefs, print }: { warehouseId: string; prefs
   // 고를 수 있는 것은 보이는 줄뿐이다 — 접으면 빈 배치를 고른 채 남지 않는다
   const batches = emptyShown ? [...active, ...empty] : active;
   // 피킹 목록에서 돌아오면 보던 배치를 다시 고른다
-  const returnedTo = useRouterState({ select: (state) => state.location.state.batchId });
-  const [selectedId, setSelectedId] = useState<string | null>(returnedTo ?? null);
+  const returnedTo = useRouterState({
+    select: (state) => state.location.state.batchId,
+  });
+  const [selectedId, setSelectedId] = useState<string | null>(
+    returnedTo ?? null
+  );
   const [panel, setPanel] = useState<'join' | 'remove' | null>(null);
   const printOwner = useRef<string | null>(null);
   const [printingBy, setPrintingBy] = useState<string | null>(null);
   const printing = printingBy !== null;
   const acquirePrint = (owner: string) => {
-    if (printOwner.current !== null && printOwner.current !== owner) return false;
+    if (printOwner.current !== null && printOwner.current !== owner)
+      return false;
     printOwner.current = owner;
     setPrintingBy(owner);
 
@@ -111,30 +162,43 @@ function BatchStatus({ warehouseId, prefs, print }: { warehouseId: string; prefs
     printOwner.current = null;
     setPrintingBy(null);
   };
-  const [removedOnStart, setRemovedOnStart] = useState<Record<string, RemovedOnStart>>({});
+  const [removedOnStart, setRemovedOnStart] = useState<
+    Record<string, RemovedOnStart>
+  >({});
   // 배치 시작으로 시작한 배치 — 인쇄 단추가 처음 그려질 때 한 번 인쇄한다
   const [autoPrintFor, setAutoPrintFor] = useState<string | null>(null);
-  const selected = batches.find((batch) => batch.id === selectedId) ?? batches[0] ?? null;
+  const selected =
+    batches.find((batch) => batch.id === selectedId) ?? batches[0] ?? null;
   // 고른 배치를 붙잡는다 — 새 배치가 맨 위로 들어와도 보던 배치가 바뀌지 않게. 끝나서 목록에서 빠지면 맨 위로
   const pinId = selected?.id ?? null;
   // 목록이 오기 전엔 붙잡지 않는다 — 돌아와 고를 배치를 빈 목록으로 지우지 않게. 한쪽이 실패했으면 보이는 줄로 붙잡는다
-  const listed = [picking, created].every((list) => list.data !== undefined || loadFailed(list));
+  const listed = [picking, created].every(
+    (list) => list.data !== undefined || loadFailed(list)
+  );
   useEffect(() => {
     if (listed && pinId !== selectedId && !printing) setSelectedId(pinId);
   }, [listed, pinId, selectedId, printing]);
   // 빈 배치를 보고 있으면 펼친 채 둔다 — 진행할 배치가 새로 들어와도 보던 빈 배치가 접혀 사라지지 않게(접기는 사람이 한다)
-  const viewingEmpty = selected !== null && empty.some((batch) => batch.id === selected.id);
+  const viewingEmpty =
+    selected !== null && empty.some((batch) => batch.id === selected.id);
   useEffect(() => {
     if (viewingEmpty) setShowEmpty(true);
   }, [viewingEmpty]);
   const items = useBatchWorkItems(selected?.id ?? null);
-  useBatchProgress(selected && items.data ? batchProgressOf(selected.batchNumber, items.data) : null);
+  useBatchProgress(
+    selected && items.data
+      ? batchProgressOf(selected.batchNumber, items.data)
+      : null
+  );
   const lookup = useShipmentByWaybill(warehouseId);
   const [openError, setOpenError] = useState<string | null>(null);
 
   const lists = [picking, created];
   const failed = lists.filter(loadFailed);
-  const today = since.data !== undefined && !loadFailed(since) ? todayBatchCount(since.data, now) : null;
+  const today =
+    since.data !== undefined && !loadFailed(since)
+      ? todayBatchCount(since.data, now)
+      : null;
   const failure =
     failed.length > 0 ? (
       <LoadFailure
@@ -153,7 +217,8 @@ function BatchStatus({ warehouseId, prefs, print }: { warehouseId: string; prefs
         <p className={cn('text-[13px]', MUTED)}>배치 목록을 불러오고 있어요.</p>
       </Frame>
     );
-  if (failure && active.length + empty.length === 0) return <Frame today={null}>{failure}</Frame>;
+  if (failure && active.length + empty.length === 0)
+    return <Frame today={null}>{failure}</Frame>;
   if (!failure && active.length + empty.length === 0)
     return (
       <Frame today={today}>
@@ -194,7 +259,11 @@ function BatchStatus({ warehouseId, prefs, print }: { warehouseId: string; prefs
           batchId={selected.id}
           label="배치 시작"
           onStarted={(outcome) => {
-            writeLastBatch(prefs, { id: selected.id, batchNumber: selected.batchNumber, name: batchNameOf(selected) });
+            writeLastBatch(prefs, {
+              id: selected.id,
+              batchNumber: selected.batchNumber,
+              name: batchNameOf(selected),
+            });
             setRemovedOnStart((prev) => ({ ...prev, [selected.id]: outcome }));
             // 프린터가 없으면 시작만 — 시작한 뒤 인쇄 단추가 프린터 설정을 안내한다
             if (canPrint) setAutoPrintFor(selected.id);
@@ -206,14 +275,27 @@ function BatchStatus({ warehouseId, prefs, print }: { warehouseId: string; prefs
         <Button
           type="button"
           className={OUTLINE}
-          onClick={() => void navigate({ to: '/outbound/batches/$batchId/pick-list', params: { batchId: selected.id } })}
+          onClick={() =>
+            void navigate({
+              to: '/outbound/batches/$batchId/pick-list',
+              params: { batchId: selected.id },
+            })
+          }
         >
           피킹 목록
         </Button>
-        <Button type="button" className={OUTLINE} onClick={() => setPanel(panel === 'join' ? null : 'join')}>
+        <Button
+          type="button"
+          className={OUTLINE}
+          onClick={() => setPanel(panel === 'join' ? null : 'join')}
+        >
           상자 넣기
         </Button>
-        <Button type="button" className={OUTLINE} onClick={() => setPanel(panel === 'remove' ? null : 'remove')}>
+        <Button
+          type="button"
+          className={OUTLINE}
+          onClick={() => setPanel(panel === 'remove' ? null : 'remove')}
+        >
           상자 빼기
         </Button>
         <BatchLabelPrintButton
@@ -228,10 +310,17 @@ function BatchStatus({ warehouseId, prefs, print }: { warehouseId: string; prefs
           afterPrinted="이제 F1 출고 검수에서 송장을 찍으세요."
           autoPrint={autoPrintFor === selected.id}
           onAutoPrintStarted={() => setAutoPrintFor(null)}
-          lock={{ acquire: () => acquirePrint(BATCH_PRINT), release: () => releasePrint(BATCH_PRINT) }}
+          lock={{
+            acquire: () => acquirePrint(BATCH_PRINT),
+            release: () => releasePrint(BATCH_PRINT),
+          }}
           onRunningChange={(running) => {
             if (running)
-              writeLastBatch(prefs, { id: selected.id, batchNumber: selected.batchNumber, name: batchNameOf(selected) });
+              writeLastBatch(prefs, {
+                id: selected.id,
+                batchNumber: selected.batchNumber,
+                name: batchNameOf(selected),
+              });
           }}
         />
         <Button type="button" disabled>
@@ -243,9 +332,17 @@ function BatchStatus({ warehouseId, prefs, print }: { warehouseId: string; prefs
 
   const panels = selected ? (
     <>
-      {removedOnStart[selected.id] ? <RemovedOnStartNotice outcome={removedOnStart[selected.id]} /> : null}
+      {removedOnStart[selected.id] ? (
+        <RemovedOnStartNotice outcome={removedOnStart[selected.id]} />
+      ) : null}
       {panel === 'join' ? (
-        <JoinBoxPanel batchId={selected.id} prefs={prefs} print={print} labelPrinting onClose={() => setPanel(null)} />
+        <JoinBoxPanel
+          batchId={selected.id}
+          prefs={prefs}
+          print={print}
+          labelPrinting
+          onClose={() => setPanel(null)}
+        />
       ) : null}
       {panel === 'remove' ? (
         <RemoveBoxPanel
@@ -264,7 +361,10 @@ function BatchStatus({ warehouseId, prefs, print }: { warehouseId: string; prefs
     <Frame today={today}>
       {failure}
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(280px,.8fr)_minmax(480px,1.9fr)] gap-[22px] max-[900px]:flex max-[900px]:flex-col">
-        <section aria-label="배치 목록" className={cn(PANEL, 'flex min-h-0 flex-col')}>
+        <section
+          aria-label="배치 목록"
+          className={cn(PANEL, 'flex min-h-0 flex-col')}
+        >
           <div className="min-h-0 flex-1 overflow-auto">
             <table className="w-full border-collapse text-[13px]">
               <thead>
@@ -276,20 +376,36 @@ function BatchStatus({ warehouseId, prefs, print }: { warehouseId: string; prefs
               </thead>
               <tbody>
                 {active.map((batch) => (
-                  <BatchRow key={batch.id} batch={batch} selected={batch.id === selected?.id} onSelect={() => select(batch.id)} />
+                  <BatchRow
+                    key={batch.id}
+                    batch={batch}
+                    selected={batch.id === selected?.id}
+                    onSelect={() => select(batch.id)}
+                  />
                 ))}
                 {empty.length > 0 && active.length > 0 ? (
                   <tr className="border-b border-[#e4e4e7]">
                     <td colSpan={3} className="px-4 py-2.5">
-                      <button type="button" className="text-xs text-[#71717a] hover:text-[#27272a]" onClick={() => setShowEmpty(!showEmpty)}>
-                        {showEmpty ? `빈 배치 ${empty.length}개 접기` : `빈 배치 ${empty.length}개 보기 — 상자가 없는 시작 전 배치`}
+                      <button
+                        type="button"
+                        className="text-xs text-[#71717a] hover:text-[#27272a]"
+                        onClick={() => setShowEmpty(!showEmpty)}
+                      >
+                        {showEmpty
+                          ? `빈 배치 ${empty.length}개 접기`
+                          : `빈 배치 ${empty.length}개 보기 — 상자가 없는 시작 전 배치`}
                       </button>
                     </td>
                   </tr>
                 ) : null}
                 {emptyShown
                   ? empty.map((batch) => (
-                      <BatchRow key={batch.id} batch={batch} selected={batch.id === selected?.id} onSelect={() => select(batch.id)} />
+                      <BatchRow
+                        key={batch.id}
+                        batch={batch}
+                        selected={batch.id === selected?.id}
+                        onSelect={() => select(batch.id)}
+                      />
                     ))
                   : null}
               </tbody>
@@ -314,7 +430,10 @@ function BatchStatus({ warehouseId, prefs, print }: { warehouseId: string; prefs
                 label="출력 확인"
                 className={cn(OUTLINE, SMALL)}
                 disabled={printing && printingBy !== shipmentId}
-                lock={{ acquire: () => acquirePrint(shipmentId), release: () => releasePrint(shipmentId) }}
+                lock={{
+                  acquire: () => acquirePrint(shipmentId),
+                  release: () => releasePrint(shipmentId),
+                }}
                 holdScreen
               />
             )}
@@ -325,7 +444,10 @@ function BatchStatus({ warehouseId, prefs, print }: { warehouseId: string; prefs
   );
 }
 
-function batchStateOf(batch: OutboundBatchSummary): { label: string; tone: string } {
+function batchStateOf(batch: OutboundBatchSummary): {
+  label: string;
+  tone: string;
+} {
   if (isNewBatch(batch)) return { label: '새 배치', tone: PILL_WARN };
 
   if (batch.startedAt === null) return { label: '빈 배치', tone: PILL_GRAY };
@@ -333,26 +455,53 @@ function batchStateOf(batch: OutboundBatchSummary): { label: string; tone: strin
   return { label: '진행 중', tone: PILL_BLUE };
 }
 
-function BatchRow({ batch, selected, onSelect }: { batch: OutboundBatchSummary; selected: boolean; onSelect(): void }) {
+function BatchRow({
+  batch,
+  selected,
+  onSelect,
+}: {
+  batch: OutboundBatchSummary;
+  selected: boolean;
+  onSelect(): void;
+}) {
   const items = useBatchWorkItems(batch.id);
-  const progress = items.data ? batchProgressOf(batch.batchNumber, items.data) : null;
+  const progress = items.data
+    ? batchProgressOf(batch.batchNumber, items.data)
+    : null;
   const name = batchNameOf(batch);
   const state = batchStateOf(batch);
 
   return (
-    <tr className={cn('border-b border-[#e4e4e7] last:border-b-0', selected && 'bg-[#eff6ff]')}>
+    <tr
+      className={cn(
+        'border-b border-[#e4e4e7] last:border-b-0',
+        selected && 'bg-[#eff6ff]'
+      )}
+    >
       <td className="px-4 py-3">
-        <button type="button" onClick={onSelect} className="font-semibold text-[#27272a] tabular-nums">
+        <button
+          type="button"
+          onClick={onSelect}
+          className="font-semibold text-[#27272a] tabular-nums"
+        >
           {batch.batchNumber}
         </button>
-        {name ? <span className={cn('mt-1 block text-xs', MUTED)}>{name}</span> : null}
+        {name ? (
+          <span className={cn('mt-1 block text-xs', MUTED)}>{name}</span>
+        ) : null}
       </td>
       <td className="px-4 py-3">
         <span className={cn(PILL, state.tone)}>{state.label}</span>
       </td>
       <td className="px-4 py-3 text-right tabular-nums">
-        {progress ? `${progress.done}/${progress.total}` : `0/${batch.totalBoxes ?? batch.totalItems}`}
-        {batch.withdrawingItems > 0 ? <span className="mt-1 block text-xs text-[#925e13]">빠지는 중 {batch.withdrawingItems}</span> : null}
+        {progress
+          ? `${progress.done}/${progress.total}`
+          : `0/${batch.totalBoxes ?? batch.totalItems}`}
+        {batch.withdrawingItems > 0 ? (
+          <span className="mt-1 block text-xs text-[#925e13]">
+            빠지는 중 {batch.withdrawingItems}
+          </span>
+        ) : null}
       </td>
     </tr>
   );
@@ -366,7 +515,16 @@ const ROW_PILL: Record<BoxRow['tone'], string> = {
   off: PILL_GRAY,
 };
 
-function countText(label: string, query: { data: unknown; isError: boolean; errorUpdatedAt: number; dataUpdatedAt: number }, count: number) {
+function countText(
+  label: string,
+  query: {
+    data: unknown;
+    isError: boolean;
+    errorUpdatedAt: number;
+    dataUpdatedAt: number;
+  },
+  count: number
+) {
   if (query.data !== undefined) return `${label} ${count}`;
 
   return loadFailed(query) ? `${label} 확인 못 함` : `${label} 확인 중`;
@@ -380,21 +538,40 @@ function orderTitle(row: BoxRow): string | null {
 }
 
 function BoxLine({ row, action }: { row: BoxRow; action: ReactNode }) {
-  const tracking = row.trackingNo ? formatTrackingNo(row.trackingNo) : '송장 없음';
+  const tracking = row.trackingNo
+    ? formatTrackingNo(row.trackingNo)
+    : '송장 없음';
   const order = orderTitle(row);
-  const facts = [carrierName(row.carrier), row.skuKinds !== null ? `${row.skuKinds}종` : ''].filter(Boolean).join(' · ');
+  const facts = [
+    carrierName(row.carrier),
+    row.skuKinds !== null ? `${row.skuKinds}종` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const reference = [tracking, row.recipient].filter(Boolean).join(' · ');
 
   return (
     <li className="flex items-center gap-3 border-b border-[#e4e4e7] py-[18px] last:border-b-0">
-      <Package className="h-5 w-5 shrink-0 text-[#27272a]" strokeWidth={1.65} aria-hidden />
+      <Package
+        className="h-5 w-5 shrink-0 text-[#27272a]"
+        strokeWidth={1.65}
+        aria-hidden
+      />
       <div className="min-w-0 flex-1">
-        <strong className="block text-[13px] leading-[1.6] font-semibold tabular-nums">{order ?? tracking}</strong>
-        {order && facts ? <small className={cn('mt-1 block text-xs', MUTED)}>{facts}</small> : null}
+        <strong className="block text-[13px] leading-[1.6] font-semibold tabular-nums">
+          {order ?? tracking}
+        </strong>
+        {order && facts ? (
+          <small className={cn('mt-1 block text-xs', MUTED)}>{facts}</small>
+        ) : null}
         {order ? (
-          <small className={cn('mt-1 block text-xs tabular-nums', MUTED)}>{reference}</small>
+          <small className={cn('mt-1 block text-xs tabular-nums', MUTED)}>
+            {reference}
+          </small>
         ) : row.recipient ? (
-          <small className={cn('mt-1 block text-xs', MUTED)}>{row.recipient}</small>
+          <small className={cn('mt-1 block text-xs', MUTED)}>
+            {row.recipient}
+          </small>
         ) : null}
       </div>
       <span className={cn(PILL, ROW_PILL[row.tone])}>{row.status}</span>
@@ -440,22 +617,40 @@ function BatchDetail({
     return row ? [row] : [];
   });
   const rows = sortBoxRows(withRefillPending(labelRows, pending));
-  const refillText = countText('보충 대기', refills, items ? refillCountOf(items, pending) : 0);
+  const refillText = countText(
+    '보충 대기',
+    refills,
+    items ? refillCountOf(items, pending) : 0
+  );
   const attentionText = countText('확인 필요', states, attentionCountOf(rows));
   const name = batchNameOf(batch);
   const boxes = progress?.total ?? batch.totalBoxes;
   const sizeText = boxes !== undefined ? `${boxes}상자` : null;
-  const subtitle = name ? [batch.batchNumber, sizeText].filter(Boolean).join(' · ') : sizeText;
-  const percent = progress && progress.total > 0 ? (progress.done / progress.total) * 100 : 0;
+  const subtitle = name
+    ? [batch.batchNumber, sizeText].filter(Boolean).join(' · ')
+    : sizeText;
+  const percent =
+    progress && progress.total > 0 ? (progress.done / progress.total) * 100 : 0;
 
   return (
-    <section aria-label="배치 상세" className={cn(PANEL, 'flex min-h-0 flex-col')}>
+    <section
+      aria-label="배치 상세"
+      className={cn(PANEL, 'flex min-h-0 flex-col')}
+    >
       <div className={cn(PANEL_HEAD, 'shrink-0 flex-wrap')}>
         <div className="min-w-0">
-          <h2 className="text-xl font-bold tracking-[-0.6px] text-[#27272a]">{name ?? batch.batchNumber}</h2>
-          {subtitle ? <small className={cn('mt-1 block text-xs', MUTED)}>{subtitle}</small> : null}
+          <h2 className="text-xl font-bold tracking-[-0.6px] text-[#27272a]">
+            {name ?? batch.batchNumber}
+          </h2>
+          {subtitle ? (
+            <small className={cn('mt-1 block text-xs', MUTED)}>
+              {subtitle}
+            </small>
+          ) : null}
         </div>
-        <div className="flex flex-wrap items-start justify-end gap-2">{actions}</div>
+        <div className="flex flex-wrap items-start justify-end gap-2">
+          {actions}
+        </div>
       </div>
       <div className="flex shrink-0 flex-col gap-3 px-[22px] py-5 empty:hidden">
         {panels}
@@ -463,7 +658,8 @@ function BatchDetail({
           <div>
             <div className="flex items-center justify-between gap-3 text-[15px] text-[#27272a]">
               <span>
-                검수 완료 <span aria-label="완료">{progress.done}</span> / {progress.total}상자
+                검수 완료 <span aria-label="완료">{progress.done}</span> /{' '}
+                {progress.total}상자
               </span>
               <small className={cn('text-xs', MUTED)}>
                 {refillText} · {attentionText}
@@ -477,9 +673,17 @@ function BatchDetail({
               aria-valuenow={progress.done}
               className="mt-5 h-1.5 overflow-hidden rounded-md bg-[#dbeafe]"
             >
-              <div className="h-full rounded-md bg-[#2563eb] transition-[width] duration-[250ms]" style={{ width: `${percent}%` }} />
+              <div
+                className="h-full rounded-md bg-[#2563eb] transition-[width] duration-[250ms]"
+                style={{ width: `${percent}%` }}
+              />
             </div>
-            <div className={cn('mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs', MUTED)}>
+            <div
+              className={cn(
+                'mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs',
+                MUTED
+              )}
+            >
               <span>
                 검수 중 <span aria-label="검수 중">{counts.working}</span>
               </span>
@@ -487,7 +691,8 @@ function BatchDetail({
                 대기 <span aria-label="대기">{counts.waiting}</span>
               </span>
               <span>
-                빠지는 중 <span aria-label="빠지는 중">{counts.withdrawing}</span>
+                빠지는 중{' '}
+                <span aria-label="빠지는 중">{counts.withdrawing}</span>
               </span>
             </div>
           </div>
@@ -519,7 +724,8 @@ function BatchDetail({
         ) : null}
         {counts && counts.withdrawing > 0 ? (
           <p role="status" className={cn(NOTE, 'bg-[#fff1d9] text-[#925e13]')}>
-            빠지는 중인 상자는 F1 출고 검수에서 송장을 찍고 담은 상품을 꺼내 주세요.
+            빠지는 중인 상자는 F1 출고 검수에서 송장을 찍고 담은 상품을 꺼내
+            주세요.
           </p>
         ) : null}
         {hasCancelPending(states.data ?? []) ? (
@@ -534,7 +740,10 @@ function BatchDetail({
         ) : null}
       </div>
       {rows.length > 0 ? (
-        <ol aria-label="상자" className="min-h-0 flex-1 overflow-auto px-5 [scrollbar-gutter:stable]">
+        <ol
+          aria-label="상자"
+          className="min-h-0 flex-1 overflow-auto px-5 [scrollbar-gutter:stable]"
+        >
           {/* 스크롤바가 내용 위에 겹치는 웹뷰(리눅스)에서도 오른쪽 단추를 가리지 않게 자리를 잡아 둔다 */}
           {rows.map((row) => (
             <BoxLine
@@ -544,7 +753,12 @@ function BatchDetail({
                 row.action === 'print' ? (
                   renderPrint(row.shipmentId)
                 ) : row.action === 'open' ? (
-                  <Button type="button" className={cn(OUTLINE, SMALL)} disabled={boxBusy} onClick={() => onOpenBox(row.trackingNo)}>
+                  <Button
+                    type="button"
+                    className={cn(OUTLINE, SMALL)}
+                    disabled={boxBusy}
+                    onClick={() => onOpenBox(row.trackingNo)}
+                  >
                     상자 보기
                   </Button>
                 ) : null

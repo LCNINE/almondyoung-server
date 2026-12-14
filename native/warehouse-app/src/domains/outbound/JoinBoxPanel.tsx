@@ -1,15 +1,28 @@
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useApiClient } from '../../core/data/ApiClientProvider';
-import { localStoragePrefs, type DevicePrefs } from '../../core/data/devicePrefs';
+import {
+  localStoragePrefs,
+  type DevicePrefs,
+} from '../../core/data/devicePrefs';
 import { errorMessage } from '../../core/data/errorMessage';
 import { Button } from '../../core/design/Button';
-import { printRaw, readLabelPrinter, type PrintRaw } from '../../core/hardware/print/labelPrinter';
+import {
+  printRaw,
+  readLabelPrinter,
+  type PrintRaw,
+} from '../../core/hardware/print/labelPrinter';
 import { useScanner } from '../../core/hardware/scan/useScanner';
-import { fetchJoinCandidates, joinBoxIntoBatch, type JoinCandidate, type JoinOutcome } from './batchJoin';
+import {
+  fetchJoinCandidates,
+  joinBoxIntoBatch,
+  type JoinCandidate,
+  type JoinOutcome,
+} from './batchJoin';
 import { JoinOutcomeView } from './JoinOutcomeView';
 
-const NOT_FOUND = '이 번호로 넣을 수 있는 상자를 찾지 못했어요. 이 창고의 출고 대상인지 확인해 주세요.';
+const NOT_FOUND =
+  '이 번호로 넣을 수 있는 상자를 찾지 못했어요. 이 창고의 출고 대상인지 확인해 주세요.';
 
 /** 시작된 배치에 급한 박스를 넣는다(스펙 §7). 주문번호·송장번호 입력이나 스캔 → 찾기 → (여럿이면 고르기) → 넣기·출력. */
 export function JoinBoxPanel({
@@ -56,13 +69,15 @@ export function JoinBoxPanel({
         newKey: () => crypto.randomUUID(),
       },
       batchId,
-      candidate,
+      candidate
     );
     setOutcome(result);
     setCandidates(null);
     if (result.kind === 'joined') {
       await queryClient.invalidateQueries({ queryKey: ['outbound-batches'] });
-      await queryClient.invalidateQueries({ queryKey: ['waybill-label-states'] });
+      await queryClient.invalidateQueries({
+        queryKey: ['waybill-label-states'],
+      });
     }
   };
 
@@ -114,20 +129,36 @@ export function JoinBoxPanel({
           {candidates.map((candidate) => (
             <li key={candidate.shipmentId} className="rounded border px-2 py-1">
               <p className="text-sm">
-                주문 {candidate.orderNos.join(', ')} · {candidate.recipientMasked} · {candidate.totalQty}개
+                주문 {candidate.orderNos.join(', ')} ·{' '}
+                {candidate.recipientMasked} · {candidate.totalQty}개
               </p>
               <p className="text-xs text-neutral-500">
-                {candidate.lines.map((line) => `${line.skuName} ${line.qty}`).join(', ')}
+                {candidate.lines
+                  .map((line) => `${line.skuName} ${line.qty}`)
+                  .join(', ')}
               </p>
-              <Button type="button" disabled={busy} onClick={() => void join(candidate)}>
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => void join(candidate)}
+              >
                 이 상자 넣기
               </Button>
             </li>
           ))}
         </ul>
       )}
-      <JoinOutcomeView outcome={outcome} labelPrinting={labelPrinting} prefs={prefs} print={print} />
-      <Button type="button" className="border border-gray-300 bg-white text-gray-700" onClick={onClose}>
+      <JoinOutcomeView
+        outcome={outcome}
+        labelPrinting={labelPrinting}
+        prefs={prefs}
+        print={print}
+      />
+      <Button
+        type="button"
+        className="border border-gray-300 bg-white text-gray-700"
+        onClick={onClose}
+      >
         닫기
       </Button>
     </section>

@@ -15,7 +15,10 @@ import { ReturnList } from './ReturnList';
 import { RETURN_GOODS_KEY } from '../../domains/inbound/returnGoods';
 import type { ReturnsNotice, ReturnsView } from './returnsTypes';
 
-const CLOSED_MESSAGE = { cancelled: '취소된 반품이에요', inspected: '끝난 반품이에요' } as const;
+const CLOSED_MESSAGE = {
+  cancelled: '취소된 반품이에요',
+  inspected: '끝난 반품이에요',
+} as const;
 
 /** 스테이션 F7 반품 — 고객 반품의 도착·검수 */
 export function ReturnsScreen() {
@@ -48,7 +51,9 @@ function Returns({ warehouseId }: { warehouseId: string }) {
     (next: ReturnsNotice | null = null) => {
       setCurrent({ kind: 'list' });
       say(next);
-      void queryClient.invalidateQueries({ queryKey: ['customer-return-receiving'] });
+      void queryClient.invalidateQueries({
+        queryKey: ['customer-return-receiving'],
+      });
       // 검수로 반품 자리에 양품이 늘었을 수 있다 — F4 적치가 옛 목록을 보이지 않게
       void queryClient.invalidateQueries({ queryKey: [RETURN_GOODS_KEY] });
     },
@@ -65,7 +70,11 @@ function Returns({ warehouseId }: { warehouseId: string }) {
       }
       say(next);
       setMount((n) => n + 1);
-      setCurrent(stage.kind === 'receive' ? { kind: 'receive', view, firstScan } : { kind: 'inspect', view });
+      setCurrent(
+        stage.kind === 'receive'
+          ? { kind: 'receive', view, firstScan }
+          : { kind: 'inspect', view }
+      );
     },
     [toList, say]
   );
@@ -75,7 +84,11 @@ function Returns({ warehouseId }: { warehouseId: string }) {
    * 그 사유를 싣는다. 끝난 반품이면 그 안내가 대신한다
    */
   const open = useCallback(
-    async (id: string, next: ReturnsNotice | null = null, firstScan?: string) => {
+    async (
+      id: string,
+      next: ReturnsNotice | null = null,
+      firstScan?: string
+    ) => {
       if (opening.current) return;
       opening.current = true;
       try {
@@ -92,12 +105,16 @@ function Returns({ warehouseId }: { warehouseId: string }) {
   /** 도착 확정 뒤 — 다 왔으면 곧장 검수, 덜 왔으면 남은 것은 CS 몫이라 목록으로(N8) */
   const arrived = useCallback(
     (view: ReturnView) => {
-      if (receivingStageOf(view).kind === 'receive') toList({ text: '남은 물건은 CS 가 정해요', tone: 'info' });
+      if (receivingStageOf(view).kind === 'receive')
+        toList({ text: '남은 물건은 CS 가 정해요', tone: 'info' });
       else enter(view, null);
     },
     [enter, toList]
   );
-  const openFromList = useCallback((id: string, scanned?: string) => void open(id, null, scanned), [open]);
+  const openFromList = useCallback(
+    (id: string, scanned?: string) => void open(id, null, scanned),
+    [open]
+  );
   const clearNotice = useCallback(() => setNotice(null), []);
 
   let body: ReactNode;
@@ -117,10 +134,24 @@ function Returns({ warehouseId }: { warehouseId: string }) {
       );
       break;
     case 'inspect':
-      body = <InspectReturn key={mount} view={current.view} open={open} toList={toList} onActivity={clearNotice} />;
+      body = (
+        <InspectReturn
+          key={mount}
+          view={current.view}
+          open={open}
+          toList={toList}
+          onActivity={clearNotice}
+        />
+      );
       break;
     default:
-      body = <ReturnList warehouseId={warehouseId} onOpen={openFromList} onActivity={clearNotice} />;
+      body = (
+        <ReturnList
+          warehouseId={warehouseId}
+          onOpen={openFromList}
+          onActivity={clearNotice}
+        />
+      );
   }
 
   // 안내 한 줄은 어느 화면 위에나 — 거절 뒤 다시 연 소포 세기·검수에도 사유가 보이게
@@ -131,7 +162,9 @@ function Returns({ warehouseId }: { warehouseId: string }) {
           role={notice.tone === 'error' ? 'alert' : 'status'}
           className={cn(
             'shrink-0 rounded-[10px] px-4 py-3 text-[13px] font-semibold',
-            notice.tone === 'error' ? 'border border-[#efcbc4] bg-[#fff4f1] text-[#aa4037]' : 'border border-[#e4e4e7] bg-[#eff6ff] text-[#2563eb]'
+            notice.tone === 'error'
+              ? 'border border-[#efcbc4] bg-[#fff4f1] text-[#aa4037]'
+              : 'border border-[#e4e4e7] bg-[#eff6ff] text-[#2563eb]'
           )}
         >
           {notice.text}

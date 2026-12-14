@@ -12,7 +12,10 @@ import type { SkuSearchItem } from '../inventory/types';
  * 2026-07-25 타입 교정 때 기존 값을 전량 폐기해 현재는 모두 NULL — 실효 동작은 +1 이다.
  * 운영에서 포장단위를 채우기 시작하면 앱 배포 없이 배수 누적으로 바뀐다.
  */
-export function scanIncrement(sku: SkuSearchItem | undefined, barcode: string): number {
+export function scanIncrement(
+  sku: SkuSearchItem | undefined,
+  barcode: string
+): number {
   const row = sku?.barcodes?.find((b) => b.barcode === barcode);
   const unit = row?.packingUnit;
   if (typeof unit !== 'number') return 1;

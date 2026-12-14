@@ -8,7 +8,15 @@ export const RETURNS_ACTIONS = {
   search: { id: 'returns-search', key: 'F9', label: '검색' },
   clear: { id: 'returns-clear', key: 'Escape', label: '검색 지우기' },
   confirmArrival: { id: 'returns-arrival', key: 'F10', label: '도착 확정' },
-  inspectAfterArrival: { id: 'returns-arrival-inspect', key: 'F11', label: '불량·보류 검수' },
-  confirmInspection: { id: 'returns-inspection', key: 'F10', label: '검수 확정' },
+  inspectAfterArrival: {
+    id: 'returns-arrival-inspect',
+    key: 'F11',
+    label: '불량·보류 검수',
+  },
+  confirmInspection: {
+    id: 'returns-inspection',
+    key: 'F10',
+    label: '검수 확정',
+  },
   back: { id: 'returns-back', key: 'Escape', label: '목록' },
 } as const satisfies Record<string, ActionSpec>;

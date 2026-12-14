@@ -1,20 +1,47 @@
 import 'fake-indexeddb/auto';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { flash, press, scan, typeHuman } from '../outbound/__fixtures__/renderStation';
-import { AWAITING, PARTIAL, READY, listed, orderNos, setupReturns } from './__fixtures__/renderReturns';
-import type { ArrivalBody, FakeReturn, ReturnsServer } from './__fixtures__/returnsServer';
+import {
+  flash,
+  press,
+  scan,
+  typeHuman,
+} from '../outbound/__fixtures__/renderStation';
+import {
+  AWAITING,
+  PARTIAL,
+  READY,
+  listed,
+  orderNos,
+  setupReturns,
+} from './__fixtures__/renderReturns';
+import type {
+  ArrivalBody,
+  FakeReturn,
+  ReturnsServer,
+} from './__fixtures__/returnsServer';
 
 const SUCCESS_HZ = 1760;
 const COMPLETE_HZ = 1568;
 
 const bar = () => within(screen.getByRole('toolbar', { name: '기능키' }));
 const region = () => screen.getByRole('region', { name: '소포 세기' });
-const arrivalKey = () => bar().queryByRole('button', { name: /F10\s*도착 확정/ });
-const inspectKey = () => bar().queryByRole('button', { name: /F11\s*불량·보류 검수/ });
-const allGoodKey = () => bar().queryByRole('button', { name: /F10\s*모두 양품 확정/ });
+const arrivalKey = () =>
+  bar().queryByRole('button', { name: /F10\s*도착 확정/ });
+const inspectKey = () =>
+  bar().queryByRole('button', { name: /F11\s*불량·보류 검수/ });
+const allGoodKey = () =>
+  bar().queryByRole('button', { name: /F10\s*모두 양품 확정/ });
 function itemRow(itemId: string): HTMLElement {
-  const found = region().querySelector<HTMLElement>(`tr[data-item-id="${itemId}"]`);
+  const found = region().querySelector<HTMLElement>(
+    `tr[data-item-id="${itemId}"]`
+  );
   if (!found) throw new Error(`row ${itemId} not found`);
   return found;
 }
@@ -24,9 +51,13 @@ const parcelOf = (itemId: string) => cell(itemId, 'parcel');
 const bigCount = () => screen.getByRole('status', { name: '이번 소포' });
 /** 서버에 닿은 도착 요청 본문 — 응답 전에 끊긴 것(failNext)도 센다 */
 const arrivalPosts = (server: ReturnsServer) =>
-  server.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/arrivals')).map((r) => r.body as ArrivalBody);
+  server.requests
+    .filter((r) => r.method === 'POST' && r.path.endsWith('/arrivals'))
+    .map((r) => r.body as ArrivalBody);
 const byItem = (items: ArrivalBody['items']) =>
-  [...items].sort((a, b) => a.customerReturnItemId.localeCompare(b.customerReturnItemId));
+  [...items].sort((a, b) =>
+    a.customerReturnItemId.localeCompare(b.customerReturnItemId)
+  );
 
 /** 목록에서 상품을 찍어 그 반품의 소포 세기를 연다 — 찍은 한 개가 이번 소포에 든다 */
 async function openByScan(barcode: string) {
@@ -38,7 +69,9 @@ async function openByScan(barcode: string) {
 /** 목록 행을 눌러 연다 — 아무것도 세지 않은 채로 */
 async function openReturn(orderNo: string) {
   await listed();
-  const row = screen.getAllByRole('option').find((option) => option.getAttribute('data-order-no') === orderNo);
+  const row = screen
+    .getAllByRole('option')
+    .find((option) => option.getAttribute('data-order-no') === orderNo);
   if (!row) throw new Error(`row ${orderNo} not found`);
   fireEvent.click(within(row).getByRole('button'));
   return opened();
@@ -59,8 +92,30 @@ const TWIN_SKU: FakeReturn = {
   status: 'expected',
   requestedAt: '2026-10-24T01:00:00.000Z',
   lines: [
-    { id: 'crl-7a', productName: '염색 세트', items: [{ id: 'cri-7a', skuName: '컬러크림 5N', expectedQty: 1, barcodes: ['8807005'] }] },
-    { id: 'crl-7b', productName: '컬러크림 5N', items: [{ id: 'cri-7b', skuName: '컬러크림 5N', expectedQty: 1, barcodes: ['8807005'] }] },
+    {
+      id: 'crl-7a',
+      productName: '염색 세트',
+      items: [
+        {
+          id: 'cri-7a',
+          skuName: '컬러크림 5N',
+          expectedQty: 1,
+          barcodes: ['8807005'],
+        },
+      ],
+    },
+    {
+      id: 'crl-7b',
+      productName: '컬러크림 5N',
+      items: [
+        {
+          id: 'cri-7b',
+          skuName: '컬러크림 5N',
+          expectedQty: 1,
+          barcodes: ['8807005'],
+        },
+      ],
+    },
   ],
 };
 
@@ -72,8 +127,25 @@ const BULK: FakeReturn = {
   status: 'expected',
   requestedAt: '2026-10-23T01:00:00.000Z',
   lines: [
-    { id: 'crl-6a', productName: '헤어밴드', items: [{ id: 'cri-6a', skuName: '헤어밴드', expectedQty: 12, barcodes: ['8806001'] }] },
-    { id: 'crl-6b', productName: '빗', items: [{ id: 'cri-6b', skuName: '빗', expectedQty: 5, barcodes: ['8806002'] }] },
+    {
+      id: 'crl-6a',
+      productName: '헤어밴드',
+      items: [
+        {
+          id: 'cri-6a',
+          skuName: '헤어밴드',
+          expectedQty: 12,
+          barcodes: ['8806001'],
+        },
+      ],
+    },
+    {
+      id: 'crl-6b',
+      productName: '빗',
+      items: [
+        { id: 'cri-6b', skuName: '빗', expectedQty: 5, barcodes: ['8806002'] },
+      ],
+    },
   ],
 };
 
@@ -114,7 +186,9 @@ describe('소포 세기 — 화면', () => {
   it('표 `상품 | 남은 수량 | 이번 소포`, 남은 수량 = 기대 − 이미 도착, 큰 숫자 «이번 소포 0», F10 은 없다', async () => {
     setupReturns();
     await openReturn('O-1002');
-    const headers = within(region()).getAllByRole('columnheader').map((h) => h.textContent);
+    const headers = within(region())
+      .getAllByRole('columnheader')
+      .map((h) => h.textContent);
     expect(headers).toEqual(['상품', '남은 수량', '이번 소포']);
     expect(cell('cri-2', 'remaining')).toBe('2');
     expect(cell('cri-3', 'remaining')).toBe('1');
@@ -123,7 +197,11 @@ describe('소포 세기 — 화면', () => {
     expect(parcelOf('cri-2')).toBe('0');
     expect(bigCount()).toHaveTextContent('이번 소포0');
     expect(screen.getByText('이미 받은 소포가 있어요')).toBeInTheDocument();
-    await waitFor(() => expect(bar().getByRole('button', { name: /Esc\s*목록/ })).toBeInTheDocument());
+    await waitFor(() =>
+      expect(
+        bar().getByRole('button', { name: /Esc\s*목록/ })
+      ).toBeInTheDocument()
+    );
     expect(arrivalKey()).toBeNull();
   });
 
@@ -156,14 +234,18 @@ describe('소포 세기 — 스캔', () => {
     await waitFor(() => expect(arrivalKey()).toBeInTheDocument());
 
     scan('8801002');
-    expect(await screen.findByRole('alert')).toHaveTextContent('이 반품에 없는 상품이에요');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '이 반품에 없는 상품이에요'
+    );
     expect(flash()).toBe('error');
     expect(parcelOf('cri-6b')).toBe('1');
 
     for (let i = 0; i < 4; i += 1) scan('8806002');
     await waitFor(() => expect(parcelOf('cri-6b')).toBe('5'));
     scan('8806002');
-    expect(await screen.findByRole('alert')).toHaveTextContent('더 받을 수 없어요');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '더 받을 수 없어요'
+    );
     expect(flash()).toBe('error');
     expect(parcelOf('cri-6b')).toBe('5');
   });
@@ -178,7 +260,9 @@ describe('소포 세기 — 스캔', () => {
     await waitFor(() => expect(parcelOf('cri-7b')).toBe('1'));
     expect(itemRow('cri-7b')).toHaveAttribute('aria-selected', 'true');
     scan('8807005');
-    expect(await screen.findByRole('alert')).toHaveTextContent('더 받을 수 없어요');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '더 받을 수 없어요'
+    );
     expect(parcelOf('cri-7a')).toBe('1');
     expect(parcelOf('cri-7b')).toBe('1');
   });
@@ -228,7 +312,9 @@ describe('도착 확정 F10', () => {
     await typeHuman(['1', '2', 'ArrowDown', '5']);
     await waitFor(() => expect(inspectKey()).toBeInTheDocument());
     press('F11');
-    expect(await screen.findByRole('region', { name: '검수' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('region', { name: '검수' })
+    ).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'O-1006' })).toBeInTheDocument();
     expect(server.arrivalCalls).toHaveLength(1);
     const body = server.arrivalCalls[0].body;
@@ -249,7 +335,9 @@ describe('도착 확정 F10', () => {
     await typeHuman(['1', '2', 'ArrowDown', '5']);
     await waitFor(() => expect(inspectKey()).toBeInTheDocument());
     press('F11');
-    expect(await screen.findByRole('region', { name: '검수' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('region', { name: '검수' })
+    ).toBeInTheDocument();
     expect(full.beeps.at(-1)?.frequency).toBe(COMPLETE_HZ);
     expect(flash()).toBe('complete');
   });
@@ -260,7 +348,9 @@ describe('도착 확정 F10', () => {
     scan('8806002');
     await waitFor(() => expect(parcelOf('cri-6b')).toBe('1'));
     press('F10');
-    expect(await screen.findByText('남은 물건은 CS 가 정해요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('남은 물건은 CS 가 정해요')
+    ).toBeInTheDocument();
     expect(beeps.at(-1)?.frequency).toBe(COMPLETE_HZ);
   });
 
@@ -270,10 +360,14 @@ describe('도착 확정 F10', () => {
     scan('8806002');
     await waitFor(() => expect(parcelOf('cri-6b')).toBe('1'));
     press('F10');
-    expect(await screen.findByText('남은 물건은 CS 가 정해요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('남은 물건은 CS 가 정해요')
+    ).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '소포 세기' })).toBeNull();
     expect(await listed()).toEqual(['O-1006']);
-    expect(server.arrivalCalls[0].body.items).toEqual([{ customerReturnItemId: 'cri-6b', quantity: 1 }]);
+    expect(server.arrivalCalls[0].body.items).toEqual([
+      { customerReturnItemId: 'cri-6b', quantity: 1 },
+    ]);
   });
 
   it('F10 이 렌더 전에 두 번 와도 한 번만 보낸다', async () => {
@@ -289,7 +383,9 @@ describe('도착 확정 F10', () => {
     });
     await act(async () => {});
     release();
-    expect(await screen.findByText('남은 물건은 CS 가 정해요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('남은 물건은 CS 가 정해요')
+    ).toBeInTheDocument();
     expect(arrivalPosts(server)).toHaveLength(1);
   });
 
@@ -305,7 +401,9 @@ describe('도착 확정 F10', () => {
     await waitFor(() => expect(flash()).toBe('error'));
     expect(parcelOf('cri-6b')).toBe('1');
     release();
-    expect(await screen.findByText('남은 물건은 CS 가 정해요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('남은 물건은 CS 가 정해요')
+    ).toBeInTheDocument();
   });
 });
 
@@ -316,12 +414,18 @@ describe('이미 받은 소포가 있는 반품', () => {
     scan('8801003');
     await waitFor(() => expect(parcelOf('cri-3')).toBe('1'));
     press('F10');
-    expect(await screen.findByText('새 소포면 F10 한 번 더')).toBeInTheDocument();
+    expect(
+      await screen.findByText('새 소포면 F10 한 번 더')
+    ).toBeInTheDocument();
     expect(server.arrivalCalls).toHaveLength(0);
     press('F10');
-    expect(await screen.findByText('남은 물건은 CS 가 정해요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('남은 물건은 CS 가 정해요')
+    ).toBeInTheDocument();
     expect(server.arrivalCalls).toHaveLength(1);
-    expect(server.arrivalCalls[0].body.items).toEqual([{ customerReturnItemId: 'cri-3', quantity: 1 }]);
+    expect(server.arrivalCalls[0].body.items).toEqual([
+      { customerReturnItemId: 'cri-3', quantity: 1 },
+    ]);
   });
 
   it('사이에 스캔·입력하면 첫 누름이 풀린다', async () => {
@@ -330,17 +434,23 @@ describe('이미 받은 소포가 있는 반품', () => {
     scan('8801003');
     await waitFor(() => expect(parcelOf('cri-3')).toBe('1'));
     press('F10');
-    expect(await screen.findByText('새 소포면 F10 한 번 더')).toBeInTheDocument();
+    expect(
+      await screen.findByText('새 소포면 F10 한 번 더')
+    ).toBeInTheDocument();
     scan('8801002');
     await waitFor(() => expect(parcelOf('cri-2')).toBe('1'));
     expect(screen.queryByText('새 소포면 F10 한 번 더')).toBeNull();
     press('F10');
-    expect(await screen.findByText('새 소포면 F10 한 번 더')).toBeInTheDocument();
+    expect(
+      await screen.findByText('새 소포면 F10 한 번 더')
+    ).toBeInTheDocument();
     await typeHuman(['1']);
     expect(parcelOf('cri-2')).toBe('1');
     expect(screen.queryByText('새 소포면 F10 한 번 더')).toBeNull();
     press('F10');
-    expect(await screen.findByText('새 소포면 F10 한 번 더')).toBeInTheDocument();
+    expect(
+      await screen.findByText('새 소포면 F10 한 번 더')
+    ).toBeInTheDocument();
     expect(server.arrivalCalls).toHaveLength(0);
     press('F10');
     await waitFor(() => expect(server.arrivalCalls).toHaveLength(1));
@@ -348,7 +458,9 @@ describe('이미 받은 소포가 있는 반품', () => {
       { customerReturnItemId: 'cri-2', quantity: 1 },
       { customerReturnItemId: 'cri-3', quantity: 1 },
     ]);
-    expect(await screen.findByText('남은 물건은 CS 가 정해요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('남은 물건은 CS 가 정해요')
+    ).toBeInTheDocument();
   });
 });
 
@@ -360,9 +472,13 @@ describe('결과를 모르는 도착', () => {
     await waitFor(() => expect(parcelOf('cri-1')).toBe('1'));
     server.failNext({ method: 'POST' });
     press('F10');
-    expect(await screen.findByRole('alert')).toHaveTextContent('결과를 확인하지 못했어요 — F10 다시 보내기');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '결과를 확인하지 못했어요 — F10 다시 보내기'
+    );
     expect(flash()).toBe('error');
-    expect(screen.getByRole('region', { name: '소포 세기' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('region', { name: '소포 세기' })
+    ).toBeInTheDocument();
 
     scan('8801001');
     await waitFor(() => expect(flash()).toBe('error'));
@@ -371,13 +487,26 @@ describe('결과를 모르는 도착', () => {
     expect(flash()).toBe('error');
     expect(parcelOf('cri-1')).toBe('1');
 
-    await waitFor(() => expect(bar().getByRole('button', { name: /F10\s*다시 보내기/ })).toBeInTheDocument());
+    await waitFor(() =>
+      expect(
+        bar().getByRole('button', { name: /F10\s*다시 보내기/ })
+      ).toBeInTheDocument()
+    );
     press('F10');
-    expect(await screen.findByText('남은 물건은 CS 가 정해요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('남은 물건은 CS 가 정해요')
+    ).toBeInTheDocument();
     const posts = arrivalPosts(server);
     expect(posts).toHaveLength(2);
     expect(posts[1]).toEqual(posts[0]);
-    expect(server.arrivals).toEqual([{ returnId: 'cr-1', key: posts[0].idempotencyKey, itemId: 'cri-1', quantity: 1 }]);
+    expect(server.arrivals).toEqual([
+      {
+        returnId: 'cr-1',
+        key: posts[0].idempotencyKey,
+        itemId: 'cri-1',
+        quantity: 1,
+      },
+    ]);
   });
 
   it('서버가 받았는데 응답을 잃음 — 다시 보내면 같은 뷰가 돌아와 정상 진행(한 번만 반영)', async () => {
@@ -388,10 +517,14 @@ describe('결과를 모르는 도착', () => {
     await waitFor(() => expect(parcelOf('cri-1')).toBe('2'));
     server.failNext({ method: 'POST', applied: true });
     press('F11');
-    expect(await screen.findByRole('alert')).toHaveTextContent('결과를 확인하지 못했어요 — F10 다시 보내기');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '결과를 확인하지 못했어요 — F10 다시 보내기'
+    );
     expect(inspectKey()).toBeNull();
     press('F10');
-    expect(await screen.findByRole('region', { name: '검수' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('region', { name: '검수' })
+    ).toBeInTheDocument();
     expect(server.arrivalCalls).toHaveLength(2);
     expect(server.arrivalCalls[1].body).toEqual(server.arrivalCalls[0].body);
     expect(server.arrivals).toHaveLength(1);
@@ -404,16 +537,32 @@ describe('결과를 모르는 도착', () => {
     await waitFor(() => expect(parcelOf('cri-1')).toBe('1'));
     server.failNext({ method: 'POST' });
     press('F10');
-    expect(await screen.findByRole('alert')).toHaveTextContent('결과를 확인하지 못했어요 — F10 다시 보내기');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '결과를 확인하지 못했어요 — F10 다시 보내기'
+    );
     press('Escape');
-    expect(await screen.findByText('한 번 더 누르면 목록으로 — 보낸 소포는 다시 열어 확인하세요')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        '한 번 더 누르면 목록으로 — 보낸 소포는 다시 열어 확인하세요'
+      )
+    ).toBeInTheDocument();
     server.failNext({ method: 'POST' });
     press('F10');
     await waitFor(() => expect(arrivalPosts(server)).toHaveLength(2));
-    expect(await screen.findByRole('alert')).toHaveTextContent('결과를 확인하지 못했어요 — F10 다시 보내기');
-    expect(screen.queryByText('한 번 더 누르면 목록으로 — 보낸 소포는 다시 열어 확인하세요')).toBeNull();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '결과를 확인하지 못했어요 — F10 다시 보내기'
+    );
+    expect(
+      screen.queryByText(
+        '한 번 더 누르면 목록으로 — 보낸 소포는 다시 열어 확인하세요'
+      )
+    ).toBeNull();
     press('Escape');
-    expect(await screen.findByText('한 번 더 누르면 목록으로 — 보낸 소포는 다시 열어 확인하세요')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        '한 번 더 누르면 목록으로 — 보낸 소포는 다시 열어 확인하세요'
+      )
+    ).toBeInTheDocument();
     expect(region()).toBeInTheDocument();
   });
 
@@ -424,9 +573,13 @@ describe('결과를 모르는 도착', () => {
     await waitFor(() => expect(parcelOf('cri-1')).toBe('1'));
     server.failNext({ method: 'POST', status: 503 });
     press('F10');
-    expect(await screen.findByRole('alert')).toHaveTextContent('결과를 확인하지 못했어요 — F10 다시 보내기');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '결과를 확인하지 못했어요 — F10 다시 보내기'
+    );
     press('F10');
-    expect(await screen.findByText('남은 물건은 CS 가 정해요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('남은 물건은 CS 가 정해요')
+    ).toBeInTheDocument();
     const posts = arrivalPosts(server);
     expect(posts).toHaveLength(2);
     expect(posts[1]).toEqual(posts[0]);
@@ -441,10 +594,16 @@ describe('서버 거절 — 상세를 다시 읽는다(N10)', () => {
     await waitFor(() => expect(parcelOf('cri-1')).toBe('1'));
     server.setStatus(AWAITING.id, 'cancelled');
     press('F10');
-    expect(await screen.findByRole('alert')).toHaveTextContent('취소된 반품이에요');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '취소된 반품이에요'
+    );
     await waitFor(() => expect(orderNos()).toEqual(['O-1003']));
-    const after = server.requests.slice(server.requests.findIndex((r) => r.method === 'POST'));
-    expect(after.some((r) => r.path === '/admin/customer-return-receiving/cr-1')).toBe(true);
+    const after = server.requests.slice(
+      server.requests.findIndex((r) => r.method === 'POST')
+    );
+    expect(
+      after.some((r) => r.path === '/admin/customer-return-receiving/cr-1')
+    ).toBe(true);
   });
 
   it('다른 스테이션이 다 받았으면(400) 다시 읽은 단계(검수)로 — 오류 한 줄, 옛 뷰로 다시 보내지 않는다', async () => {
@@ -454,7 +613,9 @@ describe('서버 거절 — 상세를 다시 읽는다(N10)', () => {
     await waitFor(() => expect(parcelOf('cri-1')).toBe('1'));
     server.arrive(AWAITING.id, 'cri-1', 2);
     press('F10');
-    expect(await screen.findByRole('region', { name: '검수' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('region', { name: '검수' })
+    ).toBeInTheDocument();
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(flash()).toBe('error');
     expect(server.arrivalCalls).toHaveLength(1);
@@ -468,7 +629,9 @@ describe('서버 거절 — 상세를 다시 읽는다(N10)', () => {
     await waitFor(() => expect(parcelOf('cri-1')).toBe('2'));
     server.arrive(AWAITING.id, 'cri-1', 1);
     press('F10');
-    expect(await screen.findByText('모두 양품이면 F10 한 번 더')).toBeInTheDocument();
+    expect(
+      await screen.findByText('모두 양품이면 F10 한 번 더')
+    ).toBeInTheDocument();
     press('F10');
     await waitFor(() => expect(cell('cri-1', 'remaining')).toBe('1'));
     expect(parcelOf('cri-1')).toBe('0');
@@ -478,11 +641,19 @@ describe('서버 거절 — 상세를 다시 읽는다(N10)', () => {
     await waitFor(() => expect(parcelOf('cri-1')).toBe('1'));
     expect(screen.queryByRole('alert')).toBeNull();
     press('F10');
-    expect(await screen.findByText('새 소포이고 모두 양품이면 F10 한 번 더')).toBeInTheDocument();
+    expect(
+      await screen.findByText('새 소포이고 모두 양품이면 F10 한 번 더')
+    ).toBeInTheDocument();
     press('F10');
-    expect(await screen.findByText(/^O-1001 검수까지 끝냈어요 — 환불을 요청했어요\. 양품 \d+개는 F4 적치에서 선반에 넣어 주세요\.$/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        /^O-1001 검수까지 끝냈어요 — 환불을 요청했어요\. 양품 \d+개는 F4 적치에서 선반에 넣어 주세요\.$/
+      )
+    ).toBeInTheDocument();
     expect(server.arrivalCalls).toHaveLength(2);
-    expect(server.arrivalCalls[1].body.idempotencyKey).not.toBe(server.arrivalCalls[0].body.idempotencyKey);
+    expect(server.arrivalCalls[1].body.idempotencyKey).not.toBe(
+      server.arrivalCalls[0].body.idempotencyKey
+    );
     expect(server.inspections).toHaveLength(1);
   });
 });
@@ -501,7 +672,9 @@ describe('Esc', () => {
     scan('8801001');
     await waitFor(() => expect(parcelOf('cri-1')).toBe('1'));
     press('Escape');
-    expect(await screen.findByText('한 번 더 누르면 센 수량을 버려요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('한 번 더 누르면 센 수량을 버려요')
+    ).toBeInTheDocument();
     expect(region()).toBeInTheDocument();
     press('Escape');
     expect(await listed()).toEqual(['O-1003', 'O-1002', 'O-1001']);
@@ -544,30 +717,65 @@ describe('다 오는 소포 — 모두 양품이면 F10 두 번', () => {
     await waitFor(() => expect(allGoodKey()).toBeInTheDocument());
     expect(inspectKey()).toBeInTheDocument();
     press('F10');
-    expect(await screen.findByText('모두 양품이면 F10 한 번 더')).toBeInTheDocument();
-    expect(screen.getByText('환불을 요청해요 · 불량·보류가 있으면 F11 검수')).toBeInTheDocument();
+    expect(
+      await screen.findByText('모두 양품이면 F10 한 번 더')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('환불을 요청해요 · 불량·보류가 있으면 F11 검수')
+    ).toBeInTheDocument();
     expect(server.arrivalCalls).toHaveLength(0);
     press('F10');
-    expect(await screen.findByText('O-1001 검수까지 끝냈어요 — 환불을 요청했어요. 양품 2개는 F4 적치에서 선반에 넣어 주세요.')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'O-1001 검수까지 끝냈어요 — 환불을 요청했어요. 양품 2개는 F4 적치에서 선반에 넣어 주세요.'
+      )
+    ).toBeInTheDocument();
     expect(server.arrivals).toEqual([
-      { returnId: 'cr-1', key: expect.any(String), itemId: 'cri-1', quantity: 2 },
+      {
+        returnId: 'cr-1',
+        key: expect.any(String),
+        itemId: 'cri-1',
+        quantity: 2,
+      },
     ]);
     expect(server.inspections).toEqual([
-      { returnId: 'cr-1', body: { items: [{ customerReturnItemId: 'cri-1', accepted: 2, rejected: 0, held: 0 }] } },
+      {
+        returnId: 'cr-1',
+        body: {
+          items: [
+            {
+              customerReturnItemId: 'cri-1',
+              accepted: 2,
+              rejected: 0,
+              held: 0,
+            },
+          ],
+        },
+      },
     ]);
     expect(beeps.at(-1)?.frequency).toBe(COMPLETE_HZ);
   });
 
   it('교환이면 «교환품 출고를 지시해요»', async () => {
-    const { server } = setupReturns({ returns: [{ ...AWAITING, kind: 'exchange' }] });
+    const { server } = setupReturns({
+      returns: [{ ...AWAITING, kind: 'exchange' }],
+    });
     await openByScan('8801001');
     scan('8801001');
     await waitFor(() => expect(allGoodKey()).toBeInTheDocument());
     press('F10');
-    expect(await screen.findByText('교환품 출고를 지시해요 · 불량·보류가 있으면 F11 검수')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        '교환품 출고를 지시해요 · 불량·보류가 있으면 F11 검수'
+      )
+    ).toBeInTheDocument();
     expect(screen.queryByText(/환불/)).toBeNull();
     press('F10');
-    expect(await screen.findByText(/^O-1001 검수까지 끝냈어요 — 교환품 출고를 지시했어요\. 양품 \d+개는 F4 적치에서 선반에 넣어 주세요\.$/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        /^O-1001 검수까지 끝냈어요 — 교환품 출고를 지시했어요\. 양품 \d+개는 F4 적치에서 선반에 넣어 주세요\.$/
+      )
+    ).toBeInTheDocument();
     expect(server.inspections).toHaveLength(1);
   });
 
@@ -577,7 +785,9 @@ describe('다 오는 소포 — 모두 양품이면 F10 두 번', () => {
     scan('8801001');
     await waitFor(() => expect(inspectKey()).toBeInTheDocument());
     press('F11');
-    expect(await screen.findByRole('region', { name: '검수' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('region', { name: '검수' })
+    ).toBeInTheDocument();
     expect(server.arrivalCalls).toHaveLength(1);
     expect(server.inspectionCalls).toHaveLength(0);
   });
@@ -599,10 +809,16 @@ describe('다 오는 소포 — 모두 양품이면 F10 두 번', () => {
     press('F10');
     await screen.findByText('모두 양품이면 F10 한 번 더');
     press('F10');
-    expect(await screen.findByRole('alert')).toHaveTextContent('결과를 확인하지 못했어요 — F10 다시 보내기');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '결과를 확인하지 못했어요 — F10 다시 보내기'
+    );
     expect(server.inspectionCalls).toHaveLength(0);
     press('F10');
-    expect(await screen.findByText(/^O-1001 검수까지 끝냈어요 — 환불을 요청했어요\. 양품 \d+개는 F4 적치에서 선반에 넣어 주세요\.$/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        /^O-1001 검수까지 끝냈어요 — 환불을 요청했어요\. 양품 \d+개는 F4 적치에서 선반에 넣어 주세요\.$/
+      )
+    ).toBeInTheDocument();
     expect(server.arrivals).toHaveLength(1);
     expect(server.inspections).toHaveLength(1);
   });
@@ -616,8 +832,12 @@ describe('다 오는 소포 — 모두 양품이면 F10 두 번', () => {
     press('F10');
     await screen.findByText('모두 양품이면 F10 한 번 더');
     press('F10');
-    expect(await screen.findByRole('region', { name: '검수' })).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('검수 결과를 확인하지 못했어요 — 다시 열어 확인하세요');
+    expect(
+      await screen.findByRole('region', { name: '검수' })
+    ).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '검수 결과를 확인하지 못했어요 — 다시 열어 확인하세요'
+    );
     expect(server.arrivals).toHaveLength(1);
     expect(server.inspections).toHaveLength(0);
   });
@@ -629,14 +849,22 @@ describe('다 오는 소포 — 모두 양품이면 F10 두 번', () => {
     scan('8806002');
     await waitFor(() => expect(parcelOf('cri-6b')).toBe('5'));
     press('F10');
-    expect(await screen.findByText('모두 양품이면 F10 한 번 더')).toBeInTheDocument();
+    expect(
+      await screen.findByText('모두 양품이면 F10 한 번 더')
+    ).toBeInTheDocument();
     press('Escape');
-    await waitFor(() => expect(screen.queryByText('모두 양품이면 F10 한 번 더')).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByText('모두 양품이면 F10 한 번 더')).toBeNull()
+    );
     expect(region()).toBeInTheDocument();
     press('F10');
-    expect(await screen.findByText('모두 양품이면 F10 한 번 더')).toBeInTheDocument();
+    expect(
+      await screen.findByText('모두 양품이면 F10 한 번 더')
+    ).toBeInTheDocument();
     scan('8801001');
-    await waitFor(() => expect(screen.queryByText('모두 양품이면 F10 한 번 더')).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByText('모두 양품이면 F10 한 번 더')).toBeNull()
+    );
     expect(server.arrivalCalls).toHaveLength(0);
   });
 });

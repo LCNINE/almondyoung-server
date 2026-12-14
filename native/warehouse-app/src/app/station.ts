@@ -6,5 +6,10 @@ import { parseProfileOverride, resolveProfile } from './profile';
  * 화면은 이 값을 props 로 받는다 — 컴포넌트마다 platform() 을 부르면 테스트 모킹이 번진다.
  */
 export function isStationDevice(): boolean {
-  return resolveProfile(platform(), parseProfileOverride(import.meta.env.VITE_PROFILE)) === 'station';
+  return (
+    resolveProfile(
+      platform(),
+      parseProfileOverride(import.meta.env.VITE_PROFILE)
+    ) === 'station'
+  );
 }

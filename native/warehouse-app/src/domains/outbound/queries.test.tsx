@@ -21,7 +21,9 @@ const session = {
 } satisfies Session;
 
 function wrap(client: ApiClient) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
   return ({ children }: { children: ReactNode }) => (
     <SessionProvider session={session}>
       <QueryClientProvider client={qc}>
@@ -37,10 +39,17 @@ describe('useShipmentByWaybill', () => {
     const client: ApiClient = {
       request: (async (o: { path: string }) => {
         paths.push(o.path);
-        return { shipmentId: 's-1', trackingNo: 'T-1', carrier: 'HANJIN', lines: [] };
+        return {
+          shipmentId: 's-1',
+          trackingNo: 'T-1',
+          carrier: 'HANJIN',
+          lines: [],
+        };
       }) as unknown as ApiClient['request'],
     };
-    const { result } = renderHook(() => useShipmentByWaybill(), { wrapper: wrap(client) });
+    const { result } = renderHook(() => useShipmentByWaybill(), {
+      wrapper: wrap(client),
+    });
 
     const found = await result.current.mutateAsync('T-1');
 
@@ -58,7 +67,9 @@ describe('useOutboundBatches', () => {
         return [];
       }) as unknown as ApiClient['request'],
     };
-    const { result } = renderHook(() => useOutboundBatches(null, 'picking'), { wrapper: wrap(client) });
+    const { result } = renderHook(() => useOutboundBatches(null, 'picking'), {
+      wrapper: wrap(client),
+    });
 
     await waitFor(() => expect(result.current.isPending).toBe(true));
     expect(paths).toEqual([]);
@@ -69,12 +80,25 @@ describe('useOutboundBatches', () => {
     const client: ApiClient = {
       request: (async (o: { path: string }) => {
         paths.push(o.path);
-        return [{ id: 'b-1', batchNumber: 'OB-1', name: '오전', status: 'picking', totalItems: 3, totalQty: 7 }];
+        return [
+          {
+            id: 'b-1',
+            batchNumber: 'OB-1',
+            name: '오전',
+            status: 'picking',
+            totalItems: 3,
+            totalQty: 7,
+          },
+        ];
       }) as unknown as ApiClient['request'],
     };
-    const { result } = renderHook(() => useOutboundBatches('w-1', 'picking'), { wrapper: wrap(client) });
+    const { result } = renderHook(() => useOutboundBatches('w-1', 'picking'), {
+      wrapper: wrap(client),
+    });
 
     await waitFor(() => expect(result.current.data).toHaveLength(1));
-    expect(paths).toEqual(['/outbound-batches/v2?warehouseId=w-1&status=picking']);
+    expect(paths).toEqual([
+      '/outbound-batches/v2?warehouseId=w-1&status=picking',
+    ]);
   });
 });

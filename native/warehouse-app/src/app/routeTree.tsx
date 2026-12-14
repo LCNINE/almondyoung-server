@@ -12,7 +12,10 @@ import { AuthedLayout } from './routes/AuthedLayout';
 import { ProfileHome } from './routes/ProfileHome';
 import { DiagnosticsRoute } from './routes/DiagnosticsRoute';
 import { InventoryLookupRoute } from './routes/InventoryLookupRoute';
-import { ManufactureAdjustRoute, ManufactureSelectRoute } from './routes/ManufactureSelectRoute';
+import {
+  ManufactureAdjustRoute,
+  ManufactureSelectRoute,
+} from './routes/ManufactureSelectRoute';
 import { SettingsRoute } from './routes/SettingsRoute';
 import { PlaceholderScreen } from '../core/design/PlaceholderScreen';
 import { SkuDetailRoute } from './routes/SkuDetailRoute';

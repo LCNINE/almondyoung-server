@@ -1,4 +1,5 @@
-export type FeedbackKind = 'success' | 'error' | 'complete' | 'command' | 'attention';
+export type FeedbackKind =
+  'success' | 'error' | 'complete' | 'command' | 'attention';
 
 export interface Tone {
   frequency: number;

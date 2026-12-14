@@ -27,24 +27,54 @@ const candidate = (over: Partial<JoinCandidate> = {}): JoinCandidate => ({
   waybillIssue: null,
   ...over,
 });
-const label = { waybillId: 'w', format: 'zpl', data: 'ZPL', fingerprint: 'fp', revision: 1, trackingNo: '4527', pages: 1 };
+const label = {
+  waybillId: 'w',
+  format: 'zpl',
+  data: 'ZPL',
+  fingerprint: 'fp',
+  revision: 1,
+  trackingNo: '4527',
+  pages: 1,
+};
 
 function setup(handler: (o: { method?: string; path: string }) => unknown) {
-  const calls: Array<{ method: string; path: string; body?: unknown; idempotencyKey?: string }> = [];
+  const calls: Array<{
+    method: string;
+    path: string;
+    body?: unknown;
+    idempotencyKey?: string;
+  }> = [];
   const api: ApiClient = {
-    request: (async (o: { method?: string; path: string; body?: unknown; idempotencyKey?: string }) => {
-      calls.push({ method: o.method ?? 'GET', path: o.path, body: o.body, idempotencyKey: o.idempotencyKey });
+    request: (async (o: {
+      method?: string;
+      path: string;
+      body?: unknown;
+      idempotencyKey?: string;
+    }) => {
+      calls.push({
+        method: o.method ?? 'GET',
+        path: o.path,
+        body: o.body,
+        idempotencyKey: o.idempotencyKey,
+      });
       return handler(o);
     }) as ApiClient['request'],
   };
-  return { calls, deps: { api, print: async () => {}, printer: 'ZD', newKey: () => 'k' } };
+  return {
+    calls,
+    deps: { api, print: async () => {}, printer: 'ZD', newKey: () => 'k' },
+  };
 }
 const okHandler =
-  (planned: unknown = { succeeded: ['s-1'], failed: [] }, cands: JoinCandidate[] = [candidate()]) =>
+  (
+    planned: unknown = { succeeded: ['s-1'], failed: [] },
+    cands: JoinCandidate[] = [candidate()]
+  ) =>
   (o: { method?: string; path: string }) => {
     if (o.path === '/outbound-preparation/plans') return planned;
     if (o.path.includes('/join-candidates')) return cands;
-    if (o.path === '/shipments/s-1/waybills') return { status: 'registered', source: 'carrier', carrier: 'HANJIN' };
+    if (o.path === '/shipments/s-1/waybills')
+      return { status: 'registered', source: 'carrier', carrier: 'HANJIN' };
     if (o.path.endsWith('/waybill/label')) return label;
     return {};
   };
@@ -66,8 +96,14 @@ describe('printReadyShipmentIntoBatch', () => {
 
   it('planned 상자는 계획을 부르지 않는다', async () => {
     const { deps, calls } = setup(okHandler());
-    await printReadyShipmentIntoBatch(deps, 'b-1', shipment({ status: 'planned' }));
-    expect(calls.some((c) => c.path === '/outbound-preparation/plans')).toBe(false);
+    await printReadyShipmentIntoBatch(
+      deps,
+      'b-1',
+      shipment({ status: 'planned' })
+    );
+    expect(calls.some((c) => c.path === '/outbound-preparation/plans')).toBe(
+      false
+    );
     expect(calls[0].path).toContain('/join-candidates');
   });
 
@@ -81,17 +117,32 @@ describe('printReadyShipmentIntoBatch', () => {
     const { deps, calls } = setup(
       okHandler({
         succeeded: [],
-        failed: [{ shipmentId: 's-1', code: 'SHIPMENT_PROFILE_INCOMPATIBLE', message: '배송 프로필을 정할 수 없어요', transient: false }],
+        failed: [
+          {
+            shipmentId: 's-1',
+            code: 'SHIPMENT_PROFILE_INCOMPATIBLE',
+            message: '배송 프로필을 정할 수 없어요',
+            transient: false,
+          },
+        ],
       })
     );
     const outcome = await printReadyShipmentIntoBatch(deps, 'b-1', shipment());
-    expect(outcome).toEqual({ kind: 'blocked', message: '배송 프로필을 정할 수 없어요' });
+    expect(outcome).toEqual({
+      kind: 'blocked',
+      message: '배송 프로필을 정할 수 없어요',
+    });
     expect(calls).toHaveLength(1);
   });
 
   it('후보에 그 상자가 없으면 blocked', async () => {
-    const { deps } = setup(okHandler(undefined, [candidate({ shipmentId: 's-2' })]));
+    const { deps } = setup(
+      okHandler(undefined, [candidate({ shipmentId: 's-2' })])
+    );
     const outcome = await printReadyShipmentIntoBatch(deps, 'b-1', shipment());
-    expect(outcome).toEqual({ kind: 'blocked', message: '이 상자를 배치에서 찾지 못했어요. 목록을 새로 고쳐 주세요.' });
+    expect(outcome).toEqual({
+      kind: 'blocked',
+      message: '이 상자를 배치에서 찾지 못했어요. 목록을 새로 고쳐 주세요.',
+    });
   });
 });

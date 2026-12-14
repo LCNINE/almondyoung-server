@@ -55,7 +55,14 @@ const box = (over: Partial<BoxView> = {}): BoxView => ({
       alreadyCountedInOtherBoxes: 30,
       option: '빨강',
     }),
-    line({ lineId: 'L4', kind: 'free', skuId: null, sku: null, productName: '자유 줄', expectedQty: 5 }),
+    line({
+      lineId: 'L4',
+      kind: 'free',
+      skuId: null,
+      sku: null,
+      productName: '자유 줄',
+      expectedQty: 5,
+    }),
   ],
   counts: [],
   ...over,
@@ -73,7 +80,11 @@ describe('boxDraft', () => {
     const d = createBoxDraft(box(), 'k');
     expect(d.cells).toEqual({});
     expect(blankLineIds(d, box())).toEqual(['L1', 'L2', 'L3', 'L4']);
-    expect(d.snapshot.L1).toEqual({ kind: 'sku', skuId: 'sku-1', expectedQty: 40 });
+    expect(d.snapshot.L1).toEqual({
+      kind: 'sku',
+      skuId: 'sku-1',
+      expectedQty: 40,
+    });
   });
 
   it('0 과 빈칸은 다르다; 범위 밖은 그대로', () => {
@@ -92,7 +103,10 @@ describe('boxDraft', () => {
     expect(isRangeLine(b.lines[2])).toBe(true);
     expect(canApplyList(b.lines[2])).toBe(false);
     expect(canApplyList(b.lines[0])).toBe(true);
-    expect(applyList(d0, b.lines[0]).cells.L1).toEqual({ qty: 40, method: 'list' });
+    expect(applyList(d0, b.lines[0]).cells.L1).toEqual({
+      qty: 40,
+      method: 'list',
+    });
     expect(applyList(d0, b.lines[2])).toBe(d0);
     expect(canApplyList(line({ lineId: 'x', expectedQty: null }))).toBe(false);
     expect(canApplyList(line({ lineId: 'x', kind: 'unresolved' }))).toBe(false);
@@ -141,7 +155,11 @@ describe('boxDraft', () => {
   it('리스트에 없던 물건도 상한에서 거절', () => {
     const b = box();
     const other = { id: 'sku-9', code: 'C9', name: 'n' };
-    const d = setUnplannedQty(applyScan(createBoxDraft(b, 'k'), b, other, 1, null).draft, 'sku-9', MAX_LINE_QTY);
+    const d = setUnplannedQty(
+      applyScan(createBoxDraft(b, 'k'), b, other, 1, null).draft,
+      'sku-9',
+      MAX_LINE_QTY
+    );
     const r = applyScan(d, b, other, 1, null);
     expect(r.rejected).toBe(true);
     expect(r.draft).toBe(d);
@@ -177,7 +195,9 @@ describe('boxDraft', () => {
       let d = applyList(createBoxDraft(b, 'k'), b.lines[0]);
       d = setLineQty(d, 'L2', 38);
       const b2 = box({
-        lines: b.lines.map((l) => (l.lineId === 'L1' || l.lineId === 'L2' ? { ...l, expectedQty: 50 } : l)),
+        lines: b.lines.map((l) =>
+          l.lineId === 'L1' || l.lineId === 'L2' ? { ...l, expectedQty: 50 } : l
+        ),
       });
       const r = reconcileDraft(d, b2);
       expect(r.draft.cells.L1).toBeUndefined();
@@ -188,7 +208,11 @@ describe('boxDraft', () => {
     it('(c) SKU 바뀜', () => {
       const b = box();
       const d = setLineQty(createBoxDraft(b, 'k'), 'L1', 5);
-      const b2 = box({ lines: b.lines.map((l) => (l.lineId === 'L1' ? { ...l, skuId: 'sku-7' } : l)) });
+      const b2 = box({
+        lines: b.lines.map((l) =>
+          l.lineId === 'L1' ? { ...l, skuId: 'sku-7' } : l
+        ),
+      });
       const r = reconcileDraft(d, b2);
       expect(r.draft.cells.L1).toBeUndefined();
       expect(r.changedLineIds).toEqual(['L1']);
@@ -196,21 +220,34 @@ describe('boxDraft', () => {
     it('kind sku→free 는 지우고 알린다', () => {
       const b = box();
       const d = setLineQty(createBoxDraft(b, 'k'), 'L1', 5);
-      const b2 = box({ lines: b.lines.map((l) => (l.lineId === 'L1' ? { ...l, kind: 'free' as const } : l)) });
+      const b2 = box({
+        lines: b.lines.map((l) =>
+          l.lineId === 'L1' ? { ...l, kind: 'free' as const } : l
+        ),
+      });
       const r = reconcileDraft(d, b2);
       expect(r.draft.cells.L1).toBeUndefined();
       expect(r.changedLineIds).toEqual(['L1']);
     });
     it('빈칸 줄의 SKU 가 바뀌어도 알린다', () => {
       const b = box();
-      const b2 = box({ lines: b.lines.map((l) => (l.lineId === 'L2' ? { ...l, skuId: 'sku-7' } : l)) });
-      expect(reconcileDraft(createBoxDraft(b, 'k'), b2).changedLineIds).toEqual(['L2']);
+      const b2 = box({
+        lines: b.lines.map((l) =>
+          l.lineId === 'L2' ? { ...l, skuId: 'sku-7' } : l
+        ),
+      });
+      expect(reconcileDraft(createBoxDraft(b, 'k'), b2).changedLineIds).toEqual(
+        ['L2']
+      );
     });
     it('(d) 사라진 줄·새 줄', () => {
       const b = box();
       const d = setLineQty(createBoxDraft(b, 'k'), 'L4', 5);
       const b2 = box({
-        lines: [...b.lines.filter((l) => l.lineId !== 'L4'), line({ lineId: 'L5' })],
+        lines: [
+          ...b.lines.filter((l) => l.lineId !== 'L4'),
+          line({ lineId: 'L5' }),
+        ],
       });
       const r = reconcileDraft(d, b2);
       expect(r.draft.cells.L4).toBeUndefined();
@@ -254,13 +291,29 @@ describe('boxDraft', () => {
     it('stale_list', () => {
       const b = box();
       const d = fill(b);
-      const stale = { ...d, cells: { ...d.cells, L1: { qty: 39, method: 'list' as const }, L3: { qty: 100, method: 'list' as const } } };
-      expect(confirmBlock(stale, b)).toEqual({ reason: 'stale_list', lineIds: ['L1', 'L3'] });
+      const stale = {
+        ...d,
+        cells: {
+          ...d.cells,
+          L1: { qty: 39, method: 'list' as const },
+          L3: { qty: 100, method: 'list' as const },
+        },
+      };
+      expect(confirmBlock(stale, b)).toEqual({
+        reason: 'stale_list',
+        lineIds: ['L1', 'L3'],
+      });
     });
     it('unplanned_on_list', () => {
       const b = box();
-      const d = { ...fill(b), unplanned: [{ skuId: 'sku-1', skuCode: 'C1', skuName: 'n', qty: 1 }] };
-      expect(confirmBlock(d, b)).toEqual({ reason: 'unplanned_on_list', skuIds: ['sku-1'] });
+      const d = {
+        ...fill(b),
+        unplanned: [{ skuId: 'sku-1', skuCode: 'C1', skuName: 'n', qty: 1 }],
+      };
+      expect(confirmBlock(d, b)).toEqual({
+        reason: 'unplanned_on_list',
+        skuIds: ['sku-1'],
+      });
       expect(() => toReceiveBody(d, b)).toThrow();
     });
     it('toReceiveBody 는 not_stock_open 도 던진다', () => {
@@ -268,8 +321,12 @@ describe('boxDraft', () => {
       expect(() => toReceiveBody(fill(b), b)).toThrow();
     });
     it('unresolved', () => {
-      const b = box({ lines: [line({ lineId: 'U', kind: 'unresolved', skuId: null })] });
-      expect(confirmBlock(setLineQty(createBoxDraft(b, 'k'), 'U', 1), b)).toEqual({ reason: 'unresolved' });
+      const b = box({
+        lines: [line({ lineId: 'U', kind: 'unresolved', skuId: null })],
+      });
+      expect(
+        confirmBlock(setLineQty(createBoxDraft(b, 'k'), 'U', 1), b)
+      ).toEqual({ reason: 'unresolved' });
     });
   });
 
@@ -296,10 +353,23 @@ describe('boxDraft', () => {
     d = setLineQty(d, 'L2', 8); // differs
     d = setLineQty(d, 'L3', 70);
     d = setLineQty(d, 'L4', 5); // same
-    d = applyScan(d, b, { id: 'sku-9', code: 'C9', name: '남의 물건' }, 2, null).draft;
+    d = applyScan(
+      d,
+      b,
+      { id: 'sku-9', code: 'C9', name: '남의 물건' },
+      2,
+      null
+    ).draft;
     expect(reviewRows(d, b)).toEqual([
       { kind: 'diff', label: '합성 상품', expected: 10, counted: 8 },
-      { kind: 'range', label: '합성 상품 빨강', expected: 100, counted: 70, rangeTotal: 100, elsewhere: 30 },
+      {
+        kind: 'range',
+        label: '합성 상품 빨강',
+        expected: 100,
+        counted: 70,
+        rangeTotal: 100,
+        elsewhere: 30,
+      },
       { kind: 'unplanned', label: '남의 물건', expected: null, counted: 2 },
     ]);
   });

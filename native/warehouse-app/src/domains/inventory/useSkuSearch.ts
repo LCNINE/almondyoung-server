@@ -23,7 +23,14 @@ export function useSkuSearch(params: SkuSearchParams) {
   const api = useApiClient();
   const search = params.search.trim();
   return useQuery({
-    queryKey: ['sku-search', search, params.limit, params.offset, params.sortBy, params.sortOrder],
+    queryKey: [
+      'sku-search',
+      search,
+      params.limit,
+      params.offset,
+      params.sortBy,
+      params.sortOrder,
+    ],
     enabled: search.length > 0,
     placeholderData: keepPreviousData,
     queryFn: () => {

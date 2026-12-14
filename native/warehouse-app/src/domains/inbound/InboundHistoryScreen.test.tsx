@@ -4,7 +4,13 @@ import {
   receiptFixture,
 } from './__fixtures__/workRuntime';
 import { expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -362,12 +368,17 @@ it('on station the header has no back link, on handheld it goes back to the purc
   cleanup();
   await mountShipmentLine();
   await screen.findByText(/11월 2차 배편 · 상자 L7/);
-  expect(screen.getByRole('link', { name: '뒤로' })).toHaveAttribute('href', '/inbound');
+  expect(screen.getByRole('link', { name: '뒤로' })).toHaveAttribute(
+    'href',
+    '/inbound'
+  );
 });
 it('on station the shipment box line links to that box', async () => {
   station.on = true;
   await mountShipmentLine();
-  const link = await screen.findByRole('link', { name: /11월 2차 배편 · 상자 L7/ });
+  const link = await screen.findByRole('link', {
+    name: /11월 2차 배편 · 상자 L7/,
+  });
   expect(link).toHaveAttribute(
     'href',
     '/inbound/boxes?shipmentId=ship-1&boxId=box-1'
@@ -468,38 +479,39 @@ it('입고내역 줄마다 작업자 이름을 한 번의 묶음 조회로 보�
   expect(
     screen.getByRole('listitem', { name: '2026.11.25 11:00 입고내역' })
   ).toHaveTextContent('자동 · 시험창고');
-  expect(staffCalls).toEqual([
-    `/admin/staff/names?ids=${STAFF_A},${STAFF_B}`,
-  ]);
+  expect(staffCalls).toEqual([`/admin/staff/names?ids=${STAFF_A},${STAFF_B}`]);
 });
 
 it.each([
   ['권한 없음', new ApiError('GET → 403', 403, 'FORBIDDEN')],
   ['연결 실패', new Error('network')],
-])('작업자 이름 조회가 %s 이어도 입고내역은 그대로 보이고 이름 자리는 빈 표시다', async (_, failure) => {
-  const items = receiptsBy([STAFF_A, null]);
-  await mount(
-    (async () => ({
-      items,
-      total: items.length,
-      serverTime: new Date().toISOString(),
-    })) as ApiClient['request'],
-    {
-      request: async () => {
-        throw failure;
-      },
-    }
-  );
+])(
+  '작업자 이름 조회가 %s 이어도 입고내역은 그대로 보이고 이름 자리는 빈 표시다',
+  async (_, failure) => {
+    const items = receiptsBy([STAFF_A, null]);
+    await mount(
+      (async () => ({
+        items,
+        total: items.length,
+        serverTime: new Date().toISOString(),
+      })) as ApiClient['request'],
+      {
+        request: async () => {
+          throw failure;
+        },
+      }
+    );
 
-  const record = await screen.findByRole('listitem', {
-    name: '2026.11.25 09:00 입고내역',
-  });
-  expect(record).toHaveTextContent('— · 시험창고');
-  expect(record).toHaveTextContent('1종 · 입고 4개');
-  expect(
-    screen.getByRole('listitem', { name: '2026.11.25 10:00 입고내역' })
-  ).toHaveTextContent('— · 시험창고');
-  expect(
-    within(record).getByRole('button', { name: '직접상품 입고 취소' })
-  ).toBeInTheDocument();
-});
+    const record = await screen.findByRole('listitem', {
+      name: '2026.11.25 09:00 입고내역',
+    });
+    expect(record).toHaveTextContent('— · 시험창고');
+    expect(record).toHaveTextContent('1종 · 입고 4개');
+    expect(
+      screen.getByRole('listitem', { name: '2026.11.25 10:00 입고내역' })
+    ).toHaveTextContent('— · 시험창고');
+    expect(
+      within(record).getByRole('button', { name: '직접상품 입고 취소' })
+    ).toBeInTheDocument();
+  }
+);

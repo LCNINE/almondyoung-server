@@ -7,7 +7,9 @@ vi.mock('../../app/config', async (importOriginal) => ({
   filePublicBaseUrl: 'https://file.tenant-2.example',
 }));
 
-const row = (patch: Partial<Parameters<typeof LineTable>[0]['rows'][number]>) => ({
+const row = (
+  patch: Partial<Parameters<typeof LineTable>[0]['rows'][number]>
+) => ({
   shipmentLineId: 'l',
   name: '상품',
   imageFileIds: [],
@@ -24,7 +26,11 @@ describe('품목 표 위치 칸', () => {
       <LineTable
         currentLineId={null}
         rows={[
-          row({ shipmentLineId: 'a', name: '컬러크림', locations: [{ code: 'A-01-01', qty: 1 }] }),
+          row({
+            shipmentLineId: 'a',
+            name: '컬러크림',
+            locations: [{ code: 'A-01-01', qty: 1 }],
+          }),
           row({
             shipmentLineId: 'b',
             name: '헤어롤',
@@ -41,7 +47,10 @@ describe('품목 표 위치 칸', () => {
     expect(within(single).getByText('A-01-01')).toBeInTheDocument();
     expect(within(single).queryByText(/×/)).toBeNull();
     const cells = within(split).getAllByRole('listitem');
-    expect(cells.map((cell) => cell.textContent)).toEqual(['A-01-05 ×2', 'A-01-06 ×1']);
+    expect(cells.map((cell) => cell.textContent)).toEqual([
+      'A-01-05 ×2',
+      'A-01-06 ×1',
+    ]);
   });
 
   it('위치가 없으면(옛 core) 대시', () => {
@@ -56,14 +65,20 @@ describe('품목 표 사진', () => {
       <LineTable
         currentLineId={null}
         rows={[
-          row({ shipmentLineId: 'a', name: '컬러크림', imageFileIds: ['main-file', 'extra-file'] }),
+          row({
+            shipmentLineId: 'a',
+            name: '컬러크림',
+            imageFileIds: ['main-file', 'extra-file'],
+          }),
           row({ shipmentLineId: 'b', name: '헤어롤' }),
         ]}
       />
     );
     const [, withImage, without] = screen.getAllByRole('row');
 
-    expect(withImage.querySelector('img')?.getAttribute('src')).toBe('https://file.tenant-2.example/files/public/main-file');
+    expect(withImage.querySelector('img')?.getAttribute('src')).toBe(
+      'https://file.tenant-2.example/files/public/main-file'
+    );
     expect(within(withImage).queryByTestId('line-thumb-empty')).toBeNull();
     expect(without.querySelector('img')).toBeNull();
     expect(within(without).getByTestId('line-thumb-empty')).toBeInTheDocument();
@@ -72,11 +87,15 @@ describe('품목 표 사진', () => {
 
 describe('상자 카드 화주', () => {
   it('위탁 업체 상자면 위탁 배지를, 자사 상자면 아무것도 보이지 않는다', () => {
-    const { rerender } = render(<BoxCard trackingNo="123412341234" recipient="홍*동" ownerName="업체" />);
+    const { rerender } = render(
+      <BoxCard trackingNo="123412341234" recipient="홍*동" ownerName="업체" />
+    );
 
     expect(screen.getByText('위탁 · 업체')).toBeTruthy();
 
-    rerender(<BoxCard trackingNo="123412341234" recipient="홍*동" ownerName={null} />);
+    rerender(
+      <BoxCard trackingNo="123412341234" recipient="홍*동" ownerName={null} />
+    );
 
     expect(screen.queryByText(/위탁/)).toBeNull();
   });

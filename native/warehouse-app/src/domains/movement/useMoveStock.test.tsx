@@ -19,9 +19,16 @@ const session = {
 
 function harness() {
   const request = vi.fn(
-    async (_o: { path: string; method?: string; body?: unknown; idempotencyKey?: string }) => ({})
+    async (_o: {
+      path: string;
+      method?: string;
+      body?: unknown;
+      idempotencyKey?: string;
+    }) => ({})
   );
-  const client: ApiClient = { request: request as unknown as ApiClient['request'] };
+  const client: ApiClient = {
+    request: request as unknown as ApiClient['request'],
+  };
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const invalidate = vi.spyOn(qc, 'invalidateQueries');
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -57,7 +64,13 @@ describe('useMoveStock', () => {
       warehouseId: 'w-1',
       idempotencyKey: 'k1',
       lines: [
-        { skuId: 's1', fromLocationId: 'l-1', toLocationId: 'l-2', quantity: 5, memo: '재배치' },
+        {
+          skuId: 's1',
+          fromLocationId: 'l-1',
+          toLocationId: 'l-2',
+          quantity: 5,
+          memo: '재배치',
+        },
       ],
     });
 
@@ -81,7 +94,9 @@ describe('useMoveStock', () => {
       idempotencyKey: 'k2',
     });
 
-    const call = request.mock.calls[0][0] as { body: { lines: Array<{ memo?: string }> } };
+    const call = request.mock.calls[0][0] as {
+      body: { lines: Array<{ memo?: string }> };
+    };
     expect(call.body.lines[0].memo).toBeUndefined();
   });
 });

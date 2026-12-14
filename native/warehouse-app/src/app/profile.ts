@@ -15,7 +15,9 @@ export function resolveProfile(platform: string, override?: Profile): Profile {
  * 빌드 환경변수 `VITE_PROFILE` 의 해석. 데스크톱에서 핸드헬드 화면을 개발할 때 쓴다(`npm run tauri:dev:handheld`).
  * 오타를 조용히 무시하면 「왜 스테이션이 뜨지?」를 쫓게 되므로 모르는 값은 던진다.
  */
-export function parseProfileOverride(raw: string | undefined): Profile | undefined {
+export function parseProfileOverride(
+  raw: string | undefined
+): Profile | undefined {
   if (!raw) return undefined;
   if (raw === 'station' || raw === 'handheld') return raw;
   throw new Error(`VITE_PROFILE 은 station 또는 handheld 여야 한다: ${raw}`);

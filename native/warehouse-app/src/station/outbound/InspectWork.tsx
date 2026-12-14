@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import { onlineManager } from '@tanstack/react-query';
 import { useApiClient } from '../../core/data/ApiClientProvider';
 import { errorMessage } from '../../core/data/errorMessage';
@@ -6,8 +12,16 @@ import { NetworkError } from '../../core/data/httpClient';
 import { useHumanKeys } from '../../core/hardware/scan/useScanner';
 import { useWorkPermissions } from '../../core/operations/useWorkCapabilities';
 import { excludeFromBatch } from '../../domains/outbound/batchRemove';
-import { CANCEL_WAITING_SCAN_MESSAGE, cancelWaitingOf } from '../../domains/outbound/cancelWaiting';
-import { inspectionRows, inspectionTotals, lineOfBarcode, remainingOf } from '../../domains/outbound/inspection';
+import {
+  CANCEL_WAITING_SCAN_MESSAGE,
+  cancelWaitingOf,
+} from '../../domains/outbound/cancelWaiting';
+import {
+  inspectionRows,
+  inspectionTotals,
+  lineOfBarcode,
+  remainingOf,
+} from '../../domains/outbound/inspection';
 import { fetchShipmentByWaybill } from '../../domains/outbound/queries';
 import {
   buildShortPickRequest,
@@ -20,16 +34,38 @@ import {
   type ShortPickResult,
 } from '../../domains/outbound/shortPick';
 import type { ShipmentByWaybill } from '../../domains/outbound/types';
-import { useDigitCommands, useStationActions, useStationKeyHints, type KeyHint } from '../ActionRegistry';
+import {
+  useDigitCommands,
+  useStationActions,
+  useStationKeyHints,
+  type KeyHint,
+} from '../ActionRegistry';
 import type { StationAction } from '../actions';
 import { modalOpen } from '../useStationKeys';
-import { ConnectionDialog, type ConnectionLoss, type ConnectionProbe } from './ConnectionDialog';
+import {
+  ConnectionDialog,
+  type ConnectionLoss,
+  type ConnectionProbe,
+} from './ConnectionDialog';
 import { INSPECTION_ACTIONS } from './inspectionActions';
 import type { Alert, BoxWorkHandle } from './model';
-import { InspectionSummary, LineTable, QueueTrouble, RecentList, ScanChecking, ScanField, WorkGrid, type SummaryMiddle } from './panels';
+import {
+  InspectionSummary,
+  LineTable,
+  QueueTrouble,
+  RecentList,
+  ScanChecking,
+  ScanField,
+  WorkGrid,
+  type SummaryMiddle,
+} from './panels';
 import type { RecentEntry } from './recent';
 import { ShortPickDialog } from './ShortPickDialog';
-import { STATION_WITHDRAW_REASON, UNCERTAIN_SCAN_MESSAGE, useInspectionBox } from './useInspectionBox';
+import {
+  STATION_WITHDRAW_REASON,
+  UNCERTAIN_SCAN_MESSAGE,
+  useInspectionBox,
+} from './useInspectionBox';
 
 /**
  * 결과를 모르는 결품(응답을 잃음·5xx·처리 중) — 반영됐을 수 있다. 다음 F9 는 이것을 같은 키·같은 본문으로 다시 보낸다(서버가
@@ -47,7 +83,10 @@ export interface PendingShortPick {
 /** 수량은 세 자리까지 — 그보다 많은 줄은 F8(이 상품 전량)이 맡는다 */
 const MAX_QUANTITY_DIGITS = 3;
 const QUANTITY_HINTS: readonly KeyHint[] = [{ keys: '0-9', label: '수량' }];
-const EDITING_HINTS: readonly KeyHint[] = [...QUANTITY_HINTS, { keys: '⌫', label: '지우기' }];
+const EDITING_HINTS: readonly KeyHint[] = [
+  ...QUANTITY_HINTS,
+  { keys: '⌫', label: '지우기' },
+];
 const NO_HINTS: readonly KeyHint[] = [];
 
 /** «한 번 더 눌러 확정» 대기 중인 키(§6.3 F10·F11, 상자를 끝내는 F8) */
@@ -82,10 +121,18 @@ export function InspectWork({
   alert: Alert | null;
   recent: readonly RecentEntry[];
   canPrint: boolean;
-  onAlert(message: string, detail?: string, item?: string, unapplied?: boolean): void;
+  onAlert(
+    message: string,
+    detail?: string,
+    item?: string,
+    unapplied?: boolean
+  ): void;
   onScanned(name: string, quantity: number): void;
   /** 출고됐다 — 상자를 끝낸 상품 스캔이 있으면 그 이름·수량(강제출고면 null) */
-  onShipped(box: ShipmentByWaybill, final: { name: string; quantity: number } | null): void;
+  onShipped(
+    box: ShipmentByWaybill,
+    final: { name: string; quantity: number } | null
+  ): void;
   onExcess(): void;
   onWithdrawn(box: ShipmentByWaybill, barcode: string): void;
   onPutDown(): void;
@@ -112,11 +159,25 @@ export function InspectWork({
   // 부분 취소를 기다리는 박스 — 검수하지 않고 박스 빼기로 보낸다
   const cancelWaiting = cancelWaitingOf(box);
   const work = useInspectionBox(box, {
-    onAccepted: (lineId, quantity, barcode) => onScanned(nameOf(lineId, barcode), quantity),
+    onAccepted: (lineId, quantity, barcode) =>
+      onScanned(nameOf(lineId, barcode), quantity),
     onShipped: (final) =>
-      onShipped(box, final ? { name: nameOf(final.shipmentLineId, final.barcode), quantity: final.quantity } : null),
+      onShipped(
+        box,
+        final
+          ? {
+              name: nameOf(final.shipmentLineId, final.barcode),
+              quantity: final.quantity,
+            }
+          : null
+      ),
     onRejected: (message, barcode, scannedName) =>
-      onAlert(message, barcode ?? undefined, scannedName, barcode !== null && message !== UNCERTAIN_SCAN_MESSAGE),
+      onAlert(
+        message,
+        barcode ?? undefined,
+        scannedName,
+        barcode !== null && message !== UNCERTAIN_SCAN_MESSAGE
+      ),
     onWithdrawn: (barcode) => onWithdrawn(box, barcode),
     onExcess,
   });
@@ -152,7 +213,8 @@ export function InspectWork({
         const typed = quantityRef.current;
         if (typed !== null) setQuantity(null);
         const count = typed ? Math.max(1, Number(typed)) : 1;
-        if (!latest.current.accept(code, count)) onAlert(latest.current.blockedMessage(), code);
+        if (!latest.current.accept(code, count))
+          onAlert(latest.current.blockedMessage(), code);
       },
       disarm: () => setArmed(null),
       settle: () => latest.current.settle(),
@@ -174,19 +236,27 @@ export function InspectWork({
   const typeDigit = useCallback((digit: number) => {
     if (modalOpen()) return;
     setArmed(null);
-    setQuantity((q) => `${q ?? ''}${digit}`.replace(/^0+(?=\d)/, '').slice(0, MAX_QUANTITY_DIGITS));
+    setQuantity((q) =>
+      `${q ?? ''}${digit}`
+        .replace(/^0+(?=\d)/, '')
+        .slice(0, MAX_QUANTITY_DIGITS)
+    );
   }, []);
-  const typing = !shortOpen && !cancelWaiting && (quantity !== null || !work.intakeBlocked);
+  const typing =
+    !shortOpen && !cancelWaiting && (quantity !== null || !work.intakeBlocked);
   useDigitCommands(typing ? typeDigit : null);
   useHumanKeys(
     typing
       ? (key: string) => {
           if (/^\d$/.test(key)) typeDigit(Number(key));
-          else if (key === 'Backspace') setQuantity((q) => (q === null ? q : q.slice(0, -1)));
+          else if (key === 'Backspace')
+            setQuantity((q) => (q === null ? q : q.slice(0, -1)));
         }
       : null
   );
-  useStationKeyHints(!typing ? NO_HINTS : quantity !== null ? EDITING_HINTS : QUANTITY_HINTS);
+  useStationKeyHints(
+    !typing ? NO_HINTS : quantity !== null ? EDITING_HINTS : QUANTITY_HINTS
+  );
 
   const queued = work.waitingForNetwork;
   const queueFailed = !!work.queueError || work.checking.length > 0;
@@ -199,7 +269,8 @@ export function InspectWork({
     }
 
     setConnection((current) => {
-      if (current?.phase !== 'lost' || current.cause !== 'queued') return current;
+      if (current?.phase !== 'lost' || current.cause !== 'queued')
+        return current;
       if (queueFailed) return null;
 
       return drained ? { phase: 'restored', cause: 'queued' } : current;
@@ -223,7 +294,9 @@ export function InspectWork({
     else setConnection({ phase: 'restored', cause });
   };
 
-  const remaining = work.lastScan ? remainingOf(work.progress, work.lastScan.shipmentLineId) : 0;
+  const remaining = work.lastScan
+    ? remainingOf(work.progress, work.lastScan.shipmentLineId)
+    : 0;
   const canForce = permissions.data?.stationForceDispatch === true;
   // F9 — 권한 미리보기의 shortPick(PR A 계약 메모), 옛 core 가 아님(버전 필드), 대기·피킹 중일 때만(빼는 중·다른 오퍼레이션 대기면 서버가 409)
   const draft = shortPickDraft(box.lines, work.progress);
@@ -234,7 +307,10 @@ export function InspectWork({
 
   const retry = shortPickRetries.get(box.shipmentId) ?? null;
 
-  const confirmShortPick = async (lines: ReadonlyArray<{ shipmentLineId: string; qty: number }>, reason: ShortPickReason) => {
+  const confirmShortPick = async (
+    lines: ReadonlyArray<{ shipmentLineId: string; qty: number }>,
+    reason: ShortPickReason
+  ) => {
     setShortBusy(true);
     try {
       let sent = shortPickRetries.get(box.shipmentId);
@@ -245,7 +321,11 @@ export function InspectWork({
         // 줄었으면(다른 스테이션이 더 찍음) 보내지 않는다 — 부모가 박스를 다시 그려 «다시 F9» 가 새 수량으로 열린다
         let fresh: ShipmentByWaybill;
         try {
-          fresh = await fetchShipmentByWaybill(api, box.trackingNo, warehouseId);
+          fresh = await fetchShipmentByWaybill(
+            api,
+            box.trackingNo,
+            warehouseId
+          );
         } catch (error) {
           setShortOpen(false);
           onAlert(errorMessage(error, 'outbound'));
@@ -260,13 +340,23 @@ export function InspectWork({
         sent = {
           idempotencyKey: crypto.randomUUID(),
           request: built.request,
-          lines: draft.map((line) => ({ ...line, qty: lines.find((l) => l.shipmentLineId === line.shipmentLineId)?.qty ?? 0 })),
+          lines: draft.map((line) => ({
+            ...line,
+            qty:
+              lines.find((l) => l.shipmentLineId === line.shipmentLineId)
+                ?.qty ?? 0,
+          })),
           reason,
         };
         shortPickRetries.set(box.shipmentId, sent);
       }
       try {
-        const result = await reportShortPick(api, box.shipmentId, sent.request, sent.idempotencyKey);
+        const result = await reportShortPick(
+          api,
+          box.shipmentId,
+          sent.request,
+          sent.idempotencyKey
+        );
         shortPickRetries.delete(box.shipmentId);
         setShortOpen(false);
         onShortPicked(box, result);
@@ -313,16 +403,21 @@ export function InspectWork({
   const totals = inspectionTotals(rows);
   // 직전에 찍은 줄 말고는 다 찼다 — 이 F8 이 상자를 출고까지 끝낸다(찍지 않은 상품이 담긴 채 나가지 않게 한 번 더 받는다)
   const allFinishesBox =
-    remaining > 0 && rows.every((row) => row.done || row.shipmentLineId === work.lastScan?.shipmentLineId);
+    remaining > 0 &&
+    rows.every(
+      (row) => row.done || row.shipmentLineId === work.lastScan?.shipmentLineId
+    );
   // 직전에 찍은 줄의 «주문 − 스캔» 을 그 바코드로 한 번 더 — 서버에는 일반 스캔이다(§6.3)
   const sendAll = () => {
-    if (work.lastScan && !work.accept(work.lastScan.barcode, remaining)) onAlert(work.blockedMessage());
+    if (work.lastScan && !work.accept(work.lastScan.barcode, remaining))
+      onAlert(work.blockedMessage());
   };
 
   const actions: StationAction[] = [
     {
       ...INSPECTION_ACTIONS.all,
-      label: armed === 'all' ? '전량 담고 출고 확정' : INSPECTION_ACTIONS.all.label,
+      label:
+        armed === 'all' ? '전량 담고 출고 확정' : INSPECTION_ACTIONS.all.label,
       enabled: work.idle && remaining > 0 && !cancelWaiting,
       run: () => {
         if (allFinishesBox) {
@@ -339,7 +434,12 @@ export function InspectWork({
           {
             ...INSPECTION_ACTIONS.shortPick,
             enabled:
-              work.idle && (draft.length > 0 || retry !== null) && !shortBusy && !withdrawing && !parentBusy && !cancelWaiting,
+              work.idle &&
+              (draft.length > 0 || retry !== null) &&
+              !shortBusy &&
+              !withdrawing &&
+              !parentBusy &&
+              !cancelWaiting,
             run: () => {
               setArmed(null);
               setQuantity(null);
@@ -352,7 +452,10 @@ export function InspectWork({
       ? [
           {
             ...INSPECTION_ACTIONS.force,
-            label: armed === 'force' ? '강제출고 확정' : INSPECTION_ACTIONS.force.label,
+            label:
+              armed === 'force'
+                ? '강제출고 확정'
+                : INSPECTION_ACTIONS.force.label,
             enabled: work.idle && !work.forcing && !cancelWaiting,
             run: () => arm('force', () => void work.forceOut()),
           },
@@ -360,7 +463,10 @@ export function InspectWork({
       : []),
     {
       ...INSPECTION_ACTIONS.withdraw,
-      label: armed === 'withdraw' ? '상자 빼기 확정' : INSPECTION_ACTIONS.withdraw.label,
+      label:
+        armed === 'withdraw'
+          ? '상자 빼기 확정'
+          : INSPECTION_ACTIONS.withdraw.label,
       enabled: work.idle && box.batchId !== null && !withdrawing,
       run: () => arm('withdraw', () => void withdrawBox()),
     },
@@ -374,7 +480,12 @@ export function InspectWork({
     },
     {
       ...INSPECTION_ACTIONS.putDown,
-      label: quantity !== null ? '수량 취소' : armed ? '취소' : INSPECTION_ACTIONS.putDown.label,
+      label:
+        quantity !== null
+          ? '수량 취소'
+          : armed
+            ? '취소'
+            : INSPECTION_ACTIONS.putDown.label,
       enabled: true,
       run: () => {
         if (quantity !== null) setQuantity(null);
@@ -411,19 +522,27 @@ export function InspectWork({
             {work.checking.length > 0 ? (
               <ScanChecking
                 scans={work.checking.map((scan) => ({
-                  name: scan.name ?? (scan.barcode ? `상품 바코드 ${scan.barcode}` : '강제출고'),
+                  name:
+                    scan.name ??
+                    (scan.barcode ? `상품 바코드 ${scan.barcode}` : '강제출고'),
                   quantity: scan.quantity,
                 }))}
               />
             ) : work.queueError ? (
-              <QueueTrouble storage={!!work.storageError} onRetry={() => void work.retryHead().catch(() => {})} />
+              <QueueTrouble
+                storage={!!work.storageError}
+                onRetry={() => void work.retryHead().catch(() => {})}
+              />
             ) : null}
           </>
         }
         right={
           <>
             <ScanField placeholder="상품 바코드를 스캔해 주세요" />
-            <LineTable rows={rows} currentLineId={work.lastScan?.shipmentLineId ?? null} />
+            <LineTable
+              rows={rows}
+              currentLineId={work.lastScan?.shipmentLineId ?? null}
+            />
             <RecentList entries={recent} />
           </>
         }
@@ -454,10 +573,17 @@ export function InspectWork({
   );
 }
 
-function armedMiddle(armed: Exclude<Armed, null>, remaining: number): SummaryMiddle {
+function armedMiddle(
+  armed: Exclude<Armed, null>,
+  remaining: number
+): SummaryMiddle {
   switch (armed) {
     case 'all':
-      return { kind: 'armed', keyLabel: 'F8', label: `남은 ${remaining}개를 담고 출고 완료` };
+      return {
+        kind: 'armed',
+        keyLabel: 'F8',
+        label: `남은 ${remaining}개를 담고 출고 완료`,
+      };
     case 'force':
       return { kind: 'armed', keyLabel: 'F10', label: '강제출고' };
     case 'withdraw':

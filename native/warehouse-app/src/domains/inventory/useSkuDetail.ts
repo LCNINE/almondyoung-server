@@ -22,7 +22,11 @@ export function useSystemLocations(warehouseId: string | null) {
 }
 
 /** GET /inventory/stocks/history?skuId=&warehouseId= — 오래된 것부터 온다. */
-export function useSkuStockHistory(skuId: string, warehouseId: string | null, enabled: boolean) {
+export function useSkuStockHistory(
+  skuId: string,
+  warehouseId: string | null,
+  enabled: boolean
+) {
   const api = useApiClient();
   return useQuery({
     queryKey: ['sku-stock-history', skuId, warehouseId],
@@ -49,7 +53,10 @@ export function useSkuStockSummary(skuId: string) {
   const api = useApiClient();
   return useQuery({
     queryKey: ['sku-stock-summary', skuId],
-    queryFn: () => api.request<SkuStockSummary>({ path: `/inventory/skus/${skuId}/stock-summary` }),
+    queryFn: () =>
+      api.request<SkuStockSummary>({
+        path: `/inventory/skus/${skuId}/stock-summary`,
+      }),
   });
 }
 
@@ -58,7 +65,10 @@ export function useSkuStockSummary(skuId: string) {
  * 한 번의 호출로 창고 요약 + 위치별 details[] 를 준다(details 의 locationCode 는
  * Task 1 에서 추가됐다). quantity === 0 행 제외는 소비하는 화면의 몫이다.
  */
-export function useSkuWarehouseStock(skuId: string, warehouseId: string | null) {
+export function useSkuWarehouseStock(
+  skuId: string,
+  warehouseId: string | null
+) {
   const api = useApiClient();
   return useQuery({
     queryKey: ['sku-warehouse-stock', skuId, warehouseId],

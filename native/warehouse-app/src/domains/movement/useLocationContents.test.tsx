@@ -34,20 +34,38 @@ describe('useLocationContents', () => {
       locationId: 'l-1',
       locationCode: 'A-01-02',
       warehouseId: 'w-1',
-      items: [{ skuId: 's1', skuCode: 'C1', skuName: '상품1', stockState: 'ON_HAND', quantity: 12 }],
+      items: [
+        {
+          skuId: 's1',
+          skuCode: 'C1',
+          skuName: '상품1',
+          stockState: 'ON_HAND',
+          quantity: 12,
+        },
+      ],
     }));
-    const client: ApiClient = { request: request as unknown as ApiClient['request'] };
-    const { result } = renderHook(() => useLocationContents('l-1'), { wrapper: wrapperWith(client) });
+    const client: ApiClient = {
+      request: request as unknown as ApiClient['request'],
+    };
+    const { result } = renderHook(() => useLocationContents('l-1'), {
+      wrapper: wrapperWith(client),
+    });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(request.mock.calls[0][0].path).toBe('/inventory/stocks/location/l-1');
+    expect(request.mock.calls[0][0].path).toBe(
+      '/inventory/stocks/location/l-1'
+    );
     expect(result.current.data?.items[0].skuCode).toBe('C1');
   });
 
   it('locationId 가 없으면 요청하지 않는다', () => {
     const request = vi.fn(async () => ({}));
-    const client: ApiClient = { request: request as unknown as ApiClient['request'] };
-    renderHook(() => useLocationContents(undefined), { wrapper: wrapperWith(client) });
+    const client: ApiClient = {
+      request: request as unknown as ApiClient['request'],
+    };
+    renderHook(() => useLocationContents(undefined), {
+      wrapper: wrapperWith(client),
+    });
     expect(request).not.toHaveBeenCalled();
   });
 });

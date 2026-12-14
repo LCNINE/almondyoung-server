@@ -2,7 +2,11 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import type { ReactNode } from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
+import {
+  QueryClient,
+  QueryClientProvider,
+  onlineManager,
+} from '@tanstack/react-query';
 import {
   createRouter,
   createRootRoute,
@@ -14,9 +18,16 @@ import {
 } from '@tanstack/react-router';
 import { SessionProvider } from '../../app/session-context';
 import { ApiClientProvider } from '../../core/data/ApiClientProvider';
-import { ApiError, NetworkError, type ApiClient } from '../../core/data/httpClient';
+import {
+  ApiError,
+  NetworkError,
+  type ApiClient,
+} from '../../core/data/httpClient';
 import type { Session } from '../../core/auth/session';
-import { ScanProvider, useScanBus } from '../../core/hardware/scan/ScanProvider';
+import {
+  ScanProvider,
+  useScanBus,
+} from '../../core/hardware/scan/ScanProvider';
 import { InventoryLookupScreen } from './InventoryLookupScreen';
 
 // 스캔 진입 테스트들은 "이동이 몇 번 일어났는가"를 정확히 세야 한다(단순히
@@ -28,7 +39,8 @@ const { navigateOverride, navigateSpy } = vi.hoisted(() => ({
 }));
 
 vi.mock('@tanstack/react-router', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tanstack/react-router')>();
+  const actual =
+    await importOriginal<typeof import('@tanstack/react-router')>();
   return {
     ...actual,
     useNavigate: (opts?: Parameters<typeof actual.useNavigate>[0]) => {
@@ -96,7 +108,14 @@ describe('InventoryLookupScreen', () => {
           ? []
           : {
               items: [
-                { id: '1', code: 'SKU-8891', name: '코튼 티', optionKey: '흰색 / M', currentStock: 5, safetyStock: 10 },
+                {
+                  id: '1',
+                  code: 'SKU-8891',
+                  name: '코튼 티',
+                  optionKey: '흰색 / M',
+                  currentStock: 5,
+                  safetyStock: 10,
+                },
               ],
               total: 1,
             }
@@ -118,7 +137,9 @@ describe('InventoryLookupScreen', () => {
   it('shows the empty message when there are no results', async () => {
     const client: ApiClient = {
       request: vi.fn(async (opts: { path: string }) =>
-        opts.path.startsWith('/inventory/skus?barcode=') ? [] : { items: [], total: 0 }
+        opts.path.startsWith('/inventory/skus?barcode=')
+          ? []
+          : { items: [], total: 0 }
       ) as ApiClient['request'],
     };
     const user = userEvent.setup();
@@ -126,21 +147,38 @@ describe('InventoryLookupScreen', () => {
     await user.type(await screen.findByPlaceholderText(/검색/), '없는상품');
     await user.click(screen.getByRole('button', { name: '검색' }));
 
-    expect(await screen.findByText('일치하는 상품이 없어요.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('일치하는 상품이 없어요.')
+    ).toBeInTheDocument();
   });
 
   it('검색칸에 친 바코드가 한 건이면 상세로 이동한다', async () => {
     const request = vi.fn(async (opts: { path: string }) =>
       opts.path === '/inventory/skus?barcode=8801234567890'
-        ? [{ id: 'sku-1', code: 'CT-001', name: '코튼셔츠', currentStock: 1, safetyStock: 0 }]
+        ? [
+            {
+              id: 'sku-1',
+              code: 'CT-001',
+              name: '코튼셔츠',
+              currentStock: 1,
+              safetyStock: 0,
+            },
+          ]
         : { items: [], total: 0 }
     );
     const user = userEvent.setup();
     renderWith({ request: request as ApiClient['request'] });
-    await user.type(await screen.findByPlaceholderText(/검색/), '8801234567890{Enter}');
+    await user.type(
+      await screen.findByPlaceholderText(/검색/),
+      '8801234567890{Enter}'
+    );
 
     expect(await screen.findByText('상세화면')).toBeInTheDocument();
-    expect(request.mock.calls.some(([o]) => o.path.startsWith('/inventory/skus/search/advanced'))).toBe(false);
+    expect(
+      request.mock.calls.some(([o]) =>
+        o.path.startsWith('/inventory/skus/search/advanced')
+      )
+    ).toBe(false);
   });
 
   it('검색칸에 친 바코드가 여러 건이면 고르게 한다', async () => {
@@ -148,15 +186,30 @@ describe('InventoryLookupScreen', () => {
       request: vi.fn(async (opts: { path: string }) =>
         opts.path.startsWith('/inventory/skus?barcode=')
           ? [
-              { id: 'a', code: 'A-1', name: '상품A', currentStock: 1, safetyStock: 0 },
-              { id: 'b', code: 'B-1', name: '상품B', currentStock: 1, safetyStock: 0 },
+              {
+                id: 'a',
+                code: 'A-1',
+                name: '상품A',
+                currentStock: 1,
+                safetyStock: 0,
+              },
+              {
+                id: 'b',
+                code: 'B-1',
+                name: '상품B',
+                currentStock: 1,
+                safetyStock: 0,
+              },
             ]
           : { items: [], total: 0 }
       ) as ApiClient['request'],
     };
     const user = userEvent.setup();
     renderWith(client);
-    await user.type(await screen.findByPlaceholderText(/검색/), '8801234567890{Enter}');
+    await user.type(
+      await screen.findByPlaceholderText(/검색/),
+      '8801234567890{Enter}'
+    );
 
     expect(await screen.findByText('스캔한 바코드의 상품')).toBeInTheDocument();
     expect(screen.getByText('상품B')).toBeInTheDocument();
@@ -168,7 +221,15 @@ describe('InventoryLookupScreen', () => {
       const m = /barcode=(.+)$/.exec(opts.path);
       if (m) return new Promise((resolve) => pending.set(m[1], resolve));
       return Promise.resolve({
-        items: [{ id: 'n', code: 'N-1', name: '이름검색결과', currentStock: 1, safetyStock: 0 }],
+        items: [
+          {
+            id: 'n',
+            code: 'N-1',
+            name: '이름검색결과',
+            currentStock: 1,
+            safetyStock: 0,
+          },
+        ],
         total: 1,
       });
     });
@@ -182,7 +243,9 @@ describe('InventoryLookupScreen', () => {
 
     pending.get('2222')!([]);
     expect(await screen.findByText('이름검색결과')).toBeInTheDocument();
-    pending.get('1111')!([{ id: 'sku-a', code: 'A', name: 'A', currentStock: 1, safetyStock: 0 }]);
+    pending.get('1111')!([
+      { id: 'sku-a', code: 'A', name: 'A', currentStock: 1, safetyStock: 0 },
+    ]);
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByText('상세화면')).toBeNull();
     expect(navigateSpy).not.toHaveBeenCalled();
@@ -202,7 +265,9 @@ describe('InventoryLookupScreen', () => {
     await user.clear(input);
     await user.click(screen.getByRole('button', { name: '검색' }));
 
-    resolveLookup([{ id: 'sku-a', code: 'A', name: 'A', currentStock: 1, safetyStock: 0 }]);
+    resolveLookup([
+      { id: 'sku-a', code: 'A', name: 'A', currentStock: 1, safetyStock: 0 },
+    ]);
     await new Promise((r) => setTimeout(r, 20));
     expect(navigateSpy).not.toHaveBeenCalled();
   });
@@ -227,19 +292,34 @@ describe('InventoryLookupScreen', () => {
     const request = vi.fn(async (opts: { path: string }) => {
       if (opts.path.startsWith('/inventory/skus?barcode=')) {
         if (down) throw new ApiError(`GET ${opts.path} → 503`, 503);
-        return [{ id: 'sku-1', code: 'CT-001', name: '코튼셔츠', currentStock: 1, safetyStock: 0 }];
+        return [
+          {
+            id: 'sku-1',
+            code: 'CT-001',
+            name: '코튼셔츠',
+            currentStock: 1,
+            safetyStock: 0,
+          },
+        ];
       }
       return { items: [], total: 0 };
     });
     const user = userEvent.setup();
     renderWith({ request: request as ApiClient['request'] });
-    await user.type(await screen.findByPlaceholderText(/검색/), '8801234567890');
+    await user.type(
+      await screen.findByPlaceholderText(/검색/),
+      '8801234567890'
+    );
     await user.click(screen.getByRole('button', { name: '검색' }));
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('검색하지 못했어요: 8801234567890');
     expect(alert).toHaveTextContent(/서버/);
-    expect(request.mock.calls.some(([o]) => o.path.startsWith('/inventory/skus/search/advanced'))).toBe(false);
+    expect(
+      request.mock.calls.some(([o]) =>
+        o.path.startsWith('/inventory/skus/search/advanced')
+      )
+    ).toBe(false);
     expect(screen.queryByText('일치하는 상품이 없어요.')).toBeNull();
 
     down = false;
@@ -253,11 +333,22 @@ describe('InventoryLookupScreen', () => {
       if (opts.path.startsWith('/inventory/skus?barcode=')) return [];
       if (down) throw new ApiError(`GET ${opts.path} → 503`, 503);
       return {
-        items: [{ id: '1', code: 'SKU-8891', name: '코튼 티', optionKey: null, currentStock: 5, safetyStock: 1 }],
+        items: [
+          {
+            id: '1',
+            code: 'SKU-8891',
+            name: '코튼 티',
+            optionKey: null,
+            currentStock: 5,
+            safetyStock: 1,
+          },
+        ],
         total: 1,
       };
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
     const user = userEvent.setup();
     renderWith({ request: request as ApiClient['request'] }, qc);
     await user.type(await screen.findByPlaceholderText(/검색/), '코튼');
@@ -266,7 +357,9 @@ describe('InventoryLookupScreen', () => {
 
     down = true;
     await qc.refetchQueries({ queryKey: ['sku-search'] });
-    expect(await screen.findByRole('alert')).toHaveTextContent('마지막으로 불러온');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '마지막으로 불러온'
+    );
     expect(screen.getByText('코튼 티')).toBeInTheDocument();
   });
 
@@ -279,7 +372,16 @@ describe('InventoryLookupScreen', () => {
         throw new ApiError(`GET ${opts.path} → 503`, 503);
       }
       return {
-        items: [{ id: '1', code: 'SKU-8891', name: '코튼 티', optionKey: null, currentStock: 5, safetyStock: 1 }],
+        items: [
+          {
+            id: '1',
+            code: 'SKU-8891',
+            name: '코튼 티',
+            optionKey: null,
+            currentStock: 5,
+            safetyStock: 1,
+          },
+        ],
         total: 40,
       };
     });
@@ -297,9 +399,13 @@ describe('InventoryLookupScreen', () => {
     let release!: () => void;
     hold = new Promise<void>((resolve) => (release = resolve));
     await user.click(within(alert).getByRole('button', { name: '다시 확인' }));
-    expect(await screen.findByRole('button', { name: '확인하는 중…' })).toBeDisabled();
+    expect(
+      await screen.findByRole('button', { name: '확인하는 중…' })
+    ).toBeDisabled();
     expect(screen.queryByText('코튼 티')).toBeNull();
-    expect(screen.getByRole('alert')).not.toHaveTextContent('마지막으로 불러온');
+    expect(screen.getByRole('alert')).not.toHaveTextContent(
+      '마지막으로 불러온'
+    );
     release();
   });
 });
@@ -308,15 +414,24 @@ describe('InventoryLookupScreen — 스캔 진입', () => {
   const HIT_BARCODE = '8801234567890';
   const OTHER_BARCODE = '9990000000000';
 
-  function Emitter({ code = HIT_BARCODE, label = '스캔발사' }: { code?: string; label?: string }) {
+  function Emitter({
+    code = HIT_BARCODE,
+    label = '스캔발사',
+  }: {
+    code?: string;
+    label?: string;
+  }) {
     const bus = useScanBus();
     return (
-      <button onClick={() => bus.emit({ code, source: 'hid', at: Date.now() })}>{label}</button>
+      <button onClick={() => bus.emit({ code, source: 'hid', at: Date.now() })}>
+        {label}
+      </button>
     );
   }
 
   function renderWithScan(client: ApiClient, qc?: QueryClient) {
-    const queryClient = qc ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient =
+      qc ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const rootRoute = createRootRoute({ component: Outlet });
     const index = createRoute({
       getParentRoute: () => rootRoute,
@@ -352,21 +467,33 @@ describe('InventoryLookupScreen — 스캔 진입', () => {
         </QueryClientProvider>
       </SessionProvider>
     );
-    return render(<RouterProvider router={router as never} />, { wrapper: wrap });
+    return render(<RouterProvider router={router as never} />, {
+      wrapper: wrap,
+    });
   }
 
   it('스캔 결과가 1건이면 상세로 이동한다', async () => {
     const client: ApiClient = {
       request: (async (opts: { path: string }) => {
         if (opts.path.startsWith('/inventory/skus?barcode=')) {
-          return [{ id: 'sku-1', code: 'CT-001', name: '코튼셔츠', currentStock: 1, safetyStock: 0 }];
+          return [
+            {
+              id: 'sku-1',
+              code: 'CT-001',
+              name: '코튼셔츠',
+              currentStock: 1,
+              safetyStock: 0,
+            },
+          ];
         }
         return { items: [], total: 0 };
       }) as unknown as ApiClient['request'],
     };
     renderWithScan(client);
 
-    await userEvent.click(await screen.findByRole('button', { name: '스캔발사' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: '스캔발사' })
+    );
 
     expect(await screen.findByText('상세화면')).toBeInTheDocument();
   });
@@ -380,9 +507,13 @@ describe('InventoryLookupScreen — 스캔 진입', () => {
     };
     renderWithScan(client);
 
-    await userEvent.click(await screen.findByRole('button', { name: '스캔발사' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: '스캔발사' })
+    );
 
-    expect(await screen.findByRole('status')).toHaveTextContent('등록되지 않은 바코드예요');
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '등록되지 않은 바코드예요'
+    );
   });
 
   it('조회가 서버 오류로 실패하면 미등록 바코드로 안내하지 않는다 — 다시 확인하면 이어 간다', async () => {
@@ -391,21 +522,35 @@ describe('InventoryLookupScreen — 스캔 진입', () => {
       request: (async (opts: { path: string }) => {
         if (opts.path.startsWith('/inventory/skus?barcode=')) {
           if (down) throw new ApiError(`GET ${opts.path} → 503`, 503);
-          return [{ id: 'sku-1', code: 'CT-001', name: '코튼셔츠', currentStock: 1, safetyStock: 0 }];
+          return [
+            {
+              id: 'sku-1',
+              code: 'CT-001',
+              name: '코튼셔츠',
+              currentStock: 1,
+              safetyStock: 0,
+            },
+          ];
         }
         return { items: [], total: 0 };
       }) as unknown as ApiClient['request'],
     };
     renderWithScan(client);
 
-    await userEvent.click(await screen.findByRole('button', { name: '스캔발사' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: '스캔발사' })
+    );
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(`바코드를 확인하지 못했어요: ${HIT_BARCODE}`);
+    expect(alert).toHaveTextContent(
+      `바코드를 확인하지 못했어요: ${HIT_BARCODE}`
+    );
     expect(screen.queryByText(/등록되지 않은 바코드/)).toBeNull();
 
     down = false;
-    await userEvent.click(within(alert).getByRole('button', { name: '다시 확인' }));
+    await userEvent.click(
+      within(alert).getByRole('button', { name: '다시 확인' })
+    );
     expect(await screen.findByText('상세화면')).toBeInTheDocument();
   });
 
@@ -413,15 +558,26 @@ describe('InventoryLookupScreen — 스캔 진입', () => {
     onlineManager.setOnline(false);
     const client: ApiClient = {
       request: (async (opts: { path: string }) => {
-        if (!onlineManager.isOnline()) throw new NetworkError(new TypeError('Failed to fetch'));
+        if (!onlineManager.isOnline())
+          throw new NetworkError(new TypeError('Failed to fetch'));
         if (opts.path.startsWith('/inventory/skus?barcode='))
-          return [{ id: 'sku-1', code: 'CT-001', name: '코튼셔츠', currentStock: 1, safetyStock: 0 }];
+          return [
+            {
+              id: 'sku-1',
+              code: 'CT-001',
+              name: '코튼셔츠',
+              currentStock: 1,
+              safetyStock: 0,
+            },
+          ];
         return { items: [], total: 0 };
       }) as unknown as ApiClient['request'],
     };
     renderWithScan(client);
 
-    await userEvent.click(await screen.findByRole('button', { name: '스캔발사' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: '스캔발사' })
+    );
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(
@@ -429,7 +585,9 @@ describe('InventoryLookupScreen — 스캔 진입', () => {
     );
 
     onlineManager.setOnline(true);
-    await userEvent.click(within(alert).getByRole('button', { name: '다시 확인' }));
+    await userEvent.click(
+      within(alert).getByRole('button', { name: '다시 확인' })
+    );
     expect(await screen.findByText('상세화면')).toBeInTheDocument();
   });
 
@@ -438,8 +596,20 @@ describe('InventoryLookupScreen — 스캔 진입', () => {
       request: (async (opts: { path: string }) => {
         if (opts.path.startsWith('/inventory/skus?barcode=')) {
           return [
-            { id: 'sku-1', code: 'CT-001', name: '코튼셔츠', currentStock: 1, safetyStock: 0 },
-            { id: 'sku-2', code: 'CT-002', name: '코튼셔츠 L', currentStock: 2, safetyStock: 0 },
+            {
+              id: 'sku-1',
+              code: 'CT-001',
+              name: '코튼셔츠',
+              currentStock: 1,
+              safetyStock: 0,
+            },
+            {
+              id: 'sku-2',
+              code: 'CT-002',
+              name: '코튼셔츠 L',
+              currentStock: 2,
+              safetyStock: 0,
+            },
           ];
         }
         return { items: [], total: 0 };
@@ -447,7 +617,9 @@ describe('InventoryLookupScreen — 스캔 진입', () => {
     };
     renderWithScan(client);
 
-    await userEvent.click(await screen.findByRole('button', { name: '스캔발사' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: '스캔발사' })
+    );
 
     expect(await screen.findByText('코튼셔츠 L')).toBeInTheDocument();
   });
@@ -459,7 +631,9 @@ describe('InventoryLookupScreen — 스캔 진입', () => {
     // 기반(useQuery + dataUpdatedAt 가드) 설계였을 때는 첫 스캔 이후 10초 안에는
     // 재조회 자체가 일어나지 않아 두 번째 스캔의 안내가 영영 뜨지 않았다
     // (Critical). 지금 구현은 스캔마다 독립적으로 요청하므로 staleTime 과 무관하다.
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 10_000 } } });
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 10_000 } },
+    });
     const client: ApiClient = {
       request: (async (opts: { path: string }) => {
         if (opts.path.startsWith('/inventory/skus?barcode=')) return [];
@@ -468,25 +642,41 @@ describe('InventoryLookupScreen — 스캔 진입', () => {
     };
     renderWithScan(client, qc);
 
-    await userEvent.click(await screen.findByRole('button', { name: '스캔발사' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('등록되지 않은 바코드예요');
+    await userEvent.click(
+      await screen.findByRole('button', { name: '스캔발사' })
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '등록되지 않은 바코드예요'
+    );
 
     await userEvent.click(screen.getByRole('button', { name: '스캔발사' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('등록되지 않은 바코드예요');
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '등록되지 않은 바코드예요'
+    );
   });
 
   it('[2] 한 건 일치하는 바코드를 스캔하면 정확히 한 번만 이동한다', async () => {
     const client: ApiClient = {
       request: (async (opts: { path: string }) => {
         if (opts.path.startsWith('/inventory/skus?barcode=')) {
-          return [{ id: 'sku-1', code: 'CT-001', name: '코튼셔츠', currentStock: 1, safetyStock: 0 }];
+          return [
+            {
+              id: 'sku-1',
+              code: 'CT-001',
+              name: '코튼셔츠',
+              currentStock: 1,
+              safetyStock: 0,
+            },
+          ];
         }
         return { items: [], total: 0 };
       }) as unknown as ApiClient['request'],
     };
     renderWithScan(client);
 
-    await userEvent.click(await screen.findByRole('button', { name: '스캔발사' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: '스캔발사' })
+    );
 
     expect(await screen.findByText('상세화면')).toBeInTheDocument();
     expect(navigateSpy).toHaveBeenCalledTimes(1);
@@ -496,18 +686,30 @@ describe('InventoryLookupScreen — 스캔 진입', () => {
     const client: ApiClient = {
       request: (async (opts: { path: string }) => {
         if (opts.path.startsWith('/inventory/skus?barcode=')) {
-          return [{ id: 'sku-1', code: 'CT-001', name: '코튼셔츠', currentStock: 1, safetyStock: 0 }];
+          return [
+            {
+              id: 'sku-1',
+              code: 'CT-001',
+              name: '코튼셔츠',
+              currentStock: 1,
+              safetyStock: 0,
+            },
+          ];
         }
         return { items: [], total: 0 };
       }) as unknown as ApiClient['request'],
     };
     renderWithScan(client);
 
-    await userEvent.click(await screen.findByRole('button', { name: '스캔발사' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: '스캔발사' })
+    );
     expect(await screen.findByText('상세화면')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('link', { name: '목록으로' }));
-    await userEvent.click(await screen.findByRole('button', { name: '스캔발사' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: '스캔발사' })
+    );
 
     expect(await screen.findByText('상세화면')).toBeInTheDocument();
     expect(navigateSpy).toHaveBeenCalledTimes(2);
@@ -518,17 +720,31 @@ describe('InventoryLookupScreen — 스캔 진입', () => {
       request: (async (opts: { path: string }) => {
         if (opts.path === `/inventory/skus?barcode=${HIT_BARCODE}`) return [];
         if (opts.path === `/inventory/skus?barcode=${OTHER_BARCODE}`) {
-          return [{ id: 'sku-9', code: 'CT-009', name: '기타상품', currentStock: 3, safetyStock: 0 }];
+          return [
+            {
+              id: 'sku-9',
+              code: 'CT-009',
+              name: '기타상품',
+              currentStock: 3,
+              safetyStock: 0,
+            },
+          ];
         }
         return { items: [], total: 0 };
       }) as unknown as ApiClient['request'],
     };
     renderWithScan(client);
 
-    await userEvent.click(await screen.findByRole('button', { name: '스캔발사' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('등록되지 않은 바코드예요');
+    await userEvent.click(
+      await screen.findByRole('button', { name: '스캔발사' })
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '등록되지 않은 바코드예요'
+    );
 
-    await userEvent.click(screen.getByRole('button', { name: '스캔발사(다른코드)' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: '스캔발사(다른코드)' })
+    );
     expect(await screen.findByText('상세화면')).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
@@ -538,8 +754,20 @@ describe('InventoryLookupScreen — 스캔 진입', () => {
       request: (async (opts: { path: string }) => {
         if (opts.path.startsWith('/inventory/skus?barcode=')) {
           return [
-            { id: 'sku-1', code: 'CT-001', name: '코튼셔츠', currentStock: 1, safetyStock: 0 },
-            { id: 'sku-2', code: 'CT-002', name: '코튼셔츠 L', currentStock: 2, safetyStock: 0 },
+            {
+              id: 'sku-1',
+              code: 'CT-001',
+              name: '코튼셔츠',
+              currentStock: 1,
+              safetyStock: 0,
+            },
+            {
+              id: 'sku-2',
+              code: 'CT-002',
+              name: '코튼셔츠 L',
+              currentStock: 2,
+              safetyStock: 0,
+            },
           ];
         }
         return { items: [], total: 0 };
@@ -547,7 +775,9 @@ describe('InventoryLookupScreen — 스캔 진입', () => {
     };
     renderWithScan(client);
 
-    await userEvent.click(await screen.findByRole('button', { name: '스캔발사' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: '스캔발사' })
+    );
     expect(await screen.findByText('코튼셔츠 L')).toBeInTheDocument();
 
     await userEvent.click(screen.getByText('코튼셔츠 L'));
@@ -563,19 +793,32 @@ describe('InventoryLookupScreen — 스캔 진입', () => {
   // 이동해야 한다. dataUpdatedAt 가드 버전은 staleTime:10_000 에서 두 번째
   // 스캔의 응답을 "이미 처리했다"고 잘못 판단해 조용히 무시했다(1회만 이동).
   it('[회귀] 같은 마운트에서 동일 바코드를 다시 스캔해도 응답이 유실되지 않는다', async () => {
-    navigateOverride.current = ((opts: never) => Promise.resolve(opts)) as never;
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 10_000 } } });
+    navigateOverride.current = ((opts: never) =>
+      Promise.resolve(opts)) as never;
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 10_000 } },
+    });
     const client: ApiClient = {
       request: (async (opts: { path: string }) => {
         if (opts.path.startsWith('/inventory/skus?barcode=')) {
-          return [{ id: 'sku-1', code: 'CT-001', name: '코튼셔츠', currentStock: 1, safetyStock: 0 }];
+          return [
+            {
+              id: 'sku-1',
+              code: 'CT-001',
+              name: '코튼셔츠',
+              currentStock: 1,
+              safetyStock: 0,
+            },
+          ];
         }
         return { items: [], total: 0 };
       }) as unknown as ApiClient['request'],
     };
     renderWithScan(client, qc);
 
-    await userEvent.click(await screen.findByRole('button', { name: '스캔발사' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: '스캔발사' })
+    );
     await userEvent.click(screen.getByRole('button', { name: '스캔발사' }));
 
     expect(navigateSpy).toHaveBeenCalledTimes(2);

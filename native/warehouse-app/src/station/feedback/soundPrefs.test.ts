@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createMemoryPrefs } from '../../core/data/devicePrefs';
-import { DEFAULT_SOUND_PREFS, SOUND_MUTED_KEY, SOUND_VOLUME_KEY, readSoundPrefs, writeSoundPrefs } from './soundPrefs';
+import {
+  DEFAULT_SOUND_PREFS,
+  SOUND_MUTED_KEY,
+  SOUND_VOLUME_KEY,
+  readSoundPrefs,
+  writeSoundPrefs,
+} from './soundPrefs';
 
 describe('소리 설정', () => {
   it('저장된 게 없으면 기본값', () => {
@@ -14,7 +20,9 @@ describe('소리 설정', () => {
     ['-3', 0],
     ['42.6', 43],
   ])('저장값 %j → 음량 %i', (stored, volume) => {
-    expect(readSoundPrefs(createMemoryPrefs({ [SOUND_VOLUME_KEY]: stored })).volume).toBe(volume);
+    expect(
+      readSoundPrefs(createMemoryPrefs({ [SOUND_VOLUME_KEY]: stored })).volume
+    ).toBe(volume);
   });
 
   it('왕복한다', () => {

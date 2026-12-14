@@ -16,7 +16,7 @@ export function Barcode({
   fluid?: boolean;
 }) {
   const bars: { x: number; width: number }[] = [];
-  for (let i = 0; i < bits.length; ) {
+  for (let i = 0; i < bits.length;) {
     if (bits[i] !== '1') {
       i++;
       continue;
@@ -39,7 +39,13 @@ export function Barcode({
     >
       <rect width={modules} height={height} fill="#fff" />
       {bars.map((bar) => (
-        <rect key={bar.x} x={bar.x} width={bar.width} height={height} fill="#000" />
+        <rect
+          key={bar.x}
+          x={bar.x}
+          width={bar.width}
+          height={height}
+          fill="#000"
+        />
       ))}
     </svg>
   );
