@@ -712,6 +712,18 @@ export const useCancelPurchaseOrder = () => {
 };
 useCancelPurchaseOrder.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
 
+export const useSetSupplierNotification = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ inspectionId, notified }: { poId: string; inspectionId: string; notified: boolean }) =>
+      purchaseOrdersClient.setSupplierNotification(inspectionId, notified),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: inventoryQueryKeys.purchaseOrdersRoot });
+    },
+  });
+};
+useSetSupplierNotification.permission = ['inventory.master.write'] as const satisfies PermissionRequirement;
+
 export const useReceivePurchaseOrder = () => {
   const queryClient = useQueryClient();
   return useIdempotentMutation({

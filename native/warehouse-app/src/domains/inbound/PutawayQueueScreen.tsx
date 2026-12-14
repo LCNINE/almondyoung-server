@@ -11,7 +11,6 @@ import { ScreenHeader } from '../../core/design/ScreenHeader';
 import { useScanner } from '../../core/hardware/scan/useScanner';
 import { useSkuByBarcode } from '../inventory/useSkuByBarcode';
 import { WarehousePicker } from '../warehouse/WarehousePicker';
-import { PutawaySheet, type LocationRef } from './PutawaySheet';
 import { usePutawayPending, type PutawayDays } from './queries';
 import type { PutawayPendingItem, PutawayTarget } from './types';
 import {
@@ -20,6 +19,9 @@ import {
 } from './CancelReceiptDialog';
 import { useReturnGoods } from './returnGoods';
 import { SaveToast, useSaveToast } from './SaveToast';
+import { isStationDevice } from '../../app/station';
+import { StationPutawayFlow } from '../../station/inbound/StationPutawayFlow';
+import { TodayPutaways } from '../../station/inbound/TodayPutaways';
 import { useWaitingOrders } from './waitingOrders';
 import { ReadyShipmentsSection } from './ReadyShipmentsSection';
 import { WaitingOrdersFailed, WaitingOrdersNote } from './WaitingOrdersNote';
@@ -28,7 +30,7 @@ import {
   type ReturnPutawayTarget,
 } from './ReturnPutawaySheet';
 import { Link } from '@tanstack/react-router';
-import { ArrowRight, Check, Printer } from 'lucide-react';
+import { ArrowRight, Printer } from 'lucide-react';
 import { cn } from '../../core/design/cn';
 import { SkuThumbnail } from '../inventory/SkuInfoSheet';
 import { useMyReturnBin } from '../returns/myReturnBin';
@@ -49,24 +51,6 @@ const OUTLINE_BUTTON =
 const ERROR_BOX =
   'rounded-[10px] border border-[#efcbc4] bg-[#fff4f1] px-4 py-3 text-[13px] text-[#aa4037]';
 const EMPTY_NOTE = 'px-2.5 py-[25px] text-xs text-[#71717a]';
-
-interface CompletedPutaway {
-  id: number;
-  kind: 'inbound' | 'return';
-  skuName: string;
-  qty: number;
-  locationCode: string;
-  time: string;
-}
-
-function clockTime(date: Date): string {
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Seoul',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(date);
-}
 
 const DAY_OPTIONS: Array<{ value: PutawayDays; label: string }> = [
   { value: 1, label: '최근 1일' },
@@ -114,34 +98,13 @@ export function PutawayQueueScreen({
   const scanId = useRef(0);
   const [notice, setNotice] = useState<string | null>(null);
   const toast = useSaveToast();
-  const [lastDest, setLastDest] = useState<LocationRef | null>(null);
+  const station = isStationDevice();
   const [returnTarget, setReturnTarget] = useState<ReturnPutawayTarget | null>(
     null
   );
   const [cancelTarget, setCancelTarget] = useState<CancelReceiptTarget | null>(
     null
   );
-  const [completed, setCompleted] = useState<CompletedPutaway[]>([]);
-  const completedId = useRef(0);
-
-  function addCompleted(
-    kind: CompletedPutaway['kind'],
-    skuName: string,
-    qty: number,
-    locationCode: string
-  ) {
-    completedId.current += 1;
-    const entry = {
-      id: completedId.current,
-      kind,
-      skuName,
-      qty,
-      locationCode,
-      time: clockTime(new Date()),
-    };
-
-    setCompleted((list) => [entry, ...list]);
-  }
   // 반품 양품은 입고와 따로 반품 자리 재고 기준으로 본다 — 상품·원위치로 좁힌 화면에서는 숨긴다.
   const returnGoods = useReturnGoods(warehouseId, supported && !filtered);
   // 다시 읽기에 실패하면 남아 있는 옛 줄로 시트를 열지 않는다
@@ -172,11 +135,7 @@ export function PutawayQueueScreen({
     setTarget(null);
     setReturnTarget(null);
     setCancelTarget(null);
-    setLastDest(null);
   }, [warehouseId, skuId, originLocationId]);
-  useEffect(() => {
-    setCompleted([]);
-  }, [warehouseId]);
 
   const resetBarcode = byBarcode.reset;
   const clearScanFeedback = useCallback(() => {
@@ -232,12 +191,31 @@ export function PutawayQueueScreen({
       <div className="space-y-5">
         <ScreenHeader title="적치·이동" backTo="/" description={DESCRIPTION} />
         <div className="space-y-3 rounded-xl border border-[#e4e4e7] bg-white p-5">
-          <p className="text-[13px] text-[#71717a]">창고를 먼저 선택해 주세요.</p>
+          <p className="text-[13px] text-[#71717a]">
+            창고를 먼저 선택해 주세요.
+          </p>
           <WarehousePicker />
         </div>
       </div>
     );
   }
+
+  if (station && target && warehouseId)
+    return (
+      <StationPutawayFlow
+        target={target}
+        warehouseId={warehouseId}
+        onClose={() => {
+          clearScanFeedback();
+          setTarget(null);
+        }}
+        onFinished={(message) => {
+          clearScanFeedback();
+          setTarget(null);
+          toast.show({ kind: 'ok', detail: message });
+        }}
+      />
+    );
 
   return (
     <div className="space-y-5">
@@ -319,9 +297,7 @@ export function PutawayQueueScreen({
               {errorMessage(queue.error, 'putaway')}
             </p>
           ) : null}
-          {queue.isLoading ? (
-            <p className={EMPTY_NOTE}>불러오는 중…</p>
-          ) : null}
+          {queue.isLoading ? <p className={EMPTY_NOTE}>불러오는 중…</p> : null}
           {queue.isSuccess && !queue.isFetching && items.length === 0 ? (
             <p className={EMPTY_NOTE}>
               {returnItems.length > 0
@@ -351,7 +327,10 @@ export function PutawayQueueScreen({
                     }}
                   >
                     <span className="flex items-center gap-3">
-                      <SkuThumbnail fileIds={item.imageFileIds} className={THUMB} />
+                      <SkuThumbnail
+                        fileIds={item.imageFileIds}
+                        className={THUMB}
+                      />
                       <span className="min-w-0 flex-1">
                         <strong
                           id={`putaway-${item.lineId}`}
@@ -502,30 +481,11 @@ export function PutawayQueueScreen({
           </Link>
         </section>
 
-        <section aria-label="적치 완료" className={COLUMN}>
-          <h3 className={COLUMN_HEAD}>
-            적치 완료{' '}
-            <span className={COUNT_BADGE}>{completed.length}</span>
-          </h3>
-          <ul aria-label="적치 완료 상품">
-            {completed.map((entry) => (
-              <li key={entry.id} className={cn(CARD, 'p-[18px]')}>
-                <small className="block text-xs text-[#71717a]">
-                  {entry.kind === 'return' ? '반품 양품 적치' : '입고 적치'}
-                </small>
-                <strong className="mt-2.5 mb-[5px] block text-sm font-semibold text-[#27272a]">
-                  {entry.skuName} · {entry.qty}개
-                </strong>
-                <span className="mt-[15px] flex items-center justify-between text-xs text-[#71717a]">
-                  <span>
-                    도착 위치 {entry.locationCode} · {entry.time}
-                  </span>
-                  <Check className="h-4 w-4 text-[#2563eb]" aria-hidden />
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
+        {warehouseId ? (
+          <div className={COLUMN}>
+            <TodayPutaways warehouseId={warehouseId} />
+          </div>
+        ) : null}
       </div>
 
       {returnItems.length > 0 && returnGoods.data ? (
@@ -627,7 +587,6 @@ export function PutawayQueueScreen({
           onDone={(dest, quantity, usualShelfSet) => {
             clearScanFeedback();
             setReturnTarget(null);
-            addCompleted('return', returnTarget.skuName, quantity, dest.code);
             setNotice(
               `${returnTarget.skuName} ${quantity}개를 ${dest.code}에 넣었어요.` +
                 (usualShelfSet ? ` ${usualShelfNotice(dest.code)}` : '')
@@ -644,7 +603,8 @@ export function PutawayQueueScreen({
           onFinished={(outcome) => {
             clearScanFeedback();
             setCancelTarget(null);
-            if (outcome.ok) toast.show({ kind: 'cancelled', detail: outcome.detail });
+            if (outcome.ok)
+              toast.show({ kind: 'cancelled', detail: outcome.detail });
             else setNotice(outcome.notice);
             // 실패해도 다른 기기가 먼저 처리했을 수 있다
             void queue.refetch();
@@ -652,24 +612,28 @@ export function PutawayQueueScreen({
         />
       ) : null}
 
-      {target ? (
-        <PutawaySheet
-          target={target}
-          warehouseId={warehouseId}
-          lastDest={lastDest}
-          onCancel={() => {
-            clearScanFeedback();
-            setTarget(null);
-          }}
-          onDone={(dest, quantity, usualShelfSet) => {
-            clearScanFeedback();
-            setLastDest(dest);
-            setTarget(null);
-            addCompleted('inbound', target.skuName, quantity, dest.code);
-            if (usualShelfSet) setNotice(usualShelfNotice(dest.code));
-            // 잔량이 남으면 무효화된 큐가 줄어든 수량으로 다시 내려준다.
-          }}
-        />
+      {target && warehouseId ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="적치"
+          className="fixed inset-0 z-40 overflow-y-auto bg-[#f4f5f7]"
+        >
+          <StationPutawayFlow
+            target={target}
+            warehouseId={warehouseId}
+            layout="handheld"
+            onClose={() => {
+              clearScanFeedback();
+              setTarget(null);
+            }}
+            onFinished={(message) => {
+              clearScanFeedback();
+              setTarget(null);
+              toast.show({ kind: 'ok', detail: message });
+            }}
+          />
+        </div>
       ) : null}
     </div>
   );

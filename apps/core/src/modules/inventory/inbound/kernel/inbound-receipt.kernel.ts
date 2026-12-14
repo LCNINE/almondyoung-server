@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
+import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { DbTx, wmsTables } from '../../schema/inventory.schema';
 import type { InboundReceipt, InboundReceiptLine } from '../../schema/inventory.schema';
 import { InventoryCommandService } from '../../core/services/inventory-command.service';
@@ -61,6 +62,14 @@ export interface PutawayInput {
   toLocationId: string;
   quantity: number;
   eventKey: string;
+  shelfInput?: PutawayShelfInput;
+}
+
+export type PutawayShelfInput = 'scan' | 'typed' | 'picked';
+
+export interface CancelPutawayInput {
+  workLogId: string;
+  actorId?: string;
 }
 
 export interface ReturnLineInput {
@@ -216,7 +225,7 @@ export class InboundReceiptKernel {
       throw new BadRequestException('must cancel the full received quantity of the line');
     }
     if ((line.putawayFromOriginQty ?? 0) > 0) {
-      throw new BadRequestException('cannot cancel: putaway exists; move all back to origin first');
+      throw new BadRequestException('적치한 물건이 있어 취소할 수 없어요. 적치를 먼저 취소해 주세요');
     }
     if ((line.returnedQty ?? 0) > 0) {
       throw new BadRequestException('cannot cancel: returns exist; cancel returns first');
@@ -401,8 +410,62 @@ export class InboundReceiptKernel {
       toLocationId: input.toLocationId,
       quantity: input.quantity,
       eventId: moveResult.eventId ?? null,
+      shelfInput: input.shelfInput ?? null,
     });
     return { skuId: line.skuId, warehouseId: receipt.warehouseId };
+  }
+
+  /** 오늘(KST) 한 적치를 통째로 되돌린다 — 선반의 물건을 입고존으로 다시 옮기고 적치 대기로 돌린다. */
+  async cancelPutaway(input: CancelPutawayInput, tx: DbTx): Promise<{ skuId: string; warehouseId: string }> {
+    const logs = wmsTables.inboundWorkLogs;
+    const [found] = await tx
+      .select({ lineId: logs.lineId })
+      .from(logs)
+      .where(and(eq(logs.id, input.workLogId), eq(logs.type, 'PUTAWAY')))
+      .limit(1);
+    if (!found?.lineId) throw new NotFoundError(`적치 기록을 찾을 수 없어요: ${input.workLogId}`);
+
+    const line = await this.lockLine(found.lineId, tx);
+    const [log] = await tx
+      .select({
+        id: logs.id,
+        eventId: logs.eventId,
+        quantity: logs.quantity,
+        warehouseId: logs.warehouseId,
+        toLocationId: logs.toLocationId,
+        canceledAt: logs.canceledAt,
+        today: sql<boolean>`(${logs.timestamp} AT TIME ZONE 'Asia/Seoul')::date = (now() AT TIME ZONE 'Asia/Seoul')::date`,
+      })
+      .from(logs)
+      .where(eq(logs.id, input.workLogId))
+      .limit(1)
+      .for('update');
+    if (!log?.eventId || !log.warehouseId || !log.toLocationId || !log.quantity) {
+      throw new NotFoundError(`적치 기록을 찾을 수 없어요: ${input.workLogId}`);
+    }
+    if (log.canceledAt) throw new ConflictError('이미 취소한 적치예요');
+    if (!log.today) throw new BadRequestError('오늘 적치한 것만 취소할 수 있어요');
+
+    await this.lockEvent(log.eventId, tx);
+    const onShelf = await this.onHandAt(
+      { skuId: line.skuId, warehouseId: log.warehouseId, locationId: log.toLocationId },
+      tx,
+    );
+    if (onShelf < log.quantity) {
+      throw new ConflictError('선반에 남은 수량이 모자라요. 이미 출고했거나 옮긴 물건이에요');
+    }
+
+    await tx
+      .update(wmsTables.inboundReceiptLines)
+      .set({ putawayFromOriginQty: line.putawayFromOriginQty - log.quantity })
+      .where(eq(wmsTables.inboundReceiptLines.id, line.id));
+    const reversal = await this.eventStore.reverseEvent(log.eventId, 'PUTAWAY_CANCEL', tx);
+    await tx
+      .update(logs)
+      .set({ canceledAt: new Date(), canceledBy: input.actorId ?? null, cancelEventId: reversal.id })
+      .where(eq(logs.id, log.id));
+
+    return { skuId: line.skuId, warehouseId: log.warehouseId };
   }
 
   /** 회송 — 원위치 잔량에서 차감(ADJUST_DOWN). 발주 정산은 바꾸지 않는다(스펙 §3.3). */

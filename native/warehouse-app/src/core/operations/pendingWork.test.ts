@@ -74,12 +74,16 @@ describe('describePendingWork', () => {
     const screenOf = (path: string, body: Record<string, unknown> = {}) =>
       describePendingWork([op(path, body)])?.screen;
     expect(screenOf('/inbound/putaway', { quantity: 1 })).toBe('/putaway');
+    expect(screenOf('/inbound/putaway/cancel')).toBe('/putaway');
     expect(screenOf('/movement/move')).toBe('/movement');
     expect(screenOf('/inbound/cancel')).toBe('/inbound/history');
     expect(
       screenOf('/inventory/inbound-shipments/s-1/boxes/b-1/receive/cancel')
     ).toBe('/inbound/boxes');
     expect(screenOf('/purchase-orders/po-1/receipts')).toBe(
+      '/inbound/purchase-orders/po-1'
+    );
+    expect(screenOf('/purchase-orders/po-1/inspections')).toBe(
       '/inbound/purchase-orders/po-1'
     );
     expect(screenOf('/purchase-orders/receipt-lines/line-1/cancel')).toBe(

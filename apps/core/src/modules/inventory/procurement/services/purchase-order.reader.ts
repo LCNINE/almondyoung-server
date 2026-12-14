@@ -1,10 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { InjectTypedDb } from '@app/db/decorators';
 import { DbService } from '@app/db';
-import { eq, and, sql, desc, SQL } from 'drizzle-orm';
+import { eq, and, sql, desc, inArray, SQL } from 'drizzle-orm';
 import { NotFoundError } from '@app/shared';
 import { wmsTables, wmsSchema, DbTx } from '../../schema/inventory.schema';
 import { PurchaseOrderResponse, PurchaseOrderStatus, PurchaseOrderType } from '../dto/purchase-order.dto';
+import {
+  PurchaseOrderDiscrepancySummaryDto,
+  PurchaseOrderInspectionDto,
+} from '../dto/purchase-order/purchase-order-response.dto';
 import { SupplierResponseDto } from '../../suppliers/dto/supplier-response.dto';
 import { lineReceivingProgress, outstandingQty, purchaseOrderExpectedArrival } from './purchase-order-status.rules';
 
@@ -106,6 +110,7 @@ export class PurchaseOrderReader {
           },
         })),
         supplier: supplierRow ? SupplierResponseDto.fromDbRow(supplierRow) : undefined,
+        discrepancySummary: (await this.discrepancySummaries([po.id], trx)).get(po.id) ?? null,
       };
     }, tx);
   }
@@ -119,8 +124,18 @@ export class PurchaseOrderReader {
     limit = 50,
     offset = 0,
     tx?: DbTx,
-  ): Promise<PurchaseOrderResponse[]> {
+    hasDiscrepancy?: boolean,
+  ): Promise<{ data: PurchaseOrderResponse[]; total: number }> {
     const conditions: SQL[] = [];
+
+    if (hasDiscrepancy) {
+      conditions.push(sql`EXISTS (
+        SELECT 1 FROM ${wmsTables.purchaseOrderInspections}
+        INNER JOIN ${wmsTables.purchaseOrderInspectionDiscrepancies}
+          ON ${wmsTables.purchaseOrderInspectionDiscrepancies.inspectionId} = ${wmsTables.purchaseOrderInspections.id}
+        WHERE ${wmsTables.purchaseOrderInspections.poId} = ${wmsTables.purchaseOrders.id}
+      )`);
+    }
 
     if (status) {
       conditions.push(eq(wmsTables.purchaseOrders.status, status));
@@ -130,15 +145,32 @@ export class PurchaseOrderReader {
       conditions.push(eq(wmsTables.purchaseOrders.type, type));
     }
 
+    const where = conditions.length > 0 ? and(...conditions) : undefined;
+    const [{ total }] = await this.dbService.run(
+      (trx) =>
+        trx
+          .select({ total: sql<number>`COUNT(*)::int` })
+          .from(wmsTables.purchaseOrders)
+          .where(where),
+      tx,
+    );
     const purchaseOrders = await this.dbService.run(
       async (trx) =>
         trx
           .select()
           .from(wmsTables.purchaseOrders)
-          .where(conditions.length > 0 ? and(...conditions) : undefined)
+          .where(where)
           .orderBy(desc(wmsTables.purchaseOrders.createdAt))
           .limit(limit)
           .offset(offset),
+      tx,
+    );
+    const summaries = await this.dbService.run(
+      (trx) =>
+        this.discrepancySummaries(
+          purchaseOrders.map((po) => po.id),
+          trx,
+        ),
       tx,
     );
     const results = [] as PurchaseOrderResponse[];
@@ -212,8 +244,150 @@ export class PurchaseOrderReader {
           },
         })),
         supplier: supplier ? SupplierResponseDto.fromDbRow(supplier) : undefined,
+        discrepancySummary: summaries.get(po.id) ?? null,
       });
     }
-    return results;
+
+    return { data: results, total };
+  }
+
+  async findInspections(poId: string, tx?: DbTx): Promise<PurchaseOrderInspectionDto[]> {
+    return this.dbService.run(async (trx) => {
+      const inspections = await trx
+        .select()
+        .from(wmsTables.purchaseOrderInspections)
+        .where(eq(wmsTables.purchaseOrderInspections.poId, poId))
+        .orderBy(desc(wmsTables.purchaseOrderInspections.inspectedAt));
+      if (inspections.length === 0) return [];
+
+      const discrepancies = await this.discrepanciesOf(
+        inspections.map((inspection) => inspection.id),
+        trx,
+      );
+
+      return inspections.map((inspection) => ({
+        id: inspection.id,
+        inspectedAt: inspection.inspectedAt,
+        inspectedBy: inspection.inspectedBy,
+        supplierNotifiedAt: inspection.supplierNotifiedAt,
+        supplierNotifiedBy: inspection.supplierNotifiedBy,
+        discrepancies: discrepancies
+          .filter((row) => row.inspectionId === inspection.id)
+          .map(({ inspectionId: _inspectionId, ...row }) => row),
+      }));
+    }, tx);
+  }
+
+  async findInspection(inspectionId: string, tx?: DbTx): Promise<PurchaseOrderInspectionDto> {
+    return this.dbService.run(async (trx) => {
+      const [inspection] = await trx
+        .select()
+        .from(wmsTables.purchaseOrderInspections)
+        .where(eq(wmsTables.purchaseOrderInspections.id, inspectionId))
+        .limit(1);
+      if (!inspection) throw new NotFoundError(`검수를 찾을 수 없습니다: ${inspectionId}`);
+
+      const discrepancies = await this.discrepanciesOf([inspection.id], trx);
+
+      return {
+        id: inspection.id,
+        inspectedAt: inspection.inspectedAt,
+        inspectedBy: inspection.inspectedBy,
+        supplierNotifiedAt: inspection.supplierNotifiedAt,
+        supplierNotifiedBy: inspection.supplierNotifiedBy,
+        discrepancies: discrepancies.map(({ inspectionId: _inspectionId, ...row }) => row),
+      };
+    }, tx);
+  }
+
+  private discrepanciesOf(inspectionIds: string[], trx: DbTx) {
+    const d = wmsTables.purchaseOrderInspectionDiscrepancies;
+
+    return trx
+      .select({
+        inspectionId: d.inspectionId,
+        skuId: d.skuId,
+        skuName: sql<string>`COALESCE(${wmsTables.skus.name}, '삭제된 상품')`,
+        kind: d.kind,
+        reason: d.reason,
+        quantity: d.quantity,
+      })
+      .from(d)
+      .leftJoin(wmsTables.skus, eq(wmsTables.skus.id, d.skuId))
+      .where(inArray(d.inspectionId, inspectionIds))
+      .orderBy(d.kind, wmsTables.skus.name);
+  }
+
+  private async discrepancySummaries(
+    poIds: string[],
+    trx: DbTx,
+  ): Promise<Map<string, PurchaseOrderDiscrepancySummaryDto>> {
+    if (poIds.length === 0) return new Map();
+
+    const i = wmsTables.purchaseOrderInspections;
+    const d = wmsTables.purchaseOrderInspectionDiscrepancies;
+    const rl = wmsTables.inboundReceiptLines;
+    const rows = await trx
+      .select({
+        poId: i.poId,
+        inspectionCount: sql<number>`COUNT(DISTINCT ${i.id})::int`,
+        unnotifiedCount: sql<number>`COUNT(DISTINCT ${i.id}) FILTER (WHERE ${i.supplierNotifiedAt} IS NULL)::int`,
+        lastInspectedAt: sql<Date>`MAX(${i.inspectedAt})`,
+      })
+      .from(i)
+      .innerJoin(d, eq(d.inspectionId, i.id))
+      .where(inArray(i.poId, poIds))
+      .groupBy(i.poId);
+    const received = await trx
+      .select({ poId: i.poId, inspectionId: i.id, inspectedAt: i.inspectedAt, skuId: rl.skuId })
+      .from(i)
+      .innerJoin(rl, eq(rl.receiptId, i.receiptId))
+      .where(inArray(i.poId, poIds));
+    const discrepancies = await trx
+      .select({
+        poId: i.poId,
+        inspectionId: i.id,
+        inspectedAt: i.inspectedAt,
+        skuId: d.skuId,
+        kind: d.kind,
+        reason: d.reason,
+        quantity: d.quantity,
+      })
+      .from(i)
+      .innerJoin(d, eq(d.inspectionId, i.id))
+      .where(inArray(i.poId, poIds));
+
+    const latest = new Map<string, { inspectionId: string; at: number }>();
+    for (const touch of [...received, ...discrepancies]) {
+      const key = `${touch.poId}:${touch.skuId}`;
+      const at = touch.inspectedAt.getTime();
+      const seen = latest.get(key);
+      if (!seen || at > seen.at || (at === seen.at && touch.inspectionId > seen.inspectionId))
+        latest.set(key, { inspectionId: touch.inspectionId, at });
+    }
+
+    const current = discrepancies.filter(
+      (row) => latest.get(`${row.poId}:${row.skuId}`)?.inspectionId === row.inspectionId,
+    );
+
+    return new Map(
+      rows.map(({ poId, lastInspectedAt, ...summary }) => {
+        const mine = current.filter((row) => row.poId === poId);
+        const sum = (kind: 'short' | 'over') =>
+          mine.filter((row) => row.kind === kind).reduce((total, row) => total + row.quantity, 0);
+
+        return [
+          poId,
+          {
+            ...summary,
+            discrepancyCount: mine.length,
+            shortQty: sum('short'),
+            overQty: sum('over'),
+            lastInspectedAt: new Date(lastInspectedAt),
+            current: mine.map(({ skuId, kind, reason, quantity }) => ({ skuId, kind, reason, quantity })),
+          },
+        ];
+      }),
+    );
   }
 }

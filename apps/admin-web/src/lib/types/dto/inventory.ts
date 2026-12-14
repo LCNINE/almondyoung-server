@@ -1415,6 +1415,53 @@ export interface PurchaseOrderDto {
     id: string;
     name: string;
   };
+  /** 검수 차이 요약. 차이가 없거나 옛 서버면 null·없음. */
+  discrepancySummary?: PurchaseOrderDiscrepancySummaryDto | null;
+}
+
+export interface PurchaseOrderDiscrepancySummaryDto {
+  inspectionCount: number;
+  discrepancyCount: number;
+  shortQty: number;
+  overQty: number;
+  /** 발주처에 전달 표시가 안 된, 차이 있는 검수 수 */
+  unnotifiedCount: number;
+  lastInspectedAt: string;
+  /** 품목마다 그 품목을 마지막으로 센 검수의 차이. 부족·초과 수량과 건수도 이것으로 셌다 */
+  current: PurchaseOrderCurrentDiscrepancyDto[];
+}
+
+export interface PurchaseOrderCurrentDiscrepancyDto {
+  skuId: string;
+  kind: DiscrepancyKind;
+  reason: InspectionReason;
+  quantity: number;
+}
+
+export type DiscrepancyKind = 'short' | 'over';
+
+export type InspectionReason =
+  | 'not_arrived'
+  | 'later'
+  | 'damaged'
+  | 'extra'
+  | 'wrong_item';
+
+export interface PurchaseOrderInspectionDiscrepancyDto {
+  skuId: string;
+  skuName: string;
+  kind: DiscrepancyKind;
+  reason: InspectionReason;
+  quantity: number;
+}
+
+export interface PurchaseOrderInspectionDto {
+  id: string;
+  inspectedAt: string;
+  inspectedBy: string | null;
+  supplierNotifiedAt: string | null;
+  supplierNotifiedBy: string | null;
+  discrepancies: PurchaseOrderInspectionDiscrepancyDto[];
 }
 
 export interface PurchaseOrderListResponseDto {
@@ -1425,6 +1472,8 @@ export interface PurchaseOrderListResponseDto {
 export interface PurchaseOrderListFilters {
   status?: PurchaseOrderStatus;
   type?: PurchaseOrderType;
+  /** 'true' 면 검수 차이가 있는 발주만 */
+  hasDiscrepancy?: 'true';
   limit?: number;
   offset?: number;
 }

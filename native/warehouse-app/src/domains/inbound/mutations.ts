@@ -9,8 +9,9 @@ import type {
   CancelPurchaseOrderReceiptInput,
   CancelPurchaseOrderReceiptResult,
   PutawayInput,
-  ReceivePurchaseOrderInput,
-  ReceivePurchaseOrderResult,
+  CancelPutawayInput,
+  InspectPurchaseOrderInput,
+  InspectPurchaseOrderResult,
   SimpleInboundInput,
   SimpleInboundResult,
 } from './types';
@@ -28,19 +29,13 @@ function invalidateAfterLedgerWrite(qc: QueryClient) {
   // 적치를 건너뛴 라인은 큐에 나타나야 하고, 큐에서 적치한 라인은 사라져야 한다.
   // 한쪽만 갱신하면 두 화면이 서로 다른 사실을 말한다.
   void qc.invalidateQueries({ queryKey: ['putaway-pending'] });
+  void qc.invalidateQueries({ queryKey: ['putaway-today'] });
   void qc.invalidateQueries({ queryKey: [WAITING_ORDERS_KEY] });
   void qc.invalidateQueries({ queryKey: [READY_SHIPMENTS_KEY] });
 }
 
-/**
- * POST /purchase-orders/:poId/receipts — 발주 라인 기반 실입고.
- * 서버도 발주 잔여 초과를 거절하며, 화면은 작업자가 제출하기 전에 상한을 알린다.
- *
- * onSettled 인 이유: 서버가 커밋한 뒤 응답만 유실되면 onSuccess 는 영영 안
- * 불린다. 그 상태로 예정 목록에 돌아오면 이미 입고된 수량이 잔여로 남아 보이고
- * 작업자가 한 번 더 찍는다.
- */
-export function useReceivePurchaseOrder() {
+/** POST /purchase-orders/:poId/inspections — 센 수량과 차이 사유를 한 번에 확정한다. */
+export function useInspectPurchaseOrder() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
@@ -48,10 +43,10 @@ export function useReceivePurchaseOrder() {
       poId,
       summary,
       ...input
-    }: WithSummary<ReceivePurchaseOrderInput>) =>
-      api.request<ReceivePurchaseOrderResult>({
+    }: WithSummary<InspectPurchaseOrderInput>) =>
+      api.request<InspectPurchaseOrderResult>({
         method: 'POST',
-        path: `/purchase-orders/${poId}/receipts`,
+        path: `/purchase-orders/${poId}/inspections`,
         body: input,
         idempotencyKey: input.idempotencyKey,
         summary,
@@ -107,6 +102,23 @@ export function usePutaway() {
       api.request<{ success: boolean; usualShelfSet?: boolean }>({
         method: 'POST',
         path: '/inbound/putaway',
+        body: input,
+        idempotencyKey: input.idempotencyKey,
+        summary,
+      }),
+    onSettled: () => invalidateAfterLedgerWrite(qc),
+  });
+}
+
+/** POST /inbound/putaway/cancel — 오늘 한 적치를 통째로 되돌려 적치 대기로 돌린다. */
+export function useCancelPutaway() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ summary, ...input }: WithSummary<CancelPutawayInput>) =>
+      api.request<{ success: boolean }>({
+        method: 'POST',
+        path: '/inbound/putaway/cancel',
         body: input,
         idempotencyKey: input.idempotencyKey,
         summary,

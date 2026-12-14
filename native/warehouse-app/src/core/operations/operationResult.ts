@@ -21,7 +21,8 @@ export function validateOperationResult(
           typeof line.skuId === 'string' &&
           integer(line.quantity)
       );
-  else if (path === '/inbound/cancel') valid = object && row.success === true;
+  else if (path === '/inbound/cancel' || path === '/inbound/putaway/cancel')
+    valid = object && row.success === true;
   else if (/^\/purchase-orders\/receipt-lines\/[^/]+\/cancel$/.test(path))
     valid =
       object &&
@@ -29,6 +30,17 @@ export function validateOperationResult(
       typeof row.poId === 'string' &&
       typeof row.skuId === 'string' &&
       integer(row.quantity);
+  else if (/^\/purchase-orders\/[^/]+\/inspections$/.test(path))
+    valid =
+      object &&
+      typeof row.inspectionId === 'string' &&
+      Array.isArray(row.lines) &&
+      row.lines.every(
+        (line) =>
+          typeof line.skuId === 'string' &&
+          integer(line.receivedQty) &&
+          integer(line.extraQty)
+      );
   else if (/^\/purchase-orders\/[^/]+\/receipts$/.test(path))
     valid =
       object &&

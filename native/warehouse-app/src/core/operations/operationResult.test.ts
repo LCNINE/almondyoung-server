@@ -39,6 +39,12 @@ it('취소 성공은 출처별 결과 필드를 확인한다', () => {
     validateOperationResult('/inbound/cancel', { success: true })
   ).not.toThrow();
   expect(() =>
+    validateOperationResult('/inbound/putaway/cancel', {})
+  ).toThrow();
+  expect(() =>
+    validateOperationResult('/inbound/putaway/cancel', { success: true })
+  ).not.toThrow();
+  expect(() =>
     validateOperationResult('/purchase-orders/receipt-lines/one/cancel', {})
   ).toThrow();
   expect(() =>
@@ -118,3 +124,20 @@ it.each(['starts', 'scans', 'forces'])(
     ).toThrow();
   }
 );
+
+it('발주 검수 결과는 검수 id 와 품목별 받은 수량이 있어야 한다', () => {
+  const path = '/purchase-orders/po-1/inspections';
+
+  expect(() =>
+    validateOperationResult(path, { poId: 'po-1', lines: [] })
+  ).toThrow();
+  expect(() =>
+    validateOperationResult(path, {
+      inspectionId: 'i-1',
+      poId: 'po-1',
+      receiptId: null,
+      extraReceiptId: null,
+      lines: [{ skuId: 's', receivedQty: 0, extraQty: 0, discrepancy: null }],
+    })
+  ).not.toThrow();
+});

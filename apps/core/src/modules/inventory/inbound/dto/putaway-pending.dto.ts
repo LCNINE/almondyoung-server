@@ -1,5 +1,5 @@
 import { ReceiptActionBlockReason, RECEIPT_ACTION_BLOCK_REASONS } from './inbound-receipt-state.dto';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class PutawayPendingItemDto {
   @ApiProperty({ enum: ['direct', 'purchase_order', 'inbound_shipment'] })
@@ -67,4 +67,23 @@ export class PutawayPendingListDto {
 
   @ApiProperty({ description: '적치 대기 라인', type: [PutawayPendingItemDto] })
   items: PutawayPendingItemDto[];
+}
+
+export class TodayPutawayItemDto {
+  @ApiProperty() workLogId: string;
+  @ApiProperty() at: Date;
+  @ApiProperty() lineId: string;
+  @ApiProperty() skuId: string;
+  @ApiProperty() skuName: string;
+  @ApiProperty() skuCode: string;
+  @ApiProperty() quantity: number;
+  @ApiProperty() toLocationId: string;
+  @ApiProperty() toLocationCode: string;
+  @ApiPropertyOptional({ enum: ['scan', 'typed', 'picked'], nullable: true }) shelfInput: 'scan' | 'typed' | 'picked' | null;
+  @ApiProperty() canceled: boolean;
+  @ApiProperty({ description: '지금 취소할 수 있는지 — 취소 안 했고 선반에 그만큼 남아 있을 때' }) canCancel: boolean;
+}
+
+export class TodayPutawayListDto {
+  @ApiProperty({ type: [TodayPutawayItemDto] }) items: TodayPutawayItemDto[];
 }
