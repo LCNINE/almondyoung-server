@@ -14,7 +14,8 @@ import { useKeyedWrite } from './useKeyedWrite';
 
 export const CANCEL_ARMED = '한 번 더 누르면 취소';
 export const CANCEL_UNCERTAIN = '결과를 확인하지 못했어요 — F11 다시 보내기';
-const STILL_RECEIVED = '상자가 아직 확정돼 있어요 — 확정 내용을 다시 확인해 주세요';
+const STILL_RECEIVED =
+  '상자가 아직 확정돼 있어요 — 확정 내용을 다시 확인해 주세요';
 const CANCEL_CONFLICT =
   '확정을 취소할 수 없는 상자예요. 이 상자의 상품을 잡은 주문이 이미 출고 준비 중일 수 있어요 — 관리자에게 확인해 주세요';
 
@@ -24,7 +25,10 @@ const CANCEL_CONFLICT =
  * 두 번째 취소가 첫 취소의 키로 나가고, 서버 멱등이 옛 응답을 돌려줘 취소가 안 됐는데 성공으로 보인다.
  * 상자를 열면 집계는 (만든 때, id) 순이라 한 확정의 집계는 id 순 — `counts[0].id` 가 이 값과 같다.
  */
-export function cancelDraftKey(boxId: string, countIds: readonly string[]): string | null {
+export function cancelDraftKey(
+  boxId: string,
+  countIds: readonly string[]
+): string | null {
   if (countIds.length === 0) return null;
   const first = [...countIds].sort()[0];
   return `inbound-box-cancel:${boxId}:${first}`;
@@ -51,7 +55,10 @@ export function useBoxCancel({
   const permissions = useWorkPermissions();
   const canOperate = permissions.data?.inboundShipmentOperate === true;
   const draftKey = cancelDraftKey(box.boxId, countIds);
-  const workDraft = useWorkDraft<BoxDraft | null>(`inbound-box:${box.boxId}`, null);
+  const workDraft = useWorkDraft<BoxDraft | null>(
+    `inbound-box:${box.boxId}`,
+    null
+  );
   const [armed, setArmed] = useState(false);
   const [alert, setAlert] = useState<string | null>(null);
 
@@ -81,7 +88,9 @@ export function useBoxCancel({
     onRejected: async (error) => {
       // 409 — 다른 곳에서 먼저 취소했으면 상자가 열려 있다
       if (error instanceof ApiError && error.status === 409) {
-        const latest = await openBox(api, box.shipmentId, box.boxId).catch(() => null);
+        const latest = await openBox(api, box.shipmentId, box.boxId).catch(
+          () => null
+        );
         if (latest?.status === 'open') {
           await reopened(latest);
           return;
@@ -113,7 +122,9 @@ export function useBoxCancel({
 
   const action: StationAction = {
     ...INBOUND_BOX_ACTIONS.cancelReceipt,
-    label: write.uncertain ? '다시 보내기' : INBOUND_BOX_ACTIONS.cancelReceipt.label,
+    label: write.uncertain
+      ? '다시 보내기'
+      : INBOUND_BOX_ACTIONS.cancelReceipt.label,
     enabled: available && write.ready && !write.sending,
     run: press,
   };
@@ -128,7 +139,10 @@ export function useBoxCancel({
         : armed
           ? { tone: 'notice', text: CANCEL_ARMED }
           : write.unsaved
-            ? { tone: 'alert', text: '기기에 저장하지 못했어요 — F11 을 다시 눌러 주세요' }
+            ? {
+                tone: 'alert',
+                text: '기기에 저장하지 못했어요 — F11 을 다시 눌러 주세요',
+              }
             : write.blocked
               ? { tone: 'alert', text: write.blocked }
               : alert

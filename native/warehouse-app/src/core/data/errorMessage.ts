@@ -84,15 +84,18 @@ export const STOCK_ALLOCATION_BUSY_MESSAGE =
 const STOCK_ALLOCATION_BUSY_CODES = ['STOCK_ALLOCATION_BUSY', 'DEADLOCK_RETRY'];
 
 // 출고 저장 경로(스캔·강제출고)가 저장점 안에서 거절한 코드를 현장이 할 일로 묶는다.
-const RETRY_OUTBOUND_MESSAGE = '방금 상자 상태가 바뀌어 반영하지 못했어요. 한 번 더 해 주세요.';
+const RETRY_OUTBOUND_MESSAGE =
+  '방금 상자 상태가 바뀌어 반영하지 못했어요. 한 번 더 해 주세요.';
 const BATCH_RECORD_MISSING_MESSAGE =
   '이 상자의 배치 작업 기록을 찾지 못했어요. 송장을 다시 스캔하고, 같으면 관리자에게 확인해 주세요.';
 const INSPECTION_MISMATCH_MESSAGE =
   '검수 기록이 맞지 않아 반영하지 못했어요. 담은 상품은 그대로 두고 관리자에게 확인해 주세요.';
 const DISPATCH_MISMATCH_MESSAGE =
   '출고 수량과 재고 기록이 맞지 않아 출고하지 못했어요. 담은 상품은 그대로 두고 관리자에게 확인해 주세요.';
-const PICKING_METHOD_MESSAGE = '이 배치의 피킹 방식을 확인해야 해요. 관리자에게 문의해 주세요.';
-const SESSION_RECORD_MESSAGE = '배치 재고 기록을 확인해야 해요. 관리자에게 문의해 주세요.';
+const PICKING_METHOD_MESSAGE =
+  '이 배치의 피킹 방식을 확인해야 해요. 관리자에게 문의해 주세요.';
+const SESSION_RECORD_MESSAGE =
+  '배치 재고 기록을 확인해야 해요. 관리자에게 문의해 주세요.';
 const WAITING_OPERATION_MESSAGE =
   '이 상자에 처리 중인 변경(취소·묶음 등)이 있어요. 관리자에게 확인해 주세요.';
 
@@ -118,7 +121,8 @@ const SAVE_POINT_OUTBOUND_MESSAGES: Record<string, string> = {
     '바구니 배정이 남아 있어 출고하지 못했어요. 관리자에게 바구니 배정을 풀어 달라고 해 주세요.',
   SHIPMENT_INVOICE_NOT_READY:
     '이 상자의 송장이 출고할 상태가 아니에요. 관리자에게 송장 상태를 확인해 달라고 해 주세요.',
-  WORK_ITEM_HANDOFF_REQUIRED: '다른 작업자가 맡은 상자예요. 관리자에게 넘겨 달라고 해 주세요.',
+  WORK_ITEM_HANDOFF_REQUIRED:
+    '다른 작업자가 맡은 상자예요. 관리자에게 넘겨 달라고 해 주세요.',
   PICKING_BATCH_STRATEGY_MISMATCH: PICKING_METHOD_MESSAGE,
   PICKING_STRATEGY_PROVIDER_MISMATCH: PICKING_METHOD_MESSAGE,
   PICKING_STRATEGY_REGISTRY_UNAVAILABLE: PICKING_METHOD_MESSAGE,
@@ -169,20 +173,19 @@ const OUTBOUND_CONFLICT_MESSAGES: Record<string, string> = {
   SHIPMENT_WITHDRAWN: SHIPMENT_WITHDRAWN_MESSAGE,
   SHIPMENT_ALREADY_WITHDRAWING:
     '이미 빼는 중인 상자예요. 송장을 스캔해 뺄 상품을 되돌림 바구니에 넣어 주세요.',
-  SHIPMENT_NOT_WITHDRAWING: '빼는 중인 상자가 아니에요. 송장을 다시 스캔해 주세요.',
+  SHIPMENT_NOT_WITHDRAWING:
+    '빼는 중인 상자가 아니에요. 송장을 다시 스캔해 주세요.',
   REMOVAL_NOT_PENDING: '이 상품은 이 상자에서 뺄 게 없어요.',
-  WITHDRAWAL_WAYBILL_NOT_VOIDABLE: '이 상자의 송장을 지금 처리할 수 없어요. 이 상품은 아직 빠지지 않았어요. 관리자에게 송장 처리를 요청해 주세요.',
-  SHIPMENT_LINE_INSPECTION_STALE: '검수 기록이 맞지 않아요. 관리자에게 문의해 주세요.',
-  SHIPMENT_ACTIVE_WORK_ITEM:
-    '이미 다른 배치에 들어 있는 상자예요.',
-  OUTBOUND_BATCH_CART_CAPACITY_EXCEEDED:
-    '이 배치의 카트 바구니가 다 찼어요.',
+  WITHDRAWAL_WAYBILL_NOT_VOIDABLE:
+    '이 상자의 송장을 지금 처리할 수 없어요. 이 상품은 아직 빠지지 않았어요. 관리자에게 송장 처리를 요청해 주세요.',
+  SHIPMENT_LINE_INSPECTION_STALE:
+    '검수 기록이 맞지 않아요. 관리자에게 문의해 주세요.',
+  SHIPMENT_ACTIVE_WORK_ITEM: '이미 다른 배치에 들어 있는 상자예요.',
+  OUTBOUND_BATCH_CART_CAPACITY_EXCEEDED: '이 배치의 카트 바구니가 다 찼어요.',
   WORK_ITEM_TOTE_RELEASE_REQUIRED:
     '바구니 배정을 먼저 풀어야 뺄 수 있어요. 관리자에게 문의해 주세요.',
-  WORK_ITEM_DISPATCH_EXISTS:
-    '이미 출고 처리된 상자라 뺄 수 없어요.',
-  WORK_ITEM_ALLOCATED:
-    '결품 처리 중인 상자예요. 관리자에게 문의해 주세요.',
+  WORK_ITEM_DISPATCH_EXISTS: '이미 출고 처리된 상자라 뺄 수 없어요.',
+  WORK_ITEM_ALLOCATED: '결품 처리 중인 상자예요. 관리자에게 문의해 주세요.',
   OUTBOUND_BATCH_STARTED_RETRY:
     '방금 작업이 시작된 배치예요. 다시 넣어 주세요.',
   PICKING_SESSION_NOT_ACTIVE: SESSION_RECORD_MESSAGE,
@@ -211,30 +214,36 @@ const MOVEMENT_WORKFLOW_MESSAGES: Record<string, string> = {
 
 /** 되돌림 바구니 — «뺄 상품»(출고)과 «되돌림 적치»·설정(returns) 화면이 같은 문구를 쓴다. */
 const RETURN_CONFLICT_MESSAGES: Record<string, string> = {
-  RETURN_BIN_UNKNOWN: '되돌림 바구니를 사용할 수 없어요. 관리자에게 문의해 주세요.',
+  RETURN_BIN_UNKNOWN:
+    '되돌림 바구니를 사용할 수 없어요. 관리자에게 문의해 주세요.',
   RETURN_BIN_WAREHOUSE_MISMATCH: '다른 창고의 되돌림 바구니예요.',
   RETURN_BIN_ITEM_NOT_FOUND: '이 바구니에 없는 상품이에요.',
   RETURN_BIN_ITEM_SHORT: '바구니에 남은 수량보다 많아요.',
-  RETURN_LOCATION_REQUIRED: '원래 로케이션이 여러 곳이에요. 로케이션을 스캔해 주세요.',
-  RETURN_LOCATION_MISMATCH: '원래 로케이션이 아니에요. 화면에 보이는 로케이션에 넣어 주세요.',
+  RETURN_LOCATION_REQUIRED:
+    '원래 로케이션이 여러 곳이에요. 로케이션을 스캔해 주세요.',
+  RETURN_LOCATION_MISMATCH:
+    '원래 로케이션이 아니에요. 화면에 보이는 로케이션에 넣어 주세요.',
 };
 
 /** 되돌림 적치 전용 — 같은 코드의 출고 문구와 뜻이 달라 RETURN_CONFLICT_MESSAGES(출고와 공유)에 못 넣는다. */
 const RETURN_PUTAWAY_MESSAGES: Record<string, string> = {
   PICKING_SESSION_NOT_ACTIVE:
     '이 물건의 배치가 복구 중이에요. 복구가 끝날 때까지 바구니에 두고 관리자에게 문의해 주세요.',
-  SIMPLE_OUTBOUND_BARCODE_UNKNOWN: '등록되지 않은 바코드예요. 상품을 확인해 주세요.',
+  SIMPLE_OUTBOUND_BARCODE_UNKNOWN:
+    '등록되지 않은 바코드예요. 상품을 확인해 주세요.',
 };
 
 // 출고 저장 거절을 서버가 관리자 화면에 남겼으면, 관리자에게 무엇을 말할지 대신 그 사실을 알린다.
 // 작업자가 그 자리에서 할 일이 정해진 코드(한 번 더·두고 넘어가기 등)는 여기 없으니 원래 안내를 둔다.
-const RECORDED_NOTICE = '관리자 화면에 이 상자가 표시됐어요. 관리자를 불러 주세요.';
+const RECORDED_NOTICE =
+  '관리자 화면에 이 상자가 표시됐어요. 관리자를 불러 주세요.';
 const KEEP_GOODS = '담은 상품은 그대로 두세요.';
 const RECORDED_BATCH_RECORD = '이 상자의 배치 작업 기록을 찾지 못했어요.';
 const RECORDED_INSPECTION = `검수 기록이 맞지 않아 반영하지 못했어요. ${KEEP_GOODS}`;
 const RECORDED_DISPATCH = `출고 수량과 재고 기록이 맞지 않아 출고하지 못했어요. ${KEEP_GOODS}`;
 const RECORDED_PICKING_METHOD = '이 배치의 피킹 방식을 확인해야 해요.';
-const RECORDED_WAITING_OPERATION = '이 상자에 처리 중인 변경(취소·묶음 등)이 있어요.';
+const RECORDED_WAITING_OPERATION =
+  '이 상자에 처리 중인 변경(취소·묶음 등)이 있어요.';
 const RECORDED_HANDOFF = '다른 작업자가 맡은 상자예요.';
 const RECORDED_SESSION = '배치 재고 기록을 확인해야 해요.';
 
@@ -277,7 +286,8 @@ function recordedReason(error: ApiError): string | undefined {
   if (error.preparation) {
     if (error.preparation.recovery === 'review_batch')
       return '출고 대상이나 작업 상태가 바뀌었어요.';
-    if (error.preparation.reasonCode === 'SOURCE_INSUFFICIENT') return '출고할 재고가 부족해요.';
+    if (error.preparation.reasonCode === 'SOURCE_INSUFFICIENT')
+      return '출고할 재고가 부족해요.';
     if (error.preparation.reasonCode === 'REPLAN_LIMIT_REACHED')
       return '출고 준비를 여러 번 다시 했지만 맞추지 못했어요.';
     return '재고가 변경됐어요.';
@@ -293,20 +303,33 @@ function recordedReason(error: ApiError): string | undefined {
   return '반영되지 않았어요.';
 }
 
-export const NETWORK_FAILURE_MESSAGE = '서버에 연결하지 못했어요. 네트워크를 확인해 주세요.';
+export const NETWORK_FAILURE_MESSAGE =
+  '서버에 연결하지 못했어요. 네트워크를 확인해 주세요.';
 
 export function errorMessage(error: unknown, context?: ErrorContext): string {
   if (error instanceof NetworkError) return NETWORK_FAILURE_MESSAGE;
   if (error instanceof ApiError && error.code === 'OPERATION_ABANDONED')
     return OPERATION_ABANDONED_MESSAGE;
-  if (error instanceof ApiError && error.code && STOCK_ALLOCATION_BUSY_CODES.includes(error.code))
+  if (
+    error instanceof ApiError &&
+    error.code &&
+    STOCK_ALLOCATION_BUSY_CODES.includes(error.code)
+  )
     return STOCK_ALLOCATION_BUSY_MESSAGE;
   if (context === 'return-putaway') {
-    if (error instanceof ApiError && error.code && RETURN_PUTAWAY_MESSAGES[error.code])
+    if (
+      error instanceof ApiError &&
+      error.code &&
+      RETURN_PUTAWAY_MESSAGES[error.code]
+    )
       return RETURN_PUTAWAY_MESSAGES[error.code];
     return errorMessage(error, 'returns');
   }
-  if (error instanceof ApiError && context === 'outbound' && error.rejectionRecorded) {
+  if (
+    error instanceof ApiError &&
+    context === 'outbound' &&
+    error.rejectionRecorded
+  ) {
     const reason = recordedReason(error);
     if (reason) return `${reason} ${RECORDED_NOTICE}`;
   }
@@ -353,7 +376,12 @@ export function errorMessage(error: unknown, context?: ErrorContext): string {
     OUTBOUND_CONFLICT_MESSAGES[error.code]
   )
     return OUTBOUND_CONFLICT_MESSAGES[error.code];
-  if (error instanceof ApiError && context === 'outbound' && error.notApplied && error.code)
+  if (
+    error instanceof ApiError &&
+    context === 'outbound' &&
+    error.notApplied &&
+    error.code
+  )
     return (
       SAVE_POINT_OUTBOUND_MESSAGES[error.code] ??
       `반영되지 않았어요. 관리자에게 이 코드를 알려 주세요: ${error.code}`

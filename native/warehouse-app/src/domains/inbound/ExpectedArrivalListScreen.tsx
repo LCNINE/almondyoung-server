@@ -21,7 +21,8 @@ function localDateString(d: Date): string {
   return `${d.getFullYear()}-${mm}-${dd}`;
 }
 
-const PANEL = 'min-w-0 overflow-hidden rounded-xl border border-[#e4e4e7] bg-white';
+const PANEL =
+  'min-w-0 overflow-hidden rounded-xl border border-[#e4e4e7] bg-white';
 const PANEL_HEAD =
   'flex items-center justify-between gap-2.5 border-b border-[#e4e4e7] px-[22px] py-[19px]';
 const ROW = 'flex items-center gap-3 py-[18px]';
@@ -96,7 +97,9 @@ export function ExpectedArrivalListScreen() {
       <div className="space-y-[22px]">
         {header}
         <div className={`${PANEL} space-y-3 p-[22px]`}>
-          <p className="text-[13px] text-[#71717a]">창고를 먼저 선택해 주세요.</p>
+          <p className="text-[13px] text-[#71717a]">
+            창고를 먼저 선택해 주세요.
+          </p>
           <WarehousePicker />
         </div>
       </div>

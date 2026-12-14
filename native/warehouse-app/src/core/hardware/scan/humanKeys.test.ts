@@ -74,7 +74,14 @@ describe('createHumanKeyDetector', () => {
   });
 
   it('수정 키는 통째로 무시한다 — 미뤄 둔 글자도 묶음 상태도 건드리지 않는다', () => {
-    for (const mod of ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'AltGraph']) {
+    for (const mod of [
+      'Shift',
+      'Control',
+      'Alt',
+      'Meta',
+      'CapsLock',
+      'AltGraph',
+    ]) {
       const x = createHumanKeyDetector();
       x.feed('4', 0);
       expect(x.feed(mod, 10)).toEqual([]);

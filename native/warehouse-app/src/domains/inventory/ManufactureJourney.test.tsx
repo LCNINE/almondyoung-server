@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router';
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRouter,
+} from '@tanstack/react-router';
 import { routeTree } from '../../app/routeTree';
 import { SessionProvider } from '../../app/session-context';
 import { WarehouseProvider } from '../../app/warehouse-context';
@@ -27,19 +31,40 @@ const session = {
 
 const WAREHOUSE_ID = 'w-1';
 const BARCODE = '8809000000017';
-const SKU = { id: 'sku-1', code: 'AY-PERM-001', name: '아몬드 펌제 1제 500ml', currentStock: 68, safetyStock: 0 };
+const SKU = {
+  id: 'sku-1',
+  code: 'AY-PERM-001',
+  name: '아몬드 펌제 1제 500ml',
+  currentStock: 68,
+  safetyStock: 0,
+};
 const RECEIVING = { id: 'loc-recv', code: '입고기본존' };
 
 interface AdjustCall {
-  body: { skuId: string; warehouseId: string; locationId: string; delta: number; reason: string };
+  body: {
+    skuId: string;
+    warehouseId: string;
+    locationId: string;
+    delta: number;
+    reason: string;
+  };
   idempotencyKey?: string;
 }
 
 function createCore({ stockAdjust = true, onHand = 68 } = {}) {
-  const state = { onHand, adjusts: [] as AdjustCall[], seenKeys: new Set<string>() };
+  const state = {
+    onHand,
+    adjusts: [] as AdjustCall[],
+    seenKeys: new Set<string>(),
+  };
 
   const request = vi.fn(
-    async (opts: { path: string; method?: string; body?: unknown; idempotencyKey?: string }) => {
+    async (opts: {
+      path: string;
+      method?: string;
+      body?: unknown;
+      idempotencyKey?: string;
+    }) => {
       const { path } = opts;
 
       if (path === '/inventory/work-context') {
@@ -55,24 +80,53 @@ function createCore({ stockAdjust = true, onHand = 68 } = {}) {
       }
 
       if (path === `/inventory/skus/${SKU.id}`) {
-        return { id: SKU.id, code: SKU.code, name: SKU.name, safetyStock: 0, barcodes: [BARCODE] };
+        return {
+          id: SKU.id,
+          code: SKU.code,
+          name: SKU.name,
+          safetyStock: 0,
+          barcodes: [BARCODE],
+        };
       }
 
-      if (path === `/inventory/stocks/sku/${SKU.id}/warehouse/${WAREHOUSE_ID}`) {
+      if (
+        path === `/inventory/stocks/sku/${SKU.id}/warehouse/${WAREHOUSE_ID}`
+      ) {
         return {
-          summary: { currentQuantity: state.onHand, availableQuantity: 0, reservedQuantity: state.onHand },
+          summary: {
+            currentQuantity: state.onHand,
+            availableQuantity: 0,
+            reservedQuantity: state.onHand,
+          },
           details: [
-            { locationId: RECEIVING.id, locationCode: RECEIVING.code, stockState: 'ON_HAND', quantity: state.onHand },
+            {
+              locationId: RECEIVING.id,
+              locationCode: RECEIVING.code,
+              stockState: 'ON_HAND',
+              quantity: state.onHand,
+            },
           ],
         };
       }
 
       if (path.startsWith('/locations/warehouses/')) {
-        return { items: [{ id: RECEIVING.id, code: RECEIVING.code, displayName: RECEIVING.code }], total: 1 };
+        return {
+          items: [
+            {
+              id: RECEIVING.id,
+              code: RECEIVING.code,
+              displayName: RECEIVING.code,
+            },
+          ],
+          total: 1,
+        };
       }
 
       if (path === '/inventory/stocks/adjust' && opts.method === 'POST') {
-        const call: AdjustCall = { body: opts.body as AdjustCall['body'], idempotencyKey: opts.idempotencyKey };
+        const call: AdjustCall = {
+          body: opts.body as AdjustCall['body'],
+          idempotencyKey: opts.idempotencyKey,
+        };
 
         state.adjusts.push(call);
 
@@ -92,9 +146,14 @@ function createCore({ stockAdjust = true, onHand = 68 } = {}) {
 }
 
 function renderApp(client: ApiClient, path = '/inventory') {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
   const prefs = createMemoryPrefs({
-    'almondwms.warehouse': JSON.stringify({ id: WAREHOUSE_ID, name: '부천 창고' }),
+    'almondwms.warehouse': JSON.stringify({
+      id: WAREHOUSE_ID,
+      name: '부천 창고',
+    }),
   });
   const router = createRouter({
     routeTree,
@@ -130,7 +189,10 @@ function scan(code: string) {
 }
 
 function subTab(name: string) {
-  return within(screen.getByRole('navigation', { name: '하위 탭' })).getByRole('link', { name });
+  return within(screen.getByRole('navigation', { name: '하위 탭' })).getByRole(
+    'link',
+    { name }
+  );
 }
 
 async function openManufactureTab() {
@@ -150,16 +212,28 @@ describe('제조 완료 등록 여정 (스테이션)', () => {
 
     scan(BARCODE);
 
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/inventory/manufacture/${SKU.id}`));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        `/inventory/manufacture/${SKU.id}`
+      )
+    );
     expect(await screen.findByText(SKU.name)).toBeInTheDocument();
     expect(subTab('제조 완료')).toHaveAttribute('data-active', 'true');
-    expect(await screen.findByText('재고가 있는 위치가 한 곳이라 먼저 골라 뒀어요.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('재고가 있는 위치가 한 곳이라 먼저 골라 뒀어요.')
+    ).toBeInTheDocument();
     expect(screen.getByText(RECEIVING.code)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '파손' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '부호' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: '파손' })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: '부호' })
+    ).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: '4' }));
-    await userEvent.click(screen.getByRole('button', { name: '제조 완료 등록' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: '제조 완료 등록' })
+    );
 
     const dialog = await screen.findByRole('dialog');
 
@@ -168,7 +242,9 @@ describe('제조 완료 등록 여정 (스테이션)', () => {
 
     await userEvent.click(within(dialog).getByRole('button', { name: '등록' }));
 
-    expect(await screen.findByText('제조 완료를 등록했어요')).toBeInTheDocument();
+    expect(
+      await screen.findByText('제조 완료를 등록했어요')
+    ).toBeInTheDocument();
     expect(screen.getByText('68 → 72')).toBeInTheDocument();
     expect(core.state.adjusts).toHaveLength(1);
     expect(core.state.adjusts[0].body).toEqual({
@@ -182,10 +258,16 @@ describe('제조 완료 등록 여정 (스테이션)', () => {
     expect(core.state.adjusts[0].idempotencyKey).toEqual(expect.any(String));
     expect(core.state.onHand).toBe(72);
 
-    await userEvent.click(screen.getByRole('button', { name: '다음 상품 등록' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: '다음 상품 등록' })
+    );
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/inventory/manufacture'));
-    expect(await screen.findByText('만든 상품의 바코드를 스캔하세요.')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/inventory/manufacture')
+    );
+    expect(
+      await screen.findByText('만든 상품의 바코드를 스캔하세요.')
+    ).toBeInTheDocument();
   });
 
   it('두 번째 상품은 새 멱등키로 보내 앞 등록의 재전송으로 접히지 않는다', async () => {
@@ -198,10 +280,18 @@ describe('제조 완료 등록 여정 (스테이션)', () => {
       scan(BARCODE);
       await screen.findByText('재고가 있는 위치가 한 곳이라 먼저 골라 뒀어요.');
       await userEvent.click(screen.getByRole('button', { name: qty }));
-      await userEvent.click(screen.getByRole('button', { name: '제조 완료 등록' }));
-      await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '등록' }));
+      await userEvent.click(
+        screen.getByRole('button', { name: '제조 완료 등록' })
+      );
+      await userEvent.click(
+        within(await screen.findByRole('dialog')).getByRole('button', {
+          name: '등록',
+        })
+      );
       await screen.findByText('제조 완료를 등록했어요');
-      await userEvent.click(screen.getByRole('button', { name: '다음 상품 등록' }));
+      await userEvent.click(
+        screen.getByRole('button', { name: '다음 상품 등록' })
+      );
       await screen.findByText('만든 상품의 바코드를 스캔하세요.');
     }
 
@@ -218,7 +308,9 @@ describe('제조 완료 등록 여정 (스테이션)', () => {
 
     await openManufactureTab();
 
-    expect(await screen.findByText(STOCK_ADJUST_PERMISSION_MESSAGE)).toBeInTheDocument();
+    expect(
+      await screen.findByText(STOCK_ADJUST_PERMISSION_MESSAGE)
+    ).toBeInTheDocument();
 
     scan(BARCODE);
     await act(async () => {});
@@ -232,18 +324,26 @@ describe('제조 완료 등록 여정 (스테이션)', () => {
 
     renderApp(core.client);
 
-    const lookup = await screen.findByPlaceholderText('상품명 · 코드 · 바코드 검색');
+    const lookup =
+      await screen.findByPlaceholderText('상품명 · 코드 · 바코드 검색');
 
     await userEvent.type(lookup, '터번');
     await openManufactureTab();
-    await userEvent.type(screen.getByPlaceholderText('상품명·코드 검색'), '펌제');
+    await userEvent.type(
+      screen.getByPlaceholderText('상품명·코드 검색'),
+      '펌제'
+    );
     await userEvent.click(subTab('재고 조회'));
 
-    expect(await screen.findByPlaceholderText('상품명 · 코드 · 바코드 검색')).toHaveValue('터번');
+    expect(
+      await screen.findByPlaceholderText('상품명 · 코드 · 바코드 검색')
+    ).toHaveValue('터번');
 
     await userEvent.click(subTab('제조 완료'));
 
-    expect(await screen.findByPlaceholderText('상품명·코드 검색')).toHaveValue('펌제');
+    expect(await screen.findByPlaceholderText('상품명·코드 검색')).toHaveValue(
+      '펌제'
+    );
   });
 
   it('등록 확인 창에서 취소하면 재고를 올리지 않는다', async () => {
@@ -253,8 +353,14 @@ describe('제조 완료 등록 여정 (스테이션)', () => {
 
     await screen.findByText('재고가 있는 위치가 한 곳이라 먼저 골라 뒀어요.');
     await userEvent.click(screen.getByRole('button', { name: '4' }));
-    await userEvent.click(screen.getByRole('button', { name: '제조 완료 등록' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '취소' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: '제조 완료 등록' })
+    );
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: '취소',
+      })
+    );
 
     expect(core.state.adjusts).toHaveLength(0);
     expect(core.state.onHand).toBe(68);

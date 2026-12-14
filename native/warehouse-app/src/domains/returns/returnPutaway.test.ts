@@ -6,9 +6,30 @@ const bin = {
   barcode: 'RB-1',
   warehouseId: 'wh',
   items: [
-    { skuId: 's-1', skuCode: 'C1', skuName: '볼펜', sourceLocationId: 'l-1', locationCode: 'A-01', qty: 2 },
-    { skuId: 's-1', skuCode: 'C1', skuName: '볼펜', sourceLocationId: 'l-2', locationCode: 'B-02', qty: 1 },
-    { skuId: 's-2', skuCode: 'C2', skuName: '노트', sourceLocationId: 'l-1', locationCode: 'A-01', qty: 1 },
+    {
+      skuId: 's-1',
+      skuCode: 'C1',
+      skuName: '볼펜',
+      sourceLocationId: 'l-1',
+      locationCode: 'A-01',
+      qty: 2,
+    },
+    {
+      skuId: 's-1',
+      skuCode: 'C1',
+      skuName: '볼펜',
+      sourceLocationId: 'l-2',
+      locationCode: 'B-02',
+      qty: 1,
+    },
+    {
+      skuId: 's-2',
+      skuCode: 'C2',
+      skuName: '노트',
+      sourceLocationId: 'l-1',
+      locationCode: 'A-01',
+      qty: 1,
+    },
   ],
 };
 
@@ -33,7 +54,13 @@ describe('되돌림 적치 판정', () => {
   });
 
   it('적치 뒤 바구니가 비어도 같은 작업자의 바구니를 유지한다', () => {
-    expect(afterPutaway(bin, [])).toEqual({ kind: 'product', bin: { ...bin, items: [] } });
-    expect(afterPutaway(bin, [bin.items[2]])).toEqual({ kind: 'product', bin: { ...bin, items: [bin.items[2]] } });
+    expect(afterPutaway(bin, [])).toEqual({
+      kind: 'product',
+      bin: { ...bin, items: [] },
+    });
+    expect(afterPutaway(bin, [bin.items[2]])).toEqual({
+      kind: 'product',
+      bin: { ...bin, items: [bin.items[2]] },
+    });
   });
 });

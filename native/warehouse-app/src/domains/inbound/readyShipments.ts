@@ -52,7 +52,10 @@ export function useReadyShipments(
         });
         if (!Array.isArray(page?.items))
           throw new Error('ready shipments response is malformed');
-        return { items: page.items, waitingOnOtherSkus: page.waitingOnOtherSkus ?? 0 };
+        return {
+          items: page.items,
+          waitingOnOtherSkus: page.waitingOnOtherSkus ?? 0,
+        };
       } catch (error) {
         if (error instanceof ApiError && error.status === 404)
           return { items: [], waitingOnOtherSkus: 0 };

@@ -31,13 +31,19 @@ function wrapperFor(client: ApiClient) {
 describe('useSkuByBarcode', () => {
   it('mutateAsync 로 바코드를 조회한다', async () => {
     const request = vi.fn(async (_opts: { path: string }) => []);
-    const client: ApiClient = { request: request as unknown as ApiClient['request'] };
+    const client: ApiClient = {
+      request: request as unknown as ApiClient['request'],
+    };
 
-    const { result } = renderHook(() => useSkuByBarcode(), { wrapper: wrapperFor(client) });
+    const { result } = renderHook(() => useSkuByBarcode(), {
+      wrapper: wrapperFor(client),
+    });
 
     await result.current.mutateAsync('8801234567890');
 
-    expect(request.mock.calls[0][0].path).toBe('/inventory/skus?barcode=8801234567890');
+    expect(request.mock.calls[0][0].path).toBe(
+      '/inventory/skus?barcode=8801234567890'
+    );
   });
 
   it('스캔마다 독립적으로 요청한다 — 캐시를 공유하지 않는다', async () => {
@@ -45,9 +51,13 @@ describe('useSkuByBarcode', () => {
     // 였다면 staleTime/재활성화 시점에 따라 두 번째 호출이 캐시된 결과로
     // 갈음될 수 있었다 — 스캔은 매번 독립적으로 처리돼야 하므로 이 성질이 핵심이다.
     const request = vi.fn(async (_opts: { path: string }) => []);
-    const client: ApiClient = { request: request as unknown as ApiClient['request'] };
+    const client: ApiClient = {
+      request: request as unknown as ApiClient['request'],
+    };
 
-    const { result } = renderHook(() => useSkuByBarcode(), { wrapper: wrapperFor(client) });
+    const { result } = renderHook(() => useSkuByBarcode(), {
+      wrapper: wrapperFor(client),
+    });
 
     await result.current.mutateAsync('8801234567890');
     await result.current.mutateAsync('8801234567890');
@@ -56,11 +66,21 @@ describe('useSkuByBarcode', () => {
   });
 
   it('mutate 호출별 onSuccess 콜백에서 그 호출의 결과를 정확히 한 번 받는다', async () => {
-    const hit = { id: 'sku-1', code: 'CT-001', name: '코튼셔츠', currentStock: 1, safetyStock: 0 };
+    const hit = {
+      id: 'sku-1',
+      code: 'CT-001',
+      name: '코튼셔츠',
+      currentStock: 1,
+      safetyStock: 0,
+    };
     const request = vi.fn(async (_opts: { path: string }) => [hit]);
-    const client: ApiClient = { request: request as unknown as ApiClient['request'] };
+    const client: ApiClient = {
+      request: request as unknown as ApiClient['request'],
+    };
 
-    const { result } = renderHook(() => useSkuByBarcode(), { wrapper: wrapperFor(client) });
+    const { result } = renderHook(() => useSkuByBarcode(), {
+      wrapper: wrapperFor(client),
+    });
 
     const onSuccess = vi.fn();
     result.current.mutate('8801234567890', { onSuccess });

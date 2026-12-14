@@ -30,10 +30,18 @@ export function ScreenHeader({
         </Link>
       )}
       <div className="min-w-0 flex-1">
-        <h1 className="truncate text-[28px] leading-[1.3] font-bold tracking-[-1.1px] text-[#27272a]">{title}</h1>
-        {description ? <p className="mt-1.5 text-[13px] leading-[1.6] text-[#71717a]">{description}</p> : null}
+        <h1 className="truncate text-[28px] leading-[1.3] font-bold tracking-[-1.1px] text-[#27272a]">
+          {title}
+        </h1>
+        {description ? (
+          <p className="mt-1.5 text-[13px] leading-[1.6] text-[#71717a]">
+            {description}
+          </p>
+        ) : null}
       </div>
-      {right ? <div className="shrink-0 text-sm text-[#71717a]">{right}</div> : null}
+      {right ? (
+        <div className="shrink-0 text-sm text-[#71717a]">{right}</div>
+      ) : null}
     </div>
   );
 }

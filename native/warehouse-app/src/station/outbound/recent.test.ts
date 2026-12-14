@@ -4,7 +4,8 @@ import { RECENT_LIMIT, clockOf, pushRecent, type RecentEntry } from './recent';
 describe('최근 스캔', () => {
   it('새것이 위, 8줄까지, id 는 겹치지 않는다', () => {
     let list: RecentEntry[] = [];
-    for (let i = 0; i < 10; i++) list = pushRecent(list, { at: i, kind: 'scan', text: `#${i}` });
+    for (let i = 0; i < 10; i++)
+      list = pushRecent(list, { at: i, kind: 'scan', text: `#${i}` });
     expect(list).toHaveLength(RECENT_LIMIT);
     expect(list[0].text).toBe('#9');
     expect(list.at(-1)?.text).toBe('#2');

@@ -54,7 +54,10 @@ function AdjustStockScreenContent({
   const [otherReason, setOtherReason] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [autoSelected, setAutoSelected] = useState(false);
-  const [previous, setPrevious] = useState<{ id: string; auto: boolean } | null>(null);
+  const [previous, setPrevious] = useState<{
+    id: string;
+    auto: boolean;
+  } | null>(null);
   const [result, setResult] = useState<{
     productName: string;
     locationCode: string;
@@ -108,7 +111,11 @@ function AdjustStockScreenContent({
   const selected = useMemo(() => {
     if (!locationId) return null;
     const fromStock = rows.find((r) => r.locationId === locationId);
-    if (fromStock) return { id: locationId, code: fromStock.locationName || fromStock.locationCode };
+    if (fromStock)
+      return {
+        id: locationId,
+        code: fromStock.locationName || fromStock.locationCode,
+      };
     const fromSearch = search.data?.items.find((i) => i.id === locationId);
     return fromSearch
       ? { id: fromSearch.id, code: fromSearch.displayName || fromSearch.code }
@@ -330,10 +337,19 @@ function AdjustStockScreenContent({
             delta === 0 && 'border-[#e4e4e7] bg-white text-[#a1a1aa]'
           )}
         >
-          {isManufacture ? (delta > 0 ? `+${delta}` : delta) : counted ? count : currentOnHand}
+          {isManufacture
+            ? delta > 0
+              ? `+${delta}`
+              : delta
+            : counted
+              ? count
+              : currentOnHand}
         </div>
         {!isManufacture && counted && (
-          <p data-testid="adjust-change" className="text-center text-sm text-[#52525b]">
+          <p
+            data-testid="adjust-change"
+            className="text-center text-sm text-[#52525b]"
+          >
             {currentOnHand} → {count} ({delta > 0 ? `+${delta}` : delta})
           </p>
         )}

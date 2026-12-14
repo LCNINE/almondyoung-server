@@ -36,7 +36,9 @@ describe('lastBox', () => {
   });
 
   it('깨진 값은 null 로 흘린다 — 복구 카드가 앱을 못 띄우게 하면 안 된다', () => {
-    const prefs = createMemoryPrefs({ 'almondwms.outbound.lastBox': '{not json' });
+    const prefs = createMemoryPrefs({
+      'almondwms.outbound.lastBox': '{not json',
+    });
     expect(readLastBox(prefs)).toBeNull();
   });
 });

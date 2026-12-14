@@ -1,4 +1,8 @@
-import { ApiError, ConflictError, type ApiClient } from '../../core/data/httpClient';
+import {
+  ApiError,
+  ConflictError,
+  type ApiClient,
+} from '../../core/data/httpClient';
 import type { DevicePrefs } from '../../core/data/devicePrefs';
 import {
   errorMessage,
@@ -64,17 +68,34 @@ export interface BatchLabelState {
   skuKinds?: number;
 }
 
-export function confirmLabelPrinted(api: ApiClient, shipmentId: string, fingerprint: string): Promise<void> {
-  return api.request<void>({ method: 'POST', path: `/shipments/${shipmentId}/waybill/label-prints`, body: { fingerprint } });
+export function confirmLabelPrinted(
+  api: ApiClient,
+  shipmentId: string,
+  fingerprint: string
+): Promise<void> {
+  return api.request<void>({
+    method: 'POST',
+    path: `/shipments/${shipmentId}/waybill/label-prints`,
+    body: { fingerprint },
+  });
 }
 
-export function fetchBatchLabelStates(api: ApiClient, batchId: string): Promise<BatchLabelState[]> {
-  return api.request<BatchLabelState[]>({ path: `/outbound-batches/${batchId}/waybill-label-states` });
+export function fetchBatchLabelStates(
+  api: ApiClient,
+  batchId: string
+): Promise<BatchLabelState[]> {
+  return api.request<BatchLabelState[]>({
+    path: `/outbound-batches/${batchId}/waybill-label-states`,
+  });
 }
 
 /** 「실패·미인쇄만 다시」 대상(스펙 §10.5) — 서버가 판정한 상태로. 이 기기의 지난 실행 결과가 아니다. */
 export function reprintTargets(states: readonly BatchLabelState[]): string[] {
-  return states.filter((s) => s.state === 'never_printed' || s.state === 'reprint_required').map((s) => s.shipmentId);
+  return states
+    .filter(
+      (s) => s.state === 'never_printed' || s.state === 'reprint_required'
+    )
+    .map((s) => s.shipmentId);
 }
 
 export interface BatchWorkItem {
@@ -84,21 +105,34 @@ export interface BatchWorkItem {
 }
 
 /** 드라이버로 찍는 대상이면 그림을, 아니면 프린터 바이트를 받는다. */
-export function fetchWaybillLabel(api: ApiClient, shipmentId: string, target: string): Promise<WaybillLabel> {
+export function fetchWaybillLabel(
+  api: ApiClient,
+  shipmentId: string,
+  target: string
+): Promise<WaybillLabel> {
   const query = printModeOf(target) === 'driver' ? '?format=bmp' : '';
 
-  return api.request<WaybillLabel>({ path: `/shipments/${shipmentId}/waybill/label${query}` });
+  return api.request<WaybillLabel>({
+    path: `/shipments/${shipmentId}/waybill/label${query}`,
+  });
 }
 
-export function fetchBatchWorkItems(api: ApiClient, batchId: string): Promise<BatchWorkItem[]> {
-  return api.request<BatchWorkItem[]>({ path: `/outbound-batches/${batchId}/work-items` });
+export function fetchBatchWorkItems(
+  api: ApiClient,
+  batchId: string
+): Promise<BatchWorkItem[]> {
+  return api.request<BatchWorkItem[]>({
+    path: `/outbound-batches/${batchId}/work-items`,
+  });
 }
 
 // 이미 출고됐거나(completed) 배치에서 빠졌거나(excluded) 빠지는 중인(withdrawing) 박스는 송장이 필요 없다(I4).
 const NOT_PRINTABLE = new Set(['completed', 'excluded', 'withdrawing']);
 
 export function printableShipmentIds(items: BatchWorkItem[]): string[] {
-  return items.filter((item) => !NOT_PRINTABLE.has(item.status)).map((item) => item.shipmentId);
+  return items
+    .filter((item) => !NOT_PRINTABLE.has(item.status))
+    .map((item) => item.shipmentId);
 }
 
 // 라벨 API 의 409 는 응답 code 가 전부 CONFLICT 다 — @app/shared ConflictError 가 코드를 싣지 않는다.
@@ -120,7 +154,8 @@ const CONFLICT_MESSAGES: Record<string, string> = {
 };
 const OTHER_CONFLICT = '송장 상태가 바뀌었어요. 관리자에게 문의해 주세요.';
 const NOT_FOUND = '출고 정보를 찾을 수 없어요.';
-const SERVER_FAILURE = '송장을 만들지 못했어요(서버 문제). 관리자에게 알려 주세요.';
+const SERVER_FAILURE =
+  '송장을 만들지 못했어요(서버 문제). 관리자에게 알려 주세요.';
 const NETWORK_FAILURE = '서버에 연결하지 못했어요. 네트워크를 확인해 주세요.';
 
 /** 서버가 200 에 빈 data 를 준 경우. print_raw 의 «nothing to print» 가 프린터 오류로 오인되지 않게 먼저 거른다. */
@@ -141,9 +176,11 @@ function statusOf(error: unknown): number | undefined {
 }
 
 export function labelErrorMessage(error: unknown): string {
-  if (error instanceof PrinterError) return driverRefusalText(error.detail) ?? PRINTER_FAILURE_MESSAGE;
+  if (error instanceof PrinterError)
+    return driverRefusalText(error.detail) ?? PRINTER_FAILURE_MESSAGE;
   if (error instanceof LabelConfirmError) {
-    return error.reason instanceof ConflictError && /^LABEL_CONTENT_CHANGED:/.test(error.reason.message)
+    return error.reason instanceof ConflictError &&
+      /^LABEL_CONTENT_CHANGED:/.test(error.reason.message)
       ? '인쇄하는 사이 송장 내용이 바뀌었어요. 방금 나온 송장은 버리고 다시 인쇄해 주세요.'
       : '송장은 나왔지만 출력 확인을 저장하지 못했어요. 다시 인쇄해 주세요.';
   }
@@ -181,10 +218,15 @@ export type LabelPrintDeps = {
 };
 
 /** 한 장. format 은 그림인지만 본다 — core 가 ZPL 을 TSPL 로 옮겨도 앱을 다시 배포하지 않기 위해서다. */
-export async function printOneLabel(deps: LabelPrintDeps, shipmentId: string): Promise<WaybillLabel> {
+export async function printOneLabel(
+  deps: LabelPrintDeps,
+  shipmentId: string
+): Promise<WaybillLabel> {
   const label = await deps.fetchLabel(shipmentId);
-  if (!label.data) throw new EmptyLabelError(`empty label for shipment ${shipmentId}`);
-  if ((label.format === 'bmp') !== (printModeOf(deps.target) === 'driver')) throw new LabelFormatError();
+  if (!label.data)
+    throw new EmptyLabelError(`empty label for shipment ${shipmentId}`);
+  if ((label.format === 'bmp') !== (printModeOf(deps.target) === 'driver'))
+    throw new LabelFormatError();
   await deps.print(deps.target, label.data);
   // 전송 성공 뒤에만 확인한다(스펙 §10.3). 실패해도 종이는 이미 나왔다 — 장수는 세고 «다시» 대상으로 남긴다.
   try {
@@ -218,7 +260,12 @@ export async function runBatchLabelPrint(
     shouldStop?: () => boolean;
   }
 ): Promise<BatchPrintResult> {
-  const result: BatchPrintResult = { printed: [], skipped: [], notAttempted: [], sheets: 0 };
+  const result: BatchPrintResult = {
+    printed: [],
+    skipped: [],
+    notAttempted: [],
+    sheets: 0,
+  };
   const total = o.shipmentIds.length;
   // 앞 건을 찍고 확인하는 동안 다음 건을 받아 둔다. 받기는 여전히 한 번에 하나다.
   const fetchAt = (i: number): Promise<WaybillLabel> | undefined => {
@@ -264,10 +311,17 @@ export async function runBatchLabelPrint(
 const batchKey = (batchId: string) => `almondwms.labelPrinter.batch.${batchId}`;
 
 /** 이 기기에서 이 배치를 마지막으로 인쇄한 시각(ISO). 서버에는 남기지 않는다(스펙 §8). */
-export function readBatchPrintedAt(prefs: DevicePrefs, batchId: string): string | null {
+export function readBatchPrintedAt(
+  prefs: DevicePrefs,
+  batchId: string
+): string | null {
   return prefs.get(batchKey(batchId));
 }
 
-export function writeBatchPrintedAt(prefs: DevicePrefs, batchId: string, iso: string): void {
+export function writeBatchPrintedAt(
+  prefs: DevicePrefs,
+  batchId: string,
+  iso: string
+): void {
   prefs.set(batchKey(batchId), iso);
 }

@@ -1,10 +1,20 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { onlineManager } from '@tanstack/react-query';
 import { cn } from '../../core/design/cn';
-import { localStoragePrefs, type DevicePrefs } from '../../core/data/devicePrefs';
-import { currentServerReach, subscribeServerReach } from '../../core/data/serverStatus';
+import {
+  localStoragePrefs,
+  type DevicePrefs,
+} from '../../core/data/devicePrefs';
+import {
+  currentServerReach,
+  subscribeServerReach,
+} from '../../core/data/serverStatus';
 import { readLabelPrinter } from '../../core/hardware/print/labelPrinter';
-import { lastPrintFailed, printerStatusVersion, subscribePrintOutcome } from '../../core/hardware/print/printerStatus';
+import {
+  lastPrintFailed,
+  printerStatusVersion,
+  subscribePrintOutcome,
+} from '../../core/hardware/print/printerStatus';
 import { BoxChecks } from '../../core/operations/BoxCheckList';
 import { useHostBoxChecks } from '../../core/operations/boxChecks';
 import { useWorkRuntime } from '../../core/operations/OperationContext';
@@ -16,12 +26,16 @@ import { statusBarItems, unsentCount, type StatusTone } from './statusBarItems';
 const NO_OPERATIONS: StoredOperation[] = [];
 const noSubscribe = () => () => {};
 const noOperations = () => NO_OPERATIONS;
-const subscribeOnline = (listener: () => void) => onlineManager.subscribe(listener);
+const subscribeOnline = (listener: () => void) =>
+  onlineManager.subscribe(listener);
 const isOnline = () => onlineManager.isOnline();
 
 function useUnsentCount(): number {
   const runner = useWorkRuntime()?.runner;
-  const operations = useSyncExternalStore(runner?.subscribe ?? noSubscribe, runner?.getSnapshot ?? noOperations);
+  const operations = useSyncExternalStore(
+    runner?.subscribe ?? noSubscribe,
+    runner?.getSnapshot ?? noOperations
+  );
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (operations.length === 0) return;
@@ -40,7 +54,13 @@ const DOT: Record<StatusTone, string> = {
 };
 
 /** 상태바 28px(스펙 §5.5). */
-export function StatusBar({ tab, prefs = localStoragePrefs }: { tab: TabKey | null; prefs?: DevicePrefs }) {
+export function StatusBar({
+  tab,
+  prefs = localStoragePrefs,
+}: {
+  tab: TabKey | null;
+  prefs?: DevicePrefs;
+}) {
   // 판수가 오를 때마다 다시 그려 프린터 설정 여부(prefs)와 마지막 실패를 함께 다시 읽는다
   useSyncExternalStore(subscribePrintOutcome, printerStatusVersion);
   const printFailed = lastPrintFailed();
@@ -52,7 +72,10 @@ export function StatusBar({ tab, prefs = localStoragePrefs }: { tab: TabKey | nu
   useHostBoxChecks();
   const batch = useCurrentBatchProgress();
   const items = statusBarItems({
-    printer: { configured: readLabelPrinter(prefs) !== null, lastFailed: printFailed },
+    printer: {
+      configured: readLabelPrinter(prefs) !== null,
+      lastFailed: printFailed,
+    },
     server,
     unsent,
     batch,
@@ -69,12 +92,24 @@ export function StatusBar({ tab, prefs = localStoragePrefs }: { tab: TabKey | nu
             {item.label}
           </span>
         ) : item.id === 'unsent' ? (
-          <span key={item.id} data-tone={item.tone} className="rounded bg-[#fff1d9] px-2 font-semibold text-[#9a681c]">
+          <span
+            key={item.id}
+            data-tone={item.tone}
+            className="rounded bg-[#fff1d9] px-2 font-semibold text-[#9a681c]"
+          >
             {item.label}
           </span>
         ) : (
-          <span key={item.id} data-tone={item.tone} title={item.hint} className="flex items-center gap-1.5">
-            <span aria-hidden className={cn('h-2 w-2 rounded-full', DOT[item.tone])} />
+          <span
+            key={item.id}
+            data-tone={item.tone}
+            title={item.hint}
+            className="flex items-center gap-1.5"
+          >
+            <span
+              aria-hidden
+              className={cn('h-2 w-2 rounded-full', DOT[item.tone])}
+            />
             {item.label}
           </span>
         )

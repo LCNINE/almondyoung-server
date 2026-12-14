@@ -14,11 +14,13 @@ function fakeManager(over: Partial<Manager> = {}): Manager {
   } satisfies Manager;
 }
 
-function make(over: {
-  manager?: Partial<Manager>;
-  runLogin?: (m: Manager, onStep?: (s: string) => void) => Promise<void>;
-  endBrowserSession?: (idToken?: string) => Promise<void>;
-} = {}): Session {
+function make(
+  over: {
+    manager?: Partial<Manager>;
+    runLogin?: (m: Manager, onStep?: (s: string) => void) => Promise<void>;
+    endBrowserSession?: (idToken?: string) => Promise<void>;
+  } = {}
+): Session {
   return createSession({
     manager: fakeManager(over.manager),
     runLogin: over.runLogin ?? (async () => {}),
@@ -131,7 +133,9 @@ describe('createSession', () => {
 });
 
 describe('session identity', () => {
-  function withIdentity(fetchIdentity: (token: string) => Promise<{ id: string; name: string }>) {
+  function withIdentity(
+    fetchIdentity: (token: string) => Promise<{ id: string; name: string }>
+  ) {
     let token = 'A';
     const session = createSession({
       manager: fakeManager({ getAccessToken: async () => token }),
@@ -142,7 +146,10 @@ describe('session identity', () => {
   }
 
   it('fetches the worker once per login', async () => {
-    const fetchIdentity = vi.fn(async (t: string) => ({ id: t, name: `작업자 ${t}` }));
+    const fetchIdentity = vi.fn(async (t: string) => ({
+      id: t,
+      name: `작업자 ${t}`,
+    }));
     const { session } = withIdentity(fetchIdentity);
     await session.login();
 
@@ -152,7 +159,10 @@ describe('session identity', () => {
   });
 
   it('forgets the previous worker after logging out and in as someone else', async () => {
-    const fetchIdentity = vi.fn(async (t: string) => ({ id: t, name: `작업자 ${t}` }));
+    const fetchIdentity = vi.fn(async (t: string) => ({
+      id: t,
+      name: `작업자 ${t}`,
+    }));
     const { session, useToken } = withIdentity(fetchIdentity);
     await session.login();
     await session.identity!();
@@ -173,7 +183,10 @@ describe('session identity', () => {
     await session.login();
 
     await expect(session.identity!()).rejects.toThrow('offline');
-    await expect(session.identity!()).resolves.toEqual({ id: 'A', name: '작업자 A' });
+    await expect(session.identity!()).resolves.toEqual({
+      id: 'A',
+      name: '작업자 A',
+    });
   });
 
   it('does not offer identity when no lookup is wired', () => {

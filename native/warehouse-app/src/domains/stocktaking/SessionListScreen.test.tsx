@@ -60,14 +60,18 @@ function renderScreen(calls: Call[], withWarehouse = true) {
   const client: ApiClient = {
     request: (async (opts: Call) => {
       calls.push(opts);
-      if (opts.path.startsWith('/stocktaking/sessions?')) return { data: SESSIONS, total: 2 };
-      if (opts.path === '/stocktaking/sessions') return { ...SESSIONS[1], id: 's-new' };
+      if (opts.path.startsWith('/stocktaking/sessions?'))
+        return { data: SESSIONS, total: 2 };
+      if (opts.path === '/stocktaking/sessions')
+        return { ...SESSIONS[1], id: 's-new' };
       return {};
     }) as unknown as ApiClient['request'],
   };
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const prefs = createMemoryPrefs(
-    withWarehouse ? { 'almondwms.warehouse': JSON.stringify({ id: 'w-1', name: '본창고' }) } : {}
+    withWarehouse
+      ? { 'almondwms.warehouse': JSON.stringify({ id: 'w-1', name: '본창고' }) }
+      : {}
   );
   const rootRoute = createRootRoute({ component: Outlet });
   const index = createRoute({
@@ -123,33 +127,47 @@ describe('SessionListScreen', () => {
   it('대기 세션을 탭하면 start 후 카운트 화면으로 간다', async () => {
     const calls: Call[] = [];
     renderScreen(calls);
-    await userEvent.click(await screen.findByRole('button', { name: /대기 실사/ }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: /대기 실사/ })
+    );
     expect(await screen.findByText('카운트화면')).toBeInTheDocument();
-    expect(calls.some((c) => c.path === '/stocktaking/sessions/s-draft/start')).toBe(true);
+    expect(
+      calls.some((c) => c.path === '/stocktaking/sessions/s-draft/start')
+    ).toBe(true);
   });
 
   it('새 실사는 생성 → 시작 → 이동을 잇는다', async () => {
     const calls: Call[] = [];
     renderScreen(calls);
 
-    await userEvent.click(await screen.findByRole('button', { name: '+ 새 실사' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: '+ 새 실사' })
+    );
     await userEvent.click(screen.getByRole('button', { name: '시작' }));
 
     expect(await screen.findByText('카운트화면')).toBeInTheDocument();
-    const create = calls.find((c) => c.path === '/stocktaking/sessions' && c.method === 'POST');
+    const create = calls.find(
+      (c) => c.path === '/stocktaking/sessions' && c.method === 'POST'
+    );
     expect(create?.body).toMatchObject({ warehouseId: 'w-1' });
-    expect(calls.some((c) => c.path === '/stocktaking/sessions/s-new/start')).toBe(true);
+    expect(
+      calls.some((c) => c.path === '/stocktaking/sessions/s-new/start')
+    ).toBe(true);
   });
 
   it('진행중 세션은 취소할 수 있다 (확인 후)', async () => {
     const calls: Call[] = [];
     renderScreen(calls);
 
-    await userEvent.click(await screen.findByRole('button', { name: '진행중 실사 취소' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: '진행중 실사 취소' })
+    );
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: '실사 취소' }));
 
-    expect(calls.some((c) => c.path === '/stocktaking/sessions/s-run/cancel')).toBe(true);
+    expect(
+      calls.some((c) => c.path === '/stocktaking/sessions/s-run/cancel')
+    ).toBe(true);
   });
 });
 
@@ -160,7 +178,9 @@ describe('SessionListScreen 새 실사 버튼 배치', () => {
 
   it('핸드헬드에서는 폭을 꽉 채운다', async () => {
     renderScreen([]);
-    expect(await screen.findByRole('button', { name: '+ 새 실사' })).toHaveClass('w-full');
+    expect(
+      await screen.findByRole('button', { name: '+ 새 실사' })
+    ).toHaveClass('w-full');
   });
 
   it('스테이션에서는 제목 줄 오른쪽에 보통 크기로 놓는다', async () => {
@@ -171,11 +191,15 @@ describe('SessionListScreen 새 실사 버튼 배치', () => {
     const button = await screen.findByRole('button', { name: '+ 새 실사' });
 
     expect(button).not.toHaveClass('w-full');
-    expect(screen.getByRole('heading', { name: '실사' }).closest('.flex')).toContainElement(button);
+    expect(
+      screen.getByRole('heading', { name: '실사' }).closest('.flex')
+    ).toContainElement(button);
 
     await userEvent.click(button);
 
     expect(screen.getByLabelText('실사 이름')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '+ 새 실사' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: '+ 새 실사' })
+    ).not.toBeInTheDocument();
   });
 });

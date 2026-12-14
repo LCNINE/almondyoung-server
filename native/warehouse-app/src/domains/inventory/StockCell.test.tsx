@@ -4,7 +4,14 @@ import { StockCell } from './StockCell';
 import type { SkuSearchItem } from './types';
 
 function item(over: Partial<SkuSearchItem>): SkuSearchItem {
-  return { id: '1', code: 'C', name: 'N', currentStock: 0, safetyStock: 0, ...over };
+  return {
+    id: '1',
+    code: 'C',
+    name: 'N',
+    currentStock: 0,
+    safetyStock: 0,
+    ...over,
+  };
 }
 
 describe('StockCell', () => {

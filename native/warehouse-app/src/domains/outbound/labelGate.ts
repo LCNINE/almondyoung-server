@@ -1,6 +1,9 @@
 import type { ShipmentByWaybill } from './types';
 import type { LabelItemChange } from './waybillLabel';
-import { SHIPMENT_WITHDRAWN_MESSAGE, WAYBILL_STALE_MESSAGE } from '../../core/data/errorMessage';
+import {
+  SHIPMENT_WITHDRAWN_MESSAGE,
+  WAYBILL_STALE_MESSAGE,
+} from '../../core/data/errorMessage';
 
 export type LabelGateDecision =
   | { kind: 'open' }
@@ -14,19 +17,40 @@ export type LabelGateDecision =
  */
 export function labelGateOf(
   found: Pick<ShipmentByWaybill, 'labelState' | 'labelChanges' | 'labelIssue'>,
-  canPrint: boolean,
+  canPrint: boolean
 ): LabelGateDecision {
   switch (found.labelState) {
     case 'never_printed':
       return canPrint
-        ? { kind: 'print', message: '송장을 아직 출력하지 않았어요. 출력한 뒤 송장을 다시 스캔해 주세요.', changes: [] }
-        : { kind: 'blocked', message: '송장을 아직 출력하지 않았어요. 프린터 있는 자리에서 출력해 주세요.' };
+        ? {
+            kind: 'print',
+            message:
+              '송장을 아직 출력하지 않았어요. 출력한 뒤 송장을 다시 스캔해 주세요.',
+            changes: [],
+          }
+        : {
+            kind: 'blocked',
+            message:
+              '송장을 아직 출력하지 않았어요. 프린터 있는 자리에서 출력해 주세요.',
+          };
     case 'reprint_required':
       return canPrint
-        ? { kind: 'print', message: '송장이 바뀌었어요. 새 송장을 출력하고 옛 송장은 버려 주세요.', changes: found.labelChanges }
-        : { kind: 'blocked', message: '송장이 바뀌었어요. 프린터 있는 자리에서 새 송장을 출력해 주세요.' };
+        ? {
+            kind: 'print',
+            message:
+              '송장이 바뀌었어요. 새 송장을 출력하고 옛 송장은 버려 주세요.',
+            changes: found.labelChanges,
+          }
+        : {
+            kind: 'blocked',
+            message:
+              '송장이 바뀌었어요. 프린터 있는 자리에서 새 송장을 출력해 주세요.',
+          };
     case 'not_started':
-      return { kind: 'blocked', message: '배치 화면에서 「작업 시작」을 먼저 눌러 주세요.' };
+      return {
+        kind: 'blocked',
+        message: '배치 화면에서 「작업 시작」을 먼저 눌러 주세요.',
+      };
     case 'withdrawing':
       return { kind: 'withdraw' };
     case 'withdrawn':
@@ -34,7 +58,10 @@ export function labelGateOf(
     case 'unavailable':
       return {
         kind: 'blocked',
-        message: found.labelIssue === 'WAYBILL_STALE' ? WAYBILL_STALE_MESSAGE : '송장 상태를 확인할 수 없어요. 관리자에게 문의해 주세요.',
+        message:
+          found.labelIssue === 'WAYBILL_STALE'
+            ? WAYBILL_STALE_MESSAGE
+            : '송장 상태를 확인할 수 없어요. 관리자에게 문의해 주세요.',
       };
     default:
       return { kind: 'open' };

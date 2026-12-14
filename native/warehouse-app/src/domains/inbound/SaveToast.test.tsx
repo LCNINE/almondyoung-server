@@ -1,6 +1,11 @@
 import { act, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { inboundToastDetail, SaveToast, useSaveToast, type InboundToast } from './SaveToast';
+import {
+  inboundToastDetail,
+  SaveToast,
+  useSaveToast,
+  type InboundToast,
+} from './SaveToast';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -18,14 +23,22 @@ describe('SaveToast', () => {
     const { rerender } = render(<SaveToast toast={saved} />);
     expect(screen.getByRole('status').textContent).toBe('입고 완료면봉 12개');
     expect(screen.getByRole('status').className).toContain('bg-white');
-    expect(screen.getByTestId('toast-icon').className).toContain('bg-green-600');
+    expect(screen.getByTestId('toast-icon').className).toContain(
+      'bg-green-600'
+    );
 
     rerender(<SaveToast toast={cancelled} />);
     expect(screen.getByRole('status').textContent).toBe('입고 취소면봉 12개');
     expect(screen.getByTestId('toast-icon').className).toContain('bg-zinc-600');
 
-    rerender(<SaveToast toast={{ kind: 'warn', detail: '이 발주에 없는 상품이에요' }} />);
-    expect(screen.getByRole('status').textContent).toBe('이 발주에 없는 상품이에요');
+    rerender(
+      <SaveToast
+        toast={{ kind: 'warn', detail: '이 발주에 없는 상품이에요' }}
+      />
+    );
+    expect(screen.getByRole('status').textContent).toBe(
+      '이 발주에 없는 상품이에요'
+    );
     expect(screen.getByTestId('toast-icon').className).toContain('bg-red-600');
   });
 
@@ -66,7 +79,9 @@ describe('SaveToast', () => {
 
 describe('inboundToastDetail', () => {
   it('하나면 이름과 개수, 여럿이면 첫 이름 외 N건', () => {
-    expect(inboundToastDetail([{ name: '면봉', quantity: 12 }])).toBe('면봉 12개');
+    expect(inboundToastDetail([{ name: '면봉', quantity: 12 }])).toBe(
+      '면봉 12개'
+    );
     expect(
       inboundToastDetail([
         { name: '면봉', quantity: 12 },

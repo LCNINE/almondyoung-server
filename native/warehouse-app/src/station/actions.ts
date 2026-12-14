@@ -25,7 +25,10 @@ export function assertUniqueKeys(actions: readonly ActionSpec[]): void {
   const seen = new Map<StationKey, string>();
   for (const action of actions) {
     const other = seen.get(action.key);
-    if (other !== undefined) throw new Error(`같은 키 ${action.key} 를 두 액션(${other}, ${action.id})이 선언했다`);
+    if (other !== undefined)
+      throw new Error(
+        `같은 키 ${action.key} 를 두 액션(${other}, ${action.id})이 선언했다`
+      );
     seen.set(action.key, action.id);
   }
 }
@@ -34,16 +37,24 @@ export function assertUniqueKeys(actions: readonly ActionSpec[]): void {
  * 층은 바깥(셸) → 안쪽(화면) 순서다. 같은 키면 안쪽이 이긴다 — 꺼져 있어도 이긴다:
  * 화면이 «지금은 안 된다» 고 한 키가 셸의 다른 동작으로 새면 안 된다.
  */
-export function resolveActions(layers: readonly (readonly StationAction[])[]): Map<StationKey, StationAction> {
+export function resolveActions(
+  layers: readonly (readonly StationAction[])[]
+): Map<StationKey, StationAction> {
   const resolved = new Map<StationKey, StationAction>();
-  for (const layer of layers) for (const action of layer) resolved.set(action.key, action);
+  for (const layer of layers)
+    for (const action of layer) resolved.set(action.key, action);
   return resolved;
 }
 
-export function dispatchKey(resolved: ReadonlyMap<StationKey, StationAction>, key: StationKey): KeyDispatch {
+export function dispatchKey(
+  resolved: ReadonlyMap<StationKey, StationAction>,
+  key: StationKey
+): KeyDispatch {
   const action = resolved.get(key);
   if (!action) return { kind: 'none' };
-  return action.enabled ? { kind: 'run', action } : { kind: 'disabled', action };
+  return action.enabled
+    ? { kind: 'run', action }
+    : { kind: 'disabled', action };
 }
 
 /** 셸의 탭 전환 액션 id 접두어 — 탭 바에 이미 그려져 있다. */
@@ -53,14 +64,20 @@ export const TAB_ACTION_PREFIX = 'tab-';
  * 기능키 바: 켜진 것만(U2 — 지금 안 되는 것·권한 없는 것은 그리지 않는다), 키 순서(F1…F12, Esc 는 맨 끝).
  * 셸의 탭 액션은 탭 바에 이미 있어 빼되, 키로 빼지 않는다 — 화면이 같은 키를 선언하면(빠진 상자의 F4 «되돌림 적치») 그 액션은 바에 남는다.
  */
-export function functionBarItems(resolved: ReadonlyMap<StationKey, StationAction>): StationAction[] {
+export function functionBarItems(
+  resolved: ReadonlyMap<StationKey, StationAction>
+): StationAction[] {
   return STATION_KEYS.flatMap((key) => {
     const action = resolved.get(key);
-    return action && action.enabled && !action.id.startsWith(TAB_ACTION_PREFIX) ? [action] : [];
+    return action && action.enabled && !action.id.startsWith(TAB_ACTION_PREFIX)
+      ? [action]
+      : [];
   });
 }
 
 /** 등록을 다시 알릴지 판단하는 서명 — `run` 은 렌더마다 새 함수라 빼고, 그리는 데 쓰는 값만 본다. */
 export function actionsSignature(actions: readonly StationAction[]): string {
-  return actions.map((a) => [a.id, a.key, a.label, a.enabled ? '1' : '0'].join('\u0000')).join('\u0001');
+  return actions
+    .map((a) => [a.id, a.key, a.label, a.enabled ? '1' : '0'].join('\u0000'))
+    .join('\u0001');
 }

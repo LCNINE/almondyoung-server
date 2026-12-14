@@ -9,7 +9,11 @@ import { ConfirmDialog } from '../../core/design/ConfirmDialog';
 import { cn } from '../../core/design/cn';
 import { WarehousePicker } from '../warehouse/WarehousePicker';
 import { useStocktakingSessions } from './queries';
-import { useCreateSession, useStartSession, useCancelSession } from './mutations';
+import {
+  useCreateSession,
+  useStartSession,
+  useCancelSession,
+} from './mutations';
 import type { StocktakingSession, StocktakingStatus } from './types';
 
 const STATUS_LABEL: Record<StocktakingStatus, string> = {
@@ -52,7 +56,9 @@ export function SessionListScreen() {
 
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState(defaultSessionName);
-  const [cancelTarget, setCancelTarget] = useState<StocktakingSession | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<StocktakingSession | null>(
+    null
+  );
 
   function goToSession(sessionId: string) {
     void navigate({ to: '/stocktaking/$sessionId', params: { sessionId } });
@@ -79,7 +85,11 @@ export function SessionListScreen() {
 
   const list = sessions.data?.data ?? [];
   const newSessionButton = (
-    <Button type="button" className={station ? undefined : 'w-full py-3'} onClick={() => setCreating(true)}>
+    <Button
+      type="button"
+      className={station ? undefined : 'w-full py-3'}
+      onClick={() => setCreating(true)}
+    >
       + 새 실사
     </Button>
   );
@@ -95,7 +105,10 @@ export function SessionListScreen() {
 
       {creating ? (
         <div className="space-y-2 rounded-xl border border-[#e4e4e7] bg-white p-4">
-          <label htmlFor="session-name" className="block text-sm font-medium text-[#27272a]">
+          <label
+            htmlFor="session-name"
+            className="block text-sm font-medium text-[#27272a]"
+          >
             실사 이름
           </label>
           <input
@@ -115,7 +128,11 @@ export function SessionListScreen() {
             <Button
               type="button"
               className="flex-1"
-              disabled={newName.trim().length === 0 || create.isPending || start.isPending}
+              disabled={
+                newName.trim().length === 0 ||
+                create.isPending ||
+                start.isPending
+              }
               onClick={async () => {
                 if (!warehouseId) return;
                 const created = await create.mutateAsync({
@@ -142,11 +159,16 @@ export function SessionListScreen() {
       ) : null}
       {create.isError || start.isError || cancel.isError ? (
         <p role="alert" className="text-sm text-[#aa4037]">
-          {errorMessage(create.error ?? start.error ?? cancel.error, 'stocktaking')}
+          {errorMessage(
+            create.error ?? start.error ?? cancel.error,
+            'stocktaking'
+          )}
         </p>
       ) : null}
 
-      {sessions.isLoading ? <p className="text-sm text-[#71717a]">불러오는 중…</p> : null}
+      {sessions.isLoading ? (
+        <p className="text-sm text-[#71717a]">불러오는 중…</p>
+      ) : null}
 
       {!sessions.isLoading && list.length === 0 ? (
         <p className="text-sm text-[#71717a]">이 창고에 실사 기록이 없어요.</p>
@@ -161,7 +183,9 @@ export function SessionListScreen() {
               onClick={() => void open(s)}
             >
               <span className="flex-1">
-                <span className="block font-semibold text-[#27272a]">{s.sessionName}</span>
+                <span className="block font-semibold text-[#27272a]">
+                  {s.sessionName}
+                </span>
                 <span className="block text-xs text-[#71717a]">
                   {new Date(s.createdAt).toLocaleDateString('ko-KR')}
                 </span>

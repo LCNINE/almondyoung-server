@@ -2,7 +2,10 @@ import { useState } from 'react';
 import { ScanBarcode } from 'lucide-react';
 import { useWarehouse } from '../../app/warehouse-context';
 import { useApiClient } from '../../core/data/ApiClientProvider';
-import { localStoragePrefs, type DevicePrefs } from '../../core/data/devicePrefs';
+import {
+  localStoragePrefs,
+  type DevicePrefs,
+} from '../../core/data/devicePrefs';
 import { errorMessage } from '../../core/data/errorMessage';
 import { Button } from '../../core/design/Button';
 import { cn } from '../../core/design/cn';
@@ -29,7 +32,9 @@ import { fetchLocationLabels, type LabelBatch } from './labelApi';
 import { usePrintLabels, type PrintResult } from './usePrintLabels';
 import { rackLabelOf, useRackLocations, useRacks } from './useRacks';
 
-type Outcome = { kind: 'result'; result: PrintResult; picked: Picked[] } | { kind: 'error'; text: string };
+type Outcome =
+  | { kind: 'result'; result: PrintResult; picked: Picked[] }
+  | { kind: 'error'; text: string };
 interface Picked {
   id: string;
   code: string;
@@ -46,7 +51,8 @@ function skipLines(skipped: LabelBatch['skipped'], picked: Picked[]): string[] {
   });
 }
 
-const PANEL = 'flex min-w-0 flex-col overflow-hidden rounded-xl border border-[#e4e4e7] bg-white';
+const PANEL =
+  'flex min-w-0 flex-col overflow-hidden rounded-xl border border-[#e4e4e7] bg-white';
 const PANEL_HEAD =
   'flex min-h-[78px] shrink-0 items-center justify-between gap-2.5 border-b border-[#e4e4e7] px-[22px] py-[19px] max-[700px]:min-h-16';
 const MODES = [
@@ -77,14 +83,28 @@ export function LocationLabelScreen({
   const rackLocations = useRackLocations(warehouseId, rack);
   const [draft, setDraft] = useState('');
   const printerTarget = readPrinter(prefs, 'label');
-  const printerName = printerTarget ? printerNameOf(printerTarget) : '설정 필요';
+  const printerName = printerTarget
+    ? printerNameOf(printerTarget)
+    : '설정 필요';
   const sortedPicked = [...picked].sort((a, b) => a.code.localeCompare(b.code));
-  const previewCodes = mode === 'rack' ? (rackLocations.data?.codes ?? []) : sortedPicked.map((x) => x.code);
-  const total = mode === 'rack' ? (rackLocations.data?.total ?? 0) : picked.length;
+  const previewCodes =
+    mode === 'rack'
+      ? (rackLocations.data?.codes ?? [])
+      : sortedPicked.map((x) => x.code);
+  const total =
+    mode === 'rack' ? (rackLocations.data?.total ?? 0) : picked.length;
   const truncated = mode === 'rack' && total > previewCodes.length;
-  const rackReady = rack !== undefined && rackLocations.isSuccess && rackLocations.data.total > 0;
-  const rackLoading = mode === 'rack' && rack !== undefined && rackLocations.isPending;
-  const rackEmpty = mode === 'rack' && rack !== undefined && rackLocations.isSuccess && rackLocations.data.total === 0;
+  const rackReady =
+    rack !== undefined &&
+    rackLocations.isSuccess &&
+    rackLocations.data.total > 0;
+  const rackLoading =
+    mode === 'rack' && rack !== undefined && rackLocations.isPending;
+  const rackEmpty =
+    mode === 'rack' &&
+    rack !== undefined &&
+    rackLocations.isSuccess &&
+    rackLocations.data.total === 0;
   const canPrint = mode === 'rack' ? rackReady : picked.length > 0;
 
   // 스캔은 포커스가 어디 있든 검색어가 된다 — 명령 바코드는 셸이 가져가 여기 오지 않는다.
@@ -94,7 +114,9 @@ export function LocationLabelScreen({
   });
 
   const add = (item: Picked) =>
-    setPicked((prev) => (prev.some((p) => p.id === item.id) ? prev : [...prev, item]));
+    setPicked((prev) =>
+      prev.some((p) => p.id === item.id) ? prev : [...prev, item]
+    );
 
   const send = async (body: { rackId: string } | { locationIds: string[] }) => {
     const pickedAtSend = picked;
@@ -119,7 +141,10 @@ export function LocationLabelScreen({
     setTerm(value);
   };
 
-  const printCurrent = () => (mode === 'rack' ? send({ rackId }) : send({ locationIds: picked.map((p) => p.id) }));
+  const printCurrent = () =>
+    mode === 'rack'
+      ? send({ rackId })
+      : send({ locationIds: picked.map((p) => p.id) });
 
   if (!isSet) {
     return (
@@ -137,13 +162,19 @@ export function LocationLabelScreen({
         title="로케이션 라벨"
         backTo="/"
         description="랙 전체 또는 필요한 칸을 골라 라벨을 출력하세요."
-        right={<span className="text-xs text-[#71717a]">{`라벨 프린터 · ${printerName}`}</span>}
+        right={
+          <span className="text-xs text-[#71717a]">{`라벨 프린터 · ${printerName}`}</span>
+        }
       />
 
       <div className="grid shrink-0 grid-cols-[minmax(280px,0.9fr)_minmax(400px,1.2fr)] items-stretch gap-6 max-[1000px]:grid-cols-2 max-[1000px]:gap-[18px] max-[700px]:grid-cols-1 max-[700px]:gap-[18px]">
         <section aria-label="출력 대상" className={PANEL}>
           <div className={PANEL_HEAD}>
-            <div role="group" aria-label="출력 방식" className="flex gap-0.5 rounded-lg bg-[#ededee] p-1">
+            <div
+              role="group"
+              aria-label="출력 방식"
+              className="flex gap-0.5 rounded-lg bg-[#ededee] p-1"
+            >
               {MODES.map(([value, text]) => (
                 <button
                   key={value}
@@ -152,7 +183,8 @@ export function LocationLabelScreen({
                   onClick={() => setMode(value)}
                   className={cn(
                     'rounded-[5px] px-3.5 py-[7px] text-[13px] whitespace-nowrap text-[#71717a]',
-                    mode === value && 'bg-white font-semibold text-[#27272a] shadow-[0_1px_3px_#0000000c]'
+                    mode === value &&
+                      'bg-white font-semibold text-[#27272a] shadow-[0_1px_3px_#0000000c]'
                   )}
                 >
                   {text}
@@ -213,7 +245,10 @@ export function LocationLabelScreen({
                     submitDraft();
                   }}
                 >
-                  <ScanBarcode className="h-[17px] w-[17px] shrink-0 text-[#2563eb]" aria-hidden />
+                  <ScanBarcode
+                    className="h-[17px] w-[17px] shrink-0 text-[#2563eb]"
+                    aria-hidden
+                  />
                   <input
                     aria-label="로케이션 코드"
                     className="w-full flex-1 border-0 bg-transparent p-1 text-xs outline-0"
@@ -222,17 +257,28 @@ export function LocationLabelScreen({
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                   />
-                  <Button type="submit" className="px-3 py-1.5 text-[11px]" disabled={draft.trim() === ''}>
+                  <Button
+                    type="submit"
+                    className="px-3 py-1.5 text-[11px]"
+                    disabled={draft.trim() === ''}
+                  >
                     검색
                   </Button>
                 </form>
 
                 {found.isError ? (
-                  <p role="alert" className="mt-[13px] text-xs leading-[1.7] text-[#aa4037]">
+                  <p
+                    role="alert"
+                    className="mt-[13px] text-xs leading-[1.7] text-[#aa4037]"
+                  >
                     {errorMessage(found.error)}
                   </p>
-                ) : term !== '' && found.data && found.data.items.length === 0 ? (
-                  <p className="mt-[9px] text-[11px] leading-[1.7] text-[#71717a]">찾은 칸이 없어요.</p>
+                ) : term !== '' &&
+                  found.data &&
+                  found.data.items.length === 0 ? (
+                  <p className="mt-[9px] text-[11px] leading-[1.7] text-[#71717a]">
+                    찾은 칸이 없어요.
+                  </p>
                 ) : (
                   <ul className="mt-[17px] flex max-h-[230px] flex-col overflow-auto border-t border-[#e4e4e7]">
                     {(found.data?.items ?? []).map((item) => {
@@ -245,10 +291,16 @@ export function LocationLabelScreen({
                             aria-label={`${item.code} 고르기`}
                             disabled={already}
                             className="flex w-full items-center justify-between gap-3 px-1 py-3.5 text-left text-xs hover:bg-[#fafafa] disabled:opacity-60"
-                            onClick={() => add({ id: item.id, code: item.code })}
+                            onClick={() =>
+                              add({ id: item.id, code: item.code })
+                            }
                           >
-                            <strong className="font-[550] text-[#27272a]">{item.code}</strong>
-                            <span className="text-[11px] text-[#71717a]">{already ? '선택됨' : '+ 추가'}</span>
+                            <strong className="font-[550] text-[#27272a]">
+                              {item.code}
+                            </strong>
+                            <span className="text-[11px] text-[#71717a]">
+                              {already ? '선택됨' : '+ 추가'}
+                            </span>
                           </button>
                         </li>
                       );
@@ -264,12 +316,18 @@ export function LocationLabelScreen({
                       type="button"
                       aria-label={`${p.code} 빼기`}
                       className="rounded-[5px] border border-[#e4e4e7] bg-[#fafafa] px-2.5 py-2 text-xs"
-                      onClick={() => setPicked((prev) => prev.filter((x) => x.id !== p.id))}
+                      onClick={() =>
+                        setPicked((prev) => prev.filter((x) => x.id !== p.id))
+                      }
                     >
                       {p.code} <span className="ml-2 text-[#71717a]">×</span>
                     </button>
                   ))}
-                  {picked.length === 0 ? <small className="text-[#71717a]">출력할 칸을 추가하세요.</small> : null}
+                  {picked.length === 0 ? (
+                    <small className="text-[#71717a]">
+                      출력할 칸을 추가하세요.
+                    </small>
+                  ) : null}
                 </div>
               </>
             )}
@@ -278,7 +336,9 @@ export function LocationLabelScreen({
 
         <section aria-label="출력 미리보기" className={PANEL}>
           <div className={PANEL_HEAD}>
-            <h3 className="text-base font-semibold text-[#27272a]">출력 미리보기</h3>
+            <h3 className="text-base font-semibold text-[#27272a]">
+              출력 미리보기
+            </h3>
             <span className="text-[15px] font-[650] tabular-nums">{`${total}장`}</span>
           </div>
 
@@ -289,7 +349,10 @@ export function LocationLabelScreen({
               </p>
             </div>
           ) : rackLoading ? (
-            <div role="status" className="grid flex-1 place-items-center px-6 py-[65px] text-center text-[13px] text-[#71717a]">
+            <div
+              role="status"
+              className="grid flex-1 place-items-center px-6 py-[65px] text-center text-[13px] text-[#71717a]"
+            >
               랙의 칸을 불러오고 있어요.
             </div>
           ) : rackEmpty ? (
@@ -303,11 +366,15 @@ export function LocationLabelScreen({
                   key={code}
                   className="rounded border border-[#d4d4d8] bg-white px-2 py-3.5 text-center text-[#27272a]"
                 >
-                  <strong className="text-xl tracking-[0.4px] whitespace-nowrap">{code}</strong>
+                  <strong className="text-xl tracking-[0.4px] whitespace-nowrap">
+                    {code}
+                  </strong>
                   <div className="mx-auto mt-3 mb-1.5 max-w-[180px]">
                     <CodeBars code={code} />
                   </div>
-                  <span className="text-[10px] text-[#71717a]">{warehouseName}</span>
+                  <span className="text-[10px] text-[#71717a]">
+                    {warehouseName}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -326,14 +393,25 @@ export function LocationLabelScreen({
           <div className="mt-auto border-t border-[#e4e4e7] p-[22px]">
             <div className="mb-[17px] flex items-center justify-between text-[13px]">
               <span className="text-[#71717a]">
-                {mode === 'rack' ? (rack ? `${rackLabelOf(rack)} 랙` : '랙 선택 전') : '선택한 로케이션'}
+                {mode === 'rack'
+                  ? rack
+                    ? `${rackLabelOf(rack)} 랙`
+                    : '랙 선택 전'
+                  : '선택한 로케이션'}
               </span>
               <strong className="tabular-nums">{`총 ${total}장`}</strong>
             </div>
-            <Button type="button" className="w-full py-2.5" disabled={busy || !canPrint} onClick={printCurrent}>
+            <Button
+              type="button"
+              className="w-full py-2.5"
+              disabled={busy || !canPrint}
+              onClick={printCurrent}
+            >
               {mode === 'rack' ? '랙 전체 출력' : '고른 칸 출력'}
             </Button>
-            <p className="mt-3 text-center text-[11px] text-[#71717a]">코드 순서로 나와요</p>
+            <p className="mt-3 text-center text-[11px] text-[#71717a]">
+              코드 순서로 나와요
+            </p>
           </div>
         </section>
       </div>
@@ -345,13 +423,26 @@ export function LocationLabelScreen({
 
 function CodeBars({ code }: { code: string }) {
   try {
-    return <Barcode bits={encodeCode128B(code)} label={`${code} 바코드`} height={36} fluid />;
+    return (
+      <Barcode
+        bits={encodeCode128B(code)}
+        label={`${code} 바코드`}
+        height={36}
+        fluid
+      />
+    );
   } catch {
     return null;
   }
 }
 
-function SkipList({ skipped, picked }: { skipped: LabelBatch['skipped']; picked: Picked[] }) {
+function SkipList({
+  skipped,
+  picked,
+}: {
+  skipped: LabelBatch['skipped'];
+  picked: Picked[];
+}) {
   return (
     <ul>
       {skipLines(skipped, picked).map((line) => (
@@ -388,7 +479,11 @@ function OutcomeText({ outcome }: { outcome: Outcome }) {
     case 'nothing':
       return (
         <div role="alert" className="text-[13px] text-[#aa4037]">
-          {r.skipped.length ? <SkipList skipped={r.skipped} picked={outcome.picked} /> : <p>찍을 라벨이 없어요</p>}
+          {r.skipped.length ? (
+            <SkipList skipped={r.skipped} picked={outcome.picked} />
+          ) : (
+            <p>찍을 라벨이 없어요</p>
+          )}
         </div>
       );
     case 'sent':

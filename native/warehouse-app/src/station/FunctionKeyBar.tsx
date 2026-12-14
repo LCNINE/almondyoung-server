@@ -1,5 +1,9 @@
 import { cn } from '../core/design/cn';
-import { useKeyHints, useRegistryApi, useResolvedActions } from './ActionRegistry';
+import {
+  useKeyHints,
+  useRegistryApi,
+  useResolvedActions,
+} from './ActionRegistry';
 import { functionBarItems } from './actions';
 import { Kbd } from './Kbd';
 import { modalOpen } from './useStationKeys';
@@ -38,7 +42,10 @@ export function FunctionKeyBar() {
     >
       {items.filter((action) => action !== escape).map(button)}
       {hints.length > 0 && (
-        <div aria-label="키 안내" className="ml-auto flex items-center gap-4 text-[11px] text-[#71717a]">
+        <div
+          aria-label="키 안내"
+          className="ml-auto flex items-center gap-4 text-[11px] text-[#71717a]"
+        >
           {hints.map((hint) => (
             <span key={hint.keys} className="flex items-center gap-1.5">
               <Kbd tone="outline">{hint.keys}</Kbd>

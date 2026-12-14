@@ -4,7 +4,10 @@ import { Check, TriangleAlert } from 'lucide-react';
 import { formatTrackingNo } from '../../domains/outbound/inspection';
 import { scanWaitingMessage } from './panels';
 
-export type ConnectionLoss = { phase: 'lost' | 'restored'; cause: 'queued' | 'dropped' };
+export type ConnectionLoss = {
+  phase: 'lost' | 'restored';
+  cause: 'queued' | 'dropped';
+};
 export type ConnectionProbe = 'idle' | 'checking' | 'failed' | 'server';
 
 export function ConnectionDialog({
@@ -39,7 +42,8 @@ export function ConnectionDialog({
   useEffect(() => {
     const root = rootRef.current;
     const hidden = Array.from(document.body.children).filter(
-      (child): child is HTMLElement => child instanceof HTMLElement && child !== root && !child.inert
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement && child !== root && !child.inert
     );
     hidden.forEach((child) => {
       child.inert = true;
@@ -64,7 +68,10 @@ export function ConnectionDialog({
           : '연결이 복구될 때까지 스캔할 수 없습니다.';
 
   return createPortal(
-    <div ref={rootRef} className="fixed inset-0 z-50 flex items-center justify-center bg-[#18181b55] p-4">
+    <div
+      ref={rootRef}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#18181b55] p-4"
+    >
       <div
         role="alertdialog"
         aria-modal="true"
@@ -79,7 +86,13 @@ export function ConnectionDialog({
             tabIndex={-1}
             className="flex items-center gap-2.5 text-[19px] leading-[1.4] font-[650] tracking-[-0.5px] outline-none max-[600px]:text-[17px]"
           >
-            <Icon className={restored ? 'h-5 w-5 text-[#52525b]' : 'h-5 w-5 text-[#b42318]'} strokeWidth={1.8} aria-hidden />
+            <Icon
+              className={
+                restored ? 'h-5 w-5 text-[#52525b]' : 'h-5 w-5 text-[#b42318]'
+              }
+              strokeWidth={1.8}
+              aria-hidden
+            />
             {restored ? '서버 연결 복구' : '서버 연결 끊김'}
           </h2>
         </div>
@@ -100,7 +113,9 @@ export function ConnectionDialog({
             )}
           </p>
           {!restored && loss.cause === 'queued' && waiting > 0 ? (
-            <p className="mt-2 text-xs leading-[1.6] text-[#71717a]">{scanWaitingMessage(waiting)}</p>
+            <p className="mt-2 text-xs leading-[1.6] text-[#71717a]">
+              {scanWaitingMessage(waiting)}
+            </p>
           ) : null}
           <dl className="mt-6 mb-[18px] flex flex-col gap-2.5">
             <div className="flex items-baseline text-[13px]">
@@ -110,11 +125,19 @@ export function ConnectionDialog({
             <div className="flex items-baseline text-[13px]">
               <dt className="w-[90px] shrink-0 text-[#71717a]">검수 수량</dt>
               <dd className="tabular-nums">
-                {scanned} / {ordered}개{!restored ? <span className="ml-2.5 text-[11px] text-[#71717a]">유지</span> : null}
+                {scanned} / {ordered}개
+                {!restored ? (
+                  <span className="ml-2.5 text-[11px] text-[#71717a]">
+                    유지
+                  </span>
+                ) : null}
               </dd>
             </div>
           </dl>
-          <p role="status" className="min-h-5 text-xs leading-[1.6] text-[#71717a]">
+          <p
+            role="status"
+            className="min-h-5 text-xs leading-[1.6] text-[#71717a]"
+          >
             {status}
           </p>
         </div>

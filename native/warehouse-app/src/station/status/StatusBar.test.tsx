@@ -3,14 +3,24 @@ import { act, render, screen } from '@testing-library/react';
 import { onlineManager } from '@tanstack/react-query';
 import { createMemoryPrefs } from '../../core/data/devicePrefs';
 import { reportServerReach } from '../../core/data/serverStatus';
-import { LABEL_PRINTER_KEY, writeLabelPrinter } from '../../core/hardware/print/labelPrinter';
-import { reportPrintOutcome, resetPrintOutcome } from '../../core/hardware/print/printerStatus';
-import { OperationContext, type WorkRuntime } from '../../core/operations/OperationContext';
+import {
+  LABEL_PRINTER_KEY,
+  writeLabelPrinter,
+} from '../../core/hardware/print/labelPrinter';
+import {
+  reportPrintOutcome,
+  resetPrintOutcome,
+} from '../../core/hardware/print/printerStatus';
+import {
+  OperationContext,
+  type WorkRuntime,
+} from '../../core/operations/OperationContext';
 import type { StoredOperation } from '../../core/operations/operationStore';
 import { BatchProgressProvider, useBatchProgress } from './batchProgress';
 import { StatusBar } from './StatusBar';
 
-const toneOf = (label: string | RegExp) => screen.getByText(label).closest('[data-tone]')?.getAttribute('data-tone');
+const toneOf = (label: string | RegExp) =>
+  screen.getByText(label).closest('[data-tone]')?.getAttribute('data-tone');
 
 function Batch() {
   useBatchProgress({ code: 'B-1002', done: 13, total: 40 });
@@ -25,7 +35,9 @@ describe('StatusBar', () => {
     expect(toneOf('프린터 미설정')).toBe('bad');
     act(() => writeLabelPrinter(prefs, 'XP-DT108B'));
     expect(toneOf('프린터 설정됨')).toBe('ok');
-    expect(screen.getByText('프린터 설정됨').closest('[data-tone]')).toHaveAttribute('title', expect.stringContaining('종이'));
+    expect(
+      screen.getByText('프린터 설정됨').closest('[data-tone]')
+    ).toHaveAttribute('title', expect.stringContaining('종이'));
     act(() => reportPrintOutcome(false));
     expect(toneOf('프린터 보내기 실패')).toBe('bad');
     act(() => writeLabelPrinter(prefs, 'XP-DT108B'));
@@ -33,7 +45,12 @@ describe('StatusBar', () => {
   });
 
   it('서버: 마지막 요청이 서버에 못 닿았으면 빨강', () => {
-    render(<StatusBar tab="F1" prefs={createMemoryPrefs({ [LABEL_PRINTER_KEY]: 'spooler://P' })} />);
+    render(
+      <StatusBar
+        tab="F1"
+        prefs={createMemoryPrefs({ [LABEL_PRINTER_KEY]: 'spooler://P' })}
+      />
+    );
     act(() => reportServerReach('down'));
     expect(toneOf('서버')).toBe('bad');
     act(() => reportServerReach('up'));
@@ -41,7 +58,12 @@ describe('StatusBar', () => {
   });
 
   it('서버: 기기가 오프라인이면 마지막 요청과 상관없이 빨강', () => {
-    render(<StatusBar tab="F1" prefs={createMemoryPrefs({ [LABEL_PRINTER_KEY]: 'spooler://P' })} />);
+    render(
+      <StatusBar
+        tab="F1"
+        prefs={createMemoryPrefs({ [LABEL_PRINTER_KEY]: 'spooler://P' })}
+      />
+    );
     act(() => reportServerReach('up'));
     act(() => onlineManager.setOnline(false));
     expect(toneOf('서버')).toBe('bad');

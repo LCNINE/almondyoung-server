@@ -15,7 +15,8 @@ const clampVolume = (n: number) => Math.min(100, Math.max(0, Math.round(n)));
 
 export function readSoundPrefs(prefs: DevicePrefs): SoundPrefs {
   const stored = prefs.get(SOUND_VOLUME_KEY);
-  const n = stored === null || stored.trim() === '' ? Number.NaN : Number(stored);
+  const n =
+    stored === null || stored.trim() === '' ? Number.NaN : Number(stored);
   return {
     volume: Number.isFinite(n) ? clampVolume(n) : DEFAULT_SOUND_PREFS.volume,
     muted: prefs.get(SOUND_MUTED_KEY) === '1',

@@ -30,9 +30,16 @@ export interface StatusInput {
 /** 보내는 중인 오퍼레이션은 이 시간이 지나거나 불확실해져야 «미전송» 이다 — 정상 전송의 깜빡임을 막는다(workStatus 와 같은 1.5초). */
 export const UNSENT_AFTER_MS = 1500;
 
-export function unsentCount(operations: readonly StoredOperation[], now: number): number {
+export function unsentCount(
+  operations: readonly StoredOperation[],
+  now: number
+): number {
   // 박스에 묶인 결과 모름은 «확인할 일» 칸이 따로 센다
-  return operations.filter((o) => !isBoxCheck(o) && (o.status === 'uncertain' || now - o.createdAt >= UNSENT_AFTER_MS)).length;
+  return operations.filter(
+    (o) =>
+      !isBoxCheck(o) &&
+      (o.status === 'uncertain' || now - o.createdAt >= UNSENT_AFTER_MS)
+  ).length;
 }
 
 /**
@@ -45,12 +52,18 @@ export function statusBarItems(input: StatusInput): StatusItem[] {
     {
       id: 'server',
       label: '서버',
-      tone: input.server === 'up' ? 'ok' : input.server === 'down' ? 'bad' : 'idle',
+      tone:
+        input.server === 'up' ? 'ok' : input.server === 'down' ? 'bad' : 'idle',
     },
   ];
-  if (input.unsent > 0) items.push({ id: 'unsent', label: `미전송 ${input.unsent}`, tone: 'warn' });
+  if (input.unsent > 0)
+    items.push({ id: 'unsent', label: `미전송 ${input.unsent}`, tone: 'warn' });
   if (input.batch && (input.tab === 'F1' || input.tab === 'F2'))
-    items.push({ id: 'batch', label: `${input.batch.code} ${input.batch.done}/${input.batch.total}`, tone: 'idle' });
+    items.push({
+      id: 'batch',
+      label: `${input.batch.code} ${input.batch.done}/${input.batch.total}`,
+      tone: 'idle',
+    });
   return items;
 }
 

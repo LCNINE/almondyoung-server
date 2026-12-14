@@ -18,7 +18,8 @@ import type { ReceiptSource } from './types';
 import { useReceiptReconciliation } from './useReceiptReconciliation';
 
 /** 취소됐으면 토스트에 띄울 「이름 N개」, 못 했으면 화면에 남길 안내 */
-export type CancelReceiptOutcome = { ok: true; detail: string } | { ok: false; notice: string };
+export type CancelReceiptOutcome =
+  { ok: true; detail: string } | { ok: false; notice: string };
 
 export interface CancelReceiptTarget {
   lineId: string;
@@ -143,16 +144,23 @@ function CancelReceiptContent({
         await po.mutateAsync({
           receiptLineId: latest.lineId,
           idempotencyKey,
-          summary: workSummary([{ name: target.skuName, quantity: latest.quantity }]),
+          summary: workSummary([
+            { name: target.skuName, quantity: latest.quantity },
+          ]),
         });
       else
         await direct.mutateAsync({
           lineId: latest.lineId,
           quantity: latest.quantity,
           idempotencyKey,
-          summary: workSummary([{ name: target.skuName, quantity: latest.quantity }]),
+          summary: workSummary([
+            { name: target.skuName, quantity: latest.quantity },
+          ]),
         });
-      onFinished({ ok: true, detail: `${target.skuName} ${latest.quantity}개` });
+      onFinished({
+        ok: true,
+        detail: `${target.skuName} ${latest.quantity}개`,
+      });
     } catch (error) {
       onFinished({
         ok: false,

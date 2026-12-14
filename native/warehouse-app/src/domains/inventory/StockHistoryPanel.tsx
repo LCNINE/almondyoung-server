@@ -41,7 +41,8 @@ const TIME_FORMAT = new Intl.DateTimeFormat('ko-KR', {
 
 function signedQuantity(event: StockHistoryEvent, warehouseId: string): string {
   const comesIn = event.toWarehouseId === warehouseId && event.toState !== null;
-  const goesOut = event.fromWarehouseId === warehouseId && event.fromState !== null;
+  const goesOut =
+    event.fromWarehouseId === warehouseId && event.fromState !== null;
 
   if (comesIn && !goesOut) {
     return `+${event.quantity}`;
@@ -54,10 +55,17 @@ function signedQuantity(event: StockHistoryEvent, warehouseId: string): string {
   return `${event.quantity}`;
 }
 
-function locationText(event: StockHistoryEvent, warehouseId: string, names: ReadonlyMap<string, string>) {
-  const name = (id: string | null) => (id ? (names.get(id) ?? '다른 위치') : null);
-  const from = event.fromWarehouseId === warehouseId ? name(event.fromLocationId) : null;
-  const to = event.toWarehouseId === warehouseId ? name(event.toLocationId) : null;
+function locationText(
+  event: StockHistoryEvent,
+  warehouseId: string,
+  names: ReadonlyMap<string, string>
+) {
+  const name = (id: string | null) =>
+    id ? (names.get(id) ?? '다른 위치') : null;
+  const from =
+    event.fromWarehouseId === warehouseId ? name(event.fromLocationId) : null;
+  const to =
+    event.toWarehouseId === warehouseId ? name(event.toLocationId) : null;
 
   if (from && to && from !== to) {
     return `${from} → ${to}`;
@@ -95,17 +103,27 @@ export function StockHistoryPanel({
       ) : (
         <ul className="max-h-[320px] divide-y divide-[#e4e4e7] overflow-auto">
           {events.map((event) => (
-            <li key={event.id} className="flex items-center gap-3 py-2.5 text-[13px]">
-              <time dateTime={event.occurredAt} className="w-[86px] shrink-0 text-xs text-[#71717a] tabular-nums">
+            <li
+              key={event.id}
+              className="flex items-center gap-3 py-2.5 text-[13px]"
+            >
+              <time
+                dateTime={event.occurredAt}
+                className="w-[86px] shrink-0 text-xs text-[#71717a] tabular-nums"
+              >
                 {TIME_FORMAT.format(new Date(event.occurredAt))}
               </time>
               <span className="min-w-0 flex-1">
-                <strong className="block font-semibold text-[#27272a]">{transitionLabel(event.transitionType)}</strong>
+                <strong className="block font-semibold text-[#27272a]">
+                  {transitionLabel(event.transitionType)}
+                </strong>
                 <small className="mt-0.5 block truncate text-xs text-[#71717a]">
                   {locationText(event, warehouseId, locationNames)}
                 </small>
               </span>
-              <strong className="font-semibold text-[#27272a] tabular-nums">{signedQuantity(event, warehouseId)}</strong>
+              <strong className="font-semibold text-[#27272a] tabular-nums">
+                {signedQuantity(event, warehouseId)}
+              </strong>
             </li>
           ))}
         </ul>

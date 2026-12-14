@@ -14,7 +14,11 @@ import { useScanner } from '../../core/hardware/scan/useScanner';
 import type { PrintRaw } from '../../core/hardware/print/labelPrinter';
 import { WarehousePicker } from '../warehouse/WarehousePicker';
 import { BatchLabelPrintButton } from './BatchLabelPrintButton';
-import { RemovedOnStartNotice, StartBatchButton, type RemovedOnStart } from './StartBatchButton';
+import {
+  RemovedOnStartNotice,
+  StartBatchButton,
+  type RemovedOnStart,
+} from './StartBatchButton';
 import { batchNameOf } from './batchStatus';
 import { JoinBoxPanel } from './JoinBoxPanel';
 import { RemoveBoxPanel } from './RemoveBoxPanel';
@@ -56,8 +60,13 @@ function OutboundQueueContent({
     labelRunning.current = running;
     setPrintingBatch(running ? batchId : null);
   };
-  const [panel, setPanel] = useState<{ kind: 'join' | 'remove'; batchId: string } | null>(null);
-  const [removedOnStart, setRemovedOnStart] = useState<Record<string, RemovedOnStart>>({});
+  const [panel, setPanel] = useState<{
+    kind: 'join' | 'remove';
+    batchId: string;
+  } | null>(null);
+  const [removedOnStart, setRemovedOnStart] = useState<
+    Record<string, RemovedOnStart>
+  >({});
   // 패널이 열려 있으면 스캔은 패널이 받는다 — 같은 스캔이 박스 열기로도 가면 안 된다.
   const panelOpen = useRef(false);
   panelOpen.current = panel !== null;
@@ -210,7 +219,8 @@ function OutboundQueueContent({
             <ul className="text-sm">
               {printGate.changes.map((c) => (
                 <li key={`${c.locationCode}-${c.skuId}`}>
-                  [{c.locationCode}] {c.name} {c.printedQty}개 → {c.currentQty}개
+                  [{c.locationCode}] {c.name} {c.printedQty}개 → {c.currentQty}
+                  개
                 </li>
               ))}
             </ul>
@@ -244,18 +254,29 @@ function OutboundQueueContent({
           {batches.map((batch) => (
             <li key={batch.id} className="rounded border px-3 py-2">
               <p className="font-medium">{batch.batchNumber}</p>
-              {batchNameOf(batch) && <p className="text-sm text-neutral-500">{batchNameOf(batch)}</p>}
+              {batchNameOf(batch) && (
+                <p className="text-sm text-neutral-500">{batchNameOf(batch)}</p>
+              )}
               <p className="text-sm text-neutral-500">
                 {batch.totalItems}상자 · {batch.totalQty}개
               </p>
               {batch.withdrawingItems > 0 && (
-                <p className="text-sm text-amber-700">빠지는 중 {batch.withdrawingItems}</p>
+                <p className="text-sm text-amber-700">
+                  빠지는 중 {batch.withdrawingItems}
+                </p>
               )}
-              {removedOnStart[batch.id] ? <RemovedOnStartNotice outcome={removedOnStart[batch.id]} /> : null}
+              {removedOnStart[batch.id] ? (
+                <RemovedOnStartNotice outcome={removedOnStart[batch.id]} />
+              ) : null}
               {batch.startedAt === null ? (
                 <StartBatchButton
                   batchId={batch.id}
-                  onStarted={(outcome) => setRemovedOnStart((prev) => ({ ...prev, [batch.id]: outcome }))}
+                  onStarted={(outcome) =>
+                    setRemovedOnStart((prev) => ({
+                      ...prev,
+                      [batch.id]: outcome,
+                    }))
+                  }
                 />
               ) : (
                 <div className="flex flex-wrap gap-2">
@@ -274,13 +295,17 @@ function OutboundQueueContent({
                   )}
                   <Button
                     type="button"
-                    onClick={() => setPanel({ kind: 'join', batchId: batch.id })}
+                    onClick={() =>
+                      setPanel({ kind: 'join', batchId: batch.id })
+                    }
                   >
                     상자 넣기
                   </Button>
                   <Button
                     type="button"
-                    onClick={() => setPanel({ kind: 'remove', batchId: batch.id })}
+                    onClick={() =>
+                      setPanel({ kind: 'remove', batchId: batch.id })
+                    }
                   >
                     상자 빼기
                   </Button>
