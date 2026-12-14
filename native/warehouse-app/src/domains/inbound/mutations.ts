@@ -25,6 +25,7 @@ function invalidateAfterLedgerWrite(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: ['expected-arrivals'] });
   void qc.invalidateQueries({ queryKey: ['location-contents'] });
   void qc.invalidateQueries({ queryKey: ['warehouse-shelves'] });
+  void qc.invalidateQueries({ queryKey: ['location-history'] });
   void qc.invalidateQueries({ queryKey: ['sku-warehouse-stock'] });
   void qc.invalidateQueries({ queryKey: ['sku-stock-summary'] });
   // 적치를 건너뛴 라인은 큐에 나타나야 하고, 큐에서 적치한 라인은 사라져야 한다.

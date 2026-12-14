@@ -65,6 +65,26 @@ function setup(shelves: () => unknown = () => SHELVES) {
             },
           ],
         };
+      if (o.path === '/inventory/stocks/location/l-1/history?limit=20')
+        return {
+          locationId: 'l-1',
+          items: [
+            {
+              eventId: 'e-2',
+              occurredAt: '2026-12-14T03:00:00.000Z',
+              transitionType: 'MOVE',
+              skuName: '젤 패드',
+              quantity: -2,
+            },
+            {
+              eventId: 'e-1',
+              occurredAt: '2026-12-14T01:00:00.000Z',
+              transitionType: 'RECEIVE',
+              skuName: '젤 패드',
+              quantity: 12,
+            },
+          ],
+        };
       throw new Error(`${o.path} → 404`);
     }) as unknown as ApiClient['request'],
   };
@@ -103,13 +123,19 @@ it('검색하면 선반 코드·이름과 첫 상품이 아닌 상품 이름으�
   expect(within(list).queryByText('A 2칸')).toBeNull();
 });
 
-it('열기를 누르면 그 선반의 상품과 판매 불가 재고를 보이고, 목록으로 돌아온다', async () => {
+it('열기를 누르면 그 선반의 상품·판매 불가 재고와 최근 변동을 보이고, 목록으로 돌아온다', async () => {
   setup();
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'A-01 열기' }));
   const shelf = screen.getByRole('region', { name: 'A-01 선반' });
   expect(await within(shelf).findByText('10개')).toBeInTheDocument();
   expect(within(shelf).getByText('GP-050 · 판매 불가')).toBeInTheDocument();
+  const changes = await within(shelf).findByRole('list', { name: '최근 변동' });
+  const lines = within(changes).getAllByRole('listitem');
+  expect(lines[0]).toHaveTextContent('이동');
+  expect(lines[0]).toHaveTextContent('-2');
+  expect(lines[1]).toHaveTextContent('입고');
+  expect(lines[1]).toHaveTextContent('+12');
   await user.click(within(shelf).getByRole('button', { name: '‹ 목록으로' }));
   expect(screen.getByRole('region', { name: '선반 목록' })).toBeInTheDocument();
 });

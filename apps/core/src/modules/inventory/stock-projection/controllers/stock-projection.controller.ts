@@ -2,11 +2,13 @@ import {
   BadRequestException,
   Body,
   Controller,
+  DefaultValuePipe,
   Delete,
   Get,
   HttpCode,
   HttpStatus,
   Param,
+  ParseIntPipe,
   ParseUUIDPipe,
   Query,
 } from '@nestjs/common';
@@ -18,7 +20,12 @@ import { CurrentStockDto } from '../dto/current-stock.dto';
 import { GetStockQueryDto } from '../dto/get-stock-query.dto';
 import { GetStockSummaryListQueryDto, StockSummaryListItemDto } from '../dto/stock-summary-list.dto';
 import { SkuStockSummaryDto } from '../dto/sku-stock-summary.dto';
-import { LocationContentsDto, ReturnZoneGoodsDto, WarehouseShelvesDto } from '../dto/location-contents.dto';
+import {
+  LocationContentsDto,
+  LocationHistoryDto,
+  ReturnZoneGoodsDto,
+  WarehouseShelvesDto,
+} from '../dto/location-contents.dto';
 import { InboundPipelineResponseDto } from '../dto/inbound-pipeline.dto';
 import { ExpectedArrivalsResponseDto } from '../dto/expected-arrivals.dto';
 import { StockProjectionService } from '../services/stock-projection.service';
@@ -146,6 +153,22 @@ export class StockProjectionController {
   @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })
   async getLocationContents(@Param('locationId') locationId: string): Promise<LocationContentsDto> {
     return this.stockProjection.getLocationContents(locationId);
+  }
+
+  @RequirePermission('inventory.stock.read')
+  @Get('/stocks/location/:locationId/history')
+  @ApiOperation({ summary: '선반의 최근 재고 변동 (들어옴 +, 나감 -)' })
+  @ApiParam({ name: 'locationId', description: '로케이션 ID' })
+  @ApiQuery({ name: 'limit', required: false, description: '1~100, 기본 20' })
+  @ApiResponse({ status: 200, type: LocationHistoryDto })
+  @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })
+  async getLocationHistory(
+    @Param('locationId', new ParseUUIDPipe()) locationId: string,
+    @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number,
+  ): Promise<LocationHistoryDto> {
+    if (limit < 1 || limit > 100) throw new BadRequestException('limit 은 1~100 이어야 합니다');
+
+    return this.stockProjection.getLocationHistory(locationId, limit);
   }
 
   @RequirePermission('inventory.stock.read')

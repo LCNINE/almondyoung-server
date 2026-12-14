@@ -5,6 +5,10 @@ import { LoadFailure } from '../../core/design/LoadFailure';
 import { useWarehouse } from '../../app/warehouse-context';
 import { WarehousePicker } from '../../domains/warehouse/WarehousePicker';
 import { useLocationContents } from '../../domains/movement/useLocationContents';
+import {
+  TIME_FORMAT,
+  transitionLabel,
+} from '../../domains/inventory/StockHistoryPanel';
 
 interface Shelf {
   locationId: string;
@@ -14,6 +18,26 @@ interface Shelf {
   skuCount: number;
   quantity: number;
   skuNames: string[];
+}
+
+interface ShelfChange {
+  eventId: string;
+  occurredAt: string;
+  transitionType: string;
+  skuName: string;
+  quantity: number;
+}
+
+function useShelfHistory(locationId: string) {
+  const api = useApiClient();
+
+  return useQuery({
+    queryKey: ['location-history', locationId],
+    queryFn: () =>
+      api.request<{ locationId: string; items: ShelfChange[] }>({
+        path: `/inventory/stocks/location/${locationId}/history?limit=20`,
+      }),
+  });
 }
 
 function useShelves(warehouseId: string | null) {
@@ -156,6 +180,7 @@ export function LocationsScreen() {
 
 function ShelfDetail({ shelf, onBack }: { shelf: Shelf; onBack(): void }) {
   const contents = useLocationContents(shelf.locationId);
+  const history = useShelfHistory(shelf.locationId);
   const rows = (contents.data?.items ?? []).filter((i) => i.quantity > 0);
 
   return (
@@ -211,6 +236,47 @@ function ShelfDetail({ shelf, onBack }: { shelf: Shelf; onBack(): void }) {
           <span className="font-bold text-[#4f6bed]">{item.quantity}개</span>
         </div>
       ))}
+      <div className="border-t border-[#eceef1] bg-[#fafafa] px-5 py-2.5 text-sm font-bold">
+        최근 변동
+      </div>
+      {history.isError && (
+        <div className="p-4">
+          <LoadFailure
+            message="최근 변동을 불러오지 못했어요."
+            error={history.error}
+            retrying={history.isFetching}
+            onRetry={() => void history.refetch()}
+          />
+        </div>
+      )}
+      {history.data && history.data.items.length === 0 && (
+        <p className="px-5 py-4 text-sm text-[#71717a]">변동 기록이 없어요.</p>
+      )}
+      <ul aria-label="최근 변동">
+        {history.data?.items.map((e) => (
+          <li
+            key={e.eventId}
+            className="flex items-center gap-3 border-t border-[#f1f2f4] px-5 py-2.5 text-sm first:border-t-0"
+          >
+            <span className="w-[86px] shrink-0 text-xs text-[#71717a] tabular-nums">
+              {TIME_FORMAT.format(new Date(e.occurredAt))}
+            </span>
+            <span className="w-[92px] shrink-0">
+              {transitionLabel(e.transitionType)}
+            </span>
+            <span className="min-w-0 flex-1 truncate">{e.skuName}</span>
+            <span
+              className={`font-bold tabular-nums ${e.quantity > 0 ? 'text-[#2563eb]' : e.quantity < 0 ? 'text-[#dc2626]' : 'text-[#71717a]'}`}
+            >
+              {e.quantity > 0
+                ? `+${e.quantity}`
+                : e.quantity === 0
+                  ? '상태 변경'
+                  : e.quantity}
+            </span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

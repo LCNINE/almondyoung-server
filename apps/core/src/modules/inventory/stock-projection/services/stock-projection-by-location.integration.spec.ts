@@ -434,3 +434,85 @@ describeIfDb('getWarehouseShelves (DB integration, rollback-only)', () => {
     });
   });
 });
+
+describeIfDb('getLocationHistory (DB integration, rollback-only)', () => {
+  it('그 선반에 들어오고 나간 확정 변동을 최근 것부터, 들어옴은 +·나감은 - 로 상품과 함께 주고 취소된 변동과 그 취소분은 뺀다', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku, locA, locB } = await seedEntities(tx);
+      const at = (m: number) => new Date(Date.UTC(2026, 11, 14, 0, m));
+      const [voided] = await tx
+        .insert(wmsTables.stockEvents)
+        .values({
+          skuId: sku.id,
+          toWarehouseId: warehouse.id,
+          toLocationId: locA.id,
+          toState: 'ON_HAND',
+          transitionType: 'RECEIVE',
+          quantity: 99,
+          occurredAt: at(4),
+        })
+        .returning();
+      await tx.insert(wmsTables.stockEvents).values([
+        {
+          skuId: sku.id,
+          toWarehouseId: warehouse.id,
+          toLocationId: locA.id,
+          toState: 'ON_HAND',
+          transitionType: 'RECEIVE',
+          quantity: 5,
+          occurredAt: at(1),
+        },
+        {
+          skuId: sku.id,
+          fromWarehouseId: warehouse.id,
+          fromLocationId: locA.id,
+          fromState: 'ON_HAND',
+          toWarehouseId: warehouse.id,
+          toLocationId: locB.id,
+          toState: 'ON_HAND',
+          transitionType: 'MOVE',
+          quantity: 2,
+          occurredAt: at(2),
+        },
+        {
+          skuId: sku.id,
+          fromWarehouseId: warehouse.id,
+          fromLocationId: locB.id,
+          fromState: 'ON_HAND',
+          transitionType: 'SHIP',
+          quantity: 1,
+          occurredAt: at(3),
+        },
+        {
+          skuId: sku.id,
+          fromWarehouseId: warehouse.id,
+          fromLocationId: locA.id,
+          fromState: 'ON_HAND',
+          transitionType: 'ADJUST_DOWN',
+          quantity: 99,
+          occurredAt: at(5),
+          reversalOfEventId: voided.id,
+        },
+      ]);
+      await tx
+        .update(wmsTables.stockEvents)
+        .set({ voidedByEventId: voided.id })
+        .where(dsql`${wmsTables.stockEvents.id} = ${voided.id}`);
+
+      const result = await reader.getLocationHistory(locA.id, 20, tx);
+
+      expect(result.locationId).toBe(locA.id);
+      expect(result.items.map((i) => [i.transitionType, i.quantity, i.skuName])).toEqual([
+        ['MOVE', -2, 'it-sku'],
+        ['RECEIVE', 5, 'it-sku'],
+      ]);
+      expect(result.items[1].occurredAt.toISOString()).toBe(at(1).toISOString());
+    });
+  });
+
+  it('없는 선반은 NotFoundError 를 던진다', async () => {
+    await inRollbackTx(async (tx) => {
+      await expect(reader.getLocationHistory(randomUUID(), 20, tx)).rejects.toThrow(NotFoundError);
+    });
+  });
+});

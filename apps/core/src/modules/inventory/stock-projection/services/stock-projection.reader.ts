@@ -26,7 +26,12 @@ import { GetStockSummaryListQueryDto, StockSummaryListItemDto } from '../dto/sto
 import { CurrentStockDto } from '../dto/current-stock.dto';
 import { SkuStockSummaryDto } from '../dto/sku-stock-summary.dto';
 import { PaginatedResponseDto } from '../../shared/dto';
-import { LocationContentsDto, ReturnZoneGoodsDto, WarehouseShelvesDto } from '../dto/location-contents.dto';
+import {
+  LocationContentsDto,
+  LocationHistoryDto,
+  ReturnZoneGoodsDto,
+  WarehouseShelvesDto,
+} from '../dto/location-contents.dto';
 import { readLocationStockAvailability } from '../../shared/availability/location-stock-availability';
 import { physicalQuantity } from './physical-quantity';
 import { GetStockSummaryByGroupQueryDto, StockSummaryByGroupResponseDto } from '../dto/stock-summary-by-group.dto';
@@ -613,6 +618,54 @@ export class StockProjectionReader {
         .orderBy(locations.code);
 
       return { warehouseId, items: rows };
+    }, tx);
+  }
+
+  async getLocationHistory(locationId: string, limit: number, tx?: DbTx): Promise<LocationHistoryDto> {
+    return this.dbService.run(async (trx) => {
+      const { locations, stockEvents, skus } = wmsTables;
+      const [location] = await trx
+        .select({ id: locations.id })
+        .from(locations)
+        .where(eq(locations.id, locationId))
+        .limit(1);
+      if (!location) throw new NotFoundError(`Location not found: ${locationId}`);
+
+      const rows = await trx
+        .select({
+          eventId: stockEvents.id,
+          occurredAt: stockEvents.occurredAt,
+          transitionType: stockEvents.transitionType,
+          skuId: stockEvents.skuId,
+          skuCode: skus.code,
+          skuName: skus.name,
+          fromLocationId: stockEvents.fromLocationId,
+          toLocationId: stockEvents.toLocationId,
+          quantity: stockEvents.quantity,
+          reason: stockEvents.reason,
+        })
+        .from(stockEvents)
+        .innerJoin(skus, eq(skus.id, stockEvents.skuId))
+        .where(
+          and(
+            or(eq(stockEvents.fromLocationId, locationId), eq(stockEvents.toLocationId, locationId)),
+            eq(stockEvents.eventStatus, 'POSTED'),
+            isNull(stockEvents.voidedByEventId),
+            isNull(stockEvents.reversalOfEventId),
+          ),
+        )
+        .orderBy(desc(stockEvents.occurredAt), desc(stockEvents.recordedAt))
+        .limit(limit);
+
+      return {
+        locationId,
+        items: rows.map(({ fromLocationId, toLocationId, quantity, ...row }) => {
+          const into = toLocationId === locationId;
+          const outOf = fromLocationId === locationId;
+
+          return { ...row, quantity: into === outOf ? 0 : into ? quantity : -quantity };
+        }),
+      };
     }, tx);
   }
 

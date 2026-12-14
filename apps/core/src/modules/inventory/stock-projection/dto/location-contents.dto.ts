@@ -108,3 +108,37 @@ export class WarehouseShelvesDto {
   @ApiProperty({ type: [WarehouseShelfItemDto] })
   items: WarehouseShelfItemDto[];
 }
+
+export class LocationHistoryItemDto {
+  @ApiProperty()
+  eventId: string;
+
+  @ApiProperty()
+  occurredAt: Date;
+
+  @ApiProperty({ description: 'RECEIVE·SHIP·MOVE·SCRAP·ADJUST_UP·ADJUST_DOWN 등' })
+  transitionType: string;
+
+  @ApiProperty()
+  skuId: string;
+
+  @ApiProperty()
+  skuCode: string;
+
+  @ApiProperty()
+  skuName: string;
+
+  @ApiProperty({ description: '이 선반 기준 들어옴은 +, 나감은 -, 선반 안에서 상태만 바뀌면 0' })
+  quantity: number;
+
+  @ApiProperty({ type: String, nullable: true })
+  reason: string | null;
+}
+
+export class LocationHistoryDto {
+  @ApiProperty()
+  locationId: string;
+
+  @ApiProperty({ type: [LocationHistoryItemDto] })
+  items: LocationHistoryItemDto[];
+}
