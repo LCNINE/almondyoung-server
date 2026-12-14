@@ -390,7 +390,10 @@ async function capture(browser, width) {
     await page
       .getByRole('textbox', { name: '검색어', exact: true })
       .fill('MOCK-1001');
-    await page.getByRole('button', { name: '찾기' }).click();
+    await page
+      .getByLabel('주문 찾기')
+      .getByRole('button', { name: '찾기' })
+      .click();
     await page.getByText('검색 결과 1건').waitFor({ timeout: 30_000 });
     await page
       .getByRole('combobox', { name: '찾을 기준' })
@@ -404,7 +407,10 @@ async function capture(browser, width) {
           response.url().endsWith('/sales-orders/search') &&
           response.request().postDataJSON()?.keyword === 'SIMPLE-TRACK-1'
       ),
-      page.getByRole('button', { name: '찾기' }).click(),
+      page
+        .getByLabel('주문 찾기')
+        .getByRole('button', { name: '찾기' })
+        .click(),
     ]);
 
     await page.getByRole('checkbox', { name: '자세히 찾기' }).check();
@@ -424,7 +430,10 @@ async function capture(browser, width) {
           response.url().endsWith('/sales-orders/search') &&
           response.request().postDataJSON()?.secondaryKeyword === '모의 상품'
       ),
-      page.getByRole('button', { name: '찾기' }).click(),
+      page
+        .getByLabel('주문 찾기')
+        .getByRole('button', { name: '찾기' })
+        .click(),
     ]);
 
     const returnButton = page.getByRole('button', {
