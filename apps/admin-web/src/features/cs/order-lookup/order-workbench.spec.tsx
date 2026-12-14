@@ -60,6 +60,17 @@ it('주문을 고를 때 작업 미리보기를 보내지 않고, 닫힌 주문 
   expect(
     screen.getByRole('link', { name: '반품·교환 진행 내역' })
   ).toBeTruthy();
+  expect(
+    screen
+      .getByRole('button', { name: '먼저 보내기·순위 바꾸기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+  expect(
+    screen
+      .getByRole('button', { name: '잠깐 멈추기·배정에서 빼기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+  expect(screen.getByRole('link', { name: '반품·교환 확인하기' })).toBeTruthy();
 });
 
 it('권한이 없으면 취소를 회색으로 두고 필요 권한과 갈 곳을 보인다', () => {
@@ -94,6 +105,7 @@ it('상자 조회 실패와 확인 불가 값을 구분하고 다시 불러오�
         } as never
       }
       paymentPending={false}
+      paymentFailed={false}
       confirmedAt={Date.parse('2026-12-14T00:00:00Z')}
       stale
       refreshing={false}
@@ -106,4 +118,22 @@ it('상자 조회 실패와 확인 불가 값을 구분하고 다시 불러오�
   expect(screen.getByText(/확인 불가 · 결제 화면에서 확인/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '다시 불러오기' }));
   expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+it('Medusa 결제 조회 실패를 다른 채널의 확인 불가와 구분한다', () => {
+  render(
+    <OrderStatusStrip
+      order={
+        { id: 'test', status: 'confirmed', fulfillmentOrder: null } as never
+      }
+      paymentPending={false}
+      paymentFailed
+      confirmedAt={0}
+      stale={false}
+      refreshing={false}
+      onRefresh={jest.fn()}
+    />
+  );
+
+  expect(screen.getByText('조회 실패 · 결제 화면에서 다시 확인')).toBeTruthy();
 });

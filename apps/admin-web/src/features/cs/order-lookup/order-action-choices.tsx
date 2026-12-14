@@ -21,6 +21,26 @@ const LATER_ACTIONS = [
     destination: '주문 담당자에게 넘기세요.',
   },
   {
+    label: '먼저 보내기·순위 바꾸기',
+    reason: '셀메이트 우선할당과 같은 작업인지 확인되지 않았습니다.',
+    destination: '출고 상세에서 현재 배정 순위를 확인하세요.',
+  },
+  {
+    label: '상자 나누기·합치기',
+    reason: '상자와 다른 주문에 미치는 영향을 확인 중입니다.',
+    destination: '출고 담당자에게 넘기세요.',
+  },
+  {
+    label: '잠깐 멈추기·배정에서 빼기',
+    reason: '주문 편집과 다른 보류·배정 명령입니다.',
+    destination: '출고 상세에서 대상 상자를 확인하세요.',
+  },
+  {
+    label: '공급처 직배송',
+    reason: '공급처와 상자 상태에 맞는 작업 연결을 확인 중입니다.',
+    destination: '출고 담당자에게 넘기세요.',
+  },
+  {
     label: '출고 되돌리기',
     reason: '상품 취소와 다른 출고 명령입니다.',
     destination: '출고 상세에서 확인하세요.',
@@ -109,6 +129,28 @@ export function OrderActionChoices({
             </p>
           </li>
         ))}
+        <li className="rounded-md border border-gray-200 p-2">
+          {returnHref ? (
+            <Link
+              href={returnHref}
+              className="font-medium text-primary underline"
+            >
+              반품·교환 확인하기
+            </Link>
+          ) : (
+            <button
+              type="button"
+              disabled
+              className="font-medium text-gray-500"
+            >
+              반품·교환 확인하기
+            </button>
+          )}
+          <p className="mt-1 text-xs text-gray-600">
+            상품 취소와 다른 작업입니다. 반품·교환 화면에서 진행 내역을
+            확인하세요.
+          </p>
+        </li>
       </ul>
     </section>
   );

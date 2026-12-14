@@ -1173,8 +1173,11 @@ export default function CsOrderLookup({
   const medusaOrderId = order?.channelOrderId?.startsWith('order_')
     ? order.channelOrderId
     : undefined;
-  const { data: medusaOrder, isPending: medusaPending } =
-    useMedusaOrderById(medusaOrderId);
+  const {
+    data: medusaOrder,
+    isPending: medusaPending,
+    isError: medusaError,
+  } = useMedusaOrderById(medusaOrderId);
   const almondDesignByItem = useMemo(
     () =>
       new Map(
@@ -1311,6 +1314,7 @@ export default function CsOrderLookup({
               order={order}
               paymentStatus={medusaOrder?.order?.payment_status}
               paymentPending={!!medusaOrderId && medusaPending}
+              paymentFailed={!!medusaOrderId && medusaError}
               confirmedAt={dataUpdatedAt}
               stale={!!error}
               refreshing={isFetching}

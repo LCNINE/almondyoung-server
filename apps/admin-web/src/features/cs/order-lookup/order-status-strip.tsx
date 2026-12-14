@@ -25,6 +25,7 @@ export function OrderStatusStrip({
   order,
   paymentStatus,
   paymentPending,
+  paymentFailed,
   confirmedAt,
   stale,
   refreshing,
@@ -33,6 +34,7 @@ export function OrderStatusStrip({
   order: SalesOrderDto;
   paymentStatus?: string;
   paymentPending: boolean;
+  paymentFailed: boolean;
   confirmedAt: number;
   stale: boolean;
   refreshing: boolean;
@@ -64,9 +66,11 @@ export function OrderStatusStrip({
 
   const payment = paymentStatus
     ? paymentStatusLabel(paymentStatus)
-    : paymentPending
-      ? '확인 중'
-      : '확인 불가 · 결제 화면에서 확인';
+    : paymentFailed
+      ? '조회 실패 · 결제 화면에서 다시 확인'
+      : paymentPending
+        ? '확인 중'
+        : '확인 불가 · 결제 화면에서 확인';
 
   return (
     <section
