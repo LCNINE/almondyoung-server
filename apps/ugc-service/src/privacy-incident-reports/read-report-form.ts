@@ -1,6 +1,6 @@
 import { BadRequestError } from '@app/shared';
 import type { FastifyRequest } from 'fastify';
-import { MAX_IMAGE_BYTES, MAX_IMAGES } from './privacy-incident-reports.constants';
+import { MAX_IMAGE_BYTES, MAX_IMAGES, MAX_TOTAL_IMAGE_BYTES } from './privacy-incident-reports.constants';
 import type { SubmitReportInput } from './types';
 
 /** main.ts 가 `@fastify/multipart` 에 거는 한도 — 받는 동안 넘으면 스트림을 끊는다. */
@@ -23,11 +23,16 @@ export async function readReportForm(request: FastifyRequest): Promise<Omit<Subm
 
   const text: Partial<Record<TextField, string>> = {};
   const images: SubmitReportInput['images'] = [];
+  // 로그인 없이 열린 경로다 — 검증·횟수 제한보다 먼저 본문이 메모리에 쌓이므로, 합계 상한을 받는 도중에 건다.
+  let receivedBytes = 0;
   try {
     for await (const part of request.parts()) {
       if (part.type === 'file') {
         if (part.fieldname !== 'images') throw new BadRequestError('알 수 없는 첨부입니다.');
-        images.push({ buffer: await part.toBuffer(), originalName: part.filename });
+        const buffer = await part.toBuffer();
+        receivedBytes += buffer.length;
+        if (receivedBytes > MAX_TOTAL_IMAGE_BYTES) throw new BadRequestError('캡처 용량이 너무 큽니다.');
+        images.push({ buffer, originalName: part.filename });
       } else if (isTextField(part.fieldname) && typeof part.value === 'string') {
         if (part.valueTruncated) throw new BadRequestError('입력한 내용이 너무 깁니다.');
         text[part.fieldname] = part.value;

@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { usePrivacyIncidentReportImageLink } from '@/lib/services/privacy-incident-reports';
 
 /**
@@ -7,10 +8,13 @@ import { usePrivacyIncidentReportImageLink } from '@/lib/services/privacy-incide
  * 누르면 새 탭에서 크게 본다.
  */
 export function CaptureImage({ reportId, fileId, index }: { reportId: string; fileId: string; index: number }) {
-  const { data, isLoading, isError, refetch } = usePrivacyIncidentReportImageLink(reportId, fileId);
+  const { data, isLoading, isError } = usePrivacyIncidentReportImageLink(reportId, fileId);
+  // 그리다 실패한 주소. 같은 주소로는 다시 시도하지 않는다 — 새 링크를 받을 때마다 접속기록이 남기 때문이다.
+  // 링크는 만료 전에 주기적으로 새로 받으므로, 주소가 바뀌면 다시 그린다.
+  const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
 
   if (isLoading) return <div className="bg-muted h-80 w-56 animate-pulse rounded-md" />;
-  if (isError || !data) {
+  if (isError || !data || brokenUrl === data.url) {
     return (
       <div className="text-muted-foreground flex h-80 w-56 items-center justify-center rounded-md border text-xs">
         캡처를 불러오지 못했습니다.
@@ -26,8 +30,7 @@ export function CaptureImage({ reportId, fileId, index }: { reportId: string; fi
         src={data.url}
         alt={`안내 문자 캡처 ${index + 1}`}
         className="h-80 w-auto object-contain"
-        // 링크가 만료된 뒤 다시 그려지면 깨진다 — 새 링크를 받는다
-        onError={() => void refetch()}
+        onError={() => setBrokenUrl(data.url)}
       />
     </a>
   );
