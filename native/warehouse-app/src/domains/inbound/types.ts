@@ -1,3 +1,5 @@
+import type { InspectionReason } from './inspectionState';
+
 import type { ReceiptActionBlockReason } from './receiptState';
 export interface ExpectedArrivalLine {
   skuId: string;
@@ -50,6 +52,26 @@ export interface ReceivePurchaseOrderResult {
   receiptId: string;
   poId: string;
   lines: Array<{ receiptLineId: string; skuId: string; quantity: number }>;
+}
+
+export interface InspectPurchaseOrderInput {
+  poId: string;
+  warehouseId: string;
+  lines: Array<{ skuId: string; countedQty: number; reason?: InspectionReason }>;
+  idempotencyKey: string;
+}
+
+export interface InspectPurchaseOrderResult {
+  inspectionId: string;
+  poId: string;
+  receiptId: string | null;
+  extraReceiptId: string | null;
+  lines: Array<{
+    skuId: string;
+    receivedQty: number;
+    extraQty: number;
+    discrepancy: { kind: 'short' | 'over'; reason: InspectionReason; quantity: number } | null;
+  }>;
 }
 
 export interface CancelPurchaseOrderReceiptInput {

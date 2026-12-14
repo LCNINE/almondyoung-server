@@ -118,3 +118,18 @@ it.each(['starts', 'scans', 'forces'])(
     ).toThrow();
   }
 );
+
+it('발주 검수 결과는 검수 id 와 품목별 받은 수량이 있어야 한다', () => {
+  const path = '/purchase-orders/po-1/inspections';
+
+  expect(() => validateOperationResult(path, { poId: 'po-1', lines: [] })).toThrow();
+  expect(() =>
+    validateOperationResult(path, {
+      inspectionId: 'i-1',
+      poId: 'po-1',
+      receiptId: null,
+      extraReceiptId: null,
+      lines: [{ skuId: 's', receivedQty: 0, extraQty: 0, discrepancy: null }],
+    })
+  ).not.toThrow();
+});

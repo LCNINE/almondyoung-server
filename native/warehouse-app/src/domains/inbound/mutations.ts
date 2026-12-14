@@ -9,6 +9,8 @@ import type {
   CancelPurchaseOrderReceiptInput,
   CancelPurchaseOrderReceiptResult,
   PutawayInput,
+  InspectPurchaseOrderInput,
+  InspectPurchaseOrderResult,
   ReceivePurchaseOrderInput,
   ReceivePurchaseOrderResult,
   SimpleInboundInput,
@@ -52,6 +54,27 @@ export function useReceivePurchaseOrder() {
       api.request<ReceivePurchaseOrderResult>({
         method: 'POST',
         path: `/purchase-orders/${poId}/receipts`,
+        body: input,
+        idempotencyKey: input.idempotencyKey,
+        summary,
+      }),
+    onSettled: () => invalidateAfterLedgerWrite(qc),
+  });
+}
+
+/** POST /purchase-orders/:poId/inspections — 센 수량과 차이 사유를 한 번에 확정한다. */
+export function useInspectPurchaseOrder() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      poId,
+      summary,
+      ...input
+    }: WithSummary<InspectPurchaseOrderInput>) =>
+      api.request<InspectPurchaseOrderResult>({
+        method: 'POST',
+        path: `/purchase-orders/${poId}/inspections`,
         body: input,
         idempotencyKey: input.idempotencyKey,
         summary,

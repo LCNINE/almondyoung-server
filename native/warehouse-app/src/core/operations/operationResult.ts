@@ -29,6 +29,17 @@ export function validateOperationResult(
       typeof row.poId === 'string' &&
       typeof row.skuId === 'string' &&
       integer(row.quantity);
+  else if (/^\/purchase-orders\/[^/]+\/inspections$/.test(path))
+    valid =
+      object &&
+      typeof row.inspectionId === 'string' &&
+      Array.isArray(row.lines) &&
+      row.lines.every(
+        (line) =>
+          typeof line.skuId === 'string' &&
+          integer(line.receivedQty) &&
+          integer(line.extraQty)
+      );
   else if (/^\/purchase-orders\/[^/]+\/receipts$/.test(path))
     valid =
       object &&
