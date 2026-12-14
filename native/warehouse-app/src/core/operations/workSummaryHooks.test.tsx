@@ -9,8 +9,8 @@ import type { ApiClient } from '../data/httpClient';
 import {
   useCancelInbound,
   useCancelPurchaseOrderReceipt,
+  useInspectPurchaseOrder,
   usePutaway,
-  useReceivePurchaseOrder,
   useSimpleInbound,
 } from '../../domains/inbound/mutations';
 import { useMoveStock } from '../../domains/movement/useMoveStock';
@@ -75,10 +75,10 @@ it('쓰기 훅은 표시 이름을 요청 옵션으로만 넘기고 서버 본�
     idempotencyKey: 'k3',
     summary,
   });
-  await hook(useReceivePurchaseOrder).mutateAsync({
+  await hook(useInspectPurchaseOrder).mutateAsync({
     poId: 'po',
     warehouseId: 'w',
-    lines: [{ skuId: 's', quantity: 3 }],
+    lines: [{ skuId: 's', countedQty: 3 }],
     idempotencyKey: 'k4',
     summary,
   });
