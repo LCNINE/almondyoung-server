@@ -335,7 +335,7 @@ describe('SettingsRoute warehouse', () => {
       name: '작업 창고 선택',
     });
     expect(
-      within(dialog).getByRole('button', { name: /본창고/ })
+      await within(dialog).findByRole('button', { name: /본창고/ })
     ).toHaveAttribute('aria-pressed', 'true');
 
     fireEvent.click(
