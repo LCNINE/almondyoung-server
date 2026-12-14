@@ -567,6 +567,7 @@ export function CancelPreview({
         작업 사유
         <input
           name="cancelReasonText"
+          aria-describedby="cs-cancel-reason-help"
           autoComplete="off"
           className="w-full rounded-md border border-gray-300 p-2 focus-visible:ring-2 focus-visible:ring-primary"
           maxLength={480}
@@ -575,10 +576,10 @@ export function CancelPreview({
           onChange={(event) => setReasonText(event.target.value)}
           placeholder="취소 사유를 입력하세요"
         />
-        <span className="text-xs text-gray-500">
-          고객명·연락처·주소 등 개인정보는 입력하지 마세요.
-        </span>
       </label>
+      <p id="cs-cancel-reason-help" className="mt-1 text-xs text-gray-500">
+        고객명·연락처·주소 등 개인정보는 입력하지 마세요.
+      </p>
 
       {selectableLines.length === 0 && (
         <p className="mt-3 text-sm text-gray-600">
