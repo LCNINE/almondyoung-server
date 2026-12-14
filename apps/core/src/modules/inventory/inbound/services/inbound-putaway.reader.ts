@@ -1,15 +1,19 @@
 import { createHash } from 'crypto';
 import { isUUID } from 'class-validator';
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { InjectTypedDb, DbService } from '@app/db';
-import { wmsSchema, DbTx } from '../../schema/inventory.schema';
+import { wmsSchema, wmsTables, DbTx } from '../../schema/inventory.schema';
 import { receiptFactsCtes, ReceiptFactsRow, receiptStateFromFacts } from './inbound-receipt-state.reader';
 import {
   inboundPendingQuantitySql,
   inboundReceiptInvalidSql,
 } from '../../shared/availability/inbound-origin-availability';
-import { PutawayPendingItemDto, PutawayPendingListDto } from '../dto/putaway-pending.dto';
+import {
+  PutawayPendingItemDto,
+  PutawayPendingListDto,
+  TodayPutawayListDto,
+} from '../dto/putaway-pending.dto';
 import { readSkuImageFileIds } from '../../sku-catalog/services/sku-image-files';
 import { readUsualShelves, UsualShelf } from '../../core/services/usual-shelf';
 
@@ -85,6 +89,58 @@ export function withSkuFacts(
 @Injectable()
 export class InboundPutawayReader {
   constructor(@InjectTypedDb<typeof wmsSchema>() private readonly dbService: DbService<typeof wmsSchema>) {}
+
+  async listToday(params: { warehouseId: string }, tx?: DbTx): Promise<TodayPutawayListDto> {
+    return this.dbService.run(async (trx) => {
+      const logs = wmsTables.inboundWorkLogs;
+      const ledgers = wmsTables.stockLedgers;
+      const onShelf = sql<number>`COALESCE((
+        SELECT SUM(${ledgers.qty}) FROM ${ledgers}
+        WHERE ${ledgers.skuId} = ${logs.skuId}
+          AND ${ledgers.locationId} = ${logs.toLocationId}
+          AND ${ledgers.stockState} = 'ON_HAND'
+      ), 0)::int`;
+      const rows = await trx
+        .select({
+          workLogId: logs.id,
+          at: logs.timestamp,
+          lineId: logs.lineId,
+          skuId: logs.skuId,
+          skuName: wmsTables.skus.name,
+          skuCode: wmsTables.skus.code,
+          quantity: logs.quantity,
+          toLocationId: logs.toLocationId,
+          toLocationCode: wmsTables.locations.code,
+          shelfInput: logs.shelfInput,
+          canceledAt: logs.canceledAt,
+          onShelf,
+        })
+        .from(logs)
+        .innerJoin(wmsTables.skus, eq(wmsTables.skus.id, logs.skuId))
+        .innerJoin(wmsTables.locations, eq(wmsTables.locations.id, logs.toLocationId))
+        .where(
+          and(
+            eq(logs.type, 'PUTAWAY'),
+            eq(logs.warehouseId, params.warehouseId),
+            sql`(${logs.timestamp} AT TIME ZONE 'Asia/Seoul')::date = (now() AT TIME ZONE 'Asia/Seoul')::date`,
+          ),
+        )
+        .orderBy(desc(logs.timestamp), desc(logs.id))
+        .limit(PENDING_LIMIT);
+
+      return {
+        items: rows.map(({ canceledAt, onShelf: shelfQty, lineId, skuId, quantity, toLocationId, ...row }) => ({
+          ...row,
+          lineId: lineId ?? '',
+          skuId: skuId ?? '',
+          quantity: quantity ?? 0,
+          toLocationId: toLocationId ?? '',
+          canceled: canceledAt !== null,
+          canCancel: canceledAt === null && shelfQty >= (quantity ?? 0),
+        })),
+      };
+    }, tx);
+  }
 
   async listPending(params: PendingQuery, tx?: DbTx): Promise<PutawayPendingListDto> {
     const { warehouseId, days, skuIds, originLocationId } = params;

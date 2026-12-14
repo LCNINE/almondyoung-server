@@ -211,6 +211,7 @@ export const inboundShipmentCountMethodEnum = pgEnum('inbound_shipment_count_met
 export const inboundShipmentLineKindEnum = pgEnum('inbound_shipment_line_kind', ['sku', 'free', 'unresolved']);
 export const inboundShipmentLineResolutionEnum = pgEnum('inbound_shipment_line_resolution', ['barcode', 'manual']);
 export const inboundWorkTypeEnum = pgEnum('inbound_work_type', ['INBOUND', 'PUTAWAY', 'RETURN', 'CANCEL']);
+export const putawayShelfInputEnum = pgEnum('putaway_shelf_input', ['scan', 'typed', 'picked']);
 
 export const locationTypeEnum = pgEnum('location_type', ['standard', 'zone']);
 // 시스템 로케이션 역할(enum)
@@ -3661,6 +3662,10 @@ export const inboundWorkLogs = pgTable(
     method: inboundMethodEnum('method'),
     reason: varchar('reason', { length: 255 }),
     eventId: uuid('event_id').references(() => stockEvents.id, { onDelete: 'set null' }),
+    shelfInput: putawayShelfInputEnum('shelf_input'),
+    canceledAt: timestamp('canceled_at', { withTimezone: true }),
+    canceledBy: uuid('canceled_by'),
+    cancelEventId: uuid('cancel_event_id').references(() => stockEvents.id, { onDelete: 'set null' }),
   },
   (t) => ({
     idxInboundWorkTime: index('idx_inbound_work_time').on(t.timestamp),

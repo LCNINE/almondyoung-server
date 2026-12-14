@@ -1188,7 +1188,7 @@ describeIfDb('InboundShipmentReceivingManager (DB integration)', () => {
 
       const attempt = built.receiving.cancelBoxReceipt(s.shipmentId, box, cancelDto(), ACTOR, trx);
       await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
-      await expect(attempt).rejects.toThrow('cannot cancel: putaway exists; move all back to origin first');
+      await expect(attempt).rejects.toThrow('적치한 물건이 있어 취소할 수 없어요. 적치를 먼저 취소해 주세요');
       expect(await boxRow(trx, box)).toMatchObject({ status: 'received' });
       expect((await countsOf(trx, box)).every((c) => c.canceledAt === null)).toBe(true);
       expect(built.recalculateAndPublishForSkus).not.toHaveBeenCalled();
@@ -1443,7 +1443,7 @@ describeIfDb('InboundShipmentReceivingManager (DB integration)', () => {
       // 호출자가 준 트랜잭션 안에서는 세이브포인트가 있어야 첫 줄의 취소가 함께 되돌아간다
       await expect(
         trx.transaction((sp) => built.receiving.cancelBoxReceipt(s.shipmentId, box, cancelDto(), ACTOR, sp)),
-      ).rejects.toThrow('cannot cancel: putaway exists; move all back to origin first');
+      ).rejects.toThrow('적치한 물건이 있어 취소할 수 없어요. 적치를 먼저 취소해 주세요');
 
       expect(spy.mock.calls.map(([input]) => input.receiptLineId)).toEqual([lo.id, hi.id]);
       const [first] = await trx

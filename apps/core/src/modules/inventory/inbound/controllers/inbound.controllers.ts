@@ -13,9 +13,10 @@ import {
   PutawayRequestDto,
   ReturnInboundDto,
   CancelInboundDto,
+  CancelPutawayDto,
   UpdateInboundLineMemoDto,
 } from '../dto/simple-inbound.dto';
-import { PutawayPendingListDto } from '../dto/putaway-pending.dto';
+import { PutawayPendingListDto, TodayPutawayListDto } from '../dto/putaway-pending.dto';
 import {
   InboundReceiptHistoryResponseDto,
   IndividualInboundResponseDto,
@@ -289,6 +290,32 @@ export class InboundController {
   ) {
     const actorId = warehouseOperationContext(dto, user, headerKey);
     return this.inboundService.putawayFromOrigin(dto, undefined, actorId);
+  }
+
+  @RequirePermission('inventory.stock.operate')
+  @Post('putaway/cancel')
+  @ApiOperation({ summary: '적치 취소: 오늘 한 적치를 통째로 되돌려 적치 대기로 돌린다' })
+  @ApiResponse({ status: 201, description: '적치를 취소했습니다.' })
+  @ApiResponse({ status: 400, description: '오늘 적치가 아님' })
+  @ApiResponse({ status: 409, description: '이미 취소함 · 선반 잔량 부족' })
+  async cancelPutaway(
+    @Body() dto: CancelPutawayDto,
+    @User() user?: WarehouseActor,
+    @Headers('idempotency-key') headerKey?: string,
+  ) {
+    const actorId = warehouseOperationContext(dto, user, headerKey);
+    return this.inboundService.cancelPutaway(dto, undefined, actorId);
+  }
+
+  @RequirePermission('inventory.stock.read')
+  @Get('putaway/today')
+  @ApiQuery({ name: 'warehouseId', required: true })
+  @ApiOperation({ summary: '오늘(KST) 이 창고에서 한 적치 — 최신 먼저, 취소 여부 포함' })
+  @ApiResponse({ status: 200, type: TodayPutawayListDto })
+  async listTodayPutaways(@Query('warehouseId') warehouseId?: string): Promise<TodayPutawayListDto> {
+    if (!warehouseId || !isUUID(warehouseId)) throw new BadRequestException('warehouseId is required');
+
+    return this.putawayReader.listToday({ warehouseId });
   }
 
   @RequirePermission('inventory.stock.operate')
