@@ -14,9 +14,11 @@ const TIME = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
 });
 
-function rejection(error: unknown) {
+function rejection(error: unknown, alreadyCanceled: boolean) {
   if (error instanceof ApiError && error.status === 400)
     return '오늘 적치한 것만 취소할 수 있어요';
+  if (error instanceof ApiError && error.status === 409 && alreadyCanceled)
+    return '이미 취소한 적치예요';
   if (error instanceof ApiError && error.status === 409)
     return '선반에 남은 수량이 모자라요. 이미 출고했거나 옮긴 물건이에요';
 
@@ -53,7 +55,12 @@ export function TodayPutaways({ warehouseId }: { warehouseId: string }) {
       );
     } catch (error) {
       setAsking(null);
-      setNotice(rejection(error));
+      const fresh = await today.refetch();
+      const alreadyCanceled =
+        fresh.data?.some(
+          (row) => row.workLogId === item.workLogId && row.canceled
+        ) === true;
+      setNotice(rejection(error, alreadyCanceled));
     }
   }
 

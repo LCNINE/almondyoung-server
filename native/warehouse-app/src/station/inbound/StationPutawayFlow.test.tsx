@@ -1,11 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { ApiClient } from '../../core/data/httpClient';
+import { act } from '@testing-library/react';
+import { ApiError, type ApiClient } from '../../core/data/httpClient';
 import type { WorkRuntime } from '../../core/operations/OperationContext';
 import { createTestWorkRuntime } from '../../domains/inbound/__fixtures__/workRuntime';
 import type { PutawayTarget } from '../../domains/inbound/types';
 import {
+  press,
   renderStation,
   scan,
   stationPrefs,
@@ -34,7 +36,12 @@ interface Call {
   body?: Record<string, unknown>;
 }
 
-function setup() {
+interface Hooks {
+  lookup?: (search: string) => Promise<void>;
+  putaway?: () => Promise<void>;
+}
+
+function setup(hooks: Hooks = {}) {
   const calls: Call[] = [];
   let pending = TARGET.pendingQty;
   const onFinished = vi.fn();
@@ -68,6 +75,7 @@ function setup() {
         };
       if (o.path.startsWith('/locations/warehouses/w-1')) {
         const search = new URLSearchParams(o.path.split('?')[1]).get('search');
+        if (search) await hooks.lookup?.(search);
         const items = search
           ? SHELVES.filter((s) => s.code === search)
           : SHELVES;
@@ -75,6 +83,7 @@ function setup() {
         return { items, total: items.length };
       }
       if (o.path === '/inbound/putaway') {
+        await hooks.putaway?.();
         pending -= Number(o.body?.quantity);
 
         return { success: true };
@@ -280,5 +289,101 @@ describe('StationPutawayFlow', () => {
     await userEvent.click(screen.getByRole('button', { name: '← 이전 단계' }));
 
     expect(screen.getByText('몇 개 올릴까요?')).toBeInTheDocument();
+  });
+
+  it('늦게 온 선반 찾기 응답은 그사이 목록에서 고른 선반을 덮지 않는다', async () => {
+    let release = () => {};
+    const { putaways } = setup({
+      lookup: (search) =>
+        search === 'A-03-02'
+          ? new Promise<void>((resolve) => {
+              release = resolve;
+            })
+          : Promise.resolve(),
+    });
+    await toShelfStep();
+
+    scan('A-03-02');
+    await userEvent.click(
+      screen.getByRole('button', { name: '바코드가 안 찍혀요' })
+    );
+    const list = await screen.findByRole('list', { name: '선반 목록' });
+    await userEvent.click(
+      await within(list).findByRole('button', { name: /B-11-04/ })
+    );
+    await act(async () => release());
+
+    expect(await screen.findByText('직접 고름')).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'B-11-04에 5개 적치 완료' })
+    );
+    await waitFor(() =>
+      expect(putaways()).toEqual([
+        expect.objectContaining({ toLocationId: 'loc-other' }),
+      ])
+    );
+  });
+
+  it('숫자와 Enter 를 빠르게 쳐도 친 숫자로 넘어간다', async () => {
+    setup();
+    await screen.findByText('몇 개 올릴까요?');
+    await userEvent.click(
+      screen.getByRole('button', { name: '수량 직접 입력' })
+    );
+
+    press('2');
+    press('Enter');
+
+    expect(
+      await screen.findByText('찍은 선반에 2개가 올라가요')
+    ).toBeInTheDocument();
+  });
+
+  it('최대치로 맞춘 뒤 바로 다음 단계로 가도 알림이 남는다', async () => {
+    setup();
+    await screen.findByText('몇 개 올릴까요?');
+    await userEvent.click(
+      screen.getByRole('button', { name: '수량 직접 입력' })
+    );
+    await userEvent.click(screen.getByRole('button', { name: '9' }));
+    await userEvent.click(screen.getByRole('button', { name: '9' }));
+
+    await userEvent.click(
+      screen.getByRole('button', { name: '다음: 선반 찍기' })
+    );
+
+    expect(screen.getByText('찍은 선반에 5개가 올라가요')).toBeInTheDocument();
+    expect(screen.getByText('최대 5개까지 올릴 수 있어요')).toBeInTheDocument();
+  });
+
+  it('거절된 적치를 다시 누르면 새 요청으로 보낸다', async () => {
+    let first = true;
+    const { putaways } = setup({
+      putaway: async () => {
+        if (!first) return;
+        first = false;
+        throw new ApiError('POST /inbound/putaway → 409', 409, 'CONFLICT');
+      },
+    });
+    await toShelfStep();
+    scan('A-03-02');
+    const confirm = await screen.findByRole('button', {
+      name: 'A-03-02에 5개 적치 완료',
+    });
+
+    await userEvent.click(confirm);
+    await waitFor(() => expect(putaways()).toHaveLength(1));
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'A-03-02에 5개 적치 완료' })
+      ).toBeEnabled()
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'A-03-02에 5개 적치 완료' })
+    );
+
+    await waitFor(() => expect(putaways()).toHaveLength(2));
+    const [a, b] = putaways();
+    expect(a?.idempotencyKey).not.toBe(b?.idempotencyKey);
   });
 });

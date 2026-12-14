@@ -4,7 +4,11 @@ import { useApiClient } from '../../core/data/ApiClientProvider';
 import { errorMessage } from '../../core/data/errorMessage';
 import { ApiError } from '../../core/data/httpClient';
 import { isCommandCode } from '../../core/hardware/scan/commandPrefix';
-import { useHumanKeys, useScanEmit, useScanner } from '../../core/hardware/scan/useScanner';
+import {
+  useHumanKeys,
+  useScanEmit,
+  useScanner,
+} from '../../core/hardware/scan/useScanner';
 import { findBoxes, listShipments } from '../../domains/inbound-shipment/api';
 import type { BoxCandidate } from '../../domains/inbound-shipment/types';
 import { useStationActions } from '../ActionRegistry';
@@ -15,7 +19,9 @@ import { PickList } from './PickList';
 
 /** 서버가 현장 문구로 보낸 400 사유(범위 표기 등)는 그대로, 나머지는 공용 문구 */
 function findError(error: unknown): string {
-  return error instanceof ApiError && error.status === 400 && error.serverMessage
+  return error instanceof ApiError &&
+    error.status === 400 &&
+    error.serverMessage
     ? error.serverMessage
     : errorMessage(error);
 }
@@ -63,7 +69,8 @@ export function WaitingForBox({
       try {
         const found = await findBoxes(api, warehouseId, label);
         if (found.length === 0) setMissing(label);
-        else if (found.length === 1) onOpen(found[0].shipmentId, found[0].boxId);
+        else if (found.length === 1)
+          onOpen(found[0].shipmentId, found[0].boxId);
         else onChoose(label, found);
       } catch (error) {
         say({ text: findError(error), tone: 'error' });
@@ -112,10 +119,23 @@ export function WaitingForBox({
 
   const actions: StationAction[] = [
     ...(draft !== null
-      ? [{ ...INBOUND_BOX_ACTIONS.back, label: '입력 닫기', enabled: true, run: () => setDraft(null) }]
+      ? [
+          {
+            ...INBOUND_BOX_ACTIONS.back,
+            label: '입력 닫기',
+            enabled: true,
+            run: () => setDraft(null),
+          },
+        ]
       : []),
     ...(canAddUnlisted && missing !== null
-      ? [{ ...INBOUND_BOX_ACTIONS.addUnlisted, enabled: true, run: () => onAddUnlisted(missing) }]
+      ? [
+          {
+            ...INBOUND_BOX_ACTIONS.addUnlisted,
+            enabled: true,
+            run: () => onAddUnlisted(missing),
+          },
+        ]
       : []),
   ];
   useStationActions(actions);
@@ -123,7 +143,9 @@ export function WaitingForBox({
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 rounded-xl border border-[#e4e4e7] bg-white p-6">
       <div className="flex items-center gap-4">
-        <p className="text-xl font-semibold">상자 이름을 입력하거나 스캔하세요</p>
+        <p className="text-xl font-semibold">
+          상자 이름을 입력하거나 스캔하세요
+        </p>
         {draft !== null ? (
           <form
             onSubmit={(e) => {
@@ -155,10 +177,15 @@ export function WaitingForBox({
             {errorMessage(shipments.error)}
           </p>
         ) : null}
-        {shipments.data && shipments.data.length === 0 ? <p className="text-[#71717a]">열린 선적이 없어요</p> : null}
+        {shipments.data && shipments.data.length === 0 ? (
+          <p className="text-[#71717a]">열린 선적이 없어요</p>
+        ) : null}
         <ul className="space-y-1">
           {(shipments.data ?? []).map((s) => (
-            <li key={s.id} className="text-lg">{`${s.name}${arrivalText(s.expectedArrival)} · 상자 ${s.boxCount}`}</li>
+            <li
+              key={s.id}
+              className="text-lg"
+            >{`${s.name}${arrivalText(s.expectedArrival)} · 상자 ${s.boxCount}`}</li>
           ))}
         </ul>
       </section>
@@ -167,7 +194,11 @@ export function WaitingForBox({
 }
 
 function Tag({ text }: { text: string }) {
-  return <span className="rounded-[5px] bg-[#eff1f2] px-2 py-[5px] text-xs font-semibold whitespace-nowrap text-[#68706d]">{text}</span>;
+  return (
+    <span className="rounded-[5px] bg-[#eff1f2] px-2 py-[5px] text-xs font-semibold whitespace-nowrap text-[#68706d]">
+      {text}
+    </span>
+  );
 }
 
 /**
@@ -186,8 +217,13 @@ export function ChooseBox({
   onOpen(shipmentId: string, boxId: string): void;
   onBack(): void;
 }) {
-  const pick = useCallback((c: BoxCandidate) => onOpen(c.shipmentId, c.boxId), [onOpen]);
-  useStationActions([{ ...INBOUND_BOX_ACTIONS.back, enabled: true, run: onBack }]);
+  const pick = useCallback(
+    (c: BoxCandidate) => onOpen(c.shipmentId, c.boxId),
+    [onOpen]
+  );
+  useStationActions([
+    { ...INBOUND_BOX_ACTIONS.back, enabled: true, run: onBack },
+  ]);
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 rounded-xl border border-[#e4e4e7] bg-white p-6">
@@ -204,7 +240,9 @@ export function ChooseBox({
               {c.shipmentStatus === 'closed' ? <Tag text="끝남" /> : null}
               {c.status === 'received' ? <Tag text="확정됨" /> : null}
             </span>
-            <span className="text-base text-[#71717a]">{c.previewItems.join(', ')}</span>
+            <span className="text-base text-[#71717a]">
+              {c.previewItems.join(', ')}
+            </span>
           </>
         )}
       />

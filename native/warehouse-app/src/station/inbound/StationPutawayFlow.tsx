@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useApiClient } from '../../core/data/ApiClientProvider';
 import { errorMessage } from '../../core/data/errorMessage';
+import { ApiError } from '../../core/data/httpClient';
 import { cn } from '../../core/design/cn';
 import { NumberPad } from '../../core/design/NumberPad';
 import { useHumanKeys, useScanner } from '../../core/hardware/scan/useScanner';
@@ -56,7 +57,8 @@ export function StationPutawayFlow({
   const [pending, setPending] = useState(target.pendingQty);
   const [step, setStep] = useState<Step>(1);
   const [qty, setQty] = useState(target.pendingQty);
-  const [pad, setPad] = useState<number | null>(null);
+  const [pad, setPadState] = useState<number | null>(null);
+  const padRef = useRef<number | null>(null);
   const [dest, setDest] = useState<{ shelf: Shelf; how: ShelfInput } | null>(
     null
   );
@@ -69,6 +71,11 @@ export function StationPutawayFlow({
   const [busy, setBusy] = useState(false);
   const idempotencyKey = useRef(crypto.randomUUID());
   const lookup = useRef(0);
+
+  function setPad(value: number | null) {
+    padRef.current = value;
+    setPadState(value);
+  }
 
   const usual: Shelf | null =
     receipt.state?.usualLocationId &&
@@ -90,6 +97,7 @@ export function StationPutawayFlow({
   );
 
   function chooseShelf(shelf: Shelf, how: ShelfInput) {
+    if (how === 'picked') lookup.current += 1;
     setNotice(null);
     setManual(false);
     if (how !== 'picked' && shelf.id !== usual?.id) {
@@ -153,18 +161,20 @@ export function StationPutawayFlow({
   }
 
   function commitPad() {
-    if (pad === null) return;
-    if (pad > pending) setNotice(`최대 ${pending}개까지 올릴 수 있어요`);
-    setQuantity(pad || qty);
+    const typedQty = padRef.current;
+    if (typedQty === null) return;
+    if (typedQty > pending) setNotice(`최대 ${pending}개까지 올릴 수 있어요`);
+    setQuantity(typedQty || qty);
   }
 
   function next() {
-    if (pad !== null) commitPad();
     setNotice(null);
+    commitPad();
     setStep(2);
   }
 
   function back() {
+    lookup.current += 1;
     setStep((s) => (s === 3 ? 2 : 1));
     setDest(null);
     setAsk(null);
@@ -210,6 +220,8 @@ export function StationPutawayFlow({
       setStep(1);
       setNotice(`${done} · ${left}개 남음`);
     } catch (error) {
+      if (error instanceof ApiError && error.outcome === 'rejected')
+        idempotencyKey.current = crypto.randomUUID();
       setNotice(receiptFeedback(error, 'putaway'));
     } finally {
       setBusy(false);
@@ -305,7 +317,12 @@ export function StationPutawayFlow({
             </div>
             {pad !== null ? (
               <div className="w-72 space-y-2">
-                <NumberPad value={pad} onChange={setPad} keyboard />
+                <NumberPad
+                  value={pad}
+                  onChange={setPad}
+                  getValue={() => padRef.current ?? 0}
+                  keyboard
+                />
                 <button
                   type="button"
                   className="h-12 w-full rounded-lg bg-zinc-900 font-semibold text-white"

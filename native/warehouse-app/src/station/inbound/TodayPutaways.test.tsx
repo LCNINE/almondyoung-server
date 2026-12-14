@@ -28,7 +28,13 @@ const row = (extra: Partial<TodayPutaway>): TodayPutaway => ({
 });
 
 function setup(
-  cancel: () => Promise<unknown> = async () => ({ success: true })
+  cancel: (markCanceled: () => void) => Promise<unknown> = async (
+    markCanceled
+  ) => {
+    markCanceled();
+
+    return { success: true };
+  }
 ) {
   let items = [
     row({}),
@@ -51,14 +57,13 @@ function setup(
       if (o.path.startsWith('/inbound/putaway/today')) return { items };
       if (o.path === '/inbound/putaway/cancel') {
         cancels.push(o.body);
-        const result = await cancel();
-        items = items.map((item) =>
-          item.workLogId === 'log-1'
-            ? { ...item, canceled: true, canCancel: false }
-            : item
-        );
-
-        return result;
+        return cancel(() => {
+          items = items.map((item) =>
+            item.workLogId === 'log-1'
+              ? { ...item, canceled: true, canCancel: false }
+              : item
+          );
+        });
       }
       throw new Error(`${o.path} → 404`);
     }) as unknown as ApiClient['request'],
@@ -143,5 +148,24 @@ describe('TodayPutaways', () => {
         '선반에 남은 수량이 모자라요. 이미 출고했거나 옮긴 물건이에요'
       )
     ).toBeInTheDocument();
+  });
+
+  it('다른 기기가 먼저 취소했으면 이미 취소했다고 알려 준다', async () => {
+    setup(async (markCanceled) => {
+      markCanceled();
+      throw new ApiError('POST /inbound/putaway/cancel → 409', 409, 'CONFLICT');
+    });
+    await screen.findByText('오늘 적치한 것');
+
+    await userEvent.click(
+      within(item('퍼마블렌드')).getByRole('button', { name: '적치 취소' })
+    );
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: '적치 취소',
+      })
+    );
+
+    expect(await screen.findByText('이미 취소한 적치예요')).toBeInTheDocument();
   });
 });
