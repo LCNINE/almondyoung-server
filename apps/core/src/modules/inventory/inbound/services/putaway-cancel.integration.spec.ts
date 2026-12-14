@@ -168,6 +168,32 @@ describeIfDb('적치 취소와 오늘 적치 목록 (PostgreSQL)', () => {
     });
   });
 
+  it('묶음 출고가 집어 간 수량이 있으면 목록에서 취소할 수 없다고 보인다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { warehouse, sku, shelf } = await seed(tx);
+      const { workLogId } = await receiveAndPutaway(tx, warehouse.id, sku.id, shelf.id, 4);
+      const [batch] = await tx
+        .insert(wmsTables.outboundBatches)
+        .values({ batchNumber: `pc-${randomUUID()}`, warehouseId: warehouse.id, pickingMethod: 'individual' })
+        .returning();
+      const [session] = await tx
+        .insert(wmsTables.batchInventorySessions)
+        .values({ batchId: batch.id })
+        .returning();
+      await tx.insert(wmsTables.batchInventorySessionBalances).values({
+        sessionId: session.id,
+        skuId: sku.id,
+        sourceLocationId: shelf.id,
+        custodyType: 'AT_SOURCE',
+        qty: 1,
+      });
+
+      const today = await makeInboundPutawayReader(db).listToday({ warehouseId: warehouse.id }, tx);
+
+      expect(today.items[0]).toMatchObject({ workLogId, canceled: false, canCancel: false });
+    });
+  });
+
   it('어제 적치는 취소할 수 없다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { warehouse, sku, shelf } = await seed(tx);

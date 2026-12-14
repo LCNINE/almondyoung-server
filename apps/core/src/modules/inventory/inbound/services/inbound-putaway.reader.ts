@@ -94,12 +94,17 @@ export class InboundPutawayReader {
     return this.dbService.run(async (trx) => {
       const logs = wmsTables.inboundWorkLogs;
       const ledgers = wmsTables.stockLedgers;
-      const onShelf = sql<number>`COALESCE((
+      const onShelf = sql<number>`(COALESCE((
         SELECT SUM(${ledgers.qty}) FROM ${ledgers}
         WHERE ${ledgers.skuId} = ${logs.skuId}
           AND ${ledgers.locationId} = ${logs.toLocationId}
           AND ${ledgers.stockState} = 'ON_HAND'
-      ), 0)::int`;
+      ), 0) - COALESCE((
+        SELECT SUM(b.qty) FROM batch_inventory_session_balances b
+        JOIN batch_inventory_sessions s ON s.id = b.session_id
+        WHERE b.sku_id = ${logs.skuId} AND b.source_location_id = ${logs.toLocationId}
+          AND b.custody_type <> 'SETTLED' AND s.status IN ('active', 'recovery_required')
+      ), 0))::int`;
       const rows = await trx
         .select({
           workLogId: logs.id,
@@ -125,8 +130,7 @@ export class InboundPutawayReader {
             sql`(${logs.timestamp} AT TIME ZONE 'Asia/Seoul')::date = (now() AT TIME ZONE 'Asia/Seoul')::date`,
           ),
         )
-        .orderBy(desc(logs.timestamp), desc(logs.id))
-        .limit(PENDING_LIMIT);
+        .orderBy(desc(logs.timestamp), desc(logs.id));
 
       return {
         items: rows.map(({ canceledAt, onShelf: shelfQty, lineId, skuId, quantity, toLocationId, ...row }) => ({
