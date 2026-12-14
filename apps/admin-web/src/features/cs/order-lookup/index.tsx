@@ -68,6 +68,7 @@ import { OrderWorkRecords } from './order-work-records';
 import { ReadOnlyContactLog } from './read-only-contact-log';
 import { CancelActionGate } from './cancel-action-gate';
 import { RecipientActionGate } from './recipient-action-gate';
+import { LineCompositionActionGate } from './line-composition-action-gate';
 import { useCsSearchState } from './search-state';
 
 function formatWon(v?: number | null): string {
@@ -1080,7 +1081,7 @@ export default function CsOrderLookup({
       const sameCsPage =
         baseline !== null &&
         window.location.pathname === new URL(baseline).pathname;
-      const state = window.history.state;
+      const state: unknown = window.history.state;
       const atSentinel =
         !!state && typeof state === 'object' && SENTINEL_KEY in state;
 
@@ -1501,6 +1502,20 @@ export default function CsOrderLookup({
             <RecipientActionGate
               key={order.id}
               orderId={order.id}
+              closed={
+                order.status === 'cancelled' || order.status === 'timeout'
+              }
+            />
+          </div>
+        )}
+
+        {management && (
+          <div className="xl:col-start-1">
+            <LineCompositionActionGate
+              key={`${order.id}:${target.kind === 'line' ? target.lineId : ''}`}
+              orderId={order.id}
+              lines={lines}
+              targetLineId={target.kind === 'line' ? target.lineId : undefined}
               closed={
                 order.status === 'cancelled' || order.status === 'timeout'
               }
