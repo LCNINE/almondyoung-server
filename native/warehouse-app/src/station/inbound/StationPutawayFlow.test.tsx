@@ -41,10 +41,11 @@ interface Hooks {
   putaway?: () => Promise<void>;
 }
 
-function setup(hooks: Hooks = {}) {
+function setup(hooks: Hooks = {}, layout: 'station' | 'handheld' = 'station') {
   const calls: Call[] = [];
   let pending = TARGET.pendingQty;
   const onFinished = vi.fn();
+  const onClose = vi.fn();
   const client: ApiClient = {
     request: (async (o: Call) => {
       calls.push(o);
@@ -110,7 +111,8 @@ function setup(hooks: Hooks = {}) {
       <StationPutawayFlow
         target={TARGET}
         warehouseId="w-1"
-        onClose={() => {}}
+        layout={layout}
+        onClose={onClose}
         onFinished={onFinished}
       />
     ),
@@ -119,6 +121,7 @@ function setup(hooks: Hooks = {}) {
 
   return {
     onFinished,
+    onClose,
     putaways: () =>
       calls.filter((c) => c.path === '/inbound/putaway').map((c) => c.body),
   };
@@ -385,5 +388,38 @@ describe('StationPutawayFlow', () => {
     await waitFor(() => expect(putaways()).toHaveLength(2));
     const [a, b] = putaways();
     expect(a?.idempotencyKey).not.toBe(b?.idempotencyKey);
+  });
+});
+
+describe('StationPutawayFlow 핸디', () => {
+  it('옆 패널 없이 상품과 입고존 대기를 위에 보이고, 목록으로 돌아가는 버튼이 있다', async () => {
+    const { onClose, putaways, onFinished } = setup({}, 'handheld');
+    await screen.findByText('몇 개 올릴까요?');
+    expect(screen.queryByText('이 상품 최근 기록')).toBeNull();
+    expect(screen.getByText('입고존 대기')).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: '다음: 선반 찍기' })
+    );
+    await screen.findByText('평소 이 상품을 두는 선반');
+    await userEvent.click(
+      screen.getByRole('button', { name: '바코드가 안 찍혀요' })
+    );
+    await userEvent.click(
+      within(await screen.findByRole('list', { name: '선반 목록' })).getByRole(
+        'button',
+        { name: /A-03-02/ }
+      )
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'A-03-02에 5개 적치 완료' })
+    );
+    await waitFor(() => expect(onFinished).toHaveBeenCalled());
+    expect(putaways()).toHaveLength(1);
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /적치 목록으로/ })
+    );
+    expect(onClose).toHaveBeenCalled();
   });
 });
