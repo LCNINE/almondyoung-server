@@ -8,15 +8,12 @@ import { client } from '@/lib/api/client';
 import {
   parsePendingCancel,
   pendingCancelStorageKey,
+  type CancelApplyBody,
+  type CancelReason,
   type PendingCancel,
 } from './cancel-recovery';
 
 type Line = { id?: string; productName?: string; quantity: number };
-type CancelReason =
-  | 'CUSTOMER_REQUEST'
-  | 'OUT_OF_STOCK'
-  | 'ADMIN_REQUEST'
-  | 'OTHER';
 type Effect = { text: string; tone: 'neutral' | 'gain' | 'loss' };
 type Preview = {
   kind: 'cancel';
@@ -274,53 +271,9 @@ export function CancelPreview({
     }
   }
 
-  async function applyPreview(): Promise<void> {
-    if (
-      commandInFlight.current ||
-      pending ||
-      recoveryBlocked ||
-      !selectedLine ||
-      !validQuantity ||
-      !preview?.allowed ||
-      !preview.token ||
-      !reasonText.trim()
-    ) {
-      return;
-    }
-
-    if (typeof window.crypto?.randomUUID !== 'function') {
-      setError(
-        '이 브라우저에서 안전한 작업 키를 만들 수 없어 취소 적용을 시작할 수 없습니다.'
-      );
-      return;
-    }
-
-    const command: PendingCancel = {
-      version: 1,
-      orderId,
-      key: window.crypto.randomUUID(),
-    };
-
-    try {
-      window.sessionStorage.setItem(
-        pendingCancelStorageKey(orderId),
-        JSON.stringify(command)
-      );
-    } catch {
-      setError(
-        '작업 키를 보관하지 못했습니다. 취소 적용을 시작하지 않았습니다.'
-      );
-      return;
-    }
-
-    const edit = {
-      kind: 'cancel' as const,
-      cancelReason: reason,
-      lines: [
-        { salesOrderLineId: selectedLine.id, quantity: requestedQuantity },
-      ],
-    };
-
+  async function sendApply(
+    command: PendingCancel & { version: 2 }
+  ): Promise<void> {
     commandInFlight.current = true;
     setWorking(true);
     setPending(command);
@@ -332,13 +285,7 @@ export function CancelPreview({
     try {
       const response = await client.post<unknown>(
         `${ALMONDYOUNG_API_BASE_URL}/order-edits`,
-        {
-          salesOrderId: orderId,
-          edit,
-          previewToken: preview.token,
-          reason: reasonText.trim(),
-          reasonCode: reason,
-        },
+        command.body,
         { headers: { 'Idempotency-Key': command.key }, timeout: 10_000 }
       );
 
@@ -376,6 +323,73 @@ export function CancelPreview({
     }
   }
 
+  async function applyPreview(): Promise<void> {
+    if (
+      commandInFlight.current ||
+      pending ||
+      recoveryBlocked ||
+      !selectedLine ||
+      !validQuantity ||
+      !preview?.allowed ||
+      !preview.token ||
+      !reasonText.trim()
+    ) {
+      return;
+    }
+
+    if (typeof window.crypto?.randomUUID !== 'function') {
+      setError(
+        '이 브라우저에서 안전한 작업 키를 만들 수 없어 취소 적용을 시작할 수 없습니다.'
+      );
+      return;
+    }
+
+    const body: CancelApplyBody = {
+      salesOrderId: orderId,
+      edit: {
+        kind: 'cancel',
+        cancelReason: reason,
+        lines: [
+          { salesOrderLineId: selectedLine.id, quantity: requestedQuantity },
+        ],
+      },
+      previewToken: preview.token,
+      reason: reasonText.trim(),
+      reasonCode: reason,
+    };
+    const command: PendingCancel & { version: 2 } = {
+      version: 2,
+      orderId,
+      key: window.crypto.randomUUID(),
+      body,
+    };
+
+    try {
+      window.sessionStorage.setItem(
+        pendingCancelStorageKey(orderId),
+        JSON.stringify(command)
+      );
+    } catch {
+      setError(
+        '작업 키를 보관하지 못했습니다. 취소 적용을 시작하지 않았습니다.'
+      );
+      return;
+    }
+
+    await sendApply(command);
+  }
+
+  async function retryUnknown(): Promise<void> {
+    if (
+      commandInFlight.current ||
+      outcome?.state !== 'unknown' ||
+      pending?.version !== 2
+    )
+      return;
+
+    await sendApply(pending);
+  }
+
   return (
     <section
       id="cs-cancel-line"
@@ -393,6 +407,10 @@ export function CancelPreview({
       <p className="mt-1 text-xs text-gray-500">
         이 작업은 상품 수량 취소입니다. 발송취소, 송장번호 매칭 취소, 보류해제와
         구분해 진행하세요.
+      </p>
+      <p className="mt-1 text-xs text-amber-900">
+        다른 탭·기기에서 같은 주문을 조작하면 중복 요청이 생길 수 있습니다. 적용
+        전 주문 기록을 확인하세요.
       </p>
 
       {pending && (
@@ -415,10 +433,23 @@ export function CancelPreview({
             {working ? '결과 확인 중…' : '같은 작업 결과 확인'}
           </Button>
           {outcome?.state === 'unknown' && (
-            <p className="mt-2">
-              결과 모름: 미실행의 증거가 아닙니다. 계속 확인할 수 없으면 운영
-              담당자가 주문 기록을 대조해야 합니다.
-            </p>
+            <>
+              <p className="mt-2">
+                결과 모름: 미실행의 증거가 아닙니다. 계속 확인할 수 없으면 운영
+                담당자가 주문 기록을 대조해야 합니다.
+              </p>
+              {pending.version === 2 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="mt-2"
+                  disabled={working}
+                  onClick={() => void retryUnknown()}
+                >
+                  같은 작업 다시 보내기
+                </Button>
+              )}
+            </>
           )}
           {outcome?.state === 'pending' && (
             <p className="mt-2">
@@ -544,6 +575,9 @@ export function CancelPreview({
           onChange={(event) => setReasonText(event.target.value)}
           placeholder="취소 사유를 입력하세요"
         />
+        <span className="text-xs text-gray-500">
+          고객명·연락처·주소 등 개인정보는 입력하지 마세요.
+        </span>
       </label>
 
       {selectableLines.length === 0 && (
