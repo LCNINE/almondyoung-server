@@ -1,5 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, act, fireEvent } from '@testing-library/react';
+import { HOME_RESPONSES } from '../station/home/__fixtures__/homeResponses';
+import {
+  render,
+  screen,
+  act,
+  fireEvent,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
@@ -152,6 +159,7 @@ describe('handheld hub navigation', () => {
   it('입고 타일이 예정 목록으로 간다 (플레이스홀더가 아니다)', async () => {
     const session = stub();
     const user = userEvent.setup();
+    const missing: string[] = [];
     const client: ApiClient = {
       request: (async (opts: { path: string }) => {
         if (opts.path === '/inventory/warehouses') return [];
@@ -163,6 +171,9 @@ describe('handheld hub navigation', () => {
             arrivals: [],
           };
         }
+        const hit = HOME_RESPONSES.find(([re]) => re.test(opts.path));
+        if (hit) return hit[1];
+        missing.push(opts.path);
         throw new Error(`stub 없음: ${opts.path}`);
       }) as unknown as ApiClient['request'],
     };
@@ -190,6 +201,11 @@ describe('handheld hub navigation', () => {
       </SessionProvider>
     );
 
+    expect(
+      await screen.findByRole('region', { name: '출고 현황' })
+    ).toBeInTheDocument();
+    await waitFor(() => expect(qc.isFetching()).toBe(0));
+    expect(missing).toEqual([]);
     const tile = await screen.findByRole('link', { name: /입고\/검수/ });
     await act(async () => {
       await user.click(tile);
