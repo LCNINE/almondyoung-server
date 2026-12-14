@@ -1,6 +1,8 @@
 // src/lib/services/products/query-keys.ts
 // PIM API 쿼리 키 팩토리
 
+import type { ChannelVariantListQuery } from '@/lib/types/dto/products';
+
 export const productQueryKeys = {
   // 카테고리 관련
   categories: ['categories'] as const,
@@ -154,9 +156,9 @@ export const productQueryKeys = {
     [...productQueryKeys.versionDetail(masterId, versionId), 'raw'] as const,
 
   // 채널 리스팅 관련
-  channelListingsByVariant: (variantId: string) =>
-    ['channel-listings', 'by-variant', variantId] as const,
   channelListing: (id: string) => ['channel-listings', id] as const,
+  channelVariantList: (query: ChannelVariantListQuery) =>
+    ['channel-listings', 'variants', query] as const,
 
   // 채널 카테고리 관련
   channelCategories: ['channel-categories'] as const,

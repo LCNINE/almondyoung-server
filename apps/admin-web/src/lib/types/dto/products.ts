@@ -1243,6 +1243,51 @@ export interface CreateChannelListingDto {
   channelProductUrl?: string;
 }
 
+export interface ChannelVariantListQuery {
+  salesChannelId: string;
+  linkStatus?: 'all' | 'linked' | 'unlinked';
+  exposure?: 'all' | 'active' | 'inactive';
+  soldOut?: 'all' | 'sold_out' | 'selling';
+  inStockOnly?: boolean;
+  categoryId?: string;
+  createdFrom?: string;
+  createdTo?: string;
+  keywordType?: 'product_name' | 'sku' | 'channel_item_id' | 'channel_item_name' | 'variant_id';
+  keyword?: string;
+  sort?: 'product_name' | 'recent';
+  limit?: number;
+  offset?: number;
+}
+
+export interface ChannelVariantListingDto {
+  id: string;
+  channelItemId: string;
+  channelItemName: string | null;
+  channelOptionName: string | null;
+  channelPrice: number | null;
+  channelProductUrl: string | null;
+  isActive: boolean;
+}
+
+export interface ChannelVariantRowDto {
+  variantId: string;
+  masterId: string;
+  productName: string;
+  optionName: string | null;
+  variantCode: string | null;
+  basePrice: number | null;
+  sellableQuantity: number | null;
+  soldOut: boolean;
+  productCreatedAt: string;
+  listing: ChannelVariantListingDto | null;
+}
+
+export interface ChannelVariantListResponseDto {
+  items: ChannelVariantRowDto[];
+  total: number;
+  unlinkedCount: number;
+}
+
 export interface UpdateChannelListingDto {
   channelItemId?: string;
   channelItemName?: string;

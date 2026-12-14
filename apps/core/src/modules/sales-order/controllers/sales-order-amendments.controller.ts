@@ -40,6 +40,7 @@ export class SalesOrderAmendmentsController {
     fields: {
       'items[].deltas[].before': 'redact',
       'items[].deltas[].after': 'redact',
+      'items[].dismissNote': 'text',
     },
     subjects: [
       { path: 'items[].id', type: 'sales_order_amendment' },

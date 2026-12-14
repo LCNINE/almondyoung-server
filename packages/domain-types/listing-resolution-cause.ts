@@ -54,4 +54,7 @@ export interface AffectedLine {
    * "수집이 조회한 값"이 구조적으로 같아진다. 옛 행에는 없으므로 선택 필드다.
    */
   channelProductId?: string;
+  /** 채널 주문에 적힌 상품명·수량. 옛 행에는 없다. */
+  productName?: string;
+  quantity?: number;
 }

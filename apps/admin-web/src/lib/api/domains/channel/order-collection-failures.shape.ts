@@ -178,3 +178,11 @@ export function toQuarantineSummary(body: unknown): QuarantineSummary {
       typeof v.oldestCreatedAt === 'string' ? v.oldestCreatedAt : null,
   };
 }
+
+/** `GET /count` 응답 → 건수. 인터셉터가 벗긴 `{ total }` 과 안 벗긴 `{ data: { total } }` 를 모두 받는다. */
+export function toFailureCount(body: unknown): number {
+  const record = asRecord(body);
+  const total = record?.total ?? asRecord(record?.data)?.total;
+
+  return typeof total === 'number' ? total : 0;
+}
