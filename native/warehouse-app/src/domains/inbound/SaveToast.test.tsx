@@ -14,22 +14,27 @@ describe('SaveToast', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('저장은 초록 「입고 완료」, 취소는 진한 회색 「입고 취소」에 무엇을 몇 개인지 붙인다', () => {
+  it('흰 카드에 결과 아이콘 원과 무엇을 몇 개인지 붙인다', () => {
     const { rerender } = render(<SaveToast toast={saved} />);
     expect(screen.getByRole('status').textContent).toBe('입고 완료면봉 12개');
-    expect(screen.getByRole('status').className).toContain('bg-green-700');
+    expect(screen.getByRole('status').className).toContain('bg-white');
+    expect(screen.getByTestId('toast-icon').className).toContain('bg-green-600');
 
     rerender(<SaveToast toast={cancelled} />);
     expect(screen.getByRole('status').textContent).toBe('입고 취소면봉 12개');
-    expect(screen.getByRole('status').className).toContain('bg-gray-800');
+    expect(screen.getByTestId('toast-icon').className).toContain('bg-zinc-600');
+
+    rerender(<SaveToast toast={{ kind: 'warn', detail: '이 발주에 없는 상품이에요' }} />);
+    expect(screen.getByRole('status').textContent).toBe('이 발주에 없는 상품이에요');
+    expect(screen.getByTestId('toast-icon').className).toContain('bg-red-600');
   });
 
-  it('보였다가 2초 뒤 사라진다', () => {
+  it('보였다가 2.6초 뒤 사라진다', () => {
     const { result } = renderHook(() => useSaveToast());
     act(() => result.current.show(saved));
     expect(result.current.toast).toEqual(saved);
 
-    act(() => vi.advanceTimersByTime(1999));
+    act(() => vi.advanceTimersByTime(2599));
     expect(result.current.toast).not.toBeNull();
 
     act(() => vi.advanceTimersByTime(1));
@@ -44,7 +49,7 @@ describe('SaveToast', () => {
     act(() => vi.advanceTimersByTime(1500));
     expect(result.current.toast).toEqual(cancelled);
 
-    act(() => vi.advanceTimersByTime(499));
+    act(() => vi.advanceTimersByTime(1099));
     expect(result.current.toast).toEqual(cancelled);
 
     act(() => vi.advanceTimersByTime(1));

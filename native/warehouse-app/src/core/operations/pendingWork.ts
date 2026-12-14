@@ -27,7 +27,7 @@ const starts =
   (path: string) =>
     prefixes.some((p) => path.startsWith(p));
 
-const PURCHASE_ORDER_RECEIPT = /^\/purchase-orders\/([^/]+)\/receipts$/;
+const PURCHASE_ORDER_RECEIPT = /^\/purchase-orders\/([^/]+)\/(receipts|inspections)$/;
 const STOCKTAKING_SESSION = /^\/stocktaking\/sessions\/([^/]+)\//;
 
 const CANCEL_PATH =

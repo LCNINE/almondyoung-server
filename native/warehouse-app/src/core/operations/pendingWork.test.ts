@@ -82,6 +82,9 @@ describe('describePendingWork', () => {
     expect(screenOf('/purchase-orders/po-1/receipts')).toBe(
       '/inbound/purchase-orders/po-1'
     );
+    expect(screenOf('/purchase-orders/po-1/inspections')).toBe(
+      '/inbound/purchase-orders/po-1'
+    );
     expect(screenOf('/purchase-orders/receipt-lines/line-1/cancel')).toBe(
       '/inbound/history'
     );
