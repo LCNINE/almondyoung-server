@@ -48,6 +48,8 @@ export class ChannelOrderTranslator {
           lineId: line.channelOrderItemId,
           cause: resolution.cause,
           ...(line.channelProductId ? { channelProductId: line.channelProductId } : {}),
+          productName: line.productName,
+          quantity: line.quantity,
         },
       ];
     });
