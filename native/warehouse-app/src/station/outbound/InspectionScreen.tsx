@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BatchCards } from './BatchCards';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useWarehouse } from '../../app/warehouse-context';
@@ -35,6 +36,7 @@ import {
 import {
   clearLastBox,
   readLastBatch,
+  writeLastBatch,
   readLastBox,
   writeLastBox,
 } from '../../domains/outbound/lastBox';
@@ -966,36 +968,42 @@ function Inspection({
       );
     default:
       return (
-        <WorkGrid
-          left={
-            <>
-              {alert ? (
-                <BigPanel content={{ kind: 'alert', ...alert }} />
-              ) : (
-                <WaitingPrompt batch={waitingBatch}>
-                  {manual !== null ? (
-                    <ManualWaybillInput
-                      initial={manual}
-                      onClose={() => setManual(null)}
-                      onSubmit={(code) => {
-                        setManual(null);
-                        // 버스로 보낸다 — 명령 바코드면 셸이, 아니면 위 onScan 이 송장으로 연다
-                        emit({ code, source: 'hid', at: Date.now() });
-                      }}
-                    />
-                  ) : null}
-                </WaitingPrompt>
-              )}
-            </>
-          }
-          right={
-            <>
-              {last ? <DoneBanner last={last} /> : null}
-              <RefillPanel warehouseId={warehouseId} />
-              <RecentList entries={recent} grow />
-            </>
-          }
-        />
+        <div className="flex flex-col gap-4">
+          {alert ? (
+            <BigPanel content={{ kind: 'alert', ...alert }} />
+          ) : (
+            <WaitingPrompt batch={waitingBatch}>
+              {manual !== null ? (
+                <ManualWaybillInput
+                  initial={manual}
+                  onClose={() => setManual(null)}
+                  onSubmit={(code) => {
+                    setManual(null);
+                    // 버스로 보낸다 — 명령 바코드면 셸이, 아니면 위 onScan 이 송장으로 연다
+                    emit({ code, source: 'hid', at: Date.now() });
+                  }}
+                />
+              ) : null}
+            </WaitingPrompt>
+          )}
+          <BatchCards
+            warehouseId={warehouseId}
+            currentId={batchId}
+            onPick={(picked) => {
+              writeLastBatch(prefs, {
+                id: picked.id,
+                batchNumber: picked.batchNumber,
+                name: batchNameOf(picked),
+              });
+              setBatchId(picked.id);
+            }}
+          />
+          <div className="grid grid-cols-2 items-start gap-4 max-[900px]:grid-cols-1">
+            {last ? <DoneBanner last={last} /> : null}
+            <RefillPanel warehouseId={warehouseId} />
+            <RecentList entries={recent} />
+          </div>
+        </div>
       );
   }
 }

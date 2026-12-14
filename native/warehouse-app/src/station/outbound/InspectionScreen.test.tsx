@@ -180,7 +180,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
       }),
     });
     const now = await screen.findByRole('status', { name: '지금 배치' });
-    expect(now).toHaveTextContent('오전OB-1002');
+    expect(now).toHaveTextContent('오전 · OB-1002');
     expect(now).toHaveTextContent('남은 상자 2 / 2');
     await openBox('421033881915');
     scan('8801003');
@@ -1312,5 +1312,31 @@ describe('열린 검수 상자의 배치 제외 감지', () => {
         request.path.startsWith('/shipments/by-waybill')
       )
     ).toHaveLength(2);
+  });
+});
+
+describe('출고 메뉴 첫 화면 — 배치 카드', () => {
+  it('진행 중·시작 전 배치를 카드로 보이고, 출고검수를 누르면 그 배치가 지금 배치가 된다', async () => {
+    const { server, queryClient, prefs } = await setupInspection({
+      picking: [batchSummary({ id: 'b-1', batchNumber: 'OB-1002' })],
+    });
+    server.config.batches.created = [
+      batchSummary({ id: 'b-9', batchNumber: 'OB-2001', startedAt: null }),
+    ];
+    await queryClient.invalidateQueries({ queryKey: ['outbound-batches'] });
+
+    const fresh = await screen.findByLabelText('OB-2001');
+    expect(within(fresh).getByText('시작 전')).toBeInTheDocument();
+    const running = screen.getByLabelText('OB-1002');
+    expect(
+      await within(running).findByText('송장 0 / 2건 출고')
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(running).getByRole('button', { name: /출고검수/ }));
+    expect(running).toHaveAttribute('data-current', 'true');
+    expect(
+      await screen.findByRole('status', { name: '지금 배치' })
+    ).toHaveTextContent('남은 상자 2 / 2');
+    expect(prefs.get('almondwms.outbound.lastBatch')).toContain('b-1');
   });
 });

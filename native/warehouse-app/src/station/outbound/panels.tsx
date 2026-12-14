@@ -725,23 +725,22 @@ export function WaitingPrompt({
   children?: ReactNode;
 }) {
   return (
-    <div
-      className={cn(
-        CARD,
-        'flex min-h-0 flex-1 flex-col items-center justify-center gap-0 p-14 text-center max-[700px]:p-7'
-      )}
-    >
-      {batch ? <WaitingBatchLine batch={batch} /> : null}
+    <div className="flex items-center gap-5 rounded-2xl border border-[#e3e6ea] bg-white px-6 py-5 max-[900px]:flex-wrap">
       <ScanLine
-        className="h-[72px] w-[72px] text-[#2563eb]"
+        className="h-10 w-10 shrink-0 text-[#2563eb]"
         strokeWidth={1.6}
         aria-hidden
       />
-      <div className="mt-5 mb-3 text-[32px] font-bold tracking-[-1px]">
-        송장을 찍어 주세요
+      <div className="min-w-0">
+        <div className="text-[22px] font-bold tracking-[-0.5px]">
+          송장을 찍어 주세요
+        </div>
+        <p className="text-sm text-[#71717a]">
+          하던 상자의 검수 수량은 유지돼요.
+        </p>
       </div>
-      <p className="mb-7 text-[#71717a]">하던 상자의 검수 수량은 유지돼요.</p>
-      <div className="w-full max-w-[360px]">
+      {batch ? <WaitingBatchLine batch={batch} /> : null}
+      <div className="ml-auto w-full max-w-[360px]">
         <ScanField placeholder="송장번호 입력 또는 스캔">{children}</ScanField>
       </div>
     </div>
@@ -753,15 +752,13 @@ function WaitingBatchLine({ batch }: { batch: WaitingBatch }) {
     <div
       role="status"
       aria-label="지금 배치"
-      className="mb-8 flex flex-col items-center gap-1 text-center"
+      className="flex flex-col border-l border-[#eceef1] pl-5"
     >
-      {batch.name ? (
-        <div className="text-sm font-semibold text-[#71717a]">{batch.name}</div>
-      ) : null}
-      <div className="text-sm whitespace-nowrap text-[#71717a] tabular-nums">
+      <div className="text-xs whitespace-nowrap text-[#71717a] tabular-nums">
+        {batch.name ? `${batch.name} · ` : ''}
         {batch.code}
       </div>
-      <div className="text-[26px] font-bold tracking-[-0.6px]">
+      <div className="text-lg font-bold">
         남은 상자{' '}
         <span className="text-[#2563eb] tabular-nums">
           {batch.total - batch.done}
