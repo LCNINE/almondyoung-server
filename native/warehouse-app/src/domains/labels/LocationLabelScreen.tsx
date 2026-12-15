@@ -363,7 +363,13 @@ export function LocationLabelScreen({
           </div>
         </section>
 
-        <section aria-label="출력 미리보기" className={PANEL}>
+        <section
+          aria-label="출력 미리보기"
+          className={cn(
+            PANEL,
+            'max-[1100px]:col-span-2 max-[700px]:col-span-1'
+          )}
+        >
           <div className={PANEL_HEAD}>
             <h3 className="text-base font-semibold text-[#27272a]">
               출력 미리보기
