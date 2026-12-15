@@ -988,6 +988,9 @@ export function setup(infra: SharedInfra) {
       // 닫기 판정이 «store 의» CPU·p95 라 구분이 필수다.
       OTEL_SERVICE_NAME: 'medusa-admin',
       MEDUSA_WORKER_MODE: 'shared',
+      // Node 기본 힙 상한은 약 2 GB 라 memory 만 올리면 나머지를 못 쓴다. 1 GB 는 버퍼 등 힙 밖 몫으로 남긴다.
+      // memory 를 되돌릴 때 함께 지운다.
+      NODE_OPTIONS: '--max-old-space-size=3072',
     },
   });
 
