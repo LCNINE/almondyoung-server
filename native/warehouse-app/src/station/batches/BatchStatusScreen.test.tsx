@@ -120,6 +120,17 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
     expect(screen.getByLabelText('새 배치')).toHaveTextContent('1');
   });
 
+  it('상자 수를 모르는 옛 서버 배치는 상품 수를 상자로 부르지 않는다', async () => {
+    const { server } = setupBatches({
+      created: [{ ...NEW_B3, totalItems: 3, totalBoxes: undefined }],
+    });
+    server.config.beforeReply = (req) =>
+      req.path.includes('/work-items') ? new Promise(() => {}) : undefined;
+    const cards = await screen.findByRole('list', { name: '배치 카드' });
+    const card = await within(cards).findByText('B-1004');
+    expect(card.closest('li')).toHaveTextContent('0/3 건 검수');
+  });
+
   it('상자가 없는 시작 전 배치는 아래에 접어 두고, 누르면 펼친다', async () => {
     const empty = batchSummary({
       id: 'b-9',

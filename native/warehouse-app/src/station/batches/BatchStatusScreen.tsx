@@ -486,6 +486,8 @@ function BatchRow({
   const done = progress?.done ?? 0;
   const total = progress?.total ?? batch.totalBoxes ?? batch.totalItems;
   const finished = total > 0 && done >= total;
+  const unit =
+    progress || batch.totalBoxes !== undefined ? '상자 검수' : '건 검수';
 
   return (
     <li
@@ -515,7 +517,7 @@ function BatchRow({
       </div>
       <div className="mt-3 flex items-center justify-between text-[13px]">
         <span className="tabular-nums">
-          <strong className="font-bold">{`${done}/${total}`}</strong> 상자 검수
+          <strong className="font-bold">{`${done}/${total}`}</strong> {unit}
         </span>
         {batch.withdrawingItems > 0 ? (
           <span className="text-xs text-[#925e13]">
