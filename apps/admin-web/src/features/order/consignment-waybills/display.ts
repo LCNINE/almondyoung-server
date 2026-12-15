@@ -1,5 +1,9 @@
 import { isCustomError } from '@/lib/api/customError';
+import { parseServerError } from '@/lib/api/server-error';
 import type {
+  ConsignmentHandoverMethod,
+  ConsignmentHandoverRecord,
+  ConsignmentHandoverState,
   ConsignmentMixedShipment,
   ConsignmentShipmentSummary,
   ConsignmentWaybillPage,
@@ -149,6 +153,95 @@ export function handoverCount(
   page: Pick<ConsignmentWaybillPage, 'rows' | 'shipments'>
 ): number {
   return handoverRows(page).length;
+}
+
+/** 복사 목록과 같은 출고 — «알렸음» 기록은 복사한 줄 그대로 남긴다 */
+export function handoverTargetIds(
+  page: Pick<ConsignmentWaybillPage, 'rows' | 'shipments'>
+): string[] {
+  return handoverRows(page).map(({ row }) => row.dispatchAttemptId);
+}
+
+export const HANDOVER_METHODS: {
+  value: ConsignmentHandoverMethod;
+  label: string;
+}[] = [
+  { value: 'excel', label: '엑셀' },
+  { value: 'messenger', label: '메신저' },
+  { value: 'email', label: '이메일' },
+  { value: 'phone', label: '전화' },
+  { value: 'other', label: '기타' },
+];
+
+export function methodText(method: ConsignmentHandoverMethod): string {
+  return HANDOVER_METHODS.find((m) => m.value === method)?.label ?? '기타';
+}
+
+export type HandoverTone = 'muted' | 'ok' | 'warn' | 'danger';
+
+/** 서버가 정한 전달 상태를 표시로만 바꾼다. 택배사 접수 취소와는 섞지 않는다 */
+export function handoverStateBadge(
+  handover: ConsignmentHandoverState
+): { label: string; tone: HandoverTone } | null {
+  switch (handover.state) {
+    case 'not_handed':
+      return { label: '미전달', tone: 'muted' };
+    case 'handed':
+      return { label: '전달함', tone: 'ok' };
+    case 'correction_needed':
+      return { label: '정정 필요', tone: 'warn' };
+    case 'handed_number_invalid':
+      return { label: '알린 번호 무효', tone: 'danger' };
+    case 'revoked':
+      return { label: '무효 알림함', tone: 'muted' };
+    default:
+      return null;
+  }
+}
+
+/** 기록 한 줄 — 이름을 모르면(직원 이름 권한 없음 포함) 모른다고 쓴다 */
+export function handoverRecordText(
+  record: ConsignmentHandoverRecord,
+  name: string
+): string {
+  return [
+    name || '이름 모름',
+    dispatchedText(record.handedOverAt),
+    methodText(record.method),
+    `${record.trackingNo} ${record.kind === 'revoke' ? '무효 알림' : '알림'}`,
+  ].join(' · ');
+}
+
+export type RecordFailure =
+  | { kind: 'unknown' }
+  | { kind: 'rejected'; message: string };
+
+/**
+ * 응답을 못 받았거나 서버 오류면 기록됐는지 모른다 — 같은 키·같은 내용으로 다시 보내 결과를 확인한다.
+ * 그 밖의 거절은 아무것도 남지 않았다.
+ */
+export function recordFailure(error: unknown): RecordFailure {
+  const { status, message } = parseServerError(error);
+
+  if (status === null || status >= 500) return { kind: 'unknown' };
+
+  if (status === 409) {
+    return {
+      kind: 'rejected',
+      message:
+        '그사이 번호나 상태가 바뀐 상자가 있어 아무것도 남기지 않았어요. 다시 조회한 뒤 복사·기록해 주세요.',
+    };
+  }
+
+  if (status === 403) {
+    return {
+      kind: 'rejected',
+      message:
+        '기록할 권한(위탁 송장 전달 기록)이 없어요. 관리자에게 권한을 요청해 주세요.',
+    };
+  }
+
+  return { kind: 'rejected', message: `기록하지 못했어요 — ${message}` };
 }
 
 export function numberText(row: ConsignmentWaybillRow): string {

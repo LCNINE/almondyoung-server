@@ -147,7 +147,7 @@ export const PII_SCREEN_NOT_SHOWN: Readonly<Record<string, string>> = {
   '/mall/shop-listings/new': '새로 입력하는 만들기 폼이다',
   '/mall/top-notices': '띠 문구와 링크만 다루고 개인정보 API 를 부르지 않는다',
   '/order/consignment-waybills':
-    '고객 개인정보를 부르지 않는다. 상자·송장번호·택배사·출고 시각과 화주(거래처) 이름만 그린다',
+    '고객 개인정보를 부르지 않는다. 상자·송장번호·택배사·출고 시각, 화주(거래처) 이름과 전달을 기록한 직원 이름만 그린다',
   '/order/input':
     '건수만 센다. 수동 입력은 올린 파일을 그리고, 저장 확인에 부른 주문은 그리지 않는다',
   '/order/outbound-batches':

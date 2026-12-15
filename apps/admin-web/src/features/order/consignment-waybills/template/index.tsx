@@ -1,12 +1,16 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useCan } from '@/hooks/use-permission';
 import type {
+  ConsignmentHandoverMethod,
+  ConsignmentHandoverRecord,
+  ConsignmentShipmentSummary,
   ConsignmentWaybillPage,
   ConsignmentWaybillQuery,
   ConsignmentWaybillRow,
@@ -14,15 +18,22 @@ import type {
 import {
   useConsignmentHolders,
   useConsignmentWaybills,
+  useRecordConsignmentHandover,
+  useRecordConsignmentRevocation,
 } from '@/lib/services/orders/carrier-tracking';
+import { useStaffNames } from '@/lib/services/users/queries';
 import { cn } from '@/lib/utils';
 import {
+  HANDOVER_METHODS,
   PAGE_SIZE,
   attentionText,
   defaultPeriod,
   dispatchedText,
   groupByShipment,
   handoverCount,
+  handoverRecordText,
+  handoverStateBadge,
+  handoverTargetIds,
   handoverText,
   holderErrorText,
   mixedText,
@@ -31,8 +42,10 @@ import {
   periodQuery,
   pickupText,
   rangeText,
+  recordFailure,
   shortId,
   waybillErrorText,
+  type HandoverTone,
 } from '../display';
 
 interface Submitted extends ConsignmentWaybillQuery {
@@ -214,6 +227,7 @@ export default function ConsignmentWaybillsTemplate() {
             <p className="text-sm text-muted-foreground">불러오는 중…</p>
           ) : (
             <WaybillResult
+              holderId={submitted.holderId}
               page={waybills.data}
               needsCheck={submitted.needsCheck}
               refreshing={waybills.isFetching}
@@ -309,7 +323,14 @@ function HolderPicker({
   );
 }
 
+/** 복사해 둔 번호 — 업체에 알렸으면 이 출고들로 «알렸음»을 남긴다 */
+interface Copied {
+  dispatchAttemptIds: string[];
+  label: string;
+}
+
 function WaybillResult({
+  holderId,
   page,
   needsCheck,
   refreshing,
@@ -317,6 +338,7 @@ function WaybillResult({
   onPrev,
   onNext,
 }: {
+  holderId: string;
   page: ConsignmentWaybillPage;
   /** 서버가 기간 전체에서 다시 확인할 상자만 골라 준 쪽이다 */
   needsCheck: boolean;
@@ -332,15 +354,58 @@ function WaybillResult({
   const changed = page.shipments.filter(
     (s) => s.attention === 'number_changed'
   ).length;
+  const [copied, setCopied] = useState<Copied | null>(null);
+  // 결과를 모르는 기록이 있으면 복사 목록을 바꾸지 않는다 — 다시 보낼 때 같은 내용이어야 한다
+  const [recordUnknown, setRecordUnknown] = useState(false);
 
-  async function copyHandover() {
+  const staffAccess = useCan(['iam.staff_name.read']);
+  const recorders = page.shipments.flatMap((s) => {
+    const record = shownRecord(s);
+    return record ? [record.recordedBy] : [];
+  });
+  const staffNames = useStaffNames(recorders, {
+    enabled: staffAccess.status === 'ready' && staffAccess.allowed,
+  });
+  const nameOf = (id: string) => staffNames.data?.get(id) ?? '';
+
+  async function copyLines(
+    text: string,
+    next: Copied,
+    message: string
+  ): Promise<void> {
     try {
-      await navigator.clipboard.writeText(handoverText(page));
-      toast.success(`현재 번호 ${current}건을 복사했어요.`);
+      await navigator.clipboard.writeText(text);
+      setCopied(next);
+      toast.success(message);
     } catch {
       toast.error('복사하지 못했어요. 목록에서 번호를 직접 옮겨 주세요.');
     }
   }
+
+  const copyHandover = () =>
+    copyLines(
+      handoverText(page),
+      {
+        dispatchAttemptIds: handoverTargetIds(page),
+        label: `이 쪽 현재 번호 ${current}건`,
+      },
+      `현재 번호 ${current}건을 복사했어요.`
+    );
+
+  const copyOne = (summary: ConsignmentShipmentSummary) => {
+    const one = {
+      rows: page.rows,
+      shipments: [summary],
+    };
+    return copyLines(
+      handoverText(one),
+      {
+        dispatchAttemptIds: handoverTargetIds(one),
+        label: `${orderNosText(summary.orderNos)} 지금 번호`,
+      },
+      `${orderNosText(summary.orderNos)}의 지금 번호를 복사했어요.`
+    );
+  };
 
   if (page.total === 0) {
     return (
@@ -363,7 +428,7 @@ function WaybillResult({
           <Button
             size="sm"
             variant="outline"
-            disabled={current === 0 || refreshing}
+            disabled={current === 0 || refreshing || recordUnknown}
             onClick={copyHandover}
           >
             이 쪽 현재 번호 {current}건 복사
@@ -386,6 +451,17 @@ function WaybillResult({
           </Button>
         </div>
       </div>
+
+      {copied && (
+        <Can run={useRecordConsignmentHandover}>
+          <HandoverRecordBar
+            holderId={holderId}
+            copied={copied}
+            onUnknownChange={setRecordUnknown}
+            onDone={() => setCopied(null)}
+          />
+        </Can>
+      )}
 
       {count === 0 && (
         <div className="rounded-md border p-6 text-center text-sm text-muted-foreground">
@@ -430,6 +506,8 @@ function WaybillResult({
       <ul className="flex flex-col gap-2">
         {groups.map(({ summary, attempts }) => {
           const notice = attentionText(summary.attention);
+          const badge = handoverStateBadge(summary.handover);
+          const record = shownRecord(summary);
 
           return (
             <li key={summary.shipmentId} className="rounded-md border">
@@ -455,6 +533,50 @@ function WaybillResult({
                   </span>
                 )}
               </header>
+              {(badge || record) && (
+                <div className="flex flex-wrap items-center gap-2 border-b px-3 py-1.5 text-xs">
+                  {badge && (
+                    <span
+                      className={cn(
+                        'rounded border px-2 py-0.5 font-medium',
+                        TONE[badge.tone]
+                      )}
+                    >
+                      {badge.label}
+                    </span>
+                  )}
+                  {record && (
+                    <span className="text-muted-foreground">
+                      {summary.handover.state === 'correction_needed' ||
+                      summary.handover.state === 'handed_number_invalid'
+                        ? '옛 번호 · '
+                        : ''}
+                      {handoverRecordText(record, nameOf(record.recordedBy))}
+                    </span>
+                  )}
+                  {summary.handover.state === 'correction_needed' && (
+                    <Can run={useRecordConsignmentHandover}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7"
+                        disabled={refreshing || recordUnknown}
+                        onClick={() => void copyOne(summary)}
+                      >
+                        지금 번호 복사
+                      </Button>
+                    </Can>
+                  )}
+                </div>
+              )}
+              {summary.handover.state === 'handed_number_invalid' && (
+                <Can run={useRecordConsignmentRevocation}>
+                  <RevocationRecord
+                    holderId={holderId}
+                    shipmentId={summary.shipmentId}
+                  />
+                </Can>
+              )}
               <ul className="divide-y">
                 {attempts.map((row) => (
                   <WaybillLine key={row.dispatchAttemptId} row={row} />
@@ -465,6 +587,210 @@ function WaybillResult({
         })}
       </ul>
     </>
+  );
+}
+
+const TONE: Record<HandoverTone, string> = {
+  muted: 'border-border bg-muted text-muted-foreground',
+  ok: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  warn: 'border-amber-200 bg-amber-50 text-amber-800',
+  danger: 'border-red-200 bg-red-50 text-red-700',
+};
+
+/** 상자마다 보일 기록 — 알렸으면 그 기록, 옛 번호만 알렸으면 옛 기록, 무효를 알렸으면 그 무효 알림 */
+function shownRecord(
+  summary: ConsignmentShipmentSummary
+): ConsignmentHandoverRecord | null {
+  const h = summary.handover;
+  if (h.state === 'handed' || h.state === 'revoked') return h.last;
+  if (h.state === 'correction_needed' || h.state === 'handed_number_invalid')
+    return h.lastOld;
+  return null;
+}
+
+/**
+ * 고른 수단으로 기록을 보낸다. 응답을 못 받으면 같은 키·같은 내용으로 다시 보내 결과를 확인한다 —
+ * 서버가 처음 결과를 돌려주므로 두 번 남지 않는다.
+ */
+function RecordAction({
+  title,
+  actionLabel,
+  send,
+  onUnknownChange,
+  onDone,
+}: {
+  title: string;
+  actionLabel: string;
+  send: (
+    method: ConsignmentHandoverMethod,
+    idempotencyKey: string
+  ) => Promise<string>;
+  onUnknownChange?: (unknown: boolean) => void;
+  onDone?: () => void;
+}) {
+  const id = useId();
+  const [method, setMethod] = useState<ConsignmentHandoverMethod | ''>('');
+  const [unanswered, setUnanswered] = useState<{
+    method: ConsignmentHandoverMethod;
+    idempotencyKey: string;
+  } | null>(null);
+  const [rejected, setRejected] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const markUnknown = (next: typeof unanswered) => {
+    setUnanswered(next);
+    onUnknownChange?.(next !== null);
+  };
+
+  const run = async (request: NonNullable<typeof unanswered>) => {
+    setBusy(true);
+    setRejected(null);
+    try {
+      const message = await send(request.method, request.idempotencyKey);
+      markUnknown(null);
+      toast.success(message);
+      onDone?.();
+    } catch (error) {
+      const failure = recordFailure(error);
+      if (failure.kind === 'unknown') {
+        markUnknown(request);
+      } else {
+        markUnknown(null);
+        setRejected(failure.message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+      <span>{title}</span>
+      {unanswered ? (
+        <>
+          <span role="alert" className="text-amber-800">
+            기록됐는지 확인하지 못했어요. 같은 내용으로 다시 보내면 한 번만
+            남아요.
+          </span>
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() => void run(unanswered)}
+          >
+            같은 내용으로 다시 확인
+          </Button>
+        </>
+      ) : (
+        <>
+          <Label htmlFor={id} className="text-xs text-muted-foreground">
+            알린 수단
+          </Label>
+          <select
+            id={id}
+            className="h-8 rounded-md border bg-background px-2 text-sm"
+            value={method}
+            onChange={(e) =>
+              setMethod(
+                HANDOVER_METHODS.find((m) => m.value === e.target.value)
+                  ?.value ?? ''
+              )
+            }
+          >
+            <option value="">고르기</option>
+            {HANDOVER_METHODS.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+          <Button
+            size="sm"
+            disabled={busy || method === ''}
+            onClick={() =>
+              method !== '' &&
+              void run({ method, idempotencyKey: crypto.randomUUID() })
+            }
+          >
+            {actionLabel}
+          </Button>
+        </>
+      )}
+      {rejected && (
+        <p role="alert" className="w-full text-sm text-red-600">
+          {rejected}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function HandoverRecordBar({
+  holderId,
+  copied,
+  onUnknownChange,
+  onDone,
+}: {
+  holderId: string;
+  copied: Copied;
+  onUnknownChange: (unknown: boolean) => void;
+  onDone: () => void;
+}) {
+  const record = useRecordConsignmentHandover();
+
+  return (
+    <section
+      aria-label="업체에 알렸음 기록"
+      className="rounded-md border border-sky-200 bg-sky-50"
+    >
+      <RecordAction
+        title={`복사한 ${copied.label}을 업체에 알렸으면 기록해 주세요.`}
+        actionLabel="복사한 번호를 알렸음으로 기록"
+        onUnknownChange={onUnknownChange}
+        onDone={onDone}
+        send={async (method, idempotencyKey) => {
+          const result = await record.mutateAsync({
+            request: {
+              holderId,
+              dispatchAttemptIds: copied.dispatchAttemptIds,
+              method,
+            },
+            idempotencyKey,
+          });
+          return result.previouslyRecorded.length > 0
+            ? `${result.recorded}건을 기록했어요. 같은 번호를 먼저 기록한 사람이 있어요 — 상자의 기록을 확인해 주세요.`
+            : `${result.recorded}건을 알렸음으로 기록했어요.`;
+        }}
+      />
+    </section>
+  );
+}
+
+/** 지금 번호가 없는데 옛 번호를 알린 상자 — 업체에 그 번호가 무효라고 알렸음을 남긴다(택배사 접수 취소와는 별개) */
+function RevocationRecord({
+  holderId,
+  shipmentId,
+}: {
+  holderId: string;
+  shipmentId: string;
+}) {
+  const revoke = useRecordConsignmentRevocation();
+
+  return (
+    <div className="border-b bg-red-50/40">
+      <RecordAction
+        title="알렸던 번호가 지금은 무효예요. 업체에 알렸으면 기록해 주세요."
+        actionLabel="무효 알림 기록"
+        send={async (method, idempotencyKey) => {
+          const result = await revoke.mutateAsync({
+            request: { holderId, shipmentIds: [shipmentId], method },
+            idempotencyKey,
+          });
+          return result.revoked > 0
+            ? '옛 번호가 무효라고 알렸음을 기록했어요.'
+            : '다른 담당자가 먼저 무효 알림을 기록했어요.';
+        }}
+      />
+    </div>
   );
 }
 

@@ -14,13 +14,25 @@ const mockWaybills = jest.fn<
   Promise<ConsignmentWaybillPage>,
   [ConsignmentWaybillQuery]
 >();
+const mockRecordHandover = jest.fn();
+const mockRecordRevocation = jest.fn();
 const mockHolders = jest.fn();
 const mockGranted = new Set<string>();
 
 jest.mock('@/lib/api/domains/orders/carrier-tracking.client', () => ({
   carrierTrackingClient: {
     holderWaybills: (query: ConsignmentWaybillQuery) => mockWaybills(query),
+    recordHandover: (request: unknown, key: string) =>
+      mockRecordHandover(request, key),
+    recordRevocation: (request: unknown, key: string) =>
+      mockRecordRevocation(request, key),
   },
+}));
+
+jest.mock('@/lib/services/users/queries', () => ({
+  useStaffNames: (_ids: string[], { enabled }: { enabled: boolean }) => ({
+    data: enabled ? new Map([['u-1', '김담당']]) : undefined,
+  }),
 }));
 
 jest.mock('@/lib/api/domains/inventory/holders.client', () => ({
@@ -31,6 +43,12 @@ jest.mock('@/hooks/use-permission', () => ({
   useCan: (keys: string[]) => ({
     status: 'ready',
     allowed: keys.some((key) => mockGranted.has(key)),
+  }),
+  useCanRun: (...actions: { permission: readonly string[] }[]) => ({
+    status: 'ready',
+    allowed: actions.every((action) =>
+      action.permission.every((key) => mockGranted.has(key))
+    ),
   }),
 }));
 
@@ -73,6 +91,9 @@ const page = (
       orderNos: ['ORD-1'],
       handoverDispatchAttemptId: 'a2',
       attention: 'number_changed',
+      handover: { state: 'not_handed' },
+      sameOrderHandovers: [],
+      sameOrderHandoversTruncated: false,
     },
   ],
   mixed: [
@@ -108,6 +129,8 @@ async function search(user: ReturnType<typeof userEvent.setup>) {
 
 beforeEach(() => {
   mockWaybills.mockReset();
+  mockRecordHandover.mockReset();
+  mockRecordRevocation.mockReset();
   mockHolders.mockReset();
   mockHolders.mockResolvedValue({
     data: [HOLDER],
@@ -446,4 +469,253 @@ it('다시 확인할 상자만 볼 때 섞인 상자는 번호 조건으로 고�
     screen.getByRole('button', { name: '이 쪽 현재 번호 1건 복사' })
   );
   expect(writeText.mock.calls[0][0]).not.toContain('bbbbbbbb');
+});
+
+const OLD_RECORD = {
+  dispatchAttemptId: 'a1',
+  trackingNo: '100000000001',
+  handedOverAt: '2026-01-05T03:00:00.000Z',
+  recordedBy: 'u-1',
+  method: 'excel' as const,
+  kind: 'handover' as const,
+};
+
+function clipboard() {
+  const writeText = jest.fn<Promise<void>, [string]>().mockResolvedValue();
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText },
+  });
+  return writeText;
+}
+
+describe('업체에 알렸음 기록', () => {
+  let keySeq = 0;
+  beforeEach(() => {
+    keySeq = 0;
+    Object.defineProperty(globalThis.crypto, 'randomUUID', {
+      configurable: true,
+      value: () => `key-${++keySeq}`,
+    });
+    mockGranted.add('fulfillment.consignment.notify');
+    mockGranted.add('iam.staff_name.read');
+  });
+
+  it('복사한 번호를 고른 수단으로 기록한다 — 수단을 고르기 전에는 누를 수 없다', async () => {
+    const user = userEvent.setup();
+    clipboard();
+    mockWaybills.mockResolvedValue(page());
+    mockRecordHandover.mockResolvedValue({
+      recorded: 1,
+      handedOverAt: '2026-01-06T05:00:00.000Z',
+      previouslyRecorded: [],
+    });
+    renderScreen();
+    await search(user);
+
+    await user.click(
+      await screen.findByRole('button', { name: '이 쪽 현재 번호 1건 복사' })
+    );
+    const record = screen.getByRole('button', {
+      name: '복사한 번호를 알렸음으로 기록',
+    }) as HTMLButtonElement;
+    expect(record.disabled).toBe(true);
+
+    await user.selectOptions(screen.getByLabelText('알린 수단'), 'messenger');
+    await user.click(record);
+
+    await waitFor(() => expect(mockRecordHandover).toHaveBeenCalledTimes(1));
+    expect(mockRecordHandover.mock.calls[0][0]).toEqual({
+      holderId: HOLDER.id,
+      dispatchAttemptIds: ['a2'],
+      method: 'messenger',
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: '복사한 번호를 알렸음으로 기록' })
+      ).toBeNull()
+    );
+  });
+
+  it('응답을 못 받으면 결과를 모른다고 하고, 같은 키·같은 내용으로 다시 보낸다', async () => {
+    const user = userEvent.setup();
+    clipboard();
+    mockWaybills.mockResolvedValue(page());
+    mockRecordHandover
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockResolvedValueOnce({
+        recorded: 1,
+        handedOverAt: '2026-01-06T05:00:00.000Z',
+        previouslyRecorded: [],
+      });
+    renderScreen();
+    await search(user);
+
+    await user.click(
+      await screen.findByRole('button', { name: '이 쪽 현재 번호 1건 복사' })
+    );
+    await user.selectOptions(screen.getByLabelText('알린 수단'), 'excel');
+    await user.click(
+      screen.getByRole('button', { name: '복사한 번호를 알렸음으로 기록' })
+    );
+
+    expect(
+      await screen.findByText(/기록됐는지 확인하지 못했어요/)
+    ).toBeTruthy();
+    // 결과를 모르는 동안 복사 목록을 바꾸지 못한다
+    expect(
+      (
+        screen.getByRole('button', {
+          name: '이 쪽 현재 번호 1건 복사',
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
+
+    await user.click(
+      screen.getByRole('button', { name: '같은 내용으로 다시 확인' })
+    );
+    await waitFor(() => expect(mockRecordHandover).toHaveBeenCalledTimes(2));
+    expect(mockRecordHandover.mock.calls[1]).toEqual(
+      mockRecordHandover.mock.calls[0]
+    );
+  });
+
+  it('번호가 그새 바뀌어 거절되면 아무것도 남지 않았다고 하고 다시 조회하라고 한다', async () => {
+    const user = userEvent.setup();
+    clipboard();
+    mockWaybills.mockResolvedValue(page());
+    mockRecordHandover.mockRejectedValue(
+      new CustomError({ message: 'stale', statusCode: 409 })
+    );
+    renderScreen();
+    await search(user);
+
+    await user.click(
+      await screen.findByRole('button', { name: '이 쪽 현재 번호 1건 복사' })
+    );
+    await user.selectOptions(screen.getByLabelText('알린 수단'), 'excel');
+    await user.click(
+      screen.getByRole('button', { name: '복사한 번호를 알렸음으로 기록' })
+    );
+
+    expect(
+      await screen.findByText(/아무것도 남기지 않았어요\. 다시 조회한 뒤/)
+    ).toBeTruthy();
+  });
+
+  it('권한이 없으면 기록 버튼을 보이지 않는다 — 복사는 된다', async () => {
+    mockGranted.delete('fulfillment.consignment.notify');
+    const user = userEvent.setup();
+    const writeText = clipboard();
+    mockWaybills.mockResolvedValue(page());
+    renderScreen();
+    await search(user);
+
+    await user.click(
+      await screen.findByRole('button', { name: '이 쪽 현재 번호 1건 복사' })
+    );
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByRole('button', { name: '복사한 번호를 알렸음으로 기록' })
+    ).toBeNull();
+  });
+
+  it('정정 필요 상자는 옛 번호를 알린 사람을 보이고, 지금 번호 하나만 복사해 기록한다', async () => {
+    const user = userEvent.setup();
+    const writeText = clipboard();
+    const base = page();
+    mockWaybills.mockResolvedValue(
+      page({
+        shipments: [
+          {
+            ...base.shipments[0],
+            handover: { state: 'correction_needed', lastOld: OLD_RECORD },
+          },
+        ],
+      })
+    );
+    mockRecordHandover.mockResolvedValue({
+      recorded: 1,
+      handedOverAt: '2026-01-06T05:00:00.000Z',
+      previouslyRecorded: [],
+    });
+    renderScreen();
+    await search(user);
+
+    expect(await screen.findByText('정정 필요')).toBeTruthy();
+    expect(
+      screen.getByText(/옛 번호 · 김담당 · .* · 엑셀 · 100000000001 알림/)
+    ).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: '지금 번호 복사' }));
+    expect(writeText.mock.calls[0][0]).toContain('100000000002');
+    await user.selectOptions(screen.getByLabelText('알린 수단'), 'phone');
+    await user.click(
+      screen.getByRole('button', { name: '복사한 번호를 알렸음으로 기록' })
+    );
+    await waitFor(() =>
+      expect(mockRecordHandover.mock.calls[0][0]).toEqual({
+        holderId: HOLDER.id,
+        dispatchAttemptIds: ['a2'],
+        method: 'phone',
+      })
+    );
+  });
+
+  it('알린 번호가 무효인 상자는 무효 알림을 기록하고, 이미 알린 상자는 그 기록을 보인다', async () => {
+    const user = userEvent.setup();
+    const base = page();
+    mockWaybills.mockResolvedValue(
+      page({
+        rows: [base.rows[0]],
+        shipments: [
+          {
+            ...base.shipments[0],
+            handoverDispatchAttemptId: null,
+            attention: 'no_current_number',
+            handover: { state: 'handed_number_invalid', lastOld: OLD_RECORD },
+          },
+          {
+            ...base.shipments[0],
+            shipmentId: 'cccccccc-0000-4000-8000-000000000003',
+            orderNos: ['ORD-3'],
+            handoverDispatchAttemptId: null,
+            attention: 'no_current_number',
+            handover: {
+              state: 'revoked',
+              last: { ...OLD_RECORD, kind: 'revoke', method: 'email' },
+            },
+          },
+        ],
+      })
+    );
+    mockRecordRevocation.mockResolvedValue({
+      revoked: 1,
+      revokedAt: '2026-01-06T05:00:00.000Z',
+      previouslyRevoked: [],
+    });
+    renderScreen();
+    await search(user);
+
+    expect(await screen.findByText('알린 번호 무효')).toBeTruthy();
+    expect(screen.getByText('무효 알림함')).toBeTruthy();
+    expect(
+      screen.getByText(/김담당 · .* · 이메일 · 100000000001 무효 알림/)
+    ).toBeTruthy();
+
+    // 무효 알림 기록은 알린 번호가 무효인 상자에만 있다
+    expect(
+      screen.getAllByRole('button', { name: '무효 알림 기록' })
+    ).toHaveLength(1);
+    await user.selectOptions(screen.getByLabelText('알린 수단'), 'phone');
+    await user.click(screen.getByRole('button', { name: '무효 알림 기록' }));
+    await waitFor(() =>
+      expect(mockRecordRevocation.mock.calls[0][0]).toEqual({
+        holderId: HOLDER.id,
+        shipmentIds: [base.shipments[0].shipmentId],
+        method: 'phone',
+      })
+    );
+    expect(typeof mockRecordRevocation.mock.calls[0][1]).toBe('string');
+  });
 });
