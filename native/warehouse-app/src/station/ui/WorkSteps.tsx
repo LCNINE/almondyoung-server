@@ -37,7 +37,7 @@ export function WorkSteps({
             <li
               key={step.title}
               aria-current={now ? 'step' : undefined}
-              aria-label={`${step.title}${done ? ' 완료' : now ? ' 지금' : ''}`}
+              aria-label={`${step.title}${done ? ' 완료' : now ? ' 지금' : ''}${step.value ? ` ${step.value}` : ''}`}
               className={
                 compact
                   ? 'flex flex-col items-center gap-1 py-1 text-center'

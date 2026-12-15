@@ -31,7 +31,7 @@ describe('WorkSteps', () => {
     );
 
     expect(screen.getAllByRole('listitem')[0]).toHaveAccessibleName(
-      /꺼낼 선반 완료/
+      /꺼낼 선반 완료 A-01/
     );
     expect(screen.getByText('A-01')).toBeInTheDocument();
     expect(

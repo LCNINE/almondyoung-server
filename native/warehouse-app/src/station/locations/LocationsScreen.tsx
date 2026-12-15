@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useApiClient } from '../../core/data/ApiClientProvider';
@@ -381,11 +381,34 @@ function MovePanel({
   const runtime = useWorkRuntime();
   const move = useMoveStock();
   const max = item.generallyMovableQty;
-  const [qty, setQty] = useState(Math.min(1, max));
+  const [qty, setQtyValue] = useState(Math.min(1, max));
   const [term, setTerm] = useState('');
-  const [dest, setDest] = useState<LocationItem | null>(null);
+  const [dest, setDestValue] = useState<LocationItem | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [idempotencyKey, setIdempotencyKey] = useState(() =>
+    crypto.randomUUID()
+  );
+  // 입력이 바뀌면 다른 이동이다 — 키를 새로 받고, 확인을 기다리던 옛 요청은 보내지 않는다
+  const revision = useRef(0);
+  const changeIntent = () => {
+    revision.current += 1;
+    setIdempotencyKey(crypto.randomUUID());
+  };
+  const setQty = (next: (q: number) => number) => {
+    changeIntent();
+    setQtyValue(next);
+  };
+  const setDest = (next: LocationItem) => {
+    if (next.id === dest?.id) return;
+    changeIntent();
+    setDestValue(next);
+  };
+  useEffect(
+    () => () => {
+      revision.current += 1;
+    },
+    []
+  );
   const search = useLocationSearch(warehouseId, term, 'movement-destination', {
     listWhenEmpty: true,
   });
@@ -398,15 +421,19 @@ function MovePanel({
   useEffect(() => {
     const code = term.trim().toLowerCase();
     if (!code) return;
-    const hit = candidates.find((l) => l.code.toLowerCase() === code);
+    const hit = (search.data?.items ?? []).find(
+      (l) => l.id !== shelf.locationId && l.code.toLowerCase() === code
+    );
     if (hit) setDest(hit);
   }, [term, search.data]);
 
   async function submit() {
     if (!dest || !runtime || move.isPending) return;
     setError(null);
+    const started = revision.current;
     try {
       await assertInboundWorkflowCapability(runtime);
+      if (started !== revision.current) return;
       await move.mutateAsync({
         warehouseId,
         skuId: item.skuId,
@@ -419,7 +446,7 @@ function MovePanel({
       });
       onDone(`${item.skuName} ${qty}개를 ${dest.code} 로 옮겼어요`);
     } catch (e) {
-      setError(errorMessage(e, 'movement'));
+      if (started === revision.current) setError(errorMessage(e, 'movement'));
     }
   }
 
@@ -458,7 +485,7 @@ function MovePanel({
         <span className="text-sm text-[#71717a]">/ {max}개</span>
         <button
           type="button"
-          onClick={() => setQty(max)}
+          onClick={() => setQty(() => max)}
           className="ml-auto h-9 rounded-lg bg-[#f5f6f8] px-3 text-[13px] font-semibold"
         >
           전부
