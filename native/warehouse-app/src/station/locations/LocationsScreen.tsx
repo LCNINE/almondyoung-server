@@ -425,6 +425,12 @@ function MovePanel({
     .slice(0, 8);
   const shelfName = shelf.locationName || shelf.locationCode;
 
+  const rejectScan = (message: string) => {
+    setDestNotice(message);
+    if (!dest) return;
+    changeIntent();
+    setDestValue(null);
+  };
   const changeTerm = (next: string) => {
     setTerm(next);
     setChecked(null);
@@ -441,7 +447,7 @@ function MovePanel({
 
     if (code === shelf.locationCode) {
       if (checked?.code === code)
-        setDestNotice('출발 위치와 다른 로케이션을 선택하세요.');
+        rejectScan('출발 위치와 다른 로케이션을 선택하세요.');
 
       return;
     }
@@ -459,7 +465,7 @@ function MovePanel({
       !search.isFetching &&
       !search.isPlaceholderData
     )
-      setDestNotice('등록된 도착 로케이션을 선택하세요.');
+      rejectScan('등록된 도착 로케이션을 선택하세요.');
   }, [
     term,
     checked,

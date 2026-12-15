@@ -339,6 +339,22 @@ it('선반 검색이 실패하면 없는 선반이라고 안내하지 않는다'
   ).not.toBeInTheDocument();
 });
 
+it('고른 선반이 있어도 잘못된 코드를 찍으면 고른 선반을 비운다', async () => {
+  setup();
+  const { user, panel } = await openMove();
+  await user.click(
+    await within(panel).findByRole('button', { name: 'B-01 고르기' })
+  );
+  await user.type(
+    within(panel).getByLabelText('받을 선반 검색'),
+    'Z-99{Enter}'
+  );
+  await within(panel).findByRole('alert');
+  expect(
+    within(panel).getByRole('button', { name: '받을 선반을 고르세요' })
+  ).toBeDisabled();
+});
+
 it('선반 상세에서 상품을 받을 선반으로 옮긴다', async () => {
   const calls: Call[] = [];
   setup(undefined, calls);
