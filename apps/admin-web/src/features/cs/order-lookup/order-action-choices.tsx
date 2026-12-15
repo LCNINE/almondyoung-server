@@ -3,13 +3,10 @@
 import Link from 'next/link';
 import type { SalesOrderStatus } from '@/lib/types/dto/orders';
 import { usePermissions } from '@/hooks/use-permission';
+import { CanOpen } from '@/components/auth/can';
+import { openOrderInputWindow } from '@/features/order/input/add-window/add-window';
 
 const LATER_ACTIONS = [
-  {
-    label: '더 보내기',
-    reason: '0원 추가 출고 작업 연결을 확인 중입니다.',
-    destination: '출고 담당자에게 넘기세요.',
-  },
   {
     label: '먼저 보내기·순위 바꾸기',
     reason: '셀메이트 우선할당과 같은 작업인지 확인되지 않았습니다.',
@@ -91,6 +88,17 @@ export function OrderActionChoices({
         : compositionMissing.length > 0
           ? `필요한 권한: ${compositionMissing.join(', ')}. 권한 있는 주문 담당자에게 넘기세요.`
           : null;
+  const sendExtraMissing = [
+    !access.permissions.has('order.order.edit') && '주문 편집',
+    !access.permissions.has('order.claim.write') && '추가 발송',
+  ].filter((item): item is string => Boolean(item));
+  const sendExtraReason = closed
+    ? '닫힌 주문은 보낼 것을 더할 수 없습니다.'
+    : access.status !== 'ready'
+      ? '권한 확인 뒤 작업을 고를 수 있습니다.'
+      : sendExtraMissing.length > 0
+        ? `필요한 권한: ${sendExtraMissing.join(', ')}. 권한 있는 주문 담당자에게 넘기세요.`
+        : null;
 
   return (
     <section
@@ -126,6 +134,33 @@ export function OrderActionChoices({
               반품·교환 진행 내역
             </Link>
           )}
+        </li>
+        <li className="rounded-md border border-gray-200 p-2">
+          <button
+            type="button"
+            disabled={sendExtraReason !== null}
+            className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
+            onClick={() =>
+              document
+                .getElementById('cs-send-extra-line')
+                ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+            }
+          >
+            보낼 것 더하기
+          </button>
+          <p className="mt-1 text-xs text-gray-600">
+            {sendExtraReason ??
+              '누락·파손 재발송 / 무료 샘플·서비스. 0원 줄과 새 상자를 만듭니다.'}
+          </p>
+          <CanOpen screen="/order-add-window">
+            <button
+              type="button"
+              className="mt-1 text-xs text-primary underline"
+              onClick={openOrderInputWindow}
+            >
+              유상 상품 추가는 주문 추가 창 열기
+            </button>
+          </CanOpen>
         </li>
         <li className="rounded-md border border-gray-200 p-2">
           <button

@@ -59,6 +59,7 @@ const permissions = {
     'order.order.read',
     'order.order.edit',
     'order.order.cancel',
+    'order.claim.write',
     'order.matching.write',
     'fulfillment.shipment.override_recipient',
     'cs.inquiry.read',
@@ -523,6 +524,9 @@ async function capture(browser, width) {
         compositionPreviewVisible:
           document.querySelector('[aria-label="상품 바꾸기 작업"] form') !==
           null,
+        sendExtraPreviewVisible:
+          document.querySelector('[aria-label="보낼 것 더하기 작업"] form') !==
+          null,
       };
     }, hiddenAddress);
 
@@ -579,6 +583,7 @@ async function capture(browser, width) {
       metrics.cancelPreviewVisible !== granted ||
       metrics.recipientPreviewVisible !== granted ||
       metrics.compositionPreviewVisible !== granted ||
+      metrics.sendExtraPreviewVisible !== granted ||
       unexpected.length > 0 ||
       blockingConsoleErrors.length > 0 ||
       forbiddenWrites > 0 ||
