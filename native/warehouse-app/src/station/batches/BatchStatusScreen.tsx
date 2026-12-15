@@ -76,7 +76,6 @@ const PILL_BLUE = 'bg-[#eff6ff] text-[#2563eb]';
 const PILL_WARN = 'bg-[#fff1d9] text-[#925e13]';
 const PILL_RED = 'bg-[#fcebe8] text-[#a94035]';
 const PILL_GRAY = 'bg-[#eff1f2] text-[#68706d]';
-const TH = 'px-4 py-3 text-left text-xs font-medium text-[#71717a]';
 const NOTE = 'rounded-[10px] px-4 py-3 text-[13px] font-semibold';
 const MUTED = 'text-[#71717a]';
 const BATCH_PRINT = 'batch';
@@ -357,59 +356,72 @@ function BatchStatus({
     </>
   ) : null;
 
+  const stats = [
+    ['진행 중 배치', active.filter((b) => b.startedAt !== null).length],
+    ['새 배치', active.filter(isNewBatch).length],
+    ['빈 배치', empty.length],
+    [
+      '빠지는 중 상자',
+      [...active, ...empty].reduce((sum, b) => sum + b.withdrawingItems, 0),
+    ],
+  ] as const;
+
   return (
     <Frame today={today}>
       {failure}
+      <div className="grid shrink-0 grid-cols-4 gap-3 max-[700px]:grid-cols-2">
+        {stats.map(([label, value]) => (
+          <div
+            key={label}
+            aria-label={label}
+            className="rounded-2xl border border-[#e3e6ea] bg-white p-4"
+          >
+            <div className="text-[13px] text-[#52525b]">{label}</div>
+            <div className="mt-1.5 text-2xl font-extrabold tabular-nums">
+              {value}
+            </div>
+          </div>
+        ))}
+      </div>
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(280px,.8fr)_minmax(480px,1.9fr)] gap-[22px] max-[900px]:flex max-[900px]:flex-col">
         <section
           aria-label="배치 목록"
           className={cn(PANEL, 'flex min-h-0 flex-col')}
         >
-          <div className="min-h-0 flex-1 overflow-auto">
-            <table className="w-full border-collapse text-[13px]">
-              <thead>
-                <tr className="border-b border-[#e4e4e7]">
-                  <th className={TH}>배치</th>
-                  <th className={cn(TH, 'w-24')}>상태</th>
-                  <th className={cn(TH, 'w-24 text-right')}>진행</th>
-                </tr>
-              </thead>
-              <tbody>
-                {active.map((batch) => (
-                  <BatchRow
-                    key={batch.id}
-                    batch={batch}
-                    selected={batch.id === selected?.id}
-                    onSelect={() => select(batch.id)}
-                  />
-                ))}
-                {empty.length > 0 && active.length > 0 ? (
-                  <tr className="border-b border-[#e4e4e7]">
-                    <td colSpan={3} className="px-4 py-2.5">
-                      <button
-                        type="button"
-                        className="text-xs text-[#71717a] hover:text-[#27272a]"
-                        onClick={() => setShowEmpty(!showEmpty)}
-                      >
-                        {showEmpty
-                          ? `빈 배치 ${empty.length}개 접기`
-                          : `빈 배치 ${empty.length}개 보기 — 상자가 없는 시작 전 배치`}
-                      </button>
-                    </td>
-                  </tr>
-                ) : null}
-                {emptyShown
-                  ? empty.map((batch) => (
-                      <BatchRow
-                        key={batch.id}
-                        batch={batch}
-                        selected={batch.id === selected?.id}
-                        onSelect={() => select(batch.id)}
-                      />
-                    ))
-                  : null}
-              </tbody>
-            </table>
+          <div className="min-h-0 flex-1 overflow-auto p-3">
+            <ul aria-label="배치 카드" className="space-y-2.5">
+              {active.map((batch) => (
+                <BatchRow
+                  key={batch.id}
+                  batch={batch}
+                  selected={batch.id === selected?.id}
+                  onSelect={() => select(batch.id)}
+                />
+              ))}
+              {empty.length > 0 && active.length > 0 ? (
+                <li className="px-1 py-1">
+                  <button
+                    type="button"
+                    className="text-xs text-[#71717a] hover:text-[#27272a]"
+                    onClick={() => setShowEmpty(!showEmpty)}
+                  >
+                    {showEmpty
+                      ? `빈 배치 ${empty.length}개 접기`
+                      : `빈 배치 ${empty.length}개 보기 — 상자가 없는 시작 전 배치`}
+                  </button>
+                </li>
+              ) : null}
+              {emptyShown
+                ? empty.map((batch) => (
+                    <BatchRow
+                      key={batch.id}
+                      batch={batch}
+                      selected={batch.id === selected?.id}
+                      onSelect={() => select(batch.id)}
+                    />
+                  ))
+                : null}
+            </ul>
           </div>
         </section>
         {selected ? (
@@ -471,39 +483,65 @@ function BatchRow({
   const name = batchNameOf(batch);
   const state = batchStateOf(batch);
 
+  const done = progress?.done ?? 0;
+  const total = progress?.total ?? batch.totalBoxes ?? batch.totalItems;
+  const finished = total > 0 && done >= total;
+  const unit =
+    progress || batch.totalBoxes !== undefined ? '상자 검수' : '건 검수';
+
   return (
-    <tr
+    <li
       className={cn(
-        'border-b border-[#e4e4e7] last:border-b-0',
-        selected && 'bg-[#eff6ff]'
+        'rounded-2xl border bg-white px-4 py-3.5',
+        selected
+          ? 'border-transparent bg-[#eff6ff] shadow-[inset_0_0_0_2px_#2563eb]'
+          : 'border-[#e3e6ea]'
       )}
     >
-      <td className="px-4 py-3">
-        <button
-          type="button"
-          onClick={onSelect}
-          className="font-semibold text-[#27272a] tabular-nums"
-        >
-          {batch.batchNumber}
-        </button>
-        {name ? (
-          <span className={cn('mt-1 block text-xs', MUTED)}>{name}</span>
-        ) : null}
-      </td>
-      <td className="px-4 py-3">
+      <div className="flex items-start gap-2">
+        <span className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={onSelect}
+            className="text-[15px] font-bold text-[#18181b] tabular-nums"
+          >
+            {batch.batchNumber}
+          </button>
+          {name ? (
+            <span className={cn('mt-0.5 block truncate text-xs', MUTED)}>
+              {name}
+            </span>
+          ) : null}
+        </span>
         <span className={cn(PILL, state.tone)}>{state.label}</span>
-      </td>
-      <td className="px-4 py-3 text-right tabular-nums">
-        {progress
-          ? `${progress.done}/${progress.total}`
-          : `0/${batch.totalBoxes ?? batch.totalItems}`}
+      </div>
+      <div className="mt-3 flex items-center justify-between text-[13px]">
+        <span className="tabular-nums">
+          <strong className="font-bold">{`${done}/${total}`}</strong> {unit}
+        </span>
         {batch.withdrawingItems > 0 ? (
-          <span className="mt-1 block text-xs text-[#925e13]">
+          <span className="text-xs text-[#925e13]">
             빠지는 중 {batch.withdrawingItems}
           </span>
         ) : null}
-      </td>
-    </tr>
+      </div>
+      <div
+        role="progressbar"
+        aria-label={`${batch.batchNumber} 검수 진행`}
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={done}
+        className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#eceef1]"
+      >
+        <div
+          className={cn(
+            'h-full rounded-full',
+            finished ? 'bg-[#16a34a]' : 'bg-[#2563eb]'
+          )}
+          style={{ width: `${total > 0 ? (done / total) * 100 : 0}%` }}
+        />
+      </div>
+    </li>
   );
 }
 
