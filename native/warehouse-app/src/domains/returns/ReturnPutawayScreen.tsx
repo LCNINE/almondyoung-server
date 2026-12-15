@@ -8,6 +8,8 @@ import { ApiError } from '../../core/data/httpClient';
 import { Button } from '../../core/design/Button';
 import { cn } from '../../core/design/cn';
 import { ScreenHeader } from '../../core/design/ScreenHeader';
+import { WorkSteps } from '../../station/ui/WorkSteps';
+import { isStationDevice } from '../../app/station';
 import { BarcodeInput } from '../../core/hardware/scan/BarcodeInput';
 import { useScanner } from '../../core/hardware/scan/useScanner';
 import {
@@ -391,31 +393,45 @@ function ReturnPutawayContent({ warehouseId }: { warehouseId: string }) {
           aria-label="스캔"
           className="flex min-h-0 min-w-0 flex-col gap-6 overflow-y-auto rounded-xl border border-[#e4e4e7] bg-white p-7 max-[900px]:h-auto max-[600px]:gap-5 max-[600px]:px-[17px] max-[600px]:py-5 [&>*]:shrink-0"
         >
-          <div>
-            <span className="mb-2.5 block text-xs text-[#71717a]">
-              {stepLabel}
-            </span>
-            <h2 className="text-2xl font-bold text-[#27272a] max-[600px]:text-xl">
-              {title}
-            </h2>
-            {guide ? (
-              <p className="mt-3 text-[13px] leading-[1.9] text-[#71717a]">
-                {guide}
-              </p>
-            ) : null}
-          </div>
+          {step.kind !== 'loading' && !empty ? (
+            <WorkSteps
+              label="선반 복귀 단계"
+              compact={!isStationDevice()}
+              steps={[{ title: '상품 찍기' }, { title: '선반 찍기' }]}
+              current={choosing ? 1 : 0}
+              instruction={title}
+              hint={guide ?? undefined}
+            />
+          ) : (
+            <div>
+              <span className="mb-2.5 block text-xs text-[#71717a]">
+                {stepLabel}
+              </span>
+              <h2 className="text-2xl font-bold text-[#27272a] max-[600px]:text-xl">
+                {title}
+              </h2>
+              {guide ? (
+                <p className="mt-3 text-[13px] leading-[1.9] text-[#71717a]">
+                  {guide}
+                </p>
+              ) : null}
+            </div>
+          )}
           {step.kind === 'location' && (
             <section
               role="region"
               aria-label="넣을 곳"
-              className="flex flex-col gap-3 border-y border-[#e4e4e7] py-[18px]"
+              className="flex flex-col gap-3 rounded-2xl bg-[#eff6ff] px-5 py-[18px]"
             >
+              <span className="text-[13px] font-bold text-[#1d4ed8]">
+                여기에 놓으세요
+              </span>
               {step.locations.map((location) => (
                 <p
                   key={location.locationCode}
-                  className="flex items-center justify-between text-[13px]"
+                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px]"
                 >
-                  <strong className="font-semibold text-[#27272a]">
+                  <strong className="min-w-0 text-[44px] leading-none font-extrabold break-all text-[#18181b] max-[600px]:text-[34px]">
                     {location.locationCode}
                   </strong>
                   <span className="text-xs text-[#71717a]">{` · ${location.qty}개 대기`}</span>

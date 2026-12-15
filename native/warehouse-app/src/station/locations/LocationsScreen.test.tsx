@@ -4,10 +4,12 @@ import { expect, it } from 'vitest';
 import type { ApiClient } from '../../core/data/httpClient';
 import type { WorkRuntime } from '../../core/operations/OperationContext';
 import { createTestWorkRuntime } from '../../domains/inbound/__fixtures__/workRuntime';
+import { ConflictError } from '../../core/data/httpClient';
 import {
   renderStation,
   stationPrefs,
 } from '../outbound/__fixtures__/renderStation';
+import { AreaContext } from '../../core/operations/workArea';
 import { LocationsScreen } from './LocationsScreen';
 
 const SHELVES = {
@@ -34,9 +36,55 @@ const SHELVES = {
   ],
 };
 
-function setup(shelves: () => unknown = () => SHELVES) {
+const DESTINATIONS = {
+  total: 3,
+  items: [
+    {
+      id: 'l-1',
+      code: 'A-01',
+      displayName: 'A-01',
+      isActive: true,
+      isSystem: false,
+    },
+    {
+      id: 'l-3',
+      code: 'B-01',
+      displayName: 'B-01',
+      isActive: true,
+      isSystem: false,
+    },
+    {
+      id: 'l-4',
+      code: 'B-02',
+      displayName: 'B-02',
+      isActive: true,
+      isSystem: false,
+    },
+  ],
+};
+
+type Call = {
+  path: string;
+  method?: string;
+  body?: unknown;
+  idempotencyKey?: string;
+};
+
+function setup(
+  shelves: () => unknown = () => SHELVES,
+  calls: Call[] = [],
+  opts: {
+    move?: (o: Call) => unknown;
+    capabilities?: () => Promise<{ inboundWorkflowConsistency: boolean }>;
+    restoring?: boolean;
+  } = {}
+) {
   const client: ApiClient = {
-    request: (async (o: { path: string }) => {
+    request: (async (o: Call) => {
+      calls.push(o);
+      if (o.path === '/movement/move') return opts.move ? opts.move(o) : {};
+      if (o.path === '/locations/warehouses/w-1?limit=100&isActive=true')
+        return DESTINATIONS;
       if (o.path === '/inventory/stocks/shelves?warehouseId=w-1')
         return shelves();
       if (o.path === '/inventory/stocks/location/l-1')
@@ -98,9 +146,29 @@ function setup(shelves: () => unknown = () => SHELVES) {
       throw new Error(`${o.path} → 404`);
     }) as unknown as ApiClient['request'],
   };
-  const runtime = createTestWorkRuntime(client) as unknown as WorkRuntime;
+  const base = createTestWorkRuntime(client);
+  const runtime = {
+    ...base,
+    ...(opts.capabilities ? { getCapabilities: opts.capabilities } : {}),
+  } as unknown as WorkRuntime;
 
-  return renderStation(() => <LocationsScreen />, {
+  const Screen = opts.restoring
+    ? () => (
+        <AreaContext.Provider
+          value={{
+            operations: [],
+            scope: null,
+            problem: false,
+            restoring: true,
+            recheck: async () => {},
+          }}
+        >
+          <LocationsScreen />
+        </AreaContext.Provider>
+      )
+    : () => <LocationsScreen />;
+
+  return renderStation(Screen, {
     runtime,
     prefs: stationPrefs(),
     path: '/locations',
@@ -160,4 +228,153 @@ it('선반 목록을 못 불러오면 숫자를 단정하지 않고 다시 확�
     await screen.findByText(/선반 목록을 불러오지 못했어요/)
   ).toBeInTheDocument();
   expect(screen.getByLabelText('전체 선반')).toHaveTextContent('-');
+});
+
+it('남은 이동 작업을 확인하는 동안에는 선반 상세에서 옮길 수 없다', async () => {
+  const calls: Call[] = [];
+  setup(undefined, calls, { restoring: true });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'A-01 열기' }));
+  const shelf = screen.getByRole('region', { name: 'A-01 선반' });
+  await user.click(
+    await within(shelf).findByRole('button', { name: '젤 패드 재고 이동' })
+  );
+  const panel = screen.getByRole('region', { name: '젤 패드 옮기기' });
+  await user.click(
+    await within(panel).findByRole('button', { name: 'B-01 고르기' })
+  );
+  expect(
+    within(panel).getByRole('button', { name: 'B-01 로 1개 옮기기' })
+  ).toBeDisabled();
+  expect(
+    within(panel).getByText('남은 이동 작업을 먼저 확인하세요')
+  ).toBeInTheDocument();
+  expect(calls.some((c) => c.path === '/movement/move')).toBe(false);
+});
+
+it('선반 상세에서 상품을 받을 선반으로 옮긴다', async () => {
+  const calls: Call[] = [];
+  setup(undefined, calls);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'A-01 열기' }));
+  const shelf = screen.getByRole('region', { name: 'A-01 선반' });
+  await user.click(
+    await within(shelf).findByRole('button', { name: '젤 패드 재고 이동' })
+  );
+
+  const panel = screen.getByRole('region', { name: '젤 패드 옮기기' });
+  expect(
+    within(panel).getByRole('button', { name: '받을 선반을 고르세요' })
+  ).toBeDisabled();
+  expect(
+    within(panel).queryByRole('button', { name: 'A-01 고르기' })
+  ).not.toBeInTheDocument();
+  await user.click(within(panel).getByRole('button', { name: '수량 늘리기' }));
+  await user.click(
+    await within(panel).findByRole('button', { name: 'B-01 고르기' })
+  );
+  await user.click(
+    within(panel).getByRole('button', { name: 'B-01 로 2개 옮기기' })
+  );
+
+  await screen.findByText('젤 패드 2개를 B-01 로 옮겼어요');
+  const move = calls.find((c) => c.path === '/movement/move');
+  expect(move?.body).toMatchObject({
+    warehouseId: 'w-1',
+    lines: [
+      {
+        skuId: 's-1',
+        fromLocationId: 'l-1',
+        toLocationId: 'l-3',
+        quantity: 2,
+        memo: '재배치',
+      },
+    ],
+  });
+  expect(
+    screen.queryByRole('region', { name: '젤 패드 옮기기' })
+  ).not.toBeInTheDocument();
+});
+
+it('판매 불가 재고 줄에는 재고 이동 버튼이 없다', async () => {
+  setup();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'A-01 열기' }));
+  const shelf = screen.getByRole('region', { name: 'A-01 선반' });
+  expect(
+    await within(shelf).findAllByRole('button', { name: '젤 패드 재고 이동' })
+  ).toHaveLength(1);
+});
+
+async function openMovePanel() {
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'A-01 열기' }));
+  const shelf = screen.getByRole('region', { name: 'A-01 선반' });
+  await user.click(
+    await within(shelf).findByRole('button', { name: '젤 패드 재고 이동' })
+  );
+
+  return {
+    user,
+    panel: screen.getByRole('region', { name: '젤 패드 옮기기' }),
+  };
+}
+
+it('거절된 이동 뒤 받을 선반을 바꾸면 새 요청으로 다시 보낸다', async () => {
+  const calls: Call[] = [];
+  let first = true;
+  setup(undefined, calls, {
+    move: () => {
+      if (first) {
+        first = false;
+        throw new ConflictError(
+          'inactive destination',
+          'MOVEMENT_DESTINATION_INACTIVE'
+        );
+      }
+
+      return {};
+    },
+  });
+  const { user, panel } = await openMovePanel();
+  await user.click(
+    await within(panel).findByRole('button', { name: 'B-01 고르기' })
+  );
+  await user.click(
+    within(panel).getByRole('button', { name: 'B-01 로 1개 옮기기' })
+  );
+  await within(panel).findByRole('alert');
+  await user.click(within(panel).getByRole('button', { name: 'B-02 고르기' }));
+  await user.click(
+    within(panel).getByRole('button', { name: 'B-02 로 1개 옮기기' })
+  );
+
+  await screen.findByText('젤 패드 1개를 B-02 로 옮겼어요');
+  const moves = calls.filter((c) => c.path === '/movement/move');
+  expect(moves).toHaveLength(2);
+  expect(moves[0].idempotencyKey).not.toBe(moves[1].idempotencyKey);
+});
+
+it('확인을 기다리는 동안 취소하면 이동을 보내지 않는다', async () => {
+  const calls: Call[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  setup(undefined, calls, {
+    capabilities: async () => {
+      await gate;
+      return { inboundWorkflowConsistency: true };
+    },
+  });
+  const { user, panel } = await openMovePanel();
+  await user.click(
+    await within(panel).findByRole('button', { name: 'B-01 고르기' })
+  );
+  await user.click(
+    within(panel).getByRole('button', { name: 'B-01 로 1개 옮기기' })
+  );
+  await user.click(within(panel).getByRole('button', { name: '취소' }));
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  expect(calls.filter((c) => c.path === '/movement/move')).toHaveLength(0);
 });

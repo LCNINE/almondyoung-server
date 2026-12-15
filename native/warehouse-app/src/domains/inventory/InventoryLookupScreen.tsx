@@ -303,7 +303,7 @@ export function InventoryLookupScreen() {
             >
               ‹ 목록으로
             </button>
-            <div className="mx-auto max-w-xl">
+            <div>
               <SkuStockCard
                 key={selected.id}
                 skuId={selected.id}

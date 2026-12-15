@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import type { ReactNode } from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -654,7 +654,7 @@ describe('AdjustStockScreen 제조 모드', () => {
     await userEvent.click(await screen.findByRole('button', { name: '4' }));
 
     expect(
-      screen.getByRole('button', { name: '제조 완료 등록' })
+      screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
     ).toBeDisabled();
   });
 
@@ -744,7 +744,7 @@ describe('AdjustStockScreen 제조 모드', () => {
 
       await userEvent.click(screen.getByRole('button', { name: '4' }));
       await userEvent.click(
-        screen.getByRole('button', { name: '제조 완료 등록' })
+        screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
       );
 
       const dialog = await screen.findByRole('dialog', {
@@ -787,7 +787,7 @@ describe('AdjustStockScreen 제조 모드', () => {
       expect(screen.getByText('12 → 16')).toBeInTheDocument();
       expect(screen.getByText('사유 제조')).toBeInTheDocument();
       expect(
-        screen.queryByRole('button', { name: '제조 완료 등록' })
+        screen.queryByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
       ).not.toBeInTheDocument();
       expect(screen.queryByText('상세화면')).not.toBeInTheDocument();
 
@@ -831,7 +831,7 @@ describe('AdjustStockScreen 제조 모드', () => {
       screen.queryByRole('button', { name: '부호' })
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: '제조 완료 등록' })
+      screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
     ).toBeDisabled();
   });
 
@@ -878,7 +878,7 @@ describe('AdjustStockScreen 제조 모드', () => {
     expect(screen.getByLabelText('로케이션 검색')).toBeInTheDocument();
     expect(screen.queryByTestId('current-onhand')).not.toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: '제조 완료 등록' })
+      screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
     ).toBeDisabled();
 
     await userEvent.type(screen.getByLabelText('로케이션 검색'), 'B-03');
@@ -887,7 +887,7 @@ describe('AdjustStockScreen 제조 모드', () => {
     );
 
     expect(
-      screen.getByRole('button', { name: '제조 완료 등록' })
+      screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
     ).toBeEnabled();
     expect(
       screen.queryByText('재고가 있는 위치가 한 곳이라 먼저 골라 뒀어요.')
@@ -906,7 +906,7 @@ describe('AdjustStockScreen 제조 모드', () => {
       screen.queryByText('재고가 있는 위치가 한 곳이라 먼저 골라 뒀어요.')
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: '제조 완료 등록' })
+      screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
     ).toBeDisabled();
   });
 
@@ -1000,7 +1000,7 @@ describe('AdjustStockScreen 제조 모드', () => {
       screen.queryByText('재고가 있는 위치가 한 곳이라 먼저 골라 뒀어요.')
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: '제조 완료 등록' })
+      screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
     ).toBeEnabled();
   });
 
@@ -1019,13 +1019,13 @@ describe('AdjustStockScreen 제조 모드', () => {
       )
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: '제조 완료 등록' })
+      screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
     ).toBeDisabled();
 
     await userEvent.click(screen.getByRole('button', { name: '4' }));
 
     expect(
-      screen.getByRole('button', { name: '제조 완료 등록' })
+      screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
     ).toBeDisabled();
     expect(
       calls.filter((call) => call.path === '/inventory/stocks/adjust')
@@ -1101,4 +1101,43 @@ describe('AdjustStockScreen 조정 버튼 배치', () => {
     expect(button).not.toHaveClass('w-full');
     expect(button.closest('div')).toHaveClass('justify-end');
   });
+});
+
+it('제조 수량 화면은 두 번째 단계이고 +10 을 누르면 10 늘어난다', async () => {
+  renderScreen(makeClient([]), 'l-1', 'manufacture');
+  const steps = await screen.findByRole('list', { name: '제조 완료 단계' });
+  expect(
+    within(steps).getByRole('listitem', { current: 'step' })
+  ).toHaveAccessibleName(/만든 수량/);
+  expect(
+    screen.getByRole('heading', { name: '몇 개 만들었나요?' })
+  ).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole('button', { name: '+10' }));
+  expect(screen.getByTestId('adjust-quantity')).toHaveTextContent('+10');
+  await userEvent.click(screen.getByRole('button', { name: '+50' }));
+  expect(screen.getByTestId('adjust-quantity')).toHaveTextContent('+60');
+  expect(
+    screen.getByRole('button', { name: '제조 완료 60개 등록' })
+  ).toBeInTheDocument();
+});
+
+it('재고 조정 화면에는 제조 단계 머리와 빠른 더하기가 없다', async () => {
+  renderScreen(makeClient([]), 'l-1');
+  await screen.findByTestId('adjust-quantity');
+  expect(
+    screen.queryByRole('list', { name: '제조 완료 단계' })
+  ).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '+10' })).not.toBeInTheDocument();
+});
+
+it('제조 등록을 확인하는 동안에는 빠른 더하기를 누를 수 없다', async () => {
+  renderScreen(makeClient([]), 'l-1', 'manufacture');
+  await userEvent.click(await screen.findByRole('button', { name: '+10' }));
+  await userEvent.click(
+    screen.getByRole('button', { name: '제조 완료 10개 등록' })
+  );
+  await screen.findByRole('dialog');
+  expect(
+    screen.getByRole('button', { name: '+50', hidden: true })
+  ).toBeDisabled();
 });

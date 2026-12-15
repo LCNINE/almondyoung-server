@@ -148,10 +148,9 @@ function setup(batch: LabelBatch = OK, printImpl?: () => Promise<void>) {
 }
 
 async function pickRack() {
-  await screen.findByRole('option', { name: 'A-07' });
-  await userEvent.selectOptions(
-    await screen.findByLabelText('출력할 랙'),
-    'r-1'
+  const racks = await screen.findByRole('group', { name: '랙 고르기' });
+  await userEvent.click(
+    await within(racks).findByRole('button', { name: 'A-07' })
   );
 }
 
@@ -195,7 +194,6 @@ describe('LocationLabelScreen', () => {
     expect(
       previewRegion.getByRole('img', { name: 'A-07-03 바코드' })
     ).toHaveAttribute('width', '100%');
-    expect(screen.getAllByText('1장')).toHaveLength(3);
     expect(screen.getByText('총 3장')).toBeInTheDocument();
     expect(rackQueryPaths).toHaveLength(1);
     expect(rackQueryPaths[0]).toContain('columnName=A');
@@ -301,9 +299,23 @@ describe('LocationLabelScreen', () => {
 
   it('랙 표시는 열-두 자리 번호다', async () => {
     setup();
+    const racks = await screen.findByRole('group', { name: '랙 고르기' });
     expect(
-      await screen.findByRole('option', { name: 'A-07' })
+      await within(racks).findByRole('button', { name: 'A-07' })
     ).toBeInTheDocument();
+  });
+
+  it('랙을 고르면 가운데에 그 랙의 칸을 격자로 보이고 고른 랙을 표시한다', async () => {
+    setup();
+    await pickRack();
+    const racks = screen.getByRole('group', { name: '랙 고르기' });
+    expect(within(racks).getByRole('button', { name: 'A-07' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    const cells = await screen.findByRole('list', { name: 'A-07 랙 칸' });
+    expect(within(cells).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(cells).getByText('A-07-03')).toBeInTheDocument();
   });
 
   it('찍을 수 없는 칸만 있으면 프린터를 부르지 않고 코드와 사유를 보인다', async () => {
@@ -354,7 +366,7 @@ describe('LocationLabelScreen', () => {
 
   it('스캔 버스로 온 코드가 검색어가 되고 활성·비시스템 칸만 묻는다', async () => {
     setup();
-    await screen.findByRole('option', { name: 'A-07' });
+    await screen.findByRole('group', { name: '랙 고르기' });
     act(() => busEmit('M-07'));
     expect(
       await screen.findByRole('button', { name: 'M-07-01 고르기' })

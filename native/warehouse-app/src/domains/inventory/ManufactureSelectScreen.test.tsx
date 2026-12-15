@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -152,7 +152,7 @@ describe('ManufactureSelectScreen', () => {
       await screen.findByRole('heading', { name: '제조 완료 등록' })
     ).toBeInTheDocument();
     expect(
-      screen.getByText('만든 상품의 바코드를 스캔하세요.')
+      screen.getByText('만든 상품의 바코드를 찍으세요')
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '뒤로' })).toHaveAttribute(
       'href',
@@ -161,6 +161,17 @@ describe('ManufactureSelectScreen', () => {
     expect(client.request).not.toHaveBeenCalledWith(
       expect.objectContaining({ path: '/inventory/skus/manufacture' })
     );
+  });
+
+  it('첫 단계에서 만든 상품을 찍으라고 안내한다', async () => {
+    renderScreen(makeClient(async () => [firstSku]));
+    const steps = await screen.findByRole('list', { name: '제조 완료 단계' });
+    expect(
+      within(steps).getByRole('listitem', { current: 'step' })
+    ).toHaveAccessibleName(/만든 상품 찍기/);
+    expect(
+      screen.getByRole('heading', { name: '만든 상품의 바코드를 찍으세요' })
+    ).toBeInTheDocument();
   });
 
   it('스캔 결과가 한 건이면 제조 모드로 조정 화면을 연다', async () => {

@@ -10,6 +10,7 @@ import { errorMessage } from '../../core/data/errorMessage';
 import { isStationDevice } from '../../app/station';
 import { Button } from '../../core/design/Button';
 import { ScreenHeader } from '../../core/design/ScreenHeader';
+import { WorkSteps } from '../../station/ui/WorkSteps';
 import { QuantityInput, parseQuantity } from '../../core/design/QuantityInput';
 import { useUnsavedWork } from '../../core/operations/useUnsavedWork';
 import { NumberPad } from '../../core/design/NumberPad';
@@ -261,6 +262,26 @@ function SessionCountScreenContent({ sessionId }: { sessionId: string }) {
           ) : null
         }
       />
+      <WorkSteps
+        label="실사 단계"
+        compact={!station}
+        steps={[
+          { title: '선반 찍기', value: place?.locationCode },
+          { title: '상품 세기' },
+          { title: '차이 확인' },
+        ]}
+        current={place ? 1 : 0}
+        instruction={
+          place
+            ? `${place.locationCode} 선반의 상품을 하나씩 찍으세요`
+            : '세기 시작할 선반 바코드를 찍으세요'
+        }
+        hint={
+          place
+            ? '찍을 때마다 1개씩 세요. 많으면 수량을 직접 입력해도 돼요'
+            : undefined
+        }
+      />
       {detail.isError && (
         <p role="alert">{errorMessage(detail.error, 'stocktaking')}</p>
       )}
@@ -284,7 +305,7 @@ function SessionCountScreenContent({ sessionId }: { sessionId: string }) {
           )}
         </p>
       )}
-      <section className="rounded-xl border border-[#e4e4e7] bg-white">
+      <section className="rounded-2xl border border-[#e3e6ea] bg-white">
         <div className="flex items-center justify-between gap-3 border-b border-[#e4e4e7] px-5 py-4">
           <h2 className="text-base font-semibold text-[#27272a]">
             {detail.data?.sessionName ?? '실사'}
