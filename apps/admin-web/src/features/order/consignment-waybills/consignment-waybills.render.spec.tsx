@@ -493,9 +493,11 @@ describe('업체에 알렸음 기록', () => {
   let keySeq = 0;
   beforeEach(() => {
     keySeq = 0;
+    window.sessionStorage.clear();
     Object.defineProperty(globalThis.crypto, 'randomUUID', {
       configurable: true,
-      value: () => `key-${++keySeq}`,
+      value: () =>
+        `00000000-0000-4000-8000-${String(++keySeq).padStart(12, '0')}`,
     });
     mockGranted.add('fulfillment.consignment.notify');
     mockGranted.add('iam.staff_name.read');
@@ -635,6 +637,101 @@ describe('업체에 알렸음 기록', () => {
     expect(mockRecordHandover.mock.calls[1]).toEqual(
       mockRecordHandover.mock.calls[0]
     );
+  });
+
+  it('응답을 못 받고 새로고침해도, 다시 조회하면 같은 키·같은 본문으로 다시 확인하고 끝나면 지운다', async () => {
+    const user = userEvent.setup();
+    clipboard();
+    const ids = {
+      shipment: 'aaaaaaaa-0000-4000-8000-000000000001',
+      attempt: 'aaaaaaaa-0000-4000-8000-0000000000a2',
+    };
+    const base = page();
+    const withUuid = page({
+      rows: base.rows.map((r) =>
+        r.dispatchAttemptId === 'a2'
+          ? { ...r, dispatchAttemptId: ids.attempt }
+          : r
+      ),
+      shipments: [
+        { ...base.shipments[0], handoverDispatchAttemptId: ids.attempt },
+      ],
+    });
+    mockWaybills.mockResolvedValue(withUuid);
+    mockRecordHandover
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockResolvedValueOnce({
+        recorded: 1,
+        handedOverAt: '2026-01-06T05:00:00.000Z',
+        previouslyRecorded: [],
+      });
+    const first = renderScreen();
+    await search(user);
+
+    await user.click(
+      await screen.findByRole('button', { name: '이 쪽 현재 번호 1건 복사' })
+    );
+    await user.selectOptions(screen.getByLabelText('알린 수단'), 'email');
+    await user.click(
+      screen.getByRole('button', { name: '복사한 번호를 알렸음으로 기록' })
+    );
+    expect(
+      await screen.findByText(/기록됐는지 확인하지 못했어요/)
+    ).toBeTruthy();
+
+    // 새로고침 — 화면 상태는 사라지고 sessionStorage 만 남는다
+    first.unmount();
+    renderScreen();
+    await search(user);
+
+    await user.click(
+      await screen.findByRole('button', { name: '같은 내용으로 다시 확인' })
+    );
+    await waitFor(() => expect(mockRecordHandover).toHaveBeenCalledTimes(2));
+    expect(mockRecordHandover.mock.calls[1]).toEqual(
+      mockRecordHandover.mock.calls[0]
+    );
+    expect(mockRecordHandover.mock.calls[0][0]).toEqual({
+      holderId: HOLDER.id,
+      dispatchAttemptIds: [ids.attempt],
+      method: 'email',
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: '같은 내용으로 다시 확인' })
+      ).toBeNull()
+    );
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it('기록 키를 보관하지 못하면 보내지 않는다', async () => {
+    const user = userEvent.setup();
+    clipboard();
+    mockWaybills.mockResolvedValue(page());
+    const setItem = jest
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(() => {
+        throw new Error('quota');
+      });
+    try {
+      renderScreen();
+      await search(user);
+      await user.click(
+        await screen.findByRole('button', { name: '이 쪽 현재 번호 1건 복사' })
+      );
+      await user.selectOptions(screen.getByLabelText('알린 수단'), 'excel');
+      await user.click(
+        screen.getByRole('button', { name: '복사한 번호를 알렸음으로 기록' })
+      );
+      expect(
+        await screen.findByText(
+          /기록 키를 보관하지 못해 기록을 시작하지 않았어요/
+        )
+      ).toBeTruthy();
+      expect(mockRecordHandover).not.toHaveBeenCalled();
+    } finally {
+      setItem.mockRestore();
+    }
   });
 
   it('번호가 그새 바뀌어 거절되면 아무것도 남지 않았다고 하고 다시 조회하라고 한다', async () => {

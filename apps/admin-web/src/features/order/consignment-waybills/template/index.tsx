@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
@@ -14,8 +14,6 @@ import type {
   ConsignmentWaybillPage,
   ConsignmentWaybillQuery,
   ConsignmentWaybillRow,
-  RecordConsignmentHandoverRequest,
-  RecordConsignmentRevocationRequest,
 } from '@/lib/api/domains/orders/carrier-tracking.client';
 import {
   useConsignmentHolders,
@@ -49,6 +47,12 @@ import {
   waybillErrorText,
   type HandoverTone,
 } from '../display';
+import {
+  loadPendingRecords,
+  recordStorageKey,
+  type PendingRecord,
+  type RecordBody,
+} from '../record-recovery';
 
 interface Submitted extends ConsignmentWaybillQuery {
   holderName: string;
@@ -88,17 +92,59 @@ export default function ConsignmentWaybillsTemplate() {
     [submitted]
   );
   const waybills = useConsignmentWaybills(query);
-  // 결과를 모르는 기록 요청 — 목록을 다시 못 불러와 아래가 사라져도 같은 키·같은 본문으로 다시 보낼 수 있게 여기 둔다
-  const [unanswered, setUnanswered] = useState<UnansweredRecords>({});
+  // 결과를 모르는 기록 요청 — 목록을 다시 못 불러오거나 새로고침해도 같은 키·같은 본문으로 다시 보낼 수 있게
+  // 화면 최상위와 sessionStorage 에 둔다
+  const [unanswered, setUnanswered] = useState<Record<string, PendingRecord>>(
+    {}
+  );
+  const [unreadable, setUnreadable] = useState(0);
+  const submittedHolderId = submitted?.holderId ?? null;
+  useEffect(() => {
+    if (submittedHolderId === null) return;
+    try {
+      const loaded = loadPendingRecords(
+        window.sessionStorage,
+        submittedHolderId
+      );
+      setUnanswered(loaded.records);
+      setUnreadable(loaded.unreadable);
+    } catch {
+      setUnanswered({});
+      setUnreadable(1);
+    }
+  }, [submittedHolderId]);
   const pending: PendingRecords = {
     get: (key) => unanswered[key],
-    set: (key, value) =>
+    save: (key, value) => {
+      if (submittedHolderId === null) return false;
+      try {
+        window.sessionStorage.setItem(
+          recordStorageKey(submittedHolderId, key),
+          JSON.stringify(value)
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    markUnknown: (key, value) =>
+      setUnanswered((prev) => ({ ...prev, [key]: value })),
+    clear: (key) => {
+      if (submittedHolderId !== null) {
+        try {
+          window.sessionStorage.removeItem(
+            recordStorageKey(submittedHolderId, key)
+          );
+        } catch {
+          // 지우지 못하면 다음 조회 때 «같은 내용으로 다시 확인»이 다시 나온다 — 같은 키라 두 번 남지 않는다
+        }
+      }
       setUnanswered((prev) => {
         const next = { ...prev };
-        if (value) next[key] = value;
-        else delete next[key];
+        delete next[key];
         return next;
-      }),
+      });
+    },
   };
 
   const holderList = holders.data?.data ?? [];
@@ -227,6 +273,12 @@ export default function ConsignmentWaybillsTemplate() {
         </p>
       ) : (
         <section aria-label="조회 결과" className="flex flex-col gap-3">
+          {unreadable > 0 && (
+            <p role="alert" className="text-sm text-amber-800">
+              이전 기록 요청의 키를 읽을 수 없어요. 다시 기록하기 전에 상자의
+              전달 상태로 이미 남았는지 확인해 주세요.
+            </p>
+          )}
           <p className="text-sm text-muted-foreground">
             {submitted.holderName || '고른 화주'} · {submitted.fromDate} ~{' '}
             {submitted.toDate} 출고
@@ -641,18 +693,12 @@ const HANDOVER_RECORD = 'handover';
 const revocationRecord = (shipmentId: string) => `revocation:${shipmentId}`;
 
 /** 결과를 모르는 기록 — 처음 보낸 본문·키·문구를 그대로 들고 있다 */
-type RecordBody =
-  | { kind: 'handover'; request: RecordConsignmentHandoverRequest }
-  | { kind: 'revocation'; request: RecordConsignmentRevocationRequest };
-interface Unanswered {
-  body: RecordBody;
-  idempotencyKey: string;
-  label: string;
-}
-type UnansweredRecords = Partial<Record<string, Unanswered>>;
 interface PendingRecords {
-  get: (key: string) => Unanswered | undefined;
-  set: (key: string, value: Unanswered | null) => void;
+  get: (key: string) => PendingRecord | undefined;
+  /** 보내기 전에 보관한다. 못 하면 보내지 않는다 */
+  save: (key: string, value: PendingRecord) => boolean;
+  markUnknown: (key: string, value: PendingRecord) => void;
+  clear: (key: string) => void;
 }
 
 /**
@@ -692,20 +738,26 @@ function RecordAction({
     onBusyChange?.(next);
   };
 
-  const run = async (request: { body: RecordBody; idempotencyKey: string }) => {
-    markBusy(true);
+  const run = async (request: PendingRecord) => {
     setRejected(null);
+    if (!pending.save(recordKey, request)) {
+      setRejected(
+        '기록 키를 보관하지 못해 기록을 시작하지 않았어요. 브라우저 저장 공간을 확인해 주세요.'
+      );
+      return;
+    }
+    markBusy(true);
     try {
       const message = await send(request.body, request.idempotencyKey);
-      pending.set(recordKey, null);
+      pending.clear(recordKey);
       toast.success(message);
       onDone?.();
     } catch (error) {
       const failure = recordFailure(error);
       if (failure.kind === 'unknown') {
-        pending.set(recordKey, { ...request, label });
+        pending.markUnknown(recordKey, request);
       } else {
-        pending.set(recordKey, null);
+        pending.clear(recordKey);
         setRejected(failure.message);
       }
     } finally {
@@ -726,11 +778,8 @@ function RecordAction({
             size="sm"
             disabled={busy}
             onClick={() =>
-              // 처음 보낸 본문 그대로
-              void run({
-                body: unanswered.body,
-                idempotencyKey: unanswered.idempotencyKey,
-              })
+              // 처음 보낸 본문·키 그대로
+              void run(unanswered)
             }
           >
             같은 내용으로 다시 확인
@@ -766,7 +815,13 @@ function RecordAction({
             onClick={() => {
               if (method === '') return;
               const body = buildBody(method);
-              if (body) void run({ body, idempotencyKey: crypto.randomUUID() });
+              if (body)
+                void run({
+                  body,
+                  idempotencyKey: crypto.randomUUID(),
+                  label,
+                  at: Date.now(),
+                });
             }}
           >
             {actionLabel}
