@@ -90,17 +90,34 @@ const viewing = (code: string) =>
 describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
   it('배치 표 — 상자가 있는 시작 전 배치를 «새 배치»로 맨 위에, 진행 중 다음, 진행 완료/전체', async () => {
     setupBatches({ created: [NEW_B3] });
-    const table = await screen.findByRole('table');
+    const table = await screen.findByRole('list', { name: '배치 카드' });
     await waitFor(() =>
-      expect(within(table).getAllByRole('row')).toHaveLength(3)
+      expect(within(table).getAllByRole('listitem')).toHaveLength(2)
     );
-    const [first, second] = within(table).getAllByRole('row').slice(1);
+    const [first, second] = within(table).getAllByRole('listitem');
     expect(first).toHaveTextContent('B-1004');
     expect(first).toHaveTextContent('새 배치');
     expect(second).toHaveTextContent('B-1002');
     expect(second).toHaveTextContent('진행 중');
     await waitFor(() => expect(second).toHaveTextContent('1/2'));
     expect(viewing('B-1004')).toBeInTheDocument();
+  });
+
+  it('배치 카드는 상자 검수 진행을 숫자와 막대로 보여 주고 위에 배치 수를 센다', async () => {
+    setupBatches({ created: [NEW_B3] });
+    const cards = await screen.findByRole('list', { name: '배치 카드' });
+    await waitFor(() =>
+      expect(within(cards).getAllByRole('listitem')[1]).toHaveTextContent(
+        '1/2 상자 검수'
+      )
+    );
+    const second = within(cards).getAllByRole('listitem')[1];
+    expect(within(second).getByRole('progressbar')).toHaveAttribute(
+      'aria-valuenow',
+      '1'
+    );
+    expect(screen.getByLabelText('진행 중 배치')).toHaveTextContent('1');
+    expect(screen.getByLabelText('새 배치')).toHaveTextContent('1');
   });
 
   it('상자가 없는 시작 전 배치는 아래에 접어 두고, 누르면 펼친다', async () => {
@@ -113,13 +130,13 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
       totalBoxes: 0,
     });
     setupBatches({ created: [empty, NEW_B3] });
-    const table = await screen.findByRole('table');
+    const table = await screen.findByRole('list', { name: '배치 카드' });
     await screen.findByRole('button', { name: 'B-1004' });
     expect(within(table).queryByRole('button', { name: 'B-1009' })).toBeNull();
     fireEvent.click(
       within(table).getByRole('button', { name: /빈 배치 1개 보기/ })
     );
-    const last = within(table).getAllByRole('row').at(-1);
+    const last = within(table).getAllByRole('listitem').at(-1);
     expect(last).toHaveTextContent('B-1009');
     expect(last).toHaveTextContent('빈 배치');
     fireEvent.click(
@@ -241,11 +258,11 @@ describe('F2 배치 현황(스펙 §8, 목업 ⑤)', () => {
 
   it('배치 코드 옆에 관리자 화면의 배치 이름을 함께 보여 준다', async () => {
     setupBatches({ created: [{ ...NEW_B3, name: '11/12 개별피킹 17:13:48' }] });
-    const table = await screen.findByRole('table');
+    const table = await screen.findByRole('list', { name: '배치 카드' });
     await waitFor(() =>
-      expect(within(table).getAllByRole('row')).toHaveLength(3)
+      expect(within(table).getAllByRole('listitem')).toHaveLength(2)
     );
-    const [first, second] = within(table).getAllByRole('row').slice(1);
+    const [first, second] = within(table).getAllByRole('listitem');
     expect(first).toHaveTextContent('11/12 개별피킹 17:13:48');
     expect(second).toHaveTextContent('오전');
     fireEvent.click(screen.getByRole('button', { name: 'B-1004' }));
