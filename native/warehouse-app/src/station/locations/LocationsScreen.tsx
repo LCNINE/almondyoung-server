@@ -9,7 +9,10 @@ import { WarehousePicker } from '../../domains/warehouse/WarehousePicker';
 import { useLocationContents } from '../../domains/movement/useLocationContents';
 import { useMoveStock } from '../../domains/movement/useMoveStock';
 import type { LocationContentItem } from '../../domains/movement/types';
-import { useLocationSearch } from '../../domains/warehouse/useLocationSearch';
+import {
+  hasAllMatches,
+  useLocationSearch,
+} from '../../domains/warehouse/useLocationSearch';
 import type { LocationItem } from '../../domains/warehouse/types';
 import { useWorkRuntime } from '../../core/operations/OperationContext';
 import { assertInboundWorkflowCapability } from '../../core/operations/useWorkCapabilities';
@@ -462,6 +465,7 @@ function MovePanel({
     if (
       checked?.code === code &&
       search.isSuccess &&
+      hasAllMatches(search.data) &&
       !search.isFetching &&
       !search.isPlaceholderData
     )

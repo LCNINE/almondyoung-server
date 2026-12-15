@@ -19,7 +19,10 @@ import { NumberPad } from '../../core/design/NumberPad';
 import { ConfirmDialog } from '../../core/design/ConfirmDialog';
 import { cn } from '../../core/design/cn';
 import { useScanner } from '../../core/hardware/scan/useScanner';
-import { useLocationSearch } from '../warehouse/useLocationSearch';
+import {
+  hasAllMatches,
+  useLocationSearch,
+} from '../warehouse/useLocationSearch';
 import { WarehousePicker } from '../warehouse/WarehousePicker';
 import { useLocationContents } from './useLocationContents';
 import { useMoveStock, MOVE_REASONS } from './useMoveStock';
@@ -305,7 +308,7 @@ function MovementScreenContent() {
       return;
     }
 
-    if (!destSearch.isFetching) {
+    if (!destSearch.isFetching && hasAllMatches(destSearch.data)) {
       setDestNotice('등록된 도착 로케이션을 선택하세요.');
     }
   }

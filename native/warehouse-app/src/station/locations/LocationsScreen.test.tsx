@@ -79,12 +79,15 @@ function setup(
     capabilities?: () => Promise<{ inboundWorkflowConsistency: boolean }>;
     restoring?: boolean;
     searchFails?: boolean;
+    truncated?: boolean;
   } = {}
 ) {
   const client: ApiClient = {
     request: (async (o: Call) => {
       calls.push(o);
       if (o.path === '/movement/move') return opts.move ? opts.move(o) : {};
+      if (opts.truncated && o.path.includes('search='))
+        return { total: 25, items: DESTINATIONS.items.slice(0, 1) };
       if (opts.searchFails && o.path.includes('search='))
         throw new Error('search down');
       if (o.path.startsWith('/locations/warehouses/w-1?')) return DESTINATIONS;
@@ -353,6 +356,17 @@ it('고른 선반이 있어도 잘못된 코드를 찍으면 고른 선반을 �
   expect(
     within(panel).getByRole('button', { name: '받을 선반을 고르세요' })
   ).toBeDisabled();
+});
+
+it('검색 결과가 잘려 맞는 선반을 못 받았으면 없는 선반이라고 하지 않는다', async () => {
+  setup(undefined, [], { truncated: true });
+  const { user, panel } = await openMove();
+  await user.type(
+    within(panel).getByLabelText('받을 선반 검색'),
+    'Z-99{Enter}'
+  );
+  await new Promise((r) => setTimeout(r, 50));
+  expect(within(panel).queryByRole('alert')).not.toBeInTheDocument();
 });
 
 it('선반 상세에서 상품을 받을 선반으로 옮긴다', async () => {
