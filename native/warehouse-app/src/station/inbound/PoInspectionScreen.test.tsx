@@ -217,7 +217,9 @@ describe('PoInspectionScreen', () => {
     await userEvent.click(
       within(panel).getByRole('button', { name: '0개 확인' })
     );
-    expect(within(row('면봉')).getByText('5개 부족')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(row('면봉')).getByText('5개 부족')).toBeInTheDocument()
+    );
   });
 
   it('미확인이 남으면 그래도 끝내기로 차이 확인에 가고, 사유를 다 골라야 확정 요청을 보낸다', async () => {
