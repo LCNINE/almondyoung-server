@@ -274,7 +274,10 @@ async function openMovePanel() {
     await within(shelf).findByRole('button', { name: '젤 패드 재고 이동' })
   );
 
-  return { user, panel: screen.getByRole('region', { name: '젤 패드 옮기기' }) };
+  return {
+    user,
+    panel: screen.getByRole('region', { name: '젤 패드 옮기기' }),
+  };
 }
 
 it('거절된 이동 뒤 받을 선반을 바꾸면 새 요청으로 다시 보낸다', async () => {
@@ -294,11 +297,17 @@ it('거절된 이동 뒤 받을 선반을 바꾸면 새 요청으로 다시 보�
     },
   });
   const { user, panel } = await openMovePanel();
-  await user.click(await within(panel).findByRole('button', { name: 'B-01 고르기' }));
-  await user.click(within(panel).getByRole('button', { name: 'B-01 로 1개 옮기기' }));
+  await user.click(
+    await within(panel).findByRole('button', { name: 'B-01 고르기' })
+  );
+  await user.click(
+    within(panel).getByRole('button', { name: 'B-01 로 1개 옮기기' })
+  );
   await within(panel).findByRole('alert');
   await user.click(within(panel).getByRole('button', { name: 'B-02 고르기' }));
-  await user.click(within(panel).getByRole('button', { name: 'B-02 로 1개 옮기기' }));
+  await user.click(
+    within(panel).getByRole('button', { name: 'B-02 로 1개 옮기기' })
+  );
 
   await screen.findByText('젤 패드 1개를 B-02 로 옮겼어요');
   const moves = calls.filter((c) => c.path === '/movement/move');
@@ -317,8 +326,12 @@ it('확인을 기다리는 동안 취소하면 이동을 보내지 않는다', a
     },
   });
   const { user, panel } = await openMovePanel();
-  await user.click(await within(panel).findByRole('button', { name: 'B-01 고르기' }));
-  await user.click(within(panel).getByRole('button', { name: 'B-01 로 1개 옮기기' }));
+  await user.click(
+    await within(panel).findByRole('button', { name: 'B-01 고르기' })
+  );
+  await user.click(
+    within(panel).getByRole('button', { name: 'B-01 로 1개 옮기기' })
+  );
   await user.click(within(panel).getByRole('button', { name: '취소' }));
   release();
   await new Promise((resolve) => setTimeout(resolve, 20));
