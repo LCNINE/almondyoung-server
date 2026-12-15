@@ -59,10 +59,12 @@ export function CsIntakeForm({
   orderId,
   onSaved,
   onCheckLinked,
+  onSelectLinked,
 }: {
   orderId: string;
   onSaved: (result: CsIntakeResult) => Promise<void> | void;
-  onCheckLinked: () => Promise<void> | void;
+  onCheckLinked: () => Promise<string[]>;
+  onSelectLinked: (caseId: string) => void;
 }) {
   const me = useMe();
   const canReadCase = useCan(['cs.inquiry.read']);
@@ -70,7 +72,7 @@ export function CsIntakeForm({
   const create = useCreateCsIntake();
   const [draft, setDraft] = useState<CsIntakeDraft | null>(null);
   const [message, setMessage] = useState('');
-  const [saved, setSaved] = useState<CsIntakeResult | null>(null);
+  const [saved, setSaved] = useState<{ caseId: string } | null>(null);
   const [conflict, setConflict] = useState(false);
   const [checkedLinked, setCheckedLinked] = useState(false);
   const [storageUnavailable, setStorageUnavailable] = useState(false);
@@ -112,7 +114,20 @@ export function CsIntakeForm({
     if (!canCheckLinked) return;
 
     try {
-      await onCheckLinked();
+      const ids = await onCheckLinked();
+      if (
+        activeDraft?.outcomeUnknown &&
+        !conflict &&
+        ids.includes(activeDraft.intakeId)
+      ) {
+        clearCsIntakeDraft(activeDraft.userId, activeDraft.orderId);
+        setDraft(null);
+        setSaved({ caseId: activeDraft.intakeId });
+        setMessage('이미 저장된 CS 건입니다. 연결된 CS 건에서 확인해 주세요.');
+        onSelectLinked(activeDraft.intakeId);
+        return;
+      }
+
       setCheckedLinked(true);
     } catch {
       setMessage(

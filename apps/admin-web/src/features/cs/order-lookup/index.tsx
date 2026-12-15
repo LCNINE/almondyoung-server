@@ -915,7 +915,7 @@ function CsContactSection({
   management: boolean;
   initialDraft: CsDraft;
   setDraft: SetCsDraft;
-  onRefresh: () => Promise<void>;
+  onRefresh: () => Promise<string[]>;
 }) {
   const [draft, setLocalDraft] = useState(initialDraft);
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
@@ -974,11 +974,13 @@ function CsContactSection({
             await onRefresh();
           }}
           onCheckLinked={async () => {
-            await onRefresh();
+            const ids = await onRefresh();
             document
               .querySelector('[aria-label="연결된 CS 건"]')
               ?.scrollIntoView();
+            return ids;
           }}
+          onSelectLinked={setSelectedCaseId}
         />
       )}
 
@@ -1735,7 +1737,7 @@ export default function CsOrderLookup({
           initialDraft={drafts.current[order.id] ?? emptyCsDraft()}
           setDraft={setDraft}
           onRefresh={async () => {
-            await refreshCsIntakeOrder(refetch);
+            return refreshCsIntakeOrder(refetch, order.id);
           }}
         />
         {management && rightRail && (

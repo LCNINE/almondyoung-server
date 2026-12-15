@@ -21,6 +21,7 @@ jest.mock('@/lib/services/cs-intakes/mutations', () => ({
 
 const saved = jest.fn();
 const checkLinked = jest.fn();
+const selected = jest.fn();
 let nextId = 0;
 
 function mount(orderId = 'order-a') {
@@ -29,6 +30,7 @@ function mount(orderId = 'order-a') {
       orderId={orderId}
       onSaved={saved}
       onCheckLinked={checkLinked}
+      onSelectLinked={selected}
     />
   );
 }
@@ -50,6 +52,7 @@ beforeEach(() => {
   mockMutate.mockReset();
   saved.mockReset();
   checkLinked.mockReset();
+  selected.mockReset();
   mockUserId = 'user-a';
   mockCanRead = false;
 });
@@ -225,6 +228,7 @@ it('주문을 옮겼다가 돌아오면 원 주문의 본문만 다시 보인다
       orderId="order-b"
       onSaved={saved}
       onCheckLinked={checkLinked}
+      onSelectLinked={selected}
     />
   );
   expect(screen.queryByRole('textbox', { name: '상담 제목' })).toBeNull();
@@ -234,6 +238,7 @@ it('주문을 옮겼다가 돌아오면 원 주문의 본문만 다시 보인다
       orderId="order-a"
       onSaved={saved}
       onCheckLinked={checkLinked}
+      onSelectLinked={selected}
     />
   );
   expect(screen.getByRole('textbox', { name: '상담 제목' })).toHaveProperty(
@@ -253,6 +258,7 @@ it('담당자가 바뀌면 앞사람 본문을 보여 주지 않는다', () => {
       orderId="order-a"
       onSaved={saved}
       onCheckLinked={checkLinked}
+      onSelectLinked={selected}
     />
   );
   expect(screen.queryByRole('textbox', { name: '상담 제목' })).toBeNull();
@@ -328,7 +334,7 @@ it('결과 불명 재확인이 403이면 본문 잠금을 유지한다', async (
 
 it('결과 불명에서 연결 건을 확인한 뒤 중복 경고와 새 접수 선택을 보인다', async () => {
   mockCanRead = true;
-  checkLinked.mockResolvedValue(undefined);
+  checkLinked.mockResolvedValue([]);
   mockMutate.mockRejectedValue(new Error('timeout'));
   mount();
   fireEvent.click(screen.getByRole('button', { name: '새 CS 건 접수' }));
@@ -342,6 +348,52 @@ it('결과 불명에서 연결 건을 확인한 뒤 중복 경고와 새 접수 
     await screen.findByRole('button', { name: '새 접수 시작' })
   ).toBeTruthy();
   expect(screen.getByText(/이미 저장됐다면 두 건이 됩니다/)).toBeTruthy();
+});
+
+it('결과 불명에서 방금 읽은 연결 목록에 같은 ID가 있으면 저장 완료로 끝낸다', async () => {
+  mockCanRead = true;
+  mockMutate.mockRejectedValue(new Error('timeout'));
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: '새 CS 건 접수' }));
+  fill();
+  fireEvent.click(screen.getByRole('button', { name: 'CS 건 저장' }));
+  await screen.findByText(/저장 여부를 확인할 수 없습니다/);
+  const intakeId = mockMutate.mock.calls[0][0].intakeId;
+  checkLinked.mockResolvedValue([intakeId]);
+
+  fireEvent.click(
+    screen.getByRole('button', { name: '현재 주문의 연결 CS 건 확인' })
+  );
+
+  expect(await screen.findByText(/이미 저장된 CS 건입니다/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '새 접수 시작' })).toBeNull();
+  expect(selected).toHaveBeenCalledWith(intakeId);
+  expect(window.sessionStorage.getItem('cs-intake:user-a:order-a')).toBeNull();
+});
+
+it('409에서는 연결 목록에 같은 ID가 있어도 기존 거절을 유지한다', async () => {
+  mockCanRead = true;
+  mockMutate.mockRejectedValue({
+    statusCode: 409,
+    response: { code: 'CS_INTAKE_BODY_MISMATCH' },
+  });
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: '새 CS 건 접수' }));
+  fill();
+  fireEvent.click(screen.getByRole('button', { name: 'CS 건 저장' }));
+  await screen.findByText(/다른 내용이 저장돼 있습니다/);
+  const intakeId = mockMutate.mock.calls[0][0].intakeId;
+  checkLinked.mockResolvedValue([intakeId]);
+
+  fireEvent.click(
+    screen.getByRole('button', { name: '현재 주문의 연결 CS 건 확인' })
+  );
+
+  expect(
+    await screen.findByRole('button', { name: '새 접수 시작' })
+  ).toBeTruthy();
+  expect(screen.queryByText(/이미 저장된 CS 건입니다/)).toBeNull();
+  expect(selected).not.toHaveBeenCalled();
 });
 
 it('CS 건 읽기 권한이 없으면 결과 불명에서 담당자에게 넘기도록 안내한다', async () => {
