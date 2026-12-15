@@ -22,6 +22,7 @@ import {
   recentReceiptDates,
   useReceiptHistory,
   type ReceiptHistoryResult,
+  type ReceiptMethodFilter,
   type ReceiptStatus,
   type ReceiptHistoryLine,
 } from './receiptHistory';
@@ -35,6 +36,12 @@ const SOURCE: Record<ReceiptSource, string> = {
   purchase_order: '발주입고',
   inbound_shipment: '선적입고',
 };
+
+const METHODS: Array<[ReceiptMethodFilter | undefined, string]> = [
+  [undefined, '전체'],
+  ['simple', '간편 입고'],
+  ['planned', '예정 입고'],
+];
 
 const TH = 'px-5 py-3 max-[900px]:px-2.5';
 const TD = 'px-5 py-3.5 align-middle max-[900px]:px-2.5';
@@ -125,12 +132,14 @@ function HistoryContent({
     capabilities.data.inboundWorkflowConsistency === true;
   const [dates, setDates] = useState(() => recentReceiptDates());
   const [status, setStatus] = useState<ReceiptStatus>('all');
+  const [method, setMethod] = useState<ReceiptMethodFilter | undefined>();
   const [sku, setSku] = useState<SelectedSku | null>(null);
   const [offset, setOffset] = useState(0);
   const params = {
     warehouseId,
     ...dates,
     status,
+    method,
     skuId: sku?.id,
     limit: 20,
     offset,
@@ -184,8 +193,29 @@ function HistoryContent({
       )}
       <fieldset
         disabled={!!selection}
-        className="space-y-3 rounded-xl border border-[#e4e4e7] bg-white px-[22px] py-[18px]"
+        className="space-y-3 rounded-2xl border border-[#e3e6ea] bg-white px-[22px] py-[18px]"
       >
+        <div className="flex flex-wrap gap-1.5">
+          {METHODS.map(([value, label]) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={method === value}
+              onClick={() => {
+                setMethod(value);
+                setOffset(0);
+              }}
+              className={cn(
+                'h-9 rounded-full px-4 text-[13px] font-semibold',
+                method === value
+                  ? 'bg-[#18181b] text-white'
+                  : 'bg-[#f5f6f8] text-[#52525b] hover:bg-[#eceef1]'
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
           <label className={FILTER_LABEL}>
             시작일
@@ -292,7 +322,7 @@ function HistoryContent({
             {data.total}건 · {Math.floor((shown?.offset ?? 0) / 20) + 1}페이지
           </p>
           {data.items.length === 0 && !query.isError ? (
-            <p className="rounded-xl border border-[#e4e4e7] bg-white p-11 text-center text-[13px] text-[#71717a]">
+            <p className="rounded-2xl border border-[#e3e6ea] bg-white p-11 text-center text-[13px] text-[#71717a]">
               입고내역이 없어요.
             </p>
           ) : (
@@ -318,7 +348,7 @@ function HistoryContent({
                   <li
                     key={receipt.id}
                     aria-label={`${when.date} ${when.time} 입고내역`}
-                    className="overflow-hidden rounded-xl border border-[#e4e4e7] bg-white"
+                    className="overflow-hidden rounded-2xl border border-[#e3e6ea] bg-white"
                   >
                     <header className="flex flex-wrap items-center justify-between gap-[18px] border-b border-[#e4e4e7] px-[22px] py-[18px] max-[900px]:p-4">
                       <div>
