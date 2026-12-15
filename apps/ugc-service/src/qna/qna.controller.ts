@@ -14,6 +14,7 @@ import {
 } from './dto/question-list-query.dto';
 import { CreateAnswerDto } from './dto/create-answer.dto';
 import { AnswerResponseDto } from './dto/answer-response.dto';
+import { AnswerRevisionResponseDto } from './dto/answer-revision-response.dto';
 import { QuestionResponseDto } from './dto/question-response.dto';
 import { QnaSummaryQueryDto, QnaSummaryResponseDto } from './dto/qna-summary.dto';
 import { QnaMapper } from './mappers';
@@ -248,6 +249,17 @@ export class QnaController {
   ): Promise<AnswerResponseDto> {
     const answer = await this.qnaService.updateAnswer(adminUserId, id, dto);
     return QnaMapper.toAnswerResponse(answer);
+  }
+
+  @RequirePermission('cs.inquiry.read')
+  @Get('admin/questions/:id/answer/revisions')
+  @ApiOperation({ summary: '답변 수정 이력 (관리자) — 덮어쓰기 전 버전들, 쓴 순서' })
+  @ApiParam({ name: 'id', description: '질문 ID (UUID)' })
+  @ApiResponse({ status: HttpStatus.OK, type: [AnswerRevisionResponseDto] })
+  async listAnswerRevisions(@Param('id') id: string): Promise<AnswerRevisionResponseDto[]> {
+    const revisions = await this.qnaService.listAnswerRevisions(id);
+
+    return revisions.map((r) => QnaMapper.toAnswerRevisionResponse(r));
   }
 
   @RequirePermission('cs.inquiry.write')

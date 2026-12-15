@@ -9,12 +9,17 @@ import { DbService, InjectDb } from '@app/db';
 import { InjectPublisher, PublisherFor } from '@app/events';
 import { UGC_EVENT_STREAM } from '@packages/event-contracts/streams';
 import { and, asc, count, desc, eq, inArray, isNull, lt, sql, type SQL } from 'drizzle-orm';
-import { answers, questionMedia, questions, type UgcServiceSchema } from '../db/schema';
+import { answerRevisions, answers, questionMedia, questions, type UgcServiceSchema } from '../db/schema';
 import { CreateQuestionDto } from './dto/create-question.dto';
 import { UpdateQuestionDto } from './dto/update-question.dto';
 import { QuestionListQueryDto, MyQuestionListQueryDto } from './dto/question-list-query.dto';
 import { CreateAnswerDto } from './dto/create-answer.dto';
-import { type AnswerEntity, type QuestionEntity, type QuestionWithDetailsEntity } from './types';
+import {
+  type AnswerEntity,
+  type AnswerRevisionEntity,
+  type QuestionEntity,
+  type QuestionWithDetailsEntity,
+} from './types';
 import { PaginatedResponseDto } from '@app/shared/dto';
 import { MAX_QUESTION_MEDIA_COUNT, type QuestionCategory, type QuestionSource } from './constants';
 import { isNotNull } from 'drizzle-orm';
@@ -650,6 +655,24 @@ export class QnaService {
     tx?: DbTransaction,
   ): Promise<AnswerEntity> {
     return this.inTx(async (tx) => {
+      // 동시 수정이 서로의 이전 버전을 건너뛰지 않게 행을 잠근다
+      const [current] = await tx.select().from(answers).where(eq(answers.questionId, questionId)).for('update');
+
+      if (!current) {
+        throw new NotFoundException('Answer not found');
+      }
+
+      if (current.content === dto.content) {
+        return current;
+      }
+
+      await tx.insert(answerRevisions).values({
+        answerId: current.id,
+        adminUserId: current.adminUserId,
+        content: current.content,
+        writtenAt: current.updatedAt,
+      });
+
       const [answer] = await tx
         .update(answers)
         .set({
@@ -657,14 +680,23 @@ export class QnaService {
           adminUserId,
           updatedAt: new Date(),
         })
-        .where(eq(answers.questionId, questionId))
+        .where(eq(answers.id, current.id))
         .returning();
 
-      if (!answer) {
-        throw new NotFoundException('Answer not found');
-      }
-
       return answer;
+    }, tx);
+  }
+
+  async listAnswerRevisions(questionId: string, tx?: DbTransaction): Promise<AnswerRevisionEntity[]> {
+    return this.inTx(async (tx) => {
+      const rows = await tx
+        .select({ revision: answerRevisions })
+        .from(answerRevisions)
+        .innerJoin(answers, eq(answers.id, answerRevisions.answerId))
+        .where(eq(answers.questionId, questionId))
+        .orderBy(asc(answerRevisions.writtenAt), asc(answerRevisions.createdAt));
+
+      return rows.map((row) => row.revision);
     }, tx);
   }
 

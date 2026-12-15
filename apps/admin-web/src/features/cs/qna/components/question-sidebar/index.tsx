@@ -11,6 +11,7 @@ import { useOptionalAdminUser } from '@/lib/services/users/queries';
 import { formatPhoneNumber } from '@/lib/utils/phone';
 import { QuestionDeleteButton } from '../question-delete-button';
 import { openCustomerWindow } from '../qna-author';
+import { AnswerHistory } from '../answer-history';
 
 function InfoRow({ label, value }: { label: string; value: string | null }) {
   return (
@@ -88,6 +89,7 @@ function QuestionSidebarContent({ questionId }: { questionId: string }) {
   return (
     <>
       <CustomerCard questionId={questionId} />
+      <AnswerHistory questionId={questionId} />
       {!question.deletedAt && (
         <div className="flex justify-end">
           <QuestionDeleteButton questionId={questionId} />
