@@ -152,7 +152,14 @@ export function OrderActionChoices({
             {sendExtraReason ??
               '누락·파손 재발송 / 무료 샘플·서비스. 0원 줄과 새 상자를 만듭니다.'}
           </p>
-          <CanOpen screen="/order-add-window">
+          <CanOpen
+            screen="/order-add-window"
+            fallback={
+              <p className="mt-1 text-xs text-gray-600">
+                유상 상품 추가는 주문 추가 창 권한이 있는 담당자에게 넘기세요.
+              </p>
+            }
+          >
             <button
               type="button"
               className="mt-1 text-xs text-primary underline"
