@@ -15,6 +15,8 @@ const MORE: readonly { title: string; sub: string; to: string }[] = [
   { title: '라벨 출력', sub: '선반 라벨', to: '/putaway/location-labels' },
   { title: '배치 현황', sub: '오늘 배치와 상자 진행', to: '/outbound/batches' },
   { title: '입고 내역', sub: '받은 것과 취소', to: '/inbound/history' },
+  { title: '로케이션', sub: '선반 목록', to: '/locations' },
+  { title: '재고 이동', sub: '선반 사이로 옮겨요', to: '/movement' },
 ];
 
 export function MorePanel({ onGo }: { onGo(): void }) {

@@ -45,7 +45,8 @@ export function BarPanel({
       ref={panel}
       role="dialog"
       aria-label={label}
-      className="fixed right-6 bottom-[76px] z-[70] flex w-[460px] max-w-[calc(100%-48px)] flex-col rounded-2xl bg-white px-[22px] py-5 shadow-[0_12px_40px_rgba(0,0,0,0.28)] print:hidden"
+      data-bar-panel
+      className="fixed right-6 bottom-[76px] z-[70] flex max-h-[calc(100vh-112px)] w-[460px] max-w-[calc(100%-48px)] flex-col rounded-2xl bg-white px-[22px] py-5 shadow-[0_12px_40px_rgba(0,0,0,0.28)] print:hidden"
     >
       <div className="flex items-center justify-between pb-2.5">
         <h2 className="text-lg font-black text-[#18181b]">{label}</h2>
@@ -58,7 +59,9 @@ export function BarPanel({
           닫기
         </button>
       </div>
-      {children}
+      <div data-bar-panel-body className="min-h-0 overflow-y-auto">
+        {children}
+      </div>
     </div>
   );
 }

@@ -38,8 +38,10 @@ function useUnsentCount(): number {
     if (operations.length === 0) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 500);
+
     return () => clearInterval(timer);
   }, [operations]);
+
   return unsentCount(operations, now);
 }
 
@@ -56,6 +58,7 @@ export function useStationStatus(
   const server = online ? reach : 'down';
   const unsent = useUnsentCount();
   const batch = useCurrentBatchProgress();
+
   return statusBarItems({
     printer: {
       configured: readLabelPrinter(prefs) !== null,

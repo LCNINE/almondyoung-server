@@ -26,6 +26,7 @@ export function StatusBar({
 }) {
   useHostBoxChecks();
   const items = useStationStatus(tab, prefs);
+
   return (
     <footer
       aria-label="상태"

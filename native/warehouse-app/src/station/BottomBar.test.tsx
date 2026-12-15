@@ -101,16 +101,17 @@ describe('BottomBar', () => {
     expect(screen.getByRole('link', { name: '반품 100+' })).toBeInTheDocument();
   });
 
-  it.each(['/putaway/location-labels', '/inventory/manufacture/s-1', '/stocktaking'])(
-    '%s 에서는 어느 일도 켜지 않는다',
-    async (path) => {
-      renderBar({ path, counts: EMPTY });
-      const nav = await screen.findByRole('navigation', { name: '작업' });
+  it.each([
+    '/putaway/location-labels',
+    '/inventory/manufacture/s-1',
+    '/stocktaking',
+  ])('%s 에서는 어느 일도 켜지 않는다', async (path) => {
+    renderBar({ path, counts: EMPTY });
+    const nav = await screen.findByRole('navigation', { name: '작업' });
 
-      for (const link of within(nav).getAllByRole('link'))
-        expect(link).not.toHaveAttribute('aria-current');
-    }
-  );
+    for (const link of within(nav).getAllByRole('link'))
+      expect(link).not.toHaveAttribute('aria-current');
+  });
 
   it('설정 버튼 글자는 창고 이름을 자르지 않는다', async () => {
     renderBar({

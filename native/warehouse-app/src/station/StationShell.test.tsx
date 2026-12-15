@@ -31,6 +31,7 @@ import { StationShell } from './StationShell';
 vi.mock('@tauri-apps/plugin-os', () => ({ platform: () => 'windows' }));
 
 const qtyRun = vi.fn();
+const escRun = vi.fn();
 const PROBE_ACTIONS: StationAction[] = [
   {
     id: 'probe-qty',
@@ -38,6 +39,13 @@ const PROBE_ACTIONS: StationAction[] = [
     label: '수량',
     enabled: true,
     run: () => qtyRun(),
+  },
+  {
+    id: 'probe-esc',
+    key: 'Escape',
+    label: '내려놓기',
+    enabled: true,
+    run: () => escRun(),
   },
   {
     id: 'probe-all',
@@ -134,24 +142,100 @@ const flash = () =>
   document.querySelector('[data-flash]')?.getAttribute('data-flash') ?? null;
 
 describe('StationShell', () => {
-  beforeEach(() => qtyRun.mockReset());
+  beforeEach(() => {
+    qtyRun.mockReset();
+    escRun.mockReset();
+  });
 
-  it('메뉴 여섯 개를 그리고 지금 메뉴를 표시한다', async () => {
+  it('머리 메뉴·하위 탭·상태바 없이 아래 띠 하나', async () => {
+    renderShell('/outbound/batches');
+    const nav = await screen.findByRole('navigation', { name: '작업' });
+
+    expect(within(nav).getByRole('link', { name: /^출고/ })).toHaveAttribute(
+      'aria-current',
+      'page'
+    );
+    expect(screen.queryByRole('navigation', { name: '메뉴' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: '하위 탭' })).toBeNull();
+    expect(screen.queryByRole('contentinfo', { name: '상태' })).toBeNull();
+  });
+
+  it('띠 버튼으로 창을 열고, 다른 버튼은 그 창으로 바꾸고, 다시 누르면 닫는다', async () => {
     renderShell();
-    const menu = await screen.findByRole('navigation', { name: '메뉴' });
+    fireEvent.click(await screen.findByRole('button', { name: /^먼저 볼 것/ }));
     expect(
-      within(menu)
-        .getAllByRole('link')
-        .map((l) => l.textContent)
-    ).toEqual(['홈', '출고', '입고', '반품', '재고', '로케이션']);
-    expect(within(menu).getByRole('link', { name: '출고' })).toHaveAttribute(
-      'data-active',
-      'true'
+      await screen.findByRole('dialog', { name: '먼저 볼 것' })
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '더 보기' }));
+    expect(
+      await screen.findByRole('dialog', { name: '더 보기' })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '먼저 볼 것' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '더 보기' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '더 보기' })).toBeNull()
     );
-    expect(within(menu).getByRole('link', { name: '재고' })).toHaveAttribute(
-      'data-active',
-      'false'
+  });
+
+  it('창이 열린 채 스캔하면 창을 닫는다', async () => {
+    renderShell();
+    fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
+    await screen.findByRole('dialog', { name: '더 보기' });
+    scan('8801234567890');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '더 보기' })).toBeNull()
     );
+  });
+
+  it('일을 옮기면 열린 창을 닫는다', async () => {
+    const { router } = renderShell();
+    fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
+    await screen.findByRole('dialog', { name: '더 보기' });
+    fireEvent.click(screen.getByRole('link', { name: /^적치/ }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/putaway')
+    );
+    expect(screen.queryByRole('dialog', { name: '더 보기' })).toBeNull();
+  });
+
+  it('창이 열려 있으면 Esc 는 창만 닫고 화면의 Esc 동작은 돌지 않는다', async () => {
+    renderShell();
+    fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
+    await screen.findByRole('dialog', { name: '더 보기' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '더 보기' })).toBeNull()
+    );
+    expect(escRun).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(escRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('창이 길어지면 화면 안에서 스크롤한다', async () => {
+    renderShell();
+    fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
+    const panel = await screen.findByRole('dialog', { name: '더 보기' });
+    expect(panel.className).toMatch(/max-h-/);
+    expect(panel.querySelector('[data-bar-panel-body]')?.className).toMatch(
+      /overflow-y-auto/
+    );
+  });
+
+  it('출고 화면의 배치 진행은 띠에 보이고, 다른 일로 가면 사라진다', async () => {
+    const { router } = renderShell();
+    expect(await screen.findByText('B-1002 13/40')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'F3' });
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/inbound/quick')
+    );
+    expect(screen.queryByText('B-1002 13/40')).toBeNull();
+  });
+
+  it('프린터를 고르지 않았으면 설정 버튼에 확인할 것 있음', async () => {
+    renderShell();
+    expect(
+      await screen.findByRole('button', { name: /확인할 것 있음$/ })
+    ).toBeInTheDocument();
   });
 
   it('시작 전 배치 조회가 배열이 아닌 응답을 받아도 셸은 그대로 그린다', async () => {
@@ -167,7 +251,7 @@ describe('StationShell', () => {
     // 응답을 받아 다시 그린 뒤에도 탭이 남아 있다
     await act(async () => {});
     expect(
-      screen.getByRole('navigation', { name: '메뉴' })
+      screen.getByRole('navigation', { name: '작업' })
     ).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /시작 전 배치/ })).toBeNull();
   });
@@ -254,57 +338,36 @@ describe('StationShell', () => {
     );
   });
 
-  it('재고 메뉴는 하위 탭으로 재고 조회·재고 이동·실사를 오가고, 기능키는 예전 곳으로 간다', async () => {
+  it('재고 이동 화면에서는 찾기가 켜지고, 기능키는 예전 곳으로 간다', async () => {
     const { router } = renderShell('/movement');
-    const sub = await screen.findByRole('navigation', { name: '하위 탭' });
-    expect(
-      within(sub).getByRole('link', { name: '재고 이동' })
-    ).toHaveAttribute('data-active', 'true');
-    fireEvent.click(within(sub).getByRole('link', { name: '실사' }));
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe('/stocktaking')
-    );
-    const menu = () => screen.getByRole('navigation', { name: '메뉴' });
-    expect(within(menu()).getByRole('link', { name: '재고' })).toHaveAttribute(
-      'data-active',
-      'true'
+    const nav = await screen.findByRole('navigation', { name: '작업' });
+
+    expect(within(nav).getByRole('link', { name: '찾기' })).toHaveAttribute(
+      'aria-current',
+      'page'
     );
     fireEvent.keyDown(window, { key: 'F4' });
     await waitFor(() =>
       expect(router.state.location.pathname).toBe('/putaway')
     );
-    expect(within(menu()).getByRole('link', { name: '입고' })).toHaveAttribute(
-      'data-active',
-      'true'
+    expect(within(nav).getByRole('link', { name: /^적치/ })).toHaveAttribute(
+      'aria-current',
+      'page'
     );
   });
 
-  it('상태바의 배치 진행은 F1 화면이 올리고, 다른 탭으로 가면 사라진다', async () => {
-    const { router } = renderShell();
-    expect(await screen.findByText('B-1002 13/40')).toBeInTheDocument();
-    fireEvent.keyDown(window, { key: 'F3' });
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe('/inbound/quick')
-    );
-    expect(screen.queryByText('B-1002 13/40')).toBeNull();
-  });
-
-  it('스캔 버튼은 출고 검수로, 내 정보는 설정으로 간다', async () => {
-    renderShell('/inventory');
-    expect(await screen.findByRole('link', { name: '스캔' })).toHaveAttribute(
-      'href',
-      '/outbound'
-    );
-    expect(screen.getByRole('link', { name: '내 정보' })).toHaveAttribute(
-      'href',
-      '/settings'
-    );
-  });
-
-  it('새로고침은 화면 데이터를 모두 다시 읽게 한다', async () => {
+  it('설정 창에서 기기 설정으로 가고, 새로고침은 화면 데이터를 모두 다시 읽게 한다', async () => {
     const { queryClient } = renderShell('/inventory');
     const spy = vi.spyOn(queryClient, 'invalidateQueries');
-    fireEvent.click(await screen.findByRole('button', { name: '새로고침' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^설정 · 부천 창고/ })
+    );
+    const panel = await screen.findByRole('dialog', { name: '설정' });
+
+    expect(
+      within(panel).getByRole('link', { name: '프린터와 기기 설정' })
+    ).toHaveAttribute('href', '/settings');
+    fireEvent.click(within(panel).getByRole('button', { name: '새로고침' }));
     expect(spy).toHaveBeenCalledTimes(1);
   });
 });

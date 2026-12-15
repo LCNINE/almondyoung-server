@@ -110,7 +110,7 @@ describe('AttentionPanel', () => {
 });
 
 describe('MorePanel', () => {
-  it('여섯 가지 일로 간다', async () => {
+  it('가끔 하는 일로 간다', async () => {
     renderPanel(<MorePanel onGo={vi.fn()} />);
     const links = await screen.findAllByRole('link');
 
@@ -121,6 +121,8 @@ describe('MorePanel', () => {
       '/putaway/location-labels',
       '/outbound/batches',
       '/inbound/history',
+      '/locations',
+      '/movement',
     ]);
   });
 });

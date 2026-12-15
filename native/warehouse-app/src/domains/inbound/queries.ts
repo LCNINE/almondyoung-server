@@ -91,7 +91,9 @@ export function usePutawayPending(
   const items = pages
     ? [
         ...new Map(
-          pages.flatMap((page) => page.items).map((item) => [item.lineId, item])
+          pages
+            .flatMap((page) => (Array.isArray(page.items) ? page.items : []))
+            .map((item) => [item.lineId, item])
         ).values(),
       ]
     : [];

@@ -102,20 +102,22 @@ describe('router guard integration (스테이션)', () => {
     ).toBeInTheDocument();
   });
 
-  it('로그인 뒤 셸이 창 전체를 쓰고 첫 화면은 홈이다', async () => {
+  it('로그인 뒤 셸이 창 전체를 쓰고 첫 화면은 출고다', async () => {
     const { session, setAuthed } = makeStub();
     setAuthed(true);
     const router = renderApp(session);
     expect(
-      await screen.findByRole('navigation', { name: '메뉴' })
+      await screen.findByRole('navigation', { name: '작업' })
     ).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe('/');
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/outbound')
+    );
     expect(
-      within(screen.getByRole('navigation', { name: '메뉴' })).getByRole(
+      within(screen.getByRole('navigation', { name: '작업' })).getByRole(
         'link',
-        { name: '홈' }
+        { name: /^출고/ }
       )
-    ).toHaveAttribute('data-active', 'true');
+    ).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByText('Almond WMS')).toBeNull();
   });
 
@@ -124,7 +126,7 @@ describe('router guard integration (스테이션)', () => {
     setAuthed(true);
     renderApp(session);
     expect(
-      await screen.findByRole('navigation', { name: '메뉴' })
+      await screen.findByRole('navigation', { name: '작업' })
     ).toBeInTheDocument();
     await act(async () => {
       setAuthed(false);
@@ -139,7 +141,7 @@ describe('router guard integration (스테이션)', () => {
     setAuthed(true);
     renderApp(session);
     expect(
-      await screen.findByRole('navigation', { name: '메뉴' })
+      await screen.findByRole('navigation', { name: '작업' })
     ).toBeInTheDocument();
     expect(
       screen.queryByRole('link', { name: /진단/ })
@@ -159,7 +161,7 @@ describe('router guard integration (스테이션)', () => {
     const { session, setAuthed } = makeStub();
     setAuthed(true);
     const router = renderApp(session);
-    await screen.findByRole('navigation', { name: '메뉴' });
+    await screen.findByRole('navigation', { name: '작업' });
     expect(fireEvent.keyDown(window, { key: 'F5' })).toBe(false);
     await waitFor(() =>
       expect(router.state.location.pathname).toBe('/stocktaking')
@@ -167,49 +169,49 @@ describe('router guard integration (스테이션)', () => {
   });
 });
 
-it('예전 스테이션 작업에 기능키·메뉴·하위 탭으로 모두 닿는다(U3)', async () => {
+it('예전 스테이션 작업에 기능키·아래 띠·더 보기로 모두 닿는다(U3)', async () => {
   const { session, setAuthed } = makeStub();
   setAuthed(true);
   const router = renderApp(session);
-  await screen.findByRole('navigation', { name: '메뉴' });
-  // 입고내역·발주 입고는 입고 화면의 세그먼트로 간다 — 아래 F3 세그먼트 테스트가 그 길을 지킨다
-  const cases: Array<[string, string | null, string]> = [
-    ['F6', null, '/inventory'],
-    ['F3', null, '/inbound/quick'],
-    ['F4', null, '/putaway'],
-    ['F7', '선반 복귀', '/returns/putaway'],
-    ['F6', '재고 이동', '/movement'],
-    ['F6', '제조 완료', '/inventory/manufacture'],
-    ['F5', null, '/stocktaking'],
-    ['F1', null, '/outbound'],
-    ['F2', null, '/outbound/batches'],
-    ['F7', null, '/customer-returns'],
+  await screen.findByRole('navigation', { name: '작업' });
+  const keys: Array<[string, string]> = [
+    ['F6', '/inventory'],
+    ['F3', '/inbound/quick'],
+    ['F4', '/putaway'],
+    ['F5', '/stocktaking'],
+    ['F1', '/outbound'],
+    ['F2', '/outbound/batches'],
+    ['F7', '/customer-returns'],
   ];
-  for (const [key, section, path] of cases) {
+  for (const [key, path] of keys) {
     fireEvent.keyDown(window, { key });
-    if (section) {
-      const sub = await screen.findByRole('navigation', { name: '하위 탭' });
-      fireEvent.click(within(sub).getByRole('link', { name: section }));
-    }
     await waitFor(() => expect(router.state.location.pathname).toBe(path));
   }
+  const more = [
+    ['선반 복귀', '/returns/putaway'],
+    ['재고 이동', '/movement'],
+    ['제조 완료 등록', '/inventory/manufacture'],
+    ['로케이션', '/locations'],
+    ['라벨 출력', '/putaway/location-labels'],
+  ];
+  for (const [title, path] of more) {
+    fireEvent.click(screen.getByRole('button', { name: '더 보기' }));
+    const panel = await screen.findByRole('dialog', { name: '더 보기' });
+    const row = within(panel).getByText(title).closest('li');
+    fireEvent.click(
+      within(row as HTMLElement).getByRole('link', { name: '열기' })
+    );
+    await waitFor(() => expect(router.state.location.pathname).toBe(path));
+  }
+  fireEvent.click(screen.getByRole('button', { name: /^설정/ }));
   fireEvent.click(
-    within(screen.getByRole('navigation', { name: '메뉴' })).getByRole('link', {
-      name: '로케이션',
-    })
+    within(await screen.findByRole('dialog', { name: '설정' })).getByRole(
+      'link',
+      {
+        name: '프린터와 기기 설정',
+      }
+    )
   );
-  await waitFor(() =>
-    expect(router.state.location.pathname).toBe('/locations')
-  );
-  fireEvent.click(
-    within(
-      await screen.findByRole('navigation', { name: '하위 탭' })
-    ).getByRole('link', { name: '라벨 출력' })
-  );
-  await waitFor(() =>
-    expect(router.state.location.pathname).toBe('/putaway/location-labels')
-  );
-  fireEvent.click(screen.getByRole('link', { name: '내 정보' }));
   await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
 });
 
@@ -217,7 +219,7 @@ it('F3 은 간편입고로 열리고, 세그먼트로 입고내역·입고 첫 �
   const { session, setAuthed } = makeStub();
   setAuthed(true);
   const router = renderApp(session);
-  await screen.findByRole('navigation', { name: '메뉴' });
+  await screen.findByRole('navigation', { name: '작업' });
   fireEvent.keyDown(window, { key: 'F3' });
   await waitFor(() =>
     expect(router.state.location.pathname).toBe('/inbound/quick')
@@ -230,10 +232,10 @@ it('F3 은 간편입고로 열리고, 세그먼트로 입고내역·입고 첫 �
   );
   expect(screen.queryByRole('link', { name: '뒤로' })).toBeNull();
   expect(
-    within(screen.getByRole('navigation', { name: '메뉴' })).getByRole('link', {
-      name: '입고',
+    within(screen.getByRole('navigation', { name: '작업' })).getByRole('link', {
+      name: /^입고/,
     })
-  ).toHaveAttribute('data-active', 'true');
+  ).toHaveAttribute('aria-current', 'page');
 
   fireEvent.click(within(segment()).getByRole('link', { name: '입고내역' }));
   await waitFor(() =>
@@ -252,10 +254,10 @@ it('F3 은 간편입고로 열리고, 세그먼트로 입고내역·입고 첫 �
     await screen.findByText('창고를 먼저 선택해 주세요.')
   ).toBeInTheDocument();
   expect(
-    within(screen.getByRole('navigation', { name: '메뉴' })).getByRole('link', {
-      name: '입고',
+    within(screen.getByRole('navigation', { name: '작업' })).getByRole('link', {
+      name: /^입고/,
     })
-  ).toHaveAttribute('data-active', 'true');
+  ).toHaveAttribute('aria-current', 'page');
 
   await waitFor(() =>
     expect(
@@ -338,8 +340,8 @@ it('스테이션의 F7 은 반품 메뉴 — 송장 대기에서 누르면 도�
     await screen.findByText('도착 대기 반품이 없어요')
   ).toBeInTheDocument();
   expect(
-    within(screen.getByRole('navigation', { name: '메뉴' })).getByRole('link', {
-      name: '반품',
+    within(screen.getByRole('navigation', { name: '작업' })).getByRole('link', {
+      name: /^반품/,
     })
-  ).toHaveAttribute('data-active', 'true');
+  ).toHaveAttribute('aria-current', 'page');
 });

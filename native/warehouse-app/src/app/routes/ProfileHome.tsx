@@ -1,7 +1,11 @@
+import { Navigate } from '@tanstack/react-router';
 import { isStationDevice } from '../station';
 import { HandheldHome } from '../../profiles/handheld/HandheldHome';
-import { StationHome } from '../../station/home/StationHome';
 
 export function ProfileHome() {
-  return isStationDevice() ? <StationHome /> : <HandheldHome />;
+  return isStationDevice() ? (
+    <Navigate to="/outbound" replace />
+  ) : (
+    <HandheldHome />
+  );
 }

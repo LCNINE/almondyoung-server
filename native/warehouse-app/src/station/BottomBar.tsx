@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { cn } from '../core/design/cn';
 import type { WorkCounts } from './work/workCounts';
@@ -37,6 +38,7 @@ export function BottomBar({
   warehouseName,
   workerName,
   trouble,
+  notice,
 }: {
   counts: WorkCounts;
   open: BarPanelKey | null;
@@ -44,6 +46,7 @@ export function BottomBar({
   warehouseName: string | null;
   workerName: string | null;
   trouble: boolean;
+  notice?: ReactNode;
 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const active = activeWorkTab(pathname);
@@ -102,9 +105,11 @@ export function BottomBar({
           );
         })}
       </nav>
-      <div className="ml-auto flex flex-wrap gap-2">
+      <div className="ml-auto flex flex-wrap items-center gap-2">
+        {notice}
         <button
           type="button"
+          data-bar-toggle
           aria-expanded={open === 'attention'}
           onClick={() => onToggle('attention')}
           className={side('attention')}
@@ -114,6 +119,7 @@ export function BottomBar({
         </button>
         <button
           type="button"
+          data-bar-toggle
           aria-expanded={open === 'more'}
           onClick={() => onToggle('more')}
           className={side('more')}
@@ -122,6 +128,7 @@ export function BottomBar({
         </button>
         <button
           type="button"
+          data-bar-toggle
           aria-expanded={open === 'settings'}
           aria-label={settingsLabel}
           onClick={() => onToggle('settings')}

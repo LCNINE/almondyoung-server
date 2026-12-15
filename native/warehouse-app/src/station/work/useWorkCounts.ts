@@ -26,7 +26,7 @@ const NO_FILTER = { q: '', barcode: '' };
 export function useWorkCounts(warehouseId: string | null): WorkCounts {
   const api = useApiClient();
   const since = useBatchesCreatedSince(warehouseId, seoulDayStart(new Date()));
-  const batches = (since.data ?? []).filter(
+  const batches = (Array.isArray(since.data) ? since.data : []).filter(
     (batch) => batch.status !== 'canceled'
   );
   const work = useQueries({
@@ -64,32 +64,41 @@ export function useWorkCounts(warehouseId: string | null): WorkCounts {
     };
 
   const rows = work.map((query, i) =>
-    query.data ? batchRowOf(batches[i].id, query.data) : null
+    Array.isArray(query.data) ? batchRowOf(batches[i].id, query.data) : null
   );
-  const outLoaded = since.data !== undefined && rows.every((row) => row);
+  const outLoaded = Array.isArray(since.data) && rows.every((row) => row);
   const out = outboundTotals(rows.flatMap((row) => (row ? [row] : [])));
   const labelsLoaded =
-    since.data !== undefined && labels.every((query) => query.data);
+    Array.isArray(since.data) &&
+    labels.every((query) => Array.isArray(query.data));
   const attention =
-    labelsLoaded && refills.data
+    labelsLoaded && Array.isArray(refills.data)
       ? attentionItems(
           labels.flatMap((query) => query.data ?? []),
           refills.data.length
         )
       : null;
+  const arrivalList = arrivals.data?.arrivals;
+  const putawayItems = pending.data?.items;
+  const returnItems = returns.data?.items;
 
   return {
     outbound: outLoaded ? out.planned - out.shipped : null,
-    inbound: arrivals.data
-      ? arrivals.data.arrivals.filter((a) => a.source === 'purchase_order')
-          .length
+    inbound: Array.isArray(arrivalList)
+      ? arrivalList.filter((a) => a.source === 'purchase_order').length
       : null,
-    putaway: pending.data ? putawayTotals(pending.data.items).qty : null,
-    returns: returns.data ? returnTotals(returns.data.items).arrive : null,
+    putaway:
+      pending.data && Array.isArray(putawayItems)
+        ? putawayTotals(putawayItems).qty
+        : null,
+    returns: Array.isArray(returnItems)
+      ? returnTotals(returnItems).arrive
+      : null,
     attention,
     putawayMore: pending.hasNextPage || pending.data?.truncated === true,
     returnsMore:
-      returns.data !== undefined &&
-      returns.data.total > returns.data.items.length,
+      Array.isArray(returnItems) &&
+      typeof returns.data?.total === 'number' &&
+      returns.data.total > returnItems.length,
   };
 }

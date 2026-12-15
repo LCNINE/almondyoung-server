@@ -1341,7 +1341,9 @@ describe('출고 메뉴 첫 화면 — 배치 카드', () => {
 
     fireEvent.click(within(fresh).getByRole('button', { name: /출고검수/ }));
     await waitFor(() =>
-      expect(screen.getByLabelText('상태')).toHaveTextContent('OB-2001')
+      expect(
+        screen.getByRole('status', { name: '배치 진행' })
+      ).toHaveTextContent('OB-2001')
     );
   });
 });
