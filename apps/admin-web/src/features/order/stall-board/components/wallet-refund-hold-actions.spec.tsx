@@ -151,6 +151,52 @@ it('keeps recheck locked when reading the current row fails', async () => {
   ).toBe(true);
 });
 
+it('a successful requeue unlocks after automatic checking returns to manual review', async () => {
+  jest.mocked(useRecheckWalletRefund).mockReturnValue({
+    mutate,
+    reset,
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+  } as unknown as ReturnType<typeof useRecheckWalletRefund>);
+  const { rerender } = render(
+    <WalletRefundHoldActions
+      item={{ ...base, state: 'wallet_review_required' }}
+    />
+  );
+
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Wallet 다시 확인' })
+      .disabled
+  ).toBe(true);
+  expect(reset).not.toHaveBeenCalled();
+  rerender(
+    <WalletRefundHoldActions item={{ ...base, state: 'wallet_check_wait' }} />
+  );
+  rerender(
+    <WalletRefundHoldActions
+      item={{ ...base, state: 'wallet_review_required' }}
+    />
+  );
+  await waitFor(() => expect(reset).toHaveBeenCalledTimes(1));
+
+  jest.mocked(useRecheckWalletRefund).mockReturnValue({
+    mutate,
+    reset,
+    isPending: false,
+    isSuccess: false,
+    isError: false,
+  } as unknown as ReturnType<typeof useRecheckWalletRefund>);
+  rerender(
+    <WalletRefundHoldActions
+      item={{ ...base, state: 'wallet_review_required' }}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Wallet 다시 확인' }));
+  expect(mutate).toHaveBeenCalledWith(base.salesOrderId);
+});
+
 it('without cancel permission it tells the operator who can recheck', () => {
   mockAllowed = false;
   render(

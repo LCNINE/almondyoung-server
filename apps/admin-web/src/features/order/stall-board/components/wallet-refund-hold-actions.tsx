@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useEffect, useRef } from 'react';
 import { Can, CanOpen } from '@/components/auth/can';
 import { useRecheckWalletRefund } from '@/lib/services/orders/mutations';
 import type { ProgressItem } from '@/lib/api/domains/orders/order-progress.shape';
@@ -16,6 +17,22 @@ export function WalletRefundHoldActions({
   onRefresh?: () => Promise<boolean>;
 }) {
   const recheck = useRecheckWalletRefund();
+  const previous = useRef({
+    salesOrderId: item.salesOrderId,
+    state: item.state,
+  });
+
+  useEffect(() => {
+    const prior = previous.current;
+    previous.current = { salesOrderId: item.salesOrderId, state: item.state };
+
+    if (
+      prior.salesOrderId !== item.salesOrderId ||
+      (prior.state !== item.state && item.state === 'wallet_review_required')
+    ) {
+      recheck.reset();
+    }
+  }, [item.salesOrderId, item.state, recheck.reset]);
 
   if (!inList) {
     return (
