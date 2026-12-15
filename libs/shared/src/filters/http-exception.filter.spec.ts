@@ -8,6 +8,9 @@ describe('domain error response contract', () => {
     'OPERATION_IN_PROGRESS',
     'CLIENT_UPDATE_REQUIRED',
     'SHIPMENT_ALREADY_DISPATCHED',
+    'CS_INTAKE_ACTOR_MISMATCH',
+    'CS_INTAKE_BODY_MISMATCH',
+    'CS_INTAKE_ORDER_MISMATCH',
   ])('preserves %s in both code and error', (code) => {
     let response: unknown;
     const reply = {
