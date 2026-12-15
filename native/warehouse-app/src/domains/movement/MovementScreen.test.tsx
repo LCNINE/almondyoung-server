@@ -177,6 +177,30 @@ describe('MovementScreen', () => {
     ).toBeInTheDocument();
   });
 
+  it('단계 머리가 출발 선반 → 상품 고르기 → 받을 선반 순으로 넘어간다', async () => {
+    renderScreen(makeClient([]));
+    const steps = await screen.findByRole('list', { name: '재고 이동 단계' });
+    expect(
+      within(steps).getByRole('listitem', { current: 'step' })
+    ).toHaveAccessibleName(/꺼낼 선반/);
+    expect(
+      screen.getByRole('heading', { name: '꺼낼 선반 바코드를 찍으세요' })
+    ).toBeInTheDocument();
+
+    await pickSource();
+    await screen.findByRole('heading', { name: '옮길 상품을 고르세요' });
+    expect(
+      within(steps).getByRole('listitem', { current: 'step' })
+    ).toHaveAccessibleName(/상품과 수량/);
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: '코튼셔츠 이동' })
+    );
+    expect(
+      within(steps).getByRole('listitem', { current: 'step' })
+    ).toHaveAccessibleName(/받을 선반/);
+  });
+
   it('출발지를 고르면 ON_HAND 품목만 보여준다(불량품 제외)', async () => {
     renderScreen(makeClient([]));
     await pickSource();
