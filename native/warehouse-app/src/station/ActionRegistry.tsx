@@ -3,6 +3,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -159,7 +160,7 @@ export function useShowActions(ids: readonly string[]): void {
   const layerId = useLayerId();
   const key = ids.join('\u0000');
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     api?.setShown(layerId, key ? key.split('\u0000') : []);
 
     return () => api?.setShown(layerId, null);

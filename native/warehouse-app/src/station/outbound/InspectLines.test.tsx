@@ -13,6 +13,7 @@ const row = (patch: Partial<InspectionRow>): InspectionRow => ({
   shipmentLineId: 'l',
   name: '상품',
   imageFileIds: [],
+  barcode: null,
   locations: [],
   ordered: 1,
   scanned: 0,
@@ -24,6 +25,7 @@ const ROWS = [
   row({
     shipmentLineId: 'a',
     name: '컬러크림 6N',
+    barcode: '8801001',
     locations: [{ code: 'A-03-2', qty: 1 }],
     imageFileIds: ['color-file'],
   }),
@@ -46,6 +48,7 @@ describe('이 상자에 담을 상품', () => {
     expect(third).toHaveTextContent('다 찍음');
     expect(first).toHaveTextContent('A-03-2');
     expect(first).toHaveTextContent('0 / 1');
+    expect(first).toHaveTextContent('8801001');
     expect(screen.getByRole('status', { name: '진행' })).toHaveTextContent(
       '1 / 3'
     );

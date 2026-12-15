@@ -72,6 +72,11 @@ export function InspectLines({
                 <strong className="block text-base leading-snug font-semibold">
                   {row.name}
                 </strong>
+                {row.barcode ? (
+                  <div className="text-xs text-[#71717a] tabular-nums">
+                    {row.barcode}
+                  </div>
+                ) : null}
               </div>
               {row.done ? (
                 <span className="text-sm font-semibold whitespace-nowrap">
