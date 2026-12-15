@@ -198,7 +198,7 @@ function subTab(name: string) {
 async function openManufactureTab() {
   await waitFor(() => expect(subTab('제조 완료')).toBeInTheDocument());
   await userEvent.click(subTab('제조 완료'));
-  await screen.findByText('만든 상품의 바코드를 스캔하세요.');
+  await screen.findByText('만든 상품의 바코드를 찍으세요');
 }
 
 describe('제조 완료 등록 여정 (스테이션)', () => {
@@ -232,7 +232,7 @@ describe('제조 완료 등록 여정 (스테이션)', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '4' }));
     await userEvent.click(
-      screen.getByRole('button', { name: '제조 완료 등록' })
+      screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
     );
 
     const dialog = await screen.findByRole('dialog');
@@ -266,7 +266,7 @@ describe('제조 완료 등록 여정 (스테이션)', () => {
       expect(router.state.location.pathname).toBe('/inventory/manufacture')
     );
     expect(
-      await screen.findByText('만든 상품의 바코드를 스캔하세요.')
+      await screen.findByText('만든 상품의 바코드를 찍으세요')
     ).toBeInTheDocument();
   });
 
@@ -281,7 +281,7 @@ describe('제조 완료 등록 여정 (스테이션)', () => {
       await screen.findByText('재고가 있는 위치가 한 곳이라 먼저 골라 뒀어요.');
       await userEvent.click(screen.getByRole('button', { name: qty }));
       await userEvent.click(
-        screen.getByRole('button', { name: '제조 완료 등록' })
+        screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
       );
       await userEvent.click(
         within(await screen.findByRole('dialog')).getByRole('button', {
@@ -292,7 +292,7 @@ describe('제조 완료 등록 여정 (스테이션)', () => {
       await userEvent.click(
         screen.getByRole('button', { name: '다음 상품 등록' })
       );
-      await screen.findByText('만든 상품의 바코드를 스캔하세요.');
+      await screen.findByText('만든 상품의 바코드를 찍으세요');
     }
 
     const keys = core.state.adjusts.map((a) => a.idempotencyKey);
@@ -354,7 +354,7 @@ describe('제조 완료 등록 여정 (스테이션)', () => {
     await screen.findByText('재고가 있는 위치가 한 곳이라 먼저 골라 뒀어요.');
     await userEvent.click(screen.getByRole('button', { name: '4' }));
     await userEvent.click(
-      screen.getByRole('button', { name: '제조 완료 등록' })
+      screen.getByRole('button', { name: /^제조 완료 (\d+개 )?등록$/ })
     );
     await userEvent.click(
       within(await screen.findByRole('dialog')).getByRole('button', {

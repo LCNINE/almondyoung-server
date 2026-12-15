@@ -10,6 +10,8 @@ import {
 import { isStationDevice } from '../../app/station';
 import { Button } from '../../core/design/Button';
 import { ScreenHeader } from '../../core/design/ScreenHeader';
+import { WorkSteps } from '../../station/ui/WorkSteps';
+import { MANUFACTURE_STEPS } from './ManufactureSelectScreen';
 import { NumberPad } from '../../core/design/NumberPad';
 import { ConfirmDialog } from '../../core/design/ConfirmDialog';
 import { cn } from '../../core/design/cn';
@@ -224,6 +226,17 @@ function AdjustStockScreenContent({
         </p>
       )}
 
+      {isManufacture && (
+        <WorkSteps
+          label="제조 완료 단계"
+          compact={!station}
+          steps={MANUFACTURE_STEPS}
+          current={1}
+          instruction="몇 개 만들었나요?"
+          hint="등록하면 재고에 바로 더해져요"
+        />
+      )}
+
       {detail.data ? (
         <div className="rounded-xl border border-[#e4e4e7] bg-white px-5 py-4">
           <div className="font-semibold text-[#27272a]">{detail.data.name}</div>
@@ -361,6 +374,23 @@ function AdjustStockScreenContent({
           }}
           keyboard={!confirming && !adjust.isPending}
         />
+        {isManufacture && (
+          <div className="flex gap-2">
+            {[10, 50].map((step) => (
+              <Button
+                key={step}
+                type="button"
+                className="flex-1"
+                onClick={() => {
+                  setCount((prev) => prev + step);
+                  setCounted(true);
+                }}
+              >
+                {`+${step}`}
+              </Button>
+            ))}
+          </div>
+        )}
         <p className="text-xs text-[#71717a]">
           {isManufacture
             ? '늘리기만 할 수 있어요. 줄여야 하면 재고 조회에서 재고 조정을 쓰세요.'
@@ -415,7 +445,11 @@ function AdjustStockScreenContent({
           disabled={!canSubmit || adjust.isPending}
           onClick={() => setConfirming(true)}
         >
-          {isManufacture ? '제조 완료 등록' : '조정하기'}
+          {isManufacture
+            ? delta > 0
+              ? `제조 완료 ${delta}개 등록`
+              : '제조 완료 등록'
+            : '조정하기'}
         </Button>
       </div>
 
