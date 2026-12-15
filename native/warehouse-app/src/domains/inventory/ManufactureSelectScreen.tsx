@@ -6,12 +6,6 @@ import { LoadFailure } from '../../core/design/LoadFailure';
 import { ScreenHeader } from '../../core/design/ScreenHeader';
 import { WorkSteps } from '../../station/ui/WorkSteps';
 import { isStationDevice } from '../../app/station';
-
-export const MANUFACTURE_STEPS = [
-  { title: '만든 상품 찍기' },
-  { title: '만든 수량' },
-  { title: '등록' },
-];
 import { useScanner } from '../../core/hardware/scan/useScanner';
 import {
   WorkArea,
@@ -22,6 +16,12 @@ import { WarehousePicker } from '../warehouse/WarehousePicker';
 import { SkuPicker, skuPickerMemory, type SelectedSku } from './SkuPicker';
 import type { SkuSearchItem } from './types';
 import { useSkuByBarcode } from './useSkuByBarcode';
+
+export const MANUFACTURE_STEPS = [
+  { title: '만든 상품 찍기' },
+  { title: '만든 수량' },
+  { title: '등록' },
+];
 
 const pickerMemory = skuPickerMemory();
 
