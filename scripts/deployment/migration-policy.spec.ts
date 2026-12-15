@@ -386,3 +386,47 @@ describe('sellmate waybill corrections migration review', () => {
     );
   });
 });
+
+describe('consignment handover method and kind migration review', () => {
+  const timestamp = 1797300546300;
+  const hash = '3ad7d50c805893e5dc54359371ebde9b84ca0708fefa8fae56f52b5c83a30af4';
+  const migration = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === timestamp,
+  )!;
+
+  it('allows only two constant-default columns and two checks in live Core', () => {
+    expect(migration).toBeDefined();
+    expect(migration.hash).toBe(hash);
+    expect(migration.sql.map((statement) => statement.trim())).toEqual([
+      `ALTER TABLE "consignment_waybill_handovers" ADD COLUMN "method" varchar(16) DEFAULT 'other' NOT NULL;`,
+      `ALTER TABLE "consignment_waybill_handovers" ADD COLUMN "kind" varchar(16) DEFAULT 'handover' NOT NULL;`,
+      `ALTER TABLE "consignment_waybill_handovers" ADD CONSTRAINT "ck_consignment_waybill_handovers_method" CHECK ("consignment_waybill_handovers"."method" IN ('excel','messenger','email','phone','other'));`,
+      `ALTER TABLE "consignment_waybill_handovers" ADD CONSTRAINT "ck_consignment_waybill_handovers_kind" CHECK ("consignment_waybill_handovers"."kind" IN ('handover','revoke'));`,
+    ]);
+    expect(() => assertAdditiveMigrations([migration], liveCore)).not.toThrow();
+  });
+
+  it.each([
+    undefined,
+    { ...liveCore, stage: 'demo' },
+    { ...liveCore, deployment: 'lcnine-auth' },
+    { ...liveCore, service: 'analytics' },
+  ])('keeps other deployment targets blocked: %j', (context) => {
+    expect(() => assertAdditiveMigrations([migration], context)).toThrow('maintenance review');
+  });
+
+  it('blocks changed SQL, hash, and journal timestamp', () => {
+    const changedSql = `${migration.sql.join('--> statement-breakpoint')}\nDELETE FROM consignment_waybill_handovers;`;
+    const changed = {
+      ...migration,
+      sql: changedSql.split('--> statement-breakpoint'),
+      hash: createHash('sha256').update(changedSql).digest('hex'),
+    };
+
+    expect(() => assertAdditiveMigrations([changed], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, hash: 'changed' }], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, folderMillis: timestamp + 1 }], liveCore)).toThrow(
+      'maintenance review',
+    );
+  });
+});

@@ -101,6 +101,18 @@ const reviewedDataMigrations = [
     folderMillis: 1796872264682,
     hash: '84e3fc8bec006fae969e6761bfbf6f18970b92737f2c9ecd2246c291ab4cb578',
   },
+  // 위탁 송장 전달 기록에 상수 기본값 컬럼 둘과 그 값을 묶는 CHECK 둘만 추가한다. 기존 행은 기본값이
+  // CHECK 를 만족하고, 기존 앱은 새 컬럼을 읽지 않는다. NOT NULL 이 보수 정책에 걸리므로 운영 Core 의
+  // 이 SQL 해시만 검토한다. CHECK 추가는 ACCESS EXCLUSIVE 잠금 아래 표를 한 번 훑는다 — 기록 라우트가
+  // 없던 동안 쓰기 경로가 없어 행이 적을 것으로 보지만 운영 행 수는 배포 전 크기 확인으로 본다.
+  // 잠금은 배포기의 제한 시간을 따른다.
+  {
+    stage: 'live',
+    deployment: 'lcnine-services',
+    service: 'core',
+    folderMillis: 1797300546300,
+    hash: '3ad7d50c805893e5dc54359371ebde9b84ca0708fefa8fae56f52b5c83a30af4',
+  },
 ];
 
 export class MigrationReviewRequiredError extends Error {
