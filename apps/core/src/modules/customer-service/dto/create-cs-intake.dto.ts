@@ -11,6 +11,10 @@ export class CreateCsIntakeDto {
   @IsUUID()
   salesOrderId: string;
 
+  @ApiProperty({ enum: ['open', 'closed'], description: '접수 시 최초 처리 상태' })
+  @IsIn(['open', 'closed'])
+  initialStatus: 'open' | 'closed';
+
   @ApiProperty({ description: '상담 제목' })
   @IsString()
   @MinLength(1)

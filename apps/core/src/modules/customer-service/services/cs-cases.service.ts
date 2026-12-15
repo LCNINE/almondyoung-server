@@ -243,29 +243,31 @@ export class CsCasesService {
       await this.assertSalesOrderReferenceExists(source, trx);
       await this.assertSalesOrderReferenceExists(target, trx);
 
-      const possibleLinks = await trx
-        .select()
-        .from(wmsTables.businessLinks)
-        .where(
-          or(
-            and(eq(wmsTables.businessLinks.sourceType, CS_CASE_REF_TYPE), eq(wmsTables.businessLinks.sourceId, id)),
-            and(eq(wmsTables.businessLinks.targetType, CS_CASE_REF_TYPE), eq(wmsTables.businessLinks.targetId, id)),
-          ),
-        )
-        .orderBy(asc(wmsTables.businessLinks.createdAt), asc(wmsTables.businessLinks.id));
-      const samePair = possibleLinks.filter(
-        (link) =>
-          link.sourceType === source.type &&
-          link.sourceId === source.id &&
-          link.sourceExternalRef === source.externalRef &&
-          link.targetType === target.type &&
-          link.targetId === target.id &&
-          link.targetExternalRef === target.externalRef,
-      );
-      const sameRelation = samePair.find((link) => link.relationName === dto.relationName);
-      if (sameRelation) return this.toBusinessTimelineItem(id, sameRelation);
-      if (csOrderPair && samePair.length > 0) {
-        throw new ConflictError('같은 업무 연결에 다른 관계가 이미 저장되어 있습니다.');
+      if (csOrderPair) {
+        const possibleLinks = await trx
+          .select()
+          .from(wmsTables.businessLinks)
+          .where(
+            or(
+              and(eq(wmsTables.businessLinks.sourceType, CS_CASE_REF_TYPE), eq(wmsTables.businessLinks.sourceId, id)),
+              and(eq(wmsTables.businessLinks.targetType, CS_CASE_REF_TYPE), eq(wmsTables.businessLinks.targetId, id)),
+            ),
+          )
+          .orderBy(asc(wmsTables.businessLinks.createdAt), asc(wmsTables.businessLinks.id));
+        const samePair = possibleLinks.filter(
+          (link) =>
+            link.sourceType === source.type &&
+            link.sourceId === source.id &&
+            link.sourceExternalRef === source.externalRef &&
+            link.targetType === target.type &&
+            link.targetId === target.id &&
+            link.targetExternalRef === target.externalRef,
+        );
+        const sameRelation = samePair.find((link) => link.relationName === dto.relationName);
+        if (sameRelation) return this.toBusinessTimelineItem(id, sameRelation);
+        if (samePair.length > 0) {
+          throw new ConflictError('같은 업무 연결에 다른 관계가 이미 저장되어 있습니다.');
+        }
       }
 
       const values: BusinessLinkInsert = {

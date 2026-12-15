@@ -21,6 +21,9 @@ export class CsIntakesManager {
 
   async create(dto: CreateCsIntakeDto, actorId: string) {
     if (!dto.subject.trim()) throw new BadRequestError('상담 제목을 입력해 주세요.');
+    if (dto.initialStatus !== 'open' && dto.initialStatus !== 'closed') {
+      throw new BadRequestError('접수 상태를 선택해 주세요.');
+    }
 
     const tenantId = this.tenant.tenantId();
     if (!tenantId || this.dbService.currentDatabaseKey() !== tenantId) {
@@ -43,13 +46,15 @@ export class CsIntakesManager {
         .values({
           id: dto.intakeId,
           subject: dto.subject.trim(),
+          status: dto.initialStatus,
+          closedAt: dto.initialStatus === 'closed' ? new Date() : null,
           description: dto.description ?? null,
           priority: dto.priority ?? 'normal',
           sourceChannel: dto.sourceChannel ?? 'manual',
           externalThreadRef: dto.externalThreadRef ?? null,
           customerId: order.customerId ?? null,
           createdBy: actorId,
-          metadata: { intakeKind: 'order_cs' },
+          metadata: { intakeKind: 'order_cs', initialStatus: dto.initialStatus },
         })
         .onConflictDoNothing()
         .returning();
@@ -72,7 +77,13 @@ export class CsIntakesManager {
         'customer_service',
         'Order CS intake created',
         { userId: actorId },
-        { tenantId, caseId: dto.intakeId, salesOrderId: dto.salesOrderId, linkId: link.id },
+        {
+          tenantId,
+          caseId: dto.intakeId,
+          salesOrderId: dto.salesOrderId,
+          linkId: link.id,
+          initialStatus: dto.initialStatus,
+        },
         // This merged-schema transaction includes the WMS audit table.
         tx as DbTx,
       );
@@ -108,8 +119,10 @@ export class CsIntakesManager {
   }
 
   private sameBody(row: CsCase, dto: CreateCsIntakeDto): boolean {
+    // If case editing later changes these creation fields, preserve the original intake body separately.
     return (
       row.subject === dto.subject.trim() &&
+      row.metadata?.initialStatus === dto.initialStatus &&
       row.description === (dto.description ?? null) &&
       row.priority === (dto.priority ?? 'normal') &&
       row.sourceChannel === (dto.sourceChannel ?? 'manual') &&

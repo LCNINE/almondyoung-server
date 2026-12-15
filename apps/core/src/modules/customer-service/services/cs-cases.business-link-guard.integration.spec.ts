@@ -132,6 +132,25 @@ describeIfDb('일반 CS 주문 연결의 검사·삽입 경쟁 (격리 PostgreSQ
     ).toHaveLength(2);
   });
 
+  it('keeps repeated non-order links with the same relation as separate records', async () => {
+    const target = { type: 'wallet_refund', externalRef: 'synthetic-refund' };
+    const first = await service.createBusinessLink(caseId, {
+      target,
+      relationName: 'related',
+      metadata: { note: 'first' },
+    });
+    const second = await service.createBusinessLink(caseId, {
+      target,
+      relationName: 'related',
+      metadata: { note: 'second' },
+    });
+
+    expect(first.id).not.toBe(second.id);
+    expect(
+      await db.select().from(wmsTables.businessLinks).where(eq(wmsTables.businessLinks.sourceId, caseId)),
+    ).toHaveLength(2);
+  });
+
   it.each(['order_customer', 'case_creator'] as const)(
     'does not insert a link when %s changes before the locked read',
     async (changed) => {

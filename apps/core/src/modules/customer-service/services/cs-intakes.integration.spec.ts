@@ -9,7 +9,8 @@ import { mergedSchema, type MergedSchema } from '../../../platform/database/merg
 import { wmsTables } from '../../inventory/schema/inventory.schema';
 import { AuditService } from '../../inventory/shared/services/audit.service';
 import { CreateCsIntakeDto } from '../dto/create-cs-intake.dto';
-import { csCases } from '../schema/customer-service.schema';
+import { csCaseEvents, csCases } from '../schema/customer-service.schema';
+import { CsCasesService } from './cs-cases.service';
 import { CsIntakesManager } from './cs-intakes.manager';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -29,6 +30,7 @@ describeIfDb('주문 CS 접수 원자 저장', () => {
   } as unknown as DbService<MergedSchema>;
   const audit = new AuditService(dbService as never);
   const service = new CsIntakesManager(dbService, { tenantId: () => tenantId } as never, audit);
+  const casesService = new CsCasesService(dbService);
   let orderId: string;
   let dto: CreateCsIntakeDto;
 
@@ -45,12 +47,19 @@ describeIfDb('주문 CS 접수 원자 저장', () => {
       })
       .returning({ id: wmsTables.salesOrders.id });
     orderId = order.id;
-    dto = { intakeId: randomUUID(), salesOrderId: orderId, subject: `R36-${randomUUID()}`, description: '처리 내용' };
+    dto = {
+      intakeId: randomUUID(),
+      salesOrderId: orderId,
+      initialStatus: 'open',
+      subject: `R36-${randomUUID()}`,
+      description: '처리 내용',
+    };
   });
 
   afterEach(async () => {
     await db.delete(wmsTables.auditLogs).where(eq(wmsTables.auditLogs.userId, actorId));
     await db.delete(wmsTables.businessLinks).where(eq(wmsTables.businessLinks.sourceId, dto.intakeId));
+    await db.delete(csCaseEvents).where(eq(csCaseEvents.csCaseId, dto.intakeId));
     await db.delete(csCases).where(eq(csCases.id, dto.intakeId));
     await db.delete(wmsTables.salesOrders).where(eq(wmsTables.salesOrders.id, orderId));
   });
@@ -157,6 +166,37 @@ describeIfDb('주문 CS 접수 원자 저장', () => {
     const replayed = await service.create(dto, actorId);
 
     expect(replayed.linkId).toBe(first.linkId);
+    expect(await counts()).toEqual([1, 1, 1]);
+  });
+
+  it('stores a closed intake and its closing time in the initial transaction', async () => {
+    await service.create({ ...dto, initialStatus: 'closed' }, actorId);
+
+    const [row] = await db.select().from(csCases).where(eq(csCases.id, dto.intakeId));
+    const [auditRow] = await db.select().from(wmsTables.auditLogs).where(eq(wmsTables.auditLogs.userId, actorId));
+    expect(row.status).toBe('closed');
+    expect(row.closedAt).toBeInstanceOf(Date);
+    expect(row.metadata.initialStatus).toBe('closed');
+    expect(auditRow.metadata?.initialStatus).toBe('closed');
+  });
+
+  it('replays the original open intake after a normal status change', async () => {
+    const first = await service.create(dto, actorId);
+    await casesService.updateStatus(dto.intakeId, 'closed', actorId);
+
+    const replayed = await service.create(dto, actorId);
+    expect(replayed).toMatchObject({ linkId: first.linkId, result: 'already_saved' });
+    expect(await counts()).toEqual([1, 1, 1]);
+  });
+
+  it('rejects a changed or missing initial status under the same intake ID', async () => {
+    await service.create(dto, actorId);
+    await expect(service.create({ ...dto, initialStatus: 'closed' }, actorId)).rejects.toMatchObject({
+      response: { code: 'CS_INTAKE_BODY_MISMATCH' },
+    });
+    await expect(service.create({ ...dto, initialStatus: undefined } as never, actorId)).rejects.toBeInstanceOf(
+      BadRequestError,
+    );
     expect(await counts()).toEqual([1, 1, 1]);
   });
 
