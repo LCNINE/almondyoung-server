@@ -8,6 +8,7 @@ import {
   QnaListResponse,
   CreateAnswerDto,
   AnswerDto,
+  AnswerRevisionDto,
 } from '@/lib/types/dto/qna';
 import { AxiosResponse } from 'axios';
 import { client } from '../../client';
@@ -41,6 +42,15 @@ export const qnaApi = {
   getQuestion: async (id: string): Promise<QuestionDto> => {
     const response: AxiosResponse<QuestionDto> = await client.get(
       `${UGC_SERVICE_BASE_URL}/qna/admin/questions/${id}`
+    );
+    return response.data;
+  },
+
+  getAnswerRevisions: async (
+    questionId: string
+  ): Promise<AnswerRevisionDto[]> => {
+    const response: AxiosResponse<AnswerRevisionDto[]> = await client.get(
+      `${UGC_SERVICE_BASE_URL}/qna/admin/questions/${questionId}/answer/revisions`
     );
     return response.data;
   },
