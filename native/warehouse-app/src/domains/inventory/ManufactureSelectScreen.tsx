@@ -4,6 +4,14 @@ import { useWarehouse } from '../../app/warehouse-context';
 import { STOCK_ADJUST_PERMISSION_MESSAGE } from '../../core/data/errorMessage';
 import { LoadFailure } from '../../core/design/LoadFailure';
 import { ScreenHeader } from '../../core/design/ScreenHeader';
+import { WorkSteps } from '../../station/ui/WorkSteps';
+import { isStationDevice } from '../../app/station';
+
+export const MANUFACTURE_STEPS = [
+  { title: '만든 상품 찍기' },
+  { title: '만든 수량' },
+  { title: '등록' },
+];
 import { useScanner } from '../../core/hardware/scan/useScanner';
 import {
   WorkArea,
@@ -108,9 +116,13 @@ export function ManufactureSelectScreen() {
           </div>
         ) : (
           <>
-            <p className="text-sm text-[#52525b]">
-              만든 상품의 바코드를 스캔하세요.
-            </p>
+            <WorkSteps
+              label="제조 완료 단계"
+              compact={!isStationDevice()}
+              steps={MANUFACTURE_STEPS}
+              current={0}
+              instruction="만든 상품의 바코드를 찍으세요"
+            />
 
             {scanNotice && (
               <p role="status" className="text-sm text-[#9a681c]">
