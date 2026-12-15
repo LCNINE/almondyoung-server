@@ -509,8 +509,14 @@ describe('QuickInboundScreen', () => {
     const cart = await screen.findByRole('complementary', {
       name: '담은 상품',
     });
-    const rows = within(cart).getAllByRole('listitem');
-    await waitFor(() => expect(rows[0]).toHaveTextContent('방금 찍음 +1'));
+    await waitFor(() =>
+      expect(within(cart).getAllByRole('listitem')).toHaveLength(2)
+    );
+    await waitFor(() =>
+      expect(within(cart).getAllByRole('listitem')[0]).toHaveTextContent(
+        '방금 찍음 +1'
+      )
+    );
     expect(within(cart).getAllByText(/방금 찍음/)).toHaveLength(1);
     await waitFor(() =>
       expect(screen.getByRole('button', { name: '2개 입고하기' })).toBeEnabled()
