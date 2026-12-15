@@ -34,9 +34,42 @@ const SHELVES = {
   ],
 };
 
-function setup(shelves: () => unknown = () => SHELVES) {
+const DESTINATIONS = {
+  total: 3,
+  items: [
+    {
+      id: 'l-1',
+      code: 'A-01',
+      displayName: 'A-01',
+      isActive: true,
+      isSystem: false,
+    },
+    {
+      id: 'l-3',
+      code: 'B-01',
+      displayName: 'B-01',
+      isActive: true,
+      isSystem: false,
+    },
+    {
+      id: 'l-4',
+      code: 'B-02',
+      displayName: 'B-02',
+      isActive: true,
+      isSystem: false,
+    },
+  ],
+};
+
+type Call = { path: string; method?: string; body?: unknown };
+
+function setup(shelves: () => unknown = () => SHELVES, calls: Call[] = []) {
   const client: ApiClient = {
-    request: (async (o: { path: string }) => {
+    request: (async (o: Call) => {
+      calls.push(o);
+      if (o.path === '/movement/move') return {};
+      if (o.path === '/locations/warehouses/w-1?limit=100&isActive=true')
+        return DESTINATIONS;
       if (o.path === '/inventory/stocks/shelves?warehouseId=w-1')
         return shelves();
       if (o.path === '/inventory/stocks/location/l-1')
@@ -160,4 +193,58 @@ it('선반 목록을 못 불러오면 숫자를 단정하지 않고 다시 확�
     await screen.findByText(/선반 목록을 불러오지 못했어요/)
   ).toBeInTheDocument();
   expect(screen.getByLabelText('전체 선반')).toHaveTextContent('-');
+});
+
+it('선반 상세에서 상품을 받을 선반으로 옮긴다', async () => {
+  const calls: Call[] = [];
+  setup(undefined, calls);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'A-01 열기' }));
+  const shelf = screen.getByRole('region', { name: 'A-01 선반' });
+  await user.click(
+    await within(shelf).findByRole('button', { name: '젤 패드 재고 이동' })
+  );
+
+  const panel = screen.getByRole('region', { name: '젤 패드 옮기기' });
+  expect(
+    within(panel).getByRole('button', { name: '받을 선반을 고르세요' })
+  ).toBeDisabled();
+  expect(
+    within(panel).queryByRole('button', { name: 'A-01 고르기' })
+  ).not.toBeInTheDocument();
+  await user.click(within(panel).getByRole('button', { name: '수량 늘리기' }));
+  await user.click(
+    await within(panel).findByRole('button', { name: 'B-01 고르기' })
+  );
+  await user.click(
+    within(panel).getByRole('button', { name: 'B-01 로 2개 옮기기' })
+  );
+
+  await screen.findByText('젤 패드 2개를 B-01 로 옮겼어요');
+  const move = calls.find((c) => c.path === '/movement/move');
+  expect(move?.body).toMatchObject({
+    warehouseId: 'w-1',
+    lines: [
+      {
+        skuId: 's-1',
+        fromLocationId: 'l-1',
+        toLocationId: 'l-3',
+        quantity: 2,
+        memo: '재배치',
+      },
+    ],
+  });
+  expect(
+    screen.queryByRole('region', { name: '젤 패드 옮기기' })
+  ).not.toBeInTheDocument();
+});
+
+it('판매 불가 재고 줄에는 재고 이동 버튼이 없다', async () => {
+  setup();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'A-01 열기' }));
+  const shelf = screen.getByRole('region', { name: 'A-01 선반' });
+  expect(
+    await within(shelf).findAllByRole('button', { name: '젤 패드 재고 이동' })
+  ).toHaveLength(1);
 });
