@@ -387,7 +387,9 @@ function MovePanel({
   const [term, setTerm] = useState('');
   const [dest, setDestValue] = useState<LocationItem | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [checked, setChecked] = useState<string | null>(null);
+  const [checked, setChecked] = useState<{ code: string; at: number } | null>(
+    null
+  );
   const [destNotice, setDestNotice] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
     crypto.randomUUID()
@@ -431,14 +433,14 @@ function MovePanel({
 
   useScanner((e) => {
     changeTerm(e.code);
-    setChecked(e.code.trim());
+    setChecked({ code: e.code.trim(), at: Date.now() });
   });
   useEffect(() => {
     const code = term.trim();
     if (!code) return;
 
     if (code === shelf.locationCode) {
-      if (checked === code)
+      if (checked?.code === code)
         setDestNotice('출발 위치와 다른 로케이션을 선택하세요.');
 
       return;
@@ -451,9 +453,21 @@ function MovePanel({
       return;
     }
 
-    if (checked === code && !search.isFetching && !search.isPlaceholderData)
+    if (
+      checked?.code === code &&
+      search.isSuccess &&
+      !search.isFetching &&
+      !search.isPlaceholderData
+    )
       setDestNotice('등록된 도착 로케이션을 선택하세요.');
-  }, [term, checked, search.data, search.isFetching, search.isPlaceholderData]);
+  }, [
+    term,
+    checked,
+    search.data,
+    search.isSuccess,
+    search.isFetching,
+    search.isPlaceholderData,
+  ]);
 
   async function submit() {
     if (!dest || !runtime || move.isPending || blocked) return;
@@ -528,7 +542,8 @@ function MovePanel({
           value={term}
           onChange={(e) => changeTerm(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') setChecked(term.trim());
+            if (e.key === 'Enter')
+              setChecked({ code: term.trim(), at: Date.now() });
           }}
           className="mt-2 h-10 w-full rounded-lg border border-[#e4e4e7] px-3 text-sm"
         />
