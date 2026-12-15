@@ -107,6 +107,15 @@ function ShellFrame() {
     useCallback(
       (code: string) => {
         const command = parseCommand(code);
+        if (panel !== null) {
+          setPanel(null);
+
+          if (command.kind === 'key' && command.key === 'Escape') {
+            signal('command');
+            return;
+          }
+        }
+
         if (command.kind === 'key') {
           // 키 명령은 그 키를 누른 것과 같다 — 열린 확인창 뒤의 화면 액션은 돌리지 않는다
           if (modalOpen()) {
@@ -130,7 +139,7 @@ function ShellFrame() {
         // 모르는 명령·지금 꺼진 명령(스펙 §5.3)
         signal('error');
       },
-      [registry, signal]
+      [registry, signal, panel]
     )
   );
 

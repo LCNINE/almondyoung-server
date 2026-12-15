@@ -33,10 +33,10 @@ export function useWorkCounts(warehouseId: string | null): WorkCounts {
     queries: batches.map((batch) => ({
       queryKey: ['batch-work-items', batch.id],
       refetchInterval: (query: { state: { data?: BatchWorkItem[] } }) =>
-        query.state.data &&
+        Array.isArray(query.state.data) &&
         batchRowOf(batch.id, query.state.data).status === '출고 완료'
           ? false
-          : 10_000,
+          : 30_000,
       queryFn: () => fetchBatchWorkItems(api, batch.id),
     })),
   });

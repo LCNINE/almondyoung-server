@@ -211,6 +211,53 @@ describe('StationShell', () => {
     expect(escRun).toHaveBeenCalledTimes(1);
   });
 
+  it('창이 열린 채 Esc 명령 바코드를 찍으면 창만 닫고 화면의 Esc 동작은 돌지 않는다', async () => {
+    renderShell();
+    fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
+    await screen.findByRole('dialog', { name: '더 보기' });
+    scan('%90%00');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '더 보기' })).toBeNull()
+    );
+    expect(escRun).not.toHaveBeenCalled();
+  });
+
+  it('창이 열린 채 다른 명령 바코드를 찍으면 창을 닫고 명령은 돈다', async () => {
+    renderShell();
+    fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
+    await screen.findByRole('dialog', { name: '더 보기' });
+    scan('%90%07');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '더 보기' })).toBeNull()
+    );
+    expect(qtyRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('오늘 배치의 상자 목록 응답이 배열이 아니어도 셸은 그대로 그린다', async () => {
+    renderShell('/outbound', {
+      request: async <T,>(opts: { path: string }) =>
+        (opts.path.includes('/work-items')
+          ? {}
+          : opts.path.startsWith('/outbound-batches')
+            ? [
+                {
+                  id: 'b-1',
+                  batchNumber: 'B-1',
+                  status: 'created',
+                  createdAt: new Date().toISOString(),
+                },
+              ]
+            : []) as T,
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(
+      screen.getByRole('navigation', { name: '작업' })
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '출고' })).toBeInTheDocument();
+  });
+
   it('창이 길어지면 화면 안에서 스크롤한다', async () => {
     renderShell();
     fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
