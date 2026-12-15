@@ -515,3 +515,31 @@ it.each([
     ).toBeInTheDocument();
   }
 );
+it('입고 종류 알약을 누르면 그 종류만 다시 불러오고 첫 페이지로 간다', async () => {
+  const paths: string[] = [];
+  await mount((async (opts: Call) => {
+    paths.push(opts.path);
+    return {
+      items: [receipt('d', 'direct')],
+      total: 1,
+      serverTime: new Date().toISOString(),
+    };
+  }) as ApiClient['request']);
+  await screen.findByText('직접상품');
+  expect(screen.getByRole('button', { name: '전체' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+
+  await userEvent.click(screen.getByRole('button', { name: '간편 입고' }));
+
+  await waitFor(() =>
+    expect(
+      paths.some((p) => p.includes('method=simple') && p.includes('offset=0'))
+    ).toBe(true)
+  );
+  expect(screen.getByRole('button', { name: '간편 입고' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+});
