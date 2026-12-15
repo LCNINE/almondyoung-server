@@ -387,6 +387,8 @@ function MovePanel({
   const [term, setTerm] = useState('');
   const [dest, setDestValue] = useState<LocationItem | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [checked, setChecked] = useState<string | null>(null);
+  const [destNotice, setDestNotice] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
     crypto.randomUUID()
   );
@@ -401,6 +403,8 @@ function MovePanel({
     setQtyValue(next);
   };
   const setDest = (next: LocationItem) => {
+    setChecked(null);
+    setDestNotice(null);
     if (next.id === dest?.id) return;
     changeIntent();
     setDestValue(next);
@@ -419,15 +423,37 @@ function MovePanel({
     .slice(0, 8);
   const shelfName = shelf.locationName || shelf.locationCode;
 
-  useScanner((e) => setTerm(e.code));
+  const changeTerm = (next: string) => {
+    setTerm(next);
+    setChecked(null);
+    setDestNotice(null);
+  };
+
+  useScanner((e) => {
+    changeTerm(e.code);
+    setChecked(e.code.trim());
+  });
   useEffect(() => {
-    const code = term.trim().toLowerCase();
+    const code = term.trim();
     if (!code) return;
-    const hit = (search.data?.items ?? []).find(
-      (l) => l.id !== shelf.locationId && l.code.toLowerCase() === code
-    );
-    if (hit) setDest(hit);
-  }, [term, search.data]);
+
+    if (code === shelf.locationCode) {
+      if (checked === code)
+        setDestNotice('출발 위치와 다른 로케이션을 선택하세요.');
+
+      return;
+    }
+
+    const hit = (search.data?.items ?? []).find((l) => l.code === code);
+    if (hit) {
+      setDest(hit);
+
+      return;
+    }
+
+    if (checked === code && !search.isFetching && !search.isPlaceholderData)
+      setDestNotice('등록된 도착 로케이션을 선택하세요.');
+  }, [term, checked, search.data, search.isFetching, search.isPlaceholderData]);
 
   async function submit() {
     if (!dest || !runtime || move.isPending || blocked) return;
@@ -500,7 +526,10 @@ function MovePanel({
           aria-label="받을 선반 검색"
           placeholder="선반 바코드를 찍거나 검색하세요"
           value={term}
-          onChange={(e) => setTerm(e.target.value)}
+          onChange={(e) => changeTerm(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') setChecked(term.trim());
+          }}
           className="mt-2 h-10 w-full rounded-lg border border-[#e4e4e7] px-3 text-sm"
         />
         {search.isError ? (
@@ -528,6 +557,11 @@ function MovePanel({
         </div>
       </div>
 
+      {destNotice ? (
+        <p role="alert" className="mt-3 text-sm text-[#dc2626]">
+          {destNotice}
+        </p>
+      ) : null}
       {error ? (
         <p role="alert" className="mt-3 text-sm text-[#dc2626]">
           {error}

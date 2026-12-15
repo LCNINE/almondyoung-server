@@ -83,8 +83,7 @@ function setup(
     request: (async (o: Call) => {
       calls.push(o);
       if (o.path === '/movement/move') return opts.move ? opts.move(o) : {};
-      if (o.path === '/locations/warehouses/w-1?limit=100&isActive=true')
-        return DESTINATIONS;
+      if (o.path.startsWith('/locations/warehouses/w-1?')) return DESTINATIONS;
       if (o.path === '/inventory/stocks/shelves?warehouseId=w-1')
         return shelves();
       if (o.path === '/inventory/stocks/location/l-1')
@@ -250,6 +249,47 @@ it('남은 이동 작업을 확인하는 동안에는 선반 상세에서 옮길
     within(panel).getByText('남은 이동 작업을 먼저 확인하세요')
   ).toBeInTheDocument();
   expect(calls.some((c) => c.path === '/movement/move')).toBe(false);
+});
+
+async function openMove() {
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'A-01 열기' }));
+  const shelf = screen.getByRole('region', { name: 'A-01 선반' });
+  await user.click(
+    await within(shelf).findByRole('button', { name: '젤 패드 재고 이동' })
+  );
+
+  return {
+    user,
+    panel: screen.getByRole('region', { name: '젤 패드 옮기기' }),
+  };
+}
+
+it('출발 선반을 찍으면 다른 선반을 고르라고 안내한다', async () => {
+  setup();
+  const { user, panel } = await openMove();
+  await user.type(
+    within(panel).getByLabelText('받을 선반 검색'),
+    'A-01{Enter}'
+  );
+  expect(await within(panel).findByRole('alert')).toHaveTextContent(
+    '출발 위치와 다른 로케이션을 선택하세요.'
+  );
+});
+
+it('없는 선반 코드를 찍으면 등록된 선반을 고르라고 안내하고 고르면 지운다', async () => {
+  setup();
+  const { user, panel } = await openMove();
+  const input = within(panel).getByLabelText('받을 선반 검색');
+  await user.type(input, 'b-01{Enter}');
+  expect(await within(panel).findByRole('alert')).toHaveTextContent(
+    '등록된 도착 로케이션을 선택하세요.'
+  );
+  await user.clear(input);
+  await user.click(
+    await within(panel).findByRole('button', { name: 'B-01 고르기' })
+  );
+  expect(within(panel).queryByRole('alert')).not.toBeInTheDocument();
 });
 
 it('선반 상세에서 상품을 받을 선반으로 옮긴다', async () => {
