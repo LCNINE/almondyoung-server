@@ -96,7 +96,8 @@ export class CsIntakesManager {
     const row = existing ?? (await tx.select().from(csCases).where(eq(csCases.id, dto.intakeId)).limit(1))[0];
     if (!row) throw new Error('CS intake disappeared after ID conflict');
     if (row.createdBy !== actorId) this.conflict('CS_INTAKE_ACTOR_MISMATCH');
-    if (row.metadata?.intakeKind !== 'order_cs' || !this.sameBody(row, dto)) {
+    const metadata = this.intakeMetadata(row);
+    if (!metadata || metadata.intakeKind !== 'order_cs' || !this.sameBody(row, dto, metadata.initialStatus)) {
       this.conflict('CS_INTAKE_BODY_MISMATCH');
     }
 
@@ -118,11 +119,25 @@ export class CsIntakesManager {
     return { intakeId: dto.intakeId, caseId: dto.intakeId, linkId: link.id, result: 'already_saved' as const };
   }
 
-  private sameBody(row: CsCase, dto: CreateCsIntakeDto): boolean {
+  private intakeMetadata(row: CsCase): { intakeKind: unknown; initialStatus: unknown } | null {
+    const metadata: unknown = row.metadata;
+    if (
+      typeof metadata !== 'object' ||
+      metadata === null ||
+      !('intakeKind' in metadata) ||
+      !('initialStatus' in metadata)
+    ) {
+      return null;
+    }
+
+    return { intakeKind: metadata.intakeKind, initialStatus: metadata.initialStatus };
+  }
+
+  private sameBody(row: CsCase, dto: CreateCsIntakeDto, initialStatus: unknown): boolean {
     // If case editing later changes these creation fields, preserve the original intake body separately.
     return (
       row.subject === dto.subject.trim() &&
-      row.metadata?.initialStatus === dto.initialStatus &&
+      initialStatus === dto.initialStatus &&
       row.description === (dto.description ?? null) &&
       row.priority === (dto.priority ?? 'normal') &&
       row.sourceChannel === (dto.sourceChannel ?? 'manual') &&

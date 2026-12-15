@@ -176,8 +176,8 @@ describeIfDb('주문 CS 접수 원자 저장', () => {
     const [auditRow] = await db.select().from(wmsTables.auditLogs).where(eq(wmsTables.auditLogs.userId, actorId));
     expect(row.status).toBe('closed');
     expect(row.closedAt).toBeInstanceOf(Date);
-    expect(row.metadata.initialStatus).toBe('closed');
-    expect(auditRow.metadata?.initialStatus).toBe('closed');
+    expect(row.metadata).toMatchObject({ initialStatus: 'closed' });
+    expect(auditRow.metadata).toMatchObject({ initialStatus: 'closed' });
   });
 
   it('replays the original open intake after a normal status change', async () => {
