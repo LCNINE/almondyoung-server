@@ -1129,3 +1129,15 @@ it('재고 조정 화면에는 제조 단계 머리와 빠른 더하기가 없�
   ).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '+10' })).not.toBeInTheDocument();
 });
+
+it('제조 등록을 확인하는 동안에는 빠른 더하기를 누를 수 없다', async () => {
+  renderScreen(makeClient([]), 'l-1', 'manufacture');
+  await userEvent.click(await screen.findByRole('button', { name: '+10' }));
+  await userEvent.click(
+    screen.getByRole('button', { name: '제조 완료 10개 등록' })
+  );
+  await screen.findByRole('dialog');
+  expect(
+    screen.getByRole('button', { name: '+50', hidden: true })
+  ).toBeDisabled();
+});
