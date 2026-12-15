@@ -199,9 +199,7 @@ export class CsCasesService {
         }
       }
 
-      const csCase = csOrderPair
-        ? (await trx.select().from(csCases).where(eq(csCases.id, id)).limit(1).for('share'))[0]
-        : await this.loadCaseOrThrow(id, trx);
+      const [csCase] = await trx.select().from(csCases).where(eq(csCases.id, id)).limit(1).for('update');
       if (!csCase) throw new NotFoundError(`CS Case ${id} not found`);
       if (!dto.target) {
         throw new BadRequestError('Business link target is required');
@@ -244,6 +242,31 @@ export class CsCasesService {
 
       await this.assertSalesOrderReferenceExists(source, trx);
       await this.assertSalesOrderReferenceExists(target, trx);
+
+      const possibleLinks = await trx
+        .select()
+        .from(wmsTables.businessLinks)
+        .where(
+          or(
+            and(eq(wmsTables.businessLinks.sourceType, CS_CASE_REF_TYPE), eq(wmsTables.businessLinks.sourceId, id)),
+            and(eq(wmsTables.businessLinks.targetType, CS_CASE_REF_TYPE), eq(wmsTables.businessLinks.targetId, id)),
+          ),
+        );
+      const samePair = possibleLinks.find(
+        (link) =>
+          link.sourceType === source.type &&
+          link.sourceId === source.id &&
+          link.sourceExternalRef === source.externalRef &&
+          link.targetType === target.type &&
+          link.targetId === target.id &&
+          link.targetExternalRef === target.externalRef,
+      );
+      if (samePair) {
+        if (samePair.relationName !== dto.relationName) {
+          throw new ConflictError('같은 업무 연결에 다른 관계가 이미 저장되어 있습니다.');
+        }
+        return this.toBusinessTimelineItem(id, samePair);
+      }
 
       const values: BusinessLinkInsert = {
         sourceType: source.type,

@@ -61,6 +61,30 @@ describeIfDb('일반 CS 주문 연결의 검사·삽입 경쟁 (격리 PostgreSQ
     await client.end();
   });
 
+  it('returns one existing link for two concurrent calls on the same pair', async () => {
+    const dto = { target: { type: 'sales_order', id: orderId }, relationName: 'opened_for_sales_order' };
+    const results = await Promise.all([
+      service.createBusinessLink(caseId, dto, undefined, actorId),
+      service.createBusinessLink(caseId, dto, undefined, actorId),
+    ]);
+    const links = await db.select().from(wmsTables.businessLinks).where(eq(wmsTables.businessLinks.sourceId, caseId));
+
+    expect(results[0].id).toBe(results[1].id);
+    expect(links).toHaveLength(1);
+  });
+
+  it('rejects a different relation for the same pair without inserting another link', async () => {
+    const target = { type: 'sales_order', id: orderId };
+    await service.createBusinessLink(caseId, { target, relationName: 'opened_for_sales_order' }, undefined, actorId);
+
+    await expect(
+      service.createBusinessLink(caseId, { target, relationName: 'other_relation' }, undefined, actorId),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(
+      await db.select().from(wmsTables.businessLinks).where(eq(wmsTables.businessLinks.sourceId, caseId)),
+    ).toHaveLength(1);
+  });
+
   it.each(['order_customer', 'case_creator'] as const)(
     'does not insert a link when %s changes before the locked read',
     async (changed) => {
