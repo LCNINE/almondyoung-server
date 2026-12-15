@@ -191,14 +191,19 @@ describe('MovementScreen', () => {
     await screen.findByRole('heading', { name: '옮길 상품을 고르세요' });
     expect(
       within(steps).getByRole('listitem', { current: 'step' })
-    ).toHaveAccessibleName(/상품과 수량/);
+    ).toHaveAccessibleName(/옮길 상품/);
 
     await userEvent.click(
       await screen.findByRole('button', { name: '코튼셔츠 이동' })
     );
     expect(
       within(steps).getByRole('listitem', { current: 'step' })
-    ).toHaveAccessibleName(/받을 선반/);
+    ).toHaveAccessibleName(/수량과 받을 선반/);
+    expect(
+      screen.getByRole('heading', {
+        name: '수량을 맞추고 옮겨 놓은 선반의 바코드를 찍으세요',
+      })
+    ).toBeInTheDocument();
   });
 
   it('출발지를 고르면 ON_HAND 품목만 보여준다(불량품 제외)', async () => {
