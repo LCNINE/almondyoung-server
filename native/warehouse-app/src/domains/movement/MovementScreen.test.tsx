@@ -191,14 +191,19 @@ describe('MovementScreen', () => {
     await screen.findByRole('heading', { name: '옮길 상품을 고르세요' });
     expect(
       within(steps).getByRole('listitem', { current: 'step' })
-    ).toHaveAccessibleName(/상품과 수량/);
+    ).toHaveAccessibleName(/옮길 상품/);
 
     await userEvent.click(
       await screen.findByRole('button', { name: '코튼셔츠 이동' })
     );
     expect(
       within(steps).getByRole('listitem', { current: 'step' })
-    ).toHaveAccessibleName(/받을 선반/);
+    ).toHaveAccessibleName(/수량과 받을 선반/);
+    expect(
+      screen.getByRole('heading', {
+        name: '수량을 맞추고 옮겨 놓은 선반의 바코드를 찍으세요',
+      })
+    ).toBeInTheDocument();
   });
 
   it('출발지를 고르면 ON_HAND 품목만 보여준다(불량품 제외)', async () => {
@@ -837,6 +842,42 @@ describe('MovementScreen A 작업대', () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText('도착 로케이션')).toBeInTheDocument();
     expect(submitButton()).toBeDisabled();
+  });
+
+  it('검색 결과가 잘려 정확히 맞는 코드를 못 받았으면 없는 로케이션이라고 하지 않는다', async () => {
+    const base = listingClient([]);
+    const client: ApiClient = {
+      request: async (request) => {
+        if (request.path.includes('search=C-01'))
+          return {
+            items: [
+              {
+                id: 'l-x',
+                code: 'C-01-00',
+                displayName: 'C-01-00',
+                isActive: true,
+                isSystem: false,
+              },
+            ],
+            total: 25,
+          } as never;
+
+        return base.request(request);
+      },
+    };
+    renderScreen(client);
+    await pickSource();
+    await userEvent.click(
+      await screen.findByRole('button', { name: '코튼셔츠 이동' })
+    );
+    const input = screen.getByLabelText('도착 로케이션');
+    await userEvent.type(input, 'C-01');
+    await screen.findByText('C-01-00');
+    await userEvent.type(input, '{Enter}');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(
+      screen.queryByText('등록된 도착 로케이션을 선택하세요.')
+    ).not.toBeInTheDocument();
   });
 
   it('성공한 이동을 방금 이동한 내역에 출발 → 도착과 수량으로 쌓는다', async () => {

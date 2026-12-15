@@ -256,6 +256,19 @@ describe('SessionCountScreen', () => {
     ).toHaveLength(2);
   });
 
+  it('세션을 못 불러오면 선반을 찍으라는 안내를 보이지 않는다', async () => {
+    mountScreen((async () => {
+      throw new Error('boom');
+    }) as ApiClient['request']);
+    await screen.findByRole('alert');
+    expect(
+      screen.queryByRole('list', { name: '실사 단계' })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('세기 시작할 선반 바코드를 찍으세요')
+    ).not.toBeInTheDocument();
+  });
+
   it('로케이션 스캔이 그 위치의 라인을 띄운다', async () => {
     const calls: Call[] = [];
     renderScreen(calls);

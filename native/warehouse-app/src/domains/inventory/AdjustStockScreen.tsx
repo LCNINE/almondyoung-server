@@ -380,7 +380,7 @@ function AdjustStockScreenContent({
               <Button
                 key={step}
                 type="button"
-                disabled={confirming || adjust.isPending}
+                disabled={confirming || adjust.isPending || permissionDenied}
                 className="flex-1"
                 onClick={() => {
                   setCount((prev) => prev + step);

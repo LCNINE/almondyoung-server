@@ -9,6 +9,7 @@ import {
   renderStation,
   stationPrefs,
 } from '../outbound/__fixtures__/renderStation';
+import { useScanBus } from '../../core/hardware/scan/ScanProvider';
 import { AreaContext } from '../../core/operations/workArea';
 import { LocationsScreen } from './LocationsScreen';
 
@@ -77,14 +78,19 @@ function setup(
     move?: (o: Call) => unknown;
     capabilities?: () => Promise<{ inboundWorkflowConsistency: boolean }>;
     restoring?: boolean;
+    searchFails?: boolean;
+    truncated?: boolean;
   } = {}
 ) {
   const client: ApiClient = {
     request: (async (o: Call) => {
       calls.push(o);
       if (o.path === '/movement/move') return opts.move ? opts.move(o) : {};
-      if (o.path === '/locations/warehouses/w-1?limit=100&isActive=true')
-        return DESTINATIONS;
+      if (opts.truncated && o.path.includes('search='))
+        return { total: 25, items: DESTINATIONS.items.slice(0, 1) };
+      if (opts.searchFails && o.path.includes('search='))
+        throw new Error('search down');
+      if (o.path.startsWith('/locations/warehouses/w-1?')) return DESTINATIONS;
       if (o.path === '/inventory/stocks/shelves?warehouseId=w-1')
         return shelves();
       if (o.path === '/inventory/stocks/location/l-1')
@@ -152,6 +158,20 @@ function setup(
     ...(opts.capabilities ? { getCapabilities: opts.capabilities } : {}),
   } as unknown as WorkRuntime;
 
+  const Scan = () => {
+    const bus = useScanBus();
+
+    return (
+      <button
+        type="button"
+        onClick={() =>
+          bus.emit({ code: 'A-01', source: 'hid', at: Date.now() })
+        }
+      >
+        스캔:A-01
+      </button>
+    );
+  };
   const Screen = opts.restoring
     ? () => (
         <AreaContext.Provider
@@ -166,7 +186,12 @@ function setup(
           <LocationsScreen />
         </AreaContext.Provider>
       )
-    : () => <LocationsScreen />;
+    : () => (
+        <>
+          <Scan />
+          <LocationsScreen />
+        </>
+      );
 
   return renderStation(Screen, {
     runtime,
@@ -250,6 +275,98 @@ it('남은 이동 작업을 확인하는 동안에는 선반 상세에서 옮길
     within(panel).getByText('남은 이동 작업을 먼저 확인하세요')
   ).toBeInTheDocument();
   expect(calls.some((c) => c.path === '/movement/move')).toBe(false);
+});
+
+async function openMove() {
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'A-01 열기' }));
+  const shelf = screen.getByRole('region', { name: 'A-01 선반' });
+  await user.click(
+    await within(shelf).findByRole('button', { name: '젤 패드 재고 이동' })
+  );
+
+  return {
+    user,
+    panel: screen.getByRole('region', { name: '젤 패드 옮기기' }),
+  };
+}
+
+it('출발 선반을 찍으면 다른 선반을 고르라고 안내한다', async () => {
+  setup();
+  const { user, panel } = await openMove();
+  await user.type(
+    within(panel).getByLabelText('받을 선반 검색'),
+    'A-01{Enter}'
+  );
+  expect(await within(panel).findByRole('alert')).toHaveTextContent(
+    '출발 위치와 다른 로케이션을 선택하세요.'
+  );
+});
+
+it('없는 선반 코드를 찍으면 등록된 선반을 고르라고 안내하고 고르면 지운다', async () => {
+  setup();
+  const { user, panel } = await openMove();
+  const input = within(panel).getByLabelText('받을 선반 검색');
+  await user.type(input, 'b-01{Enter}');
+  expect(await within(panel).findByRole('alert')).toHaveTextContent(
+    '등록된 도착 로케이션을 선택하세요.'
+  );
+  await user.clear(input);
+  await user.click(
+    await within(panel).findByRole('button', { name: 'B-01 고르기' })
+  );
+  expect(within(panel).queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('같은 잘못된 코드를 다시 찍어도 안내가 다시 뜬다', async () => {
+  setup();
+  const { user, panel } = await openMove();
+  await user.click(screen.getByRole('button', { name: '스캔:A-01' }));
+  await within(panel).findByRole('alert');
+  await user.click(screen.getByRole('button', { name: '스캔:A-01' }));
+  expect(await within(panel).findByRole('alert')).toHaveTextContent(
+    '출발 위치와 다른 로케이션을 선택하세요.'
+  );
+});
+
+it('선반 검색이 실패하면 없는 선반이라고 안내하지 않는다', async () => {
+  setup(undefined, [], { searchFails: true });
+  const { user, panel } = await openMove();
+  await user.type(
+    within(panel).getByLabelText('받을 선반 검색'),
+    'B-01{Enter}'
+  );
+  await within(panel).findByText(/선반 목록을 불러오지 못했어요/);
+  expect(
+    within(panel).queryByText('등록된 도착 로케이션을 선택하세요.')
+  ).not.toBeInTheDocument();
+});
+
+it('고른 선반이 있어도 잘못된 코드를 찍으면 고른 선반을 비운다', async () => {
+  setup();
+  const { user, panel } = await openMove();
+  await user.click(
+    await within(panel).findByRole('button', { name: 'B-01 고르기' })
+  );
+  await user.type(
+    within(panel).getByLabelText('받을 선반 검색'),
+    'Z-99{Enter}'
+  );
+  await within(panel).findByRole('alert');
+  expect(
+    within(panel).getByRole('button', { name: '받을 선반을 고르세요' })
+  ).toBeDisabled();
+});
+
+it('검색 결과가 잘려 맞는 선반을 못 받았으면 없는 선반이라고 하지 않는다', async () => {
+  setup(undefined, [], { truncated: true });
+  const { user, panel } = await openMove();
+  await user.type(
+    within(panel).getByLabelText('받을 선반 검색'),
+    'Z-99{Enter}'
+  );
+  await new Promise((r) => setTimeout(r, 50));
+  expect(within(panel).queryByRole('alert')).not.toBeInTheDocument();
 });
 
 it('선반 상세에서 상품을 받을 선반으로 옮긴다', async () => {

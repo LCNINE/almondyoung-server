@@ -262,26 +262,28 @@ function SessionCountScreenContent({ sessionId }: { sessionId: string }) {
           ) : null
         }
       />
-      <WorkSteps
-        label="실사 단계"
-        compact={!station}
-        steps={[
-          { title: '선반 찍기', value: place?.locationCode },
-          { title: '상품 세기' },
-          { title: '차이 확인' },
-        ]}
-        current={place ? 1 : 0}
-        instruction={
-          place
-            ? `${place.locationCode} 선반의 상품을 하나씩 찍으세요`
-            : '세기 시작할 선반 바코드를 찍으세요'
-        }
-        hint={
-          place
-            ? '찍을 때마다 1개씩 세요. 많으면 수량을 직접 입력해도 돼요'
-            : undefined
-        }
-      />
+      {detail.data ? (
+        <WorkSteps
+          label="실사 단계"
+          compact={!station}
+          steps={[
+            { title: '선반 찍기', value: place?.locationCode },
+            { title: '상품 세기' },
+            { title: '차이 확인' },
+          ]}
+          current={place ? 1 : 0}
+          instruction={
+            place
+              ? `${place.locationCode} 선반의 상품을 하나씩 찍으세요`
+              : '세기 시작할 선반 바코드를 찍으세요'
+          }
+          hint={
+            place
+              ? '찍을 때마다 1개씩 세요. 많으면 수량을 직접 입력해도 돼요'
+              : undefined
+          }
+        />
+      ) : null}
       {detail.isError && (
         <p role="alert">{errorMessage(detail.error, 'stocktaking')}</p>
       )}

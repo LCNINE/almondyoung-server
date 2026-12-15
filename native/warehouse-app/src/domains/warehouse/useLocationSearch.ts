@@ -12,6 +12,10 @@ const EMPTY_LOCATION_SEARCH_RESULT: LocationSearchResult = {
   total: 0,
 };
 
+export function hasAllMatches(result: LocationSearchResult | undefined) {
+  return !!result && result.total <= result.items.length;
+}
+
 export type LocationSearchPurpose =
   'lookup' | 'movement-source' | 'movement-destination' | 'putaway-destination';
 

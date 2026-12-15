@@ -69,6 +69,7 @@ const RACK_CELLS = {
 };
 let rackTotal = 3;
 let rackGate: Promise<void> | null = null;
+let rackList: unknown = null;
 const OK: LabelBatch = {
   format: 'zpl',
   data: '^XA^XZ',
@@ -93,7 +94,8 @@ function BusProbe() {
 function setup(batch: LabelBatch = OK, printImpl?: () => Promise<void>) {
   const labelCalls: unknown[] = [];
   const request = vi.fn(async (o: { path: string; body?: unknown }) => {
-    if (o.path.startsWith('/locations/warehouses/w-1/racks')) return RACKS;
+    if (o.path.startsWith('/locations/warehouses/w-1/racks'))
+      return rackList ?? RACKS;
     if (o.path.startsWith('/locations/warehouses/w-1?')) {
       if (o.path.includes('rackNumber=')) {
         rackQueryPaths.push(o.path);
@@ -295,6 +297,21 @@ describe('LocationLabelScreen', () => {
     await screen.findByText('라벨 4장을 프린터로 보냈어요');
     expect(labelCalls).toEqual([{ rackId: 'r-1' }]);
     expect(print).toHaveBeenCalledTimes(1);
+  });
+
+  it('랙이 없으면 랙 고르기 칸에 없다고 알리고 가운데는 랙을 고르라고만 한다', async () => {
+    rackList = [];
+    try {
+      setup();
+      const racks = await screen.findByRole('group', { name: '랙 고르기' });
+      expect(
+        await within(racks).findByText('등록된 랙이 없어요')
+      ).toBeInTheDocument();
+      expect(screen.getByText('랙을 고르세요')).toBeInTheDocument();
+      expect(screen.queryByText(/왼쪽에서/)).not.toBeInTheDocument();
+    } finally {
+      rackList = null;
+    }
   });
 
   it('랙 표시는 열-두 자리 번호다', async () => {

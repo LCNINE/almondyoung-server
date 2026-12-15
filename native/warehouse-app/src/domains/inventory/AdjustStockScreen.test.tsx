@@ -1141,3 +1141,19 @@ it('제조 등록을 확인하는 동안에는 빠른 더하기를 누를 수 �
     screen.getByRole('button', { name: '+50', hidden: true })
   ).toBeDisabled();
 });
+
+it('재고 조정 권한이 없으면 제조 빠른 더하기를 누를 수 없다', async () => {
+  const client = makeClient([]);
+  const baseRequest = client.request;
+  client.request = async <T,>(opts: Parameters<ApiClient['request']>[0]) => {
+    if (opts.path === '/inventory/work-context')
+      return { permissions: { stockAdjust: false } } as T;
+
+    return baseRequest<T>(opts);
+  };
+  renderScreen(client, 'l-1', 'manufacture');
+
+  await screen.findByText('재고 조정 권한이 없어요. 관리자에게 요청해 주세요.');
+  expect(screen.getByRole('button', { name: '+10' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '+50' })).toBeDisabled();
+});
