@@ -173,9 +173,7 @@ describe('뺄 상품(스펙 §6.2 withdrawing)', () => {
     scan('8801002');
     await waitFor(() => expect(server.scans).toHaveLength(1));
     await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: /상자 빼기/ })
-      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /상자 빼기/ })).toBeEnabled()
     );
     press('F11');
     press('F11');

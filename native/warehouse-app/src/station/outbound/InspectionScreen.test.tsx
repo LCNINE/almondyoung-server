@@ -36,20 +36,18 @@ const heading = (trackingNo: string) =>
 const RESTORING = '저장된 작업을 확인하고 있어요. 잠시만 기다려 주세요.';
 
 describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 마지막 스캔 = 출고(스펙 §6)', () => {
-  it('송장을 찍으면 상자가 열린다 — 송장번호·받는 분·택배사, 송장 순서 품목 표. 배송메모는 보이지 않는다', async () => {
+  it('송장을 찍으면 상자가 열린다 — 송장번호·받는 분·택배사, 송장 순서 품목 목록. 배송메모는 보이지 않는다', async () => {
     await setupInspection();
     await openBox('421033881907');
     expect(heading('4210-3388-1907')).toBeInTheDocument();
     expect(screen.getByText('김*영')).toBeInTheDocument();
     expect(screen.getByText('한진택배')).toBeInTheDocument();
     expect(screen.queryByText('문 앞에 놓아주세요')).toBeNull();
-    const rows = within(screen.getByRole('table'))
-      .getAllByRole('row')
-      .slice(1) as HTMLTableRowElement[];
-    expect(rows.map((r) => r.cells[0].textContent)).toEqual([
-      'A-03-2',
-      'B-11-1',
-    ]);
+    const rows = within(
+      screen.getByRole('list', { name: '이 상자에 담을 상품' })
+    ).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('A-03-2');
+    expect(rows[1]).toHaveTextContent('B-11-1');
     expect(progress()).toHaveTextContent('0 / 4');
   });
 
@@ -728,7 +726,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
       );
     });
 
-    it('연결 끊김 창이 떠 있는 동안 기능키 바를 눌러도 동작하지 않고, 뒤 화면은 inert 다', async () => {
+    it('연결 끊김 창이 떠 있는 동안 동작 버튼을 눌러도 동작하지 않고, 뒤 화면은 inert 다', async () => {
       const box: FakeBox = {
         ...BOX2,
         lines: [
@@ -748,16 +746,14 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
       scan('012345678905');
       await connectionDialog('서버 연결 끊김');
       disconnect(server, false);
-      const toolbar = screen.getByRole('toolbar', { name: '기능키' });
+      const reprint = screen.getByRole('button', { name: /송장 재출력/ });
       expect(
-        toolbar.closest('[inert]') ??
+        reprint.closest('[inert]') ??
           Array.from(document.body.children).find(
-            (child) => child.contains(toolbar) && (child as HTMLElement).inert
+            (child) => child.contains(reprint) && (child as HTMLElement).inert
           )
       ).toBeTruthy();
-      fireEvent.click(
-        within(toolbar).getByRole('button', { name: /송장 재출력/ })
-      );
+      fireEvent.click(reprint);
       await act(async () => {
         await sleep(30);
       });

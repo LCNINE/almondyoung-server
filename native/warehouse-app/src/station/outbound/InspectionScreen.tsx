@@ -836,6 +836,9 @@ function Inspection({
           shortPickRetries={shortPickRetries}
           onShortPicked={(box, result) => void onShortPicked(box, result)}
           onShortPickRefused={onShortPickRefused}
+          batchPlace={
+            counted && view.box.batchId === batchId ? counted : null
+          }
         />
       );
     case 'reprint':
