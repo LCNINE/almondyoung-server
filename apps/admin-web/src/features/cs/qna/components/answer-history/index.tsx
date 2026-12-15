@@ -50,10 +50,11 @@ function countChanges(lines: DiffLine[]) {
 export function AnswerHistory({ questionId }: { questionId: string }) {
   const { data: question } = useQuestion(questionId);
   const answer = question.answer;
-  const { data: revisions, isLoading, isError } = useAnswerRevisions(
-    questionId,
-    answer !== null
-  );
+  const {
+    data: revisions,
+    isLoading,
+    isError,
+  } = useAnswerRevisions(questionId, answer !== null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const { load } = useAnswerDraft();
 
@@ -95,15 +96,12 @@ export function AnswerHistory({ questionId }: { questionId: string }) {
         <p className="text-muted-foreground mt-2 text-sm">
           이력을 불러오지 못했어요
         </p>
-      ) : lastIndex === 0 ? (
-        <p className="text-muted-foreground mt-2 text-sm">
-          아직 수정한 적 없어요
-        </p>
       ) : (
         <>
           <p className="text-muted-foreground mt-1 mb-4 text-[13px]">
-            고객에게는 현재 답변만 보여요. 지난 답변을 누르면 앞 버전에서 바뀐
-            줄을 볼 수 있어요.
+            {lastIndex === 0
+              ? '아직 수정한 적 없어요'
+              : '고객에게는 현재 답변만 보여요. 지난 답변을 누르면 앞 버전에서 바뀐 줄을 볼 수 있어요.'}
           </p>
 
           <ol>
@@ -133,6 +131,8 @@ export function AnswerHistory({ questionId }: { questionId: string }) {
                     <button
                       type="button"
                       onClick={() => setSelectedKey(v.key)}
+                      aria-pressed={isSelected}
+                      aria-controls="answer-version-detail"
                       className={cn(
                         'w-full rounded-lg border px-3 py-2 text-left',
                         isSelected && 'border-primary bg-primary/5'
@@ -174,39 +174,41 @@ export function AnswerHistory({ questionId }: { questionId: string }) {
             })}
           </ol>
 
-          <div className="mt-1 border-t pt-4">
-            <p className="text-sm font-bold">
-              {title(selectedIndex)}
-              {previous && ` · ${title(selectedIndex - 1)}과 비교`}
-            </p>
-            <div className="mt-2.5 rounded-lg border py-2 text-[13px] leading-relaxed">
-              {selectedLines.map((line, i) => (
-                <div
-                  key={i}
-                  className={cn(
-                    'px-3 whitespace-pre-wrap',
-                    LINE_STYLE[line.kind]
-                  )}
-                >
-                  <span className="text-muted-foreground inline-block w-4">
-                    {LINE_MARK[line.kind]}
-                  </span>
-                  {line.text || ' '}
-                </div>
-              ))}
+          {lastIndex > 0 && (
+            <div id="answer-version-detail" className="mt-1 border-t pt-4">
+              <p className="text-sm font-bold">
+                {title(selectedIndex)}
+                {previous && ` · ${title(selectedIndex - 1)}과 비교`}
+              </p>
+              <div className="mt-2.5 rounded-lg border py-2 text-[13px] leading-relaxed">
+                {selectedLines.map((line, i) => (
+                  <div
+                    key={i}
+                    className={cn(
+                      'px-3 whitespace-pre-wrap',
+                      LINE_STYLE[line.kind]
+                    )}
+                  >
+                    <span className="text-muted-foreground inline-block w-4">
+                      {LINE_MARK[line.kind]}
+                    </span>
+                    {line.text || ' '}
+                  </div>
+                ))}
+              </div>
+              {selectedIndex !== lastIndex && (
+                <Can run={useUpdateAnswer}>
+                  <Button
+                    variant="outline"
+                    className="mt-2.5 w-full"
+                    onClick={() => load(selected.content)}
+                  >
+                    이 버전을 답변 칸에 불러오기
+                  </Button>
+                </Can>
+              )}
             </div>
-            {selectedIndex !== lastIndex && (
-              <Can run={useUpdateAnswer}>
-                <Button
-                  variant="outline"
-                  className="mt-2.5 w-full"
-                  onClick={() => load(selected.content)}
-                >
-                  이 버전을 답변 칸에 불러오기
-                </Button>
-              </Can>
-            )}
-          </div>
+          )}
         </>
       )}
     </Container>
