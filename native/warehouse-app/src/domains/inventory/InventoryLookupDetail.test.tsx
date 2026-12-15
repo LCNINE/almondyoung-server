@@ -386,7 +386,7 @@ describe('InventoryLookupScreen 목록과 상세 카드', () => {
       '3'
     );
     expect(
-      await within(card).findByText('3개 위치 · 합계 17개')
+      await within(card).findByText('2개 위치 · 합계 17개')
     ).toBeInTheDocument();
     expect(within(card).getByRole('link', { name: '재고 이동' })).toHaveAttribute(
       'href',
@@ -414,6 +414,30 @@ describe('InventoryLookupScreen 목록과 상세 카드', () => {
     expect(
       within(card).queryByText(/아래 수불 이력 버튼을 열어/)
     ).not.toBeInTheDocument();
+  });
+
+  it('창고 재고를 못 불러오면 적치 대기를 0 으로 단정하지 않는다', async () => {
+    renderLookup(
+      clientFor(
+        ITEMS,
+        undefined,
+        undefined,
+        undefined,
+        async () => {
+          throw new Error('boom');
+        }
+      )
+    );
+    const user = await searchFor('셔츠');
+    await user.click(
+      await screen.findByRole('button', { name: '코튼셔츠 재고 상세' })
+    );
+    const card = await screen.findByRole('complementary', {
+      name: '상품 재고',
+    });
+    expect(await within(card).findByTestId('stock-pending')).toHaveTextContent(
+      '-'
+    );
   });
 
   it('선택 SKU의 대기 주문만 표시하고 입고 기본존 ON_HAND 재고에서 적치로 이어진다', async () => {

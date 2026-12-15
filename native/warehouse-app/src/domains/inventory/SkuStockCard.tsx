@@ -50,7 +50,7 @@ function Stat({
   accent,
 }: {
   label: string;
-  value: number;
+  value: number | null;
   testId: string;
   accent?: boolean;
 }) {
@@ -61,7 +61,7 @@ function Stat({
         data-testid={testId}
         className={`mt-0.5 block text-xl font-bold tracking-[-0.6px] tabular-nums ${accent ? 'text-[#2563eb]' : 'text-[#18181b]'}`}
       >
-        {value}
+        {value ?? '-'}
       </strong>
     </div>
   );
@@ -171,6 +171,7 @@ export function SkuStockCard({
     )
     .reduce((sum, row) => sum + row.quantity, 0);
   const rowsTotal = rows.reduce((sum, row) => sum + row.quantity, 0);
+  const locationCount = new Set(rows.map((row) => row.locationId)).size;
   const box = station
     ? 'min-w-0 rounded-2xl border border-[#e3e6ea] bg-white'
     : 'min-w-0 border-b border-[#e4e4e7] last:border-b-0';
@@ -243,7 +244,7 @@ export function SkuStockCard({
               {systemLocations.isSuccess ? (
                 <Stat
                   label="적치 대기"
-                  value={pendingPutaway}
+                  value={warehouseStock.isSuccess ? pendingPutaway : null}
                   testId="stock-pending"
                 />
               ) : null}
@@ -343,7 +344,7 @@ export function SkuStockCard({
           <h3 className="text-[15px] font-bold text-[#18181b]">위치별 재고</h3>
           {isSet && warehouseStock.isSuccess && rows.length > 0 ? (
             <small className="text-xs text-[#71717a] tabular-nums">
-              {`${rows.length}개 위치 · 합계 ${rowsTotal}개`}
+              {`${locationCount}개 위치 · 합계 ${rowsTotal}개`}
             </small>
           ) : null}
         </div>
