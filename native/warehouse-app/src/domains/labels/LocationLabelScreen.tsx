@@ -182,6 +182,15 @@ export function LocationLabelScreen({
               aria-label="랙 고르기"
               className="grid max-h-[520px] gap-1.5 overflow-auto p-3"
             >
+              {racks.isPending ? (
+                <p className="px-1 py-2 text-[13px] text-[#71717a]">
+                  랙을 불러오고 있어요
+                </p>
+              ) : racks.data?.length === 0 ? (
+                <p className="px-1 py-2 text-[13px] text-[#71717a]">
+                  등록된 랙이 없어요
+                </p>
+              ) : null}
               {(racks.data ?? []).map((r) => {
                 const chosen = mode === 'rack' && r.id === rackId;
 
@@ -262,7 +271,7 @@ export function LocationLabelScreen({
                 </>
               ) : (
                 <p className="py-10 text-center text-[13px] text-[#71717a]">
-                  왼쪽에서 랙을 고르세요
+                  랙을 고르세요
                 </p>
               )
             ) : (
@@ -415,7 +424,7 @@ export function LocationLabelScreen({
             </ul>
           ) : (
             <div className="grid flex-1 place-items-center px-6 py-[65px] text-center text-[13px] text-[#71717a]">
-              왼쪽에서 랙이나 로케이션을 선택하세요.
+              랙이나 로케이션을 선택하세요.
             </div>
           )}
 
