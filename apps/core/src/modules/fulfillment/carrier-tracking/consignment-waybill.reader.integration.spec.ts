@@ -506,6 +506,8 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
             trackingNo: d.trackingNo,
             handedOverAt: at,
             recordedBy: actor.id,
+            method: 'excel',
+            kind: 'handover',
           },
         ];
         expect(await savedFor(tx, [box.shipmentId])).toEqual(expected);
@@ -593,6 +595,8 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
             trackingNo: old.trackingNo,
             handedOverAt: at,
             recordedBy: actor.id,
+            method: 'excel',
+            kind: 'handover',
           },
         });
 
@@ -611,6 +615,8 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
             trackingNo: now.trackingNo,
             handedOverAt: later,
             recordedBy: actor.id,
+            method: 'excel',
+            kind: 'handover',
           },
         });
       });
@@ -887,6 +893,8 @@ describeIfDb('위탁 화주 출고 송장 판정 (DB integration)', () => {
             trackingNo: old.trackingNo,
             handedOverAt: new Date(Date.UTC(2026, 0, 5, 3, 5)),
             recordedBy: actors[5].id,
+            method: 'excel',
+            kind: 'handover',
           },
         });
       });
