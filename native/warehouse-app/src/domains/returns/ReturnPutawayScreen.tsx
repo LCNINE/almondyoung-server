@@ -429,9 +429,9 @@ function ReturnPutawayContent({ warehouseId }: { warehouseId: string }) {
               {step.locations.map((location) => (
                 <p
                   key={location.locationCode}
-                  className="flex items-center justify-between text-[13px]"
+                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px]"
                 >
-                  <strong className="text-[44px] leading-none font-extrabold text-[#18181b] max-[600px]:text-[34px]">
+                  <strong className="min-w-0 text-[44px] leading-none font-extrabold break-all text-[#18181b] max-[600px]:text-[34px]">
                     {location.locationCode}
                   </strong>
                   <span className="text-xs text-[#71717a]">{` · ${location.qty}개 대기`}</span>
