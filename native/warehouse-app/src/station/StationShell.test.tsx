@@ -22,6 +22,7 @@ import { ApiClientProvider } from '../core/data/ApiClientProvider';
 import { createMemoryPrefs } from '../core/data/devicePrefs';
 import type { ApiClient } from '../core/data/httpClient';
 import { ScanProvider } from '../core/hardware/scan/ScanProvider';
+import { useHumanKeys } from '../core/hardware/scan/useScanner';
 import { useStationActions } from './ActionRegistry';
 import type { StationAction } from './actions';
 import type { Beep, ToneSink } from './feedback/soundPlayer';
@@ -32,6 +33,7 @@ vi.mock('@tauri-apps/plugin-os', () => ({ platform: () => 'windows' }));
 
 const qtyRun = vi.fn();
 const escRun = vi.fn();
+const humanKey = vi.fn();
 const PROBE_ACTIONS: StationAction[] = [
   {
     id: 'probe-qty',
@@ -58,6 +60,7 @@ const PROBE_ACTIONS: StationAction[] = [
 
 function Probe() {
   useStationActions(PROBE_ACTIONS);
+  useHumanKeys((key) => humanKey(key));
   useBatchProgress({ code: 'B-1002', done: 13, total: 40 });
   return <input aria-label="운송장번호" />;
 }
@@ -113,7 +116,9 @@ function renderShell(initial = '/outbound', api: ApiClient = emptyApi) {
     routeTree: tree,
     history: createMemoryHistory({ initialEntries: [initial] }),
   });
-  const queryClient = new QueryClient();
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   render(
     <SessionProvider session={session}>
       <QueryClientProvider client={queryClient}>
@@ -145,6 +150,7 @@ describe('StationShell', () => {
   beforeEach(() => {
     qtyRun.mockReset();
     escRun.mockReset();
+    humanKey.mockReset();
   });
 
   it('머리 메뉴·하위 탭·상태바 없이 아래 띠 하나', async () => {
@@ -256,6 +262,40 @@ describe('StationShell', () => {
       screen.getByRole('navigation', { name: '작업' })
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '출고' })).toBeInTheDocument();
+  });
+
+  it('창을 닫는 Esc 는 뒤 화면의 키 구독자에게도 가지 않는다', async () => {
+    renderShell();
+    fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
+    await screen.findByRole('dialog', { name: '더 보기' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '더 보기' })).toBeNull()
+    );
+    expect(humanKey).not.toHaveBeenCalledWith('Escape');
+  });
+
+  it('조회에 성공한 뒤 실패하면 먼저 볼 것 건수를 지운다', async () => {
+    let fail = false;
+    const { queryClient } = renderShell('/outbound', {
+      request: async <T,>() => {
+        if (fail) throw new Error('down');
+
+        return [] as T;
+      },
+    });
+    expect(
+      await screen.findByRole('button', { name: '먼저 볼 것 0' })
+    ).toBeInTheDocument();
+    fail = true;
+    await act(async () => {
+      await queryClient.refetchQueries();
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: '먼저 볼 것' })
+      ).toBeInTheDocument()
+    );
   });
 
   it('창이 길어지면 화면 안에서 스크롤한다', async () => {

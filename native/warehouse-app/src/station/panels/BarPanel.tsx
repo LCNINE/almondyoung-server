@@ -16,6 +16,8 @@ export function BarPanel({
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || modalOpen()) return;
 
+      event.preventDefault();
+      event.stopPropagation();
       onClose();
     };
     const onPointer = (event: PointerEvent) => {
@@ -31,11 +33,11 @@ export function BarPanel({
 
       onClose();
     };
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     window.addEventListener('pointerdown', onPointer);
 
     return () => {
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('pointerdown', onPointer);
     };
   }, [onClose]);

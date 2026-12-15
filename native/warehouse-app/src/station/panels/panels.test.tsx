@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -30,7 +30,7 @@ const session = {
   subscribe: () => () => {},
 } satisfies Session;
 
-function renderPanel(node: ReactNode) {
+function renderPanel(node: ReactNode, api?: Partial<ApiClient>) {
   const root = createRootRoute({ component: () => <Outlet /> });
   const here = createRoute({
     getParentRoute: () => root,
@@ -48,6 +48,7 @@ function renderPanel(node: ReactNode) {
   });
   const client: ApiClient = {
     request: vi.fn().mockImplementation(async () => []),
+    ...api,
   };
   const user = userEvent.setup();
   render(
@@ -88,10 +89,36 @@ describe('AttentionPanel', () => {
       within(rows[2]).getByRole('link', { name: '채우러 가기' })
     ).toHaveAttribute('href', '/outbound');
 
-    await user.click(within(rows[0]).getByRole('link', { name: '빼러 가기' }));
+    await user.click(
+      within(rows[2]).getByRole('link', { name: '채우러 가기' })
+    );
 
-    expect(router.state.location.pathname).toBe('/outbound/withdraw/s-1');
+    expect(router.state.location.pathname).toBe('/outbound');
     expect(onGo).toHaveBeenCalled();
+  });
+
+  it('빼러 가기는 송장을 다시 읽어 그 상자의 빼기 화면을 송장 정보와 함께 연다', async () => {
+    const box = { shipmentId: 's-1', trackingNo: '910026121591', removals: [] };
+    const request = vi.fn().mockImplementation(async () => box);
+    const { user, router } = renderPanel(
+      <AttentionPanel
+        items={[
+          { kind: 'cancel', shipmentId: 's-1', trackingNo: '910026121591' },
+        ]}
+        onGo={vi.fn()}
+      />,
+      { request }
+    );
+
+    await user.click(await screen.findByRole('button', { name: '빼러 가기' }));
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/outbound/withdraw/s-1')
+    );
+    expect(request.mock.calls[0][0].path).toContain(
+      '/shipments/by-waybill?trackingNo=910026121591'
+    );
+    expect(router.state.location.state.shipment).toEqual(box);
   });
 
   it('확인하지 못하면 그렇게 말한다', async () => {

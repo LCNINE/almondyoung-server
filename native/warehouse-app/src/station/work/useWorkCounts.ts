@@ -66,13 +66,18 @@ export function useWorkCounts(warehouseId: string | null): WorkCounts {
   const rows = work.map((query, i) =>
     Array.isArray(query.data) ? batchRowOf(batches[i].id, query.data) : null
   );
-  const outLoaded = Array.isArray(since.data) && rows.every((row) => row);
+  const outLoaded =
+    Array.isArray(since.data) &&
+    !since.isError &&
+    rows.every((row) => row) &&
+    work.every((query) => !query.isError);
   const out = outboundTotals(rows.flatMap((row) => (row ? [row] : [])));
   const labelsLoaded =
     Array.isArray(since.data) &&
-    labels.every((query) => Array.isArray(query.data));
+    !since.isError &&
+    labels.every((query) => Array.isArray(query.data) && !query.isError);
   const attention =
-    labelsLoaded && Array.isArray(refills.data)
+    labelsLoaded && Array.isArray(refills.data) && !refills.isError
       ? attentionItems(
           labels.flatMap((query) => query.data ?? []),
           refills.data.length
@@ -84,16 +89,18 @@ export function useWorkCounts(warehouseId: string | null): WorkCounts {
 
   return {
     outbound: outLoaded ? out.planned - out.shipped : null,
-    inbound: Array.isArray(arrivalList)
-      ? arrivalList.filter((a) => a.source === 'purchase_order').length
-      : null,
+    inbound:
+      Array.isArray(arrivalList) && !arrivals.isError
+        ? arrivalList.filter((a) => a.source === 'purchase_order').length
+        : null,
     putaway:
-      pending.data && Array.isArray(putawayItems)
+      pending.data && Array.isArray(putawayItems) && !pending.isError
         ? putawayTotals(putawayItems).qty
         : null,
-    returns: Array.isArray(returnItems)
-      ? returnTotals(returnItems).arrive
-      : null,
+    returns:
+      Array.isArray(returnItems) && !returns.isError
+        ? returnTotals(returnItems).arrive
+        : null,
     attention,
     putawayMore: pending.hasNextPage || pending.data?.truncated === true,
     returnsMore:

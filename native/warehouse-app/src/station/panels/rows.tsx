@@ -57,16 +57,27 @@ export function PanelLink({
 
 export function PanelButton({
   onClick,
+  primary = false,
+  disabled = false,
   children,
 }: {
   onClick(): void;
+  primary?: boolean;
+  disabled?: boolean;
   children: ReactNode;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={cn(BUTTON, 'border border-[#d4d4d8] bg-white text-[#18181b]')}
+      disabled={disabled}
+      className={cn(
+        BUTTON,
+        primary
+          ? 'bg-[#1d4ed8] text-white'
+          : 'border border-[#d4d4d8] bg-white text-[#18181b]',
+        disabled && 'opacity-60'
+      )}
     >
       {children}
     </button>
