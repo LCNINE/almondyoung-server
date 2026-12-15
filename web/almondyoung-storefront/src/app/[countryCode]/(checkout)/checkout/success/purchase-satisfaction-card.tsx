@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useSyncExternalStore } from "react"
+import { useEffect, useMemo, useSyncExternalStore } from "react"
 import { useTranslations } from "next-intl"
 import { Rating } from "@/components/rating"
 import { trackEvent } from "@/lib/analytics/gtag"
@@ -177,6 +177,18 @@ export function PurchaseSatisfactionCard({
       }),
     [orderId, initial]
   )
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === "hidden") flow.flushReasonSave()
+    }
+    document.addEventListener("visibilitychange", onHide)
+
+    return () => {
+      document.removeEventListener("visibilitychange", onHide)
+      flow.flushReasonSave()
+    }
+  }, [flow])
+
   const state = useSyncExternalStore(
     flow.subscribe,
     flow.getState,
