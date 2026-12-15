@@ -25,6 +25,8 @@ jest.mock('@/features/order/cancel-settlement/manual-refund-todo', () => ({
 }));
 jest.mock('@/lib/services/orders/mutations', () => ({
   useChangeAllocationTier: jest.fn(),
+  useRecheckAllWalletRefunds: () => ({ mutate: jest.fn(), reset: jest.fn(), isPending: false, isSuccess: false, isError: false }),
+  useRecheckWalletRefund: () => ({ mutate: jest.fn(), reset: jest.fn(), isPending: false, isSuccess: false, isError: false }),
 }));
 let mockCanRun = true;
 jest.mock('@/components/auth/can', () => ({

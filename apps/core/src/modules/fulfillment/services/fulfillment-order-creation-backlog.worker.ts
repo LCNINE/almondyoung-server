@@ -11,6 +11,7 @@ import {
 } from '../backlog/fulfillment-order-creation-backlog.service';
 import { FulfillmentsService } from './fulfillments.service';
 import { FulfillmentWorkflowGate } from './fulfillment-workflow-gate.service';
+import { FulfillmentRefundState, WalletRefundClient } from '../../sales-order/services/wallet-refund.client';
 
 @Injectable()
 export class FulfillmentOrderCreationBacklogWorker {
@@ -24,6 +25,7 @@ export class FulfillmentOrderCreationBacklogWorker {
     private readonly fulfillments: FulfillmentsService,
     private readonly warehouses: WarehouseService,
     private readonly workflowGate: FulfillmentWorkflowGate,
+    private readonly walletRefunds: WalletRefundClient,
   ) {}
 
   private get db() {
@@ -76,21 +78,48 @@ export class FulfillmentOrderCreationBacklogWorker {
       return;
     }
 
+    // 원격 Wallet 조회 중 tenant DB 트랜잭션을 붙잡지 않는다. 기존 FO/취소 행은 조회 자체를 생략한다.
+    const preflight = await this.db.transaction(async (tx) => {
+      const backlog = await this.backlog.findById(backlogId, tx);
+      if (!backlog || backlog.status !== 'processing') return null;
+
+      const [salesOrder] = await tx
+        .select()
+        .from(wmsTables.salesOrders)
+        .where(eq(wmsTables.salesOrders.id, backlog.salesOrderId))
+        .limit(1);
+      if (!salesOrder || salesOrder.status === 'cancelled') return { intentId: null };
+
+      const existing = await this.findExistingFulfillmentOrder(backlog.salesOrderId, tx);
+      if (existing) return { intentId: null };
+
+      return { intentId: salesOrder.salesChannel === 'medusa' ? salesOrder.walletIntentId : null };
+    });
+    if (!preflight) return;
+
+    const refundState = preflight.intentId
+      ? await this.walletRefunds.fulfillmentRefundState(preflight.intentId)
+      : undefined;
+
     await this.db.transaction(async (tx) => {
       const backlog = await this.backlog.findById(backlogId, tx);
-      if (!backlog || backlog.status !== 'processing') {
-        return;
-      }
+      if (!backlog || backlog.status !== 'processing') return;
 
-      await this.processClaimed(backlog, tx);
+      await this.processClaimed(backlog, tx, preflight.intentId, refundState);
     });
   }
 
-  private async processClaimed(backlog: FulfillmentOrderCreationBacklog, tx: DbTx) {
+  private async processClaimed(
+    backlog: FulfillmentOrderCreationBacklog,
+    tx: DbTx,
+    checkedIntentId: string | null,
+    refundState?: FulfillmentRefundState,
+  ) {
     const [salesOrder] = await tx
       .select()
       .from(wmsTables.salesOrders)
       .where(eq(wmsTables.salesOrders.id, backlog.salesOrderId))
+      .for('update')
       .limit(1);
 
     if (!salesOrder) {
@@ -117,6 +146,26 @@ export class FulfillmentOrderCreationBacklogWorker {
       if (!requiresPhysicalFulfillmentOrder) {
         await this.backlog.markNotRequired(backlog.id, tx);
         return;
+      }
+
+      if (salesOrder.salesChannel === 'medusa' && salesOrder.walletIntentId) {
+        const currentRefundState = checkedIntentId === salesOrder.walletIntentId ? refundState : 'unknown';
+        if (currentRefundState === 'fully_refunded') {
+          await this.backlog.markNotRequiredForWalletRefund(backlog.id, tx);
+          return;
+        }
+        if (currentRefundState === 'unknown') {
+          const previous = walletUnknownAttempts(backlog);
+          await this.backlog.markWalletUnknown(backlog.id, previous + 1, tx);
+          if (previous + 1 >= 5) {
+            this.logger.warn(`Wallet refund review required for fulfillment creation backlog ${backlog.id}`);
+          }
+          return;
+        }
+        if (currentRefundState === 'pending_refund') {
+          await this.backlog.markWalletPending(backlog.id, backlog.attempts, tx);
+          return;
+        }
       }
 
       // 같은 트랜잭션에서 읽는다 — 판매 창고 전환과 이 생성이 겹칠 때 서로 다른
@@ -216,4 +265,12 @@ export class FulfillmentOrderCreationBacklogWorker {
       typeof line.salesOrderLineId === 'string' && typeof line.variantId === 'string' && typeof line.reason === 'string'
     );
   }
+}
+
+function walletUnknownAttempts(backlog: FulfillmentOrderCreationBacklog): number {
+  if (backlog.failureReason !== 'WalletRefundStateUnknown') return 0;
+  const details = backlog.failureDetails;
+  if (typeof details !== 'object' || details === null) return 0;
+  const value: unknown = Reflect.get(details, 'walletUnknownAttempts');
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }

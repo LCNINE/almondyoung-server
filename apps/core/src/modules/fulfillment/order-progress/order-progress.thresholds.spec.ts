@@ -86,6 +86,12 @@ describe('세부 상태별 갇힘(#1016 36번 재설계 D6)', () => {
     expect(isStuck('dispatch', ago(1), now, 'drop_ship_pending')).toBe(false);
   });
 
+  it('Wallet 수동 확인과 전액 환불 취소 확인은 바로 담당자 일로 보인다', () => {
+    expect(isStuck('fo', ago(1), now, 'wallet_review_required')).toBe(true);
+    expect(isStuck('fo', ago(1), now, 'wallet_refunded_cancel_check')).toBe(true);
+    expect(isStuck('fo', ago(1), now, 'wallet_check_wait')).toBe(false);
+  });
+
   it('세부 상태가 없거나 덮어쓰기가 없으면 단계 기준', () => {
     expect(stuckAfterMs('fo', null)).toBe(DAY);
     expect(stuckAfterMs('fo', 'awaiting_matching')).toBe(DAY);

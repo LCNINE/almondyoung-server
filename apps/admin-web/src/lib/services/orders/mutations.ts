@@ -51,6 +51,35 @@ function commandKey(idempotencyKey?: string): string {
   return idempotencyKey ?? crypto.randomUUID();
 }
 
+/** Wallet 장애 확인을 멈춘 주문만 담당자가 다시 판정 대기열에 넣는다. */
+export const useRecheckWalletRefund = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: orders.progress.recheckWalletRefund,
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['order-progress'] });
+    },
+  });
+};
+useRecheckWalletRefund.permission = [
+  'order.order.cancel',
+] as const satisfies PermissionRequirement;
+
+export const useRecheckAllWalletRefunds = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: orders.progress.recheckAllWalletRefunds,
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['order-progress'] });
+    },
+  });
+};
+useRecheckAllWalletRefunds.permission = [
+  'order.order.cancel',
+] as const satisfies PermissionRequirement;
+
 // 주문 관련 뮤테이션
 export const useCreateSalesOrder = () => {
   const queryClient = useQueryClient();

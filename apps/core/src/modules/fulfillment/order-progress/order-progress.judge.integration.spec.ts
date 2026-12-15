@@ -1,11 +1,12 @@
 import * as postgres from 'postgres';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
 import { makeDbService } from '../services/__support__';
 import { OrderProgressReader, JudgedRow } from './order-progress.reader';
 import { isStuck } from './order-progress.thresholds';
 import * as f from './__support__/order-progress.fixtures';
+import { FulfillmentOrderCreationBacklogService } from '../backlog/fulfillment-order-creation-backlog.service';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeIfDb = DATABASE_URL ? describe : describe.skip;
@@ -72,6 +73,70 @@ describeIfDb('order-progress 판정 (PostgreSQL integration)', () => {
       return o.salesOrderId;
     });
     expect(r).toMatchObject({ stage: null, outcome: 'not_required' });
+  });
+
+  it.each([
+    ['failed', 'WalletRefundStateUnknown', 'wallet_check_wait'],
+    ['failed', 'WalletRefundReviewRequired', 'wallet_review_required'],
+    ['failed', 'WalletRefundPendingBeforeFulfillment', 'wallet_refund_pending'],
+    ['not_required', 'WalletFullyRefunded', 'wallet_refunded_cancel_check'],
+  ] as const)('Wallet backlog %s/%s → fo/%s', async (status, reason, state) => {
+    const r = await one(async (tx) => {
+      const o = await f.seedOrder(tx);
+      await f.seedBacklog(tx, o.salesOrderId, status);
+      await tx
+        .update(wmsTables.fulfillmentOrderCreationBacklogs)
+        .set({ failureReason: reason })
+        .where(eq(wmsTables.fulfillmentOrderCreationBacklogs.salesOrderId, o.salesOrderId));
+      return o.salesOrderId;
+    });
+
+    expect(r).toMatchObject({ stage: 'fo', state, outcome: null });
+  });
+
+  it('bulk Wallet review requeues only capped holds and a repeated request changes zero rows', async () => {
+    await expect(
+      db.transaction(async (tx) => {
+        const rows: Array<{ salesOrderId: string; lineId: string }> = [];
+        for (let index = 0; index < 4; index += 1) {
+          rows.push(await f.seedOrder(tx as unknown as DbTx));
+        }
+        const statuses = ['failed', 'failed', 'not_required', 'processing'] as const;
+        for (let index = 0; index < rows.length; index += 1) {
+          await f.seedBacklog(tx as unknown as DbTx, rows[index].salesOrderId, statuses[index]);
+          await tx
+            .update(wmsTables.fulfillmentOrderCreationBacklogs)
+            .set({ failureReason: index === 1 ? 'OtherFailure' : 'WalletRefundReviewRequired' })
+            .where(eq(wmsTables.fulfillmentOrderCreationBacklogs.salesOrderId, rows[index].salesOrderId));
+        }
+
+        const service = new FulfillmentOrderCreationBacklogService(makeDbService(db), {
+          shouldRunFoCreation: () => true,
+        } as never);
+        expect(await service.requeueAllWalletReviews(tx as unknown as DbTx)).toBe(1);
+        expect(await service.requeueAllWalletReviews(tx as unknown as DbTx)).toBe(0);
+
+        const actual = await tx
+          .select({
+            salesOrderId: wmsTables.fulfillmentOrderCreationBacklogs.salesOrderId,
+            status: wmsTables.fulfillmentOrderCreationBacklogs.status,
+            failureReason: wmsTables.fulfillmentOrderCreationBacklogs.failureReason,
+          })
+          .from(wmsTables.fulfillmentOrderCreationBacklogs)
+          .where(
+            inArray(
+              wmsTables.fulfillmentOrderCreationBacklogs.salesOrderId,
+              rows.map((row) => row.salesOrderId),
+            ),
+          );
+        const byOrder = new Map(actual.map((row) => [row.salesOrderId, row]));
+        expect(byOrder.get(rows[0].salesOrderId)).toMatchObject({ status: 'pending', failureReason: null });
+        expect(byOrder.get(rows[1].salesOrderId)).toMatchObject({ status: 'failed', failureReason: 'OtherFailure' });
+        expect(byOrder.get(rows[2].salesOrderId)).toMatchObject({ status: 'not_required' });
+        expect(byOrder.get(rows[3].salesOrderId)).toMatchObject({ status: 'processing' });
+        throw new Rollback();
+      }),
+    ).rejects.toBeInstanceOf(Rollback);
   });
 
   it('판매주문 shipped(셀메이트) → 종료 external_shipped, 상자가 draft 여도', async () => {

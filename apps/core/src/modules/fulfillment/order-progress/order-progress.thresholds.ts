@@ -34,7 +34,16 @@ export function isOrderProgressStage(value: string): value is OrderProgressStage
 export const ORDER_PROGRESS_STATES = {
   accept: ['no_backlog'],
   // backlog 상태. completed 는 FO 가 있어 단위로 넘어가고, not_required 는 종료(outcome)라 여기 없다
-  fo: ['pending', 'processing', 'awaiting_matching', 'failed'],
+  fo: [
+    'pending',
+    'processing',
+    'awaiting_matching',
+    'failed',
+    'wallet_check_wait',
+    'wallet_review_required',
+    'wallet_refund_pending',
+    'wallet_refunded_cancel_check',
+  ],
   reserve: ['created', 'partially_reserved'],
   plan: ['awaiting_plan'],
   // 활성 송장 상태(종결 voided·failed·abandoned 는 활성이 아니다), 없으면 none
@@ -159,6 +168,8 @@ export const STUCK_AFTER_MS_BY_STATE: Partial<Record<OrderProgressState, number 
   settle_delayed: 0,
   settle_refused: 0,
   drop_ship_unfulfillable: 0,
+  wallet_review_required: 0,
+  wallet_refunded_cancel_check: 0,
 };
 
 function hasStateOverride(state: string): state is keyof typeof STUCK_AFTER_MS_BY_STATE {
