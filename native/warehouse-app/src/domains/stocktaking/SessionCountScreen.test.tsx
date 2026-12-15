@@ -13,6 +13,7 @@ import {
   screen,
   waitFor,
   fireEvent,
+  within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -184,6 +185,49 @@ describe('SessionCountScreen', () => {
       await screen.findByText(/로케이션 바코드를 스캔/)
     ).toBeInTheDocument();
     expect(await screen.findByTestId('progress')).toHaveTextContent('1 / 3');
+  });
+
+  it('단계 머리가 선반 찍기에서 상품 세기로 넘어간다', async () => {
+    renderScreen([]);
+    const steps = await screen.findByRole('list', { name: '실사 단계' });
+    expect(
+      within(steps).getByRole('listitem', { current: 'step' })
+    ).toHaveAccessibleName(/선반 찍기/);
+    expect(
+      screen.getByRole('heading', {
+        name: '세기 시작할 선반 바코드를 찍으세요',
+      })
+    ).toBeInTheDocument();
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: '스캔:A-01-02' })
+    );
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'A-01-02 선반의 상품을 하나씩 찍으세요',
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(steps).getByRole('listitem', { current: 'step' })
+    ).toHaveAccessibleName(/상품 세기/);
+  });
+
+  it('선반 스캔이 거절되면 선반 찍기 단계에 머문다', async () => {
+    mountScreen((async (opts: Call) => {
+      if (opts.path === '/stocktaking/sessions/s-1') return DETAIL;
+      if (opts.path === '/stocktaking/scan-location')
+        throw new ConflictError('not in session', 'LOCATION_NOT_IN_SESSION');
+      return { items: [], total: 0 };
+    }) as ApiClient['request']);
+    await userEvent.click(
+      await screen.findByRole('button', { name: '스캔:A-01-02' })
+    );
+    await screen.findByRole('alert');
+    const steps = screen.getByRole('list', { name: '실사 단계' });
+    expect(
+      within(steps).getByRole('listitem', { current: 'step' })
+    ).toHaveAccessibleName(/선반 찍기/);
   });
 
   it('로케이션 스캔이 그 위치의 라인을 띄운다', async () => {
