@@ -17,6 +17,9 @@ jest.mock('next/link', () => ({
   }) => <a href={href}>{children}</a>,
 }));
 jest.mock('@/hooks/use-permission', () => ({ usePermissions: jest.fn() }));
+jest.mock('@/components/auth/can', () => ({
+  CanOpen: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
 jest.mock('@/features/main/read-gate', () => ({ useReadGate: jest.fn() }));
 jest.mock('@/lib/services/orders/queries', () => ({
   useFulfillmentShipments: jest.fn(),

@@ -144,6 +144,10 @@ export interface SalesOrderDto {
     quantity: number;
     unitPrice?: number;
     totalPrice?: number;
+    /** Core가 만든 추가 발송 줄이면 원주문 재발송 대상으로 다시 고를 수 없다. */
+    extraSendReason?: string | null;
+    /** 교환으로 만든 줄도 원주문 재발송 대상에서 제외한다. */
+    exchangeReturnLineId?: string | null;
     /** 아몬드템플릿 인쇄 라인이면 디자인 id */
     almondDesignId?: string | null;
     /** 현장에서 상자가 빠지기를 기다리는 취소 수량. 상세 또는 include=detail 목록에만 있다 */
