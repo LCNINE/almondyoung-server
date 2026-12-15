@@ -99,6 +99,7 @@ export class SellmateWaybillPreviewRowDto {
       'TRACKING_TAKEN',
       'ORDER_HAS_WMS_WAYBILL',
       'TRACKING_VOIDED',
+      'TRACKING_IN_WMS',
     ],
     nullable: true,
   })

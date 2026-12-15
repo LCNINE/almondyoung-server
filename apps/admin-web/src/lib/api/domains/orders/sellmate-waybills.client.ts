@@ -21,7 +21,8 @@ export type SellmateWaybillErrorCode =
   | 'CARRIER_UNKNOWN'
   | 'TRACKING_TAKEN'
   | 'ORDER_HAS_WMS_WAYBILL'
-  | 'TRACKING_VOIDED';
+  | 'TRACKING_VOIDED'
+  | 'TRACKING_IN_WMS';
 
 export interface SellmateWaybillCounts {
   orders: number;

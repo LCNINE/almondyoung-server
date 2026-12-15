@@ -1,6 +1,11 @@
 import { eq } from 'drizzle-orm';
 import { inRollbackTx, makeDb, makeDbService } from '../../fulfillment/services/__support__';
-import { seedOrder } from '../../fulfillment/order-progress/__support__/order-progress.fixtures';
+import {
+  seedBox,
+  seedFo,
+  seedOrder,
+  seedWorld,
+} from '../../fulfillment/order-progress/__support__/order-progress.fixtures';
 import { DbTx, wmsTables } from '../../inventory/schema/inventory.schema';
 import { SellmateWaybillManager } from './sellmate-waybill.manager';
 import { SellmateWaybillReader } from './sellmate-waybill.reader';
@@ -103,6 +108,51 @@ describeIfDb('SellmateWaybillManager', () => {
       const preview = await reader.preview(rows, tx);
 
       expect(preview.rows.find((r) => r.line === 12)).toMatchObject({ verdict: 'error', error: 'ORDER_NOT_FOUND' });
+    });
+  });
+
+  async function wmsWaybillOnOtherOrder(tx: DbTx, trackingNo: string, status: 'registered' | 'voided') {
+    const w = await seedWorld(tx);
+    const other = await seedOrder(tx);
+    const { foItemId } = await seedFo(tx, w, other);
+    const { shipmentId } = await seedBox(tx, w, [foItemId], { status: 'planned' });
+    await tx.insert(wmsTables.waybills).values({
+      shipmentId,
+      source: 'carrier',
+      carrier: 'HANJIN',
+      status,
+      trackingNo,
+      manifestVersion: 1,
+      recipientHash: 'x'.repeat(64),
+    });
+  }
+
+  it('다른 주문에서 살아 있는 WMS 송장 번호는 붙이지 않고 나머지 줄만 붙인다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      await orders(tx);
+      await wmsWaybillOnOtherOrder(tx, '990537995363920', 'registered');
+
+      const preview = await reader.preview(rows, tx);
+      expect(preview.rows.find((r) => r.line === 2)).toMatchObject({ verdict: 'error', error: 'TRACKING_IN_WMS' });
+
+      const result = await manager.apply('발송파일.xls', rows, actor, tx);
+      expect(result.counts).toMatchObject({ attach: 1, error: 2 });
+      const saved = await tx
+        .select({ trackingNo: wmsTables.sellmateWaybills.trackingNo })
+        .from(wmsTables.sellmateWaybills)
+        .where(eq(wmsTables.sellmateWaybills.uploadId, result.uploadId));
+      expect(saved.map((w) => w.trackingNo)).toEqual(['99045731120061']);
+    });
+  });
+
+  it('무효가 된 WMS 송장 번호는 업로드로 붙일 수 있다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      await orders(tx);
+      await wmsWaybillOnOtherOrder(tx, '990537995363920', 'voided');
+
+      const preview = await reader.preview(rows, tx);
+
+      expect(preview.rows.find((r) => r.line === 2)).toMatchObject({ verdict: 'attach', error: null });
     });
   });
 });

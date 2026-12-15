@@ -21,6 +21,8 @@ const C = wmsTables.sellmateWaybillCorrections;
 const WB = wmsTables.waybills;
 
 const RECENT_UPLOADS = 20;
+/** 이 상태의 WMS 송장 번호는 살아 있지 않다 — 정정·업로드 판정과 WMS 고유 인덱스가 같은 기준을 쓴다 */
+const INACTIVE_WMS_WAYBILL = ['voided', 'failed', 'abandoned'] as const;
 
 @Injectable()
 export class SellmateWaybillReader {
@@ -83,6 +85,14 @@ export class SellmateWaybillReader {
             .where(inArray(W.trackingNo, trackingNos))
         : [];
 
+    const liveWms =
+      trackingNos.length > 0
+        ? await trx
+            .select({ trackingNo: WB.trackingNo })
+            .from(WB)
+            .where(and(inArray(WB.trackingNo, trackingNos), notInArray(WB.status, [...INACTIVE_WMS_WAYBILL])))
+        : [];
+
     const ordersWithWmsWaybill = await loadOrdersWithActiveWmsWaybill(
       trx,
       orders.map((o) => o.id),
@@ -90,6 +100,7 @@ export class SellmateWaybillReader {
 
     return {
       ordersWithWmsWaybill,
+      liveWmsTrackingNos: new Set(liveWms.flatMap((w) => (w.trackingNo ? [w.trackingNo] : []))),
       ordersByDisplayNo: new Map(
         orders.flatMap((o) => (o.displayOrderNo ? [[o.displayOrderNo, { id: o.id, status: o.status }] as const] : [])),
       ),
@@ -136,7 +147,7 @@ export class SellmateWaybillReader {
     const [wms] = await trx
       .select({ id: WB.id })
       .from(WB)
-      .where(and(eq(WB.trackingNo, trackingNo), notInArray(WB.status, ['voided', 'failed', 'abandoned'])))
+      .where(and(eq(WB.trackingNo, trackingNo), notInArray(WB.status, [...INACTIVE_WMS_WAYBILL])))
       .limit(1);
     const withWms = await loadOrdersWithActiveWmsWaybill(trx, [resultOrder.id]);
     return {
