@@ -214,6 +214,67 @@ describe('뺄 상품(스펙 §6.2 withdrawing)', () => {
     expect(server.scans).toHaveLength(1);
   });
 
+  it('다른 사람이 먼저 뺀 상품을 찍으면 그렇다고 알리고 남은 줄로 고친다', async () => {
+    const color = {
+      ...HAIRCLIP_REMOVAL,
+      shipmentLineId: 'l-1',
+      skuId: 'sku-1',
+      skuCode: 'sku-1',
+      skuName: '컬러크림 6N',
+      sourceLocationId: 'loc-A-03-2',
+      locationCode: 'A-03-2',
+      boxQty: 1,
+    };
+    const { server } = await setupInspection({
+      boxes: [{ ...WITHDRAWING, removals: [HAIRCLIP_REMOVAL, color] }],
+    });
+    await openBox('421033881907');
+    await within(list()).findByText('[B-11-1] 헤어클립 집게핀');
+    server.box('421033881907')!.removals = [{ ...color }];
+
+    scan('8801002');
+
+    expect(
+      await screen.findByText('다른 사람이 이미 뺐어요. 남은 상품만 빼 주세요.')
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(list()).queryByText('[B-11-1] 헤어클립 집게핀')).toBeNull()
+    );
+    expect(
+      within(list()).getByText('[A-03-2] 컬러크림 6N')
+    ).toBeInTheDocument();
+  });
+
+  it('다른 사람이 상자를 다 뺐으면 찍은 상품을 바구니에 넣지 말라고 알린다', async () => {
+    const { server } = await setupInspection({ boxes: [WITHDRAWING] });
+    await openBox('421033881907');
+    await within(list()).findByText('[B-11-1] 헤어클립 집게핀');
+    const box = server.box('421033881907')!;
+    box.withdrawn = true;
+    box.removals = [];
+
+    scan('8801002');
+
+    expect(
+      await screen.findByText(
+        '다른 사람이 이 상자를 이미 다 뺐어요. 이 상품은 바구니에 넣지 마세요.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('이 상자에 없는 상품을 찍으면 원래 안내를 그대로 보인다', async () => {
+    await setupInspection({ boxes: [WITHDRAWING] });
+    await openBox('421033881907');
+    await within(list()).findByText('[B-11-1] 헤어클립 집게핀');
+
+    scan('8801001');
+
+    expect(
+      await screen.findByText('이 상품은 이 상자에서 뺄 게 없어요.')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/다른 사람이/)).toBeNull();
+  });
+
   it('Esc 는 뺄 상품을 내려놓는다', async () => {
     await setupInspection({ boxes: [WITHDRAWING] });
     // 스캔 큐가 준비되고 Esc 가 등록될 때까지 — 준비 전 내려놓기는 «확인 못 한 스캔» 거절이 맞다

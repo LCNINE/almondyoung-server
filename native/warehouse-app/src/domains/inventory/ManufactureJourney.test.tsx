@@ -188,17 +188,21 @@ function scan(code: string) {
   });
 }
 
-function subTab(name: string) {
-  return within(screen.getByRole('navigation', { name: '하위 탭' })).getByRole(
-    'link',
-    { name }
+async function openManufactureTab() {
+  await userEvent.click(await screen.findByRole('button', { name: '더 보기' }));
+  const panel = await screen.findByRole('dialog', { name: '더 보기' });
+  const row = within(panel).getByText('제조 완료 등록').closest('li');
+  await userEvent.click(
+    within(row as HTMLElement).getByRole('link', { name: '열기' })
   );
+  await screen.findByText('만든 상품의 바코드를 찍으세요');
 }
 
-async function openManufactureTab() {
-  await waitFor(() => expect(subTab('제조 완료')).toBeInTheDocument());
-  await userEvent.click(subTab('제조 완료'));
-  await screen.findByText('만든 상품의 바코드를 찍으세요');
+function findTab() {
+  return within(screen.getByRole('navigation', { name: '작업' })).getByRole(
+    'link',
+    { name: '찾기' }
+  );
 }
 
 describe('제조 완료 등록 여정 (스테이션)', () => {
@@ -208,8 +212,6 @@ describe('제조 완료 등록 여정 (스테이션)', () => {
 
     await openManufactureTab();
 
-    expect(subTab('제조 완료')).toHaveAttribute('data-active', 'true');
-
     scan(BARCODE);
 
     await waitFor(() =>
@@ -218,7 +220,6 @@ describe('제조 완료 등록 여정 (스테이션)', () => {
       )
     );
     expect(await screen.findByText(SKU.name)).toBeInTheDocument();
-    expect(subTab('제조 완료')).toHaveAttribute('data-active', 'true');
     expect(
       await screen.findByText('재고가 있는 위치가 한 곳이라 먼저 골라 뒀어요.')
     ).toBeInTheDocument();
@@ -333,13 +334,22 @@ describe('제조 완료 등록 여정 (스테이션)', () => {
       screen.getByPlaceholderText('상품명·코드 검색'),
       '펌제'
     );
-    await userEvent.click(subTab('재고 조회'));
+    await userEvent.click(findTab());
 
     expect(
       await screen.findByPlaceholderText('상품명 · 코드 · 바코드 검색')
     ).toHaveValue('터번');
 
-    await userEvent.click(subTab('제조 완료'));
+    await userEvent.click(
+      await screen.findByRole('button', { name: '더 보기' })
+    );
+    await userEvent.click(
+      within(
+        within(await screen.findByRole('dialog', { name: '더 보기' }))
+          .getByText('제조 완료 등록')
+          .closest('li') as HTMLElement
+      ).getByRole('link', { name: '열기' })
+    );
 
     expect(await screen.findByPlaceholderText('상품명·코드 검색')).toHaveValue(
       '펌제'
