@@ -48,12 +48,14 @@ export function BottomBar({
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const active = activeWorkTab(pathname);
   const attention = counts.attention?.length ?? null;
-  const settingsLabel = [
+  const settingsText = [
     '설정',
     warehouseName ?? '창고를 고르세요',
     ...(workerName ? [workerName] : []),
-    ...(trouble ? ['확인할 것 있음'] : []),
   ].join(' · ');
+  const settingsLabel = trouble
+    ? `${settingsText} · 확인할 것 있음`
+    : settingsText;
   const side = (panel: BarPanelKey) =>
     cn(
       SIDE_BUTTON,
@@ -76,7 +78,9 @@ export function BottomBar({
             <Link
               key={tab.key}
               to={tab.to}
-              aria-current={on ? 'page' : undefined}
+              activeOptions={{ exact: true }}
+              activeProps={{ 'aria-current': on ? 'page' : undefined }}
+              inactiveProps={{ 'aria-current': on ? 'page' : undefined }}
               className={cn(
                 'flex h-11 items-center gap-1.5 rounded-[10px] px-[18px] text-base',
                 on
@@ -124,7 +128,7 @@ export function BottomBar({
           className={side('settings')}
         >
           {trouble && <Dot />}
-          {settingsLabel.split(' · 확인할 것 있음')[0]}
+          {settingsText}
         </button>
       </div>
     </div>
