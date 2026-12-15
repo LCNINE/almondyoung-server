@@ -101,6 +101,19 @@ export function orderNosText(orderNos: string[]): string {
   return orderNos.length > 0 ? orderNos.join(', ') : '주문번호 없음';
 }
 
+/**
+ * 화면이 알릴 판정 — 번호가 바뀌었어도 지금 번호까지 알린 상자는 정정이 끝나 할 일이 없다.
+ * 기록이 없는 상자는 남긴다: 기록을 남기기 전에 옛 번호를 알렸을 수 있다.
+ */
+export function openAttention(
+  summary: Pick<ConsignmentShipmentSummary, 'attention' | 'handover'>
+): ConsignmentShipmentSummary['attention'] {
+  return summary.attention === 'number_changed' &&
+    summary.handover.state === 'handed'
+    ? null
+    : summary.attention;
+}
+
 /** 서버 판정을 문구로만 바꾼다. 옛 번호 접수가 취소됐다고는 말하지 않는다 */
 export function attentionText(
   attention: ConsignmentShipmentSummary['attention']

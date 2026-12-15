@@ -38,6 +38,7 @@ import {
   holderErrorText,
   mixedText,
   numberText,
+  openAttention,
   orderNosText,
   periodQuery,
   pickupText,
@@ -515,7 +516,7 @@ function WaybillResult({
   const count = groups.length + page.mixed.length;
   const current = handoverCount(page);
   const changed = page.shipments.filter(
-    (s) => s.attention === 'number_changed'
+    (s) => openAttention(s) === 'number_changed'
   ).length;
   const [copied, setCopied] = useState<Copied | null>(null);
   // 기록을 보내는 중이거나 결과를 모르면 복사 목록을 바꾸지 않는다
@@ -671,7 +672,7 @@ function WaybillResult({
 
       <ul className="flex flex-col gap-2">
         {groups.map(({ summary, attempts }) => {
-          const notice = attentionText(summary.attention);
+          const notice = attentionText(openAttention(summary));
           const badge = handoverStateBadge(summary.handover);
           const record = shownRecord(summary);
 
@@ -988,7 +989,7 @@ function HandoverRecordBar({
       <RecordAction
         recordKey={HANDOVER_RECORD}
         runner={runner}
-        title={`복사한 ${copied.label}을 업체에 알렸으면 기록해 주세요.`}
+        title={`복사한 번호를 업체에 알렸으면 기록해 주세요 — ${copied.label}`}
         actionLabel="복사한 번호를 알렸음으로 기록"
         onBusyChange={onBusyChange}
         onDone={onDone}

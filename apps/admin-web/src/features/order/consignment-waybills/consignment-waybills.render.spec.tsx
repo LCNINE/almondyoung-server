@@ -811,6 +811,11 @@ describe('업체에 알렸음 기록', () => {
 
     await user.click(screen.getByRole('button', { name: '지금 번호 복사' }));
     expect(writeText.mock.calls[0][0]).toContain('100000000002');
+    expect(
+      screen.getByText(
+        '복사한 번호를 업체에 알렸으면 기록해 주세요 — ORD-1 지금 번호'
+      )
+    ).toBeTruthy();
     await user.selectOptions(screen.getByLabelText('알린 수단'), 'phone');
     await user.click(
       screen.getByRole('button', { name: '복사한 번호를 알렸음으로 기록' })
@@ -822,6 +827,59 @@ describe('업체에 알렸음 기록', () => {
         method: 'phone',
       })
     );
+  });
+
+  it('지금 번호까지 알린 상자는 정정하라고 하지 않고, 정정이 남은 상자만 센다', async () => {
+    const user = userEvent.setup();
+    const base = page();
+    const done: ConsignmentWaybillPage['shipments'][number] = {
+      ...base.shipments[0],
+      handover: {
+        state: 'handed',
+        last: {
+          ...OLD_RECORD,
+          dispatchAttemptId: 'a2',
+          trackingNo: '100000000002',
+        },
+      },
+    };
+    mockWaybills.mockResolvedValue(page({ shipments: [done] }));
+    const first = renderScreen();
+    await search(user);
+
+    expect(await screen.findByText('전달함')).toBeTruthy();
+    expect(screen.queryAllByText(/번호가 바뀐 상자/)).toHaveLength(0);
+    first.unmount();
+
+    const openId = 'cccccccc-0000-4000-8000-000000000003';
+    mockWaybills.mockResolvedValue(
+      page({
+        rows: [
+          ...base.rows,
+          ...base.rows.map((r) => ({
+            ...r,
+            dispatchAttemptId: `${r.dispatchAttemptId}-open`,
+            shipmentId: openId,
+          })),
+        ],
+        shipments: [
+          done,
+          {
+            ...base.shipments[0],
+            shipmentId: openId,
+            orderNos: ['ORD-2'],
+            handoverDispatchAttemptId: 'a2-open',
+            handover: { state: 'correction_needed', lastOld: OLD_RECORD },
+          },
+        ],
+      })
+    );
+    renderScreen();
+    await search(user);
+
+    expect(await screen.findByText('정정 필요')).toBeTruthy();
+    expect(screen.getByText(/번호가 바뀐 상자가 1개 있어요/)).toBeTruthy();
+    expect(screen.getAllByText(/^번호가 바뀐 상자 —/)).toHaveLength(1);
   });
 
   function invalidBoxPage(state: 'handed_number_invalid' | 'revoked') {
