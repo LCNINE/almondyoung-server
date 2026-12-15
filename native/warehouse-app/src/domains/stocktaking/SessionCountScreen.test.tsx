@@ -213,21 +213,47 @@ describe('SessionCountScreen', () => {
     ).toHaveAccessibleName(/상품 세기/);
   });
 
-  it('선반 스캔이 거절되면 선반 찍기 단계에 머문다', async () => {
+  it('선반 스캔이 거절되면 선반 찍기 단계에 머물고 다음 선반은 받는다', async () => {
+    const calls: Call[] = [];
+    let first = true;
     mountScreen((async (opts: Call) => {
+      calls.push(opts);
       if (opts.path === '/stocktaking/sessions/s-1') return DETAIL;
-      if (opts.path === '/stocktaking/scan-location')
-        throw new ConflictError('not in session', 'LOCATION_NOT_IN_SESSION');
+      if (opts.path === '/stocktaking/scan-location') {
+        if (first) {
+          first = false;
+          throw new ConflictError('not in session', 'NOT_FOUND');
+        }
+        return SCAN_LOCATION;
+      }
       return { items: [], total: 0 };
     }) as ApiClient['request']);
     await userEvent.click(
       await screen.findByRole('button', { name: '스캔:A-01-02' })
     );
-    await screen.findByRole('alert');
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.path === '/stocktaking/scan-location')
+      ).toHaveLength(1)
+    );
     const steps = screen.getByRole('list', { name: '실사 단계' });
+    await waitFor(() =>
+      expect(
+        within(steps).getByRole('listitem', { current: 'step' })
+      ).toHaveAccessibleName(/선반 찍기/)
+    );
+    expect(screen.queryByText('코튼셔츠')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '스캔:A-01-02' }));
+
     expect(
-      within(steps).getByRole('listitem', { current: 'step' })
-    ).toHaveAccessibleName(/선반 찍기/);
+      await screen.findByRole('heading', {
+        name: 'A-01-02 선반의 상품을 하나씩 찍으세요',
+      })
+    ).toBeInTheDocument();
+    expect(
+      calls.filter((c) => c.path === '/stocktaking/scan-location')
+    ).toHaveLength(2);
   });
 
   it('로케이션 스캔이 그 위치의 라인을 띄운다', async () => {
