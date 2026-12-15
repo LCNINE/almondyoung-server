@@ -1,6 +1,12 @@
 /** @jest-environment jsdom */
 import * as React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CustomError } from '@/lib/api/customError';
@@ -907,6 +913,77 @@ describe('업체에 알렸음 기록', () => {
     ).toBeTruthy();
     expect(screen.queryByText(/아무것도 남기지 않았어요/)).toBeNull();
     expect(window.sessionStorage.length).toBe(1);
+  });
+
+  it('처리 중(409)인 기록은 버릴 수 없다 — 버리면 새 키로 한 번 더 남길 수 있다', async () => {
+    const user = userEvent.setup();
+    mockWaybills.mockResolvedValue(invalidBoxPage('handed_number_invalid'));
+    mockRecordRevocation
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockRejectedValueOnce(
+        new CustomError({
+          message: 'in progress',
+          statusCode: 409,
+          response: { code: 'FULFILLMENT_COMMAND_IN_PROGRESS' },
+        })
+      );
+    renderScreen();
+    await search(user);
+    await revokeOnce(user);
+    await user.click(
+      await screen.findByRole('button', { name: '같은 내용으로 다시 확인' })
+    );
+    expect(
+      await screen.findByText(/서버가 아직 처리하는 중이에요/)
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: '보관한 기록 버리기' })
+    ).toBeNull();
+  });
+
+  it('응답을 기다리는 사이 다른 화주를 조회하면, 늦게 온 결과 모름은 그 화주 화면에 끼지 않고 원래 화주 자리에 남는다', async () => {
+    const user = userEvent.setup();
+    const OTHER = { id: 'h-2', name: '위탁 업체 나', isOurAsset: false };
+    mockHolders.mockResolvedValue({
+      data: [HOLDER, OTHER],
+      total: 2,
+      page: 1,
+      limit: 100,
+    });
+    mockWaybills.mockResolvedValue(invalidBoxPage('handed_number_invalid'));
+    let fail: (e: Error) => void = () => undefined;
+    mockRecordRevocation.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        })
+    );
+    renderScreen();
+    await search(user);
+    await revokeOnce(user);
+
+    await user.selectOptions(screen.getByLabelText('화주'), OTHER.id);
+    await user.click(screen.getByRole('button', { name: '조회' }));
+    await waitFor(() =>
+      expect(mockWaybills).toHaveBeenLastCalledWith(
+        expect.objectContaining({ holderId: OTHER.id })
+      )
+    );
+    await act(async () => fail(new Error('Network Error')));
+
+    expect(
+      screen.queryByRole('button', { name: '같은 내용으로 다시 확인' })
+    ).toBeNull();
+    expect(
+      window.sessionStorage.getItem(
+        `consignment-record-outcome:${HOLDER.id}:revocation:${invalidBoxPage('handed_number_invalid').shipments[0].shipmentId}`
+      )
+    ).not.toBeNull();
+
+    await search(user);
+    expect(
+      await screen.findByRole('button', { name: '같은 내용으로 다시 확인' })
+    ).toBeTruthy();
   });
 
   it('같은 키가 다른 내용으로 쓰였으면(409) 확인할 수 없다고 말하고, 상태를 본 뒤 버릴 수 있다', async () => {

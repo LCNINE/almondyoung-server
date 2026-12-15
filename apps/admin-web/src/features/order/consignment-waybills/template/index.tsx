@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
@@ -102,7 +102,11 @@ export default function ConsignmentWaybillsTemplate() {
   );
   const [unreadable, setUnreadable] = useState(0);
   const submittedHolderId = submitted?.holderId ?? null;
+  // 응답이 늦게 온 기록이 그사이 바뀐 화주의 화면에 끼어들지 않게 지금 화주를 따로 든다
+  const shownHolder = useRef<string | null>(null);
+  shownHolder.current = submittedHolderId;
   useEffect(() => {
+    setPendingNotes({});
     if (submittedHolderId === null) return;
     try {
       const loaded = loadPendingRecords(
@@ -117,11 +121,13 @@ export default function ConsignmentWaybillsTemplate() {
     }
   }, [submittedHolderId]);
   // 같은 키를 서버가 아직 처리 중이거나 다른 내용으로 쓰였을 때의 안내 — 기록 종류별
-  const [pendingNotes, setPendingNotes] = useState<Record<string, string>>({});
+  const [pendingNotes, setPendingNotes] = useState<Record<string, PendingNote>>(
+    {}
+  );
   const recordHandover = useRecordConsignmentHandover();
   const recordRevocation = useRecordConsignmentRevocation();
 
-  const setNote = (key: string, note: string | null) =>
+  const setNote = (key: string, note: PendingNote | null) =>
     setPendingNotes((prev) => {
       const next = { ...prev };
       if (note === null) delete next[key];
@@ -129,16 +135,14 @@ export default function ConsignmentWaybillsTemplate() {
       return next;
     });
 
-  const forget = (key: string) => {
-    if (submittedHolderId !== null) {
-      try {
-        window.sessionStorage.removeItem(
-          recordStorageKey(submittedHolderId, key)
-        );
-      } catch {
-        // 지우지 못하면 다음 조회 때 같은 키로 다시 확인하게 된다 — 같은 키라 두 번 남지 않는다
-      }
+  // 보관 자리는 본문의 화주로 정한다 — 화면의 화주가 그사이 바뀌어도 그 기록의 자리를 지운다
+  const forget = (key: string, holder: string) => {
+    try {
+      window.sessionStorage.removeItem(recordStorageKey(holder, key));
+    } catch {
+      // 지우지 못하면 다음 조회 때 같은 키로 다시 확인하게 된다 — 같은 키라 두 번 남지 않는다
     }
+    if (shownHolder.current !== holder) return;
     setUnanswered((prev) => {
       const next = { ...prev };
       delete next[key];
@@ -169,12 +173,13 @@ export default function ConsignmentWaybillsTemplate() {
   const runner: RecordRunner = {
     pendingFor: (key) => unanswered[key],
     run: async (key, request) => {
-      if (submittedHolderId === null)
+      const holder = request.body.request.holderId;
+      if (holder !== shownHolder.current)
         return { kind: 'rejected', message: '화주를 다시 조회해 주세요.' };
       // 보내기 전에 보관한다 — 응답을 못 받고 새로고침해도 같은 키·같은 본문으로 끝낸다
       try {
         window.sessionStorage.setItem(
-          recordStorageKey(submittedHolderId, key),
+          recordStorageKey(holder, key),
           JSON.stringify(request)
         );
       } catch {
@@ -186,23 +191,31 @@ export default function ConsignmentWaybillsTemplate() {
       }
       try {
         const message = await sendRecord(request.body, request.idempotencyKey);
-        forget(key);
+        forget(key, holder);
         toast.success(message);
         return { kind: 'done' };
       } catch (error) {
         const failure = recordFailure(error);
         if (failure.kind === 'rejected') {
-          forget(key);
+          forget(key, holder);
           return failure;
         }
-        // 남았는지 모른다 — 보관을 그대로 두고 같은 키로 다시 확인하게 한다
+        // 남았는지 모른다 — 보관을 그대로 둔다. 그 화주를 다시 조회하면 같은 키로 다시 확인한다
+        if (shownHolder.current !== holder) return { kind: 'pending' };
         setUnanswered((prev) => ({ ...prev, [key]: request }));
         setNote(
           key,
           failure.kind === 'in_progress'
-            ? '서버가 아직 처리하는 중이에요. 잠시 뒤 같은 내용으로 다시 확인해 주세요.'
+            ? {
+                text: '서버가 아직 처리하는 중이에요. 잠시 뒤 같은 내용으로 다시 확인해 주세요.',
+                discardable: false,
+              }
             : failure.kind === 'mismatch'
-              ? '같은 키가 다른 내용이나 다른 담당자로 쓰여 이 화면에서는 결과를 확인할 수 없어요. 상자의 전달 상태로 남았는지 확인한 뒤 보관한 기록을 버려 주세요.'
+              ? {
+                  text: '같은 키가 다른 내용이나 다른 담당자로 쓰여 이 화면에서는 결과를 확인할 수 없어요. 상자의 전달 상태로 남았는지 확인한 뒤 보관한 기록을 버려 주세요.',
+                  // 처리 중인 키는 버리지 못하게 한다 — 버리면 새 키로 한 번 더 남길 수 있다
+                  discardable: true,
+                }
               : null
         );
         return { kind: 'pending' };
@@ -353,7 +366,10 @@ export default function ConsignmentWaybillsTemplate() {
               records={unanswered}
               notes={pendingNotes}
               runner={runner}
-              onDiscard={forget}
+              onDiscard={(key) => {
+                const record = unanswered[key];
+                if (record) forget(key, record.body.request.holderId);
+              }}
             />
           )}
 
@@ -753,6 +769,11 @@ function shownRecord(
   return null;
 }
 
+interface PendingNote {
+  text: string;
+  discardable: boolean;
+}
+
 type RunOutcome =
   | { kind: 'done' }
   /** 남았는지 모른다 — 위 «결과를 모르는 기록»에서 같은 키로 다시 확인한다 */
@@ -782,7 +803,7 @@ function PendingRecordsPanel({
   onDiscard,
 }: {
   records: Record<string, PendingRecord>;
-  notes: Record<string, string>;
+  notes: Record<string, PendingNote>;
   runner: RecordRunner;
   onDiscard: (key: string) => void;
 }) {
@@ -816,8 +837,10 @@ function PendingRecordsPanel({
             같은 내용으로 다시 확인
           </Button>
           {notes[key] && (
+            <span className="w-full text-amber-800">{notes[key].text}</span>
+          )}
+          {notes[key]?.discardable && (
             <>
-              <span className="w-full text-amber-800">{notes[key]}</span>
               <Button
                 size="sm"
                 variant="outline"
