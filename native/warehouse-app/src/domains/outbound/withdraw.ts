@@ -35,14 +35,13 @@ export async function explainRemovalConflict(
 } | null> {
   if (
     !(input.error instanceof ApiError) ||
+    input.error.status !== 409 ||
     !RACE_CODES.has(input.error.code ?? '')
   )
     return null;
 
-  const qs = new URLSearchParams({
-    trackingNo: input.trackingNo,
-    warehouseId: input.warehouseId,
-  });
+  const qs = new URLSearchParams({ trackingNo: input.trackingNo });
+  if (input.warehouseId) qs.set('warehouseId', input.warehouseId);
   let fresh: ShipmentByWaybill;
   try {
     fresh = await api.request<ShipmentByWaybill>({

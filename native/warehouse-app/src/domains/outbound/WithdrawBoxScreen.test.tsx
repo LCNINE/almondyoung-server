@@ -18,7 +18,11 @@ import {
   createMemoryPrefs,
   type DevicePrefs,
 } from '../../core/data/devicePrefs';
-import { ConflictError, type ApiClient } from '../../core/data/httpClient';
+import {
+  ApiError,
+  ConflictError,
+  type ApiClient,
+} from '../../core/data/httpClient';
 import type { Session } from '../../core/auth/session';
 import {
   ScanProvider,
@@ -286,6 +290,43 @@ describe('WithdrawBoxScreen', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '다른 사람이 이 상자를 이미 다 뺐어요. 이 상품은 바구니에 넣지 마세요.'
     );
+  });
+
+  it('409 가 아닌 거절이면 다시 읽지 않고 원래 안내', async () => {
+    const paths: string[] = [];
+    const { user } = mount({
+      prefs: warehousePrefs(),
+      request: async (o) => {
+        paths.push(o.path);
+        if (o.path.startsWith('/shipments/by-waybill'))
+          return { ...shipment, labelState: 'withdrawn', removals: [] };
+        throw new ApiError('m', 503, 'REMOVAL_NOT_PENDING');
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: '스캔:880' }));
+    await screen.findAllByText(/처리됐는지/);
+    expect(screen.queryByText(/다른 사람이/)).toBeNull();
+    expect(paths.some((path) => path.startsWith('/shipments/by-waybill'))).toBe(
+      false
+    );
+  });
+
+  it('다른 사람이 다 뺀 뒤 찍은 상품은 서버로 보내지 않는다', async () => {
+    const posts: string[] = [];
+    const { user } = mount({
+      prefs: warehousePrefs(),
+      request: async (o) => {
+        if (o.path.startsWith('/shipments/by-waybill'))
+          return { ...shipment, labelState: 'withdrawn', removals: [] };
+        posts.push(o.path);
+        throw new ConflictError('m', 'SHIPMENT_NOT_WITHDRAWING');
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: '스캔:880' }));
+    await screen.findByText(/다른 사람이 이 상자를 이미 다 뺐어요/);
+    await user.click(screen.getByRole('button', { name: '스캔:880' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(posts).toHaveLength(1);
   });
 
   it('이 상자에 없는 상품이면 다시 읽어도 원래 안내를 그대로 보인다', async () => {

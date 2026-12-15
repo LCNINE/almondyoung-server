@@ -89,11 +89,13 @@ export function WithdrawWork({
         before: removalsRef.current,
         error,
       });
+
       if (race) {
         setRemovals(race.removals);
         if (race.kind === 'drained') done.current = true;
         onAlert(race.message, input.barcode);
       } else onAlert(errorMessage(error, 'outbound'), input.barcode);
+
       if (!(error instanceof ApiError && error.outcome === 'rejected'))
         throw error;
     }

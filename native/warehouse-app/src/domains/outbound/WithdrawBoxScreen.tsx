@@ -73,11 +73,13 @@ function WithdrawBoxContent({
               error,
             })
           : null;
+
         if (race) {
           setRemovals(race.removals);
           if (race.kind === 'drained') doneRef.current = true;
           setNotice(race.message);
         } else setNotice(errorMessage(error, 'outbound'));
+
         if (!(error instanceof ApiError && error.outcome === 'rejected'))
           throw error;
       }
