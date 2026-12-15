@@ -48,6 +48,8 @@ export interface ReceiptHistoryResult {
   serverTime: string;
   items: ReceiptHistoryItem[];
 }
+export type ReceiptMethodFilter = 'simple' | 'planned';
+
 export interface ReceiptHistoryParams {
   warehouseId: string;
   skuId?: string;
@@ -55,6 +57,7 @@ export interface ReceiptHistoryParams {
   startDate?: string;
   endDate?: string;
   status: ReceiptStatus;
+  method?: ReceiptMethodFilter;
   limit: number;
   offset: number;
 }
