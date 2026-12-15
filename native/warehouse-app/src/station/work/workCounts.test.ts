@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import type { BatchLabelState } from '../../domains/outbound/waybillLabel';
+import { attentionItems } from './workCounts';
+
+function labelState(over: Partial<BatchLabelState>): BatchLabelState {
+  return {
+    shipmentId: 's',
+    workItemId: 'wi',
+    state: 'current',
+    changes: [],
+    issue: null,
+    ...over,
+  };
+}
+
+describe('attentionItems', () => {
+  it('취소 대기를 먼저, 그다음 빼는 중, 마지막에 채우기', () => {
+    const states = [
+      labelState({
+        shipmentId: 's-2',
+        trackingNo: '2',
+        state: 'withdrawing',
+        cancelPending: false,
+      }),
+      labelState({
+        shipmentId: 's-1',
+        trackingNo: '1',
+        state: 'withdrawing',
+        cancelPending: true,
+      }),
+      labelState({
+        shipmentId: 's-3',
+        trackingNo: '3',
+        state: 'current',
+        cancelPending: false,
+      }),
+    ];
+
+    expect(attentionItems(states, 2)).toEqual([
+      { kind: 'cancel', shipmentId: 's-1', trackingNo: '1' },
+      { kind: 'short', shipmentId: 's-2', trackingNo: '2' },
+      { kind: 'refill', count: 2 },
+    ]);
+  });
+
+  it('같은 종류 안에서는 송장 번호 순', () => {
+    const states = [
+      labelState({ shipmentId: 'b', trackingNo: '20', state: 'withdrawing' }),
+      labelState({ shipmentId: 'a', trackingNo: '10', state: 'withdrawing' }),
+    ];
+
+    expect(
+      attentionItems(states, 0).map(
+        (item) => 'trackingNo' in item && item.trackingNo
+      )
+    ).toEqual(['10', '20']);
+  });
+
+  it('급한 일이 없으면 빈 목록', () => {
+    expect(attentionItems([], 0)).toEqual([]);
+  });
+});
