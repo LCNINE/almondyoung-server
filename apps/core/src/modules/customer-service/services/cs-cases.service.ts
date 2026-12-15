@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable, Optional } from '@nestjs/common';
 import { DbService, InjectDb, TxFor } from '@app/db';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { OutboundTenant } from '@app/tenancy';
-import { and, desc, eq, inArray, or, type InferInsertModel } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or, type InferInsertModel } from 'drizzle-orm';
 import { type MergedSchema } from '../../../platform/database/merged-schema';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
 import { BusinessLinkReferenceDto, CreateBusinessLinkDto } from '../../sales-order/dto/create-business-link.dto';
@@ -251,8 +251,9 @@ export class CsCasesService {
             and(eq(wmsTables.businessLinks.sourceType, CS_CASE_REF_TYPE), eq(wmsTables.businessLinks.sourceId, id)),
             and(eq(wmsTables.businessLinks.targetType, CS_CASE_REF_TYPE), eq(wmsTables.businessLinks.targetId, id)),
           ),
-        );
-      const samePair = possibleLinks.find(
+        )
+        .orderBy(asc(wmsTables.businessLinks.createdAt), asc(wmsTables.businessLinks.id));
+      const samePair = possibleLinks.filter(
         (link) =>
           link.sourceType === source.type &&
           link.sourceId === source.id &&
@@ -261,11 +262,10 @@ export class CsCasesService {
           link.targetId === target.id &&
           link.targetExternalRef === target.externalRef,
       );
-      if (samePair) {
-        if (samePair.relationName !== dto.relationName) {
-          throw new ConflictError('같은 업무 연결에 다른 관계가 이미 저장되어 있습니다.');
-        }
-        return this.toBusinessTimelineItem(id, samePair);
+      const sameRelation = samePair.find((link) => link.relationName === dto.relationName);
+      if (sameRelation) return this.toBusinessTimelineItem(id, sameRelation);
+      if (csOrderPair && samePair.length > 0) {
+        throw new ConflictError('같은 업무 연결에 다른 관계가 이미 저장되어 있습니다.');
       }
 
       const values: BusinessLinkInsert = {

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
 import { DbService } from '@app/db';
+import { BadRequestError } from '@app/shared';
 import { eq } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as postgres from 'postgres';
@@ -151,7 +152,7 @@ describeIfDb('주문 CS 접수 원자 저장', () => {
   });
 
   it('rejects a blank subject and replays a trimmed subject consistently', async () => {
-    await expect(service.create({ ...dto, subject: '   ' }, actorId)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.create({ ...dto, subject: '   ' }, actorId)).rejects.toBeInstanceOf(BadRequestError);
     const first = await service.create({ ...dto, subject: ` ${dto.subject} ` }, actorId);
     const replayed = await service.create(dto, actorId);
 

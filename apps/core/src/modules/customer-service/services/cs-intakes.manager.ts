@@ -1,11 +1,6 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { DbService, InjectDb, TxFor } from '@app/db';
+import { BadRequestError, NotFoundError } from '@app/shared';
 import { OutboundTenant } from '@app/tenancy';
 import { and, asc, eq } from 'drizzle-orm';
 import { type MergedSchema } from '../../../platform/database/merged-schema';
@@ -25,7 +20,7 @@ export class CsIntakesManager {
   ) {}
 
   async create(dto: CreateCsIntakeDto, actorId: string) {
-    if (!dto.subject.trim()) throw new BadRequestException('상담 제목을 입력해 주세요.');
+    if (!dto.subject.trim()) throw new BadRequestError('상담 제목을 입력해 주세요.');
 
     const tenantId = this.tenant.tenantId();
     if (!tenantId || this.dbService.currentDatabaseKey() !== tenantId) {
@@ -41,7 +36,7 @@ export class CsIntakesManager {
         .from(wmsTables.salesOrders)
         .where(eq(wmsTables.salesOrders.id, dto.salesOrderId))
         .limit(1);
-      if (!order) throw new NotFoundException('Sales order not found');
+      if (!order) throw new NotFoundError('Sales order not found');
 
       const [created] = await tx
         .insert(csCases)
