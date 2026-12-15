@@ -65,11 +65,15 @@ export const TAB_ACTION_PREFIX = 'tab-';
  * 셸의 탭 액션은 탭 바에 이미 있어 빼되, 키로 빼지 않는다 — 화면이 같은 키를 선언하면(빠진 상자의 F4 «되돌림 적치») 그 액션은 바에 남는다.
  */
 export function functionBarItems(
-  resolved: ReadonlyMap<StationKey, StationAction>
+  resolved: ReadonlyMap<StationKey, StationAction>,
+  shown: ReadonlySet<string> = new Set()
 ): StationAction[] {
   return STATION_KEYS.flatMap((key) => {
     const action = resolved.get(key);
-    return action && action.enabled && !action.id.startsWith(TAB_ACTION_PREFIX)
+    return action &&
+      action.enabled &&
+      !action.id.startsWith(TAB_ACTION_PREFIX) &&
+      !shown.has(action.id)
       ? [action]
       : [];
   });
