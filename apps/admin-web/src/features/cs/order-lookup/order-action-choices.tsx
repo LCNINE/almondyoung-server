@@ -6,11 +6,6 @@ import { usePermissions } from '@/hooks/use-permission';
 
 const LATER_ACTIONS = [
   {
-    label: '상품 바꾸기',
-    reason: '작업 연결을 확인 중입니다.',
-    destination: '주문 담당자에게 넘기세요.',
-  },
-  {
     label: '더 보내기',
     reason: '0원 추가 출고 작업 연결을 확인 중입니다.',
     destination: '출고 담당자에게 넘기세요.',
@@ -83,6 +78,19 @@ export function OrderActionChoices({
       : recipientMissing.length > 0
         ? `필요한 권한: ${recipientMissing.join(', ')}. 권한 있는 주문 담당자에게 넘기세요.`
         : null;
+  const compositionMissing = [
+    !access.permissions.has('order.order.edit') && '주문 편집',
+    !access.permissions.has('order.matching.write') && '상품매칭',
+  ].filter((item): item is string => Boolean(item));
+  const compositionReason = closed
+    ? '닫힌 주문은 상품 구성을 바꿀 수 없습니다.'
+    : !hasLines
+      ? '바꿀 상품 줄이 없습니다.'
+      : access.status !== 'ready'
+        ? '권한 확인 뒤 작업을 고를 수 있습니다.'
+        : compositionMissing.length > 0
+          ? `필요한 권한: ${compositionMissing.join(', ')}. 권한 있는 주문 담당자에게 넘기세요.`
+          : null;
 
   return (
     <section
@@ -118,6 +126,24 @@ export function OrderActionChoices({
               반품·교환 진행 내역
             </Link>
           )}
+        </li>
+        <li className="rounded-md border border-gray-200 p-2">
+          <button
+            type="button"
+            disabled={compositionReason !== null}
+            className="font-medium text-primary underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline"
+            onClick={() =>
+              document
+                .getElementById('cs-line-composition-line')
+                ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+            }
+          >
+            상품 바꾸기
+          </button>
+          <p className="mt-1 text-xs text-gray-600">
+            {compositionReason ??
+              '보낼 SKU 구성을 바꿉니다. 금액 차이는 이 작업에서 정산하지 않음.'}
+          </p>
         </li>
         <li className="rounded-md border border-gray-200 p-2">
           <button

@@ -59,6 +59,7 @@ const permissions = {
     'order.order.read',
     'order.order.edit',
     'order.order.cancel',
+    'order.matching.write',
     'fulfillment.shipment.override_recipient',
     'cs.inquiry.read',
     'cs.inquiry.write',
@@ -389,7 +390,10 @@ async function capture(browser, width) {
     await page
       .getByRole('textbox', { name: '검색어', exact: true })
       .fill('MOCK-1001');
-    await page.getByRole('button', { name: '찾기' }).click();
+    await page
+      .getByLabel('주문 찾기')
+      .getByRole('button', { name: '찾기' })
+      .click();
     await page.getByText('검색 결과 1건').waitFor({ timeout: 30_000 });
     await page
       .getByRole('combobox', { name: '찾을 기준' })
@@ -403,7 +407,10 @@ async function capture(browser, width) {
           response.url().endsWith('/sales-orders/search') &&
           response.request().postDataJSON()?.keyword === 'SIMPLE-TRACK-1'
       ),
-      page.getByRole('button', { name: '찾기' }).click(),
+      page
+        .getByLabel('주문 찾기')
+        .getByRole('button', { name: '찾기' })
+        .click(),
     ]);
 
     await page.getByRole('checkbox', { name: '자세히 찾기' }).check();
@@ -423,7 +430,10 @@ async function capture(browser, width) {
           response.url().endsWith('/sales-orders/search') &&
           response.request().postDataJSON()?.secondaryKeyword === '모의 상품'
       ),
-      page.getByRole('button', { name: '찾기' }).click(),
+      page
+        .getByLabel('주문 찾기')
+        .getByRole('button', { name: '찾기' })
+        .click(),
     ]);
 
     const returnButton = page.getByRole('button', {
@@ -510,6 +520,9 @@ async function capture(browser, width) {
           document.querySelector(
             '[aria-label="받는 분·주소 변경 작업"] form'
           ) !== null,
+        compositionPreviewVisible:
+          document.querySelector('[aria-label="상품 바꾸기 작업"] form') !==
+          null,
       };
     }, hiddenAddress);
 
@@ -565,6 +578,7 @@ async function capture(browser, width) {
       metrics.contactInputVisible !== granted ||
       metrics.cancelPreviewVisible !== granted ||
       metrics.recipientPreviewVisible !== granted ||
+      metrics.compositionPreviewVisible !== granted ||
       unexpected.length > 0 ||
       blockingConsoleErrors.length > 0 ||
       forbiddenWrites > 0 ||
