@@ -33,6 +33,13 @@ const REVIEWED_SIZE_TARGETS = [
     hash: '84e3fc8bec006fae969e6761bfbf6f18970b92737f2c9ecd2246c291ab4cb578',
     relation: 'public.sales_order_lines',
   },
+  // CHECK 추가가 잠금 아래 훑는 표의 크기를 배포 전에 카탈로그 추정치로 확인한다. 행 값은 읽지 않는다.
+  {
+    step: 'idx199-consignment-handovers-size',
+    folderMillis: 1797300546300,
+    hash: '3ad7d50c805893e5dc54359371ebde9b84ca0708fefa8fae56f52b5c83a30af4',
+    relation: 'public.consignment_waybill_handovers',
+  },
 ] as const;
 
 type SizeTarget = (typeof REVIEWED_SIZE_TARGETS)[number];

@@ -243,3 +243,45 @@ describe('idx195 additive columns size', () => {
     expect(write).not.toHaveBeenCalled();
   });
 });
+
+describe('idx199 consignment handovers size', () => {
+  const handoverColumns = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === 1797300546300,
+  )!;
+
+  it('reports only the handover table estimate for the exact pending live Core migration', async () => {
+    expect(handoverColumns.hash).toBe('3ad7d50c805893e5dc54359371ebde9b84ca0708fefa8fae56f52b5c83a30af4');
+    const { query, write } = capture([{ estimated_rows: '12', total_bytes: '16384', index_bytes: '8192' }]);
+
+    await maybeReportMigrationSizes(true, liveCore, [handoverColumns], 1, query, write);
+
+    expect(query.mock.calls.map(([sql]) => /to_regclass\('([^']+)'\)/.exec(sql)?.[1])).toEqual([
+      'public.consignment_waybill_handovers',
+    ]);
+    expect(write.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      {
+        step: 'idx199-consignment-handovers-size',
+        coreSlot: 1,
+        available: 1,
+        estimatedRows: 12,
+        totalBytes: 16384,
+        indexBytes: 8192,
+      },
+    ]);
+  });
+
+  it.each([
+    [false, liveCore, [handoverColumns]],
+    [true, { ...liveCore, stage: 'demo' }, [handoverColumns]],
+    [true, { ...liveCore, service: 'analytics' }, [handoverColumns]],
+    [true, liveCore, [{ ...handoverColumns, hash: 'changed' }]],
+    [true, liveCore, []],
+  ] as const)('does not query outside the reviewed context: %j', async (checkOnly, context, pending) => {
+    const { query, write } = capture([]);
+
+    await maybeReportMigrationSizes(checkOnly, context, [...pending], 1, query, write);
+
+    expect(query).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+});
