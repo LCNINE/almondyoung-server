@@ -580,6 +580,63 @@ describe('업체에 알렸음 기록', () => {
     );
   });
 
+  it('기록을 보내는 동안에는 복사 목록을 바꾸지 못한다', async () => {
+    const user = userEvent.setup();
+    clipboard();
+    mockWaybills.mockResolvedValue(page());
+    mockRecordHandover.mockImplementation(() => new Promise(() => {}));
+    renderScreen();
+    await search(user);
+
+    const copy = (await screen.findByRole('button', {
+      name: '이 쪽 현재 번호 1건 복사',
+    })) as HTMLButtonElement;
+    await user.click(copy);
+    await user.selectOptions(screen.getByLabelText('알린 수단'), 'excel');
+    await user.click(
+      screen.getByRole('button', { name: '복사한 번호를 알렸음으로 기록' })
+    );
+
+    await waitFor(() => expect(copy.disabled).toBe(true));
+  });
+
+  it('응답을 못 받은 뒤 목록까지 못 불러와도, 다시 조회하면 같은 키·같은 본문으로 다시 확인한다', async () => {
+    const user = userEvent.setup();
+    clipboard();
+    mockWaybills
+      .mockResolvedValueOnce(page())
+      .mockRejectedValueOnce(new CustomError({ message: 'x', statusCode: 503 }))
+      .mockResolvedValue(page());
+    mockRecordHandover
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockResolvedValueOnce({
+        recorded: 1,
+        handedOverAt: '2026-01-06T05:00:00.000Z',
+        previouslyRecorded: [],
+      });
+    renderScreen();
+    await search(user);
+
+    await user.click(
+      await screen.findByRole('button', { name: '이 쪽 현재 번호 1건 복사' })
+    );
+    await user.selectOptions(screen.getByLabelText('알린 수단'), 'excel');
+    await user.click(
+      screen.getByRole('button', { name: '복사한 번호를 알렸음으로 기록' })
+    );
+
+    expect(await screen.findByText(/결과를 모르는 기록이 있어요/)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: '조회' }));
+    await user.click(
+      await screen.findByRole('button', { name: '같은 내용으로 다시 확인' })
+    );
+    await waitFor(() => expect(mockRecordHandover).toHaveBeenCalledTimes(2));
+    expect(mockRecordHandover.mock.calls[1]).toEqual(
+      mockRecordHandover.mock.calls[0]
+    );
+  });
+
   it('번호가 그새 바뀌어 거절되면 아무것도 남지 않았다고 하고 다시 조회하라고 한다', async () => {
     const user = userEvent.setup();
     clipboard();
@@ -703,6 +760,10 @@ describe('업체에 알렸음 기록', () => {
       screen.getByText(/김담당 · .* · 이메일 · 100000000001 무효 알림/)
     ).toBeTruthy();
 
+    // 서버는 이 상자에서 알렸던 옛 번호 전부에 남긴다 — 화면도 전부라고 말한다
+    expect(
+      screen.getByText(/알렸던 옛 번호는 전부 지금 무효예요/)
+    ).toBeTruthy();
     // 무효 알림 기록은 알린 번호가 무효인 상자에만 있다
     expect(
       screen.getAllByRole('button', { name: '무효 알림 기록' })

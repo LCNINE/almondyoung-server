@@ -14,6 +14,8 @@ import type {
   ConsignmentWaybillPage,
   ConsignmentWaybillQuery,
   ConsignmentWaybillRow,
+  RecordConsignmentHandoverRequest,
+  RecordConsignmentRevocationRequest,
 } from '@/lib/api/domains/orders/carrier-tracking.client';
 import {
   useConsignmentHolders,
@@ -86,6 +88,18 @@ export default function ConsignmentWaybillsTemplate() {
     [submitted]
   );
   const waybills = useConsignmentWaybills(query);
+  // 결과를 모르는 기록 요청 — 목록을 다시 못 불러와 아래가 사라져도 같은 키·같은 본문으로 다시 보낼 수 있게 여기 둔다
+  const [unanswered, setUnanswered] = useState<UnansweredRecords>({});
+  const pending: PendingRecords = {
+    get: (key) => unanswered[key],
+    set: (key, value) =>
+      setUnanswered((prev) => {
+        const next = { ...prev };
+        if (value) next[key] = value;
+        else delete next[key];
+        return next;
+      }),
+  };
 
   const holderList = holders.data?.data ?? [];
 
@@ -220,14 +234,23 @@ export default function ConsignmentWaybillsTemplate() {
           </p>
 
           {waybills.isError ? (
-            <p role="alert" className="text-sm text-red-600">
-              {waybillErrorText(waybills.error)}
-            </p>
+            <>
+              <p role="alert" className="text-sm text-red-600">
+                {waybillErrorText(waybills.error)}
+              </p>
+              {Object.keys(unanswered).length > 0 && (
+                <p role="alert" className="text-sm text-amber-800">
+                  결과를 모르는 기록이 있어요. 목록을 다시 불러오면 같은
+                  내용으로 다시 확인할 수 있어요.
+                </p>
+              )}
+            </>
           ) : waybills.isPending ? (
             <p className="text-sm text-muted-foreground">불러오는 중…</p>
           ) : (
             <WaybillResult
               holderId={submitted.holderId}
+              pending={pending}
               page={waybills.data}
               needsCheck={submitted.needsCheck}
               refreshing={waybills.isFetching}
@@ -331,6 +354,7 @@ interface Copied {
 
 function WaybillResult({
   holderId,
+  pending,
   page,
   needsCheck,
   refreshing,
@@ -339,6 +363,7 @@ function WaybillResult({
   onNext,
 }: {
   holderId: string;
+  pending: PendingRecords;
   page: ConsignmentWaybillPage;
   /** 서버가 기간 전체에서 다시 확인할 상자만 골라 준 쪽이다 */
   needsCheck: boolean;
@@ -355,8 +380,10 @@ function WaybillResult({
     (s) => s.attention === 'number_changed'
   ).length;
   const [copied, setCopied] = useState<Copied | null>(null);
-  // 결과를 모르는 기록이 있으면 복사 목록을 바꾸지 않는다 — 다시 보낼 때 같은 내용이어야 한다
-  const [recordUnknown, setRecordUnknown] = useState(false);
+  // 기록을 보내는 중이거나 결과를 모르면 복사 목록을 바꾸지 않는다
+  const [recordBusy, setRecordBusy] = useState(false);
+  const handoverPending = pending.get(HANDOVER_RECORD) !== undefined;
+  const recordLocked = recordBusy || handoverPending;
 
   const staffAccess = useCan(['iam.staff_name.read']);
   const recorders = page.shipments.flatMap((s) => {
@@ -428,7 +455,7 @@ function WaybillResult({
           <Button
             size="sm"
             variant="outline"
-            disabled={current === 0 || refreshing || recordUnknown}
+            disabled={current === 0 || refreshing || recordLocked}
             onClick={copyHandover}
           >
             이 쪽 현재 번호 {current}건 복사
@@ -452,12 +479,13 @@ function WaybillResult({
         </div>
       </div>
 
-      {copied && (
+      {(copied || handoverPending) && (
         <Can run={useRecordConsignmentHandover}>
           <HandoverRecordBar
             holderId={holderId}
             copied={copied}
-            onUnknownChange={setRecordUnknown}
+            pending={pending}
+            onBusyChange={setRecordBusy}
             onDone={() => setCopied(null)}
           />
         </Can>
@@ -560,7 +588,7 @@ function WaybillResult({
                         size="sm"
                         variant="outline"
                         className="h-7"
-                        disabled={refreshing || recordUnknown}
+                        disabled={refreshing || recordLocked}
                         onClick={() => void copyOne(summary)}
                       >
                         지금 번호 복사
@@ -574,6 +602,7 @@ function WaybillResult({
                   <RevocationRecord
                     holderId={holderId}
                     shipmentId={summary.shipmentId}
+                    pending={pending}
                   />
                 </Can>
               )}
@@ -608,64 +637,85 @@ function shownRecord(
   return null;
 }
 
+const HANDOVER_RECORD = 'handover';
+const revocationRecord = (shipmentId: string) => `revocation:${shipmentId}`;
+
+/** 결과를 모르는 기록 — 처음 보낸 본문·키·문구를 그대로 들고 있다 */
+type RecordBody =
+  | { kind: 'handover'; request: RecordConsignmentHandoverRequest }
+  | { kind: 'revocation'; request: RecordConsignmentRevocationRequest };
+interface Unanswered {
+  body: RecordBody;
+  idempotencyKey: string;
+  label: string;
+}
+type UnansweredRecords = Partial<Record<string, Unanswered>>;
+interface PendingRecords {
+  get: (key: string) => Unanswered | undefined;
+  set: (key: string, value: Unanswered | null) => void;
+}
+
 /**
- * 고른 수단으로 기록을 보낸다. 응답을 못 받으면 같은 키·같은 내용으로 다시 보내 결과를 확인한다 —
- * 서버가 처음 결과를 돌려주므로 두 번 남지 않는다.
+ * 고른 수단으로 기록을 보낸다. 본문은 처음 누를 때 한 번 만들어 키와 함께 둔다 — 응답을 못 받으면
+ * 그 본문·키 그대로 다시 보내므로 서버가 처음 결과를 돌려주고 두 번 남지 않는다.
  */
 function RecordAction({
+  recordKey,
+  pending,
   title,
   actionLabel,
+  buildBody,
+  label,
   send,
-  onUnknownChange,
+  onBusyChange,
   onDone,
 }: {
+  recordKey: string;
+  pending: PendingRecords;
   title: string;
   actionLabel: string;
-  send: (
-    method: ConsignmentHandoverMethod,
-    idempotencyKey: string
-  ) => Promise<string>;
-  onUnknownChange?: (unknown: boolean) => void;
+  /** null 이면 보낼 것이 없다 */
+  buildBody: (method: ConsignmentHandoverMethod) => RecordBody | null;
+  label: string;
+  send: (body: RecordBody, idempotencyKey: string) => Promise<string>;
+  onBusyChange?: (busy: boolean) => void;
   onDone?: () => void;
 }) {
   const id = useId();
   const [method, setMethod] = useState<ConsignmentHandoverMethod | ''>('');
-  const [unanswered, setUnanswered] = useState<{
-    method: ConsignmentHandoverMethod;
-    idempotencyKey: string;
-  } | null>(null);
   const [rejected, setRejected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const unanswered = pending.get(recordKey);
 
-  const markUnknown = (next: typeof unanswered) => {
-    setUnanswered(next);
-    onUnknownChange?.(next !== null);
+  const markBusy = (next: boolean) => {
+    setBusy(next);
+    onBusyChange?.(next);
   };
 
-  const run = async (request: NonNullable<typeof unanswered>) => {
-    setBusy(true);
+  const run = async (request: { body: RecordBody; idempotencyKey: string }) => {
+    markBusy(true);
     setRejected(null);
     try {
-      const message = await send(request.method, request.idempotencyKey);
-      markUnknown(null);
+      const message = await send(request.body, request.idempotencyKey);
+      pending.set(recordKey, null);
       toast.success(message);
       onDone?.();
     } catch (error) {
       const failure = recordFailure(error);
       if (failure.kind === 'unknown') {
-        markUnknown(request);
+        pending.set(recordKey, { ...request, label });
       } else {
-        markUnknown(null);
+        pending.set(recordKey, null);
         setRejected(failure.message);
       }
     } finally {
-      setBusy(false);
+      markBusy(false);
     }
   };
 
   return (
     <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
-      <span>{title}</span>
+      <span>{unanswered ? unanswered.label : title}</span>
       {unanswered ? (
         <>
           <span role="alert" className="text-amber-800">
@@ -675,7 +725,13 @@ function RecordAction({
           <Button
             size="sm"
             disabled={busy}
-            onClick={() => void run(unanswered)}
+            onClick={() =>
+              // 처음 보낸 본문 그대로
+              void run({
+                body: unanswered.body,
+                idempotencyKey: unanswered.idempotencyKey,
+              })
+            }
           >
             같은 내용으로 다시 확인
           </Button>
@@ -689,6 +745,7 @@ function RecordAction({
             id={id}
             className="h-8 rounded-md border bg-background px-2 text-sm"
             value={method}
+            disabled={busy}
             onChange={(e) =>
               setMethod(
                 HANDOVER_METHODS.find((m) => m.value === e.target.value)
@@ -706,10 +763,11 @@ function RecordAction({
           <Button
             size="sm"
             disabled={busy || method === ''}
-            onClick={() =>
-              method !== '' &&
-              void run({ method, idempotencyKey: crypto.randomUUID() })
-            }
+            onClick={() => {
+              if (method === '') return;
+              const body = buildBody(method);
+              if (body) void run({ body, idempotencyKey: crypto.randomUUID() });
+            }}
           >
             {actionLabel}
           </Button>
@@ -727,15 +785,18 @@ function RecordAction({
 function HandoverRecordBar({
   holderId,
   copied,
-  onUnknownChange,
+  pending,
+  onBusyChange,
   onDone,
 }: {
   holderId: string;
-  copied: Copied;
-  onUnknownChange: (unknown: boolean) => void;
+  copied: Copied | null;
+  pending: PendingRecords;
+  onBusyChange: (busy: boolean) => void;
   onDone: () => void;
 }) {
   const record = useRecordConsignmentHandover();
+  const title = `복사한 ${copied?.label ?? '번호'}을 업체에 알렸으면 기록해 주세요.`;
 
   return (
     <section
@@ -743,17 +804,27 @@ function HandoverRecordBar({
       className="rounded-md border border-sky-200 bg-sky-50"
     >
       <RecordAction
-        title={`복사한 ${copied.label}을 업체에 알렸으면 기록해 주세요.`}
+        recordKey={HANDOVER_RECORD}
+        pending={pending}
+        title={title}
+        label={title}
         actionLabel="복사한 번호를 알렸음으로 기록"
-        onUnknownChange={onUnknownChange}
+        onBusyChange={onBusyChange}
         onDone={onDone}
-        send={async (method, idempotencyKey) => {
-          const result = await record.mutateAsync({
+        buildBody={(method) =>
+          copied && {
+            kind: 'handover',
             request: {
               holderId,
               dispatchAttemptIds: copied.dispatchAttemptIds,
               method,
             },
+          }
+        }
+        send={async (body, idempotencyKey) => {
+          if (body.kind !== 'handover') throw new Error('다른 기록의 본문');
+          const result = await record.mutateAsync({
+            request: body.request,
             idempotencyKey,
           });
           return result.previouslyRecorded.length > 0
@@ -765,28 +836,43 @@ function HandoverRecordBar({
   );
 }
 
-/** 지금 번호가 없는데 옛 번호를 알린 상자 — 업체에 그 번호가 무효라고 알렸음을 남긴다(택배사 접수 취소와는 별개) */
+/**
+ * 지금 번호가 없는데 옛 번호를 알린 상자 — 업체에 그 번호가 무효라고 알렸음을 남긴다(택배사 접수 취소와는 별개).
+ * 서버는 이 상자에서 알렸고 아직 무효 알림이 없는 옛 번호 전부에 남긴다.
+ */
 function RevocationRecord({
   holderId,
   shipmentId,
+  pending,
 }: {
   holderId: string;
   shipmentId: string;
+  pending: PendingRecords;
 }) {
   const revoke = useRecordConsignmentRevocation();
+  const title =
+    '이 상자에서 업체에 알렸던 옛 번호는 전부 지금 무효예요. 알렸던 번호 모두 무효라고 업체에 알렸으면 기록해 주세요.';
 
   return (
     <div className="border-b bg-red-50/40">
       <RecordAction
-        title="알렸던 번호가 지금은 무효예요. 업체에 알렸으면 기록해 주세요."
+        recordKey={revocationRecord(shipmentId)}
+        pending={pending}
+        title={title}
+        label={title}
         actionLabel="무효 알림 기록"
-        send={async (method, idempotencyKey) => {
+        buildBody={(method) => ({
+          kind: 'revocation',
+          request: { holderId, shipmentIds: [shipmentId], method },
+        })}
+        send={async (body, idempotencyKey) => {
+          if (body.kind !== 'revocation') throw new Error('다른 기록의 본문');
           const result = await revoke.mutateAsync({
-            request: { holderId, shipmentIds: [shipmentId], method },
+            request: body.request,
             idempotencyKey,
           });
           return result.revoked > 0
-            ? '옛 번호가 무효라고 알렸음을 기록했어요.'
+            ? `알렸던 옛 번호 ${result.revoked}개가 무효라고 알렸음을 기록했어요.`
             : '다른 담당자가 먼저 무효 알림을 기록했어요.';
         }}
       />
