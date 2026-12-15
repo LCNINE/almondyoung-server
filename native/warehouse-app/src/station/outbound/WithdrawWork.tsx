@@ -152,23 +152,26 @@ export function WithdrawWork({
       }
       sentence={
         <>
-          <WorkSentence
-            note={
-              cause === 'short-pick' ? (
-                <>
-                  <strong className="font-semibold">결품을 등록했어요</strong>
-                  {
-                    ' · 이 상자는 배치에서 빠져요. 담은 상품을 꺼내 찍고 되돌림 바구니에 넣어 주세요.'
-                  }
-                </>
-              ) : (
-                '꺼낸 상품을 찍고 되돌림 바구니에 넣어 주세요.'
-              )
-            }
-          >
-            담은 상품을 빼세요
-          </WorkSentence>
-          <AlertLine alert={alert} />
+          {alert ? (
+            <AlertLine alert={alert} />
+          ) : (
+            <WorkSentence
+              note={
+                cause === 'short-pick' ? (
+                  <>
+                    <strong className="font-semibold">결품을 등록했어요</strong>
+                    {
+                      ' · 이 상자는 배치에서 빠져요. 담은 상품을 꺼내 찍고 되돌림 바구니에 넣어 주세요.'
+                    }
+                  </>
+                ) : (
+                  '꺼낸 상품을 찍고 되돌림 바구니에 넣어 주세요.'
+                )
+              }
+            >
+              담은 상품을 빼세요
+            </WorkSentence>
+          )}
           {queue.error() ? (
             <QueueTrouble
               storage={!!queue.storageError()}

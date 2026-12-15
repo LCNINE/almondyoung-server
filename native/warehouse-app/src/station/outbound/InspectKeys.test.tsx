@@ -255,9 +255,7 @@ describe('검수 중 기능키(스펙 §6.3)', () => {
     press('F11');
     press('F11');
     release();
-    expect(
-      await screen.findByText('담은 상품을 빼세요')
-    ).toBeInTheDocument();
+    expect(await screen.findByText('담은 상품을 빼세요')).toBeInTheDocument();
     expect(server.excludes).toHaveLength(1);
   });
 
@@ -282,9 +280,7 @@ describe('검수 중 기능키(스펙 §6.3)', () => {
     await enabledKey(/상자 빼기 확정/);
     expect(server.excludes).toEqual([]);
     press('F11');
-    expect(
-      await screen.findByText('담은 상품을 빼세요')
-    ).toBeInTheDocument();
+    expect(await screen.findByText('담은 상품을 빼세요')).toBeInTheDocument();
     expect(server.excludes).toEqual([
       { batchId: 'b-1', shipmentId: 's-1', reason: STATION_WITHDRAW_REASON },
     ]);
@@ -368,9 +364,7 @@ describe('검수 중 기능키(스펙 §6.3)', () => {
     expect(server.excludes).toHaveLength(1);
     // 떠 있던 조회가 서버의 지금 상태(빼는 중)로 연다
     await act(async () => releaseLookup());
-    expect(
-      await screen.findByText('담은 상품을 빼세요')
-    ).toBeInTheDocument();
+    expect(await screen.findByText('담은 상품을 빼세요')).toBeInTheDocument();
     expect(server.excludes).toHaveLength(1);
   });
 

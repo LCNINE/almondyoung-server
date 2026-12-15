@@ -108,7 +108,6 @@ export interface InspectionRow {
   shipmentLineId: string;
   name: string;
   imageFileIds: string[];
-  /** 등록 바코드 중 첫째 — 옛 core 면 null */
   barcode: string | null;
   /** 배정 위치(송장 순서)와 위치별 수량 — 보여 주기만 한다(§6.4). 옛 core 면 [] */
   locations: Array<{ code: string; qty: number }>;

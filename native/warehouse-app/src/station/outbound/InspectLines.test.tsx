@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { InspectionRow } from '../../domains/outbound/inspection';
 import { CurrentItem } from './CurrentItem';
-import { InspectLines } from './InspectLines';
+import { currentRowOf, InspectLines } from './InspectLines';
 
 vi.mock('../../app/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../app/config')>()),
@@ -72,6 +72,14 @@ describe('이 상자에 담을 상품', () => {
 
     expect(screen.getByText('A-01-05 ×2')).toBeInTheDocument();
     expect(screen.getByText('A-01-06 ×1')).toBeInTheDocument();
+  });
+});
+
+describe('지금 줄', () => {
+  it('직전에 찍은 줄이 덜 찼으면 그 줄이 지금 줄이다 — 이 상품 전량 F8 의 대상과 같다', () => {
+    expect(currentRowOf(ROWS, 'b')?.shipmentLineId).toBe('b');
+    expect(currentRowOf(ROWS, 'c')?.shipmentLineId).toBe('a');
+    expect(currentRowOf(ROWS, null)?.shipmentLineId).toBe('a');
   });
 });
 

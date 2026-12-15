@@ -857,7 +857,13 @@ function Inspection({
           }
           sentence={
             <>
-              <WorkSentence note="옛 송장은 버리고 새 송장을 찍으세요">
+              <WorkSentence
+                note={
+                  view.print.kind === 'failed'
+                    ? undefined
+                    : '옛 송장은 버리고 새 송장을 찍으세요'
+                }
+              >
                 {view.print.kind === 'printing'
                   ? '새 송장 출력 중'
                   : view.print.kind === 'failed'

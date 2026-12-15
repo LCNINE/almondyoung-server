@@ -106,7 +106,6 @@ function ShipmentSummary({
 
 const DOT = <span className="mx-1.5 text-[#a1a1aa]">·</span>;
 
-/** 작업 틀 위 한 줄 `출고 · 송장 … · 받는 분 · 택배사 · 배치 N상자 중 M번째` */
 export function ShipmentMeta({
   work,
   trackingNo,
@@ -545,7 +544,6 @@ export function WaitingBatchLine({ batch }: { batch: WaitingBatch }) {
   );
 }
 
-/** 방금 찍은 것의 거절 사유 한 줄 */
 export function AlertLine({ alert }: { alert: ScanFeedback | null }) {
   if (!alert) return null;
 

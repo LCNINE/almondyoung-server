@@ -275,6 +275,9 @@ describe('뺄 상품(스펙 §6.2 withdrawing)', () => {
         '다른 사람이 이 상자를 이미 다 뺐어요. 이 상품은 바구니에 넣지 마세요.'
       )
     ).toBeInTheDocument();
+    expect(
+      screen.queryByText('꺼낸 상품을 찍고 되돌림 바구니에 넣어 주세요.')
+    ).toBeNull();
   });
 
   it('다른 사람이 다른 상품을 뺀 사이 이 상자에 없는 상품을 찍으면 원래 안내', async () => {

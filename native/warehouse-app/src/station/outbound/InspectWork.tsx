@@ -152,7 +152,6 @@ export function InspectWork({
   onShortPicked(box: ShipmentByWaybill, result: ShortPickResult): void;
   /** 결품이 확정 거절됐다(보내기 전 판정 포함) — 부모가 박스를 다시 조회해 새 수량으로 다시 그린 뒤 사유를 보인다 */
   onShortPickRefused(box: ShipmentByWaybill, message: string): void;
-  /** 이 상자가 든 배치의 진행 — 없으면 위 줄에서 뺀다 */
   batchPlace?: { done: number; total: number } | null;
 }) {
   const api = useApiClient();
@@ -556,10 +555,18 @@ export function InspectWork({
             ) : null}
           </section>
         }
-        list={<InspectLines rows={rows} total={totals} />}
+        list={
+          <InspectLines
+            rows={rows}
+            total={totals}
+            lastLineId={work.lastScan?.shipmentLineId ?? null}
+          />
+        }
         side={
           <>
-            <CurrentItem row={currentRowOf(rows)} />
+            <CurrentItem
+              row={currentRowOf(rows, work.lastScan?.shipmentLineId ?? null)}
+            />
             <RecentList entries={recent} />
           </>
         }

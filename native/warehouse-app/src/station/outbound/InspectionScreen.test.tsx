@@ -1002,6 +1002,9 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
       )
     );
     expect(screen.queryByText('새 송장을 먼저 찍어 주세요.')).toBeNull();
+    expect(
+      screen.queryByText('옛 송장은 버리고 새 송장을 찍으세요')
+    ).toBeNull();
   });
 
   it('새 송장을 다시 출력하면 지난 «새 송장을 먼저» 줄은 지운다 — 다시 출력이 실패해도 남기지 않는다', async () => {

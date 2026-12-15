@@ -4,19 +4,26 @@ import { ItemPhoto } from './CurrentItem';
 import { LocationCell } from './panels';
 
 export function currentRowOf(
-  rows: readonly InspectionRow[]
+  rows: readonly InspectionRow[],
+  lastLineId: string | null
 ): InspectionRow | null {
-  return rows.find((row) => !row.done) ?? null;
+  return (
+    rows.find((row) => row.shipmentLineId === lastLineId && !row.done) ??
+    rows.find((row) => !row.done) ??
+    null
+  );
 }
 
 export function InspectLines({
   rows,
   total,
+  lastLineId = null,
 }: {
   rows: InspectionRow[];
   total: { scanned: number; ordered: number };
+  lastLineId?: string | null;
 }) {
-  const current = currentRowOf(rows);
+  const current = currentRowOf(rows, lastLineId);
 
   return (
     <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#e4e4e7] bg-white">
