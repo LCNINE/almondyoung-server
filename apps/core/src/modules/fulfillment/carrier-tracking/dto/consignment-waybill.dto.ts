@@ -1,7 +1,23 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsInt, IsISO8601, IsOptional, Matches } from 'class-validator';
-import { SAME_ORDER_HANDOVER_LIMIT } from '../consignment-handover.judge';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsOptional,
+  IsUUID,
+  Matches,
+} from 'class-validator';
+import {
+  CONSIGNMENT_HANDOVER_METHODS,
+  SAME_ORDER_HANDOVER_LIMIT,
+  type ConsignmentHandoverKind,
+  type ConsignmentHandoverMethod,
+} from '../consignment-handover.judge';
 import { MAX_PAGE_LIMIT, MAX_PAGE_OFFSET, MAX_PERIOD_DAYS } from '../consignment-waybill.reader';
 
 /** 날짜만 주면 어느 시간대의 하루인지 갈리므로 시각과 시간대를 함께 받는다 */
@@ -81,16 +97,27 @@ export class ConsignmentHandoverRecordDto {
   @ApiProperty({ description: '업체에 알린 송장번호' }) trackingNo!: string;
   @ApiProperty({ description: '업체에 알렸다고 기록한 시각' }) handedOverAt!: Date;
   @ApiProperty({ description: '기록한 관리자 계정 id' }) recordedBy!: string;
+  @ApiProperty({ enum: CONSIGNMENT_HANDOVER_METHODS, description: '업체에 알린 수단' })
+  method!: ConsignmentHandoverMethod;
+  @ApiProperty({
+    enum: ['handover', 'revoke'],
+    description: 'handover = 번호를 알림, revoke = 그 번호가 무효라고 알림',
+  })
+  kind!: ConsignmentHandoverKind;
 }
 
 export class ConsignmentHandoverStateDto {
   @ApiProperty({
-    enum: ['undetermined', 'handed_number_invalid', 'not_handed', 'handed', 'correction_needed'],
+    enum: ['undetermined', 'handed_number_invalid', 'not_handed', 'handed', 'correction_needed', 'revoked'],
     description:
-      'undetermined = 알릴 번호가 하나로 정해지지 않음, handed_number_invalid = 지금 알릴 번호가 없는데 무효가 된 이 상자 번호를 알림, not_handed = 알린 기록 없음, handed = 지금 번호를 알림, correction_needed = 옛 번호만 알림(정정 필요)',
+      'undetermined = 알릴 번호가 하나로 정해지지 않음, handed_number_invalid = 지금 알릴 번호가 없는데 무효가 된 이 상자 번호를 알림, not_handed = 알린 기록 없음, handed = 지금 번호를 알림, correction_needed = 옛 번호만 알림(정정 필요), revoked = 지금 번호가 없고 알렸던 번호마다 무효라고 알림(택배사 접수 취소와는 별개)',
   })
-  state!: 'undetermined' | 'handed_number_invalid' | 'not_handed' | 'handed' | 'correction_needed';
-  @ApiProperty({ type: ConsignmentHandoverRecordDto, required: false, description: 'handed 일 때 가장 늦은 기록' })
+  state!: 'undetermined' | 'handed_number_invalid' | 'not_handed' | 'handed' | 'correction_needed' | 'revoked';
+  @ApiProperty({
+    type: ConsignmentHandoverRecordDto,
+    required: false,
+    description: 'handed 일 때 가장 늦은 기록, revoked 일 때 가장 늦은 무효 알림',
+  })
   last?: ConsignmentHandoverRecordDto;
   @ApiProperty({
     type: ConsignmentHandoverRecordDto,
@@ -155,4 +182,70 @@ export class ConsignmentWaybillPageDto {
   @ApiProperty() limit!: number;
   @ApiProperty() offset!: number;
   @ApiProperty({ description: 'true 면 다시 확인할 상자만 고른 쪽이다' }) needsCheck!: boolean;
+}
+
+export class RecordConsignmentHandoverDto {
+  @ApiProperty({
+    type: [String],
+    description: `업체에 알린 번호를 낸 출고(조회 응답의 handoverDispatchAttemptId). 1~${MAX_PAGE_LIMIT}개`,
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_PAGE_LIMIT)
+  @IsUUID('all', { each: true })
+  dispatchAttemptIds!: string[];
+
+  @ApiProperty({ enum: CONSIGNMENT_HANDOVER_METHODS, description: '업체에 알린 수단 — 반드시 고른다' })
+  @IsIn(CONSIGNMENT_HANDOVER_METHODS)
+  method!: ConsignmentHandoverMethod;
+}
+
+export class RecordConsignmentRevocationDto {
+  @ApiProperty({
+    type: [String],
+    description: `알렸던 번호가 무효라고 알린 상자(지금 알릴 번호가 없는 상자). 1~${MAX_PAGE_LIMIT}개`,
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_PAGE_LIMIT)
+  @IsUUID('all', { each: true })
+  shipmentIds!: string[];
+
+  @ApiProperty({ enum: CONSIGNMENT_HANDOVER_METHODS, description: '업체에 알린 수단 — 반드시 고른다' })
+  @IsIn(CONSIGNMENT_HANDOVER_METHODS)
+  method!: ConsignmentHandoverMethod;
+}
+
+export class ConsignmentPreviousHandoverDto {
+  @ApiProperty() dispatchAttemptId!: string;
+  @ApiProperty({ description: '같은 번호를 앞서 기록한 관리자 계정 id' }) recordedBy!: string;
+  @ApiProperty({ description: 'ISO 시각' }) handedOverAt!: string;
+}
+
+export class ConsignmentHandoverResultDto {
+  @ApiProperty({ description: '남긴 기록 수' }) recorded!: number;
+  @ApiProperty({ description: '기록 시각(ISO)' }) handedOverAt!: string;
+  @ApiProperty({
+    type: [ConsignmentPreviousHandoverDto],
+    description: '같은 번호를 앞서 기록한 사람마다 가장 늦은 기록',
+  })
+  previouslyRecorded!: ConsignmentPreviousHandoverDto[];
+}
+
+export class ConsignmentPreviousRevocationDto {
+  @ApiProperty() shipmentId!: string;
+  @ApiProperty() dispatchAttemptId!: string;
+  @ApiProperty({ description: '무효 알림을 먼저 남긴 관리자 계정 id' }) recordedBy!: string;
+  @ApiProperty({ description: 'ISO 시각' }) handedOverAt!: string;
+  @ApiProperty({ enum: CONSIGNMENT_HANDOVER_METHODS }) method!: ConsignmentHandoverMethod;
+}
+
+export class ConsignmentRevocationResultDto {
+  @ApiProperty({ description: '새로 남긴 무효 알림 수. 다른 담당자가 이미 남긴 상자는 세지 않는다' }) revoked!: number;
+  @ApiProperty({ description: '기록 시각(ISO)' }) revokedAt!: string;
+  @ApiProperty({
+    type: [ConsignmentPreviousRevocationDto],
+    description: '이미 무효 알림이 있던 상자의 가장 늦은 기록',
+  })
+  previouslyRevoked!: ConsignmentPreviousRevocationDto[];
 }

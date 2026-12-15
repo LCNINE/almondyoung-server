@@ -43,6 +43,10 @@ import type {
 } from '../../sales-order/manual-order-input/manual-order-input.types';
 // 타입만 가져온다 — 배정 함수 파일은 아무것도 import 하지 않아 순환이 생기지 않는다
 import type { AllocationTier } from '../../fulfillment/stock-allocation/allocate';
+import type {
+  ConsignmentHandoverKind,
+  ConsignmentHandoverMethod,
+} from '../../fulfillment/carrier-tracking/consignment-handover.judge';
 
 /*───────────────────────────
  * ENUM DECLARATIONS
@@ -4963,6 +4967,12 @@ export const consignmentWaybillHandovers = pgTable(
     trackingNo: varchar('tracking_no', { length: 64 }).notNull(),
     handedOverAt: timestamp('handed_over_at', { withTimezone: true }).notNull(),
     recordedBy: varchar('recorded_by', { length: 255 }).notNull(),
+    /**
+     * 업체에 알린 수단. 기본값은 이 칸이 생기기 전 기록을 채우는 데만 쓴다 — 새 기록은 언제나 고른 값을 넣는다.
+     */
+    method: varchar('method', { length: 16 }).$type<ConsignmentHandoverMethod>().notNull().default('other'),
+    /** handover = 번호를 알림, revoke = 알렸던 번호가 지금은 무효라고 알림 */
+    kind: varchar('kind', { length: 16 }).$type<ConsignmentHandoverKind>().notNull().default('handover'),
     /** 한 번에 남긴 묶음 — 같은 키 재전송을 판정한 명령 */
     commandRequestId: uuid('command_request_id')
       .notNull()
@@ -4972,6 +4982,11 @@ export const consignmentWaybillHandovers = pgTable(
     idxShipment: index('idx_consignment_waybill_handovers_shipment').on(t.shipmentId, t.handedOverAt, t.id),
     idxAttempt: index('idx_consignment_waybill_handovers_attempt').on(t.dispatchAttemptId),
     idxCommand: index('idx_consignment_waybill_handovers_command').on(t.commandRequestId),
+    ckMethod: check(
+      'ck_consignment_waybill_handovers_method',
+      sql`${t.method} IN ('excel','messenger','email','phone','other')`,
+    ),
+    ckKind: check('ck_consignment_waybill_handovers_kind', sql`${t.kind} IN ('handover','revoke')`),
   }),
 );
 

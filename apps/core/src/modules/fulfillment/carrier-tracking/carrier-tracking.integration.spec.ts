@@ -109,6 +109,8 @@ describeIfDb('택배사 접수 대사 (DB integration)', () => {
       reader,
       manager,
       new ConsignmentWaybillReader(dbService, new ConsignmentHandoverViewReader()),
+      // 이 스펙은 위탁 전달 기록을 부르지 않는다
+      {} as never,
     );
     const poller = new CarrierTrackingPoller(dbService, checker, gate);
     return { gateway, checker, reader, manager, service, poller, dbService };

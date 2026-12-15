@@ -17,7 +17,16 @@ export class ConsignmentHandoverTargetReader implements ConsignmentHandoverTarge
     const ids = [...new Set(dispatchAttemptIds)].sort();
     if (ids.length === 0) return [];
     // 출고가 어느 상자의 것인지는 바뀌지 않는다 — 잠근 뒤 다시 읽지 않는다
-    const shipmentIds = await this.shipmentsOf(tx, ids);
+    return this.lockAndJudgeShipments(tx, holderId, await this.shipmentsOf(tx, ids));
+  }
+
+  async lockAndJudgeShipments(
+    tx: DbTx,
+    holderId: string,
+    requestedShipmentIds: string[],
+  ): Promise<ConsignmentHandoverTarget[]> {
+    const shipmentIds = [...new Set(requestedShipmentIds)].sort();
+    if (shipmentIds.length === 0) return [];
     const seeds = await this.itemsOf(tx, shipmentIds);
     if (seeds.length === 0) return [];
     await lockShipmentConnectedComponentGraph(tx, seeds);
@@ -29,6 +38,7 @@ export class ConsignmentHandoverTargetReader implements ConsignmentHandoverTarge
       handoverDispatchAttemptId: s.handoverDispatchAttemptId,
       trackingNo: judged.rows.find((r) => r.dispatchAttemptId === s.handoverDispatchAttemptId)?.trackingNo ?? null,
       salesOrderIds: orders.get(s.shipmentId) ?? [],
+      attention: s.attention,
     }));
   }
 

@@ -12,6 +12,8 @@ const fact = (o: Partial<ConsignmentHandoverFact>): ConsignmentHandoverFact => (
   trackingNo: '900000000002',
   handedOverAt: new Date('2026-01-05T03:00:00Z'),
   recordedBy: 'u-1',
+  method: 'excel',
+  kind: 'handover',
   ...o,
 });
 const box = {
@@ -75,6 +77,49 @@ describe('위탁 송장 전달 상태', () => {
   });
 });
 
+describe('알린 옛 번호가 무효라고 알린 기록', () => {
+  const recalled = { ...box, handoverDispatchAttemptId: null, attention: 'no_current_number' as const };
+
+  it('지금 번호가 없는 상자에서 알린 번호마다 무효를 알렸으면 무효 알림이 끝났다', () => {
+    const handed = fact({ dispatchAttemptId: 'a-old', handedOverAt: new Date('2026-01-05T01:00:00Z') });
+    const revoke = fact({
+      dispatchAttemptId: 'a-old',
+      kind: 'revoke',
+      method: 'phone',
+      recordedBy: 'u-2',
+      handedOverAt: new Date('2026-01-05T02:00:00Z'),
+    });
+    expect(handoverStateOf(recalled, [handed, revoke])).toEqual({ state: 'revoked', last: revoke });
+  });
+
+  it('알린 옛 번호 둘 중 하나만 무효를 알렸으면 남은 번호가 아직 무효 알림 대상이다', () => {
+    const first = fact({ dispatchAttemptId: 'a-1', handedOverAt: new Date('2026-01-05T01:00:00Z') });
+    const firstRevoked = fact({
+      dispatchAttemptId: 'a-1',
+      kind: 'revoke',
+      handedOverAt: new Date('2026-01-05T01:30:00Z'),
+    });
+    const second = fact({ dispatchAttemptId: 'a-2', handedOverAt: new Date('2026-01-05T02:00:00Z') });
+    expect(handoverStateOf(recalled, [first, firstRevoked, second])).toEqual({
+      state: 'handed_number_invalid',
+      lastOld: second,
+    });
+  });
+
+  it('무효를 알린 옛 번호는 다시 출고한 뒤 정정 대상이 아니다 — 지금 번호만 알리면 된다', () => {
+    const old = fact({ dispatchAttemptId: 'a-old', handedOverAt: new Date('2026-01-05T01:00:00Z') });
+    const revoke = fact({ dispatchAttemptId: 'a-old', kind: 'revoke', handedOverAt: new Date('2026-01-05T02:00:00Z') });
+    expect(handoverStateOf(box, [old, revoke])).toEqual({ state: 'not_handed' });
+  });
+
+  it('같은 시각에 남은 무효 알림은 그 번호를 알린 기록보다 뒤로 본다', () => {
+    const at = new Date('2026-01-05T01:00:00Z');
+    const revoke = fact({ dispatchAttemptId: 'a-old', kind: 'revoke', handedOverAt: at });
+    const handed = fact({ dispatchAttemptId: 'a-old', handedOverAt: at });
+    expect(handoverStateOf(recalled, [revoke, handed])).toEqual({ state: 'revoked', last: revoke });
+  });
+});
+
 describe('기록 시점에 바뀐 번호', () => {
   it('지금 알릴 번호가 아닌 출고를 골라낸다', () => {
     expect(
@@ -99,6 +144,8 @@ describe('조회 응답의 상자별 전달 상태', () => {
     trackingNo: f.trackingNo,
     handedOverAt: f.handedOverAt,
     recordedBy: f.recordedBy,
+    method: f.method,
+    kind: f.kind,
   });
   const other = (shipmentId: string, dispatchAttemptId: string, at: string) => ({
     shipmentId,
@@ -140,6 +187,8 @@ describe('조회 응답의 상자별 전달 상태', () => {
         trackingNo: '900000000002',
         handedOverAt: fact({}).handedOverAt,
         recordedBy: 'u-1',
+        method: 'excel',
+        kind: 'handover',
       },
     });
   });
@@ -159,6 +208,8 @@ describe('조회 응답의 상자별 전달 상태', () => {
         trackingNo: '900000000002',
         handedOverAt: lastOld.handedOverAt,
         recordedBy: 'u-1',
+        method: 'excel',
+        kind: 'handover',
       },
     });
   });
@@ -178,6 +229,36 @@ describe('조회 응답의 상자별 전달 상태', () => {
         trackingNo: '900000000001',
         handedOverAt: lastOld.handedOverAt,
         recordedBy: 'u-1',
+        method: 'excel',
+        kind: 'handover',
+      },
+    });
+  });
+
+  it('알린 옛 번호마다 무효를 알린 상자는 가장 늦은 무효 알림과 그 수단을 싣는다', () => {
+    const handed = fact({ dispatchAttemptId: 'a-old', handedOverAt: new Date('2026-01-05T01:00:00Z') });
+    const revoke = fact({
+      dispatchAttemptId: 'a-old',
+      kind: 'revoke',
+      method: 'phone',
+      recordedBy: 'u-2',
+      handedOverAt: new Date('2026-01-05T02:00:00Z'),
+    });
+    const [view] = withHandovers(
+      [{ ...summary('s-1', null), attention: 'no_current_number' }],
+      { own: [record(handed), record(revoke)], sameOrder: new Map() },
+      new Set<string>(),
+      new Set(['s-1']),
+    );
+    expect(view.handover).toEqual({
+      state: 'revoked',
+      last: {
+        dispatchAttemptId: 'a-old',
+        trackingNo: '900000000002',
+        handedOverAt: revoke.handedOverAt,
+        recordedBy: 'u-2',
+        method: 'phone',
+        kind: 'revoke',
       },
     });
   });

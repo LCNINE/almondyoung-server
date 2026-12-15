@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { asc, desc, inArray, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or } from 'drizzle-orm';
 import { wmsTables, type DbTx } from '../../inventory/schema/inventory.schema';
 import type { ConsignmentHandoverFact, ConsignmentHandoverRecord } from './consignment-handover.judge';
 import type { ConsignmentHandoverStore } from './consignment-handover.ports';
@@ -20,6 +20,8 @@ export class ConsignmentHandoverDrizzleStore implements ConsignmentHandoverStore
         trackingNo: row.trackingNo,
         handedOverAt: row.handedOverAt,
         recordedBy: row.recordedBy,
+        method: row.method,
+        kind: row.kind,
         commandRequestId,
       })),
     );
@@ -56,6 +58,8 @@ export class ConsignmentHandoverDrizzleStore implements ConsignmentHandoverStore
         trackingNo: h.trackingNo,
         handedOverAt: h.handedOverAt,
         recordedBy: h.recordedBy,
+        method: h.method,
+        kind: h.kind,
       })
       .from(h)
       .where(or(...conditions))
@@ -88,9 +92,11 @@ export class ConsignmentHandoverDrizzleStore implements ConsignmentHandoverStore
         trackingNo: h.trackingNo,
         handedOverAt: h.handedOverAt,
         recordedBy: h.recordedBy,
+        method: h.method,
+        kind: h.kind,
       })
       .from(h)
-      .where(inArray(h.dispatchAttemptId, ids))
+      .where(and(inArray(h.dispatchAttemptId, ids), eq(h.kind, 'handover')))
       .orderBy(asc(h.dispatchAttemptId), asc(h.recordedBy), desc(h.handedOverAt), asc(h.id));
     return rows
       .sort((x, y) => x.handedOverAt.getTime() - y.handedOverAt.getTime() || x.id.localeCompare(y.id))
@@ -100,6 +106,8 @@ export class ConsignmentHandoverDrizzleStore implements ConsignmentHandoverStore
         trackingNo: r.trackingNo,
         handedOverAt: r.handedOverAt,
         recordedBy: r.recordedBy,
+        method: r.method,
+        kind: r.kind,
       }));
   }
 }
