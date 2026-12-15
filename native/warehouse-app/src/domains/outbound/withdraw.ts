@@ -26,6 +26,7 @@ export async function explainRemovalConflict(
     trackingNo: string;
     warehouseId: string;
     before: WithdrawalRemoval[];
+    skuId: string | null;
     error: unknown;
   }
 ): Promise<{
@@ -58,7 +59,10 @@ export async function explainRemovalConflict(
       removals: fresh.removals,
     };
 
-  if (boxQtyOf(fresh.removals) < boxQtyOf(input.before))
+  const ofSku = (removals: readonly WithdrawalRemoval[]) =>
+    boxQtyOf(removals.filter((removal) => removal.skuId === input.skuId));
+
+  if (input.skuId !== null && ofSku(fresh.removals) < ofSku(input.before))
     return {
       kind: 'taken',
       message: TAKEN_BY_OTHER_MESSAGE,

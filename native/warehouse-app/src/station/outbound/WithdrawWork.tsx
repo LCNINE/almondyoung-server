@@ -87,6 +87,9 @@ export function WithdrawWork({
         trackingNo: box.trackingNo,
         warehouseId: box.warehouseId ?? warehouseId ?? '',
         before: removalsRef.current,
+        skuId:
+          box.lines.find((line) => line.barcodes?.includes(input.barcode))
+            ?.skuId ?? null,
         error,
       });
 

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { cn } from '../core/design/cn';
 import type { WorkCounts } from './work/workCounts';
@@ -39,6 +39,7 @@ export function BottomBar({
   workerName,
   trouble,
   notice,
+  barRef,
 }: {
   counts: WorkCounts;
   open: BarPanelKey | null;
@@ -47,6 +48,7 @@ export function BottomBar({
   workerName: string | null;
   trouble: boolean;
   notice?: ReactNode;
+  barRef?: Ref<HTMLDivElement>;
 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const active = activeWorkTab(pathname);
@@ -68,7 +70,11 @@ export function BottomBar({
     );
 
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 bg-[#18181b] px-6 py-2.5 print:hidden">
+    <div
+      ref={barRef}
+      data-bottom-bar
+      className="flex shrink-0 flex-wrap items-center gap-2 bg-[#18181b] px-6 py-2.5 print:hidden"
+    >
       <nav aria-label="작업" className="flex flex-wrap gap-1.5">
         {WORK_TABS.map((tab) => {
           const key = COUNT_OF[tab.key];
@@ -131,11 +137,12 @@ export function BottomBar({
           data-bar-toggle
           aria-expanded={open === 'settings'}
           aria-label={settingsLabel}
+          title={settingsText}
           onClick={() => onToggle('settings')}
-          className={side('settings')}
+          className={cn(side('settings'), 'max-w-[280px]')}
         >
           {trouble && <Dot />}
-          {settingsText}
+          <span className="truncate">{settingsText}</span>
         </button>
       </div>
     </div>

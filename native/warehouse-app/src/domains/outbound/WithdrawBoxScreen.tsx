@@ -70,6 +70,10 @@ function WithdrawBoxContent({
               trackingNo: shipment.trackingNo,
               warehouseId: shipment.warehouseId ?? warehouseId ?? '',
               before: removalsRef.current,
+              skuId:
+                shipment.lines.find((line) =>
+                  line.barcodes?.includes(input.barcode)
+                )?.skuId ?? null,
               error,
             })
           : null;

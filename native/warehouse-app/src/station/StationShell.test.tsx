@@ -298,6 +298,54 @@ describe('StationShell', () => {
     );
   });
 
+  it('띠 창은 띠 높이만큼 위에 뜬다', async () => {
+    const height = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'offsetHeight'
+    );
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.hasAttribute('data-bottom-bar') ? 120 : 0;
+      },
+    });
+    try {
+      renderShell();
+      fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
+      const panel = await screen.findByRole('dialog', { name: '더 보기' });
+      expect(panel.style.bottom).toBe('132px');
+    } finally {
+      if (height)
+        Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height);
+    }
+  });
+
+  it('창을 열면 첫 항목으로 포커스가 가고, Esc 로 닫으면 연 버튼으로 돌아온다', async () => {
+    renderShell();
+    const toggle = await screen.findByRole('button', { name: '더 보기' });
+    toggle.focus();
+    fireEvent.click(toggle);
+    const panel = await screen.findByRole('dialog', { name: '더 보기' });
+    await waitFor(() =>
+      expect(within(panel).getAllByRole('link')[0]).toHaveFocus()
+    );
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '더 보기' })).toHaveFocus()
+    );
+  });
+
+  it('적치 대기 응답이 목록이 아니면 띠에 0 이 아니라 숫자를 비운다', async () => {
+    renderShell('/outbound', {
+      request: async <T,>(opts: { path: string }) =>
+        (opts.path.startsWith('/inbound/putaway/pending') ? {} : []) as T,
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.getByRole('link', { name: '적치' })).toBeInTheDocument();
+  });
+
   it('창이 길어지면 화면 안에서 스크롤한다', async () => {
     renderShell();
     fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));

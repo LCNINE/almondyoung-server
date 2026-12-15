@@ -189,7 +189,7 @@ describe('BarPanel', () => {
   it('Esc 와 닫기 버튼으로 닫는다', async () => {
     const onClose = vi.fn();
     const { user } = renderPanel(
-      <BarPanel label="더 보기" onClose={onClose}>
+      <BarPanel label="더 보기" bottom={76} onClose={onClose}>
         <p>내용</p>
       </BarPanel>
     );
@@ -206,7 +206,7 @@ describe('BarPanel', () => {
     const { user } = renderPanel(
       <>
         <div aria-modal="true" role="alertdialog" aria-label="확인" />
-        <BarPanel label="더 보기" onClose={onClose}>
+        <BarPanel label="더 보기" bottom={76} onClose={onClose}>
           <p>내용</p>
         </BarPanel>
       </>
