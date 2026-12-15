@@ -309,6 +309,22 @@ describe('기록 실패', () => {
     );
   });
 
+  it('같은 키를 서버가 아직 처리 중이거나 다른 내용으로 쓰였으면 결과를 모르는 쪽이다', () => {
+    const conflict = (code: string) =>
+      new CustomError({ message: 'x', statusCode: 409, response: { code } });
+    expect(recordFailure(conflict('FULFILLMENT_COMMAND_IN_PROGRESS'))).toEqual({
+      kind: 'in_progress',
+    });
+    expect(recordFailure(conflict('FULFILLMENT_IDEMPOTENCY_MISMATCH'))).toEqual(
+      {
+        kind: 'mismatch',
+      }
+    );
+    expect(recordFailure(conflict('HANDOVER_NUMBER_STALE')).kind).toBe(
+      'rejected'
+    );
+  });
+
   it('권한이 없으면 어느 권한인지 말한다', () => {
     const failure = recordFailure(
       new CustomError({ message: 'x', statusCode: 403 })

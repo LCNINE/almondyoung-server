@@ -627,7 +627,9 @@ describe('업체에 알렸음 기록', () => {
       screen.getByRole('button', { name: '복사한 번호를 알렸음으로 기록' })
     );
 
-    expect(await screen.findByText(/결과를 모르는 기록이 있어요/)).toBeTruthy();
+    expect(
+      await screen.findByText(/기록됐는지 확인하지 못했어요/)
+    ).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: '조회' }));
     await user.click(
@@ -814,6 +816,131 @@ describe('업체에 알렸음 기록', () => {
         method: 'phone',
       })
     );
+  });
+
+  function invalidBoxPage(state: 'handed_number_invalid' | 'revoked') {
+    const base = page();
+    return page({
+      rows: [base.rows[0]],
+      shipments: [
+        {
+          ...base.shipments[0],
+          handoverDispatchAttemptId: null,
+          attention: 'no_current_number',
+          handover:
+            state === 'revoked'
+              ? {
+                  state,
+                  last: { ...OLD_RECORD, kind: 'revoke', method: 'phone' },
+                }
+              : { state, lastOld: OLD_RECORD },
+        },
+      ],
+    });
+  }
+
+  async function revokeOnce(user: ReturnType<typeof userEvent.setup>) {
+    await user.selectOptions(
+      await screen.findByLabelText('알린 수단'),
+      'phone'
+    );
+    await user.click(screen.getByRole('button', { name: '무효 알림 기록' }));
+  }
+
+  it('무효 알림이 남았는데 응답만 잃어 상자가 «무효 알림함»으로 바뀌어도 같은 키로 결과를 확인하고 지운다', async () => {
+    const user = userEvent.setup();
+    mockWaybills
+      .mockResolvedValueOnce(invalidBoxPage('handed_number_invalid'))
+      .mockResolvedValue(invalidBoxPage('revoked'));
+    mockRecordRevocation
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockResolvedValueOnce({
+        revoked: 0,
+        revokedAt: '2026-01-06T05:00:00.000Z',
+        previouslyRevoked: [],
+      });
+    renderScreen();
+    await search(user);
+    await revokeOnce(user);
+
+    expect(await screen.findByText('무효 알림함')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '무효 알림 기록' })).toBeNull();
+    await user.click(
+      await screen.findByRole('button', { name: '같은 내용으로 다시 확인' })
+    );
+    await waitFor(() => expect(mockRecordRevocation).toHaveBeenCalledTimes(2));
+    expect(mockRecordRevocation.mock.calls[1]).toEqual(
+      mockRecordRevocation.mock.calls[0]
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: '같은 내용으로 다시 확인' })
+      ).toBeNull()
+    );
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it('같은 키를 서버가 아직 처리 중이면(409) 보관을 지우지 않고 다시 확인하게 한다', async () => {
+    const user = userEvent.setup();
+    mockWaybills.mockResolvedValue(invalidBoxPage('handed_number_invalid'));
+    mockRecordRevocation
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockRejectedValueOnce(
+        new CustomError({
+          message: 'in progress',
+          statusCode: 409,
+          response: { code: 'FULFILLMENT_COMMAND_IN_PROGRESS' },
+        })
+      );
+    renderScreen();
+    await search(user);
+    await revokeOnce(user);
+
+    await user.click(
+      await screen.findByRole('button', { name: '같은 내용으로 다시 확인' })
+    );
+    expect(
+      await screen.findByText(/서버가 아직 처리하는 중이에요/)
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: '같은 내용으로 다시 확인' })
+    ).toBeTruthy();
+    expect(screen.queryByText(/아무것도 남기지 않았어요/)).toBeNull();
+    expect(window.sessionStorage.length).toBe(1);
+  });
+
+  it('같은 키가 다른 내용으로 쓰였으면(409) 확인할 수 없다고 말하고, 상태를 본 뒤 버릴 수 있다', async () => {
+    const user = userEvent.setup();
+    mockWaybills.mockResolvedValue(invalidBoxPage('handed_number_invalid'));
+    mockRecordRevocation
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockRejectedValueOnce(
+        new CustomError({
+          message: 'mismatch',
+          statusCode: 409,
+          response: { code: 'FULFILLMENT_IDEMPOTENCY_MISMATCH' },
+        })
+      );
+    renderScreen();
+    await search(user);
+    await revokeOnce(user);
+
+    await user.click(
+      await screen.findByRole('button', { name: '같은 내용으로 다시 확인' })
+    );
+    expect(
+      await screen.findByText(/이 화면에서는 결과를 확인할 수 없어요/)
+    ).toBeTruthy();
+    expect(window.sessionStorage.length).toBe(1);
+
+    await user.click(
+      screen.getByRole('button', { name: '보관한 기록 버리기' })
+    );
+    expect(window.sessionStorage.length).toBe(0);
+    expect(
+      screen.queryByRole('button', { name: '같은 내용으로 다시 확인' })
+    ).toBeNull();
+    expect(screen.getByRole('button', { name: '무효 알림 기록' })).toBeTruthy();
   });
 
   it('알린 번호가 무효인 상자는 무효 알림을 기록하고, 이미 알린 상자는 그 기록을 보인다', async () => {

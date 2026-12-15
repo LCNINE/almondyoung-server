@@ -213,17 +213,28 @@ export function handoverRecordText(
 }
 
 export type RecordFailure =
+  /** 응답을 못 받았거나 서버 오류 — 남았는지 모른다 */
   | { kind: 'unknown' }
+  /** 같은 키의 첫 요청을 서버가 아직 처리하는 중 — 남았는지 아직 모른다 */
+  | { kind: 'in_progress' }
+  /** 같은 키가 다른 내용(다른 담당자 포함)으로 쓰였다 — 이 화면에서는 결과를 확인할 수 없다 */
+  | { kind: 'mismatch' }
+  /** 서버가 거절해 아무것도 남지 않았다 */
   | { kind: 'rejected'; message: string };
 
 /**
  * 응답을 못 받았거나 서버 오류면 기록됐는지 모른다 — 같은 키·같은 내용으로 다시 보내 결과를 확인한다.
- * 그 밖의 거절은 아무것도 남지 않았다.
+ * 같은 키의 처리 중·내용 불일치(409)도 남았는지 모르는 쪽이다. 그 밖의 거절은 아무것도 남지 않았다.
  */
 export function recordFailure(error: unknown): RecordFailure {
-  const { status, message } = parseServerError(error);
+  const { status, code, message } = parseServerError(error);
 
   if (status === null || status >= 500) return { kind: 'unknown' };
+
+  if (code === 'FULFILLMENT_COMMAND_IN_PROGRESS')
+    return { kind: 'in_progress' };
+
+  if (code === 'FULFILLMENT_IDEMPOTENCY_MISMATCH') return { kind: 'mismatch' };
 
   if (status === 409) {
     return {

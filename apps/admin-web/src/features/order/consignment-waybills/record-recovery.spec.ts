@@ -1,5 +1,7 @@
 import {
+  HANDOVER_RECORD,
   loadPendingRecords,
+  revocationRecord,
   parsePendingRecord,
   recordStorageKey,
   type PendingRecord,
@@ -19,7 +21,6 @@ const handover: PendingRecord = {
     },
   },
   idempotencyKey: KEY,
-  label: '복사한 번호',
   at: 1_700_000_000_000,
 };
 
@@ -81,7 +82,7 @@ describe('결과 모름 기록 보관', () => {
 
   it('이 화주의 기록만 기록 종류별로 모으고, 읽을 수 없는 값은 센다', () => {
     const storage = memoryStorage({
-      [recordStorageKey(HOLDER, 'handover')]: JSON.stringify(handover),
+      [recordStorageKey(HOLDER, HANDOVER_RECORD)]: JSON.stringify(handover),
       [recordStorageKey(HOLDER, 'revocation:s')]: 'garbage',
       [recordStorageKey('other-holder', 'handover')]: JSON.stringify(handover),
       unrelated: 'x',
@@ -89,6 +90,30 @@ describe('결과 모름 기록 보관', () => {
     expect(loadPendingRecords(storage, HOLDER)).toEqual({
       records: { handover },
       unreadable: 1,
+    });
+  });
+
+  it('보관 자리와 본문의 대상이 다르면 읽지 않는다 — 다른 상자로 보내지 않는다', () => {
+    const boxA = '44444444-4444-4444-8444-444444444444';
+    const boxB = '55555555-5555-4555-8555-555555555555';
+    const revokeB: PendingRecord = {
+      body: {
+        kind: 'revocation',
+        request: { holderId: HOLDER, shipmentIds: [boxB], method: 'phone' },
+      },
+      idempotencyKey: KEY,
+      at: 1,
+    };
+    const storage = memoryStorage({
+      [recordStorageKey(HOLDER, revocationRecord(boxA))]:
+        JSON.stringify(revokeB),
+      [recordStorageKey(HOLDER, revocationRecord(boxB))]:
+        JSON.stringify(revokeB),
+      [recordStorageKey(HOLDER, HANDOVER_RECORD)]: JSON.stringify(revokeB),
+    });
+    expect(loadPendingRecords(storage, HOLDER)).toEqual({
+      records: { [revocationRecord(boxB)]: revokeB },
+      unreadable: 2,
     });
   });
 });

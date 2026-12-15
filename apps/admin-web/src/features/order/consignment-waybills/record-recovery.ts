@@ -12,11 +12,24 @@ export type RecordBody =
   | { kind: 'handover'; request: RecordConsignmentHandoverRequest }
   | { kind: 'revocation'; request: RecordConsignmentRevocationRequest };
 
+/** 주문번호 같은 문구는 두지 않는다 — 화면 문구는 id 로 그때 만든다 */
 export interface PendingRecord {
   body: RecordBody;
   idempotencyKey: string;
-  label: string;
   at: number;
+}
+
+export const HANDOVER_RECORD = 'handover';
+export const revocationRecord = (shipmentId: string) =>
+  `revocation:${shipmentId}`;
+
+/** 보관 자리와 본문이 가리키는 대상이 같은가 — 손댄 값이 다른 상자로 나가지 않게 */
+export function recordMatchesKey(recordKey: string, body: RecordBody): boolean {
+  if (body.kind === 'handover') return recordKey === HANDOVER_RECORD;
+  return (
+    body.request.shipmentIds.length === 1 &&
+    recordKey === revocationRecord(body.request.shipmentIds[0])
+  );
 }
 
 const PREFIX = 'consignment-record-outcome:';
@@ -83,19 +96,18 @@ export function parsePendingRecord(
     if (!isObject(value)) return null;
 
     const body = bodyOf(value.body, holderId);
-    const { idempotencyKey, label, at } = value;
+    const { idempotencyKey, at } = value;
     if (
       body === null ||
       typeof idempotencyKey !== 'string' ||
       !UUID.test(idempotencyKey) ||
-      typeof label !== 'string' ||
       typeof at !== 'number' ||
       !Number.isSafeInteger(at) ||
       at < 0
     )
       return null;
 
-    return { body, idempotencyKey, label, at };
+    return { body, idempotencyKey, at };
   } catch {
     return null;
   }
@@ -114,8 +126,10 @@ export function loadPendingRecords(
     const key = storage.key(i);
     if (!key?.startsWith(prefix)) continue;
 
+    const recordKey = key.slice(prefix.length);
     const record = parsePendingRecord(storage.getItem(key), holderId);
-    if (record) records[key.slice(prefix.length)] = record;
+    if (record && recordMatchesKey(recordKey, record.body))
+      records[recordKey] = record;
     else unreadable += 1;
   }
 

@@ -42,14 +42,17 @@ import {
   periodQuery,
   pickupText,
   rangeText,
+  methodText,
   recordFailure,
   shortId,
   waybillErrorText,
   type HandoverTone,
 } from '../display';
 import {
+  HANDOVER_RECORD,
   loadPendingRecords,
   recordStorageKey,
+  revocationRecord,
   type PendingRecord,
   type RecordBody,
 } from '../record-recovery';
@@ -113,37 +116,97 @@ export default function ConsignmentWaybillsTemplate() {
       setUnreadable(1);
     }
   }, [submittedHolderId]);
-  const pending: PendingRecords = {
-    get: (key) => unanswered[key],
-    save: (key, value) => {
-      if (submittedHolderId === null) return false;
+  // 같은 키를 서버가 아직 처리 중이거나 다른 내용으로 쓰였을 때의 안내 — 기록 종류별
+  const [pendingNotes, setPendingNotes] = useState<Record<string, string>>({});
+  const recordHandover = useRecordConsignmentHandover();
+  const recordRevocation = useRecordConsignmentRevocation();
+
+  const setNote = (key: string, note: string | null) =>
+    setPendingNotes((prev) => {
+      const next = { ...prev };
+      if (note === null) delete next[key];
+      else next[key] = note;
+      return next;
+    });
+
+  const forget = (key: string) => {
+    if (submittedHolderId !== null) {
+      try {
+        window.sessionStorage.removeItem(
+          recordStorageKey(submittedHolderId, key)
+        );
+      } catch {
+        // 지우지 못하면 다음 조회 때 같은 키로 다시 확인하게 된다 — 같은 키라 두 번 남지 않는다
+      }
+    }
+    setUnanswered((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    setNote(key, null);
+  };
+
+  const sendRecord = async (body: RecordBody, idempotencyKey: string) => {
+    if (body.kind === 'handover') {
+      const result = await recordHandover.mutateAsync({
+        request: body.request,
+        idempotencyKey,
+      });
+      return result.previouslyRecorded.length > 0
+        ? `${result.recorded}건을 기록했어요. 같은 번호를 먼저 기록한 사람이 있어요 — 상자의 기록을 확인해 주세요.`
+        : `${result.recorded}건을 알렸음으로 기록했어요.`;
+    }
+    const result = await recordRevocation.mutateAsync({
+      request: body.request,
+      idempotencyKey,
+    });
+    return result.revoked > 0
+      ? `알렸던 옛 번호 ${result.revoked}개가 무효라고 알렸음을 기록했어요.`
+      : '다른 담당자가 먼저 무효 알림을 기록했어요.';
+  };
+
+  const runner: RecordRunner = {
+    pendingFor: (key) => unanswered[key],
+    run: async (key, request) => {
+      if (submittedHolderId === null)
+        return { kind: 'rejected', message: '화주를 다시 조회해 주세요.' };
+      // 보내기 전에 보관한다 — 응답을 못 받고 새로고침해도 같은 키·같은 본문으로 끝낸다
       try {
         window.sessionStorage.setItem(
           recordStorageKey(submittedHolderId, key),
-          JSON.stringify(value)
+          JSON.stringify(request)
         );
-        return true;
       } catch {
-        return false;
+        return {
+          kind: 'rejected',
+          message:
+            '기록 키를 보관하지 못해 기록을 시작하지 않았어요. 브라우저 저장 공간을 확인해 주세요.',
+        };
       }
-    },
-    markUnknown: (key, value) =>
-      setUnanswered((prev) => ({ ...prev, [key]: value })),
-    clear: (key) => {
-      if (submittedHolderId !== null) {
-        try {
-          window.sessionStorage.removeItem(
-            recordStorageKey(submittedHolderId, key)
-          );
-        } catch {
-          // 지우지 못하면 다음 조회 때 «같은 내용으로 다시 확인»이 다시 나온다 — 같은 키라 두 번 남지 않는다
+      try {
+        const message = await sendRecord(request.body, request.idempotencyKey);
+        forget(key);
+        toast.success(message);
+        return { kind: 'done' };
+      } catch (error) {
+        const failure = recordFailure(error);
+        if (failure.kind === 'rejected') {
+          forget(key);
+          return failure;
         }
+        // 남았는지 모른다 — 보관을 그대로 두고 같은 키로 다시 확인하게 한다
+        setUnanswered((prev) => ({ ...prev, [key]: request }));
+        setNote(
+          key,
+          failure.kind === 'in_progress'
+            ? '서버가 아직 처리하는 중이에요. 잠시 뒤 같은 내용으로 다시 확인해 주세요.'
+            : failure.kind === 'mismatch'
+              ? '같은 키가 다른 내용이나 다른 담당자로 쓰여 이 화면에서는 결과를 확인할 수 없어요. 상자의 전달 상태로 남았는지 확인한 뒤 보관한 기록을 버려 주세요.'
+              : null
+        );
+        return { kind: 'pending' };
       }
-      setUnanswered((prev) => {
-        const next = { ...prev };
-        delete next[key];
-        return next;
-      });
     },
   };
 
@@ -285,24 +348,25 @@ export default function ConsignmentWaybillsTemplate() {
             {submitted.needsCheck && ' · 다시 확인할 상자만'}
           </p>
 
+          {Object.keys(unanswered).length > 0 && (
+            <PendingRecordsPanel
+              records={unanswered}
+              notes={pendingNotes}
+              runner={runner}
+              onDiscard={forget}
+            />
+          )}
+
           {waybills.isError ? (
-            <>
-              <p role="alert" className="text-sm text-red-600">
-                {waybillErrorText(waybills.error)}
-              </p>
-              {Object.keys(unanswered).length > 0 && (
-                <p role="alert" className="text-sm text-amber-800">
-                  결과를 모르는 기록이 있어요. 목록을 다시 불러오면 같은
-                  내용으로 다시 확인할 수 있어요.
-                </p>
-              )}
-            </>
+            <p role="alert" className="text-sm text-red-600">
+              {waybillErrorText(waybills.error)}
+            </p>
           ) : waybills.isPending ? (
             <p className="text-sm text-muted-foreground">불러오는 중…</p>
           ) : (
             <WaybillResult
               holderId={submitted.holderId}
-              pending={pending}
+              runner={runner}
               page={waybills.data}
               needsCheck={submitted.needsCheck}
               refreshing={waybills.isFetching}
@@ -406,7 +470,7 @@ interface Copied {
 
 function WaybillResult({
   holderId,
-  pending,
+  runner,
   page,
   needsCheck,
   refreshing,
@@ -415,7 +479,7 @@ function WaybillResult({
   onNext,
 }: {
   holderId: string;
-  pending: PendingRecords;
+  runner: RecordRunner;
   page: ConsignmentWaybillPage;
   /** 서버가 기간 전체에서 다시 확인할 상자만 골라 준 쪽이다 */
   needsCheck: boolean;
@@ -434,7 +498,7 @@ function WaybillResult({
   const [copied, setCopied] = useState<Copied | null>(null);
   // 기록을 보내는 중이거나 결과를 모르면 복사 목록을 바꾸지 않는다
   const [recordBusy, setRecordBusy] = useState(false);
-  const handoverPending = pending.get(HANDOVER_RECORD) !== undefined;
+  const handoverPending = runner.pendingFor(HANDOVER_RECORD) !== undefined;
   const recordLocked = recordBusy || handoverPending;
 
   const staffAccess = useCan(['iam.staff_name.read']);
@@ -531,12 +595,12 @@ function WaybillResult({
         </div>
       </div>
 
-      {(copied || handoverPending) && (
+      {copied && (
         <Can run={useRecordConsignmentHandover}>
           <HandoverRecordBar
             holderId={holderId}
             copied={copied}
-            pending={pending}
+            runner={runner}
             onBusyChange={setRecordBusy}
             onDone={() => setCopied(null)}
           />
@@ -654,7 +718,7 @@ function WaybillResult({
                   <RevocationRecord
                     holderId={holderId}
                     shipmentId={summary.shipmentId}
-                    pending={pending}
+                    runner={runner}
                   />
                 </Can>
               )}
@@ -689,41 +753,111 @@ function shownRecord(
   return null;
 }
 
-const HANDOVER_RECORD = 'handover';
-const revocationRecord = (shipmentId: string) => `revocation:${shipmentId}`;
+type RunOutcome =
+  | { kind: 'done' }
+  /** 남았는지 모른다 — 위 «결과를 모르는 기록»에서 같은 키로 다시 확인한다 */
+  | { kind: 'pending' }
+  | { kind: 'rejected'; message: string };
 
-/** 결과를 모르는 기록 — 처음 보낸 본문·키·문구를 그대로 들고 있다 */
-interface PendingRecords {
-  get: (key: string) => PendingRecord | undefined;
-  /** 보내기 전에 보관한다. 못 하면 보내지 않는다 */
-  save: (key: string, value: PendingRecord) => boolean;
-  markUnknown: (key: string, value: PendingRecord) => void;
-  clear: (key: string) => void;
+interface RecordRunner {
+  pendingFor: (key: string) => PendingRecord | undefined;
+  /** 보관 → 보내기 → 결과에 따라 지우거나 남긴다. 보관을 못 하면 보내지 않는다 */
+  run: (key: string, request: PendingRecord) => Promise<RunOutcome>;
+}
+
+function pendingText(body: RecordBody): string {
+  return body.kind === 'handover'
+    ? `업체에 알렸음 기록 · 출고 ${body.request.dispatchAttemptIds.length}건 · ${methodText(body.request.method)}`
+    : `무효 알림 기록 · 상자 ${body.request.shipmentIds.length}개 · ${methodText(body.request.method)}`;
 }
 
 /**
- * 고른 수단으로 기록을 보낸다. 본문은 처음 누를 때 한 번 만들어 키와 함께 둔다 — 응답을 못 받으면
- * 그 본문·키 그대로 다시 보내므로 서버가 처음 결과를 돌려주고 두 번 남지 않는다.
+ * 결과를 모르는 기록 — 상자 상태·목록 조회와 상관없이 여기서 처음 키·본문 그대로 다시 확인한다.
+ * (무효 알림이 이미 남으면 상자가 «무효 알림함»으로 바뀌어 상자 줄에는 버튼이 없다)
+ */
+function PendingRecordsPanel({
+  records,
+  notes,
+  runner,
+  onDiscard,
+}: {
+  records: Record<string, PendingRecord>;
+  notes: Record<string, string>;
+  runner: RecordRunner;
+  onDiscard: (key: string) => void;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [rejected, setRejected] = useState<string | null>(null);
+
+  const retry = async (key: string, request: PendingRecord) => {
+    setBusy(key);
+    setRejected(null);
+    const outcome = await runner.run(key, request);
+    if (outcome.kind === 'rejected') setRejected(outcome.message);
+    setBusy(null);
+  };
+
+  return (
+    <section
+      aria-label="결과를 모르는 기록"
+      className="flex flex-col gap-1 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm"
+    >
+      <p role="alert" className="text-amber-800">
+        기록됐는지 확인하지 못했어요. 같은 내용으로 다시 보내면 한 번만 남아요.
+      </p>
+      {Object.entries(records).map(([key, request]) => (
+        <div key={key} className="flex flex-wrap items-center gap-2">
+          <span>{pendingText(request.body)}</span>
+          <Button
+            size="sm"
+            disabled={busy !== null}
+            onClick={() => void retry(key, request)}
+          >
+            같은 내용으로 다시 확인
+          </Button>
+          {notes[key] && (
+            <>
+              <span className="w-full text-amber-800">{notes[key]}</span>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy !== null}
+                onClick={() => onDiscard(key)}
+              >
+                보관한 기록 버리기
+              </Button>
+            </>
+          )}
+        </div>
+      ))}
+      {rejected && (
+        <p role="alert" className="text-sm text-red-600">
+          {rejected}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * 고른 수단으로 기록을 보낸다. 본문은 처음 누를 때 한 번 만들어 키와 함께 보관한다 — 응답을 못 받으면
+ * 위 «결과를 모르는 기록»이 그 본문·키 그대로 다시 보내므로 서버가 처음 결과를 돌려주고 두 번 남지 않는다.
  */
 function RecordAction({
   recordKey,
-  pending,
+  runner,
   title,
   actionLabel,
   buildBody,
-  label,
-  send,
   onBusyChange,
   onDone,
 }: {
   recordKey: string;
-  pending: PendingRecords;
+  runner: RecordRunner;
   title: string;
   actionLabel: string;
   /** null 이면 보낼 것이 없다 */
   buildBody: (method: ConsignmentHandoverMethod) => RecordBody | null;
-  label: string;
-  send: (body: RecordBody, idempotencyKey: string) => Promise<string>;
   onBusyChange?: (busy: boolean) => void;
   onDone?: () => void;
 }) {
@@ -731,103 +865,69 @@ function RecordAction({
   const [method, setMethod] = useState<ConsignmentHandoverMethod | ''>('');
   const [rejected, setRejected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const unanswered = pending.get(recordKey);
+
+  if (runner.pendingFor(recordKey)) {
+    return (
+      <p className="px-3 py-2 text-sm text-amber-800">
+        결과를 모르는 기록이 있어요. 위에서 같은 내용으로 먼저 확인해 주세요.
+      </p>
+    );
+  }
 
   const markBusy = (next: boolean) => {
     setBusy(next);
     onBusyChange?.(next);
   };
 
-  const run = async (request: PendingRecord) => {
+  const send = async (body: RecordBody) => {
     setRejected(null);
-    if (!pending.save(recordKey, request)) {
-      setRejected(
-        '기록 키를 보관하지 못해 기록을 시작하지 않았어요. 브라우저 저장 공간을 확인해 주세요.'
-      );
-      return;
-    }
     markBusy(true);
-    try {
-      const message = await send(request.body, request.idempotencyKey);
-      pending.clear(recordKey);
-      toast.success(message);
-      onDone?.();
-    } catch (error) {
-      const failure = recordFailure(error);
-      if (failure.kind === 'unknown') {
-        pending.markUnknown(recordKey, request);
-      } else {
-        pending.clear(recordKey);
-        setRejected(failure.message);
-      }
-    } finally {
-      markBusy(false);
-    }
+    const outcome = await runner.run(recordKey, {
+      body,
+      idempotencyKey: crypto.randomUUID(),
+      at: Date.now(),
+    });
+    markBusy(false);
+    if (outcome.kind === 'rejected') setRejected(outcome.message);
+    if (outcome.kind === 'done') onDone?.();
   };
 
   return (
     <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
-      <span>{unanswered ? unanswered.label : title}</span>
-      {unanswered ? (
-        <>
-          <span role="alert" className="text-amber-800">
-            기록됐는지 확인하지 못했어요. 같은 내용으로 다시 보내면 한 번만
-            남아요.
-          </span>
-          <Button
-            size="sm"
-            disabled={busy}
-            onClick={() =>
-              // 처음 보낸 본문·키 그대로
-              void run(unanswered)
-            }
-          >
-            같은 내용으로 다시 확인
-          </Button>
-        </>
-      ) : (
-        <>
-          <Label htmlFor={id} className="text-xs text-muted-foreground">
-            알린 수단
-          </Label>
-          <select
-            id={id}
-            className="h-8 rounded-md border bg-background px-2 text-sm"
-            value={method}
-            disabled={busy}
-            onChange={(e) =>
-              setMethod(
-                HANDOVER_METHODS.find((m) => m.value === e.target.value)
-                  ?.value ?? ''
-              )
-            }
-          >
-            <option value="">고르기</option>
-            {HANDOVER_METHODS.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-          <Button
-            size="sm"
-            disabled={busy || method === ''}
-            onClick={() => {
-              if (method === '') return;
-              const body = buildBody(method);
-              if (body)
-                void run({
-                  body,
-                  idempotencyKey: crypto.randomUUID(),
-                  label,
-                  at: Date.now(),
-                });
-            }}
-          >
-            {actionLabel}
-          </Button>
-        </>
-      )}
+      <span>{title}</span>
+      <Label htmlFor={id} className="text-xs text-muted-foreground">
+        알린 수단
+      </Label>
+      <select
+        id={id}
+        className="h-8 rounded-md border bg-background px-2 text-sm"
+        value={method}
+        disabled={busy}
+        onChange={(e) =>
+          setMethod(
+            HANDOVER_METHODS.find((m) => m.value === e.target.value)?.value ??
+              ''
+          )
+        }
+      >
+        <option value="">고르기</option>
+        {HANDOVER_METHODS.map((m) => (
+          <option key={m.value} value={m.value}>
+            {m.label}
+          </option>
+        ))}
+      </select>
+      <Button
+        size="sm"
+        disabled={busy || method === ''}
+        onClick={() => {
+          if (method === '') return;
+          const body = buildBody(method);
+          if (body) void send(body);
+        }}
+      >
+        {actionLabel}
+      </Button>
       {rejected && (
         <p role="alert" className="w-full text-sm text-red-600">
           {rejected}
@@ -840,19 +940,16 @@ function RecordAction({
 function HandoverRecordBar({
   holderId,
   copied,
-  pending,
+  runner,
   onBusyChange,
   onDone,
 }: {
   holderId: string;
-  copied: Copied | null;
-  pending: PendingRecords;
+  copied: Copied;
+  runner: RecordRunner;
   onBusyChange: (busy: boolean) => void;
   onDone: () => void;
 }) {
-  const record = useRecordConsignmentHandover();
-  const title = `복사한 ${copied?.label ?? '번호'}을 업체에 알렸으면 기록해 주세요.`;
-
   return (
     <section
       aria-label="업체에 알렸음 기록"
@@ -860,32 +957,19 @@ function HandoverRecordBar({
     >
       <RecordAction
         recordKey={HANDOVER_RECORD}
-        pending={pending}
-        title={title}
-        label={title}
+        runner={runner}
+        title={`복사한 ${copied.label}을 업체에 알렸으면 기록해 주세요.`}
         actionLabel="복사한 번호를 알렸음으로 기록"
         onBusyChange={onBusyChange}
         onDone={onDone}
-        buildBody={(method) =>
-          copied && {
-            kind: 'handover',
-            request: {
-              holderId,
-              dispatchAttemptIds: copied.dispatchAttemptIds,
-              method,
-            },
-          }
-        }
-        send={async (body, idempotencyKey) => {
-          if (body.kind !== 'handover') throw new Error('다른 기록의 본문');
-          const result = await record.mutateAsync({
-            request: body.request,
-            idempotencyKey,
-          });
-          return result.previouslyRecorded.length > 0
-            ? `${result.recorded}건을 기록했어요. 같은 번호를 먼저 기록한 사람이 있어요 — 상자의 기록을 확인해 주세요.`
-            : `${result.recorded}건을 알렸음으로 기록했어요.`;
-        }}
+        buildBody={(method) => ({
+          kind: 'handover',
+          request: {
+            holderId,
+            dispatchAttemptIds: copied.dispatchAttemptIds,
+            method,
+          },
+        })}
       />
     </section>
   );
@@ -898,38 +982,23 @@ function HandoverRecordBar({
 function RevocationRecord({
   holderId,
   shipmentId,
-  pending,
+  runner,
 }: {
   holderId: string;
   shipmentId: string;
-  pending: PendingRecords;
+  runner: RecordRunner;
 }) {
-  const revoke = useRecordConsignmentRevocation();
-  const title =
-    '이 상자에서 업체에 알렸던 옛 번호는 전부 지금 무효예요. 알렸던 번호 모두 무효라고 업체에 알렸으면 기록해 주세요.';
-
   return (
     <div className="border-b bg-red-50/40">
       <RecordAction
         recordKey={revocationRecord(shipmentId)}
-        pending={pending}
-        title={title}
-        label={title}
+        runner={runner}
+        title="이 상자에서 업체에 알렸던 옛 번호는 전부 지금 무효예요. 알렸던 번호 모두 무효라고 업체에 알렸으면 기록해 주세요."
         actionLabel="무효 알림 기록"
         buildBody={(method) => ({
           kind: 'revocation',
           request: { holderId, shipmentIds: [shipmentId], method },
         })}
-        send={async (body, idempotencyKey) => {
-          if (body.kind !== 'revocation') throw new Error('다른 기록의 본문');
-          const result = await revoke.mutateAsync({
-            request: body.request,
-            idempotencyKey,
-          });
-          return result.revoked > 0
-            ? `알렸던 옛 번호 ${result.revoked}개가 무효라고 알렸음을 기록했어요.`
-            : '다른 담당자가 먼저 무효 알림을 기록했어요.';
-        }}
       />
     </div>
   );
