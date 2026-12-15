@@ -3,7 +3,7 @@ import { PII_WRITE_KEY, REQUIRED_PERMISSIONS_KEY } from '@app/authorization';
 import { CsIntakesController } from './cs-intakes.controller';
 
 describe('주문 CS 접수 라우트', () => {
-  const dto = { intakeId: 'intake-id', salesOrderId: 'order-id', subject: '상담' };
+  const dto = { intakeId: 'intake-id', salesOrderId: 'order-id', initialStatus: 'open' as const, subject: '상담' };
   const service = { create: jest.fn() };
   const checkpoints = { check: jest.fn() };
   const controller = new CsIntakesController(service as never, checkpoints as never);
