@@ -245,6 +245,31 @@ describe('뺄 상품(스펙 §6.2 withdrawing)', () => {
     ).toBeInTheDocument();
   });
 
+  it('남이 뺀 상품을 SKU 바코드로 찍어도 남이 뺐다고 알린다', async () => {
+    const color = {
+      ...HAIRCLIP_REMOVAL,
+      shipmentLineId: 'l-1',
+      skuId: 'sku-1',
+      skuCode: 'sku-1',
+      skuName: '컬러크림 6N',
+      sourceLocationId: 'loc-A-03-2',
+      locationCode: 'A-03-2',
+      boxQty: 1,
+    };
+    const { server } = await setupInspection({
+      boxes: [{ ...WITHDRAWING, removals: [HAIRCLIP_REMOVAL, color] }],
+    });
+    await openBox('421033881907');
+    await within(list()).findByText('[B-11-1] 헤어클립 집게핀');
+    server.box('421033881907')!.removals = [{ ...color }];
+
+    scan('SKU-sku-2');
+
+    expect(
+      await screen.findByText('다른 사람이 이미 뺐어요. 남은 상품만 빼 주세요.')
+    ).toBeInTheDocument();
+  });
+
   it('다른 사람이 상자를 다 뺐으면 찍은 상품을 바구니에 넣지 말라고 알린다', async () => {
     const { server } = await setupInspection({ boxes: [WITHDRAWING] });
     await openBox('421033881907');

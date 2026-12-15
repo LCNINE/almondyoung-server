@@ -314,6 +314,7 @@ describe('StationShell', () => {
       fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
       const panel = await screen.findByRole('dialog', { name: '더 보기' });
       expect(panel.style.bottom).toBe('132px');
+      expect(panel.style.maxHeight).toBe('calc(100dvh - 168px)');
     } finally {
       if (height)
         Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height);
@@ -335,6 +336,22 @@ describe('StationShell', () => {
     );
   });
 
+  it('창을 연 채 다른 띠 버튼으로 바꿔 열면, 닫을 때 그 버튼으로 돌아온다', async () => {
+    renderShell();
+    const more = await screen.findByRole('button', { name: '더 보기' });
+    more.focus();
+    fireEvent.click(more);
+    await screen.findByRole('dialog', { name: '더 보기' });
+    const settings = screen.getByRole('button', { name: /^설정 · / });
+    settings.focus();
+    fireEvent.click(settings);
+    await screen.findByRole('dialog', { name: '설정' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /^설정 · / })).toHaveFocus()
+    );
+  });
+
   it('적치 대기 응답이 목록이 아니면 띠에 0 이 아니라 숫자를 비운다', async () => {
     renderShell('/outbound', {
       request: async <T,>(opts: { path: string }) =>
@@ -350,7 +367,7 @@ describe('StationShell', () => {
     renderShell();
     fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
     const panel = await screen.findByRole('dialog', { name: '더 보기' });
-    expect(panel.className).toMatch(/max-h-/);
+    expect(panel.style.maxHeight).toMatch(/^calc\(100dvh - \d+px\)$/);
     expect(panel.querySelector('[data-bar-panel-body]')?.className).toMatch(
       /overflow-y-auto/
     );

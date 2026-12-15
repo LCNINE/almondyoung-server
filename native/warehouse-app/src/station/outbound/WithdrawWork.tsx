@@ -5,6 +5,7 @@ import { ApiError } from '../../core/data/httpClient';
 import { cn } from '../../core/design/cn';
 import { BarcodeInput } from '../../core/hardware/scan/BarcodeInput';
 import { useWorkScanQueue } from '../../core/hardware/scan/useWorkScanQueue';
+import { lineOfBarcode } from '../../domains/outbound/inspection';
 import type {
   ShipmentByWaybill,
   WithdrawalRemoval,
@@ -87,9 +88,7 @@ export function WithdrawWork({
         trackingNo: box.trackingNo,
         warehouseId: box.warehouseId ?? warehouseId ?? '',
         before: removalsRef.current,
-        skuId:
-          box.lines.find((line) => line.barcodes?.includes(input.barcode))
-            ?.skuId ?? null,
+        skuId: lineOfBarcode(box.lines, input.barcode)?.skuId ?? null,
         error,
       });
 

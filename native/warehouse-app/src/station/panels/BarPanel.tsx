@@ -17,16 +17,21 @@ export function BarPanel({
   const panel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const own = panel.current;
     const opener =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    panel.current
+    own
       ?.querySelector<HTMLElement>(`[data-bar-panel-body] :is(${FOCUSABLE})`)
       ?.focus();
 
     return () => {
-      if (opener?.isConnected) opener.focus();
+      const active = document.activeElement;
+      const focusLeft =
+        !active || active === document.body || own?.contains(active);
+
+      if (focusLeft && opener?.isConnected) opener.focus();
     };
   }, []);
 
@@ -66,8 +71,11 @@ export function BarPanel({
       role="dialog"
       aria-label={label}
       data-bar-panel
-      style={{ bottom: `${bottom}px` }}
-      className="fixed right-6 z-[70] flex max-h-[calc(100vh-112px)] w-[460px] max-w-[calc(100%-48px)] flex-col rounded-2xl bg-white px-[22px] py-5 shadow-[0_12px_40px_rgba(0,0,0,0.28)] print:hidden"
+      style={{
+        bottom: `${bottom}px`,
+        maxHeight: `calc(100dvh - ${bottom + 36}px)`,
+      }}
+      className="fixed right-6 z-[70] flex w-[460px] max-w-[calc(100%-48px)] flex-col rounded-2xl bg-white px-[22px] py-5 shadow-[0_12px_40px_rgba(0,0,0,0.28)] print:hidden"
     >
       <div className="flex items-center justify-between pb-2.5">
         <h2 className="text-lg font-black text-[#18181b]">{label}</h2>

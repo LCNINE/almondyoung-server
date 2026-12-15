@@ -28,7 +28,10 @@ const enabledKey = (name: RegExp) =>
 describe('F7 은 어디서나 반품 탭', () => {
   it('송장 대기에서 반품 탭으로 간다 — 탭 바에 있으니 기능키 바에는 그리지 않는다', async () => {
     const { router } = await setupInspection();
-    expect(bar().queryByRole('button', { name: /F7/ })).toBeNull();
+    const toolbar = screen.queryByRole('toolbar', { name: '기능키' });
+    expect(
+      toolbar && within(toolbar).queryByRole('button', { name: /F7/ })
+    ).toBeFalsy();
     press('F7');
     await waitFor(() =>
       expect(router.state.location.pathname).toBe('/customer-returns')

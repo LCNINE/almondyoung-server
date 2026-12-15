@@ -42,6 +42,7 @@ export function ScreenActions({
         if (modalOpen()) return;
 
         const dispatch = api?.resolveKey(action.key);
+
         if (dispatch?.kind === 'run') dispatch.action.run();
       }}
       className={cn(

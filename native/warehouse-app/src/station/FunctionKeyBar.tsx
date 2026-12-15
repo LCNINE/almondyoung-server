@@ -16,6 +16,7 @@ export function FunctionKeyBar() {
   const hints = useKeyHints();
   const shown = useShownActions();
   const items = functionBarItems(resolved, shown);
+
   if (items.length === 0 && hints.length === 0) return null;
 
   const escape = items.find((action) => action.key === 'Escape');
