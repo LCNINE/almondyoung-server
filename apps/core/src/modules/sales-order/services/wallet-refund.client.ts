@@ -96,10 +96,17 @@ export class WalletRefundClient {
         return null;
       }
       const body: unknown = await response.json();
-      if (!Array.isArray(body)) return null;
+      if (!Array.isArray(body)) {
+        this.logger.warn(`[WalletRefundClient] list refunds ${intentId} returned an invalid body`);
+        return null;
+      }
       // 읽지 못한 원소가 하나라도 있으면 «모름» — 조용히 버리면 PENDING 수동 송금이 사라져 «완료»로 읽힌다
       const items = body.map(toListItem);
-      return items.every((i): i is WalletRefundListItem => i !== null) ? items : null;
+      if (!items.every((i): i is WalletRefundListItem => i !== null)) {
+        this.logger.warn(`[WalletRefundClient] list refunds ${intentId} contains an invalid item`);
+        return null;
+      }
+      return items;
     } catch (err) {
       this.logger.warn(
         `[WalletRefundClient] list refunds ${intentId} failed: ${err instanceof Error ? err.message : String(err)}`,

@@ -31,7 +31,7 @@ beforeEach(() => {
     isPending: false,
     isSuccess: false,
     isError: false,
-  } as ReturnType<typeof useRecheckAllWalletRefunds>);
+  } as unknown as ReturnType<typeof useRecheckAllWalletRefunds>);
 });
 
 it('shows the current count and requires a Wallet recovery check before bulk requeue', () => {
@@ -61,7 +61,7 @@ it('keeps a lost bulk response locked until the current list is read successfull
     isPending: false,
     isSuccess: false,
     isError: true,
-  } as ReturnType<typeof useRecheckAllWalletRefunds>);
+  } as unknown as ReturnType<typeof useRecheckAllWalletRefunds>);
   render(<WalletRefundBulkAction count={3} onRefresh={onRefresh} />);
 
   fireEvent.click(

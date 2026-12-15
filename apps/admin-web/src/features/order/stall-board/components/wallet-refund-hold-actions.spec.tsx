@@ -57,7 +57,7 @@ beforeEach(() => {
     isPending: false,
     isSuccess: false,
     isError: false,
-  } as ReturnType<typeof useRecheckWalletRefund>);
+  } as unknown as ReturnType<typeof useRecheckWalletRefund>);
 });
 
 it('automatically retrying Wallet reads do not offer a manual requeue', () => {
@@ -99,7 +99,7 @@ it('after a lost response it rereads the current row before offering another req
     isPending: false,
     isSuccess: false,
     isError: true,
-  } as ReturnType<typeof useRecheckWalletRefund>);
+  } as unknown as ReturnType<typeof useRecheckWalletRefund>);
   const { rerender } = render(
     <WalletRefundHoldActions
       item={{ ...base, state: 'wallet_review_required' }}
@@ -134,7 +134,7 @@ it('keeps recheck locked when reading the current row fails', async () => {
     isPending: false,
     isSuccess: false,
     isError: true,
-  } as ReturnType<typeof useRecheckWalletRefund>);
+  } as unknown as ReturnType<typeof useRecheckWalletRefund>);
   render(
     <WalletRefundHoldActions
       item={{ ...base, state: 'wallet_review_required' }}
