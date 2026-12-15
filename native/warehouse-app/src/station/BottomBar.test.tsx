@@ -16,6 +16,8 @@ const EMPTY: WorkCounts = {
   putaway: null,
   returns: null,
   attention: null,
+  putawayMore: false,
+  returnsMore: false,
 };
 
 function renderBar(opts: {
@@ -54,6 +56,7 @@ describe('BottomBar', () => {
     renderBar({
       path: '/putaway',
       counts: {
+        ...EMPTY,
         outbound: 9,
         inbound: 4,
         putaway: 50,
@@ -78,6 +81,24 @@ describe('BottomBar', () => {
       'href',
       '/inventory'
     );
+  });
+
+  it('목록이 잘려 더 있으면 숫자 뒤에 + 를 붙인다', async () => {
+    renderBar({
+      path: '/outbound',
+      counts: {
+        ...EMPTY,
+        putaway: 200,
+        putawayMore: true,
+        returns: 100,
+        returnsMore: true,
+      },
+    });
+
+    expect(
+      await screen.findByRole('link', { name: '적치 200+' })
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '반품 100+' })).toBeInTheDocument();
   });
 
   it('숫자를 모르면 이름만 보인다', async () => {

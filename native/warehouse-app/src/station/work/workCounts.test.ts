@@ -56,6 +56,21 @@ describe('attentionItems', () => {
     ).toEqual(['10', '20']);
   });
 
+  it('빼는 중이 아니어도 취소 대기면 먼저 볼 것에 넣는다', () => {
+    const states = [
+      labelState({
+        shipmentId: 's-9',
+        trackingNo: '9',
+        state: 'never_printed',
+        cancelPending: true,
+      }),
+    ];
+
+    expect(attentionItems(states, 0)).toEqual([
+      { kind: 'cancel', shipmentId: 's-9', trackingNo: '9' },
+    ]);
+  });
+
   it('급한 일이 없으면 빈 목록', () => {
     expect(attentionItems([], 0)).toEqual([]);
   });

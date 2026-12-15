@@ -13,6 +13,11 @@ const COUNT_OF: Record<WorkTabKey, keyof WorkCounts | null> = {
   find: null,
 };
 
+const MORE_OF: Partial<Record<WorkTabKey, keyof WorkCounts>> = {
+  put: 'putawayMore',
+  ret: 'returnsMore',
+};
+
 const SIDE_BUTTON =
   'flex h-11 items-center rounded-[10px] border px-4 text-[15px] font-bold whitespace-nowrap';
 
@@ -64,6 +69,8 @@ export function BottomBar({
           const key = COUNT_OF[tab.key];
           const value = key ? counts[key] : null;
           const on = active === tab.key;
+          const moreKey = MORE_OF[tab.key];
+          const more = moreKey ? counts[moreKey] === true : false;
 
           return (
             <Link
@@ -81,7 +88,10 @@ export function BottomBar({
               {typeof value === 'number' && (
                 <>
                   {' '}
-                  <span className="font-medium">{value}</span>
+                  <span className="font-medium">
+                    {value}
+                    {more ? '+' : ''}
+                  </span>
                 </>
               )}
             </Link>

@@ -59,6 +59,8 @@ export function useWorkCounts(warehouseId: string | null): WorkCounts {
       putaway: null,
       returns: null,
       attention: null,
+      putawayMore: false,
+      returnsMore: false,
     };
 
   const rows = work.map((query, i) =>
@@ -85,5 +87,9 @@ export function useWorkCounts(warehouseId: string | null): WorkCounts {
     putaway: pending.data ? putawayTotals(pending.data.items).qty : null,
     returns: returns.data ? returnTotals(returns.data.items).arrive : null,
     attention,
+    putawayMore: pending.hasNextPage || pending.data?.truncated === true,
+    returnsMore:
+      returns.data !== undefined &&
+      returns.data.total > returns.data.items.length,
   };
 }

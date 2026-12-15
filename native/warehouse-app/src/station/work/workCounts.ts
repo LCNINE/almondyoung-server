@@ -10,6 +10,8 @@ export interface WorkCounts {
   putaway: number | null;
   returns: number | null;
   attention: AttentionItem[] | null;
+  putawayMore: boolean;
+  returnsMore: boolean;
 }
 
 const byTracking = (a: { trackingNo: string }, b: { trackingNo: string }) =>
