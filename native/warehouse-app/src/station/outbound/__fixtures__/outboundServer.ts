@@ -452,6 +452,8 @@ export function createOutboundServer(init: { boxes: FakeBox[] }) {
 
   function removeToBin(o: Req, shipmentId: string) {
     const box = byId(shipmentId);
+    if (box.withdrawn)
+      throw new ConflictError('not withdrawing', 'SHIPMENT_NOT_WITHDRAWING');
     const line = box.lines.find(
       (l) => l.barcode === (o.body as { barcode: string }).barcode
     );

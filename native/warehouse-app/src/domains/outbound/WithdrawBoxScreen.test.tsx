@@ -248,6 +248,60 @@ describe('WithdrawBoxScreen', () => {
     expect(screen.getByText('[A-01] 볼펜')).toBeInTheDocument();
   });
 
+  it('다른 사람이 먼저 뺀 상품이면 그렇다고 알리고 남은 줄로 고친다', async () => {
+    const eraser = {
+      ...shipment.removals[0],
+      shipmentLineId: 'l-2',
+      skuId: 's-2',
+      skuName: '지우개',
+      locationCode: 'A-02',
+    };
+    const { user } = mount({
+      prefs: warehousePrefs(),
+      shipment: { ...shipment, removals: [shipment.removals[0], eraser] },
+      request: async (o) => {
+        if (o.path.startsWith('/shipments/by-waybill'))
+          return { ...shipment, removals: [eraser] };
+        throw new ConflictError('m', 'REMOVAL_NOT_PENDING');
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: '스캔:880' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '다른 사람이 이미 뺐어요. 남은 상품만 빼 주세요.'
+    );
+    expect(screen.queryByText('[A-01] 볼펜')).not.toBeInTheDocument();
+    expect(screen.getByText('[A-02] 지우개')).toBeInTheDocument();
+  });
+
+  it('다른 사람이 상자를 다 뺐으면 찍은 상품을 바구니에 넣지 말라고 알린다', async () => {
+    const { user } = mount({
+      prefs: warehousePrefs(),
+      request: async (o) => {
+        if (o.path.startsWith('/shipments/by-waybill'))
+          return { ...shipment, labelState: 'withdrawn', removals: [] };
+        throw new ConflictError('m', 'SHIPMENT_NOT_WITHDRAWING');
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: '스캔:880' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '다른 사람이 이 상자를 이미 다 뺐어요. 이 상품은 바구니에 넣지 마세요.'
+    );
+  });
+
+  it('이 상자에 없는 상품이면 다시 읽어도 원래 안내를 그대로 보인다', async () => {
+    const { user } = mount({
+      prefs: warehousePrefs(),
+      request: async (o) => {
+        if (o.path.startsWith('/shipments/by-waybill')) return shipment;
+        throw new ConflictError('m', 'REMOVAL_NOT_PENDING');
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: '스캔:880' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '이 상품은 이 상자에서 뺄 게 없어요.'
+    );
+  });
+
   it('일부만 뺀 응답이면 줄을 응답대로 고치고 계속 받는다', async () => {
     const { user } = mount({
       prefs: warehousePrefs(),

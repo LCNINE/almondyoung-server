@@ -10,9 +10,11 @@ import type {
   WithdrawalRemoval,
 } from '../../domains/outbound/types';
 import {
+  explainRemovalConflict,
   removeToReturnBin,
   withdrawalRows,
 } from '../../domains/outbound/withdraw';
+import { useWarehouse } from '../../app/warehouse-context';
 import { isReturnBinCode } from '../../domains/returns/returnBin';
 import type { Alert, BoxWorkHandle, WithdrawCause } from './model';
 import {
@@ -53,6 +55,9 @@ export function WithdrawWork({
 }) {
   const api = useApiClient();
   const [removals, setRemovals] = useState<WithdrawalRemoval[]>(box.removals);
+  const removalsRef = useRef(removals);
+  removalsRef.current = removals;
+  const { warehouseId } = useWarehouse();
   const done = useRef(false);
   // 꺼낸 뒤 기기 저장이 실패하면 같은 스캔이 같은 키로 다시 온다 — 최근 목록에는 한 번만 적는다
   const noted = useRef(new Set<string>());
@@ -78,7 +83,17 @@ export function WithdrawWork({
         onDone(box, result.exitTo);
       }
     } catch (error) {
-      onAlert(errorMessage(error, 'outbound'), input.barcode);
+      const race = await explainRemovalConflict(api, {
+        trackingNo: box.trackingNo,
+        warehouseId: box.warehouseId ?? warehouseId ?? '',
+        before: removalsRef.current,
+        error,
+      });
+      if (race) {
+        setRemovals(race.removals);
+        if (race.kind === 'drained') done.current = true;
+        onAlert(race.message, input.barcode);
+      } else onAlert(errorMessage(error, 'outbound'), input.barcode);
       if (!(error instanceof ApiError && error.outcome === 'rejected'))
         throw error;
     }
