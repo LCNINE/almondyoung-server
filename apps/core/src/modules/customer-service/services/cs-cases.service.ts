@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable, Optional } from '@nestjs/common';
 import { DbService, InjectDb, TxFor } from '@app/db';
 import { BadRequestError, ConflictError, NotFoundError } from '@app/shared';
 import { OutboundTenant } from '@app/tenancy';
-import { and, desc, eq, inArray, or, type InferInsertModel } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or, type InferInsertModel } from 'drizzle-orm';
 import { type MergedSchema } from '../../../platform/database/merged-schema';
 import { wmsTables } from '../../inventory/schema/inventory.schema';
 import { BusinessLinkReferenceDto, CreateBusinessLinkDto } from '../../sales-order/dto/create-business-link.dto';
@@ -199,9 +199,7 @@ export class CsCasesService {
         }
       }
 
-      const csCase = csOrderPair
-        ? (await trx.select().from(csCases).where(eq(csCases.id, id)).limit(1).for('share'))[0]
-        : await this.loadCaseOrThrow(id, trx);
+      const [csCase] = await trx.select().from(csCases).where(eq(csCases.id, id)).limit(1).for('update');
       if (!csCase) throw new NotFoundError(`CS Case ${id} not found`);
       if (!dto.target) {
         throw new BadRequestError('Business link target is required');
@@ -244,6 +242,33 @@ export class CsCasesService {
 
       await this.assertSalesOrderReferenceExists(source, trx);
       await this.assertSalesOrderReferenceExists(target, trx);
+
+      if (csOrderPair) {
+        const possibleLinks = await trx
+          .select()
+          .from(wmsTables.businessLinks)
+          .where(
+            or(
+              and(eq(wmsTables.businessLinks.sourceType, CS_CASE_REF_TYPE), eq(wmsTables.businessLinks.sourceId, id)),
+              and(eq(wmsTables.businessLinks.targetType, CS_CASE_REF_TYPE), eq(wmsTables.businessLinks.targetId, id)),
+            ),
+          )
+          .orderBy(asc(wmsTables.businessLinks.createdAt), asc(wmsTables.businessLinks.id));
+        const samePair = possibleLinks.filter(
+          (link) =>
+            link.sourceType === source.type &&
+            link.sourceId === source.id &&
+            link.sourceExternalRef === source.externalRef &&
+            link.targetType === target.type &&
+            link.targetId === target.id &&
+            link.targetExternalRef === target.externalRef,
+        );
+        const sameRelation = samePair.find((link) => link.relationName === dto.relationName);
+        if (sameRelation) return this.toBusinessTimelineItem(id, sameRelation);
+        if (samePair.length > 0) {
+          throw new ConflictError('같은 업무 연결에 다른 관계가 이미 저장되어 있습니다.');
+        }
+      }
 
       const values: BusinessLinkInsert = {
         sourceType: source.type,
