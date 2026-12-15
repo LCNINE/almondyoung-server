@@ -123,12 +123,19 @@ export class WalletRefundClient {
         headers: { Authorization: `Bearer ${this.apiKey}` },
         signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
       });
-      if (!response.ok) return 'unknown';
+      if (!response.ok) {
+        this.logger.warn(`[WalletRefundClient] fulfillment intent read ${intentId} → ${response.status}`);
+        return 'unknown';
+      }
 
       const body: unknown = await response.json();
-      if (typeof body !== 'object' || body === null) return 'unknown';
-      const payableAmount = (body as { payableAmount?: unknown }).payableAmount;
+      if (typeof body !== 'object' || body === null) {
+        this.logger.warn(`[WalletRefundClient] fulfillment intent read ${intentId} returned an invalid body`);
+        return 'unknown';
+      }
+      const payableAmount: unknown = Reflect.get(body, 'payableAmount');
       if (typeof payableAmount !== 'number' || !Number.isSafeInteger(payableAmount) || payableAmount <= 0) {
+        this.logger.warn(`[WalletRefundClient] fulfillment intent read ${intentId} has no valid payableAmount`);
         return 'unknown';
       }
 

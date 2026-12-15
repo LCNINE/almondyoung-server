@@ -33,4 +33,9 @@ export const orderProgressClient = {
     );
     return toProgressPage(response.data);
   },
+  recheckWalletRefund: async (salesOrderId: string): Promise<void> => {
+    await client.post(
+      `${ALMONDYOUNG_API_BASE_URL}/admin/sales-orders/${encodeURIComponent(salesOrderId)}/recheck-wallet-refund`
+    );
+  },
 };

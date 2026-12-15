@@ -86,6 +86,53 @@ describe('FulfillmentOrderCreationBacklogService', () => {
     expect(whereSql).toMatch(/"status"\s*=\s*\$\d+/);
   });
 
+  it('five unknown Wallet reads stop automatic claiming and keep the review reason', async () => {
+    const { service, tx, updates } = makeService();
+
+    await service.markWalletUnknown('backlog-1', 5, tx);
+
+    expect(updates[0].set).toMatchObject({
+      status: 'failed',
+      failureReason: 'WalletRefundReviewRequired',
+      failureDetails: { walletUnknownAttempts: 5 },
+    });
+  });
+
+  it('claimPending leaves Wallet review rows for the operator while still claiming other failures', async () => {
+    const { service, tx } = makeService();
+    tx.execute = jest.fn().mockResolvedValue([]);
+
+    await service.claimPending();
+
+    const query = normalizeSql(tx.execute.mock.calls[0][0]);
+    expect(query).toContain("failure_reason IS DISTINCT FROM 'WalletRefundReviewRequired'");
+    expect(query).toContain("status = 'failed'");
+  });
+
+  it('a fully refunded order ends the Core backlog with a visible reason', async () => {
+    const { service, tx, updates } = makeService();
+
+    await service.markNotRequiredForWalletRefund('backlog-1', tx);
+
+    expect(updates[0].set).toMatchObject({
+      status: 'not_required',
+      failureReason: 'WalletFullyRefunded',
+    });
+  });
+
+  it('an authorized review only requeues a capped Wallet hold', async () => {
+    const { service, tx, updates } = makeService();
+
+    expect(await service.requeueWalletReview('sales-order-1', tx)).toBe(1);
+    expect(updates[0].set).toMatchObject({
+      status: 'pending',
+      failureReason: null,
+      failureDetails: null,
+    });
+    const whereSql = normalizeSql(updates[0].where);
+    expect(whereSql).toMatch(/"failure_reason"\s*=\s*\$\d+/);
+  });
+
   it('closeOpenForSalesOrder closes all non-terminal backlog rows for a cancelled order', async () => {
     const { service, tx, updates } = makeService();
 

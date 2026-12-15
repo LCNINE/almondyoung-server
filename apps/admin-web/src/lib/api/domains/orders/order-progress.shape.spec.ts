@@ -161,6 +161,9 @@ describe('order-progress shape', () => {
 
   it('세부 상태 한국어 이름, 모르는 값은 그대로', () => {
     expect(stateLabel('awaiting_matching')).toBe('매칭 대기');
+    expect(stateLabel('wallet_check_wait')).toBe('Wallet 확인 대기');
+    expect(stateLabel('wallet_review_required')).toBe('Wallet 확인 대기 — 담당자 재확인');
+    expect(stateLabel('wallet_refunded_cancel_check')).toBe('전액 환불 — 주문 취소 확인');
     expect(stateLabel('return:collection_pending')).toBe('반품 collection_pending');
     expect(stateLabel('SOMETHING_NEW')).toBe('SOMETHING_NEW');
     expect(stateLabel(null)).toBe('');

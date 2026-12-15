@@ -119,6 +119,7 @@ export class FulfillmentOrderCreationBacklogWorker {
       .select()
       .from(wmsTables.salesOrders)
       .where(eq(wmsTables.salesOrders.id, backlog.salesOrderId))
+      .for('update')
       .limit(1);
 
     if (!salesOrder) {
@@ -149,19 +150,23 @@ export class FulfillmentOrderCreationBacklogWorker {
 
       if (salesOrder.salesChannel === 'medusa' && salesOrder.walletIntentId) {
         const currentRefundState = checkedIntentId === salesOrder.walletIntentId ? refundState : 'unknown';
-        if (currentRefundState !== 'not_fully_refunded') {
-          // 완료 환불이면 취소 관문이 SO를 정리해야 한다. Wallet 조회 실패도 재시도 대기로 둔다.
-          // 여기서 환불·주문 취소를 실행하거나 기존 FO/송장을 변경하지 않는다.
+        if (currentRefundState === 'fully_refunded') {
+          await this.backlog.markNotRequiredForWalletRefund(backlog.id, tx);
+          return;
+        }
+        if (currentRefundState === 'unknown') {
+          const previous = walletUnknownAttempts(backlog);
+          await this.backlog.markWalletUnknown(backlog.id, previous + 1, tx);
+          if (previous + 1 >= 5) {
+            this.logger.warn(`Wallet refund review required for fulfillment creation backlog ${backlog.id}`);
+          }
+          return;
+        }
+        if (currentRefundState === 'pending_refund') {
           await this.backlog.markFailed(
             backlog.id,
             backlog.attempts,
-            new Error(
-              currentRefundState === 'fully_refunded'
-                ? 'WalletRefundBeforeFulfillment'
-                : currentRefundState === 'pending_refund'
-                  ? 'WalletRefundPendingBeforeFulfillment'
-                  : 'WalletRefundStateUnknown',
-            ),
+            new Error('WalletRefundPendingBeforeFulfillment'),
             tx,
           );
           return;
@@ -265,4 +270,12 @@ export class FulfillmentOrderCreationBacklogWorker {
       typeof line.salesOrderLineId === 'string' && typeof line.variantId === 'string' && typeof line.reason === 'string'
     );
   }
+}
+
+function walletUnknownAttempts(backlog: FulfillmentOrderCreationBacklog): number {
+  if (backlog.failureReason !== 'WalletRefundStateUnknown') return 0;
+  const details = backlog.failureDetails;
+  if (typeof details !== 'object' || details === null) return 0;
+  const value: unknown = Reflect.get(details, 'walletUnknownAttempts');
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }

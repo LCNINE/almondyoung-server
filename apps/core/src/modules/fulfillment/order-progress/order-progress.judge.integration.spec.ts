@@ -74,6 +74,24 @@ describeIfDb('order-progress 판정 (PostgreSQL integration)', () => {
     expect(r).toMatchObject({ stage: null, outcome: 'not_required' });
   });
 
+  it.each([
+    ['failed', 'WalletRefundStateUnknown', 'wallet_check_wait'],
+    ['failed', 'WalletRefundReviewRequired', 'wallet_review_required'],
+    ['not_required', 'WalletFullyRefunded', 'wallet_refunded_cancel_check'],
+  ] as const)('Wallet backlog %s/%s → fo/%s', async (status, reason, state) => {
+    const r = await one(async (tx) => {
+      const o = await f.seedOrder(tx);
+      await f.seedBacklog(tx, o.salesOrderId, status);
+      await tx
+        .update(wmsTables.fulfillmentOrderCreationBacklogs)
+        .set({ failureReason: reason })
+        .where(eq(wmsTables.fulfillmentOrderCreationBacklogs.salesOrderId, o.salesOrderId));
+      return o.salesOrderId;
+    });
+
+    expect(r).toMatchObject({ stage: 'fo', state, outcome: null });
+  });
+
   it('판매주문 shipped(셀메이트) → 종료 external_shipped, 상자가 draft 여도', async () => {
     const r = await one(async (tx, w) => {
       const o = await f.seedOrder(tx, { status: 'shipped' });
