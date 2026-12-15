@@ -167,7 +167,47 @@ export function LocationLabelScreen({
         }
       />
 
-      <div className="grid shrink-0 grid-cols-[minmax(280px,0.9fr)_minmax(400px,1.2fr)] items-stretch gap-6 max-[1000px]:grid-cols-2 max-[1000px]:gap-[18px] max-[700px]:grid-cols-1 max-[700px]:gap-[18px]">
+      <div className="grid shrink-0 grid-cols-[220px_minmax(0,1fr)_340px] items-stretch gap-5 max-[1100px]:grid-cols-[200px_minmax(0,1fr)] max-[700px]:grid-cols-1 max-[700px]:gap-[18px]">
+        <section className={PANEL}>
+          <div className={PANEL_HEAD}>
+            <h2 className="text-[15px] font-bold text-[#18181b]">랙 고르기</h2>
+          </div>
+          {racks.isError ? (
+            <p role="alert" className="px-4 py-4 text-[13px] text-[#aa4037]">
+              {errorMessage(racks.error)}
+            </p>
+          ) : (
+            <div
+              role="group"
+              aria-label="랙 고르기"
+              className="grid max-h-[520px] gap-1.5 overflow-auto p-3"
+            >
+              {(racks.data ?? []).map((r) => {
+                const chosen = mode === 'rack' && r.id === rackId;
+
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    aria-pressed={chosen}
+                    onClick={() => {
+                      setRackId(r.id);
+                      setMode('rack');
+                    }}
+                    className={cn(
+                      'h-11 rounded-xl px-3 text-left text-sm font-bold',
+                      chosen
+                        ? 'bg-[#18181b] text-white'
+                        : 'bg-[#f5f6f8] text-[#18181b] hover:bg-[#eceef1]'
+                    )}
+                  >
+                    {rackLabelOf(r)}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
         <section aria-label="출력 대상" className={PANEL}>
           <div className={PANEL_HEAD}>
             <div
@@ -195,46 +235,35 @@ export function LocationLabelScreen({
 
           <div className="px-[22px] py-5">
             {mode === 'rack' ? (
-              racks.isError ? (
-                <p role="alert" className="text-[13px] text-[#aa4037]">
-                  {errorMessage(racks.error)}
-                </p>
-              ) : (
+              rack ? (
                 <>
-                  <label className="flex flex-col gap-2 text-[13px] text-[#27272a]">
-                    출력할 랙
-                    <select
-                      className="w-full rounded-lg border border-[#e4e4e7] bg-white px-3 py-2.5 text-[13px]"
-                      value={rackId}
-                      onChange={(e) => setRackId(e.target.value)}
-                    >
-                      <option value="">랙을 고르세요</option>
-                      {(racks.data ?? []).map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {rackLabelOf(r)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <p className="mt-[9px] text-[11px] leading-[1.7] text-[#71717a]">
-                    현재 창고의 사용 중인 랙 목록입니다.
-                    <br />
-                    선택한 랙에 속한 모든 칸을 한 장씩 출력합니다.
+                  <h3 className="text-[15px] font-bold text-[#18181b]">
+                    {`${rackLabelOf(rack)} 랙`}
+                  </h3>
+                  <p className="mt-1 text-xs text-[#71717a]">
+                    이 랙의 모든 칸을 한 장씩 출력해요. 일부만 뽑으려면 칸
+                    선택을 쓰세요.
                   </p>
                   {(rackLocations.data?.codes ?? []).length > 0 ? (
-                    <ul className="mt-6 max-h-[330px] overflow-auto border-t border-[#e4e4e7]">
+                    <ul
+                      aria-label={`${rackLabelOf(rack)} 랙 칸`}
+                      className="mt-4 grid max-h-[420px] grid-cols-4 gap-1.5 overflow-auto max-[700px]:grid-cols-3"
+                    >
                       {(rackLocations.data?.codes ?? []).map((code) => (
                         <li
                           key={code}
-                          className="flex justify-between border-b border-[#e4e4e7] py-[15px] text-[13px]"
+                          className="truncate rounded-lg bg-[#eff6ff] px-2 py-2.5 text-center text-[13px] font-semibold text-[#1d4ed8]"
                         >
-                          <strong className="font-medium">{code}</strong>
-                          <span className="text-xs text-[#71717a]">1장</span>
+                          {code}
                         </li>
                       ))}
                     </ul>
                   ) : null}
                 </>
+              ) : (
+                <p className="py-10 text-center text-[13px] text-[#71717a]">
+                  왼쪽에서 랙을 고르세요
+                </p>
               )
             ) : (
               <>
