@@ -295,6 +295,34 @@ describe('ReturnPutawayScreen', () => {
     }
   );
 
+  it('상품을 찍으면 단계가 선반 찍기로 넘어가고 넣을 선반을 크게 보여 준다', async () => {
+    const { user } = mount(async (o) => {
+      if (o.method === 'POST') throw required();
+      return BIN;
+    });
+    const steps = await screen.findByRole('list', { name: '선반 복귀 단계' });
+    expect(
+      within(steps).getByRole('listitem', { current: 'step' })
+    ).toHaveAccessibleName(/상품 찍기/);
+
+    await scanProduct(user);
+
+    const place = await screen.findByRole('region', { name: '넣을 곳' });
+    expect(within(place).getByText('여기에 놓으세요')).toBeInTheDocument();
+    expect(within(place).getByText('B-02')).toHaveClass('text-[44px]');
+    expect(
+      within(steps).getByRole('listitem', { current: 'step' })
+    ).toHaveAccessibleName(/선반 찍기/);
+  });
+
+  it('대기가 없으면 단계 머리 대신 안내만 보인다', async () => {
+    mount(async () => ({ ...BIN, id: null, items: [] }));
+    await screen.findByText('선반 복귀 완료');
+    expect(
+      screen.queryByRole('list', { name: '선반 복귀 단계' })
+    ).not.toBeInTheDocument();
+  });
+
   it('다른 상품을 누르면 상품 단계로 돌아간다', async () => {
     const { user } = mount(async (o) => {
       if (o.method === 'POST') throw required();
