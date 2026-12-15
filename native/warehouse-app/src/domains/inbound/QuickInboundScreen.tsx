@@ -128,6 +128,10 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
   >([]);
   const [reconciled, setReconciled] = useState(!runtime);
   const [checkFailure, setCheckFailure] = useState<string | null>(null);
+  const [lastScan, setLastScan] = useState<{
+    skuId: string;
+    added: number;
+  } | null>(null);
   const reconcileRef = useRef<(() => Promise<void>) | null>(null);
   const reconciliation = useRef<Promise<void> | null>(null);
   // 저장된 스캔이 화면 준비보다 먼저 복원되면 확인이 시작될 때까지 기다린다.
@@ -361,6 +365,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
         key: crypto.randomUUID(),
       };
     });
+    setLastScan({ skuId: sku.id, added: step });
   }, `quick-inbound:${warehouseId}`);
   const enqueueScan = useRef(scanQueue.enqueue);
   enqueueScan.current = scanQueue.enqueue;
@@ -417,6 +422,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
       return;
     savingRef.current = true;
     setSaving(true);
+    setLastScan(null);
     try {
       const current = await draft.read();
       const row = current.cart.find((item) => item.skuId === sku.id);
@@ -568,9 +574,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
       disabled={!canRegister}
       onClick={register}
     >
-      {cart.length > 0
-        ? `${cart.length}종 ${cartTotal}개 입고 등록`
-        : '입고 등록'}
+      {cart.length > 0 ? `${cartTotal}개 입고하기` : '입고하기'}
       {station ? (
         <span aria-hidden>
           <Kbd tone="outline">F10</Kbd>
@@ -833,6 +837,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                       seen: [],
                       key: crypto.randomUUID(),
                     }));
+                    setLastScan(null);
                   } catch {
                     setNotice(
                       '새 입고를 시작하지 못했어요. 다시 시도해 주세요.'
@@ -863,6 +868,11 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
           }
         >
           <div className="min-w-0 space-y-[17px]">
+            <ScanStage
+              station={station}
+              row={cart.find((row) => row.skuId === lastScan?.skuId)}
+              added={lastScan?.added ?? 0}
+            />
             <QuickCatalog
               warehouseId={warehouseId}
               disabled={
@@ -929,7 +939,11 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                   {[...cart].reverse().map((row) => (
                     <li
                       key={row.skuId}
-                      className="flex items-center gap-2.5 border-b border-[#e4e4e7] py-[17px] last:border-b-0"
+                      className={
+                        row.skuId === lastScan?.skuId
+                          ? 'my-1 flex items-center gap-2.5 rounded-xl bg-[#f0fdf4] px-2.5 py-3.5 shadow-[inset_0_0_0_2px_#16a34a]'
+                          : 'flex items-center gap-2.5 border-b border-[#e4e4e7] py-[17px] last:border-b-0'
+                      }
                     >
                       <SkuThumbnail
                         fileIds={row.imageFileIds}
@@ -944,6 +958,11 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                           <span className="font-mono">{row.skuCode}</span>
                         </small>
                         <WaitingOrdersNote waiting={waiting.of(row.skuId)} />
+                        {row.skuId === lastScan?.skuId ? (
+                          <span className="mt-1 block text-xs font-bold text-[#15803d]">
+                            방금 찍음 +{lastScan.added}
+                          </span>
+                        ) : null}
                       </span>
                       <button
                         type="button"
@@ -984,6 +1003,9 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
                           try {
                             await setCart((prev) =>
                               prev.filter((r) => r.skuId !== row.skuId)
+                            );
+                            setLastScan((cur) =>
+                              cur?.skuId === row.skuId ? null : cur
                             );
                             // 지운 줄을 고치던 중이었으면 수정도 닫는다 — 다른 줄의 수정은 그대로 둔다.
                             setEditing((cur) =>
@@ -1097,6 +1119,49 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
           }}
         />
       ) : null}
+    </div>
+  );
+}
+
+function ScanStage({
+  station,
+  row,
+  added,
+}: {
+  station: boolean;
+  row: CartRow | undefined;
+  added: number;
+}) {
+  return (
+    <div
+      aria-hidden
+      className={`relative grid place-items-center overflow-hidden rounded-2xl ${station ? 'h-[300px]' : 'h-[200px]'}`}
+      style={{
+        background:
+          'radial-gradient(ellipse at 50% 45%,#a78c6c 0%,#76614a 55%,#2d241c 100%)',
+      }}
+    >
+      {row ? (
+        <div className="flex w-[78%] max-w-[420px] items-center gap-3 rounded-2xl bg-white p-3.5 shadow-[0_10px_30px_#0000004d]">
+          <SkuThumbnail fileIds={row.imageFileIds} className={THUMB} />
+          <span className="min-w-0 flex-1">
+            <strong
+              data-name={row.skuName}
+              className="block truncate text-[15px] font-bold text-[#18181b] before:content-[attr(data-name)]"
+            />
+            <small
+              data-code={row.skuCode}
+              className="block truncate font-mono text-[11px] text-[#71717a] before:content-[attr(data-code)]"
+            />
+          </span>
+          <span className="rounded-lg bg-[#16a34a] px-2.5 py-1.5 text-[15px] font-extrabold text-white tabular-nums">
+            +{added}
+          </span>
+        </div>
+      ) : null}
+      <p className="absolute bottom-4 text-[13px] font-semibold text-white/90">
+        스캐너로 상품 바코드를 찍으세요
+      </p>
     </div>
   );
 }

@@ -374,7 +374,7 @@ describe('QuickInboundScreen', () => {
 
     await user.click(screen.getByRole('button', { name: '스캔:8802' }));
     await screen.findByText('코튼셔츠');
-    await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+    await user.click(screen.getByRole('button', { name: /입고하기$/ }));
 
     expect(await screen.findByText('입고 완료')).toBeInTheDocument();
     expect(playInboundSaved).toHaveBeenCalledTimes(1);
@@ -389,7 +389,7 @@ describe('QuickInboundScreen', () => {
 
     await user.click(screen.getByRole('button', { name: '스캔:8802' }));
     await screen.findByText('코튼셔츠');
-    await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+    await user.click(screen.getByRole('button', { name: /입고하기$/ }));
     await screen.findByText('입고 완료');
 
     const sent = calls.find((c) => c.path === '/inbound/simple');
@@ -409,14 +409,14 @@ describe('QuickInboundScreen', () => {
 
     await user.click(screen.getByRole('button', { name: '스캔:8802' }));
     await screen.findByText('코튼셔츠');
-    await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+    await user.click(screen.getByRole('button', { name: /입고하기$/ }));
     await screen.findByText(OPERATION_ABANDONED_MESSAGE);
 
     // 새 요청 키를 만드는 동안은 꺼져 있다가 다시 켜진다
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: /입고 등록$/ })).toBeEnabled()
+      expect(screen.getByRole('button', { name: /입고하기$/ })).toBeEnabled()
     );
-    await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+    await user.click(screen.getByRole('button', { name: /입고하기$/ }));
     await screen.findByText('입고 완료');
     const keys = calls
       .filter((c) => c.path === '/inbound/simple')
@@ -432,7 +432,7 @@ describe('QuickInboundScreen', () => {
 
     await user.click(screen.getByRole('button', { name: '스캔:8802' }));
     await screen.findByText('코튼셔츠');
-    await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+    await user.click(screen.getByRole('button', { name: /입고하기$/ }));
 
     await waitFor(() => expect(playInboundSaveFailed).toHaveBeenCalledTimes(1));
     expect(playInboundSaved).not.toHaveBeenCalled();
@@ -497,6 +497,26 @@ describe('QuickInboundScreen', () => {
     );
   });
 
+  it('방금 찍은 상품 줄에 더한 수량을 표시하고 총 수량으로 입고 버튼을 부른다', async () => {
+    const user = userEvent.setup();
+    await renderScreen([]);
+    await screen.findByText('간편입고');
+
+    await user.click(screen.getByRole('button', { name: '스캔:8801' }));
+    await screen.findByText('코튼셔츠');
+    await user.click(screen.getByRole('button', { name: '스캔:7701' }));
+
+    const cart = await screen.findByRole('complementary', { name: '담은 상품' });
+    const rows = within(cart).getAllByRole('listitem');
+    await waitFor(() => expect(rows[0]).toHaveTextContent('방금 찍음 +1'));
+    expect(within(cart).getAllByText(/방금 찍음/)).toHaveLength(1);
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: '2개 입고하기' })
+      ).toBeEnabled()
+    );
+  });
+
   it('등록하면 카트가 적치 대기 목록으로 바뀐다', async () => {
     const user = userEvent.setup();
     const calls: Call[] = [];
@@ -505,7 +525,7 @@ describe('QuickInboundScreen', () => {
 
     await user.click(screen.getByRole('button', { name: '스캔:8802' }));
     await screen.findByText('코튼셔츠');
-    await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+    await user.click(screen.getByRole('button', { name: /입고하기$/ }));
 
     await waitFor(() => {
       const simple = calls.find((c) => c.path === '/inbound/simple');
@@ -526,7 +546,7 @@ describe('QuickInboundScreen', () => {
 
     await user.click(screen.getByRole('button', { name: '스캔:8802' }));
     await screen.findByText('코튼셔츠');
-    await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+    await user.click(screen.getByRole('button', { name: /입고하기$/ }));
 
     await waitFor(() => {
       const simple = calls.find((c) => c.path === '/inbound/simple');
@@ -581,7 +601,7 @@ describe('QuickInboundScreen', () => {
 
     await user.click(screen.getByRole('button', { name: '스캔:8802' }));
     await screen.findByText('코튼셔츠');
-    await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+    await user.click(screen.getByRole('button', { name: /입고하기$/ }));
     await screen.findByText('적치 대기');
 
     // 1차 부분 적치: 20개 중 12개.
@@ -863,7 +883,7 @@ describe('QuickInboundScreen', () => {
   it('빈 카트로는 등록할 수 없다', async () => {
     await renderScreen([]);
     expect(
-      await screen.findByRole('button', { name: /입고 등록$/ })
+      await screen.findByRole('button', { name: /입고하기$/ })
     ).toBeDisabled();
   });
 });
@@ -889,7 +909,7 @@ it('상품 검색과 키보드 수량 입력만으로 간편입고하고 재선�
   await userEvent.click(screen.getByRole('button', { name: '코튼셔츠 선택' }));
   expect(await screen.findByLabelText(/입고 수량 직접 입력/)).toHaveValue('10');
   await userEvent.click(screen.getByRole('button', { name: '10개 담기' }));
-  await userEvent.click(screen.getByRole('button', { name: /입고 등록$/ }));
+  await userEvent.click(screen.getByRole('button', { name: /입고하기$/ }));
   await waitFor(() =>
     expect(calls.find((c) => c.path === '/inbound/simple')?.body).toMatchObject(
       { items: [{ skuId: 's1', quantity: 10 }] }
@@ -1084,7 +1104,7 @@ it('담은 목록과 적치 대기에 기다리는 주문을 보이고, 다 적�
   expect(
     await screen.findByText('기다리는 주문 2건 · 5개')
   ).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: /입고 등록$/ }));
+  await user.click(screen.getByRole('button', { name: /입고하기$/ }));
   await screen.findByText('적치 대기');
   expect(screen.getByText('기다리는 주문 2건 · 5개')).toBeInTheDocument();
 
@@ -1144,7 +1164,7 @@ it('담은 상품은 방금 담은 것이 맨 위에 오고, 등록 버튼에 �
   // 담은 상품을 기기에 저장한 뒤에 등록 버튼이 켜진다
   await waitFor(() =>
     expect(
-      screen.getByRole('button', { name: '2종 3개 입고 등록' })
+      screen.getByRole('button', { name: '3개 입고하기' })
     ).toBeEnabled()
   );
   expect(screen.getByText('담은 상품 2종 · 3개')).toBeInTheDocument();
@@ -1171,4 +1191,27 @@ it('검색한 상품은 카드로 보이고 카드에 미발송 주문 수와 �
     screen.getByRole('button', { name: '코튼셔츠 상품 정보' })
   ).toBeInTheDocument();
   expect(screen.getByText('1개 상품')).toBeInTheDocument();
+});
+
+it('찍은 줄을 지우고 검색으로 다시 담으면 예전 스캔 표시가 남지 않는다', async () => {
+  await renderScreen([]);
+  await screen.findByText('간편입고');
+  await userEvent.click(screen.getByRole('button', { name: '스캔:8802' }));
+  await screen.findByText('방금 찍음 +20');
+  await userEvent.click(screen.getByRole('button', { name: '코튼셔츠 삭제' }));
+  await waitFor(() =>
+    expect(screen.queryByLabelText('코튼셔츠 수량')).not.toBeInTheDocument()
+  );
+  await userEvent.type(
+    await screen.findByLabelText('상품명·코드 검색'),
+    '셔츠{Enter}'
+  );
+  await userEvent.click(
+    await screen.findByRole('button', { name: '코튼셔츠 선택' })
+  );
+  await userEvent.keyboard('{Enter}');
+  await waitFor(() =>
+    expect(screen.getByLabelText('코튼셔츠 수량')).toBeInTheDocument()
+  );
+  expect(screen.queryByText(/방금 찍음/)).not.toBeInTheDocument();
 });
