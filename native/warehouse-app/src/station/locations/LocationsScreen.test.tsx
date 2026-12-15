@@ -9,6 +9,7 @@ import {
   renderStation,
   stationPrefs,
 } from '../outbound/__fixtures__/renderStation';
+import { AreaContext } from '../../core/operations/workArea';
 import { LocationsScreen } from './LocationsScreen';
 
 const SHELVES = {
@@ -75,6 +76,7 @@ function setup(
   opts: {
     move?: (o: Call) => unknown;
     capabilities?: () => Promise<{ inboundWorkflowConsistency: boolean }>;
+    restoring?: boolean;
   } = {}
 ) {
   const client: ApiClient = {
@@ -150,7 +152,23 @@ function setup(
     ...(opts.capabilities ? { getCapabilities: opts.capabilities } : {}),
   } as unknown as WorkRuntime;
 
-  return renderStation(() => <LocationsScreen />, {
+  const Screen = opts.restoring
+    ? () => (
+        <AreaContext.Provider
+          value={{
+            operations: [],
+            scope: null,
+            problem: false,
+            restoring: true,
+            recheck: async () => {},
+          }}
+        >
+          <LocationsScreen />
+        </AreaContext.Provider>
+      )
+    : () => <LocationsScreen />;
+
+  return renderStation(Screen, {
     runtime,
     prefs: stationPrefs(),
     path: '/locations',
@@ -210,6 +228,28 @@ it('선반 목록을 못 불러오면 숫자를 단정하지 않고 다시 확�
     await screen.findByText(/선반 목록을 불러오지 못했어요/)
   ).toBeInTheDocument();
   expect(screen.getByLabelText('전체 선반')).toHaveTextContent('-');
+});
+
+it('남은 이동 작업을 확인하는 동안에는 선반 상세에서 옮길 수 없다', async () => {
+  const calls: Call[] = [];
+  setup(undefined, calls, { restoring: true });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'A-01 열기' }));
+  const shelf = screen.getByRole('region', { name: 'A-01 선반' });
+  await user.click(
+    await within(shelf).findByRole('button', { name: '젤 패드 재고 이동' })
+  );
+  const panel = screen.getByRole('region', { name: '젤 패드 옮기기' });
+  await user.click(
+    await within(panel).findByRole('button', { name: 'B-01 고르기' })
+  );
+  expect(
+    within(panel).getByRole('button', { name: 'B-01 로 1개 옮기기' })
+  ).toBeDisabled();
+  expect(
+    within(panel).getByText('남은 이동 작업을 먼저 확인하세요')
+  ).toBeInTheDocument();
+  expect(calls.some((c) => c.path === '/movement/move')).toBe(false);
 });
 
 it('선반 상세에서 상품을 받을 선반으로 옮긴다', async () => {

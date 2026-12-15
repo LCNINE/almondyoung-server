@@ -506,15 +506,30 @@ describe('QuickInboundScreen', () => {
     await screen.findByText('코튼셔츠');
     await user.click(screen.getByRole('button', { name: '스캔:7701' }));
 
-    const cart = await screen.findByRole('complementary', { name: '담은 상품' });
+    const cart = await screen.findByRole('complementary', {
+      name: '담은 상품',
+    });
     const rows = within(cart).getAllByRole('listitem');
     await waitFor(() => expect(rows[0]).toHaveTextContent('방금 찍음 +1'));
     expect(within(cart).getAllByText(/방금 찍음/)).toHaveLength(1);
     await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: '2개 입고하기' })
-      ).toBeEnabled()
+      expect(screen.getByRole('button', { name: '2개 입고하기' })).toBeEnabled()
     );
+  });
+
+  it('등록되지 않은 바코드를 찍으면 스캔 무대에서 직전 상품을 내린다', async () => {
+    const user = userEvent.setup();
+    await renderScreen([]);
+    await screen.findByText('간편입고');
+    await user.click(screen.getByRole('button', { name: '스캔:8801' }));
+    await waitFor(() =>
+      expect(document.querySelector('[data-name]')).not.toBeNull()
+    );
+
+    await user.click(screen.getByRole('button', { name: '스캔:9999' }));
+
+    await screen.findByText('등록되지 않은 바코드예요.');
+    expect(document.querySelector('[data-name]')).toBeNull();
   });
 
   it('등록하면 카트가 적치 대기 목록으로 바뀐다', async () => {
@@ -1163,9 +1178,7 @@ it('담은 상품은 방금 담은 것이 맨 위에 오고, 등록 버튼에 �
   expect(rows[1]).toHaveTextContent('코튼셔츠');
   // 담은 상품을 기기에 저장한 뒤에 등록 버튼이 켜진다
   await waitFor(() =>
-    expect(
-      screen.getByRole('button', { name: '3개 입고하기' })
-    ).toBeEnabled()
+    expect(screen.getByRole('button', { name: '3개 입고하기' })).toBeEnabled()
   );
   expect(screen.getByText('담은 상품 2종 · 3개')).toBeInTheDocument();
 });

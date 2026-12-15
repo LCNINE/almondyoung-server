@@ -325,6 +325,7 @@ function QuickInboundScreenContent({ station }: { station: boolean }) {
   }, [areaBlocked]);
 
   const scanQueue = useWorkScanQueue<string>(async (code, eventId) => {
+    setLastScan(null);
     // Restored physical inputs must wait for the original receipt result too.
     if (runtime) {
       if (!reconciliation.current) await reconcileStarted.started;

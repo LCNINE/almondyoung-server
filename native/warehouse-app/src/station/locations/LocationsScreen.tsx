@@ -1,3 +1,4 @@
+import { useWorkAreaBlocked } from '../../core/operations/WorkBoundary';
 import { useEffect, useRef, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
@@ -380,6 +381,7 @@ function MovePanel({
 }) {
   const runtime = useWorkRuntime();
   const move = useMoveStock();
+  const blocked = useWorkAreaBlocked('movement');
   const max = item.generallyMovableQty;
   const [qty, setQtyValue] = useState(Math.min(1, max));
   const [term, setTerm] = useState('');
@@ -428,7 +430,7 @@ function MovePanel({
   }, [term, search.data]);
 
   async function submit() {
-    if (!dest || !runtime || move.isPending) return;
+    if (!dest || !runtime || move.isPending || blocked) return;
     setError(null);
     const started = revision.current;
     try {
@@ -542,13 +544,18 @@ function MovePanel({
         </button>
         <button
           type="button"
-          disabled={!dest || !runtime || move.isPending}
+          disabled={!dest || !runtime || move.isPending || blocked}
           onClick={() => void submit()}
           className="h-12 rounded-xl bg-[#18181b] text-sm font-bold text-white disabled:opacity-40"
         >
           {dest ? `${dest.code} 로 ${qty}개 옮기기` : '받을 선반을 고르세요'}
         </button>
       </div>
+      {blocked ? (
+        <p role="status" className="text-xs text-[#71717a]">
+          남은 이동 작업을 먼저 확인하세요
+        </p>
+      ) : null}
     </section>
   );
 }
