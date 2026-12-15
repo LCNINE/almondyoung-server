@@ -83,3 +83,61 @@ describe('QnaService.createQuestion — 문의한 주문', () => {
     expect(inserted[0]).toMatchObject({ orderId: null, orderDisplayId: null, orderLineItemIds: [] });
   });
 });
+
+describe('QnaService.updateAnswer — 이전 버전 보관', () => {
+  const writtenAt = new Date('2026-12-14T14:52:00Z');
+  const existing = { id: 'a1', questionId: 'q1', adminUserId: 'admin-a', content: 'old', createdAt: writtenAt, updatedAt: writtenAt };
+
+  function makeService(current: typeof existing | undefined) {
+    const inserted: Record<string, unknown>[] = [];
+    const updated: Record<string, unknown>[] = [];
+    const tx = {
+      select: () => ({
+        from: () => ({
+          where: () => ({ for: () => Promise.resolve(current ? [current] : []) }),
+        }),
+      }),
+      insert: () => ({
+        values: (row: Record<string, unknown>) => {
+          inserted.push(row);
+
+          return Promise.resolve();
+        },
+      }),
+      update: () => ({
+        set: (row: Record<string, unknown>) => {
+          updated.push(row);
+
+          return { where: () => ({ returning: () => Promise.resolve([{ ...existing, ...row }]) }) };
+        },
+      }),
+    };
+    const service = new QnaService({ db: { transaction: (fn: (t: unknown) => unknown) => fn(tx) } } as never, {} as never);
+
+    return { service, inserted, updated };
+  }
+
+  it('덮어쓰기 전 버전을 이력에 남긴다', async () => {
+    const { service, inserted, updated } = makeService(existing);
+    const answer = await service.updateAnswer('admin-b', 'q1', { content: 'new' });
+
+    expect(inserted).toEqual([{ answerId: 'a1', adminUserId: 'admin-a', content: 'old', writtenAt }]);
+    expect(updated[0]).toMatchObject({ content: 'new', adminUserId: 'admin-b' });
+    expect(answer.content).toBe('new');
+  });
+
+  it('내용이 같으면 이력도 수정도 남기지 않는다', async () => {
+    const { service, inserted, updated } = makeService(existing);
+    const answer = await service.updateAnswer('admin-b', 'q1', { content: 'old' });
+
+    expect(inserted).toEqual([]);
+    expect(updated).toEqual([]);
+    expect(answer).toBe(existing);
+  });
+
+  it('답변이 없으면 NotFound', async () => {
+    const { service } = makeService(undefined);
+
+    await expect(service.updateAnswer('admin-b', 'q1', { content: 'new' })).rejects.toBeInstanceOf(NotFoundException);
+  });
+});

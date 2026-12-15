@@ -1,6 +1,7 @@
 import { AnswerResponseDto } from '../dto/answer-response.dto';
+import { AnswerRevisionResponseDto } from '../dto/answer-revision-response.dto';
 import { QuestionResponseDto } from '../dto/question-response.dto';
-import { type AnswerEntity, type QuestionWithDetailsEntity } from '../types';
+import { type AnswerEntity, type AnswerRevisionEntity, type QuestionWithDetailsEntity } from '../types';
 
 export class QnaMapper {
   static toQuestionResponse(
@@ -39,6 +40,15 @@ export class QnaMapper {
       content: entity.content,
       createdAt: entity.createdAt.toISOString(),
       updatedAt: entity.updatedAt.toISOString(),
+    };
+  }
+
+  static toAnswerRevisionResponse(entity: AnswerRevisionEntity): AnswerRevisionResponseDto {
+    return {
+      id: entity.id,
+      adminUserId: entity.adminUserId,
+      content: entity.content,
+      writtenAt: entity.writtenAt.toISOString(),
     };
   }
 }

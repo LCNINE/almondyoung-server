@@ -257,6 +257,21 @@ export const answers = pgTable(
   (table) => [uniqueIndex('answers_question_id_unique').on(table.questionId)],
 );
 
+export const answerRevisions = pgTable(
+  'answer_revisions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    answerId: uuid('answer_id')
+      .notNull()
+      .references(() => answers.id, { onDelete: 'cascade' }),
+    adminUserId: uuid('admin_user_id').notNull(),
+    content: text('content').notNull(),
+    writtenAt: timestamp('written_at').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('answer_revisions_answer_id_idx').on(table.answerId)],
+);
+
 export const reviewEligibilities = pgTable(
   'review_eligibilities',
   {
