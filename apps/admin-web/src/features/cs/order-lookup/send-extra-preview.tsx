@@ -56,7 +56,7 @@ type Readback = {
   boxStatus: string;
   reservedQty: number;
   requiredQty: number;
-  amountUnchanged: boolean;
+  amountState: 'unchanged' | 'changed' | 'unknown';
   verified: boolean;
 };
 
@@ -318,21 +318,25 @@ export function SendExtraPreview({
       const box = boxes.find((item) => item.id === delta.shipmentId);
       if (!box) throw new Error('Extra send box is missing');
 
-      const amountUnchanged =
-        originalTotalAmount === undefined ||
-        order.totalAmount === originalTotalAmount;
+      const amountState =
+        typeof originalTotalAmount !== 'number' ||
+        typeof order.totalAmount !== 'number'
+          ? 'unknown'
+          : order.totalAmount === originalTotalAmount
+            ? 'unchanged'
+            : 'changed';
       const verified =
         lineIds.length > 0 &&
         added.length === lineIds.length &&
         box.status === 'draft' &&
-        amountUnchanged;
+        amountState === 'unchanged';
 
       setReadback({
         lineCount: added.length,
         boxStatus: box.status,
         reservedQty: box.reservedQty,
         requiredQty: box.totalQty,
-        amountUnchanged,
+        amountState,
         verified,
       });
       void queryClient.invalidateQueries({ queryKey: ['cs'] });
@@ -699,7 +703,12 @@ export function SendExtraPreview({
           다시 읽은 주문: 이번 정정의 0원 줄 {readback.lineCount}개 · 새 상자{' '}
           {readback.boxStatus} · 예약 {readback.reservedQty}/
           {readback.requiredQty}개 · 주문 금액{' '}
-          {readback.amountUnchanged ? '불변' : '변경 감지 — 확인 필요'}.
+          {readback.amountState === 'unchanged'
+            ? '불변'
+            : readback.amountState === 'changed'
+              ? '변경 감지 — 확인 필요'
+              : '확인 불가'}
+          .
           {!readback.verified &&
             ' 정정 결과를 주문·출고 상세에서 다시 대조하세요.'}
         </div>
