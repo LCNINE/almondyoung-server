@@ -86,18 +86,26 @@ export function removeToReturnBin(
 }
 
 /** 화면 줄 — 박스 몫과 카트 몫(토탈피킹, 분류대에서 뺀다)을 따로. */
-export function withdrawalRows(
-  removals: WithdrawalRemoval[]
-): Array<{ key: string; label: string; qty: number; onCart: boolean }> {
+export function withdrawalRows(removals: WithdrawalRemoval[]): Array<{
+  key: string;
+  label: string;
+  locationCode: string;
+  skuName: string;
+  qty: number;
+  onCart: boolean;
+}> {
   return removals.flatMap((removal) => {
-    const label = `[${removal.locationCode}] ${removal.skuName}`;
+    const { locationCode, skuName } = removal;
+    const label = `[${locationCode}] ${skuName}`;
     const base = `${removal.shipmentLineId}|${removal.sourceLocationId}`;
+    const row = { label, locationCode, skuName };
+
     return [
       ...(removal.boxQty > 0
-        ? [{ key: `${base}|box`, label, qty: removal.boxQty, onCart: false }]
+        ? [{ ...row, key: `${base}|box`, qty: removal.boxQty, onCart: false }]
         : []),
       ...(removal.cartQty > 0
-        ? [{ key: `${base}|cart`, label, qty: removal.cartQty, onCart: true }]
+        ? [{ ...row, key: `${base}|cart`, qty: removal.cartQty, onCart: true }]
         : []),
     ];
   });

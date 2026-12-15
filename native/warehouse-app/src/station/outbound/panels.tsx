@@ -532,56 +532,37 @@ export interface WaitingBatch {
   total: number;
 }
 
-/** 송장 대기(목업 ①) — 직접 입력칸이 열리면 스캔칸 자리에 그린다 */
-export function WaitingPrompt({
-  batch,
-  children,
-}: {
-  batch?: WaitingBatch | null;
-  children?: ReactNode;
-}) {
+export function WaitingBatchLine({ batch }: { batch: WaitingBatch }) {
   return (
-    <div className="flex items-center gap-5 rounded-2xl border border-[#e3e6ea] bg-white px-6 py-5 max-[900px]:flex-wrap">
-      <ScanLine
-        className="h-10 w-10 shrink-0 text-[#2563eb]"
-        strokeWidth={1.6}
-        aria-hidden
-      />
-      <div className="min-w-0">
-        <div className="text-[22px] font-bold tracking-[-0.5px]">
-          송장을 찍어 주세요
-        </div>
-        <p className="text-sm text-[#71717a]">
-          하던 상자의 검수 수량은 유지돼요.
-        </p>
-      </div>
-      {batch ? <WaitingBatchLine batch={batch} /> : null}
-      <div className="ml-auto w-full max-w-[360px]">
-        <ScanField placeholder="송장번호 입력 또는 스캔">{children}</ScanField>
-      </div>
-    </div>
+    <span role="status" aria-label="지금 배치" className="tabular-nums">
+      {batch.name ? `${batch.name} · ` : ''}
+      {batch.code}
+      {DOT}
+      남은 상자{' '}
+      <strong className="text-[#1d4ed8]">{batch.total - batch.done}</strong>
+      {` / ${batch.total}`}
+    </span>
   );
 }
 
-function WaitingBatchLine({ batch }: { batch: WaitingBatch }) {
+/** 방금 찍은 것의 거절 사유 한 줄 */
+export function AlertLine({ alert }: { alert: ScanFeedback | null }) {
+  if (!alert) return null;
+
+  const extra = [alert.item, alert.detail].filter(Boolean).join(' ');
+
   return (
-    <div
-      role="status"
-      aria-label="지금 배치"
-      className="flex flex-col border-l border-[#eceef1] pl-5"
+    <p
+      role="alert"
+      className="rounded-xl border border-[#d58c85] bg-[#fff4f1] p-4 text-base font-semibold text-[#b42318]"
     >
-      <div className="text-xs whitespace-nowrap text-[#71717a] tabular-nums">
-        {batch.name ? `${batch.name} · ` : ''}
-        {batch.code}
-      </div>
-      <div className="text-lg font-bold">
-        남은 상자{' '}
-        <span className="text-[#2563eb] tabular-nums">
-          {batch.total - batch.done}
+      {alert.message}
+      {extra ? (
+        <span className="ml-2 font-normal tabular-nums [overflow-wrap:anywhere]">
+          {extra}
         </span>
-        <span className="text-[#a1a1aa] tabular-nums"> / {batch.total}</span>
-      </div>
-    </div>
+      ) : null}
+    </p>
   );
 }
 

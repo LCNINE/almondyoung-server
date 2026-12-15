@@ -51,7 +51,7 @@ import { INSPECTION_ACTIONS } from './inspectionActions';
 import type { Alert, BoxWorkHandle } from './model';
 import { Kbd } from '../Kbd';
 import { ScreenActions } from '../ScreenActions';
-import { WorkFrame } from '../ui/WorkFrame';
+import { WorkFrame, WorkSentence } from '../ui/WorkFrame';
 import { CurrentItem } from './CurrentItem';
 import { currentRowOf, InspectLines } from './InspectLines';
 import {
@@ -531,9 +531,7 @@ export function InspectWork({
             data-scan-error={alert ? 'true' : undefined}
             className="flex flex-col gap-3"
           >
-            <p className="text-[30px] leading-tight font-black tracking-[-0.5px] text-[#18181b]">
-              {sentence}
-            </p>
+            <WorkSentence>{sentence}</WorkSentence>
             <StateNote
               armed={armed}
               remaining={remaining}

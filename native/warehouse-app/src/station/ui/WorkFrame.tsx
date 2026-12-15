@@ -39,3 +39,20 @@ export function WorkFrame({
     </div>
   );
 }
+
+export function WorkSentence({
+  children,
+  note,
+}: {
+  children: ReactNode;
+  note?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="text-[30px] leading-tight font-black tracking-[-0.5px] text-[#18181b]">
+        {children}
+      </p>
+      {note ? <p className="text-sm text-[#52525b]">{note}</p> : null}
+    </div>
+  );
+}
