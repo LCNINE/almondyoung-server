@@ -69,6 +69,9 @@ export function usePutawayPending(
       const result = await api.request<PutawayPendingResult>({
         path: `/inbound/putaway/pending?${qs.toString()}`,
       });
+      if (!Array.isArray(result?.items))
+        throw new Error('적치 대기 목록을 읽지 못했어요.');
+
       // Old servers ignore the SKU filter. Never open an unrelated receipt or
       // infer absence from their unfiltered, capped response during rollout.
       if (

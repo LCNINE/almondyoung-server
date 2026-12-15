@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Link,
   Outlet,
@@ -75,6 +82,22 @@ function ShellFrame() {
   );
   const [panel, setPanel] = useState<BarPanelKey | null>(null);
   const closePanel = useCallback(() => setPanel(null), []);
+  const barRef = useRef<HTMLDivElement>(null);
+  const [barHeight, setBarHeight] = useState(64);
+
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+
+    const measure = () => setBarHeight(bar.offsetHeight);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+
+    return () => observer.disconnect();
+  }, []);
   const developer = useDeveloperMode();
   const { signal, clearFlash } = useFeedback();
   const flash = useFlash();
@@ -150,17 +173,21 @@ function ShellFrame() {
       </main>
       <FunctionKeyBar />
       {panel === 'attention' && (
-        <BarPanel label="먼저 볼 것" onClose={closePanel}>
+        <BarPanel
+          label="먼저 볼 것"
+          bottom={barHeight + 12}
+          onClose={closePanel}
+        >
           <AttentionPanel items={counts.attention} onGo={closePanel} />
         </BarPanel>
       )}
       {panel === 'more' && (
-        <BarPanel label="더 보기" onClose={closePanel}>
+        <BarPanel label="더 보기" bottom={barHeight + 12} onClose={closePanel}>
           <MorePanel onGo={closePanel} />
         </BarPanel>
       )}
       {panel === 'settings' && (
-        <BarPanel label="설정" onClose={closePanel}>
+        <BarPanel label="설정" bottom={barHeight + 12} onClose={closePanel}>
           <SettingsPanel onGo={closePanel} />
           {developer.enabled && (
             <Link
@@ -175,6 +202,7 @@ function ShellFrame() {
         </BarPanel>
       )}
       <BottomBar
+        barRef={barRef}
         counts={counts}
         open={panel}
         onToggle={(next) => setPanel((now) => (now === next ? null : next))}

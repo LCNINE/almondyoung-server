@@ -202,7 +202,7 @@ describe('대기', () => {
     expect(
       await screen.findByText('이 이름의 상자가 열린 선적에 없어요')
     ).toBeInTheDocument();
-    expect(bar().queryByText('리스트에 없는 상자로 받기')).toBeNull();
+    expect(screen.queryByText('리스트에 없는 상자로 받기')).toBeNull();
   });
 
   it('서버 400 문구를 그대로 띄운다', async () => {

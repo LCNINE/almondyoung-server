@@ -36,20 +36,18 @@ const heading = (trackingNo: string) =>
 const RESTORING = '저장된 작업을 확인하고 있어요. 잠시만 기다려 주세요.';
 
 describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 마지막 스캔 = 출고(스펙 §6)', () => {
-  it('송장을 찍으면 상자가 열린다 — 송장번호·받는 분·택배사, 송장 순서 품목 표. 배송메모는 보이지 않는다', async () => {
+  it('송장을 찍으면 상자가 열린다 — 송장번호·받는 분·택배사, 송장 순서 품목 목록. 배송메모는 보이지 않는다', async () => {
     await setupInspection();
     await openBox('421033881907');
     expect(heading('4210-3388-1907')).toBeInTheDocument();
     expect(screen.getByText('김*영')).toBeInTheDocument();
     expect(screen.getByText('한진택배')).toBeInTheDocument();
     expect(screen.queryByText('문 앞에 놓아주세요')).toBeNull();
-    const rows = within(screen.getByRole('table'))
-      .getAllByRole('row')
-      .slice(1) as HTMLTableRowElement[];
-    expect(rows.map((r) => r.cells[0].textContent)).toEqual([
-      'A-03-2',
-      'B-11-1',
-    ]);
+    const rows = within(
+      screen.getByRole('list', { name: '이 상자에 담을 상품' })
+    ).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('A-03-2');
+    expect(rows[1]).toHaveTextContent('B-11-1');
     expect(progress()).toHaveTextContent('0 / 4');
   });
 
@@ -94,7 +92,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     await waitFor(() => expect(progress()).toHaveTextContent('1 / 4'));
     for (const code of ['8801002', '8801002', '8801001']) scan(code);
     expect(await screen.findByText('출고 완료')).toBeInTheDocument();
-    expect(screen.getByText('송장을 찍어 주세요')).toBeInTheDocument();
+    expect(screen.getByText('송장을 찍으세요')).toBeInTheDocument();
     expect(flash()).toBe('complete');
     expect(server.box('421033881907')?.shipped).toBe(true);
   });
@@ -312,7 +310,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     server.loseResponses(false);
     // 내려놓기가 된다
     press('Escape');
-    expect(await screen.findByText('송장을 찍어 주세요')).toBeInTheDocument();
+    expect(await screen.findByText('송장을 찍으세요')).toBeInTheDocument();
     expect(
       screen.getByText(/4210-3388-1907 처리 여부 확인 중/)
     ).toBeInTheDocument();
@@ -368,7 +366,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     press('Escape');
     await act(async () => {});
     release();
-    expect(await screen.findByText('송장을 찍어 주세요')).toBeInTheDocument();
+    expect(await screen.findByText('송장을 찍으세요')).toBeInTheDocument();
     expect(
       screen.queryByText(/앞 스캔이 처리됐는지 확인하지 못했어요/)
     ).toBeNull();
@@ -408,7 +406,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     expect(
       screen.getByRole('heading', { name: '4210-3388-1907' })
     ).toBeInTheDocument();
-    expect(screen.queryByText('송장을 찍어 주세요')).toBeNull();
+    expect(screen.queryByText('송장을 찍으세요')).toBeNull();
   });
 
   it('Esc 를 기다리는 동안 작업 기록 확인이 실패하면 기다림을 풀고 내려놓지 않는다', async () => {
@@ -468,7 +466,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     expect(
       screen.getByRole('heading', { name: '4210-3388-1907' })
     ).toBeInTheDocument();
-    expect(screen.queryByText('송장을 찍어 주세요')).toBeNull();
+    expect(screen.queryByText('송장을 찍으세요')).toBeNull();
   });
 
   it('입고 작업의 결과를 모르는 동안에도 보낸 스캔이 없는 상자는 다른 송장으로 바꾸고 내려놓을 수 있다 — 상품은 받지 않고 그 작업을 알린다', async () => {
@@ -501,7 +499,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     await act(async () => {});
     press('Escape');
     expect(
-      await screen.findByText('송장을 찍어 주세요', undefined, slow)
+      await screen.findByText('송장을 찍으세요', undefined, slow)
     ).toBeInTheDocument();
     expect(server.scans).toEqual([]);
   });
@@ -517,7 +515,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
       )
     );
     press('Escape');
-    expect(await screen.findByText('송장을 찍어 주세요')).toBeInTheDocument();
+    expect(await screen.findByText('송장을 찍으세요')).toBeInTheDocument();
     server.loseResponses(false);
     scan('421033881907');
     expect(
@@ -543,7 +541,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
       )
     );
     press('Escape');
-    expect(await screen.findByText('송장을 찍어 주세요')).toBeInTheDocument();
+    expect(await screen.findByText('송장을 찍으세요')).toBeInTheDocument();
     await act(async () => {});
     press('F8');
     const dialog = await screen.findByRole('dialog', { name: '확인할 일' });
@@ -678,7 +676,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
       ).toBeInTheDocument();
       server.loseResponses(false);
       press('Escape');
-      expect(await screen.findByText('송장을 찍어 주세요')).toBeInTheDocument();
+      expect(await screen.findByText('송장을 찍으세요')).toBeInTheDocument();
       expect(
         screen.getByText(/4210-3388-1907 처리 여부 확인 중/)
       ).toBeInTheDocument();
@@ -728,7 +726,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
       );
     });
 
-    it('연결 끊김 창이 떠 있는 동안 기능키 바를 눌러도 동작하지 않고, 뒤 화면은 inert 다', async () => {
+    it('연결 끊김 창이 떠 있는 동안 동작 버튼을 눌러도 동작하지 않고, 뒤 화면은 inert 다', async () => {
       const box: FakeBox = {
         ...BOX2,
         lines: [
@@ -748,16 +746,14 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
       scan('012345678905');
       await connectionDialog('서버 연결 끊김');
       disconnect(server, false);
-      const toolbar = screen.getByRole('toolbar', { name: '기능키' });
+      const reprint = screen.getByRole('button', { name: /송장 재출력/ });
       expect(
-        toolbar.closest('[inert]') ??
+        reprint.closest('[inert]') ??
           Array.from(document.body.children).find(
-            (child) => child.contains(toolbar) && (child as HTMLElement).inert
+            (child) => child.contains(reprint) && (child as HTMLElement).inert
           )
       ).toBeTruthy();
-      fireEvent.click(
-        within(toolbar).getByRole('button', { name: /송장 재출력/ })
-      );
+      fireEvent.click(reprint);
       await act(async () => {
         await sleep(30);
       });
@@ -813,7 +809,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
         ).getByRole('button', { name: '검수 계속하기' })
       );
       press('Escape');
-      expect(await screen.findByText('송장을 찍어 주세요')).toBeInTheDocument();
+      expect(await screen.findByText('송장을 찍으세요')).toBeInTheDocument();
     });
 
     it('보내지 못한 스캔이 있으면 다른 송장은 조회하지 않고 바로 거절한다', async () => {
@@ -1006,6 +1002,9 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
       )
     );
     expect(screen.queryByText('새 송장을 먼저 찍어 주세요.')).toBeNull();
+    expect(
+      screen.queryByText('옛 송장은 버리고 새 송장을 찍으세요')
+    ).toBeNull();
   });
 
   it('새 송장을 다시 출력하면 지난 «새 송장을 먼저» 줄은 지운다 — 다시 출력이 실패해도 남기지 않는다', async () => {
@@ -1150,7 +1149,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     // 화면이 바뀐 커밋의 effect(기능키 등록)까지 돈 뒤에 누른다 — 부하가 크면 Esc 가 앞 렌더의 키 표로 판정된다
     await act(async () => {});
     press('Escape');
-    expect(await screen.findByText('송장을 찍어 주세요')).toBeInTheDocument();
+    expect(await screen.findByText('송장을 찍으세요')).toBeInTheDocument();
   });
 
   it('Esc 는 상자를 내려놓는다 — 찍은 수량은 서버에 남아 다시 열면 이어진다', async () => {
@@ -1159,7 +1158,7 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     scan('8801002');
     await waitFor(() => expect(server.scans).toHaveLength(1));
     press('Escape');
-    expect(await screen.findByText('송장을 찍어 주세요')).toBeInTheDocument();
+    expect(await screen.findByText('송장을 찍으세요')).toBeInTheDocument();
     await openBox('421033881907');
     expect(progress()).toHaveTextContent('1 / 4');
   });

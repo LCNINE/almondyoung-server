@@ -36,8 +36,22 @@ describe('뺄 상품', () => {
       locationCode: 'A-01',
     };
     expect(withdrawalRows([{ ...base, boxQty: 2, cartQty: 1 }])).toEqual([
-      { key: 'l|loc|box', label: '[A-01] 볼펜', qty: 2, onCart: false },
-      { key: 'l|loc|cart', label: '[A-01] 볼펜', qty: 1, onCart: true },
+      {
+        key: 'l|loc|box',
+        label: '[A-01] 볼펜',
+        locationCode: 'A-01',
+        skuName: '볼펜',
+        qty: 2,
+        onCart: false,
+      },
+      {
+        key: 'l|loc|cart',
+        label: '[A-01] 볼펜',
+        locationCode: 'A-01',
+        skuName: '볼펜',
+        qty: 1,
+        onCart: true,
+      },
     ]);
   });
 });

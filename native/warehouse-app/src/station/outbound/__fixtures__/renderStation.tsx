@@ -196,7 +196,7 @@ export async function setupInspection(
     () => <InspectionScreen prefs={prefs} print={print} />,
     { runtime, prefs }
   );
-  await screen.findByText('송장을 찍어 주세요');
+  await screen.findByText('송장을 찍으세요');
   return { server, runtime, print, prefs, ...view };
 }
 

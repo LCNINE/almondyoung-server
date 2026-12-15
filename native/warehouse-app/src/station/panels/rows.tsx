@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Link } from '@tanstack/react-router';
+import { Link, type LinkProps } from '@tanstack/react-router';
 import { cn } from '../../core/design/cn';
 
 const BUTTON =
@@ -32,8 +32,8 @@ export function PanelLink({
   onGo,
   children,
 }: {
-  to: string;
-  params?: Record<string, string>;
+  to: LinkProps['to'];
+  params?: LinkProps['params'];
   primary?: boolean;
   onGo(): void;
   children: ReactNode;

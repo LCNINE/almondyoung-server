@@ -3,6 +3,7 @@ import {
   useKeyHints,
   useRegistryApi,
   useResolvedActions,
+  useShownActions,
 } from './ActionRegistry';
 import { functionBarItems } from './actions';
 import { Kbd } from './Kbd';
@@ -13,7 +14,11 @@ export function FunctionKeyBar() {
   const resolved = useResolvedActions();
   const api = useRegistryApi();
   const hints = useKeyHints();
-  const items = functionBarItems(resolved);
+  const shown = useShownActions();
+  const items = functionBarItems(resolved, shown);
+
+  if (items.length === 0 && hints.length === 0) return null;
+
   const escape = items.find((action) => action.key === 'Escape');
   const button = (action: (typeof items)[number]) => (
     <button

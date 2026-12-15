@@ -64,16 +64,18 @@ import {
   type View,
   type WithdrawCause,
 } from './model';
+import { ScreenActions } from '../ScreenActions';
+import { WorkFrame, WorkSentence } from '../ui/WorkFrame';
 import {
-  BigPanel,
-  BoxCard,
+  AlertLine,
   ChangeTable,
   DoneBanner,
   ManualWaybillInput,
   RecentList,
-  WaitingPrompt,
+  ScanField,
+  ShipmentMeta,
+  WaitingBatchLine,
   type WaitingBatch,
-  WorkGrid,
 } from './panels';
 import { RefillPanel } from './RefillPanel';
 import { printWaybill } from './printWaybill';
@@ -836,60 +838,61 @@ function Inspection({
           shortPickRetries={shortPickRetries}
           onShortPicked={(box, result) => void onShortPicked(box, result)}
           onShortPickRefused={onShortPickRefused}
+          batchPlace={counted && view.box.batchId === batchId ? counted : null}
         />
       );
     case 'reprint':
       return (
-        <WorkGrid
-          left={
+        <WorkFrame
+          scan={<ScanField placeholder="새 송장을 스캔해 주세요" />}
+          meta={
+            <ShipmentMeta
+              work="출고"
+              trackingNo={view.box.trackingNo}
+              recipient={view.box.recipientMasked}
+              carrier={view.box.carrier}
+              ownerName={view.box.ownerName}
+              split={view.box.split}
+            />
+          }
+          sentence={
             <>
-              <BoxCard
-                trackingNo={view.box.trackingNo}
-                recipient={view.box.recipientMasked}
-                carrier={view.box.carrier}
-                ownerName={view.box.ownerName}
-                split={view.box.split}
+              <WorkSentence
+                note={
+                  view.print.kind === 'failed'
+                    ? undefined
+                    : '옛 송장은 버리고 새 송장을 찍으세요'
+                }
+              >
+                {view.print.kind === 'printing'
+                  ? '새 송장 출력 중'
+                  : view.print.kind === 'failed'
+                    ? '새 송장을 다시 출력해 주세요'
+                    : '새 송장 출력됨'}
+              </WorkSentence>
+              <AlertLine
+                alert={
+                  alert ??
+                  (view.print.kind === 'failed'
+                    ? { message: view.print.message }
+                    : null)
+                }
               />
-              {/* 방금 찍은 것의 거절 사유가 출력 상태보다 먼저다(§6.2 «오류음 + 사유 한 줄»).
-                  새 송장을 먼저 찍으라는 거절만은 새 송장 안내를 남기고 그 아래에 한 줄로 — 할 일이 그대로다 */}
-              {alert && alert.message !== NEW_WAYBILL_FIRST_MESSAGE ? (
-                <BigPanel content={{ kind: 'alert', ...alert }} />
-              ) : view.print.kind === 'failed' ? (
-                <BigPanel
-                  content={{ kind: 'alert', message: view.print.message }}
-                />
-              ) : (
-                <BigPanel
-                  content={{
-                    kind: 'notice',
-                    title:
-                      view.print.kind === 'printing'
-                        ? '새 송장 출력 중'
-                        : '새 송장 출력됨',
-                    message: '옛 송장은 버리고 새 송장을 찍으세요',
-                  }}
-                />
-              )}
-              {alert && alert.message === NEW_WAYBILL_FIRST_MESSAGE ? (
-                <p
-                  role="alert"
-                  className="shrink-0 rounded-xl border border-[#d58c85] bg-[#fff4f1] p-4 text-sm font-semibold text-[#b42318]"
-                >
-                  {alert.message}
-                  <span className="ml-2 font-normal tabular-nums">
-                    {alert.detail}
-                  </span>
-                </p>
-              ) : null}
             </>
           }
-          right={
-            <>
-              {view.changes.length > 0 ? (
-                <ChangeTable changes={view.changes} />
-              ) : null}
-              <RecentList entries={recent} grow={view.changes.length === 0} />
-            </>
+          list={
+            view.changes.length > 0 ? (
+              <ChangeTable changes={view.changes} />
+            ) : null
+          }
+          side={<RecentList entries={recent} grow />}
+          actions={
+            <ScreenActions
+              ids={[
+                INSPECTION_ACTIONS.reprint.id,
+                INSPECTION_ACTIONS.putDown.id,
+              ]}
+            />
           }
         />
       );
@@ -925,50 +928,45 @@ function Inspection({
       );
     case 'withdrawn':
       return (
-        <WorkGrid
-          left={
+        <WorkFrame
+          scan={<ScanField placeholder="다음 송장을 스캔해 주세요" />}
+          meta={
+            <ShipmentMeta
+              work="출고"
+              trackingNo={view.box.trackingNo}
+              recipient={view.box.recipientMasked}
+              carrier={view.box.carrier}
+              ownerName={view.box.ownerName}
+            />
+          }
+          sentence={
             <>
-              <BoxCard
-                trackingNo={view.box.trackingNo}
-                recipient={view.box.recipientMasked}
-                carrier={view.box.carrier}
-                ownerName={view.box.ownerName}
-              />
-              <BigPanel
-                content={{
-                  kind: 'notice',
-                  title: '빠진 상자',
-                  message:
-                    view.cause === 'short-pick'
-                      ? '결품을 등록해 이 상자는 배치에서 빠졌어요. 송장은 버리고 다음 송장을 찍어 주세요.'
-                      : '다 뺐어요. 이 상자는 배치에서 빠졌어요. 송장은 버리고 다음 송장을 찍어 주세요.',
-                }}
-              />
-              {alert ? (
-                <p
-                  role="alert"
-                  className="shrink-0 rounded-xl border border-[#d58c85] bg-[#fff4f1] p-4 text-sm font-semibold text-[#b42318]"
-                >
-                  {alert.message}
-                </p>
-              ) : null}
+              <WorkSentence
+                note={
+                  view.cause === 'short-pick'
+                    ? '결품을 등록해 이 상자는 배치에서 빠졌어요. 송장은 버리고 다음 송장을 찍어 주세요.'
+                    : '다 뺐어요. 이 상자는 배치에서 빠졌어요. 송장은 버리고 다음 송장을 찍어 주세요.'
+                }
+              >
+                빠진 상자
+              </WorkSentence>
+              <AlertLine alert={alert} />
             </>
           }
-          right={
-            <>
-              <AfterWithdrawal bin={returnBin} exitTo={view.exitTo} />
-              <RecentList entries={recent} grow />
-            </>
+          list={<AfterWithdrawal bin={returnBin} exitTo={view.exitTo} />}
+          side={<RecentList entries={recent} grow />}
+          actions={
+            <ScreenActions
+              ids={[RETURN_PUTAWAY_ACTION.id, INSPECTION_ACTIONS.putDown.id]}
+            />
           }
         />
       );
     default:
       return (
-        <div className="flex flex-col gap-4">
-          {alert ? (
-            <BigPanel content={{ kind: 'alert', ...alert }} />
-          ) : (
-            <WaitingPrompt batch={waitingBatch}>
+        <WorkFrame
+          scan={
+            <ScanField placeholder="송장번호 입력 또는 스캔">
               {manual !== null ? (
                 <ManualWaybillInput
                   initial={manual}
@@ -980,26 +978,57 @@ function Inspection({
                   }}
                 />
               ) : null}
-            </WaitingPrompt>
-          )}
-          <BatchCards
-            warehouseId={warehouseId}
-            currentId={batchId}
-            onPick={(picked) => {
-              writeLastBatch(prefs, {
-                id: picked.id,
-                batchNumber: picked.batchNumber,
-                name: batchNameOf(picked),
-              });
-              setBatchId(picked.id);
-            }}
-          />
-          <div className="grid grid-cols-2 items-start gap-4 max-[900px]:grid-cols-1">
-            {last ? <DoneBanner last={last} /> : null}
-            <RefillPanel warehouseId={warehouseId} />
-            <RecentList entries={recent} grow />
-          </div>
-        </div>
+            </ScanField>
+          }
+          meta={
+            <>
+              <span className="font-semibold">출고</span>
+              {waitingBatch ? (
+                <>
+                  <span className="mx-1.5 text-[#a1a1aa]">·</span>
+                  <WaitingBatchLine batch={waitingBatch} />
+                </>
+              ) : null}
+            </>
+          }
+          sentence={
+            <>
+              <WorkSentence note="하던 상자의 검수 수량은 유지돼요.">
+                송장을 찍으세요
+              </WorkSentence>
+              <AlertLine alert={alert} />
+            </>
+          }
+          list={
+            <BatchCards
+              warehouseId={warehouseId}
+              currentId={batchId}
+              onPick={(picked) => {
+                writeLastBatch(prefs, {
+                  id: picked.id,
+                  batchNumber: picked.batchNumber,
+                  name: batchNameOf(picked),
+                });
+                setBatchId(picked.id);
+              }}
+            />
+          }
+          side={
+            <>
+              {last ? <DoneBanner last={last} /> : null}
+              <RefillPanel warehouseId={warehouseId} />
+              <RecentList entries={recent} grow />
+            </>
+          }
+          actions={
+            <ScreenActions
+              ids={[
+                INSPECTION_ACTIONS.boxChecks.id,
+                INSPECTION_ACTIONS.reprint.id,
+              ]}
+            />
+          }
+        />
       );
   }
 }

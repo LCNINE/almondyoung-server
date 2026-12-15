@@ -14,6 +14,7 @@ import {
 import { WorkArea } from '../../core/operations/WorkBoundary';
 import { useBoxChecks } from '../../core/operations/workArea';
 import { BoxCheckingExit } from './BoxCheckingExit';
+import { lineOfBarcode } from './inspection';
 import { isReturnBinCode } from '../returns/returnBin';
 import type { ShipmentByWaybill, WithdrawalRemoval } from './types';
 import {
@@ -70,6 +71,8 @@ function WithdrawBoxContent({
               trackingNo: shipment.trackingNo,
               warehouseId: shipment.warehouseId ?? warehouseId ?? '',
               before: removalsRef.current,
+              skuId:
+                lineOfBarcode(shipment.lines, input.barcode)?.skuId ?? null,
               error,
             })
           : null;

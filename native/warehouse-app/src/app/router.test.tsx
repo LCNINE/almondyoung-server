@@ -305,7 +305,7 @@ it('스테이션의 F1 은 출고 검수, F2 는 배치 현황 화면이다', as
         : { data: [], total: 0 }) as unknown as ApiClient['request'],
   };
   const router = renderAppRouter(['/outbound'], session, prefs, stationClient);
-  expect(await screen.findByText('송장을 찍어 주세요')).toBeInTheDocument();
+  expect(await screen.findByText('송장을 찍으세요')).toBeInTheDocument();
   fireEvent.keyDown(window, { key: 'F2' });
   await waitFor(() =>
     expect(router.state.location.pathname).toBe('/outbound/batches')
@@ -331,7 +331,7 @@ it('스테이션의 F7 은 반품 메뉴 — 송장 대기에서 누르면 도�
           : { data: [], total: 0 }) as unknown as ApiClient['request'],
   };
   const router = renderAppRouter(['/outbound'], session, prefs, stationClient);
-  expect(await screen.findByText('송장을 찍어 주세요')).toBeInTheDocument();
+  expect(await screen.findByText('송장을 찍으세요')).toBeInTheDocument();
   fireEvent.keyDown(window, { key: 'F7' });
   await waitFor(() =>
     expect(router.state.location.pathname).toBe('/customer-returns')

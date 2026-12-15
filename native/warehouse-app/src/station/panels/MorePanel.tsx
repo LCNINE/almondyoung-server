@@ -1,6 +1,7 @@
+import type { LinkProps } from '@tanstack/react-router';
 import { PanelLink, PanelRow } from './rows';
 
-const MORE: readonly { title: string; sub: string; to: string }[] = [
+const MORE: readonly { title: string; sub: string; to: LinkProps['to'] }[] = [
   { title: '실사', sub: '선반의 실제 수량을 세요', to: '/stocktaking' },
   {
     title: '선반 복귀',
