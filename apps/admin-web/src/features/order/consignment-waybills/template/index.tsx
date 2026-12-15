@@ -106,7 +106,6 @@ export default function ConsignmentWaybillsTemplate() {
   const shownHolder = useRef<string | null>(null);
   shownHolder.current = submittedHolderId;
   useEffect(() => {
-    setPendingNotes({});
     if (submittedHolderId === null) return;
     try {
       const loaded = loadPendingRecords(
@@ -120,18 +119,20 @@ export default function ConsignmentWaybillsTemplate() {
       setUnreadable(1);
     }
   }, [submittedHolderId]);
-  // 같은 키를 서버가 아직 처리 중이거나 다른 내용으로 쓰였을 때의 안내 — 기록 종류별
+  // 같은 키를 서버가 아직 처리 중이거나 다른 내용으로 쓰였을 때의 안내. 화주마다 같은 기록 키를 쓰므로
+  // 보관 자리(화주+키)로 나눠 둔다 — 화주를 오가도 남고 다른 화주의 기록에 붙지 않는다
   const [pendingNotes, setPendingNotes] = useState<Record<string, PendingNote>>(
     {}
   );
   const recordHandover = useRecordConsignmentHandover();
   const recordRevocation = useRecordConsignmentRevocation();
 
-  const setNote = (key: string, note: PendingNote | null) =>
+  const setNote = (key: string, holder: string, note: PendingNote | null) =>
     setPendingNotes((prev) => {
       const next = { ...prev };
-      if (note === null) delete next[key];
-      else next[key] = note;
+      const place = recordStorageKey(holder, key);
+      if (note === null) delete next[place];
+      else next[place] = note;
       return next;
     });
 
@@ -142,13 +143,13 @@ export default function ConsignmentWaybillsTemplate() {
     } catch {
       // 지우지 못하면 다음 조회 때 같은 키로 다시 확인하게 된다 — 같은 키라 두 번 남지 않는다
     }
+    setNote(key, holder, null);
     if (shownHolder.current !== holder) return;
     setUnanswered((prev) => {
       const next = { ...prev };
       delete next[key];
       return next;
     });
-    setNote(key, null);
   };
 
   const sendRecord = async (body: RecordBody, idempotencyKey: string) => {
@@ -201,10 +202,9 @@ export default function ConsignmentWaybillsTemplate() {
           return failure;
         }
         // 남았는지 모른다 — 보관을 그대로 둔다. 그 화주를 다시 조회하면 같은 키로 다시 확인한다
-        if (shownHolder.current !== holder) return { kind: 'pending' };
-        setUnanswered((prev) => ({ ...prev, [key]: request }));
         setNote(
           key,
+          holder,
           failure.kind === 'in_progress'
             ? {
                 text: '서버가 아직 처리하는 중이에요. 잠시 뒤 같은 내용으로 다시 확인해 주세요.',
@@ -218,6 +218,8 @@ export default function ConsignmentWaybillsTemplate() {
                 }
               : null
         );
+        if (shownHolder.current === holder)
+          setUnanswered((prev) => ({ ...prev, [key]: request }));
         return { kind: 'pending' };
       }
     },
@@ -364,7 +366,11 @@ export default function ConsignmentWaybillsTemplate() {
           {Object.keys(unanswered).length > 0 && (
             <PendingRecordsPanel
               records={unanswered}
-              notes={pendingNotes}
+              noteFor={(key, request) =>
+                pendingNotes[
+                  recordStorageKey(request.body.request.holderId, key)
+                ]
+              }
               runner={runner}
               onDiscard={(key) => {
                 const record = unanswered[key];
@@ -798,12 +804,12 @@ function pendingText(body: RecordBody): string {
  */
 function PendingRecordsPanel({
   records,
-  notes,
+  noteFor,
   runner,
   onDiscard,
 }: {
   records: Record<string, PendingRecord>;
-  notes: Record<string, PendingNote>;
+  noteFor: (key: string, request: PendingRecord) => PendingNote | undefined;
   runner: RecordRunner;
   onDiscard: (key: string) => void;
 }) {
@@ -826,33 +832,34 @@ function PendingRecordsPanel({
       <p role="alert" className="text-amber-800">
         기록됐는지 확인하지 못했어요. 같은 내용으로 다시 보내면 한 번만 남아요.
       </p>
-      {Object.entries(records).map(([key, request]) => (
-        <div key={key} className="flex flex-wrap items-center gap-2">
-          <span>{pendingText(request.body)}</span>
-          <Button
-            size="sm"
-            disabled={busy !== null}
-            onClick={() => void retry(key, request)}
-          >
-            같은 내용으로 다시 확인
-          </Button>
-          {notes[key] && (
-            <span className="w-full text-amber-800">{notes[key].text}</span>
-          )}
-          {notes[key]?.discardable && (
-            <>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy !== null}
-                onClick={() => onDiscard(key)}
-              >
-                보관한 기록 버리기
-              </Button>
-            </>
-          )}
-        </div>
-      ))}
+      {Object.entries(records).map(([key, request]) => {
+        const note = noteFor(key, request);
+        return (
+          <div key={key} className="flex flex-wrap items-center gap-2">
+            <span>{pendingText(request.body)}</span>
+            <Button
+              size="sm"
+              disabled={busy !== null}
+              onClick={() => void retry(key, request)}
+            >
+              같은 내용으로 다시 확인
+            </Button>
+            {note && <span className="w-full text-amber-800">{note.text}</span>}
+            {note?.discardable && (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy !== null}
+                  onClick={() => onDiscard(key)}
+                >
+                  보관한 기록 버리기
+                </Button>
+              </>
+            )}
+          </div>
+        );
+      })}
       {rejected && (
         <p role="alert" className="text-sm text-red-600">
           {rejected}

@@ -1020,6 +1020,113 @@ describe('업체에 알렸음 기록', () => {
     expect(screen.getByRole('button', { name: '무효 알림 기록' })).toBeTruthy();
   });
 
+  const OTHER_HOLDER = { id: 'h-2', name: '위탁 업체 나', isOurAsset: false };
+  const MISMATCH = new CustomError({
+    message: 'mismatch',
+    statusCode: 409,
+    response: { code: 'FULFILLMENT_IDEMPOTENCY_MISMATCH' },
+  });
+
+  /** 두 화주 모두 같은 종류(알렸음)의 결과 모름 기록을 들고 있다 */
+  function keepPendingForBothHolders() {
+    mockHolders.mockResolvedValue({
+      data: [HOLDER, OTHER_HOLDER],
+      total: 2,
+      page: 1,
+      limit: 100,
+    });
+    mockWaybills.mockResolvedValue(page());
+    [HOLDER, OTHER_HOLDER].forEach((holder, i) =>
+      window.sessionStorage.setItem(
+        `consignment-record-outcome:${holder.id}:handover`,
+        JSON.stringify({
+          body: {
+            kind: 'handover',
+            request: {
+              holderId: holder.id,
+              dispatchAttemptIds: [`aaaaaaaa-0000-4000-8000-0000000000a${i}`],
+              method: i === 0 ? 'excel' : 'phone',
+            },
+          },
+          idempotencyKey: `00000000-0000-4000-8000-00000000009${i}`,
+          at: 1,
+        })
+      )
+    );
+  }
+
+  async function searchOther(user: ReturnType<typeof userEvent.setup>) {
+    await user.selectOptions(screen.getByLabelText('화주'), OTHER_HOLDER.id);
+    await user.click(screen.getByRole('button', { name: '조회' }));
+    // 다른 화주의 보관 기록이 보일 때까지 — 수단으로 가린다
+    await screen.findByText(/업체에 알렸음 기록 · 출고 1건 · 전화/);
+  }
+
+  const discardButton = () =>
+    screen.queryByRole('button', { name: '보관한 기록 버리기' });
+
+  it('불일치(409) 안내는 다른 화주 화면에 붙지 않고, 원래 화주를 다시 조회하면 버리기와 함께 남아 있다', async () => {
+    const user = userEvent.setup();
+    keepPendingForBothHolders();
+    mockRecordHandover.mockRejectedValueOnce(MISMATCH);
+    renderScreen();
+    await search(user);
+    await user.click(
+      await screen.findByRole('button', { name: '같은 내용으로 다시 확인' })
+    );
+    await waitFor(() => expect(discardButton()).not.toBeNull());
+
+    await searchOther(user);
+    expect(discardButton()).toBeNull();
+    expect(
+      screen.queryByText(/이 화면에서는 결과를 확인할 수 없어요/)
+    ).toBeNull();
+
+    await search(user);
+    await waitFor(() => expect(discardButton()).not.toBeNull());
+    expect(mockRecordHandover).toHaveBeenCalledTimes(1);
+
+    await user.click(
+      screen.getByRole('button', { name: '보관한 기록 버리기' })
+    );
+    expect(
+      window.sessionStorage.getItem(
+        `consignment-record-outcome:${HOLDER.id}:handover`
+      )
+    ).toBeNull();
+    expect(
+      window.sessionStorage.getItem(
+        `consignment-record-outcome:${OTHER_HOLDER.id}:handover`
+      )
+    ).not.toBeNull();
+  });
+
+  it('다른 화주를 보는 사이 늦게 온 불일치(409)도 원래 화주를 다시 조회하면 버릴 수 있다', async () => {
+    const user = userEvent.setup();
+    keepPendingForBothHolders();
+    let fail: (e: Error) => void = () => undefined;
+    mockRecordHandover.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        })
+    );
+    renderScreen();
+    await search(user);
+    await user.click(
+      await screen.findByRole('button', { name: '같은 내용으로 다시 확인' })
+    );
+    await waitFor(() => expect(mockRecordHandover).toHaveBeenCalledTimes(1));
+
+    await searchOther(user);
+    await act(async () => fail(MISMATCH));
+    expect(discardButton()).toBeNull();
+
+    await search(user);
+    await waitFor(() => expect(discardButton()).not.toBeNull());
+    expect(mockRecordHandover).toHaveBeenCalledTimes(1);
+  });
+
   it('알린 번호가 무효인 상자는 무효 알림을 기록하고, 이미 알린 상자는 그 기록을 보인다', async () => {
     const user = userEvent.setup();
     const base = page();
