@@ -260,6 +260,17 @@ export const PERMISSION_CATALOG = [
     grant: ADMIN_LOGISTICS,
     requires: ['fulfillment.shipment.read'],
   }),
+  permission(
+    'fulfillment.consignment.notify',
+    '위탁 송장 전달 기록',
+    '위탁 업체에 송장 번호를 알렸거나 알린 번호가 무효라고 알렸음을 기록한다',
+    {
+      owners: ['core'],
+      // 현행 카탈로그는 intern 쓰기 권한을 금지한다.
+      grant: ADMIN_LOGISTICS,
+      requires: ['fulfillment.shipment.read'],
+    },
+  ),
   permission('fulfillment.shipment.consolidate', '합배송', '서로 다른 주문의 출고를 합친다', {
     owners: ['core'],
     grant: ADMIN_LOGISTICS_MANAGER,

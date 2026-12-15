@@ -1,0 +1,4 @@
+ALTER TABLE "consignment_waybill_handovers" ADD COLUMN "method" varchar(16) DEFAULT 'other' NOT NULL;--> statement-breakpoint
+ALTER TABLE "consignment_waybill_handovers" ADD COLUMN "kind" varchar(16) DEFAULT 'handover' NOT NULL;--> statement-breakpoint
+ALTER TABLE "consignment_waybill_handovers" ADD CONSTRAINT "ck_consignment_waybill_handovers_method" CHECK ("consignment_waybill_handovers"."method" IN ('excel','messenger','email','phone','other'));--> statement-breakpoint
+ALTER TABLE "consignment_waybill_handovers" ADD CONSTRAINT "ck_consignment_waybill_handovers_kind" CHECK ("consignment_waybill_handovers"."kind" IN ('handover','revoke'));

@@ -21,9 +21,17 @@ import {
   CarrierTrackingSummaryDto,
   ConfirmCarrierTrackingDto,
 } from '../carrier-tracking/dto/carrier-tracking.dto';
-import { ConsignmentWaybillPageDto, ConsignmentWaybillQueryDto } from '../carrier-tracking/dto/consignment-waybill.dto';
+import {
+  ConsignmentHandoverResultDto,
+  ConsignmentRevocationResultDto,
+  ConsignmentWaybillPageDto,
+  ConsignmentWaybillQueryDto,
+  RecordConsignmentHandoverDto,
+  RecordConsignmentRevocationDto,
+} from '../carrier-tracking/dto/consignment-waybill.dto';
+import type { ShipmentPlanningActor } from '../dto/shipment-planning.dto';
 
-type AuthenticatedUser = { id?: string; userId?: string; sub?: string } | undefined;
+type AuthenticatedUser = { id?: string; userId?: string; sub?: string; roles?: string[] } | undefined;
 
 /** 우리는 출고했는데 택배사는 어떻게 알고 있는지 맞춰 본다 */
 @ApiTags('Carrier tracking')
@@ -106,5 +114,43 @@ export class CarrierTrackingController {
     const actorId = user?.userId ?? user?.id ?? user?.sub;
     if (!actorId) throw new UnauthorizedException('Authenticated actor is required');
     return this.service.confirm(dispatchAttemptId, dto, idempotencyKey ?? '', actorId);
+  }
+
+  @RequirePermission('fulfillment.consignment.notify')
+  @Post('holders/:holderId/handovers')
+  @HttpCode(HttpStatus.OK)
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiOperation({ summary: '위탁 업체에 지금 번호를 알렸음을 기록' })
+  @ApiOkResponse({ type: ConsignmentHandoverResultDto })
+  @ApiResponse({ status: 409, description: '알릴 번호가 그새 바뀐 상자가 있다 — 다시 불러온 뒤 기록' })
+  recordHandover(
+    @Param('holderId', new ParseUUIDPipe()) holderId: string,
+    @Body() dto: RecordConsignmentHandoverDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @User() user?: AuthenticatedUser,
+  ): Promise<ConsignmentHandoverResultDto> {
+    return this.service.recordHandover(holderId, dto, idempotencyKey ?? '', this.actor(user));
+  }
+
+  @RequirePermission('fulfillment.consignment.notify')
+  @Post('holders/:holderId/revocations')
+  @HttpCode(HttpStatus.OK)
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiOperation({ summary: '위탁 업체에 알렸던 번호가 무효라고 알렸음을 기록(택배사 접수 취소와는 별개)' })
+  @ApiOkResponse({ type: ConsignmentRevocationResultDto })
+  @ApiResponse({ status: 409, description: '무효를 알릴 상자가 아닌 것이 있다 — 다시 불러온 뒤 기록' })
+  recordRevocation(
+    @Param('holderId', new ParseUUIDPipe()) holderId: string,
+    @Body() dto: RecordConsignmentRevocationDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @User() user?: AuthenticatedUser,
+  ): Promise<ConsignmentRevocationResultDto> {
+    return this.service.recordRevocation(holderId, dto, idempotencyKey ?? '', this.actor(user));
+  }
+
+  private actor(user: AuthenticatedUser): ShipmentPlanningActor {
+    const id = user?.userId ?? user?.id ?? user?.sub;
+    if (!id) throw new UnauthorizedException('Authenticated actor is required');
+    return { id, roles: Array.isArray(user?.roles) ? user.roles : [] };
   }
 }

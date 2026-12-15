@@ -106,12 +106,13 @@ describe('permission catalog', () => {
       'iam.staff_name.read': ['admin', 'logistics_worker', 'logistics_manager'],
       'order.delivery_message_phrase.write': ['admin', 'logistics_manager'],
       'order.sellmate_waybill.write': ['admin'],
+      'fulfillment.consignment.notify': ['admin', 'logistics_worker', 'logistics_manager'],
     };
     const actual = Object.fromEntries(
       Object.keys(expected).map((key) => [key, findPermission(key)?.grantOnFirstRegistration ?? null]),
     );
     expect(actual).toEqual(expected);
-    expect(PERMISSION_CATALOG).toHaveLength(135);
+    expect(PERMISSION_CATALOG).toHaveLength(136);
   });
 
   it('starts hold reason access with no role grant and requires order read', () => {

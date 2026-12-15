@@ -33,10 +33,14 @@ export type ConsignmentHandoverTarget = {
   /** handoverDispatchAttemptId 출고의 송장번호. 알릴 번호가 없으면 null */
   trackingNo: string | null;
   salesOrderIds: string[];
+  /** 상자 판정의 주의 표시 — no_current_number 면 지금 알릴 번호가 없다 */
+  attention: 'no_current_number' | 'number_changed' | 'multiple_current_numbers' | null;
 };
 
 export interface ConsignmentHandoverTargets {
   lockAndJudge(tx: DbTx, holderId: string, dispatchAttemptIds: string[]): Promise<ConsignmentHandoverTarget[]>;
+  /** 상자로 잠그고 판정한다 — 이 화주로 판정되지 않는 상자(다른 화주·섞인 상자)는 나오지 않는다 */
+  lockAndJudgeShipments(tx: DbTx, holderId: string, shipmentIds: string[]): Promise<ConsignmentHandoverTarget[]>;
 }
 
 export const CONSIGNMENT_HANDOVER_STORE = Symbol('CONSIGNMENT_HANDOVER_STORE');

@@ -1,8 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { CarrierTrackingManager } from './carrier-tracking.manager';
 import { CarrierTrackingReader, pollingOf, type TrackedAttempt } from './carrier-tracking.reader';
+import type { ShipmentPlanningActor } from '../dto/shipment-planning.dto';
+import { ConsignmentHandoverManager } from './consignment-handover.manager';
 import { ConsignmentWaybillReader } from './consignment-waybill.reader';
-import { ConsignmentWaybillPageDto, ConsignmentWaybillQueryDto } from './dto/consignment-waybill.dto';
+import {
+  ConsignmentHandoverResultDto,
+  ConsignmentRevocationResultDto,
+  ConsignmentWaybillPageDto,
+  ConsignmentWaybillQueryDto,
+  RecordConsignmentHandoverDto,
+  RecordConsignmentRevocationDto,
+} from './dto/consignment-waybill.dto';
 import type { TrackingConfirmationFacts } from './carrier-tracking.judge';
 import {
   CarrierTrackingAttentionDto,
@@ -24,7 +33,26 @@ export class CarrierTrackingService {
     private readonly reader: CarrierTrackingReader,
     private readonly manager: CarrierTrackingManager,
     private readonly consignment: ConsignmentWaybillReader,
+    private readonly handovers: ConsignmentHandoverManager,
   ) {}
+
+  recordHandover(
+    holderId: string,
+    dto: RecordConsignmentHandoverDto,
+    idempotencyKey: string,
+    actor: ShipmentPlanningActor,
+  ): Promise<ConsignmentHandoverResultDto> {
+    return this.handovers.record({ holderId, ...dto }, idempotencyKey, actor, new Date());
+  }
+
+  recordRevocation(
+    holderId: string,
+    dto: RecordConsignmentRevocationDto,
+    idempotencyKey: string,
+    actor: ShipmentPlanningActor,
+  ): Promise<ConsignmentRevocationResultDto> {
+    return this.handovers.revoke({ holderId, ...dto }, idempotencyKey, actor, new Date());
+  }
 
   consignmentWaybills(holderId: string, query: ConsignmentWaybillQueryDto): Promise<ConsignmentWaybillPageDto> {
     const { from, to, limit, offset, needsCheck } = query;

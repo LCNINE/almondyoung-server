@@ -20,3 +20,14 @@ export class ConsignmentHandoverEmptyError extends BadRequestError {
     return 'HANDOVER_EMPTY';
   }
 }
+
+/** 지금 번호가 없고 알렸던 번호가 있는 상자만 무효를 알릴 수 있다 — 그새 다시 출고됐거나 화면이 옛 목록을 들고 있었다 */
+export class ConsignmentRevocationStaleError extends ConflictError {
+  constructor(staleCount: number) {
+    super(`무효를 알릴 상자가 아닌 것이 ${staleCount}개 있습니다. 다시 불러온 뒤 기록해 주세요`);
+  }
+
+  getErrorCode(): string {
+    return 'HANDOVER_REVOKE_STALE';
+  }
+}
