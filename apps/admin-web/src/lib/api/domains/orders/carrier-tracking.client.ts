@@ -101,6 +101,42 @@ export interface ConsignmentWaybillRow {
   carrierAnsweredAt: string | null;
 }
 
+/** 업체에 알린 수단 */
+export type ConsignmentHandoverMethod =
+  | 'excel'
+  | 'messenger'
+  | 'email'
+  | 'phone'
+  | 'other';
+
+/** 업체에 번호를 알렸거나(handover) 알렸던 번호가 무효라고 알렸다(revoke)는 기록 */
+export interface ConsignmentHandoverRecord {
+  dispatchAttemptId: string;
+  trackingNo: string;
+  handedOverAt: string;
+  /** 기록한 관리자 계정 id */
+  recordedBy: string;
+  method: ConsignmentHandoverMethod;
+  kind: 'handover' | 'revoke';
+}
+
+/** 업체에 알린 기록으로 본 전달 상태 — 서버가 정한다 */
+export type ConsignmentHandoverState =
+  | { state: 'undetermined' }
+  | { state: 'not_handed' }
+  | { state: 'handed'; last: ConsignmentHandoverRecord }
+  | { state: 'correction_needed'; lastOld: ConsignmentHandoverRecord }
+  | { state: 'handed_number_invalid'; lastOld: ConsignmentHandoverRecord }
+  | { state: 'revoked'; last: ConsignmentHandoverRecord };
+
+export interface ConsignmentSameOrderHandover {
+  shipmentId: string;
+  trackingNo: string;
+  handedOverAt: string;
+  /** 그 번호가 지금도 어느 상자의 알릴 번호인가 */
+  numberNowValid: boolean;
+}
+
 /** 상자 하나의 업무 판정 — 서버가 정한다. 화면은 다시 계산하지 않는다 */
 export interface ConsignmentShipmentSummary {
   shipmentId: string;
@@ -113,6 +149,10 @@ export interface ConsignmentShipmentSummary {
     | 'number_changed'
     | 'multiple_current_numbers'
     | null;
+  handover: ConsignmentHandoverState;
+  /** 이 상자 주문을 다른 상자 번호로 알린 기록 */
+  sameOrderHandovers: ConsignmentSameOrderHandover[];
+  sameOrderHandoversTruncated: boolean;
 }
 
 export interface ConsignmentMixedShipment {
@@ -141,7 +181,44 @@ export interface ConsignmentWaybillQuery {
   needsCheck: boolean;
 }
 
+export interface RecordConsignmentHandoverRequest {
+  holderId: string;
+  dispatchAttemptIds: string[];
+  method: ConsignmentHandoverMethod;
+}
+
+export interface ConsignmentHandoverResult {
+  recorded: number;
+  handedOverAt: string;
+  /** 같은 번호를 앞서 기록한 사람마다 가장 늦은 기록 */
+  previouslyRecorded: {
+    dispatchAttemptId: string;
+    recordedBy: string;
+    handedOverAt: string;
+  }[];
+}
+
+export interface RecordConsignmentRevocationRequest {
+  holderId: string;
+  shipmentIds: string[];
+  method: ConsignmentHandoverMethod;
+}
+
+export interface ConsignmentRevocationResult {
+  /** 새로 남긴 무효 알림 수. 다른 담당자가 이미 남긴 상자는 세지 않는다 */
+  revoked: number;
+  revokedAt: string;
+  previouslyRevoked: {
+    shipmentId: string;
+    dispatchAttemptId: string;
+    recordedBy: string;
+    handedOverAt: string;
+    method: ConsignmentHandoverMethod;
+  }[];
+}
+
 const BASE = `${ALMONDYOUNG_API_BASE_URL}/carrier-tracking`;
+const holderPath = (id: string) => `${BASE}/holders/${encodeURIComponent(id)}`;
 const attemptPath = (id: string) =>
   `${BASE}/attempts/${encodeURIComponent(id)}`;
 
@@ -171,11 +248,8 @@ export const carrierTrackingClient = {
 
     if (page.needsCheck) params.set('needsCheck', 'true');
 
-    return (
-      await client.get(
-        `${BASE}/holders/${encodeURIComponent(holderId)}/waybills?${params}`
-      )
-    ).data;
+    return (await client.get(`${holderPath(holderId)}/waybills?${params}`))
+      .data;
   },
 
   recheck: async (
@@ -194,5 +268,25 @@ export const carrierTrackingClient = {
         data,
         { headers: { 'Idempotency-Key': idempotencyKey } }
       )
+    ).data,
+
+  recordHandover: async (
+    { holderId, ...data }: RecordConsignmentHandoverRequest,
+    idempotencyKey: string
+  ): Promise<ConsignmentHandoverResult> =>
+    (
+      await client.post(`${holderPath(holderId)}/handovers`, data, {
+        headers: { 'Idempotency-Key': idempotencyKey },
+      })
+    ).data,
+
+  recordRevocation: async (
+    { holderId, ...data }: RecordConsignmentRevocationRequest,
+    idempotencyKey: string
+  ): Promise<ConsignmentRevocationResult> =>
+    (
+      await client.post(`${holderPath(holderId)}/revocations`, data, {
+        headers: { 'Idempotency-Key': idempotencyKey },
+      })
     ).data,
 };
