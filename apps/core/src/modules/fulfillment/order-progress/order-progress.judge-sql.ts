@@ -273,6 +273,7 @@ export function judgedRowsSql(scope: SQL, nowIso: string): SQL {
                WHEN d.bl_failure_reason = 'WalletFullyRefunded' THEN 'wallet_refunded_cancel_check'
                WHEN d.bl_failure_reason = 'WalletRefundReviewRequired' THEN 'wallet_review_required'
                WHEN d.bl_failure_reason = 'WalletRefundStateUnknown' THEN 'wallet_check_wait'
+               WHEN d.bl_failure_reason = 'WalletRefundPendingBeforeFulfillment' THEN 'wallet_refund_pending'
                ELSE d.bl_status
              END
              WHEN 'unclassified' THEN CASE WHEN d.has_fo THEN 'no_units' ELSE 'fo_missing' END

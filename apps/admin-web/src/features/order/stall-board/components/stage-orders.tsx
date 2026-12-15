@@ -20,6 +20,7 @@ import { PendingTransfers } from './pending-transfers';
 import { ShortageCell } from './shortage-cell';
 import { ShortageSplitAction } from './shortage-split-action';
 import { WalletRefundHoldActions } from './wallet-refund-hold-actions';
+import { WalletRefundBulkAction } from './wallet-refund-bulk-action';
 import { Can } from '@/components/auth/can';
 import { tierBadgeText } from '@/features/order/allocation-tier/allocation-tier-copy';
 import {
@@ -143,6 +144,8 @@ export function StageOrders(props: {
   const items = q.data?.pages.flatMap((p) => p.items) ?? [];
   const open = props.summary?.open ?? 0;
   const stuckTotal = props.summary?.stuck ?? 0;
+  const walletReviewCount =
+    states.find((entry) => entry.state === 'wallet_review_required')?.open ?? 0;
   const authorName = useOperatorNames(
     items.map((r) => r.cs?.lastContact?.authorId)
   );
@@ -273,6 +276,12 @@ export function StageOrders(props: {
           </div>
         </div>
       </div>
+      {props.stage === 'fo' && (
+        <WalletRefundBulkAction
+          count={walletReviewCount}
+          onRefresh={async () => (await q.refetch()).isSuccess}
+        />
+      )}
       {isCancelRequest && <PendingTransfers now={props.now} />}
       {props.stage === 'track' && !props.hidePanel && (
         <CarrierAttentionPanel now={props.now} />

@@ -22,4 +22,12 @@ export class WalletRefundReviewController {
 
     return { status: 'queued' };
   }
+
+  @RequirePermission('order.order.cancel')
+  @Post('recheck-wallet-refunds')
+  @ApiOperation({ summary: '현재 테넌트의 Wallet 수동 확인 대기 주문 모두 재확인' })
+  async recheckAll() {
+    const count = await this.backlog.requeueAllWalletReviews();
+    return { queued: count };
+  }
 }

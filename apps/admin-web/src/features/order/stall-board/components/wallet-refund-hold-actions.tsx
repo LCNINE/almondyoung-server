@@ -34,6 +34,15 @@ export function WalletRefundHoldActions({
     );
   }
 
+  if (item.state === 'wallet_refund_pending') {
+    return (
+      <p className="rounded border border-amber-200 bg-amber-50 p-2 text-sm">
+        Wallet 환불이 진행 중입니다. 일부 금액만 환불 중이어도 완료 여부가
+        정해질 때까지 출고주문 생성을 보류하고 자동 재확인합니다.
+      </p>
+    );
+  }
+
   if (item.state === 'wallet_review_required') {
     return (
       <div className="rounded border border-amber-200 bg-amber-50 p-2 text-sm">

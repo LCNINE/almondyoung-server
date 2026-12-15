@@ -163,12 +163,7 @@ export class FulfillmentOrderCreationBacklogWorker {
           return;
         }
         if (currentRefundState === 'pending_refund') {
-          await this.backlog.markFailed(
-            backlog.id,
-            backlog.attempts,
-            new Error('WalletRefundPendingBeforeFulfillment'),
-            tx,
-          );
+          await this.backlog.markWalletPending(backlog.id, backlog.attempts, tx);
           return;
         }
       }

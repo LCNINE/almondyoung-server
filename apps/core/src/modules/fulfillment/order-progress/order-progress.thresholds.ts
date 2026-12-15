@@ -41,6 +41,7 @@ export const ORDER_PROGRESS_STATES = {
     'failed',
     'wallet_check_wait',
     'wallet_review_required',
+    'wallet_refund_pending',
     'wallet_refunded_cancel_check',
   ],
   reserve: ['created', 'partially_reserved'],

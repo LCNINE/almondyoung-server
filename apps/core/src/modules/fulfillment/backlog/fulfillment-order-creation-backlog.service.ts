@@ -192,9 +192,49 @@ export class FulfillmentOrderCreationBacklogService {
     );
   }
 
+  /** 환불이 진행 중이면 완료 여부가 정해질 때까지 출고를 보류한다. */
+  async markWalletPending(backlogId: string, attempts: number, tx?: DbTx) {
+    return this.dbService.run(
+      (trx) =>
+        trx
+          .update(wmsTables.fulfillmentOrderCreationBacklogs)
+          .set({
+            status: 'failed',
+            failureReason: 'WalletRefundPendingBeforeFulfillment',
+            failureDetails: null,
+            nextAttemptAt: this.calculateNextAttempt(attempts),
+            lockedAt: null,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(wmsTables.fulfillmentOrderCreationBacklogs.id, backlogId),
+              eq(wmsTables.fulfillmentOrderCreationBacklogs.status, 'processing'),
+            ),
+          )
+          .returning(),
+      tx,
+    );
+  }
+
   /** 담당자가 Wallet 복구를 확인한 뒤 같은 주문을 다시 판정한다. 다른 실패나 종결은 건드리지 않는다. */
   async requeueWalletReview(salesOrderId: string, tx?: DbTx): Promise<number> {
+    return this.requeueWalletReviewsMatching(salesOrderId, tx);
+  }
+
+  /** 같은 CAS 조건으로 현재 테넌트의 수동 확인 대기 전부를 다시 판정한다. */
+  async requeueAllWalletReviews(tx?: DbTx): Promise<number> {
+    return this.requeueWalletReviewsMatching(undefined, tx);
+  }
+
+  private async requeueWalletReviewsMatching(salesOrderId: string | undefined, tx?: DbTx): Promise<number> {
     if (!this.workflowGate.shouldRunFoCreation()) return 0;
+
+    const where = and(
+      ...(salesOrderId ? [eq(wmsTables.fulfillmentOrderCreationBacklogs.salesOrderId, salesOrderId)] : []),
+      eq(wmsTables.fulfillmentOrderCreationBacklogs.status, 'failed'),
+      eq(wmsTables.fulfillmentOrderCreationBacklogs.failureReason, 'WalletRefundReviewRequired'),
+    );
 
     const updated = await this.dbService.run(
       (trx) =>
@@ -208,13 +248,7 @@ export class FulfillmentOrderCreationBacklogService {
             lockedAt: null,
             updatedAt: new Date(),
           })
-          .where(
-            and(
-              eq(wmsTables.fulfillmentOrderCreationBacklogs.salesOrderId, salesOrderId),
-              eq(wmsTables.fulfillmentOrderCreationBacklogs.status, 'failed'),
-              eq(wmsTables.fulfillmentOrderCreationBacklogs.failureReason, 'WalletRefundReviewRequired'),
-            ),
-          )
+          .where(where)
           .returning({ id: wmsTables.fulfillmentOrderCreationBacklogs.id }),
       tx,
     );

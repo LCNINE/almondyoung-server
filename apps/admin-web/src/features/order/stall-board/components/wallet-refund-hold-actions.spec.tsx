@@ -51,15 +51,13 @@ beforeEach(() => {
   mockAllowed = true;
   mutate.mockReset();
   reset.mockReset();
-  jest
-    .mocked(useRecheckWalletRefund)
-    .mockReturnValue({
-      mutate,
-      reset,
-      isPending: false,
-      isSuccess: false,
-      isError: false,
-    } as ReturnType<typeof useRecheckWalletRefund>);
+  jest.mocked(useRecheckWalletRefund).mockReturnValue({
+    mutate,
+    reset,
+    isPending: false,
+    isSuccess: false,
+    isError: false,
+  } as ReturnType<typeof useRecheckWalletRefund>);
 });
 
 it('automatically retrying Wallet reads do not offer a manual requeue', () => {
@@ -68,6 +66,17 @@ it('automatically retrying Wallet reads do not offer a manual requeue', () => {
   );
 
   expect(screen.getByText(/자동 재확인 중입니다/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Wallet 다시 확인' })).toBeNull();
+});
+
+it('shows pending partial refunds as an automatic fulfillment hold', () => {
+  render(
+    <WalletRefundHoldActions
+      item={{ ...base, state: 'wallet_refund_pending' }}
+    />
+  );
+
+  expect(screen.getByText(/일부 금액만 환불 중이어도/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Wallet 다시 확인' })).toBeNull();
 });
 
@@ -84,15 +93,13 @@ it('a capped hold offers one authorized recheck of the same order', () => {
 
 it('after a lost response it rereads the current row before offering another request', async () => {
   const onRefresh = jest.fn().mockResolvedValue(true);
-  jest
-    .mocked(useRecheckWalletRefund)
-    .mockReturnValue({
-      mutate,
-      reset,
-      isPending: false,
-      isSuccess: false,
-      isError: true,
-    } as ReturnType<typeof useRecheckWalletRefund>);
+  jest.mocked(useRecheckWalletRefund).mockReturnValue({
+    mutate,
+    reset,
+    isPending: false,
+    isSuccess: false,
+    isError: true,
+  } as ReturnType<typeof useRecheckWalletRefund>);
   const { rerender } = render(
     <WalletRefundHoldActions
       item={{ ...base, state: 'wallet_review_required' }}
@@ -121,15 +128,13 @@ it('after a lost response it rereads the current row before offering another req
 
 it('keeps recheck locked when reading the current row fails', async () => {
   const onRefresh = jest.fn().mockResolvedValue(false);
-  jest
-    .mocked(useRecheckWalletRefund)
-    .mockReturnValue({
-      mutate,
-      reset,
-      isPending: false,
-      isSuccess: false,
-      isError: true,
-    } as ReturnType<typeof useRecheckWalletRefund>);
+  jest.mocked(useRecheckWalletRefund).mockReturnValue({
+    mutate,
+    reset,
+    isPending: false,
+    isSuccess: false,
+    isError: true,
+  } as ReturnType<typeof useRecheckWalletRefund>);
   render(
     <WalletRefundHoldActions
       item={{ ...base, state: 'wallet_review_required' }}

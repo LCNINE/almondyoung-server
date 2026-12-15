@@ -98,6 +98,17 @@ describe('FulfillmentOrderCreationBacklogService', () => {
     });
   });
 
+  it('pending refunds remain a distinct visible hold', async () => {
+    const { service, tx, updates } = makeService();
+
+    await service.markWalletPending('backlog-1', 1, tx);
+
+    expect(updates[0].set).toMatchObject({
+      status: 'failed',
+      failureReason: 'WalletRefundPendingBeforeFulfillment',
+    });
+  });
+
   it('claimPending leaves Wallet review rows for the operator while still claiming other failures', async () => {
     const { service, tx } = makeService();
     tx.execute = jest.fn().mockResolvedValue([]);
@@ -131,6 +142,15 @@ describe('FulfillmentOrderCreationBacklogService', () => {
     });
     const whereSql = normalizeSql(updates[0].where);
     expect(whereSql).toMatch(/"failure_reason"\s*=\s*\$\d+/);
+  });
+
+  it('a bulk review uses the same capped-hold CAS condition without an order filter', async () => {
+    const { service, tx, updates } = makeService();
+
+    expect(await service.requeueAllWalletReviews(tx)).toBe(1);
+    const whereSql = normalizeSql(updates[0].where);
+    expect(whereSql).toMatch(/"failure_reason"\s*=\s*\$\d+/);
+    expect(whereSql).not.toContain('sales_order_id');
   });
 
   it('closeOpenForSalesOrder closes all non-terminal backlog rows for a cancelled order', async () => {

@@ -77,6 +77,7 @@ describe('FulfillmentOrderCreationBacklogWorker', () => {
       markAwaitingMatching: jest.fn().mockResolvedValue(undefined),
       markFailed: jest.fn().mockResolvedValue(undefined),
       markWalletUnknown: jest.fn().mockResolvedValue(undefined),
+      markWalletPending: jest.fn().mockResolvedValue(undefined),
     };
     const fulfillments = {
       requiresPhysicalFulfillmentOrder: jest.fn().mockImplementation(async () => {
@@ -230,7 +231,7 @@ describe('FulfillmentOrderCreationBacklogWorker', () => {
       expect(walletRefunds.fulfillmentRefundState).toHaveBeenCalledWith('intent');
       expect(fulfillments.create).not.toHaveBeenCalled();
       if (refundState === 'pending_refund') {
-        expect(backlog.markFailed).toHaveBeenCalledWith(backlogId, 1, expect.any(Error), expect.anything());
+        expect(backlog.markWalletPending).toHaveBeenCalledWith(backlogId, 1, expect.anything());
       } else {
         expect(backlog.markWalletUnknown).toHaveBeenCalledWith(backlogId, 1, expect.anything());
       }

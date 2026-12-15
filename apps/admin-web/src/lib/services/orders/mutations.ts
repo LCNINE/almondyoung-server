@@ -66,6 +66,20 @@ useRecheckWalletRefund.permission = [
   'order.order.cancel',
 ] as const satisfies PermissionRequirement;
 
+export const useRecheckAllWalletRefunds = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: orders.progress.recheckAllWalletRefunds,
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['order-progress'] });
+    },
+  });
+};
+useRecheckAllWalletRefunds.permission = [
+  'order.order.cancel',
+] as const satisfies PermissionRequirement;
+
 // 주문 관련 뮤테이션
 export const useCreateSalesOrder = () => {
   const queryClient = useQueryClient();

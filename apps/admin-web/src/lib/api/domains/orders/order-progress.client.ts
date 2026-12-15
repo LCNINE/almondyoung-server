@@ -38,4 +38,12 @@ export const orderProgressClient = {
       `${ALMONDYOUNG_API_BASE_URL}/admin/sales-orders/${encodeURIComponent(salesOrderId)}/recheck-wallet-refund`
     );
   },
+  recheckAllWalletRefunds: async (): Promise<{ queued: number }> => {
+    const response = await client.post(`${ALMONDYOUNG_API_BASE_URL}/admin/sales-orders/recheck-wallet-refunds`);
+    const queued: unknown = Reflect.get(response.data ?? {}, 'queued');
+    if (typeof queued !== 'number' || !Number.isSafeInteger(queued) || queued < 0) {
+      throw new Error('Wallet 재확인 결과를 읽지 못했습니다.');
+    }
+    return { queued };
+  },
 };

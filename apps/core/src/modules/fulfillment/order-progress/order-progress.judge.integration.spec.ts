@@ -77,6 +77,7 @@ describeIfDb('order-progress 판정 (PostgreSQL integration)', () => {
   it.each([
     ['failed', 'WalletRefundStateUnknown', 'wallet_check_wait'],
     ['failed', 'WalletRefundReviewRequired', 'wallet_review_required'],
+    ['failed', 'WalletRefundPendingBeforeFulfillment', 'wallet_refund_pending'],
     ['not_required', 'WalletFullyRefunded', 'wallet_refunded_cancel_check'],
   ] as const)('Wallet backlog %s/%s → fo/%s', async (status, reason, state) => {
     const r = await one(async (tx) => {
