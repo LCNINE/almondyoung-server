@@ -8,6 +8,7 @@ import { UpdateSkuDto } from '../dto/update-sku.dto';
 import { AddBarcodeDto } from '../dto/add-barcode.dto';
 import { SkuResponseDto } from '../dto/sku-response.dto';
 import { SkuCatalogReader } from './sku-catalog.reader';
+import { ProductSellableQuantityService } from '../../product-sellable-quantity/services/product-sellable-quantity.service';
 import { deliveryProfileViolation, type SkuProfileState } from '../sku-delivery-profile.rule';
 import { directSupplierViolation, type SkuSupplierState } from '../sku-direct-supplier.rule';
 import {
@@ -24,6 +25,7 @@ export class SkuCatalogManager {
   constructor(
     @InjectTypedDb<typeof wmsSchema>() private readonly dbService: DbService<typeof wmsSchema>,
     private readonly reader: SkuCatalogReader,
+    private readonly productSellableQuantity: ProductSellableQuantityService,
   ) {}
 
   async create(dto: CreateSkuDto, tx?: DbTx): Promise<SkuResponseDto> {
@@ -117,6 +119,11 @@ export class SkuCatalogManager {
 
       if (Object.keys(skuUpdatePayload).length > 0) {
         await trx.update(wmsTables.skus).set(skuUpdatePayload).where(eq(wmsTables.skus.id, skuId));
+      }
+
+      if (stockType !== before.stockType) {
+        // allocation-settle: 재고 유형만 바뀌어 원장·예약이 그대로다 — 쇼핑몰 직배송 표시만 다시 계산한다
+        await this.productSellableQuantity.recalculateAndPublishForSku(skuId, trx);
       }
 
       if (supplierIds !== undefined) {

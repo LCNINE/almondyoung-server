@@ -30,5 +30,12 @@
   "quantityDiscountBadge": "{count}個以上 {percent}%",
   "quantityDiscountMemberBadge": "メンバー{count}個以上 {percent}%",
   "quantityDiscountBadgeMax": "{count}個以上 最大{percent}%",
-  "quantityDiscountMemberBadgeMax": "メンバー{count}個以上 最大{percent}%"
+  "quantityDiscountMemberBadgeMax": "メンバー{count}個以上 最大{percent}%",
+  "stock": {
+    "low": "残り{count}点",
+    "count": "在庫{count}点",
+    "plenty": "在庫たっぷりあります",
+    "soldOut": "売り切れ",
+    "option": "在庫{count}"
+  }
 }

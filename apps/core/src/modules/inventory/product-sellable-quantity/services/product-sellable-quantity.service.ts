@@ -134,8 +134,10 @@ export class ProductSellableQuantityService {
                   productMatchingId: wmsTables.productVariantSkuLinks.productMatchingId,
                   skuId: wmsTables.productVariantSkuLinks.skuId,
                   quantity: wmsTables.productVariantSkuLinks.quantity,
+                  stockType: wmsTables.skus.stockType,
                 })
                 .from(wmsTables.productVariantSkuLinks)
+                .leftJoin(wmsTables.skus, eq(wmsTables.skus.id, wmsTables.productVariantSkuLinks.skuId))
                 .where(inArray(wmsTables.productVariantSkuLinks.productMatchingId, matchingIds))
             : [];
 
@@ -294,6 +296,7 @@ export class ProductSellableQuantityService {
                 skuId: link.skuId,
                 requiredQuantity: link.quantity,
                 availableQuantity: availableBySkuId.get(link.skuId) ?? 0,
+                stockType: link.stockType ?? undefined,
               })),
             };
 
@@ -433,6 +436,7 @@ export class ProductSellableQuantityService {
             reason: projection.reason,
             comingSoonDate: projection.comingSoonDate,
             discontinuing: projection.discontinuing,
+            unlimitedStock: projection.unlimitedStock,
             inboundDate: projection.inboundDate ?? null,
             inboundApproximate: projection.inboundApproximate ?? false,
             restockCalculatedAt: now,
@@ -451,6 +455,7 @@ export class ProductSellableQuantityService {
               reason: projection.reason,
               comingSoonDate: projection.comingSoonDate,
               discontinuing: projection.discontinuing,
+              unlimitedStock: projection.unlimitedStock,
               inboundDate: projection.inboundDate ?? null,
               inboundApproximate: projection.inboundApproximate ?? false,
               restockCalculatedAt: now,
@@ -718,6 +723,7 @@ export function toProductSellableQuantityChangedPayload(
     availabilityOverride: projection.availabilityOverride,
     comingSoonDate: projection.comingSoonDate,
     discontinuing: projection.discontinuing,
+    unlimitedStock: projection.unlimitedStock,
     inboundDate: projection.inboundDate ?? null,
     inboundApproximate: projection.inboundApproximate ?? false,
     preStockSellable: projection.preStockSellable,
@@ -737,6 +743,7 @@ export function hasProductSellableQuantityProjectionChanged(
     reason: string;
     comingSoonDate?: string | null;
     discontinuing?: boolean;
+    unlimitedStock?: boolean;
     inboundDate?: string | null;
     inboundApproximate?: boolean;
   },
@@ -751,6 +758,7 @@ export function hasProductSellableQuantityProjectionChanged(
     current.reason !== previous.reason ||
     (current.comingSoonDate ?? null) !== (previous.comingSoonDate ?? null) ||
     current.discontinuing !== (previous.discontinuing ?? false) ||
+    current.unlimitedStock !== (previous.unlimitedStock ?? false) ||
     (current.inboundDate ?? null) !== (previous.inboundDate ?? null) ||
     (current.inboundApproximate ?? false) !== (previous.inboundApproximate ?? false)
   );

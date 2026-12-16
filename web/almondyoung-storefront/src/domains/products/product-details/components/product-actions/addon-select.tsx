@@ -9,6 +9,7 @@ import { ChevronDown } from "lucide-react"
 import { useTranslations } from "next-intl"
 import Image from "next/image"
 import { useId, useState } from "react"
+import StockText from "./stock-text"
 
 const VISIBLE_ROWS = 5
 
@@ -142,6 +143,10 @@ function AddonRow({
               {t("price", { amount: choice.price.toLocaleString() })}
             </span>
           </span>
+        )}
+
+        {!choice.soldOut && (
+          <StockText variant={choice.variant} copy="option" />
         )}
 
         {choice.membership && (

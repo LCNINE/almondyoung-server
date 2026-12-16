@@ -15,6 +15,7 @@ export type ProductOptionValueFormRow = {
   id: string | null;
   displayName: string;
   sortOrder: number;
+  imageFileId: string | null;
 };
 
 export type ProductOptionGroupFormRow = {
@@ -61,6 +62,7 @@ export function toProductOptionsFormValues(
             id: value.id,
             displayName: value.displayName,
             sortOrder: value.sortOrder,
+            imageFileId: value.imageUrl ?? null,
           }))
           .sort(bySortOrder),
       }))
@@ -98,7 +100,19 @@ export function createNewOptionValue(
     id: null,
     displayName: '',
     sortOrder,
+    imageFileId: null,
   };
+}
+
+function withImage(value: ProductOptionValueFormRow) {
+  return value.imageFileId ? { imageUrl: value.imageFileId } : {};
+}
+
+function imageChanged(
+  value: ProductOptionValueFormRow,
+  original: ProductOptionGroup['values'][number]
+): boolean {
+  return value.imageFileId !== (original.imageUrl ?? null);
 }
 
 function trimDisplayName(value: string, message: string): string {
@@ -166,6 +180,7 @@ export function toProductOptionsUpdateDto(
         values: group.values.map((value) => ({
           displayName: value.displayName,
           sortOrder: value.sortOrder,
+          ...withImage(value),
         })),
       });
       continue;
@@ -189,14 +204,22 @@ export function toProductOptionsUpdateDto(
         return (
           originalValue &&
           (value.displayName !== originalValue.displayName ||
-            value.sortOrder !== originalValue.sortOrder)
+            value.sortOrder !== originalValue.sortOrder ||
+            imageChanged(value, originalValue))
         );
       })
-      .map((value) => ({
-        optionValueId: value.id as string,
-        displayName: value.displayName,
-        sortOrder: value.sortOrder,
-      }));
+      .map((value) => {
+        const originalValue = currentValueById.get(value.id as string);
+
+        return {
+          optionValueId: value.id as string,
+          displayName: value.displayName,
+          sortOrder: value.sortOrder,
+          ...(originalValue && imageChanged(value, originalValue)
+            ? { imageUrl: value.imageFileId }
+            : {}),
+        };
+      });
 
     const groupDisplayChanged =
       group.displayName !== originalGroup.displayName ||
@@ -217,6 +240,7 @@ export function toProductOptionsUpdateDto(
       .map((value) => ({
         displayName: value.displayName,
         sortOrder: value.sortOrder,
+        ...withImage(value),
       }));
 
     if (addedValues.length > 0) {

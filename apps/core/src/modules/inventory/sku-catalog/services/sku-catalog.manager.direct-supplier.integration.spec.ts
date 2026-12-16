@@ -29,12 +29,18 @@ describeIfDb('SkuCatalogManager × 직배 공급사 하나 (DB integration)', ()
     await client.end();
   });
 
+  const sellable = { recalculateAndPublishForSku: jest.fn() };
+
+  beforeEach(() => {
+    sellable.recalculateAndPublishForSku.mockReset();
+  });
+
   function manager(trx: DbTx): SkuCatalogManager {
     const dbService = {
       db,
       run: <T>(fn: (t: DbTx) => Promise<T>, tx?: DbTx): Promise<T> => fn(tx ?? trx),
     } as unknown as DbService<typeof wmsSchema>;
-    return new SkuCatalogManager(dbService, new SkuCatalogReader(dbService));
+    return new SkuCatalogManager(dbService, new SkuCatalogReader(dbService), sellable as never);
   }
 
   async function seedSupplier(trx: DbTx, isDirectDelivery: boolean): Promise<string> {
@@ -144,6 +150,25 @@ describeIfDb('SkuCatalogManager × 직배 공급사 하나 (DB integration)', ()
       await trx.insert(wmsTables.skuSuppliers).values({ skuId: bare.id, supplierId: direct });
       const sku = await manager(trx).update(bare.id, { stockType: 'drop_shipped' }, trx);
       expect(sku.stockType).toBe('drop_shipped');
+    });
+  });
+
+  it('stockType 이 바뀌면 그 SKU 를 쓰는 옵션의 판매 가능 수량을 다시 계산한다 — 직배송 표시가 따라간다', async () => {
+    await inRollbackTx(db, async (trx) => {
+      const { holderId } = await seedHolder(trx);
+      const direct = await seedSupplier(trx, true);
+      const [bare] = await trx
+        .insert(wmsTables.skus)
+        .values({ name: 'p', code: `IT-P-${randomUUID()}`, holderId, stockType: 'physical' })
+        .returning();
+      await trx.insert(wmsTables.skuSuppliers).values({ skuId: bare.id, supplierId: direct });
+
+      await manager(trx).update(bare.id, { name: 'renamed', stockType: 'physical' }, trx);
+      expect(sellable.recalculateAndPublishForSku).not.toHaveBeenCalled();
+
+      await manager(trx).update(bare.id, { stockType: 'drop_shipped' }, trx);
+      expect(sellable.recalculateAndPublishForSku.mock.calls.map(([skuId]) => skuId)).toEqual([bare.id]);
+      expect(sellable.recalculateAndPublishForSku.mock.calls[0][1] === trx).toBe(true);
     });
   });
 

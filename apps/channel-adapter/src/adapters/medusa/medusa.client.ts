@@ -178,6 +178,7 @@ const PROJECTION_OWNED_VARIANT_METADATA_KEYS = [
   'inboundDate',
   'inboundApproximate',
   'discontinuing',
+  'unlimitedStock',
 ] as const;
 
 const ORDER_FIELDS = [
@@ -1757,6 +1758,10 @@ export class MedusaClient {
     const hasDiscontinuingProjection = Object.prototype.hasOwnProperty.call(input, 'discontinuing');
     const desiredDiscontinuing = input.discontinuing ? true : undefined;
     const discontinuingChanged = hasDiscontinuingProjection && previousMetadata.discontinuing !== desiredDiscontinuing;
+    const hasUnlimitedStockProjection = Object.prototype.hasOwnProperty.call(input, 'unlimitedStock');
+    const desiredUnlimitedStock = input.unlimitedStock ? true : undefined;
+    const unlimitedStockChanged =
+      hasUnlimitedStockProjection && previousMetadata.unlimitedStock !== desiredUnlimitedStock;
     const restockChanged =
       hasRestockProjection &&
       (previousMetadata.inboundDate !== desiredInboundDate ||
@@ -1765,7 +1770,8 @@ export class MedusaClient {
       previousMetadata.comingSoon !== desiredComingSoon ||
       previousMetadata.comingSoonDate !== desiredComingSoonDate ||
       restockChanged ||
-      discontinuingChanged
+      discontinuingChanged ||
+      unlimitedStockChanged
     ) {
       const metadata = { ...previousMetadata };
       // 해제 시엔 키를 남기지 않는다 — 남으면 다음 품절 때 "곧 출시 예정" 이 되살아난다.
@@ -1785,6 +1791,10 @@ export class MedusaClient {
       if (hasDiscontinuingProjection) {
         delete metadata.discontinuing;
         if (desiredDiscontinuing) metadata.discontinuing = true;
+      }
+      if (hasUnlimitedStockProjection) {
+        delete metadata.unlimitedStock;
+        if (desiredUnlimitedStock) metadata.unlimitedStock = true;
       }
 
       variantUpdate.metadata = metadata;

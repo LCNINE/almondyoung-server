@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl"
 import ProductPrice from "../product-price"
 import type { ItemQuantityPricing } from "./quantity-pricing"
 import QuantityStepper from "./quantity-stepper"
+import StockText from "./stock-text"
 import { SelectedItem } from "./types"
 
 // desktop(md) / mobile(sm) 레이아웃 차이만 여기서
@@ -124,19 +125,22 @@ export default function SelectedItemRow({
       </div>
 
       <div className={cn("flex gap-2", s.right)}>
-        <ProductPrice
-          product={priceProduct}
-          variant={item.variant}
-          quantity={item.quantity}
-          unitPrice={pricing?.unitPrice}
-        />
+        <div className="flex flex-col items-end gap-0.5">
+          <ProductPrice
+            product={priceProduct}
+            variant={item.variant}
+            quantity={item.quantity}
+            unitPrice={pricing?.unitPrice}
+          />
+          <StockText variant={item.variant} copy="remaining" />
+        </div>
 
         {showRemove && (
           <Button
             variant="ghost"
             size="icon"
             onClick={onRemove}
-            className="h-6 w-6 text-gray-400 hover:text-gray-600"
+            className="h-6 w-6 self-start text-gray-400 hover:text-gray-600"
           >
             <X className="h-4 w-4" />
           </Button>

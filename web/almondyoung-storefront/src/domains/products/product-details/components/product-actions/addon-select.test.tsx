@@ -288,4 +288,65 @@ describe("AddonSelect", () => {
     expect(mobileToggle).toHaveBeenCalledWith(choices[0], true)
     expect(pcToggle).not.toHaveBeenCalled()
   })
+
+  describe("남은 재고", () => {
+    const stock = (n: number) =>
+      ({
+        id: "v",
+        manage_inventory: true,
+        allow_backorder: false,
+        inventory_quantity: n,
+      }) as AddonChoice["variant"]
+
+    it("addon row shows 재고 23", () => {
+      render({
+        choices: [choice("a1", "보관 케이스", 3000, { variant: stock(23) })],
+      })
+
+      expect(rows()[0].querySelector("[data-stock]")?.textContent).toBe(
+        "재고 23"
+      )
+    })
+
+    it("addon row shows red 3개 남음", () => {
+      render({
+        choices: [choice("a1", "보관 케이스", 3000, { variant: stock(3) })],
+      })
+      const low = rows()[0].querySelector('[data-stock="low"]')
+
+      expect(low?.textContent).toBe("3개 남음")
+      expect(low?.className).toContain("text-red-500")
+    })
+
+    it("unlimited addon shows 재고 많이 남아있어요", () => {
+      render({
+        choices: [
+          choice("a1", "보관 케이스", 3000, {
+            variant: {
+              id: "v",
+              manage_inventory: false,
+              metadata: { unlimitedStock: true },
+            } as unknown as AddonChoice["variant"],
+          }),
+        ],
+      })
+
+      expect(rows()[0].querySelector("[data-stock]")?.textContent).toBe(
+        "재고 많이 남아있어요"
+      )
+    })
+
+    it("sold out addon keeps only the photo band", () => {
+      render({
+        choices: [
+          choice("a1", "보관 케이스", 3000, {
+            soldOut: true,
+            variant: stock(0),
+          }),
+        ],
+      })
+
+      expect(rows()[0].querySelector("[data-stock]")).toBeNull()
+    })
+  })
 })

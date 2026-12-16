@@ -1748,6 +1748,8 @@ export const productSellableQuantityProjections = pgTable(
     inboundApproximate: boolean('inbound_approximate').notNull().default(false),
     // comingSoonDate 와 같은 이유로 둔다 — 체크만 바꾸면 reason 이 그대로라 변경 감지에 안 걸린다.
     discontinuing: boolean('discontinuing').notNull().default(false),
+    // 같은 이유 — 직배송 여부만 바뀌면 reason 이 그대로다.
+    unlimitedStock: boolean('unlimited_stock').notNull().default(false),
     restockCalculatedAt: timestamp('restock_calculated_at', { withTimezone: true }),
     calculatedAt: timestamp('calculated_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

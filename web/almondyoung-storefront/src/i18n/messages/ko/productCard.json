@@ -30,5 +30,12 @@
   "quantityDiscountBadge": "{count}개↑ {percent}%",
   "quantityDiscountMemberBadge": "멤버십 {count}개↑ {percent}%",
   "quantityDiscountBadgeMax": "{count}개↑ 최대 {percent}%",
-  "quantityDiscountMemberBadgeMax": "멤버십 {count}개↑ 최대 {percent}%"
+  "quantityDiscountMemberBadgeMax": "멤버십 {count}개↑ 최대 {percent}%",
+  "stock": {
+    "low": "{count}개 남음",
+    "count": "재고 {count}개",
+    "plenty": "재고 많이 남아있어요",
+    "soldOut": "품절",
+    "option": "재고 {count}"
+  }
 }

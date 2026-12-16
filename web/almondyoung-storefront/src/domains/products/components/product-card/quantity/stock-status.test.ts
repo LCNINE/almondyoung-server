@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { HttpTypes } from "@medusajs/types"
-import { filterSoldOut } from "./stock-status"
+import { calculateStockStatus, filterSoldOut } from "./stock-status"
 
 const product = (
   id: string,
@@ -22,7 +22,11 @@ describe("filterSoldOut", () => {
     const list = [
       product("untracked", [{ manage_inventory: false }]),
       product("backorder", [
-        { manage_inventory: true, allow_backorder: true, inventory_quantity: 0 },
+        {
+          manage_inventory: true,
+          allow_backorder: true,
+          inventory_quantity: 0,
+        },
       ]),
       product("partial", [
         { manage_inventory: true, inventory_quantity: 0 },
@@ -49,5 +53,60 @@ describe("filterSoldOut", () => {
     expect(
       filterSoldOut(list, { keepComingSoon: true }).map((p) => p.id)
     ).toEqual(["soon"])
+  })
+})
+
+describe("calculateStockStatus", () => {
+  const tracked = (n: number) => ({
+    manage_inventory: true,
+    allow_backorder: false,
+    inventory_quantity: n,
+  })
+  const unlimited = {
+    manage_inventory: false,
+    metadata: { unlimitedStock: true },
+  }
+
+  it("inStock carries total", () => {
+    expect(
+      calculateStockStatus(product("p", [tracked(4), tracked(8)]))
+    ).toEqual({
+      kind: "inStock",
+      total: 12,
+    })
+  })
+
+  it("all variants unlimitedStock → plenty", () => {
+    expect(calculateStockStatus(product("p", [unlimited, unlimited]))).toEqual({
+      kind: "plenty",
+    })
+  })
+
+  it("backorder variants without flag → untracked", () => {
+    expect(
+      calculateStockStatus(
+        product("p", [
+          {
+            manage_inventory: true,
+            allow_backorder: true,
+            inventory_quantity: 0,
+          },
+        ])
+      )
+    ).toEqual({ kind: "untracked" })
+  })
+
+  it("mixed tracked + unlimited → plenty, never a low count", () => {
+    expect(calculateStockStatus(product("p", [tracked(2), unlimited]))).toEqual(
+      {
+        kind: "plenty",
+      }
+    )
+  })
+
+  it("a sold out option reads partialSoldOut without a count when an unlimited option exists", () => {
+    expect(
+      calculateStockStatus(product("p", [tracked(0), tracked(2), unlimited]))
+    ).toEqual({ kind: "partialSoldOut", total: null })
   })
 })

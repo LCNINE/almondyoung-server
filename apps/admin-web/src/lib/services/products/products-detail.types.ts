@@ -24,6 +24,7 @@ export type ProductOptionValue = {
   optionGroupId: string;
   displayName: string;
   sortOrder: number;
+  imageUrl?: string | null;
 };
 
 export type ProductOptionGroup = {
@@ -127,7 +128,7 @@ export type ProductOptionDiff = {
       optionValueId: string;
       displayName?: string;
       colorCode?: string;
-      imageUrl?: string;
+      imageUrl?: string | null;
       sortOrder?: number;
     }>;
   }>;

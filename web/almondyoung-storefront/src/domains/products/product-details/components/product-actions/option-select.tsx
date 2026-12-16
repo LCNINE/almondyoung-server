@@ -10,13 +10,17 @@ import { isVariantSoldOut } from "@/lib/utils/cart-availability"
 import { formatDate } from "@/lib/utils/format-date"
 import { getPricesForVariant } from "@/lib/utils/get-product-price"
 import { HttpTypes } from "@medusajs/types"
-import { useMemo } from "react"
+import { useMemo, useRef, useState } from "react"
 import { useTranslations } from "next-intl"
 import { pickComingSoon } from "./coming-soon"
 import { pickEarliestRestock } from "./restock"
 import { ComingSoonBadge } from "@/components/shared/badges/coming-soon-badge"
+import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
+import { Search } from "lucide-react"
+import { variantStockLabel, type StockLabel } from "./option-stock"
+import OptionImageViewer from "./option-image-viewer"
 
-// 표시할 옵션 값이 이 개수를 초과하면 칩 대신 드롭다운으로 전환
+// 표시할 옵션 값이 이 개수를 초과하면 목록 대신 드롭다운으로 전환
 const DROPDOWN_THRESHOLD = 8
 
 interface OptionSelectProps {
@@ -28,6 +32,8 @@ interface OptionSelectProps {
   variants?: HttpTypes.StoreProductVariant[] | null
   selectedOptions?: Record<string, string | undefined>
   selectedValues?: Set<string>
+  optionImages?: (optionTitle: string, value: string) => string | null
+  viewerVariant?: "dialog" | "fullscreen"
 }
 
 type VariantOptionsMap = Record<string, string>
@@ -51,8 +57,11 @@ function sortByPimRank(
   for (const variant of variants) {
     const value = toOptionsMap(variant.options)[optionId]
     if (value == null || rankByValue.has(value)) continue
-    const ranks = (variant.metadata as Record<string, unknown> | null)?.pimOptionRanks
-    const rank = optionTitle ? (ranks as Record<string, unknown>)?.[optionTitle] : undefined
+    const ranks = (variant.metadata as Record<string, unknown> | null)
+      ?.pimOptionRanks
+    const rank = optionTitle
+      ? (ranks as Record<string, unknown>)?.[optionTitle]
+      : undefined
     if (typeof rank === "number") rankByValue.set(value, rank)
   }
 
@@ -69,9 +78,9 @@ function hasStock(variant: HttpTypes.StoreProductVariant): boolean {
   return !isVariantSoldOut(variant)
 }
 
-function getButtonStyle(isCurrent: boolean, isOutOfStock: boolean): string {
-  if (isOutOfStock) return "border-gray-200 bg-gray-100 text-gray-400"
-  if (isCurrent) return "border-primary bg-primary text-primary-foreground"
+function getRowStyle(isCurrent: boolean, isOutOfStock: boolean): string {
+  if (isOutOfStock) return "border-gray-200 bg-gray-50 text-gray-400"
+  if (isCurrent) return "border-[1.5px] border-black font-bold"
   return "border-gray-200 hover:border-gray-400"
 }
 
@@ -83,10 +92,26 @@ export default function OptionSelect({
   disabled,
   variants,
   selectedOptions,
-  selectedValues,
+  optionImages,
+  viewerVariant = "dialog",
 }: OptionSelectProps) {
+  const [previewValue, setPreviewValue] = useState<string | null>(null)
+  const previewButtonRef = useRef<HTMLButtonElement | null>(null)
+
+  const closePreview = () => {
+    setPreviewValue(null)
+    requestAnimationFrame(() => previewButtonRef.current?.focus())
+  }
   const t = useTranslations("productDetail.options")
-  const { visibleValues, outOfStockSet, discontinuingSet, comingSoonByValue, restockByValue, priceByValue } = useMemo(() => {
+  const {
+    visibleValues,
+    outOfStockSet,
+    discontinuingSet,
+    comingSoonByValue,
+    restockByValue,
+    priceByValue,
+    stockByValue,
+  } = useMemo(() => {
     const rawValues = (option.values ?? []).map((v) => v.value)
     const allValues = variants
       ? sortByPimRank(rawValues, option.id, option.title, variants)
@@ -99,6 +124,7 @@ export default function OptionSelect({
         comingSoonByValue: {} as Record<string, { date: string | null }>,
         restockByValue: {} as Record<string, { date: string }>,
         priceByValue: {} as Record<string, number>,
+        stockByValue: {} as Record<string, StockLabel>,
       }
     }
 
@@ -117,6 +143,8 @@ export default function OptionSelect({
     const restockByValue: Record<string, { date: string }> = {}
     // 값 → 최저가 대비 추가금(extra). 최저가 옵션은 0.
     const priceByValue: Record<string, number> = {}
+    // 값 하나가 variant 하나일 때만 남은 수를 적는다 — 여러 개에 걸치면 어느 수인지 모호하다
+    const stockByValue: Record<string, StockLabel> = {}
 
     for (const value of allValues) {
       const matchingVariants = variants.filter((v) => {
@@ -149,6 +177,7 @@ export default function OptionSelect({
       // ponytail: 옵션값이 variant 1개에만 매핑될 때만 가격 표기. 다중옵션 상품은
       // 값 하나가 여러 가격에 걸쳐 모호하므로 생략(단일옵션 니들류가 실제 대상).
       if (matchingVariants.length === 1) {
+        stockByValue[value] = variantStockLabel(matchingVariants[0])
         const p = getPricesForVariant(matchingVariants[0])
         if (p) {
           priceByValue[value] = p.calculated_price_number - cheapest
@@ -163,8 +192,23 @@ export default function OptionSelect({
       comingSoonByValue,
       restockByValue,
       priceByValue,
+      stockByValue,
     }
   }, [option, variants, selectedOptions])
+
+  const imageOf = (value: string) =>
+    optionImages && option.title ? optionImages(option.title, value) : null
+  const hasAnyImage = visibleValues.some((value) => imageOf(value))
+  const slides = visibleValues.flatMap((value) => {
+    const imageFileId = imageOf(value)
+    if (!imageFileId) return []
+
+    const stock: StockLabel = outOfStockSet.has(value)
+      ? { kind: "soldOut" }
+      : (stockByValue[value] ?? { kind: "none" })
+
+    return [{ value, imageFileId, stock }]
+  })
 
   // 값이 많으면 드롭다운으로 전환해 세로 공간을 절약
   const useDropdown = visibleValues.length > DROPDOWN_THRESHOLD
@@ -224,6 +268,102 @@ export default function OptionSelect({
     )
   }
 
+  const renderStock = (value: string, isOutOfStock: boolean) => {
+    if (isOutOfStock && !comingSoonByValue[value]) {
+      return (
+        <span
+          data-stock="soldOut"
+          className="text-[12px] whitespace-nowrap text-gray-400"
+        >
+          {t("soldOut")}
+        </span>
+      )
+    }
+    const stock = stockByValue[value]
+    if (stock?.kind === "low") {
+      return (
+        <span
+          data-stock="low"
+          className="text-[12px] font-medium whitespace-nowrap text-red-500"
+        >
+          {t("stockLow", { count: stock.n })}
+        </span>
+      )
+    }
+    if (stock?.kind === "count") {
+      return (
+        <span
+          data-stock="count"
+          className="text-[12px] font-normal whitespace-nowrap text-gray-500"
+        >
+          {t("stockCount", { count: stock.n })}
+        </span>
+      )
+    }
+
+    return null
+  }
+
+  const renderRowName = (value: string, isOutOfStock: boolean) => {
+    const comingSoon = comingSoonByValue[value]
+    const restock = restockByValue[value]
+
+    return (
+      <span className="flex min-w-0 flex-col leading-tight">
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <span className="truncate">{value}</span>
+          {isOutOfStock && comingSoon && !everyValueComingSoon && (
+            <ComingSoonBadge date={comingSoon.date} />
+          )}
+          {discontinuingSet.has(value) && discontinuingBadge("shrink-0")}
+        </span>
+        {isOutOfStock && !comingSoon && restock && (
+          <span className="text-[11px] font-normal opacity-70">
+            {t("optionRestockShort", { date: formatDate(restock.date, "M/d") })}
+          </span>
+        )}
+      </span>
+    )
+  }
+
+  const renderImageSlot = (value: string) => {
+    if (!hasAnyImage) return null
+
+    const fileId = imageOf(value)
+    if (!fileId) {
+      return (
+        <span
+          data-testid="option-image-blank"
+          className="ml-2 size-11 shrink-0 rounded-md bg-gray-100"
+        />
+      )
+    }
+
+    return (
+      <button
+        type="button"
+        data-testid="option-image-preview"
+        aria-label={t("previewImage", { value })}
+        disabled={disabled}
+        onClick={(event) => {
+          previewButtonRef.current = event.currentTarget
+          setPreviewValue(value)
+        }}
+        className="relative ml-2 size-11 shrink-0"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={getThumbnailUrl(fileId)}
+          alt=""
+          className="size-11 rounded-md object-cover"
+        />
+        <span className="absolute -right-1 -bottom-1 flex size-[18px] items-center justify-center rounded-full bg-black/60 text-white">
+          <Search className="size-2.5" aria-hidden="true" />
+        </span>
+      </button>
+    )
+  }
+
   const renderPriceLabel = (value: string) => {
     const extra = priceByValue[value]
     // 최저가 대비 추가금이 있을 때만 표기. 최저가 옵션은 라벨 없음.
@@ -261,10 +401,11 @@ export default function OptionSelect({
                   data-testid="option-select-item"
                 >
                   <span className="flex w-full items-center justify-between gap-3">
-                    <span>
-                      {renderValueLabel(v, isOutOfStock)}
+                    <span>{renderValueLabel(v, isOutOfStock)}</span>
+                    <span className="inline-flex items-center gap-2">
+                      {renderPriceLabel(v)}
+                      {!isOutOfStock && renderStock(v, isOutOfStock)}
                     </span>
-                    {renderPriceLabel(v)}
                   </span>
                 </SelectItem>
               )
@@ -272,41 +413,55 @@ export default function OptionSelect({
           </SelectContent>
         </Select>
       ) : (
-        <div
-          className={cn(
-            "flex flex-wrap",
-            discontinuingSet.size > 0 ? "gap-x-2 gap-y-4 pt-2.5" : "gap-2"
-          )}
-        >
+        <div className="flex flex-col gap-2">
           {visibleValues.map((v) => {
             const isOutOfStock = outOfStockSet.has(v)
             const isCurrent = v === current
             const isDisabled = disabled || isOutOfStock
 
             return (
-              <button
+              <div
                 key={v}
-                onClick={() => updateOption(option.id, v)}
-                disabled={isDisabled}
-                className={cn(
-                  "relative rounded-full border px-4 py-2 text-sm transition-colors",
-                  getButtonStyle(isCurrent, isOutOfStock),
-                  isDisabled && "pointer-events-none"
-                )}
                 data-testid="option-button"
+                data-selected={isCurrent || undefined}
+                className={cn(
+                  "flex h-[60px] items-center rounded-lg border text-sm transition-colors",
+                  getRowStyle(isCurrent, isOutOfStock)
+                )}
               >
-                <span className="flex flex-col items-center leading-tight">
-                  <span>
-                    {renderStockLabel(v, isOutOfStock)}
+                {renderImageSlot(v)}
+                <button
+                  type="button"
+                  onClick={() => updateOption(option.id, v)}
+                  disabled={isDisabled}
+                  aria-pressed={isCurrent}
+                  className="flex h-full min-w-0 flex-1 items-center justify-between gap-3 px-3 text-left disabled:cursor-not-allowed"
+                >
+                  {renderRowName(v, isOutOfStock)}
+                  <span className="inline-flex shrink-0 items-center gap-2">
+                    {renderPriceLabel(v)}
+                    {renderStock(v, isOutOfStock)}
                   </span>
-                  {renderPriceLabel(v)}
-                </span>
-                {discontinuingSet.has(v) &&
-                  discontinuingBadge("absolute -top-[11px] right-1.5")}
-              </button>
+                </button>
+              </div>
             )
           })}
         </div>
+      )}
+
+      {previewValue !== null && (
+        <OptionImageViewer
+          key={previewValue}
+          open
+          onOpenChange={(open) => !open && closePreview()}
+          slides={slides}
+          startValue={previewValue}
+          onChoose={(value) => {
+            updateOption(option.id, value)
+            closePreview()
+          }}
+          variant={viewerVariant}
+        />
       )}
     </div>
   )

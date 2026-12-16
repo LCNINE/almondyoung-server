@@ -34,6 +34,8 @@ import {
   type ProductOptionValueFormRow,
   type ProductOptionsFormValues,
 } from './product-options-model';
+import { OptionValueImageSlot } from './option-value-image-slot';
+import { resolvePublicFileUrl } from '@/lib/utils/file-url';
 
 type Props = { masterId: string; versionId: string | null };
 
@@ -64,7 +66,8 @@ function ProductOptionsEditDialog({
     }
   }, [open, detail]);
 
-  const busy = updateVersion.isPending;
+  const [uploadingCount, setUploadingCount] = useState(0);
+  const busy = updateVersion.isPending || uploadingCount > 0;
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (busy) return;
@@ -79,6 +82,17 @@ function ProductOptionsEditDialog({
       groups: current.groups.map((group, index) =>
         index === groupIndex ? { ...group, ...patch } : group
       ),
+    }));
+  };
+
+  const setValueImage = (valueClientId: string, imageFileId: string | null) => {
+    setValues((current) => ({
+      groups: current.groups.map((group) => ({
+        ...group,
+        values: group.values.map((value) =>
+          value.clientId === valueClientId ? { ...value, imageFileId } : value
+        ),
+      })),
     }));
   };
 
@@ -259,7 +273,13 @@ function ProductOptionsEditDialog({
 
                       <div className="flex flex-col gap-2">
                         <div className="flex items-center justify-between gap-3">
-                          <div className="text-sm font-medium">옵션 값</div>
+                          <div className="flex flex-col gap-0.5">
+                            <div className="text-sm font-medium">옵션 값</div>
+                            <div className="text-xs text-muted-foreground">
+                              사진을 넣으면 쇼핑몰 옵션 목록에 작게 보여요. 비워
+                              두면 글자만 나와요.
+                            </div>
+                          </div>
                           <Button
                             type="button"
                             size="sm"
@@ -280,8 +300,21 @@ function ProductOptionsEditDialog({
                             {group.values.map((value, valueIndex) => (
                               <div
                                 key={value.clientId}
-                                className="grid gap-2 rounded-md bg-muted/40 p-2 md:grid-cols-[minmax(0,1fr)_8rem_auto]"
+                                className="grid items-center gap-2 rounded-md bg-muted/40 p-2 md:grid-cols-[56px_minmax(0,1fr)_8rem_auto]"
                               >
+                                <OptionValueImageSlot
+                                  value={value.imageFileId}
+                                  onChange={(imageFileId) =>
+                                    setValueImage(value.clientId, imageFileId)
+                                  }
+                                  onUploadingChange={(uploading) =>
+                                    setUploadingCount(
+                                      (count) => count + (uploading ? 1 : -1)
+                                    )
+                                  }
+                                  disabled={busy}
+                                  label={value.displayName || '옵션 값'}
+                                />
                                 <Input
                                   value={value.displayName}
                                   onChange={(event) =>
@@ -408,7 +441,15 @@ function ProductDetailOptionsContent({ masterId, versionId }: Props) {
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {group.values.map((v) => (
-                  <Badge key={v.id} variant="outline">
+                  <Badge key={v.id} variant="outline" className="gap-1.5">
+                    {v.imageUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={resolvePublicFileUrl(v.imageUrl) ?? undefined}
+                        alt=""
+                        className="size-5 rounded-sm object-cover"
+                      />
+                    )}
                     {v.displayName}
                   </Badge>
                 ))}

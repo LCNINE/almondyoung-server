@@ -692,6 +692,48 @@ describe('MedusaClient product sellable inventory projection', () => {
     expect(storedMetadata.custom).toBe('preserved');
   });
 
+  it.each([
+    { stored: {}, input: { unlimitedStock: true }, expected: true },
+    { stored: { unlimitedStock: true }, input: { unlimitedStock: false }, expected: undefined },
+    { stored: { unlimitedStock: true }, input: {}, expected: true },
+  ])('직배송 projection 켜기·끄기·이전 이벤트 호환: %p', async ({ stored, input, expected }) => {
+    const storedMetadata: Record<string, unknown> = { pimVariantId: 'pim-var-1', custom: 'preserved', ...stored };
+    const batchVariants = jest.fn(
+      async (_id: string, body: { update: Array<{ metadata: Record<string, unknown> }> }) => {
+        for (const key of Object.keys(storedMetadata)) delete storedMetadata[key];
+        Object.assign(storedMetadata, body.update[0].metadata);
+
+        return {};
+      },
+    );
+    const client = Object.create(MedusaClient.prototype) as MedusaClient;
+    (client as any).logger = logger;
+    (client as any).getProductWithVariantDetails = jest.fn().mockResolvedValue({
+      id: 'prod_1',
+      variants: [{ id: 'variant_medusa_1', manage_inventory: false, allow_backorder: false, metadata: storedMetadata }],
+    });
+    (client as any).ensureVariantInventoryLinks = jest
+      .fn()
+      .mockResolvedValue(new Map([['pim-var-1', { inventoryItemId: 'inventory_1' }]]));
+    (client as any).upsertProjectionInventoryLevel = jest.fn().mockResolvedValue(0);
+    (client as any).sdk = { admin: { product: { batchVariants } } };
+
+    await client.applyProductSellableQuantityProjection({
+      medusaProductId: 'prod_1',
+      variantId: 'pim-var-1',
+      masterId: 'master_1',
+      sellableQuantity: 99_999_999,
+      stockBoundQuantity: 0,
+      isSellable: true,
+      reason: 'ALWAYS_SELLABLE_ZERO_STOCK',
+      calculatedAt: '2026-12-16T00:00:00Z',
+      ...input,
+    });
+
+    expect(storedMetadata.unlimitedStock).toBe(expected);
+    expect(storedMetadata.custom).toBe('preserved');
+  });
+
   it('turns off managed inventory for missing matching projection events', async () => {
     const batchVariants = jest.fn().mockResolvedValue({});
     const upsertProjectionInventoryLevel = jest.fn().mockResolvedValue(undefined);

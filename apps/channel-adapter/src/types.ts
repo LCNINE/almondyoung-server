@@ -777,6 +777,7 @@ export interface MedusaProductPayload {
     /** 배송비 그룹 코드. 상품상세 배송 안내와 장바구니 진행바가 읽는다. */
     shippingGroupCode: string;
     model3dFileId: string;
+    optionValueImages: Record<string, Record<string, string>> | '';
     syncedAt: string;
   };
 
