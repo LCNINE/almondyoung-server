@@ -110,7 +110,7 @@ export default function MobileCheckoutBar({
                       ? tSummary("membershipDiscount")
                       : tSummary("productDiscount")}
                   </span>
-                  <span className="text-destructive">
+                  <span className="text-red-500">
                     -{formatPrice(otherDiscount)}{t("won")}
                   </span>
                 </div>
@@ -118,7 +118,7 @@ export default function MobileCheckoutBar({
               {quantityDiscount > 0 && (
                 <div className="mt-1 flex justify-between">
                   <span className="text-gray-600">{tSummary("quantityDiscount")}</span>
-                  <span className="text-destructive">
+                  <span className="text-red-500">
                     -{formatPrice(quantityDiscount)}{t("won")}
                   </span>
                 </div>
@@ -126,7 +126,7 @@ export default function MobileCheckoutBar({
               {(cart.discount_total ?? 0) > 0 && (
                 <div className="mt-1 flex justify-between">
                   <span className="text-gray-600">{tSummary("couponDiscount")}</span>
-                  <span className="text-destructive">
+                  <span className="text-red-500">
                     -{formatPrice(cart.discount_total ?? 0)}{t("won")}
                   </span>
                 </div>
@@ -164,8 +164,8 @@ export default function MobileCheckoutBar({
                   onClick={() => setIsExpanded(!isExpanded)}
                   className={`flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-sm font-medium transition-colors ${
                     isExpanded
-                      ? "bg-destructive/10 text-destructive"
-                      : "text-destructive active:bg-destructive/5"
+                      ? "bg-red-500/10 text-red-500"
+                      : "text-red-500 active:bg-red-500/5"
                   }`}
                 >
                   {tBar("discountTotal", { amount: formatPrice(membershipDiscount) })}

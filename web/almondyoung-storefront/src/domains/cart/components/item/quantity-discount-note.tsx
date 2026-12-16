@@ -34,7 +34,7 @@ export function QuantityDiscountNote({ item, onChangeQuantity, disabled, classNa
   return (
     <div className={className}>
       {quantityDiscount > 0 && (
-        <p className="text-destructive text-xs font-medium" data-testid="line-quantity-discount">
+        <p className="text-red-500 text-xs font-medium" data-testid="line-quantity-discount">
           {t("quantityDiscount", { amount: formatPrice(quantityDiscount) })}
         </p>
       )}

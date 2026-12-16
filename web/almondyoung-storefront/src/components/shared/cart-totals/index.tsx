@@ -67,7 +67,7 @@ const CartTotals: React.FC<CartTotalsProps> = ({ totals, discountContext }) => {
           <div className="flex items-center justify-between">
             <span>{otherDiscountLabel}</span>
             <span
-              className="text-destructive"
+              className="text-red-500"
               data-testid="cart-membership-discount"
               data-value={membershipDiscount}
             >
@@ -80,7 +80,7 @@ const CartTotals: React.FC<CartTotalsProps> = ({ totals, discountContext }) => {
           <div className="flex items-center justify-between">
             <span>{ts("quantityDiscount")}</span>
             <span
-              className="text-destructive"
+              className="text-red-500"
               data-testid="cart-quantity-discount"
               data-value={quantityDiscount}
             >
@@ -93,7 +93,7 @@ const CartTotals: React.FC<CartTotalsProps> = ({ totals, discountContext }) => {
           <div className="flex items-center justify-between">
             <span>{ts("couponDiscount")}</span>
             <span
-              className="text-destructive"
+              className="text-red-500"
               data-testid="cart-discount"
               data-value={discount_total}
             >

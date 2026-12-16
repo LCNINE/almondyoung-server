@@ -38,7 +38,7 @@ const valueToneClass: Record<ValueTone, string> = {
   default: "text-gray-900",
   muted: "text-gray-600",
   membership: "text-purple-deep",
-  discount: "text-pink-deep",
+  discount: "text-red-500",
 }
 
 const highlightClass: Record<Highlight, string> = {

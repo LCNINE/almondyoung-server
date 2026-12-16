@@ -6,7 +6,7 @@
 
 **UI(컴포넌트·화면·스타일)를 만들거나 수정할 때는 반드시 [`DESIGN.md`](./DESIGN.md)를 먼저 읽고 그 규격(Karrot/Seed Design 기반)을 따른다.** 색·라운드·보더·포커스링은 `src/styles/globals.css`의 CSS 변수에 이미 매핑돼 있으니 하드코딩 hex 대신 시맨틱 유틸을 쓴다.
 
-- 색은 라이브 팔레트(DESIGN.md 2장). 기본 버튼·강조 `bg-primary` = 주황 `#ffa500` · 헤더 `bg-header-background`(스톤) · 공지 띠 `bg-header-border` · 섹션 제목 강조 낱말 `text-mint` · 할인 `text-pink-deep` · 멤버십 가격은 주황
+- 색은 라이브 팔레트(DESIGN.md 2장). 기본 버튼·강조 `bg-primary` = 주황 `#ffa500` · 헤더 `bg-header-background`(스톤) · 공지 띠 `bg-header-border` · 섹션 제목 강조 낱말 `text-mint` · 할인율·할인 금액 `text-red-500`(상세·장바구니·결제 공통) · 멤버십 가격은 주황
 - `mint`·`pink`·`purple`·`ink` 는 역할 이름으로 남은 토큰이고 값은 라이브 색이다(mint·purple=주황, pink=빨강, ink=`#20232a`)
 - 텍스트 `text-foreground`(#000000) · 보조 `text-muted-foreground`
 - 면 `bg-muted`(#f7f8f9)·`bg-secondary`(#f3f4f5) · 보더 `border-border`(#d9d9d9)

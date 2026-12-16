@@ -527,7 +527,7 @@ function DesktopItem({
                   {formatPrice(compareAtUnitPrice!)}
                   {tCart("won")}
                 </span>
-                <span className="text-destructive text-xs font-medium">
+                <span className="text-red-500 text-xs font-medium">
                   {discountPercentage}%
                 </span>
               </div>
@@ -562,7 +562,7 @@ function DesktopItem({
                 {formatPrice(compareAtTotalPrice ?? 0)}
                 {tCart("won")}
               </span>
-              <span className="text-destructive text-xs font-medium">
+              <span className="text-red-500 text-xs font-medium">
                 {discountPercentage}%
               </span>
             </div>
@@ -827,7 +827,7 @@ function MobileItem({
 
           <div className="text-right">
             {(discountPercentage ?? 0) > 0 && (
-              <span className="text-destructive mr-1 text-xs font-medium">
+              <span className="text-red-500 mr-1 text-xs font-medium">
                 {discountPercentage}%
               </span>
             )}
