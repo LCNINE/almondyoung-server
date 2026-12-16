@@ -214,6 +214,7 @@ describeIfDb('CustomerReturnReader — 상세 뷰 (K8 PR7)', () => {
       const w = await seedWorld(tx);
       const wired = wire();
       const s = await seed(tx, w, wired);
+
       await tx.delete(wmsTables.skuImages).where(eq(wmsTables.skuImages.skuId, w.skuId));
 
       const none = await wired.reader.findById(s.customerReturnId, tx);
@@ -221,6 +222,7 @@ describeIfDb('CustomerReturnReader — 상세 뷰 (K8 PR7)', () => {
 
       const uploadId = randomUUID();
       await tx.insert(wmsTables.skuImages).values({ skuId: w.skuId, uploadId });
+
       const view = await wired.reader.findById(s.customerReturnId, tx);
       expect(view.lines[0].items[0].imageFileIds).toEqual([uploadId]);
     });

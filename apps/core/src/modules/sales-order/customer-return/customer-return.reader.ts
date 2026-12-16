@@ -710,6 +710,7 @@ export class CustomerReturnReader {
       .orderBy(desc(b.isPrimary), asc(b.barcode));
     const barcodesBySku = new Map<string, string[]>();
     for (const row of barcodeRows) barcodesBySku.set(row.skuId, [...(barcodesBySku.get(row.skuId) ?? []), row.barcode]);
+
     const imageFileIdsBySku = await readSkuImageFileIds(
       trx,
       items.map((item) => item.skuId),
