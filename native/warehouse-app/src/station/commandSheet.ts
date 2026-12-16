@@ -37,13 +37,15 @@ export const COMMAND_SHEET_SECTIONS: readonly CommandSheetSection[] = [
     title: '출고 검수',
     actions: mergeByKey(Object.values(INSPECTION_ACTIONS)),
   },
-  // Esc 는 «목록»(소포 세기·검수에서 나가기)으로만 적는다 — 목록 화면에서는 같은 Esc 가 «검색 지우기»다
+  // Esc 는 반품 검수에서 나가기로만 적는다 — 목록 화면에서는 같은 Esc 가 검색 지우기다
   {
     title: '반품',
     actions: mergeByKey([
+      RETURNS_ACTIONS.mark,
       RETURNS_ACTIONS.search,
-      RETURNS_ACTIONS.confirmArrival,
-      RETURNS_ACTIONS.confirmInspection,
+      RETURNS_ACTIONS.undo,
+      RETURNS_ACTIONS.finish,
+      RETURNS_ACTIONS.short,
       RETURNS_ACTIONS.back,
     ]),
   },

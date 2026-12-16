@@ -47,7 +47,7 @@ export function ReturnList({
 }: {
   warehouseId: string;
   /** scanned — 스캐너로 찍어 열었으면 그 바코드(검색칸에 친 숫자는 싣지 않는다) */
-  onOpen(id: string, scanned?: string): void;
+  onOpen(id: string, scanned?: string, customerMasked?: string): void;
   /** 작업자가 새로 무언가 했다 — 앞 안내를 지운다 */
   onActivity(): void;
 }) {
@@ -114,7 +114,8 @@ export function ReturnList({
     if (query.data.items.length === 1)
       onOpen(
         query.data.items[0].id,
-        scanned.fromScanner ? scanned.code : undefined
+        scanned.fromScanner ? scanned.code : undefined,
+        query.data.items[0].customerMasked
       );
     else if (query.data.items.length === 0) signal('error');
   }, [scanned, filter.barcode, query.data, onOpen, signal]);
@@ -122,7 +123,7 @@ export function ReturnList({
   const openRow = (item: ReceivingItem, index: number) => {
     // 누른 행이 ↑↓ 선택이 된다 — 열기가 실패해도 Enter 가 같은 행을 연다
     setSelected(index);
-    onOpen(item.id);
+    onOpen(item.id, undefined, item.customerMasked);
   };
 
   const onScan = (code: string) => {
@@ -145,7 +146,8 @@ export function ReturnList({
           } else if (key === 'ArrowDown')
             setSelected(Math.min(cursor + 1, Math.max(items.length - 1, 0)));
           else if (key === 'ArrowUp') setSelected(Math.max(cursor - 1, 0));
-          else if (key === 'Enter' && items[cursor]) onOpen(items[cursor].id);
+          else if (key === 'Enter' && items[cursor])
+            onOpen(items[cursor].id, undefined, items[cursor].customerMasked);
         }
       : null
   );

@@ -39,7 +39,11 @@ describe('찍기', () => {
   it('찍으면 그 항목을 양품으로 하나 세고 방금 찍은 상품이 된다', () => {
     const t = scan(two, startTally(two), '111');
 
-    expect(row(two, t, 'a')).toMatchObject({ counted: 1, good: 1, expected: 2 });
+    expect(row(two, t, 'a')).toMatchObject({
+      counted: 1,
+      good: 1,
+      expected: 2,
+    });
     expect(t.current).toBe('a');
     expect(tallyTotals(two, t)).toMatchObject({ counted: 1, expected: 3 });
   });
@@ -71,14 +75,19 @@ describe('찍기', () => {
   });
 
   it('미도착으로 닫힌 반품은 남은 수가 있어도 세지 않는다', () => {
-    const v = view([item({ id: 'a', barcodes: ['111'], expectedQty: 2, arrivedQty: 1 })], {
-      status: 'arrived',
-      csResolution: { missing: { memo: 'x' } },
-    });
+    const v = view(
+      [item({ id: 'a', barcodes: ['111'], expectedQty: 2, arrivedQty: 1 })],
+      {
+        status: 'arrived',
+        csResolution: { missing: { memo: 'x' } },
+      }
+    );
     const result = scanTally(v, startTally(v), '111');
 
     expect(result.kind).toBe('selected');
-    expect(arrivalBody(result.kind === 'unknown' ? startTally(v) : result.tally)).toEqual([]);
+    expect(
+      arrivalBody(result.kind === 'unknown' ? startTally(v) : result.tally)
+    ).toEqual([]);
   });
 
   it('첫 스캔을 넘기면 그 상품을 센 채로 시작한다', () => {
@@ -90,25 +99,42 @@ describe('찍기', () => {
 });
 
 describe('이미 도착한 수', () => {
-  const partial = view([item({ id: 'a', barcodes: ['111'], expectedQty: 3, arrivedQty: 2 })], {
-    status: 'arrived',
-  });
+  const partial = view(
+    [item({ id: 'a', barcodes: ['111'], expectedQty: 3, arrivedQty: 2 })],
+    {
+      status: 'arrived',
+    }
+  );
 
   it('찍은 수에 양품으로 채워 연다', () => {
-    expect(row(partial, startTally(partial), 'a')).toMatchObject({ counted: 2, good: 2 });
+    expect(row(partial, startTally(partial), 'a')).toMatchObject({
+      counted: 2,
+      good: 2,
+    });
   });
 
   it('찍으면 새로 온 것으로 센다', () => {
     const t = scan(partial, startTally(partial), '111');
 
     expect(row(partial, t, 'a').counted).toBe(3);
-    expect(arrivalBody(t)).toEqual([{ customerReturnItemId: 'a', quantity: 1 }]);
+    expect(arrivalBody(t)).toEqual([
+      { customerReturnItemId: 'a', quantity: 1 },
+    ]);
   });
 
   it('줄을 골라 이미 도착한 것을 불량으로 바꿀 수 있다', () => {
-    const t = markCurrent(partial, selectItem(startTally(partial), 'a'), 'good', 'rejected');
+    const t = markCurrent(
+      partial,
+      selectItem(startTally(partial), 'a'),
+      'good',
+      'rejected'
+    );
 
-    expect(t && row(partial, t, 'a')).toMatchObject({ counted: 2, good: 1, rejected: 1 });
+    expect(t && row(partial, t, 'a')).toMatchObject({
+      counted: 2,
+      good: 1,
+      rejected: 1,
+    });
   });
 });
 
@@ -125,7 +151,9 @@ describe('불량·보류로 바꾸기', () => {
 
   it('옮길 것이 없으면 null', () => {
     expect(markCurrent(two, startTally(two), 'good', 'rejected')).toBeNull();
-    expect(markCurrent(two, scan(two, startTally(two), '111'), 'rejected', 'good')).toBeNull();
+    expect(
+      markCurrent(two, scan(two, startTally(two), '111'), 'rejected', 'good')
+    ).toBeNull();
   });
 });
 
@@ -141,7 +169,11 @@ describe('되돌리기', () => {
     t = markCurrent(two, t, 'good', 'rejected') ?? t;
     t = undoLast(two, t) ?? t;
 
-    expect(row(two, t, 'a')).toMatchObject({ counted: 1, good: 1, rejected: 0 });
+    expect(row(two, t, 'a')).toMatchObject({
+      counted: 1,
+      good: 1,
+      rejected: 0,
+    });
   });
 
   it('첫 개 불량 뒤 둘째를 찍고 되돌리면 불량 하나가 남는다', () => {
@@ -150,7 +182,11 @@ describe('되돌리기', () => {
     t = scan(two, t, '111');
     t = undoLast(two, t) ?? t;
 
-    expect(row(two, t, 'a')).toMatchObject({ counted: 1, good: 0, rejected: 1 });
+    expect(row(two, t, 'a')).toMatchObject({
+      counted: 1,
+      good: 0,
+      rejected: 1,
+    });
   });
 
   it('둘 다 찍고 마지막을 불량으로 바꾼 뒤 두 번 되돌리면 불량이 남지 않는다', () => {
@@ -160,7 +196,11 @@ describe('되돌리기', () => {
     t = undoLast(two, t) ?? t;
     t = undoLast(two, t) ?? t;
 
-    expect(row(two, t, 'a')).toMatchObject({ counted: 1, good: 1, rejected: 0 });
+    expect(row(two, t, 'a')).toMatchObject({
+      counted: 1,
+      good: 1,
+      rejected: 0,
+    });
   });
 
   it('찍기를 빼서 찍은 수가 표시보다 적어지면 그 항목의 표시도 줄인다', () => {
@@ -181,9 +221,12 @@ describe('되돌리기', () => {
 });
 
 describe('숫자 입력', () => {
-  const partial = view([item({ id: 'a', barcodes: ['111'], expectedQty: 5, arrivedQty: 2 })], {
-    status: 'arrived',
-  });
+  const partial = view(
+    [item({ id: 'a', barcodes: ['111'], expectedQty: 5, arrivedQty: 2 })],
+    {
+      status: 'arrived',
+    }
+  );
 
   it('친 값은 찍은 수 누계다', () => {
     const result = setTypedCount(partial, startTally(partial), 'a', 4);
@@ -191,12 +234,18 @@ describe('숫자 입력', () => {
     expect(result.kind).toBe('ok');
     const t = result.kind === 'ok' ? result.tally : startTally(partial);
     expect(row(partial, t, 'a').counted).toBe(4);
-    expect(arrivalBody(t)).toEqual([{ customerReturnItemId: 'a', quantity: 2 }]);
+    expect(arrivalBody(t)).toEqual([
+      { customerReturnItemId: 'a', quantity: 2 },
+    ]);
   });
 
   it('이미 도착보다 적거나 기대보다 많으면 over', () => {
-    expect(setTypedCount(partial, startTally(partial), 'a', 1).kind).toBe('over');
-    expect(setTypedCount(partial, startTally(partial), 'a', 6).kind).toBe('over');
+    expect(setTypedCount(partial, startTally(partial), 'a', 1).kind).toBe(
+      'over'
+    );
+    expect(setTypedCount(partial, startTally(partial), 'a', 6).kind).toBe(
+      'over'
+    );
   });
 
   it('불량 + 보류보다 적게 칠 수 없다', () => {
@@ -278,8 +327,14 @@ describe('보내기 본문', () => {
       csResolution: { missing: { memo: 'x' } },
     });
 
-    expect(row(closed, startTally(closed), 'a')).toMatchObject({ counted: 1, expected: 1 });
-    expect(tallyTotals(closed, startTally(closed))).toMatchObject({ counted: 1, expected: 1 });
+    expect(row(closed, startTally(closed), 'a')).toMatchObject({
+      counted: 1,
+      expected: 1,
+    });
+    expect(tallyTotals(closed, startTally(closed))).toMatchObject({
+      counted: 1,
+      expected: 1,
+    });
   });
 
   it('미도착으로 닫힌 반품은 늘 완료다', () => {

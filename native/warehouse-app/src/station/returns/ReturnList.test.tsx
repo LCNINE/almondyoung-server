@@ -1,5 +1,11 @@
 import 'fake-indexeddb/auto';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { createMemoryPrefs } from '../../core/data/devicePrefs';
 import {
@@ -276,9 +282,9 @@ describe('검색', () => {
     press('F9');
     submitSearch('8801002');
     expect(
-      await screen.findByRole('region', { name: '소포 세기' })
+      await screen.findByRole('region', { name: '반품 검수' })
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'O-1002' })).toBeInTheDocument();
+    expect(screen.getByText('반품 · 이서* 님이 보낸 상자')).toBeInTheDocument();
     const queries = server.listQueries();
     expect(queries.at(-2)?.get('q')).toBe('8801002');
     expect(queries.at(-1)?.get('barcode')).toBe('8801002');
@@ -298,7 +304,7 @@ describe('검색', () => {
     submitSearch('20261027001');
     await waitFor(() => expect(orderNos()).toEqual(['20261027001']));
     expect(server.listQueries().some((q) => q.has('barcode'))).toBe(false);
-    expect(screen.queryByRole('region', { name: '소포 세기' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '반품 검수' })).toBeNull();
   });
 
   it('숫자를 치기 시작해도 검색칸이 열린다 — 친 숫자부터', async () => {
@@ -323,14 +329,14 @@ describe('검색', () => {
 });
 
 describe('상품 스캔', () => {
-  it('목록에서 상품을 찍으면 barcode 로 조회, 하나면 그 반품이 열린다(소포 세기)', async () => {
+  it('목록에서 상품을 찍으면 barcode 로 조회, 하나면 그 반품이 열린다', async () => {
     const { server } = setupReturns();
     await listed();
     scan('8801001');
     expect(
-      await screen.findByRole('region', { name: '소포 세기' })
+      await screen.findByRole('region', { name: '반품 검수' })
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'O-1001' })).toBeInTheDocument();
+    expect(screen.getByText('반품 · 김민* 님이 보낸 상자')).toBeInTheDocument();
     expect(server.listQueries().at(-1)?.get('barcode')).toBe('8801001');
     expect(
       server.requests.some(
@@ -350,7 +356,7 @@ describe('상품 스캔', () => {
     await listed();
     scan('8801001');
     await waitFor(() => expect(orderNos()).toEqual(['O-1001', 'O-1005']));
-    expect(screen.queryByRole('region', { name: '소포 세기' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '반품 검수' })).toBeNull();
   });
 
   it('없는 상품이면 오류음', async () => {
@@ -363,7 +369,7 @@ describe('상품 스캔', () => {
 });
 
 describe('열기', () => {
-  it('↑↓ + Enter 로 연다 — 덜 옴은 소포 세기, Esc 로 목록', async () => {
+  it('↑↓ + Enter 로 연다 — Esc 로 목록', async () => {
     setupReturns();
     await listed();
     expect(row('O-1003')).toHaveAttribute('aria-selected', 'true');
@@ -371,24 +377,22 @@ describe('열기', () => {
     expect(row('O-1002')).toHaveAttribute('aria-selected', 'true');
     await typeHuman(['Enter']);
     expect(
-      await screen.findByRole('region', { name: '소포 세기' })
+      await screen.findByRole('region', { name: '반품 검수' })
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'O-1002' })).toBeInTheDocument();
-    await waitFor(() =>
-      expect(bar().getByRole('button', { name: /목록/ })).toBeInTheDocument()
-    );
+    expect(screen.getByText('반품 · 이서* 님이 보낸 상자')).toBeInTheDocument();
+    await act(async () => {});
     press('Escape');
     expect(await listed()).toEqual(['O-1003', 'O-1002', 'O-1001']);
   });
 
-  it('검수 대기를 열면 검수', async () => {
+  it('검수 대기도 같은 반품 검수로 연다', async () => {
     setupReturns();
     await listed();
     await typeHuman(['Enter']);
     expect(
-      await screen.findByRole('region', { name: '검수' })
+      await screen.findByRole('region', { name: '반품 검수' })
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'O-1003' })).toBeInTheDocument();
+    expect(screen.getByText('반품 · 박지* 님이 보낸 상자')).toBeInTheDocument();
   });
 
   it('행을 눌러도 연다', async () => {
@@ -396,7 +400,7 @@ describe('열기', () => {
     await listed();
     fireEvent.click(within(row('O-1001')).getByRole('button'));
     expect(
-      await screen.findByRole('region', { name: '소포 세기' })
+      await screen.findByRole('region', { name: '반품 검수' })
     ).toBeInTheDocument();
   });
 
@@ -411,9 +415,9 @@ describe('열기', () => {
     expect(row('O-1001')).toHaveAttribute('aria-selected', 'true');
     await typeHuman(['Enter']);
     expect(
-      await screen.findByRole('region', { name: '소포 세기' })
+      await screen.findByRole('region', { name: '반품 검수' })
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'O-1001' })).toBeInTheDocument();
+    expect(screen.getByText('반품 · 김민* 님이 보낸 상자')).toBeInTheDocument();
     const details = server.requests.filter((r) =>
       r.path.startsWith('/admin/customer-return-receiving/')
     );
@@ -433,7 +437,7 @@ describe('열기', () => {
     );
     expect(flash()).toBe('error');
     await waitFor(() => expect(orderNos()).toEqual(['O-1001']));
-    expect(screen.queryByRole('region', { name: '소포 세기' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '반품 검수' })).toBeNull();
   });
 
   it('그 사이 다른 스테이션이 검수했으면 «끝난 반품이에요»', async () => {

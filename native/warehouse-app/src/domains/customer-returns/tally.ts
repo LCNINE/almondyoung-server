@@ -104,7 +104,11 @@ export function scanTally(
     kind: 'counted',
     tally: {
       ...t,
-      counts: withCount(t.counts, target.id, (t.counts.get(target.id) ?? 0) + 1),
+      counts: withCount(
+        t.counts,
+        target.id,
+        (t.counts.get(target.id) ?? 0) + 1
+      ),
       history: [...t.history, { kind: 'scan', itemId: target.id }],
       current: target.id,
     },
@@ -152,7 +156,11 @@ export function undoLast(view: ReturnView, t: Tally): Tally | null {
 
   let next: Tally = {
     ...t,
-    counts: withCount(t.counts, last.itemId, (t.counts.get(last.itemId) ?? 0) - 1),
+    counts: withCount(
+      t.counts,
+      last.itemId,
+      (t.counts.get(last.itemId) ?? 0) - 1
+    ),
     history,
     current: last.itemId,
   };
