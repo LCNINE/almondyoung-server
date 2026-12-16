@@ -13,7 +13,7 @@ export function WorkFrame({
   sentence: ReactNode;
   scan: ReactNode;
   list: ReactNode;
-  side: ReactNode;
+  side?: ReactNode;
   actions: ReactNode;
   intake?: 'open' | 'blocked';
 }) {
@@ -29,12 +29,22 @@ export function WorkFrame({
           {sentence}
         </div>
       </div>
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1.85fr)_minmax(300px,1fr)] gap-[22px] max-[700px]:flex max-[700px]:flex-col">
+      <div
+        className={
+          side
+            ? 'grid min-h-0 flex-1 grid-cols-[minmax(0,1.85fr)_minmax(300px,1fr)] gap-[22px] max-[700px]:flex max-[700px]:flex-col'
+            : 'flex min-h-0 flex-1 flex-col'
+        }
+      >
         <div className="flex min-h-0 min-w-0 flex-col gap-3">
           {list}
           {actions}
         </div>
-        <div className="flex min-h-0 min-w-0 flex-col gap-3">{side}</div>
+        {side ? (
+          <div data-slot="side" className="flex min-h-0 min-w-0 flex-col gap-3">
+            {side}
+          </div>
+        ) : null}
       </div>
     </div>
   );

@@ -41,161 +41,61 @@ const submitSearch = (value: string) => {
 };
 
 describe('도착 대기 목록', () => {
-  it('카드 제목과 행마다 사진 자리·반품 종류·검수 단추를 둔다', async () => {
-    setupReturns({
-      returns: [{ ...AWAITING, kind: 'exchange' }, PARTIAL, READY],
-    });
-    await listed();
-    expect(
-      screen.getByRole('heading', { level: 2, name: '검수 대기' })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('heading', { level: 2, name: '도착 대기' })
-    ).toBeInTheDocument();
-    expect(
-      row(AWAITING.orderNo).querySelector('[data-col="kind"]')
-    ).toHaveTextContent('교환');
-    expect(
-      row(PARTIAL.orderNo).querySelector('[data-col="kind"]')
-    ).toHaveTextContent('반품');
-    expect(
-      row(READY.orderNo).querySelector('[data-slot="thumbnail"]')
-    ).not.toBeNull();
-    expect(
-      within(row(READY.orderNo)).getByText('양품 검수')
-    ).toBeInTheDocument();
-    expect(
-      within(row(AWAITING.orderNo)).getByText('도착 처리')
-    ).toBeInTheDocument();
-    expect(
-      within(row(READY.orderNo)).getByText(READY.orderNo)
-    ).toBeInTheDocument();
-  });
-
-  it.each([
-    ['change_of_mind', '단순 변심', false],
-    ['defective', '상품 하자', true],
-    ['not_as_described', '상품 설명과 다름', true],
-    ['wrong_item', '오배송', true],
-    ['damaged_in_shipping', '배송 중 파손', true],
-    ['other', '기타', false],
-    ['unknown_reason', 'unknown_reason', false],
-  ])(
-    '사유 %s를 표시하고 판매자 부담 사유만 강조한다',
-    async (reason, label, seller) => {
-      setupReturns({ returns: [{ ...AWAITING, reason }] });
-      await listed();
-
-      const reasonCell = within(row(AWAITING.orderNo)).getByText(label);
-
-      expect(reasonCell.classList.contains('font-semibold')).toBe(seller);
-      expect(
-        within(row(AWAITING.orderNo)).getByText('김민*')
-      ).toBeInTheDocument();
-    }
-  );
-
-  it('검수 대기·덜 옴이 위로, 고객명은 가린 값, 도착 대기에는 단계 글자가 없다 — 이 창고 것만', async () => {
+  it('줄마다 고객 님 · 상품 요약과 상태 한 마디, 검수만 남은 반품이 먼저 — 이 창고 것만', async () => {
     const { server } = setupReturns();
+
     expect(await listed()).toEqual(['O-1003', 'O-1002', 'O-1001']);
     expect(server.listQueries()[0].get('warehouseId')).toBe('w-1');
-    expect(within(row('O-1003')).getByText('검수 대기')).toBeInTheDocument();
-    expect(within(row('O-1002')).getByText('덜 옴')).toBeInTheDocument();
-    expect(row('O-1001')).not.toHaveTextContent(/검수 대기|덜 옴|도착 대기/);
-    expect(within(row('O-1001')).getByText('김민*')).toBeInTheDocument();
+    expect(
+      within(row('O-1003')).getByText('박지* 님 · 컬러크림 7N')
+    ).toBeInTheDocument();
+    expect(
+      within(row('O-1003')).getByText('검수만 남았어요')
+    ).toBeInTheDocument();
+    expect(
+      within(row('O-1002')).getByText('이서* 님 · 헤어클립 집게핀 외 1건')
+    ).toBeInTheDocument();
+    expect(within(row('O-1002')).getByText('덜 왔어요')).toBeInTheDocument();
+    expect(
+      within(row('O-1001')).getByText('아직 안 왔어요')
+    ).toBeInTheDocument();
     expect(screen.queryByText('김민영')).toBeNull();
-    expect(
-      within(row('O-1002')).getByText('헤어클립 집게핀 외 1건')
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/외 \d+건 — 검색하세요/)).toBeNull();
   });
 
-  it('위 숫자 카드에 도착 대기·검수 대기·선반 복귀 대기를 보인다', async () => {
+  it('대기 카드·표 머리·주문번호를 두지 않는다', async () => {
     setupReturns();
     await listed();
 
-    expect(screen.getByLabelText('도착 대기')).toHaveTextContent('2');
-    expect(screen.getByLabelText('검수 대기')).toHaveTextContent('1');
-    expect(screen.getByLabelText('선반 복귀 대기')).toHaveTextContent('-');
-    expect(
-      screen.getByRole('heading', { level: 1, name: '반품' })
-    ).toBeInTheDocument();
-    expect(screen.getByText('1건')).toBeInTheDocument();
+    expect(screen.queryByLabelText('도착 대기')).toBeNull();
+    expect(screen.queryByLabelText('선반 복귀 대기')).toBeNull();
+    expect(screen.queryByText('O-1003')).toBeNull();
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
   });
 
-  it('검색해도 검수 대기 건수는 걸러지지 않은 전체 기준이다', async () => {
-    setupReturns({
-      returns: [
-        READY,
-        { ...READY, id: 'cr-9', orderNo: 'O-1009', customerName: '최하늘' },
-      ],
-    });
-    await listed();
-    expect(screen.getByText('2건')).toBeInTheDocument();
-
-    press('F9');
-    submitSearch('최하늘');
-
-    await waitFor(() => expect(orderNos()).toEqual(['O-1009']));
-    expect(screen.getByText('2건')).toBeInTheDocument();
-  });
-
-  it('도착 대기 행만 걸리는 검색에도 검수 대기 카드와 건수가 남는다', async () => {
+  it('머리에 받을 반품 건수와 문장 — 검색해도 전체 건수', async () => {
     setupReturns();
     await listed();
+
+    expect(screen.getByText('반품 · 받을 반품 3건')).toBeInTheDocument();
+    expect(screen.getByText('반품 상자의 상품을 찍으세요')).toBeInTheDocument();
 
     press('F9');
     submitSearch('김민');
 
     await waitFor(() => expect(orderNos()).toEqual(['O-1001']));
-    const readyHeader = screen.getByRole('heading', {
-      level: 2,
-      name: '검수 대기',
-    }).parentElement;
-    if (!readyHeader) throw new Error('ready card header not found');
-    expect(within(readyHeader).getByText('1건')).toBeInTheDocument();
-    expect(
-      screen.getByText('검색한 검수 대기 반품이 없어요.')
-    ).toBeInTheDocument();
-  });
-
-  it('걸리는 반품이 없는 검색에도 검수 대기 건수가 남는다', async () => {
-    setupReturns();
-    await listed();
-
-    press('F9');
-    submitSearch('없는사람');
-
-    expect(await screen.findByText('찾는 반품이 없어요')).toBeInTheDocument();
-    expect(
-      screen.getByRole('heading', { level: 2, name: '검수 대기' })
-    ).toBeInTheDocument();
-    expect(screen.getByText('1건')).toBeInTheDocument();
-    expect(
-      screen.getByText('검색한 검수 대기 반품이 없어요.')
-    ).toBeInTheDocument();
-  });
-
-  it('한 번에 다 못 불러오면 검수 대기 건수에 이상을 붙인다', async () => {
-    const { server } = setupReturns();
-    server.config.limit = 1;
-    await listed();
-
-    expect(screen.getByText('1건 이상')).toBeInTheDocument();
+    expect(screen.getByText('반품 · 받을 반품 3건')).toBeInTheDocument();
   });
 
   it('목록이 비면 한 줄', async () => {
     setupReturns({ returns: [] });
-    expect(
-      await screen.findByText('도착 대기 반품이 없어요')
-    ).toBeInTheDocument();
+    expect(await screen.findByText('받을 반품이 없어요')).toBeInTheDocument();
   });
 
-  it('더 있으면 «외 N건 — 검색하세요»', async () => {
+  it('잘렸으면 외 N건은 찍거나 검색하세요', async () => {
     const { server } = setupReturns();
     server.config.limit = 2;
     expect(await listed()).toEqual(['O-1003', 'O-1002']);
-    expect(screen.getByText('외 1건 — 검색하세요')).toBeInTheDocument();
+    expect(screen.getByText('외 1건은 찍거나 검색하세요')).toBeInTheDocument();
   });
 
   it('창고 미설정이면 창고 선택', async () => {
