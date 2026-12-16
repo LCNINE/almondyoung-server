@@ -88,6 +88,9 @@ async function setup(
       items: { skuId: string; copies: number }[];
     }) => unknown;
     printer?: boolean;
+    arrivals?: () => Promise<void>;
+    before?: (runtime: WorkRuntime) => Promise<void>;
+    wait?: boolean;
   } = {}
 ) {
   const print = vi.fn<PrintRaw>(async () => {});
@@ -95,7 +98,11 @@ async function setup(
   const client: ApiClient = {
     request: (async (o: Call) => {
       calls.push(o);
-      if (o.path.startsWith('/inventory/expected-arrivals')) return ARRIVALS;
+      if (o.path.startsWith('/inventory/expected-arrivals')) {
+        await hooks.arrivals?.();
+
+        return ARRIVALS;
+      }
       if (o.path.startsWith('/inventory/skus?barcode=')) {
         await hooks.lookup?.();
         const id = SKU_OF[o.path.split('=')[1]];
@@ -151,6 +158,7 @@ async function setup(
     }) as unknown as ApiClient['request'],
   };
   const runtime = createTestWorkRuntime(client) as unknown as WorkRuntime;
+  await hooks.before?.(runtime);
   const prefs = stationPrefs(
     hooks.printer === false
       ? {}
@@ -166,15 +174,7 @@ async function setup(
       }
     );
   const view = mount();
-  await waitFor(() =>
-    expect(document.querySelector('[data-sku-name="실크모"]')).not.toBeNull()
-  );
-  await waitFor(() =>
-    expect(screen.getByRole('region', { name: '발주 입고' })).toHaveAttribute(
-      'aria-busy',
-      'false'
-    )
-  );
+  if (hooks.wait !== false) await settled();
 
   return {
     view,
@@ -188,6 +188,36 @@ async function setup(
       calls.filter((call) => call.path === '/purchase-orders/po-1/inspections'),
   };
 }
+
+const settled = async () => {
+  await waitFor(() =>
+    expect(document.querySelector('[data-sku-name="실크모"]')).not.toBeNull()
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('region', { name: '발주 입고' })).toHaveAttribute(
+      'aria-busy',
+      'false'
+    )
+  );
+};
+
+const gate = () => {
+  let open: (fail?: boolean) => void = () => {};
+  const shut = new Promise<void>((resolve, reject) => {
+    open = (fail) => (fail ? reject(new Error('lookup 503')) : resolve());
+  });
+
+  return { wait: () => shut, open };
+};
+
+const slowWrites = (runtime: WorkRuntime, ms: number) => {
+  const original = runtime.store.draft.bind(runtime.store);
+  runtime.store.draft = (async (...args: Parameters<typeof original>) => {
+    if (args.length > 1) await new Promise((r) => setTimeout(r, ms));
+
+    return original(...args);
+  }) as typeof original;
+};
 
 const lineOf = (name: string) =>
   screen
@@ -545,8 +575,263 @@ describe('PoReceiveWork', () => {
     scan('8801');
 
     expect(
-      await screen.findByText('기기에 저장하지 못했어요 · 다시 해 주세요')
+      await screen.findByText(
+        '기기에 저장하지 못했어요 · 화면의 수를 보고 다시 해 주세요'
+      )
     ).toBeInTheDocument();
     expect(countOf('실크모')).toBe('0 / 10');
+  });
+
+  it('상한을 넘는 수를 누르면 자르지 않고 알린다', async () => {
+    await setup();
+    await scanTimes('8801', 1, '실크모');
+    await userEvent.click(screen.getByRole('button', { name: '받은 수 1' }));
+    await typeHuman(['1', '0', '0', '0', '0', '0']);
+    await waitFor(() => expect(countOf('실크모')).toBe('100000 / 10'));
+
+    await typeHuman(['0']);
+
+    expect(
+      await screen.findByText('한 번에 999,999개까지 셀 수 있어요')
+    ).toBeInTheDocument();
+    expect(countOf('실크모')).toBe('100000 / 10');
+  });
+
+  it('옛 화면에서 하던 검수가 기기에 남아 있으면 그 화면으로 마저 끝낸다', async () => {
+    await setup({
+      wait: false,
+      before: async (runtime) => {
+        await runtime.store.draft('fixture:draft:po-inspect:w-1:po-1', () => ({
+          counts: { s1: 3 },
+          reasons: {},
+          step: 'check',
+          submitted: null,
+          done: null,
+        }));
+      },
+    });
+
+    expect(await screen.findByText('차이 확인')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '발주 입고' })).toBeNull();
+  });
+
+  it('다른 입고 작업의 결과를 모르면 기능키로도 끝내지 않는다', async () => {
+    const { runtime, inspections } = await setup();
+    await scanTimes('8801', 1, '실크모');
+    await runtime.store.begin({
+      id: 'other',
+      scope: 'fixture',
+      resource: '/inbound/simple:w',
+      path: '/inbound/simple',
+      method: 'POST',
+      createdAt: Date.now(),
+      bodyJson: JSON.stringify({ barcode: '8802', quantity: 1 }),
+    });
+    await runtime.store.finish('other', 'uncertain');
+    await act(async () => runtime.runner.restore());
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: '발주 입고' })).toHaveAttribute(
+        'aria-busy',
+        'true'
+      )
+    );
+
+    press('F10');
+    press('F10');
+    await act(async () => {});
+
+    expect(inspections()).toHaveLength(0);
+  });
+
+  it('조회에 실패한 스캔 뒤에 눌러 둔 끝내기는 보내지 않는다', async () => {
+    const slow = gate();
+    let first = true;
+    const { inspections } = await setup({
+      lookup: async () => {
+        if (!first) return;
+
+        first = false;
+        await slow.wait();
+      },
+    });
+    scan('8801');
+    press('F10');
+    await act(async () => {});
+    press('F10');
+    await act(async () => {});
+    slow.open(true);
+
+    expect(
+      await screen.findByText('상품을 확인하지 못했어요. 다시 찍어 주세요')
+    ).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(inspections()).toHaveLength(0);
+  });
+
+  it('저장이 끝나기 전에 나갔다 다시 들어와 끝내도 찍은 수가 실린다', async () => {
+    const { runtime, view, mount, inspections } = await setup();
+    slowWrites(runtime, 150);
+    scan('8801');
+    await act(async () => {});
+    view.unmount();
+    mount();
+    await settled();
+    await waitFor(() => expect(countOf('실크모')).toBe('1 / 10'));
+
+    press('F10');
+    press('F10');
+
+    await waitFor(() => expect(inspections()).toHaveLength(1));
+    expect(
+      (inspections()[0].body as { lines: { countedQty: number }[] }).lines[0]
+    ).toMatchObject({ countedQty: 1 });
+  });
+
+  it('발주를 불러오기 전에 찍으면 없는 상품으로 치지 않는다', async () => {
+    const slow = gate();
+    await setup({ wait: false, arrivals: () => slow.wait() });
+    expect(
+      await screen.findByText('발주를 불러오는 중이에요')
+    ).toBeInTheDocument();
+
+    scan('8801');
+    await act(async () => {});
+    slow.open();
+    await settled();
+
+    expect(screen.queryByText('이 발주에 없는 상품이에요')).toBeNull();
+    expect(countOf('실크모')).toBe('0 / 10');
+  });
+
+  it('발주를 불러오지 못하면 알리고 다시 불러올 수 있다', async () => {
+    let down = true;
+    await setup({
+      wait: false,
+      arrivals: async () => {
+        if (down) throw new Error('arrivals 503');
+      },
+    });
+    expect(
+      await screen.findByText('발주를 불러오지 못했어요', undefined, {
+        timeout: 4000,
+      })
+    ).toBeInTheDocument();
+
+    down = false;
+    await userEvent.click(
+      screen.getByRole('button', { name: '다시 불러오기' })
+    );
+
+    await settled();
+  });
+
+  it('조회 중에 누른 라벨 출력은 방금 찍은 상품으로 뽑는다', async () => {
+    const slow = gate();
+    let hold = false;
+    const { labelCalls } = await setup({
+      lookup: async () => {
+        if (hold) await slow.wait();
+      },
+    });
+    await scanTimes('8801', 2, '실크모');
+    hold = true;
+    scan('8802');
+    press('F12');
+    slow.open();
+
+    await waitFor(() => expect(labelCalls()).toHaveLength(1));
+    expect(labelCalls()[0].body).toMatchObject({
+      items: [{ skuId: 's2', copies: 1 }],
+    });
+  });
+
+  it('완료 화면에서 Esc 로 나가면 다시 열 때 새로 센다', async () => {
+    const { view, mount } = await setup();
+    await scanTimes('8802', 3, '글루');
+    press('F10');
+    press('F10');
+    expect(await screen.findByText('입고 검수 완료')).toBeInTheDocument();
+
+    press('Escape');
+    await act(async () => {});
+    view.unmount();
+    mount();
+    await settled();
+
+    expect(screen.queryByText('입고 검수 완료')).toBeNull();
+    expect(countOf('글루')).toBe('0 / 3');
+  });
+
+  it('첫 스캔을 조회하는 중에 누른 되돌리기도 그 스캔을 뺀다', async () => {
+    const slow = gate();
+    await setup({ lookup: () => slow.wait() });
+    scan('8801');
+    await act(async () => {});
+    press('F9');
+    slow.open();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+
+    expect(countOf('실크모')).toBe('0 / 10');
+  });
+
+  it('기기에 저장된 작업을 읽지 못하면 알리고 다시 읽을 수 있다', async () => {
+    let broken = true;
+    await setup({
+      wait: false,
+      before: async (runtime) => {
+        const original = runtime.store.draft.bind(runtime.store);
+        runtime.store.draft = (async (...args: Parameters<typeof original>) => {
+          if (
+            broken &&
+            args.length === 1 &&
+            String(args[0]).includes('po-receive')
+          )
+            throw new Error('disk');
+
+          return original(...args);
+        }) as typeof original;
+      },
+    });
+    expect(
+      await screen.findByText('기기에 저장된 작업을 읽지 못했어요')
+    ).toBeInTheDocument();
+
+    broken = false;
+    await userEvent.click(screen.getByRole('button', { name: '다시 읽기' }));
+
+    await settled();
+  });
+
+  it('보낼 내용을 기기에 저장하지 못하면 알리고 보내지 않는다', async () => {
+    const { runtime, inspections } = await setup();
+    await scanTimes('8802', 3, '글루');
+    const original = runtime.store.draft.bind(runtime.store);
+    runtime.store.draft = (async (...args: Parameters<typeof original>) => {
+      if (args.length > 1) throw new Error('disk full');
+
+      return original(...args);
+    }) as typeof original;
+
+    press('F10');
+    press('F10');
+
+    expect(
+      await screen.findByText('기기에 저장하지 못했어요 · 다시 눌러 주세요')
+    ).toBeInTheDocument();
+    expect(inspections()).toHaveLength(0);
+  });
+
+  it('키패드 숫자 저장이 느려도 확인 전에 누른 숫자는 이어 붙는다', async () => {
+    const { runtime } = await setup();
+    await scanTimes('8801', 1, '실크모');
+    slowWrites(runtime, 60);
+    await userEvent.click(screen.getByRole('button', { name: '받은 수 1' }));
+    const pad = screen.getByRole('group', { name: '숫자 키패드' });
+
+    await userEvent.click(within(pad).getByRole('button', { name: '1' }));
+    await userEvent.click(within(pad).getByRole('button', { name: '2' }));
+    await userEvent.click(within(pad).getByRole('button', { name: '확인' }));
+
+    await waitFor(() => expect(countOf('실크모')).toBe('12 / 10'));
   });
 });

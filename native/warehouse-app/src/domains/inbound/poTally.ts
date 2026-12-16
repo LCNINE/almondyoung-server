@@ -8,7 +8,7 @@ export type PoTally = {
   current: string | null;
 };
 
-const MAX_COUNT = 9999;
+export const MAX_COUNT = 999_999;
 
 export function emptyTally(): PoTally {
   return { counts: {}, reasons: {}, history: [], current: null };

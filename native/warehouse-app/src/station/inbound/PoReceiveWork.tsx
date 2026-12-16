@@ -21,7 +21,10 @@ import {
 import { useHumanKeys, useScanner } from '../../core/hardware/scan/useScanner';
 import { workSummary } from '../../core/operations/pendingWork';
 import { useWorkDraft } from '../../core/operations/useWorkDraft';
-import { WorkArea } from '../../core/operations/WorkBoundary';
+import {
+  useWorkAreaBlocked,
+  WorkArea,
+} from '../../core/operations/WorkBoundary';
 import {
   REASON_CHOICES,
   type ShortReason,
@@ -30,6 +33,7 @@ import { useInspectPurchaseOrder } from '../../domains/inbound/mutations';
 import {
   emptyTally,
   inspectionLines,
+  MAX_COUNT,
   poRows,
   poTotals,
   scanSku,
@@ -68,7 +72,7 @@ import { ItemPhoto } from '../outbound/CurrentItem';
 import { ScanField } from '../outbound/panels';
 import { NumberKeypad } from '../ui/NumberKeypad';
 import { WorkFrame, WorkSentence } from '../ui/WorkFrame';
-import { InspectionDoneCard } from './PoInspectionScreen';
+import { InspectionDoneCard, PoInspectionScreen } from './PoInspectionScreen';
 import { PO_RECEIVE_ACTIONS } from './poReceiveActions';
 
 const KEY_HINTS: readonly KeyHint[] = [
@@ -103,6 +107,24 @@ interface ReceiveDraft {
     over: number;
     received: number;
   } | null;
+}
+
+interface LegacyDraft {
+  counts: Readonly<Record<string, number>>;
+  reasons: Readonly<Record<string, unknown>>;
+  submitted: unknown;
+  done: unknown;
+}
+
+function legacyWork(saved: LegacyDraft | null) {
+  if (!saved) return false;
+
+  return (
+    saved.submitted !== null ||
+    saved.done !== null ||
+    Object.values(saved.counts).some((count) => count > 0) ||
+    Object.keys(saved.reasons).length > 0
+  );
 }
 
 const INITIAL: ReceiveDraft = {
@@ -144,6 +166,10 @@ function submission(
 
 const TOAST_MS = 2500;
 
+const TOO_MANY = `한 번에 ${MAX_COUNT.toLocaleString('ko-KR')}개까지 셀 수 있어요`;
+
+const pendingWrites = new Map<string, Promise<unknown>>();
+
 function PoReceiveContent({
   poId,
   prefs,
@@ -165,10 +191,9 @@ function PoReceiveContent({
   const arrivals = useExpectedArrivals(warehouseId);
   const lookup = useSkuByBarcode();
   const inspect = useInspectPurchaseOrder();
-  const draft = useWorkDraft<ReceiveDraft>(
-    `po-receive:${warehouseId}:${poId}`,
-    INITIAL
-  );
+  const draftKey = `po-receive:${warehouseId}:${poId}`;
+  const draft = useWorkDraft<ReceiveDraft>(draftKey, INITIAL);
+  const blocked = useWorkAreaBlocked('inbound');
   const [pad, setPad] = useState(false);
   const [choosing, setChoosingState] = useState(false);
   const choosingRef = useRef(false);
@@ -177,7 +202,12 @@ function PoReceiveContent({
   const freshRef = useRef(true);
   const resumed = useRef(false);
   const closing = useRef(false);
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const queue = useRef<Promise<unknown>>(
+    pendingWrites.get(draftKey) ?? Promise.resolve()
+  );
+  const [settling, setSettling] = useState(() => pendingWrites.has(draftKey));
+  const epoch = useRef(0);
+  const [inflight, setInflight] = useState(0);
 
   const purchaseOrder = (arrivals.data?.arrivals ?? []).find(
     (arrival): arrival is PurchaseOrderArrival =>
@@ -192,7 +222,8 @@ function PoReceiveContent({
   const currentId = tally.current ?? rows[0]?.line.skuId ?? null;
   const current = rows.find((row) => row.line.skuId === currentId) ?? null;
   const sending = submitted !== null;
-  const locked = sending || !draft.ready || draft.value.done !== null;
+  const waiting = !draft.ready || blocked || settling || !arrivals.isSuccess;
+  const locked = sending || waiting || draft.value.done !== null;
   const canShort = current !== null && current.received < current.expected;
   const copies = Math.min(current?.received ?? 0, LABEL_MAX_COPIES);
 
@@ -207,6 +238,18 @@ function PoReceiveContent({
     };
   }, []);
 
+  const { reload } = draft;
+  useEffect(() => {
+    if (!settling) return;
+
+    void queue.current.then(() => {
+      if (!mounted.current) return;
+
+      reload();
+      setSettling(false);
+    });
+  }, [settling, reload]);
+
   const setChoosing = (next: boolean) => {
     choosingRef.current = next;
     setChoosingState(next);
@@ -215,11 +258,27 @@ function PoReceiveContent({
   const change = (reduce: (t: PoTally) => PoTally) =>
     draft.update((prev) => ({ ...prev, tally: reduce(prev.tally) }));
 
+  const halt = (text: string) => {
+    epoch.current += 1;
+    closing.current = false;
+    setAlert(text);
+    signal('error');
+  };
+
   const enqueue = (task: () => unknown) => {
-    queue.current = queue.current.then(task).catch(() => {
-      setAlert('기기에 저장하지 못했어요 · 다시 해 주세요');
-      signal('error');
+    const mine = epoch.current;
+    const run = queue.current
+      .then(() => (mine === epoch.current ? task() : undefined))
+      .catch(() =>
+        halt('기기에 저장하지 못했어요 · 화면의 수를 보고 다시 해 주세요')
+      );
+    queue.current = run;
+    pendingWrites.set(draftKey, run);
+    void run.then(() => {
+      if (pendingWrites.get(draftKey) === run) pendingWrites.delete(draftKey);
     });
+
+    return run;
   };
 
   const touch = (): boolean => {
@@ -236,13 +295,13 @@ function PoReceiveContent({
 
     setChoosing(false);
     const found = lookup.mutateAsync(code);
-    enqueue(async () => {
+    setInflight((n) => n + 1);
+    const run = enqueue(async () => {
       let skuId: string | undefined;
       try {
         skuId = (await found)[0]?.id;
       } catch {
-        setAlert('상품을 확인하지 못했어요. 다시 찍어 주세요');
-        signal('error');
+        halt('상품을 확인하지 못했어요. 다시 찍어 주세요');
 
         return;
       }
@@ -267,10 +326,11 @@ function PoReceiveContent({
         return;
       }
 
-      setAlert(
-        outcome === 'full' ? '더 셀 수 없어요' : '이 발주에 없는 상품이에요'
-      );
+      setAlert(outcome === 'full' ? TOO_MANY : '이 발주에 없는 상품이에요');
       signal('error');
+    });
+    void run.then(() => {
+      if (mounted.current) setInflight((n) => n - 1);
     });
   };
   const scanRef = useRef(onScan);
@@ -308,21 +368,27 @@ function PoReceiveContent({
   const write = (next: (counted: number, fresh: boolean) => number) => {
     if (!touch()) return;
 
-    enqueue(() => {
+    enqueue(async () => {
       const fresh = freshRef.current;
       freshRef.current = false;
-
-      return change((t) => {
+      const seen = { over: false };
+      await change((t) => {
         const id = latestId(t);
         if (!id) return t;
 
-        return setCount(
-          linesRef.current,
-          t,
-          id,
-          next(t.counts[id] ?? 0, fresh)
-        );
+        const value = next(t.counts[id] ?? 0, fresh);
+        if (value > MAX_COUNT) {
+          seen.over = true;
+
+          return t;
+        }
+
+        return setCount(linesRef.current, t, id, value);
       });
+      if (!seen.over) return;
+
+      setAlert(TOO_MANY);
+      signal('error');
     });
   };
 
@@ -360,10 +426,15 @@ function PoReceiveContent({
     if (!touch()) return;
 
     setChoosing(false);
-    enqueue(() => {
+    enqueue(async () => {
       freshRef.current = true;
+      const seen = { empty: false };
+      await change((t) => {
+        seen.empty = t.history.length === 0;
 
-      return change(undoLast);
+        return undoLast(t);
+      });
+      if (seen.empty) signal('error');
     });
   };
 
@@ -379,15 +450,32 @@ function PoReceiveContent({
     toastTimer.current = setTimeout(() => setToast(null), TOAST_MS);
   };
 
-  const printLabel = async () => {
-    if (!current || copies <= 0 || labels.busy || draft.value.done) {
+  const printLabel = () => {
+    if (labels.busy || draft.value.done) {
       signal('error');
 
       return;
     }
 
+    enqueue(async () => {
+      const { tally: latest } = await draft.read();
+      const skuId = latestId(latest);
+      const count = Math.min(
+        skuId ? (latest.counts[skuId] ?? 0) : 0,
+        LABEL_MAX_COPIES
+      );
+      if (!skuId || count <= 0) {
+        signal('error');
+
+        return;
+      }
+
+      void sendLabels(skuId, count);
+    });
+  };
+
+  const sendLabels = async (skuId: string, copies: number) => {
     const size = readSkuLabelSize(prefs);
-    const skuId = current.line.skuId;
     try {
       const result = await labels.run(() =>
         fetchSkuLabels(api, { size, items: [{ skuId, copies }] })
@@ -424,9 +512,21 @@ function PoReceiveContent({
     }
   };
 
+  const leave = (to: '/inbound' | '/putaway') =>
+    void draft
+      .update(() => INITIAL)
+      .catch(() => {})
+      .then(() => navigate({ to }));
+
   const back = () => {
     if (choosingRef.current) {
       setChoosing(false);
+
+      return;
+    }
+
+    if (draft.value.done) {
+      leave('/inbound');
 
       return;
     }
@@ -507,8 +607,7 @@ function PoReceiveContent({
           return { ...prev, submitted: sent };
         });
       } catch {
-        closing.current = false;
-        signal('error');
+        halt('기기에 저장하지 못했어요 · 다시 눌러 주세요');
 
         return;
       }
@@ -527,7 +626,7 @@ function PoReceiveContent({
   const actions: StationAction[] = [
     {
       ...PO_RECEIVE_ACTIONS.undo,
-      enabled: !locked && tally.history.length > 0,
+      enabled: !locked && (tally.history.length > 0 || inflight > 0),
       run: undo,
     },
     {
@@ -546,8 +645,11 @@ function PoReceiveContent({
     {
       ...PO_RECEIVE_ACTIONS.label,
       enabled:
-        !choosing && copies > 0 && !labels.busy && draft.value.done === null,
-      run: () => void printLabel(),
+        !choosing &&
+        (copies > 0 || inflight > 0) &&
+        !labels.busy &&
+        draft.value.done === null,
+      run: printLabel,
     },
     {
       ...PO_RECEIVE_ACTIONS.back,
@@ -585,21 +687,23 @@ function PoReceiveContent({
       <InspectionDoneCard
         title={title}
         done={draft.value.done}
-        onLeave={(to) =>
-          void draft
-            .update(() => INITIAL)
-            .catch(() => {})
-            .then(() => navigate({ to }))
-        }
+        onLeave={leave}
       />
     );
   }
 
-  const sentence = choosing
-    ? '왜 덜 왔는지 고르세요'
-    : totals.complete
-      ? '모두 받았어요'
-      : '상품을 찍으세요';
+  const sentence = arrivals.isPending
+    ? '발주를 불러오는 중이에요'
+    : arrivals.isError
+      ? '발주를 불러오지 못했어요'
+      : lines.length === 0 && !sending
+        ? '이 발주에는 받을 상품이 없어요'
+        : choosing
+          ? '왜 덜 왔는지 고르세요'
+          : totals.complete
+            ? '모두 받았어요'
+            : '상품을 찍으세요';
+  const loadFailed = draft.error !== undefined && !draft.ready;
   const note = sending
     ? '보내는 중이에요'
     : armed
@@ -618,7 +722,7 @@ function PoReceiveContent({
   return (
     <section
       aria-label="발주 입고"
-      aria-busy={!draft.ready}
+      aria-busy={waiting}
       className="h-full min-h-0"
     >
       <WorkFrame
@@ -627,7 +731,39 @@ function PoReceiveContent({
         sentence={
           <div className="flex flex-col gap-2">
             <WorkSentence>{sentence}</WorkSentence>
-            {alert ? (
+            {loadFailed ? (
+              <div className="flex items-center gap-3">
+                <p
+                  role="alert"
+                  className="text-base font-semibold text-[#b91c1c]"
+                >
+                  기기에 저장된 작업을 읽지 못했어요
+                </p>
+                <button
+                  type="button"
+                  onClick={() => draft.reload()}
+                  className="rounded-[10px] border border-[#d4d4d8] bg-white px-4 py-2 text-[15px] font-bold"
+                >
+                  다시 읽기
+                </button>
+              </div>
+            ) : arrivals.isError ? (
+              <div className="flex items-center gap-3">
+                <p
+                  role="alert"
+                  className="text-base font-semibold text-[#b91c1c]"
+                >
+                  {errorMessage(arrivals.error)}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void arrivals.refetch()}
+                  className="rounded-[10px] border border-[#d4d4d8] bg-white px-4 py-2 text-[15px] font-bold"
+                >
+                  다시 불러오기
+                </button>
+              </div>
+            ) : alert ? (
               <p
                 role="alert"
                 className="text-base font-semibold text-[#b91c1c]"
@@ -678,7 +814,9 @@ function PoReceiveContent({
                 choosing={choosing}
                 locked={locked}
                 onTogglePad={() => {
-                  freshRef.current = true;
+                  enqueue(() => {
+                    freshRef.current = true;
+                  });
                   setPad(!pad);
                 }}
                 onStep={(by) => write((counted) => counted + by)}
@@ -689,7 +827,7 @@ function PoReceiveContent({
                 copies={copies}
                 capped={current.received > LABEL_MAX_COPIES}
                 printing={labels.busy}
-                onPrint={() => void printLabel()}
+                onPrint={printLabel}
               />
             ) : null}
             {totals.complete && !choosing ? (
@@ -992,6 +1130,14 @@ export function PoReceiveWork({
   print?: PrintRaw;
 }) {
   const { warehouseId } = useWarehouse();
+  const legacy = useWorkDraft<LegacyDraft | null>(
+    `po-inspect:${warehouseId}:${poId}`,
+    null
+  );
+  if (!legacy.ready && legacy.error === undefined) return null;
+
+  if (legacyWork(legacy.value))
+    return <PoInspectionScreen poId={poId} layout="station" />;
 
   return (
     <WorkArea kind="inbound">

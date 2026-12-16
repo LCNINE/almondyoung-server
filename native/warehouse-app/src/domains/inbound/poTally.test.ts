@@ -3,6 +3,7 @@ import type { ExpectedArrivalLine } from './types';
 import {
   emptyTally,
   inspectionLines,
+  MAX_COUNT,
   poRows,
   poTotals,
   scanSku,
@@ -73,12 +74,12 @@ describe('poTally', () => {
   });
 
   it('상한에서 찍으면 세지 않고 되돌리기 기록도 남기지 않는다', () => {
-    const full = setCount(lines, emptyTally(), 'silk', 9999);
+    const full = setCount(lines, emptyTally(), 'silk', MAX_COUNT);
     const result = scanSku(lines, full, 'silk');
 
     expect(result.outcome).toBe('full');
     expect(result.tally).toEqual(full);
-    expect(undoLast(result.tally).counts.silk).toBe(9999);
+    expect(undoLast(result.tally).counts.silk).toBe(MAX_COUNT);
   });
 
   it('모든 줄이 맞을 때만 다 받은 것이다', () => {
