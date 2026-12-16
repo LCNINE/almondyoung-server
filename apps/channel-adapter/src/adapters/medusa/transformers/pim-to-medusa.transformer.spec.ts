@@ -137,6 +137,30 @@ describe('PimToMedusaTransformer', () => {
       expect(result.thumbnail).toBe(mockSnapshot.thumbnail);
     });
 
+    it('maps option value images into metadata.optionValueImages by option title and value name', () => {
+      const result = transformPimToMedusa({
+        ...mockSnapshot,
+        optionGroups: [
+          {
+            id: 'opt-1',
+            name: 'Color',
+            values: [
+              { id: 'val-1', name: 'Red', imageUrl: 'file-red' },
+              { id: 'val-2', name: 'Blue' },
+            ],
+          },
+        ],
+      });
+
+      expect(result.metadata.optionValueImages).toEqual({ Color: { Red: 'file-red' } });
+    });
+
+    it('sends an empty string when no option value has an image so Medusa removes stale images', () => {
+      const result = transformPimToMedusa(mockSnapshot);
+
+      expect(result.metadata).toHaveProperty('optionValueImages', '');
+    });
+
     it('sends an empty model ID so Medusa removes a previously approved model', () => {
       const result = transformPimToMedusa(mockSnapshot);
 

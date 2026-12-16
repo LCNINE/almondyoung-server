@@ -432,6 +432,40 @@ describe('ProjectionSnapshotAssembler', () => {
     ]);
   });
 
+  it('carries option value image file ids only when set', async () => {
+    const { assembler } = makeAssembler({
+      variants: [
+        { id: 'variant-red', status: 'active', variantName: 'Red', isDefault: false, optionValueIds: ['value-red'] },
+        { id: 'variant-blue', status: 'active', variantName: 'Blue', isDefault: false, optionValueIds: ['value-blue'] },
+      ],
+      optionGroups: [
+        {
+          id: 'group-color',
+          displayName: 'Color',
+          values: [
+            { id: 'value-red', displayName: 'Red', imageUrl: 'file-red' },
+            { id: 'value-blue', displayName: 'Blue', imageUrl: null },
+          ],
+        },
+      ],
+      variantOptionValuesByVariant: {
+        'variant-red': [
+          { id: 'value-red', optionGroupId: 'group-color', optionGroupName: 'Color', displayName: 'Red' },
+        ],
+        'variant-blue': [
+          { id: 'value-blue', optionGroupId: 'group-color', optionGroupName: 'Color', displayName: 'Blue' },
+        ],
+      },
+    });
+
+    const assembly = await assembler.assembleActiveVersionSnapshot('master-1', 'version-1', {} as any);
+
+    expect(assembly.snapshot.optionGroups?.[0].values).toEqual([
+      { id: 'value-red', name: 'Red', imageUrl: 'file-red' },
+      { id: 'value-blue', name: 'Blue' },
+    ]);
+  });
+
   it('fails when more than one category is marked primary', async () => {
     const { assembler } = makeAssembler({
       categories: [category({ id: 'cat-1', isPrimary: true }), category({ id: 'cat-2', isPrimary: true })],

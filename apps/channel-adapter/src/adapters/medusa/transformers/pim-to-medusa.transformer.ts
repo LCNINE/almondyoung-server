@@ -110,6 +110,7 @@ export function transformPimToMedusa(
     shippingGroupCode,
     // Medusa merges metadata; only an explicit empty string removes a revoked model.
     model3dFileId: snapshot.model3dFileId ?? '',
+    optionValueImages: buildOptionValueImages(snapshot.optionGroups),
     syncedAt: new Date().toISOString(),
   };
 
@@ -165,6 +166,22 @@ function transformOptions(
     title: group.name,
     values: group.values.map((v) => v.name),
   }));
+}
+
+// 옵션 제목 → (옵션값 이름 → 사진 파일 id). 사진이 하나도 없으면 빈 문자열이라야 Medusa 가 지난 값을 지운다.
+function buildOptionValueImages(
+  optionGroups: PimProductSnapshot['optionGroups'],
+): Record<string, Record<string, string>> | '' {
+  const images: Record<string, Record<string, string>> = {};
+  for (const group of optionGroups ?? []) {
+    for (const value of group.values) {
+      if (!value.imageUrl) continue;
+
+      images[group.name] = { ...images[group.name], [value.name]: value.imageUrl };
+    }
+  }
+
+  return Object.keys(images).length > 0 ? images : '';
 }
 
 // 옵션 제목 → (옵션값 → PIM 이 보낸 순서). 스냅샷에 없는 값은 순위가 없다.
