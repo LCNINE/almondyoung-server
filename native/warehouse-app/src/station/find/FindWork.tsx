@@ -64,11 +64,13 @@ interface Shelf {
 
 interface Adjusting {
   row: LocationContentItem;
+  shelf: Shelf;
   from: number;
 }
 
 interface Moving {
   row: LocationContentItem;
+  shelf: Shelf;
   qty: number;
 }
 
@@ -233,15 +235,15 @@ function FindContent({
   );
 
   const moveTo = async (plan: Moving, to: Shelf) => {
-    if (!shelf || !warehouseId) return;
+    if (!warehouseId) return;
 
-    if (to.id === shelf.id) {
+    const from = plan.shelf;
+    if (to.id === from.id) {
       fail('같은 선반이에요 · 다른 선반을 찍어 주세요');
 
       return;
     }
 
-    const from = shelf;
     try {
       if (runtime) await assertInboundWorkflowCapability(runtime);
       await move.mutateAsync({
@@ -295,15 +297,16 @@ function FindContent({
       return;
     }
 
+    choice.current += 1;
     setPicked(pickedOf(row));
     setAdjustError(null);
-    setAdjusting({ row, from: row.quantity });
+    setAdjusting({ row, shelf, from: row.quantity });
   };
 
   const saveAdjust = async (to: number, reason: string) => {
-    if (!adjusting || !shelf || !warehouseId || sending.current) return;
+    if (!adjusting || !warehouseId || sending.current) return;
 
-    const { row, from } = adjusting;
+    const { row, shelf, from } = adjusting;
     sending.current = true;
     setSaving(true);
     setAdjustError(null);
@@ -338,7 +341,7 @@ function FindContent({
           fresh.data?.items.find(
             (item) => item.skuId === row.skuId && item.stockState === 'ON_HAND'
           )?.quantity ?? 0;
-        setAdjusting({ row, from: now });
+        setAdjusting({ row, shelf, from: now });
         setAdjustError(
           `그사이 수가 ${now}개로 바뀌었어요 · 다시 확인해 주세요`
         );
@@ -439,11 +442,16 @@ function FindContent({
       ...FIND_ACTIONS.move,
       enabled: canMove,
       run: () => {
-        if (!current) return;
+        if (!current || !shelf) return;
 
+        choice.current += 1;
         setAlert(null);
         freshQty.current = true;
-        setMoving({ row: current, qty: current.generallyMovableQty });
+        setMoving({
+          row: current,
+          shelf,
+          qty: current.generallyMovableQty,
+        });
       },
     },
     {
@@ -567,7 +575,10 @@ function FindContent({
                       key={row.skuId}
                       row={row}
                       now={row.skuId === current?.skuId}
-                      onSelect={() => setPicked(pickedOf(row))}
+                      onSelect={() => {
+                        choice.current += 1;
+                        setPicked(pickedOf(row));
+                      }}
                       onEdit={editable ? () => startAdjust(row) : undefined}
                       editLocked={locked}
                     />
@@ -642,11 +653,11 @@ function FindContent({
           </section>
         }
       />
-      {adjusting && shelf ? (
+      {adjusting ? (
         <AdjustDialog
           key={adjusting.from}
           name={adjusting.row.skuName}
-          shelfCode={shelf.code}
+          shelfCode={adjusting.shelf.code}
           from={adjusting.from}
           saving={saving}
           error={adjustError}

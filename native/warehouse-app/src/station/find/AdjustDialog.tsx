@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { cn } from '../../core/design/cn';
 import { useHumanKeys } from '../../core/hardware/scan/useScanner';
 
@@ -40,6 +40,43 @@ export function AdjustDialog({
   const [to, setTo] = useState(from);
   const [reason, setReason] = useState<string | null>(null);
   const fresh = useRef(true);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const before =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    box.current?.focus();
+
+    return () => before?.focus();
+  }, []);
+
+  const keepFocus = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Enter' && event.target !== box.current) {
+      event.preventDefault();
+
+      return;
+    }
+
+    if (event.key !== 'Tab' || !box.current) return;
+
+    const inside = [
+      ...box.current.querySelectorAll<HTMLButtonElement>(
+        'button:not(:disabled)'
+      ),
+    ];
+    const first = inside[0];
+    const last = inside.at(-1);
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || active === box.current)) {
+      event.preventDefault();
+      last?.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first?.focus();
+    }
+  };
   const canSave = !saving && reason !== null && to !== from;
 
   const type = (digit: number) => {
@@ -91,6 +128,12 @@ export function AdjustDialog({
     <>
       <div aria-hidden="true" className="fixed inset-0 z-40 bg-[#18181b]/35" />
       <div
+        ref={box}
+        tabIndex={-1}
+        onKeyDown={keepFocus}
+        onMouseDown={(event) => {
+          if (event.target !== box.current) event.preventDefault();
+        }}
         role="dialog"
         aria-modal="true"
         aria-label="수량을 고치는 사유"

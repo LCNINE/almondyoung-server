@@ -739,6 +739,67 @@ describe('FindWork', () => {
       expect(screen.getByText('A-01-01에 있는 상품')).toBeInTheDocument();
     });
 
+    it('선반 조회가 늦게 끝나도 열어 둔 창은 처음 선반의 수를 고친다', async () => {
+      let release: () => void = () => undefined;
+      const { adjusts } = await setup({
+        shelfGate: (code) =>
+          code === 'B-01-01'
+            ? new Promise<void>((resolve) => {
+                release = resolve;
+              })
+            : undefined,
+      });
+      await openSilk();
+      await typeHuman(['Escape']);
+
+      scan('B-01-01');
+      await userEvent.click(countButton('실크모'));
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.getByText('A-01-01에 있는 상품')).toBeInTheDocument();
+      await typeHuman(['1', '8']);
+      await userEvent.click(
+        within(dialog()).getByRole('button', { name: '분실' })
+      );
+      await userEvent.click(saveButton());
+
+      await waitFor(() => expect(adjusts()).toHaveLength(1));
+      expect(adjusts()[0].body).toMatchObject({ locationId: 'loc-a' });
+    });
+
+    it('창이 열리면 초점이 창 안으로 가고 Enter 는 저장만 하며 닫히면 초점이 돌아온다', async () => {
+      const { adjusts } = await setup();
+      await openSilk();
+
+      expect(dialog()).toContainElement(document.activeElement as HTMLElement);
+
+      await typeHuman(['1', '8']);
+      await userEvent.click(
+        within(dialog()).getByRole('button', { name: '처음 수' })
+      );
+      await typeHuman(['1', '8']);
+      await userEvent.click(
+        within(dialog()).getByRole('button', { name: '분실' })
+      );
+      await userEvent.click(
+        within(dialog()).getByRole('button', { name: '처음 수' })
+      );
+      await typeHuman(['1', '8']);
+      await userEvent.keyboard('{Enter}');
+
+      await waitFor(() => expect(adjusts()).toHaveLength(1));
+      expect(adjusts()[0].body).toMatchObject({ delta: -2 });
+
+      await userEvent.click(countButton('실크모'));
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('dialog', { name: '수량을 고치는 사유' })
+        ).toBeNull()
+      );
+      expect(document.activeElement).toBe(countButton('실크모'));
+    });
+
     it('999,999 를 넘는 수는 받지 않는다', async () => {
       await setup();
       await openSilk();
