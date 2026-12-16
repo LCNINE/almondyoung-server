@@ -49,6 +49,12 @@ export function isComingSoonVariant(variant?: VariantStock | null): boolean {
   return variant?.metadata?.comingSoon === true
 }
 
+export function isUnlimitedStockVariant(
+  variant?: VariantStock | null
+): boolean {
+  return variant?.metadata?.unlimitedStock === true
+}
+
 /**
  * variant 에 남은 구매 가능 수량. 재고관리를 안 하거나 백오더 허용이면 상한이 없다는 뜻으로 null.
  *
