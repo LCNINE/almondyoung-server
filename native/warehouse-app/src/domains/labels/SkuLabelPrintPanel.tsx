@@ -22,19 +22,12 @@ import {
 } from '@packages/domain-types/inventory-label';
 import { fetchSkuLabels, type LabelBatch, type SkuLabelSize } from './labelApi';
 import {
+  readSkuLabelSize,
   SKU_LABEL_SIZE_KEY,
+  SKU_LABEL_SIZES,
   usePrintLabels,
   type PrintResult,
 } from './usePrintLabels';
-
-const SIZES: { value: SkuLabelSize; text: string }[] = [
-  { value: '30x10', text: '1×3' },
-  { value: '50x30', text: '3×5' },
-];
-
-function readSize(prefs: DevicePrefs): SkuLabelSize {
-  return prefs.get(SKU_LABEL_SIZE_KEY) === '30x10' ? '30x10' : '50x30';
-}
 
 function skipText(skipped: LabelBatch['skipped'], size: SkuLabelSize): string {
   const context = size === '30x10' ? 'sku-30x10' : 'sku-50x30';
@@ -58,7 +51,7 @@ export function SkuLabelPrintPanel({
   const api = useApiClient();
   const detail = useSkuDetail(skuId);
   const { run, busy } = usePrintLabels(prefs, print);
-  const [size, setSize] = useState<SkuLabelSize>(() => readSize(prefs));
+  const [size, setSize] = useState<SkuLabelSize>(() => readSkuLabelSize(prefs));
   const [copies, setCopies] = useState('1');
   const [outcome, setOutcome] = useState<Outcome | null>(null);
 
@@ -102,7 +95,7 @@ export function SkuLabelPrintPanel({
         role="group"
         aria-label="라벨 크기"
       >
-        {SIZES.map((s) => (
+        {SKU_LABEL_SIZES.map((s) => (
           <button
             key={s.value}
             type="button"

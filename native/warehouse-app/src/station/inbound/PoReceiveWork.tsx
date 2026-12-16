@@ -1,9 +1,23 @@
 import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  LABEL_MAX_COPIES,
+  labelSkipReasonText,
+} from '@packages/domain-types/inventory-label';
+import { Printer } from 'lucide-react';
 import { useWarehouse } from '../../app/warehouse-context';
+import { useApiClient } from '../../core/data/ApiClientProvider';
+import {
+  localStoragePrefs,
+  type DevicePrefs,
+} from '../../core/data/devicePrefs';
 import { errorMessage } from '../../core/data/errorMessage';
 import { ApiError } from '../../core/data/httpClient';
 import { cn } from '../../core/design/cn';
+import {
+  printRawLabel,
+  type PrintRaw,
+} from '../../core/hardware/print/labelPrinter';
 import { useHumanKeys, useScanner } from '../../core/hardware/scan/useScanner';
 import { workSummary } from '../../core/operations/pendingWork';
 import { useWorkDraft } from '../../core/operations/useWorkDraft';
@@ -36,6 +50,11 @@ import type {
   PurchaseOrderArrival,
 } from '../../domains/inbound/types';
 import { useSkuByBarcode } from '../../domains/inventory/useSkuByBarcode';
+import { fetchSkuLabels } from '../../domains/labels/labelApi';
+import {
+  readSkuLabelSize,
+  usePrintLabels,
+} from '../../domains/labels/usePrintLabels';
 import {
   useDigitCommands,
   useShowActions,
@@ -94,8 +113,24 @@ const INITIAL: ReceiveDraft = {
 
 type Row = ReturnType<typeof poRows>[number];
 
-function PoReceiveContent({ poId }: { poId: string }) {
+const TOAST_MS = 2500;
+
+function PoReceiveContent({
+  poId,
+  prefs,
+  print,
+}: {
+  poId: string;
+  prefs: DevicePrefs;
+  print: PrintRaw;
+}) {
   const { warehouseId, isSet } = useWarehouse();
+  const api = useApiClient();
+  const labels = usePrintLabels(prefs, print);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined
+  );
   const navigate = useNavigate();
   const { signal } = useFeedback();
   const arrivals = useExpectedArrivals(warehouseId);
@@ -128,6 +163,9 @@ function PoReceiveContent({ poId }: { poId: string }) {
   const sending = submitted !== null;
   const locked = sending || !draft.ready;
   const canShort = current !== null && current.received < current.expected;
+  const copies = Math.min(current?.received ?? 0, LABEL_MAX_COPIES);
+
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
 
   const setChoosing = (next: boolean) => {
     choosingRef.current = next;
@@ -265,6 +303,55 @@ function PoReceiveContent({ poId }: { poId: string }) {
     setChoosing(true);
   };
 
+  const showToast = (text: string) => {
+    clearTimeout(toastTimer.current);
+    setToast(text);
+    toastTimer.current = setTimeout(() => setToast(null), TOAST_MS);
+  };
+
+  const printLabel = async () => {
+    if (!current || copies <= 0 || labels.busy) {
+      signal('error');
+
+      return;
+    }
+
+    const size = readSkuLabelSize(prefs);
+    const skuId = current.line.skuId;
+    try {
+      const result = await labels.run(() =>
+        fetchSkuLabels(api, { size, items: [{ skuId, copies }] })
+      );
+      if (result.kind === 'ignored') return;
+
+      if (result.kind === 'sent') {
+        showToast(`라벨 ${result.labels}장을 프린터로 보냈어요`);
+
+        return;
+      }
+
+      signal('error');
+      if (result.kind === 'no-printer')
+        showToast('라벨 프린터를 설정에서 골라 주세요');
+      else if (result.kind === 'printer-error')
+        showToast('프린터로 보내지 못했어요');
+      else
+        showToast(
+          `라벨을 만들지 못했어요 · ${result.skipped
+            .map((skip) =>
+              labelSkipReasonText(
+                skip.reason,
+                size === '30x10' ? 'sku-30x10' : 'sku-50x30'
+              )
+            )
+            .join(' · ')}`
+        );
+    } catch (error) {
+      signal('error');
+      showToast(errorMessage(error));
+    }
+  };
+
   const back = () => {
     if (choosingRef.current) {
       setChoosing(false);
@@ -386,6 +473,11 @@ function PoReceiveContent({ poId }: { poId: string }) {
       run: short,
     },
     {
+      ...PO_RECEIVE_ACTIONS.label,
+      enabled: !choosing && copies > 0 && !labels.busy,
+      run: () => void printLabel(),
+    },
+    {
       ...PO_RECEIVE_ACTIONS.back,
       label: choosing ? '취소' : PO_RECEIVE_ACTIONS.back.label,
       enabled: true,
@@ -401,6 +493,7 @@ function PoReceiveContent({ poId }: { poId: string }) {
           PO_RECEIVE_ACTIONS.short.id,
           PO_RECEIVE_ACTIONS.undo.id,
           PO_RECEIVE_ACTIONS.finish.id,
+          PO_RECEIVE_ACTIONS.label.id,
           PO_RECEIVE_ACTIONS.back.id,
         ]
   );
@@ -521,6 +614,10 @@ function PoReceiveContent({ poId }: { poId: string }) {
                 onClear={() => write(() => 0)}
                 onReason={(index) => typeDigit(index + 1)}
                 onCancel={back}
+                copies={copies}
+                capped={current.received > LABEL_MAX_COPIES}
+                printing={labels.busy}
+                onPrint={() => void printLabel()}
               />
             ) : null}
             {totals.complete && !choosing ? (
@@ -536,6 +633,14 @@ function PoReceiveContent({ poId }: { poId: string }) {
           </section>
         }
       />
+      {toast ? (
+        <div
+          role="status"
+          className="pointer-events-none fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-[#18181b] px-5 py-3 text-[15px] font-semibold text-white shadow-[0_12px_32px_rgba(15,23,42,0.25)]"
+        >
+          {toast}
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -675,6 +780,10 @@ function CurrentLine({
   onClear,
   onReason,
   onCancel,
+  copies,
+  capped,
+  printing,
+  onPrint,
 }: {
   row: Row;
   pad: boolean;
@@ -686,6 +795,10 @@ function CurrentLine({
   onClear(): void;
   onReason(index: number): void;
   onCancel(): void;
+  copies: number;
+  capped: boolean;
+  printing: boolean;
+  onPrint(): void;
 }) {
   const STEP =
     'size-14 rounded-xl border border-[#d4d4d8] text-3xl font-bold disabled:opacity-40';
@@ -763,6 +876,21 @@ function CurrentLine({
               +
             </button>
           </div>
+          <button
+            type="button"
+            disabled={copies <= 0 || printing}
+            onClick={onPrint}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#d4d4d8] bg-white px-4 py-3 text-[15px] font-bold text-[#18181b] disabled:opacity-40"
+          >
+            <Printer className="size-4" strokeWidth={2.2} aria-hidden />
+            {`상품 라벨 ${copies}장 출력`}
+            <KeyTag>F12</KeyTag>
+          </button>
+          {capped ? (
+            <p className="-mt-2 text-center text-xs text-[#71717a]">
+              한 번에 200장까지 뽑아요
+            </p>
+          ) : null}
           {pad ? (
             <NumberKeypad
               onDigit={onDigit}
@@ -782,7 +910,15 @@ function CurrentLine({
   );
 }
 
-export function PoReceiveWork({ poId }: { poId: string }) {
+export function PoReceiveWork({
+  poId,
+  prefs = localStoragePrefs,
+  print = printRawLabel,
+}: {
+  poId: string;
+  prefs?: DevicePrefs;
+  print?: PrintRaw;
+}) {
   const { warehouseId } = useWarehouse();
 
   return (
@@ -790,6 +926,8 @@ export function PoReceiveWork({ poId }: { poId: string }) {
       <PoReceiveContent
         key={`${warehouseId ?? 'no-warehouse'}:${poId}`}
         poId={poId}
+        prefs={prefs}
+        print={print}
       />
     </WorkArea>
   );

@@ -12,6 +12,11 @@ import {
   stationPrefs,
   typeHuman,
 } from '../outbound/__fixtures__/renderStation';
+import {
+  BARCODE_LABEL_PRINTER_KEY,
+  type PrintRaw,
+} from '../../core/hardware/print/labelPrinter';
+import { SKU_LABEL_SIZE_KEY } from '../../domains/labels/usePrintLabels';
 import { PoReceiveWork } from './PoReceiveWork';
 
 vi.mock('../../domains/inbound/saveFeedback', () => ({
@@ -74,7 +79,17 @@ interface Call {
   idempotencyKey?: string;
 }
 
-async function setup(hooks: { inspect?: () => Promise<void> } = {}) {
+async function setup(
+  hooks: {
+    inspect?: () => Promise<void>;
+    labels?: (body: {
+      size: string;
+      items: { skuId: string; copies: number }[];
+    }) => unknown;
+    printer?: boolean;
+  } = {}
+) {
+  const print = vi.fn<PrintRaw>(async () => {});
   const calls: Call[] = [];
   const client: ApiClient = {
     request: (async (o: Call) => {
@@ -95,6 +110,21 @@ async function setup(hooks: { inspect?: () => Promise<void> } = {}) {
               },
             ]
           : [];
+      }
+      if (o.path === '/inventory/labels/skus') {
+        const body = o.body as {
+          size: string;
+          items: { skuId: string; copies: number }[];
+        };
+
+        return (
+          hooks.labels?.(body) ?? {
+            format: 'zpl',
+            data: '^XA^XZ',
+            labels: body.items[0].copies,
+            skipped: [],
+          }
+        );
       }
       if (o.path === '/purchase-orders/po-1/inspections') {
         await hooks.inspect?.();
@@ -119,13 +149,20 @@ async function setup(hooks: { inspect?: () => Promise<void> } = {}) {
     }) as unknown as ApiClient['request'],
   };
   const runtime = createTestWorkRuntime(client) as unknown as WorkRuntime;
-  const prefs = stationPrefs();
+  const prefs = stationPrefs(
+    hooks.printer === false
+      ? {}
+      : { [BARCODE_LABEL_PRINTER_KEY]: 'spooler://XP-DT108B' }
+  );
   const mount = () =>
-    renderStation(() => <PoReceiveWork poId="po-1" />, {
-      runtime,
-      prefs,
-      path: '/inbound',
-    });
+    renderStation(
+      () => <PoReceiveWork poId="po-1" prefs={prefs} print={print} />,
+      {
+        runtime,
+        prefs,
+        path: '/inbound',
+      }
+    );
   const view = mount();
   await waitFor(() =>
     expect(document.querySelector('[data-sku-name="실크모"]')).not.toBeNull()
@@ -140,6 +177,10 @@ async function setup(hooks: { inspect?: () => Promise<void> } = {}) {
   return {
     view,
     mount,
+    print,
+    prefs,
+    labelCalls: () =>
+      calls.filter((call) => call.path === '/inventory/labels/skus'),
     inspections: () =>
       calls.filter((call) => call.path === '/purchase-orders/po-1/inspections'),
   };
@@ -317,5 +358,80 @@ describe('PoReceiveWork', () => {
       await screen.findByText('이 발주에 없는 상품이에요')
     ).toBeInTheDocument();
     expect(progress()).toBe('0 / 23');
+  });
+
+  it('상품 라벨 버튼은 받은 수만큼 장수를 보내고 토스트로 알린다', async () => {
+    const { labelCalls, print, prefs } = await setup();
+    prefs.set(SKU_LABEL_SIZE_KEY, '30x10');
+    await scanTimes('8801', 4, '실크모');
+
+    press('F12');
+
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+    expect(labelCalls()[0].body).toEqual({
+      size: '30x10',
+      items: [{ skuId: 's1', copies: 4 }],
+    });
+    expect(
+      await screen.findByText('라벨 4장을 프린터로 보냈어요')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /상품 라벨 4장 출력/ })
+    ).toBeInTheDocument();
+  });
+
+  it('받은 수가 0 이면 라벨 버튼이 꺼진다', async () => {
+    await setup();
+
+    expect(
+      screen.getByRole('button', { name: /상품 라벨 0장 출력/ })
+    ).toBeDisabled();
+  });
+
+  it('받은 수가 201 이면 200장만 보내고 한 번에 200장까지 뽑아요 를 보인다', async () => {
+    const { labelCalls } = await setup();
+    await scanTimes('8801', 1, '실크모');
+    await typeHuman(['2', '0', '1']);
+    await waitFor(() => expect(countOf('실크모')).toBe('201 / 10'));
+
+    expect(screen.getByText('한 번에 200장까지 뽑아요')).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('button', { name: /상품 라벨 200장 출력/ })
+    );
+
+    await waitFor(() => expect(labelCalls()).toHaveLength(1));
+    expect(labelCalls()[0].body).toMatchObject({
+      items: [{ skuId: 's1', copies: 200 }],
+    });
+  });
+
+  it('프린터가 없거나 라벨을 못 만들면 알린다', async () => {
+    await setup({ printer: false });
+    await scanTimes('8801', 1, '실크모');
+    press('F12');
+
+    expect(
+      await screen.findByText('라벨 프린터를 설정에서 골라 주세요')
+    ).toBeInTheDocument();
+  });
+
+  it('바코드가 없어 건너뛰면 그 사유를 알린다', async () => {
+    const { print } = await setup({
+      labels: (body) => ({
+        format: 'zpl',
+        data: '',
+        labels: 0,
+        skipped: [
+          { ref: body.items[0].skuId, code: null, reason: 'NO_BARCODE' },
+        ],
+      }),
+    });
+    await scanTimes('8801', 1, '실크모');
+    press('F12');
+
+    expect(
+      await screen.findByText('라벨을 만들지 못했어요 · 등록된 바코드가 없어요')
+    ).toBeInTheDocument();
+    expect(print).not.toHaveBeenCalled();
   });
 });
