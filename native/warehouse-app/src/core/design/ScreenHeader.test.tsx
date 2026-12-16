@@ -47,7 +47,7 @@ describe('ScreenHeader', () => {
 
   it('스테이션 셸 안에서는 홈(/)으로 가는 뒤로를 감춘다 — 탭 바가 홈이다', async () => {
     renderAt(
-      <ShellChromeContext.Provider value={{ hidesHomeBack: true }}>
+      <ShellChromeContext.Provider value={{ hidesHomeBack: true, mobile: false }}>
         <ScreenHeader title="실사" backTo="/" />
         <ScreenHeader title="입고내역" backTo="/inbound" />
       </ShellChromeContext.Provider>

@@ -31,6 +31,19 @@ describe('buildAuthorizeUrl', () => {
     expect(url.searchParams.get('code_challenge_method')).toBe('S256');
     expect(url.searchParams.get('state')).toBe('ST');
     expect(url.searchParams.get('nonce')).toBe('NO');
+    expect(url.searchParams.has('prompt')).toBe(false);
+  });
+
+  it('다른 사람으로 로그인은 prompt=login 으로 계정을 새로 묻는다', () => {
+    const url = new URL(
+      buildAuthorizeUrl(cfg, {
+        state: 'ST',
+        nonce: 'NO',
+        challenge: 'CH',
+        prompt: 'login',
+      })
+    );
+    expect(url.searchParams.get('prompt')).toBe('login');
   });
 });
 

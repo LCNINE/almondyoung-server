@@ -25,7 +25,7 @@ export async function discover(
 
 export function buildAuthorizeUrl(
   cfg: OidcConfig,
-  p: { state: string; nonce: string; challenge: string }
+  p: { state: string; nonce: string; challenge: string; prompt?: 'login' }
 ): string {
   const url = new URL(cfg.authorizationEndpoint);
   url.searchParams.set('response_type', 'code');
@@ -36,6 +36,8 @@ export function buildAuthorizeUrl(
   url.searchParams.set('nonce', p.nonce);
   url.searchParams.set('code_challenge', p.challenge);
   url.searchParams.set('code_challenge_method', 'S256');
+  if (p.prompt) url.searchParams.set('prompt', p.prompt);
+
   return url.toString();
 }
 

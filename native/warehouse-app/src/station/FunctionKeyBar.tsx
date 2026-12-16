@@ -1,4 +1,6 @@
+import { useContext } from 'react';
 import { cn } from '../core/design/cn';
+import { ShellChromeContext } from '../core/design/shellChrome';
 import {
   useKeyHints,
   useRegistryApi,
@@ -11,11 +13,40 @@ import { modalOpen } from './useStationKeys';
 
 /** 기능키 바(스펙 §5.1). 마우스로 눌러도 같은 액션이 돈다 — 실행은 늘 최신 등록에서 꺼낸다. */
 export function FunctionKeyBar() {
+  const { mobile } = useContext(ShellChromeContext);
   const resolved = useResolvedActions();
   const api = useRegistryApi();
   const hints = useKeyHints();
   const shown = useShownActions();
   const items = functionBarItems(resolved, shown);
+
+  if (mobile) {
+    if (items.length === 0) return null;
+
+    return (
+      <div
+        role="toolbar"
+        aria-label="작업 버튼"
+        className="flex shrink-0 flex-wrap gap-2 border-t border-[#e4e4e7] bg-white px-4 py-3 print:hidden"
+      >
+        {items.map((action) => (
+          <button
+            key={action.id}
+            type="button"
+            onClick={() => {
+              if (modalOpen()) return;
+
+              const dispatch = api?.resolveKey(action.key);
+              if (dispatch?.kind === 'run') dispatch.action.run();
+            }}
+            className="h-[54px] min-w-[calc(50%-4px)] flex-1 rounded-[14px] border border-[#d4d4d8] bg-white px-3 text-base font-bold whitespace-nowrap text-[#18181b]"
+          >
+            {action.label}
+          </button>
+        ))}
+      </div>
+    );
+  }
 
   if (items.length === 0 && hints.length === 0) return null;
 

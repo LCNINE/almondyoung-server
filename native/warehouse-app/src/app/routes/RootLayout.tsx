@@ -6,12 +6,12 @@ import { WorkNavigationBridge } from '../../core/operations/WorkBoundary';
 
 export function RootLayout() {
   const authed = useIsAuthenticated();
-  // 로그인한 스테이션은 셸이 창 전체를 쓴다 — 탭 바가 제목 줄을 대신한다(스펙 §5.1). 로그인 화면·핸드헬드는 그대로.
+  // 작업 셸은 창 전체를 쓴다. 스테이션은 로그인 전에도 아래 띠가 있다. 핸디의 로그인 화면만 머리 줄 틀 안이다.
   const station = isStationDevice();
-  if (authed && station)
+  if (station || authed)
     return (
       <>
-        <WorkNavigationBridge station />
+        <WorkNavigationBridge station={station} />
         <Outlet />
       </>
     );

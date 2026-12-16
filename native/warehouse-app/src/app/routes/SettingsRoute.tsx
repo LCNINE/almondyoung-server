@@ -238,7 +238,12 @@ export function SettingsRoute() {
           </section>
         )}
       </div>
-      {picking && <WarehouseDialog onClose={() => setPicking(false)} />}
+      {picking && (
+        <WarehouseDialog
+          station={isStationDevice()}
+          onClose={() => setPicking(false)}
+        />
+      )}
     </div>
   );
 }

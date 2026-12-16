@@ -23,7 +23,11 @@ import { attentionItems, type WorkCounts } from './workCounts';
 
 const NO_FILTER = { q: '', barcode: '' };
 
-export function useWorkCounts(warehouseId: string | null): WorkCounts {
+/** attention 이 false 면 먼저 볼 것(송장 상태·보충)을 불러오지 않는다 — 창고 고르기의 줄이 쓴다. */
+export function useWorkCounts(
+  warehouseId: string | null,
+  { attention: withAttention = true }: { attention?: boolean } = {}
+): WorkCounts {
   const api = useApiClient();
   const since = useBatchesCreatedSince(warehouseId, seoulDayStart(new Date()));
   const batches = (Array.isArray(since.data) ? since.data : []).filter(
@@ -41,13 +45,13 @@ export function useWorkCounts(warehouseId: string | null): WorkCounts {
     })),
   });
   const labels = useQueries({
-    queries: batches.map((batch) => ({
+    queries: (withAttention ? batches : []).map((batch) => ({
       queryKey: ['waybill-label-states', batch.id],
       refetchInterval: 30_000,
       queryFn: () => fetchBatchLabelStates(api, batch.id),
     })),
   });
-  const refills = usePendingRefills(warehouseId);
+  const refills = usePendingRefills(withAttention ? warehouseId : null);
   const arrivals = useExpectedArrivals(warehouseId);
   const pending = usePutawayPending(warehouseId, 'all');
   const returns = useReceivingReturns(warehouseId ?? '', NO_FILTER);
