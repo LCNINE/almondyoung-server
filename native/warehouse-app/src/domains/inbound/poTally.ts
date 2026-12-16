@@ -18,11 +18,12 @@ export function scanSku(
   lines: readonly ExpectedArrivalLine[],
   t: PoTally,
   skuId: string
-): { tally: PoTally; outcome: 'counted' | 'not-in-order' } {
+): { tally: PoTally; outcome: 'counted' | 'not-in-order' | 'full' } {
   if (!lines.some((line) => line.skuId === skuId))
     return { tally: t, outcome: 'not-in-order' };
 
-  const next = Math.min(MAX_COUNT, (t.counts[skuId] ?? 0) + 1);
+  const next = (t.counts[skuId] ?? 0) + 1;
+  if (next > MAX_COUNT) return { tally: t, outcome: 'full' };
 
   return {
     tally: {

@@ -61,6 +61,26 @@ describe('poTally', () => {
     expect(t.current).toBe('silk');
   });
 
+  it('숫자로 새로 쓰면 그 줄의 찍은 기록만 지운다', () => {
+    let t = scanSku(lines, emptyTally(), 'silk').tally;
+    t = scanSku(lines, t, 'glue').tally;
+    t = scanSku(lines, t, 'silk').tally;
+    t = setCount(lines, t, 'silk', 7);
+    t = undoLast(t);
+
+    expect(t.counts).toEqual({ silk: 7, glue: 0 });
+    expect(t.history).toEqual([]);
+  });
+
+  it('상한에서 찍으면 세지 않고 되돌리기 기록도 남기지 않는다', () => {
+    const full = setCount(lines, emptyTally(), 'silk', 9999);
+    const result = scanSku(lines, full, 'silk');
+
+    expect(result.outcome).toBe('full');
+    expect(result.tally).toEqual(full);
+    expect(undoLast(result.tally).counts.silk).toBe(9999);
+  });
+
   it('모든 줄이 맞을 때만 다 받은 것이다', () => {
     let t = setCount(lines, emptyTally(), 'silk', 10);
     t = setCount(lines, t, 'glue', 3);
