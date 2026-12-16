@@ -6,7 +6,10 @@ import { errorMessage } from '../../core/data/errorMessage';
 import { cn } from '../../core/design/cn';
 import { useHumanKeys, useScanner } from '../../core/hardware/scan/useScanner';
 import { workSummary } from '../../core/operations/pendingWork';
-import { WorkArea } from '../../core/operations/WorkBoundary';
+import {
+  useWorkAreaBlocked,
+  WorkArea,
+} from '../../core/operations/WorkBoundary';
 import { useCancelPutaway, usePutaway } from '../../domains/inbound/mutations';
 import { usePutawayPending } from '../../domains/inbound/queries';
 import { seoulDate } from '../../domains/inbound/receiptHistory';
@@ -112,6 +115,9 @@ function PutawayContent() {
   const [alert, setAlert] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const mounted = useRef(true);
+  const blocked = useWorkAreaBlocked('inbound');
+  const blockedRef = useRef(blocked);
+  blockedRef.current = blocked;
 
   useEffect(() => {
     mounted.current = true;
@@ -141,17 +147,20 @@ function PutawayContent() {
       : (rows
           .slice(Math.max(0, chosenIndex))
           .find((row) => row.remaining > 0) ?? open[0])) ?? null;
-  const qty =
-    current && part !== null && part > 0
+  const qty = current
+    ? part !== null
       ? Math.min(part, current.remaining)
-      : (current?.remaining ?? 0);
+      : current.remaining
+    : 0;
   const last = log[log.length - 1];
   const canUndo =
     !sending && !!last && last.qty > 0 && last.workLogId !== undefined;
 
   const reread = async () => {
     try {
-      await pending.refetch();
+      const result = await pending.refetch();
+      if (result.isError) return;
+
       if (mounted.current)
         setLog((prev) => prev.map((entry) => ({ ...entry, reflected: true })));
     } catch {
@@ -170,6 +179,14 @@ function PutawayContent() {
 
       return;
     }
+
+    if (qty <= 0) {
+      fail('몇 개 올릴지 먼저 누르세요');
+
+      return;
+    }
+
+    if (!mounted.current || blockedRef.current) return;
 
     const row = current;
     const count = qty;
@@ -222,7 +239,7 @@ function PutawayContent() {
   const onScan = async (raw: string) => {
     const code = raw.trim();
     setArmed(false);
-    if (!code || busy.current || !warehouseId) {
+    if (!code || busy.current || blockedRef.current || !warehouseId) {
       signal('error');
 
       return;
@@ -241,10 +258,12 @@ function PutawayContent() {
           current?.item.originLocationId
         );
       } catch {
-        fail('선반을 찾지 못했어요 · 다시 찍어 주세요');
+        if (mounted.current) fail('선반을 찾지 못했어요 · 다시 찍어 주세요');
 
         return;
       }
+
+      if (!mounted.current) return;
 
       if (shelf) {
         await place(shelf);
@@ -256,10 +275,12 @@ function PutawayContent() {
       try {
         skuId = (await lookup.mutateAsync(code))[0]?.id;
       } catch {
-        fail('상품을 확인하지 못했어요. 다시 찍어 주세요');
+        if (mounted.current) fail('상품을 확인하지 못했어요. 다시 찍어 주세요');
 
         return;
       }
+
+      if (!mounted.current) return;
 
       const target = open.find((row) => row.item.skuId === skuId);
       if (!target) {
@@ -320,7 +341,7 @@ function PutawayContent() {
   };
 
   const undo = async () => {
-    if (!canUndo || !last.workLogId || busy.current) {
+    if (!canUndo || !last.workLogId || busy.current || blocked) {
       signal('error');
 
       return;
@@ -363,10 +384,14 @@ function PutawayContent() {
   const actions: StationAction[] = [
     {
       ...PUTAWAY_ACTIONS.part,
-      enabled: !sending && current !== null && part === null,
+      enabled: !sending && !blocked && current !== null && part === null,
       run: startPart,
     },
-    { ...PUTAWAY_ACTIONS.undo, enabled: canUndo, run: () => void undo() },
+    {
+      ...PUTAWAY_ACTIONS.undo,
+      enabled: canUndo && !blocked,
+      run: () => void undo(),
+    },
     {
       ...PUTAWAY_ACTIONS.more,
       enabled: true,
@@ -421,7 +446,7 @@ function PutawayContent() {
   ];
 
   return (
-    <section aria-label="적치" className="h-full min-h-0">
+    <section aria-label="적치" aria-busy={blocked} className="h-full min-h-0">
       <WorkFrame
         scan={<ScanField placeholder="선반이나 상품 바코드를 스캔해 주세요" />}
         meta={`적치 · 입고기본존에 ${kinds}종 ${left}개`}

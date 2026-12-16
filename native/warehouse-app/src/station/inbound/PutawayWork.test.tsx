@@ -58,6 +58,8 @@ async function setup(
     items?: PutawayPendingItem[];
     pages?: PutawayPendingItem[][];
     listFails?: boolean;
+    failList?: () => boolean;
+    shelf?: () => Promise<void>;
     putaway?: (body: { quantity: number }) => void;
     workLogId?: boolean;
   } = {}
@@ -84,7 +86,8 @@ async function setup(
     request: (async (o: Call) => {
       calls.push(o);
       if (o.path.startsWith('/inbound/putaway/pending')) {
-        if (hooks.listFails) throw new ApiError('GET → 503', 503);
+        if (hooks.listFails || hooks.failList?.())
+          throw new ApiError('GET → 503', 503);
 
         const cursor = new URLSearchParams(o.path.split('?')[1]).get('cursor');
         const index = cursor ? Number(cursor) : 0;
@@ -94,13 +97,17 @@ async function setup(
           nextCursor: index + 1 < pages.length ? String(index + 1) : null,
           total: pending.size,
           truncated: false,
-          items: [...pending.values()].filter((row) => ids.has(row.lineId)),
+          items: [...pending.values()]
+            .filter((row) => ids.has(row.lineId))
+            .map((row) => ({ ...row })),
         };
       }
       if (o.path.startsWith('/locations/warehouses/')) {
         const qs = new URLSearchParams(o.path.split('?')[1]);
         const search = qs.get('search') ?? '';
         if (search === 'ERR') throw new ApiError('GET → 503', 503);
+
+        await hooks.shelf?.();
 
         const found = SHELVES[search] ?? [];
         const page = Number(qs.get('page') ?? 1);
@@ -173,14 +180,17 @@ async function setup(
   };
   const runtime = createTestWorkRuntime(client) as unknown as WorkRuntime;
   const prefs = stationPrefs();
-  const view = renderStation(() => <PutawayWork />, {
-    runtime,
-    prefs,
-    path: '/putaway',
-  });
+  const mount = () =>
+    renderStation(() => <PutawayWork />, {
+      runtime,
+      prefs,
+      path: '/putaway',
+    });
+  const view = mount();
 
   return {
     view,
+    mount,
     pending,
     puts: () => calls.filter((call) => call.path === '/inbound/putaway'),
     cancels: () =>
@@ -198,10 +208,17 @@ const lineOf = (name: string) =>
 const countOf = (name: string) =>
   lineOf(name)?.querySelector('[data-col="count"]')?.textContent;
 
-const ready = () =>
-  waitFor(() =>
+const ready = async () => {
+  await waitFor(() =>
     expect(document.querySelector('[data-sku-name="실크모"]')).not.toBeNull()
   );
+  await waitFor(() =>
+    expect(screen.getByRole('region', { name: '적치' })).toHaveAttribute(
+      'aria-busy',
+      'false'
+    )
+  );
+};
 
 describe('PutawayWork', () => {
   it('선반을 찍으면 지금 줄의 남은 수 전부를 그 선반에 바로 올린다', async () => {
@@ -439,5 +456,86 @@ describe('PutawayWork', () => {
 
     await waitFor(() => expect(countOf('실크모')).toBe('30 / 30'));
     expect(puts()).toHaveLength(1);
+  });
+
+  it('일부만 올리기에서 수를 누르지 않고 선반을 찍으면 보내지 않는다', async () => {
+    const { puts } = await setup();
+    await ready();
+    press('F8');
+
+    scan('A-01-08');
+
+    expect(
+      await screen.findByText('몇 개 올릴지 먼저 누르세요')
+    ).toBeInTheDocument();
+    expect(puts()).toHaveLength(0);
+  });
+
+  it('다시 읽기에 실패하면 올린 수를 서버 목록에 반영된 것으로 치지 않는다', async () => {
+    let down = false;
+    await setup({ failList: () => down });
+    await ready();
+    press('F8');
+    await typeHuman(['1', '0']);
+    down = true;
+
+    scan('A-01-08');
+
+    await waitFor(() => expect(countOf('실크모')).toBe('10 / 30'));
+    await act(async () => {});
+    expect(countOf('실크모')).toBe('10 / 30');
+    const side = screen.getByRole('region', { name: '지금 올릴 상품' });
+    expect(within(side).getByText(/실크모 · 20개/)).toBeInTheDocument();
+  });
+
+  it('선반을 찾는 동안 화면을 떠나면 늦게 온 결과로 올리지 않는다', async () => {
+    let open: () => void = () => {};
+    let gated = false;
+    const { puts, view } = await setup({
+      shelf: () =>
+        gated
+          ? new Promise((resolve) => {
+              open = resolve;
+            })
+          : Promise.resolve(),
+    });
+    await ready();
+    gated = true;
+
+    scan('A-01-08');
+    await act(async () => {});
+    view.unmount();
+    await act(async () => open());
+    await act(async () => {});
+
+    expect(puts()).toHaveLength(0);
+  });
+
+  it('결과를 모르는 적치가 남아 있으면 다시 들어와도 선반을 찍어 보내지 않는다', async () => {
+    let uncertain = true;
+    const { puts, view, mount } = await setup({
+      putaway: () => {
+        if (uncertain) {
+          uncertain = false;
+          throw new ApiError('POST /inbound/putaway → 503', 503);
+        }
+      },
+    });
+    await ready();
+    scan('A-01-08');
+    await waitFor(() => expect(puts()).toHaveLength(1));
+
+    view.unmount();
+    mount();
+    await ready();
+    await userEvent.click(lineOf('글루'));
+    scan('C-03-02');
+    await act(async () => {});
+    await act(async () => {});
+
+    expect(
+      puts().filter((call) => (call.body as { lineId: string }).lineId === 'l2')
+    ).toHaveLength(0);
+    expect(new Set(puts().map((call) => call.idempotencyKey)).size).toBe(1);
   });
 });
