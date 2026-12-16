@@ -49,7 +49,7 @@ describe('extractSpecSection', () => {
 
   it('마지막 섹션 뒤의 해시태그 줄은 남긴다', () => {
     const result = extractSpecSection(
-      ['## 상세 스펙', '| 항목 | 내용 |', '| --- | --- |', '| 브랜드 | Permablend |', '', '#반영구 #색소'].join('\n')
+      ['## 상세 스펙', '| 항목 | 내용 |', '| --- | --- |', '| 브랜드 | Permablend |', '', '#반영구 #색소'].join('\n'),
     );
 
     if (result.kind !== 'ok') throw new Error(result.kind);
@@ -67,7 +67,9 @@ describe('extractSpecSection', () => {
   });
 
   it('모르는 항목은 건너뛰기 사유가 된다', () => {
-    const result = extractSpecSection(['## 상세 스펙', '| 항목 | 내용 |', '| --- | --- |', '| 색상 | 블랙 |'].join('\n'));
+    const result = extractSpecSection(
+      ['## 상세 스펙', '| 항목 | 내용 |', '| --- | --- |', '| 색상 | 블랙 |'].join('\n'),
+    );
 
     expect(result.kind).toBe('skip');
   });

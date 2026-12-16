@@ -2,9 +2,9 @@ import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import postgres, { Sql } from 'postgres';
 import { createServiceConnection } from '../../seeding/lib/db-connection';
 import { resolveRegistry, sstShellStage } from '../../seeding/lib/tenant-registry';
+import { Workbook } from 'exceljs';
 import { type ActiveRow, type Proposal, toProposal } from './proposal';
-
-const PACE_MS = 5000;
+import { ALLOWED_CHANGE_LABELS, editProductSheet } from './workbook-edit';
 
 function argValue(args: string[], name: string): string | undefined {
   const i = args.indexOf(name);
@@ -36,7 +36,10 @@ function openConnections(stage: string, tenant: string | undefined): { label: st
 
   return resolveRegistry({ deployment: 'lcnine-services', tenant })
     .filter((svc) => svc.name === 'core')
-    .map((svc) => ({ label: svc.database, sql: createServiceConnection(svc.database, { max: 1, connect_timeout: 30 }) }));
+    .map((svc) => ({
+      label: svc.database,
+      sql: createServiceConnection(svc.database, { max: 1, connect_timeout: 30 }),
+    }));
 }
 
 async function loadActiveWithSpec(sql: Sql): Promise<ActiveRow[]> {
@@ -60,7 +63,9 @@ function report(label: string, results: ReturnType<typeof toProposal>[]): Propos
     for (const key of proposal.filledKeys) byKey.set(key, (byKey.get(key) ?? 0) + 1);
   }
 
-  console.log(`[${label}] 스펙 섹션이 있는 상품 ${results.length}건 → 정리 대상 ${proposals.length}건, 건너뜀 ${skips.length}건`);
+  console.log(
+    `[${label}] 스펙 섹션이 있는 상품 ${results.length}건 → 정리 대상 ${proposals.length}건, 건너뜀 ${skips.length}건`,
+  );
   console.log(`[${label}] 칸별로 새로 채워지는 건수: ${JSON.stringify(Object.fromEntries(byKey))}`);
 
   const reasons = new Map<string, number>();
@@ -69,74 +74,168 @@ function report(label: string, results: ReturnType<typeof toProposal>[]): Propos
 
   for (const proposal of proposals.slice(0, 5)) {
     console.log(`\n--- ${proposal.name} (${proposal.masterId})`);
-    console.log(`채움: ${proposal.filledKeys.join(', ') || '없음'}${proposal.brand ? ` / 브랜드 ${proposal.brand}` : ''}`);
+    console.log(
+      `채움: ${proposal.filledKeys.join(', ') || '없음'}${proposal.brand ? ` / 브랜드 ${proposal.brand}` : ''}`,
+    );
     console.log(`상품정보: ${JSON.stringify(proposal.productInfo)}`);
   }
 
   return proposals;
 }
 
-async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+const POLL_MS = 5000;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const base = process.env.CORE_API_BASE;
   const token = process.env.CORE_ADMIN_TOKEN;
 
-  if (!token) throw new Error('--apply 는 CORE_ADMIN_TOKEN 이 필요하다');
+  if (!base || !token) throw new Error('--apply 는 CORE_API_BASE·CORE_ADMIN_TOKEN 이 필요하다');
 
-  const response = await fetch(url, {
+  const isForm = body instanceof FormData;
+  const response = await fetch(`${base}${path}`, {
     method,
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(isForm || body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
+    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
   });
   const json = (await response.json().catch(() => ({}))) as { data?: T } & T;
 
-  if (!response.ok) throw new Error(`${method} ${url} → ${response.status} ${JSON.stringify(json).slice(0, 300)}`);
+  if (!response.ok) throw new Error(`${method} ${path} → ${response.status} ${JSON.stringify(json).slice(0, 300)}`);
 
-  return json.data ?? json;
+  return json.data !== undefined && !Array.isArray(json.data) ? json.data : json;
 }
 
-// 상품마다 초안 → 수정 → 기대 버전 확인 발행. 실패하면 그 상품에서 멈추고 재시도하지 않는다
-async function apply(proposals: Proposal[], journalPath: string): Promise<void> {
-  const base = process.env.CORE_API_BASE;
+type Progress = { phase: string; phaseError: string | null; publishCounts: { status: string; count: number }[] };
+type Item = {
+  id: string;
+  rowKey: string;
+  productName: string;
+  status: string;
+  errorMessage: string | null;
+  changes: { label: string }[];
+  conflicts: { field: string }[];
+};
 
-  if (!base) throw new Error('--apply 는 CORE_API_BASE 가 필요하다 (예: https://core.example/api)');
+async function waitPhase(sessionId: string, done: string[]): Promise<Progress> {
+  for (;;) {
+    const progress = await request<Progress>('GET', `/product-bulk-sessions/${sessionId}`);
 
+    if (done.includes(progress.phase)) return progress;
+
+    if (progress.phase === 'failed' || progress.phase === 'canceled') {
+      throw new Error(`세션 ${sessionId} 가 ${progress.phase}: ${progress.phaseError ?? ''}`);
+    }
+
+    await sleep(POLL_MS);
+  }
+}
+
+async function listItems(sessionId: string): Promise<Item[]> {
+  const items: Item[] = [];
+
+  for (let page = 1; ; page++) {
+    const result = await request<{ data: Item[]; total: number }>(
+      'GET',
+      `/product-bulk-sessions/${sessionId}/items?page=${page}&limit=100`,
+    );
+    items.push(...result.data);
+
+    if (result.data.length === 0 || items.length >= result.total) return items;
+  }
+}
+
+async function downloadForm(masterIds: string[]) {
+  const { exportId } = await request<{ exportId: string }>('POST', '/product-forms', { masterIds });
+
+  for (;;) {
+    const status = await request<{ status: string; errorMessage: string | null }>('GET', `/product-forms/${exportId}`);
+
+    if (status.status === 'completed') break;
+
+    if (status.status === 'failed') throw new Error(`양식 내려받기 실패: ${status.errorMessage ?? ''}`);
+
+    await sleep(POLL_MS);
+  }
+
+  const { url } = await request<{ url: string }>('GET', `/product-forms/${exportId}/download-url`);
+  const file = await fetch(url);
+
+  if (!file.ok) throw new Error(`양식 파일 받기 실패 ${file.status}`);
+
+  return file.arrayBuffer();
+}
+
+// 상품 일괄 수정 세션 하나: 내려받기 → 칸 채우기 → 올리기 → 검토 확인 → 승인 → 발행 완료까지
+async function applyChunk(masterIds: string[], name: string): Promise<string | null> {
+  const workbook = new Workbook();
+  await workbook.xlsx.load(await downloadForm(masterIds));
+
+  const edit = editProductSheet(workbook);
+  for (const [reason, count] of edit.skipped) console.log(`  건너뜀 ${count}건: ${reason}`);
+
+  if (edit.edited === 0) return null;
+
+  const form = new FormData();
+  form.append('name', name);
+  form.append('file', new Blob([await workbook.xlsx.writeBuffer()]), `${name}.xlsx`);
+  const { sessionId } = await request<{ sessionId: string }>('POST', '/product-bulk-sessions', form);
+
+  await waitPhase(sessionId, ['review']);
+
+  const items = await listItems(sessionId);
+  const foreign = items.flatMap((item) =>
+    item.changes.filter((c) => !ALLOWED_CHANGE_LABELS.has(c.label)).map((c) => `${item.productName}: ${c.label}`),
+  );
+
+  if (foreign.length > 0) {
+    await request('POST', `/product-bulk-sessions/${sessionId}/cancel`);
+    throw new Error(`상세설명·브랜드·상품정보 밖의 칸이 바뀌어 세션을 취소했다:\n${foreign.slice(0, 10).join('\n')}`);
+  }
+
+  // 그사이 MD 가 고친 칸은 MD 값을 지킨다
+  for (const item of items.filter((i) => i.conflicts.length > 0)) {
+    const decisions = Object.fromEntries(item.conflicts.map((c) => [c.field, 'skip']));
+    await request('PATCH', `/product-bulk-sessions/${sessionId}/items/${item.id}/conflict-decision`, { decisions });
+  }
+
+  for (const item of items.filter((i) => i.status === 'invalid')) {
+    console.log(`  검증 실패로 빠짐: ${item.productName} — ${item.errorMessage ?? ''}`);
+  }
+
+  if (!items.some((i) => i.status === 'pending')) return sessionId;
+
+  await request('POST', `/product-bulk-sessions/${sessionId}/approve`);
+  await waitPhase(sessionId, ['drafted']);
+  await request('POST', `/product-bulk-sessions/${sessionId}/publish`);
+
+  const published = await waitPhase(sessionId, ['published']);
+  console.log(`  발행 결과: ${JSON.stringify(published.publishCounts)}`);
+
+  return sessionId;
+}
+
+// 세션 하나씩 차례로. 발행이 끝난 뒤에도 Medusa 동기화가 따라오도록 다음 세션 전에 쉰다
+async function apply(masterIds: string[], journalPath: string, chunkSize: number, pauseSeconds: number): Promise<void> {
   const done = new Set(
     (await readFile(journalPath, 'utf8').catch(() => ''))
       .split('\n')
       .filter(Boolean)
-      .map((line) => (JSON.parse(line) as { masterId: string }).masterId),
+      .flatMap((line) => (JSON.parse(line) as { masterIds: string[] }).masterIds),
   );
+  const pending = masterIds.filter((id) => !done.has(id));
 
-  for (const proposal of proposals) {
-    if (done.has(proposal.masterId)) continue;
+  for (let i = 0; i < pending.length; i += chunkSize) {
+    const chunk = pending.slice(i, i + chunkSize);
+    const name = `상세 스펙 표 → 상품정보 ${i / chunkSize + 1}`;
+    console.log(`\n${name} (${chunk.length}건, 남은 ${pending.length - i}건)`);
 
-    const masters = `${base}/masters/${proposal.masterId}`;
-    const current = await request<{ id: string; status: string }>('GET', masters);
+    const sessionId = await applyChunk(chunk, name);
+    await appendFile(journalPath, `${JSON.stringify({ sessionId, masterIds: chunk })}\n`);
 
-    if (current.id !== proposal.expectedActiveVersionId) {
-      console.log(`건너뜀(그사이 수정됨): ${proposal.name}`);
-      continue;
-    }
-
-    const draft = await request<{ id: string; status: string }>('POST', `${masters}/versions`, {
-      parentVersionId: proposal.expectedActiveVersionId,
-      copyMappings: true,
-    });
-
-    if (draft.status !== 'draft') throw new Error(`초안이 아니다: ${draft.id}`);
-
-    await request('PUT', `${masters}/versions/${draft.id}`, {
-      description: proposal.description,
-      productInfo: proposal.productInfo,
-      ...(proposal.brand ? { brand: proposal.brand } : {}),
-    });
-    await request('PATCH', `${masters}/versions/${draft.id}/publish`, {
-      origin: 'bulk_import',
-      expectedActiveVersionId: proposal.expectedActiveVersionId,
-    });
-    await appendFile(journalPath, `${JSON.stringify({ masterId: proposal.masterId, versionId: draft.id })}\n`);
-    console.log(`완료: ${proposal.name}`);
-
-    await new Promise((resolve) => setTimeout(resolve, PACE_MS));
+    if (i + chunkSize < pending.length) await sleep(pauseSeconds * 1000);
   }
 }
 
@@ -156,7 +255,14 @@ async function main() {
       await writeFile(file, JSON.stringify(proposals, null, 2));
       console.log(`\n[${label}] 제안 ${proposals.length}건을 ${file} 에 썼다`);
 
-      if (args.includes('--apply')) await apply(proposals, `${out}/${label}-journal.ndjson`);
+      if (args.includes('--apply')) {
+        await apply(
+          proposals.map((p) => p.masterId),
+          `${out}/${label}-journal.ndjson`,
+          Number(argValue(args, '--chunk') ?? 100),
+          Number(argValue(args, '--pause') ?? 120),
+        );
+      }
     } finally {
       await sql.end({ timeout: 5 });
     }
