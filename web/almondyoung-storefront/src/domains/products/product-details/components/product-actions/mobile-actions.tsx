@@ -9,6 +9,7 @@ import { ShoppingCart } from "lucide-react"
 import React, { useState } from "react"
 import { useTranslations } from "next-intl"
 import OptionSelect from "./option-select"
+import { readOptionValueImages } from "./option-images"
 import { AlmondDesignNotice } from "./almond-design-notice"
 import { withMainLabel } from "./main-item-label"
 import SelectedItemRow from "./selected-item-row"
@@ -133,6 +134,7 @@ const MobileActions: React.FC<MobileActionsProps> = ({
       !!bundle.hiddenMemberQuantity) &&
     !isWelcomeMembership
   const summary = productQuantitySummary(product, pricingContext)
+  const optionImages = readOptionValueImages(product.metadata)
   const hasAddons = addonChoices.length > 0
   const instantPurchase =
     isSimple && !hasBundles && !hasAddons && !purchaseHidden
@@ -300,6 +302,7 @@ const MobileActions: React.FC<MobileActionsProps> = ({
                     variants={product.variants}
                     selectedOptions={options}
                     selectedValues={selectedValuesMap[option.id]}
+                    optionImages={optionImages}
                     disabled={isPending}
                   />
                 ))}

@@ -146,7 +146,10 @@
     "almondDesignTitle": "編集したデザイン",
     "almondDesignChooseOption": "オプションを選ぶとこのデザインも一緒に追加されます。",
     "almondDesignSizeHint": "デザインのサイズ({size}mm)と同じオプションを選んでください。",
-    "almondDesignPickSize": "デザインのサイズ({size}mm)のオプションを選ぶ"
+    "almondDesignPickSize": "デザインのサイズ({size}mm)のオプションを選ぶ",
+    "stockCount": "在庫{count}",
+    "stockLow": "残り{count}点",
+    "previewImage": "{value}の写真を拡大"
   },
   "cartModal": {
     "addingTitle": "カートに追加中",

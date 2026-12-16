@@ -146,7 +146,10 @@
     "almondDesignTitle": "Your design",
     "almondDesignChooseOption": "Choose an option and this design will be added with it.",
     "almondDesignSizeHint": "Choose the option that matches your design size ({size}mm).",
-    "almondDesignPickSize": "Pick the option for your design size ({size}mm)"
+    "almondDesignPickSize": "Pick the option for your design size ({size}mm)",
+    "stockCount": "{count} left",
+    "stockLow": "Only {count} left",
+    "previewImage": "View {value} photo"
   },
   "cartModal": {
     "addingTitle": "Adding to cart",

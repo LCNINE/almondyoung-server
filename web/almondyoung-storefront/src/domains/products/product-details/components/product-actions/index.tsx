@@ -56,6 +56,7 @@ import { showCartAddedToast } from "@/components/shared/cart-added-toast"
 import { isTimeSaleProduct } from "@/lib/utils/time-sale"
 import MobileActions from "./mobile-actions"
 import OptionSelect from "./option-select"
+import { readOptionValueImages } from "./option-images"
 import { paperTemplateOf, paperVariantOf } from "../paper-preview/paper"
 import { pickPaper } from "../paper-preview/paper-store"
 import { AlmondDesignNotice } from "./almond-design-notice"
@@ -218,6 +219,11 @@ export default function ProductActions({
   const allInStock = selectedItems.every((item) => isInStock(item.variant))
 
   // 이미 선택된 항목들의 옵션 값 (장바구니에 담긴 variant의 옵션 표시용)
+  const optionImages = useMemo(
+    () => readOptionValueImages(product.metadata),
+    [product.metadata]
+  )
+
   const selectedValuesMap = useMemo(() => {
     const map: Record<string, Set<string>> = {}
     if (!product.options) return map
@@ -833,6 +839,7 @@ export default function ProductActions({
                     variants={product.variants}
                     selectedOptions={options}
                     selectedValues={selectedValuesMap[option.id]}
+                    optionImages={optionImages}
                     disabled={!!disabled || isPending}
                   />
                 </div>
