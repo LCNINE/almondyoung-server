@@ -199,4 +199,6 @@
 ### Task 11: 마무리 검증
 
 - [x] `npm run type-check` 0, 바꾼 스펙 전부 `--maxWorkers=2` 로 PASS, storefront `npx tsc --noEmit`.
-- [x] 배포 메모(PR 본문): Core 마이그는 expand(`migrate → deploy`), 배포 순서 core → channel-adapter → Medusa 불변 → storefront·admin-web. 기존 직배송 상품은 재계산이 돌아야 `unlimitedStock` 이 실린다(배포 후 재계산 경로 확인).
+- [x] 배포 메모(PR 본문): 순서는 core 마이그(expand) → channel-adapter 롤아웃 완료 → core → 재계산 스크립트 → storefront·admin-web. Medusa 는 바뀌지 않는다.
+  - channel-adapter 가 core 보다 먼저여야 한다. 옛 어댑터가 새 이벤트의 `unlimitedStock` 을 버리면 core 투영에는 이미 값이 들어가 있어, 재계산을 돌려도 변경 없음으로 보고 다시 발행하지 않는다.
+  - 재계산: `DATABASE_URL=<테넌트 core DB> DRY_RUN=1 npx tsx scripts/ops/recalc-unlimited-stock.ts` 로 대상을 본 뒤 `DRY_RUN` 없이 돌린다. 테넌트마다 한 번.
