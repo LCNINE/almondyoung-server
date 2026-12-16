@@ -179,6 +179,7 @@ async function setup(
   return {
     view,
     mount,
+    runtime,
     print,
     prefs,
     labelCalls: () =>
@@ -507,5 +508,45 @@ describe('PoReceiveWork', () => {
     await act(async () => open());
 
     expect(screen.queryByText(/프린터로 보냈어요/)).toBeNull();
+  });
+
+  it('느린 조회 중에 끝내기를 두 번 눌러도 먼저 찍은 것까지 보낸다', async () => {
+    let gate: Promise<void> | null = null;
+    let open: () => void = () => {};
+    const { inspections } = await setup({
+      lookup: () => gate ?? Promise.resolve(),
+    });
+    await scanTimes('8801', 2, '실크모');
+    gate = new Promise((resolve) => {
+      open = resolve;
+    });
+
+    scan('8801');
+    press('F10');
+    press('F10');
+    await act(async () => open());
+
+    await waitFor(() => expect(inspections()).toHaveLength(1));
+    expect(
+      (inspections()[0].body as { lines: unknown[] }).lines[0]
+    ).toMatchObject({ skuId: 's1', countedQty: 3 });
+  });
+
+  it('기기에 저장하지 못하면 센 것으로 알리지 않는다', async () => {
+    const { runtime } = await setup();
+    const store = runtime.store;
+    const original = store.draft.bind(store);
+    store.draft = (async (...args: Parameters<typeof store.draft>) => {
+      if (args.length > 1) throw new Error('disk full');
+
+      return original(...args);
+    }) as typeof store.draft;
+
+    scan('8801');
+
+    expect(
+      await screen.findByText('기기에 저장하지 못했어요 · 다시 해 주세요')
+    ).toBeInTheDocument();
+    expect(countOf('실크모')).toBe('0 / 10');
   });
 });

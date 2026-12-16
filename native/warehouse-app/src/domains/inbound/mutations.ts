@@ -100,8 +100,8 @@ export function usePutaway() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ summary, ...input }: WithSummary<PutawayInput>) =>
-      api.request<{
+    mutationFn: async ({ summary, ...input }: WithSummary<PutawayInput>) => {
+      const result = await api.request<{
         success: boolean;
         usualShelfSet?: boolean;
         workLogId?: string;
@@ -111,7 +111,10 @@ export function usePutaway() {
         body: input,
         idempotencyKey: input.idempotencyKey,
         summary,
-      }),
+      });
+
+      return { ...result, receivedAt: Date.now() };
+    },
     onSettled: () => invalidateAfterLedgerWrite(qc),
   });
 }
@@ -121,14 +124,20 @@ export function useCancelPutaway() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ summary, ...input }: WithSummary<CancelPutawayInput>) =>
-      api.request<{ success: boolean }>({
+    mutationFn: async ({
+      summary,
+      ...input
+    }: WithSummary<CancelPutawayInput>) => {
+      const result = await api.request<{ success: boolean }>({
         method: 'POST',
         path: '/inbound/putaway/cancel',
         body: input,
         idempotencyKey: input.idempotencyKey,
         summary,
-      }),
+      });
+
+      return { ...result, receivedAt: Date.now() };
+    },
     onSettled: () => invalidateAfterLedgerWrite(qc),
   });
 }

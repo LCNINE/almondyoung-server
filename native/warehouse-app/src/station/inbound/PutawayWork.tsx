@@ -40,7 +40,7 @@ interface Placement {
   shelfCode: string;
   workLogId?: string;
   item: PutawayPendingItem;
-  reflected: boolean;
+  at: number;
 }
 
 interface Row {
@@ -72,7 +72,8 @@ function receivedText(iso: string) {
 function buildRows(
   seen: Map<string, PutawayPendingItem>,
   latest: Map<string, PutawayPendingItem>,
-  log: readonly Placement[]
+  log: readonly Placement[],
+  requestedAt: number
 ): Row[] {
   const rows: Row[] = [];
   for (const [lineId, known] of seen) {
@@ -82,7 +83,7 @@ function buildRows(
 
     const placed = mine.reduce((sum, entry) => sum + entry.qty, 0);
     const unreflected = mine
-      .filter((entry) => !entry.reflected)
+      .filter((entry) => entry.at > requestedAt)
       .reduce((sum, entry) => sum + entry.qty, 0);
     const remaining = Math.max(0, (now?.pendingQty ?? 0) - unreflected);
     const total = placed + remaining;
@@ -111,6 +112,11 @@ function PutawayContent() {
   const fresh = useRef(true);
   const [sending, setSending] = useState(false);
   const busy = useRef(false);
+  const [working, setWorking] = useState(false);
+  const hold = (next: boolean) => {
+    busy.current = next;
+    if (mounted.current) setWorking(next);
+  };
   const [armed, setArmed] = useState(false);
   const [alert, setAlert] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -138,7 +144,12 @@ function PutawayContent() {
       .map((item) => [item.lineId, item])
   );
   for (const [lineId, item] of latest) seen.current.set(lineId, item);
-  const rows = buildRows(seen.current, latest, log);
+  const rows = buildRows(
+    seen.current,
+    latest,
+    log,
+    pending.data?.requestedAt ?? Number.NEGATIVE_INFINITY
+  );
   const open = rows.filter((row) => row.remaining > 0);
   const chosenIndex = rows.findIndex((row) => row.item.lineId === chosen);
   const current =
@@ -156,17 +167,7 @@ function PutawayContent() {
   const canUndo =
     !sending && !!last && last.qty > 0 && last.workLogId !== undefined;
 
-  const reread = async () => {
-    try {
-      const result = await pending.refetch();
-      if (result.isError) return;
-
-      if (mounted.current)
-        setLog((prev) => prev.map((entry) => ({ ...entry, reflected: true })));
-    } catch {
-      return;
-    }
-  };
+  const reread = () => pending.refetch().catch(() => undefined);
 
   const fail = (text: string) => {
     setAlert(text);
@@ -213,7 +214,7 @@ function PutawayContent() {
           shelfCode: shelf.code,
           workLogId: result?.workLogId,
           item: row.item,
-          reflected: false,
+          at: result.receivedAt,
         },
       ]);
       setPart(null);
@@ -245,7 +246,7 @@ function PutawayContent() {
       return;
     }
 
-    busy.current = true;
+    hold(true);
     setAlert(null);
     setNotice(null);
     try {
@@ -294,7 +295,7 @@ function PutawayContent() {
       setPad(false);
       signal('success');
     } finally {
-      busy.current = false;
+      hold(false);
     }
   };
   const scanRef = useRef(onScan);
@@ -307,7 +308,7 @@ function PutawayContent() {
   );
 
   const typeDigit = (digit: number) => {
-    if (part === null || sending) return;
+    if (part === null || sending || busy.current) return;
 
     const next = fresh.current ? digit : part * 10 + digit;
     fresh.current = false;
@@ -323,7 +324,7 @@ function PutawayContent() {
   });
 
   const startPart = () => {
-    if (!current || sending) {
+    if (!current || sending || busy.current) {
       signal('error');
 
       return;
@@ -354,11 +355,11 @@ function PutawayContent() {
     }
 
     setArmed(false);
-    busy.current = true;
+    hold(true);
     setSending(true);
     setAlert(null);
     try {
-      await cancel.mutateAsync({
+      const undone = await cancel.mutateAsync({
         workLogId: last.workLogId,
         idempotencyKey: crypto.randomUUID(),
         summary: workSummary([{ name: last.item.skuName, quantity: last.qty }]),
@@ -367,7 +368,12 @@ function PutawayContent() {
 
       setLog((prev) => [
         ...prev,
-        { ...last, qty: -last.qty, workLogId: undefined, reflected: false },
+        {
+          ...last,
+          qty: -last.qty,
+          workLogId: undefined,
+          at: undone.receivedAt,
+        },
       ]);
       setChosen(last.lineId);
       setNotice(`${last.shelfCode}의 ${last.qty}개를 입고존으로 돌렸어요`);
@@ -376,7 +382,7 @@ function PutawayContent() {
     } catch (error) {
       if (mounted.current) fail(errorMessage(error));
     } finally {
-      busy.current = false;
+      hold(false);
       if (mounted.current) setSending(false);
     }
   };
@@ -384,7 +390,8 @@ function PutawayContent() {
   const actions: StationAction[] = [
     {
       ...PUTAWAY_ACTIONS.part,
-      enabled: !sending && !blocked && current !== null && part === null,
+      enabled:
+        !sending && !working && !blocked && current !== null && part === null,
       run: startPart,
     },
     {
@@ -484,7 +491,7 @@ function PutawayContent() {
                   row={row}
                   now={row.item.lineId === current?.item.lineId}
                   onSelect={() => {
-                    if (row.remaining <= 0) return;
+                    if (row.remaining <= 0 || busy.current) return;
 
                     setChosen(row.item.lineId);
                     setPart(null);

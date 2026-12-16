@@ -538,4 +538,52 @@ describe('PutawayWork', () => {
     ).toHaveLength(0);
     expect(new Set(puts().map((call) => call.idempotencyKey)).size).toBe(1);
   });
+
+  it('다시 읽기에 실패한 뒤 다른 경로로 목록이 새로 와도 올린 수를 두 번 빼지 않는다', async () => {
+    let down = false;
+    const { view } = await setup({ failList: () => down });
+    await ready();
+    press('F8');
+    await typeHuman(['2', '0']);
+    down = true;
+
+    scan('A-01-08');
+    await waitFor(() => expect(countOf('실크모')).toBe('20 / 30'));
+    await act(async () => {});
+
+    down = false;
+    await act(async () => {
+      await view.queryClient.refetchQueries({ queryKey: ['putaway-pending'] });
+    });
+
+    await waitFor(() => expect(countOf('실크모')).toBe('20 / 30'));
+    const side = screen.getByRole('region', { name: '지금 올릴 상품' });
+    expect(within(side).getByText(/실크모 · 10개/)).toBeInTheDocument();
+  });
+
+  it('선반을 찾는 동안에는 줄 고르기와 일부만 올리기를 받지 않는다', async () => {
+    let open: () => void = () => {};
+    let gated = false;
+    const { puts } = await setup({
+      shelf: () =>
+        gated
+          ? new Promise((resolve) => {
+              open = resolve;
+            })
+          : Promise.resolve(),
+    });
+    await ready();
+    gated = true;
+
+    scan('A-01-08');
+    await act(async () => {});
+    await userEvent.click(lineOf('글루'));
+    press('F8');
+    expect(screen.queryByRole('group', { name: '숫자 키패드' })).toBeNull();
+    expect(lineOf('실크모')).toHaveAttribute('aria-current', 'true');
+    await act(async () => open());
+
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].body).toMatchObject({ lineId: 'l1', quantity: 30 });
+  });
 });

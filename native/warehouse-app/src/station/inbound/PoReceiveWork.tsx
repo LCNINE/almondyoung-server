@@ -213,12 +213,13 @@ function PoReceiveContent({
   };
 
   const change = (reduce: (t: PoTally) => PoTally) =>
-    draft
-      .update((prev) => ({ ...prev, tally: reduce(prev.tally) }))
-      .catch(() => {});
+    draft.update((prev) => ({ ...prev, tally: reduce(prev.tally) }));
 
   const enqueue = (task: () => unknown) => {
-    queue.current = queue.current.then(task).catch(() => {});
+    queue.current = queue.current.then(task).catch(() => {
+      setAlert('기기에 저장하지 못했어요 · 다시 해 주세요');
+      signal('error');
+    });
   };
 
   const touch = (): boolean => {
@@ -245,8 +246,6 @@ function PoReceiveContent({
 
         return;
       }
-
-      if (closing.current) return;
 
       const seen: { outcome: 'counted' | 'not-in-order' | 'full' } = {
         outcome: 'not-in-order',
@@ -310,8 +309,6 @@ function PoReceiveContent({
     if (!touch()) return;
 
     enqueue(() => {
-      if (closing.current) return;
-
       const fresh = freshRef.current;
       freshRef.current = false;
 
