@@ -15,21 +15,6 @@ describe('lastWorker', () => {
     expect(readLastWorker(prefs)).toEqual({ name: '정중식', at: 1000 });
   });
 
-  it('이름을 모르면 남은 이름에 시각만 새로 적는다', () => {
-    const prefs = createMemoryPrefs();
-    touchLastWorker('정중식', prefs, 1000);
-    touchLastWorker(null, prefs, 2000);
-
-    expect(readLastWorker(prefs)).toEqual({ name: '정중식', at: 2000 });
-  });
-
-  it('남은 이름도 없으면 아무것도 적지 않는다', () => {
-    const prefs = createMemoryPrefs();
-    touchLastWorker(null, prefs, 2000);
-
-    expect(readLastWorker(prefs)).toBeNull();
-  });
-
   it('지우면 없다, 깨진 값도 없다', () => {
     const prefs = createMemoryPrefs({ 'almondwms.lastWorker': '{"name":1}' });
     expect(readLastWorker(prefs)).toBeNull();

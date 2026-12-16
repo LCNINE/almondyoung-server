@@ -55,18 +55,26 @@ function makeStub() {
   };
 }
 
-// 창고 미설정으로 렌더한다 — 각 화면은 창고 목록(빈 배열)만 부르고 창고 선택을 요구한다.
+// 창고를 고른 작업대로 렌더한다 — 목록은 모두 비어 있다.
 const client: ApiClient = {
   request: (async (opts: { path: string }) =>
-    opts.path === '/inventory/warehouses'
+    opts.path === '/inventory/warehouses' ||
+    opts.path.startsWith('/outbound-batches') ||
+    opts.path.startsWith('/outbound-refills')
       ? []
-      : { data: [], total: 0 }) as unknown as ApiClient['request'],
+      : opts.path.startsWith('/admin/customer-return-receiving')
+        ? { items: [], total: 0 }
+        : opts.path.startsWith('/return-bins/mine')
+          ? { id: 'bin-1', barcode: 'RB-1', items: [] }
+          : { data: [], total: 0 }) as unknown as ApiClient['request'],
 };
 
 function renderAppRouter(
   initialEntries: string[],
   session: Session,
-  prefs: DevicePrefs = createMemoryPrefs(),
+  prefs: DevicePrefs = createMemoryPrefs({
+    'almondwms.warehouse': JSON.stringify({ id: 'w1', name: '부천 물류창고' }),
+  }),
   api: ApiClient = client
 ) {
   const router = createRouter({
@@ -94,6 +102,17 @@ function renderAppRouter(
 const renderApp = (session: Session) => renderAppRouter(['/'], session);
 
 describe('router guard integration (스테이션)', () => {
+  it('로그인했는데 고른 창고가 없으면 작업 화면 대신 창고 고르기', async () => {
+    const { session, setAuthed } = makeStub();
+    setAuthed(true);
+    renderAppRouter(['/'], session, createMemoryPrefs());
+
+    expect(
+      await screen.findByRole('heading', { name: /어느 창고에서\s*일하나요/ })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: '작업' })).toBeNull();
+  });
+
   it('sends an unauthenticated user to the login screen', async () => {
     const { session } = makeStub();
     renderApp(session);
@@ -250,9 +269,6 @@ it('F3 은 간편입고로 열리고, 세그먼트로 입고내역·입고 첫 �
 
   fireEvent.click(within(segment()).getByRole('link', { name: '발주 입고' }));
   await waitFor(() => expect(router.state.location.pathname).toBe('/inbound'));
-  expect(
-    await screen.findByText('창고를 먼저 선택해 주세요.')
-  ).toBeInTheDocument();
   expect(
     within(screen.getByRole('navigation', { name: '작업' })).getByRole('link', {
       name: /^입고/,

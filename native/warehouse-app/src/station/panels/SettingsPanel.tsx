@@ -74,7 +74,7 @@ export function SettingsPanel({ onGo }: { onGo(): void }) {
           새로고침
         </PanelButton>
       </div>
-      {picking && <WarehouseDialog onClose={() => setPicking(false)} />}
+      {picking && <WarehouseDialog station onClose={() => setPicking(false)} />}
     </>
   );
 }

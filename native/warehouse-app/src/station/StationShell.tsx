@@ -120,6 +120,8 @@ function ShellFrame() {
   useStationActions(tabActions);
 
   useEffect(() => {
+    if (workerName === null) return;
+
     touchLastWorker(workerName);
     const timer = setInterval(() => touchLastWorker(workerName), 60_000);
 

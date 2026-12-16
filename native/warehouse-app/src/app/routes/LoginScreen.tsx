@@ -32,7 +32,7 @@ export function LoginScreen({
     setBusy(true);
     setFailed(false);
     try {
-      await session.login();
+      await session.login(undefined, asSomeoneElse ? 'login' : undefined);
     } catch {
       setFailed(true);
     } finally {

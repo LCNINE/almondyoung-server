@@ -34,16 +34,12 @@ export function readLastWorker(
   }
 }
 
-/** 이름을 모르면(작업자 정보를 아직 못 받음) 남은 이름에 시각만 새로 적는다. */
 export function touchLastWorker(
-  name: string | null,
+  name: string,
   prefs: DevicePrefs = localStoragePrefs,
   now: number = Date.now()
 ): void {
-  const known = name ?? readLastWorker(prefs)?.name;
-  if (!known) return;
-
-  prefs.set(STORAGE_KEY, JSON.stringify({ name: known, at: now }));
+  prefs.set(STORAGE_KEY, JSON.stringify({ name, at: now }));
 }
 
 export function forgetLastWorker(prefs: DevicePrefs = localStoragePrefs) {

@@ -5,6 +5,7 @@ import {
   createMemoryPrefs,
   type DevicePrefs,
 } from '../../core/data/devicePrefs';
+import { ScanProvider } from '../../core/hardware/scan/ScanProvider';
 import { SessionProvider } from '../session-context';
 import { WarehouseProvider } from '../warehouse-context';
 import { readLastWorker } from '../lastWorker';
@@ -42,9 +43,11 @@ function renderLogin({
 }: { session?: Session; prefs?: DevicePrefs; station?: boolean } = {}) {
   render(
     <SessionProvider session={session}>
-      <WarehouseProvider prefs={prefs}>
-        <LoginScreen station={station} prefs={prefs} now={NOW} />
-      </WarehouseProvider>
+      <ScanProvider>
+        <WarehouseProvider prefs={prefs}>
+          <LoginScreen station={station} prefs={prefs} now={NOW} />
+        </WarehouseProvider>
+      </ScanProvider>
     </SessionProvider>
   );
 
@@ -86,7 +89,7 @@ describe('LoginScreen', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '로그인' }));
 
-    expect(login).toHaveBeenCalledOnce();
+    expect(login).toHaveBeenCalledWith(undefined, undefined);
     expect(
       screen.getByRole('button', { name: '브라우저에서 로그인하는 중…' })
     ).toBeDisabled();
@@ -101,7 +104,7 @@ describe('LoginScreen', () => {
       screen.getByRole('button', { name: '다른 사람으로 로그인' })
     );
 
-    expect(login).toHaveBeenCalledOnce();
+    expect(login).toHaveBeenCalledWith(undefined, 'login');
     expect(readLastWorker(prefs)).toBeNull();
     expect(
       screen.getByRole('heading', { name: /로그인하고\s*시작할까요/ })

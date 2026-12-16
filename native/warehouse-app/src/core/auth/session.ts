@@ -9,7 +9,8 @@ export type Session = {
   /** Synchronous — read by the router guard. */
   isAuthenticated(): boolean;
   getAccessToken(): Promise<string>;
-  login(onStep?: (s: string) => void): Promise<void>;
+  /** prompt 'login' 은 브라우저에 남은 계정을 쓰지 않고 계정을 새로 묻는다. */
+  login(onStep?: (s: string) => void, prompt?: 'login'): Promise<void>;
   logout(): Promise<void>;
   /** Also ends the browser sign-in so the next login can pick another account. */
   signOut?(): Promise<void>;
@@ -22,7 +23,11 @@ export function createSession(deps: {
   manager: Manager;
   // side-effecting login runner, injected for testability; wraps
   // loginWithLoopback({ manager, onStep }) in production.
-  runLogin: (manager: Manager, onStep?: (s: string) => void) => Promise<void>;
+  runLogin: (
+    manager: Manager,
+    onStep?: (s: string) => void,
+    prompt?: 'login'
+  ) => Promise<void>;
   endBrowserSession?: (idToken?: string) => Promise<void>;
   fetchIdentity?: (accessToken: string) => Promise<WorkerIdentity>;
 }): Session {
@@ -62,9 +67,9 @@ export function createSession(deps: {
     // does NOT flip `authed` here — only bootstrap() maps a failure to logged-out.
     // Mid-session "401 → force logout" is the deferred data-layer policy (see spec §"Logout & 401").
     getAccessToken: () => deps.manager.getAccessToken(),
-    async login(onStep) {
+    async login(onStep, prompt) {
       forgetIdentity();
-      await deps.runLogin(deps.manager, onStep);
+      await deps.runLogin(deps.manager, onStep, prompt);
       setAuthed(true);
     },
     async logout() {

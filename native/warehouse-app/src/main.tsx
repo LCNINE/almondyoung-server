@@ -33,7 +33,8 @@ const manager = createTokenManager({
 });
 const session = createSession({
   manager,
-  runLogin: (m, onStep) => loginWithLoopback({ manager: m, onStep }),
+  runLogin: (m, onStep, prompt) =>
+    loginWithLoopback({ manager: m, onStep, prompt }),
   endBrowserSession,
   fetchIdentity: fetchUserInfo,
 });

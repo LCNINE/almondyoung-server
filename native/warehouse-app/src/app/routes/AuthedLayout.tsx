@@ -6,12 +6,13 @@ import { useWarehouse } from '../warehouse-context';
 import { useWorkerIdentity } from '../useWorkerIdentity';
 import { isStationDevice } from '../station';
 import { StationShell } from '../../station/StationShell';
+import { WarehouseGate } from '../../station/warehouse/WarehouseGate';
 import { BottomNav } from '../../profiles/handheld/BottomNav';
 
 export function AuthedLayout() {
   const authed = useIsAuthenticated();
   const navigate = useNavigate();
-  const { warehouseName } = useWarehouse();
+  const { warehouseId, warehouseName } = useWarehouse();
   const worker = useWorkerIdentity();
   // beforeLoad gates entry; this effect handles a live logout / refresh
   // failure while an authenticated screen is already mounted.
@@ -19,7 +20,8 @@ export function AuthedLayout() {
     if (!authed) navigate({ to: '/login' });
   }, [authed, navigate]);
   // 셸 선택은 여기 한 곳(스펙 §4). 스테이션은 탭 셸 안에 화면을 그리고, 핸드헬드는 지금 그대로다.
-  if (isStationDevice()) return <StationShell />;
+  if (isStationDevice())
+    return warehouseId ? <StationShell /> : <WarehouseGate />;
   return (
     <div className="space-y-3 pb-24">
       <div className="flex items-center justify-end gap-2">

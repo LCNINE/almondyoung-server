@@ -3,6 +3,7 @@ import { getVersion } from '@tauri-apps/api/app';
 import { PrinterSettings } from '../core/hardware/print/PrinterSettings';
 import { SkuLabelSizeSetting } from '../domains/labels/SkuLabelSizeSetting';
 import { cn } from '../core/design/cn';
+import { FeedbackProvider } from './feedback/FeedbackProvider';
 import { SoundSettings } from './feedback/SoundSettings';
 import { BarPanel } from './panels/BarPanel';
 import { WORK_TABS } from './workTabs';
@@ -101,7 +102,9 @@ export function IdleFrame({
           {children}
         </div>
       </main>
-      <IdleBar settings={settings} />
+      <FeedbackProvider>
+        <IdleBar settings={settings} />
+      </FeedbackProvider>
     </div>
   );
 }
