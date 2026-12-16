@@ -36,7 +36,7 @@ export function storedRejection(op: StoredOperation) {
     op.preparation,
     undefined,
     op.requiredPermissions,
-    undefined,
+    op.serverMessage,
     op.path,
     op.rejectionRecorded,
     op.scannedSkuName
@@ -217,7 +217,10 @@ export function createOperationRunner(deps: {
           failure instanceof ApiError ? failure.requiredPermissions : undefined,
           failure instanceof ApiError ? failure.status : undefined,
           failure instanceof ApiError && failure.rejectionRecorded,
-          failure instanceof ApiError ? failure.scannedSkuName : undefined
+          failure instanceof ApiError ? failure.scannedSkuName : undefined,
+          failure instanceof ApiError
+            ? (failure.serverMessage ?? failure.message)
+            : undefined
         );
         const saved = (await deps.store.get(input.id))!;
         recordDiagnostic(saved);

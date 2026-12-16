@@ -22,6 +22,7 @@ export interface AdjustStockInput {
   /** 0 은 백엔드가 400 으로 거절한다. 화면에서 먼저 막는다. */
   delta: number;
   reason: string;
+  expectedQuantity?: number;
   /** 화면 진입 시 1회 생성해 재시도에 재사용한다. */
   idempotencyKey: string;
 }
@@ -53,6 +54,7 @@ export function useAdjustStock() {
     onSuccess: (_data, input) => {
       void qc.invalidateQueries({ queryKey: ['sku-warehouse-stock'] });
       void qc.invalidateQueries({ queryKey: ['sku-stock-summary'] });
+      void qc.invalidateQueries({ queryKey: ['location-contents'] });
       void qc.invalidateQueries({
         queryKey: ['sku-stock-history', input.skuId, input.warehouseId],
       });

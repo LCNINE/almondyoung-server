@@ -137,6 +137,8 @@ export function renderStation(
     '/customer-returns',
     '/settings',
     '/locations',
+    '/inventory',
+    '/stocktaking',
   ].map((p) =>
     createRoute({
       getParentRoute: () => root,

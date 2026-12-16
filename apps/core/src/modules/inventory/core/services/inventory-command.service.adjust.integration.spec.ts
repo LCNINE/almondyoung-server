@@ -1,6 +1,6 @@
 import { outboxPublisherFor } from '../../../fulfillment/outbox/__support__/outbox-publisher.factory';
 import { INVENTORY_STREAM } from '@packages/event-contracts/streams';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import * as postgres from 'postgres';
 import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { eq, and } from 'drizzle-orm';
@@ -170,6 +170,84 @@ describeIfDb('InventoryCommandService adjust (DB integration, rollback-only)', (
       await expect(
         command.adjustDown({ skuId: sku.id, warehouseId: warehouse.id, quantity: 4 }, tx),
       ).resolves.toBeDefined();
+    });
+  });
+
+  describe('expectedQuantity', () => {
+    async function shelfWith(tx: DbTx, qty: number) {
+      const f = await createFixture(tx);
+      const [shelf] = await tx
+        .insert(wmsTables.locations)
+        .values({ warehouseId: f.warehouse.id, code: `IT-S-${randomUUID().slice(0, 8)}`, locationType: 'zone' })
+        .returning();
+      if (qty > 0)
+        await command.adjustUp(
+          { skuId: f.sku.id, warehouseId: f.warehouse.id, locationId: shelf.id, quantity: qty },
+          tx,
+        );
+
+      return { ...f, shelf };
+    }
+
+    async function shelfQty(tx: DbTx, skuId: string, locationId: string) {
+      const [row] = await tx
+        .select({ qty: wmsTables.stockLedgers.qty })
+        .from(wmsTables.stockLedgers)
+        .where(
+          and(
+            eq(wmsTables.stockLedgers.skuId, skuId),
+            eq(wmsTables.stockLedgers.locationId, locationId),
+            eq(wmsTables.stockLedgers.stockState, 'ON_HAND'),
+          ),
+        );
+
+      return row?.qty ?? 0;
+    }
+
+    it('원장 수와 같으면 줄이고, 다르면 STOCK_QUANTITY_CHANGED 로 거절하며 원장은 그대로다', async () => {
+      await inRollbackTx(async (tx) => {
+        const { warehouse, sku, shelf } = await shelfWith(tx, 20);
+        const input = { skuId: sku.id, warehouseId: warehouse.id, locationId: shelf.id, quantity: 2 };
+
+        const error = await command.adjustDown({ ...input, expectedQuantity: 19 }, tx).catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(ConflictException);
+        expect((error as ConflictException).getResponse()).toMatchObject({ code: 'STOCK_QUANTITY_CHANGED' });
+        expect(await shelfQty(tx, sku.id, shelf.id)).toBe(20);
+
+        await command.adjustDown({ ...input, expectedQuantity: 20 }, tx);
+
+        expect(await shelfQty(tx, sku.id, shelf.id)).toBe(18);
+      });
+    });
+
+    it('늘릴 때도 원장 수가 다르면 거절한다', async () => {
+      await inRollbackTx(async (tx) => {
+        const { warehouse, sku, shelf } = await shelfWith(tx, 5);
+
+        const error = await command
+          .adjustUp(
+            { skuId: sku.id, warehouseId: warehouse.id, locationId: shelf.id, quantity: 1, expectedQuantity: 4 },
+            tx,
+          )
+          .catch((e: unknown) => e);
+
+        expect((error as ConflictException).getResponse()).toMatchObject({ code: 'STOCK_QUANTITY_CHANGED' });
+        expect(await shelfQty(tx, sku.id, shelf.id)).toBe(5);
+      });
+    });
+
+    it('원장 행이 없는 위치는 0 으로 보고 늘린다', async () => {
+      await inRollbackTx(async (tx) => {
+        const { warehouse, sku, shelf } = await shelfWith(tx, 0);
+
+        await command.adjustUp(
+          { skuId: sku.id, warehouseId: warehouse.id, locationId: shelf.id, quantity: 3, expectedQuantity: 0 },
+          tx,
+        );
+
+        expect(await shelfQty(tx, sku.id, shelf.id)).toBe(3);
+      });
     });
   });
 

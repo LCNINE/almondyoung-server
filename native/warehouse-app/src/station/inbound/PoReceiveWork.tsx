@@ -70,6 +70,7 @@ import type { StationAction } from '../actions';
 import { useFeedback } from '../feedback/FeedbackProvider';
 import { ItemPhoto } from '../outbound/CurrentItem';
 import { ScanField } from '../outbound/panels';
+import { useToast } from '../ui/Toast';
 import { NumberKeypad } from '../ui/NumberKeypad';
 import { WorkFrame, WorkSentence } from '../ui/WorkFrame';
 import { InspectionDoneCard, PoInspectionScreen } from './PoInspectionScreen';
@@ -166,8 +167,6 @@ function submission(
   };
 }
 
-const TOAST_MS = 2500;
-
 const TOO_MANY = `한 번에 ${MAX_COUNT.toLocaleString('ko-KR')}개까지 셀 수 있어요`;
 
 const pendingWrites = new Map<string, Promise<unknown>>();
@@ -184,10 +183,7 @@ function PoReceiveContent({
   const { warehouseId, isSet } = useWarehouse();
   const api = useApiClient();
   const labels = usePrintLabels(prefs, print);
-  const [toast, setToast] = useState<string | null>(null);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined
-  );
+  const { toast, show: showToast } = useToast();
   const navigate = useNavigate();
   const { signal } = useFeedback();
   const arrivals = useExpectedArrivals(warehouseId);
@@ -236,7 +232,6 @@ function PoReceiveContent({
 
     return () => {
       mounted.current = false;
-      clearTimeout(toastTimer.current);
     };
   }, []);
 
@@ -448,12 +443,6 @@ function PoReceiveContent({
     if (!touch() || !canShort) return;
 
     setChoosing(true);
-  };
-
-  const showToast = (text: string) => {
-    clearTimeout(toastTimer.current);
-    setToast(text);
-    toastTimer.current = setTimeout(() => setToast(null), TOAST_MS);
   };
 
   const printLabel = () => {
@@ -851,14 +840,7 @@ function PoReceiveContent({
           </section>
         }
       />
-      {toast ? (
-        <div
-          role="status"
-          className="pointer-events-none fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-[#18181b] px-5 py-3 text-[15px] font-semibold text-white shadow-[0_12px_32px_rgba(15,23,42,0.25)]"
-        >
-          {toast}
-        </div>
-      ) : null}
+      {toast}
     </section>
   );
 }

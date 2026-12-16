@@ -33,6 +33,8 @@ import {
   WarehouseShelvesDto,
 } from '../dto/location-contents.dto';
 import { readLocationStockAvailability } from '../../shared/availability/location-stock-availability';
+import { readSkuImageFileIds } from '../../sku-catalog/services/sku-image-files';
+import { readPrimaryBarcodes } from '../../sku-catalog/services/sku-primary-barcode';
 import { physicalQuantity } from './physical-quantity';
 import { GetStockSummaryByGroupQueryDto, StockSummaryByGroupResponseDto } from '../dto/stock-summary-by-group.dto';
 import { groupStockSummaries } from './group-stock-summaries';
@@ -542,13 +544,20 @@ export class StockProjectionReader {
         throw new NotFoundError(`Location not found: ${locationId}`);
       }
 
-      const items = await readLocationStockAvailability(trx, locationId, location.warehouseId);
+      const rows = await readLocationStockAvailability(trx, locationId, location.warehouseId);
+      const skuIds = rows.map((row) => row.skuId);
+      const imageFileIdsBySku = await readSkuImageFileIds(trx, skuIds);
+      const barcodeBySku = await readPrimaryBarcodes(trx, skuIds);
 
       return {
         locationId: location.id,
         locationCode: location.code,
         warehouseId: location.warehouseId,
-        items,
+        items: rows.map((row) => ({
+          ...row,
+          imageFileIds: imageFileIdsBySku.get(row.skuId) ?? [],
+          barcode: barcodeBySku.get(row.skuId) ?? null,
+        })),
       };
     }, tx);
   }

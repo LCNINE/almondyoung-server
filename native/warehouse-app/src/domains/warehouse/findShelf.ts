@@ -7,7 +7,8 @@ export async function findShelfByCode(
   api: ApiClient,
   warehouseId: string,
   code: string,
-  excludeId?: string | null
+  excludeId?: string | null,
+  options: { includeSystem?: boolean } = {}
 ): Promise<{ id: string; code: string } | null> {
   for (let page = 1; ; page += 1) {
     const qs = new URLSearchParams({
@@ -15,7 +16,7 @@ export async function findShelfByCode(
       limit: String(PAGE),
       page: String(page),
       isActive: 'true',
-      isSystem: 'false',
+      ...(options.includeSystem ? {} : { isSystem: 'false' }),
     });
     const result = await api.request<LocationSearchResult>({
       path: `/locations/warehouses/${warehouseId}?${qs.toString()}`,
