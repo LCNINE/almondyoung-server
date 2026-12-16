@@ -336,12 +336,32 @@ it('스테이션의 F7 은 반품 메뉴 — 송장 대기에서 누르면 받�
   await waitFor(() =>
     expect(router.state.location.pathname).toBe('/customer-returns')
   );
-  expect(
-    await screen.findByText('받을 반품이 없어요')
-  ).toBeInTheDocument();
+  expect(await screen.findByText('받을 반품이 없어요')).toBeInTheDocument();
   expect(
     within(screen.getByRole('navigation', { name: '작업' })).getByRole('link', {
       name: /^반품/,
     })
   ).toHaveAttribute('aria-current', 'page');
+});
+
+it('스테이션의 적치는 새 적치 화면, 이동 화면의 skuId 링크와 다른 적치 보기는 지금 적치 화면을 연다', async () => {
+  const { session, setAuthed } = makeStub();
+  setAuthed(true);
+  const router = renderAppRouter(
+    ['/putaway?skuId=11111111-2222-4333-8444-555555555555'],
+    session
+  );
+  expect(
+    await screen.findByRole('heading', { name: '적치·이동' })
+  ).toBeInTheDocument();
+
+  await router.navigate({ to: '/putaway', search: {} });
+  await waitFor(() =>
+    expect(screen.queryByRole('heading', { name: '적치·이동' })).toBeNull()
+  );
+
+  await router.navigate({ to: '/putaway', search: { all: 1 } });
+  expect(
+    await screen.findByRole('heading', { name: '적치·이동' })
+  ).toBeInTheDocument();
 });

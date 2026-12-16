@@ -9,9 +9,18 @@ import {
   readPrinter,
   type PrintRaw,
 } from '../../core/hardware/print/labelPrinter';
-import type { LabelBatch } from './labelApi';
+import type { LabelBatch, SkuLabelSize } from './labelApi';
 
 export const SKU_LABEL_SIZE_KEY = 'almondwms.skuLabelSize';
+
+export const SKU_LABEL_SIZES: { value: SkuLabelSize; text: string }[] = [
+  { value: '30x10', text: '1×3' },
+  { value: '50x30', text: '3×5' },
+];
+
+export function readSkuLabelSize(prefs: DevicePrefs): SkuLabelSize {
+  return prefs.get(SKU_LABEL_SIZE_KEY) === '30x10' ? '30x10' : '50x30';
+}
 
 export type PrintResult =
   | { kind: 'sent'; labels: number; skipped: LabelBatch['skipped'] }

@@ -320,7 +320,7 @@ export class InboundReceiptKernel {
   }
 
   /** 즉시 적치 — 원위치(입고 로케이션)에서 같은 창고의 목적지로 내부 이동. 정산에 영향 없음. */
-  async putaway(input: PutawayInput, tx: DbTx): Promise<{ skuId: string; warehouseId: string }> {
+  async putaway(input: PutawayInput, tx: DbTx): Promise<{ skuId: string; warehouseId: string; workLogId: string }> {
     const line = await this.lockLine(input.receiptLineId, tx);
     const receipt = await this.loadReceipt(line.receiptId, tx);
     const originLocationId = this.requireOrigin(line);
@@ -400,19 +400,23 @@ export class InboundReceiptKernel {
       tx,
     );
 
-    await tx.insert(wmsTables.inboundWorkLogs).values({
-      type: 'PUTAWAY',
-      receiptId: receipt.id,
-      lineId: line.id,
-      skuId: line.skuId,
-      warehouseId: receipt.warehouseId,
-      fromLocationId: originLocationId,
-      toLocationId: input.toLocationId,
-      quantity: input.quantity,
-      eventId: moveResult.eventId ?? null,
-      shelfInput: input.shelfInput ?? null,
-    });
-    return { skuId: line.skuId, warehouseId: receipt.warehouseId };
+    const [log] = await tx
+      .insert(wmsTables.inboundWorkLogs)
+      .values({
+        type: 'PUTAWAY',
+        receiptId: receipt.id,
+        lineId: line.id,
+        skuId: line.skuId,
+        warehouseId: receipt.warehouseId,
+        fromLocationId: originLocationId,
+        toLocationId: input.toLocationId,
+        quantity: input.quantity,
+        eventId: moveResult.eventId ?? null,
+        shelfInput: input.shelfInput ?? null,
+      })
+      .returning({ id: wmsTables.inboundWorkLogs.id });
+
+    return { skuId: line.skuId, warehouseId: receipt.warehouseId, workLogId: log.id };
   }
 
   /** 오늘(KST) 한 적치를 통째로 되돌린다 — 선반의 물건을 입고존으로 다시 옮기고 적치 대기로 돌린다. */

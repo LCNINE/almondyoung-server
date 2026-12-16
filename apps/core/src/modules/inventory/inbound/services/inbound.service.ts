@@ -388,7 +388,7 @@ export class InboundService {
         const usualShelfSet =
           dto.rememberAsUsual === true &&
           (await rememberUsualShelf(tx, line.skuId, dto.toLocationId, line.warehouseId));
-        return { success: true, usualShelfSet };
+        return { success: true, usualShelfSet, workLogId: line.workLogId };
       },
       tx,
     );

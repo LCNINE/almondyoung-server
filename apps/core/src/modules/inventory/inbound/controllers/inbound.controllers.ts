@@ -15,6 +15,7 @@ import {
   CancelInboundDto,
   CancelPutawayDto,
   UpdateInboundLineMemoDto,
+  PutawayResponseDto,
 } from '../dto/simple-inbound.dto';
 import { PutawayPendingListDto, TodayPutawayListDto } from '../dto/putaway-pending.dto';
 import {
@@ -281,7 +282,7 @@ export class InboundController {
   @RequirePermission('inventory.stock.operate')
   @Post('putaway')
   @ApiOperation({ summary: '입고 적치(즉시 이동): 원위치에서 목적지로 즉시 이동' })
-  @ApiResponse({ status: 201, description: '적치가 성공적으로 처리되었습니다.' })
+  @ApiResponse({ status: 201, description: '적치가 성공적으로 처리되었습니다.', type: PutawayResponseDto })
   @ApiResponse({ status: 403, description: '재고 현장 작업 권한이 없습니다.' })
   async putaway(
     @Body() dto: PutawayRequestDto,

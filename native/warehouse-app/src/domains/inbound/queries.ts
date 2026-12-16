@@ -66,6 +66,7 @@ export function usePutawayPending(
       if (skuFilter) qs.set('skuIds', skuFilter);
       if (originLocationId) qs.set('originLocationId', originLocationId);
       if (pageParam) qs.set('cursor', pageParam);
+      const requestedAt = Date.now();
       const result = await api.request<PutawayPendingResult>({
         path: `/inbound/putaway/pending?${qs.toString()}`,
       });
@@ -87,7 +88,7 @@ export function usePutawayPending(
           '상품별 적치 조회를 사용할 수 없어요. 관리자에게 앱과 서버 업데이트를 확인해 주세요.'
         );
       }
-      return result;
+      return { ...result, requestedAt, respondedAt: Date.now() };
     },
   });
   const pages = query.data?.pages;
@@ -95,7 +96,13 @@ export function usePutawayPending(
     ? [
         ...new Map(
           pages
-            .flatMap((page) => (Array.isArray(page.items) ? page.items : []))
+            .flatMap((page) =>
+              (Array.isArray(page.items) ? page.items : []).map((item) => ({
+                ...item,
+                requestedAt: page.requestedAt,
+                respondedAt: page.respondedAt,
+              }))
+            )
             .map((item) => [item.lineId, item])
         ).values(),
       ]
@@ -103,7 +110,19 @@ export function usePutawayPending(
   const last = pages?.[pages.length - 1];
   return {
     ...query,
-    data: last ? { ...last, total: items.length, items } : undefined,
+    data: last
+      ? {
+          ...last,
+          total: items.length,
+          items,
+          requestedAt: Math.min(
+            ...(pages ?? []).map((page) => page.requestedAt)
+          ),
+          respondedAt: Math.max(
+            ...(pages ?? []).map((page) => page.respondedAt)
+          ),
+        }
+      : undefined,
   };
 }
 

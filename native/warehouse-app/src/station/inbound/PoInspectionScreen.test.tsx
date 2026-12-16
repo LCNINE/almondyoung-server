@@ -257,7 +257,7 @@ describe('PoInspectionScreen', () => {
       })
     );
     await userEvent.click(
-      screen.getByRole('button', { name: '이대로 입고 확정' })
+      await screen.findByRole('button', { name: '이대로 입고 확정' })
     );
 
     expect(await screen.findByText('입고 검수 완료')).toBeInTheDocument();
@@ -356,12 +356,13 @@ describe('PoInspectionScreen', () => {
       })
     );
     await userEvent.click(
-      within(screen.getByRole('group', { name: '면봉' })).getByRole('button', {
-        name: '나중에 와요',
-      })
+      within(await screen.findByRole('group', { name: '면봉' })).getByRole(
+        'button',
+        { name: '나중에 와요' }
+      )
     );
     await userEvent.click(
-      screen.getByRole('button', { name: '이대로 입고 확정' })
+      await screen.findByRole('button', { name: '이대로 입고 확정' })
     );
     await waitFor(() => expect(inspections()).toHaveLength(1));
 
@@ -398,11 +399,13 @@ describe('PoInspectionScreen 핸디', () => {
     ).toBeInTheDocument();
     await userEvent.click(within(sheet).getByRole('button', { name: '0개' }));
     await userEvent.click(
-      within(sheet).getByRole('button', { name: '0개 확인' })
+      await within(sheet).findByRole('button', { name: '0개 확인' })
     );
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(within(card('립스틱')).getByText('10개 부족')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(card('립스틱')).getByText('10개 부족')).toBeInTheDocument()
+    );
   });
 
   it('바코드 없는 상품은 카드를 눌러 확인하고, 모두 맞으면 검수 완료 한 번으로 확정한다', async () => {

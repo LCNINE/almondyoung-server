@@ -16,7 +16,7 @@ import type { PutawayTarget, ShelfInput } from '../../domains/inbound/types';
 import { useReceiptReconciliation } from '../../domains/inbound/useReceiptReconciliation';
 import { StockHistoryPanel } from '../../domains/inventory/StockHistoryPanel';
 import { useSkuWarehouseStock } from '../../domains/inventory/useSkuDetail';
-import type { LocationSearchResult } from '../../domains/warehouse/useLocationSearch';
+import { findShelfByCode } from '../../domains/warehouse/findShelf';
 import { useLocationSearch } from '../../domains/warehouse/useLocationSearch';
 
 interface Shelf {
@@ -138,21 +138,15 @@ export function StationPutawayFlow({
     if (!trimmed) return;
 
     const id = ++lookup.current;
-    const qs = new URLSearchParams({
-      search: trimmed,
-      limit: '20',
-      isActive: 'true',
-      isSystem: 'false',
-    });
     try {
-      const result = await api.request<LocationSearchResult>({
-        path: `/locations/warehouses/${warehouseId}?${qs.toString()}`,
-      });
+      const found = await findShelfByCode(
+        api,
+        warehouseId,
+        trimmed,
+        target.originLocationId
+      );
       if (id !== lookup.current) return;
 
-      const found = result.items.find(
-        (item) => item.code === trimmed && item.id !== target.originLocationId
-      );
       if (!found) {
         setNotice(`등록되지 않은 선반이에요 · ${trimmed}`);
         return;

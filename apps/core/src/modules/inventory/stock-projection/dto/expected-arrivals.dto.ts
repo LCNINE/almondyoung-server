@@ -29,6 +29,15 @@ export class ExpectedArrivalLineDto {
 
   @ApiPropertyOptional({ description: '라인 도착 예정일', nullable: true, type: String, example: '2026-09-15' })
   expectedArrival: string | null;
+
+  @ApiProperty({ description: '대표 바코드. 없으면 null', nullable: true, type: String })
+  barcode: string | null;
+
+  @ApiProperty({ description: 'SKU 사진 파일 ID (대표 사진부터)', type: [String] })
+  imageFileIds: string[];
+
+  @ApiProperty({ description: '발주 창고의 평소 선반 코드. 없으면 null', nullable: true, type: String })
+  usualLocationCode: string | null;
 }
 
 export class PurchaseOrderExpectedArrivalDto {

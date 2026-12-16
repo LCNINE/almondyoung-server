@@ -7,6 +7,7 @@ import { Link } from '@tanstack/react-router';
 import { WarehouseDialog } from '../../domains/warehouse/WarehouseDialog';
 import { ScreenHeader } from '../../core/design/ScreenHeader';
 import { PrinterSettings } from '../../core/hardware/print/PrinterSettings';
+import { SkuLabelSizeSetting } from '../../domains/labels/SkuLabelSizeSetting';
 import { isStationDevice } from '../station';
 import { useSession } from '../session-context';
 import { SoundSettings } from '../../station/feedback/SoundSettings';
@@ -231,6 +232,7 @@ export function SettingsRoute() {
             <div className="space-y-6 px-[22px] py-5">
               <PrinterSettings slot="waybill" />
               <PrinterSettings slot="label" />
+              <SkuLabelSizeSetting />
               <SoundSettings />
             </div>
           </section>
