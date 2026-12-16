@@ -41,6 +41,10 @@ export type ExtractedFacts = {
   origin: string;
   composition: string;
   expiry: string;
+  manufacturer: string;
+  material: string;
+  weight: string;
+  dimensions: string;
 };
 
 export type ExtractResult = {
@@ -78,8 +82,12 @@ export const EXTRACT_SCHEMA = {
         origin: { type: 'string' },
         composition: { type: 'string' },
         expiry: { type: 'string' },
+        manufacturer: { type: 'string' },
+        material: { type: 'string' },
+        weight: { type: 'string' },
+        dimensions: { type: 'string' },
       },
-      required: ['brand', 'capacity', 'origin', 'composition', 'expiry'],
+      required: ['brand', 'capacity', 'origin', 'composition', 'expiry', 'manufacturer', 'material', 'weight', 'dimensions'],
       additionalProperties: false,
     },
     features: stringArray,
@@ -96,6 +104,10 @@ const EMPTY_FACTS: ExtractedFacts = {
   origin: '',
   composition: '',
   expiry: '',
+  manufacturer: '',
+  material: '',
+  weight: '',
+  dimensions: '',
 };
 
 /**

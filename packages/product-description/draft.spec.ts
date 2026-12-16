@@ -3,7 +3,17 @@ import { type ExtractResult, chunkFileIds, mergeExtractResults } from './draft';
 function result(over: Partial<ExtractResult> = {}): ExtractResult {
   return {
     images: [],
-    facts: { brand: '', capacity: '', origin: '', composition: '', expiry: '' },
+    facts: {
+      brand: '',
+      capacity: '',
+      origin: '',
+      composition: '',
+      expiry: '',
+      manufacturer: '',
+      material: '',
+      weight: '',
+      dimensions: '',
+    },
     features: [],
     usageSteps: [],
     cautions: [],
@@ -45,6 +55,10 @@ describe('mergeExtractResults', () => {
           origin: '',
           composition: '',
           expiry: '',
+          manufacturer: '',
+          material: '',
+          weight: '',
+          dimensions: '',
         },
       }),
       result({
@@ -54,6 +68,10 @@ describe('mergeExtractResults', () => {
           origin: '미국',
           composition: '',
           expiry: '',
+          manufacturer: '',
+          material: '',
+          weight: '',
+          dimensions: '',
         },
       }),
     ]);
@@ -72,6 +90,10 @@ describe('mergeExtractResults', () => {
           origin: '',
           composition: '',
           expiry: '',
+          manufacturer: '',
+          material: '',
+          weight: '',
+          dimensions: '',
         },
       }),
       result({
@@ -81,6 +103,10 @@ describe('mergeExtractResults', () => {
           origin: '',
           composition: '',
           expiry: '',
+          manufacturer: '',
+          material: '',
+          weight: '',
+          dimensions: '',
         },
       }),
     ]);

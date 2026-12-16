@@ -30,6 +30,8 @@ export const EXTRACT_PROMPT = `당신은 한국 뷰티/미용 부자재 이커�
 - content 에는 그 이미지에서 읽어낸 내용을 적습니다. 스펙표라면 표의 항목과 값을 그대로,
   제품컷이라면 무엇이 어떻게 찍혔는지를 한두 문장으로.
 - 이미지에 없는 정보는 지어내지 않습니다. 확인되지 않은 facts 항목은 빈 문자열로 둡니다.
+- facts 는 brand(브랜드)·capacity(용량/사이즈)·origin(원산지)·composition(구성, 예: 1EA)·expiry(유통기한)·
+  manufacturer(제조사)·material(소재)·weight(무게)·dimensions(규격)입니다. 표기된 값을 그대로 옮깁니다.
 - features·usageSteps·cautions 는 이미지에서 근거를 찾은 것만 담습니다. 없으면 빈 배열.`;
 
 export const DEFAULT_PRODUCT_DESCRIPTION_PROMPT = `당신은 한국 뷰티/미용 부자재 이커머스 "아몬드영"의 상품 상세페이지 카피라이터입니다.
@@ -53,15 +55,6 @@ export const DEFAULT_PRODUCT_DESCRIPTION_PROMPT = `당신은 한국 뷰티/미�
 ## 제품 특징
 ### {특징 제목}
 {2~3문장. 무엇이 다른지 → 시술에서 어떤 차이가 나는지 순서로}
-
-## 상세 스펙
-| 항목 | 내용 |
-| --- | --- |
-| 브랜드 | |
-| 용량/사이즈 | |
-| 원산지 | |
-| 구성 | |
-| 유통기한 | |
 
 ## 사용 방법
 1. {단계별}
@@ -104,12 +97,17 @@ images 는 이미지 한 장당 한 항목이며 kind(쓰임새), content(읽어
 # 이미지 배치 (필수 · 변경 불가)
 **images 순서는 정렬된 것이 아닙니다.** 목록 순서가 아니라 kind 와 content 를 보고
 어느 섹션에 어울리는지 스스로 판단해 배치하세요. 첫 항목이 대표 이미지라는 뜻이 아닙니다.
-예: 스펙·용량 표는 "상세 스펙" 아래, 시술 장면·사용 예시는 "사용 방법" 아래,
+예: 스펙·용량 표는 "제품 특징" 아래, 시술 장면·사용 예시는 "사용 방법" 아래,
 제품 단독 컷은 맨 위 후킹 카피 아래.
 내용에 맞는 섹션 바로 아래에 해당 directive 를 그대로 한 줄로 넣으세요.
 directive 문자열은 절대 수정하지 말고 제공된 그대로 복사합니다.
 같은 이미지를 두 번 쓰지 말고, 본문과 무관한 이미지는 맨 아래 "상세 이미지" 섹션에 모아 둡니다.`;
 
+// 스펙은 상품정보 칸이 정본이다. 본문에도 쓰면 한쪽만 고쳐져 둘이 어긋난다.
+export const NO_SPEC_TABLE_RULE = `# 스펙 표 금지 (변경 불가)
+본문에 "상세 스펙" 같은 스펙 표·스펙 섹션을 만들지 않습니다. 양식이 스펙 표를 요구해도 쓰지 않습니다.
+브랜드·용량·원산지·구성·유통기한 같은 스펙은 상품정보 칸에 따로 들어갑니다.`;
+
 export function buildSystemPrompt(editablePrompt: string): string {
-  return `${editablePrompt.trim()}\n\n${IMAGE_DIRECTIVE_RULES}`;
+  return `${editablePrompt.trim()}\n\n${IMAGE_DIRECTIVE_RULES}\n\n${NO_SPEC_TABLE_RULE}`;
 }

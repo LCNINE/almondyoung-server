@@ -1,4 +1,9 @@
-import { DEFAULT_PRODUCT_DESCRIPTION_PROMPT, IMAGE_DIRECTIVE_RULES, buildSystemPrompt } from './prompt';
+import {
+  DEFAULT_PRODUCT_DESCRIPTION_PROMPT,
+  IMAGE_DIRECTIVE_RULES,
+  NO_SPEC_TABLE_RULE,
+  buildSystemPrompt,
+} from './prompt';
 
 describe('buildSystemPrompt', () => {
   it('어드민이 저장한 프롬프트를 앞에 둔다', () => {
@@ -23,5 +28,14 @@ describe('buildSystemPrompt', () => {
   // 규칙 본문에 directive 이름이 남아있는지 — 리팩터링 중 실수로 문구가 바뀌면 잡힌다.
   it('규칙이 product-image directive 를 지시한다', () => {
     expect(IMAGE_DIRECTIVE_RULES).toContain('directive');
+  });
+
+  // 스펙은 상품정보 칸이 정본이다. 양식 관리에서 만든 양식이 스펙 표를 시켜도 본문엔 쓰지 않게 한다.
+  it('어떤 양식이어도 본문 스펙 표 금지 규칙이 붙는다', () => {
+    expect(buildSystemPrompt('## 상세 스펙 표를 꼭 쓰세요')).toContain(NO_SPEC_TABLE_RULE);
+  });
+
+  it('기본 양식에는 상세 스펙 섹션이 없다', () => {
+    expect(DEFAULT_PRODUCT_DESCRIPTION_PROMPT).not.toContain('## 상세 스펙');
   });
 });

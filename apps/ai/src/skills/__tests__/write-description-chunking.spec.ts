@@ -20,7 +20,17 @@ jest.mock('../../product-description/services/extract', () => ({
     inFlight -= 1;
     const result: ExtractResult = {
       images: fileIds.map((fileId) => ({ fileId, kind: '제품컷' as const, content: fileId })),
-      facts: { brand: '', capacity: '', origin: '', composition: '', expiry: '' },
+      facts: {
+        brand: '',
+        capacity: '',
+        origin: '',
+        composition: '',
+        expiry: '',
+        manufacturer: '',
+        material: '',
+        weight: '',
+        dimensions: '',
+      },
       features: [],
       usageSteps: [],
       cautions: [],
