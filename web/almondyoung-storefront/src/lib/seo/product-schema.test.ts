@@ -17,7 +17,7 @@ const base = {
   offer: {
     price: 2000,
     currency: "KRW",
-    inventory: { availability: "https://schema.org/InStock" },
+    inventory: { availability: "https://schema.org/InStock" as const },
   },
 }
 
