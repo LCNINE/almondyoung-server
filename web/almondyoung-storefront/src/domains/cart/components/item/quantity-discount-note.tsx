@@ -2,23 +2,27 @@
 
 import { useQuantityDiscountNow } from "@/hooks/use-quantity-discount-now"
 import { useTranslations } from "next-intl"
+import type { ReactNode } from "react"
 import type { HttpTypes } from "@medusajs/types"
 import { useCart } from "@/contexts/cart-context"
-import { isTimeSaleVariant, useTimeSale } from "@/components/providers/time-sale-provider"
+import {
+  isTimeSaleVariant,
+  useTimeSale,
+} from "@/components/providers/time-sale-provider"
 import { formatPrice } from "@/lib/utils/price-utils"
 import { isMembershipGroup } from "@/lib/utils/membership-group"
 import { cartLineTierInfo } from "@/lib/utils/quantity-discount"
 
 type QuantityDiscountNoteProps = {
   item: HttpTypes.StoreCartLineItem
-  /** 다음 구간까지 수량을 올린다(재고 상한 검사는 호출 쪽 changeQuantity 가 한다) */
-  onChangeQuantity?: (quantity: number) => boolean
-  disabled?: boolean
   className?: string
 }
 
-/** 장바구니 라인의 «수량 할인 −○원»과 «N개 더 담으면 개당 X원» 안내. */
-export function QuantityDiscountNote({ item, onChangeQuantity, disabled, className }: QuantityDiscountNoteProps) {
+/** 장바구니 줄의 수량 할인을 아낀 금액, 또는 다음 구간까지 더 담으면 아끼는 금액 한 줄로 알린다. */
+export function QuantityDiscountNote({
+  item,
+  className,
+}: QuantityDiscountNoteProps) {
   const t = useTranslations("cart.items")
   const { cart } = useCart()
   const { sales } = useTimeSale()
@@ -29,32 +33,37 @@ export function QuantityDiscountNote({ item, onChangeQuantity, disabled, classNa
     isTimeSale: isTimeSaleVariant(sales, item),
     now,
   })
+
   if (quantityDiscount <= 0 && !next) return null
+
+  const bold = (chunks: ReactNode) => (
+    <strong className="font-bold">{chunks}</strong>
+  )
 
   return (
     <div className={className}>
       {quantityDiscount > 0 && (
-        <p className="text-red-500 text-xs font-medium" data-testid="line-quantity-discount">
-          {t("quantityDiscount", { amount: formatPrice(quantityDiscount) })}
+        <p
+          className="text-foreground text-xs"
+          data-testid="line-quantity-discount"
+        >
+          {t.rich("quantitySaved", {
+            amount: formatPrice(quantityDiscount),
+            b: bold,
+          })}
         </p>
       )}
-      {next && onChangeQuantity && (
-        <button
-          type="button"
-          disabled={disabled}
-          className="text-muted-foreground text-left text-xs underline-offset-2 hover:underline disabled:opacity-50"
-          onClick={() => onChangeQuantity(item.quantity + next.addQuantity)}
+      {next && (
+        <p
+          className="text-muted-foreground text-xs"
           data-testid="line-quantity-nudge"
         >
-          {t("quantityNudge", {
+          {t.rich("quantityNudgeSave", {
             count: next.addQuantity,
-            amount: formatPrice(next.unitPrice),
-            percent: next.percent,
-          })}{" "}
-          <span className="text-foreground font-medium">
-            {t("quantityNudgeAction", { count: next.addQuantity })}
-          </span>
-        </button>
+            amount: formatPrice(next.saving),
+            b: bold,
+          })}
+        </p>
       )}
     </div>
   )

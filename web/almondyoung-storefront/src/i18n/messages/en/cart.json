@@ -47,9 +47,8 @@
     "quantityAdjustedToMax": "Only {max} left in stock, so the quantity was set to {max}.",
     "timeSaleBadge": "Time sale",
     "timeSaleMembershipBadge": "Time sale member deal",
-    "quantityDiscount": "Quantity discount -{amount} KRW",
-    "quantityNudge": "Add {count} more for {amount} KRW each ({percent}% off)",
-    "quantityNudgeAction": "Add {count}"
+    "quantitySaved": "You saved <b>{amount} KRW</b> with quantity discount",
+    "quantityNudgeSave": "Add <b>{count}</b> more to save <b>{amount} KRW</b>"
   },
   "summary": {
     "title": "Order summary",
@@ -64,7 +63,8 @@
     "checkout": "Checkout",
     "checkoutWithCount": "Checkout ({count} items)",
     "checkoutFailed": "Failed to proceed to checkout. Please try again.",
-    "itemsUnavailable": "‘{items}’ is currently unavailable. Please remove it from your cart and try again."
+    "itemsUnavailable": "‘{items}’ is currently unavailable. Please remove it from your cart and try again.",
+    "orderSaving": "You save <b>{amount} KRW</b> on this order"
   },
   "mobileBar": {
     "discountTotal": "{amount} KRW off",

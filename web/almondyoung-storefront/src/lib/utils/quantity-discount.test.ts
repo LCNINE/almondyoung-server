@@ -221,21 +221,21 @@ describe("cartLineTierInfo", () => {
   it("shows the saving and the next tier for a line inside a tier", () => {
     expect(cartLineTierInfo(line(9500, 3), guest)).toEqual({
       quantityDiscount: 1500,
-      next: { addQuantity: 2, unitPrice: 9000, percent: 10 },
+      next: { addQuantity: 2, unitPrice: 9000, percent: 10, saving: 5000 },
     })
   })
 
   it("points a one-item line to the first tier", () => {
     expect(cartLineTierInfo(line(10000, 1), guest)).toEqual({
       quantityDiscount: 0,
-      next: { addQuantity: 2, unitPrice: 9500, percent: 5 },
+      next: { addQuantity: 2, unitPrice: 9500, percent: 5, saving: 1500 },
     })
   })
 
   it("uses the member price as the starting point for a member", () => {
     expect(cartLineTierInfo(line(8000, 1), { ...guest, isMember: true })).toEqual({
       quantityDiscount: 0,
-      next: { addQuantity: 2, unitPrice: 7200, percent: 10 },
+      next: { addQuantity: 2, unitPrice: 7200, percent: 10, saving: 2400 },
     })
   })
 

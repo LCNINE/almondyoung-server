@@ -405,8 +405,6 @@ function DesktopItem({
         {type === "full" && (
           <QuantityDiscountNote
             item={item}
-            onChangeQuantity={changeQuantity}
-            disabled={isPending || isUnavailable}
             className="mt-1 flex flex-col items-start gap-0.5"
           />
         )}
@@ -527,7 +525,7 @@ function DesktopItem({
                   {formatPrice(compareAtUnitPrice!)}
                   {tCart("won")}
                 </span>
-                <span className="text-red-500 text-xs font-medium">
+                <span className="text-xs font-medium text-red-500">
                   {discountPercentage}%
                 </span>
               </div>
@@ -562,7 +560,7 @@ function DesktopItem({
                 {formatPrice(compareAtTotalPrice ?? 0)}
                 {tCart("won")}
               </span>
-              <span className="text-red-500 text-xs font-medium">
+              <span className="text-xs font-medium text-red-500">
                 {discountPercentage}%
               </span>
             </div>
@@ -723,8 +721,6 @@ function MobileItem({
             <ShippingGroupNotice item={item} className="mt-0.5" />
             <QuantityDiscountNote
               item={item}
-              onChangeQuantity={changeQuantity}
-              disabled={isPending || isUnavailable}
               className="mt-0.5 flex flex-col items-start gap-0.5"
             />
             {isUnavailable && (
@@ -827,7 +823,7 @@ function MobileItem({
 
           <div className="text-right">
             {(discountPercentage ?? 0) > 0 && (
-              <span className="text-red-500 mr-1 text-xs font-medium">
+              <span className="mr-1 text-xs font-medium text-red-500">
                 {discountPercentage}%
               </span>
             )}

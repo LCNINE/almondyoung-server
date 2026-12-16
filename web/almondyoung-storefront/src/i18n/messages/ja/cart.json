@@ -47,9 +47,8 @@
     "quantityAdjustedToMax": "在庫が{max}個のため、{max}個に調整しました。",
     "timeSaleBadge": "タイムセール",
     "timeSaleMembershipBadge": "タイムセール会員特価",
-    "quantityDiscount": "まとめ買い割引 -{amount}ウォン",
-    "quantityNudge": "あと{count}個で1個あたり{amount}ウォン（{percent}%割引）",
-    "quantityNudgeAction": "{count}個追加"
+    "quantitySaved": "まとめ買い割引で<b>{amount}ウォン</b>お得になりました",
+    "quantityNudgeSave": "あと<b>{count}個</b>で<b>{amount}ウォン</b>お得"
   },
   "summary": {
     "title": "ご注文金額",
@@ -64,7 +63,8 @@
     "checkout": "購入する",
     "checkoutWithCount": "{count}点の商品を購入する",
     "checkoutFailed": "注文の進行に失敗しました。もう一度お試しください。",
-    "itemsUnavailable": "「{items}」は現在購入できない商品です。カートから削除して再度お試しください。"
+    "itemsUnavailable": "「{items}」は現在購入できない商品です。カートから削除して再度お試しください。",
+    "orderSaving": "今回の注文で<b>{amount}ウォン</b>お得"
   },
   "mobileBar": {
     "discountTotal": "合計{amount}ウォン割引",
