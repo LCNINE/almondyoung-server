@@ -1,0 +1,321 @@
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import type { ApiClient } from '../../core/data/httpClient';
+import type { WorkRuntime } from '../../core/operations/OperationContext';
+import { createTestWorkRuntime } from '../../domains/inbound/__fixtures__/workRuntime';
+import type { ExpectedArrivalsResult } from '../../domains/inbound/types';
+import {
+  press,
+  renderStation,
+  scan,
+  stationPrefs,
+  typeHuman,
+} from '../outbound/__fixtures__/renderStation';
+import { PoReceiveWork } from './PoReceiveWork';
+
+vi.mock('../../domains/inbound/saveFeedback', () => ({
+  playInboundSaved: vi.fn(),
+  playInboundSaveFailed: vi.fn(),
+  primeInboundSaveSound: vi.fn(),
+}));
+
+const line = (
+  skuId: string,
+  skuName: string,
+  outstandingQty: number,
+  extra: Record<string, unknown> = {}
+) => ({
+  skuId,
+  skuName,
+  skuCode: skuId.toUpperCase(),
+  orderedQty: outstandingQty,
+  receivedQty: 0,
+  outstandingQty,
+  expectedArrival: null,
+  ...extra,
+});
+
+const ARRIVALS: ExpectedArrivalsResult = {
+  warehouseId: 'w-1',
+  totalDocuments: 1,
+  totalOutstandingQuantity: 23,
+  arrivals: [
+    {
+      source: 'purchase_order',
+      documentId: 'po-1',
+      type: 'domestic',
+      supplier: { id: 'sup-1', name: '르아리컴퍼니' },
+      expectedDate: null,
+      totalOutstandingQuantity: 23,
+      lines: [
+        line('s1', '실크모', 10, {
+          barcode: '8801',
+          usualLocationCode: 'A-01-08',
+        }),
+        line('s2', '글루', 3, { barcode: '8802' }),
+        line('s3', '패드', 10),
+      ],
+    },
+  ],
+};
+
+const SKU_OF: Record<string, string> = {
+  '8801': 's1',
+  '8802': 's2',
+  '8803': 's3',
+  '7777': 'other',
+};
+
+interface Call {
+  path: string;
+  method?: string;
+  body?: unknown;
+  idempotencyKey?: string;
+}
+
+async function setup(hooks: { inspect?: () => Promise<void> } = {}) {
+  const calls: Call[] = [];
+  const client: ApiClient = {
+    request: (async (o: Call) => {
+      calls.push(o);
+      if (o.path.startsWith('/inventory/expected-arrivals')) return ARRIVALS;
+      if (o.path.startsWith('/inventory/skus?barcode=')) {
+        const id = SKU_OF[o.path.split('=')[1]];
+
+        return id
+          ? [
+              {
+                id,
+                code: id,
+                name: id,
+                currentStock: 0,
+                safetyStock: 0,
+                barcodes: [],
+              },
+            ]
+          : [];
+      }
+      if (o.path === '/purchase-orders/po-1/inspections') {
+        await hooks.inspect?.();
+        const lines = (
+          o.body as { lines: { skuId: string; countedQty: number }[] }
+        ).lines;
+
+        return {
+          inspectionId: 'i-1',
+          poId: 'po-1',
+          receiptId: 'r-1',
+          extraReceiptId: null,
+          lines: lines.map((item) => ({
+            skuId: item.skuId,
+            receivedQty: item.countedQty,
+            extraQty: 0,
+            discrepancy: null,
+          })),
+        };
+      }
+      throw new Error(`${o.path} → 404`);
+    }) as unknown as ApiClient['request'],
+  };
+  const runtime = createTestWorkRuntime(client) as unknown as WorkRuntime;
+  const prefs = stationPrefs();
+  const mount = () =>
+    renderStation(() => <PoReceiveWork poId="po-1" />, {
+      runtime,
+      prefs,
+      path: '/inbound',
+    });
+  const view = mount();
+  await waitFor(() =>
+    expect(document.querySelector('[data-sku-name="실크모"]')).not.toBeNull()
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('region', { name: '발주 입고' })).toHaveAttribute(
+      'aria-busy',
+      'false'
+    )
+  );
+
+  return {
+    view,
+    mount,
+    inspections: () =>
+      calls.filter((call) => call.path === '/purchase-orders/po-1/inspections'),
+  };
+}
+
+const lineOf = (name: string) =>
+  screen
+    .getByRole('list', { name: '이 발주로 올 상품' })
+    .querySelector(`[data-sku-name="${name}"]`) as HTMLElement;
+
+const countOf = (name: string) =>
+  lineOf(name).querySelector('[data-col="count"]')?.textContent;
+
+async function scanTimes(code: string, times: number, name: string) {
+  const before = Number(countOf(name)?.split('/')[0] ?? 0);
+  for (let i = 0; i < times; i += 1) {
+    scan(code);
+    await waitFor(() =>
+      expect(Number(countOf(name)?.split('/')[0])).toBe(before + i + 1)
+    );
+  }
+}
+
+const progress = () => screen.getByRole('status', { name: '진행' }).textContent;
+
+describe('PoReceiveWork', () => {
+  it('찍을 때마다 1개씩 늘고 합계가 바뀐다', async () => {
+    await setup();
+    expect(screen.getByText('상품을 찍으세요')).toBeInTheDocument();
+    expect(
+      screen.getByText(/입고 · 르아리컴퍼니 · 국내 발주/)
+    ).toBeInTheDocument();
+
+    await scanTimes('8802', 3, '글루');
+    await scanTimes('8801', 4, '실크모');
+
+    expect(countOf('실크모')).toBe('4 / 10');
+    expect(progress()).toBe('7 / 23');
+    expect(lineOf('실크모')).toHaveAttribute('aria-current', 'true');
+    expect(lineOf('실크모').textContent).toContain('8801 · 평소 선반 A-01-08');
+    expect(lineOf('글루').textContent).toContain('다 받음');
+    const side = screen.getByRole('region', { name: '지금 받는 상품' });
+    expect(
+      within(side).getByRole('button', { name: '받은 수 4' })
+    ).toBeInTheDocument();
+    expect(within(side).getByText(/10개가 와야 해요/)).toBeInTheDocument();
+  });
+
+  it('가운데 숫자를 누르면 키패드가 열리고 처음 누른 숫자가 새로 쓴다', async () => {
+    await setup();
+    await scanTimes('8801', 1, '실크모');
+
+    await userEvent.click(screen.getByRole('button', { name: '받은 수 1' }));
+    const pad = screen.getByRole('group', { name: '숫자 키패드' });
+    await userEvent.click(within(pad).getByRole('button', { name: '1' }));
+    await waitFor(() => expect(countOf('실크모')).toBe('1 / 10'));
+    await userEvent.click(within(pad).getByRole('button', { name: '2' }));
+
+    await waitFor(() => expect(countOf('실크모')).toBe('12 / 10'));
+    expect(lineOf('실크모').textContent).toContain('2개 더 옴');
+
+    await userEvent.click(within(pad).getByRole('button', { name: '확인' }));
+    expect(screen.queryByRole('group', { name: '숫자 키패드' })).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: '하나 빼기' }));
+    await waitFor(() => expect(countOf('실크모')).toBe('11 / 10'));
+  });
+
+  it('방금 찍은 것 되돌리기는 마지막에 센 줄에서 하나 뺀다', async () => {
+    await setup();
+    await scanTimes('8801', 2, '실크모');
+    await scanTimes('8802', 1, '글루');
+
+    press('F9');
+    await waitFor(() => expect(countOf('글루')).toBe('0 / 3'));
+    expect(countOf('실크모')).toBe('2 / 10');
+  });
+
+  it('덜 왔어요로 사유를 고르면 줄에 붙고 본문에 실린다', async () => {
+    const { inspections } = await setup();
+    await scanTimes('8801', 4, '실크모');
+
+    press('F11');
+    expect(
+      await screen.findByText('왜 덜 왔는지 고르세요')
+    ).toBeInTheDocument();
+    await typeHuman(['5']);
+    expect(countOf('실크모')).toBe('4 / 10');
+    await typeHuman(['2']);
+    await waitFor(() =>
+      expect(lineOf('실크모').textContent).toContain('· 파손')
+    );
+
+    press('F10');
+    expect(
+      await screen.findByText(/한 번 더 누르면 받은 만큼 입고해요/)
+    ).toBeInTheDocument();
+    expect(inspections()).toHaveLength(0);
+    press('F10');
+
+    await waitFor(() => expect(inspections()).toHaveLength(1));
+    expect(inspections()[0].body).toMatchObject({
+      warehouseId: 'w-1',
+      lines: [
+        { skuId: 's1', countedQty: 4, reason: 'damaged' },
+        { skuId: 's2', countedQty: 0, reason: 'not_arrived' },
+        { skuId: 's3', countedQty: 0, reason: 'not_arrived' },
+      ],
+    });
+    expect(await screen.findByText('입고 검수 완료')).toBeInTheDocument();
+  });
+
+  it('모두 맞으면 오른쪽 입고 끝내기를 두 번 눌러 보낸다', async () => {
+    const { inspections } = await setup();
+    await scanTimes('8802', 3, '글루');
+    await scanTimes('8801', 1, '실크모');
+    await typeHuman(['1', '0']);
+    await waitFor(() => expect(countOf('실크모')).toBe('10 / 10'));
+    await scanTimes('8803', 1, '패드');
+    await typeHuman(['1', '0']);
+    await waitFor(() => expect(countOf('패드')).toBe('10 / 10'));
+
+    expect(screen.getByText('모두 받았어요')).toBeInTheDocument();
+    const side = screen.getByRole('region', { name: '지금 받는 상품' });
+    await userEvent.click(
+      within(side).getByRole('button', { name: /입고 끝내기/ })
+    );
+    expect(inspections()).toHaveLength(0);
+    await userEvent.click(
+      within(side).getByRole('button', { name: /입고 끝내기/ })
+    );
+
+    await waitFor(() => expect(inspections()).toHaveLength(1));
+    expect(inspections()[0].body).toMatchObject({
+      lines: [
+        { skuId: 's1', countedQty: 10 },
+        { skuId: 's2', countedQty: 3 },
+        { skuId: 's3', countedQty: 10 },
+      ],
+    });
+  });
+
+  it('결과를 모르면 보내는 중으로 잠그고, 다시 열면 같은 키·같은 본문으로 보낸다', async () => {
+    let release: () => void = () => {};
+    const { inspections, view, mount } = await setup({
+      inspect: () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    });
+    await scanTimes('8801', 2, '실크모');
+    press('F10');
+    press('F10');
+    await waitFor(() => expect(inspections()).toHaveLength(1));
+    expect(await screen.findByText(/보내는 중/)).toBeInTheDocument();
+
+    scan('8801');
+    await act(async () => {});
+    expect(countOf('실크모')).toBe('2 / 10');
+
+    view.unmount();
+    mount();
+    await act(async () => release());
+
+    expect(await screen.findByText('입고 검수 완료')).toBeInTheDocument();
+    const keys = new Set(inspections().map((call) => call.idempotencyKey));
+    expect(keys.size).toBe(1);
+  });
+
+  it('발주에 없는 상품을 찍으면 알리고 세지 않는다', async () => {
+    await setup();
+    scan('7777');
+
+    expect(
+      await screen.findByText('이 발주에 없는 상품이에요')
+    ).toBeInTheDocument();
+    expect(progress()).toBe('0 / 23');
+  });
+});

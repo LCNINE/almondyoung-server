@@ -7,6 +7,7 @@ import {
   digitEntry,
   keyEntry,
 } from './commandSheet';
+import { PO_RECEIVE_ACTIONS } from './inbound/poReceiveActions';
 import { RETURNS_ACTIONS } from './returns/returnsActions';
 
 describe('명령 바코드 시트', () => {
@@ -51,6 +52,17 @@ describe('명령 바코드 시트', () => {
       { key: 'F10', label: RETURNS_ACTIONS.finish.label },
       { key: 'F11', label: RETURNS_ACTIONS.short.label },
       { key: 'Escape', label: RETURNS_ACTIONS.back.label },
+    ]);
+  });
+
+  it('넷째 절은 발주 입고 — 화면 선언 상수에서', () => {
+    expect(COMMAND_SHEET_SECTIONS[3].title).toBe('발주 입고');
+    expect(COMMAND_SHEET_SECTIONS[3].actions).toEqual([
+      { key: 'F9', label: PO_RECEIVE_ACTIONS.undo.label },
+      { key: 'F10', label: PO_RECEIVE_ACTIONS.finish.label },
+      { key: 'F11', label: PO_RECEIVE_ACTIONS.short.label },
+      { key: 'F12', label: PO_RECEIVE_ACTIONS.label.label },
+      { key: 'Escape', label: PO_RECEIVE_ACTIONS.back.label },
     ]);
   });
 

@@ -82,6 +82,7 @@ describe('poTally', () => {
   });
 
   it('모든 줄이 맞을 때만 다 받은 것이다', () => {
+    expect(poTotals([], emptyTally()).complete).toBe(false);
     let t = setCount(lines, emptyTally(), 'silk', 10);
     t = setCount(lines, t, 'glue', 3);
 

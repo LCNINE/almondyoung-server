@@ -280,6 +280,65 @@ function CountPanel({
   );
 }
 
+export function InspectionDoneCard({
+  title,
+  done,
+  onLeave,
+}: {
+  title: string;
+  done: NonNullable<InspectionDraft['done']>;
+  onLeave: (to: '/inbound' | '/putaway') => void;
+}) {
+  const stats = [
+    { label: '확인', value: done.counted, warn: false },
+    { label: '부족', value: done.short, warn: done.short > 0 },
+    { label: '초과', value: done.over, warn: done.over > 0 },
+  ];
+
+  return (
+    <div className="mx-auto flex max-w-[520px] flex-col items-center rounded-2xl border border-[#e4e4e7] bg-white p-8 text-center">
+      <span className="flex size-20 items-center justify-center rounded-full bg-[#16a34a] text-4xl text-white">
+        ✓
+      </span>
+      <h2 className="mt-4 text-2xl font-extrabold">입고 검수 완료</h2>
+      <p className="text-sm text-[#71717a]">{title}</p>
+      <dl className="mt-5 grid w-full grid-cols-3 gap-2">
+        {stats.map((stat) => (
+          <div key={stat.label} className="rounded-xl bg-[#f4f4f5] py-3">
+            <dt className="text-xs text-[#71717a]">{stat.label}</dt>
+            <dd
+              className={`text-xl font-extrabold ${stat.warn ? 'text-[#dc2626]' : ''}`}
+            >
+              {stat.value}개
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-4 w-full rounded-xl bg-[#f4f4f5] px-4 py-3.5 text-left text-sm leading-normal">
+        <b>상품을 입고존에 놓으세요.</b>
+        <br />
+        적치 대기 {done.received}개로 넘어가요. 선반에 올리면 출고할 수 있어요.
+      </p>
+      <div className="mt-6 flex w-full gap-2.5">
+        <button
+          type="button"
+          className="h-14 flex-1 rounded-[14px] border border-[#d4d7dd] bg-white text-base font-semibold"
+          onClick={() => onLeave('/inbound')}
+        >
+          다른 발주 검수
+        </button>
+        <button
+          type="button"
+          className="h-14 flex-[1.4] rounded-[14px] bg-[#18181b] text-[17px] font-extrabold text-white"
+          onClick={() => onLeave('/putaway')}
+        >
+          바로 적치하기
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function PoInspectionContent({
   poId,
   layout,
@@ -481,57 +540,14 @@ function PoInspectionContent({
   }
 
   if (step === 'done' && draft.value.done) {
-    const done = draft.value.done;
-    const stats = [
-      { label: '확인', value: done.counted, warn: false },
-      { label: '부족', value: done.short, warn: done.short > 0 },
-      { label: '초과', value: done.over, warn: done.over > 0 },
-    ];
-
     return (
       <div className="space-y-6" aria-busy={!draft.ready}>
         <Stepper step="done" />
-        <div className="mx-auto flex max-w-[520px] flex-col items-center rounded-2xl border border-[#e4e4e7] bg-white p-8 text-center">
-          <span className="flex size-20 items-center justify-center rounded-full bg-[#16a34a] text-4xl text-white">
-            ✓
-          </span>
-          <h2 className="mt-4 text-2xl font-extrabold">입고 검수 완료</h2>
-          <p className="text-sm text-[#71717a]">{title}</p>
-          <dl className="mt-5 grid w-full grid-cols-3 gap-2">
-            {stats.map((stat) => (
-              <div key={stat.label} className="rounded-xl bg-[#f4f4f5] py-3">
-                <dt className="text-xs text-[#71717a]">{stat.label}</dt>
-                <dd
-                  className={`text-xl font-extrabold ${stat.warn ? 'text-[#dc2626]' : ''}`}
-                >
-                  {stat.value}개
-                </dd>
-              </div>
-            ))}
-          </dl>
-          <p className="mt-4 w-full rounded-xl bg-[#f4f4f5] px-4 py-3.5 text-left text-sm leading-normal">
-            <b>상품을 입고존에 놓으세요.</b>
-            <br />
-            적치 대기 {done.received}개로 넘어가요. 선반에 올리면 출고할 수
-            있어요.
-          </p>
-          <div className="mt-6 flex w-full gap-2.5">
-            <button
-              type="button"
-              className="h-14 flex-1 rounded-[14px] border border-[#d4d7dd] bg-white text-base font-semibold"
-              onClick={() => void leave('/inbound')}
-            >
-              다른 발주 검수
-            </button>
-            <button
-              type="button"
-              className="h-14 flex-[1.4] rounded-[14px] bg-[#18181b] text-[17px] font-extrabold text-white"
-              onClick={() => void leave('/putaway')}
-            >
-              바로 적치하기
-            </button>
-          </div>
-        </div>
+        <InspectionDoneCard
+          title={title}
+          done={draft.value.done}
+          onLeave={(to) => void leave(to)}
+        />
       </div>
     );
   }

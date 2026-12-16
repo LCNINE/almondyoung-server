@@ -105,7 +105,7 @@ export function poTotals(lines: readonly ExpectedArrivalLine[], t: PoTally) {
   return {
     received: rows.reduce((sum, row) => sum + row.received, 0),
     expected: rows.reduce((sum, row) => sum + row.expected, 0),
-    complete: rows.every((row) => row.state === 'done'),
+    complete: rows.length > 0 && rows.every((row) => row.state === 'done'),
     shortKinds: rows.filter((row) => row.received < row.expected).length,
   };
 }
