@@ -49,8 +49,11 @@ function amountOf(item: ReturnItem, t: Tally, mark: Mark): number {
 
 function withCount(counts: ParcelCounts, itemId: string, qty: number) {
   const next = new Map(counts);
-  if (qty > 0) next.set(itemId, qty);
-  else next.delete(itemId);
+  if (qty > 0) {
+    next.set(itemId, qty);
+  } else {
+    next.delete(itemId);
+  }
 
   return next;
 }
@@ -82,7 +85,6 @@ export function startTally(view: ReturnView, firstScan?: string): Tally {
   return result.kind === 'unknown' ? empty : result.tally;
 }
 
-/** 남은 수가 있는 항목이면 새로 하나 센다. 남은 수가 없거나 미도착으로 닫혔으면 고르기만 한다 */
 export function scanTally(
   view: ReturnView,
   t: Tally,
@@ -119,7 +121,6 @@ export function selectItem(t: Tally, itemId: string): Tally {
   return { ...t, current: itemId };
 }
 
-/** 방금 찍은(고른) 상품 한 개를 from 에서 to 로. 옮길 것이 없으면 null */
 export function markCurrent(
   view: ReturnView,
   t: Tally,
@@ -136,7 +137,6 @@ export function markCurrent(
   };
 }
 
-/** 마지막 기록 하나를 되돌린다. 찍기를 빼서 찍은 수가 불량 + 보류보다 적어지면 그 항목의 표시도 줄인다 */
 export function undoLast(view: ReturnView, t: Tally): Tally | null {
   const last = t.history[t.history.length - 1];
   if (!last) return null;
@@ -181,7 +181,6 @@ export function undoLast(view: ReturnView, t: Tally): Tally | null {
   return next;
 }
 
-/** 숫자로 친 값은 줄의 찍은 수 누계다. 친 뒤 그 항목의 기록은 되돌리기에서 빠진다 */
 export function setTypedCount(
   view: ReturnView,
   t: Tally,
@@ -259,7 +258,6 @@ export function inspectionBody(view: ReturnView, t: Tally) {
   });
 }
 
-/** 도착 응답 뷰의 이미 도착에 들어갔으니 새로 센 수와 그 찍기 기록을 비운다. 표시는 남긴다 */
 export function afterArrival(t: Tally): Tally {
   return {
     ...t,

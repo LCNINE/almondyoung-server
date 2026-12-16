@@ -399,6 +399,32 @@ describe('Task 3 리뷰 — 입력', () => {
   });
 });
 
+describe('브랜치 리뷰', () => {
+  it('보류 뒤 숫자로 수량을 줄여도 남은 보류를 양품으로 되돌릴 수 있다', async () => {
+    setupReturns({ returns: [BIG] });
+    await openReturn('O-1006');
+    await typeHuman(['1', '2']);
+    press('F8');
+    await typeHuman(['2']);
+    await typeHuman(['1', '1']);
+
+    expect(countOf('cri-6a')).toBe('11 / 12');
+    fireEvent.click(
+      within(side()).getByRole('button', { name: '양품으로 되돌리기' })
+    );
+
+    expect(marksOf('cri-6a')).toBe('8806001 · 양품 11 · 불량 0');
+  });
+
+  it('미도착으로 닫힌 반품을 숨긴 상품으로 찍어 열어도 보이는 줄을 고른다', async () => {
+    setupReturns({ returns: [{ ...PARTIAL, missingClosed: true }] });
+    await openByScan('8801003');
+
+    expect(itemRow('cri-2')).toHaveAttribute('aria-current', 'true');
+    expect(within(side()).getByText('헤어클립 집게핀')).toBeInTheDocument();
+  });
+});
+
 describe('불량·보류로 바꾸기', () => {
   it('F8 은 고르기를 열고 1 은 불량, 줄과 오른쪽이 바뀐다', async () => {
     setupReturns({ returns: [TWO] });

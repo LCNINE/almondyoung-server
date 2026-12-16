@@ -92,7 +92,6 @@ export type CustomerReturnView = {
       barcodes: string[];
       /** 검수한 물건을 다시 꽂을 대표 선반(sku_shelf_positions). 정해지지 않았으면 null */
       shelfCode: string | null;
-      /** SKU 사진 업로드 id — 없으면 빈 배열 */
       imageFileIds: string[];
     }>;
   }>;

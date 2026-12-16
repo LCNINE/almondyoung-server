@@ -97,8 +97,18 @@ export function ReturnWork({
   const [view, setView] = useState(opened);
   const [opening] = useState(() => {
     const first = startTally(opened, firstScan);
+    const hidden =
+      opened.csResolution?.missing != null &&
+      opened.lines.some((line) =>
+        line.items.some(
+          (item) => item.id === first.current && item.arrivedQty === 0
+        )
+      );
 
-    return { tally: first, counted: first.counts.size > 0 };
+    return {
+      tally: hidden ? { ...first, current: null } : first,
+      counted: first.counts.size > 0,
+    };
   });
   const [tally, setTally] = useState<Tally>(opening.tally);
   const tallyRef = useRef(tally);
@@ -139,6 +149,14 @@ export function ReturnWork({
   const marked = totals.rejected + totals.held > 0;
   const touched = tally.counts.size > 0 || tally.history.length > 0 || marked;
   const outcome = confirmOutcome(view);
+  const revert: Mark | null =
+    said === 'rejected' || said === 'held'
+      ? said
+      : said === null && current !== null && current.held > 0
+        ? 'held'
+        : said === null && current !== null && current.rejected > 0
+          ? 'rejected'
+          : null;
 
   const commit = (next: Tally) => {
     tallyRef.current = next;
@@ -239,6 +257,7 @@ export function ReturnWork({
 
     commit(next);
     setSaid(to);
+    setFresh(true);
     setAlert(null);
   };
 
@@ -572,11 +591,7 @@ export function ReturnWork({
   useStationActions(actions);
   useStationKeyHints(KEY_HINTS);
   const markDrawn =
-    !choosing &&
-    current !== null &&
-    current.good > 0 &&
-    said !== 'rejected' &&
-    said !== 'held';
+    !choosing && current !== null && current.good > 0 && revert === null;
   useShowActions(
     choosing
       ? [RETURNS_ACTIONS.back.id]
@@ -648,6 +663,7 @@ export function ReturnWork({
             held={totals.held > 0}
             armedNote={finishArmed}
             locked={locked}
+            revert={revert}
             finishLabel={actions[2].label}
             view={view}
             onChoose={chooseOpen}
@@ -836,6 +852,7 @@ function ReturnSide({
   onCancel,
   onFinish,
   locked,
+  revert,
   finishLabel,
 }: {
   row: TallyRow | null;
@@ -850,6 +867,7 @@ function ReturnSide({
   onCancel(): void;
   onFinish(): void;
   locked: boolean;
+  revert: Mark | null;
   finishLabel: string;
 }) {
   const BIG =
@@ -918,11 +936,11 @@ function ReturnSide({
                 취소 <KeyTag>Esc</KeyTag>
               </button>
             </div>
-          ) : said === 'rejected' || said === 'held' ? (
+          ) : revert ? (
             <button
               type="button"
               disabled={locked}
-              onClick={() => onMark(said, 'good')}
+              onClick={() => onMark(revert, 'good')}
               className="self-start rounded-[10px] border border-[#d4d4d8] px-4 py-2 text-[15px] font-bold"
             >
               양품으로 되돌리기
