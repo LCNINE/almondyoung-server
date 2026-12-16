@@ -211,6 +211,14 @@ const lineOf = (name: string) =>
 const countOf = (name: string) =>
   lineOf(name)?.querySelector('[data-col="count"]')?.textContent;
 
+const settled = () =>
+  waitFor(() =>
+    expect(screen.getByRole('region', { name: '적치' })).toHaveAttribute(
+      'aria-busy',
+      'false'
+    )
+  );
+
 const ready = async () => {
   await waitFor(() =>
     expect(document.querySelector('[data-sku-name="실크모"]')).not.toBeNull()
@@ -306,6 +314,7 @@ describe('PutawayWork', () => {
     scan('A-01-08');
     await waitFor(() => expect(countOf('실크모')).toBe('30 / 30'));
 
+    await settled();
     press('F9');
     expect(
       await screen.findByText(
@@ -345,6 +354,7 @@ describe('PutawayWork', () => {
     await waitFor(() =>
       expect(lineOf('글루')).toHaveAttribute('aria-current', 'true')
     );
+    await settled();
     scan('C-03-02');
 
     await waitFor(() => expect(puts()).toHaveLength(2));
@@ -374,6 +384,7 @@ describe('PutawayWork', () => {
     await waitFor(() => expect(lists().length).toBeGreaterThan(before));
     await waitFor(() => expect(countOf('실크모')).toBe('0 / 12'));
 
+    await settled();
     scan('A-01-08');
     await waitFor(() => expect(puts()).toHaveLength(2));
     expect(puts()[1].body).toMatchObject({ quantity: 12 });
@@ -600,6 +611,7 @@ describe('PutawayWork', () => {
 
     scan('A-01-08');
     await waitFor(() => expect(countOf('실크모')).toBe('30 / 30'));
+    await settled();
     press('F9');
 
     expect(

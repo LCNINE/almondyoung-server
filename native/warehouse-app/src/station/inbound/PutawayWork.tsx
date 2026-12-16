@@ -206,6 +206,7 @@ function PutawayContent() {
       });
       if (!mounted.current) return;
 
+      hold(false);
       setLog((prev) => [
         ...prev,
         {
