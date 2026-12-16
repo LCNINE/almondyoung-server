@@ -226,7 +226,7 @@ function PutawayContent() {
             : '')
       );
       signal('success');
-      await reread();
+      void reread();
     } catch (error) {
       if (!mounted.current) return;
 
@@ -378,7 +378,7 @@ function PutawayContent() {
       setChosen(last.lineId);
       setNotice(`${last.shelfCode}의 ${last.qty}개를 입고존으로 돌렸어요`);
       signal('success');
-      await reread();
+      void reread();
     } catch (error) {
       if (mounted.current) fail(errorMessage(error));
     } finally {

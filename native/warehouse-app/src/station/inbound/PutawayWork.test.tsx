@@ -59,6 +59,7 @@ async function setup(
     pages?: PutawayPendingItem[][];
     listFails?: boolean;
     failList?: () => boolean;
+    slowList?: () => boolean;
     shelf?: () => Promise<void>;
     putaway?: (body: { quantity: number }) => void;
     workLogId?: boolean;
@@ -86,6 +87,8 @@ async function setup(
     request: (async (o: Call) => {
       calls.push(o);
       if (o.path.startsWith('/inbound/putaway/pending')) {
+        if (hooks.slowList?.())
+          await new Promise((resolve) => setTimeout(resolve, 2000));
         if (hooks.listFails || hooks.failList?.())
           throw new ApiError('GET → 503', 503);
 
@@ -512,13 +515,9 @@ describe('PutawayWork', () => {
   });
 
   it('결과를 모르는 적치가 남아 있으면 다시 들어와도 선반을 찍어 보내지 않는다', async () => {
-    let uncertain = true;
     const { puts, view, mount } = await setup({
       putaway: () => {
-        if (uncertain) {
-          uncertain = false;
-          throw new ApiError('POST /inbound/putaway → 503', 503);
-        }
+        throw new ApiError('POST /inbound/putaway → 503', 503);
       },
     });
     await ready();
@@ -527,7 +526,13 @@ describe('PutawayWork', () => {
 
     view.unmount();
     mount();
-    await ready();
+    await waitFor(() =>
+      expect(document.querySelector('[data-sku-name="글루"]')).not.toBeNull()
+    );
+    expect(screen.getByRole('region', { name: '적치' })).toHaveAttribute(
+      'aria-busy',
+      'true'
+    );
     await userEvent.click(lineOf('글루'));
     scan('C-03-02');
     await act(async () => {});
@@ -585,5 +590,23 @@ describe('PutawayWork', () => {
 
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(puts()[0].body).toMatchObject({ lineId: 'l1', quantity: 30 });
+  });
+
+  it('적치 뒤 목록을 다시 읽는 동안에도 바로 되돌리거나 다음 선반을 찍을 수 있다', async () => {
+    let slow = false;
+    const { puts } = await setup({ slowList: () => slow });
+    await ready();
+    slow = true;
+
+    scan('A-01-08');
+    await waitFor(() => expect(countOf('실크모')).toBe('30 / 30'));
+    press('F9');
+
+    expect(
+      await screen.findByText(/한 번 더 누르면 A-01-08 의 30개를/)
+    ).toBeInTheDocument();
+    scan('C-03-02');
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(puts()[1].body).toMatchObject({ lineId: 'l2', quantity: 5 });
   });
 });
