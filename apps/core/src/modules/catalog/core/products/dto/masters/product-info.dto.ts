@@ -33,6 +33,12 @@ export class ProductInfoDto {
   @MaxLength(200)
   capacity?: string;
 
+  @ApiProperty({ description: '구성', required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  composition?: string;
+
   @ApiProperty({ description: '유효일자', required: false })
   @IsOptional()
   @IsString()

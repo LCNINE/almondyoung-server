@@ -2,8 +2,10 @@ import { fetchWithRefresh } from '@/lib/api/fetch-with-refresh';
 import {
   type ExtractResult,
   IMAGES_PER_CHUNK,
+  type ProductInfoSuggestion,
   chunkFileIds,
   mergeExtractResults,
+  toProductInfoSuggestion,
 } from '@packages/product-description';
 
 export type DraftProgress =
@@ -39,7 +41,11 @@ export async function generateAiDraft(params: {
   presetId?: string;
   hint?: string;
   onProgress?: (progress: DraftProgress) => void;
-}): Promise<{ markdown: string; truncated: boolean }> {
+}): Promise<{
+  markdown: string;
+  truncated: boolean;
+  suggestion: ProductInfoSuggestion;
+}> {
   const { fileIds, productName, presetId, hint, onProgress } = params;
   const chunks = chunkFileIds(fileIds, IMAGES_PER_CHUNK);
 
@@ -61,9 +67,10 @@ export async function generateAiDraft(params: {
 
   onProgress?.({ phase: 'composing' });
 
+  const merged = mergeExtractResults(results);
   const composed = await postJson<{ markdown?: string; truncated?: boolean }>(
     '/api/proxy/ai/product-description/compose',
-    { result: mergeExtractResults(results), productName, presetId, hint },
+    { result: merged, productName, presetId, hint },
     'AI 초안 생성에 실패했습니다.'
   );
 
@@ -74,5 +81,6 @@ export async function generateAiDraft(params: {
   return {
     markdown: composed.markdown,
     truncated: composed.truncated ?? false,
+    suggestion: toProductInfoSuggestion(merged),
   };
 }

@@ -3,6 +3,7 @@
 import { type ChangeEvent, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
+import type { ProductInfoSuggestion } from '@packages/product-description';
 import { Button } from '@/components/ui/button';
 import {
   PRODUCT_DESCRIPTION_IMAGE_CONTEXT_ID,
@@ -22,7 +23,7 @@ type Props = {
   productName?: string;
   /** 고른 양식 ID. 없으면 서버의 기본 프롬프트를 쓴다. */
   presetId?: string;
-  onGenerated: (markdown: string) => void;
+  onGenerated: (markdown: string, suggestion: ProductInfoSuggestion) => void;
 };
 
 export function AiDraftButton({
@@ -87,7 +88,7 @@ export function AiDraftButton({
         render();
       }, 1000);
 
-      const { markdown, truncated } = await generateAiDraft({
+      const { markdown, truncated, suggestion } = await generateAiDraft({
         fileIds: uploads.map((upload) => upload.id),
         productName,
         presetId,
@@ -103,7 +104,7 @@ export function AiDraftButton({
         },
       });
 
-      onGenerated(markdown);
+      onGenerated(markdown, suggestion);
       toast.success(`AI 초안을 넣었습니다. (${elapsed}초)`, {
         id: toastId,
         description: truncated

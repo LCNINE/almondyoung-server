@@ -21,6 +21,11 @@ import { useProductDetailSuspense } from '@/lib/services/products/use-product-de
 import { ProductDescriptionFocusEditor } from './product-description-focus-editor';
 import { ProductDescriptionMarkdown } from './product-description-markdown';
 import { shouldShowFloatingCollapse } from './product-description-floating-collapse';
+import {
+  type ProductInfoDraft,
+  toProductInfoDraft,
+  toProductInfoSaveDto,
+} from './product-info-fill';
 
 type Props = { masterId: string; versionId: string | null };
 
@@ -104,16 +109,19 @@ function ProductDetailDescriptionContent({
     sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const handleSave = (value: string) => {
+  const handleSave = (value: string, info: ProductInfoDraft) => {
     if (!data.versionId) return;
     updateVersion.mutate(
       {
         masterId,
         versionId: data.versionId,
-        dto: { description: value.trim().length > 0 ? value : null },
+        dto: {
+          description: value.trim().length > 0 ? value : null,
+          ...toProductInfoSaveDto(info),
+        },
       },
       {
-        onSuccess: () => toast.success('상품 상세설명을 저장했습니다.'),
+        onSuccess: () => toast.success('상세설명과 상품정보를 저장했습니다.'),
         onError: (err) =>
           toast.error(
             err instanceof Error
@@ -238,6 +246,7 @@ function ProductDetailDescriptionContent({
           open={overlayOpen}
           onOpenChange={setOverlayOpen}
           initialValue={data.description ?? ''}
+          initialInfo={toProductInfoDraft(data.brand, data.productInfo)}
           productName={data.name}
           onSave={handleSave}
           pending={updateVersion.isPending}

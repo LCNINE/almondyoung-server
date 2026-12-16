@@ -11,7 +11,7 @@ import { ProductSkuMappingService } from '../../../../product-matching/services/
 import { SuppliersService } from '../../../../inventory/suppliers/services/suppliers.service';
 import type { VariantStockPolicyDto } from '../../../../product-matching/dto/variant-matching-batch.dto';
 import { extractSimplePrices, isPricingEditable, SimplePrices } from './form-export.pricing-judge';
-import { PRICING_SENTINEL } from './form-export.sheets';
+import { PRICING_SENTINEL, productInfoPrefill } from './form-export.sheets';
 import { quantityDiscountPrefillRows } from './bulk-quantity-discount';
 import { addonPrefillRows } from './bulk-addons';
 import {
@@ -252,6 +252,7 @@ export class FormExportSnapshotReader {
       thumbnailImageKey,
       additionalImageKeys,
       description: str(version.description),
+      ...productInfoPrefill(version.productInfo),
       alternativeName: str(version.alternativeName),
       material: str(version.material),
       marketPrice: str(version.marketPrice),

@@ -569,6 +569,7 @@ export interface PimProductInfo {
   dimensions?: string;
   origin?: string;
   capacity?: string;
+  composition?: string;
   expirationDate?: string;
   manufacturer?: string;
   material?: string;

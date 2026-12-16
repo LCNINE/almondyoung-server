@@ -75,6 +75,66 @@
         "note": null
       },
       {
+        "key": "infoProductNumber",
+        "label": "상품번호",
+        "required": false,
+        "note": "쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다."
+      },
+      {
+        "key": "infoWeight",
+        "label": "상품무게",
+        "required": false,
+        "note": "쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다."
+      },
+      {
+        "key": "infoDimensions",
+        "label": "상품규격",
+        "required": false,
+        "note": "쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다."
+      },
+      {
+        "key": "infoOrigin",
+        "label": "원산지",
+        "required": false,
+        "note": "쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다."
+      },
+      {
+        "key": "infoCapacity",
+        "label": "용량",
+        "required": false,
+        "note": "쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다."
+      },
+      {
+        "key": "infoComposition",
+        "label": "구성",
+        "required": false,
+        "note": "쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다."
+      },
+      {
+        "key": "infoExpirationDate",
+        "label": "유효일자",
+        "required": false,
+        "note": "쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다."
+      },
+      {
+        "key": "infoManufacturer",
+        "label": "제조사",
+        "required": false,
+        "note": "쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다."
+      },
+      {
+        "key": "infoMaterial",
+        "label": "상품정보소재",
+        "required": false,
+        "note": "쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다. 왼쪽의 소재 열과 다른 칸이다."
+      },
+      {
+        "key": "infoUsage",
+        "label": "사용방법",
+        "required": false,
+        "note": "쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다."
+      },
+      {
         "key": "alternativeName",
         "label": "별칭",
         "required": false,

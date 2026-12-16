@@ -54,6 +54,7 @@
     "fieldDimensions": "Dimensions",
     "fieldOrigin": "Origin",
     "fieldCapacity": "Capacity",
+    "fieldComposition": "Contents",
     "fieldExpirationDate": "Expiration date",
     "fieldManufacturer": "Manufacturer",
     "fieldBrand": "Brand",

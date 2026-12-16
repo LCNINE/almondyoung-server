@@ -37,6 +37,68 @@ const YES_NO = ['Y', 'N'] as const;
 /** Y/N 칸 — 대문자 Y·N 만 받는다(검증기). 엑셀의 TRUE/FALSE 불리언 셀은 파서가 Y/N 으로 읽는다. */
 const yn = (column: ColumnDef): ColumnDef => ({ ...column, note: column.note ?? 'Y 또는 N.', choices: YES_NO });
 
+/** 상품정보 칸(product_info jsonb)의 키 → 워크북 열 key. 열 key 는 다른 열과 겹치지 않게 info 접두를 단다. */
+export const PRODUCT_INFO_COLUMN_KEYS = {
+  productNumber: 'infoProductNumber',
+  weight: 'infoWeight',
+  dimensions: 'infoDimensions',
+  origin: 'infoOrigin',
+  capacity: 'infoCapacity',
+  composition: 'infoComposition',
+  expirationDate: 'infoExpirationDate',
+  manufacturer: 'infoManufacturer',
+  material: 'infoMaterial',
+  usage: 'infoUsage',
+} as const;
+
+type ProductInfoKey = keyof typeof PRODUCT_INFO_COLUMN_KEYS;
+const PRODUCT_INFO_KEYS = Object.keys(PRODUCT_INFO_COLUMN_KEYS) as ProductInfoKey[];
+
+/** 내려받을 때 상품 행에 싣는 상품정보 칸들. 빈 칸은 빈 문자열이다. */
+export function productInfoPrefill(info: Partial<Record<ProductInfoKey, string>> | null): Record<string, string> {
+  return Object.fromEntries(PRODUCT_INFO_KEYS.map((key) => [PRODUCT_INFO_COLUMN_KEYS[key], info?.[key] ?? '']));
+}
+
+/**
+ * 손댄 상품정보 열만 base 에 덮는다. 빈 값은 그 칸을 지운다. 손댄 열이 없으면 undefined(변경 없음),
+ * 전부 비면 null 이다. 상품정보는 jsonb 한 칸이라 열 하나만 올려도 나머지 칸을 지키려면 base 가 필요하다.
+ */
+export function mergeProductInfo(
+  base: Partial<Record<ProductInfoKey, string>> | null,
+  touchedValue: (column: string) => string | undefined,
+): Partial<Record<ProductInfoKey, string>> | null | undefined {
+  const next: Partial<Record<ProductInfoKey, string>> = { ...(base ?? {}) };
+  let touched = false;
+
+  for (const key of PRODUCT_INFO_KEYS) {
+    const value = touchedValue(PRODUCT_INFO_COLUMN_KEYS[key]);
+    if (value === undefined) continue;
+
+    touched = true;
+    if (value === '') delete next[key];
+    else next[key] = value;
+  }
+
+  if (!touched) return undefined;
+
+  return Object.keys(next).length === 0 ? null : next;
+}
+
+const INFO_NOTE = '쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다.';
+
+const PRODUCT_INFO_COLUMNS: ColumnDef[] = [
+  opt(PRODUCT_INFO_COLUMN_KEYS.productNumber, '상품번호', INFO_NOTE),
+  opt(PRODUCT_INFO_COLUMN_KEYS.weight, '상품무게', INFO_NOTE),
+  opt(PRODUCT_INFO_COLUMN_KEYS.dimensions, '상품규격', INFO_NOTE),
+  opt(PRODUCT_INFO_COLUMN_KEYS.origin, '원산지', INFO_NOTE),
+  opt(PRODUCT_INFO_COLUMN_KEYS.capacity, '용량', INFO_NOTE),
+  opt(PRODUCT_INFO_COLUMN_KEYS.composition, '구성', INFO_NOTE),
+  opt(PRODUCT_INFO_COLUMN_KEYS.expirationDate, '유효일자', INFO_NOTE),
+  opt(PRODUCT_INFO_COLUMN_KEYS.manufacturer, '제조사', INFO_NOTE),
+  opt(PRODUCT_INFO_COLUMN_KEYS.material, '상품정보소재', `${INFO_NOTE} 왼쪽의 소재 열과 다른 칸이다.`),
+  opt(PRODUCT_INFO_COLUMN_KEYS.usage, '사용방법', INFO_NOTE),
+];
+
 export const PRODUCT_COLUMNS: ColumnDef[] = [
   req('rowKey', '상품키'),
   req('name', '상품명'),
@@ -48,6 +110,7 @@ export const PRODUCT_COLUMNS: ColumnDef[] = [
   opt('thumbnailImageKey', '대표이미지키'),
   opt('additionalImageKeys', '부가이미지키'),
   opt('description', '상세설명'),
+  ...PRODUCT_INFO_COLUMNS,
   opt('alternativeName', '별칭'),
   opt('material', '소재'),
   opt('marketPrice', '시중가'),

@@ -8,6 +8,7 @@ import {
   OPTION_COLUMNS,
   PRICING_SENTINEL,
   PRODUCT_COLUMNS,
+  PRODUCT_INFO_COLUMN_KEYS,
   VARIANT_COLUMNS,
 } from './form-export.sheets';
 
@@ -25,6 +26,9 @@ import {
  * 상한 참고) — Task 7 은 옵션·조합의 **구조**(키 존재·중복)만 보고 표시명 같은 값은 보지
  * 않으므로, 여기서 안 막으면 어떤 게이트도 이 값을 못 본다.
  */
+/** product-info.dto.ts 의 MaxLength 와 같다. 나머지 칸은 200. */
+const PRODUCT_INFO_MAX_LENGTH: Record<string, number> = { material: 500, usage: 2000 };
+
 const PRODUCT_MAX_LENGTH: Record<string, number> = {
   rowKey: 100,
   name: 255,
@@ -35,6 +39,12 @@ const PRODUCT_MAX_LENGTH: Record<string, number> = {
   seller: 100,
   salesClassification: 100,
   purchaseClassification: 100,
+  ...Object.fromEntries(
+    Object.entries(PRODUCT_INFO_COLUMN_KEYS).map(([infoKey, column]) => [
+      column,
+      PRODUCT_INFO_MAX_LENGTH[infoKey] ?? 200,
+    ]),
+  ),
 };
 
 /** `product_variants.variant_code varchar(100)` (catalog.schema.ts:484). */
