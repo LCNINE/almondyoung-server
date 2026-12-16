@@ -7,7 +7,7 @@ import {
 
 type Variant = Parameters<typeof getAvailableQuantity>[0]
 
-type OfferInventory = {
+export type OfferInventory = {
   availability: "https://schema.org/InStock" | "https://schema.org/OutOfStock"
   inventoryLevel?: { "@type": "QuantitativeValue"; value: number }
 }

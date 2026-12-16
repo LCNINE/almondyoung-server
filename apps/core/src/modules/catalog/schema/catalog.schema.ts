@@ -41,6 +41,8 @@ export type ProductInfoJson = {
   origin?: string;
   /** 용량 */
   capacity?: string;
+  /** 구성 */
+  composition?: string;
   /** 유효일자 */
   expirationDate?: string;
   /** 제조사 */

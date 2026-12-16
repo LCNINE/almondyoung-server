@@ -16,11 +16,18 @@ import {
   toMetaDescription,
 } from "@/lib/seo/meta-description"
 import { siteConfig } from "@/lib/config/site"
+import { buildProductSchema, serializeJsonLd } from "@/lib/seo/product-schema"
+import { listShippingGroups } from "@/lib/api/medusa/shipping-groups"
+import {
+  describeShippingFee,
+  findShippingGroupDelivery,
+} from "@/domains/products/product-details/utils/describe-shipping-fee"
 import { Customer } from "@/lib/types/ui/medusa"
 import { listProducts } from "@lib/api/medusa/products"
 import { getRegion } from "@lib/api/medusa/regions"
 import { Metadata } from "next"
 import { headers } from "next/headers"
+import { getTranslations } from "next-intl/server"
 import { notFound } from "next/navigation"
 import { toOfferInventory } from "@/lib/seo/product-offer"
 
@@ -108,12 +115,15 @@ export default async function Page(props: Props) {
     notFound()
   }
 
-  const [pricedProduct, customer] = await Promise.all([
+  // 배송비 그룹은 루트 레이아웃과 같은 캐시를 타서 호출이 늘지 않는다
+  const [pricedProduct, customer, shippingGroups, tInfo] = await Promise.all([
     listProducts({
       countryCode: params.countryCode,
       queryParams: { handle: params.handle, fields: PRODUCT_DETAIL_FIELDS },
     }).then(({ response }) => response.products[0]),
     retrieveCustomer(),
+    listShippingGroups(),
+    getTranslations("productDetail.info"),
   ])
 
   if (!pricedProduct) {
@@ -162,44 +172,47 @@ export default async function Page(props: Props) {
     ((pricedProduct.metadata?.seoDescription as string) || "").trim() ||
     markdownToMetaDescription(pimDetail?.description) ||
     toMetaDescription(pimDetail?.descriptionHtml)
-  const productSchema = {
-    "@context": "https://schema.org",
-    "@type": "Product",
+  const productSchema = buildProductSchema({
     name: pricedProduct.title,
-    ...(schemaDescription ? { description: schemaDescription } : {}),
-    // thumbnail 은 fileId 문자열이라 그대로 넣으면 URL 이 아니어서 무시된다
-    ...(pricedProduct.thumbnail
-      ? { image: [getThumbnailUrl(pricedProduct.thumbnail)] }
-      : {}),
     url: productUrl,
+    description: schemaDescription,
+    // thumbnail 은 fileId 문자열이라 그대로 넣으면 URL 이 아니어서 무시된다
+    imageUrl: pricedProduct.thumbnail
+      ? getThumbnailUrl(pricedProduct.thumbnail)
+      : undefined,
     // offers 가 없으면 구글은 가격·재고 리치결과를 붙이지 않는다.
-    ...(viewPrice
+    offer: viewPrice
       ? {
-          offers: {
-            "@type": "Offer",
-            price: viewPrice.calculated_price_number,
-            priceCurrency: viewPrice.currency_code.toUpperCase(),
-            ...offerInventory,
-            url: productUrl,
-          },
+          price: viewPrice.calculated_price_number,
+          currency: viewPrice.currency_code.toUpperCase(),
+          inventory: offerInventory,
         }
-      : {}),
-    ...(ratingSummary && ratingSummary.totalCount > 0
+      : undefined,
+    rating: ratingSummary
       ? {
-          aggregateRating: {
-            "@type": "AggregateRating",
-            ratingValue: ratingSummary.averageRating,
-            reviewCount: ratingSummary.totalCount,
-          },
+          average: ratingSummary.averageRating,
+          count: ratingSummary.totalCount,
         }
-      : {}),
-  }
+      : null,
+    info: pricedProduct.metadata,
+    propertyLabels: {
+      weight: tInfo("fieldWeight"),
+      dimensions: tInfo("fieldDimensions"),
+      capacity: tInfo("fieldCapacity"),
+      composition: tInfo("fieldComposition"),
+      expirationDate: tInfo("fieldExpirationDate"),
+      usage: tInfo("fieldUsage"),
+    },
+    categories: pricedProduct.categories,
+    shippingFee: describeShippingFee(pricedProduct.metadata, shippingGroups),
+    delivery: findShippingGroupDelivery(pricedProduct.metadata, shippingGroups),
+  })
 
   return (
     <div className="md:bg-muted/50 min-h-screen bg-white">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(productSchema) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(productSchema) }}
       />
       <ViewItemTracker
         itemId={pricedProduct.id}

@@ -20,6 +20,7 @@ export type ProductInfo = {
   dimensions?: string
   origin?: string
   capacity?: string
+  composition?: string
   expirationDate?: string
   manufacturer?: string
   brand?: string

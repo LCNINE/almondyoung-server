@@ -19,6 +19,7 @@ type ProductInfo = {
   dimensions?: string
   origin?: string
   capacity?: string
+  composition?: string
   expirationDate?: string
   manufacturer?: string
   brand?: string
@@ -88,6 +89,7 @@ export function ProductDetailInfo({
     { key: "dimensions", label: t("fieldDimensions") },
     { key: "origin", label: t("fieldOrigin") },
     { key: "capacity", label: t("fieldCapacity") },
+    { key: "composition", label: t("fieldComposition") },
     { key: "expirationDate", label: t("fieldExpirationDate") },
     { key: "manufacturer", label: t("fieldManufacturer") },
     { key: "brand", label: t("fieldBrand") },

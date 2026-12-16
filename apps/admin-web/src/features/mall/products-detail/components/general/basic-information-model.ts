@@ -35,6 +35,7 @@ export type ProductInfoValues = {
   dimensions?: string;
   origin?: string;
   capacity?: string;
+  composition?: string;
   expirationDate?: string;
   manufacturer?: string;
   material?: string;
@@ -56,6 +57,7 @@ export const PRODUCT_INFO_FIELDS: Array<{
   },
   { key: 'origin', label: '원산지', placeholder: '예: 대한민국' },
   { key: 'capacity', label: '용량', placeholder: '예: 50ml' },
+  { key: 'composition', label: '구성', placeholder: '예: 1EA' },
   {
     key: 'expirationDate',
     label: '유효일자',

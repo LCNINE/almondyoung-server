@@ -54,6 +54,7 @@
     "fieldDimensions": "상품 규격",
     "fieldOrigin": "원산지",
     "fieldCapacity": "용량",
+    "fieldComposition": "구성",
     "fieldExpirationDate": "유효일자",
     "fieldManufacturer": "제조사",
     "fieldBrand": "브랜드",
