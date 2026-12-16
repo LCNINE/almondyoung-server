@@ -11,7 +11,6 @@ export type SellmateWaybillErrorCode =
   | 'ORDER_CANCELLED'
   | 'TRACKING_MISSING'
   | 'CARRIER_UNKNOWN'
-  | 'TRACKING_TAKEN'
   | 'ORDER_HAS_WMS_WAYBILL'
   | 'TRACKING_VOIDED'
   | 'TRACKING_IN_WMS';
@@ -35,10 +34,10 @@ export type SellmateWaybillCounts = {
 
 export type SellmateWaybillFacts = {
   ordersByDisplayNo: Map<string, { id: string; status: string }>;
-  /** trackingNo → 이미 붙은 주문 id (무효가 아닌 행만) */
-  attachedByTrackingNo: Map<string, string>;
-  /** 무효가 된 번호 — 업로드로 다시 붙지 않는다. 다시 쓰려면 정정(복구·옮기기)으로만 */
-  voidedTrackingNos: Set<string>;
+  /** 이미 붙은 (번호, 주문) — waybillPairKey. 무효가 아닌 행만. 합포장이면 한 번호가 여러 주문에 붙는다 */
+  attachedPairs: Set<string>;
+  /** 그 주문에서 무효가 된 (번호, 주문) — 업로드로 다시 붙지 않는다. 다시 쓰려면 정정(복구·옮기기)으로만 */
+  voidedPairs: Set<string>;
   /** 살아 있는 WMS 송장(대기 포함)이 이미 붙은 주문 id — WMS 가 보내는 주문에 셀메이트 송장을 겹쳐 붙이지 않는다 */
   ordersWithWmsWaybill: Set<string>;
   /** 물류센터가 낸 살아 있는 송장 번호(무효·실패·포기 제외) — 다른 주문의 번호를 업로드로 겹쳐 붙이지 않는다 */
@@ -50,7 +49,6 @@ export function judgeSellmateWaybillRows(
   facts: SellmateWaybillFacts,
 ): { rows: SellmateWaybillJudgedRow[]; counts: SellmateWaybillCounts } {
   const seen = new Set<string>();
-  const claimedInFile = new Map<string, string>();
   const rows: SellmateWaybillJudgedRow[] = [];
 
   for (const raw of input) {
@@ -65,7 +63,7 @@ export function judgeSellmateWaybillRows(
     if (seen.has(key)) continue;
 
     seen.add(key);
-    rows.push(judgeOne(row, facts, claimedInFile));
+    rows.push(judgeOne(row, facts));
   }
 
   const orders = new Set(rows.filter((r) => r.verdict !== 'error').map((r) => r.salesOrderId));
@@ -86,7 +84,6 @@ export function judgeSellmateWaybillRows(
 function judgeOne(
   row: SellmateWaybillInputRow,
   facts: SellmateWaybillFacts,
-  claimedInFile: Map<string, string>,
 ): SellmateWaybillJudgedRow {
   const fail = (error: SellmateWaybillErrorCode, salesOrderId: string | null = null): SellmateWaybillJudgedRow => ({
     ...row,
@@ -109,16 +106,13 @@ function judgeOne(
   const carrierCode = parseCarrierName(row.carrier);
   if (!carrierCode) return fail('CARRIER_UNKNOWN', order.id);
 
-  const alreadyAttached = facts.attachedByTrackingNo.get(row.trackingNo) === order.id;
-  if (!alreadyAttached && facts.voidedTrackingNos.has(row.trackingNo)) return fail('TRACKING_VOIDED', order.id);
+  const pair = waybillPairKey(row.trackingNo, order.id);
+  const alreadyAttached = facts.attachedPairs.has(pair);
+  if (!alreadyAttached && facts.voidedPairs.has(pair)) return fail('TRACKING_VOIDED', order.id);
   if (!alreadyAttached && facts.liveWmsTrackingNos.has(row.trackingNo)) return fail('TRACKING_IN_WMS', order.id);
   if (!alreadyAttached && facts.ordersWithWmsWaybill.has(order.id)) return fail('ORDER_HAS_WMS_WAYBILL', order.id);
 
-  const owner = facts.attachedByTrackingNo.get(row.trackingNo) ?? claimedInFile.get(row.trackingNo);
-  if (owner && owner !== order.id) return fail('TRACKING_TAKEN', order.id);
-
-  claimedInFile.set(row.trackingNo, order.id);
-
+  // 합포장 — 다른 주문에 붙은 같은 번호여도 이 주문에 함께 붙인다
   return {
     ...row,
     verdict: alreadyAttached ? 'unchanged' : 'attach',
@@ -126,4 +120,8 @@ function judgeOne(
     salesOrderId: order.id,
     carrierCode,
   };
+}
+
+export function waybillPairKey(trackingNo: string, salesOrderId: string): string {
+  return `${trackingNo}\u0000${salesOrderId}`;
 }

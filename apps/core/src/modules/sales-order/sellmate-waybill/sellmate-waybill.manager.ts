@@ -85,8 +85,9 @@ export class SellmateWaybillManager {
         await trx
           .insert(wmsTables.sellmateWaybills)
           .values(attach.map((row) => ({ ...row, uploadId: upload.id })))
-          // 무효가 된 번호도 한 행으로 남는다 — 같은 번호는 판정(TRACKING_VOIDED·TAKEN)이 먼저 거른다
-          .onConflictDoNothing({ target: wmsTables.sellmateWaybills.trackingNo });
+          // 대상 없이 둔다 — 옛 (번호) 고유 인덱스와 새 (번호, 주문) 고유 인덱스 어느 쪽에서도 돈다(배포 → 마이그 사이).
+          // 같은 주문의 같은 번호는 판정(변경 없음·TRACKING_VOIDED)이 먼저 거른다
+          .onConflictDoNothing();
       }
 
       return { uploadId: upload.id, counts: judged.counts };
@@ -169,7 +170,7 @@ export class SellmateWaybillManager {
       } else if (request.kind === 'void') {
         await trx.update(W).set({ voidedAt: now, voidedBy: actor.userId }).where(eq(W.id, target.id));
       } else if (request.kind === 'reassign') {
-        // 한 번호는 한 행이다 — 행을 받을 주문으로 옮기고, 원 주문·받은 주문은 정정 이력에 남는다
+        // 행을 받을 주문으로 옮기고, 원 주문·받은 주문은 정정 이력에 남는다
         await trx.update(W).set({ salesOrderId: resultOrder.id }).where(eq(W.id, target.id));
       } else if (nextTrackingNo === target.trackingNo) {
         // 번호는 그대로, 택배사만 바로잡는다

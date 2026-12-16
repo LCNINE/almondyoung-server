@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { inRollbackTx, makeDb, makeDbService } from '../../fulfillment/services/__support__';
 import {
   seedBox,
@@ -203,27 +203,6 @@ describeIfDb('셀메이트 업로드 송장 정정', () => {
 
       const preview = await reader.preview([{ line: 1, orderNo: order.displayNo, carrier: '한진택배', trackingNo: row.trackingNo }], tx);
       expect(preview.rows[0]).toMatchObject({ verdict: 'error', error: 'TRACKING_VOIDED' });
-    });
-  });
-
-  it('옛 Core 의 업로드 적용(ON CONFLICT (tracking_no))이 이 스키마에서도 그대로 돈다 — migrate → deploy 사이', async () => {
-    await inRollbackTx(db, async (tx) => {
-      const order = await seedOrder(tx);
-      const row = await uploaded(tx, order.salesOrderId);
-      await manager.correct({ kind: 'void', waybillId: row.id, reason: 'x' }, randomUUID(), ACTOR, tx);
-
-      const [u] = await tx
-        .insert(wmsTables.sellmateWaybillUploads)
-        .values({ fileName: 'old.xls', orderCount: 1, waybillCount: 1, errorCount: 0 })
-        .returning();
-      await tx.execute(sql`
-        INSERT INTO sellmate_waybills (sales_order_id, carrier, tracking_no, upload_id)
-        VALUES (${order.salesOrderId}, 'HANJIN', ${row.trackingNo}, ${u.id})
-        ON CONFLICT (tracking_no) DO NOTHING
-      `);
-      const rows = await rowsOf(tx, row.trackingNo);
-      expect(rows).toHaveLength(1);
-      expect(rows[0].voidedAt).not.toBeNull();
     });
   });
 });

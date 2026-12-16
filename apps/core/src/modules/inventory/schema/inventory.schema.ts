@@ -4327,10 +4327,9 @@ export const sellmateWaybills = pgTable(
   },
   (t) => ({
     idxSalesOrder: index('idx_sellmate_waybills_sales_order').on(t.salesOrderId),
-    // 살아 있는 송장번호는 한 주문에만 붙는다 — 같은 파일을 다시 올려도 늘지 않는 멱등 앵커.
-    // 한 번호는 무효가 돼도 한 행이다 — 옮기기·택배사 교체는 그 행을 고치고, 다시 쓰려면 복구한다.
-    // 부분 인덱스로 바꾸면 옛 Core 의 ON CONFLICT (tracking_no) 가 충돌 대상을 못 찾아 업로드가 깨진다(migrate → deploy 사이)
-    uqTrackingNo: uniqueIndex('uq_sellmate_waybills_tracking').on(t.trackingNo),
+    // 합포장이면 한 번호가 여러 주문에 붙는다 — 한 주문에는 한 번호가 한 행이다(무효가 돼도). 같은 파일을 다시 올려도 늘지 않는 멱등 앵커.
+    // 옛 Core 는 ON CONFLICT (tracking_no) 라 이 인덱스로 바뀐 뒤엔 업로드가 깨진다 — deploy → migrate
+    uqTrackingOrder: uniqueIndex('uq_sellmate_waybills_tracking_order').on(t.trackingNo, t.salesOrderId),
     ckVoided: check('ck_sellmate_waybills_voided', sql`(${t.voidedAt} IS NULL) = (${t.voidedBy} IS NULL)`),
   }),
 );

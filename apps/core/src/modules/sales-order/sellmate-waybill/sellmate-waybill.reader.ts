@@ -12,6 +12,7 @@ import {
   type SellmateWaybillFacts,
   type SellmateWaybillInputRow,
   type SellmateWaybillJudgedRow,
+  waybillPairKey,
 } from './sellmate-waybill.rules';
 
 const SO = wmsTables.salesOrders;
@@ -104,8 +105,8 @@ export class SellmateWaybillReader {
       ordersByDisplayNo: new Map(
         orders.flatMap((o) => (o.displayOrderNo ? [[o.displayOrderNo, { id: o.id, status: o.status }] as const] : [])),
       ),
-      attachedByTrackingNo: new Map(attached.flatMap((w) => (w.voidedAt ? [] : [[w.trackingNo, w.salesOrderId] as const]))),
-      voidedTrackingNos: new Set(attached.flatMap((w) => (w.voidedAt ? [w.trackingNo] : []))),
+      attachedPairs: new Set(attached.flatMap((w) => (w.voidedAt ? [] : [waybillPairKey(w.trackingNo, w.salesOrderId)]))),
+      voidedPairs: new Set(attached.flatMap((w) => (w.voidedAt ? [waybillPairKey(w.trackingNo, w.salesOrderId)] : []))),
     };
   }
 
