@@ -767,7 +767,7 @@ describe('FindWork', () => {
       expect(adjusts()[0].body).toMatchObject({ locationId: 'loc-a' });
     });
 
-    it('창이 열리면 초점이 창 안으로 가고 Enter 는 저장만 하며 닫히면 초점이 돌아온다', async () => {
+    it('창이 열리면 초점이 창 안으로 가고 Enter 는 저장만 한다', async () => {
       const { adjusts } = await setup();
       await openSilk();
 
@@ -789,8 +789,12 @@ describe('FindWork', () => {
 
       await waitFor(() => expect(adjusts()).toHaveLength(1));
       expect(adjusts()[0].body).toMatchObject({ delta: -2 });
+    });
 
-      await userEvent.click(countButton('실크모'));
+    it('창을 Esc 로 닫으면 초점이 수량 버튼으로 돌아온다', async () => {
+      await setup();
+      await openSilk();
+
       await userEvent.keyboard('{Escape}');
       await waitFor(() =>
         expect(
