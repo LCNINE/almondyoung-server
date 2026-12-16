@@ -85,6 +85,20 @@ export class IndividualInboundDto extends WarehouseOperationVersionDto {
   idempotencyKey: string;
 }
 
+export class PutawayResponseDto {
+  @ApiProperty({ example: true })
+  success: boolean;
+
+  @ApiProperty({ description: '이번 적치로 평소 선반을 정했다' })
+  usualShelfSet: boolean;
+
+  @ApiProperty({
+    description: '적치 기록 ID. 적치 취소에 쓴다. 이 칸이 생기기 전에 저장된 같은 요청의 응답에는 없다',
+    required: false,
+  })
+  workLogId?: string;
+}
+
 export class PutawayRequestDto extends WarehouseOperationVersionDto {
   @ApiProperty({ description: '입고 라인 ID' })
   @IsUUID()
@@ -109,7 +123,11 @@ export class PutawayRequestDto extends WarehouseOperationVersionDto {
   @IsBoolean()
   rememberAsUsual?: boolean;
 
-  @ApiProperty({ description: '선반을 어떻게 골랐는지 — 찍음·입력·목록에서 고름', enum: PUTAWAY_SHELF_INPUTS, required: false })
+  @ApiProperty({
+    description: '선반을 어떻게 골랐는지 — 찍음·입력·목록에서 고름',
+    enum: PUTAWAY_SHELF_INPUTS,
+    required: false,
+  })
   @IsOptional()
   @IsIn([...PUTAWAY_SHELF_INPUTS])
   shelfInput?: PutawayShelfInput;

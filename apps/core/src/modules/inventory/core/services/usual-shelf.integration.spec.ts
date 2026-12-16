@@ -6,6 +6,7 @@ import { DbTx, wmsSchema, wmsTables } from '../../schema/inventory.schema';
 import {
   Database,
   inRollbackTx,
+  makeInboundPutawayReader,
   makeInboundReceiptStateReader,
   makeInboundService,
 } from '../../inbound/services/__fixtures__/inbound-harness';
@@ -74,6 +75,62 @@ describeIfDb('평소 선반 — 적치하며 비어 있을 때만 정한다 (Pos
   const stateOf = (tx: DbTx, lineId: string, warehouseId: string) =>
     makeInboundReceiptStateReader(db).getLineState({ lineId, warehouseId }, tx);
 
+  it('적치 응답이 적치 취소에 쓸 workLogId 를 싣고, 그 id 로 취소된다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { warehouse, sku } = await seedInbound(tx);
+      const shelf = await zone(tx, warehouse.id);
+      const line = await receive(tx, warehouse.id, sku.id, 4);
+
+      const result = await makeInboundService(db).putawayFromOrigin(
+        { lineId: line, toLocationId: shelf.id, quantity: 4, idempotencyKey: randomUUID() },
+        tx,
+      );
+
+      expect(result).toEqual({ success: true, usualShelfSet: false, workLogId: expect.any(String) });
+
+      await makeInboundService(db).cancelPutaway({ workLogId: result.workLogId, idempotencyKey: randomUUID() }, tx);
+
+      expect(await stateOf(tx, line, warehouse.id)).toMatchObject({ canPutaway: true });
+    });
+  });
+
+  it('적치 대기 줄이 대표 바코드와 평소 선반 기억 가능 여부를 싣는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const { warehouse, sku } = await seedInbound(tx);
+      const other = await seedInbound(tx);
+      const elsewhere = await zone(tx, other.warehouse.id);
+      const suffix = randomUUID().slice(0, 8);
+      await tx.insert(wmsTables.skuBarcodes).values([
+        { skuId: sku.id, barcode: `A-${suffix}`, isPrimary: false },
+        { skuId: sku.id, barcode: `Z-${suffix}`, isPrimary: true },
+        { skuId: sku.id, barcode: `M-${suffix}`, isPrimary: true },
+      ]);
+      const [kept] = await tx
+        .insert(wmsTables.skus)
+        .values({
+          name: '다른 창고 평소 선반',
+          code: `USUAL-${randomUUID()}`,
+          holderId: sku.holderId,
+          primaryLocationId: elsewhere.id,
+        })
+        .returning();
+      await receive(tx, warehouse.id, sku.id, 2);
+      await receive(tx, warehouse.id, kept.id, 2);
+
+      const { items } = await makeInboundPutawayReader(db).listPending({ warehouseId: warehouse.id }, tx);
+
+      expect(items.find((item) => item.skuId === sku.id)).toMatchObject({
+        barcode: `M-${suffix}`,
+        canRememberUsual: true,
+      });
+      expect(items.find((item) => item.skuId === kept.id)).toMatchObject({
+        barcode: null,
+        usualLocationCode: null,
+        canRememberUsual: false,
+      });
+    });
+  });
+
   it('입고 적치: 비어 있으면 그 선반으로 정하고, 다음 입고 줄 상태가 그 선반을 싣는다', async () => {
     await inRollbackTx(db, async (tx) => {
       const { warehouse, sku } = await seedInbound(tx);
@@ -90,7 +147,7 @@ describeIfDb('평소 선반 — 적치하며 비어 있을 때만 정한다 (Pos
         { lineId: first, toLocationId: shelf.id, quantity: 3, rememberAsUsual: true, idempotencyKey: randomUUID() },
         tx,
       );
-      expect(result).toEqual({ success: true, usualShelfSet: true });
+      expect(result).toEqual({ success: true, usualShelfSet: true, workLogId: expect.any(String) });
       expect(await primaryOf(tx, sku.id)).toBe(shelf.id);
 
       const second = await receive(tx, warehouse.id, sku.id, 2);
@@ -117,7 +174,7 @@ describeIfDb('평소 선반 — 적치하며 비어 있을 때만 정한다 (Pos
         },
         tx,
       );
-      expect(off).toEqual({ success: true, usualShelfSet: false });
+      expect(off).toEqual({ success: true, usualShelfSet: false, workLogId: expect.any(String) });
       expect(await primaryOf(tx, sku.id)).toBeNull();
 
       await tx.update(wmsTables.skus).set({ primaryLocationId: usual.id }).where(eq(wmsTables.skus.id, sku.id));
@@ -131,7 +188,7 @@ describeIfDb('평소 선반 — 적치하며 비어 있을 때만 정한다 (Pos
         },
         tx,
       );
-      expect(kept).toEqual({ success: true, usualShelfSet: false });
+      expect(kept).toEqual({ success: true, usualShelfSet: false, workLogId: expect.any(String) });
       expect(await primaryOf(tx, sku.id)).toBe(usual.id);
     });
   });

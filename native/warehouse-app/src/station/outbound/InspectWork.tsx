@@ -49,15 +49,18 @@ import {
 } from './ConnectionDialog';
 import { INSPECTION_ACTIONS } from './inspectionActions';
 import type { Alert, BoxWorkHandle } from './model';
+import { Kbd } from '../Kbd';
+import { ScreenActions } from '../ScreenActions';
+import { WorkFrame, WorkSentence } from '../ui/WorkFrame';
+import { CurrentItem } from './CurrentItem';
+import { currentRowOf, InspectLines } from './InspectLines';
 import {
-  InspectionSummary,
-  LineTable,
   QueueTrouble,
   RecentList,
   ScanChecking,
   ScanField,
-  WorkGrid,
-  type SummaryMiddle,
+  ShipmentMeta,
+  SummaryFoot,
 } from './panels';
 import type { RecentEntry } from './recent';
 import { ShortPickDialog } from './ShortPickDialog';
@@ -113,6 +116,7 @@ export function InspectWork({
   shortPickRetries,
   onShortPicked,
   onShortPickRefused,
+  batchPlace = null,
 }: {
   box: ShipmentByWaybill;
   /** 부모가 이 화면에 붙인 번호 — 손잡이에 싣는다 */
@@ -148,6 +152,7 @@ export function InspectWork({
   onShortPicked(box: ShipmentByWaybill, result: ShortPickResult): void;
   /** 결품이 확정 거절됐다(보내기 전 판정 포함) — 부모가 박스를 다시 조회해 새 수량으로 다시 그린 뒤 사유를 보인다 */
   onShortPickRefused(box: ShipmentByWaybill, message: string): void;
+  batchPlace?: { done: number; total: number } | null;
 }) {
   const api = useApiClient();
   const permissions = useWorkPermissions();
@@ -496,29 +501,43 @@ export function InspectWork({
   ];
   useStationActions(actions);
 
-  const middle: SummaryMiddle = armed
-    ? armedMiddle(armed, remaining)
-    : quantity !== null
-      ? { kind: 'quantity', value: quantity }
-      : cancelWaiting
-        ? { kind: 'cancelWaiting', ...cancelWaiting }
-        : { kind: 'progress', ...totals, kinds: rows.length };
+  const sentence = cancelWaiting
+    ? '주문이 취소됐어요 · 상자를 빼 주세요'
+    : armed
+      ? '한 번 더 누르면 확정돼요'
+      : quantity !== null
+        ? '수량을 넣고 상품을 찍으세요'
+        : '상품을 찍으세요';
 
   return (
     <>
-      <WorkGrid
+      <WorkFrame
         intake={work.intakeBlocked || cancelWaiting ? 'blocked' : 'open'}
-        left={
-          <>
-            <InspectionSummary
-              trackingNo={box.trackingNo}
-              recipient={box.recipientMasked}
-              carrier={box.carrier}
-              ownerName={box.ownerName}
-              split={box.split}
-              middle={middle}
-              feedback={alert}
+        scan={<ScanField placeholder="상품 바코드를 스캔해 주세요" />}
+        meta={
+          <ShipmentMeta
+            work="출고"
+            trackingNo={box.trackingNo}
+            recipient={box.recipientMasked}
+            carrier={box.carrier}
+            ownerName={box.ownerName}
+            split={box.split}
+            batch={batchPlace}
+          />
+        }
+        sentence={
+          <section
+            data-scan-error={alert ? 'true' : undefined}
+            className="flex flex-col gap-3"
+          >
+            <WorkSentence>{sentence}</WorkSentence>
+            <StateNote
+              armed={armed}
+              remaining={remaining}
+              quantity={quantity}
+              cancelWaiting={cancelWaiting}
             />
+            <SummaryFoot feedback={alert} />
             {work.checking.length > 0 ? (
               <ScanChecking
                 scans={work.checking.map((scan) => ({
@@ -534,17 +553,34 @@ export function InspectWork({
                 onRetry={() => void work.retryHead().catch(() => {})}
               />
             ) : null}
-          </>
+          </section>
         }
-        right={
+        list={
+          <InspectLines
+            rows={rows}
+            total={totals}
+            lastLineId={work.lastScan?.shipmentLineId ?? null}
+          />
+        }
+        side={
           <>
-            <ScanField placeholder="상품 바코드를 스캔해 주세요" />
-            <LineTable
-              rows={rows}
-              currentLineId={work.lastScan?.shipmentLineId ?? null}
+            <CurrentItem
+              row={currentRowOf(rows, work.lastScan?.shipmentLineId ?? null)}
             />
             <RecentList entries={recent} />
           </>
+        }
+        actions={
+          <ScreenActions
+            ids={[
+              INSPECTION_ACTIONS.shortPick.id,
+              INSPECTION_ACTIONS.putDown.id,
+              INSPECTION_ACTIONS.all.id,
+              INSPECTION_ACTIONS.withdraw.id,
+              INSPECTION_ACTIONS.reprint.id,
+            ]}
+            danger={[INSPECTION_ACTIONS.force.id]}
+          />
         }
       />
       {connection ? (
@@ -573,20 +609,87 @@ export function InspectWork({
   );
 }
 
-function armedMiddle(
-  armed: Exclude<Armed, null>,
-  remaining: number
-): SummaryMiddle {
-  switch (armed) {
-    case 'all':
-      return {
-        kind: 'armed',
-        keyLabel: 'F8',
-        label: `남은 ${remaining}개를 담고 출고 완료`,
-      };
-    case 'force':
-      return { kind: 'armed', keyLabel: 'F10', label: '강제출고' };
-    case 'withdraw':
-      return { kind: 'armed', keyLabel: 'F11', label: '상자 빼기' };
+const ARMED_NOTE: Record<
+  Exclude<Armed, null>,
+  { key: string; label: string }
+> = {
+  all: { key: 'F8', label: '' },
+  force: { key: 'F10', label: '강제출고' },
+  withdraw: { key: 'F11', label: '상자 빼기' },
+};
+
+function StateNote({
+  armed,
+  remaining,
+  quantity,
+  cancelWaiting,
+}: {
+  armed: Armed;
+  remaining: number;
+  quantity: string | null;
+  cancelWaiting: ReturnType<typeof cancelWaitingOf>;
+}) {
+  if (armed) {
+    const note = ARMED_NOTE[armed];
+
+    return (
+      <div role="status" className="flex items-center gap-3 text-[#18181b]">
+        <strong className="text-xl font-bold">
+          {armed === 'all'
+            ? `남은 ${remaining}개를 담고 출고 완료`
+            : note.label}
+        </strong>
+        <Kbd tone="outline" className="opacity-100">
+          {note.key}
+        </Kbd>
+      </div>
+    );
   }
+
+  if (quantity !== null) {
+    return (
+      <div
+        role="status"
+        aria-label="수량"
+        className="text-[56px] leading-none font-black text-[#1d4ed8] tabular-nums"
+      >
+        {quantity || '_'}
+      </div>
+    );
+  }
+
+  if (!cancelWaiting) return null;
+
+  return (
+    <div
+      role="status"
+      aria-label="취소 대기"
+      className="rounded-[10px] border border-[#d4d4d8] bg-[#fafafa] p-4 text-[#27272a]"
+    >
+      <div className="text-lg font-bold">
+        {cancelWaiting.whole
+          ? '주문이 취소된 상자예요'
+          : '주문 일부가 취소된 상자예요'}
+      </div>
+      {cancelWaiting.lines.length ? (
+        <ul className="mt-2 list-none text-sm font-semibold">
+          {cancelWaiting.lines.map((line, index) => (
+            <li
+              key={`${line.name}-${index}`}
+              className="flex justify-between gap-3"
+            >
+              <span className="min-w-0 truncate">{line.name}</span>
+              <span className="whitespace-nowrap tabular-nums">
+                {line.from} → {line.to}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="mt-2 text-sm">
+        검수하지 말고 F11 을 두 번 눌러 상자를 빼 주세요. 담은 상품은 빼기
+        화면에서 되돌림 바구니에 넣어요.
+      </div>
+    </div>
+  );
 }

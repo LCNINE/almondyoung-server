@@ -28,6 +28,7 @@ describe('withSkuFacts', () => {
         ['s-1', { usualLocationId: 'loc-a', usualLocationCode: 'A-01-01', canRememberUsual: false }],
         ['s-2', { usualLocationId: null, usualLocationCode: null, canRememberUsual: true }],
       ]),
+      new Map([['s-1', '8801234567890']]),
     );
 
     expect(
@@ -37,13 +38,16 @@ describe('withSkuFacts', () => {
       { lineId: 'l-2', imageFileIds: ['f-primary', 'f-2'], usualLocationCode: 'A-01-01' },
       { lineId: 'l-3', imageFileIds: [], usualLocationCode: null },
     ]);
-    expect(items[0]).toMatchObject({ ...base, skuId: 's-1' });
+    expect(items[0]).toMatchObject({ ...base, skuId: 's-1', barcode: '8801234567890', canRememberUsual: false });
+    expect(items[2]).toMatchObject({ barcode: null, canRememberUsual: true });
   });
 
   it('사진·평소 선반 조회에 없는 SKU 는 빈 사진과 평소 선반 없음으로 둔다', () => {
-    const [item] = withSkuFacts([{ ...base, lineId: 'l-9', skuId: 's-9' }], new Map(), new Map());
+    const [item] = withSkuFacts([{ ...base, lineId: 'l-9', skuId: 's-9' }], new Map(), new Map(), new Map());
 
     expect(item.imageFileIds).toEqual([]);
     expect(item.usualLocationCode).toBeNull();
+    expect(item.canRememberUsual).toBe(false);
+    expect(item.barcode).toBeNull();
   });
 });

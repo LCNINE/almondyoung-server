@@ -4,6 +4,7 @@ import { DbService } from '@app/db';
 import { InjectTypedDb } from '@app/db/decorators';
 import { NotFoundError } from '@app/shared';
 import { DbTx, wmsSchema, wmsTables } from '../../inventory/schema/inventory.schema';
+import { readSkuImageFileIds } from '../../inventory/sku-catalog/services/sku-image-files';
 import { CustomerReturnAttention, customerReturnAttention, refundDueAt } from './customer-return-attention';
 import type { ListCustomerReturnsQueryDto } from './dto/list-customer-returns.dto';
 import type { ListReceivingCustomerReturnsQueryDto } from './dto/list-receiving-customer-returns.dto';
@@ -91,6 +92,7 @@ export type CustomerReturnView = {
       barcodes: string[];
       /** 검수한 물건을 다시 꽂을 대표 선반(sku_shelf_positions). 정해지지 않았으면 null */
       shelfCode: string | null;
+      imageFileIds: string[];
     }>;
   }>;
 };
@@ -646,6 +648,7 @@ export class CustomerReturnReader {
               heldQty: item.heldQty,
               barcodes: item.barcodes,
               shelfCode: item.shelfCode,
+              imageFileIds: item.imageFileIds,
             })),
         })),
       };
@@ -706,10 +709,17 @@ export class CustomerReturnReader {
       .orderBy(desc(b.isPrimary), asc(b.barcode));
     const barcodesBySku = new Map<string, string[]>();
     for (const row of barcodeRows) barcodesBySku.set(row.skuId, [...(barcodesBySku.get(row.skuId) ?? []), row.barcode]);
+
+    const imageFileIdsBySku = await readSkuImageFileIds(
+      trx,
+      items.map((item) => item.skuId),
+    );
+
     return items.map((item) => ({
       ...item,
       arrivedQty: arrivedByItem.get(item.id) ?? 0,
       barcodes: barcodesBySku.get(item.skuId) ?? [],
+      imageFileIds: imageFileIdsBySku.get(item.skuId) ?? [],
     }));
   }
 }

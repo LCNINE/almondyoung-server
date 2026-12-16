@@ -25,7 +25,6 @@ import {
   typeHuman,
 } from './__fixtures__/renderStation';
 
-const bar = () => within(screen.getByRole('toolbar', { name: '기능키' }));
 const dialog = () => screen.getByRole('dialog', { name: '결품' });
 const cell = (name: string) => within(dialog()).getByLabelText(`${name} 결품`);
 
@@ -36,7 +35,7 @@ async function openShortPick(opts: Parameters<typeof setupInspection>[0] = {}) {
   scan('8801002');
   await waitFor(() => expect(setup.server.scans).toHaveLength(1));
   await waitFor(() =>
-    expect(bar().getByRole('button', { name: /결품/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /결품/ })).toBeEnabled()
   );
   press('F9');
   await screen.findByRole('dialog', { name: '결품' });
@@ -165,7 +164,7 @@ describe('F9 결품(스펙 §7.1·§7.2)', () => {
       '상자 상태가 바뀌었어요'
     );
     await waitFor(() =>
-      expect(bar().getByRole('button', { name: /결품/ })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /결품/ })).toBeEnabled()
     );
     press('F9');
     await screen.findByRole('dialog', { name: '결품' });
@@ -199,7 +198,7 @@ describe('F9 결품(스펙 §7.1·§7.2)', () => {
     );
     expect(server.shortPicks).toHaveLength(1);
     await waitFor(() =>
-      expect(bar().getByRole('button', { name: /결품/ })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /결품/ })).toBeEnabled()
     );
     press('F9');
     await screen.findByRole('dialog', { name: '결품' });
@@ -233,19 +232,19 @@ describe('F9 결품(스펙 §7.1·§7.2)', () => {
     await openBox('421033881907');
     scan('8801002');
     await waitFor(() =>
-      expect(bar().getByRole('button', { name: /결품/ })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /결품/ })).toBeEnabled()
     );
     press('F12');
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
     await waitFor(() =>
-      expect(bar().queryByRole('button', { name: /결품/ })).toBeNull()
+      expect(screen.getByRole('button', { name: /결품/ })).toBeDisabled()
     );
     press('F9');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(flash()).toBe('error');
     await act(async () => release());
     await waitFor(() =>
-      expect(bar().getByRole('button', { name: /결품/ })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /결품/ })).toBeEnabled()
     );
   });
 
@@ -254,7 +253,7 @@ describe('F9 결품(스펙 §7.1·§7.2)', () => {
     await openBox('421033881907');
     scan('8801002');
     await waitFor(() =>
-      expect(bar().getByRole('button', { name: /결품/ })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /결품/ })).toBeEnabled()
     );
     const releaseLookups = server.holdLookups();
     const releaseShortPick = server.holdShortPicks();
@@ -289,7 +288,7 @@ describe('F9 결품(스펙 §7.1·§7.2)', () => {
     const { server, print } = await openShortPick();
     await typeHuman(['Enter', 'Enter']);
     expect(await screen.findByText('보충 대기')).toBeInTheDocument();
-    expect(screen.getByText('송장을 찍어 주세요')).toBeInTheDocument();
+    expect(screen.getByText('송장을 찍으세요')).toBeInTheDocument();
     expect(screen.getAllByText('[C-07-1]').length).toBeGreaterThan(0);
     await waitFor(() =>
       expect(print).toHaveBeenCalledWith(
@@ -312,7 +311,7 @@ describe('F9 결품(스펙 §7.1·§7.2)', () => {
     ).toBeInTheDocument();
     await waitFor(() =>
       expect(
-        bar().getByRole('button', { name: /송장 재출력/ })
+        screen.getByRole('button', { name: /송장 재출력/ })
       ).toBeInTheDocument()
     );
     press('F12');
@@ -396,9 +395,9 @@ describe('F9 결품(스펙 §7.1·§7.2)', () => {
     await openBox('421033881907');
     await waitFor(() =>
       expect(
-        bar().getByRole('button', { name: /상자 빼기/ })
+        screen.getByRole('button', { name: /상자 빼기/ })
       ).toBeInTheDocument()
     );
-    expect(bar().queryByRole('button', { name: /결품/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /결품/ })).toBeNull();
   });
 });

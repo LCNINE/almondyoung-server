@@ -56,7 +56,7 @@ describe('보충 대기(스펙 §7.3)', () => {
     expect(await within(panel).findByRole('alert')).toHaveTextContent(
       '보충 대기를 불러오지 못했어요.'
     );
-    expect(screen.getByText('송장을 찍어 주세요')).toBeInTheDocument();
+    expect(screen.getByText('송장을 찍으세요')).toBeInTheDocument();
 
     const release = server.holdLists();
     fireEvent.click(within(panel).getByRole('button', { name: '다시 확인' }));
@@ -109,7 +109,7 @@ describe('보충 대기(스펙 §7.3)', () => {
       scan('8801002');
       await waitFor(() => expect(server.scans).toHaveLength(1));
       await waitFor(() =>
-        expect(screen.getByRole('button', { name: /결품/ })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: /결품/ })).toBeEnabled()
       );
       server.config.refills = PENDING;
       const before = refillRequests(server);

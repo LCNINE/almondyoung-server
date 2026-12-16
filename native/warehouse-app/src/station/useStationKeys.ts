@@ -7,6 +7,10 @@ export function modalOpen(): boolean {
   return document.querySelector('[aria-modal="true"]') !== null;
 }
 
+export function barPanelOpen(): boolean {
+  return document.querySelector('[data-bar-panel]') !== null;
+}
+
 /**
  * 창 수준 keydown «캡처 단계» 에서 F1~F12·Esc 를 처리한다(스펙 §5.6) — 입력칸에 포커스가 있어도 기능키는 동작해야 한다.
  * - F1~F12 는 처리 여부와 무관하게 기본 동작을 막는다: WebView2 의 F5 새로고침·F12 개발자 도구·F3 찾기·
@@ -36,7 +40,9 @@ export function useStationKeyCapture(onRejected: () => void): void {
       }
       if (
         key === 'Escape' &&
-        (modalOpen() || api.resolveKey('Escape').kind === 'none')
+        (modalOpen() ||
+          barPanelOpen() ||
+          api.resolveKey('Escape').kind === 'none')
       )
         return;
       event.preventDefault();

@@ -66,9 +66,13 @@ export function usePutawayPending(
       if (skuFilter) qs.set('skuIds', skuFilter);
       if (originLocationId) qs.set('originLocationId', originLocationId);
       if (pageParam) qs.set('cursor', pageParam);
+      const requestedAt = Date.now();
       const result = await api.request<PutawayPendingResult>({
         path: `/inbound/putaway/pending?${qs.toString()}`,
       });
+      if (!Array.isArray(result?.items))
+        throw new Error('적치 대기 목록을 읽지 못했어요.');
+
       // Old servers ignore the SKU filter. Never open an unrelated receipt or
       // infer absence from their unfiltered, capped response during rollout.
       if (
@@ -84,21 +88,41 @@ export function usePutawayPending(
           '상품별 적치 조회를 사용할 수 없어요. 관리자에게 앱과 서버 업데이트를 확인해 주세요.'
         );
       }
-      return result;
+      return { ...result, requestedAt, respondedAt: Date.now() };
     },
   });
   const pages = query.data?.pages;
   const items = pages
     ? [
         ...new Map(
-          pages.flatMap((page) => page.items).map((item) => [item.lineId, item])
+          pages
+            .flatMap((page) =>
+              (Array.isArray(page.items) ? page.items : []).map((item) => ({
+                ...item,
+                requestedAt: page.requestedAt,
+                respondedAt: page.respondedAt,
+              }))
+            )
+            .map((item) => [item.lineId, item])
         ).values(),
       ]
     : [];
   const last = pages?.[pages.length - 1];
   return {
     ...query,
-    data: last ? { ...last, total: items.length, items } : undefined,
+    data: last
+      ? {
+          ...last,
+          total: items.length,
+          items,
+          requestedAt: Math.min(
+            ...(pages ?? []).map((page) => page.requestedAt)
+          ),
+          respondedAt: Math.max(
+            ...(pages ?? []).map((page) => page.respondedAt)
+          ),
+        }
+      : undefined,
   };
 }
 

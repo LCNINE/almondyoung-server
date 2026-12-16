@@ -21,6 +21,12 @@ export class LocationContentItemDto {
 
   @ApiProperty({ description: '입고 대기와 출고 작업 보관분을 제외한 일반 이동 가능 수량' })
   generallyMovableQty: number;
+
+  @ApiProperty({ type: [String], description: '상품 사진 공개 파일 id, 대표 사진부터' })
+  imageFileIds: string[];
+
+  @ApiProperty({ type: String, nullable: true, description: '대표 바코드' })
+  barcode: string | null;
 }
 
 export class LocationContentsDto {

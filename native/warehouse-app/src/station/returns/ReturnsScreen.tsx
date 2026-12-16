@@ -9,9 +9,8 @@ import { receivingStageOf } from '../../domains/customer-returns/stage';
 import type { ReturnView } from '../../domains/customer-returns/types';
 import { WarehousePicker } from '../../domains/warehouse/WarehousePicker';
 import { useFeedback } from '../feedback/FeedbackProvider';
-import { InspectReturn } from './InspectReturn';
-import { ParcelWork } from './ParcelWork';
 import { ReturnList } from './ReturnList';
+import { ReturnWork } from './ReturnWork';
 import { RETURN_GOODS_KEY } from '../../domains/inbound/returnGoods';
 import type { ReturnsNotice, ReturnsView } from './returnsTypes';
 
@@ -33,8 +32,9 @@ function Returns({ warehouseId }: { warehouseId: string }) {
   const { signal } = useFeedback();
   const [current, setCurrent] = useState<ReturnsView>({ kind: 'list' });
   const [notice, setNotice] = useState<ReturnsNotice | null>(null);
-  // 소포 세기·검수를 열 때마다 하나씩 — 같은 반품을 다시 열어도 새로 마운트한다
+  // 반품 검수를 열 때마다 하나씩 — 같은 반품을 다시 열어도 새로 마운트한다
   const [mount, setMount] = useState(0);
+  const names = useRef(new Map<string, string>());
   // 상세를 읽는 중 — 겹친 열기(연속 Enter·스캔)는 버린다
   const opening = useRef(false);
 
@@ -60,7 +60,7 @@ function Returns({ warehouseId }: { warehouseId: string }) {
     [queryClient, say]
   );
 
-  /** 단계대로 연다 — 끝난 반품이면 한 줄 안내 뒤 목록(N8). 열 때마다 새로 마운트한다(소포 키·센 수량이 새로) */
+  /** 끝난 반품이면 한 줄 안내 뒤 목록. 열 때마다 새로 마운트한다(도착 키·찍은 수가 새로) */
   const enter = useCallback(
     (view: ReturnView, next: ReturnsNotice | null, firstScan?: string) => {
       const stage = receivingStageOf(view);
@@ -70,19 +70,12 @@ function Returns({ warehouseId }: { warehouseId: string }) {
       }
       say(next);
       setMount((n) => n + 1);
-      setCurrent(
-        stage.kind === 'receive'
-          ? { kind: 'receive', view, firstScan }
-          : { kind: 'inspect', view }
-      );
+      setCurrent({ kind: 'work', view, firstScan });
     },
     [toList, say]
   );
 
-  /**
-   * 상세를 읽고 단계대로 연다(N8·N10). `next` 는 열린 화면 위 한 줄 — 소포 세기·검수가 서버 거절(4xx) 뒤 다시 읽을 때
-   * 그 사유를 싣는다. 끝난 반품이면 그 안내가 대신한다
-   */
+  /** 상세를 읽어 연다. `next` 는 열린 화면 위 한 줄 — 서버 거절 뒤 다시 읽을 때 그 사유를 싣는다 */
   const open = useCallback(
     async (
       id: string,
@@ -102,43 +95,26 @@ function Returns({ warehouseId }: { warehouseId: string }) {
     [api, enter, say]
   );
 
-  /** 도착 확정 뒤 — 다 왔으면 곧장 검수, 덜 왔으면 남은 것은 CS 몫이라 목록으로(N8) */
-  const arrived = useCallback(
-    (view: ReturnView) => {
-      if (receivingStageOf(view).kind === 'receive')
-        toList({ text: '남은 물건은 CS 가 정해요', tone: 'info' });
-      else enter(view, null);
-    },
-    [enter, toList]
-  );
   const openFromList = useCallback(
-    (id: string, scanned?: string) => void open(id, null, scanned),
+    (id: string, scanned?: string, customerMasked?: string) => {
+      if (customerMasked) names.current.set(id, customerMasked);
+      void open(id, null, scanned);
+    },
     [open]
   );
   const clearNotice = useCallback(() => setNotice(null), []);
 
   let body: ReactNode;
   switch (current.kind) {
-    case 'receive':
+    case 'work':
       body = (
-        <ParcelWork
+        <ReturnWork
           key={mount}
           view={current.view}
           firstScan={current.firstScan}
+          customerMasked={names.current.get(current.view.id)}
           warehouseId={warehouseId}
-          open={open}
-          onArrived={arrived}
-          toList={toList}
-          onActivity={clearNotice}
-        />
-      );
-      break;
-    case 'inspect':
-      body = (
-        <InspectReturn
-          key={mount}
-          view={current.view}
-          open={open}
+          reopen={enter}
           toList={toList}
           onActivity={clearNotice}
         />
@@ -154,7 +130,7 @@ function Returns({ warehouseId }: { warehouseId: string }) {
       );
   }
 
-  // 안내 한 줄은 어느 화면 위에나 — 거절 뒤 다시 연 소포 세기·검수에도 사유가 보이게
+  // 안내 한 줄은 어느 화면 위에나 — 거절 뒤 다시 연 반품 검수에도 사유가 보이게
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       {notice ? (

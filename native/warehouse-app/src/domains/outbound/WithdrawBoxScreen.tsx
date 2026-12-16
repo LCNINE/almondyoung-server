@@ -14,9 +14,15 @@ import {
 import { WorkArea } from '../../core/operations/WorkBoundary';
 import { useBoxChecks } from '../../core/operations/workArea';
 import { BoxCheckingExit } from './BoxCheckingExit';
+import { lineOfBarcode } from './inspection';
 import { isReturnBinCode } from '../returns/returnBin';
 import type { ShipmentByWaybill, WithdrawalRemoval } from './types';
-import { removeToReturnBin, withdrawalRows } from './withdraw';
+import {
+  explainRemovalConflict,
+  removeToReturnBin,
+  withdrawalRows,
+} from './withdraw';
+import { useWarehouse } from '../../app/warehouse-context';
 
 const ALREADY_EXITED_NOTICE =
   '이미 다 뺀 상자예요 — 이 상품은 바구니에 넣지 마세요.';
@@ -35,6 +41,9 @@ function WithdrawBoxContent({
   const [done, setDone] = useState(false);
   const [exitTo, setExitTo] = useState<ShipmentByWaybill['exitTo']>(null);
   const doneRef = useRef(false);
+  const removalsRef = useRef(removals);
+  removalsRef.current = removals;
+  const { warehouseId } = useWarehouse();
   const [notice, setNotice] = useState<string | null>(null);
   const queue = useWorkScanQueue<{ barcode: string }>(
     async (input, id) => {
@@ -57,7 +66,23 @@ function WithdrawBoxContent({
           setDone(true);
         }
       } catch (error) {
-        setNotice(errorMessage(error, 'outbound'));
+        const race = shipment
+          ? await explainRemovalConflict(api, {
+              trackingNo: shipment.trackingNo,
+              warehouseId: shipment.warehouseId ?? warehouseId ?? '',
+              before: removalsRef.current,
+              skuId:
+                lineOfBarcode(shipment.lines, input.barcode)?.skuId ?? null,
+              error,
+            })
+          : null;
+
+        if (race) {
+          setRemovals(race.removals);
+          if (race.kind === 'drained') doneRef.current = true;
+          setNotice(race.message);
+        } else setNotice(errorMessage(error, 'outbound'));
+
         if (!(error instanceof ApiError && error.outcome === 'rejected'))
           throw error;
       }

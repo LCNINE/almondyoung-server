@@ -108,6 +108,7 @@ export interface InspectionRow {
   shipmentLineId: string;
   name: string;
   imageFileIds: string[];
+  barcode: string | null;
   /** 배정 위치(송장 순서)와 위치별 수량 — 보여 주기만 한다(§6.4). 옛 core 면 [] */
   locations: Array<{ code: string; qty: number }>;
   ordered: number;
@@ -139,6 +140,7 @@ export function inspectionRows(
         shipmentLineId: line.shipmentLineId,
         name: line.skuName,
         imageFileIds: line.imageFileIds ?? [],
+        barcode: line.barcodes?.[0] ?? null,
         locations: (line.allocations ?? []).map((a) => ({
           code: a.locationCode,
           qty: a.qty,

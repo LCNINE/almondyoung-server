@@ -31,6 +31,7 @@ export interface StoredOperation extends OperationInput {
   requiredPermissions?: string[];
   rejectionRecorded?: true;
   scannedSkuName?: string;
+  serverMessage?: string;
 }
 const unresolved = (o: StoredOperation) =>
   !['confirmed', 'rejected'].includes(o.status);
@@ -160,7 +161,8 @@ export function createOperationStore(name = 'almondwms-work-v2') {
     requiredPermissions?: readonly string[],
     errorStatus?: number,
     rejectionRecorded?: boolean,
-    scannedSkuName?: string
+    scannedSkuName?: string,
+    serverMessage?: string
   ) =>
     transaction<void>('readwrite', (s, done) => {
       const r = s.get(id);
@@ -195,6 +197,10 @@ export function createOperationStore(name = 'almondwms-work-v2') {
             scannedSkuName:
               status === 'rejected' && scannedSkuName
                 ? scannedSkuName
+                : undefined,
+            serverMessage:
+              status === 'rejected' && serverMessage
+                ? serverMessage.slice(0, 500)
                 : undefined,
             attempts: r.result.attempts + (status === 'sending' ? 1 : 0),
           });

@@ -11,7 +11,6 @@ import {
 import { Button } from '../../core/design/Button';
 import { cn } from '../../core/design/cn';
 import { SCAN_STORAGE_MESSAGE } from '../../core/hardware/scan/useWorkScanQueue';
-import { skuImageUrls } from '../../domains/inventory/SkuInfoSheet';
 import {
   formatTrackingNo,
   splitShareLines,
@@ -19,11 +18,9 @@ import {
 } from '../../domains/outbound/inspection';
 import type { SplitShare } from '../../domains/outbound/types';
 import type { LabelItemChange } from '../../domains/outbound/waybillLabel';
-import { Kbd } from '../Kbd';
 import { bigTextPx, type LastBox } from './model';
 import { clockOf, type RecentEntry, type RecentKind } from './recent';
 import { UNCERTAIN_SCAN_MESSAGE } from './useInspectionBox';
-import type { CancelWaitingLine } from '../../domains/outbound/cancelWaiting';
 
 const CARD = 'rounded-xl border border-[#e4e4e7] bg-white';
 
@@ -107,6 +104,67 @@ function ShipmentSummary({
   );
 }
 
+const DOT = <span className="mx-1.5 text-[#a1a1aa]">·</span>;
+
+export function ShipmentMeta({
+  work,
+  trackingNo,
+  recipient,
+  carrier,
+  ownerName,
+  split,
+  batch,
+}: ShipmentFacts & {
+  work: string;
+  batch?: { done: number; total: number } | null;
+}) {
+  const share = splitShareLines(split);
+  const carrierLabel = carrierName(carrier);
+
+  return (
+    <div className="flex flex-wrap items-center gap-y-1.5">
+      <span className="font-semibold">{work}</span>
+      {DOT}
+      <span>송장</span>
+      <h2 className="ml-1 text-base font-bold text-[#18181b] tabular-nums">
+        {formatTrackingNo(trackingNo)}
+      </h2>
+      {DOT}
+      <span>{recipient}</span>
+      {carrierLabel ? (
+        <>
+          {DOT}
+          <span>{carrierLabel}</span>
+        </>
+      ) : null}
+      {batch ? (
+        <>
+          {DOT}
+          <span>
+            배치 {batch.total}상자 중 {Math.min(batch.done + 1, batch.total)}
+            번째
+          </span>
+        </>
+      ) : null}
+      {ownerName ? (
+        <span className="ml-2.5 rounded-[5px] bg-[#27272a] px-2 py-1 text-xs font-semibold text-white">
+          위탁 · {ownerName}
+        </span>
+      ) : null}
+      {share ? (
+        <span
+          aria-label="나눈 상자"
+          className="ml-2.5 rounded-[5px] bg-[#eff6ff] px-2 py-1 text-xs text-[#1d4ed8]"
+        >
+          <strong className="font-semibold">{share.title}</strong>
+          {' · '}
+          {share.detail}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 export function BoxCard(props: ShipmentFacts) {
   return (
     <div className={cn(CARD, 'shrink-0 p-[22px]')}>
@@ -115,12 +173,6 @@ export function BoxCard(props: ShipmentFacts) {
   );
 }
 
-export type SummaryMiddle =
-  | { kind: 'progress'; scanned: number; ordered: number; kinds: number }
-  | { kind: 'quantity'; value: string }
-  | { kind: 'armed'; keyLabel: string; label: string }
-  | { kind: 'cancelWaiting'; lines: CancelWaitingLine[]; whole: boolean };
-
 export interface ScanFeedback {
   message: string;
   detail?: string;
@@ -128,131 +180,7 @@ export interface ScanFeedback {
   unapplied?: boolean;
 }
 
-export function InspectionSummary({
-  middle,
-  feedback,
-  ...facts
-}: ShipmentFacts & { middle: SummaryMiddle; feedback: ScanFeedback | null }) {
-  return (
-    <section
-      data-scan-error={feedback ? 'true' : undefined}
-      className={cn(
-        CARD,
-        'flex min-h-0 flex-1 flex-col overflow-auto p-7 max-[700px]:min-h-[300px] max-[700px]:p-[23px]',
-        feedback && 'border-[#d58c85]'
-      )}
-    >
-      <ShipmentSummary {...facts} />
-      <div className="my-auto py-7 max-[700px]:py-[22px]">
-        <SummaryBlock middle={middle} />
-      </div>
-      <SummaryFoot feedback={feedback} />
-    </section>
-  );
-}
-
-const HUGE =
-  'text-[86px] leading-[1.1] font-[650] tracking-[-4px] whitespace-nowrap tabular-nums max-[700px]:text-[68px]';
-
-function SummaryBlock({ middle }: { middle: SummaryMiddle }) {
-  switch (middle.kind) {
-    case 'progress': {
-      const ratio =
-        middle.ordered > 0 ? Math.min(1, middle.scanned / middle.ordered) : 0;
-      const left = Math.max(0, middle.ordered - middle.scanned);
-
-      return (
-        <div role="status" aria-label="진행">
-          <div className="mb-[13px] text-xs text-[#71717a]">검수 수량</div>
-          <div className={cn(HUGE, 'text-[#27272a]')}>
-            {middle.scanned}
-            <span className="ml-1.5 text-[32px] font-normal tracking-[-1px] text-[#a1a1aa]">
-              {` / ${middle.ordered}`}
-              <small className="ml-1 text-[13px] tracking-normal">개</small>
-            </span>
-          </div>
-          <div className="mt-6 h-[5px] overflow-hidden rounded-md bg-[#ededee]">
-            <div
-              className="h-full rounded-md bg-[#52525b] transition-[width] duration-[250ms]"
-              style={{ width: `${ratio * 100}%` }}
-            />
-          </div>
-          <div className="mt-3 flex items-center justify-between text-xs text-[#71717a]">
-            <span>
-              전체 {middle.kinds}종 · {middle.ordered}개
-            </span>
-            <strong className="font-semibold text-[#3f3f46]">
-              {left}개 남음
-            </strong>
-          </div>
-        </div>
-      );
-    }
-    case 'quantity':
-      return (
-        <div role="status" aria-label="수량">
-          <div className="mb-[13px] text-xs font-semibold text-[#2563eb]">
-            수량
-          </div>
-          <div className={cn(HUGE, 'text-[#2563eb]')}>
-            {middle.value || '_'}
-          </div>
-        </div>
-      );
-    case 'armed':
-      return (
-        <div
-          role="status"
-          className="rounded-[10px] bg-[#fff1d9] p-5 text-[#9a681c]"
-        >
-          <div className="text-[22px] leading-snug font-bold break-keep">
-            {middle.label}
-          </div>
-          <div className="mt-3 flex items-center gap-2 text-sm font-semibold">
-            <Kbd tone="outline" className="opacity-100">
-              {middle.keyLabel}
-            </Kbd>
-            한 번 더
-          </div>
-        </div>
-      );
-    case 'cancelWaiting':
-      return (
-        <div
-          role="status"
-          aria-label="취소 대기"
-          className="rounded-[10px] bg-[#fff1d9] p-5 text-[#9a681c]"
-        >
-          <div className="text-lg font-bold">
-            {middle.whole
-              ? '주문이 취소된 상자예요'
-              : '주문 일부가 취소된 상자예요'}
-          </div>
-          {middle.lines.length ? (
-            <ul className="mt-3 w-full list-none text-sm font-semibold">
-              {middle.lines.map((line, index) => (
-                <li
-                  key={`${line.name}-${index}`}
-                  className="flex justify-between gap-3"
-                >
-                  <span className="min-w-0 truncate">{line.name}</span>
-                  <span className="whitespace-nowrap tabular-nums">
-                    {line.from} → {line.to}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <div className="mt-3 text-sm">
-            검수하지 말고 F11 을 두 번 눌러 상자를 빼 주세요. 담은 상품은 빼기
-            화면에서 되돌림 바구니에 넣어요.
-          </div>
-        </div>
-      );
-  }
-}
-
-function SummaryFoot({ feedback }: { feedback: ScanFeedback | null }) {
+export function SummaryFoot({ feedback }: { feedback: ScanFeedback | null }) {
   const base =
     'flex min-h-[85px] shrink-0 items-center gap-2 border-t border-[#e4e4e7] pt-4';
 
@@ -309,6 +237,9 @@ export function ScanField({
     </div>
   );
 }
+
+const HUGE =
+  'text-[86px] leading-[1.1] font-[650] tracking-[-4px] whitespace-nowrap tabular-nums max-[700px]:text-[68px]';
 
 export type BigPanelContent =
   | { kind: 'alert'; message: string; detail?: string; item?: string }
@@ -381,7 +312,7 @@ const TH =
 const TD = 'border-t border-[#e4e4e7] px-5 py-4 align-middle';
 
 /** 위치 하나면 코드만, 나뉜 줄은 위치마다 한 줄 + 위치별 수량 — 코드 중간에서 꺾이지 않게 */
-function LocationCell({
+export function LocationCell({
   locations,
 }: {
   locations: InspectionRow['locations'];
@@ -407,122 +338,6 @@ function PanelHead({ title, meta }: { title: string; meta?: string }) {
       <h3 className="text-[15px] font-semibold">{title}</h3>
       {meta ? <small className="text-xs text-[#71717a]">{meta}</small> : null}
     </div>
-  );
-}
-
-function ProductThumb({ fileIds }: { fileIds: readonly string[] }) {
-  const [src] = skuImageUrls(fileIds);
-  const [failed, setFailed] = useState<string | null>(null);
-  const box = 'h-[53px] w-11 flex-none rounded-[7px] bg-[#f4f4f5]';
-
-  if (!src || failed === src) {
-    return (
-      <div aria-hidden="true" data-testid="line-thumb-empty" className={box} />
-    );
-  }
-
-  return (
-    <img
-      src={src}
-      alt=""
-      loading="lazy"
-      onError={() => setFailed(src)}
-      className={cn(box, 'object-cover')}
-    />
-  );
-}
-
-/** 이 상자에 담을 상품 `로케이션 | 상품 / 옵션 | 검수 / 주문 | 상태` — 다 찬 줄은 흐리게, 위치는 보여 주기만 */
-export function LineTable({
-  rows,
-  currentLineId,
-}: {
-  rows: readonly InspectionRow[];
-  currentLineId: string | null;
-}) {
-  const ordered = rows.reduce((sum, row) => sum + row.ordered, 0);
-
-  return (
-    <section
-      className={cn(CARD, 'flex min-h-0 flex-1 flex-col overflow-hidden')}
-    >
-      <PanelHead
-        title="이 상자에 담을 상품"
-        meta={`${rows.length}종 · ${ordered}개`}
-      />
-      <div className="min-h-0 flex-1 overflow-auto">
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr>
-              <th className={cn(TH, 'max-[700px]:hidden')}>로케이션</th>
-              <th className={TH}>상품 / 옵션</th>
-              <th className={cn(TH, 'text-right')}>검수 / 주문</th>
-              <th className={TH}>상태</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => {
-              const current = !row.done && row.shipmentLineId === currentLineId;
-
-              return (
-                <tr
-                  key={row.shipmentLineId}
-                  data-state={row.done ? 'done' : current ? 'current' : 'todo'}
-                  className={cn(row.done && 'bg-[#fcfcfc] text-[#8c8c95]')}
-                >
-                  <td
-                    className={cn(
-                      TD,
-                      'text-xs whitespace-nowrap tabular-nums max-[700px]:hidden'
-                    )}
-                  >
-                    <LocationCell locations={row.locations} />
-                  </td>
-                  <td className={TD}>
-                    <div className="flex items-center gap-3">
-                      <ProductThumb fileIds={row.imageFileIds} />
-                      <strong className="block text-sm leading-normal font-semibold">
-                        {row.name}
-                      </strong>
-                    </div>
-                  </td>
-                  <td
-                    className={cn(
-                      TD,
-                      'text-right text-xl font-bold whitespace-nowrap tabular-nums'
-                    )}
-                  >
-                    {row.scanned}{' '}
-                    <span className="text-sm font-normal text-[#71717a]">
-                      / {row.ordered}
-                    </span>
-                  </td>
-                  <td className={cn(TD, 'w-10')}>
-                    {row.done ? (
-                      <Check
-                        className="h-5 w-5 text-[#2563eb]"
-                        aria-label="완료"
-                      />
-                    ) : (
-                      <span
-                        className={cn(
-                          'inline-flex items-center rounded-[5px] px-2 py-[5px] text-xs font-semibold whitespace-nowrap',
-                          row.scanned > 0
-                            ? 'bg-[#eff6ff] text-[#2563eb]'
-                            : 'bg-[#eff1f2] text-[#68706d]'
-                        )}
-                      >
-                        {row.scanned > 0 ? '진행' : '대기'}
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </section>
   );
 }
 
@@ -716,56 +531,36 @@ export interface WaitingBatch {
   total: number;
 }
 
-/** 송장 대기(목업 ①) — 직접 입력칸이 열리면 스캔칸 자리에 그린다 */
-export function WaitingPrompt({
-  batch,
-  children,
-}: {
-  batch?: WaitingBatch | null;
-  children?: ReactNode;
-}) {
+export function WaitingBatchLine({ batch }: { batch: WaitingBatch }) {
   return (
-    <div className="flex items-center gap-5 rounded-2xl border border-[#e3e6ea] bg-white px-6 py-5 max-[900px]:flex-wrap">
-      <ScanLine
-        className="h-10 w-10 shrink-0 text-[#2563eb]"
-        strokeWidth={1.6}
-        aria-hidden
-      />
-      <div className="min-w-0">
-        <div className="text-[22px] font-bold tracking-[-0.5px]">
-          송장을 찍어 주세요
-        </div>
-        <p className="text-sm text-[#71717a]">
-          하던 상자의 검수 수량은 유지돼요.
-        </p>
-      </div>
-      {batch ? <WaitingBatchLine batch={batch} /> : null}
-      <div className="ml-auto w-full max-w-[360px]">
-        <ScanField placeholder="송장번호 입력 또는 스캔">{children}</ScanField>
-      </div>
-    </div>
+    <span role="status" aria-label="지금 배치" className="tabular-nums">
+      {batch.name ? `${batch.name} · ` : ''}
+      {batch.code}
+      {DOT}
+      남은 상자{' '}
+      <strong className="text-[#1d4ed8]">{batch.total - batch.done}</strong>
+      {` / ${batch.total}`}
+    </span>
   );
 }
 
-function WaitingBatchLine({ batch }: { batch: WaitingBatch }) {
+export function AlertLine({ alert }: { alert: ScanFeedback | null }) {
+  if (!alert) return null;
+
+  const extra = [alert.item, alert.detail].filter(Boolean).join(' ');
+
   return (
-    <div
-      role="status"
-      aria-label="지금 배치"
-      className="flex flex-col border-l border-[#eceef1] pl-5"
+    <p
+      role="alert"
+      className="rounded-xl border border-[#d58c85] bg-[#fff4f1] p-4 text-base font-semibold text-[#b42318]"
     >
-      <div className="text-xs whitespace-nowrap text-[#71717a] tabular-nums">
-        {batch.name ? `${batch.name} · ` : ''}
-        {batch.code}
-      </div>
-      <div className="text-lg font-bold">
-        남은 상자{' '}
-        <span className="text-[#2563eb] tabular-nums">
-          {batch.total - batch.done}
+      {alert.message}
+      {extra ? (
+        <span className="ml-2 font-normal tabular-nums [overflow-wrap:anywhere]">
+          {extra}
         </span>
-        <span className="text-[#a1a1aa] tabular-nums"> / {batch.total}</span>
-      </div>
-    </div>
+      ) : null}
+    </p>
   );
 }
 

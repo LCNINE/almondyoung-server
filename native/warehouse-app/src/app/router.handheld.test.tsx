@@ -313,7 +313,7 @@ describe('handheld hub navigation', () => {
     expect(
       await screen.findByRole('heading', { name: '출고작업' })
     ).toBeInTheDocument();
-    expect(screen.queryByText('송장을 찍어 주세요')).toBeNull();
+    expect(screen.queryByText('송장을 찍으세요')).toBeNull();
   });
   it('핸드헬드에 반품 경로로 들어오면 스테이션 작업이라고만 알린다', async () => {
     const session = stub();

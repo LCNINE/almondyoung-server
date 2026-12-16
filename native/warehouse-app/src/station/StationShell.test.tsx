@@ -22,6 +22,7 @@ import { ApiClientProvider } from '../core/data/ApiClientProvider';
 import { createMemoryPrefs } from '../core/data/devicePrefs';
 import type { ApiClient } from '../core/data/httpClient';
 import { ScanProvider } from '../core/hardware/scan/ScanProvider';
+import { useHumanKeys } from '../core/hardware/scan/useScanner';
 import { useStationActions } from './ActionRegistry';
 import type { StationAction } from './actions';
 import type { Beep, ToneSink } from './feedback/soundPlayer';
@@ -31,6 +32,8 @@ import { StationShell } from './StationShell';
 vi.mock('@tauri-apps/plugin-os', () => ({ platform: () => 'windows' }));
 
 const qtyRun = vi.fn();
+const escRun = vi.fn();
+const humanKey = vi.fn();
 const PROBE_ACTIONS: StationAction[] = [
   {
     id: 'probe-qty',
@@ -38,6 +41,13 @@ const PROBE_ACTIONS: StationAction[] = [
     label: '수량',
     enabled: true,
     run: () => qtyRun(),
+  },
+  {
+    id: 'probe-esc',
+    key: 'Escape',
+    label: '내려놓기',
+    enabled: true,
+    run: () => escRun(),
   },
   {
     id: 'probe-all',
@@ -50,6 +60,7 @@ const PROBE_ACTIONS: StationAction[] = [
 
 function Probe() {
   useStationActions(PROBE_ACTIONS);
+  useHumanKeys((key) => humanKey(key));
   useBatchProgress({ code: 'B-1002', done: 13, total: 40 });
   return <input aria-label="운송장번호" />;
 }
@@ -105,7 +116,9 @@ function renderShell(initial = '/outbound', api: ApiClient = emptyApi) {
     routeTree: tree,
     history: createMemoryHistory({ initialEntries: [initial] }),
   });
-  const queryClient = new QueryClient();
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   render(
     <SessionProvider session={session}>
       <QueryClientProvider client={queryClient}>
@@ -134,24 +147,247 @@ const flash = () =>
   document.querySelector('[data-flash]')?.getAttribute('data-flash') ?? null;
 
 describe('StationShell', () => {
-  beforeEach(() => qtyRun.mockReset());
+  beforeEach(() => {
+    qtyRun.mockReset();
+    escRun.mockReset();
+    humanKey.mockReset();
+  });
 
-  it('메뉴 여섯 개를 그리고 지금 메뉴를 표시한다', async () => {
+  it('머리 메뉴·하위 탭·상태바 없이 아래 띠 하나', async () => {
+    renderShell('/outbound/batches');
+    const nav = await screen.findByRole('navigation', { name: '작업' });
+
+    expect(within(nav).getByRole('link', { name: /^출고/ })).toHaveAttribute(
+      'aria-current',
+      'page'
+    );
+    expect(screen.queryByRole('navigation', { name: '메뉴' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: '하위 탭' })).toBeNull();
+    expect(screen.queryByRole('contentinfo', { name: '상태' })).toBeNull();
+  });
+
+  it('띠 버튼으로 창을 열고, 다른 버튼은 그 창으로 바꾸고, 다시 누르면 닫는다', async () => {
     renderShell();
-    const menu = await screen.findByRole('navigation', { name: '메뉴' });
+    fireEvent.click(await screen.findByRole('button', { name: /^먼저 볼 것/ }));
     expect(
-      within(menu)
-        .getAllByRole('link')
-        .map((l) => l.textContent)
-    ).toEqual(['홈', '출고', '입고', '반품', '재고', '로케이션']);
-    expect(within(menu).getByRole('link', { name: '출고' })).toHaveAttribute(
-      'data-active',
-      'true'
+      await screen.findByRole('dialog', { name: '먼저 볼 것' })
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '더 보기' }));
+    expect(
+      await screen.findByRole('dialog', { name: '더 보기' })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '먼저 볼 것' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '더 보기' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '더 보기' })).toBeNull()
     );
-    expect(within(menu).getByRole('link', { name: '재고' })).toHaveAttribute(
-      'data-active',
-      'false'
+  });
+
+  it('창이 열린 채 스캔하면 창을 닫는다', async () => {
+    renderShell();
+    fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
+    await screen.findByRole('dialog', { name: '더 보기' });
+    scan('8801234567890');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '더 보기' })).toBeNull()
     );
+  });
+
+  it('일을 옮기면 열린 창을 닫는다', async () => {
+    const { router } = renderShell();
+    fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
+    await screen.findByRole('dialog', { name: '더 보기' });
+    fireEvent.click(screen.getByRole('link', { name: /^적치/ }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/putaway')
+    );
+    expect(screen.queryByRole('dialog', { name: '더 보기' })).toBeNull();
+  });
+
+  it('창이 열려 있으면 Esc 는 창만 닫고 화면의 Esc 동작은 돌지 않는다', async () => {
+    renderShell();
+    fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
+    await screen.findByRole('dialog', { name: '더 보기' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '더 보기' })).toBeNull()
+    );
+    expect(escRun).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(escRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('창이 열린 채 Esc 명령 바코드를 찍으면 창만 닫고 화면의 Esc 동작은 돌지 않는다', async () => {
+    renderShell();
+    fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
+    await screen.findByRole('dialog', { name: '더 보기' });
+    scan('%90%00');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '더 보기' })).toBeNull()
+    );
+    expect(escRun).not.toHaveBeenCalled();
+  });
+
+  it('창이 열린 채 다른 명령 바코드를 찍으면 창을 닫고 명령은 돈다', async () => {
+    renderShell();
+    fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
+    await screen.findByRole('dialog', { name: '더 보기' });
+    scan('%90%07');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '더 보기' })).toBeNull()
+    );
+    expect(qtyRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('오늘 배치의 상자 목록 응답이 배열이 아니어도 셸은 그대로 그린다', async () => {
+    renderShell('/outbound', {
+      request: async <T,>(opts: { path: string }) =>
+        (opts.path.includes('/work-items')
+          ? {}
+          : opts.path.startsWith('/outbound-batches')
+            ? [
+                {
+                  id: 'b-1',
+                  batchNumber: 'B-1',
+                  status: 'created',
+                  createdAt: new Date().toISOString(),
+                },
+              ]
+            : []) as T,
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(
+      screen.getByRole('navigation', { name: '작업' })
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '출고' })).toBeInTheDocument();
+  });
+
+  it('창을 닫는 Esc 는 뒤 화면의 키 구독자에게도 가지 않는다', async () => {
+    renderShell();
+    fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
+    await screen.findByRole('dialog', { name: '더 보기' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '더 보기' })).toBeNull()
+    );
+    expect(humanKey).not.toHaveBeenCalledWith('Escape');
+  });
+
+  it('조회에 성공한 뒤 실패하면 먼저 볼 것 건수를 지운다', async () => {
+    let fail = false;
+    const { queryClient } = renderShell('/outbound', {
+      request: async <T,>() => {
+        if (fail) throw new Error('down');
+
+        return [] as T;
+      },
+    });
+    expect(
+      await screen.findByRole('button', { name: '먼저 볼 것 0' })
+    ).toBeInTheDocument();
+    fail = true;
+    await act(async () => {
+      await queryClient.refetchQueries();
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: '먼저 볼 것' })
+      ).toBeInTheDocument()
+    );
+  });
+
+  it('띠 창은 띠 높이만큼 위에 뜬다', async () => {
+    const height = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'offsetHeight'
+    );
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.hasAttribute('data-bottom-bar') ? 120 : 0;
+      },
+    });
+    try {
+      renderShell();
+      fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
+      const panel = await screen.findByRole('dialog', { name: '더 보기' });
+      expect(panel.style.bottom).toBe('132px');
+      expect(panel.style.maxHeight).toBe('calc(100dvh - 168px)');
+    } finally {
+      if (height)
+        Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height);
+    }
+  });
+
+  it('창을 열면 첫 항목으로 포커스가 가고, Esc 로 닫으면 연 버튼으로 돌아온다', async () => {
+    renderShell();
+    const toggle = await screen.findByRole('button', { name: '더 보기' });
+    toggle.focus();
+    fireEvent.click(toggle);
+    const panel = await screen.findByRole('dialog', { name: '더 보기' });
+    await waitFor(() =>
+      expect(within(panel).getAllByRole('link')[0]).toHaveFocus()
+    );
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '더 보기' })).toHaveFocus()
+    );
+  });
+
+  it('창을 연 채 다른 띠 버튼으로 바꿔 열면, 닫을 때 그 버튼으로 돌아온다', async () => {
+    renderShell();
+    const more = await screen.findByRole('button', { name: '더 보기' });
+    more.focus();
+    fireEvent.click(more);
+    await screen.findByRole('dialog', { name: '더 보기' });
+    const settings = screen.getByRole('button', { name: /^설정 · / });
+    settings.focus();
+    fireEvent.click(settings);
+    await screen.findByRole('dialog', { name: '설정' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /^설정 · / })).toHaveFocus()
+    );
+  });
+
+  it('적치 대기 응답이 목록이 아니면 띠에 0 이 아니라 숫자를 비운다', async () => {
+    renderShell('/outbound', {
+      request: async <T,>(opts: { path: string }) =>
+        (opts.path.startsWith('/inbound/putaway/pending') ? {} : []) as T,
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.getByRole('link', { name: '적치' })).toBeInTheDocument();
+  });
+
+  it('창이 길어지면 화면 안에서 스크롤한다', async () => {
+    renderShell();
+    fireEvent.click(await screen.findByRole('button', { name: '더 보기' }));
+    const panel = await screen.findByRole('dialog', { name: '더 보기' });
+    expect(panel.style.maxHeight).toMatch(/^calc\(100dvh - \d+px\)$/);
+    expect(panel.querySelector('[data-bar-panel-body]')?.className).toMatch(
+      /overflow-y-auto/
+    );
+  });
+
+  it('출고 화면의 배치 진행은 띠에 보이고, 다른 일로 가면 사라진다', async () => {
+    const { router } = renderShell();
+    expect(await screen.findByText('B-1002 13/40')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'F3' });
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/inbound/quick')
+    );
+    expect(screen.queryByText('B-1002 13/40')).toBeNull();
+  });
+
+  it('프린터를 고르지 않았으면 설정 버튼에 확인할 것 있음', async () => {
+    renderShell();
+    expect(
+      await screen.findByRole('button', { name: /확인할 것 있음$/ })
+    ).toBeInTheDocument();
   });
 
   it('시작 전 배치 조회가 배열이 아닌 응답을 받아도 셸은 그대로 그린다', async () => {
@@ -167,7 +403,7 @@ describe('StationShell', () => {
     // 응답을 받아 다시 그린 뒤에도 탭이 남아 있다
     await act(async () => {});
     expect(
-      screen.getByRole('navigation', { name: '메뉴' })
+      screen.getByRole('navigation', { name: '작업' })
     ).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /시작 전 배치/ })).toBeNull();
   });
@@ -254,57 +490,36 @@ describe('StationShell', () => {
     );
   });
 
-  it('재고 메뉴는 하위 탭으로 재고 조회·재고 이동·실사를 오가고, 기능키는 예전 곳으로 간다', async () => {
+  it('재고 이동 화면에서는 찾기가 켜지고, 기능키는 예전 곳으로 간다', async () => {
     const { router } = renderShell('/movement');
-    const sub = await screen.findByRole('navigation', { name: '하위 탭' });
-    expect(
-      within(sub).getByRole('link', { name: '재고 이동' })
-    ).toHaveAttribute('data-active', 'true');
-    fireEvent.click(within(sub).getByRole('link', { name: '실사' }));
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe('/stocktaking')
-    );
-    const menu = () => screen.getByRole('navigation', { name: '메뉴' });
-    expect(within(menu()).getByRole('link', { name: '재고' })).toHaveAttribute(
-      'data-active',
-      'true'
+    const nav = await screen.findByRole('navigation', { name: '작업' });
+
+    expect(within(nav).getByRole('link', { name: '찾기' })).toHaveAttribute(
+      'aria-current',
+      'page'
     );
     fireEvent.keyDown(window, { key: 'F4' });
     await waitFor(() =>
       expect(router.state.location.pathname).toBe('/putaway')
     );
-    expect(within(menu()).getByRole('link', { name: '입고' })).toHaveAttribute(
-      'data-active',
-      'true'
+    expect(within(nav).getByRole('link', { name: /^적치/ })).toHaveAttribute(
+      'aria-current',
+      'page'
     );
   });
 
-  it('상태바의 배치 진행은 F1 화면이 올리고, 다른 탭으로 가면 사라진다', async () => {
-    const { router } = renderShell();
-    expect(await screen.findByText('B-1002 13/40')).toBeInTheDocument();
-    fireEvent.keyDown(window, { key: 'F3' });
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe('/inbound/quick')
-    );
-    expect(screen.queryByText('B-1002 13/40')).toBeNull();
-  });
-
-  it('스캔 버튼은 출고 검수로, 내 정보는 설정으로 간다', async () => {
-    renderShell('/inventory');
-    expect(await screen.findByRole('link', { name: '스캔' })).toHaveAttribute(
-      'href',
-      '/outbound'
-    );
-    expect(screen.getByRole('link', { name: '내 정보' })).toHaveAttribute(
-      'href',
-      '/settings'
-    );
-  });
-
-  it('새로고침은 화면 데이터를 모두 다시 읽게 한다', async () => {
+  it('설정 창에서 기기 설정으로 가고, 새로고침은 화면 데이터를 모두 다시 읽게 한다', async () => {
     const { queryClient } = renderShell('/inventory');
     const spy = vi.spyOn(queryClient, 'invalidateQueries');
-    fireEvent.click(await screen.findByRole('button', { name: '새로고침' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^설정 · 부천 창고/ })
+    );
+    const panel = await screen.findByRole('dialog', { name: '설정' });
+
+    expect(
+      within(panel).getByRole('link', { name: '프린터와 기기 설정' })
+    ).toHaveAttribute('href', '/settings');
+    fireEvent.click(within(panel).getByRole('button', { name: '새로고침' }));
     expect(spy).toHaveBeenCalledTimes(1);
   });
 });

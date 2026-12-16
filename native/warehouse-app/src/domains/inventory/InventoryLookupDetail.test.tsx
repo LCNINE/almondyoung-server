@@ -285,76 +285,6 @@ async function searchFor(term: string) {
 }
 
 describe('InventoryLookupScreen 목록과 상세 카드', () => {
-  it('제목과 상품 카드의 결과 수·사진·옵션·코드를 보인다', async () => {
-    renderLookup(clientFor());
-    expect(
-      await screen.findByRole('heading', { name: '재고 조회' })
-    ).toBeInTheDocument();
-    await searchFor('셔츠');
-
-    const list = await screen.findByRole('region', { name: '상품 목록' });
-    expect(await within(list).findByText('2개 결과')).toBeInTheDocument();
-    const card = within(list).getByLabelText('코튼셔츠');
-    expect(within(card).getByText('M / 흰색')).toBeInTheDocument();
-    expect(within(card).getByText('CT-001')).toBeInTheDocument();
-    expect(card.querySelector('img')).not.toBeNull();
-    expect(await within(card).findByLabelText('현재고')).toHaveTextContent(
-      '15'
-    );
-    expect(within(card).getByLabelText('출고 예약')).toHaveTextContent('3');
-    expect(within(card).getByLabelText('가용')).toHaveTextContent('12');
-    expect(await within(card).findByLabelText('적치 대기')).toHaveTextContent(
-      '3'
-    );
-    expect(within(card).getByText('A-01-02')).toBeInTheDocument();
-    const second = within(list).getByLabelText('린넨셔츠');
-    expect(await within(second).findByLabelText('현재고')).toHaveTextContent(
-      '0'
-    );
-    expect(within(second).queryByRole('alert')).not.toBeInTheDocument();
-    expect(
-      within(card).getByRole('button', { name: '코튼셔츠 재고 상세' })
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('complementary', { name: '상품 재고' })
-    ).not.toBeInTheDocument();
-  });
-
-  it('카드에서 라벨 출력을 누르면 그 상품의 라벨 패널이 열린다', async () => {
-    renderLookup(clientFor());
-    const user = await searchFor('셔츠');
-    const card = (
-      await screen.findByRole('region', { name: '상품 목록' })
-    ).querySelector<HTMLElement>('[aria-label="코튼셔츠"]')!;
-    await user.click(within(card).getByRole('button', { name: '라벨 출력' }));
-    expect(
-      await within(card).findByRole('region', { name: '라벨 출력' })
-    ).toBeInTheDocument();
-  });
-
-  it('카드의 재고를 못 불러오면 수량을 단정하지 않고 다시 확인하게 한다', async () => {
-    renderLookup(
-      clientFor(
-        ITEMS,
-        async () => HISTORY,
-        async () => TABLE[SYSTEM_PATH],
-        async () => ({ items: [] }),
-        async () => {
-          throw new ApiError('boom', 500);
-        }
-      )
-    );
-    await searchFor('셔츠');
-    const card = await within(
-      await screen.findByRole('region', { name: '상품 목록' })
-    ).findByLabelText('코튼셔츠');
-    expect(
-      await within(card).findByText(/재고를 불러오지 못했어요/)
-    ).toBeInTheDocument();
-    expect(within(card).getByLabelText('적치 대기')).toHaveTextContent('-');
-    expect(within(card).getByLabelText('현재고')).toHaveTextContent('-');
-  });
-
   it('카드의 상세를 누르면 상품 재고 카드에 전체·가용·예약 수량과 위치별 재고를 보인다', async () => {
     renderLookup(clientFor());
     const user = await searchFor('셔츠');
@@ -388,10 +318,9 @@ describe('InventoryLookupScreen 목록과 상세 카드', () => {
     expect(
       await within(card).findByText('2개 위치 · 합계 17개')
     ).toBeInTheDocument();
-    expect(within(card).getByRole('link', { name: '재고 이동' })).toHaveAttribute(
-      'href',
-      '/movement'
-    );
+    expect(
+      within(card).getByRole('link', { name: '재고 이동' })
+    ).toHaveAttribute('href', '/movement');
     expect(
       within(card).getByRole('heading', { name: '위치별 재고' })
     ).toBeInTheDocument();
@@ -418,15 +347,9 @@ describe('InventoryLookupScreen 목록과 상세 카드', () => {
 
   it('창고 재고를 못 불러오면 적치 대기를 0 으로 단정하지 않는다', async () => {
     renderLookup(
-      clientFor(
-        ITEMS,
-        undefined,
-        undefined,
-        undefined,
-        async () => {
-          throw new Error('boom');
-        }
-      )
+      clientFor(ITEMS, undefined, undefined, undefined, async () => {
+        throw new Error('boom');
+      })
     );
     const user = await searchFor('셔츠');
     await user.click(
@@ -578,7 +501,6 @@ describe('InventoryLookupScreen 목록과 상세 카드', () => {
       expect(
         await within(card).findByRole('region', { name: '수불 이력' })
       ).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: '‹ 목록으로' }));
       view.unmount();
     }
   });

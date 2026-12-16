@@ -520,6 +520,7 @@ export class InventoryCommandService {
       occurredAt?: Date;
       idempotencyKey?: string;
       reason?: string;
+      expectedQuantity?: number;
     },
     tx?: DbTx,
   ) {
@@ -571,6 +572,7 @@ export class InventoryCommandService {
       });
 
       const currentQuantity = currentStock?.qty ?? 0;
+      assertExpectedQuantity(input.expectedQuantity, currentQuantity);
       const afterQuantity = currentQuantity + input.quantity;
 
       // 4. Stock Event 생성
@@ -612,6 +614,7 @@ export class InventoryCommandService {
       idempotencyKey?: string;
       reason?: string;
       bypassReservationGuard?: boolean; // 실사·파손 등 물리적 사실만 true
+      expectedQuantity?: number;
     },
     tx?: DbTx,
   ) {
@@ -696,6 +699,7 @@ export class InventoryCommandService {
       });
 
       const currentQuantity = currentStock?.qty ?? 0;
+      assertExpectedQuantity(input.expectedQuantity, currentQuantity);
       if (currentQuantity < input.quantity) {
         throw new BadRequestException(
           `재고가 부족합니다. 해당 위치 ON_HAND ${currentQuantity} < 차감 요청 ${input.quantity}`,
@@ -841,4 +845,14 @@ export class InventoryCommandService {
       return { eventId: event.id };
     }, tx);
   }
+}
+
+function assertExpectedQuantity(expected: number | undefined, current: number) {
+  if (expected === undefined || expected === current) return;
+
+  throw new ConflictException({
+    code: 'STOCK_QUANTITY_CHANGED',
+    message: `그사이 재고가 ${current}개로 바뀌었습니다.`,
+    currentQuantity: current,
+  });
 }

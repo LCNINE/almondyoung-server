@@ -2,8 +2,10 @@
 export function validatePutawaySearch(search: Record<string, unknown>): {
   skuId?: string;
   originLocationId?: string;
+  all?: 1;
 } {
-  const result: { skuId?: string; originLocationId?: string } = {};
+  const result: { skuId?: string; originLocationId?: string; all?: 1 } = {};
+  if (search.all === 1 || search.all === '1') result.all = 1;
   for (const key of ['skuId', 'originLocationId'] as const) {
     if (search[key] === undefined) continue;
     const value =

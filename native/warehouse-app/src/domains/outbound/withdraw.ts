@@ -1,5 +1,5 @@
-import type { ApiClient } from '../../core/data/httpClient';
-import type { WithdrawalRemoval } from './types';
+import { ApiError, type ApiClient } from '../../core/data/httpClient';
+import type { ShipmentByWaybill, WithdrawalRemoval } from './types';
 
 export interface RemovalResult {
   removedQty: number;
@@ -8,6 +8,68 @@ export interface RemovalResult {
   exited: boolean;
   exitTo: 'draft' | 'canceled' | null;
   removals: WithdrawalRemoval[];
+}
+
+export const TAKEN_BY_OTHER_MESSAGE =
+  '다른 사람이 이미 뺐어요. 남은 상품만 빼 주세요.';
+export const DRAINED_BY_OTHER_MESSAGE =
+  '다른 사람이 이 상자를 이미 다 뺐어요. 이 상품은 바구니에 넣지 마세요.';
+
+const RACE_CODES = new Set(['REMOVAL_NOT_PENDING', 'SHIPMENT_NOT_WITHDRAWING']);
+
+const boxQtyOf = (removals: readonly WithdrawalRemoval[]) =>
+  removals.reduce((sum, removal) => sum + removal.boxQty, 0);
+
+export async function explainRemovalConflict(
+  api: ApiClient,
+  input: {
+    trackingNo: string;
+    warehouseId: string;
+    before: WithdrawalRemoval[];
+    skuId: string | null;
+    error: unknown;
+  }
+): Promise<{
+  kind: 'drained' | 'taken';
+  message: string;
+  removals: WithdrawalRemoval[];
+} | null> {
+  if (
+    !(input.error instanceof ApiError) ||
+    input.error.status !== 409 ||
+    !RACE_CODES.has(input.error.code ?? '')
+  )
+    return null;
+
+  const qs = new URLSearchParams({ trackingNo: input.trackingNo });
+  if (input.warehouseId) qs.set('warehouseId', input.warehouseId);
+  let fresh: ShipmentByWaybill;
+  try {
+    fresh = await api.request<ShipmentByWaybill>({
+      path: `/shipments/by-waybill?${qs.toString()}`,
+    });
+  } catch {
+    return null;
+  }
+
+  if (fresh.labelState !== 'withdrawing')
+    return {
+      kind: 'drained',
+      message: DRAINED_BY_OTHER_MESSAGE,
+      removals: fresh.removals,
+    };
+
+  const ofSku = (removals: readonly WithdrawalRemoval[]) =>
+    boxQtyOf(removals.filter((removal) => removal.skuId === input.skuId));
+
+  if (input.skuId !== null && ofSku(fresh.removals) < ofSku(input.before))
+    return {
+      kind: 'taken',
+      message: TAKEN_BY_OTHER_MESSAGE,
+      removals: fresh.removals,
+    };
+
+  return null;
 }
 
 /** 빼는 박스에서 상품 하나를 되돌림 바구니로(스펙 §8). 스캔 한 번 = 하나 — 멱등 키는 스캔 큐의 사건 id 다. */
@@ -24,18 +86,26 @@ export function removeToReturnBin(
 }
 
 /** 화면 줄 — 박스 몫과 카트 몫(토탈피킹, 분류대에서 뺀다)을 따로. */
-export function withdrawalRows(
-  removals: WithdrawalRemoval[]
-): Array<{ key: string; label: string; qty: number; onCart: boolean }> {
+export function withdrawalRows(removals: WithdrawalRemoval[]): Array<{
+  key: string;
+  label: string;
+  locationCode: string;
+  skuName: string;
+  qty: number;
+  onCart: boolean;
+}> {
   return removals.flatMap((removal) => {
-    const label = `[${removal.locationCode}] ${removal.skuName}`;
+    const { locationCode, skuName } = removal;
+    const label = `[${locationCode}] ${skuName}`;
     const base = `${removal.shipmentLineId}|${removal.sourceLocationId}`;
+    const row = { label, locationCode, skuName };
+
     return [
       ...(removal.boxQty > 0
-        ? [{ key: `${base}|box`, label, qty: removal.boxQty, onCart: false }]
+        ? [{ ...row, key: `${base}|box`, qty: removal.boxQty, onCart: false }]
         : []),
       ...(removal.cartQty > 0
-        ? [{ key: `${base}|cart`, label, qty: removal.cartQty, onCart: true }]
+        ? [{ ...row, key: `${base}|cart`, qty: removal.cartQty, onCart: true }]
         : []),
     ];
   });

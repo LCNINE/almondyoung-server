@@ -30,4 +30,14 @@ export class AdjustStockDto extends WarehouseOperationDto {
   @IsString()
   @IsNotEmpty()
   reason: string;
+
+  @ApiProperty({
+    description: '이 위치 ON_HAND 가 이 수일 때만 조정한다. 다르면 409 STOCK_QUANTITY_CHANGED',
+    required: false,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(Number.MAX_SAFE_INTEGER)
+  expectedQuantity?: number;
 }

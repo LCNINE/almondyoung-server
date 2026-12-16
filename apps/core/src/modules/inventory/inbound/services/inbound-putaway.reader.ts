@@ -9,12 +9,9 @@ import {
   inboundPendingQuantitySql,
   inboundReceiptInvalidSql,
 } from '../../shared/availability/inbound-origin-availability';
-import {
-  PutawayPendingItemDto,
-  PutawayPendingListDto,
-  TodayPutawayListDto,
-} from '../dto/putaway-pending.dto';
+import { PutawayPendingItemDto, PutawayPendingListDto, TodayPutawayListDto } from '../dto/putaway-pending.dto';
 import { readSkuImageFileIds } from '../../sku-catalog/services/sku-image-files';
+import { readPrimaryBarcodes } from '../../sku-catalog/services/sku-primary-barcode';
 import { readUsualShelves, UsualShelf } from '../../core/services/usual-shelf';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -67,18 +64,24 @@ function decodeCursor(token: string, scope: string, days?: number): PendingCurso
   }
 }
 
-type PendingItemBase = Omit<PutawayPendingItemDto, 'imageFileIds' | 'usualLocationCode'>;
+type PendingItemBase = Omit<
+  PutawayPendingItemDto,
+  'imageFileIds' | 'usualLocationCode' | 'barcode' | 'canRememberUsual'
+>;
 
 /** 같은 SKU 의 사진과 이 창고의 평소 선반을 줄마다 붙인다. 모르는 SKU 는 빈 사진·평소 선반 없음. */
 export function withSkuFacts(
   items: readonly PendingItemBase[],
   imageFileIdsBySku: ReadonlyMap<string, string[]>,
   usualBySku: ReadonlyMap<string, UsualShelf>,
+  barcodeBySku: ReadonlyMap<string, string>,
 ): PutawayPendingItemDto[] {
   return items.map((item) => ({
     ...item,
     imageFileIds: imageFileIdsBySku.get(item.skuId) ?? [],
     usualLocationCode: usualBySku.get(item.skuId)?.usualLocationCode ?? null,
+    canRememberUsual: usualBySku.get(item.skuId)?.canRememberUsual ?? false,
+    barcode: barcodeBySku.get(item.skuId) ?? null,
   }));
 }
 
@@ -199,6 +202,7 @@ export class InboundPutawayReader {
       const pageSkuIds = limited.map((row) => row.skuId);
       const imageFileIdsBySku = await readSkuImageFileIds(trx, pageSkuIds);
       const usualBySku = await readUsualShelves(trx, pageSkuIds, warehouseId);
+      const barcodeBySku = await readPrimaryBarcodes(trx, pageSkuIds);
 
       return {
         nextCursor: truncated
@@ -227,6 +231,7 @@ export class InboundPutawayReader {
           }),
           imageFileIdsBySku,
           usualBySku,
+          barcodeBySku,
         ),
       };
     }, tx);
