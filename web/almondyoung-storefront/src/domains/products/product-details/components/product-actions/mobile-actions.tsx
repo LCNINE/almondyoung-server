@@ -172,7 +172,7 @@ const MobileActions: React.FC<MobileActionsProps> = ({
             <button
               type="button"
               onClick={() => setOpen(true)}
-              className="border-mint-deep/30 bg-mint-tint text-foreground flex min-h-11 w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-xl border px-3 py-2 text-left text-sm font-bold"
+              className="text-foreground flex min-h-9 w-full flex-wrap items-center justify-between gap-x-2 text-left text-sm"
             >
               <span>
                 {tQuantity(
@@ -184,7 +184,9 @@ const MobileActions: React.FC<MobileActionsProps> = ({
                   { count: summary.minQuantity, percent: summary.percent }
                 )}
               </span>
-              <span className="text-mint-deep">{tQuantity("viewBundles")}</span>
+              <span className="text-muted-foreground">
+                {tQuantity("viewBundles")}
+              </span>
             </button>
           )}
           <PrintSourceButtons
@@ -324,16 +326,7 @@ const MobileActions: React.FC<MobileActionsProps> = ({
                 product={product}
                 context={pricingContext}
                 focusVariant={focusItem?.variant}
-                quantity={focusItem?.quantity}
-                onSelect={
-                  focusItem
-                    ? (q) =>
-                        updateQuantity(
-                          focusItem.variantId,
-                          q - focusItem.quantity
-                        )
-                    : undefined
-                }
+                showWhenFocused={false}
                 className="py-3"
               />
             )}

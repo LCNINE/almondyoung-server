@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils"
 import { HttpTypes } from "@medusajs/types"
 import { X } from "lucide-react"
 import { useTranslations } from "next-intl"
+import type { ReactNode } from "react"
 import ProductPrice from "../product-price"
 import type { ItemQuantityPricing } from "./quantity-pricing"
 import QuantityStepper from "./quantity-stepper"
@@ -67,6 +68,18 @@ export default function SelectedItemRow({
   const t = useTranslations("productDetail.quantityDiscount")
   const tAddon = useTranslations("productDetail.addons")
   const next = pricing?.next
+  const appliedSaving =
+    pricing?.appliedPercent != null
+      ? (pricing.currentPrice - pricing.unitPrice) * item.quantity
+      : 0
+  const nextQuantity = item.quantity + (next?.addQuantity ?? 0)
+  const nextSaving = next
+    ? (pricing.currentPrice - next.unitPrice) * nextQuantity
+    : 0
+  const progress = next ? (item.quantity / nextQuantity) * 100 : 0
+  const bold = (chunks: ReactNode) => (
+    <strong className="font-bold">{chunks}</strong>
+  )
   const priceProduct = addon
     ? { ...product, variants: [item.variant] }
     : product
@@ -98,29 +111,45 @@ export default function SelectedItemRow({
           directInputDisabled={directInputDisabled}
         />
 
-        {pricing?.appliedPercent != null && (
-          <span className="bg-mint-tint text-mint-deep self-start rounded-md px-2 py-1 text-sm font-bold">
-            {t("applied", { percent: pricing.appliedPercent })}
-          </span>
+        {appliedSaving > 0 && (
+          <p className="text-foreground text-[13px]">
+            {t.rich("appliedSave", {
+              amount: appliedSaving.toLocaleString(),
+              b: bold,
+            })}
+          </p>
         )}
         {next &&
           onAddQuantity &&
           !incrementDisabled &&
           !directInputDisabled && (
-            <button
-              type="button"
-              className="border-mint-deep/30 bg-mint-tint/60 text-foreground hover:bg-mint-tint min-h-11 self-start rounded-lg border px-3 py-2 text-left text-sm leading-relaxed focus-visible:outline-2 focus-visible:outline-offset-2"
-              onClick={() => onAddQuantity?.(next.addQuantity)}
-            >
-              {t("nudge", {
-                count: next.addQuantity,
-                amount: next.unitPrice.toLocaleString(),
-                percent: next.percent,
-              })}{" "}
-              <span className="text-foreground font-medium">
-                {t("nudgeAction", { count: next.addQuantity })}
-              </span>
-            </button>
+            <div className="flex flex-col gap-1.5">
+              <div
+                className="bg-secondary h-1 w-40 overflow-hidden rounded-full"
+                aria-hidden="true"
+              >
+                <div
+                  className="bg-foreground h-full rounded-full"
+                  style={{ width: `${progress}%` }}
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <p className="text-foreground text-[13px]">
+                  {t.rich("nudgeSave", {
+                    count: next.addQuantity,
+                    amount: nextSaving.toLocaleString(),
+                    b: bold,
+                  })}
+                </p>
+                <button
+                  type="button"
+                  className="border-border text-foreground hover:bg-muted h-[26px] shrink-0 rounded-md border px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
+                  onClick={() => onAddQuantity?.(next.addQuantity)}
+                >
+                  {t("nudgeAdd", { count: next.addQuantity })}
+                </button>
+              </div>
+            </div>
           )}
       </div>
 
