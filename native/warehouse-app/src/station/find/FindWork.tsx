@@ -51,6 +51,7 @@ function FindContent() {
   const [working, setWorking] = useState(false);
   const busy = useRef(false);
   const firstPick = useRef<string | null>(null);
+  const choice = useRef(0);
   const mounted = useRef(true);
   const adjustBlocked = useWorkAreaBlocked('adjust');
   const moveBlocked = useWorkAreaBlocked('movement');
@@ -104,9 +105,10 @@ function FindContent() {
     busy.current = true;
     setWorking(true);
     setAlert(null);
+    const mine = ++choice.current;
     try {
       const found = await resolveFindCode(api, warehouseId, code);
-      if (!mounted.current) return;
+      if (!mounted.current || mine !== choice.current) return;
 
       if (found.kind === 'failed') {
         fail(
@@ -126,6 +128,7 @@ function FindContent() {
 
       if (found.kind === 'shelf') open({ id: found.id, code: found.code });
       else {
+        firstPick.current = null;
         setPicked({
           skuId: found.item.id,
           name: found.item.name,
@@ -287,7 +290,10 @@ function FindContent() {
                 picked={picked}
                 warehouseId={warehouseId}
                 shelfId={shelf?.id ?? null}
-                onOpen={open}
+                onOpen={(next) => {
+                  choice.current += 1;
+                  open(next);
+                }}
               />
             ) : (
               <p className="text-base text-[#52525b]">

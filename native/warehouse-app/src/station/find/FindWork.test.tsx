@@ -54,7 +54,7 @@ const CONTENTS: Record<string, LocationContentItem[]> = {
   ],
   'loc-b': [line('s1', '실크모', 25)],
   'loc-e': [line('s4', '깨진 것', 3, { stockState: 'DEFECTIVE' })],
-  'zone-1': [line('s2', '다크 브라운', 4)],
+  'zone-1': [line('s9', '어디에도 없는 것', 1), line('s2', '다크 브라운', 4)],
 };
 
 const detail = (
@@ -72,11 +72,16 @@ const STOCK: Record<string, StockDetailRow[]> = {
     detail('loc-b', 'B-01-01', 0),
   ],
   s3: [detail('loc-a', 'A-01-01', 1)],
-  s9: [],
+  s9: [detail('zone-1', 'IN-01', 1)],
 };
 
 async function setup(
-  hooks: { oldCore?: boolean; contentsFail?: boolean } = {}
+  hooks: {
+    oldCore?: boolean;
+    contentsFail?: boolean;
+    contentsGate?: (id: string) => Promise<void> | undefined;
+    shelfGate?: (code: string) => Promise<void> | undefined;
+  } = {}
 ) {
   const calls: { path: string }[] = [];
   const client: ApiClient = {
@@ -86,6 +91,8 @@ async function setup(
         const qs = new URLSearchParams(o.path.split('?')[1]);
         const search = qs.get('search') ?? '';
         if (search === 'ERR') throw new ApiError('GET → 503', 503);
+
+        await hooks.shelfGate?.(search);
 
         const found = SHELVES[search];
         const system = found?.id.startsWith('zone');
@@ -106,6 +113,7 @@ async function setup(
         if (hooks.contentsFail) throw new ApiError('GET → 503', 503);
 
         const id = contents[1];
+        await hooks.contentsGate?.(id);
         const code = Object.values(SHELVES).find((s) => s.id === id)?.code;
         const items = (CONTENTS[id] ?? []).map((item) => {
           if (!hooks.oldCore) return item;
@@ -228,6 +236,7 @@ describe('FindWork', () => {
   it('다른 선반을 찍으면 고른 상품이 그 선반에 있을 때 그 줄을 고른다', async () => {
     await setup();
     await openShelf('A-01-01');
+    await waitFor(() => expect(rowOf('다크 브라운')).not.toBeNull());
     await userEvent.click(rowOf('다크 브라운') as HTMLElement);
 
     await openShelf('IN-01');
@@ -318,5 +327,60 @@ describe('FindWork', () => {
     await openShelf('A-01-01');
 
     await waitFor(() => expect(rowOf('실크모')).toHaveTextContent('S1'));
+  });
+
+  it('선반 내용이 늦게 와도 그사이 찍은 상품을 첫 줄로 덮지 않는다', async () => {
+    let release: () => void = () => undefined;
+    await setup({
+      contentsGate: (id) =>
+        id === 'loc-a'
+          ? new Promise<void>((resolve) => {
+              release = resolve;
+            })
+          : undefined,
+    });
+
+    await openShelf('A-01-01');
+    scan('8809');
+    await waitFor(() =>
+      expect(
+        screen.getByText('찾기 · 상품 어디에도 없는 것을 찍었어요')
+      ).toBeInTheDocument()
+    );
+    release();
+
+    await waitFor(() => expect(rowOf('실크모')).not.toBeNull());
+    expect(within(side()).getByText('어디에도 없는 것')).toBeInTheDocument();
+    expect(rowOf('실크모')).not.toHaveAttribute('aria-current');
+  });
+
+  it('스캔 조회 중에 다른 선반을 누르면 늦게 끝난 스캔이 그 선반을 되돌리지 않는다', async () => {
+    let release: () => void = () => undefined;
+    await setup({
+      shelfGate: (code) =>
+        code === 'A-01-01'
+          ? new Promise<void>((resolve) => {
+              release = resolve;
+            })
+          : undefined,
+    });
+    scan('8801');
+    await waitFor(() =>
+      expect(
+        within(side()).getByText('모두 45개 · 선반 2곳')
+      ).toBeInTheDocument()
+    );
+
+    scan('A-01-01');
+    await userEvent.click(
+      within(side()).getByRole('button', { name: /B-01-01/ })
+    );
+    await waitFor(() =>
+      expect(screen.getByText('B-01-01에 있는 상품')).toBeInTheDocument()
+    );
+    release();
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText('B-01-01에 있는 상품')).toBeInTheDocument();
   });
 });
