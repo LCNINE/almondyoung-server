@@ -49,13 +49,13 @@
 **Interfaces:**
 - Produces: `ProductSellableQuantityComponentInput.stockType: 'physical' | 'infinite' | 'drop_shipped' | 'consignment'`; `ProductSellableQuantityResult.unlimitedStock: boolean`; payload `unlimitedStock: boolean`.
 
-- [ ] **Step 1:** calculator spec 에 테스트 추가 — `unlimitedStock is true when every component is drop_shipped or infinite` (alwaysSellableZeroStock 매칭 + 두 컴포넌트 drop_shipped/infinite → `true`), `false when any component is physical`, `false for void matching`, `false when coming_soon`, `false when manual_out_of_stock`. 기존 테스트 fixture 의 컴포넌트에는 `stockType: 'physical'` 을 채운다.
-- [ ] **Step 2:** `npx jest --maxWorkers=2 apps/core/src/modules/inventory/product-sellable-quantity/services/product-sellable-quantity.calculator.spec.ts` → 새 테스트 FAIL.
-- [ ] **Step 3:** calculator 의 모든 return 에 `unlimitedStock` 을 싣는다(`base` 기본 false, 판정 함수 하나 `isUnlimitedStock(input)` 로 Global Constraints 정의 그대로).
-- [ ] **Step 4:** service 에서 SKU 링크 쿼리에 `skus.stockType` 을 붙여 컴포넌트에 넣고, upsert·변경 감지·payload 에 `unlimitedStock` 을 싣는다. service spec 에 `payload carries unlimitedStock` 과 `flag change alone counts as projection change` 두 테스트.
-- [ ] **Step 5:** 스키마 컬럼 추가 → `npm run db:generate:core -- --name add-sellable-unlimited-stock` → 생성 SQL 이 `ADD COLUMN "unlimited_stock" boolean DEFAULT false NOT NULL` 한 줄인지 확인.
-- [ ] **Step 6:** 두 스펙 PASS, `npm run type-check` 0.
-- [ ] **Step 7:** 커밋 `[core] 직배송 옵션을 재고 제한 없음으로 내보낸다` (스키마 + 마이그 + meta 한 커밋).
+- [x] **Step 1:** calculator spec 에 테스트 추가 — `unlimitedStock is true when every component is drop_shipped or infinite` (alwaysSellableZeroStock 매칭 + 두 컴포넌트 drop_shipped/infinite → `true`), `false when any component is physical`, `false for void matching`, `false when coming_soon`, `false when manual_out_of_stock`. 기존 테스트 fixture 의 컴포넌트에는 `stockType: 'physical'` 을 채운다.
+- [x] **Step 2:** `npx jest --maxWorkers=2 apps/core/src/modules/inventory/product-sellable-quantity/services/product-sellable-quantity.calculator.spec.ts` → 새 테스트 FAIL.
+- [x] **Step 3:** calculator 의 모든 return 에 `unlimitedStock` 을 싣는다(`base` 기본 false, 판정 함수 하나 `isUnlimitedStock(input)` 로 Global Constraints 정의 그대로).
+- [x] **Step 4:** service 에서 SKU 링크 쿼리에 `skus.stockType` 을 붙여 컴포넌트에 넣고, upsert·변경 감지·payload 에 `unlimitedStock` 을 싣는다. service spec 에 `payload carries unlimitedStock` 과 `flag change alone counts as projection change` 두 테스트.
+- [x] **Step 5:** 스키마 컬럼 추가 → `npm run db:generate:core -- --name add-sellable-unlimited-stock` → 생성 SQL 이 `ADD COLUMN "unlimited_stock" boolean DEFAULT false NOT NULL` 한 줄인지 확인.
+- [x] **Step 6:** 두 스펙 PASS, `npm run type-check` 0.
+- [x] **Step 7:** 커밋 `[core] 직배송 옵션을 재고 제한 없음으로 내보낸다` (스키마 + 마이그 + meta 한 커밋).
 
 ### Task 2: channel-adapter — Medusa variant metadata `unlimitedStock`
 
@@ -67,10 +67,10 @@
 - Consumes: payload `unlimitedStock?: boolean` (Task 1).
 - Produces: Medusa variant `metadata.unlimitedStock === true` (false 면 키 삭제).
 
-- [ ] **Step 1:** 스펙 3개 — `sets metadata.unlimitedStock when payload says true`, `deletes the key when payload says false`, `leaves existing key when the field is omitted`(discontinuing 테스트 ~1227 과 같은 모양).
-- [ ] **Step 2:** FAIL 확인 → `discontinuing` 과 같은 방식으로 구현(키 목록에 추가, hasOwnProperty 로 생략 구분, 바뀌면 `soldOutChanged` 가 서도록 기존 비교에 포함).
-- [ ] **Step 3:** `npx jest --maxWorkers=2 apps/channel-adapter/src/adapters/medusa/medusa.client.spec.ts` PASS, type-check 0.
-- [ ] **Step 4:** 커밋 `[channel-adapter] 직배송 표시를 쇼핑몰 옵션에 싣는다`.
+- [x] **Step 1:** 스펙 3개 — `sets metadata.unlimitedStock when payload says true`, `deletes the key when payload says false`, `leaves existing key when the field is omitted`(discontinuing 테스트 ~1227 과 같은 모양).
+- [x] **Step 2:** FAIL 확인 → `discontinuing` 과 같은 방식으로 구현(키 목록에 추가, hasOwnProperty 로 생략 구분, 바뀌면 `soldOutChanged` 가 서도록 기존 비교에 포함).
+- [x] **Step 3:** `npx jest --maxWorkers=2 apps/channel-adapter/src/adapters/medusa/medusa.client.spec.ts` PASS, type-check 0.
+- [x] **Step 4:** 커밋 `[channel-adapter] 직배송 표시를 쇼핑몰 옵션에 싣는다`.
 
 ### Task 3: Core + channel-adapter — 옵션 사진을 읽기·스냅샷·Medusa 까지
 
@@ -83,11 +83,11 @@
 **Interfaces:**
 - Produces: 버전 상세 응답 `optionGroups[].values[].imageUrl: string | null`(파일 id); Medusa product `metadata.optionValueImages: Record<optionTitle, Record<valueName, fileId>> | ''`.
 
-- [ ] **Step 1:** transformer 스펙 — `maps option value imageUrl into metadata.optionValueImages keyed by option title and value name`, `writes empty string when no value has an image`(Medusa metadata 는 병합이라 빈 문자열로만 지워진다, `model3dFileId` 와 같은 이유).
-- [ ] **Step 2:** mapper 스펙 — `version detail carries option value imageUrl`.
-- [ ] **Step 3:** FAIL 확인 → loader select·read model·mapper·transformer 구현. 키는 Medusa 옵션 title/value 와 같은 문자열(`buildOptionSchema` 가 쓰는 이름)로 만든다.
-- [ ] **Step 4:** 두 스펙 PASS, type-check 0.
-- [ ] **Step 5:** 커밋 `[core·channel-adapter] 옵션 값 사진을 쇼핑몰 상품 정보로 넘긴다`.
+- [x] **Step 1:** transformer 스펙 — `maps option value imageUrl into metadata.optionValueImages keyed by option title and value name`, `writes empty string when no value has an image`(Medusa metadata 는 병합이라 빈 문자열로만 지워진다, `model3dFileId` 와 같은 이유).
+- [x] **Step 2:** mapper 스펙 — `version detail carries option value imageUrl`.
+- [x] **Step 3:** FAIL 확인 → loader select·read model·mapper·transformer 구현. 키는 Medusa 옵션 title/value 와 같은 문자열(`buildOptionSchema` 가 쓰는 이름)로 만든다.
+- [x] **Step 4:** 두 스펙 PASS, type-check 0.
+- [x] **Step 5:** 커밋 `[core·channel-adapter] 옵션 값 사진을 쇼핑몰 상품 정보로 넘긴다`.
 
 ### Task 4: admin-web — 옵션 수정 창에 사진 칸
 
@@ -102,11 +102,11 @@
 - Consumes: 응답 `values[].imageUrl` (Task 3).
 - Produces: `OptionValueImageSlot({ value: string | null, onChange: (fileId: string | null) => void, disabled?: boolean, label: string })`.
 
-- [ ] **Step 1:** 모델 스펙 — `loads existing imageUrl into the form row`, `image-only change goes to modifyDisplay with imageUrl`, `removing an image sends imageUrl: null`, `new value with image carries imageUrl in addValues`.
-- [ ] **Step 2:** FAIL → 모델·타입 구현 → PASS (`npx jest --maxWorkers=2 apps/admin-web/src/features/mall/products-detail/components/options/product-options-model.spec.ts`).
-- [ ] **Step 3:** 슬롯 컴포넌트: 비었으면 56px 점선 `+ 사진` 버튼(숨은 `<input type=file accept="image/*">`), 차 있으면 `resolvePublicFileUrl` 썸네일 + 오른쪽 위 `×`(aria-label `사진 빼기`). 업로드는 `uploadFileToFileService(file, { contextId: PRODUCT_IMAGE_CONTEXT_ID, isPublic: true })`, 진행 중 disabled, 실패 시 기존 toast 패턴.
-- [ ] **Step 4:** 창에 배치, `npm run type-check` 0.
-- [ ] **Step 5:** 커밋 `[admin-web] 상품 상세 옵션 수정: 옵션 값마다 사진을 넣는다`.
+- [x] **Step 1:** 모델 스펙 — `loads existing imageUrl into the form row`, `image-only change goes to modifyDisplay with imageUrl`, `removing an image sends imageUrl: null`, `new value with image carries imageUrl in addValues`.
+- [x] **Step 2:** FAIL → 모델·타입 구현 → PASS (`npx jest --maxWorkers=2 apps/admin-web/src/features/mall/products-detail/components/options/product-options-model.spec.ts`).
+- [x] **Step 3:** 슬롯 컴포넌트: 비었으면 56px 점선 `+ 사진` 버튼(숨은 `<input type=file accept="image/*">`), 차 있으면 `resolvePublicFileUrl` 썸네일 + 오른쪽 위 `×`(aria-label `사진 빼기`). 업로드는 `uploadFileToFileService(file, { contextId: PRODUCT_IMAGE_CONTEXT_ID, isPublic: true })`, 진행 중 disabled, 실패 시 기존 toast 패턴.
+- [x] **Step 4:** 창에 배치, `npm run type-check` 0.
+- [x] **Step 5:** 커밋 `[admin-web] 상품 상세 옵션 수정: 옵션 값마다 사진을 넣는다`.
 
 ### Task 5: storefront — 재고·사진 판독 유틸
 
@@ -121,9 +121,9 @@
   - `variantStockLabel(variant: VariantStock): StockLabel` — 품절 → soldOut, `metadata.unlimitedStock === true` → plenty, `getAvailableQuantity` null → none, ≤5 → low, 그 외 count.
   - `isUnlimitedStockVariant(variant): boolean`
   - `readOptionValueImages(metadata: unknown): (optionTitle: string, value: string) => string | null`
-- [ ] **Step 1:** 테스트 — 위 각 분기 + `pre-stock backorder variant without unlimitedStock is none`, `coming soon is soldOut`, readOptionValueImages 의 `missing key`·`empty string`·`non-object`·`unknown option title` 은 null.
-- [ ] **Step 2:** FAIL → 구현 → `npx vitest run --maxWorkers=2 <두 파일>` PASS.
-- [ ] **Step 3:** 커밋 `[storefront] 옵션 재고 문구와 옵션 사진을 읽는 함수를 둔다`.
+- [x] **Step 1:** 테스트 — 위 각 분기 + `pre-stock backorder variant without unlimitedStock is none`, `coming soon is soldOut`, readOptionValueImages 의 `missing key`·`empty string`·`non-object`·`unknown option title` 은 null.
+- [x] **Step 2:** FAIL → 구현 → `npx vitest run --maxWorkers=2 <두 파일>` PASS.
+- [x] **Step 3:** 커밋 `[storefront] 옵션 재고 문구와 옵션 사진을 읽는 함수를 둔다`.
 
 ### Task 6: storefront — 상품 카드 재고 문구
 
@@ -133,10 +133,10 @@
 - Modify: `src/i18n/messages/{ko,en,ja}/productCard.json` (`stock.low`: `{count}개 남음`, `stock.count`: `재고 {count}개`, `stock.plenty`: `재고 많이 남아있어요`)
 - Test: `.../product-card/quantity/stock-status.test.ts`
 
-- [ ] **Step 1:** 테스트 — `inStock carries total`, `all variants unlimitedStock → plenty`, `backorder variants without flag → untracked`, `mixed tracked + unlimited → inStock with tracked total`.
-- [ ] **Step 2:** FAIL → 구현(plenty 판정은 Task 5 `isUnlimitedStockVariant`) → PASS.
-- [ ] **Step 3:** 카드 렌더: low 지금 모양 그대로, inStock `text-[12px] font-medium text-gray-600`, plenty 같은 회색. `npx tsc --noEmit -p web/almondyoung-storefront` 0.
-- [ ] **Step 4:** 커밋 `[storefront] 상품 카드에 재고 숫자와 직배송 문구를 보여 준다`.
+- [x] **Step 1:** 테스트 — `inStock carries total`, `all variants unlimitedStock → plenty`, `backorder variants without flag → untracked`, `mixed tracked + unlimited → inStock with tracked total`.
+- [x] **Step 2:** FAIL → 구현(plenty 판정은 Task 5 `isUnlimitedStockVariant`) → PASS.
+- [x] **Step 3:** 카드 렌더: low 지금 모양 그대로, inStock `text-[12px] font-medium text-gray-600`, plenty 같은 회색. `npx tsc --noEmit -p web/almondyoung-storefront` 0.
+- [x] **Step 4:** 커밋 `[storefront] 상품 카드에 재고 숫자와 직배송 문구를 보여 준다`.
 
 ### Task 7: storefront — 옵션 한 줄 목록(B) + 사진 칸 + 재고
 
@@ -150,10 +150,10 @@
 - Consumes: Task 5 함수들.
 - Produces: `OptionSelect` 추가 props `optionImages?: (optionTitle: string, value: string) => string | null`, `onPreview?: (optionId: string, value: string) => void`.
 
-- [ ] **Step 1:** 테스트 — `row shows 재고 23 for single-variant value`, `low stock row shows red 3개 남음`, `value spanning two variants shows no count`, `unlimited value shows no count`, `group with one image renders blank slot for imageless values`, `group without images renders no slot`, `clicking the thumbnail calls onPreview and does not select`, `selected row has data-selected`.
-- [ ] **Step 2:** FAIL → 구현. 줄: `h-[60px] rounded-lg border` (선택 `border-[1.5px] border-black font-bold`), 사진 44px `rounded-md` + 오른쪽 아래 돋보기 원(18px), 이름 왼쪽, 재고 오른쪽 12px. 기존 단종 배지·출시예정 배지·입고일·추가금 표시는 줄 안에 그대로 유지.
-- [ ] **Step 3:** PASS, tsc 0.
-- [ ] **Step 4:** 커밋 `[storefront] 상품 옵션을 한 줄 목록으로 바꾸고 재고·사진을 붙인다`.
+- [x] **Step 1:** 테스트 — `row shows 재고 23 for single-variant value`, `low stock row shows red 3개 남음`, `value spanning two variants shows no count`, `unlimited value shows no count`, `group with one image renders blank slot for imageless values`, `group without images renders no slot`, `clicking the thumbnail calls onPreview and does not select`, `selected row has data-selected`.
+- [x] **Step 2:** FAIL → 구현. 줄: `h-[60px] rounded-lg border` (선택 `border-[1.5px] border-black font-bold`), 사진 44px `rounded-md` + 오른쪽 아래 돋보기 원(18px), 이름 왼쪽, 재고 오른쪽 12px. 기존 단종 배지·출시예정 배지·입고일·추가금 표시는 줄 안에 그대로 유지.
+- [x] **Step 3:** PASS, tsc 0.
+- [x] **Step 4:** 커밋 `[storefront] 상품 옵션을 한 줄 목록으로 바꾸고 재고·사진을 붙인다`.
 
 ### Task 8: storefront — 담은 줄·선택 옵션 재고
 
@@ -163,9 +163,9 @@
 - Modify: `src/i18n/messages/{ko,en,ja}/productDetail.json` (`selected.stockRemaining`, `selected.stockPlenty`)
 - Test: `.../product-actions/addon-select.test.tsx` (기존 파일에 추가)
 
-- [ ] **Step 1:** 테스트 — `addon row shows 재고 23`, `addon row shows red 3개 남음`, `unlimited addon shows 재고 많이 남아있어요`.
-- [ ] **Step 2:** FAIL → 구현 → PASS, tsc 0.
-- [ ] **Step 3:** 커밋 `[storefront] 담은 옵션과 선택 옵션에 남은 재고를 보여 준다`.
+- [x] **Step 1:** 테스트 — `addon row shows 재고 23`, `addon row shows red 3개 남음`, `unlimited addon shows 재고 많이 남아있어요`.
+- [x] **Step 2:** FAIL → 구현 → PASS, tsc 0.
+- [x] **Step 3:** 커밋 `[storefront] 담은 옵션과 선택 옵션에 남은 재고를 보여 준다`.
 
 ### Task 9: storefront — 옵션 사진 크게 보기 창
 
@@ -178,10 +178,10 @@
 **Interfaces:**
 - Produces: `OptionImageViewer({ open: boolean, onOpenChange, slides: { value: string; imageFileId: string; stock: StockLabel }[], startValue: string, onChoose: (value: string) => void, variant: "dialog" | "fullscreen" })`.
 
-- [ ] **Step 1:** 테스트 — `starts at the clicked value`, `next from last goes to first`, `prev from first goes to last`, `ArrowRight key moves next`, `single slide hides prev/next and dots`, `sold-out slide disables choose button with 품절`, `choose calls onChoose with value`. (넘김은 상태 index 로 판정해 embla 없이도 테스트되게 한다.)
-- [ ] **Step 2:** FAIL → 구현: shadcn `Dialog`(PC 560px 카드, 양옆 원형 ‹ ›, 사진 위 `n / N`) / `full-screen-dialog`(모바일, `bg-black/85`, 스와이프는 embla `loop: true` 와 index 상태 동기화, 아래 점). slides 는 사진 있는 값만.
-- [ ] **Step 3:** PASS, tsc 0.
-- [ ] **Step 4:** 커밋 `[storefront] 옵션 사진을 크게 보고 넘기며 고를 수 있게 한다`.
+- [x] **Step 1:** 테스트 — `starts at the clicked value`, `next from last goes to first`, `prev from first goes to last`, `ArrowRight key moves next`, `single slide hides prev/next and dots`, `sold-out slide disables choose button with 품절`, `choose calls onChoose with value`. (넘김은 상태 index 로 판정해 embla 없이도 테스트되게 한다.)
+- [x] **Step 2:** FAIL → 구현: shadcn `Dialog`(PC 560px 카드, 양옆 원형 ‹ ›, 사진 위 `n / N`) / `full-screen-dialog`(모바일, `bg-black/85`, 스와이프는 embla `loop: true` 와 index 상태 동기화, 아래 점). slides 는 사진 있는 값만.
+- [x] **Step 3:** PASS, tsc 0.
+- [x] **Step 4:** 커밋 `[storefront] 옵션 사진을 크게 보고 넘기며 고를 수 있게 한다`.
 
 ### Task 10: storefront — 상품 JSON-LD 에 재고 수
 
@@ -192,11 +192,11 @@
 **Interfaces:**
 - Produces: `toOfferInventory(variants): { availability: "https://schema.org/InStock" | "https://schema.org/OutOfStock"; inventoryLevel?: { "@type": "QuantitativeValue"; value: number } }`.
 
-- [ ] **Step 1:** 테스트 — `counted variants sum into inventoryLevel`, `unlimited variants give InStock without inventoryLevel`, `untracked backorder gives InStock without inventoryLevel`, `all sold out gives OutOfStock`.
-- [ ] **Step 2:** FAIL → 구현 → page 에 연결 → PASS, tsc 0.
-- [ ] **Step 3:** 커밋 `[storefront] 상품 구조화 데이터에 재고 수를 싣는다`.
+- [x] **Step 1:** 테스트 — `counted variants sum into inventoryLevel`, `unlimited variants give InStock without inventoryLevel`, `untracked backorder gives InStock without inventoryLevel`, `all sold out gives OutOfStock`.
+- [x] **Step 2:** FAIL → 구현 → page 에 연결 → PASS, tsc 0.
+- [x] **Step 3:** 커밋 `[storefront] 상품 구조화 데이터에 재고 수를 싣는다`.
 
 ### Task 11: 마무리 검증
 
-- [ ] `npm run type-check` 0, 바꾼 스펙 전부 `--maxWorkers=2` 로 PASS, storefront `npx tsc --noEmit`.
-- [ ] 배포 메모(PR 본문): Core 마이그는 expand(`migrate → deploy`), 배포 순서 core → channel-adapter → Medusa 불변 → storefront·admin-web. 기존 직배송 상품은 재계산이 돌아야 `unlimitedStock` 이 실린다(배포 후 재계산 경로 확인).
+- [x] `npm run type-check` 0, 바꾼 스펙 전부 `--maxWorkers=2` 로 PASS, storefront `npx tsc --noEmit`.
+- [x] 배포 메모(PR 본문): Core 마이그는 expand(`migrate → deploy`), 배포 순서 core → channel-adapter → Medusa 불변 → storefront·admin-web. 기존 직배송 상품은 재계산이 돌아야 `unlimitedStock` 이 실린다(배포 후 재계산 경로 확인).
