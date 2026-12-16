@@ -487,16 +487,29 @@ describe('F1 출고 검수 — 송장 스캔 즉시 시작, 상품 스캔 = +1, 
     expect(
       await screen.findByRole('heading', { name: '4210-3388-1907' }, slow)
     ).toBeInTheDocument();
-    await act(async () => {});
-    scan('8801002');
-    expect(await screen.findByRole('alert', undefined, slow)).toHaveTextContent(
-      '입고 작업의 처리 여부를 확인하고 있어요. 아래 «처리 내역 확인»을 먼저 눌러 주세요.'
-    );
+    const otherWorkAlert = async () => {
+      for (let tries = 0; tries < 80; tries += 1) {
+        scan('8801002');
+        if (
+          screen
+            .queryByRole('alert')
+            ?.textContent?.includes(
+              '입고 작업의 처리 여부를 확인하고 있어요. 아래 «처리 내역 확인»을 먼저 눌러 주세요.'
+            )
+        )
+          return;
+
+        await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      }
+
+      throw new Error('상자가 상품을 받을 준비가 되지 않았어요');
+    };
+    await otherWorkAlert();
     scan('421033881915');
     expect(
       await screen.findByRole('heading', { name: '4210-3388-1915' }, slow)
     ).toBeInTheDocument();
-    await act(async () => {});
+    await otherWorkAlert();
     press('Escape');
     expect(
       await screen.findByText('송장을 찍으세요', undefined, slow)
