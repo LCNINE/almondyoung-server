@@ -42,6 +42,7 @@ import { FunctionKeyBar } from './FunctionKeyBar';
 import { BatchProgressProvider } from './status/batchProgress';
 import { useStationStatus, useStationTrouble } from './status/useStationStatus';
 import { BottomBar, type BarPanelKey } from './BottomBar';
+import { MobileTabBar, MobileTopRow } from './MobileTabBar';
 import { AttentionPanel } from './panels/AttentionPanel';
 import { BarPanel } from './panels/BarPanel';
 import { MorePanel } from './panels/MorePanel';
@@ -50,19 +51,28 @@ import { STATION_TABS, activeTabOf } from './tabs';
 import { useWorkCounts } from './work/useWorkCounts';
 import { modalOpen, useStationKeyCapture } from './useStationKeys';
 
-const STATION_CHROME = { hidesHomeBack: true };
+const STATION_CHROME = { hidesHomeBack: true, mobile: false };
+const MOBILE_CHROME = { hidesHomeBack: true, mobile: true };
 
 /**
  * 스테이션 셸(스펙 §5) — 탭 바 70px · (하위 탭) · 작업 영역 · 기능키 바 56px · 상태바 28px.
  * 라우트 레이아웃이다: 작업 화면은 <Outlet/> 으로 그 안에 그려진다.
  */
-export function StationShell({ sink }: { sink?: ToneSink | null }) {
+export function StationShell({
+  sink,
+  mobile = false,
+}: {
+  sink?: ToneSink | null;
+  mobile?: boolean;
+}) {
   return (
     <ActionRegistryProvider>
       <FeedbackProvider sink={sink}>
         <BatchProgressProvider>
-          <ShellChromeContext.Provider value={STATION_CHROME}>
-            <ShellFrame />
+          <ShellChromeContext.Provider
+            value={mobile ? MOBILE_CHROME : STATION_CHROME}
+          >
+            <ShellFrame mobile={mobile} />
           </ShellChromeContext.Provider>
         </BatchProgressProvider>
       </FeedbackProvider>
@@ -70,7 +80,7 @@ export function StationShell({ sink }: { sink?: ToneSink | null }) {
   );
 }
 
-function ShellFrame() {
+function ShellFrame({ mobile }: { mobile: boolean }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
   const { warehouseId, warehouseName } = useWarehouse();
@@ -169,7 +179,20 @@ function ShellFrame() {
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[#f5f6f8] text-[#18181b] print:h-auto print:overflow-visible print:bg-white">
-      <main className="min-h-0 flex-1 overflow-y-auto px-7 pt-5 pb-7 print:overflow-visible print:p-0">
+      {mobile && (
+        <MobileTopRow
+          warehouseName={warehouseName}
+          attention={counts.attention?.length ?? null}
+          open={panel}
+          onToggle={(next) => setPanel((now) => (now === next ? null : next))}
+        />
+      )}
+      <main
+        className={cn(
+          'min-h-0 flex-1 overflow-y-auto print:overflow-visible print:p-0',
+          mobile ? 'px-4 pt-3 pb-4' : 'px-7 pt-5 pb-7'
+        )}
+      >
         <Outlet />
       </main>
       <FunctionKeyBar />
@@ -202,30 +225,34 @@ function ShellFrame() {
           )}
         </BarPanel>
       )}
-      <BottomBar
-        barRef={barRef}
-        counts={counts}
-        open={panel}
-        onToggle={(next) => setPanel((now) => (now === next ? null : next))}
-        warehouseName={warehouseName}
-        workerName={workerName}
-        trouble={trouble}
-        notice={
-          <>
-            <NewBatchNotice />
-            {batch && (
-              <span
-                role="status"
-                aria-label="배치 진행"
-                className="font-mono text-sm font-semibold text-[#d4d4d8]"
-              >
-                {batch.label}
-              </span>
-            )}
-            <BoxChecks compact keys />
-          </>
-        }
-      />
+      {mobile ? (
+        <MobileTabBar barRef={barRef} counts={counts} />
+      ) : (
+        <BottomBar
+          barRef={barRef}
+          counts={counts}
+          open={panel}
+          onToggle={(next) => setPanel((now) => (now === next ? null : next))}
+          warehouseName={warehouseName}
+          workerName={workerName}
+          trouble={trouble}
+          notice={
+            <>
+              <NewBatchNotice />
+              {batch && (
+                <span
+                  role="status"
+                  aria-label="배치 진행"
+                  className="font-mono text-sm font-semibold text-[#d4d4d8]"
+                >
+                  {batch.label}
+                </span>
+              )}
+              <BoxChecks compact keys />
+            </>
+          }
+        />
+      )}
       {flash !== null && (
         <div
           aria-hidden

@@ -1,4 +1,6 @@
+import { useContext } from 'react';
 import { cn } from '../core/design/cn';
+import { ShellChromeContext } from '../core/design/shellChrome';
 import {
   useRegistryApi,
   useResolvedActions,
@@ -17,6 +19,7 @@ export function ScreenActions({
   ids: readonly string[];
   danger?: readonly string[];
 }) {
+  const { mobile } = useContext(ShellChromeContext);
   const resolved = useResolvedActions();
   const api = useRegistryApi();
   const byId = new Map(
@@ -30,7 +33,7 @@ export function ScreenActions({
     });
   const plain = pick(ids);
   const risky = pick(danger);
-  useShowActions([...plain, ...risky].map((action) => action.id));
+  useShowActions(mobile ? [] : [...plain, ...risky].map((action) => action.id));
 
   const button = (action: StationAction, isDanger: boolean) => (
     <button
@@ -59,7 +62,7 @@ export function ScreenActions({
     </button>
   );
 
-  if (plain.length === 0 && risky.length === 0) return null;
+  if (mobile || (plain.length === 0 && risky.length === 0)) return null;
 
   return (
     <div className="flex flex-wrap items-center gap-2.5 print:hidden">
