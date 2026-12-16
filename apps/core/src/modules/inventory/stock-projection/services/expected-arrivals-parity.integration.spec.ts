@@ -294,8 +294,9 @@ describeIfDb('입고예정 읽기 파리티 (DB integration)', () => {
         .returning();
       await trx.update(wmsTables.skus).set({ primaryLocationId: shelf.id }).where(eq(wmsTables.skus.id, fx.skuA));
       await trx.insert(wmsTables.skuBarcodes).values([
-        { skuId: fx.skuA, barcode: `B-${suffix}`, isPrimary: false },
-        { skuId: fx.skuA, barcode: `A-${suffix}`, isPrimary: true },
+        { skuId: fx.skuA, barcode: `A-${suffix}`, isPrimary: false },
+        { skuId: fx.skuA, barcode: `Z-${suffix}`, isPrimary: true },
+        { skuId: fx.skuA, barcode: `M-${suffix}`, isPrimary: true },
       ]);
       await trx.insert(wmsTables.skuImages).values({ skuId: fx.skuA, uploadId, isPrimary: true });
 
@@ -305,7 +306,7 @@ describeIfDb('입고예정 읽기 파리티 (DB integration)', () => {
       );
 
       expect(order.lines.find((line) => line.skuId === fx.skuA)).toMatchObject({
-        barcode: `A-${suffix}`,
+        barcode: `M-${suffix}`,
         imageFileIds: [uploadId],
         usualLocationCode: `S-${suffix}`,
       });

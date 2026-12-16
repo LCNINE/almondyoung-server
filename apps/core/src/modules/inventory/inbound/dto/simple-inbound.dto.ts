@@ -92,8 +92,11 @@ export class PutawayResponseDto {
   @ApiProperty({ description: '이번 적치로 평소 선반을 정했다' })
   usualShelfSet: boolean;
 
-  @ApiProperty({ description: '적치 기록 ID. 적치 취소에 쓴다. 이 칸이 생기기 전에 저장된 같은 요청의 응답에는 없다' })
-  workLogId: string;
+  @ApiProperty({
+    description: '적치 기록 ID. 적치 취소에 쓴다. 이 칸이 생기기 전에 저장된 같은 요청의 응답에는 없다',
+    required: false,
+  })
+  workLogId?: string;
 }
 
 export class PutawayRequestDto extends WarehouseOperationVersionDto {

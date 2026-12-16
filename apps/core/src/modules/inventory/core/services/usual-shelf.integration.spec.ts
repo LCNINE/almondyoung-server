@@ -101,8 +101,9 @@ describeIfDb('평소 선반 — 적치하며 비어 있을 때만 정한다 (Pos
       const elsewhere = await zone(tx, other.warehouse.id);
       const suffix = randomUUID().slice(0, 8);
       await tx.insert(wmsTables.skuBarcodes).values([
-        { skuId: sku.id, barcode: `B-${suffix}`, isPrimary: false },
-        { skuId: sku.id, barcode: `A-${suffix}`, isPrimary: true },
+        { skuId: sku.id, barcode: `A-${suffix}`, isPrimary: false },
+        { skuId: sku.id, barcode: `Z-${suffix}`, isPrimary: true },
+        { skuId: sku.id, barcode: `M-${suffix}`, isPrimary: true },
       ]);
       const [kept] = await tx
         .insert(wmsTables.skus)
@@ -119,7 +120,7 @@ describeIfDb('평소 선반 — 적치하며 비어 있을 때만 정한다 (Pos
       const { items } = await makeInboundPutawayReader(db).listPending({ warehouseId: warehouse.id }, tx);
 
       expect(items.find((item) => item.skuId === sku.id)).toMatchObject({
-        barcode: `A-${suffix}`,
+        barcode: `M-${suffix}`,
         canRememberUsual: true,
       });
       expect(items.find((item) => item.skuId === kept.id)).toMatchObject({
