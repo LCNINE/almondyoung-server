@@ -16,6 +16,7 @@ const describeIfDb = DATABASE_URL ? describe : describe.skip;
 // 실제 주문과 겹치지 않는 번호
 const MEDUSA_NO = '990000036';
 const COUPANG_NO = '990000037';
+const MERGED_NO = '990000038';
 
 describeIfDb('SellmateWaybillManager', () => {
   jest.setTimeout(60_000);
@@ -98,6 +99,32 @@ describeIfDb('SellmateWaybillManager', () => {
         .from(wmsTables.sellmateWaybillUploads)
         .where(eq(wmsTables.sellmateWaybillUploads.id, second.uploadId));
       expect(record).toMatchObject({ orderCount: 0, waybillCount: 0, errorCount: 1 });
+    });
+  });
+
+  it('합포장 — 같은 번호를 두 주문에 함께 붙이고, 다시 올려도 늘지 않는다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const first = await orders(tx);
+      const second = await seedOrder(tx, { status: 'shipped' });
+      await tx
+        .update(wmsTables.salesOrders)
+        .set({ displayOrderNo: MERGED_NO })
+        .where(eq(wmsTables.salesOrders.id, second.salesOrderId));
+      const merged = [
+        { line: 2, orderNo: `20261203-${MEDUSA_NO}`, carrier: '한진택배', trackingNo: '990537995360001' },
+        { line: 3, orderNo: `20261203-${MERGED_NO}`, carrier: '한진택배', trackingNo: '990537995360001' },
+      ];
+
+      const applied = await manager.apply('합포장.xls', merged, actor, tx);
+      const again = await manager.apply('합포장.xls', merged, actor, tx);
+
+      expect(applied.counts).toEqual({ orders: 2, waybills: 2, attach: 2, unchanged: 0, error: 0 });
+      expect(again.counts).toMatchObject({ attach: 0, unchanged: 2, error: 0 });
+      const saved = await tx
+        .select({ salesOrderId: wmsTables.sellmateWaybills.salesOrderId })
+        .from(wmsTables.sellmateWaybills)
+        .where(eq(wmsTables.sellmateWaybills.trackingNo, '990537995360001'));
+      expect(saved.map((w) => w.salesOrderId).sort()).toEqual([first, second.salesOrderId].sort());
     });
   });
 

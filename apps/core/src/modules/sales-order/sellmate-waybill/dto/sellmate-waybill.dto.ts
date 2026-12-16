@@ -96,7 +96,6 @@ export class SellmateWaybillPreviewRowDto {
       'ORDER_CANCELLED',
       'TRACKING_MISSING',
       'CARRIER_UNKNOWN',
-      'TRACKING_TAKEN',
       'ORDER_HAS_WMS_WAYBILL',
       'TRACKING_VOIDED',
       'TRACKING_IN_WMS',

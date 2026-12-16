@@ -285,3 +285,43 @@ describe('idx199 consignment handovers size', () => {
     expect(write).not.toHaveBeenCalled();
   });
 });
+
+describe('idx200 sellmate waybills size', () => {
+  const sharedTracking = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === 1797382793384,
+  )!;
+
+  it('reports only the sellmate waybill table estimate for the exact pending live Core migration', async () => {
+    expect(sharedTracking.hash).toBe('30f7afe0f63ea7b3fa6f657d58231f30761db8739bcacf824488a9f38ab3983f');
+    const { query, write } = capture([{ estimated_rows: '900', total_bytes: '163840', index_bytes: '81920' }]);
+
+    await maybeReportMigrationSizes(true, liveCore, [sharedTracking], 1, query, write);
+
+    expect(query.mock.calls.map(([sql]) => /to_regclass\('([^']+)'\)/.exec(sql)?.[1])).toEqual([
+      'public.sellmate_waybills',
+    ]);
+    expect(write.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      {
+        step: 'idx200-sellmate-waybills-size',
+        coreSlot: 1,
+        available: 1,
+        estimatedRows: 900,
+        totalBytes: 163840,
+        indexBytes: 81920,
+      },
+    ]);
+  });
+
+  it.each([
+    [false, liveCore, [sharedTracking]],
+    [true, { ...liveCore, stage: 'demo' }, [sharedTracking]],
+    [true, liveCore, [{ ...sharedTracking, hash: 'changed' }]],
+  ] as const)('does not query outside the reviewed context: %j', async (checkOnly, context, pending) => {
+    const { query, write } = capture([]);
+
+    await maybeReportMigrationSizes(checkOnly, context, [...pending], 1, query, write);
+
+    expect(query).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+});

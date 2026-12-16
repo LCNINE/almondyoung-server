@@ -113,6 +113,17 @@ const reviewedDataMigrations = [
     folderMillis: 1797300546300,
     hash: '3ad7d50c805893e5dc54359371ebde9b84ca0708fefa8fae56f52b5c83a30af4',
   },
+  // 셀메이트 업로드 송장의 고유 인덱스를 (번호) 에서 (번호, 주문) 으로 바꾼다 — 합포장이면 한 번호가 여러 주문에 붙는다.
+  // 행·컬럼은 건드리지 않고, 옛 인덱스가 막던 쌍은 새 인덱스도 막으므로 기존 행이 새 인덱스를 어기지 않는다.
+  // 옛 Core 는 ON CONFLICT (tracking_no) 라 이 마이그 뒤엔 업로드가 깨진다 — 반드시 deploy → migrate.
+  // 새 Core 는 대상 없는 ON CONFLICT 라 두 인덱스 어느 쪽에서도 돈다. 고유 인덱스 생성은 표를 한 번 훑으며 쓰기를 막는다.
+  {
+    stage: 'live',
+    deployment: 'lcnine-services',
+    service: 'core',
+    folderMillis: 1797382793384,
+    hash: '30f7afe0f63ea7b3fa6f657d58231f30761db8739bcacf824488a9f38ab3983f',
+  },
 ];
 
 export class MigrationReviewRequiredError extends Error {

@@ -36,9 +36,9 @@ const ERROR_TEXT: Record<string, string> = {
   SELLMATE_WAYBILL_ALREADY_VOIDED:
     '이미 무효가 된 송장이에요. 다시 조회해 주세요.',
   SELLMATE_WAYBILL_NOT_VOIDED: '무효가 아닌 송장은 복구할 수 없어요.',
-  SELLMATE_WAYBILL_TRACKING_TAKEN: '그 번호는 다른 주문에 붙어 있어요.',
+  SELLMATE_WAYBILL_TRACKING_TAKEN: '그 주문에 같은 번호가 이미 붙어 있어요.',
   SELLMATE_WAYBILL_TRACKING_VOIDED:
-    '무효가 된 번호예요. 그 송장을 복구하거나 옮겨 주세요.',
+    '그 주문에서 무효가 된 번호예요. 그 송장을 복구해 주세요.',
   SELLMATE_WAYBILL_TRACKING_IN_WMS: '물류센터가 낸 송장 번호와 같아요.',
   SELLMATE_WAYBILL_TRACKING_UNCHANGED: '번호와 택배사가 지금과 같아요.',
   SELLMATE_WAYBILL_SAME_ORDER: '지금 주문과 같은 주문이에요.',

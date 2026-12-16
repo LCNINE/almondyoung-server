@@ -430,3 +430,45 @@ describe('consignment handover method and kind migration review', () => {
     );
   });
 });
+
+describe('sellmate waybill shared tracking migration review', () => {
+  const timestamp = 1797382793384;
+  const hash = '30f7afe0f63ea7b3fa6f657d58231f30761db8739bcacf824488a9f38ab3983f';
+  const migration = readMigrationFiles({ migrationsFolder: resolve(__dirname, '../../apps/core/drizzle') }).find(
+    (entry) => entry.folderMillis === timestamp,
+  )!;
+
+  it('allows only swapping the tracking unique index for a tracking+order one in live Core', () => {
+    expect(migration).toBeDefined();
+    expect(migration.hash).toBe(hash);
+    expect(migration.sql.map((statement) => statement.trim())).toEqual([
+      'DROP INDEX "uq_sellmate_waybills_tracking";',
+      'CREATE UNIQUE INDEX "uq_sellmate_waybills_tracking_order" ON "sellmate_waybills" USING btree ("tracking_no","sales_order_id");',
+    ]);
+    expect(() => assertAdditiveMigrations([migration], liveCore)).not.toThrow();
+  });
+
+  it.each([
+    undefined,
+    { ...liveCore, stage: 'demo' },
+    { ...liveCore, deployment: 'lcnine-auth' },
+    { ...liveCore, service: 'analytics' },
+  ])('keeps other deployment targets blocked: %j', (context) => {
+    expect(() => assertAdditiveMigrations([migration], context)).toThrow('maintenance review');
+  });
+
+  it('blocks changed SQL, hash, and journal timestamp', () => {
+    const changedSql = `${migration.sql.join('--> statement-breakpoint')}\nDELETE FROM sellmate_waybills;`;
+    const changed = {
+      ...migration,
+      sql: changedSql.split('--> statement-breakpoint'),
+      hash: createHash('sha256').update(changedSql).digest('hex'),
+    };
+
+    expect(() => assertAdditiveMigrations([changed], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, hash: 'changed' }], liveCore)).toThrow('maintenance review');
+    expect(() => assertAdditiveMigrations([{ ...migration, folderMillis: timestamp + 1 }], liveCore)).toThrow(
+      'maintenance review',
+    );
+  });
+});
