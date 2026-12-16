@@ -48,10 +48,17 @@ const CartTotals: React.FC<CartTotalsProps> = ({ totals, discountContext }) => {
     items,
   } = totals
 
-  const { membershipDiscount, quantityDiscount } = calculateCartDiscount(items, discountContext)
+  const { membershipDiscount, quantityDiscount } = calculateCartDiscount(
+    items,
+    discountContext
+  )
+  const totalSaving =
+    membershipDiscount + quantityDiscount + (discount_total ?? 0)
   // 비회원에게 남는 몫은 멤버십 할인이 아니다(타임세일 등) — 맥락이 있을 때만 이름을 가른다.
   const otherDiscountLabel =
-    discountContext && !discountContext.isMember ? ts("productDiscount") : ts("membershipDiscount")
+    discountContext && !discountContext.isMember
+      ? ts("productDiscount")
+      : ts("membershipDiscount")
 
   return (
     <div>
@@ -71,7 +78,8 @@ const CartTotals: React.FC<CartTotalsProps> = ({ totals, discountContext }) => {
               data-testid="cart-membership-discount"
               data-value={membershipDiscount}
             >
-              -{formatPrice(membershipDiscount)}{t("won")}
+              -{formatPrice(membershipDiscount)}
+              {t("won")}
             </span>
           </div>
         )}
@@ -84,7 +92,8 @@ const CartTotals: React.FC<CartTotalsProps> = ({ totals, discountContext }) => {
               data-testid="cart-quantity-discount"
               data-value={quantityDiscount}
             >
-              -{formatPrice(quantityDiscount)}{t("won")}
+              -{formatPrice(quantityDiscount)}
+              {t("won")}
             </span>
           </div>
         )}
@@ -97,7 +106,8 @@ const CartTotals: React.FC<CartTotalsProps> = ({ totals, discountContext }) => {
               data-testid="cart-discount"
               data-value={discount_total}
             >
-              -{formatPrice(discount_total)}{t("won")}
+              -{formatPrice(discount_total)}
+              {t("won")}
             </span>
           </div>
         )}
@@ -120,6 +130,17 @@ const CartTotals: React.FC<CartTotalsProps> = ({ totals, discountContext }) => {
           {safeFormatPrice(total)}
         </span>
       </div>
+      {totalSaving > 0 && (
+        <p
+          className="text-foreground text-right text-sm"
+          data-testid="cart-total-saving"
+        >
+          {ts.rich("orderSaving", {
+            amount: formatPrice(totalSaving),
+            b: (chunks) => <strong className="font-bold">{chunks}</strong>,
+          })}
+        </p>
+      )}
       <div className="mt-4 h-px w-full border-b border-gray-200" />
     </div>
   )

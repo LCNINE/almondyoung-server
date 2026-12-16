@@ -251,7 +251,11 @@ export function splitLineDiscount(
 export function cartLineTierInfo(
   line: DiscountLine,
   context: { isMember: boolean; isTimeSale: boolean; now: Date }
-): { quantityDiscount: number; next: ReturnType<typeof nextTier> } {
+): {
+  quantityDiscount: number
+  /** 다음 구간과, 그 수량을 담으면 구간 전 가격보다 아끼는 총액 */
+  next: (NonNullable<ReturnType<typeof nextTier>> & { saving: number }) | null
+} {
   const { quantityDiscount } = splitLineDiscount(line, context)
   if (context.isTimeSale) return { quantityDiscount, next: null }
 
@@ -268,8 +272,14 @@ export function cartLineTierInfo(
     context.now
   )
   const rows = tierRows(beforeTier, tiers, { isMember: context.isMember })
-  const next = nextTier(line.quantity ?? 0, rows)
-  return { quantityDiscount, next: next && next.unitPrice < unit ? next : null }
+  const quantity = line.quantity ?? 0
+  const next = nextTier(quantity, rows)
+
+  if (!next || next.unitPrice >= unit) return { quantityDiscount, next: null }
+
+  const saving = (beforeTier - next.unitPrice) * (quantity + next.addQuantity)
+
+  return { quantityDiscount, next: { ...next, saving } }
 }
 
 /** 주문 라인의 수량 할인 금액 — 주문 때 Medusa 가 기록한 `metadata.price_breakdown` 에서 읽는다(없으면 0). */

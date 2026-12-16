@@ -13,6 +13,8 @@ import {
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
 import { getVariantOptionLabel } from "@/lib/utils/variant-option-label"
 import { calcItemPrice, formatPrice } from "@/lib/utils/price-utils"
+import { splitLineDiscount } from "@/lib/utils/quantity-discount"
+import type { CartDiscountContext } from "@/domains/cart/utils/calculate-discount"
 import { StoreCart, StoreCartLineItem } from "@medusajs/types"
 import Image from "next/image"
 import { useTranslations } from "next-intl"
@@ -26,12 +28,15 @@ interface OrderProductsSectionProps {
     name?: string | null
     amount?: number | null
   }[]
+  /** 주면 줄마다 수량 할인으로 아낀 금액을 보인다 */
+  discountContext?: CartDiscountContext<StoreCartLineItem>
 }
 
 export const OrderProductsSection = ({
   products,
   shipping,
   shippingMethods,
+  discountContext,
 }: OrderProductsSectionProps) => {
   const t = useTranslations("checkout.orderProducts")
 
@@ -69,6 +74,7 @@ export const OrderProductsSection = ({
               key={item.id}
               item={item}
               showDivider={i < products.length - 1}
+              discountContext={discountContext}
             />
           ))}
         </div>
@@ -104,9 +110,11 @@ export const OrderProductsSection = ({
 function ProductItem({
   item,
   showDivider,
+  discountContext,
 }: {
   item: StoreCartLineItem
   showDivider: boolean
+  discountContext?: CartDiscountContext<StoreCartLineItem>
 }) {
   const t = useTranslations("checkout.orderProducts")
   const lineSale = useTimeSaleForLine(item)
@@ -114,6 +122,14 @@ function ProductItem({
     item
   const productTitle = product_title ?? title
   const { total, originalTotal, hasReducedPrice } = calcItemPrice(item)
+
+  const quantitySaving = discountContext
+    ? splitLineDiscount(item, {
+        isMember: discountContext.isMember,
+        isTimeSale: discountContext.isTimeSaleLine(item),
+        now: discountContext.now,
+      }).quantityDiscount
+    : 0
 
   const handle = item.product?.handle
   const optionLabel = getVariantOptionLabel(item.variant, variant_title ?? subtitle)
@@ -219,6 +235,17 @@ function ProductItem({
             />
           </div>
         </div>
+        {quantitySaving > 0 && (
+          <p
+            className="mt-1.5 text-right text-[13px] text-gray-900"
+            data-testid="checkout-line-quantity-saving"
+          >
+            {t.rich("quantitySaved", {
+              amount: formatPrice(quantitySaving),
+              b: (chunks) => <strong className="font-bold">{chunks}</strong>,
+            })}
+          </p>
+        )}
       </div>
     </div>
   )

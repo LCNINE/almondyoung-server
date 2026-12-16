@@ -802,12 +802,6 @@ export default function ProductActions({
             hasMembership={isMember}
             product={product}
             focusVariant={focusItem?.variant}
-            quantity={focusItem?.quantity}
-            onSelectQuantity={
-              focusItem && !isWelcomeMembership
-                ? (q) => setItemQuantity(focusItem.variantId, q)
-                : undefined
-            }
           />
           <ProductShippingNotice product={product} className="pb-2" />
 

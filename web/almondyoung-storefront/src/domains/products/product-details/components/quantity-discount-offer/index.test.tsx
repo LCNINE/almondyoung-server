@@ -7,7 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import productDetail from "@/i18n/messages/ko/productDetail.json"
 import QuantityDiscountOffer from "./index"
 
-vi.mock("next/navigation", () => ({ useParams: () => ({ countryCode: "kr" }) }))
+vi.mock("next/navigation", () => ({
+  useParams: () => ({ countryCode: "kr" }),
+  usePathname: () => "/kr",
+}))
 
 const variant = (
   id: string,
@@ -63,115 +66,65 @@ function renderOffer(
   )
 }
 
-const memberCards = () =>
-  Array.from(container.querySelectorAll("[data-member-bundle-quantity]"))
+const memberLines = () =>
+  Array.from(container.querySelectorAll("[data-member-tier-quantity]")).map(
+    (line) => line.getAttribute("data-member-tier-quantity")
+  )
 
-describe("option-specific bundle preview", () => {
-  it("shows member bundle cards before choosing a purchase option, skipping ineligible defaults", () => {
+describe("QuantityDiscountOffer", () => {
+  it("sums up in one line before an option is chosen when options differ", () => {
     renderOffer()
-    expect(container.textContent).toContain("옵션별 할인 미리보기")
-    expect(container.textContent).toContain("멤버십 회원은 이렇게 할인받아요")
-    expect(
-      memberCards().map((card) =>
-        card.getAttribute("data-member-bundle-quantity")
-      )
-    ).toEqual(["1", "3"])
+    expect(container.textContent).toContain(
+      "멤버십 회원은 옵션에 따라 3개부터 최대"
+    )
+    expect(memberLines()).toEqual([])
+  })
+
+  it("shows the price table of the chosen option with the saving", () => {
+    renderOffer({ focusVariant: blue as never })
+    expect(memberLines()).toEqual(["3"])
     expect(container.textContent).toContain("개당 7,000원")
-    expect(container.textContent).toContain("3개 총 21,000원")
-    expect(container.textContent).toContain("3,000원 절약")
-    expect(container.textContent).toContain("가입 후 적용")
-    expect(container.querySelector('[aria-pressed="true"]')?.textContent).toBe(
-      "파랑"
-    )
+    expect(container.textContent).toContain("3개에 3,000원 아껴요")
+    expect(container.textContent).toContain("멤버십 가입하고 수량할인 받기")
   })
 
-  it("switches exact option prices without changing the purchase selection", () => {
-    const onSelect = vi.fn()
-    renderOffer({ onSelect })
-    const greenButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent === "초록"
-    )!
-    act(() => greenButton.click())
-    expect(
-      memberCards().map((card) =>
-        card.getAttribute("data-member-bundle-quantity")
-      )
-    ).toEqual(["1", "6"])
-    expect(container.textContent).toContain("개당 6,000원")
-    expect(container.textContent).toContain("6개 총 36,000원")
-    expect(container.textContent).not.toContain("개당 7,000원")
-    expect(onSelect).not.toHaveBeenCalled()
-    expect(container.querySelector("button[data-bundle-quantity]")).toBeNull()
+  it("shows the table before choosing when every option has the same tiers", () => {
+    renderOffer({ product: { metadata: {}, variants: [blue] } as never })
+    expect(memberLines()).toEqual(["3"])
   })
 
-  it("keeps the preview separate from quantity selection for a member too", () => {
-    const onSelect = vi.fn()
-    renderOffer({ context: { ...context, isMember: true }, onSelect })
-    expect(
-      container.querySelectorAll("[data-bundle-quantity]").length
-    ).toBeGreaterThan(0)
-    expect(container.querySelector("button[data-bundle-quantity]")).toBeNull()
-    expect(onSelect).not.toHaveBeenCalled()
-  })
-
-  it("enables the actual bundle choice once a purchase option is selected", () => {
-    const onSelect = vi.fn()
+  it("leaves regular tiers of the chosen option to its own row when asked", () => {
+    const member = { ...context, isMember: true }
     renderOffer({
-      context: { ...context, isMember: true },
-      focusVariant: green as never,
-      quantity: 1,
-      onSelect,
+      focusVariant: blue as never,
+      showWhenFocused: false,
+      context: member,
     })
-    expect(container.textContent).not.toContain("옵션별 할인 미리보기")
-    act(() =>
-      (
-        container.querySelector(
-          'button[data-bundle-quantity="6"]'
-        ) as HTMLButtonElement
-      ).click()
-    )
-    expect(onSelect).toHaveBeenCalledWith(6)
+    expect(container.innerHTML).toBe("")
+    renderOffer({ focusVariant: blue as never, showWhenFocused: false })
+    expect(memberLines()).toEqual(["3"])
   })
 
-  it("explains when the actual chosen option is not eligible", () => {
+  it("explains when the chosen option is not eligible", () => {
     renderOffer({ focusVariant: plain as never })
     expect(container.textContent).toContain(
       "할인 없음 옵션은 수량 할인 대상이 아닙니다"
     )
-    expect(memberCards()).toHaveLength(0)
   })
 
-  it("keeps hidden member prices private before option selection", () => {
-    renderOffer({ context: { ...context, hideMemberPrices: true } })
+  it("keeps hidden member prices private", () => {
+    renderOffer({
+      context: { ...context, hideMemberPrices: true },
+      focusVariant: blue as never,
+    })
     expect(container.textContent).toContain(
-      "3개부터 수량 할인 · 할인가 회원 공개"
+      "멤버십 회원은 3개부터 더 싸게 살 수 있어요"
     )
     expect(container.textContent).not.toContain("7,000")
-    expect(container.textContent).not.toContain("8,000")
-    expect(container.textContent).not.toContain("0%")
-    expect(memberCards()).toHaveLength(0)
+    expect(memberLines()).toEqual([])
   })
 
-  it("uses a labeled selector for many discount options", () => {
-    const variants = Array.from({ length: 6 }, (_, i) =>
-      variant(`v${i}`, `옵션 ${i}`, i + 2, 7000 - i * 100)
-    )
-    renderOffer({ product: { metadata: {}, variants } as never })
-    const select = container.querySelector("select")!
-    expect(select.options).toHaveLength(6)
-    expect(
-      document.getElementById(select.getAttribute("aria-labelledby")!)
-        ?.textContent
-    ).toBe("옵션별 할인 미리보기")
-    act(() => {
-      select.value = "v5"
-      select.dispatchEvent(new Event("change", { bubbles: true }))
-    })
-    expect(container.textContent).toContain("7개 묶음")
-    expect(container.textContent).toContain("개당 6,500원")
-  })
-
-  it("removes the preview outside the discount period", () => {
+  it("removes the offer outside the discount period", () => {
     renderOffer({
       product: {
         metadata: { quantityDiscount: { endsAt: "2026-11-10T00:00:00Z" } },
