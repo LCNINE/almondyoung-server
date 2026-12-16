@@ -49,7 +49,7 @@ async function loadActiveWithSpec(sql: Sql): Promise<ActiveRow[]> {
     JOIN product_masters m ON m.id = v.master_id
     WHERE v.status = 'active'
       AND m.deleted_at IS NULL
-      AND v.description ~ '(^|\n)##\s*상세\s*스펙'
+      AND v.description ~ '(^|\\n)##\\s*상세\\s*스펙'
     ORDER BY v.master_id
   `;
 }
