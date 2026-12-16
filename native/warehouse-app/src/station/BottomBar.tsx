@@ -6,7 +6,7 @@ import { activeWorkTab, WORK_TABS, type WorkTabKey } from './workTabs';
 
 export type BarPanelKey = 'attention' | 'more' | 'settings';
 
-const COUNT_OF: Record<WorkTabKey, keyof WorkCounts | null> = {
+export const COUNT_OF: Record<WorkTabKey, keyof WorkCounts | null> = {
   out: 'outbound',
   in: 'inbound',
   put: 'putaway',
@@ -14,7 +14,7 @@ const COUNT_OF: Record<WorkTabKey, keyof WorkCounts | null> = {
   find: null,
 };
 
-const MORE_OF: Partial<Record<WorkTabKey, keyof WorkCounts>> = {
+export const MORE_OF: Partial<Record<WorkTabKey, keyof WorkCounts>> = {
   put: 'putawayMore',
   ret: 'returnsMore',
 };

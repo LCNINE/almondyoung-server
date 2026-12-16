@@ -5,6 +5,7 @@ import { ActionRegistryProvider, useStationActions } from './ActionRegistry';
 import type { StationAction } from './actions';
 import { FunctionKeyBar } from './FunctionKeyBar';
 import { ScreenActions } from './ScreenActions';
+import { ShellChromeContext } from '../core/design/shellChrome';
 
 const qty = vi.fn();
 const force = vi.fn();
@@ -51,6 +52,27 @@ function renderWith(node: React.ReactNode) {
 }
 
 describe('ScreenActions', () => {
+  it('모바일이면 키 글자 없이 버튼만 보인다', async () => {
+    render(
+      <ShellChromeContext.Provider
+        value={{ hidesHomeBack: true, mobile: true }}
+      >
+        <ActionRegistryProvider>
+          <Screen ids={['qty', 'esc']} danger={['force']} />
+        </ActionRegistryProvider>
+      </ShellChromeContext.Provider>
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '수량' }));
+    expect(qty).toHaveBeenCalled();
+    expect(
+      screen.getByRole('button', { name: '내려놓기' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: '강제 출고' })
+    ).toBeInTheDocument();
+  });
+
   it('화면에 그린 동작은 버튼으로 보이고 기능키 바에서는 빠진다', async () => {
     renderWith(<Screen ids={['qty', 'esc']} />);
 
