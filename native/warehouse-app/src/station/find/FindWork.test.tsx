@@ -1,7 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { ApiError, type ApiClient } from '../../core/data/httpClient';
+import {
+  ApiError,
+  ConflictError,
+  type ApiClient,
+} from '../../core/data/httpClient';
 import type { WorkRuntime } from '../../core/operations/OperationContext';
 import { createTestWorkRuntime } from '../../domains/inbound/__fixtures__/workRuntime';
 import type { LocationContentItem } from '../../domains/movement/types';
@@ -75,18 +79,50 @@ const STOCK: Record<string, StockDetailRow[]> = {
   s9: [detail('zone-1', 'IN-01', 1)],
 };
 
+interface AdjustBody {
+  skuId: string;
+  locationId: string;
+  delta: number;
+  reason: string;
+  expectedQuantity?: number;
+}
+
+interface Call {
+  path: string;
+  method?: string;
+  body?: unknown;
+  idempotencyKey?: string;
+}
+
 async function setup(
   hooks: {
     oldCore?: boolean;
     contentsFail?: boolean;
     contentsGate?: (id: string) => Promise<void> | undefined;
     shelfGate?: (code: string) => Promise<void> | undefined;
+    stockAdjust?: boolean;
+    adjust?: (
+      body: AdjustBody,
+      shelf: LocationContentItem[]
+    ) => Promise<void> | void;
   } = {}
 ) {
-  const calls: { path: string }[] = [];
+  const calls: Call[] = [];
+  const shelves = structuredClone(CONTENTS);
   const client: ApiClient = {
-    request: (async (o: { path: string }) => {
+    request: (async (o: Call) => {
       calls.push(o);
+      if (o.path === '/inventory/stocks/adjust') {
+        const body = o.body as AdjustBody;
+        const shelf = shelves[body.locationId] ?? [];
+        await hooks.adjust?.(body, shelf);
+        const row = shelf.find(
+          (item) => item.skuId === body.skuId && item.stockState === 'ON_HAND'
+        );
+        if (row) row.quantity += body.delta;
+
+        return { eventId: 'e1' };
+      }
       if (o.path.startsWith('/locations/warehouses/')) {
         const qs = new URLSearchParams(o.path.split('?')[1]);
         const search = qs.get('search') ?? '';
@@ -115,7 +151,7 @@ async function setup(
         const id = contents[1];
         await hooks.contentsGate?.(id);
         const code = Object.values(SHELVES).find((s) => s.id === id)?.code;
-        const items = (CONTENTS[id] ?? []).map((item) => {
+        const items = (shelves[id] ?? []).map((item) => {
           if (!hooks.oldCore) return item;
 
           const { imageFileIds: _i, barcode: _b, ...rest } = item;
@@ -133,7 +169,11 @@ async function setup(
       throw new Error(`${o.path} → 404`);
     }) as unknown as ApiClient['request'],
   };
-  const runtime = createTestWorkRuntime(client) as unknown as WorkRuntime;
+  const runtime = {
+    ...createTestWorkRuntime(client),
+    getPermissions: async () =>
+      hooks.stockAdjust === false ? { stockAdjust: false } : {},
+  } as unknown as WorkRuntime;
   const view = renderStation(() => <FindWork />, {
     runtime,
     prefs: stationPrefs(),
@@ -147,7 +187,12 @@ async function setup(
     )
   );
 
-  return { view, calls };
+  return {
+    view,
+    calls,
+    adjusts: () =>
+      calls.filter((call) => call.path === '/inventory/stocks/adjust'),
+  };
 }
 
 const shelfList = () => screen.getByRole('list', { name: '선반의 상품' });
@@ -382,5 +427,268 @@ describe('FindWork', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByText('B-01-01에 있는 상품')).toBeInTheDocument();
+  });
+
+  describe('수 고치기', () => {
+    const countButton = (name: string) =>
+      within(rowOf(name) as HTMLElement).getByRole('button', {
+        name: /개 고치기$/,
+      });
+    const dialog = () =>
+      screen.getByRole('dialog', { name: '수량을 고치는 사유' });
+    const saveButton = () =>
+      within(dialog()).getByRole('button', { name: /개로 저장/ });
+
+    const openSilk = async () => {
+      await openShelf('A-01-01');
+      await waitFor(() => expect(rowOf('실크모')).not.toBeNull());
+      await waitFor(() => expect(countButton('실크모')).toBeEnabled());
+      await userEvent.click(countButton('실크모'));
+    };
+
+    it('수량을 누르면 창이 열리고 키로 새 수를 넣는다 · 사유를 고르기 전과 수가 그대로일 때는 저장이 꺼진다', async () => {
+      await setup();
+      await openSilk();
+
+      expect(screen.getByText('A-01-01에 있는 상품')).toBeInTheDocument();
+      expect(
+        screen.getByText('· 숫자를 누르면 고칠 수 있어요')
+      ).toBeInTheDocument();
+      expect(dialog()).toHaveTextContent('그대로예요');
+      expect(saveButton()).toBeDisabled();
+
+      await typeHuman(['1', '8']);
+
+      expect(dialog()).toHaveTextContent('20→18개 · 2개 줄어요');
+      expect(saveButton()).toHaveTextContent('18개로 저장');
+      expect(saveButton()).toBeDisabled();
+
+      await userEvent.click(
+        within(dialog()).getByRole('button', { name: '분실' })
+      );
+      expect(saveButton()).toBeEnabled();
+
+      await userEvent.click(
+        within(dialog()).getByRole('button', { name: '처음 수' })
+      );
+      expect(dialog()).toHaveTextContent('20→20개 · 그대로예요');
+      expect(saveButton()).toBeDisabled();
+    });
+
+    it('분실을 고르고 저장하면 기대 수량과 함께 보내고 토스트를 띄운 뒤 다시 읽은 수를 보인다', async () => {
+      const { adjusts } = await setup();
+      await openSilk();
+      await typeHuman(['1', '8']);
+      await userEvent.click(
+        within(dialog()).getByRole('button', { name: '분실' })
+      );
+
+      await userEvent.click(saveButton());
+
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent(
+          '실크모 A-01-01 18개로 고쳤어요'
+        )
+      );
+      expect(adjusts()).toHaveLength(1);
+      expect(adjusts()[0].body).toMatchObject({
+        skuId: 's1',
+        warehouseId: expect.any(String),
+        locationId: 'loc-a',
+        delta: -2,
+        reason: '분실',
+        expectedQuantity: 20,
+      });
+      expect(
+        screen.queryByRole('dialog', { name: '수량을 고치는 사유' })
+      ).toBeNull();
+      await waitFor(() =>
+        expect(
+          rowOf('실크모')?.querySelector('[data-col="count"]')
+        ).toHaveTextContent('18')
+      );
+    });
+
+    it('창 안에서 ←→ 로 사유를 고르고 Enter 로 저장하며 Esc 로 그만둔다', async () => {
+      const { adjusts } = await setup();
+      await openSilk();
+
+      await typeHuman(['Escape']);
+      expect(
+        screen.queryByRole('dialog', { name: '수량을 고치는 사유' })
+      ).toBeNull();
+      expect(adjusts()).toHaveLength(0);
+
+      await userEvent.click(countButton('실크모'));
+      await typeHuman(['2', '5', 'ArrowRight', 'ArrowRight', 'ArrowRight']);
+      expect(
+        within(dialog()).getByRole('button', { name: '발견' })
+      ).toHaveAttribute('aria-pressed', 'true');
+      await typeHuman(['ArrowLeft']);
+      expect(
+        within(dialog()).getByRole('button', { name: '분실' })
+      ).toHaveAttribute('aria-pressed', 'true');
+
+      await typeHuman(['Enter']);
+
+      await waitFor(() => expect(adjusts()).toHaveLength(1));
+      expect(adjusts()[0].body).toMatchObject({ delta: 5, reason: '분실' });
+    });
+
+    it('↑↓ 로 고른 줄에서 Enter 를 누르면 그 줄의 창이 열린다', async () => {
+      await setup();
+      await openShelf('A-01-01');
+      await waitFor(() => expect(countButton('실크모')).toBeEnabled());
+
+      await typeHuman(['ArrowDown', 'Enter']);
+
+      expect(dialog()).toHaveTextContent('다크 브라운 · 선반 A-01-01');
+      expect(dialog()).toHaveTextContent('35→35개');
+    });
+
+    it('그사이 수가 바뀌었다는 거절이면 다시 읽은 수를 처음 수로 둔다', async () => {
+      await setup({
+        adjust: (_body, shelf) => {
+          const row = shelf.find((item) => item.skuId === 's1');
+          if (row) row.quantity = 25;
+
+          throw new ConflictError('changed', 'STOCK_QUANTITY_CHANGED');
+        },
+      });
+      await openSilk();
+      await typeHuman(['1', '8']);
+      await userEvent.click(
+        within(dialog()).getByRole('button', { name: '분실' })
+      );
+
+      await userEvent.click(saveButton());
+
+      await waitFor(() =>
+        expect(within(dialog()).getByRole('alert')).toHaveTextContent(
+          '그사이 수가 25개로 바뀌었어요 · 다시 확인해 주세요'
+        )
+      );
+      expect(dialog()).toHaveTextContent('25→25개');
+    });
+
+    it.each([
+      [
+        new ConflictError('batch', 'BATCH_CONTROLLED_STOCK'),
+        '출고 작업에 잡힌 수라 더 줄일 수 없어요',
+      ],
+      [
+        new ConflictError('inbound', 'INBOUND_ORIGIN_STOCK_PROTECTED'),
+        '아직 적치하지 않은 입고 수라 줄일 수 없어요',
+      ],
+      [
+        new ConflictError(
+          '주문이 잡아 둔 재고라 줄일 수 없습니다(창고 재고 20, 줄일 수량 2, 작업 중 예약 19).',
+          'Conflict'
+        ),
+        '작업 중인 주문이 잡아 둔 수라 줄일 수 없어요 · 실사로 맞춰 주세요',
+      ],
+    ])('거절 %#: 그 까닭을 창에 보인다', async (error, text) => {
+      await setup({
+        adjust: () => {
+          throw error;
+        },
+      });
+      await openSilk();
+      await typeHuman(['1', '8']);
+      await userEvent.click(
+        within(dialog()).getByRole('button', { name: '분실' })
+      );
+
+      await userEvent.click(saveButton());
+
+      await waitFor(() =>
+        expect(within(dialog()).getByRole('alert')).toHaveTextContent(text)
+      );
+    });
+
+    it('거절 뒤 다시 누르면 새 멱등 키로 보내고, 보내는 동안 두 번 눌러도 요청은 하나다', async () => {
+      let release: () => void = () => undefined;
+      let first = true;
+      const { adjusts } = await setup({
+        adjust: async () => {
+          if (first) {
+            first = false;
+            throw new ConflictError('batch', 'BATCH_CONTROLLED_STOCK');
+          }
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        },
+      });
+      await openSilk();
+      await typeHuman(['1', '8']);
+      await userEvent.click(
+        within(dialog()).getByRole('button', { name: '분실' })
+      );
+      await userEvent.click(saveButton());
+      await waitFor(() =>
+        expect(within(dialog()).getByRole('alert')).toBeInTheDocument()
+      );
+
+      await userEvent.click(saveButton());
+      await typeHuman(['Enter']);
+      await waitFor(() => expect(adjusts()).toHaveLength(2));
+      release();
+
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent('18개로 고쳤어요')
+      );
+      expect(adjusts()).toHaveLength(2);
+      expect(adjusts()[1].idempotencyKey).not.toBe(adjusts()[0].idempotencyKey);
+    });
+
+    it('재고 조정 권한이 없으면 수는 글자로 보이고 고칠 수 있다는 말이 없다', async () => {
+      await setup({ stockAdjust: false });
+      await openShelf('A-01-01');
+      await waitFor(() => expect(rowOf('실크모')).not.toBeNull());
+
+      expect(
+        within(rowOf('실크모') as HTMLElement).queryByRole('button', {
+          name: /개 고치기$/,
+        })
+      ).toBeNull();
+      expect(screen.queryByText('· 숫자를 누르면 고칠 수 있어요')).toBeNull();
+    });
+
+    it('조정 결과를 모르는 작업이 있으면 수량 버튼이 꺼진다', async () => {
+      await setup({
+        adjust: () => {
+          throw new Error('network');
+        },
+      });
+      await openSilk();
+      await typeHuman(['1', '8']);
+      await userEvent.click(
+        within(dialog()).getByRole('button', { name: '분실' })
+      );
+
+      await userEvent.click(saveButton());
+
+      await waitFor(() => expect(countButton('다크 브라운')).toBeDisabled());
+    });
+
+    it('창이 열려 있을 때 스캔은 무시한다', async () => {
+      await setup();
+      await openSilk();
+
+      scan('B-01-01');
+
+      expect(dialog()).toBeInTheDocument();
+      expect(screen.getByText('A-01-01에 있는 상품')).toBeInTheDocument();
+    });
+
+    it('999,999 를 넘는 수는 받지 않는다', async () => {
+      await setup();
+      await openSilk();
+
+      await typeHuman(['9', '9', '9', '9', '9', '9', '9']);
+
+      expect(dialog()).toHaveTextContent('20→999999개');
+    });
   });
 });

@@ -3,7 +3,11 @@ import { useWarehouse } from '../../app/warehouse-context';
 import { useApiClient } from '../../core/data/ApiClientProvider';
 import { cn } from '../../core/design/cn';
 import { useHumanKeys, useScanner } from '../../core/hardware/scan/useScanner';
+import { workSummary } from '../../core/operations/pendingWork';
+import { useWorkPermissions } from '../../core/operations/useWorkCapabilities';
 import { useWorkAreaBlocked } from '../../core/operations/WorkBoundary';
+import { ApiError } from '../../core/data/httpClient';
+import { useAdjustStock } from '../../domains/inventory/useAdjustStock';
 import { useSkuWarehouseStock } from '../../domains/inventory/useSkuDetail';
 import type { LocationContentItem } from '../../domains/movement/types';
 import { useLocationContents } from '../../domains/movement/useLocationContents';
@@ -17,7 +21,10 @@ import type { StationAction } from '../actions';
 import { useFeedback } from '../feedback/FeedbackProvider';
 import { ItemPhoto } from '../outbound/CurrentItem';
 import { ScanField } from '../outbound/panels';
+import { useToast } from '../ui/Toast';
 import { WorkFrame, WorkSentence } from '../ui/WorkFrame';
+import { AdjustDialog } from './AdjustDialog';
+import { adjustRejection } from './adjustRejection';
 import { FIND_ACTIONS } from './findActions';
 import { resolveFindCode } from './resolveFindCode';
 
@@ -26,6 +33,11 @@ const KEY_HINTS: readonly KeyHint[] = [{ keys: '↑↓', label: '상품 고르�
 interface Shelf {
   id: string;
   code: string;
+}
+
+interface Adjusting {
+  row: LocationContentItem;
+  from: number;
 }
 
 interface Picked {
@@ -56,6 +68,16 @@ function FindContent() {
   const adjustBlocked = useWorkAreaBlocked('adjust');
   const moveBlocked = useWorkAreaBlocked('movement');
   const contents = useLocationContents(shelf?.id);
+  const permissions = useWorkPermissions();
+  const adjust = useAdjustStock();
+  const { toast, show } = useToast();
+  const [adjusting, setAdjusting] = useState<Adjusting | null>(null);
+  const [adjustError, setAdjustError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const sending = useRef(false);
+  const editable =
+    permissions.data !== undefined && permissions.data.stockAdjust !== false;
+  const locked = adjustBlocked || moveBlocked;
 
   useEffect(() => {
     mounted.current = true;
@@ -96,7 +118,7 @@ function FindContent() {
 
   const onScan = async (raw: string) => {
     const code = raw.trim();
-    if (!code || busy.current || !warehouseId) {
+    if (!code || busy.current || adjusting || !warehouseId) {
       signal('error');
 
       return;
@@ -162,9 +184,75 @@ function FindContent() {
     setPicked(pickedOf(next));
   };
 
+  const startAdjust = (row: LocationContentItem) => {
+    if (!editable || locked || !shelf) {
+      signal('error');
+
+      return;
+    }
+
+    setPicked(pickedOf(row));
+    setAdjustError(null);
+    setAdjusting({ row, from: row.quantity });
+  };
+
+  const saveAdjust = async (to: number, reason: string) => {
+    if (!adjusting || !shelf || !warehouseId || sending.current) return;
+
+    const { row, from } = adjusting;
+    sending.current = true;
+    setSaving(true);
+    setAdjustError(null);
+    try {
+      await adjust.mutateAsync({
+        skuId: row.skuId,
+        warehouseId,
+        locationId: shelf.id,
+        delta: to - from,
+        reason,
+        expectedQuantity: from,
+        idempotencyKey: crypto.randomUUID(),
+        summary: workSummary([{ name: row.skuName, quantity: to - from }]),
+      });
+      if (!mounted.current) return;
+
+      setAdjusting(null);
+      show(`${row.skuName} ${shelf.code} ${to}개로 고쳤어요`);
+      signal('success');
+    } catch (error) {
+      if (!mounted.current) return;
+
+      signal('error');
+      if (
+        error instanceof ApiError &&
+        error.code === 'STOCK_QUANTITY_CHANGED'
+      ) {
+        const fresh = await contents.refetch();
+        if (!mounted.current) return;
+
+        const now =
+          fresh.data?.items.find(
+            (item) => item.skuId === row.skuId && item.stockState === 'ON_HAND'
+          )?.quantity ?? 0;
+        setAdjusting({ row, from: now });
+        setAdjustError(
+          `그사이 수가 ${now}개로 바뀌었어요 · 다시 확인해 주세요`
+        );
+
+        return;
+      }
+
+      setAdjustError(adjustRejection(error));
+    } finally {
+      sending.current = false;
+      if (mounted.current) setSaving(false);
+    }
+  };
+
   useHumanKeys((key: string) => {
     if (key === 'ArrowUp' || key === 'ArrowDown')
       moveTo(key === 'ArrowUp' ? -1 : 1);
+    else if (key === 'Enter' && current) startAdjust(current);
   });
 
   const actions: StationAction[] = [
@@ -196,7 +284,7 @@ function FindContent() {
   return (
     <section
       aria-label="찾기"
-      aria-busy={working || adjustBlocked || moveBlocked}
+      aria-busy={working || locked}
       className="h-full min-h-0"
     >
       <WorkFrame
@@ -222,6 +310,11 @@ function FindContent() {
                 <div className="flex shrink-0 items-baseline justify-between gap-4 border-b border-[#e4e4e7] px-[22px] py-4">
                   <h3 className="text-[15px] font-semibold text-[#3f3f46]">
                     <span>{`${shelf.code}에 있는 상품`}</span>
+                    {editable ? (
+                      <span className="ml-2 text-xs font-normal text-[#71717a]">
+                        · 숫자를 누르면 고칠 수 있어요
+                      </span>
+                    ) : null}
                   </h3>
                   <div className="whitespace-nowrap">
                     <strong
@@ -258,6 +351,8 @@ function FindContent() {
                       row={row}
                       now={row.skuId === current?.skuId}
                       onSelect={() => setPicked(pickedOf(row))}
+                      onEdit={editable ? () => startAdjust(row) : undefined}
+                      editLocked={locked}
                     />
                   ))}
                 </ol>
@@ -317,6 +412,21 @@ function FindContent() {
           </section>
         }
       />
+      {adjusting && shelf ? (
+        <AdjustDialog
+          key={adjusting.from}
+          name={adjusting.row.skuName}
+          shelfCode={shelf.code}
+          from={adjusting.from}
+          saving={saving}
+          error={adjustError}
+          onCancel={() => {
+            if (!sending.current) setAdjusting(null);
+          }}
+          onSave={(to, reason) => void saveAdjust(to, reason)}
+        />
+      ) : null}
+      {toast}
     </section>
   );
 }
@@ -398,10 +508,14 @@ function ShelfLine({
   row,
   now,
   onSelect,
+  onEdit,
+  editLocked,
 }: {
   row: LocationContentItem;
   now: boolean;
   onSelect(): void;
+  onEdit?: () => void;
+  editLocked: boolean;
 }) {
   const ref = useRef<HTMLLIElement>(null);
   useEffect(() => {
@@ -432,13 +546,30 @@ function ShelfLine({
           {row.barcode ?? row.skuCode}
         </span>
       </button>
-      <div
-        data-col="count"
-        className="text-3xl font-black whitespace-nowrap tabular-nums"
-      >
-        {row.quantity}
-        <span className="ml-1 text-lg font-bold text-[#52525b]">개</span>
-      </div>
+      {onEdit ? (
+        <button
+          type="button"
+          data-col="count"
+          aria-label={`${row.skuName} ${row.quantity}개 고치기`}
+          disabled={editLocked}
+          onClick={(event) => {
+            event.stopPropagation();
+            onEdit();
+          }}
+          className="rounded-[10px] border border-[#d4d4d8] px-3 py-1 text-3xl font-black whitespace-nowrap tabular-nums disabled:opacity-40"
+        >
+          {row.quantity}
+          <span className="ml-1 text-lg font-bold text-[#52525b]">개</span>
+        </button>
+      ) : (
+        <div
+          data-col="count"
+          className="text-3xl font-black whitespace-nowrap tabular-nums"
+        >
+          {row.quantity}
+          <span className="ml-1 text-lg font-bold text-[#52525b]">개</span>
+        </div>
+      )}
     </li>
   );
 }
