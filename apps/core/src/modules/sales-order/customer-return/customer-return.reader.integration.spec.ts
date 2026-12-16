@@ -209,6 +209,23 @@ describeIfDb('CustomerReturnReader — 상세 뷰 (K8 PR7)', () => {
     });
   });
 
+  it('항목이 SKU 사진 id 를 싣고, 사진이 없으면 빈 배열이다', async () => {
+    await inRollbackTx(db, async (tx) => {
+      const w = await seedWorld(tx);
+      const wired = wire();
+      const s = await seed(tx, w, wired);
+      await tx.delete(wmsTables.skuImages).where(eq(wmsTables.skuImages.skuId, w.skuId));
+
+      const none = await wired.reader.findById(s.customerReturnId, tx);
+      expect(none.lines[0].items[0].imageFileIds).toEqual([]);
+
+      const uploadId = randomUUID();
+      await tx.insert(wmsTables.skuImages).values({ skuId: w.skuId, uploadId });
+      const view = await wired.reader.findById(s.customerReturnId, tx);
+      expect(view.lines[0].items[0].imageFileIds).toEqual([uploadId]);
+    });
+  });
+
   it('도착 전엔 refundDueAt 이 null, 도착하면 첫 도착 시각으로 계산한 값', async () => {
     await inRollbackTx(db, async (tx) => {
       const w = await seedWorld(tx);
