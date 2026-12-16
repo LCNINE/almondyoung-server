@@ -98,7 +98,7 @@ describe('router guard integration (스테이션)', () => {
     const { session } = makeStub();
     renderApp(session);
     expect(
-      await screen.findByRole('button', { name: /^login$/i })
+      await screen.findByRole('button', { name: '로그인' })
     ).toBeInTheDocument();
   });
 
@@ -132,7 +132,7 @@ describe('router guard integration (스테이션)', () => {
       setAuthed(false);
     });
     expect(
-      await screen.findByRole('button', { name: /^login$/i })
+      await screen.findByRole('button', { name: '로그인' })
     ).toBeInTheDocument();
   });
 
