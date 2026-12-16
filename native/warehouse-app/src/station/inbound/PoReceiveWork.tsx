@@ -112,6 +112,7 @@ interface ReceiveDraft {
 interface LegacyDraft {
   counts: Readonly<Record<string, number>>;
   reasons: Readonly<Record<string, unknown>>;
+  step: string;
   submitted: unknown;
   done: unknown;
 }
@@ -122,7 +123,8 @@ function legacyWork(saved: LegacyDraft | null) {
   return (
     saved.submitted !== null ||
     saved.done !== null ||
-    Object.values(saved.counts).some((count) => count > 0) ||
+    saved.step !== 'check' ||
+    Object.keys(saved.counts).length > 0 ||
     Object.keys(saved.reasons).length > 0
   );
 }
@@ -258,17 +260,20 @@ function PoReceiveContent({
   const change = (reduce: (t: PoTally) => PoTally) =>
     draft.update((prev) => ({ ...prev, tally: reduce(prev.tally) }));
 
+  const sticky = useRef(false);
+
   const halt = (text: string) => {
+    sticky.current = true;
     epoch.current += 1;
     closing.current = false;
     setAlert(text);
     signal('error');
   };
 
-  const enqueue = (task: () => unknown) => {
+  const enqueue = (task: () => unknown, final = false) => {
     const mine = epoch.current;
     const run = queue.current
-      .then(() => (mine === epoch.current ? task() : undefined))
+      .then(() => (!final || mine === epoch.current ? task() : undefined))
       .catch(() =>
         halt('기기에 저장하지 못했어요 · 화면의 수를 보고 다시 해 주세요')
       );
@@ -295,6 +300,7 @@ function PoReceiveContent({
 
     setChoosing(false);
     const found = lookup.mutateAsync(code);
+    found.catch(() => {});
     setInflight((n) => n + 1);
     const run = enqueue(async () => {
       let skuId: string | undefined;
@@ -320,7 +326,7 @@ function PoReceiveContent({
       const { outcome } = seen;
       if (outcome === 'counted') {
         freshRef.current = true;
-        setAlert(null);
+        if (!sticky.current) setAlert(null);
         signal('success');
 
         return;
@@ -451,7 +457,7 @@ function PoReceiveContent({
   };
 
   const printLabel = () => {
-    if (labels.busy || draft.value.done) {
+    if (labels.busy || draft.value.done || blocked) {
       signal('error');
 
       return;
@@ -471,7 +477,7 @@ function PoReceiveContent({
       }
 
       void sendLabels(skuId, count);
-    });
+    }, true);
   };
 
   const sendLabels = async (skuId: string, copies: number) => {
@@ -589,6 +595,7 @@ function PoReceiveContent({
     }
 
     if (!armed) {
+      sticky.current = false;
       setArmed(true);
 
       return;
@@ -613,7 +620,7 @@ function PoReceiveContent({
       }
 
       if (sent) void submit(sent);
-    });
+    }, true);
   };
 
   useEffect(() => {
@@ -646,6 +653,7 @@ function PoReceiveContent({
       ...PO_RECEIVE_ACTIONS.label,
       enabled:
         !choosing &&
+        !blocked &&
         (copies > 0 || inflight > 0) &&
         !labels.busy &&
         draft.value.done === null,
@@ -1134,7 +1142,23 @@ export function PoReceiveWork({
     `po-inspect:${warehouseId}:${poId}`,
     null
   );
-  if (!legacy.ready && legacy.error === undefined) return null;
+  if (legacy.error !== undefined && !legacy.ready)
+    return (
+      <div className="flex items-center gap-3 rounded-xl border border-[#e4e4e7] bg-white px-6 py-5">
+        <p role="alert" className="text-base font-semibold text-[#b91c1c]">
+          기기에 저장된 작업을 읽지 못했어요
+        </p>
+        <button
+          type="button"
+          onClick={() => legacy.reload()}
+          className="rounded-[10px] border border-[#d4d4d8] bg-white px-4 py-2 text-[15px] font-bold"
+        >
+          다시 읽기
+        </button>
+      </div>
+    );
+
+  if (!legacy.ready) return null;
 
   if (legacyWork(legacy.value))
     return <PoInspectionScreen poId={poId} layout="station" />;

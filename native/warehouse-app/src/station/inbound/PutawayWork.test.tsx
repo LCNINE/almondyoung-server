@@ -63,6 +63,7 @@ async function setup(
     shelf?: () => Promise<void>;
     putaway?: (body: { quantity: number }) => void;
     afterPut?: () => Promise<void>;
+    listGate?: (cursor: string | null) => Promise<void> | undefined;
     workLogId?: boolean;
   } = {}
 ) {
@@ -94,6 +95,7 @@ async function setup(
           throw new ApiError('GET → 503', 503);
 
         const cursor = new URLSearchParams(o.path.split('?')[1]).get('cursor');
+        await hooks.listGate?.(cursor);
         const index = cursor ? Number(cursor) : 0;
         const ids = new Set(pages[index].map((row) => row.lineId));
 
@@ -722,5 +724,107 @@ describe('PutawayWork', () => {
     await waitFor(() =>
       expect(lineOf('실크모')).toHaveAttribute('aria-current', 'true')
     );
+  });
+
+  it('쓰기 전에 시작해 커밋 뒤에 끝난 목록도 올린 수를 두 번 빼지 않는다', async () => {
+    let release: (() => void) | null = null;
+    let slow = false;
+    let listHold: Promise<void> | undefined;
+    let openList: () => void = () => {};
+    let slowList = false;
+    const { view } = await setup({
+      slowList: () => slowList,
+      listGate: () => listHold,
+      afterPut: async () => {
+        if (slow) await new Promise<void>((resolve) => (release = resolve));
+      },
+    });
+    await ready();
+    await userEvent.click(lineOf('실크모'));
+    press('F8');
+    await typeHuman(['1', '0']);
+    listHold = new Promise<void>((resolve) => (openList = resolve));
+    let refetched: Promise<unknown> = Promise.resolve();
+    act(() => {
+      refetched = view.queryClient.refetchQueries({
+        queryKey: ['putaway-pending'],
+      });
+    });
+    await act(async () => {});
+    listHold = undefined;
+    slow = true;
+
+    scan('C-03-02');
+    await waitFor(() => expect(release).not.toBeNull());
+    await act(async () => {
+      openList();
+      await refetched;
+    });
+    slowList = true;
+    release!();
+
+    expect(
+      await screen.findByText(/C-03-02에 10개 올렸어요/)
+    ).toBeInTheDocument();
+    expect(countOf('실크모')).toBe('10 / 30');
+  });
+
+  it('여러 페이지를 읽는 사이 다 올린 줄은 되돌린 뒤에도 사라지지 않는다', async () => {
+    let release: (() => void) | null = null;
+    let slow = false;
+    let page2Hold: Promise<void> | undefined;
+    let openPage2: () => void = () => {};
+    let slowList = false;
+    const { view } = await setup({
+      pages: [
+        [item('l2', 's2', '글루', 5, { barcode: '8802' })],
+        [
+          item('l1', 's1', '실크모', 30, {
+            barcode: '8801',
+            usualLocationCode: 'A-01-08',
+          }),
+        ],
+      ],
+      slowList: () => slowList,
+      listGate: (cursor) => (cursor ? page2Hold : undefined),
+      afterPut: async () => {
+        if (slow) await new Promise<void>((resolve) => (release = resolve));
+      },
+    });
+    await ready();
+    await userEvent.click(lineOf('실크모'));
+    page2Hold = new Promise<void>((resolve) => (openPage2 = resolve));
+    let refetched: Promise<unknown> = Promise.resolve();
+    act(() => {
+      refetched = view.queryClient.refetchQueries({
+        queryKey: ['putaway-pending'],
+      });
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    page2Hold = undefined;
+    slow = true;
+
+    scan('A-01-08');
+    await waitFor(() => expect(release).not.toBeNull());
+    await act(async () => {
+      openPage2();
+      await refetched;
+    });
+    slowList = true;
+    slow = false;
+    release!();
+    expect(
+      await screen.findByText(/A-01-08에 30개 올렸어요/)
+    ).toBeInTheDocument();
+    await settled();
+
+    press('F9');
+    await act(async () => {});
+    press('F9');
+
+    expect(
+      await screen.findByText('A-01-08의 30개를 입고존으로 돌렸어요')
+    ).toBeInTheDocument();
+    expect(countOf('실크모')).toBe('0 / 30');
   });
 });

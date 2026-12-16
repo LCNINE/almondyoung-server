@@ -165,19 +165,20 @@ function PutawayContent() {
   );
   for (const [lineId, item] of latest) seen.current.set(lineId, item);
   if (pending.data && zones.isSuccess) {
-    const listedAt = pending.data.requestedAt;
+    const { requestedAt: listedAt, respondedAt: listedUntil } = pending.data;
     for (const lineId of seen.current.keys()) {
       const item = latest.get(lineId) ?? null;
       const at = item?.requestedAt ?? listedAt;
+      const until = item?.respondedAt ?? listedUntil;
       const before = trusted.current.get(lineId);
       if (before && at <= before.at) continue;
 
       const crossed =
         log.some(
           (entry) =>
-            entry.lineId === lineId && entry.sentAt <= at && at < entry.at
+            entry.lineId === lineId && at < entry.at && until >= entry.sentAt
         ) ||
-        (writing.current?.lineId === lineId && writing.current.sentAt <= at);
+        (writing.current?.lineId === lineId && until >= writing.current.sentAt);
       if (before && crossed) continue;
 
       trusted.current.set(lineId, { item, at });

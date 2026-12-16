@@ -834,4 +834,101 @@ describe('PoReceiveWork', () => {
 
     await waitFor(() => expect(countOf('실크모')).toBe('12 / 10'));
   });
+
+  it('옛 화면 작업을 읽지 못하면 새로 시작하지 않고 다시 읽게 한다', async () => {
+    let broken = true;
+    await setup({
+      wait: false,
+      before: async (runtime) => {
+        const original = runtime.store.draft.bind(runtime.store);
+        runtime.store.draft = (async (...args: Parameters<typeof original>) => {
+          if (
+            broken &&
+            args.length === 1 &&
+            String(args[0]).includes('po-inspect')
+          )
+            throw new Error('disk');
+
+          return original(...args);
+        }) as typeof original;
+      },
+    });
+    expect(
+      await screen.findByText('기기에 저장된 작업을 읽지 못했어요')
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '발주 입고' })).toBeNull();
+
+    broken = false;
+    await userEvent.click(screen.getByRole('button', { name: '다시 읽기' }));
+
+    await settled();
+  });
+
+  it('옛 화면에서 0개로 확인만 해 둔 작업도 옛 화면으로 마저 끝낸다', async () => {
+    await setup({
+      wait: false,
+      before: async (runtime) => {
+        await runtime.store.draft('fixture:draft:po-inspect:w-1:po-1', () => ({
+          counts: { s1: 0 },
+          reasons: {},
+          step: 'diff',
+          submitted: null,
+          done: null,
+        }));
+      },
+    });
+
+    expect(await screen.findByText('차이 확인')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '발주 입고' })).toBeNull();
+  });
+
+  it('조회에 실패한 스캔 뒤에 찍은 다른 상품은 그대로 센다', async () => {
+    const slow = gate();
+    let first = true;
+    await setup({
+      lookup: async () => {
+        if (!first) return;
+
+        first = false;
+        await slow.wait();
+      },
+    });
+    scan('8801');
+    scan('8802');
+    scan('8802');
+    slow.open(true);
+
+    expect(
+      await screen.findByText('상품을 확인하지 못했어요. 다시 찍어 주세요')
+    ).toBeInTheDocument();
+    await waitFor(() => expect(countOf('글루')).toBe('2 / 3'));
+    expect(countOf('실크모')).toBe('0 / 10');
+  });
+
+  it('다른 입고 작업의 결과를 모르면 라벨도 뽑지 않는다', async () => {
+    const { runtime, labelCalls } = await setup();
+    await scanTimes('8801', 1, '실크모');
+    await runtime.store.begin({
+      id: 'other',
+      scope: 'fixture',
+      resource: '/inbound/simple:w',
+      path: '/inbound/simple',
+      method: 'POST',
+      createdAt: Date.now(),
+      bodyJson: JSON.stringify({ barcode: '8802', quantity: 1 }),
+    });
+    await runtime.store.finish('other', 'uncertain');
+    await act(async () => runtime.runner.restore());
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: '발주 입고' })).toHaveAttribute(
+        'aria-busy',
+        'true'
+      )
+    );
+
+    press('F12');
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+    expect(labelCalls()).toHaveLength(0);
+  });
 });
