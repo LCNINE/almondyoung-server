@@ -52,25 +52,29 @@ function renderWith(node: React.ReactNode) {
 }
 
 describe('ScreenActions', () => {
-  it('모바일이면 키 글자 없이 버튼만 보인다', async () => {
+  it('모바일이면 화면에 버튼을 그리지 않고 아래 작업 버튼 줄에 키 글자 없이 모은다', async () => {
     render(
       <ShellChromeContext.Provider
         value={{ hidesHomeBack: true, mobile: true }}
       >
         <ActionRegistryProvider>
           <Screen ids={['qty', 'esc']} danger={['force']} />
+          <FunctionKeyBar />
         </ActionRegistryProvider>
       </ShellChromeContext.Provider>
     );
 
-    fireEvent.click(await screen.findByRole('button', { name: '수량' }));
+    const bar = await screen.findByRole('toolbar', { name: '작업 버튼' });
+    fireEvent.click(within(bar).getByRole('button', { name: '수량' }));
     expect(qty).toHaveBeenCalled();
     expect(
-      screen.getByRole('button', { name: '내려놓기' })
+      within(bar).getByRole('button', { name: '강제 출고' })
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: '강제 출고' })
+      within(bar).getByRole('button', { name: '내려놓기' })
     ).toBeInTheDocument();
+    expect(within(bar).queryByRole('button', { name: '결품' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: '수량' })).toHaveLength(1);
   });
 
   it('화면에 그린 동작은 버튼으로 보이고 기능키 바에서는 빠진다', async () => {

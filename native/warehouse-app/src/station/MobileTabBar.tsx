@@ -1,6 +1,7 @@
 import type { Ref } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { cn } from '../core/design/cn';
+import { BoxChecks } from '../core/operations/BoxCheckList';
 import { COUNT_OF, MORE_OF, type BarPanelKey } from './BottomBar';
 import type { WorkCounts } from './work/workCounts';
 import { activeWorkTab, WORK_TABS } from './workTabs';
@@ -95,6 +96,7 @@ export function MobileTopRow({
         'attention',
         attention === null ? '먼저 볼 것' : `먼저 볼 것 ${attention}`
       )}
+      <BoxChecks compact />
       {button('more', '더 보기')}
       {button('settings', '설정')}
     </div>

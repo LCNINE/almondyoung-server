@@ -195,7 +195,7 @@ function ShellFrame({ mobile }: { mobile: boolean }) {
       >
         <Outlet />
       </main>
-      {!mobile && <FunctionKeyBar />}
+      <FunctionKeyBar />
       {panel === 'attention' && (
         <BarPanel
           label="먼저 볼 것"

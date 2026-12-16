@@ -14,8 +14,8 @@
 1. **모바일 = 핸디 프로필**(`resolveProfile` 이 android·ios 를 핸디로 본다). 지금은 모바일 앱이 아직 나가지 않았으므로(`src-tauri/gen` 에 모바일 프로젝트 없음) 바꿔도 현장 사용자가 없다. 데스크톱에서 `VITE_PROFILE=handheld` 로 띄워 본다.
 2. **카메라는 다음에**: 시안의 전체 화면 카메라·찍은 상품 카드·아래에서 올라온 창은 카메라가 붙을 때 만든다. 이번 화면은 작업대 화면을 세로로 쌓은 모양이다.
 3. **위 한 줄**: 왼쪽 창고 이름, 오른쪽 `먼저 볼 것 N`·`더 보기`·`설정`. 누르면 작업대와 같은 패널이 아래 탭 위에 뜬다.
-4. **버튼**: `ScreenActions` 는 모바일이면 키 글자를 빼고 버튼이 줄을 나눠 꽉 찬다(높이 54px). 화면 아래(탭 위)에 붙어 스크롤해도 보인다. 숫자 키패드·F 키 안내 문장은 그대로 둔다.
-5. **걷는 핸디 갈래**: 출고(`OutboundRoute`·`OutboundBatchesRoute`), 입고(`InboundRoute`·`PurchaseOrderReceiveRoute`·`QuickInboundRoute`), 적치(`PutawayRoute`), 반품(`CustomerReturnsRoute`), 찾기(`InventoryLookupRoute`), 첫 화면(`ProfileHome` → 출고). 실사·이동·라벨 같은 더 보기 화면의 `station`/`compact` 갈래는 그대로다.
+4. **버튼**: 모바일은 화면 안에 버튼을 그리지 않는다. 그 화면에서 켜진 동작을 모두 탭 위 한 줄(`작업 버튼`)에 키 글자 없이 높이 54px 로 모은다 — 화면이 버튼을 그리지 않는 작업(선적 상자 입고 확정 등)도 누를 수 있고, 스크롤해도 늘 보인다. `확인할 일`은 위 한 줄에 둔다. 간편입고는 원래 핸디 갈래(아래 고정 등록 바)를 그대로 쓴다.
+5. **걷는 핸디 갈래**: 출고(`OutboundRoute`·`OutboundBatchesRoute`), 입고(`InboundRoute`·`PurchaseOrderReceiveRoute`·`QuickInboundRoute` 는 제외), 적치(`PutawayRoute`), 반품(`CustomerReturnsRoute`), 찾기(`InventoryLookupRoute`), 첫 화면(`ProfileHome` → 출고). 실사·이동·라벨 같은 더 보기 화면의 `station`/`compact` 갈래는 그대로다.
 6. **지우는 것**: 핸디 홈(`profiles/handheld/HandheldHome.tsx`)과 아래 메뉴(`BottomNav.tsx`)는 쓰는 곳이 없어지면 지운다.
 7. **인쇄**: 프린터는 Windows 에서만 잡힌다. 모바일에서 인쇄 버튼은 지금처럼 `프린터를 설정해 주세요` 로 끝난다.
 
@@ -27,7 +27,7 @@
 - Modify: `src/core/design/shellChrome.ts` (`mobile` 더하기)
 - Create: `src/station/MobileTabBar.tsx`, `src/station/MobileTabBar.test.tsx`
 - Modify: `src/station/StationShell.tsx` (`mobile` 이면 기능키 바·아래 띠 대신 위 한 줄 + 다섯 탭, 패널 위치)
-- Modify: `src/station/ScreenActions.tsx` (모바일이면 키 글자 없이 큰 버튼, 아래에 붙임)
+- Modify: `src/station/ScreenActions.tsx`·`src/station/FunctionKeyBar.tsx` (모바일이면 화면 버튼 대신 탭 위 작업 버튼 줄)
 - Modify: `src/app/routes/AuthedLayout.tsx` (핸디도 창고 고르기·`StationShell mobile`)
 
 - [ ] 실패하는 테스트: 다섯 탭과 남은 수, 지금 탭 표시; 모바일 버튼에 키 글자 없음

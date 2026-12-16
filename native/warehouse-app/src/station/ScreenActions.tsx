@@ -33,7 +33,7 @@ export function ScreenActions({
     });
   const plain = pick(ids);
   const risky = pick(danger);
-  useShowActions([...plain, ...risky].map((action) => action.id));
+  useShowActions(mobile ? [] : [...plain, ...risky].map((action) => action.id));
 
   const button = (action: StationAction, isDanger: boolean) => (
     <button
@@ -49,37 +49,23 @@ export function ScreenActions({
         if (dispatch?.kind === 'run') dispatch.action.run();
       }}
       className={cn(
-        'flex items-center gap-2 border bg-white font-bold whitespace-nowrap disabled:opacity-40',
-        mobile
-          ? 'h-[54px] min-w-[calc(50%-5px)] flex-1 justify-center rounded-[14px] px-3 text-base'
-          : 'rounded-[10px] px-4 py-3 text-[15px]',
+        'flex items-center gap-2 rounded-[10px] border bg-white px-4 py-3 text-[15px] font-bold whitespace-nowrap disabled:opacity-40',
         isDanger
-          ? cn('border-[#b91c1c] text-[#b91c1c]', !mobile && 'ml-auto')
+          ? 'ml-auto border-[#b91c1c] text-[#b91c1c]'
           : 'border-[#d4d4d8] text-[#18181b]'
       )}
     >
-      {action.label}
-      {!mobile && (
-        <>
-          {' '}
-          <span className="rounded border border-current px-1.5 text-xs font-semibold opacity-70">
-            {keyLabel(action)}
-          </span>
-        </>
-      )}
+      {action.label}{' '}
+      <span className="rounded border border-current px-1.5 text-xs font-semibold opacity-70">
+        {keyLabel(action)}
+      </span>
     </button>
   );
 
-  if (plain.length === 0 && risky.length === 0) return null;
+  if (mobile || (plain.length === 0 && risky.length === 0)) return null;
 
   return (
-    <div
-      className={cn(
-        'flex flex-wrap items-center gap-2.5 print:hidden',
-        mobile &&
-          'sticky bottom-0 z-10 -mx-4 -mb-4 border-t border-[#e4e4e7] bg-white px-4 py-3'
-      )}
-    >
+    <div className="flex flex-wrap items-center gap-2.5 print:hidden">
       {plain.map((action) => button(action, false))}
       {risky.map((action) => button(action, true))}
     </div>
