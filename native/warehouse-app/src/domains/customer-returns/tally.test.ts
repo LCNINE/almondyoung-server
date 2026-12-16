@@ -217,6 +217,31 @@ describe('숫자 입력', () => {
     expect(undoLast(partial, t)).toBeNull();
   });
 
+  it('표시를 바꿨다 되돌린 뒤 숫자로 줄이고 되돌려도 양품이 음수가 되지 않는다', () => {
+    const one = view([item({ id: 'a', barcodes: ['111'], expectedQty: 1 })]);
+    let t = scan(one, startTally(one), '111');
+    t = markCurrent(one, t, 'good', 'held') ?? t;
+    t = markCurrent(one, t, 'held', 'good') ?? t;
+    const typed = setTypedCount(one, t, 'a', 0);
+    t = typed.kind === 'ok' ? typed.tally : t;
+
+    expect(undoLast(one, t)).toBeNull();
+    expect(row(one, t, 'a')).toMatchObject({ counted: 0, good: 0, held: 0 });
+  });
+
+  it('같은 바코드 둘을 찍고 되돌리면 두 번째 항목만 뺀다', () => {
+    const v = view([
+      item({ id: 'x', barcodes: ['7'], expectedQty: 1 }),
+      item({ id: 'y', barcodes: ['7'], expectedQty: 1 }),
+    ]);
+    let t = scan(v, startTally(v), '7');
+    t = scan(v, t, '7');
+    t = undoLast(v, t) ?? t;
+
+    expect(row(v, t, 'x').counted).toBe(1);
+    expect(row(v, t, 'y').counted).toBe(0);
+  });
+
   it('미도착으로 닫힌 반품은 이미 도착보다 많이 칠 수 없다', () => {
     const closed = { ...partial, csResolution: { missing: { memo: 'x' } } };
 
@@ -245,6 +270,16 @@ describe('보내기 본문', () => {
       { customerReturnItemId: 'a', accepted: 1, rejected: 1, held: 0 },
       { customerReturnItemId: 'b', accepted: 0, rejected: 0, held: 1 },
     ]);
+  });
+
+  it('미도착으로 닫힌 반품은 돌아올 수가 이미 도착이다', () => {
+    const closed = view([item({ id: 'a', expectedQty: 3, arrivedQty: 1 })], {
+      status: 'arrived',
+      csResolution: { missing: { memo: 'x' } },
+    });
+
+    expect(row(closed, startTally(closed), 'a')).toMatchObject({ counted: 1, expected: 1 });
+    expect(tallyTotals(closed, startTally(closed))).toMatchObject({ counted: 1, expected: 1 });
   });
 
   it('미도착으로 닫힌 반품은 늘 완료다', () => {

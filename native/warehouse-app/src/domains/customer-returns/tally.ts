@@ -9,7 +9,6 @@ type HistoryEntry =
   | { kind: 'scan'; itemId: string }
   | { kind: 'mark'; itemId: string; from: Mark; to: Mark };
 
-/** 반품 한 화면의 초안. counts 는 이번에 새로 센 수, 찍은 수 = 이미 도착 + counts */
 export interface Tally {
   counts: ParcelCounts;
   marks: Marks;
@@ -58,6 +57,7 @@ function withCount(counts: ParcelCounts, itemId: string, qty: number) {
 
 function moveMark(marks: Marks, itemId: string, from: Mark, to: Mark): Marks {
   const cur = marks.get(itemId) ?? { rejected: 0, held: 0 };
+
   const next = { ...cur };
   if (from !== 'good') next[from] -= 1;
   if (to !== 'good') next[to] += 1;
@@ -173,7 +173,7 @@ export function undoLast(view: ReturnView, t: Tally): Tally | null {
   return next;
 }
 
-/** 숫자로 친 값은 줄의 찍은 수 누계다. 이미 도착·불량 + 보류보다 적게, 기대(닫혔으면 이미 도착)보다 많이 칠 수 없다 */
+/** 숫자로 친 값은 줄의 찍은 수 누계다. 친 뒤 그 항목의 기록은 되돌리기에서 빠진다 */
 export function setTypedCount(
   view: ReturnView,
   t: Tally,
@@ -194,9 +194,7 @@ export function setTypedCount(
     tally: {
       ...t,
       counts: withCount(t.counts, itemId, total - target.arrivedQty),
-      history: t.history.filter(
-        (h) => !(h.kind === 'scan' && h.itemId === itemId)
-      ),
+      history: t.history.filter((h) => h.itemId !== itemId),
       current: itemId,
     },
   };
@@ -209,7 +207,7 @@ export function tallyRows(view: ReturnView, t: Tally): TallyRow[] {
     return {
       item,
       counted: countedOf(item, t),
-      expected: item.expectedQty,
+      expected: isClosed(view) ? item.arrivedQty : item.expectedQty,
       good: amountOf(item, t, 'good'),
       rejected: m.rejected,
       held: m.held,
@@ -240,7 +238,6 @@ export function arrivalBody(t: Tally) {
   return arrivalItems(t.counts);
 }
 
-/** 서버는 모든 항목 한 번씩, 합 = 도착을 요구한다 */
 export function inspectionBody(view: ReturnView, t: Tally) {
   return allItems(view).map((item) => {
     const m = markOf(t, item.id);
