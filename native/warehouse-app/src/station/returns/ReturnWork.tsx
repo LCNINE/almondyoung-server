@@ -1,8 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useApiClient } from '../../core/data/ApiClientProvider';
+import { errorMessage } from '../../core/data/errorMessage';
 import { cn } from '../../core/design/cn';
 import { useHumanKeys, useScanner } from '../../core/hardware/scan/useScanner';
-import { KIND_LABEL } from '../../domains/customer-returns/outcome';
 import {
+  fetchReturn,
+  isUncertainWrite,
+  recordArrival,
+  recordInspection,
+} from '../../domains/customer-returns/api';
+import {
+  confirmOutcome,
+  KIND_LABEL,
+  putawayHint,
+} from '../../domains/customer-returns/outcome';
+import { hasPriorArrival } from '../../domains/customer-returns/parcel';
+import {
+  afterArrival,
+  arrivalBody,
+  inspectionBody,
   isComplete,
   markCurrent,
   scanTally,
@@ -45,6 +61,15 @@ const SAID: Record<Mark, string> = {
   held: '보류로 바꿨어요',
 };
 
+type ArrivalBody = Parameters<typeof recordArrival>[2];
+type InspectionBody = Parameters<typeof recordInspection>[2];
+type Pending =
+  | { stage: 'arrival'; body: ArrivalBody; then: 'inspect' | 'short' }
+  | { stage: 'inspection'; body: InspectionBody; view: ReturnView };
+type Armed = 'finish' | 'short' | 'discard' | null;
+
+const STUCK = '다시 읽지 못했어요 — 이 반품을 다시 열어 확인하세요';
+
 const SHOWN = [
   RETURNS_ACTIONS.mark.id,
   RETURNS_ACTIONS.finish.id,
@@ -55,9 +80,11 @@ const SHOWN = [
 
 /** 반품 검수 — 소포 세기와 검수를 한 화면에서. 찍으면 양품으로 세고, 방금 찍은 상품만 불량이나 보류로 바꾼다 */
 export function ReturnWork({
-  view,
+  view: opened,
   firstScan,
   customerMasked,
+  warehouseId,
+  reopen,
   toList,
   onActivity,
 }: {
@@ -65,13 +92,16 @@ export function ReturnWork({
   firstScan?: string;
   customerMasked?: string;
   warehouseId: string;
-  open(id: string, notice?: ReturnsNotice): Promise<void>;
+  reopen(view: ReturnView, notice: ReturnsNotice): void;
   toList(notice?: ReturnsNotice | null): void;
   onActivity(): void;
 }) {
+  const api = useApiClient();
   const { signal } = useFeedback();
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [view, setView] = useState(opened);
   const [opening] = useState(() => {
-    const first = startTally(view, firstScan);
+    const first = startTally(opened, firstScan);
 
     return { tally: first, counted: first.counts.size > 0 };
   });
@@ -81,7 +111,11 @@ export function ReturnWork({
     opening.counted ? 'good' : null
   );
   const [choosing, setChoosing] = useState(false);
-  const [discardArmed, setDiscardArmed] = useState(false);
+  const [armed, setArmed] = useState<Armed>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [stuck, setStuck] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
   const [alert, setAlert] = useState<{
     message: string;
     detail?: string;
@@ -105,19 +139,28 @@ export function ReturnWork({
   const currentId = tally.current ?? rows[0]?.item.id ?? null;
   const current = rows.find((row) => row.item.id === currentId) ?? null;
   const touched = tally.counts.size > 0 || tally.history.length > 0;
+  const locked = busy || pending !== null || stuck;
+  const marked = totals.rejected + totals.held > 0;
+  const outcome = confirmOutcome(view);
 
   const commit = (next: Tally) => {
     tallyRef.current = next;
     setTally(next);
   };
 
-  const touch = () => {
+  const touch = (): boolean => {
     onActivity();
-    setDiscardArmed(false);
+    setArmed(null);
+    if (!locked && !inFlight.current) return true;
+
+    signal('error');
+
+    return false;
   };
 
   const onScan = (code: string) => {
-    touch();
+    if (!touch()) return;
+
     setChoosing(false);
 
     const result = scanTally(view, tallyRef.current, code);
@@ -141,7 +184,8 @@ export function ReturnWork({
   );
 
   const select = (itemId: string) => {
-    touch();
+    if (!touch()) return;
+
     setChoosing(false);
     commit(selectItem(tallyRef.current, itemId));
     setSaid(null);
@@ -149,7 +193,8 @@ export function ReturnWork({
   };
 
   const mark = (from: Mark, to: Mark) => {
-    touch();
+    if (!touch()) return;
+
     setChoosing(false);
 
     const next = markCurrent(
@@ -169,7 +214,8 @@ export function ReturnWork({
   };
 
   const chooseOpen = () => {
-    touch();
+    if (!touch()) return;
+
     if (!current || current.good <= 0) {
       signal('error');
 
@@ -180,7 +226,8 @@ export function ReturnWork({
   };
 
   const undo = () => {
-    touch();
+    if (!touch()) return;
+
     setChoosing(false);
 
     const next = undoLast(view, tallyRef.current);
@@ -196,8 +243,7 @@ export function ReturnWork({
   };
 
   const edit = (next: (total: number) => number) => {
-    touch();
-    if (!current) return;
+    if (!touch() || !current) return;
 
     const result = setTypedCount(
       view,
@@ -250,54 +296,238 @@ export function ReturnWork({
 
   const back = () => {
     onActivity();
+    if (inFlight.current) return;
+
     if (choosing) {
       setChoosing(false);
 
       return;
     }
 
-    if (discardArmed || !touched) {
+    if (armed === 'discard' || (!touched && !locked)) {
       toList();
 
       return;
     }
 
-    setDiscardArmed(true);
+    setArmed('discard');
+  };
+
+  const reread = async (error: unknown) => {
+    try {
+      const latest = await fetchReturn(api, view.id);
+      reopen(latest, { text: errorMessage(error), tone: 'error' });
+    } catch {
+      setStuck(true);
+      signal('error');
+    }
+  };
+
+  const fail = async (error: unknown, step: Pending) => {
+    if (isUncertainWrite(error)) {
+      setPending(step);
+      signal('error');
+
+      return;
+    }
+
+    setPending(null);
+    await reread(error);
+  };
+
+  const done = (sent: ReturnView, body: InspectionBody) => {
+    const held = body.items.some((item) => item.held > 0);
+    const hint = putawayHint(body.items);
+    signal('complete');
+    toList({
+      text: `${sent.order.orderNo} 검수까지 끝냈어요 — ${held ? 'CS 확인으로 넘겼어요' : confirmOutcome(sent).done}${hint ? `. ${hint}` : ''}`,
+      tone: 'info',
+    });
+  };
+
+  const send = async (first: Pending) => {
+    if (inFlight.current) return;
+
+    inFlight.current = true;
+    setBusy(true);
+    setPending(null);
+
+    let step = first;
+    try {
+      if (step.stage === 'arrival') {
+        let arrived: ReturnView;
+        try {
+          arrived = await recordArrival(api, view.id, step.body);
+        } catch (error) {
+          await fail(error, step);
+
+          return;
+        }
+
+        const next = afterArrival(tallyRef.current);
+        commit(next);
+        setView(arrived);
+        if (step.then === 'short') {
+          signal('complete');
+          toList({ text: '남은 물건은 CS 가 정해요', tone: 'info' });
+
+          return;
+        }
+
+        step = {
+          stage: 'inspection',
+          body: { items: inspectionBody(arrived, next) },
+          view: arrived,
+        };
+      }
+
+      try {
+        await recordInspection(api, step.view.id, step.body);
+      } catch (error) {
+        await fail(error, step);
+
+        return;
+      }
+
+      done(step.view, step.body);
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
   };
 
   const finish = () => {
     onActivity();
+    if (inFlight.current || stuck) return;
+
+    if (pending) {
+      if (pending.stage === 'inspection' || pending.then === 'inspect')
+        void send(pending);
+
+      return;
+    }
+
+    if (!complete || choosing) return;
+
+    if (armed !== 'finish') {
+      setArmed('finish');
+
+      return;
+    }
+
+    setArmed(null);
+    void send(
+      tallyRef.current.counts.size > 0
+        ? {
+            stage: 'arrival',
+            body: {
+              warehouseId,
+              items: arrivalBody(tallyRef.current),
+              idempotencyKey,
+            },
+            then: 'inspect',
+          }
+        : {
+            stage: 'inspection',
+            body: { items: inspectionBody(view, tallyRef.current) },
+            view,
+          }
+    );
   };
 
   const short = () => {
     onActivity();
+    if (inFlight.current || stuck) return;
+
+    if (pending) {
+      if (pending.stage === 'arrival' && pending.then === 'short')
+        void send(pending);
+
+      return;
+    }
+
+    if (tallyRef.current.counts.size === 0 || complete || closed || choosing)
+      return;
+
+    if ((marked || hasPriorArrival(view)) && armed !== 'short') {
+      setArmed('short');
+
+      return;
+    }
+
+    setArmed(null);
+    void send({
+      stage: 'arrival',
+      body: {
+        warehouseId,
+        items: arrivalBody(tallyRef.current),
+        idempotencyKey,
+      },
+      then: 'short',
+    });
   };
+
+  const retryKey =
+    pending?.stage === 'arrival' && pending.then === 'short' ? 'F11' : 'F10';
+  const shown = stuck
+    ? { message: STUCK }
+    : pending
+      ? { message: `결과를 확인하지 못했어요 — ${retryKey} 다시 보내기` }
+      : alert;
+  const armedNote =
+    armed === 'discard'
+      ? '한 번 더 누르면 찍은 것을 버려요'
+      : armed === 'short'
+        ? marked
+          ? '불량·보류 표시는 남은 물건이 정해진 뒤 다시 골라요'
+          : '한 번 더 누르면 새로 찍은 것만 도착으로 보내요'
+        : null;
+  const finishArmed =
+    armed === 'finish'
+      ? `한 번 더 누르면 ${totals.held > 0 ? 'CS 확인으로 넘겨요' : outcome.next}`
+      : null;
 
   const actions: StationAction[] = [
     {
       ...RETURNS_ACTIONS.mark,
-      enabled: !choosing && (current?.good ?? 0) > 0,
+      enabled: !locked && !choosing && (current?.good ?? 0) > 0,
       run: chooseOpen,
     },
     {
       ...RETURNS_ACTIONS.undo,
-      enabled: tally.history.length > 0,
+      enabled: !locked && tally.history.length > 0,
       run: undo,
     },
     {
       ...RETURNS_ACTIONS.finish,
-      enabled: complete && !choosing,
+      label:
+        pending && retryKey === 'F10'
+          ? '다시 보내기'
+          : RETURNS_ACTIONS.finish.label,
+      enabled:
+        !busy &&
+        !stuck &&
+        (pending ? retryKey === 'F10' : complete && !choosing),
       run: finish,
     },
     {
       ...RETURNS_ACTIONS.short,
-      enabled: !complete && !closed && !choosing,
+      label:
+        pending && retryKey === 'F11'
+          ? '다시 보내기'
+          : RETURNS_ACTIONS.short.label,
+      enabled:
+        !busy &&
+        !stuck &&
+        (pending
+          ? retryKey === 'F11'
+          : tally.counts.size > 0 && !complete && !closed && !choosing),
       run: short,
     },
     {
       ...RETURNS_ACTIONS.back,
       label: choosing ? '취소' : RETURNS_ACTIONS.back.label,
-      enabled: true,
+      enabled: !busy,
       run: back,
     },
   ];
@@ -327,22 +557,22 @@ export function ReturnWork({
         sentence={
           <div className="flex flex-col gap-2">
             <WorkSentence>{sentence}</WorkSentence>
-            {alert ? (
+            {shown ? (
               <p
                 role="alert"
                 className="text-base font-semibold text-[#b91c1c]"
               >
-                {alert.message}
-                {alert.detail ? (
+                {shown.message}
+                {'detail' in shown && shown.detail ? (
                   <span className="ml-2 font-normal text-[#71717a]">
-                    {alert.detail}
+                    {shown.detail}
                   </span>
                 ) : null}
               </p>
             ) : null}
-            {discardArmed ? (
+            {armedNote ? (
               <p className="text-base font-semibold text-[#18181b]">
-                한 번 더 누르면 찍은 것을 버려요
+                {armedNote}
               </p>
             ) : null}
           </div>
@@ -362,6 +592,7 @@ export function ReturnWork({
             choosing={choosing}
             complete={complete}
             held={totals.held > 0}
+            armedNote={finishArmed}
             view={view}
             onChoose={chooseOpen}
             onMark={mark}
@@ -375,6 +606,7 @@ export function ReturnWork({
               {[
                 {
                   ...RETURNS_ACTIONS.short,
+                  label: actions[3].label,
                   run: short,
                   enabled: actions[3].enabled,
                 },
@@ -383,7 +615,11 @@ export function ReturnWork({
                   run: undo,
                   enabled: actions[1].enabled,
                 },
-                { ...RETURNS_ACTIONS.back, run: back, enabled: true },
+                {
+                  ...RETURNS_ACTIONS.back,
+                  run: back,
+                  enabled: actions[4].enabled,
+                },
               ].map((action) => (
                 <button
                   key={action.id}
@@ -537,6 +773,7 @@ function ReturnSide({
   choosing,
   complete,
   held,
+  armedNote,
   view,
   onChoose,
   onMark,
@@ -548,6 +785,7 @@ function ReturnSide({
   choosing: boolean;
   complete: boolean;
   held: boolean;
+  armedNote: string | null;
   view: ReturnView;
   onChoose(): void;
   onMark(from: Mark, to: Mark): void;
@@ -645,7 +883,14 @@ function ReturnSide({
           >
             검수 끝내기 <KeyTag>F10</KeyTag>
           </button>
-          <p className="text-sm text-[#52525b]">{finishNote(view, held)}</p>
+          <p
+            className={cn(
+              'text-sm',
+              armedNote ? 'font-bold text-[#1d4ed8]' : 'text-[#52525b]'
+            )}
+          >
+            {armedNote ?? finishNote(view, held)}
+          </p>
         </div>
       ) : null}
     </section>

@@ -20,7 +20,12 @@ import {
   listed,
   setupReturns,
 } from './__fixtures__/renderReturns';
-import type { FakeReturn } from './__fixtures__/returnsServer';
+import type {
+  ArrivalBody,
+  FakeReturn,
+  InspectionBody,
+  ReturnsServer,
+} from './__fixtures__/returnsServer';
 
 vi.mock('../../app/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../app/config')>()),
@@ -28,6 +33,7 @@ vi.mock('../../app/config', async (importOriginal) => ({
 }));
 
 const SUCCESS_HZ = 1760;
+const COMPLETE_HZ = 1568;
 
 const region = () => screen.getByRole('region', { name: '반품 검수' });
 const bar = () => within(screen.getByRole('toolbar', { name: '기능키' }));
@@ -483,14 +489,365 @@ describe('이 반품 나중에 하기', () => {
   });
 });
 
-describe('보내기 — Task 4 로 옮길 옛 스펙', () => {
-  it.todo('다 찍고 검수 끝내기 두 번 — 도착과 검수를 이어 보내고 목록에 결과');
-  it.todo('교환이면 교환품 출고, 이미 보냈으면 확정만');
-  it.todo('보류가 있으면 CS 확인으로 넘겨요');
-  it.todo('덜 왔어요 — 도착만 보내고 남은 물건은 CS 가 정해요');
-  it.todo('F10 이 렌더 전에 두 번 와도 한 번만 보낸다');
-  it.todo('보내는 중엔 스캔·입력이 오류음');
-  it.todo('결과를 모르는 도착 — 잠그고 같은 키·같은 본문으로 다시 보낸다');
-  it.todo('결과를 모르는 검수 — 다시 읽지 않고 같은 본문으로 다시 보낸다');
-  it.todo('서버 거절 — 상세를 다시 읽어 그 단계로');
+const arrivalPosts = (server: ReturnsServer) =>
+  server.requests
+    .filter((r) => r.method === 'POST' && r.path.endsWith('/arrivals'))
+    .map((r) => r.body as ArrivalBody);
+const inspectionPosts = (server: ReturnsServer) =>
+  server.requests
+    .filter((r) => r.method === 'POST' && r.path.endsWith('/inspection'))
+    .map((r) => r.body as InspectionBody);
+
+async function scanAll(codes: string[], last: [string, string]) {
+  for (const code of codes) scan(code);
+  await waitFor(() => expect(countOf(last[0])).toBe(last[1]));
+}
+
+describe('검수 끝내기', () => {
+  it('두 번 눌러 도착과 검수를 이어 보내고 목록에 결과 한 줄', async () => {
+    const { server, beeps } = setupReturns({ returns: [TWO] });
+    await openReturn('O-1005');
+    await scanAll(['8805001', '8805001', '8805002'], ['cri-5b', '1 / 1']);
+    press('F8');
+    await typeHuman(['1']);
+
+    press('F10');
+
+    expect(
+      await screen.findByText('한 번 더 누르면 환불을 요청해요')
+    ).toBeInTheDocument();
+    expect(arrivalPosts(server)).toHaveLength(0);
+
+    press('F10');
+
+    expect(
+      await screen.findByText(
+        'O-1005 검수까지 끝냈어요 — 환불을 요청했어요. 양품 2개는 F4 적치에서 선반에 넣어 주세요.'
+      )
+    ).toBeInTheDocument();
+    expect(arrivalPosts(server)).toHaveLength(1);
+    expect(arrivalPosts(server)[0].items).toEqual([
+      { customerReturnItemId: 'cri-5a', quantity: 2 },
+      { customerReturnItemId: 'cri-5b', quantity: 1 },
+    ]);
+    expect(inspectionPosts(server)).toEqual([
+      {
+        items: [
+          { customerReturnItemId: 'cri-5a', accepted: 2, rejected: 0, held: 0 },
+          { customerReturnItemId: 'cri-5b', accepted: 0, rejected: 1, held: 0 },
+        ],
+      },
+    ]);
+    expect(beeps.at(-1)?.frequency).toBe(COMPLETE_HZ);
+  });
+
+  it('이미 다 도착한 반품은 검수만 보낸다', async () => {
+    const { server } = setupReturns({ returns: [READY] });
+    await openReturn('O-1003');
+
+    press('F10');
+    await screen.findByText('한 번 더 누르면 환불을 요청해요');
+    press('F10');
+
+    expect(
+      await screen.findByText(/O-1003 검수까지 끝냈어요/)
+    ).toBeInTheDocument();
+    expect(arrivalPosts(server)).toHaveLength(0);
+    expect(inspectionPosts(server)).toHaveLength(1);
+  });
+
+  it('보류가 있으면 CS 확인으로 넘겨요', async () => {
+    setupReturns({ returns: [READY] });
+    await openReturn('O-1003');
+    press('F8');
+    await typeHuman(['2']);
+
+    press('F10');
+    expect(
+      await screen.findByText('한 번 더 누르면 CS 확인으로 넘겨요')
+    ).toBeInTheDocument();
+    press('F10');
+
+    expect(
+      await screen.findByText(
+        'O-1003 검수까지 끝냈어요 — CS 확인으로 넘겼어요. 양품 1개는 F4 적치에서 선반에 넣어 주세요.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('교환이면 교환품 출고를 지시해요', async () => {
+    setupReturns({ returns: [{ ...READY, kind: 'exchange' }] });
+    await openReturn('O-1003');
+
+    press('F10');
+
+    expect(
+      await screen.findByText('한 번 더 누르면 교환품 출고를 지시해요')
+    ).toBeInTheDocument();
+  });
+
+  it('첫 누름 뒤 찍으면 누름이 풀린다', async () => {
+    const { server } = setupReturns({ returns: [TWO] });
+    await openReturn('O-1005');
+    await scanAll(['8805001', '8805001', '8805002'], ['cri-5b', '1 / 1']);
+    press('F10');
+    await screen.findByText('한 번 더 누르면 환불을 요청해요');
+
+    fireEvent.click(itemRow('cri-5a'));
+    press('F10');
+
+    await screen.findByText('한 번 더 누르면 환불을 요청해요');
+    expect(arrivalPosts(server)).toHaveLength(0);
+  });
+
+  it('두 번째 F10 이 렌더 전에 두 번 와도 한 번만 보낸다', async () => {
+    const { server } = setupReturns({ returns: [READY] });
+    await openReturn('O-1003');
+    press('F10');
+    await screen.findByText('한 번 더 누르면 환불을 요청해요');
+
+    act(() => {
+      fireEvent.keyDown(window, { key: 'F10' });
+      fireEvent.keyDown(window, { key: 'F10' });
+    });
+
+    await screen.findByText(/O-1003 검수까지 끝냈어요/);
+    expect(inspectionPosts(server)).toHaveLength(1);
+  });
+
+  it('보내는 중엔 스캔·입력이 오류음이고 수 그대로', async () => {
+    const { server } = setupReturns({ returns: [READY] });
+    await openReturn('O-1003');
+    const release = server.holdWrites();
+    press('F10');
+    await screen.findByText('한 번 더 누르면 환불을 요청해요');
+    press('F10');
+    await act(async () => {});
+
+    scan('8801004');
+    await waitFor(() => expect(flash()).toBe('error'));
+    expect(countOf('cri-4')).toBe('2 / 2');
+
+    release();
+    await screen.findByText(/O-1003 검수까지 끝냈어요/);
+  });
+});
+
+describe('덜 왔어요', () => {
+  it('찍은 수만 도착으로 보내고 목록에 남은 물건은 CS 가 정해요', async () => {
+    const { server } = setupReturns({ returns: [TWO] });
+    await openReturn('O-1005');
+    await scanAll(['8805001'], ['cri-5a', '1 / 2']);
+
+    press('F11');
+
+    expect(
+      await screen.findByText('남은 물건은 CS 가 정해요')
+    ).toBeInTheDocument();
+    expect(arrivalPosts(server)).toHaveLength(1);
+    expect(arrivalPosts(server)[0].items).toEqual([
+      { customerReturnItemId: 'cri-5a', quantity: 1 },
+    ]);
+    expect(inspectionPosts(server)).toHaveLength(0);
+  });
+
+  it('찍은 게 없으면 누를 수 없다', async () => {
+    const { server } = setupReturns({ returns: [TWO] });
+    await openReturn('O-1005');
+
+    press('F11');
+    await act(async () => {});
+
+    expect(arrivalPosts(server)).toHaveLength(0);
+    expect(region()).toBeInTheDocument();
+  });
+
+  it('불량·보류를 고른 뒤면 두 번 눌러야 하고 표시는 보내지 않는다', async () => {
+    const { server } = setupReturns({ returns: [TWO] });
+    await openReturn('O-1005');
+    await scanAll(['8805001'], ['cri-5a', '1 / 2']);
+    press('F8');
+    await typeHuman(['1']);
+
+    press('F11');
+
+    expect(
+      await screen.findByText(
+        '불량·보류 표시는 남은 물건이 정해진 뒤 다시 골라요'
+      )
+    ).toBeInTheDocument();
+    expect(arrivalPosts(server)).toHaveLength(0);
+
+    press('F11');
+
+    expect(
+      await screen.findByText('남은 물건은 CS 가 정해요')
+    ).toBeInTheDocument();
+    expect(inspectionPosts(server)).toHaveLength(0);
+  });
+
+  it('이미 도착한 반품이면 두 번 눌러야 보낸다', async () => {
+    const { server } = setupReturns({ returns: [PARTIAL] });
+    await openReturn('O-1002');
+    await scanAll(['8801002'], ['cri-2', '2 / 3']);
+
+    press('F11');
+    await screen.findByText('한 번 더 누르면 새로 찍은 것만 도착으로 보내요');
+    expect(arrivalPosts(server)).toHaveLength(0);
+
+    press('F11');
+
+    expect(
+      await screen.findByText('남은 물건은 CS 가 정해요')
+    ).toBeInTheDocument();
+    expect(arrivalPosts(server)[0].items).toEqual([
+      { customerReturnItemId: 'cri-2', quantity: 1 },
+    ]);
+  });
+});
+
+describe('결과를 모르는 쓰기', () => {
+  it('도착을 모르면 잠그고 F10 이 같은 키·같은 본문으로 다시 보낸 뒤 검수까지', async () => {
+    const { server } = setupReturns({ returns: [TWO] });
+    await openReturn('O-1005');
+    await scanAll(['8805001', '8805001', '8805002'], ['cri-5b', '1 / 1']);
+    server.failNext({ method: 'POST', applied: true });
+    press('F10');
+    await screen.findByText('한 번 더 누르면 환불을 요청해요');
+    press('F10');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '결과를 확인하지 못했어요 — F10 다시 보내기'
+    );
+
+    scan('8805001');
+    await waitFor(() => expect(flash()).toBe('error'));
+    press('F9');
+    expect(countOf('cri-5a')).toBe('2 / 2');
+
+    press('F10');
+
+    await screen.findByText(/O-1005 검수까지 끝냈어요/);
+    const posts = arrivalPosts(server);
+    expect(posts).toHaveLength(2);
+    expect(posts[1]).toEqual(posts[0]);
+    expect(server.arrivals).toHaveLength(2);
+    expect(inspectionPosts(server)).toHaveLength(1);
+  });
+
+  it('검수를 모르면 다시 읽지 않고 F10 이 같은 검수 본문을 다시 보낸다', async () => {
+    const { server } = setupReturns({ returns: [READY] });
+    await openReturn('O-1003');
+    press('F8');
+    await typeHuman(['1']);
+    server.failNext({ method: 'POST', status: 503 });
+    press('F10');
+    await screen.findByText('한 번 더 누르면 환불을 요청해요');
+    press('F10');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '결과를 확인하지 못했어요 — F10 다시 보내기'
+    );
+    expect(marksOf('cri-4')).toBe('8801004 · 양품 1 · 불량 1');
+
+    press('F10');
+
+    await screen.findByText(/O-1003 검수까지 끝냈어요/);
+    const posts = inspectionPosts(server);
+    expect(posts).toHaveLength(2);
+    expect(posts[1]).toEqual(posts[0]);
+  });
+
+  it('검수가 반영됐는데 응답을 잃어 보류로 넘어갔어도 같은 결과 재전송은 성공', async () => {
+    const { server } = setupReturns({ returns: [READY] });
+    await openReturn('O-1003');
+    press('F8');
+    await typeHuman(['2']);
+    server.failNext({ method: 'POST', applied: true });
+    press('F10');
+    await screen.findByText('한 번 더 누르면 CS 확인으로 넘겨요');
+    press('F10');
+    await screen.findByText('결과를 확인하지 못했어요 — F10 다시 보내기');
+
+    press('F10');
+
+    await screen.findByText(/O-1003 검수까지 끝냈어요/);
+    expect(server.inspections).toHaveLength(1);
+  });
+
+  it('덜 왔어요의 결과를 모르면 F11 이 도착만 다시 보낸다', async () => {
+    const { server } = setupReturns({ returns: [TWO] });
+    await openReturn('O-1005');
+    await scanAll(['8805001'], ['cri-5a', '1 / 2']);
+    server.failNext({ method: 'POST' });
+    press('F11');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '결과를 확인하지 못했어요 — F11 다시 보내기'
+    );
+
+    press('F11');
+
+    expect(
+      await screen.findByText('남은 물건은 CS 가 정해요')
+    ).toBeInTheDocument();
+    const posts = arrivalPosts(server);
+    expect(posts).toHaveLength(2);
+    expect(posts[1]).toEqual(posts[0]);
+    expect(inspectionPosts(server)).toHaveLength(0);
+  });
+});
+
+describe('서버 거절 — 상세를 다시 읽는다', () => {
+  it('그 사이 취소됐으면 취소된 반품이에요 뒤 목록', async () => {
+    const { server } = setupReturns({ returns: [TWO] });
+    await openReturn('O-1005');
+    await scanAll(['8805001'], ['cri-5a', '1 / 2']);
+    server.setStatus('cr-5', 'cancelled');
+
+    press('F11');
+
+    expect(await screen.findByText('취소된 반품이에요')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: '반품 검수' })).toBeNull()
+    );
+  });
+
+  it('도착 뒤 검수가 거절되면 다시 읽어 이미 도착한 수로 연다 — 같은 소포를 두 번 보내지 않는다', async () => {
+    const { server } = setupReturns({ returns: [TWO] });
+    await openReturn('O-1005');
+    await scanAll(['8805001', '8805001', '8805002'], ['cri-5b', '1 / 1']);
+    server.failNext({ method: 'POST', status: 400, write: 'inspection' });
+    press('F10');
+    await screen.findByText('한 번 더 누르면 환불을 요청해요');
+    press('F10');
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await waitFor(() => expect(countOf('cri-5a')).toBe('2 / 2'));
+
+    press('F10');
+    await screen.findByText('한 번 더 누르면 환불을 요청해요');
+    press('F10');
+
+    await screen.findByText(/O-1005 검수까지 끝냈어요/);
+    expect(arrivalPosts(server)).toHaveLength(1);
+  });
+
+  it('거절 뒤 다시 읽기도 실패하면 잠근 채 안내만 바꾼다', async () => {
+    const { server } = setupReturns({ returns: [TWO] });
+    await openReturn('O-1005');
+    await scanAll(['8805001'], ['cri-5a', '1 / 2']);
+    server.setStatus('cr-5', 'cancelled');
+    server.failNext({ method: 'GET' });
+
+    press('F11');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '다시 읽지 못했어요 — 이 반품을 다시 열어 확인하세요'
+    );
+    expect(region()).toBeInTheDocument();
+    scan('8805001');
+    await waitFor(() => expect(flash()).toBe('error'));
+    expect(countOf('cri-5a')).toBe('1 / 2');
+  });
 });

@@ -114,7 +114,7 @@ function Returns({ warehouseId }: { warehouseId: string }) {
           firstScan={current.firstScan}
           customerMasked={names.current.get(current.view.id)}
           warehouseId={warehouseId}
-          open={open}
+          reopen={enter}
           toList={toList}
           onActivity={clearNotice}
         />
