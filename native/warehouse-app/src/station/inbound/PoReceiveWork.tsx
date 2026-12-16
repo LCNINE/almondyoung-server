@@ -113,6 +113,35 @@ const INITIAL: ReceiveDraft = {
 
 type Row = ReturnType<typeof poRows>[number];
 
+function submission(
+  lines: readonly ExpectedArrivalLine[],
+  t: PoTally
+): NonNullable<ReceiveDraft['submitted']> {
+  const rows = poRows(lines, t);
+
+  return {
+    key: crypto.randomUUID(),
+    lines: inspectionLines(lines, t),
+    summary: workSummary(
+      lines.map((line) => ({
+        name: line.skuName,
+        quantity: t.counts[line.skuId] ?? 0,
+      }))
+    ),
+    totals: {
+      counted: poTotals(lines, t).received,
+      short: rows.reduce(
+        (sum, row) => sum + Math.max(0, row.expected - row.received),
+        0
+      ),
+      over: rows.reduce(
+        (sum, row) => sum + Math.max(0, row.received - row.expected),
+        0
+      ),
+    },
+  };
+}
+
 const TOAST_MS = 2500;
 
 function PoReceiveContent({
@@ -147,6 +176,8 @@ function PoReceiveContent({
   const [alert, setAlert] = useState<string | null>(null);
   const freshRef = useRef(true);
   const resumed = useRef(false);
+  const closing = useRef(false);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   const purchaseOrder = (arrivals.data?.arrivals ?? []).find(
     (arrival): arrival is PurchaseOrderArrival =>
@@ -161,11 +192,20 @@ function PoReceiveContent({
   const currentId = tally.current ?? rows[0]?.line.skuId ?? null;
   const current = rows.find((row) => row.line.skuId === currentId) ?? null;
   const sending = submitted !== null;
-  const locked = sending || !draft.ready;
+  const locked = sending || !draft.ready || draft.value.done !== null;
   const canShort = current !== null && current.received < current.expected;
   const copies = Math.min(current?.received ?? 0, LABEL_MAX_COPIES);
 
-  useEffect(() => () => clearTimeout(toastTimer.current), []);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+      clearTimeout(toastTimer.current);
+    };
+  }, []);
 
   const setChoosing = (next: boolean) => {
     choosingRef.current = next;
@@ -177,9 +217,13 @@ function PoReceiveContent({
       .update((prev) => ({ ...prev, tally: reduce(prev.tally) }))
       .catch(() => {});
 
+  const enqueue = (task: () => unknown) => {
+    queue.current = queue.current.then(task).catch(() => {});
+  };
+
   const touch = (): boolean => {
     setArmed(false);
-    if (!locked) return true;
+    if (!locked && !closing.current) return true;
 
     signal('error');
 
@@ -190,42 +234,45 @@ function PoReceiveContent({
     if (!touch()) return;
 
     setChoosing(false);
-    void lookup
-      .mutateAsync(code)
-      .then((skus) => {
-        const skuId = skus[0]?.id;
-        let outcome: 'counted' | 'not-in-order' | 'full' = 'not-in-order';
-        if (skuId)
-          void change((t) => {
-            const result = scanSku(linesRef.current, t, skuId);
-            outcome = result.outcome;
-
-            return result.tally;
-          }).then(() => {
-            if (outcome === 'counted') {
-              freshRef.current = true;
-              setAlert(null);
-              signal('success');
-
-              return;
-            }
-
-            setAlert(
-              outcome === 'full'
-                ? '더 셀 수 없어요'
-                : '이 발주에 없는 상품이에요'
-            );
-            signal('error');
-          });
-        else {
-          setAlert('이 발주에 없는 상품이에요');
-          signal('error');
-        }
-      })
-      .catch(() => {
+    const found = lookup.mutateAsync(code);
+    enqueue(async () => {
+      let skuId: string | undefined;
+      try {
+        skuId = (await found)[0]?.id;
+      } catch {
         setAlert('상품을 확인하지 못했어요. 다시 찍어 주세요');
         signal('error');
-      });
+
+        return;
+      }
+
+      if (closing.current) return;
+
+      const seen: { outcome: 'counted' | 'not-in-order' | 'full' } = {
+        outcome: 'not-in-order',
+      };
+      if (skuId)
+        await change((t) => {
+          const result = scanSku(linesRef.current, t, skuId);
+          seen.outcome = result.outcome;
+
+          return result.tally;
+        });
+
+      const { outcome } = seen;
+      if (outcome === 'counted') {
+        freshRef.current = true;
+        setAlert(null);
+        signal('success');
+
+        return;
+      }
+
+      setAlert(
+        outcome === 'full' ? '더 셀 수 없어요' : '이 발주에 없는 상품이에요'
+      );
+      signal('error');
+    });
   };
   const scanRef = useRef(onScan);
   scanRef.current = onScan;
@@ -233,35 +280,67 @@ function PoReceiveContent({
     useCallback((event: { code: string }) => scanRef.current(event.code), [])
   );
 
-  const select = (skuId: string) => {
+  const latestId = (t: PoTally) => t.current ?? linesRef.current[0]?.skuId;
+
+  const pick = (to: (t: PoTally) => string | undefined) => {
     if (!touch()) return;
 
     setChoosing(false);
-    freshRef.current = true;
-    void change((t) => ({ ...t, current: skuId }));
+    enqueue(() => {
+      freshRef.current = true;
+
+      return change((t) => ({ ...t, current: to(t) ?? t.current }));
+    });
   };
 
-  const write = (next: (counted: number, fresh: boolean) => number) => {
-    if (!touch() || !currentId) return;
+  const select = (skuId: string) => pick(() => skuId);
 
-    const fresh = freshRef.current;
-    freshRef.current = false;
-    void change((t) =>
-      setCount(
-        linesRef.current,
-        t,
-        currentId,
-        next(t.counts[currentId] ?? 0, fresh)
-      )
-    );
+  const move = (step: number) =>
+    pick((t) => {
+      const all = linesRef.current;
+      const index = Math.max(
+        0,
+        all.findIndex((item) => item.skuId === latestId(t))
+      );
+
+      return all[Math.max(0, Math.min(all.length - 1, index + step))]?.skuId;
+    });
+
+  const write = (next: (counted: number, fresh: boolean) => number) => {
+    if (!touch()) return;
+
+    enqueue(() => {
+      if (closing.current) return;
+
+      const fresh = freshRef.current;
+      freshRef.current = false;
+
+      return change((t) => {
+        const id = latestId(t);
+        if (!id) return t;
+
+        return setCount(
+          linesRef.current,
+          t,
+          id,
+          next(t.counts[id] ?? 0, fresh)
+        );
+      });
+    });
   };
 
   const typeDigit = (digit: number) => {
     if (choosingRef.current) {
       const reason = REASON_CHOICES.short[digit - 1]?.value;
-      if (reason && currentId) {
+      if (reason && touch()) {
         setChoosing(false);
-        void change((t) => setReason(t, currentId, reason));
+        enqueue(() =>
+          change((t) => {
+            const id = latestId(t);
+
+            return id ? setReason(t, id, reason) : t;
+          })
+        );
       } else signal('error');
 
       return;
@@ -276,25 +355,19 @@ function PoReceiveContent({
     if (/^\d$/.test(key)) typeDigit(Number(key));
     else if (key === 'Backspace' && !choosingRef.current)
       write((counted) => Math.floor(counted / 10));
-    else if ((key === 'ArrowUp' || key === 'ArrowDown') && rows.length > 0) {
-      const index = Math.max(
-        0,
-        rows.findIndex((row) => row.line.skuId === currentId)
-      );
-      const to = Math.max(
-        0,
-        Math.min(rows.length - 1, index + (key === 'ArrowUp' ? -1 : 1))
-      );
-      select(rows[to].line.skuId);
-    }
+    else if (key === 'ArrowUp' || key === 'ArrowDown')
+      move(key === 'ArrowUp' ? -1 : 1);
   });
 
   const undo = () => {
     if (!touch()) return;
 
     setChoosing(false);
-    freshRef.current = true;
-    void change(undoLast);
+    enqueue(() => {
+      freshRef.current = true;
+
+      return change(undoLast);
+    });
   };
 
   const short = () => {
@@ -310,7 +383,7 @@ function PoReceiveContent({
   };
 
   const printLabel = async () => {
-    if (!current || copies <= 0 || labels.busy) {
+    if (!current || copies <= 0 || labels.busy || draft.value.done) {
       signal('error');
 
       return;
@@ -322,7 +395,7 @@ function PoReceiveContent({
       const result = await labels.run(() =>
         fetchSkuLabels(api, { size, items: [{ skuId, copies }] })
       );
-      if (result.kind === 'ignored') return;
+      if (result.kind === 'ignored' || !mounted.current) return;
 
       if (result.kind === 'sent') {
         showToast(`라벨 ${result.labels}장을 프린터로 보냈어요`);
@@ -347,6 +420,8 @@ function PoReceiveContent({
             .join(' · ')}`
         );
     } catch (error) {
+      if (!mounted.current) return;
+
       signal('error');
       showToast(errorMessage(error));
     }
@@ -390,6 +465,7 @@ function PoReceiveContent({
       playInboundSaveFailed();
       signal('error');
       if (error instanceof ApiError && error.outcome === 'rejected') {
+        closing.current = false;
         setAlert(errorMessage(error));
         await draft
           .update((prev) => ({ ...prev, submitted: null }))
@@ -403,7 +479,13 @@ function PoReceiveContent({
   }
 
   const finish = () => {
-    if (locked || choosing || lines.length === 0) {
+    if (
+      locked ||
+      closing.current ||
+      choosing ||
+      labels.busy ||
+      lines.length === 0
+    ) {
       signal('error');
 
       return;
@@ -418,32 +500,24 @@ function PoReceiveContent({
     setArmed(false);
     primeInboundSaveSound();
     resumed.current = true;
-    const t = draft.value.tally;
-    const sent = {
-      key: crypto.randomUUID(),
-      lines: inspectionLines(lines, t),
-      summary: workSummary(
-        lines.map((line) => ({
-          name: line.skuName,
-          quantity: t.counts[line.skuId] ?? 0,
-        }))
-      ),
-      totals: {
-        counted: totals.received,
-        short: rows.reduce(
-          (sum, row) => sum + Math.max(0, row.expected - row.received),
-          0
-        ),
-        over: rows.reduce(
-          (sum, row) => sum + Math.max(0, row.received - row.expected),
-          0
-        ),
-      },
-    };
-    void draft
-      .update((prev) => ({ ...prev, submitted: sent }))
-      .then(() => submit(sent))
-      .catch(() => {});
+    closing.current = true;
+    enqueue(async () => {
+      let sent: NonNullable<ReceiveDraft['submitted']> | null = null;
+      try {
+        await draft.update((prev) => {
+          sent = prev.submitted ?? submission(linesRef.current, prev.tally);
+
+          return { ...prev, submitted: sent };
+        });
+      } catch {
+        closing.current = false;
+        signal('error');
+
+        return;
+      }
+
+      if (sent) void submit(sent);
+    });
   };
 
   useEffect(() => {
@@ -464,7 +538,7 @@ function PoReceiveContent({
       label: totals.complete
         ? PO_RECEIVE_ACTIONS.finish.label
         : '받은 만큼만 입고 끝내기',
-      enabled: !locked && !choosing && lines.length > 0,
+      enabled: !locked && !choosing && !labels.busy && lines.length > 0,
       run: finish,
     },
     {
@@ -474,7 +548,8 @@ function PoReceiveContent({
     },
     {
       ...PO_RECEIVE_ACTIONS.label,
-      enabled: !choosing && copies > 0 && !labels.busy,
+      enabled:
+        !choosing && copies > 0 && !labels.busy && draft.value.done === null,
       run: () => void printLabel(),
     },
     {

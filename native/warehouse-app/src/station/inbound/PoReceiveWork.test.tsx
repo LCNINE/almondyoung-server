@@ -82,6 +82,7 @@ interface Call {
 async function setup(
   hooks: {
     inspect?: () => Promise<void>;
+    lookup?: () => Promise<void>;
     labels?: (body: {
       size: string;
       items: { skuId: string; copies: number }[];
@@ -96,6 +97,7 @@ async function setup(
       calls.push(o);
       if (o.path.startsWith('/inventory/expected-arrivals')) return ARRIVALS;
       if (o.path.startsWith('/inventory/skus?barcode=')) {
+        await hooks.lookup?.();
         const id = SKU_OF[o.path.split('=')[1]];
 
         return id
@@ -350,6 +352,51 @@ describe('PoReceiveWork', () => {
     expect(keys.size).toBe(1);
   });
 
+  it('완료 화면에서는 끝내기를 다시 눌러도 보내지 않는다', async () => {
+    const { inspections } = await setup();
+    await scanTimes('8801', 2, '실크모');
+    press('F10');
+    press('F10');
+    expect(await screen.findByText('입고 검수 완료')).toBeInTheDocument();
+
+    press('F10');
+    press('F10');
+    scan('8801');
+    await act(async () => {});
+
+    expect(inspections()).toHaveLength(1);
+  });
+
+  it('조회가 늦게 끝나도 그 뒤에 누른 숫자가 이긴다', async () => {
+    let gate: Promise<void> | null = null;
+    let open: () => void = () => {};
+    await setup({ lookup: () => gate ?? Promise.resolve() });
+    gate = new Promise((resolve) => {
+      open = resolve;
+    });
+
+    scan('8801');
+    await typeHuman(['5']);
+    await act(async () => open());
+
+    await waitFor(() => expect(countOf('실크모')).toBe('5 / 10'));
+    await act(async () => {});
+    expect(countOf('실크모')).toBe('5 / 10');
+  });
+
+  it('숫자를 누르자마자 끝내도 그 숫자가 본문에 실린다', async () => {
+    const { inspections } = await setup();
+    await scanTimes('8801', 1, '실크모');
+    await typeHuman(['7']);
+    press('F10');
+    press('F10');
+
+    await waitFor(() => expect(inspections()).toHaveLength(1));
+    expect(
+      (inspections()[0].body as { lines: unknown[] }).lines[0]
+    ).toMatchObject({ skuId: 's1', countedQty: 7 });
+  });
+
   it('발주에 없는 상품을 찍으면 알리고 세지 않는다', async () => {
     await setup();
     scan('7777');
@@ -433,5 +480,32 @@ describe('PoReceiveWork', () => {
       await screen.findByText('라벨을 만들지 못했어요 · 등록된 바코드가 없어요')
     ).toBeInTheDocument();
     expect(print).not.toHaveBeenCalled();
+  });
+
+  it('라벨을 보내는 동안에는 입고를 끝내지 않고, 화면을 닫은 뒤 온 결과는 알리지 않는다', async () => {
+    let open: () => void = () => {};
+    const { inspections, view } = await setup({
+      labels: (body) =>
+        new Promise((resolve) => {
+          open = () =>
+            resolve({
+              format: 'zpl',
+              data: '^XA^XZ',
+              labels: body.items[0].copies,
+              skipped: [],
+            });
+        }),
+    });
+    await scanTimes('8801', 1, '실크모');
+    press('F12');
+    press('F10');
+    press('F10');
+    await act(async () => {});
+    expect(inspections()).toHaveLength(0);
+
+    view.unmount();
+    await act(async () => open());
+
+    expect(screen.queryByText(/프린터로 보냈어요/)).toBeNull();
   });
 });
