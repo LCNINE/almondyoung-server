@@ -46,7 +46,7 @@ const buttonClassName = (active: boolean, open: boolean) =>
   cn(
     'relative flex h-full items-center gap-1 border border-transparent px-2 text-[15px] font-semibold whitespace-nowrap text-gray-800 outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary xl:px-3.5 min-[1360px]:px-5',
     active &&
-      'text-primary after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:bg-primary',
+      'text-[#007dff] after:absolute after:inset-x-0 after:-bottom-[2px] after:h-px after:bg-[#007dff]',
     open &&
       'z-50 h-[calc(100%+2px)] border-[#2f7df6] border-b-white bg-white text-[#2f7df6] after:hidden'
   );
