@@ -1,13 +1,39 @@
+import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { labelSkipReasonText } from '@packages/domain-types/inventory-label';
 import { useWarehouse } from '../../app/warehouse-context';
 import { useApiClient } from '../../core/data/ApiClientProvider';
+import {
+  localStoragePrefs,
+  type DevicePrefs,
+} from '../../core/data/devicePrefs';
+import { errorMessage } from '../../core/data/errorMessage';
+import {
+  printRawLabel,
+  type PrintRaw,
+} from '../../core/hardware/print/labelPrinter';
+import { useWorkRuntime } from '../../core/operations/OperationContext';
 import { cn } from '../../core/design/cn';
 import { useHumanKeys, useScanner } from '../../core/hardware/scan/useScanner';
 import { workSummary } from '../../core/operations/pendingWork';
-import { useWorkPermissions } from '../../core/operations/useWorkCapabilities';
+import {
+  assertInboundWorkflowCapability,
+  useWorkCapabilities,
+  useWorkPermissions,
+} from '../../core/operations/useWorkCapabilities';
 import { useWorkAreaBlocked } from '../../core/operations/WorkBoundary';
 import { ApiError } from '../../core/data/httpClient';
 import { useAdjustStock } from '../../domains/inventory/useAdjustStock';
+import {
+  fetchLocationLabels,
+  fetchSkuLabels,
+  type LabelBatch,
+} from '../../domains/labels/labelApi';
+import {
+  readSkuLabelSize,
+  usePrintLabels,
+} from '../../domains/labels/usePrintLabels';
+import { useMoveStock } from '../../domains/movement/useMoveStock';
 import { useSkuWarehouseStock } from '../../domains/inventory/useSkuDetail';
 import type { LocationContentItem } from '../../domains/movement/types';
 import { useLocationContents } from '../../domains/movement/useLocationContents';
@@ -22,6 +48,7 @@ import { useFeedback } from '../feedback/FeedbackProvider';
 import { ItemPhoto } from '../outbound/CurrentItem';
 import { ScanField } from '../outbound/panels';
 import { useToast } from '../ui/Toast';
+import { NumberKeypad } from '../ui/NumberKeypad';
 import { WorkFrame, WorkSentence } from '../ui/WorkFrame';
 import { AdjustDialog } from './AdjustDialog';
 import { adjustRejection } from './adjustRejection';
@@ -40,6 +67,13 @@ interface Adjusting {
   from: number;
 }
 
+interface Moving {
+  row: LocationContentItem;
+  qty: number;
+}
+
+const UPDATE_NEEDED = '앱과 서버 업데이트를 확인한 뒤 다시 시도해 주세요.';
+
 interface Picked {
   skuId: string;
   name: string;
@@ -52,9 +86,22 @@ const pickedOf = (row: LocationContentItem): Picked => ({
   imageFileIds: row.imageFileIds ?? [],
 });
 
-function FindContent() {
+function FindContent({
+  prefs,
+  print,
+}: {
+  prefs: DevicePrefs;
+  print: PrintRaw;
+}) {
   const { warehouseId, isSet } = useWarehouse();
   const api = useApiClient();
+  const runtime = useWorkRuntime();
+  const navigate = useNavigate();
+  const capabilities = useWorkCapabilities();
+  const move = useMoveStock();
+  const labels = usePrintLabels(prefs, print);
+  const [moving, setMoving] = useState<Moving | null>(null);
+  const freshQty = useRef(true);
   const { signal } = useFeedback();
   const [shelf, setShelf] = useState<Shelf | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
@@ -132,6 +179,18 @@ function FindContent() {
       const found = await resolveFindCode(api, warehouseId, code);
       if (!mounted.current || mine !== choice.current) return;
 
+      if (moving && found.kind === 'shelf') {
+        await moveTo(moving, { id: found.id, code: found.code });
+
+        return;
+      }
+
+      if (moving && found.kind === 'sku') {
+        fail('선반을 찍어 주세요');
+
+        return;
+      }
+
       if (found.kind === 'failed') {
         fail(
           found.step === 'shelf'
@@ -173,14 +232,59 @@ function FindContent() {
     )
   );
 
-  const moveTo = (step: number) => {
+  const moveTo = async (plan: Moving, to: Shelf) => {
+    if (!shelf || !warehouseId) return;
+
+    if (to.id === shelf.id) {
+      fail('같은 선반이에요 · 다른 선반을 찍어 주세요');
+
+      return;
+    }
+
+    const from = shelf;
+    try {
+      if (runtime) await assertInboundWorkflowCapability(runtime);
+      await move.mutateAsync({
+        warehouseId,
+        skuId: plan.row.skuId,
+        fromLocationId: from.id,
+        toLocationId: to.id,
+        quantity: plan.qty,
+        reason: '재배치',
+        idempotencyKey: crypto.randomUUID(),
+        summary: workSummary([{ name: plan.row.skuName, quantity: plan.qty }]),
+        screen: '/inventory',
+      });
+      if (!mounted.current) return;
+
+      setMoving(null);
+      show(`${from.code} → ${to.code} · ${plan.qty}개 옮겼어요`);
+      signal('success');
+    } catch (error) {
+      if (mounted.current) fail(errorMessage(error));
+    }
+  };
+
+  const typeQty = (digit: number) => {
+    if (!moving) return;
+
+    const typedFresh = freshQty.current;
+    freshQty.current = false;
+    const cap = moving.row.generallyMovableQty;
+    setMoving({
+      ...moving,
+      qty: Math.min(typedFresh ? digit : moving.qty * 10 + digit, cap),
+    });
+  };
+
+  const step = (by: number) => {
     if (rows.length === 0) return;
 
     const index = rows.findIndex((row) => row.skuId === current?.skuId);
     const next =
       index < 0
         ? rows[0]
-        : rows[Math.max(0, Math.min(rows.length - 1, index + step))];
+        : rows[Math.max(0, Math.min(rows.length - 1, index + by))];
     setPicked(pickedOf(next));
   };
 
@@ -250,25 +354,134 @@ function FindContent() {
   };
 
   useHumanKeys((key: string) => {
+    if (moving) {
+      if (/^\d$/.test(key)) typeQty(Number(key));
+      else if (key === 'Backspace')
+        setMoving({ ...moving, qty: Math.floor(moving.qty / 10) });
+
+      return;
+    }
+
     if (key === 'ArrowUp' || key === 'ArrowDown')
-      moveTo(key === 'ArrowUp' ? -1 : 1);
+      step(key === 'ArrowUp' ? -1 : 1);
     else if (key === 'Enter' && current) startAdjust(current);
   });
 
+  const sendLabels = async (
+    fetch: () => Promise<LabelBatch>,
+    sent: string,
+    context: 'sku-30x10' | 'sku-50x30' | 'location'
+  ) => {
+    setAlert(null);
+    try {
+      const result = await labels.run(fetch);
+      if (result.kind === 'ignored' || !mounted.current) return;
+
+      if (result.kind === 'sent') {
+        show(sent);
+
+        return;
+      }
+
+      if (result.kind === 'no-printer')
+        fail('라벨 프린터를 설정에서 골라 주세요');
+      else if (result.kind === 'printer-error')
+        fail('프린터로 보내지 못했어요');
+      else
+        fail(
+          `라벨을 만들지 못했어요 · ${result.skipped
+            .map((skip) => labelSkipReasonText(skip.reason, context))
+            .join(' · ')}`
+        );
+    } catch (error) {
+      if (mounted.current) fail(errorMessage(error));
+    }
+  };
+
+  const printSkuLabel = () => {
+    if (!picked) return;
+
+    const size = readSkuLabelSize(prefs);
+    void sendLabels(
+      () =>
+        fetchSkuLabels(api, {
+          size,
+          items: [{ skuId: picked.skuId, copies: 1 }],
+        }),
+      '라벨 1장을 프린터로 보냈어요',
+      size === '30x10' ? 'sku-30x10' : 'sku-50x30'
+    );
+  };
+
+  const printShelfLabel = () => {
+    if (!shelf) return;
+
+    void sendLabels(
+      () => fetchLocationLabels(api, { locationIds: [shelf.id] }),
+      '선반 라벨을 프린터로 보냈어요',
+      'location'
+    );
+  };
+
+  const moveUnsupported =
+    capabilities.data !== undefined &&
+    capabilities.data.inboundWorkflowConsistency !== true;
+  const canMove =
+    !locked &&
+    !moving &&
+    !moveUnsupported &&
+    capabilities.data !== undefined &&
+    current !== null &&
+    current.generallyMovableQty > 0;
+
   const actions: StationAction[] = [
-    { ...FIND_ACTIONS.move, enabled: false, run: () => undefined },
-    { ...FIND_ACTIONS.label, enabled: false, run: () => undefined },
-    { ...FIND_ACTIONS.shelfLabel, enabled: false, run: () => undefined },
-    { ...FIND_ACTIONS.count, enabled: false, run: () => undefined },
+    {
+      ...FIND_ACTIONS.move,
+      enabled: canMove,
+      run: () => {
+        if (!current) return;
+
+        setAlert(null);
+        freshQty.current = true;
+        setMoving({ row: current, qty: current.generallyMovableQty });
+      },
+    },
+    {
+      ...FIND_ACTIONS.label,
+      enabled: picked !== null && !labels.busy && !moving,
+      run: printSkuLabel,
+    },
+    {
+      ...FIND_ACTIONS.shelfLabel,
+      enabled: shelf !== null && !labels.busy && !moving,
+      run: printShelfLabel,
+    },
+    {
+      ...FIND_ACTIONS.count,
+      enabled: !moving,
+      run: () => void navigate({ to: '/stocktaking' }),
+    },
+    {
+      ...FIND_ACTIONS.cancel,
+      enabled: moving !== null,
+      run: () => {
+        setMoving(null);
+        setAlert(null);
+      },
+    },
   ];
   useStationActions(actions);
   useStationKeyHints(KEY_HINTS);
-  useShowActions([
-    FIND_ACTIONS.move.id,
-    FIND_ACTIONS.label.id,
-    FIND_ACTIONS.shelfLabel.id,
-    FIND_ACTIONS.count.id,
-  ]);
+  useShowActions(
+    moving
+      ? [FIND_ACTIONS.cancel.id]
+      : [
+          FIND_ACTIONS.move.id,
+          FIND_ACTIONS.label.id,
+          FIND_ACTIONS.shelfLabel.id,
+          FIND_ACTIONS.count.id,
+        ]
+  );
 
   if (!isSet) {
     return (
@@ -292,7 +505,11 @@ function FindContent() {
         meta={meta}
         sentence={
           <div className="flex flex-col gap-2">
-            <WorkSentence>상품이나 선반을 찍으세요</WorkSentence>
+            <WorkSentence>
+              {moving
+                ? `옮길 선반을 찍으세요 · ${moving.qty}개`
+                : '상품이나 선반을 찍으세요'}
+            </WorkSentence>
             {alert ? (
               <p
                 role="alert"
@@ -406,6 +623,19 @@ function FindContent() {
                   {moveAction.label}
                   <KeyTag>{moveAction.key}</KeyTag>
                 </button>
+                {moving ? (
+                  <NumberKeypad
+                    onDigit={typeQty}
+                    onClear={() => {
+                      freshQty.current = false;
+                      setMoving({ ...moving, qty: 0 });
+                    }}
+                    onDone={() => undefined}
+                  />
+                ) : null}
+                {moveUnsupported ? (
+                  <p className="text-sm text-[#b91c1c]">{UPDATE_NEEDED}</p>
+                ) : null}
                 <ActionButton action={labelAction} />
               </div>
             ) : null}
@@ -596,8 +826,20 @@ function KeyTag({ children }: { children: string }) {
   );
 }
 
-export function FindWork() {
+export function FindWork({
+  prefs = localStoragePrefs,
+  print = printRawLabel,
+}: {
+  prefs?: DevicePrefs;
+  print?: PrintRaw;
+}) {
   const { warehouseId } = useWarehouse();
 
-  return <FindContent key={warehouseId ?? 'no-warehouse'} />;
+  return (
+    <FindContent
+      key={warehouseId ?? 'no-warehouse'}
+      prefs={prefs}
+      print={print}
+    />
+  );
 }

@@ -1,6 +1,10 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  BARCODE_LABEL_PRINTER_KEY,
+  type PrintRaw,
+} from '../../core/hardware/print/labelPrinter';
 import {
   ApiError,
   ConflictError,
@@ -11,6 +15,7 @@ import { createTestWorkRuntime } from '../../domains/inbound/__fixtures__/workRu
 import type { LocationContentItem } from '../../domains/movement/types';
 import type { StockDetailRow } from '../../domains/inventory/types';
 import {
+  press,
   renderStation,
   scan,
   stationPrefs,
@@ -51,9 +56,9 @@ const line = (
 
 const CONTENTS: Record<string, LocationContentItem[]> = {
   'loc-a': [
-    line('s1', '실크모', 20),
+    line('s1', '실크모', 20, { generallyMovableQty: 18 }),
     line('s2', '다크 브라운', 35),
-    line('s3', '다크 브라운 J컬', 1),
+    line('s3', '다크 브라운 J컬', 1, { generallyMovableQty: 0 }),
     line('s4', '깨진 것', 2, { stockState: 'DEFECTIVE' }),
   ],
   'loc-b': [line('s1', '실크모', 25)],
@@ -87,6 +92,17 @@ interface AdjustBody {
   expectedQuantity?: number;
 }
 
+interface MoveBody {
+  warehouseId: string;
+  lines: {
+    skuId: string;
+    fromLocationId: string;
+    toLocationId: string;
+    quantity: number;
+    memo?: string;
+  }[];
+}
+
 interface Call {
   path: string;
   method?: string;
@@ -101,6 +117,14 @@ async function setup(
     contentsGate?: (id: string) => Promise<void> | undefined;
     shelfGate?: (code: string) => Promise<void> | undefined;
     stockAdjust?: boolean;
+    capable?: boolean;
+    printer?: boolean;
+    move?: (body: MoveBody) => Promise<void> | void;
+    labels?: (path: string) => {
+      data: string;
+      labels: number;
+      skipped: unknown[];
+    };
     adjust?: (
       body: AdjustBody,
       shelf: LocationContentItem[]
@@ -112,6 +136,26 @@ async function setup(
   const client: ApiClient = {
     request: (async (o: Call) => {
       calls.push(o);
+      if (o.path === '/movement/move') {
+        const body = o.body as MoveBody;
+        await hooks.move?.(body);
+        for (const moved of body.lines) {
+          const from = shelves[moved.fromLocationId]?.find(
+            (item) => item.skuId === moved.skuId
+          );
+          if (from) {
+            from.quantity -= moved.quantity;
+            from.generallyMovableQty -= moved.quantity;
+          }
+        }
+
+        return {};
+      }
+      if (o.path.startsWith('/inventory/labels/')) {
+        return (
+          hooks.labels?.(o.path) ?? { data: '^XA^XZ', labels: 1, skipped: [] }
+        );
+      }
       if (o.path === '/inventory/stocks/adjust') {
         const body = o.body as AdjustBody;
         const shelf = shelves[body.locationId] ?? [];
@@ -171,12 +215,21 @@ async function setup(
   };
   const runtime = {
     ...createTestWorkRuntime(client),
+    getCapabilities: async () => ({
+      inboundWorkflowConsistency: hooks.capable !== false,
+    }),
     getPermissions: async () =>
       hooks.stockAdjust === false ? { stockAdjust: false } : {},
   } as unknown as WorkRuntime;
-  const view = renderStation(() => <FindWork />, {
+  const print = vi.fn<PrintRaw>(async () => {});
+  const prefs = stationPrefs(
+    hooks.printer === false
+      ? {}
+      : { [BARCODE_LABEL_PRINTER_KEY]: 'spooler://XP-DT108B' }
+  );
+  const view = renderStation(() => <FindWork prefs={prefs} print={print} />, {
     runtime,
-    prefs: stationPrefs(),
+    prefs,
     path: '/inventory',
   });
 
@@ -190,6 +243,10 @@ async function setup(
   return {
     view,
     calls,
+    print,
+    moves: () => calls.filter((call) => call.path === '/movement/move'),
+    labelCalls: () =>
+      calls.filter((call) => call.path.startsWith('/inventory/labels/')),
     adjusts: () =>
       calls.filter((call) => call.path === '/inventory/stocks/adjust'),
   };
@@ -689,6 +746,262 @@ describe('FindWork', () => {
       await typeHuman(['9', '9', '9', '9', '9', '9', '9']);
 
       expect(dialog()).toHaveTextContent('20→999999개');
+    });
+  });
+
+  describe('옮기기·라벨·실사', () => {
+    const actionButton = (name: RegExp) => screen.getByRole('button', { name });
+
+    const openSilkShelf = async () => {
+      await openShelf('A-01-01');
+      await waitFor(() =>
+        expect(rowOf('실크모')).toHaveAttribute('aria-current', 'true')
+      );
+      await waitFor(() =>
+        expect(actionButton(/^다른 선반으로 옮기기/)).toBeEnabled()
+      );
+    };
+
+    it('F8 을 누르면 옮길 수(일반 이동 가능 수)로 키패드가 열리고 상한도 그 수다', async () => {
+      await setup();
+      await openSilkShelf();
+
+      press('F8');
+
+      await waitFor(() =>
+        expect(
+          screen.getByText('옮길 선반을 찍으세요 · 18개')
+        ).toBeInTheDocument()
+      );
+      expect(
+        screen.getByRole('group', { name: '숫자 키패드' })
+      ).toBeInTheDocument();
+
+      await typeHuman(['5']);
+      expect(
+        screen.getByText('옮길 선반을 찍으세요 · 5개')
+      ).toBeInTheDocument();
+
+      await typeHuman(['9']);
+      expect(
+        screen.getByText('옮길 선반을 찍으세요 · 18개')
+      ).toBeInTheDocument();
+    });
+
+    it('선반을 찍으면 그 선반으로 옮기고 토스트를 띄운다', async () => {
+      const { moves } = await setup();
+      await openSilkShelf();
+      press('F8');
+      await typeHuman(['5']);
+
+      scan('B-01-01');
+
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent(
+          'A-01-01 → B-01-01 · 5개 옮겼어요'
+        )
+      );
+      expect(moves()).toHaveLength(1);
+      expect(moves()[0]).toMatchObject({
+        body: {
+          lines: [
+            {
+              skuId: 's1',
+              fromLocationId: 'loc-a',
+              toLocationId: 'loc-b',
+              quantity: 5,
+              memo: '재배치',
+            },
+          ],
+        },
+      });
+      expect(screen.getByText('상품이나 선반을 찍으세요')).toBeInTheDocument();
+      await waitFor(() =>
+        expect(
+          rowOf('실크모')?.querySelector('[data-col="count"]')
+        ).toHaveTextContent('15')
+      );
+    });
+
+    it('보내는 동안 다시 찍어도 요청은 하나이고, 거절 뒤 다시 찍으면 새 멱등 키로 보낸다', async () => {
+      let release: () => void = () => undefined;
+      let first = true;
+      const { moves } = await setup({
+        move: async () => {
+          if (first) {
+            first = false;
+            throw new ConflictError(
+              'inactive',
+              'MOVEMENT_DESTINATION_INACTIVE'
+            );
+          }
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        },
+      });
+      await openSilkShelf();
+      press('F8');
+
+      scan('B-01-01');
+      await waitFor(() =>
+        expect(screen.getByRole('alert')).toBeInTheDocument()
+      );
+      expect(
+        screen.getByText('옮길 선반을 찍으세요 · 18개')
+      ).toBeInTheDocument();
+
+      scan('B-01-01');
+      await waitFor(() => expect(moves()).toHaveLength(2));
+      scan('B-01-01');
+      release();
+
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent('18개 옮겼어요')
+      );
+      expect(moves()).toHaveLength(2);
+      expect(moves()[1].idempotencyKey).not.toBe(moves()[0].idempotencyKey);
+    });
+
+    it('서버가 이동을 지원하지 않으면 F8 이 꺼지고 업데이트 안내가 보인다', async () => {
+      await setup({ capable: false });
+      await openShelf('A-01-01');
+      await waitFor(() =>
+        expect(rowOf('실크모')).toHaveAttribute('aria-current', 'true')
+      );
+
+      await waitFor(() =>
+        expect(
+          screen.getByText('앱과 서버 업데이트를 확인한 뒤 다시 시도해 주세요.')
+        ).toBeInTheDocument()
+      );
+      expect(actionButton(/^다른 선반으로 옮기기/)).toBeDisabled();
+    });
+
+    it('같은 선반이면 같은 선반이라 하고, 상품을 찍으면 선반을 찍으라 하며, Esc 는 옮기기를 그만둔다', async () => {
+      const { moves } = await setup();
+      await openSilkShelf();
+      press('F8');
+
+      scan('A-01-01');
+      await waitFor(() =>
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          '같은 선반이에요 · 다른 선반을 찍어 주세요'
+        )
+      );
+
+      scan('8802');
+      await waitFor(() =>
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          '선반을 찍어 주세요'
+        )
+      );
+      expect(within(side()).getByText('실크모')).toBeInTheDocument();
+
+      press('Escape');
+      await waitFor(() =>
+        expect(screen.getByText('상품이나 선반을 찍으세요')).toBeInTheDocument()
+      );
+      expect(moves()).toHaveLength(0);
+    });
+
+    it('선반이 안 열렸거나 고른 상품이 그 선반에 없거나 옮길 수 있는 수가 0 이면 F8 이 꺼진다', async () => {
+      await setup();
+      scan('8801');
+      await waitFor(() =>
+        expect(
+          within(side()).getByText('모두 45개 · 선반 2곳')
+        ).toBeInTheDocument()
+      );
+      expect(actionButton(/^다른 선반으로 옮기기/)).toBeDisabled();
+
+      await openShelf('B-01-01');
+      await waitFor(() => expect(rowOf('실크모')).not.toBeNull());
+      scan('8809');
+      await waitFor(() =>
+        expect(within(side()).getByText('어디에도 없는 것')).toBeInTheDocument()
+      );
+      expect(actionButton(/^다른 선반으로 옮기기/)).toBeDisabled();
+
+      await openShelf('A-01-01');
+      await waitFor(() => expect(rowOf('다크 브라운 J컬')).not.toBeNull());
+      await userEvent.click(rowOf('다크 브라운 J컬') as HTMLElement);
+      expect(actionButton(/^다른 선반으로 옮기기/)).toBeDisabled();
+    });
+
+    it('F9 는 고른 상품 라벨 1장을 기기 크기로 보내고 토스트를 띄운다', async () => {
+      const { labelCalls, print } = await setup();
+      await openSilkShelf();
+
+      press('F9');
+
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent(
+          '라벨 1장을 프린터로 보냈어요'
+        )
+      );
+      expect(labelCalls()[0]).toMatchObject({
+        path: '/inventory/labels/skus',
+        body: { size: '50x30', items: [{ skuId: 's1', copies: 1 }] },
+      });
+      expect(print).toHaveBeenCalledTimes(1);
+    });
+
+    it('라벨 프린터가 없으면 서버를 부르지 않고 설정 안내를 보인다', async () => {
+      const { labelCalls } = await setup({ printer: false });
+      await openSilkShelf();
+
+      press('F9');
+
+      await waitFor(() =>
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          '라벨 프린터를 설정에서 골라 주세요'
+        )
+      );
+      expect(labelCalls()).toHaveLength(0);
+    });
+
+    it('F10 은 지금 선반 라벨을 보내고 토스트를 띄운다', async () => {
+      const { labelCalls } = await setup();
+      await openSilkShelf();
+
+      press('F10');
+
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent(
+          '선반 라벨을 프린터로 보냈어요'
+        )
+      );
+      expect(labelCalls()[0]).toMatchObject({
+        path: '/inventory/labels/locations',
+        body: { locationIds: ['loc-a'] },
+      });
+    });
+
+    it('F11 은 실사 화면으로 간다', async () => {
+      const { view } = await setup();
+
+      press('F11');
+
+      await waitFor(() =>
+        expect(view.router.state.location.pathname).toBe('/stocktaking')
+      );
+    });
+
+    it('이동 결과를 모르는 작업이 있으면 F8 이 꺼진다', async () => {
+      await setup({
+        move: () => {
+          throw new Error('network');
+        },
+      });
+      await openSilkShelf();
+      press('F8');
+
+      scan('B-01-01');
+
+      await waitFor(() =>
+        expect(actionButton(/^다른 선반으로 옮기기/)).toBeDisabled()
+      );
     });
   });
 });
