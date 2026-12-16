@@ -4,6 +4,7 @@ import { DATE_FORMATS, formatDate } from "@/lib/utils/format-date"
 import { HttpTypes } from "@medusajs/types"
 import { Calendar } from "lucide-react"
 import { useMemo } from "react"
+import { useTranslations } from "next-intl"
 import { pickEarliestRestock } from "domains/products/product-details/components/product-actions/restock"
 import { PartialSoldOutDialog } from "./partial-sold-out-dialog"
 import { calculateStockStatus } from "./stock-status"
@@ -13,6 +14,7 @@ interface Props {
 }
 
 export function Quantity({ product }: Props) {
+  const t = useTranslations("productCard")
   const status = useMemo(() => calculateStockStatus(product), [product])
 
   switch (status.kind) {
@@ -31,7 +33,7 @@ export function Quantity({ product }: Props) {
             variant="secondary"
             className="bg-gray-200 font-bold hover:bg-gray-200"
           >
-            품절
+            {t("stock.soldOut")}
           </Badge>
         </div>
       )
@@ -48,10 +50,21 @@ export function Quantity({ product }: Props) {
       return (
         <span className="inline-flex items-center gap-1 text-[12px] font-medium text-red-500">
           <DangerCircleIcon aria-hidden="true" />
-          {status.total}개 남음
+          {t("stock.low", { count: status.total })}
         </span>
       )
     case "inStock":
+      return (
+        <span className="text-[12px] font-medium text-gray-600">
+          {t("stock.count", { count: status.total })}
+        </span>
+      )
+    case "plenty":
+      return (
+        <span className="text-[12px] font-medium text-gray-600">
+          {t("stock.plenty")}
+        </span>
+      )
     case "untracked":
     default:
       return null
