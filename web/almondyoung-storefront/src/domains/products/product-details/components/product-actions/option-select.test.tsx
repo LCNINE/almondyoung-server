@@ -52,7 +52,6 @@ afterEach(() => {
 
 function render(props: Partial<Parameters<typeof OptionSelect>[0]> = {}) {
   const updateOption = vi.fn()
-  const onPreview = vi.fn()
   act(() =>
     root.render(
       <NextIntlClientProvider locale="ko" messages={{ productDetail }}>
@@ -61,14 +60,13 @@ function render(props: Partial<Parameters<typeof OptionSelect>[0]> = {}) {
           title="색상"
           updateOption={updateOption}
           variants={variants}
-          onPreview={onPreview}
           {...props}
         />
       </NextIntlClientProvider>
     )
   )
 
-  return { updateOption, onPreview }
+  return { updateOption }
 }
 
 const rows = () =>
@@ -130,8 +128,8 @@ describe("OptionSelect 한 줄 목록", () => {
     ).toBeNull()
   })
 
-  it("clicking the thumbnail calls onPreview and does not select", () => {
-    const { updateOption, onPreview } = render({
+  it("clicking the thumbnail opens the viewer and does not select", () => {
+    const { updateOption } = render({
       optionImages: (_title, value) => (value === "블랙" ? "file-black" : null),
     })
     const preview = container.querySelector<HTMLElement>(
@@ -140,8 +138,48 @@ describe("OptionSelect 한 줄 목록", () => {
 
     act(() => preview?.click())
 
-    expect(onPreview).toHaveBeenCalledWith("opt_color", "블랙")
+    expect(
+      document.body.querySelector('[data-testid="viewer-value"]')?.textContent
+    ).toBe("블랙")
     expect(updateOption).not.toHaveBeenCalled()
+  })
+
+  it("choosing in the viewer selects the option", () => {
+    const { updateOption } = render({
+      optionImages: (_title, value) => (value === "블랙" ? "file-black" : null),
+    })
+
+    act(() =>
+      container
+        .querySelector<HTMLElement>('[data-testid="option-image-preview"]')
+        ?.click()
+    )
+    act(() =>
+      document.body
+        .querySelector<HTMLElement>('[data-testid="viewer-choose"]')
+        ?.click()
+    )
+
+    expect(updateOption).toHaveBeenCalledWith("opt_color", "블랙")
+  })
+
+  it("closing the viewer returns focus to the thumbnail", async () => {
+    render({
+      optionImages: (_title, value) => (value === "블랙" ? "file-black" : null),
+    })
+    const preview = container.querySelector<HTMLElement>(
+      '[data-testid="option-image-preview"]'
+    )
+
+    act(() => preview?.click())
+    await act(async () => {
+      document.body
+        .querySelector<HTMLElement>('[data-testid="viewer-choose"]')
+        ?.click()
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+    })
+
+    expect(document.activeElement).toBe(preview)
   })
 
   it("selected row has data-selected", () => {

@@ -10,7 +10,7 @@ import { isVariantSoldOut } from "@/lib/utils/cart-availability"
 import { formatDate } from "@/lib/utils/format-date"
 import { getPricesForVariant } from "@/lib/utils/get-product-price"
 import { HttpTypes } from "@medusajs/types"
-import { useMemo } from "react"
+import { useMemo, useRef, useState } from "react"
 import { useTranslations } from "next-intl"
 import { pickComingSoon } from "./coming-soon"
 import { pickEarliestRestock } from "./restock"
@@ -18,6 +18,7 @@ import { ComingSoonBadge } from "@/components/shared/badges/coming-soon-badge"
 import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
 import { Search } from "lucide-react"
 import { variantStockLabel, type StockLabel } from "./option-stock"
+import OptionImageViewer from "./option-image-viewer"
 
 // 표시할 옵션 값이 이 개수를 초과하면 목록 대신 드롭다운으로 전환
 const DROPDOWN_THRESHOLD = 8
@@ -32,7 +33,7 @@ interface OptionSelectProps {
   selectedOptions?: Record<string, string | undefined>
   selectedValues?: Set<string>
   optionImages?: (optionTitle: string, value: string) => string | null
-  onPreview?: (optionId: string, value: string) => void
+  viewerVariant?: "dialog" | "fullscreen"
 }
 
 type VariantOptionsMap = Record<string, string>
@@ -92,8 +93,15 @@ export default function OptionSelect({
   variants,
   selectedOptions,
   optionImages,
-  onPreview,
+  viewerVariant = "dialog",
 }: OptionSelectProps) {
+  const [previewValue, setPreviewValue] = useState<string | null>(null)
+  const previewButtonRef = useRef<HTMLButtonElement | null>(null)
+
+  const closePreview = () => {
+    setPreviewValue(null)
+    requestAnimationFrame(() => previewButtonRef.current?.focus())
+  }
   const t = useTranslations("productDetail.options")
   const {
     visibleValues,
@@ -191,6 +199,16 @@ export default function OptionSelect({
   const imageOf = (value: string) =>
     optionImages && option.title ? optionImages(option.title, value) : null
   const hasAnyImage = visibleValues.some((value) => imageOf(value))
+  const slides = visibleValues.flatMap((value) => {
+    const imageFileId = imageOf(value)
+    if (!imageFileId) return []
+
+    const stock: StockLabel = outOfStockSet.has(value)
+      ? { kind: "soldOut" }
+      : (stockByValue[value] ?? { kind: "none" })
+
+    return [{ value, imageFileId, stock }]
+  })
 
   // 값이 많으면 드롭다운으로 전환해 세로 공간을 절약
   const useDropdown = visibleValues.length > DROPDOWN_THRESHOLD
@@ -327,7 +345,10 @@ export default function OptionSelect({
         data-testid="option-image-preview"
         aria-label={t("previewImage", { value })}
         disabled={disabled}
-        onClick={() => onPreview?.(option.id, value)}
+        onClick={(event) => {
+          previewButtonRef.current = event.currentTarget
+          setPreviewValue(value)
+        }}
         className="relative ml-2 size-11 shrink-0"
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -426,6 +447,21 @@ export default function OptionSelect({
             )
           })}
         </div>
+      )}
+
+      {previewValue !== null && (
+        <OptionImageViewer
+          key={previewValue}
+          open
+          onOpenChange={(open) => !open && closePreview()}
+          slides={slides}
+          startValue={previewValue}
+          onChoose={(value) => {
+            updateOption(option.id, value)
+            closePreview()
+          }}
+          variant={viewerVariant}
+        />
       )}
     </div>
   )

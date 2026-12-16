@@ -303,6 +303,7 @@ const MobileActions: React.FC<MobileActionsProps> = ({
                     selectedOptions={options}
                     selectedValues={selectedValuesMap[option.id]}
                     optionImages={optionImages}
+                    viewerVariant="fullscreen"
                     disabled={isPending}
                   />
                 ))}
