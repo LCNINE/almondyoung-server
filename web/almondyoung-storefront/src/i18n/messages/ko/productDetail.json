@@ -149,7 +149,13 @@
     "almondDesignPickSize": "시안 크기({size}mm) 옵션 고르기",
     "stockCount": "재고 {count}",
     "stockLow": "{count}개 남음",
-    "previewImage": "{value} 사진 크게 보기"
+    "previewImage": "{value} 사진 크게 보기",
+    "stockPlenty": "재고 많이 남아있어요",
+    "stockRemaining": "남은 재고 {count}개",
+    "viewerChoose": "이 옵션 고르기",
+    "viewerPrev": "이전 사진",
+    "viewerNext": "다음 사진",
+    "viewerCounter": "{current} / {total}"
   },
   "cartModal": {
     "addingTitle": "장바구니에 담는 중",
