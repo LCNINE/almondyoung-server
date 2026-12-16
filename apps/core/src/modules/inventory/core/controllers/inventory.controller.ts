@@ -45,6 +45,7 @@ export class InventoryController {
         reason: adjustDto.reason,
         idempotencyKey: `v2:${adjustDto.idempotencyKey}`,
         quantity: Math.abs(adjustDto.delta),
+        expectedQuantity: adjustDto.expectedQuantity,
       };
       return this.idempotency.withIdempotency(
         'inventory.adjust.v2',
@@ -62,6 +63,7 @@ export class InventoryController {
         quantity: Math.abs(adjustDto.delta),
         reason: adjustDto.reason,
         idempotencyKey: adjustDto.idempotencyKey,
+        expectedQuantity: adjustDto.expectedQuantity,
       });
     } else if (adjustDto.delta < 0) {
       return this.commandService.adjustDown({
@@ -71,6 +73,7 @@ export class InventoryController {
         quantity: Math.abs(adjustDto.delta),
         reason: adjustDto.reason,
         idempotencyKey: adjustDto.idempotencyKey,
+        expectedQuantity: adjustDto.expectedQuantity,
       });
     } else {
       throw new BadRequestException('delta cannot be zero');

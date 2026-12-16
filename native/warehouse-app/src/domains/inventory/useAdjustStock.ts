@@ -22,6 +22,7 @@ export interface AdjustStockInput {
   /** 0 은 백엔드가 400 으로 거절한다. 화면에서 먼저 막는다. */
   delta: number;
   reason: string;
+  expectedQuantity?: number;
   /** 화면 진입 시 1회 생성해 재시도에 재사용한다. */
   idempotencyKey: string;
 }

@@ -30,11 +30,13 @@ export async function assertReservationInvariant(
   const { onHand } = await readWarehouseAvailability(trx, skuId, warehouseId);
   const pinned = await allocation.pinnedQty({ skuId, warehouseId }, trx);
   if (violatesReservationInvariant(onHand, pinned, removingQty)) {
-    throw new ConflictException(
+    throw new ConflictException({
+      code: 'RESERVATION_PINNED',
       // 머리(«주문이 잡아 둔 재고라 줄일 수 없습니다»)는 물류앱이 이 거절을 알아보는 문구다 — 바꾸지 않는다
-      `주문이 잡아 둔 재고라 줄일 수 없습니다(창고 재고 ${onHand}, 줄일 수량 ${removingQty}, 작업 중 예약 ${pinned}). ` +
+      message:
+        `주문이 잡아 둔 재고라 줄일 수 없습니다(창고 재고 ${onHand}, 줄일 수량 ${removingQty}, 작업 중 예약 ${pinned}). ` +
         '작업에 들어간 주문의 예약이라 놓지 않습니다. ' +
         '실물이 없으면 실사로 그 위치를 세어 맞추세요 — 작업 중인 상자는 피킹 때 결품으로 처리합니다.',
-    );
+    });
   }
 }

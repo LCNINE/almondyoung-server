@@ -200,6 +200,39 @@ describeIfDb('getLocationContents (DB integration, rollback-only)', () => {
     });
   });
 
+  it('줄마다 대표 사진부터 사진 id 와 대표 바코드를 싣는다', async () => {
+    await inRollbackTx(async (tx) => {
+      const { warehouse, sku, locA } = await seedEntities(tx);
+      const [bare] = await tx
+        .insert(wmsTables.skus)
+        .values({ name: 'bare', code: `IT-${randomUUID()}`, holderId: sku.holderId })
+        .returning();
+      const primary = randomUUID();
+      const other = randomUUID();
+      const barcode = `88${randomUUID().replace(/\D/g, '').slice(0, 11)}`;
+      await tx.insert(wmsTables.skuImages).values([
+        { skuId: sku.id, uploadId: other, isPrimary: false, sortOrder: 0 },
+        { skuId: sku.id, uploadId: primary, isPrimary: true, sortOrder: 1 },
+      ]);
+      await tx.insert(wmsTables.skuBarcodes).values([
+        { skuId: sku.id, barcode: `${barcode}9`, isPrimary: false },
+        { skuId: sku.id, barcode, isPrimary: true },
+      ]);
+      await tx.insert(wmsTables.stockLedgers).values([
+        { skuId: sku.id, warehouseId: warehouse.id, locationId: locA.id, stockState: 'ON_HAND', qty: 5 },
+        { skuId: bare.id, warehouseId: warehouse.id, locationId: locA.id, stockState: 'ON_HAND', qty: 2 },
+      ]);
+
+      const result = await reader.getLocationContents(locA.id, tx);
+
+      expect(result.items.find((i) => i.skuId === sku.id)).toMatchObject({
+        imageFileIds: [primary, other],
+        barcode,
+      });
+      expect(result.items.find((i) => i.skuId === bare.id)).toMatchObject({ imageFileIds: [], barcode: null });
+    });
+  });
+
   it('ON_HAND 가 아닌 상태(DEFECTIVE)도 필터 없이 함께 반환한다', async () => {
     await inRollbackTx(async (tx) => {
       const { warehouse, sku, locA } = await seedEntities(tx);
