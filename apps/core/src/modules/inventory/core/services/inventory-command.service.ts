@@ -532,8 +532,6 @@ export class InventoryCommandService {
         if (existingId) return { eventId: existingId };
       }
 
-      if (input.expectedQuantity !== undefined) await acquireStockAvailabilityLock(trx, input.skuId, input.warehouseId);
-
       // 1. SKU 정보 조회 (이름 가져오기)
       const sku = await trx.query.skus.findFirst({
         where: (s, { eq }) => eq(s.id, input.skuId),

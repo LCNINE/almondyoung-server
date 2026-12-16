@@ -173,33 +173,6 @@ describeIfDb('InventoryCommandService adjust (DB integration, rollback-only)', (
     });
   });
 
-  it('예약 보호 거절은 RESERVATION_PINNED 코드를 단다', async () => {
-    await inRollbackTx(async (tx) => {
-      const { warehouse, sku } = await createFixture(tx);
-      await command.adjustUp({ skuId: sku.id, warehouseId: warehouse.id, quantity: 10 }, tx);
-      const shipmentLineId = await seedShipmentLineFor(tx, { skuId: sku.id, warehouseId: warehouse.id, qty: 6 });
-      await tx.insert(wmsTables.stockReservations).values({
-        targetType: 'SHIPMENT_LINE',
-        targetId: shipmentLineId,
-        shipmentLineId: shipmentLineId,
-        skuId: sku.id,
-        warehouseId: warehouse.id,
-        quantity: 6,
-        status: 'confirmed',
-      });
-
-      const error = await command
-        .adjustDown({ skuId: sku.id, warehouseId: warehouse.id, quantity: 5 }, tx)
-        .catch((e: unknown) => e);
-
-      expect(error).toBeInstanceOf(ConflictException);
-      expect((error as ConflictException).getResponse()).toMatchObject({
-        code: 'RESERVATION_PINNED',
-        message: expect.stringMatching(/^주문이 잡아 둔 재고라 줄일 수 없습니다/),
-      });
-    });
-  });
-
   describe('expectedQuantity', () => {
     async function shelfWith(tx: DbTx, qty: number) {
       const f = await createFixture(tx);

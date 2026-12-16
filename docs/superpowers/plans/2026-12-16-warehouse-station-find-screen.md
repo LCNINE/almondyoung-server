@@ -24,9 +24,9 @@
 5. **수 고치기**: 왼쪽 줄 수량은 입력칸이 아니라 버튼이다(입력칸에 포커스가 있으면 `ScanProvider` 가 스캔을 무시한다). 누르면 사유 창이 열리고 창 안 키패드로 새 수를 친다. 숫자만, 상한 `MAX_COUNT`(999,999, `domains/inbound/poTally.ts`). 변화량은 창을 여는 순간 읽어 둔 수 기준 `새 수 − 지금 수`이고 `N개 늘어요`/`N개 줄어요`/`그대로예요`. 조정 요청에 `expectedQuantity: 창을 연 순간의 수` 를 실어, 그사이 서버의 수가 바뀌었으면 조정하지 않고 거절된다(Task 1). 사유는 `파손` `분실` `발견` `오출고 정정` `기타`(조정 화면의 `ADJUST_REASONS` 에서 `제조` 를 뺀 것, `제조` 는 제조 완료 화면의 일이다), `기타` 는 글 없이 `기타` 로 보낸다. 사유를 고르기 전에는 저장이 꺼져 있다. 창 안 키: 숫자는 새 수, ←→ 사유 고르기, Enter 저장, Esc 그만두기. 창이 열려 있으면 스캔은 무시한다. 멱등 키는 창을 열 때 하나 만들고 다시 누르면 같은 키를 쓴다.
 6. **저장 결과**: 성공이면 창을 닫고 토스트 `{상품명} {선반} {N}개로 고쳤어요`, 선반 내용·상품 재고를 다시 읽는다(`useAdjustStock` 의 `onSuccess` 가 `location-contents` 도 무효화하게 더한다). 거절(`ApiError.outcome === 'rejected'`)이면 창 안에 빨간 글을 보이고 창은 열어 둔다(다시 누르면 새 키). 거절은 코드로 가른다(작업 실행기는 저장된 거절을 `errorCode` 만 남겨 되살린다):
    - `STOCK_QUANTITY_CHANGED`(Task 1 새 코드) → `그사이 수가 {서버 수}개로 바뀌었어요 · 다시 확인해 주세요`, 선반 내용을 다시 읽고 창의 처음 수를 새 수로 바꾼다. 서버 수는 응답 본문에 없을 수 있으니 다시 읽은 값을 쓴다.
-   - `BATCH_CONTROLLED_STOCK` → `출고 작업에 잡힌 수라 더 줄일 수 없어요`, `INBOUND_ORIGIN_STOCK_PROTECTED` → `아직 적치하지 않은 입고 수라 줄일 수 없어요`, `RESERVATION_PINNED`(Task 1 에서 예약 보호 거절에 붙이는 코드) → `작업 중인 주문이 잡아 둔 수라 줄일 수 없어요 · 실사로 맞춰 주세요`.
+   - `BATCH_CONTROLLED_STOCK` → `출고 작업에 잡힌 수라 더 줄일 수 없어요`, `INBOUND_ORIGIN_STOCK_PROTECTED` → `아직 적치하지 않은 입고 수라 줄일 수 없어요`, 예약 보호 거절(코드는 그대로 `Conflict`, 문구 머리 `주문이 잡아 둔 재고`로 알아본다 — 코드를 새로 달면 그 코드를 모르는 옛 앱이 결과 모름으로 잠긴다) → `작업 중인 주문이 잡아 둔 수라 줄일 수 없어요 · 실사로 맞춰 주세요`.
    - 그 밖 → `errorMessage(error, 'adjust')`.
-   앞 셋과 `STOCK_QUANTITY_CHANGED`·`RESERVATION_PINNED` 는 `httpClient.ts` 의 확정 거절 목록에 있어야 한다(지금 `BATCH_CONTROLLED_STOCK` 이 빠져 결과 모름으로 남는다). 결과 모름은 지금처럼 작업 잠금이 맡는다.
+   앞 둘과 `STOCK_QUANTITY_CHANGED` 는 `httpClient.ts` 의 확정 거절 목록에 있어야 한다(지금 `BATCH_CONTROLLED_STOCK` 이 빠져 결과 모름으로 남는다). 결과 모름은 지금처럼 작업 잠금이 맡는다.
 7. **권한**: `useWorkPermissions().data?.stockAdjust === false` 면 수량은 글자로만 보이고 머리의 `· 숫자를 누르면 고칠 수 있어요` 를 뺀다.
 8. **다른 선반으로 옮기기(F8)**: 왼쪽에 선반이 열려 있고 고른 상품이 그 선반에 있으며 그 줄의 `generallyMovableQty > 0` 일 때만 켜진다. 누르면 오른쪽 버튼 자리에 2c 의 `NumberKeypad` 가 열리고(처음 값 `generallyMovableQty`, 상한도 같다), 문장이 `옮길 선반을 찍으세요 · {N}개`. 선반을 찍으면 바로 옮긴다(`useMoveStock`, 사유 `재배치`, 평소 선반 기억 없음, `screen: '/inventory'`). 지금 재고 이동 화면처럼 보내기 전에 `assertInboundWorkflowCapability` 로 서버 호환을 확인하고, 안 되면 옮기기 버튼을 끄고 그 오류 문구를 보인다. 멱등 키는 받을 선반을 찍을 때마다 새로 만들고, 보내는 동안의 스캔은 무시한다(같은 요청이 두 번 나가지 않는다). 거절이면 옮기기 모드를 연 채 빨간 글, 결과 모름은 작업 잠금. 지금 선반과 같은 선반을 찍으면 `같은 선반이에요 · 다른 선반을 찍어 주세요`. 성공 토스트 `{from} → {to} · {N}개 옮겼어요`, 옮기기 모드는 닫히고 왼쪽은 원래 선반 그대로. Esc 는 옮기기 취소. 옮기기 모드에서 찍은 코드가 선반이 아니면 `선반을 찍어 주세요`.
 9. **라벨 출력(F9)**: 고른 상품 라벨 1장. 2c 발주 입고와 같은 `fetchSkuLabels(api, { size, items: [{ skuId, copies: 1 }] })` + `usePrintLabels`, 크기는 기기 값(`SKU_LABEL_SIZE_KEY`). 토스트 `라벨 1장을 프린터로 보냈어요`. `usePrintLabels().run` 의 결과가 `sent` 일 때만 이 토스트이고, 그 밖(프린터 미설정·출력 실패·만들 라벨 없음)은 2c `PoReceiveWork` 와 같은 문구로 알린다.
@@ -67,7 +67,7 @@
 **Interfaces:**
 - Produces: `LocationContentItemDto` 에 `imageFileIds: string[]`, `barcode: string | null`. 앱 `domains/movement/types.ts` 의 `LocationContentItem` 에 `imageFileIds?: string[]`, `barcode?: string | null`(옛 core 대비 선택).
 - Produces: `AdjustStockDto.expectedQuantity?: number`(`@IsOptional() @IsInt() @Min(0)`). 있으면 조정 트랜잭션 안에서 그 위치 ON_HAND 원장 수(행이 없으면 0)와 비교해 다르면 409 `{ code: 'STOCK_QUANTITY_CHANGED' }` 로 거절. 원장 행은 `FOR UPDATE` 로 읽어 비교와 기록 사이에 다른 조정이 끼지 못하게 한다. 앱 `AdjustStockInput.expectedQuantity?: number`.
-- Produces: 예약 보호 거절 `ConflictException` 에 `code: 'RESERVATION_PINNED'`. 지금 문구(물류앱이 머리로 알아본다)는 그대로 message 로 남긴다 — 전역 필터가 `{ code, message }` 를 둘 다 내보내는지 스펙으로 확인.
+- 예약 보호 거절은 바꾸지 않는다(옛 앱 호환). `adjustUp` 의 기대 수량 비교는 기존 상자 → 재고 잠금 뒤에서 한다 — 앞에 재고 잠금을 하나 더 두면 배정 잠금 순서가 뒤집힌다.
 
 - [ ] **Step 1:** 통합 스펙 넷:
   - `getLocationContents 는 줄마다 대표 사진 id 와 대표 바코드를 싣는다` — 사진 둘(대표 먼저)·바코드 있는 SKU 와 둘 다 없는 SKU 를 한 선반에 넣고 `imageFileIds` 가 `[대표, 다른]` / `[]`, `barcode` 가 대표 바코드 / `null`.
@@ -115,7 +115,7 @@
 **Files:**
 - Create: `native/warehouse-app/src/station/find/AdjustDialog.tsx`, `adjustRejection.ts`(거절 코드 → 문구)
 - Create: `native/warehouse-app/src/station/ui/Toast.tsx`; Modify: `native/warehouse-app/src/station/inbound/PoReceiveWork.tsx`(토스트를 `useToast` 로)
-- Modify: `FindWork.tsx`, `FindWork.test.tsx`, `native/warehouse-app/src/domains/inventory/useAdjustStock.ts`(`expectedQuantity` 싣기, `onSuccess` 에 `['location-contents']` 무효화), `native/warehouse-app/src/core/data/httpClient.ts`(확정 거절 목록에 `BATCH_CONTROLLED_STOCK`·`STOCK_QUANTITY_CHANGED`·`RESERVATION_PINNED`) + 그 스펙
+- Modify: `FindWork.tsx`, `FindWork.test.tsx`, `native/warehouse-app/src/domains/inventory/useAdjustStock.ts`(`expectedQuantity` 싣기, `onSuccess` 에 `['location-contents']` 무효화), `native/warehouse-app/src/core/data/httpClient.ts`(확정 거절 목록에 `BATCH_CONTROLLED_STOCK`·`STOCK_QUANTITY_CHANGED`) + 그 스펙
 
 **Interfaces:**
 - Consumes: Task 2 의 `shelf`, 고른 줄(`LocationContentItem`).
@@ -126,9 +126,9 @@
   - `수량 20 을 누르면 창이 열리고 키 1·8 을 누르면 20 → 18 개 · 2개 줄어요`, 사유를 고르기 전과 수가 그대로일 때 `18개로 저장` 이 꺼져 있다.
   - `분실을 고르고 저장하면 delta -2, expectedQuantity 20, reason 분실, locationId 지금 선반으로 보내고 토스트 루가래쉬 실크모 A-01-01 18개로 고쳤어요` 가 뜬 뒤 다시 읽은 수가 보인다.
   - `창 안 키: 숫자는 새 수, ←→ 사유, Enter 저장, Esc 그만두기`, `처음 수 를 누르면 20 으로 돌아간다`, `↑↓ 로 고른 줄에서 Enter 를 누르면 그 줄의 창이 열린다`.
-  - `STOCK_QUANTITY_CHANGED 거절이면 그사이 수가 25개로 바뀌었어요 · 다시 확인해 주세요 가 보이고 창의 처음 수가 25`; `BATCH_CONTROLLED_STOCK`·`INBOUND_ORIGIN_STOCK_PROTECTED`·`RESERVATION_PINNED` 거절은 각 문구(작업 실행기를 거친 저장된 거절로도 같은 문구).
+  - `STOCK_QUANTITY_CHANGED 거절이면 그사이 수가 25개로 바뀌었어요 · 다시 확인해 주세요 가 보이고 창의 처음 수가 25`; `BATCH_CONTROLLED_STOCK`·`INBOUND_ORIGIN_STOCK_PROTECTED` 거절은 각 문구(작업 실행기를 거친 저장된 거절로도 같은 문구), 예약 보호 거절(409 `Conflict`, 문구 머리 `주문이 잡아 둔 재고`)은 예약 문구.
   - `거절 뒤 다시 누르면 새 멱등 키`; `보내는 동안 두 번 눌러도 요청은 하나`.
-  - `httpClient: BATCH_CONTROLLED_STOCK·STOCK_QUANTITY_CHANGED·RESERVATION_PINNED 409 는 확정 거절`.
+  - `httpClient: BATCH_CONTROLLED_STOCK·STOCK_QUANTITY_CHANGED 409 는 확정 거절`.
   - `stockAdjust 권한이 없으면 수는 글자로 보이고 머리에 고칠 수 있다는 말이 없다`.
   - `조정 결과를 모르는 작업이 있으면 수량 버튼이 꺼진다`.
   - `창이 열려 있을 때 스캔은 무시한다`.
