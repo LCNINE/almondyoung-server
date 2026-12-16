@@ -791,6 +791,22 @@ describe('FindWork', () => {
       expect(adjusts()[0].body).toMatchObject({ delta: -2 });
     });
 
+    it('Tab 으로 저장 버튼에 간 뒤 Enter 를 누르면 한 번 저장한다', async () => {
+      const { adjusts } = await setup();
+      await openSilk();
+      await typeHuman(['1', '8']);
+      await userEvent.click(
+        within(dialog()).getByRole('button', { name: '분실' })
+      );
+
+      saveButton().focus();
+      await userEvent.keyboard('{Enter}');
+
+      await waitFor(() => expect(adjusts()).toHaveLength(1));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(adjusts()).toHaveLength(1);
+    });
+
     it('창을 Esc 로 닫으면 초점이 수량 버튼으로 돌아온다', async () => {
       await setup();
       await openSilk();
@@ -1051,6 +1067,80 @@ describe('FindWork', () => {
       await waitFor(() =>
         expect(view.router.state.location.pathname).toBe('/stocktaking')
       );
+    });
+
+    it('목적 선반을 찾는 중에 Esc 로 그만두면 이동을 보내지 않는다', async () => {
+      let release: () => void = () => undefined;
+      const { moves } = await setup({
+        shelfGate: (code) =>
+          code === 'B-01-01'
+            ? new Promise<void>((resolve) => {
+                release = resolve;
+              })
+            : undefined,
+      });
+      await openSilkShelf();
+      press('F8');
+      await screen.findByText('옮길 선반을 찍으세요 · 18개');
+
+      scan('B-01-01');
+      press('Escape');
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      expect(moves()).toHaveLength(0);
+      expect(screen.getByText('상품이나 선반을 찍으세요')).toBeInTheDocument();
+    });
+
+    it('이동 결과를 모를 때 Esc 로 나오면 다른 선반은 계속 찍어 볼 수 있다', async () => {
+      await setup({
+        move: () => {
+          throw new Error('network');
+        },
+      });
+      await openSilkShelf();
+      press('F8');
+      scan('B-01-01');
+      await waitFor(() =>
+        expect(screen.getByRole('region', { name: '찾기' })).toHaveAttribute(
+          'aria-busy',
+          'true'
+        )
+      );
+
+      press('Escape');
+      scan('IN-01');
+
+      await waitFor(() =>
+        expect(screen.getByText('IN-01에 있는 상품')).toBeInTheDocument()
+      );
+    });
+
+    it('옮기는 중에는 수량 버튼이 꺼진다', async () => {
+      await setup();
+      await openSilkShelf();
+
+      press('F8');
+
+      await screen.findByText('옮길 선반을 찍으세요 · 18개');
+      expect(
+        within(rowOf('실크모') as HTMLElement).getByRole('button', {
+          name: /개 고치기$/,
+        })
+      ).toBeDisabled();
+    });
+
+    it('옮길 수를 지운 뒤 누른 숫자는 뒤에 붙는다', async () => {
+      await setup();
+      await openSilkShelf();
+      press('F8');
+      await screen.findByText('옮길 선반을 찍으세요 · 18개');
+
+      await typeHuman(['Backspace', '2']);
+
+      expect(
+        screen.getByText('옮길 선반을 찍으세요 · 12개')
+      ).toBeInTheDocument();
     });
 
     it('이동 결과를 모르는 작업이 있으면 F8 이 꺼진다', async () => {

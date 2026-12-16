@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { cn } from '../../core/design/cn';
+import { preventScanEnterActivation } from '../../core/hardware/scan/hidScanBoundary';
 import { useHumanKeys } from '../../core/hardware/scan/useScanner';
 
 const FIND_ADJUST_REASONS = [
@@ -53,8 +54,8 @@ export function AdjustDialog({
   }, []);
 
   const keepFocus = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Enter' && event.target !== box.current) {
-      event.preventDefault();
+    if (event.key === 'Enter') {
+      preventScanEnterActivation(event.nativeEvent);
 
       return;
     }

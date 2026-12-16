@@ -104,6 +104,7 @@ function FindContent({
   const labels = usePrintLabels(prefs, print);
   const [moving, setMoving] = useState<Moving | null>(null);
   const freshQty = useRef(true);
+  const moveSending = useRef(false);
   const { signal } = useFeedback();
   const [shelf, setShelf] = useState<Shelf | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
@@ -167,7 +168,13 @@ function FindContent({
 
   const onScan = async (raw: string) => {
     const code = raw.trim();
-    if (!code || busy.current || adjusting || !warehouseId) {
+    if (
+      !code ||
+      busy.current ||
+      adjusting ||
+      (moving && moveSending.current) ||
+      !warehouseId
+    ) {
       signal('error');
 
       return;
@@ -182,7 +189,7 @@ function FindContent({
       if (!mounted.current || mine !== choice.current) return;
 
       if (moving && found.kind === 'shelf') {
-        await moveTo(moving, { id: found.id, code: found.code });
+        void moveTo(moving, { id: found.id, code: found.code }, mine);
 
         return;
       }
@@ -234,8 +241,8 @@ function FindContent({
     )
   );
 
-  const moveTo = async (plan: Moving, to: Shelf) => {
-    if (!warehouseId) return;
+  const moveTo = async (plan: Moving, to: Shelf, token: number) => {
+    if (!warehouseId || moveSending.current) return;
 
     const from = plan.shelf;
     if (to.id === from.id) {
@@ -244,8 +251,11 @@ function FindContent({
       return;
     }
 
+    moveSending.current = true;
     try {
       if (runtime) await assertInboundWorkflowCapability(runtime);
+      if (!mounted.current || token !== choice.current) return;
+
       await move.mutateAsync({
         warehouseId,
         skuId: plan.row.skuId,
@@ -264,6 +274,8 @@ function FindContent({
       signal('success');
     } catch (error) {
       if (mounted.current) fail(errorMessage(error));
+    } finally {
+      moveSending.current = false;
     }
   };
 
@@ -291,7 +303,7 @@ function FindContent({
   };
 
   const startAdjust = (row: LocationContentItem) => {
-    if (!editable || locked || !shelf) {
+    if (!editable || locked || moving || !shelf) {
       signal('error');
 
       return;
@@ -359,8 +371,10 @@ function FindContent({
   useHumanKeys((key: string) => {
     if (moving) {
       if (/^\d$/.test(key)) typeQty(Number(key));
-      else if (key === 'Backspace')
+      else if (key === 'Backspace') {
+        freshQty.current = false;
         setMoving({ ...moving, qty: Math.floor(moving.qty / 10) });
+      }
 
       return;
     }
@@ -473,6 +487,7 @@ function FindContent({
       ...FIND_ACTIONS.cancel,
       enabled: moving !== null,
       run: () => {
+        choice.current += 1;
         setMoving(null);
         setAlert(null);
       },
@@ -580,7 +595,7 @@ function FindContent({
                         setPicked(pickedOf(row));
                       }}
                       onEdit={editable ? () => startAdjust(row) : undefined}
-                      editLocked={locked}
+                      editLocked={locked || moving !== null}
                     />
                   ))}
                 </ol>
