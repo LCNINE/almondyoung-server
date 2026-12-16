@@ -111,6 +111,22 @@ describe('LoginScreen', () => {
     ).toBeInTheDocument();
   });
 
+  it('다른 사람으로 로그인이 실패한 뒤 다시 눌러도 계정을 새로 묻는다', async () => {
+    const login = vi
+      .fn<Session['login']>()
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValue(undefined);
+    renderLogin({ session: stubSession({ login }) });
+
+    await userEvent.click(
+      screen.getByRole('button', { name: '다른 사람으로 로그인' })
+    );
+    await screen.findByRole('alert');
+    await userEvent.click(screen.getByRole('button', { name: '로그인' }));
+
+    expect(login).toHaveBeenLastCalledWith(undefined, 'login');
+  });
+
   it('로그인이 실패하면 다시 누르라고 알린다', async () => {
     const login = vi.fn(async () => {
       throw new Error('boom');

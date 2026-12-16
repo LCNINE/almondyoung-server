@@ -15,7 +15,6 @@ import {
 import { Wrench } from 'lucide-react';
 import { useWarehouse } from '../app/warehouse-context';
 import { useWorkerIdentity } from '../app/useWorkerIdentity';
-import { touchLastWorker } from '../app/lastWorker';
 import { cn } from '../core/design/cn';
 import { ShellChromeContext } from '../core/design/shellChrome';
 import { useDeveloperMode } from '../core/diagnostics/DeveloperModeProvider';
@@ -118,15 +117,6 @@ function ShellFrame() {
     [navigate]
   );
   useStationActions(tabActions);
-
-  useEffect(() => {
-    if (workerName === null) return;
-
-    touchLastWorker(workerName);
-    const timer = setInterval(() => touchLastWorker(workerName), 60_000);
-
-    return () => clearInterval(timer);
-  }, [workerName]);
 
   // 오류·완료 테두리는 탭을 옮기면 사라진다 — 스캔이 없는 화면에서 영영 남지 않게
   useEffect(() => clearFlash(), [pathname, clearFlash]);

@@ -24,15 +24,13 @@ export function remainingText(counts: WorkCounts): string {
     ([key, label, more]) =>
       [counts[key], label, more !== null && counts[more]] as const
   );
+  if (values.some(([value]) => value === null)) return '불러오는 중…';
+
   const left = values.flatMap(([value, label, more]) =>
     value !== null && value > 0 ? [`${label} ${value}${more ? '+' : ''}`] : []
   );
 
-  if (left.length > 0) return left.join(' · ');
-
-  return values.some(([value]) => value === null)
-    ? '불러오는 중…'
-    : '남은 일 없음';
+  return left.length > 0 ? left.join(' · ') : '남은 일 없음';
 }
 
 function Choice({
@@ -44,7 +42,7 @@ function Choice({
   last: boolean;
   onPick(): void;
 }) {
-  const counts = useWorkCounts(warehouse.id);
+  const counts = useWorkCounts(warehouse.id, { attention: false });
   const sub = [last && '지난번에 쓴 창고', remainingText(counts)]
     .filter(Boolean)
     .join(' · ');

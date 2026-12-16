@@ -4,6 +4,7 @@ import { Warehouse as WarehouseIcon } from 'lucide-react';
 import { useIsAuthenticated } from '../session-context';
 import { useWarehouse } from '../warehouse-context';
 import { useWorkerIdentity } from '../useWorkerIdentity';
+import { touchLastWorker } from '../lastWorker';
 import { isStationDevice } from '../station';
 import { StationShell } from '../../station/StationShell';
 import { WarehouseGate } from '../../station/warehouse/WarehouseGate';
@@ -19,6 +20,16 @@ export function AuthedLayout() {
   useEffect(() => {
     if (!authed) navigate({ to: '/login' });
   }, [authed, navigate]);
+
+  const workerName = worker.status === 'ready' ? worker.identity.name : null;
+  useEffect(() => {
+    if (workerName === null) return;
+
+    touchLastWorker(workerName);
+    const timer = setInterval(() => touchLastWorker(workerName), 60_000);
+
+    return () => clearInterval(timer);
+  }, [workerName]);
   // 셸 선택은 여기 한 곳(스펙 §4). 스테이션은 탭 셸 안에 화면을 그리고, 핸드헬드는 지금 그대로다.
   if (isStationDevice())
     return warehouseId ? <StationShell /> : <WarehouseGate />;

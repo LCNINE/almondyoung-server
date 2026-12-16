@@ -22,17 +22,22 @@ export function LoginScreen({
   const [last, setLast] = useState(() => readLastWorker(prefs));
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [switching, setSwitching] = useState(false);
 
   async function login(asSomeoneElse: boolean) {
     if (asSomeoneElse) {
       forgetLastWorker(prefs);
       setLast(null);
+      setSwitching(true);
     }
 
     setBusy(true);
     setFailed(false);
     try {
-      await session.login(undefined, asSomeoneElse ? 'login' : undefined);
+      await session.login(
+        undefined,
+        asSomeoneElse || switching ? 'login' : undefined
+      );
     } catch {
       setFailed(true);
     } finally {

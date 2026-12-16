@@ -26,10 +26,16 @@ const COUNTS: Record<string, WorkCounts> = {
     putawayMore: true,
   },
   w2: { ...EMPTY, outbound: 0, inbound: 2, putaway: 0, returns: 0 },
+  w3: { ...EMPTY, outbound: 9 },
 };
 
 vi.mock('../work/useWorkCounts', () => ({
-  useWorkCounts: (id: string) => COUNTS[id],
+  useWorkCounts: (id: string, options: { attention?: boolean }) => {
+    if (options.attention !== false)
+      throw new Error('먼저 볼 것은 부르지 않는다');
+
+    return COUNTS[id];
+  },
 }));
 
 vi.mock('../../domains/warehouse/useWarehouses', () => ({
@@ -77,6 +83,7 @@ describe('remainingText', () => {
       })
     ).toBe('남은 일 없음');
     expect(remainingText({ ...EMPTY, outbound: 0 })).toBe('불러오는 중…');
+    expect(remainingText(COUNTS.w3)).toBe('불러오는 중…');
   });
 });
 

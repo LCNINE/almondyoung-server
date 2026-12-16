@@ -113,6 +113,31 @@ describe('router guard integration (스테이션)', () => {
     expect(screen.queryByRole('navigation', { name: '작업' })).toBeNull();
   });
 
+  it('창고를 고르면 어느 경로에서 왔든 출고 화면이다', async () => {
+    const { session, setAuthed } = makeStub();
+    setAuthed(true);
+    const api: ApiClient = {
+      request: (async (opts: { path: string }) =>
+        opts.path === '/inventory/warehouses'
+          ? [{ id: 'w1', name: '부천 물류창고', location: null }]
+          : client.request(opts as never)) as unknown as ApiClient['request'],
+    };
+    const router = renderAppRouter(
+      ['/inbound/quick'],
+      session,
+      createMemoryPrefs(),
+      api
+    );
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /부천 물류창고/ })
+    );
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/outbound')
+    );
+  });
+
   it('sends an unauthenticated user to the login screen', async () => {
     const { session } = makeStub();
     renderApp(session);
