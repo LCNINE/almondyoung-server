@@ -8,6 +8,7 @@ import {
   keyEntry,
 } from './commandSheet';
 import { PO_RECEIVE_ACTIONS } from './inbound/poReceiveActions';
+import { PUTAWAY_ACTIONS } from './inbound/putawayActions';
 import { RETURNS_ACTIONS } from './returns/returnsActions';
 
 describe('명령 바코드 시트', () => {
@@ -93,5 +94,15 @@ describe('명령 바코드 시트', () => {
 
   it('Esc 는 시트에 Esc 로 적는다', () => {
     expect(keyEntry({ key: 'Escape', label: '내려놓기' }).caption).toBe('Esc');
+  });
+
+  it('다섯째 절은 적치 — 화면 선언 상수에서', () => {
+    expect(COMMAND_SHEET_SECTIONS[4].title).toBe('적치');
+    expect(COMMAND_SHEET_SECTIONS[4].actions).toEqual([
+      { key: 'F8', label: PUTAWAY_ACTIONS.part.label },
+      { key: 'F9', label: PUTAWAY_ACTIONS.undo.label },
+      { key: 'F12', label: PUTAWAY_ACTIONS.more.label },
+      { key: 'Escape', label: PUTAWAY_ACTIONS.cancel.label },
+    ]);
   });
 });

@@ -2,6 +2,7 @@ import type { ActionSpec } from './actions';
 import { encodeCode128B } from './code128';
 import { commandCodeOfDigit, commandCodeOfKey } from './commandCode';
 import { PO_RECEIVE_ACTIONS } from './inbound/poReceiveActions';
+import { PUTAWAY_ACTIONS } from './inbound/putawayActions';
 import { INSPECTION_ACTIONS } from './outbound/inspectionActions';
 import { RETURNS_ACTIONS } from './returns/returnsActions';
 import { STATION_TABS } from './tabs';
@@ -58,6 +59,15 @@ export const COMMAND_SHEET_SECTIONS: readonly CommandSheetSection[] = [
       PO_RECEIVE_ACTIONS.short,
       PO_RECEIVE_ACTIONS.label,
       PO_RECEIVE_ACTIONS.back,
+    ]),
+  },
+  {
+    title: '적치',
+    actions: mergeByKey([
+      PUTAWAY_ACTIONS.part,
+      PUTAWAY_ACTIONS.undo,
+      PUTAWAY_ACTIONS.more,
+      PUTAWAY_ACTIONS.cancel,
     ]),
   },
 ];

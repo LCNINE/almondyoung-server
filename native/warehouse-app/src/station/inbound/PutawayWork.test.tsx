@@ -1,0 +1,443 @@
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { ApiError, type ApiClient } from '../../core/data/httpClient';
+import type { WorkRuntime } from '../../core/operations/OperationContext';
+import { createTestWorkRuntime } from '../../domains/inbound/__fixtures__/workRuntime';
+import type { PutawayPendingItem } from '../../domains/inbound/types';
+import {
+  press,
+  renderStation,
+  scan,
+  stationPrefs,
+  typeHuman,
+} from '../outbound/__fixtures__/renderStation';
+import { PutawayWork } from './PutawayWork';
+
+const item = (
+  lineId: string,
+  skuId: string,
+  skuName: string,
+  pendingQty: number,
+  extra: Partial<PutawayPendingItem> = {}
+): PutawayPendingItem => ({
+  source: 'purchase_order',
+  canPutaway: true,
+  putawayBlockReason: null,
+  lineId,
+  skuId,
+  skuName,
+  skuCode: skuId.toUpperCase(),
+  pendingQty,
+  originLocationId: 'zone-1',
+  originLocationCode: 'IN-01',
+  receivedAt: new Date().toISOString(),
+  ...extra,
+});
+
+const SHELVES: Record<string, { id: string; code: string }[][]> = {
+  'A-01-08': [[{ id: 'loc-a', code: 'A-01-08' }]],
+  'B-02-01': [
+    [{ id: 'loc-b10', code: 'B-02-010' }],
+    [{ id: 'loc-b', code: 'B-02-01' }],
+  ],
+  'C-03-02': [[{ id: 'loc-c', code: 'C-03-02' }]],
+};
+
+const SKU_OF: Record<string, string> = { '8801': 's1', '8802': 's2' };
+
+interface Call {
+  path: string;
+  method?: string;
+  body?: unknown;
+  idempotencyKey?: string;
+}
+
+async function setup(
+  hooks: {
+    items?: PutawayPendingItem[];
+    pages?: PutawayPendingItem[][];
+    listFails?: boolean;
+    putaway?: (body: { quantity: number }) => void;
+    workLogId?: boolean;
+  } = {}
+) {
+  const pending = new Map<string, PutawayPendingItem>();
+  const pages = hooks.pages ?? [
+    hooks.items ?? [
+      item('l1', 's1', '실크모', 30, {
+        barcode: '8801',
+        usualLocationCode: 'A-01-08',
+      }),
+      item('l2', 's2', '글루', 5, {
+        barcode: '8802',
+        canRememberUsual: true,
+      }),
+    ],
+  ];
+  for (const page of pages)
+    for (const row of page) pending.set(row.lineId, { ...row });
+  const placed = new Map<string, { lineId: string; quantity: number }>();
+  const calls: Call[] = [];
+  let logs = 0;
+  const client: ApiClient = {
+    request: (async (o: Call) => {
+      calls.push(o);
+      if (o.path.startsWith('/inbound/putaway/pending')) {
+        if (hooks.listFails) throw new ApiError('GET → 503', 503);
+
+        const cursor = new URLSearchParams(o.path.split('?')[1]).get('cursor');
+        const index = cursor ? Number(cursor) : 0;
+        const ids = new Set(pages[index].map((row) => row.lineId));
+
+        return {
+          nextCursor: index + 1 < pages.length ? String(index + 1) : null,
+          total: pending.size,
+          truncated: false,
+          items: [...pending.values()].filter((row) => ids.has(row.lineId)),
+        };
+      }
+      if (o.path.startsWith('/locations/warehouses/')) {
+        const qs = new URLSearchParams(o.path.split('?')[1]);
+        const search = qs.get('search') ?? '';
+        if (search === 'ERR') throw new ApiError('GET → 503', 503);
+
+        const found = SHELVES[search] ?? [];
+        const page = Number(qs.get('page') ?? 1);
+
+        return {
+          items: found[page - 1] ?? [],
+          total:
+            Math.max(0, found.length - 1) * 100 + (found.at(-1)?.length ?? 0),
+        };
+      }
+      if (o.path.startsWith('/inventory/skus?barcode=')) {
+        const id = SKU_OF[o.path.split('=')[1]];
+
+        return id
+          ? [
+              {
+                id,
+                code: id,
+                name: id,
+                currentStock: 0,
+                safetyStock: 0,
+                barcodes: [],
+              },
+            ]
+          : [];
+      }
+      if (o.path === '/inbound/putaway') {
+        const body = o.body as { lineId: string; quantity: number };
+        hooks.putaway?.(body);
+        const row = pending.get(body.lineId);
+        if (!row || row.pendingQty < body.quantity)
+          throw new ApiError('POST /inbound/putaway → 400', 400, 'BAD_REQUEST');
+
+        row.pendingQty -= body.quantity;
+        if (row.pendingQty === 0) pending.delete(body.lineId);
+        logs += 1;
+        const workLogId = `log-${logs}`;
+        placed.set(workLogId, {
+          lineId: body.lineId,
+          quantity: body.quantity,
+        });
+
+        return {
+          success: true,
+          usualShelfSet: (o.body as { rememberAsUsual?: boolean })
+            .rememberAsUsual,
+          ...(hooks.workLogId === false ? {} : { workLogId }),
+        };
+      }
+      if (o.path === '/inbound/putaway/cancel') {
+        const { workLogId } = o.body as { workLogId: string };
+        const done = placed.get(workLogId);
+        if (done) {
+          const original = pages
+            .flat()
+            .find((row) => row.lineId === done.lineId);
+          const row = pending.get(done.lineId);
+          if (row) row.pendingQty += done.quantity;
+          else if (original)
+            pending.set(done.lineId, {
+              ...original,
+              pendingQty: done.quantity,
+            });
+        }
+
+        return { success: true };
+      }
+      throw new Error(`${o.path} → 404`);
+    }) as unknown as ApiClient['request'],
+  };
+  const runtime = createTestWorkRuntime(client) as unknown as WorkRuntime;
+  const prefs = stationPrefs();
+  const view = renderStation(() => <PutawayWork />, {
+    runtime,
+    prefs,
+    path: '/putaway',
+  });
+
+  return {
+    view,
+    pending,
+    puts: () => calls.filter((call) => call.path === '/inbound/putaway'),
+    cancels: () =>
+      calls.filter((call) => call.path === '/inbound/putaway/cancel'),
+    lists: () =>
+      calls.filter((call) => call.path.startsWith('/inbound/putaway/pending')),
+  };
+}
+
+const lineOf = (name: string) =>
+  screen
+    .getByRole('list', { name: '선반에 올릴 상품' })
+    .querySelector(`[data-sku-name="${name}"]`) as HTMLElement;
+
+const countOf = (name: string) =>
+  lineOf(name)?.querySelector('[data-col="count"]')?.textContent;
+
+const ready = () =>
+  waitFor(() =>
+    expect(document.querySelector('[data-sku-name="실크모"]')).not.toBeNull()
+  );
+
+describe('PutawayWork', () => {
+  it('선반을 찍으면 지금 줄의 남은 수 전부를 그 선반에 바로 올린다', async () => {
+    const { puts } = await setup();
+    await ready();
+    expect(screen.getByText('선반을 찍으세요')).toBeInTheDocument();
+    expect(
+      screen.getByText('적치 · 입고기본존에 2종 35개')
+    ).toBeInTheDocument();
+    const side = screen.getByRole('region', { name: '지금 올릴 상품' });
+    expect(within(side).getByText('A-01-08')).toBeInTheDocument();
+    expect(
+      within(side).getByText(/선반을 찍으면 30개가 올라가요/)
+    ).toBeInTheDocument();
+
+    scan('A-01-08');
+
+    await waitFor(() => expect(countOf('실크모')).toBe('30 / 30'));
+    expect(puts()).toHaveLength(1);
+    expect(puts()[0].body).toMatchObject({
+      lineId: 'l1',
+      toLocationId: 'loc-a',
+      quantity: 30,
+    });
+    expect(lineOf('실크모').textContent).toContain('다 올림');
+    await waitFor(() =>
+      expect(lineOf('글루')).toHaveAttribute('aria-current', 'true')
+    );
+  });
+
+  it('평소 선반이 아닌 선반을 찍어도 묻지 않고 올린다', async () => {
+    const { puts } = await setup();
+    await ready();
+
+    scan('C-03-02');
+
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].body).toMatchObject({
+      lineId: 'l1',
+      toLocationId: 'loc-c',
+      quantity: 30,
+    });
+  });
+
+  it('상품을 찍으면 그 상품 줄이 지금 줄이 된다', async () => {
+    await setup();
+    await ready();
+
+    scan('8802');
+
+    await waitFor(() =>
+      expect(lineOf('글루')).toHaveAttribute('aria-current', 'true')
+    );
+    const side = screen.getByRole('region', { name: '지금 올릴 상품' });
+    expect(within(side).getByText(/글루 · 5개/)).toBeInTheDocument();
+  });
+
+  it('일부만 올리기로 10 을 고르면 다음 선반에 10개만 올리고 남은 20 이 지금 줄로 남는다', async () => {
+    const { puts } = await setup();
+    await ready();
+
+    press('F8');
+    expect(
+      screen.getByRole('group', { name: '숫자 키패드' })
+    ).toBeInTheDocument();
+    await typeHuman(['1', '0']);
+    expect(
+      await screen.findByText('10개만 올려요 · 선반을 찍으세요')
+    ).toBeInTheDocument();
+
+    scan('A-01-08');
+
+    await waitFor(() => expect(countOf('실크모')).toBe('10 / 30'));
+    expect(puts()[0].body).toMatchObject({ quantity: 10 });
+    expect(lineOf('실크모')).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByText('선반을 찍으세요')).toBeInTheDocument();
+  });
+
+  it('방금 올린 것 되돌리기는 두 번 눌러 마지막 적치를 취소한다', async () => {
+    const { cancels } = await setup();
+    await ready();
+    scan('A-01-08');
+    await waitFor(() => expect(countOf('실크모')).toBe('30 / 30'));
+
+    press('F9');
+    expect(
+      await screen.findByText(
+        '한 번 더 누르면 A-01-08 의 30개를 입고존으로 돌려요 · 선반에서 꺼내 입고존에 놓아 주세요'
+      )
+    ).toBeInTheDocument();
+    expect(cancels()).toHaveLength(0);
+    press('F9');
+
+    await waitFor(() => expect(cancels()).toHaveLength(1));
+    expect(cancels()[0].body).toMatchObject({ workLogId: 'log-1' });
+    await waitFor(() => expect(countOf('실크모')).toBe('0 / 30'));
+    expect(
+      screen.getByRole('button', { name: /방금 올린 것 되돌리기/ })
+    ).toBeDisabled();
+  });
+
+  it('응답에 작업 기록 id 가 없으면 되돌리기 버튼이 꺼진다', async () => {
+    await setup({ workLogId: false });
+    await ready();
+    scan('A-01-08');
+    await waitFor(() => expect(countOf('실크모')).toBe('30 / 30'));
+
+    expect(
+      screen.getByRole('button', { name: /방금 올린 것 되돌리기/ })
+    ).toBeDisabled();
+  });
+
+  it('평소 선반을 기억할 수 있는 줄만 찍은 선반을 기억한다', async () => {
+    const { puts } = await setup();
+    await ready();
+    scan('A-01-08');
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].body).not.toHaveProperty('rememberAsUsual');
+    expect(screen.queryByText(/평소 선반으로 정했어요/)).toBeNull();
+
+    await waitFor(() =>
+      expect(lineOf('글루')).toHaveAttribute('aria-current', 'true')
+    );
+    scan('C-03-02');
+
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(puts()[1].body).toMatchObject({ rememberAsUsual: true });
+    expect(
+      await screen.findByText(/평소 선반으로 정했어요: C-03-02/)
+    ).toBeInTheDocument();
+  });
+
+  it('남은 수 초과로 거절되면 목록을 다시 읽고 다음 적치는 새 키다', async () => {
+    let first = true;
+    const { puts, pending, lists } = await setup({
+      putaway: () => {
+        if (!first) return;
+
+        first = false;
+        const row = pending.get('l1');
+        if (row) row.pendingQty = 12;
+      },
+    });
+    await ready();
+    const before = lists().length;
+
+    scan('A-01-08');
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await waitFor(() => expect(lists().length).toBeGreaterThan(before));
+    await waitFor(() => expect(countOf('실크모')).toBe('0 / 12'));
+
+    scan('A-01-08');
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(puts()[1].body).toMatchObject({ quantity: 12 });
+    expect(puts()[1].idempotencyKey).not.toBe(puts()[0].idempotencyKey);
+  });
+
+  it('선반 검색 첫 페이지에 같은 코드가 없으면 다음 페이지까지 보고 선반으로 올린다', async () => {
+    const { puts } = await setup();
+    await ready();
+
+    scan('B-02-01');
+
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].body).toMatchObject({ toLocationId: 'loc-b' });
+  });
+
+  it('선반 조회가 실패하면 상품으로 넘기지 않는다', async () => {
+    const { puts } = await setup();
+    await ready();
+
+    scan('ERR');
+
+    expect(
+      await screen.findByText('선반을 찾지 못했어요 · 다시 찍어 주세요')
+    ).toBeInTheDocument();
+    expect(puts()).toHaveLength(0);
+  });
+
+  it('목록이 여러 페이지면 이어 읽는다', async () => {
+    await setup({
+      pages: [[item('l1', 's1', '실크모', 30)], [item('l3', 's3', '패드', 4)]],
+    });
+    await ready();
+
+    await waitFor(() => expect(countOf('패드')).toBe('0 / 4'));
+    expect(
+      screen.getByText('적치 · 입고기본존에 2종 34개')
+    ).toBeInTheDocument();
+  });
+
+  it('목록을 불러오지 못하면 빈 목록과 다른 안내를 보인다', async () => {
+    await setup({ listFails: true });
+
+    expect(
+      await screen.findByText('목록을 불러오지 못했어요')
+    ).toBeInTheDocument();
+    expect(screen.queryByText('올릴 상품이 없어요')).toBeNull();
+  });
+
+  it('올릴 상품이 없으면 올릴 상품이 없어요', async () => {
+    await setup({ items: [] });
+
+    expect(await screen.findByText('올릴 상품이 없어요')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /다른 적치 보기/ })
+    ).toBeEnabled();
+  });
+
+  it('다른 적치 보기는 지금 적치 화면을 연다', async () => {
+    const { view } = await setup();
+    await ready();
+
+    press('F12');
+
+    await waitFor(() =>
+      expect(view.router.state.location.search).toMatchObject({ all: 1 })
+    );
+    expect(view.router.state.location.pathname).toBe('/putaway');
+  });
+
+  it('보내는 동안은 다른 선반을 찍어도 보내지 않는다', async () => {
+    let open: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const { puts } = await setup({ putaway: () => void gate });
+    await ready();
+    await userEvent.click(lineOf('실크모'));
+
+    scan('A-01-08');
+    scan('C-03-02');
+    await act(async () => open());
+
+    await waitFor(() => expect(countOf('실크모')).toBe('30 / 30'));
+    expect(puts()).toHaveLength(1);
+  });
+});
