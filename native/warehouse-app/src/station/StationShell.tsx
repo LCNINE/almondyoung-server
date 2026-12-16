@@ -75,6 +75,7 @@ function ShellFrame() {
   const navigate = useNavigate();
   const { warehouseId, warehouseName } = useWarehouse();
   const worker = useWorkerIdentity();
+  const workerName = worker.status === 'ready' ? worker.identity.name : null;
   const counts = useWorkCounts(warehouseId);
   const trouble = useStationTrouble();
   const batch = useStationStatus(activeTabOf(pathname)?.key ?? null).find(
@@ -207,7 +208,7 @@ function ShellFrame() {
         open={panel}
         onToggle={(next) => setPanel((now) => (now === next ? null : next))}
         warehouseName={warehouseName}
-        workerName={worker.status === 'ready' ? worker.identity.name : null}
+        workerName={workerName}
         trouble={trouble}
         notice={
           <>

@@ -154,6 +154,7 @@ export async function loginWithDeepLink(deps: {
 export async function loginWithLoopback(deps: {
   manager: ReturnType<typeof createTokenManager>;
   onStep?: (step: string) => void;
+  prompt?: 'login';
 }): Promise<void> {
   const step = deps.onStep ?? (() => {});
 
@@ -171,7 +172,7 @@ export async function loginWithLoopback(deps: {
   await openUrl(
     buildAuthorizeUrl(
       { ...oidcConfig, redirectUri },
-      { state, nonce, challenge }
+      { state, nonce, challenge, prompt: deps.prompt }
     )
   );
 

@@ -1,10 +1,17 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react';
+import { WarehouseChoices } from '../../station/warehouse/WarehouseChoices';
 import { WarehousePicker } from './WarehousePicker';
 
 const FOCUSABLE =
   'button:not([disabled]), a[href], input, select, [tabindex]:not([tabindex="-1"])';
 
-export function WarehouseDialog({ onClose }: { onClose: () => void }) {
+export function WarehouseDialog({
+  onClose,
+  station = false,
+}: {
+  onClose: () => void;
+  station?: boolean;
+}) {
   const dialog = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
 
@@ -73,7 +80,11 @@ export function WarehouseDialog({ onClose }: { onClose: () => void }) {
         <p className="mb-1 text-[13px] text-[#71717a]">
           고른 창고의 출고 · 입고 · 재고만 보여요
         </p>
-        <WarehousePicker onPicked={onClose} />
+        {station ? (
+          <WarehouseChoices onPicked={onClose} />
+        ) : (
+          <WarehousePicker onPicked={onClose} />
+        )}
       </div>
     </div>
   );
