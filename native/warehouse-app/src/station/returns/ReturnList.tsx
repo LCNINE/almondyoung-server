@@ -24,10 +24,6 @@ const STAGE_LABEL: Record<ReceivingItem['stage'], string> = {
 
 const NO_FILTER = { q: '', barcode: '' };
 
-/**
- * 받을 반품 목록 — 위가 먼저 할 일(검수만 남음 → 덜 옴 → 아직 안 옴, 서버가 정렬한다).
- * F9·숫자 = 검색, 상품 스캔 = 그 상품의 반품(하나면 바로 연다), ↑↓·Enter·클릭 = 연다.
- */
 export function ReturnList({
   warehouseId,
   onOpen,

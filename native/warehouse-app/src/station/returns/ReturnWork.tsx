@@ -68,6 +68,8 @@ type Pending =
   | { stage: 'inspection'; body: InspectionBody; view: ReturnView };
 type Armed = 'finish' | 'short' | 'discard' | null;
 
+const arrivalsInFlight = new Map<string, string>();
+
 const STUCK = '다시 읽지 못했어요 — 이 반품을 다시 열어 확인하세요';
 
 export function ReturnWork({
@@ -89,7 +91,9 @@ export function ReturnWork({
 }) {
   const api = useApiClient();
   const { signal } = useFeedback();
-  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [idempotencyKey] = useState(
+    () => arrivalsInFlight.get(opened.id) ?? crypto.randomUUID()
+  );
   const [view, setView] = useState(opened);
   const [opening] = useState(() => {
     const first = startTally(opened, firstScan);
@@ -387,12 +391,15 @@ export function ReturnWork({
     try {
       if (step.stage === 'arrival') {
         let arrived: ReturnView;
+        arrivalsInFlight.set(view.id, step.body.idempotencyKey);
         try {
           arrived = await recordArrival(api, view.id, step.body);
         } catch (error) {
           await fail(error, step);
 
           return;
+        } finally {
+          arrivalsInFlight.delete(view.id);
         }
 
         const next = afterArrival(tallyRef.current);
@@ -640,6 +647,8 @@ export function ReturnWork({
             complete={complete}
             held={totals.held > 0}
             armedNote={finishArmed}
+            locked={locked}
+            finishLabel={actions[2].label}
             view={view}
             onChoose={chooseOpen}
             onMark={mark}
@@ -826,6 +835,8 @@ function ReturnSide({
   onMark,
   onCancel,
   onFinish,
+  locked,
+  finishLabel,
 }: {
   row: TallyRow | null;
   said: Mark | null;
@@ -838,6 +849,8 @@ function ReturnSide({
   onMark(from: Mark, to: Mark): void;
   onCancel(): void;
   onFinish(): void;
+  locked: boolean;
+  finishLabel: string;
 }) {
   const BIG =
     'flex w-full flex-col items-start gap-1 rounded-xl border-2 border-[#1d4ed8] bg-white px-5 py-4 text-left';
@@ -872,6 +885,7 @@ function ReturnSide({
             <div className="flex flex-col gap-2">
               <button
                 type="button"
+                disabled={locked}
                 className={BIG}
                 onClick={() => onMark('good', 'rejected')}
               >
@@ -884,6 +898,7 @@ function ReturnSide({
               </button>
               <button
                 type="button"
+                disabled={locked}
                 className={BIG}
                 onClick={() => onMark('good', 'held')}
               >
@@ -896,6 +911,7 @@ function ReturnSide({
               </button>
               <button
                 type="button"
+                disabled={locked}
                 onClick={onCancel}
                 className="self-start rounded-[10px] border border-[#d4d4d8] px-4 py-2 text-[15px] font-bold"
               >
@@ -905,6 +921,7 @@ function ReturnSide({
           ) : said === 'rejected' || said === 'held' ? (
             <button
               type="button"
+              disabled={locked}
               onClick={() => onMark(said, 'good')}
               className="self-start rounded-[10px] border border-[#d4d4d8] px-4 py-2 text-[15px] font-bold"
             >
@@ -913,6 +930,7 @@ function ReturnSide({
           ) : row.good > 0 ? (
             <button
               type="button"
+              disabled={locked}
               onClick={onChoose}
               className="self-start rounded-[10px] border border-[#d4d4d8] px-4 py-2 text-[15px] font-bold"
             >
@@ -928,7 +946,7 @@ function ReturnSide({
             onClick={onFinish}
             className="flex items-center justify-center gap-2 rounded-xl bg-[#1d4ed8] px-5 py-4 text-xl font-bold text-white"
           >
-            검수 끝내기 <KeyTag>F10</KeyTag>
+            {finishLabel} <KeyTag>F10</KeyTag>
           </button>
           <p
             className={cn(

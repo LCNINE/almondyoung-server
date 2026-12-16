@@ -843,6 +843,32 @@ describe('덜 왔어요', () => {
   });
 });
 
+describe('보내는 중 탭을 나갔다 돌아오면', () => {
+  it('다시 연 화면이 진행 중인 도착의 키를 이어 써 같은 소포가 두 번 도착하지 않는다', async () => {
+    const { server } = setupReturns({ returns: [TWO] });
+    await openReturn('O-1005');
+    await scanAll(['8805001'], ['cri-5a', '1 / 2']);
+    const release = server.holdWrites();
+    press('F11');
+    await act(async () => {});
+
+    press('F2');
+    await screen.findByText('page /outbound/batches');
+    press('F7');
+    await openReturn('O-1005');
+    await scanAll(['8805001'], ['cri-5a', '1 / 2']);
+    press('F11');
+    await act(async () => {});
+    release();
+
+    await waitFor(() => expect(arrivalPosts(server)).toHaveLength(2));
+    await act(async () => {});
+    const posts = arrivalPosts(server);
+    expect(posts[1].idempotencyKey).toBe(posts[0].idempotencyKey);
+    expect(server.view('cr-5').lines[0].items[0].arrivedQty).toBe(1);
+  });
+});
+
 describe('결과를 모르는 쓰기', () => {
   it('도착을 모르면 잠그고 F10 이 같은 키·같은 본문으로 다시 보낸 뒤 검수까지', async () => {
     const { server } = setupReturns({ returns: [TWO] });
@@ -890,6 +916,34 @@ describe('결과를 모르는 쓰기', () => {
     press('F10');
 
     await screen.findByText(/O-1003 검수까지 끝냈어요/);
+    const posts = inspectionPosts(server);
+    expect(posts).toHaveLength(2);
+    expect(posts[1]).toEqual(posts[0]);
+  });
+
+  it('새 도착 뒤 검수만 503 이면 도착은 한 번, 같은 검수 본문을 다시 보낸다', async () => {
+    const { server } = setupReturns({ returns: [TWO] });
+    await openReturn('O-1005');
+    await scanAll(['8805001', '8805001', '8805002'], ['cri-5b', '1 / 1']);
+    press('F8');
+    await typeHuman(['2']);
+    server.failNext({ method: 'POST', status: 503, write: 'inspection' });
+    press('F10');
+    await screen.findByText('한 번 더 누르면 CS 확인으로 넘겨요');
+    press('F10');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '결과를 확인하지 못했어요 — F10 다시 보내기'
+    );
+    expect(marksOf('cri-5b')).toBe('8805002 · 양품 0 · 불량 0 · 보류 1');
+    expect(
+      within(side()).getByRole('button', { name: /다시 보내기/ })
+    ).toBeInTheDocument();
+
+    press('F10');
+
+    await screen.findByText(/O-1005 검수까지 끝냈어요 — CS 확인으로 넘겼어요/);
+    expect(arrivalPosts(server)).toHaveLength(1);
     const posts = inspectionPosts(server);
     expect(posts).toHaveLength(2);
     expect(posts[1]).toEqual(posts[0]);
