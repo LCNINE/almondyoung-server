@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Save } from 'lucide-react';
+import type { ProductInfoSuggestion } from '@packages/product-description';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -16,6 +17,13 @@ import { AiPromptSelect, BUILTIN_PRESET_VALUE } from './ai-prompt-select';
 import { MarkdownImageUploadButton } from './markdown-image-upload-button';
 import { ProductDescriptionMarkdown } from './product-description-markdown';
 import { insertAtCursor } from './product-description-insert';
+import { ProductInfoFields } from './product-info-fields';
+import {
+  type ProductInfoDraft,
+  type ProductInfoDraftKey,
+  fillEmptyProductInfo,
+  toProductInfoSaveDto,
+} from './product-info-fill';
 import {
   SELECTED_PRESET_STORAGE_KEY,
   useAiPromptPresets,
@@ -25,8 +33,9 @@ type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialValue: string;
+  initialInfo: ProductInfoDraft;
   productName?: string;
-  onSave: (value: string) => void;
+  onSave: (value: string, info: ProductInfoDraft) => void;
   pending: boolean;
 };
 
@@ -34,18 +43,25 @@ export function ProductDescriptionFocusEditor({
   open,
   onOpenChange,
   initialValue,
+  initialInfo,
   productName,
   onSave,
   pending,
 }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState(initialValue);
+  const [info, setInfo] = useState(initialInfo);
+  const [aiFilled, setAiFilled] = useState<ProductInfoDraftKey[]>([]);
   const [presetId, setPresetId] = useState(BUILTIN_PRESET_VALUE);
   const { presets, refresh } = useAiPromptPresets(open);
 
   // 저장 후에도 오버레이는 열려 있으므로, 저장된 값으로의 재-seed 는 '열릴 때'에만 한다.
   useEffect(() => {
-    if (open) setDraft(initialValue);
+    if (!open) return;
+
+    setDraft(initialValue);
+    setInfo(initialInfo);
+    setAiFilled([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -81,7 +97,10 @@ export function ProductDescriptionFocusEditor({
     textareaRef.current?.focus();
   };
 
-  const applyAiDraft = (markdown: string) => {
+  const applyAiDraft = (
+    markdown: string,
+    suggestion: ProductInfoSuggestion
+  ) => {
     if (draft.trim().length > 0) {
       const confirmed = window.confirm(
         '작성 중인 내용을 AI 초안으로 덮어쓸까요? 되돌릴 수 없습니다.'
@@ -89,13 +108,21 @@ export function ProductDescriptionFocusEditor({
       if (!confirmed) return;
     }
     setDraft(markdown);
+
+    const { next, filled } = fillEmptyProductInfo(info, suggestion);
+    setInfo(next);
+    setAiFilled((current) => [...new Set([...current, ...filled])]);
   };
+
+  const infoChanged =
+    JSON.stringify(toProductInfoSaveDto(info)) !==
+    JSON.stringify(toProductInfoSaveDto(initialInfo));
 
   const handleOpenChange = (next: boolean) => {
     // dirty 판정은 저장 매핑(공백만 → null → '')과 동일하게 정규화해서 비교한다.
     // 그래야 공백만 입력 후 저장한 직후 닫을 때 false "미저장" 경고가 뜨지 않는다.
     const normalizedDraft = draft.trim().length > 0 ? draft : '';
-    if (!next && normalizedDraft !== initialValue) {
+    if (!next && (normalizedDraft !== initialValue || infoChanged)) {
       const confirmed = window.confirm(
         '저장하지 않은 변경이 있습니다. 편집을 닫을까요?'
       );
@@ -113,11 +140,20 @@ export function ProductDescriptionFocusEditor({
         {/* pr-14: 우상단 기본 닫기(X) 버튼과 저장 버튼이 겹치지 않도록 여백 확보 */}
         <DialogHeader className="flex flex-row items-center justify-between gap-2 border-b px-4 py-3 pr-14 text-left">
           <DialogTitle>상품 상세설명 편집</DialogTitle>
-          <Button size="sm" disabled={pending} onClick={() => onSave(draft)}>
+          <Button size="sm" disabled={pending} onClick={() => onSave(draft, info)}>
             <Save data-icon="inline-start" />
             {pending ? '저장 중...' : '저장'}
           </Button>
         </DialogHeader>
+
+        <div className="px-4 pt-4">
+          <ProductInfoFields
+            value={info}
+            onChange={setInfo}
+            aiFilled={aiFilled}
+            disabled={pending}
+          />
+        </div>
 
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-2">
           {/* 에디터: 좁을 땐 위(order-1), 넓을 땐 오른쪽(order-2) */}
