@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import * as postgres from 'postgres';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { DbService } from '@app/db';
 import { makeDb } from '../../../fulfillment/services/__support__';
@@ -200,6 +200,9 @@ describeIfDb('입고예정 읽기 파리티 (DB integration)', () => {
           receivedQty: 0,
           outstandingQty: 10,
           expectedArrival: '2026-09-20',
+          barcode: null,
+          imageFileIds: [],
+          usualLocationCode: null,
         },
         {
           skuId: fx.skuB,
@@ -209,6 +212,9 @@ describeIfDb('입고예정 읽기 파리티 (DB integration)', () => {
           receivedQty: 2,
           outstandingQty: 3,
           expectedArrival: '2026-09-15',
+          barcode: null,
+          imageFileIds: [],
+          usualLocationCode: null,
         },
       ].sort((left, right) => left.skuId.localeCompare(right.skuId));
 
@@ -274,6 +280,40 @@ describeIfDb('입고예정 읽기 파리티 (DB integration)', () => {
 
       expect(header.expectedArrival).toEqual(new Date('2026-09-15T00:00:00.000Z'));
       expect(list[0].expectedDate).toBe(header.expectedArrival?.toISOString().slice(0, 10));
+    });
+  });
+
+  it('발주 줄이 대표 바코드·사진 id·이 창고 평소 선반 코드를 싣는다', async () => {
+    await inRollback(async (trx) => {
+      const fx = await seedFixture(trx);
+      const suffix = randomUUID().slice(0, 8);
+      const uploadId = randomUUID();
+      const [shelf] = await trx
+        .insert(wmsTables.locations)
+        .values({ warehouseId: fx.nonSellableWarehouseId, code: `S-${suffix}`, locationType: 'zone', isActive: true })
+        .returning();
+      await trx.update(wmsTables.skus).set({ primaryLocationId: shelf.id }).where(eq(wmsTables.skus.id, fx.skuA));
+      await trx.insert(wmsTables.skuBarcodes).values([
+        { skuId: fx.skuA, barcode: `B-${suffix}`, isPrimary: false },
+        { skuId: fx.skuA, barcode: `A-${suffix}`, isPrimary: true },
+      ]);
+      await trx.insert(wmsTables.skuImages).values({ skuId: fx.skuA, uploadId, isPrimary: true });
+
+      const [order] = await new PurchaseOrderExpectedArrivalReader(boundDbService(trx)).listByWarehouse(
+        fx.nonSellableWarehouseId,
+        trx,
+      );
+
+      expect(order.lines.find((line) => line.skuId === fx.skuA)).toMatchObject({
+        barcode: `A-${suffix}`,
+        imageFileIds: [uploadId],
+        usualLocationCode: `S-${suffix}`,
+      });
+      expect(order.lines.find((line) => line.skuId === fx.skuB)).toMatchObject({
+        barcode: null,
+        imageFileIds: [],
+        usualLocationCode: null,
+      });
     });
   });
 

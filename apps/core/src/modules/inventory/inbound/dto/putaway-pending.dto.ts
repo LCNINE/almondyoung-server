@@ -50,6 +50,21 @@ export class PutawayPendingItemDto {
     example: 'A-01-01',
   })
   usualLocationCode?: string | null;
+
+  @ApiProperty({
+    description: '대표 바코드. 없으면 null, 옛 서버는 보내지 않는다',
+    type: String,
+    nullable: true,
+    required: false,
+    example: '8801234567890',
+  })
+  barcode?: string | null;
+
+  @ApiProperty({
+    description: '평소 선반이 비어 있어 이번 적치로 정할 수 있다. 옛 서버는 보내지 않는다',
+    required: false,
+  })
+  canRememberUsual?: boolean;
 }
 
 export class PutawayPendingListDto {
@@ -79,7 +94,11 @@ export class TodayPutawayItemDto {
   @ApiProperty() quantity: number;
   @ApiProperty() toLocationId: string;
   @ApiProperty() toLocationCode: string;
-  @ApiPropertyOptional({ enum: ['scan', 'typed', 'picked'], nullable: true }) shelfInput: 'scan' | 'typed' | 'picked' | null;
+  @ApiPropertyOptional({ enum: ['scan', 'typed', 'picked'], nullable: true }) shelfInput:
+    | 'scan'
+    | 'typed'
+    | 'picked'
+    | null;
   @ApiProperty() canceled: boolean;
   @ApiProperty({ description: '지금 취소할 수 있는지 — 취소 안 했고 선반에 그만큼 남아 있을 때' }) canCancel: boolean;
 }

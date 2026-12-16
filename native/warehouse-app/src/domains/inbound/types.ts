@@ -9,6 +9,12 @@ export interface ExpectedArrivalLine {
   receivedQty: number;
   outstandingQty: number;
   expectedArrival: string | null;
+  /** 옛 서버는 보내지 않는다. */
+  barcode?: string | null;
+  /** 옛 서버는 보내지 않는다. */
+  imageFileIds?: string[];
+  /** 발주 창고의 평소 선반. 옛 서버는 보내지 않는다. */
+  usualLocationCode?: string | null;
 }
 
 export interface PurchaseOrderArrival {
@@ -177,6 +183,10 @@ export interface PutawayPendingItem {
   imageFileIds?: string[];
   /** 이 창고의 평소 선반. 옛 서버는 보내지 않는다. */
   usualLocationCode?: string | null;
+  /** 옛 서버는 보내지 않는다. */
+  barcode?: string | null;
+  /** 평소 선반이 비어 있어 이번 적치로 정할 수 있다. 옛 서버는 보내지 않는다. */
+  canRememberUsual?: boolean;
 }
 
 export interface PutawayPendingResult {

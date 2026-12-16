@@ -101,7 +101,11 @@ export function usePutaway() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ summary, ...input }: WithSummary<PutawayInput>) =>
-      api.request<{ success: boolean; usualShelfSet?: boolean }>({
+      api.request<{
+        success: boolean;
+        usualShelfSet?: boolean;
+        workLogId?: string;
+      }>({
         method: 'POST',
         path: '/inbound/putaway',
         body: input,
