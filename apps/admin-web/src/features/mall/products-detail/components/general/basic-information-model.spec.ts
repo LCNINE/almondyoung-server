@@ -195,9 +195,9 @@ describe('basic information editing model', () => {
         toProductInfoDto({
           capacity: '  50ml  ',
           manufacturer: '',
-          usage: '  롤링 후 세척  ',
+          origin: '  대한민국  ',
         })
-      ).toEqual({ capacity: '50ml', usage: '롤링 후 세척' });
+      ).toEqual({ capacity: '50ml', origin: '대한민국' });
     });
 
     it('returns null when nothing is filled — 이름만 고치고 저장해도 «변경됨» 으로 잡히지 않게', () => {

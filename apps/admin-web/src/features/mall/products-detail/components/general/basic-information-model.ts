@@ -65,12 +65,6 @@ export const PRODUCT_INFO_FIELDS: Array<{
   },
   { key: 'manufacturer', label: '제조사', placeholder: '예: 미곤아카데미' },
   { key: 'material', label: '소재', placeholder: '예: 티타늄 합금' },
-  {
-    key: 'usage',
-    label: '사용방법',
-    placeholder: '사용 순서·주의사항',
-    multiline: true,
-  },
 ];
 
 export type BasicInformationFormValues = {
