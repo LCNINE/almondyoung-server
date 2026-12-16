@@ -1,4 +1,6 @@
 import type { UpdateProductMasterVersion } from '../../../catalog.types';
+import type { ProductInfoJson } from '../../../schema/catalog.schema';
+import { mergeProductInfo } from './form-export.sheets';
 import type { BulkItemPayload, FlatFields, RowError } from './bulk-session.types';
 
 export interface ImageResolver {
@@ -50,6 +52,7 @@ export function buildVersionData(
   fields: FlatFields,
   payload: BulkItemPayload,
   images: ImageResolver,
+  baseProductInfo: ProductInfoJson | null = null,
 ): { data: UpdateProductMasterVersion; errors: RowError[] } {
   const data: UpdateProductMasterVersion = {};
   const errors: RowError[] = [];
@@ -74,6 +77,9 @@ export function buildVersionData(
     const value = raw(key);
     data[key] = value === '' ? null : value;
   }
+
+  const productInfo = mergeProductInfo(baseProductInfo, (column) => (touched(column) ? raw(column) : undefined));
+  if (productInfo !== undefined) data.productInfo = productInfo;
 
   if (touched('description')) {
     const value = raw('description');

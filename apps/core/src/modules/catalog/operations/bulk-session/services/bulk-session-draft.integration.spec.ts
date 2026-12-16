@@ -526,6 +526,33 @@ describeIfDb('일괄 세션 drafting 레인 (실 Postgres + 실 Nest DI)', () =>
     expect(activeRules.basePriceRules[0].operationValue).toBe(10000);
   });
 
+  it('상품정보 열 하나만 고치면 남이 그사이 채운 다른 상품정보 칸이 살아있다', async () => {
+    const fx = await seedActiveProduct({ name: '네일스티커', brand: 'ACME', basePrice: 10000 });
+    const baseSnapshot = await renderSnapshot(fx.masterId);
+    expect(baseSnapshot.product.infoOrigin).toBe('');
+    const { sessionId, leaseToken } = await seedSession([
+      {
+        rowNumber: 1,
+        kind: 'update',
+        masterId: fx.masterId,
+        baseVersionId: fx.versionId,
+        baseSnapshot,
+        fields: { 'product.infoComposition': '1EA' },
+      },
+    ]);
+
+    const otherDraft = await versions.createDraftVersion(fx.versionId, randomUUID(), true);
+    await masters.updateVersion(otherDraft.id, { productInfo: { origin: '일본' } }, randomUUID());
+    await versions.publishVersion(otherDraft.id, randomUUID());
+
+    await jobManager.runDraftSlice({ sessionId, leaseToken, phase: 'drafting' });
+
+    const [item] = await readItems(sessionId);
+    expect(item.errorMessage).toBeNull();
+    const draft = await readVersion(item.draftVersionId as string);
+    expect(draft.productInfo).toEqual({ origin: '일본', composition: '1EA' });
+  });
+
   it('세션이 잠근 draft 는 개별 발행이 거부된다', async () => {
     const { draftVersionId } = await draftOneRow();
 

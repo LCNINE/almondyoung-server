@@ -19,6 +19,16 @@
 | 대표이미지키 | `thumbnailImageKey` |  |  |
 | 부가이미지키 | `additionalImageKeys` |  |  |
 | 상세설명 | `description` |  |  |
+| 상품번호 | `infoProductNumber` |  | 쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다. |
+| 상품무게 | `infoWeight` |  | 쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다. |
+| 상품규격 | `infoDimensions` |  | 쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다. |
+| 원산지 | `infoOrigin` |  | 쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다. |
+| 용량 | `infoCapacity` |  | 쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다. |
+| 구성 | `infoComposition` |  | 쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다. |
+| 유효일자 | `infoExpirationDate` |  | 쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다. |
+| 제조사 | `infoManufacturer` |  | 쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다. |
+| 상품정보소재 | `infoMaterial` |  | 쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다. 왼쪽의 소재 열과 다른 칸이다. |
+| 사용방법 | `infoUsage` |  | 쇼핑몰 상품정보 표에 나간다. 비우면 그 칸을 지운다. |
 | 별칭 | `alternativeName` |  |  |
 | 소재 | `material` |  |  |
 | 시중가 | `marketPrice` |  |  |

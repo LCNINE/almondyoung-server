@@ -139,7 +139,12 @@ export class BulkDraftApplier {
 
     // ③ 스칼라·이미지·카테고리 + 옵션 표시 변경. 수정 행은 옵션 구조를 못 바꾸므로
     //    optionRows 가 아니라 buildOptionModify(순수 함수, versionFields 만 본다)를 쓴다.
-    const { data, errors } = buildVersionData(versionFields, { ...input.payload, fields: versionFields }, input.images);
+    const { data, errors } = buildVersionData(
+      versionFields,
+      { ...input.payload, fields: versionFields },
+      input.images,
+      draft.productInfo ?? null,
+    );
     const { modify, errors: optionErrors } = buildOptionModify(versionFields);
     const all = [...errors, ...optionErrors];
     if (all.length > 0) throw new BadRequestError(formatRowErrors(all));
