@@ -15,7 +15,6 @@ import {
   markdownToMetaDescription,
   toMetaDescription,
 } from "@/lib/seo/meta-description"
-import { isVariantSoldOut } from "@/lib/utils/cart-availability"
 import { siteConfig } from "@/lib/config/site"
 import { Customer } from "@/lib/types/ui/medusa"
 import { listProducts } from "@lib/api/medusa/products"
@@ -23,6 +22,7 @@ import { getRegion } from "@lib/api/medusa/regions"
 import { Metadata } from "next"
 import { headers } from "next/headers"
 import { notFound } from "next/navigation"
+import { toOfferInventory } from "@/lib/seo/product-offer"
 
 const PRODUCT_DETAIL_FIELDS =
   "*variants.calculated_price,+variants.inventory_quantity,+variants.manage_inventory,+variants.allow_backorder,+variants.metadata,*variants.options,+metadata,+tags,*categories,*categories.parent_category,*categories.parent_category.parent_category"
@@ -156,9 +156,7 @@ export default async function Page(props: Props) {
   // 검색결과 별점·가격(rich snippet) + AI 파싱용 구조화 데이터.
   // 리뷰 0개면 aggregateRating 을 빼서 빈 별점 패널티를 피한다.
   const productUrl = `https://${siteConfig.domainName}/${params.countryCode}/products/${params.handle}`
-  const inStock = (pricedProduct.variants ?? []).some(
-    (v) => !isVariantSoldOut(v)
-  )
+  const offerInventory = toOfferInventory(pricedProduct.variants ?? [])
   // meta description 과 같은 우선순위의 발췌 텍스트. 없으면 속성 자체를 뺀다.
   const schemaDescription =
     ((pricedProduct.metadata?.seoDescription as string) || "").trim() ||
@@ -181,9 +179,7 @@ export default async function Page(props: Props) {
             "@type": "Offer",
             price: viewPrice.calculated_price_number,
             priceCurrency: viewPrice.currency_code.toUpperCase(),
-            availability: inStock
-              ? "https://schema.org/InStock"
-              : "https://schema.org/OutOfStock",
+            ...offerInventory,
             url: productUrl,
           },
         }
