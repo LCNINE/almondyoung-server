@@ -159,8 +159,9 @@ describe('반품 사유와 메모', () => {
       within(region()).getByText('반품 · 이서* 님이 보낸 상자')
     ).toBeInTheDocument();
     expect(within(region()).getByText('오배송 · 판매자 부담')).toHaveClass(
-      'bg-[#fff7e6]',
-      'text-[#9a681c]'
+      'bg-[#f4f4f5]',
+      'font-bold',
+      'text-[#18181b]'
     );
     expect(
       within(region()).getByText(`메모: ${PARTIAL.note}`)
@@ -262,6 +263,142 @@ describe('찍기', () => {
   });
 });
 
+const BIG: FakeReturn = {
+  id: 'cr-6',
+  orderNo: 'O-1006',
+  customerName: '최유나',
+  status: 'arrived',
+  requestedAt: '2026-10-23T01:00:00.000Z',
+  lines: [
+    {
+      id: 'crl-6a',
+      productName: '헤어밴드',
+      items: [
+        {
+          id: 'cri-6a',
+          skuName: '헤어밴드',
+          expectedQty: 12,
+          arrivedQty: 10,
+          barcodes: ['8806001'],
+        },
+      ],
+    },
+  ],
+};
+
+describe('Task 3 리뷰 — 입력', () => {
+  it('이미 도착이 두 자리여도 숫자로 누계를 친다', async () => {
+    setupReturns({ returns: [BIG] });
+    await openReturn('O-1006');
+
+    await typeHuman(['1', '2']);
+
+    expect(countOf('cri-6a')).toBe('12 / 12');
+  });
+
+  it('스캔 뒤 첫 숫자는 그 줄을 덮어쓴다', async () => {
+    setupReturns({ returns: [BIG] });
+    await openReturn('O-1006');
+    scan('8806001');
+    await waitFor(() => expect(countOf('cri-6a')).toBe('11 / 12'));
+
+    await typeHuman(['1', '0']);
+
+    expect(countOf('cri-6a')).toBe('10 / 12');
+  });
+
+  it('보류로 바꾼 뒤 같은 수를 쳐도 되돌리기와 나가기 확인이 남는다', async () => {
+    setupReturns({ returns: [READY] });
+    await openReturn('O-1003');
+    press('F8');
+    await typeHuman(['2']);
+
+    await typeHuman(['2']);
+
+    expect(
+      within(side()).getByRole('button', { name: '양품으로 되돌리기' })
+    ).toBeInTheDocument();
+
+    press('Escape');
+
+    expect(
+      await screen.findByText('한 번 더 누르면 찍은 것을 버려요')
+    ).toBeInTheDocument();
+  });
+
+  it('고르기 중 스캔과 숫자 명령이 한 번에 와도 표시는 새 상품 기준이다', async () => {
+    setupReturns({ returns: [TWO] });
+    await openReturn('O-1005');
+    scan('8805001');
+    await waitFor(() => expect(countOf('cri-5a')).toBe('1 / 2'));
+    press('F8');
+    await screen.findByText('불량인지 보류인지 고르세요');
+
+    act(() => {
+      for (const key of [...'8805002', 'Enter'])
+        window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: '1' }));
+    });
+
+    await waitFor(() => expect(countOf('cri-5b')).toBe('1 / 1'));
+    expect(marksOf('cri-5a')).toBe('8805001 · 양품 1 · 불량 0');
+    expect(itemRow('cri-5b')).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('없는 상품 안내는 줄을 바꾸면 걷힌다', async () => {
+    setupReturns({ returns: [TWO] });
+    await openReturn('O-1005');
+    scan('9999');
+    await screen.findByRole('alert');
+
+    await typeHuman(['ArrowDown']);
+
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('줄은 버튼이라 키보드로 고를 수 있다', async () => {
+    setupReturns({ returns: [TWO] });
+    await openReturn('O-1005');
+
+    fireEvent.click(
+      within(itemRow('cri-5b')).getByRole('button', { name: /브라운 크림/ })
+    );
+
+    expect(itemRow('cri-5b')).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('미도착으로 닫힌 반품에서 숨긴 상품을 찍어도 고른 줄이 남는다', async () => {
+    setupReturns({ returns: [{ ...PARTIAL, missingClosed: true }] });
+    await openReturn('O-1002');
+
+    scan('8801003');
+    await act(async () => {});
+
+    expect(itemRow('cri-2')).toHaveAttribute('aria-current', 'true');
+    expect(within(side()).getByText('헤어클립 집게핀')).toBeInTheDocument();
+  });
+
+  it('고르기 중에는 되돌리기를 기능키 바에 남기고, 오른쪽 바꾸기 버튼에 F8 을 적는다', async () => {
+    setupReturns({ returns: [TWO] });
+    await openReturn('O-1005');
+    scan('8805001');
+    await waitFor(() => expect(countOf('cri-5a')).toBe('1 / 2'));
+
+    expect(
+      within(side()).getByRole('button', { name: /불량으로 바꾸기\s*F8/ })
+    ).toBeInTheDocument();
+
+    press('F8');
+    await screen.findByText('불량인지 보류인지 고르세요');
+
+    await waitFor(() =>
+      expect(
+        bar().getByRole('button', { name: /F9\s*방금 찍은 것 되돌리기/ })
+      ).toBeInTheDocument()
+    );
+  });
+});
+
 describe('불량·보류로 바꾸기', () => {
   it('F8 은 고르기를 열고 1 은 불량, 줄과 오른쪽이 바뀐다', async () => {
     setupReturns({ returns: [TWO] });
@@ -297,7 +434,7 @@ describe('불량·보류로 바꾸기', () => {
     await waitFor(() => expect(countOf('cri-5a')).toBe('1 / 2'));
 
     fireEvent.click(
-      within(side()).getByRole('button', { name: '불량으로 바꾸기' })
+      within(side()).getByRole('button', { name: /불량으로 바꾸기/ })
     );
     fireEvent.click(
       await within(side()).findByRole('button', { name: /보류 · CS 확인/ })

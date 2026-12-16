@@ -70,15 +70,6 @@ type Armed = 'finish' | 'short' | 'discard' | null;
 
 const STUCK = '다시 읽지 못했어요 — 이 반품을 다시 열어 확인하세요';
 
-const SHOWN = [
-  RETURNS_ACTIONS.mark.id,
-  RETURNS_ACTIONS.finish.id,
-  RETURNS_ACTIONS.short.id,
-  RETURNS_ACTIONS.undo.id,
-  RETURNS_ACTIONS.back.id,
-];
-
-/** 반품 검수 — 소포 세기와 검수를 한 화면에서. 찍으면 양품으로 세고, 방금 찍은 상품만 불량이나 보류로 바꾼다 */
 export function ReturnWork({
   view: opened,
   firstScan,
@@ -110,7 +101,8 @@ export function ReturnWork({
   const [said, setSaid] = useState<Mark | null>(
     opening.counted ? 'good' : null
   );
-  const [choosing, setChoosing] = useState(false);
+  const [choosing, setChoosingState] = useState(false);
+  const choosingRef = useRef(false);
   const [armed, setArmed] = useState<Armed>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [stuck, setStuck] = useState(false);
@@ -120,7 +112,8 @@ export function ReturnWork({
     message: string;
     detail?: string;
   } | null>(null);
-  const [fresh, setFresh] = useState(true);
+  const freshRef = useRef(true);
+  const typedRef = useRef('');
 
   const openingSignaled = useRef(false);
   useEffect(() => {
@@ -138,14 +131,32 @@ export function ReturnWork({
   const complete = isComplete(view, tally);
   const currentId = tally.current ?? rows[0]?.item.id ?? null;
   const current = rows.find((row) => row.item.id === currentId) ?? null;
-  const touched = tally.counts.size > 0 || tally.history.length > 0;
   const locked = busy || pending !== null || stuck;
   const marked = totals.rejected + totals.held > 0;
+  const touched = tally.counts.size > 0 || tally.history.length > 0 || marked;
   const outcome = confirmOutcome(view);
 
   const commit = (next: Tally) => {
     tallyRef.current = next;
     setTally(next);
+  };
+
+  const setChoosing = (next: boolean) => {
+    choosingRef.current = next;
+    setChoosingState(next);
+  };
+
+  const setFresh = (next: boolean) => {
+    freshRef.current = next;
+  };
+
+  const currentRow = () => {
+    const now = tallyRows(view, tallyRef.current).filter(
+      (row) => !(closed && row.item.arrivedQty === 0)
+    );
+    const id = tallyRef.current.current ?? now[0]?.item.id;
+
+    return now.find((row) => row.item.id === id) ?? null;
   };
 
   const touch = (): boolean => {
@@ -171,6 +182,15 @@ export function ReturnWork({
       return;
     }
 
+    const hidden =
+      closed &&
+      result.kind === 'selected' &&
+      tallyRows(view, result.tally).some(
+        (row) =>
+          row.item.id === result.tally.current && row.item.arrivedQty === 0
+      );
+    if (hidden) return;
+
     commit(result.tally);
     setFresh(true);
     setAlert(null);
@@ -190,6 +210,7 @@ export function ReturnWork({
     commit(selectItem(tallyRef.current, itemId));
     setSaid(null);
     setFresh(true);
+    setAlert(null);
   };
 
   const mark = (from: Mark, to: Mark) => {
@@ -197,12 +218,15 @@ export function ReturnWork({
 
     setChoosing(false);
 
-    const next = markCurrent(
-      view,
-      { ...tallyRef.current, current: currentId },
-      from,
-      to
-    );
+    const row = currentRow();
+    const next = row
+      ? markCurrent(
+          view,
+          { ...tallyRef.current, current: row.item.id },
+          from,
+          to
+        )
+      : null;
     if (!next) {
       signal('error');
 
@@ -211,6 +235,7 @@ export function ReturnWork({
 
     commit(next);
     setSaid(to);
+    setAlert(null);
   };
 
   const chooseOpen = () => {
@@ -242,29 +267,34 @@ export function ReturnWork({
     setFresh(true);
   };
 
-  const edit = (next: (total: number) => number) => {
-    if (!touch() || !current) return;
+  const typeTotal = (next: (typed: string) => string) => {
+    const row = currentRow();
+    if (!touch() || !row) return;
 
-    const result = setTypedCount(
-      view,
-      tallyRef.current,
-      current.item.id,
-      next(current.counted)
+    const typed = next(
+      freshRef.current ? String(row.counted) : typedRef.current
     );
-    if (result.kind === 'over') {
+    const total = Number(typed || '0');
+    if (total > row.expected) {
       signal('error');
 
       return;
     }
 
-    commit(result.tally);
+    typedRef.current = typed;
     setFresh(false);
+    if (total === row.counted) return;
+
+    const result = setTypedCount(view, tallyRef.current, row.item.id, total);
+    if (result.kind === 'over') return;
+
+    commit(result.tally);
     setSaid(null);
     setAlert(null);
   };
 
   const typeDigit = (digit: number) => {
-    if (choosing) {
+    if (choosingRef.current) {
       if (digit === 1) mark('good', 'rejected');
       else if (digit === 2) mark('good', 'held');
       else signal('error');
@@ -272,15 +302,16 @@ export function ReturnWork({
       return;
     }
 
-    edit((total) => (fresh ? digit : total * 10 + digit));
+    const fresh = freshRef.current;
+    typeTotal((typed) => (fresh ? String(digit) : `${typed}${digit}`));
   };
   const typeRef = useRef(typeDigit);
   typeRef.current = typeDigit;
   useDigitCommands(useCallback((digit: number) => typeRef.current(digit), []));
   useHumanKeys((key: string) => {
     if (/^\d$/.test(key)) typeDigit(Number(key));
-    else if (key === 'Backspace' && !choosing)
-      edit((total) => Math.floor(total / 10));
+    else if (key === 'Backspace' && !choosingRef.current)
+      typeTotal((typed) => typed.slice(0, -1));
     else if ((key === 'ArrowUp' || key === 'ArrowDown') && rows.length > 0) {
       const index = Math.max(
         0,
@@ -298,7 +329,7 @@ export function ReturnWork({
     onActivity();
     if (inFlight.current) return;
 
-    if (choosing) {
+    if (choosingRef.current) {
       setChoosing(false);
 
       return;
@@ -533,7 +564,23 @@ export function ReturnWork({
   ];
   useStationActions(actions);
   useStationKeyHints(KEY_HINTS);
-  useShowActions(SHOWN);
+  const markDrawn =
+    !choosing &&
+    current !== null &&
+    current.good > 0 &&
+    said !== 'rejected' &&
+    said !== 'held';
+  useShowActions(
+    choosing
+      ? [RETURNS_ACTIONS.back.id]
+      : [
+          ...(markDrawn ? [RETURNS_ACTIONS.mark.id] : []),
+          ...(complete ? [RETURNS_ACTIONS.finish.id] : []),
+          RETURNS_ACTIONS.short.id,
+          RETURNS_ACTIONS.undo.id,
+          RETURNS_ACTIONS.back.id,
+        ]
+  );
 
   const sentence = choosing
     ? '불량인지 보류인지 고르세요'
@@ -736,14 +783,14 @@ function ReturnLine({
         emptyTestId="line-photo-empty"
         className="h-[72px] w-[72px] flex-none rounded-lg"
       />
-      <div className="min-w-0 flex-1">
+      <button type="button" className="min-w-0 flex-1 text-left">
         <strong className="block text-base leading-snug font-semibold">
           {row.item.skuName}
         </strong>
         <div data-col="marks" className="text-xs text-[#71717a] tabular-nums">
           {marks}
         </div>
-      </div>
+      </button>
       <div
         data-col="count"
         className="text-2xl font-bold whitespace-nowrap tabular-nums"
@@ -869,7 +916,7 @@ function ReturnSide({
               onClick={onChoose}
               className="self-start rounded-[10px] border border-[#d4d4d8] px-4 py-2 text-[15px] font-bold"
             >
-              불량으로 바꾸기
+              불량으로 바꾸기 <KeyTag>F8</KeyTag>
             </button>
           ) : null}
         </>
