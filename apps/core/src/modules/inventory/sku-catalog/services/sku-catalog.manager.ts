@@ -122,6 +122,7 @@ export class SkuCatalogManager {
       }
 
       if (stockType !== before.stockType) {
+        // allocation-settle: 재고 유형만 바뀌어 원장·예약이 그대로다 — 쇼핑몰 직배송 표시만 다시 계산한다
         await this.productSellableQuantity.recalculateAndPublishForSku(skuId, trx);
       }
 
