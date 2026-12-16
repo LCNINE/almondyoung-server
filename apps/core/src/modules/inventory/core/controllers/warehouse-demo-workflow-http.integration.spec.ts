@@ -70,7 +70,10 @@ describeIfDb('warehouse demo native runner → Core HTTP → PostgreSQL', () => 
     outbound = assembleOutboundWithDb(dbServiceFor(db));
     const { dbService, command, location, eventStore, idempotency, guard, reservations } = wiring;
     const catalogReader = new SkuCatalogReader(dbService);
-    const catalog = new SkuCatalogService(catalogReader, new SkuCatalogManager(dbService, catalogReader));
+    const catalog = new SkuCatalogService(
+      catalogReader,
+      new SkuCatalogManager(dbService, catalogReader, { recalculateAndPublishForSku: jest.fn() } as never),
+    );
     // 강제출고 권한을 도중에 거둘 수 있게 getter 로 둔다
     const byRole = {
       get worker(): readonly string[] {

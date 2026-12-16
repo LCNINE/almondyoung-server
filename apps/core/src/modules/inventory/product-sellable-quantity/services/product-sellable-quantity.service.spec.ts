@@ -37,6 +37,7 @@ describe('ProductSellableQuantityService.recalculateAndPublishForVariant', () =>
     isSellable: true,
     comingSoonDate: null,
     discontinuing: false,
+    unlimitedStock: false,
     reason: 'SELLABLE',
     preStockSellable: false,
     alwaysSellableZeroStock: false,

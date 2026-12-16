@@ -6,10 +6,13 @@ export const UNBOUNDED_SELLABLE_QUANTITY = 99_999_999;
 
 export type ProductAvailabilityOverride = 'manual_out_of_stock' | 'coming_soon' | null;
 
+export type ProductSellableComponentStockType = 'physical' | 'infinite' | 'drop_shipped' | 'consignment';
+
 export interface ProductSellableQuantityComponentInput {
   skuId: string;
   requiredQuantity: number;
   availableQuantity: number;
+  stockType?: ProductSellableComponentStockType;
 }
 
 export interface ProductSellableQuantityInput {
@@ -54,6 +57,7 @@ export interface ProductSellableQuantityResult {
   availabilityOverride: ProductAvailabilityOverride;
   comingSoonDate: string | null;
   discontinuing: boolean;
+  unlimitedStock: boolean;
   inboundDate?: string | null;
   inboundApproximate?: boolean;
   inboundSource?: 'manual' | 'purchase_order' | 'inbound_shipment' | null;
@@ -78,6 +82,7 @@ export function calculateProductSellableQuantity(
     availabilityOverride: input.availabilityOverride ?? null,
     comingSoonDate: input.comingSoonDate ?? null,
     discontinuing: input.discontinuing ?? false,
+    unlimitedStock: isUnlimitedStock(input),
     calculatedAt,
   };
 
@@ -216,6 +221,17 @@ export function calculateProductSellableQuantity(
     reason: comingSoon ? 'COMING_SOON' : 'INSUFFICIENT_COMPONENT_STOCK',
     components,
   };
+}
+
+const UNLIMITED_STOCK_TYPES: ReadonlySet<ProductSellableComponentStockType> = new Set(['drop_shipped', 'infinite']);
+
+// 창고 재고를 세지 않는 SKU(직배송·무한)로만 이뤄진 옵션 — 쇼핑몰이 숫자 대신 넉넉하다고 표시한다
+function isUnlimitedStock(input: ProductSellableQuantityInput): boolean {
+  if (input.availabilityOverride) return false;
+  if (input.matching?.status !== 'matched' || input.matching.strategy !== 'variant') return false;
+  if (input.components.length === 0) return false;
+
+  return input.components.every((component) => UNLIMITED_STOCK_TYPES.has(component.stockType ?? 'physical'));
 }
 
 function componentResults(

@@ -330,6 +330,7 @@ describe('calculateProductSellableQuantity', () => {
       availabilityOverride: null,
       comingSoonDate: null,
       discontinuing: false,
+      unlimitedStock: false,
       inboundDate: null,
       inboundApproximate: false,
       preStockSellable: false,
@@ -504,5 +505,101 @@ describe('calculateProductSellableQuantity', () => {
         discontinuing: false,
       }),
     ).toBe(true);
+  });
+  describe('직배송(unlimitedStock)', () => {
+    const alwaysSellable = {
+      id: 'matching-1',
+      status: 'matched' as const,
+      strategy: 'variant' as const,
+      preStockSellable: false,
+      alwaysSellableZeroStock: true,
+    };
+
+    it('모든 구성품이 직배송·무한 SKU 면 true', () => {
+      const result = calculateProductSellableQuantity(
+        makeInput({
+          matching: alwaysSellable,
+          components: [
+            { skuId: 'sku-1', requiredQuantity: 1, availableQuantity: 0, stockType: 'drop_shipped' },
+            { skuId: 'sku-2', requiredQuantity: 1, availableQuantity: 0, stockType: 'infinite' },
+          ],
+        }),
+        { now },
+      );
+
+      expect(result.unlimitedStock).toBe(true);
+      expect(toProductSellableQuantityChangedPayload(result).unlimitedStock).toBe(true);
+    });
+
+    it('실물 SKU 가 하나라도 섞이면 false', () => {
+      const result = calculateProductSellableQuantity(
+        makeInput({
+          matching: alwaysSellable,
+          components: [
+            { skuId: 'sku-1', requiredQuantity: 1, availableQuantity: 0, stockType: 'drop_shipped' },
+            { skuId: 'sku-2', requiredQuantity: 1, availableQuantity: 4, stockType: 'physical' },
+          ],
+        }),
+        { now },
+      );
+
+      expect(result.unlimitedStock).toBe(false);
+    });
+
+    it('stockType 을 모르면 실물로 본다', () => {
+      expect(calculateProductSellableQuantity(makeInput(), { now }).unlimitedStock).toBe(false);
+    });
+
+    it('void 매칭은 false', () => {
+      const result = calculateProductSellableQuantity(
+        makeInput({
+          matching: { ...alwaysSellable, strategy: 'void', alwaysSellableZeroStock: false },
+          components: [],
+        }),
+        { now },
+      );
+
+      expect(result.unlimitedStock).toBe(false);
+    });
+
+    it('출시예정·수동품절이면 false', () => {
+      const components = [
+        { skuId: 'sku-1', requiredQuantity: 1, availableQuantity: 0, stockType: 'drop_shipped' as const },
+      ];
+
+      for (const availabilityOverride of ['coming_soon', 'manual_out_of_stock'] as const) {
+        const result = calculateProductSellableQuantity(
+          makeInput({ matching: alwaysSellable, components, availabilityOverride }),
+          { now },
+        );
+
+        expect(result.unlimitedStock).toBe(false);
+      }
+    });
+
+    it('직배송 표시만 바뀌어도 변경으로 잡는다', () => {
+      const current = calculateProductSellableQuantity(
+        makeInput({
+          matching: alwaysSellable,
+          components: [{ skuId: 'sku-1', requiredQuantity: 1, availableQuantity: 0, stockType: 'drop_shipped' }],
+        }),
+        { now },
+      );
+
+      expect(
+        hasProductSellableQuantityProjectionChanged(current, {
+          masterId: current.masterId,
+          versionId: current.versionId,
+          matchingId: current.matchingId,
+          sellableQuantity: current.sellableQuantity,
+          stockBoundQuantity: current.stockBoundQuantity,
+          isSellable: current.isSellable,
+          reason: current.reason,
+          comingSoonDate: current.comingSoonDate,
+          discontinuing: current.discontinuing,
+          unlimitedStock: false,
+        }),
+      ).toBe(true);
+    });
   });
 });

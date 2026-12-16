@@ -35,7 +35,7 @@ describeIfDb('SkuCatalogManager × 배송 프로필 필수 (DB integration)', ()
       run: <T>(fn: (t: DbTx) => Promise<T>, tx?: DbTx): Promise<T> => fn(tx ?? trx),
     } as unknown as DbService<typeof wmsSchema>;
     const reader = new SkuCatalogReader(dbService);
-    const manager = new SkuCatalogManager(dbService, reader);
+    const manager = new SkuCatalogManager(dbService, reader, { recalculateAndPublishForSku: jest.fn() } as never);
     return { manager, service: new SkuCatalogService(reader, manager) };
   }
 

@@ -50,7 +50,10 @@ describeIfDb('inbound workflow capability → native runner → Core HTTP → Po
     const wiring = buildWiring(db);
     const { dbService, command, location, eventStore, idempotency, guard, reservations } = wiring;
     const catalogReader = new SkuCatalogReader(dbService);
-    const catalog = new SkuCatalogService(catalogReader, new SkuCatalogManager(dbService, catalogReader));
+    const catalog = new SkuCatalogService(
+      catalogReader,
+      new SkuCatalogManager(dbService, catalogReader, { recalculateAndPublishForSku: jest.fn() } as never),
+    );
     const module = await Test.createTestingModule({
       controllers: [WarehouseWorkContextController, InboundController, MovementController],
       providers: [

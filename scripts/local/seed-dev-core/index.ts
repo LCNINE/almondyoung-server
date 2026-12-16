@@ -101,7 +101,7 @@ async function main(): Promise<void> {
 
     // InboundService 와 발주 수령 Manager 를 Nest DI 없이 실제 협력자로 조립한다.
     const skuCatalogReader = new SkuCatalogReader(dbService);
-    const skuCatalogManager = new SkuCatalogManager(dbService, skuCatalogReader);
+    const skuCatalogManager = new SkuCatalogManager(dbService, skuCatalogReader, wired.sellable);
     const skuCatalogService = new SkuCatalogService(skuCatalogReader, skuCatalogManager);
     const idempotency = new InventoryIdempotencyService(dbService);
     const receiptKernel = new InboundReceiptKernel(
