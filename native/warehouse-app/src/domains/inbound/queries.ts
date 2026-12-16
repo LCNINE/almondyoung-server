@@ -96,7 +96,12 @@ export function usePutawayPending(
     ? [
         ...new Map(
           pages
-            .flatMap((page) => (Array.isArray(page.items) ? page.items : []))
+            .flatMap((page) =>
+              (Array.isArray(page.items) ? page.items : []).map((item) => ({
+                ...item,
+                requestedAt: page.requestedAt,
+              }))
+            )
             .map((item) => [item.lineId, item])
         ).values(),
       ]

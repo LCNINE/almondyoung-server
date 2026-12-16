@@ -16,6 +16,7 @@ import { seoulDate } from '../../domains/inbound/receiptHistory';
 import { usualShelfNotice } from '../../domains/inbound/RememberUsualToggle';
 import type { PutawayPendingItem } from '../../domains/inbound/types';
 import { useSkuByBarcode } from '../../domains/inventory/useSkuByBarcode';
+import { useSystemLocations } from '../../domains/inventory/useSkuDetail';
 import { findShelfByCode } from '../../domains/warehouse/findShelf';
 import {
   useDigitCommands,
@@ -32,7 +33,7 @@ import { NumberKeypad } from '../ui/NumberKeypad';
 import { WorkFrame, WorkSentence } from '../ui/WorkFrame';
 import { PUTAWAY_ACTIONS } from './putawayActions';
 
-const KEY_HINTS: readonly KeyHint[] = [];
+const KEY_HINTS: readonly KeyHint[] = [{ keys: '↑↓', label: '상품 고르기' }];
 
 interface Placement {
   lineId: string;
@@ -40,6 +41,12 @@ interface Placement {
   shelfCode: string;
   workLogId?: string;
   item: PutawayPendingItem;
+  sentAt: number;
+  at: number;
+}
+
+interface Trusted {
+  item: PutawayPendingItem | null;
   at: number;
 }
 
@@ -71,19 +78,19 @@ function receivedText(iso: string) {
 
 function buildRows(
   seen: Map<string, PutawayPendingItem>,
-  latest: Map<string, PutawayPendingItem>,
-  log: readonly Placement[],
-  requestedAt: number
+  trusted: Map<string, Trusted>,
+  log: readonly Placement[]
 ): Row[] {
   const rows: Row[] = [];
   for (const [lineId, known] of seen) {
     const mine = log.filter((entry) => entry.lineId === lineId);
-    const now = latest.get(lineId);
+    const view = trusted.get(lineId);
+    const now = view?.item ?? null;
     if (!now && mine.length === 0) continue;
 
     const placed = mine.reduce((sum, entry) => sum + entry.qty, 0);
     const unreflected = mine
-      .filter((entry) => entry.at > requestedAt)
+      .filter((entry) => entry.at > (view?.at ?? Number.NEGATIVE_INFINITY))
       .reduce((sum, entry) => sum + entry.qty, 0);
     const remaining = Math.max(0, (now?.pendingQty ?? 0) - unreflected);
     const total = placed + remaining;
@@ -101,6 +108,9 @@ function PutawayContent() {
   const navigate = useNavigate();
   const { signal } = useFeedback();
   const pending = usePutawayPending(warehouseId, 'all');
+  const zones = useSystemLocations(warehouseId);
+  const trusted = useRef(new Map<string, Trusted>());
+  const writing = useRef<{ lineId: string; sentAt: number } | null>(null);
   const putaway = usePutaway();
   const cancel = useCancelPutaway();
   const lookup = useSkuByBarcode();
@@ -138,18 +148,42 @@ function PutawayContent() {
     if (hasNextPage && !isFetchingNextPage && !isError) void fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, isError, fetchNextPage]);
 
+  const inboundZones = new Set(
+    (zones.data?.items ?? [])
+      .filter((location) => location.systemRole === 'inbound_default')
+      .map((location) => location.id)
+  );
   const latest = new Map(
-    (pending.data?.items ?? [])
-      .filter((item) => item.canPutaway)
+    (zones.isSuccess ? (pending.data?.items ?? []) : [])
+      .filter(
+        (item) =>
+          item.canPutaway &&
+          item.originLocationId !== null &&
+          inboundZones.has(item.originLocationId)
+      )
       .map((item) => [item.lineId, item])
   );
   for (const [lineId, item] of latest) seen.current.set(lineId, item);
-  const rows = buildRows(
-    seen.current,
-    latest,
-    log,
-    pending.data?.requestedAt ?? Number.NEGATIVE_INFINITY
-  );
+  if (pending.data && zones.isSuccess) {
+    const listedAt = pending.data.requestedAt;
+    for (const lineId of seen.current.keys()) {
+      const item = latest.get(lineId) ?? null;
+      const at = item?.requestedAt ?? listedAt;
+      const before = trusted.current.get(lineId);
+      if (before && at <= before.at) continue;
+
+      const crossed =
+        log.some(
+          (entry) =>
+            entry.lineId === lineId && entry.sentAt <= at && at < entry.at
+        ) ||
+        (writing.current?.lineId === lineId && writing.current.sentAt <= at);
+      if (before && crossed) continue;
+
+      trusted.current.set(lineId, { item, at });
+    }
+  }
+  const rows = buildRows(seen.current, trusted.current, log);
   const open = rows.filter((row) => row.remaining > 0);
   const chosenIndex = rows.findIndex((row) => row.item.lineId === chosen);
   const current =
@@ -191,6 +225,8 @@ function PutawayContent() {
 
     const row = current;
     const count = qty;
+    const sentAt = Date.now();
+    writing.current = { lineId: row.item.lineId, sentAt };
     setSending(true);
     try {
       const result = await putaway.mutateAsync({
@@ -215,6 +251,7 @@ function PutawayContent() {
           shelfCode: shelf.code,
           workLogId: result?.workLogId,
           item: row.item,
+          sentAt,
           at: result.receivedAt,
         },
       ]);
@@ -234,6 +271,7 @@ function PutawayContent() {
       fail(errorMessage(error));
       await reread();
     } finally {
+      writing.current = null;
       if (mounted.current) setSending(false);
     }
   };
@@ -311,17 +349,37 @@ function PutawayContent() {
   const typeDigit = (digit: number) => {
     if (part === null || sending || busy.current) return;
 
-    const next = fresh.current ? digit : part * 10 + digit;
+    const typedFresh = fresh.current;
     fresh.current = false;
-    setPart(Math.min(next, current?.remaining ?? next));
+    const cap = current?.remaining;
+    setPart((prev) => {
+      const next = typedFresh || prev === null ? digit : prev * 10 + digit;
+
+      return Math.min(next, cap ?? next);
+    });
   };
   const typeRef = useRef(typeDigit);
   typeRef.current = typeDigit;
   useDigitCommands(useCallback((digit: number) => typeRef.current(digit), []));
+  const moveTo = (step: number) => {
+    if (busy.current || sending || open.length === 0) return;
+
+    const index = open.findIndex(
+      (row) => row.item.lineId === current?.item.lineId
+    );
+    const target =
+      open[Math.max(0, Math.min(open.length - 1, index + step))] ?? open[0];
+    setChosen(target.item.lineId);
+    setPart(null);
+    setPad(false);
+  };
+
   useHumanKeys((key: string) => {
     if (/^\d$/.test(key)) typeDigit(Number(key));
-    else if (key === 'Backspace' && part !== null)
-      setPart(Math.floor(part / 10));
+    else if (key === 'Backspace')
+      setPart((prev) => (prev === null ? null : Math.floor(prev / 10)));
+    else if (key === 'ArrowUp' || key === 'ArrowDown')
+      moveTo(key === 'ArrowUp' ? -1 : 1);
   });
 
   const startPart = () => {
@@ -357,6 +415,8 @@ function PutawayContent() {
 
     setArmed(false);
     hold(true);
+    const sentAt = Date.now();
+    writing.current = { lineId: last.lineId, sentAt };
     setSending(true);
     setAlert(null);
     try {
@@ -373,6 +433,7 @@ function PutawayContent() {
           ...last,
           qty: -last.qty,
           workLogId: undefined,
+          sentAt,
           at: undone.receivedAt,
         },
       ]);
@@ -383,6 +444,7 @@ function PutawayContent() {
     } catch (error) {
       if (mounted.current) fail(errorMessage(error));
     } finally {
+      writing.current = null;
       hold(false);
       if (mounted.current) setSending(false);
     }
@@ -427,20 +489,22 @@ function PutawayContent() {
     );
   }
 
-  const loading = pending.isPending || (hasNextPage && !isError);
-  const sentence = isError
-    ? '목록을 불러오지 못했어요'
-    : loading && rows.length === 0
-      ? '불러오는 중이에요'
-      : open.length === 0
-        ? '올릴 상품이 없어요'
-        : sending
-          ? '보내는 중이에요'
-          : part !== null
-            ? part > 0
-              ? `${qty}개만 올려요 · 선반을 찍으세요`
-              : '몇 개 올릴지 누르세요'
-            : '선반을 찍으세요';
+  const loading =
+    pending.isPending || zones.isPending || (hasNextPage && !isError);
+  const sentence =
+    isError || zones.isError
+      ? '목록을 불러오지 못했어요'
+      : loading && rows.length === 0
+        ? '불러오는 중이에요'
+        : open.length === 0
+          ? '올릴 상품이 없어요'
+          : sending
+            ? '보내는 중이에요'
+            : part !== null
+              ? part > 0
+                ? `${qty}개만 올려요 · 선반을 찍으세요`
+                : '몇 개 올릴지 누르세요'
+              : '선반을 찍으세요';
   const kinds = new Set(open.map((row) => row.item.skuId)).size;
   const left = open.reduce((sum, row) => sum + row.remaining, 0);
   const note =
@@ -612,7 +676,7 @@ function PutawayLine({
         emptyTestId="line-photo-empty"
         className="h-[72px] w-[72px] flex-none rounded-lg"
       />
-      <div className="min-w-0 flex-1">
+      <button type="button" className="min-w-0 flex-1 text-left">
         {row.item.usualLocationCode ? (
           <span className="text-sm font-bold text-[#1d4ed8] tabular-nums">
             {row.item.usualLocationCode}
@@ -624,7 +688,7 @@ function PutawayLine({
         <div className="text-xs text-[#71717a] tabular-nums">
           {`${row.item.barcode ?? row.item.skuCode} · ${receivedText(row.item.receivedAt)}`}
         </div>
-      </div>
+      </button>
       <div className="flex flex-col items-end gap-0.5">
         <div
           data-col="count"

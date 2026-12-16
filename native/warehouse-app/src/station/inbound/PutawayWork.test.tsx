@@ -62,6 +62,7 @@ async function setup(
     slowList?: () => boolean;
     shelf?: () => Promise<void>;
     putaway?: (body: { quantity: number }) => void;
+    afterPut?: () => Promise<void>;
     workLogId?: boolean;
   } = {}
 ) {
@@ -107,6 +108,25 @@ async function setup(
       }
       if (o.path.startsWith('/locations/warehouses/')) {
         const qs = new URLSearchParams(o.path.split('?')[1]);
+        if (qs.get('isSystem') === 'true')
+          return {
+            items: [
+              {
+                id: 'zone-1',
+                code: 'IN-01',
+                displayName: '입고기본존',
+                systemRole: 'inbound_default',
+              },
+              {
+                id: 'zone-rework',
+                code: 'RW-01',
+                displayName: '재작업',
+                systemRole: 'outbound_rework',
+              },
+            ],
+            total: 2,
+          };
+
         const search = qs.get('search') ?? '';
         if (search === 'ERR') throw new ApiError('GET → 503', 503);
 
@@ -152,6 +172,7 @@ async function setup(
           lineId: body.lineId,
           quantity: body.quantity,
         });
+        await hooks.afterPut?.();
 
         return {
           success: true,
@@ -620,5 +641,86 @@ describe('PutawayWork', () => {
     scan('C-03-02');
     await waitFor(() => expect(puts()).toHaveLength(2));
     expect(puts()[1].body).toMatchObject({ lineId: 'l2', quantity: 5 });
+  });
+
+  it('입고기본존이 아닌 곳에서 온 줄은 이 화면에 올리지 않는다', async () => {
+    await setup({
+      items: [
+        item('l1', 's1', '실크모', 30, { barcode: '8801' }),
+        item('l9', 's9', '재작업 상품', 4, { originLocationId: 'zone-rework' }),
+      ],
+    });
+    await ready();
+
+    expect(document.querySelector('[data-sku-name="재작업 상품"]')).toBeNull();
+    expect(
+      screen.getByText('적치 · 입고기본존에 1종 30개')
+    ).toBeInTheDocument();
+  });
+
+  it('적치 응답이 늦는 사이 읽은 목록은 이미 올린 수를 두 번 빼지 않는다', async () => {
+    let release: (() => void) | null = null;
+    let slow = false;
+    let slowList = false;
+    const { view } = await setup({
+      slowList: () => slowList,
+      afterPut: async () => {
+        if (slow) await new Promise<void>((resolve) => (release = resolve));
+      },
+    });
+    await ready();
+    await userEvent.click(lineOf('실크모'));
+    press('F8');
+    await typeHuman(['1', '0']);
+    slow = true;
+
+    scan('C-03-02');
+    await waitFor(() => expect(release).not.toBeNull());
+    await act(async () => {
+      await view.queryClient.refetchQueries({ queryKey: ['putaway-pending'] });
+    });
+    slowList = true;
+    release!();
+
+    expect(
+      await screen.findByText(/C-03-02에 10개 올렸어요/)
+    ).toBeInTheDocument();
+    expect(countOf('실크모')).toBe('10 / 30');
+  });
+
+  it('일부만 올리기 수를 빠르게 누르고 지워도 마지막 입력 기준으로 지운다', async () => {
+    await setup();
+    await ready();
+    press('F8');
+    await typeHuman(['1']);
+    await waitFor(() =>
+      expect(
+        screen.getByText('1개만 올려요 · 선반을 찍으세요')
+      ).toBeInTheDocument()
+    );
+    await act(() => {
+      for (const key of ['2', 'Backspace'])
+        window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+    expect(
+      screen.getByText('1개만 올려요 · 선반을 찍으세요')
+    ).toBeInTheDocument();
+  });
+
+  it('키보드만으로 다른 상품 줄을 고를 수 있다', async () => {
+    await setup();
+    await ready();
+    expect(lineOf('실크모')).toHaveAttribute('aria-current', 'true');
+
+    within(lineOf('글루')).getByRole('button').focus();
+    await userEvent.keyboard('{Enter}');
+    expect(lineOf('글루')).toHaveAttribute('aria-current', 'true');
+
+    await typeHuman(['ArrowUp']);
+    await waitFor(() =>
+      expect(lineOf('실크모')).toHaveAttribute('aria-current', 'true')
+    );
   });
 });

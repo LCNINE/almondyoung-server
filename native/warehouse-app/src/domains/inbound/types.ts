@@ -187,6 +187,7 @@ export interface PutawayPendingItem {
   barcode?: string | null;
   /** 평소 선반이 비어 있어 이번 적치로 정할 수 있다. 옛 서버는 보내지 않는다. */
   canRememberUsual?: boolean;
+  requestedAt?: number;
 }
 
 export interface PutawayPendingResult {
