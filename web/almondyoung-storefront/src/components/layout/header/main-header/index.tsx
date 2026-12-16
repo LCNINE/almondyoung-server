@@ -39,7 +39,7 @@ export async function MainHeader() {
         <div className="xl:hidden">
           <div className="flex h-8 items-center justify-end gap-3 border-b border-white/10 px-3 text-[12px] text-white/85">
             <MobileAuthLinks />
-            <LocalizedClientLink href="/cs">{t("support")}</LocalizedClientLink>
+            <LocalizedClientLink href="/cs?tab=notice">{t("support")}</LocalizedClientLink>
             <LocalizedClientLink href="/privacy-incident-report">
               {t("privacyIncidentReport")}
             </LocalizedClientLink>
@@ -68,7 +68,7 @@ export async function MainHeader() {
               </LocalizedClientLink>
 
               <LocalizedClientLink
-                href="/cs"
+                href="/cs?tab=notice"
                 className="transition-colors hover:text-white"
               >
                 {t("support")}
