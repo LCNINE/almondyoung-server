@@ -43,14 +43,13 @@ describe('명령 바코드 시트', () => {
     });
   });
 
-  it('셋째 절은 반품 — 화면 선언 상수에서 검색·확정·목록, 같은 키의 두 확정은 한 바코드에 두 이름으로', () => {
+  it('셋째 절은 반품 — 화면 선언 상수에서, 같은 키의 검색과 되돌리기는 한 바코드에 두 이름으로', () => {
     expect(COMMAND_SHEET_SECTIONS[2].title).toBe('반품');
     expect(COMMAND_SHEET_SECTIONS[2].actions).toEqual([
-      { key: 'F9', label: RETURNS_ACTIONS.search.label },
-      {
-        key: 'F10',
-        label: `${RETURNS_ACTIONS.confirmArrival.label} · ${RETURNS_ACTIONS.confirmInspection.label}`,
-      },
+      { key: 'F8', label: RETURNS_ACTIONS.mark.label },
+      { key: 'F9', label: '검색 · 방금 찍은 것 되돌리기' },
+      { key: 'F10', label: RETURNS_ACTIONS.finish.label },
+      { key: 'F11', label: RETURNS_ACTIONS.short.label },
       { key: 'Escape', label: RETURNS_ACTIONS.back.label },
     ]);
   });

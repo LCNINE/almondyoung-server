@@ -315,7 +315,7 @@ it('스테이션의 F1 은 출고 검수, F2 는 배치 현황 화면이다', as
   ).toBeInTheDocument();
 });
 
-it('스테이션의 F7 은 반품 메뉴 — 송장 대기에서 누르면 도착 대기 목록이다', async () => {
+it('스테이션의 F7 은 반품 메뉴 — 송장 대기에서 누르면 받을 반품 목록이다', async () => {
   const { session, setAuthed } = makeStub();
   setAuthed(true);
   const prefs = createMemoryPrefs({
@@ -337,7 +337,7 @@ it('스테이션의 F7 은 반품 메뉴 — 송장 대기에서 누르면 도�
     expect(router.state.location.pathname).toBe('/customer-returns')
   );
   expect(
-    await screen.findByText('도착 대기 반품이 없어요')
+    await screen.findByText('받을 반품이 없어요')
   ).toBeInTheDocument();
   expect(
     within(screen.getByRole('navigation', { name: '작업' })).getByRole('link', {

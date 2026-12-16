@@ -32,6 +32,7 @@ export interface FakeReturnItem {
   arrivedQty?: number;
   barcodes?: string[];
   shelfCode?: string | null;
+  imageFileIds?: string[];
   skuId?: string;
   skuCode?: string;
   qtyPerUnit?: number;
@@ -54,7 +55,7 @@ export interface FakeReturn {
   status: FakeReturnStatus;
   /** 기본 return */
   kind?: ReturnKind;
-  /** 교환 상자를 연 시각 — 검수 확정(보류 없음)이 연다 */
+  /** 교환 상자를 연 시각 — 보류 없는 검수가 연다 */
   exchangeReleasedAt?: string | null;
   reason?: string;
   feeBearer?: string;
@@ -164,6 +165,7 @@ function live(init: FakeReturn): LiveReturn {
         arrivedQty: item.arrivedQty ?? 0,
         barcodes: item.barcodes ?? [],
         shelfCode: item.shelfCode ?? null,
+        imageFileIds: item.imageFileIds ?? [],
         skuId: item.skuId ?? `sku-${item.id}`,
         skuCode: item.skuCode ?? `C-${item.id}`,
         qtyPerUnit: item.qtyPerUnit ?? 1,
