@@ -198,7 +198,8 @@
     "shippingFeeLine": "{name} {amount}원",
     "amountWon": "{amount}원",
     "timeSaleBadge": "타임세일",
-    "timeSaleMembershipBadge": "타임세일 멤버십 특가"
+    "timeSaleMembershipBadge": "타임세일 멤버십 특가",
+    "quantitySaved": "수량 할인으로 <b>{amount}원</b> 아꼈어요"
   },
   "discount": {
     "title": "할인 / 부가결제",
@@ -265,7 +266,8 @@
     "discount": "할인",
     "couponEtc": "(쿠폰·기타)",
     "totalAmount": "총 주문 금액",
-    "quantityDiscount": "수량 할인"
+    "quantityDiscount": "수량 할인",
+    "orderSaved": "이번 주문으로 <b>{amount}</b> 아꼈어요"
   },
   "mobileSummary": {
     "title": "주문 요약",
@@ -283,7 +285,9 @@
     "free": "무료",
     "membershipDiscount": "멤버십 할인",
     "discount": "할인",
-    "total": "총 결제금액"
+    "total": "총 결제금액",
+    "quantityDiscount": "수량 할인",
+    "orderSaved": "이번 주문으로 <b>{amount}</b> 아꼈어요"
   },
   "process": {
     "shippingFallback": "배송",

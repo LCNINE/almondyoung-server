@@ -383,6 +383,7 @@ export default function CheckoutTemplate({
               products={cartItems}
               shipping={requiresShipping ? shipping.amount : 0}
               shippingMethods={cartTotals.shippingBreakdown}
+              discountContext={discountContext}
             />
             <DiscountSection
               cartId={cart.id}

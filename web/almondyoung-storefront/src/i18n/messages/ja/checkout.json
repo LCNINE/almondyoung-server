@@ -198,7 +198,8 @@
     "shippingFeeLine": "{name} {amount}ウォン",
     "amountWon": "{amount}ウォン",
     "timeSaleBadge": "タイムセール",
-    "timeSaleMembershipBadge": "タイムセール会員特価"
+    "timeSaleMembershipBadge": "タイムセール会員特価",
+    "quantitySaved": "まとめ買い割引で<b>{amount}ウォン</b>お得になりました"
   },
   "discount": {
     "title": "割引・付加決済",
@@ -265,7 +266,8 @@
     "discount": "割引",
     "couponEtc": "(クーポン・その他)",
     "totalAmount": "注文金額合計",
-    "quantityDiscount": "まとめ買い割引"
+    "quantityDiscount": "まとめ買い割引",
+    "orderSaved": "今回の注文で<b>{amount}</b>お得になりました"
   },
   "mobileSummary": {
     "title": "注文概要",
@@ -283,7 +285,9 @@
     "free": "無料",
     "membershipDiscount": "メンバーシップ割引",
     "discount": "割引",
-    "total": "お支払い合計"
+    "total": "お支払い合計",
+    "quantityDiscount": "まとめ買い割引",
+    "orderSaved": "今回の注文で<b>{amount}</b>お得になりました"
   },
   "process": {
     "shippingFallback": "配送",
