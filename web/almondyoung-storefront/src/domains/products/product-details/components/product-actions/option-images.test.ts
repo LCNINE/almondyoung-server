@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { readOptionValueImages } from "./option-images"
+import type { HttpTypes } from "@medusajs/types"
+import { readOptionValueImages, variantOptionImage } from "./option-images"
 
 describe("readOptionValueImages", () => {
   const imageOf = readOptionValueImages({
@@ -33,5 +34,32 @@ describe("readOptionValueImages", () => {
         "블랙"
       )
     ).toBeNull()
+  })
+})
+
+describe("variantOptionImage", () => {
+  const options = [
+    { id: "opt_size", title: "사이즈" },
+    { id: "opt_color", title: "색상" },
+  ] as HttpTypes.StoreProductOption[]
+  const imageOf = readOptionValueImages({
+    optionValueImages: { 색상: { 블랙: "file-black" } },
+  })
+  const variant = (color: string) =>
+    ({
+      options: [
+        { option_id: "opt_size", value: "S" },
+        { option_id: "opt_color", value: color },
+      ],
+    }) as HttpTypes.StoreProductVariant
+
+  it("finds the image of whichever option has one", () => {
+    expect(variantOptionImage(variant("블랙"), options, imageOf)).toBe(
+      "file-black"
+    )
+  })
+
+  it("no image for the value is null", () => {
+    expect(variantOptionImage(variant("핑크"), options, imageOf)).toBeNull()
   })
 })

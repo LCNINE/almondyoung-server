@@ -9,7 +9,7 @@ import { ShoppingCart } from "lucide-react"
 import React, { useState } from "react"
 import { useTranslations } from "next-intl"
 import OptionSelect from "./option-select"
-import { readOptionValueImages } from "./option-images"
+import { readOptionValueImages, variantOptionImage } from "./option-images"
 import { AlmondDesignNotice } from "./almond-design-notice"
 import { withMainLabel } from "./main-item-label"
 import SelectedItemRow from "./selected-item-row"
@@ -346,6 +346,11 @@ const MobileActions: React.FC<MobileActionsProps> = ({
                         selectedAddons.length > 0
                       )}
                       product={product}
+                      imageFileId={variantOptionImage(
+                        item.variant,
+                        product.options,
+                        optionImages
+                      )}
                       size="sm"
                       directInputDisabled={isWelcomeMembership}
                       onDecrement={() => updateQuantity(item.variantId, -1)}

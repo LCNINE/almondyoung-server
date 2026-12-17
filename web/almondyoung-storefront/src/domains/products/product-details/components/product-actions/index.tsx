@@ -56,7 +56,7 @@ import { showCartAddedToast } from "@/components/shared/cart-added-toast"
 import { isTimeSaleProduct } from "@/lib/utils/time-sale"
 import MobileActions from "./mobile-actions"
 import OptionSelect from "./option-select"
-import { readOptionValueImages } from "./option-images"
+import { readOptionValueImages, variantOptionImage } from "./option-images"
 import { paperTemplateOf, paperVariantOf } from "../paper-preview/paper"
 import { pickPaper } from "../paper-preview/paper-store"
 import { AlmondDesignNotice } from "./almond-design-notice"
@@ -865,6 +865,11 @@ export default function ProductActions({
                       selectedAddons.length > 0
                     )}
                     product={product}
+                    imageFileId={variantOptionImage(
+                      item.variant,
+                      product.options,
+                      optionImages
+                    )}
                     size="md"
                     showLabel={showsMainLabel(
                       isSimple,

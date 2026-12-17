@@ -2,7 +2,9 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { HttpTypes } from "@medusajs/types"
 import { X } from "lucide-react"
+import Image from "next/image"
 import { useTranslations } from "next-intl"
+import { getThumbnailUrl } from "@/lib/utils/get-thumbnail-url"
 import type { ReactNode } from "react"
 import ProductPrice from "../product-price"
 import type { ItemQuantityPricing } from "./quantity-pricing"
@@ -17,12 +19,18 @@ const SIZE_STYLES = {
     leftCol: "gap-2",
     label: "text-sm font-medium",
     right: "items-start",
+    image: 56,
+    imageSize: "size-14",
+    imageGap: "gap-3",
   },
   sm: {
     container: "px-3 py-2",
     leftCol: "gap-1",
     label: "text-sm",
     right: "items-center",
+    image: 44,
+    imageSize: "size-11",
+    imageGap: "gap-2.5",
   },
 } as const
 
@@ -44,6 +52,7 @@ type SelectedItemRowProps = {
   /** 다음 수량 할인 구간까지 더 담기 */
   onAddQuantity?: (count: number) => void
   addon?: boolean
+  imageFileId?: string | null
 }
 
 export default function SelectedItemRow({
@@ -63,6 +72,7 @@ export default function SelectedItemRow({
   pricing,
   onAddQuantity,
   addon = false,
+  imageFileId,
 }: SelectedItemRowProps) {
   const s = SIZE_STYLES[size]
   const t = useTranslations("productDetail.quantityDiscount")
@@ -91,66 +101,78 @@ export default function SelectedItemRow({
         s.container
       )}
     >
-      <div className={cn("flex flex-col", s.leftCol)}>
-        {addon && (
-          <span className="bg-secondary text-muted-foreground self-start rounded-md px-2 py-0.5 text-xs font-medium">
-            {tAddon("badge")}
-          </span>
+      <div className={cn("flex items-start", s.imageGap)}>
+        {imageFileId && (
+          <Image
+            data-testid="selected-item-image"
+            src={getThumbnailUrl(imageFileId)}
+            alt=""
+            width={s.image}
+            height={s.image}
+            className={cn("shrink-0 rounded-md object-cover", s.imageSize)}
+          />
         )}
-        {showLabel && <span className={s.label}>{item.label}</span>}
-
-        <QuantityStepper
-          quantity={item.quantity}
-          size={size}
-          onDecrement={onDecrement}
-          onIncrement={onIncrement}
-          onQuantityChange={onQuantityChange}
-          onInvalidBlur={onInvalidBlur}
-          onEmptyInput={onEmptyInput}
-          incrementDisabled={incrementDisabled}
-          directInputDisabled={directInputDisabled}
-        />
-
-        {appliedSaving > 0 && (
-          <p className="text-foreground text-[13px]">
-            {t.rich("appliedSave", {
-              amount: appliedSaving.toLocaleString(),
-              b: bold,
-            })}
-          </p>
-        )}
-        {next &&
-          onAddQuantity &&
-          !incrementDisabled &&
-          !directInputDisabled && (
-            <div className="flex flex-col gap-1.5">
-              <div
-                className="bg-secondary h-1 w-40 overflow-hidden rounded-full"
-                aria-hidden="true"
-              >
-                <div
-                  className="bg-foreground h-full rounded-full"
-                  style={{ width: `${progress}%` }}
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <p className="text-foreground text-[13px]">
-                  {t.rich("nudgeSave", {
-                    count: next.addQuantity,
-                    amount: nextSaving.toLocaleString(),
-                    b: bold,
-                  })}
-                </p>
-                <button
-                  type="button"
-                  className="border-border text-foreground hover:bg-muted h-[26px] shrink-0 rounded-md border px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
-                  onClick={() => onAddQuantity?.(next.addQuantity)}
-                >
-                  {t("nudgeAdd", { count: next.addQuantity })}
-                </button>
-              </div>
-            </div>
+        <div className={cn("flex flex-col", s.leftCol)}>
+          {addon && (
+            <span className="bg-secondary text-muted-foreground self-start rounded-md px-2 py-0.5 text-xs font-medium">
+              {tAddon("badge")}
+            </span>
           )}
+          {showLabel && <span className={s.label}>{item.label}</span>}
+
+          <QuantityStepper
+            quantity={item.quantity}
+            size={size}
+            onDecrement={onDecrement}
+            onIncrement={onIncrement}
+            onQuantityChange={onQuantityChange}
+            onInvalidBlur={onInvalidBlur}
+            onEmptyInput={onEmptyInput}
+            incrementDisabled={incrementDisabled}
+            directInputDisabled={directInputDisabled}
+          />
+
+          {appliedSaving > 0 && (
+            <p className="text-foreground text-[13px]">
+              {t.rich("appliedSave", {
+                amount: appliedSaving.toLocaleString(),
+                b: bold,
+              })}
+            </p>
+          )}
+          {next &&
+            onAddQuantity &&
+            !incrementDisabled &&
+            !directInputDisabled && (
+              <div className="flex flex-col gap-1.5">
+                <div
+                  className="bg-secondary h-1 w-40 overflow-hidden rounded-full"
+                  aria-hidden="true"
+                >
+                  <div
+                    className="bg-foreground h-full rounded-full"
+                    style={{ width: `${progress}%` }}
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <p className="text-foreground text-[13px]">
+                    {t.rich("nudgeSave", {
+                      count: next.addQuantity,
+                      amount: nextSaving.toLocaleString(),
+                      b: bold,
+                    })}
+                  </p>
+                  <button
+                    type="button"
+                    className="border-border text-foreground hover:bg-muted h-[26px] shrink-0 rounded-md border px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
+                    onClick={() => onAddQuantity?.(next.addQuantity)}
+                  >
+                    {t("nudgeAdd", { count: next.addQuantity })}
+                  </button>
+                </div>
+              </div>
+            )}
+        </div>
       </div>
 
       <div className={cn("flex gap-2", s.right)}>
