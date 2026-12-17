@@ -229,6 +229,8 @@ describe('창고 상자를 공급처에 맡기기', () => {
     fireEvent.click(screen.getByRole('button', { name: '공급처에 맡기기' }));
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    expect(mockRefresh).toHaveBeenCalledWith('detail');
     expect(mockTakeover).toHaveBeenCalledWith({
       shipmentId: 'box',
       idempotencyKey: 'key-1',
@@ -428,6 +430,25 @@ describe('창고 상자를 공급처에 맡기기', () => {
     ).toBeNull();
   });
 
+  it('대체된 옛 상자는 배치 문구 없이 새 상자 목록으로 보낸다', () => {
+    preview({ status: 'superseded', blockers: [{ code: 'not_draft' }] });
+    open();
+
+    expect(screen.getByText(/새 상자로 대체됐어요/)).toBeTruthy();
+    expect(screen.queryByText(/배치에 담김/)).toBeNull();
+    expect(
+      screen.getByRole('link', { name: '새 상자 목록' }).getAttribute('href')
+    ).toBe('/order/fulfillments/fo');
+  });
+
+  it('실제로 진행 중인 창고 상자는 기존 배치 안내를 유지한다', () => {
+    preview({ status: 'planned', blockers: [{ code: 'not_draft' }] });
+    open();
+
+    expect(screen.getByText(/배치에 담김/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '새 상자 목록' })).toBeNull();
+  });
+
   it('창을 연 뒤 권한이 없어지면 이유와 닫기를 남긴다', async () => {
     preview();
     mockTakeover.mockRejectedValue(rejection(403, 'FORBIDDEN'));
@@ -562,6 +583,7 @@ describe('맡긴 공급처 상자', () => {
       screen.getByRole('button', { name: '송장 넣고 발송 완료' })
     );
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(mockRefresh).toHaveBeenCalledWith('detail');
     expect(mockDispatch).toHaveBeenCalledWith({
       shipmentId: 'box',
       idempotencyKey: 'key-1',
@@ -590,6 +612,7 @@ describe('맡긴 공급처 상자', () => {
       screen.getByRole('button', { name: '창고 출고로 되돌리기' })
     );
     await waitFor(() => expect(mockReturn).toHaveBeenCalled());
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalledWith('detail'));
     expect(mockReturn.mock.calls[0][0].data).toMatchObject({
       expectedManifestVersion: 3,
       reasonCode: 'supplier_cannot_ship',

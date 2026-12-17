@@ -7,12 +7,16 @@ export const NO_ANSWER_TEXT =
 /** 막는 것마다 왜 안 되는지와 어디서 풀면 되는지. 링크는 화면이 붙인다. */
 export function blockerText(
   blocker: DirectDeliveryBlocker,
-  owner: 'warehouse' | 'supplier'
+  owner: 'warehouse' | 'supplier',
+  status?: string
 ): string {
   switch (blocker.code) {
     case 'active_work':
       return `배치 ${blocker.batchNo ?? ''}에서 작업 중인 상자예요. 배치에서 빼면 맡길 수 있어요.`;
     case 'not_draft':
+      if (status === 'superseded') {
+        return '이 상자는 새 상자로 대체됐어요. 출고 주문의 상자 목록에서 새 상자를 골라 계속하세요.';
+      }
       return owner === 'warehouse'
         ? '출고 작업에 들어간 상자예요(배치에 담김). 배치에서 빼면 맡길 수 있어요.'
         : '이미 발송했거나 끝난 상자예요. 발송을 되돌린 뒤에 창고로 보낼 수 있어요.';

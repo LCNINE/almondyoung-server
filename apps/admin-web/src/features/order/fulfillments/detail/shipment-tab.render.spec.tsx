@@ -288,6 +288,15 @@ describe('배송 탭 상자 선택', () => {
     expect(mockDetail).toHaveBeenLastCalledWith('ship-new');
   });
 
+  it('대체된 옛 상자를 열면 새로 읽은 상자 목록으로 이어가게 안내한다', () => {
+    renderTab('ship-old');
+
+    expect(screen.getByRole('heading', { name: '상자 ship-old' })).toBeTruthy();
+    expect(screen.getByText(/더는 쓰지 않아요/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /상자 ship-new/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '공급처 직배송' })).toBeNull();
+  });
+
   it('상자를 지정하지 않으면 쓰지 않는 상자가 아니라 열린 상자를 연다', () => {
     renderTab();
 

@@ -86,21 +86,22 @@ export function DirectDeliveryDialog({
 }) {
   const preview = useDirectDeliveryPreview(shipmentId);
   const data = preview.data;
-  const refresh = useDirectDeliveryRefresh();
+  const refresh = useDirectDeliveryRefresh(shipmentId);
   const [notice, setNotice] = useState<string | null>(null);
   const [unanswered, setUnanswered] = useState<Pending | null>(null);
   const [sentData, setSentData] = useState<DirectDeliveryPreview | null>(null);
   const [accessDenied, setAccessDenied] = useState(false);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
-  const refreshNeeded = useRef(false);
+  const refreshNeeded = useRef<'all' | 'detail' | null>(null);
   const shownData = sentData ?? data;
 
   const refreshOnce = () => {
     if (!refreshNeeded.current) return;
 
-    refreshNeeded.current = false;
-    void refresh();
+    const scope = refreshNeeded.current;
+    refreshNeeded.current = null;
+    void refresh(scope);
   };
 
   useEffect(() => {
@@ -110,8 +111,9 @@ export function DirectDeliveryDialog({
       mounted.current = false;
       if (!refreshNeeded.current) return;
 
-      refreshNeeded.current = false;
-      void refresh();
+      const scope = refreshNeeded.current;
+      refreshNeeded.current = null;
+      void refresh(scope);
     };
   }, [refresh]);
 
@@ -130,18 +132,21 @@ export function DirectDeliveryDialog({
     setAccessDenied(false);
     try {
       await request();
-      if (!mounted.current) return;
+      if (!mounted.current) {
+        void refresh('detail');
+        return;
+      }
 
-      refreshNeeded.current = false;
+      refreshNeeded.current = 'detail';
       setUnanswered(null);
       close();
     } catch (error) {
       if (!mounted.current) {
-        void refresh();
+        void refresh('all');
         return;
       }
 
-      refreshNeeded.current = true;
+      refreshNeeded.current = 'all';
       const { status } = parseServerError(error);
       if (status === null || status >= 500) {
         setUnanswered({ run: request });
@@ -568,7 +573,8 @@ function Blockers({
   data: DirectDeliveryPreview;
   blockers: DirectDeliveryBlocker[];
 }) {
-  const detailHref = `/order/fulfillments/${encodeURIComponent(data.fulfillmentOrderId)}?shipmentId=${encodeURIComponent(data.shipmentId)}`;
+  const orderHref = `/order/fulfillments/${encodeURIComponent(data.fulfillmentOrderId)}`;
+  const detailHref = `${orderHref}?shipmentId=${encodeURIComponent(data.shipmentId)}`;
   return (
     <ul
       role="list"
@@ -577,13 +583,20 @@ function Blockers({
     >
       {blockers.map((blocker) => (
         <li key={blocker.code} className="break-keep">
-          {blockerText(blocker, data.owner)}{' '}
+          {blockerText(blocker, data.owner, data.status)}{' '}
           {blocker.code === 'active_work' && blocker.batchId ? (
             <Link
               className="whitespace-nowrap font-medium underline"
               href={`/order/outbound-batches?batchId=${encodeURIComponent(blocker.batchId)}`}
             >
               배치 열기
+            </Link>
+          ) : blocker.code === 'not_draft' && data.status === 'superseded' ? (
+            <Link
+              className="whitespace-nowrap font-medium underline"
+              href={orderHref}
+            >
+              새 상자 목록
             </Link>
           ) : [
               'active_waybill',

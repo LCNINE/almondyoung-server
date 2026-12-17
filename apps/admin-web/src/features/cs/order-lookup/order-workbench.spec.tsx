@@ -153,6 +153,10 @@ it('출고 카드는 출고 구역으로 데려가고 실제 단추와 상태에
     expect(
       screen.getByText(/배정 보류는 발송 보류·배정 제외와 다릅니다/)
     ).toBeTruthy();
+    expect(
+      screen.getByText(/순위 바꾸기는 상자 상세가 아닌 상담 출고 구역의 단추/)
+    ).toBeTruthy();
+    expect(screen.getByText(/단추가 안 보이면 권한도 확인/)).toBeTruthy();
   } finally {
     target.remove();
   }

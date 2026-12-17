@@ -391,6 +391,12 @@ function ShipmentDetailView({
               )}
             </div>
           </div>
+          {shipment.status === 'superseded' && (
+            <p className="rounded-md border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950 break-keep">
+              이 상자는 더는 쓰지 않아요. 왼쪽의 현재 상자 목록에서 이어서 처리할
+              상자를 골라 주세요.
+            </p>
+          )}
           <ShipmentActions shipment={shipment} />
         </section>
 
