@@ -109,6 +109,13 @@ export async function transferCart() {
   revalidateTag(cartCacheTag)
 }
 
+// 페이지 렌더 중에 부른다. 렌더 중엔 revalidateTag 를 못 쓰고, 호출부가 no-store 로 다시 읽는다.
+export async function transferCartDuringRender(cartId: string) {
+  const headers = await getAuthHeaders()
+
+  await sdk.store.cart.transferCart(cartId, {}, { ...headers })
+}
+
 export async function recoverCustomerCart(): Promise<HttpTypes.StoreCart | null> {
   const headers = {
     ...(await getAuthHeaders()),

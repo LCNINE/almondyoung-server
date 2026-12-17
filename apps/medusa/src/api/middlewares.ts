@@ -11,6 +11,7 @@ import { perCustomerLimitMiddleware } from './store/carts/middlewares/per-custom
 import { cartMembershipPriceVisibilityMiddleware } from './store/carts/middlewares/membership-price-visibility';
 import { customerCreationIdentityMiddleware } from './store/customers/identity-metadata';
 import { rejectAwaitingDepositCompleteMiddleware } from './store/carts/middlewares/reject-awaiting-deposit-complete';
+import { requireCartCustomerMiddleware } from './store/carts/middlewares/require-cart-customer';
 import { membershipPriceVisibilityMiddleware } from './store/products/middlewares/membership-price-visibility';
 import {
   promotionAdditionalDataCreateShape,
@@ -158,6 +159,11 @@ export default defineMiddlewares({
       matcher: '/store/carts/:id/complete',
       method: 'POST',
       middlewares: [rejectAwaitingDepositCompleteMiddleware],
+    },
+    {
+      matcher: '/store/payment-collections/:id/payment-sessions',
+      method: 'POST',
+      middlewares: [requireCartCustomerMiddleware],
     },
     {
       matcher: '/store/coupons/preview',
