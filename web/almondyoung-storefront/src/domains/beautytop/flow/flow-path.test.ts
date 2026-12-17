@@ -9,6 +9,7 @@ describe("isBeautytopFlowPath", () => {
     expect(isBeautytopFlowPath("/kr/beautytop/opening")).toBe(false)
     expect(isBeautytopFlowPath("/kr/beautytop/opening/a/b")).toBe(false)
     expect(isBeautytopFlowPath("/kr/products")).toBe(false)
+    expect(isBeautytopFlowPath("/kr/products/beautytop")).toBe(false)
     expect(isBeautytopFlowPath(null)).toBe(false)
   })
 })

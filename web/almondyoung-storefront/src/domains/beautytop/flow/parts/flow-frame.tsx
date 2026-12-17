@@ -27,7 +27,7 @@ export function FlowFrame({
         className={cn(
           "flex flex-1 flex-col bg-white",
           variant === "card"
-            ? "lg:relative lg:mt-4 lg:mb-4 lg:h-[784px] lg:w-[520px] lg:flex-none lg:overflow-y-auto lg:rounded-[24px]"
+            ? "lg:relative lg:mt-4 lg:mb-4 lg:h-[min(784px,calc(100dvh-96px))] lg:w-[520px] lg:flex-none lg:overflow-y-auto lg:rounded-[24px]"
             : "lg:flex-row lg:self-stretch"
         )}
       >
