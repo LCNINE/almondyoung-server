@@ -22,7 +22,7 @@ const FULFILLMENT_ACTIONS = [
   {
     label: '공급처 직배송',
     description: '출고 구역에서 상자 상세를 열고 «공급처 직배송»을 누르세요.',
-    next: '작성 중인 상자에서만 단추가 보입니다.',
+    next: '작성 중인 창고 상자에서 보입니다. 이미 맡긴 상자는 «송장 넣기·창고로 되돌리기»를 누르세요.',
   },
   {
     label: '출고 되돌리기',
@@ -31,7 +31,7 @@ const FULFILLMENT_ACTIONS = [
   },
   {
     label: '송장 무효',
-    description: '출고 구역에서 상자 상세의 «운송장 무효화»를 누르세요.',
+    description: '출고 구역에서 상자 상세의 «무효화»를 누르세요.',
     next: '이미 나간 상자는 출고 되돌리기가 먼저 필요합니다.',
   },
 ] as const;
@@ -284,6 +284,10 @@ export function OrderActionChoices({
           </p>
         </li>
       </ul>
+      <p className="mt-3 text-xs text-gray-600">
+        상자 상세에 단추가 없으면 상자 상태나 처리 권한 때문일 수 있습니다. 권한
+        있는 출고 담당자에게 넘기세요.
+      </p>
     </section>
   );
 }

@@ -116,7 +116,14 @@ it('출고 카드는 출고 구역으로 데려가고 실제 단추와 상태에
       behavior: 'smooth',
     });
     expect(screen.getByText(/«분할» 또는 «묶음»/)).toBeTruthy();
-    expect(screen.getByText(/«운송장 무효화»/)).toBeTruthy();
+    expect(screen.getByText(/상자 상세의 «무효화»/)).toBeTruthy();
+    expect(screen.queryByText(/«운송장 무효화»/)).toBeNull();
+    expect(
+      screen.getByText(/이미 맡긴 상자는 «송장 넣기·창고로 되돌리기»/)
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/상자 상세에 단추가 없으면 상자 상태나 처리 권한/)
+    ).toBeTruthy();
     expect(
       screen.getByText(/배정 보류는 발송 보류·배정 제외와 다릅니다/)
     ).toBeTruthy();
