@@ -127,6 +127,7 @@
     "reviews": "レビュー数",
     "topShop": "1位のショップ",
     "ourShop": "うちのショップ",
+    "ourReviewsNone": "まだレビューがありません",
     "count": "{count}件",
     "price": "{service}の価格",
     "topPrice": "1位のショップ {price}ウォン",

@@ -143,8 +143,8 @@ export function TopStep({ shopId }: { shopId: number }) {
 
   const topReviews = leader.data.visitor_reviews
   const widths =
-    typeof topReviews === "number" && reviews !== null
-      ? barWidths(topReviews, reviews)
+    typeof topReviews === "number"
+      ? barWidths(topReviews, reviews ?? 0)
       : null
   const ourOption = prices.data
     ? initialService(
@@ -177,7 +177,7 @@ export function TopStep({ shopId }: { shopId: number }) {
         })}
         sub={t("top.sub")}
       />
-      {widths && typeof topReviews === "number" && reviews !== null && (
+      {widths && typeof topReviews === "number" && (
         <div className="mx-5 mt-6 flex flex-col gap-5 rounded-[24px] bg-[#f2f4f6] p-6">
           <span className="text-[18px] font-bold">{t("top.reviews")}</span>
           <Bar
@@ -187,13 +187,20 @@ export function TopStep({ shopId }: { shopId: number }) {
             color="#1b64da"
             delay={200}
           />
-          <Bar
-            label={t("top.ourShop")}
-            value={t("top.count", { count: won(reviews) })}
-            width={widths.average}
-            color="#191f28"
-            delay={350}
-          />
+          {reviews !== null ? (
+            <Bar
+              label={t("top.ourShop")}
+              value={t("top.count", { count: won(reviews) })}
+              width={widths.average}
+              color="#191f28"
+              delay={350}
+            />
+          ) : (
+            <div className="flex justify-between text-[16px]">
+              <span>{t("top.ourShop")}</span>
+              <span className="text-[#4e5968]">{t("top.ourReviewsNone")}</span>
+            </div>
+          )}
         </div>
       )}
       <div className="flex flex-col pt-3">

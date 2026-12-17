@@ -127,6 +127,7 @@
     "reviews": "리뷰 수",
     "topShop": "1등 샵",
     "ourShop": "우리 샵",
+    "ourReviewsNone": "아직 리뷰가 없어요",
     "count": "{count}개",
     "price": "{service} 가격",
     "topPrice": "1등 샵 {price}원",

@@ -127,6 +127,7 @@
     "reviews": "Reviews",
     "topShop": "No. 1 shop",
     "ourShop": "Your shop",
+    "ourReviewsNone": "No reviews yet",
     "count": "{count}",
     "price": "{service} price",
     "topPrice": "No. 1 shop {price} won",
