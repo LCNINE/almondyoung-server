@@ -3,6 +3,7 @@
 import type { UseQueryResult } from "@tanstack/react-query"
 import type {
   BeautyTopLifecycle,
+  BeautyTopMapTile,
   BeautyTopMarketDetail,
   BeautyTopPosition,
   BeautyTopPriceComparison,
@@ -98,4 +99,44 @@ export function ourReviews(shop: BeautyTopShop | undefined): number | null {
   )?.current
 
   return typeof current === "number" ? current : null
+}
+
+export function useMapTile(
+  bbox: [number, number, number, number] | null,
+  zoom: number,
+  area: Area | null,
+  enabled = true
+): UseQueryResult<BeautyTopMapTile> {
+  return useBeautyTop<BeautyTopMapTile>(
+    {
+      resource: "map",
+      bbox: bbox?.map((v) => v.toFixed(6)).join(","),
+      zoom,
+      sido: area?.sido,
+      category: area?.category,
+    },
+    enabled && !!bbox && !!area
+  )
+}
+
+export function mapLayers(
+  tiles: (BeautyTopMapTile | undefined)[],
+  ourId: number
+) {
+  const pins: { id: number; lat: number; lng: number }[] = []
+  const heat: { lat: number; lng: number; count: number }[] = []
+  for (const tile of tiles) {
+    for (const item of tile?.items ?? []) {
+      if (tile?.mode === "clusters")
+        heat.push({
+          lat: item.latitude,
+          lng: item.longitude,
+          count: item.count ?? 1,
+        })
+      else if (item.id !== ourId)
+        pins.push({ id: item.id, lat: item.latitude, lng: item.longitude })
+    }
+  }
+
+  return { pins, heat }
 }

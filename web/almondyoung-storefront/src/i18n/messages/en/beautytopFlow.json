@@ -196,6 +196,7 @@
     "inMap": "<em><n></n> shops</em> on this map",
     "nearby": "More than {count} shops within 300m of yours.",
     "backToArea": "Back to neighborhood news",
-    "mapLabel": "Map around your shop"
+    "mapLabel": "Map around your shop",
+    "medianNoService": "Usual price"
   }
 }

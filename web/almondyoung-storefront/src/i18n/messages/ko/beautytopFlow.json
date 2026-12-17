@@ -196,6 +196,7 @@
     "inMap": "이 지도 안에 <em><n></n>곳</em>이 있어요",
     "nearby": "우리 샵 근처 300m 안에 {count}곳 넘게 있어요.",
     "backToArea": "동네 소식으로 돌아가기",
-    "mapLabel": "우리 샵 주변 지도"
+    "mapLabel": "우리 샵 주변 지도",
+    "medianNoService": "보통 가격"
   }
 }

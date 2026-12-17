@@ -196,6 +196,7 @@
     "inMap": "この地図の中に<em><n></n>店</em>あります",
     "nearby": "うちのショップから300m以内に{count}店以上あります。",
     "backToArea": "地域のニュースに戻る",
-    "mapLabel": "うちのショップ周辺の地図"
+    "mapLabel": "うちのショップ周辺の地図",
+    "medianNoService": "普通の価格"
   }
 }
