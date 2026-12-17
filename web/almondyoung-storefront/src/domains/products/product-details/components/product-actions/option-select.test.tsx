@@ -189,3 +189,40 @@ describe("OptionSelect 한 줄 목록", () => {
     expect(rowOf("블랙")?.dataset.selected).toBeUndefined()
   })
 })
+
+describe("OptionSelect 드롭다운", () => {
+  const many = Array.from({ length: 9 }, (_, i) => `mz.${i}`)
+  const manyOption = {
+    ...option,
+    values: many.map((value) => ({ value })),
+  } as HttpTypes.StoreProductOption
+  const manyVariants = many.map((value, i) =>
+    variant(`v${i}`, value, { inventory_quantity: 5 })
+  )
+
+  it("shows option images in dropdown items", () => {
+    Element.prototype.scrollIntoView ??= () => {}
+    render({
+      option: manyOption,
+      variants: manyVariants,
+      optionImages: (_title, value) => (value === "mz.0" ? "file-0" : null),
+    })
+
+    const trigger = container.querySelector<HTMLElement>(
+      '[data-testid="option-select-trigger"]'
+    )
+    act(() => {
+      trigger?.focus()
+      trigger?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      )
+    })
+
+    expect(
+      document.querySelectorAll('[data-testid="option-select-thumb"]')
+    ).toHaveLength(1)
+    expect(
+      document.querySelectorAll('[data-testid="option-select-thumb-blank"]')
+    ).toHaveLength(8)
+  })
+})

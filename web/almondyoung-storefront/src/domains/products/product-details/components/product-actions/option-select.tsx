@@ -10,6 +10,7 @@ import { isVariantSoldOut } from "@/lib/utils/cart-availability"
 import { formatDate } from "@/lib/utils/format-date"
 import { getPricesForVariant } from "@/lib/utils/get-product-price"
 import { HttpTypes } from "@medusajs/types"
+import Image from "next/image"
 import { useMemo, useRef, useState } from "react"
 import { useTranslations } from "next-intl"
 import { pickComingSoon } from "./coming-soon"
@@ -351,16 +352,42 @@ export default function OptionSelect({
         }}
         className="relative ml-2 size-11 shrink-0"
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <Image
           src={getThumbnailUrl(fileId)}
           alt=""
+          width={44}
+          height={44}
           className="size-11 rounded-md object-cover"
         />
         <span className="absolute -right-1 -bottom-1 flex size-[18px] items-center justify-center rounded-full bg-black/60 text-white">
           <Search className="size-2.5" aria-hidden="true" />
         </span>
       </button>
+    )
+  }
+
+  const renderDropdownThumb = (value: string) => {
+    if (!hasAnyImage) return null
+
+    const fileId = imageOf(value)
+    if (!fileId) {
+      return (
+        <span
+          data-testid="option-select-thumb-blank"
+          className="size-8 shrink-0 rounded-md bg-gray-100"
+        />
+      )
+    }
+
+    return (
+      <Image
+        data-testid="option-select-thumb"
+        src={getThumbnailUrl(fileId)}
+        alt=""
+        width={32}
+        height={32}
+        className="size-8 shrink-0 rounded-md object-cover"
+      />
     )
   }
 
@@ -401,7 +428,10 @@ export default function OptionSelect({
                   data-testid="option-select-item"
                 >
                   <span className="flex w-full items-center justify-between gap-3">
-                    <span>{renderValueLabel(v, isOutOfStock)}</span>
+                    <span className="inline-flex items-center gap-2">
+                      {renderDropdownThumb(v)}
+                      {renderValueLabel(v, isOutOfStock)}
+                    </span>
                     <span className="inline-flex items-center gap-2">
                       {renderPriceLabel(v)}
                       {!isOutOfStock && renderStock(v, isOutOfStock)}
