@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -44,6 +44,28 @@ function refusal(error: unknown): string {
   return parsed.message;
 }
 
+function sameHoldState(left: CsShipHoldScope, right: CsShipHoldScope): boolean {
+  if (left.holds.length !== right.holds.length) return false;
+
+  const rightById = new Map(
+    right.holds.map((order) => [order.id, order.holdUntil])
+  );
+  return left.holds.every(
+    (order) =>
+      rightById.has(order.id) && rightById.get(order.id) === order.holdUntil
+  );
+}
+
+function holdUntilText(scope: CsShipHoldScope): string {
+  const dates = [...new Set(scope.holds.map((order) => order.holdUntil))];
+  if (dates.length !== 1 || dates[0] === null) return '출고주문마다 다름';
+
+  const date = new Date(dates[0]);
+  if (date.getUTCFullYear() === 9999) return '무기한';
+
+  return `${date.toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })} 0시까지`;
+}
+
 export function CsShipHoldDialog({
   shipmentId,
   orderId,
@@ -71,6 +93,7 @@ export function CsShipHoldDialog({
   const [unknown, setUnknown] = useState(false);
   const [message, setMessage] = useState('');
   const [completed, setCompleted] = useState(false);
+  const submitting = useRef(false);
 
   async function refresh() {
     setLoading(true);
@@ -130,8 +153,16 @@ export function CsShipHoldDialog({
       ) {
         setUnknown(false);
         setSent(null);
-        setMessage(refusal(error));
+        const reason = refusal(error);
+        setMessage(reason);
         await refresh();
+        try {
+          await onDone();
+        } catch {
+          setMessage(
+            `${reason} 상자 목록을 다시 불러오지 못했어요. 목록을 새로고침해 주세요.`
+          );
+        }
       } else if (parsed.status === 403 && !unknown) {
         setUnknown(false);
         setSent(null);
@@ -147,14 +178,50 @@ export function CsShipHoldDialog({
     }
   }
 
-  function submit() {
+  async function submit() {
     if (
+      submitting.current ||
       !canSubmit ||
       !scope ||
       (!release && reasonKind === 'other' && !memo.trim()) ||
       (!release && kind === 'date' && until < kstTomorrow())
     )
       return;
+
+    submitting.current = true;
+    setPending(true);
+
+    if (release) {
+      let latest: CsShipHoldScope;
+      try {
+        latest = await readCsShipHoldScope(shipmentId, orderId);
+      } catch {
+        setScope(null);
+        setScopeError(
+          '보류 범위를 다시 확인하지 못했어요. 다시 조회해 주세요.'
+        );
+        setMessage('');
+        setPending(false);
+        submitting.current = false;
+        return;
+      }
+
+      if (!sameHoldState(scope, latest)) {
+        setScope(latest);
+        setMessage('보류가 바뀌었어요. 새 상태를 확인하고 다시 눌러 주세요.');
+        try {
+          await onDone();
+        } catch {
+          setMessage(
+            '보류가 바뀌었어요. 새 상태를 확인하고 다시 눌러 주세요. 목록을 새로고침해 주세요.'
+          );
+        }
+        setPending(false);
+        submitting.current = false;
+        return;
+      }
+    }
+
     const reason = release
       ? memo.trim() || '발송보류 해지'
       : reasonKind === 'order_edit'
@@ -168,8 +235,20 @@ export function CsShipHoldDialog({
       idempotencyKey: crypto.randomUUID(),
     };
     setSent(request);
-    void send(request);
+    try {
+      await send(request);
+    } finally {
+      submitting.current = false;
+    }
   }
+
+  const blockedMessage = release
+    ? '아직 안 나간 상자가 없어 풀 보류가 없습니다.'
+    : scope?.blockReason === 'supplier'
+      ? '공급처 상자는 처리할 수 없어요.'
+      : scope?.blockReason === 'in_progress'
+        ? '이미 출고 준비가 진행 중인 상자가 있어요.'
+        : '보류할 수 없는 상자가 있어요. 현재 상태를 다시 확인해 주세요.';
 
   return (
     <Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
@@ -216,16 +295,9 @@ export function CsShipHoldDialog({
               {release && scope.hasProgressed && (
                 <p>이미 진행 중이거나 나간 상자에는 영향이 없습니다.</p>
               )}
-              {blocked && (
-                <p role="alert">
-                  {release
-                    ? '아직 안 나간 상자가 없어 풀 보류가 없습니다.'
-                    : scope.blockReason === 'supplier'
-                      ? '공급처 상자는 처리할 수 없어요.'
-                      : scope.blockReason === 'in_progress'
-                        ? '이미 출고 준비가 진행 중인 상자가 있어요.'
-                        : '보류할 수 없는 상자가 있어요. 현재 상태를 다시 확인해 주세요.'}
-                </p>
+              {release && <p>현재 보류: {holdUntilText(scope)}</p>}
+              {blocked && !message.startsWith(blockedMessage) && (
+                <p role="alert">{blockedMessage}</p>
               )}
               {!release && !blocked && (
                 <>
@@ -330,7 +402,7 @@ export function CsShipHoldDialog({
                 (!release && reasonKind === 'other' && !memo.trim()) ||
                 (!release && kind === 'date' && until < kstTomorrow())
               }
-              onClick={submit}
+              onClick={() => void submit()}
             >
               {release ? '보류 풀기' : '보류하기'}
             </Button>

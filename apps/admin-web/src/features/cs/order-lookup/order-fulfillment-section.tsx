@@ -257,6 +257,13 @@ function ShipmentLines({
             >
               보류하기·풀기
             </button>
+            {['shipped', 'in_transit', 'failed', 'delivered'].includes(
+              s.status
+            ) && (
+              <span className={look.muted}>
+                이미 나간 상자라 보류·풀기를 할 수 없어요.
+              </span>
+            )}
             {!canHold && (
               <span className={look.muted}>
                 보류 변경·출고주문 읽기·상자 읽기 권한이 필요해요.

@@ -8,6 +8,7 @@ export interface CsShipHoldScope {
   boxCount: number;
   otherOrderNos: string[];
   activeHoldCount: number;
+  holds: Array<{ id: string; holdUntil: string | null }>;
   hasUnshipped: boolean;
   hasProgressed: boolean;
   allDraft: boolean;
@@ -77,6 +78,10 @@ export async function readCsShipHoldScope(
     otherOrderNos,
     activeHoldCount: current.orders.filter((order) => order.holdUntil !== null)
       .length,
+    holds: current.orders.map((order) => ({
+      id: order.id,
+      holdUntil: order.holdUntil,
+    })),
     hasUnshipped: active.some((box) => !shipped.has(box.status)),
     hasProgressed,
     allDraft: !hasSupplierBox && !hasProgressed,

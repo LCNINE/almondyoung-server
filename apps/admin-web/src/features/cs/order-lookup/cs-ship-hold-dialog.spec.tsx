@@ -23,6 +23,10 @@ const baseScope = {
   boxCount: 3,
   otherOrderNos: ['AY-2'],
   activeHoldCount: 0,
+  holds: [
+    { id: 'fo-1', holdUntil: null },
+    { id: 'fo-2', holdUntil: null },
+  ],
   hasUnshipped: true,
   hasProgressed: false,
   allDraft: true,
@@ -192,6 +196,7 @@ it('전부 출고됐으면 해제 단추를 숨기고, 섞인 범위의 해제 �
 
   await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(2));
   expect(mutateAsync.mock.calls[1][0]).toEqual(mutateAsync.mock.calls[0][0]);
+  expect(scope).toHaveBeenCalledTimes(3);
 });
 
 it.each([
@@ -252,19 +257,128 @@ it('Core 거절 문구를 보여 주고 입력을 보존한다', async () => {
 });
 
 it('다른 사람이 먼저 풀었으면 실패 대신 현재 상태를 다시 읽고 안내한다', async () => {
+  const held = {
+    ...baseScope,
+    activeHoldCount: 1,
+    holds: [
+      { id: 'fo-1', holdUntil: '2099-03-01T15:00:00.000Z' },
+      { id: 'fo-2', holdUntil: null },
+    ],
+  };
   scope
-    .mockResolvedValueOnce({ ...baseScope, activeHoldCount: 1 })
+    .mockResolvedValueOnce(held)
+    .mockResolvedValueOnce(held)
     .mockResolvedValueOnce(baseScope);
   mutateAsync.mockRejectedValue({
     statusCode: 409,
     message: 'Conflict',
     response: { code: 'SHIP_HOLD_NOT_SET' },
   });
-  render(view());
+  const done = jest.fn();
+  render(view(done));
 
   await screen.findByText(/일부 출고주문의 보류도 함께 풀립니다/);
   fireEvent.click(screen.getByRole('button', { name: '보류 풀기' }));
 
   expect(await screen.findByText(/이미 풀린 보류입니다/)).toBeTruthy();
+  expect(scope).toHaveBeenCalledTimes(3);
+  await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
+});
+
+it('거절 뒤 상자 목록 재조회 실패는 거절 이유와 새로고침 안내를 함께 보인다', async () => {
+  mutateAsync.mockRejectedValue({
+    statusCode: 409,
+    response: { code: 'SHIP_HOLD_ALREADY_ACTIVE' },
+  });
+  const done = jest.fn().mockRejectedValue(new Error('list unavailable'));
+  render(view(done));
+
+  await screen.findByText(/출고주문 2개/);
+  fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
+
+  expect(
+    await screen.findByText(/이미 보류 중입니다.*목록을 새로고침해 주세요/)
+  ).toBeTruthy();
+  expect(done).toHaveBeenCalledTimes(1);
+});
+
+it('풀기 직전 보류 날짜가 바뀌면 명령을 보내지 않고 새 날짜를 보인다', async () => {
+  scope
+    .mockResolvedValueOnce({
+      ...baseScope,
+      fulfillmentOrderCount: 1,
+      activeHoldCount: 1,
+      holds: [{ id: 'fo-1', holdUntil: '2099-03-01T15:00:00.000Z' }],
+    })
+    .mockResolvedValueOnce({
+      ...baseScope,
+      fulfillmentOrderCount: 1,
+      activeHoldCount: 1,
+      holds: [{ id: 'fo-1', holdUntil: '2099-03-02T15:00:00.000Z' }],
+    });
+  render(view());
+
+  expect(await screen.findByText(/2099-03-02 0시까지/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '보류 풀기' }));
+
+  expect(await screen.findByText(/보류가 바뀌었어요/)).toBeTruthy();
+  expect(screen.getByText(/2099-03-03 0시까지/)).toBeTruthy();
+  expect(mutateAsync).not.toHaveBeenCalled();
+});
+
+it('풀기 직전 보류가 같으면 명령을 한 번 보내고 읽기 실패면 보내지 않는다', async () => {
+  const held = {
+    ...baseScope,
+    activeHoldCount: 1,
+    holds: [
+      { id: 'fo-1', holdUntil: '9999-12-31T15:00:00.000Z' },
+      { id: 'fo-2', holdUntil: null },
+    ],
+  };
+  scope.mockResolvedValue(held);
+  mutateAsync.mockResolvedValue({ shipmentId: 'box-1', holdUntil: null });
+  const first = render(view());
+
+  expect(await screen.findByText(/출고주문마다 다름/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '보류 풀기' }));
+  await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
   expect(scope).toHaveBeenCalledTimes(2);
+  first.unmount();
+
+  scope
+    .mockReset()
+    .mockResolvedValueOnce(held)
+    .mockRejectedValueOnce(new Error('offline'));
+  mutateAsync.mockClear();
+  render(view());
+  await screen.findByText(/출고주문마다 다름/);
+  fireEvent.click(screen.getByRole('button', { name: '보류 풀기' }));
+  expect(
+    await screen.findByText(/보류 범위를 다시 확인하지 못했어요/)
+  ).toBeTruthy();
+  expect(mutateAsync).not.toHaveBeenCalled();
+});
+
+it('계획 확정 거절 뒤 같은 문구를 두 번 보여 주지 않는다', async () => {
+  scope.mockResolvedValueOnce(baseScope).mockResolvedValueOnce({
+    ...baseScope,
+    allDraft: false,
+    blockReason: 'in_progress',
+  });
+  mutateAsync.mockRejectedValue({
+    statusCode: 409,
+    response: {
+      code: 'STOCK_HOLD_BLOCKED',
+      message: '이미 출고 준비가 진행 중인 상자가 있어요.',
+    },
+  });
+  render(view());
+
+  await screen.findByText(/출고주문 2개/);
+  fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
+  await waitFor(() =>
+    expect(
+      screen.getAllByText('이미 출고 준비가 진행 중인 상자가 있어요.')
+    ).toHaveLength(1)
+  );
 });

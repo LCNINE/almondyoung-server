@@ -440,6 +440,20 @@ it('상자가 없으면 보류를 비활성으로 두고 이유를 보인다', (
   expect(screen.getByText(/보류할 상자가 없어/)).toBeTruthy();
 });
 
+it('이미 나간 상자의 보류 단추를 끄고 이유를 보인다', () => {
+  mockPermissions.push('fulfillment.order.hold');
+  showBoxes(draft({ status: 'shipped' }));
+
+  expect(
+    screen
+      .getByRole('button', { name: '보류하기·풀기' })
+      .hasAttribute('disabled')
+  ).toBe(true);
+  expect(
+    screen.getByText('이미 나간 상자라 보류·풀기를 할 수 없어요.')
+  ).toBeTruthy();
+});
+
 it('상자 읽기·출고주문 읽기·보류 변경 권한이 있을 때만 상자별 창을 연다', () => {
   showBoxes(draft({}));
   expect(
