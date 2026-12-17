@@ -28,7 +28,12 @@ medusaIntegrationTestRunner({
             title: name,
             status: 'draft',
             options: [{ title: '색상', values: colors }],
-            variants: colors.map((color) => ({ title: color, sku: `${name}-${color}`, options: { 색상: color }, prices: PRICES })),
+            variants: colors.map((color) => ({
+              title: color,
+              sku: `${name}-${color}`,
+              options: { 색상: color },
+              prices: PRICES,
+            })),
             ...extra,
           },
           c.adminHeaders,
@@ -54,7 +59,12 @@ medusaIntegrationTestRunner({
         options: { [optionTitle]: color },
         prices: PRICES,
       });
-      const green = (name: string) => ({ title: '초록', sku: `${name}-초록`, options: { 색상: '초록' }, prices: PRICES });
+      const green = (name: string) => ({
+        title: '초록',
+        sku: `${name}-초록`,
+        options: { 색상: '초록' },
+        prices: PRICES,
+      });
 
       it('같은 내용을 다시 보내면 그대로다', async () => {
         const a = await create('a');
@@ -144,7 +154,11 @@ medusaIntegrationTestRunner({
         const a = await create('a', { shipping_profile_id: c.groups.flat.shippingProfileId });
         const profile = async () => {
           const query = getContainer().resolve(ContainerRegistrationKeys.QUERY);
-          const { data } = await query.graph({ entity: 'product', fields: ['id', 'shipping_profile.id'], filters: { id: a.id } });
+          const { data } = await query.graph({
+            entity: 'product',
+            fields: ['id', 'shipping_profile.id'],
+            filters: { id: a.id },
+          });
           return (data[0] as any).shipping_profile?.id ?? null;
         };
         expect(await profile()).toBe(c.groups.flat.shippingProfileId);

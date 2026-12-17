@@ -8,6 +8,9 @@
 
 const TRANSIENT_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 
+/** adapter 가 Medusa 보다 먼저 배포돼 라우트가 아직 없는 404. `medusa.client.ts` 가 단다. */
+export const MEDUSA_ROUTE_MISSING = 'MEDUSA_ROUTE_MISSING';
+
 /** 연결이 맺히지도 못한 경우 — status 가 없다. */
 const TRANSIENT_CODES = new Set([
   'ECONNRESET',
@@ -18,6 +21,7 @@ const TRANSIENT_CODES = new Set([
   'ENOTFOUND',
   'UND_ERR_CONNECT_TIMEOUT',
   'UND_ERR_SOCKET',
+  MEDUSA_ROUTE_MISSING,
 ]);
 
 /** 깊이 제한이 순환 cause 를 끊는다. */
