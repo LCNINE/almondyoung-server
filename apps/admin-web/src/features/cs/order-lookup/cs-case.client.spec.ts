@@ -12,6 +12,7 @@ it('요청한 CS 건 ID와 응답 ID가 다르면 보여 주지 않는다', asyn
       status: 'open',
       subject: '다른 건',
       description: null,
+      priority: 'high',
     },
   });
 
@@ -30,6 +31,7 @@ it('화면에 쓰는 필드만 남긴다', async () => {
       status: 'closed',
       subject: '확인',
       description: null,
+      priority: 'high',
       metadata: { private: '사용하지 않음' },
       timeline: [{ body: '사용하지 않음' }],
     },
@@ -40,5 +42,6 @@ it('화면에 쓰는 필드만 남긴다', async () => {
     status: 'closed',
     subject: '확인',
     description: null,
+    priority: 'high',
   });
 });

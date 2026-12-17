@@ -5,15 +5,24 @@ import { CsIntakeForm } from './cs-intake-form';
 const mockMutate = jest.fn();
 let mockUserId = 'user-a';
 let mockCanRead = false;
+let mockCanWrite = true;
+let mockCanWriteStatus: 'ready' | 'pending' = 'ready';
 
 jest.mock('@/lib/services/auth/queries', () => ({
   useMe: () => ({ data: { id: mockUserId }, isPending: false, isError: false }),
 }));
 jest.mock('@/hooks/use-permission', () => ({
   useCan: () => ({ status: 'ready', allowed: mockCanRead }),
+  useCanRun: () => ({ status: mockCanWriteStatus, allowed: mockCanWrite }),
 }));
 jest.mock('@/components/auth/can', () => ({
-  Can: ({ children }: { children: React.ReactNode }) => children,
+  Can: ({
+    children,
+    fallback,
+  }: {
+    children: React.ReactNode;
+    fallback?: React.ReactNode;
+  }) => (mockCanWrite ? children : fallback),
 }));
 jest.mock('@/lib/services/cs-intakes/mutations', () => ({
   useCreateCsIntake: () => ({ mutateAsync: mockMutate, isPending: false }),
@@ -55,6 +64,117 @@ beforeEach(() => {
   selected.mockReset();
   mockUserId = 'user-a';
   mockCanRead = false;
+  mockCanWrite = true;
+  mockCanWriteStatus = 'ready';
+});
+
+it('상담 쓰기 권한이 없으면 접수 영역을 그리지 않는다', () => {
+  mockCanWrite = false;
+  mount();
+
+  expect(screen.queryByRole('region', { name: '주문 상담 접수' })).toBeNull();
+  expect(screen.queryByText('주문 상담 접수')).toBeNull();
+});
+
+it('글을 쓰다가 상담 쓰기 권한이 사라지면 입력과 안내를 남긴다', () => {
+  const view = mount();
+  fireEvent.click(screen.getByRole('button', { name: '새 CS 건 접수' }));
+  fill();
+  const subject = screen.getByRole('textbox', { name: '상담 제목' });
+  fireEvent.change(subject, { target: { value: '쓰던 문의' } });
+
+  mockCanWrite = false;
+  view.rerender(
+    <CsIntakeForm
+      orderId="order-a"
+      onSaved={saved}
+      onCheckLinked={checkLinked}
+      onSelectLinked={selected}
+    />
+  );
+
+  expect(screen.getByRole('region', { name: '주문 상담 접수' })).toBeTruthy();
+  expect(screen.getByRole('textbox', { name: '상담 제목' })).toHaveProperty(
+    'value',
+    '쓰던 문의'
+  );
+  expect(
+    screen.getByText(/상담 쓰기와 주문 읽기 권한이 모두 있어야/)
+  ).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'CS 건 저장' })).toBeNull();
+});
+
+it('처리 상태를 고르기 전 저장 단추는 꺼진 모양이다', () => {
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: '새 CS 건 접수' }));
+
+  const button = screen.getByRole('button', { name: 'CS 건 저장' });
+  expect(button).toHaveProperty('disabled', true);
+  expect(button.className).toContain('disabled:bg-gray-100');
+});
+
+it('결과 불명에서 새로고침해도 잠긴 이유를 보여 준다', async () => {
+  mockMutate.mockRejectedValueOnce(new Error('timeout'));
+  const view = mount();
+  fireEvent.click(screen.getByRole('button', { name: '새 CS 건 접수' }));
+  fill();
+  fireEvent.click(screen.getByRole('button', { name: 'CS 건 저장' }));
+  await screen.findByText(/저장 여부를 확인할 수 없습니다/);
+
+  view.unmount();
+  mount();
+
+  expect(await screen.findByText(/입력이 잠겼습니다/)).toBeTruthy();
+  expect(screen.getByRole('textbox', { name: '상담 제목' })).toHaveProperty(
+    'disabled',
+    true
+  );
+});
+
+it('결과 불명 뒤 새 접수는 제목·내용·중요를 남기고 ID와 처리 상태만 다시 정한다', async () => {
+  mockCanRead = true;
+  mockMutate.mockRejectedValueOnce(new Error('timeout'));
+  const view = mount();
+  fireEvent.click(screen.getByRole('button', { name: '새 CS 건 접수' }));
+  fill();
+  fireEvent.change(screen.getByRole('textbox', { name: '처리 내용' }), {
+    target: { value: '처리 메모' },
+  });
+  fireEvent.click(screen.getByRole('checkbox', { name: '중요' }));
+  fireEvent.click(screen.getByRole('button', { name: 'CS 건 저장' }));
+  await screen.findByText(/저장 여부를 확인할 수 없습니다/);
+  const previousId = mockMutate.mock.calls[0][0].intakeId;
+  checkLinked.mockResolvedValue([]);
+  fireEvent.click(
+    screen.getByRole('button', { name: '현재 주문의 연결 CS 건 확인' })
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '새 접수 시작' }));
+
+  expect(screen.getByRole('textbox', { name: '상담 제목' })).toHaveProperty(
+    'value',
+    '문의'
+  );
+  expect(screen.getByRole('textbox', { name: '처리 내용' })).toHaveProperty(
+    'value',
+    '처리 메모'
+  );
+  expect(screen.getByRole('checkbox', { name: '중요' })).toHaveProperty(
+    'checked',
+    true
+  );
+  expect(screen.getByRole('radio', { name: '처리 중' })).toHaveProperty(
+    'checked',
+    false
+  );
+  expect(screen.getByRole('button', { name: 'CS 건 저장' })).toHaveProperty(
+    'disabled',
+    true
+  );
+  expect(
+    JSON.parse(window.sessionStorage.getItem('cs-intake:user-a:order-a')!)
+      .intakeId
+  ).not.toBe(previousId);
+  view.unmount();
 });
 
 it('상태 선택 전에는 저장을 막고 중요 여부를 본문에 넣는다', async () => {
@@ -89,7 +209,7 @@ it('상태 선택 전에는 저장을 막고 중요 여부를 본문에 넣는�
   expect(
     await screen.findByText('CS 건을 저장하고 주문에 연결했습니다.')
   ).toBeTruthy();
-  expect(screen.getByText(/상세 조회 권한이 있는 담당자/)).toBeTruthy();
+  expect(screen.getByText(/담당자가 확인할 수 있습니다/)).toBeTruthy();
 });
 
 it('응답 유실 뒤 본문을 잠그고 같은 ID와 본문으로 재확인한다', async () => {
@@ -409,7 +529,7 @@ it('CS 건 읽기 권한이 없으면 결과 불명에서 담당자에게 넘기
   expect(
     screen.queryByRole('button', { name: '현재 주문의 연결 CS 건 확인' })
   ).toBeNull();
-  expect(screen.getByText(/조회 권한이 있는 담당자/)).toBeTruthy();
+  expect(screen.getByText(/담당자가 확인할 수 있습니다/)).toBeTruthy();
   expect(screen.getByText(/접수 ID:/)).toBeTruthy();
 });
 

@@ -6,6 +6,7 @@ export interface CsCaseBrief {
   status: 'open' | 'pending' | 'closed';
   subject: string;
   description: string | null;
+  priority: 'low' | 'normal' | 'high' | 'urgent';
 }
 
 export async function getCsCaseBrief(id: string): Promise<CsCaseBrief> {
@@ -23,6 +24,7 @@ export async function getCsCaseBrief(id: string): Promise<CsCaseBrief> {
     typeof row.status !== 'string' ||
     !['open', 'pending', 'closed'].includes(row.status) ||
     typeof row.subject !== 'string' ||
+    !['low', 'normal', 'high', 'urgent'].includes(String(row.priority)) ||
     (row.description !== null && typeof row.description !== 'string')
   ) {
     throw new Error('CS 기록을 읽지 못했습니다.');
@@ -33,5 +35,6 @@ export async function getCsCaseBrief(id: string): Promise<CsCaseBrief> {
     status: row.status as CsCaseBrief['status'],
     subject: row.subject,
     description: row.description,
+    priority: row.priority as CsCaseBrief['priority'],
   };
 }
