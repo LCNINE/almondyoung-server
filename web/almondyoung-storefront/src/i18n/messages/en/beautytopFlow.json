@@ -22,7 +22,7 @@
   },
   "search": {
     "query": "Results for <b>{q}</b>",
-    "edit": "Edit",
+    "edit": "Search again",
     "title": "Which one is yours?",
     "sub": "Tap your shop.",
     "place": "{gugun} {dong} · {category}",

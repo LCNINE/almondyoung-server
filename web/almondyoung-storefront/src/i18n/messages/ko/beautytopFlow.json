@@ -22,7 +22,7 @@
   },
   "search": {
     "query": "<b>{q}</b> 검색 결과",
-    "edit": "고치기",
+    "edit": "다시 찾기",
     "title": "어느 샵인가요?",
     "sub": "우리 샵을 눌러 주세요.",
     "place": "{gugun} {dong} · {category}",

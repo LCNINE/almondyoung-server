@@ -22,7 +22,7 @@
   },
   "search": {
     "query": "<b>{q}</b> の検索結果",
-    "edit": "修正",
+    "edit": "もう一度探す",
     "title": "どのショップですか？",
     "sub": "あなたのショップを選んでください。",
     "place": "{gugun} {dong} · {category}",
