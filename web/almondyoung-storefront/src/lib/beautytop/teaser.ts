@@ -2,7 +2,7 @@ import "server-only"
 
 import { unstable_cache } from "next/cache"
 import { fetchFromSource, type PublicQueryResult } from "./public-query"
-import type { TeaserShop, TeaserSummary } from "./teaser-types"
+import type { TeaserScopeFilters, TeaserShop, TeaserSummary } from "./teaser-types"
 
 export type { TeaserShop, TeaserSummary }
 
@@ -29,7 +29,6 @@ export function normalizeSearchTerm(value: string | null): string | null {
 
 export type SearchArea = { sido: string; gugun: string }
 
-/** Searching nationwide buries a visitor's own shop under same-name shops elsewhere. */
 export function normalizeSearchArea(sido: string | null, gugun: string | null): SearchArea | null {
   const a = sido?.trim() ?? ""
   const b = gugun?.trim() ?? ""
@@ -54,6 +53,7 @@ export function toTeaserShops(data: unknown): TeaserShop[] {
       name: item.name as string,
       sido: typeof item.sido === "string" ? item.sido : "",
       gugun: typeof item.gugun === "string" ? item.gugun : "",
+      ...(typeof item.dong === "string" && item.dong ? { dong: item.dong } : {}),
       category: typeof item.category === "string" ? item.category : "",
     }))
 }
@@ -68,6 +68,15 @@ function classify(metric: Metric): keyof TeaserSummary["metrics"] {
   return current > median !== lowerIsBetter ? "ahead" : "behind"
 }
 
+function scopeFilters(value: unknown): TeaserScopeFilters {
+  const source = (value ?? {}) as Record<string, unknown>
+  const filters: TeaserScopeFilters = {}
+  for (const key of ["sido", "gugun", "category"] as const) {
+    if (typeof source[key] === "string") filters[key] = source[key]
+  }
+  return filters
+}
+
 /** Builds the counts-only preview. Anything not listed here must not reach a non-member. */
 export function summarizeTeaser(briefing: unknown, position: unknown): TeaserSummary {
   const metrics = { ahead: 0, behind: 0, even: 0, pricePosition: 0, unknown: 0 }
@@ -80,7 +89,7 @@ export function summarizeTeaser(briefing: unknown, position: unknown): TeaserSum
     ? ranks
         .filter((r): r is { label: string; total: number } =>
           !!r && typeof r.label === "string" && typeof r.total === "number")
-        .map((r) => ({ label: r.label, total: r.total }))
+        .map((r) => ({ label: r.label, total: r.total, filters: scopeFilters((r as { filters?: unknown }).filters) }))
     : []
   return { scopes, metrics }
 }
@@ -96,7 +105,8 @@ type Failed = Exclude<PublicQueryResult, { ok: true }>
 
 const cachedSearch = unstable_cache(
   async (term: string, sido: string, gugun: string): Promise<Ok<TeaserShop[]>> => {
-    const result = await fetchFromSource("shops", { search: term, sido, gugun, page_size: "10" }, TEASER_SUBJECT)
+    const area: Record<string, string> = sido && gugun ? { sido, gugun } : {}
+    const result = await fetchFromSource("shops", { search: term, ...area, page_size: "10" }, TEASER_SUBJECT)
     if (!result.ok) throw new NotCacheable(result)
     return { ok: true, data: toTeaserShops(result.data) }
   },
@@ -130,6 +140,8 @@ function shared<T>(key: string, run: () => Promise<Ok<T>>): Promise<Ok<T> | Fail
   return task
 }
 
-export const searchTeaserShops = (term: string, area: SearchArea) =>
-  shared(`search:${area.sido}:${area.gugun}:${term}`, () => cachedSearch(term, area.sido, area.gugun))
+export const searchTeaserShops = (term: string, area: SearchArea | null) =>
+  area
+    ? shared(`search:${area.sido}:${area.gugun}:${term}`, () => cachedSearch(term, area.sido, area.gugun))
+    : shared(`search:all:${term}`, () => cachedSearch(term, "", ""))
 export const getTeaserSummary = (id: number) => shared("summary:" + id, () => cachedSummary(id))
