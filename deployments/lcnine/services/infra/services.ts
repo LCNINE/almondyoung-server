@@ -194,6 +194,7 @@ export function setup(infra: SharedInfra) {
   const adminWebOidcClientSecret = new sst.Secret('AdminWebOidcClientSecret');
   // 출결 근무지의 주소 ↔ 좌표 변환(카카오 로컬 API). 카카오 앱에서 「카카오맵」 사용 설정을 켜야 403 이 안 난다.
   const kakaoRestApiKey = new sst.Secret('KakaoRestApiKey', '');
+  const kakaoMapJsKey = new sst.Secret('KakaoMapJsKey');
   // wallet-web RP 의 OIDC client_secret. user-service 시드 시 등록된 값과 동일해야 한다.
   const walletWebOidcClientSecret = new sst.Secret('WalletWebOidcClientSecret');
   // ai 앱의 상품 상세설명 초안 생성용 Anthropic API key.
@@ -1201,6 +1202,7 @@ export function setup(infra: SharedInfra) {
       NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: storefrontServerActionsKey.value,
       BEAUTYTOP_SIGNING_PRIVATE_KEY: beautytopSigningPrivateKey.value,
       BEAUTYTOP_API_ORIGIN: beautytopApiOrigin.value,
+      NEXT_PUBLIC_KAKAO_MAP_JS_KEY: kakaoMapJsKey.value,
       // 인증 일원화: auth-web origin + user-service 직접 호출(server-side).
       AUTH_WEB_ORIGIN: idpAuthWebUrl,
       USER_SERVICE_URL: idpUserServiceUrl,
