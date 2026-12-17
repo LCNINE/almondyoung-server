@@ -60,7 +60,8 @@ export class BeautyTopError extends Error {
   constructor(
     readonly code: BeautyTopErrorCode,
     /** Only with CONFIRMATION_REQUIRED: days left of the full-refund window, as the server counts them. */
-    readonly withdrawalDaysRemaining: number | null = null
+    readonly withdrawalDaysRemaining: number | null = null,
+    readonly retryAfterSeconds = 5
   ) {
     super(code)
     this.name = "BeautyTopError"
@@ -72,6 +73,16 @@ const TOKEN_ERRORS: Record<number, BeautyTopErrorCode> = {
   403: "MEMBERSHIP_REQUIRED",
   409: "CONFIRMATION_REQUIRED",
   429: "RATE_LIMITED",
+}
+
+function retryAfterSeconds(value: string | null): number {
+  const raw = value?.trim()
+  if (!raw) return 5
+  if (/^\d+$/.test(raw)) return Number(raw)
+  const date = Date.parse(raw)
+  return Number.isFinite(date)
+    ? Math.max(0, Math.ceil((date - Date.now()) / 1000))
+    : 5
 }
 
 // Reused until shortly before expiry: issuing one per query cost a membership call per query.
@@ -109,7 +120,11 @@ async function issue(acknowledged: boolean): Promise<Proof> {
         ? await response.json().catch(() => null)
         : null
     const days = body?.withdrawalDaysRemaining
-    throw new BeautyTopError(code, typeof days === "number" ? days : null)
+    throw new BeautyTopError(
+      code,
+      typeof days === "number" ? days : null,
+      retryAfterSeconds(response.headers.get("Retry-After"))
+    )
   }
   const proof = (await response.json()) as Proof
   cached = {
@@ -191,7 +206,9 @@ export async function queryBeautyTop<T>(
           ? "RATE_LIMITED"
           : response.status === 503
             ? "UNAVAILABLE"
-            : "FAILED"
+            : "FAILED",
+      null,
+      retryAfterSeconds(response.headers.get("Retry-After"))
     )
   }
   return response.json() as Promise<BeautyTopResult<T>>
