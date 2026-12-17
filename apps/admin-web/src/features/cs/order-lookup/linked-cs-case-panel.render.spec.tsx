@@ -50,6 +50,7 @@ it('주문에서 확인된 CS 건을 고를 때만 상세를 읽고 주문을 �
   expect(
     screen.getByRole('button', { name: /배송지 확인.*중요/ })
   ).toBeTruthy();
+  expect(screen.getByTitle('배송지 확인').className).toContain('truncate');
   expect(screen.getByText('중요')).toBeTruthy();
   expect(screen.getByText('상태: 대기')).toBeTruthy();
   expect(mockGetCsCaseBrief).toHaveBeenCalledWith('case-a');

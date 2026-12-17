@@ -55,12 +55,17 @@ export function LinkedCsCasePanel({
               key={id}
               type="button"
               aria-pressed={activeId === id}
-              className="rounded-md border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 aria-pressed:border-primary"
+              className="inline-flex max-w-full items-center rounded-md border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 aria-pressed:border-primary"
               onClick={() => setSelectedId(id)}
             >
-              {detail.data?.id === id
-                ? detail.data.subject
-                : `CS 건 ${index + 1}`}
+              <span
+                className="min-w-0 max-w-64 truncate"
+                title={detail.data?.id === id ? detail.data.subject : undefined}
+              >
+                {detail.data?.id === id
+                  ? detail.data.subject
+                  : `CS 건 ${index + 1}`}
+              </span>
               {detail.data?.id === id &&
                 ['high', 'urgent'].includes(detail.data.priority) && (
                   <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-900">

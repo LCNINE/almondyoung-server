@@ -276,7 +276,12 @@ export function CsIntakeForm({
     }
   };
 
-  if (canWriteCase.status !== 'ready' || !canWriteCase.allowed) return null;
+  if (
+    (canWriteCase.status !== 'ready' || !canWriteCase.allowed) &&
+    !activeDraft &&
+    !saved
+  )
+    return null;
 
   return (
     <section

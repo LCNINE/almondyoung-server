@@ -6,16 +6,23 @@ const mockMutate = jest.fn();
 let mockUserId = 'user-a';
 let mockCanRead = false;
 let mockCanWrite = true;
+let mockCanWriteStatus: 'ready' | 'pending' = 'ready';
 
 jest.mock('@/lib/services/auth/queries', () => ({
   useMe: () => ({ data: { id: mockUserId }, isPending: false, isError: false }),
 }));
 jest.mock('@/hooks/use-permission', () => ({
   useCan: () => ({ status: 'ready', allowed: mockCanRead }),
-  useCanRun: () => ({ status: 'ready', allowed: mockCanWrite }),
+  useCanRun: () => ({ status: mockCanWriteStatus, allowed: mockCanWrite }),
 }));
 jest.mock('@/components/auth/can', () => ({
-  Can: ({ children }: { children: React.ReactNode }) => children,
+  Can: ({
+    children,
+    fallback,
+  }: {
+    children: React.ReactNode;
+    fallback?: React.ReactNode;
+  }) => (mockCanWrite ? children : fallback),
 }));
 jest.mock('@/lib/services/cs-intakes/mutations', () => ({
   useCreateCsIntake: () => ({ mutateAsync: mockMutate, isPending: false }),
@@ -58,6 +65,7 @@ beforeEach(() => {
   mockUserId = 'user-a';
   mockCanRead = false;
   mockCanWrite = true;
+  mockCanWriteStatus = 'ready';
 });
 
 it('상담 쓰기 권한이 없으면 접수 영역을 그리지 않는다', () => {
@@ -66,6 +74,34 @@ it('상담 쓰기 권한이 없으면 접수 영역을 그리지 않는다', () 
 
   expect(screen.queryByRole('region', { name: '주문 상담 접수' })).toBeNull();
   expect(screen.queryByText('주문 상담 접수')).toBeNull();
+});
+
+it('글을 쓰다가 상담 쓰기 권한이 사라지면 입력과 안내를 남긴다', () => {
+  const view = mount();
+  fireEvent.click(screen.getByRole('button', { name: '새 CS 건 접수' }));
+  fill();
+  const subject = screen.getByRole('textbox', { name: '상담 제목' });
+  fireEvent.change(subject, { target: { value: '쓰던 문의' } });
+
+  mockCanWrite = false;
+  view.rerender(
+    <CsIntakeForm
+      orderId="order-a"
+      onSaved={saved}
+      onCheckLinked={checkLinked}
+      onSelectLinked={selected}
+    />
+  );
+
+  expect(screen.getByRole('region', { name: '주문 상담 접수' })).toBeTruthy();
+  expect(screen.getByRole('textbox', { name: '상담 제목' })).toHaveProperty(
+    'value',
+    '쓰던 문의'
+  );
+  expect(
+    screen.getByText(/상담 쓰기와 주문 읽기 권한이 모두 있어야/)
+  ).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'CS 건 저장' })).toBeNull();
 });
 
 it('처리 상태를 고르기 전 저장 단추는 꺼진 모양이다', () => {
