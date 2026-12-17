@@ -456,5 +456,5 @@ export function useAreaLifecycle(area: Area | null): UseQueryResult<BeautyTopLif
 - [x] **Step 1: `npx vitest run src/domains/beautytop src/lib/beautytop --maxWorkers=2` → 전부 PASS**
 - [x] **Step 2: `npx tsc --noEmit` → 오류 0**(develop 에 원래 있던 오류 47건은 그대로, 뷰티탑 오류 0)
 - [x] **Step 3: `npm run build` → 성공**(`"use server"` 파일, 라우트 충돌 `/beautytop` 확인)
-- [ ] **Step 4: 시안 두 캔버스의 화면을 하나씩 열어 둔 채 dev 서버 화면과 대조한 목록을 사용자에게 보고한다.** 다른 점은 고치거나, 고치지 않을 이유를 적는다.
+- [x] **Step 4: 시안 두 캔버스의 화면을 하나씩 열어 둔 채 dev 서버 화면과 대조한 목록을 사용자에게 보고한다.** 다른 점은 고치거나, 고치지 않을 이유를 적는다.
 - [x] **Step 5: 설계와 달라진 점이 있으면 설계 문서를 같은 브랜치에서 고친다.** PR 은 사용자가 말할 때 올린다.
