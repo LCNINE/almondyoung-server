@@ -156,6 +156,7 @@ export async function acknowledgePremiumUse(): Promise<void> {
 }
 
 const MAX_IN_FLIGHT = 2
+const REQUEST_TIMEOUT_MS = 20_000
 let inFlight = 0
 const waiting: Array<() => void> = []
 
@@ -229,7 +230,9 @@ function send(auth: Proof, query: BeautyTopQuery, signal?: AbortSignal) {
       credentials: "omit",
       cache: "no-store",
       redirect: "error",
-      signal,
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+        : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })
   )
 }

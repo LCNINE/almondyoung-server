@@ -141,15 +141,13 @@ describe("BeautyTop browser client", () => {
     expect(fetch).toHaveBeenCalledTimes(2)
   })
   it("does not send a proof to an HTTP endpoint", async () => {
-    const fetch = vi
-      .fn()
-      .mockResolvedValueOnce(
-        Response.json({
-          access_token: "synthetic-proof",
-          api_base_url: "http://api.example.test",
-          expires_in: 120,
-        })
-      )
+    const fetch = vi.fn().mockResolvedValueOnce(
+      Response.json({
+        access_token: "synthetic-proof",
+        api_base_url: "http://api.example.test",
+        expires_in: 120,
+      })
+    )
     vi.stubGlobal("fetch", fetch)
     await expect(queryBeautyTop({ resource: "shops" })).rejects.toMatchObject({
       code: "FAILED",
@@ -194,6 +192,34 @@ describe("BeautyTop client", () => {
     expect(request.searchParams.has("sido")).toBe(false)
     expect(request.searchParams.has("gugun")).toBe(false)
     expect(request.searchParams.get("category")).toBe("네일")
+  })
+
+  it("gives up on a request the API never answers", async () => {
+    const timeout = new AbortController()
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal)
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          access_token: "synthetic-proof",
+          api_base_url: "https://api.example.test",
+          expires_in: 120,
+        })
+      )
+      .mockImplementationOnce(
+        (_url: string, init: RequestInit) =>
+          new Promise((_, reject) =>
+            init.signal?.addEventListener("abort", () =>
+              reject(init.signal?.reason)
+            )
+          )
+      )
+    vi.stubGlobal("fetch", fetch)
+    const pending = queryBeautyTop({ resource: "shop", id: 1, kind: "SHOP" })
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    timeout.abort(new DOMException("timed out", "TimeoutError"))
+    await expect(pending).rejects.toThrow("timed out")
+    vi.restoreAllMocks()
   })
 
   it("reuses one token across queries until shortly before it expires", async () => {
