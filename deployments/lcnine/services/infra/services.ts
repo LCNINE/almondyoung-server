@@ -1175,7 +1175,15 @@ export function setup(infra: SharedInfra) {
       viewerRequest: { injection: storefrontBlockIpInjection },
     },
     // live 만: CloudFront 표준 액세스 로그 → S3 (정부망 IP 발견용, 위 블록 참조).
-    ...(storefrontCdnTransform ? { transform: { cdn: storefrontCdnTransform } } : {}),
+    transform: {
+      ...(storefrontCdnTransform ? { cdn: storefrontCdnTransform } : {}),
+      // Lambda 환경변수 4KB 한도: 빌드 때 번들에 박히는 지도 키는 서버 함수에 넘기지 않는다.
+      server: (serverArgs) => {
+        serverArgs.environment = $output(serverArgs.environment).apply(
+          ({ NEXT_PUBLIC_KAKAO_MAP_JS_KEY: _, ...rest }) => rest,
+        );
+      },
+    },
     environment: {
       // GA4 측정 ID — live 만 주입해 dev 트래픽이 운영 속성에 섞이지 않게 한다.
       ...(isDev
