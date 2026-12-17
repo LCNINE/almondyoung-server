@@ -18,11 +18,6 @@ const LATER_ACTIONS = [
     destination: '출고 담당자에게 넘기세요.',
   },
   {
-    label: '잠깐 멈추기·배정에서 빼기',
-    reason: '주문 편집과 다른 보류·배정 명령입니다.',
-    destination: '출고 상세에서 대상 상자를 확인하세요.',
-  },
-  {
     label: '공급처 직배송',
     reason: '공급처와 상자 상태에 맞는 작업 연결을 확인 중입니다.',
     destination: '출고 담당자에게 넘기세요.',
@@ -222,6 +217,22 @@ export function OrderActionChoices({
             </p>
           </li>
         ))}
+        <li className="rounded-md border border-gray-200 p-2">
+          <button
+            type="button"
+            className="font-medium text-primary underline"
+            onClick={() =>
+              document
+                .getElementById('cs-fulfillment-section')
+                ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+            }
+          >
+            잠깐 멈추기·보류 풀기
+          </button>
+          <p className="mt-1 text-xs text-gray-600">
+            출고 상자를 고른 뒤 영향 범위를 확인하세요.
+          </p>
+        </li>
         <li className="rounded-md border border-gray-200 p-2">
           {returnHref ? (
             <Link

@@ -27,6 +27,9 @@ import { AllocationTierMenu } from '@/features/order/allocation-tier/allocation-
 import { lookupTierMenu } from '@/features/order/allocation-tier/tier-menu-placement';
 import { useReadGate } from '@/features/main/read-gate';
 import { useChangeAllocationTier } from '@/lib/services/orders/mutations';
+import { useShipHold } from '@/lib/services/orders/mutations';
+import { usePermissions } from '@/hooks/use-permission';
+import { CsShipHoldDialog } from './cs-ship-hold-dialog';
 import { useFulfillmentShipments } from '@/lib/services/orders/queries';
 import { StockHoldStatus } from '@/features/order/stock-hold/stock-hold-status';
 
@@ -132,6 +135,15 @@ function ShipmentLines({
   const [tiering, setTiering] = useState<AllocationTierDialogTarget | null>(
     null
   );
+  const [holdTarget, setHoldTarget] = useState<string | null>(null);
+  const access = usePermissions();
+  const canHold =
+    access.status === 'ready' &&
+    useShipHold.permission.every((permission) =>
+      access.permissions.has(permission)
+    ) &&
+    access.permissions.has('fulfillment.order.read') &&
+    access.permissions.has('fulfillment.shipment.read');
   const { data, isPending, isError, refetch } = query;
 
   if (isPending) return <p className={look.muted}>상자를 불러오는 중…</p>;
@@ -148,7 +160,15 @@ function ShipmentLines({
   // 합친 뒤 남은 옛 상자는 쓰지 않는 상자라 보이지 않는다
   const boxes = data.filter((s) => s.status !== 'superseded');
   if (boxes.length === 0) {
-    return <p className={look.muted}>아직 상자가 없어요.</p>;
+    return (
+      <div>
+        <p className={look.muted}>아직 상자가 없어요.</p>
+        <button type="button" disabled className="text-xs text-gray-500">
+          보류하기·풀기
+        </button>
+        <p className={look.muted}>보류할 상자가 없어 지금은 멈출 수 없어요.</p>
+      </div>
+    );
   }
 
   return (
@@ -209,10 +229,43 @@ function ShipmentLines({
                   : undefined
               }
             />
+            <button
+              type="button"
+              disabled={
+                !canHold ||
+                [
+                  'shipped',
+                  'in_transit',
+                  'failed',
+                  'delivered',
+                  'superseded',
+                  'canceled',
+                ].includes(s.status)
+              }
+              className="text-xs text-primary underline disabled:text-gray-500 disabled:no-underline"
+              onClick={() => setHoldTarget(s.id)}
+            >
+              보류하기·풀기
+            </button>
+            {!canHold && (
+              <span className={look.muted}>
+                보류 변경·출고주문 읽기·상자 읽기 권한이 필요해요.
+              </span>
+            )}
           </li>
         ))}
       </ul>
       <AllocationTierDialog target={tiering} onClose={() => setTiering(null)} />
+      {holdTarget && (
+        <CsShipHoldDialog
+          shipmentId={holdTarget}
+          orderNo={orderNo}
+          onClose={() => setHoldTarget(null)}
+          onDone={async () => {
+            await refetch({ throwOnError: true });
+          }}
+        />
+      )}
     </>
   );
 }
@@ -350,6 +403,7 @@ export function OrderFulfillmentSection({
   if (variant === 'list') {
     return (
       <section
+        id="cs-fulfillment-section"
         aria-label="출고"
         className="flex flex-col gap-1.5 text-[13px] text-[#333]"
       >
@@ -370,7 +424,10 @@ export function OrderFulfillmentSection({
   }
 
   return (
-    <section className="rounded-md border border-gray-200 bg-white p-4">
+    <section
+      id="cs-fulfillment-section"
+      className="rounded-md border border-gray-200 bg-white p-4"
+    >
       <div className="mb-3 flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-gray-700">출고</h3>
         <Button

@@ -19,7 +19,7 @@ const INDEFINITE_YEAR = '9999';
 export function shipHoldUntilText(until: string) {
   return until.startsWith(INDEFINITE_YEAR)
     ? '무기한'
-    : `${dayjs(until).format('YYYY-MM-DD')}까지`;
+    : `${new Date(until).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })} 0시부터 다시 출고 준비에 표시됩니다`;
 }
 
 export function ShipHoldDialog({
@@ -134,7 +134,7 @@ export function ShipHoldDialog({
             boxes.map((box) => (
               <tr key={box.shipmentId}>
                 <th className="w-[120px]">#{box.orderNo}</th>
-                <td>{box.until && shipHoldUntilText(box.until)} 보류 중</td>
+                <td>보류 중 · {box.until && shipHoldUntilText(box.until)}</td>
               </tr>
             ))
           ) : (
@@ -164,7 +164,7 @@ export function ShipHoldDialog({
                     onFocus={() => setIndefinite(false)}
                     onChange={(e) => setUntil(e.target.value || tomorrow)}
                   />
-                  에 발송하겠습니다.
+                  0시부터 다시 출고 준비에 표시됩니다.
                 </label>
               </td>
             </tr>

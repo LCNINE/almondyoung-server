@@ -552,6 +552,12 @@ export interface StockHoldView {
   shipHold: { reason: string | null; at: string | null; until: string } | null;
 }
 
+export interface StockHoldCurrent {
+  shipmentId: string;
+  status: string;
+  orders: Array<{ id: string; holdUntil: string | null }>;
+}
+
 export interface ShipmentLineOrigin {
   salesOrderLineId: string;
   salesOrderId: string;

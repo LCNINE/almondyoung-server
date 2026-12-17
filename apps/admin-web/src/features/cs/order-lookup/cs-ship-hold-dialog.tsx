@@ -1,0 +1,297 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useShipHold } from '@/lib/services/orders/mutations';
+import { parseServerError } from '@/lib/api/server-error';
+import {
+  readCsShipHoldScope,
+  type CsShipHoldScope,
+} from './cs-ship-hold-scope';
+
+type Sent = {
+  shipmentId: string;
+  release: boolean;
+  reason: string;
+  until?: string;
+  idempotencyKey: string;
+};
+
+const kstTomorrow = () =>
+  new Date(Date.now() + 86_400_000).toLocaleDateString('sv-SE', {
+    timeZone: 'Asia/Seoul',
+  });
+
+function refusal(error: unknown): string {
+  const parsed = parseServerError(error);
+  if (parsed.code === 'SHIP_HOLD_NOT_SET')
+    return '이미 풀린 보류입니다. 현재 상태를 다시 확인했어요.';
+  if (parsed.code === 'SHIP_HOLD_ALREADY_ACTIVE')
+    return '이미 보류 중입니다. 현재 상태를 다시 확인해 주세요.';
+  if (parsed.code === 'STOCK_HOLD_BLOCKED') {
+    const reason = (error as { response?: { reason?: string } })?.response
+      ?.reason;
+    if (reason === 'SUPPLIER_BOX')
+      return '공급처 상자는 여기서 보류할 수 없어요.';
+    if (reason === 'SELLMATE_BOX')
+      return '셀메이트가 출고하는 상자는 여기서 보류할 수 없어요.';
+    if (reason === 'IN_PROGRESS')
+      return '이미 출고 준비가 진행 중인 상자가 있어요.';
+    return '보류할 출고주문이 없습니다.';
+  }
+  return parsed.message;
+}
+
+export function CsShipHoldDialog({
+  shipmentId,
+  orderNo,
+  onClose,
+  onDone,
+}: {
+  shipmentId: string;
+  orderNo: string;
+  onClose: () => void;
+  onDone: () => void | Promise<void>;
+}) {
+  const command = useShipHold();
+  const [scope, setScope] = useState<CsShipHoldScope | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [scopeError, setScopeError] = useState('');
+  const [kind, setKind] = useState<'indefinite' | 'date'>('indefinite');
+  const [until, setUntil] = useState(kstTomorrow);
+  const [reasonKind, setReasonKind] = useState<
+    'standard' | 'order_edit' | 'other'
+  >('standard');
+  const [memo, setMemo] = useState('');
+  const [pending, setPending] = useState(false);
+  const [sent, setSent] = useState<Sent | null>(null);
+  const [unknown, setUnknown] = useState(false);
+  const [message, setMessage] = useState('');
+  const [completed, setCompleted] = useState(false);
+
+  async function refresh() {
+    setLoading(true);
+    setScopeError('');
+    try {
+      setScope(await readCsShipHoldScope(shipmentId, orderNo));
+    } catch (error) {
+      setScope(null);
+      setScopeError(
+        parseServerError(error).status === 403
+          ? '보류 범위를 조회할 권한이 없습니다.'
+          : '보류 범위를 불러오지 못했어요. 다시 시도해 주세요.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void refresh();
+    // shipmentId/orderNo are fixed while this dialog is mounted.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shipmentId, orderNo]);
+
+  const release = (scope?.activeHoldCount ?? 0) > 0;
+  const blocked = release ? !scope?.hasUnshipped : !scope?.allDraft;
+  const canSubmit = !!scope && !blocked && !pending && !sent && !completed;
+
+  async function send(request: Sent) {
+    setPending(true);
+    setMessage('');
+    try {
+      await command.mutateAsync(request);
+      setUnknown(false);
+      setSent(null);
+      setCompleted(true);
+      setMessage(request.release ? '보류를 풀었어요.' : '보류했어요.');
+      try {
+        await onDone();
+      } catch {
+        setMessage(
+          '변경은 저장됐지만 상자 목록을 다시 불러오지 못했어요. 목록을 새로고침해 주세요.'
+        );
+      }
+    } catch (error) {
+      const parsed = parseServerError(error);
+      if (
+        [400, 404, 409].includes(parsed.status ?? 0) &&
+        parsed.code !== 'FULFILLMENT_COMMAND_IN_PROGRESS'
+      ) {
+        setUnknown(false);
+        setSent(null);
+        setMessage(refusal(error));
+        await refresh();
+      } else if (parsed.status === 403 && !unknown) {
+        setUnknown(false);
+        setSent(null);
+        setMessage('보류를 변경할 권한이 없습니다.');
+      } else {
+        setUnknown(true);
+        setMessage(
+          '결과를 확인할 수 없어요. 같은 요청으로 다시 확인해 주세요.'
+        );
+      }
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function submit() {
+    if (
+      !canSubmit ||
+      !scope ||
+      (reasonKind === 'other' && !memo.trim()) ||
+      (!release && kind === 'date' && until < kstTomorrow())
+    )
+      return;
+    const reason =
+      reasonKind === 'order_edit'
+        ? `주문 수정${memo.trim() ? `: ${memo.trim()}` : ''}`
+        : memo.trim() || (release ? '발송보류 해지' : '발송보류');
+    const request: Sent = {
+      shipmentId,
+      release,
+      reason,
+      ...(release || kind === 'indefinite' ? {} : { until }),
+      idempotencyKey: crypto.randomUUID(),
+    };
+    setSent(request);
+    void send(request);
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-label="발송 보류"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+    >
+      <div className="w-full max-w-lg space-y-3 rounded bg-white p-5 shadow-lg">
+        <h3 className="text-lg font-semibold">발송 보류·풀기</h3>
+        {loading && <p>보류 범위를 확인하는 중…</p>}
+        {scopeError && <p role="alert">{scopeError}</p>}
+        {scopeError && (
+          <button type="button" onClick={() => void refresh()}>
+            다시 조회
+          </button>
+        )}
+        {scope && (
+          <>
+            <p>
+              지금 기준 출고주문 {scope.fulfillmentOrderCount}개 · 상자{' '}
+              {scope.boxCount}개에 영향을 줍니다.
+            </p>
+            {scope.otherOrderNos.length > 0 && (
+              <p>함께 처리되는 다른 주문: {scope.otherOrderNos.join(', ')}</p>
+            )}
+            <p>
+              이 출고주문의 다른 상자와 합포장된 다른 주문도 함께{' '}
+              {release ? '풀립니다' : '보류됩니다'}.
+            </p>
+            {release && scope.activeHoldCount < scope.fulfillmentOrderCount && (
+              <p>일부 출고주문의 보류도 함께 풀립니다.</p>
+            )}
+            {release && scope.hasProgressed && (
+              <p>이미 진행 중이거나 나간 상자에는 영향이 없습니다.</p>
+            )}
+            {blocked && (
+              <p>
+                {release
+                  ? '아직 안 나간 상자가 없어 풀 보류가 없습니다.'
+                  : '진행 중이거나 보류할 수 없는 상자가 있어요.'}
+              </p>
+            )}
+            {!release && !blocked && (
+              <>
+                <label>
+                  보류 종류
+                  <select
+                    aria-label="보류 종류"
+                    value={kind}
+                    onChange={(event) =>
+                      setKind(event.target.value as 'date' | 'indefinite')
+                    }
+                  >
+                    <option value="indefinite">무기한 보류</option>
+                    <option value="date">날짜 보류</option>
+                  </select>
+                </label>
+                {kind === 'date' && (
+                  <>
+                    <label>
+                      해제 예정일{' '}
+                      <input
+                        aria-label="해제 예정일"
+                        type="date"
+                        min={kstTomorrow()}
+                        value={until}
+                        onChange={(event) => setUntil(event.target.value)}
+                      />
+                    </label>
+                    <p>이 날 0시부터 다시 출고 준비에 표시됩니다.</p>
+                  </>
+                )}
+              </>
+            )}
+            {!blocked && (
+              <>
+                <label>
+                  보류 사유
+                  <select
+                    aria-label="보류 사유"
+                    value={reasonKind}
+                    onChange={(event) =>
+                      setReasonKind(
+                        event.target.value as
+                          | 'standard'
+                          | 'order_edit'
+                          | 'other'
+                      )
+                    }
+                  >
+                    <option value="standard">일반 보류</option>
+                    <option value="order_edit">주문 수정</option>
+                    <option value="other">직접 입력</option>
+                  </select>
+                </label>
+                <label>
+                  메모{' '}
+                  <input
+                    aria-label="메모"
+                    value={memo}
+                    onChange={(event) => setMemo(event.target.value)}
+                  />
+                </label>
+              </>
+            )}
+            {!blocked && !completed && (
+              <button
+                type="button"
+                disabled={
+                  !canSubmit ||
+                  (reasonKind === 'other' && !memo.trim()) ||
+                  (!release && kind === 'date' && until < kstTomorrow())
+                }
+                onClick={submit}
+              >
+                {release ? '보류 풀기' : '보류하기'}
+              </button>
+            )}
+          </>
+        )}
+        {message && <p role="status">{message}</p>}
+        {unknown && sent && (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => void send(sent)}
+          >
+            같은 요청 확인
+          </button>
+        )}
+        <button type="button" disabled={pending || unknown} onClick={onClose}>
+          닫기
+        </button>
+      </div>
+    </div>
+  );
+}
