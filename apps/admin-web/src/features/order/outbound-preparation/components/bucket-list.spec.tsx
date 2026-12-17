@@ -857,7 +857,9 @@ it('못 나가는 상자도 다 채워진 상자도 순위 메뉴에서 고른 �
     })
   );
   await userEvent.click(tierMenus()[0]);
-  await userEvent.click(screen.getByRole('menuitemradio', { name: '배정 보류' }));
+  await userEvent.click(
+    screen.getByRole('menuitemradio', { name: '배정 보류' })
+  );
   expect(screen.getByRole('dialog').textContent).toBe('S2 fo-2 hold 순위 창');
 });
 

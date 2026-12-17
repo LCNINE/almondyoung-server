@@ -258,7 +258,9 @@ describe('배정 순위', () => {
 
     expect(tierMenus()).toHaveLength(1);
     await userEvent.click(tierMenus()[0]);
-    await userEvent.click(screen.getByRole('menuitemradio', { name: '배정 보류' }));
+    await userEvent.click(
+      screen.getByRole('menuitemradio', { name: '배정 보류' })
+    );
     expect(screen.getByRole('dialog').textContent).toBe('no-a fo-a hold 순위 창');
   });
 
@@ -289,7 +291,9 @@ describe('배정 순위', () => {
     render(<Host stage="reserve" />);
 
     const [held, normal] = screen.getAllByRole('row').slice(1);
-    expect(within(held).getByText('배정 보류 — 재고를 잡지 않습니다')).toBeTruthy();
+    expect(
+      within(held).getByText('배정 보류 — 재고를 잡지 않습니다')
+    ).toBeTruthy();
     expect(within(held).queryByRole('list', { name: '모자란 상품' })).toBeNull();
     expect(within(held).queryByRole('button', { name: '나눠 보내기' })).toBeNull();
     // 보류를 풀 수 있게 순위 메뉴는 남는다
