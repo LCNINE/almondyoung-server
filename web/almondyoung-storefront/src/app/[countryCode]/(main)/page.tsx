@@ -1,11 +1,11 @@
 import { ThemeManager } from "@/components/shared/theme-manager"
-import { SurveyPromptBanner } from "@/components/survey-prompt-banner"
+// import { SurveyPromptBanner } from "@/components/survey-prompt-banner"
 // import { Cafe24LinkBanner } from "@/components/cafe24-link-banner"
 // import { Cafe24LinkPopup } from "@/components/layout/cafe24-link-popup"
 import ArrearsAlertSection from "@/domains/membership/components/arrears-alert-section"
 import { getMyProfile } from "@/lib/api/users/profile"
 import { getSEOTags } from "@/lib/seo"
-import { shouldShowSurvey } from "@/lib/utils/should-show-survey"
+// import { shouldShowSurvey } from "@/lib/utils/should-show-survey"
 import { getTranslations } from "next-intl/server"
 import { Suspense } from "react"
 import ProtectedRoute from "@components/protected-route"
@@ -40,7 +40,7 @@ export default async function Home({
     getMyProfile().catch(() => null),
     getTranslations("home"),
   ])
-  const showSurvey: boolean = shouldShowSurvey(userDetailInfo)
+  // const showSurvey: boolean = shouldShowSurvey(userDetailInfo)
 
   const isLoggedIn = !!userDetailInfo
 
@@ -61,7 +61,7 @@ export default async function Home({
       <HomeLogoutTemplate countryCode={countryCode} />
 
       {/* 설문 유도 배너 */}
-      {showSurvey && <SurveyPromptBanner countryCode={countryCode} />}
+      {/* {showSurvey && <SurveyPromptBanner countryCode={countryCode} />} */}
 
       {/* 카페24 계정 미연동 유저 대상 연동 권장 팝업 + 배너 (연동 여부는 클라이언트에서 확인) */}
       {/* {isLoggedIn && <Cafe24LinkPopup countryCode={countryCode} />} */}
