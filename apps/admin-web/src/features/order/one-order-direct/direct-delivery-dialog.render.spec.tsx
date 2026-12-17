@@ -318,25 +318,27 @@ describe('창고 상자를 공급처에 맡기기', () => {
       screen.getByRole('button', { name: '같은 내용 다시 보내기' })
     ).toBeTruthy();
     expect(screen.queryByText('상자를 확인하는 중…')).toBeNull();
-    expect((selects()[0] as HTMLSelectElement).value).toBe('sup-2');
-    expect((selects()[1] as HTMLSelectElement).value).toBe('CJ');
-    expect((screen.getByLabelText('송장번호') as HTMLInputElement).value).toBe(
-      '1234'
-    );
+    expect(selects()[0].value).toBe('sup-2');
+    expect(selects()[1].value).toBe('CJ');
+    expect(screen.getByLabelText('송장번호').value).toBe('1234');
 
     fireEvent.click(
       screen.getByRole('button', { name: '같은 내용 다시 보내기' })
     );
     await screen.findByText(/송장번호는 이미 다른 상자에 쓰였어요/);
 
-    expect((selects()[0] as HTMLSelectElement).value).toBe('sup-2');
-    expect((selects()[1] as HTMLSelectElement).value).toBe('CJ');
-    expect((screen.getByLabelText('송장번호') as HTMLInputElement).value).toBe(
-      '1234'
-    );
-    expect(mockTakeover.mock.calls[1][0]).toEqual(
-      mockTakeover.mock.calls[0][0]
-    );
+    expect(selects()[0].value).toBe('sup-2');
+    expect(selects()[1].value).toBe('CJ');
+    expect(screen.getByLabelText('송장번호').value).toBe('1234');
+    const requests = mockTakeover.mock.calls as unknown as Array<
+      [
+        {
+          data: { supplierId: string; carrier: string; trackingNo: string };
+          idempotencyKey: string;
+        },
+      ]
+    >;
+    expect(requests[1][0]).toEqual(requests[0][0]);
   });
 
   it('결과를 모른 채 다시 보내다 409면 새 버전과 막힘을 보여 준다', async () => {
@@ -407,8 +409,10 @@ describe('창고 상자를 공급처에 맡기기', () => {
       screen.getByRole('button', { name: '같은 내용 다시 보내기' })
     );
 
-    expect((await screen.findByRole('alert')).textContent).toContain(
-      '앞서 보낸 요청은 이미 처리됐을 수 있어요. 닫고 상자 상태를 확인해 주세요.'
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain(
+        '앞서 보낸 요청은 이미 처리됐을 수 있어요. 닫고 상자 상태를 확인해 주세요.'
+      )
     );
   });
 
@@ -454,7 +458,10 @@ describe('창고 상자를 공급처에 맡기기', () => {
     view.unmount();
     expect(mockRefresh).not.toHaveBeenCalled();
 
-    await act(async () => rejectRequest(new Error('network')));
+    await act(async () => {
+      rejectRequest(new Error('network'));
+      await Promise.resolve();
+    });
 
     expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
