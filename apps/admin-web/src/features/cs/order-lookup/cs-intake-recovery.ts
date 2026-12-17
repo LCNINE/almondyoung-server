@@ -1,3 +1,5 @@
+import { isCsContactReason, type CsContactReason } from './contact-reason';
+
 export interface CsIntakeDraft {
   userId: string;
   orderId: string;
@@ -6,6 +8,7 @@ export interface CsIntakeDraft {
   description: string;
   initialStatus: 'open' | 'closed' | null;
   priority: 'normal' | 'high';
+  contactReason?: CsContactReason | null;
   createdAt: number;
   outcomeUnknown: boolean;
 }
@@ -72,6 +75,9 @@ export function loadCsIntakeDraft(
         row.initialStatus !== 'open' &&
         row.initialStatus !== 'closed') ||
       (row.priority !== 'normal' && row.priority !== 'high') ||
+      (row.contactReason !== undefined &&
+        row.contactReason !== null &&
+        !isCsContactReason(row.contactReason)) ||
       typeof row.createdAt !== 'number' ||
       !Number.isFinite(row.createdAt) ||
       typeof row.outcomeUnknown !== 'boolean'
@@ -87,6 +93,9 @@ export function loadCsIntakeDraft(
       description: row.description,
       initialStatus: row.initialStatus,
       priority: row.priority,
+      ...(row.contactReason === undefined
+        ? {}
+        : { contactReason: row.contactReason as CsContactReason | null }),
       createdAt: row.createdAt,
       outcomeUnknown: row.outcomeUnknown,
     };

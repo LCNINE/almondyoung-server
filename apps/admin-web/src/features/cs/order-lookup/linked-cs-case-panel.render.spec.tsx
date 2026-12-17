@@ -31,6 +31,7 @@ it('주문에서 확인된 CS 건을 고를 때만 상세를 읽고 주문을 �
     subject: '배송지 확인',
     description: null,
     priority: 'high',
+    contactReason: null,
   });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -53,6 +54,7 @@ it('주문에서 확인된 CS 건을 고를 때만 상세를 읽고 주문을 �
   expect(screen.getByTitle('배송지 확인').className).toContain('truncate');
   expect(screen.getByText('중요')).toBeTruthy();
   expect(screen.getByText('상태: 대기')).toBeTruthy();
+  expect(screen.getByText('문의 사유: 사유 없음')).toBeTruthy();
   expect(mockGetCsCaseBrief).toHaveBeenCalledWith('case-a');
   expect(view.container.textContent).not.toContain('case-a');
 

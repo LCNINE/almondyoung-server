@@ -1,5 +1,6 @@
 import { ALMONDYOUNG_API_BASE_URL } from '@/const';
 import { client } from '@/lib/api/client';
+import type { CsContactReason } from './contact-reason';
 
 export interface CreateCsIntakeInput {
   intakeId: string;
@@ -8,6 +9,7 @@ export interface CreateCsIntakeInput {
   description?: string;
   initialStatus: 'open' | 'closed';
   priority: 'normal' | 'high';
+  contactReason?: CsContactReason;
 }
 
 export interface CsIntakeResult {

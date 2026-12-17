@@ -7,11 +7,17 @@ import { Can } from '@/components/auth/can';
 import { ALMONDYOUNG_API_BASE_URL } from '@/const';
 import CsOrderLookup, { CsOrderSearch } from '@/features/cs/order-lookup';
 import { client } from '@/lib/api/client';
+import {
+  contactReasonLabel,
+  isCsContactReason,
+  type CsContactReason,
+} from '@/features/cs/order-lookup/contact-reason';
 
 interface RecentCsCase {
   id: string;
   status: 'open' | 'pending' | 'closed';
   subject: string;
+  contactReason: CsContactReason | null;
   createdAt: string;
 }
 
@@ -28,6 +34,7 @@ function isRecentCsCase(item: unknown): item is RecentCsCase {
   return (
     typeof value.id === 'string' &&
     typeof value.subject === 'string' &&
+    (value.contactReason === null || isCsContactReason(value.contactReason)) &&
     typeof value.createdAt === 'string' &&
     (value.status === 'open' ||
       value.status === 'pending' ||
@@ -127,6 +134,9 @@ function RecentCsFeed() {
               </div>
               <p className="mt-1 break-words font-medium text-gray-900">
                 {item.subject}
+              </p>
+              <p className="mt-1 text-xs text-gray-600">
+                문의 사유: {contactReasonLabel(item.contactReason)}
               </p>
             </li>
           ))}

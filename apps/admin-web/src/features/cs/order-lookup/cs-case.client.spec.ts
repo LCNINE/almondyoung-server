@@ -32,6 +32,7 @@ it('화면에 쓰는 필드만 남긴다', async () => {
       subject: '확인',
       description: null,
       priority: 'high',
+      contactReason: null,
       metadata: { private: '사용하지 않음' },
       timeline: [{ body: '사용하지 않음' }],
     },
@@ -43,5 +44,23 @@ it('화면에 쓰는 필드만 남긴다', async () => {
     subject: '확인',
     description: null,
     priority: 'high',
+    contactReason: null,
   });
+});
+
+it('모르는 문의 사유는 사례 상세로 표시하지 않는다', async () => {
+  mockGet.mockResolvedValue({
+    data: {
+      id: 'case-1',
+      status: 'open',
+      subject: '확인',
+      description: null,
+      priority: 'normal',
+      contactReason: 'unknown_reason',
+    },
+  });
+
+  await expect(getCsCaseBrief('case-1')).rejects.toThrow(
+    'CS 기록을 읽지 못했습니다.'
+  );
 });
