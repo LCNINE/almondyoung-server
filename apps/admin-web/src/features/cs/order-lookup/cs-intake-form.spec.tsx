@@ -157,6 +157,47 @@ it('사유 없는 옛 결과 불명 초안은 같은 본문으로 다시 확인�
   expect(mockMutate.mock.calls[0][0]).not.toHaveProperty('contactReason');
 });
 
+it('모르는 사유의 결과 불명 초안은 글과 ID를 남기고 원문 재시도를 지킨다', async () => {
+  window.sessionStorage.setItem(
+    'cs-intake:user-a:order-a',
+    JSON.stringify({
+      userId: 'user-a',
+      orderId: 'order-a',
+      intakeId: '11111111-1111-4111-8111-111111111111',
+      subject: '쓰던 제목',
+      description: '쓰던 본문',
+      initialStatus: 'open',
+      priority: 'normal',
+      contactReason: 'future_reason',
+      createdAt: Date.now(),
+      outcomeUnknown: true,
+    })
+  );
+  mockMutate.mockRejectedValueOnce(new Error('network'));
+  mount();
+
+  expect(screen.getByRole('textbox', { name: '상담 제목' })).toHaveProperty(
+    'value',
+    '쓰던 제목'
+  );
+  expect(screen.getByRole('textbox', { name: '처리 내용' })).toHaveProperty(
+    'value',
+    '쓰던 본문'
+  );
+  expect(screen.getByRole('combobox', { name: '문의 사유' })).toHaveProperty(
+    'value',
+    ''
+  );
+  fireEvent.click(screen.getByRole('button', { name: '같은 접수 다시 확인' }));
+  await waitFor(() => expect(mockMutate).toHaveBeenCalledTimes(1));
+  expect(mockMutate.mock.calls[0][0]).toMatchObject({
+    intakeId: '11111111-1111-4111-8111-111111111111',
+    subject: '쓰던 제목',
+    description: '쓰던 본문',
+    contactReason: 'future_reason',
+  });
+});
+
 it('소진한 접수 요청은 저장 뒤 폼을 다시 열어도 새 초안을 만들지 않는다', async () => {
   mockMutate.mockResolvedValue({
     intakeId: 'intake-1',

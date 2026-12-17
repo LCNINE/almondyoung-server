@@ -44,7 +44,12 @@ it('새 문의 사유를 보존하고 옛 초안의 빠진 사유도 읽는다',
     'cs-intake:user-a:order-a',
     JSON.stringify({ ...draft, contactReason: 'unknown_reason' })
   );
-  expect(loadCsIntakeDraft('user-a', 'order-a')).toBeNull();
+  expect(loadCsIntakeDraft('user-a', 'order-a')).toMatchObject({
+    intakeId: draft.intakeId,
+    subject: draft.subject,
+    description: draft.description,
+    contactReason: 'unknown_reason',
+  });
 });
 
 it('담당자가 바뀌면 앞사람의 접수 본문을 폐기한다', () => {

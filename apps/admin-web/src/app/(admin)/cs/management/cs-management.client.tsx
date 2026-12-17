@@ -9,15 +9,15 @@ import CsOrderLookup, { CsOrderSearch } from '@/features/cs/order-lookup';
 import { client } from '@/lib/api/client';
 import {
   contactReasonLabel,
-  isCsContactReason,
-  type CsContactReason,
+  displayContactReason,
+  type DisplayContactReason,
 } from '@/features/cs/order-lookup/contact-reason';
 
 interface RecentCsCase {
   id: string;
   status: 'open' | 'pending' | 'closed';
   subject: string;
-  contactReason: CsContactReason | null;
+  contactReason: DisplayContactReason;
   createdAt: string;
 }
 
@@ -27,14 +27,15 @@ const CASE_STATUS: Record<RecentCsCase['status'], string> = {
   closed: '완료',
 };
 
-function isRecentCsCase(item: unknown): item is RecentCsCase {
+function isRecentCsCase(
+  item: unknown
+): item is Omit<RecentCsCase, 'contactReason'> & { contactReason?: unknown } {
   if (typeof item !== 'object' || item === null) return false;
   const value = item as Partial<RecentCsCase>;
 
   return (
     typeof value.id === 'string' &&
     typeof value.subject === 'string' &&
-    (value.contactReason === null || isCsContactReason(value.contactReason)) &&
     typeof value.createdAt === 'string' &&
     (value.status === 'open' ||
       value.status === 'pending' ||
@@ -55,7 +56,10 @@ async function recentCsCases(state: RecentCsState): Promise<RecentCsCase[]> {
     throw new Error('Invalid CS case list');
   }
 
-  return response.data;
+  return response.data.map((item) => ({
+    ...item,
+    contactReason: displayContactReason(item.contactReason),
+  }));
 }
 
 function RecentCsFeed() {

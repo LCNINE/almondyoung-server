@@ -10,12 +10,20 @@ export const CONTACT_REASON_OPTIONS = [
 ] as const;
 
 export type CsContactReason = (typeof CONTACT_REASON_OPTIONS)[number]['value'];
+export type DisplayContactReason = CsContactReason | 'unrecognized' | null;
 
 export function isCsContactReason(value: unknown): value is CsContactReason {
   return CONTACT_REASON_OPTIONS.some((option) => option.value === value);
 }
 
-export function contactReasonLabel(value: CsContactReason | null): string {
+export function displayContactReason(value: unknown): DisplayContactReason {
+  if (value === null || value === undefined) return null;
+  return isCsContactReason(value) ? value : 'unrecognized';
+}
+
+export function contactReasonLabel(value: DisplayContactReason): string {
+  if (value === 'unrecognized') return '알 수 없는 사유';
+
   return (
     CONTACT_REASON_OPTIONS.find((option) => option.value === value)?.label ??
     '사유 없음'

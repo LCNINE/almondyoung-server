@@ -48,7 +48,7 @@ it('화면에 쓰는 필드만 남긴다', async () => {
   });
 });
 
-it('모르는 문의 사유는 사례 상세로 표시하지 않는다', async () => {
+it('모르는 문의 사유와 빠진 사유도 사례 상세를 숨기지 않는다', async () => {
   mockGet.mockResolvedValue({
     data: {
       id: 'case-1',
@@ -60,7 +60,22 @@ it('모르는 문의 사유는 사례 상세로 표시하지 않는다', async (
     },
   });
 
-  await expect(getCsCaseBrief('case-1')).rejects.toThrow(
-    'CS 기록을 읽지 못했습니다.'
-  );
+  await expect(getCsCaseBrief('case-1')).resolves.toMatchObject({
+    id: 'case-1',
+    contactReason: 'unrecognized',
+  });
+
+  mockGet.mockResolvedValue({
+    data: {
+      id: 'case-1',
+      status: 'open',
+      subject: '확인',
+      description: null,
+      priority: 'normal',
+    },
+  });
+  await expect(getCsCaseBrief('case-1')).resolves.toMatchObject({
+    id: 'case-1',
+    contactReason: null,
+  });
 });

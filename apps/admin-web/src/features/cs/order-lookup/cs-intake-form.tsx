@@ -12,7 +12,7 @@ import {
   saveCsIntakeDraft,
   type CsIntakeDraft,
 } from './cs-intake-recovery';
-import { CONTACT_REASON_OPTIONS } from './contact-reason';
+import { CONTACT_REASON_OPTIONS, isCsContactReason } from './contact-reason';
 
 const conflictMessages: Record<string, string> = {
   CS_INTAKE_BODY_MISMATCH:
@@ -149,7 +149,7 @@ export function CsIntakeForm({
     setCheckedLinked(false);
     setMessage(
       intakeRequest.reason === 'order_edit'
-        ? '제목과 문의 사유를 제안했어요. 내용을 확인한 뒤 저장해 주세요.'
+        ? '제목과 문의 사유를 제안했어요. 처리 상태와 내용을 확인한 뒤 저장해 주세요.'
         : '제목만 채웠어요. 문의 사유와 처리 상태를 고른 뒤 저장해 주세요.'
     );
   }, [intakeRequest, userId, orderId, draft, onIntakeRequestHandled]);
@@ -225,7 +225,7 @@ export function CsIntakeForm({
     if (
       !activeDraft ||
       !activeDraft.initialStatus ||
-      !activeDraft.contactReason ||
+      !isCsContactReason(activeDraft.contactReason) ||
       !activeDraft.subject.trim() ||
       activeDraft.outcomeUnknown ||
       conflict ||
@@ -403,7 +403,11 @@ export function CsIntakeForm({
             <select
               aria-label="문의 사유"
               className="mt-1 w-full rounded-md border bg-white px-2 py-1"
-              value={activeDraft.contactReason ?? ''}
+              value={
+                isCsContactReason(activeDraft.contactReason)
+                  ? activeDraft.contactReason
+                  : ''
+              }
               disabled={
                 activeDraft.outcomeUnknown ||
                 conflict ||
@@ -509,11 +513,12 @@ export function CsIntakeForm({
               처리 상태를 선택해야 저장할 수 있습니다.
             </p>
           )}
-          {!activeDraft.contactReason && !activeDraft.outcomeUnknown && (
-            <p className="text-xs text-amber-700">
-              문의 사유를 선택해야 저장할 수 있습니다.
-            </p>
-          )}
+          {!isCsContactReason(activeDraft.contactReason) &&
+            !activeDraft.outcomeUnknown && (
+              <p className="text-xs text-amber-700">
+                문의 사유를 선택해야 저장할 수 있습니다.
+              </p>
+            )}
           {activeDraft.outcomeUnknown && !conflict && (
             <p className="text-xs text-amber-700">
               저장 결과를 알 수 없어 입력이 잠겼습니다. 같은 접수 ID로 다시
@@ -544,7 +549,7 @@ export function CsIntakeForm({
                 className="rounded-md border px-3 py-1 text-sm disabled:cursor-not-allowed disabled:border-gray-200 disabled:bg-gray-100 disabled:text-gray-400"
                 disabled={
                   !activeDraft.initialStatus ||
-                  !activeDraft.contactReason ||
+                  !isCsContactReason(activeDraft.contactReason) ||
                   !activeDraft.subject.trim() ||
                   sending ||
                   create.isPending ||
