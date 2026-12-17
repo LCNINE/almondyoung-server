@@ -1,5 +1,6 @@
 "use client"
 
+import { useRouter } from "next/navigation"
 import { useTranslations } from "next-intl"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useCountryCode } from "@/hooks/use-country-code"
@@ -37,10 +38,12 @@ export function PremiumGate({
   name,
   path,
   wide,
+  lockPage,
   children,
 }: PremiumGateProps) {
   const t = useTranslations("beautytopFlow.common")
   const countryCode = useCountryCode()
+  const router = useRouter()
   const [gate, setGate] = useState<Gate>({ kind: "opening" })
   const pathRef = useRef(path)
   pathRef.current = path
@@ -88,12 +91,18 @@ export function PremiumGate({
     open()
   }, [open])
 
+  const leaveLock = gate.kind === "open" && lockPage
+
+  useEffect(() => {
+    if (leaveLock) router.replace(`/${countryCode}/beautytop/${shopId}`)
+  }, [leaveLock, router, countryCode, shopId])
+
   const acknowledge = (days: number | null) => {
     setGate({ kind: "confirm", days, busy: true })
     acknowledgePremiumUse().then(() => setGate({ kind: "open" }), fail)
   }
 
-  if (gate.kind === "open")
+  if (gate.kind === "open" && !leaveLock)
     return (
       <FlowFrame variant={wide ? "wide" : "card"} shopName={name ?? undefined}>
         {children}
@@ -105,6 +114,7 @@ export function PremiumGate({
   function gateScreen() {
     switch (gate.kind) {
       case "opening":
+      case "open":
         return <LoadingStep name={name} />
       case "confirm":
         return (
@@ -127,7 +137,11 @@ export function PremiumGate({
           />
         )
       case "membershipRequired":
-        return <MaskedResult shopId={shopId} name={name} />
+        return lockPage ? (
+          children
+        ) : (
+          <MaskedResult shopId={shopId} name={name} />
+        )
       case "wait":
         return <WaitStep seconds={gate.seconds} onRetry={open} back={back} />
     }
