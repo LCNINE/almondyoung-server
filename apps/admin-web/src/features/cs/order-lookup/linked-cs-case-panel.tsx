@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { SalesOrderBusinessTimelineItemDto } from '@/lib/types/dto/orders';
 import { getCsCaseBrief } from './cs-case.client';
@@ -15,12 +15,19 @@ const statusLabel = {
 export function LinkedCsCasePanel({
   orderId,
   timeline,
+  requestedCaseId,
 }: {
   orderId: string;
   timeline: SalesOrderBusinessTimelineItemDto[] | undefined;
+  requestedCaseId?: string | null;
 }) {
   const caseIds = linkedCsCaseIds(orderId, timeline);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (requestedCaseId) setSelectedId(requestedCaseId);
+  }, [requestedCaseId]);
+
   const activeId =
     selectedId && caseIds.includes(selectedId) ? selectedId : null;
   const detail = useQuery({
