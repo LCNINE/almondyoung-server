@@ -81,8 +81,33 @@ it('창을 열 때 선택 상자에 닿은 FO와 활성 상자를 중복 없이 
     hasUnshipped: true,
     hasProgressed: false,
     allDraft: true,
+    blockReason: null,
   });
 });
+
+it.each([
+  [{ supplierId: 'supplier-1' }, 'supplier'],
+  [{ status: 'planned' }, 'in_progress'],
+] as const)(
+  '이미 읽은 상자 정보 %j로 거절 이유를 구별한다',
+  async (change, expected) => {
+    (api.getShipments as jest.Mock).mockResolvedValue([
+      {
+        id: 'box-1',
+        status: 'draft',
+        supplierId: null,
+        warehouseId: 'wh',
+        recoveryCode: null,
+        ...change,
+      },
+    ]);
+
+    const result = await readCsShipHoldScope('box-1', 'AY-1');
+
+    expect(result.allDraft).toBe(false);
+    expect(result.blockReason).toBe(expected);
+  }
+);
 
 it('범위 안에 출고된 상자와 안 나간 상자가 섞여 있으면 해제 범위를 구별한다', async () => {
   (api.getShipments as jest.Mock).mockImplementation(async (id: string) =>

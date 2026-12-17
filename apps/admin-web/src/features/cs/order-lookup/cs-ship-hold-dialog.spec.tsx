@@ -22,6 +22,7 @@ const baseScope = {
   hasUnshipped: true,
   hasProgressed: false,
   allDraft: true,
+  blockReason: null,
 };
 
 beforeEach(() => {
@@ -96,9 +97,7 @@ it('응답 유실 뒤 같은 키와 본문으로 보류 결과를 확인한다',
   await screen.findByText(/출고주문 2개/);
   fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
   expect(await screen.findByText(/결과를 확인할 수 없어요/)).toBeTruthy();
-  expect(
-    screen.getByRole('button', { name: '보류하기' }).hasAttribute('disabled')
-  ).toBe(true);
+  expect(screen.queryByRole('button', { name: '보류하기' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '같은 요청 확인' }));
 
   await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
@@ -131,6 +130,8 @@ it('전부 출고됐으면 해제 단추를 숨기고, 섞인 범위의 해제 �
   render(view());
 
   await screen.findByText(/일부 출고주문의 보류도 함께 풀립니다/);
+  expect(screen.queryByLabelText('보류 사유')).toBeNull();
+  expect(screen.getByLabelText('메모')).toBeTruthy();
   expect(
     screen.getByText(/이미 진행 중이거나 나간 상자에는 영향이 없습니다/)
   ).toBeTruthy();
@@ -140,6 +141,63 @@ it('전부 출고됐으면 해제 단추를 숨기고, 섞인 범위의 해제 �
 
   await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(2));
   expect(mutateAsync.mock.calls[1][0]).toEqual(mutateAsync.mock.calls[0][0]);
+});
+
+it.each([
+  ['supplier', '공급처 상자'],
+  ['in_progress', '진행 중'],
+] as const)(
+  '%s 상태는 누르기 전에 구별해 안내한다',
+  async (blockReason, message) => {
+    scope.mockResolvedValueOnce({ ...baseScope, allDraft: false, blockReason });
+    render(view());
+
+    expect(await screen.findByText(new RegExp(message))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '보류하기' })).toBeNull();
+  }
+);
+
+it('응답을 알 수 없어도 닫을 수 있고 같은 요청 재확인 안내를 보여 준다', async () => {
+  mutateAsync.mockRejectedValueOnce(new Error('network'));
+  const onClose = jest.fn();
+  render(
+    <CsShipHoldDialog
+      shipmentId="box-1"
+      orderNo="AY-1"
+      onClose={onClose}
+      onDone={jest.fn()}
+    />
+  );
+
+  await screen.findByText(/출고주문 2개/);
+  fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
+  expect(await screen.findByText(/닫아도 됩니다/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('Core 거절 문구를 보여 주고 입력을 보존한다', async () => {
+  mutateAsync.mockRejectedValueOnce({
+    statusCode: 409,
+    response: {
+      code: 'STOCK_HOLD_BLOCKED',
+      message: '셀메이트가 출고하는 상자는 처리할 수 없어요.',
+    },
+  });
+  render(view());
+
+  await screen.findByText(/출고주문 2개/);
+  fireEvent.change(screen.getByLabelText('메모'), {
+    target: { value: '고객 요청' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '보류하기' }));
+
+  expect(
+    await screen.findByText('셀메이트가 출고하는 상자는 처리할 수 없어요.')
+  ).toBeTruthy();
+  expect((screen.getByLabelText('메모') as HTMLInputElement).value).toBe(
+    '고객 요청'
+  );
 });
 
 it('다른 사람이 먼저 풀었으면 실패 대신 현재 상태를 다시 읽고 안내한다', async () => {

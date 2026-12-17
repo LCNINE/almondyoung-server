@@ -11,6 +11,7 @@ export interface CsShipHoldScope {
   hasUnshipped: boolean;
   hasProgressed: boolean;
   allDraft: boolean;
+  blockReason: 'supplier' | 'in_progress' | null;
 }
 
 /** Core가 고르는 FO와 활성 상자를 기존 읽기 API로 다시 확인한다. 창을 열 때만 호출한다. */
@@ -55,6 +56,12 @@ export async function readCsShipHoldScope(
     throw new Error('선택한 상자가 바뀌었어요. 다시 확인해 주세요.');
 
   const active = [...boxes.values()];
+  const hasSupplierBox = active.some(
+    (box) => box.supplierId !== null || box.warehouseId === null
+  );
+  const hasProgressed = active.some(
+    (box) => box.status !== 'draft' || box.recoveryCode !== null
+  );
   const otherOrderNos = [
     ...new Set(
       details
@@ -70,13 +77,12 @@ export async function readCsShipHoldScope(
     activeHoldCount: current.orders.filter((order) => order.holdUntil !== null)
       .length,
     hasUnshipped: active.some((box) => !shipped.has(box.status)),
-    hasProgressed: active.some((box) => box.status !== 'draft'),
-    allDraft: active.every(
-      (box) =>
-        box.status === 'draft' &&
-        box.supplierId === null &&
-        box.warehouseId !== null &&
-        box.recoveryCode === null
-    ),
+    hasProgressed,
+    allDraft: !hasSupplierBox && !hasProgressed,
+    blockReason: hasSupplierBox
+      ? 'supplier'
+      : hasProgressed
+        ? 'in_progress'
+        : null,
   };
 }

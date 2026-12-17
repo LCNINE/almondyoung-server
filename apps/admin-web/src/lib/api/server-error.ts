@@ -81,7 +81,8 @@ export const CONFLICT_MESSAGES: Record<string, string> = {
   PICKING_BATCH_NOT_STARTED: '피킹 화면에서 「피킹 시작」을 먼저 눌러 주세요.',
   PICKING_SESSION_NOT_ACTIVE:
     '배치 재고 작업이 진행 가능한 상태가 아니에요. 배치 상세에서 재고 작업 상태를 확인해 주세요.',
-  SHIPMENT_WITHDRAWN: '배치에서 빠졌거나 빠지는 중인 상자예요. 창고 담당자에게 해당 송장을 사용하지 않도록 알려 주세요.',
+  SHIPMENT_WITHDRAWN:
+    '배치에서 빠졌거나 빠지는 중인 상자예요. 창고 담당자에게 해당 송장을 사용하지 않도록 알려 주세요.',
   SHIPMENT_ALREADY_WITHDRAWING:
     '이미 빼는 중인 상자예요. 창고 담당자에게 뺄 상품의 되돌림 처리를 요청해 주세요.',
   TOTE_BARCODE_RESERVED:
@@ -111,7 +112,10 @@ export const CONFLICT_MESSAGES: Record<string, string> = {
     '그사이 주문이 바뀌었어요. 새로고침한 뒤 다시 시도해 주세요.',
 };
 
-const PREPARATION_REASON_MESSAGES: Record<string, { recovery: 'retry_preparation' | 'review_batch'; message: string }> = {
+const PREPARATION_REASON_MESSAGES: Record<
+  string,
+  { recovery: 'retry_preparation' | 'review_batch'; message: string }
+> = {
   BATCH_NOT_STARTED: {
     recovery: 'retry_preparation',
     message: '피킹 화면에서 「피킹 시작」을 먼저 눌러 주세요.',
@@ -122,11 +126,13 @@ const PREPARATION_REASON_MESSAGES: Record<string, { recovery: 'retry_preparation
   },
   REPLAN_LIMIT_REACHED: {
     recovery: 'retry_preparation',
-    message: '출고 준비의 자동 재시도 한도에 도달했어요. 재고를 확인한 뒤 다시 준비해 주세요.',
+    message:
+      '출고 준비의 자동 재시도 한도에 도달했어요. 재고를 확인한 뒤 다시 준비해 주세요.',
   },
   SOURCE_STOCK_CHANGED: {
     recovery: 'review_batch',
-    message: '출고에 사용할 재고 상태가 바뀌었어요. 배치와 재고 상태를 확인해 주세요.',
+    message:
+      '출고에 사용할 재고 상태가 바뀌었어요. 배치와 재고 상태를 확인해 주세요.',
   },
   PLAN_IDENTITY_CHANGED: {
     recovery: 'review_batch',
@@ -134,7 +140,8 @@ const PREPARATION_REASON_MESSAGES: Record<string, { recovery: 'retry_preparation
   },
   PLAN_NOT_DRAFT: {
     recovery: 'review_batch',
-    message: '현재 출고 계획은 초안 상태가 아니에요. 배치의 진행 상태를 확인해 주세요.',
+    message:
+      '현재 출고 계획은 초안 상태가 아니에요. 배치의 진행 상태를 확인해 주세요.',
   },
   SHIPMENT_SNAPSHOT_CHANGED: {
     recovery: 'review_batch',
@@ -142,15 +149,18 @@ const PREPARATION_REASON_MESSAGES: Record<string, { recovery: 'retry_preparation
   },
   ALLOCATION_INVALID: {
     recovery: 'review_batch',
-    message: '출고 재고 배정이 유효하지 않아요. 배치와 재고 배정 상태를 확인해 주세요.',
+    message:
+      '출고 재고 배정이 유효하지 않아요. 배치와 재고 배정 상태를 확인해 주세요.',
   },
   ELIGIBILITY_CHANGED: {
     recovery: 'review_batch',
-    message: '상자의 출고 가능 상태가 바뀌었어요. 주문과 배치 상태를 확인해 주세요.',
+    message:
+      '상자의 출고 가능 상태가 바뀌었어요. 주문과 배치 상태를 확인해 주세요.',
   },
   ACTIVE_WORK_REQUIRES_REVIEW: {
     recovery: 'review_batch',
-    message: '배치의 진행 중인 재고 작업을 확인할 수 없어요. 배치 상세에서 재고 작업 상태를 확인해 주세요.',
+    message:
+      '배치의 진행 중인 재고 작업을 확인할 수 없어요. 배치 상세에서 재고 작업 상태를 확인해 주세요.',
   },
 };
 
@@ -179,9 +189,14 @@ export function getServerDenyMessage(
     if (recovery === guidance.recovery) return guidance.message;
   }
 
-  if (parsed.code === 'BATCH_START_BLOCKED' || parsed.code === 'BATCH_JOIN_BLOCKED') {
+  if (
+    parsed.code === 'BATCH_START_BLOCKED' ||
+    parsed.code === 'BATCH_JOIN_BLOCKED'
+  ) {
     return batchBlockedToastMessage(parsed);
   }
+
+  if (parsed.code === 'STOCK_HOLD_BLOCKED') return parsed.message;
 
   const known = parsed.code ? CONFLICT_MESSAGES[parsed.code] : undefined;
 
@@ -225,20 +240,28 @@ const quantity = (value: unknown) =>
 
 function orderNosOf(blocker: Record<string, unknown>): string[] {
   return Array.isArray(blocker.orderNos)
-    ? blocker.orderNos.filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+    ? blocker.orderNos.filter(
+        (value): value is string =>
+          typeof value === 'string' && value.trim().length > 0
+      )
     : [];
 }
 
 function blockerOrderNos(blocker: Record<string, unknown>): string {
   const orderNos = orderNosOf(blocker);
-  return orderNos.length ? `주문번호 ${orderNos.join(', ')}` : '주문번호 확인 필요';
+  return orderNos.length
+    ? `주문번호 ${orderNos.join(', ')}`
+    : '주문번호 확인 필요';
 }
 
-const INCOMPLETE_BLOCKER_MESSAGE = '일부 상자의 상세 사유를 확인하지 못했어요. 배치와 해당 상자의 출고 상태를 확인해 주세요.';
+const INCOMPLETE_BLOCKER_MESSAGE =
+  '일부 상자의 상세 사유를 확인하지 못했어요. 배치와 해당 상자의 출고 상태를 확인해 주세요.';
 
 function batchBlockedToastMessage(error: ParsedServerError): string {
   const joining = error.code === 'BATCH_JOIN_BLOCKED';
-  const lines = [joining ? '상자를 배치에 추가하지 못했어요.' : '배치를 시작하지 못했어요.'];
+  const lines = [
+    joining ? '상자를 배치에 추가하지 못했어요.' : '배치를 시작하지 못했어요.',
+  ];
   const entries = Array.isArray(error.errors) ? error.errors : null;
   const guidance = new Set<string>();
   let readableCount = 0;
@@ -250,9 +273,10 @@ function batchBlockedToastMessage(error: ParsedServerError): string {
       if (!blocker) continue;
 
       const reason = text(blocker.reason);
-      const wording = reason && Object.hasOwn(BATCH_BLOCKER_TEXT, reason)
-        ? BATCH_BLOCKER_TEXT[reason as keyof typeof BATCH_BLOCKER_TEXT]
-        : null;
+      const wording =
+        reason && Object.hasOwn(BATCH_BLOCKER_TEXT, reason)
+          ? BATCH_BLOCKER_TEXT[reason as keyof typeof BATCH_BLOCKER_TEXT]
+          : null;
       const shipmentId = text(blocker.shipmentId);
       const trackingNo = text(blocker.trackingNo);
       const skuName = text(blocker.skuName);
@@ -261,9 +285,13 @@ function batchBlockedToastMessage(error: ParsedServerError): string {
 
       if (trackingNo) row.push(`송장 ${trackingNo}`);
       if (skuName || skuCode)
-        row.push(`상품 ${skuName ?? skuCode}${skuName && skuCode ? ` (${skuCode})` : ''}`);
+        row.push(
+          `상품 ${skuName ?? skuCode}${skuName && skuCode ? ` (${skuCode})` : ''}`
+        );
       if (blocker.requiredQty != null || blocker.shortQty != null)
-        row.push(`${quantity(blocker.requiredQty)}개 중 ${quantity(blocker.shortQty)}개 부족`);
+        row.push(
+          `${quantity(blocker.requiredQty)}개 중 ${quantity(blocker.shortQty)}개 부족`
+        );
       row.push(`사유: ${wording?.title ?? reason ?? '확인 필요'}`);
       lines.push(row.join(' · '));
       if (wording) guidance.add(joining ? wording.join : wording.start);
@@ -295,7 +323,9 @@ function batchBlockerRow(blocker: Record<string, unknown>): BatchBlockerRow {
     shipmentId: String(blocker.shipmentId),
     orderNos,
     orderNo: orderNos.length ? orderNos.join(', ') : '확인 필요',
-    trackingNo: trackingNo ? trackingNo.replace(/^(\d{4})(\d{4})(\d{4})$/, '$1-$2-$3') : null,
+    trackingNo: trackingNo
+      ? trackingNo.replace(/^(\d{4})(\d{4})(\d{4})$/, '$1-$2-$3')
+      : null,
     detail:
       blocker.reason === 'WAYBILL_NOT_READY'
         ? '송장 재발급 필요'

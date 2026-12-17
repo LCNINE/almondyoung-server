@@ -8,6 +8,11 @@ import { openOrderInputWindow } from '@/features/order/input/add-window/add-wind
 
 const LATER_ACTIONS = [
   {
+    label: '배정에서 빼기',
+    reason: '아직 여기서 할 수 없습니다.',
+    destination: '출고 상세에서 배정 상태를 확인하세요.',
+  },
+  {
     label: '먼저 보내기·순위 바꾸기',
     reason: '셀메이트 우선할당과 같은 작업인지 확인되지 않았습니다.',
     destination: '출고 상세에서 현재 배정 순위를 확인하세요.',
